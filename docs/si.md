@@ -206,3 +206,50 @@ The v23 receipt SHA-256 was
 with candidate manifest SHA-256
 `a92e1843a9af1ded5c3de3e2a88e9b77343243e8000b2d2f361a9c8559400881`.
 [Console qualification](qualification.md)
+
+## SP DMA progress at SI completion with prior RDP work
+
+ID 1020 submits a private RDP fill and FullSync. The control waits
+for and acknowledges that FullSync before the fixed VI launch
+line. The treatment submits the same list immediately before
+launch, with the prior work still outstanding. Both arms keep
+the same VI timing and zero horizontal scanout window. An RSP
+startup loop gives the prior list time to drain after launch.
+The RSP then starts a 125-row, 4 KiB strided read into DMEM. After it drains,
+a short scalar delay precedes a second 64-row read of 32 bytes
+per row. The RSP ends with an explicit BREAK and interrupt-on-BREAK
+enabled.
+
+The CPU identifies controllers, stages an ordinary four-channel
+Joybus READ, and issues SI_RD64B at the matching Count offset in
+both arms. An empty port exercises the ordinary no-response path.
+The CPU polls raw MI bits and acknowledges each source separately.
+At the first MI.SI sample it brackets SP_MEM_ADDR with two
+SP_DRAM_ADDR reads, and records SP_STATUS and SP_PC. The active
+PC is diagnostic. The halted PC is scored at the later BREAK.
+The final controller headers, SP payload and RDP framebuffer
+corners check that the requested work completed.
+
+The qualified order is SI then SP BREAK in the drained arm and
+DP, SI, then SP BREAK in the outstanding arm. Both arms require
+BUSY and matching local/source progress inside the first SP
+transfer at MI.SI. The raw trace retains signed paired SI and
+DMA differences. [Raw report format](results.md#text)
+
+The low 12 bits of a differing value describe the drained arm.
+The next 12 bits describe the outstanding arm.
+
+| Bit within an arm | Check |
+| ---: | --- |
+| 0–2 | SI staging, drained FullSync setup or VI phase wait |
+| 3 | Launch beam or SI trigger window |
+| 4 | Prior RDP work at launch, old DP ordering or final DP cursor |
+| 5 | SI and SP ordering or interrupt acknowledgement |
+| 6 | Controller reply, SI completion or final SI cursor |
+| 7 | First SP descriptor active with matching local and source progress |
+| 8 | Terminal SP cursor, halted BREAK PC or status |
+| 9–10 | Final SP or RDP payload |
+
+The bit-3 value in raw SI_STATUS remains visible in the trace.
+The SI completion check uses interrupt, busy, controller and
+cursor witnesses. [Console qualification](qualification.md#sp-dma-progress-at-si-completion-with-prior-rdp-work)

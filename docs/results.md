@@ -255,6 +255,26 @@ DPC_CURRENT, DPC_STATUS and MI_INTR, then decimal VI_CURRENT. The
 summary row is a signed quarter-Count timing at cold startup or a
 two’s-complement observation after display initialization.
 
+ID 1020 emits `OVERLAP` with decimal ID and connected-controller
+bitmask, then hexadecimal SP first source/end, second source/end,
+launch PC and terminal BREAK PC. Each `OVERLAPROW` starts with
+decimal ID, repeat, arm (0 drained or 1 outstanding), VI_CURRENT
+and the SI trigger Count bracket. Hexadecimal fields give launch
+DPC_END, DPC_CURRENT, DPC_STATUS and MI_INTR, completed DPC_CURRENT,
+SI_STATUS at MI.SI and the controller guard result. Signed decimal
+first-descriptor payload progress follows, then the hexadecimal
+failure bitmap.
+
+`OVERLAPMI` adds the decimal event index (0 DP, 1 SI, 2 SP),
+Count bounds, and the hexadecimal sampled and post-ACK MI_INTR.
+`OVERLAPSP` gives decimal sample index (0 at MI.SI or 1 at MI.SP),
+Count bounds, then hexadecimal SP_STATUS, SP_PC, SP_DRAM_ADDR,
+SP_MEM_ADDR and SP_DRAM_ADDR again. `OVERLAPREPLY` gives the four
+hexadecimal controller reply words. `OVERLAPDELTA` gives signed
+outstanding-minus-drained SI latency in half-Count units and
+SP progress in bytes. A progress value of `-2147483648` means
+a first-descriptor cursor was unavailable in at least one arm.
+
 IDs 1010–1017 emit `REUSEADDR` with decimal ID and arm, then the
 four hexadecimal KSEG0 ring addresses in traversal order.
 `REUSEROW` gives decimal ID, repeat, arm and elapsed Count, then
