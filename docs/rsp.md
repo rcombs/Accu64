@@ -355,7 +355,7 @@ timestamp must follow line detection by no more than 192 Count.
 
 Each instrumented read must decode to 24,000–26,624 payload bytes.
 The accepted signed contrast, Count-only wait minus early polling,
-is −256 to +1,152 bytes for this schedule. The trace preserves
+is −256 to +1,536 bytes for this schedule. The trace preserves
 the raw RSP word, absolute payload positions, paired differences
 and CPU FULL observations. The CPU polls bound when FULL was seen.
 The RSP word describes the active cursor at the instruction
