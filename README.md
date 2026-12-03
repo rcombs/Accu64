@@ -70,7 +70,7 @@ flashcarts and emulators that check them. Libdragon's IPL3 does not require
 them. Verify them without changing the ROM with
 `python3 tools/rom_crc.py --check accu64.z64`.
 The summary identifies the build with its Git short hash, or the ROM header's
-CRC1/CRC2 when Git or repository metadata is unavailable at build time.
+CRC1 when Git or repository metadata is unavailable at build time.
 
 Load `accu64.z64` on the console or in an emulator. The companion
 `build/accu64.elf` contains symbols. Each full run shows a four-second summary,
