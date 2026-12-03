@@ -393,6 +393,19 @@ then hexadecimal SP_STATUS, SP_DRAM_ADDR, SP_MEM_ADDR, SP_DRAM_ADDR
 again and SP_STATUS again. Count brackets are relative to HALT release.
 Only sampled checkpoints emit rows.
 
+ID 388 emits `IMEMVIS` with decimal ID followed by hexadecimal
+failure bitmap, DMA source, terminal local and source cursors,
+residual RD_LEN, PC and SP_STATUS. Bits 0 through 7 cover setup or
+timeout, active cursor bracket, idle BUSY, resident operands,
+active operands, drained operands, terminal state, and final IMEM
+payload, respectively.
+
+`IMEMVISROW` gives decimal ID, arm (0 resident, 1 active, 2 drained),
+sample and DMA_BUSY before the calls. The hexadecimal fields give
+SP_DRAM_ADDR before, the two latched 32-bit operands, and
+SP_DRAM_ADDR after. The row ends with decimal DMA_BUSY after.
+The four active samples target rows 1, 5, 9 and 13.
+
 ID 1020 emits `OVERLAP` with decimal ID and connected-controller
 bitmask, then hexadecimal SP first source/end, second source/end,
 launch PC and terminal BREAK PC. Each `OVERLAPROW` starts with

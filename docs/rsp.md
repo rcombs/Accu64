@@ -221,6 +221,25 @@ checks that the final marker actually executes. This test isolates
 instruction visibility and the DMA path. ID 385 exercises the
 separate DPC admission stages.
 
+### RSP operand visibility within a wrapping IMEM row
+
+ID 388 launches 16 strided 4 KiB rows into IMEM. Every row contains
+the same driver and two subroutines with distinct row tags.
+The driver polls SP_DRAM_ADDR from the RSP. At the half-row threshold
+of rows 1, 5, 9 and 13, it checks DMA_BUSY and calls the two fixed
+addresses. One `LUI` runs at the first taken JAL target and another
+runs in the second subroutine's JR delay slot. The RSP writes both
+32-bit operands to DMEM and records SP_DRAM_ADDR and DMA_BUSY on
+both sides. The CPU reads the saved operands once the DMA drains.
+
+A qualifying bracket starts after the first slot has been copied
+and ends before the DMA reaches the second slot in the same row.
+The first operand must come from the active row and the second
+from the preceding row. Resident and drained controls use the same
+call sites and verify both tags with DMA idle. The guest checks
+the terminal DMA cursors and every word of the final IMEM bank.
+It issues no DPC commands. ID 385 covers admission separately.
+
 ## CPU-to-RSP cache publication
 
 IDs 279–281 prime two adjacent 16-byte D-cache lines with private data.
