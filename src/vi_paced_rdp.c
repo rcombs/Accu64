@@ -1,4 +1,5 @@
 #include "rdp_test.h"
+#include "dmem_bandwidth.h"
 #include "rdp_vi.h"
 
 #include <inttypes.h>
@@ -74,6 +75,32 @@ static void setup_paced_list(void)
     *w = 0;
     data_cache_hit_writeback(paced_commands, sizeof paced_commands);
     data_cache_hit_writeback_invalidate(paced_pixels, sizeof paced_pixels);
+}
+
+void accu_dmem_bw_video(struct dmem_bw_video *v, bool scanout, bool draw)
+{
+    v->scanout = (uintptr_t)paced_scanout & 0x1fffffffu;
+    v->start = (uintptr_t)paced_commands & 0x1fffffffu;
+    v->end = v->start + sizeof paced_commands;
+    if (scanout) {
+        for (unsigned i = 0; i < sizeof paced_scanout / sizeof *paced_scanout; ++i)
+            paced_scanout[i] = 1;
+        data_cache_hit_writeback(paced_scanout, sizeof paced_scanout);
+    }
+    if (draw)
+        setup_paced_list();
+}
+
+void accu_dmem_bw_dp_reset(void)
+{
+    volatile uint32_t *const pixels = UncachedAddr(paced_pixels);
+    pixels[0] = pixels[sizeof paced_pixels / sizeof *paced_pixels - 1] = 0;
+}
+
+bool accu_dmem_bw_dp_payload(void)
+{
+    volatile const uint32_t *const pixels = UncachedAddr(paced_pixels);
+    return pixels[0] == PACED_PIXEL && pixels[sizeof paced_pixels / sizeof *paced_pixels - 1] == PACED_PIXEL;
 }
 
 static bool paced_wait_line(unsigned line)

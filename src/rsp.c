@@ -1,6 +1,7 @@
 #include "accu64.h"
 #include "cpu_rsp_timing.h"
 #include "device_overlap.h"
+#include "dmem_bandwidth.h"
 #include "rsp_active_mem.h"
 #include "rsp_cache.h"
 #include "rsp_irq.h"
@@ -714,7 +715,7 @@ enum cache_store_arm {
     CACHE_ARMS,
 };
 
-static uint32_t coherence_lines[RSP_CACHE_CONFLICT_DISTANCE / 4 + 4] __attribute__((aligned(32)));
+static uint32_t progress_source[];
 static struct rsp_cache_trace coherence_traces[CACHE_ARMS] __attribute__((aligned(16)));
 static bool coherence_ready[CACHE_ARMS];
 
@@ -751,6 +752,8 @@ static void cache_publication(struct accu_result *result, enum cache_store_arm a
     if (!claim_rsp(result, &restore.state))
         return;
 
+    /* The cache and progress tests run serially under the same SP claim. */
+    uint32_t *const coherence_lines = progress_source;
     const uint32_t old = 0x719435b2, new = 0x71946a1d;
     const uint32_t words[] = {old, 0xbedc4207, 0x182fa590, 0x4de07631, 0x287aea53};
     const uint32_t dram = (uintptr_t)coherence_lines & 0x007fffffu;
@@ -874,6 +877,8 @@ enum {
 
 static uint32_t progress_source[(PROGRESS_OFFSET + PROGRESS_SPAN) / 4]
     __attribute__((aligned(2048)));
+_Static_assert(sizeof progress_source >= RSP_CACHE_CONFLICT_DISTANCE + 16,
+               "Scratch must also hold the two cache-publication tags");
 static struct rsp_progress_trace progress_traces[2];
 static const uint32_t progress_guard = 0xae814acdu;
 
@@ -1998,6 +2003,69 @@ bool accu_overlap_sp_payload(void)
 void accu_overlap_sp_restore(void)
 {
     restore_rsp();
+}
+
+/* Use the same source, row geometry and payload as progressive read 277. */
+bool accu_dmem_bw_prepare(struct dmem_bw_geometry *g)
+{
+    uint32_t *const ram = progress_source + PROGRESS_OFFSET / 4;
+    const uint32_t source = (uintptr_t)ram & 0x007fffffu;
+    const uint32_t desc = PROGRESS_SKIP << 20 | (PROGRESS_ROWS - 1) << 12 |
+                          (PROGRESS_WIDTH - 1);
+    const uint32_t code[] = {
+        ACTIVE_MTC0(0, MEM_ADDR),
+        0x3c080000u | (source >> 16), ACTIVE_ORI(8, 8, source & 0xffffu), ACTIVE_MTC0(8, DRAM_ADDR),
+        0x3c080000u | (desc >> 16), ACTIVE_ORI(8, 8, desc & 0xffffu), ACTIVE_MTC0(8, READ_LEN),
+        0, 13,
+    };
+    save_dma_addresses();
+    for (unsigned i = 0; i < PROGRESS_WIDTH / 4; ++i)
+        saved_dma_bank[i] = sp_dmem[i];
+    restore.dma_bank = sp_dmem;
+    const unsigned reg = 8;
+    if (!save_registers(&reg, 1, sizeof code / sizeof *code))
+        return false;
+    restore.dma_register[0] = sp_dmem[SAVED_REGISTER_OFFSET / 4];
+    write_program(code, sizeof code / sizeof *code);
+    for (unsigned row = 0; row < PROGRESS_ROWS; ++row)
+        for (unsigned i = 0; i < PROGRESS_WIDTH / 4; ++i)
+            ram[row * PROGRESS_STRIDE / 4 + i] = stride_tag(row * PROGRESS_WIDTH / 4 + i);
+    data_cache_hit_writeback(ram, PROGRESS_SPAN);
+    *g = (struct dmem_bw_geometry){source, PROGRESS_SPAN, PROGRESS_WIDTH, PROGRESS_STRIDE,
+                                   PROGRESS_ROWS, PROGRAM_OFFSET + sizeof code};
+    return true;
+}
+
+void accu_dmem_bw_reset(void)
+{
+    for (unsigned i = 0; i < PROGRESS_WIDTH / 4; ++i)
+        sp_dmem[i] = progress_guard;
+    *sp_pc = PROGRAM_OFFSET;
+    sp_registers[STATUS] = SP_STOP | SP_CLEAR_BROKE | SP_CLEAR_STEP | SP_CLEAR_BREAK_IRQ | SP_ACK_IRQ;
+    sync_access();
+}
+
+void accu_dmem_bw_start(void)
+{
+    sp_registers[STATUS] = SP_RELEASE;
+    sync_access();
+}
+
+bool accu_dmem_bw_finish(const struct dmem_bw_geometry *g, bool running)
+{
+    if (!wait_for_dma() || (running && !wait_for_break()) || (*mi_irq & 1u))
+        return false;
+    if (running && (*sp_pc != g->terminal_pc || sp_registers[MEM_ADDR] != 0 ||
+                    sp_registers[DRAM_ADDR] != g->source + g->span ||
+                    sp_registers[READ_LEN] != ((PROGRESS_SKIP << 20) | 0xff8u)))
+        return false;
+    for (unsigned i = 0; i < PROGRESS_WIDTH / 4; ++i) {
+        uint32_t expected = running ? stride_tag((PROGRESS_ROWS - 1) * PROGRESS_WIDTH / 4 + i) :
+                                      progress_guard;
+        if (sp_dmem[i] != expected)
+            return false;
+    }
+    return true;
 }
 
 #undef ACTIVE_MFC0

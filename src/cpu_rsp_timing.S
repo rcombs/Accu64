@@ -100,3 +100,30 @@ accu_cpu_rsp_uncached:
     jr      $ra
      sw     $t4,0($a2)
     .end accu_cpu_rsp_uncached
+
+    /* Fixed-budget parked control. Like the matching read loop it executes
+     * entirely from the warmed I-cache and uses Count as the only clock. */
+    .balign 32
+    .globl accu_cpu_rsp_parked
+    .ent accu_cpu_rsp_parked
+accu_cpu_rsp_parked:
+    lui     $t0,%hi(1f)
+    addiu   $t0,$t0,%lo(1f)
+    cache   0x14,0($t0)
+    cache   0x14,32($t0)
+    b       1f
+     nop
+
+    .balign 32
+1:  mfc0    $t0,$9
+    nop
+    nop
+    nop
+2:  mfc0    $t1,$9
+    subu    $v0,$t1,$t0
+    sltiu   $t2,$v0,CPU_RSP_BEAM_BUDGET
+    bnez    $t2,2b
+     nop
+    jr      $ra
+     nop
+    .end accu_cpu_rsp_parked
