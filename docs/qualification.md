@@ -68,10 +68,14 @@ Guest packet SHA-256 `09b9bff1c163b14edbb7539e89c9478d04fa1d4091818a8a167e296b1b
 Four-controller raw USB SHA-256 `83d2c7c0d991ecfd91e3a1d0bfdfaec79da2f4d83a17fa514af0101fb5400150`.
 No-controller raw USB SHA-256 `5cae6b5367b39661a07df834f7014cf7d903e9bd7747f25acf17fdeca4db1291`.
 
-The stock-game observer provides the drained-DP, in-flight SI versus
-normal SP ordering comparison that motivated the test. It leaves the
-exact command fetch sequence open. The synthetic buffers, Count
-schedule and acceptance ranges come from the Accu64 fixture.
+The stock-game event order motivated this controlled fixture. The
+same-ROM Mupen replay used the b7-calibrated profile, which supplied two
+17 ms SI approach holds at q2619 and q2623. The physical boot used
+neither hold. The exact replay without supplied holds was still in
+progress when this record was updated. The contribution of the game's
+starting phase and the exact command fetch sequence remain open.
+The synthetic buffers, Count schedule and acceptance ranges apply
+to the standalone Accu64 fixture.
 Observer receipt SHA-256 values
 
 - N64 `dc87da5d0200160d96420c6533d9beddcacbc3e3d29d007b3f30e312b48bcacd`
