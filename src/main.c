@@ -24,7 +24,7 @@
 #include "mode_config.inc"
 #include "build_id.inc"
 
-#define MAX_TESTS 593
+#define MAX_TESTS 594
 #define MAX_PAGES ((MAX_TESTS + ACCU_PAGE_SIZE - 1) / ACCU_PAGE_SIZE)
 #define GRID_X 10
 #define GRID_Y 178
@@ -121,6 +121,7 @@ static bool batch_disabled(unsigned id)
 
 static void run_range(unsigned first, unsigned last, bool batch)
 {
+    accu_dma_pair_reset();
     accu_memory_batch(batch);
     accu_contention_batch(batch);
     bool si_prepared = false;
@@ -226,20 +227,21 @@ static void publish(void)
     struct text_chunk chunk = {0};
     text_line(&chunk, "ACCU64/1 BEGIN %" PRIu32 " %u\n", generation, row_count);
     for (unsigned i = 0; i < row_count; ++i) {
+        const struct accu_test *test = rows[i].test;
+        unsigned id = test->id;
         const struct accu_result *r = &rows[i].result;
         if (r->kind == ACCU_TIMING) {
             text_line(&chunk, "ACCU64/1 %u TIMING %" PRId32 " %" PRId32 " %" PRId32
                       " %+" PRId64 " %+" PRId64 " %.80s\n",
-                      rows[i].test->id, (int32_t)r->value, (int32_t)r->lower, (int32_t)r->upper,
-                      accu_offset(r), accu_outside(r), rows[i].test->name);
+                      id, (int32_t)r->value, (int32_t)r->lower, (int32_t)r->upper,
+                      accu_offset(r), accu_outside(r), test->name);
         } else {
             text_line(&chunk, "ACCU64/1 %u %s %08" PRIx32 " %08" PRIx32 " %08" PRIx32 " %.80s\n",
-                      rows[i].test->id, accu_kind_name(r->kind),
-                      r->value, r->lower, r->upper, rows[i].test->name);
+                      id, accu_kind_name(r->kind),
+                      r->value, r->lower, r->upper, test->name);
         }
         if (r->kind == ACCU_OBSERVED || r->kind == ACCU_TIMING) {
             unsigned count = 0;
-            unsigned id = rows[i].test->id;
             const struct accu_si_poll_window *windows = accu_si_poll_windows(id, &count);
             for (unsigned sample = 0; sample < count; ++sample)
                 text_line(&chunk, "ACCU64-SI/1 %u %u %" PRIu32 " %" PRIu32 "\n",
@@ -247,7 +249,6 @@ static void publish(void)
         }
         if (r->kind == ACCU_SKIPPED || r->kind == ACCU_PENDING)
             continue;
-        unsigned id = rows[i].test->id;
         volatile const struct si_visibility_trace *visibility = accu_si_visibility_trace(id);
         if (visibility) {
             text_line(&chunk, "ACCU64/1 SIVIS %u %" PRIu32 " %08" PRIx32 " %" PRIu32 " %" PRId32 " %" PRId32 "\n",
@@ -270,12 +271,12 @@ static void publish(void)
         }
         volatile const struct rsp_cache_trace *cache = accu_rsp_cache_trace(id);
         if (cache) {
-            text_line(&chunk, "ACCU64/1 SPCACHE %u before %08" PRIx32 " %08" PRIx32 " %08" PRIx32 " %08" PRIx32 "\n",
-                      id, cache->before.cached, cache->before.backing_before_cache,
-                      cache->before.dmem[0], cache->before.backing_after_cache);
-            text_line(&chunk, "ACCU64/1 SPCACHE %u after %08" PRIx32 " %08" PRIx32 " %08" PRIx32 " %08" PRIx32 "\n",
-                      id, cache->after.cached, cache->after.backing_before_cache,
-                      cache->after.dmem[0], cache->after.backing_after_cache);
+            for (unsigned after = 0; after < 2; ++after) {
+                volatile const struct rsp_cache_sample *m = after ? &cache->after : &cache->before;
+                text_line(&chunk, "ACCU64/1 SPCACHE %u %s %08" PRIx32 " %08" PRIx32 " %08" PRIx32 " %08" PRIx32 "\n",
+                          id, after ? "after" : "before", m->cached, m->backing_before_cache,
+                          m->dmem[0], m->backing_after_cache);
+            }
             text_line(&chunk, "ACCU64/1 SPCACHE %u refill %08" PRIx32 "\n", id, cache->refilled);
             if (id == RSP_CACHE_WRITEBACK_TAG) {
                 text_line(&chunk, "ACCU64/1 SPCACHE %u tag %08" PRIx32 " %08" PRIx32 "\n",
@@ -391,19 +392,19 @@ static void publish(void)
                 }
             }
         }
-        const struct rsp_progress_trace *trace = accu_rsp_progress_trace(rows[i].test->id);
+        const struct rsp_progress_trace *trace = accu_rsp_progress_trace(id);
         if (!trace)
             continue;
         for (unsigned j = 0; j < trace->count; ++j) {
             const struct rsp_progress_sample *s = &trace->samples[j];
             text_line(&chunk, "ACCU64/1 SPDMA %u %u %06" PRIx32 " %" PRIu32 " %" PRIu32
                       " %08" PRIx32 " %06" PRIx32 " %04" PRIx32 " %06" PRIx32 " %08" PRIx32 "\n",
-                      rows[i].test->id, j, trace->source, s->count_before, s->count_after,
+                      id, j, trace->source, s->count_before, s->count_after,
                       s->status_before, s->dram_before, s->mem, s->dram_after, s->status_after);
         }
         if (trace->have_marker)
             text_line(&chunk, "ACCU64/1 SPDMARK %u %08" PRIx32 " %08" PRIx32 " %08" PRIx32 "\n",
-                      rows[i].test->id, trace->marker_status_before, trace->marker, trace->marker_status_after);
+                      id, trace->marker_status_before, trace->marker, trace->marker_status_after);
     }
     text_line(&chunk, "ACCU64/1 END %" PRIu32 "\n", generation);
     flush_text(&chunk);
@@ -478,6 +479,14 @@ static void draw_field(surface_t *screen, const struct screen_style *style,
     draw_text(screen, style, 146, y, style->value, value);
 }
 
+static __attribute__((noinline)) void draw_numeric_field(surface_t *screen, const struct screen_style *style,
+                                                         int y, const char *label, const char *format, int64_t value)
+{
+    char text[32];
+    snprintf(text, sizeof text, format, value);
+    draw_field(screen, style, y, label, text);
+}
+
 static uint32_t result_color(const struct screen_style *style, const struct accu_result *result)
 {
     bool differs = result->kind == ACCU_DIFFERENT || result->kind == ACCU_FAULT ||
@@ -538,30 +547,19 @@ static void draw_detail(surface_t *screen, const struct screen_style *style)
     }
     draw_text(screen, style, 10, 56, result_color(style, r), accu_kind_name(r->kind));
     if (r->kind == ACCU_TIMING) {
-        snprintf(text, sizeof text, "%" PRId32, (int32_t)r->value);
-        draw_field(screen, style, 73, "Measured", text);
-        snprintf(text, sizeof text, "%" PRId32, (int32_t)r->lower);
-        draw_field(screen, style, 87, "Range minimum", text);
-        snprintf(text, sizeof text, "%" PRId32, (int32_t)r->upper);
-        draw_field(screen, style, 101, "Range maximum", text);
-        snprintf(text, sizeof text, "%+" PRId64, accu_offset(r));
-        draw_field(screen, style, 115, "From center", text);
-        snprintf(text, sizeof text, "%+" PRId64, accu_outside(r));
-        draw_field(screen, style, 129, "Outside range", text);
+        draw_numeric_field(screen, style, 73, "Measured", "%" PRId64, (int32_t)r->value);
+        draw_numeric_field(screen, style, 87, "Range minimum", "%" PRId64, (int32_t)r->lower);
+        draw_numeric_field(screen, style, 101, "Range maximum", "%" PRId64, (int32_t)r->upper);
+        draw_numeric_field(screen, style, 115, "From center", "%+" PRId64, accu_offset(r));
+        draw_numeric_field(screen, style, 129, "Outside range", "%+" PRId64, accu_outside(r));
     } else if (r->kind == ACCU_FAULT || r->kind == ACCU_EXPECTED_FAULT) {
-        snprintf(text, sizeof text, "%08" PRIx32, r->value);
-        draw_field(screen, style, 73, "Cause", text);
-        snprintf(text, sizeof text, "%08" PRIx32, r->lower);
-        draw_field(screen, style, 89, "EPC", text);
-        snprintf(text, sizeof text, "%08" PRIx32, r->upper);
-        draw_field(screen, style, 105, "BadVAddr", text);
+        draw_numeric_field(screen, style, 73, "Cause", "%08" PRIx64, r->value);
+        draw_numeric_field(screen, style, 89, "EPC", "%08" PRIx64, r->lower);
+        draw_numeric_field(screen, style, 105, "BadVAddr", "%08" PRIx64, r->upper);
     } else {
-        snprintf(text, sizeof text, "%08" PRIx32, r->value);
-        draw_field(screen, style, 73, "Value", text);
-        if (r->kind == ACCU_EQUAL || r->kind == ACCU_DIFFERENT) {
-            snprintf(text, sizeof text, "%08" PRIx32, r->lower);
-            draw_field(screen, style, 89, "Expected", text);
-        }
+        draw_numeric_field(screen, style, 73, "Value", "%08" PRIx64, r->value);
+        if (r->kind == ACCU_EQUAL || r->kind == ACCU_DIFFERENT)
+            draw_numeric_field(screen, style, 89, "Expected", "%08" PRIx64, r->lower);
     }
 }
 

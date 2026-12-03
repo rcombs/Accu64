@@ -5,7 +5,7 @@
 
 enum {
     SI_SP_DP_ID = 1020, SI_SP_AI_ID = 1024, SI_AI_DP_ID = 1026,
-    SP_IMEM_DPC_ID = 385, SP_IMEM_MAX_ID = 387, SP_IMEM_VIS_ID = 388, SP_IMEM_BREAK_ID = 389, SP_DMA_PAIR_ID = 390, SP_DMA_SERIAL_ID = 391, SP_IMEM_QUEUE_ID = 393, SP_IMEM_OFFER_ID = 394, OVERLAP_REPEATS = 3,
+    SP_IMEM_DPC_ID = 385, SP_IMEM_MAX_ID = 387, SP_IMEM_VIS_ID = 388, SP_IMEM_BREAK_ID = 389, SP_DMA_PAIR_ID = 390, SP_DMA_SERIAL_ID = 391, SP_IMEM_QUEUE_ID = 393, SP_IMEM_OFFER_ID = 394, SP_DMA_PAIR_TIMING_ID = 395, OVERLAP_REPEATS = 3,
 };
 enum {
     OVERLAP_FIRST_WIDTH = 4096, OVERLAP_FIRST_ROWS = 125, OVERLAP_FIRST_SKIP = 8,
@@ -67,6 +67,7 @@ bool accu_imem_break_payload(void);
 void accu_wrapping_imem_restore(void);
 enum { DMA_PAIR_OLD = 8, DMA_PAIR_NEW = 24 };
 struct dma_pair_geometry { uint32_t source, dmem_end, imem_end, pc; };
+void accu_dma_pair_reset(void);
 bool accu_dma_pair_prepare(struct dma_pair_geometry *);
 void accu_dma_pair_restore(void);
 void accu_dma_pair_stage(const struct dma_pair_geometry *, uint32_t dpc_base, unsigned spacing, bool drained);

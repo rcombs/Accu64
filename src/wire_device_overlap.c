@@ -1238,7 +1238,13 @@ struct dma_pair_trial {
 static struct dma_pair_trial dma_pairs[OVERLAP_REPEATS][PAIR_ARMS]
     __attribute__((section(".gnu.linkonce.b.accu64_dma_pair_trace")));
 static struct dma_pair_geometry dma_pair_geometry;
-static unsigned dma_pair_count;
+static bool pair_reusable;
+
+void accu_dma_pair_reset(void)
+{
+    pair_reusable = false;
+}
+
 static const unsigned pair_spacing[] = {0, 2048, 2048};
 
 static void restore_dma_pair_overlap(void)
@@ -1358,14 +1364,14 @@ timeout:
     return false;
 }
 
-__attribute__((cold)) static void dma_pair_case(struct accu_result *result)
+__attribute__((cold)) static void collect_dma_pair(struct accu_result *result,
+                                                   struct dma_pair_trial trials[][PAIR_ARMS])
 {
-    dma_pair_count = 0;
+    memset(trials, 0, sizeof dma_pairs);
     if (get_memory_size() < 8 * 1024 * 1024) {
         accu_skip(result, 2);
         return;
     }
-    memset(dma_pairs, 0, sizeof dma_pairs);
     owned_si = owned_dp = owned_sp = owned_vi = owned_ai = dp_inflight = false;
     if (!accu_rdp_claim(result))
         return;
@@ -1384,9 +1390,8 @@ __attribute__((cold)) static void dma_pair_case(struct accu_result *result)
     data_cache_hit_writeback(commands, sizeof commands);
     uint32_t failed = 0;
     for (unsigned n = 0; n < OVERLAP_REPEATS; ++n) {
-        dma_pair_count = n + 1;
         for (unsigned arm = 0; arm < PAIR_ARMS; ++arm) {
-            struct dma_pair_trial *r = &dma_pairs[n][arm];
+            struct dma_pair_trial *r = &trials[n][arm];
             bool complete = dma_pair_run(r, arm, physical(commands));
             failed |= r->failed << (arm * 8);
             if (!complete)
@@ -1397,9 +1402,46 @@ done:
     accu_exact(result, failed, 0);
 }
 
+__attribute__((cold)) static void dma_pair_case(struct accu_result *result)
+{
+    pair_reusable = true;
+    collect_dma_pair(result, dma_pairs);
+}
+
+__attribute__((cold)) static void dma_pair_start_to_nop(struct accu_result *result)
+{
+    const struct dma_pair_trial (*trials)[PAIR_ARMS] = dma_pairs;
+    struct dma_pair_trial local[OVERLAP_REPEATS][PAIR_ARMS];
+    if (!pair_reusable) {
+        collect_dma_pair(result, local);
+        if (result->kind == ACCU_SKIPPED)
+            return;
+        trials = local;
+    }
+
+    int32_t midpoints[OVERLAP_REPEATS];
+    for (unsigned n = 0; n < OVERLAP_REPEATS; ++n) {
+        const struct imem_dpc_edge *edges = trials[n][0].edge;
+        const struct imem_dpc_edge *start = &edges[PAIR_START], *nop = &edges[PAIR_PREFIX];
+        if (!start->hi || !nop->hi) {
+            accu_skip(result, 1);
+            return;
+        }
+        int32_t lo = (int32_t)nop->lo - (int32_t)start->hi;
+        int32_t hi = (int32_t)nop->hi - (int32_t)start->lo;
+        midpoints[n] = (lo + hi) / 2;
+    }
+    _Static_assert(OVERLAP_REPEATS == 3, "Median of three START-to-NOP samples");
+    int32_t a = midpoints[0], b = midpoints[1], c = midpoints[2];
+    int32_t low = a < b ? a : b;
+    int32_t high = a > b ? a : b;
+    int32_t median = c < low ? low : c > high ? high : c;
+    accu_timing(result, median, 120000, 132000);
+}
+
 __attribute__((cold)) static void emit_dma_pair(struct text_chunk *chunk, overlap_text_line emit)
 {
-    for (unsigned n = 0; n < dma_pair_count; ++n)
+    for (unsigned n = 0; n < OVERLAP_REPEATS; ++n)
         for (unsigned arm = 0; arm < PAIR_ARMS; ++arm) {
             const struct dma_pair_trial *r = &dma_pairs[n][arm];
             if (!r->edge[PAIR_FIRST].hi && !r->failed)
@@ -1718,6 +1760,7 @@ const struct accu_test accu_overlap_tests[] = {
     {SP_DMA_SERIAL_ID, "rsp.serial-dma-before-wrapping-read", dma_serial_case},
     {SP_IMEM_QUEUE_ID, "rsp.imem-wrapping-queued-write", accu_rsp_imem_queue},
     {SP_IMEM_OFFER_ID, "rsp.imem-fetch-before-queued-dma", accu_rsp_imem_offer},
+    {SP_DMA_PAIR_TIMING_ID, "rdp.seq-dma.start-to-nop", dma_pair_start_to_nop},
     {SI_SP_DP_ID, "si.sp-dma-with-prior-dp", overlap_case},
     {SI_SP_AI_ID, "si.sp-dma-with-ai-fifo", audio_case},
     {SI_AI_DP_ID, "si.audio-prior-dp-order", audio_order_case},
