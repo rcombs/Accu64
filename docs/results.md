@@ -118,6 +118,15 @@ sample index, Count bracket relative to launch, and raw hexadecimal
 MI_INTR and SP_STATUS. Indices 0–4 are before ACK 1, after ACK 1,
 before ACK 2, after ACK 2, and after DMA drain.
 
+IDs 295–297 also emit `SPIRQSTAGE` with the decimal test ID, decimal
+Count bracket, raw hexadecimal MI_INTR and SP_STATUS, and decimal
+callback count. The bracket observes the first pending source of the
+second dispatch window. Each `SPIRQDELIVERY` line gives the decimal
+test ID and callback index, hexadecimal MI source bit, decimal Count
+bracket, and raw hexadecimal MI_INTR and SP_STATUS after the SDK's ACK.
+For co-pending delivery, the first callback also shows the state
+before the second source's ACK.
+
 Cartridge USB sends these lines in bursts of up to 2,048 bytes. A capture
 client can consume the complete batch as soon as it receives the matching
 `END` line, independent of the display cycle.

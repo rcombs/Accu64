@@ -24,6 +24,7 @@ until it has been run under those conditions.
 | 285–288 | [IMEM DMA address alignment](rsp.md#imem-dma-address-alignment) | RSP-issued IMEM reads with independently varied source and destination low bits, exact payload and guards, and final cursors |
 | 289–291 | [D-cache Hit Writeback tag and eviction](rsp.md#d-cache-hit-writeback-tag) | TagLo after fresh fill and across Hit Writeback D, plus separate same-index eviction checks with and without writeback |
 | 292–294 | [SP interrupts during RSP DMA](rsp.md#sp-interrupts-during-rsp-dma) | Two RSP assertions separated by CPU ACK, with immediate and delayed ACK arms and a single-assertion control |
+| 295–297 | [DP FullSync with two SP interrupts](rsp.md#dp-fullsync-with-two-sp-interrupts) | Matched SP assertions with no DP or DP pending before or after SP2, raw MI/SP samples, and callback order |
 | 300–304 | `dpc-start-gclk-n64-01` | Empty, NOP and FullSync controls, settled cursor/clock and MI.DP behavior |
 | 310–377 | `dpc-status-pairs-n64-01` | All 68 CPU and RSP clear/set combinations, repeated readback and unchanged cursor |
 | 400–411 | `ai-final-beat-physical-01` | Twelve descriptor controls at two rates, BUSY vs LEN, first and queued IRQs, drain |

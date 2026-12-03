@@ -405,3 +405,48 @@ writes with its own DMA and ACK schedule. The game capture receipt
 SHA-256 was
 `bb01153efd86ac35db4d7cae4ae078b0e37eac7703288f1e9b537c80309aab3f`.
 [Console qualification](qualification.md)
+
+### DP FullSync with two SP interrupts
+
+IDs 295–297 run the same two RSP assertions, DMA, and 512-Count first
+ACK delay. They open two CPU RCP interrupt windows and record the
+pinned libdragon MI dispatcher's callbacks. The guest snapshots
+MI_INTR and SP_STATUS before each window and again in each callback
+after the SDK acknowledges its source.
+
+| ID | CPU submission of a one-command RDRAM FullSync | Pending before the second window |
+| --- | --- | --- |
+| 295 | No DP command | SP only |
+| 296 | Before DMA launch, with DP masked until after ACK 1 | DP first, then DP and SP together |
+| 297 | After the RSP halts with SIG1/SIG2 and SP pending | SP first, then SP and DP together |
+
+The two FullSync arms leave both sources pending before opening the
+second window. libdragon dispatches SP before DP in both arms. ACKing
+SP leaves DP pending, then ACKing DP clears that bit. The early arm
+also checks that DP stays pending across ACK 1 while masked.
+
+Both SP assertions occur during DMA. In the early and no-DP arms,
+the DMA remains busy through both dispatch windows. In the late arm,
+the second SP assertion is sampled with DMA busy, then the RDRAM
+FullSync becomes pending after DMA drains. The second window in
+that arm samples the drained DMA status.
+[Raw report format](results.md#text)
+
+| Failure bit | Meaning |
+| --- | --- |
+| 12 | The FullSync failed to become pending or the staging sample differed |
+| 13 | SP/DP pending bits differed at either dispatch window or after drain |
+| 14 | Callback count or source order differed |
+| 15 | SP/DP pending bits after a callback's ACK differed |
+| 16 | SIG1/SIG2, HALT, BROKE, BUSY, or FULL differed in a callback |
+
+The stock-game journal recorded two normal SP handlers and no DP
+handler before the N64 fault. On the same game inputs, sealed Mupen
+v22 dispatched neither event, sealed ares v15 dispatched two normal
+SP events with the other audio buffer, and the provisional Mupen
+worker dispatched an SP without SIG1/SIG2, a normal SP, and then a DP.
+The physical game instructions that asserted SP or submitted DP
+remain unobserved. This test uses an explicit FullSync and controlled
+CPU masks. The N64 journal SHA-256 was
+`7d77d85ad60ea720e97e46ac3baa4bae0dd99d9df088ce85e7ee7ad533f9aec1`.
+[Console qualification](qualification.md)
