@@ -1,5 +1,67 @@
 # Console qualification
 
+## RSP source cursor immediately before a queued write
+
+Test 396 was built from revision `cbb8980` with the pinned SDK.
+ROM SHA-256
+`671a26ebb475e04fe4ada88023ec56e45089173e3c3f965e2f63160fb7f16de0`.
+The NTSC N64 with Expansion Pak and EverDrive-64 X7 ran the ROM
+from volatile USB with four neutral controllers. Both cold boots
+produced 595-row batches with 220 exact matches, 142 timings in range,
+231 observations, and one expected breakpoint. ID 139 retained the
+known X7 boot difference. ID 393 and the new ID 396 passed in all four
+USB generations of each boot, including the targeted ID 396 reruns.
+All three corrected optical packets from the first boot matched their
+USB generations.
+[Standalone schedule](rsp.md#rsp-cursor-at-the-queued-write-offer)
+
+The uninstrumented arm used the original ID 393 microcode, verified
+word for word. Each companion arm adds an RSP source-cursor read
+immediately before WR_LEN and a mailbox store after drain. All three
+arms used blanked NTSC geometry, VI_CONTROL `13016`, width 320,
+V_SYNC 525 and H_START 0. Every physical release sampled VI_CURRENT
+192 and occurred 61–62 Count after reaching that phase. The shared
+blanked geometry lets the companion align all arms to a live beam.
+The standalone ID 393 test retains its separate VI-off schedule.
+
+| Observation | N64 | Sealed ares v15 | Sealed Mupen v23 |
+| --- | ---: | ---: | ---: |
+| Pre-offer cursor, early SP polling (payload bytes) | 25,680–25,856 | 14,336 | 1,048,576 |
+| Pre-offer cursor, Count-only wait (payload bytes) | 25,808–25,984 | 14,336 | 1,048,576 |
+| Paired wait minus poll (payload bytes) | +128 | 0 | 0 |
+| Original arm, first CPU FULL bracket (Count) | 9,082–9,404 | 8,286–8,885 | Unobserved |
+| Instrumented polling arm, first CPU FULL bracket (Count) | 9,242–9,486 | 8,296–8,877 | Unobserved |
+| Wait arm, Count before its first resumed status read | 12,124–12,131 | 12,088–12,089 | Unobserved |
+
+Both N64 companion arms read row 6. Their offsets were 1,104–1,280
+bytes with early polling and 1,232–1,408 after waiting. The first
+status read after waiting saw BUSY and FULL together on hardware
+and ares. N64 drain-bracket upper edges across the three arms were
+130,331–130,451 Count. The CPU brackets track when the queued
+descriptor was observed. The RSP operand independently tracks
+source progress at the instruction just before the offer. The
+physical offer itself has no Count timestamp. The +128-byte contrast
+repeated in all 24 pairs across the exact-ROM boots. A separate
+calibration ROM recorded +272 to +512 bytes before preserving the
+original CPU polling path for the standalone ID 393. The guest's
+acceptance band includes margin for differences in observation schedule.
+
+On the same ROM, ares read row 3 plus 2,048 bytes in both arms.
+That is −11,520 to −11,344 bytes versus physical early polling and
+−11,648 to −11,472 bytes versus the physical wait. Mupen read the
+terminal primary cursor in both arms and never observed FULL.
+Both selected builds differed at ID 396. The earlier passive ares
+trace of the standalone ID 393 ROM used a distinct launch geometry
+and observed the WR_LEN write directly. Its offer timing provides
+a separate comparison.
+
+USB wire SHA-256 `ee894f175bb87569b7ec4129a32ae9d04a9aca4a456283d57b1e60e3b06d5c0a`.
+USB text SHA-256 `24f63c2d320499747da3475cafac95385d1286fee3130e07887e6c82ecc566b0`.
+Holdout USB wire SHA-256 `d6f2021b0c07b242928dd4e561e9c137efedd200b1a2fac5f992b3b7b4259aa6`.
+Holdout USB text SHA-256 `954597558f22a0252d5152f8c6aef8bcb0d39a494b0192014bd56c61fe05d518`.
+ares RAM packet SHA-256 `5ad76ddec20e7c8cf63bcb0510cf313a8def4021b37cff2394d3f2ba8264dd2c`.
+Mupen RAM packet SHA-256 `0f1e3bcc6ab625a57b04454cf6396050bfdce0a1a836260962b5b481ff833c21`.
+
 ## Signed START-to-NOP timing for sequential wrapping DMA
 
 Test 395 was built from revision `81f80ee` with the pinned SDK.
