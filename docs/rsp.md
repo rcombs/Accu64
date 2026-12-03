@@ -361,6 +361,40 @@ and CPU FULL observations. The CPU polls bound when FULL was seen.
 The RSP word describes the active cursor at the instruction
 immediately before the offer.
 
+#### Retirement under the ID 396 IMEM transfer
+
+ID 398 is the retirement companion to ID 396. It uses the same
+blanked AA0 NTSC mode, releases at VI half-line 192 and keeps the
+same RSP entry and primary RD_LEN instruction at IMEM `520` and
+`548`. All arms use a wrapping read of 256 × 4096 bytes with a
+4088-byte source skip and the same queued 2 KiB write.
+
+The taken arm runs 256 `ADDIU/BNE/NOP` groups with 255 taken
+redirects. The straight-line arm runs 256 unrolled
+`ADDIU/SLTU/NOP` groups. Both decrement r10 from 256 to zero and
+consume the updated r10 in the next instruction. SLTU tests the
+same nonzero predicate and writes spare r12, which ends at zero.
+The taken arm preserves r12's seed `4A3C`. Both arms execute the
+same exit jump and delay slot to a common offer tail. The long
+stream crosses the IMEM wrap once. Every incoming row contains
+the same instruction words at each executable address.
+
+The idle arm halts soon after enqueueing the read. The CPU samples
+HALT, BUSY and the source cursor, then releases the RSP at a target
+of +8,500 Count. It preserves r10 and r12. A common entry cursor,
+the r10/r12 witnesses and the pre-WR_LEN cursor are exported after
+drain. The offer read is the last instruction before WR_LEN.
+
+Each workload is paired with early SP MMIO polling and with
+a Count-only wait through +12,000. Both idle trials include the
+scheduled status/cursor read and release. The test records CPU
+FULL and primary promotion brackets, successor drain, and raw
+SP interrupt acknowledgement separately. Two active cursor samples
+at +32,768 and +65,536 support a separate payload-rate measurement.
+Each matched taken-minus-straight pair has a qualified range of
++1,024 to +3,328 payload bytes. Workload retirement, external
+bandwidth and the CPU observer each have their own trace fields.
+
 ### Fetch position and DPC offer before a queued write
 
 ID 394 uses the same maximal wrapping read and queued IMEM write

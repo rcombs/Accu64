@@ -611,6 +611,27 @@ the terminal BREAK. A zero upper Count denotes an absent observation.
 The last three hexadecimal fields are raw MI after SP ACK and the
 first and last successor payload words.
 
+ID 398 uses decimal ID, repeat, workload (0 taken, 1 straight-line,
+2 halted), and CPU observer (0 early polling, 1 Count-only wait).
+`IMEMRETIRE` then gives RDRAM source in hex, decimal VI_CURRENT and
+line-to-launch Count, hexadecimal RSP entry and offer cursors, signed
+decimal offer payload bytes, hexadecimal r12 and decimal r10 after
+the workload, decimal RSP FULL after WR_LEN and hexadecimal failures.
+
+`IMEMRETIRETIME` follows the same four identifiers with hexadecimal
+first CPU SP_STATUS, decimal lower and upper CPU FULL and primary
+promotion Counts, and decimal successor drain upper Count. The
+remaining fields are hexadecimal idle SP_STATUS and DRAM cursor,
+decimal idle release bracket, and hexadecimal raw MI before and after
+SP ACK. Zero upper edges mark missing observations.
+
+`IMEMRETIREBW` follows the four identifiers with checkpoint 0 or 1,
+decimal Count bracket, and hexadecimal SP_STATUS, SP_DRAM_ADDR,
+SP_MEM_ADDR, SP_DRAM_ADDR again and SP_STATUS again.
+`IMEMRETIREPAIR` gives ID, repeat, observer and signed
+taken-minus-straight offer payload bytes. `IMEMRETIREOBSERVER`
+gives ID, repeat, workload and signed wait-minus-poll payload bytes.
+
 ID 1025 emits `SPBRANCH` with decimal ID, case (0 BEQ untaken,
 1 BEQ taken, 2 BNE untaken, 3 BNE taken), repeat and arm (0 adjacent,
 1 separated, 2 independent). The remaining fields are the upper
