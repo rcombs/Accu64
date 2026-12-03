@@ -308,6 +308,23 @@ post-ACK MI_INTR. `GFXYIELDTAIL` pairs the signed decimal lower and
 upper raw DP-minus-final-SP bounds with the same bounds for
 CPU acknowledgement.
 
+ID 382 emits `PREEMPT` with decimal ID, repeat, arm (0 short, 1
+long) and launch VI halfline, hexadecimal failure bitmap, decimal
+completed segments and hexadecimal SP_STATUS after SET_SIG0.
+Decimal Count brackets for the request check and the SET_SIG0 write
+follow, then decimal request VI_CURRENT and hexadecimal SP_STATUS
+before the command, DPC START, END, CURRENT, STATUS and MI_INTR.
+A zero write bracket denotes the arm with no SET_SIG0 write.
+
+`PREEMPTSP` gives the same ID, repeat and arm, then event index (0
+initial graphics, 1 first audio, 2 first graphics resume, 3 second
+audio, 4 final graphics resume), decimal Count brackets for release
+and raw MI.SP, then hexadecimal SP_STATUS, SP PC, MI_INTR and MI_INTR
+after ACK. `PREEMPTDP` gives accepted-END, terminal-CURRENT, raw DP
+and DP acknowledgement brackets. `PREEMPTDELTA` gives the signed
+decimal second audio release minus raw final graphics SP bracket.
+All absolute brackets are relative to launch.
+
 ID 1020 emits `OVERLAP` with decimal ID and connected-controller
 bitmask, then hexadecimal SP first source/end, second source/end,
 launch PC and terminal BREAK PC. Each `OVERLAPROW` starts with

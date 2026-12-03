@@ -227,3 +227,35 @@ SIG0 requests and audio dispatch are supplied by the guest. Software
 service means a polling acknowledgement in this fixture. The graphics
 segments and list are original to Accu64.
 [Raw report format](results.md#text)
+
+## Fixed-request graphics preemption
+
+ID 382 launches at VI halfline 192 with the same graphics and audio
+programs and AI FIFO as ID 381. Both arms start with one requested
+graphics yield, launch the first audio task at +8,500 Count, and
+resume graphics at +12,500. The resumed graphics loop uses 1,024
+iterations per segment in the short arm and 6,144 in the long arm.
+
+At +20,000 Count, the CPU checks whether graphics already completed.
+It writes SET_SIG0 only while graphics is running and brackets that
+write independently of the audio release. Both arms dispatch the
+same second audio program at +36,000 Count. The long arm expects a
+second yielded SP before dispatch and resumes graphics after audio
+completes, at +40,500 Count. The short arm expects final graphics SP
+before the request and still dispatches the second audio task.
+
+The result scores both audio releases within 256 Count of their
+scheduled times, the graphics halt or yield state at the request,
+and the signed interval from raw final graphics SP to second audio
+release. Its bracket must fit +16,500 to +18,000 Count in the short
+arm or −11,500 to −9,900 Count in the long arm. The request check
+must start within 256 Count of its target and finish within 512.
+A halted, recognized graphics PC allows the audio dispatch to proceed
+even if the status flags fail their separate check.
+Both arms verify ACK, final graphics work, the accepted END and
+terminal CURRENT, and the framebuffer witnesses after FullSync.
+The request snapshot retains raw DPC START, END, CURRENT and STATUS,
+including both range-valid bits. The private list uses a single
+nonwrapping RDRAM range.
+
+[Raw report format](results.md#text)
