@@ -1,0 +1,162 @@
+#!/usr/bin/env python3
+"""Read a checksummed Accu64 result page from its framebuffer or a RAM export."""
+
+import argparse
+import json
+import struct
+from pathlib import Path
+import zlib
+
+
+COLUMNS, ROWS = 100, 16
+PAGE_BYTES = COLUMNS * ROWS // 8
+HEADER = struct.Struct(">4sBBHHI")
+SUMMARY_HEADER = struct.Struct(">4sBIH9H")
+RAM_HEADER = struct.Struct(">4sIII")
+RECORD = struct.Struct(">HBIII")
+KINDS = ("pending", "match", "different", "timing", "observed", "skipped", "fault", "expected_fault")
+SUMMARY_KINDS = ("match", "different", "timing_in", "timing_out", "observed", "skipped",
+                 "expected_fault", "fault", "pending")
+
+
+def signed(value):
+    return value - (1 << 32) if value & (1 << 31) else value
+
+
+def decode(packet):
+    if packet[:4] == b"AS64":
+        return _decode_summary(packet)
+    return _decode_detail(packet)
+
+
+def _decode_summary(packet):
+    if len(packet) != PAGE_BYTES:
+        raise ValueError("Invalid Accu64 summary page size")
+    _, version, generation, total, *counts = SUMMARY_HEADER.unpack_from(packet)
+    if version != 1:
+        raise ValueError("Unsupported Accu64 summary version")
+    end = SUMMARY_HEADER.size
+    if zlib.crc32(packet[:end]) != int.from_bytes(packet[end:end + 4], "big"):
+        raise ValueError("Accu64 summary checksum mismatch")
+    if sum(counts) != total:
+        raise ValueError("Accu64 summary counts do not sum to total")
+    return {"type": "summary", "generation": generation, "total": total,
+            "counts": dict(zip(SUMMARY_KINDS, counts, strict=True))}
+
+
+def _decode_detail(packet):
+    if len(packet) < HEADER.size + 4:
+        raise ValueError("Incomplete Accu64 packet")
+    magic, version, count, page, pages, generation = HEADER.unpack_from(packet)
+    if magic == b"AS64":
+        raise ValueError("Accu64 summary pages cannot be part of a RAM export")
+    if magic != b"AC64" or version != 1:
+        raise ValueError("Accu64 version 1 magic is missing")
+    if not 1 <= count <= 10 or not 0 <= page < pages:
+        raise ValueError("Invalid page geometry")
+    payload_end = HEADER.size + RECORD.size * count
+    if (len(packet) < payload_end + 4
+            or zlib.crc32(packet[:payload_end]) != int.from_bytes(packet[payload_end:payload_end + 4], "big")):
+        raise ValueError("Accu64 page checksum mismatch")
+
+    results = []
+    ids = set()
+    for test_id, kind, value, lower, upper in RECORD.iter_unpack(packet[HEADER.size:payload_end]):
+        if not test_id or test_id in ids or kind >= len(KINDS):
+            raise ValueError("Invalid or duplicate test record")
+        ids.add(test_id)
+        row = {"id": test_id, "kind": KINDS[kind], "value": value}
+        if kind == 3:
+            value, lower, upper = map(signed, (value, lower, upper))
+            if lower > upper:
+                raise ValueError("Invalid timing bounds")
+            outside = value - lower if value < lower else value - upper if value > upper else 0
+            row.update(value=value, lower=lower, upper=upper,
+                       from_center=value - (lower + (upper - lower) // 2), outside=outside)
+        elif kind in (6, 7):
+            row.update(cause=value, epc=lower, bad_vaddr=upper)
+        elif kind in (1, 2):
+            row.update(expected=lower)
+        results.append(row)
+    return {"page": page, "pages": pages, "generation": generation, "results": results}
+
+
+def decode_export(data):
+    """Decode contiguous pages from the symbol accu_export in RDRAM byte order."""
+    if len(data) < PAGE_BYTES:
+        raise ValueError("Export has no complete pages")
+    first = _decode_detail(data[:PAGE_BYTES])
+    pages = first["pages"]
+    if len(data) < pages * PAGE_BYTES:
+        raise ValueError("Export is truncated")
+    results = [_decode_detail(data[i * PAGE_BYTES:(i + 1) * PAGE_BYTES]) for i in range(pages)]
+    if any(p["page"] != i or p["pages"] != pages or p["generation"] != first["generation"]
+           for i, p in enumerate(results)):
+        raise ValueError("Export mixes pages or batch generations")
+    ids = [row["id"] for p in results for row in p["results"]]
+    if len(ids) != len(set(ids)):
+        raise ValueError("Export repeats test IDs")
+    return results
+
+
+def decode_block(data):
+    """Decode the complete object beginning at the accu_export ELF symbol."""
+    if len(data) < RAM_HEADER.size:
+        raise ValueError("Missing RDRAM export header")
+    ready, version, generation, count = RAM_HEADER.unpack_from(data)
+    if ready != b"AC64" or version != 1:
+        raise ValueError("RDRAM export is incomplete")
+    pages = decode_export(data[RAM_HEADER.size:])
+    if len(pages) != count or pages[0]["generation"] != generation:
+        raise ValueError("RDRAM header and pages disagree")
+    return pages
+
+
+def optical(image, x=10, y=178, dx=3.0, dy=3.0):
+    """Sample the interior of each cell. x/y specify the first cell's edge."""
+    gray = image.convert("L")
+    result = bytearray(PAGE_BYTES)
+    if not (dx > 0 and dy > 0 and 0 <= x and 0 <= y
+            and x + dx * COLUMNS <= gray.width and y + dy * ROWS <= gray.height):
+        raise ValueError("Optical grid is outside the image")
+    for bit in range(COLUMNS * ROWS):
+        px = int(x + (bit % COLUMNS + 0.5) * dx)
+        py = int(y + (bit // COLUMNS + 0.5) * dy)
+        if gray.getpixel((px, py)) >= 128:
+            result[bit // 8] |= 0x80 >> (bit % 8)
+    return bytes(result)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("source", type=Path)
+    group = parser.add_mutually_exclusive_group()
+    group.add_argument("--raw-page", action="store_true")
+    group.add_argument("--ram-export", action="store_true")
+    group.add_argument("--ram-block", action="store_true")
+    parser.add_argument("--x", type=float, default=10)
+    parser.add_argument("--y", type=float, default=178)
+    parser.add_argument("--dx", type=float, default=3)
+    parser.add_argument("--dy", type=float, default=3)
+    args = parser.parse_args()
+    try:
+        if args.ram_block:
+            result = decode_block(args.source.read_bytes())
+        elif args.ram_export:
+            result = decode_export(args.source.read_bytes())
+        elif args.raw_page:
+            result = decode(args.source.read_bytes())
+        else:
+            try:
+                from PIL import Image
+            except ImportError:
+                parser.error("Install Pillow to decode image files")
+            with Image.open(args.source) as image:
+                result = decode(optical(image, args.x, args.y, args.dx, args.dy))
+    except (OSError, ValueError) as exc:
+        parser.error(str(exc))
+    print(json.dumps(result, indent=2))
+
+
+if __name__ == "__main__":
+    main()

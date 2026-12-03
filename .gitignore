@@ -1,0 +1,5 @@
+/build/
+/accu64.z64
+/sdk/
+/toolchain/
+__pycache__/

@@ -1,0 +1,176 @@
+"""Check the actual C encoder against the independent Python packet reader."""
+
+from pathlib import Path
+import os
+import struct
+import subprocess
+from tempfile import TemporaryDirectory
+import unittest
+import zlib
+
+from tools import check_text, decode
+
+
+ROOT = Path(__file__).resolve().parents[1]
+PROGRAM = r'''
+#include "report.h"
+#include <stdio.h>
+
+int main(void)
+{
+    static const struct accu_test tests[] = {{3, "exact", 0}, {8, "timed", 0}, {10, "fault", 0}};
+    struct accu_row rows[] = {{.test=&tests[0]}, {.test=&tests[1]}, {.test=&tests[2]}};
+    accu_exact(&rows[0].result, 42, 42);
+    accu_timing(&rows[1].result, -20, -10, 5);
+    rows[2].result = (struct accu_result){ACCU_FAULT, 0x80000024, 0x80001000, 0xA0000001};
+    if (accu_offset(&rows[1].result) != -17 || accu_outside(&rows[1].result) != -10)
+        return 1;
+    uint8_t packet[ACCU_PACKET_MAX] = {0};
+    accu_packet(packet, rows, 2, 0, 2, 7);
+    if (fwrite(packet, ACCU_PACKET_MAX, 1, stdout) != 1)
+        return 2;
+    accu_packet(packet, rows+2, 1, 1, 2, 7);
+    if (fwrite(packet, ACCU_PACKET_MAX, 1, stdout) != 1)
+        return 3;
+    uint8_t summary_packet[ACCU_PACKET_MAX] = {0};
+    struct accu_summary summary = accu_summarize(rows, 3);
+    accu_summary_packet(summary_packet, &summary, 7);
+    return fwrite(summary_packet, ACCU_PACKET_MAX, 1, stdout) != 1;
+}
+'''
+
+
+class OpticalFrame:
+    width, height = 320, 240
+
+    def __init__(self, packet):
+        self.packet = packet
+
+    def convert(self, mode):
+        return self
+
+    def getpixel(self, xy):
+        x, y = xy
+        bit = (y - 178) // 3 * decode.COLUMNS + (x - 10) // 3
+        return 255 if self.packet[bit // 8] & (0x80 >> (bit % 8)) else 0
+
+
+def summary_packet(*, version=1, total=45):
+    header = struct.pack(">4sBIH9H", b"AS64", version, 0x01020304, total, *range(1, 10))
+    return (header + struct.pack(">I", zlib.crc32(header))).ljust(200, b"\0")
+
+
+class ReportTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        with TemporaryDirectory() as work:
+            path = Path(work)
+            (path / "main.c").write_text(PROGRAM)
+            subprocess.run([os.environ.get("CC", "cc"), "-std=c11", "-Wall", "-Wextra", "-Werror",
+                            "-I", ROOT / "src", ROOT / "src/report.c", path / "main.c",
+                            "-o", path / "report"], check=True)
+            data = subprocess.check_output([path / "report"])
+            cls.data = data[:2 * decode.PAGE_BYTES]
+            cls.encoded_summary = data[2 * decode.PAGE_BYTES:]
+
+    def test_round_trip(self):
+        pages = decode.decode_export(self.data)
+        self.assertEqual(len(pages), 2)
+        self.assertEqual(pages[0]["generation"], 7)
+        exact, timing = pages[0]["results"]
+        self.assertEqual(exact, {"id": 3, "kind": "match", "value": 42, "expected": 42})
+        self.assertEqual(timing, {"id": 8, "kind": "timing", "value": -20, "lower": -10, "upper": 5,
+                                  "from_center": -17, "outside": -10})
+        self.assertEqual(pages[1]["results"][0]["epc"], 0x80001000)
+
+    def test_c_summary_round_trip(self):
+        summary = decode.decode(self.encoded_summary)
+        self.assertEqual(summary["type"], "summary")
+        self.assertEqual(summary["generation"], 7)
+        self.assertEqual(summary["total"], 3)
+        self.assertEqual({k: v for k, v in summary["counts"].items() if v},
+                         {"match": 1, "timing_out": 1, "fault": 1})
+
+    def test_fault_and_corruption(self):
+        corrupted = bytearray(self.data)
+        corrupted[20] ^= 1
+        with self.assertRaisesRegex(ValueError, "checksum"):
+            decode.decode_export(corrupted)
+        with self.assertRaisesRegex(ValueError, "truncated"):
+            decode.decode_export(self.data[:decode.PAGE_BYTES])
+
+    def test_optical_sampling(self):
+        first = self.data[:decode.PAGE_BYTES]
+        self.assertEqual(decode.optical(OpticalFrame(first)), first)
+        with self.assertRaises(ValueError):
+            decode.optical(OpticalFrame(first), dx=5)
+
+    def test_summary_optical_sampling(self):
+        packet = summary_packet()
+        self.assertEqual(decode.optical(OpticalFrame(packet)), packet)
+        self.assertEqual(decode.decode(packet), {
+            "type": "summary", "generation": 0x01020304, "total": 45,
+            "counts": {"match": 1, "different": 2, "timing_in": 3, "timing_out": 4,
+                       "observed": 5, "skipped": 6, "expected_fault": 7, "fault": 8, "pending": 9},
+        })
+
+    def test_summary_validation(self):
+        corrupt = bytearray(summary_packet())
+        corrupt[20] ^= 1
+        with self.assertRaisesRegex(ValueError, "summary checksum"):
+            decode.decode(corrupt)
+        with self.assertRaisesRegex(ValueError, "sum to total"):
+            decode.decode(summary_packet(total=46))
+        with self.assertRaisesRegex(ValueError, "summary version"):
+            decode.decode(summary_packet(version=2))
+        with self.assertRaisesRegex(ValueError, "summary page size"):
+            decode.decode(summary_packet()[:-1])
+
+    def test_summary_outside_ram_exports(self):
+        summary = summary_packet()
+        for data in (summary, self.data[:decode.PAGE_BYTES] + summary):
+            with self.subTest(first_magic=data[:4]):
+                with self.assertRaisesRegex(ValueError, "summary.*RAM export"):
+                    decode.decode_export(data)
+        header = struct.pack(">4sIII", b"AC64", 1, 0x01020304, 1)
+        with self.assertRaisesRegex(ValueError, "summary.*RAM export"):
+            decode.decode_block(header + summary)
+
+    def test_ram_block_header(self):
+        header = struct.pack(">4sIII", b"AC64", 1, 7, 2)
+        self.assertEqual(decode.decode_block(header + self.data), decode.decode_export(self.data))
+        with self.assertRaisesRegex(ValueError, "disagree"):
+            decode.decode_block(header[:11] + b"\x08" + header[12:] + self.data)
+
+    def test_text_qualification(self):
+        transcript = (
+            "ACCU64/1 BEGIN 1 4\n"
+            "ACCU64/1 1 EXPECTED 00000024 80000000 ffffffff Expected BREAK\n"
+            "ACCU64/1 2 MATCH 00000001 00000001 00000001 Cleanup\n"
+            "ACCU64/1 3 TIMING 98 97 98 +1 +0 Expected phase\n"
+            "ACCU64/1 139 DIFFERENT 00000002 00000000 00000000 Inherited VI\n"
+            "ACCU64/1 END 1\n"
+        )
+        _, rows = check_text.batches(transcript)[0]
+        self.assertEqual([issue[0] for issue in check_text.issues(rows)], [139])
+        self.assertEqual(check_text.issues(rows, [139]), [])
+        with self.assertRaisesRegex(ValueError, "row count"):
+            check_text.batches(transcript.replace("BEGIN 1 4", "BEGIN 1 5"))
+
+    def test_reference_timings_track_units_and_controller_mask(self):
+        reference = {
+            412: ("OBSERVED", (1464 << 16, 0, 0), "DACRATE"),
+            524: ("OBSERVED", (0x03010000, 0, 0), "batch"),
+            529: ("OBSERVED", (0x0F010000, 0, 0), "batch upper"),
+        }
+        target = {
+            412: ("OBSERVED", ((1464 << 16) + 16384, 0, 0), "DACRATE"),
+            524: ("OBSERVED", (0x0300FFFF, 0, 0), "batch"),
+            529: ("OBSERVED", (0x00010001, 0, 0), "batch upper"),
+        }
+        lines = list(check_text.reference_timings(target, [reference]))
+        self.assertIn("Count/frame 1464.250000", lines[0])
+        self.assertIn("outside +0.250000", lines[0])
+        self.assertIn("mask 3 Count 65535", lines[1])
+        self.assertIn("outside -1", lines[1])
+        self.assertIn("no matching reference", lines[2])

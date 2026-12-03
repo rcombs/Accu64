@@ -1,0 +1,146 @@
+#!/usr/bin/env python3
+"""Validate a complete Accu64 USB or ISViewer transcript."""
+
+import argparse
+from collections import Counter
+from pathlib import Path
+import re
+
+
+BEGIN = re.compile(r"ACCU64/1 BEGIN (\d+) (\d+)")
+END = re.compile(r"ACCU64/1 END (\d+)")
+ROW = re.compile(r"ACCU64/1 (\d+) (MATCH|DIFFERENT|PENDING|OBSERVED|SKIPPED|FAULT|EXPECTED|TIMING) (.+)")
+
+
+def batches(text):
+    active = None
+    ready = []
+    for line in text.splitlines():
+        if hit := BEGIN.fullmatch(line.strip()):
+            generation, count = map(int, hit.groups())
+            active = generation, count, {}
+        elif hit := END.fullmatch(line.strip()):
+            if active is None:
+                continue
+            generation, count, rows = active
+            if int(hit[1]) != generation or count != len(rows):
+                raise ValueError("Accu64 batch has mismatched generation or row count")
+            ready.append((generation, rows))
+            active = None
+        elif active is not None and (hit := ROW.fullmatch(line.strip())):
+            id, kind, body = int(hit[1]), hit[2], hit[3]
+            if not 1 <= id <= 65535 or id in active[2]:
+                raise ValueError(f"Invalid or duplicate test ID {id}")
+            fields = body.split(None, 5 if kind == "TIMING" else 3)
+            if len(fields) != (6 if kind == "TIMING" else 4):
+                raise ValueError(f"Test {id} has no complete result")
+            try:
+                values = tuple(int(x, 10 if kind == "TIMING" else 16) for x in fields[:-1])
+            except ValueError as exc:
+                raise ValueError(f"Test {id} has invalid result words") from exc
+            if kind == "TIMING":
+                value, lo, hi, offset, outside = values
+                bound = value - lo if value < lo else value - hi if value > hi else 0
+                if lo > hi or offset != value - (lo + (hi-lo)//2) or outside != bound:
+                    raise ValueError(f"Test {id} has inconsistent timing")
+            elif (any(value < 0 or value >= 1 << 32 for value in values)
+                  or kind == "MATCH" and values[0] != values[1]
+                  or kind == "DIFFERENT" and values[0] == values[1]):
+                raise ValueError(f"Test {id} has inconsistent result words")
+            active[2][id] = (kind, values, fields[-1])
+    if not ready:
+        raise ValueError("No complete Accu64 batch")
+    return ready
+
+
+def issues(rows, allowed_boot=()):
+    bad = []
+    for id, (kind, values, name) in rows.items():
+        if kind == "EXPECTED" and (id != 1 or (values[0] >> 2) & 31 != 9):
+            bad.append((id, "UNEXPECTED EXCEPTION", values, name))
+        if id in allowed_boot:
+            continue
+        if kind in ("DIFFERENT", "PENDING", "SKIPPED", "FAULT") or kind == "TIMING" and values[-1]:
+            bad.append((id, kind, values, name))
+    if rows.get(1, ("",))[0] != "EXPECTED" or rows.get(2, ("",))[0] != "MATCH":
+        bad.append((1, "RECOVERY CONTROL INCOMPLETE", (), "Expected BREAK and cleanup"))
+    return bad
+
+
+def timing_observations(rows):
+    for test_id, (kind, values, name) in rows.items():
+        if kind != "OBSERVED":
+            continue
+        if 412 <= test_id <= 416:
+            yield test_id, None, values[0], name
+        elif 520 <= test_id <= 529:
+            word = values[0]
+            yield test_id, word >> 24, word & 0xFFFFFF, name
+
+
+def reference_timings(rows, reference_rows):
+    """Report signed deviations for DAC or matching PIF observations."""
+    profiles = {}
+    for reference in reference_rows:
+        for test_id, mask, value, _ in timing_observations(reference):
+            profiles.setdefault((test_id, mask), []).append(value)
+    for test_id, mask, observed, name in timing_observations(rows):
+        context = f"{test_id} {name}"
+        if mask is not None:
+            context += f" mask {mask:x} Count"
+        else:
+            context += " Count/frame"
+        samples = profiles.get((test_id, mask))
+        lower, upper = (min(samples), max(samples)) if samples else (observed, observed)
+        delta = observed - (lower + (upper - lower) // 2)
+        outside = observed - lower if observed < lower else observed - upper if observed > upper else 0
+        if mask is None:
+            measure = f"{observed / 65536:.6f}"
+            range_text = f"{lower / 65536:.6f}–{upper / 65536:.6f}"
+            offsets = f"offset {delta / 65536:+.6f} outside {outside / 65536:+.6f}"
+        else:
+            measure = str(observed)
+            range_text = f"{lower}–{upper}"
+            offsets = f"offset {delta:+d} outside {outside:+d}"
+        suffix = f"range {range_text} {offsets}" if samples else "(no matching reference)"
+        yield f"{context} {measure} {suffix}"
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("transcript", type=Path)
+    parser.add_argument("--rows", type=int, help="Require this number of declared test IDs")
+    parser.add_argument("--generation", type=int, help="Check this generation instead of all completed batches")
+    parser.add_argument("--timing-reference", type=Path, action="append", default=[],
+                        help="Compare PIF and DAC observations to console transcripts")
+    parser.add_argument("--allow-everdrive-boot", type=int, action="append", default=[],
+                        help="Name one known EverDrive-only boot exception by ID")
+    a = parser.parse_args()
+    if any(not 100 <= id < 200 for id in a.allow_everdrive_boot):
+        parser.error("Only explicit boot IDs 100–199 can be excepted")
+    try:
+        reports = batches(a.transcript.read_text(errors="replace"))
+        reference_rows = [rows for file in a.timing_reference
+                          for _, rows in batches(file.read_text(errors="replace"))]
+    except (OSError, ValueError) as exc:
+        parser.error(str(exc))
+    selected = [batch for batch in reports if a.generation is None or batch[0] == a.generation]
+    if not selected:
+        parser.error(f"Generation {a.generation} is missing")
+    failed = False
+    for generation, rows in selected:
+        if a.rows is not None and len(rows) != a.rows:
+            parser.error(f"Expected {a.rows} rows, got {len(rows)} in batch {generation}")
+        print(f"Batch {generation}, {len(rows)} tests: {dict(Counter(r[0] for r in rows.values()))}")
+        mismatches = issues(rows, a.allow_everdrive_boot)
+        for id, kind, value, name in mismatches:
+            print(id, kind, name, value)
+        if reference_rows:
+            for row in reference_timings(rows, reference_rows):
+                print(row)
+        failed |= bool(mismatches)
+    return failed
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

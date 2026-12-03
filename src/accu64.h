@@ -1,0 +1,50 @@
+#ifndef ACCU64_H
+#define ACCU64_H
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+enum accu_kind {
+    ACCU_PENDING, ACCU_EQUAL, ACCU_DIFFERENT, ACCU_TIMING,
+    ACCU_OBSERVED, ACCU_SKIPPED, ACCU_FAULT, ACCU_EXPECTED_FAULT,
+};
+
+struct accu_result {
+    uint32_t kind;
+    uint32_t value;
+    uint32_t lower;
+    uint32_t upper;
+};
+
+struct accu_test {
+    uint16_t id;
+    const char *name;
+    void (*run)(struct accu_result *);
+};
+
+/* Exact comparisons and observations have unsigned 32-bit values. Timing
+ * samples and inclusive reference endpoints are signed 32-bit values.
+ * The test description documents the unit and the origin of its bounds. */
+void accu_exact(struct accu_result *, uint32_t observed, uint32_t expected);
+void accu_timing(struct accu_result *, int32_t observed, int32_t min, int32_t max);
+void accu_observe(struct accu_result *, uint32_t value);
+void accu_skip(struct accu_result *, uint32_t reason);
+
+/* Set a bounded cleanup callback before changing machine state. The runner
+ * calls it after normal return and after a handled synchronous exception.
+ * The callback can inspect suite-owned static state, including saved registers. */
+void accu_on_cleanup(void (*restore)(void));
+/* Annotate a test that intentionally triggers a synchronous CP0 ExcCode. */
+void accu_expect_exception(unsigned code);
+
+extern const struct accu_test accu_boot_tests[];
+extern const struct accu_test accu_rsp_tests[];
+extern const struct accu_test accu_rdp_tests[];
+extern const struct accu_test accu_ai_tests[];
+extern const struct accu_test accu_si_tests[];
+
+
+extern const struct accu_test accu_cpu_tests[];
+
+#endif

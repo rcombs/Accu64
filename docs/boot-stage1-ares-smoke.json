@@ -1,0 +1,56 @@
+{
+  "scope": "Two direct emulator PIF boots of the same minimal ELF witness. The device state and timing words are raw native observations.",
+  "libdragon_sdk": "e356bf3f56f7afbf7e5246329562f145965cfdfc",
+  "toolchain": "mips64-elf-gcc 16.2.0",
+  "runner_sha256": "ae27ab96327c2dcb9a8b90c4d1635a95670b5c0eb698204b5e828c51743ab66d",
+  "ntsc_pif_sha256": "fa7b09795ef1e54461e59f6f2d902368133e3f1cd980e34383e6a780d74beffd",
+  "witness_source_sha256": "efa66a320e6f107bb5610cd479f2b734771cf5f8746d38c71441b3ea2d602d3f",
+  "witness_elf_sha256": "25f9ad99101804f6874ad19710e2b4129d7d5cd8ad730b06826eabfd08f8d92a",
+  "dev_trampoline_sha256": "a439577f56be98d164a21a533307b932c9ecdf6ed470b13e72658010bbd92252",
+  "diagnostic_stage1_dmem_bytes": 3312,
+  "diagnostic_stage1_dmem_capacity": 4032,
+  "arms": {
+    "control": {
+      "header_sha256": "d5f4fa7b73ade0686469811e429efe5cc95a88d1f08e233cf24236735b3f1fac",
+      "rom_sha256": "e69b201b0625def505094c62bbd792b6a4f5c875077d12a047a85976220cf8c1",
+      "packet_sha256": "7355519e154565a9cffa26766ce31462aa28ba91df7c9ca8c324569f4a67ad8e",
+      "words": [
+        "41435550",
+        "00000000",
+        "00000000",
+        "00000000",
+        "00000000",
+        "00000000",
+        "00000000",
+        "00000000",
+        "00000000",
+        "00000000",
+        "00000000",
+        "00000000",
+        "00000000"
+      ],
+      "reported_field": 23
+    },
+    "variant": {
+      "header_sha256": "8d77ac088235bac0aabb2858cfb448e11694058fab3af43ea1ae440a47b718a1",
+      "rom_sha256": "b68028cc4140ab04ce6ad3078e776e5652c134aaa1563fa1eb6d2079de18a7d2",
+      "packet_sha256": "5462436baff46c8dc901bd45dd29a8a35aaa8470ee5ab398683e2f02e84f1524",
+      "words": [
+        "41435550",
+        "4149504c",
+        "004ebdaa",
+        "34000000",
+        "00000000",
+        "00000000",
+        "00000000",
+        "00000000",
+        "00000026",
+        "00000000",
+        "00000080",
+        "00000000",
+        "004ebf58"
+      ],
+      "reported_field": 22
+    }
+  }
+}

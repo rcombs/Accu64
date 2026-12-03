@@ -1,0 +1,111 @@
+# Serial Interface
+
+The [SI tests](../src/si.c) use two guarded RDRAM destinations and a 64-byte
+PIF packet whose first byte is the `0xfe` terminator. The PIF sees no
+Joybus channel commands. These cases run with no controller or EEPROM.
+The earlier `si-busy-read-n64-01` and `si-busy-extent-n64-01` captures used
+three controllers with known replies. Those captures establish the DMA
+admission, interrupt and destination behavior. Accu64 checks the same
+effects with an independent payload. The comparison leaves controller
+reply widths and elapsed transfer time open.
+
+`SI_STATUS` bits `0x01` and `0x02` indicate DMA and I/O busy. Bit `0x08`
+is DMA error and `0x1000` is interrupt status. MI.SI is bit `0x02` in
+`MI_INTR`. Writing `SI_STATUS` acknowledges the interrupt. A DMA error
+caused by a busy write remains set across acknowledgement and persists
+until reset. A rerun can start with the bit already set and still test
+rejection, data integrity and the absence of an extra interrupt.
+
+## Cases and controls
+
+| ID | Treatment | Expected result |
+| --- | --- | --- |
+| 500 | Single idle read to A | One interrupt and one complete packet at A. `SI_DRAM_ADDR` retains A+56, the address of the final eight-byte burst. |
+| 501 | Write B to `SI_DRAM_ADDR` while A is busy | The busy write sets DMA error. A receives the only packet, with one interrupt and B intact. |
+| 502 | Write `SI_PIF_ADDR_RD64B` again while A is busy | The repeated start sets DMA error. A receives the only packet and only one interrupt occurs. |
+| 503 | Attempt both the address change and the restart while A is busy | Both writes are rejected. The original transfer finishes once at A. |
+| 504 | Wait for and acknowledge A, then address and read B | Both locations receive complete packets, with one interrupt each. |
+| 505 | Read again without rewriting the address after A | The second packet starts at A+56, overwriting the last eight bytes of the first. The final cursor is A+112. |
+| 506 | Attempt a busy retarget to B before the unaddressed read | The second packet still starts at A+56 and B stays intact. |
+| 507 | Read A, issue a separated read to B, then read without an address | The third packet starts at B+56 and A retains its first packet. |
+
+The busy arms wait 512 CP0 Count before the attempted write and check
+that SI is still busy. The interval positions the write within the DMA.
+After acknowledging an interrupt, the test keeps listening for another.
+This can expose a queued duplicate even when it writes the same bytes.
+
+## Read the mismatch word
+
+| Failure bit | Meaning |
+| --- | --- |
+| 0 | PIF packet preparation or its IRQ acknowledgement failed |
+| 1 | SI was already idle at the attempted busy write |
+| 2 | The busy write did not set DMA error |
+| 3–4 | Interrupt count for the first read or the final A address differed |
+| 5–6 | Interrupt count for the separated B read or the final B address differed |
+| 7–8 | Interrupt count for the unaddressed read or its final address differed |
+| 9–10 | A or B bytes and guards differed, respectively |
+| 11 | Final sticky error state differed |
+| 12 | Busy or interrupt status remained set after the test |
+
+The expected bitmap is zero. A setup failure can end the test before
+later checks run. `SKIPPED 1` means SI was busy or already had an
+interrupt pending. A skip word of `0x200 | byte` gives the saved PIF
+control byte in its low eight bits. The test leaves that packet intact
+because restoring active command flags can repeat a PIF operation.
+`SKIPPED 0x100` indicates that the SDK queue did not drain in time.
+
+The cold tests run before Joypad initialization. An empty SDK transaction
+prepares the PIF for raw access after boot. On a runtime rerun the runner
+suspends the VI Joypad producer before the same queue-drain transaction.
+Each test masks MI.SI, acknowledges its own transactions and restores
+the PIF RAM bytes, SI_DRAM_ADDR and interrupt mask when the device drains.
+Joypad prepares its own packet when it resumes. A device stuck busy
+stays masked so a late raw-test interrupt cannot reach the SDK's idle
+handler.
+## Controller detection and PIF replies
+
+The controller tests re-identify their selected ports each time they run.
+P1 through P4 map to mask bits 0 through 3. Individual tests skip all
+other channels, and the batch test issues four commands in one PIF
+packet. Leave connected controllers neutral for the button and stick
+checks. An absent controller is an ordinary test condition.
+
+| IDs | Result |
+| --- | --- |
+| 510–513 | INFO. The upper byte is the complete PIF RX header and the low three bytes are the ID or untouched guards. A full reply uses `0x03` and an absent port uses `0x83`. |
+| 514–517 | Individual READ. A present N64 pad must return header `0x04` and four zero bytes. An absent port must return `0x84` and leave all four reserved response bytes untouched. |
+| 518 | Four-port READ. Check the same contract independently on every lane in one transaction. |
+| 519 | INFO batch masks. Bits 3:0 identify present ports and bits 7:4 identify devices with a non-N64 controller type. |
+| 520–524 | Minimum read-window Count endpoint for P1 through P4, then the batch. |
+| 525–529 | Maximum read-window Count endpoint for P1 through P4, then the batch. |
+
+The INFO type must begin `05 00` for the N64 pad state test. Other
+types remain visible in INFO and cause the corresponding READ and timing
+cases to skip with `0x400` plus their port mask. READ checking does not
+send accessory, EEPROM or rumble commands.
+
+The timing records are observations. Bits 27:24 hold the detected
+presence mask and bits 23:0 hold CP0 Count from the timestamp immediately
+before issuing SI_PIF_ADDR_RD64B. Each row samples four new, verified
+transactions. A lower endpoint comes from before the last poll that
+saw no MI.SI. An upper endpoint comes from after the first poll that
+saw MI.SI. The two rows are independent samples and carry their own mask.
+Timing remains observable during nonneutral input if the reply flags
+and packet guards are valid. Use the same ROM, controller configuration and
+protocol for each timing comparison. `check_text.py report.txt
+--timing-reference silicon.txt` reports signed Count offsets and distances for
+matching masks. Repeat `--timing-reference` to use several physical captures.
+
+| Failure bits | Meaning |
+| --- | --- |
+| 3:0 | Incorrect RX length or flag byte, by port |
+| 7:4 | Incorrect or unmodified INFO bytes on success, changed bytes on absence, or nonneutral READ data, by port |
+| 8 | Changed command header, terminator, skipped slot, padding or guard |
+| 9 | DMA, interrupt, acknowledgement or final SI_DRAM_ADDR failed |
+| 10 | The failing phase was INFO |
+
+The verify-on-absence pattern follows earlier physical PIF captures
+that distinguished a missing response flag from the stale bytes that
+remain in the reserved response area. The standalone guest uses its
+own payload and clocks.

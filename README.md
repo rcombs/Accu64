@@ -1,0 +1,110 @@
+# Accu64
+
+Accu64 is a standalone Nintendo 64 accuracy cartridge. It runs its entire suite
+at boot with no controller input, save file, commercial ROM, or game assets.
+The test programs are original C and assembly. The cartridge uses the open
+[libdragon SDK](https://github.com/DragonMinded/libdragon), including its IPL3.
+The project takes inspiration from [AccuracyCoin](https://github.com/100thCoin/AccuracyCoin).
+
+## Test families
+
+- [Boot and runtime](docs/boot.md)
+- [VR4300 CPU, I-cache, and CP0 timing](docs/cpu.md)
+- [Signal Processor, DMA, and interrupts](docs/rsp.md)
+- [Display Processor command and status behavior](docs/rdp.md)
+- [Audio Interface descriptor queue](docs/ai.md)
+- [Serial Interface DMA and overlap](docs/si.md)
+- [Exception recovery](docs/recovery.md)
+
+The [coverage map](docs/coverage.md) connects the standalone tests to physical
+fixtures and lists the research checks that still run separately.
+See the [console qualification](docs/qualification.md) for the tested configurations.
+
+## Console captures
+
+![Accu64 summary on an N64](docs/screenshots/console-summary.png)
+
+![Accu64 results page on an N64](docs/screenshots/console-results.png)
+
+![Timing detail for a USB-selected test on an N64](docs/screenshots/console-timing.png)
+
+The captures use square pixels. The optical grid remains readable after
+correcting the capture card's horizontal scaling. The summary shows the
+[ordinary EverDrive VI-format difference](docs/boot.md).
+
+## Build and run
+
+Set `N64_INST` to a working libdragon SDK prefix. The reference SDK source is
+`e356bf3f56f7afbf7e5246329562f145965cfdfc` from DragonMinded/libdragon and its
+toolchain recipe uses GCC 16.2.0, binutils 2.45, and Newlib 4.4.0.20231231.
+Build the SDK and install its tools before building Accu64. On macOS use GNU Make
+(`gmake`). Keep SDK downloads and build scratch out of this repository.
+
+```sh
+N64_INST=/path/to/libdragon-sdk make -j
+make host-test
+```
+
+Load `accu64.z64` on the console or in an emulator. The companion
+`build/accu64.elf` contains symbols. Each full run shows a four-second summary,
+then automatically rotates through three-second result pages. Press A on the summary
+to view the breakdown immediately. On the breakdown screen, P1 up/down select
+a row, left/right change pages, A runs the
+selected row, Z opens its details, B resumes auto-paging, and Start runs the
+suite again. Startup results are frozen snapshots and remain tied to the actual
+boot on reruns.
+
+Libdragon sends the same text over any detected ISViewer-compatible debug
+output and supported cartridge USB transport. The report is sent in buffered
+bursts immediately after the run. On a bidirectional transport,
+send UNFLoader text commands `LIST`, `REPORT`, `ALL`, `SHOW <id>` or
+`RUN <id>`. ISViewer logging itself is an output channel. The screen and RAM
+export also work with the debug transport absent.
+
+## Read results
+
+An exact result shows the actual and expected word. A timing result shows the
+measurement and its inclusive physical range in the detail screen. The signed
+offset is relative to the range midpoint rounded toward the lower endpoint.
+The signed distance outside the range is zero for any value within the
+inclusive range. Some register and timing cases are observations while
+their standalone hardware ranges are being established.
+
+Every result page contains a checksummed binary grid beneath the text. Decode
+an unscaled 320×240 screenshot using Pillow, or use the grid options to locate
+a grid within a cropped or scaled capture.
+
+```sh
+python3 tools/decode.py screenshot.png
+python3 tools/decode.py report.bin --ram-block
+```
+
+Take one screenshot per page of the same batch generation. A debugger can
+read the RDRAM export from ELF symbol `accu_export` once its first word equals
+`0x41433634`. The 16-byte header supplies page count, followed by 200 bytes
+per page in guest byte order. See [results.md](docs/results.md) for the protocol.
+
+For a console qualification, save the complete USB transcript and run
+`python3 tools/check_text.py report.txt`. A known launch-only mismatch can
+be accepted by adding `--allow-everdrive-boot ID` for its specific boot row.
+
+## Add a test
+
+Assign a permanent ID in the subsystem's `accu_test` table. Explain the setup,
+the physical observation or reference, what a discrepancy means, and units for
+any measurement. Set per-case cleanup with `accu_on_cleanup` before changing
+shared hardware. Keep polling loops bounded and isolate their timed instruction
+sequences in assembly. Include a control alongside checks that could be
+explained by ordinary CPU phase, a stale latch, or a competing bus master.
+
+The runner records synchronous exceptions that reach libdragon's critical
+exception handler, then returns through ERET and runs per-case cleanup.
+This can recover from a breakpoint or a mapped access fault with a functioning
+handler. A damaged exception vector, bus deadlock, or broken emulator
+interrupt return can prevent recovery. The CPU BREAK self-test records an
+expected fault followed by its recovery sentinel.
+
+See [coverage.md](docs/coverage.md) for the ported cases and outstanding
+research fixtures, and [boot.md](docs/boot.md) for startup capture boundaries.
+
+Accu64 is distributed under the [MIT License](LICENSE).

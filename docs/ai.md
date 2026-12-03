@@ -1,0 +1,92 @@
+# Audio Interface (AI)
+
+## Descriptor admission, final beat, and interrupt delivery
+
+IDs 400–411 run the same six descriptor combinations at DAC rate register
+values 1520 and 16382. The combinations use a single descriptor of 8, 16,
+24, or 64 bytes, then the two orders of a queue containing 8 and 24 bytes.
+All samples are silent. The reference is the twelve-arm silicon capture
+`ai-final-beat-physical-01`.
+
+The first active descriptor raises MI.AI on admission. A waiting descriptor
+raises a second MI.AI when promoted. Stable BUSY reads must expose a
+nonzero AI_LEN, including the final eight-byte beat. The transition to
+idle does not raise another interrupt. Sampling STATUS on both sides of LEN
+avoids assigning a transition sample to a stable active descriptor.
+
+A zero result word indicates all checks succeeded. Nonzero bits show which
+observations differed.
+
+| Bit | Meaning |
+|---|---|
+| 0 | No initial interrupt was pending after descriptor submission |
+| 1 | BUSY was stable around a zero-length read |
+| 2 | A second interrupt appeared during drain of a single buffer |
+| 3 | Interrupt count disagreed with the number of submitted descriptors |
+| 4 | AI did not drain before the bounded deadline |
+
+For the 8→24 byte arm, a single interrupt can cover admission and promotion
+if the 24-byte buffer is already active by the first acknowledgement. The
+case requires that readback witness. On an IRQ-count mismatch, bits 23:16
+record the actual count.
+
+The application reserves AI for these tests. It records inherited state
+during boot and can drain an inherited zero-byte descriptor before the first
+test. An active nonzero descriptor or failure to drain the inherited state
+causes a skip. Cleanup restores the MI mask and leaves audio disabled.
+The DAC-rate and precision registers are write-only, so the tests own their
+settings. The separate silicon DAC samples-per-field sweeps are tracked in
+[coverage.md](coverage.md).
+## DACRATE and sample clock
+
+IDs 412–415 use DACRATE 1519, 1520, 1521 and 1522 with one 262,136-byte
+descriptor. ID 416 runs DACRATE 1520 with two continuously replenished
+2,144-byte descriptors. All use BITRATE 22 like the earlier five-arm
+`ai-dac-clock-physical-01` cartridge. Each descriptor points into an
+8 KiB-aligned PCM area. Before starting DMA the test zeros and writes
+back the entire used area and an extra guard against an address carry.
+
+These arms measure the active stream in an approximately 30-million
+CP0 Count window. Each endpoint requires matching BUSY and FULL around
+AI_LEN. Consumed bytes equal bytes submitted minus remaining bytes
+and one queued buffer when FULL is set. Divide by four for stereo
+frames. The observed word is unsigned Q16 Count per stereo frame.
+Divide it by 65,536 to read the period.
+
+| ID | DACRATE | Descriptor | Earlier physical reference, Count/frame |
+| --- | --- | --- | --- |
+| 412 | 1519 | 262,136 bytes | 1463.5640 |
+| 413 | 1520 | 262,136 bytes | 1465.5039 |
+| 414 | 1521 | 262,136 bytes | 1465.5614 |
+| 415 | 1522 | 262,136 bytes | 1467.4481 |
+| 416 | 1520 | Replenished 2,144-byte FIFO | 1465.5041 |
+
+The reference periods come from the earlier guest's elapsed Count and
+consumed bytes across 96 VI fields. Accu64 temporarily installs the same
+progressive NTSC timing geometry while retaining the framebuffer,
+pixel format, filter and interrupt line. It restores the original VI
+timing after the test. A standalone physical capture measured the
+1520 and 1521 long-arm periods equal to each other at 1465.418–1465.419
+Count per frame. The replenished 1520 arm measured 1465.562. The five
+absolute periods remain observations while further runs establish
+their variation.
+
+Use `check_text.py report.txt --timing-reference silicon.txt` to
+compare the periods in Count per frame with signed offsets and distances.
+
+ID 417 runs four sustained single-descriptor measurements with shorter
+tails and checks the divider relationship seen on silicon. The periods
+for 1520 and 1521 must be within 0.5 Count per stereo frame. Moving
+from 1519 to 1520 and from
+1521 to 1522 must each lengthen the period by at least 1 Count per
+frame. The 8-byte beat quantizes each progress sample to two stereo
+frames. The window is long enough to distinguish a one-tick divider
+change from that quantization.
+
+For IDs 412–416, failed-check bits 0–3 mean invalid starting sample,
+FIFO underrun, invalid ending sample or no progress, and out-of-range
+Q16 period, respectively. When bit 1 is set, bits 31:16 count observed
+underruns, saturated at 65,535. For ID 417, bits 0–3 mark the four divider
+arms in register order, bit 4 marks the equal-pair check and bits 5–6
+mark the lower and upper step controls. The expected failure word is
+zero. Cleanup drains the last silent descriptor before releasing the AI.

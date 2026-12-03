@@ -1,0 +1,61 @@
+# Boot and runtime checks
+
+Accu64 captures the application's ELF entry, then captures the beginning of `main`. The first point shows the state that the cartridge loader hands to the application. The second shows the state after libdragon's startup code and constructors have run. Both records describe the original boot when a test is rerun from the results screen. [Entry observer](../src/boot_entry.S) · [Runtime checks](../src/boot.c)
+
+## Read the boot rows
+
+The first instruction of the ELF observer reads CP0 Count. The observer uses the reserved kernel scratch registers, saves its words to the uncached alias of its own initialized data, and tail-jumps to libdragon's `_start` without a stack frame. `_start` imports the loader flags from SP DMEM and calls the constructors. The second observer runs at the beginning of `main`, before Accu64 initializes its USB or display paths. [Pinned ELF loader](https://github.com/n64brew/libdragon/blob/e356bf3f56f7afbf7e5246329562f145965cfdfc/boot/loader.c) · [Pinned runtime entry](https://github.com/n64brew/libdragon/blob/e356bf3f56f7afbf7e5246329562f145965cfdfc/src/entrypoint.S)
+
+| IDs | What the result measures |
+| --- | --- |
+| 100 | ELF-entry marker `41434254` |
+| 101–138 | ELF-entry Count bounds, CP0 and selected device registers, low words of SP and RA, and the loader flags |
+| 139 | VI_CONTROL bits 1:0 at ELF entry. A reset-style launch leaves pixel output disabled |
+| 150 | Main snapshot marker `4D41494E` |
+| 151–162 | Main Count bounds, selected CP0 and device registers, and libdragon's memory size, TV type and reset type |
+| 163–165 | Initialized data cookie, zero-filled BSS sample and constructor cookie |
+| 166–168 | Equality of the runtime memory size, TV type and reset type with the loader flags read at ELF entry |
+
+Markers, initialization checks, and handoff checks have exact expectations. The other words are raw observations, including the device registers and both Count brackets. Compute elapsed Count with unsigned 32-bit subtraction. The device reads occur in sequence, so Count, VI_CURRENT, pending interrupts and DMA status can advance within a snapshot. [Field order and addresses](../src/boot_fields.inc) · [Result formats](results.md)
+
+## Investigate a mismatch
+
+- **100 differs and 150 matches.** Check the ELF entry address and trace the actual boot jump. A fixed jump to libdragon's original `_start` can start `main` while bypassing the observer. Entry observation rows skip with reason 1 when its marker is absent. [ELF entry observer](../src/boot_entry.S)
+- **150 differs.** Check the path into the runtime capture at the beginning of `main`. Its observation rows skip with reason 2 when the marker is absent. [Runtime capture](../src/main.c) · [Marker check](../src/boot.c)
+- **139 differs.** Check ID 119 for the complete VI_CONTROL. An EverDrive menu can leave a 16-bit format active while displaying black. A documented EverDrive-only format mismatch can be excepted by its exact ID. The result measures inherited pixel format. Beam phase and RDRAM calibration still need their own measurements. [VI entry check](../src/boot.c)
+- **163, 164 or 165 differs.** Check the ELF load range for initialized data, zeroing for the BSS sample, or the constructor list and the SDK's startup call. The checks report the actual values so a trace can identify the missing store or affected region. [Initialization checks](../src/boot.c)
+- **166–168 differs.** Compare the ELF snapshot's DMEM word with the runtime value. Check the memory-size word, the byte lanes of the TV and reset flags, and their reads during startup before tracing later game or device state. [Boot flag reads](../src/boot_fields.inc) · [Pinned runtime entry](https://github.com/n64brew/libdragon/blob/e356bf3f56f7afbf7e5246329562f145965cfdfc/src/entrypoint.S)
+
+For an unexpected register or timing observation, capture the same ROM under both launch paths and record the SDK and ROM hashes, launcher and firmware, reset method, region, installed memory and any supplied state. Include the Count bounds and adjacent device rows. VI_CURRENT can advance while the picture appears black, and the reference point for Count can change during IPL3. These two snapshot points support comparisons of the handoff and startup state. A cold-retail baseline requires a separately measured launch.
+
+## Earlier hardware measurements
+
+These measurements used separate diagnostic guests on an EverDrive-64 X7 with OS 3.11. They supply context for choosing a launch comparison. Accu64's boot rows use no fixed pass band from these guests.
+
+| Comparison | Observed result |
+| --- | --- |
+| Ordinary SD versus staged RAM clear at US game entry | The ordinary launch retained 479,946 bytes in 184 pages that differed from an emulated zero-filled cold reference. The staged launch matched that reference across the 8 MiB comparison. Each physical image was read twice. The stage also drained preceding RDP work and moved the command cursor. |
+| Ordinary SD menu jump before cartridge startup | VI_CONTROL was `00013002` with black output and an advancing beam. MI had SI pending and only DP enabled. SP was halted at PC zero. DPC STATUS was `A8`, with CURRENT zero and inherited START and END. |
+| First-to-second P1 reply on one N64 with the same JP input prefix | The original cartridge took 17,985–17,989 µs over two boots. Ordinary SD took 10,055–10,056 µs over two boots. A staged X7 path with refresh suspended before repeat calibration took 17,997–18,010 µs over two boots. The earlier cartridge save and controller firmware were only partly authenticated. |
+
+The earlier RAM comparison receipt `physical-pair-02.json` has SHA-256 `0cc270c3fe07236d516f2dcae64785864134d3bae225c32739792f3653e6c5ac`. The menu-jump observations come from `sd-peripherals-n64-01.json` and `sd-phase-n64-01.json`, SHA-256 `13894da23f4157555f23eeb4c0b27ca0a87fc39c4aa2c8b8b445b655c26bdc0a` and `2ce504c49318622aa11a158ad9728334b967f2e454a18febbf23de070681ff7e`. [Research coverage and scope](coverage.md)
+
+## Observe the beginning of IPL3
+
+Before the regular ELF-entry observer runs, libdragon restarts Count, clears Cause, chooses an RDRAM initialization path from RI_SELECT, clears memory, and resets several RCP registers. Its reset routine masks MI interrupts and leaves VI programming and PI domain timing registers available for later observation. To see incoming state before those initialization steps, build the optional open libdragon development header. [Stage 1](https://github.com/n64brew/libdragon/blob/e356bf3f56f7afbf7e5246329562f145965cfdfc/boot/ipl3.c) · [RCP reset routine](https://github.com/n64brew/libdragon/blob/e356bf3f56f7afbf7e5246329562f145965cfdfc/boot/minidragon.h)
+
+The optional observer runs after the development trampoline loads the IPL3 payload, just before Stage 1 setup. It leaves a 48-byte record at SP DMEM `0x10..0x3F`. The diagnostic Stage 3 clear starts at `0x40` so the application can copy the record at startup. ID 170 checks the `4149504C` marker and IDs 171–181 report eleven raw words. If the marker is absent, those observations skip with reason 3. A reported Count includes the execution phase reached after the dev trampoline. [Dev trampoline](https://github.com/n64brew/libdragon/blob/e356bf3f56f7afbf7e5246329562f145965cfdfc/boot/boot_trampoline.S) · [Probe builder and decoder](../tools/prepare_boot_probe.py)
+
+From the Accu64 checkout, point `LIBDRAGON_CHECKOUT` at the pinned SDK source and `N64_INST` at the installed SDK.
+
+```sh
+scratch=$(mktemp -d)
+python3 -B tools/prepare_boot_probe.py prepare "$LIBDRAGON_CHECKOUT" "$scratch/probe" \
+  --n64-inst "$N64_INST" --project .
+gmake -C "$scratch/probe/app" N64_INST="$N64_INST" \
+  N64_ROM_HEADER="$scratch/probe/boot/bin/ipl3_dev.z64"
+```
+
+Use the same built diagnostic ROM for comparisons across launch paths. Its build verifies the upstream signed trampoline byte for byte. For an emulator with an ELF-entry breakpoint, the decoder also accepts the first 64 bytes of SP DMEM or a 48-byte dump starting at offset `0x10`. Run `python3 -B tools/prepare_boot_probe.py decode RAW_PACKET` on the dump. [Probe builder and decoder](../tools/prepare_boot_probe.py)
+
+A direct ares PIF test booted the same minimal witness ELF under both development headers. The original header yielded 48 zero bytes. The instrumented header preserved all eleven samples and the marker through Stage 3 and the ELF handoff. Its Count bracket spanned 430 ticks in that emulator run. The witness verifies the capture transport. A hardware comparison of launch conditions needs its own matched observations. [Witness source](../tests/fixtures/boot-stage1-witness.S) · [Native packets and identities](boot-stage1-ares-smoke.json)

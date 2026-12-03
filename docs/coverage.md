@@ -1,0 +1,41 @@
+# Research coverage
+
+The unified ROM runs independent, first-party reimplementations. The original
+SM64-workspace fixture identifiers below identify the provenance of the silicon
+expectations. Accu64 builds without that workspace. Existing machine profiles
+or baselines do not become physical screenshots or observations of this ROM
+until it has been run under those conditions.
+
+| Accu64 IDs | Physical fixture or scope | Standalone coverage |
+|---|---|---|
+| 1–2 | Accu64 recovery control | Ordinary CPU breakpoint, recovery trampoline, per-test cleanup and continuation |
+| 10–13 | `pif-icache-chip-n64-01` | Actual SP DMA update behind a warm I-cache line, mismatched and matched Hit and Index Invalidate controls |
+| 20–31 | `count-read-cost-n64-01` | Six warm cached CPU Count producer/consumer arms, two extremes per arm |
+| 100–199 | [Boot measurements](boot.md) | ELF entry and first C statement, boot metadata, runtime init and raw CP0/RCP state. Early open-IPL3 capture is optional |
+| 200–201 | SP DMA skip/stride | CPU launch, both directions, two aligned rows, untouched gaps and final cursor/LEN |
+| 204–207, 260–274 | SP BREAK status/control ordering | 19 physical arms, including immediate or padded INTR_BREAK changes, pending MI, branch delay slot and immediate SP_STATUS reads |
+| 210–228 | SP MEM_ADDR selector behavior | All nineteen existing selector/target arms with actual SP local/DRAM changes |
+| 229–232 | After-HALT SP latch, short read and immediate operands | Destination, cursor and bus poll observations. Adjacent COP1 and canonical operands have reciprocal controls |
+| 240–259 | RSP-issued SP DMA stride matrix | All twenty hardware width/count/skip combinations, both directions, with data, untouched guards, cursors and residual LEN |
+| 300–304 | `dpc-start-gclk-n64-01` | Empty, NOP and FullSync controls, settled cursor/clock and MI.DP behavior |
+| 310–377 | `dpc-status-pairs-n64-01` | All 68 CPU and RSP clear/set combinations, repeated readback and unchanged cursor |
+| 400–411 | `ai-final-beat-physical-01` | Twelve descriptor controls at two rates, BUSY vs LEN, first and queued IRQs, drain |
+| 412–417 | `ai-dac-clock-physical-01` | Five silent absolute-period observations and the even/odd divider relationship, with sustained and replenished buffers |
+| 500–507 | SI busy read and input-independent overlap | Eight empty-command reads, busy register rejection, interrupt count, sticky error and eight-byte overlap |
+| 510–529 | Live PIF and controller detection | Individual and batched INFO and neutral READ. Check absent response flags and retained bytes. Count observations carry the detected mask |
+
+The research regression registry covers many additional behaviors. Its cases
+include exact-engine launchers, raw archive validation, destructive or
+experimental boot experiments, timing classifiers, host transport and firmware
+tests, and retail SM64 movie checks. Those cases continue to run in their
+original workflows. A stock game's poll counts and full-game traces require
+that exact game and controller movie. Accu64 preserves the independent causal
+checks that can run without them. Existing independent behaviors still to
+port include instrumented SI reply widths, RDP FIFO and
+pixel-retirement timing, CPU bus/refresh timing, and the
+remaining scalar, cache, exception and boot matrices.
+
+Ports with more than one permissible physical response should report the raw
+response or an inclusive bound. A changed program location or competing bus
+load can invalidate an old timing bound. Record matching hardware samples
+before applying a new bound to a redesigned guest.

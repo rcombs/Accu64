@@ -1,0 +1,512 @@
+#include "accu64.h"
+
+enum {
+    SI_DRAM = 0, SI_READ = 1, SI_WRITE = 4, SI_STATUS = 6,
+    SI_BUSY = 3, SI_ERROR = 8, SI_INTERRUPT = 0x1000,
+    MI_SI = 2, MI_MASK_CLEAR_SI = 4, MI_MASK_SET_SI = 8,
+    PIF_DMA = 0x1fc007c0u,
+    WORDS = 16,
+    ZONE_WORDS = 32,
+    MUTATION_COUNT = 512,
+    WINDOW_COUNT = 131072,
+    QUIET_COUNT = 32768,
+    POLL_LIMIT = 65536,
+};
+
+static volatile uint32_t *const si = (void *)0xa4800000u;
+static volatile uint32_t *const mi_irq = (void *)0xa4300008u;
+static volatile uint32_t *const mi_mask = (void *)0xa430000cu;
+static volatile const uint32_t *const pif_ram = (void *)0xbfc007c0u;
+
+struct si_scratch {
+    uint32_t left[ZONE_WORDS];
+    uint32_t right[ZONE_WORDS];
+    uint32_t packet[WORDS];
+    uint32_t saved[WORDS];
+};
+
+static struct si_scratch scratch __attribute__((aligned(16)));
+static uint32_t saved_dram;
+static bool saved_mask, changed_packet;
+
+static void fence(void)
+{
+    __asm__ volatile("sync" ::: "memory");
+}
+
+static uint32_t count_now(void)
+{
+    uint32_t value;
+    __asm__ volatile("mfc0 %0,$9" : "=r"(value) :: "memory");
+    return value;
+}
+
+static uint32_t physical(volatile const void *ptr)
+{
+    return (uint32_t)(uintptr_t)ptr & 0x007fffffu;
+}
+
+static volatile struct si_scratch *uncached_scratch(void)
+{
+    return (void *)(uintptr_t)(0xa0000000u | physical(&scratch));
+}
+
+static void start_dma(unsigned operation, uint32_t address, bool set_address)
+{
+    if (set_address)
+        si[SI_DRAM] = address;
+    fence();
+    si[operation] = PIF_DMA;
+    fence();
+}
+
+static void acknowledge(void)
+{
+    si[SI_STATUS] = 0;
+    fence();
+}
+
+static bool wait_idle(void)
+{
+    uint32_t start = count_now();
+    for (unsigned i = 0; i < POLL_LIMIT && count_now() - start < WINDOW_COUNT; ++i)
+        if (!(si[SI_STATUS] & SI_BUSY))
+            return true;
+    return false;
+}
+
+static bool wait_completion(void)
+{
+    uint32_t start = count_now();
+    for (unsigned i = 0; i < POLL_LIMIT && count_now() - start < WINDOW_COUNT; ++i)
+        if ((*mi_irq & MI_SI) && !(si[SI_STATUS] & SI_BUSY))
+            return true;
+    return false;
+}
+
+static void release_si(void)
+{
+    /* A wedged device must stay masked. Otherwise a late test IRQ could
+       reach the SDK's idle Joybus handler after it regains ownership. */
+    if (!wait_idle())
+        return;
+    acknowledge();
+    if (changed_packet) {
+        start_dma(SI_WRITE, physical(uncached_scratch()->saved), true);
+        if (!wait_idle())
+            return;
+        acknowledge();
+    }
+    si[SI_DRAM] = saved_dram;
+    fence();
+    *mi_mask = saved_mask ? MI_MASK_SET_SI : MI_MASK_CLEAR_SI;
+}
+
+static bool claim_si(struct accu_result *result)
+{
+    if ((si[SI_STATUS] & (SI_BUSY | SI_INTERRUPT)) || (*mi_irq & MI_SI)) {
+        accu_skip(result, 1); /* SI belongs to an in-flight transfer. */
+        return false;
+    }
+    saved_dram = si[SI_DRAM];
+    saved_mask = (*mi_mask & MI_SI) != 0;
+    changed_packet = false;
+    accu_on_cleanup(release_si);
+    *mi_mask = MI_MASK_CLEAR_SI;
+    fence();
+
+    volatile struct si_scratch *work = uncached_scratch();
+    for (unsigned i = 0; i < WORDS; ++i)
+        work->saved[i] = pif_ram[i];
+    uint32_t control = work->saved[WORDS - 1] & 0xffu;
+    if (control) {
+        /* A write of the saved command byte could repeat a PIF operation.
+           Record the exact preflight value without claiming the packet. */
+        accu_skip(result, 0x200u | control);
+        return false;
+    }
+    return true;
+}
+
+static uint32_t packet_word(unsigned i)
+{
+    if (!i)
+        return 0xfe000000u; /* End before channel zero. */
+    if (i == WORDS - 1)
+        return 0;
+    return 0x5167d81eu + i * 0x34179b53u;
+}
+
+static uint32_t guard_word(unsigned bank, unsigned word)
+{
+    return 0xa36bd50fu + (bank << 24) + word * 0x11u;
+}
+
+static bool upload_packet(void)
+{
+    changed_packet = true;
+    start_dma(SI_WRITE, physical(uncached_scratch()->packet), true);
+    if (!wait_completion())
+        return false;
+    acknowledge();
+    return !(*mi_irq & MI_SI);
+}
+
+static bool prepare(void)
+{
+    volatile struct si_scratch *work = uncached_scratch();
+    for (unsigned i = 0; i < WORDS; ++i)
+        work->packet[i] = packet_word(i);
+    work->packet[WORDS - 1] = 1; /* Parse the terminated packet. */
+    for (unsigned i = 0; i < ZONE_WORDS; ++i) {
+        work->left[i] = guard_word(0, i);
+        work->right[i] = guard_word(1, i);
+    }
+    return upload_packet();
+}
+
+enum mutation { NONE, ADDRESS, RETRIGGER, ADDRESS_AND_RETRIGGER };
+
+/* Keep observing after the first acknowledgement. An incorrectly queued
+   request can interrupt again even when both writes used the same DRAM area. */
+static unsigned completion_count(void)
+{
+    uint32_t start = count_now(), last = start;
+    unsigned irqs = 0;
+    for (unsigned i = 0; i < POLL_LIMIT && count_now() - start < WINDOW_COUNT; ++i) {
+        if (*mi_irq & MI_SI) {
+            ++irqs;
+            last = count_now();
+            acknowledge();
+        }
+        if (irqs && !(si[SI_STATUS] & SI_BUSY) && count_now() - last >= QUIET_COUNT)
+            break;
+    }
+    return irqs;
+}
+
+static bool zone_matches(volatile const uint32_t *zone, unsigned bank, bool first, bool overlap)
+{
+    const unsigned overlap_word = 56 / 4;
+    bool equal = true;
+    for (unsigned i = 0; i < ZONE_WORDS; ++i) {
+        uint32_t expected = guard_word(bank, i);
+        if (overlap && i >= overlap_word && i < overlap_word + WORDS)
+            expected = packet_word(i - overlap_word);
+        else if (first && i < WORDS)
+            expected = packet_word(i);
+        equal &= zone[i] == expected;
+    }
+    return equal;
+}
+
+static void read_case(struct accu_result *result, enum mutation mutation, bool separated, bool overlap)
+{
+    if (!claim_si(result))
+        return;
+    if (!prepare()) {
+        accu_exact(result, 1, 0);
+        return;
+    }
+    volatile struct si_scratch *work = uncached_scratch();
+    uint32_t a = physical(work->left), b = physical(work->right);
+    bool prior_error = (si[SI_STATUS] & SI_ERROR) != 0;
+    uint32_t failures = 0;
+    start_dma(SI_READ, a, true);
+    if (mutation != NONE) {
+        uint32_t start = count_now();
+        for (unsigned i = 0; i < POLL_LIMIT && count_now() - start < MUTATION_COUNT; ++i) {}
+        if (!(si[SI_STATUS] & SI_BUSY)) {
+            accu_exact(result, 2, 0);
+            return;
+        }
+        if (mutation == ADDRESS || mutation == ADDRESS_AND_RETRIGGER) {
+            si[SI_DRAM] = b;
+            fence();
+        }
+        if (mutation == RETRIGGER || mutation == ADDRESS_AND_RETRIGGER)
+            si[SI_READ] = PIF_DMA;
+        fence();
+        failures |= (uint32_t)((si[SI_STATUS] & SI_ERROR) == 0) << 2;
+    }
+    failures |= (uint32_t)(completion_count() != 1) << 3;
+    failures |= (uint32_t)(si[SI_DRAM] != a + 56) << 4;
+
+    if (separated) {
+        start_dma(SI_READ, b, true);
+        failures |= (uint32_t)(completion_count() != 1) << 5;
+        failures |= (uint32_t)(si[SI_DRAM] != b + 56) << 6;
+    }
+    if (overlap) {
+        start_dma(SI_READ, 0, false);
+        failures |= (uint32_t)(completion_count() != 1) << 7;
+        failures |= (uint32_t)(si[SI_DRAM] != (separated ? b : a) + 112) << 8;
+    }
+    failures |= (uint32_t)!zone_matches(work->left, 0, true, overlap && !separated) << 9;
+    failures |= (uint32_t)!zone_matches(work->right, 1, separated, overlap && separated) << 10;
+    bool sticky = (si[SI_STATUS] & SI_ERROR) != 0;
+    failures |= (uint32_t)(sticky != (prior_error || mutation != NONE)) << 11;
+    failures |= (uint32_t)((*mi_irq & MI_SI) || (si[SI_STATUS] & (SI_INTERRUPT | SI_BUSY))) << 12;
+    accu_exact(result, failures, 0);
+}
+
+static void single(struct accu_result *r) { read_case(r, NONE, false, false); }
+static void busy_address(struct accu_result *r) { read_case(r, ADDRESS, false, false); }
+static void busy_read(struct accu_result *r) { read_case(r, RETRIGGER, false, false); }
+static void busy_address_read(struct accu_result *r) { read_case(r, ADDRESS_AND_RETRIGGER, false, false); }
+static void separated(struct accu_result *r) { read_case(r, NONE, true, false); }
+static void current_overlap(struct accu_result *r) { read_case(r, NONE, false, true); }
+static void rejected_overlap(struct accu_result *r) { read_case(r, ADDRESS, false, true); }
+static void separate_overlap(struct accu_result *r) { read_case(r, NONE, true, true); }
+
+enum {
+    PORTS = 4, ALL_PORTS = 15, PORT_BYTES = 8, PACKET_BYTES = 64,
+    JOYBUS_INFO = 0, JOYBUS_READ = 1, INFO_BYTES = 3, READ_BYTES = 4,
+    NO_RESPONSE = 0x80, PAD_TYPE = 0x0500, TIMING_SAMPLES = 4,
+};
+
+struct irq_window { uint32_t first, last; };
+
+struct joybus_info {
+    uint32_t reply[PORTS]; /* RX flags above the three ID bytes. */
+    unsigned connected;
+    unsigned unsupported;
+};
+
+static uint8_t rx_guard(unsigned port, unsigned byte)
+{
+    return 0x31u + 0x17u * port + 9u * byte;
+}
+
+static uint8_t controller_packet_byte(unsigned offset, unsigned mask, unsigned command)
+{
+    if (offset == PACKET_BYTES - 1)
+        return 1; /* Arm a new command list on the write DMA. */
+    if (offset >= PORTS * PORT_BYTES)
+        return offset == PORTS * PORT_BYTES ? 0xfe : 0;
+    unsigned port = offset / PORT_BYTES, slot = offset % PORT_BYTES;
+    if (!(mask & (1u << port)))
+        return slot ? 0xff : 0; /* Advance the channel with no wire request. */
+    switch (slot) {
+    case 0: return 0xff;
+    case 1: return 1;
+    case 2: return command == JOYBUS_INFO ? INFO_BYTES : READ_BYTES;
+    case 3: return command;
+    default:
+        return command == JOYBUS_INFO && slot == 7 ? 0xff : rx_guard(port, slot - 4);
+    }
+}
+
+static bool controller_window(struct irq_window *window)
+{
+    uint32_t start = count_now();
+    si[SI_READ] = PIF_DMA;
+    fence();
+    uint32_t preceding = 0;
+    for (unsigned i = 0; i < POLL_LIMIT; ++i) {
+        uint32_t before = count_now() - start;
+        uint32_t pending = *mi_irq;
+        uint32_t after = count_now() - start;
+        if (after >= WINDOW_COUNT)
+            return false;
+        if (pending & MI_SI) {
+            *window = (struct irq_window){preceding, after};
+            if (!wait_idle())
+                return false;
+            acknowledge();
+            return !(*mi_irq & MI_SI);
+        }
+        preceding = before;
+    }
+    return false;
+}
+
+static bool controller_exchange(unsigned mask, unsigned command, struct irq_window *window)
+{
+    volatile struct si_scratch *work = uncached_scratch();
+    volatile uint8_t *packet = (void *)work->packet;
+    for (unsigned offset = 0; offset < PACKET_BYTES; ++offset)
+        packet[offset] = controller_packet_byte(offset, mask, command);
+    for (unsigned i = 0; i < ZONE_WORDS; ++i)
+        work->left[i] = guard_word(0, i);
+    if (!upload_packet())
+        return false;
+    const uint32_t addr = physical(work->left);
+    si[SI_DRAM] = addr;
+    fence();
+    return controller_window(window) && si[SI_DRAM] == addr + 56;
+}
+
+static uint32_t controller_guards(unsigned mask, unsigned command)
+{
+    volatile const struct si_scratch *work = uncached_scratch();
+    volatile const uint8_t *reply = (const void *)work->left;
+    unsigned bound = command == JOYBUS_INFO ? 7 : 8;
+    bool changed = false;
+    for (unsigned offset = 0; offset < PACKET_BYTES; ++offset) {
+        unsigned slot = offset % PORT_BYTES;
+        if (offset < PORTS * PORT_BYTES && (mask & (1u << (offset / PORT_BYTES))) &&
+            (slot == 2 || (slot >= 4 && slot < bound)))
+            continue; /* Only RX flags and the reserved response bytes may move. */
+        uint8_t expected = offset == PACKET_BYTES - 1 ? 0 : controller_packet_byte(offset, mask, command);
+        changed |= reply[offset] != expected;
+    }
+    for (unsigned i = WORDS; i < ZONE_WORDS; ++i)
+        changed |= work->left[i] != guard_word(0, i);
+    return (uint32_t)changed << 8;
+}
+
+static uint32_t identify(unsigned mask, struct joybus_info *info)
+{
+    struct irq_window unused;
+    if (!controller_exchange(mask, JOYBUS_INFO, &unused))
+        return 1u << 9;
+    volatile const uint8_t *reply = (const void *)uncached_scratch()->left;
+    uint32_t failures = controller_guards(mask, JOYBUS_INFO);
+    *info = (struct joybus_info){0};
+    for (unsigned port = 0; port < PORTS; ++port) {
+        unsigned lane = 1u << port;
+        if (!(mask & lane))
+            continue;
+        volatile const uint8_t *row = reply + port * PORT_BYTES;
+        const uint32_t flags = row[2];
+        const uint32_t ids = (uint32_t)row[4] << 16 | (uint32_t)row[5] << 8 | row[6];
+        bool unchanged = true;
+        for (unsigned i = 0; i < INFO_BYTES; ++i)
+            unchanged &= row[4 + i] == rx_guard(port, i);
+        info->reply[port] = flags << 24 | ids;
+        if (flags == INFO_BYTES) {
+            info->connected |= lane;
+            if ((ids >> 8) != PAD_TYPE)
+                info->unsupported |= lane;
+            if (unchanged)
+                failures |= lane << 4;
+        } else {
+            if (flags != (NO_RESPONSE | INFO_BYTES))
+                failures |= lane;
+            if (!unchanged)
+                failures |= lane << 4;
+        }
+    }
+    return failures;
+}
+
+static uint32_t controller_buttons(unsigned mask, unsigned connected,
+                                   bool neutral, struct irq_window *window)
+{
+    if (!controller_exchange(mask, JOYBUS_READ, window))
+        return 1u << 9;
+    volatile const uint8_t *reply = (const void *)uncached_scratch()->left;
+    uint32_t failures = controller_guards(mask, JOYBUS_READ);
+    for (unsigned port = 0; port < PORTS; ++port) {
+        unsigned lane = 1u << port;
+        if (!(mask & lane))
+            continue;
+        const bool present = (connected & lane) != 0;
+        volatile const uint8_t *row = reply + port * PORT_BYTES;
+        if (row[2] != (present ? READ_BYTES : NO_RESPONSE | READ_BYTES))
+            failures |= lane;
+        for (unsigned i = 0; i < READ_BYTES; ++i)
+            if ((!present && row[4 + i] != rx_guard(port, i)) || (present && neutral && row[4 + i]))
+                failures |= lane << 4;
+    }
+    return failures;
+}
+
+enum controller_test { INFO, PRESENCE, BUTTONS, MIN_COUNT, MAX_COUNT };
+
+static void controller_case(struct accu_result *result, unsigned mask, unsigned port, enum controller_test test)
+{
+    if (!claim_si(result))
+        return;
+    struct joybus_info info;
+    uint32_t failures = identify(mask, &info);
+    if (failures) {
+        accu_exact(result, failures | (1u << 10), 0);
+        return;
+    }
+    if (test == INFO) {
+        accu_observe(result, info.reply[port]);
+        return;
+    }
+    if (test == PRESENCE) {
+        accu_observe(result, info.connected | (info.unsupported << 4));
+        return;
+    }
+    if (info.unsupported) {
+        /* INFO works for other devices, whose state command can differ. */
+        accu_skip(result, 0x400u | info.unsupported);
+        return;
+    }
+    struct irq_window window;
+    if (test == BUTTONS) {
+        accu_exact(result, controller_buttons(mask, info.connected, true, &window), 0);
+        return;
+    }
+
+    uint32_t lowest = UINT32_MAX, highest = 0;
+    for (unsigned n = 0; n < TIMING_SAMPLES; ++n) {
+        failures = controller_buttons(mask, info.connected, false, &window);
+        if (failures) {
+            accu_exact(result, failures, 0);
+            return;
+        }
+        if (window.first < lowest)
+            lowest = window.first;
+        if (window.last > highest)
+            highest = window.last;
+    }
+    /* Each endpoint carries the mask observed in its own four-read cohort. */
+    accu_observe(result, info.connected << 24 | (test == MIN_COUNT ? lowest : highest));
+}
+
+/* Run INFO immediately before each measured read so reruns use current wiring. */
+#define PER_PORT(X) \
+    X(0, p1) \
+    X(1, p2) \
+    X(2, p3) \
+    X(3, p4)
+
+#define PORT_FUNCTIONS(port, label) \
+    static void info_##label(struct accu_result *r) { controller_case(r, 1u << port, port, INFO); } \
+    static void buttons_##label(struct accu_result *r) { controller_case(r, 1u << port, port, BUTTONS); } \
+    static void min_##label(struct accu_result *r) { controller_case(r, 1u << port, port, MIN_COUNT); } \
+    static void max_##label(struct accu_result *r) { controller_case(r, 1u << port, port, MAX_COUNT); }
+PER_PORT(PORT_FUNCTIONS)
+
+static void buttons_batch(struct accu_result *r) { controller_case(r, ALL_PORTS, 0, BUTTONS); }
+static void presence_batch(struct accu_result *r) { controller_case(r, ALL_PORTS, 0, PRESENCE); }
+static void min_batch(struct accu_result *r) { controller_case(r, ALL_PORTS, 0, MIN_COUNT); }
+static void max_batch(struct accu_result *r) { controller_case(r, ALL_PORTS, 0, MAX_COUNT); }
+
+const struct accu_test accu_si_tests[] = {
+    /* Establish one interrupt, one destination and a retained final burst. */
+    {500, "si.read.single-destination", single},
+    /* Isolate each busy write and then put both writes in the same window. */
+    {501, "si.read.busy-address-rejected", busy_address},
+    {502, "si.read.busy-start-rejected", busy_read},
+    {503, "si.read.busy-address-start-rejected", busy_address_read},
+    /* A fresh address after acknowledgement really selects B. */
+    {504, "si.read.separate-destinations", separated},
+    /* Trigger without an address to observe the retained +56 cursor. The
+       busy retarget control retains A while the accepted retarget uses B. */
+    {505, "si.read.unaddressed-overlap-8", current_overlap},
+    {506, "si.read.rejected-address-overlap-8", rejected_overlap},
+    {507, "si.read.separate-then-overlap-8", separate_overlap},
+    /* Capture the raw ID or the full no-response header and untouched bytes. */
+#define PORT_INFO(port, label) {510 + port, "si.pif.info." #label, info_##label},
+    PER_PORT(PORT_INFO)
+    /* Verify neutral bytes for standard pads and unchanged bytes for absent ports. */
+#define PORT_BUTTONS(port, label) {514 + port, "si.pif.neutral-read." #label, buttons_##label},
+    PER_PORT(PORT_BUTTONS)
+    {518, "si.pif.neutral-read.batch", buttons_batch},
+    {519, "si.pif.info.batch-masks", presence_batch},
+    /* Report Count windows without imposing an unmeasured hardware timing band. */
+#define PORT_MIN(port, label) {520 + port, "si.pif.read-window-min." #label, min_##label},
+    PER_PORT(PORT_MIN)
+    {524, "si.pif.read-window-min.batch", min_batch},
+#define PORT_MAX(port, label) {525 + port, "si.pif.read-window-max." #label, max_##label},
+    PER_PORT(PORT_MAX)
+    {529, "si.pif.read-window-max.batch", max_batch},
+    {0},
+};

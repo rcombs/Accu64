@@ -1,0 +1,209 @@
+#include "accu64.h"
+
+#include <libdragon.h>
+
+enum {
+    SKIP_SP_ACTIVE = 1,
+    SKIP_SP_DMA_TIMEOUT = 2,
+};
+
+static uint32_t cache_line[8] __attribute__((aligned(32)));
+static uint32_t scratch_backup[2], saved_mem_addr, saved_dram_addr;
+static const unsigned scratch_offset = 0xFC0;
+static volatile uint32_t *const sp_dmem = (void *)0xA4000000;
+static volatile uint32_t *const sp = (void *)0xA4040000;
+
+static void cpu_sync(void)
+{
+    __asm__ volatile("sync" ::: "memory");
+}
+
+static void index_invalidate(uintptr_t index)
+{
+    __asm__ volatile("cache 0,0(%0)" :: "r"(index) : "memory");
+}
+
+static void hit_invalidate(uintptr_t address)
+{
+    __asm__ volatile("cache 0x10,0(%0)" :: "r"(address) : "memory");
+}
+
+static bool await_sp_dma(void)
+{
+    for (unsigned tries = 0; tries < 32768; ++tries) {
+        if (!(sp[5] || sp[6]))
+            return true;
+    }
+    return false;
+}
+
+static void restore_sp(void)
+{
+    if (await_sp_dma()) {
+        for (unsigned i = 0; i < 2; ++i)
+            sp_dmem[scratch_offset / 4 + i] = scratch_backup[i];
+        sp[0] = saved_mem_addr;
+        sp[1] = saved_dram_addr;
+        cpu_sync();
+    }
+    hit_invalidate((uintptr_t)cache_line);
+}
+
+/* RDRAM changes underneath a warm cached instruction line using a real SP
+ * write DMA. Index Invalidate uses the line index irrespective of segment
+ * and tag, while Hit Invalidate uses the cached target address.
+ * Silicon control: physical pif-icache-chip-n64-01, four arms 42,42,43,43.
+ * This uses a private executable line and allocates no fixed RAM address. */
+static void icache_case(struct accu_result *result, unsigned mode)
+{
+    if (!(sp[4] & 1) || !await_sp_dma()) {
+        accu_skip(result, SKIP_SP_ACTIVE);
+        return;
+    }
+    for (unsigned i = 0; i < 2; ++i)
+        scratch_backup[i] = sp_dmem[scratch_offset / 4 + i];
+    saved_mem_addr = sp[0];
+    saved_dram_addr = sp[1];
+    accu_on_cleanup(restore_sp);
+
+    uintptr_t target = (uintptr_t)cache_line;
+    volatile uint32_t *backing = (void *)((target & 0x1FFFFFFF) | 0xA0000000);
+    cache_line[0] = 0x03E00008; /* jr ra */
+    cache_line[1] = 0x2402002A; /* addiu v0, zero, 42; return delay slot */
+    data_cache_hit_writeback_invalidate(cache_line, sizeof cache_line);
+    index_invalidate(target);
+    uint32_t (*volatile sample)(void) = (void *)target;
+    uint32_t before = sample();
+    if (before != 42) {
+        accu_exact(result, before, 42);
+        return;
+    }
+    sp_dmem[scratch_offset / 4] = 0x03E00008;
+    sp_dmem[scratch_offset / 4 + 1] = 0x2402002B;
+    sp[0] = scratch_offset;
+    sp[1] = target & 0x1FFFFFFF;
+    sp[3] = 7;
+    cpu_sync();
+    if (!await_sp_dma()) {
+        accu_skip(result, SKIP_SP_DMA_TIMEOUT);
+        return;
+    }
+    if (backing[1] != 0x2402002B) {
+        accu_exact(result, backing[1], 0x2402002B);
+        return;
+    }
+    /* A 256 KiB offset changes the physical tag while preserving index. */
+    uintptr_t alias = target ^ 0x40000;
+    if (mode == 0)
+        hit_invalidate(alias ^ 0x20);    /* Wrong index and tag */
+    else if (mode == 1)
+        hit_invalidate(alias);           /* Matching index, wrong tag */
+    else if (mode == 2)
+        index_invalidate(alias);         /* Matching index despite wrong tag */
+    else
+        hit_invalidate(target);          /* Matching cache tag and index */
+    accu_exact(result, sample(), mode < 2 ? 42 : 43);
+}
+
+#define CACHE_CASE(name, mode) static void name(struct accu_result *r) { icache_case(r, mode); }
+CACHE_CASE(icache_wrong_index, 0)
+CACHE_CASE(icache_wrong_tag, 1)
+CACHE_CASE(icache_right_index, 2)
+CACHE_CASE(icache_cached_hit, 3)
+
+/* Timed code is entirely in assembly. Reference bands come from 32 warmed
+ * samples in count-read-cost-n64-01.json (guest 7009b4a5…, silicon packet
+ * c641a9e7…). Track both extremes to retain phase variance and timing outliers.
+ * A too-fast adjacent MFC0 case points to the missing CP0 use delay. The OR
+ * controls detect generic instruction clock scaling instead. */
+#define COST_SOURCE(name, low, high) \
+    extern void accu_count_##name(uint32_t extrema[2]); \
+    static void cpu_##name##_min(struct accu_result *r) { \
+        count_cost(r, accu_count_##name, false, low, high); \
+    } \
+    static void cpu_##name##_max(struct accu_result *r) { \
+        count_cost(r, accu_count_##name, true, low, high); \
+    }
+
+static void count_cost(struct accu_result *result, void (*sample)(uint32_t [2]),
+                       bool take_max, int32_t lower, int32_t upper)
+{
+    uint32_t sr, masked;
+    __asm__ volatile("mfc0 %0,$12" : "=r"(sr));
+    masked = sr & ~1u;
+    __asm__ volatile("mtc0 %0,$12; nop; nop; nop" :: "r"(masked) : "memory");
+    uint32_t extrema[2];
+    sample(extrema);
+    __asm__ volatile("mtc0 %0,$12; nop; nop; nop" :: "r"(sr) : "memory");
+    accu_timing(result, extrema[take_max], lower, upper);
+}
+
+COST_SOURCE(or_adjacent, 97, 98)
+COST_SOURCE(or_gap, 97, 98)
+COST_SOURCE(prid_adjacent, 129, 130)
+COST_SOURCE(prid_gap, 97, 98)
+COST_SOURCE(count_adjacent, 129, 130)
+COST_SOURCE(count_gap, 97, 98)
+
+/* The runner's own recovery check should appear as an expected breakpoint,
+ * followed by a matching cleanup sentinel and normal subsequent results. */
+static volatile uint32_t cleanup_seen;
+
+static void fault_cleanup(void)
+{
+    cleanup_seen = 0xAC640001;
+}
+
+static void throw_break(struct accu_result *result)
+{
+    cleanup_seen = 0;
+    accu_on_cleanup(fault_cleanup);
+    accu_expect_exception(9); /* CP0 ExcCode for BREAK */
+    __asm__ volatile("break 0" ::: "memory");
+    accu_exact(result, 0, 1);
+}
+
+static void verify_cleanup(struct accu_result *result)
+{
+    accu_exact(result, cleanup_seen, 0xAC640001);
+}
+
+const struct accu_test accu_cpu_tests[] = {
+    /* Require a real synchronous exception before the driver's cleanup check. */
+    {1, "Expected CPU BREAK", throw_break},
+    /* Catch a runner that reached the next case without executing cleanup. */
+    {2, "CPU recovery cleanup", verify_cleanup},
+    /* A hit operation against another index must preserve the stale instruction. */
+    {10, "I-cache wrong index", icache_wrong_index},
+    /* A hit operation also requires the tag when the index matches. */
+    {11, "I-cache same index, diff tag", icache_wrong_tag},
+    /* An index operation evicts the line despite the unrelated tag. */
+    {12, "I-cache matching index", icache_right_index},
+    /* The matching hit operation must make the new instruction visible. */
+    {13, "I-cache matching hit", icache_cached_hit},
+    /* Lower bound for two adjacent ordinary ALU operations. */
+    {20, "Integer adjacent minimum", cpu_or_adjacent_min},
+    /* Upper bound detects spurious interlocks in the ordinary ALU control. */
+    {21, "Integer adjacent maximum", cpu_or_adjacent_max},
+    /* Lower bound with the same instruction count and NOP before the OR. */
+    {22, "Integer spaced minimum", cpu_or_gap_min},
+    /* Upper bound controls for phase without changing any CP0 state. */
+    {23, "Integer spaced maximum", cpu_or_gap_max},
+    /* A fast minimum can expose immediate PRId forwarding that is too early. */
+    {24, "PRId adjacent minimum", cpu_prid_adjacent_min},
+    /* A slow maximum can expose extra stalls at the PRId consumer. */
+    {25, "PRId adjacent maximum", cpu_prid_adjacent_max},
+    /* The NOP should hide latency before the PRId destination is consumed. */
+    {26, "PRId spaced minimum", cpu_prid_gap_min},
+    /* The upper bound detects retained stalls after the intervening instruction. */
+    {27, "PRId spaced maximum", cpu_prid_gap_max},
+    /* Repeat the adjacent PRId experiment with the changing Count source. */
+    {28, "Count adjacent minimum", cpu_count_adjacent_min},
+    /* A slow maximum isolated to this arm suggests Count-specific handling. */
+    {29, "Count adjacent maximum", cpu_count_adjacent_max},
+    /* The Count consumer interlock should also be hidden by a NOP. */
+    {30, "Count spaced minimum", cpu_count_gap_min},
+    /* Bound the spaced Count sequence in the slower observed phase. */
+    {31, "Count spaced maximum", cpu_count_gap_max},
+    {0},
+};

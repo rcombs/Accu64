@@ -1,0 +1,531 @@
+#include "accu64.h"
+#include "fault.h"
+#include "report.h"
+
+#include <assert.h>
+#include <inttypes.h>
+#include <libdragon.h>
+#include <stdarg.h>
+#include <stdio.h>
+#include <string.h>
+#include <usb.h>
+
+#define MAX_TESTS 320
+#define MAX_PAGES ((MAX_TESTS + ACCU_PAGE_SIZE - 1) / ACCU_PAGE_SIZE)
+#define GRID_X 10
+#define GRID_Y 178
+#define GRID_PITCH 3
+#define SUMMARY_MS 4000
+#define PAGE_MS 3000
+#define TEXT_CHUNK_BYTES 2048
+#define COMPLETE_MAGIC 0x41433634
+
+static struct accu_row rows[MAX_TESTS];
+static unsigned row_count;
+static uint32_t generation;
+static unsigned selected;
+static bool rotating = true;
+static bool detail;
+static bool show_summary;
+static uint32_t last_page_change;
+static bool usb_available, isviewer_available;
+static bool pads_running;
+static volatile uint32_t drained_token;
+static uint32_t drain_token;
+
+/* A headless debugger can locate this symbol in the ELF. Completion is
+ * published after the page bytes have been written back to physical RDRAM. */
+struct accu_export_block {
+    volatile uint32_t ready;
+    uint32_t version, generation, pages;
+    uint8_t page[MAX_PAGES][ACCU_PACKET_MAX];
+};
+struct accu_export_block accu_export __attribute__((aligned(16)));
+
+void accu_boot_capture_runtime(void);
+
+static void register_tests(const struct accu_test *tests)
+{
+    for (; tests->id; ++tests) {
+        assert(tests->name && tests->run && row_count < MAX_TESTS);
+        for (unsigned i = 0; i < row_count; ++i)
+            assert(rows[i].test->id != tests->id);
+        rows[row_count++].test = tests;
+    }
+}
+
+static unsigned page_count(void)
+{
+    return (row_count + ACCU_PAGE_SIZE - 1) / ACCU_PAGE_SIZE;
+}
+
+static unsigned page_rows(unsigned page)
+{
+    unsigned remaining = row_count - page * ACCU_PAGE_SIZE;
+    return remaining < ACCU_PAGE_SIZE ? remaining : ACCU_PAGE_SIZE;
+}
+
+static void joybus_drained(uint64_t *reply, void *token)
+{
+    (void)reply;
+    drained_token = (uintptr_t)token;
+}
+
+static bool quiesce_joybus(void)
+{
+    static const uint64_t idle_packet[8] = {UINT64_C(0xFE00000000000000), 0, 0, 0, 0, 0, 0, 1};
+    /* An empty Joybus transaction relinquishes the reset command in PIF
+     * RAM before raw tests claim SI. At runtime it also drains queued work. */
+    uint32_t token = ++drain_token;
+    joybus_exec_async(idle_packet, joybus_drained, (void *)(uintptr_t)token);
+    uint32_t start = TICKS_READ();
+    while (drained_token != token) {
+        if ((uint32_t)(TICKS_READ() - start) >= TICKS_FROM_MS(50))
+            return false;
+    }
+    return true;
+}
+
+static void run_range(unsigned first, unsigned last)
+{
+    bool si_prepared = false;
+    bool available = true;
+    for (unsigned i = first; i < last; ++i) {
+        bool raw_si = rows[i].test->id >= 500 && rows[i].test->id < 600;
+        if (raw_si && !si_prepared) {
+            si_prepared = true;
+            if (pads_running)
+                joypad_close();
+            available = quiesce_joybus();
+        }
+        if (!raw_si || available)
+            accu_run_guarded(&rows[i]);
+        else
+            accu_skip(&rows[i].result, 0x100); /* SDK Joybus queue failed to drain. */
+    }
+    if (si_prepared && pads_running)
+        joypad_init();
+}
+
+static void run_all(void)
+{
+    run_range(0, row_count);
+    selected = 0;
+    detail = false;
+    rotating = true;
+    show_summary = true;
+}
+
+struct text_chunk {
+    char bytes[TEXT_CHUNK_BYTES];
+    size_t used;
+};
+
+static void flush_text(struct text_chunk *chunk)
+{
+    if (!chunk->used)
+        return;
+    if (usb_available)
+        usb_write(DATATYPE_TEXT, chunk->bytes, chunk->used);
+    if (isviewer_available) {
+        fwrite(chunk->bytes, 1, chunk->used, stderr);
+        fflush(stderr);
+    }
+    chunk->used = 0;
+}
+
+static void text_line(struct text_chunk *chunk, const char *format, ...)
+    __attribute__((format(printf, 2, 3)));
+
+static void text_line(struct text_chunk *chunk, const char *format, ...)
+{
+    char line[160];
+    va_list arguments;
+    va_start(arguments, format);
+    int length = vsnprintf(line, sizeof line, format, arguments);
+    va_end(arguments);
+    if (length < 0 || (size_t)length >= sizeof line)
+        return;
+    /* Full lines are transmitted in large bursts. USB completion has no
+     * dependency on display frames, page timers or a connected controller. */
+    if (chunk->used + length > sizeof chunk->bytes)
+        flush_text(chunk);
+    memcpy(chunk->bytes + chunk->used, line, length);
+    chunk->used += length;
+}
+
+static void publish(void)
+{
+    accu_export.ready = 0;
+    data_cache_hit_writeback(&accu_export, 16);
+    accu_export.version = 1;
+    accu_export.generation = generation;
+    accu_export.pages = page_count();
+    for (unsigned page = 0; page < page_count(); ++page) {
+        memset(accu_export.page[page], 0, ACCU_PACKET_MAX);
+        accu_packet(accu_export.page[page], rows + page * ACCU_PAGE_SIZE, page_rows(page),
+                    page, page_count(), generation);
+    }
+    data_cache_hit_writeback(&accu_export, sizeof accu_export);
+    accu_export.ready = COMPLETE_MAGIC;
+    data_cache_hit_writeback(&accu_export, 16);
+
+    if (!usb_available && !isviewer_available)
+        return;
+    struct text_chunk chunk = {0};
+    text_line(&chunk, "ACCU64/1 BEGIN %" PRIu32 " %u\n", generation, row_count);
+    for (unsigned i = 0; i < row_count; ++i) {
+        const struct accu_result *r = &rows[i].result;
+        if (r->kind == ACCU_TIMING) {
+            text_line(&chunk, "ACCU64/1 %u TIMING %" PRId32 " %" PRId32 " %" PRId32
+                      " %+" PRId64 " %+" PRId64 " %.80s\n",
+                      rows[i].test->id, (int32_t)r->value, (int32_t)r->lower, (int32_t)r->upper,
+                      accu_offset(r), accu_outside(r), rows[i].test->name);
+        } else {
+            text_line(&chunk, "ACCU64/1 %u %s %08" PRIx32 " %08" PRIx32 " %08" PRIx32 " %.80s\n",
+                      rows[i].test->id, accu_kind_name(r->kind),
+                      r->value, r->lower, r->upper, rows[i].test->name);
+        }
+    }
+    text_line(&chunk, "ACCU64/1 END %" PRIu32 "\n", generation);
+    flush_text(&chunk);
+}
+
+static void draw_packet(surface_t *screen, const uint8_t *packet)
+{
+    uint32_t black = graphics_make_color(0, 0, 0, 255);
+    uint32_t white = graphics_make_color(255, 255, 255, 255);
+    graphics_draw_box(screen, GRID_X - 2, GRID_Y - 2,
+                      ACCU_GRID_COLUMNS * GRID_PITCH + 4, ACCU_GRID_ROWS * GRID_PITCH + 4, white);
+    graphics_draw_box(screen, GRID_X, GRID_Y,
+                      ACCU_GRID_COLUMNS * GRID_PITCH, ACCU_GRID_ROWS * GRID_PITCH, black);
+    for (unsigned bit = 0; bit < ACCU_PACKET_MAX * 8; ++bit) {
+        if (packet[bit / 8] & (0x80u >> (bit % 8))) {
+            int x = GRID_X + (bit % ACCU_GRID_COLUMNS) * GRID_PITCH;
+            int y = GRID_Y + (bit / ACCU_GRID_COLUMNS) * GRID_PITCH;
+            graphics_draw_box(screen, x, y, GRID_PITCH, GRID_PITCH, white);
+        }
+    }
+}
+
+struct screen_style {
+    uint32_t background, label, value, button, warning;
+};
+
+static void draw_text(surface_t *screen, const struct screen_style *style,
+                      int x, int y, uint32_t color, const char *text)
+{
+    graphics_set_color(color, style->background);
+    graphics_draw_text(screen, x, y, text);
+}
+
+static void draw_button(surface_t *screen, const struct screen_style *style,
+                        int x, int y, const char *button, const char *action)
+{
+    draw_text(screen, style, x, y, style->button, button);
+    draw_text(screen, style, x + 8 * (strlen(button) + 1), y, style->label, action);
+}
+
+static void draw_field(surface_t *screen, const struct screen_style *style,
+                       int y, const char *label, const char *value)
+{
+    draw_text(screen, style, 10, y, style->label, label);
+    draw_text(screen, style, 146, y, style->value, value);
+}
+
+static uint32_t result_color(const struct screen_style *style, const struct accu_result *result)
+{
+    bool differs = result->kind == ACCU_DIFFERENT || result->kind == ACCU_FAULT ||
+                   (result->kind == ACCU_TIMING && accu_outside(result));
+    return differs ? style->warning : style->value;
+}
+
+static void draw_detail(surface_t *screen, const struct screen_style *style)
+{
+    const struct accu_row *row = &rows[selected];
+    const struct accu_result *r = &row->result;
+    char text[48];
+    snprintf(text, sizeof text, "%03u", row->test->id);
+    draw_text(screen, style, 10, 39, style->value, text);
+    snprintf(text, sizeof text, "%.31s", row->test->name);
+    draw_text(screen, style, 42, 39, style->label, text);
+    draw_text(screen, style, 10, 56, result_color(style, r), accu_kind_name(r->kind));
+    if (r->kind == ACCU_TIMING) {
+        snprintf(text, sizeof text, "%" PRId32, (int32_t)r->value);
+        draw_field(screen, style, 73, "Measured", text);
+        snprintf(text, sizeof text, "%" PRId32, (int32_t)r->lower);
+        draw_field(screen, style, 87, "Range minimum", text);
+        snprintf(text, sizeof text, "%" PRId32, (int32_t)r->upper);
+        draw_field(screen, style, 101, "Range maximum", text);
+        snprintf(text, sizeof text, "%+" PRId64, accu_offset(r));
+        draw_field(screen, style, 115, "From center", text);
+        snprintf(text, sizeof text, "%+" PRId64, accu_outside(r));
+        draw_field(screen, style, 129, "Outside range", text);
+    } else if (r->kind == ACCU_FAULT || r->kind == ACCU_EXPECTED_FAULT) {
+        snprintf(text, sizeof text, "%08" PRIx32, r->value);
+        draw_field(screen, style, 73, "Cause", text);
+        snprintf(text, sizeof text, "%08" PRIx32, r->lower);
+        draw_field(screen, style, 89, "EPC", text);
+        snprintf(text, sizeof text, "%08" PRIx32, r->upper);
+        draw_field(screen, style, 105, "BadVAddr", text);
+    } else {
+        snprintf(text, sizeof text, "%08" PRIx32, r->value);
+        draw_field(screen, style, 73, "Value", text);
+        if (r->kind == ACCU_EQUAL || r->kind == ACCU_DIFFERENT) {
+            snprintf(text, sizeof text, "%08" PRIx32, r->lower);
+            draw_field(screen, style, 89, "Expected", text);
+        }
+    }
+}
+
+static void draw_count(surface_t *screen, const struct screen_style *style,
+                       int x, int y, unsigned n, bool warning)
+{
+    char text[12];
+    snprintf(text, sizeof text, "%3u", n);
+    draw_text(screen, style, x, y, warning && n ? style->warning : style->value, text);
+}
+
+static void draw_summary(surface_t *screen, const struct screen_style *style)
+{
+    struct accu_summary summary = accu_summarize(rows, row_count);
+    const uint16_t *counts = summary.counts;
+    draw_text(screen, style, 10, 29, style->label, "Total tests");
+    draw_count(screen, style, 114, 29, summary.total, false);
+    draw_text(screen, style, 10, 47, style->label, "Exact");
+    draw_count(screen, style, 114, 47, counts[SUMMARY_MATCH], false);
+    draw_text(screen, style, 146, 47, style->label, "match");
+    draw_count(screen, style, 216, 47, counts[SUMMARY_DIFFERENT], true);
+    draw_text(screen, style, 248, 47, style->label, "differ");
+    draw_text(screen, style, 10, 65, style->label, "Timing");
+    draw_count(screen, style, 114, 65, counts[SUMMARY_TIMING_IN], false);
+    draw_text(screen, style, 146, 65, style->label, "in range");
+    draw_count(screen, style, 216, 65, counts[SUMMARY_TIMING_OUT], true);
+    draw_text(screen, style, 248, 65, style->label, "outside");
+    draw_text(screen, style, 10, 83, style->label, "Observed");
+    draw_count(screen, style, 114, 83, counts[SUMMARY_OBSERVED], false);
+    draw_text(screen, style, 10, 101, style->label, "Faults");
+    draw_count(screen, style, 114, 101, counts[SUMMARY_EXPECTED], false);
+    draw_text(screen, style, 146, 101, style->label, "expected");
+    draw_count(screen, style, 216, 101, counts[SUMMARY_FAULT], true);
+    draw_text(screen, style, 248, 101, style->label, "other");
+    draw_text(screen, style, 10, 119, style->label, "Skipped");
+    draw_count(screen, style, 114, 119, counts[SUMMARY_SKIPPED], true);
+    draw_count(screen, style, 216, 119, counts[SUMMARY_PENDING], true);
+    draw_text(screen, style, 248, 119, style->label, "pending");
+    draw_button(screen, style, 10, 150, "A", "View breakdown");
+    draw_button(screen, style, 178, 150, "START", "Run all");
+    uint8_t packet[ACCU_PACKET_MAX] = {0};
+    accu_summary_packet(packet, &summary, generation);
+    draw_packet(screen, packet);
+}
+
+static void render(void)
+{
+    unsigned page = selected / ACCU_PAGE_SIZE;
+    surface_t *screen = display_get();
+    const struct screen_style style = {
+        .background = graphics_make_color(9, 20, 32, 255),
+        .label = graphics_make_color(169, 196, 224, 255),
+        .value = graphics_make_color(246, 250, 255, 255),
+        .button = graphics_make_color(255, 217, 122, 255),
+        .warning = graphics_make_color(255, 140, 118, 255),
+    };
+    graphics_fill_screen(screen, style.background);
+    char text[48];
+    draw_text(screen, &style, 210, 10, style.label, "Batch");
+    snprintf(text, sizeof text, "%" PRIu32, generation);
+    draw_text(screen, &style, 258, 10, style.value, text);
+    if (show_summary) {
+        draw_text(screen, &style, 10, 10, style.label, "Accu64   SUMMARY");
+        draw_summary(screen, &style);
+        display_show(screen);
+        return;
+    }
+    draw_text(screen, &style, 10, 10, style.label, "Accu64   RESULTS");
+    snprintf(text, sizeof text, "%u/%u", page + 1, page_count());
+    draw_text(screen, &style, 146, 10, style.value, text);
+    if (detail) {
+        draw_detail(screen, &style);
+    } else {
+        for (unsigned i = 0; i < page_rows(page); ++i) {
+            unsigned index = page * ACCU_PAGE_SIZE + i;
+            const struct accu_row *row = &rows[index];
+            const struct accu_result *r = &row->result;
+            int y = 25 + 12 * i;
+            snprintf(text, sizeof text, "%c%03u", index == selected ? '>' : ' ', row->test->id);
+            draw_text(screen, &style, 10, y, style.value, text);
+            snprintf(text, sizeof text, "%.20s", row->test->name);
+            draw_text(screen, &style, 50, y, style.label, text);
+            char status[16];
+            if (r->kind == ACCU_TIMING)
+                snprintf(status, sizeof status, "%+" PRId64, accu_offset(r));
+            else
+                snprintf(status, sizeof status, "%s", accu_kind_name(r->kind));
+            snprintf(text, sizeof text, "%10.10s", status);
+            draw_text(screen, &style, 218, y, result_color(&style, r), text);
+        }
+    }
+    draw_button(screen, &style, 10, 150, "A", "Run");
+    draw_button(screen, &style, 74, 150, "Z", "Details");
+    draw_button(screen, &style, 170, 150, "START", "Run all");
+    draw_button(screen, &style, 10, 161, "D-pad", "Navigate");
+    draw_button(screen, &style, 170, 161, "B", "Auto-page");
+    draw_packet(screen, accu_export.page[page]);
+    display_show(screen);
+}
+
+static void rerun(unsigned index)
+{
+    run_range(index, index + 1);
+    generation++;
+    publish();
+}
+
+static unsigned find_test(uint32_t id)
+{
+    for (unsigned i = 0; i < row_count; ++i) {
+        if (rows[i].test->id == id)
+            return i;
+    }
+    return row_count;
+}
+
+static bool usb_command(void)
+{
+    if (!usb_available)
+        return false;
+    unsigned long header = usb_poll();
+    if (!header)
+        return false;
+    unsigned length = USBHEADER_GETSIZE(header);
+    char command[48];
+    if (USBHEADER_GETTYPE(header) != DATATYPE_TEXT || !length || length >= sizeof command) {
+        usb_purge();
+        return false;
+    }
+    usb_read(command, length);
+    usb_purge();
+    command[length] = 0;
+    while (length && strchr("\r\n \t", command[length - 1]))
+        command[--length] = 0;
+    if (!length || memchr(command, 0, length))
+        return false;
+
+    if (!strcmp(command, "LIST")) {
+        struct text_chunk chunk = {0};
+        for (unsigned i = 0; i < row_count; ++i)
+            text_line(&chunk, "ACCU64/1 TEST %u %.80s\n", rows[i].test->id, rows[i].test->name);
+        flush_text(&chunk);
+    } else if (!strcmp(command, "ALL")) {
+        run_all();
+        generation++;
+        publish();
+        return true;
+    } else if (!strcmp(command, "REPORT")) {
+        publish();
+    } else if (!strncmp(command, "RUN ", 4) || !strncmp(command, "SHOW ", 5)) {
+        bool run = command[0] == 'R';
+        const char *digits = command + (run ? 4 : 5);
+        unsigned id = 0;
+        if (*digits < '0' || *digits > '9')
+            return false;
+        for (; *digits >= '0' && *digits <= '9' && id <= UINT16_MAX; ++digits)
+            id = id * 10 + (unsigned)(*digits - '0');
+        unsigned index = *digits ? row_count : find_test(id);
+        if (index < row_count) {
+            selected = index;
+            detail = true;
+            rotating = false;
+            show_summary = false;
+            if (run)
+                rerun(index);
+            return true;
+        }
+        static const char error[] = "ACCU64/1 ERROR unknown test\n";
+        usb_write(DATATYPE_TEXT, error, sizeof error - 1);
+    } else {
+        static const char error[] = "ACCU64/1 ERROR expected LIST, REPORT, ALL, SHOW id or RUN id\n";
+        usb_write(DATATYPE_TEXT, error, sizeof error - 1);
+    }
+    return false;
+}
+
+int main(void)
+{
+    accu_boot_capture_runtime();
+    accu_guard_init();
+    register_tests(accu_boot_tests);
+    register_tests(accu_cpu_tests);
+    register_tests(accu_rsp_tests);
+    register_tests(accu_rdp_tests);
+    register_tests(accu_ai_tests);
+    register_tests(accu_si_tests);
+
+
+
+    generation = 1;
+    run_all();
+    /* Publish to RAM before probing optional I/O. An emulator test runner can
+     * stop here even when its display or cartridge debug path is incomplete. */
+    publish();
+    usb_available = usb_initialize();
+    isviewer_available = debug_init_emulog();
+    if (usb_available || isviewer_available)
+        publish();
+    display_init(RESOLUTION_320x240, DEPTH_16_BPP, 2, GAMMA_NONE, FILTERS_RESAMPLE);
+    joypad_init();
+    pads_running = true;
+    last_page_change = TICKS_READ();
+    render();
+
+    while (true) {
+        joypad_poll();
+        joypad_buttons_t buttons = joypad_get_buttons_pressed(JOYPAD_PORT_1);
+        bool refresh = usb_command();
+        unsigned page = selected / ACCU_PAGE_SIZE;
+        if (show_summary && buttons.raw && !buttons.start) {
+            show_summary = false;
+            refresh = true;
+        } else if (buttons.raw) {
+            refresh = true;
+            rotating = false;
+            if (buttons.d_up)
+                selected = selected ? selected - 1 : row_count - 1;
+            if (buttons.d_down)
+                selected = (selected + 1) % row_count;
+            if (buttons.d_left)
+                selected = ((page + page_count() - 1) % page_count()) * ACCU_PAGE_SIZE;
+            if (buttons.d_right)
+                selected = ((page + 1) % page_count()) * ACCU_PAGE_SIZE;
+            if (buttons.b) {
+                rotating = true;
+                detail = false;
+            }
+            if (buttons.z)
+                detail = !detail;
+            if (buttons.start) {
+                run_all();
+                generation++;
+                publish();
+            } else if (buttons.a) {
+                rerun(selected);
+            }
+        }
+        uint32_t now = TICKS_READ();
+        uint32_t page_ms = show_summary ? SUMMARY_MS : PAGE_MS;
+        if (rotating && (uint32_t)(now - last_page_change) >= TICKS_FROM_MS(page_ms)) {
+            if (show_summary)
+                show_summary = false;
+            else
+                selected = ((page + 1) % page_count()) * ACCU_PAGE_SIZE;
+            refresh = true;
+        }
+        if (refresh) {
+            last_page_change = now;
+            render();
+        }
+        /* Keep polling responsive without acquiring a framebuffer. */
+        wait_ms(12);
+    }
+}

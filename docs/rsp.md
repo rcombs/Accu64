@@ -1,0 +1,129 @@
+# RSP and SP DMA
+
+The [RSP tests](../src/rsp.c) run synthetic instruction streams and transfer
+tagged scratch data. They sample the SP's working addresses, local memory,
+status and interrupt line after each operation.
+
+`SP_STATUS` readback uses `HALT=0x01`, `BROKE=0x02`, `DMA_BUSY=0x04`,
+`DMA_FULL=0x08`, `SSTEP=0x20` and `INTR_BREAK=0x40`. The register accepts
+write commands with different meanings. Command `0x80` clears
+`INTR_BREAK`, `0x100` sets it and `0x08` acknowledges MI.SP, bit `0x01` in
+`MI_INTR`. Terminal PC comparisons use the aligned local PC.
+
+`SKIPPED 1` means the SP was running, broken, transferring DMA or had an
+interrupt pending before the test. Cleanup restores status controls, PC,
+the MI.SP mask and borrowed local words and scalar registers. A completed
+DMA leaves its working cursor and residual length visible.
+
+## CPU- and RSP-issued DMA stride
+
+IDs 200–201 launch two 8-byte rows from the CPU. The SP aligns programmed
+skip 15 down to 8. ID 200 reads RDRAM into DMEM and checks both length
+aliases. ID 201 writes DMEM to RDRAM and checks `RD_LEN` readback. Tagged
+words distinguish the rows and the guards catch a write to the wrong
+area. The local cursor advances 16 bytes, the RDRAM cursor advances 24
+and the drained length reads `0x00800ff8`.
+
+IDs 240–249 read and 250–259 write through a length-register instruction
+on the RSP. Their ten settings per direction cover single rows with a
+large skip, discarded low skip bits, and two or three rows of 8 or 16
+bytes. The final RDRAM advance is `rows × width + (rows − 1) × (skip & ~7)`.
+The drained `RD_LEN` is `(aligned skip << 20) | 0xff8` in both directions.
+The older `menu188-dma-skip-01` physical capture exercised all 20 RSP-issued
+settings.
+
+| Failure bit | 200–201, CPU launch | 240–259, RSP launch |
+| --- | --- | --- |
+| 0 | DMA failed to drain | Scalar register save failed |
+| 1 | First destination row | RSP did not BREAK or DMA did not drain |
+| 2 | Second destination row | Transferred SP words |
+| 3 | RDRAM gap or trailing guards | Trailing SP guards |
+| 4 | Final SP_MEM_ADDR | Tagged RDRAM rows or guards |
+| 5 | Final SP_DRAM_ADDR | Final SP_MEM_ADDR |
+| 6 | Drained RD_LEN | Final SP_DRAM_ADDR |
+| 7 | Drained WR_LEN, ID 200 | Drained RD_LEN |
+| 8 | | Terminal SP PC |
+| 9 | | Unexpected MI.SP |
+| 10 | | Scalar register restore failed |
+
+## BREAK and interrupt-on-BREAK visibility
+
+IDs 204–207 compare clearing an enabled `INTR_BREAK` and setting a
+disabled one. A sequential, adjacent BREAK uses the old enable for its
+interrupt decision. One intervening NOP lets BREAK use the new value.
+Terminal `SP_STATUS` shows the new enable in both cases.
+
+IDs 260–274 add eight NOPs, unchanged or already disabled state, an already
+pending interrupt, clear or set without a step-control command, a taken
+branch and its delay slot, and a following `MFC0 SP_STATUS`. A branch
+redirect gives BREAK the new enable even when the status write occupies
+the delay slot. Immediate `MFC0` also sees the new enable. The earlier
+`break-clear-n64-01` and `break-visibility-n64-01` cartridges measured
+19 distinct controls after accounting for overlap.
+
+| Failure bit | Meaning |
+| --- | --- |
+| 0–1 | Scalar register save or test BREAK failed, respectively |
+| 2–3 | Terminal SP_STATUS or next PC differed |
+| 4 | MI.SP differed at BREAK |
+| 5 | MI.SP stayed pending after acknowledgement |
+| 6 | Scalar register restore failed |
+| 7 | The status-read control missed the new enable or failed to store its sample |
+
+## MEM_ADDR writes and a CPU read after HALT
+
+IDs 210–228 program an ordinary destination, execute a candidate
+`SP_MEM_ADDR` instruction and launch an 8-byte read from the RSP.
+The literal `0x44b70443` and canonical `MTC0` controls both redirect a
+real tag into DMEM or IMEM. The matrix also tests the COP0 and `rd=16`
+forms, COP1 selectors 4, 5, 12 and 13, and selected low-bit variants.
+NOP, ordinary `MFC0`, and COP1 selectors 6, 7, 14 and 15 preserve the
+ordinary destination. These are the measured coordinates of
+`stick-mem-addr-alias-n64-01`.
+
+The exact 210–228 tests put four NOPs between writing the operand to
+`r23` and executing the candidate. The first Accu64 hardware capture
+used adjacent instructions. On that capture, nine COP1-positive arms
+showed destination and cursor mismatches, while the canonical and
+inert controls passed. The spacing controls test whether the unusual
+encoding needs extra time for the preceding scalar result to reach it.
+
+ID 229 has the RSP BREAK before issuing the read. The CPU supplies the
+RDRAM address and uses the earlier staged local destination. IDs 231–232
+write the new `r23` value immediately before the COP1 or canonical word
+and give the earlier value a third, independently tagged destination.
+An observation's low byte is `0` for ordinary, `1` for the requested
+destination, `2` for an unrecognized tag/guard pattern or `3` for the
+destination specified by the earlier operand. Bits 18:8 carry the
+failure bitmap and bits 31:19 carry the raw final SP_MEM_ADDR. Early
+setup and timeout failures can produce an exact failure. For a failed
+exact arm, bits 28:16 carry the raw final SP_MEM_ADDR when available.
+
+| Failure bit | Meaning |
+| --- | --- |
+| 0–1 | Scalar register save or test BREAK failed, respectively |
+| 2–3 | Terminal PC or expected BREAK interrupt differed |
+| 4 | ID 229 destination changed before the CPU triggered DMA |
+| 5 | DMA failed to drain |
+| 6 | Wrong destination or neither complete tag and guard pattern matched |
+| 7–8 | Final SP_MEM_ADDR or SP_DRAM_ADDR differed |
+| 9 | Either drained length readback differed from `0xff8` |
+| 10 | Scalar register restore failed |
+
+## Short DMA observation
+
+ID 230 reads a tagged 48-byte row and counts RSP `DMA_BUSY` reads, including
+the final idle sample. The earlier `sample-dma-addresses-n64-01` and `-02`
+captures measured 4–17 iterations across several lengths, addresses and
+CPU-polling conditions. Accu64 uses a different placement and bus history.
+Standalone replays observed one iteration in Mupen v20 and two in ares
+v14. An integrated N64 capture observed five. A range for the standalone
+program still needs further hardware samples.
+
+An exact failure sets bit 0 for a failed scalar-register save, 1 for a
+failed halt or DMA drain, 2 for terminal PC, 3 for the local cursor, 4 for
+the RDRAM cursor, 5 for a zero sample count, 6 for changed tag data or 7
+for a failed scalar-register restore.
+
+For bitmap results, the expected word is zero. Each set bit names a failed
+check. Setup failures can end a test before later checks run.

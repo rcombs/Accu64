@@ -1,0 +1,72 @@
+# Result transports
+
+All three transports represent the same batch and stable test IDs. A full
+run shows a four-second summary, then switches between three-second result pages
+on retrace. A camera can sample several times per page and validate the CRC.
+
+## Binary pages and screen grid
+
+All multibyte integers are big-endian. There are at most ten records per page.
+The CRC-32 uses the IEEE polynomial as reported by `zlib.crc32`, over the
+header and records.
+
+| Bytes | Field |
+|---|---|
+| 4 | ASCII `AC64` |
+| 1 | Version, currently 1 |
+| 1 | Number of result records |
+| 2 | Zero-based page index |
+| 2 | Total page count |
+| 4 | Batch generation, beginning at 1 |
+| 15 × count | Result records |
+| 4 | CRC-32 |
+| Remainder to byte 200 | Padding, outside the checksum |
+
+Each record contains the 16-bit test ID, one-byte kind, then three 32-bit
+words. For timing, interpret all three words as two's-complement signed
+integers. The other kinds use unsigned words.
+
+| Kind | First word | Second word | Third word |
+|---|---|---|---|
+| 0 Pending | Reserved | Reserved | Reserved |
+| 1 Match | Observed | Expected | Expected |
+| 2 Different | Observed | Expected | Expected |
+| 3 Timing | Observed | Inclusive lower bound | Inclusive upper bound |
+| 4 Observed | Observation | Reserved | Reserved |
+| 5 Skipped | Test-specific reason | Reserved | Reserved |
+| 6 Fault | CP0 Cause | EPC | BadVAddr |
+| 7 Expected fault | CP0 Cause | EPC | BadVAddr |
+
+The optical region starts at (10, 178) in the 320×240 framebuffer. It consists
+of 100×16 cells of 3×3 pixels. Read left to right from the top row, most
+significant bit first. A light cell encodes 1. Use the checksum to reject
+motion, incomplete video fields, or incorrect crop. Later pages have the same
+batch generation until an individual test or the full suite is rerun.
+BadVAddr has architectural meaning only for the relevant exception types.
+
+The summary uses the same optical grid and CRC. Its header contains ASCII
+`AS64`, one-byte version 1, a 32-bit generation, a 16-bit total, and nine
+16-bit counts. The order is exact matches, exact differences, timing in range,
+timing outside the range, observations, skips, expected faults, unexpected
+faults, and pending. A four-byte CRC-32 follows the last count. The total equals
+the sum of the counts. The summary is an optical page. The detailed export in
+RDRAM keeps the same page layout.
+
+## Text
+
+A batch begins with `ACCU64/1 BEGIN <generation> <count>` and ends with
+`ACCU64/1 END <generation>`. Each record uses the prefix `ACCU64/1`, followed
+by decimal ID, kind, result fields and the rest of the line as the name.
+The three result words are eight-digit hexadecimal for every kind except
+`TIMING`, which reports decimal observed/lower/upper, signed midpoint offset,
+and signed distance outside the range.
+
+Cartridge USB sends these lines in bursts of up to 2,048 bytes. A capture
+client can consume the complete batch as soon as it receives the matching
+`END` line, independent of the display cycle.
+
+An emulator can read the same binary pages directly from uncached RDRAM.
+Resolve `accu_export` using the matching ELF. Its four big-endian words are
+readiness magic `0x41433634`, version 1, generation and page count. Check the
+generation and ready word before and after reading if the guest continues
+running. The pages start 16 bytes into the object and use a 200-byte stride.
