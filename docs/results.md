@@ -341,6 +341,16 @@ repeat, arm, target Count, lower and upper sample Count and signed
 payload bytes. A signed payload value of −1 marks an unavailable
 active cursor.
 
+ID 1025 emits `SPBRANCH` with decimal ID, case (0 BEQ untaken,
+1 BEQ taken, 2 BNE untaken, 3 BNE taken), repeat and arm (0 adjacent,
+1 separated, 2 independent). The remaining fields are the upper
+Count bound of the CPU HALT release, BREAK completion bracket and
+VI_CURRENT in decimal, hexadecimal terminal SP_STATUS and SP_PC,
+decimal path checksum and hexadecimal DMA flag summary.
+`SPBRANCHDELTA` gives decimal ID, case and repeat, followed by
+the signed adjacent-minus-independent and separated-minus-independent
+lower and upper Count bounds.
+
 IDs 1021–1023 emit `DMEMBW` with decimal ID, hexadecimal source,
 decimal source span, row width, stride and row count, then hexadecimal
 VI_CONTROL, H_START and terminal DPC address. `DMEMBWROW` gives decimal

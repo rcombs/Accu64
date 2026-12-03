@@ -610,3 +610,32 @@ the CPU contrast is outside its range, and bit 26 indicates the
 SP contrast is outside its range. Bits 0–23 contain the three
 arms’ structural checks in eight-bit groups. Bit 24 records a VI
 setup mismatch. [Console qualification](qualification.md#reciprocal-cpu-and-wrapping-dmem-dma-bandwidth)
+
+## Scalar ADDIU to branch issue timing
+
+Test 1025 times a fixed 2,048-iteration RSP body with BEQ and BNE,
+each taken and untaken. Adjacent and separated arms read the
+destination of ADDIU. The separated arm swaps the producer with
+the preceding NOP, keeping the tested branch PC fixed. The
+independent arm keeps ADDIU adjacent and selects a preloaded
+register with the same value. All three arms execute the same
+instruction count. The outer loop uses a separate counter with an
+intervening NOP before its backward branch.
+
+The producer register is reset to zero for every iteration and then
+set to one. A checksum assembled from the common delay slot and the
+selected path verifies the branch outcomes. Each path has the same
+executed length. The CPU bounds the SP HALT release and the first
+HALT observation after BREAK at the same blanked VI halfline. It
+checks the terminal PC, checksum, HALT/BROKE and idle SP DMA. The
+guest uses no DMA during the body. Count brackets retain the CPU's
+polling uncertainty. [Raw report format](results.md#text)
+
+The accepted launch-to-HALT brackets are 18,312–18,568 Count for
+untaken branches and 19,848–20,104 for taken branches. Both signed
+dependency contrasts must fit within ±96 Count, including polling
+uncertainty. These bounds apply to the tested operands and body.
+For each case, the low bit of its two-bit section scores setup,
+terminal state and the path checksum. The high bit scores absolute
+and paired timing. Sections follow the case order in the raw report.
+[Console qualification](qualification.md#rsp-scalar-addiu-to-branch-issue-timing)
