@@ -24,7 +24,7 @@
 #include "mode_config.inc"
 #include "build_id.inc"
 
-#define MAX_TESTS 592
+#define MAX_TESTS 593
 #define MAX_PAGES ((MAX_TESTS + ACCU_PAGE_SIZE - 1) / ACCU_PAGE_SIZE)
 #define GRID_X 10
 #define GRID_Y 178
@@ -138,7 +138,7 @@ static void run_range(unsigned first, unsigned last, bool batch)
         bool quiet_bus = (id >= DCACHE_INDEX_FIRST && id < DCACHE_INDEX_FIRST + DCACHE_INDEX_ARMS) ||
                          (id >= 500 && id < 600) || (id >= 800 && id < 1000) || (id >= REUSE_FIRST && id <= REUSE_LAST) ||
                          (id >= RDP_VI_RETRACE && id <= RDP_VI_CENSUS) || id == SI_SP_DP_ID || id == SP_IMEM_DPC_ID || id == RDP_FILL_COST ||
-                         id == SI_SP_AI_ID || id == RSP_SCALAR_BRANCH_ID || id == RSP_FC0_ID || id == SP_IMEM_QUEUE_ID || id == SI_AI_DP_ID ||
+                         id == SI_SP_AI_ID || id == RSP_SCALAR_BRANCH_ID || id == RSP_FC0_ID || id == SP_IMEM_QUEUE_ID || id == SP_IMEM_OFFER_ID || id == SI_AI_DP_ID ||
                          (id >= DMEM_BW_FIRST && id <= DMEM_BW_LAST);
         if (quiet_bus && !si_prepared) {
             si_prepared = true;
@@ -594,30 +594,26 @@ static void draw_summary(surface_t *screen, const struct screen_style *style)
         draw_text(screen, style, 146, 29, style->label, "CRC");
         draw_text(screen, style, 232, 29, style->value, crc);
     }
-    draw_text(screen, style, 10, 47, style->label, "Exact");
-    draw_count(screen, style, 114, 47, counts[SUMMARY_MATCH], false);
-    draw_text(screen, style, 146, 47, style->label, "match");
-    draw_count(screen, style, 216, 47, counts[SUMMARY_DIFFERENT], true);
-    draw_text(screen, style, 248, 47, style->label, "differ");
-    draw_text(screen, style, 10, 65, style->label, "Timing");
-    draw_count(screen, style, 114, 65, counts[SUMMARY_TIMING_IN], false);
-    draw_text(screen, style, 146, 65, style->label, "in range");
-    draw_count(screen, style, 216, 65, counts[SUMMARY_TIMING_OUT], true);
-    draw_text(screen, style, 248, 65, style->label, "outside");
-    draw_text(screen, style, 10, 83, style->label, "Observed");
-    draw_count(screen, style, 114, 83, counts[SUMMARY_OBSERVED], false);
-    draw_text(screen, style, 146, 83, style->label, "recorded");
-    draw_count(screen, style, 216, 83, missing, true);
-    draw_text(screen, style, 248, 83, style->label, "missing");
-    draw_text(screen, style, 10, 101, style->label, "Faults");
-    draw_count(screen, style, 114, 101, counts[SUMMARY_EXPECTED], false);
-    draw_text(screen, style, 146, 101, style->label, "expected");
-    draw_count(screen, style, 216, 101, counts[SUMMARY_FAULT], true);
-    draw_text(screen, style, 248, 101, style->label, "other");
-    draw_text(screen, style, 10, 119, style->label, "Skipped");
-    draw_count(screen, style, 114, 119, counts[SUMMARY_SKIPPED], true);
-    draw_count(screen, style, 216, 119, counts[SUMMARY_PENDING], true);
-    draw_text(screen, style, 248, 119, style->label, "pending");
+    static const struct {
+        const char *label, *left, *right;
+        uint8_t left_count, right_count;
+    } summary_rows[] = {
+        {"Exact", "match", "differ", SUMMARY_MATCH, SUMMARY_DIFFERENT},
+        {"Timing", "in range", "outside", SUMMARY_TIMING_IN, SUMMARY_TIMING_OUT},
+        {"Observed", "recorded", "missing", SUMMARY_OBSERVED, SUMMARY_OBSERVED},
+        {"Faults", "expected", "other", SUMMARY_EXPECTED, SUMMARY_FAULT},
+        {"Skipped", NULL, "pending", SUMMARY_SKIPPED, SUMMARY_PENDING},
+    };
+    for (unsigned i = 0; i < sizeof summary_rows / sizeof *summary_rows; ++i) {
+        unsigned y = 47 + 18 * i;
+        unsigned left = summary_rows[i].left_count, right = summary_rows[i].right_count;
+        draw_text(screen, style, 10, y, style->label, summary_rows[i].label);
+        draw_count(screen, style, 114, y, counts[left], left == SUMMARY_SKIPPED);
+        if (summary_rows[i].left)
+            draw_text(screen, style, 146, y, style->label, summary_rows[i].left);
+        draw_count(screen, style, 216, y, right == SUMMARY_OBSERVED ? missing : counts[right], true);
+        draw_text(screen, style, 248, y, style->label, summary_rows[i].right);
+    }
     draw_button(screen, style, 10, 150, "A", "View breakdown");
     draw_button(screen, style, 178, 150, "START", fast_mode ? "Run fast" : "Run all");
     draw_button(screen, style, 10, 161, "C-right", "Photo mode");

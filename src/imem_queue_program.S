@@ -5,7 +5,7 @@
     .balign 4
     .globl accu_imem_queue_begin
     .globl accu_imem_queue_end
-accu_imem_queue_begin:
+    .macro queue_body offer
     /* Let the CPU enter its polling loop before the first DMA. */
     ori     $10, $0, 2048
 0:
@@ -19,11 +19,38 @@ accu_imem_queue_begin:
     mtc0    $8, $1
     addiu   $10, $0, -2           /* 256 x 4096, aligned 4088-byte skip. */
     mtc0    $10, $2
+    .if \offer
+    lw      $11, 0x110($0)       /* Address of the synthetic instruction slot. */
+    addiu   $12, $8, 0x600
+4:
+    mfc0    $13, $1
+    sltu    $10, $13, $12
+    bne     $10, $0, 4b
+     nop
+    mfc0    $10, $6
+    sw      $10, 0x114($0)
+    sw      $13, 0x118($0)
+    jalr    $14, $11
+     nop
+    mfc0    $13, $1
+    mfc0    $10, $6
+    sw      $13, 0x11c($0)
+    sw      $10, 0x120($0)
+    sw      $12, 0x124($0)       /* Operand actually fetched from the slot. */
+    mtc0    $12, $8              /* DPC_START */
+    addiu   $12, $12, 16
+    mtc0    $12, $9              /* DPC_END */
+    mfc0    $10, $9
+    sw      $10, 0x128($0)       /* END before offering the successor. */
+    mfc0    $10, $5
+    sw      $10, 0x12c($0)       /* FULL must still be clear here. */
+    .else
     ori     $10, $0, 256
 1:
     addiu   $10, $10, -1
     bne     $10, $0, 1b
      nop
+    .endif
     ori     $10, $0, 0x1800
     mtc0    $10, $0               /* Queue a write from the final IMEM row. */
     mtc0    $9, $1
@@ -42,5 +69,13 @@ accu_imem_queue_begin:
     beq     $10, $0, 3b
      nop
     break   0
+    .endm
+accu_imem_queue_begin:
+    queue_body 0
 accu_imem_queue_end:
+    .globl accu_imem_offer_begin
+    .globl accu_imem_offer_end
+accu_imem_offer_begin:
+    queue_body 1
+accu_imem_offer_end:
     .set pop
