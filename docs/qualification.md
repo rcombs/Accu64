@@ -1,5 +1,56 @@
 # Console qualification
 
+## First queued DPC CURRENT and raw interrupt observations
+
+Test 394's new observation was qualified at revision `feb549a`
+with the pinned SDK. ROM SHA-256
+`e1a8cc4b6fadb03831bd89f9c7b3f719f966c8624abea2d4442596c10e171c78`.
+The NTSC N64 with Expansion Pak and EverDrive-64 X7 used four neutral
+controllers and a cold volatile USB upload. The 595-row batch had 220
+exact matches, 142 timings in range, 231 observations and one expected
+breakpoint. The known EverDrive difference at 139 was the sole
+exception. The targeted `RUN 394` also matched. All three corrected optical packets matched their USB generations.
+[Standalone schedule](rsp.md#fetch-position-and-dpc-offer-before-a-queued-write)
+
+| Machine | Batch result for 394 | First queued CURRENT minus START | Raw MI.DP / MI.SP | First queued Count bracket |
+| --- | --- | ---: | --- | ---: |
+| N64, three boots | MATCH | +0 bytes | 0 / 0 | 6,458–6,902 |
+| Sealed ares v15 | MATCH | +16 bytes (END) | 1 / 0 | 6,512–6,752 |
+| Sealed Mupen v23 | DIFFERENT 0x0E | Unobserved | Unobserved | Unobserved |
+
+The physical span combines 12 samples on the qualified image
+(6,458–6,902 Count) and 24 on two independently booted layout pilots.
+The sampler and the new reporter were byte-identical in the two
+images. Raw queued MI was either `00` or `10`; the new record
+reports only DP and SP. All 36 physical samples retained the
+selected START while DP and SP were clear. The accepted END
+had already been read back by the RSP. The drained checkpoint
+still observed END and DP before the separately requested BREAK.
+
+The qualification-ROM ares capture reproduced END and raw DP in
+all six repeats with the same aggregate result as the N64. Earlier
+mapped-fetch trials on the original qualified 394 ROM restored
+the physical queued ordering in all six ares repeats with the
+same Count brackets and RSP offer/FULL observations. The composed
+Mupen trial on that original ROM also restored the ordering and
+matched the aggregate result. This check remains informational
+while the physical distribution is characterized.
+
+The layout-pilot ROM SHA-256 was
+`fe8dbf3fc36733c56ee08bae34b132ea72554b6f3b6867ce94be243541150293`.
+Moving the cached polling tables by 192 bytes in that build
+shifted ID 396's measured Count-only-minus-polling progress from
++128 bytes on the preceding qualified ROM to +1,280 bytes on both
+layout-pilot boots. The paired upper bound is now +1,536 bytes.
+The absolute cursor bounds and the lower paired bound still apply.
+
+Qualified USB wire SHA-256 `7ea57357a3e5c8a0b24577dfc392d0bcd1860b2fa183fab893156e95c9a3b49b`.
+Qualified USB text SHA-256 `c64b48136cc2108e663ccdf78b0c76461b1314220f65ffb594e97e93087388da`.
+First layout-pilot USB wire SHA-256 `4456da8edcc19af7215073fd30760061c33237c9eff7e5f09b7acc2392b77184`.
+Second layout-pilot USB wire SHA-256 `96153fcddc869bf1b20274ffa0889aa409300f521a2d312595ac6fddeac56a98`.
+ares RAM packet SHA-256 `41dacde8a7ab7616d9b5149822aaab195b8660a20a7c0b85e6d0a33ed1714491`.
+Mupen RAM packet SHA-256 `356c01115041e51583148e65d05f426f79a71ecfc74bc5756314c137e1d4eab6`.
+
 ## RSP source cursor immediately before a queued write
 
 Test 396 was built from revision `cbb8980` with the pinned SDK.
@@ -41,7 +92,7 @@ and ares. N64 drain-bracket upper edges across the three arms were
 descriptor was observed. The RSP operand independently tracks
 source progress at the instruction just before the offer. The
 physical offer itself has no Count timestamp. The +128-byte contrast
-repeated in all 24 pairs across the exact-ROM boots. A separate
+repeated in all 12 fresh pairs across the exact-ROM boots. A separate
 calibration ROM recorded +272 to +512 bytes before preserving the
 original CPU polling path for the standalone ID 393. The guest's
 acceptance band includes margin for differences in observation schedule.
