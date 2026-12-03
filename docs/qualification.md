@@ -1,10 +1,49 @@
 # Console qualification
 
+The D-cache tag and eviction controls were integrated on top of
+`f6d687b` and built with the [pinned libdragon SDK](../README.md).
+ROM SHA-256 `668addfc1eb7fd77c457a0feb28a8b653cdcf8cda510c3e5450052d4f035a273`.
+
+## N64
+
+An NTSC N64 with an Expansion Pak and EverDrive-64 X7 booted the ROM
+from volatile USB after a 5.022-second power-off interval. The controller
+fixture supplied neutral input on ports 1 through 4. The cold batch
+completed all 375 rows with 187 exact matches, 108 timings in range,
+78 recorded observations, and the expected breakpoint. ID 139 recorded
+the usual EverDrive `VI_CONTROL = 0x00013002` difference.
+
+IDs 289–291 passed at boot and on targeted USB reruns. TagLo was
+`0x00010cc0` after the fresh fill, after the cached store, and after
+Hit Writeback D. The post-writeback DMA returned `0x71946a1d`.
+An uncached store then set backing RAM to `0x821b92f0`, and the
+cached line still read `0x71946a1d`. The same-index replacement
+preserved `0x821b92f0`. The control omitted Hit Writeback D and
+eviction wrote `0x71946a1d` over the external word.
+[Test schedule and standalone packet](rsp.md#d-cache-hit-writeback-tag)
+
+## Emulator comparison
+
+Sealed Mupen v22 ran the same ROM. All three TagLo reads were zero.
+Both conflict arms read the external store through KSEG0 and left it
+in backing RAM after the replacement. The control therefore lacked
+the dirty eviction writeback observed on N64.
+
+## USB and optical verification
+
+The cold report sent 27,385 bytes in 0.144 seconds.
+Reruns of IDs 24, 524, and 289–291 returned complete batches. ID 24
+measured 130 Count in its 129–130 range. ID 524 recorded all four
+controllers. The three corrected 640×480 screenshots were checked
+against the corresponding USB reports.
+
+## Earlier qualification
+
 The D-cache Hit Writeback tag control was integrated on top of
 `581acfe` and built with the [pinned libdragon SDK](../README.md).
 ROM SHA-256 `f8fed4fa1e23ef15d66f6a04d6575514c3ffa7317c386c2cd162911ab5435b22`.
 
-## N64
+### N64
 
 An NTSC N64 with an Expansion Pak and EverDrive-64 X7 booted the ROM
 from volatile USB after a 5.029-second power-off interval. The controller
@@ -20,7 +59,7 @@ Hit Writeback D and `0x71946a1d` afterward. The cached read returned
 `0x00010cc0` in both phases.
 [Test schedule and standalone packet](rsp.md#d-cache-hit-writeback-tag)
 
-## Emulator comparison
+### Emulator comparison
 
 Sealed Mupen v22 ran the same ROM. It read TagLo as zero in both
 phases and returned the new word in both backing reads and DMA
@@ -28,7 +67,7 @@ payloads before writeback. The provisional cache model in the
 standalone comparison reported the physical tag with clean-state
 bits after writeback.
 
-## USB and optical verification
+### USB and optical verification
 
 The cold report sent 26,827 bytes in 0.129 seconds. Reruns of IDs 24,
 524, and 289 returned complete batches. ID 24 measured
@@ -36,13 +75,13 @@ The cold report sent 26,827 bytes in 0.129 seconds. Reruns of IDs 24,
 controllers. The three corrected 640×480 screenshots were checked
 against the corresponding USB reports.
 
-## Earlier qualification
+### Earlier qualification
 
 The RSP-issued IMEM DMA alignment tests were integrated on top of
 `9143aa8` and built with the [pinned libdragon SDK](../README.md).
 ROM SHA-256 `174758dff5a5ec8da07126f957f7075776b607fc8cabff6f474f161a1edbfea0`.
 
-### N64
+#### N64
 
 An NTSC N64 with an Expansion Pak and EverDrive-64 X7 booted the ROM
 from volatile USB after a 5.025-second power-off interval. The controller
@@ -56,13 +95,13 @@ The payload at IMEM `0x13f0–0x13ff`, the eight guard bytes on either
 side, both aligned terminal cursors and drain status matched in
 each arm. [Test schedule and controls](rsp.md#imem-dma-address-alignment)
 
-### Emulator comparison
+#### Emulator comparison
 
 Sealed Mupen v22 ran the same ROM and passed all four alignment arms.
 The game trace that motivated the test used a provisional cooperative
 Mupen path.
 
-### USB and optical verification
+#### USB and optical verification
 
 The cold report sent 26,449 bytes in 0.136 seconds. Reruns of IDs 24,
 524, and 285–288 returned complete batches. ID 24 measured
@@ -70,13 +109,13 @@ The cold report sent 26,449 bytes in 0.136 seconds. Reruns of IDs 24,
 controllers. The three corrected 640×480 screenshots were checked
 against the corresponding USB reports.
 
-### Earlier qualification
+#### Earlier qualification
 
 The bracketed CPU cache and RSP DMA tests were integrated on top of
 `c84113b` and built with the [pinned libdragon SDK](../README.md).
 ROM SHA-256 `7f7f53b0eefcfc8398dc42a35da5b76ce19e7d99f1334d7856c16bc957ed8b76`.
 
-#### N64
+##### N64
 
 An NTSC N64 with an Expansion Pak and EverDrive-64 X7 booted the ROM
 from volatile USB after a 5.025-second power-off interval. The controller
@@ -92,7 +131,7 @@ copied `719435b2` to DMEM. After writeback, all four reads returned
 `71946a1d`. The uncached-store and neighboring-line controls also
 matched their exact expectations. [Test schedule and controls](rsp.md#cpu-to-rsp-cache-publication)
 
-#### Emulator comparison
+##### Emulator comparison
 
 Sealed Mupen v22 ran the same Accu64 ROM. It read `71946a1d` from
 both KSEG1 reads, KSEG0 and the RSP DMA before and after writeback in
@@ -112,7 +151,7 @@ and `045fd31f9d708196105dac33d22c304f721fb4f1021ff2ca823133a951b2787c`,
 respectively. The game sample establishes CPU cache and backing RAM
 visibility at that point. The synthetic DMA is a separate measurement.
 
-#### USB and optical verification
+##### USB and optical verification
 
 The cold report sent 26,183 bytes in 0.133 seconds. Reruns of IDs 24,
 524, 279, 280, and 281 returned complete batches. ID 24 measured
@@ -120,13 +159,13 @@ The cold report sent 26,183 bytes in 0.133 seconds. Reruns of IDs 24,
 controllers. All raw cache readbacks and the three corrected 640×480
 screenshots were checked against the corresponding USB reports.
 
-#### Earlier qualification
+##### Earlier qualification
 
 The corrected active-IMEM tests were integrated on top of `a99a08b` and
 built with the [pinned libdragon SDK](../README.md). ROM SHA-256
 `0168a3fd5c192122ae975da14c4404ff06acdb55f3a0682701802235f39d1e80`.
 
-##### N64
+###### N64
 
 An NTSC N64 with an Expansion Pak and EverDrive-64 X7 booted the
 ROM from volatile USB after a 5.021-second power-off interval. The
@@ -153,7 +192,7 @@ and `0x13f0`. The standalone physical witness at DRAM `0x33b900`
 and MEM `0x1cf8` used the same RSP launch and bracket schedule.
 [Test schedule and standalone evidence](rsp.md#rsp-side-mem_addr-during-imem-dma)
 
-##### Emulator comparison
+###### Emulator comparison
 
 Sealed Mupen v22 ran the same qualified ROM. It recorded zero busy
 brackets in all three arms and passed the final controls.
@@ -166,7 +205,7 @@ It recorded 23 busy brackets each in the long and boundary arms, zero
 qualifying brackets, and matching final cursors. The short arm
 recorded zero busy brackets.
 
-##### USB and optical verification
+###### USB and optical verification
 
 The cold report sent 26,128 bytes in 0.131 seconds. Reruns of IDs 24,
 524, 282, 283, and 284 returned complete batches. ID 24 measured
@@ -174,7 +213,7 @@ The cold report sent 26,128 bytes in 0.131 seconds. Reruns of IDs 24,
 controllers. The raw RSP brackets and three corrected 640×480
 screenshots were checked against the corresponding USB reports.
 
-##### Earlier CPU/RSP and timing qualification
+###### Earlier CPU/RSP and timing qualification
 
 The CPU-to-RSP cache publication tests were integrated on top of `e33dff4`
 and built with the [pinned libdragon SDK](../README.md). ROM SHA-256
