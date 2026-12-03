@@ -75,7 +75,18 @@ struct producer_run {
     uint32_t beam, failed, sp_status, sp_pc, sp_dpc, sp_mi, dp_ack, sp_ack;
 };
 static struct producer_run producers[YIELD_REPEATS][PRODUCER_LENGTHS][PRODUCER_MODES];
-static unsigned yield_count, preempt_count, producer_count;
+enum census_mode { CENSUS_MI, CENSUS_CACHED, CENSUS_MI_MASK, CENSUS_SP, CENSUS_MODES };
+enum census_context { CENSUS_IDLE, CENSUS_RUN, CENSUS_WAIT, CENSUS_CONTEXTS };
+enum { CENSUS_SLOTS = 576, CENSUS_STEP = 240 };
+struct census_run {
+    struct rdp_vi_bracket release, sp, dp;
+    uint32_t beam, failed, slots, max_late, cost_min, cost_max;
+    uint32_t running, pc_changed, dma, pending, sp_ack, dp_ack;
+};
+/* Keep this trace out of the large, alignment-sensitive BSS buffers. */
+static struct census_run census[YIELD_REPEATS][CENSUS_CONTEXTS][CENSUS_MODES]
+    __attribute__((section(".sbss.accu_census")));
+static unsigned yield_count, preempt_count, producer_count, census_count;
 static uint32_t yield_end;
 static bool yield_ai_owned;
 
@@ -357,9 +368,14 @@ static void emit_retrace(struct text_chunk *, rdp_vi_text_line);
 static void emit_yield(struct text_chunk *, rdp_vi_text_line);
 static void emit_preempt(struct text_chunk *, rdp_vi_text_line);
 static void emit_producer(struct text_chunk *, rdp_vi_text_line);
+static void emit_census(struct text_chunk *, rdp_vi_text_line);
 
 void accu_rdp_vi_emit(unsigned id, struct text_chunk *chunk, rdp_vi_text_line emit)
 {
+    if (id == RDP_VI_CENSUS) {
+        emit_census(chunk, emit);
+        return;
+    }
     if (id == RDP_VI_PRODUCER) {
         emit_producer(chunk, emit);
         return;
@@ -1042,7 +1058,10 @@ static void restore_yield(void)
     restore_paced();
 }
 
-__attribute__((cold)) static bool setup_yield(struct accu_result *result, uint32_t base, bool producer)
+enum graphics_program { GRAPHICS_YIELD, GRAPHICS_PRODUCER, GRAPHICS_CENSUS };
+
+__attribute__((cold)) static bool setup_yield(struct accu_result *result, uint32_t base,
+                                             enum graphics_program program)
 {
     static const uint32_t mode[14] = {
         PACED_VI_CONTROL, 0, PACED_WIDTH, 1023, 0, 0x03e52239, 0x20d, 0xc15,
@@ -1072,8 +1091,9 @@ __attribute__((cold)) static bool setup_yield(struct accu_result *result, uint32
     paced_vi[0] = 0;
     setup_paced_list();
     yield_end = base + sizeof paced_commands;
-    if (!(producer ? accu_rsp_producer_prepare(base, yield_end) :
-                     accu_rsp_yield_prepare(base, yield_end))) {
+    if (!(program == GRAPHICS_YIELD ? accu_rsp_yield_prepare(base, yield_end) :
+                                     accu_rsp_producer_prepare(base, yield_end, program == GRAPHICS_CENSUS ?
+                                                               base + offer_words[1] * 4 : 0))) {
         accu_exact(result, 1, 0);
         return false;
     }
@@ -1092,7 +1112,7 @@ __attribute__((cold)) static void yield_case(struct accu_result *result)
     yield_count = 0;
     memset(yields, 0, sizeof yields);
     const uint32_t base = (uintptr_t)paced_commands & 0x1fffffffu;
-    if (!setup_yield(result, base, false))
+    if (!setup_yield(result, base, GRAPHICS_YIELD))
         return;
     uint32_t failed = 0;
     for (unsigned rep = 0; rep < YIELD_REPEATS; ++rep) {
@@ -1261,7 +1281,7 @@ __attribute__((cold)) static void preempt_case(struct accu_result *result)
     preempt_count = 0;
     memset(preempts, 0, sizeof preempts);
     const uint32_t base = (uintptr_t)paced_commands & 0x1fffffffu;
-    if (!setup_yield(result, base, false))
+    if (!setup_yield(result, base, GRAPHICS_YIELD))
         return;
     unsigned failed = 0;
     for (unsigned rep = 0; rep < YIELD_REPEATS; ++rep) {
@@ -1365,7 +1385,7 @@ __attribute__((cold)) static void producer_case(struct accu_result *result)
     producer_count = 0;
     memset(producers, 0, sizeof producers);
     const uint32_t base = (uintptr_t)paced_commands & 0x1fffffffu;
-    if (!setup_yield(result, base, true))
+    if (!setup_yield(result, base, GRAPHICS_PRODUCER))
         return;
     unsigned failed = 0;
     for (unsigned rep = 0; rep < YIELD_REPEATS; ++rep) {
@@ -1403,6 +1423,192 @@ __attribute__((cold)) static void emit_producer(struct text_chunk *chunk, rdp_vi
             }
 }
 
+/* Cache-resident data gives the load control the same retired LW body. */
+static volatile const uint32_t census_cached[2] = {0x520, 0};
+
+static uint32_t census_poll(struct census_run *r, struct yield_poll *poll, enum census_mode mode)
+{
+    volatile const uint32_t *first = census_cached;
+    volatile const uint32_t *middle = census_cached + 1;
+    if (mode == CENSUS_MI_MASK)
+        first = middle = (void *)0xa430000c;
+    if (mode == CENSUS_SP) {
+        first = (void *)0xa4080000;
+        middle = sp_status;
+    }
+    r->cost_min = UINT32_MAX;
+    uint32_t target = 512, last_sp_clear = 0;
+    for (unsigned slot = 0; slot < CENSUS_SLOTS; ++slot) {
+        preempt_at(poll, target);
+        const uint32_t before = TICKS_READ() - poll->start;
+        const uint32_t mi = *mi_interrupt;
+        const uint32_t observed = TICKS_READ() - poll->start;
+        uint32_t pc, status, next_pc;
+        if (mode == CENSUS_MI) {
+            __asm__ volatile("or %0,%3,$0; or %1,%4,$0; or %2,%3,$0"
+                             : "=&r"(pc), "=&r"(status), "=&r"(next_pc)
+                             : "r"(first), "r"(middle));
+        } else {
+            __asm__ volatile("lw %0,0(%3); lw %1,0(%4); lw %2,0(%3)"
+                             : "=&r"(pc), "=&r"(status), "=&r"(next_pc)
+                             : "r"(first), "r"(middle) : "memory");
+        }
+        const uint32_t elapsed = (uint32_t)(TICKS_READ() - poll->start) - before;
+        const uint32_t late = before - target;
+        if (late > r->max_late)
+            r->max_late = late;
+        if (elapsed < r->cost_min)
+            r->cost_min = elapsed;
+        if (elapsed > r->cost_max)
+            r->cost_max = elapsed;
+        if (mode == CENSUS_SP) {
+            r->running += !(status & SP_STATUS_HALTED);
+            r->pc_changed += pc != next_pc;
+            r->dma += !!(status & 0xcu);
+        }
+        if (!r->sp.hi && (mi & MI_SP))
+            r->sp = (struct rdp_vi_bracket){last_sp_clear, observed};
+        if (!(mi & MI_SP))
+            last_sp_clear = before;
+        if (!r->dp.hi && (mi & MI_DP))
+            r->dp = (struct rdp_vi_bracket){poll->last_dp_clear, observed};
+        if (!(mi & MI_DP))
+            poll->last_dp_clear = before;
+        target += CENSUS_STEP + ((slot * 29u) & 63u);
+        ++r->slots;
+    }
+    return last_sp_clear;
+}
+
+__attribute__((cold)) static bool census_trial(struct census_run *out, enum census_context context,
+                                               enum census_mode mode, uint32_t base)
+{
+    struct yield_run r = {0};
+    struct yield_poll poll = {.out = &r};
+    const bool active = context != CENSUS_IDLE;
+    accu_rsp_census_wait(context == CENSUS_WAIT);
+    if (!begin_yield(&poll, base, false)) {
+        out->failed = 1;
+        return false;
+    }
+    out->beam = r.beam;
+    paced_inflight = active;
+    if (active)
+        preempt_release(&poll, 0, RSP_GFX_ENTRY, false);
+    out->release = r.release[0];
+    const uint32_t last_sp_clear = census_poll(out, &poll, mode);
+    out->pending = *mi_interrupt;
+    if (out->slots != CENSUS_SLOTS || (out->beam & 0x3feu) != YIELD_PHASE ||
+        out->max_late > 64 || out->dma)
+        out->failed |= 2;
+    if (!active) {
+        if (out->sp.hi || out->dp.hi || (out->pending & (MI_SP | MI_DP)) ||
+            out->running || out->pc_changed || dpc[DPC_CURRENT] != base)
+            out->failed |= 4;
+        return !out->failed;
+    }
+
+    /* Pending edges stay latched through the fixed census window. */
+    const bool saw_sp = wait_yield(&poll, &r.sp[0], last_sp_clear, TICKS_FROM_MS(30));
+    const bool saw_dp = saw_sp && wait_yield(&poll, NULL, 0, TICKS_FROM_MS(30));
+    if (!out->sp.hi)
+        out->sp = r.sp[0].tick;
+    if (!out->dp.hi)
+        out->dp = r.dp.tick;
+    out->sp_ack = r.sp[0].ack;
+    out->dp_ack = r.dp.ack;
+    if (!saw_sp || !preempt_edge(&r.sp[0], 0x143, RSP_CENSUS_HALT) ||
+        (mode == CENSUS_SP && !out->running))
+        out->failed |= 8;
+    if (!saw_dp || r.dp.end != yield_end || r.dp.current != yield_end ||
+        (r.dp.dpc & DPC_BUSY) || (r.dp.after_ack & MI_DP) || !accu_dmem_bw_dp_payload())
+        out->failed |= 16;
+    if (context == CENSUS_RUN ? out->sp.hi >= out->dp.lo :
+        (r.sp[0].dpc & DPC_BUSY) || r.sp[0].current != yield_end ||
+        (int32_t)(out->dp.hi - out->sp.lo) > 1024 ||
+        (int32_t)(out->sp.hi - out->dp.lo) > 1024)
+        out->failed |= 32;
+    return !out->failed;
+}
+
+struct census_delta { int32_t lo, hi; };
+
+static struct census_delta census_interval(struct rdp_vi_bracket edge, struct rdp_vi_bracket release,
+                                          struct rdp_vi_bracket control, struct rdp_vi_bracket origin)
+{
+    return (struct census_delta){
+        (int32_t)((edge.lo - release.hi) - (control.hi - origin.lo)),
+        (int32_t)((edge.hi - release.lo) - (control.lo - origin.hi)),
+    };
+}
+
+__attribute__((cold)) static void census_case(struct accu_result *result)
+{
+    census_count = 0;
+    memset(census, 0, sizeof census);
+    const uint32_t base = (uintptr_t)paced_commands & 0x1fffffffu;
+    if (!setup_yield(result, base, GRAPHICS_CENSUS))
+        return;
+    unsigned failed = 0, in_band = 0;
+    for (unsigned rep = 0; rep < YIELD_REPEATS; ++rep) {
+        census_count = rep + 1;
+        for (unsigned active = 0; active < CENSUS_CONTEXTS; ++active)
+            for (unsigned i = 0; i < CENSUS_MODES; ++i) {
+                const enum census_mode mode = (i + rep) % CENSUS_MODES;
+                struct census_run *r = &census[rep][active][mode];
+                if (!census_trial(r, active, mode, base)) {
+                    failed |= 1u << (CENSUS_MODES * active + mode);
+                    if (paced_inflight)
+                        goto done;
+                }
+            }
+        struct census_run *sampled = &census[rep][CENSUS_RUN][CENSUS_SP];
+        const struct census_run *control = &census[rep][CENSUS_RUN][CENSUS_MI_MASK];
+        const struct census_delta sp = census_interval(sampled->sp, sampled->release,
+                                                        control->sp, control->release);
+        const struct census_delta dp = census_interval(sampled->dp, sampled->release,
+                                                        control->dp, control->release);
+        if (sp.lo >= -256 && sp.hi <= 256 && dp.lo >= 128 && dp.hi <= 1024)
+            ++in_band;
+        else
+            sampled->failed |= 64;
+    }
+done:
+    if (in_band < 2)
+        failed |= 1u << (CENSUS_MODES * CENSUS_RUN + CENSUS_SP);
+    accu_exact(result, failed, 0);
+}
+
+__attribute__((cold)) static void emit_census(struct text_chunk *chunk, rdp_vi_text_line emit)
+{
+    for (unsigned rep = 0; rep < census_count; ++rep)
+        for (unsigned active = 0; active < CENSUS_CONTEXTS; ++active)
+            for (unsigned mode = 0; mode < CENSUS_MODES; ++mode) {
+                const struct census_run *r = &census[rep][active][mode];
+                if (!r->beam && !r->failed)
+                    continue;
+                emit(chunk, "ACCU64/1 SPCENSUS %u %u %u %u %u %x %u %u %u %u %u %u %u %02x\n",
+                     RDP_VI_CENSUS, rep, active, mode, r->beam, r->failed, r->slots, r->max_late,
+                     r->cost_min, r->cost_max, r->running, r->pc_changed, r->dma, r->pending);
+                emit(chunk, "ACCU64/1 SPCENSUSEDGE %u %u %u %u %u %u %u %u %u %u %u %u\n",
+                     RDP_VI_CENSUS, rep, active, mode, r->release.lo, r->release.hi,
+                     r->sp.lo, r->sp.hi, r->dp.lo, r->dp.hi, r->sp_ack, r->dp_ack);
+                if (mode != CENSUS_SP || !r->sp.hi || !r->dp.hi)
+                    continue;
+                for (unsigned ref = CENSUS_MI; ref <= CENSUS_MI_MASK; ref += 2) {
+                    const struct census_run *control = &census[rep][active][ref];
+                    if (!control->sp.hi || !control->dp.hi)
+                        continue;
+                    const struct census_delta sp = census_interval(r->sp, r->release,
+                                                                    control->sp, control->release);
+                    const struct census_delta dp = census_interval(r->dp, r->release,
+                                                                    control->dp, control->release);
+                    emit(chunk, "ACCU64/1 SPCENSUSDELTA %u %u %u %u %d %d %d %d\n",
+                         RDP_VI_CENSUS, rep, active, ref, sp.lo, sp.hi, dp.lo, dp.hi);
+                }
+            }
+}
+
 const struct accu_test accu_rdp_vi_tests[] = {
     {RDP_VI_FIRST, "rdp.vi-paced-fullsync.192", paced_192},
     {RDP_VI_SECOND, "rdp.vi-paced-fullsync.416", paced_416},
@@ -1410,5 +1616,6 @@ const struct accu_test accu_rdp_vi_tests[] = {
     {RDP_VI_YIELD, "rdp.rsp-graphics-yield-drain", yield_case},
     {RDP_VI_PREEMPT, "rdp.rsp-graphics-audio-deadline", preempt_case},
     {RDP_VI_PRODUCER, "rdp.rsp-graphics-producer-clock", producer_case},
+    {RDP_VI_CENSUS, "rdp.rsp-cpu-sampling", census_case},
     {0},
 };

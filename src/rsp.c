@@ -2257,10 +2257,10 @@ uint32_t accu_rsp_yield_segments(void)
     return sp_dmem[OBSERVATION_OFFSET / 4];
 }
 
-__attribute__((cold)) bool accu_rsp_producer_prepare(uint32_t start, uint32_t end)
+__attribute__((cold)) bool accu_rsp_producer_prepare(uint32_t start, uint32_t end, uint32_t prefix)
 {
     const unsigned regs[] = {7, 8, 9, 10};
-    const uint32_t code[] = {
+    uint32_t code[PROGRAM_WORDS] = {
         ACTIVE_ORI(7, 0, 2048), 0x24e7ffff, 0x14e0fffe, 0, /* Fixed scalar loop. */
         0x3c090000u | start >> 16, ACTIVE_ORI(9, 9, start & 0xffff), ACTIVE_MTC0(9, 8),
         0x3c0a0000u | end >> 16, ACTIVE_ORI(10, 10, end & 0xffff), ACTIVE_MTC0(10, 9),
@@ -2272,6 +2272,22 @@ __attribute__((cold)) bool accu_rsp_producer_prepare(uint32_t start, uint32_t en
     };
     _Static_assert(PROGRAM_OFFSET + 22 * 4 == (int)RSP_PRODUCER_HALT &&
                    sizeof code / sizeof *code <= PROGRAM_WORDS, "Producer program fits saved IMEM");
+    if (prefix) {
+        /* Offer the first half of the list, then submit the rest while it renders. */
+        const uint32_t overlap[] = {
+            code[4], code[5], code[6],
+            0x3c0a0000u | prefix >> 16, ACTIVE_ORI(10, 10, prefix & 0xffff), ACTIVE_MTC0(10, 9),
+            ACTIVE_ORI(7, 0, 30000), code[1], code[2], 0,
+            code[7], code[8], code[9],
+            ACTIVE_ORI(7, 0, 30000), code[1], code[2], 0,
+            0, 0, /* Optional branch to the completion signal. */
+            code[14], code[15], code[16], code[17], code[18], code[19], code[20],
+            code[10], code[11], 13,
+        };
+        _Static_assert(PROGRAM_OFFSET + sizeof overlap == (int)RSP_CENSUS_HALT &&
+                       sizeof overlap <= sizeof code, "Sampling program fits saved IMEM");
+        memcpy(code, overlap, sizeof overlap);
+    }
     if (!save_registers(regs, sizeof regs / sizeof *regs, sizeof code / sizeof *code))
         return false;
     save_data(sp_dmem + OBSERVATION_OFFSET / 4, 1);
@@ -2290,6 +2306,12 @@ __attribute__((cold)) void accu_rsp_producer_configure(unsigned loops, bool wait
 {
     sp_imem[PROGRAM_OFFSET / 4] = ACTIVE_ORI(7, 0, loops);
     sp_imem[PROGRAM_OFFSET / 4 + 12] = wait ? 0 : 0x10000008;
+    sync_access();
+}
+
+__attribute__((cold)) void accu_rsp_census_wait(bool wait)
+{
+    sp_imem[PROGRAM_OFFSET / 4 + 17] = wait ? 0 : 0x10000008;
     sync_access();
 }
 
