@@ -1,5 +1,74 @@
 # Console qualification
 
+## RSP retirement during the ID 396 wrapping transfer
+
+ID 398 was built from revision `54d619d` with the pinned SDK.
+ROM SHA-256
+`c461d35cdb8b490c7939003d958e127d9036f3666c620e5054b37306cffdd2b0`.
+The NTSC N64 with Expansion Pak and EverDrive-64 X7 cold-booted the
+ROM from volatile USB with four neutral controllers. The 597-row
+batch had 222 exact matches, 142 in-range timings,
+231 observations and one expected breakpoint. The known EverDrive
+difference at 139 was the sole exception. The targeted `RUN 398`
+also passed. All three corrected optical packets matched their USB generations.
+[Matched RSP schedule](rsp.md#retirement-under-the-id-396-imem-transfer)
+
+The 36 fresh trials from the batch and targeted rerun released
+at VI half-line 192, 14–63 Count after line detection. Source bases
+were `33CB70`, `387FE0`, matched within each comparison. The shared primary
+start witness read a raw offset of 0 bytes from the source.
+The idle CPU release checkpoint saw HALT and BUSY together with
+20,864–21,120 primary payload bytes already transferred. That observation
+uses the idle arm's initial RSP cursor and the CPU cursor at release.
+
+| Machine | Taken offer bytes | Straight-line offer bytes | Idle offer bytes | Taken minus straight, poll | Taken minus straight, wait |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| N64 | 25,792–26,960 | 23,480–24,784 | 21,376–21,704 | +1,928–+2,312 | +1,928–+2,312 |
+| Sealed ares v15 | 14,464 | 10,880 | 16,384–16,640 | +3,584 | +3,584 |
+| ares 60-clock | 32,640 | 24,448 | 20,480–20,736 | +8,192 | +8,192 |
+
+The signed wait-minus-poll offer observations were 0 to +128
+bytes for the taken loop, 0 to +128 for the straight stream and
+−312 to −256 for the halted control. The idle release uses
+two MMIO reads and the release write in both observer arms.
+The two independent earlier calibration ROMs yielded +1,928–+2,440
+bytes for taken minus straight. The assertion covers +1,024 to
++3,328 bytes with the two observer cadences scored independently.
+
+| Machine | Taken FULL bracket | Straight FULL bracket | Idle FULL bracket | Primary promotion | Successor drain upper edges | Payload bytes per Count |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| N64 | 9,158–9,373 | 8,916–9,106 | 8,528–8,718 | 129,007–130,142 | 129,339–130,430 | 8.35–8.63 |
+| Sealed ares v15 | 8,264–8,368 | 7,720–7,823 | 8,524–8,668 | 159,727–159,859 | 160,013–160,094 | 6.76–6.89 |
+| ares 60-clock | 9,979–10,049 | 9,030–9,100 | 8,524–8,667 | 129,012–129,142 | 129,289–129,370 | 8.45–8.61 |
+
+FULL entries use early polling with a previous clear observation.
+The Count-only observer first checks FULL after +12,000. The rate
+uses both raw primary cursor brackets near +32,768 and +65,536.
+The brackets describe CPU observations, and the RSP operand shows
+the source cursor immediately before WR_LEN.
+
+The scoped 60-master-clock ares frontend relink brings the
+middle-of-transfer rate into the physical band. Its straight-line
+offer also falls inside the physical band. Its taken offer remains
++5,680 to +6,848 bytes above the physical samples, and its taken
+FULL bracket starts 606 Count after the latest physical upper edge.
+The taken schedule includes both the BNE and its 255 redirects.
+The patched and selected builds retain the same results for 393
+and 394 and the same raw 394 trace. Sealed Mupen v23 reports
+DIFFERENT `0x7CE38` with terminal incoming cursors at the offer.
+The FIFO and middle-of-transfer rate witnesses are unobserved.
+
+The calibration link moved the paced FullSync buffers and put
+ID 378 outside its qualified band. Moving the inactive DMEM backup
+to the late BSS restored the paced buffers and refill code to their
+previous addresses. The final hardware batch passed those controls.
+
+Qualification USB wire SHA-256 `5a9c1ee1c779a31160d8bd9e126093662fa6fab480bbd61686219210bee8aa0d`.
+Qualification USB text SHA-256 `f44e072db5251292c306911cc147fa7c6f5950ca7cd830fe62a69a43b7b8cf16`.
+Selected ares RAM packet SHA-256 `1c227f2982b55d2ad8a12b5d46351079b540865c3bf3dce3493a14938ac8eccb`.
+Scoped 60-clock ares RAM packet SHA-256 `25d57e308414a23e6ffcf3188140b1cd03fa19e03e743369108c8f1cd1fe3aeb`.
+Sealed Mupen RAM packet SHA-256 `5aa87e32597c687cc2ae5166409485993d722017842ba333f28dace823d2cad3`.
+
 ## Same-slot scalar fetch during wrapping IMEM DMA
 
 ID 397 was qualified from revision `805eece` with the pinned SDK.
