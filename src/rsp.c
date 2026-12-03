@@ -2621,6 +2621,40 @@ bool accu_dma_pair_payload(uint32_t *words)
     return passed;
 }
 
+extern const uint32_t accu_dma_pair_park[], accu_dma_serial_begin[], accu_dma_serial_issue[], accu_dma_serial_end[];
+
+uint32_t accu_dma_serial_stage(const struct dma_pair_geometry *g, bool serial)
+{
+    enum { ENTRY = 0x700, SHORT_SOURCE = 128 * PROGRESS_STRIDE, SENTINEL = 0x85e2374f };
+    const unsigned words = accu_dma_serial_end - accu_dma_serial_begin;
+    accu_dma_pair_stage(g, 0, 0, false);
+    for (unsigned i = 0; i < words; ++i)
+        sp_imem[ENTRY / 4 + i] = accu_dma_serial_begin[i];
+    if (!serial)
+        sp_imem[ENTRY / 4 + (accu_dma_serial_issue - accu_dma_serial_begin)] = 0;
+    const unsigned park = PROGRAM_OFFSET / 4 + (accu_dma_pair_park - accu_dma_pair_begin);
+    sp_imem[park] = ACTIVE_SW(7, 0, OBSERVATION_OFFSET + 12);
+    sp_imem[park + 1] = 13; /* End at a real BREAK so the next launch starts cleanly. */
+    sp_dmem[0x110 / 4] = g->source + SHORT_SOURCE;
+    sp_dmem[0x800 / 4] = SENTINEL;
+    *sp_pc = ENTRY;
+    sync_access();
+    return serial ? max_imem_source[(SHORT_SOURCE + 255 * 128) / 4] : SENTINEL;
+}
+
+bool accu_dma_serial_payload(uint32_t *word, uint32_t expected)
+{
+    enum { WITNESS = OBSERVATION_OFFSET / 4 };
+    const uint32_t *last = max_imem_source + (MAX_IMEM_ROWS - 1) * PROGRESS_STRIDE / 4;
+    *word = sp_dmem[WITNESS + 3];
+    bool passed = *word == expected && sp_dmem[WITNESS] == last[0] &&
+                  sp_dmem[WITNESS + 1] == last[1023];
+    for (unsigned i = 0; i < PROGRESS_WIDTH / 4; ++i)
+        if (i < WITNESS || i > WITNESS + 3 || i == WITNESS + 2)
+            passed &= sp_dmem[i] == last[i];
+    return passed;
+}
+
 static int max_imem_bytes(uint32_t base, uint32_t cursor)
 {
     uint32_t offset = cursor - base;

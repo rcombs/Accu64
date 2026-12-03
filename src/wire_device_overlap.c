@@ -1023,18 +1023,18 @@ static bool imem_break_wait(struct imem_break_trial *t, uint32_t start, uint32_t
     return false;
 }
 
-static int imem_break_position(uint32_t cursor)
+static int wrapping_position(uint32_t source, uint32_t end, uint32_t cursor)
 {
-    unsigned offset = cursor - imem_break_geometry.source;
-    if (offset >= imem_break_geometry.end - imem_break_geometry.source ||
-        (offset & 7) || offset % 8184 > 4096)
+    unsigned offset = cursor - source;
+    if (offset >= end - source || (offset & 7) || offset % 8184 > 4096)
         return -1;
     return (int)(offset / 8184 * 4096 + offset % 8184);
 }
 
 static bool imem_break_active(uint32_t before, uint32_t mem, uint32_t after)
 {
-    int lo = imem_break_position(before), hi = imem_break_position(after);
+    int lo = wrapping_position(imem_break_geometry.source, imem_break_geometry.end, before);
+    int hi = wrapping_position(imem_break_geometry.source, imem_break_geometry.end, after);
     unsigned local_gap = (mem - (unsigned)lo) & 0xfff;
     return lo >= 0 && hi >= lo && (mem & ~0xff8u) == 0x1000 && local_gap <= (unsigned)(hi - lo);
 }
@@ -1417,8 +1417,194 @@ __attribute__((cold)) static void emit_dma_pair(struct text_chunk *chunk, overla
         }
 }
 
+enum { SERIAL_ARMS = 2, SERIAL_PROBES = 4, SERIAL_MODES = SERIAL_PROBES + 1 };
+static const uint32_t serial_targets[SERIAL_PROBES] = {6000, 40000, 84000, 180000};
+
+struct dma_serial_trial {
+    struct onset_edge admit, drain;
+    struct overlap_sp_sample probe;
+    uint32_t beam, len, status_after, done, short_word, expected, failed;
+    int32_t first, last;
+};
+
+static struct dma_serial_trial dma_serial[OVERLAP_REPEATS][SERIAL_ARMS][SERIAL_MODES]
+    __attribute__((section(".gnu.linkonce.b.accu64_dma_serial")));
+static struct dma_pair_geometry dma_serial_geometry;
+static unsigned dma_serial_count;
+
+static bool wait_serial_drain(struct dma_serial_trial *t, uint32_t start, bool measure)
+{
+    uint32_t last = 0;
+    while (TICKS_READ() - start < TICKS_FROM_MS(20)) {
+        const uint32_t before = TICKS_READ() - start;
+        const uint32_t status = *sp_status;
+        if (measure && !t->admit.hi && (status & SP_STATUS_DMA_BUSY) &&
+            (sp_regs[2] & 0xff800000u) == 0xff800000u) {
+            t->admit = (struct onset_edge){last, TICKS_READ() - start, status};
+        }
+        if (measure && t->admit.hi && !t->drain.hi && !(status & SP_STATUS_DMA_BUSY))
+            t->drain = (struct onset_edge){last, TICKS_READ() - start, status};
+        if ((status & (SP_STATUS_SIG1 | 0xfu)) == (SP_STATUS_SIG1 | 3u)) {
+            t->done = TICKS_READ() - start;
+            return true;
+        }
+        last = before;
+    }
+    return false;
+}
+
+static bool dma_serial_trial(struct dma_serial_trial *t, unsigned arm, unsigned mode)
+{
+    t->expected = accu_dma_serial_stage(&dma_serial_geometry, arm != 0);
+    t->first = t->last = -1;
+    if (!wait_line(PHASE - 2) || !wait_line(PHASE)) {
+        t->failed = 1;
+        return false;
+    }
+    t->beam = vi[4];
+    const uint32_t target = mode ? serial_targets[mode - 1] : 0;
+    uint32_t start = TICKS_READ();
+    *sp_status = SP_WSTATUS_CLEAR_HALT | SP_WSTATUS_CLEAR_BROKE | SP_WSTATUS_CLEAR_SSTEP |
+                 SP_WSTATUS_CLEAR_INTR | SP_WSTATUS_CLEAR_INTR_BREAK | SP_WSTATUS_CLEAR_SIG0 |
+                 SP_WSTATUS_CLEAR_SIG1 | SP_WSTATUS_CLEAR_SIG2;
+    dma_barrier();
+    if (target) {
+        while (TICKS_READ() - start < target) {}
+        t->probe = sample_sp(start, NULL);
+        t->len = sp_regs[2];
+        t->status_after = *sp_status;
+        t->probe.hi = TICKS_READ() - start;
+        const bool giant = (t->len & 0xff800000u) == 0xff800000u;
+        if (giant) {
+            t->first = wrapping_position(dma_serial_geometry.source, dma_serial_geometry.dmem_end, t->probe.dram_before);
+            t->last = wrapping_position(dma_serial_geometry.source, dma_serial_geometry.dmem_end, t->probe.dram_after);
+        }
+        if (mode == SERIAL_PROBES) {
+            if (!giant || (t->probe.status & 0xfu) != 3 || (t->status_after & 0xfu) != 3 ||
+                !((t->probe.status & t->status_after) & SP_STATUS_SIG1) ||
+                t->probe.mem || t->probe.dram_before != dma_serial_geometry.dmem_end ||
+                t->probe.dram_after != dma_serial_geometry.dmem_end)
+                t->failed |= 8;
+        } else if (mode == 1 && arm) {
+            if (giant || ((t->probe.status | t->status_after) & SP_STATUS_SIG1))
+                t->failed |= 8;
+        } else {
+            unsigned gap = (t->probe.mem - (unsigned)t->first) & 0xfffu;
+            if (t->first <= 0 || t->last < t->first || t->probe.mem >= 4096 ||
+                gap > (unsigned)(t->last - t->first) ||
+                (t->probe.status & 0xfu) != SP_STATUS_DMA_BUSY ||
+                (t->status_after & 0xfu) != SP_STATUS_DMA_BUSY)
+                t->failed |= 8;
+        }
+    }
+    if (!wait_serial_drain(t, start, mode == 0))
+        goto timeout;
+    if (!mode) {
+        static const uint32_t onset_min[] = {2400, 8700}, onset_max[] = {3100, 10000};
+        if (!t->admit.hi || t->drain.lo <= t->admit.hi || !t->drain.hi) {
+            t->failed |= 2;
+        } else {
+            if (t->admit.lo < onset_min[arm] || t->admit.hi > onset_max[arm])
+                t->failed |= 32;
+            if (t->drain.lo - t->admit.hi < 119000 || t->drain.hi - t->admit.lo > 128000)
+                t->failed |= 64;
+        }
+    }
+    bool payload = accu_dma_serial_payload(&t->short_word, t->expected);
+    if (!payload || sp_regs[0] || sp_regs[1] != dma_serial_geometry.dmem_end ||
+        sp_regs[2] != 0xff800ff8u || (*mi_interrupt & MI_SP))
+        t->failed |= 16;
+    return true;
+
+timeout:
+    if (t->beam && !t->probe.hi)
+        t->probe = sample_sp(start, &t->status_after);
+    t->failed |= 1;
+    return false;
+}
+
+__attribute__((cold)) static void dma_serial_case(struct accu_result *result)
+{
+    dma_serial_count = 0;
+    memset(dma_serial, 0, sizeof dma_serial);
+    owned_si = owned_dp = owned_sp = owned_vi = owned_ai = dp_inflight = false;
+    if (get_memory_size() < 8 * 1024 * 1024 || (dpc[DPC_STATUS] & DPC_BUSY) ||
+        *ai || (ai[2] & AI_FIFO)) {
+        accu_skip(result, 2);
+        return;
+    }
+    if (!accu_overlap_sp_claim(result))
+        return;
+    owned_sp = true;
+    accu_on_cleanup(restore_dma_pair_overlap);
+    if (!accu_dma_pair_prepare(&dma_serial_geometry)) {
+        accu_exact(result, 1, 0);
+        return;
+    }
+    uint32_t sr;
+    __asm__ volatile("mfc0 %0,$12" : "=r"(sr));
+    __asm__ volatile("mtc0 %0,$12; nop; nop; nop" :: "r"(sr & ~1u) : "memory");
+    configure_vi();
+    vi[9] = 0;
+    dma_barrier();
+
+    uint32_t failed = 0;
+    for (unsigned n = 0; n < OVERLAP_REPEATS; ++n) {
+        dma_serial_count = n + 1;
+        for (unsigned i = 0; i < SERIAL_ARMS; ++i) {
+            unsigned arm = i ^ (n & 1);
+            for (unsigned mode = 0; mode < SERIAL_MODES; ++mode) {
+                struct dma_serial_trial *t = &dma_serial[n][arm][mode];
+                bool complete = dma_serial_trial(t, arm, mode);
+                const struct dma_serial_trial *earlier = &dma_serial[n][arm][2];
+                if (mode == 3 && !earlier->failed && !t->failed) {
+                    int32_t dt_max = (int32_t)(t->probe.hi - earlier->probe.lo);
+                    int32_t dt_min = (int32_t)(t->probe.lo - earlier->probe.hi);
+                    if (t->first - earlier->last < 8 * dt_max || t->last - earlier->first > 9 * dt_min)
+                        t->failed |= 128;
+                }
+                failed |= t->failed << (arm * 8);
+                if (!complete)
+                    goto done;
+            }
+        }
+    }
+done:
+    accu_exact(result, failed, 0);
+}
+
+__attribute__((cold)) static void emit_dma_serial(struct text_chunk *chunk, overlap_text_line emit)
+{
+    for (unsigned n = 0; n < dma_serial_count; ++n)
+        for (unsigned arm = 0; arm < SERIAL_ARMS; ++arm)
+            for (unsigned mode = 0; mode < SERIAL_MODES; ++mode) {
+                const struct dma_serial_trial *t = &dma_serial[n][arm][mode];
+                if (!t->beam && !t->failed)
+                    continue;
+                emit(chunk, "ACCU64/1 DMASERIAL %u %u %u %u %02x %06x %u %08x %08x %u\n",
+                     SP_DMA_SERIAL_ID, n, arm, mode, t->failed, dma_serial_geometry.source,
+                     t->beam, t->expected, t->short_word, t->done);
+                if (mode) {
+                    emit_sp(SP_DMA_SERIAL_ID, n, arm, mode, &t->probe, chunk, emit);
+                    emit(chunk, "ACCU64/1 DMASERIALPOS %u %u %u %u %u %08x %03x %+d %+d\n",
+                         SP_DMA_SERIAL_ID, n, arm, mode, serial_targets[mode - 1], t->len,
+                         t->status_after, t->first, t->last);
+                } else {
+                    if (t->probe.hi)
+                        emit_sp(SP_DMA_SERIAL_ID, n, arm, mode, &t->probe, chunk, emit);
+                    emit(chunk, "ACCU64/1 DMASERIALEDGE %u %u %u %u %u %03x %u %u %03x\n",
+                         SP_DMA_SERIAL_ID, n, arm, t->admit.lo, t->admit.hi, t->admit.status,
+                         t->drain.lo, t->drain.hi, t->drain.status);
+                }
+            }
+}
+
 void accu_overlap_emit(unsigned id, struct text_chunk *chunk, overlap_text_line emit)
 {
+    if (id == SP_DMA_SERIAL_ID) {
+        emit_dma_serial(chunk, emit);
+        return;
+    }
     if (id == SP_DMA_PAIR_ID) {
         emit_dma_pair(chunk, emit);
         return;
@@ -1518,6 +1704,7 @@ const struct accu_test accu_overlap_tests[] = {
     {SP_IMEM_VIS_ID, "rsp.imem-row-operand-visibility", accu_rsp_imem_visibility},
     {SP_IMEM_BREAK_ID, "rsp.imem-dma-break-dp-overlap", imem_break_case},
     {SP_DMA_PAIR_ID, "rdp.sequential-wrapping-dma-gate", dma_pair_case},
+    {SP_DMA_SERIAL_ID, "rsp.serial-dma-before-wrapping-read", dma_serial_case},
     {SI_SP_DP_ID, "si.sp-dma-with-prior-dp", overlap_case},
     {SI_SP_AI_ID, "si.sp-dma-with-ai-fifo", audio_case},
     {SI_AI_DP_ID, "si.audio-prior-dp-order", audio_order_case},

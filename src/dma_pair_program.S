@@ -7,6 +7,7 @@
     .globl accu_dma_pair_begin
     .globl accu_dma_pair_writer
     .globl accu_dma_pair_end
+    .globl accu_dma_pair_park
 accu_dma_pair_begin:
     lw      $1, 0x100($0)       /* Source of first DMA, second starts eight bytes later. */
     lw      $3, 0x104($0)       /* Base of the private DPC ranges. */
@@ -27,6 +28,7 @@ accu_dma_pair_begin:
     ori     $5, $0, 0x1000      /* SET_SIG1. */
     mtc0    $5, $4
 2:
+accu_dma_pair_park:
     mfc0    $5, $4
     andi    $5, $5, 0x80
     beq     $5, $0, 2b
@@ -76,4 +78,32 @@ accu_dma_pair_writer:
     mtc0    $3, $9              /* DPC_END, including FullSync. */
     break   0
 accu_dma_pair_end:
+
+/* Timing-only entry at 0x700. The control replaces the RD_LEN write
+ * with NOP and retains the rest of the serial schedule. */
+    .globl accu_dma_serial_begin
+    .globl accu_dma_serial_issue
+    .globl accu_dma_serial_end
+accu_dma_serial_begin:
+    lw      $1, 0x110($0)
+    ori     $2, $0, 0x800
+    ori     $3, $0, 127
+    ori     $4, $0, 256
+9:
+    mtc0    $2, $0
+    mtc0    $1, $1
+accu_dma_serial_issue:
+    mtc0    $3, $2
+10:
+    mfc0    $5, $6
+    bne     $5, $0, 10b
+     nop
+    addiu   $1, $1, 128
+    addiu   $4, $4, -1
+    bne     $4, $0, 9b
+     nop
+    lw      $6, 0x800($0)
+    .word   0x08000148         /* J 0x520, the first wrapping descriptor. */
+     sw     $6, 0x10c($0)     /* Carry this witness through the giant DMA in r7. */
+accu_dma_serial_end:
     .set pop
