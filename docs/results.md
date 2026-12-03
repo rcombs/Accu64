@@ -87,6 +87,8 @@ KSEG1 word in hexadecimal, in that order. The guest acquires the CPU
 words in KSEG1, KSEG0, KSEG1 order before launching the DMA. The
 phases surround the selected writeback. The `refill` phase gives
 the KSEG0 word after the test invalidates and reloads the line.
+For ID 289, the `tag` phase gives the two hexadecimal TagLo readings in
+before/after order. Each reading follows the DMA for its phase.
 
 The active IMEM cursor tests emit an `SPACT` line with the decimal test
 ID, discriminator (`matched`, `mismatch`, or `unobserved`), hexadecimal

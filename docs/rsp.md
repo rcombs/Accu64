@@ -236,6 +236,23 @@ This confirms the CPU cache held the new word while the N64's backing
 RAM held the old one. The synthetic test measures the DMA payload
 separately with its own transfer. [Console qualification](qualification.md)
 
+### D-cache Hit Writeback tag
+
+ID 289 repeats the cached-store arm and samples TagLo with Index Load
+Tag D (`CACHE 0x05`) after each DMA. The first backing word and DMA
+payload must both be old before Hit Writeback D (`CACHE 0x19`) and new
+afterward. Both tags must report the test line's physical page and
+state bits `0xc0`. USB reports the backing words and the DMA payload
+independently of the tags. Failure bits 14 and 15 identify a different
+tag before or after writeback, respectively.
+
+The standalone N64 packet returned `0x000210c0` after the backing word
+and DMA payload had both changed from `0x400c400c` to `0x400c0000`.
+The provisional Mupen cache model returned `0x00021080` for the same
+tag check. The standalone hardware packet SHA-256 was
+`b2fced20235f249e81064cfcf0ed9329177b12af9910f4ec1f9a8de3c40ac96e`.
+[Console qualification](qualification.md)
+
 ## RSP-side MEM_ADDR during IMEM DMA
 
 IDs 282–284 have the CPU prime a separate DMEM DMA to leave a distinct
