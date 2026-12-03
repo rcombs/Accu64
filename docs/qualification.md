@@ -22,9 +22,10 @@ reruns preserve all raw timing and register samples as observations.
 
 Each arm used the same 16-bit VI mode, the same eight fill rectangles
 and the same four CPU END offers. The blank arm set H_START to zero.
-The full-field settle made targeted reruns reproduce the contrast
-seen at boot. Separate warmup draws in both modes removed a fast
-first blank draw from the scored windows.
+Each arm allowed a full field for VI to settle. Separate warmup draws
+in both modes removed a fast first blank draw from the scored windows.
+The qualifying USB reruns retained the cold-start contrast. An earlier
+boot produced near-zero contrasts in its post-display reruns.
 [Test schedule](rdp.md#vi-scanout-and-paced-fullsync)
 
 | Launch halfline | N64 H_START=0 latency | N64 visible latency | N64 paired contrast | Calibration paired contrast | N64 median | Mupen v23 median | v23 minus N64 median |
