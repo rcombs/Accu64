@@ -79,7 +79,16 @@ DPC. All times below are launch-relative CP0 Count.
 | --- | ---: | ---: | ---: | ---: | --- |
 | N64 | `0xA28` | `0x120` | +252,721 | +142,873 | Running, DMA busy |
 | Mupen v23 default | `0xA58` | `0x128` | +15,173 | +130,356 | Halted |
+| Mupen v23 with progressive DMEM | `0xA58` | `0x128` | +138,365 | +124,252 | Running, DMA busy |
 | ares v15 default | `0xA58` | `0x120` | +187,890 | +125,168 | DMA busy |
+
+The progressive-DMEM trial used the same no-hold ROM, movie, save and
+StartGo snapshot as sealed Mupen. With the opt-in core change, the RSP's
+`RD_LEN=0xFFFFFFFF` was admitted at +14,316 Count from an idle DMA state
+as 256 rows of 4 KiB with `0xFF8` source skip. Progressive service was
+sufficient to move the normal SP event after the busy SI sample. The
+first normal SP was still −114,356 Count relative to N64, and the
+launch list size and absolute DMA progress differed.
 
 Default ares used no programmed approach holds or provisional paint
 deadline. It reproduced SI-before-SP ordering and the N64 launch AI_LEN
@@ -92,14 +101,18 @@ from `0x1D0F58` at +40,850 Count.
 The game intervals reflect different input lists and cannot calibrate a
 DMA rate. Matching AI_LEN alone leaves the audio task phase open. The
 opening retrace differences recur in the title and menu timing work,
-where their cause remains open. Test 1024 scores order and signed DMA
-timing at its own fixed descriptors using physically qualified ranges.
+where their cause remains open. In both AI arms, test 1024 requires
+BUSY and matching source/local progress inside the first RSP-issued
+descriptor at MI.SI, followed by a separately acknowledged normal MI.SP
+after the short successor drains. Its signed timing ranges come from
+the standalone console captures.
 
 Observer receipt SHA-256 values
 
 - N64 `dc87da5d0200160d96420c6533d9beddcacbc3e3d29d007b3f30e312b48bcacd`
 - Mupen v23 b7-calibrated `1d46b231ac97abfec56ff1d9643c72a4daf43e3ded3649ab9f3b295ba9eedaad`
 - Mupen v23 default `fc0e448236affd03119f2ee633aebd132c69f4b346decf9e3905c9414a15600b`
+- Mupen v23 with progressive DMEM `8642663e334d4dd024b531d2e9aa7f671089efb7cfb7ea6c25f33784651e7af8`
 - ares v15 default `335920dead3e2c83920239252bb00c2c536c88016c13fb1d9c0c988d09162f6c`
   with build ID `7c46c4f4d7287bce9ec8e1be819fec120ec5a2fcdf08d2b500cc743aa856bae0`
 
