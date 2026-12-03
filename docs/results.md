@@ -388,7 +388,7 @@ An upper bound of zero denotes an unobserved event. Failure bits
 checkpoints, terminal DMA, IMEM payload, drained execution,
 DMEM guard, and BREAK while BUSY before drain, respectively.
 
-`IMEMMAXROW` gives decimal ID, repeat, row index and Count bracket,
+`IMEMMAXROW` gives decimal ID, repeat, target row and Count bracket,
 then hexadecimal SP_STATUS, SP_DRAM_ADDR, SP_MEM_ADDR, SP_DRAM_ADDR
 again and SP_STATUS again. Count brackets are relative to HALT release.
 Only sampled checkpoints emit rows.

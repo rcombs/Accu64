@@ -2398,7 +2398,7 @@ enum {
     MAX_IMEM_ROWS = 256, MAX_IMEM_SPAN = (MAX_IMEM_ROWS - 1) * PROGRESS_STRIDE + PROGRESS_WIDTH,
     MAX_IMEM_LOCAL = 0x13f0, MAX_IMEM_RESIDENT = 0x4d31, MAX_IMEM_REPLACEMENT = 0x4d32,
 };
-static const unsigned max_imem_rows[] = {0, 1, 64, 192, 255};
+static const unsigned max_imem_rows[] = {0, 4, 64, 192, 255};
 enum { MAX_IMEM_MARKS = sizeof max_imem_rows / sizeof *max_imem_rows };
 
 struct max_imem_run {
@@ -2458,14 +2458,21 @@ static void max_imem_observe(struct max_imem_run *r, uint32_t base, uint32_t sta
             if (mark < MAX_IMEM_MARKS &&
                 dram - base >= max_imem_rows[mark] * PROGRESS_STRIDE + PROGRESS_WIDTH / 4 &&
                 dram - base < MAX_IMEM_SPAN) {
-                struct rsp_progress_sample *s = &r->marks[mark++];
-                s->count_before = now;
-                s->status_before = sp_registers[STATUS];
-                s->dram_before = sp_registers[DRAM_ADDR];
-                s->mem = sp_registers[MEM_ADDR];
-                s->dram_after = sp_registers[DRAM_ADDR];
-                s->status_after = sp_registers[STATUS];
-                s->count_after = progress_count() - start;
+                struct rsp_progress_sample s;
+                s.count_before = now;
+                s.status_before = sp_registers[STATUS];
+                s.dram_before = sp_registers[DRAM_ADDR];
+                s.mem = sp_registers[MEM_ADDR];
+                s.dram_after = sp_registers[DRAM_ADDR];
+                s.status_after = sp_registers[STATUS];
+                s.count_after = progress_count() - start;
+                /* Retry if the sampling reads straddle a row boundary. */
+                unsigned offset = s.dram_before - base;
+                unsigned row = offset / PROGRESS_STRIDE;
+                if (row <= max_imem_rows[mark] + 2 &&
+                    offset % PROGRESS_STRIDE >= PROGRESS_WIDTH / 4 &&
+                    s.dram_after - base < row * PROGRESS_STRIDE + PROGRESS_WIDTH)
+                    r->marks[mark++] = s;
             }
         } else if (dram == base + MAX_IMEM_SPAN && !r->drain_hi) {
             r->drain_lo = last_busy;
@@ -2569,10 +2576,12 @@ __attribute__((cold)) void accu_rsp_max_imem(struct accu_result *result)
             const struct rsp_progress_sample *s = &r->marks[j];
             int first = max_imem_bytes(base, s->dram_before);
             int last = max_imem_bytes(base, s->dram_after);
-            const int row_start = max_imem_rows[j] * PROGRESS_WIDTH;
+            const unsigned row = (s->dram_before - base) / PROGRESS_STRIDE;
+            const int row_start = row * PROGRESS_WIDTH;
             unsigned local_gap = (s->mem - MAX_IMEM_LOCAL - (unsigned)first) & 0xfffu;
             if (!s->count_after || (s->status_before & SP_DMA_FLAGS) != SP_STATUS_DMA_BUSY ||
                 (s->status_after & SP_DMA_FLAGS) != SP_STATUS_DMA_BUSY ||
+                row < max_imem_rows[j] || row > max_imem_rows[j] + 2 ||
                 first < row_start + PROGRESS_WIDTH / 4 || last < first ||
                 last >= row_start + PROGRESS_WIDTH || (s->mem & ~0xff8u) != 0x1000 ||
                 (unsigned)first + local_gap > (unsigned)last)
