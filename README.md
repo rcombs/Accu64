@@ -34,6 +34,16 @@ correcting the capture card's horizontal scaling. The summary shows the
 
 ## Build and run
 
+Prebuilt ROMs are available from [GitHub Actions](https://github.com/rcombs/Accu64/actions/workflows/build-rom.yml).
+Open a successful **Build ROM** run and download **accu64-rom** from its
+**Artifacts** section, then extract `accu64.z64` from the ZIP. GitHub requires
+you to sign in to download artifacts; builds are retained for 90 days.
+The separate **accu64-debug-symbols** artifact contains `accu64.elf`.
+CI runs on pushes and pull requests, and can also be started manually with
+**Run workflow**. It builds the reference SDK revision below using the
+libdragon GCC 16.2.0 Linux toolchain package (verified by SHA-256) and runs the
+host tests before building the ROM.
+
 Set `N64_INST` to a working libdragon SDK prefix. The reference SDK source is
 `e356bf3f56f7afbf7e5246329562f145965cfdfc` from DragonMinded/libdragon and its
 toolchain recipe uses GCC 16.2.0, binutils 2.45, and Newlib 4.4.0.20231231.

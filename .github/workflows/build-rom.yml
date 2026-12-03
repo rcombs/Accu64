@@ -1,0 +1,63 @@
+name: Build ROM
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      N64_INST: /opt/libdragon
+      LIBDRAGON_REVISION: e356bf3f56f7afbf7e5246329562f145965cfdfc
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Run host tests
+        run: make host-test
+
+      - name: Install N64 toolchain
+        working-directory: ${{ runner.temp }}
+        run: |
+          curl --fail --location --retry 3 --output gcc-toolchain-mips64-amd64.deb \
+            https://github.com/DragonMinded/libdragon/releases/download/toolchain-continuous-prerelease/gcc-toolchain-mips64-amd64.deb
+          echo 'fac8e6572493a66468b7d45df41b042f90b1a630ec96aa218bd5fb1f320a0a4d  gcc-toolchain-mips64-amd64.deb' | sha256sum --check
+          sudo dpkg --install gcc-toolchain-mips64-amd64.deb
+          sudo chown -R "$(id -u):$(id -g)" "$N64_INST"
+
+      - name: Build and install libdragon SDK
+        run: |
+          sdk_dir="$RUNNER_TEMP/libdragon"
+          git init "$sdk_dir"
+          git -C "$sdk_dir" fetch --depth=1 https://github.com/DragonMinded/libdragon.git "$LIBDRAGON_REVISION"
+          git -C "$sdk_dir" checkout --detach FETCH_HEAD
+          make -C "$sdk_dir" install-mk
+          make -C "$sdk_dir" -j"$(nproc)" libdragon tools
+          make -C "$sdk_dir" install tools-install
+
+      - name: Build ROM
+        run: |
+          make -j"$(nproc)"
+          test -s accu64.z64
+          test -s build/accu64.elf
+
+      - name: Upload ROM
+        uses: actions/upload-artifact@v4
+        with:
+          name: accu64-rom
+          path: accu64.z64
+          if-no-files-found: error
+          retention-days: 90
+
+      - name: Upload debug symbols
+        uses: actions/upload-artifact@v4
+        with:
+          name: accu64-debug-symbols
+          path: build/accu64.elf
+          if-no-files-found: error
+          retention-days: 90
