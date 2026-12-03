@@ -390,6 +390,26 @@ while the DMA successor is queued. The observation uses the
 existing CPU sample, masks unrelated pending bits including MI.VI,
 and leaves the aggregate checks unchanged.
 
+### Adjacent scalar producers at one IMEM boundary
+
+ID 397 uses the same call site and two adjacent IMEM instructions at
+`7FC` and `800` in every arm. Each instruction shifts the same
+synthetic input of 1. The resident instructions produce `10/40`;
+the copied instructions produce `20/80` (hexadecimal).
+The first-row source cursor gates the call while a maximal wrapping
+read is active. RSP reads of SP_DRAM_ADDR and DMA_BUSY before and
+after the call preserve the active cursor bracket and both operands.
+
+Far-early and far-late controls require the resident and copied
+pairs respectively. The interior arms preserve both independently
+observed values with no fixed transition cutoff. The driver combines
+the operands into an offset for a bounded private NOP/FullSync list,
+writes START and END, checks the END readback, and queues a tagged
+IMEM write. The CPU captures the queued checkpoint and raw DP and
+SP separately. The test checks that the selected range retired, the
+successor drained with intact data and guards, and SP ACK left DP
+pending.
+
 ## CPU-to-RSP cache publication
 
 IDs 279–281 prime two adjacent 16-byte D-cache lines with private data.

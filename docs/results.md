@@ -594,6 +594,23 @@ and the failed-check bitmap. The uninstrumented cursor is
 row bracket. `IMEMCURSORDELTA` gives decimal ID, repeat and signed
 wait-minus-poll payload bytes.
 
+ID 397 emits `IMEMSLOT` with decimal ID, repeat and arm. It then
+reports hexadecimal first-row cursor target offset, source base and
+RSP SP_DRAM_ADDR before the call, decimal DMA_BUSY, hexadecimal
+SP_DRAM_ADDR after the call, decimal DMA_BUSY, hexadecimal first and
+second scalar operands, hexadecimal offered DPC START and RSP END
+readback, decimal FIFO FULL after the successor offer and the
+hexadecimal failed-check bitmap.
+
+`IMEMSLOTEDGE` gives decimal ID, repeat and arm. It then reports
+three CPU observation brackets in order for queued DMA, raw MI.DP,
+and raw MI.SP. Each bracket gives decimal lower and upper Count from
+release, a hexadecimal cursor, and hexadecimal raw MI. The queued
+and DP cursors are DPC CURRENT. The SP cursor is SP_DRAM_ADDR after
+the terminal BREAK. A zero upper Count denotes an absent observation.
+The last three hexadecimal fields are raw MI after SP ACK and the
+first and last successor payload words.
+
 ID 1025 emits `SPBRANCH` with decimal ID, case (0 BEQ untaken,
 1 BEQ taken, 2 BNE untaken, 3 BNE taken), repeat and arm (0 adjacent,
 1 separated, 2 independent). The remaining fields are the upper
