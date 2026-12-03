@@ -20,6 +20,8 @@
 #define TEXT_CHUNK_BYTES 2048
 #define COMPLETE_MAGIC 0x41433634
 #define SKIP_BATCH_CONFIG 0x10000u
+#define LIST_NAME_COLUMNS 20
+#define DETAIL_NAME_COLUMNS 31
 
 static const unsigned batch_skip_ids[] = {
     0,
@@ -261,15 +263,57 @@ static uint32_t result_color(const struct screen_style *style, const struct accu
     return differs ? style->warning : style->value;
 }
 
+static void draw_list_name(surface_t *screen, const struct screen_style *style,
+                           int y, const char *name)
+{
+    size_t length = strlen(name);
+    if (length <= LIST_NAME_COLUMNS) {
+        draw_text(screen, style, 50, y, style->label, name);
+        return;
+    }
+
+    /* Test variants usually differ near the end, so give the suffix most of the row. */
+    const int prefix_columns = 2;
+    const int suffix_columns = LIST_NAME_COLUMNS - prefix_columns - 1;
+    const char *suffix = name + length - suffix_columns;
+
+    char text[LIST_NAME_COLUMNS + 1];
+    snprintf(text, sizeof text, "%.*s~%s", prefix_columns, name, suffix);
+    draw_text(screen, style, 50, y, style->label, text);
+}
+
 static void draw_detail(surface_t *screen, const struct screen_style *style)
 {
     const struct accu_row *row = &rows[selected];
     const struct accu_result *r = &row->result;
+    const char *name = row->test->name;
+    size_t length = strlen(name);
+    int name_y = 39;
+    if (length > DETAIL_NAME_COLUMNS)
+        name_y -= length > 2 * DETAIL_NAME_COLUMNS ? 20 : 10;
+
     char text[48];
     snprintf(text, sizeof text, "%03u", row->test->id);
-    draw_text(screen, style, 10, 39, style->value, text);
-    snprintf(text, sizeof text, "%.31s", row->test->name);
-    draw_text(screen, style, 42, 39, style->label, text);
+    draw_text(screen, style, 10, name_y, style->value, text);
+    for (int y = name_y; y <= 39; y += 10) {
+        int columns = DETAIL_NAME_COLUMNS;
+        if (length > DETAIL_NAME_COLUMNS && y < 39) {
+            /* Prefer a dot when the remainder still fits below this line. */
+            size_t remaining_columns = (39 - y) / 10 * DETAIL_NAME_COLUMNS;
+            for (int split = columns; split > 0 && length <= remaining_columns + split; --split) {
+                if (name[split - 1] == '.') {
+                    columns = split;
+                    break;
+                }
+            }
+        }
+        snprintf(text, sizeof text, "%.*s", columns, name);
+        draw_text(screen, style, 42, y, style->label, text);
+        if (length <= (size_t)columns)
+            break;
+        name += columns;
+        length -= columns;
+    }
     draw_text(screen, style, 10, 56, result_color(style, r), accu_kind_name(r->kind));
     if (r->kind == ACCU_TIMING) {
         snprintf(text, sizeof text, "%" PRId32, (int32_t)r->value);
@@ -379,8 +423,7 @@ static void render(void)
             int y = 25 + 12 * i;
             snprintf(text, sizeof text, "%c%03u", index == selected ? '>' : ' ', row->test->id);
             draw_text(screen, &style, 10, y, style.value, text);
-            snprintf(text, sizeof text, "%.20s", row->test->name);
-            draw_text(screen, &style, 50, y, style.label, text);
+            draw_list_name(screen, &style, y, row->test->name);
             char status[16];
             if (r->kind == ACCU_TIMING)
                 snprintf(status, sizeof status, "%+" PRId64, accu_offset(r));
