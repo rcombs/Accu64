@@ -1,5 +1,62 @@
 # Console qualification
 
+## Active IMEM fetch and the DPC offer before successor admission
+
+Test 394 was built from revision `0ff19f9` with the pinned SDK.
+ROM SHA-256
+`00f79b68666c2cdd54591227ea92c249206de3ed6cf9658aa14cf73cdf0d2cd5`.
+The NTSC N64 with Expansion Pak and EverDrive-64 X7 ran two cold
+volatile USB boots with four neutral controllers. Both 593-row
+batches and the targeted `RUN 394` passed. Each batch had 219 exact
+matches, 141 timings in range, 231 observations and one expected
+breakpoint. ID 139 retained the known X7 boot difference.
+Both exact-ROM boots returned blank optical frames. The previously
+qualified ID 393 ROM also produced blank frames in a capture control
+while its full USB batch passed. The earlier verified screenshots
+continue to document that ROM.
+[Standalone schedule](rsp.md#fetch-position-and-dpc-offer-before-a-queued-write)
+
+The RSP sampled BUSY on both sides of the call in row 0. Slot
+`080` executed the copied load and picked list A. Slot `F00`
+executed the resident load and picked list B. The selected END
+was readable before the successor request with FULL clear.
+The RSP observed FULL set after the request. At the CPU queued
+checkpoint, DPC CURRENT was the selected START and both raw
+MI.DP and MI.SP were clear. By the drained checkpoint, CURRENT
+had reached the selected END and MI.DP was pending. Raw MI.SP
+first appeared after the later requested BREAK. SP ACK left
+MI.DP pending. Both arms copied the exact final-row write payload.
+
+| IMEM slot | Source offset across call (bytes) | START → END relative to RDRAM base | Queued sample (Count) | Drain sample (Count) | Raw MI.SP (Count) |
+| --- | ---: | --- | ---: | ---: | ---: |
+| `080` copied | 1,632–2,432 | `+0x1A00` → `+0x1A10` | 6,489–6,847 | 129,264–129,554 | 129,727–130,161 |
+| `F00` resident | 1,536–2,432 | `+0x1A10` → `+0x1A20` | 6,551–6,863 | 129,279–129,540 | 129,768–129,974 |
+
+These are enclosing observation brackets across the two exact-ROM
+boots and their targeted reruns. The first calibration ROM
+`cb321a0f7d0116e95c87f16a2a4b5748597d94f399b447b258240b7e92c0a09f` reproduced the choices and ordering.
+Its changed RDRAM layout moved the paced-RDP buffers and affected
+ID 378. The qualified build reuses queue helpers and renders
+the same summary rows from a table to retain the paced-RDP
+placement. The existing ID 393 RSP instruction words are unchanged.
+
+On the same qualified ROM, ares v15 passed and selected both
+offers. At its queued checkpoint, DPC CURRENT had already reached
+the selected END and raw MI.DP was pending. The test retains
+this difference in the raw trace. Mupen v23 selected list A in
+both arms after the incoming cursor was terminal and returned
+no active queue sample. It reported `0x0E` and kept the final
+payload and independently requested BREAK/ACK checks. The ares
+comparison used sealed machine objects and an extended packet
+reader. This fixture uses its own row, input pointers and lists.
+
+First boot USB wire SHA-256 `c900b7c1ca0c457a35963599392b07597aa3b187add370a6f69b5b3fc72dcac0`.
+First boot USB text SHA-256 `920a2ad4294ff68c8c5800802b303229d7acb76ced3764eeb8cd1f14a13cb605`.
+Second boot USB wire SHA-256 `d1cf3036be8e7277a77f2a8af37004127cdafe78d2c90e95857ab07f1bbdf083`.
+Second boot USB text SHA-256 `e26f4bd7fae2d03fb6c16304e7294d5d877b3cfb8dbb42dd9a78496d354f5cd8`.
+ares packet SHA-256 `355a5bad3891b46a0b5e6ebf3f73855155e027246aa8ec164a8d71cf8a35352f`.
+Mupen packet SHA-256 `677877e3225bff4c40e8e045b49f42c1f3e28c0245dfb55ea09286a0ff75aef6`.
+
 ## Queued write during a maximal IMEM read
 
 Test 393 was built from revision `b112b0b` with the pinned SDK.
