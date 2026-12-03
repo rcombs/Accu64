@@ -23,7 +23,9 @@ RDRAM source and the IMEM destination with distinct patterns, then restore
 the borrowed words. ID 275 reads the low source directly and requires both
 words to match. ID 276 sets bit 23 on the same source address and reports
 `0` for zeroes, `1` for the low-RAM pattern, `2` for unchanged IMEM, or
-`3` for other data. A DMA timeout is a difference in either test.
+`3` for other data. The tested NTSC N64 with an Expansion Pak returned
+zeroes in both words. A DMA timeout is a difference in either test.
+[Console qualification](qualification.md)
 
 ## CPU- and RSP-issued DMA stride
 

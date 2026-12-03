@@ -30,7 +30,8 @@ See the [console qualification](docs/qualification.md) for the tested configurat
 
 The captures use square pixels. The optical grid remains readable after
 correcting the capture card's horizontal scaling. The summary shows the
-[ordinary EverDrive VI-format difference](docs/boot.md).
+ordinary EverDrive VI-format difference and all 75 observations recorded.
+[Console qualification](docs/qualification.md)
 
 ## Build and run
 
