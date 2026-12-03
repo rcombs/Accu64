@@ -536,6 +536,23 @@ All Counts use the timestamp before the release write.
 `SPFC0DELTA` gives decimal ID and pair, followed by the signed
 changed-minus-retained lower and upper Count bounds.
 
+ID 393 emits `IMEMQUEUE` with decimal ID, repeat and arm (0 masks
+BREAK IRQ, 1 enables it). The hexadecimal bitmap, incoming RDRAM
+base, successor destination, launch DPC CURRENT and STATUS, and RSP
+DMA_FULL witness precede the decimal BREAK request Count. The
+remaining hexadecimal words are any early MI.SP, raw MI after ACK,
+final RD_LEN and WR_LEN, and the successor's first and last words.
+
+`IMEMQUEUETIME` gives decimal ID, repeat, arm, first sampled FULL,
+last sampled BUSY+FULL and last sampled BUSY Counts, then the
+hexadecimal successor sentinel sampled while the primary read runs.
+`IMEMQUEUEEDGE` gives decimal ID, repeat, arm and checkpoint
+(0 prequeue, 1–3 primary rows, 4 active successor, 5 drained, 6 BREAK),
+followed by decimal lower and upper Count. Hexadecimal fields give
+SP_STATUS, SP_DRAM_ADDR, SP_MEM_ADDR, SP_DRAM_ADDR again, SP_STATUS
+again, DPC CURRENT, raw MI and SP_PC. Counts use the timestamp before
+release. The active SP_PC is an informational sample.
+
 ID 1025 emits `SPBRANCH` with decimal ID, case (0 BEQ untaken,
 1 BEQ taken, 2 BNE untaken, 3 BNE taken), repeat and arm (0 adjacent,
 1 separated, 2 independent). The remaining fields are the upper

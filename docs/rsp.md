@@ -309,6 +309,33 @@ scratch word on the CPU-visible RSP completion under this schedule.
 The absolute window is 30,650–30,850 Count in each arm. The paired
 interval must fall within −96 to +96 Count.
 
+### Queued write during a maximal IMEM read
+
+ID 393 uses the 256 × 4,096-byte incoming IMEM geometry with an
+aligned 4,088-byte gap between rows. Each row preserves the driver
+and carries distinct filler. The RSP lets the CPU enter its polling
+loop, starts the read, and queues a 2,048-byte write from upper IMEM
+into a private RDRAM gap. The write must copy the corresponding
+half of the final incoming row. The test checks all 4,096 final IMEM
+bytes, the written payload and the destination guards.
+
+The CPU brackets BUSY and both SP cursors before the queue and near
+rows 4, 128 and 255, then captures FULL clearing with the successor
+active and the terminal cursors after drain. The RSP independently
+reports FULL after submitting the write. A DRAM sentinel remains
+visible while the successor waits. DPC stays idle and CURRENT is
+recorded at each checkpoint. CPU reads of SP DMEM are deferred until
+DMA has drained.
+
+The DMA and the later BREAK have separate witnesses. The RSP spins
+after drain until the CPU requests BREAK through SIG0. The paired
+trials change only INTR_BREAK. Raw MI.SP must stay clear through both
+DMAs and the drained hold. BREAK raises MI.SP only in the enabled arm,
+and CPU ACK clears it. The Count window for promotion through final
+drain is 126,000–134,000. The promotion bracket, from the last
+observed BUSY+FULL to the first busy successor sample, is at most
+1,400 Count for this polling schedule.
+
 ## CPU-to-RSP cache publication
 
 IDs 279–281 prime two adjacent 16-byte D-cache lines with private data.
