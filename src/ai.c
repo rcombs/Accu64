@@ -1,4 +1,4 @@
-#include "accu64.h"
+#include "device_overlap.h"
 
 #include <libdragon.h>
 
@@ -96,6 +96,42 @@ static void prepare_silence(unsigned extent)
     for (unsigned word = 0; word < extent / sizeof *quiet; ++word)
         quiet[word] = 0;
     data_cache_hit_writeback(quiet, extent);
+}
+
+enum { OVERLAP_AI_BYTES = 512, OVERLAP_AI_NEXT = 8192 };
+
+bool accu_overlap_ai_claim(struct accu_result *result)
+{
+    if (!claim_ai(result))
+        return false;
+    prepare_silence(OVERLAP_AI_NEXT + OVERLAP_AI_BYTES);
+    return true;
+}
+
+void accu_overlap_ai_start(bool active)
+{
+    ai[AI_CONTROL] = active;
+    if (active) {
+        ai[AI_RATE] = 1520;
+        ai[AI_BITRATE] = 15;
+        queue(0, OVERLAP_AI_BYTES);
+        queue(OVERLAP_AI_NEXT / sizeof *quiet, OVERLAP_AI_BYTES);
+    }
+    __asm__ volatile("sync" ::: "memory");
+}
+
+bool accu_overlap_ai_drain(void)
+{
+    if (!drain_ai(cleanup_time))
+        return false;
+    ai[AI_STATUS] = 0;
+    ai[AI_CONTROL] = 0;
+    return true;
+}
+
+void accu_overlap_ai_restore(void)
+{
+    restore_ai();
 }
 
 /* A descriptor asserts MI.AI on admission to the active position. A queued

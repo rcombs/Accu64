@@ -1919,17 +1919,19 @@ bool accu_overlap_sp_claim(struct accu_result *r)
     return claim_rsp(r, &restore.state);
 }
 
-bool accu_overlap_sp_prepare(struct overlap_sp_geometry *g)
+bool accu_overlap_sp_prepare(struct overlap_sp_geometry *g, bool normal)
 {
-    _Static_assert(OVERLAP_SECOND_OFFSET + OVERLAP_FIRST_SPAN <= sizeof progress_source &&
+    _Static_assert(OVERLAP_TAG_BYTES / 4 + 1 <= DATA_WORDS &&
+                   OVERLAP_SECOND_OFFSET + OVERLAP_FIRST_SPAN <= sizeof progress_source &&
                    OVERLAP_SECOND_SPAN <= OVERLAP_SECOND_OFFSET &&
                    (int)OVERLAP_CODE_WORDS <= PROGRAM_WORDS, "Overlap uses existing SP scratch");
     const uint32_t second = (uintptr_t)progress_source & 0x007fffffu;
     const uint32_t first = second + OVERLAP_SECOND_OFFSET;
     const uint32_t desc1 = (OVERLAP_FIRST_SKIP << 20) | ((OVERLAP_FIRST_ROWS - 1) << 12) |
                            (OVERLAP_FIRST_WIDTH - 1);
-    const uint32_t desc2 = (OVERLAP_SECOND_SKIP << 20) | ((OVERLAP_SECOND_ROWS - 1) << 12) |
-                           (OVERLAP_SECOND_WIDTH - 1);
+    const uint32_t strided = (OVERLAP_SECOND_SKIP << 20) | ((OVERLAP_SECOND_ROWS - 1) << 12) |
+                             (OVERLAP_SECOND_WIDTH - 1);
+    const uint32_t desc2 = normal ? OVERLAP_TAG_BYTES - 1 : strided;
     const uint32_t code[OVERLAP_CODE_WORDS] = {
         /* Give the earlier RDP list a chance to drain while SI is active. */
         ACTIVE_ORI(8, 0, 4096), 0x2508ffffu, 0x1500fffeu, 0,
@@ -1937,11 +1939,13 @@ bool accu_overlap_sp_prepare(struct overlap_sp_geometry *g)
         0x3c090000u | (first >> 16), ACTIVE_ORI(9, 9, first & 0xffffu), ACTIVE_MTC0(9, DRAM_ADDR),
         0x3c080000u | (desc1 >> 16), ACTIVE_ORI(8, 8, desc1 & 0xffffu), ACTIVE_MTC0(8, READ_LEN),
         ACTIVE_MFC0(8, DMA_BUSY), 0x1500fffeu, 0, /* Wait for the first descriptor to drain. */
-        ACTIVE_ORI(8, 0, 256), 0x2508ffffu, 0x1500fffeu, 0,
+        ACTIVE_ORI(8, 0, normal ? 1 : 256), 0x2508ffffu, 0x1500fffeu, 0,
         0x2529f000u, ACTIVE_MTC0(9, DRAM_ADDR),
-        ACTIVE_ORI(9, 0, OVERLAP_SECOND_DEST), ACTIVE_MTC0(9, MEM_ADDR),
+        ACTIVE_ORI(9, 0, normal ? OVERLAP_TAG_DEST : OVERLAP_SECOND_DEST), ACTIVE_MTC0(9, MEM_ADDR),
         0x3c080000u | (desc2 >> 16), ACTIVE_ORI(8, 8, desc2 & 0xffffu), ACTIVE_MTC0(8, READ_LEN),
-        ACTIVE_MFC0(8, DMA_BUSY), 0x1500fffeu, 0, 13,
+        ACTIVE_MFC0(8, DMA_BUSY), 0x1500fffeu,
+        normal ? ACTIVE_ORI(8, 0, SP_WSTATUS_SET_SIG1 | SP_WSTATUS_SET_SIG2 | SP_SET_IRQ | SP_STOP) : 0,
+        normal ? ACTIVE_MTC0(8, STATUS) : 13,
     };
     const unsigned registers[] = {8, 9};
     save_dma_addresses();
@@ -1955,49 +1959,73 @@ bool accu_overlap_sp_prepare(struct overlap_sp_geometry *g)
     const uint32_t clear[] = {SP_WSTATUS_CLEAR_SIG1, SP_WSTATUS_CLEAR_SIG2};
     for (unsigned i = 0; i < 2; ++i)
         restore.restore_signals |= clear[i] << (bool)(restore.state.status & (SP_STATUS_SIG1 << i));
+    if (normal) {
+        volatile uint32_t *next = sp_imem + PROGRAM_OFFSET / 4 + OVERLAP_CODE_WORDS;
+        save_data(next, 1);
+        save_data(sp_imem + (OVERLAP_TAG_DEST & 0xfff) / 4, OVERLAP_TAG_BYTES / 4);
+        *next = 0; /* Pad the normal HALT with a NOP. */
+    }
     write_program(code, OVERLAP_CODE_WORDS);
 
     uint32_t *ram = progress_source;
-    for (unsigned row = 0; row < OVERLAP_SECOND_ROWS; ++row)
-        for (unsigned i = 0; i < OVERLAP_SECOND_WIDTH / 4; ++i)
-            ram[row * OVERLAP_SECOND_STRIDE / 4 + i] = stride_tag(0xf000u + row * OVERLAP_SECOND_WIDTH / 4 + i);
+    if (normal) {
+        for (unsigned i = 0; i < OVERLAP_TAG_BYTES / 4; ++i)
+            ram[i] = stride_tag(0xf000u + i);
+    } else {
+        for (unsigned row = 0; row < OVERLAP_SECOND_ROWS; ++row)
+            for (unsigned i = 0; i < OVERLAP_SECOND_WIDTH / 4; ++i)
+                ram[row * OVERLAP_SECOND_STRIDE / 4 + i] = stride_tag(0xf000u + row * OVERLAP_SECOND_WIDTH / 4 + i);
+    }
     ram += OVERLAP_SECOND_OFFSET / 4;
     for (unsigned row = 0; row < OVERLAP_FIRST_ROWS; ++row)
         for (unsigned i = 0; i < OVERLAP_FIRST_WIDTH / 4; ++i)
             ram[row * OVERLAP_FIRST_STRIDE / 4 + i] = stride_tag(row * OVERLAP_FIRST_WIDTH / 4 + i);
     data_cache_hit_writeback(progress_source, OVERLAP_SECOND_OFFSET + OVERLAP_FIRST_SPAN);
     *g = (struct overlap_sp_geometry){first, first + OVERLAP_FIRST_SPAN, second,
-                                      second + OVERLAP_SECOND_SPAN, PROGRAM_OFFSET,
-                                      PROGRAM_OFFSET + sizeof code};
+                                      second + (normal ? OVERLAP_TAG_BYTES : OVERLAP_SECOND_SPAN), PROGRAM_OFFSET,
+                                      PROGRAM_OFFSET + sizeof code + (normal ? 4 : 0)};
     return true;
 }
 
-void accu_overlap_sp_reset(void)
+void accu_overlap_sp_reset(bool normal)
 {
     for (unsigned i = 0; i < 1024; ++i)
         sp_dmem[i] = progress_guard;
+    if (normal)
+        for (unsigned i = 0; i < OVERLAP_TAG_BYTES / 4; ++i)
+            sp_imem[(OVERLAP_TAG_DEST & 0xfff) / 4 + i] = progress_guard;
     *sp_pc = PROGRAM_OFFSET;
     sync_access();
 }
 
-void accu_overlap_sp_launch(void)
+void accu_overlap_sp_launch(bool normal)
 {
     sp_registers[STATUS] = SP_RELEASE | SP_CLEAR_BROKE | SP_ACK_IRQ | SP_CLEAR_STEP |
-                           SP_SET_BREAK_IRQ | SP_WSTATUS_CLEAR_SIG1 | SP_WSTATUS_CLEAR_SIG2;
+                           (normal ? SP_CLEAR_BREAK_IRQ : SP_SET_BREAK_IRQ) |
+                           SP_WSTATUS_CLEAR_SIG1 | SP_WSTATUS_CLEAR_SIG2;
     sync_access();
 }
 
-bool accu_overlap_sp_payload(void)
+bool accu_overlap_sp_payload(uint32_t *tags)
 {
     const unsigned start = OVERLAP_SECOND_DEST / 4;
     const unsigned words = OVERLAP_SECOND_ROWS * OVERLAP_SECOND_WIDTH / 4;
-    for (unsigned i = 0; i < 1024; ++i) {
-        uint32_t expected = i >= start && i < start + words ? stride_tag(0xf000u + i - start) :
-                            stride_tag((OVERLAP_FIRST_ROWS - 1) * OVERLAP_FIRST_WIDTH / 4 + i);
-        if (sp_dmem[i] != expected)
-            return false;
+    bool valid = true;
+    if (tags) {
+        volatile const uint32_t *local = sp_imem + (OVERLAP_TAG_DEST & 0xfff) / 4;
+        tags[0] = sp_dmem[0];
+        tags[1] = sp_dmem[1023];
+        tags[2] = local[0];
+        tags[3] = local[OVERLAP_TAG_BYTES / 4 - 1];
+        for (unsigned i = 0; i < OVERLAP_TAG_BYTES / 4; ++i)
+            valid &= local[i] == stride_tag(0xf000u + i);
     }
-    return true;
+    for (unsigned i = 0; i < 1024; ++i) {
+        uint32_t expected = !tags && i >= start && i < start + words ? stride_tag(0xf000u + i - start) :
+                            stride_tag((OVERLAP_FIRST_ROWS - 1) * OVERLAP_FIRST_WIDTH / 4 + i);
+        valid &= sp_dmem[i] == expected;
+    }
+    return valid;
 }
 
 void accu_overlap_sp_restore(void)

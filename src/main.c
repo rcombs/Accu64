@@ -136,7 +136,9 @@ static void run_range(unsigned first, unsigned last, bool batch)
             continue;
         }
         bool quiet_bus = (id >= DCACHE_INDEX_FIRST && id < DCACHE_INDEX_FIRST + DCACHE_INDEX_ARMS) ||
-                         (id >= 500 && id < 600) || (id >= 800 && id < 1000) || (id >= REUSE_FIRST && id <= REUSE_LAST) || id == SI_SP_DP_ID || (id >= DMEM_BW_FIRST && id <= DMEM_BW_LAST);
+                         (id >= 500 && id < 600) || (id >= 800 && id < 1000) || (id >= REUSE_FIRST && id <= REUSE_LAST) ||
+                         id == SI_SP_DP_ID || id == SI_SP_AI_ID ||
+                         (id >= DMEM_BW_FIRST && id <= DMEM_BW_LAST);
         if (quiet_bus && !si_prepared) {
             si_prepared = true;
             if (pads_running)
