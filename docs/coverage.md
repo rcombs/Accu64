@@ -112,3 +112,29 @@ retains the separate data geometry and timing ranges. These
 fixtures isolate fetch and data pressure in separate windows.
 The interaction under simultaneous I-cache refills and D-cache
 conflicts remains an open standalone workload.
+
+
+## R21 audio launch and SI precursor timing
+
+The direct-SI R21 observer used the same ROM, movie and formatted
+save on the N64 and the selected Mupen v23 and ares v15 builds.
+The three runs saw the intended P3 omission and retained bytes
+with prior graphics idle. StartGo to inbound SI issue was 79,151
+Count on N64, 60,400 on Mupen and 61,526 on ares. AI_LEN and the
+command cursor already differed at StartGo. The receipts indexed
+by `r8-r21-direct-sp-export.md` motivate independent observations of
+audio state, task submission and the software interval before SI.
+The source of that interval difference remains open.
+
+| Accu64 IDs | Independent control |
+|---|---|
+| [400–411](ai.md#descriptor-admission-final-beat-and-interrupt-delivery) | Verify AI admission, promotion, stable BUSY/LEN, the last beat and drain with private silent DMA descriptors. |
+| [412–417](ai.md#dacrate-and-sample-clock) | Measure AI sample cadence with long and replenished descriptors and controlled DACRATE. |
+| [1024](si.md#sp-dma-progress-and-normal-completion-with-an-ai-fifo) | Launch a synthetic RSP producer and DMA with graphics drained, compare idle and active AI, and verify the separate Joybus command and normal SP completion. SI issue is fixed at +1,024 Count. |
+| [1026](si.md#audio-fifo-prior-graphics-and-si-ordering) | Match the FIFO and PIF command across drained and outstanding graphics controls. Bracket SI issue, raw MI.SI and software service independently, with SP halted. |
+| [298–299](rsp.md#cpu-timing-with-a-resident-rsp-or-sp-dma) | Time matched hot compute and cached load/store work with SP idle, executing a resident loop or transferring data. |
+
+A combined case that brackets AI drain and task submission with
+graphics idle, then times CPU precursor work through verified SI
+issue, remains an open standalone workload. The existing fixed-Count SI arms
+give controls for SI service and RSP progress under a known schedule.
