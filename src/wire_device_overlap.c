@@ -946,6 +946,10 @@ __attribute__((cold)) static void emit_imem_dpc(struct text_chunk *chunk, overla
 
 void accu_overlap_emit(unsigned id, struct text_chunk *chunk, overlap_text_line emit)
 {
+    if (id == SP_IMEM_MAX_ID) {
+        accu_rsp_max_imem_emit(chunk, emit);
+        return;
+    }
     if (id == SP_IMEM_DPC_ID) {
         emit_imem_dpc(chunk, emit);
         return;
@@ -1025,6 +1029,7 @@ void accu_overlap_emit(unsigned id, struct text_chunk *chunk, overlap_text_line 
 
 const struct accu_test accu_overlap_tests[] = {
     {SP_IMEM_DPC_ID, "rdp.rsp-imem-overlay-admission", imem_dpc_case},
+    {SP_IMEM_MAX_ID, "rsp.imem-maximal-next-fetch", accu_rsp_max_imem},
     {SI_SP_DP_ID, "si.sp-dma-with-prior-dp", overlap_case},
     {SI_SP_AI_ID, "si.sp-dma-with-ai-fifo", audio_case},
     {SI_AI_DP_ID, "si.audio-prior-dp-order", audio_order_case},
