@@ -63,6 +63,12 @@ build/rsp.o build/wrapping_dma_bandwidth.o: CFLAGS += -Os
 build/si.o build/ai.o: CFLAGS += -Os
 build/vi_paced_rdp.o build/wire_device_overlap.o build/memory.o build/refill.o: CFLAGS += -Os
 
+# Leave the existing timing buffers at their qualified RDRAM addresses.
+build/contention.o build/dcache_index.o build/pi.o: CFLAGS += -Os
+build/rsp.o build/vi_paced_rdp.o build/wire_device_overlap.o build/wrapping_dma_bandwidth.o build/si.o: CFLAGS += -fno-inline-functions-called-once
+build/main.o build/report.o build/datamatrix.o build/boot.o: CFLAGS += -falign-functions=4
+build/vr4300_reuse.o: CFLAGS += -fno-inline-functions-called-once
+
 build/build_id.inc: tools/build_id.py force-build-id
 	python3 tools/build_id.py . $@
 

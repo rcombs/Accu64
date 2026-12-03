@@ -3,6 +3,7 @@
 
 #include <inttypes.h>
 #include <libdragon.h>
+#include <string.h>
 
 enum {
     EVENT_DP, EVENT_SI, EVENT_SP, EVENT_COUNT,
@@ -147,6 +148,21 @@ static bool wait_line(unsigned line)
             return true;
     } while ((uint32_t)(TICKS_READ() - start) < TICKS_FROM_MS(40));
     return false;
+}
+
+static void prepare_fill_commands(uint32_t *list)
+{
+    static const uint32_t fill[] = {
+        0xff100000u | (DP_WIDTH - 1), 0,
+        0xed000000u, (DP_WIDTH * 4 << 12) | (DP_HEIGHT * 4),
+        0xef300000u, 0,
+        0xf7000000u, FILL,
+        0xf6000000u | ((DP_WIDTH - 1) << 14) | ((DP_HEIGHT - 1) << 2), 0,
+        0xe9000000u, 0,
+    };
+    memcpy(list, fill, sizeof fill);
+    list[1] = physical(draw);
+    data_cache_hit_writeback(list, sizeof fill);
 }
 
 static void submit_dp(void)
@@ -631,17 +647,7 @@ static void run_overlap(struct accu_result *result, struct overlap_trace *trace,
         return;
     }
     configure_vi();
-    const uint32_t list[] = {
-        0xff100000u | (DP_WIDTH - 1), physical(draw),
-        0xed000000u, (DP_WIDTH * 4 << 12) | (DP_HEIGHT * 4),
-        0xef300000u, 0,
-        0xf7000000u, FILL,
-        0xf6000000u | ((DP_WIDTH - 1) << 14) | ((DP_HEIGHT - 1) << 2), 0,
-        0xe9000000u, 0,
-    };
-    for (unsigned i = 0; i < sizeof list / sizeof *list; ++i)
-        commands[i] = list[i];
-    data_cache_hit_writeback(commands, sizeof commands);
+    prepare_fill_commands(commands);
     data_cache_hit_writeback_invalidate(draw, sizeof draw);
 
     uint32_t failed = 0;
@@ -944,8 +950,280 @@ __attribute__((cold)) static void emit_imem_dpc(struct text_chunk *chunk, overla
         }
 }
 
+enum { BREAK_CONTROL, BREAK_DRAINED, BREAK_OUTSTANDING, BREAK_ARMS };
+enum { BREAK_OLD_DP, BREAK_SI, BREAK_FIRST_SP, BREAK_SECOND_SP, BREAK_LATE_DP, BREAK_EVENTS };
+
+struct imem_break_edge {
+    struct overlap_event irq;
+    struct overlap_sp_sample sp;
+    uint32_t status_after, dpc_current, dpc_status;
+};
+
+struct imem_break_trial {
+    struct imem_break_edge edge[BREAK_EVENTS];
+    uint32_t rsp[2][5];
+    uint32_t beam, launch_dpc, launch_current, launch_mi, si_issue, late_end;
+    uint32_t final_status, final_dram, final_mem, final_mi, si_guard, failed;
+};
+
+static struct imem_break_trial imem_break_trials[OVERLAP_REPEATS][BREAK_ARMS]
+    __attribute__((section(".gnu.linkonce.b.accu64_imem_break")));
+static uint32_t break_late_commands[12] __attribute__((aligned(16), section(".gnu.linkonce.b.accu64_imem_break")));
+static struct imem_break_geometry imem_break_geometry;
+static unsigned imem_break_connected, imem_break_count;
+
+static void restore_imem_break_overlap(void)
+{
+    if (owned_sp) {
+        accu_wrapping_imem_restore();
+        owned_sp = false;
+    }
+    restore_overlap();
+}
+
+static void imem_break_capture(struct imem_break_edge *e, uint32_t start, uint32_t before, uint32_t mi)
+{
+    e->irq = (struct overlap_event){before, TICKS_READ() - start, mi, 0};
+    e->sp = sample_sp(start, &e->status_after);
+    e->dpc_current = dpc[DPC_CURRENT];
+    e->dpc_status = dpc[DPC_STATUS];
+}
+
+static bool imem_break_wait(struct imem_break_trial *t, uint32_t start, uint32_t clear,
+                            unsigned event, unsigned pending)
+{
+    struct imem_break_edge *e = &t->edge[event];
+    do {
+        uint32_t before = TICKS_READ() - start;
+        uint32_t mi = *mi_interrupt;
+        bool ready = pending ? (mi & pending) != 0 : (*sp_status & 3u) == 3;
+        if (ready) {
+            imem_break_capture(e, start, clear, mi);
+            if (pending == MI_DP)
+                ack_dp();
+            else if (pending == MI_SI) {
+                uint32_t reply[4];
+                t->si_guard = accu_overlap_si_finish(imem_break_connected, reply);
+            } else {
+                *sp_status = SP_WSTATUS_CLEAR_INTR | SP_WSTATUS_CLEAR_SIG0;
+                dma_barrier();
+            }
+            e->irq.after_ack = *mi_interrupt;
+            e->status_after = *sp_status;
+            return true;
+        }
+        clear = before;
+    } while (TICKS_READ() - start < TICKS_FROM_MS(20));
+    return false;
+}
+
+static int imem_break_position(uint32_t cursor)
+{
+    unsigned offset = cursor - imem_break_geometry.source;
+    if (offset >= imem_break_geometry.end - imem_break_geometry.source ||
+        (offset & 7) || offset % 8184 > 4096)
+        return -1;
+    return (int)(offset / 8184 * 4096 + offset % 8184);
+}
+
+static bool imem_break_active(uint32_t before, uint32_t mem, uint32_t after)
+{
+    int lo = imem_break_position(before), hi = imem_break_position(after);
+    unsigned local_gap = (mem - (unsigned)lo) & 0xfff;
+    return lo >= 0 && hi >= lo && (mem & ~0xff8u) == 0x1000 && local_gap <= (unsigned)(hi - lo);
+}
+
+static bool imem_break_trial(struct imem_break_trial *t, unsigned arm)
+{
+    const bool dma = arm != BREAK_CONTROL, outstanding = arm == BREAK_OUTSTANDING;
+    const uint32_t prior_end = physical(commands) + sizeof commands;
+    const uint32_t late = physical(break_late_commands), late_end = late + sizeof break_late_commands;
+    uint32_t launch = SP_WSTATUS_CLEAR_SIG0 | SP_WSTATUS_CLEAR_SIG1 | SP_WSTATUS_SET_INTR_BREAK |
+                      SP_WSTATUS_CLEAR_BROKE | SP_WSTATUS_CLEAR_HALT | SP_WSTATUS_CLEAR_SSTEP |
+                      SP_WSTATUS_CLEAR_INTR | (dma ? SP_WSTATUS_CLEAR_SIG2 : SP_WSTATUS_SET_SIG2);
+    if (!accu_overlap_si_stage())
+        goto timeout;
+    accu_imem_break_reset(&imem_break_geometry, dma);
+    if (!outstanding) {
+        submit_dp();
+        if (!accu_rdp_wait_dp())
+            goto timeout;
+        ack_dp();
+    }
+    if (!wait_line(PHASE - 2) || !wait_line(PHASE))
+        goto timeout;
+    if (outstanding)
+        submit_dp();
+    const uint32_t start = TICKS_READ();
+    *sp_status = launch;
+    dma_barrier();
+    t->beam = vi[4];
+    t->launch_dpc = dpc[DPC_STATUS];
+    t->launch_current = dpc[DPC_CURRENT];
+    t->launch_mi = *mi_interrupt;
+    enum { BREAK_SI_DELAY = 4096 };
+    if (outstanding && !imem_break_wait(t, start, 0, BREAK_OLD_DP, MI_DP))
+        goto timeout;
+    while (TICKS_READ() - start < BREAK_SI_DELAY) {}
+    uint32_t issue = TICKS_READ() - start;
+    si_regs[1] = 0x1fc007c0;
+    dma_barrier();
+    t->si_issue = TICKS_READ() - start;
+    if (!imem_break_wait(t, start, issue, BREAK_SI, MI_SI))
+        goto timeout;
+
+    uint32_t release = TICKS_READ() - start;
+    *sp_status = SP_WSTATUS_SET_SIG0;
+    dma_barrier();
+    if (!imem_break_wait(t, start, release, BREAK_FIRST_SP, MI_SP))
+        goto timeout;
+
+    /* Offer the second list after SP1 ACK and before rearming SP2. */
+    dpc[DPC_START] = late;
+    dma_barrier();
+    dp_inflight = true;
+    dpc[DPC_END] = late_end;
+    dma_barrier();
+    t->late_end = TICKS_READ() - start;
+    *sp_status = SP_WSTATUS_CLEAR_HALT | SP_WSTATUS_CLEAR_BROKE | SP_WSTATUS_SET_SIG0 |
+                 (dma ? SP_WSTATUS_SET_INTR_BREAK : SP_WSTATUS_CLEAR_INTR_BREAK);
+    dma_barrier();
+    if (!imem_break_wait(t, start, t->late_end, BREAK_SECOND_SP, dma ? MI_SP : 0) ||
+        !imem_break_wait(t, start, t->late_end, BREAK_LATE_DP, MI_DP))
+        goto timeout;
+    while ((*sp_status & SP_STATUS_DMA_BUSY) && TICKS_READ() - start < TICKS_FROM_MS(20))
+        ;
+    t->final_status = *sp_status;
+    t->final_dram = sp_regs[1];
+    t->final_mem = sp_regs[0];
+    t->final_mi = *mi_interrupt;
+    if (t->final_status & (SP_STATUS_DMA_BUSY | SP_STATUS_DMA_FULL))
+        goto timeout;
+
+    const struct imem_break_edge *old = &t->edge[BREAK_OLD_DP], *si = &t->edge[BREAK_SI];
+    const struct imem_break_edge *first = &t->edge[BREAK_FIRST_SP], *second = &t->edge[BREAK_SECOND_SP];
+    const struct imem_break_edge *dp = &t->edge[BREAK_LATE_DP];
+    if ((t->beam & 0x3feu) != PHASE || ((t->launch_dpc & DPC_BUSY) != 0) != outstanding ||
+        (t->launch_mi & (MI_DP | MI_SP)) ||
+        (outstanding ? old->irq.hi >= si->irq.lo || old->dpc_current != prior_end ||
+                       (old->irq.after_ack & MI_DP) : t->launch_current != prior_end || old->irq.hi))
+        t->failed |= 2;
+    if (t->si_issue > BREAK_SI_DELAY + 256 || t->si_guard || (si->irq.mi & (MI_DP | MI_SI | MI_SP)) != MI_SI ||
+        (si->irq.after_ack & MI_SI) || si->irq.hi >= first->irq.lo ||
+        (si->sp.status & 0xfu) != (dma ? SP_STATUS_DMA_BUSY : 0) ||
+        (dma && !imem_break_active(si->sp.dram_before, si->sp.mem, si->sp.dram_after)))
+        t->failed |= 4;
+    if (first->irq.hi >= second->irq.lo || second->irq.hi >= dp->irq.hi ||
+        (dp->irq.mi & (MI_DP | MI_SP)) != MI_DP || (dp->irq.after_ack & MI_DP) ||
+        dp->dpc_current != late_end)
+        t->failed |= 8;
+
+    volatile const uint32_t *witness = (void *)0xa4000000;
+    const uint32_t status_mask = 0x7fu | SP_STATUS_SIG1 | SP_STATUS_SIG2;
+    for (unsigned n = 0; n < 2; ++n) {
+        const struct imem_break_edge *e = &t->edge[BREAK_FIRST_SP + n];
+        const bool irq = dma || n == 0;
+        uint32_t expected = 3 | (irq ? SP_STATUS_INTERRUPT_ON_BREAK : 0) |
+                           (dma ? SP_STATUS_DMA_BUSY : SP_STATUS_SIG2);
+        if ((e->irq.mi & (MI_SP | MI_DP | MI_SI)) != (irq ? MI_SP : 0) || (e->irq.after_ack & MI_SP) ||
+            (e->sp.status & status_mask) != expected || (e->status_after & status_mask) != expected ||
+            e->sp.pc != imem_break_geometry.break_pc)
+            t->failed |= 16;
+        for (unsigned j = 0; j < 5; ++j)
+            t->rsp[n][j] = witness[n * 5 + j];
+        const uint32_t *s = t->rsp[n];
+        if (s[0] != dma || s[4] != dma ||
+            (dma && !imem_break_active(s[1], s[2], s[3])))
+            t->failed |= 32;
+    }
+    if ((t->final_mi & (MI_DP | MI_SP | MI_SI)) || (t->final_status & 0xfu) != 3 ||
+        (dma && (t->final_dram != imem_break_geometry.end || !accu_imem_break_payload())))
+        t->failed |= 64;
+    return true;
+
+timeout:
+    t->failed |= 1;
+    return false;
+}
+
+__attribute__((cold)) static void imem_break_case(struct accu_result *result)
+{
+    imem_break_count = 0;
+    memset(imem_break_trials, 0, sizeof imem_break_trials);
+    owned_si = owned_dp = owned_sp = owned_vi = owned_ai = dp_inflight = false;
+    if (!accu_overlap_si_claim(result, &imem_break_connected))
+        return;
+    owned_si = true;
+    accu_on_cleanup(restore_imem_break_overlap);
+    if (!accu_rdp_claim(result))
+        return;
+    owned_dp = true;
+    accu_on_cleanup(restore_imem_break_overlap);
+    if (!accu_overlap_sp_claim(result))
+        return;
+    owned_sp = true;
+    accu_on_cleanup(restore_imem_break_overlap);
+    uint32_t sr;
+    __asm__ volatile("mfc0 %0,$12" : "=r"(sr));
+    __asm__ volatile("mtc0 %0,$12; nop; nop; nop" :: "r"(sr & ~1u) : "memory");
+    if (!accu_imem_break_prepare(&imem_break_geometry)) {
+        accu_exact(result, 1, 0);
+        return;
+    }
+    configure_vi();
+    prepare_fill_commands(commands);
+    prepare_fill_commands(break_late_commands);
+    data_cache_hit_writeback_invalidate(draw, sizeof draw);
+    uint32_t failed = 0;
+    for (unsigned n = 0; n < OVERLAP_REPEATS; ++n) {
+        imem_break_count = n + 1;
+        for (unsigned arm = 0; arm < BREAK_ARMS; ++arm) {
+            struct imem_break_trial *t = &imem_break_trials[n][arm];
+            bool complete = imem_break_trial(t, arm);
+            failed |= t->failed << (arm * 8);
+            if (!complete)
+                goto done;
+        }
+    }
+done:
+    accu_exact(result, failed, 0);
+}
+
+__attribute__((cold)) static void emit_imem_break(struct text_chunk *chunk, overlap_text_line emit)
+{
+    for (unsigned n = 0; n < imem_break_count; ++n)
+        for (unsigned arm = 0; arm < BREAK_ARMS; ++arm) {
+            const struct imem_break_trial *t = &imem_break_trials[n][arm];
+            if (!t->beam && !t->failed)
+                continue;
+            emit(chunk, "ACCU64/1 IMEMBREAK %u %u %u %02x %x %06x %06x %u %03x %06x %02x %u %u %03x %04x %06x %02x %03x\n",
+                 SP_IMEM_BREAK_ID, n, arm, t->failed, imem_break_connected, imem_break_geometry.source, imem_break_geometry.end,
+                 t->beam, t->launch_dpc, t->launch_current, t->launch_mi, t->si_issue,
+                 t->late_end, t->final_status, t->final_mem, t->final_dram, t->final_mi, t->si_guard);
+            for (unsigned i = 0; i < BREAK_EVENTS; ++i) {
+                const struct imem_break_edge *e = &t->edge[i];
+                if (!e->irq.hi)
+                    continue;
+                emit(chunk, "ACCU64/1 IMEMBREAKEDGE %u %u %u %u %u %u %02x %02x %03x %06x"
+                            " %u %u %03x %03x %03x %06x %04x %06x\n",
+                     SP_IMEM_BREAK_ID, n, arm, i, e->irq.lo, e->irq.hi, e->irq.mi, e->irq.after_ack,
+                     e->dpc_status, e->dpc_current, e->sp.lo, e->sp.hi, e->sp.status, e->status_after,
+                     e->sp.pc, e->sp.dram_before, e->sp.mem, e->sp.dram_after);
+            }
+            for (unsigned i = 0; i < 2; ++i) {
+                const uint32_t *s = t->rsp[i];
+                emit(chunk, "ACCU64/1 IMEMBREAKRSP %u %u %u %u %u %06x %04x %06x %u\n",
+                     SP_IMEM_BREAK_ID, n, arm, i, s[0], s[1], s[2], s[3], s[4]);
+            }
+        }
+}
+
 void accu_overlap_emit(unsigned id, struct text_chunk *chunk, overlap_text_line emit)
 {
+    if (id == SP_IMEM_BREAK_ID) {
+        emit_imem_break(chunk, emit);
+        return;
+    }
     if (id == SP_IMEM_VIS_ID) {
         accu_rsp_imem_visibility_emit(chunk, emit);
         return;
@@ -1035,6 +1313,7 @@ const struct accu_test accu_overlap_tests[] = {
     {SP_IMEM_DPC_ID, "rdp.rsp-imem-overlay-admission", imem_dpc_case},
     {SP_IMEM_MAX_ID, "rsp.imem-maximal-next-fetch", accu_rsp_max_imem},
     {SP_IMEM_VIS_ID, "rsp.imem-row-operand-visibility", accu_rsp_imem_visibility},
+    {SP_IMEM_BREAK_ID, "rsp.imem-dma-break-dp-overlap", imem_break_case},
     {SI_SP_DP_ID, "si.sp-dma-with-prior-dp", overlap_case},
     {SI_SP_AI_ID, "si.sp-dma-with-ai-fifo", audio_case},
     {SI_AI_DP_ID, "si.audio-prior-dp-order", audio_order_case},

@@ -2445,13 +2445,92 @@ static unsigned max_imem_count;
 static uint32_t max_imem_base;
 static uint32_t *max_imem_source;
 
-static void max_imem_restore(void)
+void accu_wrapping_imem_restore(void)
 {
     restore_rsp();
     if (!(sp_registers[STATUS] & SP_DMA_FLAGS)) {
         free(max_imem_source);
         max_imem_source = NULL;
     }
+}
+
+static uint32_t *acquire_max_imem_source(void)
+{
+    if (!max_imem_source)
+        max_imem_source = memalign(16, MAX_IMEM_SPAN);
+    return max_imem_source;
+}
+
+static bool save_wrapping_imem(const unsigned *regs, unsigned count, unsigned words,
+                               unsigned dmem, unsigned dmem_words)
+{
+    save_dma_addresses();
+    save_data(sp_dmem + dmem / 4, dmem_words);
+    for (unsigned i = 0; i < PROGRESS_WIDTH / 4; ++i)
+        saved_dma_bank[i] = sp_imem[i];
+    restore.dma_bank = sp_imem;
+    return save_registers(regs, count, words);
+}
+
+static void stage_wrapping_imem(const uint32_t *code, unsigned words, unsigned local_word,
+                                unsigned patch_word, uint32_t replacement)
+{
+    unsigned entry = (PROGRAM_OFFSET / 4 - local_word) & 1023u;
+    for (unsigned row = 0; row < MAX_IMEM_ROWS; ++row) {
+        uint32_t *payload = max_imem_source + row * PROGRESS_STRIDE / 4;
+        for (unsigned word = 0; word < PROGRESS_WIDTH / 4; ++word) {
+            unsigned tag = row * (PROGRESS_WIDTH / 4) + word;
+            /* ORI to r0 is inert if an incorrect model fetches the filler. */
+            payload[word] = 0x34000000u | ((tag & 0x1f0000u) << 5) | (tag & 0xffffu);
+        }
+        memcpy(payload + entry, code, words * 4);
+        if (patch_word < words)
+            payload[entry + patch_word] = replacement;
+        if (row + 1 < MAX_IMEM_ROWS)
+            memset(payload + PROGRESS_WIDTH / 4, 0xa5, PROGRESS_SKIP);
+    }
+    data_cache_hit_writeback(max_imem_source, MAX_IMEM_SPAN);
+}
+
+extern const uint32_t accu_imem_break_begin[], accu_imem_break_end[];
+
+__attribute__((cold)) bool accu_imem_break_prepare(struct imem_break_geometry *g)
+{
+    const unsigned words = accu_imem_break_end - accu_imem_break_begin;
+    const unsigned regs[] = {8, 9, 10};
+    if (!acquire_max_imem_source() || !save_wrapping_imem(regs, 3, words, 0, 10))
+        return false;
+    save_data(sp_dmem + 0x100 / 4, 2);
+    static const uint32_t clear[] = {SP_WSTATUS_CLEAR_SIG0, SP_WSTATUS_CLEAR_SIG1, SP_WSTATUS_CLEAR_SIG2};
+    for (unsigned i = 0; i < 3; ++i)
+        restore.restore_signals |= clear[i] << !!(restore.state.status & (SP_STATUS_SIG0 << i));
+    g->source = (uintptr_t)max_imem_source & 0x007fffffu;
+    g->end = g->source + MAX_IMEM_SPAN;
+    g->break_pc = PROGRAM_OFFSET + (words - 2) * 4;
+    write_program(accu_imem_break_begin, words);
+    stage_wrapping_imem(accu_imem_break_begin, words, 0, words, 0);
+    return true;
+}
+
+void accu_imem_break_reset(const struct imem_break_geometry *g, bool dma)
+{
+    sp_dmem[0x100 / 4] = g->source;
+    sp_dmem[0x104 / 4] = dma ? UINT32_MAX : 0;
+    for (unsigned i = 0; i < 10; ++i)
+        sp_dmem[i] = 0;
+    *sp_pc = PROGRAM_OFFSET;
+    sync_access();
+}
+
+bool accu_imem_break_payload(void)
+{
+    if (sp_registers[MEM_ADDR] != 0x1000 || sp_registers[READ_LEN] != 0xff800ff8)
+        return false;
+    const uint32_t *last = max_imem_source + (MAX_IMEM_ROWS - 1) * PROGRESS_STRIDE / 4;
+    for (unsigned i = 0; i < PROGRESS_WIDTH / 4; ++i)
+        if (sp_imem[i] != last[i])
+            return false;
+    return true;
 }
 
 static int max_imem_bytes(uint32_t base, uint32_t cursor)
@@ -2525,13 +2604,11 @@ __attribute__((cold)) void accu_rsp_max_imem(struct accu_result *result)
     max_imem_count = 0;
     if (!claim_rsp(result, &restore.state))
         return;
-    if (!max_imem_source)
-        max_imem_source = memalign(16, MAX_IMEM_SPAN);
-    if (!max_imem_source) {
+    if (!acquire_max_imem_source()) {
         accu_skip(result, 2);
         return;
     }
-    accu_on_cleanup(max_imem_restore);
+    accu_on_cleanup(accu_wrapping_imem_restore);
     const uint32_t base = max_imem_base = (uintptr_t)max_imem_source & 0x007fffffu;
     const unsigned regs[] = {7, 8, 9};
     const uint32_t code[] = {
@@ -2541,31 +2618,14 @@ __attribute__((cold)) void accu_rsp_max_imem(struct accu_result *result)
         ACTIVE_ORI(7, 0, MAX_IMEM_RESIDENT), ACTIVE_SW(7, 0, OBSERVATION_OFFSET), 13,
     };
     _Static_assert(PROGRESS_WIDTH == 4096 && PROGRESS_SKIP == 4088, "Maximal descriptor geometry");
-    save_dma_addresses();
-    save_data(sp_dmem + OBSERVATION_OFFSET / 4, 2);
-    for (unsigned i = 0; i < PROGRESS_WIDTH / 4; ++i)
-        saved_dma_bank[i] = sp_imem[i];
-    restore.dma_bank = sp_imem;
-    if (!save_registers(regs, sizeof regs / sizeof *regs, sizeof code / sizeof *code)) {
+    if (!save_wrapping_imem(regs, sizeof regs / sizeof *regs, sizeof code / sizeof *code,
+                            OBSERVATION_OFFSET, 2)) {
         accu_exact(result, 1, 0);
         return;
     }
-    for (unsigned row = 0; row < MAX_IMEM_ROWS; ++row) {
-        uint32_t *payload = max_imem_source + row * PROGRESS_STRIDE / 4;
-        for (unsigned word = 0; word < PROGRESS_WIDTH / 4; ++word) {
-            unsigned tag = row * (PROGRESS_WIDTH / 4) + word;
-            /* ORI to r0 is inert if an incorrect model fetches the filler. */
-            payload[word] = 0x34000000u | ((tag & 0x1f0000u) << 5) | (tag & 0xffffu);
-        }
-        /* Both copies finish safely even if an eager model replaces the next
-         * instruction before fetching it. Only that instruction changes. */
-        const unsigned entry = ((PROGRAM_OFFSET / 4) - LOCAL_WORD) & 1023u;
-        memcpy(payload + entry, code, sizeof code);
-        payload[entry + NEXT] = ACTIVE_ORI(7, 0, MAX_IMEM_REPLACEMENT);
-        if (row + 1 < MAX_IMEM_ROWS)
-            memset(payload + PROGRESS_WIDTH / 4, 0xa5, PROGRESS_SKIP);
-    }
-    data_cache_hit_writeback(max_imem_source, MAX_IMEM_SPAN);
+    /* The two copies differ only at the instruction immediately after RD_LEN. */
+    stage_wrapping_imem(code, sizeof code / sizeof *code, LOCAL_WORD, NEXT,
+                       ACTIVE_ORI(7, 0, MAX_IMEM_REPLACEMENT));
     unsigned failed = 0;
     for (unsigned n = 0; n < OVERLAP_REPEATS; ++n) {
         struct max_imem_run *r = &max_imem_runs[n];
