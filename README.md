@@ -1,5 +1,7 @@
 # Accu64
 
+[Download the latest Accu64 ROM (ZIP)](https://nightly.link/rcombs/Accu64/workflows/build-rom/main/accu64-rom.zip)
+
 Accu64 is a standalone Nintendo 64 accuracy cartridge. It runs its entire suite
 at boot with no controller input, save file, commercial ROM, or game assets.
 The test programs are original C and assembly. The cartridge uses the open
