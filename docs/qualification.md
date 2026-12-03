@@ -1,5 +1,61 @@
 # Console qualification
 
+## Queued write during a maximal IMEM read
+
+Test 393 was built from revision `b112b0b` with the pinned SDK.
+ROM SHA-256
+`3d6e9017416316981308e3fa0033eb72a8a2449957f38ea2e86138c723cd1f51`.
+The NTSC N64 with Expansion Pak and EverDrive-64 X7 booted the
+volatile USB upload after 5.030 seconds powered off
+with four neutral controllers. The 592-row batch and targeted
+`RUN 393` passed. There were 218 exact matches, 141 timings in range,
+231 observations and one expected breakpoint. The known X7 boot
+difference at 139 was the sole exception. The three refreshed
+optical packets matched USB generations 1, 1 and 2.
+[Standalone schedule](rsp.md#queued-write-during-a-maximal-imem-read)
+
+The RSP reported FULL after offering the 2,048-byte write.
+The CPU saw BUSY+FULL at all three primary row checkpoints and
+read the original destination sentinel during the active transfer.
+The write consumed the final IMEM row data, and DPC CURRENT stayed
+constant. MI.SP was clear through both DMAs and the drained hold.
+BREAK halted in both arms and asserted raw MI.SP only with
+INTR_BREAK enabled. CPU ACK cleared it.
+
+The promotion bounds use the last sampled BUSY+FULL and the first
+BUSY successor bracket. The drain bounds use the last sampled BUSY
+and first terminal sample. An IRQ-disabled BREAK is timed by BROKE.
+
+| N64 arm | Promotion (Count) | Drain (Count) | Request to BREAK witness (Count) |
+| --- | ---: | ---: | ---: |
+| INTR_BREAK clear | 129,054–129,505 | 129,346–129,778 | 0–223 |
+| INTR_BREAK enabled | 129,036–129,408 | 129,348–129,682 | 15–163 |
+
+The active payload progressed at 8.47–8.58 bytes/Count between
+the first two queued-row samples. The earlier calibration ROM
+`9987bede23caaf6a4b00893decc3ef12b3eeadd9e0dae7d2da4886dbd152b367` also passed the batch and
+targeted rerun. A CPU SP-DMEM read in the pre-drain polling path
+had obscured active samples in earlier pilots. The qualified CPU
+poller samples registers and reads DMEM after the terminal witness.
+
+On the same ROM, sealed ares v15 reported FULL and copied and
+acknowledged correctly. Its early BUSY+FULL bracket was at row 8 in
+all six trials. The exact-ROM console captures saw row 6 within the
+qualified rows 4–6. Ares promotion
+at 129,031–129,285 Count overlapped the physical bounds and its
+active rate was 8.49–8.57 bytes/Count. Sealed Mupen v23 never exposed
+a queued or active successor bracket. Both cursors were terminal by
+10,257 Count, the upper bound of the first recorded sample in its
+slowest repeat. The guest's fallback observation after that point
+supplied no drain timing. Mupen still matched the final data and
+the separate BREAK/ACK control. Ares used sealed machine objects
+with the extended host packet reader.
+
+USB wire SHA-256 `bc6ba521ee07da51932172600d445b4c9227f5da5999a4eb5de2051a3da3514d`.
+USB text SHA-256 `1055c4a33a9075848222bd1709357cd5b8741496134c336fcd143eafdd68fb36`.
+ares RAM packet SHA-256 `da8be4dd21ca8170ab43e4143a70b3a53c9c349424e38d4491bed3e0de7814ce`.
+Mupen RAM packet SHA-256 `9b974226edafe84f2166c5516773f43e2b80d0e641dd78d13e0e1f0eece70d5b`.
+
 ## RSP completion timing with DMEM FC0 scratch data
 
 Test 392 was built from revision `a2a8721` with the pinned SDK.
