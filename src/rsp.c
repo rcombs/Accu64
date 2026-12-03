@@ -1,6 +1,7 @@
 #include "accu64.h"
 #include "rsp_active_mem.h"
 #include "rsp_cache.h"
+#include "rsp_irq.h"
 #include "rsp_progress.h"
 
 #include <libdragon.h>
@@ -26,7 +27,7 @@ enum {
     SAVED_REGISTER_OFFSET = 0x748,
     PROGRAM_OFFSET = 0x520,
     OBSERVATION_OFFSET = 0x700,
-    PROGRAM_WORDS = 16,
+    PROGRAM_WORDS = 22,
     DATA_WORDS = 17,
     REGISTER_COUNT = 7,
     WITNESS_HEADER = 8,
@@ -68,6 +69,7 @@ struct rsp_restore {
     volatile uint32_t *dma_bank;
     uint32_t dma_register[REGISTER_COUNT];
     uint32_t vi_control;
+    uint32_t restore_signals;
     bool have_vi_control;
 };
 
@@ -99,17 +101,18 @@ static int claim_rsp(struct accu_result *result, struct rsp_state *state)
     restore.have_witness = false;
     restore.dma_bank = NULL;
     restore.have_vi_control = false;
+    restore.restore_signals = 0;
     accu_on_cleanup(restore_rsp);
     *mi_mask = 1u; /* Clear the SP mask while preserving the other interrupt masks. */
     return 1;
 }
 
-static void release_rsp(const struct rsp_state *state)
+static void release_rsp(const struct rsp_state *state, uint32_t signals)
 {
     uint32_t control = SP_STOP | SP_CLEAR_BROKE | SP_ACK_IRQ;
     control |= state->status & SP_STEP ? SP_SET_STEP : SP_CLEAR_STEP;
     control |= state->status & SP_INTR_ON_BREAK ? SP_SET_BREAK_IRQ : SP_CLEAR_BREAK_IRQ;
-    sp_registers[STATUS] = control;
+    sp_registers[STATUS] = control | signals;
     *sp_pc = state->pc;
     *mi_mask = state->mi_sp_enabled ? 2u : 1u;
 }
@@ -368,7 +371,7 @@ static void restore_rsp(void)
             sp_registers[DRAM_ADDR] = restore.dram_addr;
         }
     }
-    release_rsp(&restore.state);
+    release_rsp(&restore.state, restore.restore_signals);
     if (restore.have_vi_control)
         *vi_control = restore.vi_control;
 }
@@ -1225,6 +1228,150 @@ static void active_imem(struct accu_result *result, unsigned arm)
         accu_observe(result, (trace->busy << 16) | (trace->qualifying << 8) | trace->matching);
 }
 
+static struct rsp_irq_trace irq_traces[3];
+static bool irq_ready[3];
+
+const struct rsp_irq_trace *accu_rsp_irq_trace(unsigned id)
+{
+    if (id < RSP_IRQ_FAST || id > RSP_IRQ_SINGLE)
+        return NULL;
+    unsigned arm = id - RSP_IRQ_FAST;
+    return irq_ready[arm] ? &irq_traces[arm] : NULL;
+}
+
+static bool wait_for_status_bit(uint32_t bit)
+{
+    for (unsigned n = 0; n < WAIT_POLLS; ++n)
+        if (sp_registers[STATUS] & bit)
+            return true;
+    return false;
+}
+
+static void capture_irq(struct rsp_irq_sample *sample, uint32_t start)
+{
+    uint32_t before = progress_count() - start;
+    uint32_t mi = *mi_irq;
+    uint32_t status = sp_registers[STATUS];
+    *sample = (struct rsp_irq_sample){before, progress_count() - start, mi, status};
+}
+
+static void rsp_dma_irq(struct accu_result *result, unsigned arm, unsigned delay, bool second_irq)
+{
+    enum {
+        WIDTH = 1024, ROWS = 64, SKIP = 4088, STRIDE = WIDTH + SKIP,
+        SPAN = (ROWS - 1) * STRIDE + WIDTH,
+        SIGNALS = SP_STATUS_SIG1 | SP_STATUS_SIG2,
+    };
+    _Static_assert(SPAN <= sizeof progress_source && 4096 % WIDTH == 0 &&
+                   (ROWS * WIDTH) % 4096 == 0, "DMA layout");
+    struct rsp_irq_trace *trace = &irq_traces[arm];
+    irq_ready[arm] = false;
+    if (!claim_rsp(result, &restore.state))
+        return;
+
+    uint32_t *const ram = progress_source;
+    const uint32_t dram = (uintptr_t)ram & 0x007fffffu;
+    const uint32_t descriptor = (SKIP << 20) | ((ROWS - 1) << 12) | (WIDTH - 1);
+    const unsigned registers[] = {8, 9};
+    const uint32_t code[] = {
+        ACTIVE_MTC0(0, MEM_ADDR),
+        0x3c080000u | (dram >> 16), ACTIVE_ORI(8, 8, dram & 0xffffu), ACTIVE_MTC0(8, DRAM_ADDR),
+        0x3c080000u | (descriptor >> 16), ACTIVE_ORI(8, 8, descriptor & 0xffffu),
+        ACTIVE_MTC0(8, READ_LEN),
+        ACTIVE_ORI(8, 0, SP_WSTATUS_SET_SIG2 | SP_SET_IRQ), ACTIVE_MTC0(8, STATUS),
+        ACTIVE_ORI(9, 0, 0x4000),                     /* Bound the wait even if the CPU cannot run. */
+        ACTIVE_MFC0(8, STATUS),                         /* Wait for CPU to clear SIG0 after ACK. */
+        0x31080000u | SP_STATUS_SIG0,                   /* ANDI r8, r8, SIG0 */
+        0x11000006u, 0x2529ffffu,                      /* BEQ r8, zero, second phase; ADDIU r9,-1 */
+        0x1520fffbu, 0,                                 /* BNE r9, zero, back to MFC0. */
+        ACTIVE_ORI(8, 0, SP_STOP), ACTIVE_MTC0(8, STATUS), 0,
+        ACTIVE_ORI(8, 0, SP_WSTATUS_SET_SIG1 | SP_STOP | (second_irq ? SP_SET_IRQ : 0)),
+        ACTIVE_MTC0(8, STATUS),
+        0,
+    };
+    const unsigned words = sizeof code / sizeof *code;
+    save_dma_addresses();
+    for (unsigned i = 0; i < 4096 / 4; ++i)
+        saved_dma_bank[i] = sp_dmem[i];
+    restore.dma_bank = sp_dmem;
+    const unsigned register_count = sizeof registers / sizeof *registers;
+    if (!save_registers(registers, register_count, words)) {
+        accu_exact(result, 1, 0);
+        return;
+    }
+    for (unsigned i = 0; i < register_count; ++i)
+        restore.dma_register[i] = sp_dmem[SAVED_REGISTER_OFFSET / 4 + i];
+    for (unsigned row = 0; row < ROWS; ++row)
+        for (unsigned i = 0; i < WIDTH / 4; ++i)
+            ram[row * STRIDE / 4 + i] = stride_tag(row * WIDTH / 4 + i);
+    data_cache_hit_writeback(ram, SPAN);
+    write_program(code, words);
+    *sp_pc = PROGRAM_OFFSET;
+
+    uint32_t sr;
+    __asm__ volatile("mfc0 %0,$12" : "=r"(sr));
+    __asm__ volatile("mtc0 %0,$12; nop; nop; nop" :: "r"(sr & ~1u) : "memory");
+    restore.vi_control = *vi_control;
+    restore.have_vi_control = true;
+    *vi_control = 0;
+    static const uint32_t clear[] = {SP_WSTATUS_CLEAR_SIG0, SP_WSTATUS_CLEAR_SIG1, SP_WSTATUS_CLEAR_SIG2};
+    for (unsigned i = 0; i < sizeof clear / sizeof *clear; ++i)
+        restore.restore_signals |= clear[i] << (bool)(restore.state.status & (SP_STATUS_SIG0 << i));
+    sync_access();
+    uint32_t start = progress_count();
+    sp_registers[STATUS] = SP_RELEASE | SP_CLEAR_BROKE | SP_ACK_IRQ | SP_CLEAR_STEP | SP_CLEAR_BREAK_IRQ |
+                           SP_WSTATUS_SET_SIG0 | SP_WSTATUS_CLEAR_SIG1 | SP_WSTATUS_CLEAR_SIG2;
+    sync_access();
+
+    bool first_seen = wait_for_status_bit(SP_STATUS_SIG2);
+    uint32_t seen = progress_count();
+    trace->first_seen = seen - start;
+    trace->ack_delay = delay;
+    for (unsigned n = 0; n < WAIT_POLLS && progress_count() - seen < delay; ++n) {}
+    capture_irq(&trace->samples[RSP_IRQ_FIRST], start);
+    sp_registers[STATUS] = SP_ACK_IRQ;
+    sync_access();
+    capture_irq(&trace->samples[RSP_IRQ_FIRST_ACK], start);
+    sp_registers[STATUS] = SP_WSTATUS_CLEAR_SIG0;
+    sync_access();
+
+    bool halted = wait_for_status_bit(SP_HALT);
+    capture_irq(&trace->samples[RSP_IRQ_SECOND], start);
+    sp_registers[STATUS] = SP_ACK_IRQ;
+    sync_access();
+    capture_irq(&trace->samples[RSP_IRQ_SECOND_ACK], start);
+    bool drained = wait_for_dma();
+    capture_irq(&trace->samples[RSP_IRQ_DRAINED], start);
+    irq_ready[arm] = true;
+
+    const struct rsp_irq_sample *s = trace->samples;
+    uint32_t failed = 0;
+    failed |= (uint32_t)(!first_seen || s[RSP_IRQ_FIRST].count_before - trace->first_seen < delay) << 1;
+    failed |= (uint32_t)(!(s[RSP_IRQ_FIRST].mi & 1u)) << 2;
+    failed |= (s[RSP_IRQ_FIRST_ACK].mi & 1u) << 3;
+    failed |= (uint32_t)((bool)(s[RSP_IRQ_SECOND].mi & 1u) != second_irq) << 4;
+    failed |= (s[RSP_IRQ_SECOND_ACK].mi & 1u) << 5;
+    for (unsigned i = RSP_IRQ_FIRST; i <= RSP_IRQ_SECOND_ACK; ++i) {
+        bool second = i >= RSP_IRQ_SECOND;
+        failed |= (uint32_t)((s[i].status & SIGNALS) != (second ? SIGNALS : SP_STATUS_SIG2)) << 6;
+        failed |= (uint32_t)((s[i].status & (SP_HALT | SP_BROKE)) != (second ? SP_HALT : 0)) << 7;
+        failed |= (uint32_t)((s[i].status & SP_DMA_FLAGS) != SP_STATUS_DMA_BUSY) << 8;
+    }
+    failed |= (uint32_t)(!halted || !drained || (s[RSP_IRQ_DRAINED].mi & 1u) ||
+                         (s[RSP_IRQ_DRAINED].status & (SP_HALT | SP_BROKE | SP_DMA_FLAGS)) != SP_HALT) << 9;
+    if (drained) {
+        failed |= (uint32_t)(sp_registers[MEM_ADDR] != 0 || sp_registers[DRAM_ADDR] != dram + SPAN ||
+                             sp_registers[READ_LEN] != ((SKIP << 20) | 0xff8u)) << 10;
+        for (unsigned i = 0; i < 4096 / 4; ++i)
+            failed |= (uint32_t)(sp_dmem[i] != stride_tag((ROWS - 4096 / WIDTH) * (WIDTH / 4) + i)) << 11;
+    }
+    accu_exact(result, failed, 0);
+}
+
+static void rsp_irq_fast(struct accu_result *r) { rsp_dma_irq(r, 0, 0, true); }
+static void rsp_irq_delayed(struct accu_result *r) { rsp_dma_irq(r, 1, 512, true); }
+static void rsp_irq_single(struct accu_result *r) { rsp_dma_irq(r, 2, 512, false); }
+
 #undef ACTIVE_MFC0
 #undef ACTIVE_MTC0
 #undef ACTIVE_ORI
@@ -1422,5 +1569,8 @@ const struct accu_test accu_rsp_tests[] = {
     {RSP_CACHE_WRITEBACK_TAG, "cpu.dcache.hit-writeback-tag", cache_writeback_tag},
     {RSP_CACHE_WRITEBACK_CONFLICT, "cpu.dcache.hit-writeback-conflict", cache_writeback_conflict},
     {RSP_CACHE_DIRTY_CONFLICT, "cpu.dcache.dirty-conflict", cache_dirty_conflict},
+    {RSP_IRQ_FAST, "rsp.irq.dma-reassert", rsp_irq_fast},
+    {RSP_IRQ_DELAYED, "rsp.irq.dma-reassert-delay", rsp_irq_delayed},
+    {RSP_IRQ_SINGLE, "rsp.irq.dma-single", rsp_irq_single},
     {0},
 };

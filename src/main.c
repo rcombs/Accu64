@@ -3,6 +3,7 @@
 #include "report.h"
 #include "rsp_active_mem.h"
 #include "rsp_cache.h"
+#include "rsp_irq.h"
 #include "rsp_progress.h"
 
 #include <assert.h>
@@ -253,6 +254,16 @@ static void publish(void)
                 if (s->busy_before == 1 && s->busy_after == 1)
                     text_line(&chunk, "ACCU64/1 SPACTROW %u %u %06" PRIx32 " %04" PRIx32 " %06" PRIx32 "\n",
                               id, j, s->dram_before, s->mem, s->dram_after);
+            }
+        }
+        const struct rsp_irq_trace *irq = accu_rsp_irq_trace(id);
+        if (irq) {
+            text_line(&chunk, "ACCU64/1 SPIRQ %u %" PRIu32 " %" PRIu32 "\n",
+                      id, irq->first_seen, irq->ack_delay);
+            for (unsigned j = 0; j < RSP_IRQ_SAMPLES; ++j) {
+                const struct rsp_irq_sample *s = &irq->samples[j];
+                text_line(&chunk, "ACCU64/1 SPIRQROW %u %u %" PRIu32 " %" PRIu32 " %08" PRIx32 " %08" PRIx32 "\n",
+                          id, j, s->count_before, s->count_after, s->mi, s->status);
             }
         }
         const struct rsp_progress_trace *trace = accu_rsp_progress_trace(rows[i].test->id);
