@@ -1646,6 +1646,10 @@ __attribute__((cold)) static void emit_dma_serial(struct text_chunk *chunk, over
 
 void accu_overlap_emit(unsigned id, struct text_chunk *chunk, overlap_text_line emit)
 {
+    if (id == SP_IMEM_RETIRE_ID) {
+        accu_rsp_imem_retire_emit(chunk, emit);
+        return;
+    }
     if (id == SP_IMEM_SLOT_ID) {
         accu_rsp_imem_slot_emit(chunk, emit);
         return;
@@ -1771,6 +1775,7 @@ const struct accu_test accu_overlap_tests[] = {
     {SP_DMA_PAIR_TIMING_ID, "rdp.seq-dma.start-to-nop", dma_pair_start_to_nop},
     {SP_IMEM_CURSOR_ID, "rsp.imem-wr-len-offer-cursor", accu_rsp_imem_cursor},
     {SP_IMEM_SLOT_ID, "rsp.imem-same-slot-producer", accu_rsp_imem_slot},
+    {SP_IMEM_RETIRE_ID, "rsp.imem-retirement-under-dma", accu_rsp_imem_retire},
     {SI_SP_DP_ID, "si.sp-dma-with-prior-dp", overlap_case},
     {SI_SP_AI_ID, "si.sp-dma-with-ai-fifo", audio_case},
     {SI_AI_DP_ID, "si.audio-prior-dp-order", audio_order_case},
