@@ -12,7 +12,7 @@ static volatile const uint32_t *const mi_pending = (void *)0xa4300008u;
 static volatile uint32_t *const mi_mask = (void *)0xa430000cu;
 static _Alignas(16) uint32_t scratch[COPY_BYTES / sizeof(uint32_t)];
 static uint32_t saved_dram, saved_cart;
-static bool saved_mask;
+static bool saved_mask, saved_irq;
 
 static bool wait_idle(void)
 {
@@ -27,7 +27,10 @@ static void restore_pi(void)
     /* Do not expose a late interrupt or rewrite the cursor on a wedged PI. */
     if (!wait_idle())
         return;
-    pi[PI_STATUS] = PI_ACK;
+    /* A completion inherited from the launcher or SDK belongs to the caller.
+     * Our DMA can share that pending latch without acknowledging it. */
+    if (!saved_irq)
+        pi[PI_STATUS] = PI_ACK;
     pi[PI_DRAM_ADDR] = saved_dram;
     pi[PI_CART_ADDR] = saved_cart;
     *mi_mask = saved_mask ? MI_MASK_SET_PI : MI_MASK_CLEAR_PI;
@@ -35,14 +38,22 @@ static void restore_pi(void)
 
 static void dram_addr_while_busy(struct accu_result *result)
 {
-    if ((pi[PI_STATUS] & (DMA_BUSY | IO_BUSY | PI_ERROR | PI_INTERRUPT)) ||
-        (*mi_pending & MI_PI)) {
+    /* Keep SDK interrupt handlers from using PI between the entry check and
+     * cleanup. The guarded runner restores CPU Status even on an early skip. */
+    uint32_t sr;
+    __asm__ volatile("mfc0 %0,$12" : "=r"(sr));
+    __asm__ volatile("mtc0 %0,$12; nop; nop; nop" :: "r"(sr & ~1u) : "memory");
+    /* The UI/USB poll has returned, but its last hardware transfer may still
+     * be finishing. Drain it before saving the cursors or claiming PI. */
+    if (!wait_idle() || (pi[PI_STATUS] & PI_ERROR)) {
         accu_skip(result, 1);
         return;
     }
+    uint32_t status = pi[PI_STATUS];
     saved_dram = pi[PI_DRAM_ADDR];
     saved_cart = pi[PI_CART_ADDR];
     saved_mask = (*mi_mask & MI_PI) != 0;
+    saved_irq = (status & PI_INTERRUPT) || (*mi_pending & MI_PI);
     accu_on_cleanup(restore_pi);
     *mi_mask = MI_MASK_CLEAR_PI;
 
@@ -61,7 +72,7 @@ static void dram_addr_while_busy(struct accu_result *result)
     pi[PI_WR_LEN] = COPY_BYTES - 1;
     bool busy = false;
     uint32_t failed = 0;
-    uint32_t status = pi[PI_STATUS];
+    status = pi[PI_STATUS];
     for (unsigned i = 0; i < POLL_LIMIT && (status & DMA_BUSY); ++i) {
         uint32_t addr = pi[PI_DRAM_ADDR];
         status = pi[PI_STATUS];
