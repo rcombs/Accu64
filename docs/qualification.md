@@ -1,5 +1,65 @@
 # Console qualification
 
+## Successive RSP BREAKs and late DP during an IMEM DMA schedule
+
+Test 389 was built from revision `f83e5c6` with the pinned SDK.
+ROM SHA-256
+`2a1d67c04d31ad167b8f0fc155ef10ac23739f6aebb8167e03474016d61fb682`.
+The NTSC N64 with Expansion Pak and EverDrive-64 X7 booted the
+volatile USB upload after 5.022 seconds powered off.
+Four neutral controllers were present. The 588-row cold batch and
+targeted `RUN 389` passed. The batch had 214 exact matches, 141
+timings in range, 231 observations and one expected breakpoint.
+The known X7 display format difference at 139 was the sole exception.
+All three optical packets matched USB generations 1, 1 and 2.
+[Standalone schedule](rsp.md#successive-break-notifications-during-imem-dma-with-prior-and-later-dp)
+
+Both active arms latched two distinct MI.SP assertions with SIG1/SIG2
+clear and INTR_BREAK set. The CPU acknowledged each and observed that
+HALT and BROKE stayed set. The RSP witnessed BUSY and matching source
+and local cursor progress before each BREAK. The later END was offered
+before the second BREAK, and the later raw MI.DP came with DMA drained.
+The idle control set SIG2, then produced a second HALT/BROKE observation
+with INTR_BREAK clear and MI.SP quiet. Both DP and terminal DMA controls
+passed. The first launch pilot showed that an immediate maximal DMA
+could defer even the prior list until drain. The qualified schedule
+gives that prior list a short pre-DMA overlap with the running RSP.
+
+The following CP0 Count ranges combine three trials per arm from
+each of the cold batch and targeted run. Time zero is RSP launch.
+The second BREAK in the idle control uses a HALT/BROKE bracket.
+
+| Arm | Prior MI.DP | MI.SI | BREAK 1 | BREAK 2 | Later MI.DP |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Idle DMA | — | 60,101–60,170 | 62,661–63,544 | 62,988–63,968 | 65,753–66,700 |
+| Drain prior graphics | — | 60,111–60,167 | 63,671–63,760 | 64,164–64,252 | 139,407–139,485 |
+| Prior graphics outstanding | 2,679–2,732 | 60,102–60,154 | 63,556–63,664 | 64,061–64,160 | 139,369–139,484 |
+
+In the outstanding arm, the source brackets at MI.SI covered
+405,440–406,144 delivered payload bytes of 1,048,576.
+The guest scores the event and cursor relations and retains the Count
+ranges as observations.
+
+On the exact ROM, sealed ares v15 matched the prior-DP, SI and
+two BREAK witnesses. The outstanding arm gave later MI.DP at
+66,351–66,389 Count (-73,133 to -72,980 against
+the N64 envelope). It raised that later DP while IMEM DMA was busy in
+both active arms. Sealed Mupen v23 reached SI with the DMA drained
+and exposed the later DP pending at the second BREAK. Both references
+used the same original microcode and private payload as the console.
+The ares run used sealed machine objects with the extended packet
+reader.
+
+The r29 six-VI game receipt is context for the fixture. It records
+different initial graphics and SP task states in the reference arms.
+The device schedule and Count ranges above come from the original
+Accu64 workload.
+
+USB wire SHA-256 `a6af5be02ba24ea00ad7745555f9f9f729522a4c3e361d2193b1040929888769`.
+USB text SHA-256 `913a45a41a3e03438dbf16f66efeae08fd024033f14e5b7ef2116146c67412be`.
+ares RAM packet SHA-256 `bd3d00a1cbeddd09c7fe0861a54d1f0c8803be8844438c7585e4ec34ba27a810`.
+Mupen RAM packet SHA-256 `795a013eaa6f1f77d2898e9519230007aa8952552866418fb1b73c26c9db0e9a`.
+
 ## Canonical RSP DRAM cursor during active IMEM DMA
 
 Tests 282–284 were built from revision `b61985b` with the pinned SDK.
