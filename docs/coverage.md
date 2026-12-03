@@ -21,6 +21,7 @@ until it has been run under those conditions.
 | 277–278 | [Long SP DMA visibility](rsp.md#progressive-long-reads) | RSP-issued 64-row strided reads into DMEM and IMEM, with CPU Count brackets for both cursors, an early RSP DMEM marker and full final-bank verification |
 | 279–281 | [CPU-to-RSP cache publication](rsp.md#cpu-to-rsp-cache-publication) | KSEG1/KSEG0/KSEG1 brackets and RSP DMA payload checks around D-cache writeback, with uncached-store and neighboring-line controls |
 | 282–284 | [RSP-side MEM_ADDR during IMEM DMA](rsp.md#rsp-side-mem_addr-during-imem-dma) | RSP-issued short, long, and boundary-crossing IMEM reads followed by RSP BUSY/DRAM/MEM/DRAM/BUSY brackets |
+| 285–288 | [IMEM DMA address alignment](rsp.md#imem-dma-address-alignment) | RSP-issued IMEM reads with independently varied source and destination low bits, exact payload and guards, and final cursors |
 | 300–304 | `dpc-start-gclk-n64-01` | Empty, NOP and FullSync controls, settled cursor/clock and MI.DP behavior |
 | 310–377 | `dpc-status-pairs-n64-01` | All 68 CPU and RSP clear/set combinations, repeated readback and unchanged cursor |
 | 400–411 | `ai-final-beat-physical-01` | Twelve descriptor controls at two rates, BUSY vs LEN, first and queued IRQs, drain |

@@ -289,3 +289,36 @@ and the N64 packet SHA-256 was
 Accu64 uses private source memory with the same offsets within the RDRAM
 pages and records the resulting absolute addresses.
 [Console qualification](qualification.md)
+
+## IMEM DMA address alignment
+
+The RSP runs from a separate part of IMEM, writes both address registers
+and starts a 16-byte read with `MTC0 SP_RD_LEN`. All four arms must copy
+the same four distinct words from an eight-byte-aligned private RDRAM
+address to `0x13f0–0x13ff` in IMEM and preserve eight guard bytes on
+either side. The test checks every word in this window independently of
+the two final cursors. It takes no in-flight samples.
+
+| ID | Programmed SP_MEM_ADDR | Programmed SP_DRAM_ADDR |
+| --- | --- | --- |
+| 285 | `0x13f0` | Aligned source |
+| 286 | `0x13f5` | Aligned source |
+| 287 | `0x13f0` | Aligned source + 4 |
+| 288 | `0x13f5` | Aligned source + 4 |
+
+The combined arm preserves the low bits of the game transfer programmed
+with IMEM `0x13f5` and RDRAM `0x336d9c`. The provisional cooperative
+Mupen path reported aligned cursors but copied to the raw local
+address, shifting an instruction by one word in the trace.
+
+| Failure bit | Meaning |
+| --- | --- |
+| 0 | Scalar-register save failed |
+| 1 | The RSP failed to break or the DMA failed to drain |
+| 2–5 | Copied word differed, in order |
+| 6–7 | Leading or trailing IMEM guard differed |
+| 8 | Final cursor differed from its aligned start plus 16 bytes |
+| 9 | Drained RD_LEN, terminal PC or pending SP interrupt differed |
+| 10 | Scalar-register restore failed |
+
+[Console qualification](qualification.md)
