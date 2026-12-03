@@ -41,6 +41,12 @@
     .ent \name
 \name:
     move    $t9,$ra
+    /* Warm both instruction lines of the Count window before data preparation.
+     * Their residency must not depend on which caller ran or where it linked. */
+    lui     $t3,%hi(5f)
+    addiu   $t3,$t3,%lo(5f)
+    cache   0x14,0($t3)          /* Fill I. */
+    cache   0x14,32($t3)
     jal     .Lprepare_access
      move   $t7,$a0
     move    $t0,$a3
