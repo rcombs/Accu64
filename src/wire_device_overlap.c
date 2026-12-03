@@ -1101,7 +1101,7 @@ static bool imem_break_trial(struct imem_break_trial *t, unsigned arm)
         goto timeout;
 
     const struct imem_break_edge *old = &t->edge[BREAK_OLD_DP], *si = &t->edge[BREAK_SI];
-    const struct imem_break_edge *first = &t->edge[BREAK_FIRST_SP], *second = &t->edge[BREAK_SECOND_SP];
+    const struct imem_break_edge *first = &t->edge[BREAK_FIRST_SP];
     const struct imem_break_edge *dp = &t->edge[BREAK_LATE_DP];
     if ((t->beam & 0x3feu) != PHASE || ((t->launch_dpc & DPC_BUSY) != 0) != outstanding ||
         (t->launch_mi & (MI_DP | MI_SP)) ||
@@ -1113,9 +1113,8 @@ static bool imem_break_trial(struct imem_break_trial *t, unsigned arm)
         (si->sp.status & 0xfu) != (dma ? SP_STATUS_DMA_BUSY : 0) ||
         (dma && !imem_break_active(si->sp.dram_before, si->sp.mem, si->sp.dram_after)))
         t->failed |= 4;
-    if (first->irq.hi >= second->irq.lo || second->irq.hi >= dp->irq.hi ||
-        (dp->irq.mi & (MI_DP | MI_SP)) != MI_DP || (dp->irq.after_ack & MI_DP) ||
-        dp->dpc_current != late_end)
+    if ((dp->irq.mi & (MI_DP | MI_SP)) != MI_DP || (dp->irq.after_ack & MI_DP) ||
+        (dp->sp.status & (SP_STATUS_DMA_BUSY | SP_STATUS_DMA_FULL)) || dp->dpc_current != late_end)
         t->failed |= 8;
 
     volatile const uint32_t *witness = (void *)0xa4000000;

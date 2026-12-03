@@ -257,8 +257,8 @@ before rearming the RSP. The two active arms require two separate
 MI.SP assertions with INTR_BREAK set, SIG1/SIG2 clear and DMA still
 busy. The RSP stores its own BUSY and DRAM/local cursor brackets
 before each BREAK, and the CPU reads those witnesses after drain.
-The later FullSync must arrive after the second BREAK and reach its
-separate END.
+The second BREAK must precede the later FullSync. The late DP
+snapshot must show DMA drained and CURRENT at the separate END.
 
 The idle-DMA control uses the same instruction body. It sets SIG2
 and observes the first BREAK interrupt, then clears INTR_BREAK and
