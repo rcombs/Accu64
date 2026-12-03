@@ -553,6 +553,19 @@ SP_STATUS, SP_DRAM_ADDR, SP_MEM_ADDR, SP_DRAM_ADDR again, SP_STATUS
 again, DPC CURRENT, raw MI and SP_PC. Counts use the timestamp before
 release. The active SP_PC is an informational sample.
 
+ID 394 emits `IMEMOFFER` with decimal ID, repeat and arm (0 early
+slot, 1 late slot). The remaining fields are hexadecimal. They give
+the failed-check bitmap, incoming RDRAM base, IMEM slot PC, expected
+DPC START, RSP BUSY and DRAM_ADDR before the call, DRAM_ADDR and
+BUSY after it, fetched operand, DPC END readback before the successor
+request, and RSP FULL before and after that request.
+
+`IMEMOFFEREND` gives decimal ID, repeat, arm and BREAK request Count,
+then hexadecimal settled DPC START, END, STATUS, raw MI before the
+request and after SP ACK, and the first and last successor words.
+`IMEMOFFEREDGE` uses the same fields as `IMEMQUEUEEDGE` at checkpoints
+0 queued, 1 drained and 2 raw MI.SP.
+
 ID 1025 emits `SPBRANCH` with decimal ID, case (0 BEQ untaken,
 1 BEQ taken, 2 BNE untaken, 3 BNE taken), repeat and arm (0 adjacent,
 1 separated, 2 independent). The remaining fields are the upper

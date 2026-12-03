@@ -336,6 +336,28 @@ drain is 126,000–134,000. The promotion bracket, from the last
 observed BUSY+FULL to the first busy successor sample, is at most
 1,400 Count for this polling schedule.
 
+### Fetch position and DPC offer before a queued write
+
+ID 394 uses the same maximal wrapping read and queued IMEM write
+as ID 393. The RSP waits for the incoming source cursor to pass
+offset `600` in row 0. Both arms then call a three-instruction
+slot with identical return code. The early slot at IMEM `080`
+has been copied and loads list A. The late slot at `F00` still
+contains its resident instruction and loads list B. Both inputs
+are synthetic pointers to separate NOP/FullSync lists in the
+same RDRAM source gap.
+
+The RSP records BUSY and the source cursor around the instruction
+fetch. It stores the fetched operand and the DPC END readback
+before submitting the successor and checks FIFO occupancy
+on either side of that request. The CPU records DPC CURRENT,
+SP cursors and raw MI at the queued and drained checkpoints.
+The chosen list must have drained and raised MI.DP by the
+drained checkpoint. The CPU then requests the sole BREAK.
+The raw MI.SP assertion and acknowledgement are checked while
+MI.DP remains independently pending. The successor must also
+copy the expected final-row words and preserve its guards.
+
 ## CPU-to-RSP cache publication
 
 IDs 279–281 prime two adjacent 16-byte D-cache lines with private data.
