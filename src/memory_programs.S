@@ -1,0 +1,218 @@
+#include "memory.h"
+    .set noreorder
+    .set noat
+
+    /* Leaf routines: no stack/data accesses in the timing bracket other than
+     * the tested accesses. Preparation is in assembly so the C caller cannot
+     * displace the carefully prepared lines before the first timed load.
+     * t0=data, t1=last read/store value, t6/t7=Count, a0=sample. */
+    .macro begin_sample name, fetch=0
+    .section .text.\name,"ax",@progbits
+    .p2align 5
+    .globl \name
+    .ent \name
+\name:
+    lw $t0,MEM_DATA($a0)
+    lw $t2,MEM_PREP($a0)
+    lw $t3,MEM_VICTIM($a0)
+    .if \fetch
+      /* Only the isolated fetch body is invalidated, never the timing head
+       * or tail. The discarded call has already warmed those paths. */
+      beqz $t2,4f
+       lui $t4,%hi(accu_memory_fetch_body)
+      addiu $t4,$t4,%lo(accu_memory_fetch_body)
+      ori $t5,$zero,32
+1:
+      cache 0x10,0($t4)
+      addiu $t5,$t5,-1
+      bnez $t5,1b
+       addiu $t4,$t4,32
+4:
+    .else
+      ori $t4,$zero,MEM_UNCACHED
+      beq $t2,$t4,4f
+       or $t4,$t0,$zero
+      ori $t5,$zero,64
+1:
+      cache 0x15,0($t4)  /* Hit Writeback Invalidate D: target starts absent. */
+      bnez $t2,2f
+       nop
+      lw $t1,0($t4)     /* HIT: target present and clean. */
+2:
+      sltiu $t8,$t2,MEM_CLEAN
+      bnez $t8,3f
+       nop
+      cache 0x15,0($t3)
+      lw $t1,0($t3)     /* CLEAN/DIRTY: same-index victim, target absent. */
+      ori $t8,$zero,MEM_DIRTY
+      bne $t2,$t8,3f
+       nop
+      sw $t1,0($t3)     /* Same value; only the dirty state differs. */
+3:
+      addiu $t3,$t3,16
+      addiu $t5,$t5,-1
+      bnez $t5,1b
+       addiu $t4,$t4,16
+4:
+    .endif
+    sync
+    lw $t2,MEM_LOCK($a0)
+    beqz $t2,14f
+     nop
+    /* Read-only refresh synchronization. Require a witnessed 0 -> 1 bank
+     * transition; starting with bank 1 must first observe bank 0. No RI
+     * writes, Count reset, or assumed refresh period. a1 holds the start
+     * timestamp of the last read which could still have observed bank 0. */
+    lui $t9,0xa470
+    lui $t3,1
+    ori $t2,$zero,65535
+    or $a2,$zero,$zero
+    mfc0 $a1,$9
+    nop
+    nop
+9:
+    mfc0 $t6,$9
+    nop
+    nop
+    lw $t4,16($t9)
+    and $t4,$t4,$t3
+    mfc0 $t7,$9
+    nop
+    nop
+    bnez $t4,10f
+     nop
+    ori $a2,$zero,1
+    b 11f
+     nop
+10:
+    bnez $a2,12f
+     nop
+11:
+    or $a1,$t6,$zero
+    addiu $t2,$t2,-1
+    bnez $t2,9b
+     nop
+    ori $t2,$zero,1
+    sw $t2,MEM_EDGE_FAIL($a0)
+    jr $ra
+     nop
+12:
+    sw $a1,MEM_EDGE_LO($a0)
+    sw $t7,MEM_EDGE_HI($a0)
+14:
+    lui $t9,0xa404
+    lw $t2,MEM_DMA($a0)
+    beqz $t2,6f
+     lui $t3,(MEM_DMA_LEN >> 16)
+    ori $t3,$t3,(MEM_DMA_LEN & 0xffff)
+    ori $t4,$zero,1
+    bne $t2,$t4,5f
+     nop
+    b 6f
+     sw $t3,8($t9)    /* SP read from RDRAM. */
+5:
+    sw $t3,12($t9)    /* SP write to disjoint RDRAM. */
+6:
+    lw $t2,MEM_TRIGGER($a0)
+    beqz $t2,15f
+     nop
+    lw $t3,MEM_VALUE($a0)
+    sw $t3,0($t2)
+15:
+    lw $t9,MEM_BUSY_ADDR($a0)
+    lw $t8,0($t9)        /* Same MMIO witness in control and treatment. */
+    /* Delay AFTER the MMIO read: bus synchronization must not erase the
+     * intended CPU phase sweep immediately before the first Count stamp. */
+    lw $t2,MEM_DELAY($a0)
+    beqz $t2,8f
+     nop
+7:
+    addiu $t2,$t2,-1
+    nop
+    nop
+    bnez $t2,7b
+     nop                 /* Five cycles: coprime with Count /2 and RCP /3. */
+8:
+    lui $t1,%hi(MEM_STORE)
+    ori $t1,$t1,%lo(MEM_STORE)
+    mfc0 $t6,$9
+    nop
+    nop
+    .endm
+
+    .macro end_sample name
+    sync                 /* Include CPU store-buffer completion. */
+    mfc0 $t7,$9
+    nop
+    nop
+    lw $t2,0($t9)
+    subu $v0,$t7,$t6
+    sw $v0,MEM_ELAPSED($a0)
+    sw $t1,MEM_FINAL($a0)
+    sw $t8,MEM_BUSY_PRE($a0)
+    sw $t2,MEM_BUSY_POST($a0)
+    sw $t6,MEM_START($a0)
+    jr $ra
+     nop
+    .end \name
+    .endm
+
+    begin_sample accu_memory_load
+    .rept 64
+      lw $t0,0($t0)
+    .endr
+    or $t1,$t0,$zero
+    end_sample accu_memory_load
+
+    /* SI's short RDRAM transfer need not remain busy at the end: this hot
+     * loop brackets its complete transfer with 4096 dependent CPU loads. */
+    begin_sample accu_memory_load_long
+    ori $t2,$zero,256
+16:
+    .rept 16
+      lw $t0,0($t0)
+    .endr
+    addiu $t2,$t2,-1
+    bnez $t2,16b
+     nop
+    or $t1,$t0,$zero
+    end_sample accu_memory_load_long
+
+    begin_sample accu_memory_alu
+    .rept 64
+      or $t0,$t0,$zero
+    .endr
+    or $t1,$t0,$zero
+    end_sample accu_memory_alu
+
+    begin_sample accu_memory_read
+    .set offset,0
+    .rept 64
+      lw $t1,offset($t0)
+      .set offset,offset+4
+    .endr
+    end_sample accu_memory_read
+
+    begin_sample accu_memory_store
+    .set offset,0
+    .rept 64
+      sw $t1,offset($t0)
+      .set offset,offset+4
+    .endr
+    end_sample accu_memory_store
+
+    begin_sample accu_memory_fetch, 1
+    b accu_memory_fetch_body
+     nop
+accu_memory_fetch_return:
+    end_sample accu_memory_fetch
+
+    /* Exactly 32 cache lines. Keep the return branch in the final line so
+     * neither stamp shares a line with the deliberately cold body. */
+    .p2align 5
+accu_memory_fetch_body:
+    .rept 254
+      nop
+    .endr
+    b accu_memory_fetch_return
+     nop

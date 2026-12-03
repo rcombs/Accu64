@@ -111,6 +111,7 @@ static bool batch_disabled(unsigned id)
 
 static void run_range(unsigned first, unsigned last, bool batch)
 {
+    accu_memory_batch(batch);
     bool si_prepared = false;
     bool available = true;
     for (unsigned i = first; i < last; ++i) {
@@ -137,6 +138,7 @@ static void run_range(unsigned first, unsigned last, bool batch)
     }
     if (si_prepared && pads_running)
         joypad_init();
+    accu_memory_batch(false);
 }
 
 static void run_all(void)
@@ -615,6 +617,7 @@ int main(void)
     register_tests(accu_ai_tests);
     register_tests(accu_si_tests);
     register_tests(accu_pi_tests);
+    register_tests(accu_memory_tests);
     for (unsigned i = 1; i < sizeof(batch_skip_ids) / sizeof(*batch_skip_ids); ++i)
         assertf(find_test(batch_skip_ids[i]) < row_count,
                 "Unknown ACCU64_SKIP_TESTS ID %u", batch_skip_ids[i]);
