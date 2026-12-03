@@ -275,6 +275,23 @@ outstanding-minus-drained SI latency in half-Count units and
 SP progress in bytes. A progress value of `-2147483648` means
 a first-descriptor cursor was unavailable in at least one arm.
 
+IDs 1021–1023 emit `DMEMBW` with decimal ID, hexadecimal source,
+decimal source span, row width, stride and row count, then hexadecimal
+VI_CONTROL, H_START and terminal DPC address. `DMEMBWROW` gives decimal
+ID, repetition, arm (0 parked with DMA, 1 reading with DMA, 2 reading
+while SP is idle), elapsed Count and completed CPU loads. The remaining
+fields are the hexadecimal XOR, signed decimal lower and upper DMA byte
+estimates, and hexadecimal failure bitmap. A byte estimate of −1 denotes
+an unavailable active cursor.
+
+Each `DMEMBWEDGE` gives decimal ID, repetition, arm, phase (0 before
+or 1 after) and Count bracket. The SP_STATUS, SP_MEM_ADDR and two
+SP_DRAM_ADDR reads are hexadecimal, VI_CURRENT is decimal, and
+DPC_STATUS, DPC_CURRENT and MI_INTR are hexadecimal. `DMEMBWDELTA`
+gives signed loaded-minus-idle CPU read completions and twice the
+signed read-minus-parked DMA-byte midpoint. A DMA difference of
+`-2147483648` denotes an unavailable comparison.
+
 IDs 1010–1017 emit `REUSEADDR` with decimal ID and arm, then the
 four hexadecimal KSEG0 ring addresses in traversal order.
 `REUSEROW` gives decimal ID, repeat, arm and elapsed Count, then

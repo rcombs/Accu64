@@ -568,3 +568,45 @@ The intervals use the Accu64 calibration boot medians with margins
 of four loads and 1,800 DMA bytes. The independent standalone holdout
 used its own loop and sampling schedule.
 [N64 calibration and qualification](qualification.md#uncached-loads-at-fixed-vi-lines)
+
+## Reciprocal CPU and wrapping DMEM DMA bandwidth
+
+IDs 1021–1023 use test 277’s 64-row, 4,096-byte incoming DMEM
+descriptor with a 4,088-byte skip and the same source buffer.
+Each row compares three 12,000-Count windows. The parked CPU runs
+a cached Count loop during DMA. The reading CPU runs the same
+uncached-load loop as IDs 854–857, first with DMA and then in a
+matched SP-idle arm. Trial order rotates. The guest checks the
+CPU checksum, active source and local cursor agreement, terminal
+DMA registers, and every final DMEM word.
+
+| ID | Bus condition |
+| --- | --- |
+| 1021 | Quiet, with the VI horizontal window zero |
+| 1022 | Active 16-bit VI scanout |
+| 1023 | An outstanding RDP fill list, with the VI horizontal window zero |
+
+The three conditions share a fixed launch halfline. Both edges
+record the actual beam. The RDP arm requires activity through the
+window and verifies the later FullSync and framebuffer. Each SP
+cursor estimate uses two source reads around the local cursor.
+Subtracting the endpoint intervals gives a range for payload bytes
+copied during the window, including the sampling overhead. The
+paired bytes and CPU-read differences measure the effects in both
+directions. Test 1020 separately samples SP progress at the first
+ordinary SI completion.
+[Raw report format](results.md#text)
+
+| ID | Accepted loaded-minus-idle CPU reads | Accepted reading-minus-parked SP bytes |
+| --- | ---: | ---: |
+| 1021 | −230 to −208 | −28,500 to −22,000 |
+| 1022 | −200 to −160 | −27,500 to −20,500 |
+| 1023 | −230 to −205 | −29,000 to −21,500 |
+
+The limits apply to the median of four paired samples and the SP
+byte midpoint. The guest launch halfline is 192 and the measured
+CPU budget is 12,000 Count. Bit 25 in the result bitmap indicates
+the CPU contrast is outside its range, and bit 26 indicates the
+SP contrast is outside its range. Bits 0–23 contain the three
+arms’ structural checks in eight-bit groups. Bit 24 records a VI
+setup mismatch. [Console qualification](qualification.md#reciprocal-cpu-and-wrapping-dmem-dma-bandwidth)
