@@ -131,7 +131,7 @@ static void restore_paced(void)
     __asm__ volatile("mtc0 %0,$12; nop; nop; nop" :: "r"(paced_saved_sr) : "memory");
 }
 
-static void setup_paced_list(void)
+static uint32_t setup_fill_list(unsigned fills, unsigned height, bool tiled)
 {
     uint32_t *w = paced_commands;
     *w++ = 0xff100000u | (PACED_WIDTH - 1); /* RGBA16 color image. */
@@ -142,18 +142,28 @@ static void setup_paced_list(void)
     *w++ = 0;
     *w++ = 0xe7000000; /* PipeSync. */
     *w++ = 0;
-    for (unsigned i = 0; i < PACED_FILL_COUNT; ++i) {
+    for (unsigned i = 0; i < fills; ++i) {
         *w++ = 0xf7000000; /* Fill color. */
-        *w++ = i == PACED_FILL_COUNT - 1 ? PACED_PIXEL : (i & 1 ? 0x24a324a3 : 0x9c679c67);
-        *w++ = 0xf6000000u | ((PACED_WIDTH - 1) << 14) | ((PACED_HEIGHT - 1) << 2);
-        *w++ = 0;
+        if (tiled)
+            *w++ = i >= 4 ? PACED_PIXEL : 0x9c679c67;
+        else
+            *w++ = i + 1 == fills ? PACED_PIXEL : (i & 1 ? 0x24a324a3 : 0x9c679c67);
+        const unsigned top = tiled ? (i % 4) * height : 0;
+        *w++ = 0xf6000000u | ((PACED_WIDTH - 1) << 14) | ((top + height - 1) << 2);
+        *w++ = top << 2;
         *w++ = 0xe7000000;
         *w++ = 0;
     }
     *w++ = 0xe9000000; /* Sole FullSync. */
-    *w = 0;
+    *w++ = 0;
     data_cache_hit_writeback(paced_commands, sizeof paced_commands);
     data_cache_hit_writeback_invalidate(paced_pixels, sizeof paced_pixels);
+    return (uintptr_t)w & 0x1fffffffu;
+}
+
+static void setup_paced_list(void)
+{
+    setup_fill_list(PACED_FILL_COUNT, PACED_HEIGHT, false);
 }
 
 void accu_dmem_bw_video(struct dmem_bw_video *v, bool scanout, bool draw)
@@ -369,9 +379,14 @@ static void emit_yield(struct text_chunk *, rdp_vi_text_line);
 static void emit_preempt(struct text_chunk *, rdp_vi_text_line);
 static void emit_producer(struct text_chunk *, rdp_vi_text_line);
 static void emit_census(struct text_chunk *, rdp_vi_text_line);
+static void emit_fill_cost(struct text_chunk *, rdp_vi_text_line);
 
 void accu_rdp_vi_emit(unsigned id, struct text_chunk *chunk, rdp_vi_text_line emit)
 {
+    if (id == RDP_FILL_COST) {
+        emit_fill_cost(chunk, emit);
+        return;
+    }
     if (id == RDP_VI_CENSUS) {
         emit_census(chunk, emit);
         return;
@@ -1609,6 +1624,170 @@ __attribute__((cold)) static void emit_census(struct text_chunk *chunk, rdp_vi_t
             }
 }
 
+enum { FILL_FULL_PAIR = 2, FILL_STRIPS = 4, FILL_ARMS, FILL_REPEATS = 3, FILL_PHASE = 192 };
+struct fill_run {
+    struct rdp_vi_bracket offer, current, dp;
+    uint32_t status, mi, end, terminal, first, last, guard, failed;
+};
+static struct fill_run fill_cost[FILL_REPEATS][FILL_ARMS]
+    __attribute__((section(".gnu.linkonce.b.accu64_fill_cost")));
+static unsigned fill_count;
+static const unsigned fill_rectangles[FILL_ARMS] = {2, 8, 2, 8, 8};
+static const unsigned fill_heights[FILL_ARMS] = {60, 60, 240, 240, 60};
+static const uint32_t fill_min[FILL_ARMS] = {16000, 65000, 64500, 263000, 65000};
+static const uint32_t fill_max[FILL_ARMS] = {17800, 69000, 68500, 272000, 69000};
+
+__attribute__((cold)) static bool fill_trial(struct fill_run *r, uint32_t end, unsigned height)
+{
+    volatile uint32_t *const pixels = UncachedAddr(paced_pixels);
+    const unsigned last = PACED_WIDTH * height / 2 - 1;
+    const bool has_guard = height != PACED_HEIGHT;
+    pixels[0] = pixels[last] = 0;
+    if (has_guard)
+        pixels[last + 1] = 0;
+    dma_barrier();
+    if (!paced_wait_line(FILL_PHASE - 2) || !paced_wait_line(FILL_PHASE)) {
+        r->failed = 1;
+        return false;
+    }
+    const uint32_t start = (uintptr_t)paced_commands & 0x1fffffffu;
+    /* Give the CURRENT observer a distinct prior cursor even after warmup. */
+    dpc[DPC_START] = start;
+    dma_barrier();
+    dpc[DPC_END] = start;
+    dma_barrier();
+    const uint32_t prime = TICKS_READ();
+    while (dpc[DPC_CURRENT] != start || (dpc[DPC_STATUS] & DPC_BUSY)) {
+        if (TICKS_READ() - prime >= TICKS_FROM_MS(10)) {
+            r->failed = 1;
+            return false;
+        }
+    }
+    dpc[DPC_START] = start;
+    dma_barrier();
+    const uint32_t origin = TICKS_READ();
+    dpc[DPC_END] = end;
+    dma_barrier();
+    r->offer.hi = TICKS_READ() - origin;
+    paced_inflight = true;
+    uint32_t last_current = 0, last_dp = 0;
+    do {
+        const uint32_t lo = TICKS_READ() - origin;
+        if (!r->current.hi) {
+            if (dpc[DPC_CURRENT] == end)
+                r->current = (struct rdp_vi_bracket){last_current, TICKS_READ() - origin};
+            else
+                last_current = lo;
+        }
+        const uint32_t before_mi = TICKS_READ() - origin;
+        uint32_t mi = *mi_interrupt;
+        if (mi & MI_DP) {
+            r->dp = (struct rdp_vi_bracket){last_dp, TICKS_READ() - origin};
+            r->mi = mi;
+            break;
+        }
+        last_dp = before_mi;
+    } while (last_dp < TICKS_FROM_MS(20));
+    if (!r->dp.hi) {
+        r->failed = 2;
+        return false;
+    }
+    r->status = dpc[DPC_STATUS];
+    r->end = dpc[DPC_END];
+    r->terminal = dpc[DPC_CURRENT];
+    *mi_mode = 0x800;
+    dma_barrier();
+    paced_inflight = false;
+    r->first = pixels[0];
+    r->last = pixels[last];
+    r->guard = has_guard ? pixels[last + 1] : 0;
+    if (!r->current.hi || r->end != end || r->terminal != end || (r->status & DPC_BUSY) ||
+        (*mi_interrupt & MI_DP))
+        r->failed |= 4;
+    if (r->first != PACED_PIXEL || r->last != PACED_PIXEL || r->guard)
+        r->failed |= 8;
+    return !r->failed;
+}
+
+__attribute__((cold)) static void fill_cost_case(struct accu_result *result)
+{
+    fill_count = 0;
+    memset(fill_cost, 0, sizeof fill_cost);
+    if ((*sp_status & 0xfu) != 1 || paced_ai[2] || (paced_ai[3] & 0xc0000000u)) {
+        accu_skip(result, 1);
+        return;
+    }
+    if (!accu_rdp_claim(result))
+        return;
+    for (unsigned i = 0; i < 14; ++i)
+        paced_saved_vi[i] = paced_vi[i];
+    __asm__ volatile("mfc0 %0,$12" : "=r"(paced_saved_sr));
+    __asm__ volatile("mtc0 %0,$12; nop; nop; nop" :: "r"(paced_saved_sr & ~1u) : "memory");
+    paced_inflight = false;
+    accu_on_cleanup(restore_paced);
+
+    const uint32_t mode[14] = {
+        PACED_VI_CONTROL, (uintptr_t)paced_scanout & 0x1fffffffu, PACED_WIDTH, 1023, 0,
+        0x03e52239, 0x20d, 0xc15, 0x0c150c15, 0, 0x002501ff, 0x000e0204, 0x200, 0x400,
+    };
+    paced_vi[0] = 0;
+    for (unsigned i = 1; i < 14; ++i)
+        if (i != 4)
+            paced_vi[i] = mode[i];
+    paced_vi[0] = mode[0];
+    dma_barrier();
+
+    unsigned failure = 0;
+    for (unsigned rep = 0; rep < FILL_REPEATS; ++rep) {
+        fill_count = rep + 1;
+        for (unsigned i = 0; i < FILL_ARMS; ++i) {
+            const unsigned arm = (i + rep) % FILL_ARMS;
+            const bool tiled = arm == FILL_STRIPS;
+            const unsigned height = tiled ? PACED_HEIGHT : fill_heights[arm];
+            const uint32_t end = setup_fill_list(fill_rectangles[arm], fill_heights[arm], tiled);
+            struct fill_run warmup = {0};
+            struct fill_run *r = &fill_cost[rep][arm];
+            if (!fill_trial(&warmup, end, height)) {
+                r->failed = warmup.failed | 16;
+                failure |= 1u << arm;
+                goto done;
+            }
+            if (!fill_trial(r, end, height)) {
+                failure |= 1u << arm;
+                if (paced_inflight)
+                    goto done;
+            }
+            if (r->dp.lo < r->offer.hi + fill_min[arm] || r->dp.hi > fill_max[arm]) {
+                r->failed |= 32;
+                failure |= 1u << arm;
+            }
+        }
+        struct fill_run *strips = &fill_cost[rep][FILL_STRIPS];
+        const struct fill_run *full = &fill_cost[rep][FILL_FULL_PAIR];
+        const int32_t lo = (int32_t)(strips->dp.lo - strips->offer.hi - full->dp.hi);
+        const int32_t hi = (int32_t)(strips->dp.hi - full->dp.lo + full->offer.hi);
+        if (lo < 32 || hi > 512) {
+            strips->failed |= 64;
+            failure |= 1u << FILL_STRIPS;
+        }
+    }
+done:
+    accu_exact(result, failure, 0);
+}
+
+__attribute__((cold)) static void emit_fill_cost(struct text_chunk *chunk, rdp_vi_text_line emit)
+{
+    for (unsigned rep = 0; rep < fill_count; ++rep)
+        for (unsigned arm = 0; arm < FILL_ARMS; ++arm) {
+            const struct fill_run *r = &fill_cost[rep][arm];
+            if (r->offer.hi || r->failed)
+                emit(chunk, "ACCU64/1 FILLCOST %u %u %u %u %u %u %u %u %u %u %03x %02x %06x %06x %08x %08x %08x %x\n",
+                     RDP_FILL_COST, rep, arm, fill_rectangles[arm], fill_heights[arm],
+                     r->offer.hi, r->current.lo, r->current.hi, r->dp.lo, r->dp.hi, r->status, r->mi,
+                     r->end, r->terminal, r->first, r->last, r->guard, r->failed);
+        }
+}
+
 const struct accu_test accu_rdp_vi_tests[] = {
     {RDP_VI_FIRST, "rdp.vi-paced-fullsync.192", paced_192},
     {RDP_VI_SECOND, "rdp.vi-paced-fullsync.416", paced_416},
@@ -1617,5 +1796,6 @@ const struct accu_test accu_rdp_vi_tests[] = {
     {RDP_VI_PREEMPT, "rdp.rsp-graphics-audio-deadline", preempt_case},
     {RDP_VI_PRODUCER, "rdp.rsp-graphics-producer-clock", producer_case},
     {RDP_VI_CENSUS, "rdp.rsp-cpu-sampling", census_case},
+    {RDP_FILL_COST, "rdp.fill-rectangle-completion", fill_cost_case},
     {0},
 };
