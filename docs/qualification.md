@@ -1,5 +1,79 @@
 # Console qualification
 
+## VI scanout and paced RDP FullSync
+
+Tests 378–379 were integrated on top of `900affc` using the
+[pinned libdragon SDK](../README.md). ROM SHA-256
+`34ff1928b32abb0d33d13a8c50cf14c4004f8f5f54cc57227286d147a7625d7c`.
+
+An NTSC N64 with an Expansion Pak and EverDrive-64 X7 cold-booted
+the ROM from volatile USB with all four controller ports supplied
+by the neutral Teensy fixture. The qualifying boot followed 5.025 seconds powered
+off. The full batch completed 563 rows with
+197 exact matches, 132 timings in range,
+231 observations and one expected breakpoint.
+The documented X7 boot-format difference (139) and early controller
+fixture timing (539) were the only exceptions. An earlier
+link layout produced a repeatable cold-batch outlier at LW timing
+ID 789. The isolated fixture layout passed ID 789 in the cold
+batch and targeted rerun without changing its timing band. The pacing rows
+apply their reference bands before display initialization. Later USB
+reruns preserve all raw timing and register samples as observations.
+
+Each arm used the same 16-bit VI mode, the same eight fill rectangles
+and the same four CPU END offers. The blank arm set H_START to zero.
+The full-field settle made targeted reruns reproduce the contrast
+seen at boot. Separate warmup draws in both modes removed a fast
+first blank draw from the scored windows.
+[Test schedule](rdp.md#vi-scanout-and-paced-fullsync)
+
+| Launch halfline | N64 H_START=0 latency | N64 visible latency | N64 paired contrast | Calibration paired contrast | N64 median | Mupen v23 median | v23 minus N64 median |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 192 | 319,389–319,492 | 307,555–307,784 | −11,857 to −11,676 | −11,917 to −11,616 | −11,721 | +0 | +11,721 |
+| 416 | 302,206–302,683 | 293,885–294,046 | −8,797 to −8,163 | −8,662 to −8,160 | −8,335.25 | −0.25 | +8,335 |
+
+The bounds include uncertainty from bracketing the final END write
+and the first MI.DP assertion. DPC_CURRENT was 56 bytes short of the
+terminal address at the pre-END sample. After the write, END showed
+the terminal address while CURRENT was either 56 bytes short or
+already at END. At MI.DP, END
+and CURRENT both reached the terminal address, STATUS was `0x80`,
+and both framebuffer corner words had changed to their final color.
+ACK cleared MI.DP. The conservative paired final-END skew bounds over both phases were −7 to +8 Count.
+
+Selected Mupen v23 ran the same ROM. Its contrast medians were +0 and -0.25 Count at 192 and 416, and both medians exceeded the N64 bounds. MI.DP was visible
+by the first poll after the final END snapshot. The terminal cursor, framebuffer and ACK controls passed.
+
+The distinct parked-list comparison on N64 used 731 paced END offers
+and measured a positive visible-minus-blank contrast of 55,248–55,529
+Count at halfline 192 and 54,570–54,854 at halfline 416. The parked
+RSP and same-visible AI-only controls are retained with the receipts.
+The sealed ares and Mupen receipts for that list showed zero contrast.
+The live observer saw prior graphics busy at the next audio launch
+and dispatched DP before the first SI callback. The historical
+software worker had already finished the same list by that launch.
+These timings describe distinct schedules and workloads.
+
+The N64 parked-list comparison receipt hashes are
+`f8f6ca9387162a0ec151e929d4d0ea2c13c74eb4bd51075d40857ea64a1841ba`
+(halfline 192) and
+`9150c2078479add7554656f46e63aa98334a9e9f0d1b59de349ec892c9e0a1f8`
+(halfline 416). The phase-192 software receipt hashes are
+`92277f3f16268ba31badb7359f9efb50c85bdfa23c90077f3cee04ed5764c8b5`
+(ares) and
+`c8a28268a5f1fc6e54f9f196d3d168dafb50c135e11989c6bd79be16f00e4d27`
+(Mupen).
+
+USB round trips for IDs 24, 524, 378, 379 and 789 completed.
+All three corrected optical packets matched their USB generations.
+Qualification wire SHA-256
+`8acbbcd7d739d91a05b801e14d4f3be0bbc2d3dfb8c1180746d2feb3a874dae4`.
+The locked v23 RAM export SHA-256 was
+`cd5b29cd486f67cb43aaeb93f1a79be219a29558d2dfeca7fd5a39059feb865e`.
+The calibration ROM retained in the same run archive has SHA-256
+`ac17f11570c9f93fa080aede89079fd54823a87039b1b25577ef03fa1ce85366`.
+The calibration used the same relocated buffers and timing sequence.
+
 ## Legacy ROM CRC compatibility
 
 The CRC and video decoder commits (`d39e524`, `27c618a`) were checked on
