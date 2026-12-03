@@ -1746,7 +1746,7 @@ static bool wait_beam_line(unsigned target)
 
 enum {
     BRANCH_PHASE = 192, BRANCH_ITERS = 2048, BRANCH_WORDS = 19,
-    BRANCH_REPEATS = 4, BRANCH_ARMS = 3, BRANCH_CASES = 4,
+    BRANCH_FAST_REPEATS = 2, BRANCH_REPEATS = 4, BRANCH_POLL_GAP = 96, BRANCH_ARMS = 3, BRANCH_CASES = 4,
 };
 struct branch_sample {
     uint32_t release, lo, hi, beam, status, pc, checksum, dma_seen;
@@ -1754,7 +1754,7 @@ struct branch_sample {
 static struct branch_sample branch_samples[BRANCH_CASES][BRANCH_REPEATS][BRANCH_ARMS];
 static bool branch_ready;
 
-static void branch_trial(struct branch_sample *t, unsigned kind, unsigned arm)
+static void branch_trial(struct branch_sample *t, unsigned kind, unsigned arm, bool spaced)
 {
     const bool taken = kind & 1, bne = kind & 2;
     const unsigned input = arm == 2 ? 9 : 8;
@@ -1796,6 +1796,8 @@ static void branch_trial(struct branch_sample *t, unsigned kind, unsigned arm)
             return;
         }
         t->lo = before;
+        if (spaced)
+            while ((uint32_t)(TICKS_READ() - start) - before < BRANCH_POLL_GAP) {}
     } while (t->lo < TICKS_FROM_MS(2));
 }
 
@@ -1833,10 +1835,12 @@ __attribute__((cold)) static void scalar_branch(struct accu_result *result)
     for (unsigned k = 0; k < BRANCH_CASES; ++k) {
         const uint32_t center = (k & 1) ? 19976 : 18440;
         for (unsigned rep = 0; rep < BRANCH_REPEATS; ++rep) {
+            const bool spaced = rep >= BRANCH_FAST_REPEATS;
+            const uint32_t margin = spaced ? 224 : 128, contrast = spaced ? 224 : 96;
             for (unsigned i = 0; i < BRANCH_ARMS; ++i) {
                 unsigned arm = (i + rep) % BRANCH_ARMS;
                 struct branch_sample *t = &branch_samples[k][rep][arm];
-                branch_trial(t, k, arm);
+                branch_trial(t, k, arm, spaced);
                 if (!t->hi || !t->release || t->release > 128 || t->beam != BRANCH_PHASE || t->dma_seen ||
                     (t->status & 0xfu) != (SP_HALT | SP_BROKE) ||
                     t->pc != PROGRAM_OFFSET + BRANCH_WORDS * 4 ||
@@ -1846,14 +1850,24 @@ __attribute__((cold)) static void scalar_branch(struct accu_result *result)
                     accu_exact(result, failed, 0);
                     return;
                 }
-                if (t->lo < center - 128 || t->hi > center + 128)
+                if (t->lo < center - margin || t->hi > center + margin)
                     failed |= 2u << (2 * k);
             }
             const struct branch_sample *samples = branch_samples[k][rep];
             for (unsigned arm = 0; arm < 2; ++arm) {
-                if (samples[arm].lo + 96 < samples[2].hi ||
-                    samples[arm].hi > samples[2].lo + 96)
+                if (samples[arm].lo + contrast < samples[2].hi ||
+                    samples[arm].hi > samples[2].lo + contrast)
                     failed |= 2u << (2 * k);
+            }
+        }
+    }
+    for (unsigned k = 0; k < BRANCH_CASES; k += 2) {
+        for (unsigned rep = 0; rep < BRANCH_REPEATS; ++rep) {
+            for (unsigned arm = 0; arm < BRANCH_ARMS; ++arm) {
+                const struct branch_sample *a = &branch_samples[k][rep][arm];
+                const struct branch_sample *b = &branch_samples[k + 1][rep][arm];
+                if (b->lo < a->hi + 1280 || b->hi > a->lo + 1792)
+                    failed |= 2u << (2 * (k + 1));
             }
         }
     }
@@ -1878,6 +1892,14 @@ __attribute__((cold)) void accu_rsp_branch_emit(unsigned id, struct text_chunk *
                 emit(chunk, "ACCU64/1 SPBRANCHDELTA %u %u %u %+d %+d %+d %+d\n", id,k,rep,
                      (int32_t)(a[0].lo - a[2].hi), (int32_t)(a[0].hi - a[2].lo),
                      (int32_t)(a[1].lo - a[2].hi), (int32_t)(a[1].hi - a[2].lo));
+            if (k & 1) {
+                const struct branch_sample *u = branch_samples[k - 1][rep];
+                for (unsigned arm = 0; arm < BRANCH_ARMS; ++arm)
+                    if (u[arm].hi && a[arm].hi)
+                        emit(chunk, "ACCU64/1 SPBRANCHTAKEN %u %u %u %u %+d %+d\n",
+                             id, k, rep, arm, (int32_t)(a[arm].lo - u[arm].hi),
+                             (int32_t)(a[arm].hi - u[arm].lo));
+            }
         }
     }
 }
