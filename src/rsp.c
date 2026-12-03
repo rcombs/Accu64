@@ -1,4 +1,5 @@
 #include "accu64.h"
+#include "rsp_active_mem.h"
 #include "rsp_cache.h"
 #include "rsp_progress.h"
 
@@ -27,7 +28,8 @@ enum {
     OBSERVATION_OFFSET = 0x700,
     PROGRAM_WORDS = 16,
     DATA_WORDS = 17,
-    REGISTER_COUNT = 4,
+    REGISTER_COUNT = 7,
+    WITNESS_WORDS = 4 + 5 * RSP_ACTIVE_SAMPLES,
     WAIT_POLLS = 65536,
 };
 
@@ -61,6 +63,7 @@ struct rsp_restore {
     unsigned register_count;
     bool have_dma_addresses;
     bool have_saved_registers;
+    bool have_witness;
     volatile uint32_t *dma_bank;
     uint32_t dma_register[REGISTER_COUNT];
     uint32_t vi_control;
@@ -69,6 +72,7 @@ struct rsp_restore {
 
 static uint32_t dma_scratch[32] __attribute__((aligned(16)));
 static uint32_t saved_dma_bank[4096 / 4];
+static uint32_t saved_witness[WITNESS_WORDS];
 static struct rsp_restore restore;
 static void restore_rsp(void);
 
@@ -91,6 +95,7 @@ static int claim_rsp(struct accu_result *result, struct rsp_state *state)
     restore.register_count = 0;
     restore.have_dma_addresses = false;
     restore.have_saved_registers = false;
+    restore.have_witness = false;
     restore.dma_bank = NULL;
     restore.have_vi_control = false;
     accu_on_cleanup(restore_rsp);
@@ -352,6 +357,9 @@ static void restore_rsp(void)
         if (restore.dma_bank)
             for (unsigned n = 0; n < sizeof saved_dma_bank / sizeof *saved_dma_bank; ++n)
                 restore.dma_bank[n] = saved_dma_bank[n];
+        if (restore.have_witness)
+            for (unsigned n = 0; n < WITNESS_WORDS; ++n)
+                sp_dmem[n] = saved_witness[n];
         if (restore.have_dma_addresses) {
             /* Writing these registers stages address latches. The completed
                DMA's architectural cursor and residual LEN remain observable. */
@@ -999,6 +1007,181 @@ static void rsp_progress_imem(struct accu_result *result)
     rsp_dma_progress(result, true);
 }
 
+enum {
+    ACTIVE_CODE = 0x300,
+    ACTIVE_LOCAL = 0x13f0,
+    ACTIVE_LONG_BYTES = 0xe80,
+    ACTIVE_SOURCE_BOUNDARY = 0x7f8,
+    ACTIVE_SOURCE_LONG = 0x588,
+    ACTIVE_DONE = 0x51a7,
+};
+
+static uint32_t active_source[(ACTIVE_SOURCE_BOUNDARY + ACTIVE_LONG_BYTES) / 4]
+    __attribute__((aligned(2048)));
+static struct rsp_active_trace active_traces[3];
+static bool active_ready[3];
+
+const struct rsp_active_trace *accu_rsp_active_trace(unsigned id)
+{
+    if (id < RSP_ACTIVE_SHORT || id > RSP_ACTIVE_BOUNDARY)
+        return NULL;
+    unsigned arm = id - RSP_ACTIVE_SHORT;
+    return active_ready[arm] ? &active_traces[arm] : NULL;
+}
+
+#define ACTIVE_MFC0(rt, rd) (0x40000000u | (rt) << 16 | (rd) << 11)
+#define ACTIVE_SW(rt, base, offset) (0xac000000u | (base) << 21 | (rt) << 16 | (offset))
+
+static const uint32_t active_program[] = {
+    0x34100010u,                         /* ORI r16, r0, 16 (first sample). */
+    0x34110000u | RSP_ACTIVE_SAMPLES,   /* ORI r17, r0, sample count. */
+    ACTIVE_MFC0(5, DMA_BUSY), ACTIVE_MFC0(8, DRAM_ADDR), ACTIVE_MFC0(12, MEM_ADDR),
+    ACTIVE_MFC0(9, DRAM_ADDR), ACTIVE_MFC0(10, DMA_BUSY),
+    ACTIVE_SW(5, 16, 0), ACTIVE_SW(8, 16, 4), ACTIVE_SW(12, 16, 8),
+    ACTIVE_SW(9, 16, 12), ACTIVE_SW(10, 16, 16),
+    0x26100014u, 0x2631ffffu,            /* Advance sample pointer and count. */
+    0x1620fff3u, 0,                    /* BNEZ r17, first MFC0 in the bracket. */
+    ACTIVE_MFC0(5, DMA_BUSY), 0,
+    0x14a0fffdu, 0,                    /* Wait for drain; CPU owns timeout. */
+    ACTIVE_MFC0(12, MEM_ADDR), ACTIVE_MFC0(8, DRAM_ADDR),
+    ACTIVE_SW(12, 0, 0), ACTIVE_SW(8, 0, 4),
+    0x34080000u | ACTIVE_DONE, ACTIVE_SW(8, 0, 8), 13,
+};
+
+#undef ACTIVE_MFC0
+#undef ACTIVE_SW
+
+_Static_assert(ACTIVE_CODE + sizeof active_program <= (ACTIVE_LOCAL & 0xfffu) - 4 &&
+               ((ACTIVE_LOCAL + ACTIVE_LONG_BYTES) & 0xfffu) + 4 <= ACTIVE_CODE,
+               "DMA and guards must stay clear of the running IMEM region");
+_Static_assert(WITNESS_WORDS * 4 <= SAVED_REGISTER_OFFSET, "Witness must preserve saved registers");
+
+static uint32_t active_local(unsigned progress)
+{
+    return 0x1000 | ((ACTIVE_LOCAL + progress) & 0xfffu);
+}
+
+static uint32_t active_tag(unsigned i)
+{
+    return 0x79e8692bu ^ (0x01010101u * i);
+}
+
+static void active_imem(struct accu_result *result, unsigned arm)
+{
+    static const uint32_t left_guard = 0x51a7f00d, right_guard = 0x4ee9c9a1;
+    static const unsigned registers[] = {5, 8, 9, 10, 12, 16, 17};
+    struct rsp_active_trace *trace = &active_traces[arm];
+    active_ready[arm] = false;
+    if (!claim_rsp(result, &restore.state))
+        return;
+    unsigned length = arm ? ACTIVE_LONG_BYTES : 8;
+    unsigned offset = arm == RSP_ACTIVE_BOUNDARY - RSP_ACTIVE_SHORT ?
+                      ACTIVE_SOURCE_BOUNDARY : ACTIVE_SOURCE_LONG;
+    uint32_t base = (uintptr_t)active_source & 0x007fffffu;
+    uint32_t bus = base + offset;
+    volatile uint32_t *const ram = scratch_uncached(bus);
+    unsigned first = (ACTIVE_LOCAL & 0xfffu) / 4;
+    unsigned right = (active_local(length) & 0xfffu) / 4;
+
+    save_dma_addresses();
+    save_data(sp_dmem + 0x920 / 4, 2);
+    for (unsigned i = 0; i < sizeof saved_dma_bank / sizeof *saved_dma_bank; ++i)
+        saved_dma_bank[i] = sp_imem[i];
+    restore.dma_bank = sp_imem;
+    for (unsigned i = 0; i < WITNESS_WORDS; ++i)
+        saved_witness[i] = sp_dmem[i];
+    restore.have_witness = true;
+    if (!save_registers(registers, sizeof registers / sizeof *registers, REGISTER_COUNT + 2)) {
+        accu_exact(result, 1, 0);
+        return;
+    }
+
+    /* Leave a distinct completed DMEM cursor before staging the test. */
+    volatile uint32_t *const prior = scratch_uncached(base);
+    prior[0] = 0x13572468u;
+    prior[1] = 0x24681357u;
+    sync_access();
+    sp_registers[MEM_ADDR] = 0x920;
+    sp_registers[DRAM_ADDR] = base;
+    sp_registers[READ_LEN] = 7;
+    if (!wait_for_dma() || sp_registers[MEM_ADDR] != 0x928 ||
+        sp_registers[DRAM_ADDR] != base + 8 || sample_changed(sp_dmem + 0x920 / 4, prior[0], prior[1])) {
+        accu_exact(result, 2, 0);
+        return;
+    }
+    for (unsigned i = 0; i < length / 4; ++i) {
+        ram[i] = active_tag(i);
+        sp_imem[(first + i) & 0x3ffu] = 0xdeadc0deu;
+    }
+    sp_imem[first - 1] = left_guard;
+    sp_imem[right] = right_guard;
+    for (unsigned i = 0; i < sizeof active_program / sizeof *active_program; ++i)
+        sp_imem[ACTIVE_CODE / 4 + i] = active_program[i];
+    for (unsigned i = 0; i < WITNESS_WORDS; ++i)
+        sp_dmem[i] = UINT32_MAX;
+
+    uint32_t sr;
+    __asm__ volatile("mfc0 %0,$12" : "=r"(sr));
+    __asm__ volatile("mtc0 %0,$12; nop; nop; nop" :: "r"(sr & ~1u) : "memory");
+    restore.vi_control = *vi_control;
+    restore.have_vi_control = true;
+    *vi_control = 0;
+    sp_registers[MEM_ADDR] = ACTIVE_LOCAL;
+    sp_registers[DRAM_ADDR] = bus;
+    *sp_pc = ACTIVE_CODE;
+    sync_access();
+    sp_registers[STATUS] = SP_RELEASE | SP_CLEAR_BROKE | SP_ACK_IRQ | SP_CLEAR_STEP | SP_CLEAR_BREAK_IRQ;
+    sync_access();
+    sp_registers[READ_LEN] = length - 1; /* CPU launches while the RSP samples. */
+    sync_access();
+    uint32_t start = progress_count();
+    for (unsigned i = 0; i < WAIT_POLLS && progress_count() - start < 16000; ++i) {}
+    if (!wait_for_break() || !wait_for_dma() || sp_dmem[2] != ACTIVE_DONE) {
+        accu_exact(result, 4, 0);
+        return;
+    }
+
+    trace->source = bus;
+    trace->length = length;
+    trace->busy = trace->qualifying = trace->matching = 0;
+    uint32_t failed = 0;
+    for (unsigned i = 0; i < RSP_ACTIVE_SAMPLES; ++i) {
+        volatile const uint32_t *sample = sp_dmem + 4 + 5 * i;
+        struct rsp_active_sample s = {sample[0], sample[1], sample[2], sample[3], sample[4]};
+        trace->samples[i] = s;
+        failed |= (uint32_t)(s.busy_before > 1 || s.busy_after > 1) << 3;
+        if (s.busy_before != 1 || s.busy_after != 1)
+            continue;
+        ++trace->busy;
+        if (s.dram_before != s.dram_after || s.dram_before <= bus || s.dram_before >= bus + length)
+            continue;
+        ++trace->qualifying;
+        unsigned progress = s.dram_before - bus;
+        if (!(progress & 7u) && s.mem == active_local(progress))
+            ++trace->matching;
+    }
+    active_ready[arm] = true;
+    failed |= (uint32_t)(trace->matching != trace->qualifying) << 4;
+    uint32_t terminal_mem = active_local(length), terminal_dram = bus + length;
+    failed |= (uint32_t)(sp_registers[MEM_ADDR] != terminal_mem || sp_dmem[0] != terminal_mem ||
+                         sp_registers[DRAM_ADDR] != terminal_dram || sp_dmem[1] != terminal_dram) << 5;
+    failed |= (uint32_t)(sp_registers[READ_LEN] != 0xff8u ||
+                         (*sp_pc & 0xffcu) != ACTIVE_CODE + sizeof active_program || (*mi_irq & 1u)) << 6;
+    for (unsigned i = 0; i < length / 4; ++i)
+        failed |= (uint32_t)(sp_imem[(first + i) & 0x3ffu] != active_tag(i)) << 7;
+    failed |= (uint32_t)(sp_imem[first - 1] != left_guard || sp_imem[right] != right_guard) << 8;
+    for (unsigned i = 0; i < sizeof active_program / sizeof *active_program; ++i)
+        failed |= (uint32_t)(sp_imem[ACTIVE_CODE / 4 + i] != active_program[i]) << 9;
+    if (failed)
+        accu_exact(result, failed, 0);
+    else
+        accu_observe(result, (trace->busy << 16) | (trace->qualifying << 8) | trace->matching);
+}
+
+static void active_imem_short(struct accu_result *result) { active_imem(result, 0); }
+static void active_imem_long(struct accu_result *result) { active_imem(result, 1); }
+static void active_imem_boundary(struct accu_result *result) { active_imem(result, 2); }
+
 static void rsp_stride(struct accu_result *result, bool outbound, unsigned width, unsigned rows, unsigned skip)
 {
     if (!claim_rsp(result, &restore.state))
@@ -1111,5 +1294,8 @@ const struct accu_test accu_rsp_tests[] = {
     {RSP_CACHE_CACHED, "rsp.cache.cached-store", cache_cached_store},
     {RSP_CACHE_UNCACHED, "rsp.cache.uncached-store", cache_uncached_store},
     {RSP_CACHE_SEPARATE, "rsp.cache.separate-line", cache_separate_line},
+    ACCU_OBSERVATION(RSP_ACTIVE_SHORT, "rsp.mem-addr.active-imem-short", active_imem_short),
+    ACCU_OBSERVATION(RSP_ACTIVE_LONG, "rsp.mem-addr.active-imem-long", active_imem_long),
+    ACCU_OBSERVATION(RSP_ACTIVE_BOUNDARY, "rsp.mem-addr.active-imem-boundary", active_imem_boundary),
     {0},
 };

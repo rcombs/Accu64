@@ -1,6 +1,7 @@
 #include "accu64.h"
 #include "fault.h"
 #include "report.h"
+#include "rsp_active_mem.h"
 #include "rsp_cache.h"
 #include "rsp_progress.h"
 
@@ -221,6 +222,20 @@ static void publish(void)
             text_line(&chunk, "ACCU64/1 SPCACHE %u after %08" PRIx32 " %08" PRIx32 " %08" PRIx32 "\n",
                       id, cache->after.cached, cache->after.backing, cache->after.dmem[0]);
             text_line(&chunk, "ACCU64/1 SPCACHE %u refill %08" PRIx32 "\n", id, cache->refilled);
+        }
+        const struct rsp_active_trace *active = accu_rsp_active_trace(id);
+        if (active) {
+            const char *status = !active->qualifying ? "unobserved" :
+                                 active->matching == active->qualifying ? "matched" : "mismatch";
+            text_line(&chunk, "ACCU64/1 SPACT %u %s %06" PRIx32 " %" PRIu32 " %u %u %u\n",
+                      id, status, active->source, active->length,
+                      active->busy, active->qualifying, active->matching);
+            for (unsigned j = 0; j < RSP_ACTIVE_SAMPLES; ++j) {
+                const struct rsp_active_sample *s = &active->samples[j];
+                if (s->busy_before == 1 && s->busy_after == 1)
+                    text_line(&chunk, "ACCU64/1 SPACTROW %u %u %06" PRIx32 " %04" PRIx32 " %06" PRIx32 "\n",
+                              id, j, s->dram_before, s->mem, s->dram_after);
+            }
         }
         const struct rsp_progress_trace *trace = accu_rsp_progress_trace(rows[i].test->id);
         if (!trace)
