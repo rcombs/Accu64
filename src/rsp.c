@@ -3106,8 +3106,9 @@ static bool imem_queue_rows(const struct imem_queue_run *r, bool deferred)
         unsigned flags = i == IQ_PREQUEUE ? SP_STATUS_DMA_BUSY : SP_DMA_FLAGS;
         int before = max_imem_bytes(r->source, s->dram_before);
         int after = max_imem_bytes(r->source, s->dram_after);
+        /* A bracket can enter the next row without changing descriptors. */
         if (row < target || row > target + (i != IQ_PREQUEUE ? 2 : 0) ||
-            s->dram_after - r->source > row * PROGRESS_STRIDE + PROGRESS_WIDTH ||
+            s->dram_after - r->source > row * PROGRESS_STRIDE + PROGRESS_STRIDE + PROGRESS_WIDTH ||
             !(s->status_after & SP_STATUS_DMA_BUSY) ||
             (i != IQ_PREQUEUE && (s->status_after & SP_DMA_FLAGS) != SP_DMA_FLAGS) ||
             !imem_queue_cursor(s, 0x1000, before, after, flags))
