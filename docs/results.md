@@ -377,6 +377,22 @@ DPC_STATUS, MI_INTR, final END and CURRENT, first and last covered
 framebuffer words, the guard word and the failure bitmap. Bitmap
 bits 5 and 6 flag the per-arm timing and matched-coverage contrast.
 
+ID 387 emits `IMEMMAX` with decimal ID and repeat, then hexadecimal
+failure bitmap, source base and executed markers (immediate,
+after drain). The decimal MI.SP Count bracket is followed by
+hexadecimal SP_STATUS, SP_PC and local and source cursors sampled
+after the MI read. The decimal drain bracket precedes hexadecimal
+terminal SP_STATUS, local and source cursors, and residual RD_LEN.
+An upper bound of zero denotes an unobserved event. Failure bits
+0 through 7 cover setup or timeout, resident marker, cursor
+checkpoints, terminal DMA, IMEM payload, drained execution,
+DMEM guard, and BREAK while BUSY before drain, respectively.
+
+`IMEMMAXROW` gives decimal ID, repeat, row index and Count bracket,
+then hexadecimal SP_STATUS, SP_DRAM_ADDR, SP_MEM_ADDR, SP_DRAM_ADDR
+again and SP_STATUS again. Count brackets are relative to HALT release.
+Only sampled checkpoints emit rows.
+
 ID 1020 emits `OVERLAP` with decimal ID and connected-controller
 bitmask, then hexadecimal SP first source/end, second source/end,
 launch PC and terminal BREAK PC. Each `OVERLAPROW` starts with

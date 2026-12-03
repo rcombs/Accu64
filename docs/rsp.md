@@ -193,6 +193,32 @@ terminal source address of the later IMEM DMA. The synthetic guest
 exercises the progressive visibility difference at its own measured
 Count brackets and bus load.
 
+### The next fetch during a maximal wrapping IMEM read
+
+ID 387 runs an original RSP program that starts `SP_RD_LEN=0xfffffffe`.
+The source is a private 2,091,016-byte allocation. The programmed
+local address `0x13f5` and aligned allocation base plus 4 exercise
+independent low address bits. The admitted geometry is 256 rows
+of 4 KiB, each starting 8,184 bytes after the previous one, with
+IMEM wrapping at the bank boundary.
+
+The instruction immediately after the descriptor write supplies
+a resident marker to a short store-and-BREAK sequence. Every DMA
+row contains the same sequence with a different marker, so an
+eager copy can complete safely and expose the changed next fetch.
+The CPU polls MI.SP and both DMA cursors. It brackets the cursors
+after the first quarter of rows 0, 1, 64, 192 and 255 and checks
+that the local cursor fits the two source reads while BUSY is set.
+The CPU holds off its interrupt handlers during sampling. Timing
+brackets describe the guest's polling observations.
+
+After drain the test checks the residual length, both terminal
+cursors, every IMEM word against the last source row and a DMEM
+guard. Starting directly at the replacement instruction then
+checks that the final marker actually executes. This test isolates
+instruction visibility and the DMA path. ID 385 exercises the
+separate DPC admission stages.
+
 ## CPU-to-RSP cache publication
 
 IDs 279–281 prime two adjacent 16-byte D-cache lines with private data.
