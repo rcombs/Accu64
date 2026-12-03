@@ -41,7 +41,8 @@ you to sign in to download artifacts; builds are retained for 90 days.
 The separate **accu64-debug-symbols** artifact contains `accu64.elf`.
 CI runs on pushes and pull requests, and can also be started manually with
 **Run workflow**. It builds the reference SDK revision below using the
-libdragon toolchain container and runs the host tests before building the ROM.
+libdragon GCC 16.2.0 Linux toolchain package (verified by SHA-256) and runs the
+host tests before building the ROM.
 
 Set `N64_INST` to a working libdragon SDK prefix. The reference SDK source is
 `e356bf3f56f7afbf7e5246329562f145965cfdfc` from DragonMinded/libdragon and its

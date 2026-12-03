@@ -11,17 +11,25 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-24.04
-    container:
-      image: ghcr.io/dragonminded/libdragon:latest
     timeout-minutes: 30
     env:
-      N64_INST: /n64_toolchain
+      N64_INST: /opt/libdragon
       LIBDRAGON_REVISION: e356bf3f56f7afbf7e5246329562f145965cfdfc
     steps:
       - uses: actions/checkout@v4
 
       - name: Run host tests
         run: make host-test
+
+      - name: Install N64 toolchain
+        working-directory: ${{ runner.temp }}
+        run: |
+          curl --fail --location --retry 3 --output gcc-toolchain-mips64-amd64.deb \
+            https://github.com/DragonMinded/libdragon/releases/download/toolchain-continuous-prerelease/gcc-toolchain-mips64-amd64.deb
+          echo 'fac8e6572493a66468b7d45df41b042f90b1a630ec96aa218bd5fb1f320a0a4d  gcc-toolchain-mips64-amd64.deb' | sha256sum --check
+          sudo apt-get update
+          sudo apt-get install -y ./gcc-toolchain-mips64-amd64.deb
+          sudo chown -R "$(id -u):$(id -g)" "$N64_INST"
 
       - name: Build and install libdragon SDK
         run: |
