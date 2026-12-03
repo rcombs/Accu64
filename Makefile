@@ -29,7 +29,7 @@ objects := $(patsubst src/%,build/%,$(wildcard src/*.c src/*.S))
 objects := $(patsubst %.c,%.o,$(objects))
 objects := $(patsubst %.S,%.o,$(objects))
 
-.PHONY: all clean host-test force-batch-config
+.PHONY: all clean host-test force-batch-config force-build-id
 all: accu64.z64
 
 accu64.z64: LDFLAGS += -e accu64_boot_entry
@@ -50,7 +50,11 @@ build/accu64.elf: $(objects)
 
 build/main.o: build/batch_config.inc
 build/main.o: build/mode_config.inc
+build/main.o: build/build_id.inc
 build/main.o: CFLAGS += -Ibuild
+
+build/build_id.inc: tools/build_id.py force-build-id
+	python3 tools/build_id.py . $@
 
 build/batch_config.inc: force-batch-config
 	@mkdir -p $(@D)
