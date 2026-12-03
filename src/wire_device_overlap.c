@@ -166,6 +166,9 @@ static void ack_dp(void)
     dp_inflight = false;
 }
 
+/* Keep the sampler and following polling code at stable I-cache line
+ * offsets as earlier fixtures grow. CPU MMIO cadence affects DMA progress. */
+__attribute__((aligned(32)))
 static struct overlap_sp_sample sample_sp(uint32_t start, uint32_t *status_after)
 {
     struct overlap_sp_sample s;
