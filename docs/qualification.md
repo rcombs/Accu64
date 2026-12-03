@@ -1,6 +1,61 @@
 # Console qualification
 
-## Data Matrix photo mode
+## D-cache index writeback and invalidate
+
+Tests 32–35 were integrated on top of `13d5e94` using the
+[pinned libdragon SDK](../README.md).
+ROM SHA-256 `3d2868063cc7c7c97508580bd710e65f79c88aff7d89ee62527a2d32a1a4703d`.
+
+### N64
+
+An NTSC N64 with an Expansion Pak and EverDrive-64 X7 cold-booted
+the final ROM from volatile USB after a 5.030-second power-off interval.
+The Teensy supplied neutral input on all four ports. The full batch
+completed 557 rows and recorded 197 exact matches, 126 timings in range,
+231 observations, and the expected breakpoint. The documented
+X7 difference (139) and fast port 2 INFO fixture timing (539)
+were the only exceptions.
+
+For each population, the table records eight sweeps from the
+integrated ROM's cold boot and targeted rerun. Two earlier boots
+contributed 16 calibration sweeps per population. The timed
+instruction words match across those ROMs. One calibration rerun at
+16 dirty lines took 2,672 Count. The upper bound was set to 2,688
+to include that sample with margin. Every cached
+value, old backing word, writeback and invalidation check passed.
+The signed differences use the integrated ROM's N64 medians as
+references.
+[Test schedule](cpu.md#d-cache-index-writeback-and-invalidate-timing)
+
+| Dirty lines | Integrated N64 Count | Calibration Count | Accepted interval | N64 median minus clean | v23 Count | v23 median minus N64 |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 0 | 2,561–2,562 | 2,561–2,562 | 2,561–2,562 | 0 | 1,025–1,026 | -1,536 |
+| 16 | 2,635–2,636 | 2,635–2,672 | 2,630–2,688 | +74 | 1,025–1,026 | -1,610 |
+| 128 | 3,251–3,294 | 3,251–3,291 | 3,240–3,310 | +707.5 | 1,025–1,026 | -2,243.5 |
+| 512 | 5,419–5,458 | 5,415–5,459 | 5,400–5,480 | +2,891.5 | 1,025–1,026 | -4,428.5 |
+
+### Activity witnesses and emulator comparison
+
+Each N64 sweep kept SP halted, PI and SI idle, AI disabled with
+zero length, and VI control zero. The sampled DPC status values were
+`0x80`, `0xa8`. No command, DMA or scheduled-range bits were set.
+DPC START, END and CURRENT were stationary. PIPEBUSY deltas were 0–7,650 in the 24-bit counter. The independent standalone
+activity holdout showed the same distinction between the latched
+status and actual range activity.
+
+Sealed Mupen v23 ran the same Accu64 ROM and passed the data
+and invalidation checks. The timings remained near 1,026 Count
+at all four dirty populations.
+
+### USB and optical verification
+
+The final cold report sent 56,652 bytes in 0.280 seconds.
+USB round trips for IDs 24, 524 and 32–35 completed on all three boots.
+Raw timing and device snapshots were checked against the result
+rows. The three corrected 640×480 optical packets from the final
+boot matched its USB reports.
+
+### Data Matrix photo mode
 
 Photo mode was integrated on top of `b2da612` using the
 [pinned libdragon SDK](../README.md), with full startup batches and no
@@ -16,7 +71,7 @@ board's early port 2 INFO timing at ID 539 were the only exceptions.
 ID 539 measured 77,415 Count against its unchanged 77,570–77,826 range.
 There were no skips, pending rows, unexpected faults or missing observations.
 
-### Controls and screenshots
+#### Controls and screenshots
 
 Controller movies exercised C-right on the summary, right twice to enter
 and advance result pages, C-right to restore the regular view, and left to
@@ -41,7 +96,7 @@ requires that exact exception set and checks every screenshot packet.
 No test expectations were relaxed. The queue completed normally after
 powering off and restoring `ed-neutral.m64`.
 
-### Retained evidence
+#### Retained evidence
 
 [Provenance and decoded packets](photo-mode-validation.json) record the ROM
 and screenshot hashes, source and SDK revisions, batch counts, fixture
@@ -55,13 +110,13 @@ synthetic rotation, perspective, blur, localized damage and CRC rejection.
 This qualification covers console video capture frames; camera photographs
 of physical displays and emulator comparisons were not qualified here.
 
-## CPU timing during RSP execution and DMA
+### CPU timing during RSP execution and DMA
 
 Tests 298 and 299 were integrated on top of `ec17341` using the
 [pinned libdragon SDK](../README.md).
 ROM SHA-256 `def936ae985aa593fda4797818081ec1fdf0c2d3da7e6e16d73b0c59732e3f18`.
 
-### N64
+#### N64
 
 An NTSC N64 with an Expansion Pak and EverDrive-64 X7 cold-booted
 the same ROM twice from volatile USB after power-off intervals of
@@ -99,7 +154,7 @@ advance is the change in SP_DRAM_ADDR, including row skips.
 | Cached mix | read DMA | 5,122 to 5,123 | -1 to +1 | 0 to +0.5 | 90,368 to 91,136 |
 | Cached mix | write DMA | 5,122 to 5,123 | -1 to +1 | -0.5 to 0 | 97,024 to 98,432 |
 
-### Emulator comparison
+#### Emulator comparison
 
 Sealed Mupen v23 ran the same ROM and preserved the idle and resident
 controls. Both DMA arms completed before the timing window, and each
@@ -115,7 +170,7 @@ SP idle.
 | Cached mix | idle | 5,634 to 5,635 | +512 | 0 |
 | Cached mix | resident RSP | 5,634 | +511.5 | -1 |
 
-### USB and optical verification
+#### USB and optical verification
 
 The first cold report sent 50,876 bytes in 0.248 seconds.
 USB round trips for IDs 24, 524, 298, 299, and 546 completed on
@@ -123,13 +178,13 @@ both boots. Raw SP witnesses and paired timings were checked
 against the result rows. The three corrected 640×480 optical
 packets matched the corresponding USB reports.
 
-### SI destination visibility
+#### SI destination visibility
 
 Tests 545 and 546 were integrated on top of `5eec26e` using the
 [pinned libdragon SDK](../README.md).
 ROM SHA-256 `f21b3d7385a61df0edb3b62f0a5e627f04fdab87a71db62355101a4e216c08a7`.
 
-#### N64
+##### N64
 
 An NTSC N64 with an Expansion Pak and EverDrive-64 X7 cold-booted the
 same ROM from volatile USB with the neutral four-pad fixture and
@@ -151,7 +206,7 @@ inherited sticky error bit. The cached first response word remained
 `0x313a434c` in both P1 transactions. Invalidation exposed the neutral
 response on the connected fixture. [Test schedule](si.md#si-read-destination-visibility)
 
-#### Count brackets
+##### Count brackets
 
 The brackets include the guest's sampling traffic and use the Count
 read immediately before the trigger as zero. The N64 ranges combine
@@ -178,7 +233,7 @@ arms. On the connected transaction its KSEG0 alias had changed by
 ACK. Its completed write cursor stayed at the starting address, while
 the N64 advanced it by 56 bytes.
 
-#### Mupen v23 cache-storage candidate
+##### Mupen v23 cache-storage candidate
 
 The candidate ran the same Accu64 ROM and neutral fixture as v22.
 Its connected P1 arm retained the cached command response word
@@ -192,7 +247,7 @@ The independent stock-game replay restored the physical backing-word
 witness with unchanged trigger and callback times.
 [Paired replay provenance](si.md#si-read-destination-visibility)
 
-#### USB and optical verification
+##### USB and optical verification
 
 The four-pad cold report sent 46,978 bytes in 0.228 seconds.
 USB round trips for IDs 24, 524, 545, and 546 completed with both
@@ -200,13 +255,13 @@ fixtures. Both raw USB reports passed verification. The four-pad
 run's three corrected 640×480 optical packets matched its USB
 reports. The no-controller capture produced blank video frames.
 
-#### DP FullSync and SP interrupt delivery
+##### DP FullSync and SP interrupt delivery
 
 The three controls were integrated on top of `c3c4ace` using the
 [pinned libdragon SDK](../README.md).
 ROM SHA-256 `67cd829d3437600109536a37a8ce39011e02694f3aed51853f06482d67337ea9`.
 
-##### N64
+###### N64
 
 An NTSC N64 with an Expansion Pak and EverDrive-64 X7 cold-booted the
 same ROM twice from volatile USB, after power-off intervals of
@@ -243,20 +298,20 @@ sampling and dispatch schedule.
 | 296 | 1,694–2,458 | 1,928–3,016 | 2,067–3,143 | 2,304–3,444 | 2,559–3,729 |
 | 297 | 1,744–2,458 | 1,981–2,985 | 8,443–8,803 | 8,621–9,024 | 8,780–9,204 |
 
-##### Emulator comparison
+###### Emulator comparison
 
 Sealed Mupen v22 ran the same ROM. Its MI bits and callback order
 matched all three arms. DMA BUSY was clear at every staging and
 callback sample, so each row differed in its DMA status checks.
 
-##### USB and optical verification
+###### USB and optical verification
 
 The first cold report sent 45,581 bytes in 0.217 seconds.
 USB round trips for IDs 24, 524, and 295–297 completed on both
 boots. All raw bracket and callback fields and the three corrected
 640×480 optical packets were checked against the USB reports.
 
-##### Integrated memory and contention suite
+###### Integrated memory and contention suite
 
 The 546-row suite integrates the memory/combined-contention probes and fast
 mode on top of `0fba356`, including the newer CPU, RSP and controller timing
@@ -331,13 +386,13 @@ tests and the extracted-reference validation pass.
 
 ![Integrated fast-start summary](screenshots/console-fast-integrated.png)
 
-##### Earlier SP interrupt and DMA qualification
+###### Earlier SP interrupt and DMA qualification
 
 The SP interrupt and DMA controls were integrated on top of
 `7b65c3d` and built with the [pinned libdragon SDK](../README.md).
 ROM SHA-256 `5c8f62e173b961a869f10ce7d4e14cf1d52e8ec4b3b5625eb766f6b4e3677ee9`.
 
-##### N64
+###### N64
 
 An NTSC N64 with an Expansion Pak and EverDrive-64 X7 booted the ROM
 from volatile USB after a 5.023-second power-off interval.
@@ -373,14 +428,14 @@ diagnostics for this guest schedule. [Test schedule](rsp.md#sp-interrupts-during
 | 293 | 549–568 | 613–697 | 715–853 | 785–1,037 | 8,026–8,244 |
 | 294 | 549–568 | 612–697 | 711–867 | 771–1,047 | 8,023–8,209 |
 
-##### Emulator comparison
+###### Emulator comparison
 
 Sealed Mupen v22 ran the same ROM. Both MI.SP assertions and both ACK
 clears matched in the two-assertion arms. The single-assertion control
 also matched its MI.SP sequence. DMA BUSY was clear at all ACK
 samples, setting failure bit 8 in each row.
 
-##### USB and optical verification
+###### USB and optical verification
 
 The cold report sent 32,644 bytes in 0.159 seconds.
 Reruns of IDs 24, 524, and 292–294 returned complete batches. ID 24
@@ -388,7 +443,7 @@ measured 130 Count within its 129–130 range, and ID 524 recorded all four
 controllers. The three corrected 640×480 screenshots matched their
 corresponding USB reports.
 
-##### Earlier qualification
+###### Earlier qualification
 
 Controller timing checks were integrated on top of `30b1481` and built
 with the [pinned libdragon SDK](../README.md).
