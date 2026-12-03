@@ -1,5 +1,7 @@
 #include "accu64.h"
 
+#include <libdragon.h>
+
 enum {
     SI_DRAM = 0, SI_READ = 1, SI_WRITE = 4, SI_STATUS = 6,
     SI_BUSY = 3, SI_ERROR = 8, SI_INTERRUPT = 0x1000,
@@ -261,10 +263,14 @@ static void separate_overlap(struct accu_result *r) { read_case(r, NONE, true, t
 
 enum {
     PORTS = 4, ALL_PORTS = 15, PORT_BYTES = 8, PACKET_BYTES = 64,
-    JOYBUS_INFO = 0, JOYBUS_READ = 1, INFO_BYTES = 3, READ_BYTES = 4,
+    JOYBUS_INFO = 0, JOYBUS_READ = 1, JOYBUS_RESET = 0xff,
+    INFO_BYTES = 3, READ_BYTES = 4,
     NO_RESPONSE = 0x80, PAD_TYPE = 0x0500, TIMING_SAMPLES = 4,
     POLL_MIN_ID = 520, POLL_MAX_ID = POLL_MIN_ID + PORTS + 1,
-    POLL_TESTS = 2 * (PORTS + 1),
+    READ_TIMING_ID = POLL_MAX_ID + PORTS + 1,
+    INFO_TIMING_ID = READ_TIMING_ID + PORTS + 1,
+    RESET_TIMING_ID = INFO_TIMING_ID + PORTS + 1,
+    POLL_TESTS = RESET_TIMING_ID + PORTS + 1 - POLL_MIN_ID,
 };
 
 static struct accu_si_poll_window poll_windows[POLL_TESTS][TIMING_SAMPLES];
@@ -300,10 +306,10 @@ static uint8_t controller_packet_byte(unsigned offset, unsigned mask, unsigned c
     switch (slot) {
     case 0: return 0xff;
     case 1: return 1;
-    case 2: return command == JOYBUS_INFO ? INFO_BYTES : READ_BYTES;
+    case 2: return command == JOYBUS_READ ? READ_BYTES : INFO_BYTES;
     case 3: return command;
     default:
-        return command == JOYBUS_INFO && slot == 7 ? 0xff : rx_guard(port, slot - 4);
+        return command != JOYBUS_READ && slot == 7 ? 0xff : rx_guard(port, slot - 4);
     }
 }
 
@@ -351,7 +357,7 @@ static uint32_t controller_guards(unsigned mask, unsigned command)
 {
     volatile const struct si_scratch *work = uncached_scratch();
     volatile const uint8_t *reply = (const void *)work->left;
-    unsigned bound = command == JOYBUS_INFO ? 7 : 8;
+    unsigned bound = command == JOYBUS_READ ? 8 : 7;
     bool changed = false;
     for (unsigned offset = 0; offset < PACKET_BYTES; ++offset) {
         unsigned slot = offset % PORT_BYTES;
@@ -366,13 +372,13 @@ static uint32_t controller_guards(unsigned mask, unsigned command)
     return (uint32_t)changed << 8;
 }
 
-static uint32_t identify(unsigned mask, struct joybus_info *info)
+static uint32_t identify(unsigned mask, unsigned command, struct joybus_info *info,
+                         struct accu_si_poll_window *window)
 {
-    struct accu_si_poll_window unused;
-    if (!controller_exchange(mask, JOYBUS_INFO, &unused))
+    if (!controller_exchange(mask, command, window))
         return 1u << 9;
     volatile const uint8_t *reply = (const void *)uncached_scratch()->left;
-    uint32_t failures = controller_guards(mask, JOYBUS_INFO);
+    uint32_t failures = controller_guards(mask, command);
     *info = (struct joybus_info){0};
     for (unsigned port = 0; port < PORTS; ++port) {
         unsigned lane = 1u << port;
@@ -430,7 +436,8 @@ static void controller_case(struct accu_result *result, unsigned mask, unsigned 
     if (!claim_si(result))
         return;
     struct joybus_info info;
-    uint32_t failures = identify(mask, &info);
+    struct accu_si_poll_window window;
+    uint32_t failures = identify(mask, JOYBUS_INFO, &info, &window);
     if (failures) {
         accu_exact(result, failures | (1u << 10), 0);
         return;
@@ -448,7 +455,6 @@ static void controller_case(struct accu_result *result, unsigned mask, unsigned 
         accu_skip(result, 0x400u | info.unsupported);
         return;
     }
-    struct accu_si_poll_window window;
     if (test == BUTTONS) {
         accu_exact(result, controller_buttons(mask, info.connected, true, &window), 0);
         return;
@@ -474,6 +480,110 @@ static void controller_case(struct accu_result *result, unsigned mask, unsigned 
     accu_observe(result, info.connected << 24 | (test == MIN_COUNT ? lowest : highest));
 }
 
+struct count_bounds {
+    uint32_t lower, upper;
+};
+
+/* NTSC references in test-ID order. Each batch sends a command to every
+ * port, so an absent controller contributes a timeout to the measurement. */
+static const struct {
+    struct count_bounds single[2];
+    struct count_bounds batch[PORTS + 1];
+} controller_bounds[] = {
+    {   /* READ (0x01) */
+        .single = {{40900, 41755}, {43240, 44166}},
+        .batch = {
+            {70732, 71251}, {72928, 73552}, {75508, 75810},
+            {77440, 78199}, {80066, 80322},
+        },
+    },
+    {   /* INFO (0x00) */
+        .single = {{41812, 42720}, {42748, 43521}},
+        .batch = {
+            {74494, 74755}, {75261, 75487}, {76029, 76279},
+            {76799, 77258}, {77570, 77826},
+        },
+    },
+    {   /* RESET (0xff) */
+        .single = {{41560, 42693}, {42436, 43201}},
+        .batch = {
+            {74498, 74754}, {75021, 75247}, {75256, 76095},
+            {75928, 76384}, {76610, 76821},
+        },
+    },
+};
+
+static void check_poll_bounds(struct accu_result *result,
+                              const struct accu_si_poll_window *samples,
+                              const struct count_bounds *bounds, unsigned connected)
+{
+    uint32_t observed = (samples[0].lower + samples[0].upper) / 2;
+    if (bounds) {
+        bool overlap = false;
+        for (unsigned n = 0; n < TIMING_SAMPLES; ++n) {
+            uint32_t lower = samples[n].lower, upper = samples[n].upper;
+            if (upper < bounds->lower || lower > bounds->upper) {
+                accu_timing(result, upper < bounds->lower ? upper : lower,
+                            bounds->lower, bounds->upper);
+                return;
+            }
+            if (lower < bounds->lower || upper > bounds->upper) {
+                overlap = true;
+                observed = (lower + upper) / 2;
+            }
+        }
+        if (!overlap) {
+            accu_timing(result, observed, bounds->lower, bounds->upper);
+            return;
+        }
+    }
+    /* Keep a boundary overlap as an observation so polling phase cannot
+     * turn an in-range completion into a failure. */
+    accu_observe(result, connected << 24 | observed);
+}
+
+static void controller_timing(struct accu_result *result, unsigned mask, unsigned id,
+                              unsigned command)
+{
+    if (!claim_si(result))
+        return;
+    struct joybus_info initial;
+    struct accu_si_poll_window preflight;
+    uint32_t failures = identify(mask, JOYBUS_INFO, &initial, &preflight);
+    if (failures) {
+        accu_exact(result, failures | (1u << 10), 0);
+        return;
+    }
+    if (initial.unsupported) {
+        accu_skip(result, 0x400u | initial.unsupported);
+        return;
+    }
+
+    struct accu_si_poll_window *samples = poll_windows[id - POLL_MIN_ID];
+    for (unsigned n = 0; n < TIMING_SAMPLES; ++n) {
+        if (command == JOYBUS_READ) {
+            failures = controller_buttons(mask, initial.connected, false, &samples[n]);
+        } else {
+            struct joybus_info reply;
+            failures = identify(mask, command, &reply, &samples[n]);
+            if (!failures)
+                failures = (reply.connected ^ initial.connected) | reply.unsupported;
+        }
+        if (failures) {
+            accu_exact(result, failures, 0);
+            return;
+        }
+    }
+    const struct count_bounds *bounds = NULL;
+    if (get_tv_type() == TV_NTSC) {
+        unsigned profile = (id - READ_TIMING_ID) / (PORTS + 1);
+        unsigned connected = __builtin_popcount(initial.connected);
+        bounds = mask == ALL_PORTS ? &controller_bounds[profile].batch[connected]
+                                   : &controller_bounds[profile].single[connected];
+    }
+    check_poll_bounds(result, samples, bounds, initial.connected);
+}
+
 /* Run INFO immediately before each measured read so reruns use current wiring. */
 #define PER_PORT(X) \
     X(0, p1) \
@@ -485,13 +595,19 @@ static void controller_case(struct accu_result *result, unsigned mask, unsigned 
     static void info_##label(struct accu_result *r) { controller_case(r, 1u << port, port, INFO); } \
     static void buttons_##label(struct accu_result *r) { controller_case(r, 1u << port, port, BUTTONS); } \
     static void min_##label(struct accu_result *r) { controller_case(r, 1u << port, port, MIN_COUNT); } \
-    static void max_##label(struct accu_result *r) { controller_case(r, 1u << port, port, MAX_COUNT); }
+    static void max_##label(struct accu_result *r) { controller_case(r, 1u << port, port, MAX_COUNT); } \
+    static void read_timing_##label(struct accu_result *r) { controller_timing(r, 1u << port, READ_TIMING_ID + port, JOYBUS_READ); } \
+    static void info_timing_##label(struct accu_result *r) { controller_timing(r, 1u << port, INFO_TIMING_ID + port, JOYBUS_INFO); } \
+    static void reset_timing_##label(struct accu_result *r) { controller_timing(r, 1u << port, RESET_TIMING_ID + port, JOYBUS_RESET); }
 PER_PORT(PORT_FUNCTIONS)
 
 static void buttons_batch(struct accu_result *r) { controller_case(r, ALL_PORTS, 0, BUTTONS); }
 static void presence_batch(struct accu_result *r) { controller_case(r, ALL_PORTS, 0, PRESENCE); }
 static void min_batch(struct accu_result *r) { controller_case(r, ALL_PORTS, 0, MIN_COUNT); }
 static void max_batch(struct accu_result *r) { controller_case(r, ALL_PORTS, 0, MAX_COUNT); }
+static void read_timing_batch(struct accu_result *r) { controller_timing(r, ALL_PORTS, READ_TIMING_ID + PORTS, JOYBUS_READ); }
+static void info_timing_batch(struct accu_result *r) { controller_timing(r, ALL_PORTS, INFO_TIMING_ID + PORTS, JOYBUS_INFO); }
+static void reset_timing_batch(struct accu_result *r) { controller_timing(r, ALL_PORTS, RESET_TIMING_ID + PORTS, JOYBUS_RESET); }
 
 const struct accu_test accu_si_tests[] = {
     /* Establish one interrupt, one destination and a retained final burst. */
@@ -522,5 +638,14 @@ const struct accu_test accu_si_tests[] = {
 #define PORT_MAX(port, label) ACCU_OBSERVATION(POLL_MAX_ID + port, "si.pif.read-window-max." #label, max_##label),
     PER_PORT(PORT_MAX)
     ACCU_OBSERVATION(POLL_MAX_ID + PORTS, "si.pif.read-window-max.batch", max_batch),
+#define PORT_READ_TIMING(port, label) {READ_TIMING_ID + port, "si.pif.read-timing." #label, read_timing_##label},
+    PER_PORT(PORT_READ_TIMING)
+    {READ_TIMING_ID + PORTS, "si.pif.read-timing.batch", read_timing_batch},
+#define PORT_INFO_TIMING(port, label) {INFO_TIMING_ID + port, "si.pif.info-timing." #label, info_timing_##label},
+    PER_PORT(PORT_INFO_TIMING)
+    {INFO_TIMING_ID + PORTS, "si.pif.info-timing.batch", info_timing_batch},
+#define PORT_RESET_TIMING(port, label) {RESET_TIMING_ID + port, "si.pif.reset-timing." #label, reset_timing_##label},
+    PER_PORT(PORT_RESET_TIMING)
+    {RESET_TIMING_ID + PORTS, "si.pif.reset-timing.batch", reset_timing_batch},
     {0},
 };
