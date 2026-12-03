@@ -224,6 +224,9 @@ static int32_t active_position(const struct overlap_sp_geometry *g, const struct
 static void poll_events(struct overlap_trial *t, unsigned connected, bool outstanding,
                         uint32_t start, struct audio_trial *audio)
 {
+    /* Resolve the TV clock before polling. Reading the boot TV word in
+     * this loop can change the MMIO cadence when its cache index moves. */
+    const uint32_t timeout = TICKS_FROM_MS(20);
     uint32_t previous[EVENT_COUNT] = {0};
     unsigned mark = 0;
     do {
@@ -268,7 +271,7 @@ static void poll_events(struct overlap_trial *t, unsigned connected, bool outsta
         if ((!audio || mark == CHECKPOINTS) && t->events[EVENT_SI].hi && t->events[EVENT_SP].hi &&
             (!outstanding || t->events[EVENT_DP].hi))
             return;
-    } while ((uint32_t)(TICKS_READ() - start) < TICKS_FROM_MS(20));
+    } while ((uint32_t)(TICKS_READ() - start) < timeout);
 }
 
 static void trial(struct overlap_trace *trace, struct overlap_trial *t, bool outstanding,
