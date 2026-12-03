@@ -1,5 +1,25 @@
 # Console qualification
 
+## Legacy ROM CRC compatibility
+
+The CRC and video decoder commits (`d39e524`, `27c618a`) were checked on
+the NTSC N64 with Expansion Pak, EverDrive-64 X7 and four neutral controllers.
+ROM SHA-256 `0bcd0fa50775f78f65a1fb9e199be20588e757760c81c2a8f279dd4b2c78f3e1`;
+CRC1/CRC2 `6E523B9C` / `3B945EF2`. Clearing those eight header bytes
+reproduces the preceding qualification ROM, `4fdf7e75…99d725`, exactly.
+
+After 5.025 seconds powered off, the full batch completed 561 tests:
+197 exact matches, 130 timings in range, 231 observations, and one expected
+breakpoint. Only the established X7 boot-format difference (139) and early
+controller-fixture INFO timing (539) remained. There were no skips, missing
+observations, unexpected faults or pending rows. USB reruns of 24 and 524
+completed, and all three refreshed screenshot packets matched their USB
+generations. The report transferred in 0.289 seconds. The successful capture
+used a 125-second report window; the initial 35-second attempt
+received no report. The console was powered off and the neutral fixture
+restored after each attempt. This verifies X7 boot compatibility; the older
+EverDrive's CRC warning still needs confirmation on that device.
+
 ## Uncached loads at fixed VI lines
 
 Tests 854–857 were integrated on top of `fa991ed` using the
