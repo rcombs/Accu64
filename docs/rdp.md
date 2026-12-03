@@ -117,3 +117,56 @@ a positive contrast on N64, and the live game observer found
 prior graphics still busy at the next audio launch. The live
 ordering depends on the launch and bus history as well as the
 renderer. [Console qualification](qualification.md#vi-scanout-and-paced-rdp-fullsync)
+
+## Second retrace deadline with a graphics handoff
+
+ID 380 starts at VI halfline 192 in a fixed NTSC mode. VI signals
+at halfline 2 with the horizontal scanout window closed. The CPU
+acknowledges the first retrace and constructs the same 256-command
+sequence and fill tail in each arm. Before the timed run, it writes
+back and invalidates the next list so it starts with the same cache
+preparation. The early and late construction phases are halflines
+506 and 522.
+
+The CPU constructs the new list while a small prior fill and FullSync
+are outstanding. When construction finishes, the submitter waits for
+the prior FullSync, acknowledges it and submits the new list as a
+separate START/END range. The prior-drained control runs and
+acknowledges the same prior fill before starting construction. The
+CPU-only arm constructs and publishes the same bytes to RDRAM with
+DPC idle. It leaves both pixel bands untouched. Drawing arms verify
+both bands, an untouched guard and both independently acknowledged
+FullSync events.
+
+The second wait arms after the handoff. Its contract is to wait for
+a fresh VI edge. If MI.VI is already pending, the guest records and
+acknowledges that deadline before waiting for the following field.
+The trace gives the first retrace, raw second-field edge, selected
+second observation and the raw MI.DP brackets and ACKs separately.
+It also reports construction time, queue wait and signed deadline
+slack. Negative slack means the second wait armed after its deadline.
+The CPU polls raw MI with CPU interrupt dispatch disabled.
+[Raw report format](results.md#text)
+
+The check requires the list to be ready before the nominal second
+edge in every arm. Only late construction with prior work outstanding
+must miss that edge during the handoff and observe the following field.
+The acceptance windows are +490,000 to +510,000 Count from launch
+to the first edge, 780,000–787,000 Count between consecutive edges,
+4,000–8,000 Count for construction, 8,000–12,000 Count from prior END to
+raw MI.DP and 8,500–11,000 Count from next END to raw MI.DP.
+[Console qualification](qualification.md#second-retrace-deadline-with-a-graphics-handoff)
+
+A differing result marks the failing arms in bit order. Bits 0
+through 5 are outstanding early and late, drained early and late,
+then CPU-only early and late. The raw arm bitmask gives more detail.
+
+| Raw arm bits | Check |
+| --- | --- |
+| 0–3 | Launch phase, first VI, prior drain or construction phase timed out |
+| 4–6 | Prior DP, selected VI or next DP timed out |
+| 7 | Launch or construction phase, VI ACK or pixel witnesses |
+| 8 | DP ACK or final cursor |
+| 9 | Prior-list state at handoff or unexpected CPU-only graphics activity |
+| 10–11 | Deadline selection, construction readiness or VI timing |
+| 12 | Construction or DP completion timing |

@@ -255,6 +255,26 @@ DPC_CURRENT, DPC_STATUS and MI_INTR, then decimal VI_CURRENT. The
 summary row is a signed quarter-Count timing at cold startup or a
 two’s-complement observation after display initialization.
 
+ID 380 emits `RETRACE` with decimal ID, repeat, mode (0 prior
+outstanding, 1 prior drained, 2 CPU only), and arm (0 early or 1 late).
+The remaining decimal fields give launch and construction VI_CURRENT,
+construction start and finish, prior and next END Count brackets
+and the second-wait arming bracket. These are followed by hexadecimal
+MI_INTR before and after stale-deadline ACK handling, then decimal
+selected edge index and a hexadecimal failure bitmap.
+
+`RETRACEREADY` gives decimal ID, repeat, mode and arm, then
+hexadecimal DPC_END, DPC_CURRENT, DPC_STATUS and MI_INTR when the
+next list is ready, decimal VI_CURRENT and the three final
+hexadecimal pixel witnesses. `RETRACEEDGE` adds a decimal edge index
+(0 first VI, 1 second-field deadline, 2 next VI if the deadline was
+missed, 3 prior DP, 4 next DP), the Count bracket, hexadecimal
+DPC_END, DPC_CURRENT, DPC_STATUS and MI_INTR, then decimal VI_CURRENT
+and DP ACK Count and hexadecimal MI_INTR after DP ACK. The ACK fields
+are zero for VI edges. `RETRACESLACK` reports signed lower and upper
+deadline-minus-arming bounds, construction Count and the interval
+from construction finish to next END, which is zero in the CPU-only arm.
+
 ID 1020 emits `OVERLAP` with decimal ID and connected-controller
 bitmask, then hexadecimal SP first source/end, second source/end,
 launch PC and terminal BREAK PC. Each `OVERLAPROW` starts with
