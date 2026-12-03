@@ -365,6 +365,8 @@ their source views, with separate checks for the DMEM witness
 words and the copied IMEM gate. The raw timing includes the CPU
 handshakes and the guest's own polling. The larger source bank
 requires an Expansion Pak.
+[ID 391](rsp.md#serial-dma-before-a-wrapping-dmem-read) measures the
+first descriptor with and without a serial DMA prelude.
 
 ## RDP rectangle fill completion cost
 

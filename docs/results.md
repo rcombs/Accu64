@@ -455,6 +455,26 @@ observation. `DMAPAIREDGE` gives decimal ID, repeat, arm, event index
 and Count bracket, then hexadecimal START, END, CURRENT, DPC STATUS
 and raw MI. Counts are relative to the original RSP launch.
 
+ID 391 emits `DMASERIAL` with decimal ID, repeat, arm (0 NOP, 1
+serial) and mode (0 polling, 1–4 quiet checkpoints in chronological
+order). Hexadecimal failure bitmap and RDRAM source precede the
+decimal VI line, hexadecimal expected and actual prelude words,
+and decimal Count of the final SIG1 and BREAK observation.
+Bits 0, 1, 3, 4, 5, 6 and 7 cover timeout, unobserved giant BUSY
+edges, quiet checkpoints, payload or final cursors, the onset
+band, the active duration band, and quiet payload progression.
+
+`DMASERIALEDGE` contains decimal ID, repeat and arm, then the CP0
+Count brackets for giant BUSY onset and its falling edge, each
+followed by hexadecimal SP_STATUS. A zero upper edge means the
+transition was unobserved. Onset requires giant LEN and BUSY.
+
+`OVERLAPSP` gives the raw SP snapshot for each quiet mode.
+`DMASERIALPOS` adds the target Count, hexadecimal RD_LEN and second
+SP_STATUS, and signed payload positions. A position of -1 means
+the cursor did not describe an interior beat of the giant read.
+All Counts are relative to SP launch.
+
 ID 1020 emits `OVERLAP` with decimal ID and connected-controller
 bitmask, then hexadecimal SP first source/end, second source/end,
 launch PC and terminal BREAK PC. Each `OVERLAPROW` starts with

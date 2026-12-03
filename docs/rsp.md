@@ -268,6 +268,30 @@ order and retains the guest's CP0 Count brackets. The schedule
 contains software-controlled releases and represents a standalone
 device fixture.
 
+### Serial DMA before a wrapping DMEM read
+
+ID 391 uses the first descriptor from ID 390. Its RSP prologue
+executes 256 serial reads of 128 bytes and polls BUSY after each
+write to RD_LEN. The matched control substitutes a NOP for that
+write at the same PC. Both arms execute the same register setup
+and loop instructions. The RSP carries the last short-read operand
+through the giant DMA in a scalar register and records it in
+DMEM before BREAK. The control carries a sentinel. The test checks
+the whole final DMEM bank and terminal cursors.
+
+The CPU polls in one run to bracket the first observed giant
+BUSY and its drain. Independent runs at the same VI line hold
+off all CPU MMIO reads until one selected checkpoint. The CPU
+records SP_STATUS and both DMA cursors, with a second DRAM read
+and a final status read. The quiet checkpoints sample the prelude,
+two interior portions of the giant transfer, and the drained state.
+The score keeps release-to-admission, active duration and quiet
+cursor progress separate. The onset windows are 2,400–3,100 Count
+for the NOP arm and 8,700–10,000 for the serial arm. Active duration
+is 119,000–128,000 Count. Between the 40,000 and 84,000 Count quiet
+samples, both arms must progress by 8–9 payload bytes per Count.
+These bounds apply to this guest and its sampling schedule.
+
 ## CPU-to-RSP cache publication
 
 IDs 279–281 prime two adjacent 16-byte D-cache lines with private data.
