@@ -340,3 +340,33 @@ FullSync. Raw MI.SP and raw MI.DP are bracketed independently.
 The guest verifies the terminal DPC tuple and clears both interrupts.
 
 [Raw report format](results.md#text)
+
+## RDP rectangle fill completion cost
+
+ID 386 varies the CPU-submitted list length and fill area with SP
+halted, AI idle and horizontal VI scanout blanked. It compares two
+or eight 320-pixel-wide rectangles at heights 60 and 240. A fifth
+arm splits the two full-height passes into eight 60-line strips.
+That pair visits every pixel twice in the same order and changes the
+number of color, fill and PipeSync packets. Strip boundaries can
+also affect the renderer's memory access pattern.
+
+Every arm gets a warmup at the same VI phase. Each timed run starts
+from an empty range so CURRENT has a distinct prior value. The CPU
+brackets the final END write, the first terminal CURRENT observation
+and raw MI.DP separately. Color witnesses verify the corners of the
+covered region. Short repeated fills also check the first word
+below it. The test checks the completed DPC tuple and clears MI.DP.
+The graphics-yield fixture retains its own SP checks and timing.
+
+| Rectangles | END write to raw MI.DP |
+| --- | ---: |
+| Two 320×60 repeated | 16,000–17,800 Count |
+| Eight 320×60 repeated | 65,000–69,000 Count |
+| Two 320×240 repeated | 64,500–68,500 Count |
+| Eight 320×240 repeated | 263,000–272,000 Count |
+| Eight 320×60 strips | 65,000–69,000 Count |
+
+The matched-coverage strips must take 32–512 Count longer than
+two full rectangles. Failure bits mark the five arms in order.
+[Raw report format](results.md#text)

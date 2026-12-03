@@ -367,6 +367,16 @@ the decimal Count bracket, and hexadecimal DPC START, END, CURRENT,
 STATUS and raw MI_INTR. Counts are relative to SP launch. Only observed
 stages emit an edge row.
 
+ID 386 emits `FILLCOST` with decimal ID, repeat, arm, rectangle
+count and rectangle height. Arms 0–3 are 2×60, 8×60, 2×240 and
+8×240 repeated at the origin. Arm 4 draws the 8×60 strips.
+The remaining decimal fields give the final END-write upper Count,
+the terminal-CURRENT bracket and the raw MI.DP bracket. Count zero
+is the lower edge of the END write. Hexadecimal fields give
+DPC_STATUS, MI_INTR, final END and CURRENT, first and last covered
+framebuffer words, the guard word and the failure bitmap. Bitmap
+bits 5 and 6 flag the per-arm timing and matched-coverage contrast.
+
 ID 1020 emits `OVERLAP` with decimal ID and connected-controller
 bitmask, then hexadecimal SP first source/end, second source/end,
 launch PC and terminal BREAK PC. Each `OVERLAPROW` starts with

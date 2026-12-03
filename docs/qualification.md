@@ -300,6 +300,15 @@ USB text SHA-256
 Mupen RAM packet SHA-256
 `e51574df07f8ef481b47e14cda99d8562d6ec0eb65b3b8d7ecd5c8e8dce9b7e0`.
 
+A later ares v15 replay selected #381 through its ordinary results menu
+on the exact qualification ROM and passed all nine trials. Terminal
+CURRENT and the requested yield counts matched. The resulting raw
+DP-after-final-SP bracket was +318,770 to +318,907 Count, **+50,189
+to +50,911 Count** against the qualified N64 envelope. The follow-up
+fill matrix #386 varies rectangle count and area independently.
+The menu replay receipt SHA-256 is
+`05e8a2306f9408c8141dcc4ddee13d824822ae1170bc3dd8c22867e34f90a969`.
+
 ## PI entry drain and INFO timing bounds
 
 ### Landing integration on current main
