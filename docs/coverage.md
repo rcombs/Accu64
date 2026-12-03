@@ -29,6 +29,7 @@ until it has been run under those conditions.
 | 298–299 | [CPU timing with a resident RSP or SP DMA](rsp.md#cpu-timing-with-a-resident-rsp-or-sp-dma) | Matched hot compute and cached load/store workloads, paired signed Count differences, and witnessed SP read/write overlap |
 | 300–304 | `dpc-start-gclk-n64-01` | Empty, NOP and FullSync controls, settled cursor/clock and MI.DP behavior |
 | 310–377 | `dpc-status-pairs-n64-01` | All 68 CPU and RSP clear/set combinations, repeated readback and unchanged cursor |
+| 388 | [Scalar operand visibility within a wrapping IMEM row](rsp.md#rsp-operand-visibility-within-a-wrapping-imem-row) | Row-tagged LUI results at a taken call target and a return delay slot, with resident and drained controls |
 | 392 | [DMEM FC0 and RSP completion timing](rsp.md#scheduler-timing-with-scratch-data-at-dmem-fc0) | Identical RSP instructions and DMA with a changed scratch word after launch, raw MI.SP and signed paired timing |
 | 393 | [Queued successor during a maximal IMEM read](rsp.md#queued-write-during-a-maximal-imem-read) | Active BUSY/FULL and row/cursor brackets, queued write promotion and data, and raw MI.SP before and after a separately requested BREAK |
 | 394 | [Fetch position and DPC offer before a queued write](rsp.md#fetch-position-and-dpc-offer-before-a-queued-write) | Copied versus resident instruction from the same active row, DPC offer before successor admission, and raw MI.DP and MI.SP |
@@ -59,3 +60,28 @@ Ports with more than one permissible physical response should report the raw
 response or an inclusive bound. A changed program location or competing bus
 load can invalidate an old timing bound. Record matching hardware samples
 before applying a new bound to a redesigned guest.
+
+
+## Parked Y79 scalar state before DPC START
+
+The same parked trap ROM reached post-BREAK PC `660` on both the N64
+and selected ares v15. The N64 had r3=`99990000` and r10=`99996D00`.
+Ares had r3=`33330000` and r10=`33336D00`. Both had r9=`99990000`.
+The matched receipts are `upper-q3903-y79-r2-grant-trap-n64-02.json` and
+`upper-q3903-y79-r2-grant-trap-ares-01.json`. A separate hardware
+boot skipped the trap. Another recorded pending START `996D00`.
+The ares operand history traces its r3 to the instruction at IMEM
+`1E0` after the first wrap. The corresponding N64 writer remains unknown.
+
+Use [#388](rsp.md#rsp-operand-visibility-within-a-wrapping-imem-row)
+to isolate scalar instruction visibility upstream of DPC. Its
+hardware-qualified RSP guest saves both LUI results across one active
+row, with separate resident and drained controls. Use
+[#394](rsp.md#fetch-position-and-dpc-offer-before-a-queued-write)
+to follow an earlier or later slot's scalar load through a bounded
+DPC offer and observe it before the successor DMA and raw MI.SP.
+[#389](rsp.md#successive-break-notifications-during-imem-dma-with-prior-and-later-dp)
+covers the interrupt sequence, and
+[#390](rdp.md#sequential-wrapping-dmem-and-imem-reads-before-dpc-admission)
+covers the sequential DMA gate and DPC admission. Silicon expectations
+for each case come from its own synthetic schedule.
