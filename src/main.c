@@ -335,6 +335,23 @@ static void publish(void)
                 }
             }
         }
+        const struct cpu_rsp_beam_trace *beam = accu_cpu_rsp_beam_trace(id);
+        if (beam) {
+            text_line(&chunk, "ACCU64/1 CPUBEAM %u %u %06" PRIx32 "\n", id, beam->line, beam->source);
+            for (unsigned j = 0; j < beam->count; ++j) {
+                const struct cpu_rsp_beam_sample *s = &beam->samples[j];
+                text_line(&chunk, "ACCU64/1 CPUBEAMROW %u %u %" PRIu32 " %" PRIu32
+                          " %08" PRIx32 " %+" PRId32 " %04" PRIx32 " %06" PRIx32 " %03" PRIx32 "\n",
+                          id, j, s->elapsed, s->loads, s->checksum, s->bytes,
+                          s->final_mem, s->final_dram, s->failed);
+                for (unsigned edge = 0; edge < 2; ++edge) {
+                    const struct cpu_rsp_beam_edge *e = edge ? &s->after : &s->before;
+                    text_line(&chunk, "ACCU64/1 CPUBEAMEDGE %u %u %u %" PRIu32 " %" PRIu32
+                              " %08" PRIx32 " %04" PRIx32 " %06" PRIx32 "\n",
+                              id, j, edge, e->count, e->vi, e->status, e->mem, e->dram);
+                }
+            }
+        }
         const struct rsp_irq_trace *irq = accu_rsp_irq_trace(id);
         if (irq) {
             text_line(&chunk, "ACCU64/1 SPIRQ %u %" PRIu32 " %" PRIu32 "\n",

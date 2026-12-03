@@ -6,6 +6,7 @@
 #include "rsp_progress.h"
 
 #include <libdragon.h>
+#include <string.h>
 
 /* Each result is a failed-check bitmap. Bit 0 is the first setup/timeout
    check. The remaining bits follow the comparison order in each test. */
@@ -1686,6 +1687,218 @@ static void cpu_rsp_timing(struct accu_result *result, bool mixed)
 static void cpu_rsp_compute(struct accu_result *r) { cpu_rsp_timing(r, false); }
 static void cpu_rsp_mixed(struct accu_result *r) { cpu_rsp_timing(r, true); }
 
+/* The VI phase is the treatment. Both arms run the same CPU and RSP code
+ * during the same incoming IMEM transfer. */
+enum {
+    BEAM_VI_REGS = 14, BEAM_VI_PERIOD = 526,
+    BEAM_VISIBLE = 142, BEAM_BLANK = 522,
+    BEAM_RSP_VALUE = 0x625,
+    BEAM_BAD_PHASE = 1u << 2, BEAM_BAD_LOAD = 1u << 3,
+};
+static const uint32_t beam_cpu_value = 0xb58327e1u;
+static uint32_t beam_saved_vi[BEAM_VI_REGS], beam_saved_sr;
+static uint16_t beam_scanout[320 * 240] __attribute__((aligned(64)));
+static uint32_t beam_load_words[1024] __attribute__((aligned(64)));
+static struct cpu_rsp_beam_trace beam_traces[4];
+
+extern uint32_t accu_cpu_rsp_uncached(volatile const uint32_t *ram, uint32_t *elapsed,
+                                     uint32_t *checksum);
+
+const struct cpu_rsp_beam_trace *accu_cpu_rsp_beam_trace(unsigned id)
+{
+    if (id < CPU_RSP_VISIBLE_LOADS || id > CPU_RSP_BLANK_DMA)
+        return NULL;
+    const struct cpu_rsp_beam_trace *trace = &beam_traces[id - CPU_RSP_VISIBLE_LOADS];
+    return trace->count ? trace : NULL;
+}
+
+static void restore_beam(void)
+{
+    *vi_control = 0;
+    restore_rsp();
+    for (unsigned i = 1; i < BEAM_VI_REGS; ++i)
+        if (i != 4)
+            vi_control[i] = beam_saved_vi[i];
+    *vi_control = beam_saved_vi[0];
+    sync_access();
+    __asm__ volatile("mtc0 %0,$12; nop; nop; nop" :: "r"(beam_saved_sr) : "memory");
+}
+
+static unsigned beam_line(void)
+{
+    return vi_control[4] & 0x3feu;
+}
+
+static bool wait_beam_line(unsigned target)
+{
+    uint32_t start = progress_count();
+    while (progress_count() - start < TICKS_FROM_MS(40))
+        if (beam_line() == target)
+            return true;
+    return false;
+}
+
+static struct cpu_rsp_beam_edge sample_beam_edge(void)
+{
+    struct cpu_rsp_beam_edge edge;
+    edge.count = progress_count();
+    edge.vi = vi_control[4];
+    edge.status = sp_registers[STATUS];
+    edge.mem = sp_registers[MEM_ADDR];
+    edge.dram = sp_registers[DRAM_ADDR];
+    return edge;
+}
+
+static int32_t beam_dma_position(uint32_t cursor, uint32_t source)
+{
+    if (cursor < source || cursor >= source + PROGRESS_SPAN || (cursor & 7))
+        return -1;
+    uint32_t offset = cursor - source;
+    uint32_t row = offset / PROGRESS_STRIDE, parcel = offset % PROGRESS_STRIDE;
+    return parcel <= PROGRESS_WIDTH ? (int32_t)(row * PROGRESS_WIDTH + parcel) : -1;
+}
+
+static void cpu_rsp_beam(struct accu_result *result, unsigned id)
+{
+    static const uint32_t mode[BEAM_VI_REGS] = {
+        0x13016, 0, 320, 1023, 0, 0x03e52239, 0x20d, 0xc15, 0x0c150c15,
+        0x006c02ec, 0x002501ff, 0x000e0204, 0x200, 0x400,
+    };
+    static const uint32_t program[] = {0x34080000u | BEAM_RSP_VALUE, 0xac080000};
+    const uint32_t last_first = 0x24080000u | BEAM_RSP_VALUE; /* Same result via ADDIU. */
+    const uint32_t descriptor = (PROGRESS_SKIP << 20) | ((PROGRESS_ROWS - 1) << 12) |
+                                (PROGRESS_WIDTH - 1);
+    const bool blank = (id - CPU_RSP_VISIBLE_LOADS) & 1;
+    const bool dma_metric = id >= CPU_RSP_VISIBLE_DMA;
+    /* N64 calibration medians and margins for each halfline. */
+    static const struct { int32_t center, margin; } references[2][2] = {
+        {{359, 4}, {391, 4}},
+        {{39112, 1800}, {50016, 1800}},
+    };
+    const int32_t center = references[dma_metric][blank].center;
+    const int32_t margin = references[dma_metric][blank].margin;
+    const unsigned line = blank ? BEAM_BLANK : BEAM_VISIBLE;
+    struct cpu_rsp_beam_trace *trace = &beam_traces[id - CPU_RSP_VISIBLE_LOADS];
+    *trace = (struct cpu_rsp_beam_trace){.line = line};
+    if (!claim_rsp(result, &restore.state))
+        return;
+
+    for (unsigned i = 0; i < BEAM_VI_REGS; ++i)
+        beam_saved_vi[i] = vi_control[i];
+    __asm__ volatile("mfc0 %0,$12" : "=r"(beam_saved_sr));
+    accu_on_cleanup(restore_beam);
+    __asm__ volatile("mtc0 %0,$12; nop; nop; nop" :: "r"(beam_saved_sr & ~1u) : "memory");
+    *vi_control = 0;
+    save_dma_addresses();
+    save_data(sp_dmem, 1);
+    for (unsigned i = 0; i < PROGRESS_WIDTH / 4; ++i)
+        saved_dma_bank[i] = sp_imem[i];
+    restore.dma_bank = sp_imem;
+    const unsigned reg = 8;
+    if (!save_registers(&reg, 1, 2)) {
+        accu_exact(result, 1, 0);
+        return;
+    }
+
+    const uint32_t source = (uintptr_t)progress_source & 0x007fffffu;
+    trace->source = source;
+    volatile uint32_t *const ram = UncachedAddr(progress_source);
+    data_cache_hit_writeback_invalidate(progress_source, PROGRESS_SPAN);
+    for (unsigned row = 0; row < PROGRESS_ROWS; ++row) {
+        volatile uint32_t *dst = ram + row * PROGRESS_STRIDE / 4;
+        for (unsigned i = 0; i < PROGRESS_WIDTH / 4; ++i)
+            dst[i] = program[i & 1];
+        if (row == PROGRESS_ROWS - 1)
+            dst[0] = last_first;
+    }
+    for (unsigned i = 0; i < 1024; ++i)
+        beam_load_words[i] = beam_cpu_value;
+    data_cache_hit_writeback_invalidate(beam_load_words, sizeof beam_load_words);
+    memset(beam_scanout, 0, sizeof beam_scanout);
+    data_cache_hit_writeback(beam_scanout, sizeof beam_scanout);
+    for (unsigned i = 2; i < BEAM_VI_REGS; ++i)
+        if (i != 4)
+            vi_control[i] = mode[i];
+    vi_control[1] = (uintptr_t)beam_scanout & 0x007fffffu;
+    *vi_control = mode[0];
+    sync_access();
+
+    uint32_t failed = 0, values[CPU_RSP_BEAM_REPEATS];
+    for (unsigned n = 0; n < CPU_RSP_BEAM_REPEATS; ++n) {
+        struct cpu_rsp_beam_sample *sample = &trace->samples[n];
+        for (unsigned i = 0; i < PROGRESS_WIDTH / 4; ++i)
+            sp_imem[i] = program[i & 1];
+        sp_dmem[0] = 0;
+        *sp_pc = 0;
+        sp_registers[MEM_ADDR] = 0x1000;
+        sp_registers[DRAM_ADDR] = source;
+        sync_access();
+        if (!wait_beam_line(line - 2) || !wait_beam_line(line)) {
+            accu_exact(result, 2, 0);
+            return;
+        }
+
+        sp_registers[STATUS] = SP_RELEASE | SP_CLEAR_BROKE | SP_CLEAR_STEP | SP_CLEAR_BREAK_IRQ;
+        sp_registers[READ_LEN] = descriptor;
+        sync_access();
+        sample->before = sample_beam_edge();
+        sample->loads = accu_cpu_rsp_uncached(UncachedAddr(beam_load_words),
+                                             &sample->elapsed, &sample->checksum);
+        sample->after = sample_beam_edge();
+        sp_registers[STATUS] = SP_STOP;
+        bool drained = wait_for_dma();
+        sample->final_mem = sp_registers[MEM_ADDR];
+        sample->final_dram = sp_registers[DRAM_ADDR];
+        trace->count = n + 1;
+
+        unsigned first = sample->before.vi & 0x3feu, last = sample->after.vi & 0x3feu;
+        unsigned advance = (last + BEAM_VI_PERIOD - first) % BEAM_VI_PERIOD;
+        if (first != line || advance < 4 || advance > 12 || (blank ? last > 36 : last > 510))
+            sample->failed |= BEAM_BAD_PHASE;
+        if (sample->elapsed < CPU_RSP_BEAM_BUDGET ||
+            sample->elapsed >= CPU_RSP_BEAM_BUDGET + 300 ||
+            !sample->loads || sample->checksum != (sample->loads & 1 ? beam_cpu_value : 0))
+            sample->failed |= BEAM_BAD_LOAD;
+        const uint32_t mask = SP_HALT | SP_BROKE | SP_DMA_FLAGS;
+        int32_t start = beam_dma_position(sample->before.dram, source);
+        int32_t end = beam_dma_position(sample->after.dram, source);
+        bool active = (sample->before.status & mask) == SP_STATUS_DMA_BUSY &&
+                      (sample->after.status & mask) == SP_STATUS_DMA_BUSY;
+        sample->bytes = active && start >= 0 && end > start ? end - start : -1;
+        if (sample->bytes < 0)
+            sample->failed |= 1u << 4;
+        if (!drained || (sp_registers[STATUS] & mask) != SP_HALT)
+            sample->failed |= 1u << 5;
+        if (sample->final_mem != 0x1000 || sample->final_dram != source + PROGRESS_SPAN)
+            sample->failed |= 1u << 6;
+        if (drained) {
+            for (unsigned i = 0; i < PROGRESS_WIDTH / 4; ++i)
+                if (sp_imem[i] != (i ? program[i & 1] : last_first))
+                    sample->failed |= 1u << 7;
+            if (sp_dmem[0] != BEAM_RSP_VALUE)
+                sample->failed |= 1u << 8;
+        }
+        failed |= sample->failed;
+        values[n] = dma_metric ? sample->bytes : sample->loads;
+        if (!drained)
+            break;
+    }
+    const uint32_t controls = dma_metric ? ~0u : BEAM_BAD_PHASE | BEAM_BAD_LOAD;
+    if (trace->count != CPU_RSP_BEAM_REPEATS || (failed & controls))
+        accu_exact(result, failed, 0);
+    else
+        accu_timing(result, accu_twice_median(values, CPU_RSP_BEAM_REPEATS),
+                    2 * (center - margin), 2 * (center + margin));
+}
+
+#define BEAM_CASE(name, id) \
+    static void name(struct accu_result *r) { cpu_rsp_beam(r, id); }
+BEAM_CASE(beam_visible_loads, CPU_RSP_VISIBLE_LOADS)
+BEAM_CASE(beam_blank_loads, CPU_RSP_BLANK_LOADS)
+BEAM_CASE(beam_visible_dma, CPU_RSP_VISIBLE_DMA)
+BEAM_CASE(beam_blank_dma, CPU_RSP_BLANK_DMA)
+#undef BEAM_CASE
+
 #undef ACTIVE_MFC0
 #undef ACTIVE_MTC0
 #undef ACTIVE_ORI
@@ -1891,5 +2104,9 @@ const struct accu_test accu_rsp_tests[] = {
     {RSP_IRQ_DP_AFTER, "rsp.irq.fullsync-after-sp2", rsp_irq_dp_after},
     {CPU_RSP_COMPUTE, "rsp.cpu-overlap.compute", cpu_rsp_compute},
     {CPU_RSP_MIXED, "rsp.cpu-overlap.cached-mix", cpu_rsp_mixed},
+    {CPU_RSP_VISIBLE_LOADS, "rsp.cpu-overlap.vi-visible-loads", beam_visible_loads},
+    {CPU_RSP_BLANK_LOADS, "rsp.cpu-overlap.vi-blank-loads", beam_blank_loads},
+    {CPU_RSP_VISIBLE_DMA, "rsp.cpu-overlap.vi-visible-dma", beam_visible_dma},
+    {CPU_RSP_BLANK_DMA, "rsp.cpu-overlap.vi-blank-dma", beam_blank_dma},
     {0},
 };

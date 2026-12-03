@@ -2,6 +2,7 @@
 #define ACCU64_CPU_RSP_TIMING_H
 
 #define CPU_RSP_ITERATIONS 1024
+#define CPU_RSP_BEAM_BUDGET 12000
 
 #ifndef __ASSEMBLER__
 #include <stdint.h>
@@ -25,6 +26,28 @@ struct cpu_rsp_trace {
 };
 
 const struct cpu_rsp_trace *accu_cpu_rsp_trace(unsigned id);
+enum { CPU_RSP_VISIBLE_LOADS = 854, CPU_RSP_BLANK_LOADS,
+       CPU_RSP_VISIBLE_DMA, CPU_RSP_BLANK_DMA };
+enum { CPU_RSP_BEAM_REPEATS = 4 };
+
+struct cpu_rsp_beam_edge {
+    uint32_t count, vi, status, mem, dram;
+};
+
+struct cpu_rsp_beam_sample {
+    struct cpu_rsp_beam_edge before, after;
+    uint32_t elapsed, loads, checksum, final_mem, final_dram;
+    int32_t bytes;
+    uint32_t failed;
+};
+
+struct cpu_rsp_beam_trace {
+    unsigned line, count;
+    uint32_t source;
+    struct cpu_rsp_beam_sample samples[CPU_RSP_BEAM_REPEATS];
+};
+
+const struct cpu_rsp_beam_trace *accu_cpu_rsp_beam_trace(unsigned id);
 #endif
 
 #endif

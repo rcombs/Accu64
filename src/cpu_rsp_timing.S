@@ -65,3 +65,38 @@
 
     probe accu_cpu_rsp_compute,0
     probe accu_cpu_rsp_mixed,1
+
+    .balign 32
+    .globl accu_cpu_rsp_uncached
+    .ent accu_cpu_rsp_uncached
+accu_cpu_rsp_uncached:
+    lui     $t0,%hi(1f)
+    addiu   $t0,$t0,%lo(1f)
+    cache   0x14,0($t0)
+    cache   0x14,32($t0)
+    cache   0x14,64($t0)
+    li      $v0,0
+    li      $t4,0
+    b       1f
+     nop
+
+    .balign 32
+1:  mfc0    $t5,$9
+    nop
+    nop
+    nop
+2:  andi    $t0,$v0,1023
+    sll     $t0,$t0,2
+    addu    $t0,$a0,$t0
+    lw      $t1,0($t0)
+    addiu   $v0,$v0,1
+    xor     $t4,$t4,$t1
+    mfc0    $t2,$9
+    subu    $t2,$t2,$t5
+    sltiu   $t3,$t2,CPU_RSP_BEAM_BUDGET
+    bnez    $t3,2b
+     nop
+    sw      $t2,0($a1)
+    jr      $ra
+     sw     $t4,0($a2)
+    .end accu_cpu_rsp_uncached
