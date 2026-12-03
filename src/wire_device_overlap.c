@@ -755,8 +755,201 @@ __attribute__((cold)) static void emit_onset(struct text_chunk *chunk, overlap_t
     }
 }
 
+enum { IMEM_START, IMEM_ADMITTED, IMEM_SP, IMEM_DP, IMEM_EDGES };
+struct imem_dpc_edge {
+    uint32_t lo, hi, start, end, current, status, mi;
+};
+struct imem_dpc_run {
+    struct imem_dpc_edge edge[IMEM_EDGES];
+    uint32_t failed, tag, source, busy, busy_mem, busy_dram, at_sp, pc, final_mem, final_dram, post_ack;
+};
+static struct imem_dpc_run imem_dpc[OVERLAP_REPEATS][IMEM_DPC_ARMS];
+static unsigned imem_dpc_count;
+static volatile const uint32_t *const imem_dpc_tag = (void *)0xa4000700;
+
+static void imem_dpc_capture(struct imem_dpc_edge *e, uint32_t lo, uint32_t hi, uint32_t mi)
+{
+    *e = (struct imem_dpc_edge){lo, hi, dpc[DPC_START], dpc[DPC_END],
+                                dpc[DPC_CURRENT], dpc[DPC_STATUS], mi};
+}
+
+static bool imem_dpc_observe(struct imem_dpc_run *r, uint32_t origin, unsigned phase,
+                            uint32_t prefix, uint32_t last_clear)
+{
+    for (;;) {
+        uint32_t status = *sp_status;
+        uint32_t mi = *mi_interrupt;
+        uint32_t now = TICKS_READ() - origin;
+        if (phase == IMEM_START && !r->busy && (status & SP_STATUS_DMA_BUSY)) {
+            r->busy = now;
+            r->busy_mem = sp_regs[0];
+            r->busy_dram = sp_regs[1];
+        }
+        if ((mi & MI_SP) && !r->edge[IMEM_SP].hi) {
+            r->at_sp = *sp_status;
+            r->pc = *sp_pc;
+            imem_dpc_capture(&r->edge[IMEM_SP], last_clear, now, mi);
+        }
+        if ((mi & MI_DP) && !r->edge[IMEM_DP].hi)
+            imem_dpc_capture(&r->edge[IMEM_DP], last_clear, now, mi);
+        if (phase == IMEM_START) {
+            if (status & SP_STATUS_SIG1) {
+                imem_dpc_capture(&r->edge[phase], last_clear, now, mi);
+                return true;
+            }
+            if (mi & MI_SP)
+                return true;
+        } else if (phase == IMEM_ADMITTED) {
+            if ((status & SP_STATUS_SIG2) && dpc[DPC_CURRENT] == prefix &&
+                !(dpc[DPC_STATUS] & (START_VALID | END_VALID))) {
+                imem_dpc_capture(&r->edge[phase], last_clear, TICKS_READ() - origin, mi);
+                return true;
+            }
+        } else if (r->edge[IMEM_SP].hi && r->edge[IMEM_DP].hi) {
+            return true;
+        }
+        if (now >= TICKS_FROM_MS(20))
+            return false;
+        last_clear = now;
+    }
+}
+
+static bool imem_dpc_trial(struct imem_dpc_run *r, unsigned arm, uint32_t base)
+{
+    const uint32_t start = base + 16, prefix = base + 24, end = base + 32;
+    const uint32_t prior = base + 8;
+    dpc[DPC_START] = base;
+    dma_barrier();
+    dpc[DPC_END] = prior;
+    dma_barrier();
+    dp_inflight = true;
+    if (!accu_rdp_wait_dp() || dpc[DPC_CURRENT] != prior || (dpc[DPC_STATUS] & DPC_BUSY))
+        goto timeout;
+    ack_dp();
+    dp_inflight = false;
+
+    r->source = accu_rsp_dpc_stage(arm);
+    const uint32_t origin = TICKS_READ();
+    accu_rsp_yield_start(RSP_GFX_ENTRY, false);
+    if (!imem_dpc_observe(r, origin, IMEM_START, prefix, 0))
+        goto timeout;
+    r->tag = *imem_dpc_tag;
+    if (r->tag != (arm == IMEM_DPC_EARLY ? IMEM_DPC_OLD : IMEM_DPC_NEW))
+        r->failed |= 128;
+    if (r->tag == IMEM_DPC_NEW && r->edge[IMEM_START].hi) {
+        dp_inflight = true;
+        const struct imem_dpc_edge *offer = &r->edge[IMEM_START];
+        if (offer->start != start || offer->end != prior || offer->current != prior ||
+            (offer->status & (START_VALID | END_VALID)) != START_VALID || (offer->mi & (MI_SP | MI_DP)))
+            r->failed |= 2;
+        uint32_t release = TICKS_READ() - origin;
+        *sp_status = SP_WSTATUS_SET_SIG0;
+        dma_barrier();
+        if (!imem_dpc_observe(r, origin, IMEM_ADMITTED, prefix, release))
+            goto timeout;
+        const struct imem_dpc_edge *accepted = &r->edge[IMEM_ADMITTED];
+        if (accepted->start != start || accepted->end != prefix || accepted->current != prefix ||
+            ((accepted->mi | *mi_interrupt) & (MI_SP | MI_DP)))
+            r->failed |= 4;
+        release = TICKS_READ() - origin;
+        *sp_status = SP_WSTATUS_CLEAR_SIG0;
+        dma_barrier();
+        if (!imem_dpc_observe(r, origin, IMEM_SP, prefix, release))
+            goto timeout;
+        const struct imem_dpc_edge *dp = &r->edge[IMEM_DP];
+        if (dp->start != start || dp->end != end || dp->current != end ||
+            (dp->status & DPC_BUSY) || r->edge[IMEM_SP].lo < accepted->hi || dp->lo < accepted->hi ||
+            r->pc != IMEM_DPC_NEW_PC)
+            r->failed |= 8;
+        ack_dp();
+        dp_inflight = false;
+    } else if (r->tag != IMEM_DPC_OLD || arm != IMEM_DPC_EARLY ||
+               r->pc != IMEM_DPC_OLD_PC || r->edge[IMEM_DP].hi ||
+               dpc[DPC_START] != base || dpc[DPC_END] != prior || dpc[DPC_CURRENT] != prior) {
+        r->failed |= 16;
+    }
+
+    while ((*sp_status & SP_STATUS_DMA_BUSY) && TICKS_READ() - origin < TICKS_FROM_MS(20))
+        ;
+    r->final_mem = sp_regs[0];
+    r->final_dram = sp_regs[1];
+    if ((*sp_status & 0xfu) != 3 ||
+        (arm && (r->final_mem != 0x1000 || r->final_dram != r->source + IMEM_DPC_BYTES)) ||
+        !accu_rsp_dpc_payload(arm))
+        r->failed |= 32;
+    *sp_status = 8;
+    dma_barrier();
+    r->post_ack = *mi_interrupt;
+    if (r->post_ack & (MI_SP | MI_DP))
+        r->failed |= 64;
+    return !r->failed;
+
+timeout:
+    r->failed |= 1;
+    return false;
+}
+
+__attribute__((cold)) static void imem_dpc_case(struct accu_result *result)
+{
+    imem_dpc_count = 0;
+    memset(imem_dpc, 0, sizeof imem_dpc);
+    owned_si = owned_dp = owned_sp = owned_vi = owned_ai = dp_inflight = false;
+    if (!accu_rdp_claim(result))
+        return;
+    owned_dp = true;
+    accu_on_cleanup(restore_overlap);
+    if (!accu_overlap_sp_claim(result))
+        return;
+    owned_sp = true;
+    accu_on_cleanup(restore_overlap);
+    const uint32_t base = physical(commands);
+    commands[0] = commands[6] = 0xe9000000u; /* Two private FullSyncs. */
+    commands[1] = commands[4] = commands[5] = commands[7] = 0;
+    data_cache_hit_writeback(commands, sizeof commands);
+    if (!accu_rsp_dpc_prepare(base + 16, base + 24, base + 32)) {
+        accu_exact(result, 1, 0);
+        return;
+    }
+    unsigned failed = 0;
+    for (unsigned rep = 0; rep < OVERLAP_REPEATS; ++rep) {
+        imem_dpc_count = rep + 1;
+        for (unsigned arm = 0; arm < IMEM_DPC_ARMS; ++arm) {
+            if (!imem_dpc_trial(&imem_dpc[rep][arm], arm, base)) {
+                failed |= 1u << arm;
+                if (dp_inflight || (imem_dpc[rep][arm].failed & 1))
+                    goto done;
+            }
+        }
+    }
+done:
+    accu_exact(result, failed, 0);
+}
+
+__attribute__((cold)) static void emit_imem_dpc(struct text_chunk *chunk, overlap_text_line emit)
+{
+    for (unsigned rep = 0; rep < imem_dpc_count; ++rep)
+        for (unsigned arm = 0; arm < IMEM_DPC_ARMS; ++arm) {
+            const struct imem_dpc_run *r = &imem_dpc[rep][arm];
+            if (!r->source && !r->failed)
+                continue;
+            emit(chunk, "ACCU64/1 IMEMDPC %u %u %u %x %04x %06x %u %04x %06x %03x %03x %04x %06x %02x\n",
+                 SP_IMEM_DPC_ID, rep, arm, r->failed, r->tag, r->source, r->busy, r->busy_mem,
+                 r->busy_dram, r->at_sp, r->pc, r->final_mem, r->final_dram, r->post_ack);
+            for (unsigned i = 0; i < IMEM_EDGES; ++i) {
+                const struct imem_dpc_edge *e = &r->edge[i];
+                if (e->hi)
+                    emit(chunk, "ACCU64/1 IMEMDPCEDGE %u %u %u %u %u %u %06x %06x %06x %03x %02x\n",
+                         SP_IMEM_DPC_ID, rep, arm, i, e->lo, e->hi, e->start, e->end, e->current, e->status, e->mi);
+            }
+        }
+}
+
 void accu_overlap_emit(unsigned id, struct text_chunk *chunk, overlap_text_line emit)
 {
+    if (id == SP_IMEM_DPC_ID) {
+        emit_imem_dpc(chunk, emit);
+        return;
+    }
     if (id == SI_AI_DP_ID) {
         emit_audio_order(chunk, emit);
         return;
@@ -831,6 +1024,7 @@ void accu_overlap_emit(unsigned id, struct text_chunk *chunk, overlap_text_line 
 }
 
 const struct accu_test accu_overlap_tests[] = {
+    {SP_IMEM_DPC_ID, "rdp.rsp-imem-overlay-admission", imem_dpc_case},
     {SI_SP_DP_ID, "si.sp-dma-with-prior-dp", overlap_case},
     {SI_SP_AI_ID, "si.sp-dma-with-ai-fifo", audio_case},
     {SI_AI_DP_ID, "si.audio-prior-dp-order", audio_order_case},

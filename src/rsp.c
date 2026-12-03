@@ -2315,6 +2315,84 @@ __attribute__((cold)) void accu_rsp_census_wait(bool wait)
     sync_access();
 }
 
+enum { IMEM_DPC_WRITER = 0x620, IMEM_DPC_POISON = 0x700, IMEM_DPC_GATE = 0xff8 };
+
+static uint32_t imem_dpc_jump(unsigned pc)
+{
+    return 0x08000000u | pc / 4;
+}
+
+__attribute__((cold)) bool accu_rsp_dpc_prepare(uint32_t start, uint32_t prefix, uint32_t end)
+{
+    const unsigned regs[] = {7, 8, 9};
+    const uint32_t writer[] = {
+        ACTIVE_SW(7, 0, OBSERVATION_OFFSET),
+        0x3c080000u | start >> 16, ACTIVE_ORI(8, 8, start & 0xffff), ACTIVE_MTC0(8, 8),
+        ACTIVE_ORI(8, 0, SP_WSTATUS_SET_SIG1), ACTIVE_MTC0(8, STATUS),
+        ACTIVE_MFC0(8, STATUS), 0x31080080, 0x1100fffd, 0, /* Wait for CPU SET_SIG0. */
+        0x3c080000u | prefix >> 16, ACTIVE_ORI(8, 8, prefix & 0xffff), ACTIVE_MTC0(8, 9),
+        ACTIVE_ORI(8, 0, SP_WSTATUS_SET_SIG2), ACTIVE_MTC0(8, STATUS),
+        ACTIVE_MFC0(8, STATUS), 0x31080080, 0x1500fffd, 0, /* Wait for CPU CLEAR_SIG0. */
+        0x3c080000u | end >> 16, ACTIVE_ORI(8, 8, end & 0xffff), ACTIVE_MTC0(8, 9),
+        13,
+    };
+    _Static_assert(IMEM_DPC_WRITER + sizeof writer == IMEM_DPC_NEW_PC &&
+                   IMEM_DPC_POISON + 8 == IMEM_DPC_OLD_PC &&
+                   IMEM_DPC_BYTES <= sizeof active_source, "IMEM writer and poison are outside DMA");
+    for (unsigned i = 0; i < sizeof saved_dma_bank / sizeof *saved_dma_bank; ++i)
+        saved_dma_bank[i] = sp_imem[i];
+    restore.dma_bank = sp_imem;
+    save_dma_addresses();
+    save_data(sp_dmem + OBSERVATION_OFFSET / 4, 1);
+    if (!save_registers(regs, sizeof regs / sizeof *regs, 13))
+        return false;
+    static const uint32_t clear[] = {SP_WSTATUS_CLEAR_SIG0, SP_WSTATUS_CLEAR_SIG1, SP_WSTATUS_CLEAR_SIG2};
+    for (unsigned i = 0; i < 3; ++i)
+        restore.restore_signals |= clear[i] << !!(restore.state.status & (SP_STATUS_SIG0 << i));
+    for (unsigned i = 0; i < sizeof writer / sizeof *writer; ++i)
+        sp_imem[IMEM_DPC_WRITER / 4 + i] = writer[i];
+    sp_imem[IMEM_DPC_POISON / 4] = ACTIVE_SW(7, 0, OBSERVATION_OFFSET);
+    sp_imem[IMEM_DPC_POISON / 4 + 1] = 13;
+    memset(active_source, 0, IMEM_DPC_BYTES);
+    active_source[IMEM_DPC_BYTES / 4 - 2] = imem_dpc_jump(IMEM_DPC_WRITER);
+    active_source[IMEM_DPC_BYTES / 4 - 1] = ACTIVE_ORI(7, 0, IMEM_DPC_NEW);
+    data_cache_hit_writeback(active_source, IMEM_DPC_BYTES);
+    sync_access();
+    return true;
+}
+
+__attribute__((cold)) uint32_t accu_rsp_dpc_stage(unsigned arm)
+{
+    const uint32_t bus = (uintptr_t)active_source & 0x007fffffu;
+    const uint32_t boot[] = {
+        arm ? ACTIVE_ORI(8, 0, IMEM_DPC_LOCAL) : imem_dpc_jump(IMEM_DPC_GATE),
+        arm ? ACTIVE_MTC0(8, MEM_ADDR) : 0,
+        0x3c090000u | bus >> 16, ACTIVE_ORI(9, 9, bus & 0xffff), ACTIVE_MTC0(9, DRAM_ADDR),
+        ACTIVE_ORI(8, 0, IMEM_DPC_BYTES - 1), ACTIVE_MTC0(8, READ_LEN), 0,
+        arm == IMEM_DPC_DRAIN ? ACTIVE_MFC0(8, DMA_BUSY) : 0,
+        arm == IMEM_DPC_DRAIN ? 0x1500fffe : 0, 0,
+        imem_dpc_jump(IMEM_DPC_GATE), 0,
+    };
+    write_program(boot, sizeof boot / sizeof *boot);
+    sp_imem[IMEM_DPC_GATE / 4] = imem_dpc_jump(arm ? IMEM_DPC_POISON : IMEM_DPC_WRITER);
+    sp_imem[IMEM_DPC_GATE / 4 + 1] = ACTIVE_ORI(7, 0, arm ? IMEM_DPC_OLD : IMEM_DPC_NEW);
+    sync_access();
+    return bus;
+}
+
+__attribute__((cold)) bool accu_rsp_dpc_payload(unsigned arm)
+{
+    if (sp_imem[0] != saved_dma_bank[0] || sp_imem[0x7fc / 4] != saved_dma_bank[0x7fc / 4])
+        return false;
+    const unsigned first = (IMEM_DPC_LOCAL & 0xfff) / 4;
+    const unsigned words = IMEM_DPC_BYTES / 4;
+    unsigned i = arm ? 0 : words - 2;
+    for (; i < words; ++i)
+        if (sp_imem[first + i] != active_source[i])
+            return false;
+    return true;
+}
+
 /* Use the same source, row geometry and payload as progressive read 277. */
 bool accu_dmem_bw_prepare(struct dmem_bw_geometry *g)
 {

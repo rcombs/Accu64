@@ -3,7 +3,7 @@
 
 #include "accu64.h"
 
-enum { SI_SP_DP_ID = 1020, SI_SP_AI_ID = 1024, SI_AI_DP_ID = 1026, OVERLAP_REPEATS = 3 };
+enum { SI_SP_DP_ID = 1020, SI_SP_AI_ID = 1024, SI_AI_DP_ID = 1026, SP_IMEM_DPC_ID = 385, OVERLAP_REPEATS = 3 };
 enum {
     OVERLAP_FIRST_WIDTH = 4096, OVERLAP_FIRST_ROWS = 125, OVERLAP_FIRST_SKIP = 8,
     OVERLAP_SECOND_WIDTH = 32, OVERLAP_SECOND_ROWS = 64, OVERLAP_SECOND_SKIP = 32,
@@ -38,6 +38,13 @@ enum { RSP_PRODUCER_HALT = 0x578, RSP_CENSUS_HALT = 0x594 };
 bool accu_rsp_producer_prepare(uint32_t start, uint32_t end, uint32_t prefix);
 void accu_rsp_producer_configure(unsigned loops, bool wait);
 void accu_rsp_census_wait(bool wait);
+enum { IMEM_DPC_RESIDENT, IMEM_DPC_DRAIN, IMEM_DPC_EARLY, IMEM_DPC_ARMS };
+enum { IMEM_DPC_NEW = 0x3341, IMEM_DPC_OLD = 0x3342, IMEM_DPC_NEW_PC = 0x67c,
+       IMEM_DPC_OLD_PC = 0x708, IMEM_DPC_BYTES = 2048, IMEM_DPC_LOCAL = 0x1800 };
+bool accu_rsp_dpc_prepare(uint32_t start, uint32_t prefix, uint32_t end);
+uint32_t accu_rsp_dpc_stage(unsigned arm);
+bool accu_rsp_dpc_payload(unsigned arm);
+
 
 
 __attribute__((cold)) bool accu_overlap_ai_claim(struct accu_result *);
