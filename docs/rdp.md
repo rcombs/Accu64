@@ -259,3 +259,29 @@ including both range-valid bits. The private list uses a single
 nonwrapping RDRAM range.
 
 [Raw report format](results.md#text)
+
+## Graphics RSP producer clock and output wait
+
+ID 383 is the timing control for the yield and audio cases. It marks
+the private RSP program as a graphics task and runs either 2,048 or
+8,192 iterations of the same three-instruction scalar loop. AI is
+disabled, the program issues no SP DMA, and each run starts at VI
+halfline 192 with horizontal scanout blanked. The RSP then submits
+the same private RDRAM list and sets SIG1. The CPU brackets the
+first visible SIG1 independently of the subsequent SP interrupt.
+
+Each length has a bypass arm that breaks immediately after SIG1 and
+an output-wait arm that polls DPC CURRENT and STATUS until the list
+is consumed and the command and range busy bits clear. The program
+and input are identical through SIG1. Both arms check the terminal
+DPC cursors, FullSync interrupt, ACKs and framebuffer corners.
+The release-to-SIG1 bracket must fit 3 × iterations − 256 through
+3 × iterations + 768 Count in both arms. The bypass arm requires SP
+before DP and at most 1,024 Count after SIG1. The wait arm requires
+260,000–275,000 Count from SIG1 to SP and a raw SP/DP separation
+within ±1,024 Count.
+The trace retains release and SIG1, accepted END, terminal CURRENT,
+raw MI.SP and MI.DP and their CPU acknowledgements. Signed differences
+can be computed from the corresponding bracket endpoints.
+
+[Raw report format](results.md#text)

@@ -325,6 +325,17 @@ and DP acknowledgement brackets. `PREEMPTDELTA` gives the signed
 decimal second audio release minus raw final graphics SP bracket.
 All absolute brackets are relative to launch.
 
+ID 383 emits `GFXWORK` with decimal ID, repeat, loop iterations,
+wait flag (0 bypass, 1 wait) and launch VI halfline, then a
+hexadecimal failure bitmap. Decimal Count brackets give SP release,
+SIG1 and raw MI.SP. Hexadecimal SP_STATUS, SP PC, DPC_STATUS and
+MI_INTR are sampled at raw MI.SP.
+
+`GFXWORKDP` gives decimal ID, repeat, loop iterations and wait flag,
+then decimal brackets for accepted DPC_END, terminal DPC_CURRENT and
+raw MI.DP, followed by the CPU SP and DP acknowledgement Counts.
+All Counts are relative to launch.
+
 ID 1020 emits `OVERLAP` with decimal ID and connected-controller
 bitmask, then hexadecimal SP first source/end, second source/end,
 launch PC and terminal BREAK PC. Each `OVERLAPROW` starts with
