@@ -3637,6 +3637,14 @@ __attribute__((cold)) void accu_rsp_imem_offer_emit(struct text_chunk *chunk, ov
             emit(chunk, "ACCU64/1 IMEMOFFEREND %u %u %u %u %06x %06x %03x %02x %02x %08x %08x\n",
                  SP_IMEM_OFFER_ID, n, arm, r->request, r->start, r->end, r->status, r->raw_before, r->raw_after,
                  r->first, r->last);
+            const struct imem_queue_sample *queued = &r->samples[OFFER_QUEUE];
+            if (queued->sp.count_after)
+                emit(chunk, "ACCU64/1 IMEMOFFERQUEUE %u %u %u %+d %u %u\n",
+                     SP_IMEM_OFFER_ID, n, arm, (int32_t)queued->current - (int32_t)r->offer,
+                     (unsigned)!!(queued->mi & IRQ_DP), (unsigned)!!(queued->mi & 1u));
+            else
+                emit(chunk, "ACCU64/1 IMEMOFFERQUEUE %u %u %u UNOBSERVED\n",
+                     SP_IMEM_OFFER_ID, n, arm);
             imem_queue_emit_edges(SP_IMEM_OFFER_ID, n, arm, r->samples, OFFER_SAMPLES, chunk, emit);
         }
 }
