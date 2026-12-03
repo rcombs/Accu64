@@ -436,6 +436,25 @@ The masked control's second BREAK bracket comes from HALT/BROKE.
 RSP-side BUSY, DRAM, local cursor, DRAM and BUSY. The two BUSY fields
 are decimal. The three cursors are hexadecimal.
 
+ID 390 emits `DMAPAIR` with decimal ID, repeat and arm (0 immediate
+short spacing, 1 immediate long spacing, 2 drained long spacing).
+Hexadecimal failure bitmap and source base precede decimal RSP loop
+iterations and the Count at which the CPU releases the second
+stage. Hexadecimal fields give first and final local and source
+cursors, SP status and PC at raw MI.SP, and post-ACK raw MI.
+Bits 0 through 6 cover timeout, first terminal cursors, the gate
+selection or second BUSY witness, START offer, NOP-prefix admission,
+raw completion witnesses, and final cursors or copied words.
+
+`DMAPAIRWORDS` gives decimal ID, repeat and arm, followed by
+hexadecimal first and last DMEM words captured after the first
+drain, the gate operand, and the final IMEM gate's two instructions.
+`OVERLAPSP` index 0 is the CPU cursor snapshot at the second BUSY
+observation. `DMAPAIREDGE` gives decimal ID, repeat, arm, event index
+(0 first drain, 1 START offer, 2 prefix accepted, 3 MI.SP, 4 MI.DP)
+and Count bracket, then hexadecimal START, END, CURRENT, DPC STATUS
+and raw MI. Counts are relative to the original RSP launch.
+
 ID 1020 emits `OVERLAP` with decimal ID and connected-controller
 bitmask, then hexadecimal SP first source/end, second source/end,
 launch PC and terminal BREAK PC. Each `OVERLAPROW` starts with

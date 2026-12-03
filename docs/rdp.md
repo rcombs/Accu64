@@ -341,6 +341,31 @@ The guest verifies the terminal DPC tuple and clears both interrupts.
 
 [Raw report format](results.md#text)
 
+## Sequential wrapping DMEM and IMEM reads before DPC admission
+
+ID 390 starts two RSP read descriptors with 256 rows of 4 KiB
+and 4,088 bytes of source skip. The first targets DMEM, and the
+second targets IMEM at `0x13f0` with a source view eight bytes
+later in the same private row bank. The first descriptor leaves
+two copied words in a DMEM witness before the RSP signals drain.
+The CPU records its terminal cursors and releases the second stage.
+
+Two arms run the same immediate gate fetch with zero and 2,048
+RSP loop iterations after that release. A third arm uses the
+long spacing and waits for the second DMA to drain before fetching
+the same gate. The gate's delay-slot operand selects an offset in a
+private RDP command bank. The RSP saves the operand before writing
+DPC START. Both offsets lead to a bounded NOP and FullSync range.
+
+The CPU records pending START against a completed prior range,
+releases the RSP to offer the NOP prefix, and waits for CURRENT to
+reach it before allowing the FullSync END. It brackets raw MI.SP
+and MI.DP independently. The final checks compare both banks to
+their source views, with separate checks for the DMEM witness
+words and the copied IMEM gate. The raw timing includes the CPU
+handshakes and the guest's own polling. The larger source bank
+requires an Expansion Pak.
+
 ## RDP rectangle fill completion cost
 
 ID 386 varies the CPU-submitted list length and fill area with SP
