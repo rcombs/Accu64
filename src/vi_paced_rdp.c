@@ -83,9 +83,9 @@ struct census_run {
     uint32_t beam, failed, slots, max_late, cost_min, cost_max;
     uint32_t running, pc_changed, dma, pending, sp_ack, dp_ack;
 };
-/* Keep this trace out of the large, alignment-sensitive BSS buffers. */
+/* The SDK places this BSS section after the timing fixtures' working buffers. */
 static struct census_run census[YIELD_REPEATS][CENSUS_CONTEXTS][CENSUS_MODES]
-    __attribute__((section(".sbss.accu_census")));
+    __attribute__((section(".gnu.linkonce.b.accu64_sp_census")));
 static unsigned yield_count, preempt_count, producer_count, census_count;
 static uint32_t yield_end;
 static bool yield_ai_owned;
