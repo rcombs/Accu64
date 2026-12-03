@@ -1,5 +1,74 @@
 # Console qualification
 
+## AI FIFO, prior DP and SI ordering
+
+Tests 1025 and 1026 were built from a source archive with the pinned
+libdragon SDK. ROM SHA-256 `d271a8a2d4587a7a52b11147cb36dcaa7793783262d22b57e445005ed853d87f`.
+The NTSC N64, Expansion Pak and EverDrive-64 X7 booted the same ROM
+with four neutral controllers and with all controllers absent. Both
+rows passed the full batches and targeted reruns. The 579-row
+four-controller batch retained the known X7 and controller-fixture
+exceptions at 139 and 539. All three corrected optical packets
+from the four-controller retry matched USB. A separate build measured the
+test 380 successor FullSync at 10,997–11,179 Count. Its upper
+acceptance limit is 11,500 Count to cover that observed spread.
+
+Both arms used the same AI queue and SI packet. Prior MI.DP was
+visible and separately ACKed before SI issue in the outstanding
+arm. The drained arms had no DP edge in the measurement window.
+The table retains launch-relative CP0 Count across three pairs
+from each cold batch and each targeted rerun.
+[Test schedule](si.md#audio-fifo-prior-graphics-and-si-ordering)
+
+| Controllers | Prior DP | Raw DP | SI issue | Raw MI.SI | SI software service | Issue to raw MI.SI |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Four | Drained | — | 8,232–8,267 | 64,220–64,288 | 64,293–67,105 | 55,975–56,056 |
+| Four | Outstanding | 2,716–2,794 | 8,238–8,294 | 64,241–64,342 | 64,273–66,697 | 55,992–56,073 |
+| None | Drained | — | 8,232–8,265 | 55,206–55,254 | 55,284–58,398 | 46,949–47,014 |
+| None | Outstanding | 2,729–2,797 | 8,237–8,291 | 55,219–55,327 | 55,251–57,936 | 46,966–47,064 |
+
+Outstanding-minus-drained SI latency was −64 to +98
+Count with four controllers and −48 to +98 with none.
+Pinned Mupen v23 on the same ROM observed the outstanding DP edge
+at 0–132 Count and failed the qualified DP interval.
+The raw reports retain MI bits, both ACKs and the service brackets.
+
+The Y79 game observer motivates the device schedule. The game used
+different audio banks and boot paths on console and Mupen. The test
+uses a synthetic AI FIFO and a shared SI Count schedule for the paired
+arms. The game receipt has SHA-256
+`6288f2996386941b4fd59cd7416be692a374ea933a15a069203d75d1f1c240e4`.
+
+## RSP branch completion at two CPU polling cadences
+
+Test 1025 retains its original RSP instruction bodies and path
+checksums. On console, every matched taken-minus-untaken bracket
+fit the accepted interval at both cadences. Spacing the CPU reads
+widened the observed brackets. The table gives CP0 Count across
+both controller configurations.
+[Test body and acceptance ranges](rsp.md#scalar-addiu-to-branch-issue-timing)
+
+| CPU status polling | HALT bracket width | BEQ taken minus untaken | BNE taken minus untaken |
+| --- | ---: | ---: | ---: |
+| Tight | 33 | +1,474 to +1,565 | +1,494 to +1,566 |
+| 96 Count minimum | 117 | +1,411 to +1,649 | +1,411 to +1,649 |
+
+The exact experimental Mupen bundle from the earlier taken-branch
+trial was rebuilt and hash-verified. Its flag-off completion
+intervals overlapped zero for both cadences. With the flag on, its
+taken-minus-untaken result was +3,045 to +3,137 Count
+with tight polling and +1,616 to +1,854 with spaced polling.
+The scheduler's CPU-visible result is sensitive to the polling
+cadence on this ROM. The earlier direct issue-clock experiment and
+full-ROM receipt have SHA-256
+`fe2908b7d9d741721746f1970db6d9bc00bb82d3de6879b20d5eb1c29d13c369`.
+
+Four-controller raw USB SHA-256 `72be61307a147875b5eaf3d688d35e6006752775b6dc4c217a5667d6cb30769f`.
+No-controller raw USB SHA-256 `352210a456e9c728b85adc221146a91e6a3e4b216fa03c5e1d282eb3919fd77f`.
+Selected Mupen packet SHA-256 `0bd0eaddf17cc662154edf2281df89d577042cf08c67f09b03b64227b13a6453`.
+Experimental Mupen control SHA-256 `04bd8507b9107309c5b28db3b5c9de1f34846e62df45e9dea3902b1830eaac6c`.
+Experimental Mupen taken flag SHA-256 `4bbb32736c6afa58750f25dd238ad779406ee99edc8ad8df7f0aaf55c2af0a3f`.
+
 ## RSP scalar ADDIU to branch issue timing
 
 Test 1025 was built with the pinned libdragon SDK from a source archive.
