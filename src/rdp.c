@@ -120,6 +120,20 @@ RANGE_CASE(empty_after_sync, true, 0, false)
 RANGE_CASE(second_full_sync, true, 8, true)
 RANGE_CASE(nop_after_sync, true, 8, false)
 
+static bool claim_rdp_sp(void)
+{
+    saved_sp_status = *sp_status;
+    if ((saved_sp_status & 0xF) != 1 || (*mi_interrupt & 1))
+        return false;
+    saved_sp_pc = *sp_pc;
+    for (unsigned i = 0; i < 16; ++i)
+        sp_backup[i] = sp_imem[SP_CODE / 4 + i];
+    for (unsigned i = 0; i < 5; ++i)
+        sp_data_backup[i] = sp_dmem[SP_DATA / 4 + i];
+    own_sp = true;
+    return true;
+}
+
 static bool rsp_command(uint32_t command, uint32_t *before, uint32_t *after)
 {
     /* Use spare local memory, preserving both scratch GPRs inside the
@@ -133,15 +147,8 @@ static bool rsp_command(uint32_t command, uint32_t *before, uint32_t *after)
     };
 #undef SW
 #undef LW
-    saved_sp_status = *sp_status;
-    if ((saved_sp_status & 0xF) != 1 || (*mi_interrupt & 1))
+    if (!claim_rdp_sp())
         return false;
-    saved_sp_pc = *sp_pc;
-    for (unsigned i = 0; i < 16; ++i)
-        sp_backup[i] = sp_imem[SP_CODE / 4 + i];
-    for (unsigned i = 0; i < 5; ++i)
-        sp_data_backup[i] = sp_dmem[SP_DATA / 4 + i];
-    own_sp = true;
     for (unsigned i = 0; i < 16; ++i)
         sp_imem[SP_CODE / 4 + i] = instructions[i];
     sp_dmem[SP_DATA / 4 + 4] = command;
@@ -156,6 +163,248 @@ static bool rsp_command(uint32_t command, uint32_t *before, uint32_t *after)
     *before = sp_dmem[SP_DATA / 4 + 2] & 7;
     *after = sp_dmem[SP_DATA / 4 + 3] & 7;
     return *sp_pc == SP_CODE + sizeof instructions;
+}
+
+/* The RDP fetches one high bus word and then a bounded authored low page.
+ * The CPU executes above the saved low region, with interrupts masked. */
+enum {
+    WRAP_START = 0xfffff8, WRAP_LIST = 0x200, WRAP_END = 0x240,
+    WRAP_BYTES = WRAP_END + 8, WRAP_HOLD = 4096
+};
+enum {
+    WRAP_FIRST, WRAP_FIRST_ACK, WRAP_FROZEN, WRAP_PENDING, WRAP_DUPLICATE,
+    WRAP_TERMINAL, WRAP_SECOND_ACK, WRAP_CLEAN, WRAP_SECOND_DP, WRAP_EDGES
+};
+_Static_assert(WRAP_BYTES <= 0x400, "Stage commands below the CPU text");
+static volatile uint32_t *const wrap_low = (void *)0xa0000000;
+static void *const wrap_cached = (void *)0x80000000;
+static uint32_t wrap_saved[WRAP_BYTES / sizeof(uint32_t)]
+    __attribute__((section(".gnu.linkonce.b.accu64_wrap_saved")));
+static uint32_t wrap_pixel[4] __attribute__((aligned(64)));
+static uint32_t wrap_pending[2] __attribute__((aligned(16)));
+static uint32_t wrap_sr;
+static bool wrap_owned;
+
+struct wrap_edge { uint32_t tick, start, end, current, status, mi, sp, pc; };
+struct wrap_run {
+    struct wrap_edge edges[WRAP_EDGES];
+    uint32_t valid, failed, pixel, expected, low_opcode, queue, full_lo, full_hi;
+};
+static struct wrap_run wrap_runs[2] __attribute__((section(".gnu.linkonce.b.accu64_wrap_trace")));
+static bool wrap_restored;
+
+__attribute__((cold)) static void wrap_restore(void)
+{
+    if (!wrap_owned)
+        return;
+    uint32_t status = dpc[DPC_STATUS];
+    if (status & DPC_BUSY) {
+        dpc[DPC_STATUS] = 0x20; /* Discard commands before restoring this memory. */
+        if (status & START_VALID)
+            dpc[DPC_END] = dpc[DPC_START]; /* Release the outstanding latch with an empty range. */
+    }
+    dma_barrier();
+    for (unsigned i = 0; i < WRAP_BYTES / 4; ++i)
+        wrap_low[i] = wrap_saved[i];
+    dma_barrier();
+    inst_cache_hit_invalidate(wrap_cached, WRAP_BYTES);
+    wrap_restored = true;
+    for (unsigned i = 0; i < WRAP_BYTES / 4; ++i)
+        wrap_restored &= wrap_low[i] == wrap_saved[i];
+    wrap_owned = false;
+    accu_rdp_restore();
+    __asm__ volatile("mtc0 %0,$12; nop; nop; nop" :: "r"(wrap_sr) : "memory");
+}
+
+__attribute__((cold)) static void wrap_sample(struct wrap_run *r, unsigned edge, uint32_t start)
+{
+    struct wrap_edge *s = &r->edges[edge];
+    s->tick = TICKS_READ() - start;
+    s->start = dpc[DPC_START];
+    s->end = dpc[DPC_END];
+    s->current = dpc[DPC_CURRENT];
+    s->status = dpc[DPC_STATUS];
+    s->mi = *mi_interrupt;
+    s->sp = *sp_status;
+    s->pc = *sp_pc;
+    r->valid |= 1u << edge;
+}
+
+static bool wrap_sp_active(const struct wrap_edge *s)
+{
+    return !(s->sp & 0xf) && !(s->mi & 1u);
+}
+
+__attribute__((cold)) static void wrap_trial(struct wrap_run *r, bool fullsync)
+{
+    const uint32_t from = (uintptr_t)line & 0x1fffffffu;
+    const uint32_t pending = r->queue = (uintptr_t)wrap_pending & 0x1fffffffu;
+    const uint32_t dest = (uintptr_t)wrap_pixel & 0x1fffffffu;
+    r->expected = 0x9c679c67;
+    r->low_opcode = fullsync ? 0xa9ab5c21 : 0x80ab5c21;
+    const uint32_t list[] = {
+        0xe7000000, 0,                 /* PipeSync. */
+        0xff100003, dest,              /* RGBA16, four pixels wide. */
+        0xed000000, 0x00010004,        /* 4 × 1 scissor. */
+        0xef300000, 0,                 /* Fill cycle. */
+        0xf7000000, r->expected,
+        0xf600c000, 0,                 /* Four pixels in row zero. */
+        0xe7000000, 0,
+        r->low_opcode, 0x56a1bc23,     /* Only the low six opcode bits vary. */
+        0xe9000000, 0,                 /* Guard command outside the range. */
+    };
+    _Static_assert(sizeof list == WRAP_BYTES - WRAP_LIST, "Keep the authored list bounded");
+    for (unsigned i = 0; i < WRAP_LIST / 4; ++i)
+        wrap_low[i] = 0;
+    for (unsigned i = 0; i < sizeof list / sizeof *list; ++i)
+        wrap_low[WRAP_LIST / 4 + i] = list[i];
+    volatile uint32_t *pixel = UncachedAddr(wrap_pixel);
+    pixel[0] = pixel[1] = 0x12341234;
+    pixel[2] = 0x93a193a1;
+    dma_barrier();
+
+    uint32_t start = TICKS_READ();
+    dpc[DPC_START] = from;
+    dpc[DPC_END] = from + 8;
+    if (!accu_rdp_wait_dp() || !drain(from + 8))
+        r->failed |= 1;
+    wrap_sample(r, WRAP_FIRST, start);
+    *mi_mode = 0x800;
+    dma_barrier();
+    wrap_sample(r, WRAP_FIRST_ACK, start);
+    if (!(r->edges[WRAP_FIRST].mi & MI_DP) ||
+        (r->edges[WRAP_FIRST_ACK].mi & MI_DP))
+        r->failed |= 1;
+
+    *sp_pc = SP_CODE;
+    *sp_status = 1 | 4 | 8 | 0x20 | 0x80;
+    dpc[DPC_STATUS] = 8; /* FREEZE keeps the pending START experiment ordered. */
+    dpc[DPC_START] = WRAP_START;
+    dpc[DPC_END] = WRAP_END;
+    dma_barrier();
+    wrap_sample(r, WRAP_FROZEN, start);
+    dpc[DPC_START] = pending;
+    dma_barrier();
+    wrap_sample(r, WRAP_PENDING, start);
+    dpc[DPC_START] = from; /* Later START must leave the pending slot alone. */
+    dma_barrier();
+    wrap_sample(r, WRAP_DUPLICATE, start);
+    if ((r->edges[WRAP_FROZEN].status & START_VALID) ||
+        !(r->edges[WRAP_PENDING].status & START_VALID) ||
+        r->edges[WRAP_FROZEN].end != WRAP_END ||
+        r->edges[WRAP_DUPLICATE].end != WRAP_END ||
+        r->edges[WRAP_PENDING].start != pending ||
+        r->edges[WRAP_DUPLICATE].start != pending ||
+        ((r->edges[WRAP_FROZEN].mi | r->edges[WRAP_DUPLICATE].mi) & MI_DP))
+        r->failed |= 2;
+
+    uint32_t release = TICKS_READ();
+    dpc[DPC_STATUS] = 4;
+    uint32_t hi = 0, clear = 0;
+    do {
+        const uint32_t mi = *mi_interrupt;
+        hi = TICKS_READ() - release;
+        if (mi & MI_DP) {
+            if (!r->full_hi) {
+                r->full_lo = clear;
+                r->full_hi = hi;
+                wrap_sample(r, WRAP_SECOND_DP, start);
+            }
+        } else {
+            clear = hi;
+        }
+        if (hi >= WRAP_HOLD && dpc[DPC_CURRENT] == WRAP_END)
+            break;
+    } while (hi < TICKS_FROM_MS(10));
+    wrap_sample(r, WRAP_TERMINAL, start);
+    r->pixel = pixel[0];
+    const struct wrap_edge *terminal = &r->edges[WRAP_TERMINAL];
+    if (terminal->current != WRAP_END || terminal->end != WRAP_END ||
+        terminal->start != pending || !(terminal->status & START_VALID))
+        r->failed |= 4;
+    if (!!r->full_hi != fullsync || !!(terminal->mi & MI_DP) != fullsync)
+        r->failed |= 8;
+    if (r->pixel != r->expected || pixel[1] != r->expected || pixel[2] != 0x93a193a1)
+        r->failed |= 16;
+    if (!wrap_sp_active(&r->edges[WRAP_DUPLICATE]) || !wrap_sp_active(terminal) ||
+        (r->full_hi && !wrap_sp_active(&r->edges[WRAP_SECOND_DP])))
+        r->failed |= 32;
+    *mi_mode = 0x800;
+    dma_barrier();
+    wrap_sample(r, WRAP_SECOND_ACK, start);
+    if (r->edges[WRAP_SECOND_ACK].mi & (MI_DP | 1u))
+        r->failed |= 64;
+
+    /* Grant the pending range only after scoring the wrapped execution. */
+    *sp_status = 2 | 4 | 8;
+    if (terminal->start != pending || !(terminal->status & START_VALID)) {
+        r->failed |= 128;
+        return;
+    }
+    dpc[DPC_END] = pending + 8;
+    if (!drain(pending + 8) || !accu_rdp_wait_dp())
+        r->failed |= 128;
+    wrap_sample(r, WRAP_CLEAN, start);
+    *mi_mode = 0x800;
+    dma_barrier();
+}
+
+__attribute__((cold)) static void wrapped_fullsync(struct accu_result *result)
+{
+    wrap_restored = false;
+    for (unsigned i = 0; i < 2; ++i)
+        wrap_runs[i] = (struct wrap_run){0};
+    if (!accu_rdp_claim(result))
+        return;
+    if (!claim_rdp_sp()) {
+        accu_skip(result, 1);
+        return;
+    }
+    __asm__ volatile("mfc0 %0,$12" : "=r"(wrap_sr));
+    __asm__ volatile("mtc0 %0,$12; nop; nop; nop" :: "r"(wrap_sr & ~1u) : "memory");
+    accu_on_cleanup(wrap_restore);
+    data_cache_hit_writeback_invalidate(wrap_cached, WRAP_BYTES);
+    for (unsigned i = 0; i < WRAP_BYTES / 4; ++i)
+        wrap_saved[i] = wrap_low[i];
+    wrap_owned = true;
+
+    line[0] = wrap_pending[0] = 0xe9000000;
+    line[1] = wrap_pending[1] = 0;
+    data_cache_hit_writeback(line, sizeof line);
+    data_cache_hit_writeback(wrap_pending, sizeof wrap_pending);
+    data_cache_hit_writeback_invalidate(wrap_pixel, sizeof wrap_pixel);
+    sp_imem[SP_CODE / 4] = 0x08000000 | (SP_CODE / 4); /* Running loop, no GPR writes. */
+    sp_imem[SP_CODE / 4 + 1] = 0;
+    dma_barrier();
+    wrap_trial(&wrap_runs[0], true);
+    if (!(wrap_runs[0].failed & 128))
+        wrap_trial(&wrap_runs[1], false);
+
+    wrap_restore();
+    accu_exact(result, wrap_runs[0].failed | (wrap_runs[1].failed << 8) |
+               ((uint32_t)!wrap_restored << 16), 0);
+}
+
+__attribute__((cold)) void accu_rdp_wrap_emit(unsigned id, struct text_chunk *chunk,
+                                             void (*emit)(struct text_chunk *, const char *, ...))
+{
+    if (id != RDP_WRAP_ID)
+        return;
+    for (unsigned arm = 0; arm < 2; ++arm) {
+        const struct wrap_run *r = &wrap_runs[arm];
+        if (!r->valid)
+            continue;
+        emit(chunk, "ACCU64/1 RDPWRAP %u %u %02x %04x %08x %08x %08x %06x %u %u %u\n",
+             id, arm, r->failed, r->valid, r->pixel, r->expected, r->low_opcode,
+             r->queue, r->full_lo, r->full_hi, wrap_restored);
+        for (unsigned edge = 0; edge < WRAP_EDGES; ++edge) {
+            if (!(r->valid & (1u << edge)))
+                continue;
+            const struct wrap_edge *s = &r->edges[edge];
+            emit(chunk, "ACCU64/1 RDPWRAPEDGE %u %u %u %u %06x %06x %06x %03x %02x %03x %03x\n",
+                 id, arm, edge, s->tick, s->start, s->end, s->current, s->status, s->mi, s->sp, s->pc);
+        }
+    }
 }
 
 /* Pairs of clear/set commands sent in one DPC_STATUS write retain the old
@@ -223,6 +472,7 @@ const struct accu_test accu_rdp_tests[] = {
     {303, "RDP second FullSync", second_full_sync},
     /* A consumed NOP advances CURRENT, but it has no FullSync side effect. */
     {304, "RDP NOP after FullSync", nop_after_sync},
+    {RDP_WRAP_ID, "rdp.wrapped-low-fullsync", wrapped_fullsync},
 #define PAIR_CASE(id, initial, command) {id, "DPC CPU " #initial "/" #command, cpu_##id},
 #include "rdp_pairs.inc"
 #undef PAIR_CASE

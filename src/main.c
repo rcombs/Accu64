@@ -6,6 +6,7 @@
 #include "fault.h"
 #include "report.h"
 #include "rdp_vi.h"
+#include "rdp_test.h"
 #include "datamatrix.h"
 #include "rsp_active_mem.h"
 #include "rsp_cache.h"
@@ -24,7 +25,7 @@
 #include "mode_config.inc"
 #include "build_id.inc"
 
-#define MAX_TESTS 597
+#define MAX_TESTS 598
 #define MAX_PAGES ((MAX_TESTS + ACCU_PAGE_SIZE - 1) / ACCU_PAGE_SIZE)
 #define GRID_X 10
 #define GRID_Y 178
@@ -140,7 +141,7 @@ static void run_range(unsigned first, unsigned last, bool batch)
                          (id >= 500 && id < 600) || (id >= 800 && id < 1000) || (id >= REUSE_FIRST && id <= REUSE_LAST) ||
                          (id >= RDP_VI_RETRACE && id <= RDP_VI_CENSUS) || id == SI_SP_DP_ID || id == SP_IMEM_DPC_ID || id == RDP_FILL_COST ||
                          id == SI_SP_AI_ID || id == RSP_SCALAR_BRANCH_ID || id == RSP_FC0_ID || id == SP_IMEM_QUEUE_ID || id == SP_IMEM_OFFER_ID || id == SP_IMEM_CURSOR_ID || id == SI_AI_DP_ID ||
-                         id == SP_IMEM_SLOT_ID || id == SP_IMEM_RETIRE_ID ||
+                         id == SP_IMEM_SLOT_ID || id == SP_IMEM_RETIRE_ID || id == RDP_WRAP_ID ||
                          (id >= DMEM_BW_FIRST && id <= DMEM_BW_LAST);
         if (quiet_bus && !si_prepared) {
             si_prepared = true;
@@ -367,6 +368,7 @@ static void publish(void)
             }
         }
         accu_rdp_vi_emit(id, &chunk, text_line);
+        accu_rdp_wrap_emit(id, &chunk, text_line);
         accu_reuse_emit(id, &chunk, text_line);
         accu_overlap_emit(id, &chunk, text_line);
         accu_rsp_timing_emit(id, &chunk, text_line);

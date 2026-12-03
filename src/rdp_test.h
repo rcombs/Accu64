@@ -18,6 +18,7 @@ enum {
     MI_DP = 0x20,
     DPC_BUSY = START_VALID | END_VALID | DMA_BUSY | COMMAND_BUSY,
 };
+enum { RDP_WRAP_ID = 305 };
 
 static volatile uint32_t *const dpc = (void *)0xa4100000;
 static volatile uint32_t *const mi_mode = (void *)0xa4300000;
@@ -27,6 +28,8 @@ static volatile uint32_t *const sp_status = (void *)0xa4040010;
 bool accu_rdp_claim(struct accu_result *);
 void accu_rdp_restore(void);
 bool accu_rdp_wait_dp(void);
+struct text_chunk;
+void accu_rdp_wrap_emit(unsigned id, struct text_chunk *, void (*emit)(struct text_chunk *, const char *, ...));
 
 static inline void dma_barrier(void)
 {
