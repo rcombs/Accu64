@@ -2205,7 +2205,7 @@ __attribute__((cold)) bool accu_rsp_yield_prepare(uint32_t start, uint32_t end)
     const unsigned regs[] = {4, 6, 7, 8, 9, 10};
     const uint32_t graphics[GRAPHICS_WORDS] = {
         ACTIVE_ORI(4, 0, RSP_GFX_SEGMENTS), ACTIVE_ORI(6, 0, 0),
-        ACTIVE_ORI(7, 0, 2048), 0x24e7ffff, 0x14e0fffe, 0,
+        ACTIVE_ORI(7, 0, RSP_GFX_LOOPS), 0x24e7ffff, 0x14e0fffe, 0,
         0x2484ffff, 0x10800009, 0x24c60001, /* Final segment branches to submission. */
         ACTIVE_MFC0(8, STATUS), 0x31080080, 0x1100fff6, /* Live CPU yield request. */
         ACTIVE_ORI(8, 0, SP_WSTATUS_SET_SIG1 | SP_WSTATUS_SET_SIG2),
@@ -2232,6 +2232,12 @@ __attribute__((cold)) bool accu_rsp_yield_prepare(uint32_t start, uint32_t end)
         sp_imem[RSP_AUDIO_ENTRY / 4 + i] = audio[i];
     sync_access();
     return true;
+}
+
+void accu_rsp_yield_loops(unsigned loops)
+{
+    sp_imem[PROGRAM_OFFSET / 4 + 2] = ACTIVE_ORI(7, 0, loops);
+    sync_access();
 }
 
 void accu_rsp_yield_start(unsigned pc, bool request)

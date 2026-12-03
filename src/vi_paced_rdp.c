@@ -59,7 +59,16 @@ struct yield_run {
     struct yield_edge sp[YIELD_EVENTS], dp;
 };
 static struct yield_run yields[YIELD_REPEATS][YIELD_ARMS];
-static unsigned yield_count;
+enum { PREEMPT_ARMS = 2, AUDIO_FIRST = 8500, GRAPHICS_RESUME = 12500,
+       AUDIO_REQUEST = 20000, AUDIO_SECOND = 36000, GRAPHICS_FINAL = 40500 };
+struct preempt_run {
+    struct yield_run trace;
+    struct rdp_vi_bracket request, command;
+    uint32_t request_start, request_status, post_command;
+    struct rdp_vi_snapshot at_request;
+};
+static struct preempt_run preempts[YIELD_REPEATS][PREEMPT_ARMS];
+static unsigned yield_count, preempt_count;
 static uint32_t yield_end;
 static bool yield_ai_owned;
 
@@ -339,9 +348,14 @@ static void paced_416(struct accu_result *r) { paced_case(r, 1); }
 
 static void emit_retrace(struct text_chunk *, rdp_vi_text_line);
 static void emit_yield(struct text_chunk *, rdp_vi_text_line);
+static void emit_preempt(struct text_chunk *, rdp_vi_text_line);
 
 void accu_rdp_vi_emit(unsigned id, struct text_chunk *chunk, rdp_vi_text_line emit)
 {
+    if (id == RDP_VI_PREEMPT) {
+        emit_preempt(chunk, emit);
+        return;
+    }
     if (id == RDP_VI_YIELD) {
         emit_yield(chunk, emit);
         return;
@@ -873,7 +887,7 @@ static void yield_snapshot(struct yield_edge *e, uint32_t mi)
     e->dpc = dpc[DPC_STATUS];
 }
 
-static bool wait_yield(struct yield_poll *p, struct yield_edge *sp, uint32_t release_lo)
+static bool wait_yield(struct yield_poll *p, struct yield_edge *sp, uint32_t release_lo, uint32_t limit)
 {
     struct yield_run *r = p->out;
     uint32_t last_sp_clear = release_lo;
@@ -922,13 +936,14 @@ static bool wait_yield(struct yield_poll *p, struct yield_edge *sp, uint32_t rel
         if (!sp && r->dp.tick.hi)
             return true;
         last_sp_clear = lo;
-        if (lo >= TICKS_FROM_MS(30))
+        if (lo >= limit)
             return false;
     }
 }
 
-static bool yield_trial(struct yield_run *r, unsigned count, uint32_t start_bus)
+static bool begin_yield(struct yield_poll *poll, uint32_t start_bus)
 {
+    struct yield_run *r = poll->out;
     accu_dmem_bw_dp_reset();
     /* Give the END observer a distinct idle cursor in every repeat. */
     dpc[DPC_START] = start_bus;
@@ -941,10 +956,18 @@ static bool yield_trial(struct yield_run *r, unsigned count, uint32_t start_bus)
         return false;
     }
     accu_overlap_ai_start(true);
-    struct yield_poll poll = {.out = r, .start = TICKS_READ()};
+    poll->start = TICKS_READ();
     r->beam = paced_vi[4];
     r->ai_launch = paced_ai[2];
     paced_inflight = true;
+    return true;
+}
+
+static bool yield_trial(struct yield_run *r, unsigned count, uint32_t start_bus)
+{
+    struct yield_poll poll = {.out = r};
+    if (!begin_yield(&poll, start_bus))
+        return false;
     for (unsigned i = 0; i <= 2 * count; ++i) {
         const bool audio = i & 1, final = i == 2 * count;
         r->release[i].lo = TICKS_READ() - poll.start;
@@ -952,7 +975,7 @@ static bool yield_trial(struct yield_run *r, unsigned count, uint32_t start_bus)
         accu_rsp_yield_start(entry, !audio && !final);
         r->release[i].hi = TICKS_READ() - poll.start;
         struct yield_edge *e = &r->sp[i];
-        if (!wait_yield(&poll, e, r->release[i].lo)) {
+        if (!wait_yield(&poll, e, r->release[i].lo, TICKS_FROM_MS(30))) {
             r->failed |= 2;
             return false;
         }
@@ -970,7 +993,7 @@ static bool yield_trial(struct yield_run *r, unsigned count, uint32_t start_bus)
     }
     r->ai_final = paced_ai[2];
     r->segments = accu_rsp_yield_segments();
-    if (!wait_yield(&poll, NULL, 0)) {
+    if (!wait_yield(&poll, NULL, 0, TICKS_FROM_MS(30))) {
         r->failed |= 8;
         return false;
     }
@@ -1000,24 +1023,22 @@ static void restore_yield(void)
     restore_paced();
 }
 
-__attribute__((cold)) static void yield_case(struct accu_result *result)
+__attribute__((cold)) static bool setup_yield(struct accu_result *result, uint32_t base)
 {
     static const uint32_t mode[14] = {
         PACED_VI_CONTROL, 0, PACED_WIDTH, 1023, 0, 0x03e52239, 0x20d, 0xc15,
         0x0c150c15, 0, 0x002501ff, 0x000e0204, 0x200, 0x400,
     };
-    yield_count = 0;
     yield_ai_owned = false;
-    memset(yields, 0, sizeof yields);
     if (paced_ai[2] || (paced_ai[3] & 0xc0000000u)) {
         accu_skip(result, 1);
-        return;
+        return false;
     }
     if (!accu_rdp_claim(result))
-        return;
+        return false;
     if (!accu_overlap_sp_claim(result)) {
         accu_rdp_restore();
-        return;
+        return false;
     }
     for (unsigned i = 0; i < 14; ++i)
         paced_saved_vi[i] = paced_vi[i];
@@ -1025,17 +1046,16 @@ __attribute__((cold)) static void yield_case(struct accu_result *result)
     paced_inflight = false;
     accu_on_cleanup(restore_yield);
     if (!accu_overlap_ai_claim(result))
-        return;
+        return false;
     yield_ai_owned = true;
     accu_on_cleanup(restore_yield);
     __asm__ volatile("mtc0 %0,$12; nop; nop; nop" :: "r"(paced_saved_sr & ~1u) : "memory");
     paced_vi[0] = 0;
     setup_paced_list();
-    const uint32_t base = (uintptr_t)paced_commands & 0x1fffffffu;
     yield_end = base + sizeof paced_commands;
     if (!accu_rsp_yield_prepare(base, yield_end)) {
         accu_exact(result, 1, 0);
-        return;
+        return false;
     }
     for (unsigned i = 2; i < 14; ++i)
         if (i != 4)
@@ -1044,6 +1064,16 @@ __attribute__((cold)) static void yield_case(struct accu_result *result)
     paced_vi[0] = mode[0];
     dma_barrier();
 
+    return true;
+}
+
+__attribute__((cold)) static void yield_case(struct accu_result *result)
+{
+    yield_count = 0;
+    memset(yields, 0, sizeof yields);
+    const uint32_t base = (uintptr_t)paced_commands & 0x1fffffffu;
+    if (!setup_yield(result, base))
+        return;
     uint32_t failed = 0;
     for (unsigned rep = 0; rep < YIELD_REPEATS; ++rep) {
         yield_count = rep + 1;
@@ -1089,10 +1119,182 @@ __attribute__((cold)) static void emit_yield(struct text_chunk *chunk, rdp_vi_te
         }
 }
 
+static void preempt_at(const struct yield_poll *p, uint32_t count)
+{
+    while ((uint32_t)(TICKS_READ() - p->start) < count)
+        ;
+}
+
+static void preempt_release(struct yield_poll *p, unsigned index, unsigned entry, bool request)
+{
+    struct rdp_vi_bracket *release = &p->out->release[index];
+    release->lo = TICKS_READ() - p->start;
+    accu_rsp_yield_start(entry, request);
+    release->hi = TICKS_READ() - p->start;
+}
+
+static bool preempt_sp(struct yield_poll *p, unsigned index, uint32_t limit)
+{
+    return wait_yield(p, &p->out->sp[index], p->out->release[index].lo, limit);
+}
+
+static bool preempt_edge(const struct yield_edge *e, unsigned status, unsigned pc)
+{
+    return (e->status & 0x3cf) == status && e->pc == pc && !(e->after_ack & MI_SP);
+}
+
+static bool preempt_trial(struct preempt_run *run, bool longer, uint32_t start_bus)
+{
+    struct yield_run *r = &run->trace;
+    struct yield_poll poll = {.out = r};
+    accu_rsp_yield_loops(RSP_GFX_LOOPS);
+    if (!begin_yield(&poll, start_bus))
+        return false;
+    preempt_release(&poll, 0, RSP_GFX_ENTRY, true);
+    if (!preempt_sp(&poll, 0, AUDIO_FIRST - 400) ||
+        (r->sp[0].status & 3) != 3 || r->sp[0].pc != RSP_GFX_RESUME)
+        goto stopped;
+    if (!preempt_edge(&r->sp[0], 0x3c3, RSP_GFX_RESUME))
+        r->failed |= 4;
+    preempt_at(&poll, AUDIO_FIRST);
+    preempt_release(&poll, 1, RSP_AUDIO_ENTRY, false);
+    if (!preempt_sp(&poll, 1, GRAPHICS_RESUME - 400) ||
+        (r->sp[1].status & 3) != 3 || r->sp[1].pc != RSP_AUDIO_HALT)
+        goto stopped;
+
+    accu_rsp_yield_loops(longer ? 6144 : 1024);
+    preempt_at(&poll, GRAPHICS_RESUME);
+    preempt_release(&poll, 2, RSP_GFX_RESUME, false);
+    const bool early = preempt_sp(&poll, 2, AUDIO_REQUEST);
+    preempt_at(&poll, AUDIO_REQUEST);
+
+    run->request.lo = TICKS_READ() - poll.start;
+    run->request_status = *sp_status;
+    if (!(run->request_status & SP_STATUS_HALTED) && !early) {
+        run->command.lo = TICKS_READ() - poll.start;
+        *sp_status = SP_WSTATUS_SET_SIG0;
+        dma_barrier();
+        run->command.hi = TICKS_READ() - poll.start;
+        run->post_command = *sp_status;
+    }
+    run->request.hi = TICKS_READ() - poll.start;
+    run->request_start = dpc[DPC_START];
+    run->at_request = paced_snapshot();
+    if (!early && !preempt_sp(&poll, 2, AUDIO_SECOND - 400))
+        goto stopped;
+    const struct yield_edge *after_request = &r->sp[2];
+    const bool yielded = after_request->pc == RSP_GFX_RESUME;
+    if ((after_request->status & 3) != 3 || (!yielded && after_request->pc != RSP_GFX_HALT))
+        goto stopped;
+    if (!preempt_edge(after_request, yielded ? 0x3c3 : 0x243, after_request->pc))
+        r->failed |= 4;
+
+    if (!yielded)
+        r->ai_final = paced_ai[2];
+    preempt_at(&poll, AUDIO_SECOND);
+    preempt_release(&poll, 3, RSP_AUDIO_ENTRY, false);
+    if (!preempt_sp(&poll, 3, GRAPHICS_FINAL - 400) ||
+        (r->sp[3].status & 3) != 3 || r->sp[3].pc != RSP_AUDIO_HALT)
+        goto stopped;
+    if (yielded) {
+        accu_rsp_yield_loops(RSP_GFX_LOOPS);
+        preempt_at(&poll, GRAPHICS_FINAL);
+        preempt_release(&poll, 4, RSP_GFX_RESUME, false);
+        if (!preempt_sp(&poll, 4, TICKS_FROM_MS(30)))
+            goto stopped;
+        r->ai_final = paced_ai[2];
+    }
+
+    const struct yield_edge *final = &r->sp[yielded ? 4 : 2];
+    r->segments = accu_rsp_yield_segments();
+    if (early == longer || yielded != longer || !!run->command.hi != longer ||
+        (longer && !(run->post_command & SP_STATUS_SIG0)) ||
+        !preempt_edge(final, 0x243, RSP_GFX_HALT) || r->segments != RSP_GFX_SEGMENTS ||
+        (longer ? final->tick.lo <= r->release[3].hi : final->tick.hi >= run->request.lo))
+        r->failed |= 4;
+    if (!preempt_edge(&r->sp[1], 0x043, RSP_AUDIO_HALT) ||
+        !preempt_edge(&r->sp[3], 0x043, RSP_AUDIO_HALT) ||
+        !r->ai_launch || !r->ai_final ||
+        r->release[1].hi > AUDIO_FIRST + 256 || r->release[3].hi > AUDIO_SECOND + 256 ||
+        run->request.lo > AUDIO_REQUEST + 256 || run->request.hi > AUDIO_REQUEST + 512)
+        r->failed |= 8;
+    if (!wait_yield(&poll, NULL, 0, TICKS_FROM_MS(30)) ||
+        !r->accepted.hi || r->dp.end != yield_end || r->dp.current != yield_end ||
+        (r->dp.dpc & DPC_BUSY) || (r->dp.after_ack & MI_DP) || !accu_dmem_bw_dp_payload())
+        r->failed |= 16;
+    if (!accu_overlap_ai_drain())
+        r->failed |= 32;
+    const int32_t audio_minus_sp_lo = (int32_t)(r->release[3].lo - final->tick.hi);
+    const int32_t audio_minus_sp_hi = (int32_t)(r->release[3].hi - final->tick.lo);
+    if (audio_minus_sp_lo < (longer ? -11500 : 16500) ||
+        audio_minus_sp_hi > (longer ? -9900 : 18000))
+        r->failed |= 64;
+    return !r->failed;
+
+stopped:
+    r->failed |= 2;
+    return false;
+}
+
+__attribute__((cold)) static void preempt_case(struct accu_result *result)
+{
+    preempt_count = 0;
+    memset(preempts, 0, sizeof preempts);
+    const uint32_t base = (uintptr_t)paced_commands & 0x1fffffffu;
+    if (!setup_yield(result, base))
+        return;
+    unsigned failed = 0;
+    for (unsigned rep = 0; rep < YIELD_REPEATS; ++rep) {
+        preempt_count = rep + 1;
+        for (unsigned i = 0; i < PREEMPT_ARMS; ++i) {
+            const unsigned arm = (rep + i) % PREEMPT_ARMS;
+            if (!preempt_trial(&preempts[rep][arm], arm != 0, base)) {
+                failed |= 1u << arm;
+                if (paced_inflight || !preempts[rep][arm].trace.dp.tick.hi)
+                    goto done;
+            }
+        }
+    }
+done:
+    accu_exact(result, failed, 0);
+}
+
+__attribute__((cold)) static void emit_preempt(struct text_chunk *chunk, rdp_vi_text_line emit)
+{
+    for (unsigned rep = 0; rep < preempt_count; ++rep)
+        for (unsigned arm = 0; arm < PREEMPT_ARMS; ++arm) {
+            const struct preempt_run *run = &preempts[rep][arm];
+            const struct yield_run *r = &run->trace;
+            if (!r->beam && !r->failed)
+                continue;
+            emit(chunk, "ACCU64/1 PREEMPT %u %u %u %u %x %u %03x %u %u %u %u %u %03x %06x %06x %06x %03x %02x\n",
+                 RDP_VI_PREEMPT, rep, arm, r->beam, r->failed, r->segments, run->post_command,
+                 run->request.lo, run->request.hi, run->command.lo, run->command.hi,
+                 run->at_request.vi, run->request_status, run->request_start, run->at_request.end,
+                 run->at_request.current, run->at_request.status, run->at_request.mi);
+            emit(chunk, "ACCU64/1 PREEMPTDP %u %u %u %u %u %u %u %u %u %u %u\n",
+                 RDP_VI_PREEMPT, rep, arm, r->accepted.lo, r->accepted.hi, r->current.lo, r->current.hi,
+                 r->dp.tick.lo, r->dp.tick.hi, r->dp.service_lo, r->dp.ack);
+            for (unsigned i = 0; i < YIELD_EVENTS; ++i) {
+                const struct yield_edge *e = &r->sp[i];
+                if (r->release[i].hi)
+                    emit(chunk, "ACCU64/1 PREEMPTSP %u %u %u %u %u %u %u %u %03x %03x %02x %02x\n",
+                         RDP_VI_PREEMPT, rep, arm, i, r->release[i].lo, r->release[i].hi,
+                         e->tick.lo, e->tick.hi, e->status, e->pc, e->mi, e->after_ack);
+            }
+            const struct yield_edge *final = r->sp[4].tick.hi ? &r->sp[4] : &r->sp[2];
+            if (r->release[3].hi && final->tick.hi && final->pc == RSP_GFX_HALT)
+                emit(chunk, "ACCU64/1 PREEMPTDELTA %u %u %u %d %d\n", RDP_VI_PREEMPT, rep, arm,
+                     (int32_t)(r->release[3].lo - final->tick.hi),
+                     (int32_t)(r->release[3].hi - final->tick.lo));
+        }
+}
+
 const struct accu_test accu_rdp_vi_tests[] = {
     {RDP_VI_FIRST, "rdp.vi-paced-fullsync.192", paced_192},
     {RDP_VI_SECOND, "rdp.vi-paced-fullsync.416", paced_416},
     {RDP_VI_RETRACE, "rdp.vi-second-retrace-deadline", retrace_case},
     {RDP_VI_YIELD, "rdp.rsp-graphics-yield-drain", yield_case},
+    {RDP_VI_PREEMPT, "rdp.rsp-graphics-audio-deadline", preempt_case},
     {0},
 };
