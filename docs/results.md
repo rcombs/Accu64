@@ -188,7 +188,16 @@ RDRAM source, decimal length in bytes, and decimal counts of busy,
 qualifying and matching brackets. An `SPACTROW` line has the decimal
 test ID and sample index, followed by the hexadecimal RSP reads of
 SP_DRAM_ADDR, SP_MEM_ADDR, and SP_DRAM_ADDR in order. Both BUSY reads were
-set for each printed sample.
+set for each printed sample. The sample index follows a fixed
+13-instruction bracket loop.
+
+`SPACTDRAM` gives the decimal test ID, then the previous terminal
+CPU DRAM cursor and the RSP DRAM cursor read after staging, both in
+hexadecimal. Decimal fields count active DRAM operands equal to the
+submitted base, strictly inside the transfer, and at the first
+interior page boundary. The final field gives elapsed CP0 Count
+from RSP release to CPU readback after a fixed 16,000-Count quiet
+period and the final status checks.
 
 The SP interrupt tests emit an `SPIRQ` line with the decimal test ID,
 Count of the first SIG2 poll hit relative to launch, and the requested

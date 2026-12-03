@@ -343,6 +343,17 @@ The advance must be eight-byte aligned. The test checks all
 qualifying brackets and reports a contradiction as an exact failure.
 It reports an arm with zero qualifying brackets as unobserved.
 
+The DRAM checks use both canonical MFC0 SP_DRAM_ADDR operands from
+every BUSY bracket, including brackets that span a cursor change.
+Before DMA is triggered, a read after staging the new address must
+still return the primed DMEM cursor. During DMA, each arm must
+observe the submitted base and both long arms must observe
+interior progress. The boundary arm must observe the first stop
+eight bytes later at the page boundary. The RSP reads must advance
+monotonically along 128-byte parcels clipped at the 2 KiB page
+boundary and at the descriptor end. The short arm also allows
+the terminal cursor in a BUSY bracket, as observed on N64.
+
 The successful result word packs busy, qualifying, and matching bracket
 counts into bits 23:16, 15:8, and 7:0. The USB report prints the
 classification and raw busy brackets. The CPU and RSP must agree on
@@ -362,11 +373,19 @@ in every arm. [Raw report format](results.md#text)
 | 7 | Incoming payload differed |
 | 8 | A surrounding IMEM guard differed |
 | 9 | Running IMEM code differed |
+| 10 | The RSP staging read differed from the previous completed DRAM cursor |
+| 11 | No active bracket contained the submitted DRAM base |
+| 12 | An active DRAM operand moved backward or fell outside the parcel schedule |
+| 13 | A long arm showed no interior DRAM progress |
+| 14 | The boundary arm missed the page-clipped endpoint |
 
 The standalone fixture used the same RSP launch and bracket schedule. Its
 N64 boundary arm twice recorded both DRAM reads at `0x33b900` and MEM at
-`0x1cf8`, with BUSY set throughout. Its short and long arms were
-unobserved. Mupen v22 recorded zero busy brackets. ares v15 recorded
+`0x1cf8`, with BUSY set throughout. Its unaligned long arm first read
+the submitted base `0x33ad88` and later bracketed a change from
+`0x33bb80` to `0x33bc00` with BUSY set. The short and long arms had no
+progressed equal-DRAM sample for the MEM_ADDR check. Mupen v22
+recorded zero busy brackets. ares v15 recorded
 23 in the boundary arm and zero qualifying brackets. Both matched
 the final cursors. The standalone ROM SHA-256 was
 `3b4b2d06c81897fbb85402ccd16b30182d4fa4d47ccbae865296caaa63bffe8a`,
