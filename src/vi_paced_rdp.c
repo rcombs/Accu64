@@ -32,6 +32,15 @@ struct retrace_run {
     uint32_t selected_vi, failed;
 };
 
+struct retrace_queue_trace {
+    struct rdp_vi_bracket first_vi, next_vi, end, dp, receive;
+    uint32_t entry, launch_vi, wait_vi, wait_dpc, wait_mi, dp_mi, dp_status, dp_current;
+    uint32_t ack, after_ack, post, drop, before, dp_before, after, taken, next_message, failed;
+};
+
+static struct retrace_queue_trace queues[RETRACE_REPEATS][2];
+static unsigned queue_count;
+
 static uint32_t frame_commands[PRIOR_WORDS + 2 * BUILD_COMMANDS + 6] __attribute__((aligned(16)));
 static struct retrace_run frames[RETRACE_REPEATS][RETRACE_MODES][2];
 static unsigned frame_count;
@@ -566,6 +575,132 @@ static void retrace_trial(struct retrace_run *run, unsigned mode, bool late)
         run->failed |= 4096;
 }
 
+struct notification_slots {
+    unsigned vi, dp;
+};
+
+static void service_notifications(struct frame_poll *poll, struct notification_slots *slots,
+                                  struct retrace_queue_trace *trace)
+{
+    uint32_t mi = frame_poll(poll);
+    if (mi & MI_VI) {
+        unsigned message = poll->vi_index + 1;
+        ack_retrace(poll);
+        if (slots->vi)
+            trace->drop = elapsed(poll);
+        else
+            slots->vi = message;
+    }
+    if (mi & MI_DP) {
+        slots->dp = 1;
+        trace->post = elapsed(poll);
+    }
+}
+
+__attribute__((cold, noinline)) static void queue_trial(struct retrace_queue_trace *trace, bool drained)
+{
+    const uint32_t base = (uintptr_t)frame_commands & 0x1fffffffu;
+    const uint32_t end = base + 4 * PRIOR_WORDS;
+    volatile uint32_t *const pixel = UncachedAddr(paced_pixels);
+    struct retrace_run edges = {0};
+    struct notification_slots slots = {0};
+    *pixel = 0;
+    if (!paced_wait_line(190) || !paced_wait_line(192))
+        goto timeout;
+    paced_vi[4] = 0;
+    dma_barrier();
+    struct frame_poll poll = {.run = &edges, .start = TICKS_READ()};
+    trace->launch_vi = paced_vi[4];
+
+    do {
+        service_notifications(&poll, &slots, trace);
+        if (elapsed(&poll) >= TICKS_FROM_MS(25))
+            goto timeout;
+    } while (!slots.vi);
+    trace->first_vi = edges.vi[0].tick;
+
+    if (drained) {
+        dpc[DPC_START] = base;
+        paced_inflight = true;
+        trace->end = frame_offer(&poll, end);
+        while (!slots.dp) {
+            service_notifications(&poll, &slots, trace);
+            if (elapsed(&poll) - trace->end.hi >= TICKS_FROM_MS(15))
+                goto timeout;
+        }
+        paced_inflight = false;
+    }
+    if (!paced_wait_line(522) || !paced_wait_line(524))
+        goto timeout;
+    if (!drained) {
+        dpc[DPC_START] = base;
+        paced_inflight = true;
+        trace->end = frame_offer(&poll, end);
+    }
+
+    trace->wait_vi = paced_vi[4];
+    trace->wait_dpc = dpc[DPC_STATUS];
+    trace->wait_mi = *mi_interrupt;
+    trace->before = slots.vi;
+    trace->dp_before = slots.dp;
+    trace->entry = elapsed(&poll);
+    while (!slots.dp) {
+        service_notifications(&poll, &slots, trace);
+        if (elapsed(&poll) - trace->entry >= TICKS_FROM_MS(15))
+            goto timeout;
+    }
+    trace->receive.lo = elapsed(&poll);
+    const unsigned received = slots.dp;
+    slots.dp = 0;
+    trace->receive.hi = elapsed(&poll);
+    trace->after = slots.vi;
+    trace->taken = slots.vi;
+    slots.vi = 0;
+    paced_inflight = false;
+    if (drained) {
+        /* Observe the same deadline after software has freed the slot. */
+        while (!slots.vi) {
+            service_notifications(&poll, &slots, trace);
+            if (elapsed(&poll) - trace->receive.hi >= TICKS_FROM_MS(15))
+                goto timeout;
+        }
+        trace->next_message = slots.vi;
+    }
+
+    trace->next_vi = edges.vi[1].tick;
+    trace->dp = edges.dp[0].tick;
+    trace->dp_mi = edges.dp[0].device.mi;
+    trace->dp_status = edges.dp[0].device.status;
+    trace->dp_current = edges.dp[0].device.current;
+    trace->ack = edges.dp_ack[0];
+    trace->after_ack = edges.dp_after_ack[0];
+
+    if ((trace->launch_vi & 0x3feu) != 192 || (trace->wait_vi & 0x3feu) != 524 ||
+        trace->before != 1 || trace->after != 1 || trace->taken != 1 ||
+        received != 1 || (trace->wait_mi & MI_DP) || !(trace->dp_mi & MI_DP) ||
+        (trace->after_ack & MI_DP) || trace->dp_current != end || *pixel != OLD_PIXEL ||
+        trace->dp.hi > trace->ack || trace->ack > trace->post || trace->post > trace->receive.lo ||
+        !delay_within(trace->first_vi, trace->next_vi, 780000, 787000) ||
+        !delay_within(trace->end, trace->dp, 7000, 12500))
+        trace->failed |= 2;
+    if (drained) {
+        if ((trace->wait_dpc & DPC_BUSY) || trace->dp_before != 1 || trace->post >= trace->entry ||
+            trace->receive.hi - trace->entry > 512 || trace->next_vi.lo < trace->receive.hi ||
+            trace->drop || trace->next_message != 2)
+            trace->failed |= 4;
+    } else {
+        if (!(trace->wait_dpc & DPC_BUSY) || trace->dp_before || trace->post <= trace->entry ||
+            !trace->next_vi.hi || trace->next_vi.lo < trace->entry ||
+            trace->next_vi.hi > trace->drop || trace->drop >= trace->receive.lo ||
+            trace->receive.hi - trace->entry < 6500 || trace->receive.hi - trace->entry > 13000)
+            trace->failed |= 4;
+    }
+    return;
+
+timeout:
+    trace->failed = 1;
+}
+
 static void restore_retrace(void)
 {
     paced_vi[4] = 0;
@@ -580,7 +715,8 @@ static void retrace_case(struct accu_result *result)
         0x0c150c15, 0, 0x002501ff, 0x000e0204, 0x200, 0x400,
     };
     static volatile uint32_t *const mask = (void *)0xa430000c;
-    frame_count = 0;
+    frame_count = queue_count = 0;
+    memset(queues, 0, sizeof queues);
     memset(frames, 0, sizeof frames);
     if ((*sp_status & 0xfu) != 1 || paced_ai[2] || (paced_ai[3] & 0xc0000000u)) {
         accu_skip(result, 1);
@@ -629,6 +765,19 @@ static void retrace_case(struct accu_result *result)
             }
         }
     }
+    for (unsigned n = 0; n < RETRACE_REPEATS; ++n) {
+        queue_count = n + 1;
+        for (unsigned i = 0; i < 2; ++i) {
+            const bool drained = i ^ (n & 1);
+            struct retrace_queue_trace *q = &queues[n][drained];
+            queue_trial(q, drained);
+            if (q->failed) {
+                failed |= 1u << (6 + drained);
+                if (paced_inflight)
+                    goto done;
+            }
+        }
+    }
 done:
     accu_exact(result, failed, 0);
 }
@@ -665,6 +814,22 @@ __attribute__((cold)) static void emit_retrace(struct text_chunk *chunk, rdp_vi_
                          i < 3 ? 0 : r->dp_ack[i - 3], i < 3 ? 0 : r->dp_after_ack[i - 3]);
                 }
             }
+        }
+    }
+    for (unsigned n = 0; n < queue_count; ++n) {
+        for (unsigned drained = 0; drained < 2; ++drained) {
+            const struct retrace_queue_trace *q = &queues[n][drained];
+            if (!q->entry && !q->failed)
+                continue;
+            emit(chunk, "ACCU64/1 RETRACEQUEUE %u %u %u %u %u %u %03x %02x %u %u %u %u %u %u %u %u %x\n",
+                 RDP_VI_RETRACE,n,drained,q->launch_vi,q->wait_vi,q->entry,q->wait_dpc,q->wait_mi,
+                 q->receive.lo,q->receive.hi,q->before,q->dp_before,q->after,q->taken,
+                 q->drop,q->next_message,q->failed);
+            emit(chunk, "ACCU64/1 RETRACEQUEUEDP %u %u %u %u %u %u %u %02x %03x %06x %u %02x %u\n",
+                 RDP_VI_RETRACE,n,drained,q->end.lo,q->end.hi,q->dp.lo,q->dp.hi,
+                 q->dp_mi,q->dp_status,q->dp_current,q->ack,q->after_ack,q->post);
+            emit(chunk, "ACCU64/1 RETRACEQUEUEVI %u %u %u %u %u %u %u\n",
+                 RDP_VI_RETRACE,n,drained,q->first_vi.lo,q->first_vi.hi,q->next_vi.lo,q->next_vi.hi);
         }
     }
 }
