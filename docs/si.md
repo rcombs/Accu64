@@ -290,3 +290,41 @@ section is AI idle and the high section is FIFO active. Bit 8 scores
 normal HALT, SIG1 and SIG2 with BROKE clear, the halted PC and the final
 cursors. Bit 11 scores the fixed checkpoints, the AI state during the
 measured windows and FIFO drain. [Raw report format](results.md#text)
+
+### Matched DMA onset runs
+
+Test 1024 repeats its 125-row descriptor with 2,048 and 4,096 iterations
+of the RSP's three-instruction startup loop. Both variants use the same
+code location, DRAM source, DMEM destination, drained RDP, disabled AI and
+VI halfline 192. The CPU leaves SI idle during these runs. The original
+SI and AI arms exercise the same long descriptor with their own sampling
+schedule.
+
+Each loop length runs once with early reads and once with quiet
+checkpoints, in alternating order over three pairs. The early run
+records the Count bracket around the CPU's HALT-clear write. It polls
+SP_STATUS for the first HALT-clear and BUSY observations, then brackets
+SP_MEM_ADDR with two SP_DRAM_ADDR reads and takes a second SP_STATUS.
+The first confirmed progress needs both status reads busy and a local
+cursor consistent with the source bracket. The last unconfirmed sample
+bounds the observation window. These are CPU-visible milestones. The
+brackets include polling and register access costs. RD_LEN retirement
+and the first bus grant have no separate timestamp in this fixture.
+
+The quiet run omits the early status and address reads and samples the
+same +16,384, +32,768 and +45,056 Count checkpoints as the SI/AI arms.
+Both runs check normal completion and both descriptor payloads. The
+onset check accepts first BUSY at +5,800–6,600 and +11,800–12,800 Count
+for the short and long loops, with a paired increase of
++5,700–6,600 Count. It allows up to 768 Count from the BUSY bracket's
+lower edge through the first confirmed cursor bracket. The two quiet
+intervals each accept 8.0–9.2 payload bytes per Count using the outer
+brackets. The first quiet checkpoint is checked separately so an
+offset in those later samples cannot pass on slope alone.
+
+The earlier low 24 result bits retain their SI and AI meaning.
+Bits 24–26 and 27–29 describe the short and long onset loops.
+Within each section, bit 0 denotes launch phase or terminal failure,
+bit 1 denotes an onset witness outside the accepted range, and bit 2
+denotes a quiet checkpoint or slope outside range. Bit 30 scores the
+paired BUSY difference. [Raw report format](results.md#text)

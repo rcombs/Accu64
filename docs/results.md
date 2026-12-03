@@ -290,6 +290,22 @@ the three signed FIFO-minus-idle differences for the MI.SI time,
 MI.SP time and MI.SP minus MI.SI interval. All three use half-Count
 units and retain the sign.
 
+The matched onset runs for ID 1024 emit `OVERLAPONSET` with decimal
+ID, repeat, arm (0 short, 1 long), loop iterations, early and quiet
+VI_CURRENT, and upper Count bounds of the two HALT-release writes.
+The lower release bound is zero. The next six fields give the first
+HALT-clear and BUSY brackets in lower Count, hexadecimal status,
+upper Count order. They are followed by the decimal lower bound from
+the last unconfirmed cursor sample, the hexadecimal second SP_STATUS
+of the cursor sample and a hexadecimal failure bitmap.
+`OVERLAPSP` index 5 carries the early cursor sample. Zero upper bounds
+identify missing observations. `OVERLAPONSETDELTA` gives decimal ID,
+repeat, signed long-minus-short BUSY bounds and signed long-minus-short
+cursor observation bounds, in Count. `OVERLAPQUIET` has decimal ID,
+repeat, arm, target Count, lower and upper sample Count and signed
+payload bytes. A signed payload value of −1 marks an unavailable
+active cursor.
+
 IDs 1021–1023 emit `DMEMBW` with decimal ID, hexadecimal source,
 decimal source span, row width, stride and row count, then hexadecimal
 VI_CONTROL, H_START and terminal DPC address. `DMEMBWROW` gives decimal
