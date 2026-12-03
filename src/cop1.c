@@ -1,0 +1,286 @@
+#include "accu64.h"
+
+#include <libdragon.h>
+
+#define REPEATS 4
+
+static volatile uint32_t *const vi_control = (void *)0xA4400000;
+static uint32_t saved_vi_control, saved_fcsr;
+
+static void restore_cop1_timing(void)
+{
+    uint32_t status;
+    __asm__ volatile("mfc0 %0,$12" : "=r"(status));
+    status = (status | 0x24000000u) & ~1u;
+    __asm__ volatile("mtc0 %0,$12; nop; nop; nop" :: "r"(status) : "memory");
+    __asm__ volatile("ctc1 %0,$31; nop; nop; nop" :: "r"(saved_fcsr) : "memory");
+    *vi_control = saved_vi_control;
+}
+
+static void begin_cop1_timing(void)
+{
+    uint32_t status, enabled;
+    __asm__ volatile("mfc0 %0,$12" : "=r"(status));
+    enabled = (status | 0x24000000u) & ~1u; /* CU1, FR=1, interrupts masked. */
+    __asm__ volatile("mtc0 %0,$12; nop; nop; nop" :: "r"(enabled) : "memory");
+    __asm__ volatile("cfc1 %0,$31; nop; nop" : "=r"(saved_fcsr));
+    saved_vi_control = *vi_control;
+    accu_on_cleanup(restore_cop1_timing);
+    /* Accu64 leaves AI stopped outside the AI tests. Remove scanout traffic
+     * during the window and restore the display on both exit paths.
+     * The fault guard owns restoration of CP0 Status. */
+    *vi_control = 0;
+    __asm__ volatile("sync" ::: "memory");
+}
+
+int32_t accu_twice_median(uint32_t *samples, unsigned count)
+{
+    for (unsigned i = 1; i < count; ++i) {
+        uint32_t sample = samples[i];
+        unsigned j = i;
+        while (j && samples[j - 1] > sample) {
+            samples[j] = samples[j - 1];
+            --j;
+        }
+        samples[j] = sample;
+    }
+    return (int32_t)(samples[count / 2 - 1] + samples[count / 2]);
+}
+
+enum cache_state { INVALID, HOT, CLEAN, DIRTY };
+enum cache_op { LW, LWC1, LD, LDC1, SW, SWC1, SD, SDC1 };
+enum { LINES = 128, LINE_BYTES = 16, ALIAS_BYTES = 8192, INDEX_OFFSET = 0x400 };
+
+#define TARGET_SEED UINT32_C(0x13579bdf)
+#define DONOR_SEED UINT32_C(0x37812605)
+#define STORE_WORD UINT64_C(0xc1234567d9234567)
+
+struct cache_result {
+    uint64_t operand;
+    uint32_t donor_actual, donor_expected;
+};
+
+_Static_assert(offsetof(struct cache_result, donor_actual) == 8 &&
+               offsetof(struct cache_result, donor_expected) == 12,
+               "Assembly cache result layout");
+
+typedef uint32_t (*cache_probe)(uintptr_t, unsigned, volatile struct cache_result *, uint64_t);
+#define CACHE_PROBE(op) \
+    extern uint32_t accu_cop1_##op(uintptr_t, unsigned, volatile struct cache_result *, uint64_t)
+CACHE_PROBE(lw);
+CACHE_PROBE(lwc1);
+CACHE_PROBE(ld);
+CACHE_PROBE(ldc1);
+CACHE_PROBE(sw);
+CACHE_PROBE(swc1);
+CACHE_PROBE(sd);
+CACHE_PROBE(sdc1);
+#undef CACHE_PROBE
+
+static const cache_probe cache_probes[] = {
+    accu_cop1_lw, accu_cop1_lwc1, accu_cop1_ld, accu_cop1_ldc1,
+    accu_cop1_sw, accu_cop1_swc1, accu_cop1_sd, accu_cop1_sdc1,
+};
+
+/* Both tags occupy private RAM. Match the standalone target's D-cache
+ * index without reserving a fixed physical address in Accu64. */
+static uint32_t cache_window[(INDEX_OFFSET + ALIAS_BYTES + LINES * LINE_BYTES) / sizeof(uint32_t)]
+    __attribute__((aligned(ALIAS_BYTES)));
+static struct cache_result cache_readback;
+
+static void flush_cache_window(uintptr_t target)
+{
+    for (unsigned i = 0; i < LINES; ++i)
+        __asm__ volatile("cache 0x01,0(%0)" :: "r"(target + i * LINE_BYTES) : "memory");
+    __asm__ volatile("sync" ::: "memory");
+}
+
+static bool check_word(struct accu_result *r, uint32_t actual, uint32_t expected)
+{
+    if (actual == expected)
+        return true;
+    accu_exact(r, actual, expected);
+    return false;
+}
+
+static bool sample_cache(struct accu_result *r, enum cache_op op,
+                         enum cache_state state, uint32_t *count)
+{
+    const uintptr_t target = (uintptr_t)cache_window + INDEX_OFFSET;
+    volatile uint32_t *const backing = UncachedAddr((void *)target);
+    volatile uint32_t *const donor = backing + ALIAS_BYTES / sizeof(*backing);
+    volatile struct cache_result *const readback = UncachedAddr(&cache_readback);
+
+    flush_cache_window(target);
+    for (unsigned i = 0; i < LINES; ++i) {
+        for (unsigned w = 0; w < 4; ++w) {
+            backing[4 * i + w] = (TARGET_SEED * (w + 1)) ^ i;
+            donor[4 * i + w] = (DONOR_SEED * (w + 1)) ^ i;
+        }
+    }
+    __asm__ volatile("sync" ::: "memory");
+    uint32_t elapsed = cache_probes[op](target, state, readback, STORE_WORD);
+
+    flush_cache_window(target);
+    if (!check_word(r, readback->donor_actual, readback->donor_expected))
+        return false;
+
+    bool store = op >= SW;
+    bool wide = (op & 2) != 0;
+    uint32_t last = LINES - 1;
+    uint64_t expected = TARGET_SEED ^ last;
+    if (wide)
+        expected = (expected << 32) | ((TARGET_SEED * 2) ^ last);
+    if (store)
+        expected = op == SWC1 ? (uint64_t)(int64_t)(int32_t)STORE_WORD : STORE_WORD;
+    uint64_t actual = readback->operand;
+    if (!check_word(r, (uint32_t)actual, (uint32_t)expected) ||
+        !check_word(r, actual >> 32, expected >> 32))
+        return false;
+
+    for (unsigned i = 0; i < LINES; ++i) {
+        for (unsigned w = 0; w < 4; ++w) {
+            uint32_t word = (TARGET_SEED * (w + 1)) ^ i;
+            if (store && w == 0)
+                word = wide ? STORE_WORD >> 32 : (uint32_t)STORE_WORD;
+            if (store && wide && w == 1)
+                word = (uint32_t)STORE_WORD;
+            if (!check_word(r, backing[4 * i + w], word))
+                return false;
+        }
+    }
+    *count = elapsed;
+    return true;
+}
+
+struct cache_arm {
+    enum cache_op op;
+    enum cache_state state;
+};
+
+/* Measure both members each time a contrast is run, including USB RUN.
+ * Alternate the order to avoid assigning all first visits to one arm. */
+static void cache_timing(struct accu_result *r, struct cache_arm test,
+                         const struct cache_arm *control, int32_t lo, int32_t hi)
+{
+    uint32_t measured[REPEATS], baseline[REPEATS];
+    begin_cop1_timing();
+    for (unsigned i = 0; i < REPEATS; ++i) {
+        if (control && (i & 1) &&
+            !sample_cache(r, control->op, control->state, &baseline[i]))
+            return;
+        if (!sample_cache(r, test.op, test.state, &measured[i]))
+            return;
+        if (control && !(i & 1) &&
+            !sample_cache(r, control->op, control->state, &baseline[i]))
+            return;
+    }
+    int32_t count = accu_twice_median(measured, REPEATS);
+    if (control)
+        count -= accu_twice_median(baseline, REPEATS);
+    accu_timing(r, count, lo, hi);
+}
+
+typedef uint32_t (*issue_probe)(const uint32_t *, uint32_t *, unsigned);
+#define ISSUE_PROBE(op) \
+    extern uint32_t accu_cop1_##op(const uint32_t *, uint32_t *, unsigned)
+ISSUE_PROBE(nop);
+ISSUE_PROBE(add_chain);
+ISSUE_PROBE(add_rotate);
+ISSUE_PROBE(mul_chain);
+ISSUE_PROBE(mul_rotate);
+ISSUE_PROBE(div_chain);
+ISSUE_PROBE(div_rotate);
+ISSUE_PROBE(sqrt_chain);
+ISSUE_PROBE(sqrt_rotate);
+#undef ISSUE_PROBE
+
+enum issue_arm {
+    NOP, ADD_CHAIN, ADD_ROTATE, MUL_CHAIN, MUL_ROTATE,
+    DIV_CHAIN, DIV_ROTATE, SQRT_CHAIN, SQRT_ROTATE,
+};
+
+struct issue_case {
+    issue_probe measure;
+    uint32_t operands[3];
+    uint32_t first, odd, even; /* Expected f8, f9/f11/f13/f15, f10/f12/f14. */
+};
+
+#define ADD_INPUTS {0x3fa00000, 0x3e800000, 0x3f000000}
+/* 1.25, 1.03125 and its rounded reciprocal. The dependent pairs return to 1.25. */
+#define MUL_DIV_INPUTS {0x3fa00000, 0x3f840000, 0x3f783e10}
+#define SQRT_INPUTS {0x40100000, 0, 0}
+
+static const struct issue_case issue_cases[] = {
+    [NOP]         = {accu_cop1_nop,         ADD_INPUTS,     0x3fa00000, 0x3fa00000, 0x3fa00000},
+    [ADD_CHAIN]   = {accu_cop1_add_chain,   ADD_INPUTS,     0x44405000, 0x3fa00000, 0x3fa00000},
+    [ADD_ROTATE]  = {accu_cop1_add_rotate,  ADD_INPUTS,     0x3fc00000, 0x3fe00000, 0x3fc00000},
+    [MUL_CHAIN]   = {accu_cop1_mul_chain,   MUL_DIV_INPUTS, 0x3fa00000, 0x3fa00000, 0x3fa00000},
+    [MUL_ROTATE]  = {accu_cop1_mul_rotate,  MUL_DIV_INPUTS, 0x3fa50000, 0x3f9b26ca, 0x3fa50000},
+    [DIV_CHAIN]   = {accu_cop1_div_chain,   MUL_DIV_INPUTS, 0x3fa00000, 0x3fa00000, 0x3fa00000},
+    [DIV_ROTATE]  = {accu_cop1_div_rotate,  MUL_DIV_INPUTS, 0x3f9b26ca, 0x3fa50000, 0x3f9b26ca},
+    [SQRT_CHAIN]  = {accu_cop1_sqrt_chain,  SQRT_INPUTS,    0x3f800000, 0x40100000, 0x40100000},
+    [SQRT_ROTATE] = {accu_cop1_sqrt_rotate, SQRT_INPUTS,    0x3fc00000, 0x3fc00000, 0x3fc00000},
+};
+
+static bool sample_issue(struct accu_result *r, enum issue_arm arm, uint32_t *count)
+{
+    const struct issue_case *test = &issue_cases[arm];
+    uint32_t readback[9];
+    test->measure(test->operands, readback, 2); /* Warm the exact Count window. */
+    *count = test->measure(test->operands, readback, 128);
+    if (!check_word(r, readback[0] & ~0x1004u, 0) || /* Allow inexact flag and cause. */
+        !check_word(r, readback[1], test->first))
+        return false;
+    for (unsigned i = 1; i < 8; ++i) {
+        if (!check_word(r, readback[i + 1], (i & 1) ? test->odd : test->even))
+            return false;
+    }
+    return true;
+}
+
+static void issue_timing(struct accu_result *r, enum issue_arm test,
+                         int control, int32_t lo, int32_t hi)
+{
+    uint32_t measured[REPEATS], baseline[REPEATS];
+    begin_cop1_timing();
+    for (unsigned i = 0; i < REPEATS; ++i) {
+        if (control >= 0 && (i & 1) && !sample_issue(r, control, &baseline[i]))
+            return;
+        if (!sample_issue(r, test, &measured[i]))
+            return;
+        if (control >= 0 && !(i & 1) && !sample_issue(r, control, &baseline[i]))
+            return;
+    }
+    int32_t count = accu_twice_median(measured, REPEATS);
+    if (control >= 0)
+        count -= accu_twice_median(baseline, REPEATS);
+    accu_timing(r, count, lo, hi);
+}
+
+#define CACHE_ABS(id, name, op, state, lo, hi) \
+    static void cop1_##id(struct accu_result *r) \
+    { cache_timing(r, (struct cache_arm){op, state}, NULL, lo, hi); }
+#define CACHE_DELTA(id, name, op, state, base_op, base_state, lo, hi) \
+    static void cop1_##id(struct accu_result *r) \
+    { \
+        const struct cache_arm control = {base_op, base_state}; \
+        cache_timing(r, (struct cache_arm){op, state}, &control, lo, hi); \
+    }
+#define ISSUE(id, name, arm, control, lo, hi) \
+    static void cop1_##id(struct accu_result *r) { issue_timing(r, arm, control, lo, hi); }
+
+#include "cop1_cases.inc"
+
+#undef CACHE_ABS
+#undef CACHE_DELTA
+#undef ISSUE
+
+#define CACHE_ABS(id, name, ...) {id, name, cop1_##id},
+#define CACHE_DELTA(id, name, ...) {id, name, cop1_##id},
+#define ISSUE(id, name, ...) {id, name, cop1_##id},
+
+const struct accu_test accu_cop1_tests[] = {
+#include "cop1_cases.inc"
+    {0},
+};

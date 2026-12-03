@@ -50,5 +50,10 @@ extern const struct accu_test accu_pi_tests[];
 
 
 extern const struct accu_test accu_cpu_tests[];
+extern const struct accu_test accu_cop1_tests[];
+extern const struct accu_test accu_refill_tests[];
+
+/* Sort an even-sized set of Count samples and preserve half ticks. */
+int32_t accu_twice_median(uint32_t *samples, unsigned count);
 
 #endif

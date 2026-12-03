@@ -10,7 +10,7 @@
 #include <string.h>
 #include <usb.h>
 
-#define MAX_TESTS 320
+#define MAX_TESTS 368
 #define MAX_PAGES ((MAX_TESTS + ACCU_PAGE_SIZE - 1) / ACCU_PAGE_SIZE)
 #define GRID_X 10
 #define GRID_Y 178
@@ -524,6 +524,8 @@ int main(void)
     accu_guard_init();
     register_tests(accu_boot_tests);
     register_tests(accu_cpu_tests);
+    register_tests(accu_cop1_tests);
+    register_tests(accu_refill_tests);
     register_tests(accu_rsp_tests);
     register_tests(accu_rdp_tests);
     register_tests(accu_ai_tests);
