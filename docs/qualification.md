@@ -1,5 +1,60 @@
 # Console qualification
 
+## Data Matrix photo mode
+
+Photo mode was integrated on top of `b2da612` using the
+[pinned libdragon SDK](../README.md), with full startup batches and no
+excluded test IDs. ROM SHA-256
+`92309c083472bb32adbe17f2a3cc1686b607e245f34b64fc4940174a2d1ba6e7`.
+
+An NTSC N64 with an Expansion Pak and EverDrive-64 X7 cold-booted this ROM
+from volatile USB after 5.030 seconds powered off. The Teensy fixture
+provided neutral input on all four ports. The full batch completed **553
+rows**: 197 exact matches, 122 timings in range, 231 observations and the
+expected breakpoint. The X7 VI-format difference at ID 139 and the replay
+board's early port 2 INFO timing at ID 539 were the only exceptions.
+ID 539 measured 77,415 Count against its unchanged 77,570–77,826 range.
+There were no skips, pending rows, unexpected faults or missing observations.
+
+### Controls and screenshots
+
+Controller movies exercised C-right on the summary, right twice to enter
+and advance result pages, C-right to restore the regular view, and left to
+return to the first result page. Photo mode held each page while paused.
+The regular list and timing views put the guides at y=145, 156 and 167,
+below the last result row and above the binary grid. All six corrected
+640×480 captures were visually inspected, including the guide spacing.
+
+The ordinary summary, results page 1 and CPU 24 detail packets decoded with
+the existing optical-grid reader. The photo summary and result pages 1–2
+decoded with ZXing-C++ from both the raw OBS frames and the corrected images.
+Every decoded generation, summary count and result field matched USB.
+The summary and result screenshots show generation 1; the timing detail
+shows generation 2. USB reruns of CPU 24 and SI 524 both completed and
+published complete 553-row reports.
+
+The cold USB report contained 50,674 text bytes and transferred in
+0.256 seconds. `tools/check_text.py --rows 553
+--allow-everdrive-boot 139` reports only the previously documented ID 539
+fixture timing on all three generations. The saved verifier independently
+requires that exact exception set and checks every screenshot packet.
+No test expectations were relaxed. The queue completed normally after
+powering off and restoring `ed-neutral.m64`.
+
+### Retained evidence
+
+[Provenance and decoded packets](photo-mode-validation.json) record the ROM
+and screenshot hashes, source and SDK revisions, batch counts, fixture
+exceptions, USB round trips and the durable archive location. The archive
+under `~/Library/Developer/Accu64Validation/runs/92309c083472bb32adbe17f2a3cc1686b607e245f34b64fc4940174a2d1ba6e7/`
+contains the ROM, ELF, raw USB text and wire stream, original and corrected
+captures, controller movies, capture runner and verifier.
+
+All 16 host tests pass, including independent C-encoder/ZXing round trips,
+synthetic rotation, perspective, blur, localized damage and CRC rejection.
+This qualification covers console video capture frames; camera photographs
+of physical displays and emulator comparisons were not qualified here.
+
 ## CPU timing during RSP execution and DMA
 
 Tests 298 and 299 were integrated on top of `ec17341` using the

@@ -1,0 +1,560 @@
+{
+  "rom_sha256": "92309c083472bb32adbe17f2a3cc1686b607e245f34b64fc4940174a2d1ba6e7",
+  "batch_counts": {
+    "1": {
+      "MATCH": 197,
+      "OBSERVED": 231,
+      "DIFFERENT": 1,
+      "EXPECTED": 1,
+      "TIMING": 123
+    },
+    "2": {
+      "MATCH": 197,
+      "OBSERVED": 231,
+      "DIFFERENT": 1,
+      "EXPECTED": 1,
+      "TIMING": 123
+    },
+    "3": {
+      "MATCH": 197,
+      "OBSERVED": 231,
+      "DIFFERENT": 1,
+      "EXPECTED": 1,
+      "TIMING": 123
+    }
+  },
+  "known_fixture_exceptions": {
+    "1": [
+      [
+        539,
+        "TIMING",
+        [
+          77415,
+          77570,
+          77826,
+          -283,
+          -155
+        ],
+        "si.pif.info-timing.batch"
+      ]
+    ],
+    "2": [
+      [
+        539,
+        "TIMING",
+        [
+          77415,
+          77570,
+          77826,
+          -283,
+          -155
+        ],
+        "si.pif.info-timing.batch"
+      ]
+    ],
+    "3": [
+      [
+        539,
+        "TIMING",
+        [
+          77415,
+          77570,
+          77826,
+          -283,
+          -155
+        ],
+        "si.pif.info-timing.batch"
+      ]
+    ]
+  },
+  "screenshots": [
+    {
+      "file": "console-summary.png",
+      "sha256": "ad724a76fc752548565a6ed30fb8a90731398283ea478d1b46fbaf168fa6519b",
+      "source_sha256": "16ce3e3ec94a943229d05a2be29637b1fa6d744eb2c9038b43e2cd9ec9794b53",
+      "source_size": [
+        1893,
+        1064
+      ],
+      "outline": [
+        49,
+        790,
+        1845,
+        1022
+      ],
+      "normalized_size": [
+        641,
+        477
+      ],
+      "grid": [
+        19.593196541273947,
+        359.1638230190862,
+        6.001522228709651,
+        6.000433776749567
+      ],
+      "packet": {
+        "type": "summary",
+        "generation": 1,
+        "total": 553,
+        "counts": {
+          "match": 197,
+          "different": 1,
+          "timing_in": 122,
+          "timing_out": 1,
+          "observed": 231,
+          "skipped": 0,
+          "expected_fault": 1,
+          "fault": 0,
+          "pending": 0
+        }
+      },
+      "matches_usb": true
+    },
+    {
+      "file": "console-photo-summary.png",
+      "sha256": "4b6f8827a10ef119008a982a9efc8bd8fcae71c9491044dbe4541f16fa68a0f5",
+      "source_sha256": "aad427f00d98685cc28632554f31e777b115b3eab7e4f30f901d3ce2d8dec05e",
+      "source_size": [
+        1893,
+        1064
+      ],
+      "outline": [
+        334,
+        107,
+        1561,
+        1039
+      ],
+      "normalized_size": [
+        642,
+        475
+      ],
+      "grid": null,
+      "packet": {
+        "type": "summary",
+        "generation": 1,
+        "total": 553,
+        "counts": {
+          "match": 197,
+          "different": 1,
+          "timing_in": 122,
+          "timing_out": 1,
+          "observed": 231,
+          "skipped": 0,
+          "expected_fault": 1,
+          "fault": 0,
+          "pending": 0
+        }
+      },
+      "matches_usb": true
+    },
+    {
+      "file": "console-photo-results.png",
+      "sha256": "fedb8b5a384f557c014a48936ff5c5ba19bfc91079418106d9758791a7c3f662",
+      "source_sha256": "ec2eba8b806f416362522d9c34fbb46032b5c2d8374a1396dd956c48cf6d8286",
+      "source_size": [
+        1893,
+        1064
+      ],
+      "outline": [
+        334,
+        107,
+        1561,
+        1039
+      ],
+      "normalized_size": [
+        642,
+        475
+      ],
+      "grid": null,
+      "packet": {
+        "page": 0,
+        "pages": 56,
+        "generation": 1,
+        "results": [
+          {
+            "id": 100,
+            "kind": "match",
+            "value": 1094926932,
+            "expected": 1094926932
+          },
+          {
+            "id": 101,
+            "kind": "observed",
+            "value": 2814209
+          },
+          {
+            "id": 102,
+            "kind": "observed",
+            "value": 605028576
+          },
+          {
+            "id": 103,
+            "kind": "observed",
+            "value": 536871012
+          },
+          {
+            "id": 104,
+            "kind": "observed",
+            "value": 1879499875
+          },
+          {
+            "id": 105,
+            "kind": "observed",
+            "value": 2155872240
+          },
+          {
+            "id": 106,
+            "kind": "observed",
+            "value": 2155870892
+          },
+          {
+            "id": 107,
+            "kind": "observed",
+            "value": 8388608
+          },
+          {
+            "id": 108,
+            "kind": "observed",
+            "value": 65536
+          },
+          {
+            "id": 109,
+            "kind": "observed",
+            "value": 0
+          }
+        ]
+      },
+      "matches_usb": true
+    },
+    {
+      "file": "console-photo-results-2.png",
+      "sha256": "5c255c32de6000cadf56e4f727e4d5e300047cff9313a5f531f0f8168db9a2d9",
+      "source_sha256": "e141e7a69b711b895fa06ea0390bbd511aef9331e973237f12c4d2be532a9144",
+      "source_size": [
+        1893,
+        1064
+      ],
+      "outline": [
+        334,
+        107,
+        1561,
+        1039
+      ],
+      "normalized_size": [
+        642,
+        475
+      ],
+      "grid": null,
+      "packet": {
+        "page": 1,
+        "pages": 56,
+        "generation": 1,
+        "results": [
+          {
+            "id": 110,
+            "kind": "observed",
+            "value": 0
+          },
+          {
+            "id": 111,
+            "kind": "observed",
+            "value": 1
+          },
+          {
+            "id": 112,
+            "kind": "observed",
+            "value": 0
+          },
+          {
+            "id": 113,
+            "kind": "observed",
+            "value": 0
+          },
+          {
+            "id": 114,
+            "kind": "observed",
+            "value": 0
+          },
+          {
+            "id": 115,
+            "kind": "observed",
+            "value": 14667192
+          },
+          {
+            "id": 116,
+            "kind": "observed",
+            "value": 15990776
+          },
+          {
+            "id": 117,
+            "kind": "observed",
+            "value": 0
+          },
+          {
+            "id": 118,
+            "kind": "observed",
+            "value": 168
+          },
+          {
+            "id": 119,
+            "kind": "observed",
+            "value": 77826
+          }
+        ]
+      },
+      "matches_usb": true
+    },
+    {
+      "file": "console-results.png",
+      "sha256": "6b0adace31e91ff089e698d3c4d3310bced385dc92dbdbab4fa1d08ab372cb10",
+      "source_sha256": "55a6098fced2bde3275dc649821617ff32bf29fb5e64f626a68fe981cf77433e",
+      "source_size": [
+        1893,
+        1064
+      ],
+      "outline": [
+        49,
+        790,
+        1845,
+        1022
+      ],
+      "normalized_size": [
+        641,
+        477
+      ],
+      "grid": [
+        19.593196541273947,
+        359.1638230190862,
+        6.001522228709651,
+        6.000433776749567
+      ],
+      "packet": {
+        "page": 0,
+        "pages": 56,
+        "generation": 1,
+        "results": [
+          {
+            "id": 100,
+            "kind": "match",
+            "value": 1094926932,
+            "expected": 1094926932
+          },
+          {
+            "id": 101,
+            "kind": "observed",
+            "value": 2814209
+          },
+          {
+            "id": 102,
+            "kind": "observed",
+            "value": 605028576
+          },
+          {
+            "id": 103,
+            "kind": "observed",
+            "value": 536871012
+          },
+          {
+            "id": 104,
+            "kind": "observed",
+            "value": 1879499875
+          },
+          {
+            "id": 105,
+            "kind": "observed",
+            "value": 2155872240
+          },
+          {
+            "id": 106,
+            "kind": "observed",
+            "value": 2155870892
+          },
+          {
+            "id": 107,
+            "kind": "observed",
+            "value": 8388608
+          },
+          {
+            "id": 108,
+            "kind": "observed",
+            "value": 65536
+          },
+          {
+            "id": 109,
+            "kind": "observed",
+            "value": 0
+          }
+        ]
+      },
+      "matches_usb": true
+    },
+    {
+      "file": "console-timing.png",
+      "sha256": "06ed991902723538c870f208402724bffca41de5c7f74e35f4f1e785640c7ea7",
+      "source_sha256": "059c2ec195dc8f906d988cc64f471e16dcca0fdf688d574b9507c9cfd563f974",
+      "source_size": [
+        1893,
+        1064
+      ],
+      "outline": [
+        49,
+        790,
+        1845,
+        1022
+      ],
+      "normalized_size": [
+        641,
+        477
+      ],
+      "grid": [
+        19.593196541273947,
+        359.1638230190862,
+        6.001522228709651,
+        6.000433776749567
+      ],
+      "packet": {
+        "page": 7,
+        "pages": 56,
+        "generation": 2,
+        "results": [
+          {
+            "id": 24,
+            "kind": "timing",
+            "value": 129,
+            "lower": 129,
+            "upper": 130,
+            "from_center": 0,
+            "outside": 0
+          },
+          {
+            "id": 25,
+            "kind": "timing",
+            "value": 129,
+            "lower": 129,
+            "upper": 130,
+            "from_center": 0,
+            "outside": 0
+          },
+          {
+            "id": 26,
+            "kind": "timing",
+            "value": 97,
+            "lower": 97,
+            "upper": 98,
+            "from_center": 0,
+            "outside": 0
+          },
+          {
+            "id": 27,
+            "kind": "timing",
+            "value": 97,
+            "lower": 97,
+            "upper": 98,
+            "from_center": 0,
+            "outside": 0
+          },
+          {
+            "id": 28,
+            "kind": "timing",
+            "value": 129,
+            "lower": 129,
+            "upper": 130,
+            "from_center": 0,
+            "outside": 0
+          },
+          {
+            "id": 29,
+            "kind": "timing",
+            "value": 130,
+            "lower": 129,
+            "upper": 130,
+            "from_center": 1,
+            "outside": 0
+          },
+          {
+            "id": 30,
+            "kind": "timing",
+            "value": 98,
+            "lower": 97,
+            "upper": 98,
+            "from_center": 1,
+            "outside": 0
+          },
+          {
+            "id": 31,
+            "kind": "timing",
+            "value": 98,
+            "lower": 97,
+            "upper": 98,
+            "from_center": 1,
+            "outside": 0
+          },
+          {
+            "id": 700,
+            "kind": "timing",
+            "value": 4884,
+            "lower": 4820,
+            "upper": 4942,
+            "from_center": 3,
+            "outside": 0
+          },
+          {
+            "id": 701,
+            "kind": "timing",
+            "value": 516,
+            "lower": 516,
+            "upper": 518,
+            "from_center": -1,
+            "outside": 0
+          }
+        ]
+      },
+      "matches_usb": true
+    }
+  ],
+  "base_commit": "b2da612",
+  "implementation_commit": "6ecaf7331488d758512a1a28738ee77129ea5763",
+  "sdk_revision": "e356bf3f56f7afbf7e5246329562f145965cfdfc",
+  "build_flags": {
+    "ACCU64_FAST": 0,
+    "ACCU64_SKIP_TESTS": []
+  },
+  "hardware": "NTSC N64, Expansion Pak, EverDrive-64 X7; neutral Teensy replay on all four ports",
+  "archive": "/Users/rcombs/Library/Developer/Accu64Validation/runs/92309c083472bb32adbe17f2a3cc1686b607e245f34b64fc4940174a2d1ba6e7",
+  "capture": {
+    "rom": "92309c083472bb32adbe17f2a3cc1686b607e245f34b64fc4940174a2d1ba6e7",
+    "off_seconds": 5.030048583052121,
+    "upload": "X7 volatile USB",
+    "text_complete": true,
+    "command_roundtrip": true,
+    "screenshots": [
+      "console-screen-00.png",
+      "console-screen-01.png",
+      "console-screen-02.png",
+      "console-screen-03.png",
+      "console-screen-04.png",
+      "console-screen-05.png"
+    ],
+    "handoff": null,
+    "controller_mask": 15,
+    "pif_roundtrip": true,
+    "all_roundtrip": null,
+    "usb_seconds": 0.25618837506044656
+  },
+  "boot_report_text_bytes": 50674,
+  "retained_files": {
+    "console.obs.txt": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "accu-photo-left-landing.m64": "0baad06d8a911c2dafa5619951f375a1231eb02ef805afa44cfc2c1dce9173a6",
+    "accu64.elf": "5739ea3eee02d1a7eef0f54a8dfc4dd15bea8b12194ba47e8bdcd8b2040c216a",
+    "capture_photo.py": "501cab61b0ec82825ebd4e7ce7cc9d7efa16e5d8fe67b3c12107b3315925030d",
+    "accu64.z64": "92309c083472bb32adbe17f2a3cc1686b607e245f34b64fc4940174a2d1ba6e7",
+    "accu-photo-next-1d0aa11e.m64": "103d8572a735225a86a31f26e293acbdcb5d7e5211113e96c7a1aea3525eb2f6",
+    "accu-photo-toggle-2721a944.m64": "71396893565b9906e7bdac3367a9cff6ea66cc3d5ba9302c12bf0e5724040219",
+    "verify.py": "e9624e8858ef1d98274c61df440419abff14aa657bdfbe7dbb6daaaa6293be87",
+    "record_validation.py": "a80668b7f990bc84a6acd2b106397a3f66c7da4b51aa52c6a757be5dff8ac7ad",
+    "console.txt": "dcf53b4b16fd3be2cb3a7704f8468b7137e31efd6cb0adab56f1aaf7d8da8cf5",
+    "console.wire": "06be004ae43e84799a0821afb586bb9efb4e1efe90a30e1b5abcf1dd57d12893"
+  },
+  "host_tests": 16,
+  "physical_camera_photographs_qualified": false
+}
