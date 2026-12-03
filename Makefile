@@ -51,7 +51,10 @@ build/accu64.elf: $(objects)
 build/main.o: build/batch_config.inc
 build/main.o: build/mode_config.inc
 build/main.o: build/build_id.inc
-build/main.o: CFLAGS += -Ibuild
+# Keep the UI and result formatter compact so timing fixtures retain
+# their qualified RDRAM layout as the report grows.
+build/main.o: CFLAGS += -Ibuild -Os
+build/report.o: CFLAGS += -Os
 
 build/build_id.inc: tools/build_id.py force-build-id
 	python3 tools/build_id.py . $@
