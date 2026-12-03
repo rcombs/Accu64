@@ -94,6 +94,15 @@ The [console qualification](qualification.md#data-matrix-photo-mode) also
 checks real N64 capture frames against the USB transcript. Camera photographs
 of physical displays have not yet been qualified.
 
+## Normalize console screenshots
+
+With FFmpeg installed, run `python3 tools/correct_screenshots.py RUN_DIRECTORY`
+to normalize `console-screen-00.png` through `console-screen-02.png` to
+640×480 images in `RUN_DIRECTORY/corrected/`. The script locates a checksummed
+grid, derives horizontal and vertical scaling from its border, and verifies
+that correction preserves the packet. JSON metadata is written to stdout.
+Use `--output-dir DIRECTORY` to select another destination.
+
 ## Video decoding
 
 `tools/decode_video.py` requires `ffmpeg` and `ffprobe` on PATH; no Python
