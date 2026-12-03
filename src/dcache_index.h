@@ -26,8 +26,10 @@ struct dcache_index_trace {
     struct dcache_index_sample samples[DCACHE_INDEX_REPEATS];
 };
 
+/* Separate cache fixtures initialize this aligned buffer before each use. */
+extern uint32_t accu_dcache_scratch[DCACHE_INDICES * 4];
 extern const struct accu_test accu_dcache_index_tests[];
 volatile const struct dcache_index_trace *accu_dcache_index_trace(unsigned id);
-
 #endif
+
 #endif

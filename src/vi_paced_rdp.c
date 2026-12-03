@@ -11,6 +11,32 @@ enum {
     PACED_VI_H = 0x006c02ec, PACED_VI_CONTROL = 0x13016,
     PACED_STEP = 2048, PACED_PIXEL = 0xbde7bde7,
 };
+enum {
+    RETRACE_REPEATS = 3, ACTIVE_PRIOR = 0, DRAINED_PRIOR, CPU_ONLY,
+    RETRACE_MODES = 3, MI_VI = 8, RETRACE_LINE = 2,
+    BUILD_COMMANDS = 256, BUILD_CHUNK = 32, PRIOR_WORDS = 12,
+    BAND_HEIGHT = 64, OLD_PIXEL = 0x42314231, NEW_PIXEL = 0x79c379c3,
+};
+
+struct retrace_edge {
+    struct rdp_vi_bracket tick;
+    struct rdp_vi_snapshot device;
+};
+
+struct retrace_run {
+    struct retrace_edge vi[3], dp[2];
+    struct rdp_vi_snapshot ready;
+    struct rdp_vi_bracket prior_end, next_end, arm;
+    uint32_t launch_vi, build_vi, build_lo, build_hi, vi_before_ack, vi_after_ack;
+    uint32_t dp_ack[2], dp_after_ack[2], pixel[3];
+    uint32_t selected_vi, failed;
+};
+
+static uint32_t frame_commands[PRIOR_WORDS + 2 * BUILD_COMMANDS + 6] __attribute__((aligned(16)));
+static struct retrace_run frames[RETRACE_REPEATS][RETRACE_MODES][2];
+static unsigned frame_count;
+static uint32_t saved_vi_mask;
+
 static const unsigned offer_words[RDP_VI_OFFERS] = {20, 32, 44, PACED_COMMAND_WORDS};
 static uint32_t paced_commands[PACED_COMMAND_WORDS] __attribute__((aligned(16)));
 static uint32_t paced_pixels[PACED_WIDTH * PACED_HEIGHT / 2] __attribute__((aligned(64)));
@@ -285,8 +311,14 @@ static void paced_case(struct accu_result *result, unsigned phase)
 static void paced_192(struct accu_result *r) { paced_case(r, 0); }
 static void paced_416(struct accu_result *r) { paced_case(r, 1); }
 
+static void emit_retrace(struct text_chunk *, rdp_vi_text_line);
+
 void accu_rdp_vi_emit(unsigned id, struct text_chunk *chunk, rdp_vi_text_line emit)
 {
+    if (id == RDP_VI_RETRACE) {
+        emit_retrace(chunk, emit);
+        return;
+    }
     const struct rdp_vi_trace *paced = paced_trace(id);
     if (paced) {
         emit(chunk, "ACCU64/1 RDPVI %u %" PRIu32 " %06" PRIx32 " %06" PRIx32 "\n",
@@ -313,8 +345,333 @@ void accu_rdp_vi_emit(unsigned id, struct text_chunk *chunk, rdp_vi_text_line em
     }
 }
 
+struct frame_poll {
+    struct retrace_run *run;
+    uint32_t start, last_vi_clear, last_dp_clear;
+    unsigned vi_index, dp_index;
+};
+
+static uint32_t elapsed(const struct frame_poll *poll)
+{
+    return TICKS_READ() - poll->start;
+}
+
+static uint32_t frame_poll(struct frame_poll *poll)
+{
+    struct retrace_run *run = poll->run;
+    uint32_t before = elapsed(poll);
+    uint32_t mi = *mi_interrupt;
+    uint32_t after = elapsed(poll);
+    if (mi & MI_VI) {
+        if (poll->vi_index < 3 && !run->vi[poll->vi_index].tick.hi) {
+            struct retrace_edge *edge = &run->vi[poll->vi_index];
+            edge->tick = (struct rdp_vi_bracket){poll->last_vi_clear, after};
+            edge->device = paced_snapshot();
+            edge->device.mi = mi;
+        }
+    } else {
+        poll->last_vi_clear = before;
+    }
+    if (mi & MI_DP) {
+        if (poll->dp_index < 2) {
+            unsigned i = poll->dp_index++;
+            run->dp[i].tick = (struct rdp_vi_bracket){poll->last_dp_clear, after};
+            run->dp[i].device = paced_snapshot();
+            run->dp[i].device.mi = mi;
+            *mi_mode = 0x800;
+            dma_barrier();
+            run->dp_ack[i] = elapsed(poll);
+            run->dp_after_ack[i] = *mi_interrupt;
+            poll->last_dp_clear = run->dp_ack[i];
+        }
+    } else {
+        poll->last_dp_clear = before;
+    }
+    return mi;
+}
+
+static bool frame_wait(struct frame_poll *poll, unsigned bit)
+{
+    uint32_t begin = elapsed(poll);
+    do {
+        if (frame_poll(poll) & bit)
+            return true;
+    } while (elapsed(poll) - begin < TICKS_FROM_MS(25));
+    return false;
+}
+
+static void ack_retrace(struct frame_poll *poll)
+{
+    paced_vi[4] = 0;
+    dma_barrier();
+    ++poll->vi_index;
+    poll->last_vi_clear = elapsed(poll);
+}
+
+/* Bracket the END that submits each separate list. */
+static struct rdp_vi_bracket frame_offer(struct frame_poll *poll, uint32_t end)
+{
+    uint32_t before = elapsed(poll);
+    dpc[DPC_END] = end;
+    dma_barrier();
+    return (struct rdp_vi_bracket){before, elapsed(poll)};
+}
+
+static uint32_t frame_rect(unsigned bottom)
+{
+    return 0xf6000000 | ((PACED_WIDTH - 1) << 14) | ((bottom - 1) << 2);
+}
+
+static void build_next(struct frame_poll *poll)
+{
+    uint32_t *next = frame_commands + PRIOR_WORDS;
+    poll->run->build_lo = elapsed(poll);
+    for (unsigned i = 0; i < BUILD_COMMANDS; i += BUILD_CHUNK) {
+        for (unsigned j = i; j < i + BUILD_CHUNK; ++j) {
+            next[2 * j] = 0xf7000000;
+            next[2 * j + 1] = 0x00010001u | (j << 17) | (j << 1);
+        }
+        frame_poll(poll);
+    }
+    next[2 * BUILD_COMMANDS] = 0xf7000000;
+    next[2 * BUILD_COMMANDS + 1] = NEW_PIXEL;
+    next[2 * BUILD_COMMANDS + 2] = frame_rect(2 * BAND_HEIGHT);
+    next[2 * BUILD_COMMANDS + 3] = BAND_HEIGHT << 2;
+    next[2 * BUILD_COMMANDS + 4] = 0xe9000000;
+    next[2 * BUILD_COMMANDS + 5] = 0;
+    data_cache_hit_writeback(next, sizeof frame_commands - 4 * PRIOR_WORDS);
+    poll->run->build_hi = elapsed(poll);
+}
+
+static bool delay_within(struct rdp_vi_bracket start, struct rdp_vi_bracket end,
+                         uint32_t minimum, uint32_t maximum)
+{
+    return end.lo >= start.hi + minimum && end.hi <= start.lo + maximum;
+}
+
+static void retrace_trial(struct retrace_run *run, unsigned mode, bool late)
+{
+    const unsigned middle = PACED_WIDTH * BAND_HEIGHT / 2;
+    volatile uint32_t *const pixels = UncachedAddr(paced_pixels);
+    const uint32_t base = (uintptr_t)frame_commands & 0x1fffffffu;
+    const uint32_t end = base + sizeof frame_commands;
+    const bool draw = mode != CPU_ONLY;
+    const unsigned phase = late ? 522 : 506;
+    pixels[0] = pixels[middle] = pixels[2 * middle] = 0;
+    data_cache_hit_writeback_invalidate(frame_commands + PRIOR_WORDS,
+                                        sizeof frame_commands - 4 * PRIOR_WORDS);
+    if (!paced_wait_line(190) || !paced_wait_line(192)) {
+        run->failed = 1;
+        return;
+    }
+    paced_vi[4] = 0;
+    dma_barrier();
+    struct frame_poll poll = {.run = run, .start = TICKS_READ()};
+    run->launch_vi = paced_vi[4];
+    if (!frame_wait(&poll, MI_VI)) {
+        run->failed = 2;
+        return;
+    }
+    ack_retrace(&poll);
+    if (mode == DRAINED_PRIOR) {
+        dpc[DPC_START] = base;
+        paced_inflight = true;
+        run->prior_end = frame_offer(&poll, base + 4 * PRIOR_WORDS);
+        if (!frame_wait(&poll, MI_DP)) {
+            run->failed = 4;
+            return;
+        }
+        paced_inflight = false;
+    }
+    if (!paced_wait_line(phase - 2) || !paced_wait_line(phase)) {
+        run->failed = 8;
+        return;
+    }
+    run->build_vi = paced_vi[4];
+    frame_poll(&poll);
+    if (mode == ACTIVE_PRIOR) {
+        dpc[DPC_START] = base;
+        paced_inflight = true;
+        run->prior_end = frame_offer(&poll, base + 4 * PRIOR_WORDS);
+    }
+    build_next(&poll);
+    run->ready = paced_snapshot();
+    if (draw) {
+        if (poll.dp_index == 0 && !frame_wait(&poll, MI_DP)) {
+            run->failed = 16;
+            return;
+        }
+        dpc[DPC_START] = base + 4 * PRIOR_WORDS;
+        paced_inflight = true;
+        run->next_end = frame_offer(&poll, end);
+    }
+
+    /* A newly armed wait consumes a fresh VI edge. Preserve the raw
+     * pending observation before ACKing a missed deadline at entry. */
+    run->arm.lo = elapsed(&poll);
+    run->vi_before_ack = frame_poll(&poll);
+    if (run->vi_before_ack & MI_VI)
+        ack_retrace(&poll);
+    run->vi_after_ack = *mi_interrupt;
+    run->arm.hi = elapsed(&poll);
+    if (!frame_wait(&poll, MI_VI)) {
+        run->failed = 32;
+        return;
+    }
+    run->selected_vi = poll.vi_index;
+    ack_retrace(&poll);
+    poll.vi_index = 3; /* Later DP draining is outside the retrace waits. */
+    if (draw && poll.dp_index < 2 && !frame_wait(&poll, MI_DP)) {
+        run->failed = 64;
+        return;
+    }
+    paced_inflight = false;
+
+    run->pixel[0] = pixels[0];
+    run->pixel[1] = pixels[middle];
+    run->pixel[2] = pixels[2 * middle];
+    if ((run->launch_vi & 0x3feu) != 192 || (run->build_vi & 0x3feu) != phase ||
+        (run->vi_after_ack & MI_VI) || run->pixel[2] ||
+        run->pixel[0] != (draw ? OLD_PIXEL : 0) || run->pixel[1] != (draw ? NEW_PIXEL : 0))
+        run->failed |= 128;
+    if (draw && (run->dp_after_ack[0] & MI_DP || run->dp_after_ack[1] & MI_DP ||
+                 run->dp[1].device.current != end || dpc[DPC_CURRENT] != end))
+        run->failed |= 256;
+    if (mode == ACTIVE_PRIOR && (!(run->ready.status & DPC_BUSY) ||
+                                  run->ready.mi & MI_DP ||
+                                  run->dp[0].tick.hi <= run->build_hi ||
+                                  run->dp_ack[0] > run->next_end.lo))
+        run->failed |= 512;
+    if (mode == DRAINED_PRIOR && (run->ready.status & DPC_BUSY ||
+                                   run->dp[0].tick.hi >= run->build_lo))
+        run->failed |= 512;
+    if (!draw && (poll.dp_index || run->next_end.hi || (run->ready.status & DPC_BUSY)))
+        run->failed |= 512;
+
+    const bool missed = mode == ACTIVE_PRIOR && late;
+    const struct rdp_vi_bracket first = run->vi[0].tick;
+    const struct rdp_vi_bracket deadline = run->vi[1].tick;
+    if (run->selected_vi != 1 + missed || !!(run->vi_before_ack & MI_VI) != missed ||
+        run->build_hi >= deadline.lo ||
+        (missed ? deadline.hi >= run->arm.lo : run->arm.hi >= deadline.lo))
+        run->failed |= 1024;
+    if (first.lo < 490000 || first.hi > 510000 ||
+        !delay_within(first, deadline, 780000, 787000) ||
+        (missed && !delay_within(deadline, run->vi[2].tick, 780000, 787000)))
+        run->failed |= 2048;
+    const uint32_t work = run->build_hi - run->build_lo;
+    if (work < 4000 || work > 8000 ||
+        (draw && (!delay_within(run->prior_end, run->dp[0].tick, 8000, 12000) ||
+                  !delay_within(run->next_end, run->dp[1].tick, 8500, 11000))))
+        run->failed |= 4096;
+}
+
+static void restore_retrace(void)
+{
+    paced_vi[4] = 0;
+    restore_paced();
+    *(volatile uint32_t *)0xa430000c = saved_vi_mask & MI_VI ? 0x80 : 0x40;
+}
+
+static void retrace_case(struct accu_result *result)
+{
+    static const uint32_t mode[14] = {
+        PACED_VI_CONTROL, 0, PACED_WIDTH, RETRACE_LINE, 0, 0x03e52239, 0x20d, 0xc15,
+        0x0c150c15, 0, 0x002501ff, 0x000e0204, 0x200, 0x400,
+    };
+    static volatile uint32_t *const mask = (void *)0xa430000c;
+    frame_count = 0;
+    memset(frames, 0, sizeof frames);
+    if ((*sp_status & 0xfu) != 1 || paced_ai[2] || (paced_ai[3] & 0xc0000000u)) {
+        accu_skip(result, 1);
+        return;
+    }
+    if (!accu_rdp_claim(result))
+        return;
+    for (unsigned i = 0; i < 14; ++i)
+        paced_saved_vi[i] = paced_vi[i];
+    __asm__ volatile("mfc0 %0,$12" : "=r"(paced_saved_sr));
+    saved_vi_mask = *mask;
+    paced_inflight = false;
+    accu_on_cleanup(restore_retrace);
+    __asm__ volatile("mtc0 %0,$12; nop; nop; nop" :: "r"(paced_saved_sr & ~1u) : "memory");
+    *mask = 0x40;
+    paced_vi[0] = 0;
+    for (unsigned i = 2; i < 14; ++i)
+        if (i != 4)
+            paced_vi[i] = mode[i];
+    paced_vi[1] = (uintptr_t)paced_scanout & 0x1fffffffu;
+    paced_vi[0] = mode[0];
+    uint32_t prior[] = {
+        0xff100000 | (PACED_WIDTH - 1), (uintptr_t)paced_pixels & 0x1fffffffu,
+        0xed000000, (PACED_WIDTH * 4 << 12) | (PACED_HEIGHT * 4),
+        0xef300000, 0, 0xf7000000, OLD_PIXEL,
+        frame_rect(BAND_HEIGHT), 0, 0xe9000000, 0,
+    };
+    memcpy(frame_commands, prior, sizeof prior);
+    data_cache_hit_writeback(frame_commands, sizeof prior);
+    data_cache_hit_writeback_invalidate(paced_pixels, sizeof paced_pixels);
+    dma_barrier();
+
+    uint32_t failed = 0;
+    for (unsigned n = 0; n < RETRACE_REPEATS; ++n) {
+        frame_count = n + 1;
+        for (unsigned mode_id = 0; mode_id < RETRACE_MODES; ++mode_id) {
+            for (unsigned i = 0; i < 2; ++i) {
+                bool late = i ^ (n & 1);
+                struct retrace_run *r = &frames[n][mode_id][late];
+                retrace_trial(r, mode_id, late);
+                if (r->failed) {
+                    failed |= 1u << (2 * mode_id + late);
+                    if (paced_inflight)
+                        goto done;
+                }
+            }
+        }
+    }
+done:
+    accu_exact(result, failed, 0);
+}
+
+__attribute__((cold)) static void emit_retrace(struct text_chunk *chunk, rdp_vi_text_line emit)
+{
+    for (unsigned n = 0; n < frame_count; ++n) {
+        for (unsigned mode = 0; mode < RETRACE_MODES; ++mode) {
+            for (unsigned late = 0; late < 2; ++late) {
+                const struct retrace_run *r = &frames[n][mode][late];
+                if (!r->launch_vi && !r->failed)
+                    continue;
+                emit(chunk, "ACCU64/1 RETRACE %u %u %u %u %u %u %u %u %u %u %u %u %u %u %02x %02x %u %04x\n",
+                     RDP_VI_RETRACE,n,mode,late,r->launch_vi,r->build_vi,r->build_lo,r->build_hi,
+                     r->prior_end.lo,r->prior_end.hi,r->next_end.lo,r->next_end.hi,r->arm.lo,r->arm.hi,
+                     r->vi_before_ack,r->vi_after_ack,r->selected_vi,r->failed);
+                emit(chunk, "ACCU64/1 RETRACEREADY %u %u %u %u %06x %06x %03x %02x %u %08x %08x %08x\n",
+                     RDP_VI_RETRACE,n,mode,late,r->ready.end,r->ready.current,r->ready.status,
+                     r->ready.mi,r->ready.vi,r->pixel[0],r->pixel[1],r->pixel[2]);
+                if (r->vi[1].tick.hi && r->arm.hi)
+                    emit(chunk, "ACCU64/1 RETRACESLACK %u %u %u %u %+d %+d %u %u\n",
+                         RDP_VI_RETRACE, n, mode, late,
+                         (int32_t)(r->vi[1].tick.lo - r->arm.hi),
+                         (int32_t)(r->vi[1].tick.hi - r->arm.lo),
+                         r->build_hi - r->build_lo,
+                         r->next_end.hi ? r->next_end.lo - r->build_hi : 0);
+                for (unsigned i = 0; i < 5; ++i) {
+                    const struct retrace_edge *e = i < 3 ? &r->vi[i] : &r->dp[i - 3];
+                    if (!e->tick.hi)
+                        continue;
+                    emit(chunk, "ACCU64/1 RETRACEEDGE %u %u %u %u %u %u %u %06x %06x %03x %02x %u %u %02x\n",
+                         RDP_VI_RETRACE,n,mode,late,i,e->tick.lo,e->tick.hi,e->device.end,
+                         e->device.current,e->device.status,e->device.mi,e->device.vi,
+                         i < 3 ? 0 : r->dp_ack[i - 3], i < 3 ? 0 : r->dp_after_ack[i - 3]);
+                }
+            }
+        }
+    }
+}
+
 const struct accu_test accu_rdp_vi_tests[] = {
     {RDP_VI_FIRST, "rdp.vi-paced-fullsync.192", paced_192},
     {RDP_VI_SECOND, "rdp.vi-paced-fullsync.416", paced_416},
+    {RDP_VI_RETRACE, "rdp.vi-second-retrace-deadline", retrace_case},
     {0},
 };

@@ -3,7 +3,7 @@
 #include <libdragon.h>
 
 enum { LINE_BYTES = 16, CACHE_BYTES = LINE_BYTES * DCACHE_INDICES, DPC_ACTIVE = 0x740 };
-static uint32_t index_buffer[CACHE_BYTES / 4] __attribute__((aligned(CACHE_BYTES)));
+uint32_t accu_dcache_scratch[CACHE_BYTES / 4] __attribute__((aligned(CACHE_BYTES)));
 static struct dcache_index_trace index_traces[DCACHE_INDEX_ARMS] __attribute__((aligned(16)));
 static bool index_ready[DCACHE_INDEX_ARMS];
 
@@ -62,19 +62,19 @@ static void sweep_case(struct accu_result *result, unsigned arm)
     *vi_control = 0;
 
     volatile struct dcache_index_trace *trace = UncachedAddr(&index_traces[arm]);
-    volatile uint32_t *backing = UncachedAddr(index_buffer);
+    volatile uint32_t *backing = UncachedAddr(accu_dcache_scratch);
     data_cache_hit_writeback_invalidate(&index_traces[arm], sizeof *trace);
     trace->dirty = cases[arm].dirty;
     uint32_t counts[DCACHE_INDEX_REPEATS];
     uint32_t lower = UINT32_MAX, upper = 0, failed = 0;
     for (unsigned i = 0; i < DCACHE_INDEX_REPEATS; ++i) {
-        data_cache_hit_writeback_invalidate(index_buffer, sizeof index_buffer);
+        data_cache_hit_writeback_invalidate(accu_dcache_scratch, sizeof accu_dcache_scratch);
         for (unsigned word = 0; word < CACHE_BYTES / 4; ++word)
             backing[word] = 0x11000000u | word;
         __asm__ volatile("sync" ::: "memory");
 
         volatile struct dcache_index_sample *s = &trace->samples[i];
-        accu_index_sweep(index_buffer, backing, trace->dirty, s);
+        accu_index_sweep(accu_dcache_scratch, backing, trace->dirty, s);
         counts[i] = s->count;
         if (s->count < lower)
             lower = s->count;

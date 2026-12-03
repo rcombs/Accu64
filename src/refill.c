@@ -1,3 +1,4 @@
+#include "dcache_index.h"
 #include "accu64.h"
 
 #include <libdragon.h>
@@ -35,7 +36,7 @@ extern const uint32_t accu_refill_probe_begin[], accu_refill_probe_end[];
 extern const uint32_t accu_refill_follower[], accu_refill_dependent_word[];
 
 static uint32_t refill_code[PROBE_BYTES / 4] __attribute__((aligned(32)));
-static uint32_t refill_ram[(PRIME_OFFSET + LINE_BYTES) / 4] __attribute__((aligned(CACHE_BYTES)));
+_Static_assert(PRIME_OFFSET + LINE_BYTES <= sizeof accu_dcache_scratch, "Refill cache scratch");
 static volatile uint32_t *const vi_control = (void *)0xa4400000u;
 static volatile const uint32_t *const sp_status = (void *)0xa4040010u;
 static volatile const uint32_t *const dpc_status = (void *)0xa410000cu;
@@ -106,16 +107,16 @@ static bool refill_measure(struct accu_result *result, int32_t medians[ARMS])
     accu_on_cleanup(restore_video);
     *vi_control = 0;
 
-    data_cache_hit_writeback_invalidate(refill_ram, sizeof refill_ram);
+    data_cache_hit_writeback_invalidate(accu_dcache_scratch, PRIME_OFFSET + LINE_BYTES);
     data_cache_hit_writeback_invalidate(refill_code, sizeof refill_code);
-    volatile uint32_t *ram = UncachedAddr(refill_ram);
+    volatile uint32_t *ram = UncachedAddr(accu_dcache_scratch);
     for (unsigned i = 0; i < LINES; ++i)
         ram[(TARGET_OFFSET + i * LINE_BYTES) / 4] = tag(i);
     ram[PRIME_OFFSET / 4] = PRIME_VALUE;
     __asm__ volatile("sync" ::: "memory");
 
     struct refill_sample sample = {
-        .target = (uintptr_t)refill_ram + TARGET_OFFSET,
+        .target = (uintptr_t)accu_dcache_scratch + TARGET_OFFSET,
         .prime = (uintptr_t)ram + PRIME_OFFSET,
     };
     refill_probe measure = (void *)refill_code;
