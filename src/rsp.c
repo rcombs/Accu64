@@ -701,11 +701,13 @@ static uint32_t stride_tag(unsigned word)
 }
 
 enum cache_store_arm {
-    STORE_CACHED, STORE_UNCACHED, WRITEBACK_NEIGHBOR, WRITEBACK_TAG = RSP_CACHE_TAG_ARM, CACHE_ARMS,
+    STORE_CACHED, STORE_UNCACHED, WRITEBACK_NEIGHBOR, WRITEBACK_TAG = RSP_CACHE_TAG_ARM,
+    WRITEBACK_CONFLICT = RSP_CACHE_CONFLICT_ARM, DIRTY_CONFLICT = RSP_CACHE_DIRTY_CONFLICT_ARM,
+    CACHE_ARMS,
 };
 
-static uint32_t coherence_lines[8] __attribute__((aligned(32)));
-static struct rsp_cache_trace coherence_traces[CACHE_ARMS];
+static uint32_t coherence_lines[RSP_CACHE_CONFLICT_DISTANCE / 4 + 4] __attribute__((aligned(32)));
+static struct rsp_cache_trace coherence_traces[CACHE_ARMS] __attribute__((aligned(16)));
 static bool coherence_ready[CACHE_ARMS];
 
 extern unsigned accu_rsp_cache_probe(uint32_t *cached, volatile uint32_t *uncached,
@@ -715,6 +717,9 @@ _Static_assert(offsetof(struct rsp_cache_trace, before) == 12 &&
                offsetof(struct rsp_cache_trace, after) == 56 &&
                offsetof(struct rsp_cache_trace, tag_before) == RSP_CACHE_TAG_BEFORE_OFFSET &&
                offsetof(struct rsp_cache_trace, tag_after) == RSP_CACHE_TAG_AFTER_OFFSET &&
+               offsetof(struct rsp_cache_trace, tag_fresh) == RSP_CACHE_TAG_FRESH_OFFSET &&
+               offsetof(struct rsp_cache_trace, conflict) == RSP_CACHE_CONFLICT_OFFSET &&
+               sizeof(struct rsp_cache_trace) == 128 &&
                offsetof(struct rsp_cache_sample, backing_after_cache) == 8 &&
                offsetof(struct rsp_cache_sample, dmem) == 12 &&
                offsetof(struct rsp_cache_sample, pc) == 40, "Assembly readback layout");
@@ -723,8 +728,8 @@ _Static_assert(PROGRAM_OFFSET == 0x520 && DMA_OFFSET == 0x6c0, "Assembly SP offs
 volatile const struct rsp_cache_trace *accu_rsp_cache_trace(unsigned id)
 {
     unsigned arm;
-    if (id == RSP_CACHE_WRITEBACK_TAG)
-        arm = WRITEBACK_TAG;
+    if (id >= RSP_CACHE_WRITEBACK_TAG && id <= RSP_CACHE_DIRTY_CONFLICT)
+        arm = WRITEBACK_TAG + id - RSP_CACHE_WRITEBACK_TAG;
     else if (id >= RSP_CACHE_CACHED && id <= RSP_CACHE_SEPARATE)
         arm = id - RSP_CACHE_CACHED;
     else
@@ -759,8 +764,12 @@ static void cache_publication(struct accu_result *result, enum cache_store_arm a
         return;
     }
     write_program(code, code_words);
-    data_cache_hit_writeback_invalidate(coherence_lines, sizeof coherence_lines);
+    data_cache_hit_writeback_invalidate(coherence_lines, 32);
     data_cache_hit_writeback_invalidate(&coherence_traces[arm], sizeof *trace);
+    if (arm >= WRITEBACK_CONFLICT) {
+        data_cache_hit_writeback_invalidate(coherence_lines + RSP_CACHE_CONFLICT_DISTANCE / 4, 16);
+        ram[RSP_CACHE_CONFLICT_DISTANCE / 4] = RSP_CACHE_REPLACEMENT_WORD;
+    }
     for (unsigned i = 0; i < sizeof words / sizeof *words; ++i)
         ram[i] = words[i];
     sync_access();
@@ -776,7 +785,9 @@ static void cache_publication(struct accu_result *result, enum cache_store_arm a
 
     const uint32_t cached = arm == STORE_UNCACHED ? old : new;
     const uint32_t before = arm == STORE_UNCACHED ? new : old;
-    const uint32_t after = arm == WRITEBACK_NEIGHBOR ? old : new;
+    const uint32_t after = arm == WRITEBACK_NEIGHBOR || arm == DIRTY_CONFLICT ? old : new;
+    const uint32_t refilled = arm == WRITEBACK_CONFLICT ? RSP_CACHE_EXTERNAL_WORD :
+                              arm == DIRTY_CONFLICT ? new : after;
     uint32_t failed = 0;
     failed |= (uint32_t)(trace->initial != old || trace->neighbor != words[4] ||
                          ram[4] != words[4]) << 2;
@@ -795,14 +806,20 @@ static void cache_publication(struct accu_result *result, enum cache_store_arm a
         failed |= (uint32_t)(s->mem != DMA_OFFSET + 16 || s->dram != dram + 16 ||
                              s->length != 0xff8 || (s->pc & 0xffcu) != PROGRAM_OFFSET + 4 * code_words) << 10;
     }
-    failed |= (uint32_t)(trace->refilled != after) << 11;
+    failed |= (uint32_t)(trace->refilled != refilled) << 11;
     failed |= (uint32_t)(trace->before.backing_after_cache != before) << 12;
     failed |= (uint32_t)(trace->after.backing_after_cache != after) << 13;
     if (arm == WRITEBACK_TAG) {
-        /* TagLo has physical address bits 31:12 above bits 7:6 (state). */
-        const uint32_t dirty_tag = ((dram >> 12) << 8) | 0xc0;
-        failed |= (uint32_t)(trace->tag_before != dirty_tag) << 14;
-        failed |= (uint32_t)(trace->tag_after != dirty_tag) << 15;
+        const uint32_t valid_tag = ((dram >> 12) << 8) | 0xc0;
+        failed |= (uint32_t)(trace->tag_before != valid_tag) << 14;
+        failed |= (uint32_t)(trace->tag_after != valid_tag) << 15;
+        failed |= (uint32_t)(trace->tag_fresh != valid_tag) << 16;
+    }
+    if (arm >= WRITEBACK_CONFLICT) {
+        failed |= (uint32_t)(trace->conflict.external != RSP_CACHE_EXTERNAL_WORD) << 17;
+        failed |= (uint32_t)(trace->conflict.cached != new) << 18;
+        failed |= (uint32_t)(trace->conflict.replacement != RSP_CACHE_REPLACEMENT_WORD) << 19;
+        failed |= (uint32_t)(trace->conflict.backing != refilled) << 20;
     }
     accu_exact(result, failed, 0);
 }
@@ -825,6 +842,16 @@ static void cache_separate_line(struct accu_result *result)
 static void cache_writeback_tag(struct accu_result *result)
 {
     cache_publication(result, WRITEBACK_TAG);
+}
+
+static void cache_writeback_conflict(struct accu_result *result)
+{
+    cache_publication(result, WRITEBACK_CONFLICT);
+}
+
+static void cache_dirty_conflict(struct accu_result *result)
+{
+    cache_publication(result, DIRTY_CONFLICT);
 }
 
 enum {
@@ -1393,5 +1420,7 @@ const struct accu_test accu_rsp_tests[] = {
     {287, "rsp.imem.align-dram", imem_align_dram},
     {288, "rsp.imem.align-both", imem_align_both},
     {RSP_CACHE_WRITEBACK_TAG, "cpu.dcache.hit-writeback-tag", cache_writeback_tag},
+    {RSP_CACHE_WRITEBACK_CONFLICT, "cpu.dcache.hit-writeback-conflict", cache_writeback_conflict},
+    {RSP_CACHE_DIRTY_CONFLICT, "cpu.dcache.dirty-conflict", cache_dirty_conflict},
     {0},
 };

@@ -35,6 +35,11 @@ accu_rsp_cache_probe:
     sw      $t0,0($a3)
     sw      $t1,4($a3)
 
+    li      $t1,RSP_CACHE_TAG_ARM
+    bne     $a2,$t1,1f
+     nop
+    sample_tag RSP_CACHE_TAG_FRESH_OFFSET
+1:
     move    $t0,$a0
     li      $t1,1
     bne     $a2,$t1,1f
@@ -56,7 +61,11 @@ accu_rsp_cache_probe:
     bne     $a2,$t1,2f
      nop
     addiu   $t0,$t0,16              /* Hit another primed line. */
-2:  cache   0x19,0($t0)             /* Hit Writeback D. */
+2:  li      $t1,RSP_CACHE_DIRTY_CONFLICT_ARM
+    beq     $a2,$t1,.Lafter_writeback
+     nop
+    cache   0x19,0($t0)             /* Hit Writeback D. */
+.Lafter_writeback:
     sync
     jal     .Lcache_dma
      addiu  $t8,$a3,56              /* After writeback. */
@@ -67,6 +76,22 @@ accu_rsp_cache_probe:
     bne     $a2,$t1,1f
      nop
     sample_tag RSP_CACHE_TAG_AFTER_OFFSET
+1:
+    sltiu   $t1,$a2,RSP_CACHE_CONFLICT_ARM
+    bnez    $t1,1f
+     nop
+    li      $t0,RSP_CACHE_EXTERNAL_WORD
+    sw      $t0,0($a1)              /* Change backing while the line remains resident. */
+    sync
+    lw      $t1,0($a1)
+    lw      $t2,0($a0)
+    lw      $t3,RSP_CACHE_CONFLICT_DISTANCE($a0)
+    sync
+    lw      $t4,0($a1)
+    sw      $t1,RSP_CACHE_CONFLICT_OFFSET($a3)
+    sw      $t2,RSP_CACHE_CONFLICT_OFFSET+4($a3)
+    sw      $t3,RSP_CACHE_CONFLICT_OFFSET+8($a3)
+    sw      $t4,RSP_CACHE_CONFLICT_OFFSET+12($a3)
 1:
     cache   0x11,0($a0)             /* Hit Invalidate D, no writeback. */
     sync
