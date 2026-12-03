@@ -2,6 +2,7 @@
 #include "cpu_rsp_timing.h"
 #include "fault.h"
 #include "report.h"
+#include "datamatrix.h"
 #include "rsp_active_mem.h"
 #include "rsp_cache.h"
 #include "rsp_irq.h"
@@ -43,6 +44,7 @@ static unsigned selected;
 static bool rotating = true;
 static bool detail;
 static bool show_summary;
+static bool photo_mode;
 static uint32_t last_page_change;
 static bool usb_available, isviewer_available;
 static bool pads_running;
@@ -366,6 +368,33 @@ static void draw_packet(surface_t *screen, const uint8_t *packet)
     }
 }
 
+static void draw_photo_packet(surface_t *screen, unsigned page)
+{
+    _Static_assert(18 + 15 * ACCU_PAGE_SIZE <= ACCU_DM_CAPACITY,
+                   "Result page exceeds Data Matrix capacity");
+    uint8_t packet[ACCU_PACKET_MAX], modules[ACCU_DM_SIZE * ACCU_DM_SIZE];
+    size_t length;
+    if (show_summary) {
+        struct accu_summary summary = accu_summarize(rows, row_count);
+        length = accu_summary_packet(packet, &summary, generation);
+    } else {
+        length = accu_packet(packet, rows + page * ACCU_PAGE_SIZE,
+                             page_rows(page), page, page_count(), generation);
+    }
+    bool encoded = accu_datamatrix(modules, packet, length);
+    assert(encoded);
+    if (!encoded)
+        return;
+    /* 192px symbol + 8px quiet zone on every side, centered below header. */
+    uint32_t white = graphics_make_color(255, 255, 255, 255);
+    uint32_t black = graphics_make_color(0, 0, 0, 255);
+    graphics_draw_box(screen, 56, 24, 208, 208, white);
+    for (int y = 0; y < ACCU_DM_SIZE; ++y)
+        for (int x = 0; x < ACCU_DM_SIZE; ++x)
+            if (modules[y * ACCU_DM_SIZE + x])
+                graphics_draw_box(screen, 64 + x * 4, 32 + y * 4, 4, 4, black);
+}
+
 struct screen_style {
     uint32_t background, label, value, button, warning;
 };
@@ -523,6 +552,7 @@ static void draw_summary(surface_t *screen, const struct screen_style *style)
     draw_text(screen, style, 248, 119, style->label, "pending");
     draw_button(screen, style, 10, 150, "A", "View breakdown");
     draw_button(screen, style, 178, 150, "START", fast_mode ? "Run fast" : "Run all");
+    draw_button(screen, style, 10, 161, "C-right", "Photo mode");
     uint8_t packet[ACCU_PACKET_MAX] = {0};
     accu_summary_packet(packet, &summary, generation);
     draw_packet(screen, packet);
@@ -546,13 +576,21 @@ static void render(void)
     draw_text(screen, &style, 258, 10, style.value, text);
     if (show_summary) {
         draw_text(screen, &style, 10, 10, style.label, fast_mode ? "Accu64   FAST" : "Accu64   SUMMARY");
-        draw_summary(screen, &style);
+        if (photo_mode)
+            draw_photo_packet(screen, page);
+        else
+            draw_summary(screen, &style);
         display_show(screen);
         return;
     }
     draw_text(screen, &style, 10, 10, style.label, "Accu64   RESULTS");
     snprintf(text, sizeof text, "%u/%u", page + 1, page_count());
     draw_text(screen, &style, 146, 10, style.value, text);
+    if (photo_mode) {
+        draw_photo_packet(screen, page);
+        display_show(screen);
+        return;
+    }
     if (detail) {
         draw_detail(screen, &style);
     } else {
@@ -573,11 +611,12 @@ static void render(void)
             draw_text(screen, &style, 218, y, result_color(&style, r), text);
         }
     }
-    draw_button(screen, &style, 10, 150, "A", "Run");
-    draw_button(screen, &style, 74, 150, "Z", "Details");
-    draw_button(screen, &style, 170, 150, "START", fast_mode ? "Run fast" : "Run all");
-    draw_button(screen, &style, 10, 161, "D-pad", "Navigate");
-    draw_button(screen, &style, 170, 161, "B", "Auto-page");
+    draw_button(screen, &style, 10, 145, "A", "Run");
+    draw_button(screen, &style, 74, 145, "Z", "Details");
+    draw_button(screen, &style, 170, 145, "START", fast_mode ? "Run fast" : "Run all");
+    draw_button(screen, &style, 10, 156, "D-pad", "Navigate");
+    draw_button(screen, &style, 170, 156, "B", "Auto-page");
+    draw_button(screen, &style, 10, 167, "C-right", "Photo mode");
     draw_packet(screen, accu_export.page[page]);
     display_show(screen);
 }
@@ -700,8 +739,16 @@ int main(void)
         joypad_buttons_t buttons = joypad_get_buttons_pressed(JOYPAD_PORT_1);
         bool refresh = usb_command();
         unsigned page = selected / ACCU_PAGE_SIZE;
-        if (show_summary && buttons.raw && !buttons.start) {
+        if (buttons.c_right) {
+            photo_mode = !photo_mode;
+            rotating = false;
+            refresh = true;
+        } else if (show_summary && buttons.raw && !buttons.start) {
             show_summary = false;
+            if (buttons.b) {
+                rotating = true;
+                detail = false;
+            }
             refresh = true;
         } else if (buttons.raw) {
             refresh = true;

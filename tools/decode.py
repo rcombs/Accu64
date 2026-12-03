@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Read a checksummed Accu64 result page from its framebuffer or a RAM export."""
+"""Read a checksummed Accu64 result page from an image or a RAM export."""
 
 import argparse
 import json
@@ -127,6 +127,23 @@ def optical(image, x=10, y=178, dx=3.0, dy=3.0):
     return bytes(result)
 
 
+def photograph(image):
+    """Locate an ECC200 Data Matrix and validate its binary Accu64 payload."""
+    try:
+        import zxingcpp
+    except ImportError as exc:
+        raise ValueError("Install zxing-cpp to decode Data Matrix photographs") from exc
+    for symbol in zxingcpp.read_barcodes(image.convert("L"), formats=zxingcpp.BarcodeFormat.DataMatrix):
+        packet = symbol.bytes
+        if packet[:4] == b"AS64":
+            if len(packet) != SUMMARY_HEADER.size + 4:
+                raise ValueError("Invalid Accu64 Data Matrix summary size")
+            return decode(packet.ljust(PAGE_BYTES, b"\0"))
+        if packet[:4] == b"AC64":
+            return decode(packet)
+    raise ValueError("No Accu64 Data Matrix found in image")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("source", type=Path)
@@ -134,6 +151,8 @@ def main():
     group.add_argument("--raw-page", action="store_true")
     group.add_argument("--ram-export", action="store_true")
     group.add_argument("--ram-block", action="store_true")
+    group.add_argument("--datamatrix", action="store_true",
+                       help="Locate and decode a photo-mode Data Matrix (requires zxing-cpp)")
     parser.add_argument("--x", type=float, default=10)
     parser.add_argument("--y", type=float, default=178)
     parser.add_argument("--dx", type=float, default=3)
@@ -151,8 +170,13 @@ def main():
                 from PIL import Image
             except ImportError:
                 parser.error("Install Pillow to decode image files")
+            from PIL import ImageOps
             with Image.open(args.source) as image:
-                result = decode(optical(image, args.x, args.y, args.dx, args.dy))
+                image = ImageOps.exif_transpose(image)
+                if args.datamatrix:
+                    result = photograph(image)
+                else:
+                    result = decode(optical(image, args.x, args.y, args.dx, args.dy))
     except (OSError, ValueError) as exc:
         parser.error(str(exc))
     print(json.dumps(result, indent=2))
