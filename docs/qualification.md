@@ -1,5 +1,109 @@
 # Console qualification
 
+## PI entry drain and INFO timing bounds
+
+### Landing integration on current main
+
+The landing integration was clean-built on `a884fef` with the pinned SDK;
+its displayed source build ID was `d988dc1`. ROM SHA-256
+`bab4c79f2528f027354e8d3fce2ee7445f99a07b29aab3d88bb4498686902f9a`.
+The NTSC N64, Expansion Pak and EverDrive-64 X7 loaded the ROM over
+volatile USB after 5.030 seconds powered off with four neutral controllers.
+The cold batch completed all 579 rows with 205 exact matches,
+141 timings in range, 231 observations and one expected breakpoint.
+Only the known X7 format difference at 139 remained. No rows were skipped,
+pending or missing, and there were no unexpected faults.
+
+ID 600 passed cold, in a full runtime `ALL` batch, and in all 26 explicit
+reruns: twenty with four controllers before `ALL`, one after `ALL`, and
+five after switching to P1 alone. INFO 539 and reset/identify 544 passed
+with both controller layouts. All 34 complete generations had no other
+exceptions. The runtime batch recorded 139 timings and 233 observations;
+the two paced-FullSync rows become observations after display startup.
+The earlier runtime failures documented below did not recur in this
+integration. The console was powered off, neutral playback restored,
+and the shared queue released normally.
+
+The three checked-in ordinary-view captures come from this clean run.
+All were visually checked, and their optical packets matched USB
+(generations 1, 1 and 2). The cold transcript passed
+`tools/check_text.py --rows 579 --allow-everdrive-boot 139`.
+Wire SHA-256
+`eaefdc598ed03c6c7f27bef1216e3b4a2f6dd81a1685e118e70b30dc2b5acf62`;
+text SHA-256
+`89ac35a0ef9670bf83808e568fbaf37ea50c1424bfdf59b6278caa0cd828db2d`.
+
+An earlier incremental integration build retained objects compiled with
+pre-rebase flags. That diagnostic ROM (`c957dda8…bfb8e75`) moved the
+paced FullSync buffers by 8 KiB and failed timing 378. A clean rebuild
+restored their qualified addresses; the final integration passed 378
+without changing its timing bounds. That diagnostic capture is retained
+separately from the qualifying run.
+
+### Earlier control comparison
+
+The PI ownership and INFO range changes were built on `e97983e` with the
+pinned libdragon SDK. ROM SHA-256
+`e3eb87d3f8240730cd89d02e738076e0e7f3af5f181cbb52c3399e71f16705e9`.
+The shared console queue supervised both the candidate and baseline runs.
+Each used the NTSC N64, Expansion Pak, EverDrive-64 X7 volatile USB loading,
+and a 5.030-second power-off interval with four neutral Teensy controllers.
+This validates the local X7 setup; the user-reported JP console and 64drive
+were not available for this run.
+
+The candidate cold batch completed all 576 rows: 202 exact matches,
+141 timings in range, 231 observations, one expected breakpoint, and the
+known X7 boot-format difference at 139 (format bits 2 rather than 0).
+There were no skips, missing observations, out-of-range timings,
+unexpected faults or pending rows. The cold transcript passed
+`tools/check_text.py --rows 576 --allow-everdrive-boot 139`.
+
+ID 600 matched zero on the cold boot, in a full runtime `ALL` batch, and
+in all 26 explicit USB reruns. The explicit reruns comprised twenty with
+four controllers before `ALL`, one after `ALL`, and five after switching
+the fixture to P1 alone. All 34 result generations were complete.
+USB round trips for IDs 24 and 524 also completed.
+
+INFO 539 and reset/identify 544 passed in the cold batch, the full runtime
+batch, and targeted reruns with four controllers and P1 alone. The INFO
+brackets exercised both the early and slower four-controller groups.
+The following spans include the cold, runtime and targeted cohorts, with
+repeated publication of an unchanged cohort counted only once.
+
+| Command | Responding controllers | Poll-bracket endpoint span, Count | Accepted range |
+| --- | ---: | ---: | ---: |
+| INFO | 4 | 77,394–77,689 | 77,330–77,826 |
+| INFO | 1, P1 | 75,330–75,361 | 75,021–75,487 |
+| Reset/identify | 4 | 76,674–76,741 | 76,610–76,821 |
+| Reset/identify | 1, P1 | 75,066–75,121 | 75,021–75,247 |
+
+The extra runtime `ALL` batch was not a clean full-suite qualification:
+854 measured 780 against 710–726, 856 measured 100,032 against
+74,624–81,824, and 1022 returned failure bit 25 (`0x02000000`).
+All three passed in the candidate cold batch. Their cause remains open.
+
+An unmodified `e97983e` control, built with the same SDK and Git build
+identifier, ran the same command sequence. Control ROM SHA-256
+`81962facb9dbfb9cb8b1b95b5050efbd99638dff504092fdd6b3aa1ed53d1b31`.
+Its ID 600 passed cold but skipped all 26 explicit reruns and the runtime
+`ALL` execution with reason 1. The control reproduced the runtime failures
+at 854, 856 and 1022 with identical result values, establishing that these
+failures also occur without the PI and INFO changes. Its cold batch also
+recorded the old INFO-range failure and a separate 1024 bitmap
+`0x00820820`; the candidate cold batch passed 1024.
+
+The three refreshed ordinary-view screenshots were visually checked, and
+their checksummed packets matched USB generations 1, 1 and 2. Earlier
+photo-mode captures retain their original qualification. Both hardware
+jobs released normally after powering off and restoring neutral playback.
+
+Candidate USB wire SHA-256
+`14a94dc615fb54ec02782fe20e563b5d5d745c94168ab91450c6e724efe9d6fd`;
+decoded transcript SHA-256
+`825cf44225654489c87221fb45ae5643b9e3d97cb0a79cbef1a7c8199b60454d`.
+Control USB wire SHA-256
+`4f3489f998376f8422f4621c8e6e2887866b1989795e407f96c20039b6074a8c`.
+
 ## AI FIFO, prior DP and SI ordering
 
 Tests 1025 and 1026 were built from a source archive with the pinned

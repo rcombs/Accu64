@@ -38,8 +38,9 @@ See the [console qualification](docs/qualification.md) for the tested configurat
 
 The captures use square pixels after correcting the capture card's scaling.
 Both the ordinary binary grids and the photo-mode Data Matrix codes decode
-and match the USB reports. The summary includes the ordinary EverDrive
-VI-format difference and the replay board’s fast port 2 INFO timing.
+and match the USB reports. The ordinary-view summary includes only the
+EverDrive VI-format difference. The earlier photo-mode summary also shows
+the replay board's fast INFO timing under the previous acceptance bounds.
 [Console qualification](docs/qualification.md)
 
 ## Build and run
