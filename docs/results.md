@@ -664,6 +664,31 @@ SP_MEM_ADDR, SP_DRAM_ADDR again and SP_STATUS again.
 taken-minus-straight offer payload bytes. `IMEMRETIREOBSERVER`
 gives ID, repeat, workload and signed wait-minus-poll payload bytes.
 
+ID 399 emits `IMEMBRANCH` with decimal ID, repeat, lane (0 or 1),
+DMA (0 idle or 1 active) and arm (0 untaken, 1 same-address taken,
+2 true redirect). The remaining fields are hexadecimal source,
+decimal VI halfline, hexadecimal BNE PC, opcode and RSP-read
+DRAM cursor, signed decimal payload bytes, decimal BUSY before
+and after the RSP cursor, decimal iteration count with target
+tag, decimal raw MI.SP Count bracket and hexadecimal BREAK PC,
+raw MI, post-ACK MI, final status, final local and DRAM cursor,
+and failure bits. A lower Count of zero indicates an IRQ already
+pending at the first read. The DMA-idle payload field is −1.
+
+`IMEMBRANCHEDGE` follows the identifiers with edge index (0 after
+the cached wait, 1 after raw MI.SP) and decimal Count bracket.
+Hexadecimal fields are SP_STATUS, SP_DRAM_ADDR, SP_MEM_ADDR,
+SP_DRAM_ADDR and SP_STATUS, in read order.
+
+`IMEMBRANCHPAIR` follows the identifiers with a decimal validity
+bitmap, signed Count lower and upper bounds, and signed payload
+delta. Arm 1 is relative to arm 0. Arm 2 is relative to arm 1.
+Bit 0 requires both completion brackets. Bit 1 requires both
+RSP cursor reads to be bracketed by BUSY. Raw operands remain
+in the single-arm lines. Result bits 24 and 25 flag paired Count
+failures in the idle and active groups. Bits 26 and 27 flag the
+same-address and redirect payload bands.
+
 ID 1025 emits `SPBRANCH` with decimal ID, case (0 BEQ untaken,
 1 BEQ taken, 2 BNE untaken, 3 BNE taken), repeat and arm (0 adjacent,
 1 separated, 2 independent). The remaining fields are the upper

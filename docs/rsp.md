@@ -395,6 +395,48 @@ Each matched taken-minus-straight pair has a qualified range of
 +1,024 to +3,328 payload bytes. Workload retirement, external
 bandwidth and the CPU observer each have their own trace fields.
 
+#### Same-address branch during wrapping IMEM DMA
+
+ID 399 uses the same blanked AA0 geometry and maximal wrapping
+read as ID 398. It releases the RSP at VI half-line 192 and pairs
+2048 iterations of a conditional BNE with its preloaded source
+register set to zero or one. BNE encodes offset 1, so the two outcomes
+fetch the same delay slot and resume at PC+8. The redirect arm
+changes the branch offset to 3. Its target has the same opcode
+schedule and rejoins at the same loop branch. Distinct tags in
+the target blocks and the iteration count verify the executed
+path.
+
+Each placement runs all three arms with and without the read.
+The second placement shifts the body one word so BNE occupies
+the opposite lane of its eight-byte instruction parcel. The
+launch prelude and DMA submission PC are common to both lanes.
+All incoming rows preserve the program words, with tagged
+payload elsewhere for the terminal IMEM comparison.
+
+Just before the common BREAK, the RSP brackets its own DRAM
+cursor read with two BUSY reads and exports the three operands.
+The CPU waits in cached code through +12,000 Count, takes one
+SP status and cursor sample, and checks raw MI.SP at 96-Count
+intervals. After observing MI.SP it takes a second SP sample,
+verifies the halt and drain, checks the entire final IMEM
+payload, and acknowledges the interrupt.
+
+For each lane and DMA mode, the report gives signed taken
+minus untaken and redirect minus same-address taken contrasts.
+It retains the full CP0 Count interval and the signed payload
+difference. Timing intervals and in-flight cursor contrasts
+have independent validity bits. An interrupt already present
+at the first sample or an RSP cursor read after DMA drain
+remains visible in the individual arm.
+
+The qualified taken-minus-untaken payload window is +8,192 to
++18,432 bytes. The redirect-minus-taken window is −3,072 to
++3,072 bytes. The complete taken-minus-untaken Count bracket
+must fit +1,152 to +1,920 with DMA idle or +896 to +2,240
+with DMA active. The corresponding redirect brackets must fit
+±256 or ±384 Count.
+
 ### Fetch position and DPC offer before a queued write
 
 ID 394 uses the same maximal wrapping read and queued IMEM write
