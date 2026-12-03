@@ -259,6 +259,35 @@ test result score the outstanding and drained queue arms respectively.
 The original retrace-deadline arms continue to use their fresh-edge
 wait. [Raw report format](results.md#text)
 
+### One-entry VI queue across graphics receive
+
+A matched three-arm extension of ID 380 starts each graphics receive
+with the first VI token already queued and the graphics mailbox
+empty. All arms submit the same prior fill and FullSync near VI
+halfline 518. The submission offsets are 0, 9,000 and 3,400 Count
+in arm order. Each arm performs the same 3,100-Count workload after receiving the graphics token. During
+that work it still services raw MI notifications. Only then does it
+consume the original VI token.
+
+| Arm | Nominal second VI | Result |
+| --- | --- | --- |
+| Early | After graphics receive and VI consumption | The handler posts token 2 |
+| Inside wait | During the graphics receive | The handler drops token 2 and the next field posts token 3 |
+| Receive boundary | After graphics receive and before VI consumption | The handler drops token 2 during post-receive work and the next field posts token 3 |
+
+The guest brackets the raw VI assertion and the software handler
+separately. Each handler records the slot before and after, the
+token it posted, and the token it dropped. The trace also brackets
+the graphics receive and later VI consumption. Signed slack is the
+nominal second VI minus the receive or consume bracket. A separate
+signed bracket gives VI handler time relative to graphics receive.
+The test uses Accu64's polling handler and its own graphics list.
+
+Bits 8 through 10 in the aggregate result identify the early,
+inside-wait and receive-boundary arms. These controls use active
+graphics in every arm, alongside the earlier drained control.
+[Raw report format](results.md#text)
+
 ## Graphics RSP yield and RDP drain
 
 ID 381 runs a private graphics RSP task with three matched work segments

@@ -331,6 +331,28 @@ and DPC_CURRENT at raw DP, decimal ACK Count, hexadecimal post-ACK
 MI_INTR and decimal software post Count. `RETRACEQUEUEVI` gives
 decimal ID, repeat, arm and the two raw VI Count brackets.
 
+ID 380's receive-boundary controls emit `RETRACERECV` with
+decimal ID, repeat and arm (0 early, 1 inside wait, 2 after
+receive). The next decimal fields are launch VI, phase Count,
+offer VI, entry Count, entry VI and receive VI. Hexadecimal
+DPC_STATUS and MI_INTR at entry precede the decimal receive
+and consume brackets, VI slot at entry and receive, token
+consumed, next accepted token, and a hexadecimal failure bitmap.
+
+`RETRACERECVDP` follows ID, repeat and arm with decimal END and
+raw DP brackets, hexadecimal MI_INTR, DPC_STATUS and CURRENT
+at raw DP, decimal ACK Count, hexadecimal MI_INTR after ACK
+and decimal graphics mailbox post Count.
+
+`RETRACERECVVI` adds decimal edge index (0 first, 1 deadline,
+2 following), raw VI and handler brackets, hexadecimal raw
+MI_INTR, decimal beam, slot before and after, token posted and
+token dropped. Zero identifies an empty slot or absent token.
+`RETRACERECVSLACK` gives the signed Count brackets for raw
+deadline minus receive, deadline handler minus receive, and
+raw deadline minus VI consumption, in that order. All Counts
+are relative to launch.
+
 ID 381 emits `GFXYIELD` with decimal ID, repeat, requested yield count
 and launch VI halfline. Hexadecimal AI_LEN at launch, final SP and DP
 is followed by decimal completed graphics segments and a hexadecimal
