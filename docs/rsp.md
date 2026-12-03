@@ -232,3 +232,55 @@ The motivating game capture used the uncached CPU alias after
 Both had read `400c400c` at the first SI sample. The synthetic test
 directly measures CPU cache and DMA visibility without requiring the
 game's earlier DMA or controller schedule. [Console qualification](qualification.md)
+
+## RSP-side MEM_ADDR during IMEM DMA
+
+IDs 282–284 have the CPU launch an incoming IMEM DMA while the RSP
+executes from an untouched IMEM region. Each arm first completes a
+small CPU-issued DMEM DMA to leave a distinct prior cursor. The IMEM
+destination begins at `0x13f0` and wraps within the bank. The short
+control copies 8 bytes. The long arms copy 3,712 bytes. The boundary
+arm starts eight bytes before a 2 KiB RDRAM boundary. The CPU waits
+in a Count loop with interrupts masked and scanout paused before
+polling for completion.
+
+The RSP records 48 brackets in this order: BUSY, SP_DRAM_ADDR,
+SP_MEM_ADDR, SP_DRAM_ADDR, BUSY. A bracket qualifies when both BUSY
+reads are set, both DRAM reads agree, and the address is strictly
+inside the source interval. A qualifying local cursor must equal
+the destination plus the measured DRAM advance, wrapped within IMEM.
+The advance must be eight-byte aligned. The test checks all
+qualifying brackets and reports a contradiction as an exact failure.
+It reports an arm with zero qualifying brackets as unobserved.
+
+The successful result word packs busy, qualifying, and matching bracket
+counts into bits 23:16, 15:8, and 7:0. The USB report prints the
+classification and raw busy brackets. The CPU and RSP must agree on
+both final cursors. Every incoming word, the IMEM guards, the running
+program, drained RD_LEN, terminal PC and interrupt state are checked
+in every arm. [Raw report format](results.md#text)
+
+| Failure bit | Meaning |
+| --- | --- |
+| 0 | Scalar-register save failed |
+| 1 | Prior DMEM DMA setup or readback failed |
+| 2 | Test DMA or RSP failed to drain or reach completion |
+| 3 | A BUSY read returned a value outside 0 or 1 |
+| 4 | A qualifying bracket gave inconsistent source/local progress |
+| 5 | A CPU or RSP final cursor differed |
+| 6 | Drained RD_LEN, terminal PC or pending SP interrupt differed |
+| 7 | Incoming payload differed |
+| 8 | A surrounding IMEM guard differed |
+| 9 | Running IMEM code differed |
+
+The standalone fixture launched the measured DMA from the RSP. Its N64
+boundary arm twice recorded both DRAM reads at `0x33b900` and MEM at
+`0x1cf8`, with BUSY set throughout. Its short and long arms were
+unobserved. Mupen v22 recorded zero busy brackets. ares v15 recorded
+23 in the boundary arm and zero qualifying brackets. Both matched
+the final cursors. The standalone ROM SHA-256 was
+`3b4b2d06c81897fbb85402ccd16b30182d4fa4d47ccbae865296caaa63bffe8a`,
+and the N64 packet SHA-256 was
+`d791cbd704ec09b142d4017036ae54fbb77db858e25f4402883874fd4df75bbd`.
+Accu64 qualifies the CPU-launched schedule independently.
+[Console qualification](qualification.md)

@@ -86,6 +86,14 @@ give the KSEG0, KSEG1 and DMA payload words in hexadecimal, in that order.
 The phases surround the selected writeback. The `refill` phase gives
 the KSEG0 word after the test invalidates and reloads the line.
 
+The active IMEM cursor tests emit an `SPACT` line with the decimal test
+ID, discriminator (`matched`, `mismatch`, or `unobserved`), hexadecimal
+RDRAM source, decimal length in bytes, and decimal counts of busy,
+qualifying and matching brackets. An `SPACTROW` line has the decimal
+test ID and sample index, followed by the hexadecimal RSP reads of
+SP_DRAM_ADDR, SP_MEM_ADDR, and SP_DRAM_ADDR in order. Both BUSY reads were
+set for each printed sample.
+
 Cartridge USB sends these lines in bursts of up to 2,048 bytes. A capture
 client can consume the complete batch as soon as it receives the matching
 `END` line, independent of the display cycle.
