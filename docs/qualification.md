@@ -1,5 +1,64 @@
 # Console qualification
 
+## Second retrace deadline with a graphics handoff
+
+ID 380 was built with the pinned libdragon SDK from a source archive.
+ROM SHA-256 `73826e26a327f2fff3abc6a2e3b4acef9df9671f4d23b809670a5bcb144dca89`.
+The NTSC N64 with an Expansion Pak and EverDrive-64 X7 loaded it
+over volatile USB after 5.029 seconds off with four neutral controllers.
+The cold full batch and targeted RUN 380 each contributed three pairs
+per mode. The 577-row batch had 203 exact matches, 140 timings in range,
+231 observations and one expected breakpoint. The X7 format result
+at 139 and early controller-fixture timing at 539 were the exceptions.
+All three corrected optical packets matched USB.
+
+Each construction finished before the second edge. In the late arm
+with prior work outstanding, the next list was ready before the old
+FullSync raised MI.DP. The second wait armed after the nominal
+deadline and observed the following field in all six samples. Both
+controls caught the nominal deadline. The table retains Count ranges
+over the cold and targeted runs. Queue wait includes preparing START
+and the measured handoff through the next END.
+[Test schedule and acceptance windows](rdp.md#second-retrace-deadline-with-a-graphics-handoff)
+
+| Prior work | Schedule | CPU construction | Ready to next END | Signed deadline slack | First VI to selected second VI |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Prior outstanding | Early | 6,255–6,668 | 3,525–3,596 | +22,050 to +22,843 | 783,476–783,556 |
+| Prior outstanding | Late | 6,215–6,320 | 3,527–3,599 | −1,128 to −934 | 1,567,005–1,567,090 |
+| Prior drained | Early | 5,007–5,060 | 75–93 | +27,492 to +27,632 | 783,488–783,567 |
+| Prior drained | Late | 4,968–5,035 | 75–117 | +3,616 to +3,843 | 783,492–783,570 |
+| CPU only | Early | 5,007–5,077 | — | +27,497 to +27,660 | 783,493–783,574 |
+| CPU only | Late | 4,987–5,054 | — | +3,681 to +3,843 | 783,490–783,559 |
+
+| Prior work | Schedule | First VI | Raw second-field edge | Selected second VI | Prior raw MI.DP | Next raw MI.DP |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Prior outstanding | Early | 500,345–500,499 | 1,283,862–1,284,024 | 1,283,862–1,284,024 | 1,261,003–1,261,300 | 1,270,542–1,270,982 |
+| Prior outstanding | Late | 500,448–500,499 | 1,283,990–1,284,030 | 2,067,504–2,067,554 | 1,284,816–1,284,898 | 1,294,327–1,294,422 |
+| Prior drained | Early | 500,447–500,499 | 1,283,984–1,284,026 | 1,283,984–1,284,026 | 509,446–509,548 | 1,265,785–1,265,893 |
+| Prior drained | Late | 500,448–500,499 | 1,283,974–1,284,029 | 1,283,974–1,284,029 | 509,447–509,498 | 1,289,579–1,289,744 |
+| CPU only | Early | 500,447–500,499 | 1,283,992–1,284,029 | 1,283,992–1,284,029 | — | — |
+| CPU only | Late | 500,469–500,499 | 1,283,988–1,284,028 | 1,283,988–1,284,028 | — | — |
+
+The edge table uses launch-relative Count. Raw MI.DP bracketed both
+FullSync events separately from their CPU ACKs. In the late outstanding
+arm, the list was ready 2,543–2,679 Count before the deadline.
+Prior END to raw MI.DP took 9,690–9,770 Count.
+Pinned Mupen64Plus v23 ran the same ROM with the same neutral-controller
+configuration. The late outstanding arm had +4,351 to +4,424 Count
+of positive slack and caught the nominal second edge. Its prior DP was
+already acknowledged before construction finished.
+Hardware raw USB SHA-256 `3e4628f2916609444b390e970e8cd0c267b890952dc84d8a8df68dd813a6c4d0`.
+Mupen packet SHA-256 `c8b99d6934c94029f09c570ccb4dfea13715e948188c6af0d4656c945fc77bd6`.
+
+The Castle Grounds comparison motivating this fixture matched all 130
+P1 words in two dense physical windows. The console recorded extra
+fields while default ares v15 maintained two retraces per poll. The
+game's level-processing, prior graphics and VI waits remain separate
+candidate intervals. The standalone schedule and timing windows were
+measured on Accu64's own lists and buffers.
+The observer receipt `camera-q2404-audio-phase-castle-opening-01.json`
+has SHA-256 `469db38da8840bb6e6e34d72cb5895d658a4f492912da313bfb24dde02446a86`.
+
 ## RSP DMA onset with matched startup loops
 
 Test 1024's onset runs were integrated on top of `ad07283` with the
