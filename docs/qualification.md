@@ -47,6 +47,35 @@ Sealed Mupen v23 ran the same Accu64 ROM and passed the data
 and invalidation checks. The timings remained near 1,026 Count
 at all four dirty populations.
 
+### Standalone activity holdout
+
+The standalone holdout ROM SHA-256 was
+`6602c9122d5967352113942b6e3c7c3970673588c4171922165c366923c9167d`.
+It retained the original timed instructions and added peripheral
+snapshots before and after the sweep. All 16 sweeps passed their
+data and invalidation checks on the N64 and both selected emulators.
+
+On N64, DPC_STATUS stayed at `0xa8`. START, END and CURRENT stayed
+at `0xdfcda8`, `0xf3fff8` and `0x000000`. AI_LEN stayed zero.
+Both DPC_CLOCK and DPC_PIPEBUSY advanced, with deltas of 3,567–7,457
+in each counter across the sweeps. In Accu64, DPC command busy,
+DMA busy, and queued range flags are checked separately from cursor
+movement. The counter deltas and PIPE_BUSY alone are diagnostic.
+
+| Dirty lines | N64 Count | Mupen v23 Count | v23 median minus N64 | ares v15 Count | v15 median minus N64 |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 0 | 2,561–2,562 | 1,026 | -1,535.5 | 1,025–1,026 | -1,536.5 |
+| 16 | 2,634–2,635 | 1,026 | -1,608.5 | 1,346 | -1,288.5 |
+| 128 | 3,250–3,287 | 1,026 | -2,242.5 | 3,585–3,586 | +317 |
+| 512 | 5,450–5,459 | 1,026 | -4,426.5 | 11,265–11,266 | +5,813 |
+
+Selected ares v15 kept the DPC cursors and AI_LEN at zero with AI
+DMA disabled. The standalone raw packet SHA-256 values were
+`6289add3490432b1433a0dc05f5db181bca5200d7ec5a11feecdf4c0e8149238`
+(N64), `b83bc7267924dfdee52b776f065953b415396b578809a347ebbaa8cc1a7888e5`
+(Mupen), and `cf6ea5d5f53b15542b5bd9ac1b13595e217f2eef30822e25c86372955f715cef`
+(ares).
+
 ### USB and optical verification
 
 The final cold report sent 56,652 bytes in 0.280 seconds.

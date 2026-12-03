@@ -201,8 +201,9 @@ PI and SI must be idle. The DPC check combines the command, DMA and
 queued-range bits with stationary START, END, and CURRENT values.
 CLOCK and busy counters are retained in the report. A latched
 PIPE_BUSY bit by itself is allowed. The independent N64 holdout
-held DPC_STATUS at `0xa8` with stationary addresses and an
-advancing PIPEBUSY counter.
+held DPC_STATUS at `0xa8` with stationary addresses while both
+CLOCK and PIPEBUSY advanced.
+[Standalone holdout timings](qualification.md#standalone-activity-holdout)
 
 Each row checks four elapsed samples against its reference. USB
 retains all four counts, data mismatch totals, both peripheral
