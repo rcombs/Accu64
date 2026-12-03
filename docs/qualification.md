@@ -1,5 +1,60 @@
 # Console qualification
 
+## Uncached loads at fixed VI lines
+
+Tests 854–857 were integrated on top of `fa991ed` using the
+[pinned libdragon SDK](../README.md). Qualification ROM SHA-256
+`4fdf7e7544ee3b4b41aceabd8e26b09f1418ea242fbdc36828288a3c5099d725`.
+
+An NTSC N64 with an Expansion Pak and EverDrive-64 X7 cold-booted
+from volatile USB after 5.021 seconds powered off. The Teensy supplied
+neutral input on all four ports. The suite completed 561 rows with
+197 exact matches, 130 timings in range, 231 observations and one
+expected breakpoint. The two documented exceptions were the X7
+VI-format difference at ID 139 and the early port 2 fixture timing at
+ID 539.
+
+Each of the two cold boots included 16 trials at each halfline, split
+between the full batch and individual test reruns. Both ROMs used
+byte-identical timed instructions. Every window began and ended at the
+expected beam positions, with DMA active at both edges. Checks for
+the load checksum, RSP store, final IMEM payload, final cursors and
+drain all passed. The timed loop ran for 12,003–12,028 Count at halfline
+142 and 12,002–12,027 Count at halfline 522 on the qualification boot.
+The DMA byte figures span the guest's two cursor reads.
+[Test schedule](rsp.md#uncached-cpu-loads-at-a-fixed-vi-line-during-imem-dma)
+
+| VI bracket | Measure | N64 calibration range | N64 qualification range | N64 qualification median | Mupen v23 range | v23 median minus N64 |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| 142→150 | CPU loads | 357–360 | 357–360 | 359 | 2,182 | +1,823 |
+| 522→4 | CPU loads | 390–391 | 390–391 | 391 | 2,182 | +1,791 |
+| 142→150 | DMA bytes | 38,984–39,880 | 38,984–40,264 | 39,304 | 96,824–97,720 | +57,776 |
+| 522→4 | DMA bytes | 49,888–50,656 | 49,760–50,912 | 50,016 | 96,824–97,592 | +46,936 |
+
+Selected Mupen v23 ran the qualification ROM and matched both beam
+brackets and the functional controls. It exceeded all four timing bounds.
+Its DMA values are the model's reported cursor advances.
+
+The independent standalone cartridge, SHA-256
+`62badab857ceccdf154231a959a009f60ac61709984198fea19caa8f5ec91a98`,
+measured 301–303, 312–314 and 323 CPU loads on N64 at VI start lines
+142, 508 and 522. Its DMA results were 63,608–63,864, 70,280 and 77,712
+bytes. On the same cartridge, selected Mupen v23 matched the beam
+brackets and reported 2,400 loads and 96,184 projected DMA bytes
+at all three lines. The N64 and native packet SHA-256 values were
+`a5a0fb989507a8f2800e788b1a3bc31f89b726c7aed527a9e72a1d4a9d2ad578`
+and `46896d34944430804905baf8bb51d692f6669c84e9b76f8ce8eed998d5dd5394`.
+Its loop and cursor sampling schedule differ from the integrated
+test, which uses its own calibrated ranges.
+
+The cold USB report transferred 60,034 text bytes in 0.304 seconds.
+USB round trips for IDs 24, 524 and 854–857 completed on both boots.
+All three corrected 640×480 optical packets from the qualification
+boot matched their USB generations. Qualification USB wire SHA-256
+`28159d0fa0f27d14ed0cc69ae0245968940369660d256a6335310361e98d9be8`.
+Mupen v23 Accu64 RAM export SHA-256
+`450d34d9d0dcc371984b93f60d203aac2501b1950d5762a9bc94ff480ced80a1`.
+
 ## D-cache index writeback and invalidate
 
 Tests 32–35 were integrated on top of `13d5e94` using the
