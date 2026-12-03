@@ -255,6 +255,15 @@ DPC_CURRENT, DPC_STATUS and MI_INTR, then decimal VI_CURRENT. The
 summary row is a signed quarter-Count timing at cold startup or a
 two’s-complement observation after display initialization.
 
+IDs 1010–1017 emit `REUSEADDR` with decimal ID and arm, then the
+four hexadecimal KSEG0 ring addresses in traversal order.
+`REUSEROW` gives decimal ID, repeat, arm and elapsed Count, then
+the four observed pointer registers and both primary-line backing
+words before and after writeback and invalidation, all hexadecimal.
+Arm 0 is shifted or nearby and arm 1 is conflicting or distant,
+depending on the row. `REUSEDELTA` gives decimal ID, repeat and the
+signed Count difference arm 1 minus arm 0.
+
 IDs 32–35 emit `DCIDX` with the decimal ID, dirty population,
 minimum and maximum elapsed Count, twice the median, and the signed
 twice-median deviation from the reference midpoint. `DCIDXROW` adds

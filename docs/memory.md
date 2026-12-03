@@ -224,3 +224,48 @@ control's phase through timing history. The control has no explicit bank
 wait; it is not an independently randomized phase reference. In the retained
 cohorts its fine-delay control was as narrow as the synchronized arm. The
 separate broad-delay uncached sweep retains a wider observed envelope.
+
+## Repeated dependent D-cache conflicts
+
+IDs 1010–1017 repeatedly follow a synthetic pointer ring for 4,096
+iterations. Each iteration executes four dependent cached LW instructions.
+Two words model a stack slot and a second hot data line.
+Moving only the synthetic slot by 16 bytes changes its D-cache index.
+The guest's real call stack stays in place.
+
+The two-line ring puts two pointer words in each primary line.
+The other rings put a dependent LW between consecutive primary-line
+accesses. The two alternating intervening lines share a separate
+D-cache index. The nearby geometry places them one line before the
+unshifted primary lines. The distant geometry moves both by 64 KiB
+while retaining their index. The instruction PCs and iteration count
+stay fixed across placements within the clean and dirty schedules.
+The dirty schedule stores the iteration stamps in distinct words
+of both primary lines.
+
+The guest pauses VI and masks interrupts while it measures. It
+checks the final pointer registers, the four original links, both
+backing words before explicit cache maintenance, and both words
+after writeback and invalidation. The pre-flush backing reads run
+in the assembly leaf after the Count window. They occur before
+the caller can touch its own cache lines.
+
+| IDs | Schedule | Reported contrast |
+| --- | --- | --- |
+| 1010–1012 | Clean, two-line / nearby / distant | Conflict minus shifted |
+| 1013–1015 | Dirty, two-line / nearby / distant | Conflict minus shifted |
+| 1016 | Clean, conflicting stack index | Distant minus nearby |
+| 1017 | Dirty, conflicting stack index | Distant minus nearby |
+
+Each row alternates arm order over four pairs. The scored value is
+twice the median of their signed Count differences. USB retains the
+absolute Count, every paired difference, address placement and
+backing words. The ranges characterize this ring and its RDRAM
+placement. [Raw report format](results.md#text)
+
+When both primary lines are dirty and conflict, the pre-flush sample
+reads the final stack stamp and the penultimate stamp for the other
+line. The flush makes the final stamp visible in both. With the stack
+index shifted, both backing words retain their initial values through
+the pre-flush sample. The clean arms keep both initial words.
+[Console qualification](qualification.md#repeated-dependent-d-cache-conflicts)
