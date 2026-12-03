@@ -1,5 +1,70 @@
 # Console qualification
 
+## Repeated dependent D-cache conflicts
+
+Tests 1010–1017 were integrated on top of `7cd2d39` with the
+[pinned libdragon SDK](../README.md). The source archive build used
+the CRC1 build identifier. ROM SHA-256 `fe96c7aba4f7373962395951a0b48aadb3a84cf245b220ddd8562f5938376140`.
+
+An NTSC N64 with an Expansion Pak and an EverDrive-64 X7 cold-booted
+from volatile USB after 5.021 seconds powered off.
+The Teensy supplied neutral input on four ports. All eight new rows
+passed at startup and in targeted reruns. The full batch completed
+571 rows with 197 exact matches, 140
+timings in range, 231 observations and one expected
+breakpoint. The documented X7 boot-format difference (139) and early
+controller fixture timing (539) were the only exceptions.
+
+Each boot measured eight paired samples per row across the cold
+batch and targeted reruns. The calibration and qualification boots
+used the same RAM placement. The calibrated backing witness was the
+penultimate stamp for the second line of the dirty conflict arm.
+The final ROM checks that stamp independently from the eventual
+writeback. All pointer and flush checks passed.
+[Test schedule](memory.md#repeated-dependent-d-cache-conflicts)
+
+| ID | N64 control Count | N64 treatment Count | N64 paired range | Calibration paired range | N64 median | Mupen v23 median | v23 minus N64 median |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1010 | 20,525–20,531 | 192,529–192,567 | +172,004 to +172,038 | +171,989 to +172,038 | +172,036 | +192,465 | +20,429 |
+| 1011 | 198,667–198,732 | 341,530–341,572 | +142,840 to +142,869 | +142,796 to +142,864 | +142,863 | +192,465 | +49,602 |
+| 1012 | 198,675–198,743 | 372,592–372,604 | +173,861 to +173,925 | +173,846 to +173,919 | +173,886 | +192,465 | +18,579 |
+| 1013 | 22,575–22,580 | 260,987–261,033 | +238,412 to +238,458 | +238,401 to +238,450 | +238,443 | +264,127 | +25,684 |
+| 1014 | 198,757–198,808 | 478,491–478,543 | +279,724 to +279,756 | +279,726 to +279,756 | +279,739 | +272,327 | −7,412 |
+| 1015 | 198,763–198,795 | 478,492–478,558 | +279,719 to +279,763 | +279,699 to +279,759 | +279,731 | +272,327 | −7,404 |
+| 1016 | 341,538–341,570 | 372,591–372,612 | +31,021 to +31,073 | +31,011 to +31,062 | +31,041.5 | +0 | −31,041.5 |
+| 1017 | 478,505–478,550 | 478,516–478,551 | −8 to +31 | −31 to +30 | +2 | +0 | −2 |
+
+For IDs 1010–1015, the control shifts the synthetic stack index.
+For IDs 1016–1017, the control uses nearby intervening lines. Selected
+Mupen v23 matched the backing and pointer controls and missed seven
+timing bands on the exact same ROM. On hardware the clean conflict
+cost was sensitive to intervening-line placement. The dirty
+distant-minus-nearby contrast remained near zero at this placement.
+
+The external two-line and three-line N64 packets use independent
+geometry. Their raw SHA-256 hashes are
+`ab41a9629df1be43504744aa464c030ccf3b2baa3b4633f2e9b34bb66be1698c`
+and `9e5d9d93fd3f93e95fd7de0b7479c4b6889a93fec944879676033df38b256adb`.
+The title stack-shift anchor measured 20,911,197 and 13,489,656 Count
+over its 20 joint groups.
+
+The separate stack-preserving level-script observer measured
+63,700,389 Count and 81 fields on N64, 64,415,393 and 82 in Mupen,
+and 64,702,310 and 82 in ares. Graphics was already queued and the
+first two retrace waits crossed zero and one field in all three
+runs. Stock title wire timing was 82 fields on N64 and 83 in both
+reference arms. A historical worker took 91 fields on the unchanged
+early-stick intro. The raw receipts are pinned by SHA-256
+`6112c70cb256444c642e5f1934ad79fa9203370537c47869317870c40eae403a`
+(N64) and `6f6f7cfa72f429163f1747105590fb7fcb334d7697fb0bbfc7be879b69e12fe5`
+(native comparison). The instruction-level cause remains open.
+
+USB round trips completed for IDs 24, 524 and 1010–1017.
+All three corrected optical packets matched the USB reports.
+Qualification wire SHA-256 `d25153246054017c638bb37c8c3f433bd133787d38a626b9b97713a1d12e8488`.
+The v23 RAM export SHA-256 was `346746aa92c897c75266e42cdc4a727748a0b5732bafc8d03daefa6cb9c8f5a1`.
+Calibration ROM SHA-256 `42e215a4e30351e9fe534405906a2168d322485cc42c2226366b2de76ff69c9f`.
+
 ## VI scanout and paced RDP FullSync
 
 Tests 378–379 were integrated on top of `900affc` using the
