@@ -82,8 +82,10 @@ rerun republishes the same samples.
 
 The CPU-to-RSP cache tests emit `SPCACHE` lines after the result. Each
 line has a decimal test ID and a phase. The `before` and `after` phases
-give the KSEG0, KSEG1 and DMA payload words in hexadecimal, in that order.
-The phases surround the selected writeback. The `refill` phase gives
+give the KSEG0 word, first KSEG1 word, DMA payload word and second
+KSEG1 word in hexadecimal, in that order. The guest acquires the CPU
+words in KSEG1, KSEG0, KSEG1 order before launching the DMA. The
+phases surround the selected writeback. The `refill` phase gives
 the KSEG0 word after the test invalidates and reloads the line.
 
 The active IMEM cursor tests emit an `SPACT` line with the decimal test
