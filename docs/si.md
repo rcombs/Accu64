@@ -166,7 +166,10 @@ guards and the final SI_DRAM cursor.
 The poll brackets the first changed backing word and the first MI.SI
 read, sampling SI_STATUS between the word and MI reads. The first changed
 word must be visible while SI is still busy and before MI.SI. The
-first MI.SI sample must show the completed header and idle SI. After ACK the
+first MI.SI sample must show the completed header. The raw status in
+that sample may still show BUSY if the interrupt arrived after the
+status read. A fresh pre-ACK sample checks that BUSY cleared and both
+interrupt bits are set. After ACK the
 cached alias must still contain the original command, including its
 first response word. A cache invalidate and reload must then agree
 with backing RAM. Any inherited sticky SI error bit must be preserved.

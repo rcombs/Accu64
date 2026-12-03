@@ -450,3 +450,53 @@ remain unobserved. This test uses an explicit FullSync and controlled
 CPU masks. The N64 journal SHA-256 was
 `7d77d85ad60ea720e97e46ac3baa4bae0dd99d9df088ce85e7ee7ad533f9aec1`.
 [Console qualification](qualification.md)
+
+## CPU timing with a resident RSP or SP DMA
+
+IDs 298–299 run 1,024 iterations of a VR4300 loop with hot
+I-cache lines. ID 298 uses integer arithmetic in registers. ID 299
+loads and stores two hot D-cache lines. Each workload executes with
+the same instructions and addresses in all four arms. Interrupts
+are masked and VI scanout is paused.
+
+| Arm | SP activity |
+| --- | --- |
+| 0 | Halted |
+| 1 | Bounded scalar loop resident in IMEM |
+| 2 | The resident loop, after the RSP launches a read from RDRAM to DMEM |
+| 3 | The resident loop, after the RSP launches a write from DMEM to RDRAM |
+
+The RSP DMA transfers 32 4 KiB rows with a 4,088-byte skip.
+The CPU waits at least 256 Count after release, samples SP status,
+cursors and PC, runs the hot workload, then samples again. Each DMA
+arm requires BUSY at both samples and advancing RDRAM
+cursors. The resident arm checks that the RSP stays running
+without DMA. The test checks the CPU result, RSP completion, final
+DMA addresses and length, copied words, and outbound gap sentinels.
+
+Four repetitions rotate the arm order. The signed result subtracts
+the idle Count of that repetition from each active Count. The
+reported value is twice the median of those four signed
+differences, retaining half ticks. Each active arm must have a paired
+median within one Count of idle. The trace preserves the individual
+signed differences and the SP samples. [Raw report format](results.md#text)
+
+| Failure bit | Meaning |
+| --- | --- |
+| 0 | RSP register save failed |
+| 1 | CPU register or cached results differed |
+| 2–5 | The SP status bracket for the corresponding arm differed |
+| 6 | A DMA arm did not show in-range progress |
+| 7 | The idle or resident arm changed a cursor |
+| 8 | RSP halt, DMA drain, terminal PC or interrupt state differed |
+| 9 | A final DMA cursor or residual length differed |
+| 10 | A DMA payload or gap sentinel differed |
+| 11–13 | The paired median for resident RSP, read DMA or write DMA exceeded ±1 Count, respectively |
+
+The source game profiler measured 70,701 Count between its sound
+thread's pre-build and post-dispatch timestamps on N64 and 54,656
+on sealed Mupen v23. Both started the same upper audio task geometry.
+That interval includes game work and is context for the controlled
+guest measurements. The paired profiler receipt SHA-256 was
+`a45ae36b0c071e8f24e5eabc3afab63eb71b586b4972446a8b107706776c44ae`.
+[Console qualification](qualification.md)

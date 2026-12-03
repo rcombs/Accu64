@@ -143,6 +143,16 @@ read in phases 2 and 3. Raw status is sampled between the word and MI.
 after ACK, and after invalidate and reload. `SIVISWRITE` gives the
 write DMA's decimal SI_DRAM cursor advance and its raw hexadecimal
 SI_STATUS and MI_INTR after ACK.
+`SIVISIRQ` gives the decimal ID and the settled hexadecimal SI_STATUS
+and MI_INTR read after drain and before ACK.
+
+IDs 298–299 emit `CPUSP` with the decimal test ID, arm and signed
+twice-median Count difference from the paired idle run. Arms 0–3 are
+idle, resident RSP, RDRAM-to-DMEM and DMEM-to-RDRAM DMA. The
+`CPUSPROW` lines give the decimal ID, arm, repetition (0–3), elapsed
+Count and signed paired Count difference. The remaining hexadecimal
+fields are SP_STATUS, SP_MEM_ADDR, SP_DRAM_ADDR and SP_PC before,
+after and after drain, in that order for each sample.
 
 Cartridge USB sends these lines in bursts of up to 2,048 bytes. A capture
 client can consume the complete batch as soon as it receives the matching
