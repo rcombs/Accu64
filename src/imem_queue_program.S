@@ -5,7 +5,7 @@
     .balign 4
     .globl accu_imem_queue_begin
     .globl accu_imem_queue_end
-    .macro queue_body offer
+    .macro queue_body offer, cursor
     /* Let the CPU enter its polling loop before the first DMA. */
     ori     $10, $0, 2048
 0:
@@ -55,6 +55,9 @@
     mtc0    $10, $0               /* Queue a write from the final IMEM row. */
     mtc0    $9, $1
     ori     $10, $0, 2047
+    .if \cursor
+    mfc0    $11, $1              /* Active cursor immediately before WR_LEN. */
+    .endif
     mtc0    $10, $3
     mfc0    $10, $5
     sw      $10, 0x108($0)        /* RSP-side DMA_FULL immediately after issue. */
@@ -62,6 +65,9 @@
     mfc0    $10, $6
     bne     $10, $0, 2b
      nop
+    .if \cursor
+    sw      $11, 0x110($0)       /* Publish the scalar only after drain. */
+    .endif
     sw      $9, 0x10c($0)
 3:
     mfc0    $10, $4
@@ -71,11 +77,16 @@
     break   0
     .endm
 accu_imem_queue_begin:
-    queue_body 0
+    queue_body 0, 0
 accu_imem_queue_end:
     .globl accu_imem_offer_begin
     .globl accu_imem_offer_end
 accu_imem_offer_begin:
-    queue_body 1
+    queue_body 1, 0
 accu_imem_offer_end:
+    .globl accu_imem_cursor_begin
+    .globl accu_imem_cursor_end
+accu_imem_cursor_begin:
+    queue_body 0, 1
+accu_imem_cursor_end:
     .set pop

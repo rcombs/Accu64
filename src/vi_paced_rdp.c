@@ -93,12 +93,14 @@ static bool yield_ai_owned;
 static const unsigned offer_words[RDP_VI_OFFERS] = {20, 32, 44, PACED_COMMAND_WORDS};
 static uint32_t paced_commands[PACED_COMMAND_WORDS] __attribute__((aligned(16)));
 static uint32_t paced_pixels[PACED_WIDTH * PACED_HEIGHT / 2] __attribute__((aligned(64)));
-static uint16_t paced_scanout[PACED_WIDTH * PACED_HEIGHT] __attribute__((aligned(64)));
+static uint16_t paced_scanout[PACED_WIDTH * PACED_HEIGHT] __attribute__((aligned(128)));
 static volatile uint32_t *const paced_vi = (void *)0xa4400000;
 static volatile uint32_t *const paced_ai = (void *)0xa4500000;
 static uint32_t paced_saved_vi[14], paced_saved_sr;
 static bool paced_inflight;
-static struct rdp_vi_trace paced_traces[2];
+/* Keep the capture log after the timed bus buffers. */
+static struct rdp_vi_trace paced_traces[2]
+    __attribute__((section(".gnu.linkonce.b.accu64_paced_traces")));
 static bool display_started;
 
 void accu_rdp_vi_display_started(void)

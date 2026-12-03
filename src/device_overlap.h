@@ -5,7 +5,7 @@
 
 enum {
     SI_SP_DP_ID = 1020, SI_SP_AI_ID = 1024, SI_AI_DP_ID = 1026,
-    SP_IMEM_DPC_ID = 385, SP_IMEM_MAX_ID = 387, SP_IMEM_VIS_ID = 388, SP_IMEM_BREAK_ID = 389, SP_DMA_PAIR_ID = 390, SP_DMA_SERIAL_ID = 391, SP_IMEM_QUEUE_ID = 393, SP_IMEM_OFFER_ID = 394, SP_DMA_PAIR_TIMING_ID = 395, OVERLAP_REPEATS = 3,
+    SP_IMEM_DPC_ID = 385, SP_IMEM_MAX_ID = 387, SP_IMEM_VIS_ID = 388, SP_IMEM_BREAK_ID = 389, SP_DMA_PAIR_ID = 390, SP_DMA_SERIAL_ID = 391, SP_IMEM_QUEUE_ID = 393, SP_IMEM_OFFER_ID = 394, SP_DMA_PAIR_TIMING_ID = 395, SP_IMEM_CURSOR_ID = 396, OVERLAP_REPEATS = 3,
 };
 enum {
     OVERLAP_FIRST_WIDTH = 4096, OVERLAP_FIRST_ROWS = 125, OVERLAP_FIRST_SKIP = 8,
@@ -80,6 +80,8 @@ void accu_rsp_imem_queue(struct accu_result *);
 void accu_rsp_imem_queue_emit(struct text_chunk *, overlap_text_line);
 void accu_rsp_imem_offer(struct accu_result *);
 void accu_rsp_imem_offer_emit(struct text_chunk *, overlap_text_line);
+void accu_rsp_imem_cursor(struct accu_result *);
+void accu_rsp_imem_cursor_emit(struct text_chunk *, overlap_text_line);
 extern const struct accu_test accu_overlap_tests[];
 
 #endif

@@ -720,7 +720,8 @@ enum cache_store_arm {
 };
 
 static uint32_t progress_source[];
-static struct rsp_cache_trace coherence_traces[CACHE_ARMS] __attribute__((aligned(16)));
+static struct rsp_cache_trace coherence_traces[CACHE_ARMS] __attribute__((aligned(16)))
+    __attribute__((section(".gnu.linkonce.b.accu64_coherence_traces")));
 static bool coherence_ready[CACHE_ARMS];
 
 extern unsigned accu_rsp_cache_probe(uint32_t *cached, volatile uint32_t *uncached,
@@ -883,7 +884,8 @@ static uint32_t progress_source[(PROGRESS_OFFSET + PROGRESS_SPAN) / 4]
     __attribute__((aligned(2048)));
 _Static_assert(sizeof progress_source >= RSP_CACHE_CONFLICT_DISTANCE + 16,
                "Scratch must also hold the two cache-publication tags");
-static struct rsp_progress_trace progress_traces[2];
+static struct rsp_progress_trace progress_traces[2]
+    __attribute__((section(".gnu.linkonce.b.accu64_progress_traces")));
 static const uint32_t progress_guard = 0xae814acdu;
 
 const struct rsp_progress_trace *accu_rsp_progress_trace(unsigned id)
@@ -1086,7 +1088,8 @@ enum {
 
 static uint32_t active_source[(ACTIVE_SOURCE_BOUNDARY + ACTIVE_LONG_BYTES) / 4]
     __attribute__((aligned(2048)));
-static struct rsp_active_trace active_traces[3];
+static struct rsp_active_trace active_traces[3]
+    __attribute__((section(".gnu.linkonce.b.accu64_active_traces")));
 static bool active_ready[3];
 
 const struct rsp_active_trace *accu_rsp_active_trace(unsigned id)
@@ -1276,7 +1279,8 @@ static void active_imem(struct accu_result *result, unsigned arm)
 
 enum { IRQ_ARMS = RSP_IRQ_DP_AFTER - RSP_IRQ_FAST + 1, IRQ_SP = 1, IRQ_DP = 0x20 };
 enum irq_dp_arm { IRQ_POLL, IRQ_NO_DP, IRQ_DP_BEFORE, IRQ_DP_AFTER };
-static struct rsp_irq_trace irq_traces[IRQ_ARMS];
+static struct rsp_irq_trace irq_traces[IRQ_ARMS]
+    __attribute__((section(".gnu.linkonce.b.accu64_irq_traces")));
 static bool irq_ready[IRQ_ARMS];
 static struct rsp_irq_trace *dispatch_trace;
 static uint32_t dispatch_start, saved_irq_mask, saved_dpc_flags;
@@ -1756,16 +1760,21 @@ const struct cpu_rsp_beam_trace *accu_cpu_rsp_beam_trace(unsigned id)
     return trace->count ? trace : NULL;
 }
 
-static void restore_beam(void)
+static void restore_beam_vi(void)
 {
-    *vi_control = 0;
-    restore_rsp();
     for (unsigned i = 1; i < BEAM_VI_REGS; ++i)
         if (i != 4)
             vi_control[i] = beam_saved_vi[i];
     *vi_control = beam_saved_vi[0];
     sync_access();
     __asm__ volatile("mtc0 %0,$12; nop; nop; nop" :: "r"(beam_saved_sr) : "memory");
+}
+
+static void restore_beam(void)
+{
+    *vi_control = 0;
+    restore_rsp();
+    restore_beam_vi();
 }
 
 static unsigned beam_line(void)
@@ -3014,6 +3023,17 @@ struct imem_queue_run {
 static struct imem_queue_run imem_queue_runs[OVERLAP_REPEATS][2]
     __attribute__((section(".gnu.linkonce.b.accu64_imem_queue")));
 
+enum { IQ_CONTROL, IQ_POLL, IQ_WAIT, IQ_ARMS, IQ_WAIT_COUNT = 12000 };
+struct imem_cursor_run {
+    uint32_t arm, beam, cursor, full, failed, full_lo, full_hi, drain_hi;
+    uint32_t source, phase_ticks, resume_flags;
+    int32_t bytes;
+};
+
+static struct imem_cursor_run imem_cursor_runs[OVERLAP_REPEATS][IQ_ARMS]
+    __attribute__((section(".gnu.linkonce.b.accu64_imem_cursor")));
+static uint32_t imem_cursor_vi[4];
+
 extern const uint32_t accu_imem_queue_begin[], accu_imem_queue_end[];
 
 static void imem_queue_sample(struct imem_queue_sample *s, uint32_t start, uint32_t lo)
@@ -3077,9 +3097,9 @@ static bool imem_queue_cursor(const struct rsp_progress_sample *s, unsigned loca
     return (s->status_before & SP_DMA_FLAGS) == flags && offset <= (unsigned)(after - before);
 }
 
-static bool imem_queue_rows(const struct imem_queue_run *r)
+static bool imem_queue_rows(const struct imem_queue_run *r, bool deferred)
 {
-    for (unsigned i = IQ_PREQUEUE; i <= IQ_LAST_ROW; ++i) {
+    for (unsigned i = deferred ? IQ_MIDDLE_ROW : IQ_PREQUEUE; i <= IQ_LAST_ROW; ++i) {
         const struct rsp_progress_sample *s = &r->samples[i].sp;
         unsigned row = (s->dram_before - r->source) / PROGRESS_STRIDE;
         unsigned target = i == IQ_PREQUEUE ? 0 : iq_rows[i - IQ_FIRST_ROW];
@@ -3096,7 +3116,8 @@ static bool imem_queue_rows(const struct imem_queue_run *r)
     return true;
 }
 
-__attribute__((cold)) static void imem_queue_trial(struct imem_queue_run *r, bool irq, unsigned words)
+static inline __attribute__((always_inline)) void imem_queue_run(struct imem_queue_run *r, bool irq,
+                                                               unsigned words, struct imem_cursor_run *probe)
 {
     const uint32_t limit = TICKS_FROM_MS(20);
     const uint32_t source = r->source = (uintptr_t)max_imem_source & 0x007fffffu;
@@ -3113,14 +3134,30 @@ __attribute__((cold)) static void imem_queue_trial(struct imem_queue_run *r, boo
     *sp_pc = PROGRAM_OFFSET;
     r->launch_current = irq_dpc[IRQ_DPC_CURRENT];
     r->launch_status = irq_dpc[IRQ_DPC_STATUS];
+    uint32_t phase_start = 0;
+    if (probe) {
+        mailbox[4] = UINT32_MAX;
+        if (!wait_beam_line(BRANCH_PHASE - 2) || !wait_beam_line(BRANCH_PHASE)) {
+            r->failed = 1;
+            return;
+        }
+        phase_start = progress_count();
+        probe->beam = vi_control[4];
+    }
     sync_access();
 
     struct imem_queue_sample *samples = r->samples;
-    unsigned mark = 0;
+    const bool deferred = probe && probe->arm == IQ_WAIT;
+    unsigned mark = deferred;
     uint32_t full_lo = 0, active_lo = 0, busy_lo = 0, irq_seen = 0;
     uint32_t start = progress_count();
     sp_registers[STATUS] = SP_RELEASE | SP_CLEAR_BROKE | SP_CLEAR_STEP | SP_ACK_IRQ |
                            SP_WSTATUS_CLEAR_SIG0 | flags;
+    uint32_t resume = 0;
+    if (deferred) {
+        while (progress_count() - start < IQ_WAIT_COUNT) {}
+        resume = sp_registers[STATUS] & SP_DMA_FLAGS;
+    }
     static const uint32_t checkpoints[] = {16000, 88000, 137000};
     uint32_t lo;
     do {
@@ -3135,7 +3172,7 @@ __attribute__((cold)) static void imem_queue_trial(struct imem_queue_run *r, boo
                 full_lo = lo;
             active_lo = lo;
         }
-        if (!samples[IQ_PREQUEUE].sp.count_after &&
+        if (!deferred && !samples[IQ_PREQUEUE].sp.count_after &&
             ((status == SP_STATUS_DMA_BUSY && dram - source < PROGRESS_WIDTH) || lo >= 10000))
             imem_queue_sample(&samples[IQ_PREQUEUE], start, lo);
         if (mark < IQ_ROW_COUNT &&
@@ -3169,6 +3206,15 @@ __attribute__((cold)) static void imem_queue_trial(struct imem_queue_run *r, boo
         return;
     }
 
+    if (probe) {
+        probe->phase_ticks = start - phase_start;
+        probe->resume_flags = resume;
+        probe->cursor = mailbox[4];
+        probe->full = r->full;
+        probe->full_lo = r->full_lo;
+        probe->full_hi = samples[IQ_FIRST_ROW].sp.count_after;
+        probe->drain_hi = samples[IQ_DRAIN].sp.count_after;
+    }
     /* Hold a drained, still-running RSP before requesting its BREAK. */
     while (progress_count() - start - samples[IQ_DRAIN].sp.count_after < 128)
         r->irq_seen |= *mi_irq & 1u;
@@ -3203,13 +3249,13 @@ __attribute__((cold)) static void imem_queue_trial(struct imem_queue_run *r, boo
         drain->sp.mem != 0x1000 || drain->sp.dram_after != successor + IQ_BYTES)
         r->failed |= 8;
 
-    for (unsigned i = IQ_PREQUEUE; i <= IQ_DRAIN; ++i) {
+    for (unsigned i = deferred ? IQ_MIDDLE_ROW : IQ_PREQUEUE; i <= IQ_DRAIN; ++i) {
         const struct imem_queue_sample *s = &samples[i];
         if (!s->sp.count_after || (s->mi & 1u) || s->current != r->launch_current)
             r->failed |= 16;
     }
     if (r->full != 1 || r->pending_word != 0x5a5a5a5a ||
-        (r->launch_status & 0x740u) || brk->current != r->launch_current || !imem_queue_rows(r))
+        (r->launch_status & 0x740u) || brk->current != r->launch_current || !imem_queue_rows(r, deferred))
         r->failed |= 16;
 
     const struct rsp_progress_sample *next = &samples[IQ_SUCCESSOR].sp;
@@ -3222,6 +3268,17 @@ __attribute__((cold)) static void imem_queue_trial(struct imem_queue_run *r, boo
         r->failed |= 32;
     if (r->active_lo < IQ_MIN_DRAIN || drain->sp.count_after > IQ_MAX_DRAIN)
         r->failed |= 64;
+}
+
+__attribute__((cold, noinline)) static void imem_queue_trial(struct imem_queue_run *r, bool irq, unsigned words)
+{
+    imem_queue_run(r, irq, words, NULL);
+}
+
+__attribute__((cold, noinline)) static void imem_cursor_trial(struct imem_queue_run *r, unsigned words,
+                                                             struct imem_cursor_run *probe)
+{
+    imem_queue_run(r, true, words, probe);
 }
 
 __attribute__((cold)) void accu_rsp_imem_queue(struct accu_result *result)
@@ -3257,6 +3314,91 @@ __attribute__((cold)) void accu_rsp_imem_queue(struct accu_result *result)
         }
     }
     accu_exact(result, failed, 0);
+}
+
+extern const uint32_t accu_imem_cursor_begin[], accu_imem_cursor_end[];
+
+static void imem_cursor_restore(void)
+{
+    *vi_control = 0;
+    accu_wrapping_imem_restore();
+    restore_beam_vi();
+}
+
+__attribute__((cold)) void accu_rsp_imem_cursor(struct accu_result *result)
+{
+    memset(imem_cursor_runs, 0, sizeof imem_cursor_runs);
+    if (!claim_rsp(result, &restore.state))
+        return;
+    if (!acquire_max_imem_source()) {
+        accu_skip(result, 2);
+        return;
+    }
+    accu_on_cleanup(accu_wrapping_imem_restore);
+    const unsigned regs[] = {8, 9, 10, 11};
+    if (!save_wrapping_imem(regs, sizeof regs / sizeof *regs, 0, 0x100, 5)) {
+        accu_exact(result, 1, 0);
+        return;
+    }
+    save_data(sp_dmem + 0xfc0 / 4, 1);
+    restore.restore_signals = SP_WSTATUS_CLEAR_SIG0 << !!(restore.state.status & SP_STATUS_SIG0);
+    configure_branch_beam();
+    accu_on_cleanup(imem_cursor_restore);
+    /* Blanking the horizontal window keeps scanout paused while the
+     * VI counter remains available to align each release. */
+    for (unsigned i = 0; i < 4; ++i)
+        imem_cursor_vi[i] = vi_control[((const unsigned[]){0, 2, 6, 9})[i]];
+
+    uint32_t failed = 0;
+    for (unsigned n = 0; n < OVERLAP_REPEATS; ++n) {
+        for (unsigned i = 0; i < IQ_ARMS; ++i) {
+            unsigned arm = (n + i) % IQ_ARMS;
+            struct imem_cursor_run *p = &imem_cursor_runs[n][arm];
+            *p = (struct imem_cursor_run){.arm = arm, .bytes = -1};
+            const uint32_t *code = arm == IQ_CONTROL ? accu_imem_queue_begin : accu_imem_cursor_begin;
+            unsigned words = (arm == IQ_CONTROL ? accu_imem_queue_end : accu_imem_cursor_end) - code;
+            stage_wrapping_imem(code, words, 0, words, 0);
+            write_program(code, words);
+            struct imem_queue_run r = {0};
+            imem_cursor_trial(&r, words, p);
+            p->source = r.source;
+            if (arm != IQ_CONTROL)
+                p->bytes = max_imem_bytes(r.source, p->cursor);
+            p->failed = r.failed;
+            if ((p->beam & 0x3feu) != BRANCH_PHASE || p->phase_ticks > 192 ||
+                (arm == IQ_WAIT && p->resume_flags != SP_DMA_FLAGS) ||
+                (arm == IQ_CONTROL ? p->cursor != UINT32_MAX : p->bytes < 24000 || p->bytes > 26624))
+                p->failed |= 128;
+            failed |= p->failed << (arm * 8);
+        }
+        const struct imem_cursor_run *a = imem_cursor_runs[n];
+        int32_t delta = a[IQ_WAIT].bytes - a[IQ_POLL].bytes;
+        if (delta < -256 || delta > 1152)
+            failed |= 1u << 24;
+    }
+    accu_exact(result, failed, 0);
+}
+
+__attribute__((cold)) void accu_rsp_imem_cursor_emit(struct text_chunk *chunk, overlap_text_line emit)
+{
+    unsigned id = SP_IMEM_CURSOR_ID;
+    if (!imem_cursor_runs[0][0].source)
+        return;
+    emit(chunk, "ACCU64/1 IMEMCURSORVI %u %08x %u %u %08x\n", id,
+         imem_cursor_vi[0], imem_cursor_vi[1], imem_cursor_vi[2], imem_cursor_vi[3]);
+    for (unsigned n = 0; n < OVERLAP_REPEATS; ++n) {
+        const struct imem_cursor_run *a = imem_cursor_runs[n];
+        for (unsigned arm = 0; arm < IQ_ARMS; ++arm) {
+            const struct imem_cursor_run *p = &a[arm];
+            if (p->source)
+                emit(chunk, "ACCU64/1 IMEMCURSOR %u %u %u %u %u %06x %08x %+d %u %u %u %u %x %x\n",
+                     id, n, arm, p->beam, p->phase_ticks, p->source, p->cursor, p->bytes,
+                     p->full, p->full_lo, p->full_hi, p->drain_hi, p->resume_flags, p->failed);
+        }
+        if (a[IQ_WAIT].bytes >= 0 && a[IQ_POLL].bytes >= 0)
+            emit(chunk, "ACCU64/1 IMEMCURSORDELTA %u %u %+d\n", id, n,
+                 a[IQ_WAIT].bytes - a[IQ_POLL].bytes);
+    }
 }
 
 static __attribute__((cold)) void imem_queue_emit_edges(unsigned id, unsigned repeat, unsigned arm,
