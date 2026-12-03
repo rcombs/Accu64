@@ -31,6 +31,7 @@ until it has been run under those conditions.
 | 412–417 | `ai-dac-clock-physical-01` | Five silent absolute-period observations and the even/odd divider relationship, with sustained and replenished buffers |
 | 500–507 | SI busy read and input-independent overlap | Eight empty-command reads, busy register rejection, interrupt count, sticky error and eight-byte overlap |
 | 510–544 | Live PIF and controller detection | Individual and batched INFO, neutral READ, and reset/identify. Check absent response flags and retained bytes. Compare NTSC completion brackets for each command and controller count |
+| 545–546 | [SI read destination visibility](si.md#si-read-destination-visibility) | Known physical sentinel, cached command alias, BUSY and MI.SI brackets, both DMA directions, and detected controller presence |
 | 600 | IPL3 compressed-loading prerequisite | PI RDRAM address readback during a cartridge DMA launched with a KSEG0 destination |
 | 700–763 | `reference-cache-cop1-n64-01/02` | Integer and COP1 memory timing with invalid, hot, clean-conflict and dirty-conflict lines, plus load, store and dirty-victim checks |
 | 764–780 | `reference-fpu-issue-n64-01/02` | Matched NOP, independent and dependent single-precision issue timing with register and FCSR checks |

@@ -127,6 +127,23 @@ bracket, and raw hexadecimal MI_INTR and SP_STATUS after the SDK's ACK.
 For co-pending delivery, the first callback also shows the state
 before the second source's ACK.
 
+IDs 545–546 emit `SIVIS` with the decimal ID, detected controller mask,
+hexadecimal INFO word, and decimal observed-event mask (1 for a changed
+word, 2 for MI.SI). The last two fields are the signed lower Count
+endpoints for the backing change and MI.SI assertion.
+
+An `SIVISROW` line gives the decimal ID and phase, signed Count
+brackets for the uncached word and MI read, then raw hexadecimal
+word, SI_STATUS and MI_INTR. Phases 0–4 are pre-trigger, immediate
+post-trigger, first changed word, first MI.SI and post-ACK. The upper
+endpoints for the two events are the closing Count of the corresponding
+read in phases 2 and 3. Raw status is sampled between the word and MI.
+
+`SIVISCACHE` gives the two hexadecimal KSEG0 words before the sentinel,
+after ACK, and after invalidate and reload. `SIVISWRITE` gives the
+write DMA's decimal SI_DRAM cursor advance and its raw hexadecimal
+SI_STATUS and MI_INTR after ACK.
+
 Cartridge USB sends these lines in bursts of up to 2,048 bytes. A capture
 client can consume the complete batch as soon as it receives the matching
 `END` line, independent of the display cycle.

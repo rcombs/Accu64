@@ -146,3 +146,50 @@ The verify-on-absence pattern follows earlier physical PIF captures
 that distinguished a missing response flag from the stale bytes that
 remain in the reserved response area. The standalone guest uses its
 own payload and clocks.
+
+## SI read destination visibility
+
+IDs 545–546 use one private RDRAM buffer for both directions. The
+guest sends a command with SI_WR64B, waits for completion, and
+acknowledges it. It then primes a clean KSEG0 copy of the first two
+command words and writes the distinct sentinel `0x8ba7dce1` and its
+per-word variants through KSEG1. The CPU samples KSEG1 before and
+immediately after writing `0x1fc007c0` to SI_RD64B.
+
+ID 545 skips all Joybus channels, exercising the PIF and both DMA
+directions without wire traffic. ID 546 detects a standard pad on
+port 1 with INFO, then sends READ to that port. It accepts live button
+data when present and requires the no-response flag and untouched
+response bytes when absent. Both cases check untouched destination
+guards and the final SI_DRAM cursor.
+
+The poll brackets the first changed backing word and the first MI.SI
+read, sampling SI_STATUS between the word and MI reads. The first changed
+word must be visible while SI is still busy and before MI.SI. The
+first MI.SI sample must show the completed header and idle SI. After ACK the
+cached alias must still contain the original command, including its
+first response word. A cache invalidate and reload must then agree
+with backing RAM. Any inherited sticky SI error bit must be preserved.
+The Count origin is immediately before the trigger write, and the
+brackets include the guest's own polling and MMIO traffic.
+[Raw report format](results.md#text)
+
+| Failure bit | Meaning |
+| --- | --- |
+| 0 | Port 1 INFO failed |
+| 1–2 | Write DMA completion/cursor or ACK/error preservation failed |
+| 3–5 | The pre-trigger idle sentinel, immediate sentinel, or immediate BUSY/pending state differed, respectively |
+| 6–8 | The first changed word, MI.SI assertion, or post-ACK state differed, respectively |
+| 9–10 | The cached command alias or the invalidate and refill differed, respectively |
+| 11 | The final cursor, reply or guard bytes differed |
+| 12 | The read changed the inherited SI error bit |
+| 13 | The first change was not observed while SI was busy and MI.SI clear, or the change and IRQ brackets overlapped |
+
+The same-ROM stock-game journal found `0xff010401` on N64 and
+`0x000000ff` on sealed Mupen v22 at the uncached sample immediately
+after SI_RD64B, before the later matching controller reply. The game
+capture had no independent pre-trigger sentinel. The synthetic probe
+establishes its own backing history and uses its own Count schedule.
+The Mupen game journal SHA-256 was
+`061c9769fe93b79a043a8d1af6a347af8c2ef295de277085deae4d76b7bdef27`.
+[Console qualification](qualification.md)
