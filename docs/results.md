@@ -185,6 +185,17 @@ Count and signed paired Count difference. The remaining hexadecimal
 fields are SP_STATUS, SP_MEM_ADDR, SP_DRAM_ADDR and SP_PC before,
 after and after drain, in that order for each sample.
 
+IDs 32–35 emit `DCIDX` with the decimal ID, dirty population,
+minimum and maximum elapsed Count, twice the median, and the signed
+twice-median deviation from the reference midpoint. `DCIDXROW` adds
+the decimal repeat index, elapsed Count, and mismatch counts for
+cached before, backing before, backing after, and refill after.
+
+Each `DCIDXDEV` gives decimal ID, repetition, and phase (0 before
+and 1 after), then hexadecimal SP_STATUS, DPC_STATUS, DPC_START,
+DPC_END, DPC_CURRENT, DPC_CLOCK, DPC_BUFBUSY, DPC_PIPEBUSY, AI_STATUS,
+AI_LEN, MI_INTR, PI_STATUS, SI_STATUS and VI_CONTROL in that order.
+
 Cartridge USB sends these lines in bursts of up to 2,048 bytes. A capture
 client can consume the complete batch as soon as it receives the matching
 `END` line, independent of the display cycle.

@@ -11,6 +11,7 @@ until it has been run under those conditions.
 | 1–2 | Accu64 recovery control | Ordinary CPU breakpoint, recovery trampoline, per-test cleanup and continuation |
 | 10–13 | `pif-icache-chip-n64-01` | Actual SP DMA update behind a warm I-cache line, mismatched and matched Hit and Index Invalidate controls |
 | 20–31 | `count-read-cost-n64-01` | Six warm cached CPU Count producer/consumer arms, two extremes per arm |
+| 32–35 | [D-cache index writeback and invalidate](cpu.md#d-cache-index-writeback-and-invalidate-timing) | All 512 indices resident with four dirty populations, signed timing, exact writeback/refill checks and RCP activity witnesses |
 | 100–199 | [Boot measurements](boot.md) | ELF entry and first C statement, boot metadata, runtime init and raw CP0/RCP state. Early open-IPL3 capture is optional |
 | 200–201 | SP DMA skip/stride | CPU launch, both directions, two aligned rows, untouched gaps and final cursor/LEN |
 | 204–207, 260–274 | SP BREAK status/control ordering | 19 physical arms, including immediate or padded INTR_BREAK changes, pending MI, branch delay slot and immediate SP_STATUS reads |

@@ -177,3 +177,44 @@ Its `reference-cache-refill-n64-01` packet SHA-256 was
 `d24ec9be6a50c3036db80dcf2c8ebff1b0ef0a61ff086497d936fc8f4a668bfa`.
 The selected Mupen `reference-cache-refill-mupen-02` packet SHA-256 was
 `488bb799d06bee65f7b73e738a56eeb87979e18bb0dc612fe4a732e419384a2a`.
+
+## D-cache index writeback and invalidate timing
+
+IDs 32–35 cover 0, 16, 128 and 512 dirty lines. The guest primes
+one private 8 KiB region with a distinct word pattern, so all 512
+16-byte indices hold its data. It then changes the first word in
+the selected prefix through KSEG0. Before measuring, it checks
+the first cached word of every line and verifies that the uncached
+backing still contains the original word.
+
+The same stackless, four-instruction assembly loop executes 512
+`CACHE 0x01` operations in all arms. Both instruction lines are
+warmed before the Count reads. The surrounding preparation,
+peripheral reads, and final checks are outside the Count window.
+Afterward the test checks all backing words. It writes a new word
+to each physical line and verifies that the first KSEG0 load of
+every index sees that word, which checks invalidation independently
+of writeback.
+
+SP is halted, VI and AI output are disabled, AI_LEN is zero, and
+PI and SI must be idle. The DPC check combines the command, DMA and
+queued-range bits with stationary START, END, and CURRENT values.
+CLOCK and busy counters are retained in the report. A latched
+PIPE_BUSY bit by itself is allowed. The independent N64 holdout
+held DPC_STATUS at `0xa8` with stationary addresses and an
+advancing PIPEBUSY counter.
+
+Each row checks four elapsed samples against its reference. USB
+retains all four counts, data mismatch totals, both peripheral
+snapshots, and a signed twice-median offset so half ticks survive.
+The failure word uses bits 0–3 for the four data checks, bit 4 for
+peripheral state and bit 5 for DPC cursor movement.
+[Raw report format](results.md#text)
+
+The original standalone ROM SHA-256 was
+`39da47ad9ff33f4f31c119b45d3fc63e20d79c40fcbec73c51f3bb9a738b152f`.
+The first N64 packet SHA-256 was
+`1e95f51b9d93f1bff2b0bafcab7d605b443a38f77307a0f89ef27f70915dd862`
+and the activity holdout packet SHA-256 was
+`6289add3490432b1433a0dc05f5db181bca5200d7ec5a11feecdf4c0e8149238`.
+[Console qualification](qualification.md)
