@@ -1,53 +1,56 @@
 # Console qualification
 
-The CPU-launched active IMEM tests were integrated on top of `6033b4b`
-and built with the [pinned libdragon SDK](../README.md). ROM SHA-256
-`ec97ed23656b97b6cf0c33d35ae6c3958663a4735f722262d96f7bfee530e9c6`.
+The corrected active-IMEM tests were integrated on top of `a99a08b` and
+built with the [pinned libdragon SDK](../README.md). ROM SHA-256
+`0168a3fd5c192122ae975da14c4404ff06acdb55f3a0682701802235f39d1e80`.
 
 ## N64
 
-Two independent cold boots used an NTSC N64 with an Expansion Pak and
-EverDrive-64 X7 with a volatile USB upload. The controller fixture
-supplied neutral input on ports 1 through 4. Both cold batches completed
-all 368 rows with 180 exact matches, 108 timings in range, 78 recorded
-observations, and the expected breakpoint. ID 139 recorded the usual
-X7 `VI_CONTROL = 0x00013002` difference.
+An NTSC N64 with an Expansion Pak and EverDrive-64 X7 booted the
+ROM from volatile USB after a 5.021-second power-off interval. The
+controller fixture supplied neutral input on ports 1 through 4. The
+cold batch completed all 368 rows with 180 exact matches, 108 timings
+in range, 78 observations, and the expected breakpoint. ID 139
+recorded the usual X7 `VI_CONTROL = 0x00013002` difference.
 
-Both final cursors, the complete payload, and the untouched IMEM guards
-passed in all three active IMEM arms at boot and on USB reruns.
-The table gives busy, qualifying, and matching bracket counts in order.
-A zero qualifying count is reported as unobserved.
+The CPU primed the separate DMEM transfer and started the sampler.
+The RSP wrote SP_RD_LEN to launch the measured IMEM transfer. Both
+final cursors, the full payload and the untouched IMEM guards passed
+for all three arms at boot and on USB reruns.
 
-| Arm | Cold boot 1 | Cold boot 2 | USB rerun 1 | USB rerun 2 |
-| --- | ---: | ---: | ---: | ---: |
-| 282 short | 1 / 0 / 0 | 1 / 0 / 0 | 1 / 0 / 0 | 1 / 0 / 0 |
-| 283 long | 6 / 0 / 0 | 6 / 0 / 0 | 9 / 3 / 3 | 7 / 0 / 0 |
-| 284 boundary | 6 / 0 / 0 | 6 / 0 / 0 | 7 / 1 / 1 | 10 / 4 / 4 |
+| Arm | Busy brackets on boot / rerun | Qualifying brackets on boot / rerun | Result |
+| --- | ---: | ---: | --- |
+| 282 short | 1 / 1 | 0 / 0 | Unobserved |
+| 283 long | 7 / 7 | 0 / 0 | Unobserved |
+| 284 boundary | 7 / 7 | 1 / 1 | Both matched |
 
-The second boundary rerun sampled `0x08b080` with MEM `0x1c78` twice
-and `0x08b100` with MEM `0x1cf8`. The source was `0x08a7f8` and the
-initial local address was `0x13f0`. Both DRAM reads agreed in each
-bracket and the BUSY reads were set on both sides.
-[Test schedule and baseline](rsp.md#rsp-side-mem_addr-during-imem-dma)
+The boundary arm recorded DRAM `0x08a880` on both sides of MEM
+`0x1478` at boot and on rerun. Both BUSY reads were set. These
+addresses are 0x88 bytes past the respective starts `0x08a7f8`
+and `0x13f0`. The standalone physical witness at DRAM `0x33b900`
+and MEM `0x1cf8` used the same RSP launch and bracket schedule.
+[Test schedule and standalone evidence](rsp.md#rsp-side-mem_addr-during-imem-dma)
 
-## Same-ROM Mupen comparison
+## Emulator comparison
 
-The sealed Mupen v22 bundle ran the same CPU-launched Accu64 ROM.
-It returned zero busy brackets for all three arms and reported the
-staged source and local start throughout the sampler. Each arm
-reported unobserved with final-cursor failure bit `0x20`. The same test
-checks payload, terminal PC, length, and guards independently. The
-archived ares v15 and Mupen v22 results for the RSP-launched standalone
-fixture use its own ROM hash. [Standalone comparison](rsp.md#rsp-side-mem_addr-during-imem-dma)
+Sealed Mupen v22 ran the same qualified ROM. It recorded zero busy
+brackets in all three arms and passed the final controls.
+
+The pinned ares v15 runner timed out in the existing DAC checks on the
+full ROM. The diagnostic build with
+`ACCU64_SKIP_TESTS='412 413 414 415 416 417'` completed with SHA-256
+`ac6070910c5fd446f8a8033eab6a9de7377d9ba5096d763b3f61d1fc85cb87ee`.
+It recorded 23 busy brackets each in the long and boundary arms, zero
+qualifying brackets, and matching final cursors. The short arm
+recorded zero busy brackets.
 
 ## USB and optical verification
 
-The pictured cold boot used a 5.020-second power-off interval. Its
-USB report sent 26,042 bytes in 0.124 seconds. Reruns of IDs 24, 524,
-282, 283, and 284 returned complete batches. ID 24 measured 129 Count
-within its 129–130 range after its USB rerun. ID 524 recorded all four
-controllers. The three corrected 640×480 screenshots and all printed
-RSP brackets were checked against the corresponding USB reports.
+The cold report sent 26,128 bytes in 0.131 seconds. Reruns of IDs 24,
+524, 282, 283, and 284 returned complete batches. ID 24 measured
+129 Count within its 129–130 range. ID 524 recorded all four
+controllers. The raw RSP brackets and three corrected 640×480
+screenshots were checked against the corresponding USB reports.
 
 ## Earlier CPU/RSP and timing qualification
 
