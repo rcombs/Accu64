@@ -364,3 +364,4 @@ The bottom two bytes of a differing result contain the drained
 and outstanding arm checks. Bits 0–2 identify setup failures.
 Bits 3–5 cover launch phase or AI state, prior DP, and SI respectively.
 Bit 16 covers the paired SI latency. [Raw report format](results.md#text)
+[Console qualification and Y79 controls](qualification.md#ai-fifo-prior-dp-and-si-ordering)

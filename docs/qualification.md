@@ -194,11 +194,40 @@ Pinned Mupen v23 on the same ROM observed the outstanding DP edge
 at 0–132 Count and failed the qualified DP interval.
 The raw reports retain MI bits, both ACKs and the service brackets.
 
-The Y79 game observer motivates the device schedule. The game used
-different audio banks and boot paths on console and Mupen. The test
-uses a synthetic AI FIFO and a shared SI Count schedule for the paired
-arms. The game receipt has SHA-256
-`6288f2996386941b4fd59cd7416be692a374ea933a15a069203d75d1f1c240e4`.
+### Y79 game observer controls
+
+The Y79 game observer on selected ares v15 and N64 used the same
+diagnostic ROM, controller movie and EEPROM seed. Both selected the
+lower audio list at `0x1d0500` with length `0x9e8`. At StartGo the
+N64 had prior graphics outstanding (DPC_STATUS `0x168`) and serviced
+DP at +19,953 Count. Ares started with DPC idle (`0x080`) and
+recorded no DP service through the sixth-VI freeze.
+
+| First PIF read | N64 | ares v15 |
+| --- | ---: | ---: |
+| Issue bracket from StartGo, Count | +91,173 to +91,174 | +61,472 to +61,473 |
+| SI callback from StartGo, Count | +155,559 | +125,775 |
+| Issue to callback, Count | 64,385–64,386 | 64,302–64,303 |
+| RSP PC at callback | `0xe8c` | `0x008` |
+| Kernel SP / DP deliveries through freeze | 4 / 2 | 2 / 0 |
+
+The decoded trigger bytes matched. The ares read issued about 29,701
+Count earlier, with only 83 Count between the midpoints of the two
+issue-to-callback intervals. The selected Mupen v23 comparison also
+showed DPC idle at StartGo and earlier SI issue, with a different
+audio bank. The hardware used an EverDrive warm launch and ares used
+a cold frontend boot. The matched bank and size leave the synthesized
+audio bytes and the earlier game execution open.
+
+These comparisons motivate both #1026 arms even when the audio bank,
+list length and decoded controller bytes match. The standalone guest
+fixes the AI FIFO, SI packet and SI issue schedule, and varies prior
+graphics state. Its acceptance
+windows use standalone N64 measurements. Game receipt SHA-256 values
+are `16a65b91f078befe6afbe62ddb7c08d4e03f5119052a8e98b50f3babf77c52cc`
+for ares v15 and
+`6288f2996386941b4fd59cd7416be692a374ea933a15a069203d75d1f1c240e4`
+for Mupen v23.
 
 ## RSP branch completion at two CPU polling cadences
 
