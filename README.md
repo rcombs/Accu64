@@ -111,6 +111,11 @@ The startup batch, Start, and the USB `ALL` command record those rows as
 Selecting a row and pressing A or sending `RUN <id>` executes that test
 explicitly. Leave `ACCU64_SKIP_TESTS` empty for the full suite.
 
+[ID 306](docs/rdp.md#covered-copy-triangle-and-fullsync-stall) always
+runs individually. Select it with A or send `RUN 306` after other
+tests. Its covered COPY arm can leave the RDP stalled until a cold
+restart. Batches report skip reason `0x00040000` for this row.
+
 On MAME 0.289, the ROM reaches the summary with uncompressed loading and
 the RSP exclusions below. With the same exclusions, compressed loading
 still fails during boot before any tests run. Running one of the excluded

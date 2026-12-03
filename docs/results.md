@@ -265,6 +265,24 @@ DP, 1 first ACK, 2 frozen range, 3 pending START, 4 duplicate offer,
 5 wrapped terminal, 6 second ACK, 7 cleanup range, and 8 first
 observed second DP.
 
+ID 306 emits `RDPCOPY` with decimal ID and arm, hexadecimal
+START, pre-primitive END, final END and MI_INTR after ACK, decimal
+Count to the first observed post-primitive MI.DP, and a hexadecimal
+failure bitmap. An IRQ Count of zero means no IRQ was observed.
+Arms 0–3 are the rectangle, one-cycle, zero-span and covered COPY
+arms. A differing result sets bit 8 through 11 for the first
+failing arm. Bits 0–4 identify the pre-primitive check, ACK or
+initial markers, the post-primitive IRQ or control cursor, stalled
+cursor or status, and raster witnesses respectively.
+
+`RDPCOPYEDGE` gives decimal ID, arm, checkpoint and Count since
+the applicable START submission, then hexadecimal CURRENT,
+STATUS, raw MI_INTR, PIPEBUSY counter, the two initial marker
+words, a primitive sample and the post-primitive marker word.
+Checkpoint 0 follows the pre-primitive FullSync. Checkpoint 1 is
+the first IRQ or 100 ms for the controls, and 100 ms for the
+covered arm. Checkpoint 2 is the covered arm's one-second sample.
+
 IDs 378–379 emit `RDPVI` with decimal ID and launch halfline,
 then hexadecimal list start and terminal address. `RDPVIROW` gives
 decimal ID, repetition, arm (0 blank or 1 visible), and MI.DP

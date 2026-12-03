@@ -64,6 +64,40 @@ range includes one upper-address word before the staged low bytes.
 SP_PC is retained as a raw observation. SP_STATUS and raw MI.SP
 score the running-task condition.
 
+### Covered COPY triangle and FullSync stall
+
+ID 306 uses private command, texture, color and depth buffers. It
+primes each arm by drawing two marker pixels and verifying a fresh
+FullSync immediately before the primitive. The CPU acknowledges
+MI.DP, resets the markers, and replays the setup with a NOP in
+place of that FullSync. The offered END now includes the primitive,
+an independent fill into a third marker pixel and a trailing
+FullSync.
+
+The arms use a COPY16 texture rectangle, a one-cycle RGBA16
+triangle, a zero-span COPY16 triangle and a covered COPY16
+triangle. The triangle is a right-major shaded, textured and
+Z-buffered command covering two eight-pixel rows with depth
+comparison enabled. The one-cycle control changes the cycle mode.
+The zero-span control collapses the triangle's Y coordinates.
+All three controls reach END, paint the third marker and raise
+fresh MI.DP.
+
+The covered COPY16 arm reaches END with status `0x0E0` and no
+raw MI.DP at both 100 ms and one second. Both initial marker pixels
+and a changed triangle sample are visible. The third marker stays
+untouched. CURRENT reaching END establishes command fetch progress,
+while the markers and MI.DP separately witness raster work and
+FullSync retirement. This is a synthetic short-list reduction.
+The longer captured game range also stalled, with an earlier
+fetch cursor and different status.
+
+This test runs by individual selection only. Use `RUN 306` or
+select the row and press A. Run it last and cold-restart afterward.
+Both automatic batch modes report skip reason `0x00040000`.
+The guest stops at the first failing arm because the graphics
+pipeline may still be blocked.
+
 ## Paired status commands
 
 IDs 310–343 issue CPU MMIO writes and IDs 344–377 issue RSP `MTC0`
