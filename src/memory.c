@@ -43,7 +43,9 @@ static _Alignas(8192) uint32_t dma_area[DMA_BYTES / 4];
 static _Alignas(64) uint16_t framebuffer[PIXELS];
 static _Alignas(64) uint32_t fillbuffer[512 * 128 / 2];
 static _Alignas(8) uint32_t fill_commands[12];
-static uint32_t dmem_backup[1024];
+/* Keep restoration storage after the aligned DMA and VI working sets. */
+static uint32_t dmem_backup[1024]
+    __attribute__((section(".gnu.linkonce.b.accu64_memory_dmem_backup")));
 static volatile uint32_t *const sp = (void *)0xa4040000;
 static volatile uint32_t *const dmem = (void *)0xa4000000;
 static volatile uint32_t *const vi = (void *)0xa4400000;
