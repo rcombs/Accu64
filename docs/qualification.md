@@ -1,5 +1,67 @@
 # Console qualification
 
+## Maximal wrapping IMEM DMA and the next fetch
+
+Test 387 was built from revision `80d15d2` with the pinned SDK.
+ROM SHA-256
+`26cbba790d70197edce5ffec5ec97d5307bac78fe5607d541c0da4d6f1f74638`.
+The NTSC N64 with Expansion Pak and EverDrive-64 X7 cold booted the
+volatile USB upload after 5.030 seconds powered off,
+with four neutral controllers. The 586-row batch and targeted
+`RUN 387` passed. The batch had 212 exact matches, 141 timings in
+range, 231 observations and one expected breakpoint. The known
+X7 display format difference at 139 was the sole exception.
+All three optical packets matched USB generations 1, 1 and 2.
+[Fixture and geometry](rsp.md#the-next-fetch-during-a-maximal-wrapping-imem-read)
+
+All six trials executed resident marker `4d31` immediately after
+`MTC0 SP_RD_LEN`. MI.SP was followed by a HALT/BROKE/BUSY status
+read at PC `548`. After drain the replacement executed marker
+`4d32`. The final SP_MEM_ADDR was `13f0`, SP_DRAM_ADDR was exactly
+2,091,016 bytes beyond the aligned source, and RD_LEN was
+`ff800ff8`. Every last-row word and the DMEM guard passed.
+
+The envelope below includes the cold batch and the targeted rerun.
+Brackets are CP0 Count relative to SP release. Each row checkpoint
+showed BUSY and a local cursor that fit between the two source
+cursor reads in that row. The guest scores progression and order
+and retains absolute timing as an observation.
+
+| Observation | N64 Count bracket |
+| --- | ---: |
+| Raw MI.SP after resident instruction | 0–197 |
+| Cursor target row 0 | 197–610 |
+| Cursor target row 4 | 2,085–2,442 |
+| Cursor target row 64 | 31,092–32,980 |
+| Cursor target row 192 | 92,669–96,713 |
+| Cursor target row 255 | 122,875–128,075 |
+| DMA drain | 123,195–128,404 |
+
+Earlier console pilots executed both markers correctly and showed
+that a status read before MI.SP could miss BREAK. A cursor bracket
+could also span a skipped gap. The qualified guest samples status
+after MI.SP, holds off CPU interrupt dispatch and retries samples
+that cross a row boundary. Initial pilot ROM SHA-256 `26ef7d28b08672aadd9a86f09869bb8874ad2873f523e42a5a41f8ec91f55f9e`.
+The subsequent pilot ROM SHA-256 was
+`486c35216c1eba03fff824bf68b8b46692fc31de0b918ae7663799655d0c9924`.
+Test 387 passed its cold and targeted trials on ROM
+`7ad300e82730df0f16b7b844ebe53bec324441882bcd5c58f0602ec61c11b175`.
+That link moved the existing LW refill timing buffers. The clean
+qualification build compiles the SI module for size to restore
+both buffers to their previously qualified addresses.
+
+Sealed Mupen v23 on the same ROM executed replacement marker
+`4d32` on the first pass in all three trials. It exposed no in-flight
+row checkpoints. DMA drain was observed at 0–171 Count
+(-128,404 to -123,024 relative to the N64 envelope).
+The full payload, terminal addresses and after-drain execution passed.
+The result was `DIFFERENT 86`. The pinned build
+manifest SHA-256 is `a92e1843a9af1ded5c3de3e2a88e9b77343243e8000b2d2f361a9c8559400881`.
+
+USB wire SHA-256 `a46eed4353517fecccf7376b7c6a134ccb088940297c835b7dbbf4435c9b32fd`.
+USB text SHA-256 `102a44d603e8566fe9966fe668643f3791593b623aa4d43000a8480805cda1e8`.
+Native RAM packet SHA-256 `6f18ed1a3bb4315896f37e87b47dd01e4a4b2a8b792a314ac831e8f4089c3410`.
+
 ## RDP rectangle fill completion cost
 
 Test 386 was built from source revision `cc494a6` with the pinned SDK.
