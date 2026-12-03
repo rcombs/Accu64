@@ -103,6 +103,13 @@ test ID and sample index, followed by the hexadecimal RSP reads of
 SP_DRAM_ADDR, SP_MEM_ADDR, and SP_DRAM_ADDR in order. Both BUSY reads were
 set for each printed sample.
 
+The SP interrupt tests emit an `SPIRQ` line with the decimal test ID,
+Count of the first SIG2 poll hit relative to launch, and the requested
+delay from that poll. Each `SPIRQROW` line gives the decimal test ID,
+sample index, Count bracket relative to launch, and raw hexadecimal
+MI_INTR and SP_STATUS. Indices 0–4 are before ACK 1, after ACK 1,
+before ACK 2, after ACK 2, and after DMA drain.
+
 Cartridge USB sends these lines in bursts of up to 2,048 bytes. A capture
 client can consume the complete batch as soon as it receives the matching
 `END` line, independent of the display cycle.

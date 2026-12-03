@@ -361,3 +361,47 @@ address, shifting an instruction by one word in the trace.
 | 10 | Scalar-register restore failed |
 
 [Console qualification](qualification.md)
+
+## SP interrupts during RSP DMA
+
+IDs 292–294 use an RSP-issued 64-row read into DMEM. Each row transfers
+1,024 bytes with a 4,088-byte skip. The RSP explicitly sets MI.SP and
+SIG2 with a write to SP_STATUS. It then waits for SIG0 to clear. The CPU
+polls SIG2, samples MI_INTR and SP_STATUS, acknowledges MI.SP, and
+samples the registers again before clearing SIG0. After that release
+the RSP writes SP_STATUS to set SIG1 and HALT, and asserts MI.SP again
+in the two-assertion arms. Neither assertion uses BREAK.
+
+| ID | Wait after the CPU first observes SIG2 | Second assertion |
+| --- | ---: | --- |
+| 292 | No added wait | Expected |
+| 293 | At least 512 Count | Expected |
+| 294 | At least 512 Count | Omitted from the RSP status command |
+
+The CPU observes MI.SP independently before and after each ACK, with
+SIG2 set and the RSP running at the first ACK, and SIG1/SIG2 set and
+the RSP halted at the second. BROKE stays clear. DMA is still busy at
+both pairs of samples. The test also checks completion, terminal
+cursors and residual length, and the full surviving DMEM payload.
+[Raw report format](results.md#text)
+
+| Failure bit | Meaning |
+| --- | --- |
+| 0 | Scalar-register save failed |
+| 1 | First SIG2 was not observed or the requested wait was too short |
+| 2–3 | First MI.SP was absent before ACK or stayed set after ACK, respectively |
+| 4–5 | Second MI.SP differed from the arm's expectation or stayed set after ACK, respectively |
+| 6 | SIG1/SIG2 pattern differed |
+| 7 | HALT or BROKE pattern differed |
+| 8 | DMA BUSY/FULL pattern differed in an ACK sample |
+| 9 | Final halt, drain or interrupt state differed |
+| 10 | Final cursor or residual length differed |
+| 11 | Surviving DMEM payload differed |
+
+The stock-game N64 capture saw two normal SP events at +286,717 and
++291,060 Count, with post-ACK SP_STATUS `0x124c` and `0x13ed`. The
+physical issuing words are unknown. Accu64 tests explicit RSP status
+writes with its own DMA and ACK schedule. The game capture receipt
+SHA-256 was
+`bb01153efd86ac35db4d7cae4ae078b0e37eac7703288f1e9b537c80309aab3f`.
+[Console qualification](qualification.md)
