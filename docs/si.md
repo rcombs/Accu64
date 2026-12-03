@@ -187,9 +187,19 @@ brackets include the guest's own polling and MMIO traffic.
 
 The same-ROM stock-game journal found `0xff010401` on N64 and
 `0x000000ff` on sealed Mupen v22 at the uncached sample immediately
-after SI_RD64B, before the later matching controller reply. The game
-capture had no independent pre-trigger sentinel. The synthetic probe
-establishes its own backing history and uses its own Count schedule.
-The Mupen game journal SHA-256 was
+after SI_RD64B. The v23 cache-storage candidate restored
+`0xff010401` with the same ROM, movie, and save image. Of the emulator
+components, only the core changed. The trigger bracket stayed at
++60,378–60,379 Count and the callback at +122,074 Count. Both emulator
+runs reached the same observer limit. The game capture provides no
+independent pre-trigger sentinel, so the standalone probe establishes
+its own backing history and checks the cached alias and SI visibility
+separately.
+
+The v22 game receipt SHA-256 was
 `061c9769fe93b79a043a8d1af6a347af8c2ef295de277085deae4d76b7bdef27`.
+The v23 receipt SHA-256 was
+`89c0b03c6d8da4bff59098e6e1e0c5c6eb0bb881336f6146cae52548363bf293`,
+with candidate manifest SHA-256
+`a92e1843a9af1ded5c3de3e2a88e9b77343243e8000b2d2f361a9c8559400881`.
 [Console qualification](qualification.md)

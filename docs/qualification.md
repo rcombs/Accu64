@@ -55,6 +55,20 @@ arms. On the connected transaction its KSEG0 alias had changed by
 ACK. Its completed write cursor stayed at the starting address, while
 the N64 advanced it by 56 bytes.
 
+### Mupen v23 cache-storage candidate
+
+The candidate ran the same Accu64 ROM and neutral fixture as v22.
+Its connected P1 arm retained the cached command response word
+`0x313a434c` through ACK and returned `0x00000000` after
+invalidation. The sentinel and both visibility and MI.SI brackets
+matched v22 exactly in both arms. The first changed sample still
+had MI.SI set and SI idle, and the write DMA cursor still failed
+to advance. Both rows returned `0x00002002` for those two checks.
+
+The independent stock-game replay restored the physical backing-word
+witness with unchanged trigger and callback times.
+[Paired replay provenance](si.md#si-read-destination-visibility)
+
 ### USB and optical verification
 
 The four-pad cold report sent 46,978 bytes in 0.228 seconds.
