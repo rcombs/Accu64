@@ -25,7 +25,7 @@
 #include "mode_config.inc"
 #include "build_id.inc"
 
-#define MAX_TESTS 598
+#define MAX_TESTS 599
 #define MAX_PAGES ((MAX_TESTS + ACCU_PAGE_SIZE - 1) / ACCU_PAGE_SIZE)
 #define GRID_X 10
 #define GRID_Y 178
@@ -38,13 +38,15 @@
 #define LIST_NAME_COLUMNS 20
 #define DETAIL_NAME_COLUMNS 31
 #define SKIP_FAST_MODE 0x20000u
+#define SKIP_COLD_RESTART 0x40000u
 
 static const unsigned batch_skip_ids[] = {
     0,
 #include "batch_config.inc"
 };
 
-static struct accu_row rows[MAX_TESTS];
+/* Keep the menu result storage after the aligned hardware fixtures. */
+static struct accu_row rows[MAX_TESTS] __attribute__((section(".gnu.linkonce.b.accu64_rows")));
 static unsigned row_count;
 static uint32_t generation;
 static unsigned selected;
@@ -129,6 +131,10 @@ static void run_range(unsigned first, unsigned last, bool batch)
     bool available = true;
     for (unsigned i = first; i < last; ++i) {
         unsigned id = rows[i].test->id;
+        if (batch && id == RDP_COPY_STALL_ID) {
+            accu_skip(&rows[i].result, SKIP_COLD_RESTART);
+            continue;
+        }
         if (batch && batch_disabled(id)) {
             accu_skip(&rows[i].result, SKIP_BATCH_CONFIG);
             continue;
@@ -141,7 +147,7 @@ static void run_range(unsigned first, unsigned last, bool batch)
                          (id >= 500 && id < 600) || (id >= 800 && id < 1000) || (id >= REUSE_FIRST && id <= REUSE_LAST) ||
                          (id >= RDP_VI_RETRACE && id <= RDP_VI_CENSUS) || id == SI_SP_DP_ID || id == SP_IMEM_DPC_ID || id == RDP_FILL_COST ||
                          id == SI_SP_AI_ID || id == RSP_SCALAR_BRANCH_ID || id == RSP_FC0_ID || id == SP_IMEM_QUEUE_ID || id == SP_IMEM_OFFER_ID || id == SP_IMEM_CURSOR_ID || id == SI_AI_DP_ID ||
-                         id == SP_IMEM_SLOT_ID || id == SP_IMEM_RETIRE_ID || id == RDP_WRAP_ID ||
+                         id == SP_IMEM_SLOT_ID || id == SP_IMEM_RETIRE_ID || id == RDP_WRAP_ID || id == RDP_COPY_STALL_ID ||
                          (id >= DMEM_BW_FIRST && id <= DMEM_BW_LAST);
         if (quiet_bus && !si_prepared) {
             si_prepared = true;
@@ -369,6 +375,7 @@ static void publish(void)
         }
         accu_rdp_vi_emit(id, &chunk, text_line);
         accu_rdp_wrap_emit(id, &chunk, text_line);
+        accu_rdp_copy_emit(id, &chunk, text_line);
         accu_reuse_emit(id, &chunk, text_line);
         accu_overlap_emit(id, &chunk, text_line);
         accu_rsp_timing_emit(id, &chunk, text_line);

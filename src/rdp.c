@@ -473,6 +473,7 @@ const struct accu_test accu_rdp_tests[] = {
     /* A consumed NOP advances CURRENT, but it has no FullSync side effect. */
     {304, "RDP NOP after FullSync", nop_after_sync},
     {RDP_WRAP_ID, "rdp.wrapped-low-fullsync", wrapped_fullsync},
+    {RDP_COPY_STALL_ID, "rdp.copy-triangle-stall", accu_rdp_copy_stall},
 #define PAIR_CASE(id, initial, command) {id, "DPC CPU " #initial "/" #command, cpu_##id},
 #include "rdp_pairs.inc"
 #undef PAIR_CASE

@@ -55,7 +55,7 @@ build/main.o: build/build_id.inc
 # their qualified RDRAM layout as the report grows.
 build/main.o: CFLAGS += -Ibuild -Os
 build/report.o: CFLAGS += -Os
-build/datamatrix.o build/fault.o build/rdp.o build/cpu.o: CFLAGS += -Os
+build/datamatrix.o build/fault.o build/rdp.o build/rdp_copy_stall.o build/cpu.o: CFLAGS += -Os
 # Retain the paced FullSync buffers at their qualified RDRAM layout.
 build/boot.o build/cop1.o build/vr4300_reuse.o: CFLAGS += -Os
 build/rsp.o build/wrapping_dma_bandwidth.o: CFLAGS += -Os
