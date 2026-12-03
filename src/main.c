@@ -24,7 +24,7 @@
 #include "mode_config.inc"
 #include "build_id.inc"
 
-#define MAX_TESTS 578
+#define MAX_TESTS 579
 #define MAX_PAGES ((MAX_TESTS + ACCU_PAGE_SIZE - 1) / ACCU_PAGE_SIZE)
 #define GRID_X 10
 #define GRID_Y 178
@@ -137,7 +137,7 @@ static void run_range(unsigned first, unsigned last, bool batch)
         }
         bool quiet_bus = (id >= DCACHE_INDEX_FIRST && id < DCACHE_INDEX_FIRST + DCACHE_INDEX_ARMS) ||
                          (id >= 500 && id < 600) || (id >= 800 && id < 1000) || (id >= REUSE_FIRST && id <= REUSE_LAST) ||
-                         id == RDP_VI_RETRACE || id == SI_SP_DP_ID || id == SI_SP_AI_ID || id == RSP_SCALAR_BRANCH_ID ||
+                         id == RDP_VI_RETRACE || id == SI_SP_DP_ID || id == SI_SP_AI_ID || id == RSP_SCALAR_BRANCH_ID || id == SI_AI_DP_ID ||
                          (id >= DMEM_BW_FIRST && id <= DMEM_BW_LAST);
         if (quiet_bus && !si_prepared) {
             si_prepared = true;

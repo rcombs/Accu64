@@ -42,6 +42,16 @@ struct overlap_trace {
     struct overlap_trial trials[OVERLAP_REPEATS][2];
 };
 
+enum { AUDIO_ORDER_ISSUE = 8192 };
+struct audio_order_trial {
+    uint32_t beam, dp_end, dp_current, dp_status, launch_mi, ai_len, ai_status;
+    uint32_t issue_lo, issue_hi, issue_mi, service_lo, service_hi, si_status, si_guard;
+    struct overlap_event dp, si;
+    uint32_t dp_current_at_irq, dp_status_at_irq, reply[4], failed;
+};
+static struct audio_order_trial audio_order[OVERLAP_REPEATS][2];
+static unsigned audio_order_count, audio_order_connected;
+
 static struct overlap_trace overlap, audio_overlap;
 
 /* Fit the fixed samples before the earliest SI completion so the
@@ -474,10 +484,109 @@ __attribute__((cold, noinline)) static uint32_t run_onset(const struct overlap_s
     return failed;
 }
 
-static void run_overlap(struct accu_result *result, struct overlap_trace *trace, bool audio)
+/* Use one scheduled SI issue in both arms. Prior DP completion is
+ * observed and ACKed independently of that schedule. */
+__attribute__((cold, noinline)) static void audio_order_trial(struct audio_order_trial *t, bool outstanding)
 {
+    const uint32_t end = physical(commands) + sizeof commands;
+    volatile uint32_t *const pixels = UncachedAddr(draw);
+    const unsigned last = sizeof draw / sizeof *draw - 1;
+    if (!accu_overlap_si_stage()) {
+        t->failed = 1;
+        return;
+    }
+    pixels[0] = pixels[last] = ~FILL;
+    dma_barrier();
+    if (!outstanding) {
+        submit_dp();
+        if (!accu_rdp_wait_dp()) {
+            t->failed = 2;
+            return;
+        }
+        ack_dp();
+    }
+    if (!wait_line(PHASE - 2) || !wait_line(PHASE)) {
+        t->failed = 4;
+        return;
+    }
+    accu_overlap_ai_start(true);
+    uint32_t start = TICKS_READ();
+    if (outstanding)
+        submit_dp();
+    t->beam = vi[4];
+    t->dp_end = dpc[DPC_END];
+    t->dp_current = dpc[DPC_CURRENT];
+    t->dp_status = dpc[DPC_STATUS];
+    t->launch_mi = *mi_interrupt;
+    t->ai_len = *ai;
+    t->ai_status = ai[2];
+
+    uint32_t prior_dp = 0, prior_si = 0;
+    do {
+        uint32_t lo = TICKS_READ() - start;
+        uint32_t mi = *mi_interrupt;
+        uint32_t hi = TICKS_READ() - start;
+        if (!(mi & MI_DP))
+            prior_dp = lo;
+        else if (!t->dp.hi) {
+            t->dp = (struct overlap_event){prior_dp, hi, mi, 0};
+            t->dp_current_at_irq = dpc[DPC_CURRENT];
+            t->dp_status_at_irq = dpc[DPC_STATUS];
+            ack_dp();
+            t->dp.after_ack = *mi_interrupt;
+        }
+
+        if (!(mi & MI_SI)) {
+            prior_si = lo;
+        } else if (t->issue_hi) {
+            t->si = (struct overlap_event){prior_si, hi, mi, 0};
+            t->service_lo = TICKS_READ() - start;
+            t->si_status = si_regs[6];
+            t->si_guard = accu_overlap_si_finish(audio_order_connected, t->reply);
+            t->si.after_ack = *mi_interrupt;
+            t->service_hi = TICKS_READ() - start;
+            break;
+        }
+
+        if (!t->issue_hi && hi >= AUDIO_ORDER_ISSUE) {
+            t->issue_mi = *mi_interrupt;
+            t->issue_lo = TICKS_READ() - start;
+            si_regs[1] = 0x1fc007c0;
+            dma_barrier();
+            t->issue_hi = TICKS_READ() - start;
+        }
+    } while ((uint32_t)(TICKS_READ() - start) < TICKS_FROM_MS(20));
+
+    if ((t->beam & 0x3feu) != PHASE || !t->ai_len || (t->ai_status & AI_FIFO) != AI_FIFO ||
+        !accu_overlap_ai_drain())
+        t->failed |= 8;
+    if (t->dp_end != end || !!(t->dp_status & DPC_BUSY) != outstanding ||
+        (t->launch_mi & MI_DP) || (outstanding ?
+            t->dp.lo < 2000 || t->dp.hi > 3600 || t->dp.hi >= t->issue_lo || t->dp_current_at_irq != end ||
+            (t->dp.after_ack & MI_DP) : t->dp.hi || t->dp_current != end) ||
+        pixels[0] != FILL || pixels[last] != FILL)
+        t->failed |= 16;
+    if (t->issue_lo < AUDIO_ORDER_ISSUE || t->issue_hi > AUDIO_ORDER_ISSUE + 256 ||
+        (t->issue_mi & (MI_DP | MI_SI)) ||
+        t->si.lo < t->issue_hi + 44000 || t->si.hi > t->issue_lo + 62000 ||
+        (t->si_status & 0x1003u) != 0x1000u || t->si_guard ||
+        (t->si.after_ack & MI_SI))
+        t->failed |= 32;
+}
+
+enum overlap_mode { SP_PRIOR_DP, SP_AI_FIFO, AI_PRIOR_DP };
+
+static void run_overlap(struct accu_result *result, struct overlap_trace *trace, enum overlap_mode mode)
+{
+    const bool audio = mode == SP_AI_FIFO;
+    const bool audio_dp = mode == AI_PRIOR_DP;
     owned_si = owned_dp = owned_sp = owned_vi = owned_ai = dp_inflight = false;
-    *trace = (struct overlap_trace){0};
+    if (audio_dp) {
+        audio_order_count = 0;
+        memset(audio_order, 0, sizeof audio_order);
+    } else {
+        *trace = (struct overlap_trace){0};
+    }
     if (audio) {
         onset_count = 0;
         memset(onset, 0, sizeof onset);
@@ -487,7 +596,7 @@ static void run_overlap(struct accu_result *result, struct overlap_trace *trace,
         accu_skip(result, 1);
         return;
     }
-    if (!accu_overlap_si_claim(result, &trace->connected))
+    if (!accu_overlap_si_claim(result, audio_dp ? &audio_order_connected : &trace->connected))
         return;
     owned_si = true;
     accu_on_cleanup(restore_overlap);
@@ -495,12 +604,17 @@ static void run_overlap(struct accu_result *result, struct overlap_trace *trace,
         return;
     owned_dp = true;
     accu_on_cleanup(restore_overlap);
-    if (!accu_overlap_sp_claim(result))
+    if (!audio_dp) {
+        if (!accu_overlap_sp_claim(result))
+            return;
+        owned_sp = true;
+        accu_on_cleanup(restore_overlap);
+    } else if ((*sp_status & 0xfu) != 1) {
+        accu_skip(result, 2);
         return;
-    owned_sp = true;
-    accu_on_cleanup(restore_overlap);
+    }
 
-    if (audio) {
+    if (audio || audio_dp) {
         if (!accu_overlap_ai_claim(result))
             return;
         owned_ai = true;
@@ -509,7 +623,7 @@ static void run_overlap(struct accu_result *result, struct overlap_trace *trace,
     uint32_t sr;
     __asm__ volatile("mfc0 %0,$12" : "=r"(sr));
     __asm__ volatile("mtc0 %0,$12; nop; nop; nop" :: "r"(sr & ~1u) : "memory");
-    if (!accu_overlap_sp_prepare(&trace->geometry, audio)) {
+    if (!audio_dp && !accu_overlap_sp_prepare(&trace->geometry, audio)) {
         accu_exact(result, 1, 0);
         return;
     }
@@ -531,6 +645,17 @@ static void run_overlap(struct accu_result *result, struct overlap_trace *trace,
     for (unsigned repeat = 0; repeat < OVERLAP_REPEATS; ++repeat) {
         for (unsigned i = 0; i < 2; ++i) {
             unsigned arm = i ^ (repeat & 1);
+            if (audio_dp) {
+                struct audio_order_trial *t = &audio_order[repeat][arm];
+                audio_order_trial(t, arm);
+                audio_order_count = repeat + 1;
+                failed |= t->failed << (arm * 8);
+                if (dp_inflight || !t->si.hi) {
+                    accu_exact(result, failed, 0);
+                    return;
+                }
+                continue;
+            }
             struct overlap_trial *t = &trace->trials[repeat][arm];
             trial(trace, t, !audio && arm, audio ? &audio_samples[repeat][arm] : NULL, arm);
             trace->count = repeat + 1;
@@ -543,17 +668,53 @@ static void run_overlap(struct accu_result *result, struct overlap_trace *trace,
     }
     if (audio)
         failed |= run_onset(&trace->geometry);
+    if (audio_dp) {
+        for (unsigned i = 0; i < OVERLAP_REPEATS; ++i) {
+            const struct audio_order_trial *a = &audio_order[i][0], *b = &audio_order[i][1];
+            int32_t lower = (int32_t)(b->si.lo - b->issue_hi) - (int32_t)(a->si.hi - a->issue_lo);
+            int32_t upper = (int32_t)(b->si.hi - b->issue_lo) - (int32_t)(a->si.lo - a->issue_hi);
+            if (lower < -512 || upper > 512)
+                failed |= 1u << 16;
+        }
+    }
     accu_exact(result, failed, 0);
 }
 
 static void overlap_case(struct accu_result *result)
 {
-    run_overlap(result, &overlap, false);
+    run_overlap(result, &overlap, SP_PRIOR_DP);
 }
 
 static void audio_case(struct accu_result *result)
 {
-    run_overlap(result, &audio_overlap, true);
+    run_overlap(result, &audio_overlap, SP_AI_FIFO);
+}
+
+static void audio_order_case(struct accu_result *result)
+{
+    run_overlap(result, NULL, AI_PRIOR_DP);
+}
+
+__attribute__((cold)) static void emit_audio_order(struct text_chunk *chunk, overlap_text_line emit)
+{
+    for (unsigned n = 0; n < audio_order_count; ++n) {
+        for (unsigned arm = 0; arm < 2; ++arm) {
+            const struct audio_order_trial *t = &audio_order[n][arm];
+            if (!t->beam && !t->failed)
+                continue;
+            emit(chunk, "ACCU64/1 AUDIOORDER %u %u %u %u %u %06x %06x %03x %02x %03x %08x %u %u %02x %x\n",
+                 SI_AI_DP_ID,n,arm,audio_order_connected,t->beam,t->dp_end,t->dp_current,t->dp_status,
+                 t->launch_mi,t->ai_len,t->ai_status,t->issue_lo,t->issue_hi,t->issue_mi,t->failed);
+            emit(chunk, "ACCU64/1 AUDIOORDERDP %u %u %u %u %u %02x %02x %06x %03x\n",
+                 SI_AI_DP_ID,n,arm,t->dp.lo,t->dp.hi,t->dp.mi,t->dp.after_ack,
+                 t->dp_current_at_irq,t->dp_status_at_irq);
+            emit(chunk, "ACCU64/1 AUDIOORDERSI %u %u %u %u %u %02x %02x %u %u %04x %03x\n",
+                 SI_AI_DP_ID,n,arm,t->si.lo,t->si.hi,t->si.mi,t->si.after_ack,
+                 t->service_lo,t->service_hi,t->si_status,t->si_guard);
+            emit(chunk, "ACCU64/1 AUDIOORDERREPLY %u %u %u %08x %08x %08x %08x\n",
+                 SI_AI_DP_ID,n,arm,t->reply[0],t->reply[1],t->reply[2],t->reply[3]);
+        }
+    }
 }
 
 __attribute__((cold)) static void emit_sp(unsigned id, unsigned rep, unsigned arm, unsigned point,
@@ -593,6 +754,10 @@ __attribute__((cold)) static void emit_onset(struct text_chunk *chunk, overlap_t
 
 void accu_overlap_emit(unsigned id, struct text_chunk *chunk, overlap_text_line emit)
 {
+    if (id == SI_AI_DP_ID) {
+        emit_audio_order(chunk, emit);
+        return;
+    }
     if (id != SI_SP_DP_ID && id != SI_SP_AI_ID)
         return;
     bool audio = id == SI_SP_AI_ID;
@@ -665,5 +830,6 @@ void accu_overlap_emit(unsigned id, struct text_chunk *chunk, overlap_text_line 
 const struct accu_test accu_overlap_tests[] = {
     {SI_SP_DP_ID, "si.sp-dma-with-prior-dp", overlap_case},
     {SI_SP_AI_ID, "si.sp-dma-with-ai-fifo", audio_case},
+    {SI_AI_DP_ID, "si.audio-prior-dp-order", audio_order_case},
     {0},
 };
