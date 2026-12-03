@@ -1,5 +1,60 @@
 # Console qualification
 
+## Second FullSync across the 24-bit RDP wrap
+
+ID 305 was built from revision `68137d0` with the pinned SDK.
+ROM SHA-256
+`b11cec891f3cdfa9da5deeb07f229235dbdec9c7a57e706e31839afb30ba28e1`.
+The NTSC N64 with Expansion Pak and EverDrive-64 X7 cold-booted
+from volatile USB with four neutral controllers. The 598-row
+batch had 223 exact matches, 142 in-range timings,
+231 observations and one expected breakpoint. ID 139 retained
+the known EverDrive boot difference. The targeted `RUN 305`
+passed on both cold boots. The first boot returned blank OBS
+frames. All three optical packets on the second boot matched
+their USB generations.
+[Standalone schedule](rdp.md#wrapped-low-rdram-fullsync)
+
+The hardware observed the first DP and its explicit ACK in each
+arm. It advanced into the low range with FREEZE set and the raw
+DP bit clear. The pending START survived a duplicate offer and
+remained pending while CURRENT reached the bounded END `000240`.
+Both arms painted the same marker with the guard intact. Only the
+masked FullSync raised a second raw MI.DP. The RSP was running at
+that sample, with MI.SP and BROKE clear. The cleanup grant
+completed independently, and the guest verified all saved low-RAM
+words after restoring them.
+
+| Machine | Second DP after unfreeze, Count | FullSync terminal STATUS | NOP terminal STATUS | NOP pixel |
+| --- | ---: | ---: | ---: | ---: |
+| N64 | 256–270 | `480` | `4A8` | `9C679C67` |
+| Sealed Mupen v23 | 28–128 | `480` | `4A8` | `9C679C67` |
+| Sealed ares v15 | 38–150 | `480` | `4A8` | `12341234` |
+
+The Count brackets bound the CPU's observations. The NOP control
+kept MI.DP clear through its full observation window on all three
+machines. Mupen matched the test. At the frozen checkpoint Mupen
+read CURRENT `FFFFF8`, ares read zero, and hardware read a positive
+low cursor. Ares retained the initial pixel in the NOP arm and
+returned `DIFFERENT 0x1000`. Both reference runs reproduced the
+independent DP and pending START sequence on this synthetic schedule.
+
+An independent calibration cold boot reproduced both cursor
+endpoints, both fills and the IRQ only in the FullSync arm
+(281–318 Count). It exposed the running SP_PC readback
+of zero on hardware. The qualification build uses SP_STATUS and
+raw MI.SP to check that the RSP stays active, with SP_PC preserved
+in the trace. After the CPU halted the loop, the hardware read
+its loop PCs at `760` or `764`.
+
+Qualified USB wire SHA-256 `d1aa225f9e6513a28fdefe8dd800c7618c4fc76ae5316772821d7c0befbaf7aa`.
+Qualified USB text SHA-256 `0a98f59d1180fdde711373c9632ae4960ae73fe1dd5c8095e5918137166c62af`.
+Holdout USB wire SHA-256 `0f1f7f15d091457475ace45388dd0b5cdbf9b517ea3a8c16756024892d4268db`.
+Calibration ROM SHA-256 `79269b6aa729d665806526f7ea6e9043efed9f2c48c8c9a3a5be74f3124349d4`.
+Calibration USB wire SHA-256 `05c7fe328f0c625a349e82679d6c64cc4c169a20b4951bf75b4c905a6b753a5b`.
+ares RAM packet SHA-256 `a6eda456b112e49cb2cd496e9da37a562d3845d32942aed038f838a49efbb77b`.
+Mupen RAM packet SHA-256 `97e7bb3c33b5bddb2204c8ef28cb13730952ecb3efe6b45e6c23e7d4fd00c622`.
+
 ## RSP retirement during the ID 396 wrapping transfer
 
 ID 398 was built from revision `54d619d` with the pinned SDK.
