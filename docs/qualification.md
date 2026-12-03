@@ -1,5 +1,69 @@
 # Console qualification
 
+## Same-slot scalar fetch during wrapping IMEM DMA
+
+ID 397 was qualified from revision `805eece` with the pinned SDK.
+ROM SHA-256
+`08513a70136dd9b7f447e99f53e4270ff6ebce5ff356acae6372da8e444649d0`.
+Two cold volatile USB boots on the NTSC N64 with Expansion Pak
+and EverDrive-64 X7 used four neutral controllers. Both 596-row
+batches had 221 exact matches, 142 in-range timings,
+231 observations and one expected breakpoint. The known EverDrive
+difference at 139 was the sole exception. Both targeted `RUN 397`
+reruns passed. All three corrected optical packets matched USB.
+[Standalone schedule](rsp.md#adjacent-scalar-producers-at-one-imem-boundary)
+
+The table covers 84 fresh physical trials, 12 per cursor target.
+All fetches used the same local PCs `7FC` and `800`. Cursor
+intervals combine the RSP readings on either side of the call and
+are raw source offsets within the first row. Pairs are hexadecimal.
+
+| Target | N64 cursor bracket | N64 operand pairs | Sealed ares v15 operand pairs |
+| --- | --- | --- | --- |
+| `580` | `5E0–860` | `10/40` | `10/40` |
+| `680` | `6E0–9E0` | `10/40`, `20/80` | `20/80` |
+| `700` | `760–9E0` | `10/40`, `20/80` | `20/80` |
+| `780` | `7E0–AE0` | `20/80` | `20/80` |
+| `800` | `860–AE0` | `20/80` | `20/80` |
+| `880` | `8E0–B60` | `20/80` | `20/80` |
+| `980` | `9E0–C60` | `20/80` | `20/80` |
+
+On the earlier layout pilot, one resident pair was bracketed by equal
+cursor offsets of `860`, beyond both nominal instruction offsets.
+The cursor and the fetched operands are independent observations.
+The two end controls and each operand's contribution to the selected,
+bounded START are checked. The interior arms accept either tagged value
+for each instruction. The RSP's END readback, successor FULL, final
+copied gate and tagged payload, guards, and SP acknowledgement are
+checked independently.
+
+| Machine | CPU queue observation | Raw DP observation | Raw SP observation |
+| --- | ---: | ---: | ---: |
+| N64 | 6,171–6,874 | 129,304–129,593 | 129,112–129,381 |
+| Sealed ares v15 | 6,519–6,837 | 6,519–7,031 | 129,244–129,479 |
+| Sealed Mupen v23 | Unobserved | 1,174–1,411 | 1,015–1,189 |
+
+These Count brackets bound the CPU observations. Selected ares
+reports MATCH and the raw timing and operand differences remain
+in the trace. Selected Mupen reports DIFFERENT `0x92`.
+It returns only the copied pair, reads the terminal incoming
+source cursor on both sides of the call, and never observes FULL.
+
+The earlier layout pilot showed a valid ID 393 CPU bracket from
+row 5 offset `E88` to row 6 offset `000`, with the local cursor
+at `1F88` and BUSY and FULL set on both reads. ID 393 now allows
+a bracket to enter the adjacent row while the primary descriptor
+remains active. It continues to compare the local cursor against
+the normalized payload interval, excluding the source skip.
+[ID 393 schedule](rsp.md#queued-write-during-a-maximal-imem-read)
+
+Qualification USB wire SHA-256 `7c5a82c00af49a16467848bf108018228d40696e5d4cc1b22970905d8dbe7d7b`.
+Holdout USB wire SHA-256 `4e218000a886e1bd9b65d525c369173894befd0f5f169f09244d02aa992c953d`.
+Layout pilot ROM SHA-256 `9878885074fe26f487096b8e406ab97ac778a131c76856fc736473641d89cf04`.
+Layout pilot wire SHA-256 `c54c96aed6c6414b59bedaf8c93e84ad9e1464ef5d414e1a408c1134fc030317`.
+ares RAM packet SHA-256 `932e1c543e07134fbb006b63063d968a0e99350130572ce77dd11a54e9effd89`.
+Mupen RAM packet SHA-256 `e3abce3cdd9db386439c7a3a64451dd790d7eab7de7148781f51f7c0bed5656d`.
+
 ## First queued DPC CURRENT and raw interrupt observations
 
 Test 394's new observation was qualified at revision `feb549a`
