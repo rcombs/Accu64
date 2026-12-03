@@ -1,5 +1,53 @@
 # Console qualification
 
+## Covered COPY16 triangle before FullSync
+
+ID 306 was built from revision `951ae9e` with the pinned SDK.
+ROM SHA-256
+`9c8949ac3d82bff85bb145cf4c3ab14b93589aa176ff03197d19114d68f5380b`.
+The NTSC N64 with Expansion Pak and EverDrive-64 X7 cold-booted
+from volatile USB with four neutral controllers. The 599-row
+batch recorded 223 exact matches, 142 in-range timings, 231
+observations, one expected breakpoint and one intentional
+manual-only skip. ID 139 retained the usual EverDrive boot
+difference. Both cold boots passed the targeted `RUN 306`.
+All three optical packets matched their USB generations on
+both boots.
+[Standalone schedule](rdp.md#covered-copy-triangle-and-fullsync-stall)
+
+The pre-triangle FullSync, COPY16 rectangle, one-cycle triangle
+and zero-span COPY16 controls all raised fresh MI.DP. The three
+post-primitive controls reached END and painted the independent
+later marker. Across the two boots the rectangle, one-cycle
+and zero-span controls first saw MI.DP at +444–499, +476–477
+and +422 Count respectively. With the covered triangle, both
+earlier markers
+painted, the sample changed from `18181818` to `B5B5B5B5`,
+and the later marker kept `18181818`. DPC_CURRENT reached END
+(`START+0x1A8`) and DPC_STATUS held `0x0E0` with MI.DP clear
+at 100 ms and one second.
+
+Both selected emulators passed the controls on the same ROM.
+On the covered arm they reached END with status `0x080`,
+painted the later marker and raised MI.DP. Mupen v23 first saw
+MI.DP at +29 Count and ares v15 at +485 Count. Each returned
+`DIFFERENT 0x81C`. These timings are guest observations.
+
+The exploratory narrow left-major triangle and edge-only COPY16
+variant both raised MI.DP on hardware. The latter also painted
+its later marker. A separate exploratory COPY32 rectangle
+reached END and raised MI.DP on hardware and both selected
+emulators. Both emulators subsequently failed the next
+pre-triangle FullSync in that setup. The qualified test uses
+a COPY16 rectangle so all machines reach the covered arm.
+
+First USB wire SHA-256 `7e05903c9ae7212d9230523eb8c04e54b1c85769308b1315f3de1562262c2d5a`.
+First USB text SHA-256 `f7ab5a556df124270ddfaff61229310aa2763228b1e6697b515ffcd5522d74c6`.
+Holdout USB wire SHA-256 `3c02a2c08c4f96283d339e21b08ae830fb5b0d102dad5b21bb60ddf5987570ef`.
+Holdout USB text SHA-256 `0fc87845aaa43b4a3f819df793e683a12e31eec4a41d10f811b4a76a9bfbb536`.
+ares RAM packet SHA-256 `a189134e47e2a40c278426389f00103efcb81006393aa84aed2b408f1f1cea4a`.
+Mupen RAM packet SHA-256 `c0532176d017f0235934da81f5aa68b8e3180180edcf9ece37888c3f0397ce62`.
+
 ## Second FullSync across the 24-bit RDP wrap
 
 ID 305 was built from revision `68137d0` with the pinned SDK.
