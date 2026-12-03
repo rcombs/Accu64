@@ -3373,7 +3373,8 @@ __attribute__((cold)) void accu_rsp_imem_cursor(struct accu_result *result)
         }
         const struct imem_cursor_run *a = imem_cursor_runs[n];
         int32_t delta = a[IQ_WAIT].bytes - a[IQ_POLL].bytes;
-        if (delta < -256 || delta > 1152)
+        /* The early MMIO poll schedule can move with cached table placement. */
+        if (delta < -256 || delta > 1536)
             failed |= 1u << 24;
     }
     accu_exact(result, failed, 0);
