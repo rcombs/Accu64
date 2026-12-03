@@ -192,3 +192,43 @@ COP1-cache Mupen build sampled +124,180 Count with BUSY clear and the
 terminal source address of the later IMEM DMA. The synthetic guest
 exercises the progressive visibility difference at its own measured
 Count brackets and bus load.
+
+## CPU-to-RSP cache publication
+
+IDs 279–281 prime two adjacent 16-byte D-cache lines with private data.
+The CPU stores to the low halfword of the first word, changing
+`0x719435b2` to `0x71946a1d`. It reads the two CPU aliases and has the
+RSP issue a 16-byte DMA into DMEM, then repeats those observations
+after a Hit Writeback D. CPU interrupts are masked. The assembly
+sequence uses registers and uncached readback throughout the sampling
+window to keep unrelated cached data from evicting the test line.
+[CPU sequence](../src/cpu_rsp_cache.S) · [Setup and controls](../src/rsp.c)
+
+| ID and arm | Before writeback (KSEG0 / KSEG1 / DMA) | After writeback (KSEG0 / KSEG1 / DMA) | KSEG0 after invalidate |
+| --- | --- | --- | --- |
+| 279 cached store, writeback of target | New / Old / Old | New / New / New | New |
+| 280 uncached store, writeback of target | Old / New / New | Old / New / New | New |
+| 281 cached store, writeback of neighbor | New / Old / Old | New / Old / Old | Old |
+
+Each DMA starts with cleared DMEM and must drain fully. The test also
+checks the other three words, the neighboring line, terminal PC, both
+DMA cursors and residual RD_LEN. The USB report includes the actual
+words in each phase. [Raw report format](results.md#text)
+
+| Failure bit | Meaning |
+| --- | --- |
+| 0–1 | RSP register save or DMA/drain failed |
+| 2 | An initial word or the neighboring control differed |
+| 3–5 | Before-writeback cached, backing or DMA word differed, respectively |
+| 6–8 | After-writeback cached, backing or DMA word differed, respectively |
+| 9 | A guard word in the copied line differed |
+| 10 | Terminal PC, cursor or residual length differed |
+| 11 | The invalidate/reload returned a different word |
+
+The motivating game capture used the uncached CPU alias after
+`read_controller_inputs`. The N64 still read `400c400c` at
++147,394–147,966 Count during the first DMEM DMA. Sealed Mupen v22 read
+`400c0000` at +126,386–126,537 Count with the later IMEM DMA drained.
+Both had read `400c400c` at the first SI sample. The synthetic test
+directly measures CPU cache and DMA visibility without requiring the
+game's earlier DMA or controller schedule. [Console qualification](qualification.md)

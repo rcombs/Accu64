@@ -80,6 +80,12 @@ first SP_STATUS, DMEM marker word, and second SP_STATUS in hexadecimal.
 The samples belong to the last execution of that row. An unrelated USB
 rerun republishes the same samples.
 
+The CPU-to-RSP cache tests emit `SPCACHE` lines after the result. Each
+line has a decimal test ID and a phase. The `before` and `after` phases
+give the KSEG0, KSEG1 and DMA payload words in hexadecimal, in that order.
+The phases surround the selected writeback. The `refill` phase gives
+the KSEG0 word after the test invalidates and reloads the line.
+
 Cartridge USB sends these lines in bursts of up to 2,048 bytes. A capture
 client can consume the complete batch as soon as it receives the matching
 `END` line, independent of the display cycle.
