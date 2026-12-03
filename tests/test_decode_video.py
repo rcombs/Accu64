@@ -1,0 +1,128 @@
+"""Video collection must not silently merge batches or conflicting captures."""
+
+import io
+import json
+from pathlib import Path
+import shutil
+import struct
+import subprocess
+import sys
+from tempfile import TemporaryDirectory
+import unittest
+import zlib
+
+from tools import decode, decode_video
+
+
+def packet(page=0, pages=1, generation=1, ids=(1,)):
+    data = decode.HEADER.pack(b"AC64", 1, len(ids), page, pages, generation)
+    data += b"".join(decode.RECORD.pack(i, 1, 42, 42, 42) for i in ids)
+    return (data + struct.pack(">I", zlib.crc32(data))).ljust(200, b"\0")
+
+
+def frame(data, sx=1, sy=1, px=0, py=0):
+    width, height = 320 * sx + px * 2, 240 * sy + py * 2
+    image = bytearray(width * height)
+    for y in range(176, 228):
+        for x in range(8, 312):
+            white = x < 10 or x >= 310 or y < 178 or y >= 226
+            if not white:
+                bit = (y - 178) // 3 * 100 + (x - 10) // 3
+                white = bool(data[bit // 8] & (0x80 >> (bit % 8)))
+            if white:
+                for dy in range(sy):
+                    start = (py + y * sy + dy) * width + px + x * sx
+                    image[start:start + sx] = b"\xff" * sx
+    return decode_video.GrayFrame(bytes(image), width, height)
+
+
+class VideoDecodeTests(unittest.TestCase):
+    def test_automatic_grid_with_nonuniform_scaling_and_padding(self):
+        expected = decode.decode(packet())
+        for image in (frame(packet()), frame(packet(), 3, 2, 40, 20)):
+            results = []
+            for grid in decode_video.grid_candidates(image):
+                try:
+                    results.append(decode_video.decode_frame(image, grid))
+                except ValueError:
+                    pass
+            self.assertIn(expected, results)
+
+    def test_bad_crc_is_rejected(self):
+        bad = bytearray(packet())
+        bad[20] ^= 1
+        with self.assertRaisesRegex(ValueError, "checksum"):
+            decode_video.decode_frame(frame(bad), (10, 178, 3, 3))
+
+    def test_missing_pages_and_distinct_generations(self):
+        collector = decode_video.Collector()
+        collector.add(decode.decode(packet(pages=2)), 0)
+        collector.add(decode.decode(packet(generation=2)), 1)
+        first, second = collector.report()
+        self.assertFalse(first["complete"])
+        self.assertEqual(first["missing_pages"], [1])
+        self.assertTrue(second["complete"])
+        self.assertTrue(second["consistent"])
+
+    def test_duplicates_and_conflicts(self):
+        collector = decode_video.Collector()
+        original = decode.decode(packet())
+        collector.add(original, 1)
+        collector.add(original, 2)
+        report = collector.report()[0]
+        self.assertEqual(report["pages"][0]["samples"], 2)
+        self.assertEqual(report["pages"][0]["last_second"], 2)
+        self.assertTrue(report["consistent"])
+        collector.add(decode.decode(packet(ids=(2,))), 3)
+        report = collector.report()[0]
+        self.assertFalse(report["consistent"])
+        self.assertEqual(report["pages"][0]["data"], original)
+
+    def test_inconsistent_page_counts_and_repeated_ids(self):
+        collector = decode_video.Collector()
+        collector.add(decode.decode(packet(pages=2)), 0)
+        collector.add(decode.decode(packet(page=1, pages=3)), 1)
+        report = collector.report()[0]
+        self.assertIn("Advertised page counts disagree", report["issues"])
+        self.assertIn("Test IDs repeat across pages", report["issues"])
+
+    def test_summary_disagreement(self):
+        collector = decode_video.Collector()
+        collector.add(decode.decode(packet()), 0)
+        header = decode.SUMMARY_HEADER.pack(b"AS64", 1, 1, 1, 0, 1, 0, 0, 0, 0, 0, 0, 0)
+        data = (header + struct.pack(">I", zlib.crc32(header))).ljust(200, b"\0")
+        collector.add(decode.decode(data), 1)
+        self.assertIn("Decoded rows disagree with the summary", collector.report()[0]["issues"])
+
+    def test_short_frame_read(self):
+        with self.assertRaisesRegex(ValueError, "incomplete frame"):
+            decode_video.read_frame(io.BytesIO(b"abc"), 4)
+        self.assertIsNone(decode_video.read_frame(io.BytesIO(), 4))
+
+    @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "requires FFmpeg")
+    def test_video_cli(self):
+        root = Path(__file__).resolve().parents[1]
+        with TemporaryDirectory() as directory:
+            source = Path(directory) / "capture.mkv"
+            output = Path(directory) / "report.json"
+            images = [bytes(320 * 240), frame(packet()).data, frame(packet()).data]
+            subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-f", "rawvideo",
+                            "-pixel_format", "gray", "-video_size", "320x240",
+                            "-framerate", "1", "-i", "-", "-c:v", "ffv1", str(source)],
+                           input=b"".join(images), check=True, capture_output=True)
+            command = [sys.executable, str(root / "tools/decode_video.py"), str(source),
+                       "-o", str(output)]
+            subprocess.run(command, check=True, capture_output=True)
+            report = json.loads(output.read_text())
+            self.assertEqual(report["sampled_frames"], 3)
+            self.assertEqual(report["valid_frames"], 2)
+            self.assertEqual(report["batches"][0]["counts"]["match"], 1)
+            # Incorrect explicit geometry must produce a failing, readable report.
+            result = subprocess.run(command + ["--grid", "0", "0", "3", "3"],
+                                    capture_output=True)
+            self.assertEqual(result.returncode, 1)
+            self.assertEqual(json.loads(output.read_text())["batches"], [])
+
+
+if __name__ == "__main__":
+    unittest.main()

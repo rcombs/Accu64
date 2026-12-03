@@ -160,6 +160,16 @@ the other transports, with Data Matrix error correction added. The summary
 code carries summary counts. Keep the display in focus and avoid glare or
 capturing a page transition.
 
+Decode a recording of the automatic result-page rotation with FFmpeg installed:
+
+```sh
+python3 tools/decode_video.py capture.mp4 -o results.json
+```
+
+The script locates the grid automatically, groups pages by batch generation,
+and checks completeness and summary counts. See the
+[video decoder options](docs/results.md#video-decoding) for manual geometry.
+
 Take one screenshot per page of the same batch generation. A debugger can
 read the RDRAM export from ELF symbol `accu_export` once its first word equals
 `0x41433634`. The 16-byte header supplies page count, followed by 200 bytes
