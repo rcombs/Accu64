@@ -202,6 +202,62 @@ static void dma_write_rows(struct accu_result *result)
     dma_rows(result, 1);
 }
 
+/* IPL3 seeds its RDRAM clear from an SP DMA read above the installed RAM.
+ * A live pattern in the corresponding low-RAM slot distinguishes a mirror
+ * from a zero-fill. The in-range case controls for the pattern and DMA path. */
+static void dma_ram_boundary(struct accu_result *result, bool above_ram)
+{
+    if (!claim_rsp(result, &restore.state))
+        return;
+
+    const uint32_t ram_pattern = 0x51cf2de9;
+    const uint32_t imem_pattern = 0xa36bd50f;
+    const uint32_t dram = (uintptr_t)dma_scratch & 0x007fffffu;
+    volatile uint32_t *const ram = (void *)(uintptr_t)(0xa0000000u | dram);
+    volatile uint32_t *const imem = sp_imem + DMA_OFFSET / 4;
+    save_dma_addresses();
+    save_data(ram, 2);
+    save_data(imem, 2);
+    ram[0] = ram_pattern;
+    ram[1] = ~ram_pattern;
+    imem[0] = imem_pattern;
+    imem[1] = ~imem_pattern;
+    sync_access();
+    sp_registers[MEM_ADDR] = 0x1000 | DMA_OFFSET;
+    sp_registers[DRAM_ADDR] = dram | (above_ram ? 0x00800000u : 0);
+    sp_registers[READ_LEN] = 7;
+    sync_access();
+    if (!wait_for_dma()) {
+        accu_exact(result, 1, 0);
+        return;
+    }
+
+    const uint32_t first = imem[0], second = imem[1];
+    if (!above_ram) {
+        accu_exact(result, (uint32_t)(first != ram_pattern) << 1 |
+                           (uint32_t)(second != ~ram_pattern) << 2, 0);
+        return;
+    }
+    uint32_t outcome = 3; /* Other data. */
+    if (first == 0 && second == 0)
+        outcome = 0;
+    else if (first == ram_pattern && second == ~ram_pattern)
+        outcome = 1;
+    else if (first == imem_pattern && second == ~imem_pattern)
+        outcome = 2;
+    accu_observe(result, outcome);
+}
+
+static void dma_installed_ram(struct accu_result *result)
+{
+    dma_ram_boundary(result, false);
+}
+
+static void dma_above_ram(struct accu_result *result)
+{
+    dma_ram_boundary(result, true);
+}
+
 static int wait_for_break(void)
 {
     for (unsigned n = 0; n < WAIT_POLLS; ++n) {
@@ -720,5 +776,7 @@ const struct accu_test accu_rsp_tests[] = {
     ACCU_OBSERVATION(232, "rsp.mem-addr.immediate-canonical-operand", immediate_canonical),
     STRIDE_CASES(REGISTER_STRIDE)
     BREAK_EXTRA(REGISTER_BREAK)
+    {275, "sp.dma.read-installed-ram", dma_installed_ram},
+    ACCU_OBSERVATION(276, "sp.dma.read-above-8mib", dma_above_ram),
     {0},
 };
