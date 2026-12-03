@@ -572,6 +572,14 @@ request and after SP ACK, and the first and last successor words.
 `IMEMOFFEREDGE` uses the same fields as `IMEMQUEUEEDGE` at checkpoints
 0 queued, 1 drained and 2 raw MI.SP.
 
+`IMEMOFFERQUEUE` gives decimal ID, repeat and arm, then signed
+`DPC_CURRENT - expected START` in bytes and the raw MI.DP and MI.SP
+bits as two separate decimal flags. MI.VI and other MI sources are
+excluded. If the first queued checkpoint was absent, a single
+`UNOBSERVED` field follows the arm. The Count bracket is in
+`IMEMOFFEREDGE` checkpoint 0. This record is observational and carries
+no batch assertion.
+
 ID 396 emits `IMEMCURSORVI` with decimal ID, hexadecimal VI_CONTROL,
 decimal VI_WIDTH and VI_V_SYNC, and hexadecimal VI_H_START.
 `IMEMCURSOR` gives decimal ID, repeat, arm (0 original, 1 instrumented

@@ -383,6 +383,13 @@ The raw MI.SP assertion and acknowledgement are checked while
 MI.DP remains independently pending. The successor must also
 copy the expected final-row words and preserve its guards.
 
+The first queued checkpoint reports the signed DPC CURRENT offset
+from the selected START and the raw DP and SP pending bits
+individually. This shows whether the offered list has already run
+while the DMA successor is queued. The observation uses the
+existing CPU sample, masks unrelated pending bits including MI.VI,
+and leaves the aggregate checks unchanged.
+
 ## CPU-to-RSP cache publication
 
 IDs 279–281 prime two adjacent 16-byte D-cache lines with private data.
