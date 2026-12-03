@@ -11,7 +11,7 @@ The project takes inspiration from [AccuracyCoin](https://github.com/100thCoin/A
 ## Test families
 
 - [Boot and runtime](docs/boot.md)
-- [VR4300 CPU, I-cache, and CP0 timing](docs/cpu.md)
+- [VR4300 CPU, cache, and coprocessor timing](docs/cpu.md)
 - [Signal Processor, DMA, and interrupts](docs/rsp.md)
 - [Display Processor command and status behavior](docs/rdp.md)
 - [Audio Interface descriptor queue](docs/ai.md)

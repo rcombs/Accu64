@@ -64,6 +64,22 @@ The three result words are eight-digit hexadecimal for every kind except
 `TIMING`, which reports decimal observed/lower/upper, signed midpoint offset,
 and signed distance outside the range.
 
+The two long SP DMA rows can include auxiliary lines. The declared batch
+count covers the result rows. An `SPDMA` line follows the result and
+contains these fields in order.
+
+| Fields | Format |
+| --- | --- |
+| Test ID and sample index starting at zero | Decimal |
+| Programmed RDRAM source address | Hexadecimal |
+| Elapsed Count before and after the reads | Decimal |
+| First SP_STATUS, first SP_DRAM_ADDR, SP_MEM_ADDR, second SP_DRAM_ADDR, second SP_STATUS | Hexadecimal |
+
+An `SPDMARK` line contains the decimal test ID, then the RSP's
+first SP_STATUS, DMEM marker word, and second SP_STATUS in hexadecimal.
+The samples belong to the last execution of that row. An unrelated USB
+rerun republishes the same samples.
+
 Cartridge USB sends these lines in bursts of up to 2,048 bytes. A capture
 client can consume the complete batch as soon as it receives the matching
 `END` line, independent of the display cycle.

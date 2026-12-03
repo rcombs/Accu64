@@ -139,3 +139,56 @@ for a failed scalar-register restore.
 
 For bitmap results, the expected word is zero. Each set bit names a failed
 check. Setup failures can end a test before later checks run.
+
+## Progressive long reads
+
+IDs 277 and 278 have the RSP trigger a single RDRAM read of 64 rows of
+4,096 bytes with a 4,088-byte skip. Both use a source starting at offset
+`0xe8` relative to a 2 KiB boundary. Each row wraps the local address
+over the same 4 KiB bank. ID 277 targets DMEM. ID 278 targets IMEM, where
+every source row includes the launcher to control for overwritten code.
+The tagged final row verifies every destination word and distinguishes
+a correct row skip from data fetched out of the gaps.
+
+The CPU masks interrupts, pauses VI scanout and waits in a cached Count
+loop after releasing the RSP. At nominal +1,024, +6,144, +14,336 and
++22,528 Count, it reads SP_STATUS and SP_DRAM_ADDR on both sides of a
+single SP_MEM_ADDR read. The actual Count readings bracket all five
+register reads. The result requires BUSY and progressive, nonterminal
+DRAM cursors at all four brackets, a matching local cursor within each
+bracket and at least one mid-row observation. Row-end and next-row-start
+addresses both denote the same number of payload bytes. A fifth bracket
+records the drain. The final address advances 519,688 RDRAM bytes and
+wraps to zero within the original SP bank.
+
+The CPU sampler's five MMIO reads per checkpoint are part of the
+measurement. A pilot that added a CPU read of the SP payload waited
+inside that read until DMA drained. In ID 277 the RSP instead loads the
+word at DMEM `0xff8` near launch. Its scalar registers retain the word
+and its surrounding SP_STATUS values for readback after the terminal
+payload check. The terminal row supplies a unique tag at that offset.
+The IMEM arm exercises cursors and final data while keeping its post-launch
+instruction sequence short. [Raw report fields](results.md#text) · [Console qualification](qualification.md)
+
+| Failure bit | Meaning |
+| --- | --- |
+| 0 | Scalar-register save failed |
+| 1 | An active Count bracket arrived early or had reversed endpoints |
+| 2 | A checkpoint lacked BUSY or reported a queued descriptor |
+| 3 | DRAM cursor was invalid, non-increasing between brackets, or already terminal |
+| 4 | Local cursor was outside its bracket or the original bank |
+| 5 | Early RSP DMEM marker or its surrounding status differed, or readback failed |
+| 6 | No checkpoint captured a mid-row cursor |
+| 7 | DMA or RSP failed to drain or halt |
+| 8 | Final local or RDRAM cursor differed |
+| 9 | Drained RD_LEN, terminal PC or MI.SP differed |
+| 10 | A final payload word differed |
+
+The independent `sp-dmem-progress` and `r8-r21-first-id-dma-window`
+fixtures established progressive visibility and wrapped local cursors.
+In the separate pinned game comparison, the first SI sample on N64
+was +142,361 Count with BUSY set at DMEM row 149, byte 128. The exact
+COP1-cache Mupen build sampled +124,180 Count with BUSY clear and the
+terminal source address of the later IMEM DMA. The synthetic guest
+exercises the progressive visibility difference at its own measured
+Count brackets and bus load.

@@ -18,6 +18,7 @@ until it has been run under those conditions.
 | 229–232 | After-HALT SP latch, short read and immediate operands | Destination, cursor and bus poll observations. Adjacent COP1 and canonical operands have reciprocal controls |
 | 240–259 | RSP-issued SP DMA stride matrix | All twenty hardware width/count/skip combinations, both directions, with data, untouched guards, cursors and residual LEN |
 | 275–276 | IPL3 RDRAM clear source | CPU-issued 8-byte DMA into halted SP IMEM. The in-range control verifies the source pattern. The above-8-MiB case records zeroes, mirrored low RAM, unchanged IMEM, or other data |
+| 277–278 | [Long SP DMA visibility](rsp.md#progressive-long-reads) | RSP-issued 64-row strided reads into DMEM and IMEM, with CPU Count brackets for both cursors, an early RSP DMEM marker and full final-bank verification |
 | 300–304 | `dpc-start-gclk-n64-01` | Empty, NOP and FullSync controls, settled cursor/clock and MI.DP behavior |
 | 310–377 | `dpc-status-pairs-n64-01` | All 68 CPU and RSP clear/set combinations, repeated readback and unchanged cursor |
 | 400–411 | `ai-final-beat-physical-01` | Twelve descriptor controls at two rates, BUSY vs LEN, first and queued IRQs, drain |
@@ -25,6 +26,9 @@ until it has been run under those conditions.
 | 500–507 | SI busy read and input-independent overlap | Eight empty-command reads, busy register rejection, interrupt count, sticky error and eight-byte overlap |
 | 510–529 | Live PIF and controller detection | Individual and batched INFO and neutral READ. Check absent response flags and retained bytes. Count observations carry the detected mask |
 | 600 | IPL3 compressed-loading prerequisite | PI RDRAM address readback during a cartridge DMA launched with a KSEG0 destination |
+| 700–763 | `reference-cache-cop1-n64-01/02` | Integer and COP1 memory timing with invalid, hot, clean-conflict and dirty-conflict lines, plus load, store and dirty-victim checks |
+| 764–780 | `reference-fpu-issue-n64-01/02` | Matched NOP, independent and dependent single-precision issue timing with register and FCSR checks |
+| 781–795 | [`reference-cache-refill-n64-01`](cpu.md#lw-refill-history-and-load-use-timing) | Isolated and streamed integer LW refills, shuffled same-address stream, and adjacent load-use timing at fixed instruction addresses |
 
 The research regression registry covers many additional behaviors. Its cases
 include exact-engine launchers, raw archive validation, destructive or
