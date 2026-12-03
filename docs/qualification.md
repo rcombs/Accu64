@@ -69,17 +69,28 @@ Four-controller raw USB SHA-256 `83d2c7c0d991ecfd91e3a1d0bfdfaec79da2f4d83a17fa5
 No-controller raw USB SHA-256 `5cae6b5367b39661a07df834f7014cf7d903e9bd7747f25acf17fdeca4db1291`.
 
 The stock-game event order motivated this controlled fixture. The
-same-ROM Mupen replay used the b7-calibrated profile, which supplied two
-17 ms SI approach holds at q2619 and q2623. The physical boot used
-neither hold. The exact replay without supplied holds was still in
-progress when this record was updated. The contribution of the game's
+b7-calibrated Mupen replay supplied two 17 ms SI approach holds at
+q2619 and q2623. The physical boot and the default Mupen replay used
+neither hold. The default replay preserved SP-before-SI ordering with
+the same ROM, movie, save, upper buffer, sampled VI position and idle
+DPC. All times below are launch-relative CP0 Count.
+
+| Stock-game run | Audio list bytes | Launch AI_LEN | First normal SP | First SI callback | SP at SI callback |
+| --- | ---: | ---: | ---: | ---: | --- |
+| N64 | `0xA28` | `0x120` | +252,721 | +142,873 | Running, DMA busy |
+| Mupen v23 default | `0xA58` | `0x128` | +15,173 | +130,356 | Halted |
+
+The audio lists already differed in length at launch, so the game
+intervals cannot calibrate a DMA rate. The contribution of the game's
 starting phase and the exact command fetch sequence remain open.
-The synthetic buffers, Count schedule and acceptance ranges apply
-to the standalone Accu64 fixture.
+Test 1024 scores order and DMA progress using its own fixed descriptors
+and independently measured hardware ranges.
+
 Observer receipt SHA-256 values
 
 - N64 `dc87da5d0200160d96420c6533d9beddcacbc3e3d29d007b3f30e312b48bcacd`
-- Mupen v23 `1d46b231ac97abfec56ff1d9643c72a4daf43e3ded3649ab9f3b295ba9eedaad`
+- Mupen v23 b7-calibrated `1d46b231ac97abfec56ff1d9643c72a4daf43e3ded3649ab9f3b295ba9eedaad`
+- Mupen v23 default `fc0e448236affd03119f2ee633aebd132c69f4b346decf9e3905c9414a15600b`
 
 ## Reciprocal CPU and wrapping DMEM DMA bandwidth
 
