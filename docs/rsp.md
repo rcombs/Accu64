@@ -292,6 +292,23 @@ is 119,000–128,000 Count. Between the 40,000 and 84,000 Count quiet
 samples, both arms must progress by 8–9 payload bytes per Count.
 These bounds apply to this guest and its sampling schedule.
 
+### Scheduler timing with scratch data at DMEM FC0
+
+ID 392 starts both arms at the same VI line with DMEM FC0 set to 2.
+The same RSP program issues an eight-byte DMA, then stores either 2
+or `01600160` to FC0 and executes 8,192 iterations of an independent
+scalar loop. The program uses a separate input word to select the
+value to store and never reads FC0. Each arm checks the final FC0
+word, loop checksum, DMA payload and both terminal cursors.
+
+The CPU sets a fixed blanked NTSC VI mode, brackets the release
+write and polls raw MI.SP with CPU interrupt dispatch masked. It verifies the terminal BREAK and ACK
+and reports the signed completion contrast for four pairs, with arm
+order reversed on alternating pairs. This tests the effect of the
+scratch word on the CPU-visible RSP completion under this schedule.
+The absolute window is 30,650–30,850 Count in each arm. The paired
+interval must fall within −96 to +96 Count.
+
 ## CPU-to-RSP cache publication
 
 IDs 279–281 prime two adjacent 16-byte D-cache lines with private data.

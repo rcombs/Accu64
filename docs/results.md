@@ -526,6 +526,16 @@ repeat, arm, target Count, lower and upper sample Count and signed
 payload bytes. A signed payload value of −1 marks an unavailable
 active cursor.
 
+ID 392 emits `SPFC0` with decimal ID, pair and arm (0 stores 2,
+1 stores `01600160`). Decimal columns record release upper bound,
+last clear/first set raw MI.SP Count bounds and VI_CURRENT.
+Hexadecimal columns record raw MI before and after ACK, terminal
+SP_STATUS, SP_PC and FC0. The decimal work checksum precedes the two
+hexadecimal payload words and terminal SP_MEM_ADDR/SP_DRAM_ADDR.
+All Counts use the timestamp before the release write.
+`SPFC0DELTA` gives decimal ID and pair, followed by the signed
+changed-minus-retained lower and upper Count bounds.
+
 ID 1025 emits `SPBRANCH` with decimal ID, case (0 BEQ untaken,
 1 BEQ taken, 2 BNE untaken, 3 BNE taken), repeat and arm (0 adjacent,
 1 separated, 2 independent). The remaining fields are the upper
