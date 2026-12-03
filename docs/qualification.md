@@ -1,5 +1,62 @@
 # Console qualification
 
+## Canonical RSP DRAM cursor during active IMEM DMA
+
+Tests 282–284 were built from revision `b61985b` with the pinned SDK.
+ROM SHA-256
+`ffc9031410f4c7d9be1e15fde05f6c70ff17a089e707cbc301489430abd22112`.
+The NTSC N64 with Expansion Pak and EverDrive-64 X7 cold booted the
+volatile USB upload after 5.023 seconds powered off,
+with four neutral controllers. The 587-row batch and targeted reruns
+of all three arms passed. The batch had 213 exact matches, 141 timings
+in range, 231 observations and one expected breakpoint. The known
+X7 display format difference at 139 was the sole exception.
+[Fixture and qualification rules](rsp.md#rsp-side-mem_addr-during-imem-dma)
+
+The canonical RSP read after staging the new DRAM address returned
+the primed cursor `245808`. The first BUSY bracket then read the
+submitted base in each arm. The boundary arm advanced from
+`245ff8` to the page boundary `246000` in that first bracket
+and went on to the 128-byte parcel endpoints. The unaligned long
+arm began at `245d88` and reached `246b80` and `246c00` in the
+last BUSY bracket. The payload, guards and final CPU and RSP
+cursors passed independently.
+
+The elapsed Count includes the fixed 16,000-Count CPU quiet period.
+The bracket indices come from the fixed 13-instruction RSP sampling
+loop. The readback band describes the measurement schedule.
+
+| Arm | BUSY bracket indices | Submitted-base / interior / first-page reads | CPU readback Count |
+| --- | --- | --- | ---: |
+| 282 | 0 | 1 / 0 / 0 | 16,112 |
+| 283 | 0–6 | 1 / 13 / 0 | 16,092–16,112 |
+| 284 | 0–6 | 1 / 13 / 2 | 16,092–16,112 |
+
+The standalone N64 packet recorded the boundary stop at `33b000`
+after `33aff8`, then equal DRAM reads at `33b900` in samples 5
+and 6. The long arm read `33bb80` then `33bc00` in sample 6
+after submission at `33ad88`. Its delayed readback ranged from
+16,036 to 16,058 Count across the three arms. The standalone
+raw packet SHA-256 was
+`d791cbd704ec09b142d4017036ae54fbb77db858e25f4402883874fd4df75bbd`.
+
+On the exact Accu64 ROM, ares v15 exposed 23 BUSY brackets in each
+long arm, with both operands equal to the submitted base every
+time. The short arm exposed zero. Sealed Mupen v23 exposed zero
+BUSY brackets in all three arms. Both passed the final cursor
+and payload checks. The ares replay used sealed machine objects
+and the extended host packet reader.
+
+The first boot had a complete USB record and blank OBS captures.
+The second cold boot on the same ROM supplied the checked-in
+screenshots. All three optical packets matched USB generations
+1, 1 and 2 from that second boot.
+
+USB wire SHA-256 `9d5985724c58db238d47d26362dc2b23a71fe8bdad7aae53e10b1fd5094426c0`.
+USB text SHA-256 `3cef12920040d764b4019dc76b04fd7fb50556b17b9043ea7c6fc9c2db576d86`.
+ares RAM packet SHA-256 `696da63b385e4ee59b9801d54ee42ecd6c757bc959afa798736d36e05f3527d1`.
+Mupen RAM packet SHA-256 `1d36424acb7cec29bd3b3cf801e030d7c68971057fc8c8cb01693f5c47c19408`.
+
 ## RSP operand visibility within wrapping IMEM rows
 
 Test 388 was built from revision `21e3085` with the pinned SDK.
