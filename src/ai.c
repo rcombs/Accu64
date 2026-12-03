@@ -23,12 +23,24 @@ static bool owns_vi_clock;
 
 static bool drain_ai(uint32_t timeout)
 {
+    /* A single BUSY=0 read can land between descriptor retirement and FIFO
+     * promotion. Do not disable AI there and strand a newly active buffer.
+     * One millisecond spans more than two stereo frames even at DACRATE
+     * 16382, the slowest rate used by these fixtures. This is cleanup time,
+     * outside every measured DAC window. */
+    __asm__ volatile("sync" ::: "memory");
     uint32_t start = TICKS_READ();
-    while (ai[AI_STATUS] & AI_BUSY) {
-        if ((uint32_t)(TICKS_READ() - start) >= timeout)
+    uint32_t idle_since = start;
+    for (;;) {
+        uint32_t status = ai[AI_STATUS];
+        uint32_t now = TICKS_READ();
+        if (status & (AI_BUSY | AI_FULL))
+            idle_since = now;
+        else if ((uint32_t)(now - idle_since) >= TICKS_FROM_MS(1))
+            return true;
+        if ((uint32_t)(now - start) >= timeout)
             return false;
     }
-    return true;
 }
 
 static void restore_ai(void)
