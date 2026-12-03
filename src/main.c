@@ -19,6 +19,12 @@
 #define PAGE_MS 3000
 #define TEXT_CHUNK_BYTES 2048
 #define COMPLETE_MAGIC 0x41433634
+#define SKIP_BATCH_CONFIG 0x10000u
+
+static const unsigned batch_skip_ids[] = {
+    0,
+#include "batch_config.inc"
+};
 
 static struct accu_row rows[MAX_TESTS];
 static unsigned row_count;
@@ -88,12 +94,25 @@ static bool quiesce_joybus(void)
     return true;
 }
 
-static void run_range(unsigned first, unsigned last)
+static bool batch_disabled(unsigned id)
+{
+    for (unsigned i = 1; i < sizeof(batch_skip_ids) / sizeof(*batch_skip_ids); ++i)
+        if (batch_skip_ids[i] == id)
+            return true;
+    return false;
+}
+
+static void run_range(unsigned first, unsigned last, bool batch)
 {
     bool si_prepared = false;
     bool available = true;
     for (unsigned i = first; i < last; ++i) {
-        bool raw_si = rows[i].test->id >= 500 && rows[i].test->id < 600;
+        unsigned id = rows[i].test->id;
+        if (batch && batch_disabled(id)) {
+            accu_skip(&rows[i].result, SKIP_BATCH_CONFIG);
+            continue;
+        }
+        bool raw_si = id >= 500 && id < 600;
         if (raw_si && !si_prepared) {
             si_prepared = true;
             if (pads_running)
@@ -111,7 +130,7 @@ static void run_range(unsigned first, unsigned last)
 
 static void run_all(void)
 {
-    run_range(0, row_count);
+    run_range(0, row_count, true);
     selected = 0;
     detail = false;
     rotating = true;
@@ -382,7 +401,7 @@ static void render(void)
 
 static void rerun(unsigned index)
 {
-    run_range(index, index + 1);
+    run_range(index, index + 1, false);
     generation++;
     publish();
 }
@@ -466,6 +485,9 @@ int main(void)
     register_tests(accu_rdp_tests);
     register_tests(accu_ai_tests);
     register_tests(accu_si_tests);
+    for (unsigned i = 1; i < sizeof(batch_skip_ids) / sizeof(*batch_skip_ids); ++i)
+        assertf(find_test(batch_skip_ids[i]) < row_count,
+                "Unknown ACCU64_SKIP_TESTS ID %u", batch_skip_ids[i]);
 
 
 
