@@ -1,5 +1,64 @@
 # Console qualification
 
+## Sequential wrapping DMA and DPC admission
+
+Test 390 was built from revision `ed5cc0f` with the pinned SDK.
+ROM SHA-256
+`678960d86f5a88b99f899e9be57a65fc56e721b6763c6a1fa287bfedaba4e717`.
+The NTSC N64 with Expansion Pak and EverDrive-64 X7 booted the
+volatile USB upload after 5.025 seconds powered off,
+with four neutral controllers. The 589-row batch and targeted
+`RUN 390` passed. The batch had 215 exact matches, 141 timings in
+range, 231 observations and one expected breakpoint. The known
+X7 display format difference at 139 was the sole exception.
+All three optical packets matched USB generations 1, 1 and 2.
+[Standalone schedule](rdp.md#sequential-wrapping-dmem-and-imem-reads-before-dpc-admission)
+
+The RSP latched DMEM words `3460fc00` and `3460ffff` after the
+first read. The immediate arms executed the resident gate with
+operand `08` at both spacings. The drained control executed the
+replacement with operand `18`. All final IMEM images contained
+the replacement instruction `34060018` at the gate. Both final
+banks matched their source views, including the shifted IMEM
+source. The START-only state left CURRENT and END at the prior
+range. The NOP prefix reached its own END before the FullSync
+extension. MI.SP and MI.DP were observed and acknowledged separately.
+
+The ranges below combine three repeats per arm in the batch and three
+in the targeted run. All values are CP0 Count. BUSY is relative to the
+CPU's release following the first drain. The other columns are relative
+to the original RSP launch. The ranges include guest polling overhead.
+
+| Gate schedule | Release to second BUSY sample | START offer | NOP prefix accepted | Raw MI.SP | Raw MI.DP |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Immediate, zero iterations | 82–278 | 124,063–129,187 | 247,899–257,181 | 248,084–257,402 | 248,120–257,644 |
+| Immediate, 2,048 iterations | 6,185–6,312 | 130,114–134,848 | 253,386–261,998 | 253,571–262,240 | 253,607–262,240 |
+| Drained, 2,048 iterations | 6,187–6,335 | 253,327–263,177 | 253,464–263,524 | 253,644–263,754 | 253,680–263,945 |
+
+On the same ROM, sealed ares v15 matched the three gate choices,
+the bounded DPC ranges and the final data. It still had DMA BUSY
+set at raw MI.SP in both immediate arms. The N64 had drained by
+that snapshot. In the zero-iteration arm, the ares START-to-prefix
+bracket was 103–723 Count, compared with 123,583–128,484 on N64
+(-128,381 to -122,860). The guest retains that timing
+difference in the trace. Ares used sealed machine objects and the
+extended host packet reader.
+
+Sealed Mupen v23 gave the replacement operand in all three arms
+and exposed no second BUSY sample. It completed both banks and
+the DPC sequence through the replacement range. The raw event
+brackets and gate outcomes come from this authored program. The
+parked Y79 trap and continue receipts use their own helper schedule.
+
+The independent N64 pilot used ROM SHA-256
+`203e4053038d451e0d6d84254271bd142e1e710c8cadd0bca5d1d94d07099530`.
+It reproduced the gate choices in the batch and targeted rerun.
+
+USB wire SHA-256 `5cdf28f01d9166394eebe4ad40b76b615510ffb6f9ff45b4994d777acf828101`.
+USB text SHA-256 `6e72fc21e552f8550afd4c48f7c81fbc7c21c7ec864679fc6bf5be63d798e3a5`.
+ares RAM packet SHA-256 `f7358e5bb221f46c504b628022697af85ce30c4845b3b3dae9eb454d9015c57f`.
+Mupen RAM packet SHA-256 `ce1f77f47e0e27e034674d44c4feaf356e47f57e25272fe159bbc52a741a79d5`.
+
 ## Successive RSP BREAKs and late DP during an IMEM DMA schedule
 
 Test 389 was built from revision `f83e5c6` with the pinned SDK.
