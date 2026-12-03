@@ -197,3 +197,33 @@ two VI edges to be 780,000–787,000 Count apart. Bits 6 and 7 of the
 test result score the outstanding and drained queue arms respectively.
 The original retrace-deadline arms continue to use their fresh-edge
 wait. [Raw report format](results.md#text)
+
+## Graphics RSP yield and RDP drain
+
+ID 381 runs a private graphics RSP task with three matched work segments
+at VI halfline 192. The same silent AI FIFO is queued at launch in every
+arm. The guest supplies zero, one or two SIG0 yield requests, which the RSP samples at segment
+boundaries. On each yield the RSP sets SIG1 and SIG2 and breaks. The CPU
+records and acknowledges MI.SP, runs a short audio RSP task, acknowledges
+its own MI.SP, and resumes graphics at the saved PC. The audio task uses
+a private instruction slot and a scratch register that graphics resets.
+
+The last segment submits the same eight-draw list in all arms and signals
+graphics completion with SIG2. A DMEM marker verifies that graphics
+completed all three segments. The CPU polls raw MI, brackets the service
+of each assertion around its acknowledgement, and checks SP status and
+the resumed PC. The test observes the final DPC_END with both range-valid
+latches cleared, recording DPC_CURRENT and DPC_STATUS then and at MI.DP.
+A separate poll brackets the first observation of terminal DPC_CURRENT.
+The test checks the terminal cursors and framebuffer witnesses. The signed
+DP-minus-final-SP brackets are reported for raw MI and CPU service.
+The test accepts a raw drain tail of +260,000 to +350,000 Count.
+Each audio release-to-SP bracket must fit 2,900–3,400 Count. A
+graphics release that runs *n* segments must complete within
+6,000 × *n* to 6,500 × *n* + 300 Count. The summary's low three
+bits identify failing arms in yield-count order.
+
+SIG0 requests and audio dispatch are supplied by the guest. Software
+service means a polling acknowledgement in this fixture. The graphics
+segments and list are original to Accu64.
+[Raw report format](results.md#text)

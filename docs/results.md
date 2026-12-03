@@ -290,6 +290,24 @@ and DPC_CURRENT at raw DP, decimal ACK Count, hexadecimal post-ACK
 MI_INTR and decimal software post Count. `RETRACEQUEUEVI` gives
 decimal ID, repeat, arm and the two raw VI Count brackets.
 
+ID 381 emits `GFXYIELD` with decimal ID, repeat, requested yield count
+and launch VI halfline. Hexadecimal AI_LEN at launch, final SP and DP
+is followed by decimal completed graphics segments and a hexadecimal
+failure bitmap. The decimal accepted-END bracket is followed by
+hexadecimal DPC_END, DPC_CURRENT, DPC_STATUS and raw MI_INTR. The
+last decimal bracket gives the first observation of terminal DPC_CURRENT.
+
+`GFXYIELDEDGE` gives decimal ID, repeat, requested yield count and
+event index. SP events alternate between graphics and audio until
+final graphics at index twice the requested yield count. DP uses
+index 5. Decimal Count brackets give SP release and raw MI assertion
+relative to launch. The release bracket is zero for DP. Hexadecimal
+MI_INTR, SP_STATUS, SP PC, DPC_END, DPC_CURRENT and DPC_STATUS follow,
+then the decimal CPU acknowledgement bracket and hexadecimal
+post-ACK MI_INTR. `GFXYIELDTAIL` pairs the signed decimal lower and
+upper raw DP-minus-final-SP bounds with the same bounds for
+CPU acknowledgement.
+
 ID 1020 emits `OVERLAP` with decimal ID and connected-controller
 bitmask, then hexadecimal SP first source/end, second source/end,
 launch PC and terminal BREAK PC. Each `OVERLAPROW` starts with
