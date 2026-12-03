@@ -10,6 +10,7 @@
 #include "rsp_irq.h"
 #include "rsp_progress.h"
 #include "si_visibility.h"
+#include "vr4300_reuse.h"
 
 #include <assert.h>
 #include <inttypes.h>
@@ -133,7 +134,7 @@ static void run_range(unsigned first, unsigned last, bool batch)
             continue;
         }
         bool quiet_bus = (id >= DCACHE_INDEX_FIRST && id < DCACHE_INDEX_FIRST + DCACHE_INDEX_ARMS) ||
-                         (id >= 500 && id < 600) || (id >= 800 && id < 1000);
+                         (id >= 500 && id < 600) || (id >= 800 && id < 1000) || (id >= REUSE_FIRST && id <= REUSE_LAST);
         if (quiet_bus && !si_prepared) {
             si_prepared = true;
             if (pads_running)
@@ -355,6 +356,7 @@ static void publish(void)
             }
         }
         accu_rdp_vi_emit(id, &chunk, text_line);
+        accu_reuse_emit(id, &chunk, text_line);
         const struct rsp_irq_trace *irq = accu_rsp_irq_trace(id);
         if (irq) {
             text_line(&chunk, "ACCU64/1 SPIRQ %u %" PRIu32 " %" PRIu32 "\n",
@@ -761,6 +763,7 @@ int main(void)
     register_tests(accu_dcache_index_tests);
     register_tests(accu_cop1_tests);
     register_tests(accu_refill_tests);
+    register_tests(accu_reuse_tests);
     register_tests(accu_rsp_tests);
     register_tests(accu_rdp_tests);
     register_tests(accu_rdp_vi_tests);

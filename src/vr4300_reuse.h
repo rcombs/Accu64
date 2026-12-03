@@ -1,0 +1,17 @@
+#ifndef ACCU64_VR4300_REUSE_H
+#define ACCU64_VR4300_REUSE_H
+
+#define REUSE_ITERATIONS 4096
+
+#ifndef __ASSEMBLER__
+#include "accu64.h"
+
+enum { REUSE_FIRST = 1010, REUSE_LAST = 1017 };
+
+struct text_chunk;
+typedef void (*reuse_text_line)(struct text_chunk *, const char *, ...);
+void accu_reuse_emit(unsigned id, struct text_chunk *, reuse_text_line);
+extern const struct accu_test accu_reuse_tests[];
+#endif
+
+#endif
