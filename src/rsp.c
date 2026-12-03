@@ -29,7 +29,8 @@ enum {
     PROGRAM_WORDS = 16,
     DATA_WORDS = 17,
     REGISTER_COUNT = 7,
-    WITNESS_WORDS = 4 + 5 * RSP_ACTIVE_SAMPLES,
+    WITNESS_HEADER = 8,
+    WITNESS_WORDS = WITNESS_HEADER + 5 * RSP_ACTIVE_SAMPLES,
     WAIT_POLLS = 65536,
 };
 
@@ -1030,30 +1031,9 @@ const struct rsp_active_trace *accu_rsp_active_trace(unsigned id)
 }
 
 #define ACTIVE_MFC0(rt, rd) (0x40000000u | (rt) << 16 | (rd) << 11)
+#define ACTIVE_MTC0(rt, rd) (0x40800000u | (rt) << 16 | (rd) << 11)
+#define ACTIVE_ORI(rt, rs, value) (0x34000000u | (rs) << 21 | (rt) << 16 | (value))
 #define ACTIVE_SW(rt, base, offset) (0xac000000u | (base) << 21 | (rt) << 16 | (offset))
-
-static const uint32_t active_program[] = {
-    0x34100010u,                         /* ORI r16, r0, 16 (first sample). */
-    0x34110000u | RSP_ACTIVE_SAMPLES,   /* ORI r17, r0, sample count. */
-    ACTIVE_MFC0(5, DMA_BUSY), ACTIVE_MFC0(8, DRAM_ADDR), ACTIVE_MFC0(12, MEM_ADDR),
-    ACTIVE_MFC0(9, DRAM_ADDR), ACTIVE_MFC0(10, DMA_BUSY),
-    ACTIVE_SW(5, 16, 0), ACTIVE_SW(8, 16, 4), ACTIVE_SW(12, 16, 8),
-    ACTIVE_SW(9, 16, 12), ACTIVE_SW(10, 16, 16),
-    0x26100014u, 0x2631ffffu,            /* Advance sample pointer and count. */
-    0x1620fff3u, 0,                    /* BNEZ r17, first MFC0 in the bracket. */
-    ACTIVE_MFC0(5, DMA_BUSY), 0,
-    0x14a0fffdu, 0,                    /* Wait for drain; CPU owns timeout. */
-    ACTIVE_MFC0(12, MEM_ADDR), ACTIVE_MFC0(8, DRAM_ADDR),
-    ACTIVE_SW(12, 0, 0), ACTIVE_SW(8, 0, 4),
-    0x34080000u | ACTIVE_DONE, ACTIVE_SW(8, 0, 8), 13,
-};
-
-#undef ACTIVE_MFC0
-#undef ACTIVE_SW
-
-_Static_assert(ACTIVE_CODE + sizeof active_program <= (ACTIVE_LOCAL & 0xfffu) - 4 &&
-               ((ACTIVE_LOCAL + ACTIVE_LONG_BYTES) & 0xfffu) + 4 <= ACTIVE_CODE,
-               "DMA and guards must stay clear of the running IMEM region");
 _Static_assert(WITNESS_WORDS * 4 <= SAVED_REGISTER_OFFSET, "Witness must preserve saved registers");
 
 static uint32_t active_local(unsigned progress)
@@ -1082,6 +1062,28 @@ static void active_imem(struct accu_result *result, unsigned arm)
     volatile uint32_t *const ram = scratch_uncached(bus);
     unsigned first = (ACTIVE_LOCAL & 0xfffu) / 4;
     unsigned right = (active_local(length) & 0xfffu) / 4;
+    const uint32_t active_program[] = {
+        ACTIVE_ORI(8, 0, ACTIVE_LOCAL), ACTIVE_MTC0(8, MEM_ADDR),
+        0x3c090000u | (bus >> 16), ACTIVE_ORI(9, 9, bus & 0xffffu), ACTIVE_MTC0(9, DRAM_ADDR),
+        ACTIVE_MFC0(12, MEM_ADDR), ACTIVE_MFC0(8, DRAM_ADDR), ACTIVE_MFC0(5, DMA_BUSY),
+        ACTIVE_SW(12, 0, 0), ACTIVE_SW(8, 0, 4), ACTIVE_SW(5, 0, 8),
+        ACTIVE_ORI(16, 0, WITNESS_HEADER * 4), ACTIVE_ORI(17, 0, RSP_ACTIVE_SAMPLES),
+        ACTIVE_ORI(9, 0, length - 1), ACTIVE_MTC0(9, READ_LEN),
+        ACTIVE_MFC0(5, DMA_BUSY), ACTIVE_MFC0(8, DRAM_ADDR), ACTIVE_MFC0(12, MEM_ADDR),
+        ACTIVE_MFC0(9, DRAM_ADDR), ACTIVE_MFC0(10, DMA_BUSY),
+        ACTIVE_SW(5, 16, 0), ACTIVE_SW(8, 16, 4), ACTIVE_SW(12, 16, 8),
+        ACTIVE_SW(9, 16, 12), ACTIVE_SW(10, 16, 16),
+        0x26100014u, 0x2631ffffu,       /* Advance sample pointer and count. */
+        0x1620fff3u, 0,               /* BNEZ r17, first MFC0 in the bracket. */
+        ACTIVE_MFC0(5, DMA_BUSY), 0,
+        0x14a0fffdu, 0,               /* Wait for drain; CPU owns timeout. */
+        ACTIVE_MFC0(12, MEM_ADDR), ACTIVE_MFC0(8, DRAM_ADDR), ACTIVE_MFC0(5, DMA_BUSY),
+        ACTIVE_SW(12, 0, 12), ACTIVE_SW(8, 0, 16), ACTIVE_SW(5, 0, 20),
+        ACTIVE_ORI(8, 0, ACTIVE_DONE), ACTIVE_SW(8, 0, 24), 13,
+    };
+    _Static_assert(ACTIVE_CODE + sizeof active_program <= (ACTIVE_LOCAL & 0xfffu) - 4 &&
+                   ((ACTIVE_LOCAL + ACTIVE_LONG_BYTES) & 0xfffu) + 4 <= ACTIVE_CODE,
+                   "DMA and guards must stay clear of the running IMEM region");
 
     save_dma_addresses();
     save_data(sp_dmem + 0x920 / 4, 2);
@@ -1126,17 +1128,12 @@ static void active_imem(struct accu_result *result, unsigned arm)
     restore.vi_control = *vi_control;
     restore.have_vi_control = true;
     *vi_control = 0;
-    sp_registers[MEM_ADDR] = ACTIVE_LOCAL;
-    sp_registers[DRAM_ADDR] = bus;
     *sp_pc = ACTIVE_CODE;
     sync_access();
-    sp_registers[STATUS] = SP_RELEASE | SP_CLEAR_BROKE | SP_ACK_IRQ | SP_CLEAR_STEP | SP_CLEAR_BREAK_IRQ;
-    sync_access();
-    sp_registers[READ_LEN] = length - 1; /* CPU launches while the RSP samples. */
-    sync_access();
     uint32_t start = progress_count();
+    sp_registers[STATUS] = SP_RELEASE | SP_CLEAR_BROKE | SP_ACK_IRQ | SP_CLEAR_STEP | SP_CLEAR_BREAK_IRQ;
     for (unsigned i = 0; i < WAIT_POLLS && progress_count() - start < 16000; ++i) {}
-    if (!wait_for_break() || !wait_for_dma() || sp_dmem[2] != ACTIVE_DONE) {
+    if (!wait_for_break() || !wait_for_dma() || sp_dmem[6] != ACTIVE_DONE) {
         accu_exact(result, 4, 0);
         return;
     }
@@ -1144,9 +1141,9 @@ static void active_imem(struct accu_result *result, unsigned arm)
     trace->source = bus;
     trace->length = length;
     trace->busy = trace->qualifying = trace->matching = 0;
-    uint32_t failed = 0;
+    uint32_t failed = (uint32_t)(sp_dmem[2] != 0 || sp_dmem[5] != 0) << 3;
     for (unsigned i = 0; i < RSP_ACTIVE_SAMPLES; ++i) {
-        volatile const uint32_t *sample = sp_dmem + 4 + 5 * i;
+        volatile const uint32_t *sample = sp_dmem + WITNESS_HEADER + 5 * i;
         struct rsp_active_sample s = {sample[0], sample[1], sample[2], sample[3], sample[4]};
         trace->samples[i] = s;
         failed |= (uint32_t)(s.busy_before > 1 || s.busy_after > 1) << 3;
@@ -1163,8 +1160,8 @@ static void active_imem(struct accu_result *result, unsigned arm)
     active_ready[arm] = true;
     failed |= (uint32_t)(trace->matching != trace->qualifying) << 4;
     uint32_t terminal_mem = active_local(length), terminal_dram = bus + length;
-    failed |= (uint32_t)(sp_registers[MEM_ADDR] != terminal_mem || sp_dmem[0] != terminal_mem ||
-                         sp_registers[DRAM_ADDR] != terminal_dram || sp_dmem[1] != terminal_dram) << 5;
+    failed |= (uint32_t)(sp_registers[MEM_ADDR] != terminal_mem || sp_dmem[3] != terminal_mem ||
+                         sp_registers[DRAM_ADDR] != terminal_dram || sp_dmem[4] != terminal_dram) << 5;
     failed |= (uint32_t)(sp_registers[READ_LEN] != 0xff8u ||
                          (*sp_pc & 0xffcu) != ACTIVE_CODE + sizeof active_program || (*mi_irq & 1u)) << 6;
     for (unsigned i = 0; i < length / 4; ++i)
@@ -1177,6 +1174,11 @@ static void active_imem(struct accu_result *result, unsigned arm)
     else
         accu_observe(result, (trace->busy << 16) | (trace->qualifying << 8) | trace->matching);
 }
+
+#undef ACTIVE_MFC0
+#undef ACTIVE_MTC0
+#undef ACTIVE_ORI
+#undef ACTIVE_SW
 
 static void active_imem_short(struct accu_result *result) { active_imem(result, 0); }
 static void active_imem_long(struct accu_result *result) { active_imem(result, 1); }
