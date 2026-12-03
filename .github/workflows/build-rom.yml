@@ -18,6 +18,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Install optical test dependencies
+        run: |
+          python3 -m venv "$RUNNER_TEMP/host-tests"
+          "$RUNNER_TEMP/host-tests/bin/python" -m pip install -r tools/requirements-decode.txt
+          echo "$RUNNER_TEMP/host-tests/bin" >> "$GITHUB_PATH"
+
       - name: Run host tests
         run: make host-test
 
@@ -50,7 +56,10 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: accu64-rom
-          path: accu64.z64
+          path: |
+            accu64.z64
+            LICENSES/Apache-2.0.txt
+            LICENSES/ZXing-NOTICE.txt
           if-no-files-found: error
           retention-days: 90
 
