@@ -1,6 +1,7 @@
 #include "rdp_test.h"
 #include "dmem_bandwidth.h"
 #include "rdp_vi.h"
+#include "device_overlap.h"
 
 #include <inttypes.h>
 #include <libdragon.h>
@@ -45,6 +46,22 @@ static uint32_t frame_commands[PRIOR_WORDS + 2 * BUILD_COMMANDS + 6] __attribute
 static struct retrace_run frames[RETRACE_REPEATS][RETRACE_MODES][2];
 static unsigned frame_count;
 static uint32_t saved_vi_mask;
+
+enum { YIELD_REPEATS = 3, YIELD_ARMS = 3, YIELD_EVENTS = 5, MI_SP = 1, YIELD_PHASE = 192 };
+struct yield_edge {
+    struct rdp_vi_bracket tick;
+    uint32_t mi, status, pc, end, current, dpc, service_lo, ack, after_ack;
+};
+struct yield_run {
+    uint32_t beam, ai_launch, ai_final, ai_dp, segments, failed;
+    struct rdp_vi_bracket release[YIELD_EVENTS], accepted, current;
+    struct rdp_vi_snapshot acceptance;
+    struct yield_edge sp[YIELD_EVENTS], dp;
+};
+static struct yield_run yields[YIELD_REPEATS][YIELD_ARMS];
+static unsigned yield_count;
+static uint32_t yield_end;
+static bool yield_ai_owned;
 
 static const unsigned offer_words[RDP_VI_OFFERS] = {20, 32, 44, PACED_COMMAND_WORDS};
 static uint32_t paced_commands[PACED_COMMAND_WORDS] __attribute__((aligned(16)));
@@ -321,9 +338,14 @@ static void paced_192(struct accu_result *r) { paced_case(r, 0); }
 static void paced_416(struct accu_result *r) { paced_case(r, 1); }
 
 static void emit_retrace(struct text_chunk *, rdp_vi_text_line);
+static void emit_yield(struct text_chunk *, rdp_vi_text_line);
 
 void accu_rdp_vi_emit(unsigned id, struct text_chunk *chunk, rdp_vi_text_line emit)
 {
+    if (id == RDP_VI_YIELD) {
+        emit_yield(chunk, emit);
+        return;
+    }
     if (id == RDP_VI_RETRACE) {
         emit_retrace(chunk, emit);
         return;
@@ -834,9 +856,243 @@ __attribute__((cold)) static void emit_retrace(struct text_chunk *chunk, rdp_vi_
     }
 }
 
+enum { YIELD_RENDER_MIN = 260000, YIELD_RENDER_MAX = 350000 };
+
+struct yield_poll {
+    struct yield_run *out;
+    uint32_t start, last_dp_clear, last_end_clear, last_current_short;
+};
+
+static void yield_snapshot(struct yield_edge *e, uint32_t mi)
+{
+    e->mi = mi;
+    e->status = *sp_status;
+    e->pc = *(volatile uint32_t *)0xa4080000;
+    e->end = dpc[DPC_END];
+    e->current = dpc[DPC_CURRENT];
+    e->dpc = dpc[DPC_STATUS];
+}
+
+static bool wait_yield(struct yield_poll *p, struct yield_edge *sp, uint32_t release_lo)
+{
+    struct yield_run *r = p->out;
+    uint32_t last_sp_clear = release_lo;
+    for (;;) {
+        const uint32_t lo = TICKS_READ() - p->start;
+        const uint32_t mi = *mi_interrupt;
+        const uint32_t hi = TICKS_READ() - p->start;
+        if (!r->accepted.hi) {
+            if (dpc[DPC_END] == yield_end && !(dpc[DPC_STATUS] & (START_VALID | END_VALID))) {
+                r->accepted = (struct rdp_vi_bracket){p->last_end_clear, TICKS_READ() - p->start};
+                r->acceptance = paced_snapshot();
+            } else {
+                p->last_end_clear = hi;
+            }
+        }
+        if (!r->current.hi) {
+            const uint32_t before_cursor = TICKS_READ() - p->start;
+            if (dpc[DPC_CURRENT] == yield_end)
+                r->current = (struct rdp_vi_bracket){p->last_current_short, TICKS_READ() - p->start};
+            else
+                p->last_current_short = before_cursor;
+        }
+        if (!(mi & MI_DP)) {
+            p->last_dp_clear = lo;
+        } else if (!r->dp.tick.hi) {
+            r->dp.tick = (struct rdp_vi_bracket){p->last_dp_clear, hi};
+            yield_snapshot(&r->dp, mi);
+            r->ai_dp = paced_ai[2];
+            r->dp.service_lo = TICKS_READ() - p->start;
+            *mi_mode = 0x800;
+            dma_barrier();
+            r->dp.ack = TICKS_READ() - p->start;
+            r->dp.after_ack = *mi_interrupt;
+            paced_inflight = false;
+        }
+        if (sp && (mi & MI_SP)) {
+            sp->tick = (struct rdp_vi_bracket){last_sp_clear, hi};
+            yield_snapshot(sp, mi);
+            sp->service_lo = TICKS_READ() - p->start;
+            *sp_status = 8;
+            dma_barrier();
+            sp->ack = TICKS_READ() - p->start;
+            sp->after_ack = *mi_interrupt;
+            return true;
+        }
+        if (!sp && r->dp.tick.hi)
+            return true;
+        last_sp_clear = lo;
+        if (lo >= TICKS_FROM_MS(30))
+            return false;
+    }
+}
+
+static bool yield_trial(struct yield_run *r, unsigned count, uint32_t start_bus)
+{
+    accu_dmem_bw_dp_reset();
+    /* Give the END observer a distinct idle cursor in every repeat. */
+    dpc[DPC_START] = start_bus;
+    dma_barrier();
+    dpc[DPC_END] = start_bus;
+    dma_barrier();
+    if (!paced_wait_line(YIELD_PHASE - 2) || !paced_wait_line(YIELD_PHASE) ||
+        dpc[DPC_END] != start_bus || (dpc[DPC_STATUS] & DPC_BUSY)) {
+        r->failed = 1;
+        return false;
+    }
+    accu_overlap_ai_start(true);
+    struct yield_poll poll = {.out = r, .start = TICKS_READ()};
+    r->beam = paced_vi[4];
+    r->ai_launch = paced_ai[2];
+    paced_inflight = true;
+    for (unsigned i = 0; i <= 2 * count; ++i) {
+        const bool audio = i & 1, final = i == 2 * count;
+        r->release[i].lo = TICKS_READ() - poll.start;
+        const unsigned entry = audio ? RSP_AUDIO_ENTRY : i ? RSP_GFX_RESUME : RSP_GFX_ENTRY;
+        accu_rsp_yield_start(entry, !audio && !final);
+        r->release[i].hi = TICKS_READ() - poll.start;
+        struct yield_edge *e = &r->sp[i];
+        if (!wait_yield(&poll, e, r->release[i].lo)) {
+            r->failed |= 2;
+            return false;
+        }
+        const unsigned status = audio ? 0x43 : final ? 0x243 : 0x3c3;
+        const unsigned next_pc = audio ? RSP_AUDIO_HALT : final ? RSP_GFX_HALT : RSP_GFX_RESUME;
+        if ((e->status & 0x3cf) != status || e->pc != next_pc ||
+            (!final && e->end != start_bus) || (e->after_ack & MI_SP))
+            r->failed |= 4;
+        const unsigned segments = final ? RSP_GFX_SEGMENTS - count : 1;
+        const int32_t earliest = (int32_t)(e->tick.lo - r->release[i].hi);
+        const int32_t latest = (int32_t)(e->tick.hi - r->release[i].lo);
+        if (earliest < (audio ? 2900 : 6000 * (int)segments) ||
+            latest > (audio ? 3400 : 6500 * (int)segments + 300))
+            r->failed |= 128;
+    }
+    r->ai_final = paced_ai[2];
+    r->segments = accu_rsp_yield_segments();
+    if (!wait_yield(&poll, NULL, 0)) {
+        r->failed |= 8;
+        return false;
+    }
+    const struct yield_edge *final = &r->sp[2 * count];
+    if ((r->beam & 0x3feu) != YIELD_PHASE || !r->ai_launch || !r->ai_final ||
+        r->segments != RSP_GFX_SEGMENTS)
+        r->failed |= 16;
+    if (!r->accepted.hi || r->accepted.lo < r->release[2 * count].lo ||
+        r->accepted.hi >= r->dp.tick.lo || final->tick.hi >= r->dp.tick.lo ||
+        !r->current.hi || r->current.lo < r->release[2 * count].lo ||
+        r->dp.end != yield_end || r->dp.current != yield_end || (r->dp.dpc & DPC_BUSY) ||
+        (r->dp.after_ack & MI_DP) || !accu_dmem_bw_dp_payload())
+        r->failed |= 32;
+    if (!accu_overlap_ai_drain())
+        r->failed |= 64;
+    if ((int32_t)(r->dp.tick.lo - final->tick.hi) < YIELD_RENDER_MIN ||
+        (int32_t)(r->dp.tick.hi - final->tick.lo) > YIELD_RENDER_MAX)
+        r->failed |= 256;
+    return !r->failed;
+}
+
+static void restore_yield(void)
+{
+    accu_overlap_sp_restore();
+    if (yield_ai_owned)
+        accu_overlap_ai_restore();
+    restore_paced();
+}
+
+__attribute__((cold)) static void yield_case(struct accu_result *result)
+{
+    static const uint32_t mode[14] = {
+        PACED_VI_CONTROL, 0, PACED_WIDTH, 1023, 0, 0x03e52239, 0x20d, 0xc15,
+        0x0c150c15, 0, 0x002501ff, 0x000e0204, 0x200, 0x400,
+    };
+    yield_count = 0;
+    yield_ai_owned = false;
+    memset(yields, 0, sizeof yields);
+    if (paced_ai[2] || (paced_ai[3] & 0xc0000000u)) {
+        accu_skip(result, 1);
+        return;
+    }
+    if (!accu_rdp_claim(result))
+        return;
+    if (!accu_overlap_sp_claim(result)) {
+        accu_rdp_restore();
+        return;
+    }
+    for (unsigned i = 0; i < 14; ++i)
+        paced_saved_vi[i] = paced_vi[i];
+    __asm__ volatile("mfc0 %0,$12" : "=r"(paced_saved_sr));
+    paced_inflight = false;
+    accu_on_cleanup(restore_yield);
+    if (!accu_overlap_ai_claim(result))
+        return;
+    yield_ai_owned = true;
+    accu_on_cleanup(restore_yield);
+    __asm__ volatile("mtc0 %0,$12; nop; nop; nop" :: "r"(paced_saved_sr & ~1u) : "memory");
+    paced_vi[0] = 0;
+    setup_paced_list();
+    const uint32_t base = (uintptr_t)paced_commands & 0x1fffffffu;
+    yield_end = base + sizeof paced_commands;
+    if (!accu_rsp_yield_prepare(base, yield_end)) {
+        accu_exact(result, 1, 0);
+        return;
+    }
+    for (unsigned i = 2; i < 14; ++i)
+        if (i != 4)
+            paced_vi[i] = mode[i];
+    paced_vi[1] = (uintptr_t)paced_scanout & 0x1fffffffu;
+    paced_vi[0] = mode[0];
+    dma_barrier();
+
+    uint32_t failed = 0;
+    for (unsigned rep = 0; rep < YIELD_REPEATS; ++rep) {
+        yield_count = rep + 1;
+        for (unsigned i = 0; i < YIELD_ARMS; ++i) {
+            unsigned arm = (i + rep) % YIELD_ARMS;
+            if (!yield_trial(&yields[rep][arm], arm, base)) {
+                failed |= 1u << arm;
+                if (paced_inflight || !yields[rep][arm].dp.tick.hi)
+                    goto done;
+            }
+        }
+    }
+done:
+    accu_exact(result, failed, 0);
+}
+
+__attribute__((cold)) static void emit_yield(struct text_chunk *chunk, rdp_vi_text_line emit)
+{
+    for (unsigned n = 0; n < yield_count; ++n)
+        for (unsigned arm = 0; arm < YIELD_ARMS; ++arm) {
+            const struct yield_run *r = &yields[n][arm];
+            if (!r->beam && !r->failed)
+                continue;
+            emit(chunk, "ACCU64/1 GFXYIELD %u %u %u %u %03x %03x %03x %u %x %u %u %06x %06x %03x %02x %u %u\n",
+                 RDP_VI_YIELD,n,arm,r->beam,r->ai_launch,r->ai_final,r->ai_dp,r->segments,r->failed,
+                 r->accepted.lo,r->accepted.hi,r->acceptance.end,r->acceptance.current,
+                 r->acceptance.status,r->acceptance.mi,r->current.lo,r->current.hi);
+            const struct yield_edge *final = &r->sp[2 * arm], *dp = &r->dp;
+            if (final->tick.hi && dp->tick.hi)
+                emit(chunk, "ACCU64/1 GFXYIELDTAIL %u %u %u %d %d %d %d\n",
+                     RDP_VI_YIELD, n, arm, (int32_t)(dp->tick.lo - final->tick.hi),
+                     (int32_t)(dp->tick.hi - final->tick.lo), (int32_t)(dp->service_lo - final->ack),
+                     (int32_t)(dp->ack - final->service_lo));
+            for (unsigned i = 0; i < YIELD_EVENTS + 1; ++i) {
+                const struct yield_edge *e = i < YIELD_EVENTS ? &r->sp[i] : &r->dp;
+                if (!e->tick.hi)
+                    continue;
+                const struct rdp_vi_bracket release = i < YIELD_EVENTS ? r->release[i] : (struct rdp_vi_bracket){0};
+                emit(chunk, "ACCU64/1 GFXYIELDEDGE %u %u %u %u %u %u %u %u %02x %03x %03x %06x %06x %03x %u %u %02x\n",
+                     RDP_VI_YIELD,n,arm,i,release.lo,release.hi,e->tick.lo,e->tick.hi,e->mi,
+                     e->status,e->pc,e->end,e->current,e->dpc,e->service_lo,e->ack,e->after_ack);
+            }
+        }
+}
+
 const struct accu_test accu_rdp_vi_tests[] = {
     {RDP_VI_FIRST, "rdp.vi-paced-fullsync.192", paced_192},
     {RDP_VI_SECOND, "rdp.vi-paced-fullsync.416", paced_416},
     {RDP_VI_RETRACE, "rdp.vi-second-retrace-deadline", retrace_case},
+    {RDP_VI_YIELD, "rdp.rsp-graphics-yield-drain", yield_case},
     {0},
 };

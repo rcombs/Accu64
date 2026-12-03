@@ -2199,6 +2199,58 @@ void accu_overlap_sp_restore(void)
     restore_rsp();
 }
 
+__attribute__((cold)) bool accu_rsp_yield_prepare(uint32_t start, uint32_t end)
+{
+    enum { GRAPHICS_WORDS = 28 };
+    const unsigned regs[] = {4, 6, 7, 8, 9, 10};
+    const uint32_t graphics[GRAPHICS_WORDS] = {
+        ACTIVE_ORI(4, 0, RSP_GFX_SEGMENTS), ACTIVE_ORI(6, 0, 0),
+        ACTIVE_ORI(7, 0, 2048), 0x24e7ffff, 0x14e0fffe, 0,
+        0x2484ffff, 0x10800009, 0x24c60001, /* Final segment branches to submission. */
+        ACTIVE_MFC0(8, STATUS), 0x31080080, 0x1100fff6, /* Live CPU yield request. */
+        ACTIVE_ORI(8, 0, SP_WSTATUS_SET_SIG1 | SP_WSTATUS_SET_SIG2),
+        ACTIVE_MTC0(8, STATUS), 13, /* BREAK, then resume at the segment backedge. */
+        0x1000fff2, 0,
+        0x3c090000u | start >> 16, ACTIVE_ORI(9, 9, start & 0xffff), ACTIVE_MTC0(9, 8),
+        0x3c0a0000u | end >> 16, ACTIVE_ORI(10, 10, end & 0xffff), ACTIVE_MTC0(10, 9),
+        ACTIVE_SW(6, 0, OBSERVATION_OFFSET),
+        ACTIVE_ORI(8, 0, SP_WSTATUS_SET_SIG2), ACTIVE_MTC0(8, STATUS), 13, 0,
+    };
+    /* Audio uses only r7. The resumed graphics segment resets it. */
+    const uint32_t audio[] = {ACTIVE_ORI(7, 0, 1024), 0x24e7ffff, 0x14e0fffe, 0, 13, 0};
+    static const uint32_t clear[] = {SP_WSTATUS_CLEAR_SIG0, SP_WSTATUS_CLEAR_SIG1, SP_WSTATUS_CLEAR_SIG2};
+    _Static_assert((int)RSP_GFX_ENTRY == PROGRAM_OFFSET && (int)GRAPHICS_WORDS <= PROGRAM_WORDS,
+                   "Use the saved graphics program slot");
+    if (!save_registers(regs, sizeof regs / sizeof *regs, GRAPHICS_WORDS))
+        return false;
+    save_data(sp_dmem + OBSERVATION_OFFSET / 4, 1);
+    save_data(sp_imem + RSP_AUDIO_ENTRY / 4, sizeof audio / sizeof *audio);
+    for (unsigned i = 0; i < 3; ++i)
+        restore.restore_signals |= clear[i] << !!(restore.state.status & (SP_STATUS_SIG0 << i));
+    write_program(graphics, GRAPHICS_WORDS);
+    for (unsigned i = 0; i < sizeof audio / sizeof *audio; ++i)
+        sp_imem[RSP_AUDIO_ENTRY / 4 + i] = audio[i];
+    sync_access();
+    return true;
+}
+
+void accu_rsp_yield_start(unsigned pc, bool request)
+{
+    if (pc == RSP_GFX_ENTRY)
+        sp_dmem[OBSERVATION_OFFSET / 4] = 0;
+    *sp_pc = pc;
+    sync_access();
+    sp_registers[STATUS] = SP_RELEASE | SP_CLEAR_BROKE | SP_CLEAR_STEP | SP_SET_BREAK_IRQ |
+                           SP_ACK_IRQ | SP_WSTATUS_CLEAR_SIG1 | SP_WSTATUS_CLEAR_SIG2 |
+                           (request ? SP_WSTATUS_SET_SIG0 : SP_WSTATUS_CLEAR_SIG0);
+    sync_access();
+}
+
+uint32_t accu_rsp_yield_segments(void)
+{
+    return sp_dmem[OBSERVATION_OFFSET / 4];
+}
+
 /* Use the same source, row geometry and payload as progressive read 277. */
 bool accu_dmem_bw_prepare(struct dmem_bw_geometry *g)
 {
