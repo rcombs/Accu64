@@ -239,18 +239,40 @@ separately with its own transfer. [Console qualification](qualification.md)
 ### D-cache Hit Writeback tag
 
 ID 289 repeats the cached-store arm and samples TagLo with Index Load
-Tag D (`CACHE 0x05`) after each DMA. The first backing word and DMA
-payload must both be old before Hit Writeback D (`CACHE 0x19`) and new
-afterward. Both tags must report the test line's physical page and
-state bits `0xc0`. USB reports the backing words and the DMA payload
-independently of the tags. Failure bits 14 and 15 identify a different
-tag before or after writeback, respectively.
+Tag D (`CACHE 0x05`) immediately after the initial fill and after each
+DMA. The first backing word and DMA payload must both be old before
+Hit Writeback D (`CACHE 0x19`) and new afterward. All three tags must
+report the test line's physical page and state bits `0xc0`. Failure
+bits 14, 15, and 16 identify a different tag before writeback, after
+writeback, or after the initial fill, respectively.
+
+IDs 290 and 291 score the writeback behavior on eviction. Both perform
+an uncached store of `0x821b92f0`, verify that the cached line still
+contains `0x71946a1d`, then load a different 16-byte line at the same
+D-cache index, 8 KiB away. The loaded replacement word must be
+`0x8fb65543`.
+
+| ID | Sequence | DMA before the external store | Original backing after replacement |
+| --- | --- | --- | --- |
+| 290 | Cached store, then Hit Writeback D | `0x71946a1d` | External word `0x821b92f0` |
+| 291 | Cached store without Hit Writeback D | `0x719435b2` | Evicted cached word `0x71946a1d` |
+
+Bits 17–20 check the external backing word, cached word, replacement
+word, and backing word after eviction, respectively. The trace reports
+each of these values. [Raw report format](results.md#text)
 
 The standalone N64 packet returned `0x000210c0` after the backing word
 and DMA payload had both changed from `0x400c400c` to `0x400c0000`.
 The provisional Mupen cache model returned `0x00021080` for the same
 tag check. The standalone hardware packet SHA-256 was
 `b2fced20235f249e81064cfcf0ed9329177b12af9910f4ec1f9a8de3c40ac96e`.
+The standalone holdout repeated those results. Its fresh-fill and
+post-writeback tags both read `0x000210c0`, and the same-index
+replacement preserved the external store of `0x821b92f0`. Its ROM
+SHA-256 was
+`e45ac63156a06eb9e93329aa74cb55a14325d888e554946e44ddf1c78eeb1eda`
+and its raw packet SHA-256 was
+`f4e84cbff9c2972ae741e8e51bb487a090c21238b09541086030e50a7e07fa6c`.
 [Console qualification](qualification.md)
 
 ## RSP-side MEM_ADDR during IMEM DMA

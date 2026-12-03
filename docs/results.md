@@ -89,6 +89,11 @@ phases surround the selected writeback. The `refill` phase gives
 the KSEG0 word after the test invalidates and reloads the line.
 For ID 289, the `tag` phase gives the two hexadecimal TagLo readings in
 before/after order. Each reading follows the DMA for its phase.
+The `fresh-tag` phase gives TagLo after the initial fill, before the
+cached store. For IDs 290 and 291, the `conflict` phase gives the
+uncached backing word after the external store, the cached word after
+that store, the replacement word, and the backing word after the
+same-index replacement, in hexadecimal and in that order.
 
 The active IMEM cursor tests emit an `SPACT` line with the decimal test
 ID, discriminator (`matched`, `mismatch`, or `unobserved`), hexadecimal
