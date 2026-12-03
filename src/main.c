@@ -252,6 +252,8 @@ static void publish(void)
                       visibility->refilled[0], visibility->refilled[1]);
             text_line(&chunk, "ACCU64/1 SIVISWRITE %u %" PRIu32 " %08" PRIx32 " %08" PRIx32 "\n",
                       id, visibility->write_cursor, visibility->write_status, visibility->write_mi);
+            text_line(&chunk, "ACCU64/1 SIVISIRQ %u %08" PRIx32 " %08" PRIx32 "\n",
+                      id, visibility->irq_status, visibility->irq_mi);
         }
         volatile const struct rsp_cache_trace *cache = accu_rsp_cache_trace(id);
         if (cache) {

@@ -653,6 +653,10 @@ static bool measure_visibility(volatile struct si_visibility_trace *trace,
     trace->seen = seen;
     if (!wait_idle() || !(seen & 2u))
         return false;
+    /* The status read preceding the first pending MI read can still
+       belong to the busy phase. Sample again after drain, before ACK. */
+    trace->irq_status = si[SI_STATUS];
+    trace->irq_mi = *mi_irq;
     acknowledge();
     trace->samples[SI_VIS_ACK] = visibility_sample(backing, origin);
     return true;
@@ -734,7 +738,8 @@ static void visibility_case(struct accu_result *result, unsigned mask)
                          (s[SI_VIS_IMMEDIATE].mi & MI_SI)) << 5;
     failed |= (uint32_t)(!(trace->seen & 1u) || s[SI_VIS_CHANGED].word != header) << 6;
     failed |= (uint32_t)(!acknowledged || !(s[SI_VIS_IRQ].mi & MI_SI) ||
-                         (s[SI_VIS_IRQ].status & (SI_INTERRUPT | SI_BUSY)) != SI_INTERRUPT ||
+                         !(trace->irq_mi & MI_SI) ||
+                         (trace->irq_status & (SI_INTERRUPT | SI_BUSY)) != SI_INTERRUPT ||
                          s[SI_VIS_IRQ].word != header) << 7;
     failed |= (uint32_t)(!acknowledged || (s[SI_VIS_ACK].mi & MI_SI) ||
                          (s[SI_VIS_ACK].status & (SI_BUSY | SI_INTERRUPT)) ||
@@ -747,6 +752,7 @@ static void visibility_case(struct accu_result *result, unsigned mask)
                             si[SI_DRAM] != address + 56 ||
                             (mask && !info.connected && backing[1] != sent_payload)) << 11;
     }
+    failed |= (uint32_t)((trace->irq_status & SI_ERROR) != prior_error) << 12;
     for (unsigned i = 0; i < SI_VIS_SAMPLES; ++i)
         failed |= (uint32_t)((s[i].status & SI_ERROR) != prior_error) << 12;
     failed |= (uint32_t)(!(s[SI_VIS_CHANGED].status & SI_BUSY) ||
