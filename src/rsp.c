@@ -78,6 +78,7 @@ static uint32_t saved_dma_bank[4096 / 4];
 static uint32_t saved_witness[WITNESS_WORDS];
 static struct rsp_restore restore;
 static void restore_rsp(void);
+static void restore_irq_dispatch(void);
 
 static void sync_access(void)
 {
@@ -345,6 +346,7 @@ static int restore_registers(void)
 
 static void restore_rsp(void)
 {
+    restore_irq_dispatch();
     sp_registers[STATUS] = SP_STOP;
     if (wait_for_dma()) {
         if (restore.dma_bank == sp_dmem && restore.have_saved_registers)
@@ -1228,12 +1230,21 @@ static void active_imem(struct accu_result *result, unsigned arm)
         accu_observe(result, (trace->busy << 16) | (trace->qualifying << 8) | trace->matching);
 }
 
-static struct rsp_irq_trace irq_traces[3];
-static bool irq_ready[3];
+enum { IRQ_ARMS = RSP_IRQ_DP_AFTER - RSP_IRQ_FAST + 1, IRQ_SP = 1, IRQ_DP = 0x20 };
+enum irq_dp_arm { IRQ_POLL, IRQ_NO_DP, IRQ_DP_BEFORE, IRQ_DP_AFTER };
+static struct rsp_irq_trace irq_traces[IRQ_ARMS];
+static bool irq_ready[IRQ_ARMS];
+static struct rsp_irq_trace *dispatch_trace;
+static uint32_t dispatch_start, saved_irq_mask, saved_dpc_flags;
+static volatile uint32_t *const irq_dpc = (void *)0xa4100000u;
+static volatile uint32_t *const irq_mi_mode = (void *)0xa4300000u;
+static uint64_t full_sync_command __attribute__((aligned(16))) = UINT64_C(0xe900000000000000);
+
+enum { IRQ_DPC_START, IRQ_DPC_END, IRQ_DPC_CURRENT, IRQ_DPC_STATUS };
 
 const struct rsp_irq_trace *accu_rsp_irq_trace(unsigned id)
 {
-    if (id < RSP_IRQ_FAST || id > RSP_IRQ_SINGLE)
+    if (id < RSP_IRQ_FAST || id > RSP_IRQ_DP_AFTER)
         return NULL;
     unsigned arm = id - RSP_IRQ_FAST;
     return irq_ready[arm] ? &irq_traces[arm] : NULL;
@@ -1255,7 +1266,81 @@ static void capture_irq(struct rsp_irq_sample *sample, uint32_t start)
     *sample = (struct rsp_irq_sample){before, progress_count() - start, mi, status};
 }
 
-static void rsp_dma_irq(struct accu_result *result, unsigned arm, unsigned delay, bool second_irq)
+static void record_irq_delivery(uint32_t source)
+{
+    unsigned i = dispatch_trace->delivered;
+    if (i < RSP_IRQ_DELIVERY_MAX) {
+        dispatch_trace->delivery[i].source = source;
+        capture_irq(&dispatch_trace->delivery[i].post_ack, dispatch_start);
+    }
+    dispatch_trace->delivered = i + 1;
+}
+
+static void deliver_sp(void) { record_irq_delivery(IRQ_SP); }
+static void deliver_dp(void) { record_irq_delivery(IRQ_DP); }
+
+static bool claim_irq_dispatch(struct rsp_irq_trace *trace)
+{
+    uint32_t flags = irq_dpc[IRQ_DPC_STATUS];
+    if ((flags & 0x740u) || (*mi_irq & IRQ_DP))
+        return false;
+    saved_dpc_flags = flags & 7u;
+    saved_irq_mask = *mi_mask;
+    *mi_mask = 0x555;                 /* Only the dispatch window enables the two sources. */
+    dispatch_trace = trace;
+    register_SP_handler(deliver_sp);
+    register_DP_handler(deliver_dp);
+    irq_dpc[IRQ_DPC_STATUS] = 0x15;  /* Clear XBUS, FREEZE and FLUSH. */
+    data_cache_hit_writeback(&full_sync_command, sizeof full_sync_command);
+    return true;
+}
+
+static void restore_irq_dispatch(void)
+{
+    if (!dispatch_trace)
+        return;
+    *mi_mask = 0x555;
+    unregister_SP_handler(deliver_sp);
+    unregister_DP_handler(deliver_dp);
+    dispatch_trace = NULL;
+    uint32_t start = progress_count();
+    while ((irq_dpc[IRQ_DPC_STATUS] & 0x740u) &&
+           progress_count() - start < TICKS_FROM_MS(10)) {}
+    *irq_mi_mode = 0x800; /* Clear any test-owned DP pending bit. */
+    uint32_t flags = 0, mask = 0;
+    for (unsigned i = 0; i < 3; ++i)
+        flags |= (saved_dpc_flags & (1u << i) ? 2u : 1u) << (2 * i);
+    for (unsigned i = 0; i < 6; ++i)
+        mask |= (saved_irq_mask & (1u << i) ? 2u : 1u) << (2 * i);
+    irq_dpc[IRQ_DPC_STATUS] = flags;
+    *mi_mask = mask; /* The outer RSP cleanup restores the original SP mask. */
+}
+
+static bool stage_full_sync(void)
+{
+    uint32_t command = (uintptr_t)&full_sync_command & 0x007fffffu;
+    irq_dpc[IRQ_DPC_START] = command;
+    irq_dpc[IRQ_DPC_END] = command + sizeof full_sync_command;
+    uint32_t start = progress_count();
+    do {
+        if ((*mi_irq & IRQ_DP) && irq_dpc[IRQ_DPC_CURRENT] == command + sizeof full_sync_command)
+            return true;
+    } while (progress_count() - start < TICKS_FROM_MS(10));
+    return false;
+}
+
+static void dispatch_irqs(uint32_t sr, unsigned events, bool enable_dp)
+{
+    *mi_mask = enable_dp ? 0x802 : 2; /* libdragon acknowledges before each callback. */
+    sync_access();
+    __asm__ volatile("mtc0 %0,$12; nop; nop; nop" :: "r"((sr & ~0xff01u) | 0x401u) : "memory");
+    for (unsigned n = 0; n < WAIT_POLLS && dispatch_trace->delivered < events; ++n) {}
+    __asm__ volatile("mtc0 %0,$12; nop; nop; nop" :: "r"(sr & ~1u) : "memory");
+    *mi_mask = 0x555;
+}
+
+static void rsp_dma_irq(struct accu_result *result, unsigned arm, unsigned delay, bool second_irq,
+                        enum irq_dp_arm dp_arm)
 {
     enum {
         WIDTH = 1024, ROWS = 64, SKIP = 4088, STRIDE = WIDTH + SKIP,
@@ -1268,6 +1353,13 @@ static void rsp_dma_irq(struct accu_result *result, unsigned arm, unsigned delay
     irq_ready[arm] = false;
     if (!claim_rsp(result, &restore.state))
         return;
+    bool dispatch = dp_arm != IRQ_POLL;
+    bool with_dp = dp_arm == IRQ_DP_BEFORE || dp_arm == IRQ_DP_AFTER;
+    *trace = (struct rsp_irq_trace){0};
+    if (dispatch && !claim_irq_dispatch(trace)) {
+        accu_skip(result, 2);
+        return;
+    }
 
     uint32_t *const ram = progress_source;
     const uint32_t dram = (uintptr_t)ram & 0x007fffffu;
@@ -1317,8 +1409,12 @@ static void rsp_dma_irq(struct accu_result *result, unsigned arm, unsigned delay
     static const uint32_t clear[] = {SP_WSTATUS_CLEAR_SIG0, SP_WSTATUS_CLEAR_SIG1, SP_WSTATUS_CLEAR_SIG2};
     for (unsigned i = 0; i < sizeof clear / sizeof *clear; ++i)
         restore.restore_signals |= clear[i] << (bool)(restore.state.status & (SP_STATUS_SIG0 << i));
+    /* A RDRAM FullSync submitted during this DMA can wait until drain.
+       Stage the early command first and keep DP masked through SP1. */
+    bool dp_ready = dp_arm != IRQ_DP_BEFORE || stage_full_sync();
     sync_access();
     uint32_t start = progress_count();
+    dispatch_start = start;
     sp_registers[STATUS] = SP_RELEASE | SP_CLEAR_BROKE | SP_ACK_IRQ | SP_CLEAR_STEP | SP_CLEAR_BREAK_IRQ |
                            SP_WSTATUS_SET_SIG0 | SP_WSTATUS_CLEAR_SIG1 | SP_WSTATUS_CLEAR_SIG2;
     sync_access();
@@ -1329,16 +1425,30 @@ static void rsp_dma_irq(struct accu_result *result, unsigned arm, unsigned delay
     trace->ack_delay = delay;
     for (unsigned n = 0; n < WAIT_POLLS && progress_count() - seen < delay; ++n) {}
     capture_irq(&trace->samples[RSP_IRQ_FIRST], start);
-    sp_registers[STATUS] = SP_ACK_IRQ;
-    sync_access();
+    if (dispatch)
+        dispatch_irqs(sr, 1, false);
+    else {
+        sp_registers[STATUS] = SP_ACK_IRQ;
+        sync_access();
+    }
     capture_irq(&trace->samples[RSP_IRQ_FIRST_ACK], start);
+    if (dp_arm == IRQ_DP_BEFORE)
+        capture_irq(&trace->staged, start);
     sp_registers[STATUS] = SP_WSTATUS_CLEAR_SIG0;
     sync_access();
 
     bool halted = wait_for_status_bit(SP_HALT);
+    if (dp_arm == IRQ_DP_AFTER || dp_arm == IRQ_NO_DP)
+        capture_irq(&trace->staged, start);
+    if (dp_arm == IRQ_DP_AFTER)
+        dp_ready = stage_full_sync();
     capture_irq(&trace->samples[RSP_IRQ_SECOND], start);
-    sp_registers[STATUS] = SP_ACK_IRQ;
-    sync_access();
+    if (dispatch)
+        dispatch_irqs(sr, with_dp ? 3 : 2, true);
+    else {
+        sp_registers[STATUS] = SP_ACK_IRQ;
+        sync_access();
+    }
     capture_irq(&trace->samples[RSP_IRQ_SECOND_ACK], start);
     bool drained = wait_for_dma();
     capture_irq(&trace->samples[RSP_IRQ_DRAINED], start);
@@ -1355,7 +1465,8 @@ static void rsp_dma_irq(struct accu_result *result, unsigned arm, unsigned delay
         bool second = i >= RSP_IRQ_SECOND;
         failed |= (uint32_t)((s[i].status & SIGNALS) != (second ? SIGNALS : SP_STATUS_SIG2)) << 6;
         failed |= (uint32_t)((s[i].status & (SP_HALT | SP_BROKE)) != (second ? SP_HALT : 0)) << 7;
-        failed |= (uint32_t)((s[i].status & SP_DMA_FLAGS) != SP_STATUS_DMA_BUSY) << 8;
+        uint32_t expected_dma = second && dp_arm == IRQ_DP_AFTER ? 0 : SP_STATUS_DMA_BUSY;
+        failed |= (uint32_t)((s[i].status & SP_DMA_FLAGS) != expected_dma) << 8;
     }
     failed |= (uint32_t)(!halted || !drained || (s[RSP_IRQ_DRAINED].mi & 1u) ||
                          (s[RSP_IRQ_DRAINED].status & (SP_HALT | SP_BROKE | SP_DMA_FLAGS)) != SP_HALT) << 9;
@@ -1365,12 +1476,43 @@ static void rsp_dma_irq(struct accu_result *result, unsigned arm, unsigned delay
         for (unsigned i = 0; i < 4096 / 4; ++i)
             failed |= (uint32_t)(sp_dmem[i] != stride_tag((ROWS - 4096 / WIDTH) * (WIDTH / 4) + i)) << 11;
     }
+    if (dispatch) {
+        const struct rsp_irq_delivery *d = trace->delivery;
+        const unsigned pending = IRQ_SP | IRQ_DP;
+        unsigned early_dp = dp_arm == IRQ_DP_BEFORE ? IRQ_DP : 0;
+        unsigned expected_lead = dp_arm == IRQ_DP_BEFORE ? IRQ_DP : IRQ_SP;
+        unsigned expected_joint = IRQ_SP | (with_dp ? IRQ_DP : 0);
+        uint32_t status_mask = SIGNALS | SP_HALT | SP_BROKE | SP_DMA_FLAGS;
+        uint32_t first_status = SP_STATUS_SIG2 | SP_STATUS_DMA_BUSY;
+        uint32_t second_status = SIGNALS | SP_HALT | SP_STATUS_DMA_BUSY;
+        uint32_t delivered_second = second_status & (dp_arm == IRQ_DP_AFTER ? ~SP_STATUS_DMA_BUSY : ~0u);
+        failed |= (uint32_t)(!dp_ready || (trace->staged.mi & pending) != expected_lead ||
+                             (trace->staged.status & status_mask) !=
+                             (dp_arm == IRQ_DP_BEFORE ? first_status : second_status)) << 12;
+        failed |= (uint32_t)((s[RSP_IRQ_FIRST].mi & pending) != (IRQ_SP | early_dp) ||
+                             (s[RSP_IRQ_FIRST_ACK].mi & pending) != early_dp ||
+                             (s[RSP_IRQ_SECOND].mi & pending) != expected_joint ||
+                             (s[RSP_IRQ_SECOND_ACK].mi & pending) ||
+                             (s[RSP_IRQ_DRAINED].mi & pending)) << 13;
+        failed |= (uint32_t)(trace->delivered != (with_dp ? 3u : 2u) ||
+                             d[0].source != IRQ_SP || d[1].source != IRQ_SP ||
+                             (with_dp && d[2].source != IRQ_DP)) << 14;
+        failed |= (uint32_t)((d[0].post_ack.mi & pending) != early_dp ||
+                             (d[1].post_ack.mi & pending) != (with_dp ? IRQ_DP : 0) ||
+                             (with_dp && (d[2].post_ack.mi & pending))) << 15;
+        failed |= (uint32_t)((d[0].post_ack.status & status_mask) != first_status ||
+                             (d[1].post_ack.status & status_mask) != delivered_second ||
+                             (with_dp && (d[2].post_ack.status & status_mask) != delivered_second)) << 16;
+    }
     accu_exact(result, failed, 0);
 }
 
-static void rsp_irq_fast(struct accu_result *r) { rsp_dma_irq(r, 0, 0, true); }
-static void rsp_irq_delayed(struct accu_result *r) { rsp_dma_irq(r, 1, 512, true); }
-static void rsp_irq_single(struct accu_result *r) { rsp_dma_irq(r, 2, 512, false); }
+static void rsp_irq_fast(struct accu_result *r) { rsp_dma_irq(r, 0, 0, true, IRQ_POLL); }
+static void rsp_irq_delayed(struct accu_result *r) { rsp_dma_irq(r, 1, 512, true, IRQ_POLL); }
+static void rsp_irq_single(struct accu_result *r) { rsp_dma_irq(r, 2, 512, false, IRQ_POLL); }
+static void rsp_irq_no_dp(struct accu_result *r) { rsp_dma_irq(r, 3, 512, true, IRQ_NO_DP); }
+static void rsp_irq_dp_before(struct accu_result *r) { rsp_dma_irq(r, 4, 512, true, IRQ_DP_BEFORE); }
+static void rsp_irq_dp_after(struct accu_result *r) { rsp_dma_irq(r, 5, 512, true, IRQ_DP_AFTER); }
 
 #undef ACTIVE_MFC0
 #undef ACTIVE_MTC0
@@ -1572,5 +1714,8 @@ const struct accu_test accu_rsp_tests[] = {
     {RSP_IRQ_FAST, "rsp.irq.dma-reassert", rsp_irq_fast},
     {RSP_IRQ_DELAYED, "rsp.irq.dma-reassert-delay", rsp_irq_delayed},
     {RSP_IRQ_SINGLE, "rsp.irq.dma-single", rsp_irq_single},
+    {RSP_IRQ_NO_DP, "rsp.irq.dispatch-no-dp", rsp_irq_no_dp},
+    {RSP_IRQ_DP_BEFORE, "rsp.irq.fullsync-before-sp2", rsp_irq_dp_before},
+    {RSP_IRQ_DP_AFTER, "rsp.irq.fullsync-after-sp2", rsp_irq_dp_after},
     {0},
 };

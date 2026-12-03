@@ -277,6 +277,18 @@ static void publish(void)
                 text_line(&chunk, "ACCU64/1 SPIRQROW %u %u %" PRIu32 " %" PRIu32 " %08" PRIx32 " %08" PRIx32 "\n",
                           id, j, s->count_before, s->count_after, s->mi, s->status);
             }
+            if (id >= RSP_IRQ_NO_DP) {
+                const struct rsp_irq_sample *s = &irq->staged;
+                text_line(&chunk, "ACCU64/1 SPIRQSTAGE %u %" PRIu32 " %" PRIu32 " %08" PRIx32 " %08" PRIx32 " %u\n",
+                          id, s->count_before, s->count_after, s->mi, s->status, irq->delivered);
+                for (unsigned j = 0; j < irq->delivered && j < RSP_IRQ_DELIVERY_MAX; ++j) {
+                    const struct rsp_irq_delivery *event = &irq->delivery[j];
+                    s = &event->post_ack;
+                    text_line(&chunk, "ACCU64/1 SPIRQDELIVERY %u %u %02" PRIx32 " %" PRIu32 " %" PRIu32
+                              " %08" PRIx32 " %08" PRIx32 "\n",
+                              id, j, event->source, s->count_before, s->count_after, s->mi, s->status);
+                }
+            }
         }
         const struct rsp_progress_trace *trace = accu_rsp_progress_trace(rows[i].test->id);
         if (!trace)
