@@ -34,6 +34,8 @@ until it has been run under those conditions.
 | 700–763 | `reference-cache-cop1-n64-01/02` | Integer and COP1 memory timing with invalid, hot, clean-conflict and dirty-conflict lines, plus load, store and dirty-victim checks |
 | 764–780 | `reference-fpu-issue-n64-01/02` | Matched NOP, independent and dependent single-precision issue timing with register and FCSR checks |
 | 781–795 | [`reference-cache-refill-n64-01`](cpu.md#lw-refill-history-and-load-use-timing) | Isolated and streamed integer LW refills, shuffled same-address stream, and adjacent load-use timing at fixed instruction addresses |
+| 800–853 | [Concurrent gameplay peripherals](contention.md) | VI with RDP/audio/SP/PI/SI combinations, marginal-cost controls, scanline and CPU phase sweeps, refresh-anchored variants and per-device overlap/data witnesses. Dense PI/SI cohorts can be skipped in fast mode |
+| 900–998 | [Memory access timing](memory.md) | Sixteen paired cache/load/store/fetch/address-locality and SP/VI/RDP/AI/PI/SI contention probes; fine/coarse phase sweeps, refresh-bank synchronization with measured polling uncertainty, data and overlap controls |
 
 The research regression registry covers many additional behaviors. Its cases
 include exact-engine launchers, raw archive validation, destructive or
@@ -43,7 +45,7 @@ original workflows. A stock game's poll counts and full-game traces require
 that exact game and controller movie. Accu64 preserves the independent causal
 checks that can run without them. Existing independent behaviors still to
 port include instrumented SI reply widths, RDP FIFO and
-pixel-retirement timing, CPU bus/refresh timing, and the
+pixel-retirement timing, the remaining CPU bus/refresh and contention matrices, and the
 remaining scalar, cache, exception and boot matrices.
 
 Ports with more than one permissible physical response should report the raw

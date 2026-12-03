@@ -25,6 +25,9 @@ header and records.
 Each record contains the 16-bit test ID, one-byte kind, then three 32-bit
 words. For timing, interpret all three words as two's-complement signed
 integers. The other kinds use unsigned words.
+Memory timing delta observations (the final two IDs in each six-row group
+900–971, 975–998 and 800–847) encode a signed two's-complement Count difference in their first
+word. [Memory measurement units and groups](memory.md)
 
 | Kind | First word | Second word | Third word |
 |---|---|---|---|
@@ -39,6 +42,11 @@ integers. The other kinds use unsigned words.
 
 A skipped row with reason `0x00010000` was excluded from the full batch by
 `ACCU64_SKIP_TESTS`. An explicit single-row run can replace that result.
+Reason `0x00020000` marks a long-buffer audio observation (412–415) or
+extended combined-contention row (824–835) omitted by fast mode.
+`FAST` selects fast batches; `ALL` selects full batches.
+Start repeats the selected mode. An explicit single-row run overrides either
+kind of batch exclusion.
 
 The optical region starts at (10, 178) in the 320×240 framebuffer. It consists
 of 100×16 cells of 3×3 pixels. Read left to right from the top row, most

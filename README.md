@@ -12,6 +12,8 @@ The project takes inspiration from [AccuracyCoin](https://github.com/100thCoin/A
 
 - [Boot and runtime](docs/boot.md)
 - [VR4300 CPU, cache, and coprocessor timing](docs/cpu.md)
+- [Cached/uncached memory timing and bus contention](docs/memory.md)
+- [Concurrent gameplay peripherals and fast mode](docs/contention.md)
 - [Signal Processor, DMA, and interrupts](docs/rsp.md)
 - [Display Processor command and status behavior](docs/rdp.md)
 - [Audio Interface descriptor queue](docs/ai.md)
@@ -33,7 +35,7 @@ See the [console qualification](docs/qualification.md) for the tested configurat
 The captures use square pixels. The optical grid remains readable after
 correcting the capture card's horizontal scaling. The summary shows the
 ordinary EverDrive VI-format difference, the replay board’s fast port 2
-INFO timing, and all 78 observations recorded.
+INFO timing, and all observations recorded.
 [Console qualification](docs/qualification.md)
 
 ## Build and run
@@ -71,9 +73,17 @@ boot on reruns.
 Libdragon sends the same text over any detected ISViewer-compatible debug
 output and supported cartridge USB transport. The report is sent in buffered
 bursts immediately after the run. On a bidirectional transport,
-send UNFLoader text commands `LIST`, `REPORT`, `ALL`, `SHOW <id>` or
+send UNFLoader text commands `LIST`, `REPORT`, `ALL`, `FAST`, `SHOW <id>` or
 `RUN <id>`. ISViewer logging itself is an output channel. The screen and RAM
 export also work with the debug transport absent.
+
+`ALL` selects the full suite. `FAST` skips the four long-buffer audio
+observations and dense combined PI/SI contention sweeps. It retains audio
+descriptor/interrupt checks, queued audio, the four-rate divider check,
+core gameplay combinations and refresh-anchored cases. Start repeats the
+selected mode. Build with
+`ACCU64_FAST=1` to start fast; skipped cases remain available through A or
+`RUN <id>`. [Mode details](docs/contention.md#full-and-fast-modes)
 
 ### Exclude tests from full batches
 

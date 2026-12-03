@@ -1,0 +1,226 @@
+# Memory access timing
+
+The landing integration moved these tests from provisional IDs 700–798 to
+900–998 because main had assigned the earlier range to COP1/refill tests.
+Historical reference transcripts retain their original IDs; add 200 to map
+a `mem.*` row to the current ID. Their measurements and ROM identities are
+unchanged.
+
+IDs 900–998 measure CPU memory access costs with explicit cache preparation,
+paired controls and start-phase sweeps. All timing rows are **observations**:
+setup, data and overlap witnesses can fail, but there are no assumed timing
+bands. Compare captures from the same ROM with
+`python3 tools/check_text.py candidate.txt --timing-reference silicon.txt`.
+Repeat the reference option to form an envelope from several console runs.
+[Assembly](../src/memory_programs.S) · [Setup and sampling](../src/memory.c)
+
+Each group has six rows. For base ID `b`, `b` and `b+1` are control minimum
+and maximum, `b+2` and `b+3` are treatment minimum and maximum, and `b+4` and
+`b+5` are the minimum and maximum of **paired treatment minus control**.
+These differences are calculated per pair, rather than by subtracting
+independent extrema. Difference words are signed two's-complement values;
+the transcript checker decodes them into signed decimal Count ticks.
+During a full batch, each probe runs one measured cohort and supplies all six
+rows from it; the refresh uncertainty rows share that same refresh cohort.
+This avoids repeating the same sweep just to display another statistic.
+An explicit single-row run always measures a fresh cohort and replaces only
+that row, so rows in a partially rerun report can describe different samples.
+
+| Base ID | Probe | Control | Treatment |
+|---|---|---|---|
+| 900 | Cached load-use | 64 dependent integer moves | 64 dependent loads through 64 warm D-cache lines |
+| 906 | Clean line fills | Warm dependent loads | Same loads with all 64 target lines absent |
+| 912 | Dirty eviction | Target lines absent, clean same-index victims resident | Same victims dirty before the target loads |
+| 918 | Uncached latency | Warm cached dependent loads | Same physical ring through KSEG1 |
+| 924 | Sequential reads | 64 cached word loads | Same 64 words through KSEG1, without address dependencies |
+| 930 | Stores and drain | 64 warm cached word stores, then SYNC | Same stores through KSEG1, then SYNC |
+| 936 | Instruction fills | Warm 1 KiB instruction body | Same body with its 32 I-cache lines invalidated |
+| 942 | Address locality | Uncached dependent ring, 16-byte stride | Uncached dependent ring, 4096-byte stride |
+| 948 | SP read contention | Uncached dependent ring, SP idle | Same ring during SP DMA from separate RDRAM |
+| 954 | SP write contention | Uncached dependent ring, SP idle | Same ring during SP DMA to separate RDRAM |
+| 960 | VI contention | Uncached ring, enabled VI with empty horizontal window | Same ring with 320×240 16-bit scanout from a private framebuffer |
+| 966 | Refresh synchronization | Uncached dependent loads with free-running refresh phase | Same loads following an observed RI refresh-bank 0→1 transition |
+| 975 | RDP contention | Uncached ring, RDP idle after FullSync | Same ring during a 512×128 RGBA16 fill to a private buffer |
+| 981 | AI contention | Uncached ring, AI idle | Same ring during a silent 128-byte descriptor at DACRATE 1520 |
+| 987 | PI contention | Uncached ring, PI idle | Same ring during a 32 KiB cartridge-to-RDRAM DMA |
+| 993 | SI contention | 4096 uncached dependent loads, SI idle | Same loop spanning completion of a 64-byte PIF-to-RDRAM DMA |
+
+IDs 972–974 report the refresh marker's maximum polling uncertainty, minimum
+start-phase lower bound and maximum start-phase upper bound, respectively.
+They are Count observations from the refresh cohort, rather than load windows.
+
+The earlier [single-master reference extracts](memory-reference.txt) and
+[provenance](memory-reference.json) retain the original standalone-memory
+ROM's identity. The contention references also predate landing integration.
+For the integrated suite, use `--timing-reference docs/landing-reference.txt`;
+its [qualification record](qualification.md) identifies the matching ROM.
+Do not treat a different ROM's address-dependent observations as universal
+timing bands.
+
+The unit is elapsed CP0 Count ticks **per complete instruction window**,
+including timestamp overhead and the terminal SYNC. Count ticks represent
+two CPU cycles; one tick is about 21.33 ns at the nominal N64 CPU clock.
+Most memory windows perform 64 word accesses. SI windows perform 4096 loads
+in a hot 16-load loop with an integer counter and branch. The instruction-fetch window instead
+executes a 1 KiB body, including its return branch. These are comparisons of
+specific sequences, not bare bus transaction times. Cached stores leave dirty
+cache lines resident: their later writeback is outside the timing bracket.
+Dirty-eviction timing measures writeback pressure separately.
+
+## Clock phase and cache controls
+
+Every ordinary cohort measures 128 delay settings, each in both control-first
+and treatment-first order: 256 pairs / 512 measured windows. The first 64
+settings use consecutive delay counts. The remaining 64 use
+`((phase - 64) * 73 + 17) % 2048` to spread starting times over a wider window.
+Each extra delay iteration is five CPU instructions/cycles in the warm loop.
+Five is coprime with both Count's two-cycle cadence and the three-CPU-cycle
+period of the CPU/RCP clock relationship. Delay is placed **after** the last
+MMIO read so an uncached register transaction cannot immediately resynchronize
+the CPU and erase the intended sweep. Zero delay has its own shorter branch
+path. Both arms use the same delay routine and timestamp instruction sequence.
+The SI completion-bracketing loop uses delays 0–7, repeated sixteen times,
+so its launch-to-measurement gap stays below a microsecond while its long
+measured window spans the short DMA. The refresh-specific sweep is described
+below.
+
+The VI cohort uses 16 settings, each in both orders, to bound the runtime of
+waiting for scanlines. The first eight use consecutive delays; the remaining
+eight use `((phase - 8) * 293 + 17) % 2048`. Each arm selects the same visible
+scanline, distributed from line-counter values 80 through 320, and waits
+through the preceding line after selecting its window. Fine and coarse delays
+then vary position within or beyond that line. Geometry is fixed progressive
+NTSC in both arms. A bounded scanline wait must succeed.
+
+The ordinary probes **sample phase sensitivity**, including Count rounding and
+refresh/arbitration variation. They do not claim to lock the CPU to an RI
+refresh edge or match the exact instantaneous bus phase between separate arms.
+Small paired differences can be negative. Retain repeated-run envelopes and
+both extrema rather than treating a one-tick difference as a regression.
+The stride experiment also changes the footprint and address sequence; it
+does not uniquely identify a particular RDRAM bank or row timing parameter.
+
+All timed code is fixed assembly, with no stack or result stores inside the
+Count bracket. A discarded call warms its instruction path before every
+measurement; the real call repeats cache preparation. The cache hit/miss
+experiments use 64 consecutive 16-byte D-cache lines. Clean/dirty victims are
+8192 bytes from their corresponding targets, matching D-cache indexes with
+different tags. Assembly performs the last preparation accesses, avoiding C
+stack traffic between preparation and timing. Pointer rings close after
+exactly 64 dependent loads and their final pointer is checked. Stream reads
+and stores have separate data witnesses.
+
+## Bus ownership and contention witnesses
+
+The runner drains and suspends SDK Joybus work for memory tests, including
+individual reruns. Each measured cohort masks CPU interrupts, blanks ordinary VI scanout,
+and requires an idle SP, AI, PI, SI and DPC command interface. Background
+refresh remains enabled. Device-state checks, data initialization and cache
+maintenance occur outside the timing bracket. Cleanup restores CPU Status,
+VI registers and borrowed SP DMEM and DMA cursors. Polling is bounded.
+
+SP contention uses 32 rows of 4096 bytes (128 KiB), with no skip, in a private
+RDRAM buffer separate from the CPU ring. The halted SP's DMEM wraps within
+each 4 KiB row. DMA starts in assembly before the phase delay. The same
+SP_DMA_BUSY reads bracket delay plus timing in both arms. Treatment requires
+busy at both ends and control requires idle at both ends. A single transfer
+is launched, so the busy endpoints witness overlap throughout the timed
+window. Completion and changed endpoint tags are checked before proceeding.
+The former DMEM contents and SP cursors are restored after the row.
+
+VI contention keeps the timing generator enabled in both arms, enabling
+pixel fetch only in the treatment's horizontal window. Disabling VI entirely
+is unsuitable for matching scanline progression. The CPU ring and framebuffer
+do not overlap. Both blanked and active scanout can have timing variation;
+the test retains it rather than imposing a positive minimum difference.
+
+RDP, AI and PI also require idle at both busy witnesses in the control and
+active at both in the treatment. RDP uses a private 512×128 RGBA16 fill with
+a terminal FullSync. A priming FullSync establishes an idle control state;
+command/DMA/pipe busy bits witness activity, and completion must raise MI.DP.
+Changed first/last pixels verify the fill. The fixture restores DPC control
+flags and acknowledges its own interrupt. The application reserves RDP
+render state for these tests; ordinary UI drawing uses the CPU. Color-image,
+scissor and fill-mode commands are write-only state owned by the fixture.
+
+AI uses a silent 128-byte buffer at DACRATE 1520 and BITRATE 22. Its BUSY
+flag must span the measurement. The descriptor drains before the next arm;
+cleanup disables AI and acknowledges its interrupt. Like the audio suite,
+this fixture owns the write-only DAC/precision settings. Individual DMA beats
+are sparse, so the phase sweep retains windows with and without a beat.
+
+PI copies 32 KiB from this ROM into a separate private buffer. Both transfer
+endpoints must replace inverted source tags, PI busy must span the window,
+and cleanup restores both address cursors. An initially pending PI interrupt
+is left pending; otherwise each test-owned interrupt is acknowledged. A
+pre-existing PI error prevents taking ownership.
+
+SI is a short transfer, so requiring busy after a long CPU window would
+exclude the completion burst itself. Its matched 4096-load loop requires
+busy immediately after launch and idle at the end, spanning transfer
+completion. The fine delay is under a microsecond. All 64 destination bytes
+must change from inverted tags to the saved PIF RAM contents. No PIF command
+is written or controller accessory accessed. SDK Joybus is already drained
+and suspended. Each transfer is acknowledged and the SI cursor restored.
+The marker-to-Count gap is still a few instructions; the witness is not an
+electrical timestamp of an individual bus beat.
+
+Skip reason 1 means the SP was running or transferring; reason 2 means another
+guarded bus master had active or unsuitable pending/error state. Runner skip `0x100` means SDK Joybus failed to
+drain. An exact setup failure has the following bitmap, with arm in bit 8,
+phase index in bits 22:16 and pair order in bit 24:
+
+| Bit | Failure |
+|---|---|
+| 0 | VI scanline wait expired |
+| 1 | Selected master's busy/completion witnesses did not match the arm |
+| 2 | SP DMA failed to drain |
+| 3 | DMA/fill destination tags did not change as expected |
+| 4 | CPU load-ring, stream-read or store data witness failed |
+| 5 | Elapsed Count was zero or exceeded the 10 ms sanity limit |
+| 6 | Refresh-bank 0→1 transition was not observed within the polling bound |
+| 7 | RDP/AI/PI/SI failed to complete within its bound |
+
+## Remaining scope
+
+These probes cover CPU access costs and interference from each RCP bus
+master separately. [Concurrent gameplay combinations](contention.md) are
+tested separately. Remaining work includes DMA launch latency/bandwidth,
+MMIO/cartridge access latency, every access width
+or alignment, TLB caching modes, or a complete RDRAM bank/refresh matrix.
+The phase sweep is useful coverage of refresh-related variation, not a
+measurement of the RI refresh schedule itself. New timing bounds require
+repeated matching console samples, including supported memory configurations.
+
+## Synchronizing to a refresh marker
+
+The additional refresh probe polls bit 16 of `RI_REFRESH`, the refresh bank
+field in the [SGI register definition](https://ultra64.ca/files/documentation/online-manuals/man/header/rcp.htm).
+It first observes bank 0 and then bank 1; merely entering with bank 1 cannot
+satisfy the guard. Polling is bounded. It never writes RI registers or resets
+Count. Cache preparation precedes synchronization, and a discarded call
+warms the synchronization path as well as the measured body.
+
+The lower edge bound is the Count timestamp before the last bank-0 read;
+the upper bound is the timestamp after the first bank-1 read. The bank value
+is consumed before taking that upper timestamp. The CPU then executes the
+common SP-busy witness, delay and Count bracket. The refresh probe uses only
+fine delays 0–63, repeated twice, each in both arm orders. Five-cycle delay
+steps vary the offset without spreading the probe across a whole refresh
+period. The start Count is retained until after the timed body. For every
+locked sample, `start - edge_upper` and `start - edge_lower` bracket the
+elapsed Count from the marker to the starting stamp. IDs 972–974 retain the
+worst edge width and the overall start-phase envelope.
+
+This is a software lock to an **observable refresh-bank transition**, with
+measured polling uncertainty. It does not identify the electrical beginning
+or completion of every refresh command. Phase sweeps remain useful alongside
+it, and a stable marker must not be inferred from a static emulator register.
+Failure to witness a transition produces an exact setup failure, not a timing
+observation. Failure bit 6 identifies that condition.
+
+Interleaving a synchronized arm and its control can also constrain the
+control's phase through timing history. The control has no explicit bank
+wait; it is not an independently randomized phase reference. In the retained
+cohorts its fine-delay control was as narrow as the synchronized arm. The
+separate broad-delay uncached sweep retains a wider observed envelope.

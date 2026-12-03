@@ -1,5 +1,12 @@
 # Audio Interface (AI)
 
+Cleanup requires BUSY and FULL to remain clear continuously for one
+millisecond before disabling AI. A single idle read can fall between queued
+descriptor retirement and promotion; stopping there can strand the next
+buffer and make later tests correctly reject the AI as occupied. The quiet
+interval is outside the measured DAC windows and spans more than two stereo
+frames at the slowest DACRATE used by these fixtures.
+
 ## Descriptor admission, final beat, and interrupt delivery
 
 IDs 400–411 run the same six descriptor combinations at DAC rate register
@@ -38,6 +45,22 @@ The DAC-rate and precision registers are write-only, so the tests own their
 settings. The separate silicon DAC samples-per-field sweeps are tracked in
 [coverage.md](coverage.md).
 ## DACRATE and sample clock
+
+Fast batches omit the four long-buffer observations 412–415 with skip
+reason `0x00020000`. They retain all descriptor/interrupt tests 400–411,
+the replenished-stream observation 416 and the four-rate divider check
+417 at their full measurement lengths. The divider check still exercises
+all four DACRATE values. This saves the long descriptors' drain time
+without reducing the window needed to distinguish adjacent dividers.
+`ALL` runs the complete audio suite; `RUN 412` through `RUN 415` (or
+controller A) run the omitted observations even in fast mode.
+
+Hardware validation measured a fast batch at 17.242 seconds, down from
+25.498 seconds before these exclusions. All retained audio checks passed;
+an explicit `RUN 412` and subsequent `ALL` restored the omitted results.
+This was measured before integrating the newer CPU/RSP tests. See the
+[historical record](memory-qualification.md#fast-audio-update) and
+[current qualification](qualification.md).
 
 IDs 412–415 use DACRATE 1519, 1520, 1521 and 1522 with one 262,136-byte
 descriptor. ID 416 runs DACRATE 1520 with two continuously replenished
