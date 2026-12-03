@@ -555,8 +555,10 @@ static const struct {
     {   /* INFO (0x00) */
         .single = {{41812, 42720}, {42748, 43521}},
         .batch = {
-            {74494, 74755}, {75261, 75487}, {76029, 76279},
-            {76799, 77258}, {77570, 77826},
+            /* Include the measured ~240-Count early INFO mode as well as
+             * the slower replies. */
+            {74494, 74755}, {75021, 75487}, {75789, 76279},
+            {76559, 77258}, {77330, 77826},
         },
     },
     {   /* RESET (0xff) */
