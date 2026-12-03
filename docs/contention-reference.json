@@ -1,0 +1,469 @@
+{
+  "schema": 1,
+  "date": "2026-12-03",
+  "source_base": "3ec02944c960b74363be9292fdfb458acd29439f",
+  "console": "NTSC N64 with Expansion Pak, EverDrive-64 X7 volatile USB upload, four neutral controllers",
+  "sdk_revision": "e356bf3f56f7afbf7e5246329562f145965cfdfc",
+  "full_rom_sha256": "62f71b56e3f8f19496c495d5160ad729b82e082f30d0ee505bee79c8417b0e65",
+  "fast_start_rom_sha256": "1d422dced88b2b95e4d0d924d85fffe76f16bfc2e965fe640176c900111b3300",
+  "reference_file": "contention-reference.txt",
+  "reference_sha256": "d720f47a14c69e576db88947ff29fcf2c946dca5f9024a7136f22a55608e2998",
+  "extraction": "Unmodified recovery and memory/contention rows from full-ROM generations 1, 4 and 6; BEGIN counts changed to 155. Group rows share measured cohorts. Fast-mode skips are retained. Values are observed extrema, not individual window traces or universal timing bands.",
+  "trials": [
+    {
+      "generation": 1,
+      "mode": "cold-full",
+      "rom_sha256": "62f71b56e3f8f19496c495d5160ad729b82e082f30d0ee505bee79c8417b0e65",
+      "result_counts": {
+        "MATCH": 175,
+        "OBSERVED": 228,
+        "DIFFERENT": 1,
+        "EXPECTED": 1,
+        "TIMING": 12
+      },
+      "additional_issues": []
+    },
+    {
+      "generation": 4,
+      "mode": "runtime-fast",
+      "rom_sha256": "62f71b56e3f8f19496c495d5160ad729b82e082f30d0ee505bee79c8417b0e65",
+      "result_counts": {
+        "MATCH": 174,
+        "OBSERVED": 216,
+        "DIFFERENT": 1,
+        "EXPECTED": 1,
+        "TIMING": 12,
+        "SKIPPED": 13
+      },
+      "additional_issues": [
+        {
+          "id": 600,
+          "kind": "SKIPPED",
+          "words": [
+            1,
+            0,
+            0
+          ]
+        }
+      ]
+    },
+    {
+      "generation": 6,
+      "mode": "runtime-full",
+      "rom_sha256": "62f71b56e3f8f19496c495d5160ad729b82e082f30d0ee505bee79c8417b0e65",
+      "result_counts": {
+        "MATCH": 174,
+        "OBSERVED": 228,
+        "DIFFERENT": 1,
+        "EXPECTED": 1,
+        "TIMING": 12,
+        "SKIPPED": 1
+      },
+      "additional_issues": [
+        {
+          "id": 600,
+          "kind": "SKIPPED",
+          "words": [
+            1,
+            0,
+            0
+          ]
+        }
+      ]
+    }
+  ],
+  "full_source": {
+    "directory": "accu64-multi-full-clean-9xjsbsni",
+    "rom_sha256": "62f71b56e3f8f19496c495d5160ad729b82e082f30d0ee505bee79c8417b0e65",
+    "transcript_sha256": "27f21a65fa1128a5dbfab6d8ecf20e50739b23ce51a9603ef4570e6e37d2627b",
+    "wire_sha256": "fcf8e242a26beb5a500ed994a711d79aa54a310dfb113a746c2a449c68f2d7c8",
+    "metadata": {
+      "rom": "62f71b56e3f8f19496c495d5160ad729b82e082f30d0ee505bee79c8417b0e65",
+      "off_seconds": 5.028617916977964,
+      "upload": "X7 volatile USB",
+      "text_complete": true,
+      "command_roundtrip": true,
+      "screenshots": [
+        "console-screen-00.png",
+        "console-screen-01.png",
+        "console-screen-02.png",
+        "console-screen-03.png",
+        "console-screen-04.png"
+      ],
+      "handoff": null,
+      "controller_mask": 15,
+      "pif_roundtrip": true,
+      "all_roundtrip": true,
+      "usb_seconds": 0.12942495802417397,
+      "cold_to_report_seconds": 43.48275674995966,
+      "extra_roundtrips": [
+        {
+          "generation": 4,
+          "command": "FAST",
+          "complete": true,
+          "seconds": 25.49804249999579
+        },
+        {
+          "generation": 5,
+          "command": "RUN 824",
+          "complete": true,
+          "seconds": 8.722050750046037
+        },
+        {
+          "generation": 6,
+          "command": "ALL",
+          "complete": true,
+          "seconds": 42.61285045789555
+        },
+        {
+          "generation": 7,
+          "command": "RUN 836",
+          "complete": true,
+          "seconds": 2.3093433340545744
+        },
+        {
+          "generation": 8,
+          "command": "RUN 842",
+          "complete": true,
+          "seconds": 2.31578779197298
+        }
+      ]
+    }
+  },
+  "fast_start_source": {
+    "directory": "accu64-multi-fast-clean-hb__1hk5",
+    "rom_sha256": "1d422dced88b2b95e4d0d924d85fffe76f16bfc2e965fe640176c900111b3300",
+    "transcript_sha256": "091949eba98d8e9bc595416b677929574a305b9ab223d8dcd55cebc7acd0038c",
+    "wire_sha256": "2b33f5da4a71ebfd2045eb39029b83bc8a15d222eb638cf0f21325b5da7c40e4",
+    "metadata": {
+      "rom": "1d422dced88b2b95e4d0d924d85fffe76f16bfc2e965fe640176c900111b3300",
+      "off_seconds": 5.030096707982011,
+      "upload": "X7 volatile USB",
+      "text_complete": true,
+      "command_roundtrip": true,
+      "screenshots": [
+        "console-screen-00.png",
+        "console-screen-01.png",
+        "console-screen-02.png"
+      ],
+      "handoff": null,
+      "controller_mask": 15,
+      "pif_roundtrip": true,
+      "all_roundtrip": null,
+      "usb_seconds": 0.13253916695248336
+    }
+  },
+  "screenshots": [
+    {
+      "file": "console-summary.png",
+      "source": "console-screen-00.png",
+      "source_size": [
+        1893,
+        1064
+      ],
+      "scale": [
+        5.8980263157894735,
+        4.461538461538462
+      ],
+      "grid": [
+        20.296918008174156,
+        359.1638230190862,
+        6.000844524147135,
+        6.000433776749567
+      ],
+      "sha256": "8776c4e2ebb70e8e41422f367b1031f5120d61f7a5c75eee405365a374708c27",
+      "type": "summary",
+      "generation": 1,
+      "total": 417,
+      "counts": {
+        "match": 175,
+        "different": 1,
+        "timing_in": 12,
+        "timing_out": 0,
+        "observed": 228,
+        "skipped": 0,
+        "expected_fault": 1,
+        "fault": 0,
+        "pending": 0
+      }
+    },
+    {
+      "file": "console-results.png",
+      "source": "console-screen-01.png",
+      "source_size": [
+        1893,
+        1064
+      ],
+      "scale": [
+        5.8980263157894735,
+        4.461538461538462
+      ],
+      "grid": [
+        20.296918008174156,
+        359.1638230190862,
+        6.000844524147135,
+        6.000433776749567
+      ],
+      "sha256": "281d84697325b09f81f5885e0ea4719539ad05f122761d040f1476be81d7a1cd",
+      "page": 0,
+      "pages": 42,
+      "generation": 1,
+      "results": [
+        {
+          "id": 100,
+          "kind": "match",
+          "value": 1094926932,
+          "expected": 1094926932
+        },
+        {
+          "id": 101,
+          "kind": "observed",
+          "value": 2525161
+        },
+        {
+          "id": 102,
+          "kind": "observed",
+          "value": 605028576
+        },
+        {
+          "id": 103,
+          "kind": "observed",
+          "value": 805306448
+        },
+        {
+          "id": 104,
+          "kind": "observed",
+          "value": 1879499875
+        },
+        {
+          "id": 105,
+          "kind": "observed",
+          "value": 2155872240
+        },
+        {
+          "id": 106,
+          "kind": "observed",
+          "value": 2155870892
+        },
+        {
+          "id": 107,
+          "kind": "observed",
+          "value": 8388608
+        },
+        {
+          "id": 108,
+          "kind": "observed",
+          "value": 65536
+        },
+        {
+          "id": 109,
+          "kind": "observed",
+          "value": 0
+        }
+      ]
+    },
+    {
+      "file": "console-timing.png",
+      "source": "console-screen-02.png",
+      "source_size": [
+        1893,
+        1064
+      ],
+      "scale": [
+        5.8980263157894735,
+        4.461538461538462
+      ],
+      "grid": [
+        20.296918008174156,
+        359.1638230190862,
+        6.000844524147135,
+        6.000433776749567
+      ],
+      "sha256": "066be6d5c9ec6550dbce9ecd9f209f855e55f83c61979410fdffce9b83649f19",
+      "page": 7,
+      "pages": 42,
+      "generation": 2,
+      "results": [
+        {
+          "id": 24,
+          "kind": "timing",
+          "value": 130,
+          "lower": 129,
+          "upper": 130,
+          "from_center": 1,
+          "outside": 0
+        },
+        {
+          "id": 25,
+          "kind": "timing",
+          "value": 129,
+          "lower": 129,
+          "upper": 130,
+          "from_center": 0,
+          "outside": 0
+        },
+        {
+          "id": 26,
+          "kind": "timing",
+          "value": 97,
+          "lower": 97,
+          "upper": 98,
+          "from_center": 0,
+          "outside": 0
+        },
+        {
+          "id": 27,
+          "kind": "timing",
+          "value": 97,
+          "lower": 97,
+          "upper": 98,
+          "from_center": 0,
+          "outside": 0
+        },
+        {
+          "id": 28,
+          "kind": "timing",
+          "value": 130,
+          "lower": 129,
+          "upper": 130,
+          "from_center": 1,
+          "outside": 0
+        },
+        {
+          "id": 29,
+          "kind": "timing",
+          "value": 130,
+          "lower": 129,
+          "upper": 130,
+          "from_center": 1,
+          "outside": 0
+        },
+        {
+          "id": 30,
+          "kind": "timing",
+          "value": 97,
+          "lower": 97,
+          "upper": 98,
+          "from_center": 0,
+          "outside": 0
+        },
+        {
+          "id": 31,
+          "kind": "timing",
+          "value": 98,
+          "lower": 97,
+          "upper": 98,
+          "from_center": 1,
+          "outside": 0
+        },
+        {
+          "id": 200,
+          "kind": "match",
+          "value": 0,
+          "expected": 0
+        },
+        {
+          "id": 201,
+          "kind": "match",
+          "value": 0,
+          "expected": 0
+        }
+      ]
+    }
+  ],
+  "fast_screenshot": {
+    "file": "console-summary.png",
+    "source": "console-screen-00.png",
+    "source_size": [
+      1893,
+      1064
+    ],
+    "scale": [
+      5.8980263157894735,
+      4.461538461538462
+    ],
+    "grid": [
+      20.296918008174156,
+      359.1638230190862,
+      6.000844524147135,
+      6.000433776749567
+    ],
+    "sha256": "2a6def2b75ba6788ae757f7b80c69bcfe49bf736f20c1e97785a3e37e3362fb1",
+    "type": "summary",
+    "generation": 1,
+    "total": 417,
+    "counts": {
+      "match": 175,
+      "different": 1,
+      "timing_in": 12,
+      "timing_out": 0,
+      "observed": 216,
+      "skipped": 12,
+      "expected_fault": 1,
+      "fault": 0,
+      "pending": 0
+    }
+  },
+  "prior_ai_cleanup_control": {
+    "rom_sha256": "b80b925fdcc9d7413c58d56c22ed29916018aea919cbe84a2965cc3ca01b57b1",
+    "transcript_sha256": "d65f82fdf763b46885480520007fc76a3e2bf2b89a973f27bd3bb820ec94e8c5",
+    "representative_rows": {
+      "416": {
+        "kind": "OBSERVED",
+        "words": [
+          96037690,
+          0,
+          0
+        ],
+        "name": "ai.dac.1520-queued-count"
+      },
+      "417": {
+        "kind": "SKIPPED",
+        "words": [
+          1,
+          0,
+          0
+        ],
+        "name": "ai.dac.adjacent-divider"
+      },
+      "700": {
+        "kind": "SKIPPED",
+        "words": [
+          2,
+          0,
+          0
+        ],
+        "name": "mem.dc-hit-use.control.min"
+      },
+      "800": {
+        "kind": "SKIPPED",
+        "words": [
+          1,
+          0,
+          0
+        ],
+        "name": "mix.vi-rdp.control.min"
+      }
+    },
+    "interpretation": "Occupied AI followed the queued DAC fixture. The subsequent guards rejected measurement. This is consistent with an insufficient single-idle cleanup check; the exact internal promotion edge was not electrically measured.",
+    "correction": "Require BUSY and FULL clear continuously for 1 ms before disabling AI; outside timed DAC windows."
+  },
+  "landing_id_mapping": "Historical mem.* IDs 700\u2013798 map to current IDs 900\u2013998 by adding 200. Historical transcripts remain unmodified.",
+  "durable_archives": [
+    {
+      "original": "/private/tmp/accu64-multi-fast-clean-hb__1hk5",
+      "archive": "/Users/rcombs/Library/Developer/Accu64Validation/runs/1d422dced88b2b95e4d0d924d85fffe76f16bfc2e965fe640176c900111b3300/accu64-multi-fast-clean-hb__1hk5",
+      "rom_sha256": "1d422dced88b2b95e4d0d924d85fffe76f16bfc2e965fe640176c900111b3300"
+    },
+    {
+      "original": "/private/tmp/accu64-multi-full-final-zxbfy6_e",
+      "archive": "/Users/rcombs/Library/Developer/Accu64Validation/runs/b80b925fdcc9d7413c58d56c22ed29916018aea919cbe84a2965cc3ca01b57b1/accu64-multi-full-final-zxbfy6_e",
+      "rom_sha256": "b80b925fdcc9d7413c58d56c22ed29916018aea919cbe84a2965cc3ca01b57b1"
+    },
+    {
+      "original": "/private/tmp/accu64-multi-full-clean-9xjsbsni",
+      "archive": "/Users/rcombs/Library/Developer/Accu64Validation/runs/62f71b56e3f8f19496c495d5160ad729b82e082f30d0ee505bee79c8417b0e65/accu64-multi-full-clean-9xjsbsni",
+      "rom_sha256": "62f71b56e3f8f19496c495d5160ad729b82e082f30d0ee505bee79c8417b0e65"
+    }
+  ]
+}

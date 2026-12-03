@@ -1,0 +1,408 @@
+{
+  "schema": 1,
+  "date": "2026-12-03",
+  "source_base": "3ec0294",
+  "rom_sha256": "99ea161ea38f12956549f469d7e388a72686f6cdf425535bda6b6e448d9f8194",
+  "sdk_revision": "e356bf3f56f7afbf7e5246329562f145965cfdfc",
+  "console": "NTSC Nintendo 64 with Expansion Pak; EverDrive-64 X7 volatile USB upload; four neutral controllers",
+  "reference_file": "memory-reference.txt",
+  "reference_sha256": "ae551cfb48a72afc501edd14e92d4076f729a13169c1a16c88463c8aaa1f8577",
+  "extraction": "Unmodified rows 1, 2 and 700-798 from each full capture. BEGIN row counts changed to 101; original generations retained. Repeated generations belong to separate boots. Each full-batch group shares one cohort across its extrema and paired deltas. These are reported extrema, not individual per-window traces or universal timing bands.",
+  "trials": [
+    {
+      "boot": 1,
+      "kind": "cold",
+      "original_generation": 1,
+      "source_capture_directory": "accu64-memory-cohort-final-39q112n7",
+      "rom_sha256": "99ea161ea38f12956549f469d7e388a72686f6cdf425535bda6b6e448d9f8194",
+      "transcript_sha256": "d833a6f4b3b5e8c406b39b3ef022955e534a295e69a6cca2a8346dd71bd83e83",
+      "wire_sha256": "93d3f4857b18c234d63c100ad4c5801858b70dd458468086c83e70ea75d92b9e",
+      "complete_report_rows": 363,
+      "result_counts": {
+        "MATCH": 175,
+        "OBSERVED": 174,
+        "DIFFERENT": 1,
+        "EXPECTED": 1,
+        "TIMING": 12
+      },
+      "known_boot_difference": {
+        "id": 139,
+        "value": 2
+      },
+      "additional_issues": [],
+      "power_off_seconds": 5.024600333999842,
+      "command_results": {
+        "rom": "99ea161ea38f12956549f469d7e388a72686f6cdf425535bda6b6e448d9f8194",
+        "off_seconds": 5.024600333999842,
+        "upload": "X7 volatile USB",
+        "text_complete": true,
+        "command_roundtrip": true,
+        "screenshots": [
+          "console-screen-00.png",
+          "console-screen-01.png",
+          "console-screen-02.png"
+        ],
+        "handoff": null,
+        "controller_mask": 15,
+        "pif_roundtrip": true,
+        "all_roundtrip": null,
+        "usb_seconds": 0.12003024993464351
+      }
+    },
+    {
+      "boot": 2,
+      "kind": "cold",
+      "original_generation": 1,
+      "source_capture_directory": "accu64-memory-cohort-final-eunkrls1",
+      "rom_sha256": "99ea161ea38f12956549f469d7e388a72686f6cdf425535bda6b6e448d9f8194",
+      "transcript_sha256": "e0524d94cfeca9325521bcc395294aa71ca00471f43215faf9f07277d09f4179",
+      "wire_sha256": "5d5c1ea1a4f71a8b83a99e6f035fca047ed9597b4b3e1af0ae1f064fa8e639b6",
+      "complete_report_rows": 363,
+      "result_counts": {
+        "MATCH": 175,
+        "OBSERVED": 174,
+        "DIFFERENT": 1,
+        "EXPECTED": 1,
+        "TIMING": 12
+      },
+      "known_boot_difference": {
+        "id": 139,
+        "value": 2
+      },
+      "additional_issues": [],
+      "power_off_seconds": 5.025,
+      "command_results": {
+        "rom": "99ea161ea38f12956549f469d7e388a72686f6cdf425535bda6b6e448d9f8194",
+        "off_seconds": 5.025,
+        "off_seconds_precision": 0.001,
+        "upload": "X7 volatile USB",
+        "text_complete": true,
+        "command_roundtrip": true,
+        "pif_roundtrip": true,
+        "all_roundtrip": true,
+        "memory_roundtrip": true,
+        "vi_roundtrip": true,
+        "refresh_roundtrip": true,
+        "edge_roundtrip": true,
+        "screenshots": [
+          "console-screen-00.png",
+          "console-screen-01.png",
+          "console-screen-02.png",
+          "console-screen-03.png"
+        ],
+        "controller_mask": 15,
+        "usb_seconds": 0.122,
+        "usb_seconds_precision": 0.001,
+        "recovered_metadata": {
+          "reason": "Temporary capture-helper timing instrumentation referenced undefined rom_started during final JSON serialization, after saving console.txt/console.wire and normal power-off/neutral-controller restoration.",
+          "queue_exit_code": 1,
+          "hardware_cleanup": "Supervisor output confirmed M:ed-neutral.m64 and N:64 before the Python traceback.",
+          "source": "Supervisor stdout and the eight complete saved USB report generations. Power-off and USB-duration values are rounded stdout values, not full-precision original timestamps.",
+          "unavailable": [
+            "cold_to_report_seconds",
+            "runtime_suite_seconds"
+          ]
+        }
+      }
+    },
+    {
+      "boot": 2,
+      "kind": "runtime-ALL",
+      "original_generation": 4,
+      "source_capture_directory": "accu64-memory-cohort-final-eunkrls1",
+      "rom_sha256": "99ea161ea38f12956549f469d7e388a72686f6cdf425535bda6b6e448d9f8194",
+      "transcript_sha256": "e0524d94cfeca9325521bcc395294aa71ca00471f43215faf9f07277d09f4179",
+      "wire_sha256": "5d5c1ea1a4f71a8b83a99e6f035fca047ed9597b4b3e1af0ae1f064fa8e639b6",
+      "complete_report_rows": 363,
+      "result_counts": {
+        "MATCH": 174,
+        "OBSERVED": 174,
+        "DIFFERENT": 1,
+        "EXPECTED": 1,
+        "TIMING": 12,
+        "SKIPPED": 1
+      },
+      "known_boot_difference": {
+        "id": 139,
+        "value": 2
+      },
+      "additional_issues": [
+        {
+          "id": 600,
+          "kind": "SKIPPED",
+          "words": [
+            1,
+            0,
+            0
+          ]
+        }
+      ],
+      "power_off_seconds": 5.025,
+      "command_results": {
+        "rom": "99ea161ea38f12956549f469d7e388a72686f6cdf425535bda6b6e448d9f8194",
+        "off_seconds": 5.025,
+        "off_seconds_precision": 0.001,
+        "upload": "X7 volatile USB",
+        "text_complete": true,
+        "command_roundtrip": true,
+        "pif_roundtrip": true,
+        "all_roundtrip": true,
+        "memory_roundtrip": true,
+        "vi_roundtrip": true,
+        "refresh_roundtrip": true,
+        "edge_roundtrip": true,
+        "screenshots": [
+          "console-screen-00.png",
+          "console-screen-01.png",
+          "console-screen-02.png",
+          "console-screen-03.png"
+        ],
+        "controller_mask": 15,
+        "usb_seconds": 0.122,
+        "usb_seconds_precision": 0.001,
+        "recovered_metadata": {
+          "reason": "Temporary capture-helper timing instrumentation referenced undefined rom_started during final JSON serialization, after saving console.txt/console.wire and normal power-off/neutral-controller restoration.",
+          "queue_exit_code": 1,
+          "hardware_cleanup": "Supervisor output confirmed M:ed-neutral.m64 and N:64 before the Python traceback.",
+          "source": "Supervisor stdout and the eight complete saved USB report generations. Power-off and USB-duration values are rounded stdout values, not full-precision original timestamps.",
+          "unavailable": [
+            "cold_to_report_seconds",
+            "runtime_suite_seconds"
+          ]
+        }
+      }
+    }
+  ],
+  "screenshots": [
+    {
+      "file": "console-summary.png",
+      "source": "console-screen-00.png",
+      "source_size": [
+        693,
+        224
+      ],
+      "scale": [
+        2.210526315789474,
+        1.0
+      ],
+      "grid": [
+        19.952380952380953,
+        358.0,
+        6.0,
+        6.0
+      ],
+      "sha256": "4839fe4fe2867dee860c4f8aa62d17178cab95eecfe08febbee93133cb25602d",
+      "type": "summary",
+      "generation": 1,
+      "total": 363,
+      "counts": {
+        "match": 175,
+        "different": 1,
+        "timing_in": 12,
+        "timing_out": 0,
+        "observed": 174,
+        "skipped": 0,
+        "expected_fault": 1,
+        "fault": 0,
+        "pending": 0
+      }
+    },
+    {
+      "file": "console-results.png",
+      "source": "console-screen-01.png",
+      "source_size": [
+        693,
+        224
+      ],
+      "scale": [
+        2.210526315789474,
+        1.0
+      ],
+      "grid": [
+        19.952380952380953,
+        358.0,
+        6.0,
+        6.0
+      ],
+      "sha256": "76353b69248f763e0f82e493408bda9cc74bf4c78c2b613a1f6ed24e720cffd7",
+      "page": 0,
+      "pages": 37,
+      "generation": 1,
+      "results": [
+        {
+          "id": 100,
+          "kind": "match",
+          "value": 1094926932,
+          "expected": 1094926932
+        },
+        {
+          "id": 101,
+          "kind": "observed",
+          "value": 2452085
+        },
+        {
+          "id": 102,
+          "kind": "observed",
+          "value": 605028576
+        },
+        {
+          "id": 103,
+          "kind": "observed",
+          "value": 805306436
+        },
+        {
+          "id": 104,
+          "kind": "observed",
+          "value": 1879499875
+        },
+        {
+          "id": 105,
+          "kind": "observed",
+          "value": 2155872240
+        },
+        {
+          "id": 106,
+          "kind": "observed",
+          "value": 2155870892
+        },
+        {
+          "id": 107,
+          "kind": "observed",
+          "value": 8388608
+        },
+        {
+          "id": 108,
+          "kind": "observed",
+          "value": 65536
+        },
+        {
+          "id": 109,
+          "kind": "observed",
+          "value": 0
+        }
+      ]
+    },
+    {
+      "file": "console-timing.png",
+      "source": "console-screen-02.png",
+      "source_size": [
+        693,
+        224
+      ],
+      "scale": [
+        2.210526315789474,
+        1.0
+      ],
+      "grid": [
+        19.952380952380953,
+        358.0,
+        6.0,
+        6.0
+      ],
+      "sha256": "cb753d78d6293a209950eeb70e4741262d0aac04f25da3644acd187abe441cdb",
+      "page": 7,
+      "pages": 37,
+      "generation": 2,
+      "results": [
+        {
+          "id": 24,
+          "kind": "timing",
+          "value": 130,
+          "lower": 129,
+          "upper": 130,
+          "from_center": 1,
+          "outside": 0
+        },
+        {
+          "id": 25,
+          "kind": "timing",
+          "value": 130,
+          "lower": 129,
+          "upper": 130,
+          "from_center": 1,
+          "outside": 0
+        },
+        {
+          "id": 26,
+          "kind": "timing",
+          "value": 97,
+          "lower": 97,
+          "upper": 98,
+          "from_center": 0,
+          "outside": 0
+        },
+        {
+          "id": 27,
+          "kind": "timing",
+          "value": 98,
+          "lower": 97,
+          "upper": 98,
+          "from_center": 1,
+          "outside": 0
+        },
+        {
+          "id": 28,
+          "kind": "timing",
+          "value": 130,
+          "lower": 129,
+          "upper": 130,
+          "from_center": 1,
+          "outside": 0
+        },
+        {
+          "id": 29,
+          "kind": "timing",
+          "value": 130,
+          "lower": 129,
+          "upper": 130,
+          "from_center": 1,
+          "outside": 0
+        },
+        {
+          "id": 30,
+          "kind": "timing",
+          "value": 97,
+          "lower": 97,
+          "upper": 98,
+          "from_center": 0,
+          "outside": 0
+        },
+        {
+          "id": 31,
+          "kind": "timing",
+          "value": 97,
+          "lower": 97,
+          "upper": 98,
+          "from_center": 0,
+          "outside": 0
+        },
+        {
+          "id": 200,
+          "kind": "match",
+          "value": 0,
+          "expected": 0
+        },
+        {
+          "id": 201,
+          "kind": "match",
+          "value": 0,
+          "expected": 0
+        }
+      ]
+    }
+  ],
+  "image_transform": "White optical outline: x scale = width / 304; y scale = height / 52. Resample each axis to two pixels per logical pixel, then center pad/crop to 640x480. CRC-decode and compare every visible record with its source USB generation.",
+  "landing_id_mapping": "Historical mem.* IDs 700\u2013798 map to current IDs 900\u2013998 by adding 200. Historical transcripts remain unmodified.",
+  "durable_archives": [
+    {
+      "original": "/private/tmp/accu64-memory-cohort-final-eunkrls1",
+      "archive": "/Users/rcombs/Library/Developer/Accu64Validation/runs/99ea161ea38f12956549f469d7e388a72686f6cdf425535bda6b6e448d9f8194/accu64-memory-cohort-final-eunkrls1",
+      "rom_sha256": "99ea161ea38f12956549f469d7e388a72686f6cdf425535bda6b6e448d9f8194"
+    },
+    {
+      "original": "/private/tmp/accu64-memory-cohort-final-39q112n7",
+      "archive": "/Users/rcombs/Library/Developer/Accu64Validation/runs/99ea161ea38f12956549f469d7e388a72686f6cdf425535bda6b6e448d9f8194/accu64-memory-cohort-final-39q112n7",
+      "rom_sha256": "99ea161ea38f12956549f469d7e388a72686f6cdf425535bda6b6e448d9f8194"
+    }
+  ]
+}

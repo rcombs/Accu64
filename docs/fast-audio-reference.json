@@ -1,0 +1,370 @@
+{
+  "rom": "d2f483885450ab20a4d27bae3983a2e81c13304319542b295e9ec1cc8be77eb3",
+  "off_seconds": 5.025057208957151,
+  "upload": "X7 volatile USB",
+  "launch_seconds": 18.09195324999746,
+  "audio_commands": [
+    {
+      "command": "RUN 412",
+      "generation": 4,
+      "completed": true,
+      "seconds": 2.2200599589850754
+    },
+    {
+      "command": "FAST",
+      "generation": 5,
+      "completed": true,
+      "seconds": 17.242152375052683
+    },
+    {
+      "command": "ALL",
+      "generation": 6,
+      "completed": true,
+      "seconds": 42.620400625048205
+    }
+  ],
+  "text_complete": true,
+  "command_roundtrip": true,
+  "screenshots": [
+    {
+      "file": "console-summary.png",
+      "source": "console-screen-00.png",
+      "source_size": [
+        1893,
+        1064
+      ],
+      "scale": [
+        5.8980263157894735,
+        4.461538461538462
+      ],
+      "grid": [
+        20.296918008174156,
+        359.1638230190862,
+        6.000844524147135,
+        6.000433776749567
+      ],
+      "sha256": "f07b3bf5abb57bb7f5872e69dbbeda9621885f26c51ad5e3850e771de3794bbf",
+      "type": "summary",
+      "generation": 1,
+      "total": 417,
+      "counts": {
+        "match": 175,
+        "different": 1,
+        "timing_in": 12,
+        "timing_out": 0,
+        "observed": 212,
+        "skipped": 16,
+        "expected_fault": 1,
+        "fault": 0,
+        "pending": 0
+      }
+    },
+    {
+      "file": "console-results.png",
+      "source": "console-screen-01.png",
+      "source_size": [
+        1893,
+        1064
+      ],
+      "scale": [
+        5.8980263157894735,
+        4.461538461538462
+      ],
+      "grid": [
+        20.296918008174156,
+        359.1638230190862,
+        6.000844524147135,
+        6.000433776749567
+      ],
+      "sha256": "365ba036afe1641c1f70959410880d3d2a081144be16271ae7abf1590c3d93c5",
+      "page": 0,
+      "pages": 42,
+      "generation": 1,
+      "results": [
+        {
+          "id": 100,
+          "kind": "match",
+          "value": 1094926932,
+          "expected": 1094926932
+        },
+        {
+          "id": 101,
+          "kind": "observed",
+          "value": 2525032
+        },
+        {
+          "id": 102,
+          "kind": "observed",
+          "value": 605028576
+        },
+        {
+          "id": 103,
+          "kind": "observed",
+          "value": 80
+        },
+        {
+          "id": 104,
+          "kind": "observed",
+          "value": 1879499875
+        },
+        {
+          "id": 105,
+          "kind": "observed",
+          "value": 2155872240
+        },
+        {
+          "id": 106,
+          "kind": "observed",
+          "value": 2155870892
+        },
+        {
+          "id": 107,
+          "kind": "observed",
+          "value": 8388608
+        },
+        {
+          "id": 108,
+          "kind": "observed",
+          "value": 65536
+        },
+        {
+          "id": 109,
+          "kind": "observed",
+          "value": 0
+        }
+      ]
+    },
+    {
+      "file": "console-timing.png",
+      "source": "console-screen-02.png",
+      "source_size": [
+        1893,
+        1064
+      ],
+      "scale": [
+        5.8980263157894735,
+        4.461538461538462
+      ],
+      "grid": [
+        20.296918008174156,
+        359.1638230190862,
+        6.000844524147135,
+        6.000433776749567
+      ],
+      "sha256": "29fadb63cd2099120b98f0fe8acf198ca9337a4d2580278f2c753fdde773cf43",
+      "page": 7,
+      "pages": 42,
+      "generation": 2,
+      "results": [
+        {
+          "id": 24,
+          "kind": "timing",
+          "value": 130,
+          "lower": 129,
+          "upper": 130,
+          "from_center": 1,
+          "outside": 0
+        },
+        {
+          "id": 25,
+          "kind": "timing",
+          "value": 130,
+          "lower": 129,
+          "upper": 130,
+          "from_center": 1,
+          "outside": 0
+        },
+        {
+          "id": 26,
+          "kind": "timing",
+          "value": 97,
+          "lower": 97,
+          "upper": 98,
+          "from_center": 0,
+          "outside": 0
+        },
+        {
+          "id": 27,
+          "kind": "timing",
+          "value": 98,
+          "lower": 97,
+          "upper": 98,
+          "from_center": 1,
+          "outside": 0
+        },
+        {
+          "id": 28,
+          "kind": "timing",
+          "value": 129,
+          "lower": 129,
+          "upper": 130,
+          "from_center": 0,
+          "outside": 0
+        },
+        {
+          "id": 29,
+          "kind": "timing",
+          "value": 129,
+          "lower": 129,
+          "upper": 130,
+          "from_center": 0,
+          "outside": 0
+        },
+        {
+          "id": 30,
+          "kind": "timing",
+          "value": 97,
+          "lower": 97,
+          "upper": 98,
+          "from_center": 0,
+          "outside": 0
+        },
+        {
+          "id": 31,
+          "kind": "timing",
+          "value": 97,
+          "lower": 97,
+          "upper": 98,
+          "from_center": 0,
+          "outside": 0
+        },
+        {
+          "id": 200,
+          "kind": "match",
+          "value": 0,
+          "expected": 0
+        },
+        {
+          "id": 201,
+          "kind": "match",
+          "value": 0,
+          "expected": 0
+        }
+      ]
+    }
+  ],
+  "handoff": null,
+  "controller_mask": 15,
+  "pif_roundtrip": true,
+  "all_roundtrip": true,
+  "usb_seconds": 0.12970820802729577,
+  "schema": 1,
+  "date": "2026-12-03",
+  "source_base": "3ec02944c960b74363be9292fdfb458acd29439f",
+  "console": "NTSC N64, Expansion Pak, EverDrive X7, four neutral controllers",
+  "sdk_revision": "e356bf3f56f7afbf7e5246329562f145965cfdfc",
+  "full_build_sha256": "ff5fcece4ee9cdbd26a3b62b9420e42dc04101fb7ebb4f7ba84837ccc0ce6c24",
+  "full_build_note": "Built; ALL on the fast-start ROM validates the same full-batch execution path. Separate full-start cold boot not repeated.",
+  "capture_directory": "/private/tmp/accu64-fast-audio-7vqzq6pz",
+  "capture_sha256": {
+    "console.json": "cf54ba15724bb99f537fe5024a26775840b44706e1d14c6a81a072166c089f63",
+    "console.txt": "42efa3f6f6c6bdef0238bffd851d14e0ad19dc83e05af700b94c929dd11f6129",
+    "console.wire": "5f2f66103f1115e2c7b7f33d31b4e1c43ff0de5ce1c788c6e42105b4f1eacba3"
+  },
+  "reference_file": "fast-audio-reference.txt",
+  "reference_sha256": "24d6b0ee1c1ceec18e7b3385540986fc5b216c18590442bf4c03e8a2395316f0",
+  "extraction": "Unmodified recovery, audio and extended-contention rows from generations 1, 4, 5, 6; BEGIN counts adjusted to 32.",
+  "trials": [
+    {
+      "generation": 1,
+      "counts": {
+        "MATCH": 175,
+        "OBSERVED": 212,
+        "DIFFERENT": 1,
+        "EXPECTED": 1,
+        "TIMING": 12,
+        "SKIPPED": 16
+      },
+      "issues": []
+    },
+    {
+      "generation": 2,
+      "counts": {
+        "MATCH": 175,
+        "OBSERVED": 212,
+        "DIFFERENT": 1,
+        "EXPECTED": 1,
+        "TIMING": 12,
+        "SKIPPED": 16
+      },
+      "issues": []
+    },
+    {
+      "generation": 3,
+      "counts": {
+        "MATCH": 175,
+        "OBSERVED": 212,
+        "DIFFERENT": 1,
+        "EXPECTED": 1,
+        "TIMING": 12,
+        "SKIPPED": 16
+      },
+      "issues": []
+    },
+    {
+      "generation": 4,
+      "counts": {
+        "MATCH": 175,
+        "OBSERVED": 213,
+        "DIFFERENT": 1,
+        "EXPECTED": 1,
+        "TIMING": 12,
+        "SKIPPED": 15
+      },
+      "issues": []
+    },
+    {
+      "generation": 5,
+      "counts": {
+        "MATCH": 174,
+        "OBSERVED": 212,
+        "DIFFERENT": 1,
+        "EXPECTED": 1,
+        "TIMING": 12,
+        "SKIPPED": 17
+      },
+      "issues": [
+        [
+          600,
+          "SKIPPED",
+          [
+            1,
+            0,
+            0
+          ],
+          "pi.dma.dram-addr-while-busy"
+        ]
+      ]
+    },
+    {
+      "generation": 6,
+      "counts": {
+        "MATCH": 174,
+        "OBSERVED": 228,
+        "DIFFERENT": 1,
+        "EXPECTED": 1,
+        "TIMING": 12,
+        "SKIPPED": 1
+      },
+      "issues": [
+        [
+          600,
+          "SKIPPED",
+          [
+            1,
+            0,
+            0
+          ],
+          "pi.dma.dram-addr-while-busy"
+        ]
+      ]
+    }
+  ],
+  "durable_archives": [
+    {
+      "original": "/private/tmp/accu64-fast-audio-7vqzq6pz",
+      "archive": "/Users/rcombs/Library/Developer/Accu64Validation/runs/d2f483885450ab20a4d27bae3983a2e81c13304319542b295e9ec1cc8be77eb3/accu64-fast-audio-7vqzq6pz",
+      "rom_sha256": "d2f483885450ab20a4d27bae3983a2e81c13304319542b295e9ec1cc8be77eb3"
+    }
+  ]
+}

@@ -1,0 +1,956 @@
+{
+  "schema": 1,
+  "date": "2026-12-03",
+  "source_base": "0fba3560fd914da743dab30a55a15a1fa4146188",
+  "source_commit": "51ef547bb4690086b2d76da20f7345dcf0bcf949",
+  "sdk_revision": "e356bf3f56f7afbf7e5246329562f145965cfdfc",
+  "console": "NTSC N64, Expansion Pak, EverDrive X7 volatile upload, four neutral Teensy replay ports",
+  "full_rom_sha256": "902b1b8daff58f32a46193c0abd6fbef5a98c298f136e2f8375ba16833dc9933",
+  "fast_start_rom_sha256": "0a7246a01a71af49040c20062a8fbf6010dc0bdc14dc2bafd821268c38772126",
+  "reference_file": "landing-reference.txt",
+  "reference_sha256": "a1d7f231c7edf167d3d205490be31daf207ce9717bd5d031a59fc2ce9db09aa3",
+  "extraction": "Unmodified recovery, audio, contention and memory rows from full-ROM generations 1, 5 and 6; BEGIN counts adjusted to 173.",
+  "known_exceptions": "Boot 139 retains 16-bit VI scanout. SI INFO 539 reproduces the documented early port-2 replay-board response. Runtime PI 600 rejects inherited busy state, reason 1. No memory/contention setup or witness failures.",
+  "runs": [
+    {
+      "mode": "full",
+      "capture": {
+        "rom": "902b1b8daff58f32a46193c0abd6fbef5a98c298f136e2f8375ba16833dc9933",
+        "off_seconds": 5.030081832897849,
+        "upload": "X7 volatile USB",
+        "launch_seconds": 44.302917832974344,
+        "audio_commands": [
+          {
+            "command": "RUN 412",
+            "generation": 4,
+            "completed": true,
+            "seconds": 2.315230041043833
+          },
+          {
+            "command": "FAST",
+            "generation": 5,
+            "completed": true,
+            "seconds": 18.035398583044298
+          },
+          {
+            "command": "ALL",
+            "generation": 6,
+            "completed": true,
+            "seconds": 43.42329870793037
+          },
+          {
+            "command": "RUN 836",
+            "generation": 7,
+            "completed": true,
+            "seconds": 2.388198291999288
+          },
+          {
+            "command": "RUN 842",
+            "generation": 8,
+            "completed": true,
+            "seconds": 2.3950790830422193
+          },
+          {
+            "command": "RUN 900",
+            "generation": 9,
+            "completed": true,
+            "seconds": 0.316113542066887
+          }
+        ],
+        "text_complete": true,
+        "command_roundtrip": true,
+        "screenshots": [
+          "console-screen-00.png",
+          "console-screen-01.png",
+          "console-screen-02.png"
+        ],
+        "handoff": null,
+        "controller_mask": 15,
+        "pif_roundtrip": true,
+        "all_roundtrip": true,
+        "usb_seconds": 0.2150183329358697
+      },
+      "source_directory": "/private/tmp/accu64-land-merged-full-_mun9am4",
+      "durable_archive": "/Users/rcombs/Library/Developer/Accu64Validation/runs/902b1b8daff58f32a46193c0abd6fbef5a98c298f136e2f8375ba16833dc9933/accu64-land-merged-full-_mun9am4",
+      "file_sha256": {
+        "accu64.z64": "902b1b8daff58f32a46193c0abd6fbef5a98c298f136e2f8375ba16833dc9933",
+        "console.json": "b43316642eab1a97e51d83c0e698d262638ac20430461c330778b446f8b74746",
+        "console.txt": "1707a055ab02f7e85f1b6ff3c8b52b2509d58b89032708b1c7087b9bd39aa2c3",
+        "console.wire": "9c73adb88c277fdee04cc55185da8d94fa8b310f2ebe6008cb5852e766fe1b05"
+      },
+      "trials": [
+        {
+          "generation": 1,
+          "counts": {
+            "MATCH": 190,
+            "OBSERVED": 231,
+            "DIFFERENT": 1,
+            "EXPECTED": 1,
+            "TIMING": 123
+          },
+          "issues": [
+            [
+              539,
+              "TIMING",
+              [
+                77415,
+                77570,
+                77826,
+                -283,
+                -155
+              ],
+              "si.pif.info-timing.batch"
+            ]
+          ]
+        },
+        {
+          "generation": 2,
+          "counts": {
+            "MATCH": 190,
+            "OBSERVED": 231,
+            "DIFFERENT": 1,
+            "EXPECTED": 1,
+            "TIMING": 123
+          },
+          "issues": [
+            [
+              539,
+              "TIMING",
+              [
+                77415,
+                77570,
+                77826,
+                -283,
+                -155
+              ],
+              "si.pif.info-timing.batch"
+            ]
+          ]
+        },
+        {
+          "generation": 3,
+          "counts": {
+            "MATCH": 190,
+            "OBSERVED": 231,
+            "DIFFERENT": 1,
+            "EXPECTED": 1,
+            "TIMING": 123
+          },
+          "issues": [
+            [
+              539,
+              "TIMING",
+              [
+                77415,
+                77570,
+                77826,
+                -283,
+                -155
+              ],
+              "si.pif.info-timing.batch"
+            ]
+          ]
+        },
+        {
+          "generation": 4,
+          "counts": {
+            "MATCH": 190,
+            "OBSERVED": 231,
+            "DIFFERENT": 1,
+            "EXPECTED": 1,
+            "TIMING": 123
+          },
+          "issues": [
+            [
+              539,
+              "TIMING",
+              [
+                77415,
+                77570,
+                77826,
+                -283,
+                -155
+              ],
+              "si.pif.info-timing.batch"
+            ]
+          ]
+        },
+        {
+          "generation": 5,
+          "counts": {
+            "MATCH": 189,
+            "OBSERVED": 215,
+            "DIFFERENT": 1,
+            "EXPECTED": 1,
+            "TIMING": 123,
+            "SKIPPED": 17
+          },
+          "issues": [
+            [
+              539,
+              "TIMING",
+              [
+                77415,
+                77570,
+                77826,
+                -283,
+                -155
+              ],
+              "si.pif.info-timing.batch"
+            ],
+            [
+              600,
+              "SKIPPED",
+              [
+                1,
+                0,
+                0
+              ],
+              "pi.dma.dram-addr-while-busy"
+            ]
+          ]
+        },
+        {
+          "generation": 6,
+          "counts": {
+            "MATCH": 189,
+            "OBSERVED": 231,
+            "DIFFERENT": 1,
+            "EXPECTED": 1,
+            "TIMING": 123,
+            "SKIPPED": 1
+          },
+          "issues": [
+            [
+              539,
+              "TIMING",
+              [
+                77414,
+                77570,
+                77826,
+                -284,
+                -156
+              ],
+              "si.pif.info-timing.batch"
+            ],
+            [
+              600,
+              "SKIPPED",
+              [
+                1,
+                0,
+                0
+              ],
+              "pi.dma.dram-addr-while-busy"
+            ]
+          ]
+        },
+        {
+          "generation": 7,
+          "counts": {
+            "MATCH": 189,
+            "OBSERVED": 231,
+            "DIFFERENT": 1,
+            "EXPECTED": 1,
+            "TIMING": 123,
+            "SKIPPED": 1
+          },
+          "issues": [
+            [
+              539,
+              "TIMING",
+              [
+                77414,
+                77570,
+                77826,
+                -284,
+                -156
+              ],
+              "si.pif.info-timing.batch"
+            ],
+            [
+              600,
+              "SKIPPED",
+              [
+                1,
+                0,
+                0
+              ],
+              "pi.dma.dram-addr-while-busy"
+            ]
+          ]
+        },
+        {
+          "generation": 8,
+          "counts": {
+            "MATCH": 189,
+            "OBSERVED": 231,
+            "DIFFERENT": 1,
+            "EXPECTED": 1,
+            "TIMING": 123,
+            "SKIPPED": 1
+          },
+          "issues": [
+            [
+              539,
+              "TIMING",
+              [
+                77414,
+                77570,
+                77826,
+                -284,
+                -156
+              ],
+              "si.pif.info-timing.batch"
+            ],
+            [
+              600,
+              "SKIPPED",
+              [
+                1,
+                0,
+                0
+              ],
+              "pi.dma.dram-addr-while-busy"
+            ]
+          ]
+        },
+        {
+          "generation": 9,
+          "counts": {
+            "MATCH": 189,
+            "OBSERVED": 231,
+            "DIFFERENT": 1,
+            "EXPECTED": 1,
+            "TIMING": 123,
+            "SKIPPED": 1
+          },
+          "issues": [
+            [
+              539,
+              "TIMING",
+              [
+                77414,
+                77570,
+                77826,
+                -284,
+                -156
+              ],
+              "si.pif.info-timing.batch"
+            ],
+            [
+              600,
+              "SKIPPED",
+              [
+                1,
+                0,
+                0
+              ],
+              "pi.dma.dram-addr-while-busy"
+            ]
+          ]
+        }
+      ],
+      "screenshots": [
+        {
+          "file": "console-summary.png",
+          "source": "console-screen-00.png",
+          "source_size": [
+            693,
+            224
+          ],
+          "scale": [
+            2.213815789473684,
+            1.0
+          ],
+          "grid": [
+            20.936071238702816,
+            358.0,
+            5.99934495329232,
+            6.0
+          ],
+          "sha256": "cd735b46e1ec244a4b396af4125ea70d4596b058ccaf6f1c15f8e5eaecd793e8",
+          "type": "summary",
+          "generation": 1,
+          "total": 546,
+          "counts": {
+            "match": 190,
+            "different": 1,
+            "timing_in": 122,
+            "timing_out": 1,
+            "observed": 231,
+            "skipped": 0,
+            "expected_fault": 1,
+            "fault": 0,
+            "pending": 0
+          }
+        },
+        {
+          "file": "console-results.png",
+          "source": "console-screen-01.png",
+          "source_size": [
+            693,
+            224
+          ],
+          "scale": [
+            2.210526315789474,
+            1.0
+          ],
+          "grid": [
+            19.952380952380953,
+            358.0,
+            6.0,
+            6.0
+          ],
+          "sha256": "21f6c2d6cfd637f06220febbf242fb4acd4f85b394ddcdf3c264a09fbbc8d4e1",
+          "page": 0,
+          "pages": 55,
+          "generation": 1,
+          "results": [
+            {
+              "id": 100,
+              "kind": "match",
+              "value": 1094926932,
+              "expected": 1094926932
+            },
+            {
+              "id": 101,
+              "kind": "observed",
+              "value": 2716123
+            },
+            {
+              "id": 102,
+              "kind": "observed",
+              "value": 605028576
+            },
+            {
+              "id": 103,
+              "kind": "observed",
+              "value": 2415919168
+            },
+            {
+              "id": 104,
+              "kind": "observed",
+              "value": 1879499875
+            },
+            {
+              "id": 105,
+              "kind": "observed",
+              "value": 2155872240
+            },
+            {
+              "id": 106,
+              "kind": "observed",
+              "value": 2155870892
+            },
+            {
+              "id": 107,
+              "kind": "observed",
+              "value": 8388608
+            },
+            {
+              "id": 108,
+              "kind": "observed",
+              "value": 65536
+            },
+            {
+              "id": 109,
+              "kind": "observed",
+              "value": 0
+            }
+          ]
+        },
+        {
+          "file": "console-timing.png",
+          "source": "console-screen-02.png",
+          "source_size": [
+            693,
+            224
+          ],
+          "scale": [
+            2.210526315789474,
+            1.0
+          ],
+          "grid": [
+            19.952380952380953,
+            358.0,
+            6.0,
+            6.0
+          ],
+          "sha256": "537e381686a00742e5227590a9a0609b62161c37981126a66551649c6906b02d",
+          "page": 7,
+          "pages": 55,
+          "generation": 2,
+          "results": [
+            {
+              "id": 24,
+              "kind": "timing",
+              "value": 129,
+              "lower": 129,
+              "upper": 130,
+              "from_center": 0,
+              "outside": 0
+            },
+            {
+              "id": 25,
+              "kind": "timing",
+              "value": 130,
+              "lower": 129,
+              "upper": 130,
+              "from_center": 1,
+              "outside": 0
+            },
+            {
+              "id": 26,
+              "kind": "timing",
+              "value": 98,
+              "lower": 97,
+              "upper": 98,
+              "from_center": 1,
+              "outside": 0
+            },
+            {
+              "id": 27,
+              "kind": "timing",
+              "value": 97,
+              "lower": 97,
+              "upper": 98,
+              "from_center": 0,
+              "outside": 0
+            },
+            {
+              "id": 28,
+              "kind": "timing",
+              "value": 129,
+              "lower": 129,
+              "upper": 130,
+              "from_center": 0,
+              "outside": 0
+            },
+            {
+              "id": 29,
+              "kind": "timing",
+              "value": 129,
+              "lower": 129,
+              "upper": 130,
+              "from_center": 0,
+              "outside": 0
+            },
+            {
+              "id": 30,
+              "kind": "timing",
+              "value": 97,
+              "lower": 97,
+              "upper": 98,
+              "from_center": 0,
+              "outside": 0
+            },
+            {
+              "id": 31,
+              "kind": "timing",
+              "value": 97,
+              "lower": 97,
+              "upper": 98,
+              "from_center": 0,
+              "outside": 0
+            },
+            {
+              "id": 700,
+              "kind": "timing",
+              "value": 4885,
+              "lower": 4820,
+              "upper": 4942,
+              "from_center": 4,
+              "outside": 0
+            },
+            {
+              "id": 701,
+              "kind": "timing",
+              "value": 516,
+              "lower": 516,
+              "upper": 518,
+              "from_center": -1,
+              "outside": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "mode": "fast-start",
+      "capture": {
+        "rom": "0a7246a01a71af49040c20062a8fbf6010dc0bdc14dc2bafd821268c38772126",
+        "off_seconds": 5.028017458040267,
+        "upload": "X7 volatile USB",
+        "text_complete": true,
+        "command_roundtrip": true,
+        "screenshots": [
+          "console-screen-00.png",
+          "console-screen-01.png",
+          "console-screen-02.png"
+        ],
+        "handoff": null,
+        "controller_mask": 15,
+        "pif_roundtrip": true,
+        "all_roundtrip": null,
+        "usb_seconds": 0.21812554099597037
+      },
+      "source_directory": "/private/tmp/accu64-land-merged-fast-cjcc8zsp",
+      "durable_archive": "/Users/rcombs/Library/Developer/Accu64Validation/runs/0a7246a01a71af49040c20062a8fbf6010dc0bdc14dc2bafd821268c38772126/accu64-land-merged-fast-cjcc8zsp",
+      "file_sha256": {
+        "accu64.z64": "0a7246a01a71af49040c20062a8fbf6010dc0bdc14dc2bafd821268c38772126",
+        "console.json": "489758750e6317f97be5092e161a23dcd1f331e1da3d601be2cc78b998a6fb9e",
+        "console.txt": "bdfbd536d824aa538543549459358d85492e48df951ee5e6446c07f35e7c838b",
+        "console.wire": "1600d01eaaa86e5995569742514270e613b34342c8ed545a7a7d6f61d16a4b90"
+      },
+      "trials": [
+        {
+          "generation": 1,
+          "counts": {
+            "MATCH": 190,
+            "OBSERVED": 215,
+            "DIFFERENT": 1,
+            "EXPECTED": 1,
+            "TIMING": 123,
+            "SKIPPED": 16
+          },
+          "issues": [
+            [
+              539,
+              "TIMING",
+              [
+                77415,
+                77570,
+                77826,
+                -283,
+                -155
+              ],
+              "si.pif.info-timing.batch"
+            ]
+          ]
+        },
+        {
+          "generation": 2,
+          "counts": {
+            "MATCH": 190,
+            "OBSERVED": 215,
+            "DIFFERENT": 1,
+            "EXPECTED": 1,
+            "TIMING": 123,
+            "SKIPPED": 16
+          },
+          "issues": [
+            [
+              539,
+              "TIMING",
+              [
+                77415,
+                77570,
+                77826,
+                -283,
+                -155
+              ],
+              "si.pif.info-timing.batch"
+            ]
+          ]
+        },
+        {
+          "generation": 3,
+          "counts": {
+            "MATCH": 190,
+            "OBSERVED": 215,
+            "DIFFERENT": 1,
+            "EXPECTED": 1,
+            "TIMING": 123,
+            "SKIPPED": 16
+          },
+          "issues": [
+            [
+              539,
+              "TIMING",
+              [
+                77415,
+                77570,
+                77826,
+                -283,
+                -155
+              ],
+              "si.pif.info-timing.batch"
+            ]
+          ]
+        }
+      ],
+      "screenshots": [
+        {
+          "file": "console-summary.png",
+          "source": "console-screen-00.png",
+          "source_size": [
+            1893,
+            1064
+          ],
+          "scale": [
+            5.8980263157894735,
+            4.461538461538462
+          ],
+          "grid": [
+            20.296918008174156,
+            359.1638230190862,
+            6.000844524147135,
+            6.000433776749567
+          ],
+          "sha256": "abbdac5fb0e31dc69f0a131ad2e9dea02d9dc4e12f5e33a8be3e2e312329f285",
+          "type": "summary",
+          "generation": 1,
+          "total": 546,
+          "counts": {
+            "match": 190,
+            "different": 1,
+            "timing_in": 122,
+            "timing_out": 1,
+            "observed": 215,
+            "skipped": 16,
+            "expected_fault": 1,
+            "fault": 0,
+            "pending": 0
+          }
+        },
+        {
+          "file": "console-results.png",
+          "source": "console-screen-01.png",
+          "source_size": [
+            1893,
+            1064
+          ],
+          "scale": [
+            5.8980263157894735,
+            4.461538461538462
+          ],
+          "grid": [
+            20.296918008174156,
+            359.1638230190862,
+            6.000844524147135,
+            6.000433776749567
+          ],
+          "sha256": "e926fd68a5a224d187efc3f8599b350d6fb1a4755e0166dd83ee5bda3d049e3c",
+          "page": 0,
+          "pages": 55,
+          "generation": 1,
+          "results": [
+            {
+              "id": 100,
+              "kind": "match",
+              "value": 1094926932,
+              "expected": 1094926932
+            },
+            {
+              "id": 101,
+              "kind": "observed",
+              "value": 2716879
+            },
+            {
+              "id": 102,
+              "kind": "observed",
+              "value": 605028576
+            },
+            {
+              "id": 103,
+              "kind": "observed",
+              "value": 2952790120
+            },
+            {
+              "id": 104,
+              "kind": "observed",
+              "value": 1879499875
+            },
+            {
+              "id": 105,
+              "kind": "observed",
+              "value": 2155872240
+            },
+            {
+              "id": 106,
+              "kind": "observed",
+              "value": 2155870892
+            },
+            {
+              "id": 107,
+              "kind": "observed",
+              "value": 8388608
+            },
+            {
+              "id": 108,
+              "kind": "observed",
+              "value": 65536
+            },
+            {
+              "id": 109,
+              "kind": "observed",
+              "value": 0
+            }
+          ]
+        },
+        {
+          "file": "console-timing.png",
+          "source": "console-screen-02.png",
+          "source_size": [
+            1893,
+            1064
+          ],
+          "scale": [
+            5.8980263157894735,
+            4.461538461538462
+          ],
+          "grid": [
+            20.296918008174156,
+            359.1638230190862,
+            6.000844524147135,
+            6.000433776749567
+          ],
+          "sha256": "6f06200508d33d0443bd82e400735ac26660fc8a2f73a7d21ea7d60b6fde7a3f",
+          "page": 7,
+          "pages": 55,
+          "generation": 2,
+          "results": [
+            {
+              "id": 24,
+              "kind": "timing",
+              "value": 130,
+              "lower": 129,
+              "upper": 130,
+              "from_center": 1,
+              "outside": 0
+            },
+            {
+              "id": 25,
+              "kind": "timing",
+              "value": 130,
+              "lower": 129,
+              "upper": 130,
+              "from_center": 1,
+              "outside": 0
+            },
+            {
+              "id": 26,
+              "kind": "timing",
+              "value": 98,
+              "lower": 97,
+              "upper": 98,
+              "from_center": 1,
+              "outside": 0
+            },
+            {
+              "id": 27,
+              "kind": "timing",
+              "value": 97,
+              "lower": 97,
+              "upper": 98,
+              "from_center": 0,
+              "outside": 0
+            },
+            {
+              "id": 28,
+              "kind": "timing",
+              "value": 129,
+              "lower": 129,
+              "upper": 130,
+              "from_center": 0,
+              "outside": 0
+            },
+            {
+              "id": 29,
+              "kind": "timing",
+              "value": 130,
+              "lower": 129,
+              "upper": 130,
+              "from_center": 1,
+              "outside": 0
+            },
+            {
+              "id": 30,
+              "kind": "timing",
+              "value": 98,
+              "lower": 97,
+              "upper": 98,
+              "from_center": 1,
+              "outside": 0
+            },
+            {
+              "id": 31,
+              "kind": "timing",
+              "value": 98,
+              "lower": 97,
+              "upper": 98,
+              "from_center": 1,
+              "outside": 0
+            },
+            {
+              "id": 700,
+              "kind": "timing",
+              "value": 4884,
+              "lower": 4820,
+              "upper": 4942,
+              "from_center": 3,
+              "outside": 0
+            },
+            {
+              "id": 701,
+              "kind": "timing",
+              "value": 517,
+              "lower": 516,
+              "upper": 518,
+              "from_center": 0,
+              "outside": 0
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "historical_archives": [
+    {
+      "original": "/private/tmp/accu64-multi-fast-clean-hb__1hk5",
+      "archive": "/Users/rcombs/Library/Developer/Accu64Validation/runs/1d422dced88b2b95e4d0d924d85fffe76f16bfc2e965fe640176c900111b3300/accu64-multi-fast-clean-hb__1hk5",
+      "rom_sha256": "1d422dced88b2b95e4d0d924d85fffe76f16bfc2e965fe640176c900111b3300"
+    },
+    {
+      "original": "/private/tmp/accu64-memory-cohort-final-eunkrls1",
+      "archive": "/Users/rcombs/Library/Developer/Accu64Validation/runs/99ea161ea38f12956549f469d7e388a72686f6cdf425535bda6b6e448d9f8194/accu64-memory-cohort-final-eunkrls1",
+      "rom_sha256": "99ea161ea38f12956549f469d7e388a72686f6cdf425535bda6b6e448d9f8194"
+    },
+    {
+      "original": "/private/tmp/accu64-memory-cohort-final-39q112n7",
+      "archive": "/Users/rcombs/Library/Developer/Accu64Validation/runs/99ea161ea38f12956549f469d7e388a72686f6cdf425535bda6b6e448d9f8194/accu64-memory-cohort-final-39q112n7",
+      "rom_sha256": "99ea161ea38f12956549f469d7e388a72686f6cdf425535bda6b6e448d9f8194"
+    },
+    {
+      "original": "/private/tmp/accu64-multi-full-final-zxbfy6_e",
+      "archive": "/Users/rcombs/Library/Developer/Accu64Validation/runs/b80b925fdcc9d7413c58d56c22ed29916018aea919cbe84a2965cc3ca01b57b1/accu64-multi-full-final-zxbfy6_e",
+      "rom_sha256": "b80b925fdcc9d7413c58d56c22ed29916018aea919cbe84a2965cc3ca01b57b1"
+    },
+    {
+      "original": "/private/tmp/accu64-fast-audio-7vqzq6pz",
+      "archive": "/Users/rcombs/Library/Developer/Accu64Validation/runs/d2f483885450ab20a4d27bae3983a2e81c13304319542b295e9ec1cc8be77eb3/accu64-fast-audio-7vqzq6pz",
+      "rom_sha256": "d2f483885450ab20a4d27bae3983a2e81c13304319542b295e9ec1cc8be77eb3"
+    },
+    {
+      "original": "/private/tmp/accu64-multi-full-clean-9xjsbsni",
+      "archive": "/Users/rcombs/Library/Developer/Accu64Validation/runs/62f71b56e3f8f19496c495d5160ad729b82e082f30d0ee505bee79c8417b0e65/accu64-multi-full-clean-9xjsbsni",
+      "rom_sha256": "62f71b56e3f8f19496c495d5160ad729b82e082f30d0ee505bee79c8417b0e65"
+    },
+    {
+      "original": "/private/tmp/accu64-landing-full-4uttite8",
+      "archive": "/Users/rcombs/Library/Developer/Accu64Validation/runs/47a297e15c4f48dd3e8a2e4c0ac98ae97806c2462ce99b3adccca332e912178b/accu64-landing-full-4uttite8",
+      "rom_sha256": "47a297e15c4f48dd3e8a2e4c0ac98ae97806c2462ce99b3adccca332e912178b"
+    },
+    {
+      "original": "/private/tmp/accu64-land-final-full-x74jyknz",
+      "archive": "/Users/rcombs/Library/Developer/Accu64Validation/runs/4e434e4f7587e3d29230cf3405b1ec0690675cefe84e232c33ea278bc18a63ea/accu64-land-final-full-x74jyknz",
+      "rom_sha256": "4e434e4f7587e3d29230cf3405b1ec0690675cefe84e232c33ea278bc18a63ea"
+    },
+    {
+      "original": "/private/tmp/accu64-land-final-fast-cmnqg4bo",
+      "archive": "/Users/rcombs/Library/Developer/Accu64Validation/runs/c85c08c614138a6c0277c87af926f5202a7ddc0dc77d59d98ed115644a4b130c/accu64-land-final-fast-cmnqg4bo",
+      "rom_sha256": "c85c08c614138a6c0277c87af926f5202a7ddc0dc77d59d98ed115644a4b130c"
+    }
+  ]
+}

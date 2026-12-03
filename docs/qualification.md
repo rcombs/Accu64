@@ -1,5 +1,82 @@
 # Console qualification
 
+## Integrated memory and contention suite
+
+The 546-row suite integrates the memory/combined-contention probes and fast
+mode on top of `0fba356`, including the newer CPU, RSP and controller timing
+checks. It uses the [pinned libdragon SDK](../README.md). The full ROM has
+SHA-256 `902b1b8daff58f32a46193c0abd6fbef5a98c298f136e2f8375ba16833dc9933`;
+the fast-start ROM (`ACCU64_FAST=1`) has SHA-256
+`0a7246a01a71af49040c20062a8fbf6010dc0bdc14dc2bafd821268c38772126`.
+Both were cold-booted from volatile USB on the NTSC N64 with Expansion Pak,
+EverDrive-64 X7 and neutral Teensy replay on all four controller ports.
+
+| Result | Full cold boot | Fast-start cold boot |
+|---|---:|---:|
+| Exact matches | 190 | 190 |
+| Known boot difference, ID 139 | 1 | 1 |
+| Timings in range | 122 | 122 |
+| Known replay-board INFO timing outside range, ID 539 | 1 | 1 |
+| Recorded observations | 231 | 215 |
+| Intentional fast skips | 0 | 16 |
+| Unintentionally missing observations | 0 | 0 |
+| Expected faults | 1 | 1 |
+| Other faults or pending rows | 0 | 0 |
+
+The known boot difference remains `VI_CONTROL = 0x00013002`. ID 539
+reproduces the replay board's early port-2 INFO response documented in the
+controller qualification below. Its reference was preserved. Runtime
+batches also encountered the existing PI 600 entry-state guard (skip reason
+1); the cold batches did not. All memory/contention witnesses and retained
+audio checks passed. No timing expectations were relaxed for this landing.
+
+### Modes and phase controls
+
+USB `FAST` completed in **18.035 seconds** and `ALL` in **43.423 seconds**,
+including their reports. Fast mode omits only audio observations 412–415
+and dense combined PI/SI cohorts 824–835 with reason `0x00020000`.
+All other memory probes, core gameplay combinations and both
+refresh-anchored profiles remain enabled. The fast-start cold boot checks
+the build option independently of the runtime command. `RUN 412` completed
+in 2.315 seconds; `ALL` restored all 16 excluded rows.
+
+Fresh `RUN 836` and `RUN 842` cohorts completed in 2.388 and 2.395 seconds.
+The cold refresh-anchored VI/RDP/AI and VI/RDP/AI/SP profiles reported maximum
+edge brackets of 35 Count each (about 0.75 microseconds). Their
+starting-phase envelopes were 190–320 and 203–342 Count after the observed
+marker. These are measured polling bounds, not electrical bus timestamps.
+`RUN 900` also verified the relocated memory ID. The provisional `mem.*`
+range 700–798 is now 900–998 to preserve main's existing COP1/refill IDs;
+older transcripts retain their original IDs and ROM identities.
+
+### Evidence and checks
+
+[Reference rows](landing-reference.txt) preserve recovery, audio and all
+153 memory/contention rows from the full cold, runtime-fast and runtime-full
+batches. [Provenance](landing-reference.json) records both ROM hashes,
+source revision, full transcript/wire hashes, counts, expected exceptions,
+command timings, optical packets and durable archive locations. The raw
+captures and pinned ROMs are retained under the runbook's
+`~/Library/Developer/Accu64Validation/runs/<ROM SHA-256>/` directory.
+Earlier memory measurements remain in the separate
+[pre-integration qualification](memory-qualification.md).
+
+The full cold report transferred 43,872 text bytes in 0.215 seconds; launch
+to its first report took 44.303 seconds. CPU 24 and SI 524 USB round trips
+completed on both builds. The three README screenshots show the full cold
+summary, first result page and CPU 24 timing detail. The fast summary below
+shows 215 observations, 16 skips and zero missing observations. Corrected
+640×480 images were visually inspected, CRC-decoded and checked against
+the corresponding USB generations.
+
+Every commit boundary built successfully and passed its host tests.
+Both final build modes reproduce their qualified ROM hashes. All 12 host
+tests and the extracted-reference validation pass.
+
+![Integrated fast-start summary](screenshots/console-fast-integrated.png)
+
+## Earlier SP interrupt and DMA qualification
+
 The SP interrupt and DMA controls were integrated on top of
 `7b65c3d` and built with the [pinned libdragon SDK](../README.md).
 ROM SHA-256 `5c8f62e173b961a869f10ce7d4e14cf1d52e8ec4b3b5625eb766f6b4e3677ee9`.
