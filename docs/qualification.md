@@ -1,5 +1,76 @@
 # Console qualification
 
+## Same-address RSP branch during maximal IMEM DMA
+
+ID 399 was built from revision `334340c` with the pinned SDK.
+ROM SHA-256
+`a3a0e5c8d0d59764a43dff50822b2701f8834b7598cb3075dca29bc26befed4a`.
+The NTSC N64 with Expansion Pak and EverDrive-64 X7 cold-booted
+from volatile USB with four neutral controllers. The first and
+confirmation 600-row batches recorded 224 exact matches, 142
+in-range timings, 231 observations, one expected breakpoint
+and the manual-only #306 skip. ID 139 retained the usual EverDrive boot difference.
+ID 399 passed at startup and on a separate `RUN 399` on all
+three boots. The qualification optical packets matched USB on
+each boot.
+[Standalone schedule](rsp.md#same-address-branch-during-wrapping-imem-dma)
+
+Each placement produced 18 verified triples per DMA state
+across the three boots. The following are the outer bounds of the
+signed per-trial brackets and RSP-side payload differences.
+
+| BNE PC | DMA | Taken − untaken Count | Taken − untaken bytes | Redirect − taken Count | Redirect − taken bytes |
+| --- | --- | ---: | ---: | ---: | ---: |
+| `560` | idle | +1,406 to +1,645 | — | -110 to +109 | — |
+| `560` | active | +1,429 to +2,124 | +13,464 to +17,312 | -203 to +300 | +0 to +896 |
+| `564` | idle | +1,428 to +1,644 | — | -109 to +108 | — |
+| `564` | active | +1,235 to +1,933 | +11,288 to +15,416 | -204 to +109 | -896 to -256 |
+
+Both same-address pairs use the identical BNE word and fetch the
+same delay-slot and target addresses. The RSP reported the same
+target tag for those arms and the alternate tag for true
+redirects. Untaken silicon cursor samples covered 555,048 to 580,040
+bytes. In-flight source cursors were bracketed by BUSY on both
+sides, the CPU's sparse source/local snapshots enclosed the RSP
+operand, and all runs verified the terminal IMEM payload and ACK.
+
+| Exact-ROM run | Active taken − untaken Count | Active taken − untaken bytes | Untaken payload bytes | Active redirect − taken bytes |
+| --- | ---: | ---: | ---: | ---: |
+| Sealed ares v15 | +4,111 to +4,337 | +29,184 | 261,888 | +0 |
+| Opt-in ares 60-clock | +7,568 to +7,791 | +65,536 | 589,312 to 589,440 | +0 |
+
+Both ares runs completed and matched the DMA-idle Count bands.
+Their active same-address Count and payload contrasts exceeded
+the silicon bands. The opt-in read service trial kept its
+external DMA rule separate from the sealed build. Selected
+Mupen v23 completed the full 1,048,576-byte read by the RSP
+cursor sample. In all its trials MI.SP was already pending at
+the first CPU poll, leaving the signed completion brackets
+and in-flight contrasts unobserved.
+
+The middle boot recorded one #394 first-queue snapshot with
+SP_STATUS `044`, missing DMA_FULL in that sample. The RSP's
+own after-offer FULL witness was 1 and the rest of that test
+completed. The startup #394 result was `DIFFERENT 0x4`.
+The first and confirmation boots passed #394, and all three
+passed #399. The middle capture keeps the discrepancy.
+
+The same-address comparison demonstrates a taken-branch effect
+with the tested instruction footprint held fixed. The measured
+increment from changing the target is small on this schedule.
+This case uses more iterations and a different loop body than
+ID 398.
+
+First USB wire SHA-256 `ad0f5394303e21ca5f6f1d8e40d65a3a202f3e7ed6a0b710847757b1bec11314`.
+First USB text SHA-256 `abc1ff1ccfbcc7d2dffa0e7f2af0b2cc674e2f5874e1f9710d53d45a268e0bf5`.
+Holdout USB wire SHA-256 `8f68afd8485a7bf2c14fca4d267dbdd7e47a0732958a6980e91ece0f54477d93`.
+Holdout USB text SHA-256 `c88895911cf6e88ac2a99c35b817d1c801ea57545ac7e3262eb8e81f5ab5e34e`.
+Confirmation USB wire SHA-256 `b54ece9a60997febc636d7da0b643439c2ca6df9bd65bd33256681783922ca38`.
+Confirmation USB text SHA-256 `9ca9f659240daf7c7b9fc1d24d4fc7ed3312b7e0204574245dfcbff582a45bbc`.
+Sealed ares RAM packet SHA-256 `8645c6ede01df8bb2825a7dc2448af0dbff00ea0c1d8c9c72c2e8e594bc4e89e`.
+Opt-in ares RAM packet SHA-256 `6ae173470590de3237be78d2ddffd554258807745b303d6f95dae23fb2ea5229`.
+Mupen RAM packet SHA-256 `f2a559956e7b2515927ace2343fe87482c753bd13c2f6e2ed5bbf2c75f52bb63`.
+
 ## Covered COPY16 triangle before FullSync
 
 ID 306 was built from revision `951ae9e` with the pinned SDK.
