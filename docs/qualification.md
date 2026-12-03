@@ -59,10 +59,13 @@ No-controller raw USB SHA-256 `c3a021602be24e62194089dce660a7864907bbf4740c7a112
 The skip-8 progressive prototype on the earlier `d1bb1984` ROM reproduced
 SI-before-SP with DMA busy at SI. Sealed v23 gave SP before SI.
 The prototype still completed #1024 about +5,800 Count after SI.
-The earlier console ranges were +16,362–16,812 Count for #1024 and
-+17,676–17,902 Count for #1020. In #1020 the prototype passed the drained
-arm and began the outstanding arm with DPC already idle. The checkpoint
-lead near 78 kB in #1024 motivated measuring onset separately from slope.
+The earlier four-controller console ranges for #1024 were
++16,362–16,758 Count with AI idle and +16,618–16,812 Count with the
+FIFO active. The #1020 drained-DP arm measured +17,676–17,902 Count.
+The prototype passed that arm and began the outstanding-DP arm with
+DPC already idle. The checkpoint lead near 78 kB in #1024 motivated
+measuring onset separately from slope. The slope and signed FIFO
+comparisons use the #1024 samples.
 The holdout receipt `wrapping-dmem-accu64-overlap-01.json` has SHA-256
 `89a40cf2f51441d81aea046a94ff0e84e7ac2179714bd482a3b9a307ea7a8853`.
 
