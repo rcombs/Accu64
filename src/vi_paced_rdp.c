@@ -782,6 +782,187 @@ timeout:
     trace->failed = 1;
 }
 
+/* The one-entry mailbox contains token 1 when the graphics receive begins. */
+enum { RECEIVE_EARLY, RECEIVE_INSIDE, RECEIVE_BOUNDARY, RECEIVE_ARMS };
+enum { RECEIVE_OFFER_PHASE = 518, RECEIVE_WORK = 3100 };
+static const unsigned receive_offsets[RECEIVE_ARMS] = {0, 9000, 3400};
+
+struct receive_vi_event {
+    struct rdp_vi_bracket raw, handler;
+    uint32_t mi, beam, before, after, posted, dropped;
+};
+
+struct receive_queue_trace {
+    struct receive_vi_event vi[3];
+    struct rdp_vi_bracket end, dp, receive, consume;
+    uint32_t phase, launch_vi, offer_vi, entry, entry_vi, entry_mi, entry_status, receive_vi;
+    uint32_t before, after, taken, next_token, dp_mi, dp_status, dp_current, dp_ack, dp_after_ack, post;
+    uint32_t failed;
+};
+
+static struct receive_queue_trace receive_queues[RETRACE_REPEATS][RECEIVE_ARMS]
+    __attribute__((section(".gnu.linkonce.b.accu64_receive_queues")));
+
+__attribute__((cold, noinline)) static void service_receive_queue(struct frame_poll *poll,
+                                                                 struct notification_slots *slots,
+                                                                 struct receive_queue_trace *t)
+{
+    uint32_t mi = frame_poll(poll);
+    if ((mi & MI_VI) && poll->vi_index < 3) {
+        unsigned index = poll->vi_index;
+        struct receive_vi_event *event = &t->vi[index];
+        const struct retrace_edge *edge = &poll->run->vi[index];
+        event->raw = edge->tick;
+        event->mi = mi;
+        event->beam = edge->device.vi;
+        event->handler.lo = elapsed(poll);
+        event->before = slots->vi;
+        ack_retrace(poll);
+        if (slots->vi)
+            event->dropped = index + 1;
+        else
+            slots->vi = event->posted = index + 1;
+        event->after = slots->vi;
+        event->handler.hi = elapsed(poll);
+    }
+    if (mi & MI_DP) {
+        slots->dp = 1;
+        t->post = elapsed(poll);
+    }
+}
+
+__attribute__((cold, noinline)) static void receive_queue_trial(struct receive_queue_trace *t, unsigned arm)
+{
+    const uint32_t base = (uintptr_t)frame_commands & 0x1fffffffu;
+    const uint32_t end = base + 4 * PRIOR_WORDS;
+    volatile uint32_t *const pixel = UncachedAddr(paced_pixels);
+    struct retrace_run edges = {0};
+    struct notification_slots slots = {0};
+    *pixel = 0;
+    if (!paced_wait_line(190) || !paced_wait_line(192))
+        goto timeout;
+    paced_vi[4] = 0;
+    dma_barrier();
+    struct frame_poll poll = {.run = &edges, .start = TICKS_READ()};
+    t->launch_vi = paced_vi[4];
+    do {
+        service_receive_queue(&poll, &slots, t);
+        if (elapsed(&poll) >= TICKS_FROM_MS(25))
+            goto timeout;
+    } while (!slots.vi);
+
+    if (!paced_wait_line(RECEIVE_OFFER_PHASE - 2) || !paced_wait_line(RECEIVE_OFFER_PHASE))
+        goto timeout;
+    t->phase = elapsed(&poll);
+    const unsigned offset = receive_offsets[arm];
+    while (elapsed(&poll) - t->phase < offset) {}
+    t->offer_vi = paced_vi[4];
+    dpc[DPC_START] = base;
+    paced_inflight = true;
+    t->end = frame_offer(&poll, end);
+    t->entry_vi = paced_vi[4];
+    t->entry_mi = *mi_interrupt;
+    t->entry_status = dpc[DPC_STATUS];
+    t->before = slots.vi;
+    t->entry = elapsed(&poll);
+    while (!slots.dp) {
+        service_receive_queue(&poll, &slots, t);
+        if (elapsed(&poll) - t->entry >= TICKS_FROM_MS(15))
+            goto timeout;
+    }
+
+    t->receive.lo = elapsed(&poll);
+    slots.dp = 0;
+    t->receive.hi = elapsed(&poll);
+    t->receive_vi = paced_vi[4];
+    t->after = slots.vi;
+    paced_inflight = false;
+    t->dp = edges.dp[0].tick;
+    t->dp_mi = edges.dp[0].device.mi;
+    t->dp_status = edges.dp[0].device.status;
+    t->dp_current = edges.dp[0].device.current;
+    t->dp_ack = edges.dp_ack[0];
+    t->dp_after_ack = edges.dp_after_ack[0];
+
+    /* Keep the same post-receive work and interrupt service in all arms. */
+    while (elapsed(&poll) - t->receive.hi < RECEIVE_WORK)
+        service_receive_queue(&poll, &slots, t);
+    t->consume.lo = elapsed(&poll);
+    t->taken = slots.vi;
+    slots.vi = 0;
+    t->consume.hi = elapsed(&poll);
+    while (!slots.vi) {
+        service_receive_queue(&poll, &slots, t);
+        if (elapsed(&poll) - t->consume.hi >= TICKS_FROM_MS(25))
+            goto timeout;
+    }
+    t->next_token = slots.vi;
+
+    const struct receive_vi_event *first = &t->vi[0], *second = &t->vi[1], *third = &t->vi[2];
+    if ((t->launch_vi & 0x3feu) != 192 || t->before != 1 || t->after != 1 || t->taken != 1 ||
+        !(t->entry_status & DPC_BUSY) || t->entry_mi & (MI_DP | MI_VI) ||
+        !(t->dp_mi & MI_DP) || t->dp_after_ack & MI_DP || t->dp_current != end || *pixel != OLD_PIXEL ||
+        poll.dp_index != 1 || t->dp.hi > t->dp_ack || t->dp_ack > t->post ||
+        t->post <= t->entry || t->post > t->receive.lo ||
+        !delay_within(t->end, t->dp, 7000, 12500))
+        t->failed |= 2;
+    if (!delay_within(first->raw, second->raw, 780000, 787000) ||
+        !(second->mi & MI_VI) || second->raw.hi > second->handler.lo ||
+        first->before || first->posted != 1 || first->after != 1)
+        t->failed |= 4;
+    if (arm == RECEIVE_EARLY) {
+        if (t->consume.hi >= second->raw.lo || second->posted != 2 || second->before ||
+            second->dropped || t->next_token != 2)
+            t->failed |= 8;
+    } else {
+        if (second->dropped != 2 || second->posted || second->before != 1 || second->after != 1 ||
+            second->handler.hi >= t->consume.lo || t->next_token != 3 || third->posted != 3 ||
+            !delay_within(second->raw, third->raw, 780000, 787000))
+            t->failed |= 8;
+        if (arm == RECEIVE_INSIDE) {
+            if (t->entry >= second->raw.lo || second->handler.hi >= t->receive.lo)
+                t->failed |= 16;
+        } else if (t->receive.hi >= second->raw.lo || second->handler.hi >= t->consume.lo) {
+            t->failed |= 16;
+        }
+    }
+    return;
+
+timeout:
+    t->failed |= 1;
+}
+
+__attribute__((cold, noinline)) static void emit_receive_queue(const struct receive_queue_trace *t,
+                                                               unsigned n, unsigned arm,
+                                                               struct text_chunk *chunk, rdp_vi_text_line emit)
+{
+    if (!t->entry && !t->failed)
+        return;
+    emit(chunk, "ACCU64/1 RETRACERECV %u %u %u %u %u %u %u %u %u %03x %02x %u %u %u %u %u %u %u %u %x\n",
+         RDP_VI_RETRACE,n,arm,t->launch_vi,t->phase,t->offer_vi,t->entry,t->entry_vi,t->receive_vi,
+         t->entry_status,t->entry_mi,t->receive.lo,t->receive.hi,t->consume.lo,t->consume.hi,
+         t->before,t->after,t->taken,t->next_token,t->failed);
+    emit(chunk, "ACCU64/1 RETRACERECVDP %u %u %u %u %u %u %u %02x %03x %06x %u %02x %u\n",
+         RDP_VI_RETRACE,n,arm,t->end.lo,t->end.hi,t->dp.lo,t->dp.hi,
+         t->dp_mi,t->dp_status,t->dp_current,t->dp_ack,t->dp_after_ack,t->post);
+    for (unsigned i = 0; i < 3; ++i) {
+        const struct receive_vi_event *e = &t->vi[i];
+        if (e->handler.hi)
+            emit(chunk, "ACCU64/1 RETRACERECVVI %u %u %u %u %u %u %u %u %02x %u %u %u %u %u\n",
+                 RDP_VI_RETRACE,n,arm,i,e->raw.lo,e->raw.hi,e->handler.lo,e->handler.hi,e->mi,e->beam,
+                 e->before,e->after,e->posted,e->dropped);
+    }
+    const struct receive_vi_event *v = &t->vi[1];
+    if (v->handler.hi && t->consume.hi)
+        emit(chunk, "ACCU64/1 RETRACERECVSLACK %u %u %u %+d %+d %+d %+d %+d %+d\n",
+             RDP_VI_RETRACE,n,arm,(int32_t)v->raw.lo - (int32_t)t->receive.hi,
+             (int32_t)v->raw.hi - (int32_t)t->receive.lo,
+             (int32_t)v->handler.lo - (int32_t)t->receive.hi,
+             (int32_t)v->handler.hi - (int32_t)t->receive.lo,
+             (int32_t)v->raw.lo - (int32_t)t->consume.hi,
+             (int32_t)v->raw.hi - (int32_t)t->consume.lo);
+}
+
 static void restore_retrace(void)
 {
     paced_vi[4] = 0;
@@ -798,6 +979,7 @@ static void retrace_case(struct accu_result *result)
     static volatile uint32_t *const mask = (void *)0xa430000c;
     frame_count = queue_count = 0;
     memset(queues, 0, sizeof queues);
+    memset(receive_queues, 0, sizeof receive_queues);
     memset(frames, 0, sizeof frames);
     if ((*sp_status & 0xfu) != 1 || paced_ai[2] || (paced_ai[3] & 0xc0000000u)) {
         accu_skip(result, 1);
@@ -859,6 +1041,18 @@ static void retrace_case(struct accu_result *result)
             }
         }
     }
+    for (unsigned n = 0; n < RETRACE_REPEATS; ++n)
+        for (unsigned i = 0; i < RECEIVE_ARMS; ++i) {
+            const unsigned arm = (n + i) % RECEIVE_ARMS;
+            struct receive_queue_trace *t = &receive_queues[n][arm];
+            receive_queue_trial(t, arm);
+            if (t->failed) {
+                failed |= 1u << (8 + arm);
+                if (paced_inflight)
+                    goto done;
+            }
+        }
+
 done:
     accu_exact(result, failed, 0);
 }
@@ -913,6 +1107,9 @@ __attribute__((cold)) static void emit_retrace(struct text_chunk *chunk, rdp_vi_
                  RDP_VI_RETRACE,n,drained,q->first_vi.lo,q->first_vi.hi,q->next_vi.lo,q->next_vi.hi);
         }
     }
+    for (unsigned n = 0; n < RETRACE_REPEATS; ++n)
+        for (unsigned arm = 0; arm < RECEIVE_ARMS; ++arm)
+            emit_receive_queue(&receive_queues[n][arm], n, arm, chunk, emit);
 }
 
 enum { YIELD_RENDER_MIN = 260000, YIELD_RENDER_MAX = 350000 };
