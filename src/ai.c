@@ -180,6 +180,7 @@ AI_BEAT_CASES(DEFINE_BEAT)
 #undef DEFINE_BEAT
 
 enum { DAC_WINDOW_COUNT = 30000000, Q16_ONE = 65536, PAIR_BYTES = 0x16000 };
+enum { DAC_PHASE_BYTES = 32, DAC_PHASE_POLLS = 512 };
 
 struct ai_progress { uint32_t count, bytes; };
 
@@ -213,6 +214,22 @@ static bool sample_progress(unsigned length, unsigned submitted, struct ai_progr
         unsigned active = submitted - ((after & AI_FULL) != 0);
         *sample = (struct ai_progress){count, active * length - remaining};
         return true;
+    }
+    return false;
+}
+
+static bool check_dac_phases(unsigned length, unsigned submitted, struct ai_progress end)
+{
+    /* Poll over several DAC frames to catch a bad LEN on either phase of an
+     * eight-byte beat. Retain the original ending sample for the rate estimate. */
+    for (unsigned n = 0; n < DAC_PHASE_POLLS; ++n) {
+        struct ai_progress sample;
+        if (!sample_progress(length, submitted, &sample))
+            return false;
+        if (sample.bytes >= end.bytes + DAC_PHASE_BYTES)
+            return true;
+        if (sample.count - end.count >= TICKS_FROM_MS(1))
+            break;
     }
     return false;
 }
@@ -254,7 +271,8 @@ static uint32_t measure_dac(unsigned rate, unsigned length, uint32_t *period)
     }
     if (underruns)
         return 2 | ((underruns < 0x10000 ? underruns : 0xffff) << 16);
-    if (!sample_progress(length, submitted, &last) || last.bytes <= first.bytes)
+    if (!sample_progress(length, submitted, &last) || last.bytes <= first.bytes ||
+        !check_dac_phases(length, submitted, last))
         return 4;
     const uint32_t stereo_frames = (last.bytes - first.bytes) / 4;
     const uint32_t elapsed = last.count - first.count;
