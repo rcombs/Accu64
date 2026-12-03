@@ -1,5 +1,74 @@
 # Console qualification
 
+## CPU SP register sampling during graphics work
+
+Test 384 was built from revision `5810754` with the pinned libdragon
+SDK. ROM SHA-256
+`fe7d3cd21a627fc858f89f73dade9fcad75efd732968af35dda0d2e16035755b`.
+The NTSC N64 with Expansion Pak and EverDrive-64 X7 booted the ROM
+via volatile USB with four neutral controllers after
+5.030 seconds powered off. The 583-row cold batch
+had 209 exact matches, 141 timings in range,
+231 observations and one expected breakpoint.
+The known X7 format difference at 139 was the only exception.
+Test 384 passed the cold batch and targeted `RUN 384`.
+The checked-in screenshots matched USB generations 1, 1 and 2.
+[Standalone schedule](rdp.md#cpu-sp-register-sampling-during-graphics-work)
+
+Every arm ran 576 matched slots. The table retains differences
+against MI-only sampling for three repeats from each of the cold
+batch and targeted rerun. Each trial first subtracts its own release
+bracket. Costs include the common MI read and the three sample slots.
+
+| Graphics completion | Sample slots | Slot cost | Raw SP minus MI-only | Raw DP minus MI-only |
+| --- | --- | ---: | ---: | ---: |
+| Immediate BREAK | Cached loads | 10–11 | −133 to +59 | −444 to +122 |
+| Immediate BREAK | MI mask | 25–27 | −143 to +49 | −435 to +13,896 |
+| Immediate BREAK | SP_PC / SP_STATUS / SP_PC | 41–49 | −135 to +56 | +142 to +620 |
+| Output wait | Cached loads | 10–11 | −113 to +115 | −218 to +221 |
+| Output wait | MI mask | 25–27 | −94 to +35 | −200 to +142 |
+| Output wait | SP_PC / SP_STATUS / SP_PC | 41–49 | +433 to +611 | +326 to +717 |
+
+For bracketed SP versus MI-mask reads, the immediate-BREAK comparison
+was −43 to +47 Count at SP
+and −13,322 to +615 Count at DP. With the
+output wait, these were +474 to +615
+Count at SP and +367 to +721 Count at DP.
+Five of six immediate-BREAK DP pairs were +453 to +615 Count.
+The sixth had a late MI-mask DP edge, giving −13,322 to −13,245
+Count for that pair. It is included in the envelope above.
+
+Idle slot-cost ranges were 9–32 Count for
+MI only, 10–83 for cached loads,
+25–27 for the MI mask and
+41–47 for bracketed SP. Idle arms had
+no SP/DP edge or PC change. In the active SP arms all samples saw
+the RSP running and none saw SP DMA. The fixed schedule started
+within 26 Count of each nominal target.
+
+Pinned Mupen v23 on the exact ROM failed both graphics contexts.
+Its observed raw DP brackets were around 21,000 Count and raw SP
+around 44,000 Count in both contexts. These edges occurred during
+the fixed sampling window, giving wider brackets than the console
+edges after the window. The immediate-BREAK SP-versus-MI-mask
+contrasts were −16 to +586 Count
+for SP and −14 to +587 Count for DP.
+
+The parked Fast3D evidence motivated the separate CPU traffic
+controls. The independent fixture uses original scalar work and
+a private fill list. Its observed timing bands come from the
+standalone hardware runs. A prequalification targeted rerun captured
+an MI-mask DP outlier that made its paired SP-sampling contrast
+−9,365 to −9,288 Count at DP. The two-of-three assertion keeps the
+measured band and the report retains every individual pair.
+
+USB wire SHA-256
+`ed29fdb7cf33a0e09049617d7d8007b954bd54407b2a36187dcaf8f7c2c04b12`.
+USB text SHA-256
+`63ac21cb008eafac04ed75e36f58379c7fdbbfc38b51bf7472ea5c3dfbcbbea8`.
+Mupen RAM packet SHA-256
+`5db60d2778307fa7bda3ef1294ef3a6bfc0f019d8e5c3784f3644798c5c993e8`.
+
 ## Graphics RSP producer clock and output wait
 
 Test 383 was built from source revision `350ff8a` with the pinned
