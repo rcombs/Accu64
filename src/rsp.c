@@ -3652,6 +3652,183 @@ __attribute__((cold)) void accu_rsp_imem_offer_emit(struct text_chunk *chunk, ov
 }
 
 enum {
+    SLOT_PC = 0x7fc, SLOT_LISTS = 16, SLOT_WORDS = 4,
+    SLOT_RESIDENT_FIRST = 16, SLOT_RESIDENT_SECOND = 64,
+    SLOT_COPIED_FIRST = 32, SLOT_COPIED_SECOND = 128,
+};
+_Static_assert(OFFER_LIST + SLOT_LISTS * OFFER_BYTES <= PROGRESS_STRIDE,
+               "Slot lists fit inside the primary source gap");
+
+static const uint16_t imem_slot_targets[] = {0x580, 0x680, 0x700, 0x780, 0x800, 0x880, 0x980};
+
+struct imem_slot_run {
+    uint32_t base, target, failed;
+    uint32_t dram_before, busy_before, dram_after, busy_after;
+    uint32_t operand_first, operand_second, offer, end, full;
+    struct imem_queue_sample queued, sp, dp;
+    uint32_t payload_first, payload_last, ack;
+};
+
+static struct imem_slot_run imem_slot_runs[OVERLAP_REPEATS][sizeof imem_slot_targets / sizeof *imem_slot_targets]
+    __attribute__((section(".gnu.linkonce.b.accu64_imem_slot")));
+
+extern const uint32_t accu_imem_slot_begin[], accu_imem_slot_end[];
+extern const uint32_t accu_imem_slot_resident[], accu_imem_slot_replacement[];
+
+__attribute__((cold)) static void imem_slot_trial(struct imem_slot_run *r, unsigned target, unsigned words)
+{
+    const uint32_t base = r->base = (uintptr_t)max_imem_source & 0x007fffffu;
+    const uint32_t successor = base + IQ_OFFSET;
+    const uint32_t lists = base + OFFER_LIST;
+    r->target = target;
+    imem_queue_output_init();
+    volatile uint32_t *mail = sp_dmem + 0x100 / 4;
+    mail[0] = base;
+    mail[1] = successor;
+    mail[2] = base + target;
+    mail[3] = lists;
+    for (unsigned i = 4; i < 13; ++i)
+        mail[i] = 0;
+    write_program(accu_imem_slot_begin, words);
+    for (unsigned i = 0; i < SLOT_WORDS; ++i)
+        sp_imem[SLOT_PC / 4 + i] = accu_imem_slot_resident[i];
+    imem_offer_ack_dp();
+    *sp_pc = PROGRAM_OFFSET;
+    sync_access();
+
+    uint32_t start = progress_count();
+    sp_registers[STATUS] = SP_RELEASE | SP_CLEAR_BROKE | SP_CLEAR_STEP | SP_ACK_IRQ | SP_SET_BREAK_IRQ;
+    while (true) {
+        uint32_t lo = progress_count() - start;
+        uint32_t status = sp_registers[STATUS];
+        uint32_t mi = *mi_irq;
+        if ((status & SP_DMA_FLAGS) == SP_DMA_FLAGS && !r->queued.sp.count_after)
+            imem_queue_sample(&r->queued, start, lo);
+        if ((mi & IRQ_DP) && !r->dp.sp.count_after)
+            imem_queue_sample(&r->dp, start, lo);
+        if ((mi & 1u) && !r->sp.sp.count_after)
+            imem_queue_sample(&r->sp, start, lo);
+        if (r->sp.sp.count_after && r->dp.sp.count_after)
+            break;
+        if (lo >= TICKS_FROM_MS(20)) {
+            r->failed = 1;
+            return;
+        }
+    }
+
+    r->dram_before = mail[4];
+    r->busy_before = mail[5];
+    r->dram_after = mail[6];
+    r->busy_after = mail[7];
+    r->operand_first = mail[8];
+    r->operand_second = mail[9];
+    r->offer = mail[10];
+    r->end = mail[11];
+    r->full = mail[12];
+
+    const struct rsp_progress_sample *sp = &r->sp.sp;
+    if (r->busy_before != 1 || r->busy_after != 1 || r->dram_before - base < target ||
+        r->dram_after < r->dram_before || r->dram_after - base > PROGRESS_WIDTH)
+        r->failed |= 2;
+    if ((r->operand_first != SLOT_RESIDENT_FIRST && r->operand_first != SLOT_COPIED_FIRST) ||
+        (r->operand_second != SLOT_RESIDENT_SECOND && r->operand_second != SLOT_COPIED_SECOND))
+        r->failed |= 4;
+    if (r->offer != lists + (r->operand_first | r->operand_second) ||
+        r->end != r->offer + OFFER_BYTES ||
+        irq_dpc[IRQ_DPC_START] != r->offer || irq_dpc[IRQ_DPC_END] != r->end ||
+        irq_dpc[IRQ_DPC_CURRENT] != r->end || (irq_dpc[IRQ_DPC_STATUS] & 0x740u))
+        r->failed |= 8;
+    if (r->full != 1 || !r->queued.sp.count_after ||
+        (sp->status_after & (SP_HALT | SP_BROKE | SP_DMA_FLAGS)) != (SP_HALT | SP_BROKE) ||
+        r->sp.pc != PROGRAM_OFFSET + 4 * words ||
+        sp->mem != 0x1000 || sp->dram_after != successor + IQ_BYTES)
+        r->failed |= 16;
+    if (!imem_queue_output_matches(successor, &r->payload_first, &r->payload_last))
+        r->failed |= 32;
+    for (unsigned i = 0; i < SLOT_WORDS; ++i)
+        if (sp_imem[SLOT_PC / 4 + i] != accu_imem_slot_replacement[i])
+            r->failed |= 32;
+
+    sp_registers[STATUS] = SP_ACK_IRQ;
+    sync_access();
+    r->ack = *mi_irq;
+    if ((r->ack & (IRQ_DP | 1u)) != IRQ_DP)
+        r->failed |= 64;
+}
+
+__attribute__((cold)) void accu_rsp_imem_slot(struct accu_result *result)
+{
+    memset(imem_slot_runs, 0, sizeof imem_slot_runs);
+    if (!claim_rsp(result, &restore.state) || !accu_rdp_claim(result))
+        return;
+    accu_on_cleanup(imem_offer_restore);
+    if (!acquire_max_imem_source()) {
+        accu_skip(result, 2);
+        return;
+    }
+    const unsigned regs[] = {8, 9, 10, 11, 12, 13, 14};
+    const unsigned words = accu_imem_slot_end - accu_imem_slot_begin;
+    if (!save_wrapping_imem(regs, sizeof regs / sizeof *regs, 0, 0x100, 13)) {
+        accu_exact(result, 1, 0);
+        return;
+    }
+    imem_queue_quiet();
+
+    stage_wrapping_imem(accu_imem_slot_begin, words, 0, words, 0);
+    for (unsigned row = 0; row < MAX_IMEM_ROWS; ++row) {
+        uint32_t *gate = max_imem_source + (row * PROGRESS_STRIDE + SLOT_PC) / 4;
+        for (unsigned i = 0; i < SLOT_WORDS; ++i)
+            gate[i] = accu_imem_slot_replacement[i];
+    }
+    uint32_t *lists = max_imem_source + OFFER_LIST / 4;
+    for (unsigned arm = 0; arm < SLOT_LISTS; ++arm) {
+        lists[4 * arm] = lists[4 * arm + 1] = lists[4 * arm + 3] = 0;
+        lists[4 * arm + 2] = 0xe9000000; /* NOP, then FullSync. */
+    }
+    data_cache_hit_writeback(max_imem_source, MAX_IMEM_SPAN);
+
+    uint32_t failed = 0;
+    const unsigned arms = sizeof imem_slot_targets / sizeof *imem_slot_targets;
+    for (unsigned n = 0; n < OVERLAP_REPEATS; ++n)
+        for (unsigned i = 0; i < arms; ++i) {
+            unsigned arm = n & 1 ? arms - 1 - i : i;
+            struct imem_slot_run *r = &imem_slot_runs[n][arm];
+            imem_slot_trial(r, imem_slot_targets[arm], words);
+            /* Keep definite controls at the ends of the sweep. The interior
+             * can cross the two instruction-fetch landmarks between reads. */
+            if ((arm == 0 && (r->operand_first != SLOT_RESIDENT_FIRST ||
+                              r->operand_second != SLOT_RESIDENT_SECOND)) ||
+                (arm == arms - 1 && (r->operand_first != SLOT_COPIED_FIRST ||
+                                     r->operand_second != SLOT_COPIED_SECOND)))
+                r->failed |= 128;
+            failed |= r->failed;
+            if (r->failed & 1u) {
+                accu_exact(result, failed, 0);
+                return;
+            }
+        }
+    accu_exact(result, failed, 0);
+}
+
+__attribute__((cold)) void accu_rsp_imem_slot_emit(struct text_chunk *chunk, overlap_text_line emit)
+{
+    for (unsigned n = 0; n < OVERLAP_REPEATS; ++n)
+        for (unsigned arm = 0; arm < sizeof imem_slot_targets / sizeof *imem_slot_targets; ++arm) {
+            const struct imem_slot_run *r = &imem_slot_runs[n][arm];
+            if (!r->base)
+                continue;
+            emit(chunk, "ACCU64/1 IMEMSLOT %u %u %u %03x %06x %06x %u %06x %u %08x %08x %06x %06x %u %02x\n",
+                 SP_IMEM_SLOT_ID, n, arm, r->target, r->base, r->dram_before, r->busy_before,
+                 r->dram_after, r->busy_after, r->operand_first, r->operand_second, r->offer, r->end, r->full, r->failed);
+            emit(chunk, "ACCU64/1 IMEMSLOTEDGE %u %u %u %u %u %06x %02x %u %u %06x %02x %u %u %06x %02x %02x %08x %08x\n",
+                 SP_IMEM_SLOT_ID, n, arm, r->queued.sp.count_before, r->queued.sp.count_after, r->queued.current, r->queued.mi,
+                 r->dp.sp.count_before, r->dp.sp.count_after, r->dp.current, r->dp.mi,
+                 r->sp.sp.count_before, r->sp.sp.count_after, r->sp.sp.dram_after, r->sp.mi, r->ack,
+                 r->payload_first, r->payload_last);
+        }
+}
+
+enum {
     VIS_WIDTH = PROGRESS_WIDTH, VIS_STRIDE = PROGRESS_STRIDE, VIS_ROWS = 16, VIS_LOCAL = 0x1000,
     VIS_SPAN = (VIS_ROWS - 1) * VIS_STRIDE + VIS_WIDTH,
     VIS_ENTRY = 0x80, VIS_RETURN = 0xf80, VIS_RESIDENT = 0x31,
