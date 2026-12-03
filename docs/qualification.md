@@ -1,5 +1,59 @@
 # Console qualification
 
+## RSP operand visibility within wrapping IMEM rows
+
+Test 388 was built from revision `21e3085` with the pinned SDK.
+ROM SHA-256
+`0c603a8d53dca8790c8503fe5f7d13fc95913292f15409962107502ad7b43069`.
+The NTSC N64 with Expansion Pak and EverDrive-64 X7 cold booted the
+volatile USB upload after 5.030 seconds powered off,
+with four neutral controllers. The full batch and targeted `RUN 388`
+passed. The 587-row batch had 213 exact matches, 141 timings in range,
+231 observations and one expected breakpoint. The known X7 display
+format difference at 139 was the sole exception. The three optical
+packets matched USB generations 1, 1 and 2.
+[Fixture and geometry](rsp.md#rsp-operand-visibility-within-a-wrapping-imem-row)
+
+All eight active brackets across the batch and targeted rerun observed
+BUSY before and after the calls. The JAL target executed the current
+row's tag. The JR delay slot executed the preceding row's tag. The
+RSP stored both full operands while the descriptor continued, and
+the CPU read the saved values after drain. The idle controls returned
+both resident tags and both final-row tags. Terminal cursors, residual
+length and the last IMEM bank passed.
+
+| Active row | JAL target operand | JR delay-slot operand | N64 source-cursor offsets in the row | ares v15 offsets |
+| --- | ---: | ---: | ---: | ---: |
+| 1 | `53010000` | `6e000000` | 2,184–2,952 | 2,560–3,072 |
+| 5 | `53050000` | `6e040000` | 2,216–3,112 | 2,304–2,944 |
+| 9 | `53090000` | `6e080000` | 2,248–3,016 | 2,432–2,944 |
+| 13 | `530d0000` | `6e0c0000` | 2,280–3,176 | 2,432–3,072 |
+
+Ares v15 passed all three arms on the exact ROM using sealed machine
+objects and the extended host packet reader. The offset differences
+remain in the raw traces. The guest checks DMA parcel order and
+retains the measured offsets as observations. The Y79 operand
+divergence remains open. The game observers reached the same P3
+trap PC with different operands and already differed at earlier
+SP and DPC stages.
+
+On the same ROM, sealed Mupen v23 returned `530f0000` and
+`6e0f0000` in every active sample with BUSY clear and the source
+cursor already terminal. It passed both idle controls and the final
+bank check. The active cursor and operand bits gave `DIFFERENT 12`.
+
+The first pilot used short rows and exposed that successive local
+rows advance through the IMEM bank. The fixture uses full-bank
+rows with identical driver instructions so each row can revisit
+the same two slots. The full-bank pilot and the exact release both
+passed. The release builds the AI module for size to preserve the
+earlier LW refill probe and scratch placement.
+
+USB wire SHA-256 `3b4ad52e92f24fa99bad246f83449c5c2573671bcf782fac601e6de9da16a309`.
+USB text SHA-256 `177b732d0d279d1529bdb7a74170d0615311b049343ef4eb8385b4bafb11e5af`.
+ares RAM packet SHA-256 `d525617087823eaf80ce439815afa03351bb7aa15b399619041cb35e863e9abe`.
+Mupen RAM packet SHA-256 `cea28254d454935ac4e713b28f99fad5f0fc5abf67ffa5248cc3d31fc53b52ba`.
+
 ## Maximal wrapping IMEM DMA and the next fetch
 
 Test 387 was built from revision `80d15d2` with the pinned SDK.
