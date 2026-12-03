@@ -631,7 +631,8 @@ checks the terminal PC, checksum, HALT/BROKE and idle SP DMA. The
 guest uses no DMA during the body. Count brackets retain the CPU's
 polling uncertainty. [Raw report format](results.md#text)
 
-The accepted launch-to-HALT brackets are 18,312–18,568 Count for
+With tight polling, the accepted launch-to-HALT brackets are
+18,312–18,568 Count for
 untaken branches and 19,848–20,104 for taken branches. Both signed
 dependency contrasts must fit within ±96 Count, including polling
 uncertainty. These bounds apply to the tested operands and body.
@@ -639,3 +640,11 @@ For each case, the low bit of its two-bit section scores setup,
 terminal state and the path checksum. The high bit scores absolute
 and paired timing. Sections follow the case order in the raw report.
 [Console qualification](qualification.md#rsp-scalar-addiu-to-branch-issue-timing)
+
+The CPU uses back-to-back status reads for repeats 0–1. For repeats
+2–3 it waits at least 96 Count between read starts, using the same
+RSP body and launch phase. The spaced cadence allows ±224 Count
+around the same absolute centers and for the two dependency
+contrasts. Each cadence requires every paired taken-minus-untaken
+interval to fit +1,280–1,792 Count. This scores CPU-visible
+completion separately from the effect of the preceding ADDIU.

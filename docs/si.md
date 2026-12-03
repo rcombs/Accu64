@@ -328,3 +328,29 @@ Within each section, bit 0 denotes launch phase or terminal failure,
 bit 1 denotes an onset witness outside the accepted range, and bit 2
 denotes a quiet checkpoint or slope outside range. Bit 30 scores the
 paired BUSY difference. [Raw report format](results.md#text)
+
+## Audio FIFO, prior graphics and SI ordering
+
+ID 1026 reuses the private fill and ordinary four-channel Joybus
+packet from the overlap family. Both arms stage the same packet and
+two 512-byte AI silence descriptors. SP stays halted. The paired
+launches use VI halfline 192 with the horizontal scanout window
+closed. The drained arm acknowledges FullSync before launch. The
+outstanding arm submits the same fill at launch and requires an
+active DPC range with MI.DP still clear.
+
+The CPU polls raw MI and acknowledges prior DP independently of the
+SI schedule. Both arms issue SI_RD64B at +8,192 Count, regardless
+of the time of the DP observation. The outstanding arm requires a
+DP bracket within +2,000–3,600 Count before SI issue. The drained
+arm requires no DP event in the measurement window. The raw SI edge
+must be 44,000–62,000 Count after issue, and the paired latency
+difference must fit ±512 Count. The trace separately brackets the
+SI write, raw MI.SI, and software service through ACK and packet
+validation. Both arms check the AI launch state, RDP framebuffer
+corners, SI replies and terminal SI state.
+
+The bottom two bytes of a differing result contain the drained
+and outstanding arm checks. Bits 0–2 identify setup failures.
+Bits 3–5 cover launch phase or AI state, prior DP, and SI respectively.
+Bit 16 covers the paired SI latency. [Raw report format](results.md#text)

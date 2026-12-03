@@ -351,6 +351,23 @@ decimal path checksum and hexadecimal DMA flag summary.
 the signed adjacent-minus-independent and separated-minus-independent
 lower and upper Count bounds.
 
+For ID 1025, repeats 0–1 use tight polling and repeats 2–3 use a
+96-Count minimum interval between poll starts. `SPBRANCHTAKEN`
+gives decimal ID, taken case, repeat and arm, then the signed
+lower and upper taken-minus-untaken Count bounds.
+
+ID 1026 emits `AUDIOORDER` with decimal ID, repeat, arm (0 drained,
+1 outstanding), connected-controller mask and launch VI_CURRENT.
+Hexadecimal launch fields give DPC_END, DPC_CURRENT, DPC_STATUS,
+MI_INTR, AI_LEN and AI_STATUS. Decimal SI issue bounds are followed
+by hexadecimal MI_INTR at issue and the failure bitmap.
+`AUDIOORDERDP` gives decimal ID, repeat, arm and raw DP Count bounds,
+followed by hexadecimal MI_INTR, post-ACK MI_INTR, DPC_CURRENT and
+DPC_STATUS. `AUDIOORDERSI` gives decimal ID, repeat, arm, raw SI Count
+bounds, hexadecimal MI_INTR and post-ACK MI_INTR, decimal service
+Count bounds, hexadecimal SI_STATUS and guard value.
+`AUDIOORDERREPLY` records the four hexadecimal reply words.
+
 IDs 1021–1023 emit `DMEMBW` with decimal ID, hexadecimal source,
 decimal source span, row width, stride and row count, then hexadecimal
 VI_CONTROL, H_START and terminal DPC address. `DMEMBWROW` gives decimal
