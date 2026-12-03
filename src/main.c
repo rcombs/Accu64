@@ -3,6 +3,7 @@
 #include "dcache_index.h"
 #include "fault.h"
 #include "report.h"
+#include "rdp_vi.h"
 #include "datamatrix.h"
 #include "rsp_active_mem.h"
 #include "rsp_cache.h"
@@ -352,6 +353,7 @@ static void publish(void)
                 }
             }
         }
+        accu_rdp_vi_emit(id, &chunk, text_line);
         const struct rsp_irq_trace *irq = accu_rsp_irq_trace(id);
         if (irq) {
             text_line(&chunk, "ACCU64/1 SPIRQ %u %" PRIu32 " %" PRIu32 "\n",
@@ -750,6 +752,7 @@ int main(void)
     register_tests(accu_refill_tests);
     register_tests(accu_rsp_tests);
     register_tests(accu_rdp_tests);
+    register_tests(accu_rdp_vi_tests);
     register_tests(accu_ai_tests);
     register_tests(accu_si_tests);
     register_tests(accu_pi_tests);
@@ -771,6 +774,7 @@ int main(void)
     if (usb_available || isviewer_available)
         publish();
     display_init(RESOLUTION_320x240, DEPTH_16_BPP, 2, GAMMA_NONE, FILTERS_RESAMPLE);
+    accu_rdp_vi_display_started();
     joypad_init();
     pads_running = true;
     last_page_change = TICKS_READ();

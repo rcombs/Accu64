@@ -1,0 +1,36 @@
+#ifndef ACCU64_RDP_TEST_H
+#define ACCU64_RDP_TEST_H
+
+#include "accu64.h"
+
+enum {
+    DPC_START,
+    DPC_END,
+    DPC_CURRENT,
+    DPC_STATUS,
+};
+
+enum {
+    START_VALID = 0x400,
+    END_VALID = 0x200,
+    DMA_BUSY = 0x100,
+    COMMAND_BUSY = 0x040,
+    MI_DP = 0x20,
+    DPC_BUSY = START_VALID | END_VALID | DMA_BUSY | COMMAND_BUSY,
+};
+
+static volatile uint32_t *const dpc = (void *)0xa4100000;
+static volatile uint32_t *const mi_mode = (void *)0xa4300000;
+static volatile uint32_t *const mi_interrupt = (void *)0xa4300008;
+static volatile uint32_t *const sp_status = (void *)0xa4040010;
+
+bool accu_rdp_claim(struct accu_result *);
+void accu_rdp_restore(void);
+bool accu_rdp_wait_dp(void);
+
+static inline void dma_barrier(void)
+{
+    __asm__ volatile("sync" ::: "memory");
+}
+
+#endif

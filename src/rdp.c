@@ -1,29 +1,10 @@
-#include "accu64.h"
+#include "rdp_test.h"
 
 #include <libdragon.h>
 
-enum {
-    DPC_START,
-    DPC_END,
-    DPC_CURRENT,
-    DPC_STATUS,
-};
-enum {
-    START_VALID = 0x400,
-    END_VALID = 0x200,
-    DMA_BUSY = 0x100,
-    COMMAND_BUSY = 0x040,
-    MI_DP = 0x20,
-    DPC_BUSY = START_VALID | END_VALID | DMA_BUSY | COMMAND_BUSY,
-};
-
-static volatile uint32_t *const dpc = (void *)0xA4100000;
-static volatile uint32_t *const mi_mode = (void *)0xA4300000;
-static volatile uint32_t *const mi_interrupt = (void *)0xA4300008;
 static volatile uint32_t *const mi_mask = (void *)0xA430000C;
 static volatile uint32_t *const sp_dmem = (void *)0xA4000000;
 static volatile uint32_t *const sp_imem = (void *)0xA4001000;
-static volatile uint32_t *const sp_status = (void *)0xA4040010;
 static volatile uint32_t *const sp_pc = (void *)0xA4080000;
 static uint32_t line[2] __attribute__((aligned(16)));
 static uint32_t saved_status, saved_mask;
@@ -40,7 +21,7 @@ static uint32_t write_flags(uint32_t flags)
     return command;
 }
 
-static void restore_dpc(void)
+void accu_rdp_restore(void)
 {
     if (own_sp) {
         *sp_status = 2 | 4 | 8;
@@ -57,7 +38,7 @@ static void restore_dpc(void)
     *mi_mask = saved_mask & MI_DP ? 0x800 : 0x400;
 }
 
-static bool claim_dpc(struct accu_result *result)
+bool accu_rdp_claim(struct accu_result *result)
 {
     own_sp = false;
     saved_status = dpc[DPC_STATUS] & 7;
@@ -66,15 +47,10 @@ static bool claim_dpc(struct accu_result *result)
         accu_skip(result, 1);
         return false;
     }
-    accu_on_cleanup(restore_dpc);
+    accu_on_cleanup(accu_rdp_restore);
     *mi_mask = 0x400;
     dpc[DPC_STATUS] = write_flags(0);
     return true;
-}
-
-static void dma_barrier(void)
-{
-    __asm__ volatile("sync" ::: "memory");
 }
 
 static bool drain(uint32_t end)
@@ -87,7 +63,7 @@ static bool drain(uint32_t end)
     return false;
 }
 
-static bool wait_dp(void)
+bool accu_rdp_wait_dp(void)
 {
     uint32_t start = TICKS_READ();
     do {
@@ -116,7 +92,7 @@ static uint32_t command(unsigned bytes, bool full_sync)
     dma_barrier();
     failed |= !drain(from + bytes) << 1;
     if (full_sync)
-        failed |= !wait_dp() << 2;
+        failed |= !accu_rdp_wait_dp() << 2;
 
     uint32_t settle = TICKS_READ();
     while ((uint32_t)(TICKS_READ() - settle) < 4096) {}
@@ -130,7 +106,7 @@ static uint32_t command(unsigned bytes, bool full_sync)
 
 static void range_case(struct accu_result *result, bool prime, unsigned bytes, bool full_sync)
 {
-    if (!claim_dpc(result))
+    if (!accu_rdp_claim(result))
         return;
     uint32_t prelude = prime ? command(8, true) : 0;
     accu_exact(result, command(bytes, full_sync) | (prelude << 8), 0);
@@ -189,7 +165,7 @@ static bool rsp_command(uint32_t command, uint32_t *before, uint32_t *after)
  * Compare all samples and ensure writes didn't retarget the cursor. */
 static void status_pair(struct accu_result *result, unsigned initial, unsigned command, bool rsp_writer)
 {
-    if (!claim_dpc(result))
+    if (!accu_rdp_claim(result))
         return;
     uint32_t clear = dpc[DPC_STATUS] & 7;
     dpc[DPC_STATUS] = write_flags(initial);
