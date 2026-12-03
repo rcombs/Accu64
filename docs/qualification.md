@@ -1,5 +1,61 @@
 # Console qualification
 
+## Active IMEM overlay before DPC admission
+
+Test 385 was built from source revision `19e4b68` with the pinned SDK.
+ROM SHA-256 `2dab11e7d805f77f57da6d27b7a7f6b49f8ca327984abd1f7f05231a74f73fb5`. An NTSC N64 with Expansion Pak and
+EverDrive-64 X7 booted the ROM over volatile USB with four neutral
+controllers after 5.030 seconds powered off.
+The cold batch and targeted `RUN 385` both passed. The 584-row
+suite had 210 exact matches, 141 timings
+in range, 231 observations and one expected breakpoint.
+The known X7 format difference at 139 was the only exception.
+The checked-in optical packets use the first cold boot of the same
+ROM and matched that boot's USB generations 1, 1 and 2. On that boot
+#385 passed the batch and targeted rerun, and the P2 reset-response
+check at #541 differed. The independent boot supplied the clean USB
+batch and timing table below.
+[Standalone schedule](rdp.md#active-imem-overlay-before-dpc-admission)
+
+The table combines three repeats per arm in the cold batch and
+three in the targeted rerun. All brackets are CP0 Count from SP launch.
+
+| Arm | Gate | BUSY observed | START witness | NOP END admitted | Raw MI.SP | Raw MI.DP |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Resident | New | 0/6 | 0–275 | 294–750 | 432–988 | 464–1,143 |
+| DMA drain | New | 6/6 | 357–388 | 550–619 | 688–723 | 721–830 |
+| Immediate fetch | Old | 6/6 | — | — | 0–148 | — |
+
+Both new-gate arms showed START_VALID with END and CURRENT still
+at the previous completed range. The NOP-only END advanced CURRENT
+and cleared both range-valid bits with MI.DP clear. The final
+FullSync produced its own raw MI.DP edge. The immediate-fetch arm
+reached the old gate's BREAK without changing the completed DPC
+tuple. DMA BUSY was still present at the early raw SP witness.
+The transfer then completed with exact data, guards and terminal
+cursors. HALT/BROKE is scored on the terminal state after
+DMA drain. Raw SP status and the IRQ bracket remain separate.
+
+Pinned Mupen v23 on the same ROM did not expose DMA BUSY in these
+arms. The immediate jump executed the new gate and issued START,
+then passed the staged DPC controls. It failed the immediate-fetch
+expectation.
+
+Sealed ares v15 machine objects passed on the same ROM with the
+extended host packet reader. It observed BUSY, executed the old
+gate on immediate fetch, and admitted both synthetic ranges after
+the drained gate.
+
+The parked Y79 receipts motivate the boundary. They establish a
+difference in the terminal state of that audio task. The standalone
+fixture tests one explicit IMEM-to-DPC dependency and uses a
+synthetic FullSync as its retirement witness.
+
+USB wire SHA-256 `f77e1e8a8e6c528579d287ba8f8eaf49028b8c3903ad3feb0d43adad36698943`.
+USB text SHA-256 `dbe1927a1d7aaccbd6ac6125bcd1d64996c3e88d8fa639135561b61c84bf247a`.
+Mupen RAM packet SHA-256 `6db5377defebfecfa1be8d897706a3fb30273307f1871e5f49816703c9ca50b8`.
+ares RAM packet SHA-256 `80f0ebf12f781850add55d9e2c63a883cbcb4b5d18be8dbf72ee830a1b432921`.
+
 ## CPU SP register sampling during graphics work
 
 Test 384 was built from revision `5810754` with the pinned libdragon
