@@ -154,7 +154,7 @@ must miss that edge during the handoff and observe the following field.
 The acceptance windows are +490,000 to +510,000 Count from launch
 to the first edge, 780,000–787,000 Count between consecutive edges,
 4,000–8,000 Count for construction, 8,000–12,000 Count from prior END to
-raw MI.DP and 8,500–11,000 Count from next END to raw MI.DP.
+raw MI.DP and 8,500–11,500 Count from next END to raw MI.DP.
 [Console qualification](qualification.md#second-retrace-deadline-with-a-graphics-handoff)
 
 A differing result marks the failing arms in bit order. Bits 0

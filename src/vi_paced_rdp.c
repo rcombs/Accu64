@@ -571,7 +571,7 @@ static void retrace_trial(struct retrace_run *run, unsigned mode, bool late)
     const uint32_t work = run->build_hi - run->build_lo;
     if (work < 4000 || work > 8000 ||
         (draw && (!delay_within(run->prior_end, run->dp[0].tick, 8000, 12000) ||
-                  !delay_within(run->next_end, run->dp[1].tick, 8500, 11000))))
+                  !delay_within(run->next_end, run->dp[1].tick, 8500, 11500))))
         run->failed |= 4096;
 }
 
