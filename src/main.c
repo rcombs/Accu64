@@ -19,6 +19,7 @@
 #include <string.h>
 #include <usb.h>
 #include "mode_config.inc"
+#include "build_id.inc"
 
 #define MAX_TESTS 576
 #define MAX_PAGES ((MAX_TESTS + ACCU_PAGE_SIZE - 1) / ACCU_PAGE_SIZE)
@@ -569,6 +570,16 @@ static void draw_summary(surface_t *screen, const struct screen_style *style)
                      rows[i].result.value == SKIP_FAST_MODE);
     draw_text(screen, style, 10, 29, style->label, "Total tests");
     draw_count(screen, style, 114, 29, summary.total, false);
+    if (ACCU64_GIT_HASH[0]) {
+        draw_text(screen, style, 146, 29, style->label, "Git");
+        draw_text(screen, style, 232, 29, style->value, ACCU64_GIT_HASH);
+    } else {
+        static char crc[9];
+        if (!crc[0])
+            snprintf(crc, sizeof crc, "%08" PRIX32, io_read(0x10000010));
+        draw_text(screen, style, 146, 29, style->label, "CRC");
+        draw_text(screen, style, 232, 29, style->value, crc);
+    }
     draw_text(screen, style, 10, 47, style->label, "Exact");
     draw_count(screen, style, 114, 47, counts[SUMMARY_MATCH], false);
     draw_text(screen, style, 146, 47, style->label, "match");
