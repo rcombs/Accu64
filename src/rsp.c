@@ -1744,6 +1744,144 @@ static bool wait_beam_line(unsigned target)
     return false;
 }
 
+enum {
+    BRANCH_PHASE = 192, BRANCH_ITERS = 2048, BRANCH_WORDS = 19,
+    BRANCH_REPEATS = 4, BRANCH_ARMS = 3, BRANCH_CASES = 4,
+};
+struct branch_sample {
+    uint32_t release, lo, hi, beam, status, pc, checksum, dma_seen;
+};
+static struct branch_sample branch_samples[BRANCH_CASES][BRANCH_REPEATS][BRANCH_ARMS];
+static bool branch_ready;
+
+static void branch_trial(struct branch_sample *t, unsigned kind, unsigned arm)
+{
+    const bool taken = kind & 1, bne = kind & 2;
+    const unsigned input = arm == 2 ? 9 : 8;
+    const uint32_t producer = 0x24080001; /* ADDIU r8, zero, 1 */
+    const uint32_t code[BRANCH_WORDS] = {
+        ACTIVE_ORI(4, 0, BRANCH_ITERS), ACTIVE_ORI(9, 0, 1),
+        ACTIVE_ORI(10, 0, !(taken == bne)), ACTIVE_ORI(11, 0, 0),
+        ACTIVE_ORI(8, 0, 0), /* Initialize a deliberately different old value. */
+        arm == 1 ? producer : 0,
+        arm == 1 ? 0 : producer,
+        (bne ? 0x14000000u : 0x10000000u) | input << 21 | 10 << 16 | 3,
+        0x256b0001,              /* Common branch delay slot. */
+        0x10000003, 0x256b0002,  /* Untaken path. */
+        0x10000001, 0x256b0004,  /* Taken path. */
+        0x2484ffff, 0,           /* Outer loop counter, with its dependency separated. */
+        0x1480fff5, ACTIVE_ORI(8, 0, 0), /* BNE to word 5, reset in delay slot. */
+        ACTIVE_SW(11, 0, OBSERVATION_OFFSET), 13,
+    };
+    sp_dmem[OBSERVATION_OFFSET / 4] = 0xffffffff;
+    write_program(code, BRANCH_WORDS);
+    *sp_pc = PROGRAM_OFFSET;
+    sync_access();
+    if (!wait_beam_line(BRANCH_PHASE - 2) || !wait_beam_line(BRANCH_PHASE))
+        return;
+    t->beam = vi_control[4];
+    uint32_t start = TICKS_READ();
+    sp_registers[STATUS] = SP_RELEASE | SP_CLEAR_BROKE | SP_CLEAR_STEP | SP_CLEAR_BREAK_IRQ | SP_ACK_IRQ;
+    sync_access();
+    t->release = TICKS_READ() - start;
+    do {
+        uint32_t before = TICKS_READ() - start;
+        uint32_t status = sp_registers[STATUS];
+        t->dma_seen |= status & SP_DMA_FLAGS;
+        if (status & SP_HALT) {
+            t->hi = TICKS_READ() - start;
+            t->status = status;
+            t->pc = *sp_pc;
+            t->checksum = sp_dmem[OBSERVATION_OFFSET / 4];
+            return;
+        }
+        t->lo = before;
+    } while (t->lo < TICKS_FROM_MS(2));
+}
+
+__attribute__((cold)) static void scalar_branch(struct accu_result *result)
+{
+    static const uint32_t mode[BEAM_VI_REGS] = {
+        0x13016, 0, 320, 1023, 0, 0x03e52239, 0x20d, 0xc15, 0x0c150c15,
+        0, 0x002501ff, 0x000e0204, 0x200, 0x400,
+    };
+    static const unsigned regs[] = {4, 8, 9, 10, 11};
+    branch_ready = false;
+    if (!claim_rsp(result, &restore.state))
+        return;
+    for (unsigned i = 0; i < BEAM_VI_REGS; ++i)
+        beam_saved_vi[i] = vi_control[i];
+    __asm__ volatile("mfc0 %0,$12" : "=r"(beam_saved_sr));
+    accu_on_cleanup(restore_beam);
+    __asm__ volatile("mtc0 %0,$12; nop; nop; nop" :: "r"(beam_saved_sr & ~1u) : "memory");
+    *vi_control = 0;
+    save_data(sp_dmem + OBSERVATION_OFFSET / 4, 1);
+    if (!save_registers(regs, sizeof regs / sizeof *regs, BRANCH_WORDS)) {
+        accu_exact(result, 1, 0);
+        return;
+    }
+    for (unsigned i = 2; i < BEAM_VI_REGS; ++i)
+        if (i != 4)
+            vi_control[i] = mode[i];
+    vi_control[1] = (uintptr_t)beam_scanout & 0x1fffffff;
+    *vi_control = mode[0];
+    sync_access();
+
+    memset(branch_samples, 0, sizeof branch_samples);
+    branch_ready = true;
+    uint32_t failed = 0;
+    for (unsigned k = 0; k < BRANCH_CASES; ++k) {
+        const uint32_t center = (k & 1) ? 19976 : 18440;
+        for (unsigned rep = 0; rep < BRANCH_REPEATS; ++rep) {
+            for (unsigned i = 0; i < BRANCH_ARMS; ++i) {
+                unsigned arm = (i + rep) % BRANCH_ARMS;
+                struct branch_sample *t = &branch_samples[k][rep][arm];
+                branch_trial(t, k, arm);
+                if (!t->hi || !t->release || t->release > 128 || t->beam != BRANCH_PHASE || t->dma_seen ||
+                    (t->status & 0xfu) != (SP_HALT | SP_BROKE) ||
+                    t->pc != PROGRAM_OFFSET + BRANCH_WORDS * 4 ||
+                    t->checksum != BRANCH_ITERS * ((k & 1) ? 5 : 3))
+                    failed |= 1u << (2 * k);
+                if (!t->hi) {
+                    accu_exact(result, failed, 0);
+                    return;
+                }
+                if (t->lo < center - 128 || t->hi > center + 128)
+                    failed |= 2u << (2 * k);
+            }
+            const struct branch_sample *samples = branch_samples[k][rep];
+            for (unsigned arm = 0; arm < 2; ++arm) {
+                if (samples[arm].lo + 96 < samples[2].hi ||
+                    samples[arm].hi > samples[2].lo + 96)
+                    failed |= 2u << (2 * k);
+            }
+        }
+    }
+    accu_exact(result, failed, 0);
+}
+
+__attribute__((cold)) void accu_rsp_branch_emit(unsigned id, struct text_chunk *chunk, rsp_branch_text_line emit)
+{
+    if (id != RSP_SCALAR_BRANCH_ID || !branch_ready)
+        return;
+    for (unsigned k = 0; k < BRANCH_CASES; ++k) {
+        for (unsigned rep = 0; rep < BRANCH_REPEATS; ++rep) {
+            const struct branch_sample *a = branch_samples[k][rep];
+            for (unsigned i = 0; i < BRANCH_ARMS; ++i) {
+                const struct branch_sample *s = &a[i];
+                if (!s->release)
+                    continue;
+                emit(chunk, "ACCU64/1 SPBRANCH %u %u %u %u %u %u %u %u %03x %03x %u %x\n",
+                     id,k,rep,i,s->release,s->lo,s->hi,s->beam,s->status,s->pc,s->checksum,s->dma_seen);
+            }
+            if (a[0].hi && a[1].hi && a[2].hi)
+                emit(chunk, "ACCU64/1 SPBRANCHDELTA %u %u %u %+d %+d %+d %+d\n", id,k,rep,
+                     (int32_t)(a[0].lo - a[2].hi), (int32_t)(a[0].hi - a[2].lo),
+                     (int32_t)(a[1].lo - a[2].hi), (int32_t)(a[1].hi - a[2].lo));
+        }
+    }
+}
+
 static struct cpu_rsp_beam_edge sample_beam_edge(void)
 {
     struct cpu_rsp_beam_edge edge;
@@ -2296,6 +2434,7 @@ const struct accu_test accu_rsp_tests[] = {
     {286, "rsp.imem.align-local", imem_align_local},
     {287, "rsp.imem.align-dram", imem_align_dram},
     {288, "rsp.imem.align-both", imem_align_both},
+    {RSP_SCALAR_BRANCH_ID, "rsp.scalar-branch-issue", scalar_branch},
     {RSP_CACHE_WRITEBACK_TAG, "cpu.dcache.hit-writeback-tag", cache_writeback_tag},
     {RSP_CACHE_WRITEBACK_CONFLICT, "cpu.dcache.hit-writeback-conflict", cache_writeback_conflict},
     {RSP_CACHE_DIRTY_CONFLICT, "cpu.dcache.dirty-conflict", cache_dirty_conflict},
