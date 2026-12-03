@@ -1,5 +1,67 @@
 # Console qualification
 
+## Graphics RSP producer clock and output wait
+
+Test 383 was built from source revision `350ff8a` with the pinned
+libdragon SDK. A clean build reproduced the qualified ROM with SHA-256
+`2415273e73dd48ce5adfc97ba2d48767b88b1be22df49a6b317ed406b7396ceb`.
+An NTSC N64 with Expansion Pak and EverDrive-64 X7 booted the ROM over
+volatile USB with four neutral controllers. The cold batch and targeted
+`RUN 383` passed all four arms. The 582-row batch had 208 exact
+matches, 141 timings in range, 231 observations and one expected
+breakpoint. The X7 boot-format difference at 139 was the only exception.
+All three corrected optical packets matched USB generations 1, 1 and 2.
+
+The hardware intervals include three repeats per arm in the cold
+batch and three in the targeted rerun. Each signed contrast subtracts
+event brackets within a trial. At the no-wait SP edge, DPC_STATUS was
+`0x068` with 2,048 iterations and `0x060` with 8,192 iterations. In
+both wait arms it was `0x080`, with CURRENT at the terminal END.
+[Standalone workload](rdp.md#graphics-rsp-producer-clock-and-output-wait)
+
+| Loop iterations | Output wait | Release to SIG1 | SP minus SIG1 | SP minus raw DP |
+| ---: | --- | ---: | ---: | ---: |
+| 2,048 | Bypass | 6,124–6,660 | −417 to +389 | −267,977 to −267,489 |
+| 2,048 | Wait | 6,122–6,370 | +267,509 to +267,793 | −161 to +8 |
+| 8,192 | Bypass | 24,522–24,817 | −233 to +268 | −267,906 to −267,623 |
+| 8,192 | Wait | 24,522–24,816 | +267,531 to +267,892 | −157 to +8 |
+
+SIG1 and raw SP brackets can overlap in the bypass arm because the CPU
+reads MI and SP_STATUS separately. The accepted-END and terminal-CURRENT
+brackets, raw DP and acknowledgements are retained in the transcript.
+The first independent calibration boot also passed all four new arms.
+Its layout moved existing timing buffers. The qualified build compacts
+the RSP object to preserve those addresses and passed the existing
+I-cache, paced FullSync and SP/SI/AI checks.
+
+The exact qualified ROM also ran on pinned Mupen v23 and the
+disposable v23 core with the opt-in graphics issue clock. Both used
+the selected paraLLEl-RSP, graphics and input binaries. The table
+combines the two output modes per length for release to SIG1.
+The opt-in clock moved the producer intervals toward hardware. Both
+emulator builds still failed the producer and output-wait checks.
+The wait arm's SIG1-to-SP interval was 872–1,047 Count across lengths
+on sealed v23 and −144 to +1,599 with the opt-in core.
+
+| Iterations | N64 | Sealed v23 | v23 graphics issue clock |
+| ---: | ---: | ---: | ---: |
+| 2,048 | 6,122–6,660 | 967–1,419 | 3,038–3,189 |
+| 8,192 | 24,522–24,817 | 6,005–6,159 | 18,420–18,574 |
+
+The detached original and clipped Fast3D measurements motivate
+separating fixed producer work from the output wait. The fixture uses
+its own scalar loop and private RDP list, with no SP DMA in either arm.
+Acceptance windows come from the standalone N64 capture.
+
+USB wire SHA-256
+`eda433105cfcc4990b998ae24e4e95793a4bf953c45d999a89c92a50e9dca28d`.
+USB text SHA-256
+`fb2e455f3b5bcfbd89203b79ff62551b2458e9b65c8cb07e6e21735085dfd63f`.
+Sealed v23 RAM packet SHA-256
+`6fb6a359cc8fa45b9b298a5ac796c16f282ed434be0486a60f84863e6b79d23b`.
+Opt-in clock RAM packet SHA-256
+`2e597a803c09abb618b2050aca1baa91ea69e207316e2916979c3d11bfd49330`.
+
 ## Fixed audio dispatch across a graphics yield deadline
 
 Test 382 was built from source revision `d8c8076` with the pinned
