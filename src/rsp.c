@@ -1998,6 +1998,12 @@ void accu_overlap_sp_reset(bool normal)
     sync_access();
 }
 
+void accu_overlap_sp_delay(unsigned loops)
+{
+    sp_imem[PROGRAM_OFFSET / 4] = ACTIVE_ORI(8, 0, loops);
+    sync_access();
+}
+
 void accu_overlap_sp_launch(bool normal)
 {
     sp_registers[STATUS] = SP_RELEASE | SP_CLEAR_BROKE | SP_ACK_IRQ | SP_CLEAR_STEP |

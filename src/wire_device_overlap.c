@@ -61,6 +61,22 @@ struct audio_trial {
 };
 
 static struct audio_trial audio_samples[OVERLAP_REPEATS][2];
+
+static const unsigned onset_loops[] = {2048, 4096};
+struct onset_edge {
+    uint32_t lo, hi, status;
+};
+struct onset_trial {
+    uint32_t beam[2], release_hi[2];
+    struct onset_edge running, busy;
+    uint32_t prior_cursor, after_cursor_status;
+    struct overlap_sp_sample cursor;
+    int32_t bytes[CHECKPOINTS];
+    uint32_t sample_lo[CHECKPOINTS], sample_hi[CHECKPOINTS];
+    uint32_t failed;
+};
+static struct onset_trial onset[OVERLAP_REPEATS][2];
+static unsigned onset_count;
 static uint32_t saved_vi[14];
 static bool owned_si, owned_dp, owned_sp, owned_vi, owned_ai, dp_inflight;
 
@@ -334,12 +350,139 @@ static void trial(struct overlap_trace *trace, struct overlap_trial *t, bool out
         t->failed |= 1u << 10;
 }
 
+/* Poll status alone through the first BUSY observation. Only then do
+ * the busier cursor reads. The quiet control omits both polling loops. */
+static void observe_onset(const struct overlap_sp_geometry *g, struct onset_trial *t,
+                          uint32_t start)
+{
+    uint32_t last_halted = 0, last_idle = 0;
+    do {
+        uint32_t lo = TICKS_READ() - start;
+        uint32_t status = *sp_status;
+        uint32_t hi = TICKS_READ() - start;
+        if (status & SP_STATUS_HALTED)
+            last_halted = lo;
+        else if (!t->running.hi)
+            t->running = (struct onset_edge){last_halted, hi, status};
+        if (status & SP_STATUS_DMA_BUSY) {
+            t->busy = (struct onset_edge){last_idle, hi, status};
+            break;
+        }
+        last_idle = lo;
+    } while (last_idle < checkpoints[0]);
+
+    t->prior_cursor = t->busy.lo;
+    if (!t->busy.hi)
+        return;
+    do {
+        t->cursor = sample_sp(start, &t->after_cursor_status);
+        if ((t->after_cursor_status & 0xfu) == 4 && active_position(g, &t->cursor) > 0)
+            return;
+        t->prior_cursor = t->cursor.lo;
+    } while (t->cursor.hi < checkpoints[0]);
+}
+
+static bool onset_launch(const struct overlap_sp_geometry *g, struct onset_trial *t, bool quiet)
+{
+    accu_overlap_sp_reset(true);
+    if (!wait_line(PHASE - 2) || !wait_line(PHASE))
+        return false;
+    t->beam[quiet] = vi[4];
+    uint32_t start = TICKS_READ();
+    accu_overlap_sp_launch(true);
+    t->release_hi[quiet] = TICKS_READ() - start;
+
+    if (quiet) {
+        for (unsigned i = 0; i < CHECKPOINTS; ++i) {
+            while ((uint32_t)(TICKS_READ() - start) < checkpoints[i]) {}
+            uint32_t after;
+            struct overlap_sp_sample s = sample_sp(start, &after);
+            t->sample_lo[i] = s.lo;
+            t->sample_hi[i] = s.hi;
+            t->bytes[i] = (after & 0xfu) == 4 ? active_position(g, &s) : -1;
+        }
+    } else {
+        observe_onset(g, t, start);
+    }
+
+    while (!(*mi_interrupt & MI_SP)) {
+        if ((uint32_t)(TICKS_READ() - start) >= TICKS_FROM_MS(20))
+            return false;
+    }
+    const struct overlap_sp_sample end = sample_sp(start, NULL);
+    *sp_status = 8;
+    dma_barrier();
+    uint32_t tags[4];
+    return (end.status & 0x30fu) == 0x301 && end.pc == g->terminal_pc &&
+           end.dram_before == g->second_end && end.dram_after == g->second_end &&
+           end.mem == OVERLAP_TAG_DEST + OVERLAP_TAG_BYTES &&
+           !(*mi_interrupt & MI_SP) && accu_overlap_sp_payload(tags);
+}
+
+__attribute__((cold, noinline)) static uint32_t run_onset(const struct overlap_sp_geometry *g)
+{
+    static const uint32_t busy_min[] = {5800, 11800};
+    static const uint32_t busy_max[] = {6600, 12800};
+    static const int32_t first_min[] = {80000, 30000};
+    static const int32_t first_max[] = {96000, 42000};
+    uint32_t failed = 0;
+    for (unsigned n = 0; n < OVERLAP_REPEATS; ++n) {
+        onset_count = n + 1;
+        for (unsigned i = 0; i < 2; ++i) {
+            unsigned arm = i ^ (n & 1);
+            struct onset_trial *t = &onset[n][arm];
+            accu_overlap_sp_delay(onset_loops[arm]);
+            for (unsigned mode = 0; mode < 2; ++mode) {
+                const bool quiet = mode ^ (n & 1);
+                if (!onset_launch(g, t, quiet)) {
+                    t->failed |= 1;
+                    return failed | (1u << (24 + 3 * arm));
+                }
+            }
+            if ((t->beam[0] & 0x3feu) != PHASE || t->beam[0] != t->beam[1] ||
+                !t->release_hi[0] || !t->release_hi[1] ||
+                t->release_hi[0] > 128 || t->release_hi[1] > 128 ||
+                !t->running.hi || t->running.hi > 512 ||
+                t->busy.lo < busy_min[arm] || t->busy.hi > busy_max[arm] ||
+                t->running.hi >= t->busy.lo ||
+                !t->cursor.hi || t->cursor.hi >= checkpoints[0] ||
+                t->cursor.hi - t->busy.lo > 768 ||
+                active_position(g, &t->cursor) <= 0 || (t->after_cursor_status & 0xfu) != 4)
+                t->failed |= 2;
+            if (t->bytes[0] < first_min[arm] || t->bytes[0] > first_max[arm])
+                t->failed |= 4;
+            for (unsigned j = 0; j < CHECKPOINTS; ++j) {
+                if (t->sample_lo[j] < checkpoints[j] || t->sample_hi[j] > checkpoints[j] + 1024)
+                    t->failed |= 4;
+                if (!j)
+                    continue;
+                /* Both endpoint brackets contribute to the accepted slope. */
+                const int32_t bytes = t->bytes[j] - t->bytes[j - 1];
+                const uint32_t dt_min = t->sample_lo[j] - t->sample_hi[j - 1];
+                const uint32_t dt_max = t->sample_hi[j] - t->sample_lo[j - 1];
+                if (10 * bytes < 80 * (int32_t)dt_max || 10 * bytes > 92 * (int32_t)dt_min)
+                    t->failed |= 4;
+            }
+            failed |= t->failed << (24 + 3 * arm);
+        }
+        const struct onset_edge *short_busy = &onset[n][0].busy;
+        const struct onset_edge *long_busy = &onset[n][1].busy;
+        if ((int32_t)(long_busy->lo - short_busy->hi) < 5700 ||
+            (int32_t)(long_busy->hi - short_busy->lo) > 6600)
+            failed |= 1u << 30;
+    }
+    return failed;
+}
+
 static void run_overlap(struct accu_result *result, struct overlap_trace *trace, bool audio)
 {
     owned_si = owned_dp = owned_sp = owned_vi = owned_ai = dp_inflight = false;
     *trace = (struct overlap_trace){0};
-    if (audio)
+    if (audio) {
+        onset_count = 0;
+        memset(onset, 0, sizeof onset);
         memset(audio_samples, 0, sizeof audio_samples);
+    }
     if (*ai || (ai[2] & 0xc0000000u)) {
         accu_skip(result, 1);
         return;
@@ -398,6 +541,8 @@ static void run_overlap(struct accu_result *result, struct overlap_trace *trace,
             }
         }
     }
+    if (audio)
+        failed |= run_onset(&trace->geometry);
     accu_exact(result, failed, 0);
 }
 
@@ -417,6 +562,33 @@ __attribute__((cold)) static void emit_sp(unsigned id, unsigned rep, unsigned ar
     emit(chunk, "ACCU64/1 OVERLAPSP %u %u %u %u %" PRIu32 " %" PRIu32
                 " %03" PRIx32 " %03" PRIx32 " %06" PRIx32 " %04" PRIx32 " %06" PRIx32 "\n",
          id, rep, arm, point, s->lo, s->hi, s->status, s->pc, s->dram_before, s->mem, s->dram_after);
+}
+
+__attribute__((cold)) static void emit_onset(struct text_chunk *chunk, overlap_text_line emit)
+{
+    for (unsigned n = 0; n < onset_count; ++n) {
+        for (unsigned arm = 0; arm < 2; ++arm) {
+            const struct onset_trial *t = &onset[n][arm];
+            if (!t->release_hi[0] && !t->release_hi[1] && !t->failed)
+                continue;
+            emit(chunk, "ACCU64/1 OVERLAPONSET %u %u %u %u %u %u %u %u %u %03x %u %u %03x %u %u %03x %x\n",
+                 SI_SP_AI_ID, n, arm, onset_loops[arm], t->beam[0], t->beam[1],
+                 t->release_hi[0], t->release_hi[1], t->running.lo, t->running.status,
+                 t->running.hi, t->busy.lo, t->busy.status, t->busy.hi,
+                 t->prior_cursor, t->after_cursor_status, t->failed);
+            emit_sp(SI_SP_AI_ID, n, arm, 5, &t->cursor, chunk, emit);
+            for (unsigned j = 0; j < CHECKPOINTS; ++j)
+                emit(chunk, "ACCU64/1 OVERLAPQUIET %u %u %u %u %u %u %+d\n",
+                     SI_SP_AI_ID, n, arm, checkpoints[j], t->sample_lo[j], t->sample_hi[j], t->bytes[j]);
+        }
+        const struct onset_trial *a = &onset[n][0], *b = &onset[n][1];
+        if (a->busy.hi && b->busy.hi)
+            emit(chunk, "ACCU64/1 OVERLAPONSETDELTA %u %u %+d %+d %+d %+d\n",
+                 SI_SP_AI_ID, n, (int32_t)(b->busy.lo - a->busy.hi),
+                 (int32_t)(b->busy.hi - a->busy.lo),
+                 (int32_t)(b->prior_cursor - a->cursor.hi),
+                 (int32_t)(b->cursor.hi - a->prior_cursor));
+    }
 }
 
 void accu_overlap_emit(unsigned id, struct text_chunk *chunk, overlap_text_line emit)
@@ -486,6 +658,8 @@ void accu_overlap_emit(unsigned id, struct text_chunk *chunk, overlap_text_line 
             emit(chunk, "ACCU64/1 OVERLAPAIDELTA %u %u %+d %+d %+d\n", id, n, si2, sp2, sp2 - si2);
         }
     }
+    if (audio)
+        emit_onset(chunk, emit);
 }
 
 const struct accu_test accu_overlap_tests[] = {

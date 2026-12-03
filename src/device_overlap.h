@@ -24,6 +24,7 @@ bool accu_overlap_sp_claim(struct accu_result *);
 __attribute__((cold)) bool accu_overlap_sp_prepare(struct overlap_sp_geometry *, bool normal);
 void accu_overlap_sp_reset(bool normal);
 void accu_overlap_sp_launch(bool normal);
+void accu_overlap_sp_delay(unsigned loops);
 __attribute__((cold)) bool accu_overlap_sp_payload(uint32_t *tags);
 void accu_overlap_sp_restore(void);
 
