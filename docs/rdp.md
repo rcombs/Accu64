@@ -316,3 +316,27 @@ SP and add +128–1,024 Count at DP in at least two of three repeats.
 The report flags and retains every individual out-of-band pair.
 
 [Raw report format](results.md#text)
+
+## Active IMEM overlay before DPC admission
+
+ID 385 primes a completed private FullSync range, then starts the RSP
+in untouched IMEM. The resident arm jumps to a preinstalled gate.
+The other two arms launch the same 2 KiB incoming IMEM DMA. The
+replacement gate is the last eight-byte parcel. One arm polls DMA
+BUSY before jumping to it. The other jumps immediately. The old and
+new gate instructions take different paths and write distinct DMEM
+tags. The resident and DMA-drain arms must execute the new gate.
+The immediate-fetch arm must execute the old gate. The guest records
+raw BUSY and cursor samples when available and verifies the copied
+words, both guards, final DMA cursors and terminal HALT/BROKE.
+
+The old gate breaks without making a DPC request. The new gate
+writes DPC START and sets SIG1. The CPU samples START, END,
+CURRENT and STATUS while the RSP is held at the signal handshake.
+The first END exposes only an eight-byte NOP. The CPU observes
+terminal CURRENT for that prefix with the range-valid bits clear
+and MI.DP clear. A second handshake lets the RSP expose the final
+FullSync. Raw MI.SP and raw MI.DP are bracketed independently.
+The guest verifies the terminal DPC tuple and clears both interrupts.
+
+[Raw report format](results.md#text)

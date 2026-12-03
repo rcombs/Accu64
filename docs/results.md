@@ -354,6 +354,19 @@ start of the trial. Zero event fields denote an unobserved event.
 only, 2 MI mask), then signed Count brackets for SP sampling
 minus baseline at raw SP and raw DP.
 
+ID 385 emits `IMEMDPC` with decimal ID, repeat and arm (0 resident,
+1 DMA drain, 2 immediate fetch), then hexadecimal failure bitmap,
+executed-gate tag and DMA source. Decimal first BUSY Count is
+followed by hexadecimal local and DRAM cursors sampled during BUSY,
+SP_STATUS and SP PC at raw MI.SP, final local and DRAM cursors, and
+MI_INTR after ACK. Zero BUSY Count denotes an unobserved sample.
+
+`IMEMDPCEDGE` gives the same ID, repeat and arm, then decimal edge
+index (0 START, 1 NOP-prefix admission, 2 raw MI.SP, 3 raw MI.DP),
+the decimal Count bracket, and hexadecimal DPC START, END, CURRENT,
+STATUS and raw MI_INTR. Counts are relative to SP launch. Only observed
+stages emit an edge row.
+
 ID 1020 emits `OVERLAP` with decimal ID and connected-controller
 bitmask, then hexadecimal SP first source/end, second source/end,
 launch PC and terminal BREAK PC. Each `OVERLAPROW` starts with
