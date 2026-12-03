@@ -251,6 +251,20 @@ lines per repeat give decimal ID, repeat, phase (0 before or 1 after),
 Count and raw VI_CURRENT, then hexadecimal SP_STATUS, SP_MEM_ADDR and
 SP_DRAM_ADDR.
 
+ID 305 emits `RDPWRAP` with decimal ID and arm (0 masked FullSync,
+1 masked NOP), hexadecimal failure bitmap, valid-edge mask, observed
+pixel, expected pixel, opcode word, and pending START. The final
+decimal fields are the second-DP Count bracket from unfreeze and
+the low-RDRAM restoration flag. An upper Count of zero indicates
+that the second DP was unobserved.
+
+`RDPWRAPEDGE` gives decimal ID, arm, checkpoint and Count from the
+first FullSync submission, then hexadecimal DPC START, END, CURRENT,
+STATUS, raw MI_INTR, SP_STATUS, and SP_PC. Checkpoints are 0 first
+DP, 1 first ACK, 2 frozen range, 3 pending START, 4 duplicate offer,
+5 wrapped terminal, 6 second ACK, 7 cleanup range, and 8 first
+observed second DP.
+
 IDs 378–379 emit `RDPVI` with decimal ID and launch halfline,
 then hexadecimal list start and terminal address. `RDPVIROW` gives
 decimal ID, repetition, arm (0 blank or 1 visible), and MI.DP

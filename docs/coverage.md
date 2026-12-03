@@ -28,6 +28,7 @@ until it has been run under those conditions.
 | 295–297 | [DP FullSync with two SP interrupts](rsp.md#dp-fullsync-with-two-sp-interrupts) | Matched SP assertions with no DP or DP pending before or after SP2, raw MI/SP samples, and callback order |
 | 298–299 | [CPU timing with a resident RSP or SP DMA](rsp.md#cpu-timing-with-a-resident-rsp-or-sp-dma) | Matched hot compute and cached load/store workloads, paired signed Count differences, and witnessed SP read/write overlap |
 | 300–304 | `dpc-start-gclk-n64-01` | Empty, NOP and FullSync controls, settled cursor/clock and MI.DP behavior |
+| 305 | [Wrapped low-RDRAM FullSync](rdp.md#wrapped-low-rdram-fullsync) | Independent second raw MI.DP during SP execution, low-address fetch, masked opcode and queued START |
 | 310–377 | `dpc-status-pairs-n64-01` | All 68 CPU and RSP clear/set combinations, repeated readback and unchanged cursor |
 | 388 | [Scalar operand visibility within a wrapping IMEM row](rsp.md#rsp-operand-visibility-within-a-wrapping-imem-row) | Row-tagged LUI results at a taken call target and a return delay slot, with resident and drained controls |
 | 392 | [DMEM FC0 and RSP completion timing](rsp.md#scheduler-timing-with-scratch-data-at-dmem-fc0) | Identical RSP instructions and DMA with a changed scratch word after launch, raw MI.SP and signed paired timing |

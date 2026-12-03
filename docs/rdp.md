@@ -37,6 +37,33 @@ The main operation uses bits 0–5. When the case primes with FullSync,
 its prelude uses the same bitmap shifted left eight bits. An exact
 match has a zero word.
 
+### Wrapped low-RDRAM FullSync
+
+ID 305 primes a private ordinary FullSync, observes raw MI.DP
+and acknowledges it before launching a resident SP loop. The CPU
+then admits the 24-bit range `FFFFF8→000240` while DPC is frozen.
+It offers a separate START and tries a different START before
+unfreezing. The first pending address must survive until the CPU
+explicitly grants END for it after scoring the wrapped range.
+
+The wrapped list has low-RDRAM NOP padding and an authored fill
+into a private four-pixel target. The last in-range word pair is
+`A9AB5C21 56A1BC23` or `80AB5C21 56A1BC23`. The low six opcode
+bits select FullSync or NOP and all other bits match. Both paths
+must reach the bounded END and paint the target with its guard
+intact. The FullSync path must assert a fresh MI.DP with SP running.
+The NOP observation window leaves MI.DP clear. The test records
+raw CPU snapshots and a Count bracket for the first observed
+second DP. The final FullSync in the private pending range occurs
+after measurement and drains the graphics pipe for cleanup.
+
+The CPU masks interrupts, saves the low region below its text,
+stages the commands through KSEG1, and verifies restoration of
+the original bytes before restoring CPU interrupts. The offered
+range includes one upper-address word before the staged low bytes.
+SP_PC is retained as a raw observation. SP_STATUS and raw MI.SP
+score the running-task condition.
+
 ## Paired status commands
 
 IDs 310–343 issue CPU MMIO writes and IDs 344–377 issue RSP `MTC0`
