@@ -49,10 +49,10 @@ struct cpu_rsp_beam_trace {
 
 const struct cpu_rsp_beam_trace *accu_cpu_rsp_beam_trace(unsigned id);
 
-enum { RSP_SCALAR_BRANCH_ID = 1025 };
+enum { RSP_FC0_ID = 392, RSP_SCALAR_BRANCH_ID = 1025 };
 struct text_chunk;
-typedef void (*rsp_branch_text_line)(struct text_chunk *, const char *, ...);
-void accu_rsp_branch_emit(unsigned id, struct text_chunk *, rsp_branch_text_line);
+typedef void (*rsp_timing_text_line)(struct text_chunk *, const char *, ...);
+void accu_rsp_timing_emit(unsigned id, struct text_chunk *, rsp_timing_text_line);
 #endif
 
 #endif

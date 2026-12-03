@@ -79,7 +79,9 @@ struct rsp_restore {
 };
 
 static uint32_t dma_scratch[32] __attribute__((aligned(16)));
-static uint32_t saved_dma_bank[4096 / 4];
+/* Place RSP backups and trace buffers after the timed RDRAM working sets. */
+static uint32_t saved_dma_bank[4096 / 4]
+    __attribute__((section(".gnu.linkonce.b.accu64_saved_dma_bank")));
 static uint32_t saved_witness[WITNESS_WORDS];
 static struct rsp_restore restore;
 static void restore_rsp(void);
@@ -1561,7 +1563,8 @@ enum {
     CPU_DMA_SPAN = (CPU_DMA_ROWS - 1) * CPU_DMA_STRIDE + CPU_DMA_WIDTH,
 };
 
-static struct cpu_rsp_trace cpu_rsp_traces[2];
+static struct cpu_rsp_trace cpu_rsp_traces[2]
+    __attribute__((section(".gnu.linkonce.b.accu64_cpu_rsp_traces")));
 static bool cpu_rsp_ready[2];
 static uint32_t cpu_rsp_words[8] __attribute__((aligned(32)));
 extern unsigned accu_cpu_rsp_compute(uint32_t *words, uint32_t *values);
@@ -1738,7 +1741,8 @@ static const uint32_t beam_cpu_value = 0xb58327e1u;
 static uint32_t beam_saved_vi[BEAM_VI_REGS], beam_saved_sr;
 static uint16_t beam_scanout[320 * 240] __attribute__((aligned(64)));
 static uint32_t beam_load_words[1024] __attribute__((aligned(64)));
-static struct cpu_rsp_beam_trace beam_traces[4];
+static struct cpu_rsp_beam_trace beam_traces[4]
+    __attribute__((section(".gnu.linkonce.b.accu64_beam_traces")));
 
 extern uint32_t accu_cpu_rsp_uncached(volatile const uint32_t *ram, uint32_t *elapsed,
                                      uint32_t *checksum);
@@ -1784,7 +1788,8 @@ enum {
 struct branch_sample {
     uint32_t release, lo, hi, beam, status, pc, checksum, dma_seen;
 };
-static struct branch_sample branch_samples[BRANCH_CASES][BRANCH_REPEATS][BRANCH_ARMS];
+static struct branch_sample branch_samples[BRANCH_CASES][BRANCH_REPEATS][BRANCH_ARMS]
+    __attribute__((section(".gnu.linkonce.b.accu64_branch_samples")));
 static bool branch_ready;
 
 static void branch_trial(struct branch_sample *t, unsigned kind, unsigned arm, bool spaced)
@@ -1907,8 +1912,151 @@ __attribute__((cold)) static void scalar_branch(struct accu_result *result)
     accu_exact(result, failed, 0);
 }
 
-__attribute__((cold)) void accu_rsp_branch_emit(unsigned id, struct text_chunk *chunk, rsp_branch_text_line emit)
+enum {
+    FC0_PAIRS = 4, FC0_OFFSET = 0xfc0, FC0_ITERS = 8192,
+    /* Two cold NTSC boots put both arms near 30,745 Count. */
+    FC0_MIN_COUNT = 30650, FC0_MAX_COUNT = 30850, FC0_MAX_DELTA = 96,
+};
+static const uint32_t fc0_values[] = {2, 0x01600160};
+struct fc0_sample {
+    uint32_t release, lo, hi, beam, pending, ack, status, pc;
+    uint32_t value, work, payload[2], local, dram;
+};
+static struct fc0_sample fc0_samples[FC0_PAIRS][2]
+    __attribute__((section(".gnu.linkonce.b.accu64_fc0_samples")));
+
+__attribute__((cold)) static void fc0_scheduler(struct accu_result *result)
 {
+    static const unsigned regs[] = {4, 5, 6, 7};
+    static const uint32_t code[] = {
+        /* Read the same eight bytes once. r4 carries both the source
+           address and the later FC0 input, at adjacent DMEM words. */
+        ACTIVE_ORI(4, 0, DMA_OFFSET), ACTIVE_MTC0(4, MEM_ADDR),
+        0x8c040700, ACTIVE_MTC0(4, DRAM_ADDR),
+        ACTIVE_ORI(5, 0, 7), ACTIVE_MTC0(5, READ_LEN),
+        0x8c040704, 0, ACTIVE_SW(4, 0, FC0_OFFSET),
+        ACTIVE_ORI(6, 0, FC0_ITERS), ACTIVE_ORI(7, 0, 0),
+        /* r7 is independent of the branch. No instruction reads FC0. */
+        0x24c6ffff, 0x24e70003, 0x14c0fffd, 0,
+        ACTIVE_SW(7, 0, OBSERVATION_OFFSET + 8), 13,
+    };
+    const unsigned words = sizeof code / sizeof *code;
+    const uint32_t dram = scratch_address();
+    const uint32_t limit = TICKS_FROM_MS(4);
+    volatile uint32_t *source = scratch_uncached(dram);
+    volatile uint32_t *mailbox = sp_dmem + OBSERVATION_OFFSET / 4;
+    volatile uint32_t *payload = sp_dmem + DMA_OFFSET / 4;
+    volatile uint32_t *fc0 = sp_dmem + FC0_OFFSET / 4;
+    memset(fc0_samples, 0, sizeof fc0_samples);
+    if (!claim_rsp(result, &restore.state))
+        return;
+    save_dma_addresses();
+    save_data(source, 2);
+    save_data(payload, 2);
+    save_data(mailbox, 3);
+    save_data(fc0, 1);
+    if (!save_registers(regs, sizeof regs / sizeof *regs, words)) {
+        accu_exact(result, 1, 0);
+        return;
+    }
+    /* The guarded runner restores CPU interrupt dispatch after cleanup.
+       Observe the raw MI level directly, independent of interrupt service. */
+    uint32_t sr;
+    __asm__ volatile("mfc0 %0,$12" : "=r"(sr));
+    __asm__ volatile("mtc0 %0,$12; nop; nop; nop" :: "r"(sr & ~1u) : "memory");
+    source[0] = 0xe71964a3;
+    source[1] = 0x9f50bc8a;
+    write_program(code, words);
+
+    uint32_t failed = 0;
+    for (unsigned pair = 0; pair < FC0_PAIRS; ++pair) {
+        for (unsigned slot = 0; slot < 2; ++slot) {
+            unsigned arm = (pair + slot) & 1;
+            struct fc0_sample *t = &fc0_samples[pair][arm];
+            *fc0 = 2;
+            mailbox[0] = dram;
+            mailbox[1] = fc0_values[arm];
+            mailbox[2] = 0;
+            payload[0] = 0;
+            payload[1] = 0;
+            *sp_pc = PROGRAM_OFFSET;
+            sync_access();
+            if (!wait_beam_line(BRANCH_PHASE - 2) || !wait_beam_line(BRANCH_PHASE)) {
+                accu_exact(result, failed | 1, 0);
+                return;
+            }
+            t->beam = vi_control[4];
+            uint32_t start = TICKS_READ();
+            sp_registers[STATUS] = SP_RELEASE | SP_CLEAR_BROKE | SP_CLEAR_STEP | SP_SET_BREAK_IRQ | SP_ACK_IRQ;
+            sync_access();
+            t->release = TICKS_READ() - start;
+            do {
+                uint32_t before = TICKS_READ() - start;
+                t->pending = *mi_irq;
+                if (t->pending & 1u) {
+                    t->hi = TICKS_READ() - start;
+                    break;
+                }
+                t->lo = before;
+            } while (t->lo < limit);
+            t->status = sp_registers[STATUS];
+            t->pc = *sp_pc;
+            t->value = *fc0;
+            t->work = mailbox[2];
+            t->payload[0] = payload[0];
+            t->payload[1] = payload[1];
+            t->local = sp_registers[MEM_ADDR];
+            t->dram = sp_registers[DRAM_ADDR];
+            sp_registers[STATUS] = SP_ACK_IRQ;
+            sync_access();
+            t->ack = *mi_irq;
+            if (!t->hi || t->lo < t->release || t->beam != BRANCH_PHASE || (t->ack & 1u) ||
+                (t->status & (SP_HALT | SP_BROKE | SP_INTR_ON_BREAK | SP_DMA_FLAGS)) !=
+                    (SP_HALT | SP_BROKE | SP_INTR_ON_BREAK) ||
+                t->pc != PROGRAM_OFFSET + words * 4)
+                failed |= 1u << 1;
+            if (t->value != fc0_values[arm] || t->work != FC0_ITERS * 3 ||
+                t->payload[0] != source[0] || t->payload[1] != source[1] ||
+                t->local != DMA_OFFSET + 8 || t->dram != dram + 8)
+                failed |= 1u << 2;
+            if (!t->hi) {
+                accu_exact(result, failed, 0);
+                return;
+            }
+            if (t->lo < FC0_MIN_COUNT || t->hi > FC0_MAX_COUNT)
+                failed |= 1u << 3;
+        }
+        const struct fc0_sample *a = fc0_samples[pair];
+        if ((int32_t)(a[1].lo - a[0].hi) < -FC0_MAX_DELTA ||
+            (int32_t)(a[1].hi - a[0].lo) > FC0_MAX_DELTA)
+            failed |= 1u << 4;
+    }
+    accu_exact(result, failed, 0);
+}
+
+__attribute__((cold)) static void fc0_emit(struct text_chunk *chunk, rsp_timing_text_line emit)
+{
+    for (unsigned pair = 0; pair < FC0_PAIRS; ++pair) {
+        const struct fc0_sample *a = fc0_samples[pair];
+        for (unsigned arm = 0; arm < 2; ++arm) {
+            const struct fc0_sample *t = &a[arm];
+            if (t->release)
+                emit(chunk, "ACCU64/1 SPFC0 %u %u %u %u %u %u %u %02x %02x %03x %03x %08x %u %08x %08x %03x %06x\n",
+                     RSP_FC0_ID, pair, arm, t->release, t->lo, t->hi, t->beam, t->pending, t->ack, t->status, t->pc,
+                     t->value, t->work, t->payload[0], t->payload[1], t->local, t->dram);
+        }
+        if (a[0].hi && a[1].hi)
+            emit(chunk, "ACCU64/1 SPFC0DELTA %u %u %+d %+d\n", RSP_FC0_ID, pair,
+                 (int32_t)(a[1].lo - a[0].hi), (int32_t)(a[1].hi - a[0].lo));
+    }
+}
+
+__attribute__((cold)) void accu_rsp_timing_emit(unsigned id, struct text_chunk *chunk, rsp_timing_text_line emit)
+{
+    if (id == RSP_FC0_ID) {
+        fc0_emit(chunk, emit);
+        return;
+    }
     if (id != RSP_SCALAR_BRANCH_ID || !branch_ready)
         return;
     for (unsigned k = 0; k < BRANCH_CASES; ++k) {
@@ -3244,6 +3392,7 @@ const struct accu_test accu_rsp_tests[] = {
     {286, "rsp.imem.align-local", imem_align_local},
     {287, "rsp.imem.align-dram", imem_align_dram},
     {288, "rsp.imem.align-both", imem_align_both},
+    {RSP_FC0_ID, "rsp.fc0-data-scheduler", fc0_scheduler},
     {RSP_SCALAR_BRANCH_ID, "rsp.scalar-branch-issue", scalar_branch},
     {RSP_CACHE_WRITEBACK_TAG, "cpu.dcache.hit-writeback-tag", cache_writeback_tag},
     {RSP_CACHE_WRITEBACK_CONFLICT, "cpu.dcache.hit-writeback-conflict", cache_writeback_conflict},
