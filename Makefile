@@ -55,6 +55,8 @@ build/main.o: build/build_id.inc
 # their qualified RDRAM layout as the report grows.
 build/main.o: CFLAGS += -Ibuild -Os
 build/report.o: CFLAGS += -Os
+# Retain the paced FullSync buffers at their qualified RDRAM layout.
+build/vi_paced_rdp.o: CFLAGS += -Os
 
 build/build_id.inc: tools/build_id.py force-build-id
 	python3 tools/build_id.py . $@
