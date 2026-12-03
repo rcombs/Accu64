@@ -210,6 +210,14 @@ static void publish(void)
                       rows[i].test->id, accu_kind_name(r->kind),
                       r->value, r->lower, r->upper, rows[i].test->name);
         }
+        if (r->kind == ACCU_OBSERVED || r->kind == ACCU_TIMING) {
+            unsigned count = 0;
+            unsigned id = rows[i].test->id;
+            const struct accu_si_poll_window *windows = accu_si_poll_windows(id, &count);
+            for (unsigned sample = 0; sample < count; ++sample)
+                text_line(&chunk, "ACCU64-SI/1 %u %u %" PRIu32 " %" PRIu32 "\n",
+                          id, sample, windows[sample].lower, windows[sample].upper);
+        }
         if (r->kind == ACCU_SKIPPED || r->kind == ACCU_PENDING)
             continue;
         unsigned id = rows[i].test->id;

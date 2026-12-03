@@ -48,6 +48,12 @@ extern const struct accu_test accu_ai_tests[];
 extern const struct accu_test accu_si_tests[];
 extern const struct accu_test accu_pi_tests[];
 
+struct accu_si_poll_window {
+    uint32_t lower, upper;
+};
+
+/* Sample windows from the latest successful timing observation for this ID. */
+const struct accu_si_poll_window *accu_si_poll_windows(unsigned id, unsigned *count);
 
 extern const struct accu_test accu_cpu_tests[];
 extern const struct accu_test accu_cop1_tests[];

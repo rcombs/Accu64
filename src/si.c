@@ -263,9 +263,19 @@ enum {
     PORTS = 4, ALL_PORTS = 15, PORT_BYTES = 8, PACKET_BYTES = 64,
     JOYBUS_INFO = 0, JOYBUS_READ = 1, INFO_BYTES = 3, READ_BYTES = 4,
     NO_RESPONSE = 0x80, PAD_TYPE = 0x0500, TIMING_SAMPLES = 4,
+    POLL_MIN_ID = 520, POLL_MAX_ID = POLL_MIN_ID + PORTS + 1,
+    POLL_TESTS = 2 * (PORTS + 1),
 };
 
-struct irq_window { uint32_t first, last; };
+static struct accu_si_poll_window poll_windows[POLL_TESTS][TIMING_SAMPLES];
+
+const struct accu_si_poll_window *accu_si_poll_windows(unsigned id, unsigned *count)
+{
+    if (id < POLL_MIN_ID || id >= POLL_MIN_ID + POLL_TESTS)
+        return NULL;
+    *count = TIMING_SAMPLES;
+    return poll_windows[id - POLL_MIN_ID];
+}
 
 struct joybus_info {
     uint32_t reply[PORTS]; /* RX flags above the three ID bytes. */
@@ -297,7 +307,7 @@ static uint8_t controller_packet_byte(unsigned offset, unsigned mask, unsigned c
     }
 }
 
-static bool controller_window(struct irq_window *window)
+static bool controller_window(struct accu_si_poll_window *window)
 {
     uint32_t start = count_now();
     si[SI_READ] = PIF_DMA;
@@ -310,7 +320,7 @@ static bool controller_window(struct irq_window *window)
         if (after >= WINDOW_COUNT)
             return false;
         if (pending & MI_SI) {
-            *window = (struct irq_window){preceding, after};
+            *window = (struct accu_si_poll_window){preceding, after};
             if (!wait_idle())
                 return false;
             acknowledge();
@@ -321,7 +331,7 @@ static bool controller_window(struct irq_window *window)
     return false;
 }
 
-static bool controller_exchange(unsigned mask, unsigned command, struct irq_window *window)
+static bool controller_exchange(unsigned mask, unsigned command, struct accu_si_poll_window *window)
 {
     volatile struct si_scratch *work = uncached_scratch();
     volatile uint8_t *packet = (void *)work->packet;
@@ -358,7 +368,7 @@ static uint32_t controller_guards(unsigned mask, unsigned command)
 
 static uint32_t identify(unsigned mask, struct joybus_info *info)
 {
-    struct irq_window unused;
+    struct accu_si_poll_window unused;
     if (!controller_exchange(mask, JOYBUS_INFO, &unused))
         return 1u << 9;
     volatile const uint8_t *reply = (const void *)uncached_scratch()->left;
@@ -392,7 +402,7 @@ static uint32_t identify(unsigned mask, struct joybus_info *info)
 }
 
 static uint32_t controller_buttons(unsigned mask, unsigned connected,
-                                   bool neutral, struct irq_window *window)
+                                   bool neutral, struct accu_si_poll_window *window)
 {
     if (!controller_exchange(mask, JOYBUS_READ, window))
         return 1u << 9;
@@ -438,12 +448,15 @@ static void controller_case(struct accu_result *result, unsigned mask, unsigned 
         accu_skip(result, 0x400u | info.unsupported);
         return;
     }
-    struct irq_window window;
+    struct accu_si_poll_window window;
     if (test == BUTTONS) {
         accu_exact(result, controller_buttons(mask, info.connected, true, &window), 0);
         return;
     }
 
+    unsigned base = test == MIN_COUNT ? POLL_MIN_ID : POLL_MAX_ID;
+    unsigned id = base + (mask == ALL_PORTS ? PORTS : port);
+    struct accu_si_poll_window *samples = poll_windows[id - POLL_MIN_ID];
     uint32_t lowest = UINT32_MAX, highest = 0;
     for (unsigned n = 0; n < TIMING_SAMPLES; ++n) {
         failures = controller_buttons(mask, info.connected, false, &window);
@@ -451,10 +464,11 @@ static void controller_case(struct accu_result *result, unsigned mask, unsigned 
             accu_exact(result, failures, 0);
             return;
         }
-        if (window.first < lowest)
-            lowest = window.first;
-        if (window.last > highest)
-            highest = window.last;
+        samples[n] = window;
+        if (window.lower < lowest)
+            lowest = window.lower;
+        if (window.upper > highest)
+            highest = window.upper;
     }
     /* Each endpoint carries the mask observed in its own four-read cohort. */
     accu_observe(result, info.connected << 24 | (test == MIN_COUNT ? lowest : highest));
@@ -502,11 +516,11 @@ const struct accu_test accu_si_tests[] = {
     {518, "si.pif.neutral-read.batch", buttons_batch},
     ACCU_OBSERVATION(519, "si.pif.info.batch-masks", presence_batch),
     /* Report Count windows without imposing an unmeasured hardware timing band. */
-#define PORT_MIN(port, label) ACCU_OBSERVATION(520 + port, "si.pif.read-window-min." #label, min_##label),
+#define PORT_MIN(port, label) ACCU_OBSERVATION(POLL_MIN_ID + port, "si.pif.read-window-min." #label, min_##label),
     PER_PORT(PORT_MIN)
-    ACCU_OBSERVATION(524, "si.pif.read-window-min.batch", min_batch),
-#define PORT_MAX(port, label) ACCU_OBSERVATION(525 + port, "si.pif.read-window-max." #label, max_##label),
+    ACCU_OBSERVATION(POLL_MIN_ID + PORTS, "si.pif.read-window-min.batch", min_batch),
+#define PORT_MAX(port, label) ACCU_OBSERVATION(POLL_MAX_ID + port, "si.pif.read-window-max." #label, max_##label),
     PER_PORT(PORT_MAX)
-    ACCU_OBSERVATION(529, "si.pif.read-window-max.batch", max_batch),
+    ACCU_OBSERVATION(POLL_MAX_ID + PORTS, "si.pif.read-window-max.batch", max_batch),
     {0},
 };
