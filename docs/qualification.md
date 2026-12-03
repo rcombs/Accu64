@@ -1,10 +1,57 @@
 # Console qualification
 
+The CPU-to-RSP cache publication tests were integrated on top of `e33dff4`
+and built with the [pinned libdragon SDK](../README.md). ROM SHA-256
+`e000f914d2f5cf918a1c0d7c8df73ec19db1cbb40bb429dabc61c546f34687c4`.
+
+## N64
+
+An NTSC N64 with an Expansion Pak booted the ROM from volatile memory
+on an EverDrive-64 X7 after 5.023 seconds powered off. The controller
+fixture supplied neutral input on ports 1 through 4. The cold batch
+completed all 365 rows with 180 exact matches, 108 timing results in
+range, 75 observations, and the expected breakpoint. ID 139 recorded
+the known X7 `VI_CONTROL = 0x00013002` difference.
+
+IDs 279–281 matched on the cold boot and on their targeted USB reruns.
+For the cached store, KSEG0 read `71946a1d` immediately. KSEG1 and the
+RSP DMA both read `719435b2` before the target writeback and `71946a1d`
+after it. The uncached store was immediately visible to DMA and left
+the primed KSEG0 value stale until invalidate. Writing back the
+neighboring line left the target's backing value and DMA payload old.
+[Observed words and controls](rsp.md#cpu-to-rsp-cache-publication)
+
+## Same-ROM Mupen comparison
+
+The sealed Mupen v22 bundle from the game comparison ran the same
+Accu64 ROM. Its manifest SHA-256 was
+`bd30bf0f629868a59061119a2a4086c32cb35e03a88a73c04cc690d7b56501a3`.
+It returned `71946a1d` in all three views before and after writeback
+in every arm. It also returned that value after invalidation, including
+the neighboring-line control. The transfer payload guards and final
+cursor, length, and PC checks all passed.
+
+The separate game result recorded the backing alias only. Its N64 and
+Mupen receipt SHA-256 values were
+`328761ec663216c85921d6eb0e47c45c961020687d77e71cf3a598ee3c44efac` and
+`0f1131d9a4486b439b8011023f43c24797b265e2f3bc5b61ed47eef5d5a049cd`.
+
+## USB and optical verification
+
+The cold USB report sent 25,098 bytes in 0.123 seconds. Reruns of IDs 24,
+524, 279, 280 and 281 each returned a complete batch. ID 24 measured
+129 Count in its 129–130 range. ID 524 recorded all four controllers.
+The three corrected 640×480 screenshots decoded to the corresponding
+USB records for the batch 1 summary and first results page and the
+batch 2 timing detail.
+
+## Earlier LW, SP DMA, and COP1 qualification
+
 The timing tests were integrated on top of `5a07edf` and built with the
 [pinned libdragon SDK](../README.md). The tested ROM SHA-256 was
 `533eb2e92952e599eb94b1914e3e965dca81a40108b92b973556001fd62159cf`.
 
-## N64
+### N64
 
 An NTSC N64 with an Expansion Pak and EverDrive-64 X7 booted the ROM
 from volatile memory. The pictured cold boot used a 5.025-second
@@ -19,7 +66,7 @@ The first boot of the combined ROM skipped the existing adjacent DAC divider
 test (ID 417) when its entry guard saw AI still busy. The pictured holdout
 matched that test at cold boot and on its targeted USB rerun.
 
-## LW refill calibration and holdout
+### LW refill calibration and holdout
 
 Three independent cold boots used calibration ROM SHA-256
 `e73fd0139c2399cef89300cecdc16fdc15db8056770634a4acba5733078ad7b8`.
@@ -61,7 +108,7 @@ excess was −62.5 to −60 Count.
 All five targeted LW reruns stayed in range.
 [Schedule and fixture identities](cpu.md#lw-refill-history-and-load-use-timing)
 
-## Same-ROM Mupen comparison
+### Same-ROM Mupen comparison
 
 The pinned Mupen v21 executable components ran the same integrated ROM.
 The isolated excess was 48 CPU clocks and the ordered excess
@@ -70,7 +117,7 @@ was 47.01 CPU clocks per line. The interleave effect was
 follower cost was +63.5 Count and stayed in range. The effect on cold
 excess was zero, +71.5 Count from its band midpoint.
 
-## USB and optical verification
+### USB and optical verification
 
 The pictured cold boot sent 24,460 bytes of text in 0.120 seconds.
 USB reruns of IDs 24 and 524 returned complete batches. ID 24 measured
@@ -79,14 +126,14 @@ LW timing reruns returned complete batches. The three corrected
 640×480 screenshots agreed with the USB reports for the cold-boot
 summary, first results page and batch 2 timing detail.
 
-## Earlier long SP DMA and COP1 qualification
+### Earlier long SP DMA and COP1 qualification
 
 The long SP DMA ROM was built with the [pinned libdragon SDK](../README.md)
 from the Accu64 timing changes based on `3ec0294`. A clean rebuild
 reproduced the compressed ROM byte for byte. ROM SHA-256
 `49c3824f213611aadf81ef9007732caf58353d5fa3289b19601cd51f66e60cd6`.
 
-### N64
+#### N64
 
 The ROM was uploaded to volatile memory on an EverDrive-64 X7 connected
 to an NTSC N64 with an Expansion Pak. Two cold boots used an off interval
@@ -110,7 +157,7 @@ short SP DMA and final stride controls all completed. The relocated
 SDC1 clean-conflict arm stayed within its recalibrated band.
 [Boot checks](boot.md) · [COP1 timing](cpu.md) · [RSP controls](rsp.md)
 
-### Long RSP DMA
+#### Long RSP DMA
 
 Both progress rows matched on two cold boots and three targeted USB
 reruns per bank after each boot. The table covers all eight independent
@@ -136,7 +183,7 @@ because that read waited for the transfer to complete. The main results
 retain each actual Count and MMIO read in the USB report.
 [Test schedules and diagnostics](rsp.md#progressive-long-reads)
 
-### Same-ROM Mupen comparison
+#### Same-ROM Mupen comparison
 
 The exact COP1-cache Mupen movie bundle, manifest SHA-256
 `bd30bf0f629868a59061119a2a4086c32cb35e03a88a73c04cc690d7b56501a3`,
@@ -146,7 +193,7 @@ DMEM load returned the final tag `0x684d1fb7` with BUSY clear on both
 sides. The terminal payload and address checks passed. The complete
 failure bitmaps were `0x6c` for DMEM and `0x4c` for IMEM.
 
-### USB and optical verification
+#### USB and optical verification
 
 The screenshot boot sent 23,523 bytes of text in 0.108 seconds from
 the first bytes to the end marker. USB reruns of IDs 24 and 524 returned
@@ -158,7 +205,7 @@ The three corrected 640×480 captures show the cold-boot summary and
 first results page from batch 1, and the ID 24 timing detail from batch 2.
 All three optical grids agreed with the corresponding USB report.
 
-### Earlier COP1 qualification
+#### Earlier COP1 qualification
 
 The following COP1 measurements and emulator comparisons used the
 345-row ROM with SHA-256
