@@ -1,5 +1,83 @@
 # Console qualification
 
+## Reciprocal CPU and wrapping DMEM DMA bandwidth
+
+Tests 1021–1023 were integrated on top of `482ea2a` with the pinned
+libdragon SDK. The source archive build used the CRC1 identifier.
+ROM SHA-256 `d553e16ebf6f47dec891030bef1523e22523ec48f6ff9f9dc64c7da1d936fd15`.
+
+The NTSC N64 with an Expansion Pak and EverDrive-64 X7 cold-booted
+from volatile USB after 5.021 seconds off. The
+Teensy supplied four neutral controllers. All three new rows,
+progressive DMEM and IMEM rows 277–278, and the SI milestone row
+1020 passed. Targeted reruns passed all three new rows. The full
+batch completed 575 rows with 201 exact matches,
+140 timings in range, 231 observations
+and one expected breakpoint. The documented X7 format difference
+(139) and early controller-fixture timing (539) were the only exceptions.
+All three corrected optical packets matched USB.
+
+The four cold-batch and four rerun samples per context share the
+same 12,000-Count CPU budget and start at VI halfline 192. The
+earlier calibration used the same descriptor and sampler. The
+source layout was consolidated before qualification to retain the
+older paced-RDP framebuffer addresses. For each DMA window, the
+extrema include both endpoint cursor brackets and their sampling
+traffic. The delta table uses the midpoint of each paired byte
+difference. Tests 1021, 1022 and 1023 use quiet, VI-only and
+RDP-only bus conditions respectively.
+[Test schedule](rsp.md#reciprocal-cpu-and-wrapping-dmem-dma-bandwidth)
+
+| ID | Parked DMA bytes | Reading DMA bytes | CPU reads with DMA | CPU reads with SP idle |
+| ---: | ---: | ---: | ---: | ---: |
+| 1021 | 103,912–107,136 | 79,288–80,952 | 322–323 | 542 |
+| 1022 | 84,544–86,632 | 60,944–62,056 | 309–312 | 488–489 |
+| 1023 | 103,912–106,624 | 79,416–80,952 | 322–323 | 540–541 |
+
+| ID | Loaded minus idle CPU reads | Reading minus parked SP bytes | CPU median | SP median |
+| ---: | ---: | ---: | ---: | ---: |
+| 1021 | −220 to −219 | −26,248 to −24,112 | −220 | −24,368 |
+| 1022 | −180 to −176 | −24,852 to −23,296 | −177.5 | −23,760 |
+| 1023 | −219 to −218 | −25,736 to −23,984 | −218.5 | −24,272 |
+
+| ID | Calibration CPU read difference | Calibration SP byte difference |
+| ---: | ---: | ---: |
+| 1021 | −220 to −218 | −25,672 to −24,560 |
+| 1022 | −185 to −176 | −24,884 to −23,296 |
+| 1023 | −218 to −217 | −25,736 to −24,560 |
+
+### Emulator comparison
+
+Selected Mupen v23 exposed terminal SP cursors in both DMA arms
+on the same ROM. The byte-for-byte rebuild of the published
+quiet-bus prototype passed #277 and preserved the selected
+results at #278 and #1020. It exposed valid in-flight cursors
+in the bandwidth fixture and completed 2,182 CPU reads in both
+read arms. Its SP progress barely changed with CPU traffic.
+The RDP-only context also exposed a completed FullSync at the
+opening edge on both emulator builds.
+
+| ID | Prototype parked DMA bytes | Prototype reading DMA bytes | Prototype SP byte difference |
+| ---: | ---: | ---: | ---: |
+| 1021 | 103,296–105,960 | 103,552–105,064 | −896 to +552 |
+| 1022 | 103,296–104,040 | 103,552–105,192 | +180 to +1,076 |
+| 1023 | 103,296–103,936 | 103,552–104,808 | +180 to +744 |
+
+The earlier same-build game comparison observed 966,656 bytes in
+the active first descriptor at the prototype's +129,225-Count SI
+callback. The N64 observed 662,432 bytes at +154,546. The first
+SI issue time and previous DP ordering differed as well. The
+synthetic timing bands come from the fixed-Count console trials.
+
+The prior Accu64 and game receipts have SHA-256
+`9e7743f25ffd38ee48946efc8b7f3db5a67c36ac33c6a386944f644c4a6cc4c1`
+and `a6300eadeb6712f0267a25bb074c3168220274538c35b83f1aa59cd0d40304fc`.
+The qualification raw USB SHA-256 is
+`8c0b68c04bf540d017cc7edbf7626be5dd1c2b458da30d924ed12dee37b6f2d9`.
+The exact-ROM Mupen reference and prototype RAM exports have SHA-256
+`340f375b536dc25bc65a6c4607134ff45895f10ca5aaa462196e276d9a245891`
+and `0ec6e40fe968dce67f6cfbf990f487f87428d76d8eea9bfbb5843f5251c8fda8`.
+
 ## SP DMA progress at SI completion with prior RDP work
 
 Test 1020 was integrated on top of `961dfb7` using the pinned
