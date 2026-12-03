@@ -455,6 +455,12 @@ observation. `DMAPAIREDGE` gives decimal ID, repeat, arm, event index
 and Count bracket, then hexadecimal START, END, CURRENT, DPC STATUS
 and raw MI. Counts are relative to the original RSP launch.
 
+ID 395 exports the signed CP0 Count median of the three immediate,
+zero-spacing START-to-NOP bracket midpoints as a timing row. The
+underlying START and NOP brackets are events 1 and 2 of the ID 390
+`DMAPAIREDGE` records. Event 0 retains the separate first-DMEM drain
+bracket. ID 390 also retains the spaced and drained controls.
+
 ID 391 emits `DMASERIAL` with decimal ID, repeat, arm (0 NOP, 1
 serial) and mode (0 polling, 1–4 quiet checkpoints in chronological
 order). Hexadecimal failure bitmap and RDRAM source precede the

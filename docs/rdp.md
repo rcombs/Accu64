@@ -368,6 +368,20 @@ requires an Expansion Pak.
 [ID 391](rsp.md#serial-dma-before-a-wrapping-dmem-read) measures the
 first descriptor with and without a serial DMA prelude.
 
+ID 395 publishes the immediate, zero-spacing START-to-first-NOP
+interval from ID 390 as a signed timing result in CP0 Count. Each
+trial subtracts the observed START bracket from the first accepted
+one-NOP prefix bracket. The lower endpoint is NOP lower minus
+START upper. The upper endpoint is NOP upper minus START lower.
+The result is the median of the three signed bracket midpoints.
+The window is 120,000–132,000 Count.
+
+In a batch, ID 395 uses the existing ID 390 trials. Running ID 395
+directly measures a fresh cohort. The spaced and drained arms,
+the first DMEM drain from RSP launch and the raw brackets remain
+in the ID 390 detail. The first-DMEM interval has its own launch
+reference.
+
 ## RDP rectangle fill completion cost
 
 ID 386 varies the CPU-submitted list length and fill area with SP
