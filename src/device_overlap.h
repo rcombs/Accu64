@@ -5,7 +5,7 @@
 
 enum {
     SI_SP_DP_ID = 1020, SI_SP_AI_ID = 1024, SI_AI_DP_ID = 1026,
-    SP_IMEM_DPC_ID = 385, SP_IMEM_MAX_ID = 387, OVERLAP_REPEATS = 3,
+    SP_IMEM_DPC_ID = 385, SP_IMEM_MAX_ID = 387, SP_IMEM_VIS_ID = 388, OVERLAP_REPEATS = 3,
 };
 enum {
     OVERLAP_FIRST_WIDTH = 4096, OVERLAP_FIRST_ROWS = 125, OVERLAP_FIRST_SKIP = 8,
@@ -60,6 +60,8 @@ typedef void (*overlap_text_line)(struct text_chunk *, const char *, ...);
 __attribute__((cold)) void accu_overlap_emit(unsigned id, struct text_chunk *, overlap_text_line);
 void accu_rsp_max_imem(struct accu_result *);
 void accu_rsp_max_imem_emit(struct text_chunk *, overlap_text_line);
+void accu_rsp_imem_visibility(struct accu_result *);
+void accu_rsp_imem_visibility_emit(struct text_chunk *, overlap_text_line);
 extern const struct accu_test accu_overlap_tests[];
 
 #endif

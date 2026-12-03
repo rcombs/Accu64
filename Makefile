@@ -60,7 +60,7 @@ build/datamatrix.o build/fault.o build/rdp.o build/cpu.o: CFLAGS += -Os
 build/boot.o build/cop1.o build/vr4300_reuse.o: CFLAGS += -Os
 build/rsp.o build/wrapping_dma_bandwidth.o: CFLAGS += -Os
 # Keep the refill probe and its scratch bank at the qualified RDRAM addresses.
-build/si.o: CFLAGS += -Os
+build/si.o build/ai.o: CFLAGS += -Os
 build/vi_paced_rdp.o build/wire_device_overlap.o build/memory.o build/refill.o: CFLAGS += -Os
 
 build/build_id.inc: tools/build_id.py force-build-id

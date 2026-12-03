@@ -2625,6 +2625,154 @@ __attribute__((cold)) void accu_rsp_max_imem_emit(struct text_chunk *chunk, over
     }
 }
 
+enum {
+    VIS_WIDTH = PROGRESS_WIDTH, VIS_STRIDE = PROGRESS_STRIDE, VIS_ROWS = 16, VIS_LOCAL = 0x1000,
+    VIS_SPAN = (VIS_ROWS - 1) * VIS_STRIDE + VIS_WIDTH,
+    VIS_ENTRY = 0x80, VIS_RETURN = 0xf80, VIS_RESIDENT = 0x31,
+    VIS_CONFIG = 0x100, VIS_ARMS = 3, VIS_SAMPLES = 4,
+};
+struct imem_visibility_sample {
+    uint32_t busy_before, dram_before, entry, delay, dram_after, busy_after;
+};
+struct imem_visibility_trace {
+    uint32_t source, mem, dram, len, pc, status, failed;
+    struct imem_visibility_sample samples[VIS_ARMS][VIS_SAMPLES];
+};
+static struct imem_visibility_trace imem_visibility
+    __attribute__((section(".gnu.linkonce.b.accu64_imem_visibility")));
+
+extern const uint32_t accu_rsp_imem_visibility_begin[], accu_rsp_imem_visibility_end[];
+
+static uint32_t imem_visibility_tag(unsigned row, bool delay)
+{
+    return ((delay ? 0x6e00u : 0x5300u) + row) << 16;
+}
+
+static void imem_visibility_slot(volatile uint32_t *bank, unsigned row)
+{
+    bank[VIS_ENTRY / 4] = 0x3c070000u | imem_visibility_tag(row, false) >> 16;
+    bank[VIS_ENTRY / 4 + 1] = 0x03e00008u; /* JR r31. */
+    bank[VIS_ENTRY / 4 + 2] = 0;
+    bank[VIS_RETURN / 4] = 0x03e00008u;
+    bank[VIS_RETURN / 4 + 1] = 0x3c1d0000u | imem_visibility_tag(row, true) >> 16;
+}
+
+static bool imem_visibility_run(unsigned arm, uint32_t source)
+{
+    static const unsigned rows[] = {1, 5, 9, 13};
+    unsigned count = arm == 1 ? VIS_SAMPLES : 1;
+    sp_dmem[VIS_CONFIG / 4] = source;
+    sp_dmem[VIS_CONFIG / 4 + 1] = arm == 1 ? (PROGRESS_SKIP << 20) | ((VIS_ROWS - 1) << 12) | (VIS_WIDTH - 1) : 0;
+    for (unsigned i = 0; i < count; ++i)
+        sp_dmem[VIS_CONFIG / 4 + 2 + i * 6] = arm == 1 ? source + rows[i] * VIS_STRIDE + VIS_WIDTH / 2 : 1;
+    sp_dmem[VIS_CONFIG / 4 + 2 + count * 6] = 0;
+    for (unsigned i = 0; i < count * 6; ++i)
+        sp_dmem[i] = 0;
+    if (!run_rsp(PROGRAM_OFFSET, SP_CLEAR_BREAK_IRQ) || !wait_for_dma())
+        return false;
+    for (unsigned i = 0; i < count; ++i) {
+        volatile const uint32_t *p = sp_dmem + i * 6;
+        imem_visibility.samples[arm][i] = (struct imem_visibility_sample){p[0], p[1], p[2], p[3], p[4], p[5]};
+    }
+    return true;
+}
+
+__attribute__((cold)) void accu_rsp_imem_visibility(struct accu_result *r)
+{
+    struct imem_visibility_trace *t = &imem_visibility;
+    *t = (struct imem_visibility_trace){0};
+    if (!claim_rsp(r, &restore.state))
+        return;
+    uint32_t *const ram = progress_source;
+    const uint32_t source = (uintptr_t)ram & 0x007fffffu;
+    const unsigned regs[] = {6, 7, 8, 9, 10, 29, 31};
+    const unsigned words = accu_rsp_imem_visibility_end - accu_rsp_imem_visibility_begin;
+    const unsigned local = (VIS_LOCAL & 0xfff) / 4;
+    _Static_assert(VIS_SPAN <= sizeof progress_source &&
+                   VIS_CONFIG / 4 + 3 + VIS_SAMPLES * 6 <= WITNESS_WORDS,
+                   "Reuse the DMA source and witness scratch");
+    save_dma_addresses();
+    for (unsigned i = 0; i < 1024; ++i)
+        saved_dma_bank[i] = sp_imem[i];
+    restore.dma_bank = sp_imem;
+    for (unsigned i = 0; i < WITNESS_WORDS; ++i)
+        saved_witness[i] = sp_dmem[i];
+    restore.have_witness = true;
+    if (!save_registers(regs, sizeof regs / sizeof *regs, REGISTER_COUNT + 2)) {
+        accu_exact(r, 1, 0);
+        return;
+    }
+    write_program(accu_rsp_imem_visibility_begin, words);
+    for (unsigned row = 0; row < VIS_ROWS; ++row) {
+        uint32_t *payload = ram + row * VIS_STRIDE / 4;
+        for (unsigned i = 0; i < VIS_WIDTH / 4; ++i)
+            payload[i] = 0;
+        /* The driver itself is identical in every wrapping IMEM row. */
+        memcpy(payload + PROGRAM_OFFSET / 4, accu_rsp_imem_visibility_begin, words * 4);
+        imem_visibility_slot(payload, row);
+    }
+    data_cache_hit_writeback(ram, VIS_SPAN);
+    imem_visibility_slot(sp_imem + local, VIS_RESIDENT);
+    t->source = source;
+    for (unsigned arm = 0; arm < VIS_ARMS; ++arm) {
+        if (!imem_visibility_run(arm, source)) {
+            t->failed |= 1;
+            break;
+        }
+        unsigned count = arm == 1 ? VIS_SAMPLES : 1;
+        for (unsigned i = 0; i < count; ++i) {
+            const struct imem_visibility_sample *s = &t->samples[arm][i];
+            unsigned row = arm ? VIS_ROWS - 1 : VIS_RESIDENT;
+            unsigned late = row;
+            if (arm == 1) {
+                unsigned before = s->dram_before - source;
+                unsigned after = s->dram_after - source;
+                row = before / VIS_STRIDE;
+                late = row - 1;
+                if (s->busy_before != 1 || s->busy_after != 1 || row != 1 + i * 4 ||
+                    before % VIS_STRIDE < VIS_WIDTH / 2 || after < before ||
+                    after % VIS_STRIDE >= VIS_RETURN || after / VIS_STRIDE != row)
+                    t->failed |= 2;
+            } else if (s->busy_before || s->busy_after) {
+                t->failed |= 4;
+            }
+            if (s->entry != imem_visibility_tag(row, false) ||
+                s->delay != imem_visibility_tag(late, true))
+                t->failed |= 8u << arm;
+        }
+    }
+    t->mem = sp_registers[MEM_ADDR];
+    t->dram = sp_registers[DRAM_ADDR];
+    t->len = sp_registers[READ_LEN];
+    t->pc = *sp_pc;
+    t->status = sp_registers[STATUS];
+    if (t->mem != VIS_LOCAL || t->dram != source + VIS_SPAN ||
+        t->len != ((PROGRESS_SKIP << 20) | 0xff8u) || (t->status & (SP_HALT | SP_BROKE | SP_DMA_FLAGS)) != (SP_HALT | SP_BROKE) ||
+        t->pc != PROGRAM_OFFSET + words * 4 || (*mi_irq & 1u))
+        t->failed |= 64;
+    const uint32_t *last = ram + (VIS_ROWS - 1) * VIS_STRIDE / 4;
+    for (unsigned i = 0; i < VIS_WIDTH / 4; ++i)
+        if (sp_imem[local + i] != last[i])
+            t->failed |= 128;
+    accu_exact(r, t->failed, 0);
+}
+
+__attribute__((cold)) void accu_rsp_imem_visibility_emit(struct text_chunk *chunk, overlap_text_line emit)
+{
+    const struct imem_visibility_trace *t = &imem_visibility;
+    if (!t->source)
+        return;
+    emit(chunk, "ACCU64/1 IMEMVIS %u %02x %06x %04x %06x %08x %03x %03x\n",
+         SP_IMEM_VIS_ID, t->failed, t->source, t->mem, t->dram, t->len, t->pc, t->status);
+    for (unsigned arm = 0; arm < VIS_ARMS; ++arm)
+        for (unsigned i = 0; i < (arm == 1 ? VIS_SAMPLES : 1); ++i) {
+            const struct imem_visibility_sample *s = &t->samples[arm][i];
+            emit(chunk, "ACCU64/1 IMEMVISROW %u %u %u %u %06x %08x %08x %06x %u\n",
+                 SP_IMEM_VIS_ID, arm, i, s->busy_before, s->dram_before, s->entry, s->delay,
+                 s->dram_after, s->busy_after);
+        }
+}
+
 /* Use the same source, row geometry and payload as progressive read 277. */
 bool accu_dmem_bw_prepare(struct dmem_bw_geometry *g)
 {
