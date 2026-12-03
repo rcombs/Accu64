@@ -1,5 +1,72 @@
 # Console qualification
 
+## RDP rectangle fill completion cost
+
+Test 386 was built from source revision `cc494a6` with the pinned SDK.
+ROM SHA-256
+`4ab9e6e843375182b15ca46b9d038dad86764a104fee511e8679b300e021b6bc`.
+The NTSC N64 with Expansion Pak and EverDrive-64 X7 booted the
+ROM over volatile USB with four neutral controllers after
+5.027 seconds powered off. The cold batch and
+targeted `RUN 386` passed. The 585-row batch had
+211 exact matches, 141 timings in range,
+231 observations and one expected breakpoint.
+The known X7 format difference at 139 was the only exception.
+The checked-in optical packets matched USB generations 1, 1 and 2.
+[Standalone schedule](rdp.md#rdp-rectangle-fill-completion-cost)
+
+Three repeats per arm from each of the cold batch and the targeted
+rerun give the following CP0 Count envelopes. Timing brackets are
+relative to the CPU's final END write. A slightly negative lower
+CURRENT bound reflects overlap with the write bracket.
+
+| Geometry | Pixel visits | Terminal CURRENT | Raw MI.DP |
+| --- | ---: | ---: | ---: |
+| Two 320×60 repeated | 38,400 | 8–51 | 16,721–16,875 |
+| Eight 320×60 repeated | 153,600 | 34–77 | 66,654–67,324 |
+| Two 320×240 repeated | 153,600 | -2–67 | 66,449–67,010 |
+| Eight 320×240 repeated | 614,400 | 34–77 | 265,530–267,796 |
+| Eight 320×60 strips | 153,600 | 34–117 | 66,618–67,228 |
+
+With rectangle count fixed, the extra 180 lines added
++49,706 to +50,157 Count for two draws and
++198,854 to +200,494 Count for eight draws. That is
+about 0.43 Count per extra pixel visit at these sizes. With the pixel
+visits held fixed, splitting the two full rectangles into eight
+strips added +148 to +239 Count.
+The extra packet groups also introduce strip boundaries. Terminal
+CURRENT preceded raw MI.DP in every physical arm, and the final
+cursor and framebuffer checks passed.
+
+Pinned Mupen v23 on the exact ROM reached terminal CURRENT and passed
+the framebuffer checks. It reported 11–25 Count to raw MI.DP across
+all five arms and failed their timing assertions.
+
+The sealed ares v15 machine objects ran the same ROM through the
+ordinary results menu. The host reader supplied controller input
+and captured generation 2. Its raw END-to-DP intervals were:
+
+| Geometry | ares v15 raw MI.DP | ares minus N64 |
+| --- | ---: | ---: |
+| Two 320×60 repeated | 20,057–20,087 | +3,182 to +3,366 |
+| Eight 320×60 repeated | 80,183–80,213 | +12,859 to +13,559 |
+| Two 320×240 repeated | 79,721–79,751 | +12,711 to +13,302 |
+| Eight 320×240 repeated | 318,823–318,852 | +51,027 to +53,322 |
+| Eight 320×60 strips | 80,183–80,213 | +12,955 to +13,595 |
+
+The ares matched-coverage strip contrast was
++432 to +492 Count.
+
+The independent hardware calibration also passed all five arms before
+the bounds were assigned. The #381 holdout retains its original
+yield and cursor checks. Its separate ares comparison motivated
+this timing-focused matrix.
+
+USB wire SHA-256 `ae1d72955b2f178e67ef449d7b9537afab3aaa1c14cd25d81ca92bed9858ca4b`.
+USB text SHA-256 `bb0a3a44024dd8ad3218db7bac103e708e8041d479009440e2d85ed31fea6a85`.
+Mupen RAM packet SHA-256 `400ba8b90ba6461e54c71274460ceee0bb13ffd33b226fb4e9591e1e878e39b0`.
+ares RAM packet SHA-256 `cea70369668f61940fca8301127ea00b14556e7d3c76e298a797b69f25b58a55`.
+
 ## Active IMEM overlay before DPC admission
 
 Test 385 was built from source revision `19e4b68` with the pinned SDK.
