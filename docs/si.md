@@ -116,10 +116,10 @@ records an inconclusive observation. Other TV modes record an observation.
 | One port | 0 | 40,900–41,755 | 41,812–42,720 | 41,560–42,693 |
 | One port | 1 | 43,240–44,166 | 42,748–43,521 | 42,436–43,201 |
 | Four ports | 0 | 70,732–71,251 | 74,494–74,755 | 74,498–74,754 |
-| Four ports | 1 | 72,928–73,552 | 75,261–75,487 | 75,021–75,247 |
-| Four ports | 2 | 75,508–75,810 | 76,029–76,279 | 75,256–76,095 |
-| Four ports | 3 | 77,440–78,199 | 76,799–77,258 | 75,928–76,384 |
-| Four ports | 4 | 80,066–80,322 | 77,570–77,826 | 76,610–76,821 |
+| Four ports | 1 | 72,928–73,552 | 75,021–75,487 | 75,021–75,247 |
+| Four ports | 2 | 75,508–75,810 | 75,789–76,279 | 75,256–76,095 |
+| Four ports | 3 | 77,440–78,199 | 76,559–77,258 | 75,928–76,384 |
+| Four ports | 4 | 80,066–80,322 | 77,330–77,826 | 76,610–76,821 |
 
 The references are in CP0 Count ticks. Three cold boots on the NTSC
 console with the Teensy replay board covered all 16 presence masks.
@@ -129,8 +129,18 @@ At a fixed count, the READ and reset/identify batch medians varied by
 at most six ticks between layouts in any sweep. INFO repeatedly completed
 about 240 ticks sooner with an active port 2 on the replay board. Layouts
 without port 2 reproduced the slower timing, which also appeared with
-port 2 active. The four-port INFO lower bounds use that shared timing,
-including the slower group of samples with all four ports active.
+port 2 active. The four-port INFO lower bounds include both groups by
+extending the original slower-group lower bounds downward by 240 ticks
+when at least one controller responds. The zero-controller range and upper
+bounds are unchanged. This covers the archived four-controller early brackets
+at 77,396–77,427 and slower bracket at 77,636–77,655 Count.
+An additional user-supplied capture from a JP console with a 64drive
+(563 rows, generation 3, result page 41/57) reports ID 539 at 75,123 Count
+with one responding controller; neighboring reset/identify rows locate it on
+P1 with P2–P4 absent. This extends the evidence beyond the P2 replay fixture;
+the controller model, ROM hash and raw polling brackets were not supplied.
+The capture's reset/identify result at ID 544 is 75,101 Count, inside its
+existing range. READ and reset/identify bounds remain unchanged.
 The single-port INFO lower bound includes the isolated early replies
 on ports 1 and 3, which overlap the replay board's fast port 2 timing.
 

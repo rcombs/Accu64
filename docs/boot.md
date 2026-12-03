@@ -68,8 +68,14 @@ and gives the PI the destination's KSEG0 address, as IPL3 does. It polls
 `PI_DRAM_ADDR` during the transfer and reports the bitwise OR of the upper
 bytes from all reads bracketed by busy status. The expected upper byte is zero.
 If the transfer times out the result includes bit 0. A PI error or a mismatch
-in either endpoint word sets bit 1. Skip reason 1 means the PI was already
-busy or held an error or interrupt. Skip reason 2 means the DMA completed
+in either endpoint word sets bit 1. Before claiming PI, the test disables CPU
+interrupts and waits for earlier DMA and I/O work to finish, with a bounded
+poll loop. Skip reason 1 means PI did not become idle or held an error.
+An idle pending completion interrupt does not prevent
+the test from running; cleanup preserves that interrupt and restores the PI
+interrupt mask and address registers. CPU interrupts remain disabled through
+the test and cleanup so SDK handlers cannot race its PI accesses.
+Skip reason 2 means the DMA completed
 without a bracketed busy sample. The case also runs with uncompressed loading.
 
 MAME 0.289 can echo the written high bits while DMA is busy. Libdragon's
