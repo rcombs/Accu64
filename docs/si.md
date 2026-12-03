@@ -79,23 +79,60 @@ checks. An absent controller is an ordinary test condition.
 | 519 | INFO batch masks. Bits 3:0 identify present ports and bits 7:4 identify devices with a non-N64 controller type. |
 | 520–524 | Minimum read-window Count endpoint for P1 through P4, then the batch. |
 | 525–529 | Maximum read-window Count endpoint for P1 through P4, then the batch. |
+| 530–534 | Bounded READ timing (`0x01`) for P1 through P4, then the batch. |
+| 535–539 | Bounded INFO timing (`0x00`) for P1 through P4, then the batch. |
+| 540–544 | Bounded reset/identify timing (`0xff`) for P1 through P4, then the batch. |
 
 The INFO type must begin `05 00` for the N64 pad state test. Other
 types remain visible in INFO and cause the corresponding READ and timing
-cases to skip with `0x400` plus their port mask. READ checking does not
-send accessory, EEPROM or rumble commands.
+cases to skip with `0x400` plus their port mask. The reset timing cases
+run after the neutral state and other timing checks. Keep the stick
+centered because `0xff` can reset its origin.
 
-The timing records are observations. Bits 27:24 hold the detected
-presence mask and bits 23:0 hold CP0 Count from the timestamp immediately
-before issuing SI_PIF_ADDR_RD64B. Each row samples four new, verified
-transactions. A lower endpoint comes from before the last poll that
+Rows 520–529 pack the detected presence mask in bits 27:24 and report
+CP0 Count in bits 23:0. All controller timing rows measure from immediately
+before issuing SI_PIF_ADDR_RD64B and sample four new, verified transactions.
+A lower endpoint comes from before the last poll that
 saw no MI.SI. An upper endpoint comes from after the first poll that
 saw MI.SI. The two rows are independent samples and carry their own mask.
+Each successful timing row also emits one text line per sample in the form
+`ACCU64-SI/1 <id> <zero-based sample> <lower> <upper>`. Both endpoints
+are decimal Count ticks from the same read request. The lines appear inside
+the enclosing result batch on USB and ISViewer.
 Timing remains observable during nonneutral input if the reply flags
 and packet guards are valid. Use the same ROM, controller configuration and
 protocol for each timing comparison. `check_text.py report.txt
 --timing-reference silicon.txt` reports signed Count offsets and distances for
 matching masks. Repeat `--timing-reference` to use several physical captures.
+
+The NTSC timing checks use the connected controller count for the ports
+addressed by the command. A case passes when all four sample brackets fit
+inside the inclusive bounds. A bracket wholly outside the bounds fails.
+If a bracket straddles a boundary and none are wholly outside, the case
+records an inconclusive observation. Other TV modes record an observation.
+
+| Request | Responding controllers | READ (`0x01`) | INFO (`0x00`) | Reset/identify (`0xff`) |
+| --- | ---: | ---: | ---: | ---: |
+| One port | 0 | 40,900–41,755 | 41,812–42,720 | 41,560–42,693 |
+| One port | 1 | 43,240–44,166 | 42,748–43,521 | 42,436–43,201 |
+| Four ports | 0 | 70,732–71,251 | 74,494–74,755 | 74,498–74,754 |
+| Four ports | 1 | 72,928–73,552 | 75,261–75,487 | 75,021–75,247 |
+| Four ports | 2 | 75,508–75,810 | 76,029–76,279 | 75,256–76,095 |
+| Four ports | 3 | 77,440–78,199 | 76,799–77,258 | 75,928–76,384 |
+| Four ports | 4 | 80,066–80,322 | 77,570–77,826 | 76,610–76,821 |
+
+The references are in CP0 Count ticks. Three cold boots on the NTSC
+console with the Teensy replay board covered all 16 presence masks.
+Each command and layout cohort requested 128 delays before packet upload.
+The bounds include 64 ticks of margin beyond the reference endpoints.
+At a fixed count, the READ and reset/identify batch medians varied by
+at most six ticks between layouts in any sweep. INFO repeatedly completed
+about 240 ticks sooner with an active port 2 on the replay board. Layouts
+without port 2 reproduced the slower timing, which also appeared with
+port 2 active. The four-port INFO lower bounds use that shared timing,
+including the slower group of samples with all four ports active.
+The single-port INFO lower bound includes the isolated early replies
+on ports 1 and 3, which overlap the replay board's fast port 2 timing.
 
 | Failure bits | Meaning |
 | --- | --- |
