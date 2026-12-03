@@ -86,3 +86,29 @@ covers the interrupt sequence, and
 [#390](rdp.md#sequential-wrapping-dmem-and-imem-reads-before-dpc-admission)
 covers the sequential DMA gate and DPC admission. Silicon expectations
 for each case come from its own synthetic schedule.
+
+
+## Title parser fetch and data-cache pressure
+
+The stack-preserving parser companion measured 23,064,144 Count
+on N64, 23,551,960 on selected ares v15 and 23,123,529 on selected
+Mupen v23. The same-ROM measurements are in the
+`head-dynlist-parser-{n64,ares-v15,mupen-v23}-01.json` receipts.
+The ares host counters describe the mix of instruction fills, data
+misses and writebacks in that run. Which costs account for the
+parser timing gap remains open.
+
+| Accu64 IDs | Isolated control |
+|---|---|
+| [936–941](memory.md#memory-access-timing) | Execute the same authored 1 KiB body with warm I-cache or all 32 body lines invalidated. The timed body contains NOPs and a return branch. IDs 940–941 give the signed paired cold-minus-hot extrema. |
+| [906–917](memory.md#memory-access-timing) | Compare warm dependent loads with cold fills, then compare clean and dirty same-index victims under matched loads. |
+| [1010–1017](memory.md#repeated-dependent-d-cache-conflicts) | Measure sustained clean and dirty pointer-ring conflicts, intervening-line placement and a shifted synthetic stack index. Validate both pre-flush backing words and eventual writeback. |
+
+The [integrated fetch capture](landing-reference.txt#L58) recorded
+131 Count warm and 822–864 cold, with paired differences of
++691 to +733 Count on that ROM. The
+[dependent-conflict qualification](qualification.md#repeated-dependent-d-cache-conflicts)
+retains the separate data geometry and timing ranges. These
+fixtures isolate fetch and data pressure in separate windows.
+The interaction under simultaneous I-cache refills and D-cache
+conflicts remains an open standalone workload.
