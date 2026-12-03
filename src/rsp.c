@@ -1,4 +1,7 @@
 #include "accu64.h"
+#include "rsp_progress.h"
+
+#include <libdragon.h>
 
 /* Each result is a failed-check bitmap. Bit 0 is the first setup/timeout
    check. The remaining bits follow the comparison order in each test. */
@@ -33,6 +36,7 @@ static volatile uint32_t *const sp_registers = (void *)0xa4040000u;
 static volatile uint32_t *const sp_pc = (void *)0xa4080000u;
 static volatile uint32_t *const mi_irq = (void *)0xa4300008u;
 static volatile uint32_t *const mi_mask = (void *)0xa430000cu;
+static volatile uint32_t *const vi_control = (void *)0xa4400000u;
 
 enum { MEM_ADDR, DRAM_ADDR, READ_LEN, WRITE_LEN, STATUS, DMA_FULL, DMA_BUSY };
 
@@ -56,9 +60,14 @@ struct rsp_restore {
     unsigned register_count;
     bool have_dma_addresses;
     bool have_saved_registers;
+    volatile uint32_t *dma_bank;
+    uint32_t dma_register[REGISTER_COUNT];
+    uint32_t vi_control;
+    bool have_vi_control;
 };
 
 static uint32_t dma_scratch[32] __attribute__((aligned(16)));
+static uint32_t saved_dma_bank[4096 / 4];
 static struct rsp_restore restore;
 static void restore_rsp(void);
 
@@ -81,6 +90,8 @@ static int claim_rsp(struct accu_result *result, struct rsp_state *state)
     restore.register_count = 0;
     restore.have_dma_addresses = false;
     restore.have_saved_registers = false;
+    restore.dma_bank = NULL;
+    restore.have_vi_control = false;
     accu_on_cleanup(restore_rsp);
     *mi_mask = 1u; /* Clear the SP mask while preserving the other interrupt masks. */
     return 1;
@@ -326,6 +337,9 @@ static void restore_rsp(void)
 {
     sp_registers[STATUS] = SP_STOP;
     if (wait_for_dma()) {
+        if (restore.dma_bank == sp_dmem && restore.have_saved_registers)
+            for (unsigned n = 0; n < restore.register_count; ++n)
+                sp_dmem[SAVED_REGISTER_OFFSET / 4 + n] = restore.dma_register[n];
         if (restore.have_saved_registers)
             restore_registers();
         sp_registers[STATUS] = SP_STOP;
@@ -334,6 +348,9 @@ static void restore_rsp(void)
             sp_dmem[SAVED_REGISTER_OFFSET / 4 + n] = restore.register_slot[n];
         for (unsigned n = 0; n < restore.data_count; ++n)
             *restore.data_address[n] = restore.data_word[n];
+        if (restore.dma_bank)
+            for (unsigned n = 0; n < sizeof saved_dma_bank / sizeof *saved_dma_bank; ++n)
+                restore.dma_bank[n] = saved_dma_bank[n];
         if (restore.have_dma_addresses) {
             /* Writing these registers stages address latches. The completed
                DMA's architectural cursor and residual LEN remain observable. */
@@ -342,6 +359,8 @@ static void restore_rsp(void)
         }
     }
     release_rsp(&restore.state);
+    if (restore.have_vi_control)
+        *vi_control = restore.vi_control;
 }
 
 enum break_arrangement { NEXT, DELAY_SLOT, BEFORE_BRANCH, STATUS_READ };
@@ -671,6 +690,210 @@ static uint32_t stride_tag(unsigned word)
     return 0xde5b9031u + word * 0x1725b83du;
 }
 
+enum {
+    PROGRESS_WIDTH = 4096,
+    PROGRESS_ROWS = 64,
+    PROGRESS_SKIP = 4088,
+    PROGRESS_STRIDE = PROGRESS_WIDTH + PROGRESS_SKIP,
+    PROGRESS_SPAN = (PROGRESS_ROWS - 1) * PROGRESS_STRIDE + PROGRESS_WIDTH,
+    PROGRESS_OFFSET = 0xe8,
+    PROGRESS_MARKER = PROGRESS_WIDTH - 8,
+};
+
+static uint32_t progress_source[(PROGRESS_OFFSET + PROGRESS_SPAN) / 4]
+    __attribute__((aligned(2048)));
+static struct rsp_progress_trace progress_traces[2];
+static const uint32_t progress_guard = 0xae814acdu;
+
+const struct rsp_progress_trace *accu_rsp_progress_trace(unsigned id)
+{
+    if (id == RSP_PROGRESS_DMEM || id == RSP_PROGRESS_IMEM)
+        return &progress_traces[id == RSP_PROGRESS_IMEM];
+    return NULL;
+}
+
+static uint32_t progress_count(void)
+{
+    uint32_t count;
+    __asm__ volatile("mfc0 %0,$9" : "=r"(count) :: "memory");
+    return count;
+}
+
+static void capture_progress(struct rsp_progress_trace *trace, uint32_t start)
+{
+    uint32_t before = progress_count() - start;
+    uint32_t status_before = sp_registers[STATUS];
+    uint32_t dram_before = sp_registers[DRAM_ADDR];
+    uint32_t mem = sp_registers[MEM_ADDR];
+    uint32_t dram_after = sp_registers[DRAM_ADDR];
+    uint32_t status_after = sp_registers[STATUS];
+    uint32_t after = progress_count() - start;
+    trace->samples[trace->count++] = (struct rsp_progress_sample){
+        before, after, status_before, status_after, dram_before, dram_after, mem,
+    };
+}
+
+/* Convert either side of a row boundary to the same number of payload
+ * bytes. A cursor inside a skipped gap cannot describe a completed beat. */
+static int progress_bytes(uint32_t source, uint32_t cursor)
+{
+    uint32_t offset = cursor - source;
+    if (offset > PROGRESS_SPAN || (offset & 7u) || offset % PROGRESS_STRIDE > PROGRESS_WIDTH)
+        return -1;
+    return offset / PROGRESS_STRIDE * PROGRESS_WIDTH + offset % PROGRESS_STRIDE;
+}
+
+/* A CPU access to payload waits for the SP DMA to drain, so keep the RSP
+ * marker and its status bracket in scalar registers until after the DMA. */
+static bool read_progress_marker(struct rsp_progress_trace *trace)
+{
+    const uint32_t code[] = {
+        0xac080000u | SAVED_REGISTER_OFFSET,        /* SW r8, marker */
+        0xac090000u | (SAVED_REGISTER_OFFSET + 4),  /* SW r9, status before */
+        0xac0a0000u | (SAVED_REGISTER_OFFSET + 8),  /* SW r10, status after */
+        13,
+    };
+    write_program(code, sizeof code / sizeof *code);
+    if (!run_rsp(PROGRAM_OFFSET, SP_CLEAR_BREAK_IRQ))
+        return false;
+    volatile const uint32_t *slot = sp_dmem + SAVED_REGISTER_OFFSET / 4;
+    trace->marker = slot[0];
+    trace->marker_status_before = slot[1];
+    trace->marker_status_after = slot[2];
+    trace->have_marker = true;
+    return true;
+}
+
+static void rsp_dma_progress(struct accu_result *result, bool imem)
+{
+    static const uint32_t checkpoints[] = {1024, 6144, 14336, 22528};
+    _Static_assert(sizeof checkpoints / sizeof *checkpoints + 1 == RSP_PROGRESS_SAMPLES,
+                   "Include the terminal sample");
+    struct rsp_progress_trace *trace = &progress_traces[imem];
+    trace->count = 0;
+    trace->have_marker = false;
+    if (!claim_rsp(result, &restore.state))
+        return;
+
+    const unsigned target = imem ? 0x1000 : 0;
+    volatile uint32_t *const bank = imem ? sp_imem : sp_dmem;
+    uint32_t *const ram = progress_source + PROGRESS_OFFSET / 4;
+    const uint32_t dram = (uintptr_t)ram & 0x007fffffu;
+    const uint32_t descriptor = (PROGRESS_SKIP << 20) |
+                                ((PROGRESS_ROWS - 1) << 12) | (PROGRESS_WIDTH - 1);
+    const unsigned registers[] = {8, 9, 10};
+    const uint32_t code[] = {
+        0x34080000u | target, 0x40880000u,
+        0x3c080000u | (dram >> 16), 0x35080000u | (dram & 0xffffu), 0x40880800u,
+        0x3c080000u | (descriptor >> 16), 0x35080000u | (descriptor & 0xffffu), 0x40881000u,
+        0, imem ? 13 : 0, 0,
+        0x40092000u,                   /* MFC0 r9, SP_STATUS */
+        0x8c080000u | PROGRESS_MARKER, /* LW r8, end-of-row marker */
+        0x400a2000u,                   /* MFC0 r10, SP_STATUS */
+        0, 13,
+    };
+    const unsigned words = imem ? 10 : sizeof code / sizeof *code;
+    const unsigned register_count = imem ? 1 : sizeof registers / sizeof *registers;
+    trace->source = dram;
+    save_dma_addresses();
+    for (unsigned i = 0; i < PROGRESS_WIDTH / 4; ++i)
+        saved_dma_bank[i] = bank[i];
+    restore.dma_bank = bank;
+    if (!save_registers(registers, register_count, words)) {
+        accu_exact(result, 1, 0);
+        return;
+    }
+    for (unsigned n = 0; n < register_count; ++n)
+        restore.dma_register[n] = sp_dmem[SAVED_REGISTER_OFFSET / 4 + n];
+
+    for (unsigned i = 0; i < PROGRESS_SPAN / 4; ++i)
+        ram[i] = progress_guard;
+    for (unsigned row = 0; row < PROGRESS_ROWS; ++row) {
+        uint32_t *const payload = ram + row * PROGRESS_STRIDE / 4;
+        for (unsigned i = 0; i < PROGRESS_WIDTH / 4; ++i)
+            payload[i] = stride_tag(row * (PROGRESS_WIDTH / 4) + i);
+        /* Each incoming IMEM row preserves the launcher's instructions,
+         * even if the model delivers the row before the RSP reaches BREAK. */
+        if (imem)
+            for (unsigned i = 0; i < words; ++i)
+                payload[PROGRAM_OFFSET / 4 + i] = code[i];
+    }
+    data_cache_hit_writeback(ram, PROGRESS_SPAN);
+    for (unsigned i = 0; i < PROGRESS_WIDTH / 4; ++i)
+        bank[i] = progress_guard;
+    write_program(code, words);
+    *sp_pc = PROGRAM_OFFSET;
+
+    uint32_t sr;
+    __asm__ volatile("mfc0 %0,$12" : "=r"(sr));
+    __asm__ volatile("mtc0 %0,$12; nop; nop; nop" :: "r"(sr & ~1u) : "memory");
+    restore.vi_control = *vi_control;
+    restore.have_vi_control = true;
+    *vi_control = 0;
+    sync_access();
+    uint32_t start = progress_count();
+    sp_registers[STATUS] = SP_RELEASE | SP_CLEAR_BROKE | SP_ACK_IRQ | SP_CLEAR_STEP | SP_CLEAR_BREAK_IRQ;
+    sync_access();
+
+    for (unsigned i = 0; i < sizeof checkpoints / sizeof *checkpoints; ++i) {
+        for (unsigned n = 0; n < WAIT_POLLS && progress_count() - start < checkpoints[i]; ++n) {}
+        capture_progress(trace, start);
+    }
+    bool drained = wait_for_dma();
+    bool stopped = wait_for_break();
+    capture_progress(trace, start);
+
+    uint32_t failed = 0;
+    int previous = 0;
+    bool mid_row = false;
+    for (unsigned i = 0; i < sizeof checkpoints / sizeof *checkpoints; ++i) {
+        const struct rsp_progress_sample *s = &trace->samples[i];
+        int first = progress_bytes(dram, s->dram_before);
+        int last = progress_bytes(dram, s->dram_after);
+        failed |= (uint32_t)(s->count_before < checkpoints[i] || s->count_after < s->count_before) << 1;
+        failed |= (uint32_t)((s->status_before & SP_DMA_FLAGS) != 4 ||
+                             (s->status_after & SP_DMA_FLAGS) != 4) << 2;
+        if (first <= previous || last < first || last >= PROGRESS_ROWS * PROGRESS_WIDTH) {
+            failed |= 1u << 3;
+            continue;
+        }
+        previous = last;
+        mid_row |= (first % PROGRESS_WIDTH) || (last % PROGRESS_WIDTH);
+        unsigned local_gap = (s->mem - (unsigned)first) & (PROGRESS_WIDTH - 1);
+        failed |= (uint32_t)((s->mem & ~0xff8u) != target ||
+                             (unsigned)first + local_gap > (unsigned)last) << 4;
+    }
+    failed |= (uint32_t)!mid_row << 6;
+
+    const struct rsp_progress_sample *end = &trace->samples[RSP_PROGRESS_SAMPLES - 1];
+    failed |= (uint32_t)(!drained || !stopped ||
+                         ((end->status_before | end->status_after) & SP_DMA_FLAGS)) << 7;
+    failed |= (uint32_t)(end->dram_before != dram + PROGRESS_SPAN ||
+                         end->dram_after != dram + PROGRESS_SPAN || end->mem != target) << 8;
+    failed |= (uint32_t)(sp_registers[READ_LEN] != ((PROGRESS_SKIP << 20) | 0xff8u) ||
+                         (*sp_pc & 0xffcu) != PROGRAM_OFFSET + 4 * words || (*mi_irq & 1u)) << 9;
+    const uint32_t *last = ram + (PROGRESS_ROWS - 1) * PROGRESS_STRIDE / 4;
+    for (unsigned i = 0; i < PROGRESS_WIDTH / 4; ++i)
+        failed |= (uint32_t)(bank[i] != last[i]) << 10;
+    if (!imem && drained && stopped) {
+        failed |= (uint32_t)(!read_progress_marker(trace) ||
+                             (trace->marker_status_before & SP_DMA_FLAGS) != 4 ||
+                             (trace->marker_status_after & SP_DMA_FLAGS) != 4 ||
+                             trace->marker != progress_guard) << 5;
+    }
+    accu_exact(result, failed, 0);
+}
+
+static void rsp_progress_dmem(struct accu_result *result)
+{
+    rsp_dma_progress(result, false);
+}
+
+static void rsp_progress_imem(struct accu_result *result)
+{
+    rsp_dma_progress(result, true);
+}
+
 static void rsp_stride(struct accu_result *result, bool outbound, unsigned width, unsigned rows, unsigned skip)
 {
     if (!claim_rsp(result, &restore.state))
@@ -778,5 +1001,7 @@ const struct accu_test accu_rsp_tests[] = {
     BREAK_EXTRA(REGISTER_BREAK)
     {275, "sp.dma.read-installed-ram", dma_installed_ram},
     ACCU_OBSERVATION(276, "sp.dma.read-above-8mib", dma_above_ram),
+    {RSP_PROGRESS_DMEM, "rsp.dma.progress-dmem", rsp_progress_dmem},
+    {RSP_PROGRESS_IMEM, "rsp.dma.progress-imem", rsp_progress_imem},
     {0},
 };

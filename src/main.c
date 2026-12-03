@@ -1,6 +1,7 @@
 #include "accu64.h"
 #include "fault.h"
 #include "report.h"
+#include "rsp_progress.h"
 
 #include <assert.h>
 #include <inttypes.h>
@@ -209,6 +210,21 @@ static void publish(void)
                       rows[i].test->id, accu_kind_name(r->kind),
                       r->value, r->lower, r->upper, rows[i].test->name);
         }
+        if (r->kind == ACCU_SKIPPED || r->kind == ACCU_PENDING)
+            continue;
+        const struct rsp_progress_trace *trace = accu_rsp_progress_trace(rows[i].test->id);
+        if (!trace)
+            continue;
+        for (unsigned j = 0; j < trace->count; ++j) {
+            const struct rsp_progress_sample *s = &trace->samples[j];
+            text_line(&chunk, "ACCU64/1 SPDMA %u %u %06" PRIx32 " %" PRIu32 " %" PRIu32
+                      " %08" PRIx32 " %06" PRIx32 " %04" PRIx32 " %06" PRIx32 " %08" PRIx32 "\n",
+                      rows[i].test->id, j, trace->source, s->count_before, s->count_after,
+                      s->status_before, s->dram_before, s->mem, s->dram_after, s->status_after);
+        }
+        if (trace->have_marker)
+            text_line(&chunk, "ACCU64/1 SPDMARK %u %08" PRIx32 " %08" PRIx32 " %08" PRIx32 "\n",
+                      rows[i].test->id, trace->marker_status_before, trace->marker, trace->marker_status_after);
     }
     text_line(&chunk, "ACCU64/1 END %" PRIu32 "\n", generation);
     flush_text(&chunk);
