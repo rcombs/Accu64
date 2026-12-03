@@ -73,3 +73,47 @@ DP interrupt. An RSP writer also requires a halted, idle SP with no
 pending SP interrupt. Cleanup restores the device masks and control
 flags and acknowledges test-owned interrupts. The command range tests
 leave the completed DPC cursor in place.
+
+## VI scanout and paced FullSync
+
+IDs 378 and 379 compare the latency from the final CPU write to
+DPC_END to the first MI.DP assertion. The test builds an original
+RDRAM list of eight 320×240 fill rectangles with PipeSync between
+draws and a sole FullSync at the end. Four END writes expose two
+draws at a time. The guest aims for offsets 0, 2,048, 4,096 and
+6,144 Count from START and records the bracket of every write.
+
+Each pair starts at the same VI halfline, 192 for ID 378 and 416
+for ID 379. The VI control and 16-bit depth stay fixed, with
+H_START either zero or set to the visible window. VI scans a
+private buffer separate from the RDP render target. AI stays
+disabled, the SP stays halted, and MI.DP delivery is masked so
+the CPU can poll and acknowledge it directly. Each arm settles its
+H_START setting for a full field, and each mode draws a warmup
+list before four measured pairs alternate which arm runs first. The final framebuffer corners and drained
+DPC cursors verify that the list finished.
+
+For each arm, the latency bracket subtracts the latest possible
+END write from the earliest possible DP assertion at its lower end
+and uses the opposite endpoints at its upper end. The paired
+contrast subtracts the blank interval from the visible interval.
+The result is the median of four contrast midpoints, in quarter
+Count units so half-tick midpoints survive the median. Positive
+values mean scanout delayed FullSync. The raw samples retain the
+register and Count brackets separately.
+[Raw report format](results.md#text)
+
+| ID | Launch halfline | Accepted visible minus blank median |
+| --- | ---: | ---: |
+| 378 | 192 | −12,800 to −10,800 Count |
+| 379 | 416 | −9,350 to −7,350 Count |
+
+The settled N64 calibration sets these ranges for the synthetic
+fill list at cold startup. After Accu64 initializes its display,
+reruns report the signed quarter-Count contrast as a two’s-complement
+observation. Some console reruns after display initialization gave
+near-zero contrasts despite matching VI register settings. The distinct parked graphics-list experiment measured
+a positive contrast on N64, and the live game observer found
+prior graphics still busy at the next audio launch. The live
+ordering depends on the launch and bus history as well as the
+renderer. [Console qualification](qualification.md#vi-scanout-and-paced-rdp-fullsync)

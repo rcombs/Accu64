@@ -242,6 +242,19 @@ lines per repeat give decimal ID, repeat, phase (0 before or 1 after),
 Count and raw VI_CURRENT, then hexadecimal SP_STATUS, SP_MEM_ADDR and
 SP_DRAM_ADDR.
 
+IDs 378–379 emit `RDPVI` with decimal ID and launch halfline,
+then hexadecimal list start and terminal address. `RDPVIROW` gives
+decimal ID, repetition, arm (0 blank or 1 visible), and MI.DP
+assertion bounds in Count relative to launch. The remaining fields
+are hexadecimal VI_CONTROL, H_START, SP_STATUS, first and last
+framebuffer words, MI_INTR after ACK, and the failed-check bitmap.
+`RDPVIEND` adds the decimal offer index and Count bounds for each
+DPC_END write. `RDPVISNAP` adds the decimal snapshot index
+(0 before final END, 1 after, 2 at MI.DP), hexadecimal DPC_END,
+DPC_CURRENT, DPC_STATUS and MI_INTR, then decimal VI_CURRENT. The
+summary row is a signed quarter-Count timing at cold startup or a
+two’s-complement observation after display initialization.
+
 IDs 32–35 emit `DCIDX` with the decimal ID, dirty population,
 minimum and maximum elapsed Count, twice the median, and the signed
 twice-median deviation from the reference midpoint. `DCIDXROW` adds
