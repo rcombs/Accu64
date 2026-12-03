@@ -33,6 +33,19 @@ objects := $(patsubst %.S,%.o,$(objects))
 all: accu64.z64
 
 accu64.z64: LDFLAGS += -e accu64_boot_entry
+# Package with the SDK tools, then fill the legacy CIC-6102 header CRCs.
+# The SDK's default ROM recipe leaves these unused by libdragon IPL3.
+accu64.z64: build/accu64.elf tools/rom_crc.py Makefile
+	$(N64_SYM) $< $<.sym
+	cp $< $<.stripped
+	$(N64_STRIP) -s $<.stripped
+	$(N64_ELFCOMPRESS) -o $(dir $<) -c $(N64_ROM_ELFCOMPRESS) $<.stripped
+	$(N64_TOOL) $(N64_TOOLFLAGS) --toc --output $@ --align 256 $<.stripped --align 8 $<.sym --align 8
+	$(N64_ED64ROMCONFIG) $(N64_ED64ROMCONFIGFLAGS) $@
+	python3 tools/rom_crc.py $@
+
+.DELETE_ON_ERROR:
+
 build/accu64.elf: $(objects)
 
 build/main.o: build/batch_config.inc

@@ -51,6 +51,7 @@ jobs:
           make -j"$(nproc)"
           test -s accu64.z64
           test -s build/accu64.elf
+          python3 tools/rom_crc.py --check accu64.z64
 
       - name: Upload ROM
         uses: actions/upload-artifact@v4
