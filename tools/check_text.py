@@ -53,12 +53,14 @@ def batches(text):
     return ready
 
 
-def issues(rows, allowed_boot=()):
+def issues(rows, allowed_boot=(), allow_fast=False):
     bad = []
     for id, (kind, values, name) in rows.items():
         if kind == "EXPECTED" and (id != 1 or (values[0] >> 2) & 31 != 9):
             bad.append((id, "UNEXPECTED EXCEPTION", values, name))
         if id in allowed_boot:
+            continue
+        if allow_fast and (412 <= id <= 415 or 824 <= id <= 835) and kind == "SKIPPED" and values[0] == 0x20000:
             continue
         if kind in ("DIFFERENT", "PENDING", "SKIPPED", "FAULT") or kind == "TIMING" and values[-1]:
             bad.append((id, kind, values, name))
@@ -76,17 +78,32 @@ def timing_observations(rows):
         elif 520 <= test_id <= 529:
             word = values[0]
             yield test_id, word >> 24, word & 0xFFFFFF, name
+        elif 900 <= test_id <= 998 or 700 <= test_id <= 798 and name.startswith("mem."):
+            word = values[0]
+            slot = test_id - (900 if test_id >= 900 else 700)
+            delta = (slot <= 71 and slot % 6 >= 4 or
+                     slot >= 75 and (slot - 75) % 6 >= 4)
+            if delta and word & 0x80000000:
+                word -= 1 << 32
+            yield test_id, "memory", word, name
+        elif 800 <= test_id <= 853:
+            word = values[0]
+            if test_id <= 847 and (test_id - 800) % 6 >= 4 and word & 0x80000000:
+                word -= 1 << 32
+            yield test_id, "memory", word, name
 
 
 def reference_timings(rows, reference_rows):
-    """Report signed deviations for DAC or matching PIF observations."""
+    """Report deviations for DAC, matching PIF, and signed memory timings."""
     profiles = {}
     for reference in reference_rows:
         for test_id, mask, value, _ in timing_observations(reference):
             profiles.setdefault((test_id, mask), []).append(value)
     for test_id, mask, observed, name in timing_observations(rows):
         context = f"{test_id} {name}"
-        if mask is not None:
+        if mask == "memory":
+            context += " Count" if 772 <= test_id <= 774 or 972 <= test_id <= 974 or 848 <= test_id <= 853 else " Count/window"
+        elif mask is not None:
             context += f" mask {mask:x} Count"
         else:
             context += " Count/frame"
@@ -112,9 +129,11 @@ def main():
     parser.add_argument("--rows", type=int, help="Require this number of declared test IDs")
     parser.add_argument("--generation", type=int, help="Check this generation instead of all completed batches")
     parser.add_argument("--timing-reference", type=Path, action="append", default=[],
-                        help="Compare PIF and DAC observations to console transcripts")
+                        help="Compare PIF, DAC and memory observations to console transcripts")
     parser.add_argument("--allow-everdrive-boot", type=int, action="append", default=[],
                         help="Name one known EverDrive-only boot exception by ID")
+    parser.add_argument("--allow-fast-mode", action="store_true",
+                        help="Accept intentional FAST skips of long audio IDs 412–415 and extended contention IDs 824–835")
     a = parser.parse_args()
     if any(not 100 <= id < 200 for id in a.allow_everdrive_boot):
         parser.error("Only explicit boot IDs 100–199 can be excepted")
@@ -132,7 +151,7 @@ def main():
         if a.rows is not None and len(rows) != a.rows:
             parser.error(f"Expected {a.rows} rows, got {len(rows)} in batch {generation}")
         print(f"Batch {generation}, {len(rows)} tests: {dict(Counter(r[0] for r in rows.values()))}")
-        mismatches = issues(rows, a.allow_everdrive_boot)
+        mismatches = issues(rows, a.allow_everdrive_boot, a.allow_fast_mode)
         for id, kind, value, name in mismatches:
             print(id, kind, name, value)
         if reference_rows:

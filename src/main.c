@@ -13,8 +13,9 @@
 #include <stdio.h>
 #include <string.h>
 #include <usb.h>
+#include "mode_config.inc"
 
-#define MAX_TESTS 400
+#define MAX_TESTS 576
 #define MAX_PAGES ((MAX_TESTS + ACCU_PAGE_SIZE - 1) / ACCU_PAGE_SIZE)
 #define GRID_X 10
 #define GRID_Y 178
@@ -26,6 +27,7 @@
 #define SKIP_BATCH_CONFIG 0x10000u
 #define LIST_NAME_COLUMNS 20
 #define DETAIL_NAME_COLUMNS 31
+#define SKIP_FAST_MODE 0x20000u
 
 static const unsigned batch_skip_ids[] = {
     0,
@@ -42,6 +44,7 @@ static bool show_summary;
 static uint32_t last_page_change;
 static bool usb_available, isviewer_available;
 static bool pads_running;
+static bool fast_mode = ACCU64_START_FAST;
 static volatile uint32_t drained_token;
 static uint32_t drain_token;
 
@@ -116,14 +119,18 @@ static void run_range(unsigned first, unsigned last, bool batch)
             accu_skip(&rows[i].result, SKIP_BATCH_CONFIG);
             continue;
         }
-        bool raw_si = id >= 500 && id < 600;
-        if (raw_si && !si_prepared) {
+        if (batch && fast_mode && ((id >= 412 && id <= 415) || (id >= 824 && id <= 835))) {
+            accu_skip(&rows[i].result, SKIP_FAST_MODE);
+            continue;
+        }
+        bool quiet_bus = (id >= 500 && id < 600) || (id >= 800 && id < 1000);
+        if (quiet_bus && !si_prepared) {
             si_prepared = true;
             if (pads_running)
                 joypad_close();
             available = quiesce_joybus();
         }
-        if (!raw_si || available)
+        if (!quiet_bus || available)
             accu_run_guarded(&rows[i]);
         else
             accu_skip(&rows[i].result, 0x100); /* SDK Joybus queue failed to drain. */
@@ -139,6 +146,7 @@ static void run_all(void)
     detail = false;
     rotating = true;
     show_summary = true;
+    last_page_change = TICKS_READ();
 }
 
 struct text_chunk {
@@ -427,7 +435,9 @@ static void draw_summary(surface_t *screen, const struct screen_style *style)
     const uint16_t *counts = summary.counts;
     unsigned missing = 0;
     for (unsigned i = 0; i < row_count; ++i)
-        missing += rows[i].test->observation && rows[i].result.kind != ACCU_OBSERVED;
+        missing += rows[i].test->observation && rows[i].result.kind != ACCU_OBSERVED &&
+                   !(rows[i].result.kind == ACCU_SKIPPED &&
+                     rows[i].result.value == SKIP_FAST_MODE);
     draw_text(screen, style, 10, 29, style->label, "Total tests");
     draw_count(screen, style, 114, 29, summary.total, false);
     draw_text(screen, style, 10, 47, style->label, "Exact");
@@ -455,7 +465,7 @@ static void draw_summary(surface_t *screen, const struct screen_style *style)
     draw_count(screen, style, 216, 119, counts[SUMMARY_PENDING], true);
     draw_text(screen, style, 248, 119, style->label, "pending");
     draw_button(screen, style, 10, 150, "A", "View breakdown");
-    draw_button(screen, style, 178, 150, "START", "Run all");
+    draw_button(screen, style, 178, 150, "START", fast_mode ? "Run fast" : "Run all");
     uint8_t packet[ACCU_PACKET_MAX] = {0};
     accu_summary_packet(packet, &summary, generation);
     draw_packet(screen, packet);
@@ -478,7 +488,7 @@ static void render(void)
     snprintf(text, sizeof text, "%" PRIu32, generation);
     draw_text(screen, &style, 258, 10, style.value, text);
     if (show_summary) {
-        draw_text(screen, &style, 10, 10, style.label, "Accu64   SUMMARY");
+        draw_text(screen, &style, 10, 10, style.label, fast_mode ? "Accu64   FAST" : "Accu64   SUMMARY");
         draw_summary(screen, &style);
         display_show(screen);
         return;
@@ -508,7 +518,7 @@ static void render(void)
     }
     draw_button(screen, &style, 10, 150, "A", "Run");
     draw_button(screen, &style, 74, 150, "Z", "Details");
-    draw_button(screen, &style, 170, 150, "START", "Run all");
+    draw_button(screen, &style, 170, 150, "START", fast_mode ? "Run fast" : "Run all");
     draw_button(screen, &style, 10, 161, "D-pad", "Navigate");
     draw_button(screen, &style, 170, 161, "B", "Auto-page");
     draw_packet(screen, accu_export.page[page]);
@@ -557,7 +567,8 @@ static bool usb_command(void)
         for (unsigned i = 0; i < row_count; ++i)
             text_line(&chunk, "ACCU64/1 TEST %u %.80s\n", rows[i].test->id, rows[i].test->name);
         flush_text(&chunk);
-    } else if (!strcmp(command, "ALL")) {
+    } else if (!strcmp(command, "ALL") || !strcmp(command, "FAST")) {
+        fast_mode = command[0] == 'F';
         run_all();
         generation++;
         publish();
@@ -585,7 +596,7 @@ static bool usb_command(void)
         static const char error[] = "ACCU64/1 ERROR unknown test\n";
         usb_write(DATATYPE_TEXT, error, sizeof error - 1);
     } else {
-        static const char error[] = "ACCU64/1 ERROR expected LIST, REPORT, ALL, SHOW id or RUN id\n";
+        static const char error[] = "ACCU64/1 ERROR expected LIST, REPORT, ALL, FAST, SHOW id or RUN id\n";
         usb_write(DATATYPE_TEXT, error, sizeof error - 1);
     }
     return false;

@@ -176,3 +176,50 @@ class ReportTest(unittest.TestCase):
         self.assertIn("mask 3 Count 65535", lines[1])
         self.assertIn("outside -1", lines[1])
         self.assertIn("no matching reference", lines[2])
+
+    def test_memory_reference_signed_differences_and_unsigned_windows(self):
+        reference = {
+            900: ("OBSERVED", (40, 0, 0), "control min"),
+            904: ("OBSERVED", (0xFFFFFFFE, 0, 0), "delta min"),
+            905: ("OBSERVED", (3, 0, 0), "delta max"),
+        }
+        target = {
+            900: ("OBSERVED", (41, 0, 0), "control min"),
+            904: ("OBSERVED", (0xFFFFFFFC, 0, 0), "delta min"),
+            905: ("OBSERVED", (4, 0, 0), "delta max"),
+            965: ("OBSERVED", (0xFFFFFFFF, 0, 0), "VI delta max"),
+            970: ("OBSERVED", (0xFFFFFFFD, 0, 0), "refresh delta min"),
+            972: ("OBSERVED", (20, 0, 0), "edge uncertainty"),
+            998: ("OBSERVED", (0xFFFFFFFF, 0, 0), "SI delta max"),
+            840: ("OBSERVED", (0xFFFFFFFE, 0, 0), "mix delta min"),
+            851: ("OBSERVED", (36, 0, 0), "mix edge uncertainty"),
+        }
+        lines = list(check_text.reference_timings(target, [reference]))
+        self.assertIn("Count/window 41 range 40–40 offset +1 outside +1", lines[0])
+        self.assertIn("Count/window -4 range -2–-2 offset -2 outside -2", lines[1])
+        self.assertIn("Count/window 4 range 3–3 offset +1 outside +1", lines[2])
+        self.assertIn("Count/window -1 (no matching reference)", lines[3])
+        self.assertIn("Count/window -3 (no matching reference)", lines[4])
+        self.assertIn("Count 20 (no matching reference)", lines[5])
+        self.assertIn("Count/window -1 (no matching reference)", lines[6])
+        self.assertIn("Count/window -2 (no matching reference)", lines[7])
+        self.assertIn("Count 36 (no matching reference)", lines[8])
+
+    def test_fast_mode_only_accepts_reserved_extended_skips(self):
+        rows = {
+            1: ("EXPECTED", (0x24, 0, 0), "BREAK"),
+            2: ("MATCH", (1, 1, 1), "cleanup"),
+            412: ("SKIPPED", (0x20000, 0, 0), "long audio"),
+            415: ("SKIPPED", (0x20000, 0, 0), "long audio"),
+            824: ("SKIPPED", (0x20000, 0, 0), "extended"),
+            835: ("SKIPPED", (0x20000, 0, 0), "extended"),
+        }
+        self.assertEqual(len(check_text.issues(rows)), 4)
+        self.assertEqual(check_text.issues(rows, allow_fast=True), [])
+        rows[825] = ("SKIPPED", (1, 0, 0), "setup failed")
+        rows[800] = ("SKIPPED", (0x20000, 0, 0), "wrong group")
+        rows[414] = ("SKIPPED", (1, 0, 0), "audio setup failed")
+        rows[416] = ("SKIPPED", (0x20000, 0, 0), "required queued audio")
+        rows[417] = ("SKIPPED", (0x20000, 0, 0), "required divider check")
+        self.assertEqual({r[0] for r in check_text.issues(rows, allow_fast=True)},
+                         {414, 416, 417, 800, 825})
