@@ -275,6 +275,21 @@ are zero for VI edges. `RETRACESLACK` reports signed lower and upper
 deadline-minus-arming bounds, construction Count and the interval
 from construction finish to next END, which is zero in the CPU-only arm.
 
+ID 380's one-entry software queue subcase emits `RETRACEQUEUE`
+with decimal ID, repeat, arm (0 outstanding, 1 drained), launch beam,
+wait beam and wait entry Count. Hexadecimal DPC_STATUS and MI_INTR
+at entry are followed by the decimal receipt bracket, VI and graphics
+slot contents at entry, VI slot at receipt, token removed, drop Count
+and later accepted token. The final failure bitmap is hexadecimal.
+Token 1 identifies the first VI, token 2 the next VI, and zero denotes
+an empty slot or an absent event.
+
+`RETRACEQUEUEDP` gives decimal ID, repeat, arm and Count brackets for
+prior END and raw DP. It then gives hexadecimal MI_INTR, DPC_STATUS
+and DPC_CURRENT at raw DP, decimal ACK Count, hexadecimal post-ACK
+MI_INTR and decimal software post Count. `RETRACEQUEUEVI` gives
+decimal ID, repeat, arm and the two raw VI Count brackets.
+
 ID 1020 emits `OVERLAP` with decimal ID and connected-controller
 bitmask, then hexadecimal SP first source/end, second source/end,
 launch PC and terminal BREAK PC. Each `OVERLAPROW` starts with

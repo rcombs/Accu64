@@ -170,3 +170,30 @@ then CPU-only early and late. The raw arm bitmask gives more detail.
 | 9 | Prior-list state at handoff or unexpected CPU-only graphics activity |
 | 10–11 | Deadline selection, construction readiness or VI timing |
 | 12 | Construction or DP completion timing |
+
+### One-entry VI queue during graphics wait
+
+Test 380 also runs paired software notification controls with the same
+prior list and VI mode. The guest handles the first VI and posts its
+token to a private one-entry queue. At halfline 524 both waits begin
+with that token still queued. The outstanding arm has just submitted
+the prior list and enters with its graphics completion mailbox empty.
+The drained arm submitted the same list after the first VI and keeps
+the posted graphics completion until the matched wait phase.
+
+The guest polls raw MI. When DP asserts, it saves the raw bracket
+and DPC state, acknowledges DP, and posts the software completion.
+The waiting code brackets its own receipt separately. A VI handler
+acknowledges each VI it observes and attempts a nonblocking enqueue.
+In the outstanding arm the next VI arrives during the graphics wait,
+its token is dropped, and the original token survives. In the drained
+arm the graphics wait returns before the next edge. The consumer
+frees the slot and the next VI posts a new token.
+
+The check accepts 7,000–12,500 Count from prior END to raw MI.DP.
+It accepts a 6,500–13,000 Count active graphics wait and up to 512
+Count when the completion was already posted. Both arms require the
+two VI edges to be 780,000–787,000 Count apart. Bits 6 and 7 of the
+test result score the outstanding and drained queue arms respectively.
+The original retrace-deadline arms continue to use their fresh-edge
+wait. [Raw report format](results.md#text)
