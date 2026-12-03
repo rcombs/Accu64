@@ -41,6 +41,30 @@ accu64_boot_entry:
     ori $k1, $k1, (ACCU_BOOT_ENTRY_STAMP & 0xffff)
     sw $k1, (4 * ACCU_BOOT_ENTRY_WORDS)($k0)
     sync
+
+    /* Record what IPL3 left in BSS before making it safe for constructors. */
+    la $t0, __bss_start + 0x20000000
+    la $t1, __bss_end + 0x20000000
+    move $t2, $zero
+    beq $t0, $t1, 2f
+     move $t3, $t0
+1:
+    lw $t4, 0($t0)
+    addiu $t0, $t0, 4
+    bne $t0, $t1, 1b
+     or $t2, $t2, $t4
+2:
+    la $t0, accu_boot_bss_bits + 0x20000000
+    sw $t2, 0($t0)
+    beqz $t2, 4f
+     nop
+3:
+    sw $zero, 0($t3)
+    addiu $t3, $t3, 4
+    bne $t3, $t1, 3b
+     nop
+4:
+    sync
     j _start
      nop
     .end accu64_boot_entry

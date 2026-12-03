@@ -13,6 +13,7 @@ enum boot_word {
 _Alignas(32) volatile uint32_t accu_boot_entry_words[ACCU_BOOT_ENTRY_WORDS + 1] = {
     [ACCU_BOOT_ENTRY_WORDS] = 0xacc00000,
 };
+volatile uint32_t accu_boot_bss_bits = UINT32_MAX;
 
 enum {
     no_entry_snapshot = 1,
@@ -164,6 +165,14 @@ static void test_zero_bss(struct accu_result *result)
     accu_exact(result, nonzero, 0);
 }
 
+static void test_entry_bss(struct accu_result *result)
+{
+    if (entry_snapshot_available())
+        accu_exact(result, *(volatile const uint32_t *)UncachedAddr(&accu_boot_bss_bits), 0);
+    else
+        accu_skip(result, no_entry_snapshot);
+}
+
 static void test_constructor(struct accu_result *result)
 {
     accu_exact(result, constructed_word, constructor_cookie);
@@ -207,6 +216,7 @@ const struct accu_test accu_boot_tests[] = {
 #include "boot_fields.inc"
 #undef BOOT_WORD
     {139, "boot.entry.vi-format-off", test_entry_video_off},
+    {169, "boot.entry.bss", test_entry_bss},
     /* Confirms that the first main call captured state before Accu64's setup. */
     {150, "boot.main.stamp", test_runtime_stamp},
 #define RUNTIME_WORD(id, name) ACCU_OBSERVATION(id, "boot.main." #name, test_runtime_##name),
