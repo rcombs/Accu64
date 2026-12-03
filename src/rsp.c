@@ -4081,6 +4081,262 @@ __attribute__((cold)) void accu_rsp_imem_retire_emit(struct text_chunk *chunk, o
     }
 }
 
+enum { FETCH_UNTAKEN, FETCH_TAKEN, FETCH_REDIRECT, FETCH_ARMS };
+enum { FETCH_LANES = 2, FETCH_MODES = 2 };
+enum { FETCH_ITERATIONS = 2048, FETCH_WAIT = 12000, FETCH_SAMPLE_PERIOD = 96 };
+
+struct imem_branch_run {
+    uint32_t source, beam, instruction_pc, instruction, break_pc, work;
+    uint32_t busy_before, cursor, busy_after;
+    uint32_t irq_lo, irq_hi, mi, pc, ack, final_status, final_mem, final_dram, failed;
+    struct rsp_progress_sample before, after;
+    int32_t bytes;
+};
+static struct imem_branch_run imem_branch_runs[OVERLAP_REPEATS][FETCH_LANES][FETCH_MODES][FETCH_ARMS]
+    __attribute__((section(".gnu.linkonce.b.accu64_imem_branch")));
+
+extern const uint32_t accu_imem_branch0[], accu_imem_branch_end0[], accu_imem_branch_slot0[];
+extern const uint32_t accu_imem_branch1[], accu_imem_branch_end1[], accu_imem_branch_slot1[];
+
+static bool imem_branch_active_cursor(const struct imem_branch_run *r)
+{
+    return r->busy_before == 1 && r->busy_after == 1 && r->bytes > 0 &&
+           r->bytes < (int)(MAX_IMEM_ROWS * PROGRESS_WIDTH);
+}
+
+static void imem_branch_sample(struct rsp_progress_sample *s, uint32_t start)
+{
+    s->count_before = progress_count() - start;
+    s->status_before = sp_registers[STATUS];
+    s->dram_before = sp_registers[DRAM_ADDR];
+    s->mem = sp_registers[MEM_ADDR];
+    s->dram_after = sp_registers[DRAM_ADDR];
+    s->status_after = sp_registers[STATUS];
+    s->count_after = progress_count() - start;
+}
+
+__attribute__((cold)) static void imem_branch_trial(struct imem_branch_run *r, unsigned arm, bool dma)
+{
+    const uint32_t source = r->source = (uintptr_t)max_imem_source & 0x007fffffu;
+    const uint32_t limit = TICKS_FROM_MS(20);
+    volatile uint32_t *mail = sp_dmem + 0x100 / 4;
+    mail[0] = source;
+    mail[1] = dma;
+    mail[2] = arm != FETCH_UNTAKEN;
+    for (unsigned i = 3; i < 7; ++i)
+        mail[i] = UINT32_MAX;
+    sp_dmem[0xfc0 / 4] = 0;
+    for (unsigned i = 0; i < PROGRESS_WIDTH / 4; ++i)
+        sp_imem[i] = max_imem_source[i];
+    *sp_pc = PROGRAM_OFFSET;
+    sync_access();
+    if (!wait_beam_line(BRANCH_PHASE - 2) || !wait_beam_line(BRANCH_PHASE)) {
+        r->failed = 1;
+        return;
+    }
+
+    r->beam = vi_control[4];
+    const uint32_t start = progress_count();
+    sp_registers[STATUS] = SP_RELEASE | SP_CLEAR_BROKE | SP_CLEAR_STEP | SP_ACK_IRQ | SP_SET_BREAK_IRQ;
+    while (progress_count() - start < FETCH_WAIT) {}
+    imem_branch_sample(&r->before, start);
+    for (uint32_t next = FETCH_WAIT; next < limit; next += FETCH_SAMPLE_PERIOD) {
+        uint32_t lo;
+        do {
+            lo = progress_count() - start;
+        } while (lo < next);
+        r->mi = *mi_irq;
+        if (r->mi & 1u) {
+            r->irq_hi = progress_count() - start;
+            break;
+        }
+        r->irq_lo = lo;
+    }
+    imem_branch_sample(&r->after, start);
+    r->pc = *sp_pc;
+    r->busy_before = mail[3];
+    r->cursor = mail[4];
+    r->busy_after = mail[5];
+    r->work = mail[6];
+    r->bytes = dma ? max_imem_bytes(source, r->cursor) : -1;
+
+    const unsigned break_flags = SP_HALT | SP_BROKE | SP_INTR_ON_BREAK;
+    if (!r->irq_hi || (r->after.status_after & break_flags) != break_flags || r->pc != r->break_pc) {
+        r->failed = 1;
+        return;
+    }
+    uint32_t expected_work = FETCH_ITERATIONS | (arm == FETCH_REDIRECT ? 0x8000u : 0x4000u);
+    if (r->beam != BRANCH_PHASE || !r->irq_lo || r->work != expected_work ||
+        (r->before.status_before & (SP_HALT | SP_BROKE)))
+        r->failed |= 2;
+
+    if (dma) {
+        const struct rsp_progress_sample *brackets[] = {&r->before, &r->after};
+        int before[2], after[2];
+        for (unsigned i = 0; i < 2; ++i) {
+            const struct rsp_progress_sample *s = brackets[i];
+            before[i] = max_imem_bytes(source, s->dram_before);
+            after[i] = max_imem_bytes(source, s->dram_after);
+            if (!imem_queue_cursor(s, 0x1000, before[i], after[i], SP_STATUS_DMA_BUSY) ||
+                (s->status_after & SP_DMA_FLAGS) != SP_STATUS_DMA_BUSY)
+                r->failed |= 4;
+        }
+        if (!imem_branch_active_cursor(r) || after[0] > r->bytes || before[1] < r->bytes)
+            r->failed |= 4;
+    } else if (r->busy_before || r->busy_after ||
+               ((r->before.status_before | r->after.status_after) & SP_DMA_FLAGS)) {
+        r->failed |= 4;
+    }
+
+    do {
+        r->final_status = sp_registers[STATUS];
+    } while ((r->final_status & SP_DMA_FLAGS) && progress_count() - start < limit);
+    if (r->final_status & SP_DMA_FLAGS) {
+        r->failed |= 1;
+        return;
+    }
+    r->final_mem = sp_registers[MEM_ADDR];
+    r->final_dram = sp_registers[DRAM_ADDR];
+    const uint32_t *expected = max_imem_source + (dma ? MAX_IMEM_SPAN - PROGRESS_WIDTH : 0) / 4;
+    if (dma && (r->final_mem != 0x1000 || r->final_dram != source + MAX_IMEM_SPAN))
+        r->failed |= 8;
+    for (unsigned i = 0; i < PROGRESS_WIDTH / 4; ++i)
+        if (sp_imem[i] != expected[i])
+            r->failed |= 8;
+    sp_registers[STATUS] = SP_ACK_IRQ;
+    sync_access();
+    r->ack = *mi_irq;
+    if (r->ack & 1u)
+        r->failed |= 8;
+}
+
+/* Both clock bounds include the uncertainty from the two sampled MI edges. */
+static bool imem_branch_timing(const struct imem_branch_run *base, const struct imem_branch_run *r,
+                               int min, int max)
+{
+    return base->irq_lo && r->irq_lo &&
+           (int32_t)r->irq_lo - (int32_t)base->irq_hi >= min &&
+           (int32_t)r->irq_hi - (int32_t)base->irq_lo <= max;
+}
+
+__attribute__((cold)) void accu_rsp_imem_branch(struct accu_result *result)
+{
+    memset(imem_branch_runs, 0, sizeof imem_branch_runs);
+    if (!claim_rsp(result, &restore.state))
+        return;
+    if (!acquire_max_imem_source()) {
+        accu_skip(result, 2);
+        return;
+    }
+    accu_on_cleanup(accu_wrapping_imem_restore);
+    const unsigned regs[] = {8, 9, 10, 11, 12, 13, 15};
+    _Static_assert(sizeof regs / sizeof *regs <= REGISTER_COUNT, "RSP register backup capacity");
+    if (!save_wrapping_imem(regs, sizeof regs / sizeof *regs, 0, 0x100, 7)) {
+        accu_exact(result, 1, 0);
+        return;
+    }
+    save_data(sp_dmem + 0xfc0 / 4, 1);
+    configure_branch_beam();
+    accu_on_cleanup(imem_cursor_restore);
+
+    const uint32_t *const code[] = {accu_imem_branch0, accu_imem_branch1};
+    const uint32_t *const end[] = {accu_imem_branch_end0, accu_imem_branch_end1};
+    const uint32_t *const slot[] = {accu_imem_branch_slot0, accu_imem_branch_slot1};
+    uint32_t failed = 0;
+    for (unsigned lane = 0; lane < FETCH_LANES; ++lane) {
+        unsigned words = end[lane] - code[lane];
+        unsigned index = slot[lane] - code[lane];
+        for (unsigned redirect = 0; redirect < 2; ++redirect) {
+            /* The alternate target is two words past the same-address target. */
+            uint32_t instruction = *slot[lane] + redirect * 2;
+            stage_wrapping_imem(code[lane], words, 0, index, instruction);
+            for (unsigned n = 0; n < OVERLAP_REPEATS; ++n) {
+                for (unsigned i = 0; i < FETCH_MODES; ++i) {
+                    unsigned dma = (n + i) & 1;
+                    for (unsigned j = 0; j < (redirect ? 1u : 2u); ++j) {
+                        unsigned arm = redirect ? FETCH_REDIRECT : (n + j) & 1;
+                        struct imem_branch_run *r = &imem_branch_runs[n][lane][dma][arm];
+                        r->instruction_pc = PROGRAM_OFFSET + index * 4;
+                        r->instruction = instruction;
+                        r->break_pc = PROGRAM_OFFSET + words * 4;
+                        imem_branch_trial(r, arm, dma);
+                        failed |= r->failed << (4 * arm + 12 * dma);
+                        if (r->failed & 1u) {
+                            accu_exact(result, failed, 0);
+                            return;
+                        }
+                    }
+                }
+            }
+        }
+    }
+    /* Paired bands cover both qualified instruction lanes and observation brackets. */
+    for (unsigned n = 0; n < OVERLAP_REPEATS; ++n)
+        for (unsigned lane = 0; lane < FETCH_LANES; ++lane) {
+            const struct imem_branch_run *idle = imem_branch_runs[n][lane][0];
+            const struct imem_branch_run *active = imem_branch_runs[n][lane][1];
+            if (!imem_branch_timing(&idle[FETCH_UNTAKEN], &idle[FETCH_TAKEN], 1152, 1920) ||
+                !imem_branch_timing(&idle[FETCH_TAKEN], &idle[FETCH_REDIRECT], -256, 256))
+                failed |= 1u << 24;
+            if (!imem_branch_timing(&active[FETCH_UNTAKEN], &active[FETCH_TAKEN], 896, 2240) ||
+                !imem_branch_timing(&active[FETCH_TAKEN], &active[FETCH_REDIRECT], -384, 384))
+                failed |= 1u << 25;
+            if (imem_branch_active_cursor(&active[FETCH_UNTAKEN]) &&
+                imem_branch_active_cursor(&active[FETCH_TAKEN])) {
+                int advance = active[FETCH_TAKEN].bytes - active[FETCH_UNTAKEN].bytes;
+                if (advance < 8192 || advance > 18432)
+                    failed |= 1u << 26;
+            }
+            if (imem_branch_active_cursor(&active[FETCH_TAKEN]) &&
+                imem_branch_active_cursor(&active[FETCH_REDIRECT])) {
+                int advance = active[FETCH_REDIRECT].bytes - active[FETCH_TAKEN].bytes;
+                if (advance < -3072 || advance > 3072)
+                    failed |= 1u << 27;
+            }
+        }
+    accu_exact(result, failed, 0);
+}
+
+__attribute__((cold)) void accu_rsp_imem_branch_emit(struct text_chunk *chunk, overlap_text_line emit)
+{
+    const unsigned id = SP_IMEM_BRANCH_ID;
+    for (unsigned n = 0; n < OVERLAP_REPEATS; ++n)
+        for (unsigned lane = 0; lane < FETCH_LANES; ++lane)
+            for (unsigned dma = 0; dma < FETCH_MODES; ++dma) {
+                const struct imem_branch_run *a = imem_branch_runs[n][lane][dma];
+                for (unsigned arm = 0; arm < FETCH_ARMS; ++arm) {
+                    const struct imem_branch_run *r = &a[arm];
+                    if (!r->source)
+                        continue;
+                    emit(chunk, "ACCU64/1 IMEMBRANCH %u %u %u %u %u %06x %u %03x %08x %06x %+d %u %u %u %u %u %03x %02x %02x %03x %04x %06x %02x\n",
+                         id, n, lane, dma, arm, r->source, r->beam, r->instruction_pc, r->instruction,
+                         r->cursor, r->bytes, r->busy_before, r->busy_after, r->work,
+                         r->irq_lo, r->irq_hi, r->pc, r->mi, r->ack, r->final_status, r->final_mem,
+                         r->final_dram, r->failed);
+                    const struct rsp_progress_sample *edges[] = {&r->before, &r->after};
+                    for (unsigned i = 0; i < 2; ++i) {
+                        const struct rsp_progress_sample *s = edges[i];
+                        if (s->count_after)
+                            emit(chunk, "ACCU64/1 IMEMBRANCHEDGE %u %u %u %u %u %u %u %u %03x %06x %04x %06x %03x\n",
+                                 id, n, lane, dma, arm, i, s->count_before, s->count_after, s->status_before,
+                                 s->dram_before, s->mem, s->dram_after, s->status_after);
+                    }
+                }
+                for (unsigned arm = FETCH_TAKEN; arm < FETCH_ARMS; ++arm) {
+                    const struct imem_branch_run *base = &a[arm - 1], *r = &a[arm];
+                    if (base->irq_hi && r->irq_hi) {
+                        unsigned valid = !!(base->irq_lo && r->irq_lo);
+                        if (dma && imem_branch_active_cursor(base) && imem_branch_active_cursor(r))
+                            valid |= 2;
+                        emit(chunk, "ACCU64/1 IMEMBRANCHPAIR %u %u %u %u %u %u %+d %+d %+d\n",
+                             id, n, lane, dma, arm, valid,
+                             (int32_t)r->irq_lo - (int32_t)base->irq_hi,
+                             (int32_t)r->irq_hi - (int32_t)base->irq_lo, r->bytes - base->bytes);
+                    }
+                }
+            }
+}
+
 enum {
     VIS_WIDTH = PROGRESS_WIDTH, VIS_STRIDE = PROGRESS_STRIDE, VIS_ROWS = 16, VIS_LOCAL = 0x1000,
     VIS_SPAN = (VIS_ROWS - 1) * VIS_STRIDE + VIS_WIDTH,
