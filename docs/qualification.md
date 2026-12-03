@@ -250,6 +250,18 @@ Pinned Mupen v23 on the same ROM observed the outstanding DP edge
 at 0–132 Count and failed the qualified DP interval.
 The raw reports retain MI bits, both ACKs and the service brackets.
 
+Selected ares v15 reached all three pairs on the exact ROM after
+extending the host packet reader's frame limit. Its machine objects
+were the sealed versions. The raw outstanding DP bracket was
++3,436 to +3,472 Count, or **+642 to +756 Count** against the
+four-pad N64 envelope. The corresponding Mupen deviation was
+−2,794 to −2,584 Count. These signed bounds subtract the
+hardware upper edge from the emulator lower edge and the hardware
+lower edge from the emulator upper edge. Ares passed the guest
+assertion, and its paired SI latency difference (−58 to +58 Count)
+was within the hardware spread. The receipt SHA-256 is
+`a25610fc008d23bfba0d8fb77f1d9909cf01202318831639380f022098b37416`.
+
 ### Y79 game observer controls
 
 The Y79 game observer on selected ares v15 and N64 used the same
