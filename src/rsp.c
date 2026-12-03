@@ -1188,6 +1188,72 @@ static void active_imem_short(struct accu_result *result) { active_imem(result, 
 static void active_imem_long(struct accu_result *result) { active_imem(result, 1); }
 static void active_imem_boundary(struct accu_result *result) { active_imem(result, 2); }
 
+static void imem_address_alignment(struct accu_result *result, unsigned mem_low, unsigned dram_low)
+{
+    if (!claim_rsp(result, &restore.state))
+        return;
+
+    enum { PAYLOAD_WORDS = 4, GUARD_WORDS = 2 };
+    static const uint32_t expected[] = {
+        0x82e71b56, 0xf3b7dd98,                 /* Leading IMEM guard. */
+        0x10213243, 0x54657687, 0x98a9bacb, 0xdcedfe0f,
+        0x590db46c, 0x3ac85df1,                 /* Trailing IMEM guard. */
+    };
+    const unsigned total_words = sizeof expected / sizeof *expected;
+    const unsigned bytes = PAYLOAD_WORDS * 4;
+    const uint32_t dram = scratch_address() + GUARD_WORDS * 4;
+    const uint32_t raw_dram = dram | dram_low;
+    volatile uint32_t *const source = scratch_uncached(scratch_address());
+    volatile uint32_t *const destination = sp_imem + (ACTIVE_LOCAL & 0xfffu) / 4 - GUARD_WORDS;
+    const unsigned registers[] = {8};
+    const uint32_t code[] = {
+        0x34080000u | ACTIVE_LOCAL | mem_low, 0x40880000u, /* MTC0 SP_MEM_ADDR. */
+        0x3c080000u | (raw_dram >> 16), 0x35080000u | (raw_dram & 0xffffu),
+        0x40880800u,                                     /* MTC0 SP_DRAM_ADDR. */
+        0x34080000u | (bytes - 1), 0x40881000u,            /* MTC0 SP_RD_LEN. */
+        0, 13,
+    };
+    const unsigned code_words = sizeof code / sizeof *code;
+    save_dma_addresses();
+    save_data(destination, total_words);
+    if (!save_registers(registers, 1, code_words)) {
+        accu_exact(result, 1, 0);
+        return;
+    }
+    for (unsigned i = 0; i < total_words; ++i) {
+        bool payload = i >= GUARD_WORDS && i < GUARD_WORDS + PAYLOAD_WORDS;
+        source[i] = payload ? expected[i] : ~expected[i];
+        destination[i] = payload ? 0xdeadc0deu : expected[i];
+    }
+    write_program(code, code_words);
+    if (!run_rsp(PROGRAM_OFFSET, SP_CLEAR_BREAK_IRQ) || !wait_for_dma()) {
+        accu_exact(result, 2, 0);
+        return;
+    }
+
+    uint32_t failed = 0;
+    /* Compare all 32 bytes of the guarded window even if the published
+     * cursors already agree with the aligned addresses. */
+    for (unsigned i = 0; i < PAYLOAD_WORDS; ++i)
+        failed |= (uint32_t)(destination[i + GUARD_WORDS] != expected[i + GUARD_WORDS]) << (2 + i);
+    for (unsigned i = 0; i < GUARD_WORDS; ++i) {
+        unsigned trailing = GUARD_WORDS + PAYLOAD_WORDS + i;
+        failed |= (uint32_t)(destination[i] != expected[i]) << 6;
+        failed |= (uint32_t)(destination[trailing] != expected[trailing]) << 7;
+    }
+    failed |= (uint32_t)(sp_registers[MEM_ADDR] != ACTIVE_LOCAL + bytes ||
+                         sp_registers[DRAM_ADDR] != dram + bytes) << 8;
+    failed |= (uint32_t)(sp_registers[READ_LEN] != 0xff8u ||
+                         (*sp_pc & 0xffcu) != PROGRAM_OFFSET + 4u * code_words || (*mi_irq & 1u)) << 9;
+    failed |= (uint32_t)!restore_registers() << 10;
+    accu_exact(result, failed, 0);
+}
+
+static void imem_align_control(struct accu_result *r) { imem_address_alignment(r, 0, 0); }
+static void imem_align_local(struct accu_result *r) { imem_address_alignment(r, 5, 0); }
+static void imem_align_dram(struct accu_result *r) { imem_address_alignment(r, 0, 4); }
+static void imem_align_both(struct accu_result *r) { imem_address_alignment(r, 5, 4); }
+
 static void rsp_stride(struct accu_result *result, bool outbound, unsigned width, unsigned rows, unsigned skip)
 {
     if (!claim_rsp(result, &restore.state))
@@ -1303,5 +1369,9 @@ const struct accu_test accu_rsp_tests[] = {
     ACCU_OBSERVATION(RSP_ACTIVE_SHORT, "rsp.mem-addr.active-imem-short", active_imem_short),
     ACCU_OBSERVATION(RSP_ACTIVE_LONG, "rsp.mem-addr.active-imem-long", active_imem_long),
     ACCU_OBSERVATION(RSP_ACTIVE_BOUNDARY, "rsp.mem-addr.active-imem-boundary", active_imem_boundary),
+    {285, "rsp.imem.align-control", imem_align_control},
+    {286, "rsp.imem.align-local", imem_align_local},
+    {287, "rsp.imem.align-dram", imem_align_dram},
+    {288, "rsp.imem.align-both", imem_align_both},
     {0},
 };

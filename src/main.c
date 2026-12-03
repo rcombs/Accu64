@@ -13,7 +13,7 @@
 #include <string.h>
 #include <usb.h>
 
-#define MAX_TESTS 368
+#define MAX_TESTS 384
 #define MAX_PAGES ((MAX_TESTS + ACCU_PAGE_SIZE - 1) / ACCU_PAGE_SIZE)
 #define GRID_X 10
 #define GRID_Y 178
