@@ -217,10 +217,12 @@ static void publish(void)
         unsigned id = rows[i].test->id;
         volatile const struct rsp_cache_trace *cache = accu_rsp_cache_trace(id);
         if (cache) {
-            text_line(&chunk, "ACCU64/1 SPCACHE %u before %08" PRIx32 " %08" PRIx32 " %08" PRIx32 "\n",
-                      id, cache->before.cached, cache->before.backing, cache->before.dmem[0]);
-            text_line(&chunk, "ACCU64/1 SPCACHE %u after %08" PRIx32 " %08" PRIx32 " %08" PRIx32 "\n",
-                      id, cache->after.cached, cache->after.backing, cache->after.dmem[0]);
+            text_line(&chunk, "ACCU64/1 SPCACHE %u before %08" PRIx32 " %08" PRIx32 " %08" PRIx32 " %08" PRIx32 "\n",
+                      id, cache->before.cached, cache->before.backing_before_cache,
+                      cache->before.dmem[0], cache->before.backing_after_cache);
+            text_line(&chunk, "ACCU64/1 SPCACHE %u after %08" PRIx32 " %08" PRIx32 " %08" PRIx32 " %08" PRIx32 "\n",
+                      id, cache->after.cached, cache->after.backing_before_cache,
+                      cache->after.dmem[0], cache->after.backing_after_cache);
             text_line(&chunk, "ACCU64/1 SPCACHE %u refill %08" PRIx32 "\n", id, cache->refilled);
         }
         const struct rsp_active_trace *active = accu_rsp_active_trace(id);

@@ -710,8 +710,10 @@ extern unsigned accu_rsp_cache_probe(uint32_t *cached, volatile uint32_t *uncach
                                      unsigned arm, volatile struct rsp_cache_trace *trace);
 
 _Static_assert(offsetof(struct rsp_cache_trace, before) == 12 &&
-               offsetof(struct rsp_cache_trace, after) == 52 &&
-               offsetof(struct rsp_cache_sample, pc) == 36, "Assembly readback layout");
+               offsetof(struct rsp_cache_trace, after) == 56 &&
+               offsetof(struct rsp_cache_sample, backing_after_cache) == 8 &&
+               offsetof(struct rsp_cache_sample, dmem) == 12 &&
+               offsetof(struct rsp_cache_sample, pc) == 40, "Assembly readback layout");
 _Static_assert(PROGRAM_OFFSET == 0x520 && DMA_OFFSET == 0x6c0, "Assembly SP offsets");
 
 volatile const struct rsp_cache_trace *accu_rsp_cache_trace(unsigned id)
@@ -771,10 +773,10 @@ static void cache_publication(struct accu_result *result, enum cache_store_arm a
     failed |= (uint32_t)(trace->initial != old || trace->neighbor != words[4] ||
                          ram[4] != words[4]) << 2;
     failed |= (uint32_t)(trace->before.cached != cached) << 3;
-    failed |= (uint32_t)(trace->before.backing != before) << 4;
+    failed |= (uint32_t)(trace->before.backing_before_cache != before) << 4;
     failed |= (uint32_t)(trace->before.dmem[0] != before) << 5;
     failed |= (uint32_t)(trace->after.cached != cached) << 6;
-    failed |= (uint32_t)(trace->after.backing != after) << 7;
+    failed |= (uint32_t)(trace->after.backing_before_cache != after) << 7;
     failed |= (uint32_t)(trace->after.dmem[0] != after) << 8;
     for (unsigned i = 1; i < 4; ++i)
         failed |= (uint32_t)(trace->before.dmem[i] != words[i] ||
@@ -786,6 +788,8 @@ static void cache_publication(struct accu_result *result, enum cache_store_arm a
                              s->length != 0xff8 || (s->pc & 0xffcu) != PROGRAM_OFFSET + 4 * code_words) << 10;
     }
     failed |= (uint32_t)(trace->refilled != after) << 11;
+    failed |= (uint32_t)(trace->before.backing_after_cache != before) << 12;
+    failed |= (uint32_t)(trace->after.backing_after_cache != after) << 13;
     accu_exact(result, failed, 0);
 }
 

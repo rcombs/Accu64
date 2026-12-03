@@ -33,7 +33,7 @@ accu_rsp_cache_probe:
 2:  cache   0x19,0($t0)             /* Hit Writeback D. */
     sync
     jal     .Lcache_dma
-     addiu  $t8,$a3,52              /* After writeback. */
+     addiu  $t8,$a3,56              /* After writeback. */
     beqz    $v0,.Lcache_return
      nop
 
@@ -47,13 +47,15 @@ accu_rsp_cache_probe:
     .end accu_rsp_cache_probe
 
 /* The RSP program is installed at 0x520 and issues the same DMA each time.
- * Snapshot both aliases before launching and read DMEM only after drain.
+ * Bracket the cached read with backing RAM reads, then sample the DMA.
  */
 .Lcache_dma:
-    lw      $t3,0($a0)
-    lw      $t4,0($a1)
+    lw      $t3,0($a1)
+    lw      $t4,0($a0)
+    lw      $t5,0($a1)
     sw      $t3,0($t8)
     sw      $t4,4($t8)
+    sw      $t5,8($t8)
     lui     $t0,0xa404              /* SP registers. */
     lui     $t1,0xa408              /* SP PC. */
     lui     $t2,0xa400
@@ -82,17 +84,17 @@ accu_rsp_cache_probe:
     lw      $t4,0x6c4($t2)
     lw      $t5,0x6c8($t2)
     lw      $t6,0x6cc($t2)
-    sw      $t3,8($t8)
-    sw      $t4,12($t8)
-    sw      $t5,16($t8)
-    sw      $t6,20($t8)
+    sw      $t3,12($t8)
+    sw      $t4,16($t8)
+    sw      $t5,20($t8)
+    sw      $t6,24($t8)
     lw      $t3,0($t0)
     lw      $t4,4($t0)
     lw      $t5,8($t0)
     lw      $t6,0($t1)
-    sw      $t3,24($t8)
-    sw      $t4,28($t8)
-    sw      $t5,32($t8)
-    sw      $t6,36($t8)
+    sw      $t3,28($t8)
+    sw      $t4,32($t8)
+    sw      $t5,36($t8)
+    sw      $t6,40($t8)
     jr      $ra
      li     $v0,1

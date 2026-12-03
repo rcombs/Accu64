@@ -6,7 +6,7 @@
 enum { RSP_CACHE_CACHED = 279, RSP_CACHE_UNCACHED, RSP_CACHE_SEPARATE };
 
 struct rsp_cache_sample {
-    uint32_t cached, backing, dmem[4];
+    uint32_t backing_before_cache, cached, backing_after_cache, dmem[4];
     uint32_t mem, dram, length, pc;
 };
 
