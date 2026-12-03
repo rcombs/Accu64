@@ -2457,7 +2457,7 @@ void accu_wrapping_imem_restore(void)
 static uint32_t *acquire_max_imem_source(void)
 {
     if (!max_imem_source)
-        max_imem_source = memalign(16, MAX_IMEM_SPAN);
+        max_imem_source = memalign(16, MAX_IMEM_SPAN + 8);
     return max_imem_source;
 }
 
@@ -2531,6 +2531,94 @@ bool accu_imem_break_payload(void)
         if (sp_imem[i] != last[i])
             return false;
     return true;
+}
+
+enum { DMA_PAIR_GATE = 0x7e0, DMA_PAIR_SOURCE_BIAS = 8 };
+extern const uint32_t accu_dma_pair_begin[], accu_dma_pair_writer[], accu_dma_pair_end[];
+static uint32_t pair_dmem_backup[1024]
+    __attribute__((section(".gnu.linkonce.b.accu64_dma_pair")));
+static bool pair_saved;
+
+__attribute__((cold)) bool accu_dma_pair_prepare(struct dma_pair_geometry *g)
+{
+    const unsigned regs[] = {1, 2, 3, 4, 5, 6, 7};
+    const unsigned words = accu_dma_pair_end - accu_dma_pair_begin;
+    pair_saved = false;
+    if (PROGRAM_OFFSET + words * 4 > DMA_PAIR_GATE || !acquire_max_imem_source())
+        return false;
+    for (unsigned i = 0; i < 1024; ++i)
+        pair_dmem_backup[i] = sp_dmem[i];
+    if (!save_wrapping_imem(regs, 7, REGISTER_COUNT + 2, 0, 0))
+        return false;
+    pair_saved = true;
+    for (unsigned i = 0; i < 7; ++i)
+        restore.dma_register[i] = sp_dmem[SAVED_REGISTER_OFFSET / 4 + i];
+    static const uint32_t clear[] = {SP_WSTATUS_CLEAR_SIG0, SP_WSTATUS_CLEAR_SIG1, SP_WSTATUS_CLEAR_SIG2};
+    for (unsigned i = 0; i < 3; ++i)
+        restore.restore_signals |= clear[i] << !!(restore.state.status & (SP_STATUS_SIG0 << i));
+    g->source = (uintptr_t)max_imem_source & 0x007fffffu;
+    g->dmem_end = g->source + MAX_IMEM_SPAN;
+    g->imem_end = g->dmem_end + DMA_PAIR_SOURCE_BIAS;
+    g->pc = PROGRAM_OFFSET + words * 4;
+    const unsigned local = (MAX_IMEM_LOCAL & 0xfffu) - DMA_PAIR_SOURCE_BIAS;
+    stage_wrapping_imem(accu_dma_pair_begin, words, local / 4, words, 0);
+    const uint32_t gate = imem_dpc_jump(PROGRAM_OFFSET + (accu_dma_pair_writer - accu_dma_pair_begin) * 4);
+    for (unsigned row = 0; row < MAX_IMEM_ROWS; ++row) {
+        uint32_t *payload = max_imem_source + row * PROGRESS_STRIDE / 4;
+        payload[(DMA_PAIR_GATE - local) / 4] = gate;
+        payload[(DMA_PAIR_GATE - local) / 4 + 1] = ACTIVE_ORI(6, 0, DMA_PAIR_NEW);
+        payload[PROGRESS_WIDTH / 4] = 0x34000000u | row;
+        payload[PROGRESS_WIDTH / 4 + 1] = 0x34010000u | row;
+    }
+    data_cache_hit_writeback(max_imem_source, MAX_IMEM_SPAN + DMA_PAIR_SOURCE_BIAS);
+    return true;
+}
+
+void accu_dma_pair_restore(void)
+{
+    /* The first DMA replaced the DMEM slots that held the saved GPRs. */
+    if (pair_saved) {
+        sp_registers[STATUS] = SP_STOP;
+        if (wait_for_dma())
+            for (unsigned i = 0; i < 7; ++i)
+                sp_dmem[SAVED_REGISTER_OFFSET / 4 + i] = restore.dma_register[i];
+    }
+    accu_wrapping_imem_restore();
+    if (pair_saved && !(sp_registers[STATUS] & SP_DMA_FLAGS))
+        for (unsigned i = 0; i < 1024; ++i)
+            sp_dmem[i] = pair_dmem_backup[i];
+    pair_saved = false;
+}
+
+void accu_dma_pair_stage(const struct dma_pair_geometry *g, uint32_t dpc_base, unsigned spacing, bool drained)
+{
+    write_program(accu_dma_pair_begin, accu_dma_pair_end - accu_dma_pair_begin);
+    sp_imem[DMA_PAIR_GATE / 4] = imem_dpc_jump(PROGRAM_OFFSET + (accu_dma_pair_writer - accu_dma_pair_begin) * 4);
+    sp_imem[DMA_PAIR_GATE / 4 + 1] = ACTIVE_ORI(6, 0, DMA_PAIR_OLD);
+    sp_dmem[0x100 / 4] = g->source;
+    sp_dmem[0x104 / 4] = dpc_base;
+    sp_dmem[0x108 / 4] = spacing;
+    sp_dmem[0x10c / 4] = drained;
+    sync_access();
+}
+
+bool accu_dma_pair_payload(uint32_t *words)
+{
+    const unsigned witness = OBSERVATION_OFFSET / 4;
+    const unsigned local = (MAX_IMEM_LOCAL & 0xfffu) / 4;
+    const uint32_t *last = max_imem_source + (MAX_IMEM_ROWS - 1) * PROGRESS_STRIDE / 4;
+    words[0] = sp_dmem[witness];
+    words[1] = sp_dmem[witness + 1];
+    words[2] = sp_dmem[witness + 2];
+    words[3] = sp_imem[DMA_PAIR_GATE / 4];
+    words[4] = sp_imem[DMA_PAIR_GATE / 4 + 1];
+    bool passed = words[0] == last[0] && words[1] == last[1023];
+    for (unsigned i = 0; i < 1024; ++i) {
+        if (i < witness || i > witness + 2)
+            passed &= sp_dmem[i] == last[i];
+        passed &= sp_imem[(local + i) & 1023u] == last[i + 2];
+    }
+    return passed;
 }
 
 static int max_imem_bytes(uint32_t base, uint32_t cursor)

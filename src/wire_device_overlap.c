@@ -820,19 +820,25 @@ static bool imem_dpc_observe(struct imem_dpc_run *r, uint32_t origin, unsigned p
     }
 }
 
+static bool prime_imem_dpc(uint32_t base)
+{
+    dpc[DPC_START] = base;
+    dma_barrier();
+    dpc[DPC_END] = base + 8;
+    dma_barrier();
+    dp_inflight = true;
+    if (!accu_rdp_wait_dp() || dpc[DPC_CURRENT] != base + 8 || (dpc[DPC_STATUS] & DPC_BUSY))
+        return false;
+    ack_dp();
+    return true;
+}
+
 static bool imem_dpc_trial(struct imem_dpc_run *r, unsigned arm, uint32_t base)
 {
     const uint32_t start = base + 16, prefix = base + 24, end = base + 32;
     const uint32_t prior = base + 8;
-    dpc[DPC_START] = base;
-    dma_barrier();
-    dpc[DPC_END] = prior;
-    dma_barrier();
-    dp_inflight = true;
-    if (!accu_rdp_wait_dp() || dpc[DPC_CURRENT] != prior || (dpc[DPC_STATUS] & DPC_BUSY))
+    if (!prime_imem_dpc(base))
         goto timeout;
-    ack_dp();
-    dp_inflight = false;
 
     r->source = accu_rsp_dpc_stage(arm);
     const uint32_t origin = TICKS_READ();
@@ -1217,8 +1223,206 @@ __attribute__((cold)) static void emit_imem_break(struct text_chunk *chunk, over
         }
 }
 
+enum { PAIR_FIRST, PAIR_START, PAIR_PREFIX, PAIR_SP, PAIR_DP, PAIR_EVENTS };
+enum { PAIR_ARMS = 3, PAIR_DRAINED_GATE = 2 };
+
+struct dma_pair_trial {
+    struct imem_dpc_edge edge[PAIR_EVENTS];
+    struct overlap_sp_sample busy;
+    uint32_t release, first_mem, first_dram, final_mem, final_dram, status, pc, ack;
+    uint32_t words[5], failed;
+};
+static struct dma_pair_trial dma_pairs[OVERLAP_REPEATS][PAIR_ARMS]
+    __attribute__((section(".gnu.linkonce.b.accu64_dma_pair_trace")));
+static struct dma_pair_geometry dma_pair_geometry;
+static unsigned dma_pair_count;
+static const unsigned pair_spacing[] = {0, 2048, 2048};
+
+static void restore_dma_pair_overlap(void)
+{
+    if (owned_sp) {
+        accu_dma_pair_restore();
+        owned_sp = false;
+    }
+    restore_overlap();
+}
+
+static bool dma_pair_wait(struct dma_pair_trial *r, unsigned state, uint32_t start,
+                          uint32_t last_clear, uint32_t prefix)
+{
+    do {
+        uint32_t status = *sp_status;
+        uint32_t mi = *mi_interrupt;
+        uint32_t now = TICKS_READ() - start;
+        if (state == PAIR_START && !r->busy.hi && (status & SP_STATUS_DMA_BUSY))
+            r->busy = sample_sp(start, NULL);
+        if (state == PAIR_SP) {
+            if ((mi & MI_SP) && !r->edge[PAIR_SP].hi) {
+                imem_dpc_capture(&r->edge[PAIR_SP], last_clear, now, mi);
+                r->status = *sp_status;
+                r->pc = *sp_pc;
+            }
+            if ((mi & MI_DP) && !r->edge[PAIR_DP].hi)
+                imem_dpc_capture(&r->edge[PAIR_DP], last_clear, now, mi);
+            if (r->edge[PAIR_SP].hi && r->edge[PAIR_DP].hi)
+                return true;
+        } else {
+            bool observed = state == PAIR_FIRST ? (status & (SP_STATUS_SIG1 | SP_STATUS_DMA_BUSY)) == SP_STATUS_SIG1 :
+                            state == PAIR_START ? (status & SP_STATUS_SIG2) != 0 :
+                            dpc[DPC_CURRENT] == prefix && !(dpc[DPC_STATUS] & (START_VALID | END_VALID));
+            if (observed) {
+                imem_dpc_capture(&r->edge[state], last_clear, TICKS_READ() - start, mi);
+                return true;
+            }
+            if (mi & (MI_SP | MI_DP))
+                return false;
+        }
+        last_clear = now;
+    } while (TICKS_READ() - start < TICKS_FROM_MS(20));
+    return false;
+}
+
+static bool dma_pair_run(struct dma_pair_trial *r, unsigned arm, uint32_t base)
+{
+    if (!prime_imem_dpc(base))
+        goto timeout;
+    accu_dma_pair_stage(&dma_pair_geometry, base, pair_spacing[arm], arm == PAIR_DRAINED_GATE);
+    uint32_t start = TICKS_READ();
+    accu_rsp_yield_start(RSP_GFX_ENTRY, false);
+    if (!dma_pair_wait(r, PAIR_FIRST, start, 0, 0))
+        goto timeout;
+    r->first_mem = sp_regs[0];
+    r->first_dram = sp_regs[1];
+    if (r->first_mem || r->first_dram != dma_pair_geometry.dmem_end)
+        r->failed |= 2;
+
+    r->release = TICKS_READ() - start;
+    *sp_status = SP_WSTATUS_SET_SIG0;
+    dma_barrier();
+    if (!dma_pair_wait(r, PAIR_START, start, r->release, 0))
+        goto timeout;
+
+    const struct imem_dpc_edge *offer = &r->edge[PAIR_START];
+    uint32_t range = offer->start;
+    const uint32_t expected = base + (arm == PAIR_DRAINED_GATE ? DMA_PAIR_NEW : DMA_PAIR_OLD);
+    if (range != expected || !r->busy.hi)
+        r->failed |= 4;
+    if (range != base + DMA_PAIR_OLD && range != base + DMA_PAIR_NEW)
+        goto timeout;
+    if ((offer->status & (START_VALID | END_VALID)) != START_VALID ||
+        offer->current != base + 8 || offer->end != base + 8 || (offer->mi & (MI_SP | MI_DP)))
+        r->failed |= 8;
+
+    dp_inflight = true;
+    uint32_t release = TICKS_READ() - start;
+    *sp_status = SP_WSTATUS_SET_SIG0;
+    dma_barrier();
+    uint32_t prefix = range + 8, end = range + 16;
+    if (!dma_pair_wait(r, PAIR_PREFIX, start, release, prefix))
+        goto timeout;
+    const struct imem_dpc_edge *accepted = &r->edge[PAIR_PREFIX];
+    if (accepted->start != range || accepted->end != prefix || (accepted->mi & (MI_SP | MI_DP)))
+        r->failed |= 16;
+
+    release = TICKS_READ() - start;
+    *sp_status = SP_WSTATUS_CLEAR_SIG0;
+    dma_barrier();
+    if (!dma_pair_wait(r, PAIR_SP, start, release, 0))
+        goto timeout;
+    const struct imem_dpc_edge *dp = &r->edge[PAIR_DP];
+    if (dp->start != range || dp->end != end || dp->current != end || (dp->status & DPC_BUSY) ||
+        (r->status & 0x43u) != 0x43u || r->pc != dma_pair_geometry.pc)
+        r->failed |= 32;
+    ack_dp();
+    *sp_status = SP_WSTATUS_CLEAR_INTR;
+    dma_barrier();
+    r->ack = *mi_interrupt;
+    while ((*sp_status & SP_STATUS_DMA_BUSY) && TICKS_READ() - start < TICKS_FROM_MS(20))
+        ;
+    if (*sp_status & (SP_STATUS_DMA_BUSY | SP_STATUS_DMA_FULL))
+        goto timeout;
+    r->final_mem = sp_regs[0];
+    r->final_dram = sp_regs[1];
+    bool payload = accu_dma_pair_payload(r->words);
+    if (r->final_mem != 0x13f0 || r->final_dram != dma_pair_geometry.imem_end ||
+        sp_regs[2] != 0xff800ff8u || (r->ack & (MI_SP | MI_DP)) ||
+        !payload || r->words[2] != range - base)
+        r->failed |= 64;
+    return true;
+
+timeout:
+    r->failed |= 1;
+    return false;
+}
+
+__attribute__((cold)) static void dma_pair_case(struct accu_result *result)
+{
+    dma_pair_count = 0;
+    if (get_memory_size() < 8 * 1024 * 1024) {
+        accu_skip(result, 2);
+        return;
+    }
+    memset(dma_pairs, 0, sizeof dma_pairs);
+    owned_si = owned_dp = owned_sp = owned_vi = owned_ai = dp_inflight = false;
+    if (!accu_rdp_claim(result))
+        return;
+    owned_dp = true;
+    accu_on_cleanup(restore_dma_pair_overlap);
+    if (!accu_overlap_sp_claim(result))
+        return;
+    owned_sp = true;
+    accu_on_cleanup(restore_dma_pair_overlap);
+    if (!accu_dma_pair_prepare(&dma_pair_geometry)) {
+        accu_exact(result, 1, 0);
+        return;
+    }
+    memset(commands, 0, sizeof commands);
+    commands[0] = commands[4] = commands[8] = 0xe9000000u;
+    data_cache_hit_writeback(commands, sizeof commands);
+    uint32_t failed = 0;
+    for (unsigned n = 0; n < OVERLAP_REPEATS; ++n) {
+        dma_pair_count = n + 1;
+        for (unsigned arm = 0; arm < PAIR_ARMS; ++arm) {
+            struct dma_pair_trial *r = &dma_pairs[n][arm];
+            bool complete = dma_pair_run(r, arm, physical(commands));
+            failed |= r->failed << (arm * 8);
+            if (!complete)
+                goto done;
+        }
+    }
+done:
+    accu_exact(result, failed, 0);
+}
+
+__attribute__((cold)) static void emit_dma_pair(struct text_chunk *chunk, overlap_text_line emit)
+{
+    for (unsigned n = 0; n < dma_pair_count; ++n)
+        for (unsigned arm = 0; arm < PAIR_ARMS; ++arm) {
+            const struct dma_pair_trial *r = &dma_pairs[n][arm];
+            if (!r->edge[PAIR_FIRST].hi && !r->failed)
+                continue;
+            emit(chunk, "ACCU64/1 DMAPAIR %u %u %u %02x %06x %u %u %04x %06x %04x %06x %03x %03x %02x\n",
+                 SP_DMA_PAIR_ID, n, arm, r->failed, dma_pair_geometry.source, pair_spacing[arm], r->release,
+                 r->first_mem, r->first_dram, r->final_mem, r->final_dram, r->status, r->pc, r->ack);
+            emit(chunk, "ACCU64/1 DMAPAIRWORDS %u %u %u %08x %08x %08x %08x %08x\n",
+                 SP_DMA_PAIR_ID, n, arm, r->words[0], r->words[1], r->words[2], r->words[3], r->words[4]);
+            if (r->busy.hi)
+                emit_sp(SP_DMA_PAIR_ID, n, arm, 0, &r->busy, chunk, emit);
+            for (unsigned i = 0; i < PAIR_EVENTS; ++i) {
+                const struct imem_dpc_edge *e = &r->edge[i];
+                if (e->hi)
+                    emit(chunk, "ACCU64/1 DMAPAIREDGE %u %u %u %u %u %u %06x %06x %06x %03x %02x\n",
+                         SP_DMA_PAIR_ID, n, arm, i, e->lo, e->hi, e->start, e->end, e->current, e->status, e->mi);
+            }
+        }
+}
+
 void accu_overlap_emit(unsigned id, struct text_chunk *chunk, overlap_text_line emit)
 {
+    if (id == SP_DMA_PAIR_ID) {
+        emit_dma_pair(chunk, emit);
+        return;
+    }
     if (id == SP_IMEM_BREAK_ID) {
         emit_imem_break(chunk, emit);
         return;
@@ -1313,6 +1517,7 @@ const struct accu_test accu_overlap_tests[] = {
     {SP_IMEM_MAX_ID, "rsp.imem-maximal-next-fetch", accu_rsp_max_imem},
     {SP_IMEM_VIS_ID, "rsp.imem-row-operand-visibility", accu_rsp_imem_visibility},
     {SP_IMEM_BREAK_ID, "rsp.imem-dma-break-dp-overlap", imem_break_case},
+    {SP_DMA_PAIR_ID, "rdp.sequential-wrapping-dma-gate", dma_pair_case},
     {SI_SP_DP_ID, "si.sp-dma-with-prior-dp", overlap_case},
     {SI_SP_AI_ID, "si.sp-dma-with-ai-fifo", audio_case},
     {SI_AI_DP_ID, "si.audio-prior-dp-order", audio_order_case},

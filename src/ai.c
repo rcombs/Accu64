@@ -15,7 +15,10 @@ enum { VI_CONTROL = 0, VI_CURRENT = 4, VI_V_SYNC = 6, VI_H_SYNC = 7, VI_LEAP = 8
 enum { LONG_BYTES = 0x3fff8, QUEUED_BYTES = 0x860, SAFE_PCM_BYTES = 0x42000 };
 /* AI addresses are 8-byte aligned. Start on an 8 KiB boundary and reserve
  * extra zeroes beyond the transfer for the possible address carry quirk. */
-static uint32_t quiet[SAFE_PCM_BYTES / 4] __attribute__((aligned(8192)));
+/* Put the aligned PCM pool at the start of BSS, ahead of the
+ * allocator metadata. Keep later device timing buffers at their
+ * qualified addresses when code reaches the next BSS page. */
+static uint32_t quiet[SAFE_PCM_BYTES / 4] __attribute__((aligned(8192), section(".bss")));
 static uint32_t saved_mask;
 static uint32_t cleanup_time;
 static uint32_t saved_vi_control, saved_vi_vsync, saved_vi_hsync, saved_vi_leap;
