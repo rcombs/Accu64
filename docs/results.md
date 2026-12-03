@@ -185,6 +185,15 @@ Count and signed paired Count difference. The remaining hexadecimal
 fields are SP_STATUS, SP_MEM_ADDR, SP_DRAM_ADDR and SP_PC before,
 after and after drain, in that order for each sample.
 
+IDs 854–857 emit `CPUBEAM` with decimal ID, requested VI halfline and
+hexadecimal DMA source. `CPUBEAMROW` gives decimal ID, repeat index,
+elapsed Count and completed loads, then hexadecimal XOR checksum,
+signed decimal DMA bytes (−1 means unverified), and hexadecimal final
+SP_MEM_ADDR, SP_DRAM_ADDR and failed-check bitmap. Two `CPUBEAMEDGE`
+lines per repeat give decimal ID, repeat, phase (0 before or 1 after),
+Count and raw VI_CURRENT, then hexadecimal SP_STATUS, SP_MEM_ADDR and
+SP_DRAM_ADDR.
+
 IDs 32–35 emit `DCIDX` with the decimal ID, dirty population,
 minimum and maximum elapsed Count, twice the median, and the signed
 twice-median deviation from the reference midpoint. `DCIDXROW` adds

@@ -500,3 +500,41 @@ That interval includes game work and is context for the controlled
 guest measurements. The paired profiler receipt SHA-256 was
 `a45ae36b0c071e8f24e5eabc3afab63eb71b586b4972446a8b107706776c44ae`.
 [Console qualification](qualification.md)
+
+
+## Uncached CPU loads at a fixed VI line during IMEM DMA
+
+IDs 854–857 run the same VR4300 loop at visible halfline 142 and
+blanking halfline 522. VI scans out a private 320×240 16-bit framebuffer
+in both arms. The CPU primes SP_IMEM with a repeating scalar instruction
+pair and starts a 64-row incoming DMA whose source contains the same
+program. The same uncached 4 KiB CPU buffer and cached instruction PCs
+serve both arms. The CPU counts loads and checks their XOR in a
+12,000-Count window.
+
+Each arm samples Count, VI_CURRENT, SP_STATUS, SP_MEM_ADDR and
+SP_DRAM_ADDR before and after the loop. The guest compares the two DRAM
+cursors within the 4,096-byte rows, excluding the 4,088-byte gaps. It
+records a byte count only when both snapshots show active DMA and the
+cursor advances in the descriptor. The two cursor reads bracket the
+CPU loop and include the sampling and call overhead. Afterward the guest
+checks the drained cursors, the final IMEM payload and a DMEM word
+written by the running RSP.
+
+IDs 854 and 855 score CPU loads. IDs 856 and 857 score DMA progress.
+Each row reports twice the median of four samples, retaining half-unit
+medians and signed deviations in the standard timing display. USB
+retains the individual trials and raw register values.
+[Raw report format](results.md#text)
+
+| Test | Measure | VI halfline | Accepted median |
+| --- | --- | ---: | ---: |
+| 854 | Completed loads | 142 | 355–363 |
+| 855 | Completed loads | 522 | 387–395 |
+| 856 | DMA bytes between cursor reads | 142 | 37,312–40,912 |
+| 857 | DMA bytes between cursor reads | 522 | 48,216–51,816 |
+
+The intervals use the Accu64 calibration boot medians with margins
+of four loads and 1,800 DMA bytes. The independent standalone holdout
+used its own loop and sampling schedule.
+[N64 calibration and qualification](qualification.md#uncached-loads-at-fixed-vi-lines)
