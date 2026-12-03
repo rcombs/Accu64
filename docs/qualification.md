@@ -1,5 +1,64 @@
 # Console qualification
 
+## RSP scalar ADDIU to branch issue timing
+
+Test 1025 was built with the pinned libdragon SDK from a source archive.
+ROM SHA-256 `a00b7c75507ffbbb8356b73c13276c751cbfdfb973cca390d3c1db803e37ba1b`.
+The NTSC N64 with an Expansion Pak and EverDrive-64 X7 loaded it
+over volatile USB after 5.028 seconds off with four neutral controllers
+and 5.030 seconds off with none. Each cold batch and targeted
+rerun contributed four repeats per case. All three corrected optical
+packets matched USB. The four-controller batch retained the known
+X7 and controller-fixture exceptions at 139 and 539.
+
+Every body executed 2,048 iterations at the same VI phase with DMA
+idle. The terminal PC and path checksums matched. The table includes
+both controller configurations, the cold batches and targeted reruns.
+All entries are CP0 Count brackets. The signed contrasts subtract the
+independent register arm within each repeat.
+[Test body and acceptance ranges](rsp.md#scalar-addiu-to-branch-issue-timing)
+
+| Case | Adjacent | Separated | Independent | Adjacent minus independent | Separated minus independent |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| BEQ untaken | 18,422–18,482 | 18,421–18,462 | 18,421–18,462 | −37 to +57 | −39 to +38 |
+| BEQ taken | 19,956–19,997 | 19,956–19,996 | 19,956–19,997 | −41 to +38 | −37 to +38 |
+| BNE untaken | 18,422–18,462 | 18,421–18,461 | 18,421–18,460 | −38 to +40 | −37 to +36 |
+| BNE taken | 19,957–19,996 | 19,957–19,997 | 19,956–19,997 | −37 to +37 | −38 to +41 |
+
+Taking the tested branch added +1,474 to +1,573 Count for BEQ and
++1,496 to +1,575 for BNE across the paired arms. The dependency
+contrasts remained within the CPU polling uncertainty. This schedule
+resolves a taken-branch cost and no additional adjacent ADDIU cost.
+
+Pinned Mupen v23 completed all path checks in 5,023–5,101
+Count and missed the absolute hardware timing bands. The identical
+disposable 128-op bundle from the earlier DMA onset experiment was
+rebuilt and hash-verified, then ran this standalone ROM with the
+dependency flag off and on. The table gives ranges over the four
+repeats for each case.
+
+| Case | Trial off, adjacent | Trial on, adjacent | Trial on, separated | Trial on, independent |
+| --- | ---: | ---: | ---: | ---: |
+| BEQ untaken | 17,732–17,828 | 17,751–17,828 | 17,732–17,769 | 17,733–17,769 |
+| BEQ taken | 17,732–17,769 | 17,751–17,787 | 17,732–17,769 | 17,732–17,769 |
+| BNE untaken | 17,732–17,769 | 17,751–17,787 | 17,732–17,769 | 17,732–17,768 |
+| BNE taken | 17,732–17,769 | 17,751–17,787 | 17,732–17,769 | 17,732–17,769 |
+
+Both experimental arms missed the standalone timing bands. On the
+earlier onset ROM the flag substantially delayed BUSY. With this ROM
+it shifted the experimental adjacent arm by about 18 Count in warm
+repeats. The physical timing bounds apply to this instruction body.
+The earlier BUSY results also include DMA
+admission and scheduling.
+
+The earlier onset receipt `wrapping-dmem-onset-addiu-branch-01.json`
+has SHA-256 `02b0b7cc19cdca35bb98aaa99984617ba46474ef1af8e6e133086081b4a73499`.
+Four-controller raw USB SHA-256 `35bb848df437c5046add323c70b05c8daee9d3ce0b1b8abeb44aa6230dd6bfaf`.
+No-controller raw USB SHA-256 `c26c262ff4a7cba88e9f66c416028a5840677a031ffa17de20b5930accbaa496`.
+Selected Mupen packet SHA-256 `0bcb7d946e155169b546b90f6d186f90282b969f952b6fda0a4d80f5b0c2a44f`.
+128-op control packet SHA-256 `f7fec0f9ed91b315b274ed234fa5b96126f5ce10f6f9aea5a64692049e960e2c`.
+128-op flag packet SHA-256 `6d8bfa2b859d3fad657cf869057ac2437100610d883699a84ceeea7a38fe2fcb`.
+
 ## One-entry VI queue across a graphics wait
 
 The source archive ROM used the pinned libdragon SDK.
