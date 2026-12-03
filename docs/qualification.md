@@ -1,5 +1,71 @@
 # Console qualification
 
+## RSP DMA onset with matched startup loops
+
+Test 1024's onset runs were integrated on top of `ad07283` with the
+pinned libdragon SDK. The source archive build used the CRC1 identifier.
+ROM SHA-256 `e01afacd4ee6c399c5aec2660ba9165ace7c95a48e5356db03e96277b60e74f6`.
+
+The NTSC N64 with an Expansion Pak and EverDrive-64 X7 loaded the same
+ROM over volatile USB after 5.030 seconds off with four neutral
+controllers and 5.027 seconds off with none. Each cold batch and targeted
+USB rerun supplied three matched pairs. IDs 1020 and 1024 passed with both
+controller configurations. The four-controller batch had 202 exact
+matches, 140 timings in range, 231 observations and one expected breakpoint
+over 576 rows. The X7 format result at 139 and early controller-fixture
+timing at 539 were the four-controller exceptions. Only 139 remained in
+the no-controller batch. The three corrected optical packets matched USB.
+
+The numbers below are launch-relative CP0 Count. The cursor observation
+bracket reaches from the last unconfirmed observation to the end of the
+first matching busy source/local sample. The confirm sample column gives
+the actual time of that positive sample. Both include guest MMIO traffic.
+[Test schedule and acceptance ranges](si.md#matched-dma-onset-runs)
+
+| Controllers | Loop iterations | CPU HALT release | HALT clear | First BUSY | First progress bracket | Confirm sample |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Four | 2,048 | 0–6 | 0–169 | 6,142–6,184 | 6,142–6,502 | 6,244–6,502 |
+| Four | 4,096 | 0–6 | 0–66 | 12,283–12,326 | 12,283–12,495 | 12,387–12,495 |
+| None | 2,048 | 0–6 | 0–169 | 6,142–6,183 | 6,142–6,502 | 6,244–6,502 |
+| None | 4,096 | 0–6 | 0–66 | 12,283–12,324 | 12,283–12,495 | 12,387–12,495 |
+
+| Controllers | Signed BUSY shift | Signed progress shift |
+| --- | ---: | ---: |
+| Four | +6,099 to +6,184 | +5,781 to +6,353 |
+| None | +6,100 to +6,182 | +5,781 to +6,353 |
+
+The signed shifts are the paired long-minus-short brackets. Doubling the
+startup loop shifts visible DMA onset by roughly 6,144 Count. RD_LEN
+retirement and the first RDRAM bus grant were outside the observer.
+Separate quiet launches retained the same phase and descriptor while
+omitting the early MMIO reads.
+
+| Controllers | Loop iterations | Bytes at +16,384 | Bytes at +32,768 | Bytes at +45,056 | First slope | Second slope |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Four | 2,048 | 88,152–88,280 | 227,656–227,912 | 332,928–333,176 | 8.515–8.531 | 8.566–8.569 |
+| Four | 4,096 | 35,520 | 175,280 | 280,544 | 8.531–8.532 | 8.565–8.565 |
+| None | 2,048 | 88,152–88,280 | 227,656–227,912 | 332,928–333,176 | 8.514–8.531 | 8.566–8.569 |
+| None | 4,096 | 35,520 | 175,280 | 280,544 | 8.531–8.532 | 8.565–8.565 |
+
+Slopes use the quiet sample time midpoints in payload bytes per Count.
+Pinned Mupen v23 ran the same ROM with four neutral controllers. It showed
+HALT clearing and completed the payload checks in both startup-loop arms.
+Both first-BUSY and active-cursor observations were missing, including at
+the quiet checkpoints.
+Guest packet SHA-256 `38f9d0dd45cf6702ae589127361bc87e48c7d2eb234b33de58b23bd5eaf2f44c`.
+Four-controller raw USB SHA-256 `1c4b2fe50b78aaff66ec6bfb9bc53b9492ffbc04f7ad41613bddb7609f5d5483`.
+No-controller raw USB SHA-256 `c3a021602be24e62194089dce660a7864907bbf4740c7a11247e3e90408d31ed`.
+
+The skip-8 progressive prototype on the earlier `d1bb1984` ROM reproduced
+SI-before-SP with DMA busy at SI. Sealed v23 gave SP before SI.
+The prototype still completed #1024 about +5,800 Count after SI.
+The earlier console ranges were +16,362–16,812 Count for #1024 and
++17,676–17,902 Count for #1020. In #1020 the prototype passed the drained
+arm and began the outstanding arm with DPC already idle. The checkpoint
+lead near 78 kB in #1024 motivated measuring onset separately from slope.
+The holdout receipt `wrapping-dmem-accu64-overlap-01.json` has SHA-256
+`89a40cf2f51441d81aea046a94ff0e84e7ac2179714bd482a3b9a307ea7a8853`.
+
 ## SP DMA progress and normal completion with an AI FIFO
 
 Test 1024 was integrated on top of `8b1294e` using the pinned libdragon
