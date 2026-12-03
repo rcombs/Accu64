@@ -5,6 +5,7 @@
 #include "rsp_cache.h"
 #include "rsp_irq.h"
 #include "rsp_progress.h"
+#include "si_visibility.h"
 
 #include <assert.h>
 #include <inttypes.h>
@@ -234,6 +235,24 @@ static void publish(void)
         if (r->kind == ACCU_SKIPPED || r->kind == ACCU_PENDING)
             continue;
         unsigned id = rows[i].test->id;
+        volatile const struct si_visibility_trace *visibility = accu_si_visibility_trace(id);
+        if (visibility) {
+            text_line(&chunk, "ACCU64/1 SIVIS %u %" PRIu32 " %08" PRIx32 " %" PRIu32 " %" PRId32 " %" PRId32 "\n",
+                      id, visibility->connected, visibility->info, visibility->seen,
+                      visibility->change_lower, visibility->irq_lower);
+            for (unsigned j = 0; j < SI_VIS_SAMPLES; ++j) {
+                volatile const struct si_visibility_sample *s = &visibility->samples[j];
+                text_line(&chunk, "ACCU64/1 SIVISROW %u %u %" PRId32 " %" PRId32 " %" PRId32 " %" PRId32
+                          " %08" PRIx32 " %08" PRIx32 " %08" PRIx32 "\n",
+                          id, j, s->word_begin, s->word_end, s->mi_begin, s->mi_end, s->word, s->status, s->mi);
+            }
+            text_line(&chunk, "ACCU64/1 SIVISCACHE %u %08" PRIx32 " %08" PRIx32 " %08" PRIx32 " %08" PRIx32
+                      " %08" PRIx32 " %08" PRIx32 "\n", id, visibility->cached_before[0],
+                      visibility->cached_before[1], visibility->cached_after[0], visibility->cached_after[1],
+                      visibility->refilled[0], visibility->refilled[1]);
+            text_line(&chunk, "ACCU64/1 SIVISWRITE %u %" PRIu32 " %08" PRIx32 " %08" PRIx32 "\n",
+                      id, visibility->write_cursor, visibility->write_status, visibility->write_mi);
+        }
         volatile const struct rsp_cache_trace *cache = accu_rsp_cache_trace(id);
         if (cache) {
             text_line(&chunk, "ACCU64/1 SPCACHE %u before %08" PRIx32 " %08" PRIx32 " %08" PRIx32 " %08" PRIx32 "\n",

@@ -1,0 +1,24 @@
+#ifndef ACCU64_SI_VISIBILITY_H
+#define ACCU64_SI_VISIBILITY_H
+
+#include <stdint.h>
+
+enum { SI_VIS_NO_WIRE = 545, SI_VIS_P1 };
+enum { SI_VIS_BEFORE, SI_VIS_IMMEDIATE, SI_VIS_CHANGED, SI_VIS_IRQ, SI_VIS_ACK, SI_VIS_SAMPLES };
+
+struct si_visibility_sample {
+    int32_t word_begin, word_end, mi_begin, mi_end;
+    uint32_t word, status, mi;
+};
+
+struct si_visibility_trace {
+    uint32_t connected, info, seen;
+    uint32_t cached_before[2], cached_after[2], refilled[2];
+    int32_t change_lower, irq_lower;
+    struct si_visibility_sample samples[SI_VIS_SAMPLES];
+    uint32_t write_cursor, write_status, write_mi;
+};
+
+volatile const struct si_visibility_trace *accu_si_visibility_trace(unsigned id);
+
+#endif

@@ -1,4 +1,5 @@
 #include "accu64.h"
+#include "si_visibility.h"
 
 #include <libdragon.h>
 
@@ -353,10 +354,9 @@ static bool controller_exchange(unsigned mask, unsigned command, struct accu_si_
     return controller_window(window) && si[SI_DRAM] == addr + 56;
 }
 
-static uint32_t controller_guards(unsigned mask, unsigned command)
+static uint32_t controller_guards(volatile const uint32_t *packet, unsigned mask, unsigned command)
 {
-    volatile const struct si_scratch *work = uncached_scratch();
-    volatile const uint8_t *reply = (const void *)work->left;
+    volatile const uint8_t *reply = (const void *)packet;
     unsigned bound = command == JOYBUS_READ ? 8 : 7;
     bool changed = false;
     for (unsigned offset = 0; offset < PACKET_BYTES; ++offset) {
@@ -368,7 +368,7 @@ static uint32_t controller_guards(unsigned mask, unsigned command)
         changed |= reply[offset] != expected;
     }
     for (unsigned i = WORDS; i < ZONE_WORDS; ++i)
-        changed |= work->left[i] != guard_word(0, i);
+        changed |= packet[i] != guard_word(0, i);
     return (uint32_t)changed << 8;
 }
 
@@ -378,7 +378,7 @@ static uint32_t identify(unsigned mask, unsigned command, struct joybus_info *in
     if (!controller_exchange(mask, command, window))
         return 1u << 9;
     volatile const uint8_t *reply = (const void *)uncached_scratch()->left;
-    uint32_t failures = controller_guards(mask, command);
+    uint32_t failures = controller_guards(uncached_scratch()->left, mask, command);
     *info = (struct joybus_info){0};
     for (unsigned port = 0; port < PORTS; ++port) {
         unsigned lane = 1u << port;
@@ -413,7 +413,7 @@ static uint32_t controller_buttons(unsigned mask, unsigned connected,
     if (!controller_exchange(mask, JOYBUS_READ, window))
         return 1u << 9;
     volatile const uint8_t *reply = (const void *)uncached_scratch()->left;
-    uint32_t failures = controller_guards(mask, JOYBUS_READ);
+    uint32_t failures = controller_guards(uncached_scratch()->left, mask, JOYBUS_READ);
     for (unsigned port = 0; port < PORTS; ++port) {
         unsigned lane = 1u << port;
         if (!(mask & lane))
@@ -584,6 +584,181 @@ static void controller_timing(struct accu_result *result, unsigned mask, unsigne
     check_poll_bounds(result, samples, bounds, initial.connected);
 }
 
+#define VISIBILITY_SENTINEL UINT32_C(0x8ba7dce1)
+
+static uint32_t visibility_packet[ZONE_WORDS] __attribute__((aligned(2048)));
+static struct si_visibility_trace visibility_traces[2] __attribute__((aligned(16)));
+static bool visibility_ready[2];
+
+volatile const struct si_visibility_trace *accu_si_visibility_trace(unsigned id)
+{
+    if (id < SI_VIS_NO_WIRE || id > SI_VIS_P1 || !visibility_ready[id - SI_VIS_NO_WIRE])
+        return NULL;
+    return UncachedAddr(&visibility_traces[id - SI_VIS_NO_WIRE]);
+}
+
+static inline struct si_visibility_sample visibility_sample(volatile const uint32_t *backing, uint32_t origin)
+{
+    struct si_visibility_sample sample;
+    sample.word_begin = (int32_t)(count_now() - origin);
+    sample.word = backing[0];
+    sample.word_end = (int32_t)(count_now() - origin);
+    sample.status = si[SI_STATUS];
+    sample.mi_begin = (int32_t)(count_now() - origin);
+    sample.mi = *mi_irq;
+    sample.mi_end = (int32_t)(count_now() - origin);
+    return sample;
+}
+
+static bool measure_visibility(volatile struct si_visibility_trace *trace,
+                               volatile const uint32_t *backing)
+{
+    uint32_t status = si[SI_STATUS];
+    uint32_t mi_begin = count_now();
+    uint32_t mi = *mi_irq;
+    uint32_t mi_end = count_now();
+    uint32_t before_begin = count_now();
+    uint32_t before_word = backing[0];
+    uint32_t before_end = count_now();
+    uint32_t origin = count_now();
+    si[SI_READ] = PIF_DMA; /* No extra MMIO or sync between trigger and the first backing read. */
+    struct si_visibility_sample sample = visibility_sample(backing, origin);
+    trace->samples[SI_VIS_BEFORE] = (struct si_visibility_sample){
+        (int32_t)(before_begin - origin), (int32_t)(before_end - origin),
+        (int32_t)(mi_begin - origin), (int32_t)(mi_end - origin), before_word, status, mi,
+    };
+    trace->samples[SI_VIS_IMMEDIATE] = sample;
+    int32_t last_old = (int32_t)(before_begin - origin);
+    int32_t last_clear = (int32_t)(mi_begin - origin);
+    unsigned seen = 0;
+    for (unsigned i = 0; i < POLL_LIMIT && (uint32_t)sample.mi_end < WINDOW_COUNT; ++i) {
+        if (sample.word == VISIBILITY_SENTINEL) {
+            last_old = sample.word_begin;
+        } else if (!(seen & 1u)) {
+            trace->change_lower = last_old;
+            trace->samples[SI_VIS_CHANGED] = sample;
+            seen |= 1u;
+        }
+        if (!(sample.mi & MI_SI)) {
+            last_clear = sample.mi_begin;
+        } else if (!(seen & 2u)) {
+            trace->irq_lower = last_clear;
+            trace->samples[SI_VIS_IRQ] = sample;
+            seen |= 2u;
+        }
+        if (seen == 3 && !(sample.status & SI_BUSY))
+            break;
+        sample = visibility_sample(backing, origin);
+    }
+    trace->seen = seen;
+    if (!wait_idle() || !(seen & 2u))
+        return false;
+    acknowledge();
+    trace->samples[SI_VIS_ACK] = visibility_sample(backing, origin);
+    return true;
+}
+
+static void visibility_case(struct accu_result *result, unsigned mask)
+{
+    unsigned arm = mask != 0;
+    visibility_ready[arm] = false;
+    if (!claim_si(result))
+        return;
+    struct joybus_info info = {0};
+    struct accu_si_poll_window preflight;
+    if (mask && identify(mask, JOYBUS_INFO, &info, &preflight)) {
+        accu_exact(result, 1, 0);
+        return;
+    }
+    if (info.unsupported) {
+        accu_skip(result, 0x400u | info.unsupported);
+        return;
+    }
+
+    volatile uint32_t *const cached = visibility_packet;
+    volatile uint32_t *const backing = UncachedAddr(visibility_packet);
+    volatile uint8_t *const command = (void *)backing;
+    volatile struct si_visibility_trace *const trace = UncachedAddr(&visibility_traces[arm]);
+    data_cache_hit_writeback_invalidate(visibility_packet, sizeof visibility_packet);
+    data_cache_hit_writeback_invalidate(&visibility_traces[arm], sizeof *trace);
+    *trace = (struct si_visibility_trace){.connected = info.connected, .info = info.reply[0]};
+    for (unsigned i = 0; i < PACKET_BYTES; ++i)
+        command[i] = controller_packet_byte(i, mask, JOYBUS_READ);
+    for (unsigned i = WORDS; i < ZONE_WORDS; ++i)
+        backing[i] = guard_word(0, i);
+    changed_packet = true;
+    uint32_t address = physical(backing);
+    uint32_t prior_error = si[SI_STATUS] & SI_ERROR;
+    start_dma(SI_WRITE, address, true);
+    if (!wait_completion()) {
+        accu_exact(result, 2, 0);
+        return;
+    }
+    trace->write_cursor = si[SI_DRAM] - address;
+    acknowledge();
+    trace->write_status = si[SI_STATUS];
+    trace->write_mi = *mi_irq;
+    if ((trace->write_mi & MI_SI) || (trace->write_status & (SI_BUSY | SI_INTERRUPT))) {
+        accu_exact(result, 4, 0);
+        return;
+    }
+
+    uint32_t sr;
+    __asm__ volatile("mfc0 %0,$12" : "=r"(sr));
+    __asm__ volatile("mtc0 %0,$12; nop; nop; nop" :: "r"(sr & ~1u) : "memory");
+    for (unsigned i = 0; i < 2; ++i)
+        trace->cached_before[i] = cached[i];
+    for (unsigned i = 0; i < WORDS; ++i)
+        backing[i] = VISIBILITY_SENTINEL ^ i;
+    si[SI_DRAM] = address;
+    fence();
+    bool acknowledged = measure_visibility(trace, backing);
+    for (unsigned i = 0; i < 2; ++i)
+        trace->cached_after[i] = cached[i];
+    data_cache_hit_invalidate(visibility_packet, sizeof visibility_packet);
+    for (unsigned i = 0; i < 2; ++i)
+        trace->refilled[i] = cached[i];
+    visibility_ready[arm] = true;
+
+    const uint32_t header = !mask ? 0x00ffffffu : info.connected ? 0xff010401u : 0xff018401u;
+    const uint32_t sent_header = mask ? 0xff010401u : 0x00ffffffu;
+    const uint32_t sent_payload = mask ? 0x313a434cu : 0xffffffffu;
+    volatile const struct si_visibility_sample *s = trace->samples;
+    uint32_t failed = (uint32_t)(trace->write_cursor != 56) << 1;
+    failed |= (uint32_t)((trace->write_status & SI_ERROR) != prior_error) << 2;
+    failed |= (uint32_t)(s[SI_VIS_BEFORE].word != VISIBILITY_SENTINEL ||
+                         (s[SI_VIS_BEFORE].mi & MI_SI) ||
+                         (s[SI_VIS_BEFORE].status & (SI_BUSY | SI_INTERRUPT))) << 3;
+    failed |= (uint32_t)(s[SI_VIS_IMMEDIATE].word != VISIBILITY_SENTINEL) << 4;
+    failed |= (uint32_t)(!(s[SI_VIS_IMMEDIATE].status & SI_BUSY) ||
+                         (s[SI_VIS_IMMEDIATE].mi & MI_SI)) << 5;
+    failed |= (uint32_t)(!(trace->seen & 1u) || s[SI_VIS_CHANGED].word != header) << 6;
+    failed |= (uint32_t)(!acknowledged || !(s[SI_VIS_IRQ].mi & MI_SI) ||
+                         (s[SI_VIS_IRQ].status & (SI_INTERRUPT | SI_BUSY)) != SI_INTERRUPT ||
+                         s[SI_VIS_IRQ].word != header) << 7;
+    failed |= (uint32_t)(!acknowledged || (s[SI_VIS_ACK].mi & MI_SI) ||
+                         (s[SI_VIS_ACK].status & (SI_BUSY | SI_INTERRUPT)) ||
+                         s[SI_VIS_ACK].word != header) << 8;
+    failed |= (uint32_t)(trace->cached_before[0] != sent_header || trace->cached_before[1] != sent_payload ||
+                         trace->cached_after[0] != sent_header || trace->cached_after[1] != sent_payload) << 9;
+    failed |= (uint32_t)(trace->refilled[0] != header || trace->refilled[1] != backing[1]) << 10;
+    if (acknowledged) {
+        failed |= (uint32_t)(controller_guards(backing, mask, JOYBUS_READ) != 0 ||
+                            si[SI_DRAM] != address + 56 ||
+                            (mask && !info.connected && backing[1] != sent_payload)) << 11;
+    }
+    for (unsigned i = 0; i < SI_VIS_SAMPLES; ++i)
+        failed |= (uint32_t)((s[i].status & SI_ERROR) != prior_error) << 12;
+    failed |= (uint32_t)(!(s[SI_VIS_CHANGED].status & SI_BUSY) ||
+                         (s[SI_VIS_CHANGED].status & SI_INTERRUPT) ||
+                         (s[SI_VIS_CHANGED].mi & MI_SI) ||
+                         s[SI_VIS_CHANGED].word_end >= trace->irq_lower) << 13;
+    accu_exact(result, failed, 0);
+}
+
+static void visibility_no_wire(struct accu_result *result) { visibility_case(result, 0); }
+static void visibility_p1(struct accu_result *result) { visibility_case(result, 1); }
+
 /* Run INFO immediately before each measured read so reruns use current wiring. */
 #define PER_PORT(X) \
     X(0, p1) \
@@ -647,5 +822,7 @@ const struct accu_test accu_si_tests[] = {
 #define PORT_RESET_TIMING(port, label) {RESET_TIMING_ID + port, "si.pif.reset-timing." #label, reset_timing_##label},
     PER_PORT(PORT_RESET_TIMING)
     {RESET_TIMING_ID + PORTS, "si.pif.reset-timing.batch", reset_timing_batch},
+    {SI_VIS_NO_WIRE, "si.read.visibility-no-wire", visibility_no_wire},
+    {SI_VIS_P1, "si.read.visibility-p1", visibility_p1},
     {0},
 };
