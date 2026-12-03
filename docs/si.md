@@ -253,3 +253,40 @@ The next 12 bits describe the outstanding arm.
 The bit-3 value in raw SI_STATUS remains visible in the trace.
 The SI completion check uses interrupt, busy, controller and
 cursor witnesses. [Console qualification](qualification.md#sp-dma-progress-at-si-completion-with-prior-rdp-work)
+
+## SP DMA progress and normal completion with an AI FIFO
+
+ID 1024 repeats the drained-RDP setup from 1020 in both arms. The
+VI depth and launch halfline are fixed, with the horizontal scanout
+window closed. The control keeps AI disabled. The FIFO arm queues two
+512-byte blocks of silence from private AI buffers at DACRATE 1520.
+The launch and checkpoint reads verify that the FIFO is busy and full
+during the measured work. Pair order alternates over three repeats.
+
+The RSP starts a 125-row incoming DMEM DMA, with 4,096 bytes per row
+and eight skipped source bytes. It waits for BUSY to clear, then
+copies 64 tagged bytes to an unused IMEM region. This preserves the
+last DMEM row so both descriptors' payloads can be checked after drain.
+The RSP sets SIG1, SIG2, MI.SP and HALT with a status write. The terminal
+check expects BROKE clear.
+
+The CPU schedules SI_RD64B at +1,024 Count using ordinary controller
+identification and READ commands. It samples the SP at +16,384,
++32,768 and +45,056 Count and at the first MI.SI. Each sample
+brackets SP_MEM_ADDR with SP_DRAM_ADDR reads and brackets both
+addresses with SP_STATUS reads. The check requires advancing,
+consistent cursors in the long descriptor and MI.SI before MI.SP.
+The accepted launch-relative MI brackets are +44,000 through +62,000
+Count for SI and +72,000 through +76,000 Count for SP. The three fixed
+checkpoints accept 30,000–42,000, 165,000–185,000 and 265,000–296,000
+bytes of progress respectively. All three checkpoints precede the
+earliest observed SI completion, including with no controllers.
+The raw Count brackets include the polling and MMIO sampling traffic.
+The guest checks both terminal payloads and the short DMA's terminal
+cursors. The active SP_PC samples are diagnostic.
+
+The failure value uses the same 12-bit sections as ID 1020. The low
+section is AI idle and the high section is FIFO active. Bit 8 scores
+normal HALT, SIG1 and SIG2 with BROKE clear, the halted PC and the final
+cursors. Bit 11 scores the fixed checkpoints, the AI state during the
+measured windows and FIFO drain. [Raw report format](results.md#text)

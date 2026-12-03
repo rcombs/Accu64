@@ -275,6 +275,21 @@ outstanding-minus-drained SI latency in half-Count units and
 SP progress in bytes. A progress value of `-2147483648` means
 a first-descriptor cursor was unavailable in at least one arm.
 
+ID 1024 shares the `OVERLAP` records, with arm 0 for AI idle and
+arm 1 for the active FIFO. The terminal PC is the normal HALT PC.
+`OVERLAPAI` gives decimal ID, repeat and arm, followed by hexadecimal
+launch AI_LEN, launch AI_STATUS, the second SP_STATUS at MI.SI, and
+the first and last words of the final DMEM row and short IMEM payload.
+`OVERLAPSP` sample indices 2–4 are the extra fixed checkpoints.
+`OVERLAPAIMARK` gives decimal ID, repeat, arm, sample index and target
+Count, then hexadecimal second SP_STATUS, AI_LEN and AI_STATUS, and
+signed decimal first-descriptor bytes transferred. A value of −1
+means an active cursor could not be established. For ID 1024 the
+`OVERLAPDELTA` differences are FIFO-minus-idle. `OVERLAPAIDELTA` gives
+the three signed FIFO-minus-idle differences for the MI.SI time,
+MI.SP time and MI.SP minus MI.SI interval. All three use half-Count
+units and retain the sign.
+
 IDs 1021–1023 emit `DMEMBW` with decimal ID, hexadecimal source,
 decimal source span, row width, stride and row count, then hexadecimal
 VI_CONTROL, H_START and terminal DPC address. `DMEMBWROW` gives decimal
