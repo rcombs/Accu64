@@ -65,6 +65,11 @@ N64_INST=/path/to/libdragon-sdk make -j
 make host-test
 ```
 
+The build fills the legacy CIC-6102 CRC1/CRC2 header fields for older
+flashcarts and emulators that check them. Libdragon's IPL3 does not require
+them. Verify them without changing the ROM with
+`python3 tools/rom_crc.py --check accu64.z64`.
+
 Load `accu64.z64` on the console or in an emulator. The companion
 `build/accu64.elf` contains symbols. Each full run shows a four-second summary,
 then automatically rotates through three-second result pages. Press A on the summary
@@ -154,6 +159,16 @@ Photo mode carries the same ten-result pages, generation numbers and CRCs as
 the other transports, with Data Matrix error correction added. The summary
 code carries summary counts. Keep the display in focus and avoid glare or
 capturing a page transition.
+
+Decode a recording of the automatic result-page rotation with FFmpeg installed:
+
+```sh
+python3 tools/decode_video.py capture.mp4 -o results.json
+```
+
+The script locates the grid automatically, groups pages by batch generation,
+and checks completeness and summary counts. See the
+[video decoder options](docs/results.md#video-decoding) for manual geometry.
 
 Take one screenshot per page of the same batch generation. A debugger can
 read the RDRAM export from ELF symbol `accu_export` once its first word equals

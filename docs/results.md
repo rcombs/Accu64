@@ -94,6 +94,45 @@ The [console qualification](qualification.md#data-matrix-photo-mode) also
 checks real N64 capture frames against the USB transcript. Camera photographs
 of physical displays have not yet been qualified.
 
+## Video decoding
+
+`tools/decode_video.py` requires `ffmpeg` and `ffprobe` on PATH; no Python
+packages are needed. It streams grayscale frames without saving images and
+samples once per second by default. Record a full page rotation. Use a higher
+`--fps` for faster manual navigation or captures with damaged/transitional frames.
+
+```sh
+python3 tools/decode_video.py capture.mp4 -o results.json
+python3 tools/decode_video.py capture.mp4 --fps 5 -o results.json
+```
+
+Automatic detection uses the grid's white rectangular border in the lower half
+of the video. Keep that border visible. For unusual layouts, supply the first
+data cell's top-left edge and horizontal/vertical cell pitches in video pixels:
+
+```sh
+python3 tools/decode_video.py capture.mp4 --grid 318.7 777.85 13.0263 11.7692 -o results.json
+```
+
+The example geometry is for a particular 1920×1080 capture, not a PAL preset.
+For an unscaled 320×240 framebuffer, use `--grid 10 178 3 3`.
+Stored video orientation is used without applying rotation metadata.
+
+JSON goes to stdout unless `--output`/`-o` is given; brief progress totals go
+to stderr. Each batch contains its decoded pages, counts, outliers, missing
+zero-based page indices, and consistency issues. Page timestamps describe
+the sampling timeline in seconds and can differ from the original frame's
+timestamp by the sampling interval. Repeated pages accumulate sample counts;
+conflicting content is flagged and the first valid page is retained. Different
+generations are kept separate. A summary is optional; when captured, it is
+checked against the complete detail pages. The video cannot authenticate a
+console or ROM build, and generations can repeat across resets or spliced clips.
+
+Exit status is 0 when every captured batch is complete and consistent, 1 for
+missing/conflicting pages or no decoded pages, and 2 for command/input errors.
+Out-of-range timings or failed hardware checks appear in the report without
+making decoding fail. All accepted pages must pass their embedded checksum.
+
 ## Text
 
 A batch begins with `ACCU64/1 BEGIN <generation> <count>` and ends with
