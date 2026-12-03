@@ -1,5 +1,65 @@
 # Console qualification
 
+## Serial DMA before the first wrapping DMEM descriptor
+
+Test 391 was built from revision `095fb8a` with the pinned SDK.
+ROM SHA-256
+`ca195aa85dcca5954e54225815e11b99dd1fe6eb9fc2ad0da34538eaf89be48c`.
+The NTSC N64 with Expansion Pak and EverDrive-64 X7 booted the
+volatile USB upload after 5.025 seconds powered off,
+with four neutral controllers. The 590-row batch and targeted
+`RUN 391` passed. The batch had 216 exact matches, 141 timings in
+range, 231 observations and one expected breakpoint. The known
+X7 format difference at 139 was the sole exception.
+All three optical packets matched USB generations 1, 1 and 2.
+[Standalone schedule](rsp.md#serial-dma-before-a-wrapping-dmem-read)
+
+The serial arm executed 256 128-byte reads before the giant DMEM
+descriptor. The control changed the RD_LEN write to NOP. Both
+completed the giant payload and verified the final cursor and
+prelude witness. Each quiet sample came from a separate launch
+at the same VI line, with scanout blanked and the CPU reading
+Count until the target. The timing brackets encompass the
+ordered MMIO reads at each checkpoint.
+
+| Arm | Giant BUSY onset (Count) | Giant BUSY clear (Count) | Active duration (Count) | Payload at +40k | Payload at +84k |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| NOP control | 2,700–2,799 | 126,379–126,504 | 123,586–123,786 | 316,160–316,424 | 689,536–690,016 |
+| Serial read prelude | 9,325–9,410 | 132,964–133,040 | 123,554–123,703 | 261,816–262,272 | 635,008–635,776 |
+
+The serial arm added +6,529 to +6,692 Count to the
+paired onset brackets. At +6,000 Count the NOP arm was in the
+giant DMA, and the serial arm still had the short-read geometry.
+Both were drained at +180,000. The two quiet interior brackets
+gave 8.37–8.60 bytes/Count for the NOP arm
+and 8.37–8.58 for the serial arm. These
+sample-interval rates use the full Count and cursor brackets.
+
+On the exact ROM, ares v15 observed serial-arm giant BUSY at
+6,359–6,413 Count (-3,051 to -2,912
+relative to N64). Its giant active duration was 180,171–180,271 Count.
+Its two quiet serial-arm samples gave 5.77–5.87
+bytes/Count. Both arms were still busy at +180,000. Sealed Mupen
+v23 exposed no giant BUSY transition. Both emulators completed
+the payload and terminal state. Ares used its sealed machine
+objects and the extended host packet reader.
+
+The calibration ROM ended each trial with BREAK and passed
+before the timing bounds were assigned. Its SHA-256 was
+`9903d8cd7f7103ed03db2e89c4ac37f9fac631a44f0e10169fd83ea7eac33bca`.
+The parked Y79 measurements motivated separate onset and active
+duration checks. The numeric bounds use this standalone schedule.
+The first build with those bounds passed 390 and 391, and the
+full batch exposed changed #1024 polling cadence. That build
+moved the boot TV word used in its loop. The qualified build
+resolves the TV deadline before polling. The existing #1024
+acceptance bands passed on the qualified ROM.
+
+USB wire SHA-256 `24f8a4acd678a1cb36b239656289ac3c1167e242d23f30784fe8211e99b97b4e`.
+USB text SHA-256 `69d6fc1a591a60bd6241930f4c4ab8a70f0127d1d79a33fed90a4585c1ebb4db`.
+ares RAM packet SHA-256 `a5cf8f39b09bbe8ddb2996556e4aff4cfd1305fbef2da9f45f50f98efaca8f01`.
+Mupen RAM packet SHA-256 `aa11378093c1871f383a74dbdaeb48beae945876612a8a45436ac628f943595a`.
+
 ## Sequential wrapping DMA and DPC admission
 
 Test 390 was built from revision `ed5cc0f` with the pinned SDK.
