@@ -1,5 +1,82 @@
 # Console qualification
 
+## SP DMA progress and normal completion with an AI FIFO
+
+Test 1024 was integrated on top of `8b1294e` using the pinned libdragon
+SDK. The source archive build used the CRC1 identifier.
+ROM SHA-256 `d1bb19849ffec578e6be02b76519758f30e4548392eec046d62756abdd152b62`.
+
+The NTSC N64 with an Expansion Pak and EverDrive-64 X7 loaded the same
+ROM over volatile USB after 5.030 seconds off with four neutral
+controllers and 5.021 seconds off with none. The cold batch and
+targeted USB rerun contributed three pairs each per configuration.
+Rows 277–278 and 1020–1024 passed in both configurations.
+The four-controller batch completed 576 rows with 202 exact matches,
+140 timings in range, 231 observations and one expected breakpoint.
+The X7 format difference at 139 and early controller-fixture timing at
+539 were the four-controller exceptions. Only the X7 format difference
+remained in the no-controller batch. All three corrected optical packets
+matched USB.
+
+Both arms launched at VI halfline 192 with DPC drained. AI_LEN at
+launch was zero in the idle arms and `0x1f0` with
+the active FIFO. The FIFO remained busy and full at the fixed
+checkpoints. At MI.SI both SP status reads showed BUSY and the SP
+cursors matched progress inside the first descriptor. MI.SP came
+later with terminal status `0x301` and both payloads verified.
+Count brackets below include the polling interval. Payload progress
+is from the earlier source cursor in each bracket.
+[Test schedule](si.md#sp-dma-progress-and-normal-completion-with-an-ai-fifo)
+
+| Controllers | AI | MI.SI | MI.SP | MI.SP minus MI.SI | DMEM bytes at MI.SI |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Four | idle | 57,026–57,227 | 73,491–73,925 | +16,362 to +16,758 | 381,440–382,616 |
+| Four | FIFO | 57,012–57,124 | 73,709–73,824 | +16,618 to +16,812 | 380,320–380,928 |
+| None | idle | 48,013–48,134 | 73,783–74,190 | +25,649 to +26,131 | 304,256–305,200 |
+| None | FIFO | 47,975–48,119 | 73,973–74,069 | +25,877 to +26,090 | 303,232–304,000 |
+
+| Controllers | AI | Bytes at +16,384 | Bytes at +32,768 | Bytes at +45,056 |
+| --- | --- | ---: | ---: | ---: |
+| Four | idle | 35,904–36,160 | 175,152–176,048 | 280,160–280,544 |
+| Four | FIFO | 35,776 | 174,896–175,280 | 279,552–279,680 |
+| None | idle | 35,904–36,160 | 175,152–176,048 | 280,160–280,544 |
+| None | FIFO | 35,776 | 174,896–175,280 | 279,552–279,680 |
+
+Paired FIFO-minus-idle shifts use the midpoint of each Count
+bracket. The SP completion shifts include both signs.
+
+| Controllers | MI.SI Count | MI.SP Count | MI.SP−MI.SI Count | DMEM bytes at MI.SI |
+| --- | ---: | ---: | ---: | ---: |
+| Four | −155.5 to +38.5 | −154 to +262 | +1.5 to +277 | −2,168 to −512 |
+| None | −67 to +0.5 | −132 to +224 | −132.5 to +291 | −1,712 to −560 |
+
+The pinned Mupen64Plus v23 binary set ran the same ROM in the
+packet harness with four neutral controllers. Launch AI_LEN was zero
+with AI idle and `0x1f8` with the FIFO active. Both AI arms reached
+the expected final payload and addresses. MI.SP preceded MI.SI.
+The halted SP was already at the second descriptor's terminal cursor
+at every fixed checkpoint and MI.SI. The signed deviation columns
+subtract the corresponding four-controller hardware brackets.
+
+| AI | Mupen MI.SI | SI deviation | Mupen MI.SP | SP deviation | SP−SI deviation |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| idle | 57,435–57,523 | +208 to +497 | 2,967–3,136 | −70,958 to −70,355 | −71,297 to −70,700 |
+| FIFO | 57,413–57,485 | +289 to +473 | 2,991–3,044 | −70,833 to −70,665 | −71,304 to −70,987 |
+
+Mupen manifest SHA-256 `a92e1843a9af1ded5c3de3e2a88e9b77343243e8000b2d2f361a9c8559400881`.
+Guest packet SHA-256 `09b9bff1c163b14edbb7539e89c9478d04fa1d4091818a8a167e296b1b4076be`.
+Four-controller raw USB SHA-256 `83d2c7c0d991ecfd91e3a1d0bfdfaec79da2f4d83a17fa514af0101fb5400150`.
+No-controller raw USB SHA-256 `5cae6b5367b39661a07df834f7014cf7d903e9bd7747f25acf17fdeca4db1291`.
+
+The stock-game observer provides the drained-DP, in-flight SI versus
+normal SP ordering comparison that motivated the test. It leaves the
+exact command fetch sequence open. The synthetic buffers, Count
+schedule and acceptance ranges come from the Accu64 fixture.
+Observer receipt SHA-256 values
+
+- N64 `dc87da5d0200160d96420c6533d9beddcacbc3e3d29d007b3f30e312b48bcacd`
+- Mupen v23 `1d46b231ac97abfec56ff1d9643c72a4daf43e3ded3649ab9f3b295ba9eedaad`
+
 ## Reciprocal CPU and wrapping DMEM DMA bandwidth
 
 Tests 1021–1023 were integrated on top of `482ea2a` with the pinned
