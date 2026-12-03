@@ -485,6 +485,7 @@ int main(void)
     register_tests(accu_rdp_tests);
     register_tests(accu_ai_tests);
     register_tests(accu_si_tests);
+    register_tests(accu_pi_tests);
     for (unsigned i = 1; i < sizeof(batch_skip_ids) / sizeof(*batch_skip_ids); ++i)
         assertf(find_test(batch_skip_ids[i]) < row_count,
                 "Unknown ACCU64_SKIP_TESTS ID %u", batch_skip_ids[i]);

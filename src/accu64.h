@@ -46,6 +46,7 @@ extern const struct accu_test accu_rsp_tests[];
 extern const struct accu_test accu_rdp_tests[];
 extern const struct accu_test accu_ai_tests[];
 extern const struct accu_test accu_si_tests[];
+extern const struct accu_test accu_pi_tests[];
 
 
 extern const struct accu_test accu_cpu_tests[];
