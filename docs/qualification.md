@@ -1,5 +1,73 @@
 # Console qualification
 
+## SP DMA progress at SI completion with prior RDP work
+
+Test 1020 was integrated on top of `961dfb7` using the pinned
+libdragon SDK. The source archive build used the CRC1 identifier.
+ROM SHA-256 `2ca572bf3794ccca66eb118edc6adfff76a9ac7a1bfeffa2b3544cb73c538134`.
+
+The same ROM cold-booted on the NTSC N64 with the Expansion Pak and
+EverDrive-64 X7 after 5.024 seconds powered off
+with four neutral controllers and 5.026 seconds
+with no controllers. Both full batches and targeted reruns passed
+1020. The four-pad run completed 572 rows with 198
+exact matches, 140 timings in range, 231
+observations and the expected breakpoint. The existing X7 boot-format
+difference (139) and early controller-fixture timing (539) were its
+only exceptions. The no-pad run had all 141 timings in range.
+Each boot’s three corrected optical packets matched USB.
+
+Each arm has six measurements per controller fixture, three during
+the cold batch and three in its targeted rerun. Event brackets are
+relative to SP release and include MI polling traffic. The RSP startup
+loop gives the old list time to finish while the ordinary SI transaction
+is underway. Both arms saw active first-descriptor progress at MI.SI
+and a later BREAK at the terminal second-descriptor cursor. The raw
+running SP PC varied on hardware. The halted BREAK PC, DMEM payload,
+RDP payload and controller guards agreed.
+[Test schedule](si.md#sp-dma-progress-at-si-completion-with-prior-rdp-work)
+
+| Controllers | Prior list | SI trigger | MI.DP | MI.SI | SP BREAK | First SP payload bytes at MI.SI |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Four neutral pads | Drained | 1,027–1,098 | — | 57,041–57,160 | 74,762–75,062 | 382,744–383,384 |
+| Four neutral pads | Outstanding | 1,029–1,038 | 2,683–2,760 | 57,031–57,124 | 74,787–74,871 | 382,616–383,128 |
+| No pads | Drained | 1,027–1,098 | — | 48,014–48,116 | 75,043–75,345 | 305,456–305,968 |
+| No pads | Outstanding | 1,028–1,038 | 2,682–2,760 | 47,976–48,135 | 75,048–75,120 | 305,200–306,096 |
+
+| Controllers | Outstanding minus drained SI latency, Count | Outstanding minus drained first SP payload, bytes |
+| --- | ---: | ---: |
+| Four neutral pads | −55.5 to +44.5 | −768 to +384 |
+| No pads | −43.5 to +82.5 | −640 to +640 |
+
+Selected Mupen v23 ran the same synthetic ROM with four full-width
+neutral replies and passed the controller and payload controls.
+In the outstanding arm DPC was already at terminal CURRENT with
+STATUS `0x80` and MI.DP set at launch. It observed BREAK at
+2,980–3,256 Count and SI at 57,428–57,544 Count.
+Its SI snapshot had SP_STATUS `0x43` and SP_DRAM_ADDR
+`0x245fe0`, the terminal second-descriptor address.
+
+The separate game observer paired the exact diagnostic ROM
+`7c7521c3feb32afb22f064eebc0896159bf3b1cc0777aae9cbdfe5acb8b55e96`.
+On N64, old DP was delivered at +14,970 Count, SI at +154,546
+with the first SP transfer in progress at `0x316780` and PC
+`0x484`, and an
+unregistered SP BREAK at +255,655. The v23 replay began with
+DPC already drained and saw the second transfer's terminal address
+`0x5355a0` and PC `0x334` at its earlier SI callback (+129,225).
+Both endpoints
+were poll 3906 on all four controllers. The stock BREAK instruction
+and the sources of its device timing divergence remain open.
+Receipt SHA-256 values are
+`52b616a0008e904cbd3cf6c8b02db124b6996f9642e02e64f9c23dd402ed7e43`
+(N64) and `5c110d521dd3989e668604e18d753ecb07fe2716cc2806032e94f8673468a09a`
+(Mupen v23).
+
+The four-pad and no-pad USB wire captures have SHA-256
+`a1c47897c04c50c41788585a2e54323547701034d8ee9d6aa1ade42ac15807f6` and
+`34080652f9c04501b48eea0acfa1ec9e28fe582aca725285ff88fe8da3e555f9`.
+The v23 RAM export has SHA-256 `5d9ae04955cac637c7afb714ab1c96ce05cdc8e6b91c296a419b77276617760a`.
+
 ## Repeated dependent D-cache conflicts
 
 Tests 1010–1017 were integrated on top of `7cd2d39` with the
