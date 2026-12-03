@@ -1,5 +1,58 @@
 # Console qualification
 
+## RSP completion timing with DMEM FC0 scratch data
+
+Test 392 was built from revision `a2a8721` with the pinned SDK.
+ROM SHA-256
+`155374b80123861e7e0a8feb79b3502ef7dde80afe975126dc3d13c37a4800c9`.
+The NTSC N64 with Expansion Pak and EverDrive-64 X7 booted the
+volatile USB upload after 5.025 seconds powered off
+with four neutral controllers. The 591-row batch and targeted
+`RUN 392` passed. The batch recorded 217 exact matches, 141 timings in
+range, 231 observations and one expected breakpoint. ID 139 retained the
+known X7 boot difference. Both exact-ROM runs returned blank optical
+frames. The previous ROM, which produced the current README screenshots,
+also returned blank optical frames when replayed as a capture control.
+The README screenshots retain their earlier qualification.
+[Standalone schedule](rsp.md#scheduler-timing-with-scratch-data-at-dmem-fc0)
+
+Both arms started with FC0 set to 2 and rewrote it from a private input
+after release. The RSP ran the same program and verified checksum,
+DMA data, both terminal cursors and BREAK state for every sample. Each CPU
+Count bracket spans the last clear and first set raw MI.SP reads. All
+measurements use the timestamp before the SP release write. The emulator
+packets come from the cold batch. The N64 range covers two cold boots
+and the targeted USB rerun from each boot.
+
+| Machine | Retain 2 (Count) | Store `01600160` (Count) | Changed minus retained (Count) |
+| --- | ---: | ---: | ---: |
+| N64 | 30,729–30,776 | 30,729–30,749 | −47 to +20 |
+| ares v15 | 30,726–30,784 | 30,741–30,769 | −43 to +43 |
+| Mupen v23 | 36,000–36,028 | 11,001–11,008 | −25,027 to −24,992 |
+
+Ares differed from the N64 brackets by −50 to +55 Count in
+the retained arm and −8 to +40 Count in the changed arm.
+Sealed Mupen differed by +5,224 to +5,299 and −19,748 to −19,721
+Count respectively, with a timing failure bitmap of `0x18`.
+Both emulators completed the same work and passed the DMA, BREAK and
+ACK checks. The selected Mupen core rereads FC0 at each cooperative
+RSP slice and uses the data to choose the resume delay. The ares run
+used sealed machine objects with an extended host packet reader.
+
+Two earlier cold boots bracketed the signed contrast at −30 to +34
+and −29 to +32 Count. Those runs calibrated test 392. Their changed
+BSS layout moved the paced RDP buffers for ID 378. The qualified build
+places selected RSP trace and backup buffers after the timed buffers,
+restoring the original paced RDP addresses. It also programs the VI
+mode so the launch phase is available during an emulator's cold batch.
+
+USB wire SHA-256 `31902f9bf2e30ad1be75d5f55734107decfa253d57fc829be856cb20c9c10d4d`.
+USB text SHA-256 `659b0c0f78187d0d477e817b3794b44a918eb5ffa4f163d568d1486760e234fa`.
+Second boot USB wire SHA-256 `f6c983d95db9be31097d74fcc7ad8abab854bd982e46fa41e61b396cf05669dd`.
+Second boot USB text SHA-256 `c8a895bd6e956238e6bd5d5aaa23f626ec380c36b78910e7cd0708d62b40e51f`.
+ares RAM packet SHA-256 `9d0ce8e7db247fe1deae8c1bb00792a20abc44a8f1a3ffb98558417873cbffe3`.
+Mupen RAM packet SHA-256 `b4dad324a34f4b7d942eaec226a3eadea05abc625966d149e52a30dba85e47fc`.
+
 ## Serial DMA before the first wrapping DMEM descriptor
 
 Test 391 was built from revision `095fb8a` with the pinned SDK.
