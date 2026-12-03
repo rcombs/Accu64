@@ -235,9 +235,10 @@ game's earlier DMA or controller schedule. [Console qualification](qualification
 
 ## RSP-side MEM_ADDR during IMEM DMA
 
-IDs 282–284 have the CPU launch an incoming IMEM DMA while the RSP
-executes from an untouched IMEM region. Each arm first completes a
-small CPU-issued DMEM DMA to leave a distinct prior cursor. The IMEM
+IDs 282–284 have the CPU prime a separate DMEM DMA to leave a distinct
+completed cursor, then start the RSP in an untouched IMEM region. The
+RSP programs the new source and destination and launches the measured
+IMEM DMA with `MTC0 SP_RD_LEN` immediately before sampling. The IMEM
 destination begins at `0x13f0` and wraps within the bank. The short
 control copies 8 bytes. The long arms copy 3,712 bytes. The boundary
 arm starts eight bytes before a 2 KiB RDRAM boundary. The CPU waits
@@ -265,7 +266,7 @@ in every arm. [Raw report format](results.md#text)
 | 0 | Scalar-register save failed |
 | 1 | Prior DMEM DMA setup or readback failed |
 | 2 | Test DMA or RSP failed to drain or reach completion |
-| 3 | A BUSY read returned a value outside 0 or 1 |
+| 3 | An active BUSY read returned a value outside 0 or 1, or the pre-launch or drained BUSY read was set |
 | 4 | A qualifying bracket gave inconsistent source/local progress |
 | 5 | A CPU or RSP final cursor differed |
 | 6 | Drained RD_LEN, terminal PC or pending SP interrupt differed |
@@ -273,8 +274,8 @@ in every arm. [Raw report format](results.md#text)
 | 8 | A surrounding IMEM guard differed |
 | 9 | Running IMEM code differed |
 
-The standalone fixture launched the measured DMA from the RSP. Its N64
-boundary arm twice recorded both DRAM reads at `0x33b900` and MEM at
+The standalone fixture used the same RSP launch and bracket schedule. Its
+N64 boundary arm twice recorded both DRAM reads at `0x33b900` and MEM at
 `0x1cf8`, with BUSY set throughout. Its short and long arms were
 unobserved. Mupen v22 recorded zero busy brackets. ares v15 recorded
 23 in the boundary arm and zero qualifying brackets. Both matched
@@ -282,5 +283,6 @@ the final cursors. The standalone ROM SHA-256 was
 `3b4b2d06c81897fbb85402ccd16b30182d4fa4d47ccbae865296caaa63bffe8a`,
 and the N64 packet SHA-256 was
 `d791cbd704ec09b142d4017036ae54fbb77db858e25f4402883874fd4df75bbd`.
-Accu64 qualifies the CPU-launched schedule independently.
+Accu64 uses private source memory with the same offsets within the RDRAM
+pages and records the resulting absolute addresses.
 [Console qualification](qualification.md)
