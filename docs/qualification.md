@@ -1,12 +1,75 @@
 # Console qualification
 
-## DP FullSync and SP interrupt delivery
+## SI destination visibility
+
+Tests 545 and 546 were integrated on top of `5eec26e` using the
+[pinned libdragon SDK](../README.md).
+ROM SHA-256 `f21b3d7385a61df0edb3b62f0a5e627f04fdab87a71db62355101a4e216c08a7`.
+
+### N64
+
+An NTSC N64 with an Expansion Pak and EverDrive-64 X7 cold-booted the
+same ROM from volatile USB with the neutral four-pad fixture and
+with all controller ports disconnected by the fixture. The
+power-off intervals were 5.030 and 5.024 seconds.
+Both SI rows passed at boot and on targeted USB reruns in each
+configuration. The four-pad full batch completed 551 rows with
+195 exact matches, 122 timings in range, 231 observations,
+and the expected breakpoint. The documented X7 boot difference
+occurred at ID 139. The port 2 INFO fixture was early at ID 539.
+
+The uncached word was `0x8ba7dce1` on both sides of the trigger.
+The first changed word was `0x00ffffff` with no wire request,
+`0xff010401` with P1 present, and `0xff018401` with P1 absent.
+All three changes were observed at SI_STATUS `0x159` with MI.SI clear.
+The IRQ sample read SI_STATUS `0x1008` and MI.SI set. After ACK,
+the word held and both pending flags cleared. All values include the
+inherited sticky error bit. The cached first response word remained
+`0x313a434c` in both P1 transactions. Invalidation exposed the neutral
+response on the connected fixture. [Test schedule](si.md#si-read-destination-visibility)
+
+### Count brackets
+
+The brackets include the guest's sampling traffic and use the Count
+read immediately before the trigger as zero. The N64 ranges combine
+cold and targeted samples. The first changed word preceded MI.SI by
+the following bounded intervals in Count: no-wire 1,256–1,439, P1 present 1,281–1,400, P1 absent 1,284–1,428.
+
+The signed midpoint difference is Mupen minus the N64 range
+midpoint. The signed gap is the nearest-edge deviation for disjoint
+brackets, or zero for overlapping brackets.
+
+| Transaction | Event | N64 Count | Sealed v22 Count | Midpoint difference | Signed gap |
+| --- | --- | ---: | ---: | ---: | ---: |
+| no-wire | change | 29,644–29,820 | 29,681–29,696 | -43.5 | +0 |
+| no-wire | MI.SI | 31,023–31,160 | 29,684–29,699 | -1,400 | -1,324 |
+| P1 present | change | 41,925–42,113 | 42,356–42,371 | +344.5 | +243 |
+| P1 present | MI.SI | 43,269–43,450 | 42,359–42,374 | -993 | -895 |
+| P1 absent | change | 39,678–39,881 | — | — | — |
+| P1 absent | MI.SI | 41,026–41,246 | — | — | — |
+
+Sealed Mupen v22 used the same ROM and returned the same neutral P1
+response in this comparison. It also retained the immediate sentinel.
+Its first changed sample already had MI.SI set and SI idle in both
+arms. On the connected transaction its KSEG0 alias had changed by
+ACK. Its completed write cursor stayed at the starting address, while
+the N64 advanced it by 56 bytes.
+
+### USB and optical verification
+
+The four-pad cold report sent 46,978 bytes in 0.228 seconds.
+USB round trips for IDs 24, 524, 545, and 546 completed with both
+fixtures. Both raw USB reports passed verification. The four-pad
+run's three corrected 640×480 optical packets matched its USB
+reports. The no-controller capture produced blank video frames.
+
+### DP FullSync and SP interrupt delivery
 
 The three controls were integrated on top of `c3c4ace` using the
 [pinned libdragon SDK](../README.md).
 ROM SHA-256 `67cd829d3437600109536a37a8ce39011e02694f3aed51853f06482d67337ea9`.
 
-### N64
+#### N64
 
 An NTSC N64 with an Expansion Pak and EverDrive-64 X7 cold-booted the
 same ROM twice from volatile USB, after power-off intervals of
@@ -43,20 +106,20 @@ sampling and dispatch schedule.
 | 296 | 1,694–2,458 | 1,928–3,016 | 2,067–3,143 | 2,304–3,444 | 2,559–3,729 |
 | 297 | 1,744–2,458 | 1,981–2,985 | 8,443–8,803 | 8,621–9,024 | 8,780–9,204 |
 
-### Emulator comparison
+#### Emulator comparison
 
 Sealed Mupen v22 ran the same ROM. Its MI bits and callback order
 matched all three arms. DMA BUSY was clear at every staging and
 callback sample, so each row differed in its DMA status checks.
 
-### USB and optical verification
+#### USB and optical verification
 
 The first cold report sent 45,581 bytes in 0.217 seconds.
 USB round trips for IDs 24, 524, and 295–297 completed on both
 boots. All raw bracket and callback fields and the three corrected
 640×480 optical packets were checked against the USB reports.
 
-### Integrated memory and contention suite
+#### Integrated memory and contention suite
 
 The 546-row suite integrates the memory/combined-contention probes and fast
 mode on top of `0fba356`, including the newer CPU, RSP and controller timing
@@ -86,7 +149,7 @@ batches also encountered the existing PI 600 entry-state guard (skip reason
 1); the cold batches did not. All memory/contention witnesses and retained
 audio checks passed. No timing expectations were relaxed for this landing.
 
-#### Modes and phase controls
+##### Modes and phase controls
 
 USB `FAST` completed in **18.035 seconds** and `ALL` in **43.423 seconds**,
 including their reports. Fast mode omits only audio observations 412–415
@@ -105,7 +168,7 @@ marker. These are measured polling bounds, not electrical bus timestamps.
 range 700–798 is now 900–998 to preserve main's existing COP1/refill IDs;
 older transcripts retain their original IDs and ROM identities.
 
-#### Evidence and checks
+##### Evidence and checks
 
 [Reference rows](landing-reference.txt) preserve recovery, audio and all
 153 memory/contention rows from the full cold, runtime-fast and runtime-full
@@ -131,13 +194,13 @@ tests and the extracted-reference validation pass.
 
 ![Integrated fast-start summary](screenshots/console-fast-integrated.png)
 
-### Earlier SP interrupt and DMA qualification
+#### Earlier SP interrupt and DMA qualification
 
 The SP interrupt and DMA controls were integrated on top of
 `7b65c3d` and built with the [pinned libdragon SDK](../README.md).
 ROM SHA-256 `5c8f62e173b961a869f10ce7d4e14cf1d52e8ec4b3b5625eb766f6b4e3677ee9`.
 
-### N64
+#### N64
 
 An NTSC N64 with an Expansion Pak and EverDrive-64 X7 booted the ROM
 from volatile USB after a 5.023-second power-off interval.
@@ -173,14 +236,14 @@ diagnostics for this guest schedule. [Test schedule](rsp.md#sp-interrupts-during
 | 293 | 549–568 | 613–697 | 715–853 | 785–1,037 | 8,026–8,244 |
 | 294 | 549–568 | 612–697 | 711–867 | 771–1,047 | 8,023–8,209 |
 
-### Emulator comparison
+#### Emulator comparison
 
 Sealed Mupen v22 ran the same ROM. Both MI.SP assertions and both ACK
 clears matched in the two-assertion arms. The single-assertion control
 also matched its MI.SP sequence. DMA BUSY was clear at all ACK
 samples, setting failure bit 8 in each row.
 
-### USB and optical verification
+#### USB and optical verification
 
 The cold report sent 32,644 bytes in 0.159 seconds.
 Reruns of IDs 24, 524, and 292–294 returned complete batches. ID 24
@@ -188,13 +251,13 @@ measured 130 Count within its 129–130 range, and ID 524 recorded all four
 controllers. The three corrected 640×480 screenshots matched their
 corresponding USB reports.
 
-### Earlier qualification
+#### Earlier qualification
 
 Controller timing checks were integrated on top of `30b1481` and built
 with the [pinned libdragon SDK](../README.md).
 ROM SHA-256 `539706d2ea79629b342b770bcd0e03763fe915a40054be7047aa3d49328eab77`.
 
-#### N64
+##### N64
 
 An NTSC N64 with an Expansion Pak and EverDrive-64 X7 booted the ROM
 from volatile USB after a 5.023-second power-off interval.
@@ -217,7 +280,7 @@ references after moving warmup into the assembly probe. The combined
 ROM had exposed an instruction-cache conflict between the probe and
 the caller used between warmup and measurement.
 
-#### USB and optical verification
+##### USB and optical verification
 
 The cold four-port report sent 31,409 bytes in 0.158 seconds. USB reruns
 of IDs 24 and 524 returned complete batches. ID 24 measured 129 Count
@@ -225,13 +288,13 @@ within its 129–130 range, and ID 524 recorded all four controllers.
 All three corrected 640×480 screenshots decoded and matched their
 corresponding USB batches.
 
-#### Earlier D-cache qualification
+##### Earlier D-cache qualification
 
 The D-cache tag and eviction controls were integrated on top of
 `f6d687b` and built with the [pinned libdragon SDK](../README.md).
 ROM SHA-256 `668addfc1eb7fd77c457a0feb28a8b653cdcf8cda510c3e5450052d4f035a273`.
 
-##### N64
+###### N64
 
 An NTSC N64 with an Expansion Pak and EverDrive-64 X7 booted the ROM
 from volatile USB after a 5.022-second power-off interval. The controller
@@ -249,14 +312,14 @@ preserved `0x821b92f0`. The control omitted Hit Writeback D and
 eviction wrote `0x71946a1d` over the external word.
 [Test schedule and standalone packet](rsp.md#d-cache-hit-writeback-tag)
 
-##### Emulator comparison
+###### Emulator comparison
 
 Sealed Mupen v22 ran the same ROM. All three TagLo reads were zero.
 Both conflict arms read the external store through KSEG0 and left it
 in backing RAM after the replacement. The control therefore lacked
 the dirty eviction writeback observed on N64.
 
-##### USB and optical verification
+###### USB and optical verification
 
 The cold report sent 27,385 bytes in 0.144 seconds.
 Reruns of IDs 24, 524, and 289–291 returned complete batches. ID 24
@@ -264,13 +327,13 @@ measured 130 Count in its 129–130 range. ID 524 recorded all four
 controllers. The three corrected 640×480 screenshots were checked
 against the corresponding USB reports.
 
-#### Earlier qualification
+##### Earlier qualification
 
 The D-cache Hit Writeback tag control was integrated on top of
 `581acfe` and built with the [pinned libdragon SDK](../README.md).
 ROM SHA-256 `f8fed4fa1e23ef15d66f6a04d6575514c3ffa7317c386c2cd162911ab5435b22`.
 
-##### N64
+###### N64
 
 An NTSC N64 with an Expansion Pak and EverDrive-64 X7 booted the ROM
 from volatile USB after a 5.029-second power-off interval. The controller
@@ -286,7 +349,7 @@ Hit Writeback D and `0x71946a1d` afterward. The cached read returned
 `0x00010cc0` in both phases.
 [Test schedule and standalone packet](rsp.md#d-cache-hit-writeback-tag)
 
-##### Emulator comparison
+###### Emulator comparison
 
 Sealed Mupen v22 ran the same ROM. It read TagLo as zero in both
 phases and returned the new word in both backing reads and DMA
@@ -294,7 +357,7 @@ payloads before writeback. The provisional cache model in the
 standalone comparison reported the physical tag with clean-state
 bits after writeback.
 
-##### USB and optical verification
+###### USB and optical verification
 
 The cold report sent 26,827 bytes in 0.129 seconds. Reruns of IDs 24,
 524, and 289 returned complete batches. ID 24 measured
@@ -302,7 +365,7 @@ The cold report sent 26,827 bytes in 0.129 seconds. Reruns of IDs 24,
 controllers. The three corrected 640×480 screenshots were checked
 against the corresponding USB reports.
 
-##### Earlier qualification
+###### Earlier qualification
 
 The RSP-issued IMEM DMA alignment tests were integrated on top of
 `9143aa8` and built with the [pinned libdragon SDK](../README.md).
