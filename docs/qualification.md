@@ -1,70 +1,207 @@
 # Console qualification
 
-The ROM in this report was built with the [pinned libdragon SDK](../README.md)
-and has SHA-256
-`74a91d54dc7e373dc6e0248e54ad182819966c0164fd0a540237d64013e52d0c`.
-A fresh build reproduced the compressed ROM byte for byte. The tested
-source was based on `8a19441` and ran the full batch.
+The timing tests were integrated on top of `5a07edf` and built with the
+[pinned libdragon SDK](../README.md). The tested ROM SHA-256 was
+`533eb2e92952e599eb94b1914e3e965dca81a40108b92b973556001fd62159cf`.
 
 ## N64
 
-The ROM was uploaded over USB to the volatile memory of an EverDrive-64 X7
-on an NTSC N64 with an Expansion Pak. The console was powered off for 5.023
-seconds before boot, and the controller fixture supplied neutral input on
+An NTSC N64 with an Expansion Pak and EverDrive-64 X7 booted the ROM
+from volatile memory. The pictured cold boot used a 5.025-second
+power-off interval. The controller fixture supplied neutral input on
+ports 1 through 4. The pictured batch completed all 362 rows with
+177 exact matches, 108 timing results in range, 75 observations and
+the expected breakpoint. ID 139 recorded the known EverDrive
+`VI_CONTROL = 0x00013002` difference. The long SP DMA, COP1 and LW
+timing families passed on both cold boots.
+
+The first boot of the combined ROM skipped the existing adjacent DAC divider
+test (ID 417) when its entry guard saw AI still busy. The pictured holdout
+matched that test at cold boot and on its targeted USB rerun.
+
+## LW refill calibration and holdout
+
+Three independent cold boots used calibration ROM SHA-256
+`e73fd0139c2399cef89300cecdc16fdc15db8056770634a4acba5733078ad7b8`.
+The absolute bands cover both that ROM's boot medians and the full
+per-visit spread in the original physical packet. Contrast bands
+subtract the absolute endpoints in the same combinations as the
+measurements. Updating the bands left the calibration build's linked
+executable code byte-identical. An independent holdout passed before
+integration with current main. The pictured boot tested the integrated ROM.
+
+The table converts the reported half-Count values to Count. Absolute
+values and contrasts are independent twelve-repeat measurements.
+The final column gives the signed deviation from the band midpoint.
+
+| Row | Boot 1 | Boot 2 | Boot 3 | Band | Integrated boot | Deviation |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 781 LW isolated cold | 30 | 30 | 30 | 30 | 30 | 0 |
+| 782 LW isolated hot | 9 | 9 | 10 | 9 to 10 | 9.5 | 0 |
+| 783 LW ordered cold | 3,106.5 | 3,106 | 3,106.5 | 3,106 to 3,142 | 3,106 | −18 |
+| 784 LW ordered hot | 899 | 898 | 898.5 | 898 to 899 | 898 | −0.5 |
+| 785 LW interleaved cold | 3,490 | 3,488.5 | 3,489.5 | 3,486 to 3,515 | 3,487 | −13.5 |
+| 786 LW interleaved hot | 899 | 898 | 899 | 898 to 899 | 898.5 | 0 |
+| 787 LW dependent cold | 3,109.5 | 3,110 | 3,110 | 3,108 to 3,125 | 3,110 | −6.5 |
+| 788 LW dependent hot | 962 | 962 | 962 | 962 to 963 | 963 | +0.5 |
+| 789 LW isolated cold-hot | 21 | 21 | 21 | 20 to 21 | 20 | −0.5 |
+| 790 LW ordered cold-hot | 2,207.5 | 2,208.5 | 2,208.5 | 2,207 to 2,244 | 2,211.5 | −14 |
+| 791 LW interleaved cold-hot | 2,588 | 2,588 | 2,589.5 | 2,587 to 2,617 | 2,589.5 | −12.5 |
+| 792 LW dependent cold-hot | 2,145 | 2,145 | 2,146 | 2,145 to 2,163 | 2,148 | −6 |
+| 793 LW interleave effect | 383 | 379 | 381 | 343 to 410 | 377 | +0.5 |
+| 794 LW hot follower effect | 64 | 65 | 64.5 | 63 to 65 | 63 | −1 |
+| 795 LW cold-hot follower effect | −60.5 | −60.5 | −60.5 | −99 to −44 | −62.5 | +9 |
+
+Across calibration and holdout cold boots, the isolated excess was
+40–42 CPU clocks and the ordered excess was
+34.49–34.55 CPU clocks per line.
+The interleave effect was +377 to +383 Count.
+The hot follower cost was +63 to +65 Count, and its effect on cold
+excess was −62.5 to −60 Count.
+All five targeted LW reruns stayed in range.
+[Schedule and fixture identities](cpu.md#lw-refill-history-and-load-use-timing)
+
+## Same-ROM Mupen comparison
+
+The pinned Mupen v21 executable components ran the same integrated ROM.
+The isolated excess was 48 CPU clocks and the ordered excess
+was 47.01 CPU clocks per line. The interleave effect was
+−1 Count, −377.5 Count from the band midpoint. The hot
+follower cost was +63.5 Count and stayed in range. The effect on cold
+excess was zero, +71.5 Count from its band midpoint.
+
+## USB and optical verification
+
+The pictured cold boot sent 24,460 bytes of text in 0.120 seconds.
+USB reruns of IDs 24 and 524 returned complete batches. ID 24 measured
+129 Count, and ID 524 recorded all four controllers. The targeted
+LW timing reruns returned complete batches. The three corrected
+640×480 screenshots agreed with the USB reports for the cold-boot
+summary, first results page and batch 2 timing detail.
+
+## Earlier long SP DMA and COP1 qualification
+
+The long SP DMA ROM was built with the [pinned libdragon SDK](../README.md)
+from the Accu64 timing changes based on `3ec0294`. A clean rebuild
+reproduced the compressed ROM byte for byte. ROM SHA-256
+`49c3824f213611aadf81ef9007732caf58353d5fa3289b19601cd51f66e60cd6`.
+
+### N64
+
+The ROM was uploaded to volatile memory on an EverDrive-64 X7 connected
+to an NTSC N64 with an Expansion Pak. Two cold boots used an off interval
+of 5.030 seconds. The controller fixture supplied neutral input on
 ports 1 through 4.
 
-| Result | Count |
-| --- | --- |
-| Exact matches | 175 |
+| Cold-boot result | Count |
+| --- | ---: |
+| Exact matches | 177 |
 | Exact differences | 1 |
-| Timing in range | 12 |
+| Timing in range | 93 |
 | Observations recorded | 75 |
 | Observations missing | 0 |
 | Expected faults | 1 |
 | Other faults, skipped, or pending | 0 |
 
-All 264 tests completed. The only mismatch was the known EverDrive boot
-check (ID 139). The boot snapshot recorded `VI_CONTROL = 0x00013002`, which
-leaves 16-bit scanout enabled. The CPU breakpoint produced its expected
-exception and the recovery check matched. [Boot checks](boot.md)
+Both cold boots completed all 347 rows. The EverDrive boot check (ID 139)
+recorded the known `VI_CONTROL = 0x00013002` difference. The expected
+CPU breakpoint, recovery sentinel, controller checks, PI address check,
+short SP DMA and final stride controls all completed. The relocated
+SDC1 clean-conflict arm stayed within its recalibrated band.
+[Boot checks](boot.md) · [COP1 timing](cpu.md) · [RSP controls](rsp.md)
 
-The BSS was zero at ELF entry (ID 169). The SP DMA control read back its
-tagged in-range source (ID 275), and the above-8-MiB read returned two
-zero words (ID 276). Every PI cursor sample taken with DMA busy on both
-sides had a zero upper byte (ID 600), and the transfer endpoints matched.
-[SP DMA checks](rsp.md#dma-source-above-installed-ram) · [PI readback check](boot.md#check-pi-readback-used-by-compressed-loading)
+### Long RSP DMA
 
-The controller INFO batch detected all four ports, and the neutral READ
-checks passed. All five DAC period rows passed the follow-up phase sampling,
-and the adjacent-divider check (ID 417) matched. The 1519 through 1522
-long-buffer periods were 1463.989838, 1465.418808, 1465.418808 and
-1467.282303 Count per stereo frame. The replenished 1520 arm measured
-1465.418716 Count per frame. [Controller checks](si.md) · [Audio checks](ai.md)
+Both progress rows matched on two cold boots and three targeted USB
+reruns per bank after each boot. The table covers all eight independent
+launches per bank. The Count columns span the earliest opening to the
+latest closing timestamp. The data columns span the two DRAM cursor
+reads in each bracket after removing stride gaps.
 
-## Output
+| Checkpoint, Count | DMEM bracket, Count | DMEM payload bytes | IMEM bracket, Count | IMEM payload bytes |
+| ---: | ---: | ---: | ---: | ---: |
+| 1,024 | 1,090–1,194 | 8,704–9,216 | 1,063–1,181 | 8,448–9,344 |
+| 6,144 | 6,149–6,211 | 50,944–51,448 | 6,149–6,212 | 51,192–52,088 |
+| 14,336 | 14,341–14,406 | 120,832–121,344 | 14,341–14,403 | 120,832–121,728 |
+| 22,528 | 22,534–22,599 | 190,472–191,112 | 22,534–22,599 | 190,472–191,752 |
+| Drained | 31,049–31,162 | 262,144 | 30,930–31,194 | 262,144 |
 
-The initial USB report contained 17,948 bytes of text and took 0.085 seconds
-from the first bytes to the end marker. USB reruns of the CPU timing test
-(ID 24) and the controller batch timing observation (ID 524) each returned a
-complete 264-test report with the same outcome counts. ID 24 measured 130
-Count in its 129–130 range. ID 524 recorded all four controller ports.
+All active brackets recorded BUSY at both status reads. Across the five
+checkpoints the CPU's five register reads took 57–102 Count per bracket.
+The RSP's early DMEM load returned the guard `0xae814acd` with
+`SP_STATUS = 0x04` on both sides. Both banks reached the terminal DRAM
+cursor and returned the full tagged final row. A pilot probe that added a
+CPU payload read spanned +1,114 to +30,805 Count on its first DMEM sample
+because that read waited for the transfer to complete. The main results
+retain each actual Count and MMIO read in the USB report.
+[Test schedules and diagnostics](rsp.md#progressive-long-reads)
 
-The README shows the cold-boot summary and first results page, followed by
-the timing detail after the USB rerun of ID 24. The captures were corrected to
-640×480 square-pixel images using the optical grid. All three grids decoded
-and agreed with the corresponding USB report. The summary and first page are
-batch 1. The timing detail is batch 2.
+### Same-ROM Mupen comparison
 
-In a separate console run, a build with `ACCU64_SKIP_TESTS=276` showed
-74 observations recorded, one missing, and one skipped row. The USB report
-gave ID 276 skip reason `0x00010000`. Sending `RUN 276` recorded the zero
-result in the next report. The diagnostic ROM SHA-256 was
-`92d435d10c4bd061302fab055fe3cf161ab2b6c6cc022bbea71de3861ef24e54`.
+The exact COP1-cache Mupen movie bundle, manifest SHA-256
+`bd30bf0f629868a59061119a2a4086c32cb35e03a88a73c04cc690d7b56501a3`,
+ran the same Accu64 ROM. At +1,099 Count for DMEM and +1,055 Count for
+IMEM it already reported cleared BUSY and the terminal cursor. The early
+DMEM load returned the final tag `0x684d1fb7` with BUSY clear on both
+sides. The terminal payload and address checks passed. The complete
+failure bitmaps were `0x6c` for DMEM and `0x4c` for IMEM.
 
-## Emulator comparison
+### USB and optical verification
 
-ares v148 and Gopher64 v1.2.4 both completed the ROM with the SHA-256 above.
-Both matched IDs 169, 275 and 600 and observed zero words for ID 276.
-ares rejected the AI length samples in all five DAC period rows. Gopher64
-reported all five periods and failed the 1520/1521 equal-pair check in
-ID 417. [Audio checks](ai.md)
+The screenshot boot sent 23,523 bytes of text in 0.108 seconds from
+the first bytes to the end marker. USB reruns of IDs 24 and 524 returned
+complete batches. ID 24 measured 130 Count against its 129–130 range.
+ID 524 recorded all four controllers. The six progress reruns returned
+complete batches and updated the selected row's raw trace.
+
+The three corrected 640×480 captures show the cold-boot summary and
+first results page from batch 1, and the ID 24 timing detail from batch 2.
+All three optical grids agreed with the corresponding USB report.
+
+### Earlier COP1 qualification
+
+The following COP1 measurements and emulator comparisons used the
+345-row ROM with SHA-256
+`e83c9048369dc36c78025c9477bec8ca59f0e57b16107ae6707fef622a0bc4da`.
+
+All 81 new rows passed at cold boot and in the full USB rerun. Each timing
+row also verified its data controls. These cache spreads cover the cold
+batch and the runtime full batch. The table converts the raw half-Count
+fields to Count and preserves the sign of offsets from the midpoint.
+
+| Measurement | Observed Count | Offset from center, Count |
+| --- | ---: | ---: |
+| Hot loads and stores | 258 to 259 | −0.5 to +0.5 |
+| Invalid loads | 2,411 to 2,450.5 | −29.5 to +10 |
+| Clean-conflict loads | 2,440 to 2,443.5 | +10 to +13.5 |
+| Dirty-conflict loads | 4,549 to 4,555.5 | −2 to +4.5 |
+| Invalid stores | 2,725.5 to 2,734 | −2.5 to +6 |
+| Clean-conflict stores | 2,710 to 2,727.5 | −7 to +10.5 |
+| Dirty-conflict stores | 4,540 to 4,555.5 | −13.5 to +2 |
+| COP1 minus integer, hot | −0.5 to +0.5 | −0.5 to +0.5 |
+| COP1 minus integer, invalid | −15.5 to +15 | −15.5 to +15 |
+| COP1 minus integer, clean conflict | −7 to +2 | −7 to +2 |
+| COP1 minus integer, dirty conflict | −27 to +28.5 | −27 to +28.5 |
+
+The independent arithmetic arms took 2,048, 4,096, 28,672, and 28,672
+Count above NOP for ADD.S, MUL.S, DIV.S, and SQRT.S respectively. Each
+dependent chain added 960 Count. All eight contrasts had zero deviation.
+[CPU test schedules and physical references](cpu.md)
+
+The selected Mupen v21 build completed the same ROM. All COP1 data
+controls passed. It reported zero for all eight arithmetic contrasts and
+timed hot COP1 memory operations within the integer control bands. For
+the invalid LW and LWC1 arms it measured 3,267 and 258 Count, respectively.
+The LWC1-minus-LW dirty-conflict contrast was −4,278 Count. Those results
+reproduce the missing COP1 cache timing and the inflated absolute integer
+refill timing seen on the standalone guest.
+
+The selected ares v14 packet runner timed out during the DAC checks in
+the full ROM. A diagnostic ROM built with
+`ACCU64_SKIP_TESTS='412 413 414 415 416 417'` completed with SHA-256
+`afe0545b33d6d9f976b7b630cc360fc80354164c6e9d3b7177dbffc39b87378f`.
+On that ROM all COP1 data controls passed. The four hot COP1-minus-integer
+contrasts were +64 to +64.5 Count, and clean-conflict LW and LWC1 measured
+3,267 and 3,266.5 Count. All four independent arithmetic costs agreed
+with the N64 ranges. Each dependency contrast was zero, a signed
+deviation of −960 Count.
