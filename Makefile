@@ -16,6 +16,12 @@ N64_ROM_CONTROLLER1 := n64
 N64_TOOLFLAGS += --size 2M
 
 ACCU64_SKIP_TESTS ?=
+ACCU64_FAST ?= 0
+ifneq ($(ACCU64_FAST),0)
+ifneq ($(ACCU64_FAST),1)
+$(error ACCU64_FAST must be 0 or 1)
+endif
+endif
 batch_skip_ids := $(foreach id,$(ACCU64_SKIP_TESTS),$(id),)
 shell_quote = '$(subst ','"'"',$(1))'
 
@@ -30,11 +36,18 @@ accu64.z64: LDFLAGS += -e accu64_boot_entry
 build/accu64.elf: $(objects)
 
 build/main.o: build/batch_config.inc
+build/main.o: build/mode_config.inc
 build/main.o: CFLAGS += -Ibuild
 
 build/batch_config.inc: force-batch-config
 	@mkdir -p $(@D)
 	@printf '%s\n' $(call shell_quote,$(batch_skip_ids)) > $@.tmp
+	@cmp -s $@.tmp $@ || mv $@.tmp $@
+	@rm -f $@.tmp
+
+build/mode_config.inc: force-batch-config
+	@mkdir -p $(@D)
+	@printf '%s\n' '#define ACCU64_START_FAST $(ACCU64_FAST)' > $@.tmp
 	@cmp -s $@.tmp $@ || mv $@.tmp $@
 	@rm -f $@.tmp
 
