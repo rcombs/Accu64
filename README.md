@@ -32,10 +32,14 @@ See the [console qualification](docs/qualification.md) for the tested configurat
 
 ![Timing detail for a USB-selected test on an N64](docs/screenshots/console-timing.png)
 
-The captures use square pixels. The optical grid remains readable after
-correcting the capture card's horizontal scaling. The summary shows the
-ordinary EverDrive VI-format difference, the replay board’s fast port 2
-INFO timing, and all observations recorded.
+![Photo-mode summary on an N64](docs/screenshots/console-photo-summary.png)
+
+![Photo-mode results on an N64](docs/screenshots/console-photo-results.png)
+
+The captures use square pixels after correcting the capture card's scaling.
+Both the ordinary binary grids and the photo-mode Data Matrix codes decode
+and match the USB reports. The summary includes the ordinary EverDrive
+VI-format difference and the replay board’s fast port 2 INFO timing.
 [Console qualification](docs/qualification.md)
 
 ## Build and run
@@ -69,6 +73,12 @@ a row, left/right change pages, A runs the
 selected row, Z opens its details, B resumes auto-paging, and Start runs the
 suite again. Startup results are frozen snapshots and remain tied to the actual
 boot on reruns.
+
+Press **C-right** to toggle photo mode on either the summary or results screen.
+It keeps the header and replaces the text and binary strip with a large Data
+Matrix code for the current page. Toggling pauses automatic paging so the code
+stays still for a photograph. Left/right select result pages; B resumes paging.
+Press C-right again to return to the human-readable view.
 
 Libdragon sends the same text over any detected ISViewer-compatible debug
 output and supported cartridge USB transport. The report is sent in buffered
@@ -130,6 +140,20 @@ a grid within a cropped or scaled capture.
 python3 tools/decode.py screenshot.png
 python3 tools/decode.py report.bin --ram-block
 ```
+
+For photographs, switch to photo mode and keep the entire Data Matrix code,
+including its white border, in the frame. Install the photo decoder dependencies
+and pass `--datamatrix`; the decoder locates the code without grid coordinates.
+
+```sh
+python3 -m pip install -r tools/requirements-decode.txt
+python3 tools/decode.py photograph.jpg --datamatrix
+```
+
+Photo mode carries the same ten-result pages, generation numbers and CRCs as
+the other transports, with Data Matrix error correction added. The summary
+code carries summary counts. Keep the display in focus and avoid glare or
+capturing a page transition.
 
 Take one screenshot per page of the same batch generation. A debugger can
 read the RDRAM export from ELF symbol `accu_export` once its first word equals

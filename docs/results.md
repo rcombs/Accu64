@@ -63,6 +63,37 @@ faults, and pending. A four-byte CRC-32 follows the last count. The total equals
 the sum of the counts. The summary is an optical page. The detailed export in
 RDRAM keeps the same page layout.
 
+## Photograph mode
+
+C-right toggles between the ordinary view and a header plus a Data Matrix
+ECC200 symbol. Toggling pauses page rotation; left/right select result pages
+and B resumes rotation. The summary has its own symbol while it is displayed.
+
+The symbol is a standard square 48×48 Data Matrix with four 22×22 data
+regions, 174 data codewords and 68 Reed-Solomon correction codewords. Base256
+encodes the existing packet bytes through the CRC, omitting the padding to
+200 bytes. A full detail packet occupies 168 bytes and a summary 33 bytes.
+The RDRAM export and ordinary binary grid retain their existing layout.
+
+Each module occupies 4×4 framebuffer pixels. The 192×192 symbol begins at
+(64, 32); an eight-pixel white quiet zone surrounds it, making the complete
+area (56, 24) through (263, 231). Only the existing header remains outside
+this area. A square symbol uses the available height to keep the modules
+larger than a narrow rectangular symbol carrying the same page.
+
+`python3 tools/decode.py photograph.jpg --datamatrix` uses Pillow and
+ZXing-C++ (see `tools/requirements-decode.txt`). It applies EXIF orientation,
+locates the symbol, recovers its binary bytes and validates the original
+Accu64 packet and CRC. Summary packets are padded back to 200 bytes before
+passing to the existing summary reader. Photograph decoding does not require
+manually specified grid position, scale, or perspective correction.
+
+Host optical tests check the C encoder against ZXing-C++, including arbitrary
+binary payloads, rotation, synthetic perspective, blur and localized damage.
+The [console qualification](qualification.md#data-matrix-photo-mode) also
+checks real N64 capture frames against the USB transcript. Camera photographs
+of physical displays have not yet been qualified.
+
 ## Text
 
 A batch begins with `ACCU64/1 BEGIN <generation> <count>` and ends with
