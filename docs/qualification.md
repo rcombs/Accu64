@@ -1,5 +1,62 @@
 # Console qualification
 
+## Graphics RSP yield and RDP drain
+
+Test 381 was built from source revision `3440bc5` with the pinned libdragon
+SDK. ROM SHA-256 `0d8449be1596f4a164ac90cfcfca6d4fd0088056314d0f37df4c398ad64f724e`.
+The NTSC N64 with Expansion Pak and EverDrive-64 X7 cold-booted over
+volatile USB after 5.030 seconds powered off with four neutral controllers.
+The 580-row batch had 206 exact matches, 141 timings in range,
+231 observations and one expected breakpoint. The known X7 format
+difference at 139 was the only exception. Test 381 matched in the cold
+batch and targeted `RUN 381`. The three corrected screenshots were
+visually checked and their optical packets matched USB generations
+1, 1 and 2.
+
+The table includes three repeats per arm in the cold batch and three in
+the targeted rerun. Absolute brackets use CP0 Count since launch. The
+last two columns subtract the two events' brackets within each trial.
+[Schedule and acceptance windows](rdp.md#graphics-rsp-yield-and-rdp-drain)
+
+| Yields | Accepted END | Terminal CURRENT | Raw final SP | Raw DP | Raw DP minus final SP | DP ACK minus final SP ACK |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 0 | 18,524–18,852 | 18,543–19,040 | 18,566–19,011 | 287,021–287,283 | +268,051 to +268,581 | +268,065 to +268,283 |
+| 1 | 22,226–22,384 | 22,245–22,681 | 22,219–22,700 | 290,683–290,806 | +267,996 to +268,509 | +268,029 to +268,144 |
+| 2 | 25,762–25,900 | 25,781–26,227 | 25,762–26,245 | 294,223–294,318 | +268,046 to +268,494 | +268,055 to +268,118 |
+
+At END acceptance, CURRENT ranged from 72 bytes short to already
+terminal. At raw DP it was terminal and DPC_STATUS was `0x080`.
+Launch AI_LEN was `0x1f0` throughout. It was `0x1a8`–`0x1c0`
+at final SP and `0x0d0`–`0x0e0` at DP. Graphics yielded with
+SP_STATUS masked to `0x3c3` and resumed at `0x55c`. Audio completed
+with `0x043` and final graphics completed with `0x243`. Each ACK cleared
+its own pending bit. Release to a graphics yield was 6,112–6,241 Count.
+Audio release to MI.SP was 3,038–3,131 Count. An independent cold boot
+before rebasing the same fixture onto the PI changes measured a raw
+drain tail of +267,945 to +268,580 Count across its batch and rerun.
+
+On the exact landing ROM, pinned Mupen v23 delivered the requested
+yield/resume sequences. It completed the graphics releases early and
+failed the raw drain range in all three arms. Raw DP minus final SP
+was −330 to +330 Count with no yield, −2 to +704 with one yield, and
+−3 to +657 with two yields. Its corresponding signed ACK brackets
+were −237 to −86, +375 to +406 and +352 to +383. The ares v15
+attempt on the pre-rebase ROM reached the later AI DAC measurement
+without yielding a verified test-381 packet.
+
+The Castle Grounds receipts motivated the yield controls and separate
+drain measurement. They record kernel service after acknowledgement.
+The fixture uses guest-issued SIG0 requests, its own audio companion,
+and a private eight-draw list. It uses polling to service MI. The
+acceptance windows use standalone hardware timings.
+
+Landing USB wire SHA-256
+`34863a7f23910cb22bb1710275eacfc5e561377c8bf52ad98b900debe091cbe5`.
+USB text SHA-256
+`600ca76f56240178afee510a39e2561ebf3fa3731cae04a8c9659652caf1c7c9`.
+Mupen RAM packet SHA-256
+`e51574df07f8ef481b47e14cda99d8562d6ec0eb65b3b8d7ecd5c8e8dce9b7e0`.
+
 ## PI entry drain and INFO timing bounds
 
 ### Landing integration on current main
