@@ -451,6 +451,36 @@ CPU masks. The N64 journal SHA-256 was
 `7d77d85ad60ea720e97e46ac3baa4bae0dd99d9df088ce85e7ee7ad533f9aec1`.
 [Console qualification](qualification.md)
 
+### Rolling-DMA replay follow-up
+
+An experimental Mupen v23 worker reproduced the N64 journal's two
+normal kernel SP deliveries and two game SP handlers, with zero BREAK
+and DP deliveries in the recorded window. Both kernel deliveries
+referenced the same active audio task. In both runs the first game
+handler cleared that task and the second faulted at PC `0x80246820`
+on a read of address `0x48`. Both interrupt vectors remained stock
+and all four controller ports stopped at zero-based poll 3905.
+
+The worker admitted the traced eight-byte incoming DMEM read behind
+an active incoming IMEM transfer. The replay still differed in
+progress and timing.
+
+| Observation | Experimental minus N64 |
+| --- | ---: |
+| First SI callback | −11,441 Count |
+| Initial DMEM row at first SI | −30 rows (115 vs 145) |
+| First normal kernel SP delivery | +4,509 Count |
+| Second normal kernel SP delivery | +2,473 Count |
+
+Post-ACK SP_STATUS was `0x124c` then `0x13ed` on N64 and `0x164c`
+then `0x164f` in the worker. The game replay supplies context for the
+synthetic tests. IDs 292–297 exercise explicit assertions across CPU ACK
+and dispatch. IDs 277–278 measure progression of a single descriptor.
+The overlapping IMEM-to-DMEM FIFO admission remains a separate case.
+The synthetic timings use their own console captures. Paired journal
+comparison SHA-256
+`cd1131feed4ecbcd0d49d75cc4d949b8f582b2cc4d19528919bfc68a64265dad`.
+
 ## CPU timing with a resident RSP or SP DMA
 
 IDs 298–299 run 1,024 iterations of a VR4300 loop with hot
