@@ -1,5 +1,53 @@
 # Console qualification
 
+## Signed START-to-NOP timing for sequential wrapping DMA
+
+Test 395 was built from revision `81f80ee` with the pinned SDK.
+ROM SHA-256
+`54b5e1682351c8429ad61479a103f2934c34643f6ee34c1df592374c2bae9bb7`.
+The NTSC N64 with Expansion Pak and EverDrive-64 X7 ran the ROM
+from volatile USB with four neutral controllers. Both cold boots
+completed 594 rows with 219 exact matches, 142 timings in range,
+231 observations and one expected breakpoint. The known X7 boot
+difference at 139 was the sole exception. Both `RUN 390` and
+`RUN 395` passed. The second boot provided all three refreshed optical packets, which matched USB generations 1, 1 and 2.
+[Standalone schedule](rdp.md#sequential-wrapping-dmem-and-imem-reads-before-dpc-admission)
+
+The ID 395 batch result is the median of the three signed midpoints
+from ID 390's immediate, zero-spacing START and NOP brackets. The
+raw USB trace reproduced that value on each boot. `RUN 395`
+measured a new cohort and preserved the preceding ID 390 trace.
+The two batches and two standalone timing reruns returned
+123,696, 122,924, 123,798, 128,066 Count, all inside the
+120,000–132,000 Count window. The spaced N64 brackets were
+122,558–128,520 Count.
+
+| Machine | ID 395 batch result | Immediate START to NOP | Drained START to NOP | First DMEM drain from launch |
+| --- | ---: | ---: | ---: | ---: |
+| N64 | 123,696 | 122,588–128,444 | 146–396 | 122,764–128,604 |
+| Sealed ares v15 | 306 | 146–630 | 149–281 | 180,257–180,356 |
+| Opt-in ares first-fetch hold | 122,780 | 122,606–123,008 | 149–281 | 180,257–180,356 |
+| Sealed Mupen v23 | 998 | 949–1,031 | 941–1,033 | 0–248 |
+
+All entries use CP0 Count. The N64 bracket ranges cover both cold
+USB batches and their targeted ID 390 reruns. The selected ares build
+and the opt-in first-fetch hold both pass ID 390. ID 395 now shows
+the selected build outside its lower limit by 119,694 Count and
+the opt-in inside the window. The drained bracket and the separate
+first-DMEM bracket coincide in the two ares captures. The opt-in
+comparison uses the same ROM, the existing experiment with a
+separately linked RDP object, and the extended host packet reader.
+The selected Mupen capture retains its ID 390 structural difference
+and supplies an independently observed START-to-NOP interval.
+
+Initial USB wire SHA-256 `fe444a11b0dbe629c71ec3a8b097119d4147f02f1c4173e7fb3c3e7d9a0889ef`.
+Initial USB text SHA-256 `4e65e2662d3d271e9f43c05a401fb25984cf64b86d978e2fc75458688c1e17fa`.
+Second USB wire SHA-256 `bb09f52f2ef104864e04440810f95adf65ee8ae6a33d3da9c04182ff820cf43a`.
+Second USB text SHA-256 `6bba06a5ec8546dc0fd09d5604e4cf2487268d4aa7cf6ef8974df7573570ab91`.
+ares RAM packet SHA-256 `2984b26fde2202e082e16d2291a379bef51f58b0916f40e0e712385053d9725b`.
+Opt-in ares RAM packet SHA-256 `167eec60b2ac8ad6682d8d4896f4f383997264b012f50551bfec1900c277dd9b`.
+Mupen RAM packet SHA-256 `0f8d05ad1f0d3c2efca0510042c2983251c9ac4a25afe2bbfe2b655f74e1a9b3`.
+
 ## Active IMEM fetch and the DPC offer before successor admission
 
 Test 394 was built from revision `0ff19f9` with the pinned SDK.
