@@ -142,7 +142,12 @@
     .global \name
     .ent \name
 \name:
-    lw      $t0,0($a0)          /* initial value shared by all destinations */
+    /* Warm the timed path before returning to any C code that could map
+     * to the same I-cache indices. Reload the original operands on both passes. */
+    move    $a3,$a2
+    li      $t8,1
+    li      $a2,2
+0:  lw      $t0,0($a0)          /* initial value shared by all destinations */
     lw      $t1,4($a0)          /* first repeating RHS */
     lw      $t2,8($a0)          /* second repeating RHS */
     ctc1    $zero,$31           /* round-nearest, trap enables clear */
@@ -191,6 +196,11 @@
     nop
     nop
     subu    $v0,$v0,$v1
+    beqz    $t8,3f
+     move   $t8,$zero
+    b       0b
+     move   $a2,$a3
+3:
     cfc1    $v1,$31
     sw      $t0,4($a1)
     sw      $t1,8($a1)

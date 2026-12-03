@@ -227,7 +227,6 @@ static bool sample_issue(struct accu_result *r, enum issue_arm arm, uint32_t *co
 {
     const struct issue_case *test = &issue_cases[arm];
     uint32_t readback[9];
-    test->measure(test->operands, readback, 2); /* Warm the exact Count window. */
     *count = test->measure(test->operands, readback, 128);
     if (!check_word(r, readback[0] & ~0x1004u, 0) || /* Allow inexact flag and cause. */
         !check_word(r, readback[1], test->first))
