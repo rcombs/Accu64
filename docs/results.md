@@ -336,6 +336,24 @@ then decimal brackets for accepted DPC_END, terminal DPC_CURRENT and
 raw MI.DP, followed by the CPU SP and DP acknowledgement Counts.
 All Counts are relative to launch.
 
+ID 384 emits `SPCENSUS` with decimal ID, repeat, context (0 idle,
+1 concurrent graphics, 2 concurrent graphics with an output wait),
+sampling mode (0 MI only, 1 cached loads,
+2 MI mask, 3 bracketed SP), and launch VI halfline. A hexadecimal
+failure bitmap is followed by decimal slot count, maximum start
+lateness, minimum and maximum sample cost, running samples,
+PC changes within a sample and SP DMA samples. Bit 6 of the bitmap
+flags an individual out-of-band SP sampling pair. The last field
+is hexadecimal raw MI at the end of the sample window.
+
+`SPCENSUSEDGE` gives the same ID, repeat, context and mode, then
+decimal Count brackets for SP release, raw SP and raw DP, followed
+by SP and DP acknowledgement Counts. Counts are relative to the
+start of the trial. Zero event fields denote an unobserved event.
+`SPCENSUSDELTA` gives ID, repeat, context and baseline mode (0 MI
+only, 2 MI mask), then signed Count brackets for SP sampling
+minus baseline at raw SP and raw DP.
+
 ID 1020 emits `OVERLAP` with decimal ID and connected-controller
 bitmask, then hexadecimal SP first source/end, second source/end,
 launch PC and terminal BREAK PC. Each `OVERLAPROW` starts with

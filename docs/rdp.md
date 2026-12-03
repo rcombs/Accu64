@@ -285,3 +285,34 @@ raw MI.SP and MI.DP and their CPU acknowledgements. Signed differences
 can be computed from the corresponding bracket endpoints.
 
 [Raw report format](results.md#text)
+
+## CPU SP register sampling during graphics work
+
+ID 384 starts a private graphics RSP program at VI halfline 192 with
+blank horizontal scanout and idle AI. The RSP offers the first part of
+the list, runs 30,000 scalar loop iterations, offers the remaining
+commands, and runs another 30,000 iterations before BREAK. The list
+ends with FullSync. One arm breaks immediately and a second waits
+for terminal CURRENT and clear DPC busy flags before breaking. The
+same CPU schedule also runs with SP halted and DPC at an empty range.
+
+Each arm polls MI on the same 576 Count targets, with deterministic
+240–303 Count spacings. The three extra instruction slots use
+register copies in the MI-only arm, cache-resident loads in the CPU
+load control, MI mask reads in the RCP MMIO control, or
+SP_PC/SP_STATUS/SP_PC reads in the sampled arm. Slot lateness and
+sample cost are recorded so the timing comparison has a CPU pacing
+control. The SP sampler counts running samples, PC changes within
+a bracket, and SP DMA status. The graphics program issues no SP DMA.
+
+The guest observes raw SP and DP separately and records ACKs.
+An assertion seen during the fixed sampling window remains pending
+until that window ends. The final cursors and framebuffer corners
+verify the completed list. The maximum permitted slot start lateness
+is 64 Count. Signed differences use the release bracket and each
+event's own bracket. In the immediate-BREAK context, SP-register
+sampling versus MI-mask sampling must stay within ±256 Count at
+SP and add +128–1,024 Count at DP in at least two of three repeats.
+The report flags and retains every individual out-of-band pair.
+
+[Raw report format](results.md#text)
