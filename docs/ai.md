@@ -48,10 +48,14 @@ back the entire used area and an extra guard against an address carry.
 
 These arms measure the active stream in an approximately 30-million
 CP0 Count window. Each endpoint requires matching BUSY and FULL around
-AI_LEN. Consumed bytes equal bytes submitted minus remaining bytes
-and one queued buffer when FULL is set. Divide by four for stereo
-frames. The observed word is unsigned Q16 Count per stereo frame.
-Divide it by 65,536 to read the period.
+AI_LEN. After the ending timestamp, the test polls through 32 more bytes
+of progress, bounded by one millisecond and a poll limit. Every stable
+read must report a nonzero, eight-byte-aligned length within the active
+descriptor. This covers several stereo-frame phases while using the
+original endpoints to compute the period. Consumed bytes equal bytes
+submitted minus remaining bytes and one queued buffer when FULL is set.
+Divide by four for stereo frames. The observed word is unsigned Q16 Count
+per stereo frame. Divide it by 65,536 to read the period.
 
 | ID | DACRATE | Descriptor | Earlier physical reference, Count/frame |
 | --- | --- | --- | --- |
@@ -84,9 +88,10 @@ frames. The window is long enough to distinguish a one-tick divider
 change from that quantization.
 
 For IDs 412–416, failed-check bits 0–3 mean invalid starting sample,
-FIFO underrun, invalid ending sample or no progress, and out-of-range
-Q16 period, respectively. When bit 1 is set, bits 31:16 count observed
-underruns, saturated at 65,535. For ID 417, bits 0–3 mark the four divider
-arms in register order, bit 4 marks the equal-pair check and bits 5–6
-mark the lower and upper step controls. The expected failure word is
-zero. Cleanup drains the last silent descriptor before releasing the AI.
+FIFO underrun, invalid ending or follow-up sample or insufficient progress,
+and out-of-range Q16 period, respectively. When bit 1 is set, bits 31:16
+count observed underruns, saturated at 65,535. For ID 417, bits 0–3 mark
+the four divider arms in register order, bit 4 marks the equal-pair check
+and bits 5–6 mark the lower and upper step controls. The expected failure
+word is zero. Cleanup drains the last silent descriptor before releasing
+the AI.

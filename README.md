@@ -71,6 +71,27 @@ send UNFLoader text commands `LIST`, `REPORT`, `ALL`, `SHOW <id>` or
 `RUN <id>`. ISViewer logging itself is an output channel. The screen and RAM
 export also work with the debug transport absent.
 
+### Exclude tests from full batches
+
+Pass a space-separated list of test IDs as `ACCU64_SKIP_TESTS` when building.
+The startup batch, Start, and the USB `ALL` command record those rows as
+`SKIPPED` with reason `0x00010000`. The rows still appear in the breakdown.
+Selecting a row and pressing A or sending `RUN <id>` executes that test
+explicitly. Leave `ACCU64_SKIP_TESTS` empty for the full suite.
+
+On MAME 0.289, the ROM reaches the summary with uncompressed loading and
+the RSP exclusions below. With the same exclusions, compressed loading
+still fails during boot before any tests run. Running one of the excluded
+rows explicitly can still abort MAME. [PI readback diagnosis](docs/boot.md#check-pi-readback-used-by-compressed-loading)
+
+```sh
+gmake -j N64_INST=/path/to/libdragon-sdk N64_ROM_ELFCOMPRESS=0 \
+  ACCU64_SKIP_TESTS='210 211 213 215 216 217 219 220 221 222 223 224 225 226 227 228 229 231'
+```
+
+If you change only `N64_ROM_ELFCOMPRESS`, remove the generated ROM or run
+`gmake clean` before rebuilding so libdragon repacks the ROM.
+
 ## Read results
 
 - **Exact** compares the actual word with an expected word and reports a

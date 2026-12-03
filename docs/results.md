@@ -37,6 +37,9 @@ integers. The other kinds use unsigned words.
 | 6 Fault | CP0 Cause | EPC | BadVAddr |
 | 7 Expected fault | CP0 Cause | EPC | BadVAddr |
 
+A skipped row with reason `0x00010000` was excluded from the full batch by
+`ACCU64_SKIP_TESTS`. An explicit single-row run can replace that result.
+
 The optical region starts at (10, 178) in the 320×240 framebuffer. It consists
 of 100×16 cells of 3×3 pixels. Read left to right from the top row, most
 significant bit first. A light cell encodes 1. Use the checksum to reject

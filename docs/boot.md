@@ -4,7 +4,7 @@ Accu64 captures the application's ELF entry, then captures the beginning of `mai
 
 ## Read the boot rows
 
-The first instruction of the ELF observer reads CP0 Count. The observer uses the reserved kernel scratch registers, saves its words to the uncached alias of its own initialized data, and tail-jumps to libdragon's `_start` without a stack frame. `_start` imports the loader flags from SP DMEM and calls the constructors. The second observer runs at the beginning of `main`, before Accu64 initializes its USB or display paths. [Pinned ELF loader](https://github.com/n64brew/libdragon/blob/e356bf3f56f7afbf7e5246329562f145965cfdfc/boot/loader.c) · [Pinned runtime entry](https://github.com/n64brew/libdragon/blob/e356bf3f56f7afbf7e5246329562f145965cfdfc/src/entrypoint.S)
+The first instruction of the ELF observer reads CP0 Count. The observer uses the reserved kernel scratch registers and saves its words to the uncached alias of its own initialized data. After the Count bracket and register snapshot, it reads the entire linker-defined BSS through its uncached alias and records the bitwise OR of the original words. If any word was nonzero, it clears that range before tail-jumping to libdragon's `_start` without a stack frame. `_start` imports the loader flags from SP DMEM and calls the constructors. The second observer runs at the beginning of `main`, before Accu64 initializes its USB or display paths. Its Count includes the BSS scan and any repair. [Pinned ELF loader](https://github.com/n64brew/libdragon/blob/e356bf3f56f7afbf7e5246329562f145965cfdfc/boot/loader.c) · [Pinned runtime entry](https://github.com/n64brew/libdragon/blob/e356bf3f56f7afbf7e5246329562f145965cfdfc/src/entrypoint.S)
 
 | IDs | What the result measures |
 | --- | --- |
@@ -15,6 +15,7 @@ The first instruction of the ELF observer reads CP0 Count. The observer uses the
 | 151–162 | Main Count bounds, selected CP0 and device registers, and libdragon's memory size, TV type and reset type |
 | 163–165 | Initialized data cookie, zero-filled BSS sample and constructor cookie |
 | 166–168 | Equality of the runtime memory size, TV type and reset type with the loader flags read at ELF entry |
+| 169 | Bitwise OR of every BSS word at ELF entry, before repair. The expectation is zero |
 
 Markers, initialization checks, and handoff checks have exact expectations. The other words are raw observations, including the device registers and both Count brackets. Compute elapsed Count with unsigned 32-bit subtraction. The device reads occur in sequence, so Count, VI_CURRENT, pending interrupts and DMA status can advance within a snapshot. [Field order and addresses](../src/boot_fields.inc) · [Result formats](results.md)
 
@@ -59,3 +60,19 @@ gmake -C "$scratch/probe/app" N64_INST="$N64_INST" \
 Use the same built diagnostic ROM for comparisons across launch paths. Its build verifies the upstream signed trampoline byte for byte. For an emulator with an ELF-entry breakpoint, the decoder also accepts the first 64 bytes of SP DMEM or a 48-byte dump starting at offset `0x10`. Run `python3 -B tools/prepare_boot_probe.py decode RAW_PACKET` on the dump. [Probe builder and decoder](../tools/prepare_boot_probe.py)
 
 A direct ares PIF test booted the same minimal witness ELF under both development headers. The original header yielded 48 zero bytes. The instrumented header preserved all eleven samples and the marker through Stage 3 and the ELF handoff. Its Count bracket spanned 430 ticks in that emulator run. The witness verifies the capture transport. A hardware comparison of launch conditions needs its own matched observations. [Witness source](../tests/fixtures/boot-stage1-witness.S) · [Native packets and identities](boot-stage1-ares-smoke.json)
+
+## Check PI readback used by compressed loading
+
+ID 600 starts a 512-byte cartridge-to-RDRAM DMA into private scratch memory
+and gives the PI the destination's KSEG0 address, as IPL3 does. It polls
+`PI_DRAM_ADDR` during the transfer and reports the bitwise OR of the upper
+bytes from all reads bracketed by busy status. The expected upper byte is zero.
+If the transfer times out the result includes bit 0. A PI error or a mismatch
+in either endpoint word sets bit 1. Skip reason 1 means the PI was already
+busy or held an error or interrupt. Skip reason 2 means the DMA completed
+without a bracketed busy sample. The case also runs with uncompressed loading.
+
+MAME 0.289 can echo the written high bits while DMA is busy. Libdragon's
+loader uses the cursor to decide when compressed input is available, so
+these bits can make it begin reading before the transfer has delivered data.
+[PI test](../src/pi.c) · [MAME PI readback](https://github.com/mamedev/mame/blob/mame0289/src/mame/nintendo/n64_m.cpp#L1427)

@@ -15,6 +15,16 @@ interrupt pending before the test. Cleanup restores status controls, PC,
 the MI.SP mask and borrowed local words and scalar registers. A completed
 DMA leaves its working cursor and residual length visible.
 
+## DMA source above installed RAM
+
+IDs 275–276 exercise the read that libdragon's IPL3 uses to seed its RDRAM
+clear. The tests copy eight bytes into halted SP IMEM. They tag the low
+RDRAM source and the IMEM destination with distinct patterns, then restore
+the borrowed words. ID 275 reads the low source directly and requires both
+words to match. ID 276 sets bit 23 on the same source address and reports
+`0` for zeroes, `1` for the low-RAM pattern, `2` for unchanged IMEM, or
+`3` for other data. A DMA timeout is a difference in either test.
+
 ## CPU- and RSP-issued DMA stride
 
 IDs 200–201 launch two 8-byte rows from the CPU. The SP aligns programmed
