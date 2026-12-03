@@ -1,10 +1,47 @@
 # Console qualification
 
+Controller timing checks were integrated on top of `30b1481` and built
+with the [pinned libdragon SDK](../README.md).
+ROM SHA-256 `539706d2ea79629b342b770bcd0e03763fe915a40054be7047aa3d49328eab77`.
+
+## N64
+
+An NTSC N64 with an Expansion Pak and EverDrive-64 X7 booted the ROM
+from volatile USB after a 5.023-second power-off interval.
+The standard capture used neutral Teensy replay on all four ports. All
+390 rows completed with 187 exact matches, 122 timings in range, one
+timing outside its range, 78 observations, and the expected breakpoint.
+ID 139 recorded the usual EverDrive `VI_CONTROL = 0x00013002` difference.
+
+The four-port INFO check (ID 539) caught the known fast port 2 timing
+from the replay board. Its early brackets spanned 77,396–77,427
+Count ticks, below the 77,570–77,826 reference. The same test recorded
+an in-range bracket of 77,636–77,655 ticks. A separate cold boot with
+only port 1 active passed all 123 timing checks, including all 15
+controller timing rows. That control used the preceding integrated ROM
+with SHA-256 `ec07b69004d9a39953355eec7dc0081043f6c69b19877680860df824fc9e18a4`.
+[Controller timing bounds and fixture](si.md#controller-detection-and-pif-replies)
+
+The DIV.S issue checks (IDs 769 and 778) matched their existing
+references after moving warmup into the assembly probe. The combined
+ROM had exposed an instruction-cache conflict between the probe and
+the caller used between warmup and measurement.
+
+## USB and optical verification
+
+The cold four-port report sent 31,409 bytes in 0.158 seconds. USB reruns
+of IDs 24 and 524 returned complete batches. ID 24 measured 129 Count
+within its 129–130 range, and ID 524 recorded all four controllers.
+All three corrected 640×480 screenshots decoded and matched their
+corresponding USB batches.
+
+## Earlier D-cache qualification
+
 The D-cache tag and eviction controls were integrated on top of
 `f6d687b` and built with the [pinned libdragon SDK](../README.md).
 ROM SHA-256 `668addfc1eb7fd77c457a0feb28a8b653cdcf8cda510c3e5450052d4f035a273`.
 
-## N64
+### N64
 
 An NTSC N64 with an Expansion Pak and EverDrive-64 X7 booted the ROM
 from volatile USB after a 5.022-second power-off interval. The controller
@@ -22,14 +59,14 @@ preserved `0x821b92f0`. The control omitted Hit Writeback D and
 eviction wrote `0x71946a1d` over the external word.
 [Test schedule and standalone packet](rsp.md#d-cache-hit-writeback-tag)
 
-## Emulator comparison
+### Emulator comparison
 
 Sealed Mupen v22 ran the same ROM. All three TagLo reads were zero.
 Both conflict arms read the external store through KSEG0 and left it
 in backing RAM after the replacement. The control therefore lacked
 the dirty eviction writeback observed on N64.
 
-## USB and optical verification
+### USB and optical verification
 
 The cold report sent 27,385 bytes in 0.144 seconds.
 Reruns of IDs 24, 524, and 289–291 returned complete batches. ID 24

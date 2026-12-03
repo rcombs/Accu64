@@ -32,7 +32,8 @@ See the [console qualification](docs/qualification.md) for the tested configurat
 
 The captures use square pixels. The optical grid remains readable after
 correcting the capture card's horizontal scaling. The summary shows the
-ordinary EverDrive VI-format difference and all 78 observations recorded.
+ordinary EverDrive VI-format difference, the replay board’s fast port 2
+INFO timing, and all 78 observations recorded.
 [Console qualification](docs/qualification.md)
 
 ## Build and run
