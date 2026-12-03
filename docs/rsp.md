@@ -240,6 +240,34 @@ call sites and verify both tags with DMA idle. The guest checks
 the terminal DMA cursors and every word of the final IMEM bank.
 It issues no DPC commands. ID 385 covers admission separately.
 
+### Successive BREAK notifications during IMEM DMA with prior and later DP
+
+ID 389 compares a drained-prior arm and an outstanding-prior arm at
+the same VI line with an ordinary SI transaction. The RSP runs a
+short, fixed pre-DMA loop, then starts a wrapping 256-row IMEM read.
+Every row carries the same private program so the driver can run
+through the transfer. The outstanding arm observes prior FullSync
+while the RSP is running. The CPU issues SI after the same Count
+offset in each arm and records both DMA cursors at raw MI.SI.
+
+After the SI acknowledgement the CPU requests the first BREAK
+using SIG0. It observes MI.SP before acknowledging it, keeps BROKE
+set through acknowledgement, and submits a second private list
+before rearming the RSP. The two active arms require two separate
+MI.SP assertions with INTR_BREAK set, SIG1/SIG2 clear and DMA still
+busy. The RSP stores its own BUSY and DRAM/local cursor brackets
+before each BREAK, and the CPU reads those witnesses after drain.
+The later FullSync must arrive after the second BREAK and reach its
+separate END.
+
+The idle-DMA control uses the same instruction body. It sets SIG2
+and observes the first BREAK interrupt, then clears INTR_BREAK and
+observes the second BREAK halting without MI.SP. Both DP lists use
+synthetic fill commands. The test scores device state and ACK
+order and retains the guest's CP0 Count brackets. The schedule
+contains software-controlled releases and represents a standalone
+device fixture.
+
 ## CPU-to-RSP cache publication
 
 IDs 279–281 prime two adjacent 16-byte D-cache lines with private data.

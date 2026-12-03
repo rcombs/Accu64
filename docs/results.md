@@ -415,6 +415,27 @@ SP_DRAM_ADDR before, the two latched 32-bit operands, and
 SP_DRAM_ADDR after. The row ends with decimal DMA_BUSY after.
 The four active samples target rows 1, 5, 9 and 13.
 
+ID 389 emits `IMEMBREAK` with decimal ID, repeat and arm (0 idle
+DMA, 1 drained prior, 2 outstanding prior), hexadecimal failure
+bitmap, controller mask and source start/end, then decimal VI
+line. Launch DPC STATUS, CURRENT and raw MI follow in hex. Decimal
+SI issue and late-END Counts precede hexadecimal terminal SP_STATUS,
+local and source cursors, raw MI and the SI guard. Failure bits
+0 through 6 cover timeout, prior graphics, SI, later DP ordering,
+BREAK and ACK status, RSP cursor witnesses, and terminal state.
+
+`IMEMBREAKEDGE` gives ID, repeat, arm and event index (0 prior DP,
+1 SI, 2 first BREAK, 3 second BREAK, 4 later DP). The decimal event
+bracket is followed by hexadecimal raw MI before and after ACK,
+DPC STATUS and CURRENT, the decimal SP sampling bracket, and
+hexadecimal SP_STATUS before and after ACK, SP_PC, DRAM before,
+local cursor and DRAM after. Count brackets are relative to launch.
+The masked control's second BREAK bracket comes from HALT/BROKE.
+
+`IMEMBREAKRSP` gives decimal ID, repeat, arm and BREAK index, then
+RSP-side BUSY, DRAM, local cursor, DRAM and BUSY. The two BUSY fields
+are decimal. The three cursors are hexadecimal.
+
 ID 1020 emits `OVERLAP` with decimal ID and connected-controller
 bitmask, then hexadecimal SP first source/end, second source/end,
 launch PC and terminal BREAK PC. Each `OVERLAPROW` starts with
