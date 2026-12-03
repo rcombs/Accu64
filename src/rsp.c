@@ -1,4 +1,5 @@
 #include "accu64.h"
+#include "rsp_cache.h"
 #include "rsp_progress.h"
 
 #include <libdragon.h>
@@ -690,6 +691,110 @@ static uint32_t stride_tag(unsigned word)
     return 0xde5b9031u + word * 0x1725b83du;
 }
 
+enum cache_store_arm { STORE_CACHED, STORE_UNCACHED, WRITEBACK_NEIGHBOR, CACHE_ARMS };
+
+static uint32_t coherence_lines[8] __attribute__((aligned(32)));
+static struct rsp_cache_trace coherence_traces[CACHE_ARMS];
+static bool coherence_ready[CACHE_ARMS];
+
+extern unsigned accu_rsp_cache_probe(uint32_t *cached, volatile uint32_t *uncached,
+                                     unsigned arm, volatile struct rsp_cache_trace *trace);
+
+_Static_assert(offsetof(struct rsp_cache_trace, before) == 12 &&
+               offsetof(struct rsp_cache_trace, after) == 52 &&
+               offsetof(struct rsp_cache_sample, pc) == 36, "Assembly readback layout");
+_Static_assert(PROGRAM_OFFSET == 0x520 && DMA_OFFSET == 0x6c0, "Assembly SP offsets");
+
+volatile const struct rsp_cache_trace *accu_rsp_cache_trace(unsigned id)
+{
+    if (id < RSP_CACHE_CACHED || id > RSP_CACHE_SEPARATE)
+        return NULL;
+    unsigned arm = id - RSP_CACHE_CACHED;
+    return coherence_ready[arm] ? UncachedAddr(&coherence_traces[arm]) : NULL;
+}
+
+static void cache_publication(struct accu_result *result, enum cache_store_arm arm)
+{
+    coherence_ready[arm] = false;
+    if (!claim_rsp(result, &restore.state))
+        return;
+
+    const uint32_t old = 0x719435b2, new = 0x71946a1d;
+    const uint32_t words[] = {old, 0xbedc4207, 0x182fa590, 0x4de07631, 0x287aea53};
+    const uint32_t dram = (uintptr_t)coherence_lines & 0x007fffffu;
+    volatile uint32_t *const ram = UncachedAddr(coherence_lines);
+    volatile uint32_t *const local = sp_dmem + DMA_OFFSET / 4;
+    volatile struct rsp_cache_trace *const trace = UncachedAddr(&coherence_traces[arm]);
+    const unsigned registers[] = {8};
+    const uint32_t code[] = {
+        0x34080000u | DMA_OFFSET, 0x40880000u,
+        0x3c080000u | (dram >> 16), 0x35080000u | (dram & 0xffffu), 0x40880800u,
+        0x3408000fu, 0x40881000u, /* MTC0 r8, SP_RD_LEN. */
+        0, 13,
+    };
+    const unsigned code_words = sizeof code / sizeof *code;
+    save_dma_addresses();
+    save_data(local, 4);
+    if (!save_registers(registers, 1, code_words)) {
+        accu_exact(result, 1, 0);
+        return;
+    }
+    write_program(code, code_words);
+    data_cache_hit_writeback_invalidate(coherence_lines, sizeof coherence_lines);
+    data_cache_hit_writeback_invalidate(&coherence_traces[arm], sizeof *trace);
+    for (unsigned i = 0; i < sizeof words / sizeof *words; ++i)
+        ram[i] = words[i];
+    sync_access();
+
+    uint32_t sr;
+    __asm__ volatile("mfc0 %0,$12" : "=r"(sr));
+    __asm__ volatile("mtc0 %0,$12; nop; nop; nop" :: "r"(sr & ~1u) : "memory");
+    if (!accu_rsp_cache_probe(coherence_lines, ram, arm, trace)) {
+        accu_exact(result, 2, 0);
+        return;
+    }
+    coherence_ready[arm] = true;
+
+    const uint32_t cached = arm == STORE_UNCACHED ? old : new;
+    const uint32_t before = arm == STORE_UNCACHED ? new : old;
+    const uint32_t after = arm == WRITEBACK_NEIGHBOR ? old : new;
+    uint32_t failed = 0;
+    failed |= (uint32_t)(trace->initial != old || trace->neighbor != words[4] ||
+                         ram[4] != words[4]) << 2;
+    failed |= (uint32_t)(trace->before.cached != cached) << 3;
+    failed |= (uint32_t)(trace->before.backing != before) << 4;
+    failed |= (uint32_t)(trace->before.dmem[0] != before) << 5;
+    failed |= (uint32_t)(trace->after.cached != cached) << 6;
+    failed |= (uint32_t)(trace->after.backing != after) << 7;
+    failed |= (uint32_t)(trace->after.dmem[0] != after) << 8;
+    for (unsigned i = 1; i < 4; ++i)
+        failed |= (uint32_t)(trace->before.dmem[i] != words[i] ||
+                             trace->after.dmem[i] != words[i] || ram[i] != words[i]) << 9;
+    volatile const struct rsp_cache_sample *const samples[] = {&trace->before, &trace->after};
+    for (unsigned i = 0; i < sizeof samples / sizeof *samples; ++i) {
+        volatile const struct rsp_cache_sample *s = samples[i];
+        failed |= (uint32_t)(s->mem != DMA_OFFSET + 16 || s->dram != dram + 16 ||
+                             s->length != 0xff8 || (s->pc & 0xffcu) != PROGRAM_OFFSET + 4 * code_words) << 10;
+    }
+    failed |= (uint32_t)(trace->refilled != after) << 11;
+    accu_exact(result, failed, 0);
+}
+
+static void cache_cached_store(struct accu_result *result)
+{
+    cache_publication(result, STORE_CACHED);
+}
+
+static void cache_uncached_store(struct accu_result *result)
+{
+    cache_publication(result, STORE_UNCACHED);
+}
+
+static void cache_separate_line(struct accu_result *result)
+{
+    cache_publication(result, WRITEBACK_NEIGHBOR);
+}
+
 enum {
     PROGRESS_WIDTH = 4096,
     PROGRESS_ROWS = 64,
@@ -1003,5 +1108,8 @@ const struct accu_test accu_rsp_tests[] = {
     ACCU_OBSERVATION(276, "sp.dma.read-above-8mib", dma_above_ram),
     {RSP_PROGRESS_DMEM, "rsp.dma.progress-dmem", rsp_progress_dmem},
     {RSP_PROGRESS_IMEM, "rsp.dma.progress-imem", rsp_progress_imem},
+    {RSP_CACHE_CACHED, "rsp.cache.cached-store", cache_cached_store},
+    {RSP_CACHE_UNCACHED, "rsp.cache.uncached-store", cache_uncached_store},
+    {RSP_CACHE_SEPARATE, "rsp.cache.separate-line", cache_separate_line},
     {0},
 };

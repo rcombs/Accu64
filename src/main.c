@@ -1,6 +1,7 @@
 #include "accu64.h"
 #include "fault.h"
 #include "report.h"
+#include "rsp_cache.h"
 #include "rsp_progress.h"
 
 #include <assert.h>
@@ -212,6 +213,15 @@ static void publish(void)
         }
         if (r->kind == ACCU_SKIPPED || r->kind == ACCU_PENDING)
             continue;
+        unsigned id = rows[i].test->id;
+        volatile const struct rsp_cache_trace *cache = accu_rsp_cache_trace(id);
+        if (cache) {
+            text_line(&chunk, "ACCU64/1 SPCACHE %u before %08" PRIx32 " %08" PRIx32 " %08" PRIx32 "\n",
+                      id, cache->before.cached, cache->before.backing, cache->before.dmem[0]);
+            text_line(&chunk, "ACCU64/1 SPCACHE %u after %08" PRIx32 " %08" PRIx32 " %08" PRIx32 "\n",
+                      id, cache->after.cached, cache->after.backing, cache->after.dmem[0]);
+            text_line(&chunk, "ACCU64/1 SPCACHE %u refill %08" PRIx32 "\n", id, cache->refilled);
+        }
         const struct rsp_progress_trace *trace = accu_rsp_progress_trace(rows[i].test->id);
         if (!trace)
             continue;
