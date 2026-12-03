@@ -24,11 +24,11 @@ jobs:
       - name: Install N64 toolchain
         working-directory: ${{ runner.temp }}
         run: |
-          curl --fail --location --retry 3 --output gcc-toolchain-mips64-amd64.deb \
+          curl --fail --location --retry 3 --connect-timeout 30 --max-time 180 \
+            --output gcc-toolchain-mips64-amd64.deb \
             https://github.com/DragonMinded/libdragon/releases/download/toolchain-continuous-prerelease/gcc-toolchain-mips64-amd64.deb
           echo 'fac8e6572493a66468b7d45df41b042f90b1a630ec96aa218bd5fb1f320a0a4d  gcc-toolchain-mips64-amd64.deb' | sha256sum --check
-          sudo apt-get update
-          sudo apt-get install -y ./gcc-toolchain-mips64-amd64.deb
+          sudo dpkg --install gcc-toolchain-mips64-amd64.deb
           sudo chown -R "$(id -u):$(id -g)" "$N64_INST"
 
       - name: Build and install libdragon SDK
