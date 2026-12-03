@@ -13,7 +13,7 @@
 #include <string.h>
 #include <usb.h>
 
-#define MAX_TESTS 384
+#define MAX_TESTS 400
 #define MAX_PAGES ((MAX_TESTS + ACCU_PAGE_SIZE - 1) / ACCU_PAGE_SIZE)
 #define GRID_X 10
 #define GRID_Y 178
@@ -33,7 +33,6 @@ static const unsigned batch_skip_ids[] = {
 
 static struct accu_row rows[MAX_TESTS];
 static unsigned row_count;
-static unsigned expected_observations;
 static uint32_t generation;
 static unsigned selected;
 static bool rotating = true;
@@ -63,7 +62,6 @@ static void register_tests(const struct accu_test *tests)
         for (unsigned i = 0; i < row_count; ++i)
             assert(rows[i].test->id != tests->id);
         rows[row_count++].test = tests;
-        expected_observations += tests->observation;
     }
 }
 
@@ -408,6 +406,9 @@ static void draw_summary(surface_t *screen, const struct screen_style *style)
 {
     struct accu_summary summary = accu_summarize(rows, row_count);
     const uint16_t *counts = summary.counts;
+    unsigned missing = 0;
+    for (unsigned i = 0; i < row_count; ++i)
+        missing += rows[i].test->observation && rows[i].result.kind != ACCU_OBSERVED;
     draw_text(screen, style, 10, 29, style->label, "Total tests");
     draw_count(screen, style, 114, 29, summary.total, false);
     draw_text(screen, style, 10, 47, style->label, "Exact");
@@ -423,7 +424,7 @@ static void draw_summary(surface_t *screen, const struct screen_style *style)
     draw_text(screen, style, 10, 83, style->label, "Observed");
     draw_count(screen, style, 114, 83, counts[SUMMARY_OBSERVED], false);
     draw_text(screen, style, 146, 83, style->label, "recorded");
-    draw_count(screen, style, 216, 83, expected_observations - counts[SUMMARY_OBSERVED], true);
+    draw_count(screen, style, 216, 83, missing, true);
     draw_text(screen, style, 248, 83, style->label, "missing");
     draw_text(screen, style, 10, 101, style->label, "Faults");
     draw_count(screen, style, 114, 101, counts[SUMMARY_EXPECTED], false);
