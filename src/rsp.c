@@ -1839,33 +1839,38 @@ static void branch_trial(struct branch_sample *t, unsigned kind, unsigned arm, b
     } while (t->lo < TICKS_FROM_MS(2));
 }
 
-__attribute__((cold)) static void scalar_branch(struct accu_result *result)
+static void configure_branch_beam(void)
 {
     static const uint32_t mode[BEAM_VI_REGS] = {
         0x13016, 0, 320, 1023, 0, 0x03e52239, 0x20d, 0xc15, 0x0c150c15,
         0, 0x002501ff, 0x000e0204, 0x200, 0x400,
     };
-    static const unsigned regs[] = {4, 8, 9, 10, 11};
-    branch_ready = false;
-    if (!claim_rsp(result, &restore.state))
-        return;
     for (unsigned i = 0; i < BEAM_VI_REGS; ++i)
         beam_saved_vi[i] = vi_control[i];
     __asm__ volatile("mfc0 %0,$12" : "=r"(beam_saved_sr));
     accu_on_cleanup(restore_beam);
     __asm__ volatile("mtc0 %0,$12; nop; nop; nop" :: "r"(beam_saved_sr & ~1u) : "memory");
     *vi_control = 0;
-    save_data(sp_dmem + OBSERVATION_OFFSET / 4, 1);
-    if (!save_registers(regs, sizeof regs / sizeof *regs, BRANCH_WORDS)) {
-        accu_exact(result, 1, 0);
-        return;
-    }
     for (unsigned i = 2; i < BEAM_VI_REGS; ++i)
         if (i != 4)
             vi_control[i] = mode[i];
     vi_control[1] = (uintptr_t)beam_scanout & 0x1fffffff;
     *vi_control = mode[0];
     sync_access();
+}
+
+__attribute__((cold)) static void scalar_branch(struct accu_result *result)
+{
+    static const unsigned regs[] = {4, 8, 9, 10, 11};
+    branch_ready = false;
+    if (!claim_rsp(result, &restore.state))
+        return;
+    save_data(sp_dmem + OBSERVATION_OFFSET / 4, 1);
+    if (!save_registers(regs, sizeof regs / sizeof *regs, BRANCH_WORDS)) {
+        accu_exact(result, 1, 0);
+        return;
+    }
+    configure_branch_beam();
 
     memset(branch_samples, 0, sizeof branch_samples);
     branch_ready = true;
@@ -1959,11 +1964,7 @@ __attribute__((cold)) static void fc0_scheduler(struct accu_result *result)
         accu_exact(result, 1, 0);
         return;
     }
-    /* The guarded runner restores CPU interrupt dispatch after cleanup.
-       Observe the raw MI level directly, independent of interrupt service. */
-    uint32_t sr;
-    __asm__ volatile("mfc0 %0,$12" : "=r"(sr));
-    __asm__ volatile("mtc0 %0,$12; nop; nop; nop" :: "r"(sr & ~1u) : "memory");
+    configure_branch_beam();
     source[0] = 0xe71964a3;
     source[1] = 0x9f50bc8a;
     write_program(code, words);
@@ -1982,7 +1983,7 @@ __attribute__((cold)) static void fc0_scheduler(struct accu_result *result)
             *sp_pc = PROGRAM_OFFSET;
             sync_access();
             if (!wait_beam_line(BRANCH_PHASE - 2) || !wait_beam_line(BRANCH_PHASE)) {
-                accu_exact(result, failed | 1, 0);
+                accu_exact(result, failed | (1u << 5), 0);
                 return;
             }
             t->beam = vi_control[4];
