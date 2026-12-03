@@ -1,5 +1,6 @@
 #include "accu64.h"
 #include "cpu_rsp_timing.h"
+#include "dcache_index.h"
 #include "fault.h"
 #include "report.h"
 #include "datamatrix.h"
@@ -129,7 +130,8 @@ static void run_range(unsigned first, unsigned last, bool batch)
             accu_skip(&rows[i].result, SKIP_FAST_MODE);
             continue;
         }
-        bool quiet_bus = (id >= 500 && id < 600) || (id >= 800 && id < 1000);
+        bool quiet_bus = (id >= DCACHE_INDEX_FIRST && id < DCACHE_INDEX_FIRST + DCACHE_INDEX_ARMS) ||
+                         (id >= 500 && id < 600) || (id >= 800 && id < 1000);
         if (quiet_bus && !si_prepared) {
             si_prepared = true;
             if (pads_running)
@@ -290,6 +292,28 @@ static void publish(void)
                 if (s->busy_before == 1 && s->busy_after == 1)
                     text_line(&chunk, "ACCU64/1 SPACTROW %u %u %06" PRIx32 " %04" PRIx32 " %06" PRIx32 "\n",
                               id, j, s->dram_before, s->mem, s->dram_after);
+            }
+        }
+        volatile const struct dcache_index_trace *index = accu_dcache_index_trace(id);
+        if (index) {
+            text_line(&chunk, "ACCU64/1 DCIDX %u %" PRIu32 " %" PRIu32 " %" PRIu32 " %" PRIu32
+                      " %+" PRId32 "\n", id, index->dirty, index->minimum, index->maximum,
+                      index->median2, index->offset2);
+            for (unsigned j = 0; j < DCACHE_INDEX_REPEATS; ++j) {
+                volatile const struct dcache_index_sample *row = &index->samples[j];
+                text_line(&chunk, "ACCU64/1 DCIDXROW %u %u %" PRIu32 " %" PRIu32 " %" PRIu32
+                          " %" PRIu32 " %" PRIu32 "\n", id, j, row->count, row->cached_before,
+                          row->backing_before, row->backing_after, row->stale_after);
+                for (unsigned phase = 0; phase < 2; ++phase) {
+                    volatile const struct dcache_index_devices *d = phase ? &row->after : &row->before;
+                    text_line(&chunk, "ACCU64/1 DCIDXDEV %u %u %u %08" PRIx32 " %08" PRIx32
+                              " %08" PRIx32 " %08" PRIx32 " %08" PRIx32 " %08" PRIx32
+                              " %08" PRIx32 " %08" PRIx32 " %08" PRIx32 " %08" PRIx32
+                              " %08" PRIx32 " %08" PRIx32 " %08" PRIx32 " %08" PRIx32 "\n",
+                              id, j, phase, d->sp, d->dpc, d->start, d->end, d->current, d->clock,
+                              d->buffer_busy, d->pipe_busy, d->ai, d->ai_length, d->mi,
+                              d->pi, d->si, d->vi);
+                }
             }
         }
         const struct cpu_rsp_trace *overlap = accu_cpu_rsp_trace(id);
@@ -704,6 +728,7 @@ int main(void)
     accu_guard_init();
     register_tests(accu_boot_tests);
     register_tests(accu_cpu_tests);
+    register_tests(accu_dcache_index_tests);
     register_tests(accu_cop1_tests);
     register_tests(accu_refill_tests);
     register_tests(accu_rsp_tests);
