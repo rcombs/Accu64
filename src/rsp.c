@@ -1,4 +1,5 @@
 #include "accu64.h"
+#include "cpu_rsp_timing.h"
 #include "rsp_active_mem.h"
 #include "rsp_cache.h"
 #include "rsp_irq.h"
@@ -1514,6 +1515,177 @@ static void rsp_irq_no_dp(struct accu_result *r) { rsp_dma_irq(r, 3, 512, true, 
 static void rsp_irq_dp_before(struct accu_result *r) { rsp_dma_irq(r, 4, 512, true, IRQ_DP_BEFORE); }
 static void rsp_irq_dp_after(struct accu_result *r) { rsp_dma_irq(r, 5, 512, true, IRQ_DP_AFTER); }
 
+enum {
+    CPU_DMA_WIDTH = 4096, CPU_DMA_ROWS = 32, CPU_DMA_SKIP = 4088,
+    CPU_DMA_STRIDE = CPU_DMA_WIDTH + CPU_DMA_SKIP,
+    CPU_DMA_SPAN = (CPU_DMA_ROWS - 1) * CPU_DMA_STRIDE + CPU_DMA_WIDTH,
+};
+
+static struct cpu_rsp_trace cpu_rsp_traces[2];
+static bool cpu_rsp_ready[2];
+static uint32_t cpu_rsp_words[8] __attribute__((aligned(32)));
+extern unsigned accu_cpu_rsp_compute(uint32_t *words, uint32_t *values);
+extern unsigned accu_cpu_rsp_mixed(uint32_t *words, uint32_t *values);
+
+const struct cpu_rsp_trace *accu_cpu_rsp_trace(unsigned id)
+{
+    if (id < CPU_RSP_COMPUTE || id > CPU_RSP_MIXED || !cpu_rsp_ready[id - CPU_RSP_COMPUTE])
+        return NULL;
+    return &cpu_rsp_traces[id - CPU_RSP_COMPUTE];
+}
+
+static struct cpu_rsp_cursor cpu_rsp_cursor(void)
+{
+    return (struct cpu_rsp_cursor){
+        sp_registers[STATUS], sp_registers[MEM_ADDR], sp_registers[DRAM_ADDR], *sp_pc & 0xffcu,
+    };
+}
+
+static void prepare_cpu_rsp_dma(unsigned arm, volatile uint32_t *ram)
+{
+    if (arm == CPU_RSP_WRITE)
+        for (unsigned i = 0; i < CPU_DMA_WIDTH / 4; ++i)
+            sp_dmem[i] = stride_tag(i);
+    for (unsigned row = 0; row < CPU_DMA_ROWS; ++row) {
+        volatile uint32_t *line = ram + row * CPU_DMA_STRIDE / 4;
+        for (unsigned i = 0; i < CPU_DMA_WIDTH / 4; ++i)
+            line[i] = arm == CPU_RSP_READ ? stride_tag(row * CPU_DMA_WIDTH / 4 + i) : progress_guard;
+        if (row + 1 < CPU_DMA_ROWS)
+            line[CPU_DMA_WIDTH / 4] = progress_guard;
+    }
+}
+
+static bool check_cpu_rsp_dma(unsigned arm, volatile const uint32_t *ram)
+{
+    if (arm == CPU_RSP_READ) {
+        for (unsigned i = 0; i < CPU_DMA_WIDTH / 4; ++i)
+            if (sp_dmem[i] != stride_tag((CPU_DMA_ROWS - 1) * CPU_DMA_WIDTH / 4 + i))
+                return false;
+        return true;
+    }
+    for (unsigned row = 0; row < CPU_DMA_ROWS; ++row) {
+        volatile const uint32_t *line = ram + row * CPU_DMA_STRIDE / 4;
+        for (unsigned i = 0; i < CPU_DMA_WIDTH / 4; ++i)
+            if (line[i] != stride_tag(i))
+                return false;
+        if (row + 1 < CPU_DMA_ROWS && line[CPU_DMA_WIDTH / 4] != progress_guard)
+            return false;
+    }
+    return true;
+}
+
+static void cpu_rsp_timing(struct accu_result *result, bool mixed)
+{
+    _Static_assert(CPU_DMA_SPAN <= sizeof progress_source, "Reuse private DMA memory");
+    struct cpu_rsp_trace *trace = &cpu_rsp_traces[mixed];
+    cpu_rsp_ready[mixed] = false;
+    if (!claim_rsp(result, &restore.state))
+        return;
+    const uint32_t dram = (uintptr_t)progress_source & 0x007fffffu;
+    const uint32_t descriptor = (CPU_DMA_SKIP << 20) | ((CPU_DMA_ROWS - 1) << 12) | (CPU_DMA_WIDTH - 1);
+    const unsigned registers[] = {8, 9};
+    enum { CODE_WORDS = 16 };
+    save_dma_addresses();
+    for (unsigned i = 0; i < CPU_DMA_WIDTH / 4; ++i)
+        saved_dma_bank[i] = sp_dmem[i];
+    restore.dma_bank = sp_dmem;
+    if (!save_registers(registers, 2, CODE_WORDS)) {
+        accu_exact(result, 1, 0);
+        return;
+    }
+    for (unsigned i = 0; i < 2; ++i)
+        restore.dma_register[i] = sp_dmem[SAVED_REGISTER_OFFSET / 4 + i];
+    data_cache_hit_writeback_invalidate(progress_source, CPU_DMA_SPAN);
+    volatile uint32_t *const ram = UncachedAddr(progress_source);
+
+    uint32_t sr;
+    __asm__ volatile("mfc0 %0,$12" : "=r"(sr));
+    __asm__ volatile("mtc0 %0,$12; nop; nop; nop" :: "r"(sr & ~1u) : "memory");
+    restore.vi_control = *vi_control;
+    restore.have_vi_control = true;
+    *vi_control = 0;
+
+    uint32_t failed = 0;
+    for (unsigned repeat = 0; repeat < CPU_RSP_REPEATS; ++repeat) {
+        for (unsigned i = 0; i < CPU_RSP_ARMS; ++i) {
+            unsigned arm = (i + repeat) % CPU_RSP_ARMS;
+            bool dma = arm >= CPU_RSP_READ;
+            bool running = arm != CPU_RSP_IDLE;
+            const uint32_t code[CODE_WORDS] = {
+                dma ? ACTIVE_MTC0(0, MEM_ADDR) : 0,
+                0x3c080000u | (dram >> 16), ACTIVE_ORI(8, 8, dram & 0xffffu),
+                dma ? ACTIVE_MTC0(8, DRAM_ADDR) : 0,
+                0x3c080000u | (descriptor >> 16), ACTIVE_ORI(8, 8, descriptor & 0xffffu),
+                dma ? ACTIVE_MTC0(8, arm == CPU_RSP_READ ? READ_LEN : WRITE_LEN) : 0,
+                ACTIVE_ORI(8, 0, 0x7fff), ACTIVE_ORI(9, 0, 0x100),
+                0x25290003u, 0x392900b7u, 0x2508ffffu, 0x1500fffcu, 0,
+                0, 13,  /* Two scalar operations, loop count, branch and BREAK. */
+            };
+            if (dma)
+                prepare_cpu_rsp_dma(arm, ram);
+            write_program(code, CODE_WORDS);
+            *sp_pc = PROGRAM_OFFSET;
+            cpu_rsp_words[0] = 0x151;
+            cpu_rsp_words[4] = 0x269;
+            uint32_t values[2];
+            sp_registers[STATUS] = SP_CLEAR_BROKE | SP_CLEAR_STEP | SP_CLEAR_BREAK_IRQ | SP_ACK_IRQ |
+                                   (running ? SP_RELEASE : SP_STOP);
+            sync_access();
+            uint32_t start = progress_count();
+            for (unsigned n = 0; n < WAIT_POLLS && progress_count() - start < 256; ++n) {}
+            struct cpu_rsp_sample *sample = &trace->samples[repeat][arm];
+            sample->before = cpu_rsp_cursor();
+            sample->count = mixed ? accu_cpu_rsp_mixed(cpu_rsp_words, values) :
+                                    accu_cpu_rsp_compute(cpu_rsp_words, values);
+            sample->after = cpu_rsp_cursor();
+            failed |= (uint32_t)(values[0] != 0x151 + CPU_RSP_ITERATIONS ||
+                                 values[1] != 0x269 + 3 * CPU_RSP_ITERATIONS ||
+                                 (mixed && (cpu_rsp_words[0] != values[0] || cpu_rsp_words[4] != values[1]))) << 1;
+            uint32_t expected = dma ? SP_STATUS_DMA_BUSY : running ? 0 : SP_HALT;
+            uint32_t mask = SP_HALT | SP_BROKE | SP_DMA_FLAGS;
+            failed |= (uint32_t)((sample->before.status & mask) != expected ||
+                                 (sample->after.status & mask) != expected) << (2 + arm);
+            if (dma) {
+                failed |= (uint32_t)(sample->before.dram < dram ||
+                                     sample->before.dram >= sample->after.dram ||
+                                     sample->after.dram >= dram + CPU_DMA_SPAN) << 6;
+            } else {
+                failed |= (uint32_t)(sample->before.dram != sample->after.dram ||
+                                     sample->before.mem != sample->after.mem) << 7;
+            }
+            bool drained = wait_for_dma();
+            bool completed = !running || wait_for_break();
+            sample->final = cpu_rsp_cursor();
+            if (!drained || !completed) {
+                accu_exact(result, failed | (1u << 8), 0);
+                return;
+            }
+            failed |= (uint32_t)(sample->final.pc != PROGRAM_OFFSET + (running ? 4 * CODE_WORDS : 0) ||
+                                 (*mi_irq & 1u)) << 8;
+            if (dma) {
+                failed |= (uint32_t)(sample->final.dram != dram + CPU_DMA_SPAN || sample->final.mem != 0 ||
+                                     sp_registers[arm == CPU_RSP_READ ? READ_LEN : WRITE_LEN] !=
+                                     ((CPU_DMA_SKIP << 20) | 0xff8u)) << 9;
+                failed |= (uint32_t)!check_cpu_rsp_dma(arm, ram) << 10;
+            }
+        }
+    }
+    for (unsigned arm = CPU_RSP_RESIDENT; arm < CPU_RSP_ARMS; ++arm) {
+        uint32_t biased[CPU_RSP_REPEATS];
+        for (unsigned repeat = 0; repeat < CPU_RSP_REPEATS; ++repeat)
+            biased[repeat] = 0x100000 + trace->samples[repeat][arm].count - trace->samples[repeat][CPU_RSP_IDLE].count;
+        int32_t delta2 = accu_twice_median(biased, CPU_RSP_REPEATS) - 0x200000;
+        trace->median_delta2[arm] = delta2;
+        /* The hot windows differed by at most one Count per measured pair. */
+        failed |= (uint32_t)(delta2 < -2 || delta2 > 2) << (10 + arm);
+    }
+    cpu_rsp_ready[mixed] = true;
+    accu_exact(result, failed, 0);
+}
+
+static void cpu_rsp_compute(struct accu_result *r) { cpu_rsp_timing(r, false); }
+static void cpu_rsp_mixed(struct accu_result *r) { cpu_rsp_timing(r, true); }
+
 #undef ACTIVE_MFC0
 #undef ACTIVE_MTC0
 #undef ACTIVE_ORI
@@ -1717,5 +1889,7 @@ const struct accu_test accu_rsp_tests[] = {
     {RSP_IRQ_NO_DP, "rsp.irq.dispatch-no-dp", rsp_irq_no_dp},
     {RSP_IRQ_DP_BEFORE, "rsp.irq.fullsync-before-sp2", rsp_irq_dp_before},
     {RSP_IRQ_DP_AFTER, "rsp.irq.fullsync-after-sp2", rsp_irq_dp_after},
+    {CPU_RSP_COMPUTE, "rsp.cpu-overlap.compute", cpu_rsp_compute},
+    {CPU_RSP_MIXED, "rsp.cpu-overlap.cached-mix", cpu_rsp_mixed},
     {0},
 };

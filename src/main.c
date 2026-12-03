@@ -1,4 +1,5 @@
 #include "accu64.h"
+#include "cpu_rsp_timing.h"
 #include "fault.h"
 #include "report.h"
 #include "rsp_active_mem.h"
@@ -287,6 +288,25 @@ static void publish(void)
                 if (s->busy_before == 1 && s->busy_after == 1)
                     text_line(&chunk, "ACCU64/1 SPACTROW %u %u %06" PRIx32 " %04" PRIx32 " %06" PRIx32 "\n",
                               id, j, s->dram_before, s->mem, s->dram_after);
+            }
+        }
+        const struct cpu_rsp_trace *overlap = accu_cpu_rsp_trace(id);
+        if (overlap) {
+            for (unsigned arm = 0; arm < CPU_RSP_ARMS; ++arm) {
+                text_line(&chunk, "ACCU64/1 CPUSP %u %u %+" PRId32 "\n",
+                          id, arm, overlap->median_delta2[arm]);
+                for (unsigned repeat = 0; repeat < CPU_RSP_REPEATS; ++repeat) {
+                    const struct cpu_rsp_sample *s = &overlap->samples[repeat][arm];
+                    int32_t delta = (int32_t)(s->count - overlap->samples[repeat][CPU_RSP_IDLE].count);
+                    text_line(&chunk, "ACCU64/1 CPUSPROW %u %u %u %" PRIu32 " %+" PRId32
+                              " %08" PRIx32 " %04" PRIx32 " %06" PRIx32 " %03" PRIx32
+                              " %08" PRIx32 " %04" PRIx32 " %06" PRIx32 " %03" PRIx32
+                              " %08" PRIx32 " %04" PRIx32 " %06" PRIx32 " %03" PRIx32 "\n",
+                              id, arm, repeat, s->count, delta,
+                              s->before.status, s->before.mem, s->before.dram, s->before.pc,
+                              s->after.status, s->after.mem, s->after.dram, s->after.pc,
+                              s->final.status, s->final.mem, s->final.dram, s->final.pc);
+                }
             }
         }
         const struct rsp_irq_trace *irq = accu_rsp_irq_trace(id);

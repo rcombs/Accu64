@@ -1,0 +1,67 @@
+#include "cpu_rsp_timing.h"
+
+    .set noreorder
+    .section .text.accu_cpu_rsp_timing,"ax",@progbits
+
+/* The arm changes only SP activity. Each VR4300 workload always uses the
+ * same instruction addresses, loop count and cached data addresses. */
+    .macro probe name,mixed
+    .balign 32
+    .globl \name
+    .ent \name
+\name:
+    lui     $t3,%hi(1f)
+    addiu   $t3,$t3,%lo(1f)
+    cache   0x14,0($t3)
+    cache   0x14,32($t3)
+    cache   0x14,64($t3)
+    li      $t2,CPU_RSP_ITERATIONS
+    .if \mixed
+      lw    $t0,0($a0)
+      lw    $t1,16($a0)
+    .else
+      li    $t0,0x151
+      li    $t1,0x269
+    .endif
+    b       1f
+     nop
+
+    .balign 32
+1:  mfc0    $t4,$9
+    nop
+    nop
+    nop
+2:
+    .if \mixed
+      lw    $t0,0($a0)
+      lw    $t1,16($a0)
+    .else
+      addu  $t5,$t0,$t1
+      xor   $t6,$t0,$t1
+    .endif
+    addiu   $t0,$t0,1
+    addiu   $t1,$t1,3
+    .if \mixed
+      sw    $t0,0($a0)
+      sw    $t1,16($a0)
+    .else
+      addu  $t5,$t5,$t1
+      xor   $t6,$t6,$t0
+    .endif
+    addiu   $t2,$t2,-1
+    bnez    $t2,2b
+     nop
+    sync
+    mfc0    $t3,$9
+    nop
+    nop
+    nop
+    subu    $v0,$t3,$t4
+    sw      $t0,0($a1)
+    jr      $ra
+     sw     $t1,4($a1)
+    .end \name
+    .endm
+
+    probe accu_cpu_rsp_compute,0
+    probe accu_cpu_rsp_mixed,1
