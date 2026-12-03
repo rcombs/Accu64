@@ -1,5 +1,57 @@
 # Console qualification
 
+## One-entry VI queue across a graphics wait
+
+The source archive ROM used the pinned libdragon SDK.
+ROM SHA-256 `2e38addcc691ce820895bee70572d7655d87ab71f70abcd566a3335979dd86d3`.
+The NTSC N64 with an Expansion Pak and EverDrive-64 X7 loaded it
+over volatile USB after 5.030 seconds off with four neutral controllers.
+The full batch and targeted RUN 380 passed and supplied six pairs.
+The 577-row batch retained the two known X7 and controller-fixture
+exceptions at 139 and 539. All three optical packets matched USB.
+
+Both arms entered the graphics wait with the first VI token in
+the one-entry queue and removed that same token after the wait.
+The outstanding arm handled the next VI while the slot was full
+and dropped its notification in every sample. The drained arm
+received its posted completion, freed the slot and accepted the
+next VI in every sample. Raw MI.DP, CPU ACK, software post and
+receipt are separately timestamped. [Test schedule](rdp.md#one-entry-vi-queue-during-graphics-wait)
+
+| Prior work | Graphics wait Count | Prior END to raw MI.DP | Raw MI.DP to receipt | Software post to receipt |
+| --- | ---: | ---: | ---: | ---: |
+| Outstanding | 8,987–10,758 | 8,864–10,661 | 136–244 | 13–33 |
+| Drained | 5–8 | 8,855–10,661 | 766,783–768,592 | 766,661–768,416 |
+
+| Prior work | First VI | Next VI | Raw MI.DP | DP ACK | Software post | Software receipt |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Outstanding | 500,341–500,510 | 1,283,891–1,284,090 | 1,286,936–1,288,735 | 1,287,091–1,288,836 | 1,287,112–1,288,857 | 1,287,126–1,288,889 |
+| Drained | 500,396–500,510 | 1,283,922–1,284,077 | 509,507–511,320 | 509,662–511,421 | 509,683–511,442 | 1,278,096–1,278,115 |
+
+The second table uses launch-relative Count. Pinned Mupen v23
+ran the same ROM and returned from the outstanding wait in
+144–265 Count. Its queue stayed full and returned the first token
+before the next VI, with zero dropped notifications during the wait.
+The prior retrace-deadline arms still passed on the N64. With late
+construction and prior work outstanding, their signed slack was
+−1,237–−907 Count.
+
+The Castle Grounds probe and control each authenticated 6,820 reports.
+At the six shared three-field intervals, the N64 prior-graphics wait
+entered with busy DPC and an empty graphics completion queue,
+lasted 687,847–758,631 Count and crossed one handled VI with the
+one-entry VI queue still full. Mupen v23 and ares v15 already had the
+graphics message queued at those waits and crossed no handled VI.
+Game script duration and the graphics producer, renderer and IRQ
+contributions remain separate questions. The Accu64 ranges come
+from private lists and synthetic notification slots.
+
+Authenticated physical pair SHA-256 `7823145b0e61ca1852e2843c7dcf3bd428bd151953ef7f427f5199c35f548a35`.
+Comparison receipt `camera-q2404-scene-native-cross-01.json`
+SHA-256 `25b614bd4313902a34c7775e104ad27e0899628a778f654eba0f7fddc39d7a9c`.
+Standalone hardware raw USB SHA-256 `62fb23675c78e04f2c41bb3616a535f1a6f1cf1c0f39eaa9bbebe804a531ff5a`.
+Standalone Mupen packet SHA-256 `2aea73839acc217eb8f3b21e1d278047ae1669e4a25806c79ad8392dc61a608b`.
+
 ## Second retrace deadline with a graphics handoff
 
 ID 380 was built with the pinned libdragon SDK from a source archive.
