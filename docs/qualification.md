@@ -1,5 +1,61 @@
 # Console qualification
 
+## Fixed audio dispatch across a graphics yield deadline
+
+Test 382 was built from source revision `d8c8076` with the pinned
+libdragon SDK. ROM SHA-256
+`053fa206a864dedceab4856f06c94bfceb2650fa75e31b85f5d056a42f086238`.
+An NTSC N64 with Expansion Pak and EverDrive-64 X7 cold-booted the ROM
+over volatile USB after 5.030 seconds powered off with four neutral
+controllers. The 581-row batch had 207 exact matches, 141 timings in
+range, 231 observations and one expected breakpoint. The known X7
+format difference at 139 was the only exception. Test 382 passed
+the cold batch and targeted rerun. All three checked-in optical
+packets matched USB generations 1, 1 and 2.
+
+The table covers three repeats per arm from each of those two runs.
+Absolute brackets are CP0 Count from launch. The signed column is
+computed from the release and raw SP brackets within each trial.
+[Standalone schedule](rdp.md#fixed-request-graphics-preemption)
+
+| Graphics work | Second request check | SET_SIG0 write | Second audio release | Raw final graphics SP | Audio release minus final SP |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Short | 20,003–20,146 | — | 36,010–36,054 | 18,662–19,041 | +16,995 to +17,383 |
+| Long | 20,064–20,212 | 20,136–20,197 | 36,009–36,021 | 46,638–46,721 | −10,712 to −10,619 |
+
+The long arm's second graphics yield was visible at 30,937–31,022
+Count. The short arm had already submitted its list when the CPU
+checked the second request. DPC_STATUS was `0x060` or `0x068` with
+both range-valid bits clear. In the long arm the cursor was still
+at the empty range and STATUS was `0x0a8`. The independent END
+acceptance brackets were 18,646–18,792 Count (short) and
+46,646–46,751 (long). Raw MI.DP arrived at 287,143–287,407 and
+314,920–315,084 Count respectively.
+
+Pinned Mupen v23 on the exact ROM dispatched both audio tasks,
+with its second release at 36,008–36,045 Count. The short arm's
+signed interval was +22,453 to +22,538 Count. The long arm's CPU
+read back SIG0 after writing it. Graphics reached its final PC
+with SP_STATUS `0x2c3` and no second yield. The second audio release
+followed final SP by +14,375 to +14,512 Count. Both arms failed the signed
+timing check. The Castle Grounds observer separately showed the
+second audio task dispatching on both selected emulators after
+graphics final SP, while it preceded final graphics SP on N64.
+The fixture uses original work and independently measured
+acceptance windows.
+
+Two integration builds with the unaligned overlap sampler passed
+382 but reported about 303 kB at the first SI milestone in 1024
+and failed its SP timing and progress checks. Aligning the overlap
+sampler to a 32-byte instruction-cache line restored about 381 kB
+and passed 1024 with its existing windows. The paced-list and DMA
+buffer addresses also match the earlier qualified layout.
+
+USB wire SHA-256 `cbb6b95c163d471d69bf4452f96b6f773637d35d35396362f9da5e040951a8e5`.
+USB text SHA-256 `e53e28740c9775ea7edbdb3f0e9b6fbc389fe6e6603e7c9925f1b42f501250d1`.
+Mupen RAM packet SHA-256
+`a7b8a2804fac3229042025faf7235fe530a1a469cd8b83fcb0fafe556689e96b`.
+
 ## Graphics RSP yield and RDP drain
 
 Test 381 was built from source revision `3440bc5` with the pinned libdragon
