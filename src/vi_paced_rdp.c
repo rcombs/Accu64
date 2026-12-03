@@ -68,7 +68,14 @@ struct preempt_run {
     struct rdp_vi_snapshot at_request;
 };
 static struct preempt_run preempts[YIELD_REPEATS][PREEMPT_ARMS];
-static unsigned yield_count, preempt_count;
+enum { PRODUCER_LENGTHS = 2, PRODUCER_MODES = 2 };
+static const unsigned producer_loops[PRODUCER_LENGTHS] = {2048, 8192};
+struct producer_run {
+    struct rdp_vi_bracket release, work, sp, dp, accepted, current;
+    uint32_t beam, failed, sp_status, sp_pc, sp_dpc, sp_mi, dp_ack, sp_ack;
+};
+static struct producer_run producers[YIELD_REPEATS][PRODUCER_LENGTHS][PRODUCER_MODES];
+static unsigned yield_count, preempt_count, producer_count;
 static uint32_t yield_end;
 static bool yield_ai_owned;
 
@@ -349,9 +356,14 @@ static void paced_416(struct accu_result *r) { paced_case(r, 1); }
 static void emit_retrace(struct text_chunk *, rdp_vi_text_line);
 static void emit_yield(struct text_chunk *, rdp_vi_text_line);
 static void emit_preempt(struct text_chunk *, rdp_vi_text_line);
+static void emit_producer(struct text_chunk *, rdp_vi_text_line);
 
 void accu_rdp_vi_emit(unsigned id, struct text_chunk *chunk, rdp_vi_text_line emit)
 {
+    if (id == RDP_VI_PRODUCER) {
+        emit_producer(chunk, emit);
+        return;
+    }
     if (id == RDP_VI_PREEMPT) {
         emit_preempt(chunk, emit);
         return;
@@ -875,6 +887,7 @@ enum { YIELD_RENDER_MIN = 260000, YIELD_RENDER_MAX = 350000 };
 struct yield_poll {
     struct yield_run *out;
     uint32_t start, last_dp_clear, last_end_clear, last_current_short;
+    struct rdp_vi_bracket *work;
 };
 
 static void yield_snapshot(struct yield_edge *e, uint32_t mi)
@@ -895,6 +908,12 @@ static bool wait_yield(struct yield_poll *p, struct yield_edge *sp, uint32_t rel
         const uint32_t lo = TICKS_READ() - p->start;
         const uint32_t mi = *mi_interrupt;
         const uint32_t hi = TICKS_READ() - p->start;
+        if (p->work && !p->work->hi) {
+            if (*sp_status & SP_STATUS_SIG1)
+                p->work->hi = TICKS_READ() - p->start;
+            else
+                p->work->lo = hi;
+        }
         if (!r->accepted.hi) {
             if (dpc[DPC_END] == yield_end && !(dpc[DPC_STATUS] & (START_VALID | END_VALID))) {
                 r->accepted = (struct rdp_vi_bracket){p->last_end_clear, TICKS_READ() - p->start};
@@ -941,7 +960,7 @@ static bool wait_yield(struct yield_poll *p, struct yield_edge *sp, uint32_t rel
     }
 }
 
-static bool begin_yield(struct yield_poll *poll, uint32_t start_bus)
+static bool begin_yield(struct yield_poll *poll, uint32_t start_bus, bool with_ai)
 {
     struct yield_run *r = poll->out;
     accu_dmem_bw_dp_reset();
@@ -955,7 +974,7 @@ static bool begin_yield(struct yield_poll *poll, uint32_t start_bus)
         r->failed = 1;
         return false;
     }
-    accu_overlap_ai_start(true);
+    accu_overlap_ai_start(with_ai);
     poll->start = TICKS_READ();
     r->beam = paced_vi[4];
     r->ai_launch = paced_ai[2];
@@ -966,7 +985,7 @@ static bool begin_yield(struct yield_poll *poll, uint32_t start_bus)
 static bool yield_trial(struct yield_run *r, unsigned count, uint32_t start_bus)
 {
     struct yield_poll poll = {.out = r};
-    if (!begin_yield(&poll, start_bus))
+    if (!begin_yield(&poll, start_bus, true))
         return false;
     for (unsigned i = 0; i <= 2 * count; ++i) {
         const bool audio = i & 1, final = i == 2 * count;
@@ -1023,7 +1042,7 @@ static void restore_yield(void)
     restore_paced();
 }
 
-__attribute__((cold)) static bool setup_yield(struct accu_result *result, uint32_t base)
+__attribute__((cold)) static bool setup_yield(struct accu_result *result, uint32_t base, bool producer)
 {
     static const uint32_t mode[14] = {
         PACED_VI_CONTROL, 0, PACED_WIDTH, 1023, 0, 0x03e52239, 0x20d, 0xc15,
@@ -1053,7 +1072,8 @@ __attribute__((cold)) static bool setup_yield(struct accu_result *result, uint32
     paced_vi[0] = 0;
     setup_paced_list();
     yield_end = base + sizeof paced_commands;
-    if (!accu_rsp_yield_prepare(base, yield_end)) {
+    if (!(producer ? accu_rsp_producer_prepare(base, yield_end) :
+                     accu_rsp_yield_prepare(base, yield_end))) {
         accu_exact(result, 1, 0);
         return false;
     }
@@ -1072,7 +1092,7 @@ __attribute__((cold)) static void yield_case(struct accu_result *result)
     yield_count = 0;
     memset(yields, 0, sizeof yields);
     const uint32_t base = (uintptr_t)paced_commands & 0x1fffffffu;
-    if (!setup_yield(result, base))
+    if (!setup_yield(result, base, false))
         return;
     uint32_t failed = 0;
     for (unsigned rep = 0; rep < YIELD_REPEATS; ++rep) {
@@ -1148,7 +1168,7 @@ static bool preempt_trial(struct preempt_run *run, bool longer, uint32_t start_b
     struct yield_run *r = &run->trace;
     struct yield_poll poll = {.out = r};
     accu_rsp_yield_loops(RSP_GFX_LOOPS);
-    if (!begin_yield(&poll, start_bus))
+    if (!begin_yield(&poll, start_bus, true))
         return false;
     preempt_release(&poll, 0, RSP_GFX_ENTRY, true);
     if (!preempt_sp(&poll, 0, AUDIO_FIRST - 400) ||
@@ -1241,7 +1261,7 @@ __attribute__((cold)) static void preempt_case(struct accu_result *result)
     preempt_count = 0;
     memset(preempts, 0, sizeof preempts);
     const uint32_t base = (uintptr_t)paced_commands & 0x1fffffffu;
-    if (!setup_yield(result, base))
+    if (!setup_yield(result, base, false))
         return;
     unsigned failed = 0;
     for (unsigned rep = 0; rep < YIELD_REPEATS; ++rep) {
@@ -1290,11 +1310,105 @@ __attribute__((cold)) static void emit_preempt(struct text_chunk *chunk, rdp_vi_
         }
 }
 
+__attribute__((cold)) static bool producer_trial(struct producer_run *out,
+                                                 unsigned loops, bool wait, uint32_t base)
+{
+    struct yield_run r = {0};
+    struct yield_poll poll = {.out = &r, .work = &out->work};
+    accu_rsp_producer_configure(loops, wait);
+    if (!begin_yield(&poll, base, false)) {
+        out->failed = 1;
+        return false;
+    }
+    preempt_release(&poll, 0, RSP_GFX_ENTRY, false);
+    const bool saw_sp = preempt_sp(&poll, 0, TICKS_FROM_MS(30));
+    const bool saw_dp = saw_sp && wait_yield(&poll, NULL, 0, TICKS_FROM_MS(30));
+    const struct yield_edge *sp = &r.sp[0], *dp = &r.dp;
+    out->beam = r.beam;
+    out->release = r.release[0];
+    out->sp = sp->tick;
+    out->dp = dp->tick;
+    out->accepted = r.accepted;
+    out->current = r.current;
+    out->sp_status = sp->status;
+    out->sp_pc = sp->pc;
+    out->sp_dpc = sp->dpc;
+    out->sp_mi = sp->mi;
+    out->sp_ack = sp->ack;
+    out->dp_ack = dp->ack;
+
+    if ((r.beam & 0x3feu) != YIELD_PHASE || r.ai_launch || !saw_sp ||
+        !preempt_edge(sp, 0x143, RSP_PRODUCER_HALT))
+        out->failed |= 2;
+    const int32_t body_lo = (int32_t)(out->work.lo - out->release.hi);
+    const int32_t body_hi = (int32_t)(out->work.hi - out->release.lo);
+    const int32_t loop_count = 3 * (int32_t)loops;
+    if (!out->work.hi || body_lo < loop_count - 256 || body_hi > loop_count + 768)
+        out->failed |= 4;
+    if (!saw_dp || !r.accepted.hi || !r.current.hi || dp->end != yield_end ||
+        dp->current != yield_end || (dp->dpc & DPC_BUSY) || (dp->after_ack & MI_DP) ||
+        !accu_dmem_bw_dp_payload())
+        out->failed |= 8;
+    const int32_t completion_lo = (int32_t)(sp->tick.lo - out->work.hi);
+    const int32_t completion_hi = (int32_t)(sp->tick.hi - out->work.lo);
+    if (wait ? completion_lo < 260000 || completion_hi > 275000 ||
+               (sp->dpc & DPC_BUSY) || sp->end != yield_end || sp->current != yield_end ||
+               (int32_t)(dp->tick.hi - sp->tick.lo) > 1024 ||
+               (int32_t)(sp->tick.hi - dp->tick.lo) > 1024
+             : completion_hi > 1024 || sp->tick.hi >= dp->tick.lo)
+        out->failed |= 16;
+    return !out->failed;
+}
+
+__attribute__((cold)) static void producer_case(struct accu_result *result)
+{
+    producer_count = 0;
+    memset(producers, 0, sizeof producers);
+    const uint32_t base = (uintptr_t)paced_commands & 0x1fffffffu;
+    if (!setup_yield(result, base, true))
+        return;
+    unsigned failed = 0;
+    for (unsigned rep = 0; rep < YIELD_REPEATS; ++rep) {
+        producer_count = rep + 1;
+        for (unsigned len = 0; len < PRODUCER_LENGTHS; ++len)
+            for (unsigned i = 0; i < PRODUCER_MODES; ++i) {
+                const unsigned wait = (i + rep) % PRODUCER_MODES;
+                struct producer_run *r = &producers[rep][len][wait];
+                if (!producer_trial(r, producer_loops[len], wait, base)) {
+                    failed |= 1u << (2 * len + wait);
+                    if (paced_inflight || !r->dp.hi)
+                        goto done;
+                }
+            }
+    }
+done:
+    accu_exact(result, failed, 0);
+}
+
+__attribute__((cold)) static void emit_producer(struct text_chunk *chunk, rdp_vi_text_line emit)
+{
+    for (unsigned rep = 0; rep < producer_count; ++rep)
+        for (unsigned len = 0; len < PRODUCER_LENGTHS; ++len)
+            for (unsigned wait = 0; wait < PRODUCER_MODES; ++wait) {
+                const struct producer_run *r = &producers[rep][len][wait];
+                if (!r->beam && !r->failed)
+                    continue;
+                emit(chunk, "ACCU64/1 GFXWORK %u %u %u %u %u %x %u %u %u %u %u %u %03x %03x %03x %02x\n",
+                     RDP_VI_PRODUCER, rep, producer_loops[len], wait, r->beam, r->failed,
+                     r->release.lo, r->release.hi, r->work.lo, r->work.hi, r->sp.lo, r->sp.hi,
+                     r->sp_status, r->sp_pc, r->sp_dpc, r->sp_mi);
+                emit(chunk, "ACCU64/1 GFXWORKDP %u %u %u %u %u %u %u %u %u %u %u %u\n",
+                     RDP_VI_PRODUCER, rep, producer_loops[len], wait, r->accepted.lo, r->accepted.hi,
+                     r->current.lo, r->current.hi, r->dp.lo, r->dp.hi, r->sp_ack, r->dp_ack);
+            }
+}
+
 const struct accu_test accu_rdp_vi_tests[] = {
     {RDP_VI_FIRST, "rdp.vi-paced-fullsync.192", paced_192},
     {RDP_VI_SECOND, "rdp.vi-paced-fullsync.416", paced_416},
     {RDP_VI_RETRACE, "rdp.vi-second-retrace-deadline", retrace_case},
     {RDP_VI_YIELD, "rdp.rsp-graphics-yield-drain", yield_case},
     {RDP_VI_PREEMPT, "rdp.rsp-graphics-audio-deadline", preempt_case},
+    {RDP_VI_PRODUCER, "rdp.rsp-graphics-producer-clock", producer_case},
     {0},
 };

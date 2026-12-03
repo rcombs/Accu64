@@ -34,6 +34,10 @@ bool accu_rsp_yield_prepare(uint32_t start, uint32_t end);
 void accu_rsp_yield_loops(unsigned loops);
 void accu_rsp_yield_start(unsigned pc, bool request);
 uint32_t accu_rsp_yield_segments(void);
+enum { RSP_PRODUCER_HALT = 0x578 };
+bool accu_rsp_producer_prepare(uint32_t start, uint32_t end);
+void accu_rsp_producer_configure(unsigned loops, bool wait);
+
 
 __attribute__((cold)) bool accu_overlap_ai_claim(struct accu_result *);
 void accu_overlap_ai_start(bool active);

@@ -2257,6 +2257,42 @@ uint32_t accu_rsp_yield_segments(void)
     return sp_dmem[OBSERVATION_OFFSET / 4];
 }
 
+__attribute__((cold)) bool accu_rsp_producer_prepare(uint32_t start, uint32_t end)
+{
+    const unsigned regs[] = {7, 8, 9, 10};
+    const uint32_t code[] = {
+        ACTIVE_ORI(7, 0, 2048), 0x24e7ffff, 0x14e0fffe, 0, /* Fixed scalar loop. */
+        0x3c090000u | start >> 16, ACTIVE_ORI(9, 9, start & 0xffff), ACTIVE_MTC0(9, 8),
+        0x3c0a0000u | end >> 16, ACTIVE_ORI(10, 10, end & 0xffff), ACTIVE_MTC0(10, 9),
+        ACTIVE_ORI(8, 0, SP_WSTATUS_SET_SIG1), ACTIVE_MTC0(8, STATUS),
+        0, 0, /* Optional unconditional branch to BREAK. */
+        ACTIVE_MFC0(8, 10), 0x150afffe, 0, /* CURRENT must reach the submitted END. */
+        ACTIVE_MFC0(8, 11), 0x31080740, 0x1500fffa, 0, /* Recheck until range and renderer are idle. */
+        13, 0,
+    };
+    _Static_assert(PROGRAM_OFFSET + 22 * 4 == (int)RSP_PRODUCER_HALT &&
+                   sizeof code / sizeof *code <= PROGRAM_WORDS, "Producer program fits saved IMEM");
+    if (!save_registers(regs, sizeof regs / sizeof *regs, sizeof code / sizeof *code))
+        return false;
+    save_data(sp_dmem + OBSERVATION_OFFSET / 4, 1);
+    volatile uint32_t *const task_type = sp_dmem + 0xfc0 / 4;
+    save_data(task_type, 1);
+    *task_type = 1; /* Graphics task classification for low-level RSP schedulers. */
+    static const uint32_t clear[] = {SP_WSTATUS_CLEAR_SIG0, SP_WSTATUS_CLEAR_SIG1, SP_WSTATUS_CLEAR_SIG2};
+    for (unsigned i = 0; i < 3; ++i)
+        restore.restore_signals |= clear[i] << !!(restore.state.status & (SP_STATUS_SIG0 << i));
+    write_program(code, sizeof code / sizeof *code);
+    sync_access();
+    return true;
+}
+
+__attribute__((cold)) void accu_rsp_producer_configure(unsigned loops, bool wait)
+{
+    sp_imem[PROGRAM_OFFSET / 4] = ACTIVE_ORI(7, 0, loops);
+    sp_imem[PROGRAM_OFFSET / 4 + 12] = wait ? 0 : 0x10000008;
+    sync_access();
+}
+
 /* Use the same source, row geometry and payload as progressive read 277. */
 bool accu_dmem_bw_prepare(struct dmem_bw_geometry *g)
 {
