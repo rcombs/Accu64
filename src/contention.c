@@ -1,0 +1,381 @@
+#include "accu64.h"
+#include "contention.h"
+
+#include <limits.h>
+#include <libdragon.h>
+
+enum { DP = 1, AI = 2, SP = 4, PI = 8, SI = 16 };
+enum { SP_BYTES = 128 * 1024, PI_BYTES = 32 * 1024, GPU_WORDS = 512 * 512 / 2 };
+enum { FILL = 0x39cf39cf, TAG = 0x6d3a52c7 };
+struct profile {
+    unsigned id, background, treatment, phases;
+    bool anchored, extended, long_window;
+};
+static const struct profile profiles[] = {
+    {800, 0, DP, 16, false, false, false},
+    {806, 0, AI, 16, false, false, false},
+    {812, DP, DP | AI, 16, false, false, false},
+    {818, DP | AI, DP | AI | SP, 16, false, false, false},
+    {824, DP | AI, DP | AI | PI, 128, false, true, false},
+    {830, DP | AI, DP | AI | SI, 128, false, true, true},
+    {836, DP, DP | AI, 32, true, false, false},
+    {842, DP | AI, DP | AI | SP, 32, true, false, false},
+};
+enum { PROFILE_COUNT = sizeof profiles / sizeof *profiles };
+static bool batch;
+static struct { bool valid; struct accu_result metrics[9]; } cohorts[PROFILE_COUNT];
+
+void accu_contention_batch(bool enabled)
+{
+    batch = enabled;
+    for (unsigned i = 0; i < PROFILE_COUNT; ++i) cohorts[i].valid = false;
+}
+
+bool accu_contention_extended(unsigned id)
+{
+    for (unsigned i = 0; i < PROFILE_COUNT; ++i)
+        if (profiles[i].extended && id >= profiles[i].id && id < profiles[i].id + 6)
+            return true;
+    return false;
+}
+
+static _Alignas(16) uint32_t ring[256];
+static _Alignas(64) uint16_t scanout[320 * 240];
+static _Alignas(64) uint32_t pixels[GPU_WORDS];
+static _Alignas(8) uint32_t commands[18];
+static _Alignas(8192) uint32_t audio[256];
+static _Alignas(16) uint32_t sp_source[SP_BYTES / 4];
+static _Alignas(16) uint32_t pi_target[PI_BYTES / 4];
+static _Alignas(16) uint32_t si_target[16];
+static uint32_t sp_backup[1024], pif_words[16], rom_words[2];
+static volatile uint32_t *const vi = (void *)0xa4400000;
+static volatile uint32_t *const dp = (void *)0xa4100000;
+static volatile uint32_t *const ai = (void *)0xa4500000;
+static volatile uint32_t *const sp = (void *)0xa4040000;
+static volatile uint32_t *const dmem = (void *)0xa4000000;
+static volatile uint32_t *const pi = (void *)0xa4600000;
+static volatile uint32_t *const si = (void *)0xa4800000;
+static volatile uint32_t *const mi = (void *)0xa4300000;
+static uint32_t saved_sr, saved_vi[14], saved_masks, saved_dp_flags;
+static uint32_t saved_sp_mem, saved_sp_dram, saved_pi_mem, saved_pi_cart, saved_si_mem;
+static bool saved_pi_irq;
+static unsigned owned, inflight, command_bytes, audio_bytes, pixel_words;
+uint32_t volatile accu_mix_launched;
+static bool in_kernel;
+static unsigned slot_extra;
+
+static unsigned launched_units(void)
+{
+    unsigned bits = accu_mix_launched;
+    return (bits & 1 ? DP : 0) | (bits & 2 ? AI : 0) | (bits & 4 ? slot_extra : 0);
+}
+
+static uint32_t phys(const void *p) { return (uintptr_t)p & 0x1fffffffu; }
+static void *uncached(const void *p) { return (void *)(uintptr_t)(phys(p) | 0xa0000000u); }
+static void sync_cpu(void) { __asm__ volatile("sync" ::: "memory"); }
+static uint32_t flags(uint32_t v)
+{
+    uint32_t r = 0;
+    for (unsigned i = 0; i < 3; ++i) r |= (v & (1u << i) ? 2u : 1u) << (i * 2);
+    return r;
+}
+static unsigned irq_index(unsigned unit)
+{
+    return unit == DP ? 5 : unit == AI ? 2 : unit == PI ? 4 : 1;
+}
+static bool drain(unsigned unit)
+{
+    uint32_t start = TICKS_READ();
+    for (unsigned i = 0; i < 1048576; ++i) {
+        bool busy = unit == DP ? !(mi[2] & 0x20) : unit == AI ? (ai[3] & 0x40000000u) != 0 :
+                    unit == SP ? (sp[5] || sp[6]) : unit == PI ? (pi[4] & 3) != 0 : (si[6] & 3) != 0;
+        if (!busy) return true;
+        if ((uint32_t)(TICKS_READ() - start) >= TICKS_FROM_MS(100)) break;
+    }
+    return false;
+}
+static void acknowledge(unsigned unit)
+{
+    if (unit == DP) mi[0] = 0x800;
+    if (unit == AI) ai[3] = 0;
+    if (unit == PI && !saved_pi_irq) pi[4] = 2;
+    if (unit == SI) si[6] = 0;
+}
+
+static void restore(void)
+{
+    if (in_kernel) inflight = launched_units();
+    for (unsigned unit = 1; unit <= SI; unit <<= 1) {
+        if (!(owned & unit)) continue;
+        if ((inflight & unit) && !drain(unit)) {
+            if (unit == AI) ai[2] = 0;
+            continue; /* Leave a late test-owned IRQ masked on failure. */
+        }
+        acknowledge(unit);
+        if (unit == DP) dp[3] = flags(saved_dp_flags);
+        if (unit == AI) ai[2] = 0;
+        if (unit == SP) {
+            for (unsigned i = 0; i < 1024; ++i) dmem[i] = sp_backup[i];
+            sp[0] = saved_sp_mem; sp[1] = saved_sp_dram;
+        }
+        if (unit == PI) { pi[0] = saved_pi_mem; pi[1] = saved_pi_cart; }
+        if (unit == SI) si[0] = saved_si_mem;
+        if (unit != SP) {
+            unsigned bit = irq_index(unit);
+            mi[3] = (saved_masks & (1u << bit) ? 2u : 1u) << (2 * bit);
+        }
+    }
+    vi[0] = 0;
+    for (unsigned i = 1; i < 14; ++i) if (i != 4) vi[i] = saved_vi[i];
+    vi[0] = saved_vi[0];
+    sync_cpu();
+    __asm__ volatile("mtc0 %0,$12; nop; nop; nop" :: "r"(saved_sr) : "memory");
+}
+
+static bool claim(struct accu_result *r, const struct profile *p)
+{
+    owned = inflight = 0;
+    in_kernel = false;
+    unsigned used = p->background | p->treatment | DP; /* Prime a clean DP idle witness. */
+    if (!(sp[4] & 1) || sp[5] || sp[6] || (dp[3] & 0x740) ||
+        (ai[3] & 0xc0000000u) || (pi[4] & 3) || (si[6] & 3) ||
+        (mi[2] & 0x20) || ((used & AI) && (mi[2] & 4)) ||
+        ((used & PI) && (pi[4] & 4)) || ((used & SI) && (mi[2] & 2))) {
+        accu_skip(r, 1);
+        return false;
+    }
+    __asm__ volatile("mfc0 %0,$12" : "=r"(saved_sr));
+    for (unsigned i = 0; i < 14; ++i) saved_vi[i] = vi[i];
+    saved_masks = mi[3]; saved_dp_flags = dp[3] & 7;
+    saved_sp_mem = sp[0]; saved_sp_dram = sp[1];
+    saved_pi_mem = pi[0]; saved_pi_cart = pi[1]; saved_si_mem = si[0];
+    saved_pi_irq = (pi[4] & 8) || (mi[2] & 0x10);
+    if (used & SP) for (unsigned i = 0; i < 1024; ++i) sp_backup[i] = dmem[i];
+    accu_on_cleanup(restore);
+    uint32_t masked = saved_sr & ~1u;
+    __asm__ volatile("mtc0 %0,$12; nop; nop; nop" :: "r"(masked) : "memory");
+    owned = used;
+    for (unsigned unit = 1; unit <= SI; unit <<= 1)
+        if ((used & unit) && unit != SP) mi[3] = 1u << (2 * irq_index(unit));
+    vi[0] = 0;
+    data_cache_hit_writeback_invalidate(ring, sizeof ring);
+    volatile uint32_t *nodes = uncached(ring);
+    for (unsigned i = 0; i < 64; ++i)
+        nodes[i * 4] = (uintptr_t)&nodes[((i + 1) % 64) * 4];
+    for (unsigned i = 0; i < 320 * 240; ++i) scanout[i] = 1;
+    data_cache_hit_writeback(scanout, sizeof scanout);
+    data_cache_hit_writeback_invalidate(pixels, sizeof pixels);
+    if (used & SP) {
+        data_cache_hit_writeback_invalidate(sp_source, sizeof sp_source);
+        volatile uint32_t *ram = uncached(sp_source);
+        for (unsigned i = 0; i < SP_BYTES / 4; ++i) ram[i] = TAG;
+    }
+    if (used & AI) {
+        for (unsigned i = 0; i < 256; ++i) audio[i] = 0;
+        data_cache_hit_writeback(audio, sizeof audio);
+        ai[4] = 1520; ai[5] = 22; ai[2] = 1;
+    }
+    if (used & PI) {
+        data_cache_hit_writeback_invalidate(pi_target, sizeof pi_target);
+        volatile const uint32_t *rom = (void *)0xb0000000;
+        rom_words[0] = rom[0]; rom_words[1] = rom[PI_BYTES / 4 - 1];
+    }
+    if (used & SI) {
+        data_cache_hit_writeback_invalidate(si_target, sizeof si_target);
+        volatile const uint32_t *pif = (void *)0xbfc007c0;
+        for (unsigned i = 0; i < 16; ++i) pif_words[i] = pif[i];
+    }
+    commands[0] = 0xe9000000; commands[1] = 0;
+    data_cache_hit_writeback(commands, 8);
+    dp[3] = flags(0); dp[0] = phys(commands); sync_cpu();
+    inflight |= DP; dp[1] = phys(commands) + 8;
+    if (!drain(DP)) { accu_exact(r, 1u << 7, 0); return false; }
+    acknowledge(DP); inflight &= ~DP;
+    unsigned height = p->long_window ? 512 : 128;
+    unsigned fills = p->long_window ? 4 : 1;
+    pixel_words = 512 * height / 2; audio_bytes = p->long_window ? 1024 : 128;
+    commands[0] = 0xff1001ff; commands[1] = phys(pixels);
+    commands[2] = 0xed000000; commands[3] = 0x00800000u | (height * 4);
+    commands[4] = 0xef300000; commands[5] = 0;
+    commands[6] = 0xf7000000; commands[7] = FILL;
+    for (unsigned i = 0; i < fills; ++i) {
+        commands[8 + i * 2] = 0xf67fc000u | ((height - 1) * 4);
+        commands[9 + i * 2] = 0;
+    }
+    commands[8 + fills * 2] = 0xe9000000; commands[9 + fills * 2] = 0;
+    command_bytes = (10 + fills * 2) * 4;
+    data_cache_hit_writeback(commands, command_bytes);
+    vi[1] = phys(scanout); vi[2] = 320; vi[3] = 1023;
+    vi[5] = 0x03e52239; vi[6] = 0x20d; vi[7] = 0xc15; vi[8] = 0x0c150c15;
+    vi[9] = 0x006c02ec; vi[10] = 0x002501ff; vi[11] = 0x000e0204;
+    vi[12] = 0x200; vi[13] = 0x400; vi[0] = 0x320e;
+    sync_cpu();
+    return true;
+}
+
+static bool wait_line(unsigned line)
+{
+    uint32_t start = TICKS_READ();
+    for (unsigned i = 0; i < 1048576; ++i) {
+        if ((vi[4] & 0x3fe) == line) return true;
+        if ((uint32_t)(TICKS_READ() - start) >= TICKS_FROM_MS(40)) break;
+    }
+    return false;
+}
+
+static unsigned sample(const struct profile *p, unsigned active, unsigned delay,
+                       unsigned line, struct contention_sample *s)
+{
+    *s = (struct contention_sample){.data = (uintptr_t)uncached(ring), .delay = delay,
+        .lock = p->anchored, .slot = {{0, 0, 0xa410000c, 0x160},
+        {0, 0, 0xa450000c, 0x40000000u}, {0, 0, 0xa4040018, 1}}};
+    /* Match untimed buffer writes in both arms as well as the measured body. */
+    volatile uint32_t *fb = uncached(pixels);
+    fb[0] = ~FILL; fb[pixel_words - 1] = ~FILL;
+    s->dp_base = phys(commands);
+    if (active & DP) { s->slot[0].trigger = 0xa4100004; s->slot[0].value = phys(commands) + command_bytes; }
+    if (active & AI) { ai[0] = phys(audio); s->slot[1].trigger = 0xa4500004; s->slot[1].value = audio_bytes; }
+    unsigned extra = (p->background | p->treatment) & (SP | PI | SI);
+    if (extra == SP) {
+        dmem[0] = ~TAG; dmem[1023] = ~TAG;
+        sp[0] = 0; sp[1] = phys(sp_source);
+        if (active & SP) { s->slot[2].trigger = 0xa4040008; s->slot[2].value = 0x1ffff; }
+    } else if (extra == PI) {
+        volatile uint32_t *ram = uncached(pi_target);
+        ram[0] = ~rom_words[0]; ram[PI_BYTES / 4 - 1] = ~rom_words[1];
+        pi[0] = phys(pi_target); pi[1] = 0x10000000;
+        s->slot[2].busy_address = 0xa4600010;
+        if (active & PI) { s->slot[2].trigger = 0xa460000c; s->slot[2].value = PI_BYTES - 1; }
+    } else if (extra == SI) {
+        volatile uint32_t *ram = uncached(si_target);
+        for (unsigned i = 0; i < 16; ++i) ram[i] = ~pif_words[i];
+        si[0] = phys(si_target); s->slot[2].busy_address = 0xa4800018; s->slot[2].mask = 3;
+        if (active & SI) { s->slot[2].trigger = 0xa4800004; s->slot[2].value = 0x1fc007c0; }
+    }
+    sync_cpu();
+    if (!wait_line(line - 2) || !wait_line(line)) return 1;
+    unsigned before_line = vi[4] & 0x3fe;
+    slot_extra = extra;
+    accu_mix_launched = 0;
+    in_kernel = true;
+    if (p->long_window) accu_contention_load_long(s); else accu_contention_load(s);
+    inflight = launched_units();
+    in_kernel = false;
+    unsigned after_line = vi[4] & 0x3fe;
+    if (s->edge_fail) return 1u << 6;
+    unsigned failed = 0, units[3] = {DP, AI, extra};
+    for (unsigned i = 0; i < 3; ++i) {
+        bool pre = (s->pre[i] & s->slot[i].mask) != 0;
+        bool post = (s->post[i] & s->slot[i].mask) != 0;
+        bool expected = units[i] && (active & units[i]);
+        bool overlap = units[i] == SI ? pre && !post : pre && post;
+        if (expected ? !overlap : (pre || post)) failed |= 1u << (i + 1);
+    }
+    if (before_line < 38 || after_line > 508 || after_line < before_line ||
+        vi[0] != 0x320e || vi[1] != phys(scanout) || vi[9] != 0x006c02ec)
+        failed |= 1u << 4;
+    if (s->final != s->data || !s->elapsed || s->elapsed > TICKS_FROM_MS(10)) failed |= 1u << 5;
+    for (unsigned unit = 1; unit <= SI; unit <<= 1) {
+        if (!(active & unit)) continue;
+        if (!drain(unit)) return failed | (1u << 7);
+        acknowledge(unit); inflight &= ~unit;
+    }
+    if ((active & DP) && (fb[0] != FILL || fb[pixel_words - 1] != FILL)) failed |= 1u << 8;
+    if ((active & SP) && (dmem[0] != TAG || dmem[1023] != TAG)) failed |= 1u << 9;
+    if (active & PI) {
+        volatile const uint32_t *ram = uncached(pi_target);
+        if (ram[0] != rom_words[0] || ram[PI_BYTES / 4 - 1] != rom_words[1]) failed |= 1u << 9;
+    }
+    if (active & SI) {
+        volatile const uint32_t *ram = uncached(si_target);
+        for (unsigned i = 0; i < 16; ++i) if (ram[i] != pif_words[i]) failed |= 1u << 9;
+    }
+    return failed;
+}
+
+static void remember(unsigned index, const struct accu_result *r)
+{
+    if (!batch) return;
+    for (unsigned i = 0; i < 9; ++i) cohorts[index].metrics[i] = *r;
+    cohorts[index].valid = true;
+}
+
+static void contention_case(struct accu_result *r, unsigned index, unsigned metric)
+{
+    const struct profile *p = &profiles[index];
+    if (batch && cohorts[index].valid) { *r = cohorts[index].metrics[metric]; return; }
+    if (!claim(r, p)) { remember(index, r); return; }
+    int32_t lo[3] = {INT32_MAX, INT32_MAX, INT32_MAX}, hi[3] = {INT32_MIN, INT32_MIN, INT32_MIN};
+    uint32_t width = 0, phase_lo = UINT32_MAX, phase_hi = 0;
+    for (unsigned n = 0; n < p->phases; ++n) {
+        unsigned delay = p->anchored ? n : p->phases == 16 ?
+            (n < 8 ? n : ((n - 8) * 293 + 17) % 2048) :
+            (n < 64 ? n : ((n - 64) * 73 + 17) % 2048);
+        if (p->long_window) delay = n % 8;
+        /* The long-window grid crosses 16 scanlines with eight fine delays:
+         * 128 distinct coordinates, rather than repeating the same grid. */
+        unsigned line = p->long_window ? 80 + 2 * (n / 8) : 80 + 2 * (n * 128 / p->phases);
+        for (unsigned order = 0; order < 2; ++order) {
+            struct contention_sample s[2];
+            for (unsigned a = 0; a < 2; ++a) {
+                unsigned arm = a ^ order;
+                unsigned failed = sample(p, arm ? p->treatment : p->background, delay, line, &s[arm]);
+                if (failed) {
+                    accu_exact(r, failed | arm << 12 | n << 16 | order << 24, 0);
+                    remember(index, r); return;
+                }
+                if (p->anchored) {
+                    uint32_t w = s[arm].edge_hi - s[arm].edge_lo;
+                    uint32_t l = s[arm].start - s[arm].edge_hi, h = s[arm].start - s[arm].edge_lo;
+                    if (w > width) width = w;
+                    if (l < phase_lo) phase_lo = l;
+                    if (h > phase_hi) phase_hi = h;
+                }
+            }
+            int32_t v[3] = {s[0].elapsed, s[1].elapsed, (int32_t)s[1].elapsed - (int32_t)s[0].elapsed};
+            for (unsigned i = 0; i < 3; ++i) { if (v[i] < lo[i]) lo[i] = v[i]; if (v[i] > hi[i]) hi[i] = v[i]; }
+        }
+    }
+    uint32_t values[] = {lo[0], hi[0], lo[1], hi[1], lo[2], hi[2], width, phase_lo, phase_hi};
+    if (batch) {
+        for (unsigned i = 0; i < 9; ++i) accu_observe(&cohorts[index].metrics[i], values[i]);
+        cohorts[index].valid = true;
+    }
+    accu_observe(r, values[metric]);
+}
+
+#define MIX_PROFILES(X) \
+    X(800, 0, "vi-rdp") X(806, 1, "vi-ai") X(812, 2, "vi-rdp-ai") \
+    X(818, 3, "vi-rdp-ai-sp") X(824, 4, "vi-rdp-ai-pi") X(830, 5, "vi-rdp-ai-si") \
+    X(836, 6, "vi-rdp-ai-lock") X(842, 7, "vi-rdp-ai-sp-lock")
+#define DEFINE(id, index, label) \
+    static void mix_##id##_0(struct accu_result *r) { contention_case(r, index, 0); } \
+    static void mix_##id##_1(struct accu_result *r) { contention_case(r, index, 1); } \
+    static void mix_##id##_2(struct accu_result *r) { contention_case(r, index, 2); } \
+    static void mix_##id##_3(struct accu_result *r) { contention_case(r, index, 3); } \
+    static void mix_##id##_4(struct accu_result *r) { contention_case(r, index, 4); } \
+    static void mix_##id##_5(struct accu_result *r) { contention_case(r, index, 5); }
+MIX_PROFILES(DEFINE)
+#undef DEFINE
+#define PHASE(id, index, metric) static void mix_phase_##id(struct accu_result *r) { contention_case(r, index, metric); }
+PHASE(848, 6, 6) PHASE(849, 6, 7) PHASE(850, 6, 8)
+PHASE(851, 7, 6) PHASE(852, 7, 7) PHASE(853, 7, 8)
+#undef PHASE
+#define ROWS(id, index, label) \
+    ACCU_OBSERVATION(id, "mix." label ".control.min", mix_##id##_0), \
+    ACCU_OBSERVATION(id+1, "mix." label ".control.max", mix_##id##_1), \
+    ACCU_OBSERVATION(id+2, "mix." label ".test.min", mix_##id##_2), \
+    ACCU_OBSERVATION(id+3, "mix." label ".test.max", mix_##id##_3), \
+    ACCU_OBSERVATION(id+4, "mix." label ".delta.min", mix_##id##_4), \
+    ACCU_OBSERVATION(id+5, "mix." label ".delta.max", mix_##id##_5),
+const struct accu_test accu_contention_tests[] = {
+    MIX_PROFILES(ROWS)
+    ACCU_OBSERVATION(848, "mix.vi-rdp-ai.edge-width", mix_phase_848),
+    ACCU_OBSERVATION(849, "mix.vi-rdp-ai.phase.min", mix_phase_849),
+    ACCU_OBSERVATION(850, "mix.vi-rdp-ai.phase.max", mix_phase_850),
+    ACCU_OBSERVATION(851, "mix.vi-rdp-ai-sp.edge-width", mix_phase_851),
+    ACCU_OBSERVATION(852, "mix.vi-rdp-ai-sp.phase.min", mix_phase_852),
+    ACCU_OBSERVATION(853, "mix.vi-rdp-ai-sp.phase.max", mix_phase_853),
+    {0},
+};
+#undef ROWS

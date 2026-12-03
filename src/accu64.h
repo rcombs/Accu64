@@ -51,6 +51,9 @@ extern const struct accu_test accu_memory_tests[];
 /* Share one measured cohort across memory result rows in a full batch.
  * Explicit single-row runs always disable this reuse. */
 void accu_memory_batch(bool enabled);
+extern const struct accu_test accu_contention_tests[];
+void accu_contention_batch(bool enabled);
+bool accu_contention_extended(unsigned id);
 
 struct accu_si_poll_window {
     uint32_t lower, upper;
