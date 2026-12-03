@@ -1,4 +1,5 @@
 #include "accu64.h"
+#include "device_overlap.h"
 #include "si_visibility.h"
 
 #include <libdragon.h>
@@ -338,7 +339,7 @@ static bool controller_window(struct accu_si_poll_window *window)
     return false;
 }
 
-static bool controller_exchange(unsigned mask, unsigned command, struct accu_si_poll_window *window)
+static bool stage_controller_read(unsigned mask, unsigned command)
 {
     volatile struct si_scratch *work = uncached_scratch();
     volatile uint8_t *packet = (void *)work->packet;
@@ -351,7 +352,13 @@ static bool controller_exchange(unsigned mask, unsigned command, struct accu_si_
     const uint32_t addr = physical(work->left);
     si[SI_DRAM] = addr;
     fence();
-    return controller_window(window) && si[SI_DRAM] == addr + 56;
+    return true;
+}
+
+static bool controller_exchange(unsigned mask, unsigned command, struct accu_si_poll_window *window)
+{
+    return stage_controller_read(mask, command) && controller_window(window) &&
+           si[SI_DRAM] == physical(uncached_scratch()->left) + 56;
 }
 
 static uint32_t controller_guards(volatile const uint32_t *packet, unsigned mask, unsigned command)
@@ -407,11 +414,8 @@ static uint32_t identify(unsigned mask, unsigned command, struct joybus_info *in
     return failures;
 }
 
-static uint32_t controller_buttons(unsigned mask, unsigned connected,
-                                   bool neutral, struct accu_si_poll_window *window)
+static uint32_t check_buttons(unsigned mask, unsigned connected, bool neutral)
 {
-    if (!controller_exchange(mask, JOYBUS_READ, window))
-        return 1u << 9;
     volatile const uint8_t *reply = (const void *)uncached_scratch()->left;
     uint32_t failures = controller_guards(uncached_scratch()->left, mask, JOYBUS_READ);
     for (unsigned port = 0; port < PORTS; ++port) {
@@ -427,6 +431,57 @@ static uint32_t controller_buttons(unsigned mask, unsigned connected,
                 failures |= lane << 4;
     }
     return failures;
+}
+
+static uint32_t controller_buttons(unsigned mask, unsigned connected,
+                                   bool neutral, struct accu_si_poll_window *window)
+{
+    if (!controller_exchange(mask, JOYBUS_READ, window))
+        return 1u << 9;
+    return check_buttons(mask, connected, neutral);
+}
+
+bool accu_overlap_si_claim(struct accu_result *result, unsigned *connected)
+{
+    if (!claim_si(result))
+        return false;
+    struct joybus_info info;
+    struct accu_si_poll_window window;
+    uint32_t failed = identify(15, JOYBUS_INFO, &info, &window);
+    if (failed) {
+        accu_exact(result, failed, 0);
+        return false;
+    }
+    if (info.unsupported) {
+        accu_skip(result, 0x400 | info.unsupported);
+        return false;
+    }
+    *connected = info.connected;
+    return true;
+}
+
+bool accu_overlap_si_stage(void)
+{
+    return stage_controller_read(15, JOYBUS_READ);
+}
+
+uint32_t accu_overlap_si_finish(unsigned connected, uint32_t *reply)
+{
+    if (!wait_idle())
+        return 1u << 9;
+    acknowledge();
+    volatile const uint32_t *packet = uncached_scratch()->left;
+    for (unsigned port = 0; port < PORTS; ++port)
+        reply[port] = packet[port * PORT_BYTES / 4 + 1];
+    uint32_t failed = check_buttons(15, connected, false);
+    if ((*mi_irq & MI_SI) || si[SI_DRAM] != physical(packet) + 56)
+        failed |= 1u << 9;
+    return failed;
+}
+
+void accu_overlap_si_restore(void)
+{
+    release_si();
 }
 
 enum controller_test { INFO, PRESENCE, BUTTONS, MIN_COUNT, MAX_COUNT };

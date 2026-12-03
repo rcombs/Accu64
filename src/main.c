@@ -1,6 +1,7 @@
 #include "accu64.h"
 #include "cpu_rsp_timing.h"
 #include "dcache_index.h"
+#include "device_overlap.h"
 #include "fault.h"
 #include "report.h"
 #include "rdp_vi.h"
@@ -134,7 +135,7 @@ static void run_range(unsigned first, unsigned last, bool batch)
             continue;
         }
         bool quiet_bus = (id >= DCACHE_INDEX_FIRST && id < DCACHE_INDEX_FIRST + DCACHE_INDEX_ARMS) ||
-                         (id >= 500 && id < 600) || (id >= 800 && id < 1000) || (id >= REUSE_FIRST && id <= REUSE_LAST);
+                         (id >= 500 && id < 600) || (id >= 800 && id < 1000) || (id >= REUSE_FIRST && id <= REUSE_LAST) || id == SI_SP_DP_ID;
         if (quiet_bus && !si_prepared) {
             si_prepared = true;
             if (pads_running)
@@ -357,6 +358,7 @@ static void publish(void)
         }
         accu_rdp_vi_emit(id, &chunk, text_line);
         accu_reuse_emit(id, &chunk, text_line);
+        accu_overlap_emit(id, &chunk, text_line);
         const struct rsp_irq_trace *irq = accu_rsp_irq_trace(id);
         if (irq) {
             text_line(&chunk, "ACCU64/1 SPIRQ %u %" PRIu32 " %" PRIu32 "\n",
@@ -769,6 +771,7 @@ int main(void)
     register_tests(accu_rdp_vi_tests);
     register_tests(accu_ai_tests);
     register_tests(accu_si_tests);
+    register_tests(accu_overlap_tests);
     register_tests(accu_pi_tests);
     register_tests(accu_memory_tests);
     register_tests(accu_contention_tests);
