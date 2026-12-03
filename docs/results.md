@@ -572,6 +572,20 @@ request and after SP ACK, and the first and last successor words.
 `IMEMOFFEREDGE` uses the same fields as `IMEMQUEUEEDGE` at checkpoints
 0 queued, 1 drained and 2 raw MI.SP.
 
+ID 396 emits `IMEMCURSORVI` with decimal ID, hexadecimal VI_CONTROL,
+decimal VI_WIDTH and VI_V_SYNC, and hexadecimal VI_H_START.
+`IMEMCURSOR` gives decimal ID, repeat, arm (0 original, 1 instrumented
+with early polling, 2 instrumented with a Count-only wait), VI_CURRENT
+and alignment-to-launch Count. Hexadecimal RDRAM base and saved RSP
+cursor precede the signed decimal payload bytes. Decimal fields give
+the RSP FULL witness, Count before the first observed FULL read, the
+end of the early row bracket and the terminal drain bracket upper bound.
+The last hexadecimal values are the wait arm's first SP DMA flags
+and the failed-check bitmap. The uninstrumented cursor is
+`FFFFFFFF` and its payload is −1. The wait arm omits the early
+row bracket. `IMEMCURSORDELTA` gives decimal ID, repeat and signed
+wait-minus-poll payload bytes.
+
 ID 1025 emits `SPBRANCH` with decimal ID, case (0 BEQ untaken,
 1 BEQ taken, 2 BNE untaken, 3 BNE taken), repeat and arm (0 adjacent,
 1 separated, 2 independent). The remaining fields are the upper

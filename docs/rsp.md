@@ -336,6 +336,31 @@ drain is 126,000–134,000. The promotion bracket, from the last
 observed BUSY+FULL to the first busy successor sample, is at most
 1,400 Count for this polling schedule.
 
+### RSP cursor at the queued write offer
+
+ID 396 compares the uninstrumented ID 393 RSP program against two
+runs of a companion program. All three use the same 256-row wrapping
+IMEM read, taken loop and queued 2 KiB write. The companion inserts
+one `MFC0 SP_DRAM_ADDR` into a spare scalar immediately before
+`MTC0 SP_WR_LEN`. It stores the scalar to DMEM after both DMAs
+drain. The CPU reads DMEM only after the terminal cursor witness.
+
+The uninstrumented control and the first companion arm use the early
+CPU SP-register polling schedule. The second companion arm spins on
+CPU Count through +12,000 before reading SP_STATUS. That first
+read must find BUSY and FULL already set. The CPU then resumes the
+interior, successor and terminal checks. All arms keep the same
+blanked NTSC geometry and start at VI halfline 192. The launch
+timestamp must follow line detection by no more than 192 Count.
+
+Each instrumented read must decode to 24,000–26,624 payload bytes.
+The accepted signed contrast, Count-only wait minus early polling,
+is −256 to +1,152 bytes for this schedule. The trace preserves
+the raw RSP word, absolute payload positions, paired differences
+and CPU FULL observations. The CPU polls bound when FULL was seen.
+The RSP word describes the active cursor at the instruction
+immediately before the offer.
+
 ### Fetch position and DPC offer before a queued write
 
 ID 394 uses the same maximal wrapping read and queued IMEM write
