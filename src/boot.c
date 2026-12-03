@@ -203,13 +203,13 @@ static void test_reset_type_handoff(struct accu_result *result)
 const struct accu_test accu_boot_tests[] = {
     /* A missing marker can indicate a fixed loader jump that bypasses ELF e_entry. */
     {100, "boot.entry.stamp", test_entry_stamp},
-#define BOOT_WORD(slot, name, operation, address) {101 + slot, "boot.entry." #name, test_entry_##name},
+#define BOOT_WORD(slot, name, operation, address) ACCU_OBSERVATION(101 + slot, "boot.entry." #name, test_entry_##name),
 #include "boot_fields.inc"
 #undef BOOT_WORD
     {139, "boot.entry.vi-format-off", test_entry_video_off},
     /* Confirms that the first main call captured state before Accu64's setup. */
     {150, "boot.main.stamp", test_runtime_stamp},
-#define RUNTIME_WORD(id, name) {id, "boot.main." #name, test_runtime_##name},
+#define RUNTIME_WORD(id, name) ACCU_OBSERVATION(id, "boot.main." #name, test_runtime_##name),
     RUNTIME_OBSERVATIONS(RUNTIME_WORD)
 #undef RUNTIME_WORD
     /* Checks that the ELF loader copied the initialized data word. */

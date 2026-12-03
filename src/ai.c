@@ -325,7 +325,7 @@ const struct accu_test accu_ai_tests[] = {
 #define REGISTER_BEAT(id, length, next, rate) {id, "AI " #length "/" #next " @" #rate, beat_##id},
     AI_BEAT_CASES(REGISTER_BEAT)
 #undef REGISTER_BEAT
-#define DAC(id, rate, length, label) {id, "ai.dac." #rate "-" label, dac_##id},
+#define DAC(id, rate, length, label) ACCU_OBSERVATION(id, "ai.dac." #rate "-" label, dac_##id),
     DAC_CASES(DAC)
 #undef DAC
     {417, "ai.dac.adjacent-divider", dac_pair},

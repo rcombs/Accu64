@@ -21,7 +21,10 @@ struct accu_test {
     uint16_t id;
     const char *name;
     void (*run)(struct accu_result *);
+    bool observation; /* Yields ACCU_OBSERVED when the measurement succeeds. */
 };
+
+#define ACCU_OBSERVATION(id, name, run) {id, name, run, true}
 
 /* Exact comparisons and observations have unsigned 32-bit values. Timing
  * samples and inclusive reference endpoints are signed 32-bit values.

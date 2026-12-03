@@ -73,12 +73,19 @@ export also work with the debug transport absent.
 
 ## Read results
 
-An exact result shows the actual and expected word. A timing result shows the
-measurement and its inclusive physical range in the detail screen. The signed
-offset is relative to the range midpoint rounded toward the lower endpoint.
-The signed distance outside the range is zero for any value within the
-inclusive range. Some register and timing cases are observations while
-their standalone hardware ranges are being established.
+- **Exact** compares the actual word with an expected word and reports a
+  match or difference. For example, `boot.main.data` (163) checks that the
+  loader copied the initialized word `0x1b37c9f2`.
+- **Observed** records a value without comparing it to a reference. For
+  example, `si.pif.info.p1` (510) records the controller identification reply
+  or the no-response bytes from port 1. The summary counts recorded values
+  and missing observations separately. An observation is missing if its test
+  produced no value, for example because it was skipped or its setup failed.
+
+A timing result shows the measurement and its inclusive physical range in
+the detail screen. The signed offset is relative to the range midpoint
+rounded toward the lower endpoint. The signed distance outside the range
+is zero for any value within the inclusive range.
 
 Every result page contains a checksummed binary grid beneath the text. Decode
 an unscaled 320×240 screenshot using Pillow, or use the grid options to locate

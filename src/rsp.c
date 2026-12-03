@@ -713,11 +713,11 @@ const struct accu_test accu_rsp_tests[] = {
     {201, "sp.dma.write-row-stride", dma_write_rows},
     BREAK_BASE(REGISTER_BREAK)
     MEM_ADDR_CASES(REGISTER_MEM_ADDR)
-    {229, "rsp.mem-addr.after-halt-cpu-dma", after_halt_cpu_dma},
-    {230, "rsp.dma.short-read-busy-samples", short_dma_samples},
+    ACCU_OBSERVATION(229, "rsp.mem-addr.after-halt-cpu-dma", after_halt_cpu_dma),
+    ACCU_OBSERVATION(230, "rsp.dma.short-read-busy-samples", short_dma_samples),
     /* These encodings use the same adjacent producer and data controls. */
-    {231, "rsp.mem-addr.immediate-cop1-operand", immediate_cop1},
-    {232, "rsp.mem-addr.immediate-canonical-operand", immediate_canonical},
+    ACCU_OBSERVATION(231, "rsp.mem-addr.immediate-cop1-operand", immediate_cop1),
+    ACCU_OBSERVATION(232, "rsp.mem-addr.immediate-canonical-operand", immediate_canonical),
     STRIDE_CASES(REGISTER_STRIDE)
     BREAK_EXTRA(REGISTER_BREAK)
     {0},

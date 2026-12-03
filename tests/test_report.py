@@ -18,7 +18,9 @@ PROGRAM = r'''
 
 int main(void)
 {
-    static const struct accu_test tests[] = {{3, "exact", 0}, {8, "timed", 0}, {10, "fault", 0}};
+    static const struct accu_test tests[] = {
+        {.id = 3, .name = "exact"}, {.id = 8, .name = "timed"}, {.id = 10, .name = "fault"},
+    };
     struct accu_row rows[] = {{.test=&tests[0]}, {.test=&tests[1]}, {.test=&tests[2]}};
     accu_exact(&rows[0].result, 42, 42);
     accu_timing(&rows[1].result, -20, -10, 5);

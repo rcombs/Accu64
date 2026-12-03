@@ -494,19 +494,19 @@ const struct accu_test accu_si_tests[] = {
     {506, "si.read.rejected-address-overlap-8", rejected_overlap},
     {507, "si.read.separate-then-overlap-8", separate_overlap},
     /* Capture the raw ID or the full no-response header and untouched bytes. */
-#define PORT_INFO(port, label) {510 + port, "si.pif.info." #label, info_##label},
+#define PORT_INFO(port, label) ACCU_OBSERVATION(510 + port, "si.pif.info." #label, info_##label),
     PER_PORT(PORT_INFO)
     /* Verify neutral bytes for standard pads and unchanged bytes for absent ports. */
 #define PORT_BUTTONS(port, label) {514 + port, "si.pif.neutral-read." #label, buttons_##label},
     PER_PORT(PORT_BUTTONS)
     {518, "si.pif.neutral-read.batch", buttons_batch},
-    {519, "si.pif.info.batch-masks", presence_batch},
+    ACCU_OBSERVATION(519, "si.pif.info.batch-masks", presence_batch),
     /* Report Count windows without imposing an unmeasured hardware timing band. */
-#define PORT_MIN(port, label) {520 + port, "si.pif.read-window-min." #label, min_##label},
+#define PORT_MIN(port, label) ACCU_OBSERVATION(520 + port, "si.pif.read-window-min." #label, min_##label),
     PER_PORT(PORT_MIN)
-    {524, "si.pif.read-window-min.batch", min_batch},
-#define PORT_MAX(port, label) {525 + port, "si.pif.read-window-max." #label, max_##label},
+    ACCU_OBSERVATION(524, "si.pif.read-window-min.batch", min_batch),
+#define PORT_MAX(port, label) ACCU_OBSERVATION(525 + port, "si.pif.read-window-max." #label, max_##label),
     PER_PORT(PORT_MAX)
-    {529, "si.pif.read-window-max.batch", max_batch},
+    ACCU_OBSERVATION(529, "si.pif.read-window-max.batch", max_batch),
     {0},
 };
