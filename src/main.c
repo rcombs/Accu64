@@ -224,6 +224,9 @@ static void publish(void)
                       id, cache->after.cached, cache->after.backing_before_cache,
                       cache->after.dmem[0], cache->after.backing_after_cache);
             text_line(&chunk, "ACCU64/1 SPCACHE %u refill %08" PRIx32 "\n", id, cache->refilled);
+            if (id == RSP_CACHE_WRITEBACK_TAG)
+                text_line(&chunk, "ACCU64/1 SPCACHE %u tag %08" PRIx32 " %08" PRIx32 "\n",
+                          id, cache->tag_before, cache->tag_after);
         }
         const struct rsp_active_trace *active = accu_rsp_active_trace(id);
         if (active) {

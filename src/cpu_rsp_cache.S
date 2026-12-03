@@ -1,5 +1,26 @@
+#include "rsp_cache.h"
+
     .section .text.accu_rsp_cache,"ax",@progbits
     .set noreorder
+    .macro  sample_tag offset
+    mfc0    $t6,$28
+    mfc0    $t7,$29
+    nop
+    nop
+    cache   0x05,0($a0)             /* Index Load Tag D. */
+    nop
+    nop
+    nop
+    mfc0    $t5,$28
+    nop
+    sw      $t5,\offset($a3)
+    mtc0    $t6,$28
+    mtc0    $t7,$29
+    nop
+    nop
+    nop
+    .endm
+
     .balign 32
     .globl accu_rsp_cache_probe
     .ent accu_rsp_cache_probe
@@ -26,6 +47,11 @@ accu_rsp_cache_probe:
     beqz    $v0,.Lcache_return
      move   $t0,$a0
 
+    li      $t1,RSP_CACHE_TAG_ARM
+    bne     $a2,$t1,1f
+     nop
+    sample_tag RSP_CACHE_TAG_BEFORE_OFFSET
+1:
     li      $t1,2
     bne     $a2,$t1,2f
      nop
@@ -37,6 +63,11 @@ accu_rsp_cache_probe:
     beqz    $v0,.Lcache_return
      nop
 
+    li      $t1,RSP_CACHE_TAG_ARM
+    bne     $a2,$t1,1f
+     nop
+    sample_tag RSP_CACHE_TAG_AFTER_OFFSET
+1:
     cache   0x11,0($a0)             /* Hit Invalidate D, no writeback. */
     sync
     lw      $t0,0($a0)

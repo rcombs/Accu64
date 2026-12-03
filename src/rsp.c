@@ -700,7 +700,9 @@ static uint32_t stride_tag(unsigned word)
     return 0xde5b9031u + word * 0x1725b83du;
 }
 
-enum cache_store_arm { STORE_CACHED, STORE_UNCACHED, WRITEBACK_NEIGHBOR, CACHE_ARMS };
+enum cache_store_arm {
+    STORE_CACHED, STORE_UNCACHED, WRITEBACK_NEIGHBOR, WRITEBACK_TAG = RSP_CACHE_TAG_ARM, CACHE_ARMS,
+};
 
 static uint32_t coherence_lines[8] __attribute__((aligned(32)));
 static struct rsp_cache_trace coherence_traces[CACHE_ARMS];
@@ -711,6 +713,8 @@ extern unsigned accu_rsp_cache_probe(uint32_t *cached, volatile uint32_t *uncach
 
 _Static_assert(offsetof(struct rsp_cache_trace, before) == 12 &&
                offsetof(struct rsp_cache_trace, after) == 56 &&
+               offsetof(struct rsp_cache_trace, tag_before) == RSP_CACHE_TAG_BEFORE_OFFSET &&
+               offsetof(struct rsp_cache_trace, tag_after) == RSP_CACHE_TAG_AFTER_OFFSET &&
                offsetof(struct rsp_cache_sample, backing_after_cache) == 8 &&
                offsetof(struct rsp_cache_sample, dmem) == 12 &&
                offsetof(struct rsp_cache_sample, pc) == 40, "Assembly readback layout");
@@ -718,9 +722,13 @@ _Static_assert(PROGRAM_OFFSET == 0x520 && DMA_OFFSET == 0x6c0, "Assembly SP offs
 
 volatile const struct rsp_cache_trace *accu_rsp_cache_trace(unsigned id)
 {
-    if (id < RSP_CACHE_CACHED || id > RSP_CACHE_SEPARATE)
+    unsigned arm;
+    if (id == RSP_CACHE_WRITEBACK_TAG)
+        arm = WRITEBACK_TAG;
+    else if (id >= RSP_CACHE_CACHED && id <= RSP_CACHE_SEPARATE)
+        arm = id - RSP_CACHE_CACHED;
+    else
         return NULL;
-    unsigned arm = id - RSP_CACHE_CACHED;
     return coherence_ready[arm] ? UncachedAddr(&coherence_traces[arm]) : NULL;
 }
 
@@ -790,6 +798,12 @@ static void cache_publication(struct accu_result *result, enum cache_store_arm a
     failed |= (uint32_t)(trace->refilled != after) << 11;
     failed |= (uint32_t)(trace->before.backing_after_cache != before) << 12;
     failed |= (uint32_t)(trace->after.backing_after_cache != after) << 13;
+    if (arm == WRITEBACK_TAG) {
+        /* TagLo has physical address bits 31:12 above bits 7:6 (state). */
+        const uint32_t dirty_tag = ((dram >> 12) << 8) | 0xc0;
+        failed |= (uint32_t)(trace->tag_before != dirty_tag) << 14;
+        failed |= (uint32_t)(trace->tag_after != dirty_tag) << 15;
+    }
     accu_exact(result, failed, 0);
 }
 
@@ -806,6 +820,11 @@ static void cache_uncached_store(struct accu_result *result)
 static void cache_separate_line(struct accu_result *result)
 {
     cache_publication(result, WRITEBACK_NEIGHBOR);
+}
+
+static void cache_writeback_tag(struct accu_result *result)
+{
+    cache_publication(result, WRITEBACK_TAG);
 }
 
 enum {
@@ -1373,5 +1392,6 @@ const struct accu_test accu_rsp_tests[] = {
     {286, "rsp.imem.align-local", imem_align_local},
     {287, "rsp.imem.align-dram", imem_align_dram},
     {288, "rsp.imem.align-both", imem_align_both},
+    {RSP_CACHE_WRITEBACK_TAG, "cpu.dcache.hit-writeback-tag", cache_writeback_tag},
     {0},
 };
