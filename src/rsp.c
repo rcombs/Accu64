@@ -1110,6 +1110,18 @@ static uint32_t active_tag(unsigned i)
     return 0x79e8692bu ^ (0x01010101u * i);
 }
 
+static bool active_dram_parcel(uint32_t source, uint32_t end, uint32_t cursor)
+{
+    enum { PARCEL = 128, PAGE = 2048 };
+    /* The first parcel starts at the submitted address. A page boundary
+     * restarts the 128-byte spacing, and the last parcel can be short. */
+    if (cursor < source || cursor > end)
+        return false;
+    uint32_t anchor = (source & ~(PAGE - 1)) == (cursor & ~(PAGE - 1)) ?
+                      source : cursor & ~(PAGE - 1);
+    return cursor == end || (cursor - anchor) % PARCEL == 0;
+}
+
 static void active_imem(struct accu_result *result, unsigned arm)
 {
     static const uint32_t left_guard = 0x51a7f00d, right_guard = 0x4ee9c9a1;
@@ -1202,9 +1214,15 @@ static void active_imem(struct accu_result *result, unsigned arm)
         return;
     }
 
+    trace->readback_count = progress_count() - start;
     trace->source = bus;
     trace->length = length;
+    trace->prior_dram = base + 8;
+    trace->rsp_staged_dram = sp_dmem[1];
     trace->busy = trace->qualifying = trace->matching = 0;
+    trace->base_reads = trace->progress_reads = trace->page_reads = 0;
+    const uint32_t terminal_dram = bus + length, first_page = (bus + 0x800u) & ~0x7ffu;
+    uint32_t previous = bus;
     uint32_t failed = (uint32_t)(sp_dmem[2] != 0 || sp_dmem[5] != 0) << 3;
     for (unsigned i = 0; i < RSP_ACTIVE_SAMPLES; ++i) {
         volatile const uint32_t *sample = sp_dmem + WITNESS_HEADER + 5 * i;
@@ -1214,7 +1232,17 @@ static void active_imem(struct accu_result *result, unsigned arm)
         if (s.busy_before != 1 || s.busy_after != 1)
             continue;
         ++trace->busy;
-        if (s.dram_before != s.dram_after || s.dram_before <= bus || s.dram_before >= bus + length)
+        uint32_t cursors[] = {s.dram_before, s.dram_after};
+        for (unsigned j = 0; j < 2; ++j) {
+            uint32_t cursor = cursors[j];
+            if (cursor < previous || !active_dram_parcel(bus, terminal_dram, cursor))
+                failed |= 1u << 12;
+            trace->base_reads += cursor == bus;
+            trace->progress_reads += cursor > bus && cursor < terminal_dram;
+            trace->page_reads += cursor == first_page && cursor < terminal_dram;
+            previous = cursor;
+        }
+        if (s.dram_before != s.dram_after || s.dram_before <= bus || s.dram_before >= terminal_dram)
             continue;
         ++trace->qualifying;
         unsigned progress = s.dram_before - bus;
@@ -1223,7 +1251,11 @@ static void active_imem(struct accu_result *result, unsigned arm)
     }
     active_ready[arm] = true;
     failed |= (uint32_t)(trace->matching != trace->qualifying) << 4;
-    uint32_t terminal_mem = active_local(length), terminal_dram = bus + length;
+    failed |= (uint32_t)(trace->rsp_staged_dram != trace->prior_dram) << 10;
+    failed |= (uint32_t)!trace->base_reads << 11;
+    failed |= (uint32_t)(arm && !trace->progress_reads) << 13;
+    failed |= (uint32_t)(arm == RSP_ACTIVE_BOUNDARY - RSP_ACTIVE_SHORT && !trace->page_reads) << 14;
+    uint32_t terminal_mem = active_local(length);
     failed |= (uint32_t)(sp_registers[MEM_ADDR] != terminal_mem || sp_dmem[3] != terminal_mem ||
                          sp_registers[DRAM_ADDR] != terminal_dram || sp_dmem[4] != terminal_dram) << 5;
     failed |= (uint32_t)(sp_registers[READ_LEN] != 0xff8u ||

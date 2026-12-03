@@ -295,6 +295,10 @@ static void publish(void)
             text_line(&chunk, "ACCU64/1 SPACT %u %s %06" PRIx32 " %" PRIu32 " %u %u %u\n",
                       id, status, active->source, active->length,
                       active->busy, active->qualifying, active->matching);
+            text_line(&chunk, "ACCU64/1 SPACTDRAM %u %06" PRIx32 " %06" PRIx32
+                      " %u %u %u %" PRIu32 "\n",
+                      id, active->prior_dram, active->rsp_staged_dram, active->base_reads,
+                      active->progress_reads, active->page_reads, active->readback_count);
             for (unsigned j = 0; j < RSP_ACTIVE_SAMPLES; ++j) {
                 const struct rsp_active_sample *s = &active->samples[j];
                 if (s->busy_before == 1 && s->busy_after == 1)
