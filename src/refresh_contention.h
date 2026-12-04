@@ -1,0 +1,30 @@
+#ifndef ACCU64_REFRESH_CONTENTION_H
+#define ACCU64_REFRESH_CONTENTION_H
+
+#define REFRESH_SAMPLE_START 16
+#define REFRESH_SAMPLE_LOWER 20
+#define REFRESH_SAMPLE_UPPER 24
+#define REFRESH_SAMPLE_EDGES 28
+#define REFRESH_SAMPLE_BEFORE 32
+#define REFRESH_SAMPLE_AFTER 36
+#define REFRESH_SAMPLE_VALUE 40
+
+#ifndef __ASSEMBLER__
+#include "accu64.h"
+enum {
+    REFRESH_CONTENTION_FIRST = 1200,
+    REFRESH_CONTENTION_GROUPS = 5,
+    REFRESH_CONTENTION_PHASES = 16,
+    REFRESH_CONTENTION_SAMPLES = 64
+};
+struct refresh_contention_sample {
+    uint32_t phase, automatic, edge_lo, edge_hi;
+    uint32_t start, lower, upper, edges, before, after, value;
+};
+struct text_chunk;
+typedef void (*refresh_text_line)(struct text_chunk *, const char *, ...);
+extern const struct accu_test accu_refresh_contention_tests[];
+void accu_refresh_contention_batch(bool);
+void accu_refresh_contention_emit(unsigned, struct text_chunk *, refresh_text_line);
+#endif
+#endif

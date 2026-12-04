@@ -205,6 +205,17 @@ class ReportTest(unittest.TestCase):
         self.assertIn("Count/window -2 (no matching reference)", lines[7])
         self.assertIn("Count 36 (no matching reference)", lines[8])
 
+    def test_refresh_contention_reference_units(self):
+        for base in (1100,1200):
+            rows = {base: ("OBSERVED", (500, 0, 0), "refresh.cached-load.off.min"),
+                    base+4: ("OBSERVED", (0xfffffffe, 0, 0), "refresh.cached-load.delta.min"),
+                    base+29: ("OBSERVED", (40, 0, 0), "refresh.rdp-fill.delta.max")}
+            observations = list(check_text.timing_observations(rows))
+            self.assertEqual([x[2] for x in observations], [500, -2, 40])
+            self.assertTrue(all("Count/window" in line for line in check_text.reference_timings(rows, [rows])))
+        self.assertEqual(list(check_text.timing_observations(
+            {1100: ("OBSERVED", (1,0,0), "rdp.texture-load")})),[])
+
     def test_fast_mode_only_accepts_reserved_extended_skips(self):
         rows = {
             1: ("EXPECTED", (0x24, 0, 0), "BREAK"),

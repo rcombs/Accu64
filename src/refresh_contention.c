@@ -1,0 +1,377 @@
+#include "refresh_contention.h"
+#include "refresh.h"
+
+#include <inttypes.h>
+#include <limits.h>
+#include <libdragon.h>
+
+enum {
+    HOT,
+    UNCACHED,
+    SP_READ,
+    SP_WRITE,
+    RDP_FILL,
+    WORDS = 16384,
+    RI_ENABLE = 1u << 17,
+    RI_BANK = 1u << 16,
+    TAG = 0x651ac237,
+    FILL = 0x39cf39cf,
+    DPC_ACTIVE = 0x740
+};
+/* Keep new scratch and receipts after existing timing-sensitive buffers. */
+static uint32_t memory[WORDS] __attribute__((aligned(8192), section(".gnu.linkonce.b.accu64_refresh_memory")));
+static uint32_t sp_backup[1024] __attribute__((section(".gnu.linkonce.b.accu64_refresh_backup")));
+static uint32_t commands[12] __attribute__((aligned(8), section(".gnu.linkonce.b.accu64_refresh_commands")));
+static volatile uint32_t *const vi = (void *)0xa4400000u;
+static volatile uint32_t *const sp = (void *)0xa4040000u;
+static volatile uint32_t *const dmem = (void *)0xa4000000u;
+static volatile uint32_t *const dp = (void *)0xa4100000u;
+static volatile uint32_t *const mi = (void *)0xa4300000u;
+static volatile uint32_t *const ri = (void *)0xa4700010u;
+static uint32_t saved_vi, saved_sp_mem, saved_sp_dram, saved_dp_flags, saved_dp_mask;
+static unsigned owner;
+static bool batch;
+static struct {
+    bool valid, ready;
+    unsigned count;
+    uint32_t cohort;
+    struct accu_result metrics[6];
+    struct refresh_contention_sample samples[REFRESH_CONTENTION_SAMPLES];
+} traces[REFRESH_CONTENTION_GROUPS] __attribute__((section(".gnu.linkonce.b.accu64_refresh_traces")));
+static uint32_t cohort;
+extern void accu_refresh_load(uintptr_t, unsigned, struct refresh_contention_sample *);
+_Static_assert(offsetof(struct refresh_contention_sample, start) == REFRESH_SAMPLE_START &&
+                   offsetof(struct refresh_contention_sample, value) == REFRESH_SAMPLE_VALUE,
+               "Refresh sample layout");
+
+static uintptr_t phys(const void *p)
+{
+    return (uintptr_t)p & 0x1fffffffu;
+}
+static void sync_cpu(void)
+{
+    __asm__ volatile("sync" ::: "memory");
+}
+static uint32_t flags(uint32_t v)
+{
+    uint32_t f = 0;
+    for (unsigned i = 0; i < 3; ++i)
+        f |= (v & (1u << i) ? 2u : 1u) << (2 * i);
+    return f;
+}
+static bool drain(unsigned group)
+{
+    uint32_t start = TICKS_READ();
+    while ((uint32_t)(TICKS_READ() - start) < TICKS_FROM_MS(10)) {
+        if (group == RDP_FILL ? !(dp[3] & DPC_ACTIVE) : !(sp[5] | sp[6]))
+            return true;
+    }
+    return false;
+}
+static void restore(void)
+{
+    bool idle = owner < SP_READ || drain(owner);
+    if (idle && (owner == SP_READ || owner == SP_WRITE)) {
+        for (unsigned i = 0; i < 1024; ++i)
+            dmem[i] = sp_backup[i];
+        sp[0] = saved_sp_mem;
+        sp[1] = saved_sp_dram;
+    }
+    if (idle && owner == RDP_FILL) {
+        mi[0] = 0x800;
+        dp[3] = flags(saved_dp_flags);
+        mi[3] = saved_dp_mask ? 0x800 : 0x400;
+    }
+    *vi = saved_vi;
+    sync_cpu();
+}
+
+void accu_refresh_contention_batch(bool enabled)
+{
+    batch = enabled;
+    for (unsigned i = 0; i < REFRESH_CONTENTION_GROUPS; ++i)
+        traces[i].valid = false;
+}
+
+static bool claim(struct accu_result *r, unsigned group)
+{
+    if ((sp[4] & 0xdu) != 1 || sp[5] || sp[6] || (dp[3] & DPC_ACTIVE) ||
+        (group == RDP_FILL && (mi[2] & 0x20))) {
+        accu_skip(r, 1);
+        return false;
+    }
+    uint32_t sr;
+    __asm__ volatile("mfc0 %0,$12" : "=r"(sr));
+    __asm__ volatile("mtc0 %0,$12; nop; nop; nop" ::"r"(sr & ~1u) : "memory");
+    saved_vi = *vi;
+    saved_sp_mem = sp[0];
+    saved_sp_dram = sp[1];
+    saved_dp_flags = dp[3] & 7;
+    saved_dp_mask = mi[3] & 0x20;
+    owner = group;
+    if (group == SP_READ || group == SP_WRITE)
+        for (unsigned i = 0; i < 1024; ++i)
+            sp_backup[i] = dmem[i];
+    accu_on_cleanup(restore);
+    *vi = 0;
+    if (group == RDP_FILL) {
+        mi[3] = 0x400;
+        dp[3] = flags(0);
+    }
+    if (!accu_refresh_begin(r))
+        return false;
+    data_cache_hit_writeback_invalidate(memory, sizeof memory);
+    if (group == RDP_FILL) {
+        const uint32_t list[] = {
+            0xff1001ff, phys(memory), 0xed000000, 0x00800100, 0xef300000, 0,
+            0xf7000000, FILL,         0xf67fc0fc, 0,          0xe9000000, 0,
+        }; /* RGBA16, 512x64, fill cycle, then FullSync. */
+        for (unsigned i = 0; i < 12; ++i)
+            commands[i] = list[i];
+        data_cache_hit_writeback(commands, sizeof commands);
+    }
+    return true;
+}
+
+static void prepare(unsigned group)
+{
+    volatile uint32_t *ram = UncachedAddr(memory);
+    if (group < SP_READ) {
+        data_cache_hit_writeback_invalidate(memory, 1024);
+        uintptr_t alias = (uintptr_t)(group == HOT ? memory : (void *)ram);
+        for (unsigned i = 0; i < 64; ++i)
+            ram[4 * i] = alias + ((i + 1) % 64) * 16;
+    } else if (group == SP_READ) {
+        for (unsigned i = 0; i < WORDS; ++i)
+            ram[i] = TAG ^ i;
+        dmem[0] = dmem[1023] = 0;
+    } else if (group == SP_WRITE) {
+        for (unsigned i = 0; i < 1024; ++i)
+            dmem[i] = TAG ^ i;
+        for (unsigned i = 0; i < WORDS; ++i)
+            ram[i] = ~(TAG ^ (i % 1024));
+    } else {
+        for (unsigned i = 0; i < WORDS; ++i)
+            ram[i] = ~FILL;
+    }
+    if (group == SP_READ || group == SP_WRITE) {
+        sp[0] = 0;
+        sp[1] = phys(memory);
+    }
+    if (group == RDP_FILL)
+        dp[0] = phys(commands);
+    sync_cpu();
+}
+
+/* Do not read RI during an active RCP transfer. The matched console
+ * control lost SP payload blocks and RDP completion with those reads,
+ * including when refresh remained enabled. Poll only the device here. */
+static void device_sample(unsigned group, struct refresh_contention_sample *s)
+{
+    uint32_t phase_start = TICKS_READ();
+    while ((uint32_t)(TICKS_READ() - phase_start) < s->phase * 64) {
+    }
+    s->start = TICKS_READ();
+    s->before = *ri;
+    if (group == RDP_FILL)
+        dp[1] = phys(commands) + sizeof commands;
+    else
+        sp[group == SP_READ ? 2 : 3] = 65535; /* 16 wrapping 4 KiB rows. */
+    sync_cpu();
+    do {
+        uint32_t lo = TICKS_READ();
+        bool busy = group == RDP_FILL ? !(mi[2] & 0x20) : (sp[5] | sp[6]) != 0;
+        s->upper = TICKS_READ() - s->start;
+        if (!busy)
+            break;
+        s->lower = lo - s->start;
+        while ((uint32_t)(TICKS_READ() - lo) < 192) {
+        }
+    } while (s->upper < TICKS_FROM_MS(2));
+    s->after = *ri;
+    s->upper = TICKS_READ() - s->start;
+    /* Parity is a lower bound on transitions, not an event counter. */
+    s->edges = !!((s->before ^ s->after) & RI_BANK);
+    s->value = group == RDP_FILL ? dp[2] : sp[1];
+}
+
+static uint32_t verify(unsigned group, const struct refresh_contention_sample *s)
+{
+    volatile uint32_t *ram = UncachedAddr(memory);
+    uint32_t failed = 0;
+    if (group < SP_READ) {
+        uintptr_t alias = (uintptr_t)(group == HOT ? memory : (void *)ram);
+        if (s->value != alias)
+            failed |= 1;
+        for (unsigned i = 0; i < 64; ++i)
+            if (ram[4 * i] != alias + ((i + 1) % 64) * 16)
+                failed |= 2;
+    } else if (group == SP_READ) {
+        if (sp[0] != 0 || sp[1] != phys(memory) + sizeof memory)
+            failed |= 4;
+        for (unsigned i = 0; i < 1024; ++i)
+            if (dmem[i] != (TAG ^ (WORDS - 1024 + i)))
+                failed |= 8;
+    } else if (group == SP_WRITE) {
+        if (sp[0] != 0 || sp[1] != phys(memory) + sizeof memory)
+            failed |= 4;
+        for (unsigned i = 0; i < WORDS; ++i)
+            if (ram[i] != (TAG ^ (i % 1024)))
+                failed |= 8;
+    } else {
+        if (dp[2] != phys(commands) + sizeof commands || !(mi[2] & 0x20))
+            failed |= 16;
+        for (unsigned i = 0; i < WORDS; ++i)
+            if (ram[i] != FILL)
+                failed |= 32;
+        mi[0] = 0x800;
+    }
+    if (!s->upper || s->upper >= TICKS_FROM_MS(2))
+        failed |= 64;
+    if (((s->before & RI_ENABLE) != 0) != s->automatic ||
+        ((s->after & RI_ENABLE) != 0) != s->automatic)
+        failed |= 128;
+    if (group < SP_READ && s->automatic && !s->edges)
+        failed |= 256;
+    return failed;
+}
+
+static void remember(unsigned group, const struct accu_result *r)
+{
+    if (batch) {
+        for (unsigned i = 0; i < 6; ++i)
+            traces[group].metrics[i] = *r;
+        traces[group].valid = true;
+    }
+}
+static void contention_case(struct accu_result *r, unsigned group, unsigned metric)
+{
+    if (batch && traces[group].valid) {
+        *r = traces[group].metrics[metric];
+        return;
+    }
+    traces[group].ready = true;
+    traces[group].count = 0;
+    traces[group].cohort = ++cohort;
+    if (!claim(r, group)) {
+        remember(group, r);
+        return;
+    }
+    int32_t lo[3] = {INT32_MAX, INT32_MAX, INT32_MAX}, hi[3] = {INT32_MIN, INT32_MIN, INT32_MIN};
+    for (unsigned phase = 0; phase < REFRESH_CONTENTION_PHASES; ++phase) {
+        for (unsigned order = 0; order < 2; ++order) {
+            uint32_t elapsed[2];
+            for (unsigned visit = 0; visit < 2; ++visit) {
+                unsigned automatic = visit ^ order;
+                prepare(group);
+                struct refresh_contention_sample *s = &traces[group].samples[traces[group].count++];
+                *s = (struct refresh_contention_sample){.phase = phase, .automatic = automatic};
+                struct accu_refresh_edge edge;
+                if (!accu_refresh_window(r, automatic, &edge)) {
+                    remember(group, r);
+                    return;
+                }
+                s->edge_lo = edge.lower;
+                s->edge_hi = edge.upper;
+                if (group < SP_READ)
+                    accu_refresh_load((uintptr_t)(group == HOT ? memory : UncachedAddr(memory)),
+                                      phase, s);
+                else
+                    device_sample(group, s);
+                if (!accu_refresh_resume(r)) {
+                    remember(group, r);
+                    return;
+                }
+                if (group >= SP_READ && !drain(group)) {
+                    accu_exact(r, 512, 0);
+                    remember(group, r);
+                    return;
+                }
+                uint32_t failed = verify(group, s);
+                if (failed) {
+                    accu_exact(r, failed | phase << 16 | automatic << 24, 0);
+                    remember(group, r);
+                    return;
+                }
+                elapsed[automatic] = s->upper;
+            }
+            int32_t v[] = {elapsed[0], elapsed[1], (int32_t)elapsed[1] - (int32_t)elapsed[0]};
+            for (unsigned i = 0; i < 3; ++i) {
+                if (v[i] < lo[i])
+                    lo[i] = v[i];
+                if (v[i] > hi[i])
+                    hi[i] = v[i];
+            }
+        }
+    }
+    accu_refresh_cleanup(r);
+    if (r->kind == ACCU_DIFFERENT) {
+        remember(group, r);
+        return;
+    }
+    uint32_t values[] = {lo[0], hi[0], lo[1], hi[1], lo[2], hi[2]};
+    for (unsigned i = 0; i < 6; ++i)
+        accu_observe(&traces[group].metrics[i], values[i]);
+    traces[group].valid = batch;
+    *r = traces[group].metrics[metric];
+}
+
+#define GROUPS(X)                                                                                  \
+    X(1200, 0, "cached-load")                                                                      \
+    X(1206, 1, "uncached-load") X(1212, 2, "sp-read") X(1218, 3, "sp-write")                       \
+        X(1224, 4, "rdp-fill")
+#define DEFINE(id, g, label)                                                                       \
+    static void refresh_##id##_0(struct accu_result *r)                                            \
+    {                                                                                              \
+        contention_case(r, g, 0);                                                                  \
+    }                                                                                              \
+    static void refresh_##id##_1(struct accu_result *r)                                            \
+    {                                                                                              \
+        contention_case(r, g, 1);                                                                  \
+    }                                                                                              \
+    static void refresh_##id##_2(struct accu_result *r)                                            \
+    {                                                                                              \
+        contention_case(r, g, 2);                                                                  \
+    }                                                                                              \
+    static void refresh_##id##_3(struct accu_result *r)                                            \
+    {                                                                                              \
+        contention_case(r, g, 3);                                                                  \
+    }                                                                                              \
+    static void refresh_##id##_4(struct accu_result *r)                                            \
+    {                                                                                              \
+        contention_case(r, g, 4);                                                                  \
+    }                                                                                              \
+    static void refresh_##id##_5(struct accu_result *r)                                            \
+    {                                                                                              \
+        contention_case(r, g, 5);                                                                  \
+    }
+GROUPS(DEFINE)
+#undef DEFINE
+#define ROWS(id, g, label)                                                                         \
+    ACCU_OBSERVATION(id, "refresh." label ".off.min", refresh_##id##_0),                           \
+        ACCU_OBSERVATION(id + 1, "refresh." label ".off.max", refresh_##id##_1),                   \
+        ACCU_OBSERVATION(id + 2, "refresh." label ".on.min", refresh_##id##_2),                    \
+        ACCU_OBSERVATION(id + 3, "refresh." label ".on.max", refresh_##id##_3),                    \
+        ACCU_OBSERVATION(id + 4, "refresh." label ".delta.min", refresh_##id##_4),                 \
+        ACCU_OBSERVATION(id + 5, "refresh." label ".delta.max", refresh_##id##_5),
+const struct accu_test accu_refresh_contention_tests[] = {GROUPS(ROWS){0}};
+#undef ROWS
+
+void accu_refresh_contention_emit(unsigned id, struct text_chunk *chunk, refresh_text_line line)
+{
+    unsigned offset = id - REFRESH_CONTENTION_FIRST;
+    if (offset >= REFRESH_CONTENTION_GROUPS * 6 || offset % 6)
+        return;
+    unsigned g = offset / 6;
+    if (!traces[g].ready)
+        return;
+    for (unsigned n = 0; n < traces[g].count; ++n) {
+        const struct refresh_contention_sample *s = &traces[g].samples[n];
+        line(chunk,
+             "ACCU64/1 REFRESH %u %" PRIu32 " %u %" PRIu32 " %" PRIu32 " %" PRIu32 " %" PRIu32
+             " %" PRIu32 " %" PRIu32 " %" PRIu32 " %" PRIu32 " %08" PRIx32 " %08" PRIx32
+             " %08" PRIx32 "\n",
+             id, traces[g].cohort, n, s->phase, s->automatic, s->edge_lo, s->edge_hi, s->start,
+             s->lower, s->upper, s->edges, s->before, s->after, s->value);
+    }
+}

@@ -88,6 +88,11 @@ def timing_observations(rows):
             if delta and word & 0x80000000:
                 word -= 1 << 32
             yield test_id, "memory", word, name
+        elif name.startswith("refresh.") and (1100 <= test_id <= 1129 or 1200 <= test_id <= 1229):
+            word = values[0]
+            if (test_id - (1200 if test_id >= 1200 else 1100)) % 6 >= 4 and word & 0x80000000:
+                word -= 1 << 32
+            yield test_id, "memory", word, name
         elif 800 <= test_id <= 853:
             word = values[0]
             if test_id <= 847 and (test_id - 800) % 6 >= 4 and word & 0x80000000:

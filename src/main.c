@@ -1,4 +1,5 @@
 #include "accu64.h"
+#include "refresh_contention.h"
 #include "cpu_rsp_timing.h"
 #include "dcache_index.h"
 #include "device_overlap.h"
@@ -133,6 +134,7 @@ static void run_range(unsigned first, unsigned last, bool batch)
     accu_dma_pair_reset();
     accu_memory_batch(batch);
     accu_contention_batch(batch);
+    accu_refresh_contention_batch(batch);
     bool si_prepared = false;
     bool available = true;
     for (unsigned i = first; i < last; ++i) {
@@ -175,6 +177,7 @@ static void run_range(unsigned first, unsigned last, bool batch)
         joypad_init();
     accu_memory_batch(false);
     accu_contention_batch(false);
+    accu_refresh_contention_batch(false);
 }
 
 static void run_all(void)
@@ -259,6 +262,7 @@ static void publish(void)
                       id, accu_kind_name(r->kind),
                       r->value, r->lower, r->upper, test->name);
         }
+        accu_refresh_contention_emit(rows[i].test->id, &chunk, text_line);
         if (r->kind == ACCU_OBSERVED || r->kind == ACCU_TIMING) {
             unsigned count = 0;
             const struct accu_si_poll_window *windows = accu_si_poll_windows(id, &count);
@@ -805,6 +809,7 @@ int main(void)
     register_tests(accu_pi_tests);
     register_tests(accu_memory_tests);
     register_tests(accu_contention_tests);
+    register_tests(accu_refresh_contention_tests);
     for (unsigned i = 1; i < sizeof(batch_skip_ids) / sizeof(*batch_skip_ids); ++i)
         assertf(find_test(batch_skip_ids[i]) < row_count,
                 "Unknown ACCU64_SKIP_TESTS ID %u", batch_skip_ids[i]);
