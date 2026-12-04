@@ -1,6 +1,54 @@
 # Console qualification
 
-## Quiet timing windows and optional Expansion Pak
+## Integrated refresh calibration and base-RAM operation
+
+Source `13dcb0d`, based on main `799e882`, was checked on the NTSC N64,
+EverDrive-64 X7 and four neutral controllers with the pinned SDK.
+
+| Build | ROM SHA-256 |
+| --- | --- |
+| Normal | `361991f97dc83867cc4e3fba311af649986e1f4af296eec2253d97095ea6419b` |
+| SDK heap/stack capped at 4 MiB | `e815e12699afc69145266acad930520c1d0af8b241ddf8bf6d3c9a5fbba8529f` |
+
+Both completed 643 rows cold and warm, all 83 cache/index/refill timings
+in range, plus the standard 24/524 USB checks and 14 additional reruns.
+Refresh receipts independently
+reconstructed 15 cohorts per build. IDs 1200–1229 avoid upstream's RDP IDs;
+older archived refresh receipts retain their original 1100-series IDs.
+The normal cold summary reports 228 matches, 143 timings in range,
+262 observations, one expected breakpoint and eight planned manual-test
+skips. Only the established X7 format difference at 139 remains in either
+normal full run. All four normal optical packets match USB; the three cold
+captures are the tracked summary, results and timing screenshots.
+
+The capped run preserved heap/stack bounds and all 32 upper-memory canaries
+at every publication. ID 1130 reported `00`, versus `F0` in the normal run.
+Thirteen large-DMA fixtures report resource skips when their private source
+buffers cannot fit. Test 389 now distinguishes that allocation failure
+(`SKIPPED 2`) from invalid fixture state, preserving its exact-failure path.
+Two cold capped packets and its warm summary matched USB; the first capture
+had no decodable grid. All decoded final captures were visually inspected.
+Static storage ends at `80379340`, leaving about 539 KiB of base RAM.
+An Expansion Pak was physically installed throughout: physical Jumper Pak
+and fresh PAL qualification remain outstanding.
+
+Matched unchanged-main and placement controls caught integration bugs before
+landing. New refresh scratch initially moved a paced framebuffer across a
+1 MiB boundary and broke 379/380/1023; late scratch placement restores those
+signals. Valid cursor progress in 396 also exceeded its prior calibration,
+including a paired-bound failure on unchanged main. Its new bounds retain
+the measured heap/table placements with separate data, beam and DMA-state
+witnesses. The unchanged-main warm control also reproduced the older visible-VI
+history and bandwidth-calibration bugs; neither final normal run reproduced
+them. Earlier failed captures and integrations remain archived as failures.
+[Retained integration receipts](../tests/fixtures/integration-timing.json)
+
+All 61 host tests pass, and every commit boundary built and passed its
+applicable host tests. The scored assembly words remain unchanged. Sources,
+ELFs, raw USB and images are retained by ROM SHA-256 in the local validation
+archive, including the unchanged-main helper's documented generation mismatch.
+
+## Quiet timing windows before current-main integration
 
 Cache/refill preparation now blanks vertical fetch state, aligns after a
 long-HSYNC line edge and stops VI before scoring. Checked six-read Count

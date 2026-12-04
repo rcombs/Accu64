@@ -110,6 +110,25 @@ class TimingReferenceTests(unittest.TestCase):
                 self.assertLessEqual(delta_lower,value,run['name'])
                 self.assertLessEqual(value,delta_upper,run['name'])
 
+    def test_integrated_console_timing_and_ram_holdouts(self):
+        fixture = json.loads((ROOT / "tests/fixtures/integration-timing.json").read_text())
+        for run in fixture['holdouts']:
+            for batch in run['batches']:
+                self.assertEqual(len(batch['timings']),83)
+                for id,recorded in batch['timings'].items():
+                    lo,hi = self.cache[int(id)]
+                    self.assertLessEqual(lo,recorded[0],(run['rom_sha256'],id))
+                    self.assertLessEqual(recorded[0],hi,(run['rom_sha256'],id))
+                    self.assertEqual(tuple(recorded[1:3]),(lo,hi))
+                    self.assertEqual(recorded[-1],0)
+                size = batch['runtime_bytes']
+                self.assertEqual(batch['expansion_mask'],{0x400000:0,0x800000:0xf0}[size])
+                allocation = [issue for issue in batch['issues'] if issue['id']==389]
+                if size == 0x400000:
+                    self.assertEqual(allocation,[{'id':389,'kind':'SKIPPED','values':[2,0,0]}])
+                else:
+                    self.assertEqual(allocation,[])
+
     def test_refresh_disabled_console_measurements(self):
         fixture = json.loads((ROOT / "tests/fixtures/refresh-free-timing.json").read_text())
         for id, values in fixture["values"].items():
