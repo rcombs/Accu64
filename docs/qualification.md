@@ -1,5 +1,76 @@
 # Console qualification
 
+## Forward and reversed-S multi-row LoadTLUT
+
+ROM SHA-256 `b8004a0f15433d3b66b09e83ea300e9521abf74883ab3f6e4f9350493f22c59b`, source `04c7108`,
+ran on two NTSC N64 cold boots with Expansion Pak, EverDrive-64 X7 and
+four neutral controllers. Both 668-row batches had 243 exact matches,
+143 timings in range, 262 observations, one expected fault, the known
+EverDrive #139 difference and 18 planned skips. Each boot then ran
+#1120 and #1119 over USB. Both cases matched on both boots. Boot A
+supplied the screenshots. Their optical packets matched USB generations
+1, 1 and 2. USB #24 measured 130 Count and #524 detected all four pads.
+
+Each prior-list and one-row control fetched through END and posted a
+fresh raw MI.DP that the CPU acknowledged. In #1119 the forward
+multi-row load also fetched through END. Both the early 1 ms and
+settled 80 ms samples retained `STATUS 0F0`, `SP_STATUS 001`, and raw
+MI.DP clear. In #1120 the reversed-S load fetched through END, posted
+MI.DP and drained to `STATUS 080`. The two TMEM readbacks matched all
+2,048 expected tags and both framebuffer guards on both boots. Their
+hash was `AC6E35C5`. The after-load readback also provided a fresh
+START, END and FullSync. [Fixture](rdp.md#multi-row-loadtlut-and-fullsync)
+
+| ID and range | CURRENT reaches END, Count | First raw MI.DP, Count | Settled STATUS |
+| --- | ---: | ---: | ---: |
+| #1119 prior list | 0–141 | 0–175 | `080` |
+| #1119 one row | 12–166 | 158–203 | `080` |
+| #1119 forward multi-row | 13–101 | Clear through 3,750,000 | `0F0` |
+| #1120 prior list | 0–121 | 0–176 | `080` |
+| #1120 one row | 0–59 | 151–184 | `080` |
+| #1120 TMEM seed and readback | 37–155 | 3,207–3,264 | `080` |
+| #1120 reversed S | 0–59 | 392–424 | `080` |
+| #1120 final readback | 0–50 | 1,556–1,612 | `080` |
+
+The forward settled snapshots span 3,750,017–3,750,187 Count.
+The checks score fetch completion, raw MI, status, SP halt, ACK
+and data. The Count brackets are telemetry.
+
+Selected ares v19 passed the prior list, one row and initial readback.
+It reached END and raised DP at +0–61 Count in the forward arm,
+with settled `STATUS 0A0` and result `0x06`. The reversed arm
+also reached END and raised DP, at +0–64 Count. It retained status
+`0A0` and scored `0x04`, stopping before the final readback.
+
+Selected Mupen64Plus v25 also reached END and raised DP in #1119,
+at +0–39 Count with STATUS `080` and result `0x06`. In #1120 it passed
+the seed, reached END and raised DP at +0–39 in the reversed arm.
+On the following range CURRENT stayed at START, STATUS held `0A8`
+and MI.DP stayed clear through 10 ms. The result was `0x07`.
+Across the two selected engines, the reversed arm delivered raw DP
+328–424 Count earlier than the N64 under these polling brackets.
+The archived signed comparisons preserve the per-engine intervals.
+
+The earlier independent sweep B pinned the same forward suppression
+with a different list layout. The separately source-attested trial
+receipts cover six synthetic sweep-B rows and 17 protected palette
+rows. The Mupen trial additionally retained the 68-row DPC packet and
+nine captured graphics controls. Those results qualify the scope of
+the experimental renderer changes on their original fixtures.
+The captured Y79 LoadTile strip is a separate investigation.
+
+| Source | Raw SHA-256 |
+| --- | --- |
+| N64 boot A USB | `a6d3759d6d0032fea94fbd95ad6a31b905961b20ff6a059be1878d17d2dfd69e` |
+| N64 boot B USB | `36c7d09e65e5a0577a37fae56f7d2e61a2710de797d8aa412bd8bf558bba1541` |
+| Selected ares #1119 trace | `2192711fccbc8b6ac59e66478537d2c19409ae85a14e6932e6bdfea80e7e363c` |
+| Selected ares #1120 trace | `9925e17251edb0aef144c2d0cfb6f9ccd63d5d051983c779c6a60226f6fcdc30` |
+| Selected Mupen64Plus #1119 trace | `1c7ae8f26fbc98a2b04def7dee3f2c143bb487aab0b73d15d30e8a877a127c92` |
+| Selected Mupen64Plus #1120 trace | `cd68096124c5add9714dc9dd679b2cb7085c2437ddbeb831c644345089140424` |
+
+The exact ROM, console records, trace verifier and native captures
+are archived by ROM SHA-256.
+
 ## Single-row RSP DMA page splits
 
 ROM SHA-256 `3d5779104e0c7b2d1af3f856d1bd72e9ba9d85f54a1bcbb06fda19f520f784e0`, source `81f227c`,
