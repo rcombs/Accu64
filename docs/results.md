@@ -316,7 +316,7 @@ indicates no assertion was observed.
 `RDPQUEUEEDGE` gives decimal ID, arm, checkpoint and Count
 since the prior FullSync submission, then hexadecimal START,
 END, CURRENT, STATUS, raw MI_INTR, SP_STATUS and SP PC.
-Checkpoints are 0 prior DP, 1 prior ACK, 2 normal SP, 3 SP ACK,
+Checkpoints are 0 prior DP, 1 prior ACK, 2 SP BREAK, 3 SP ACK,
 4 low range frozen, 5 high START, 6 high END, 7 release,
 8 low raw DP, 9 low DP ACK, 10 terminal, and 11 high cleanup.
 
