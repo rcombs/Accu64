@@ -1,5 +1,53 @@
 # Console qualification
 
+## Tagged COPY16 render line pitch
+
+ROM SHA-256 `ceaf8a26886d5ebc31f3c30699f9c15f9120473ea56a0d8742b0307678c39f6e`,
+source `f0d55f0`, ran on two NTSC N64 cold boots with Expansion Pak,
+EverDrive-64 X7 and four neutral controllers. The first boot ran
+the LINE=2 control #1110 and the second ran #1126 with LINE=3.
+Both targeted arms matched. Each 677-row cold batch had 247 exact
+matches, 143 timings in range, 263 observations, one expected
+fault, the known EverDrive #139 difference and 22 planned skips.
+The first boot supplied the three verified optical screenshots.
+Its #24 USB timing roundtrip measured 130 Count and #524 detected
+four controllers. [Fixture](rdp.md#tagged-copy16-render-line-pitch)
+
+The final render SetTile word was `F5100400` in #1110 and
+`F5100600` in #1126. Each primer read back all 2,048 seed A tags
+with zero mismatches and zero guard changes. The prefix
+FullSync posted DP and drew the first marker in both arms.
+The covered Z-off triangle fetched through END `379300` and
+settled at STATUS `0E0` with raw MI.DP clear through one
+second. The leading guard and trailing marker stayed at
+`18631863`. Each arm gave the same two eight-pixel rows at
+the 100 ms and one-second checkpoints.
+
+| Render LINE | Row 0 RGBA16 words in pixel order | Row 1 RGBA16 words in pixel order |
+| --- | --- | --- |
+| 2 | `EC25 EC35 EC05 E555 F285 F295 F2A5 EBF5` | `1863 1863 1863 1863 1863 1863 1863 1863` |
+| 3 | `ABC5 ABD5 ABE5 A515 B245 B255 B265 ABB5` | `1863 1863 1863 1863 1863 1863 1863 1863` |
+
+| Render LINE | TMEM halfwords for pixels 0–3 | TMEM halfwords for pixels 4–7 | Corresponding group deltas |
+| --- | --- | --- | --- |
+| 2 | `6C2 6C3 6C0 655` | `72A 72B 728 6BD` | `+68 +68 +68 +68` |
+| 3 | `2BE 2BF 2BC 251` | `326 327 324 2B9` | `+68 +68 +68 +68` |
+
+All addresses and deltas in the table are hexadecimal halfwords.
+LINE=3 moved all eight decoded addresses by −0x404 and preserved
+the +0x68 advance between the two groups in every lane. A
+13-row-pitch advance predicts +0x9C at LINE=3. The observed
+advance stayed fixed for these two arms. The new test keeps the
+LINE=3 address values and deltas as telemetry.
+
+| Source | USB wire SHA-256 |
+| --- | --- |
+| LINE=2 cold boot | `2c6731ddd4795addbed77e87a76c6802a5c41212c4ebc426f3e73aea4b1e424c` |
+| LINE=3 cold boot | `638891c7786ac0ff8cb2c741442ccfa00814261369ec07890479f7855210e98b` |
+
+The exact ROM, raw packets, decoded addresses and verifier are
+archived by ROM SHA-256.
+
 ## Prior RDP completion at SP release
 
 ROM SHA-256 `c4f8ad4276e5ede9dc2d2f411ace73b8dbad25e2e3f9a36dc4318328eb20006d`,
