@@ -1208,6 +1208,17 @@ then edge index 0 for END acceptance, 1 for CURRENT reaching
 END and 2 for raw MI.DP. Each edge has a signed lower and
 upper Count bound for LoadBlock minus LoadSync.
 
+ID 1129 also shares the three `RDPLOAD` records. Its key uses
+pass 0–3, 2,048 bytes, 16 repeats, tail 0 and the image width
+(1 or 32) in the operation field. `RDPWIDTH` gives decimal
+ID, pass and width, hexadecimal SetTextureImage word,
+physical source, width-masked list signature and readback
+signature. It then gives decimal counts of incorrect texels
+and guard words, followed by the hexadecimal readback failure
+mask. `RDPWIDTHDELTA` gives decimal ID, pass, edge and signed
+Count bounds for width 1 minus width 32. Edge 0 is END
+acceptance, edge 1 is CURRENT reaching END and edge 2 is raw DP.
+
 For ID 1101, `GFXBREAK` gives ID, repetition, arm (outstanding,
 drained, outstanding with INTR_BREAK disabled), failure bitmap,
 list base and END, VI position, then END-acceptance and terminal

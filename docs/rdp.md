@@ -769,6 +769,29 @@ result row scores the 16 × 2,048-byte no-draw contrast at DXT
 512. ID 1100 remains the DXT=0 linear control.
 [Console qualification](qualification.md#nonzero-dxt-texture-load-timing)
 
+### SetTextureImage width during LoadBlock
+
+ID 1129 repeats the DXT 256, 16 × 2,048-byte no-draw workload
+with SetTextureImage widths 1 and 32. Four pairs alternate
+which width runs first. Source and list addresses, S and T,
+the load tile, the DXT row pitch and the contents of RDRAM
+stay fixed. A list signature with the width field masked
+out must agree between both arms. ID 1128 retains its original
+width-32 arm.
+
+After raw MI.DP and ACK, a separate COPY reads all 1,024
+loaded texels using the same 32-texel TMEM pitch in both
+arms. The result checks the complete readback and the
+surrounding color guards, as well as the source and its
+guards. The COPY is outside the timing interval.
+
+The report keeps separate Count brackets for END acceptance,
+CURRENT reaching END and raw MI.DP. It records the TMEM
+counter before END and after raw DP and publishes width 1
+minus width 32 brackets for each edge. The result row scores
+the mean midpoint of width 1's absolute raw DP brackets.
+[Console qualification](qualification.md#settextureimage-width-during-loadblock)
+
 ### Multi-row LoadTLUT and FullSync
 
 IDs 1119 and 1120 use a private RGBA16 texture image, source width 1,
