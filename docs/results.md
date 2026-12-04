@@ -912,6 +912,24 @@ framebuffer rows at that checkpoint. Checkpoint 0 is the
 before-triangle control, 1 is early, and 2 is the one-second
 holdout.
 
+ID 1109 emits `RDPFREEZE` with decimal ID and arm (0 open, 1
+healthy frozen, 2 stalled frozen), hexadecimal failure bitmap,
+primary START/END and successor START/END, and two decimal
+Count bounds for the first observed raw MI.DP relative to the
+clear-FREEZE write. A zero upper bound records a timeout. In
+the open arm the first observed DP can predate that write.
+
+`RDPFREEZEEDGE` gives decimal ID, arm, edge and Count from
+setup, then hexadecimal DPC START, END, CURRENT and STATUS,
+raw MI, SP_STATUS, SP_PC and the three marker words. Edges
+0–11 cover the primer DP, primer ACK, primary armed, FREEZE
+sample, successor START and END offers, raw SP, SP ACK, held
+observation, clear-FREEZE sample, release result and final DP
+ACK sample. In the open arm SP precedes the END offer and
+there is no held observation. Bitmap bits 0–5 cover primer
+or primary setup, offer, SP, hold, release and markers.
+[Fixture](rdp.md#frozen-and-blocked-copy16-ranges-with-pending-start-and-end)
+
 IDs 1106–1107 emit `IMEMHALTINIT` with ID, detected-controller
 mask, setup failure flag, hexadecimal DPC START, END, CURRENT
 and STATUS, raw MI after prior DP ACK, raw MI before that ACK,

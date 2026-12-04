@@ -681,3 +681,38 @@ samples. These cases run through the
 menu or `RUN 1102` through `RUN 1105`. Use a fresh boot for
 each potentially stalling arm. The stall can persist after
 the guest returns to the menu.
+
+
+### Frozen and blocked COPY16 ranges with pending START and END
+
+Build with `gmake ACCU64_RDP_FROZEN_QUEUE=1`, then select ID 1109
+or send `RUN 1109` over USB after a cold boot. Run this case last.
+The covered-triangle arm intentionally leaves the RDP blocked with
+a queued range, so a cold restart restores the console for other
+RDP tests.
+
+Each arm ACKs a primer FullSync, then submits a private COPY16
+list padded with NOPs to 8 KiB. A tagged fill and FullSync form
+the successor. The primary has a marker before and after the
+triangle. A resident RSP loop finishes independently with SIG2
+set. The CPU records and acknowledges raw MI.SP separately from
+MI.DP.
+
+| Arm | Primary and offer schedule | Witness |
+| --- | --- | --- |
+| Open | Healthy primary drains with FREEZE clear | SP is ACKed before the successor END. The successor paints and raises DP. |
+| Frozen | Healthy primary offered with FREEZE set before fetching | The old cursor stops inside the triangle. Both successor latches stay pending through SP delivery and ACK. Clearing FREEZE releases the list and the successor. |
+| Stalled | Covered steep triangle from #1104 stalls before FREEZE is set | Both successor latches stay pending through SP delivery and ACK. Clearing FREEZE preserves the old cursor and the covered-triangle stall. The successor stays unpainted and MI.DP stays clear. |
+
+The guest preserves the raw START/END/CURRENT/STATUS tuple at each
+edge, the three marker words, the raw interrupt register and the SP
+status and PC. The timed hold and post-clear window give bounded
+state observations. The measured Count brackets are telemetry.
+
+The second exact R8D1 capture observes STATUS `0x762` with a
+stationary CURRENT and both queued address latches. The writer of
+FREEZE and the original write order remain unobserved. The guest
+sets and clears FREEZE explicitly with synthetic commands.
+The research receipt is `upper-q3903-y79-cursor-r29-r2-metadata-n64-02.json`
+(SHA-256 `44c9cfb9e6415b06d590acb1fcf0bbc458afd1b1b257dd5210bb00c0950baa9f`).
+[Console qualification](qualification.md#frozen-and-blocked-copy16-ranges)
