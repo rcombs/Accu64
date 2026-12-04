@@ -57,10 +57,20 @@ If you change only `N64_ROM_ELFCOMPRESS`, remove the generated ROM or run
 
 Assign a permanent ID in the subsystem's `accu_test` table. Document the
 setup, the physical observation or reference, what a discrepancy means,
-and the units for any measurement. Register cleanup with `accu_on_cleanup`
-before changing shared hardware. Bound polling loops and put timed
-instruction sequences in assembly. Include a control when ordinary CPU
-phase, a stale latch, or a competing bus master could explain the result.
+and the units for any measurement.
+
+Every new test must give the same pass or fail outcome when run on its own,
+rerun in the same session, or run in a different order. Establish the
+required hardware and software state at the start of each invocation so
+the test can run after any other test. Register cleanup with
+`accu_on_cleanup` before changing shared hardware. If a timing verdict
+varies across runs, check the starting state and timing phase before
+adjusting the bounds. Verify repeated and shuffled batches using the
+[console run procedure](#check-a-console-run).
+
+Bound polling loops and put timed instruction sequences in assembly.
+Include a control when ordinary CPU phase, a stale latch, or a competing
+bus master could explain the result.
 
 See [exception recovery](recovery.md) for the runner's cleanup and fault
 handling, [research coverage](coverage.md) for existing tests and separate
