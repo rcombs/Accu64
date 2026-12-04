@@ -12,7 +12,7 @@ enum { WIDTH = 352, HEIGHT = 4, ROW_WORDS = WIDTH / 2, GUARD_WORDS = 16 };
 enum { PREFIX, EARLY, LATE, EDGES };
 enum { PIPE_BUSY = 0x20, STALLED = 0x80 | COMMAND_BUSY | PIPE_BUSY };
 enum { PREFILL = 0x18631863, FIRST_MARK = 0x4cb94cb9, LAST_MARK = 0xb1ad6287 };
-enum { PRIMER = 1, FETCH = 2, INTERRUPT = 4, MARKERS = 8, PIXELS = 16, STATUS = 32 };
+enum { PRIMER = 1, FETCH = 2, INTERRUPT = 4, MARKERS = 8, PIXELS = 16, STATUS = 32, FIRST_ROW = 64 };
 
 struct edge {
     uint32_t tick, current, status, mi, clock, pipe, first, last, guard;
@@ -226,6 +226,14 @@ bool accu_copy_0d_block(uint32_t *prior_mi, uint32_t *prior_end)
     return r.failed == 0;
 }
 
+/* Only x = 3, 5, and 7 retained their full RGBA16 values through
+ * the independent cold boots and layout holdouts. */
+static bool steep_first_row(const uint32_t row[4])
+{
+    return (row[1] & 0xffff) == 0xe10d && (row[2] & 0xffff) == 0xb0fe &&
+           (row[3] & 0xffff) == 0xafff;
+}
+
 static void copy_0d_case(struct accu_result *result, unsigned arm)
 {
     memset(copy_0d_runs, 0, sizeof copy_0d_runs);
@@ -240,8 +248,12 @@ static void copy_0d_case(struct accu_result *result, unsigned arm)
                 break;
         }
     } else {
-        run_arm(&copy_0d_runs[arm], arm);
-        failed = copy_0d_runs[arm].failed;
+        struct run *const run = &copy_0d_runs[arm];
+        run_arm(run, arm);
+        if (arm == STEEP && run->sample[EARLY].tick &&
+            (!steep_first_row(run->sample[EARLY].row[0]) || !steep_first_row(run->sample[LATE].row[0])))
+            run->failed |= FIRST_ROW;
+        failed = run->failed;
     }
     data_cache_hit_writeback(copy_0d_runs, sizeof copy_0d_runs);
     accu_exact(result, failed, 0);
