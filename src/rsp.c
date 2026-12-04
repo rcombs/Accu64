@@ -2640,10 +2640,10 @@ static bool save_wrapping_imem(const unsigned *regs, unsigned count, unsigned wo
     return save_registers(regs, count, words);
 }
 
-static void stage_wrapping_imem(const uint32_t *code, unsigned words, unsigned local_word,
-                                unsigned patch_word, uint32_t replacement)
+static void stage_wrapping_imem_at(const uint32_t *code, unsigned words, unsigned local_word,
+                                   unsigned pc, unsigned patch_word, uint32_t replacement)
 {
-    unsigned entry = (PROGRAM_OFFSET / 4 - local_word) & 1023u;
+    unsigned entry = (pc / 4 - local_word) & 1023u;
     for (unsigned row = 0; row < MAX_IMEM_ROWS; ++row) {
         uint32_t *payload = max_imem_source + row * PROGRESS_STRIDE / 4;
         for (unsigned word = 0; word < PROGRESS_WIDTH / 4; ++word) {
@@ -2658,6 +2658,12 @@ static void stage_wrapping_imem(const uint32_t *code, unsigned words, unsigned l
             memset(payload + PROGRESS_WIDTH / 4, 0xa5, PROGRESS_SKIP);
     }
     data_cache_hit_writeback(max_imem_source, MAX_IMEM_SPAN);
+}
+
+static void stage_wrapping_imem(const uint32_t *code, unsigned words, unsigned local_word,
+                                unsigned patch_word, uint32_t replacement)
+{
+    stage_wrapping_imem_at(code, words, local_word, PROGRAM_OFFSET, patch_word, replacement);
 }
 
 extern const uint32_t accu_imem_break_begin[], accu_imem_break_end[];
@@ -3202,7 +3208,7 @@ static void imem_queue_quiet(void)
 }
 
 enum {
-    MIXED_MAILBOX_WORDS = 10, MIXED_CODE_WORDS = 31, MIXED_GUARD = 0x69b47c23,
+    MIXED_MAILBOX_WORDS = 11, MIXED_CODE_WORDS = 31, MIXED_MIRROR_WORDS = 33, MIXED_GUARD = 0x69b47c23,
     MIXED_DMEM_FIRST = (MIXED_DMEM_LOCAL - 8) / 4,
     MIXED_DMEM_WORDS = MIXED_ROWS * 2 + 4,
     MIXED_SHORT_WORDS = ((MIXED_ROWS - 1) * MIXED_STRIDE + 16) / 4,
@@ -3257,9 +3263,10 @@ __attribute__((cold)) bool accu_mixed_imem_prepare(struct mixed_imem_geometry *g
     return true;
 }
 
-__attribute__((cold)) void accu_mixed_imem_stage(const struct mixed_imem_geometry *g, bool late, bool same_bank)
+__attribute__((cold)) void accu_mixed_imem_stage(const struct mixed_imem_geometry *g, bool late, unsigned local)
 {
-    const uint32_t code[MIXED_CODE_WORDS] = {
+    const bool mirror = local == MIXED_MIRROR_LOCAL;
+    uint32_t code[MIXED_MIRROR_WORDS] = {
         0x8c080000, 0x3c0affff, ACTIVE_ORI(10, 10, 0xfffe), ACTIVE_ORI(9, 0, MAX_IMEM_LOCAL),
         ACTIVE_MTC0(9, MEM_ADDR), ACTIVE_MTC0(8, DRAM_ADDR), ACTIVE_MTC0(10, READ_LEN),
         ACTIVE_ORI(12, 0, 0x2547), ACTIVE_SW(12, 0, 0x0c),
@@ -3272,28 +3279,37 @@ __attribute__((cold)) void accu_mixed_imem_stage(const struct mixed_imem_geometr
         ACTIVE_SW(13, 0, 0x18), ACTIVE_SW(14, 0, 0x1c),
         ACTIVE_SW(11, 0, 0x20), ACTIVE_SW(12, 0, 0x24), 13,
     };
-    stage_wrapping_imem(code, MIXED_CODE_WORDS, (MAX_IMEM_LOCAL & 0xfff) / 4, MIXED_CODE_WORDS, 0);
-    write_program(code, MIXED_CODE_WORDS);
-    for (unsigned i = 0; i < MIXED_MAILBOX_WORDS; ++i)
+    const unsigned pc = mirror ? MIXED_MIRROR_PC : PROGRAM_OFFSET;
+    const unsigned words = mirror ? MIXED_MIRROR_WORDS : MIXED_CODE_WORDS;
+    if (mirror) {
+        code[30] = ACTIVE_ORI(12, 0, 0x4268);
+        code[31] = ACTIVE_SW(12, 0, 0x28);
+        code[32] = 13;
+    }
+    stage_wrapping_imem_at(code, words, (MAX_IMEM_LOCAL & 0xfff) / 4, pc, words, 0);
+    for (unsigned i = 0; i < words; ++i)
+        sp_imem[pc / 4 + i] = code[i];
+    for (unsigned i = 0; i < (mirror ? MIXED_MAILBOX_WORDS : MIXED_MAILBOX_WORDS - 1); ++i)
         sp_dmem[i] = UINT32_MAX;
     for (unsigned i = 0; i < MIXED_DMEM_WORDS; ++i)
         sp_dmem[MIXED_DMEM_FIRST + i] = MIXED_GUARD;
     sp_dmem[0] = g->first;
-    sp_dmem[1] = g->next | 4;
-    sp_dmem[2] = (same_bank ? MIXED_IMEM_LOCAL : MIXED_DMEM_LOCAL) | 5;
+    sp_dmem[1] = g->next | (mirror ? 0 : 4);
+    sp_dmem[2] = local | (mirror ? 0 : 5);
     sp_dmem[0xfc0 / 4] = 0;
-    *sp_pc = PROGRAM_OFFSET;
+    *sp_pc = pc;
     sync_access();
 }
 
-__attribute__((cold)) uint32_t accu_mixed_imem_payload(bool same_bank, uint32_t *witness, uint32_t *payload)
+__attribute__((cold)) uint32_t accu_mixed_imem_payload(unsigned local, uint32_t *witness, uint32_t *payload)
 {
     for (unsigned i = 0; i < 7; ++i)
         witness[i] = sp_dmem[3 + i];
     const uint32_t *tail = max_imem_source + (MAX_IMEM_ROWS - 1) * PROGRESS_STRIDE / 4;
     payload[0] = sp_imem[0x3f0 / 4];
     payload[1] = sp_imem[0x7c0 / 4];
-    const unsigned local = same_bank ? MIXED_IMEM_LOCAL & 0xfff : MIXED_DMEM_LOCAL;
+    const bool same_bank = local & 0x1000;
+    local &= 0xfff;
     volatile const uint32_t *bank = same_bank ? sp_imem : sp_dmem;
     payload[2] = bank[local / 4];
     payload[3] = bank[((local + MIXED_ROWS * 8 - 4) & 0xfff) / 4];
@@ -3303,7 +3319,7 @@ __attribute__((cold)) uint32_t accu_mixed_imem_payload(bool same_bank, uint32_t 
     uint32_t failed = 0;
     for (unsigned i = 0; i < PROGRESS_WIDTH / 4; ++i) {
         unsigned primary = (i - (MAX_IMEM_LOCAL & 0xfff) / 4) & 1023u;
-        unsigned next = (i - (MIXED_IMEM_LOCAL & 0xfff) / 4) & 1023u;
+        unsigned next = (i - local / 4) & 1023u;
         uint32_t expected = same_bank && next < MIXED_ROWS * 2 ?
                             mixed_source[next / 2 * MIXED_STRIDE / 4 + next % 2] : tail[primary];
         if (sp_imem[i] != expected)

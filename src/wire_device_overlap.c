@@ -1665,8 +1665,8 @@ void accu_overlap_emit(unsigned id, struct text_chunk *chunk, overlap_text_line 
         accu_rsp_imem_offer_emit(chunk, emit);
         return;
     }
-    if (id == SP_IMEM_MIXED_ID) {
-        accu_rsp_imem_mixed_emit(chunk, emit);
+    if (id == SP_IMEM_MIXED_ID || id == SP_IMEM_MIRROR_ID) {
+        accu_rsp_imem_mixed_emit(id, chunk, emit);
         return;
     }
     if (id == SP_IMEM_QUEUE_ID) {
@@ -1788,5 +1788,6 @@ const struct accu_test accu_overlap_tests[] = {
     {SI_SP_AI_ID, "si.sp-dma-with-ai-fifo", audio_case},
     {SI_AI_DP_ID, "si.audio-prior-dp-order", audio_order_case},
     {SP_IMEM_MIXED_ID, "rsp.imem-queued-incoming", accu_rsp_imem_mixed},
+    {SP_IMEM_MIRROR_ID, "rsp.imem-queued-same-start", accu_rsp_imem_mirror},
     {0},
 };

@@ -21,6 +21,15 @@ struct mixed_run {
 
 static struct mixed_imem_geometry geometry
     __attribute__((section(".gnu.linkonce.b.accu64_imem_mixed_geometry")));
+static struct mixed_imem_geometry mirror_geometry
+    __attribute__((section(".gnu.linkonce.b.accu64_imem_mirror_geometry")));
+struct mirror_start {
+    uint32_t status, mi, pc, mem, dram, rd, wr, adjacent, mailbox[8], marker;
+};
+static struct mirror_start mirror_starts[OVERLAP_REPEATS]
+    __attribute__((section(".gnu.linkonce.b.accu64_imem_mirror_starts")));
+static struct mixed_run mirror_runs[OVERLAP_REPEATS]
+    __attribute__((section(".gnu.linkonce.b.accu64_imem_mirror")));
 static struct mixed_run mixed_runs[OVERLAP_REPEATS][ARMS]
     __attribute__((section(".gnu.linkonce.b.accu64_imem_mixed")));
 
@@ -45,17 +54,17 @@ static void edge(struct mixed_edge *e, uint32_t start, uint32_t lo, uint32_t sta
     e->hi = TICKS_READ() - start;
 }
 
-static bool in_first(uint32_t dram)
+static bool in_first(const struct mixed_imem_geometry *g, uint32_t dram)
 {
-    return dram - geometry.first < geometry.first_end - geometry.first;
+    return dram - g->first < g->first_end - g->first;
 }
 
-static bool in_next(uint32_t dram)
+static bool in_next(const struct mixed_imem_geometry *g, uint32_t dram)
 {
-    return dram - geometry.next < geometry.next_end - geometry.next;
+    return dram - g->next < g->next_end - g->next;
 }
 
-static bool observe(struct mixed_run *r, uint32_t start)
+static bool observe(const struct mixed_imem_geometry *g, struct mixed_run *r, uint32_t start)
 {
     uint32_t lo = 0;
     do {
@@ -64,19 +73,19 @@ static bool observe(struct mixed_run *r, uint32_t start)
         const bool halted = (status & STOPPED) == STOPPED;
         const uint32_t now = TICKS_READ() - start;
         unsigned hit = 0;
-        if (flags & BUSY && in_first(dram)) {
+        if (flags & BUSY && in_first(g, dram)) {
             r->last_primary = now;
             hit |= 1u << FIRST;
             if (flags & FULL)
                 hit |= 1u << QUEUED;
         }
-        if (!flags && dram == geometry.first_end)
+        if (!flags && dram == g->first_end)
             hit |= 1u << PRIMARY_IDLE;
         if (halted)
             hit |= 1u << HALT;
         if (raw & MI_SP)
             hit |= 1u << IRQ;
-        if (flags == BUSY && in_next(dram))
+        if (flags == BUSY && in_next(g, dram))
             hit |= 1u << SUCCESSOR;
         if (halted && !flags)
             hit |= 1u << DRAIN;
@@ -100,12 +109,12 @@ static bool observe(struct mixed_run *r, uint32_t start)
 }
 
 /* The two DRAM readings bound the sequential SP_MEM_ADDR read. */
-static bool active_next(const struct mixed_edge *e, unsigned local)
+static bool active_next(const struct mixed_imem_geometry *g, const struct mixed_edge *e, unsigned local)
 {
-    if (!e->hi || !in_next(e->dram) || !(e->status & BUSY) || (e->status & FULL))
+    if (!e->hi || !in_next(g, e->dram) || !(e->status & BUSY) || (e->status & FULL))
         return false;
-    const uint32_t before = e->dram - geometry.next, after = e->dram_after - geometry.next;
-    if (after < before || after > geometry.next_end - geometry.next)
+    const uint32_t before = e->dram - g->next, after = e->dram_after - g->next;
+    if (after < before || after > g->next_end - g->next)
         return false;
     const unsigned lo = before / MIXED_STRIDE * 8 + before % MIXED_STRIDE;
     const unsigned hi = after / MIXED_STRIDE * 8 + after % MIXED_STRIDE;
@@ -113,19 +122,19 @@ static bool active_next(const struct mixed_edge *e, unsigned local)
            ((e->mem - local - lo) & 0xfffu) <= hi - lo;
 }
 
-static bool primary_edge(const struct mixed_edge *e)
+static bool primary_edge(const struct mixed_imem_geometry *g, const struct mixed_edge *e)
 {
-    if (!e->hi || !in_first(e->dram) || !(e->status & BUSY) || (e->mem & 0x1007u) != 0x1000)
+    if (!e->hi || !in_first(g, e->dram) || !(e->status & BUSY) || (e->mem & 0x1007u) != 0x1000)
         return false;
-    const uint32_t before = e->dram - geometry.first, after = e->dram_after - geometry.first;
-    if (after < before || after > geometry.first_end - geometry.first)
+    const uint32_t before = e->dram - g->first, after = e->dram_after - g->first;
+    if (after < before || after > g->first_end - g->first)
         return false;
     const unsigned lo = before / 0x1ff8 * 4096 + before % 0x1ff8;
     const unsigned hi = after / 0x1ff8 * 4096 + after % 0x1ff8;
     return ((e->mem - 0x13f0 - lo) & 0xfffu) <= hi - lo;
 }
 
-static void score(struct mixed_run *r, bool late, unsigned local)
+static void score(const struct mixed_imem_geometry *g, struct mixed_run *r, bool late, unsigned local)
 {
     const struct mixed_edge *first = &r->edge[FIRST], *queued = &r->edge[QUEUED];
     const struct mixed_edge *halt = &r->edge[HALT], *irq = &r->edge[IRQ];
@@ -138,11 +147,11 @@ static void score(struct mixed_run *r, bool late, unsigned local)
         (r->rsp[AFTER_RD_LEN] & len_skip) != after_skip || (r->rsp[AFTER_WR_LEN] & len_skip) != after_skip ||
         (late && (r->rsp[BEFORE_RD_LEN] != 0xff800ff8 || r->rsp[BEFORE_WR_LEN] != 0xff800ff8)))
         r->failed |= OFFER;
-    if (!primary_edge(first) || (late ? queued->hi != 0 : !primary_edge(queued)) ||
+    if (!primary_edge(g, first) || (late ? queued->hi != 0 : !primary_edge(g, queued)) ||
         !r->last_primary)
         r->failed |= FIRST_DMA;
-    if (!active_next(next, local) || !drain->hi || drain->lo < next->lo ||
-        drain->dram_after != geometry.next_end ||
+    if (!active_next(g, next, local) || !drain->hi || drain->lo < next->lo ||
+        drain->dram_after != g->next_end ||
         drain->mem != ((local & 0x1000) | ((local + MIXED_ROWS * 8) & 0xfff)) ||
         drain->rd_len != 0x43000ff8 || drain->wr_len != 0x43000ff8)
         r->failed |= SECOND_DMA;
@@ -153,9 +162,9 @@ static void score(struct mixed_run *r, bool late, unsigned local)
     if (late) {
         /* The RSP sees BUSY in its continuation before executing BREAK.
          * A CPU bracket may first see the successor and BREAK together. */
-        if (!in_next(halt->dram) || !in_next(irq->dram) || (halt->status & DMA) != BUSY)
+        if (!in_next(g, halt->dram) || !in_next(g, irq->dram) || (halt->status & DMA) != BUSY)
             r->failed |= BREAK_ORDER;
-    } else if (!in_first(halt->dram) || !in_first(irq->dram) || (halt->status & DMA) != DMA ||
+    } else if (!in_first(g, halt->dram) || !in_first(g, irq->dram) || (halt->status & DMA) != DMA ||
                (next->status & STOPPED) != STOPPED || !(next->mi & MI_SP) ||
                halt->hi > next->lo || irq->hi > next->lo) {
         r->failed |= BREAK_ORDER;
@@ -164,30 +173,53 @@ static void score(struct mixed_run *r, bool late, unsigned local)
         r->failed |= DATA;
 }
 
-static bool trial(struct mixed_run *r, unsigned arm)
+static bool trial(const struct mixed_imem_geometry *g, struct mixed_run *r, unsigned arm, struct mirror_start *initial)
 {
     const bool late = arm == DMEM_LATE || arm == IMEM_LATE;
     const bool same_bank = arm == IMEM_EARLY || arm == IMEM_LATE;
-    const unsigned local = same_bank ? MIXED_IMEM_LOCAL : MIXED_DMEM_LOCAL;
-    accu_mixed_imem_stage(&geometry, late, same_bank);
+    const unsigned local = initial ? MIXED_MIRROR_LOCAL : same_bank ? MIXED_IMEM_LOCAL : MIXED_DMEM_LOCAL;
+    accu_mixed_imem_stage(g, late, local);
     sp[STATUS_WORD] = SP_WSTATUS_CLEAR_INTR | SP_WSTATUS_CLEAR_BROKE | SP_WSTATUS_CLEAR_SSTEP |
                     SP_WSTATUS_SET_INTR_BREAK;
     __asm__ volatile("sync" ::: "memory");
     r->beam = *vi;
     r->before_status = sp[STATUS_WORD];
     r->before_mi = *mi;
+    if (initial) {
+        volatile const uint32_t *const dmem = (void *)0xa4000000;
+        volatile const uint32_t *const imem = (void *)0xa4001000;
+        *initial = (struct mirror_start){
+            .status = r->before_status, .mi = r->before_mi, .pc = *pc,
+            .mem = sp[SP_MEM], .dram = sp[SP_DRAM], .rd = sp[SP_RD_LEN], .wr = sp[SP_WR_LEN],
+            .adjacent = imem[MIXED_MIRROR_PC / 4 + 7],
+        };
+        for (unsigned i = 0; i < 8; ++i)
+            initial->mailbox[i] = dmem[3 + i];
+    }
     const uint32_t start = TICKS_READ();
     sp[STATUS_WORD] = SP_WSTATUS_CLEAR_HALT;
-    const bool complete = observe(r, start);
+    const bool complete = observe(g, r, start);
     r->beam_final = *vi;
     if (complete)
-        r->payload = accu_mixed_imem_payload(same_bank, r->rsp, r->tags);
+        r->payload = accu_mixed_imem_payload(local, r->rsp, r->tags);
     else
         r->failed |= SETUP;
     sp[STATUS_WORD] = SP_WSTATUS_CLEAR_INTR;
     __asm__ volatile("sync" ::: "memory");
     r->ack = *mi;
-    score(r, late, local);
+    score(g, r, late, local);
+    if (initial) {
+        if (initial->pc != MIXED_MIRROR_PC || initial->adjacent != 0x340c2547)
+            r->failed |= SETUP;
+        for (unsigned i = 0; i < 8; ++i)
+            if (initial->mailbox[i] != UINT32_MAX)
+                r->failed |= SETUP;
+        if (complete) {
+            initial->marker = *(volatile const uint32_t *)0xa4000028;
+            if (initial->marker != 0x4268 || r->edge[HALT].pc != MIXED_MIRROR_PC + 33 * 4)
+                r->failed |= DATA;
+        }
+    }
     return complete;
 }
 
@@ -207,7 +239,7 @@ void accu_rsp_imem_mixed(struct accu_result *result)
         for (unsigned i = 0; i < ARMS && complete; ++i) {
             unsigned arm = (n + i) % ARMS;
             struct mixed_run *r = &mixed_runs[n][arm];
-            complete = trial(r, arm);
+            complete = trial(&geometry, r, arm, NULL);
             failed |= r->failed << (8 * arm);
         }
     data_cache_hit_writeback(&geometry, sizeof geometry);
@@ -215,21 +247,54 @@ void accu_rsp_imem_mixed(struct accu_result *result)
     accu_exact(result, failed, 0);
 }
 
-void accu_rsp_imem_mixed_emit(struct text_chunk *chunk, overlap_text_line emit)
+void accu_rsp_imem_mirror(struct accu_result *result)
 {
-    const unsigned id = SP_IMEM_MIXED_ID;
-    if (!geometry.first)
+    mirror_geometry = (struct mixed_imem_geometry){0};
+    memset(mirror_starts, 0, sizeof mirror_starts);
+    memset(mirror_runs, 0, sizeof mirror_runs);
+    if (!accu_overlap_sp_claim(result))
+        return;
+    if (!accu_mixed_imem_prepare(&mirror_geometry)) {
+        accu_skip(result, 2);
+        return;
+    }
+    uint32_t failed = 0;
+    for (unsigned n = 0; n < OVERLAP_REPEATS; ++n) {
+        const bool complete = trial(&mirror_geometry, &mirror_runs[n], IMEM_EARLY, &mirror_starts[n]);
+        failed |= mirror_runs[n].failed;
+        if (!complete)
+            break;
+    }
+    data_cache_hit_writeback(&mirror_geometry, sizeof mirror_geometry);
+    data_cache_hit_writeback(mirror_runs, sizeof mirror_runs);
+    data_cache_hit_writeback(mirror_starts, sizeof mirror_starts);
+    accu_exact(result, failed, 0);
+}
+
+void accu_rsp_imem_mixed_emit(unsigned id, struct text_chunk *chunk, overlap_text_line emit)
+{
+    const bool mirror = id == SP_IMEM_MIRROR_ID;
+    const struct mixed_imem_geometry *g = mirror ? &mirror_geometry : &geometry;
+    if (!g->first)
         return;
     emit(chunk, "ACCU64/1 IMEMMIXEDGEOM %u %06x %06x %06x %06x 13f0 fffffffe 43160000\n",
-         id, geometry.first, geometry.first_end, geometry.next | 4, geometry.next_end);
+         id, g->first, g->first_end, g->next | (mirror ? 0 : 4), g->next_end);
     for (unsigned n = 0; n < OVERLAP_REPEATS; ++n)
-        for (unsigned arm = 0; arm < ARMS; ++arm) {
-            const struct mixed_run *r = &mixed_runs[n][arm];
+        for (unsigned arm = 0; arm < (mirror ? 1 : ARMS); ++arm) {
+            const struct mixed_run *r = mirror ? &mirror_runs[n] : &mixed_runs[n][arm];
             if (!r->edge[FIRST].hi && !r->edge[DRAIN].hi && !r->failed)
                 continue;
-            unsigned local = arm >= IMEM_EARLY ? MIXED_IMEM_LOCAL : MIXED_DMEM_LOCAL;
+            unsigned local = mirror ? MIXED_MIRROR_LOCAL : (arm >= IMEM_EARLY ? MIXED_IMEM_LOCAL : MIXED_DMEM_LOCAL) | 5;
+            if (mirror) {
+                const struct mirror_start *s = &mirror_starts[n];
+                emit(chunk, "ACCU64/1 IMEMMIRRORINIT %u %u %03x %02x %03x %04x %06x %08x %08x %08x %08x\n",
+                     id, n, s->status, s->mi, s->pc, s->mem, s->dram, s->rd, s->wr, s->adjacent, s->marker);
+                emit(chunk, "ACCU64/1 IMEMMIRRORSENT %u %u %08x %08x %08x %08x %08x %08x %08x %08x\n",
+                     id, n, s->mailbox[0], s->mailbox[1], s->mailbox[2], s->mailbox[3],
+                     s->mailbox[4], s->mailbox[5], s->mailbox[6], s->mailbox[7]);
+            }
             emit(chunk, "ACCU64/1 IMEMMIXED %u %u %u %02x %04x %x %02x %u %03x %03x %03x %02x\n",
-                 id, n, arm, r->failed, local | 5, r->payload, r->ack, r->last_primary, r->beam, r->beam_final,
+                 id, n, arm, r->failed, local, r->payload, r->ack, r->last_primary, r->beam, r->beam_final,
                  r->before_status, r->before_mi);
             emit(chunk, "ACCU64/1 IMEMMIXEDRSP %u %u %u %08x %03x %08x %08x %03x %08x %08x\n",
                  id, n, arm, r->rsp[MARKER], r->rsp[BEFORE_STATUS], r->rsp[BEFORE_RD_LEN], r->rsp[BEFORE_WR_LEN],
