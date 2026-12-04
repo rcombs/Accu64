@@ -333,6 +333,15 @@ DPC_CURRENT, DPC_STATUS and MI_INTR, then decimal VI_CURRENT. The
 summary row is a signed quarter-Count timing at cold startup or a
 two’s-complement observation after display initialization.
 
+For #380, `RETRACEAI` gives ID, raw SP_STATUS, first AI_STATUS,
+AI_LEN, second AI_STATUS and the decimal setup disposition.
+Dispositions 0–3 mean already idle, rejected, drain timed out,
+and drained. The diagnostic ID 418 emits `AISETUP` with ID,
+arm, raw written LEN, STATUS/LEN/STATUS, raw MI, disposition,
+elapsed Count for the zero-arm gate and drain, then terminal
+STATUS/LEN/MI. Its arms are clean, raw zero, masked zero and
+occupied nonzero. [Setup controls](ai.md#disabled-descriptor-setup-for-380)
+
 ID 380 emits `RETRACE` with decimal ID, repeat, mode (0 prior
 outstanding, 1 prior drained, 2 CPU only), and arm (0 early or 1 late).
 The remaining decimal fields give launch and construction VI_CURRENT,

@@ -263,6 +263,9 @@ renderer. [Console qualification](qualification.md#vi-scanout-and-paced-rdp-full
 
 ## Second retrace deadline with a graphics handoff
 
+The setup logs raw SP and AI state and can drain an inherited
+empty AI descriptor before the timed VI work. [AI setup controls](ai.md#disabled-descriptor-setup-for-380)
+
 ID 380 starts at VI halfline 192 in a fixed NTSC mode. VI signals
 at halfline 2 with the horizontal scanout window closed. The CPU
 acknowledges the first retrace and constructs the same 256-command

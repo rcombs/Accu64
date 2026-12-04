@@ -44,6 +44,27 @@ causes a skip. Cleanup restores the MI mask and leaves audio disabled.
 The DAC-rate and precision registers are write-only, so the tests own their
 settings. The separate silicon DAC samples-per-field sweeps are tracked in
 [coverage.md](coverage.md).
+## Disabled descriptor setup for #380
+
+The retrace test requires halted SP and an idle AI. It brackets
+AI_LEN with two AI_STATUS reads before changing AI. A nonzero
+length, FULL, or changing BUSY rejects setup. Stable BUSY with
+zero length and FULL clear allows the shared empty-descriptor
+drain. It enables AI at DACRATE 1520, waits up to 10 ms for a
+stable idle interval, then disables AI. An MI.AI bit pending
+before the drain is preserved. AI_CONTROL is write-only.
+
+Build with `ACCU64_AI_SETUP_DIAGNOSTIC=1` for ID 418.
+The diagnostic ROM checks clean setup, disabled raw LEN writes
+of 0 and 7 (both effective length zero), and a disabled 512-byte
+descriptor with the same private silent source. The zero controls
+require MI.AI from admission. If zero has already retired by the
+status sample, they exercise the same bounded empty drain on the
+idle channel. The occupied control must return with the length,
+BUSY and AI interrupt still present. Test cleanup then drains its
+own silent buffer. The diagnostic ROM has different layout from
+the standard batch.
+
 ## DACRATE and sample clock
 
 Fast batches omit the four long-buffer observations 412–415 with skip
