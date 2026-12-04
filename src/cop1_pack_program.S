@@ -2,6 +2,7 @@
  * of their sixteen COP1 instructions. Register assignments and the integer
  * packing/store tail are identical. Stack accesses stay outside the window. */
     .set noreorder
+#include "cop1_pack_words.inc"
     .section .text.accu_cop1_pack,"ax",@progbits
 
     .macro convert offset, input, scaled, word
@@ -66,23 +67,7 @@
     convert   8,$f2,$f10,$t2
     convert   12,$f3,$f11,$t3
     .endif
-    /* Two words of high halfwords, then two words of low halfwords. */
-    and       $t4,$t0,$t7
-    srl       $t5,$t1,16
-    or        $t4,$t4,$t5
-    sw        $t4,0($a3)
-    and       $t4,$t2,$t7
-    srl       $t5,$t3,16
-    or        $t4,$t4,$t5
-    sw        $t4,4($a3)
-    sll       $t4,$t0,16
-    andi      $t5,$t1,0xffff
-    or        $t4,$t4,$t5
-    sw        $t4,8($a3)
-    sll       $t4,$t2,16
-    andi      $t5,$t3,0xffff
-    or        $t4,$t4,$t5
-    sw        $t4,12($a3)
+    pack_fixed_words
     addiu     $a0,$a0,16
     addiu     $t6,$t6,-1
     bnez      $t6,2b

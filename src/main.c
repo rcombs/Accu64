@@ -32,7 +32,7 @@
 #endif
 #include "build_id.inc"
 
-#define MAX_TESTS (686 + ACCU64_AI_SETUP_DIAGNOSTIC + ACCU64_CPU_TRAVERSAL + ACCU64_RDP_FROZEN_QUEUE)
+#define MAX_TESTS (687 + ACCU64_AI_SETUP_DIAGNOSTIC + ACCU64_CPU_TRAVERSAL + ACCU64_RDP_FROZEN_QUEUE)
 #define MAX_PAGES ((MAX_TESTS + ACCU_PAGE_SIZE - 1) / ACCU_PAGE_SIZE)
 #define GRID_X 10
 #define GRID_Y 178
@@ -169,7 +169,7 @@ static void run_range(unsigned first, unsigned last, bool batch, const uint16_t 
             continue;
         }
         bool quiet_bus = (id >= DCACHE_INDEX_FIRST && id < DCACHE_INDEX_FIRST + DCACHE_INDEX_ARMS) ||
-                         (id >= 500 && id < 600) || (id >= 700 && id <= COP1_PACK_ID) ||
+                         (id >= 500 && id < 600) || (id >= 700 && id <= COP1_EDGE_ID) ||
                          (id >= 1200 && id <= VI_PUBLICATION_WITNESS) || (id >= 800 && id < 1000) || (id >= REUSE_FIRST && id <= REUSE_LAST) ||
 #if ACCU64_CPU_TRAVERSAL
                          id == CPU_WALK_ID ||
@@ -424,6 +424,7 @@ static void publish(void)
         accu_rdp_copy_emit(id, &chunk, text_line);
         accu_reuse_emit(id, &chunk, text_line);
         accu_cop1_pack_emit(id, &chunk, text_line);
+        accu_cop1_edges_emit(id, &chunk, text_line);
         accu_overlap_emit(id, &chunk, text_line);
         accu_rsp_timing_emit(id, &chunk, text_line);
         accu_dmem_bw_emit(id, &chunk, text_line);

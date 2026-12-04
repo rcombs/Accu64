@@ -5,6 +5,7 @@
 
 enum {
     COP1_PACK_ID = 796,
+    COP1_EDGE_ID = 797,
     COP1_WINDOW_INDEX = 0x400,
     COP1_WINDOW_ALIAS = 8192,
     COP1_WINDOW_LINES = 128,
@@ -14,9 +15,13 @@ enum {
 extern uint32_t accu_cop1_cache_window[];
 void accu_cop1_begin_timing(void);
 void accu_cop1_pack(struct accu_result *);
+void accu_cop1_edges(struct accu_result *);
 
 struct text_chunk;
 void accu_cop1_pack_emit(unsigned, struct text_chunk *,
+                         void (*emit)(struct text_chunk *, const char *, ...));
+
+void accu_cop1_edges_emit(unsigned, struct text_chunk *,
                          void (*emit)(struct text_chunk *, const char *, ...));
 
 #endif
