@@ -485,11 +485,8 @@ bool accu_overlap_si_stage(void)
     return stage_controller_read(15, JOYBUS_READ);
 }
 
-uint32_t accu_overlap_si_finish(unsigned connected, uint32_t *reply)
+uint32_t accu_overlap_si_reply(unsigned connected, uint32_t *reply)
 {
-    if (!wait_idle())
-        return 1u << 9;
-    acknowledge();
     volatile const uint32_t *packet = uncached_scratch()->left;
     for (unsigned port = 0; port < PORTS; ++port)
         reply[port] = packet[port * PORT_BYTES / 4 + 1];
@@ -497,6 +494,14 @@ uint32_t accu_overlap_si_finish(unsigned connected, uint32_t *reply)
     if ((*mi_irq & MI_SI) || si[SI_DRAM] != physical(packet) + 56)
         failed |= 1u << 9;
     return failed;
+}
+
+uint32_t accu_overlap_si_finish(unsigned connected, uint32_t *reply)
+{
+    if (!wait_idle())
+        return 1u << 9;
+    acknowledge();
+    return accu_overlap_si_reply(connected, reply);
 }
 
 void accu_overlap_si_restore(void)
