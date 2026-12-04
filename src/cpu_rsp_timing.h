@@ -83,7 +83,7 @@ struct cpu_rsp_beam_trace {
 
 const struct cpu_rsp_beam_trace *accu_cpu_rsp_beam_trace(unsigned id);
 
-enum { RSP_FC0_ID = 392, RSP_SCALAR_BRANCH_ID = 1025, RSP_DMA_PREFIX_ID = 1027, RSP_DMA_ROW_ID = 1028 };
+enum { RSP_FC0_ID = 392, RSP_SCALAR_BRANCH_ID = 1025, RSP_DMA_PREFIX_ID = 1027, RSP_DMA_ROW_ID = 1028, RSP_RELEASE_PHASE_ID = 1029 };
 struct text_chunk;
 typedef void (*rsp_timing_text_line)(struct text_chunk *, const char *, ...);
 void accu_rsp_timing_emit(unsigned id, struct text_chunk *, rsp_timing_text_line);

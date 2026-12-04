@@ -1807,7 +1807,7 @@ static struct branch_sample branch_samples[BRANCH_CASES][BRANCH_REPEATS][BRANCH_
     __attribute__((section(".gnu.linkonce.b.accu64_branch_samples")));
 static bool branch_ready;
 
-static void branch_trial(struct branch_sample *t, unsigned kind, unsigned arm, bool spaced)
+static inline __attribute__((always_inline)) void stage_branch_program(unsigned kind, unsigned arm)
 {
     const bool taken = kind & 1, bne = kind & 2;
     const unsigned input = arm == 2 ? 9 : 8;
@@ -1830,6 +1830,11 @@ static void branch_trial(struct branch_sample *t, unsigned kind, unsigned arm, b
     write_program(code, BRANCH_WORDS);
     *sp_pc = PROGRAM_OFFSET;
     sync_access();
+}
+
+static void branch_trial(struct branch_sample *t, unsigned kind, unsigned arm, bool spaced)
+{
+    stage_branch_program(kind, arm);
     if (!wait_beam_line(BRANCH_PHASE - 2) || !wait_beam_line(BRANCH_PHASE))
         return;
     t->beam = vi_control[4];
@@ -2341,9 +2346,14 @@ __attribute__((cold)) static void emit_prefix(struct text_chunk *chunk, rsp_timi
 }
 
 static void emit_dma_row(struct text_chunk *chunk, rsp_timing_text_line emit);
+static void emit_release_phase(struct text_chunk *, rsp_timing_text_line);
 
 __attribute__((cold)) void accu_rsp_timing_emit(unsigned id, struct text_chunk *chunk, rsp_timing_text_line emit)
 {
+    if (id == RSP_RELEASE_PHASE_ID) {
+        emit_release_phase(chunk, emit);
+        return;
+    }
     if (id == RSP_DMA_ROW_ID) {
         emit_dma_row(chunk, emit);
         return;
@@ -5345,6 +5355,7 @@ STRIDE_CASES(DECLARE_STRIDE)
     {id, "rsp.dma.stride-" label, function},
 
 #include "rsp_dma_row.inc"
+#include "rsp_release_phase.inc"
 
 const struct accu_test accu_rsp_tests[] = {
     /* CPU MMIO provides a control independent of the RSP length decoder. */
@@ -5377,6 +5388,7 @@ const struct accu_test accu_rsp_tests[] = {
     {RSP_SCALAR_BRANCH_ID, "rsp.scalar-branch-issue", scalar_branch},
     {RSP_DMA_PREFIX_ID, "rsp.ordinary-dma-prefix", rsp_dma_prefix},
     {RSP_DMA_ROW_ID, "rsp.dma.single-row-page-split", rsp_dma_row_boundary},
+    {RSP_RELEASE_PHASE_ID, "rsp.branch.idle-release-phase", rsp_release_phase},
     {RSP_CACHE_WRITEBACK_TAG, "cpu.dcache.hit-writeback-tag", cache_writeback_tag},
     {RSP_CACHE_WRITEBACK_CONFLICT, "cpu.dcache.hit-writeback-conflict", cache_writeback_conflict},
     {RSP_CACHE_DIRTY_CONFLICT, "cpu.dcache.dirty-conflict", cache_dirty_conflict},
