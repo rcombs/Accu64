@@ -159,8 +159,11 @@ static bool open_window(struct accu_result *r, bool automatic,
         uint32_t before = refresh_count();
         uint32_t next = refresh_read(RI_REFRESH) & BANK;
         upper = refresh_count();
-        if (next != bank)
+        /* Cache and refill probes start at the same refresh bank edge on
+         * every visit. Contention probes still sample either transition. */
+        if (next != bank && (!quiet || next))
             break;
+        bank = next;
         lower = before;
         if ((uint32_t)(upper - start) > TICKS_FROM_US(200))
             return reject(r, 0, 1);

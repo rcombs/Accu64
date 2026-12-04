@@ -177,11 +177,16 @@ struct cache_arm {
 static void cache_timing(struct accu_result *r, struct cache_arm test,
                          const struct cache_arm *control, int32_t lo, int32_t hi)
 {
-    uint32_t measured[REPEATS], baseline[REPEATS];
+    enum { DIRTY_REPEATS = 8 };
+    uint32_t measured[DIRTY_REPEATS], baseline[DIRTY_REPEATS];
+    /* Dirty eviction includes RDRAM writeback and has wider phase tails.
+     * Use an equal number of samples in both arms of every contrast. */
+    unsigned repeats = (test.state == DIRTY || (control && control->state == DIRTY)) ?
+                       DIRTY_REPEATS : REPEATS;
     begin_cop1_timing();
     if (!accu_refresh_quiet_begin(r))
         return;
-    for (unsigned i = 0; i < REPEATS; ++i) {
+    for (unsigned i = 0; i < repeats; ++i) {
         if (control && (i & 1) &&
             !sample_cache(r, control->op, control->state, &baseline[i]))
             return;
@@ -191,9 +196,9 @@ static void cache_timing(struct accu_result *r, struct cache_arm test,
             !sample_cache(r, control->op, control->state, &baseline[i]))
             return;
     }
-    int32_t count = accu_twice_median(measured, REPEATS);
+    int32_t count = accu_twice_median(measured, repeats);
     if (control)
-        count -= accu_twice_median(baseline, REPEATS);
+        count -= accu_twice_median(baseline, repeats);
     /* CPU-cycle units equal the legacy x2-Count units. Round a possible
      * half-cycle median/contrast toward zero after subtraction. */
     accu_timing(r, count / 2, lo, hi);

@@ -186,6 +186,7 @@ static void quiet_windows(uint32_t start, bool exception)
     for (unsigned n = 0; n < 16; ++n) {
         assert(accu_refresh_quiet_pause(&r));
         assert(!(ri & EN) && control == 2 && total == 4095 && leap == 0x0fff0fff);
+        assert(ri & BANK); /* Quiet probes always use the rising bank edge. */
         if (exception) {
             accu_refresh_fault();
             assert((ri & EN) && !control && total == 1023);
