@@ -367,3 +367,35 @@ and outstanding arm checks. Bits 0–2 identify setup failures.
 Bits 3–5 cover launch phase or AI state, prior DP, and SI respectively.
 Bit 16 covers the paired SI latency. [Raw report format](results.md#text)
 [Console qualification and Y79 controls](qualification.md#ai-fifo-prior-dp-and-si-ordering)
+
+## SI read burst timeline
+
+IDs 552 and 553 measure no-wire and port-1 READ transactions,
+respectively. Both use the same command framing as #545/#546.
+The port-1 case probes the attached device with INFO and handles a
+missing pad. Each repeat uploads a fresh command, acknowledges
+WR64B, initializes sixteen distinct uncached sentinel words and
+starts RD64B into the same aligned receive address. The final
+packet, guard and retained cursor are checked separately from
+the timing witnesses.
+
+The eight repeats alternate two observers. The endpoint observer
+issues a pair of ordered uncached 64-bit loads at offsets 0 and
+56 with no SI MMIO polling before the first change. The full observer
+reads all eight bursts in increasing address order and samples
+SI_DRAM_ADDR, SI_STATUS and raw MI after each sweep. A first burst
+read as new followed by a last burst read as old is an ordered
+split witness. Different times for first observation in a scan
+alone can include sampling skew.
+
+The text retains each watched burst's last-old lower bound, first
+changed data, and final data. It also retains signed Count brackets
+for sampled cursor, DMA_BUSY, READ_PENDING and IRQ changes, with
+separate drain and ACK records. The two endpoints are sampled
+again after the first observed raw IRQ. A state record brackets
+three sequential MMIO reads. [Raw report format](results.md#text)
+[Qualification](qualification.md#si-read-burst-timeline)
+
+The score requires an ordered split and an intermediate eight-byte
+cursor step sampled with DMA_BUSY set and MI.SI clear, each at least
+once across the repeats. Absolute Count values remain observations.

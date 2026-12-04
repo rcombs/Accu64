@@ -282,6 +282,27 @@ SI_STATUS and MI_INTR after ACK.
 `SIVISIRQ` gives the decimal ID and the settled hexadecimal SI_STATUS
 and MI_INTR read after drain and before ACK.
 
+IDs 552–553 emit `SIBURST` with decimal ID, repeat, observer
+(0 endpoints, 1 full scan), port-1 presence, hexadecimal INFO,
+receive base, write cursor, failure mask and observed-burst mask.
+The line ends with decimal state count, overflow, split observed
+and the split's signed Count bracket. Bit 0 of the burst mask is
+offset 0 and bit 7 is offset 56.
+
+`SIBURSTDATA` follows decimal ID, repeat and burst with the signed
+last-old lower bound and first-changed read bracket, then three
+hexadecimal 64-bit words for the sentinel, first changed read and
+final backing. A clear observed bit leaves the first-changed record
+empty. `SIBURSTBUS` follows decimal ID, repeat and state index with
+the signed preceding observation bound and current MMIO bracket,
+then hexadecimal SI_DRAM_ADDR, SI_STATUS, MI and the burst mask
+observed before the MMIO reads. The last two states are drain and ACK.
+Result bits 0–5 describe upload, pre-trigger state, packet, IRQ and ACK,
+terminal cursor, and guards. Bit 6 marks a missing ordered split and
+bit 7 marks a missing in-flight cursor step across the repeats.
+`SIBURSTIRQDATA` gives ID, repeat, signed Count bracket and both
+hexadecimal endpoint reads sampled after first observing MI.SI.
+
 IDs 298–299 emit `CPUSP` with the decimal test ID, arm and signed
 twice-median Count difference from the paired idle run. Arms 0–3 are
 idle, resident RSP, RDRAM-to-DMEM and DMEM-to-RDRAM DMA. The
