@@ -119,6 +119,8 @@ rectangle controls can also leave the RDP blocked on emulators.
 [IDs 1102–1105](docs/rdp.md#copy16-opcode-0d-and-edge-step)
 also run by individual selection. Run the controls in 1102 before
 a covered stall arm. Start each stall arm on a fresh boot.
+[ID 1107](docs/rsp.md#queued-wrapping-imem-dma-across-halt) also
+leaves the RDP blocked. Run it last on a fresh boot.
 Batches report skip reason `0x00040000` for these rows.
 
 On MAME 0.289, the ROM reaches the summary with uncompressed loading and

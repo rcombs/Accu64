@@ -987,3 +987,46 @@ SP_STATUS and SP PC. In particular, the tuple at final audio
 launch and at BREAK shows whether command fetch is still active.
 The signed graphics-SP-to-DP Count bracket measures completion
 latency independently of those command-bus observations.
+
+### Queued wrapping IMEM DMA across HALT
+
+ID 1106 uses a completed RDP range. ID 1107 first acknowledges the
+prefix FullSync of the independent COPY16 Z-off stall from ID 1104
+and leaves that private range blocked. Run 1107 on a fresh boot after
+any other requested tests. The ordinary batch skips 1107.
+
+The same scalar driver issues a 256-row IMEM read with 4 KiB rows and
+a 4088-byte source skip, then queues a tagged 2 KiB IMEM-to-RDRAM
+write to a private gap in the source allocation. The CPU releases
+the RSP with INTR_BREAK enabled, waits 16,384 Count, and samples
+BUSY, FULL, both cursors and raw MI before writing SET_HALT or
+releasing the RSP from its SIG0 wait. The RSP stop is selected by a
+single instruction in the resident program.
+
+| Arm | Stop mechanism | BROKE | SIG2 | Raw MI.SP |
+| --- | --- | --- | --- | --- |
+| 0 | CPU writes SET_HALT | Clear | Clear | Clear |
+| 1 | RSP writes SET_HALT | Clear | Clear | Clear |
+| 2 | RSP executes BREAK | Set | Clear | Set |
+| 3 | RSP writes SET_HALT, SET_INTR and SET_SIG2 | Clear | Set | Set |
+
+The interrupt arms check raw MI before and after a CPU ACK. The
+primary transfer has to remain active across the stop and the first
+ordinary SI reply. The successor has to become active after the
+primary transfer, then drain to its own terminal addresses while
+the RSP stays halted. The guest checks the entire last IMEM row,
+the successor payload and the RDRAM guards. A second SI reply
+follows drain. Both transactions support the detected controller
+configuration. Each stop, SI, promotion and drain checkpoint
+retains the DPC tuple and its own raw MI bits.
+
+The early rows preserve an adjacent scalar instruction with a
+resident immediate. Later rows copy a different immediate into the
+same slot. The guest saves the stopped PC, records the register left
+by the original execution, and then executes the copied instruction
+from a controlled entry after payload verification. The controlled
+entry also handles a CPU stop with a branch still pending. This
+separates the stop boundary from the copied instruction's effect.
+The guest retains the original stopped PC and requires it to stay
+stable through drain. The Count brackets retain the CPU's sampling traffic and allow
+comparison of the two DPC modes. [Raw report format](results.md#text)

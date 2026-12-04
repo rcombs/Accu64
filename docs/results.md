@@ -878,3 +878,29 @@ first and trailing markers, and the leading framebuffer guard.
 framebuffer rows at that checkpoint. Checkpoint 0 is the
 before-triangle control, 1 is early, and 2 is the one-second
 holdout.
+
+IDs 1106–1107 emit `IMEMHALTINIT` with ID, detected-controller
+mask, setup failure flag, hexadecimal DPC START, END, CURRENT
+and STATUS, raw MI after prior DP ACK, raw MI before that ACK,
+and prior FullSync END.
+
+`IMEMHALT` gives ID, arm (CPU HALT, RSP HALT, BREAK, normal
+completion), failure bitmap, primary start and terminal DRAM,
+successor start and terminal DRAM, decimal Count bracket for the
+stop command, raw MI after SP ACK, resident and copied IMEM words,
+RSP FULL read, DMEM store before replay, first and last successor
+words, copied instruction's execution result, and the register
+left by the original adjacent instruction. Bits 0–6 score setup,
+active DMA, HALT and SP IRQ, successor and drain, DPC, SI, and
+instruction and payload respectively. The aggregate's top bit
+also scores DPC setup.
+
+`IMEMHALTEDGE` gives ID, arm, checkpoint, decimal Count bracket,
+then hexadecimal MI, SP_STATUS, SP_DRAM_ADDR, SP_MEM_ADDR,
+SP_DRAM_ADDR again, SP PC, SI_STATUS and DPC START, END,
+CURRENT and STATUS. Checkpoints in order are running, halted,
+active SI reply, successor active, drained, post-drain SI reply
+and copied instruction replay. `IMEMHALTSI` gives ID, arm,
+transaction index (active or drained), decimal Count bracket for
+the inbound SI trigger, and hexadecimal guard/validation result,
+MI after SI ACK and four controller words.
