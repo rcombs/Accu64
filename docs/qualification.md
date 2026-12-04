@@ -1,5 +1,49 @@
 # Console qualification
 
+## Fixed RDRAM fixtures and size-optimized C
+
+Source `82eecc2` was built with the pinned SDK and checked on the NTSC N64
+with an Expansion Pak, EverDrive-64 X7 and four neutral controllers. ROM
+SHA-256 `6434f9b77b3b20c8e3c647689a50c5ccb5e40c7fa6a53740551297dd21ba7ccb`.
+The ROM shares the contention RDP target with the silent PCM fixture,
+retains the other fixture addresses from main, and compiles all Accu64 C
+sources with `-Os`. The heap starts at `0x8037b640`.
+
+The cold batch, two `ALL` reruns and three shuffled orders completed 643
+rows each with identical verdicts. Each batch recorded 228 exact matches,
+143 in-range timings, 262 observations, one expected breakpoint and eight
+planned manual skips. The known X7 boot-format difference at ID 139 was the
+only exception. USB `RUN 24` measured 129 Count in its 129–130 band and
+`RUN 524` observed all four controllers. Independent checks reconstructed
+30 refresh cohorts, 54 IMEM cursor samples and 54 graphics-yield drain
+brackets. The drain brackets spanned 266,073–266,273 Count.
+
+The main ROM and the initial fixed-fixture ROM both produced black video
+for the entire 32-second observation after `ALL`. The RSP IMEM retire
+(398) and branch (399) probes left the VI pointing to their scratch
+framebuffer with its interrupt line set to 1023, beyond the end of the
+menu field. With VI
+cleanup restored, OBS decoded the corresponding menu batch on the first
+or second sample after every warm report. After the first `ALL`, 72
+samples over 33 seconds showed the summary and ten successive results
+pages without a blank sample.
+
+The summary, first results page and ID 24 timing detail were captured in
+OBS during a separate run of this ROM. Their optical packets matched the
+USB results for generations 1, 1 and 2. ID 24 measured 130 Count in the
+screenshot run.
+
+The pre-correction ROM measured 9,008 cycles at dirty LD test 711 during
+the second `ALL`. Earlier phased holdouts also measured 9,008. The fixture
+restores the previously qualified upper bound of 9,009 cycles and adjusts
+the paired LDC1–LD bound to match the absolute endpoints. The same assembly
+and operand, writeback and timestamp checks run in both ROMs.
+
+Final USB text SHA-256
+`2c5416e4f3324e09e4bd80a2514e8be00e3b1de99a9f45a50ca5a4a254bc7fa9`.
+Final raw USB SHA-256
+`e47e9c76c16eb8ebf19728dac52524a7d2221564e0d8e0ef60dff8d2b6226370`.
+
 ## Repeated and shuffled batches
 
 Source `c131981`, based on `a9d15cd`, was checked on the NTSC N64 with
