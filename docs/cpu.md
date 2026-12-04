@@ -86,6 +86,7 @@ records V_TOTAL, H_TOTAL, LEAP, scanout registers and eight bracketed
 CURRENT reads before parking VI. The case then collects the same
 passive snapshot at entry, before its own mode writes. A cold batch
 captures the launcher state before the SDK initializes its display.
+The qualified cold tuple is from the EverDrive X7 menu launch.
 A targeted rerun captures the current SDK display setup. Those
 values are observations.
 
@@ -98,6 +99,27 @@ and successive CURRENT values. The disabled arm samples CURRENT
 after a short settle. All arms retain their Count brackets and the
 fixture restores the entry registers. [Raw result format](results.md#text)
 [Qualification](qualification.md#vi-setup-and-beam-witness)
+
+## VI short restart
+
+ID 1233 programs the same NTSC raster timing as #1232 with both
+windows empty. Each trial detects the transition from normalized
+CURRENT 126 to 128, then writes CONTROL 0 and reads CURRENT once.
+Only CONTROL changes during the stop and restart. The six short
+holds request 0, 64, 256, 768, 1536 and 2752 Count. The 4096-Count
+hold repeats #1232's longer disabled interval. The zero-delay arm
+includes the MMIO and polling overhead needed for the disabled read.
+Each hold runs four times.
+
+The first CURRENT read after CONTROL 2, the next two line changes
+and the first field wrap have separate Count brackets. After the
+short holds, the first read can retain the starting line or show
+zero. The next observed value can be zero or two. After the long
+hold, the first read is already at normalized line zero. The score covers the
+sampled latch, the two changes at the start of the field, the
+field wrap and mode restoration. Raw parity and elapsed Count
+remain observations. [Raw result format](results.md#text)
+[Qualification](qualification.md#vi-short-restart)
 
 ## Refresh-free memory baselines
 

@@ -842,6 +842,22 @@ sample, lower and upper Count and hexadecimal CURRENT. `VIWRAP`
 gives ID, phase, Count bracket and the last and first hexadecimal
 CURRENT at a sampled field wrap.
 
+ID 1233 uses the same `VISETUP` fields with phases 0 for entry,
+1 for the programmed mode and 2 for restoration. `VIRST` gives
+decimal ID, repeat, arm, requested hold, hexadecimal failure
+bits, and lower Count bounds for the two CONTROL writes. It then
+gives two reads in order, after disable and immediately after
+enable, each with a decimal Count bracket and hexadecimal CURRENT.
+The first Count after each write also bounds the completed write.
+`VIRSTEDGE` gives ID, repeat, arm and decimal phase (0 entering
+the starting line, 1 and 2 initial line changes, 3 first field
+wrap). It gives the same Count and CURRENT fields for the last
+read before and first read after each edge. Zeroed samples denote
+an edge that was unavailable. Count is relative to each trial start.
+Result bits 0–5 describe entry or starting line, mode readback,
+initial edges, first wrap, immediate normalized CURRENT, and mode
+restoration.
+
 ID 397 emits `IMEMSLOT` with decimal ID, repeat and arm. It then
 reports hexadecimal first-row cursor target offset, source base and
 RSP SP_DRAM_ADDR before the call, decimal DMA_BUSY, hexadecimal
