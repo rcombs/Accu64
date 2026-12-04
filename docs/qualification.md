@@ -1,5 +1,110 @@
 # Console qualification
 
+## Fidelity holdout console runs
+
+Source `0816171` and the pinned libdragon SDK produced ROM SHA-256
+`a86bd3bdc9eff787405785b5ec0075758a8594478a43447c06f48c09a26aed19`.
+Three independent cold boots used the NTSC N64, Expansion Pak,
+EverDrive-64 X7 and four neutral controllers. Each 648-row boot batch
+had 231 exact matches, 143 timings in range, 262 observations, one
+expected fault, the known EverDrive exception at #139 and ten planned
+skips. Each boot then ran #1231 and #1112 over USB and selected one
+COPY16 arm last.
+
+| Last test | USB wire SHA-256 |
+| --- | --- |
+| #1110, seed A | `62fbbe44401970c9692303e7de8d90484b789411e110447b6d9b7bbf9fd9627d` |
+| #1111, seed B | `fd5aedaef2f42910f97898c4906d30ef2c09424df6891019cc97ffc9a1a0d14b` |
+| #1104, unseeded | `62f48911f967442702b6b01c8f34d496e7769b55967bdf6343570e581e4608f2` |
+
+The unseeded run produced the tracked summary, first results page and
+#24 timing detail. The three optical packets matched USB generations
+1, 1 and 2. The #24 round trip measured 130 Count and #524 reported all
+four controllers. Captures, the exact ROM and verification scripts
+are archived under the ROM hash on the Accu64 validation drive.
+
+## Tagged TMEM COPY16 holdout
+
+Both seeds read back all 2,048 RGBA16 tags and preserved both
+readback guards. After the same short upload used in #1104, seed A
+and seed B produced different pixels that decode to the same eight
+source tag indices. All eight indices lie outside the first 16
+texels written by the short upload. The indices refer to the tagged
+tile's linear source order.
+
+| x | Seed A | Seed B | Source tag index |
+| ---: | --- | --- | ---: |
+| 0 | `EC25` | `0F99` | 1730 |
+| 1 | `EC35` | `68C9` | 1731 |
+| 2 | `EC05` | `5D39` | 1728 |
+| 3 | `E555` | `1629` | 1621 |
+| 4 | `F285` | `18B9` | 1832 |
+| 5 | `F295` | `71E9` | 1833 |
+| 6 | `F2A5` | `4B19` | 1834 |
+| 7 | `EBF5` | `0409` | 1727 |
+
+At 100 ms and one second, both seeds and the unseeded control held
+STATUS `0E0` at END with MI.DP clear. The leading guard, second
+row and trailing marker stayed at prefill. The original #1104
+oracle matched `E10D`, `B0FE` and `AFFF` at x = 3, 5 and 7
+during its own cold boot. Two earlier cold calibration runs of
+ROM `8ec5e877590ae2ee273ce11b53cca253044b71bc3afec78f9a4e143666dc4a80`
+repeated the same two decoded seed rows. The new rows and decoded
+indices are retained as timing-independent pixel evidence.
+[Fixture](rdp.md#tagged-tmem-holdout-for-the-steep-copy16-triangle)
+
+## RI BANK and REF_ROW phase
+
+All three boots completed #1231. Each boot recorded 336 samples
+at H_SYNC 1023 with empty VI scanout windows and a running beam.
+Each OPT setting ran at both minimum sampling intervals, 193 and
+769 Count. BANK and addressed REF_ROW were stationary throughout
+each disabled sample window, with the enable writes separated by
+22,003–22,027 Count. Both resumed changing after re-enable. The
+769-Count arms saw 21 adjacent BANK changes in each enabled phase.
+The 193-Count arms saw 4–6. An individual RI/REF_ROW/VI bracket
+took 64–113 Count.
+
+Across the 1,008 samples, 17 had different RI BANK values at the
+two ends of the bracket. In the other 991, RI BANK agreed with
+REF_ROW BankField[3] before disable, while held, and after
+re-enable, with either OPT value. The NEC register definition
+places that field in bit 19 of the big-endian REF_ROW read.
+These samples constrain the paired visibility in this setup.
+The test leaves the phase relation and the interval between
+individual refresh events as observations.
+[NEC RDRAM register definition](https://manuals.plus/m/e69c82bd3633eeea30546165471b27ff13caa83820abf8a215b38070d8b779a0)
+[Fixture](cpu.md#ri-bank-beam-and-addressed-ref_row)
+
+On the same ROM, sealed ares v17 returned `0xF`, a timeout at the
+initial BANK edge in all four arms. The retained packet also
+contains the selected machine-object hashes. RAM packet SHA-256
+`2f6ddc478c92b1dc91436db05ad10618d1b4f4e9427b59c1e19f704049e119b5`.
+
+## Same-start IMEM queue
+
+The #1112 maximal read and 97-row incoming successor both start at
+`13F0`. The #1108 same-bank control starts its successor at
+`1FF8`. Before each of nine targeted #1112 repeats, the N64
+reported PC `180`, STATUS `041`, resident word `340C2547`
+and eight intact `FFFFFFFF` DMEM sentinels. The capture retains
+the raw initial cursors and LENs from both the first and subsequent
+repeats. Both RSP markers appeared each time, raw MI.SP appeared
+with BUSY and FULL, and the successor continued after BREAK. The
+complete image and guards matched, with terminal MEM `16F8`,
+DRAM `5E2018` and both LENs `43000FF8`. The union of the
+CPU-observed drain brackets was +124,047 to +124,514 Count.
+
+The same-ROM sealed ares v17 capture matched all three #1112 repeats.
+It retained the prelaunch sentinels, both markers and the terminal
+cursors. The intermittent stale-cursor report concerns the original
+standalone ROM
+`b9c6933d3c63c7052d6fded057c48095c37b95bc308c0e0bc44668e11e55c632`,
+whose second physical packet has SHA-256
+`97a7b29004f5dbb83ea6bdc72fbb8ac50e30c339e4ce407bbf0186a27ccca008`.
+[Fixture](rsp.md#incoming-imem-queue-with-the-same-destination-start)
+
+
 ## COPY16 first-row pixels
 
 ID 1104 now scores three full RGBA16 values at both the 100 ms
