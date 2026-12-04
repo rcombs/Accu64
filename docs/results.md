@@ -282,8 +282,13 @@ SI_STATUS and MI_INTR after ACK.
 `SIVISIRQ` gives the decimal ID and the settled hexadecimal SI_STATUS
 and MI_INTR read after drain and before ACK.
 
-IDs 552–553 emit `SIBURST` with decimal ID, repeat, observer
-(0 endpoints, 1 full scan), port-1 presence, hexadecimal INFO,
+IDs 552–558 emit `SIBURSTPORTS` with decimal ID, hexadecimal opcode,
+commanded mask, connected mask, unsupported mask and four INFO replies
+in port order. The no-wire case has a zero commanded mask.
+
+`SIBURST` gives decimal ID, repeat, observer (0 endpoints, 1 full scan),
+the intersection of the commanded and connected masks, hexadecimal port-1 INFO
+(zero when port 1 is skipped),
 receive base, write cursor, failure mask and observed-burst mask.
 The line ends with decimal state count, overflow, split observed
 and the split's signed Count bracket. Bit 0 of the burst mask is

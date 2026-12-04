@@ -370,14 +370,24 @@ Bit 16 covers the paired SI latency. [Raw report format](results.md#text)
 
 ## SI read burst timeline
 
-IDs 552 and 553 measure no-wire and port-1 READ transactions,
-respectively. Both use the same command framing as #545/#546.
-The port-1 case probes the attached device with INFO and handles a
-missing pad. Each repeat uploads a fresh command, acknowledges
-WR64B, initializes sixteen distinct uncached sentinel words and
-starts RD64B into the same aligned receive address. The final
-packet, guard and retained cursor are checked separately from
-the timing witnesses.
+| ID | Command | Ports sent a command |
+| --- | --- | --- |
+| 552 | No wire | None |
+| 553 | READ (`0x01`) | Port 1, including the no-response control |
+| 554–556 | READ (`0x01`) | First two, three or four present standard controllers |
+| 557–558 | Reset/identify (`0xff`) | First one or four present standard controllers |
+
+Each case detects all four ports with INFO and reports both the
+detected mask and the selected command mask. The multi-port READ and
+reset cases skip with reason `0x800 | connected` when too few standard
+controllers are available. Unselected slots in the command packet
+advance the channel without a wire transaction. The reference runs
+use neutral reports. Each repeat uploads a fresh command,
+acknowledges WR64B, initializes sixteen distinct uncached sentinel
+words and starts RD64B into the same aligned receive address.
+Reset repeats have the recovery spacing used by #540–544.
+The final packet, guards and retained cursor are checked separately
+from the timing witnesses.
 
 The eight repeats alternate two observers. The endpoint observer
 issues a pair of ordered uncached 64-bit loads at offsets 0 and
@@ -394,7 +404,8 @@ for sampled cursor, DMA_BUSY, READ_PENDING and IRQ changes, with
 separate drain and ACK records. The two endpoints are sampled
 again after the first observed raw IRQ. A state record brackets
 three sequential MMIO reads. [Raw report format](results.md#text)
-[Qualification](qualification.md#si-read-burst-timeline)
+[Multi-port qualification](qualification.md#multi-port-si-burst-timeline)
+[Original qualification](qualification.md#si-read-burst-timeline)
 
 The score requires an ordered split and an intermediate eight-byte
 cursor step sampled with DMA_BUSY set and MI.SI clear, each at least
