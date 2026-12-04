@@ -1,5 +1,6 @@
 #include "refill_page.h"
 #include "cop1_pack.h"
+#include "ai_setup.h"
 #include "dcache_index.h"
 #include "refresh.h"
 
@@ -19,6 +20,7 @@ struct page_sample { uint32_t count, hash, last, prime, line_timeout; };
 struct page_trace {
     uint32_t stage, timeout, completed, busy_before, busy_after;
     struct page_sample samples[TRIALS];
+    struct accu_ai_sample setup_ai[2];
 };
 static struct page_trace *refill_pages[2];
 static _Alignas(16) struct page_sample readback;
@@ -163,6 +165,7 @@ static void page_refill(struct accu_result *result, bool quiet)
     }
     memset(trace, 0, sizeof *trace);
     accu_cop1_begin_timing();
+    trace->setup_ai[0] = accu_ai_sample_status();
     trace->busy_before = busy_devices();
     if (trace->busy_before) {
         trace->stage = BUSY;
@@ -173,9 +176,11 @@ static void page_refill(struct accu_result *result, bool quiet)
         accu_on_cleanup(restore_quiet);
         if (!accu_refresh_quiet_begin(result)) {
             trace->timeout = accu_refresh_timeout_reason();
+            trace->setup_ai[1] = accu_ai_sample_status();
             return;
         }
     }
+    trace->setup_ai[1] = accu_ai_sample_status();
 
     data_cache_hit_writeback_invalidate(accu_dcache_scratch, PRIME_OFFSET + LINE_BYTES);
     volatile uint32_t *const ram = UncachedAddr(accu_dcache_scratch);
@@ -238,6 +243,11 @@ __attribute__((cold)) void accu_refill_page_emit(unsigned id, struct text_chunk 
     const char *reason = trace->stage == LINE ? "VI_LINE_TIMEOUT" : reasons[trace->timeout];
     emit(chunk, "ACCU64/1 REFILLPAGESETUP %u %s %s %u %02x %02x\n",
          id, stages[trace->stage], reason, trace->completed, trace->busy_before, trace->busy_after);
+    for (unsigned i = 0; i < 2; ++i) {
+        const struct accu_ai_sample *s = &trace->setup_ai[i];
+        emit(chunk, "ACCU64/1 REFILLPAGEAI %u %u %08x %08x %08x %02x %02x\n",
+             id, i, s->status, s->length, s->confirmed, s->mi, s->mask);
+    }
     for (unsigned i = 0; i < trace->completed; ++i) {
         const unsigned visit = i / ARMS, step = i % ARMS;
         const unsigned arm = (visit & 1) ? ARMS - 1 - step : step;

@@ -4,9 +4,15 @@
 #include "accu64.h"
 #include "rdp_vi.h"
 
-enum { AI_SETUP_ID = 418 };
+enum { AI_SETUP_ID = 418, AI_BOOT_SETUP_ID = 419 };
+struct accu_ai_sample {
+    uint32_t status, length, confirmed, mi, mask;
+};
+struct accu_ai_sample accu_ai_sample_status(void);
 void accu_ai_setup_case(struct accu_result *);
+void accu_ai_boot_setup(struct accu_result *);
 void accu_ai_setup_diagnostic_emit(struct text_chunk *, rdp_vi_text_line);
+void accu_ai_boot_setup_emit(struct text_chunk *, rdp_vi_text_line);
 
 void accu_ai_stage_setup_descriptor(unsigned length);
 void accu_ai_cleanup_setup_descriptor(void);

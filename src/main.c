@@ -33,7 +33,7 @@
 #endif
 #include "build_id.inc"
 
-#define MAX_TESTS (689 + ACCU64_AI_SETUP_DIAGNOSTIC + ACCU64_CPU_TRAVERSAL + ACCU64_RDP_FROZEN_QUEUE)
+#define MAX_TESTS (689 + 2 * ACCU64_AI_SETUP_DIAGNOSTIC + ACCU64_CPU_TRAVERSAL + ACCU64_RDP_FROZEN_QUEUE)
 #define MAX_PAGES ((MAX_TESTS + ACCU_PAGE_SIZE - 1) / ACCU_PAGE_SIZE)
 #define GRID_X 10
 #define GRID_Y 178
@@ -421,6 +421,8 @@ static void publish(void)
 #if ACCU64_AI_SETUP_DIAGNOSTIC
         if (id == AI_SETUP_ID)
             accu_ai_setup_diagnostic_emit(&chunk, text_line);
+        if (id == AI_BOOT_SETUP_ID)
+            accu_ai_boot_setup_emit(&chunk, text_line);
 #endif
         accu_rdp_wrap_emit(id, &chunk, text_line);
         accu_rdp_copy_emit(id, &chunk, text_line);

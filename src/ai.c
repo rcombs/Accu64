@@ -434,6 +434,7 @@ const struct accu_test accu_ai_tests[] = {
     {417, "ai.dac.adjacent-divider", dac_pair},
 #if ACCU64_AI_SETUP_DIAGNOSTIC
     {AI_SETUP_ID, "ai.disabled-descriptor-setup", accu_ai_setup_case},
+    {AI_BOOT_SETUP_ID, "AI disabled boot zero and ACK", accu_ai_boot_setup},
 #endif
 
     {0},

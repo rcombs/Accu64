@@ -2,7 +2,7 @@
 #include "rdram_fixtures.h"
 
 /* Reserve space before the COPY buffers for larger diagnostic exports. */
-#define DIAGNOSTIC_ROWS (ACCU64_AI_SETUP_DIAGNOSTIC + ACCU64_CPU_TRAVERSAL + ACCU64_RDP_FROZEN_QUEUE)
+#define DIAGNOSTIC_ROWS (2 * ACCU64_AI_SETUP_DIAGNOSTIC + ACCU64_CPU_TRAVERSAL + ACCU64_RDP_FROZEN_QUEUE)
 #if DIAGNOSTIC_ROWS >= 3
 #define COPY_OFFSET 0x80
 #elif DIAGNOSTIC_ROWS >= 2
