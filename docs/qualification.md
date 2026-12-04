@@ -1,5 +1,85 @@
 # Console qualification
 
+## Clean refills across 2 KiB RDRAM pages
+
+ROM SHA-256 `acdc7ed897f98b27ad71e03f667e837fab5fdbb013fabf385e8ee82fe354a5f6`,
+source `07ceba6`, ran on three NTSC N64 cold boots with
+Expansion Pak, EverDrive-64 X7 and four neutral controllers.
+IDs 798 and 799 matched in all three 689-row batches and all
+targeted reruns. All 1,536 scored samples passed the data and
+idle checks. The earlier calibration used the same paired
+controls with timing scoring disabled.
+The boots were qualified over raw USB. OBS was unavailable
+for a fresh optical capture.
+[Fixture](cpu.md#clean-refills-across-2-kib-rdram-pages)
+
+Boots A and C each recorded 256 exact matches, 145 timings in
+range, 263 observations, one expected fault, the known X7 #139
+difference and 23 planned skips. Boot B reported a response
+difference in port-2 INFO case #536, bitmap `0x02`. The
+targeted #536 run on boot C recorded 42,844 Count in range.
+All three refill packets are retained.
+
+Each sample reads 64 lines. All entries below are signed CP0
+Count ranges. The four layout columns subtract that layout's
+hot arm. The final column subtracts the sequential crossing
+excess from interleaving the exact same addresses.
+
+| Mode | Load | Within page A | Within page B | One crossing | Interleaved | Interleaved minus crossing |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Refresh enabled | LW | +1,059 to +1,196 | +1,059 to +1,091 | +1,063 to +1,103 | +1,295 to +1,330 | +193 to +267 |
+| Refresh enabled | LWC1 | +1,059 to +1,184 | +1,059 to +1,089 | +1,063 to +1,100 | +1,295 to +1,336 | +196 to +269 |
+| Quiet | LW | +1,069 to +1,108 | +1,059 to +1,080 | +1,063 to +1,084 | +1,295 to +1,327 | +224 to +244 |
+| Quiet | LWC1 | +1,069 to +1,109 | +1,059 to +1,168 | +1,063 to +1,083 | +1,295 to +1,308 | +225 to +233 |
+
+The single-crossing contrasts are smaller than the sample spread.
+The measurement depends on which within-page control is used.
+The raw record keeps both signed differences.
+
+| Mode | Load | Crossing minus page A | Crossing minus page B |
+| --- | --- | ---: | ---: |
+| Refresh enabled | LW | −106 to +18 (median +3) | −3 to +18 (median +4) |
+| Refresh enabled | LWC1 | −96 to +29 (median +4) | −2 to +17 (median +4) |
+| Quiet | LW | −26 to +14 (median −6) | −16 to +25 (median +4) |
+| Quiet | LWC1 | −26 to +14 (median −6) | −105 to +24 (median +4) |
+
+The scored medians cover the four cold-minus-hot costs and
+the added interleaving cost. The crossing contrasts with the
+two within-page controls remain signed observations.
+
+| Pinned engine | Load | #798 within page A | #798 interleaved minus crossing |
+| --- | --- | ---: | ---: |
+| Mupen64Plus v27 | LW | +1,503 to +1,534 | −1 to +2 |
+| Mupen64Plus v27 | LWC1 | +1,503 to +1,531 | −2 to +2 |
+| ares v20 | LW | +1,503 to +1,534 | −2 to +1 |
+| ares v20 | LWC1 | +1,503 to +1,531 | −1 to +1 |
+
+Both pinned engines completed #798 with correct data and scored
+`0x0027CF00` on Mupen and `0x0027CF00` on ares. Mupen reported
+`SETUP RI_EDGE_TIMEOUT` in #799 with zero samples
+(9,377 Count against a 9,375-Count RI edge limit).
+The 79 legacy quiet-window cases likewise report
+the RI edge timeout witness in this exact native boot.
+Ares rejected #799 at setup with AI busy bit 3 in the shared
+device guard and zero samples. Its #798 run completed with
+the harmless zero-byte AI BUSY latch filtered by the normal
+probe. The ares host export extended the collection bound
+with the selected machine objects.
+
+| Source | Raw SHA-256 |
+| --- | --- |
+| N64 calibration USB | `523842e04118d28e87d6b7c2dc54803c749d225d1f4fab7ffbf5334f4a4fa9e5` |
+| N64 scored boot A USB | `dc4b1fe36a5bed34be1b91a68bf774ce13339c2e0b530ae8888096df0f58c684` |
+| N64 scored boot B USB | `04b845ddad345f3ca89d4c633cae9ddbe90d0f7ab3399cb4216c0e1769fc0ce3` |
+| N64 scored boot C USB | `c992d4b511c582c5705dae0e9814909da8c6e33baeeb4f4e848edc759725aa77` |
+| Pinned Mupen v27 refresh-enabled trace | `dc4c0bc1613e517b24cefe473d5a4b94eac3d04ac15b0eea1840c339160d375a` |
+| Pinned Mupen v27 quiet setup trace | `b6d383329c920e4433bd4721a8a3c65a152bd56e36a6d62d819f43304fcaa9dd` |
+| Pinned ares v20 refresh-enabled trace | `7e0f0f97bf286f22e6aefb363126f3796f5c9312f92055141f65c3a4de7c74f7` |
+| Pinned ares v20 quiet setup trace | `4f910a5eabd6a744c9f8cf8ec206df9e18c8392e1498519d7519c74ac178ebaf` |
+
+The exact ROMs, raw captures, signed per-visit ranges and native
+median deviations are archived by the scored ROM SHA-256.
+
 ## COP1 packing single-edge holdouts
 
 ROM SHA-256 `82e7e2176e69d8a54ee1222434bec8eb76ed2dc57b638bdf6296cfb55fb733b3`,
