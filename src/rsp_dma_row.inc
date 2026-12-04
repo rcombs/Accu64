@@ -84,8 +84,16 @@ static void row_payload(volatile uint32_t *ram, unsigned base, unsigned pair, un
     }
 }
 
+struct page_snapshot {
+    uint32_t first_lo, first_hi, end, dram_first, local, rd_len, wr_len, status, dram_last, status_hi;
+};
+
+extern void accu_rsp_page_snapshot(struct prefix_irq_window *, uint32_t timeout,
+                                   uint32_t delay, struct page_snapshot *);
+
 static bool measure_row(struct row_trial *t, unsigned base, unsigned pair, unsigned arm,
-                        unsigned iterations, unsigned words)
+                        unsigned iterations, unsigned words,
+                        unsigned delay, struct page_snapshot *snapshot)
 {
     volatile uint32_t *const ram = scratch_uncached(base);
     volatile uint32_t *const ai_length = (void *)0xa4500004;
@@ -112,7 +120,10 @@ static bool measure_row(struct row_trial *t, unsigned base, unsigned pair, unsig
         t->failed |= ROW_SETUP;
         return false;
     }
-    accu_rsp_prefix_cause(&t->irq, TICKS_FROM_MS(4));
+    if (snapshot)
+        accu_rsp_page_snapshot(&t->irq, TICKS_FROM_MS(4), delay, snapshot);
+    else
+        accu_rsp_prefix_cause(&t->irq, TICKS_FROM_MS(4));
     t->pending = *mi_irq;
     t->status = sp_registers[STATUS];
     t->pc = *sp_pc;
@@ -186,36 +197,47 @@ static uint32_t score_row_timing(struct row_trial (*rows)[ROW_LENGTHS][ROW_ARMS]
     return failed;
 }
 
-__attribute__((cold)) static void rsp_dma_row_boundary(struct accu_result *result)
+static bool prepare_dma_row(struct accu_result *result, unsigned words)
 {
-    const unsigned words = accu_rsp_row_end - accu_rsp_row_begin;
     const unsigned registers[] = {1, 2, 3, 4, 5, 6, 7};
-    if (!row_trace)
-        row_trace = malloc(ROW_PASSES * sizeof *row_trace);
     if (!row_arena)
         row_arena = memalign(ROW_PAIR_BYTES * ROW_PAIRS, ROW_PAIR_BYTES * ROW_PAIRS);
-    if (!row_trace || !row_arena) {
+    if (!row_arena) {
         accu_skip(result, 2);
-        return;
+        return false;
     }
-    memset(row_trace, 0, ROW_PASSES * sizeof *row_trace);
     prefix_saved_mask = *mi_mask;
     if (!claim_rsp(result, &restore.state))
-        return;
+        return false;
     save_dma_addresses();
     for (unsigned i = 0; i < 4096 / 4; ++i)
         saved_dma_bank[i] = sp_dmem[i];
     restore.dma_bank = sp_dmem;
     if (words > PROGRAM_WORDS || !save_registers(registers, sizeof registers / sizeof *registers, words)) {
         accu_exact(result, ROW_SETUP, 0);
-        return;
+        return false;
     }
     for (unsigned i = 0; i < sizeof registers / sizeof *registers; ++i)
         restore.dma_register[i] = sp_dmem[SAVED_REGISTER_OFFSET / 4 + i];
     configure_branch_beam(restore_prefix);
     *mi_mask = PREFIX_MI_ONLY_SP;
-    const uint32_t arena = (uintptr_t)row_arena & 0x007fffffu;
     write_program(accu_rsp_row_begin, words);
+    return true;
+}
+
+__attribute__((cold)) static void rsp_dma_row_boundary(struct accu_result *result)
+{
+    const unsigned words = accu_rsp_row_end - accu_rsp_row_begin;
+    if (!row_trace)
+        row_trace = malloc(ROW_PASSES * sizeof *row_trace);
+    if (!row_trace) {
+        accu_skip(result, 2);
+        return;
+    }
+    memset(row_trace, 0, ROW_PASSES * sizeof *row_trace);
+    if (!prepare_dma_row(result, words))
+        return;
+    const uint32_t arena = (uintptr_t)row_arena & 0x007fffffu;
     uint32_t failed = 0;
     for (unsigned pass = 0; pass < ROW_PASSES; ++pass) {
         for (unsigned p = 0; p < ROW_PAIRS; ++p)
@@ -226,7 +248,7 @@ __attribute__((cold)) static void rsp_dma_row_boundary(struct accu_result *resul
                     const unsigned arm = pass ? ROW_ARMS - 1 - a : a;
                     struct row_trial *const t = &row_trace[pass][pair][length][arm];
                     const bool complete = measure_row(t, arena + pair * ROW_PAIR_BYTES, pair, arm,
-                                                      length ? 32 : 1, words);
+                                                      length ? 32 : 1, words, 0, NULL);
                     failed |= t->failed;
                     if (!complete)
                         goto out;

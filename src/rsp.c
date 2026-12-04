@@ -2345,6 +2345,7 @@ __attribute__((cold)) static void emit_prefix(struct text_chunk *chunk, rsp_timi
     }
 }
 
+static void emit_dma_seam(struct text_chunk *chunk, rsp_timing_text_line emit);
 static void emit_dma_row(struct text_chunk *chunk, rsp_timing_text_line emit);
 static void emit_release_phase(struct text_chunk *, rsp_timing_text_line);
 static void emit_release_length(struct text_chunk *, rsp_timing_text_line);
@@ -2357,6 +2358,10 @@ __attribute__((cold)) void accu_rsp_timing_emit(unsigned id, struct text_chunk *
     }
     if (id == RSP_RELEASE_PHASE_ID) {
         emit_release_phase(chunk, emit);
+        return;
+    }
+    if (id == RSP_DMA_SEAM_ID) {
+        emit_dma_seam(chunk, emit);
         return;
     }
     if (id == RSP_DMA_ROW_ID) {
@@ -5360,6 +5365,7 @@ STRIDE_CASES(DECLARE_STRIDE)
     {id, "rsp.dma.stride-" label, function},
 
 #include "rsp_dma_row.inc"
+#include "rsp_dma_seam.inc"
 #include "rsp_release_phase.inc"
 #include "rsp_release_length.inc"
 
@@ -5394,6 +5400,7 @@ const struct accu_test accu_rsp_tests[] = {
     {RSP_SCALAR_BRANCH_ID, "rsp.scalar-branch-issue", scalar_branch},
     {RSP_DMA_PREFIX_ID, "rsp.ordinary-dma-prefix", rsp_dma_prefix},
     {RSP_DMA_ROW_ID, "rsp.dma.single-row-page-split", rsp_dma_row_boundary},
+    {RSP_DMA_SEAM_ID, "rsp.dma.single-row-page-seam", rsp_dma_seam},
     {RSP_RELEASE_PHASE_ID, "rsp.branch.idle-release-phase", rsp_release_phase},
     {RSP_RELEASE_LENGTH_ID, "rsp.branch.idle-release-length", rsp_release_length},
     {RSP_CACHE_WRITEBACK_TAG, "cpu.dcache.hit-writeback-tag", cache_writeback_tag},
