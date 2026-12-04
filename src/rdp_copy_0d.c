@@ -16,7 +16,8 @@ enum { PIPE_BUSY = 0x20, STALLED = 0x80 | COMMAND_BUSY | PIPE_BUSY };
 enum { PREFILL = 0x18631863, FIRST_MARK = 0x4cb94cb9, LAST_MARK = 0xb1ad6287 };
 enum { PRIMER = 1, FETCH = 2, INTERRUPT = 4, MARKERS = 8, PIXELS = 16, STATUS = 32, FIRST_ROW = 64 };
 enum { TAG_PIXELS = 2048, TAG_GUARD = 8, TAG_SETUP = 0x100, TAG_READBACK = 0x200 };
-enum { TMEM_READBACK_FILL = 0x25d7 };
+enum { TMEM_READBACK_FILL = 0x25d7, COPY_RENDER_LINE = 2, COPY_HOLDOUT_LINE = 3 };
+enum { TAG_SEED_A, TAG_SEED_B, TAG_LINE_HOLDOUT, TAG_CASES };
 enum { COPY_0D_SETUP_SHIFT = 16 };
 
 struct edge {
@@ -60,7 +61,8 @@ bool accu_rdp_manual_case(unsigned id)
     if (id == RDP_FROZEN_QUEUE_ID)
         return true;
 #endif
-    return id == RDP_DEFERRED_SYNC_ID || id == RDP_TLUT_FORWARD_ID || id == RDP_TLUT_REVERSED_ID ||
+    return id == RDP_DEFERRED_SYNC_ID || id == RDP_TMEM_LINE_ID ||
+           id == RDP_TLUT_FORWARD_ID || id == RDP_TLUT_REVERSED_ID ||
            (id >= RDP_LOADBLOCK_FIRST && id <= RDP_LOADBLOCK_LAST) ||
            (id >= RDP_TMEM_TAG_FIRST && id <= RDP_TMEM_TAG_LAST) ||
            id == RDP_COPY32_EMPTY_ID || id == RDP_COPY32_COVERED_ID ||
@@ -97,7 +99,12 @@ static void sample(struct edge *s, uint32_t start)
             s->row[y][x] = visible[y * ROW_WORDS + x];
 }
 
-static void stage(struct run *r, unsigned arm)
+static uint32_t render_tile(unsigned line)
+{
+    return 0xf5100000u | (line << 9);
+}
+
+static void stage(struct run *r, unsigned arm, unsigned line)
 {
     const bool steep = arm == STEEP || arm == STEEP_Z;
     const bool compare = arm == STRAIGHT_Z || arm == STEEP_Z;
@@ -125,7 +132,7 @@ static void stage(struct run *r, unsigned arm)
         0xed000000, ((right * 4) << 12) | (HEIGHT * 4),
         0xfd100007, bus(texels), 0xf5100000, 0x07000000,
         0xe6000000, 0, 0xf3000000, 0x0700f000,
-        0xe7000000, 0, 0xf5100400, 0x00080200,
+        0xe7000000, 0, render_tile(line), 0x00080200,
         0xf2000000, 0x0001c004,
         0xef200000, compare ? 0x10 : 0,
         0xe9000000, 0,
@@ -237,10 +244,10 @@ static void read_history(struct history *out, const struct latch_work *work)
 }
 
 static bool run_copy(struct run *r, unsigned arm, struct latch_work *work,
-                     unsigned profile, struct history *history)
+                     unsigned profile, struct history *history, unsigned line)
 {
     const bool stall = arm == STRAIGHT_Z || arm == STEEP || arm == STEEP_Z;
-    stage(r, arm);
+    stage(r, arm, line);
     uint32_t *list = commands;
     if (work) {
         list = stage_stw(r, work, profile);
@@ -343,7 +350,7 @@ static bool run_copy(struct run *r, unsigned arm, struct latch_work *work,
 
 static bool run_arm(struct run *r, unsigned arm)
 {
-    return run_copy(r, arm, NULL, LATCH_LOAD_ONLY, NULL);
+    return run_copy(r, arm, NULL, LATCH_LOAD_ONLY, NULL, COPY_RENDER_LINE);
 }
 
 /* The caller owns DPC. Keep the qualified blocked range for the RSP/SI
@@ -548,22 +555,24 @@ void accu_rdp_boot_tmem_result(struct accu_result *result)
     *result = boot_tmem_row.result;
 }
 
-static void copy_tmem_seed(struct accu_result *result, unsigned seed)
+static void copy_tmem_seed(struct accu_result *result, unsigned variant)
 {
     if (!seed_runs)
-        seed_runs = calloc(2, sizeof *seed_runs);
+        seed_runs = calloc(TAG_CASES, sizeof *seed_runs);
     if (!seed_runs) {
         accu_skip(result, 2);
         return;
     }
-    struct seed_run *const r = &seed_runs[seed];
+    const unsigned seed = variant == TAG_SEED_B;
+    const unsigned line = variant == TAG_LINE_HOLDOUT ? COPY_HOLDOUT_LINE : COPY_RENDER_LINE;
+    struct seed_run *const r = &seed_runs[variant];
     memset(r, 0, sizeof *r);
     if (!accu_rdp_claim(result))
         return;
     uint32_t failed = seed_tmem(&r->readback, seed, true);
     if (!failed) {
-        run_arm(&r->copy, STEEP);
-        if (r->copy.sample[EARLY].tick &&
+        run_copy(&r->copy, STEEP, NULL, LATCH_LOAD_ONLY, NULL, line);
+        if (variant != TAG_LINE_HOLDOUT && r->copy.sample[EARLY].tick &&
             (!tagged_first_row(r->copy.sample[EARLY].row[0], seed) ||
              !tagged_first_row(r->copy.sample[LATE].row[0], seed)))
             r->copy.failed |= FIRST_ROW;
@@ -573,8 +582,9 @@ static void copy_tmem_seed(struct accu_result *result, unsigned seed)
     accu_exact(result, failed, 0);
 }
 
-void accu_copy_tmem_tags_a(struct accu_result *r) { copy_tmem_seed(r, 0); }
-void accu_copy_tmem_tags_b(struct accu_result *r) { copy_tmem_seed(r, 1); }
+void accu_copy_tmem_tags_a(struct accu_result *r) { copy_tmem_seed(r, TAG_SEED_A); }
+void accu_copy_tmem_tags_b(struct accu_result *r) { copy_tmem_seed(r, TAG_SEED_B); }
+void accu_copy_tmem_line(struct accu_result *r) { copy_tmem_seed(r, TAG_LINE_HOLDOUT); }
 
 static void latch_case(struct accu_result *result, unsigned profile)
 {
@@ -594,7 +604,7 @@ static void latch_case(struct accu_result *result, unsigned profile)
     struct latch_work *work = profile == LATCH_STW_A || profile == LATCH_STW_B ? &latch->work : NULL;
     uint32_t failed = seed_tmem(&r->seeded.readback, 0, profile != LATCH_LOAD_ONLY);
     if (!failed) {
-        run_copy(&r->seeded.copy, STEEP, work, profile, r->draws);
+        run_copy(&r->seeded.copy, STEEP, work, profile, r->draws, COPY_RENDER_LINE);
         failed = r->seeded.copy.failed;
     }
     data_cache_hit_writeback(r, sizeof *r);
@@ -622,20 +632,26 @@ void accu_copy_0d_emit(unsigned id, struct text_chunk *chunk, rdp_text_line emit
         }
         return;
     }
-    const bool tagged = id >= RDP_TMEM_TAG_FIRST && id <= RDP_TMEM_TAG_LAST;
+    const bool line_holdout = id == RDP_TMEM_LINE_ID;
+    const bool tagged = line_holdout || (id >= RDP_TMEM_TAG_FIRST && id <= RDP_TMEM_TAG_LAST);
     const bool latched = id >= RDP_COPY_LATCH_FIRST && id <= RDP_COPY_LATCH_LAST;
     if (tagged ? !seed_runs : latched ? !latch : !is_copy_0d_test(id))
         return;
     const struct latch_run *const trial = latched ? &latch->run[id - RDP_COPY_LATCH_FIRST] : NULL;
-    const struct seed_run *const seed = tagged ? &seed_runs[id - RDP_TMEM_TAG_FIRST] : trial ? &trial->seeded : NULL;
+    const unsigned variant = line_holdout ? TAG_LINE_HOLDOUT : id == RDP_TMEM_TAG_LAST ? TAG_SEED_B : TAG_SEED_A;
+    const struct seed_run *const seed = tagged ? &seed_runs[variant] : trial ? &trial->seeded : NULL;
     const struct tmem_readback *const readback = seed ? &seed->readback : NULL;
     if (readback && readback->attempted) {
         emit(chunk, "ACCU64/1 COPYTMEM %u %u %u %u %06x %03x %02x\n",
-             id, tagged ? id - RDP_TMEM_TAG_FIRST : 0, readback->mismatches, readback->guards,
+             id, variant == TAG_SEED_B, readback->mismatches, readback->guards,
              readback->current, readback->status, readback->mi);
         if (readback->mismatches)
             emit(chunk, "ACCU64/1 COPYTMEMDIFF %u %u %04x\n",
                  id, readback->first_index, readback->first_pixel);
+    }
+    if ((id == RDP_TMEM_TAG_FIRST || line_holdout) && seed->copy.base) {
+        const unsigned line = line_holdout ? COPY_HOLDOUT_LINE : COPY_RENDER_LINE;
+        emit(chunk, "ACCU64/1 COPYLINE %u %u %08x\n", id, line, render_tile(line));
     }
     if (trial && readback->attempted) {
         const unsigned profile = id - RDP_COPY_LATCH_FIRST;
@@ -730,7 +746,7 @@ static void queue_issue(uint32_t start, uint32_t end)
 static bool queue_prime(struct frozen_run *r, bool stalled, uint32_t epoch)
 {
     struct run geometry = {0};
-    stage(&geometry, stalled ? STEEP : STRAIGHT);
+    stage(&geometry, stalled ? STEEP : STRAIGHT, COPY_RENDER_LINE);
     const size_t bytes = geometry.end - geometry.base;
     memset(frozen_primary, 0, sizeof frozen_primary);
     memcpy(frozen_primary, commands, bytes);
