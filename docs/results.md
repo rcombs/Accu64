@@ -904,3 +904,27 @@ and copied instruction replay. `IMEMHALTSI` gives ID, arm,
 transaction index (active or drained), decimal Count bracket for
 the inbound SI trigger, and hexadecimal guard/validation result,
 MI after SI ACK and four controller words.
+
+ID 1108 emits `IMEMMIXEDGEOM` with ID, first source and terminal
+DRAM, raw successor source and terminal DRAM, primary local address
+and both written LEN operands. `IMEMMIXED` gives ID, repeat, arm
+(DMEM early, DMEM after drain, IMEM early, IMEM after drain), failure
+bitmap, raw successor local address, payload failure bits, raw MI
+after ACK, decimal Count of the last observation of primary BUSY,
+VI_CURRENT at release and drain, and initial SP_STATUS and raw MI.
+The main bitmap scores setup, offer, primary ownership, successor
+and terminal cursors, BREAK/IRQ ordering, and payload in bits 0–5.
+Payload bits 0–2 score IMEM, the DMEM range, and DMEM guards.
+
+`IMEMMIXEDRSP` gives ID, repeat, arm, continuation marker, then RSP
+STATUS, RD_LEN and WR_LEN before and after the offer. `IMEMMIXEDDATA`
+gives the same key, primary IMEM tags at offsets `3F0` and `7C0`,
+first and last successor words, then the inner DMEM guard words.
+
+`IMEMMIXEDEDGE` gives ID, repeat, arm, checkpoint, decimal Count
+bracket, then hexadecimal STATUS, DRAM, MEM, second DRAM read,
+RD_LEN, WR_LEN, second STATUS read, raw MI at both ends and SP PC.
+Checkpoints 0–6 are primary active, FULL while the primary owns
+the engine, primary idle, HALT/BROKE, MI.SP, successor active, and
+final drain. An unobserved checkpoint is omitted. Events witnessed
+in the same poll retain their common bracket.

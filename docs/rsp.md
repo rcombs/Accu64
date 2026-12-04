@@ -1030,3 +1030,36 @@ separates the stop boundary from the copied instruction's effect.
 The guest retains the original stopped PC and requires it to stay
 stable through drain. The Count brackets retain the CPU's sampling traffic and allow
 comparison of the two DPC modes. [Raw report format](results.md#text)
+
+### Mixed incoming IMEM and DMEM FIFO
+
+ID 1108 pairs early and after-drain offers for two successor
+destinations. In each arm the RSP writes RD_LEN `FFFFFFFE` for
+`13F0`, a wrapping 256 × 4096-byte IMEM read with an effective
+4088-byte skip. Every source row carries the same authored RSP
+continuation and a different data pattern. Separate RDRAM supplies
+the successor, with distinctive values in all 97 rows.
+
+The RSP writes RD_LEN `43160000` for raw local address `0075` and
+a source address with bit 2 set. The same-bank control keeps the
+97 × 8-byte geometry and moves the destination to `1FFD` so the
+aligned, wrapping IMEM destination leaves the driver intact.
+Both addresses align to eight bytes. ID 393 is the independent
+IMEM-to-RDRAM write-successor control.
+
+The RSP samples STATUS and both LEN aliases around the offer and
+executes BREAK without waiting for the successor. The early offer
+queues behind the first descriptor. HALT and raw MI.SP arrive
+while the primary still owns the DMA engine, then the successor
+becomes active with FULL clear. In the after-drain arm the RSP
+sees the successor active before BREAK. The CPU may first observe
+that admission and BREAK in the same bracket.
+
+The CPU takes no SP-local reads until drain. It then verifies every
+word of the final IMEM image and DMEM destination, including both
+DMEM guard qwords. The report retains the first active primary,
+queued state, optional idle sample between descriptors, first
+HALT, first raw MI.SP, successor activity, and drain separately.
+ACK is checked after drain. The CPU observer uses cached code
+with MMIO polling and VI output disabled.
+[Raw report format](results.md#text)
