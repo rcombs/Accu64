@@ -41,7 +41,7 @@ bool accu_rdp_manual_case(unsigned id)
     if (id == RDP_FROZEN_QUEUE_ID)
         return true;
 #endif
-    return id == RDP_TLUT_FORWARD_ID || id == RDP_TLUT_REVERSED_ID ||
+    return id == RDP_DEFERRED_SYNC_ID || id == RDP_TLUT_FORWARD_ID || id == RDP_TLUT_REVERSED_ID ||
            (id >= RDP_LOADBLOCK_FIRST && id <= RDP_LOADBLOCK_LAST) ||
            (id >= RDP_TMEM_TAG_FIRST && id <= RDP_TMEM_TAG_LAST) ||
            id == RDP_COPY32_EMPTY_ID || id == RDP_COPY32_COVERED_ID ||
