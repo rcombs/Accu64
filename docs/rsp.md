@@ -321,6 +321,25 @@ measured Cause bracket. The #1025 timing and contrast checks retain
 their original bands. [Console qualification](qualification.md#dma-idle-rsp-release-phase)
 [Raw result format](results.md#text)
 
+### DMA-idle BREAK and branch loop length
+
+ID 1030 uses #1029's cached Cause.IP2 observer at VI line 192
+with the horizontal window empty. It sweeps the same eight
+independently varied release offsets in both traversal directions.
+The RSP executes immediate BREAK, or the same taken BNE body
+for 1,024 or 2,048 iterations. Each loop count uses the same
+instruction addresses and verifies its own checksum. The immediate
+arm verifies the neighboring DMEM word was untouched.
+
+The CPU checks BREAK, the terminal PC, the raw MI.SP edge, and the
+single ACK. It compares each edge with offset zero and emits signed
+differences between consecutive loop lengths at each common offset.
+These three workloads distinguish a common release-to-interrupt
+component from the timing accumulated in this particular branch loop.
+The acceptance ranges apply to the tested observer and workloads.
+[Console qualification](qualification.md#dma-idle-break-and-branch-loop-length)
+[Raw result format](results.md#text)
+
 ### Ordinary DMA prefix to BREAK
 
 ID 1027 runs one program with 24 pairs of short RSP-issued descriptors.

@@ -798,6 +798,15 @@ Result bits 0–6 cover setup, observer completion, SP state and
 work, interrupt and ACK, release and absolute timing, status order,
 and the Cause phase spread.
 
+ID 1030 reuses `SPPHASE`, `SPPHASEPOLL` and `SPPHASESTATE`
+with observer 0. Program 0 is immediate BREAK. Programs 1 and 2
+run the same body for 1,024 and 2,048 iterations. The decimal
+`SPPHASELENGTH` record gives ID, pass, release-offset index,
+program and iteration count. `SPPHASELENGTHDELTA` gives the same
+first four fields followed by signed lower and upper Count bounds
+for the program's IP2 edge minus the preceding program's edge at
+that same offset. Failure bit 7 covers this length contrast.
+
 ID 393 emits `IMEMQUEUE` with decimal ID, repeat and arm (0 masks
 BREAK IRQ, 1 enables it). The hexadecimal bitmap, incoming RDRAM
 base, successor destination, launch DPC CURRENT and STATUS, and RSP
