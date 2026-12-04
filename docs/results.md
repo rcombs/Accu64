@@ -283,6 +283,26 @@ Checkpoint 0 follows the pre-primitive FullSync. Checkpoint 1 is
 the first IRQ or 100 ms for the controls, and 100 ms for the
 covered arm. Checkpoint 2 is the covered arm's one-second sample.
 
+IDs 307 and 308 emit `COPYRECT` with decimal ID and rectangle x,
+then hexadecimal source, target, primer START, primer END,
+rectangle END, fresh START, fresh END and failure bitmap.
+
+`COPYRECTEDGE` gives decimal ID, phase (0 primer, 1 rectangle,
+2 fresh range), the first raw MI.DP Count bracket and snapshot
+Count. Hexadecimal START, END, CURRENT, STATUS and raw MI_INTR
+follow, then decimal post-ACK Count and hexadecimal post-ACK
+STATUS and MI_INTR. Count is relative to that phase's START.
+A zero upper Count means no raw MI.DP was observed.
+
+`COPYRECTMARK` follows ID and phase with the four marker/guard
+words in hexadecimal. `COPYRECTDATA` follows ID, phase and
+decimal sample index with six hexadecimal framebuffer words.
+Samples 0–15 are x=0–15 on row 2. Samples 16 and 17 cover the
+preceding word and the first word on row 3.
+
+`COPYRECTSTART` gives ID, decimal Count and hexadecimal START,
+END, CURRENT, STATUS and raw MI_INTR before the new END write.
+
 IDs 378–379 emit `RDPVI` with decimal ID and launch halfline,
 then hexadecimal list start and terminal address. `RDPVIROW` gives
 decimal ID, repetition, arm (0 blank or 1 visible), and MI.DP

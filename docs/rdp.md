@@ -98,6 +98,46 @@ Both automatic batch modes report skip reason `0x00040000`.
 The guest stops at the first failing arm because the graphics
 pipeline may still be blocked.
 
+### Standalone COPY32 rectangle and fresh START
+
+IDs 307 and 308 use the same COPY cycle and RGBA32 target format
+as the earlier #306 rectangle calibration. A primer paints a
+marker and finishes with FullSync. After acknowledging it, the
+guest replays the setup with a NOP in place of the primer's
+FullSync, then submits a texture rectangle, an independent
+marker and a trailing FullSync.
+
+The target uses a private, aligned RGBA32 framebuffer. ID 307
+starts the rectangle at x=0 with a uniform RGBA16 tile.
+ID 308 starts at x=2 with a patterned RGBA16 tile. The test
+compares the exact observed write footprint on row 2. Both
+use `18181818` as the initial word.
+
+| ID | Changed words on row 2 |
+| --- | --- |
+| 307 | x=0 and x=1 become `00000000` |
+| 308 | x=2–5 become `00000000 42C6A55A 00000000 00000000` |
+
+All other samples, including the word before the row and the
+first word of the following row, retain the initial value. The
+guest records the copied words, first marker, raw MI.DP and
+DPC CURRENT independently. After acknowledging the rectangle
+range's FullSync, it writes a distinct START and samples the
+pending latch and current cursor before granting END. A second
+marker, a new raw MI.DP and terminal CURRENT witness completion
+of that range. The guest attempts this range even if the copy
+words were wrong, once the rectangle range has reached END and
+its raw DP has been observed and acknowledged.
+
+The result bits report primer failure (0), initial pixel prefill
+(1), rectangle bytes (2), first FullSync or settled cursors (3),
+following marker (4), fresh START (5), fresh FullSync or settled
+cursors (6), and fresh marker or pixel preservation (7).
+Run each control individually with `RUN 307`, `RUN 308` or
+the menu. A stalled emulator may require a fresh boot between
+runs. ID 306 scores the independent covered-triangle stall.
+[Raw report format](results.md#text)
+
 ## Paired status commands
 
 IDs 310–343 issue CPU MMIO writes and IDs 344–377 issue RSP `MTC0`

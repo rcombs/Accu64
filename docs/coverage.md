@@ -30,6 +30,7 @@ until it has been run under those conditions.
 | 300–304 | `dpc-start-gclk-n64-01` | Empty, NOP and FullSync controls, settled cursor/clock and MI.DP behavior |
 | 305 | [Wrapped low-RDRAM FullSync](rdp.md#wrapped-low-rdram-fullsync) | Independent second raw MI.DP during SP execution, low-address fetch, masked opcode and queued START |
 | 306 | [Covered COPY triangle and FullSync stall](rdp.md#covered-copy-triangle-and-fullsync-stall) | Manual-only COPY16 stall with pre- and post-triangle FullSync, raw MI.DP and DPC state, raster markers, and independent control arms |
+| 307–308 | [Standalone COPY32 rectangle](rdp.md#standalone-copy32-rectangle-and-fresh-start) | Two exact pixel patterns, independent post-copy marker, acknowledged FullSync and subsequent START and FullSync |
 | 310–377 | `dpc-status-pairs-n64-01` | All 68 CPU and RSP clear/set combinations, repeated readback and unchanged cursor |
 | 380 | [VI queue across graphics receive](rdp.md#one-entry-vi-queue-across-graphics-receive) | Matched graphics completion before and during a VI deadline, separate raw VI and handler brackets, and a full token queue after graphics receive |
 | 388 | [Scalar operand visibility within a wrapping IMEM row](rsp.md#rsp-operand-visibility-within-a-wrapping-imem-row) | Row-tagged LUI results at a taken call target and a return delay slot, with resident and drained controls |
