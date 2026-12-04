@@ -1,5 +1,59 @@
 # Console qualification
 
+## Healthy COPY32 rectangle and fresh START
+
+IDs 307 and 308 were built from revision `d1a7589` with the
+pinned SDK. ROM SHA-256
+`213245f7025d36dcd134d8c7f422aaf8eb1036f77c24294927389344a2060e3c`.
+The NTSC N64 with Expansion Pak and EverDrive-64 X7 cold-booted
+from volatile USB with four neutral controllers. Both 602-row
+batches recorded 224 exact matches, 142 in-range timings, 231
+observations and one expected breakpoint. IDs 306–308 were
+intentionally skipped in the batches, and ID 139 retained its
+EverDrive boot result. The three corrected optical packets
+matched USB on the first boot. The holdout returned blank OBS
+frames and its USB report verified independently. Both boots
+passed `RUN 307` and `RUN 308`, then passed `RUN 306` last.
+[Standalone schedule and byte masks](rdp.md#standalone-copy32-rectangle-and-fresh-start)
+
+The aligned case wrote zero to x=0 and x=1. The shifted,
+patterned case wrote `00000000 42C6A55A 00000000 00000000`
+at x=2–5. The remaining sampled words and guards retained
+`18181818`. Both patterns painted the following marker and
+raised raw MI.DP with CURRENT and END equal and STATUS `080`.
+After the acknowledge, a separately addressed START latched
+with STATUS `480` and CURRENT still at the first END. Only
+granting the new END let CURRENT drain, the fresh marker
+paint and MI.DP assert again.
+
+| ID | Rectangle MI.DP, Count | Fresh range MI.DP, Count |
+| --- | ---: | ---: |
+| 307 | 323–342 | 215–237 |
+| 308 | 323–343 | 213–267 |
+
+Selected Mupen v23 ran each case through the ordinary menu in
+its own boot on the exact ROM. It left the sampled rectangle
+words at prefill, painted the following marker and raised the
+first raw MI.DP at 19–27 Count. It acknowledged that event
+and latched the fresh START. After the fresh END write,
+CURRENT stopped at the new base with STATUS `0A8`. The fresh marker stayed at
+prefill and raw MI.DP remained clear through 10 ms. Both runs
+reported `DIFFERENT 0xC4`. The bitmap separates the rectangle words,
+the new FullSync and the new marker.
+
+The motivating matched calibration ROM was
+`5a0b8039787962ebd381a5cd30e74ea2fdfe53e880b40dae2b8bad73977b6563`.
+Its Mupen active-menu receipt
+`accu64-306-right16-mupen-active-01.json` has SHA-256
+`5421acc201316c92113f4871a433faf5edeb025c735b8487eb5643c0603fdb2a`.
+
+First USB wire SHA-256 `408cecd980bce181cf97e6070f48a0150c5d34aee17f90478ae7b6912c1ab8f0`.
+First USB text SHA-256 `f7a9457077b9a18109340ea72eaef65ebcb0cf7aae896e41ffd4e7fac8dc63e6`.
+Holdout USB wire SHA-256 `8e506860cd431b0902fb9962139a6f2de9201c09bbf89e13be13478549e74538`.
+Holdout USB text SHA-256 `c7b04cd26dbf344b09baf0092a55b059449413de8e3de45677eb148c668534d7`.
+Mupen ID 307 RAM packet SHA-256 `e9f7613da4b011466ad697ea483112210ce6edbb58e0c95faa86210b02455581`.
+Mupen ID 308 RAM packet SHA-256 `d1cae20f657e9dc2c613cf2d743fff087a51b6127afe25457a1e62e49198a286`.
+
 ## One-entry VI queue across graphics receive
 
 The ID 380 extension was built from revision `92f18df` with the
