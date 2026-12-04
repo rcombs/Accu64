@@ -25,6 +25,7 @@ static volatile uint32_t *const mi_mode = (void *)0xa4300000;
 static volatile uint32_t *const mi_interrupt = (void *)0xa4300008;
 static volatile uint32_t *const sp_status = (void *)0xa4040010;
 
+bool accu_rdp_manual_case(unsigned id);
 bool accu_rdp_claim(struct accu_result *);
 void accu_rdp_restore(void);
 bool accu_rdp_wait_dp(void);

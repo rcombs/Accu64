@@ -132,8 +132,7 @@ static void run_range(unsigned first, unsigned last, bool batch)
     bool available = true;
     for (unsigned i = first; i < last; ++i) {
         unsigned id = rows[i].test->id;
-        const bool manual_rdp = (id >= RDP_COPY_STALL_ID && id <= RDP_COPY_RECT_LAST) ||
-                                (id >= RDP_COPY_0D_FIRST && id <= RDP_COPY_0D_LAST);
+        const bool manual_rdp = accu_rdp_manual_case(id);
         if (batch && manual_rdp) {
             accu_skip(&rows[i].result, SKIP_COLD_RESTART);
             continue;

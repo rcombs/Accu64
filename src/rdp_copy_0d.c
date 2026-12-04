@@ -27,6 +27,14 @@ static uint32_t texels[8] LATE_BSS(copy_0d_texels);
 static uint32_t marks[4] LATE_BSS(copy_0d_marks);
 static struct run copy_0d_runs[ARMS] LATE_BSS(copy_0d_runs);
 
+/* Keep the cold-restart check out of the batch loop's timing-sensitive
+ * binary layout. */
+bool accu_rdp_manual_case(unsigned id)
+{
+    return (id >= RDP_COPY_STALL_ID && id <= RDP_COPY_RECT_LAST) ||
+           (id >= RDP_COPY_0D_FIRST && id <= RDP_COPY_0D_LAST);
+}
+
 static uint32_t bus(const void *p)
 {
     return (uintptr_t)p & 0x1fffffffu;
@@ -187,7 +195,12 @@ static bool run_arm(struct run *r, unsigned arm)
         (arm == EMPTY ? !unchanged(s->row[0]) || !unchanged(s->row[1]) : unchanged(s->row[0])) ||
         (stall && (!unchanged(s->row[1]) || memcmp(early->row, s->row, sizeof s->row))))
         r->failed |= PIXELS;
-    return r->failed == 0;
+    *mi_mode = 0x800;
+    dma_barrier();
+    const bool acknowledged = !(*mi_interrupt & MI_DP);
+    if (!acknowledged)
+        r->failed |= INTERRUPT;
+    return r->dp_hi && s->current == r->end && s->status == 0x80 && acknowledged;
 }
 
 static void copy_0d_case(struct accu_result *result, unsigned arm)
@@ -198,10 +211,10 @@ static void copy_0d_case(struct accu_result *result, unsigned arm)
     uint32_t failed = 0;
     if (arm == EMPTY) {
         for (unsigned i = EMPTY; i <= WIDE; ++i) {
-            if (!run_arm(&copy_0d_runs[i], i)) {
-                failed = copy_0d_runs[i].failed << (8 * i);
+            const bool drained = run_arm(&copy_0d_runs[i], i);
+            failed |= copy_0d_runs[i].failed << (8 * i);
+            if (!drained)
                 break;
-            }
         }
     } else {
         run_arm(&copy_0d_runs[arm], arm);
