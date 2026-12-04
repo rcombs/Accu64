@@ -23,7 +23,10 @@ static const struct profile profiles[] = {
 };
 enum { PROFILE_COUNT = sizeof profiles / sizeof *profiles };
 static bool batch;
-static struct { bool valid; struct accu_result metrics[9]; } cohorts[PROFILE_COUNT];
+/* Keep these private buffers outside the early layout used by the
+ * separately qualified cache and paced RDP timings. */
+static struct { bool valid; struct accu_result metrics[9]; } cohorts[PROFILE_COUNT]
+    __attribute__((section(".gnu.linkonce.b.accu64_contention_cohorts")));
 
 void accu_contention_batch(bool enabled)
 {
@@ -39,7 +42,8 @@ bool accu_contention_extended(unsigned id)
     return false;
 }
 
-static _Alignas(16) uint32_t ring[256];
+static _Alignas(16) uint32_t ring[256]
+    __attribute__((section(".gnu.linkonce.b.accu64_contention_ring")));
 static _Alignas(64) uint16_t scanout[320 * 240];
 static _Alignas(64) uint32_t pixels[GPU_WORDS];
 static _Alignas(8) uint32_t commands[18];

@@ -29,7 +29,7 @@ objects := $(patsubst src/%,build/%,$(wildcard src/*.c src/*.S))
 objects := $(patsubst %.c,%.o,$(objects))
 objects := $(patsubst %.S,%.o,$(objects))
 # Keep standalone RDP probe code after the timing-sensitive tests.
-late_rdp_objects := build/rdp_copy_rect.o build/rdp_wrap_queue.o
+late_rdp_objects := build/rdp_copy_rect.o build/rdp_wrap_queue.o build/rdp_texture_load.o
 objects := $(filter-out $(late_rdp_objects),$(objects)) $(late_rdp_objects)
 
 .PHONY: all clean host-test force-batch-config force-build-id
@@ -58,7 +58,7 @@ build/main.o: build/build_id.inc
 # their qualified RDRAM layout as the report grows.
 build/main.o: CFLAGS += -Ibuild -Os
 build/report.o: CFLAGS += -Os
-build/datamatrix.o build/fault.o build/rdp.o build/rdp_copy_stall.o build/rdp_copy_rect.o build/rdp_wrap_queue.o build/cpu.o: CFLAGS += -Os
+build/datamatrix.o build/fault.o build/rdp.o build/rdp_copy_stall.o build/rdp_copy_rect.o build/rdp_wrap_queue.o build/rdp_texture_load.o build/cpu.o: CFLAGS += -Os
 # Retain the paced FullSync buffers at their qualified RDRAM layout.
 build/boot.o build/cop1.o build/vr4300_reuse.o: CFLAGS += -Os
 build/rsp.o build/wrapping_dma_bandwidth.o: CFLAGS += -Os
