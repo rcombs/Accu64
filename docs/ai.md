@@ -41,6 +41,11 @@ The application reserves AI for these tests. It records inherited state
 during boot and can drain an inherited zero-byte descriptor before the first
 test. An active nonzero descriptor or failure to drain the inherited state
 causes a skip. Cleanup restores the MI mask and leaves audio disabled.
+The silent PCM area borrows storage from the contention tests' RDP
+target. Those tests use their own audio buffer for simultaneous AI and
+RDP work and check that AI is idle before using the target. If contention
+cleanup times out draining the RDP, audio tests skip with reason 4 until
+a contention test confirms a fresh FullSync.
 The DAC-rate and precision registers are write-only, so the tests own their
 settings. The separate silicon DAC samples-per-field sweeps are tracked in
 [coverage.md](coverage.md).

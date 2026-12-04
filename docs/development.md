@@ -31,6 +31,22 @@ and emulators that check them. Verify them with
 build by its short Git hash, falling back to the ROM header's CRC1 when
 Git metadata is unavailable.
 
+Timing tests that depend on RDRAM placement declare their zero-initialized
+buffers with `ACCU_FIXED_RDRAM(name)`. The [fixture linker script](../linker/rdram_fixtures.ld.S)
+sets each cached address and checks the buffer's size and alignment. These
+slots count toward the base-RAM image budget and are cleared with the rest
+of BSS. Keep a fixture's address and size tied to its console calibration.
+The optional AI setup, CPU traversal, and frozen RDP queue diagnostics
+retain their own fixed layout. The link fails if
+code or other static storage grows into a reserved slot. Ordinary BSS
+follows the fixture region and has its own room to grow up to the RAM
+budget. The audio tests borrow part of the contention test's RDP target
+for silent PCM. This makes the former 264 KiB PCM slot available for
+code and early static data while keeping the heap at its calibrated
+address. Accu64 compiles its C sources with `-Os` to keep code within
+the RAM budget. Selected files also set function alignment or inlining
+flags for timing-sensitive routines.
+
 ### Batch configuration
 
 Set `ACCU64_FAST=1` to start in [fast mode](contention.md#full-and-fast-modes).
