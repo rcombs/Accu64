@@ -1,5 +1,78 @@
 # Console qualification
 
+## Queued wrapping IMEM DMA across HALT
+
+IDs 1106–1107 were built from `392e599` with the pinned SDK. ROM
+SHA-256 `bc8687a5d8125f581cd0843dce5a44df656b78a856b6acee3f3615fce0dd33dd`. The NTSC N64 cold-booted
+twice with Expansion Pak, EverDrive-64 X7 volatile USB and four
+neutral controllers. #1106 passed in the 611-row batch and in a
+targeted run. #1107 passed when selected last on both boots. ID
+139 retained the usual X7 boot difference. Each batch recorded
+227 matches, 143 timings in range, 231 observations, one expected
+breakpoint and eight manual skips. All six corrected optical
+packets matched their USB reports. [Standalone schedule](rsp.md#queued-wrapping-imem-dma-across-halt)
+
+The first FullSync was observed and acknowledged before each mode.
+#1106 held DPC STATUS `080`. #1107 held `0E0` with CURRENT at
+its private END and raw MI.DP clear. On both modes the RSP had BUSY
+and FULL set at HALT and the first SI reply. The primary read
+advanced while halted, and the tagged successor ran and drained to
+its own terminal addresses before the second SI reply. The
+terminal payload, guards and both SI replies matched.
+
+CPU HALT and the RSP status write left MI.SP clear. BREAK raised
+MI.SP with BROKE set. The ordinary-completion control set SIG2 and
+MI.SP with BROKE clear. Both interrupt arms cleared on ACK and
+stayed clear through drain. The resident instruction encoded
+`340B61A3` and the copied word encoded `340B72C5`. The resident
+register tag survived in the RSP HALT and ordinary-completion arms
+on these boots. CPU HALT and BREAK left zero. All scored arms
+executed the copied word and produced `72C5` in the controlled
+replay. The calibration boots captured normal completion at
+both `584` and `588`, and CPU HALT from `568` through `578`.
+The individual stopped PCs are retained in the report. The
+test scores PC stability through drain and the terminal PC of
+the controlled replay.
+
+| Checkpoint from SP release | #1106, Count | #1107, Count | Blocked minus drained, Count |
+| --- | ---: | ---: | ---: |
+| First HALT | 16,669–17,275 | 16,669–17,268 | -589 to +589 |
+| First raw MI.SI | 80,027–80,484 | 79,977–80,505 | -394 to +392 |
+| Successor active | 129,313–130,749 | 124,142–130,767 | -6,172 to +391 |
+| DMA drained | 129,644–130,989 | 124,502–131,016 | -6,045 to +275 |
+| Second raw MI.SI | 245,560–247,634 | 239,627–247,852 | -7,559 to +874 |
+
+The ranges span observed CPU polling brackets. Signed paired
+contrasts use the same writer and console boot. The suite scores
+ordering and state. These Count ranges describe the tested ROM.
+
+Pinned Mupen v24 reported `0x6A6A6A6A` in #1106 and
+`0xEA6A6A6A` in #1107 on the exact ROM. The transfers had already drained
+at the HALT request. The successor was never observed active, and
+both RSP status-write arms left the copied tag. The observed
+HALT/BROKE, raw SP IRQ and ACK matched. Its earliest sampled
+idle observation differed by -113,774 to -107,009 Count from
+hardware drain. Pinned ares v17 matched #1106 and reported
+`0x80000000` in #1107. All four RSP/SI arms passed
+with DPC already idle. The #1107 COPY16 setup failed, and the
+observed drain bracket differed by -7,674 to -876 Count
+from the hardware blocked mode. The native RAM receipts retain
+the signed observations separately from each guest result.
+
+The motivating same-ROM research snapshot was
+`33339e99fd7a16424538efbad796e4e4c5d80b025d533cf032b0e2676e557ae3`,
+recorded by `upper-q3903-y79-cursor-r29-r2-metadata-n64-01.json`.
+The replay ROM SHA-256 was
+`e36b111a9409b9675447c2c1037c33f7f483f7c53344c28982385bdef3210dfd`.
+The live HALT writer and its ordering relative to the RDP block
+were unobserved. The two authored status writes are explicit
+test inputs.
+
+- Boot 1 USB wire SHA-256 `b499d4eef6fb78f1b509ba5c5bec736d9e4195926cd7370594ab0e4f0bf9f0e1`. Text SHA-256 `c3ec207e41672dfa0a42099ed084b7f3757748888752594e9ef221a1d2b8bf8e`.
+- Boot 2 USB wire SHA-256 `1f751eb1601b8021de3fc66c2afc0e7bef8cad8b70744ba23fb6978476ce0c8a`. Text SHA-256 `9fff950afa93b8b764ac262afec0774b090a2fbb0cdfa4791353a3fb7c759a34`.
+- Mupen 1107 RAM packet SHA-256 `96fd33bc61e0d7d7f385ecf62aa45d0a33e20c5e94b1e5848aee97e404b7cc04`.
+- ares 1107 RAM packet SHA-256 `18a5e48cc976496da66247aa5e5a7a2e59606214dbe3fa45593d64ecf5e92585`.
+
 ## COPY16 opcode 0D edge geometry
 
 IDs 1102–1105 were built from revision `a4a3987` with the pinned
