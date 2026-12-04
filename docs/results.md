@@ -773,6 +773,31 @@ the within-page alignment comparison. The separately reported idle
 control leaves the raw source and local cursor readable after its
 NOP in the length-write slot.
 
+ID 1029 emits `SPPHASE`, `SPPHASEPOLL`, `SPPHASESTATE` and
+`SPPHASEDELTA`. The first four decimal fields are ID, traversal pass,
+release-offset index and program (0 adjacent, 1 independent).
+The first three record families then give the observer index
+(0 Cause, 1 early status, 2 near status, 3 late status).
+
+- `SPPHASE` continues with the requested release offset and first poll
+  target in decimal Count (−1 selects Cause). Hexadecimal fields
+  give the raw anchor Count and before/after release timestamps,
+  followed by decimal VI_CURRENT and a hexadecimal failure bitmap.
+- `SPPHASEPOLL` gives hexadecimal before/after Count and value for the
+  first poll, before/after Count for the last clear poll, and
+  before/after Count and value for the concluding poll. The last
+  decimal field marks a witnessed completion. The last-clear pair
+  stays zero when the first poll already sees completion.
+- `SPPHASESTATE` gives hexadecimal MI mask, SP_STATUS and Cause before
+  release, terminal SP_STATUS and PC, checksum, raw MI and Cause
+  before ACK, then raw MI and Cause after ACK.
+- `SPPHASEDELTA` gives the signed Cause interval minus the
+  offset-zero interval for the same pass and program.
+
+Result bits 0–6 cover setup, observer completion, SP state and
+work, interrupt and ACK, release and absolute timing, status order,
+and the Cause phase spread.
+
 ID 393 emits `IMEMQUEUE` with decimal ID, repeat and arm (0 masks
 BREAK IRQ, 1 enables it). The hexadecimal bitmap, incoming RDRAM
 base, successor destination, launch DPC CURRENT and STATUS, and RSP

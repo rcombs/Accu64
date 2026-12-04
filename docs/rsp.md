@@ -292,6 +292,35 @@ is 119,000–128,000 Count. Between the 40,000 and 84,000 Count quiet
 samples, both arms must progress by 8–9 payload bytes per Count.
 These bounds apply to this guest and its sampling schedule.
 
+### DMA-idle branch release phase
+
+ID 1029 uses the original #1025 taken BNE program with the operand
+produced by the immediately preceding ADDIU or read from an
+independent register. Each arm executes 2,048 iterations from the
+same IMEM address, with DMA idle and the horizontal scanout window
+empty at VI line 192. The CPU checks BREAK, terminal PC, checksum,
+raw MI.SP, Cause.IP2 and a single ACK.
+
+The CPU warms its observer in I-cache before launch. It enters a
+NOP sequence at eight offsets to delay the same HALT release
+instruction by 0, 2, 4, 8, 16, 24, 32 or 48 Count. The raw Count
+before the sequence and both release timestamps measure the actual
+offset. Traversal reverses on the second pass.
+
+One observer reads only CP0 Count and Cause between release and
+IP2. Three other observers make their first SP_STATUS read at
+independently scheduled Count targets near BREAK. These use
+19,936, 19,984 and 20,000 and continue at approximately 96-Count
+spacing when needed. Each first read, last clear read and first
+observed completion has its own before/after bracket. The first-read
+sample near BREAK may overlap the matched Cause bracket.
+
+The score checks the absolute Cause bracket, the signed spread from
+offset zero, and the HALT sample order around the independently
+measured Cause bracket. The #1025 timing and contrast checks retain
+their original bands. [Console qualification](qualification.md#dma-idle-rsp-release-phase)
+[Raw result format](results.md#text)
+
 ### Ordinary DMA prefix to BREAK
 
 ID 1027 runs one program with 24 pairs of short RSP-issued descriptors.
