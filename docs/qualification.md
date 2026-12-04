@@ -1,5 +1,72 @@
 # Console qualification
 
+## Single-row RSP DMA page splits
+
+ROM SHA-256 `3d5779104e0c7b2d1af3f856d1bd72e9ba9d85f54a1bcbb06fda19f520f784e0`, source `81f227c`,
+ran on two NTSC N64 cold boots with Expansion Pak, EverDrive-64 X7
+and four neutral controllers. Both 666-row batches had 243 exact
+matches, 143 timings in range, 262 observations, one expected fault,
+the known EverDrive #139 difference and 16 planned skips. #1027
+and #1028 passed during the batches and both targeted USB reruns.
+Boot A supplied the tracked screenshots. The USB and optical
+packets agreed on generations 1, 1 and 2. The #24 and #524 USB
+round trips measured 129 Count and detected four controllers.
+
+All 224 #1028 trials verified the payload, guards and common BREAK
+path. Every read reached its exact terminal source and local cursor
+with both LEN reads at `00000FF8`. In each trial MI.SP and CPU IP2
+set at BREAK and cleared on one ACK. All trials used VI line 192
+with H_VIDEO zero, AI_LEN zero and no DPC range outstanding. Within
+each 8 KiB arena, the two pairs sample boundaries 4 KiB apart.
+The synthetic source starts were `382100`/`382160` (within page)
+and `382700`/`382760` (crossing), then those four addresses plus
+`1000`. [Fixture](rsp.md#single-row-dma-page-splits)
+
+| Arm | One iteration | 32 iterations | 32 minus NOP | 32 minus same alignment |
+| --- | ---: | ---: | ---: | ---: |
+| NOP | 23–30 | 327–334 | — | — |
+| 16 bytes | 43–50 | 811–818 | +477 to +491 | — |
+| 64 bytes | 47–54 | 955–962 | +621 to +635 | — |
+| 320 bytes within page, aligned | 75–82 | 1,867–1,874 | +1,533 to +1,547 | — |
+| 320 bytes within page, low bits `60` | 75–82 | 1,867–1,874 | +1,533 to +1,547 | — |
+| 320 bytes split at 256 | 79–86 | 2,103–2,110 | +1,769 to +1,783 | +229 to +243 |
+| 320 bytes split at 160 | 87–94 | 2,295–2,302 | +1,961 to +1,975 | +421 to +435 |
+
+The ranges are the extrema of Count brackets across both cold
+batches and both reruns. The one-iteration split contrasts were
+−3 to +11 and +5 to +19 Count. The scored build allows ±12 Count
+around the one-iteration absolute midpoints and ±64 around the
+32-iteration absolute and split midpoints. The latter within-page
+alignment comparison permits ±24 Count. Both validation boots fit
+the same raw extrema measured on the initial calibration ROM.
+
+Selected Mupen64Plus v25 and ares v19 passed all 56 payload,
+cursor, BREAK and ACK checks each. Mupen64Plus gave 3–10 Count
+for all arms and scored `0x60`. Ares scored `0xE0`. Its 32-read
+within-page alignment bracket varied between passes, and it gave
+−31 to +31 and −7 to +27 Count for the 256 and 160 split contrasts.
+The table retains native minus N64 for 32 iterations.
+
+| Arm | Mupen64Plus v25 minus N64 | ares v19 minus N64 |
+| --- | ---: | ---: |
+| NOP | −331 to −317 | −7 to +15 |
+| 16 bytes | −815 to −801 | −471 to −437 |
+| 64 bytes | −959 to −945 | −471 to −441 |
+| 320 bytes within page, aligned | −1,871 to −1,857 | −523 to −481 |
+| 320 bytes within page, low bits `60` | −1,871 to −1,857 | −523 to −493 |
+| 320 bytes split at 256 | −2,107 to −2,093 | −755 to −721 |
+| 320 bytes split at 160 | −2,299 to −2,285 | −943 to −917 |
+
+| Source | Raw SHA-256 |
+| --- | --- |
+| N64 boot A USB | `eaf743645521f3b201b83fa25a3c71e1ab5e00d9f612bb8041403bf92e0496e4` |
+| N64 boot B USB | `1bb1e8ffd9a59cc9c9a7e0c63ff687f97b97b022269c0511bf52f3dc8d530ccb` |
+| Selected Mupen64Plus trace | `c7c1a2646788557a1cfd007aa5bbb143aea8bb73b411ee67e7959b03bfb3fa79` |
+| Selected ares trace | `4495b6fccbe2c15104c229cdbdc786f98a9c35061ce9215fea7b9a1d5fc4128d` |
+
+The exact ROM, console and native receipts, signed intervals and
+trace verifiers are archived by ROM SHA-256.
+
 ## VI CURRENT publication holdout
 
 ROM SHA-256 `55fc8ab0f0fe959cf7eee01a496f1be594f2665a5c674df3662ab80ab88546f1`, source `b8eb683`,
