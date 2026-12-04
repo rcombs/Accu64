@@ -1,4 +1,5 @@
 #include "vr4300_reuse.h"
+#include "mode_config.inc"
 
 #include <inttypes.h>
 #include <libdragon.h>
@@ -107,6 +108,23 @@ static uint32_t sample(struct reuse_arm arm, bool dirty, volatile struct reuse_s
     return failed;
 }
 
+static inline __attribute__((always_inline)) bool claim_quiet_bus(struct accu_result *result)
+{
+    uint32_t sr;
+    __asm__ volatile("mfc0 %0,$12" : "=r"(sr));
+    __asm__ volatile("mtc0 %0,$12; nop; nop; nop" :: "r"(sr & ~1u) : "memory");
+    if ((*reuse_sp & 0xfu) != 1 || (*reuse_dpc & 0x740u) ||
+        *reuse_ai || (*reuse_pi & 3u) || (*reuse_si & 3u)) {
+        accu_skip(result, 1);
+        return false;
+    }
+    saved_vi = *reuse_vi;
+    accu_on_cleanup(restore_vi);
+    *reuse_vi = 0;
+    __asm__ volatile("sync" ::: "memory");
+    return true;
+}
+
 static void reuse_case(struct accu_result *result, unsigned index)
 {
     const bool locality = index >= 6;
@@ -120,18 +138,8 @@ static void reuse_case(struct accu_result *result, unsigned index)
     data_cache_hit_writeback_invalidate(&traces[index], sizeof traces[index]);
     trace->count = 0;
 
-    uint32_t sr;
-    __asm__ volatile("mfc0 %0,$12" : "=r"(sr));
-    __asm__ volatile("mtc0 %0,$12; nop; nop; nop" :: "r"(sr & ~1u) : "memory");
-    if ((*reuse_sp & 0xfu) != 1 || (*reuse_dpc & 0x740u) ||
-        *reuse_ai || (*reuse_pi & 3u) || (*reuse_si & 3u)) {
-        accu_skip(result, 1);
+    if (!claim_quiet_bus(result))
         return;
-    }
-    saved_vi = *reuse_vi;
-    accu_on_cleanup(restore_vi);
-    *reuse_vi = 0;
-    __asm__ volatile("sync" ::: "memory");
 
     uint32_t paired[REPEATS], failed = 0;
     for (unsigned n = 0; n < REPEATS; ++n) {
@@ -156,8 +164,150 @@ static void reuse_case(struct accu_result *result, unsigned index)
     }
 }
 
+#if ACCU64_CPU_TRAVERSAL
+enum { PARSE, WALK, WALK_PHASES, WALK_ARMS = 4 };
+struct walk_sample { uint32_t count, signature, end; };
+struct walk_trace {
+    uint32_t base[2][2];
+    struct walk_sample phase[WALK_PHASES][REPEATS][WALK_ARMS];
+    unsigned runs;
+};
+static struct walk_trace cpu_walk_trace
+    __attribute__((section(".gnu.linkonce.b.accu64_cpu_walk")));
+
+extern void accu_cpu_walk_parse(uint32_t *, uint32_t *, struct walk_sample *);
+extern const char accu_cpu_walk_parse_end[];
+extern void accu_cpu_weighted_walk(uint32_t *, struct walk_sample *);
+
+static unsigned link_next(unsigned node, bool grouped)
+{
+    if (!grouped)
+        return (node + 1) & (CPU_WALK_NODES - 1);
+    return node < CPU_WALK_NODES - 2 ? node + 2 : (node ^ 1) & 1;
+}
+
+static uint32_t *walk_node(uint32_t *const banks[2], unsigned i)
+{
+    return banks[i & 1] + (i / 2) * (2 * LINE / 4);
+}
+
+static uint32_t stage_walk(uint32_t *const banks[2], bool grouped, bool parser)
+{
+    uint32_t expected[CPU_WALK_NODES];
+    uint32_t sum = 0;
+    for (unsigned i = 0; i < CPU_WALK_NODES; ++i) {
+        uint32_t *const node = walk_node(banks, i);
+        const uint32_t op = (i * 13 + 3) & 7, weight = 0x78a25931u ^ (0x5193u * i);
+        const uint32_t tag = 0xc01d0000u + i * 0x1247u;
+        data_cache_hit_writeback_invalidate(node, LINE);
+        write_word(node, (uintptr_t)walk_node(banks, link_next(i, grouped)));
+        write_word(node + 1, op);
+        write_word(node + 2, weight);
+        write_word(node + 3, tag);
+        expected[i] = (weight << op) ^ tag;
+        sum += expected[i];
+    }
+    __asm__ volatile("sync" ::: "memory");
+    if (parser)
+        return sum;
+    uint32_t sequence = 0;
+    for (unsigned n = 0, i = 0; n < CPU_WALK_STEPS; ++n, i = link_next(i, grouped))
+        sequence = ((sequence << 3) | (sequence >> 29)) + expected[i];
+    return sequence;
+}
+
+static void walk_deltas(const struct walk_sample s[WALK_ARMS], int32_t delta[WALK_ARMS])
+{
+    delta[0] = (int32_t)s[1].count - (int32_t)s[0].count;
+    delta[1] = (int32_t)s[3].count - (int32_t)s[2].count;
+    delta[2] = (int32_t)s[2].count - (int32_t)s[0].count;
+    delta[3] = (int32_t)s[3].count - (int32_t)s[1].count;
+}
+
+static void walk_case(struct accu_result *result)
+{
+    memset(&cpu_walk_trace, 0, sizeof cpu_walk_trace);
+    if (!claim_quiet_bus(result))
+        return;
+    uint32_t failed = 0;
+    uint32_t *const home = reuse_ram + SLOT_OFFSET / 4;
+    for (unsigned n = 0; n < REPEATS; ++n) {
+        for (unsigned phase = PARSE; phase < WALK_PHASES; ++phase) {
+            for (unsigned i = 0; i < WALK_ARMS; ++i) {
+                const unsigned arm = (n + i) % WALK_ARMS;
+                const bool conflict = arm & 1, cold_or_grouped = arm & 2;
+                uint32_t *const banks[] = {home, home + (CACHE_BYTES + (conflict ? 0 : LINE)) / 4};
+                cpu_walk_trace.base[conflict][0] = (uintptr_t)banks[0];
+                cpu_walk_trace.base[conflict][1] = (uintptr_t)banks[1];
+                const uint32_t expected = stage_walk(banks, phase == WALK && cold_or_grouped, phase == PARSE);
+                struct walk_sample warm, *const measured = &cpu_walk_trace.phase[phase][n][arm];
+                uintptr_t expected_end = (uintptr_t)home;
+                if (phase == PARSE) {
+                    accu_cpu_walk_parse(banks[0], banks[1], &warm);
+                    if (cold_or_grouped) {
+                        const uintptr_t code = (uintptr_t)accu_cpu_walk_parse;
+                        inst_cache_hit_invalidate((void *)code, (uintptr_t)accu_cpu_walk_parse_end - code);
+                    }
+                    accu_cpu_walk_parse(banks[0], banks[1], measured);
+                    expected_end += CPU_WALK_NODES / 2 * (2 * LINE);
+                } else {
+                    accu_cpu_weighted_walk(home, &warm);
+                    accu_cpu_weighted_walk(home, measured);
+                }
+                if (!measured->count || warm.signature != expected || measured->signature != expected ||
+                    measured->end != expected_end || warm.end != expected_end)
+                    failed |= 1u << (phase * WALK_ARMS + arm);
+            }
+        }
+        /* Count windows for the paired effects on the authored schedules. */
+        static const int32_t minimum[WALK_PHASES][WALK_ARMS] = {
+            {2600, 2600, 200, 200}, {84000, 73000, -32, -13000},
+        };
+        static const int32_t maximum[WALK_PHASES][WALK_ARMS] = {
+            {3100, 3100, 480, 480}, {95000, 83000, 32, -10500},
+        };
+        for (unsigned phase = PARSE; phase < WALK_PHASES; ++phase) {
+            int32_t delta[WALK_ARMS];
+            walk_deltas(cpu_walk_trace.phase[phase][n], delta);
+            for (unsigned i = 0; i < WALK_ARMS; ++i)
+                if (delta[i] < minimum[phase][i] || delta[i] > maximum[phase][i])
+                    failed |= 1u << (8 + phase * WALK_ARMS + i);
+        }
+        cpu_walk_trace.runs = n + 1;
+    }
+    data_cache_hit_writeback(&cpu_walk_trace, sizeof cpu_walk_trace);
+    accu_exact(result, failed, 0);
+}
+
+static void emit_cpu_walk(struct text_chunk *chunk, reuse_text_line emit)
+{
+    const struct walk_trace *t = &cpu_walk_trace;
+    if (!t->runs)
+        return;
+    for (unsigned i = 0; i < 2; ++i)
+        emit(chunk, "ACCU64/1 CPUWALKADDR 1018 %u %08x %08x\n", i, t->base[i][0], t->base[i][1]);
+    for (unsigned phase = PARSE; phase < WALK_PHASES; ++phase)
+        for (unsigned n = 0; n < t->runs; ++n) {
+            const struct walk_sample *s = t->phase[phase][n];
+            for (unsigned arm = 0; arm < WALK_ARMS; ++arm)
+                emit(chunk, "ACCU64/1 CPUWALKROW 1018 %u %u %u %u %08x %08x\n",
+                     phase, n, arm, s[arm].count, s[arm].signature, s[arm].end);
+            int32_t delta[WALK_ARMS];
+            walk_deltas(s, delta);
+            emit(chunk, "ACCU64/1 CPUWALKDELTA 1018 %u %u %+d %+d %+d %+d\n", phase, n,
+                 delta[0], delta[1], delta[2], delta[3]);
+        }
+}
+#endif
+
 void accu_reuse_emit(unsigned id, struct text_chunk *chunk, reuse_text_line emit)
 {
+#if ACCU64_CPU_TRAVERSAL
+    if (id == CPU_WALK_ID) {
+        emit_cpu_walk(chunk, emit);
+        return;
+    }
+#endif
     if (id < REUSE_FIRST || id > REUSE_LAST)
         return;
     volatile const struct reuse_trace *const trace = UncachedAddr(&traces[id - REUSE_FIRST]);
@@ -194,5 +344,8 @@ const struct accu_test accu_reuse_tests[] = {
 #define REGISTER(n, name) {REUSE_FIRST + n, "dcache.reuse." name, reuse_##n},
     REUSE_CASES(REGISTER)
 #undef REGISTER
+#if ACCU64_CPU_TRAVERSAL
+    {CPU_WALK_ID, "cpu.parser-and-weighted-traversal", walk_case},
+#endif
     {0},
 };

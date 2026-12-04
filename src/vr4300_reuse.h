@@ -2,11 +2,13 @@
 #define ACCU64_VR4300_REUSE_H
 
 #define REUSE_ITERATIONS 4096
+#define CPU_WALK_NODES 128
+#define CPU_WALK_STEPS 4096
 
 #ifndef __ASSEMBLER__
 #include "accu64.h"
 
-enum { REUSE_FIRST = 1010, REUSE_LAST = 1017 };
+enum { REUSE_FIRST = 1010, REUSE_LAST = 1017, CPU_WALK_ID = 1018 };
 
 struct text_chunk;
 typedef void (*reuse_text_line)(struct text_chunk *, const char *, ...);
