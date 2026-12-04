@@ -25,10 +25,9 @@ static struct phase_trial (*phase_trace)[PHASE_OFFSETS][PHASE_PROGRAMS][PHASE_OB
     __attribute__((section(".gnu.linkonce.b.accu64_rsp_phase_trace")));
 extern void accu_rsp_phase_probe(struct phase_ticks *, unsigned delay, int32_t poll, unsigned limit);
 
-static bool measure_release_phase(struct phase_trial *r, unsigned offset, unsigned program,
-                                  unsigned observer)
+static bool observe_release_phase(struct phase_trial *r, unsigned offset, unsigned observer,
+                                  unsigned words, uint32_t checksum)
 {
-    stage_branch_program(3, program ? 2 : 0);
     if (!wait_beam_line(BRANCH_PHASE - 2) || !wait_beam_line(BRANCH_PHASE)) {
         r->failed = PHASE_SETUP;
         return false;
@@ -64,7 +63,7 @@ static bool measure_release_phase(struct phase_trial *r, unsigned offset, unsign
     if ((r->sp & (SP_HALT | SP_BROKE | SP_INTR_ON_BREAK | SP_DMA_FLAGS)) !=
         (SP_HALT | SP_BROKE | SP_INTR_ON_BREAK) ||
         (observer != PHASE_CAUSE && ((t->first_value | t->terminal_value) & SP_DMA_FLAGS)) ||
-        r->pc != PROGRAM_OFFSET + BRANCH_WORDS * 4 || r->checksum != BRANCH_ITERS * 5)
+        r->pc != PROGRAM_OFFSET + words * 4 || r->checksum != checksum)
         r->failed |= PHASE_WORK;
     if (!(r->mi & 1) || !(r->cause & PREFIX_IP2) || (r->ack & 1) || (r->cause_ack & PREFIX_IP2))
         r->failed |= PHASE_IRQ;
@@ -117,9 +116,24 @@ static uint32_t score_release_phase(struct phase_trial (*sweep)[PHASE_PROGRAMS][
     return failed;
 }
 
-__attribute__((cold)) static void rsp_release_phase(struct accu_result *result)
+static bool prepare_release_phase(struct accu_result *result)
 {
     static const unsigned regs[] = {4, 8, 9, 10, 11};
+    prefix_saved_mask = *mi_mask;
+    if (!claim_rsp(result, &restore.state))
+        return false;
+    save_data(sp_dmem + OBSERVATION_OFFSET / 4, 1);
+    if (!save_registers(regs, sizeof regs / sizeof *regs, BRANCH_WORDS)) {
+        accu_exact(result, PHASE_SETUP, 0);
+        return false;
+    }
+    configure_branch_beam(restore_prefix);
+    *mi_mask = PREFIX_MI_ONLY_SP;
+    return true;
+}
+
+__attribute__((cold)) static void rsp_release_phase(struct accu_result *result)
+{
     if (!phase_trace)
         phase_trace = malloc(PHASE_PASSES * sizeof *phase_trace);
     if (!phase_trace) {
@@ -127,16 +141,8 @@ __attribute__((cold)) static void rsp_release_phase(struct accu_result *result)
         return;
     }
     memset(phase_trace, 0, PHASE_PASSES * sizeof *phase_trace);
-    prefix_saved_mask = *mi_mask;
-    if (!claim_rsp(result, &restore.state))
+    if (!prepare_release_phase(result))
         return;
-    save_data(sp_dmem + OBSERVATION_OFFSET / 4, 1);
-    if (!save_registers(regs, sizeof regs / sizeof *regs, BRANCH_WORDS)) {
-        accu_exact(result, PHASE_SETUP, 0);
-        return;
-    }
-    configure_branch_beam(restore_prefix);
-    *mi_mask = PREFIX_MI_ONLY_SP;
     uint32_t failed = 0;
     for (unsigned pass = 0; pass < PHASE_PASSES; ++pass) {
         for (unsigned k = 0; k < PHASE_OFFSETS; ++k)
@@ -146,7 +152,8 @@ __attribute__((cold)) static void rsp_release_phase(struct accu_result *result)
                     const unsigned program = pass ? PHASE_PROGRAMS - 1 - p : p;
                     const unsigned observer = (a + k + p + pass) % PHASE_OBSERVERS;
                     struct phase_trial *const r = &phase_trace[pass][offset][program][observer];
-                    const bool complete = measure_release_phase(r, offset, program, observer);
+                    stage_branch_program(3, program ? 2 : 0);
+                    const bool complete = observe_release_phase(r, offset, observer, BRANCH_WORDS, BRANCH_ITERS * 5);
                     failed |= r->failed;
                     if (!complete)
                         goto done;
@@ -157,6 +164,23 @@ done:
     data_cache_hit_writeback(phase_trace, PHASE_PASSES * sizeof *phase_trace);
     data_cache_hit_writeback(&phase_trace, sizeof phase_trace);
     accu_exact(result, failed, 0);
+}
+
+static void emit_phase_trial(unsigned id, unsigned pass, unsigned offset, unsigned program,
+                             unsigned observer, const struct phase_trial *r,
+                             struct text_chunk *chunk, rsp_timing_text_line emit)
+{
+    const struct phase_ticks *const t = &r->ticks;
+    emit(chunk, "ACCU64/1 SPPHASE %u %u %u %u %u %u %d %08x %08x %08x %u %02x\n",
+         id, pass, offset, program, observer, release_offsets[offset],
+         first_poll[observer], t->anchor, t->release_lo, t->release_hi, r->beam, r->failed);
+    emit(chunk, "ACCU64/1 SPPHASEPOLL %u %u %u %u %u %08x %08x %08x %08x %08x %08x %08x %08x %u\n",
+         id, pass, offset, program, observer,
+         t->first_lo, t->first_hi, t->first_value, t->clear_lo, t->clear_hi,
+         t->terminal_lo, t->terminal_hi, t->terminal_value, t->observed);
+    emit(chunk, "ACCU64/1 SPPHASESTATE %u %u %u %u %u %02x %03x %08x %03x %03x %08x %02x %08x %02x %08x\n",
+         id, pass, offset, program, observer, r->mask, r->status_before, r->cause_before,
+         r->sp, r->pc, r->checksum, r->mi, r->cause, r->ack, r->cause_ack);
 }
 
 __attribute__((cold)) static void emit_release_phase(struct text_chunk *chunk, rsp_timing_text_line emit)
@@ -171,16 +195,7 @@ __attribute__((cold)) static void emit_release_phase(struct text_chunk *chunk, r
                     const struct phase_ticks *const t = &r->ticks;
                     if (!r->entered && !r->failed)
                         continue;
-                    emit(chunk, "ACCU64/1 SPPHASE %u %u %u %u %u %u %d %08x %08x %08x %u %02x\n",
-                         RSP_RELEASE_PHASE_ID, pass, offset, program, observer, release_offsets[offset],
-                         first_poll[observer], t->anchor, t->release_lo, t->release_hi, r->beam, r->failed);
-                    emit(chunk, "ACCU64/1 SPPHASEPOLL %u %u %u %u %u %08x %08x %08x %08x %08x %08x %08x %08x %u\n",
-                         RSP_RELEASE_PHASE_ID, pass, offset, program, observer,
-                         t->first_lo, t->first_hi, t->first_value, t->clear_lo, t->clear_hi,
-                         t->terminal_lo, t->terminal_hi, t->terminal_value, t->observed);
-                    emit(chunk, "ACCU64/1 SPPHASESTATE %u %u %u %u %u %02x %03x %08x %03x %03x %08x %02x %08x %02x %08x\n",
-                         RSP_RELEASE_PHASE_ID, pass, offset, program, observer, r->mask, r->status_before, r->cause_before,
-                         r->sp, r->pc, r->checksum, r->mi, r->cause, r->ack, r->cause_ack);
+                    emit_phase_trial(RSP_RELEASE_PHASE_ID, pass, offset, program, observer, r, chunk, emit);
                     if (observer == PHASE_CAUSE && t->observed) {
                         const struct phase_ticks *const base = &phase_trace[pass][0][program][observer].ticks;
                         if (base->observed)
