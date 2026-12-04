@@ -474,6 +474,8 @@ const struct accu_test accu_rdp_tests[] = {
     {304, "RDP NOP after FullSync", nop_after_sync},
     {RDP_WRAP_ID, "rdp.wrapped-low-fullsync", wrapped_fullsync},
     {RDP_COPY_STALL_ID, "rdp.copy-triangle-stall", accu_rdp_copy_stall},
+    {RDP_COPY_RECT_FIRST, "rdp.copy32-rectangle-aligned", accu_rdp_copy_rect_aligned},
+    {RDP_COPY_RECT_LAST, "rdp.copy32-rectangle-offset", accu_rdp_copy_rect_offset},
 #define PAIR_CASE(id, initial, command) {id, "DPC CPU " #initial "/" #command, cpu_##id},
 #include "rdp_pairs.inc"
 #undef PAIR_CASE

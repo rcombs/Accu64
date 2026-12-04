@@ -224,12 +224,15 @@ class ReportTest(unittest.TestCase):
         self.assertEqual({r[0] for r in check_text.issues(rows, allow_fast=True)},
                          {414, 416, 417, 800, 825})
 
-    def test_intentional_copy_stall_batch_exclusion(self):
+    def test_intentional_copy_batch_exclusion(self):
         rows = {
             1: ("EXPECTED", (0x24, 0, 0), "BREAK"),
             2: ("MATCH", (1, 1, 1), "cleanup"),
             306: ("SKIPPED", (0x40000, 0, 0), "COPY stall"),
+            307: ("SKIPPED", (0x40000, 0, 0), "COPY32 aligned"),
+            308: ("SKIPPED", (0x40000, 0, 0), "COPY32 offset"),
         }
         self.assertEqual(check_text.issues(rows), [])
-        rows[306] = ("SKIPPED", (1, 0, 0), "DPC unavailable")
-        self.assertEqual([r[0] for r in check_text.issues(rows)], [306])
+        for test_id in (306, 307, 308):
+            rows[test_id] = ("SKIPPED", (1, 0, 0), "DPC unavailable")
+        self.assertEqual([r[0] for r in check_text.issues(rows)], [306, 307, 308])

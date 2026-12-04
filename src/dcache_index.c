@@ -3,7 +3,9 @@
 #include <libdragon.h>
 
 enum { LINE_BYTES = 16, CACHE_BYTES = LINE_BYTES * DCACHE_INDICES, DPC_ACTIVE = 0x740 };
-uint32_t accu_dcache_scratch[CACHE_BYTES / 4] __attribute__((aligned(CACHE_BYTES)));
+/* Keep the index-aligned scratch separate from the timed DMA buffers. */
+uint32_t accu_dcache_scratch[CACHE_BYTES / 4]
+    __attribute__((aligned(CACHE_BYTES), section(".gnu.linkonce.b.accu64_index_scratch")));
 static struct dcache_index_trace index_traces[DCACHE_INDEX_ARMS] __attribute__((aligned(16)));
 static bool index_ready[DCACHE_INDEX_ARMS];
 

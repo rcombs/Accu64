@@ -3,7 +3,7 @@
 #include <libdragon.h>
 
 enum {
-    COPY_WIDTH = 1024, COPY_CLIP_WIDTH = 512, COPY_HEIGHT = 8,
+    COPY_WIDTH = RDP_COPY_WIDTH, COPY_CLIP_WIDTH = 512, COPY_HEIGHT = RDP_COPY_HEIGHT,
     PIPE_BUSY = 0x20, STALLED_STATUS = 0x80 | COMMAND_BUSY | PIPE_BUSY,
 };
 enum {
@@ -11,11 +11,11 @@ enum {
 };
 #define COPY_LATE(name) __attribute__((aligned(64), section(".gnu.linkonce.b.accu64_" #name)))
 
-static uint32_t copy_commands[128] COPY_LATE(copy_commands);
-static uint32_t copy_color[COPY_WIDTH * COPY_HEIGHT] COPY_LATE(copy_color);
+uint32_t accu_copy_commands[128] COPY_LATE(copy_commands);
+uint32_t accu_copy_color[COPY_WIDTH * COPY_HEIGHT] COPY_LATE(copy_color);
 static uint32_t copy_depth[COPY_WIDTH * COPY_HEIGHT / 2] COPY_LATE(copy_depth);
-static uint32_t copy_texture[8] COPY_LATE(copy_texture);
-static uint32_t copy_marks[4] COPY_LATE(copy_marks);
+uint32_t accu_copy_texture[8] COPY_LATE(copy_texture);
+uint32_t accu_copy_marks[4] COPY_LATE(copy_marks);
 
 enum {
     MARK_A = 0x82138213, MARK_B = 0x64976497,
@@ -37,8 +37,8 @@ static uint32_t address(const void *p)
 
 static void sample(struct copy_edge *s, uint32_t start, unsigned arm)
 {
-    volatile const uint32_t *marks = UncachedAddr(copy_marks);
-    volatile const uint32_t *pixels = UncachedAddr(copy_color);
+    volatile const uint32_t *marks = UncachedAddr(accu_copy_marks);
+    volatile const uint32_t *pixels = UncachedAddr(accu_copy_color);
     s->tick = TICKS_READ() - start;
     s->current = dpc[DPC_CURRENT];
     s->status = dpc[DPC_STATUS];
@@ -58,13 +58,13 @@ static bool markers(const struct copy_edge *s)
 static void stage(struct copy_run *r, unsigned arm)
 {
     const bool rect = arm == COPY_RECT;
-    memset(copy_color, 0x18, sizeof copy_color);
+    memset(accu_copy_color, 0x18, sizeof accu_copy_color);
     memset(copy_depth, 0xff, sizeof copy_depth);
-    memset(copy_texture, 0xb5, sizeof copy_texture);
-    memset(copy_marks, 0x18, sizeof copy_marks);
-    data_cache_hit_writeback_invalidate(copy_color, sizeof copy_color);
-    data_cache_hit_writeback_invalidate(copy_marks, sizeof copy_marks);
-    data_cache_hit_writeback(copy_texture, sizeof copy_texture);
+    memset(accu_copy_texture, 0xb5, sizeof accu_copy_texture);
+    memset(accu_copy_marks, 0x18, sizeof accu_copy_marks);
+    data_cache_hit_writeback_invalidate(accu_copy_color, sizeof accu_copy_color);
+    data_cache_hit_writeback_invalidate(accu_copy_marks, sizeof accu_copy_marks);
+    data_cache_hit_writeback(accu_copy_texture, sizeof accu_copy_texture);
     data_cache_hit_writeback(copy_depth, sizeof copy_depth);
 
     static const uint32_t prefix[] = {
@@ -85,23 +85,23 @@ static void stage(struct copy_run *r, unsigned arm)
     };
     enum { MARK_IMAGE = 1 * 2, COLOR_IMAGE = 10 * 2, DEPTH_IMAGE = 11 * 2,
            TEXTURE_IMAGE = 13 * 2, MODES = 22 * 2 };
-    memcpy(copy_commands, prefix, sizeof prefix);
-    copy_commands[MARK_IMAGE + 1] = address(copy_marks);
-    copy_commands[COLOR_IMAGE + 1] = address(copy_color);
-    copy_commands[DEPTH_IMAGE + 1] = address(copy_depth);
-    copy_commands[TEXTURE_IMAGE + 1] = address(copy_texture);
+    memcpy(accu_copy_commands, prefix, sizeof prefix);
+    accu_copy_commands[MARK_IMAGE + 1] = address(accu_copy_marks);
+    accu_copy_commands[COLOR_IMAGE + 1] = address(accu_copy_color);
+    accu_copy_commands[DEPTH_IMAGE + 1] = address(copy_depth);
+    accu_copy_commands[TEXTURE_IMAGE + 1] = address(accu_copy_texture);
     if (!rect)
-        copy_commands[MODES + 1] = 0x10; /* Depth compare. */
+        accu_copy_commands[MODES + 1] = 0x10; /* Depth compare. */
     if (arm == COPY_ONE_CYCLE)
-        copy_commands[MODES] = 0xef000000;
+        accu_copy_commands[MODES] = 0xef000000;
     unsigned words = sizeof prefix / sizeof *prefix;
-    r->start = address(copy_commands);
+    r->start = address(accu_copy_commands);
     r->pre_end = r->start + words * 4;
 
     if (rect) {
         /* Eight COPY16 pixels on row 2, using the same loaded texture. */
         const uint32_t rectangle[] = {0xe401c008, 8, 0, 0x10000400};
-        memcpy(copy_commands + words, rectangle, sizeof rectangle);
+        memcpy(accu_copy_commands + words, rectangle, sizeof rectangle);
         words += sizeof rectangle / sizeof *rectangle;
     } else {
         /* Right-major, covering x=8 to x=15 across both rows. */
@@ -112,10 +112,10 @@ static void stage(struct copy_run *r, unsigned arm)
             [25] = 0x00010000, /* W=1. */
             [40] = 0x00100000, /* Constant Z. */
         };
-        memcpy(copy_commands + words, triangle, sizeof triangle);
+        memcpy(accu_copy_commands + words, triangle, sizeof triangle);
         if (arm == COPY_FLAT) {
-            copy_commands[words] = 0x0f000000;
-            copy_commands[words + 1] = 0;
+            accu_copy_commands[words] = 0x0f000000;
+            accu_copy_commands[words + 1] = 0;
         }
         words += sizeof triangle / sizeof *triangle;
     }
@@ -124,13 +124,13 @@ static void stage(struct copy_run *r, unsigned arm)
         0xe7000000, 0, 0xff180003, 0, 0xed000000, 0x00010004,
         0xef300000, 0, 0xf7000000, MARK_AFTER_DRAW, 0xf6004000, 0x00004000,
     };
-    memcpy(copy_commands + words, tail, sizeof tail);
-    copy_commands[words + 3] = address(copy_marks);
+    memcpy(accu_copy_commands + words, tail, sizeof tail);
+    accu_copy_commands[words + 3] = address(accu_copy_marks);
     words += sizeof tail / sizeof *tail;
-    copy_commands[words++] = 0xe9000000;
-    copy_commands[words++] = 0;
+    accu_copy_commands[words++] = 0xe9000000;
+    accu_copy_commands[words++] = 0;
     r->end = r->start + words * 4;
-    data_cache_hit_writeback(copy_commands, words * 4);
+    data_cache_hit_writeback(accu_copy_commands, words * 4);
 }
 
 static bool run_arm(struct copy_run *r, unsigned arm)
@@ -150,10 +150,10 @@ static bool run_arm(struct copy_run *r, unsigned arm)
 
     *mi_mode = 0x800;
     /* Replay the same setup with a NOP in place of the earlier fence. */
-    uint32_t *pre_sync = copy_commands + (r->pre_end - r->start) / 4 - 2;
+    uint32_t *pre_sync = accu_copy_commands + (r->pre_end - r->start) / 4 - 2;
     *pre_sync = 0;
     data_cache_hit_writeback(pre_sync, 8);
-    volatile uint32_t *marks = UncachedAddr(copy_marks);
+    volatile uint32_t *marks = UncachedAddr(accu_copy_marks);
     marks[0] = marks[2] = UNTOUCHED;
     dma_barrier();
     r->before_mi = *mi_interrupt;
@@ -213,8 +213,10 @@ void accu_rdp_copy_stall(struct accu_result *result)
 void accu_rdp_copy_emit(unsigned id, struct text_chunk *chunk,
                         void (*emit)(struct text_chunk *, const char *, ...))
 {
-    if (id != RDP_COPY_STALL_ID)
+    if (id != RDP_COPY_STALL_ID) {
+        accu_rdp_copy_rect_emit(id, chunk, emit);
         return;
+    }
     for (unsigned arm = 0; arm < COPY_ARMS; ++arm) {
         const struct copy_run *r = &copy_runs[arm];
         if (!r->start)
