@@ -1151,6 +1151,22 @@ upper bound marks an unobserved event. Failure bits 0–6 track the primer,
 fetch, IRQ, status, marker, color and guards, and ACK. ID 1113 uses
 bits 0–7 for the one-cycle control and 8–15 for the clipped COPY arm.
 
+IDs 1119–1120 emit `RDPCLUT` with decimal ID and stage, hexadecimal
+failure bitmap, expected START and END, readable START and END, raw MI
+before the range and after ACK, decimal END-fetch and first raw MI.DP
+Count brackets, decimal TMEM mismatch and guard counts, and a
+hexadecimal readback hash. The stages are prior NOP, one-row LoadTLUT,
+tagged TMEM seed and readback, multi-row LoadTLUT, and final readback.
+Stage indices run from 0 to 4. A zero DP upper bound denotes a missing
+interrupt. Its lower bound is the last clear sample.
+
+`RDPCLUTEDGE` gives decimal ID, stage, phase, and the Count bracket
+for the snapshot. Phase 0 is the early 1 ms sample and phase 1 is the
+settled sample. Hexadecimal fields record CURRENT, STATUS, raw MI,
+SP_STATUS, and the DPC CLOCK, BUFBUSY, PIPEBUSY and TMEM counters.
+Result bits 0–6 cover fetch and cursors, IRQ, status, SP state, ACK,
+data, and a pending DP at range admission.
+
 `COPY32EDGE` follows decimal ID, arm, phase (0 primer, 1 completion or
 100 ms, 2 one second) and Count with hexadecimal START, END, CURRENT,
 STATUS, raw MI and the two marker words. The final four decimal fields

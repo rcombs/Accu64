@@ -728,6 +728,35 @@ at this polling cadence. The result row scores the mean midpoint
 of LoadBlock minus LoadSync at 2,048 bytes and 16 repetitions
 without drawing. The other timings remain individual observations.
 
+### Multi-row LoadTLUT and FullSync
+
+IDs 1119 and 1120 use a private RGBA16 texture image, source width 1,
+and tile 1 with zero line and TMEM base. Both execute a prior list with
+a NOP in the upload slot, then a one-row LoadTLUT. Each list must
+reach END and raise its own raw MI.DP, and the CPU acknowledges it
+before offering the next range.
+
+ID 1119 changes the LoadTLUT from one row to T=58…102, with forward
+S=52…84. The immediately following FullSync stays silent through
+80 ms. CURRENT reaches END and the two samples retain STATUS `0F0`
+with the RSP halted. Fetch, execution status and raw MI.DP are
+scored independently.
+
+ID 1120 swaps the S endpoints and keeps the same increasing T.
+Before the reversed upload it fills all TMEM with authored RGBA16
+tags and verifies them through a COPY readback. The reversed list
+raises a fresh MI.DP. Another range reads all 2,048 tags again with
+the same expected values and unchanged framebuffer guards. This
+checks the no-op result in memory as well as command retirement.
+
+The two IDs are selectable individually through the menu or USB,
+and the automatic batch skips both. Run #1120 before #1119 when
+testing both on a physical boot. Cold-restart after #1119. The
+bounds describe these synthetic lists and texture setup. The Y79
+LoadTile predecessor investigation uses a different failure boundary.
+[Console qualification](qualification.md#forward-and-reversed-s-multi-row-loadtlut)
+[Raw result format](results.md#text)
+
 ### COPY16 opcode 0D and edge step
 
 IDs 1102–1105 use a private RGBA16 image, depth surface and
