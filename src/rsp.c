@@ -2696,6 +2696,37 @@ void accu_overlap_sp_restore(void)
     restore_rsp();
 }
 
+__attribute__((cold)) uint32_t accu_prior_dp_rsp_prepare(void)
+{
+    const unsigned registers[] = {8, 9};
+    const uint32_t code[] = {
+        ACTIVE_ORI(8, 0, PRIOR_SP_ITERATIONS), ACTIVE_ORI(9, 0, 0),
+        0x2508ffffu, 0x1500fffeu, 0x25290007u, /* Decrement, taken loop, add 7 in delay slot. */
+        ACTIVE_SW(9, 0, OBSERVATION_OFFSET), 13,
+    };
+    if (!save_registers(registers, 2, sizeof code / sizeof *code))
+        return 0;
+    save_data(sp_dmem + OBSERVATION_OFFSET / 4, 1);
+    const uint32_t clear[] = {SP_WSTATUS_CLEAR_SIG1, SP_WSTATUS_CLEAR_SIG2};
+    for (unsigned i = 0; i < 2; ++i)
+        restore.restore_signals |= clear[i] << !!(restore.state.status & (SP_STATUS_SIG1 << i));
+    write_program(code, sizeof code / sizeof *code);
+    return PROGRAM_OFFSET + sizeof code;
+}
+
+void accu_prior_dp_rsp_reset(void)
+{
+    sp_registers[STATUS] = SP_STOP | SP_CLEAR_BROKE | SP_ACK_IRQ;
+    sp_dmem[OBSERVATION_OFFSET / 4] = UINT32_MAX;
+    *sp_pc = PROGRAM_OFFSET;
+    sync_access();
+}
+
+uint32_t accu_prior_dp_rsp_work(void)
+{
+    return sp_dmem[OBSERVATION_OFFSET / 4];
+}
+
 __attribute__((cold)) bool accu_rsp_yield_prepare(uint32_t start, uint32_t end)
 {
     enum { GRAPHICS_WORDS = 28 };

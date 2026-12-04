@@ -4,6 +4,7 @@
 
 #include <inttypes.h>
 #include <libdragon.h>
+#include <malloc.h>
 #include <string.h>
 
 enum {
@@ -199,6 +200,8 @@ static struct overlap_sp_sample sample_sp(uint32_t start, uint32_t *status_after
     s.hi = TICKS_READ() - start;
     return s;
 }
+
+#include "rdp_prior_sp.inc"
 
 static int32_t first_position(const struct overlap_sp_geometry *g, uint32_t cursor)
 {
@@ -1702,6 +1705,10 @@ void accu_overlap_emit(unsigned id, struct text_chunk *chunk, overlap_text_line 
         emit_imem_dpc(chunk, emit);
         return;
     }
+    if (id == PRIOR_DP_SP_ID) {
+        emit_prior_release(chunk, emit);
+        return;
+    }
     if (id == SI_AI_DP_ID) {
         emit_audio_order(chunk, emit);
         return;
@@ -1792,6 +1799,7 @@ const struct accu_test accu_overlap_tests[] = {
     {SI_SP_DP_ID, "si.sp-dma-with-prior-dp", overlap_case},
     {SI_SP_AI_ID, "si.sp-dma-with-ai-fifo", audio_case},
     {SI_AI_DP_ID, "si.audio-prior-dp-order", audio_order_case},
+    {PRIOR_DP_SP_ID, "rdp.prior-dp-at-sp-release", prior_release_case},
     {SP_IMEM_MIXED_ID, "rsp.imem-queued-incoming", accu_rsp_imem_mixed},
     {SP_IMEM_MIRROR_ID, "rsp.imem-queued-same-start", accu_rsp_imem_mirror},
     {0},

@@ -4,7 +4,7 @@
 #include "accu64.h"
 
 enum {
-    SI_SP_DP_ID = 1020, SI_SP_AI_ID = 1024, SI_AI_DP_ID = 1026,
+    SI_SP_DP_ID = 1020, SI_SP_AI_ID = 1024, SI_AI_DP_ID = 1026, PRIOR_DP_SP_ID = 1032,
     SP_IMEM_DPC_ID = 385, SP_IMEM_MAX_ID = 387, SP_IMEM_VIS_ID = 388, SP_IMEM_BREAK_ID = 389, SP_DMA_PAIR_ID = 390, SP_DMA_SERIAL_ID = 391, SP_IMEM_QUEUE_ID = 393, SP_IMEM_OFFER_ID = 394, SP_DMA_PAIR_TIMING_ID = 395, SP_IMEM_CURSOR_ID = 396, SP_IMEM_SLOT_ID = 397, SP_IMEM_RETIRE_ID = 398, SP_IMEM_BRANCH_ID = 399, OVERLAP_REPEATS = 3,
 };
 enum {
@@ -24,6 +24,11 @@ uint32_t accu_overlap_si_finish(unsigned connected, uint32_t *reply);
 void accu_overlap_si_restore(void);
 
 bool accu_overlap_sp_claim(struct accu_result *);
+enum { PRIOR_SP_ITERATIONS = 8192 };
+uint32_t accu_prior_dp_rsp_prepare(void);
+void accu_prior_dp_rsp_reset(void);
+uint32_t accu_prior_dp_rsp_work(void);
+
 __attribute__((cold)) bool accu_overlap_sp_prepare(struct overlap_sp_geometry *, bool normal);
 void accu_overlap_sp_reset(bool normal);
 void accu_overlap_sp_launch(bool normal);
