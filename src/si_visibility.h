@@ -4,6 +4,7 @@
 #include <stdint.h>
 
 enum { SI_VIS_NO_WIRE = 545, SI_VIS_P1 };
+enum { SI_BURST_NO_WIRE = 552, SI_BURST_P1 };
 enum { SI_VIS_BEFORE, SI_VIS_IMMEDIATE, SI_VIS_CHANGED, SI_VIS_IRQ, SI_VIS_ACK, SI_VIS_SAMPLES };
 
 struct si_visibility_sample {
@@ -21,5 +22,9 @@ struct si_visibility_trace {
 };
 
 volatile const struct si_visibility_trace *accu_si_visibility_trace(unsigned id);
+
+struct text_chunk;
+void accu_si_burst_emit(unsigned id, struct text_chunk *,
+                        void (*emit)(struct text_chunk *, const char *, ...));
 
 #endif

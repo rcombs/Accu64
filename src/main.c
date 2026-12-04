@@ -31,7 +31,7 @@
 #endif
 #include "build_id.inc"
 
-#define MAX_TESTS (654 + ACCU64_AI_SETUP_DIAGNOSTIC + ACCU64_CPU_TRAVERSAL + ACCU64_RDP_FROZEN_QUEUE)
+#define MAX_TESTS (656 + ACCU64_AI_SETUP_DIAGNOSTIC + ACCU64_CPU_TRAVERSAL + ACCU64_RDP_FROZEN_QUEUE)
 #define MAX_PAGES ((MAX_TESTS + ACCU_PAGE_SIZE - 1) / ACCU_PAGE_SIZE)
 #define GRID_X 10
 #define GRID_Y 178
@@ -295,6 +295,7 @@ static void publish(void)
         }
         if (r->kind == ACCU_SKIPPED || r->kind == ACCU_PENDING)
             continue;
+        accu_si_burst_emit(id, &chunk, text_line);
         volatile const struct si_visibility_trace *visibility = accu_si_visibility_trace(id);
         if (visibility) {
             text_line(&chunk, "ACCU64/1 SIVIS %u %" PRIu32 " %08" PRIx32 " %" PRIu32 " %" PRId32 " %" PRId32 "\n",

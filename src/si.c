@@ -4,6 +4,8 @@
 #include "rdram_fixtures.h"
 
 #include <libdragon.h>
+#include <inttypes.h>
+#include <malloc.h>
 
 enum {
     SI_DRAM = 0, SI_READ = 1, SI_WRITE = 4, SI_STATUS = 6,
@@ -838,6 +840,344 @@ static void visibility_case(struct accu_result *result, unsigned mask)
 static void visibility_no_wire(struct accu_result *result) { visibility_case(result, 0); }
 static void visibility_p1(struct accu_result *result) { visibility_case(result, 1); }
 
+enum {
+    SI_READ_PENDING = 4, BURSTS = 8, BURST_REPEATS = 8, BUS_SAMPLES = 32,
+    BURST_UPLOAD = 1, BURST_START = 2, BURST_DATA = 4,
+    BURST_IRQ = 8, BURST_CURSOR = 16, BURST_GUARDS = 32,
+    BURST_NO_SPLIT = 64, BURST_NO_CURSOR_STEP = 128,
+};
+
+struct si_burst_edge {
+    int32_t old, begin, end;
+    uint64_t value;
+};
+
+struct si_bus_sample {
+    int32_t begin, end;
+    uint32_t cursor, status, mi;
+};
+
+struct si_bus_edge {
+    int32_t preceding;
+    struct si_bus_sample sample;
+};
+
+struct si_burst_trial {
+    uint32_t ready, failed, count, dropped, traffic, seen;
+    uint32_t address, write_cursor, split;
+    int32_t split_begin, split_end;
+    struct si_bus_sample last, drain, ack;
+    struct si_burst_edge beat[BURSTS];
+    uint64_t result[BURSTS];
+    struct si_bus_edge bus[BUS_SAMPLES];
+    uint8_t visible[BUS_SAMPLES]; /* Sampled data mask before each MMIO bracket. */
+    int32_t irq_data_begin, irq_data_end;
+    uint64_t irq_first, irq_last;
+};
+
+struct si_burst_trace {
+    uint32_t connected, info;
+    struct si_burst_trial trial[BURST_REPEATS];
+};
+
+static struct si_burst_trace *burst_traces;
+
+static uint32_t burst_sentinel(unsigned word)
+{
+    return 0xe9a30c4du ^ (word * 0x01010203u);
+}
+
+static uint64_t burst_sentinel_pair(unsigned beat)
+{
+    return (uint64_t)burst_sentinel(2 * beat) << 32 | burst_sentinel(2 * beat + 1);
+}
+
+static inline uint64_t read_burst(volatile const uint32_t *backing, unsigned beat)
+{
+    uint64_t value;
+    __asm__ volatile("ld %0,0(%1)" : "=r"(value) : "r"(backing + 2 * beat) : "memory");
+    return value;
+}
+
+static inline struct si_bus_sample sample_si_bus(uint32_t origin)
+{
+    struct si_bus_sample s;
+    s.begin = (int32_t)(count_now() - origin);
+    s.cursor = si[SI_DRAM];
+    s.status = si[SI_STATUS];
+    s.mi = *mi_irq;
+    s.end = (int32_t)(count_now() - origin);
+    return s;
+}
+
+static void record_si_bus(struct si_burst_trial *r, struct si_bus_sample s, bool data_edge)
+{
+    const struct si_bus_sample *last = &r->last;
+    if (!r->count || data_edge || s.cursor != last->cursor ||
+        ((s.status ^ last->status) & (SI_BUSY | SI_READ_PENDING | SI_INTERRUPT | SI_ERROR)) ||
+        ((s.mi ^ last->mi) & MI_SI)) {
+        if (r->count < BUS_SAMPLES) {
+            const int32_t preceding = r->count ? last->begin : s.begin;
+            r->visible[r->count] = r->seen;
+            r->bus[r->count++] = (struct si_bus_edge){preceding, s};
+        }
+        else
+            ++r->dropped;
+    }
+    r->last = s;
+}
+
+static void observe_si_bus(struct si_burst_trial *r, volatile const uint32_t *backing,
+                           uint32_t origin, bool data_edge)
+{
+    const struct si_bus_sample s = sample_si_bus(origin);
+    record_si_bus(r, s, data_edge);
+    if ((s.mi & MI_SI) && !r->irq_data_end) {
+        r->irq_data_begin = (int32_t)(count_now() - origin);
+        r->irq_first = read_burst(backing, 0);
+        r->irq_last = read_burst(backing, BURSTS - 1);
+        r->irq_data_end = (int32_t)(count_now() - origin);
+    }
+}
+
+__attribute__((always_inline)) static inline void track_beat(struct si_burst_trial *r, unsigned beat,
+                              int32_t begin, int32_t end, uint64_t value)
+{
+    struct si_burst_edge *const e = &r->beat[beat];
+    const unsigned bit = 1u << beat;
+    if (r->seen & bit)
+        return;
+    if (value == burst_sentinel_pair(beat)) {
+        e->old = begin;
+    } else {
+        e->begin = begin;
+        e->end = end;
+        e->value = value;
+        r->seen |= bit;
+    }
+}
+
+static inline void track_split(struct si_burst_trial *r, int32_t begin, int32_t end,
+                               uint64_t first, uint64_t last)
+{
+    /* The CPU sees beat 0 change before it reads beat 7 still old. An
+       atomic forward publish cannot produce this ordered observation. */
+    if (!r->split && first != burst_sentinel_pair(0) &&
+        last == burst_sentinel_pair(BURSTS - 1)) {
+        r->split = 1;
+        r->split_begin = begin;
+        r->split_end = end;
+    }
+}
+
+__attribute__((noinline)) static void scan_si_bursts(struct si_burst_trial *r,
+                           volatile const uint32_t *backing, uint32_t origin)
+{
+    do {
+        uint64_t first = 0, last = 0;
+        const unsigned seen = r->seen;
+        int32_t begin = (int32_t)(count_now() - origin);
+        for (unsigned i = 0; i < BURSTS; ++i) {
+            int32_t start = (int32_t)(count_now() - origin);
+            uint64_t value = read_burst(backing, i);
+            int32_t end = (int32_t)(count_now() - origin);
+            track_beat(r, i, start, end, value);
+            if (i == 0)
+                first = value;
+            if (i == BURSTS - 1)
+                last = value;
+        }
+        track_split(r, begin, (int32_t)(count_now() - origin), first, last);
+        observe_si_bus(r, backing, origin, r->seen != seen);
+        if ((r->last.mi & MI_SI) && !(r->last.status & SI_BUSY) && r->seen == 0xff)
+            break;
+    } while (count_now() - origin < WINDOW_COUNT);
+}
+
+__attribute__((noinline)) static void scan_si_endpoints(struct si_burst_trial *r,
+                              volatile const uint32_t *backing, uint32_t origin)
+{
+    const unsigned end_bits = 1u | (1u << (BURSTS - 1));
+    /* Poll the two data locations without SI MMIO until the first change.
+       The ordered LD pair gives the shortest split observation. */
+    do {
+        int32_t begin = (int32_t)(count_now() - origin);
+        uint64_t first = read_burst(backing, 0);
+        uint64_t last = read_burst(backing, BURSTS - 1);
+        int32_t end = (int32_t)(count_now() - origin);
+        const unsigned seen = r->seen;
+        track_beat(r, 0, begin, end, first);
+        track_beat(r, BURSTS - 1, begin, end, last);
+        track_split(r, begin, end, first, last);
+        if (r->seen)
+            observe_si_bus(r, backing, origin, r->seen != seen);
+        if (r->seen == end_bits)
+            break;
+    } while (count_now() - origin < WINDOW_COUNT);
+    do {
+        observe_si_bus(r, backing, origin, false);
+        if ((r->last.mi & MI_SI) && !(r->last.status & SI_BUSY))
+            break;
+    } while (count_now() - origin < WINDOW_COUNT);
+}
+
+static uint32_t run_si_bursts(struct si_burst_trial *r, unsigned mask, unsigned connected)
+{
+    volatile struct si_scratch *const work = uncached_scratch();
+    volatile uint8_t *const command = (void *)work->packet;
+    volatile uint32_t *const backing = UncachedAddr(visibility_packet);
+    for (unsigned i = 0; i < PACKET_BYTES; ++i)
+        command[i] = controller_packet_byte(i, mask, JOYBUS_READ);
+    const uint32_t prior_error = si[SI_STATUS] & SI_ERROR;
+    if (!upload_packet())
+        return BURST_UPLOAD;
+    r->write_cursor = si[SI_DRAM];
+    for (unsigned i = 0; i < WORDS; ++i)
+        backing[i] = burst_sentinel(i);
+    for (unsigned i = WORDS; i < ZONE_WORDS; ++i)
+        backing[i] = guard_word(0, i);
+    r->address = physical(backing);
+    si[SI_DRAM] = r->address;
+    fence();
+
+    struct si_bus_sample before = sample_si_bus(0);
+    uint32_t origin = count_now();
+    si[SI_READ] = PIF_DMA;
+    before.begin = (int32_t)((uint32_t)before.begin - origin);
+    before.end = (int32_t)((uint32_t)before.end - origin);
+    record_si_bus(r, before, false);
+    observe_si_bus(r, backing, origin, false);
+
+    if (r->traffic)
+        scan_si_bursts(r, backing, origin);
+    else
+        scan_si_endpoints(r, backing, origin);
+
+    uint32_t failed = (before.cursor != r->address ||
+                       (before.status & (SI_BUSY | SI_READ_PENDING | SI_INTERRUPT)) ||
+                       (before.mi & MI_SI)) ? BURST_START : 0;
+    const bool idle = wait_idle();
+    r->drain = sample_si_bus(origin);
+    if (!idle || !(r->drain.mi & MI_SI) ||
+        (r->drain.status & (SI_BUSY | SI_READ_PENDING | SI_INTERRUPT | SI_ERROR)) !=
+            (SI_INTERRUPT | prior_error) || r->dropped)
+        failed |= BURST_IRQ;
+    if (r->drain.cursor != r->address + 56)
+        failed |= BURST_CURSOR;
+    if (!idle)
+        return failed;
+    acknowledge();
+    r->ack = sample_si_bus(origin);
+    if ((r->ack.mi & MI_SI) ||
+        (r->ack.status & (SI_BUSY | SI_READ_PENDING | SI_INTERRUPT | SI_ERROR)) != prior_error)
+        failed |= BURST_IRQ;
+    if (r->ack.cursor != r->drain.cursor)
+        failed |= BURST_CURSOR;
+    for (unsigned i = 0; i < BURSTS; ++i)
+        r->result[i] = read_burst(backing, i);
+    const uint32_t header = !mask ? 0x00ffffffu : connected ? 0xff010401u : 0xff018401u;
+    if (r->seen != (r->traffic ? 0xffu : 0x81u) || backing[0] != header ||
+        (mask && !connected && backing[1] != 0x313a434cu))
+        failed |= BURST_DATA;
+    if (controller_guards(backing, mask, JOYBUS_READ))
+        failed |= BURST_GUARDS;
+    return failed;
+}
+
+static void si_burst_case(struct accu_result *result, unsigned mask)
+{
+    if (!claim_si(result))
+        return;
+    if (!burst_traces)
+        burst_traces = calloc(2, sizeof *burst_traces);
+    if (!burst_traces) {
+        accu_skip(result, 2);
+        return;
+    }
+    struct si_burst_trace *const trace = &burst_traces[mask != 0];
+    memset(trace, 0, sizeof *trace);
+    struct joybus_info info = {0};
+    struct accu_si_poll_window preflight;
+    if (mask && identify(mask, JOYBUS_INFO, &info, &preflight)) {
+        accu_exact(result, BURST_UPLOAD, 0);
+        return;
+    }
+    if (info.unsupported) {
+        accu_skip(result, 0x400u | info.unsupported);
+        return;
+    }
+    trace->connected = info.connected;
+    trace->info = info.reply[0];
+
+    uint32_t sr;
+    __asm__ volatile("mfc0 %0,$12" : "=r"(sr));
+    __asm__ volatile("mtc0 %0,$12; nop; nop; nop" :: "r"(sr & ~1u) : "memory");
+    uint32_t failed = 0;
+    bool split = false, cursor_step = false;
+    for (unsigned i = 0; i < BURST_REPEATS; ++i) {
+        struct si_burst_trial *const r = &trace->trial[i];
+        r->ready = 1;
+        r->traffic = i & 1u;
+        r->failed = run_si_bursts(r, mask, info.connected);
+        failed |= r->failed;
+        split |= r->split != 0;
+        for (unsigned j = 0; j < r->count; ++j) {
+            const struct si_bus_sample *const s = &r->bus[j].sample;
+            const uint32_t offset = s->cursor - r->address;
+            cursor_step |= offset && offset < 56 && !(offset & 7) &&
+                           (s->status & 1u) && !(s->mi & MI_SI);
+        }
+        if (r->failed & (BURST_UPLOAD | BURST_IRQ))
+            break;
+    }
+    __asm__ volatile("mtc0 %0,$12; nop; nop; nop" :: "r"(sr) : "memory");
+    data_cache_hit_writeback(trace, sizeof *trace);
+    if (!failed)
+        failed = (split ? 0 : BURST_NO_SPLIT) | (cursor_step ? 0 : BURST_NO_CURSOR_STEP);
+    accu_exact(result, failed, 0);
+}
+
+static void si_burst_no_wire(struct accu_result *r) { si_burst_case(r, 0); }
+static void si_burst_p1(struct accu_result *r) { si_burst_case(r, 1); }
+
+__attribute__((cold)) void accu_si_burst_emit(unsigned id, struct text_chunk *chunk,
+                         void (*emit)(struct text_chunk *, const char *, ...))
+{
+    if (!burst_traces || (id != SI_BURST_NO_WIRE && id != SI_BURST_P1))
+        return;
+    const struct si_burst_trace *const trace = &burst_traces[id - SI_BURST_NO_WIRE];
+    for (unsigned i = 0; i < BURST_REPEATS; ++i) {
+        const struct si_burst_trial *const r = &trace->trial[i];
+        if (!r->ready)
+            break;
+        emit(chunk, "ACCU64/1 SIBURST %u %u %u %u %08x %06x %06x %02x %02x %u %u %u %d %d\n",
+             id, i, r->traffic, trace->connected, trace->info, r->address, r->write_cursor,
+             r->failed, r->seen, r->count, r->dropped, r->split, r->split_begin, r->split_end);
+        for (unsigned j = 0; j < BURSTS; ++j) {
+            const struct si_burst_edge *e = &r->beat[j];
+            emit(chunk, "ACCU64/1 SIBURSTDATA %u %u %u %d %d %d %016" PRIx64 " %016" PRIx64 " %016" PRIx64 "\n",
+                 id, i, j, e->old, e->begin, e->end, burst_sentinel_pair(j), e->value, r->result[j]);
+        }
+        for (unsigned j = 0; j < r->count + 2; ++j) {
+            int32_t preceding = 0;
+            const struct si_bus_sample *s;
+            if (j < r->count) {
+                s = &r->bus[j].sample;
+                preceding = r->bus[j].preceding;
+            } else {
+                s = j == r->count ? &r->drain : &r->ack;
+                preceding = s->begin;
+            }
+            emit(chunk, "ACCU64/1 SIBURSTBUS %u %u %u %d %d %d %06x %08x %08x %02x\n",
+                 id, i, j, preceding, s->begin, s->end, s->cursor, s->status, s->mi,
+                 j < r->count ? r->visible[j] : r->seen);
+        }
+        if (r->irq_data_end)
+            emit(chunk, "ACCU64/1 SIBURSTIRQDATA %u %u %d %d %016" PRIx64 " %016" PRIx64 "\n",
+                 id, i, r->irq_data_begin, r->irq_data_end, r->irq_first, r->irq_last);
+    }
+}
+
 /* Run INFO immediately before each measured read so reruns use current wiring. */
 #define PER_PORT(X) \
     X(0, p1) \
@@ -903,5 +1243,7 @@ const struct accu_test accu_si_tests[] = {
     {RESET_TIMING_ID + PORTS, "si.pif.reset-timing.batch", reset_timing_batch},
     {SI_VIS_NO_WIRE, "si.read.visibility-no-wire", visibility_no_wire},
     {SI_VIS_P1, "si.read.visibility-p1", visibility_p1},
+    {SI_BURST_NO_WIRE, "si.read.burst-no-wire", si_burst_no_wire},
+    {SI_BURST_P1, "si.read.burst-p1", si_burst_p1},
     {0},
 };
