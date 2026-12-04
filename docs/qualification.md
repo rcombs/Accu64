@@ -1,5 +1,100 @@
 # Console qualification
 
+## Quiet refill AI startup
+
+On the exact previously qualified #798/#799 ROM
+`acdc7ed897f98b27ad71e03f667e837fab5fdbb013fabf385e8ee82fe354a5f6`,
+three physical X7 boots reported AI_LEN `00000000` and
+AI_STATUS `01180000` at application entry. Both AI FIFO flags
+and MI.AI were clear. #380 reached its already-idle path without
+enabling AI. #799 completed all 128 timing samples. The console
+observations begin at the application handoff. Earlier writes
+are visible in the native observer and exercised separately in
+the authored #419 sequence.
+
+A passive AI MMIO log with selected ares v20 machine objects
+reproduced the full 4,132,480-byte result export exactly,
+SHA-256 `48760f7a445f50c6e55ca9c7b5c483ef2daa4819575e2a94de2d450cd8e450cf`.
+These are the logged states immediately after each write.
+AI_CONTROL is write-only. DMA enable and FIFO occupancy in
+the table come from the native device model.
+
+| Native instruction | AI write | DMA enabled | FIFO entries | Raw MI pending |
+| --- | --- | ---: | ---: | --- |
+| PIF at `BFC00074` | DRAM_ADDR = 0 | 0 | 0 | `26` |
+| PIF at `BFC0007C` | LEN = 0 | 0 | 1, zero bytes | `26` |
+| Loader at `807FFA78` | STATUS = 0, ACK | 0 | 1, zero bytes | `20` |
+
+MI.AI was already set during the PIF writes. The loader ACK
+cleared it. Ares retained one disabled zero-byte descriptor
+through #799. Both setup reads had AI_LEN `00000000`,
+AI_STATUS `41100000` (BUSY set, FULL clear), raw MI pending
+`00` and mask `02`. The outer page guard filters bit 3 when
+LEN is zero and FULL is clear. The shared quiet guard rechecks
+raw BUSY/FULL, so #798 completes and #799 reports setup bit 3
+with zero samples.
+
+The #418 diagnostic checks disabled zero-length admission
+and the bounded drain before acknowledging the descriptor.
+#419 adds the cold PIF address/length offer followed by the
+loader-style ACK. It explicitly keeps DMA disabled and observes
+the FIFO after ACK. The 512-byte control checks that ACK does
+not retire occupied work.
+[Diagnostic fixture](ai.md#disabled-pif-zero-offer-and-later-ack)
+
+The diagnostic ROM SHA-256 is
+`6ae4402fc79e6fced94c9ceb3f9026aa8e25688b18cfa376d9fc847363e73384`,
+source `17bb33e`. Two independent NTSC N64 cold boots with
+Expansion Pak, X7 and four neutral controllers each completed
+691 rows with only the known X7 #139 difference. Both #418
+and #419 matched at boot and on targeted reruns. #799 completed
+128 samples at boot and on both reruns. The standard and
+diagnostic ROMs were verified over USB. OBS was unavailable
+for a fresh optical capture.
+
+| #419 arm | N64 BUSY/FULL before offer → before ACK → after ACK → settled | N64 AI_LEN before offer → after offer and through settle |
+| --- | --- | --- |
+| Zero, prompt ACK | `00 → 00 → 00 → 00` | `00000000 → 00000000` |
+| Zero, delayed ACK | `00 → 00 → 00 → 00` | `00000000 → 00000000` |
+| 512 bytes, ACK | `00 → 10 → 10 → 10` | `00000000 → 00000200` |
+
+MI.AI followed `0 → 1 → 0 → 0` in all physical arms.
+The prompt pre-ACK sample was at 132–138 Count. The delayed
+pre-ACK sample was at 5,685,256 Count in all four runs. Both
+are measured from immediately before the offer. They are
+observations.
+The standard witness ROM
+`18ff3376af1cc27e0558e5ca3f7aeed691d24f46156ddc116213ed4e6280265c`
+also passed the full 689-row batch with the known X7 #139
+difference and completed #799 on targeted rerun.
+
+On the diagnostic ROM, selected ares v20 passed #418 and
+scored `0x0210` on #419. Both disabled zero offers stayed BUSY
+through the settled sample, while MI.AI, FULL and LEN matched.
+Selected Mupen v27 scored `0x2042`. Its zero offers lacked MI.AI
+and its disabled occupied LEN advanced from `01F8` to `01F0`.
+Both engines had zero #799 samples. Ares reported the inherited
+AI setup rejection, and Mupen reported `RI_EDGE_TIMEOUT`.
+
+An isolated native experiment on the original ROM retired
+only the sole zero-byte descriptor at the PIF LEN write.
+It preserved MI.AI and the subsequent ACK. The #799 result
+moved from AI setup bit 3 to `RI_EDGE_TIMEOUT` at 9,391 Count
+against a 9,375-Count limit, with zero refill samples. The
+hardware result supports correcting disabled zero-length
+admission in ares and retaining the shared quiet guard.
+Accu64 keeps the optional guarded drain for #380. No emulator
+build or refill timing threshold changed.
+
+| Capture | USB wire SHA-256 |
+| --- | --- |
+| Diagnostic boot C | `6bd332fd68b6413250106a2c47d0fd4cb5e40558848056b52aa0c9f52d71e0ae` |
+| Diagnostic boot D | `6bd0579a664e57590db86507a9d0fbb67c2c74cc3e963f0b643473122d78eff1` |
+| Standard boot | `34bf72bb06aa7be831a4212f6d2231dcede8c0d4ca06f8b6a8d589b850b8fe9c` |
+
+The exact ROMs, captured packets, host observer attestation
+and verifier are archived by the #419 diagnostic ROM SHA-256.
+
 ## Clean refills across 2 KiB RDRAM pages
 
 ROM SHA-256 `acdc7ed897f98b27ad71e03f667e837fab5fdbb013fabf385e8ee82fe354a5f6`,
