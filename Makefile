@@ -59,7 +59,7 @@ shell_quote = '$(subst ','"'"',$(1))'
 c_objects := $(patsubst src/%.c,build/%.o,$(wildcard src/*.c))
 objects := $(c_objects) $(patsubst src/%.S,build/%.o,$(wildcard src/*.S))
 # Retain the qualified instruction layout for the timing-sensitive tests.
-late_test_objects := build/rdp_copy_rect.o build/rdp_wrap_queue.o build/rdp_texture_load.o build/rsp_dp_break.o build/rdp_copy_0d.o build/rsp_imem_halt.o build/rsp_imem_mixed.o build/ai_setup.o build/refresh_bank.o build/rdp_copy32_triangle.o build/vi_setup.o build/ordinary_dma_program.o build/single_dma_row_program.o build/rdp_load_tlut.o build/scalar_phase_probe.o build/rdp_loadblock_history.o build/rdp_deferred_sync.o
+late_test_objects := build/rdp_copy_rect.o build/rdp_wrap_queue.o build/rdp_texture_load.o build/rsp_dp_break.o build/rdp_copy_0d.o build/rsp_imem_halt.o build/rsp_imem_mixed.o build/ai_setup.o build/refresh_bank.o build/rdp_copy32_triangle.o build/vi_setup.o build/ordinary_dma_program.o build/single_dma_row_program.o build/rdp_load_tlut.o build/scalar_phase_probe.o build/rdp_loadblock_history.o build/rdp_deferred_sync.o build/rdp_partial_freeze.o
 objects := $(filter-out $(late_test_objects),$(objects)) $(late_test_objects)
 
 .PHONY: all clean host-test force-batch-config force-build-id

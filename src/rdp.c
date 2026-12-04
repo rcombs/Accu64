@@ -415,6 +415,7 @@ __attribute__((cold)) void accu_rdp_wrap_emit(unsigned id, struct text_chunk *ch
         accu_rdp_tlut_emit(id, chunk, emit);
         accu_rdp_loadblock_emit(id, chunk, emit);
         accu_rdp_deferred_sync_emit(id, chunk, emit);
+        accu_rdp_partial_freeze_emit(id, chunk, emit);
 #if ACCU64_RDP_FROZEN_QUEUE
         accu_rdp_frozen_queue_emit(id, chunk, emit);
 #endif
@@ -527,6 +528,7 @@ const struct accu_test accu_rdp_tests[] = {
     {RDP_LOADBLOCK_FIRST + 1, "rdp.loadblock-loadtile.stall", accu_rdp_loadblock_stall},
     {RDP_LOADBLOCK_LAST, "rdp.loadblock-loadtile.wrapped", accu_rdp_loadblock_wrapped},
     {RDP_DEFERRED_SYNC_ID, "rdp.fullsync.deferred-fifo-tail", accu_rdp_deferred_sync},
+    {RDP_PARTIAL_FREEZE_ID, "rdp.fetch.partial-triangle-freeze-end-only", accu_rdp_partial_freeze},
     ACCU_OBSERVATION(RDP_BOOT_TMEM_ID, "rdp.boot-tmem", accu_rdp_boot_tmem_result),
     {RDP_TMEM_LINE_ID, "rdp.copy16-0d-tmem-render-line-3", accu_copy_tmem_line},
     {RSP_IMEM_HALT_ID, "rsp.imem-halt-queued-drain", accu_imem_halt_drained},

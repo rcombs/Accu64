@@ -5451,3 +5451,64 @@ const struct accu_test accu_rsp_tests[] = {
     {CPU_RSP_BLANK_DMA, "rsp.cpu-overlap.vi-blank-dma", beam_blank_dma},
     {0},
 };
+
+static void restore_partial_triangle(void)
+{
+    /* On timeout, stop test-owned traffic before restoring the DPC flags. */
+    if (dpc[DPC_STATUS] & DPC_BUSY) {
+        dpc[DPC_STATUS] = 0x20;
+        sync_access();
+    }
+    restore_rsp();
+    accu_rdp_restore();
+}
+
+__attribute__((cold)) bool accu_rdp_partial_rsp_prepare(struct accu_result *result)
+{
+    static const unsigned registers[] = {1, 2, 3, 4, 5, 6};
+    if (!accu_rdp_claim(result) || !accu_overlap_sp_claim(result))
+        return false;
+    accu_on_cleanup(restore_partial_triangle);
+    if (!save_wrapping_imem(registers, sizeof registers / sizeof *registers, 8, 0, 6)) {
+        accu_skip(result, 2);
+        return false;
+    }
+    return true;
+}
+
+__attribute__((cold)) bool accu_rdp_partial_rsp_run(uint32_t start, uint32_t end, unsigned delay,
+                                                   uint32_t status, uint32_t *launch, uint32_t witness[3])
+{
+    static const uint32_t submit[] = {
+        0x8c010000, 0x8c020004, 0x8c030008, 0, /* Load START, END and the status strobe. */
+        0x40814000, 0x40824800,               /* MTC0 START and MTC0 END. */
+    };
+    static const uint32_t observe[] = {
+        0x40045000, 0x40835800, 0x40055000, 0x40065800, /* CURRENT, status write, CURRENT, STATUS. */
+        0xac04000c, 0xac050010, 0xac060014, 13,
+    };
+    unsigned pc = 0;
+    for (unsigned word = 0; word < sizeof submit / sizeof *submit; ++word)
+        sp_imem[pc++] = submit[word];
+    for (unsigned slot = 0; slot < delay; ++slot)
+        sp_imem[pc++] = 0;
+    for (unsigned word = 0; word < sizeof observe / sizeof *observe; ++word)
+        sp_imem[pc++] = observe[word];
+
+    sp_dmem[0] = start;
+    sp_dmem[1] = end;
+    sp_dmem[2] = status;
+    sp_registers[STATUS] = SP_STOP | SP_CLEAR_BROKE | SP_ACK_IRQ | SP_CLEAR_STEP | SP_CLEAR_BREAK_IRQ;
+    *sp_pc = 0;
+    sync_access();
+    *launch = TICKS_READ();
+    sp_registers[STATUS] = SP_RELEASE;
+    do {
+        if ((sp_registers[STATUS] & (SP_HALT | SP_BROKE)) == (SP_HALT | SP_BROKE)) {
+            for (unsigned i = 0; i < 3; ++i)
+                witness[i] = sp_dmem[3 + i];
+            return true;
+        }
+    } while (TICKS_READ() - *launch < 8192);
+    return false;
+}
