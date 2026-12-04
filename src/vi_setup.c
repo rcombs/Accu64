@@ -32,7 +32,7 @@ struct vi_setup_trace {
 static struct vi_setup_trace vi_setup_trace
     __attribute__((aligned(16), section(".gnu.linkonce.b.accu64_vi_setup_trace")));
 static uint16_t *scanout;
-static bool claimed;
+static const uint32_t *saved_mode;
 
 static uint32_t vi_read(unsigned reg)
 {
@@ -128,11 +128,11 @@ static bool stationary(const struct vi_setup_phase *p)
 
 static void restore(void)
 {
-    if (!claimed)
+    const uint32_t *saved = saved_mode;
+    if (!saved)
         return;
-    claimed = false;
+    saved_mode = NULL;
     accu_vi_stop_scanout();
-    const uint32_t *saved = vi_setup_trace.phase[ENTRY].reg;
     for (unsigned r = 1; r < VI_REGS; ++r)
         if (r != CURRENT)
             vi_write(r, saved[r]);
@@ -169,7 +169,7 @@ void accu_vi_setup_witness(struct accu_result *result)
         scanout[p] = 0x0021;
     data_cache_hit_writeback(scanout, PIXELS_WIDE * PIXELS_TALL * sizeof *scanout);
 
-    claimed = true;
+    saved_mode = t->phase[ENTRY].reg;
     accu_on_cleanup(restore);
     uint32_t mode[VI_REGS] = {
         0, (uintptr_t)scanout & 0x007fffffu, PIXELS_WIDE, 1023, 0, 0x03e52239,
@@ -214,10 +214,10 @@ void accu_vi_setup_witness(struct accu_result *result)
 }
 
 static void emit_regs(struct text_chunk *chunk, void (*emit)(struct text_chunk *, const char *, ...),
-                      unsigned phase, const uint32_t reg[VI_REGS])
+                      unsigned id, unsigned phase, const uint32_t reg[VI_REGS])
 {
     emit(chunk, "ACCU64/1 VISETUP %u %u %08x %06x %u %u %u %08x %08x %08x %08x %08x %08x\n",
-         VI_SETUP_WITNESS, phase, reg[CONTROL], reg[ORIGIN], reg[WIDTH], reg[INTR], reg[V_TOTAL],
+         id, phase, reg[CONTROL], reg[ORIGIN], reg[WIDTH], reg[INTR], reg[V_TOTAL],
          reg[H_TOTAL], reg[LEAP], reg[H_START], reg[V_START], reg[X_SCALE], reg[Y_SCALE]);
 }
 
@@ -231,7 +231,7 @@ __attribute__((cold)) void accu_vi_setup_emit(struct text_chunk *chunk,
         const struct vi_setup_phase *p = &t->phase[i];
         if (!p->samples)
             continue;
-        emit_regs(chunk, emit, i, p->reg);
+        emit_regs(chunk, emit, VI_SETUP_WITNESS, i, p->reg);
         if (p->wrap_after.hi)
             emit(chunk, "ACCU64/1 VIWRAP %u %u %u %u %03x %03x\n", VI_SETUP_WITNESS, i,
                  p->wrap_before.lo, p->wrap_after.hi, p->wrap_before.current, p->wrap_after.current);
@@ -242,5 +242,171 @@ __attribute__((cold)) void accu_vi_setup_emit(struct text_chunk *chunk,
         }
     }
     if (t->phase[DISABLED].samples)
-        emit_regs(chunk, emit, PHASES, t->restored);
+        emit_regs(chunk, emit, VI_SETUP_WITNESS, PHASES, t->restored);
+}
+
+enum { RESTART_LINE = 128, RESTART_REPEATS = 4, RESTART_EDGES = 2, LONG_OFF_COUNT = 4096 };
+static const uint32_t off_delays[] = {0, 64, 256, 768, 1536, 2752, LONG_OFF_COUNT};
+enum { RESTART_ARMS = sizeof off_delays / sizeof off_delays[0] };
+enum {
+    RESTART_NO_START = 1, RESTART_NO_EDGES = 4, RESTART_NO_WRAP = 8,
+    RESTART_WRONG_LATCH = 16,
+};
+
+struct vi_transition {
+    struct vi_point before, after;
+};
+
+struct vi_restart_trial {
+    uint32_t failed, off_write, on_write;
+    struct vi_point off, on;
+    struct vi_transition start, edge[RESTART_EDGES], wrap;
+};
+
+struct vi_restart_trace {
+    uint32_t saved[VI_REGS], armed[VI_REGS], restored[VI_REGS];
+    uint32_t trials, failed;
+    struct vi_restart_trial trial[RESTART_REPEATS][RESTART_ARMS];
+};
+
+static struct vi_restart_trace *vi_restart_trace;
+
+static bool wait_restart_line(struct vi_transition *start, uint32_t epoch)
+{
+    struct vi_point prev = current_sample(epoch);
+    do {
+        struct vi_point now = current_sample(epoch);
+        if (line(prev.current) == RESTART_LINE - 2 && line(now.current) == RESTART_LINE) {
+            *start = (struct vi_transition){prev, now};
+            return true;
+        }
+        prev = now;
+    } while (prev.hi < TICKS_FROM_MS(42));
+    return false;
+}
+
+static void measure_restart(struct vi_restart_trial *t, uint32_t delay)
+{
+    const uint32_t epoch = refresh_count();
+    if (!wait_restart_line(&t->start, epoch)) {
+        t->failed = RESTART_NO_START;
+        return;
+    }
+
+    const uint32_t off_write = refresh_count() - epoch;
+    vi_write(CONTROL, 0);
+    const struct vi_point off = current_sample(epoch);
+    while (refresh_count() - epoch < off_write + delay) {}
+    const uint32_t on_write = refresh_count() - epoch;
+    vi_write(CONTROL, 2);
+    const struct vi_point on = current_sample(epoch);
+    t->off_write = off_write;
+    t->on_write = on_write;
+    t->off = off;
+    t->on = on;
+    const bool short_hold = delay != LONG_OFF_COUNT;
+    const uint32_t first_read = line(on.current);
+    if (first_read && !(short_hold && first_read == RESTART_LINE))
+        t->failed |= RESTART_WRONG_LATCH;
+
+    struct vi_point prev = on;
+    unsigned edges = 0;
+    do {
+        struct vi_point now = current_sample(epoch);
+        const uint32_t old_line = line(prev.current), new_line = line(now.current);
+        if (old_line != new_line && edges < RESTART_EDGES)
+            t->edge[edges++] = (struct vi_transition){prev, now};
+        if (old_line > FIELD / 2 && new_line <= 2) {
+            t->wrap = (struct vi_transition){prev, now};
+            break;
+        }
+        prev = now;
+    } while (prev.hi - on_write < TICKS_FROM_MS(42));
+    /* A short stop can leave the old CURRENT readable at enable. The first
+     * change can show zero or arrive on the first line advance to two. */
+    const uint32_t first = line(t->edge[0].after.current);
+    const uint32_t second = line(t->edge[1].after.current);
+    if (edges != RESTART_EDGES || (first != 2 && !(short_hold && first == 0)) ||
+        second != first + 2)
+        t->failed |= RESTART_NO_EDGES;
+    if (!t->wrap.after.hi || line(t->wrap.before.current) != FIELD - 1 ||
+        line(t->wrap.after.current))
+        t->failed |= RESTART_NO_WRAP;
+}
+
+void accu_vi_restart_witness(struct accu_result *result)
+{
+    if (!vi_restart_trace)
+        vi_restart_trace = malloc(sizeof *vi_restart_trace);
+    struct vi_restart_trace *const t = vi_restart_trace;
+    if (!t) {
+        accu_skip(result, 2);
+        return;
+    }
+    memset(t, 0, sizeof *t);
+    snapshot(t->saved);
+    if (t->saved[CONTROL] & 3u) {
+        accu_exact(result, NOT_PARKED, 0);
+        return;
+    }
+    saved_mode = t->saved;
+    accu_on_cleanup(restore);
+
+    /* Empty windows keep the VI clock running without fetching a framebuffer.
+     * Only CONTROL changes once the matched raster mode is installed. */
+    const uint32_t mode[VI_REGS] = {
+        2, t->saved[ORIGIN], PIXELS_WIDE, 1023, 0, 0x03e52239,
+        FIELD, LINE, (LINE << 16) | LINE, 0, 0, 0x000e0204, 0x100, 0x400,
+    };
+    for (unsigned r = 1; r < VI_REGS; ++r)
+        if (r != CURRENT)
+            vi_write(r, mode[r]);
+    vi_write(CONTROL, mode[CONTROL]);
+    snapshot(t->armed);
+    if (!same_mode(mode, t->armed))
+        t->failed |= BAD_CONFIG;
+    for (unsigned repeat = 0; repeat < RESTART_REPEATS; ++repeat) {
+        for (unsigned arm = 0; arm < RESTART_ARMS; ++arm) {
+            struct vi_restart_trial *const trial = &t->trial[repeat][arm];
+            measure_restart(trial, off_delays[arm]);
+            ++t->trials;
+            t->failed |= trial->failed;
+            if (trial->failed & (RESTART_NO_START | RESTART_NO_WRAP))
+                goto done;
+        }
+    }
+done:
+    restore();
+    snapshot(t->restored);
+    if (!same_mode(t->saved, t->restored))
+        t->failed |= BAD_RESTORE;
+    data_cache_hit_writeback(t, sizeof *t);
+    data_cache_hit_writeback(&vi_restart_trace, sizeof vi_restart_trace);
+    accu_exact(result, t->failed, 0);
+}
+
+__attribute__((cold)) void accu_vi_restart_emit(struct text_chunk *chunk,
+                         void (*emit)(struct text_chunk *, const char *, ...))
+{
+    const struct vi_restart_trace *const t = vi_restart_trace;
+    if (!t || !t->trials)
+        return;
+    emit_regs(chunk, emit, VI_RESTART_WITNESS, 0, t->saved);
+    emit_regs(chunk, emit, VI_RESTART_WITNESS, 1, t->armed);
+    emit_regs(chunk, emit, VI_RESTART_WITNESS, 2, t->restored);
+    for (unsigned i = 0; i < t->trials; ++i) {
+        const unsigned repeat = i / RESTART_ARMS, arm = i % RESTART_ARMS;
+        const struct vi_restart_trial *const s = &t->trial[repeat][arm];
+        emit(chunk, "ACCU64/1 VIRST %u %u %u %u %02x %u %u %u %u %03x %u %u %03x\n",
+             VI_RESTART_WITNESS, repeat, arm, off_delays[arm], s->failed,
+             s->off_write, s->on_write, s->off.lo, s->off.hi, s->off.current,
+             s->on.lo, s->on.hi, s->on.current);
+        const struct vi_transition *const edges[] = {&s->start, &s->edge[0], &s->edge[1], &s->wrap};
+        for (unsigned e = 0; e < sizeof edges / sizeof edges[0]; ++e) {
+            const struct vi_transition *const edge = edges[e];
+            emit(chunk, "ACCU64/1 VIRSTEDGE %u %u %u %u %u %u %03x %u %u %03x\n",
+                 VI_RESTART_WITNESS, repeat, arm, e, edge->before.lo, edge->before.hi,
+                 edge->before.current, edge->after.lo, edge->after.hi, edge->after.current);
+        }
+    }
 }
