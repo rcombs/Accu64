@@ -641,7 +641,10 @@ empty span and a 321-pixel-wide straight-sided control in a
 Each test records the first terminal CURRENT and the first raw
 MI.DP as separate Count brackets. The blocked arms sample the
 cursor, STATUS, counters, marker words, two rows and the leading
-guard at 100 ms and one second. These cases run through the
+guard at 100 ms and one second. The stepped Z-off case checks
+visible first-row work. In the stepped Z-enabled case the first
+row is recorded separately and checked for stability across both
+samples. These cases run through the
 menu or `RUN 1102` through `RUN 1105`. Use a fresh boot for
 each potentially stalling arm. The stall can persist after
 the guest returns to the menu.

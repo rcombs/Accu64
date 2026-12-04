@@ -191,8 +191,11 @@ static bool run_arm(struct run *r, unsigned arm)
     const uint32_t mark = stall ? PREFILL : LAST_MARK;
     if (early->first != FIRST_MARK || s->first != FIRST_MARK || early->last != mark || s->last != mark)
         r->failed |= MARKERS;
+    /* On the steep Z-enabled path the first row is an independent
+     * observation. The N64 can stall before a write becomes visible. */
     if (pre->guard != PREFILL || early->guard != PREFILL || s->guard != PREFILL ||
-        (arm == EMPTY ? !unchanged(s->row[0]) || !unchanged(s->row[1]) : unchanged(s->row[0])) ||
+        (arm == EMPTY && (!unchanged(s->row[0]) || !unchanged(s->row[1]))) ||
+        (arm != EMPTY && arm != STEEP_Z && unchanged(s->row[0])) ||
         (stall && (!unchanged(s->row[1]) || memcmp(early->row, s->row, sizeof s->row))))
         r->failed |= PIXELS;
     *mi_mode = 0x800;
