@@ -1165,14 +1165,16 @@ audio event brackets HALT/BROKE and its ACK is omitted.
 `GFXBREAKTAIL` gives the signed raw later-DP minus graphics-SP
 bracket in Count.
 
-IDs 1102–1105 emit `COPY0D` with ID, arm, hexadecimal failure
-bitmap, list start, prefix END and final END, then decimal
-Count brackets for terminal CURRENT and first raw MI.DP.
+IDs 1102, 1103, 1105, 1110 and 1111 emit `COPY0D` with ID, arm,
+hexadecimal failure bitmap, list start, prefix END and final END,
+then decimal Count brackets for terminal CURRENT and first raw MI.DP.
 A zero upper IRQ bound indicates the assertion was unobserved.
 Arms 0–5 are empty, straight, wide straight, straight with
 Z_COMPARE, steep, and steep with Z_COMPARE. Bitmap bits 0–5
 score the primer, fetch, IRQ, markers, pixels/guard, and STATUS
-independently.
+independently. For IDs 1102, 1103 and 1105, the result word uses
+bits 24 and 25 for failure to initialize or verify the full TMEM
+seed before the arms run.
 
 `COPY0DEDGE` gives ID, arm, checkpoint, decimal Count, then
 hexadecimal CURRENT, STATUS, MI_INTR, DPC CLOCK and PIPEBUSY,
@@ -1181,15 +1183,23 @@ first and trailing markers, and the leading framebuffer guard.
 framebuffer rows at that checkpoint. Checkpoint 0 is the
 before-triangle control, 1 is early, and 2 is the one-second
 holdout.
-ID 1104 also uses bit 6 for the first-row pixel oracle at the two
-post-triangle checkpoints. The oracle scores the low halfword
-of each of the last three first-row words.
 
-IDs 1110–1111 emit `COPYTMEM` with decimal ID, seed,
+IDs 1110–1111 also emit `COPYTMEM` with decimal ID, seed,
 readback mismatch count and guard mismatch count, then
 hexadecimal CURRENT, STATUS and raw MI. Bits 8 and 9 mark
-tag-load setup and readback failure. The standard COPY0D
-checkpoints retain the triangle output separately.
+tag-load setup and readback failure. `COPY0D` bit 6 marks a
+first-row tag mismatch at either post-triangle checkpoint.
+`COPYTMEMDIFF` gives the decimal ID and first mismatching
+readback index, then the observed hexadecimal halfword.
+
+ID 1125 observes the 32-bit FNV-1a hash of the startup readback,
+with each RGBA16 halfword hashed high byte first. `BOOTTMEM` gives
+the decimal ID, hexadecimal terminal CURRENT, STATUS and raw MI,
+then the decimal guard mismatch count. Each `BOOTTMEMDATA` line
+gives the decimal ID and starting halfword index followed by eight
+packed hexadecimal RGBA16 halfwords. Indices use linear tile order.
+An incomplete readback reports `0x100`. A guard or acknowledgment
+failure reports `0x200`.
 
 IDs 1115–1118 use the same `COPYTMEM`, `COPY0D`, `COPY0DEDGE` and
 `COPY0DROWS` records as #1110. `COPYLATCH` gives decimal ID, profile

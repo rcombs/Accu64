@@ -13,19 +13,32 @@ MI.DP is bit `0x20` in `MI_INTR`. The CPU clears it through
 
 ## Manual RDP tests
 
-Both `ALL` and `FAST` report eight manual tests as `SKIPPED` with reason
-`0x00040000`. A stalled RDP can stay blocked after Accu64 returns to its
-menu, affecting later graphics tests and subsequent batches.
+In the default build, `ALL` and `FAST` report 21 manual tests as
+`SKIPPED` with reason `0x00040000`. A stalled RDP can stay blocked after
+Accu64 returns to its menu, affecting later graphics tests and subsequent
+batches.
 
 - **306** deliberately stalls the original N64's RDP with a covered COPY16
   triangle. [Triangle stall](#covered-copy-triangle-and-fullsync-stall)
 - **307–308** are COPY32 rectangle controls that complete on the original N64
   and can leave the RDP blocked on emulators. [Rectangle controls](#standalone-copy32-rectangle-and-fresh-start)
-- **1102–1105** are a set of COPY16 opcode `0D` tests. Run the completing
-  controls in 1102 before the three stalling cases in 1103–1105.
+- **1102, 1103 and 1105** are COPY16 opcode `0D` tests. The controls in
+  1102 complete on the original N64. The arms in 1103 and 1105 stall.
   [Opcode tests](#copy16-opcode-0d-and-edge-step)
-- **1107** recreates the 1104 stall to test queued RSP IMEM DMA across HALT
+- **1107** recreates the steep Z-off stall to test queued RSP IMEM DMA across HALT
   while the RDP is blocked. [RSP DMA test](rsp.md#queued-wrapping-imem-dma-across-halt)
+- **1110–1111** test the steep Z-off stall and verify its first-row output
+  with two TMEM tag patterns. [Tagged tests](#tagged-tmem-holdout-for-the-steep-copy16-triangle)
+- **1113–1114** test clipped and covered RGBA32 COPY triangles.
+  [Coverage tests](#rgba32-copy-triangle-coverage)
+- **1115–1118** vary the setup and operands of the steep COPY16 triangle.
+  [Decoder controls](#copy16-opcode-0d-decoder-controls)
+- **1119–1120** test forward and reversed-S multi-row palette loads.
+  [Palette tests](#multi-row-loadtlut-and-fullsync)
+- **1121–1123** test how LoadBlock affects a subsequent LoadTile.
+  [LoadBlock history](#loadblock-history-before-loadtile)
+- **1124** tests deferred FullSync with an unread FIFO tail.
+  [Deferred FullSync](#deferred-fullsync-with-an-unread-fifo-tail)
 
 Select a row with A or send `RUN <id>` over USB. On the original N64, run
 each stalling case last on a fresh boot and power-cycle before running
@@ -819,10 +832,11 @@ or use `RUN 1124` over USB. [Console qualification](qualification.md#deferred-fu
 
 ### COPY16 opcode 0D and edge step
 
-IDs 1102–1105 use a private RGBA16 image, depth surface and
-texture, plus two RGBA32 markers. The only triangle is opcode
-0D, with constant authored shade and Z coefficients. Each arm
-first submits a FullSync immediately before the triangle.
+IDs 1102, 1103 and 1105 use a private RGBA16 image, depth surface and
+texture, plus two RGBA32 markers. They initialize all of TMEM with
+seed A and verify its readback before the first arm. The only
+triangle is opcode 0D, with constant authored shade and Z coefficients.
+Each arm first submits a FullSync immediately before the triangle.
 CURRENT reaching this first END, the first marker, and raw
 MI.DP verify the setup. After ACK, the guest replays the setup
 with that FullSync replaced by a NOP and extends END through
@@ -839,47 +853,50 @@ empty span and a 321-pixel-wide straight-sided control in a
 Each test records the first terminal CURRENT and the first raw
 MI.DP as separate Count brackets. The blocked arms sample the
 cursor, STATUS, counters, marker words, two rows and the leading
-guard at 100 ms and one second. The stepped Z-off case checks
-visible first-row work. In the stepped Z-enabled case the first
-row is recorded separately and checked for stability across both
-samples. These cases run through the
-menu or `RUN 1102` through `RUN 1105`. Use a fresh boot for
-each potentially stalling arm. The stall can persist after
-the guest returns to the menu.
+guard at 100 ms and one second. In the stepped Z-enabled case
+the first row is recorded separately and checked for stability across
+both samples. Select a case in the menu or use `RUN <id>` over USB.
+Use a fresh boot for each potentially stalling arm. The stall can
+persist after the guest returns to the menu.
 
-
-The steep Z-off arm (#1104) scores the cold-boot-stable RGBA16
-values at x = 3, 5 and 7 at both post-triangle checkpoints.
-The trace retains all eight pixels. Pixels x = 0, 1, 2, 4 and 6
-varied across the hardware runs. The guard, second row and
-trailing marker remain independent checks.
-[Pixel qualification](qualification.md#copy16-first-row-pixels)
+ID 1104 is deprecated and has been replaced by 1110.
 
 ### Tagged TMEM holdout for the steep COPY16 triangle
 
 IDs 1110 and 1111 each fill all 2,048 RGBA16 TMEM halfwords with
 unique tags, using its own pattern. LoadTile writes a 32 × 64
 tile. A healthy COPY rectangle reads back every tag before the
-test uses the original #1104 short LoadBlock and steep Z-off
+test uses a short LoadBlock and the steep Z-off
 triangle. The guard words around the readback must stay at prefill.
 
 Seed 0 uses `0x8005 | (i << 4)`. Seed 1 uses
 `9 | (((621 × (2047 − i)) & 2047) << 4)`. Here `i` is the
 linear source and readback index. The odd-row TMEM packing
-used by the tile applies to both directions. The reported match
-indices identify uploaded tags. The guest also records the entire
-output row, STATUS, interrupt, markers and both timing checkpoints.
+used by the tile applies to both directions. The eight first-row
+pixels must match source indices 1730, 1731, 1728, 1621, 1832,
+1833, 1834 and 1727 at both post-triangle checkpoints. The guest
+also records STATUS, interrupt and markers.
 
 Choose one seed after a cold boot and run it last. The covered
-triangle stalls the RDP. Both seeds keep #1104's unseeded score
-as a separate test. [Qualification](qualification.md#tagged-tmem-copy16-holdout)
+triangle stalls the RDP. [Qualification](qualification.md#tagged-tmem-copy16-holdout)
+
+### Startup TMEM readback
+
+ID 1125 copies the inherited 4 KiB of TMEM to a guarded 32 × 64
+RGBA16 image before the Accu64 boot batch. The command list submits
+no texture upload. The result records an FNV-1a fingerprint, and
+the text report contains all 2,048 halfwords in the same linear
+order as the tagged tests. The menu and `RUN 1125` report the retained
+capture. Power-cycle to obtain another sample.
+[Cold-boot study](qualification.md#startup-tmem-across-x7-cold-boots)
 
 ### COPY16 opcode 0D decoder controls
 
 IDs 1115–1118 use tag seed A and the same steep, Z-off opcode 0D
 triangle as #1110. The opcode contains shade and Z words. Select
 one arm per cold boot and run it last. The target triangle leaves
-the RDP stalled. #1110 and #1111 retain their original seed paths.
+the RDP stalled. IDs 1110 and 1111 both run the tagged readback before
+the triangle.
 
 | ID | Control |
 | ---: | --- |
@@ -914,7 +931,7 @@ MI.DP.
 | --- | --- | --- |
 | Open | Healthy primary drains with FREEZE clear | SP is ACKed before the successor END. The successor paints and raises DP. |
 | Frozen | Healthy primary offered with FREEZE set before fetching | The old cursor stops inside the triangle. Both successor latches stay pending through SP delivery and ACK. Clearing FREEZE releases the list and the successor. |
-| Stalled | Covered steep triangle from #1104 stalls before FREEZE is set | Both successor latches stay pending through SP delivery and ACK. Clearing FREEZE preserves the old cursor and the covered-triangle stall. The successor stays unpainted and MI.DP stays clear. |
+| Stalled | Covered steep Z-off triangle stalls before FREEZE is set | Both successor latches stay pending through SP delivery and ACK. Clearing FREEZE preserves the old cursor and the covered-triangle stall. The successor stays unpainted and MI.DP stays clear. |
 
 The guest preserves the raw START/END/CURRENT/STATUS tuple at each
 edge, the three marker words, the raw interrupt register and the SP

@@ -1152,9 +1152,9 @@ latency independently of those command-bus observations.
 ### Queued wrapping IMEM DMA across HALT
 
 ID 1106 uses a completed RDP range. ID 1107 first acknowledges the
-prefix FullSync of the independent COPY16 Z-off stall from ID 1104
-and leaves that private range blocked. Run 1107 on a fresh boot after
-any other requested tests. The ordinary batch skips 1107.
+FullSync that precedes a steep COPY16 Z-off triangle and leaves the
+triangle's DPC range blocked. Run 1107 on a fresh boot after any other
+requested tests. The ordinary batch skips 1107.
 
 The same scalar driver issues a 256-row IMEM read with 4 KiB rows and
 a 4088-byte source skip, then queues a tagged 2 KiB IMEM-to-RDRAM
