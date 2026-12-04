@@ -1,5 +1,65 @@
 # Console qualification
 
+## Repeated opaque triangles
+
+ROM SHA-256 `7d36745644610889289a0f585760733f06ef9bda8d4f0d9e088269fe0bc4b06b`,
+source `0998969`, ran on two NTSC N64 cold boots with Expansion Pak,
+EverDrive-64 X7 and four neutral controllers. Both 682-row cold
+batches had 249 exact matches, 145 timings in range, 263 observations,
+one expected fault, the known EverDrive #139 difference and 23
+planned skips. #1131 also matched in both targeted reruns. Boot A
+supplied the three verified optical packets. The #24 USB round trip
+measured 129 Count and #524 detected four controllers.
+[Fixture](rdp.md#repeated-opaque-triangles)
+
+All 32 trials across the cold batches and targeted reruns matched
+the original fixture's full-surface and footprint color and depth
+hashes and interior pixel pairs. The command list at `270000` ended
+at `272CB0`. All trials reached END and raised a fresh, independently
+acknowledged MI.DP with SP halted. The absolute Count brackets from
+the CPU END write were as follows.
+
+| Footprint rows | N64 CURRENT reaches END | N64 raw MI.DP | ares v20 CURRENT / DP | Mupen64Plus v27 CURRENT / DP |
+| --- | ---: | ---: | ---: | ---: |
+| 4 | 72,615–72,777 | 74,076–74,247 | 77,723–77,816 / 79,279–79,351 | 2,659–2,675 / 2,874–2,920 |
+| 16 | 191,438–191,641 | 196,720–196,902 | 174,983–175,026 / 179,671–179,702 | 2,659–2,670 / 2,874–2,884 |
+
+The N64 16-minus-4-row raw DP contrast was +122,511 to +122,787
+Count across matched orders. Interleaved-minus-grouped raw DP
+brackets were −118 to +51 Count for four rows and −115 to +102 for
+16. These signed observations retain the sampling spread across
+visits. The result scores the absolute CURRENT and DP brackets for
+both sizes. The four-row bands are 71,500–74,500 and 73,000–75,900
+Count. The 16-row bands are 189,500–194,500 and 194,500–200,000.
+
+Both selected emulators ran the same ROM and matched all image and
+device checks. Their result `0xCC` marks the four timing misses.
+Ares raw DP was +5,032 to +5,275 Count against the console at four
+rows and −17,231 to −17,018 at 16 rows. Mupen's size contrast was
+−46 to +10 Count. The 4 MiB Mupen smoke run also completed all arms
+with the expected images.
+
+Placement was measured separately. The heap-allocated calibration
+initially put both surfaces below 4 MiB and moved Z above that
+boundary on the targeted rerun. Its raw DP moved from about 74,100
+and 196,900 Count to about 63,000 and 171,000. A fixed lower
+base-RDRAM placement was repeatable at 68,573–68,776 and
+178,712–178,876 Count. The scored fixture pins color to `260000`
+and Z to `280000` in upper base RDRAM. These are the measured
+placements for this list.
+
+| Source | Raw SHA-256 |
+| --- | --- |
+| Original standalone N64 packet | `bcb1438cd5430026e39aeda98a3ae1f707dbbd028ee0f3b791123d5de01584ad` |
+| Scored N64 boot A USB | `4b168bd8349045dc90e7e22cfdc4fb5f614fee5915adc8e8bcd289898a03bfcb` |
+| Scored N64 boot B USB | `c1730210fe961a03843a6638c7b607c1e6c8f7e7a6e38009ceae31955517832e` |
+| Pinned ares v20 trace | `40a64818e643fa620dbc51eb43e101f235a74aa8e94dc587e1b7ab48ecb22799` |
+| Pinned Mupen64Plus v27 trace | `743a168e962ac545cf9867c55075e2aa7b26976bcc8a3d8279d6f74efea4733d` |
+
+The exact ROMs, raw and optical captures, pinned component hashes,
+placement diagnostics and the signed comparisons are archived by
+the scored ROM SHA-256.
+
 ## SetTextureImage width during LoadBlock
 
 ROM SHA-256 `a502298f43ad4c86215a3b87ae3b844ba8ffab4a098f205f580fedad786b6e65`,
