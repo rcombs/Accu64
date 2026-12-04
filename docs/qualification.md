@@ -1,5 +1,60 @@
 # Console qualification
 
+## Nonzero-DXT texture-load timing
+
+ROM SHA-256 `57ccf0a69f28c23b854e4611229f7f6933dcdc52dc74307a489b8a6dfdb5b61f`,
+source `b54b05c`, ran on two NTSC N64 cold boots with Expansion Pak,
+EverDrive-64 X7 and four neutral controllers. Both 680-row cold
+batches had 248 exact matches, 144 timings in range, 263 observations,
+one expected fault, the known EverDrive #139 difference and 23
+planned skips. Both targeted #1128 reruns also passed. Boot A supplied
+the three verified optical packets. The #24 USB round trip measured
+129 Count and #524 detected four controllers.
+[Fixture](rdp.md#nonzero-dxt-texture-load-timing)
+
+All 96 arms per matrix completed with the expected framebuffer and
+source data, guards and individual ACKs. The two cold batches and
+their two targeted reruns contribute to these signed
+LoadBlock-minus-LoadSync brackets in CP0 Count.
+
+| DXT | Tail, 16 × 2,048 bytes | CURRENT at END | Raw MI.DP | TMEM increment in load arm |
+| --- | --- | ---: | ---: | ---: |
+| 256 | No draw | +4,465 to +4,711 | +10,405 to +10,612 | 13,352–13,500 |
+| 256 | Dependent COPY | +4,450 to +4,643 | +10,371 to +10,570 | 13,386–13,458 |
+| 512 | No draw | +4,399 to +4,676 | +10,344 to +10,599 | 13,358–13,462 |
+| 512 | Dependent COPY | +4,425 to +4,681 | +10,395 to +10,590 | 13,394–13,464 |
+
+END-acceptance contrasts overlapped zero in all four long-arm
+envelopes. TMEM increments were zero in the LoadSync-only arms.
+Across both DXT settings and tails, 16 repeats at 128 bytes added
++711 to +965 Count to raw DP. The 512-byte holdout added +2,651
+to +2,884. The scored DXT 512 no-draw midpoint was +10,440 and
++10,458 Count on the cold batches, then +10,472 and +10,481 on the
+targeted reruns. Its acceptance band is +9,900 to +11,200 Count.
+The separate #1100 linear control scored +10,520 and +10,521
+on these boots.
+
+Pinned Mupen64Plus v27 and ares v20 produced the expected pixel
+and guard values on the exact scored ROM. Both returned zero TMEM
+counter increments. Their #1128 scores were −13 and −8 Count, and
+their paired brackets overlapped zero at both DXT settings with
+either tail. For the scored DXT 512 geometry, the signed raw DP
+differences from the console envelope were −10,680 to −10,291
+Count on Mupen and −10,737 to −10,217 on ares. Both reported zero
+for the #1100 score.
+
+| Source | Raw SHA-256 |
+| --- | --- |
+| Unscored N64 calibration USB | `ad287c82d1d85ab97e4cb32c5261dd0029b387ed52787c6c93f578d0cf70d128` |
+| Scored N64 boot A USB | `b115f095fb8a71be9b70cb1c5077b9fbadc3e880cfaf5e70ae84abe292d35204` |
+| Scored N64 boot B USB | `60749793f70efb1318c4455eb1bc89c556a5fa7ec09cae5b2b2b38e1c5ec3256` |
+| Pinned Mupen64Plus v27 trace | `9f59e33897b233e6de73da3c0b96cfbea0c42119b4bdbe7e7fb5df763e1c69ed` |
+| Pinned ares v20 trace | `bc0fc717b4801c8f047e350ee93312d01d0addcebe6b7ee6cb3f6712726e4a39` |
+
+The exact ROMs, sampled Count brackets, raw counter snapshots,
+emulator component hashes and signed per-pair comparisons are
+archived by the scored ROM SHA-256.
+
 ## Mapped triangle fetch during FREEZE
 
 ROM SHA-256 `6ae3d49ab04bb946f0864e8fe446bace34e5b564932525d7b6d5c4e653f61088`,
