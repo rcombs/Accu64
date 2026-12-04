@@ -59,18 +59,41 @@ by +1,394 to +2,152 Count. The sealed frontend reached its
 packet deadline, so this capture extends only the host reader's
 frame limit and retains the selected machine objects.
 
-The separate synthetic research cartridge
-`c929a1a2c3455780370d769125d3390fb0579652fea6621ae3204ccc6ee8b809`
-also observed the mixed FIFO transition on two physical boots.
-Its short and long sources overlapped, and it used an uncached
-CPU observer. Here the sources are disjoint and the observer
-executes from cached memory. The parked game capture leaves
-the accepted successor unidentified.
-
 - Boot 1 USB wire SHA-256 `c4ce4a773497745a92426127ae2c5f0af596475762a10d3fd521dadab38b2987`. Text SHA-256 `4ed660fe9b2a08a8b0f1f5d3875fe9cb6b725772cdcae1e5cae0710448aae97e`.
 - Boot 2 USB wire SHA-256 `d62afccf187c78c4ea0eb96a58e1519cc992c9db094fde9f007c47fa0896972d`. Text SHA-256 `ea87def62847b7a507126438dbc898e68302ea49702c43b82d9b48a42609cd6e`.
 - Selected Mupen RAM packet SHA-256 `7fa7334cb2cecc4db26e697e4ff912781b38c9cbcc71f8ab70796b2fd26c46ab`.
 - Selected ares RAM packet SHA-256 `9ef43c5b7d884d2713aff1326c3c90bad2017881411739fd18207d71ccad7ff7`.
+
+
+### Independent mixed FIFO cold boots
+
+The synthetic research ROM
+`c929a1a2c3455780370d769125d3390fb0579652fea6621ae3204ccc6ee8b809`
+passed both same-bank controls on two independent cold boots.
+In the early mixed arm, BUSY/FULL changed from `10` to `11`,
+and both LEN samples still matched their pre-offer values.
+Raw MI.SP appeared at PC `230` with STATUS `4F`, before
+the DMEM successor became active with STATUS `47`. In the
+after-drain arm, BUSY/FULL changed from `00` to `10`, and
+the successor was active when MI.SP appeared. Both arms ended
+at MEM `0378`, DRAM `3502A0`, and RD_LEN/WR_LEN `43000FF8`.
+All 194 DMEM words and both guards matched. ACK cleared MI.SP.
+
+| Research boot | Early MI.SP, Count | Early successor active, Count | Early drain, Count | After-drain arm drain, Count | Early minus after-drain, Count |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 01 | 608 | 248,146 | 250,764 | 247,527 | +3,237 |
+| 02 | 626 | 249,069 | 250,971 | 248,445 | +2,526 |
+
+These are release-relative sample times for the research ROM.
+It uses overlapping RDRAM sources and an uncached CPU observer.
+#1108 uses disjoint sources and cached observer code, and scores
+the active descriptor behind each LEN alias. The progression
+within that descriptor can change the raw LEN words between
+samples. The parked game capture leaves the accepted successor
+unidentified.
+
+- `mixed-bank-queue-n64-01.json` raw packet SHA-256 `2e44ad6555541fbf367b8d60bd76763bb27d7bf975293204ba9fb9a898825b89`.
+- `mixed-bank-queue-n64-02.json` raw packet SHA-256 `13a9561564e0925eadf11c7516c34e94f351bc396e6df86b63eceb92c5eb4bf9`.
 
 ## Queued wrapping IMEM DMA across HALT
 
