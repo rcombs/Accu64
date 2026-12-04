@@ -156,6 +156,7 @@ The source of that interval difference remains open.
 | [412–417](ai.md#dacrate-and-sample-clock) | Measure AI sample cadence with long and replenished descriptors and controlled DACRATE. |
 | [1024](si.md#sp-dma-progress-and-normal-completion-with-an-ai-fifo) | Launch a synthetic RSP producer and DMA with graphics drained, compare idle and active AI, and verify the separate Joybus command and normal SP completion. SI issue is fixed at +1,024 Count. |
 | [1026](si.md#audio-fifo-prior-graphics-and-si-ordering) | Match the FIFO and PIF command across drained and outstanding graphics controls. Bracket SI issue, raw MI.SI and software service independently, with SP halted. |
+| [1032](rsp.md#prior-rdp-completion-at-sp-release) | Acknowledged versus aged outstanding legal draw at matched SP release, raw DP and BREAK brackets plus separate ACKs |
 | [298–299](rsp.md#cpu-timing-with-a-resident-rsp-or-sp-dma) | Time matched hot compute and cached load/store work with SP idle, executing a resident loop or transferring data. |
 
 A combined case that brackets AI drain and task submission with

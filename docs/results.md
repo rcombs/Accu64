@@ -798,6 +798,26 @@ read and a single serial MMIO snapshot.
 The test reuses #1028's failure bits for setup, completion,
 cursors, payload, and absolute and paired quiet timing.
 
+ID 1032 emits `PRIORDP`, `PRIORDPSTATE` and `PRIORDPIRQ`.
+The first fields give decimal ID, repeat and arm (0 drained,
+1 outstanding). All Count brackets use the same per-arm epoch.
+
+- `PRIORDP` continues with the hexadecimal failure bitmap and
+  END, decimal VI line and AI_LEN, END-write and SP-release
+  brackets, then hexadecimal terminal PC, RSP checksum and
+  the framebuffer word.
+- `PRIORDPSTATE` gives the decimal stage (0 before release,
+  1 after), the sample bracket and hexadecimal CURRENT,
+  DPC_STATUS, SP_STATUS and raw MI.
+- `PRIORDPIRQ` gives the decimal event (0 DP, 1 SP), raw edge
+  and CPU ACK brackets, and hexadecimal MI at the edge and
+  after ACK, CURRENT, DPC_STATUS and SP_STATUS. The final two
+  decimal fields give signed edge bounds relative to SP release.
+
+Failure bits 0–6 cover setup, launch state, ordering, ACK,
+DP state, SP state, and paint or RSP checksum. The aggregate
+result gives one byte per arm.
+
 ID 1029 emits `SPPHASE`, `SPPHASEPOLL`, `SPPHASESTATE` and
 `SPPHASEDELTA`. The first four decimal fields are ID, traversal pass,
 release-offset index and program (0 adjacent, 1 independent).

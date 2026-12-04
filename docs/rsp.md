@@ -268,6 +268,35 @@ order and retains the guest's CP0 Count brackets. The schedule
 contains software-controlled releases and represents a standalone
 device fixture.
 
+### Prior RDP completion at SP release
+
+ID 1032 reuses the legal 128 × 48 RGBA16 fill and FullSync from
+#1020, with a private framebuffer and a separate scalar RSP
+program. The RSP executes 8,192 decrement/branch iterations,
+writes a checksum and executes BREAK with interrupt-on-break
+enabled and SIG2 clear. The program issues no DMA, SI or DPC
+commands.
+
+Both arms release the same program near VI half-line 192 with
+the horizontal scanout window empty and AI_LEN zero. The drained
+arm submits the fill at half-line 188 and acknowledges its DP
+before release. The outstanding arm submits at half-line 192.
+A cached 768-Count dwell ages the draw before the SP release
+in each arm. The CPU brackets the END and SP release writes,
+and snapshots DPC CURRENT and STATUS, SP_STATUS and raw MI
+on both sides of SP release.
+
+The outstanding arm requires an accepted list with CMD_BUSY
+and raw MI.DP clear before release. The CPU then observes and
+acknowledges old DP while the RSP is running, followed by the
+separate SP BREAK assertion and ACK. The drained control observes
+its old DP and ACK before launch. Both verify the paint, RSP
+checksum and terminal PC. Raw IRQ brackets and CPU ACK brackets
+are separate. The score uses the measured ordering and device
+state. Release-relative timing stays in the trace.
+[Console qualification](qualification.md#prior-rdp-completion-at-sp-release)
+[Raw result format](results.md#text)
+
 ### Serial DMA before a wrapping DMEM read
 
 ID 391 uses the first descriptor from ID 390. Its RSP prologue
