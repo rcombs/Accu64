@@ -1,5 +1,58 @@
 # Console qualification
 
+## Queued START and END behind a wrapped range
+
+ID 309 was built from revision `4dfd1c9` with the pinned SDK.
+ROM SHA-256
+`a5c9831bcdf3b54cd8e2e6d47c674fbaaaa20d0326f19746b1e560e8e433c24c`.
+The NTSC N64 with Expansion Pak and EverDrive-64 X7 cold-booted
+twice from volatile USB with four neutral controllers. Both
+603-row batches recorded 225 exact matches, 142 in-range timings,
+231 observations and one expected breakpoint. IDs 306–308 were
+intentionally skipped. ID 139 retained the EverDrive boot result.
+Both startup batches and the targeted `RUN 309` and `RUN 305`
+round trips matched. The three corrected optical packets matched USB on each boot.
+[Standalone schedule](rdp.md#queued-start-and-end-behind-a-wrapped-range)
+
+The prior DP and SP BREAK each asserted and cleared independently
+before the wrapped list ran. SP reached PC `770` with STATUS
+`043` and kept that status across ACK. Frozen CURRENT was
+`0000F0` before and after the high START and END offers.
+START_VALID set first, followed by END_VALID in the two-write arms.
+The table combines both launches of each arm on each boot.
+The FullSync rows held the shown tuple through raw MI.DP, ACK
+and the terminal sample. The NOP row entered the queued range
+and painted its marker with raw MI.DP clear. Each arm verified
+the final marker, guard and a separate cleanup FullSync, then
+restored the low page.
+
+| Arm | Terminal START/END/CURRENT/STATUS | START to END, Count | Unfreeze to raw DP, Count | Mupen minus N64, Count |
+| --- | --- | ---: | ---: | ---: |
+| FullSync, START+END | `000380/0003C0/000140/740` | 139–148 | 119–190 | -190 to -24 |
+| NOP, START+END | `000380/0003C0/0003C0/0A8` | 95–104 | None | — |
+| FullSync, START only | `000380/000340/000140/540` | — | 143–170 | -170 to -95 |
+
+Selected Mupen v23 returned `DIFFERENT 0x040404` on the exact ROM.
+Its frozen CURRENT stayed at `FFFFF8` during the high offers in
+all three arms. After unfreeze the raw/ACK/terminal tuples, SP
+BREAK and marker checks matched. The raw DP brackets were 0–95
+Count with both writes and 0–48 with START only. The signed
+bounds above subtract the full measured console bracket from the
+emulator bracket. The raw captures retain all MI bits. The guest
+scores MI.SP and MI.DP independently of MI.VI.
+
+The cursor-r29-r2 six-VI witness motivated the paired queue
+offers. The standalone guest uses its own command words and
+bounded low-RAM ranges. The game receipt
+`upper-q3903-y79-cursor-r29-r2-six-vi-n64-02.json` has SHA-256
+`43f7e6901285b2bfd3f5081877e06843886fe2f9fad0f10f78158b984d998160`.
+
+First USB wire SHA-256 `2e7c748f0a17ea3483e2cc08bdf427602490ee67cf210db9e4ff7b143ec25055`.
+First USB text SHA-256 `2285897fb4af23be4310daa04a4ca0b9e408cf234aa3edceae1501d437f56bbe`.
+Holdout USB wire SHA-256 `3fc5ad5478532643f2538dda776fda55e5b1e8f52749129941dd66673338204a`.
+Holdout USB text SHA-256 `8bd4e18869461703575de7d1053340c705cd5b3b2a795cb5326ed5e56e3937e0`.
+Mupen RAM packet SHA-256 `2f9fb3ae7821ed269d78ae8bdd6fc92019704006f7d886f7eebd8bdb70f58b54`.
+
 ## Healthy COPY32 rectangle and fresh START
 
 IDs 307 and 308 were built from revision `d1a7589` with the
