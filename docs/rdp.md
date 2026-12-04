@@ -127,7 +127,8 @@ pipeline may still be blocked.
 Select #1113 for the covered one-cycle control followed by the clipped
 COPY arm. Select #1114 to run the covered COPY arm independently. Both
 COPY arms use the same private RGBA32 framebuffer, texture, steep opcode
-0F triangle, bare COPY modes and FullSync tail. Changing only the scissor's
+0F triangle, bare COPY modes and FullSync tail. The texture setup uses an
+RGBA16 LoadBlock with TLUT disabled. Changing only the scissor's
 top from 0 to 2 pixels clips both triangle rows. The one-cycle control
 keeps the same scissor and geometry as the covered COPY arm and changes
 only the cycle type. Its coverage mask can leave those pixels untouched. The healthy

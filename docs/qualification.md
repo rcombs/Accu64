@@ -16,7 +16,7 @@ The two COPY submissions differ only in the scissor top. At 2 pixels
 both triangle rows are clipped. At 0 pixels the same steep opcode 0F
 triangle writes into the RGBA32 target. A separate covered-scissor
 control changes just the cycle type. All three arms use the same
-texture data and have zero low SetOtherModes bits. The prefix FullSync
+RGBA16 LoadBlock with TLUT disabled and zero low SetOtherModes bits. The prefix FullSync
 raised raw MI.DP and its ACK cleared it before each timed range.
 
 | Arm | CURRENT reaches END, Count | First fresh MI.DP, Count | Final STATUS | Following marker | Changed words by row |
