@@ -821,3 +821,27 @@ Resolve `accu_export` using the matching ELF. Its four big-endian words are
 readiness magic `0x41433634`, version 1, generation and page count. Check the
 generation and ready word before and after reading if the guest continues
 running. The pages start 16 bytes into the object and use a 200-byte stride.
+
+ID 1100 uses the common key ID, pass, bytes, repetitions, tail,
+and operation for `RDPLOAD`, `RDPLOADSTATE`, and
+`RDPLOADCOUNTERS`. Passes 0 and 1 are timed and pass 2 is a
+changed-source publication control. Tail 0 is no draw and
+tail 1 is COPY. Operations 0–2 are NOP/NOP, LoadSync/NOP,
+and LoadSync/LoadBlock.
+
+`RDPLOAD` follows the key with a hexadecimal failure bitmap
+and validity mask and three decimal Count brackets (accepted
+END, terminal CURRENT, and raw MI.DP). `RDPLOADSTATE` gives
+hexadecimal base, submitted END, START, observed END, CURRENT,
+STATUS, MI_INTR, MI_INTR after ACK, SP_STATUS and VI H_VIDEO.
+The next two fields are decimal VI positions before submission
+and at completion. Four hexadecimal pixel fields give the
+first and last COPY pixels and their two neighbors.
+`RDPLOADCOUNTERS` gives hexadecimal DPC CLOCK, BUFBUSY,
+PIPEBUSY and TMEM, before END and again after the raw IRQ.
+
+`RDPLOADDELTA` uses the same key up to the tail and substitutes
+a contrast selector for operation. Selectors 0 and 1 are
+LoadSync minus NOP and LoadBlock minus LoadSync. Selectors 2–4
+are COPY minus no draw for the three operations respectively.
+Each contrast is a signed lower and upper Count bound.

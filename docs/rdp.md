@@ -583,3 +583,38 @@ The graphics-yield fixture retains its own SP checks and timing.
 The matched-coverage strips must take 32–512 Count longer than
 two full rectangles. Failure bits mark the five arms in order.
 [Raw report format](results.md#text)
+
+### Texture-load completion
+
+ID 1100 measures a drained RDP with scanout blanked at H_VIDEO,
+SP halted and no nonempty AI transfer. The command buffer, texture source
+and color target stay at the same addresses throughout the matrix.
+The RGBA16 source starts at a 2 KiB RDRAM page boundary. Every
+LoadBlock starts at S=T=0 and writes from TMEM address zero. DXT
+zero keeps this a linear transfer.
+
+Each trial first primes TMEM with the full texture outside the
+measurement. The measured list uses real SetTextureImage and
+SetTile, then 1 or 16 pairs of NOP/NOP, LoadSync/NOP, or
+LoadSync/LoadBlock. The 128- and 2,048-byte loads bracket the
+512-byte holdout. At each repetition count all lists have the same
+number of qwords. A final LoadSync and PipeSync precede either
+two NOPs or a fixed eight-pixel RGBA16 COPY rectangle, followed by
+the same FullSync. The timing matrix uses unchanged texture data.
+Two separate publication controls change the backing texture in
+place after priming. COPY with NOPs must see the primed texels,
+and COPY after LoadBlock must see the new ones. The test checks
+the full small color target and the texture source and guards.
+
+The observer brackets END acceptance, CURRENT reaching END,
+and the first raw MI.DP from the Count tick before the END
+write. It keeps the three observations separate since CURRENT
+can reach END while work remains in the pipe. It also records
+the DPC counters, terminal state, raw MI before and after ACK,
+and VI position. The signed IRQ contrasts are LoadSync minus
+NOP, LoadBlock minus LoadSync, and COPY minus no draw at matched
+geometry. The outer bounds subtract opposite ends of the two
+sample brackets, so a difference that overlaps zero is unresolved
+at this polling cadence. The result row scores the mean midpoint
+of LoadBlock minus LoadSync at 2,048 bytes and 16 repetitions
+without drawing. The other timings remain individual observations.
