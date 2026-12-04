@@ -1,5 +1,82 @@
 # Console qualification
 
+## SIG2-clear BREAK with a graphics completion pending
+
+ID 1101 was built from revision `0621169` with the pinned SDK.
+ROM SHA-256
+`9d3ecfd778db15535a0ab44fbb4903f01a5169f6aad548c1a3a5f0fcc2785c8b`.
+The NTSC N64 with Expansion Pak and EverDrive-64 X7 cold-booted
+twice from volatile USB with four neutral controllers. Each
+605-row batch recorded 226 exact matches, 143 timings in range,
+231 observations and one expected breakpoint. IDs 306–308 were
+intentionally skipped. ID 139 retained the EverDrive boot
+difference. Both startup batches and targeted runs of
+`1101`, `297`, and `389` matched. All six corrected optical packets matched the USB reports.
+[Standalone schedule](rsp.md#sig2-clear-break-with-a-graphics-completion-pending)
+
+At the first audio release the prior FullSync was frozen with
+DPC STATUS `0E2` and raw MI.DP clear. The CPU unfroze it and
+cleared its raw DP before the first SP. The first audio and
+graphics notifications each reported SP_STATUS `243` and were
+acknowledged independently. The final audio BREAK reported
+`043` with raw MI.SP when INTR_BREAK was enabled. ACK cleared
+MI.SP while preserving HALT and BROKE. With INTR_BREAK disabled,
+it reached the same post-BREAK PC with STATUS `003` and MI.SP
+stayed clear.
+
+Across eight samples per arm, CURRENT already equaled the
+graphics END at final audio release and at BREAK. Both
+outstanding arms recorded DPC STATUS `060` or `068` before
+release and `068` at BREAK, with command work pending and
+DMA_BUSY clear. The drained arm recorded `080`
+after acknowledging the later DP. Each list reached its own
+terminal cursor and the later fill markers matched. The
+command-bus snapshots and the raw retirement times are
+separate observations. Both targeted reruns recorded a longer
+outstanding-arm retirement sample (368,184–368,334 and
+391,522–391,689 Count). The range includes both. The guest
+checks order and device state and reports the Count brackets.
+The old DP lower bound includes the audio release write bracket.
+The CPU unfreezes the command pipe only after release.
+
+| Arm | First audio release to old DP, Count | Final audio release to BREAK witness, Count | Graphics SP to later DP, Count | BREAK witness to later DP, Count |
+| --- | ---: | ---: | ---: | ---: |
+| Outstanding | -4 to +246 | 3,056–3,130 | +266,911 to +391,689 | +263,221 to +387,830 |
+| Drained | +36 to +66 | 3,058–3,096 | +266,781 to +275,711 | -3,409 to -3,294 |
+| Outstanding, IRQ disabled | -4 to +81 | 3,027–3,125 | +266,809 to +278,664 | +263,400 to +275,164 |
+
+Selected Mupen v23 returned `DIFFERENT 0x1A121A` on the same
+ROM. It captured both old MI.DP and first audio MI.SP in one
+sample, then both later MI.DP and graphics MI.SP in one sample.
+In each case DP ACK preserved the pending SP bit. At the final
+audio launch, DPC was already idle in every arm. The enabled
+and disabled BREAK witnesses still matched their expected PC,
+status and SP IRQ state. Its outstanding-arm sampled later
+DP-minus-graphics-SP bracket was -139 to +139 Count.
+The conservative native-minus-N64 interval is -391,828 to -266,772 Count.
+
+The six-VI game diagnostic used the same cartridge and q3906
+endpoint on hardware and selected Mupen v23. Hardware handled an
+old DP, normal audio SP and normal graphics SP before the
+SIG2-clear BREAK with the later graphics job still awaiting DP.
+The captured later audio-list storage had been reused at freeze.
+The standalone guest schedules its own list and probes device
+state and raw IRQ order. The game timestamps describe kernel
+service and remain provenance.
+
+Game diagnostic ROM SHA-256
+`7c7521c3feb32afb22f064eebc0896159bf3b1cc0777aae9cbdfe5acb8b55e96`.
+`upper-q3903-y79-cursor-bias-addi-six-vi-n64-01.json` SHA-256
+`0ae70e964b1ad44be1c161b1cd48c1ff00764e63941b5fd01f3a0e022637f10c`.
+`upper-q3903-y79-cursor-bias-addi-six-vi-mupen-01.json` SHA-256
+`eea92a1075a2d16c906039d7ca04d80827a9948600cb47fc6d9884cd505876b2`.
+
+First USB wire SHA-256 `f7dfbe1f55b1f3e2fccd901a3da03dac3083814001e9aa65a0f30720f8ea1edb`.
+First USB text SHA-256 `6dfaf21fb99a2b472d1eee708cb072c38860ace9f214ffbbab0276e74e4451c3`.
+Holdout USB wire SHA-256 `7734450f09e6c0b02a310d5b877b9a41e10199cde48abbb7e15855ea0048de16`.
+Holdout USB text SHA-256 `174c296a3874ba554f8c111507345b56d21daff46ec67ca35adcbc3c75a67522`.
+Mupen RAM packet SHA-256 `32214aa3a224b116319987fb3ad2aa1b442bfc8cb22e4446f77ce2c7bda740e2`.
+
 ## RDP texture-load completion
 
 ID 1100 was built from revision `199e98d` with the pinned SDK.
