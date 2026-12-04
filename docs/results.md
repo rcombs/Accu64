@@ -1198,6 +1198,16 @@ LoadSync minus NOP and LoadBlock minus LoadSync. Selectors 2–4
 are COPY minus no draw for the three operations respectively.
 Each contrast is a signed lower and upper Count bound.
 
+ID 1128 shares `RDPLOAD`, `RDPLOADSTATE` and `RDPLOADCOUNTERS`.
+In its key the pass field is `2 * pass + index`, where index
+0 is DXT 256 and 1 is DXT 512. Only operations 1 and 2 run.
+The four pixel fields in `RDPLOADSTATE` describe the odd row.
+`RDPDXTPIXEL` adds the first and last even-row pixels under
+the same key. `RDPDXTDELTA` uses the key through the tail,
+then edge index 0 for END acceptance, 1 for CURRENT reaching
+END and 2 for raw MI.DP. Each edge has a signed lower and
+upper Count bound for LoadBlock minus LoadSync.
+
 For ID 1101, `GFXBREAK` gives ID, repetition, arm (outstanding,
 drained, outstanding with INTR_BREAK disabled), failure bitmap,
 list base and END, VI position, then END-acceptance and terminal

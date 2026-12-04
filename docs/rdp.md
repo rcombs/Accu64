@@ -743,6 +743,32 @@ at this polling cadence. The result row scores the mean midpoint
 of LoadBlock minus LoadSync at 2,048 bytes and 16 repetitions
 without drawing. The other timings remain individual observations.
 
+### Nonzero-DXT texture-load timing
+
+ID 1128 keeps the source aligned to the same 2 KiB RDRAM page
+across all arms. DXT 256 steps the texture row after eight qwords
+(32 RGBA16 texels). DXT 512 steps it after four qwords (16 texels).
+Each trial loads an old seed into TMEM before timing and prepares
+a new seed in the same RDRAM source. The measured arms use
+LoadSync/NOP or LoadSync/LoadBlock. Each pair has the same list
+length, and the 128-, 512- and 2,048-byte sizes each run once or
+16 times, in two orders.
+
+In the dependent-draw arm, two COPY rectangles sample eight
+pixels each, one from the even row and one from the odd row.
+LoadSync/NOP must preserve the old seed. The measured LoadBlock
+must make the new seed visible on both rows. Equal-width NOPs
+occupy the same slots in the no-draw arm. The test checks the
+entire guarded target, source values and source guards.
+
+The report keeps the END-acceptance bracket, terminal CURRENT
+and first raw MI.DP separate. DPC counters include TMEM before
+END and after the raw IRQ. Each matched pair reports signed
+LoadBlock-minus-LoadSync brackets for all three edges. The
+result row scores the 16 × 2,048-byte no-draw contrast at DXT
+512. ID 1100 remains the DXT=0 linear control.
+[Console qualification](qualification.md#nonzero-dxt-texture-load-timing)
+
 ### Multi-row LoadTLUT and FullSync
 
 IDs 1119 and 1120 use a private RGBA16 texture image, source width 1,
