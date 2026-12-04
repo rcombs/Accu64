@@ -183,6 +183,32 @@ Count wrap, stalled refresh, pause overruns and exception cleanup. PAL
 needs a fresh capture of the refresh-disabled implementation; the earlier
 PAL cache measurements used a different refresh contract.
 
+## DPC FLUSH after a COPY16 stall
+
+A diagnostic ROM based on `16aa1c3` ran on the NTSC N64 with the
+EverDrive-64 X7 and four neutral controllers. In one cold boot it ran
+the completing controls in 1102, then reproduced the stepped Z-off
+COPY16 stall in 1104. After each case, the guest set `DPC_FLUSH` with
+a `DPC_STATUS` write of `0x20`, held it for 1 ms, then cleared it with
+`0x10`. It acknowledged any pending DP interrupt and submitted a fresh
+START/END range containing a tagged fill and FullSync.
+
+| Case | DPC status before, during and after FLUSH | Fresh list cursor | Fill marker | Raw MI.DP |
+| --- | --- | --- | --- | --- |
+| 1102 control | `0x080 → 0x084 → 0x080` | Reached END | `0x6D27F5B3` | Asserted |
+| 1104 stall | `0x0E0 → 0x0E4 → 0x0E0` | Reached END | Stayed at `0x18631863` | Clear through the 100 ms timeout |
+
+The stalled pipeline remained busy through the timeout. The fresh list's
+cursor demonstrated fetch progress while the fill and FullSync witnesses
+showed that rendering had not recovered. The trial covered one FLUSH
+pulse on this stall. Power cycling remains the verified recovery.
+
+ROM SHA-256 `d3bf1e0e2f04a63e41d78da20f22498fe914de01ec5bc2175c1189bbc92942e3`.
+USB transcript SHA-256 `0b20a7bb697560afcd9eb244d137c05ef16224197071d4eac1827dca62406ddd`.
+Use the 1102 trace from report generation 2 and the 1104 trace from
+generation 3. The diagnostic also emitted the generation 3 trace under
+1102 when it reprinted that earlier result.
+
 ## Frozen and blocked COPY16 ranges
 
 ID 1109 used the source in `102ffa8`, the pinned SDK, and

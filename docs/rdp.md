@@ -29,8 +29,11 @@ menu, affecting later graphics tests and subsequent batches.
 
 Select a row with A or send `RUN <id>` over USB. On the original N64, run
 each stalling case last on a fresh boot and power-cycle before running
-more graphics tests. Clearing `FREEZE` failed to recover the 1104 stall.
-[FREEZE trial](qualification.md#frozen-and-blocked-copy16-ranges)
+more graphics tests. Clearing `FREEZE` and pulsing `DPC_FLUSH` each
+failed to recover the 1104 stall in hardware trials. Reset-button
+recovery remains untested.
+[FREEZE trial](qualification.md#frozen-and-blocked-copy16-ranges) ·
+[FLUSH trial](qualification.md#dpc-flush-after-a-copy16-stall)
 
 ## START, END and FullSync
 
