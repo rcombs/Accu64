@@ -784,6 +784,30 @@ CURRENT-at-END to raw DP and the mode-control contrasts are
 reported separately.
 [Console qualification](qualification.md#rdram-placement-isolation)
 
+### RDRAM device placement holdouts
+
+ID 1134 uses the same grouped opaque triangles and 4- and
+16-row footprints. It repeats the #1133 all-lower and all-upper
+controls and adds two layouts.
+
+- Move color and depth together to `260000` and `280000`,
+  keeping the list and texture at `0E6800` and `0EA800`.
+- Add `200000` to every lower address. The list, texture,
+  color and depth then start at `2E6800`, `2EA800`,
+  `2D6800` and `2F6800`. This keeps the offsets within
+  one logical 2 MiB device fixed.
+
+Each layout runs with the four image-read and Z settings in
+both directions through the matrix. Scanout is off, SP is
+halted and AI is idle. The translated layout temporarily
+borrows the inactive paced RDP buffers and restores them on
+exit. The result scores completion, acknowledgement, render
+witnesses and outside guards. Timing records retain absolute
+CURRENT and raw DP brackets and signed differences from the
+same-mode all-lower arm, including the time from CURRENT
+reaching END to raw DP.
+[Console qualification](qualification.md#rdp-device-placement-holdouts)
+
 ### Texture-load completion
 
 ID 1100 measures a drained RDP with scanout blanked at H_VIDEO,

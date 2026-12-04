@@ -1266,6 +1266,13 @@ ID 1132 meanings. Bits 8–27 cover the default-mode comparisons
 in height, placement (list, texture, color, depth, all-upper),
 and CURRENT/DP order.
 
+ID 1134 reuses the ID 1133 records. The moved-region selector
+is 0 for all-lower, 12 for color and depth moved together, 15
+for all-upper and 16 for the all-lower addresses plus
+`0x200000`. The same-height and same-mode all-lower arm is the
+baseline for each delta. Only completion, render and guard
+flags contribute to the result bitmap.
+
 For ID 1101, `GFXBREAK` gives ID, repetition, arm (outstanding,
 drained, outstanding with INTR_BREAK disabled), failure bitmap,
 list base and END, VI position, then END-acceptance and terminal
