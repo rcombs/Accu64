@@ -45,6 +45,7 @@ until it has been run under those conditions.
 | 392 | [DMEM FC0 and RSP completion timing](rsp.md#scheduler-timing-with-scratch-data-at-dmem-fc0) | Identical RSP instructions and DMA with a changed scratch word after launch, raw MI.SP and signed paired timing |
 | 1027 | [Ordinary DMA prefix to BREAK](rsp.md#ordinary-dma-prefix-to-break) | Matched no-DMA, serial read, serial write and mixed BUSY/FULL arms with cached CP0 Cause timing, drain, terminal cursors and full payload guards |
 | 1028 | [Single-row DMA page splits](rsp.md#single-row-dma-page-splits) | One and 32 serial reads, no-DMA and matching address-alignment controls, two page pairs, signed Count, terminal cursors and payload guards |
+| 1031 | [Single-row DMA page seam](rsp.md#single-row-dma-page-seam) | Identical 320-byte parcel-size controls, signed quiet BREAK and one-shot joint active cursor samples |
 | 1029 | [DMA-idle branch release phase](rsp.md#dma-idle-branch-release-phase) | Eight release offsets with paired cached Cause and three SP_STATUS schedules, raw Count brackets, work and ACK |
 | 1030 | [DMA-idle BREAK and branch loop length](rsp.md#dma-idle-break-and-branch-loop-length) | Immediate BREAK and two loop lengths at eight release offsets, cached Cause edges and signed length contrasts |
 | 393 | [Queued successor during a maximal IMEM read](rsp.md#queued-write-during-a-maximal-imem-read) | Active BUSY/FULL and row/cursor brackets, queued write promotion and data, and raw MI.SP before and after a separately requested BREAK |

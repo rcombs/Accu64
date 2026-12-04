@@ -773,6 +773,31 @@ the within-page alignment comparison. The separately reported idle
 control leaves the raw source and local cursor readable after its
 NOP in the length-write slot.
 
+ID 1031 emits `SPSEAM`, `SPSEAMCURSOR`, `SPSEAMEND` and
+`SPSEAMDELTA`. The first fields give the ID, traversal pass, page
+pair, observer index and geometry arm (0 NOP, 1 in-page, 2 split).
+Observer zero is the quiet 32-read run. The others each use one
+read and a single serial MMIO snapshot.
+
+- `SPSEAM` continues with iteration count, requested sample
+  offset, hexadecimal source, VI line, BREAK Count bounds and
+  hexadecimal failure bitmap.
+- `SPSEAMCURSOR` gives the Count before and after the first DRAM
+  read, the Count after STATUS and the Count after the second
+  DRAM read. Hexadecimal fields give first DRAM_ADDR, MEM_ADDR,
+  RD_LEN, WR_LEN, STATUS and last DRAM_ADDR. STATUS is read
+  immediately after the first DRAM word.
+- `SPSEAMEND` gives raw MI before and after ACK, SP_STATUS, PC,
+  MEM_ADDR, DRAM_ADDR and both residuals in hexadecimal, then
+  the decimal iteration and BUSY poll counts and the hexadecimal
+  DMEM and RDRAM hashes.
+- `SPSEAMDELTA` omits the observer index and gives the signed
+  quiet Count bracket minus the preceding geometry's bracket.
+  The two contrasts are in-page minus NOP and split minus in-page.
+
+The test reuses #1028's failure bits for setup, completion,
+cursors, payload, and absolute and paired quiet timing.
+
 ID 1029 emits `SPPHASE`, `SPPHASEPOLL`, `SPPHASESTATE` and
 `SPPHASEDELTA`. The first four decimal fields are ID, traversal pass,
 release-offset index and program (0 adjacent, 1 independent).

@@ -395,6 +395,33 @@ addresses. The fixture keeps other bus traffic idle.
 [Raw result format](results.md#text)
 [Qualification](qualification.md#ordinary-rsp-dma-prefix)
 
+### Single-row DMA page seam
+
+ID 1031 uses #1028's RSP loop without changing its instruction
+sequence or DMEM destination. The three arms use NOP in the
+RD_LEN slot, a 320-byte in-page read, and a 320-byte read whose
+last 64 bytes cross a 2 KiB boundary. Both reads can use the same
+128 + 128 + 64 byte parcels. The addresses have the same
+sub-line alignment, with two private page pairs and reverse order
+on the second pass.
+
+A cached Cause.IP2 observer records the 32-iteration BREAK
+interval without any active SP MMIO reads. Separate one-iteration
+launches make a single SP snapshot at each of five offsets.
+They read DRAM_ADDR, STATUS, MEM_ADDR, both LENs and DRAM_ADDR
+again. The initial DRAM read, STATUS and end of snapshot are
+bracketed in CPU Count. The two DRAM reads can straddle cursor
+publication. The MEM_ADDR value has its own place in that ordered
+sequence. A later cached Cause poll completes the interrupt bracket.
+
+The quiet completion arms score the positive split cost against
+the same in-page workload. The snapshots score intermediate
+progress and cursor consistency across the serial reads. The
+raw observations retain the sampled status and residuals, even
+when the sample spans completion. All arms check the payload,
+guards, BREAK and ACK. [Console qualification](qualification.md#single-row-rsp-dma-page-seam)
+[Raw result format](results.md#text)
+
 ### Scheduler timing with scratch data at DMEM FC0
 
 ID 392 starts both arms at the same VI line with DMEM FC0 set to 2.
