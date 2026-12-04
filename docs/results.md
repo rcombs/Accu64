@@ -1237,6 +1237,20 @@ The result bitmap uses bits 0–3 for completion and ACK,
 surface data, CURRENT timing and DP timing for four rows.
 Bits 4–7 cover the same checks for 16 rows.
 
+ID 1132 shares the `RDPTRI`, `RDPTRISTATE` and
+`RDPTRIHASH` records. Its selector is a decimal mask of cleared
+mode bits. `RDPMODEGUARD` gives decimal ID and trial, then the
+hexadecimal SetOtherModes low word and the outside color and
+depth words above and below the footprints.
+
+`RDPMODEDELTA` gives decimal ID, visit, height and contrast
+selector, then the signed CURRENT and raw DP bounds. Selectors
+0 and 1 enable image reads with and without Z. Selectors 2 and 3
+enable Z with and without image reads. Result bits 0, 1 and 4
+identify completion, surface and guard failures, respectively.
+Bits 8–15 are the timing failures in height, Z on/off, and
+CURRENT/DP order.
+
 For ID 1101, `GFXBREAK` gives ID, repetition, arm (outstanding,
 drained, outstanding with INTR_BREAK disabled), failure bitmap,
 list base and END, VI position, then END-acceptance and terminal

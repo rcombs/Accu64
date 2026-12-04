@@ -734,6 +734,28 @@ raw DP at each height. The signed interleaved-minus-grouped
 brackets are reported separately.
 [Console qualification](qualification.md#repeated-opaque-triangles)
 
+### Framebuffer reads and Z traffic
+
+ID 1132 uses the grouped #1131 triangles, fixed base-RDRAM
+addresses and constant texture. The 64 primitives, command
+slots and final FullSync stay fixed. At each height the guest
+clears none of the mode bits, image read, Z compare and update,
+or both. A second visit reverses the full sequence. The image
+read comparison is paired separately with and without Z.
+
+The case retains full color and depth hashes, footprint hashes,
+interior pixels and two outside guard pairs for each surface.
+With Z disabled, the depth hash must match the entire cleared
+surface. The expected color hash distinguishes the read-on
+no-Z mode from the other modes.
+
+CURRENT reaching END and raw MI.DP are bracketed separately
+from the same END write. Image-read-on minus read-off is scored
+for both edges at both heights, with and without Z. The two
+Z-enabled minus Z-disabled contrasts also appear as signed
+observations.
+[Console qualification](qualification.md#framebuffer-reads-and-z-traffic)
+
 ### Texture-load completion
 
 ID 1100 measures a drained RDP with scanout blanked at H_VIDEO,
