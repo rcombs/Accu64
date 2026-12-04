@@ -1219,6 +1219,24 @@ mask. `RDPWIDTHDELTA` gives decimal ID, pass, edge and signed
 Count bounds for width 1 minus width 32. Edge 0 is END
 acceptance, edge 1 is CURRENT reaching END and edge 2 is raw DP.
 
+ID 1131 emits `RDPTRI` with decimal ID, trial, footprint
+height and order (0 grouped, 1 interleaved). A hexadecimal
+failure mask precedes two decimal Count brackets for
+CURRENT reaching END and first raw DP, measured from the END
+write. `RDPTRISTATE` gives ID, trial, then hexadecimal START,
+submitted END, END readback, final END, sampled CURRENT and
+final CURRENT, MI before submission, MI at observation, MI
+after ACK, DPC STATUS and SP STATUS. `RDPTRIHASH` gives the
+full color and depth hashes, the two color and two depth
+footprint hashes, and the two color and two depth interior
+pixel pairs.
+
+`RDPTRIDELTA` gives ID, pair, height and signed
+interleaved-minus-grouped brackets for CURRENT and raw DP.
+The result bitmap uses bits 0–3 for completion and ACK,
+surface data, CURRENT timing and DP timing for four rows.
+Bits 4–7 cover the same checks for 16 rows.
+
 For ID 1101, `GFXBREAK` gives ID, repetition, arm (outstanding,
 drained, outstanding with INTR_BREAK disabled), failure bitmap,
 list base and END, VI position, then END-acceptance and terminal

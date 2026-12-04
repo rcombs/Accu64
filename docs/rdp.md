@@ -708,6 +708,32 @@ The matched-coverage strips must take 32–512 Count longer than
 two full rectangles. Failure bits mark the five arms in order.
 [Raw report format](results.md#text)
 
+### Repeated opaque triangles
+
+ID 1131 times a CPU-submitted list containing 64 one-cycle
+shaded, textured and Z-buffered triangles. It uses a constant
+authored texture, one 256-pixel-wide RGBA16 surface and one
+Z surface. The timed list includes identical color and far-Z
+fills, one texture upload and one final FullSync. Scanout is
+off, the RSP stays halted and AI is idle. The fixture borrows
+pages from the RSP DMA source so a batch and a targeted rerun
+use the same addresses in the upper half of base RDRAM.
+
+The two disjoint footprints are 16 RDRAM pages apart. The
+four-row geometry fits one page per footprint, while the
+16-row geometry spans four pages. Each footprint gets the
+same 32 descending depths. Grouped and interleaved modes
+submit the same triangles in different orders. The matrix
+repeats in reverse, including a reversal of each order pair.
+
+The case checks that the list reaches END, raises a fresh raw
+MI.DP and can be acknowledged. It verifies full color and
+depth hashes, footprint hashes and interior pixel pairs. It
+scores absolute Count brackets for CURRENT reaching END and
+raw DP at each height. The signed interleaved-minus-grouped
+brackets are reported separately.
+[Console qualification](qualification.md#repeated-opaque-triangles)
+
 ### Texture-load completion
 
 ID 1100 measures a drained RDP with scanout blanked at H_VIDEO,
