@@ -14,6 +14,8 @@ enum { PREFIX, EARLY, LATE, EDGES };
 enum { PIPE_BUSY = 0x20, STALLED = 0x80 | COMMAND_BUSY | PIPE_BUSY };
 enum { PREFILL = 0x18631863, FIRST_MARK = 0x4cb94cb9, LAST_MARK = 0xb1ad6287 };
 enum { PRIMER = 1, FETCH = 2, INTERRUPT = 4, MARKERS = 8, PIXELS = 16, STATUS = 32, FIRST_ROW = 64 };
+enum { TAG_PIXELS = 2048, TAG_GUARD = 8, TAG_SETUP = 0x100, TAG_READBACK = 0x200 };
+enum { TMEM_READBACK_FILL = 0x25d7 };
 
 struct edge {
     uint32_t tick, current, status, mi, clock, pipe, first, last, guard;
@@ -23,6 +25,13 @@ struct run {
     uint32_t failed, base, prefix_end, end;
     uint32_t fetched_lo, fetched_hi, dp_lo, dp_hi;
     struct edge sample[EDGES];
+};
+struct tmem_readback {
+    uint32_t attempted, mismatches, guards, current, status, mi;
+};
+struct seed_run {
+    struct run copy;
+    struct tmem_readback readback;
 };
 
 #define LATE_BSS(name) __attribute__((aligned(64), section(".gnu.linkonce.b.accu64_" #name)))
@@ -378,11 +387,6 @@ CASE(accu_copy_0d_steep, STEEP)
 CASE(accu_copy_0d_steep_z, STEEP_Z)
 #undef CASE
 
-enum { TAG_PIXELS = 2048, TAG_GUARD = 8, TAG_SETUP = 0x100, TAG_READBACK = 0x200 };
-struct seed_run {
-    struct run copy;
-    uint32_t primed, mismatches, guards, current, status, mi;
-};
 static struct seed_run *seed_runs;
 
 struct latch_run {
@@ -402,18 +406,8 @@ static uint16_t seed_texel(unsigned seed, unsigned address)
     return 0x0009 | (((621 * (2047 - address)) & 2047) << 4);
 }
 
-static uint32_t seed_tmem(struct seed_run *r, unsigned seed, bool readback_rect)
+static uint32_t read_tmem(struct tmem_readback *r, uint16_t *dest, const uint16_t *source, bool readback_rect)
 {
-    uint16_t *const source = memalign(64, (2 * TAG_PIXELS + 2 * TAG_GUARD) * sizeof *source);
-    if (!source)
-        return TAG_SETUP;
-    uint16_t *const dest = source + TAG_PIXELS + TAG_GUARD;
-    for (unsigned i = 0; i < TAG_PIXELS; ++i)
-        source[i] = seed_texel(seed, i);
-    for (unsigned i = TAG_PIXELS; i < 2 * TAG_PIXELS + 2 * TAG_GUARD; ++i)
-        source[i] = 0x25d7;
-    data_cache_hit_writeback_invalidate(source, (2 * TAG_PIXELS + 2 * TAG_GUARD) * sizeof *source);
-
     /* RGBA16 32 x 64, eight TMEM qwords per row. LoadTile and the
      * rectangle use the same odd-row packing. */
     const uint32_t list[] = {
@@ -435,16 +429,34 @@ static uint32_t seed_tmem(struct seed_run *r, unsigned seed, bool readback_rect)
     r->current = dpc[DPC_CURRENT];
     r->status = dpc[DPC_STATUS];
     r->mi = *mi_interrupt;
-    r->primed = 1;
+    r->attempted = 1;
     if (!complete || r->current != end || (r->status & DPC_BUSY))
         return TAG_SETUP;
+    return 0;
+}
 
+static uint32_t seed_tmem(struct tmem_readback *r, unsigned seed, bool readback_rect)
+{
+    const size_t count = 2 * TAG_PIXELS + 2 * TAG_GUARD;
+    uint16_t *const source = memalign(64, count * sizeof *source);
+    if (!source)
+        return TAG_SETUP;
+    uint16_t *const dest = source + TAG_PIXELS + TAG_GUARD;
+    for (unsigned i = 0; i < TAG_PIXELS; ++i)
+        source[i] = seed_texel(seed, i);
+    for (unsigned i = TAG_PIXELS; i < count; ++i)
+        source[i] = TMEM_READBACK_FILL;
+    data_cache_hit_writeback_invalidate(source, count * sizeof *source);
+
+    const uint32_t failed = read_tmem(r, dest, source, readback_rect);
+    if (failed)
+        return failed; /* DPC may still reference this allocation. */
     volatile const uint16_t *const readback = UncachedAddr(dest);
     for (unsigned i = 0; i < TAG_PIXELS; ++i)
-        r->mismatches += readback[i] != (readback_rect ? seed_texel(seed, i) : 0x25d7);
+        r->mismatches += readback[i] != (readback_rect ? seed_texel(seed, i) : TMEM_READBACK_FILL);
     for (unsigned i = 0; i < TAG_GUARD; ++i) {
-        r->guards += readback[(int)i - TAG_GUARD] != 0x25d7;
-        r->guards += readback[TAG_PIXELS + i] != 0x25d7;
+        r->guards += readback[(int)i - TAG_GUARD] != TMEM_READBACK_FILL;
+        r->guards += readback[TAG_PIXELS + i] != TMEM_READBACK_FILL;
     }
     *mi_mode = 0x800;
     dma_barrier();
@@ -464,7 +476,7 @@ static void copy_tmem_seed(struct accu_result *result, unsigned seed)
     memset(r, 0, sizeof *r);
     if (!accu_rdp_claim(result))
         return;
-    uint32_t failed = seed_tmem(r, seed, true);
+    uint32_t failed = seed_tmem(&r->readback, seed, true);
     if (!failed) {
         run_arm(&r->copy, STEEP);
         failed = r->copy.failed;
@@ -492,7 +504,7 @@ static void latch_case(struct accu_result *result, unsigned profile)
     if (!accu_rdp_claim(result))
         return;
     struct latch_work *work = profile == LATCH_STW_A || profile == LATCH_STW_B ? &latch->work : NULL;
-    uint32_t failed = seed_tmem(&r->seeded, 0, profile != LATCH_LOAD_ONLY);
+    uint32_t failed = seed_tmem(&r->seeded.readback, 0, profile != LATCH_LOAD_ONLY);
     if (!failed) {
         run_copy(&r->seeded.copy, STEEP, work, profile, r->draws);
         failed = r->seeded.copy.failed;
@@ -514,11 +526,12 @@ void accu_copy_0d_emit(unsigned id, struct text_chunk *chunk, rdp_text_line emit
         return;
     const struct latch_run *const trial = latched ? &latch->run[id - RDP_COPY_LATCH_FIRST] : NULL;
     const struct seed_run *const seed = tagged ? &seed_runs[id - RDP_TMEM_TAG_FIRST] : trial ? &trial->seeded : NULL;
-    if (seed && seed->primed)
+    const struct tmem_readback *const readback = seed ? &seed->readback : NULL;
+    if (readback && readback->attempted)
         emit(chunk, "ACCU64/1 COPYTMEM %u %u %u %u %06x %03x %02x\n",
-             id, tagged ? id - RDP_TMEM_TAG_FIRST : 0, seed->mismatches, seed->guards,
-             seed->current, seed->status, seed->mi);
-    if (trial && seed->primed) {
+             id, tagged ? id - RDP_TMEM_TAG_FIRST : 0, readback->mismatches, readback->guards,
+             readback->current, readback->status, readback->mi);
+    if (trial && readback->attempted) {
         const unsigned profile = id - RDP_COPY_LATCH_FIRST;
         emit(chunk, "ACCU64/1 COPYLATCH %u %u %u\n", id, profile, profile != LATCH_LOAD_ONLY);
         if (profile == LATCH_STW_A || profile == LATCH_STW_B) {
