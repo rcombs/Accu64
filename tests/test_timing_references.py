@@ -12,7 +12,10 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 # Final calibration for receipts captured before the vertical-blank setup.
 LEGACY_PACED_BOUNDS = {378: (-51200, -41200), 379: (-37400, -29400)}
-LEGACY_DIRTY_CACHE_BOUNDS = {719: (9008, 9011), 743: (-5, 6), 753: (4181, 4187), 757: (3613, 3618)}
+LEGACY_DIRTY_CACHE_BOUNDS = {
+    711: (9002, 9006), 719: (9008, 9011), 739: (-4, 8),
+    743: (-5, 6), 753: (4181, 4187), 757: (3613, 3618),
+}
 PROGRAM = r'''
 #include <stdio.h>
 #include "accu64.h"
@@ -212,6 +215,10 @@ class TimingReferenceTests(unittest.TestCase):
                     lo, hi = self.measured_bounds(fixture, int(id))
                     self.assertLessEqual(lo, recorded[0], (run["rom_sha256"],id))
                     self.assertLessEqual(recorded[0], hi, (run["rom_sha256"],id))
+                    if id == "711":
+                        production_lo, production_hi = self.cache[int(id)]
+                        self.assertLessEqual(production_lo, recorded[0], run["rom_sha256"])
+                        self.assertLessEqual(recorded[0], production_hi, run["rom_sha256"])
                 for id, recorded in batch["paced_timings"].items():
                     lo, hi = LEGACY_PACED_BOUNDS[int(id)]
                     self.assertLessEqual(lo, recorded[0], (run["rom_sha256"], id))
