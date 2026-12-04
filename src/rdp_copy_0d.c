@@ -43,6 +43,7 @@ bool accu_rdp_manual_case(unsigned id)
 #endif
     return (id >= RDP_TMEM_TAG_FIRST && id <= RDP_TMEM_TAG_LAST) ||
            id == RDP_COPY32_EMPTY_ID || id == RDP_COPY32_COVERED_ID ||
+           (id >= RDP_COPY_LATCH_FIRST && id <= RDP_COPY_LATCH_LAST) ||
            (id >= RDP_COPY_STALL_ID && id <= RDP_COPY_RECT_LAST) ||
            (id >= RDP_COPY_0D_FIRST && id <= RDP_COPY_0D_LAST) || id == RSP_IMEM_HALT_BLOCKED_ID;
 }
@@ -138,10 +139,100 @@ static bool unchanged(const uint32_t row[4])
     return row[0] == PREFILL && row[1] == PREFILL && row[2] == PREFILL && row[3] == PREFILL;
 }
 
-static bool run_arm(struct run *r, unsigned arm)
+enum { LATCH_LOAD_ONLY, LATCH_STW_A, LATCH_STW_B, LATCH_Z, LATCH_ARMS };
+enum { HISTORY_GUARD = 4, HISTORY_WORDS = 8, BAD_HISTORY = 0x400 };
+struct history {
+    uint32_t row[HISTORY_WORDS];
+    uint32_t guards;
+};
+
+struct latch_work {
+    _Alignas(64) uint32_t list[160];
+    _Alignas(64) uint32_t target[2 * HISTORY_GUARD + HISTORY_WORDS];
+};
+
+static uint32_t *stage_stw(struct run *r, struct latch_work *work, unsigned profile)
+{
+    const uint32_t *const copy_modes = commands + (r->prefix_end - r->base) / 4 - 4;
+    const unsigned before_sync = (r->prefix_end - r->base) / 4 - 2;
+    const unsigned remainder = (r->end - r->base) / 4 - before_sync;
+    const uint64_t combine_texture = RDPQ_COMBINER_TEX;
+    const uint64_t point_sample = SOM_TF0_RGB | SOM_TF1_RGB;
+    const uint32_t draw[24] = {
+        /* Textured only, with straight right-major edges and two rows. */
+        0x0a000008, 4u << 16,
+        0, 0, 4u << 16, 0, 0, 0,
+        /* S/T are in 1/32-texel units. The pair reverses dS/dX
+         * and selects a different texture row. W is supplied in both. */
+        [8] = profile == LATCH_STW_A ? 0x00200000 : 0x00a00020,
+        [9] = profile == LATCH_STW_A ? 0x00010000 : 0x00020000,
+        [10] = profile == LATCH_STW_A ? 0x00200000 : 0xffe00000,
+    };
+    const uint32_t setup[] = {
+        0xe7000000, 0, 0xff100007, bus(work->target + HISTORY_GUARD),
+        0xed000000, 0x00020008,
+        0xef000000 | (uint32_t)(point_sample >> 32), (uint32_t)point_sample,
+        0xfc000000 | (uint32_t)(combine_texture >> 32), (uint32_t)combine_texture,
+    };
+    const uint32_t restore[] = {
+        0xe7000000, 0, 0xff100000 | (WIDTH - 1), bus(color()),
+        0xed000000, (28u << 12) | (HEIGHT * 4),
+        copy_modes[0], copy_modes[1],
+    };
+    uint32_t *q = work->list;
+    memcpy(q, commands, before_sync * 4);
+    q += before_sync;
+    memcpy(q, setup, sizeof setup);
+    q += sizeof setup / 4;
+    memcpy(q, draw, sizeof draw);
+    q += sizeof draw / 4;
+    memcpy(q, restore, sizeof restore);
+    q += sizeof restore / 4;
+    memcpy(q, commands + before_sync, remainder * 4);
+    r->base = bus(work->list);
+    r->prefix_end = bus(q) + 8;
+    r->end = bus(q + remainder);
+    data_cache_hit_writeback(work->list, r->end - r->base);
+    return work->list;
+}
+
+static void clear_history(struct latch_work *work)
+{
+    volatile uint32_t *target = UncachedAddr(work->target);
+    for (unsigned i = 0; i < 2 * HISTORY_GUARD + HISTORY_WORDS; ++i)
+        target[i] = PREFILL;
+    dma_barrier();
+}
+
+static void read_history(struct history *out, const struct latch_work *work)
+{
+    const volatile uint32_t *target = UncachedAddr(work->target);
+    for (unsigned i = 0; i < HISTORY_WORDS; ++i)
+        out->row[i] = target[HISTORY_GUARD + i];
+    for (unsigned i = 0; i < HISTORY_GUARD; ++i) {
+        out->guards += target[i] != PREFILL;
+        out->guards += target[HISTORY_GUARD + HISTORY_WORDS + i] != PREFILL;
+    }
+}
+
+static bool run_copy(struct run *r, unsigned arm, struct latch_work *work,
+                     unsigned profile, struct history *history)
 {
     const bool stall = arm == STRAIGHT_Z || arm == STEEP || arm == STEEP_Z;
     stage(r, arm);
+    uint32_t *list = commands;
+    if (work) {
+        list = stage_stw(r, work, profile);
+        clear_history(work);
+    }
+    if (profile == LATCH_Z) {
+        /* The Z block is present in 0D. Both depth comparison and
+         * updates remain disabled throughout the triangle. */
+        static const uint32_t z[] = {0x00555aaa, 0x00d15eed, 0x00bbaa99, 0xf4a35100};
+        uint32_t *words = list + (r->prefix_end - r->base) / 4 + 24;
+        memcpy(words, z, sizeof z);
+        data_cache_hit_writeback(words, sizeof z);
+    }
     const uint32_t prime_start = TICKS_READ();
     dpc[DPC_START] = r->base;
     dpc[DPC_END] = r->prefix_end;
@@ -154,8 +245,12 @@ static bool run_arm(struct run *r, unsigned arm)
         return false;
     }
     *mi_mode = 0x800;
+    if (work) {
+        read_history(&history[0], work);
+        clear_history(work);
+    }
     /* Replay the setup with a NOP in place of the before-triangle FullSync. */
-    uint32_t *before_sync = commands + (r->prefix_end - r->base) / 4 - 2;
+    uint32_t *before_sync = list + (r->prefix_end - r->base) / 4 - 2;
     *before_sync = 0;
     data_cache_hit_writeback(before_sync, 8);
     ((volatile uint32_t *)UncachedAddr(marks))[0] = PREFILL;
@@ -210,12 +305,24 @@ static bool run_arm(struct run *r, unsigned arm)
         (arm != EMPTY && arm != STEEP_Z && unchanged(s->row[0])) ||
         (stall && (!unchanged(s->row[1]) || memcmp(early->row, s->row, sizeof s->row))))
         r->failed |= PIXELS;
+    if (work) {
+        read_history(&history[1], work);
+        if ((unchanged(history[0].row) && unchanged(history[0].row + 4)) ||
+            history[0].guards || history[1].guards ||
+            memcmp(history[0].row, history[1].row, sizeof history[0].row))
+            r->failed |= BAD_HISTORY;
+    }
     *mi_mode = 0x800;
     dma_barrier();
     const bool acknowledged = !(*mi_interrupt & MI_DP);
     if (!acknowledged)
         r->failed |= INTERRUPT;
     return r->dp_hi && s->current == r->end && s->status == 0x80 && acknowledged;
+}
+
+static bool run_arm(struct run *r, unsigned arm)
+{
+    return run_copy(r, arm, NULL, LATCH_LOAD_ONLY, NULL);
 }
 
 /* The caller owns DPC. Keep the qualified blocked range for the RSP/SI
@@ -276,6 +383,16 @@ struct seed_run {
 };
 static struct seed_run *seed_runs;
 
+struct latch_run {
+    struct seed_run seeded;
+    struct history draws[2];
+};
+struct latch_fixture {
+    struct latch_work work;
+    struct latch_run run[LATCH_ARMS];
+};
+static struct latch_fixture *latch;
+
 static uint16_t seed_texel(unsigned seed, unsigned address)
 {
     if (!seed)
@@ -283,7 +400,7 @@ static uint16_t seed_texel(unsigned seed, unsigned address)
     return 0x0009 | (((621 * (2047 - address)) & 2047) << 4);
 }
 
-static uint32_t seed_tmem(struct seed_run *r, unsigned seed)
+static uint32_t seed_tmem(struct seed_run *r, unsigned seed, bool readback_rect)
 {
     uint16_t *const source = memalign(64, (2 * TAG_PIXELS + 2 * TAG_GUARD) * sizeof *source);
     if (!source)
@@ -305,6 +422,8 @@ static uint32_t seed_tmem(struct seed_run *r, unsigned seed)
         0xe407c0fc, 0, 0, 0x10000400, 0xe9000000, 0,
     };
     memcpy(commands, list, sizeof list);
+    if (!readback_rect)
+        memset(commands + 22, 0, 4 * sizeof *commands); /* Two NOPs in place of TexRect. */
     data_cache_hit_writeback(commands, sizeof list);
     const uint32_t from = bus(commands), end = from + sizeof list;
     dpc[DPC_START] = from;
@@ -320,7 +439,7 @@ static uint32_t seed_tmem(struct seed_run *r, unsigned seed)
 
     volatile const uint16_t *const readback = UncachedAddr(dest);
     for (unsigned i = 0; i < TAG_PIXELS; ++i)
-        r->mismatches += readback[i] != seed_texel(seed, i);
+        r->mismatches += readback[i] != (readback_rect ? seed_texel(seed, i) : 0x25d7);
     for (unsigned i = 0; i < TAG_GUARD; ++i) {
         r->guards += readback[(int)i - TAG_GUARD] != 0x25d7;
         r->guards += readback[TAG_PIXELS + i] != 0x25d7;
@@ -343,7 +462,7 @@ static void copy_tmem_seed(struct accu_result *result, unsigned seed)
     memset(r, 0, sizeof *r);
     if (!accu_rdp_claim(result))
         return;
-    uint32_t failed = seed_tmem(r, seed);
+    uint32_t failed = seed_tmem(r, seed, true);
     if (!failed) {
         run_arm(&r->copy, STEEP);
         failed = r->copy.failed;
@@ -355,16 +474,61 @@ static void copy_tmem_seed(struct accu_result *result, unsigned seed)
 void accu_copy_tmem_tags_a(struct accu_result *r) { copy_tmem_seed(r, 0); }
 void accu_copy_tmem_tags_b(struct accu_result *r) { copy_tmem_seed(r, 1); }
 
+static void latch_case(struct accu_result *result, unsigned profile)
+{
+    if (!latch) {
+        latch = memalign(64, sizeof *latch);
+        if (!latch) {
+            accu_skip(result, 2);
+            return;
+        }
+        memset(latch, 0, sizeof *latch);
+        data_cache_hit_writeback_invalidate(latch->work.target, sizeof latch->work.target);
+    }
+    struct latch_run *const r = &latch->run[profile];
+    memset(r, 0, sizeof *r);
+    if (!accu_rdp_claim(result))
+        return;
+    struct latch_work *work = profile == LATCH_STW_A || profile == LATCH_STW_B ? &latch->work : NULL;
+    uint32_t failed = seed_tmem(&r->seeded, 0, profile != LATCH_LOAD_ONLY);
+    if (!failed) {
+        run_copy(&r->seeded.copy, STEEP, work, profile, r->draws);
+        failed = r->seeded.copy.failed;
+    }
+    data_cache_hit_writeback(r, sizeof *r);
+    accu_exact(result, failed, 0);
+}
+
+void accu_copy_load_only(struct accu_result *r) { latch_case(r, LATCH_LOAD_ONLY); }
+void accu_copy_stw_a(struct accu_result *r) { latch_case(r, LATCH_STW_A); }
+void accu_copy_stw_b(struct accu_result *r) { latch_case(r, LATCH_STW_B); }
+void accu_copy_z_words(struct accu_result *r) { latch_case(r, LATCH_Z); }
+
 void accu_copy_0d_emit(unsigned id, struct text_chunk *chunk, rdp_text_line emit)
 {
     const bool tagged = id >= RDP_TMEM_TAG_FIRST && id <= RDP_TMEM_TAG_LAST;
-    if (tagged ? !seed_runs : id < RDP_COPY_0D_FIRST || id > RDP_COPY_0D_LAST)
+    const bool latched = id >= RDP_COPY_LATCH_FIRST && id <= RDP_COPY_LATCH_LAST;
+    if (tagged ? !seed_runs : latched ? !latch : id < RDP_COPY_0D_FIRST || id > RDP_COPY_0D_LAST)
         return;
-    const struct seed_run *const seed = tagged ? &seed_runs[id - RDP_TMEM_TAG_FIRST] : NULL;
+    const struct latch_run *const trial = latched ? &latch->run[id - RDP_COPY_LATCH_FIRST] : NULL;
+    const struct seed_run *const seed = tagged ? &seed_runs[id - RDP_TMEM_TAG_FIRST] : trial ? &trial->seeded : NULL;
     if (seed && seed->primed)
         emit(chunk, "ACCU64/1 COPYTMEM %u %u %u %u %06x %03x %02x\n",
-             id, id - RDP_TMEM_TAG_FIRST, seed->mismatches, seed->guards, seed->current, seed->status, seed->mi);
-    const unsigned first = tagged ? STEEP : id == RDP_COPY_0D_FIRST ? EMPTY : (id - RDP_COPY_0D_FIRST) + WIDE;
+             id, tagged ? id - RDP_TMEM_TAG_FIRST : 0, seed->mismatches, seed->guards,
+             seed->current, seed->status, seed->mi);
+    if (trial && seed->primed) {
+        const unsigned profile = id - RDP_COPY_LATCH_FIRST;
+        emit(chunk, "ACCU64/1 COPYLATCH %u %u %u\n", id, profile, profile != LATCH_LOAD_ONLY);
+        if (profile == LATCH_STW_A || profile == LATCH_STW_B) {
+            for (unsigned i = 0; i < 2; ++i) {
+                const struct history *const h = &trial->draws[i];
+                const uint32_t *const p = h->row;
+                emit(chunk, "ACCU64/1 COPYLATCHSTW %u %u %u %08x %08x %08x %08x %08x %08x %08x %08x\n",
+                     id, i, h->guards, p[0], p[1], p[2], p[3], p[4], p[5], p[6], p[7]);
+            }
+        }
+    }
+    const unsigned first = seed ? STEEP : id == RDP_COPY_0D_FIRST ? EMPTY : (id - RDP_COPY_0D_FIRST) + WIDE;
     const unsigned last = id == RDP_COPY_0D_FIRST ? WIDE : first;
     for (unsigned arm = first; arm <= last; ++arm) {
         const struct run *r = seed ? &seed->copy : &copy_0d_runs[arm];

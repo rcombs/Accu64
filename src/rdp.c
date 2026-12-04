@@ -514,6 +514,10 @@ const struct accu_test accu_rdp_tests[] = {
     {RDP_TMEM_TAG_LAST, "rdp.copy16-0d-tmem-tags-b", accu_copy_tmem_tags_b},
     {RDP_COPY32_EMPTY_ID, "rdp.copy32-triangle-empty", accu_rdp_copy32_empty},
     {RDP_COPY32_COVERED_ID, "rdp.copy32-triangle-covered", accu_rdp_copy32_covered},
+    {RDP_COPY_LATCH_FIRST, "rdp.copy16-0d-load-only", accu_copy_load_only},
+    {RDP_COPY_LATCH_FIRST + 1, "rdp.copy16-0d-stw-a", accu_copy_stw_a},
+    {RDP_COPY_LATCH_FIRST + 2, "rdp.copy16-0d-stw-b", accu_copy_stw_b},
+    {RDP_COPY_LATCH_LAST, "rdp.copy16-0d-z-operands", accu_copy_z_words},
     {RSP_IMEM_HALT_ID, "rsp.imem-halt-queued-drain", accu_imem_halt_drained},
     {RSP_IMEM_HALT_BLOCKED_ID, "rsp.imem-halt-blocked-dpc", accu_imem_halt_blocked},
 #if ACCU64_RDP_FROZEN_QUEUE
