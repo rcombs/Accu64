@@ -12,7 +12,6 @@ enum {
     PHASE = 192, SI_DELAY = 1024, DP_WIDTH = 128, DP_HEIGHT = 48,
     FILL = 0x2d592d59, VI_CONTROL = 0x13016,
 };
-static const uint32_t pending_bits[] = {MI_DP, MI_SI, MI_SP};
 static volatile uint32_t *const si_regs = (void *)0xa4800000;
 static volatile uint32_t *const sp_regs = (void *)0xa4040000;
 static volatile uint32_t *const sp_pc = (void *)0xa4080000;
@@ -228,6 +227,12 @@ static void poll_events(struct overlap_trial *t, unsigned connected, bool outsta
     /* Resolve the TV clock before polling. Reading the boot TV word in
      * this loop can change the MMIO cadence when its cache index moves. */
     const uint32_t timeout = TICKS_FROM_MS(20);
+    /* Keep the two small lookup tables with the live polling state. A
+     * relocated ROM constant can otherwise contend with the stack. */
+    uint32_t pending_bits[EVENT_COUNT] = {MI_DP, MI_SI, MI_SP};
+    uint32_t deadlines[CHECKPOINTS];
+    memcpy(deadlines, checkpoints, sizeof deadlines);
+    __asm__ volatile("" : "+m"(pending_bits), "+m"(deadlines));
     uint32_t previous[EVENT_COUNT] = {0};
     unsigned mark = 0;
     do {
@@ -263,7 +268,7 @@ static void poll_events(struct overlap_trial *t, unsigned connected, bool outsta
             }
             event->after_ack = *mi_interrupt;
         }
-        if (audio && mark < CHECKPOINTS && after >= checkpoints[mark]) {
+        if (audio && mark < CHECKPOINTS && after >= deadlines[mark]) {
             struct audio_mark *m = &audio->marks[mark++];
             m->sp = sample_sp(start, &m->status_after);
             m->ai_len = *ai;

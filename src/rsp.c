@@ -6,6 +6,7 @@
 #include "rsp_active_mem.h"
 #include "rsp_cache.h"
 #include "rsp_irq.h"
+#include "rsp_prefix.h"
 #include "rsp_progress.h"
 #include "rdp_test.h"
 #include "rdp_vi.h"
@@ -2066,8 +2067,285 @@ __attribute__((cold)) static void fc0_emit(struct text_chunk *chunk, rsp_timing_
     }
 }
 
+enum { PREFIX_IDLE, PREFIX_READ, PREFIX_WRITE, PREFIX_SERIAL, PREFIX_FIFO, PREFIX_ARMS };
+enum { PREFIX_NOP, PREFIX_IN, PREFIX_OUT };
+enum {
+    PREFIX_REPEATS = 4, PREFIX_LOCAL = 0x80, PREFIX_WIDTH = 16, PREFIX_ROWS = 4, PREFIX_SKIP = 16,
+    PREFIX_DMEM_STEP = PREFIX_WIDTH * PREFIX_ROWS,
+    PREFIX_ROW_STEP = PREFIX_WIDTH + PREFIX_SKIP, PREFIX_RDRAM_STEP = PREFIX_ROW_STEP * PREFIX_ROWS,
+    PREFIX_RAM_WORDS = RSP_PREFIX_COUNT * PREFIX_RDRAM_STEP / 4, PREFIX_GUARD_WORDS = 4,
+    PREFIX_LENGTH = PREFIX_SKIP << 20 | (PREFIX_ROWS - 1) << 12 | (PREFIX_WIDTH - 1),
+    PREFIX_RESIDUAL = PREFIX_SKIP << 20 | 0xff8,
+    PREFIX_IP2 = 0x400, PREFIX_MI_ONLY_SP = 0x556,
+    PREFIX_SETUP_FAIL = 1, PREFIX_BREAK_FAIL = 2, PREFIX_DRAIN_FAIL = 4,
+    PREFIX_CURSOR_FAIL = 8, PREFIX_PAYLOAD_FAIL = 16, PREFIX_WAIT_FAIL = 32,
+};
+
+static const uint8_t prefix_directions[PREFIX_ARMS][2] = {
+    {PREFIX_NOP, PREFIX_NOP}, {PREFIX_IN, PREFIX_IN}, {PREFIX_OUT, PREFIX_OUT},
+    {PREFIX_IN, PREFIX_OUT}, {PREFIX_IN, PREFIX_OUT},
+};
+
+struct prefix_irq_window {
+    uint32_t release, lo, hi, cause;
+};
+
+struct prefix_trial {
+    struct prefix_irq_window irq;
+    uint32_t beam, mask, before_cause, status, pc, pending, ack, after_cause;
+    uint32_t local, dram, rd_len, wr_len, tally, before_drain, table_end, hashes[2], failed;
+};
+
+struct prefix_trace {
+    uint32_t source;
+    struct prefix_trial trial[PREFIX_REPEATS][PREFIX_ARMS];
+};
+
+static struct prefix_trace *prefix_trace
+    __attribute__((section(".gnu.linkonce.b.accu64_rsp_prefix_trace")));
+static uint32_t *prefix_ram;
+static uint32_t prefix_saved_mask;
+
+extern const uint32_t accu_rsp_prefix_begin[], accu_rsp_prefix_end[];
+extern const uint32_t accu_rsp_prefix_first[], accu_rsp_prefix_second[];
+extern const uint32_t accu_rsp_prefix_wait_first[], accu_rsp_prefix_wait_second[];
+extern void accu_rsp_prefix_cause(struct prefix_irq_window *, uint32_t timeout);
+
+static inline uint32_t prefix_cause(void)
+{
+    uint32_t cause;
+    __asm__ volatile("mfc0 %0,$13" : "=r"(cause) :: "memory");
+    return cause;
+}
+
+static void restore_prefix(void)
+{
+    *mi_mask = 0x555;
+    accu_vi_stop_scanout();
+    restore_rsp();
+    uint32_t commands = 0;
+    for (unsigned i = 0; i < 6; ++i)
+        commands |= (prefix_saved_mask & (1u << i) ? 2u : 1u) << (2 * i);
+    *mi_mask = commands;
+    restore_beam_vi();
+}
+
+static uint32_t prefix_tag(bool dmem, unsigned word)
+{
+    return (dmem ? 0xf2e8c401u : 0x71b0e649u) ^ (word * 0x9e3779b1u);
+}
+
+static uint32_t prefix_guard(bool dmem, unsigned word)
+{
+    return (dmem ? 0x42b5ddc7u : 0x56e27b10u) ^ (word * 0x01010501u);
+}
+
+/* With a null result, stage both arenas. With a result, compare every
+ * word and hash each arena, including the skipped RDRAM gaps. */
+static void prefix_payload(volatile uint32_t *ram, uint32_t source, unsigned arm, struct prefix_trial *t)
+{
+    uint32_t dmem_hash = 2166136261u, ram_hash = 2166136261u;
+    unsigned bad = 0;
+    for (unsigned i = 0; i < 4096 / 4; ++i) {
+        const unsigned byte = i * 4;
+        const unsigned word = i - PREFIX_LOCAL / 4;
+        const unsigned desc = word / (PREFIX_DMEM_STEP / 4);
+        uint32_t expected = prefix_guard(true, i);
+        if (desc < RSP_PREFIX_COUNT) {
+            const bool incoming = t && prefix_directions[arm][desc & 1] == PREFIX_IN;
+            expected = prefix_tag(!incoming, word);
+        } else if (byte >= RSP_PREFIX_TABLE && byte < RSP_PREFIX_TABLE + 8 * RSP_PREFIX_COUNT) {
+            const unsigned field = (byte - RSP_PREFIX_TABLE) / 4;
+            expected = field & 1 ? source + field / 2 * PREFIX_RDRAM_STEP :
+                                   PREFIX_LOCAL + field / 2 * PREFIX_DMEM_STEP;
+        } else if (byte == RSP_PREFIX_LENGTH) {
+            expected = PREFIX_LENGTH;
+        } else if (!t && byte >= RSP_PREFIX_RESULT && byte < RSP_PREFIX_RESULT + 12) {
+            expected = UINT32_MAX;
+        }
+        if (!t) {
+            sp_dmem[i] = expected;
+        } else if (byte < RSP_PREFIX_RESULT || byte >= RSP_PREFIX_RESULT + 12) {
+            const uint32_t actual = sp_dmem[i];
+            bad |= actual != expected;
+            dmem_hash = (dmem_hash ^ actual) * 16777619u;
+        }
+    }
+    for (unsigned i = 0; i < PREFIX_RAM_WORDS + 2 * PREFIX_GUARD_WORDS; ++i) {
+        const unsigned word = i - PREFIX_GUARD_WORDS;
+        uint32_t expected = prefix_guard(false, i);
+        if (word < PREFIX_RAM_WORDS && word % (PREFIX_ROW_STEP / 4) < PREFIX_WIDTH / 4) {
+            const unsigned desc = word / (PREFIX_RDRAM_STEP / 4);
+            const bool outgoing = t && prefix_directions[arm][desc & 1] == PREFIX_OUT;
+            const unsigned packed = word / (PREFIX_ROW_STEP / 4) * (PREFIX_WIDTH / 4) +
+                                    word % (PREFIX_ROW_STEP / 4);
+            expected = prefix_tag(outgoing, packed);
+        }
+        if (!t) {
+            ram[i] = expected;
+        } else {
+            const uint32_t actual = ram[i];
+            bad |= actual != expected;
+            ram_hash = (ram_hash ^ actual) * 16777619u;
+        }
+    }
+    if (t) {
+        t->hashes[0] = dmem_hash;
+        t->hashes[1] = ram_hash;
+        if (bad)
+            t->failed |= PREFIX_PAYLOAD_FAIL;
+    }
+}
+
+static void set_prefix_arm(unsigned arm)
+{
+    const uint32_t op[] = {0, ACTIVE_MTC0(4, READ_LEN), ACTIVE_MTC0(4, WRITE_LEN)};
+    volatile uint32_t *const program = sp_imem + PROGRAM_OFFSET / 4;
+    program[accu_rsp_prefix_first - accu_rsp_prefix_begin] = op[prefix_directions[arm][0]];
+    program[accu_rsp_prefix_second - accu_rsp_prefix_begin] = op[prefix_directions[arm][1]];
+    const uint32_t wait = arm == PREFIX_FIFO ? ACTIVE_MFC0(5, DMA_FULL) : ACTIVE_MFC0(5, SP_DMA_BUSY_REG);
+    program[accu_rsp_prefix_wait_first - accu_rsp_prefix_begin] = wait;
+    program[accu_rsp_prefix_wait_second - accu_rsp_prefix_begin] = wait;
+    *sp_pc = PROGRAM_OFFSET;
+    sync_access();
+}
+
+static bool measure_prefix(struct prefix_trial *t, volatile uint32_t *ram,
+                           uint32_t source, unsigned arm, unsigned words)
+{
+    prefix_payload(ram, source, arm, NULL);
+    set_prefix_arm(arm);
+    if (!wait_beam_line(BRANCH_PHASE - 2) || !wait_beam_line(BRANCH_PHASE)) {
+        t->failed = PREFIX_SETUP_FAIL;
+        return false;
+    }
+    t->beam = vi_control[4];
+    t->mask = *mi_mask;
+    t->before_cause = prefix_cause();
+    if (t->mask != 1 || (t->before_cause & PREFIX_IP2)) {
+        t->failed = PREFIX_SETUP_FAIL;
+        return false;
+    }
+    accu_rsp_prefix_cause(&t->irq, TICKS_FROM_MS(4));
+    t->pending = *mi_irq;
+    t->status = sp_registers[STATUS];
+    t->pc = *sp_pc;
+    t->local = sp_registers[MEM_ADDR];
+    t->dram = sp_registers[DRAM_ADDR];
+    t->rd_len = sp_registers[READ_LEN];
+    t->wr_len = sp_registers[WRITE_LEN];
+    sp_registers[STATUS] = SP_ACK_IRQ;
+    sync_access();
+    t->ack = *mi_irq;
+    t->after_cause = prefix_cause();
+    if (!t->irq.hi || !(t->irq.cause & PREFIX_IP2) || !(t->pending & 1u) ||
+        (t->ack & 1u) || (t->after_cause & PREFIX_IP2) ||
+        (t->status & (SP_HALT | SP_BROKE | SP_STEP | SP_INTR_ON_BREAK)) !=
+            (SP_HALT | SP_BROKE | SP_INTR_ON_BREAK) ||
+        t->pc != PROGRAM_OFFSET + words * 4)
+        t->failed |= PREFIX_BREAK_FAIL;
+    if (t->status & SP_DMA_FLAGS)
+        t->failed |= PREFIX_DRAIN_FAIL;
+    if (!t->irq.hi || !(t->status & SP_HALT) || (t->status & SP_DMA_FLAGS))
+        return false;
+    t->tally = sp_dmem[RSP_PREFIX_RESULT / 4];
+    t->table_end = sp_dmem[RSP_PREFIX_RESULT / 4 + 1];
+    t->before_drain = sp_dmem[RSP_PREFIX_RESULT / 4 + 2];
+    if (t->table_end != RSP_PREFIX_TABLE + 8 * RSP_PREFIX_COUNT)
+        t->failed |= PREFIX_PAYLOAD_FAIL;
+    if (arm != PREFIX_IDLE &&
+        (t->local != PREFIX_LOCAL + RSP_PREFIX_COUNT * PREFIX_DMEM_STEP ||
+         t->dram != source + RSP_PREFIX_COUNT * PREFIX_RDRAM_STEP - PREFIX_SKIP ||
+         t->rd_len != PREFIX_RESIDUAL || t->wr_len != PREFIX_RESIDUAL))
+        t->failed |= PREFIX_CURSOR_FAIL;
+    const uint32_t full = t->tally >> 24, wait = t->before_drain & 0x00ffffff;
+    if (full > RSP_PREFIX_COUNT / 2 || full != t->before_drain >> 24 || t->tally < t->before_drain ||
+        (arm == PREFIX_FIFO ? (!full || !wait) : full != 0) || (arm == PREFIX_IDLE && t->tally))
+        t->failed |= PREFIX_WAIT_FAIL;
+    prefix_payload(ram, source, arm, t);
+    return true;
+}
+
+__attribute__((cold)) static void rsp_dma_prefix(struct accu_result *result)
+{
+    const unsigned words = accu_rsp_prefix_end - accu_rsp_prefix_begin;
+    const unsigned regs[] = {1, 2, 3, 4, 5, 6, 7};
+    if (!prefix_trace)
+        prefix_trace = malloc(sizeof *prefix_trace);
+    if (!prefix_ram)
+        prefix_ram = memalign(2048, (PREFIX_RAM_WORDS + 2 * PREFIX_GUARD_WORDS) * sizeof *prefix_ram);
+    if (!prefix_trace || !prefix_ram) {
+        accu_skip(result, 2);
+        return;
+    }
+    memset(prefix_trace, 0, sizeof *prefix_trace);
+    prefix_saved_mask = *mi_mask;
+    if (!claim_rsp(result, &restore.state))
+        return;
+    save_dma_addresses();
+    for (unsigned i = 0; i < 4096 / 4; ++i)
+        saved_dma_bank[i] = sp_dmem[i];
+    restore.dma_bank = sp_dmem;
+    if (words > PROGRAM_WORDS || !save_registers(regs, sizeof regs / sizeof *regs, words)) {
+        accu_exact(result, PREFIX_SETUP_FAIL, 0);
+        return;
+    }
+    for (unsigned i = 0; i < sizeof regs / sizeof *regs; ++i)
+        restore.dma_register[i] = sp_dmem[SAVED_REGISTER_OFFSET / 4 + i];
+    configure_branch_beam(restore_prefix);
+    *mi_mask = PREFIX_MI_ONLY_SP;
+    const uint32_t base = (uintptr_t)prefix_ram & 0x007fffffu;
+    volatile uint32_t *const ram = scratch_uncached(base);
+    const uint32_t source = base + PREFIX_GUARD_WORDS * 4;
+    prefix_trace->source = source;
+    write_program(accu_rsp_prefix_begin, words);
+    uint32_t failed = 0;
+    for (unsigned repeat = 0; repeat < PREFIX_REPEATS; ++repeat) {
+        for (unsigned i = 0; i < PREFIX_ARMS; ++i) {
+            const unsigned arm = (i + repeat) % PREFIX_ARMS;
+            struct prefix_trial *const t = &prefix_trace->trial[repeat][arm];
+            const bool complete = measure_prefix(t, ram, source, arm, words);
+            failed |= t->failed;
+            if (!complete)
+                goto done;
+        }
+    }
+done:
+    data_cache_hit_writeback(prefix_trace, sizeof *prefix_trace);
+    data_cache_hit_writeback(&prefix_trace, sizeof prefix_trace);
+    accu_exact(result, failed, 0);
+}
+
+__attribute__((cold)) static void emit_prefix(struct text_chunk *chunk, rsp_timing_text_line emit)
+{
+    if (!prefix_trace || !prefix_trace->source)
+        return;
+    for (unsigned repeat = 0; repeat < PREFIX_REPEATS; ++repeat) {
+        const struct prefix_trial *const row = prefix_trace->trial[repeat];
+        for (unsigned arm = 0; arm < PREFIX_ARMS; ++arm) {
+            const struct prefix_trial *const t = &row[arm];
+            if (!t->irq.release && !t->failed)
+                continue;
+            emit(chunk, "ACCU64/1 SPPREFIX %u %u %u %u %u %u %u %02x %08x %08x %02x %02x %08x %03x %03x %02x\n",
+                 RSP_DMA_PREFIX_ID, repeat, arm, t->beam, t->irq.release, t->irq.lo, t->irq.hi, t->mask,
+                 t->before_cause, t->irq.cause, t->pending, t->ack, t->after_cause, t->status, t->pc, t->failed);
+            emit(chunk, "ACCU64/1 SPPREFIXDATA %u %u %u %06x %04x %06x %08x %08x %08x %08x %04x %08x %08x\n",
+                 RSP_DMA_PREFIX_ID, repeat, arm, prefix_trace->source, t->local, t->dram, t->rd_len,
+                 t->wr_len, t->tally, t->before_drain, t->table_end, t->hashes[0], t->hashes[1]);
+            if (arm && t->irq.hi && row[0].irq.hi)
+                emit(chunk, "ACCU64/1 SPPREFIXDELTA %u %u %u %+d %+d\n",
+                     RSP_DMA_PREFIX_ID, repeat, arm,
+                     (int32_t)t->irq.lo - (int32_t)row[0].irq.hi, (int32_t)t->irq.hi - (int32_t)row[0].irq.lo);
+        }
+    }
+}
+
 __attribute__((cold)) void accu_rsp_timing_emit(unsigned id, struct text_chunk *chunk, rsp_timing_text_line emit)
 {
+    if (id == RSP_DMA_PREFIX_ID) {
+        emit_prefix(chunk, emit);
+        return;
+    }
     if (id == RSP_FC0_ID) {
         fc0_emit(chunk, emit);
         return;
@@ -5089,6 +5367,7 @@ const struct accu_test accu_rsp_tests[] = {
     {288, "rsp.imem.align-both", imem_align_both},
     {RSP_FC0_ID, "rsp.fc0-data-scheduler", fc0_scheduler},
     {RSP_SCALAR_BRANCH_ID, "rsp.scalar-branch-issue", scalar_branch},
+    {RSP_DMA_PREFIX_ID, "rsp.ordinary-dma-prefix", rsp_dma_prefix},
     {RSP_CACHE_WRITEBACK_TAG, "cpu.dcache.hit-writeback-tag", cache_writeback_tag},
     {RSP_CACHE_WRITEBACK_CONFLICT, "cpu.dcache.hit-writeback-conflict", cache_writeback_conflict},
     {RSP_CACHE_DIRTY_CONFLICT, "cpu.dcache.dirty-conflict", cache_dirty_conflict},

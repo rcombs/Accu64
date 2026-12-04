@@ -1,0 +1,10 @@
+#ifndef ACCU64_RSP_PREFIX_H
+#define ACCU64_RSP_PREFIX_H
+
+#define RSP_PREFIX_COUNT 48
+#define RSP_PREFIX_TABLE 0xd00
+#define RSP_PREFIX_LENGTH 0xef8
+#define RSP_PREFIX_RESULT 0xf00
+#define RSP_PREFIX_RELEASE 0x12d
+
+#endif
