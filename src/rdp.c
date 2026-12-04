@@ -527,6 +527,7 @@ const struct accu_test accu_rdp_tests[] = {
     {RDP_LOADBLOCK_FIRST + 1, "rdp.loadblock-loadtile.stall", accu_rdp_loadblock_stall},
     {RDP_LOADBLOCK_LAST, "rdp.loadblock-loadtile.wrapped", accu_rdp_loadblock_wrapped},
     {RDP_DEFERRED_SYNC_ID, "rdp.fullsync.deferred-fifo-tail", accu_rdp_deferred_sync},
+    ACCU_OBSERVATION(RDP_BOOT_TMEM_ID, "rdp.boot-tmem", accu_rdp_boot_tmem_result),
     {RSP_IMEM_HALT_ID, "rsp.imem-halt-queued-drain", accu_imem_halt_drained},
     {RSP_IMEM_HALT_BLOCKED_ID, "rsp.imem-halt-blocked-dpc", accu_imem_halt_blocked},
 #if ACCU64_RDP_FROZEN_QUEUE

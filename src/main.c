@@ -31,7 +31,7 @@
 #endif
 #include "build_id.inc"
 
-#define MAX_TESTS (674 + ACCU64_AI_SETUP_DIAGNOSTIC + ACCU64_CPU_TRAVERSAL + ACCU64_RDP_FROZEN_QUEUE)
+#define MAX_TESTS (675 + ACCU64_AI_SETUP_DIAGNOSTIC + ACCU64_CPU_TRAVERSAL + ACCU64_RDP_FROZEN_QUEUE)
 #define MAX_PAGES ((MAX_TESTS + ACCU_PAGE_SIZE - 1) / ACCU_PAGE_SIZE)
 #define GRID_X 10
 #define GRID_Y 178
@@ -879,6 +879,7 @@ int main(void)
 
 
 
+    accu_rdp_capture_boot_tmem();
     generation = 1;
     run_all(NULL);
     /* Publish to RAM before probing optional I/O. An emulator test runner can

@@ -1,4 +1,5 @@
 #include "rdp_test.h"
+#include "fault.h"
 #include "mode_config.inc"
 
 #if ACCU64_RDP_FROZEN_QUEUE
@@ -394,6 +395,9 @@ CASE(accu_copy_0d_steep_z, STEEP_Z)
 #undef CASE
 
 static struct seed_run *seed_runs;
+static struct accu_row boot_tmem_row;
+static struct tmem_readback boot_tmem_readback;
+static uint16_t *boot_tmem;
 
 struct latch_run {
     struct seed_run seeded;
@@ -416,19 +420,26 @@ static uint32_t read_tmem(struct tmem_readback *r, uint16_t *dest, const uint16_
 {
     /* RGBA16 32 x 64, eight TMEM qwords per row. LoadTile and the
      * rectangle use the same odd-row packing. */
-    const uint32_t list[] = {
+    const uint32_t upload[] = {
         0xe7000000, 0, 0xef000000, 0, /* Load in one-cycle mode. */
         0xfd10001f, bus(source),
         0xf5101000, 0x07000000, 0xe6000000, 0, 0xf4000000, 0x0707c0fc,
+    };
+    const uint32_t copy[] = {
         0xe7000000, 0, 0xf5101000, 0, 0xf2000000, 0x0007c0fc,
         0xff10001f, bus(dest), 0xed000000, 0x00080100, 0xef200000, 0,
-        0xe407c0fc, 0, 0, 0x10000400, 0xe9000000, 0,
+        /* The load-only control substitutes two NOPs for TexRect. */
+        readback_rect ? 0xe407c0fc : 0, 0, 0, readback_rect ? 0x10000400 : 0,
+        0xe9000000, 0,
     };
-    memcpy(commands, list, sizeof list);
-    if (!readback_rect)
-        memset(commands + 24, 0, 4 * sizeof *commands); /* Two NOPs in place of TexRect. */
-    data_cache_hit_writeback(commands, sizeof list);
-    const uint32_t from = bus(commands), end = from + sizeof list;
+    size_t offset = 0;
+    if (source) {
+        memcpy(commands, upload, sizeof upload);
+        offset = sizeof upload;
+    }
+    memcpy((char *)commands + offset, copy, sizeof copy);
+    data_cache_hit_writeback(commands, offset + sizeof copy);
+    const uint32_t from = bus(commands), end = from + offset + sizeof copy;
     dpc[DPC_START] = from;
     dpc[DPC_END] = end;
     dma_barrier();
@@ -439,7 +450,15 @@ static uint32_t read_tmem(struct tmem_readback *r, uint16_t *dest, const uint16_
     r->attempted = 1;
     if (!complete || r->current != end || (r->status & DPC_BUSY))
         return TAG_SETUP;
-    return 0;
+
+    volatile const uint16_t *const readback = UncachedAddr(dest);
+    for (unsigned i = 0; i < TAG_GUARD; ++i) {
+        r->guards += readback[(int)i - TAG_GUARD] != TMEM_READBACK_FILL;
+        r->guards += readback[TAG_PIXELS + i] != TMEM_READBACK_FILL;
+    }
+    *mi_mode = 0x800;
+    dma_barrier();
+    return r->guards || (*mi_interrupt & MI_DP) ? TAG_READBACK : 0;
 }
 
 static uint32_t seed_tmem(struct tmem_readback *r, unsigned seed, bool readback_rect)
@@ -456,7 +475,7 @@ static uint32_t seed_tmem(struct tmem_readback *r, unsigned seed, bool readback_
     data_cache_hit_writeback_invalidate(source, count * sizeof *source);
 
     const uint32_t failed = read_tmem(r, dest, source, readback_rect);
-    if (failed)
+    if (failed == TAG_SETUP)
         return failed; /* DPC may still reference this allocation. */
     volatile const uint16_t *const readback = UncachedAddr(dest);
     for (unsigned i = 0; i < TAG_PIXELS; ++i) {
@@ -470,14 +489,8 @@ static uint32_t seed_tmem(struct tmem_readback *r, unsigned seed, bool readback_
             ++r->mismatches;
         }
     }
-    for (unsigned i = 0; i < TAG_GUARD; ++i) {
-        r->guards += readback[(int)i - TAG_GUARD] != TMEM_READBACK_FILL;
-        r->guards += readback[TAG_PIXELS + i] != TMEM_READBACK_FILL;
-    }
-    *mi_mode = 0x800;
-    dma_barrier();
     free(source);
-    return r->mismatches || r->guards || (*mi_interrupt & MI_DP) ? TAG_READBACK : 0;
+    return failed | (r->mismatches ? TAG_READBACK : 0);
 }
 
 static bool tagged_first_row(const uint32_t row[4], unsigned seed)
@@ -490,6 +503,49 @@ static bool tagged_first_row(const uint32_t row[4], unsigned seed)
             return false;
     }
     return true;
+}
+
+static void capture_boot_tmem(struct accu_result *result)
+{
+    if (!accu_rdp_claim(result))
+        return;
+    const size_t count = TAG_PIXELS + 2 * TAG_GUARD;
+    uint16_t *const storage = memalign(64, count * sizeof *storage);
+    if (!storage) {
+        accu_skip(result, 2);
+        return;
+    }
+    for (unsigned i = 0; i < count; ++i)
+        storage[i] = TMEM_READBACK_FILL;
+    data_cache_hit_writeback_invalidate(storage, count * sizeof *storage);
+
+    uint16_t *const dest = storage + TAG_GUARD;
+    const uint32_t failed = read_tmem(&boot_tmem_readback, dest, NULL, true);
+    if (failed) {
+        if (failed != TAG_SETUP)
+            free(storage);
+        accu_exact(result, failed, 0);
+        return;
+    }
+    boot_tmem = dest;
+    uint32_t hash = 2166136261u;
+    for (unsigned i = 0; i < TAG_PIXELS; ++i) {
+        hash = (hash ^ (dest[i] >> 8)) * 16777619u;
+        hash = (hash ^ (dest[i] & 0xff)) * 16777619u;
+    }
+    accu_observe(result, hash);
+}
+
+void accu_rdp_capture_boot_tmem(void)
+{
+    static const struct accu_test test = {.run = capture_boot_tmem};
+    boot_tmem_row.test = &test;
+    accu_run_guarded(&boot_tmem_row);
+}
+
+void accu_rdp_boot_tmem_result(struct accu_result *result)
+{
+    *result = boot_tmem_row.result;
 }
 
 static void copy_tmem_seed(struct accu_result *result, unsigned seed)
@@ -552,6 +608,20 @@ void accu_copy_z_words(struct accu_result *r) { latch_case(r, LATCH_Z); }
 
 void accu_copy_0d_emit(unsigned id, struct text_chunk *chunk, rdp_text_line emit)
 {
+    if (id == RDP_BOOT_TMEM_ID) {
+        const struct tmem_readback *const r = &boot_tmem_readback;
+        if (r->attempted)
+            emit(chunk, "ACCU64/1 BOOTTMEM %u %06x %03x %02x %u\n",
+                 id, r->current, r->status, r->mi, r->guards);
+        if (boot_tmem) {
+            for (unsigned i = 0; i < TAG_PIXELS; i += 8) {
+                const uint16_t *const p = boot_tmem + i;
+                emit(chunk, "ACCU64/1 BOOTTMEMDATA %u %u %04x%04x%04x%04x%04x%04x%04x%04x\n",
+                     id, i, p[0], p[1], p[2], p[3], p[4], p[5], p[6], p[7]);
+            }
+        }
+        return;
+    }
     const bool tagged = id >= RDP_TMEM_TAG_FIRST && id <= RDP_TMEM_TAG_LAST;
     const bool latched = id >= RDP_COPY_LATCH_FIRST && id <= RDP_COPY_LATCH_LAST;
     if (tagged ? !seed_runs : latched ? !latch : !is_copy_0d_test(id))
