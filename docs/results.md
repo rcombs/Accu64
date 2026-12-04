@@ -1316,6 +1316,25 @@ unfrozen, raw DP, settled, DP ACK and recovery. Failure bits
 and ACK, pixels and guards, settled retirement, and recovery.
 The result allocates one byte to each arm in arm order.
 
+ID 1127 emits `RDPPARTIAL` with decimal ID, trial index, RSP NOP
+slots and arm (0 sham, 1 freeze). Hexadecimal fields give the
+failure mask, triangle start, RSP CURRENT before and after the
+status write, and RSP STATUS afterward. Four decimal Count values
+bracket the two raw DP assertions relative to RSP release. A zero
+upper bound means the poll did not observe an assertion at that
+stage. The last two hexadecimal fields give the original and
+successor surface guards.
+
+`RDPPARTIALEDGE` gives decimal ID, trial, stage and Count bracket,
+then hexadecimal DPC START, END, CURRENT, STATUS, raw MI and the
+two sampled pixels. The stages are RSP done, successor START,
+successor END, held, thaw, first wait, first ACK, END restrobe,
+second wait and settled. Failure bits 0–7 denote setup, held
+fetch, early draw, early IRQ, first DP or ACK, fresh successor
+DP, settled state or guards, and missing partial-fetch witness.
+The result ORs the trial failures and the cross-trial partial
+fetch check.
+
 ID 1109 emits `RDPFREEZE` with decimal ID and arm (0 open, 1
 healthy frozen, 2 stalled frozen), hexadecimal failure bitmap,
 primary START/END and successor START/END, and two decimal

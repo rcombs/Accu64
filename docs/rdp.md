@@ -39,6 +39,8 @@ batches.
   [LoadBlock history](#loadblock-history-before-loadtile)
 - **1124** tests deferred FullSync with an unread FIFO tail.
   [Deferred FullSync](#deferred-fullsync-with-an-unread-fifo-tail)
+- **1127** tests mapped triangle fetch during FREEZE and an END-only restart.
+  [Partial triangle fetch](#mapped-triangle-fetch-during-freeze)
 
 Select a row with A or send `RUN <id>` over USB. On the original N64, run
 each stalling case last on a fresh boot and power-cycle before running
@@ -829,6 +831,33 @@ verifies that the pending range can subsequently finish.
 The automatic batch skips this case. Select #1124 in the menu
 or use `RUN 1124` over USB. [Console qualification](qualification.md#deferred-fullsync-with-an-unread-fifo-tail)
 [Raw result format](results.md#text)
+
+### Mapped triangle fetch during FREEZE
+
+ID 1127 uses private RDRAM command and color buffers with scanout off.
+The RSP starts a list of ten NOPs, a 14-qword one-cycle shaded-Z
+triangle and FullSync. The triangle starts at a 2 KiB boundary. At
+each of eight instruction offsets the RSP reads CURRENT, writes
+FREEZE or zero, then reads CURRENT and STATUS again. The offsets
+cover the transition from the NOP prefix to a partially fetched
+triangle. The exact qword and Count values are reported as samples.
+
+The CPU offers a disjoint START and END while FREEZE is held. It
+checks that the original draw and raw MI.DP stay clear even when
+CURRENT fetches through the successor END. After thaw, the first
+DP must accompany only the original marker. The CPU acknowledges
+that DP and repeats END without repeating START. The successor
+marker must then be visible with a separate, fresh DP. The sham
+uses the same commands and checks both final markers and guards.
+The IRQ and settled snapshots allow CMD_BUSY to remain set during
+the handoff, then check that the device retires. The short-END and
+pending-ownership cases have their own controls.
+
+The automatic batch skips this test. Select #1127 or send `RUN 1127`
+after a fresh boot. The `RDPPARTIAL` trace includes the RSP witness
+and Count brackets for the raw IRQs. `RDPPARTIALEDGE` preserves
+the DPC registers, MI and both pixels at each CPU checkpoint.
+[Console qualification](qualification.md#mapped-triangle-fetch-during-freeze)
 
 ### COPY16 opcode 0D and edge step
 
