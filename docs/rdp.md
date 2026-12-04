@@ -618,3 +618,30 @@ sample brackets, so a difference that overlaps zero is unresolved
 at this polling cadence. The result row scores the mean midpoint
 of LoadBlock minus LoadSync at 2,048 bytes and 16 repetitions
 without drawing. The other timings remain individual observations.
+
+### COPY16 opcode 0D and edge step
+
+IDs 1102–1105 use a private RGBA16 image, depth surface and
+texture, plus two RGBA32 markers. The only triangle is opcode
+0D, with constant authored shade and Z coefficients. Each arm
+first submits a FullSync immediately before the triangle.
+CURRENT reaching this first END, the first marker, and raw
+MI.DP verify the setup. After ACK, the guest replays the setup
+with that FullSync replaced by a NOP and extends END through
+the triangle, the second marker and a final FullSync.
+
+The narrow arms share a two-row, eight-pixel clip and the same
+right-major orientation. The straight case has constant left
+and right X. The stepped case uses a 4,096-pixel-per-scanline
+delta on the major and minor edges. The two modes differ only
+in the Z_COMPARE bit of SetOtherModes. ID 1102 also runs an
+empty span and a 321-pixel-wide straight-sided control in a
+352-pixel framebuffer.
+
+Each test records the first terminal CURRENT and the first raw
+MI.DP as separate Count brackets. The blocked arms sample the
+cursor, STATUS, counters, marker words, two rows and the leading
+guard at 100 ms and one second. These cases run through the
+menu or `RUN 1102` through `RUN 1105`. Use a fresh boot for
+each potentially stalling arm. The stall can persist after
+the guest returns to the menu.

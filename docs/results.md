@@ -861,3 +861,20 @@ SP_STATUS after ACK. In the interrupt-disabled arm the last
 audio event brackets HALT/BROKE and its ACK is omitted.
 `GFXBREAKTAIL` gives the signed raw later-DP minus graphics-SP
 bracket in Count.
+
+IDs 1102–1105 emit `COPY0D` with ID, arm, hexadecimal failure
+bitmap, list start, prefix END and final END, then decimal
+Count brackets for terminal CURRENT and first raw MI.DP.
+A zero upper IRQ bound indicates the assertion was unobserved.
+Arms 0–5 are empty, straight, wide straight, straight with
+Z_COMPARE, steep, and steep with Z_COMPARE. Bitmap bits 0–5
+score the primer, fetch, IRQ, markers, pixels/guard, and STATUS
+independently.
+
+`COPY0DEDGE` gives ID, arm, checkpoint, decimal Count, then
+hexadecimal CURRENT, STATUS, MI_INTR, DPC CLOCK and PIPEBUSY,
+first and trailing markers, and the leading framebuffer guard.
+`COPY0DROWS` reports the first four words of each of the two
+framebuffer rows at that checkpoint. Checkpoint 0 is the
+before-triangle control, 1 is early, and 2 is the one-second
+holdout.
