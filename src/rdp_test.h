@@ -18,7 +18,7 @@ enum {
     MI_DP = 0x20,
     DPC_BUSY = START_VALID | END_VALID | DMA_BUSY | COMMAND_BUSY,
 };
-enum { RDP_WRAP_ID = 305, RDP_COPY_STALL_ID = 306, RDP_COPY_RECT_FIRST = 307, RDP_COPY_RECT_LAST = 308 };
+enum { RDP_WRAP_ID = 305, RDP_COPY_STALL_ID = 306, RDP_COPY_RECT_FIRST = 307, RDP_COPY_RECT_LAST = 308, RDP_WRAP_QUEUE_ID = 309 };
 
 static volatile uint32_t *const dpc = (void *)0xa4100000;
 static volatile uint32_t *const mi_mode = (void *)0xa4300000;
@@ -28,6 +28,9 @@ static volatile uint32_t *const sp_status = (void *)0xa4040010;
 bool accu_rdp_claim(struct accu_result *);
 void accu_rdp_restore(void);
 bool accu_rdp_wait_dp(void);
+bool accu_rdp_wrap_begin(struct accu_result *, unsigned bytes);
+bool accu_rdp_wrap_finish(void);
+void accu_rdp_wrap_queue(struct accu_result *);
 enum { RDP_COPY_WIDTH = 1024, RDP_COPY_HEIGHT = 8 };
 extern uint32_t accu_copy_commands[128], accu_copy_color[RDP_COPY_WIDTH * RDP_COPY_HEIGHT];
 extern uint32_t accu_copy_texture[8], accu_copy_marks[4];
@@ -36,6 +39,7 @@ void accu_rdp_copy_stall(struct accu_result *);
 void accu_rdp_copy_rect_aligned(struct accu_result *);
 void accu_rdp_copy_rect_offset(struct accu_result *);
 struct text_chunk;
+void accu_rdp_wrap_queue_emit(unsigned id, struct text_chunk *, void (*emit)(struct text_chunk *, const char *, ...));
 void accu_rdp_wrap_emit(unsigned id, struct text_chunk *, void (*emit)(struct text_chunk *, const char *, ...));
 void accu_rdp_copy_rect_emit(unsigned id, struct text_chunk *, void (*emit)(struct text_chunk *, const char *, ...));
 void accu_rdp_copy_emit(unsigned id, struct text_chunk *, void (*emit)(struct text_chunk *, const char *, ...));

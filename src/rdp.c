@@ -178,11 +178,12 @@ enum {
 _Static_assert(WRAP_BYTES <= 0x400, "Stage commands below the CPU text");
 static volatile uint32_t *const wrap_low = (void *)0xa0000000;
 static void *const wrap_cached = (void *)0x80000000;
-static uint32_t wrap_saved[WRAP_BYTES / sizeof(uint32_t)]
+static uint32_t wrap_saved[0x400 / sizeof(uint32_t)]
     __attribute__((section(".gnu.linkonce.b.accu64_wrap_saved")));
 static uint32_t wrap_pixel[4] __attribute__((aligned(64)));
 static uint32_t wrap_pending[2] __attribute__((aligned(16)));
 static uint32_t wrap_sr;
+static unsigned wrap_bytes;
 static bool wrap_owned;
 
 struct wrap_edge { uint32_t tick, start, end, current, status, mi, sp, pc; };
@@ -204,16 +205,43 @@ __attribute__((cold)) static void wrap_restore(void)
             dpc[DPC_END] = dpc[DPC_START]; /* Release the outstanding latch with an empty range. */
     }
     dma_barrier();
-    for (unsigned i = 0; i < WRAP_BYTES / 4; ++i)
+    for (unsigned i = 0; i < wrap_bytes / 4; ++i)
         wrap_low[i] = wrap_saved[i];
     dma_barrier();
-    inst_cache_hit_invalidate(wrap_cached, WRAP_BYTES);
+    inst_cache_hit_invalidate(wrap_cached, wrap_bytes);
     wrap_restored = true;
-    for (unsigned i = 0; i < WRAP_BYTES / 4; ++i)
+    for (unsigned i = 0; i < wrap_bytes / 4; ++i)
         wrap_restored &= wrap_low[i] == wrap_saved[i];
     wrap_owned = false;
     accu_rdp_restore();
     __asm__ volatile("mtc0 %0,$12; nop; nop; nop" :: "r"(wrap_sr) : "memory");
+}
+
+__attribute__((cold)) bool accu_rdp_wrap_begin(struct accu_result *result, unsigned bytes)
+{
+    wrap_restored = false;
+    if (!accu_rdp_claim(result))
+        return false;
+    if (!claim_rdp_sp()) {
+        accu_skip(result, 1);
+        return false;
+    }
+    assert(bytes <= sizeof wrap_saved && !(bytes & 7));
+    wrap_bytes = bytes;
+    __asm__ volatile("mfc0 %0,$12" : "=r"(wrap_sr));
+    __asm__ volatile("mtc0 %0,$12; nop; nop; nop" :: "r"(wrap_sr & ~1u) : "memory");
+    accu_on_cleanup(wrap_restore);
+    data_cache_hit_writeback_invalidate(wrap_cached, bytes);
+    for (unsigned i = 0; i < bytes / 4; ++i)
+        wrap_saved[i] = wrap_low[i];
+    wrap_owned = true;
+    return true;
+}
+
+__attribute__((cold)) bool accu_rdp_wrap_finish(void)
+{
+    wrap_restore();
+    return wrap_restored;
 }
 
 __attribute__((cold)) static void wrap_sample(struct wrap_run *r, unsigned edge, uint32_t start)
@@ -351,22 +379,10 @@ __attribute__((cold)) static void wrap_trial(struct wrap_run *r, bool fullsync)
 
 __attribute__((cold)) static void wrapped_fullsync(struct accu_result *result)
 {
-    wrap_restored = false;
     for (unsigned i = 0; i < 2; ++i)
         wrap_runs[i] = (struct wrap_run){0};
-    if (!accu_rdp_claim(result))
+    if (!accu_rdp_wrap_begin(result, WRAP_BYTES))
         return;
-    if (!claim_rdp_sp()) {
-        accu_skip(result, 1);
-        return;
-    }
-    __asm__ volatile("mfc0 %0,$12" : "=r"(wrap_sr));
-    __asm__ volatile("mtc0 %0,$12; nop; nop; nop" :: "r"(wrap_sr & ~1u) : "memory");
-    accu_on_cleanup(wrap_restore);
-    data_cache_hit_writeback_invalidate(wrap_cached, WRAP_BYTES);
-    for (unsigned i = 0; i < WRAP_BYTES / 4; ++i)
-        wrap_saved[i] = wrap_low[i];
-    wrap_owned = true;
 
     line[0] = wrap_pending[0] = 0xe9000000;
     line[1] = wrap_pending[1] = 0;
@@ -388,8 +404,10 @@ __attribute__((cold)) static void wrapped_fullsync(struct accu_result *result)
 __attribute__((cold)) void accu_rdp_wrap_emit(unsigned id, struct text_chunk *chunk,
                                              void (*emit)(struct text_chunk *, const char *, ...))
 {
-    if (id != RDP_WRAP_ID)
+    if (id != RDP_WRAP_ID) {
+        accu_rdp_wrap_queue_emit(id, chunk, emit);
         return;
+    }
     for (unsigned arm = 0; arm < 2; ++arm) {
         const struct wrap_run *r = &wrap_runs[arm];
         if (!r->valid)
@@ -476,6 +494,7 @@ const struct accu_test accu_rdp_tests[] = {
     {RDP_COPY_STALL_ID, "rdp.copy-triangle-stall", accu_rdp_copy_stall},
     {RDP_COPY_RECT_FIRST, "rdp.copy32-rectangle-aligned", accu_rdp_copy_rect_aligned},
     {RDP_COPY_RECT_LAST, "rdp.copy32-rectangle-offset", accu_rdp_copy_rect_offset},
+    {RDP_WRAP_QUEUE_ID, "rdp.wrapped-queued-start-end", accu_rdp_wrap_queue},
 #define PAIR_CASE(id, initial, command) {id, "DPC CPU " #initial "/" #command, cpu_##id},
 #include "rdp_pairs.inc"
 #undef PAIR_CASE
