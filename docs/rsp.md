@@ -292,6 +292,31 @@ is 119,000–128,000 Count. Between the 40,000 and 84,000 Count quiet
 samples, both arms must progress by 8–9 payload bytes per Count.
 These bounds apply to this guest and its sampling schedule.
 
+### Ordinary DMA prefix to BREAK
+
+ID 1027 runs one program with 24 pairs of short RSP-issued descriptors.
+Each descriptor has four 16-byte rows with a 16-byte RDRAM skip and
+its own DMEM and RDRAM slot. The no-DMA control substitutes NOPs at the
+two length writes. Read-only, write-only and mixed serial arms wait for
+BUSY to clear before each offer. The mixed FIFO arm waits for FULL
+before both offers, so each command can queue behind an active transfer.
+All arms drain before the same terminal BREAK. The scratch word at
+DMEM FC0 has the same synthetic guard value throughout.
+
+Each arm starts at VI half-line 192 with scanout blanked. The CPU
+warms the observer in I-cache, masks interrupt dispatch, and leaves
+only SP unmasked at MI. Between HALT release and the first CP0 Cause
+IP2 observation, the observer reads CP0 registers exclusively. It
+then samples raw MI, HALT/BROKE, both DMA cursors and LENs, and confirms
+the ACK. The RSP reports asserted BUSY or FULL samples before offers,
+BUSY samples during final drain, and FULL observations after second offers.
+The CPU verifies the descriptor walk, every DMEM and RDRAM payload
+word and the guards, including the skipped RDRAM gaps. Each arm runs
+four times. Completion and signed Count contrasts are reported
+separately from the functional checks.
+[Raw result format](results.md#text)
+[Qualification](qualification.md#ordinary-rsp-dma-prefix)
+
 ### Scheduler timing with scratch data at DMEM FC0
 
 ID 392 starts both arms at the same VI line with DMEM FC0 set to 2.

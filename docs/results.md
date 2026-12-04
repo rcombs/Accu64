@@ -726,6 +726,25 @@ All Counts use the timestamp before the release write.
 `SPFC0DELTA` gives decimal ID and pair, followed by the signed
 changed-minus-retained lower and upper Count bounds.
 
+ID 1027 emits `SPPREFIX` with decimal ID, repeat, arm, launch
+VI_CURRENT, release upper bound and CP0 IP2 lower and upper Count.
+Arms 0–4 are no DMA, read-only, write-only, mixed BUSY and mixed
+FULL. Hexadecimal fields then give the MI mask, CPU Cause before
+release, Cause at first IP2, raw MI before and after ACK, Cause
+after ACK, SP_STATUS, SP_PC and failure bits. Count is relative to
+the timestamp immediately before the release write.
+
+`SPPREFIXDATA` gives ID, repeat, arm, then hexadecimal RDRAM
+base, terminal MEM_ADDR and DRAM_ADDR, both LENs, two RSP tallies
+and terminal descriptor-table pointer, and the DMEM and RDRAM
+hashes. The first tally includes the final drain. The second ends
+after the last offer. The high byte counts FULL observations after
+second offers. The low 24 bits count asserted wait samples.
+`SPPREFIXDELTA` gives decimal ID, repeat, arm and signed
+lower and upper Count differences from its no-DMA control.
+Result bits 0–5 cover setup, BREAK and ACK, drain, DMA cursors and
+LENs, payload and guards, and wait or FIFO witnesses.
+
 ID 393 emits `IMEMQUEUE` with decimal ID, repeat and arm (0 masks
 BREAK IRQ, 1 enables it). The hexadecimal bitmap, incoming RDRAM
 base, successor destination, launch DPC CURRENT and STATUS, and RSP
