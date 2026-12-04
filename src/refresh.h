@@ -20,6 +20,15 @@ bool accu_refresh_window(struct accu_result *, bool automatic, struct accu_refre
 bool accu_refresh_pause(struct accu_result *);
 bool accu_refresh_resume(struct accu_result *);
 
+uint32_t accu_refresh_devices_busy(void);
+void accu_refresh_bank_fault(void);
+
+enum { RI_BANK_WITNESS = 1230 };
+extern const struct accu_test accu_refresh_bank_tests[];
+struct text_chunk;
+void accu_refresh_bank_emit(unsigned id, struct text_chunk *,
+                           void (*emit)(struct text_chunk *, const char *, ...));
+
 /* Fault guard hooks, independent of the test's device cleanup callback. */
 void accu_refresh_fault(void);
 void accu_refresh_cleanup(struct accu_result *);

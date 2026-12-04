@@ -33,6 +33,7 @@ static void fault_handler(exception_t *exception)
     }
     uint32_t address;
     __asm__ volatile("mfc0 %0,$8" : "=r"(address));
+    accu_refresh_bank_fault();
     accu_refresh_fault();
     enum accu_kind kind = exception->code == expected_code ? ACCU_EXPECTED_FAULT : ACCU_FAULT;
     *active = (struct accu_result){kind, exception->regs->cr, exception->regs->epc, address};

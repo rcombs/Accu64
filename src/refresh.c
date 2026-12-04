@@ -81,6 +81,16 @@ static bool reject(struct accu_result *r, uint32_t value, uint32_t expected)
     return report(r);
 }
 
+uint32_t accu_refresh_devices_busy(void)
+{
+    return ((refresh_read(0xa4040010u) & 0xdu) != 1) |
+                    (uint32_t)!!(refresh_read(0xa410000cu) & 0x740u) << 1 |
+                    (uint32_t)!!refresh_read(0xa4500004u) << 2 |
+                    (uint32_t)!!(refresh_read(0xa450000cu) & 0xc0000000u) << 3 |
+                    (uint32_t)!!(refresh_read(0xa4600010u) & 3u) << 4 |
+                    (uint32_t)!!(refresh_read(0xa4800018u) & 3u) << 5;
+}
+
 bool accu_refresh_begin(struct accu_result *r)
 {
     if (active)
@@ -93,12 +103,7 @@ bool accu_refresh_begin(struct accu_result *r)
         return reject(r, vi, 0);
     if (!(ri & ENABLE))
         return reject(r, ri & ENABLE, ENABLE);
-    uint32_t busy = ((refresh_read(0xa4040010u) & 0xdu) != 1) |
-                    (uint32_t)!!(refresh_read(0xa410000cu) & 0x740u) << 1 |
-                    (uint32_t)!!refresh_read(0xa4500004u) << 2 |
-                    (uint32_t)!!(refresh_read(0xa450000cu) & 0xc0000000u) << 3 |
-                    (uint32_t)!!(refresh_read(0xa4600010u) & 3u) << 4 |
-                    (uint32_t)!!(refresh_read(0xa4800018u) & 3u) << 5;
+    const uint32_t busy = accu_refresh_devices_busy();
     if (busy)
         return reject(r, busy, 0);
     saved_total = refresh_read(VI_H_TOTAL);
