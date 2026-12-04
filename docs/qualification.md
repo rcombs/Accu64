@@ -1,5 +1,67 @@
 # Console qualification
 
+## One-entry VI queue across graphics receive
+
+The ID 380 extension was built from revision `92f18df` with the
+pinned SDK. ROM SHA-256
+`4f76afe43474b76a5f42c8ce92b1abcdfae8e44a20995278d598db9a16dd8b80`.
+The NTSC N64 with Expansion Pak and EverDrive-64 X7 cold-booted
+from volatile USB with four neutral controllers. Both 600-row
+batches recorded 224 exact matches, 142 in-range timings, 231
+observations, one expected breakpoint and the manual-only #306
+skip. ID 139 retained the usual EverDrive boot difference.
+ID 380 passed both startup batches and both targeted `RUN 380`
+runs. The three corrected optical packets matched USB on each boot.
+[Standalone schedule](rdp.md#one-entry-vi-queue-across-graphics-receive)
+
+Each arm contributed 12 trials across the two boots. The table
+gives elapsed Count and signed slack, with the two edges of each
+bracket retained. The graphics wait runs from entry to the upper
+receive bound.
+
+| Arm | Graphics wait | Raw VI − receive | Handler − receive | Raw VI − consume | Handlers in wait | Next token |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Early | 8,904 to 10,388 | +4,088 to +5,724 | +4,379 to +5,916 | +928 to +2,591 | 0 | 2 |
+| Inside wait | 8,951 to 10,413 | -4,786 to -3,201 | -4,501 to -3,009 | -7,923 to -6,322 | 1 | 3 |
+| Receive boundary | 8,987 to 10,423 | +885 to +2,361 | +1,078 to +2,553 | -2,258 to -770 | 0 | 3 |
+
+All arms started with token 1 and independently verified the fill,
+terminal DPC CURRENT, raw DP, DP acknowledge and software graphics
+post. END to raw MI.DP was 10,147 to 10,354 Count at startup and
+8,876 to 9,024 on targeted reruns. The receive-boundary arm
+returned at VI halfline 0 ahead of the raw deadline by
++885 to +1,047 Count at startup and
++2,259 to +2,361 Count on reruns. Token 1 stayed
+in the slot across return and the second VI handler. That handler
+dropped token 2, and token 3 posted after the consumer removed
+token 1. The inside-wait arm had the same queue outcome with the
+drop already observed at graphics return. The early arm accepted
+token 2.
+
+Pinned Mupen v23 on the exact ROM posted token 2 in all nine
+new trials. Its boundary arm returned +11,196 to +11,310
+Count before raw VI and removed token 1 before the handler. Pinned
+ares v15 skipped ID 380 at its setup check in the full batch.
+The Mupen run also reports the earlier #380 arms independently.
+
+An earlier calibration ROM with closer submission phases put the
+startup boundary receive after raw VI. Its targeted rerun landed
+before VI. The final schedule covers both measured completion
+bands with the same 3,100-Count post-receive work.
+
+The cursor-movie q1701 observer motivated this case. The game
+returned from its long graphics receive with zero handled VIs and
+a full one-entry vblank mailbox. These Accu64 windows come from
+the guest's own short RDP list and paced post-receive work.
+Research note `cursor-q1701-scene-preemption.md`.
+
+First USB wire SHA-256 `767221e9a5d3c68a5caf68b4e17df4929e058a1aad1602bd35ed557e8df238d4`.
+First USB text SHA-256 `e36d67a89983526e9c4320394f26ac3e7d937a011705908a7adbf1739aa321d5`.
+Holdout USB wire SHA-256 `e17455bbc3d5d69e2fcbe2402ebcb11eec3cf48754b2336096534c1a404e6021`.
+Holdout USB text SHA-256 `68f7ef0a709068f82bb0d333efa41d6e2c7644ba7a932165cb2c8f72040ce9df`.
+Mupen RAM packet SHA-256 `07b345a24bbdd4f7bc26c14730ea668f1401865837c0a1cbce207460ff94250a`.
+ares RAM packet SHA-256 `f17f3f9075a081e40efe9b74fd4358dd3e1f010a4f75c94c8d42e3adbf3da01e`.
+
 ## Same-address RSP branch during maximal IMEM DMA
 
 ID 399 was built from revision `334340c` with the pinned SDK.
