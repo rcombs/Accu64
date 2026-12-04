@@ -1,6 +1,6 @@
 # CPU checks
 
-IDs 1–2 exercise exception recovery, 10–13 check instruction-cache visibility after SP DMA, and 20–31 measure a CP0 producer-to-consumer delay. IDs 700–780 check COP1 data-cache and arithmetic timing. IDs 781–795 check integer LW refill history and the adjacent load-use delay. Use the stable IDs when comparing the screen, USB text, or binary report. [Result formats](results.md) · [CPU tests](../src/cpu.c)
+IDs 1–2 exercise exception recovery, 10–13 check instruction-cache visibility after SP DMA, and 20–31 measure a CP0 producer-to-consumer delay. IDs 700–780 check COP1 data-cache and arithmetic timing. IDs 781–795 check integer LW refill history and the adjacent load-use delay. ID 796 times mixed COP1 matrix packing. Use the stable IDs when comparing the screen, USB text, or binary report. [Result formats](results.md) · [CPU tests](../src/cpu.c)
 
 ## Breakpoint recovery
 
@@ -308,6 +308,38 @@ The standalone ROM SHA-256 was
 packet SHA-256 was
 `018649009f5e3418c4ca4e38ce881ba2d1fae2917dde1aa3c6acffe337078bfc`.
 [Operands and result checks](../src/cop1.c) · [Timed loops](../src/cop1_programs.S)
+
+## Mixed COP1 matrix packing
+
+ID 796 packs 64 rows of four single-precision values into signed
+16.16 fixed point. Each row stores two packed high-halfword pairs
+and two packed low-halfword pairs. Signed, fractional and
+sub-fixed-LSB operands rotate through the lanes. The test checks
+each stored word, unchanged inputs, outside guards, conversion
+flags and dirty-donor publication. Every arm produces the same
+packed-data fingerprint.
+
+The tight schedule runs LWC1, MUL.S, TRUNC.W.S and MFC1 for each
+element before starting the next. The spaced schedule groups the
+four loads, four multiplies, four conversions and four moves.
+The instructions, register assignments, iteration count, integer
+packing and stores match. Both instruction paths are warmed before
+preparing the data cache. Count starts before the loop and stops
+after a SYNC for the stores.
+
+Each schedule sweeps 64 input lines and 64 separate output lines.
+The hot arm fills both sets before the sweep. The clean and dirty
+arms install competing tags exactly 8 KiB away at the same indices.
+Only the dirty arm mutates the first word of each donor line.
+The six arms run in forward and reverse order over eight visits.
+VI scanout is stopped, the other bus masters are idle and ordinary
+RDRAM refresh stays enabled.
+
+The test scores the two hot Count anchors, tight-minus-spaced in
+all three cache states, and clean-minus-hot and dirty-minus-clean
+for both schedules. USB retains all raw samples and signed
+per-visit contrasts, including their spread.
+[Console qualification](qualification.md#mixed-cop1-matrix-packing)
 
 ## LW refill history and load-use timing
 

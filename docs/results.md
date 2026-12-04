@@ -1251,6 +1251,22 @@ identify completion, surface and guard failures, respectively.
 Bits 8–15 are the timing failures in height, Z on/off, and
 CURRENT/DP order.
 
+ID 796 emits `COP1PACK` with decimal ID, trial, cache state,
+schedule and elapsed Count, followed by hexadecimal output
+fingerprint, FCSR and check flags. States 1, 2 and 3 represent
+hot, clean alias and dirty alias. Schedules 0 and 1 are tight
+and spaced. `COP1PACKIDLE` gives ID and the before/after
+pairs of hexadecimal device-busy mask and AI status.
+
+`COP1PACKSCHEDULE` gives ID, visit, cache state and signed
+tight-minus-spaced Count. `COP1PACKCACHE` gives ID, visit,
+schedule, signed clean-minus-hot and signed dirty-minus-clean
+Count. The result bits 0–4 identify packed data, inputs/guards,
+donor writeback, FCSR and idle-state failures. Bits 8–10 are
+schedule contrasts in cache-state order. Bits 11–12, 13–14 and
+15–16 are the clean-minus-hot contrasts, dirty-minus-clean
+contrasts and absolute hot samples, in tight/spaced order.
+
 ID 1133 shares the ID 1132 trial, state, hash and guard
 records. `RDPPLACE` gives decimal ID, trial and moved-region
 mask, then the hexadecimal physical addresses for the command
