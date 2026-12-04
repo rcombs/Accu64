@@ -407,6 +407,7 @@ __attribute__((cold)) void accu_rdp_wrap_emit(unsigned id, struct text_chunk *ch
     if (id != RDP_WRAP_ID) {
         accu_rdp_wrap_queue_emit(id, chunk, emit);
         accu_rdp_texture_load_emit(id, chunk, emit);
+        accu_rsp_graphics_break_emit(id, chunk, emit);
         return;
     }
     for (unsigned arm = 0; arm < 2; ++arm) {
@@ -497,6 +498,7 @@ const struct accu_test accu_rdp_tests[] = {
     {RDP_COPY_RECT_LAST, "rdp.copy32-rectangle-offset", accu_rdp_copy_rect_offset},
     {RDP_WRAP_QUEUE_ID, "rdp.wrapped-queued-start-end", accu_rdp_wrap_queue},
     {RDP_TEXTURE_LOAD_ID, "rdp.texture-load-timing", accu_rdp_texture_load},
+    {RSP_GRAPHICS_BREAK_ID, "rsp.break-while-graphics-pending", accu_rsp_graphics_break},
 #define PAIR_CASE(id, initial, command) {id, "DPC CPU " #initial "/" #command, cpu_##id},
 #include "rdp_pairs.inc"
 #undef PAIR_CASE
