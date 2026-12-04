@@ -1,5 +1,7 @@
 #include "dcache_index.h"
 #include "accu64.h"
+#include "refresh.h"
+#include "count_phase.h"
 
 #include <libdragon.h>
 
@@ -24,16 +26,22 @@ static const struct {
 struct refill_sample {
     uintptr_t target, prime;
     uint32_t before, after, checksum, accumulator, last, prime_word;
+    uint32_t stamps[6];
+    uintptr_t count_code;
 };
 
 _Static_assert(offsetof(struct refill_sample, before) == 8 &&
-               offsetof(struct refill_sample, prime_word) == 28, "Assembly record layout");
+               offsetof(struct refill_sample, prime_word) == 28 &&
+               offsetof(struct refill_sample, stamps) == 32 &&
+               offsetof(struct refill_sample, count_code) == 56,
+               "Assembly record layout");
 
 typedef void (*refill_probe)(unsigned flags, unsigned rotation, uint32_t independent,
                              struct refill_sample *result);
 
 extern const uint32_t accu_refill_probe_begin[], accu_refill_probe_end[];
 extern const uint32_t accu_refill_follower[], accu_refill_dependent_word[];
+extern const uint32_t accu_refill_count_begin[];
 
 static uint32_t refill_code[PROBE_BYTES / 4] __attribute__((aligned(32)));
 _Static_assert(PRIME_OFFSET + LINE_BYTES <= sizeof accu_dcache_scratch, "Refill cache scratch");
@@ -106,6 +114,8 @@ static bool refill_measure(struct accu_result *result, int32_t medians[ARMS])
     saved_vi_control = *vi_control;
     accu_on_cleanup(restore_video);
     *vi_control = 0;
+    if (!accu_refresh_quiet_begin(result))
+        return false;
 
     data_cache_hit_writeback_invalidate(accu_dcache_scratch, PRIME_OFFSET + LINE_BYTES);
     data_cache_hit_writeback_invalidate(refill_code, sizeof refill_code);
@@ -118,6 +128,8 @@ static bool refill_measure(struct accu_result *result, int32_t medians[ARMS])
     struct refill_sample sample = {
         .target = (uintptr_t)accu_dcache_scratch + TARGET_OFFSET,
         .prime = (uintptr_t)ram + PRIME_OFFSET,
+        .count_code = (uintptr_t)refill_code +
+            ((uintptr_t)accu_refill_count_begin - (uintptr_t)accu_refill_probe_begin),
     };
     refill_probe measure = (void *)refill_code;
     uint32_t counts[ARMS][REPEATS];
@@ -129,15 +141,25 @@ static bool refill_measure(struct accu_result *result, int32_t medians[ARMS])
             bool dependent = schedules[arm / 2].dependent;
             install_probe(dependent, words, follower);
             measure(1, 0, INDEPENDENT, &sample); /* Warm the patched I-cache body. */
-            measure(lines | ((arm & 1u) << 8), rotation, INDEPENDENT, &sample);
+            if (!accu_refresh_quiet_pause(result))
+                return false;
+            measure(lines | ((arm & 1u) << 8), rotation | (3u << 8), INDEPENDENT, &sample);
+            if (!accu_refresh_resume(result))
+                return false;
             uint32_t elapsed = sample.after - sample.before;
             if (!elapsed || elapsed >= 1000000) {
                 accu_exact(result, elapsed, 1);
                 return false;
             }
+            uint32_t cycles;
+            if (!accu_count_phase_cycles(sample.stamps, &cycles) ||
+                sample.stamps[2] != sample.before || sample.stamps[3] != sample.after) {
+                accu_exact(result, 0x50484153, 0); /* PHAS: timestamp spacing. */
+                return false;
+            }
             if (!check_refill(result, &sample, lines, rotation, dependent))
                 return false;
-            counts[arm][repeat] = elapsed;
+            counts[arm][repeat] = cycles;
         }
     }
     for (unsigned arm = 0; arm < ARMS; ++arm)
@@ -161,7 +183,7 @@ static const volatile struct { int32_t lower, upper; } refill_bands[] = {
     { \
         int32_t m[ARMS]; \
         if (refill_measure(r, m)) \
-            accu_timing(r, expression, refill_bands[id - REFILL_FIRST_ID].lower, \
+            accu_timing(r, (expression) / 2, refill_bands[id - REFILL_FIRST_ID].lower, \
                         refill_bands[id - REFILL_FIRST_ID].upper); \
     }
 #include "refill_cases.inc"

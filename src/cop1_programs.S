@@ -1,9 +1,11 @@
 /* C supplies one aligned RAM window and its cache-index alias 8 KiB later. */
     .set noreorder
+#include "quiet_window.inc"
     .section .text.accu_cop1_cache,"ax",@progbits
 
 /* Cache preparation touches precisely the 128 indices tested by the loop.
- * It completes before the Count sample, with no stack or RAM read after it.
+ * The later uncached reads condition RI history without allocating D lines.
+ * Keep stack accesses outside the prepared interval.
  */
     .balign 32
 .Lprepare_access:
@@ -32,7 +34,7 @@
      nop
 
 /* Same Count, boundaries and issue pattern for each opcode. The tested
- * data and the clock result are used only after the second Count read.
+ * data and the clock result are used only after the ending timestamp.
  * Every timed iteration touches a new aligned 16-byte cache line.
  */
     .macro access name, instruction, operand, is_fp=0, wide=0
@@ -40,18 +42,39 @@
     .global \name
     .ent \name
 \name:
+    srl     $v1,$a1,8          /* Quiet alignment flags, separate from state. */
+    andi    $a1,$a1,255
     move    $t9,$ra
-    /* Warm both instruction lines of the Count window before data preparation.
+    /* Warm the timestamp prefix and Count window before data preparation.
      * Their residency must not depend on which caller ran or where it linked. */
     lui     $t3,%hi(5f)
     addiu   $t3,$t3,%lo(5f)
+    cache   0x14,-64($t3)
+    cache   0x14,-32($t3)
     cache   0x14,0($t3)          /* Fill I. */
     cache   0x14,32($t3)
+    cache   0x14,64($t3)
     jal     .Lprepare_access
      move   $t7,$a0
     move    $t0,$a3
     dmtc1   $a3,$f8
     li      $t5,128
+    quiet_line_align $v1,$t3,$t1,$t4,$t2,1
+    /* Serialize two private uncached reads to condition recent RI history. */
+    lui     $t3,0x2000
+    or      $t3,$a0,$t3
+    lw      $t8,0($t3)
+    lw      $t8,4096($t3)
+    nop
+    nop
+    nop
+    /* The branch makes the second start spacing five CPU cycles. */
+    mfc0    $t4,$9
+    nop
+    nop
+    mfc0    $t8,$9
+    nop
+    nop
     b       5f
      nop
     .balign 32
@@ -67,8 +90,19 @@
     mfc0    $t2,$9
     nop
     nop
+    mfc0    $v1,$9
+    nop
+    nop
+    mfc0    $t3,$9
+    nop
     nop
     subu    $v0,$t2,$t1
+    sw      $t4,16($a2)
+    sw      $t8,20($a2)
+    sw      $t1,24($a2)
+    sw      $t2,28($a2)
+    sw      $v1,32($a2)
+    sw      $t3,36($a2)
     .if \is_fp
     .if \wide
     dmfc1   $t0,$f8

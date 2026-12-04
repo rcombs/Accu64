@@ -1,4 +1,6 @@
 #include "accu64.h"
+#include "refresh.h"
+#include "count_phase.h"
 
 #include <libdragon.h>
 
@@ -58,10 +60,12 @@ enum { LINES = 128, LINE_BYTES = 16, ALIAS_BYTES = 8192, INDEX_OFFSET = 0x400 };
 struct cache_result {
     uint64_t operand;
     uint32_t donor_actual, donor_expected;
+    uint32_t stamps[6];
 };
 
 _Static_assert(offsetof(struct cache_result, donor_actual) == 8 &&
-               offsetof(struct cache_result, donor_expected) == 12,
+               offsetof(struct cache_result, donor_expected) == 12 &&
+               offsetof(struct cache_result, stamps) == 16,
                "Assembly cache result layout");
 
 typedef uint32_t (*cache_probe)(uintptr_t, unsigned, volatile struct cache_result *, uint64_t);
@@ -119,8 +123,18 @@ static bool sample_cache(struct accu_result *r, enum cache_op op,
         }
     }
     __asm__ volatile("sync" ::: "memory");
-    uint32_t elapsed = cache_probes[op](target, state, readback, STORE_WORD);
+    if (!accu_refresh_quiet_pause(r))
+        return false;
+    uint32_t elapsed = cache_probes[op](target, state | (3u << 8), readback, STORE_WORD);
+    if (!accu_refresh_resume(r))
+        return false;
 
+    uint32_t cycles;
+    if (!accu_count_phase_cycles(readback->stamps, &cycles) ||
+        readback->stamps[3] - readback->stamps[2] != elapsed) {
+        accu_exact(r, 0x50484153, 0); /* PHAS: invalid timestamp spacing. */
+        return false;
+    }
     flush_cache_window(target);
     if (!check_word(r, readback->donor_actual, readback->donor_expected))
         return false;
@@ -149,7 +163,7 @@ static bool sample_cache(struct accu_result *r, enum cache_op op,
                 return false;
         }
     }
-    *count = elapsed;
+    *count = cycles;
     return true;
 }
 
@@ -165,6 +179,8 @@ static void cache_timing(struct accu_result *r, struct cache_arm test,
 {
     uint32_t measured[REPEATS], baseline[REPEATS];
     begin_cop1_timing();
+    if (!accu_refresh_quiet_begin(r))
+        return;
     for (unsigned i = 0; i < REPEATS; ++i) {
         if (control && (i & 1) &&
             !sample_cache(r, control->op, control->state, &baseline[i]))
@@ -178,7 +194,9 @@ static void cache_timing(struct accu_result *r, struct cache_arm test,
     int32_t count = accu_twice_median(measured, REPEATS);
     if (control)
         count -= accu_twice_median(baseline, REPEATS);
-    accu_timing(r, count, lo, hi);
+    /* CPU-cycle units equal the legacy x2-Count units. Round a possible
+     * half-cycle median/contrast toward zero after subtraction. */
+    accu_timing(r, count / 2, lo, hi);
 }
 
 typedef uint32_t (*issue_probe)(const uint32_t *, uint32_t *, unsigned);

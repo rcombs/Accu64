@@ -1,4 +1,5 @@
 #include "dcache_index.h"
+#include "refresh.h"
 
 #include <libdragon.h>
 
@@ -46,9 +47,9 @@ static bool quiet(volatile const struct dcache_index_devices *a)
 
 static void sweep_case(struct accu_result *result, unsigned arm)
 {
-    /* Bounds include the console's Count phase and dirty writeback spread. */
+    /* Refresh-free bands include the observed Count and CPU/RCP phases. */
     static const struct { unsigned dirty, lower, upper; } cases[] = {
-        {0, 2561, 2562}, {16, 2630, 2688}, {128, 3240, 3310}, {512, 5400, 5480},
+        {0, 2561, 2562}, {16, 2633, 2636}, {128, 3249, 3255}, {512, 5378, 5389},
     };
     index_ready[arm] = false;
     uint32_t sr;
@@ -64,6 +65,8 @@ static void sweep_case(struct accu_result *result, unsigned arm)
     accu_on_cleanup(restore_devices);
     ai[2] = 0;
     *vi_control = 0;
+    if (!accu_refresh_begin(result))
+        return;
 
     volatile struct dcache_index_trace *trace = UncachedAddr(&index_traces[arm]);
     volatile uint32_t *backing = UncachedAddr(accu_dcache_scratch);
@@ -78,7 +81,11 @@ static void sweep_case(struct accu_result *result, unsigned arm)
         __asm__ volatile("sync" ::: "memory");
 
         volatile struct dcache_index_sample *s = &trace->samples[i];
+        if (!accu_refresh_pause(result))
+            return;
         accu_index_sweep(accu_dcache_scratch, backing, trace->dirty, s);
+        if (!accu_refresh_resume(result))
+            return;
         counts[i] = s->count;
         if (s->count < lower)
             lower = s->count;

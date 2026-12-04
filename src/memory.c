@@ -1,5 +1,6 @@
 #include "accu64.h"
 #include "memory.h"
+#include "refresh.h"
 
 #include <limits.h>
 #include <libdragon.h>
@@ -311,7 +312,7 @@ static bool wait_vi_line(unsigned line)
 }
 
 /* Return a setup/witness bitmap; elapsed is usable only with no failures. */
-static unsigned sample_arm(enum probe probe, unsigned arm, unsigned delay,
+static unsigned sample_arm(struct accu_result *r, enum probe probe, unsigned arm, unsigned delay,
                            unsigned line, uint32_t *elapsed)
 {
     bool kseg1 = probe >= UNCACHED_LOAD && probe != FETCH_FILL;
@@ -403,8 +404,17 @@ static unsigned sample_arm(enum probe probe, unsigned arm, unsigned delay,
     if (probe == VI_READ) {
         /* Suppress the horizontal visible window in the control. Keep the
          * VI enabled so CURRENT continues advancing for scanline matching. */
+        if (!vi[0]) {
+            vi[9] = 0;
+            vi[0] = 0x320e;
+            sync_cpu();
+        }
+        /* H_VIDEO changes during active scanout can wedge VI fetching.
+         * Select each arm during vertical blank, before waiting for its
+         * matching visible scanline in the next field. */
+        if (!wait_vi_line(522))
+            return 1u << 0;
         vi[9] = arm ? 0x006c02ec : 0;
-        vi[0] = 0x320e;
         sync_cpu();
         /* Start in the visible area at a matching scanline, after at least
          * one complete line in the selected mode. Line selection sweeps the
@@ -412,7 +422,11 @@ static unsigned sample_arm(enum probe probe, unsigned arm, unsigned delay,
         if (!wait_vi_line(line - 2) || !wait_vi_line(line))
             return 1u << 0;
     }
+    if (probe < SP_READ && !accu_refresh_pause(r))
+        return 1u << 8;
     run(&s);
+    if (probe < SP_READ && !accu_refresh_resume(r))
+        return 1u << 8;
     if (s.edge_fail)
         return 1u << 6;
     elapsed[0] = s.elapsed;
@@ -480,6 +494,10 @@ static void memory_case(struct accu_result *r, enum probe probe, unsigned metric
         remember_failure(probe, r);
         return;
     }
+    if (probe < SP_READ && !accu_refresh_begin(r)) {
+        remember_failure(probe, r);
+        return;
+    }
     int32_t lo[3] = {INT32_MAX, INT32_MAX, INT32_MAX};
     int32_t hi[3] = {INT32_MIN, INT32_MIN, INT32_MIN};
     uint32_t edge_width = 0, phase_lo = UINT32_MAX, phase_hi = 0;
@@ -502,9 +520,11 @@ static void memory_case(struct accu_result *r, enum probe probe, unsigned metric
             uint32_t samples[2][4] = {{0}};
             for (unsigned a = 0; a < 2; ++a) {
                 unsigned arm = a ^ order;
-                unsigned failed = sample_arm(probe, arm, delay, line, samples[arm]);
+                unsigned failed = sample_arm(r, probe, arm, delay, line, samples[arm]);
                 if (failed) {
                     accu_exact(r, failed | arm << 8 | n << 16 | order << 24, 0);
+                    if (probe < SP_READ)
+                        accu_refresh_cleanup(r);
                     remember_failure(probe, r);
                     return;
                 }
@@ -520,6 +540,14 @@ static void memory_case(struct accu_result *r, enum probe probe, unsigned metric
                 if (values[i] < lo[i]) lo[i] = values[i];
                 if (values[i] > hi[i]) hi[i] = values[i];
             }
+        }
+    }
+    /* A failed restoration invalidates the whole measured cohort too. */
+    if (probe < SP_READ) {
+        accu_refresh_cleanup(r);
+        if (r->kind == ACCU_DIFFERENT) {
+            remember_failure(probe, r);
+            return;
         }
     }
     /* One cohort supplies all extrema and paired deltas in a full batch.

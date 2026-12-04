@@ -1,4 +1,6 @@
     .set noreorder
+    .set noat
+#include "quiet_window.inc"
     .section .text.accu_refill_probe,"ax",@progbits
     .balign 32
     .globl accu_refill_probe_begin, accu_refill_probe_end, accu_refill_dependent_word
@@ -8,6 +10,16 @@ accu_refill_probe_begin:
      * independent operand, and address/readback record. Set the D-cache state here so
      * caller stack or table loads cannot evict the freshly prepared lines.
      */
+    srl     $t9,$a1,8          /* Warmup calls pass zero; scored calls pass 3. */
+    andi    $a1,$a1,255
+    /* The code is copied to RAM. C supplies its relocated Count address. */
+    lw      $t0,56($a3)
+    cache   0x14,-64($t0)
+    cache   0x14,-32($t0)
+    cache   0x14,0($t0)
+    cache   0x14,32($t0)
+    cache   0x14,64($t0)
+    cache   0x14,96($t0)
     lw      $t6,0($a3)
     lw      $t8,4($a3)
     move    $t0,$t6
@@ -33,9 +45,22 @@ accu_refill_probe_begin:
     move    $t4,$zero
     lui     $t2,0x811c
     ori     $t2,$t2,0x9dc5
-    /* The uncached prime is the final data access before timing. */
-    nop
+    quiet_line_align $t9,$t0,$t1,$t5,$v1,0
+    /* Condition recent memory history with two uncached reads. The fixed
+     * phase-aware timestamp prefix is part of this calibration contract. */
+    lui     $t5,0x2000
+    or      $t5,$t6,$t5
+    lw      $t5,0($t5)
     lw      $t8,0($t8)
+    nop
+    nop
+    nop
+    mfc0    $t9,$9
+    nop
+    nop
+    mfc0    $at,$9
+    nop
+    nop
     b       accu_refill_count_begin
      nop
     .balign 32
@@ -70,7 +95,18 @@ accu_refill_count_end:
     mfc0    $v1,$9
     nop
     nop
+    mfc0    $t5,$9
     nop
+    nop
+    mfc0    $a0,$9
+    nop
+    nop
+    sw      $t9,32($a3)
+    sw      $at,36($a3)
+    sw      $v0,40($a3)
+    sw      $v1,44($a3)
+    sw      $t5,48($a3)
+    sw      $a0,52($a3)
     sw      $v0,8($a3)
     sw      $v1,12($a3)
     sw      $t2,16($a3)

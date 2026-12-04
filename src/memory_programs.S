@@ -141,7 +141,7 @@
     .endm
 
     .macro end_sample name
-    sync                 /* Include CPU store-buffer completion. */
+    sync                 /* NOP on VR4300; does not prove buffer completion. */
     mfc0 $t7,$9
     nop
     nop
