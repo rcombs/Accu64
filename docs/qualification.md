@@ -1,5 +1,64 @@
 # Console qualification
 
+## LoadBlock history before LoadTile
+
+ROM SHA-256 `e7515ae28036d715af2a97ad3821a8bbeabd1f260cf2d4a08afed021035f2f81`,
+source `ee08659`, ran on five NTSC N64 cold boots with Expansion Pak,
+EverDrive-64 X7 and four neutral controllers. Boots A, B and C matched
+their targeted #1121, #1122 and #1123 rows. Boots D and E repeated the
+#1122 match. Four full batches had only the known EverDrive #139
+difference. Boot D also reported `0x22` on the unrelated SI #518
+neutral-read row. Boot E repeated the #1122 result with #518 matching.
+The optical report from boot A agreed with the 672-row USB report,
+including #24 at 129 Count and the four detected controllers in #524.
+[Fixture](rdp.md#loadblock-history-before-loadtile)
+
+| Target arm | CURRENT at END, Count | First raw MI.DP, Count | Settled STATUS |
+| --- | ---: | ---: | ---: |
+| Equal-width NOP, ordinary | 93–139 | 2,408–2,431 | `080` |
+| Other descending-S block | 75–121 | 2,420–2,443 | `080` |
+| Increasing-S, same texel count | 76–121 | 2,436–2,459 | `080` |
+| Swapped S endpoints | 112–158 | 2,442–2,465 | `080` |
+| FullSync in the LoadTile slot | 93–139 | 203–226 | `080` |
+| LoadTile retained, ordinary | 93–139 | Clear through 80 ms on all three boots | `0E0` |
+| Equal-width NOP, bounded wrap | 125–170 | 2,440–2,463 | `080` |
+| LoadTile retained, bounded wrap | 108–156 | Clear through 80 ms | `0E0` |
+
+All arms retained SP_STATUS `001`, checked the accepted START and END,
+and verified the ACK state and private source. #1123 restored
+the low RDRAM bytes after both wrapped submissions.
+
+Selected ares v19 and Mupen64Plus v25 both completed the prior list
+and fetched through END in the exact #1122 ROM. Both raised a raw
+DP event on the target and settled at `080`, scoring `0x06`. Their
+raw DP brackets were 0–64 and 0–39 Count respectively. The console
+supplies a lower bound on the suppressed DP edge, so the comparison
+retains the actual brackets and stall duration.
+
+Standalone reductions using separately authored buffers reproduced the
+stall with a changed source address, a source shifted by two bytes,
+and without the earlier short texture upload. A separate exact-ROM
+holdout kept SL=2507, TL=900 and DXT=852 fixed. SH=458 and 459
+yielded 2,048 and 2,049 signed texels. Each completed on two cold
+boots, with raw DP at 2,428–2,467 and 2,441–2,467 Count,
+respectively. SH=1739 still stalled through 80 ms on that ROM.
+These results bound the tested coordinates and texture state.
+The holdout ROM SHA-256 is
+`49c41fde5ad8b3f73dfcf02ea50b81a48f82702c3c9b9b2490982a2baccbe3b5`.
+
+| Source | Raw SHA-256 |
+| --- | --- |
+| N64 boot A | `a9cc17fdcbf1219bc2ee0c6a0afa4ac46f1ed229cedb9b241580536eb5cdabe8` |
+| N64 boot B | `3ce7af93e8eec54b07dbb60233d8ae35e10542da476e4b0969b58ebe816e05ff` |
+| N64 boot C | `84fd3739c54b1f35d959d8538bb4e1d20486501f00fc6ccb796d4961fba49dfe` |
+| N64 boot D | `51993018c5edaaf50e47422488c33553b813ebc9cf067539fc2ba03309b0e71a` |
+| N64 boot E | `c7342723e4b3e369d7806d508fb72b4990446511daddf2b29621ca26d5cbd092` |
+| Selected ares #1122 | `29801bd8fe1b1d6bcd6492505df2e6bb52a736857af0c5c5a3444cbb775c1065` |
+| Selected Mupen64Plus #1122 | `f0c263a2bdb6fdc4853144250c5daed36ac03c899b97afe178aefab7023c50d3` |
+
+The exact ROM, USB packets, optical captures and capture verifier
+are archived by ROM SHA-256.
+
 ## DMA-idle RSP release phase
 
 ROM SHA-256 `3f4633a348020f8d49606a314d78f1cca924047ce2e03c15cca9b0008cc91d73`, source `8d2f8d4`,
