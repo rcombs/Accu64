@@ -1,5 +1,79 @@
 # Console qualification
 
+## RDRAM placement isolation
+
+ROM SHA-256 `073b2b06faf58fdbcb759d82c88567bea4233c5926dcad7e0d976645590e5f68`,
+source `2094935`, ran on two NTSC N64 cold boots with Expansion
+Pak, EverDrive-64 X7 and four neutral controllers. Both 684-row
+batches had 251 exact matches, 145 timings in range, 263
+observations, one expected fault, the known EverDrive #139
+difference and 23 planned skips. IDs 1131–1133 matched in both
+batches. ID 1133 matched in both targeted reruns.
+Both boots were qualified over USB. The OBS capture service
+was unavailable for a fresh optical capture.
+[Fixture](rdp.md#rdram-placement-isolation)
+
+All 240 trials across the batches and targeted #1133 reruns
+reached END, raised and acknowledged fresh MI.DP, and matched
+the color, depth, footprint and guard witnesses. The following
+CP0 Count brackets subtract the matched all-lower arm in each
+visit with image reads, Z compare and Z update enabled.
+
+| Footprint rows | Moved region | CURRENT at END | Raw DP | DP tail |
+| --- | --- | ---: | ---: | ---: |
+| 4 | List | −804 to −549 | −756 to −580 | −119 to +92 |
+| 4 | Texture | −66 to +132 | −72 to +113 | −106 to +89 |
+| 4 | Color | −6,272 to −6,049 | −6,221 to −6,053 | −75 to +103 |
+| 4 | Z | −5,567 to −5,352 | −5,561 to −5,370 | −119 to +89 |
+| 4 | All four | +5,065 to +5,255 | +5,443 to +5,559 | +233 to +428 |
+| 16 | List | −474 to −276 | −454 to −328 | −102 to +90 |
+| 16 | Texture | −81 to +157 | −76 to +152 | −101 to +102 |
+| 16 | Color | −18,658 to −18,396 | −18,651 to −18,430 | −76 to +103 |
+| 16 | Z | −18,129 to −17,897 | −18,088 to −17,920 | −74 to +103 |
+| 16 | All four | +16,729 to +17,023 | +17,897 to +18,179 | +1,073 to +1,238 |
+
+Color and depth moves each shortened the measured list. Moving all
+four regions lengthened it. The individual placement effects do
+not add up to the all-upper effect. The texture-only brackets
+include zero for both heights. DP tail is the separately
+bracketed time from CURRENT reaching END to raw MI.DP.
+
+Disabling image reads reduced the size of the color-only and Z-only
+effects. Disabling Z compare and update brought the Z-only contrast
+within the polling brackets at both heights. The control arms
+reported these raw DP contrasts in Count.
+
+| Footprint rows | Disabled mode bits | Color only | Z only |
+| --- | --- | ---: | ---: |
+| 4 | Image read | −3,958 to −3,817 | −4,041 to −3,881 |
+| 4 | Z compare and update | −959 to −815 | −57 to +79 |
+| 4 | Image read, Z compare and update | −470 to −306 | −125 to +123 |
+| 16 | Image read | −12,282 to −12,080 | −12,417 to −12,213 |
+| 16 | Z compare and update | −635 to −334 | −147 to +63 |
+| 16 | Image read, Z compare and update | −409 to −143 | −126 to +81 |
+
+The guest scores timing only with both traffic modes enabled.
+
+Pinned Mupen64Plus v27 and ares v20 both scored `0x0FC3F300` on
+the exact ROM. All surface, guard and device checks passed. All
+timing misses came from the list, color, depth and all-upper
+contrasts. The signed native contrasts, their deviations from
+the N64 envelopes and the full timing brackets are in the archive.
+The ares host export used the selected machine objects with an
+extended packet collection limit.
+
+| Source | Raw SHA-256 |
+| --- | --- |
+| Unscored N64 calibration USB | `98fea37b74149947020f90708a8ba10c7c36875044c2eb0edb0208790cde9f50` |
+| Scored N64 boot A USB | `4db3d8f1f57a072b70863879c0f64f29334ac302d29f20ab35ef06e3410da7ab` |
+| Scored N64 boot B USB | `e0ed323dc44b81df41c9b423ce28466f1c127558dc28f688869007b364ca9062` |
+| Pinned Mupen64Plus v27 trace | `d8c20674396873e2e9af83a57d6e0d86411390a95a404de5acab3d79916d3c18` |
+| Pinned ares v20 trace | `083a5ba488a5b03d75e869a74c338c6f87f6d68fbb46c06b541a07fa2404ce88` |
+
+The exact ROMs, raw USB, native traces, build identities,
+verification scripts and earlier two-layout #1131 receipts are
+archived by the scored ROM SHA-256.
+
 ## Framebuffer reads and Z traffic
 
 ROM SHA-256 `9fb7dee4383c3099a6aa0b412392647db08ac466b65b43183bcb4c155825b021`,
