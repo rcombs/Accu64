@@ -1,5 +1,62 @@
 # Console qualification
 
+## RGBA32 COPY triangle coverage
+
+ROM SHA-256 `834cb0f546968644e7a795636fe4a736848599c461104656f32d6d10cd35c498`
+from source `e102839` ran on two independent NTSC N64 cold boots with
+Expansion Pak, EverDrive-64 X7 and four neutral controllers. The 650-row
+boot batches had 231 exact matches, 143 timings in range, 262 observations,
+one expected fault, the usual EverDrive #139 difference and 12 deliberate
+skips. Both boots matched targeted #1113 and #1114. The first boot also
+supplied the refreshed screenshots. Its optical packets matched USB
+generations 1, 1 and 2. The #24 and #524 USB round trips measured 129 Count
+and reported all four controllers, respectively.
+
+The two COPY submissions differ only in the scissor top. At 2 pixels
+both triangle rows are clipped. At 0 pixels the same steep opcode 0F
+triangle writes into the RGBA32 target. A separate covered-scissor
+control changes just the cycle type. All three arms use the same
+texture data and have zero low SetOtherModes bits. The prefix FullSync
+raised raw MI.DP and its ACK cleared it before each timed range.
+
+| Arm | CURRENT reaches END, Count | First fresh MI.DP, Count | Final STATUS | Following marker | Changed words by row |
+| --- | ---: | ---: | --- | --- | --- |
+| Same triangle, one cycle | 83–226 | 4,875–4,901 | `080` | `A57132FF` | 0, 0 |
+| COPY, both rows clipped | 152–201 | 277–304 | `080` | `A57132FF` | 0, 0 |
+| COPY, covered | 153–201 | Absent through one second | `0E0` | Prefill | 32, 2 |
+
+Both covered samples retained the same output at 100 ms and one second,
+with both guards and the last two framebuffer rows untouched. The
+fetch cursor reached END in every arm. The Count brackets are telemetry.
+
+In the earlier straight-edge calibration, covered COPY changed eight
+framebuffer words, painted the later marker and raised MI.DP at
+274–300 Count. That separate control establishes that some covered
+RGBA32 COPY triangles complete on hardware. Its ROM SHA-256 is
+`2759d9a61321ba8abcf948b02e4e70412012dc54883d198c8a1366d3816475bd`.
+[Fixture](rdp.md#rgba32-copy-triangle-coverage)
+
+| Cold boot | Raw USB wire SHA-256 |
+| --- | --- |
+| A | `7edfe10eb80151445a13bcc77981459fb8436efd45d862f1b8289d95199996d7` |
+| B | `facc03416609c117e3832611997ffd1185f375b38cfd4f3529fb9bbb0547361a` |
+
+On the exact ROM, the selected ares v17 build ran both tests through
+the ordinary controller menu in separate runs. It emitted the COPY32 hazard
+for both COPY arms. Both reached END, painted the following marker and
+raised MI.DP with STATUS `0E0`. The clipped arm still left the
+framebuffer untouched and returned `0x800` for the status mismatch.
+Its DP bracket was 367–401 Count, +63 to +124 Count against the N64.
+The covered arm changed zero framebuffer words and returned `0x34`
+for mismatched IRQ, marker and color. The one-cycle control passed.
+The two native RAM packet SHA-256 values are
+`5866d973a18fdf0734e5179a8a5b57057173630871bfc7c81c1c8064b7b249e3`
+and `4cb35a651d0f0519f321649b3e4ff59acd568177d8dab64e2af86045b73fdec8`.
+
+The exact ROM, raw USB and ares captures, screenshots and verifiers
+are stored by ROM SHA-256 on the Accu64 validation drive.
+
+
 ## Fidelity holdout console runs
 
 Source `0816171` and the pinned libdragon SDK produced ROM SHA-256
