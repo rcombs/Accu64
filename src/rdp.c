@@ -413,6 +413,7 @@ __attribute__((cold)) void accu_rdp_wrap_emit(unsigned id, struct text_chunk *ch
         accu_rdp_copy32_emit(id, chunk, emit);
         accu_imem_halt_emit(id, chunk, emit);
         accu_rdp_tlut_emit(id, chunk, emit);
+        accu_rdp_loadblock_emit(id, chunk, emit);
 #if ACCU64_RDP_FROZEN_QUEUE
         accu_rdp_frozen_queue_emit(id, chunk, emit);
 #endif
@@ -521,6 +522,9 @@ const struct accu_test accu_rdp_tests[] = {
     {RDP_COPY_LATCH_LAST, "rdp.copy16-0d-z-operands", accu_copy_z_words},
     {RDP_TLUT_FORWARD_ID, "rdp.tlut.forward-multirow-fullsync", accu_rdp_tlut_forward},
     {RDP_TLUT_REVERSED_ID, "rdp.tlut.reversed-s-noop", accu_rdp_tlut_reversed},
+    {RDP_LOADBLOCK_FIRST, "rdp.loadblock-loadtile.controls", accu_rdp_loadblock_controls},
+    {RDP_LOADBLOCK_FIRST + 1, "rdp.loadblock-loadtile.stall", accu_rdp_loadblock_stall},
+    {RDP_LOADBLOCK_LAST, "rdp.loadblock-loadtile.wrapped", accu_rdp_loadblock_wrapped},
     {RSP_IMEM_HALT_ID, "rsp.imem-halt-queued-drain", accu_imem_halt_drained},
     {RSP_IMEM_HALT_BLOCKED_ID, "rsp.imem-halt-blocked-dpc", accu_imem_halt_blocked},
 #if ACCU64_RDP_FROZEN_QUEUE

@@ -44,9 +44,14 @@ enum { RDP_FROZEN_QUEUE_ID = 1109, RDP_TMEM_TAG_FIRST = 1110, RDP_TMEM_TAG_LAST 
 enum { RDP_COPY32_EMPTY_ID = 1113, RDP_COPY32_COVERED_ID = 1114 };
 enum { RDP_COPY_LATCH_FIRST = 1115, RDP_COPY_LATCH_LAST = 1118 };
 enum { RDP_TLUT_FORWARD_ID = 1119, RDP_TLUT_REVERSED_ID = 1120 };
+enum { RDP_LOADBLOCK_FIRST = 1121, RDP_LOADBLOCK_LAST = 1123 };
 struct text_chunk;
 typedef void (*rdp_text_line)(struct text_chunk *, const char *, ...);
 void accu_rdp_texture_load(struct accu_result *);
+void accu_rdp_loadblock_controls(struct accu_result *);
+void accu_rdp_loadblock_stall(struct accu_result *);
+void accu_rdp_loadblock_wrapped(struct accu_result *);
+void accu_rdp_loadblock_emit(unsigned id, struct text_chunk *, rdp_text_line emit);
 void accu_rdp_tlut_forward(struct accu_result *);
 void accu_rdp_tlut_reversed(struct accu_result *);
 void accu_rdp_tlut_emit(unsigned id, struct text_chunk *, rdp_text_line emit);
