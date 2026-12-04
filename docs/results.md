@@ -1251,6 +1251,21 @@ identify completion, surface and guard failures, respectively.
 Bits 8–15 are the timing failures in height, Z on/off, and
 CURRENT/DP order.
 
+ID 1133 shares the ID 1132 trial, state, hash and guard
+records. `RDPPLACE` gives decimal ID, trial and moved-region
+mask, then the hexadecimal physical addresses for the command
+list, texture, color and depth. Mask bits 0–3 select the upper
+address for those regions in the same order.
+
+`RDPPLACEDELTA` gives decimal ID, visit, height, moved-region
+mask and cleared-mode mask. Three signed Count brackets follow
+for CURRENT reaching END, raw DP and the interval from CURRENT
+reaching END to raw DP. Each subtracts the all-lower result in
+the same visit, height and mode. Result bits 0, 1 and 4 keep the
+ID 1132 meanings. Bits 8–27 cover the default-mode comparisons
+in height, placement (list, texture, color, depth, all-upper),
+and CURRENT/DP order.
+
 For ID 1101, `GFXBREAK` gives ID, repetition, arm (outstanding,
 drained, outstanding with INTR_BREAK disabled), failure bitmap,
 list base and END, VI position, then END-acceptance and terminal

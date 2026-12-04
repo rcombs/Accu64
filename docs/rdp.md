@@ -756,6 +756,34 @@ Z-enabled minus Z-disabled contrasts also appear as signed
 observations.
 [Console qualification](qualification.md#framebuffer-reads-and-z-traffic)
 
+### RDRAM placement isolation
+
+ID 1133 reuses the grouped #1131 workload with four- and
+16-row footprints. It moves the list, texture, color and depth
+regions individually across base RDRAM and repeats with all four
+moved. The lower and upper layouts use the same 2 KiB alignment.
+
+| Region | Lower | Upper |
+| --- | --- | --- |
+| Command list | `0E6800` | `270000` |
+| Texture | `0EA800` | `274000` |
+| Color | `0D6800` | `260000` |
+| Depth | `0F6800` | `280000` |
+
+The RSP stays halted, scanout is off and AI is idle. Each run
+verifies the surfaces, footprints, interior pixels and outside
+guards. It checks the command cursor, a fresh raw MI.DP and its
+acknowledgement. The lower, color-only and Z-only placements
+also run with image reads, Z compare and update, or both
+disabled. The full sequence runs forward and in reverse.
+
+Each placement is paired with the all-lower arm at the same
+height and mode. The default mode scores signed CURRENT-at-END
+and raw DP differences. The signed change in the tail from
+CURRENT-at-END to raw DP and the mode-control contrasts are
+reported separately.
+[Console qualification](qualification.md#rdram-placement-isolation)
+
 ### Texture-load completion
 
 ID 1100 measures a drained RDP with scanout blanked at H_VIDEO,
