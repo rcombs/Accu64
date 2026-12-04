@@ -16,6 +16,9 @@
 #define AI_PCM_ADDR 0x8010a000
 #define RSP_PROGRESS_ADDR 0x8024f000
 #define RSP_PROGRESS_BYTES 0x7eef0
+#define PACED_SCANOUT_ADDR 0x802ced80
+#define PACED_PIXELS_ADDR 0x802f4580
+#define PACED_BUFFER_BYTES 0x25800
 
 /* Cached RDRAM addresses from the qualified 776cd88 layout. Each slot
  * contains one buffer. A missing input, size change or alignment padding
@@ -77,8 +80,8 @@ SECTIONS {
         build/si.o(.bss.poll_windows)
         FIXTURE(si_scratch,         0x802ceba0, 0x180)
         build/vi_paced_rdp.o(.bss.paced_saved_vi)
-        FIXTURE(paced_scanout,      0x802ced80, 0x25800)
-        FIXTURE(paced_pixels,       0x802f4580, 0x25800)
+        FIXTURE(paced_scanout,      PACED_SCANOUT_ADDR, PACED_BUFFER_BYTES)
+        FIXTURE(paced_pixels,       PACED_PIXELS_ADDR, PACED_BUFFER_BYTES)
         FIXTURE(paced_commands,     0x80319d80, 0xe8)
         build/vi_paced_rdp.o(.bss.producers .bss.preempts .bss.yields .bss.frames)
         FIXTURE(retrace_commands,   0x8031c9d0, 0x848)
@@ -139,6 +142,17 @@ SECTIONS {
     accu_opaque_low_workspace = ALIGN(CONTENTION_PIXELS_ADDR, ACCU_OPAQUE_ALIGN);
     ASSERT(accu_opaque_low_workspace + ACCU_OPAQUE_BYTES <= AI_PCM_ADDR,
            "Lower opaque triangle workspace must stay below the AI buffer")
+
+    /* The +2 MiB layout borrows only the inactive paced RDP surfaces.
+       Snapshot those bytes using the unused tail of the SP progress source. */
+    accu_opaque_shifted_workspace = accu_opaque_low_workspace + ACCU_OPAQUE_DEVICE_BYTES;
+    accu_opaque_snapshot = accu_opaque_workspace + ACCU_OPAQUE_BYTES;
+    ASSERT(accu_opaque_shifted_workspace >= PACED_SCANOUT_ADDR &&
+           PACED_SCANOUT_ADDR + PACED_BUFFER_BYTES == PACED_PIXELS_ADDR &&
+           accu_opaque_shifted_workspace + ACCU_OPAQUE_BYTES <= PACED_PIXELS_ADDR + PACED_BUFFER_BYTES,
+           "Shifted opaque workspace must borrow only paced RDP surfaces")
+    ASSERT(accu_opaque_snapshot + ACCU_OPAQUE_BYTES <= RSP_PROGRESS_ADDR + RSP_PROGRESS_BYTES,
+           "Opaque workspace snapshot must fit after the upper layout")
 
     ASSERT(ADDR(.accu64_fixtures) >= ADDR(.sbss) + SIZEOF(.sbss),
            "Code and small data exceed space before fixed RDRAM fixtures")

@@ -34,11 +34,15 @@ static const struct opaque_span dp_limits[] = {{73000, 75900}, {194500, 200000}}
 extern _Alignas(ACCU_OPAQUE_ALIGN) uint8_t accu_opaque_workspace[ACCU_OPAQUE_BYTES];
 extern _Alignas(ACCU_OPAQUE_ALIGN) uint8_t accu_opaque_low_workspace[ACCU_OPAQUE_BYTES];
 
+extern _Alignas(ACCU_OPAQUE_ALIGN) uint8_t accu_opaque_shifted_workspace[ACCU_OPAQUE_BYTES];
+extern _Alignas(ACCU_OPAQUE_ALIGN) uint8_t accu_opaque_snapshot[ACCU_OPAQUE_BYTES];
+
 enum { REGION_LIST, REGION_TEXTURE, REGION_COLOR, REGION_Z, REGIONS };
 struct opaque_layout { uint8_t *region[REGIONS]; };
 #define OPAQUE_LAYOUT(base) {{base + COMMANDS, base + TEXTURE, base + COLOR, base + DEPTH}}
 static const struct opaque_layout upper = OPAQUE_LAYOUT(accu_opaque_workspace);
 static const struct opaque_layout lower = OPAQUE_LAYOUT(accu_opaque_low_workspace);
+static const struct opaque_layout shifted = OPAQUE_LAYOUT(accu_opaque_shifted_workspace);
 #undef OPAQUE_LAYOUT
 _Static_assert(ARENA_BYTES == ACCU_OPAQUE_BYTES, "Keep the timed workspace size in sync");
 static struct opaque_trial *opaque_trace;
@@ -209,13 +213,18 @@ static bool trial(struct opaque_trial *r, const struct opaque_layout *layout,
     return true;
 }
 
-static void restore_opaque(void)
+static void stop_opaque(void)
 {
     if (dpc[DPC_STATUS] & (DPC_BUSY | 0x20)) {
         /* Stop test-owned command fetch on an incomplete run. */
         dpc[DPC_STATUS] = 0x20;
         dma_barrier();
     }
+}
+
+static void restore_opaque(void)
+{
+    stop_opaque();
     accu_rdp_restore();
 }
 
@@ -294,6 +303,7 @@ static void emit_trial(unsigned id, unsigned i, unsigned selector, const struct 
 
 static void emit_modes(struct text_chunk *, rdp_text_line);
 static void emit_placements(struct text_chunk *, rdp_text_line);
+static void emit_device_placements(struct text_chunk *, rdp_text_line);
 
 __attribute__((cold)) void accu_rdp_opaque_emit(unsigned id, struct text_chunk *chunk, rdp_text_line emit)
 {
@@ -301,6 +311,8 @@ __attribute__((cold)) void accu_rdp_opaque_emit(unsigned id, struct text_chunk *
         emit_modes(chunk, emit);
     if (id == RDP_OPAQUE_PLACEMENT_ID)
         emit_placements(chunk, emit);
+    if (id == RDP_OPAQUE_DEVICE_PLACEMENT_ID)
+        emit_device_placements(chunk, emit);
     if (id != RDP_OPAQUE_TRIANGLE_ID || !opaque_trace)
         return;
     for (unsigned i = 0; i < TRIALS; ++i) {
@@ -462,7 +474,7 @@ static void emit_modes(struct text_chunk *chunk, rdp_text_line emit)
 enum {
     MOVE_LIST = 1 << REGION_LIST, MOVE_TEXTURE = 1 << REGION_TEXTURE,
     MOVE_COLOR = 1 << REGION_COLOR, MOVE_Z = 1 << REGION_Z,
-    MOVE_ALL = (1 << REGIONS) - 1, FULL_MODE_ARMS = 6,
+    MOVE_ALL = (1 << REGIONS) - 1, SHIFT_ALL = 1 << REGIONS, FULL_MODE_ARMS = 6,
 };
 struct placement_arm { unsigned moved, cleared, control; };
 static const struct placement_arm placement_arms[] = {
@@ -490,16 +502,17 @@ static unsigned placement_index(unsigned visit, unsigned geometry, unsigned arm)
     return visit ? PLACEMENT_TRIALS - 1 - i : i;
 }
 
-static bool placement_trial(struct placement_trial *r, unsigned rows, const struct placement_arm *arm)
+static bool placement_trial(struct placement_trial *r, unsigned rows, unsigned moved, unsigned cleared)
 {
     struct opaque_layout layout;
-    r->moved = arm->moved;
+    r->moved = moved;
     for (unsigned i = 0; i < REGIONS; ++i) {
-        const struct opaque_layout *source = arm->moved & (1u << i) ? &upper : &lower;
+        const struct opaque_layout *source = moved == SHIFT_ALL ? &shifted :
+                                            (moved & (1u << i) ? &upper : &lower);
         layout.region[i] = source->region[i];
         r->address[i] = bus(layout.region[i]);
     }
-    return mode_trial(&r->mode, &layout, rows, arm->cleared);
+    return mode_trial(&r->mode, &layout, rows, cleared);
 }
 
 static uint32_t placement_timing_failures(void)
@@ -548,8 +561,8 @@ __attribute__((cold)) void accu_rdp_opaque_placement(struct accu_result *result)
     for (unsigned i = 0; i < PLACEMENT_TRIALS; ++i) {
         const unsigned arm = i < PLACEMENT_VISIT ? i : PLACEMENT_TRIALS - 1 - i;
         struct placement_trial *r = &placement_trace[i];
-        const bool complete = placement_trial(r, arm < PLACEMENTS ? 4 : 16,
-                                              &placement_arms[arm % PLACEMENTS]);
+        const struct placement_arm *config = &placement_arms[arm % PLACEMENTS];
+        const bool complete = placement_trial(r, arm < PLACEMENTS ? 4 : 16, config->moved, config->cleared);
         failure |= r->mode.draw.failed;
         if (!complete)
             break;
@@ -561,6 +574,29 @@ __attribute__((cold)) void accu_rdp_opaque_placement(struct accu_result *result)
     accu_exact(result, failure, 0);
 }
 
+static void emit_placement_trial(unsigned id, unsigned i, const struct placement_trial *r,
+                                 struct text_chunk *chunk, rdp_text_line emit)
+{
+    emit_trial(id, i, r->mode.cleared, &r->mode.draw, chunk, emit);
+    emit_guards(id, i, &r->mode, chunk, emit);
+    emit(chunk, "ACCU64/1 RDPPLACE %u %u %u %06x %06x %06x %06x\n",
+         id, i, r->moved, r->address[REGION_LIST], r->address[REGION_TEXTURE],
+         r->address[REGION_COLOR], r->address[REGION_Z]);
+}
+
+static void emit_placement_delta(unsigned id, unsigned visit, const struct placement_trial *placement,
+                                 const struct placement_trial *control, struct text_chunk *chunk,
+                                 rdp_text_line emit)
+{
+    const struct opaque_trial *a = &placement->mode.draw, *b = &control->mode.draw;
+    if (!a->current_at_end.hi || !b->current_at_end.hi || !(a->mi & b->mi & MI_DP))
+        return;
+    const struct mode_delta d = mode_delta(a, b);
+    emit(chunk, "ACCU64/1 RDPPLACEDELTA %u %u %u %u %u %d %d %d %d %d %d\n",
+         id, visit, a->rows, placement->moved, placement->mode.cleared, d.current_lo, d.current_hi,
+         d.dp_lo, d.dp_hi, d.dp_lo - d.current_hi, d.dp_hi - d.current_lo);
+}
+
 static void emit_placements(struct text_chunk *chunk, rdp_text_line emit)
 {
     if (!placement_trace)
@@ -570,11 +606,7 @@ static void emit_placements(struct text_chunk *chunk, rdp_text_line emit)
         const struct placement_trial *r = &placement_trace[i];
         if (!r->mode.draw.rows)
             break;
-        emit_trial(id, i, r->mode.cleared, &r->mode.draw, chunk, emit);
-        emit_guards(id, i, &r->mode, chunk, emit);
-        emit(chunk, "ACCU64/1 RDPPLACE %u %u %u %06x %06x %06x %06x\n",
-             id, i, r->moved, r->address[REGION_LIST], r->address[REGION_TEXTURE],
-             r->address[REGION_COLOR], r->address[REGION_Z]);
+        emit_placement_trial(id, i, r, chunk, emit);
     }
     for (unsigned visit = 0; visit < 2; ++visit)
         for (unsigned h = 0; h < GEOMETRIES; ++h)
@@ -582,13 +614,82 @@ static void emit_placements(struct text_chunk *chunk, rdp_text_line emit)
                 const struct placement_arm *config = &placement_arms[arm];
                 if (!config->moved)
                     continue;
-                const struct opaque_trial *a = &placement_trace[placement_index(visit, h, arm)].mode.draw;
-                const struct opaque_trial *b = &placement_trace[placement_index(visit, h, config->control)].mode.draw;
-                if (!a->current_at_end.hi || !b->current_at_end.hi || !(a->mi & b->mi & MI_DP))
-                    continue;
-                const struct mode_delta d = mode_delta(a, b);
-                emit(chunk, "ACCU64/1 RDPPLACEDELTA %u %u %u %u %u %d %d %d %d %d %d\n",
-                     id, visit, a->rows, config->moved, config->cleared, d.current_lo, d.current_hi,
-                     d.dp_lo, d.dp_hi, d.dp_lo - d.current_hi, d.dp_hi - d.current_lo);
+                const struct placement_trial *a = &placement_trace[placement_index(visit, h, arm)];
+                const struct placement_trial *b = &placement_trace[placement_index(visit, h, config->control)];
+                emit_placement_delta(id, visit, a, b, chunk, emit);
             }
+}
+
+static const unsigned device_placements[] = {0, MOVE_COLOR | MOVE_Z, MOVE_ALL, SHIFT_ALL};
+enum {
+    DEVICE_PLACEMENTS = sizeof device_placements / sizeof *device_placements,
+    DEVICE_VISIT = GEOMETRIES * MODES * DEVICE_PLACEMENTS,
+    DEVICE_TRIALS = MODE_VISITS * DEVICE_VISIT,
+};
+static struct placement_trial *device_placement_trace;
+
+static void restore_device_placement(void)
+{
+    stop_opaque();
+    memcpy(UncachedAddr(accu_opaque_shifted_workspace), UncachedAddr(accu_opaque_snapshot), ARENA_BYTES);
+    dma_barrier();
+    accu_rdp_restore();
+}
+
+__attribute__((cold)) void accu_rdp_opaque_device_placement(struct accu_result *result)
+{
+    if (!device_placement_trace)
+        device_placement_trace = malloc(DEVICE_TRIALS * sizeof *device_placement_trace);
+    if (!device_placement_trace) {
+        accu_skip(result, 2);
+        return;
+    }
+    memset(device_placement_trace, 0, DEVICE_TRIALS * sizeof *device_placement_trace);
+    if (!prepare_opaque(result))
+        return;
+
+    prepare_workspace(accu_opaque_low_workspace);
+    data_cache_hit_writeback_invalidate(accu_opaque_shifted_workspace, ARENA_BYTES);
+    data_cache_hit_writeback_invalidate(accu_opaque_snapshot, ARENA_BYTES);
+    memcpy(UncachedAddr(accu_opaque_snapshot), UncachedAddr(accu_opaque_shifted_workspace), ARENA_BYTES);
+    accu_on_cleanup(restore_device_placement);
+    prepare_workspace(accu_opaque_shifted_workspace);
+
+    uint32_t failure = 0;
+    for (unsigned i = 0; i < DEVICE_TRIALS; ++i) {
+        const unsigned arm = i < DEVICE_VISIT ? i : DEVICE_TRIALS - 1 - i;
+        const unsigned rows = arm < MODES * DEVICE_PLACEMENTS ? 4 : 16;
+        const unsigned cleared = mode_masks[arm / DEVICE_PLACEMENTS % MODES];
+        const unsigned moved = device_placements[arm % DEVICE_PLACEMENTS];
+        struct placement_trial *r = &device_placement_trace[i];
+        const bool complete = placement_trial(r, rows, moved, cleared);
+        failure |= r->mode.draw.failed;
+        if (!complete)
+            break;
+    }
+    data_cache_hit_writeback(device_placement_trace, DEVICE_TRIALS * sizeof *device_placement_trace);
+    data_cache_hit_writeback(&device_placement_trace, sizeof device_placement_trace);
+    accu_exact(result, failure, 0);
+}
+
+static void emit_device_placements(struct text_chunk *chunk, rdp_text_line emit)
+{
+    if (!device_placement_trace)
+        return;
+    const unsigned id = RDP_OPAQUE_DEVICE_PLACEMENT_ID;
+    for (unsigned i = 0; i < DEVICE_TRIALS; ++i) {
+        const struct placement_trial *r = &device_placement_trace[i];
+        if (!r->mode.draw.rows)
+            break;
+        emit_placement_trial(id, i, r, chunk, emit);
+    }
+    for (unsigned visit = 0; visit < MODE_VISITS; ++visit)
+        for (unsigned base = 0; base < DEVICE_VISIT; base += DEVICE_PLACEMENTS) {
+            const unsigned control = visit ? DEVICE_TRIALS - 1 - base : base;
+            for (unsigned arm = 1; arm < DEVICE_PLACEMENTS; ++arm) {
+                const unsigned i = visit ? control - arm : control + arm;
+                emit_placement_delta(id, visit, &device_placement_trace[i], &device_placement_trace[control],
+                                     chunk, emit);
+            }
+        }
 }

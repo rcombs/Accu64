@@ -11,5 +11,6 @@
 /* Opaque triangle tests borrow the SP progress source and contention RDP target. */
 #define ACCU_OPAQUE_ALIGN 0x800
 #define ACCU_OPAQUE_BYTES 0x2e000
+#define ACCU_OPAQUE_DEVICE_BYTES 0x200000
 
 #endif

@@ -47,7 +47,8 @@ enum { RDP_TLUT_FORWARD_ID = 1119, RDP_TLUT_REVERSED_ID = 1120 };
 enum { RDP_DEFERRED_SYNC_ID = 1124 };
 enum { RDP_LOADBLOCK_FIRST = 1121, RDP_LOADBLOCK_LAST = 1123 };
 enum { RDP_BOOT_TMEM_ID = 1125, RDP_TMEM_LINE_ID = 1126, RDP_PARTIAL_FREEZE_ID = 1127, RDP_TEXTURE_DXT_ID = 1128, RDP_TEXTURE_WIDTH_ID = 1129 };
-enum { RDP_OPAQUE_TRIANGLE_ID = 1131, RDP_OPAQUE_MODE_ID = 1132, RDP_OPAQUE_PLACEMENT_ID = 1133 };
+enum { RDP_OPAQUE_TRIANGLE_ID = 1131, RDP_OPAQUE_MODE_ID = 1132, RDP_OPAQUE_PLACEMENT_ID = 1133,
+       RDP_OPAQUE_DEVICE_PLACEMENT_ID = 1134 };
 struct text_chunk;
 typedef void (*rdp_text_line)(struct text_chunk *, const char *, ...);
 void accu_rdp_deferred_sync(struct accu_result *);
@@ -63,6 +64,7 @@ void accu_rdp_texture_width(struct accu_result *);
 void accu_rdp_opaque_triangle(struct accu_result *);
 void accu_rdp_opaque_mode(struct accu_result *);
 void accu_rdp_opaque_placement(struct accu_result *);
+void accu_rdp_opaque_device_placement(struct accu_result *);
 void accu_rdp_opaque_emit(unsigned id, struct text_chunk *, rdp_text_line emit);
 void accu_rdp_loadblock_controls(struct accu_result *);
 void accu_rdp_loadblock_stall(struct accu_result *);
