@@ -1,6 +1,7 @@
 #include "accu64.h"
 #include "refresh.h"
 #include "count_phase.h"
+#include "cop1_pack.h"
 #include "rdram_fixtures.h"
 
 #include <libdragon.h>
@@ -20,7 +21,7 @@ static void restore_cop1_timing(void)
     *vi_control = saved_vi_control;
 }
 
-static void begin_cop1_timing(void)
+void accu_cop1_begin_timing(void)
 {
     uint32_t status, enabled;
     __asm__ volatile("mfc0 %0,$12" : "=r"(status));
@@ -52,7 +53,8 @@ int32_t accu_twice_median(uint32_t *samples, unsigned count)
 
 enum cache_state { INVALID, HOT, CLEAN, DIRTY };
 enum cache_op { LW, LWC1, LD, LDC1, SW, SWC1, SD, SDC1 };
-enum { LINES = 128, LINE_BYTES = 16, ALIAS_BYTES = 8192, INDEX_OFFSET = 0x400 };
+enum { LINES = COP1_WINDOW_LINES, LINE_BYTES = COP1_WINDOW_LINE,
+       ALIAS_BYTES = COP1_WINDOW_ALIAS, INDEX_OFFSET = COP1_WINDOW_INDEX };
 
 #define TARGET_SEED UINT32_C(0x13579bdf)
 #define DONOR_SEED UINT32_C(0x37812605)
@@ -88,8 +90,8 @@ static const cache_probe cache_probes[] = {
 };
 
 /* Both tags occupy private RAM and use the standalone target's D-cache index. */
-static _Alignas(ALIAS_BYTES) uint32_t
-    cache_window[(INDEX_OFFSET + ALIAS_BYTES + LINES * LINE_BYTES) / sizeof(uint32_t)]
+_Alignas(ALIAS_BYTES) uint32_t
+    accu_cop1_cache_window[(INDEX_OFFSET + ALIAS_BYTES + LINES * LINE_BYTES) / sizeof(uint32_t)]
     ACCU_FIXED_RDRAM(cop1_cache_window);
 static struct cache_result cache_readback;
 
@@ -111,7 +113,7 @@ static bool check_word(struct accu_result *r, uint32_t actual, uint32_t expected
 static bool sample_cache(struct accu_result *r, enum cache_op op,
                          enum cache_state state, uint32_t *count)
 {
-    const uintptr_t target = (uintptr_t)cache_window + INDEX_OFFSET;
+    const uintptr_t target = (uintptr_t)accu_cop1_cache_window + INDEX_OFFSET;
     volatile uint32_t *const backing = UncachedAddr((void *)target);
     volatile uint32_t *const donor = backing + ALIAS_BYTES / sizeof(*backing);
     volatile struct cache_result *const readback = UncachedAddr(&cache_readback);
@@ -184,7 +186,7 @@ static void cache_timing(struct accu_result *r, struct cache_arm test,
      * Use an equal number of samples in both arms of every contrast. */
     unsigned repeats = (test.state == DIRTY || (control && control->state == DIRTY)) ?
                        DIRTY_REPEATS : REPEATS;
-    begin_cop1_timing();
+    accu_cop1_begin_timing();
     if (!accu_refresh_quiet_begin(r))
         return;
     for (unsigned i = 0; i < repeats; ++i) {
@@ -266,7 +268,7 @@ static void issue_timing(struct accu_result *r, enum issue_arm test,
                          int control, int32_t lo, int32_t hi)
 {
     uint32_t measured[REPEATS], baseline[REPEATS];
-    begin_cop1_timing();
+    accu_cop1_begin_timing();
     for (unsigned i = 0; i < REPEATS; ++i) {
         if (control >= 0 && (i & 1) && !sample_issue(r, control, &baseline[i]))
             return;
@@ -305,5 +307,6 @@ static void issue_timing(struct accu_result *r, enum issue_arm test,
 
 const struct accu_test accu_cop1_tests[] = {
 #include "cop1_cases.inc"
+    {COP1_PACK_ID, "COP1 16.16 matrix packing", accu_cop1_pack},
     {0},
 };

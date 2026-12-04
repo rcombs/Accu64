@@ -1,0 +1,22 @@
+#ifndef ACCU64_COP1_PACK_H
+#define ACCU64_COP1_PACK_H
+
+#include "accu64.h"
+
+enum {
+    COP1_PACK_ID = 796,
+    COP1_WINDOW_INDEX = 0x400,
+    COP1_WINDOW_ALIAS = 8192,
+    COP1_WINDOW_LINES = 128,
+    COP1_WINDOW_LINE = 16,
+};
+
+extern uint32_t accu_cop1_cache_window[];
+void accu_cop1_begin_timing(void);
+void accu_cop1_pack(struct accu_result *);
+
+struct text_chunk;
+void accu_cop1_pack_emit(unsigned, struct text_chunk *,
+                         void (*emit)(struct text_chunk *, const char *, ...));
+
+#endif

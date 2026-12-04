@@ -8,7 +8,8 @@
  * Keep stack accesses outside the prepared interval.
  */
     .balign 32
-.Lprepare_access:
+    .global accu_cop1_prepare_access
+accu_cop1_prepare_access:
     move    $t4,$a0
     li      $t5,128
 1:  cache   0x01,0($t4)         /* Index writeback-invalidate D. */
@@ -54,7 +55,7 @@
     cache   0x14,0($t3)          /* Fill I. */
     cache   0x14,32($t3)
     cache   0x14,64($t3)
-    jal     .Lprepare_access
+    jal     accu_cop1_prepare_access
      move   $t7,$a0
     move    $t0,$a3
     dmtc1   $a3,$f8
