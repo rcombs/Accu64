@@ -338,33 +338,37 @@ observed BUSY+FULL to the first busy successor sample, is at most
 
 ### RSP cursor at the queued write offer
 
-ID 396 compares the uninstrumented ID 393 RSP program against two
-runs of a companion program. All three use the same 256-row wrapping
-IMEM read, taken loop and queued 2 KiB write. The companion inserts
-one `MFC0 SP_DRAM_ADDR` into a spare scalar immediately before
-`MTC0 SP_WR_LEN`. It stores the scalar to DMEM after both DMAs
-drain. The CPU reads DMEM only after the terminal cursor witness.
+ID 396 compares an equal-PC, NOP-padded RSP control with two cursor-sampling
+arms. All three use the same 256-row wrapping IMEM read, taken loop and
+queued 2 KiB write. The companion samples `SP_DRAM_ADDR` immediately before
+`MTC0 SP_WR_LEN` and publishes that scalar to DMEM after both DMAs drain.
+The CPU reads DMEM after the terminal cursor witness. The control replaces
+only the cursor read and its publication with NOPs; an on-console comparison
+checks every program word and both instruction positions.
 
-The uninstrumented control and the first companion arm use the early
-CPU SP-register polling schedule. The second companion arm spins on
-CPU Count through +12,000 before reading SP_STATUS. That first
-read must find BUSY and FULL already set. The CPU then resumes the
-interior, successor and terminal checks. All arms keep the same
-blanked NTSC geometry and start at VI halfline 192. The launch
-timestamp must follow line detection by no more than 192 Count.
+Preparation crosses a vertically empty field to clear inherited fetch state.
+A warmed assembly observer starts each arm at VI halfline 192, then stops VI
+before releasing SP. It performs no RAM accesses from SP release through +12,000 Count.
+The control and polling arm repeatedly read SP_STATUS, SP_DRAM_ADDR and
+MI_INTR with a constant instruction body. The wait arm reads Count alone.
+Every arm then checks BUSY/FULL and SIG1, which the RSP sets after issuing
+WR_LEN. This confirms the cursor was latched before the CPU writes its trace.
+Refresh remains enabled; RI is sampled only before launch and after drain.
+The source is 16 bytes past a 1 MiB-aligned allocation.
 
-Each instrumented read must decode to 23,552–27,136 payload bytes.
-The accepted signed contrast, Count-only wait minus early polling,
-is −256 to +2,048 bytes for this schedule. Integration controls included valid progress of 23,864–26,960 bytes and
-paired differences through +1,864, with data, beam and DMA-state checks
-passing. The bounds include those heap/table placements with outward
-256-byte rounding and at least 128 bytes of headroom.
-[Matched receipts](../tests/fixtures/integration-timing.json)
-The trace preserves
-the raw RSP word, absolute payload positions, paired differences
-and CPU FULL observations. The CPU polls bound when FULL was seen.
-The RSP word describes the active cursor at the instruction
-immediately before the offer.
+Polling accepts 25,888–26,528 payload bytes; Count-only waiting accepts
+26,144–26,528. These include 128 bytes of margin around measured envelopes
+of 26,016–26,400 and 26,272–26,400 respectively. The signed contrast,
+wait minus poll, accepts −384 to +640, covering independent arm endpoints.
+The prior shared absolute band was 23,552–27,136, with contrast −256 to
++2,048 under the older C observer.
+[Controls and retained receipts](imem-cursor.md)
+
+After capture, the C collector follows actual source-row positions, checks
+successor promotion, payload, guards, terminal state and IRQ ordering, and
+retains a 20 ms timeout. Its cache placement can affect later DMA bandwidth;
+396 does not reuse ID 393's fixed completion-time band. ID 393 retains its
+original timing checks. Receipts preserve the actual drain time separately.
 
 #### Retirement under the ID 396 IMEM transfer
 

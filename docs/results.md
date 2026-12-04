@@ -735,17 +735,42 @@ no batch assertion.
 
 ID 396 emits `IMEMCURSORVI` with decimal ID, hexadecimal VI_CONTROL,
 decimal VI_WIDTH and VI_V_SYNC, and hexadecimal VI_H_START.
-`IMEMCURSOR` gives decimal ID, repeat, arm (0 original, 1 instrumented
+`IMEMCURSOR` gives decimal ID, repeat, arm (0 NOP-padded control, 1 instrumented
 with early polling, 2 instrumented with a Count-only wait), VI_CURRENT
 and alignment-to-launch Count. Hexadecimal RDRAM base and saved RSP
 cursor precede the signed decimal payload bytes. Decimal fields give
 the RSP FULL witness, Count before the first observed FULL read, the
 end of the early row bracket and the terminal drain bracket upper bound.
-The last hexadecimal values are the wait arm's first SP DMA flags
+The last hexadecimal values are the common handoff's SP DMA flags
 and the failed-check bitmap. The uninstrumented cursor is
-`FFFFFFFF` and its payload is −1. The wait arm omits the early
-row bracket. `IMEMCURSORDELTA` gives decimal ID, repeat and signed
+`FFFFFFFF` and its payload is −1. The constant-body observer omits
+conditional FULL brackets: the lower bound is zero and the upper bound is
+the common handoff time. `IMEMCURSORDELTA` gives decimal ID, repeat and signed
 wait-minus-poll payload bytes.
+
+`CURSORCFG` gives decimal ID, observer mode, source offset, launch delay,
+CPU NOP count, poll period and receipt version. Production uses mode 63,
+offset 16, delay/padding zero, period 1, version 4. Diagnostic mode bits
+select the assembly observer (1), aligned allocation (2), equal-PC control
+(4), 1 MiB rather than 8 KiB alignment (8), constant-body polling (16), and empty-field preparation followed by stopped VI (32).
+Period zero means Count-only waiting; one means unthrottled polling;
+larger periods set a minimum Count interval between MMIO groups.
+
+`CURSOROBS` gives decimal ID, repeat and arm, then 21 hexadecimal words:
+period, delay, CPU padding (bit 8 requests the constant body; bit 9 stops VI), line-edge
+Count lower/upper, RI before launch, launch VI_CURRENT, three Count-prefix
+stamps, handoff Count, SP_STATUS at handoff, poll count, first BUSY lower/upper,
+first FULL lower/upper, accumulated MI_INTR, last polled SP_DRAM_ADDR,
+setup-failure bitmap, and RI after drain. Conditional event brackets are
+zero in the production observer and Count-only arm. The prefix uses 3/5
+CPU-cycle spacing; its Count gaps must sum to four. RI bank parity at the
+endpoints is not a refresh-event count.
+
+Replay complete USB batches, excluding republished receipts, with:
+
+```sh
+python3 tools/check_cursor_state.py console.txt --production
+```
 
 ID 397 emits `IMEMSLOT` with decimal ID, repeat and arm. It then
 reports hexadecimal first-row cursor target offset, source base and

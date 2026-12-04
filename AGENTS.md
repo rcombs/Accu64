@@ -15,6 +15,11 @@ incomplete change. For example, include a required test modification with its
 build-system change. Adjust the order when dependencies require it. Verify the
 build at each commit boundary.
 
+Commit large generated data files, including fixtures and logs, separately
+from the code that relies on them. Put newly required data before its
+consumers, adjusting the category order above as needed to keep each commit
+buildable and testable.
+
 ## Original-console calibration
 
 An original console returning an out-of-range result always indicates a bug
@@ -33,3 +38,12 @@ original-console control that added one RI read to that loop lost SP payload
 blocks and RDP completion, including with refresh enabled. Sample RI before
 launch and after completion; endpoint bank parity is not an event count.
 Refresh recovery on a timeout or fault still takes precedence.
+
+## Quiet VI preparation
+
+Blanking H_START alone did not remove inherited VI-state effects in 396.
+For a quiet VI fixture, cross a field with an empty vertical window, then
+stop VI after any counter-based alignment and before the scored interval.
+Preserve and restore the programmed VI state. See docs/imem-cursor.md for
+matched cold/displayed controls; identical register readback alone was not
+sufficient evidence of identical fetch behavior.
