@@ -16,6 +16,7 @@ enum { PREFILL = 0x18631863, FIRST_MARK = 0x4cb94cb9, LAST_MARK = 0xb1ad6287 };
 enum { PRIMER = 1, FETCH = 2, INTERRUPT = 4, MARKERS = 8, PIXELS = 16, STATUS = 32, FIRST_ROW = 64 };
 enum { TAG_PIXELS = 2048, TAG_GUARD = 8, TAG_SETUP = 0x100, TAG_READBACK = 0x200 };
 enum { TMEM_READBACK_FILL = 0x25d7 };
+enum { COPY_0D_SETUP_SHIFT = 16 };
 
 struct edge {
     uint32_t tick, current, status, mi, clock, pipe, first, last, guard;
@@ -34,6 +35,8 @@ struct seed_run {
     struct run copy;
     struct tmem_readback readback;
 };
+
+static uint32_t seed_tmem(struct tmem_readback *r, unsigned seed, bool readback_rect);
 
 #define LATE_BSS(name) __attribute__((aligned(64), section(".gnu.linkonce.b.accu64_" #name)))
 static uint32_t commands[96] LATE_BSS(copy_0d_commands);
@@ -347,10 +350,13 @@ static bool run_arm(struct run *r, unsigned arm)
 bool accu_copy_0d_block(uint32_t *prior_mi, uint32_t *prior_end)
 {
     struct run r = {0};
-    run_arm(&r, STEEP);
+    struct tmem_readback seed = {0};
+    const bool seeded = seed_tmem(&seed, 0, true) == 0;
+    if (seeded)
+        run_arm(&r, STEEP);
     *prior_mi = r.sample[PREFIX].mi;
     *prior_end = r.prefix_end;
-    return r.failed == 0;
+    return seeded && r.failed == 0;
 }
 
 static void copy_0d_case(struct accu_result *result, unsigned arm)
@@ -358,7 +364,13 @@ static void copy_0d_case(struct accu_result *result, unsigned arm)
     memset(copy_0d_runs, 0, sizeof copy_0d_runs);
     if (!accu_rdp_claim(result))
         return;
-    uint32_t failed = 0;
+    struct tmem_readback seed = {0};
+    uint32_t failed = seed_tmem(&seed, 0, true);
+    if (failed) {
+        /* Keep setup bits above all three per-arm bytes of the controls. */
+        accu_exact(result, failed << COPY_0D_SETUP_SHIFT, 0);
+        return;
+    }
     if (arm == EMPTY) {
         for (unsigned i = EMPTY; i <= WIDE; ++i) {
             const bool drained = run_arm(&copy_0d_runs[i], i);
@@ -405,7 +417,8 @@ static uint32_t read_tmem(struct tmem_readback *r, uint16_t *dest, const uint16_
     /* RGBA16 32 x 64, eight TMEM qwords per row. LoadTile and the
      * rectangle use the same odd-row packing. */
     const uint32_t list[] = {
-        0xe7000000, 0, 0xfd10001f, bus(source),
+        0xe7000000, 0, 0xef000000, 0, /* Load in one-cycle mode. */
+        0xfd10001f, bus(source),
         0xf5101000, 0x07000000, 0xe6000000, 0, 0xf4000000, 0x0707c0fc,
         0xe7000000, 0, 0xf5101000, 0, 0xf2000000, 0x0007c0fc,
         0xff10001f, bus(dest), 0xed000000, 0x00080100, 0xef200000, 0,
@@ -413,7 +426,7 @@ static uint32_t read_tmem(struct tmem_readback *r, uint16_t *dest, const uint16_
     };
     memcpy(commands, list, sizeof list);
     if (!readback_rect)
-        memset(commands + 22, 0, 4 * sizeof *commands); /* Two NOPs in place of TexRect. */
+        memset(commands + 24, 0, 4 * sizeof *commands); /* Two NOPs in place of TexRect. */
     data_cache_hit_writeback(commands, sizeof list);
     const uint32_t from = bus(commands), end = from + sizeof list;
     dpc[DPC_START] = from;
