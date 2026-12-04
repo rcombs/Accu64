@@ -757,6 +757,38 @@ LoadTile predecessor investigation uses a different failure boundary.
 [Console qualification](qualification.md#forward-and-reversed-s-multi-row-loadtlut)
 [Raw result format](results.md#text)
 
+### LoadBlock history before LoadTile
+
+IDs 1121–1123 start each arm with a private RGBA16 image of width one,
+a short upload to tile 7 and an acknowledged prior FullSync. The
+second range uses that image state and explicitly sets the tile 3
+and tile 4 descriptors. Its authored texture data stays in private
+RDRAM. The two command slots hold a tile-3 LoadBlock and a tile-4
+LoadTile measuring 193 × 16 texels.
+
+The tested LoadBlock has SL, TL, SH and DXT of 2507, 900, 1739 and
+852. Its 12-bit wrapped span covers 3,329 texels. The controls in
+#1121 omit that block or replace it with another large descending-S
+span, an increasing-S span of the same length, or swapped S
+endpoints. The last control replaces the target LoadTile with
+FullSync at the same command slot. That marker raises raw MI.DP.
+
+In #1122 the target retains the LoadTile with FullSync in the next
+slot. CURRENT reaches END and the settled state is STATUS `0E0`
+with MI.DP clear through 80 ms. #1123 submits the same command path
+through a bounded RDRAM wrap, starting at `FFFFF8` and ending in the
+low saved page. It first verifies a NOP-prefix arm and a fresh DP,
+then tests the active block with a second private texture source.
+The harness restores and verifies the low memory region after
+sampling the stalled range.
+
+The tests score the END cursor, status, raw interrupt, SP halt,
+ACK and unchanged source words separately. The automatic batch skips all
+three rows. Select each ID after a fresh boot and cold-restart
+afterward. Even the before-marker arm can leave the texture stage
+blocked for a successor. [Console qualification](qualification.md#loadblock-history-before-loadtile)
+[Raw result format](results.md#text)
+
 ### COPY16 opcode 0D and edge step
 
 IDs 1102–1105 use a private RGBA16 image, depth surface and

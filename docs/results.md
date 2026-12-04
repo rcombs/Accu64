@@ -1268,6 +1268,23 @@ final drain. An unobserved checkpoint is omitted. Events witnessed
 in the same poll retain their common bracket.
 
 
+IDs 1121–1123 emit `RDPBLOCK` with decimal ID, arm and LoadBlock
+shape, hexadecimal flags and RDRAM source, decimal main-list bytes,
+hexadecimal failure bits, and decimal low-memory restoration flag.
+Shapes 0–4 are NOP, the other large descending-S block, the tested
+block, an increasing-S block of the same span, and swapped S.
+Flag bits 0–2 select the before marker, bounded RDRAM wrap, and
+alternate texture source.
+
+`RDPBLOCKEDGE` gives decimal ID, arm and phase (0 prior list,
+1 main list), hexadecimal failure bits and requested START/END,
+decimal Count brackets for END fetch, raw MI.DP and the settled
+sample, then hexadecimal readable START, END, CURRENT, STATUS,
+raw MI before the range, raw MI at the sample and after ACK,
+SP_STATUS, DPC_CLOCK and TMEM counter. A zero DP upper bound
+marks a missing IRQ. Result bits 0–6 cover fetch and cursors,
+IRQ, status, SP state, ACK, source words, and memory restoration.
+
 ID 1112 uses the `IMEMMIXED` record family for one arm at IMEM
 `13F0`. `IMEMMIRRORINIT` reports decimal ID and repeat, then
 hexadecimal prelaunch SP_STATUS, raw MI, SP_PC, SP_MEM_ADDR,
