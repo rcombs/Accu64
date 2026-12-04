@@ -1,5 +1,75 @@
 # Console qualification
 
+## AI setup for the retrace deadline
+
+The standard #380 ROM built from `759ec98` with the pinned SDK
+has SHA-256 `08248852cff94214884e8908c2c5554fbc3e70225e32666a686a929055f05e14`.
+Two NTSC N64 cold boots with Expansion Pak, EverDrive-64 X7 and
+four neutral controllers passed #380 in the 612-row startup batch
+and on targeted reruns. Both raw AI_STATUS samples at the #380
+gate were idle with AI_LEN zero. The gate performed no drain on
+those runs. All 3 corrected optical packets matched
+their USB generations. Boot 2 had a USB-verified result and its
+summary image yielded no optical grid. The standard ROM retains
+the calibrated paced-scanout and DMA buffer addresses. [Setup procedure](ai.md#disabled-descriptor-setup-for-380)
+
+The separate ID 418 diagnostic ROM SHA-256 is
+`405c620330e745ae68056ab062f95851c6521c0add2d69aaf048e3c3a6b617b3`.
+Its cold and targeted runs both verified the clean control,
+disabled raw LEN writes 0 and 7, and a disabled 512-byte buffer.
+The N64 posted MI.AI for both zero writes and already reported
+BUSY/FULL clear at the first sample. With no bytes left to play,
+the diagnostic exercised the shared bounded enable/drain/disable
+and retained the pending MI.AI. The nonzero control stayed BUSY
+with LEN `00000200` and its interrupt pending through the gate.
+Fixture cleanup drained that private buffer afterward.
+
+| Diagnostic arm | BUSY/FULL at first sample | AI_LEN at first sample | Gate outcome | Empty drain Count |
+| --- | --- | --- | --- | ---: |
+| Clean | `00` | `00000000` | Idle | — |
+| Raw LEN 0 | `00` | `00000000` | Idle, drain exercised | 47,177–47,241 |
+| Raw LEN 7 | `00` | `00000000` | Idle, drain exercised | 47,098–47,102 |
+| 512-byte descriptor | `10` | `00000200` | Occupied and preserved | — |
+
+The diagnostic build moves the paced-scanout buffers and is used
+for the setup controls. The standard ROM qualifies the VI/DP
+ordering. The qualified #380 receive-order measurements remain
+the hardware reference for those schedules.
+
+The original selected ares v17 guard receipt for the earlier
+`4f76afe4…` qualifying ROM observed SP_STATUS `00000001`,
+AI_LEN `00000000` and AI_STATUS `41100000` with the CPU guard
+returning skip 1. Raw status identifies BUSY with FULL clear.
+The host reported DMA enable clear. The N64 diagnostic
+witnesses a cleared BUSY by its CPU sample and exercises the bounded
+empty drain. The older ares BUSY-zero state is a startup observation.
+`accu64-380-ares-v17-guard-01.json` SHA-256
+`08ebcf0fad310bbbf65b60fbaddf2b11a9898d326b075d0d67d1ec98f780cf79`.
+
+After console validation, the same standard ROM on pinned ares v17
+recorded SP_STATUS `00000001`, AI_STATUS
+`41100000` / `41100000` around AI_LEN
+`00000000`. Gate disposition 3, #380 result
+`DIFFERENT 00003001`. The passive host
+reader exported 12 title-style receive traces, with second tokens
+3, 3, 3 in the two-long arm.
+The old AI guard no longer hides the VI queue behavior. The two
+single-long arms drop token 2 on ares and keep it on N64. The
+combined result also flags the original active-prior early arm.
+
+| Title work, passes before/after | N64 raw VI minus consume, Count | ares raw VI minus consume, Count | ares minus N64, Count |
+| --- | ---: | ---: | ---: |
+| 2/2 | +40,338 to +41,365 | +34,184 to +35,192 | -7,181 to -5,146 |
+| 10/2 | +16,949 to +18,124 | -3,368 to -326 | -21,492 to -17,275 |
+| 2/10 | +16,437 to +18,031 | -3,345 to -325 | -21,376 to -16,762 |
+| 10/10 | -8,017 to -5,562 | -40,127 to -36,680 | -34,565 to -28,663 |
+
+- ares result packet SHA-256 `80be43045856c3a025237057934e8cd810fda5c2df34ecd468d47ab7d59c98af`.
+- ares setup and title trace SHA-256 `3f56153bf87627af431a07fd53a42c750a4b95d8e55b1c45fc2e8bad234f5fe4`.
+- Standard boot 1 USB wire SHA-256 `b98cae6ada84acfd5041fe96fb445344b34a1b7894f6244f7360a566f2297908`. Text SHA-256 `ce3482ffce58c8cbb390652607e894de8379fbb97baf86dd36dd78a6931078a7`.
+- Standard boot 2 USB wire SHA-256 `2c4a0370da25a50ec1ce4d20bb92c799253d7426b4769598dc8f1a504714063d`. Text SHA-256 `f5f3a8e870f134e5d0ed2ebd6d27d643fb3585dd3d61d245750e1d569f776938`.
+- Diagnostic USB wire SHA-256 `0b343427fbcf22bd0ac0e048cb3c327ae7cf98e59fd1fc1f198f42457dd774dc`. Text SHA-256 `9d315dcb2a0dd3c31c4e45ea1951dc8f71a7e524c54f305bc6a52565dbd7ad86`.
+
 ## Title-style work around graphics receive
 
 The extended #380 was built from `5381fb8` using the pinned SDK.
