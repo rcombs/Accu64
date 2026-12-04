@@ -225,6 +225,17 @@ marker and guards (4), cleanup drain (5), high marker and IRQ
 low-page restoration mismatch.
 [Raw report format](results.md#text)
 
+The START-only arm is a device-level control for the
+`us-r8-y79-r22-lwu-0100-six-vi-01` observation. That game receipt
+records a second kernel DP at +477,568 Count with audio active,
+the graphics task pointer zero, and post-ACK SP_STATUS `4C41`.
+Its freeze tuple was `7D0000/000030/0006E0/540`. The comparison
+is observational. In #309 the SP reached HALT by an acknowledged
+BREAK, and the test uses an authored FullSync and matched NOP.
+CURRENT, the low fill marker and the raw DP/ACK samples provide
+the command-progress and delivery witnesses for the synthetic range.
+[Qualification](qualification.md#queued-start-and-end-behind-a-wrapped-range)
+
 ## Paired status commands
 
 IDs 310–343 issue CPU MMIO writes and IDs 344–377 issue RSP `MTC0`

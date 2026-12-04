@@ -121,6 +121,29 @@ field wrap and mode restoration. Raw parity and elapsed Count
 remain observations. [Raw result format](results.md#text)
 [Qualification](qualification.md#vi-short-restart)
 
+## VI CURRENT publication holdout
+
+ID 1234 starts on the transition from normalized CURRENT 54 to 56
+with V_TOTAL 525, H_TOTAL 2047 and LEAP `07FF07FF`. It repeats the
+same writes with empty windows and with a private RGBA16 scanout
+window that includes the starting line. The requested CONTROL-off
+holds are 0, 64, 112, 144, 256, 1024, 1824, 2304 and 4096 Count.
+Each mode and hold runs four times.
+
+The CPU reads CURRENT immediately after disable, samples it until
+the enable write is due, and reads it again immediately after enable.
+Separate brackets retain an old-to-zero change observed while
+disabled and one observed around enable. If zero is first seen on
+the immediate enable read, the bracket can span the write. A missing
+zero bracket comes with the raw samples and first two changes. The
+first field wrap, raw parity and signed Count bounds are retained.
+
+The score requires at least one immediate old CURRENT sample per
+mode and checks the first changes into a fresh field, the wrap and
+mode restoration. The Count brackets measure the polling schedule.
+[Raw result format](results.md#text)
+[Qualification](qualification.md#vi-current-publication-holdout)
+
 ## Refresh-free memory baselines
 
 IDs 32–35, 700–763, 781–795 and 900–947 suppress automatic RDRAM refresh

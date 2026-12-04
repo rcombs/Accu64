@@ -877,6 +877,22 @@ Result bits 0–5 describe entry or starting line, mode readback,
 initial edges, first wrap, immediate normalized CURRENT, and mode
 restoration.
 
+ID 1234 uses `VISETUP` phases 0–3 for saved, empty-window,
+visible-window and restored modes. `VIPUB` gives decimal ID,
+window mode (0 empty, 1 visible), repeat, arm, requested Count
+hold and hexadecimal failure bits, then decimal lower Count bounds
+for the CONTROL writes. `VIPUBPOINT` gives ID, mode, repeat, arm,
+and phase (0 first disabled read, 1 last disabled read, 2 first
+enabled read), followed by decimal lower and upper Count and
+hexadecimal CURRENT.
+
+`VIPUBEDGE` gives ID, mode, repeat, arm and phase (0 starting
+line, 1 old-to-zero while disabled, 2 old-to-zero around enable,
+3 and 4 initial changes after enable, 5 first wrap). Each end of
+an edge gives the same Count bounds and raw CURRENT as a point.
+Absent edges are omitted. Result bits 0–5 follow #1233, and bit 6
+marks a missing immediate old CURRENT witness in a window mode.
+
 ID 397 emits `IMEMSLOT` with decimal ID, repeat and arm. It then
 reports hexadecimal first-row cursor target offset, source base and
 RSP SP_DRAM_ADDR before the call, decimal DMA_BUSY, hexadecimal
