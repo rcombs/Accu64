@@ -383,13 +383,11 @@ static uint32_t controller_guards(volatile const uint32_t *packet, unsigned mask
     return (uint32_t)changed << 8;
 }
 
-static uint32_t identify(unsigned mask, unsigned command, struct joybus_info *info,
-                         struct accu_si_poll_window *window)
+static uint32_t check_identify(volatile const uint32_t *packet, unsigned mask,
+                               unsigned command, struct joybus_info *info)
 {
-    if (!controller_exchange(mask, command, window))
-        return 1u << 9;
-    volatile const uint8_t *reply = (const void *)uncached_scratch()->left;
-    uint32_t failures = controller_guards(uncached_scratch()->left, mask, command);
+    volatile const uint8_t *reply = (const void *)packet;
+    uint32_t failures = controller_guards(packet, mask, command);
     *info = (struct joybus_info){0};
     for (unsigned port = 0; port < PORTS; ++port) {
         unsigned lane = 1u << port;
@@ -418,6 +416,14 @@ static uint32_t identify(unsigned mask, unsigned command, struct joybus_info *in
     return failures;
 }
 
+static uint32_t identify(unsigned mask, unsigned command, struct joybus_info *info,
+                         struct accu_si_poll_window *window)
+{
+    if (!controller_exchange(mask, command, window))
+        return 1u << 9;
+    return check_identify(uncached_scratch()->left, mask, command, info);
+}
+
 static uint32_t detect_controllers(unsigned mask, struct joybus_info *info,
                                    struct accu_si_poll_window *window)
 {
@@ -427,10 +433,11 @@ static uint32_t detect_controllers(unsigned mask, struct joybus_info *info,
     return failed ? failed : identify(mask, JOYBUS_INFO, info, window);
 }
 
-static uint32_t check_buttons(unsigned mask, unsigned connected, bool neutral)
+static uint32_t check_buttons(volatile const uint32_t *packet, unsigned mask,
+                              unsigned connected, bool neutral)
 {
-    volatile const uint8_t *reply = (const void *)uncached_scratch()->left;
-    uint32_t failures = controller_guards(uncached_scratch()->left, mask, JOYBUS_READ);
+    volatile const uint8_t *reply = (const void *)packet;
+    uint32_t failures = controller_guards(packet, mask, JOYBUS_READ);
     for (unsigned port = 0; port < PORTS; ++port) {
         unsigned lane = 1u << port;
         if (!(mask & lane))
@@ -451,7 +458,7 @@ static uint32_t controller_buttons(unsigned mask, unsigned connected,
 {
     if (!controller_exchange(mask, JOYBUS_READ, window))
         return 1u << 9;
-    return check_buttons(mask, connected, neutral);
+    return check_buttons(uncached_scratch()->left, mask, connected, neutral);
 }
 
 bool accu_overlap_si_claim(struct accu_result *result, unsigned *connected)
@@ -486,7 +493,7 @@ uint32_t accu_overlap_si_finish(unsigned connected, uint32_t *reply)
     volatile const uint32_t *packet = uncached_scratch()->left;
     for (unsigned port = 0; port < PORTS; ++port)
         reply[port] = packet[port * PORT_BYTES / 4 + 1];
-    uint32_t failed = check_buttons(15, connected, false);
+    uint32_t failed = check_buttons(packet, 15, connected, false);
     if ((*mi_irq & MI_SI) || si[SI_DRAM] != physical(packet) + 56)
         failed |= 1u << 9;
     return failed;
@@ -876,11 +883,12 @@ struct si_burst_trial {
 };
 
 struct si_burst_trace {
-    uint32_t connected, info;
+    unsigned mask, command;
+    struct joybus_info info;
     struct si_burst_trial trial[BURST_REPEATS];
 };
 
-static struct si_burst_trace *burst_traces;
+static struct si_burst_trace *burst_traces[SI_BURST_END - SI_BURST_NO_WIRE];
 
 static uint32_t burst_sentinel(unsigned word)
 {
@@ -1021,13 +1029,15 @@ __attribute__((noinline)) static void scan_si_endpoints(struct si_burst_trial *r
     } while (count_now() - origin < WINDOW_COUNT);
 }
 
-static uint32_t run_si_bursts(struct si_burst_trial *r, unsigned mask, unsigned connected)
+static uint32_t run_si_bursts(struct si_burst_trial *r, const struct si_burst_trace *trace)
 {
+    const unsigned mask = trace->mask, opcode = trace->command;
+    const unsigned connected = trace->info.connected & mask;
     volatile struct si_scratch *const work = uncached_scratch();
     volatile uint8_t *const command = (void *)work->packet;
     volatile uint32_t *const backing = UncachedAddr(visibility_packet);
     for (unsigned i = 0; i < PACKET_BYTES; ++i)
-        command[i] = controller_packet_byte(i, mask, JOYBUS_READ);
+        command[i] = controller_packet_byte(i, mask, opcode);
     const uint32_t prior_error = si[SI_STATUS] & SI_ERROR;
     if (!upload_packet())
         return BURST_UPLOAD;
@@ -1075,39 +1085,61 @@ static uint32_t run_si_bursts(struct si_burst_trial *r, unsigned mask, unsigned 
         failed |= BURST_CURSOR;
     for (unsigned i = 0; i < BURSTS; ++i)
         r->result[i] = read_burst(backing, i);
-    const uint32_t header = !mask ? 0x00ffffffu : connected ? 0xff010401u : 0xff018401u;
-    if (r->seen != (r->traffic ? 0xffu : 0x81u) || backing[0] != header ||
-        (mask && !connected && backing[1] != 0x313a434cu))
+    uint32_t packet_failures;
+    if (opcode == JOYBUS_READ) {
+        packet_failures = check_buttons(backing, mask, connected, false);
+    } else {
+        struct joybus_info reply;
+        packet_failures = check_identify(backing, mask, opcode, &reply);
+        packet_failures |= (reply.connected ^ connected) | reply.unsupported;
+    }
+    if (r->seen != (r->traffic ? 0xffu : 0x81u) || (packet_failures & 0xffu))
         failed |= BURST_DATA;
-    if (controller_guards(backing, mask, JOYBUS_READ))
+    if (packet_failures & (1u << 8))
         failed |= BURST_GUARDS;
     return failed;
 }
 
-static void si_burst_case(struct accu_result *result, unsigned mask)
+static void si_burst_case(struct accu_result *result, unsigned id,
+                          unsigned command, unsigned ports)
 {
     if (!claim_si(result))
         return;
-    if (!burst_traces)
-        burst_traces = calloc(2, sizeof *burst_traces);
-    if (!burst_traces) {
+    struct si_burst_trace **slot = &burst_traces[id - SI_BURST_NO_WIRE];
+    if (!*slot)
+        *slot = malloc(sizeof **slot);
+    if (!*slot) {
         accu_skip(result, 2);
         return;
     }
-    struct si_burst_trace *const trace = &burst_traces[mask != 0];
+    struct si_burst_trace *const trace = *slot;
     memset(trace, 0, sizeof *trace);
-    struct joybus_info info = {0};
     struct accu_si_poll_window preflight;
-    if (mask && identify(mask, JOYBUS_INFO, &info, &preflight)) {
+    if (detect_controllers(ALL_PORTS, &trace->info, &preflight)) {
         accu_exact(result, BURST_UPLOAD, 0);
         return;
     }
-    if (info.unsupported) {
-        accu_skip(result, 0x400u | info.unsupported);
-        return;
+    const unsigned available = trace->info.connected & ~trace->info.unsupported;
+    if (id == SI_BURST_P1) {
+        if (trace->info.unsupported & 1u) {
+            accu_skip(result, 0x401u);
+            return;
+        }
+        trace->mask = 1; /* Preserve the absent-P1 READ control. */
+    } else {
+        for (unsigned port = 0; port < PORTS && ports; ++port) {
+            const unsigned lane = 1u << port;
+            if (available & lane) {
+                trace->mask |= lane;
+                --ports;
+            }
+        }
+        if (ports) {
+            accu_skip(result, 0x800u | trace->info.connected);
+            return;
+        }
     }
-    trace->connected = info.connected;
-    trace->info = info.reply[0];
+    trace->command = command;
 
     uint32_t sr;
     __asm__ volatile("mfc0 %0,$12" : "=r"(sr));
@@ -1118,7 +1150,12 @@ static void si_burst_case(struct accu_result *result, unsigned mask)
         struct si_burst_trial *const r = &trace->trial[i];
         r->ready = 1;
         r->traffic = i & 1u;
-        r->failed = run_si_bursts(r, mask, info.connected);
+        if (command == JOYBUS_RESET) {
+            /* Match the recovery spacing used by the reset timing cases. */
+            uint32_t start = count_now();
+            while (count_now() - start < RESET_SETTLE_COUNT) {}
+        }
+        r->failed = run_si_bursts(r, trace);
         failed |= r->failed;
         split |= r->split != 0;
         for (unsigned j = 0; j < r->count; ++j) {
@@ -1137,21 +1174,33 @@ static void si_burst_case(struct accu_result *result, unsigned mask)
     accu_exact(result, failed, 0);
 }
 
-static void si_burst_no_wire(struct accu_result *r) { si_burst_case(r, 0); }
-static void si_burst_p1(struct accu_result *r) { si_burst_case(r, 1); }
+static void si_burst_no_wire(struct accu_result *r) { si_burst_case(r, SI_BURST_NO_WIRE, JOYBUS_READ, 0); }
+static void si_burst_p1(struct accu_result *r) { si_burst_case(r, SI_BURST_P1, JOYBUS_READ, 1); }
+static void si_burst_read_2(struct accu_result *r) { si_burst_case(r, SI_BURST_READ_2, JOYBUS_READ, 2); }
+static void si_burst_read_3(struct accu_result *r) { si_burst_case(r, SI_BURST_READ_3, JOYBUS_READ, 3); }
+static void si_burst_read_4(struct accu_result *r) { si_burst_case(r, SI_BURST_READ_4, JOYBUS_READ, 4); }
+static void si_burst_reset_1(struct accu_result *r) { si_burst_case(r, SI_BURST_RESET_1, JOYBUS_RESET, 1); }
+static void si_burst_reset_4(struct accu_result *r) { si_burst_case(r, SI_BURST_RESET_4, JOYBUS_RESET, 4); }
 
 __attribute__((cold)) void accu_si_burst_emit(unsigned id, struct text_chunk *chunk,
                          void (*emit)(struct text_chunk *, const char *, ...))
 {
-    if (!burst_traces || (id != SI_BURST_NO_WIRE && id != SI_BURST_P1))
+    if (id < SI_BURST_NO_WIRE || id >= SI_BURST_END)
         return;
-    const struct si_burst_trace *const trace = &burst_traces[id - SI_BURST_NO_WIRE];
+    const struct si_burst_trace *const trace = burst_traces[id - SI_BURST_NO_WIRE];
+    if (!trace || !trace->trial[0].ready)
+        return;
+    emit(chunk, "ACCU64/1 SIBURSTPORTS %u %02x %x %x %x %08x %08x %08x %08x\n",
+         id, trace->command, trace->mask, trace->info.connected, trace->info.unsupported,
+         trace->info.reply[0], trace->info.reply[1], trace->info.reply[2], trace->info.reply[3]);
     for (unsigned i = 0; i < BURST_REPEATS; ++i) {
         const struct si_burst_trial *const r = &trace->trial[i];
         if (!r->ready)
             break;
         emit(chunk, "ACCU64/1 SIBURST %u %u %u %u %08x %06x %06x %02x %02x %u %u %u %d %d\n",
-             id, i, r->traffic, trace->connected, trace->info, r->address, r->write_cursor,
+             id, i, r->traffic, trace->info.connected & trace->mask,
+             trace->mask & 1u ? trace->info.reply[0] : 0,
+             r->address, r->write_cursor,
              r->failed, r->seen, r->count, r->dropped, r->split, r->split_begin, r->split_end);
         for (unsigned j = 0; j < BURSTS; ++j) {
             const struct si_burst_edge *e = &r->beat[j];
@@ -1245,5 +1294,10 @@ const struct accu_test accu_si_tests[] = {
     {SI_VIS_P1, "si.read.visibility-p1", visibility_p1},
     {SI_BURST_NO_WIRE, "si.read.burst-no-wire", si_burst_no_wire},
     {SI_BURST_P1, "si.read.burst-p1", si_burst_p1},
+    {SI_BURST_READ_2, "si.read.burst-two", si_burst_read_2},
+    {SI_BURST_READ_3, "si.read.burst-three", si_burst_read_3},
+    {SI_BURST_READ_4, "si.read.burst-four", si_burst_read_4},
+    {SI_BURST_RESET_1, "si.reset.burst-one", si_burst_reset_1},
+    {SI_BURST_RESET_4, "si.reset.burst-four", si_burst_reset_4},
     {0},
 };
