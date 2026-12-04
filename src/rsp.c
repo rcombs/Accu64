@@ -1853,7 +1853,7 @@ static void branch_trial(struct branch_sample *t, unsigned kind, unsigned arm, b
     } while (t->lo < TICKS_FROM_MS(2));
 }
 
-static void configure_branch_beam(void)
+static void configure_branch_beam(void (*restore_fixture)(void))
 {
     static const uint32_t mode[BEAM_VI_REGS] = {
         0x13016, 0, 320, 1023, 0, 0x03e52239, 0x20d, 0xc15, 0x0c150c15,
@@ -1862,7 +1862,7 @@ static void configure_branch_beam(void)
     for (unsigned i = 0; i < BEAM_VI_REGS; ++i)
         beam_saved_vi[i] = vi_control[i];
     __asm__ volatile("mfc0 %0,$12" : "=r"(beam_saved_sr));
-    accu_on_cleanup(restore_beam);
+    accu_on_cleanup(restore_fixture);
     __asm__ volatile("mtc0 %0,$12; nop; nop; nop" :: "r"(beam_saved_sr & ~1u) : "memory");
     *vi_control = 0;
     for (unsigned i = 2; i < BEAM_VI_REGS; ++i)
@@ -1884,7 +1884,7 @@ __attribute__((cold)) static void scalar_branch(struct accu_result *result)
         accu_exact(result, 1, 0);
         return;
     }
-    configure_branch_beam();
+    configure_branch_beam(restore_beam);
 
     memset(branch_samples, 0, sizeof branch_samples);
     branch_ready = true;
@@ -1978,7 +1978,7 @@ __attribute__((cold)) static void fc0_scheduler(struct accu_result *result)
         accu_exact(result, 1, 0);
         return;
     }
-    configure_branch_beam();
+    configure_branch_beam(restore_beam);
     source[0] = 0xe71964a3;
     source[1] = 0x9f50bc8a;
     write_program(code, words);
@@ -3054,7 +3054,6 @@ _Static_assert(offsetof(struct imem_observer, failure) == IO_FAILURE &&
 _Static_assert((SP_RELEASE | SP_CLEAR_BROKE | SP_CLEAR_STEP | SP_ACK_IRQ |
                 SP_WSTATUS_CLEAR_SIG0 | SP_WSTATUS_CLEAR_SIG1 | SP_SET_BREAK_IRQ) == 0xb2d,
                "Observer SP release command");
-static bool cursor_vi_owned;
 
 struct imem_cursor_run {
     uint32_t arm, beam, cursor, full, failed, full_lo, full_hi, drain_hi;
@@ -3596,14 +3595,11 @@ extern const uint32_t accu_imem_cursor_begin[], accu_imem_cursor_end[];
 extern const uint32_t accu_imem_cursor_control_begin[], accu_imem_cursor_control_end[];
 extern const uint32_t accu_imem_cursor_sample[], accu_imem_cursor_publish[];
 
-static void imem_cursor_restore(void)
+static void restore_wrapping_beam(void)
 {
-    if (cursor_vi_owned)
-        *vi_control = 0;
+    *vi_control = 0;
     accu_wrapping_imem_restore();
-    if (cursor_vi_owned)
-        restore_beam_vi();
-    cursor_vi_owned = false;
+    restore_beam_vi();
 }
 
 __attribute__((cold)) void accu_rsp_imem_cursor(struct accu_result *result)
@@ -3611,7 +3607,6 @@ __attribute__((cold)) void accu_rsp_imem_cursor(struct accu_result *result)
     memset(imem_cursor_runs, 0, sizeof imem_cursor_runs);
     if (!claim_rsp(result, &restore.state))
         return;
-    cursor_vi_owned = false;
     if ((accu_cursor_mode & 4u) &&
         (accu_imem_cursor_end - accu_imem_cursor_begin !=
              accu_imem_cursor_control_end - accu_imem_cursor_control_begin ||
@@ -3637,7 +3632,7 @@ __attribute__((cold)) void accu_rsp_imem_cursor(struct accu_result *result)
         accu_skip(result, 2);
         return;
     }
-    accu_on_cleanup(imem_cursor_restore);
+    accu_on_cleanup(accu_wrapping_imem_restore);
     const unsigned regs[] = {8, 9, 10, 11, 12};
     if (!save_wrapping_imem(regs, sizeof regs / sizeof *regs, 0, 0x100, 5)) {
         accu_exact(result, 1, 0);
@@ -3646,9 +3641,7 @@ __attribute__((cold)) void accu_rsp_imem_cursor(struct accu_result *result)
     save_data(sp_dmem + 0xfc0 / 4, 1);
     restore.restore_signals = (SP_WSTATUS_CLEAR_SIG0 << !!(restore.state.status & SP_STATUS_SIG0)) |
                               (SP_WSTATUS_CLEAR_SIG1 << !!(restore.state.status & SP_STATUS_SIG1));
-    configure_branch_beam();
-    cursor_vi_owned = true;
-    accu_on_cleanup(imem_cursor_restore);
+    configure_branch_beam(restore_wrapping_beam);
     if (accu_cursor_mode & 32u) {
         /* H_START alone does not clear inherited vertical fetch state.
          * Cross a field with no visible vertical interval before observing. */
@@ -4351,8 +4344,7 @@ __attribute__((cold)) void accu_rsp_imem_retire(struct accu_result *result)
         return;
     }
     save_data(sp_dmem + 0xfc0 / 4, 1);
-    configure_branch_beam();
-    accu_on_cleanup(imem_cursor_restore);
+    configure_branch_beam(restore_wrapping_beam);
 
     uint32_t failed = 0;
     for (unsigned n = 0; n < OVERLAP_REPEATS; ++n) {
@@ -4574,8 +4566,7 @@ __attribute__((cold)) void accu_rsp_imem_branch(struct accu_result *result)
         return;
     }
     save_data(sp_dmem + 0xfc0 / 4, 1);
-    configure_branch_beam();
-    accu_on_cleanup(imem_cursor_restore);
+    configure_branch_beam(restore_wrapping_beam);
 
     const uint32_t *const code[] = {accu_imem_branch0, accu_imem_branch1};
     const uint32_t *const end[] = {accu_imem_branch_end0, accu_imem_branch_end1};
