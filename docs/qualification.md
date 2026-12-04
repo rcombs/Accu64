@@ -1,5 +1,58 @@
 # Console qualification
 
+## SI read burst timeline
+
+ROM SHA-256 `b85d48f5d49cadfcda4be4881769067b7d46d98f9d6886af83340d9d718065d8`, source `ac9b1df`
+ran on two NTSC cold boots with Expansion Pak, EverDrive-64 X7 and
+four neutral controllers. Both 656-row startup batches completed
+with 233 exact matches, 143 timings in range, 262 observations, one
+expected fault, the known EverDrive #139 difference and 16 planned
+skips. Both targeted #552/#553 USB runs matched. The first boot
+supplied the tracked screenshots. Their optical packets matched USB
+generations 1, 1 and 2. USB #24 measured 129 Count and #524 reported
+all four controller ports.
+
+In 64 of 64 trials, including startup and targeted runs,
+the CPU read burst 0 as new before reading burst 7 still at its
+sentinel. With either command the cursor observations spanned
+every eight-byte offset from +0 to +56 across repeats. Intermediate
+offsets were visible with DMA_BUSY set and MI.SI clear. READ_PENDING
+stayed clear in the sampled intervals. The endpoints sampled after
+MI.SI matched the completed payload. Drain and ACK kept the terminal
+cursor at +56. [Fixture](si.md#si-read-burst-timeline)
+
+The brackets give signed CP0 Count differences from the source
+observation to the destination observation. They include the guest's
+uncached reads and MMIO. The last data and IRQ brackets overlap, so
+the observed split after the first burst provides the stronger
+ordering witness.
+
+| Test | Observer | First change to last change | First change to MI.SI | Last change to MI.SI |
+| --- | --- | ---: | ---: | ---: |
+| #552 | Endpoints | +1,070 to +1,742 | +1,068 to +1,682 | -548 to +391 |
+| #552 | Full scan | +664 to +1,849 | +626 to +1,855 | -774 to +550 |
+| #553 | Endpoints | +1,020 to +1,719 | +1,063 to +1,628 | -565 to +347 |
+| #553 | Full scan | +327 to +2,028 | +396 to +1,944 | -898 to +734 |
+
+Both locked emulator builds ran the same ROM with four neutral ports.
+Each #552/#553 result was `0xC0` across eight trials, for the absent
+ordered split and intermediate cursor. The sampled cursor moved
+from +0 to +56. Their first post-IRQ endpoint reads returned the
+completed payload. The full sweeps also retained old data samples
+taken before the first MI.SI read. The separate post-IRQ reads order
+the two endpoints relative to that observation. #545/#546 returned
+`0x2000` on both locked builds.
+
+| Source | Raw trace SHA-256 |
+| --- | --- |
+| N64 boot A USB | `091b974a161575bdb15306d730886363e93036f49015a05b21e8beca9d7a328f` |
+| N64 boot B USB | `0c14111ccab76df16bed2c2a848762bebefe343887c51a4068ede0547c479254` |
+| Locked ares RAM | `fb6e1a2576e939adc8f0307d9a5cbebf5810ee95a63dc18de66fd3bb01995a3d` |
+| Locked mupen RAM | `418d2edb90e658fb7b63eab14d0e9f3d3ecb187a26efacf91458abdecebc9aa3` |
+
+The exact ROM, USB wires and emulator packets are archived by ROM SHA-256.
+
+
 ## COPY16 opcode 0D decoder controls
 
 Five independent NTSC cold boots used an Expansion Pak, EverDrive-64 X7
