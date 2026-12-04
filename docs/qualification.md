@@ -1,5 +1,56 @@
 # Console qualification
 
+## Frozen and blocked COPY16 ranges
+
+ID 1109 used the source in `102ffa8`, the pinned SDK, and
+`ACCU64_RDP_FROZEN_QUEUE=1`. ROM SHA-256
+`aa1106b3653aec97a6ea68a9aecabaf4addad52726b8d5af6737854686c6661d`.
+Two NTSC N64 cold boots with Expansion Pak, EverDrive-64 X7 and
+four neutral controllers passed all three arms on `RUN 1109`.
+Both startup batches included the planned manual skip. Each
+corrected optical packet matched its USB generation. The
+diagnostic layout moved the timing-sensitive #378 buffers and
+that row exceeded its standard timing band. Both build modes
+passed compilation and the standard build retained the established
+DMA arena address. [Fixture and cold-restart procedure](rdp.md#frozen-and-blocked-copy16-ranges-with-pending-start-and-end)
+
+The open control painted both primary markers, completed SP,
+ACKed it, then offered the successor END. The successor painted
+and raised a fresh DP after the earlier primer ACK. The two
+frozen arms observed START_VALID first at `562`, then both
+pending bits at `762`. An ordinary SP completion at PC `634`
+and status `243` arrived against that same pending tuple. Its
+ACK cleared raw MI.SP and retained both pending DPC addresses.
+
+| Arm | Primary CURRENT minus primary START at first observation | STATUS just before clear | STATUS at endpoint | Raw DP observation |
+| --- | ---: | --- | --- | --- |
+| Open | `0x2000` | `0E8` at END sample, FREEZE already clear | `080` | Already asserted at the post-clear MMIO sample |
+| Healthy frozen | `0x0F0`, within the triangle packet | `762` | `080` | +2,467 to +2,488 Count from clear |
+| Stalled frozen | `0x1E0` | `762` | `760` | Clear through 16,377 Count from clear |
+
+Raw SP sample minus successor END sample was −547 to −537
+Count for the open arm, +3,537 to +3,552 for the healthy
+frozen arm and +3,496 to +3,499 for the stalled arm. The
+stalled arm retained its CURRENT through the hold and
+post-clear window. Its before-triangle marker was present,
+with the primary trailing and successor markers untouched.
+
+On the exact ROM, selected Mupen v24 and ares v17 passed the
+open arm. Their healthy frozen arms held the cursor at the
+primary START while the offers were pending, with STATUS
+`762` and `7A2` respectively. Both independently raised
+and acknowledged SP. After clear both painted the primary
+trailing marker and timed out with no successor marker and
+no raw DP. Mupen reached the primary END at `6A8`. Ares
+reported CURRENT zero at `0A8`. Both returned `00003000`.
+The healthy-arm failure stopped the sequence before the
+covered-triangle arm on both reference engines.
+
+- N64 boot 1 USB wire SHA-256 `bc47b8e260c6712b4baac972c674cd05fd6c3805abe174f751bde9c1dddecb66`.
+- N64 boot 2 USB wire SHA-256 `05ca8c1ed1b147b4950415a84e252e369e76f3f12757c44547c296616837363d`.
+- Mupen v24 exact-ROM RAM packet SHA-256 `9e35d170c3adfcfd287e0a73cb949621b95bfc5d0ca15c734a81e87347750a1f`.
+- ares v17 exact-ROM RAM packet SHA-256 `a57550c2d93c11dbee316bc579f18d12061d6cef83e5fa0d1004614f43236579`.
+
 ## CPU parser and weighted pointer traversal
 
 ID 1018 was built from the test sources in `142ed31` with the
