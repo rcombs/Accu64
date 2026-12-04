@@ -6,6 +6,7 @@
 #endif
 
 #include <libdragon.h>
+#include <malloc.h>
 
 enum { EMPTY, STRAIGHT, WIDE, STRAIGHT_Z, STEEP, STEEP_Z, ARMS };
 enum { WIDTH = 352, HEIGHT = 4, ROW_WORDS = WIDTH / 2, GUARD_WORDS = 16 };
@@ -40,7 +41,8 @@ bool accu_rdp_manual_case(unsigned id)
     if (id == RDP_FROZEN_QUEUE_ID)
         return true;
 #endif
-    return (id >= RDP_COPY_STALL_ID && id <= RDP_COPY_RECT_LAST) ||
+    return (id >= RDP_TMEM_TAG_FIRST && id <= RDP_TMEM_TAG_LAST) ||
+           (id >= RDP_COPY_STALL_ID && id <= RDP_COPY_RECT_LAST) ||
            (id >= RDP_COPY_0D_FIRST && id <= RDP_COPY_0D_LAST) || id == RSP_IMEM_HALT_BLOCKED_ID;
 }
 
@@ -266,14 +268,105 @@ CASE(accu_copy_0d_steep, STEEP)
 CASE(accu_copy_0d_steep_z, STEEP_Z)
 #undef CASE
 
+enum { TAG_PIXELS = 2048, TAG_GUARD = 8, TAG_SETUP = 0x100, TAG_READBACK = 0x200 };
+struct seed_run {
+    struct run copy;
+    uint32_t primed, mismatches, guards, current, status, mi;
+};
+static struct seed_run *seed_runs;
+
+static uint16_t seed_texel(unsigned seed, unsigned address)
+{
+    if (!seed)
+        return 0x8005 | (address << 4);
+    return 0x0009 | (((621 * (2047 - address)) & 2047) << 4);
+}
+
+static uint32_t seed_tmem(struct seed_run *r, unsigned seed)
+{
+    uint16_t *const source = memalign(64, (2 * TAG_PIXELS + 2 * TAG_GUARD) * sizeof *source);
+    if (!source)
+        return TAG_SETUP;
+    uint16_t *const dest = source + TAG_PIXELS + TAG_GUARD;
+    for (unsigned i = 0; i < TAG_PIXELS; ++i)
+        source[i] = seed_texel(seed, i);
+    for (unsigned i = TAG_PIXELS; i < 2 * TAG_PIXELS + 2 * TAG_GUARD; ++i)
+        source[i] = 0x25d7;
+    data_cache_hit_writeback_invalidate(source, (2 * TAG_PIXELS + 2 * TAG_GUARD) * sizeof *source);
+
+    /* RGBA16 32 x 64, eight TMEM qwords per row. LoadTile and the
+     * rectangle use the same odd-row packing. */
+    const uint32_t list[] = {
+        0xe7000000, 0, 0xfd10001f, bus(source),
+        0xf5101000, 0x07000000, 0xe6000000, 0, 0xf4000000, 0x0707c0fc,
+        0xe7000000, 0, 0xf5101000, 0, 0xf2000000, 0x0007c0fc,
+        0xff10001f, bus(dest), 0xed000000, 0x00080100, 0xef200000, 0,
+        0xe407c0fc, 0, 0, 0x10000400, 0xe9000000, 0,
+    };
+    memcpy(commands, list, sizeof list);
+    data_cache_hit_writeback(commands, sizeof list);
+    const uint32_t from = bus(commands), end = from + sizeof list;
+    dpc[DPC_START] = from;
+    dpc[DPC_END] = end;
+    dma_barrier();
+    const bool complete = accu_rdp_wait_dp();
+    r->current = dpc[DPC_CURRENT];
+    r->status = dpc[DPC_STATUS];
+    r->mi = *mi_interrupt;
+    r->primed = 1;
+    if (!complete || r->current != end || (r->status & DPC_BUSY))
+        return TAG_SETUP;
+
+    volatile const uint16_t *const readback = UncachedAddr(dest);
+    for (unsigned i = 0; i < TAG_PIXELS; ++i)
+        r->mismatches += readback[i] != seed_texel(seed, i);
+    for (unsigned i = 0; i < TAG_GUARD; ++i) {
+        r->guards += readback[(int)i - TAG_GUARD] != 0x25d7;
+        r->guards += readback[TAG_PIXELS + i] != 0x25d7;
+    }
+    *mi_mode = 0x800;
+    dma_barrier();
+    free(source);
+    return r->mismatches || r->guards || (*mi_interrupt & MI_DP) ? TAG_READBACK : 0;
+}
+
+static void copy_tmem_seed(struct accu_result *result, unsigned seed)
+{
+    if (!seed_runs)
+        seed_runs = calloc(2, sizeof *seed_runs);
+    if (!seed_runs) {
+        accu_skip(result, 2);
+        return;
+    }
+    struct seed_run *const r = &seed_runs[seed];
+    memset(r, 0, sizeof *r);
+    if (!accu_rdp_claim(result))
+        return;
+    uint32_t failed = seed_tmem(r, seed);
+    if (!failed) {
+        run_arm(&r->copy, STEEP);
+        failed = r->copy.failed;
+    }
+    data_cache_hit_writeback(r, sizeof *r);
+    accu_exact(result, failed, 0);
+}
+
+void accu_copy_tmem_tags_a(struct accu_result *r) { copy_tmem_seed(r, 0); }
+void accu_copy_tmem_tags_b(struct accu_result *r) { copy_tmem_seed(r, 1); }
+
 void accu_copy_0d_emit(unsigned id, struct text_chunk *chunk, rdp_text_line emit)
 {
-    if (id < RDP_COPY_0D_FIRST || id > RDP_COPY_0D_LAST)
+    const bool tagged = id >= RDP_TMEM_TAG_FIRST && id <= RDP_TMEM_TAG_LAST;
+    if (tagged ? !seed_runs : id < RDP_COPY_0D_FIRST || id > RDP_COPY_0D_LAST)
         return;
-    const unsigned first = id == RDP_COPY_0D_FIRST ? EMPTY : (id - RDP_COPY_0D_FIRST) + WIDE;
+    const struct seed_run *const seed = tagged ? &seed_runs[id - RDP_TMEM_TAG_FIRST] : NULL;
+    if (seed && seed->primed)
+        emit(chunk, "ACCU64/1 COPYTMEM %u %u %u %u %06x %03x %02x\n",
+             id, id - RDP_TMEM_TAG_FIRST, seed->mismatches, seed->guards, seed->current, seed->status, seed->mi);
+    const unsigned first = tagged ? STEEP : id == RDP_COPY_0D_FIRST ? EMPTY : (id - RDP_COPY_0D_FIRST) + WIDE;
     const unsigned last = id == RDP_COPY_0D_FIRST ? WIDE : first;
     for (unsigned arm = first; arm <= last; ++arm) {
-        const struct run *r = &copy_0d_runs[arm];
+        const struct run *r = seed ? &seed->copy : &copy_0d_runs[arm];
         if (!r->base)
             continue;
         emit(chunk, "ACCU64/1 COPY0D %u %u %x %06x %06x %06x %u %u %u %u\n",

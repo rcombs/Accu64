@@ -509,6 +509,8 @@ const struct accu_test accu_rdp_tests[] = {
     {RDP_COPY_0D_FIRST + 1, "rdp.copy16-0d-straight-z", accu_copy_0d_straight_z},
     {RDP_COPY_0D_FIRST + 2, "rdp.copy16-0d-steep", accu_copy_0d_steep},
     {RDP_COPY_0D_LAST, "rdp.copy16-0d-steep-z", accu_copy_0d_steep_z},
+    {RDP_TMEM_TAG_FIRST, "rdp.copy16-0d-tmem-tags-a", accu_copy_tmem_tags_a},
+    {RDP_TMEM_TAG_LAST, "rdp.copy16-0d-tmem-tags-b", accu_copy_tmem_tags_b},
     {RSP_IMEM_HALT_ID, "rsp.imem-halt-queued-drain", accu_imem_halt_drained},
     {RSP_IMEM_HALT_BLOCKED_ID, "rsp.imem-halt-blocked-dpc", accu_imem_halt_blocked},
 #if ACCU64_RDP_FROZEN_QUEUE
