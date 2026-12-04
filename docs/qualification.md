@@ -1,5 +1,58 @@
 # Console qualification
 
+## Single-row RSP DMA page seam
+
+ROM SHA-256 `5bb895efe550600f6913e12b969f225044ae52b12dde85dd4e64a988bca02b94`,
+source `c527cea`, ran on two NTSC N64 cold boots with Expansion Pak,
+EverDrive-64 X7 and four neutral controllers. Both 674-row batches had
+246 exact matches, 143 timings in range, 262 observations, one expected
+fault, the known EverDrive #139 difference and 21 planned skips. #1028
+and #1031 matched in both batches and passed their targeted USB reruns.
+The optical packets from boot A agreed with USB. The #24 timing
+roundtrip gave 130 Count and #524 detected all four controllers.
+[Fixture](rsp.md#single-row-dma-page-seam)
+
+| 32-iteration geometry | N64 quiet BREAK, Count | Signed difference from preceding arm, Count |
+| --- | ---: | ---: |
+| NOP | 327–334 | — |
+| 320 bytes in page | 1,867–1,874 | +1,533 to +1,547 |
+| 320 bytes split 256 + 64 | 2,103–2,110 | +229 to +243 |
+
+The ranges held at both page pairs and in both traversal orders.
+The scored quiet split band is +172 to +300 Count. The identical
+128 + 128 + 64 parcel sizes in both reads leave a positive
+completion contrast. #1028's split after 160 bytes remains
+an independent parcel-count control.
+
+On separate one-read launches, the first DRAM read began at
++15 and +21 Count in the two earliest arms and returned 128
+transferred bytes. The read beginning at +27 Count returned
+256 for both geometries. At +39 it returned 256 or 320, and at
++51 it always returned 320. STATUS remained `044` at the first
+four offsets. At the last offset it was `040` in-page and `040`
+or `044` for the split. The later MEM_ADDR and second DRAM reads
+saw all 320 bytes in each of these snapshots. Both LENs read
+`00000FF8`. These are ordered MMIO observations, with individual
+read brackets in the trace. The sample can span several cursor
+updates and can widen the independently recorded BREAK bracket.
+
+Selected ares v19 gave a quiet split contrast of −7 to +23 Count
+and selected Mupen64Plus v25 gave −7 to +7. The signed deviations
+from console were −250 to −206 and −250 to −222 Count, respectively.
+Both scored `0x68`, including the missing intermediate cursor
+witness and the quiet timing failures. The payload and ACK controls
+still completed.
+
+| Source | Raw SHA-256 |
+| --- | --- |
+| N64 boot A USB | `4355e6fe226e051df765b3ebe440f63ecf864d20bc09a67d78cf09a3c0625f59` |
+| N64 boot B USB | `d7575f04428028b3390811e9902071b2b798baadb3ac3af3ee3ce76633f34416` |
+| Selected ares seam trace | `114462cc5701f78b6f3eb7084026e8abd0e6c1e28bcbbb4ea4b45385dd8a1fd4` |
+| Selected Mupen64Plus seam trace | `e84eab23de6b00704e314a823b09eb4d59f0e8f9ce20ff7fedc6c8e684561adc` |
+
+The exact ROM, raw cursor sequences, signed comparisons and
+optical captures are archived by ROM SHA-256.
+
 ## DMA-idle BREAK and branch loop length
 
 ROM SHA-256 `86e40247770a0b304eda776c7985c4f9ebcdd5c95369ca39ba2cb472167b1509`,
