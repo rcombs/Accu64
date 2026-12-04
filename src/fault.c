@@ -1,4 +1,5 @@
 #include "fault.h"
+#include "refresh.h"
 
 #include <assert.h>
 #include <libdragon.h>
@@ -32,6 +33,7 @@ static void fault_handler(exception_t *exception)
     }
     uint32_t address;
     __asm__ volatile("mfc0 %0,$8" : "=r"(address));
+    accu_refresh_fault();
     enum accu_kind kind = exception->code == expected_code ? ACCU_EXPECTED_FAULT : ACCU_FAULT;
     *active = (struct accu_result){kind, exception->regs->cr, exception->regs->epc, address};
     ++accu_exception_seen;
@@ -70,6 +72,7 @@ void accu_run_guarded(struct accu_row *row)
         row->test->run(active);
     }
     armed = false;
+    accu_refresh_cleanup(active);
     if (cleanup)
         cleanup();
     __asm__ volatile("mtc0 %0,$12; nop; nop; nop" :: "r"(saved_sr) : "memory");

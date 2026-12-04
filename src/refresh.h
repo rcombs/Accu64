@@ -1,0 +1,27 @@
+#ifndef ACCU64_REFRESH_H
+#define ACCU64_REFRESH_H
+
+#include "accu64.h"
+
+/* Caller owns VI_CONTROL and CPU Status: blank scanout and mask interrupts
+ * before beginning. Cache/data preparation and the probe must fit in 3 ms
+ * between pause and resume. Keep C data verification outside that window.
+ * Every caller must run under accu_run_guarded, which owns final restoration. */
+bool accu_refresh_begin(struct accu_result *);
+/* CPU cache/refill cohorts additionally suppress the vertical fetch window.
+ * The assembly must align after cache preparation and stop VI before scoring.
+ * Quiet probes use a long line period; recovery sweeps retain the fast period. */
+bool accu_refresh_quiet_begin(struct accu_result *);
+bool accu_refresh_quiet_pause(struct accu_result *);
+struct accu_refresh_edge { uint32_t lower, upper; };
+/* Matched contention windows retain refresh in the treatment. Both modes
+ * use the same edge witness and settling delay; ending restores refresh. */
+bool accu_refresh_window(struct accu_result *, bool automatic, struct accu_refresh_edge *);
+bool accu_refresh_pause(struct accu_result *);
+bool accu_refresh_resume(struct accu_result *);
+
+/* Fault guard hooks, independent of the test's device cleanup callback. */
+void accu_refresh_fault(void);
+void accu_refresh_cleanup(struct accu_result *);
+
+#endif

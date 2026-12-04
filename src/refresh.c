@@ -1,0 +1,274 @@
+#include "refresh.h"
+#include "refresh_hw.h"
+
+enum {
+    RI_REFRESH = 0xa4700010u, VI_CONTROL = 0xa4400000u,
+    VI_CURRENT = 0xa4400010u, VI_INTR = 0xa440000cu,
+    VI_V_TOTAL = 0xa4400018u, VI_H_START = 0xa4400024u,
+    VI_V_START = 0xa4400028u,
+    VI_H_TOTAL = 0xa440001cu, VI_LEAP = 0xa4400020u,
+    ENABLE = 1u << 17, BANK = 1u << 16,
+    FAST_TOTAL = 1023, FAST_LEAP = 0x03ff03ff,
+    QUIET_TOTAL = 4095, QUIET_LEAP = 0x0fff0fff,
+    QUIET_V_TOTAL = 511, QUIET_V_START = 0x03ff0000,
+    SWEEP_EDGES = 512,
+};
+
+static bool active, window_open, failed;
+static bool quiet_mode, quiet_clock;
+static uint32_t saved_h_start, saved_v_start, saved_v_total, saved_intr;
+static uint32_t saved_total, saved_leap, epoch, pause_start;
+static uint32_t failure_value, failure_expected;
+
+static bool fail(uint32_t value, uint32_t expected)
+{
+    if (!failed) {
+        failed = true;
+        failure_value = value;
+        failure_expected = expected;
+    }
+    return false;
+}
+
+static bool report(struct accu_result *r)
+{
+    if (failed && r->kind != ACCU_FAULT)
+        accu_exact(r, failure_value, failure_expected);
+    return !failed;
+}
+
+static void enable(void)
+{
+    if (quiet_clock) {
+        refresh_write(VI_CONTROL, 0);
+        refresh_write(VI_H_TOTAL, FAST_TOTAL);
+        refresh_write(VI_LEAP, FAST_LEAP);
+        quiet_clock = false;
+    }
+    uint32_t value = refresh_read(RI_REFRESH);
+    /* BANK changes asynchronously. In particular, do not write its sampled
+     * value back just to set an enable bit which is already set. */
+    if (!(value & ENABLE))
+        refresh_write(RI_REFRESH, value | ENABLE);
+}
+
+static bool sweep(void)
+{
+    enable();
+    uint32_t start = refresh_count(), edge = start;
+    uint32_t bank = refresh_read(RI_REFRESH) & BANK;
+    unsigned edges = 0;
+    while (edges < SWEEP_EDGES) {
+        uint32_t next = refresh_read(RI_REFRESH) & BANK;
+        uint32_t now = refresh_count();
+        if (next != bank) {
+            bank = next;
+            edge = now;
+            ++edges;
+        }
+        if ((uint32_t)(now - edge) > TICKS_FROM_US(200))
+            return fail(now - edge, TICKS_FROM_US(200));
+        if ((uint32_t)(now - start) > TICKS_FROM_MS(14))
+            return fail(now - start, TICKS_FROM_MS(14));
+    }
+    epoch = refresh_count();
+    return true;
+}
+
+static bool reject(struct accu_result *r, uint32_t value, uint32_t expected)
+{
+    fail(value, expected);
+    return report(r);
+}
+
+bool accu_refresh_begin(struct accu_result *r)
+{
+    if (active)
+        return reject(r, 1, 0);
+    failed = false;
+    failure_value = failure_expected = 0;
+    uint32_t ri = refresh_read(RI_REFRESH);
+    uint32_t vi = refresh_read(VI_CONTROL);
+    if (vi)
+        return reject(r, vi, 0);
+    if (!(ri & ENABLE))
+        return reject(r, ri & ENABLE, ENABLE);
+    uint32_t busy = ((refresh_read(0xa4040010u) & 0xdu) != 1) |
+                    (uint32_t)!!(refresh_read(0xa410000cu) & 0x740u) << 1 |
+                    (uint32_t)!!refresh_read(0xa4500004u) << 2 |
+                    (uint32_t)!!(refresh_read(0xa450000cu) & 0xc0000000u) << 3 |
+                    (uint32_t)!!(refresh_read(0xa4600010u) & 3u) << 4 |
+                    (uint32_t)!!(refresh_read(0xa4800018u) & 3u) << 5;
+    if (busy)
+        return reject(r, busy, 0);
+    saved_total = refresh_read(VI_H_TOTAL);
+    saved_leap = refresh_read(VI_LEAP);
+    active = true;
+    refresh_write(VI_H_TOTAL, FAST_TOTAL);
+    refresh_write(VI_LEAP, FAST_LEAP);
+    if (!sweep())
+        return report(r);
+    return true;
+}
+
+bool accu_refresh_quiet_begin(struct accu_result *r)
+{
+    if (!accu_refresh_begin(r))
+        return false;
+    saved_h_start = refresh_read(VI_H_START);
+    saved_v_start = refresh_read(VI_V_START);
+    saved_v_total = refresh_read(VI_V_TOTAL);
+    saved_intr = refresh_read(VI_INTR);
+    quiet_mode = true;
+    refresh_write(VI_H_START, 0);
+    refresh_write(VI_V_START, QUIET_V_START);
+    refresh_write(VI_V_TOTAL, QUIET_V_TOTAL);
+    refresh_write(VI_INTR, 1023); /* Outside the temporary field. */
+    refresh_write(VI_CONTROL, 2);
+    /* Clear any previously active vertical-fetch state at a field boundary.
+     * Refresh stays enabled throughout this bounded setup. */
+    uint32_t start = refresh_count();
+    bool zero_seen = false;
+    for (;;) {
+        uint32_t line = refresh_read(VI_CURRENT) & 0x3feu;
+        if (!line)
+            zero_seen = true;
+        else if (zero_seen)
+            break;
+        if ((uint32_t)(refresh_count() - start) > TICKS_FROM_MS(40))
+            return reject(r, line, 0);
+    }
+    refresh_write(VI_CONTROL, 0);
+    return true;
+}
+
+static bool open_window(struct accu_result *r, bool automatic,
+                        struct accu_refresh_edge *edge, bool quiet)
+{
+    if (!active || window_open || quiet != quiet_mode)
+        return reject(r, 0, 1);
+    /* Fast sweeps separate short groups. At most
+     * 2 ms since the last completed sweep plus a 3 ms probe is allowed.
+     * Sweep time is spent with automatic refresh enabled. */
+    if ((uint32_t)(refresh_count() - epoch) > TICKS_FROM_MS(2) && !sweep())
+        return report(r);
+
+    uint32_t start = refresh_count(), lower = start, upper;
+    uint32_t bank = refresh_read(RI_REFRESH) & BANK;
+    for (;;) {
+        uint32_t before = refresh_count();
+        uint32_t next = refresh_read(RI_REFRESH) & BANK;
+        upper = refresh_count();
+        if (next != bank)
+            break;
+        lower = before;
+        if ((uint32_t)(upper - start) > TICKS_FROM_US(200))
+            return reject(r, 0, 1);
+    }
+    if (edge)
+        *edge = (struct accu_refresh_edge){lower, upper};
+    start = refresh_count();
+    while ((uint32_t)(refresh_count() - start) < TICKS_FROM_US(2)) {}
+    uint32_t ri = refresh_read(RI_REFRESH);
+    if (!(ri & ENABLE))
+        return reject(r, 0, ENABLE);
+    pause_start = refresh_count();
+    window_open = true;
+    if (!automatic)
+        refresh_write(RI_REFRESH, ri & ~ENABLE);
+    if (quiet) {
+        quiet_clock = true;
+        refresh_write(VI_H_TOTAL, QUIET_TOTAL);
+        refresh_write(VI_LEAP, QUIET_LEAP);
+        refresh_write(VI_CONTROL, 2);
+    }
+    /* Keep any already-issued refresh work outside the probe. */
+    start = refresh_count();
+    while ((uint32_t)(refresh_count() - start) < TICKS_FROM_US(2)) {}
+    uint32_t observed = refresh_read(RI_REFRESH) & ENABLE;
+    if (observed != (automatic ? ENABLE : 0))
+        return reject(r, observed, automatic ? ENABLE : 0);
+    if (quiet && (refresh_read(VI_CONTROL) != 2 ||
+                  refresh_read(VI_H_TOTAL) != QUIET_TOTAL ||
+                  refresh_read(VI_LEAP) != QUIET_LEAP ||
+                  refresh_read(VI_H_START) != 0 ||
+                  refresh_read(VI_V_START) != QUIET_V_START ||
+                  refresh_read(VI_V_TOTAL) != QUIET_V_TOTAL))
+        return reject(r, 0, 1);
+    return true;
+}
+
+bool accu_refresh_window(struct accu_result *r, bool automatic, struct accu_refresh_edge *edge)
+{
+    return open_window(r, automatic, edge, false);
+}
+
+bool accu_refresh_pause(struct accu_result *r)
+{
+    return accu_refresh_window(r, false, NULL);
+}
+
+bool accu_refresh_quiet_pause(struct accu_result *r)
+{
+    return open_window(r, false, NULL, true);
+}
+
+bool accu_refresh_resume(struct accu_result *r)
+{
+    if (!active || !window_open)
+        return reject(r, 0, 1);
+    if (quiet_clock) {
+        uint32_t control = refresh_read(VI_CONTROL);
+        if (control)
+            fail(control, 0); /* The assembly must stop VI before scoring. */
+    }
+    enable();
+    uint32_t elapsed = refresh_count() - pause_start;
+    window_open = false;
+    if (!(refresh_read(RI_REFRESH) & ENABLE))
+        fail(0, ENABLE);
+    if (elapsed > TICKS_FROM_MS(3))
+        fail(elapsed, TICKS_FROM_MS(3));
+    return report(r);
+}
+
+void accu_refresh_fault(void)
+{
+    if (active) {
+        enable();
+        window_open = false;
+    }
+}
+
+void accu_refresh_cleanup(struct accu_result *r)
+{
+    if (!active)
+        return;
+    if (window_open)
+        fail(1, 0);
+    enable();
+    window_open = false;
+    /* Finish a fast sweep before restoring the slower inherited period. */
+    sweep();
+    refresh_write(VI_H_TOTAL, saved_total);
+    refresh_write(VI_LEAP, saved_leap);
+    if (quiet_mode) {
+        refresh_write(VI_CONTROL, 0);
+        refresh_write(VI_H_START, saved_h_start);
+        refresh_write(VI_V_START, saved_v_start);
+        refresh_write(VI_V_TOTAL, saved_v_total);
+        refresh_write(VI_INTR, saved_intr);
+        if (refresh_read(VI_H_START) != saved_h_start ||
+            refresh_read(VI_V_START) != saved_v_start ||
+            refresh_read(VI_V_TOTAL) != saved_v_total ||
+            refresh_read(VI_INTR) != saved_intr)
+            fail(0, 1);
+        quiet_mode = false;
+    }
+    active = false;
+    uint32_t total = refresh_read(VI_H_TOTAL), leap = refresh_read(VI_LEAP);
+    if (total != saved_total) fail(total, saved_total);
+    if (leap != saved_leap) fail(leap, saved_leap);
+    if (!(refresh_read(RI_REFRESH) & ENABLE)) fail(0, ENABLE);
+    report(r);
+}
