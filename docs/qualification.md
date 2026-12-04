@@ -1,5 +1,77 @@
 # Console qualification
 
+## Graphics-yield drain timing on NTSC
+
+Two diagnostic ROMs ran on the NTSC N64 with an Expansion Pak, EverDrive-64
+X7 and four neutral controllers. Each cold batch and 24 targeted reruns
+captured all nine graphics-yield trials. Each ROM interleaved the controls
+between cohorts while keeping its command and framebuffer addresses fixed.
+The signed CP0 Count brackets below subtract opposite endpoints of the raw
+DP and final SP observations in each trial.
+
+| Setup and observation | Trials | Raw drain bracket | Final SP bracket width |
+| --- | ---: | ---: | ---: |
+| Original setup and observer | 63 | 268,062–268,570 | 59–236 |
+| Original setup, MI-only final SP polling | 54 | 268,216–268,592 | 23–73 |
+| Also blank vertical fetch and cross a field boundary | 54 | 266,038–266,388 | 23–73 |
+| Also sweep offsets of 0–768 Count from the launch line | 54 | 266,038–266,431 | 23–73 |
+
+Blanking vertical fetch and crossing the field boundary shifted the median
+by 2,146 Count relative to the MI-only control. The widest final SP
+brackets with MI-only polling all came from the first no-yield trial.
+The other trials had 23-Count SP brackets. On the second ROM, aligning the
+final graphics submission across the three arms gave a 385-Count pooled
+span against the 384-Count control. Waiting for an AI length transition
+and sweeping additional launch offsets also left wider spans. The normal
+fixture uses a checked no-yield warm-up, native HSYNC and automatic
+refresh, and keeps the same active two-descriptor AI FIFO in all arms.
+[Test setup and scoring](rdp.md#graphics-rsp-yield-and-rdp-drain)
+
+The diagnostic ROM hashes are
+`94ee23ef7f7fb048dd226883a30fd21653c1d11d667d6cf467f88e6e0bc1ce7f`
+and `ea7eb3c3b79b0403f08e6132715e970a1bd4e0a8bca16b4303210142ac79b3de`.
+
+The first tightened build, ROM
+`9f280a4463f77986b60dc0e750ea613103d35a8fd3cabe3fce00e4ab38f19c10`,
+passed all 99 ID 381 trials and measured 266,045–266,225 Count. Its link
+layout moved the ID 380 retrace code and widened the cold batch's
+successor FullSync timing enough to fail ID 380. The final build keeps
+the retrace routines and data buffers at the unchanged baseline
+addresses and scopes the vertical blanking to ID 381.
+
+The timing holdout ROM
+`6a1efcd05e5eaa296e984293bc964a46dfca19372609432f0c81f90a10a688ab`
+passed both 643-row batches, cold and warm, with the established X7
+boot-format difference at 139 and eight planned manual skips. ID 380
+passed both batches. The batches and nine targeted ID 381 reruns yielded
+99 independent measured arms. The raw drain brackets spanned
+266,056–266,223 Count, with midpoints of 266,078–266,201 Count. Every
+final SP bracket was 18 Count wide, and the DP brackets were 26–27 Count
+wide. The NTSC band is 265,900–266,500 Count. The test checks both
+endpoints of every trial. The other TV modes retain the prior wide band.
+
+| Graphics yields | Trials | Raw drain bracket, Count |
+| --- | ---: | ---: |
+| 0 | 33 | 266,056–266,222 |
+| 1 | 33 | 266,066–266,192 |
+| 2 | 33 | 266,066–266,223 |
+
+The checked-in screenshots use source `ae1dc0f`, the pinned libdragon
+SDK, and ROM SHA-256
+`1ec5c9ae9d50bd4f37aadb8acccacad4a52182b73f1b81a54ad08abc769f5555`.
+The NTSC N64 with Expansion Pak booted the ROM over EverDrive-64 X7
+volatile USB with four neutral controllers. All nine cold ID 381 trials
+fit 266,069–266,247 Count. The 643-row boot summary recorded 228
+matches, 143 timings in range, 262 observations, one expected breakpoint,
+and eight planned manual skips. The established X7 boot-format difference
+at 139 was the sole mismatch. USB `RUN 24` measured 130 Count in its
+129–130 band, and `RUN 524` reported all four controllers. The corrected
+summary, first results page and ID 24 timing detail were visually checked.
+Their optical packets matched USB generations 1, 1 and 2 respectively.
+
+The local validation archive retains the source deltas, ELF files, ROMs,
+raw USB receipts and the independent bracket checks by ROM SHA-256.
+
 ## Integrated refresh calibration and base-RAM operation
 
 Source `13dcb0d`, based on main `799e882`, was checked on the NTSC N64,
@@ -18,8 +90,8 @@ older archived refresh receipts retain their original 1100-series IDs.
 The normal cold summary reports 228 matches, 143 timings in range,
 262 observations, one expected breakpoint and eight planned manual-test
 skips. Only the established X7 format difference at 139 remains in either
-normal full run. All four normal optical packets match USB; the three cold
-captures are the tracked summary, results and timing screenshots.
+normal full run. All four normal optical packets matched USB, including
+the cold summary, first results page and timing detail.
 
 The capped run preserved heap/stack bounds and all 32 upper-memory canaries
 at every publication. ID 1130 reported `00`, versus `F0` in the normal run.
