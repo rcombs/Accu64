@@ -1,5 +1,55 @@
 # Console qualification
 
+## VI setup and beam witness
+
+ROM SHA-256 `6eb820df74d0ff2ae1125074022de77ee1f2201c568e87ad762f942703c27684`, source `f24e78c`,
+ran on two NTSC N64 cold boots with an Expansion Pak, EverDrive-64 X7
+and four neutral controllers. Both 657-row startup batches had
+234 exact matches, 143 timings in range, 262 observations, one
+expected fault, the known EverDrive #139 difference and 16 planned
+skips. Both targeted #1232 USB runs matched. Boot A supplied the
+tracked screenshots, with optical packets verified against USB
+generations 1, 1 and 2. USB #24 measured 129 Count and #524 reported
+all four controllers.
+
+The hardware inherited V_TOTAL 525, H_TOTAL 3093 and LEAP
+`0C150C15` both before the harness parked VI and at case entry.
+That tuple also appeared during the targeted SDK-display reruns.
+All three native runs returned zero for the three inherited
+registers, both before park and at entry.
+
+Every run read back the programmed V_TOTAL 525. The visible
+and empty-window arms on N64 and the active-beam RI trial both
+advanced from CURRENT 0 through 20 by two and recorded a 524 → 0
+wrap. The two unpatched ares runs advanced from 1 through 21 by
+two and recorded a 525 → 1 wrap. With VI_CONTROL zero and both
+windows empty, N64 and the trial held at 0 and unpatched ares held
+at 1. The witness scores progression and
+restoration. The raw parity and Count data remain observations.
+[Fixture](cpu.md#vi-setup-and-beam-witness)
+
+| Source | First visible wrap, Count | First empty-window wrap, Count | Disabled CURRENT |
+| --- | ---: | ---: | ---: |
+| N64 | 783,526–783,565 | 783,529–783,564 | 0 |
+| Locked ares | 783,515–783,546 | 780,538–780,569 | 1 |
+| v17 control | 783,515–783,546 | 780,538–780,569 | 1 |
+| Active-beam RI trial | 783,515–783,546 | 780,538–780,569 | 0 |
+
+The v17 trial used the same active-beam overlay and host executables
+as the earlier #1231 comparison. Its #1231 result on this ROM was
+`MATCH 0x0`.
+All three native #1230 results returned `0x202`.
+
+| Source | Raw trace SHA-256 |
+| --- | --- |
+| N64 boot A USB | `29fcf163b345b15924c2df15f69285993e2c58a20d810784c84b6305880426ff` |
+| N64 boot B USB | `dabb54e1d1fc6eb700a41f2b8b7fc26490ac51ee61b1ba890f9eef1355ec0008` |
+| Locked ares RAM | `48cce8bab927657ad4aa95e13605d3cbbc9a937f71906801b17f44c21b8dbed0` |
+| v17 control RAM | `48cce8bab927657ad4aa95e13605d3cbbc9a937f71906801b17f44c21b8dbed0` |
+| Active-beam RI trial RAM | `ffd94102261fb4bf424c237bce7a16063a46b22abeb2449050da44470b89fd78` |
+
+The exact ROM, raw USB and native packets, and verifiers are archived by ROM SHA-256.
+
 ## SI read burst timeline
 
 ROM SHA-256 `b85d48f5d49cadfcda4be4881769067b7d46d98f9d6886af83340d9d718065d8`, source `ac9b1df`
