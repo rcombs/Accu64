@@ -1,5 +1,52 @@
 # Console qualification
 
+## COPY16 opcode 0D decoder controls
+
+Five independent NTSC cold boots used an Expansion Pak, EverDrive-64 X7
+and four neutral controllers. ROM SHA-256 `99aef4f5ff3144ee05d84ed32bc039a1e4e36e754c467828419b90e95b5b2870`, source `b31e80e`.
+The 654-row startup batches reported 231 exact matches, 143 timings in
+range, 262 observations, one expected fault, the known EverDrive #139
+difference and 16 planned skips. Each boot then matched its manually
+selected test. The first boot also supplied the tracked screenshots.
+The optical packets matched USB generations 1, 1 and 2. USB #24
+measured 130 Count and #524 reported all four controllers.
+
+#1110 and all four decoder controls returned the same tag indices
+at 100 ms and one second. In output order these were
+`1730, 1731, 1728, 1621, 1832, 1833, 1834, 1727`. With odd-row LoadTile packing, the
+corresponding TMEM halfwords were `6C2, 6C3, 6C0, 655, 72A, 72B, 728, 6BD`.
+Every arm reached END, held STATUS `0E0`, kept MI.DP clear and
+preserved the second row, the guard and the trailing marker.
+
+#1115 retained the full tagged LoadTile. Its readback buffer and
+guards stayed at prefill after the rectangle was replaced by NOPs.
+#1116 and #1117 drew different pixels in their private textured
+targets, with matching primer and replay outputs and intact guards.
+Their first witness words were `AD6BA529` and `53174AD5`,
+respectively. #1118 changed all four Z payload words with Z compare
+and update clear. All load-and-readback arms checked 2,048 tags.
+The raw row and bank observations are separate from the setup and
+stall score. The original #1110/#1111 qualification pins remain
+in the earlier [tagged holdout](#tagged-tmem-copy16-holdout).
+[Fixture](rdp.md#copy16-opcode-0d-decoder-controls)
+
+On the same ROM, selected Mupen v25 ran each new arm through the
+ordinary controller menu. Both earlier textured draws matched the
+N64 word for word. All four Mupen steeps returned short-upload
+indices `3, 2, 1, 0, 3, 2, 1, 0` and matched the stall checks.
+The hardware address source remains open.
+
+| ID | N64 USB wire SHA-256 | Mupen RAM packet SHA-256 |
+| ---: | --- | --- |
+| 1110 | `d89f8764473462233da107a05045ec4a90ee4df0cfc7b9cd6f98ac9d58a351f6` | — |
+| 1115 | `0c746d43897a12d5e4af89d635619c1e1eec5f8f8770cc3a92cf63269218a2b1` | `322c5e976bf6f0bf1fd909db2a91cde1405378dd50fe11319431c8d51774f0dd` |
+| 1116 | `04eb1e6a0fa1460a5b7cbd8f1f89b558c9e0ef947aeff82f13faf2422808d968` | `a74588fb1d63e2ab6f46170ef503a8b6dfe3822989cd5a4fd0bc5bf770ded9a1` |
+| 1117 | `429667eb8c0eeaad15fc44ab7ea8972291b3bcb85e76e02011a1b1d77a0b4fab` | `084c1559346fd7d5be3202c6f1a512cbf42b6ace881171a47baaab154bf25125` |
+| 1118 | `778c1bfc7943f1cdae0f9cfc195ea7fe942209a2b377d6e21b2369f9baf189a1` | `b11d48f737757e963dbbdbd506c4b62f1ad0c491a717e44d6b7497f3ff1f87a9` |
+
+The exact ROM, raw wires and emulator receipts are archived by ROM SHA-256.
+
+
 ## RGBA32 COPY triangle coverage
 
 ROM SHA-256 `834cb0f546968644e7a795636fe4a736848599c461104656f32d6d10cd35c498`
