@@ -6,6 +6,18 @@
 enum { RDP_VI_FIRST = 378, RDP_VI_SECOND, RDP_VI_RETRACE, RDP_VI_YIELD, RDP_VI_PREEMPT, RDP_VI_PRODUCER, RDP_VI_CENSUS, RDP_FILL_COST = 386 };
 enum { RDP_VI_REPEATS = 4, RDP_VI_OFFERS = 4, RDP_VI_SNAPSHOTS = 3 };
 
+struct rdp_vi_bounds { int32_t lower, upper; };
+
+static inline struct rdp_vi_bounds accu_rdp_vi_bounds(unsigned phase)
+{
+    /* Four times Count: include original-console cold runs with different
+     * physical framebuffer/bank placements, not just one link layout. */
+    static const struct rdp_vi_bounds bounds[] = {
+        {-51200, -41200}, {-37400, -29400},
+    };
+    return bounds[phase];
+}
+
 struct rdp_vi_bracket {
     uint32_t lo, hi;
 };

@@ -362,15 +362,14 @@ static void paced_case(struct accu_result *result, unsigned phase)
         accu_exact(result, failed, 0);
     else {
         /* TAS-Mini steady-state references in Count. */
-        static const int32_t center[] = {-11800, -8350};
-        const int32_t margin = 1000;
+        struct rdp_vi_bounds bounds = accu_rdp_vi_bounds(phase);
         int32_t contrast = accu_twice_median(values, RDP_VI_REPEATS) - BIAS * 2;
         /* The reference was established before the application starts display
          * services. Keep later measurements for diagnosis of VI history. */
         if (display_started)
             accu_observe(result, (uint32_t)contrast);
         else
-            accu_timing(result, contrast, 4 * (center[phase] - margin), 4 * (center[phase] + margin));
+            accu_timing(result, contrast, bounds.lower, bounds.upper);
     }
 }
 
