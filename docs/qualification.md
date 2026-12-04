@@ -1,5 +1,65 @@
 # Console qualification
 
+## Deferred FullSync with an unread FIFO tail
+
+ROM SHA-256 `b1fc2251c64ea99bab0a6bd6cc0484a6172d4ec1c90469df30be7142550bb23d`,
+source `9e1c45e`, ran on two NTSC N64 cold boots with Expansion Pak,
+EverDrive-64 X7 and four neutral controllers. Both 675-row cold batches had
+246 exact matches, 143 timings in range, 262 observations, one expected
+fault, the known EverDrive #139 difference and 22 planned skips. #1031
+matched in both batches. Both targeted #1124 runs matched all four arms.
+Boot A's three optical packets agreed with the USB packets. The #24
+roundtrip measured 129 Count and #524 detected all four controllers.
+[Fixture](rdp.md#deferred-fullsync-with-an-unread-fifo-tail)
+
+Both deferred unread arms held CURRENT at list offset `0F0`
+through the equal END. The equal END left both pending flags
+set with STATUS `762` and raw MI.DP clear. After CLR_FREEZE,
+CURRENT advanced to `C00` and raw MI.DP rose. The settled status
+was `740` before and after DP ACK. That retains DMA_BUSY,
+CMD_BUSY and both valid flags with PIPE_BUSY clear. The old END
+stayed at `1800` relative to the old list. The fresh recovery range
+reached `1808` and posted its own acknowledged FullSync. All
+surfaces and guards matched, with SP halted throughout.
+
+| Arm | N64 first raw DP relative to release, Count | Settled CURRENT offset / STATUS |
+| --- | ---: | --- |
+| Empty tail | Clear through +4,276 | `008 / 0A8` |
+| Unread tail, NOP in the fill slot | 760–826 | `C00 / 740` |
+| Unread tail with fill | 1,867–1,930 | `C00 / 740` |
+| Direct fill, release at the END write | 1,923–1,992 | `C00 / 140` |
+
+The paired fill-minus-NOP change was +1,041 to +1,170 Count.
+Deferred fill minus direct fill was −124 to +7 Count across
+both boots. These intervals subtract both endpoints of the
+release bracket. The guest scores ordering, state and rendered
+data. The Count differences remain measurements. A shorter
+calibration list reached END and released the pending flags,
+while the retained post-FullSync NOPs in the final fixture
+keep the old fetch frontier inside the private range.
+
+Selected ares v19 raised raw DP in both deferred arms by the
+first post-release poll and settled at `700`. This specific
+legal list reproduces the missing CMD_BUSY with synthetic
+commands and no palette load. Its signed raw-DP difference
+was −831 to −551 Count for the NOP tail and −1,935 to −1,658
+for the fill tail. Selected Mupen64Plus v25 passed the direct
+fill and posted its recovery DP. STATUS remained `680`
+at the recovery cursor and the remaining arms were unobserved.
+The direct raw DP bracket was 702–761 Count, a signed
+difference of −1,290 to −1,162 Count from hardware.
+
+| Source | Raw SHA-256 |
+| --- | --- |
+| N64 boot A USB | `8b0281119a577f3df1921f6307caf57fc3f661f4b3b0c989da89df52a9c14826` |
+| N64 boot B USB | `7d1e6bc5bb747ad9e489111f28b0990eba44412bd7aefa001a094fafe4d564f1` |
+| Selected ares trace | `752949d445dc7cd9ca20a2a84d3b0bd90dfc138de5a064b0cc31843ba654becd` |
+| Selected Mupen64Plus trace | `cfeccbcb913ff41d803be97846ed25d9ed073587726bd4dcac701413888f5796` |
+
+The exact ROM, raw packets, signed intervals, optical captures
+and padded and short-list calibration packets are archived by
+ROM SHA-256.
+
 ## Single-row RSP DMA page seam
 
 ROM SHA-256 `5bb895efe550600f6913e12b969f225044ae52b12dde85dd4e64a988bca02b94`,
