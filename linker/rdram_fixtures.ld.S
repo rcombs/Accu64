@@ -135,6 +135,11 @@ SECTIONS {
            accu_opaque_workspace + ACCU_OPAQUE_BYTES <= RSP_PROGRESS_ADDR + RSP_PROGRESS_BYTES,
            "Opaque triangle workspace must fit in the RSP DMA source")
 
+    /* The placement test also borrows the lower base-RDRAM RDP target. */
+    accu_opaque_low_workspace = ALIGN(CONTENTION_PIXELS_ADDR, ACCU_OPAQUE_ALIGN);
+    ASSERT(accu_opaque_low_workspace + ACCU_OPAQUE_BYTES <= AI_PCM_ADDR,
+           "Lower opaque triangle workspace must stay below the AI buffer")
+
     ASSERT(ADDR(.accu64_fixtures) >= ADDR(.sbss) + SIZEOF(.sbss),
            "Code and small data exceed space before fixed RDRAM fixtures")
     ASSERT(__bss_start <= ADDR(.accu64_fixtures) &&
