@@ -1,6 +1,6 @@
 #include "rdp_test.h"
 #include "dmem_bandwidth.h"
-#include "rdp_vi.h"
+#include "rdp_vi_retrace.h"
 #include "device_overlap.h"
 
 #include <inttypes.h>
@@ -13,7 +13,7 @@ enum {
     PACED_STEP = 2048, PACED_PIXEL = 0xbde7bde7,
 };
 enum {
-    RETRACE_REPEATS = 3, ACTIVE_PRIOR = 0, DRAINED_PRIOR, CPU_ONLY,
+    ACTIVE_PRIOR = 0, DRAINED_PRIOR, CPU_ONLY,
     RETRACE_MODES = 3, MI_VI = 8, RETRACE_LINE = 2,
     BUILD_COMMANDS = 256, BUILD_CHUNK = 32, PRIOR_WORDS = 12,
     BAND_HEIGHT = 64, OLD_PIXEL = 0x42314231, NEW_PIXEL = 0x79c379c3,
@@ -787,19 +787,6 @@ enum { RECEIVE_EARLY, RECEIVE_INSIDE, RECEIVE_BOUNDARY, RECEIVE_ARMS };
 enum { RECEIVE_OFFER_PHASE = 518, RECEIVE_WORK = 3100 };
 static const unsigned receive_offsets[RECEIVE_ARMS] = {0, 9000, 3400};
 
-struct receive_vi_event {
-    struct rdp_vi_bracket raw, handler;
-    uint32_t mi, beam, before, after, posted, dropped;
-};
-
-struct receive_queue_trace {
-    struct receive_vi_event vi[3];
-    struct rdp_vi_bracket end, dp, receive, consume;
-    uint32_t phase, launch_vi, offer_vi, entry, entry_vi, entry_mi, entry_status, receive_vi;
-    uint32_t before, after, taken, next_token, dp_mi, dp_status, dp_current, dp_ack, dp_after_ack, post;
-    uint32_t failed;
-};
-
 static struct receive_queue_trace receive_queues[RETRACE_REPEATS][RECEIVE_ARMS]
     __attribute__((section(".gnu.linkonce.b.accu64_receive_queues")));
 
@@ -831,7 +818,28 @@ __attribute__((cold, noinline)) static void service_receive_queue(struct frame_p
     }
 }
 
-__attribute__((cold, noinline)) static void receive_queue_trial(struct receive_queue_trace *t, unsigned arm)
+__attribute__((cold, noinline)) static void title_work(struct frame_poll *poll,
+                                                      struct notification_slots *slots,
+                                                      struct title_queue_trace *title,
+                                                      unsigned phase, unsigned passes)
+{
+    struct rdp_vi_bracket *const work = &title->work[phase];
+    frame_commands[PRIOR_WORDS + 1] = 0;
+    work->lo = elapsed(poll);
+    for (unsigned i = 0; i < passes; ++i) {
+        build_next(poll);
+        title->build_count[phase] += poll->run->build_hi - poll->run->build_lo;
+        service_receive_queue(poll, slots, &title->queue);
+    }
+    const uint32_t *const next = UncachedAddr(frame_commands + PRIOR_WORDS);
+    title->built[phase] = next[1] == 0x00010001u &&
+                         next[2 * BUILD_COMMANDS + 1] == NEW_PIXEL &&
+                         next[2 * BUILD_COMMANDS + 4] == 0xe9000000u;
+    work->hi = elapsed(poll);
+}
+
+__attribute__((cold, noinline)) static void receive_queue_trial(struct receive_queue_trace *t, unsigned arm,
+                                                               struct title_queue_trace *title)
 {
     const uint32_t base = (uintptr_t)frame_commands & 0x1fffffffu;
     const uint32_t end = base + 4 * PRIOR_WORDS;
@@ -839,6 +847,9 @@ __attribute__((cold, noinline)) static void receive_queue_trial(struct receive_q
     struct retrace_run edges = {0};
     struct notification_slots slots = {0};
     *pixel = 0;
+    if (title)
+        data_cache_hit_writeback_invalidate(frame_commands + PRIOR_WORDS,
+                                            sizeof frame_commands - 4 * PRIOR_WORDS);
     if (!paced_wait_line(190) || !paced_wait_line(192))
         goto timeout;
     paced_vi[4] = 0;
@@ -851,15 +862,32 @@ __attribute__((cold, noinline)) static void receive_queue_trial(struct receive_q
             goto timeout;
     } while (!slots.vi);
 
-    if (!paced_wait_line(RECEIVE_OFFER_PHASE - 2) || !paced_wait_line(RECEIVE_OFFER_PHASE))
-        goto timeout;
-    t->phase = elapsed(&poll);
-    const unsigned offset = receive_offsets[arm];
-    while (elapsed(&poll) - t->phase < offset) {}
+    if (!title) {
+        if (!paced_wait_line(RECEIVE_OFFER_PHASE - 2) || !paced_wait_line(RECEIVE_OFFER_PHASE))
+            goto timeout;
+        t->phase = elapsed(&poll);
+        const unsigned offset = receive_offsets[arm];
+        while (elapsed(&poll) - t->phase < offset) {}
+    }
     t->offer_vi = paced_vi[4];
     dpc[DPC_START] = base;
     paced_inflight = true;
     t->end = frame_offer(&poll, end);
+
+    if (title) {
+        while (!slots.dp) {
+            service_receive_queue(&poll, &slots, t);
+            if (elapsed(&poll) - t->end.hi >= TICKS_FROM_MS(15))
+                goto timeout;
+        }
+        paced_inflight = false;
+        if (!paced_wait_line(TITLE_START_PHASE - 2) || !paced_wait_line(TITLE_START_PHASE))
+            goto timeout;
+        t->phase = elapsed(&poll);
+        title_work(&poll, &slots, title, TITLE_BEFORE, arm & 1 ? TITLE_LONG : TITLE_SHORT);
+        title->ready = slots.dp;
+    }
+
     t->entry_vi = paced_vi[4];
     t->entry_mi = *mi_interrupt;
     t->entry_status = dpc[DPC_STATUS];
@@ -884,33 +912,50 @@ __attribute__((cold, noinline)) static void receive_queue_trial(struct receive_q
     t->dp_ack = edges.dp_ack[0];
     t->dp_after_ack = edges.dp_after_ack[0];
 
-    /* Keep the same post-receive work and interrupt service in all arms. */
-    while (elapsed(&poll) - t->receive.hi < RECEIVE_WORK)
-        service_receive_queue(&poll, &slots, t);
+    if (title) {
+        title_work(&poll, &slots, title, TITLE_AFTER, arm & 2 ? TITLE_LONG : TITLE_SHORT);
+    } else {
+        while (elapsed(&poll) - t->receive.hi < RECEIVE_WORK)
+            service_receive_queue(&poll, &slots, t);
+    }
     t->consume.lo = elapsed(&poll);
     t->taken = slots.vi;
     slots.vi = 0;
     t->consume.hi = elapsed(&poll);
+    if (title)
+        title->second_receive.lo = elapsed(&poll);
     while (!slots.vi) {
         service_receive_queue(&poll, &slots, t);
         if (elapsed(&poll) - t->consume.hi >= TICKS_FROM_MS(25))
             goto timeout;
     }
     t->next_token = slots.vi;
+    if (title) {
+        slots.vi = 0;
+        title->second_receive.hi = elapsed(&poll);
+    }
 
     const struct receive_vi_event *first = &t->vi[0], *second = &t->vi[1], *third = &t->vi[2];
     if ((t->launch_vi & 0x3feu) != 192 || t->before != 1 || t->after != 1 || t->taken != 1 ||
-        !(t->entry_status & DPC_BUSY) || t->entry_mi & (MI_DP | MI_VI) ||
+        !!(t->entry_status & DPC_BUSY) != !title || t->entry_mi & (MI_DP | MI_VI) ||
         !(t->dp_mi & MI_DP) || t->dp_after_ack & MI_DP || t->dp_current != end || *pixel != OLD_PIXEL ||
         poll.dp_index != 1 || t->dp.hi > t->dp_ack || t->dp_ack > t->post ||
-        t->post <= t->entry || t->post > t->receive.lo ||
-        !delay_within(t->end, t->dp, 7000, 12500))
+        t->post > t->receive.lo || !delay_within(t->end, t->dp, 7000, 12500))
         t->failed |= 2;
+    if (title) {
+        if (title->ready != 1 || t->post >= t->phase || t->receive.hi - t->entry > 512 ||
+            title->work[TITLE_BEFORE].hi > t->receive.lo || title->work[TITLE_AFTER].lo < t->receive.hi ||
+            !title->built[TITLE_BEFORE] || !title->built[TITLE_AFTER])
+            t->failed |= 2;
+    } else if (t->post <= t->entry) {
+        t->failed |= 2;
+    }
     if (!delay_within(first->raw, second->raw, 780000, 787000) ||
         !(second->mi & MI_VI) || second->raw.hi > second->handler.lo ||
         first->before || first->posted != 1 || first->after != 1)
         t->failed |= 4;
-    if (arm == RECEIVE_EARLY) {
+    const bool drop = title ? arm == TITLE_ARMS - 1 : arm != RECEIVE_EARLY;
+    if (!drop) {
         if (t->consume.hi >= second->raw.lo || second->posted != 2 || second->before ||
             second->dropped || t->next_token != 2)
             t->failed |= 8;
@@ -919,7 +964,7 @@ __attribute__((cold, noinline)) static void receive_queue_trial(struct receive_q
             second->handler.hi >= t->consume.lo || t->next_token != 3 || third->posted != 3 ||
             !delay_within(second->raw, third->raw, 780000, 787000))
             t->failed |= 8;
-        if (arm == RECEIVE_INSIDE) {
+        if (!title && arm == RECEIVE_INSIDE) {
             if (t->entry >= second->raw.lo || second->handler.hi >= t->receive.lo)
                 t->failed |= 16;
         } else if (t->receive.hi >= second->raw.lo || second->handler.hi >= t->consume.lo) {
@@ -980,6 +1025,7 @@ static void retrace_case(struct accu_result *result)
     frame_count = queue_count = 0;
     memset(queues, 0, sizeof queues);
     memset(receive_queues, 0, sizeof receive_queues);
+    memset(accu_retrace_title_queues, 0, sizeof accu_retrace_title_queues);
     memset(frames, 0, sizeof frames);
     if ((*sp_status & 0xfu) != 1 || paced_ai[2] || (paced_ai[3] & 0xc0000000u)) {
         accu_skip(result, 1);
@@ -1045,9 +1091,21 @@ static void retrace_case(struct accu_result *result)
         for (unsigned i = 0; i < RECEIVE_ARMS; ++i) {
             const unsigned arm = (n + i) % RECEIVE_ARMS;
             struct receive_queue_trace *t = &receive_queues[n][arm];
-            receive_queue_trial(t, arm);
+            receive_queue_trial(t, arm, NULL);
             if (t->failed) {
                 failed |= 1u << (8 + arm);
+                if (paced_inflight)
+                    goto done;
+            }
+        }
+
+    for (unsigned n = 0; n < RETRACE_REPEATS; ++n)
+        for (unsigned i = 0; i < TITLE_ARMS; ++i) {
+            const unsigned arm = (n + i) % TITLE_ARMS;
+            struct title_queue_trace *t = &accu_retrace_title_queues[n][arm];
+            receive_queue_trial(&t->queue, arm, t);
+            if (t->queue.failed) {
+                failed |= 1u << (8 + RECEIVE_ARMS + arm);
                 if (paced_inflight)
                     goto done;
             }
@@ -1110,6 +1168,19 @@ __attribute__((cold)) static void emit_retrace(struct text_chunk *chunk, rdp_vi_
     for (unsigned n = 0; n < RETRACE_REPEATS; ++n)
         for (unsigned arm = 0; arm < RECEIVE_ARMS; ++arm)
             emit_receive_queue(&receive_queues[n][arm], n, arm, chunk, emit);
+    for (unsigned n = 0; n < RETRACE_REPEATS; ++n)
+        for (unsigned arm = 0; arm < TITLE_ARMS; ++arm) {
+            const struct title_queue_trace *t = &accu_retrace_title_queues[n][arm];
+            if (!t->queue.entry && !t->queue.failed)
+                continue;
+            const unsigned id = RECEIVE_ARMS + arm;
+            emit_receive_queue(&t->queue, n, id, chunk, emit);
+            emit(chunk, "ACCU64/1 RETRACETITLEWORK %u %u %u %u %u %u %u %u %u %u %u %u %u %u %u %u\n",
+                 RDP_VI_RETRACE,n,id,arm & 1 ? TITLE_LONG : TITLE_SHORT,arm & 2 ? TITLE_LONG : TITLE_SHORT,
+                 t->work[TITLE_BEFORE].lo,t->work[TITLE_BEFORE].hi,t->build_count[TITLE_BEFORE],t->built[TITLE_BEFORE],
+                 t->work[TITLE_AFTER].lo,t->work[TITLE_AFTER].hi,t->build_count[TITLE_AFTER],t->built[TITLE_AFTER],
+                 t->ready,t->second_receive.lo,t->second_receive.hi);
+        }
 }
 
 enum { YIELD_RENDER_MIN = 260000, YIELD_RENDER_MAX = 350000 };

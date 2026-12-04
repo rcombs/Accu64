@@ -30,7 +30,9 @@ objects := $(patsubst %.c,%.o,$(objects))
 objects := $(patsubst %.S,%.o,$(objects))
 # Keep standalone RDP probe code after the timing-sensitive tests.
 late_rdp_objects := build/rdp_copy_rect.o build/rdp_wrap_queue.o build/rdp_texture_load.o build/rsp_dp_break.o build/rdp_copy_0d.o build/rsp_imem_halt.o build/rsp_imem_mixed.o
-objects := $(filter-out $(late_rdp_objects),$(objects)) $(late_rdp_objects)
+# Fit title trace storage ahead of the aligned scratch without moving the
+# calibrated RDRAM fixtures or heap.
+objects := $(filter-out $(late_rdp_objects) build/vi_title_retrace.o,$(objects)) $(late_rdp_objects) build/vi_title_retrace.o
 
 .PHONY: all clean host-test force-batch-config force-build-id
 all: accu64.z64
