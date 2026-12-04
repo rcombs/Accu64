@@ -509,6 +509,7 @@ const struct accu_test accu_rdp_tests[] = {
     {RDP_COPY_RECT_LAST, "rdp.copy32-rectangle-offset", accu_rdp_copy_rect_offset},
     {RDP_WRAP_QUEUE_ID, "rdp.wrapped-queued-start-end", accu_rdp_wrap_queue},
     {RDP_TEXTURE_LOAD_ID, "rdp.texture-load-timing", accu_rdp_texture_load},
+    {RDP_TEXTURE_DXT_ID, "rdp.texture-load-nonzero-dxt", accu_rdp_texture_dxt},
     {RSP_GRAPHICS_BREAK_ID, "rsp.break-while-graphics-pending", accu_rsp_graphics_break},
     {RDP_COPY_0D_FIRST, "rdp.copy16-0d-controls", accu_copy_0d_controls},
     {RDP_COPY_0D_FIRST + 1, "rdp.copy16-0d-straight-z", accu_copy_0d_straight_z},

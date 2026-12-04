@@ -1,6 +1,7 @@
 #include "rdp_test.h"
 
 #include <libdragon.h>
+#include <malloc.h>
 
 enum {
     SIZES = 3, REPEATS = 2, TAILS = 2, OPS = 3, PUBLICATION = 2, PASSES = 2,
@@ -253,21 +254,21 @@ out:
     accu_timing(result, delta / (2 * PASSES), LOAD_MIN, LOAD_MAX);
 }
 
-static void emit_trial(const struct load_trial *r, unsigned pass, unsigned bytes, unsigned rep,
+static void emit_trial(const struct load_trial *r, unsigned id, unsigned pass, unsigned bytes, unsigned rep,
                        unsigned tail, unsigned op, struct text_chunk *chunk, rdp_text_line emit)
 {
     if (!r->base)
         return;
     emit(chunk, "ACCU64/1 RDPLOAD %u %u %u %u %u %u %x %x %u %u %u %u %u %u\n",
-         RDP_TEXTURE_LOAD_ID, pass, bytes, rep, tail, op, r->failed, r->valid,
+         id, pass, bytes, rep, tail, op, r->failed, r->valid,
          r->edge[ACCEPTED].lo, r->edge[ACCEPTED].hi, r->edge[FETCHED].lo, r->edge[FETCHED].hi,
          r->edge[RAW_DP].lo, r->edge[RAW_DP].hi);
     emit(chunk, "ACCU64/1 RDPLOADSTATE %u %u %u %u %u %u %06x %06x %06x %06x %06x %03x %02x %02x %03x %x %u %u %04x %04x %04x %04x\n",
-         RDP_TEXTURE_LOAD_ID, pass, bytes, rep, tail, op, r->base, r->end, r->start, r->end_seen,
+         id, pass, bytes, rep, tail, op, r->base, r->end, r->start, r->end_seen,
          r->current, r->status, r->mi, r->ack, r->sp, r->h_video, r->beam_start, r->beam_end,
          r->first, r->last, r->left, r->right);
     emit(chunk, "ACCU64/1 RDPLOADCOUNTERS %u %u %u %u %u %u %x %x %x %x %x %x %x %x\n",
-         RDP_TEXTURE_LOAD_ID, pass, bytes, rep, tail, op,
+         id, pass, bytes, rep, tail, op,
          r->before[0], r->before[1], r->before[2], r->before[3],
          r->after[0], r->after[1], r->after[2], r->after[3]);
 }
@@ -284,8 +285,12 @@ static void emit_delta(const struct load_trial *a, const struct load_trial *b, u
          (int32_t)x.lo - (int32_t)y.hi, (int32_t)x.hi - (int32_t)y.lo);
 }
 
+static void emit_dxt(struct text_chunk *chunk, rdp_text_line emit);
+
 void accu_rdp_texture_load_emit(unsigned id, struct text_chunk *chunk, rdp_text_line emit)
 {
+    if (id == RDP_TEXTURE_DXT_ID)
+        emit_dxt(chunk, emit);
     if (id != RDP_TEXTURE_LOAD_ID)
         return;
     for (unsigned pass = 0; pass < PASSES; ++pass)
@@ -295,7 +300,7 @@ void accu_rdp_texture_load_emit(unsigned id, struct text_chunk *chunk, rdp_text_
                 for (unsigned tail = 0; tail < TAILS; ++tail) {
                     const struct load_trial *r = texture_load_runs[pass][size][rep][tail];
                     for (unsigned op = 0; op < OPS; ++op)
-                        emit_trial(&r[op], pass, bytes, n, tail, op, chunk, emit);
+                        emit_trial(&r[op], RDP_TEXTURE_LOAD_ID, pass, bytes, n, tail, op, chunk, emit);
                     emit_delta(&r[LOAD_SYNC], &r[NOPS], pass, bytes, n, tail, 0, chunk, emit);
                     emit_delta(&r[LOAD_BLOCK], &r[LOAD_SYNC], pass, bytes, n, tail, 1, chunk, emit);
                 }
@@ -304,5 +309,199 @@ void accu_rdp_texture_load_emit(unsigned id, struct text_chunk *chunk, rdp_text_
                                pass, bytes, n, 1, op + 2, chunk, emit);
             }
     for (unsigned n = 0; n < PUBLICATION; ++n)
-        emit_trial(&texture_publication[n], PASSES, sizes[0], 1, 1, n ? LOAD_BLOCK : NOPS, chunk, emit);
+        emit_trial(&texture_publication[n], RDP_TEXTURE_LOAD_ID, PASSES, sizes[0], 1, 1, n ? LOAD_BLOCK : NOPS, chunk, emit);
+}
+
+enum { DXT_VALUES = 2, DXT_OPS = 2 };
+/* The scored long DXT=512 no-draw pair is separated from the other
+ * timing reports. See the cold console brackets in docs/qualification.md. */
+enum { DXT_LOAD_MIN = 9900, DXT_LOAD_MAX = 11200 };
+static const unsigned dx_steps[DXT_VALUES] = {256, 512};
+struct dxt_trial {
+    struct load_trial load;
+    uint16_t even_first, even_last;
+};
+static struct dxt_trial (*dxt_runs)[DXT_VALUES][SIZES][REPEATS][TAILS][DXT_OPS];
+
+static uint32_t stage_dxt_list(unsigned bytes, unsigned repeat, unsigned dxt, bool load, bool copy)
+{
+    const unsigned line = 2048 / dxt;
+    const unsigned width = line * 4; /* Four RGBA16 texels per qword. */
+    const uint32_t head[] = {
+        0xe7000000, 0,
+        0xfd100000 | (width - 1), bus(load_source()),
+        0xf5100000, LOAD_TILE << 24,
+    };
+    const uint32_t tail[] = {
+        0xe6000000, 0,                         /* LoadSync. */
+        0xe7000000, 0,                         /* PipeSync. */
+        0xff100000 | (FB_WIDTH - 1), bus(target),
+        0xed000000, (FB_WIDTH * 4 << 12) | (FB_HEIGHT * 4),
+        0xf5100000 | (line << 9), 0x00080200,  /* Render tile with the loaded row pitch. */
+        0xf2000000, (((COPY_PIXELS - 1) * 4) << 12) | 4,
+        0xef200000, 0,
+    };
+    unsigned n = sizeof head / sizeof *head;
+    memcpy(commands, head, sizeof head);
+    _Static_assert(sizeof head + 16 * 16 + sizeof tail + 5 * 8 <= sizeof commands,
+                   "DXT command list capacity");
+    for (unsigned i = 0; i < repeat; ++i) {
+        commands[n++] = 0xe6000000;
+        commands[n++] = 0;
+        commands[n++] = load ? 0xf3000000 : 0;
+        commands[n++] = load ? (LOAD_TILE << 24) | ((bytes / 2 - 1) << 12) | dxt : 0;
+    }
+    memcpy(commands + n, tail, sizeof tail);
+    n += sizeof tail / sizeof *tail;
+    for (unsigned row = 0; row < 2; ++row) {
+        const unsigned y = (COPY_Y - 1 + row) * 4;
+        commands[n++] = copy ? 0xe4000000 | ((COPY_X + COPY_PIXELS - 1) * 4 << 12) | y : 0;
+        commands[n++] = copy ? (COPY_X * 4 << 12) | y : 0;
+        commands[n++] = copy ? row * 32 : 0; /* Initial T, in s10.5. */
+        commands[n++] = copy ? 0x10000400 : 0;
+    }
+    commands[n++] = 0xe9000000;
+    commands[n++] = 0;
+    data_cache_hit_writeback(commands, n * sizeof *commands);
+    return bus(commands) + n * sizeof *commands;
+}
+
+static bool dxt_trial(struct dxt_trial *r, unsigned bytes, unsigned repeat, unsigned dxt,
+                      bool load, bool copy)
+{
+    struct load_trial prime = {0};
+    stage_source(false);
+    submit(&prime, stage_dxt_list(SOURCE_BYTES, 1, dxt, true, false));
+    if (prime.failed) {
+        r->load = prime;
+        r->load.failed |= PRIME;
+        return false;
+    }
+
+    /* Each measured list has the same backing texture. The draw sees the
+       older TMEM seed until one of the measured loads publishes the new one. */
+    stage_source(true);
+    for (unsigned i = 0; i < sizeof target / sizeof *target; ++i)
+        target[i] = GUARD;
+    data_cache_hit_writeback_invalidate(target, sizeof target);
+    submit(&r->load, stage_dxt_list(bytes, repeat, dxt, load, copy));
+
+    const volatile uint16_t *const pixels = UncachedAddr(target);
+    const volatile uint16_t *const source = UncachedAddr(load_source());
+    const unsigned even = COPY_OFFSET - FB_WIDTH;
+    const unsigned width = (2048 / dxt) * 4;
+    r->even_first = pixels[even];
+    r->even_last = pixels[even + COPY_PIXELS - 1];
+    r->load.first = pixels[COPY_OFFSET];
+    r->load.last = pixels[COPY_OFFSET + COPY_PIXELS - 1];
+    r->load.left = pixels[COPY_OFFSET - 1];
+    r->load.right = pixels[COPY_OFFSET + COPY_PIXELS];
+    for (unsigned i = 0; i < sizeof target / sizeof *target; ++i) {
+        unsigned tex_x = (i % FB_WIDTH) - COPY_X;
+        unsigned tex_y = (i / FB_WIDTH) - (COPY_Y - 1);
+        const bool covered = copy && tex_x < COPY_PIXELS && tex_y < 2;
+        if (pixels[i] != (covered ? texel(tex_y * width + tex_x, load) : GUARD))
+            r->load.failed |= COLOR;
+    }
+    if (source[-1] != GUARD || source[TW] != GUARD)
+        r->load.failed |= SOURCE;
+    for (unsigned i = 0; i < TW; ++i)
+        if (source[i] != texel(i, true))
+            r->load.failed |= SOURCE;
+    return !(r->load.failed & COMPLETION);
+}
+
+__attribute__((cold)) void accu_rdp_texture_dxt(struct accu_result *result)
+{
+    if (!dxt_runs)
+        dxt_runs = malloc(PASSES * sizeof *dxt_runs);
+    if (!dxt_runs || (*sp_status & 0xf) != 1) {
+        accu_skip(result, 2);
+        return;
+    }
+    memset(dxt_runs, 0, PASSES * sizeof *dxt_runs);
+    if (ai[1] || (ai[3] & 0x80000000u)) {
+        accu_skip(result, 4);
+        return;
+    }
+    if (!accu_rdp_claim(result))
+        return;
+    uint32_t sr;
+    __asm__ volatile("mfc0 %0,$12" : "=r"(sr));
+    __asm__ volatile("mtc0 %0,$12; nop; nop; nop" :: "r"(sr & ~1u) : "memory");
+    const uint32_t h_video = vi[9];
+    vi[9] = 0;
+    dma_barrier();
+    uint32_t failed = 0;
+    for (unsigned pass = 0; pass < PASSES; ++pass)
+        for (unsigned mode = 0; mode < DXT_VALUES; ++mode)
+            for (unsigned size = 0; size < SIZES; ++size)
+                for (unsigned rep = 0; rep < REPEATS; ++rep)
+                    for (unsigned t = 0; t < TAILS; ++t)
+                        for (unsigned o = 0; o < DXT_OPS; ++o) {
+                            const unsigned d = (mode + pass) % DXT_VALUES;
+                            const unsigned tail = (t + pass) % TAILS, op = (o + pass) % DXT_OPS;
+                            struct dxt_trial *r = &dxt_runs[pass][d][size][rep][tail][op];
+                            const bool complete = dxt_trial(r, sizes[size], repetitions[rep],
+                                                            dx_steps[d], op, tail);
+                            failed |= r->load.failed;
+                            if (!complete)
+                                goto out;
+                        }
+out:
+    if (failed & (COMPLETION | PRIME))
+        dpc[DPC_STATUS] = 0x20;
+    vi[9] = h_video;
+    dma_barrier();
+    data_cache_hit_writeback(dxt_runs, PASSES * sizeof *dxt_runs);
+    data_cache_hit_writeback(&dxt_runs, sizeof dxt_runs);
+    accu_rdp_restore();
+    __asm__ volatile("mtc0 %0,$12; nop; nop; nop" :: "r"(sr) : "memory");
+    if (failed) {
+        accu_exact(result, failed, 0);
+        return;
+    }
+
+    /* Measure the long no-draw DXT=512 case. All other contrasts and the
+       two edges of every bracket are emitted independently. */
+    int32_t sum = 0;
+    for (unsigned pass = 0; pass < PASSES; ++pass) {
+        const struct dxt_trial *r = dxt_runs[pass][DXT_VALUES - 1][SIZES - 1][REPEATS - 1][0];
+        const struct bracket sync = r[0].load.edge[RAW_DP], load = r[1].load.edge[RAW_DP];
+        sum += (int32_t)(load.lo + load.hi) - (int32_t)(sync.lo + sync.hi);
+    }
+    accu_timing(result, sum / (2 * PASSES), DXT_LOAD_MIN, DXT_LOAD_MAX);
+}
+
+static void emit_dxt(struct text_chunk *chunk, rdp_text_line emit)
+{
+    if (!dxt_runs)
+        return;
+    for (unsigned pass = 0; pass < PASSES; ++pass)
+        for (unsigned d = 0; d < DXT_VALUES; ++d)
+            for (unsigned size = 0; size < SIZES; ++size)
+                for (unsigned rep = 0; rep < REPEATS; ++rep)
+                    for (unsigned t = 0; t < TAILS; ++t) {
+                        const unsigned key = pass * DXT_VALUES + d;
+                        const unsigned bytes = sizes[size], n = repetitions[rep];
+                        const struct dxt_trial *r = dxt_runs[pass][d][size][rep][t];
+                        for (unsigned o = 0; o < DXT_OPS; ++o) {
+                            if (!r[o].load.base)
+                                continue;
+                            emit_trial(&r[o].load, RDP_TEXTURE_DXT_ID, key, bytes, n, t,
+                                       o ? LOAD_BLOCK : LOAD_SYNC, chunk, emit);
+                            emit(chunk, "ACCU64/1 RDPDXTPIXEL %u %u %u %u %u %u %04x %04x\n",
+                                 RDP_TEXTURE_DXT_ID, key, bytes, n, t, o ? LOAD_BLOCK : LOAD_SYNC,
+                                 r[o].even_first, r[o].even_last);
+                        }
+                        for (unsigned e = 0; e < EDGES; ++e) {
+                            if (!(r[0].load.valid & r[1].load.valid & (1u << e)))
+                                continue;
+                            const struct bracket sync = r[0].load.edge[e], load = r[1].load.edge[e];
+                            emit(chunk, "ACCU64/1 RDPDXTDELTA %u %u %u %u %u %u %d %d\n",
+                                 RDP_TEXTURE_DXT_ID, key, bytes, n, t, e,
+                                 (int32_t)load.lo - (int32_t)sync.hi,
+                                 (int32_t)load.hi - (int32_t)sync.lo);
+                        }
+                    }
 }
