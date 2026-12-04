@@ -818,6 +818,35 @@ Failure bits 0–6 cover setup, launch state, ordering, ACK,
 DP state, SP state, and paint or RSP checksum. The aggregate
 result gives one byte per arm.
 
+ID 1033 emits `SIRACECAL` with the hexadecimal connected mask,
+then decimal bounds for two raw VI observations and the independent
+SI read trigger. The measured field period and SI latency follow.
+
+The trial records begin with decimal ID, repeat and arm. Arms 0–3
+are near SI with outstanding DP, near SI with drained DP, early
+SI with outstanding DP, and early SI with drained DP.
+
+- `SIRACE` gives hexadecimal failures, decimal arm beam, predicted
+  second VI, SI and DP due Counts, actual SI write and DPC END
+  brackets, then hexadecimal END, CURRENT and DPC_STATUS
+  sampled at VI 2, and the framebuffer word.
+- `SIRACEIRQ` gives event index (0 SI, 1 DP, 2–4 VI tokens
+  1–3), decimal raw and ACK brackets, then hexadecimal raw MI,
+  MI after ACK, device status and cursor. Arm 4 holds the
+  independent calibration SI event. Status and cursor are
+  meaningful for SI and DP.
+- `SIRACEVI` gives the VI token, beam, prior mailbox value,
+  posted token and dropped token in decimal. Zero denotes
+  an empty mailbox or an absent post or drop.
+- `SIRACECONSUME` gives the two decimal take brackets and token
+  numbers, then the hexadecimal SI guard verdict and replies.
+  The first take's upper bound also marks entry to the second
+  wait.
+
+Result bits 0–6 cover setup, VI state, SI state, DP state,
+mailbox bookkeeping, the qualified DP and VI ordering, and
+the SI phase. Each arm occupies a byte in the aggregate.
+
 ID 1029 emits `SPPHASE`, `SPPHASEPOLL`, `SPPHASESTATE` and
 `SPPHASEDELTA`. The first four decimal fields are ID, traversal pass,
 release-offset index and program (0 adjacent, 1 independent).

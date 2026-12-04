@@ -368,6 +368,33 @@ Bits 3–5 cover launch phase or AI state, prior DP, and SI respectively.
 Bit 16 covers the paired SI latency. [Raw report format](results.md#text)
 [Console qualification and Y79 controls](qualification.md#ai-fifo-prior-dp-and-si-ordering)
 
+## SI, prior DP and the second VI notification
+
+ID 1033 stages a four-slot Joybus READ using the detected standard
+controller mask, including a valid all-missing reply. The fixture uses
+blank scanout and a VI interrupt at half-line 2. SP stays halted and AI
+length is zero. A separate VI pair and SI read measure the field period
+and the SI latency used to schedule the matched arms.
+
+Each trial records the first VI post to a private one-entry mailbox.
+The same legal RDP fill is submitted early enough to drain or close to
+the following VI with prior graphics outstanding. Both DP schedules
+are crossed with SI near that VI and SI well before it. The consumer
+takes its first token once SI and DP have been acknowledged. Clearing
+that token starts the second receive. A VI post to a full mailbox is
+dropped and the next accepted token carries its original field number.
+
+The raw VI, SI and DP brackets use one CP0 Count origin and the same
+raw MI read before each service pass. The software processes VI, SI,
+then DP when several bits are observed together. Each acknowledgement,
+mailbox post or drop, and consumer take is recorded separately. Full
+Joybus reply validation runs after both takes. The framebuffer corners,
+DP terminal cursor and raw ACK states are checked. The score
+requires the console-qualified DP and VI order and the delivered
+token. Signed Count brackets are retained with the raw events.
+[Console qualification](qualification.md#si-prior-dp-and-the-second-vi-notification)
+[Raw report format](results.md#text)
+
 ## SI read burst timeline
 
 | ID | Command | Ports sent a command |
