@@ -390,6 +390,16 @@ deadline minus receive, deadline handler minus receive, and
 raw deadline minus VI consumption, in that order. All Counts
 are relative to launch.
 
+Receive arms 3–6 of ID 380 are the two-by-two title-style
+work controls. `RETRACETITLEWORK` gives ID, repeat, arm, pass
+counts before and after graphics receive, then the before-work
+Count bracket, summed construction Count and data witness.
+The next four fields give the same data for the after-work
+phase. The last three are the graphics token present at receive
+entry and the second VI receive Count bracket. The existing
+`RETRACERECV` lines retain both tokens, the independent raw
+MI.DP and MI.VI brackets, and the signed VI slack.
+
 ID 381 emits `GFXYIELD` with decimal ID, repeat, requested yield count
 and launch VI halfline. Hexadecimal AI_LEN at launch, final SP and DP
 is followed by decimal completed graphics segments and a hexadecimal

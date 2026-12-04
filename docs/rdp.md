@@ -370,6 +370,36 @@ inside-wait and receive-boundary arms. These controls use active
 graphics in every arm, alongside the earlier drained control.
 [Raw report format](results.md#text)
 
+
+### Title-style work around graphics receive
+
+The title-style arms of #380 submit the same private prior draw
+and FullSync just after the first VI. The VI token and graphics
+completion are both queued when the CPU starts work at halfline
+490. The CPU rebuilds #380's private next display list before
+graphics receive, consumes the ready graphics token, and then
+rebuilds the list again before consuming the first VI token.
+Each phase independently uses two or ten passes through the same
+builder. The guest checks publication to RDRAM at the end of
+each phase and records both the work window and the summed
+construction Count. It services MI while building.
+
+| Receive arm | Before receive | After receive | Second VI post | Second VI receive |
+| --- | ---: | ---: | --- | --- |
+| 3 | 2 passes | 2 passes | Keeps token 2 | Token 2 |
+| 4 | 10 passes | 2 passes | Keeps token 2 | Token 2 |
+| 5 | 2 passes | 10 passes | Keeps token 2 | Token 2 |
+| 6 | 10 passes | 10 passes | Drops token 2 | Token 3 |
+
+The prior DP has already been acknowledged in all four arms.
+Each graphics receive must return before the second raw VI.
+The two-long arm requires the VI handler to drop its post
+during post-receive work while token 1 is still present.
+The other arms free the slot before the edge. The trace
+retains the second receive separately from first consumption
+and keeps the signed deadline slack. Bits 11–14 score the four
+arms. [Raw report format](results.md#text)
+
 ## Graphics RSP yield and RDP drain
 
 ID 381 runs a private graphics RSP task with three matched work segments
