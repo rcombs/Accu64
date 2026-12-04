@@ -1,5 +1,57 @@
 # Console qualification
 
+## Title-style work around graphics receive
+
+The extended #380 was built from `5381fb8` using the pinned SDK.
+ROM SHA-256 `4a36a652123b1267595c78b4a3b1a036e23868c1e69d6226ee0810952e51c8a1`.
+Two NTSC N64 cold boots with Expansion Pak, EverDrive-64 X7 and four
+neutral controllers passed the 612-row startup batch and targeted
+`RUN 380`. All 6 corrected optical packets matched their USB
+reports. ID 139 retained the usual X7 boot difference. The established
+paced scanout and DMA buffer addresses were retained.
+[Title-style schedule](rdp.md#title-style-work-around-graphics-receive)
+
+In every arm the graphics completion was already queued and received
+before the second raw VI. Each single-long control freed the one-entry
+VI slot before that edge and accepted token 2. With both phases long,
+the second VI handler ran during post-receive work, dropped token 2 and
+left token 1 in the slot. The second VI receive consumed token 3.
+The sampled Count windows include the build and polling traffic.
+
+| Targeted arm, passes before/after | Before work, Count | After work, Count | Raw VI minus graphics return, Count | Raw VI minus first token consumption, Count | Second token |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 2/2 | 8,677–9,637 | 6,101–6,460 | +46,509 to +47,588 | +40,292 to +41,133 | 2 |
+| 10/2 | 32,888–32,959 | 6,211–6,416 | +23,295 to +23,423 | +16,716 to +17,055 | 2 |
+| 2/10 | 8,770–9,000 | 30,664–30,962 | +47,176 to +47,504 | +16,257 to +16,395 | 2 |
+| 10/10 | 32,355–32,957 | 30,530–31,122 | +22,686 to +24,721 | -8,088 to -6,524 | 3 |
+
+On the exact synthetic ROM, selected Mupen v24 kept token 2 in
+all three two-long repeats. Its first consumption preceded the
+second raw VI by 14,796–16,361 Count, a signed slack difference of
++20,613 to +24,449 Count against the N64 startup samples. The
+result also flags the independent prior-DP timing check. The ares
+v17 headless reader exited before yielding a packet for this ROM.
+Mupen RAM packet SHA-256
+`40a3e249cedbd04a376bd8aaa22f5f774ade3633b5916b9eabbda0eca82a6570`.
+
+The game counterpart, `cursor-q125-title-events-comparison-01.json`,
+records 49,896–49,897 µs over three fields on the four physical
+controller lanes. Relative to request 125, graphics receive returned
+at +1,259,680 Count. The second VI post dropped at +1,456,857.
+First VI receive began at +1,545,181, and the second receive consumed
+the third token. The selected native replays consumed the old token
+before the second handler post. The exact-ROM game observations
+motivate this order. #380 uses private data, a matched VI phase and
+its own measured timing.
+
+The comparison receipt SHA-256 is
+`f9230bd2dfa86bf5cca48d8061eddfc34cb44349700807446ef718650defc05f`.
+The physical game packet SHA-256 is
+`407bdd867ca6ec83d177d67d3103372d062a493db17f613a70bf124c81df67f4`.
+
+- Boot 1 USB wire SHA-256 `c0bd045fb0b913c6e8cc97bd5a7963388be4fec3f282e3c2fe637ab14ce2471f`. Text SHA-256 `d1e4eaf636efdae5442a31b4dbe9d54c4fceab6a2cf9fa9a199e9d0472c562da`.
+- Boot 2 USB wire SHA-256 `5a5c9fd4f6bdfcaf4c331b1fcdb94dab34bd08997a5c93403869c5d690e4f6ad`. Text SHA-256 `7ca8ded977b1cd56d3540b8b55d8b3b4f015005cc71f8263591f60600c4d8dec`.
+
 ## Mixed incoming IMEM and DMEM FIFO
 
 ID 1108 was built from `910f040` using the pinned SDK. ROM
