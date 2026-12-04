@@ -416,6 +416,18 @@ elapsed Count for the zero-arm gate and drain, then terminal
 STATUS/LEN/MI. Its arms are clean, raw zero, masked zero and
 occupied nonzero. [Setup controls](ai.md#disabled-descriptor-setup-for-380)
 
+Diagnostic ID 419 emits `AIBOOT` with decimal ID, arm, phase,
+offered length and elapsed Count, followed by hexadecimal
+STATUS, LEN, confirming STATUS, MI pending and MI mask. Arms
+0–2 give prompt ACK, delayed ACK and occupied ACK. Phases
+0–3 sample before the offer, before ACK, after ACK and after
+settling. Phase 0 has its own Count origin. The other phases
+measure from just before the offer.
+Each arm has five result bits in order for entry idle, MI.AI
+assertion and ACK, unexpected FULL, incorrect LEN and BUSY
+retirement or retention. Bit 15 marks a failed inter-arm
+empty drain. [Boot-waveform controls](ai.md#disabled-pif-zero-offer-and-later-ack)
+
 ID 380 emits `RETRACE` with decimal ID, repeat, mode (0 prior
 outstanding, 1 prior drained, 2 CPU only), and arm (0 early or 1 late).
 The remaining decimal fields give launch and construction VI_CURRENT,
@@ -1293,6 +1305,13 @@ device busy masks. ID 798 leaves refresh enabled and ID 799
 uses the bounded quiet window. A setup failure can leave zero
 samples. Polling timeouts are named `RI_EDGE_TIMEOUT`,
 `RI_SWEEP_TIMEOUT`, `VI_FIELD_TIMEOUT` and `VI_LINE_TIMEOUT`.
+
+`REFILLPAGEAI` gives decimal ID and phase, then hexadecimal
+AI_STATUS, AI_LEN, confirming AI_STATUS, raw MI pending and
+MI mask. Phase 0 precedes the outer device guard. Phase 1
+follows the setup attempt, or records the same point in the
+normal-refresh arm. If the outer guard rejects setup, phase
+1 has no sample.
 
 `REFILLPAGE` gives decimal ID, trial, opcode (0 LW or 1 LWC1),
 layout and state (0 hot or 1 cold), hexadecimal physical base,

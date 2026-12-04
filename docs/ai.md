@@ -59,7 +59,7 @@ drain. It enables AI at DACRATE 1520, waits up to 10 ms for a
 stable idle interval, then disables AI. An MI.AI bit pending
 before the drain is preserved. AI_CONTROL is write-only.
 
-Build with `ACCU64_AI_SETUP_DIAGNOSTIC=1` for ID 418.
+Build with `ACCU64_AI_SETUP_DIAGNOSTIC=1` for IDs 418 and 419.
 The diagnostic ROM checks clean setup, disabled raw LEN writes
 of 0 and 7 (both effective length zero), and a disabled 512-byte
 descriptor with the same private silent source. The zero controls
@@ -69,6 +69,26 @@ idle channel. The occupied control must return with the length,
 BUSY and AI interrupt still present. Test cleanup then drains its
 own silent buffer. The diagnostic ROM has different layout from
 the standard batch.
+
+## Disabled PIF zero offer and later ACK
+
+ID 419 explicitly disables AI and clears pending MI.AI. It
+then reproduces the native cold PIF's writes of zero to
+AI_DRAM_ADDR and AI_LEN, followed by the loader's AI_STATUS
+acknowledgement. One arm acknowledges promptly and the other
+keeps DMA disabled for about 5.69 million Count before ACK.
+The occupied arm submits a private 512-byte silent buffer
+and acknowledges it with DMA still disabled.
+
+All arms record STATUS/LEN/STATUS and raw MI pending and
+mask before the offer, before and after ACK, and after at
+least 4,096 more Count. MI.AI must assert on the fresh offer
+and clear after ACK. FULL stays clear. At the last sample,
+the zero-length offers must have retired, while the occupied
+descriptor keeps its length and BUSY. The Count samples are
+observations. A bounded cleanup runs between arms if a zero
+offer stays BUSY, and drains the private nonzero buffer at
+the end. [Console qualification](qualification.md#quiet-refill-ai-startup)
 
 ## DACRATE and sample clock
 

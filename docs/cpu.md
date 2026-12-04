@@ -470,8 +470,13 @@ reported with their observed ranges.
 ID 798 uses stopped scanout and ordinary RDRAM refresh.
 ID 799 repeats the same matrix in the bounded quiet window,
 restoring refresh after each probe. It reports the stage and
-reason if setup or a timed-window precondition fails. A quiet
-timeout leaves the unobserved Count intervals absent.
+reason if setup or a timed-window precondition fails. Both IDs
+record AI_STATUS/LEN/STATUS and raw MI before the outer guard
+and after entering or rejecting quiet setup. The outer guard
+allows zero AI_LEN with FULL clear. Quiet entry also requires
+raw BUSY and FULL clear before changing refresh. A setup
+rejection or timeout can leave zero measured Count intervals.
+[AI startup qualification](qualification.md#quiet-refill-ai-startup)
 [Console qualification](qualification.md#clean-refills-across-2-kib-rdram-pages)
 
 ## D-cache index writeback and invalidate timing
