@@ -1,5 +1,84 @@
 # Console qualification
 
+## COP1 packing single-edge holdouts
+
+ROM SHA-256 `82e7e2176e69d8a54ee1222434bec8eb76ed2dc57b638bdf6296cfb55fb733b3`,
+source `02d74d9`, passed two NTSC N64 cold boots with
+Expansion Pak, EverDrive-64 X7 and four neutral controllers.
+Each 687-row batch recorded 254 exact matches, 145 timings
+in range, 263 observations, one expected fault, the known
+EverDrive #139 difference and 23 planned skips. IDs 796 and
+797 matched in both batches. ID 797 also matched in both
+targeted reruns.
+Both boots were qualified over raw USB. OBS was unavailable
+for a fresh optical capture.
+[Fixture](cpu.md#single-edge-packing-holdouts)
+
+All 768 scored trials passed the individual output, input,
+guard and alias writeback checks. The packed-word hash was
+`985944E5` except in the ordinary finite conversion arm, which
+produced `886D44E5`. The expected multiply words were checked
+separately. The linked loop verifier confirmed 60 slots
+with identical non-NOP encodings across all distances for
+each edge. Every sample packs 64 rows.
+
+| Hot edge, Count | N64 adjacent minus six | N64 one minus six | Mupen v27 adjacent minus six | ares v20 adjacent minus six |
+| --- | ---: | ---: | ---: | ---: |
+| LWC1 to MUL.S | +31 to +33 | −1 to +1 | −1 to 0 | +31 to +32 |
+| Power-of-two MUL.S to TRUNC.W.S | +31 to +33 | −1 to +1 | 0 | 0 |
+| Finite MUL.S to TRUNC.W.S | +31 to +33 | −1 to +1 | 0 | 0 |
+| Zero TRUNC.W.S to MFC1 | +31 to +33 | −1 to +1 | 0 to +1 | 0 to +1 |
+| 37.625 TRUNC.W.S to MFC1 | +31 to +33 | −1 to +1 | 0 to +1 | 0 |
+
+The hot operand comparisons use the same instruction words at
+each distance. The multiplier pair retains the same fixed-point
+output. The conversion pair checks integer results of 0 and 37.
+
+| Intervening instructions | Finite minus power-of-two MUL.S, Count | 37.625 minus zero TRUNC.W.S, Count |
+| ---: | ---: | ---: |
+| 0 | +95 to +97 | −1 to +1 |
+| 1 | +95 to +97 | −1 to +1 |
+| 6 | +95 to +97 | −1 to +1 |
+
+With only the first input load missing and output lines hot,
+the adjacent-minus-six contrast was −36 to +39 Count,
+with a median of −1 Count. The one-minus-six contrast was
+−29 to +47 Count. The signed clean-minus-hot,
+dirty-minus-clean, input-miss and operand contrasts for the
+other arms remain in the raw records. Refresh-sensitive
+cache contrasts are observations. The score covers the five
+hot dependency cases and both hot operand comparisons.
+
+Pinned Mupen64Plus v27 and ares v20 scored `0x00003F00` and
+`0x00003E00` on the same ROM, with the data checks passing.
+The ares host export used the selected machine objects with a
+longer packet collection limit. The archive retains signed
+native median deviations from hardware for every arm. Both
+pinned builds kept their #796 score. The ares #700–796 rows
+matched its previous export. On Mupen, 48 earlier refresh
+timeouts changed by at most six Count and kept the same result
+classification.
+
+The final calibration used the same loops and ordinary finite
+operand with timing scoring disabled. Two earlier calibration
+ROMs used a subunit input. The first exposed overlap of I-cache
+indices between the cache preparation and the timed conversion
+body. Warming I-cache after preparation removed that artifact.
+
+| Source | Raw SHA-256 |
+| --- | --- |
+| N64 initial calibration USB | `350147eb57025d575443f8aad168095444f78b8402ba59ee3d3a37cf5028241e` |
+| N64 warmup-order control USB | `5ee97b353491f28fe3bca8604a362e7b1a1ef111ee0fd71f282176ed74bf471a` |
+| N64 final calibration USB | `19a710e5fddf95a5757c819695bec1754078c9afc617981a905d595982220d7a` |
+| N64 scored boot A USB | `55b580720d56318f1e8917f1a7882f51f863e673f4068fea6c837bc009794cad` |
+| N64 scored boot B USB | `05f89575660d3ebeaee7ac0944e37c1bad36be281dd59847a94e97d3b947998e` |
+| Pinned Mupen64Plus v27 trace | `65f5c44d4e76d6f22127c23de7933ca50feebe18c1d167b99e7fdf8a7cd284aa` |
+| Pinned ares v20 trace | `c6508f238117f63554a68c787f01a4a8bd21f58d638a692801ebd55354a2eb1e` |
+
+The exact ROMs, batch and targeted USB packets, signed comparisons,
+native build pins and linked instructions are archived by the
+scored ROM SHA-256.
+
 ## Mixed COP1 matrix packing
 
 ROM SHA-256 `85112215e2b80b738f66e67d3ea52246ea16f7db51e05630bb6d0e7f074a41fd`,
