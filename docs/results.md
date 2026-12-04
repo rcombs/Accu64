@@ -796,6 +796,17 @@ arm bitmaps at bits 0 and 8. Bits 16 and 17 cover separation of
 the two eight-interval spans and register restoration.
 [Isolated RI witness](cpu.md#ri-refresh-bank-period-with-scanout-off)
 
+ID 1231 emits `RIROW` with decimal ID, arm and minimum
+sample gap, then OPT (0 or 1), hexadecimal RI before and after the
+arm, decimal disable and resume Counts, and a completion flag.
+`RIROWS` adds a sample with decimal ID, arm, phase (enabled,
+disabled, re-enabled), sample index and four Count bounds.
+The inner pair surrounds the addressed REF_ROW read. The final
+hexadecimal fields give the two RI words, the two VI_CURRENT
+values, and REF_ROW. Result bits 0–3 score the edge setup,
+4–7 the gate and OPT readbacks, 8 restoration, 9–12 the
+disabled samples and 13–16 beam progression.
+
 ID 397 emits `IMEMSLOT` with decimal ID, repeat and arm. It then
 reports hexadecimal first-row cursor target offset, source base and
 RSP SP_DRAM_ADDR before the call, decimal DMA_BUSY, hexadecimal
@@ -1001,6 +1012,12 @@ ID 1104 also uses bit 6 for the first-row pixel oracle at the two
 post-triangle checkpoints. The oracle scores the low halfword
 of each of the last three first-row words.
 
+IDs 1110–1111 emit `COPYTMEM` with decimal ID, seed,
+readback mismatch count and guard mismatch count, then
+hexadecimal CURRENT, STATUS and raw MI. Bits 8 and 9 mark
+tag-load setup and readback failure. The standard COPY0D
+checkpoints retain the triangle output separately.
+
 ID 1109 emits `RDPFREEZE` with decimal ID and arm (0 open, 1
 healthy frozen, 2 stalled frozen), hexadecimal failure bitmap,
 primary START/END and successor START/END, and two decimal
@@ -1068,3 +1085,12 @@ Checkpoints 0–6 are primary active, FULL while the primary owns
 the engine, primary idle, HALT/BROKE, MI.SP, successor active, and
 final drain. An unobserved checkpoint is omitted. Events witnessed
 in the same poll retain their common bracket.
+
+
+ID 1112 uses the `IMEMMIXED` record family for one arm at IMEM
+`13F0`. `IMEMMIRRORINIT` reports decimal ID and repeat, then
+hexadecimal prelaunch SP_STATUS, raw MI, SP_PC, SP_MEM_ADDR,
+SP_DRAM_ADDR, RD_LEN, WR_LEN and the resident adjacent
+instruction. The last word is the separate post-offer
+continuation marker. `IMEMMIRRORSENT` records the eight
+prelaunch DMEM sentinel words.

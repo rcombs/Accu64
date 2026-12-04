@@ -734,6 +734,25 @@ varied across the hardware runs. The guard, second row and
 trailing marker remain independent checks.
 [Pixel qualification](qualification.md#copy16-first-row-pixels)
 
+### Tagged TMEM holdout for the steep COPY16 triangle
+
+IDs 1110 and 1111 each fill all 2,048 RGBA16 TMEM halfwords with
+unique tags, using its own pattern. LoadTile writes a 32 × 64
+tile. A healthy COPY rectangle reads back every tag before the
+test uses the original #1104 short LoadBlock and steep Z-off
+triangle. The guard words around the readback must stay at prefill.
+
+Seed 0 uses `0x8005 | (i << 4)`. Seed 1 uses
+`9 | (((621 × (2047 − i)) & 2047) << 4)`. Here `i` is the
+linear source and readback index. The odd-row TMEM packing
+used by the tile applies to both directions. The reported match
+indices identify uploaded tags. The guest also records the entire
+output row, STATUS, interrupt, markers and both timing checkpoints.
+
+Choose one seed after a cold boot and run it last. The covered
+triangle stalls the RDP. Both seeds keep #1104's unseeded score
+as a separate test. [Qualification](qualification.md#tagged-tmem-copy16-holdout)
+
 ### Frozen and blocked COPY16 ranges with pending START and END
 
 Build with `gmake ACCU64_RDP_FROZEN_QUEUE=1`, then select ID 1109

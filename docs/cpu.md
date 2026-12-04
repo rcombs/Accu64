@@ -61,6 +61,24 @@ This test polls RI with the bus idle and is independent of the
 contention groups 1200–1229. It measures BANK transitions.
 [Raw format](results.md#text) · [Console qualification](qualification.md#ri-refresh-bank-period)
 
+## RI BANK, beam and addressed REF_ROW
+
+ID 1231 keeps the VI beam running at H_SYNC 1023 with empty
+horizontal and vertical scanout windows. SP, DP, AI, PI and SI
+must be idle. The test crosses RI_REFRESH.OPT clear and set with
+two sample gaps of at least 193 and 769 Count, interleaving the
+four arms. Each arm samples with refresh enabled, disabled for
+the same bounded hold, and re-enabled.
+
+Each sample reads VI_CURRENT and RI_REFRESH before and after
+the CPU reads the first addressed RDRAM device's REF_ROW at
+`0xA3F00014`. Count brackets enclose the whole sample and the
+REF_ROW read. The MI RDRAM-register mode is used only for that
+read. The test scores gate readback, beam progression, stationary
+disabled BANK and REF_ROW, and restoration. The enabled phase
+relationship and spacing remain observations.
+[Qualification](qualification.md#ri-bank-and-ref_row-phase)
+
 ## Refresh-free memory baselines
 
 IDs 32–35, 700–763, 781–795 and 900–947 suppress automatic RDRAM refresh

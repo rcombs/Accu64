@@ -1094,3 +1094,22 @@ HALT, first raw MI.SP, successor activity, and drain separately.
 ACK is checked after drain. The CPU observer uses cached code
 with MMIO polling and VI output disabled.
 [Raw report format](results.md#text)
+
+
+### Incoming IMEM queue with the same destination start
+
+ID 1112 uses the same 256 × 4,096-byte primary and 97 × 8-byte
+successor shapes as the same-bank arm in #1108. Both descriptors
+start at aligned IMEM `13F0`. The RSP runs from PC `180`,
+executes a resident adjacent instruction after the first offer,
+then queues its successor before BREAK. The successor overwrites
+part of that same IMEM image after the RSP has stopped.
+
+Before release, the CPU records PC, the resident adjacent word,
+STATUS, raw MI, both cursors, both LENs and eight DMEM sentinel
+words. After drain the guest verifies both RSP continuation
+markers, the final cursor and the complete primary and successor
+image. An emulator's untouched mailbox or stale cursor fails
+independently of its reported halt. The older #1108 same-bank
+arm starts the successor at `1FFD` before alignment.
+[Qualification](qualification.md#same-start-imem-queue)
