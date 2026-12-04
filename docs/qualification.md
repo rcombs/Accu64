@@ -1,5 +1,67 @@
 # Console qualification
 
+## SI, prior DP and the second VI notification
+
+ROM SHA-256 `b60ca1cb8ecca733224c02ed2e328e188c3fce7effa5d3be103499f71cce655e`,
+source `57909f3`, ran on two NTSC N64 cold boots with Expansion Pak,
+EverDrive-64 X7 and four neutral controllers. Both 678-row cold
+batches had 248 exact matches, 143 timings in range, 263 observations,
+one expected fault, the known EverDrive #139 difference and 22
+planned skips. #380, #1026 and #1033 matched. Both targeted #1033
+reruns matched. The optical report from boot A agreed with USB.
+The #24 rerun measured 129 Count and #524 detected four controllers.
+[Fixture](si.md#si-prior-dp-and-the-second-vi-notification)
+
+A separate unscored console boot established the order before it
+was added to the guest assertion. The matched workload predicts
+VI 2 from the first raw VI and the immediately measured field
+period. It schedules raw SI about 1,300 or 24,000 Count before
+that edge using an independent SI latency measurement. The
+outstanding and drained schedules submit the same RDP END about
+1,850 or 32,000 Count before the predicted edge, respectively.
+The scored boots measured periods of 783,520–783,524 Count and
+SI read-to-raw-IRQ brackets of 55,958–56,086. The traces retain the actual per-arm SI write, END, raw VI
+and scheduled targets.
+
+| N64 arm | Raw MI.SI relative to VI 2, Count | Raw MI.DP relative to VI 2, Count | Second token |
+| --- | ---: | ---: | ---: |
+| Near SI, outstanding DP | −1,379 to −1,182 | +854 to +1,041 | 3 |
+| Near SI, drained DP | −1,363 to −1,195 | −29,277 to −29,163 | 2 |
+| Early SI, outstanding DP | −24,090 to −23,925 | +853 to +1,063 | 3 |
+| Early SI, drained DP | −24,102 to −23,875 | −29,308 to −29,174 | 2 |
+
+In all 48 scored trials SI was acknowledged before VI 2.
+In the outstanding arms, DPC_STATUS was `0E0` or `0E8` at
+that edge. The VI service found token 1 still in the mailbox,
+dropped token 2 and later posted token 3. The first take
+followed the DP ACK and initiated the wait that received token 3.
+In the drained controls DPC_STATUS was `080`. Both acknowledgements
+preceded the first take and the mailbox accepted token 2.
+All trials verified the controller reply guards, painted corners,
+terminal CURRENT and individual acknowledgements.
+
+Pinned ares matched. Its outstanding DP bracket was +1,533
+to +1,673 Count across the two SI phases, +470 to +820 Count
+against the physical envelope. Sealed Mupen64Plus v27 scored
+`0x00200020`. It raised DP at −1,833 to −1,765 Count in the
+outstanding arms, a signed difference of −2,896 to −2,618
+against the console. Its near SI completion stayed at −1,330
+to −1,242 Count in the outstanding arm. The mailbox accepted
+token 2 in all four arms. This is the ordering of the authored
+workload and its software consumer.
+
+| Source | Raw SHA-256 |
+| --- | --- |
+| Unscored N64 calibration USB | `799a5780b9e1b754a5017a4d83dd716566a210217708506293d6edf402aca95b` |
+| Scored N64 boot A USB | `678e249773851270cb3eeba9156fa11d048d628d95a59e6c34e231acb0987224` |
+| Scored N64 boot B USB | `094bebbb17a153c0eb25e49873b3e805be2fbf08b5b6233f876d6a518284790c` |
+| Pinned ares trace | `2bcd35af9091ed10c63c2494d56ead4390c9c90bd6c66b373c164e2c0461dd9d` |
+| Sealed Mupen64Plus v27 trace | `d8b4d0d39e726d29828b45580dbeabafb9224b1fce1b9a20cd30b6ed1ce91732` |
+
+The exact ROMs, original unscored source patch, raw packets,
+pinned component hashes and signed brackets are archived by ROM
+SHA-256.
+
 ## Tagged COPY16 render line pitch
 
 ROM SHA-256 `ceaf8a26886d5ebc31f3c30699f9c15f9120473ea56a0d8742b0307678c39f6e`,
