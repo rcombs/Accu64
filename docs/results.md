@@ -1233,6 +1233,23 @@ count changed pixels on each of the two candidate rows, changed pixels
 on later rows, and changed guard words. `COPY32ROW` follows ID, arm,
 phase and row number with the eight candidate RGBA32 words.
 
+ID 1124 emits `RDPDEFER` with decimal ID and arm (0 empty, 1
+unread tail, 2 unread tail with fill, 3 direct fill). The
+hexadecimal failure mask, source START, old END and queued
+START are followed by the Count brackets for the release write
+and raw MI.DP. A zero IRQ upper bound means the edge was absent
+through the lower bound. The first and last surface words and
+guard verdict follow.
+
+`RDPDEFEREDGE` gives decimal ID, arm, phase and Count bracket,
+followed by hexadecimal START, END, CURRENT, STATUS, raw MI,
+SP_STATUS, and CLOCK, BUFBUSY and PIPEBUSY counters. The phases
+are prior IRQ, prior ACK, frozen, queued START, equal END,
+unfrozen, raw DP, settled, DP ACK and recovery. Failure bits
+0–6 cover the prior state, unread tail, queued offers, raw IRQ
+and ACK, pixels and guards, settled retirement, and recovery.
+The result allocates one byte to each arm in arm order.
+
 ID 1109 emits `RDPFREEZE` with decimal ID and arm (0 open, 1
 healthy frozen, 2 stalled frozen), hexadecimal failure bitmap,
 primary START/END and successor START/END, and two decimal

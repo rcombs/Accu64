@@ -789,6 +789,34 @@ afterward. Even the before-marker arm can leave the texture stage
 blocked for a successor. [Console qualification](qualification.md#loadblock-history-before-loadtile)
 [Raw result format](results.md#text)
 
+### Deferred FullSync with an unread FIFO tail
+
+ID 1124 uses a private RDRAM list and a guarded RGBA16 fill surface.
+The RSP stays halted. In each deferred arm an initial FullSync
+fires and is acknowledged. FREEZE holds the old list at the
+next unread burst. The CPU offers START at the old END, repeats
+that same END, then explicitly clears FREEZE. START and END for
+the queued range are equal, and the entire old range is backed
+by authored commands.
+
+The empty control submits only the first FullSync before the
+same register sequence. The two unread-tail cases place a second
+FullSync after a long NOP prefix. One draws a 64 × 32 fill just
+before it and the other substitutes a NOP at the draw slot.
+A direct arm submits the same fill and terminal FullSync with
+the first FullSync replaced by NOP and no freeze or pending
+range. Extra NOPs after the second FullSync make CURRENT report
+the stopped fetch frontier inside the accepted range.
+
+The test scores the unread frontier before release and the
+fresh raw MI.DP after release. It checks pending START and END,
+DMA_BUSY, CMD_BUSY and PIPE_BUSY separately from pixel
+publication. An acknowledged, private recovery FullSync
+verifies that the pending range can subsequently finish.
+The automatic batch skips this case. Select #1124 in the menu
+or use `RUN 1124` over USB. [Console qualification](qualification.md#deferred-fullsync-with-an-unread-fifo-tail)
+[Raw result format](results.md#text)
+
 ### COPY16 opcode 0D and edge step
 
 IDs 1102–1105 use a private RGBA16 image, depth surface and
