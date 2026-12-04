@@ -1,5 +1,78 @@
 # Console qualification
 
+## COPY16 first-row pixels
+
+ID 1104 now scores three full RGBA16 values at both the 100 ms
+and one-second checkpoints. A new cold boot of the exact
+`173acf729e23c2727bed08dacd5281c7152be63ecae5e0e8984b48ec7392baab`
+ROM repeated x = 3, 5 and 7 against its original separately captured
+packet. Earlier calibration cartridges and the new integration
+holdouts supplied additional rows with different low bits at x = 2
+and x = 4.
+
+| x | N64 qualified RGBA16 | Staged ares RGBA16 on the exact reference ROM |
+| ---: | --- | --- |
+| 3 | `E10D` | `A529` |
+| 5 | `B0FE` | `A539` |
+| 7 | `AFFF` | `A529` |
+
+The remaining samples at x = 0, 1, 2, 4 and 6 are retained
+as telemetry. All final runs reached END, held STATUS `0E0`,
+kept MI.DP clear, and verified the leading guard, second row
+and trailing marker against prefill. All three staged ares
+values would trigger bit 6 when evaluated against the qualified
+oracle. Its stall and queue results describe separate checks. Receipt
+`accu64-1104-ares-copy-wrap-01.json` SHA-256
+`7e08cd382d4770df66655e914c637443e93243187ddfc883aeb9d59f24a6d8ce`.
+[Fixture](rdp.md#copy16-opcode-0d-and-edge-step)
+
+- Original exact ROM USB wire SHA-256 `7e3346cede66692f473d3fc7ebde48ece144613945f5d03ca60c4f83669f09cd`.
+- Independent exact-ROM replay USB wire SHA-256 `12ff680887cf4fb8f5d0b37594adadd9ead6381e8355e50046ff93c39fbf1f53`.
+
+## RI refresh BANK period
+
+Source `4f7c421` was built with the pinned SDK. Two NTSC N64
+cold boots with Expansion Pak, EverDrive-64 X7 and four neutral
+controllers ran the 644-row suite and targeted `RUN 1230` and
+`RUN 1104`. ROM SHA-256 `56dd5954dfa55b79fd09acbbf3deb9d48d2d225544f2f4ea9b9ad940fa8d3441`. Both boot reports passed with
+the usual ID 139 EverDrive exception and manual RDP skips. The
+late link keeps the #1025 sample address at `0x8036B738` and
+preserves its passing batch outcome. [Fixture](cpu.md#ri-refresh-bank-period-with-scanout-off)
+
+A separate synchronized run of this ROM produced the tracked summary,
+first results page and ID 24 timing detail. Their optical packets
+matched USB generations 1, 1 and 2. The timing detail measured
+129 Count. Optical-run USB wire SHA-256
+`e5f24cb605c1568981adcda17e7ce9bcc0d7865ab47793e2eecfb520cad75312`.
+
+Each setting captured nine BANK edges per enabled phase.
+The table includes startup and targeted results on both boots.
+Some observed intervals span several scanline periods.
+
+| H_SYNC | Phase | Individual signed interval brackets, Count | Eight-interval span, Count |
+| ---: | --- | ---: | ---: |
+| 1023 | Enabled | +949 to +2,010 | 9,830 to 11,863 |
+| 1023 | Re-enabled | +949 to +2,011 | 8,835 to 10,870 |
+| 2047 | Enabled | +1,924 to +7,920 | 15,738 to 23,687 |
+| 2047 | Re-enabled | +1,924 to +5,949 | 17,707 to 19,761 |
+
+The signed 2047-minus-1023 span was +4,870 to +13,857 Count
+before the disable and +8,809 to +10,926 after re-enable. Individual
+brackets overlapped across settings. Every disabled hold had
+zero transitions across 16,397 to 16,412 Count. The raw report retains
+each edge, the enable-write brackets and the disabled readbacks.
+The guest keeps SP and RDP idle throughout.
+
+Both selected emulators held RI_REFRESH at `007E3634` with zero
+observed edges at both horizontal settings. Both reported
+`DIFFERENT 00000202` and reached the enabled-phase timeout without
+an aligned edge for the disable control.
+
+- Final N64 boot 1 USB wire SHA-256 `f120707620c1c4b59de8aa8fc13feb07bf52f4fb3cea72bf96fbcb225b9e809c`.
+- Final N64 boot 2 USB wire SHA-256 `29e363e1a121dccf34dde369fb2d2fa0626d698431f38fb141d1b6e047b76e95`.
+- Selected Mupen v24 exact-ROM RAM packet SHA-256 `f1e8336aa6d4e0d5bdef94b40247b80ecae1078c755d632290d11a10bf462e7c`.
+- Selected ares v17 exact-ROM RAM packet SHA-256 `53d4b49ac6620db123ac3be5f0e8b3cc669796a0c87a44ad0c9d82b5c980caa1`.
+
 ## Fixed RDRAM fixtures and size-optimized C
 
 Source `82eecc2` was built with the pinned SDK and checked on the NTSC N64
