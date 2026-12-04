@@ -44,6 +44,7 @@ address-bus transaction.
 
 - [Read, export, and decode results](docs/results.md)
 - [Build Accu64 and add tests](docs/development.md)
+- [Emulator compatibility and test exclusions](docs/emulators.md)
 - [Test coverage and hardware references](docs/coverage.md)
 - [Original-console qualification](docs/qualification.md)
 
