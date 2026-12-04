@@ -1,4 +1,5 @@
 #include "accu64.h"
+#include "ram.h"
 #include "refresh_contention.h"
 #include "cpu_rsp_timing.h"
 #include "dcache_index.h"
@@ -810,6 +811,7 @@ int main(void)
     register_tests(accu_memory_tests);
     register_tests(accu_contention_tests);
     register_tests(accu_refresh_contention_tests);
+    register_tests(accu_ram_tests);
     for (unsigned i = 1; i < sizeof(batch_skip_ids) / sizeof(*batch_skip_ids); ++i)
         assertf(find_test(batch_skip_ids[i]) < row_count,
                 "Unknown ACCU64_SKIP_TESTS ID %u", batch_skip_ids[i]);
