@@ -777,6 +777,25 @@ Replay complete USB batches, excluding republished receipts, with:
 python3 tools/check_cursor_state.py console.txt --production
 ```
 
+ID 1230 emits `RIBANK` with decimal ID, arm and H_SYNC,
+hexadecimal LEAP and failure bitmap, decimal disable-write Count
+bracket, hexadecimal first and last disabled RI words, decimal
+disabled edge count, and enable-write Count bracket. Clocks 0 and
+1 use H_SYNC 1023 and 2047. `RIBANKPHASE` gives decimal ID, arm,
+phase (0 initially enabled, 1 after re-enable), edge count and
+elapsed Count, then the first and last raw RI words in hexadecimal.
+
+`RIBANKEDGE` gives decimal ID, arm, phase, edge index, absolute
+lower and upper Count relative to that arm's start, the raw RI
+word, and signed consecutive-edge interval limits. Lower subtracts
+the previous upper bound, and upper subtracts the previous lower
+bound. Edge 0 establishes the bracket and emits zero deltas.
+Per-arm failure bits 0–3 cover VI setup, first enabled phase,
+disabled hold and re-enabled phase. The test row places the two
+arm bitmaps at bits 0 and 8. Bits 16 and 17 cover separation of
+the two eight-interval spans and register restoration.
+[Isolated RI witness](cpu.md#ri-refresh-bank-period-with-scanout-off)
+
 ID 397 emits `IMEMSLOT` with decimal ID, repeat and arm. It then
 reports hexadecimal first-row cursor target offset, source base and
 RSP SP_DRAM_ADDR before the call, decimal DMA_BUSY, hexadecimal
@@ -978,6 +997,9 @@ first and trailing markers, and the leading framebuffer guard.
 framebuffer rows at that checkpoint. Checkpoint 0 is the
 before-triangle control, 1 is early, and 2 is the one-second
 holdout.
+ID 1104 also uses bit 6 for the first-row pixel oracle at the two
+post-triangle checkpoints. The oracle scores the low halfword
+of each of the last three first-row words.
 
 ID 1109 emits `RDPFREEZE` with decimal ID and arm (0 open, 1
 healthy frozen, 2 stalled frozen), hexadecimal failure bitmap,

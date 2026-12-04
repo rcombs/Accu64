@@ -42,6 +42,25 @@ If an adjacent CP0 arm is fast while its spaced arm and the integer controls agr
 
 The bands come from 32 samples per arm of `count-read-cost-n64-01`. The endpoints of the adjacent CP0 bands are 32 Count above the matching spaced bands over 64 dependent uses. The fixture constrains these warm instruction sequences. Its guest SHA-256 is `7009b4a5d0ff30b42b433b07bc753cbc4698fe8e466027f5e8fc073ec9112c45`, and its raw packet SHA-256 is `c641a9e7b18e46ba90299deab8f9f659845e66dac4316df1181d42205ee29a3a`. Include the ROM hash, execution engine and mode, and the full set of related rows when reporting a discrepancy. [Coverage and provenance](coverage.md)
 
+## RI refresh BANK period with scanout off
+
+ID 1230 requires idle SP, DP, AI, PI and SI, and masks CPU interrupts.
+It checks the runner's blanked VI_CONTROL and programs H_SYNC
+1023 and 2047 in turn, with both LEAP fields matching H_SYNC. At each
+setting the observer brackets nine consecutive RI_REFRESH.BANK edges
+with CP0 Count, clears RI_REFRESH.EN after the last observed edge
+settles, and polls through a 16,384-Count hold. The disabled interval
+requires a stationary BANK and EN readback clear. Re-enabling refresh
+starts a second sequence of nine observed edges. Each enable window
+has a bounded timeout and cleanup restores the inherited line timing.
+
+The result scores the enable, disable, and resume witnesses and checks
+that the two eight-interval spans separate in the expected direction.
+The output retains the signed interval brackets and raw RI words.
+This test polls RI with the bus idle and is independent of the
+contention groups 1200–1229. It measures BANK transitions.
+[Raw format](results.md#text) · [Console qualification](qualification.md#ri-refresh-bank-period)
+
 ## Refresh-free memory baselines
 
 IDs 32–35, 700–763, 781–795 and 900–947 suppress automatic RDRAM refresh

@@ -727,6 +727,13 @@ each potentially stalling arm. The stall can persist after
 the guest returns to the menu.
 
 
+The steep Z-off arm (#1104) scores the cold-boot-stable RGBA16
+values at x = 3, 5 and 7 at both post-triangle checkpoints.
+The trace retains all eight pixels. Pixels x = 0, 1, 2, 4 and 6
+varied across the hardware runs. The guard, second row and
+trailing marker remain independent checks.
+[Pixel qualification](qualification.md#copy16-first-row-pixels)
+
 ### Frozen and blocked COPY16 ranges with pending START and END
 
 Build with `gmake ACCU64_RDP_FROZEN_QUEUE=1`, then select ID 1109
