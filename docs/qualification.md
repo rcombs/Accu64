@@ -1,5 +1,81 @@
 # Console qualification
 
+## VI short restart
+
+ROM SHA-256 `3e07c5e7f92e83621811f39212b9418b368f2ba3b72a9304bbd603adb115ae0d`, source `2cf8335`,
+ran on two NTSC N64 cold boots with Expansion Pak, EverDrive-64 X7
+and four neutral controllers. Both 663-row batches recorded
+240 exact matches, 143 timings in range, 262 observations,
+one expected fault, the known EverDrive #139 difference and
+16 planned skips. Both #1232 and #1233 matched in targeted
+USB reruns. Boot A supplied the screenshots, whose optical packets
+matched USB generations 1, 1 and 2. USB #24 measured 130 Count
+and #524 reported all four controllers.
+
+Each of the 112 N64 trials entered CURRENT 128 from 126 in the
+same programmed NTSC mode with empty scanout windows. The first
+post-disable reads returned 128. In 94 of 96 short-hold
+trials, the first post-enable read still returned 128. The following
+changes began a new field. The 4096-Count hold returned 0 on the
+first post-enable read. All arms wrapped 524 → 0 on the
+new field's schedule. The score normalizes field parity and
+retains the raw reads and Count brackets.
+
+The hold bounds include the two CONTROL write brackets. Edge and wrap
+bounds are measured from the enable write. All values are CP0 Count
+except raw CURRENT, which is decimal. [Fixture](cpu.md#vi-short-restart)
+
+| Requested hold | Measured hold | CURRENT after disable | CURRENT after enable | First two changes | First edge | Second edge | First wrap |
+| ---: | ---: | ---: | ---: | ---: | --- | ---: | ---: | ---: |
+| 0 | 19–120 | 128 | 0/128 | 0 → 2 → 4 / 128 → 2 → 4 | 2,913–3,086 | 5,898–6,063 | 783,485–783,632 |
+| 64 | 64–74 | 128 | 128 | 128 → 2 → 4 | 2,970–3,086 | 5,947–6,063 | 783,500–783,630 |
+| 256 | 256–266 | 128 | 128 | 128 → 0 → 2 | 0–53 | 2,963–3,101 | 783,507–783,630 |
+| 768 | 767–778 | 128 | 128 | 128 → 0 → 2 | 0–53 | 2,963–3,101 | 783,507–783,630 |
+| 1,536 | 1,535–1,546 | 128 | 128 | 128 → 0 → 2 | 0–108 | 2,962–3,101 | 783,499–783,630 |
+| 2,752 | 2,752–2,762 | 128 | 128 | 128 → 0 → 2 | 0–53 | 2,934–3,100 | 783,507–783,630 |
+| 4,096 | 4,096–4,106 | 128 | 0 | 0 → 2 → 4 | 2,934–3,085 | 5,933–6,062 | 783,499–783,630 |
+
+The selected ares build, the exact v17 control and the active-beam
+RI trial retained normalized CURRENT 128 across every short hold.
+All three then proceeded from 128 to 130 and 132, and
+their field wraps came about 190,600 Count earlier than N64. All
+three started at normalized zero after the 4096-Count hold. The
+active-beam trial returned even raw values while both unpatched
+runs returned odd values. Every native replay reported `0x04` for
+the initial line changes in #1233. The trial
+still matched #1231, while #1230 remained `0x202`.
+
+The signed first-wrap deltas below subtract the N64 bounds from each
+matched native bracket. The brackets combine all three native replays.
+Negative counts are earlier than N64.
+
+| Requested hold | ares first wrap | ares minus N64 |
+| ---: | ---: | ---: |
+| 0 | 592,802–592,888 | -190,830 to -190,597 |
+| 64 | 592,844–592,888 | -190,786 to -190,612 |
+| 256 | 592,844–592,888 | -190,786 to -190,619 |
+| 768 | 592,844–592,888 | -190,786 to -190,619 |
+| 1,536 | 592,839–592,888 | -190,791 to -190,611 |
+| 2,752 | 592,844–592,888 | -190,786 to -190,619 |
+| 4,096 | 783,514–783,559 | -116 to +60 |
+
+| Source | Raw trace SHA-256 |
+| --- | --- |
+| N64 boot A USB | `14f0aacf47c01e60eba5ec77e77f06affd5f86a148ef08260f106e66f5ec90ff` |
+| N64 boot B USB | `b0acbeeaba30a820ea0f3e5e48a438738681622c82298ba41adfca13d9f30b0a` |
+| Locked ares RAM | `532a59e90ed051616c91a37283e0247b0d1c0ee9fd4f916caba2725089406e81` |
+| v17 control RAM | `3940b0a3e348f095d024f8735d0b22234b252d66962987e85c1fc6714e46caa4` |
+| Active-beam RI trial RAM | `3dc7e23e8048a975cefb8a3615e07b389b6bed4a60c2cce257429c6ac0b53390` |
+
+The two calibration boots on ROM `decc9dd69361bc74692545aa4e79e6a331a701605c30390ac450363fe970a402`
+supplied the initial latch and edge measurements. The calibration used
+an immediate-zero assertion, which those boots disproved. Two targeted
+runs on ROM `7bfeda68886cbab81c787bda96ed93fbabdf2381f5c7a825e7933a091a8c27c5` each caught immediate zero in the minimum-delay
+arm and still observed a new field. The scored fixture accepts both
+immediate values for short holds and checks the changes that follow.
+
+The exact ROMs, console and native traces, and verifiers are archived by ROM SHA-256.
+
 ## Multi-port SI burst timeline
 
 ROM SHA-256 `9dcf335b0ab8cb9a8ca58f5d3b92f437dd0a10c6e9fab6048489b761f442a013`, source `15b8a93`,
@@ -103,6 +179,7 @@ all four controllers.
 
 The hardware inherited V_TOTAL 525, H_TOTAL 3093 and LEAP
 `0C150C15` both before the harness parked VI and at case entry.
+That cold tuple matches the EverDrive X7 menu launch profile.
 That tuple also appeared during the targeted SDK-display reruns.
 All three native runs returned zero for the three inherited
 registers, both before park and at entry.
