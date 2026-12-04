@@ -14,6 +14,7 @@ enum {
 
 extern uint32_t accu_cop1_cache_window[];
 void accu_cop1_begin_timing(void);
+void accu_cop1_restore_timing(void);
 void accu_cop1_pack(struct accu_result *);
 void accu_cop1_edges(struct accu_result *);
 

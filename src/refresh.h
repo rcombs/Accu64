@@ -11,6 +11,11 @@ bool accu_refresh_begin(struct accu_result *);
 /* CPU cache/refill cohorts additionally suppress the vertical fetch window.
  * The assembly must align after cache preparation and stop VI before scoring.
  * Quiet probes use a long line period; recovery sweeps retain the fast period. */
+enum accu_refresh_timeout {
+    ACCU_REFRESH_NO_TIMEOUT, ACCU_REFRESH_BANK_EDGE_TIMEOUT,
+    ACCU_REFRESH_BANK_SWEEP_TIMEOUT, ACCU_REFRESH_VI_FIELD_TIMEOUT,
+};
+enum accu_refresh_timeout accu_refresh_timeout_reason(void);
 bool accu_refresh_quiet_begin(struct accu_result *);
 bool accu_refresh_quiet_pause(struct accu_result *);
 struct accu_refresh_edge { uint32_t lower, upper; };

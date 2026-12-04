@@ -19,6 +19,12 @@ static bool quiet_mode, quiet_clock;
 static uint32_t saved_h_start, saved_v_start, saved_v_total, saved_intr;
 static uint32_t saved_total, saved_leap, epoch, pause_start;
 static uint32_t failure_value, failure_expected;
+static enum accu_refresh_timeout timeout_reason;
+
+enum accu_refresh_timeout accu_refresh_timeout_reason(void)
+{
+    return timeout_reason;
+}
 
 static bool fail(uint32_t value, uint32_t expected)
 {
@@ -28,6 +34,12 @@ static bool fail(uint32_t value, uint32_t expected)
         failure_expected = expected;
     }
     return false;
+}
+
+static void note_timeout(enum accu_refresh_timeout reason)
+{
+    if (!failed)
+        timeout_reason = reason;
 }
 
 static bool report(struct accu_result *r)
@@ -66,10 +78,14 @@ static bool sweep(void)
             edge = now;
             ++edges;
         }
-        if ((uint32_t)(now - edge) > TICKS_FROM_US(200))
+        if ((uint32_t)(now - edge) > TICKS_FROM_US(200)) {
+            note_timeout(ACCU_REFRESH_BANK_EDGE_TIMEOUT);
             return fail(now - edge, TICKS_FROM_US(200));
-        if ((uint32_t)(now - start) > TICKS_FROM_MS(14))
+        }
+        if ((uint32_t)(now - start) > TICKS_FROM_MS(14)) {
+            note_timeout(ACCU_REFRESH_BANK_SWEEP_TIMEOUT);
             return fail(now - start, TICKS_FROM_MS(14));
+        }
     }
     epoch = refresh_count();
     return true;
@@ -96,6 +112,7 @@ bool accu_refresh_begin(struct accu_result *r)
     if (active)
         return reject(r, 1, 0);
     failed = false;
+    timeout_reason = ACCU_REFRESH_NO_TIMEOUT;
     failure_value = failure_expected = 0;
     uint32_t ri = refresh_read(RI_REFRESH);
     uint32_t vi = refresh_read(VI_CONTROL);
@@ -140,8 +157,10 @@ bool accu_refresh_quiet_begin(struct accu_result *r)
             zero_seen = true;
         else if (zero_seen)
             break;
-        if ((uint32_t)(refresh_count() - start) > TICKS_FROM_MS(40))
+        if ((uint32_t)(refresh_count() - start) > TICKS_FROM_MS(40)) {
+            note_timeout(ACCU_REFRESH_VI_FIELD_TIMEOUT);
             return reject(r, line, 0);
+        }
     }
     refresh_write(VI_CONTROL, 0);
     return true;
@@ -170,8 +189,10 @@ static bool open_window(struct accu_result *r, bool automatic,
             break;
         bank = next;
         lower = before;
-        if ((uint32_t)(upper - start) > TICKS_FROM_US(200))
+        if ((uint32_t)(upper - start) > TICKS_FROM_US(200)) {
+            note_timeout(ACCU_REFRESH_BANK_EDGE_TIMEOUT);
             return reject(r, 0, 1);
+        }
     }
     if (edge)
         *edge = (struct accu_refresh_edge){lower, upper};

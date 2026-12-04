@@ -1,11 +1,11 @@
 #include "mode_config.inc"
 #include "rdram_fixtures.h"
 
-/* Keep the COPY buffers on their original cache lines when the optional
- * diagnostic rows enlarge the result table.
- */
+/* Reserve space before the COPY buffers for larger diagnostic exports. */
 #define DIAGNOSTIC_ROWS (ACCU64_AI_SETUP_DIAGNOSTIC + ACCU64_CPU_TRAVERSAL + ACCU64_RDP_FROZEN_QUEUE)
-#if DIAGNOSTIC_ROWS >= 2
+#if DIAGNOSTIC_ROWS >= 3
+#define COPY_OFFSET 0x80
+#elif DIAGNOSTIC_ROWS >= 2
 #define COPY_OFFSET 0x40
 #else
 #define COPY_OFFSET 0

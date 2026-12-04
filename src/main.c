@@ -1,5 +1,6 @@
 #include "accu64.h"
 #include "cop1_pack.h"
+#include "refill_page.h"
 #include "ram.h"
 #include "refresh.h"
 #include "refresh_contention.h"
@@ -32,7 +33,7 @@
 #endif
 #include "build_id.inc"
 
-#define MAX_TESTS (687 + ACCU64_AI_SETUP_DIAGNOSTIC + ACCU64_CPU_TRAVERSAL + ACCU64_RDP_FROZEN_QUEUE)
+#define MAX_TESTS (689 + ACCU64_AI_SETUP_DIAGNOSTIC + ACCU64_CPU_TRAVERSAL + ACCU64_RDP_FROZEN_QUEUE)
 #define MAX_PAGES ((MAX_TESTS + ACCU_PAGE_SIZE - 1) / ACCU_PAGE_SIZE)
 #define GRID_X 10
 #define GRID_Y 178
@@ -169,7 +170,7 @@ static void run_range(unsigned first, unsigned last, bool batch, const uint16_t 
             continue;
         }
         bool quiet_bus = (id >= DCACHE_INDEX_FIRST && id < DCACHE_INDEX_FIRST + DCACHE_INDEX_ARMS) ||
-                         (id >= 500 && id < 600) || (id >= 700 && id <= COP1_EDGE_ID) ||
+                         (id >= 500 && id < 600) || (id >= 700 && id <= REFILL_PAGE_QUIET_ID) ||
                          (id >= 1200 && id <= VI_PUBLICATION_WITNESS) || (id >= 800 && id < 1000) || (id >= REUSE_FIRST && id <= REUSE_LAST) ||
 #if ACCU64_CPU_TRAVERSAL
                          id == CPU_WALK_ID ||
@@ -298,6 +299,7 @@ static void publish(void)
         }
         if (r->kind == ACCU_SKIPPED || r->kind == ACCU_PENDING)
             continue;
+        accu_refill_page_emit(id, &chunk, text_line);
         accu_si_burst_emit(id, &chunk, text_line);
         volatile const struct si_visibility_trace *visibility = accu_si_visibility_trace(id);
         if (visibility) {

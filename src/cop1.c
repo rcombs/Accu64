@@ -11,7 +11,7 @@
 static volatile uint32_t *const vi_control = (void *)0xA4400000;
 static uint32_t saved_vi_control, saved_fcsr;
 
-static void restore_cop1_timing(void)
+void accu_cop1_restore_timing(void)
 {
     uint32_t status;
     __asm__ volatile("mfc0 %0,$12" : "=r"(status));
@@ -29,7 +29,7 @@ void accu_cop1_begin_timing(void)
     __asm__ volatile("mtc0 %0,$12; nop; nop; nop" :: "r"(enabled) : "memory");
     __asm__ volatile("cfc1 %0,$31; nop; nop" : "=r"(saved_fcsr));
     saved_vi_control = *vi_control;
-    accu_on_cleanup(restore_cop1_timing);
+    accu_on_cleanup(accu_cop1_restore_timing);
     /* Accu64 leaves AI stopped outside the AI tests. Remove scanout traffic
      * during the window and restore the display on both exit paths.
      * The fault guard owns restoration of CP0 Status. */
