@@ -152,3 +152,42 @@ A combined case that brackets AI drain and task submission with
 graphics idle, then times CPU precursor work through verified SI
 issue, remains an open standalone workload. The existing fixed-Count SI arms
 give controls for SI service and RSP progress under a known schedule.
+
+
+## Early head-load retrace deadline
+
+At P1 polls 95→96, two authenticated N64 boots of the six-VI
+diagnostic measured 1,370,684 µs across 82 fields. Selected ares v17
+took 65,032,676 CP0 Count (about 1,387,364 µs), with 83 handled VIs
+and 83 accepted audio updates. The exact ROM, four controller IDs,
+full reply bytes and formatted EEPROM matched, and the cold NTSC
+PIF replay supplied no timing. Both systems took two fields at
+polls 124→125, a separate interval. The physical evidence for
+95→96 comes from wire timings and video edges. Internal PI, CPU,
+graphics and software notification brackets are pending.
+
+The evidence is indexed by `upper-y79-r8d1-phase.md` alongside
+`upper-q3903-y79-cursor-r29-r2-metadata-ares-v17-opening-01.json`
+(SHA-256 `16c5e604aec0778387426392feb4a6df1102738d1a85891f1814c87a8ed8ac6d`).
+The diagnostic ROM SHA-256 is
+`7c7521c3feb32afb22f064eebc0896159bf3b1cc0777aae9cbdfe5acb8b55e96`.
+
+| Accu64 IDs | Independent control |
+|---|---|
+| [380](rdp.md#one-entry-vi-queue-across-graphics-receive) | Matched early, inside-wait and receive-boundary arms record raw VI, handler time, posted and dropped tokens, and graphics receive. The original arms include prior-drained and CPU-only controls. Use this fixture for the deadline extension. |
+| [600](boot.md#check-pi-readback-used-by-compressed-loading) | The cartridge-to-RDRAM probe brackets PI_DRAM_ADDR with BUSY and verifies destination endpoints. Reuse its PI ownership and cursor sampling for an independent progress witness. |
+| [987–992](memory.md#memory-access-timing), [824–829](contention.md#concurrent-peripheral-memory-access) | Paired 32 KiB PI arms measure uncached CPU work with PI idle and active, both alone and against a fixed VI, RDP and AI background. These measure contention on the CPU load window. |
+
+Once the physical head-load brackets are available, use private data
+and match the CPU work and VI phase across a PI-copy arm and a
+preloaded-data control. Record PI issue, BUSY-bracketed cursor
+progress and completion separately from CPU work and load wait.
+Reuse #380's prior-drained and outstanding graphics schedules to
+bracket DPC END/CURRENT, raw MI.DP and software receipt. Record
+raw VI, handler and queue consumption separately, including
+posted/dropped tokens and signed slack to the targeted edge.
+Use console repeats of the resulting synthetic schedule to
+qualify bounds. The existing eight-fill #381 test already takes
+about 50,000 Count longer on ares v15 than on hardware, which
+argues against a uniform graphics-delay adjustment.
+[Fill qualification](qualification.md#fixed-audio-dispatch-across-a-graphics-yield-deadline)
