@@ -303,6 +303,23 @@ preceding word and the first word on row 3.
 `COPYRECTSTART` gives ID, decimal Count and hexadecimal START,
 END, CURRENT, STATUS and raw MI_INTR before the new END write.
 
+ID 309 emits `RDPQUEUE` with decimal ID and arm (0 FullSync
+with START+END, 1 NOP with START+END, 2 FullSync with START
+only). The next hexadecimal fields are the failure bitmap,
+valid-edge mask, low opcode word, low marker, high marker at
+the observation cutoff, low guard and final high marker.
+The decimal fields give the high START and END write
+brackets, the low raw MI.DP bracket from unfreeze, and the
+low-page restoration flag. An upper IRQ Count of zero
+indicates no assertion was observed.
+
+`RDPQUEUEEDGE` gives decimal ID, arm, checkpoint and Count
+since the prior FullSync submission, then hexadecimal START,
+END, CURRENT, STATUS, raw MI_INTR, SP_STATUS and SP PC.
+Checkpoints are 0 prior DP, 1 prior ACK, 2 normal SP, 3 SP ACK,
+4 low range frozen, 5 high START, 6 high END, 7 release,
+8 low raw DP, 9 low DP ACK, 10 terminal, and 11 high cleanup.
+
 IDs 378–379 emit `RDPVI` with decimal ID and launch halfline,
 then hexadecimal list start and terminal address. `RDPVIROW` gives
 decimal ID, repetition, arm (0 blank or 1 visible), and MI.DP

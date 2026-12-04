@@ -138,6 +138,48 @@ the menu. A stalled emulator may require a fresh boot between
 runs. ID 306 scores the independent covered-triangle stall.
 [Raw report format](results.md#text)
 
+### Queued START and END behind a wrapped range
+
+ID 309 arms a new high range while a 24-bit wrapped range owns
+the fetch cursor. Both lists fit in the staged page below CPU
+text. The higher range lies beyond the low range's END so an
+emulator treating the new END as an extension still encounters
+only authored commands. The CPU saves the low page, disables
+CPU interrupt dispatch, and verifies memory restoration after
+the lists finish.
+
+Each arm raises and acknowledges a prior raw MI.DP. A resident
+RSP program then asserts MI.SP with `MTC0 SP_STATUS`, restores
+its scratch register, and stays running. The CPU verifies BROKE
+clear and acknowledges SP independently. It freezes the RDP,
+offers the wrapped range and samples its CURRENT before writing
+the later START and, in two arms, its END. Both writes have
+Count brackets and separate raw register snapshots.
+
+The arms are FullSync with START+END, a masked NOP with
+START+END, and FullSync with START only. The high list contains
+a separate fill marker and a NOP. An additional FullSync lies
+outside that offered END. The low range's FullSync or NOP
+selects whether raw MI.DP asserts in the 4,096-Count observation
+window after unfreeze. The trace preserves raw interrupt, ACK and settled DPC
+snapshots separately. After scoring those samples, the CPU
+grants the high FullSync for cleanup and checks the final
+high marker and cursor.
+
+On the qualified schedule, either low FullSync holds the low
+CURRENT through the raw DP, ACK and terminal samples. The
+START+END arm keeps both valid flags, and the START-only arm
+keeps START_VALID. The high marker stays untouched in both.
+The NOP arm issues no low DP and drains the queued range and
+paints its high marker. The checks bound CURRENT within the
+authored low range while the flags are pending. The result packs
+one byte per arm. That byte scores the prior DP (bit 0), SP
+notification (1), queued writes (2), low DP and ACK (3), low
+marker and guards (4), cleanup drain (5), high marker and IRQ
+(6), and terminal cursor and flags (7). Bit 24 records any
+low-page restoration mismatch.
+[Raw report format](results.md#text)
+
 ## Paired status commands
 
 IDs 310–343 issue CPU MMIO writes and IDs 344–377 issue RSP `MTC0`
