@@ -820,6 +820,20 @@ Arm 0 is shifted or nearby and arm 1 is conflicting or distant,
 depending on the row. `REUSEDELTA` gives decimal ID, repeat and the
 signed Count difference arm 1 minus arm 0.
 
+ID 1018 emits `CPUWALKADDR` with decimal ID and layout (0 shifted,
+1 same-index), followed by the two hexadecimal bank addresses.
+`CPUWALKROW` gives decimal ID, phase (0 parser, 1 weighted walk),
+repeat (0–3), arm (0–3) and Count, then hexadecimal checksum
+and end pointer. Bit 0 of the arm selects same-index data. Bit 1
+selects cold instruction fetch for the parser and bank-grouped
+record order for the walk.
+
+`CPUWALKDELTA` gives decimal ID, phase and repeat, then four signed
+Count differences in arm order `1−0`, `3−2`, `2−0` and `3−1`.
+The first two compare data placements. The last two compare
+instruction preparation or record order at each placement.
+[CPU timing schedule](memory.md#cpu-parser-and-weighted-pointer-traversal)
+
 IDs 32–35 emit `DCIDX` with the decimal ID, dirty population,
 minimum and maximum elapsed Count, twice the median, and the signed
 twice-median deviation from the reference midpoint. `DCIDXROW` adds

@@ -109,23 +109,25 @@ on N64, 23,551,960 on selected ares v15 and 23,123,529 on selected
 Mupen v23. The same-ROM measurements are in the
 `head-dynlist-parser-{n64,ares-v15,mupen-v23}-01.json` receipts.
 The ares host counters describe the mix of instruction fills, data
-misses and writebacks in that run. Which costs account for the
-parser timing gap remains open.
+misses and writebacks in that run. The later head-load stage probe
+repeated the physical parser bracket within four Count. Its
+separate traversal phase is tracked in the
+[head-load comparison](#early-head-load-retrace-deadline).
 
 | Accu64 IDs | Isolated control |
 |---|---|
 | [936–941](memory.md#memory-access-timing) | Execute the same authored 1 KiB body with warm I-cache or all 32 body lines invalidated. The timed body contains NOPs and a return branch. IDs 940–941 give the signed paired cold-minus-hot extrema. |
 | [906–917](memory.md#memory-access-timing) | Compare warm dependent loads with cold fills, then compare clean and dirty same-index victims under matched loads. |
 | [1010–1017](memory.md#repeated-dependent-d-cache-conflicts) | Measure sustained clean and dirty pointer-ring conflicts, intervening-line placement and a shifted synthetic stack index. Validate both pre-flush backing words and eventual writeback. |
+| [1018](memory.md#cpu-parser-and-weighted-pointer-traversal) | Cross instruction-cache preparation with data placement in a record parser. Separately measure a weighted dependent walk with matched addresses and two link orders. |
 
 The [integrated fetch capture](landing-reference.txt#L58) recorded
 131 Count warm and 822–864 cold, with paired differences of
 +691 to +733 Count on that ROM. The
 [dependent-conflict qualification](qualification.md#repeated-dependent-d-cache-conflicts)
-retains the separate data geometry and timing ranges. These
-fixtures isolate fetch and data pressure in separate windows.
-The interaction under simultaneous I-cache refills and D-cache
-conflicts remains an open standalone workload.
+retains the separate data geometry and timing ranges. ID 1018
+retains the paired fetch and data-pressure effects in the same
+parser body, alongside the weighted traversal results.
 
 
 ## R21 audio launch and SI precursor timing
@@ -157,37 +159,31 @@ give controls for SI service and RSP progress under a known schedule.
 ## Early head-load retrace deadline
 
 At P1 polls 95→96, two authenticated N64 boots of the six-VI
-diagnostic measured 1,370,684 µs across 82 fields. Selected ares v17
-took 65,032,676 CP0 Count (about 1,387,364 µs), with 83 handled VIs
-and 83 accepted audio updates. The exact ROM, four controller IDs,
-full reply bytes and formatted EEPROM matched, and the cold NTSC
-PIF replay supplied no timing. Both systems took two fields at
-polls 124→125, a separate interval. The physical evidence for
-95→96 comes from wire timings and video edges. Internal PI, CPU,
-graphics and software notification brackets are pending.
+diagnostic took 1,370,684 µs across 82 fields. A later same-ID
+stage probe recorded 82 fields and 64,252,389 Count on hardware,
+83 fields on selected ares v17 and 84 on selected Mupen v24.
+Both emulator runs used the exact stage-probe cartridge and
+matched all 420 full-width controller replies.
 
-The evidence is indexed by `upper-y79-r8d1-phase.md` alongside
-`upper-q3903-y79-cursor-r29-r2-metadata-ares-v17-opening-01.json`
-(SHA-256 `16c5e604aec0778387426392feb4a6df1102738d1a85891f1814c87a8ed8ac6d`).
-The diagnostic ROM SHA-256 is
-`7c7521c3feb32afb22f064eebc0896159bf3b1cc0777aae9cbdfe5acb8b55e96`.
+| Stage | ares v17 minus N64 Count | Mupen v24 minus N64 Count |
+|---|---:|---:|
+| Entire head load | +780,259 | +1,566,797 |
+| Measured PI total | +14,862 | −35,014 |
+| `load_dynlist` | +534,771 | +56,504 |
+| Largest nested parser call, included in `load_dynlist` | +488,055 | +58,407 |
+| Remaining `makehead` work | +320,516 | +1,361,932 |
+
+The physical nested parser interval was 23,064,140 Count. An
+earlier finite run localized much of the Mupen remainder to
+weight-list traversal. The experiment index `cursor-q95-head.md`
+links both sets of receipts. The same-ROM stage comparison is
+`cursor-q95-head-comparison-01.json` (SHA-256
+`daf9231118189e96c2574e5ba0630e71dcb976e2ca26efcc199b1505fd436aae`).
+The earlier opening witness is indexed by `upper-y79-r8d1-phase.md`.
 
 | Accu64 IDs | Independent control |
 |---|---|
-| [380](rdp.md#one-entry-vi-queue-across-graphics-receive) | Matched early, inside-wait and receive-boundary arms record raw VI, handler time, posted and dropped tokens, and graphics receive. The original arms include prior-drained and CPU-only controls. Use this fixture for the deadline extension. |
-| [600](boot.md#check-pi-readback-used-by-compressed-loading) | The cartridge-to-RDRAM probe brackets PI_DRAM_ADDR with BUSY and verifies destination endpoints. Reuse its PI ownership and cursor sampling for an independent progress witness. |
-| [987–992](memory.md#memory-access-timing), [824–829](contention.md#concurrent-peripheral-memory-access) | Paired 32 KiB PI arms measure uncached CPU work with PI idle and active, both alone and against a fixed VI, RDP and AI background. These measure contention on the CPU load window. |
-
-Once the physical head-load brackets are available, use private data
-and match the CPU work and VI phase across a PI-copy arm and a
-preloaded-data control. Record PI issue, BUSY-bracketed cursor
-progress and completion separately from CPU work and load wait.
-Reuse #380's prior-drained and outstanding graphics schedules to
-bracket DPC END/CURRENT, raw MI.DP and software receipt. Record
-raw VI, handler and queue consumption separately, including
-posted/dropped tokens and signed slack to the targeted edge.
-Use console repeats of the resulting synthetic schedule to
-qualify bounds. The existing eight-fill #381 test already takes
-about 50,000 Count longer on ares v15 than on hardware, which
-argues against a uniform graphics-delay adjustment.
-[Fill qualification](qualification.md#fixed-audio-dispatch-across-a-graphics-yield-deadline)
+| [1018](memory.md#cpu-parser-and-weighted-pointer-traversal) | Measure the parser and weighted pointer walk separately, with signed fetch, traversal order and data placement contrasts. |
+| [1010–1017](memory.md#repeated-dependent-d-cache-conflicts) | Change the synthetic stack index and size of the pointer ring, including clean and dirty eviction witnesses. |
+| [380](rdp.md#one-entry-vi-queue-across-graphics-receive) | Separate prior graphics completion, CPU work, raw VI, handler delivery and one-slot queue consumption at the deadline. |
+| [600](boot.md#check-pi-readback-used-by-compressed-loading) | Bracket PI read progress and verify range endpoints for the smaller measured PI component. |

@@ -269,3 +269,31 @@ line. The flush makes the final stamp visible in both. With the stack
 index shifted, both backing words retain their initial values through
 the pre-flush sample. The clean arms keep both initial words.
 [Console qualification](qualification.md#repeated-dependent-d-cache-conflicts)
+
+
+## CPU parser and weighted pointer traversal
+
+Build with `gmake ACCU64_CPU_TRAVERSAL=1` and select ID 1018
+or send `RUN 1018` over USB. This diagnostic build keeps the
+standard suite's timing-sensitive memory layout in its default build.
+
+Both timed bodies use 128 authored 16-byte records in two banks.
+Moving the second bank by one data-cache line gives each bank
+distinct indices. At the paired placement, corresponding records
+in the two banks use the same index. The guest masks interrupts,
+pauses VI, and checks that the other bus users are idle.
+
+| Phase | CPU work | Paired control |
+| --- | --- | --- |
+| Parser | Decode 128 records in alternating bank order using three loads and scalar operations per record | Warm instruction cache versus invalidating the same parser instructions |
+| Weighted walk | Follow 4,096 dependent links and accumulate a rolling checksum with identical instruction addresses | Alternate banks each step versus following all 64 records of a bank before switching |
+
+Every arm runs the same body once before measuring it. This
+establishes its data-cache history and verifies the checksum and
+final pointer before any parser instruction invalidation. The
+traversal visits the same records equally often in both orders,
+with a different expected rolling checksum for each order.
+The scored bitmap separates data and endpoint failures in bits 0–7
+from timing failures in bits 8–15. USB retains every absolute Count
+and signed paired difference for four rotations through the arms.
+[Raw report format](results.md#text)
