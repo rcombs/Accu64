@@ -410,6 +410,7 @@ __attribute__((cold)) void accu_rdp_wrap_emit(unsigned id, struct text_chunk *ch
         accu_rdp_texture_load_emit(id, chunk, emit);
         accu_rsp_graphics_break_emit(id, chunk, emit);
         accu_copy_0d_emit(id, chunk, emit);
+        accu_rdp_copy32_emit(id, chunk, emit);
         accu_imem_halt_emit(id, chunk, emit);
 #if ACCU64_RDP_FROZEN_QUEUE
         accu_rdp_frozen_queue_emit(id, chunk, emit);
@@ -511,6 +512,8 @@ const struct accu_test accu_rdp_tests[] = {
     {RDP_COPY_0D_LAST, "rdp.copy16-0d-steep-z", accu_copy_0d_steep_z},
     {RDP_TMEM_TAG_FIRST, "rdp.copy16-0d-tmem-tags-a", accu_copy_tmem_tags_a},
     {RDP_TMEM_TAG_LAST, "rdp.copy16-0d-tmem-tags-b", accu_copy_tmem_tags_b},
+    {RDP_COPY32_EMPTY_ID, "rdp.copy32-triangle-empty", accu_rdp_copy32_empty},
+    {RDP_COPY32_COVERED_ID, "rdp.copy32-triangle-covered", accu_rdp_copy32_covered},
     {RSP_IMEM_HALT_ID, "rsp.imem-halt-queued-drain", accu_imem_halt_drained},
     {RSP_IMEM_HALT_BLOCKED_ID, "rsp.imem-halt-blocked-dpc", accu_imem_halt_blocked},
 #if ACCU64_RDP_FROZEN_QUEUE
