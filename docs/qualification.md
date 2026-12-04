@@ -1,5 +1,63 @@
 # Console qualification
 
+## CPU parser and weighted pointer traversal
+
+ID 1018 was built from the test sources in `142ed31` with the
+pinned SDK and `ACCU64_CPU_TRAVERSAL=1`. The measured ROM
+has SHA-256 `ec1cc1176390e208b413040e5f5f73a745f3f778ad4ab310243f65fb7f066d31`.
+Two NTSC N64 cold boots with Expansion Pak, EverDrive-64 X7 and
+four neutral controllers passed ID 1018 in the startup batch
+and on `RUN 1018`. Independent checks decoded the USB framing
+and verified bank placement, every checksum and endpoint, and
+all signed pair calculations. The six diagnostic optical packets
+match their USB reports. The ranges include the startup and
+targeted generations of all four trial pairs from each boot.
+[Fixture and build option](memory.md#cpu-parser-and-weighted-pointer-traversal)
+
+| Workload and preparation | N64 Count | ares v17 − N64 Count | Mupen v24 − N64 Count |
+| --- | ---: | ---: | ---: |
+| Parser, shifted, warm | 466 | 0 | +64 |
+| Parser, same-index, warm | 3,307 to 3,355 | +119 to +167 | +183 to +231 |
+| Parser, shifted, cold | 788 to 820 | −29 to +4 | +40 to +72 |
+| Parser, same-index, cold | 3,628 to 3,666 | +132 to +171 | +202 to +240 |
+| Walk, shifted, alternating | 28,673 to 28,674 | 0 to +1 | +2,047 to +2,049 |
+| Walk, same-index, alternating | 117,879 to 117,923 | +7,007 to +7,051 | +9,054 to +9,099 |
+| Walk, shifted, grouped | 28,673 to 28,674 | 0 to +1 | +2,047 to +2,049 |
+| Walk, same-index, grouped | 105,970 to 106,121 | +18,809 to +18,960 | +20,856 to +21,008 |
+
+| Signed contrast | N64 Count | ares v17 Count | Mupen v24 Count |
+| --- | ---: | ---: | ---: |
+| Parser same-index − shifted, warm | +2,841 to +2,889 | +3,008 | +3,008 |
+| Parser same-index − shifted, cold | +2,815 to +2,877 | +3,007 | +3,008 |
+| Parser cold − warm, shifted | +322 to +354 | +325 to +326 | +330 |
+| Parser cold − warm, same-index | +285 to +359 | +324 to +325 | +330 |
+| Walk same-index − shifted, alternating | +89,205 to +89,250 | +96,256 | +96,256 to +96,257 |
+| Walk same-index − shifted, grouped | +77,296 to +77,448 | +96,256 | +96,255 to +96,257 |
+| Walk grouped − alternating, shifted | −1 to +1 | 0 | −1 to +1 |
+| Walk grouped − alternating, same-index | −11,946 to −11,794 | 0 | −1 to 0 |
+
+Signed differences against N64 use native minima minus console
+maxima and native maxima minus console minima. The console
+spread and the broader guest bounds apply to the authored
+schedule. Both selected emulators return the expected
+checksums and endpoints with a timing-only bitmap of
+`0000B000`. The failed contrasts are both walk placement
+penalties and the bank-grouping benefit at the same index.
+[Head-load stage comparison](coverage.md#early-head-load-retrace-deadline)
+
+The optional build changes the RDRAM layout used by the older
+#378 and #393 fixtures, which differ in its startup report.
+The separate 612-row standard build from `98316ae` passes all
+three USB generations with the established #139 EverDrive exception.
+All three standard optical packets match those USB results.
+The updated standard screenshots use that capture.
+
+- Diagnostic boot 1 USB wire SHA-256 `b6bdc159de24352f68e01974f06daf2d42033568637467e2bb4b2ba53a8dfec7`.
+- Diagnostic boot 2 USB wire SHA-256 `ffb9b08c811a7d22abc9b7ed8fe97aec64328f854a6a2ccd83a8b0cc198be584`.
+- Mupen v24 same-ROM machine packet SHA-256 `74cf37ed443d1a5f70f47915b04e917f46486d08f5a5a2f6b6b67e79b23f809f`.
+- ares v17 same-ROM machine packet SHA-256 `f64f6c30926cc7521f7ad7572a9a4112fd81857562ca5ba0d0a6172be648a0ef`.
+- Standard ROM SHA-256 `620aae1a2f93f6f88ab61901c4753f91f25130b6bdc898adfcdc3c11945a7d93`. USB wire SHA-256 `fa861d22445159e0d1960080881df4486201da3897f687b315e0e56b8b1b220f`.
+
 ## AI setup for the retrace deadline
 
 The standard #380 ROM built from `759ec98` with the pinned SDK
