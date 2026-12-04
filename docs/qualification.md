@@ -1,5 +1,89 @@
 # Console qualification
 
+## Repeated and shuffled batches
+
+Source `c131981`, based on `a9d15cd`, was checked on the NTSC N64 with
+an Expansion Pak, EverDrive-64 X7 and four neutral controllers using the
+pinned SDK. The ROM SHA-256 is
+`fe8060407649a40e1c0e32281053667aafc36c4f317602dbda5d59822bf2fe48`.
+
+The cold batch, two ordered reruns, and three shuffles finished with 643
+rows each. The USB sequence after startup was `RUN 24`, `RUN 524`,
+`SHUFFLE 1`, `ALL`, `ALL`, `SHUFFLE 3735928559`, and `SHUFFLE 1`.
+All six full batches had 228 exact matches, 143 timings in range, 262
+observations, one expected breakpoint and eight intentional manual skips.
+The established X7 boot-format difference at 139 remained. All six full
+batches agreed by test ID. Individual timing and observation samples varied.
+
+The tracked summary, first results page and ID 24 detail passed visual
+inspection. Their optical packets matched USB generations 1, 1 and 2.
+ID 24 measured 129 Count in its 129–130
+band and the targeted ID 524 run observed all four controllers. The raw
+receipts independently verified 30 refresh cohorts and
+54 IMEM cursor samples. The 54 graphics-yield
+drain brackets spanned 266,042–266,211 Count.
+
+An initial rebase still reproduced missing visible VI fetch after a warm
+run. Stopping active scanout during vertical blank and restoring menu
+scanout through a blank field preserved fetch in later batches. The
+menu now keeps processing USB while it waits for a free framebuffer.
+Warm paired case 753 reached 4,189 cycles and SW dirty case 719 reached
+9,007 cycles in landing controls. The bounds include these measurements.
+The failed controls and optical retry are retained with the qualification.
+
+Final USB text SHA-256
+`759e680a3c37e213c913552dcd063083d6f6e8ca193b8bbae9a125deb4ea963c`.
+Final raw USB SHA-256
+`0b065dfd7e53c72f4ac88bcd1d3a28d49c33ebdea750560af0cd41274365ec84`.
+
+### Pre-rebase controls
+
+This audit used the NTSC N64 with an Expansion Pak, EverDrive-64 X7 and
+four neutral controllers. The unchanged ROM `92ee0eff3dd48e2a20471f66dfafebd5301457bfec8b268427ed23d69a60a21f`
+reported 378 and 379 as timing tests at startup and as unscored observations
+on both `ALL` reruns. An initial `SHUFFLE 1` also reproduced the loss of
+visible-VI throughput at 854, 856 and 1022 and a P1 reset result that differed
+from the detected controller presence.
+
+Suspending menu scanout and switching H_VIDEO during vertical blank gave
+the paced FullSync fixture a consistent contrast. ROM
+`72043c7cf21470eb8e9e1b0ce4bcb129327a11d60a0925b98db4c05aa687d40c`
+kept both paced rows in range through the cold run, two `ALL` commands,
+and shuffles with seeds `1`, `3735928559`, and `1` again. The measured
+contrasts were 175,589–175,775 and 124,995–125,056 in quarter-Count
+units. The P1 reset case at 540 and controller-dependent overlap case
+at 389 still differed in shuffled runs. [Retained FullSync brackets](../tests/fixtures/paced-blanking.json)
+
+The additional INFO preflight resolved both controller cases in the six
+batches of the more heavily conditioned ROM
+`c45b67ca2a8a0dd0a79f7ee63e9a6a0a8516d3aaa52b1e2c97a4f2d99d2bba84`.
+That ROM also tested a longer cache sample set and explicit per-fixture
+VI field setup. Its SW dirty timing reached 9,013 cycles and its paired
+contrast reached 3,619 cycles. Both failures are retained in the audit
+transcript (`d88e1d34ff58d225f0933eb4679a0b3c0d69c31c4a7f698657043711e4c97cec`).
+A holdout with the earlier cache and VI setup and the new INFO preflight
+still lost visible VI fetch in the second shuffled order. The fixture now
+starts from a full field with vertical fetch disabled. The SW dirty bound
+includes the observed 9,013 cycles and the two associated contrast bounds
+cover the new endpoint. The eight-sample dirty cohorts and their matched
+controls score the same instruction sequences.
+
+The final ROM `a4eda9d72f9d3b2c3591d518ef778a7e4dfa256dba0d080a113bd151b43ad13a`
+completed 643 rows in each of six batches with zero changed outcomes.
+The sequence was a cold startup, two `ALL` commands, then `SHUFFLE 1`,
+`SHUFFLE 3735928559` and `SHUFFLE 1`. Each batch had 228 exact matches,
+143 in-range timings, 262 observations, one expected BREAK and eight
+manual-test skips. The known X7 boot-format difference at 139 remained.
+Individual timing and observation values varied. The six SW dirty medians
+were all 9,012 cycles, and the paced FullSync medians independently
+reconstructed from the USB brackets. The console powered off and the
+neutral controller fixture was restored after the audit.
+
+Final USB text SHA-256
+`d270e46a1816704a0a3c7152dfbf533215e414407712181abd9ba6d48d0b68ea`.
+Final raw USB SHA-256
+`2d1712226f620285a81d72ca91fbcd3a9401be52709d3256b80378ffd3ed414c`.
+
 ## IMEM cursor observer controls
 
 Source `31bfee9`, including the graphics-yield controls below, was checked
@@ -21,7 +105,7 @@ also remained. These are failing results, not a clean full-suite qualification.
 The boot summary shows 228 matches, 141 timings in range, two outside,
 262 observations, one expected breakpoint and eight planned manual skips.
 
-The tracked summary, first results page and ID 24 detail come from this ROM.
+This ROM supplied the summary, first results page and ID 24 detail for that qualification.
 Their optical packets matched USB generations 1, 1 and 2 and were visually
 checked, including `Git 31bfee9`. The warm summary capture was undecodable.
 All 70 host tests pass, CI is green, and every commit boundary built and
