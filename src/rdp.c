@@ -511,7 +511,7 @@ const struct accu_test accu_rdp_tests[] = {
     {RSP_GRAPHICS_BREAK_ID, "rsp.break-while-graphics-pending", accu_rsp_graphics_break},
     {RDP_COPY_0D_FIRST, "rdp.copy16-0d-controls", accu_copy_0d_controls},
     {RDP_COPY_0D_FIRST + 1, "rdp.copy16-0d-straight-z", accu_copy_0d_straight_z},
-    {RDP_COPY_0D_FIRST + 2, "rdp.copy16-0d-steep", accu_copy_0d_steep},
+    /* Test ID 1104 is deprecated and has been replaced by 1110. */
     {RDP_COPY_0D_LAST, "rdp.copy16-0d-steep-z", accu_copy_0d_steep_z},
     {RDP_TMEM_TAG_FIRST, "rdp.copy16-0d-tmem-tags-a", accu_copy_tmem_tags_a},
     {RDP_TMEM_TAG_LAST, "rdp.copy16-0d-tmem-tags-b", accu_copy_tmem_tags_b},

@@ -64,7 +64,6 @@ void accu_imem_halt_blocked(struct accu_result *);
 void accu_imem_halt_emit(unsigned id, struct text_chunk *, rdp_text_line);
 void accu_copy_0d_controls(struct accu_result *);
 void accu_copy_0d_straight_z(struct accu_result *);
-void accu_copy_0d_steep(struct accu_result *);
 void accu_copy_0d_steep_z(struct accu_result *);
 void accu_copy_tmem_tags_a(struct accu_result *);
 void accu_copy_tmem_tags_b(struct accu_result *);

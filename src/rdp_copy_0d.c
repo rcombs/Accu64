@@ -27,7 +27,8 @@ struct run {
     struct edge sample[EDGES];
 };
 struct tmem_readback {
-    uint32_t attempted, mismatches, guards, current, status, mi;
+    uint32_t attempted, current, status, mi, guards, mismatches;
+    uint32_t first_index, first_pixel;
 };
 struct seed_run {
     struct run copy;
@@ -41,6 +42,11 @@ static uint32_t depth[2 * GUARD_WORDS + HEIGHT * ROW_WORDS] LATE_BSS(copy_0d_dep
 static uint32_t texels[8] LATE_BSS(copy_0d_texels);
 static uint32_t marks[4] LATE_BSS(copy_0d_marks);
 static struct run copy_0d_runs[ARMS] LATE_BSS(copy_0d_runs);
+
+static bool is_copy_0d_test(unsigned id)
+{
+    return id == RDP_COPY_0D_FIRST || id == RDP_COPY_0D_FIRST + 1 || id == RDP_COPY_0D_LAST;
+}
 
 /* Keep the cold-restart check out of the batch loop's timing-sensitive
  * binary layout. */
@@ -56,7 +62,7 @@ bool accu_rdp_manual_case(unsigned id)
            id == RDP_COPY32_EMPTY_ID || id == RDP_COPY32_COVERED_ID ||
            (id >= RDP_COPY_LATCH_FIRST && id <= RDP_COPY_LATCH_LAST) ||
            (id >= RDP_COPY_STALL_ID && id <= RDP_COPY_RECT_LAST) ||
-           (id >= RDP_COPY_0D_FIRST && id <= RDP_COPY_0D_LAST) || id == RSP_IMEM_HALT_BLOCKED_ID;
+           is_copy_0d_test(id) || id == RSP_IMEM_HALT_BLOCKED_ID;
 }
 
 static uint32_t bus(const void *p)
@@ -347,14 +353,6 @@ bool accu_copy_0d_block(uint32_t *prior_mi, uint32_t *prior_end)
     return r.failed == 0;
 }
 
-/* Only x = 3, 5, and 7 retained their full RGBA16 values through
- * the independent cold boots and layout holdouts. */
-static bool steep_first_row(const uint32_t row[4])
-{
-    return (row[1] & 0xffff) == 0xe10d && (row[2] & 0xffff) == 0xb0fe &&
-           (row[3] & 0xffff) == 0xafff;
-}
-
 static void copy_0d_case(struct accu_result *result, unsigned arm)
 {
     memset(copy_0d_runs, 0, sizeof copy_0d_runs);
@@ -371,9 +369,6 @@ static void copy_0d_case(struct accu_result *result, unsigned arm)
     } else {
         struct run *const run = &copy_0d_runs[arm];
         run_arm(run, arm);
-        if (arm == STEEP && run->sample[EARLY].tick &&
-            (!steep_first_row(run->sample[EARLY].row[0]) || !steep_first_row(run->sample[LATE].row[0])))
-            run->failed |= FIRST_ROW;
         failed = run->failed;
     }
     data_cache_hit_writeback(copy_0d_runs, sizeof copy_0d_runs);
@@ -383,7 +378,6 @@ static void copy_0d_case(struct accu_result *result, unsigned arm)
 #define CASE(name, arm) void name(struct accu_result *r) { copy_0d_case(r, arm); }
 CASE(accu_copy_0d_controls, EMPTY)
 CASE(accu_copy_0d_straight_z, STRAIGHT_Z)
-CASE(accu_copy_0d_steep, STEEP)
 CASE(accu_copy_0d_steep_z, STEEP_Z)
 #undef CASE
 
@@ -452,8 +446,17 @@ static uint32_t seed_tmem(struct tmem_readback *r, unsigned seed, bool readback_
     if (failed)
         return failed; /* DPC may still reference this allocation. */
     volatile const uint16_t *const readback = UncachedAddr(dest);
-    for (unsigned i = 0; i < TAG_PIXELS; ++i)
-        r->mismatches += readback[i] != (readback_rect ? seed_texel(seed, i) : TMEM_READBACK_FILL);
+    for (unsigned i = 0; i < TAG_PIXELS; ++i) {
+        const uint16_t pixel = readback[i];
+        const uint16_t expected = readback_rect ? seed_texel(seed, i) : TMEM_READBACK_FILL;
+        if (pixel != expected) {
+            if (!r->mismatches) {
+                r->first_index = i;
+                r->first_pixel = pixel;
+            }
+            ++r->mismatches;
+        }
+    }
     for (unsigned i = 0; i < TAG_GUARD; ++i) {
         r->guards += readback[(int)i - TAG_GUARD] != TMEM_READBACK_FILL;
         r->guards += readback[TAG_PIXELS + i] != TMEM_READBACK_FILL;
@@ -462,6 +465,18 @@ static uint32_t seed_tmem(struct tmem_readback *r, unsigned seed, bool readback_
     dma_barrier();
     free(source);
     return r->mismatches || r->guards || (*mi_interrupt & MI_DP) ? TAG_READBACK : 0;
+}
+
+static bool tagged_first_row(const uint32_t row[4], unsigned seed)
+{
+    /* Linear source indices in the 32 x 64 tagged tile. */
+    static const uint16_t indices[] = {1730, 1731, 1728, 1621, 1832, 1833, 1834, 1727};
+    for (unsigned x = 0; x < sizeof indices / sizeof *indices; ++x) {
+        const uint16_t pixel = row[x / 2] >> (x % 2 ? 0 : 16);
+        if (pixel != seed_texel(seed, indices[x]))
+            return false;
+    }
+    return true;
 }
 
 static void copy_tmem_seed(struct accu_result *result, unsigned seed)
@@ -479,6 +494,10 @@ static void copy_tmem_seed(struct accu_result *result, unsigned seed)
     uint32_t failed = seed_tmem(&r->readback, seed, true);
     if (!failed) {
         run_arm(&r->copy, STEEP);
+        if (r->copy.sample[EARLY].tick &&
+            (!tagged_first_row(r->copy.sample[EARLY].row[0], seed) ||
+             !tagged_first_row(r->copy.sample[LATE].row[0], seed)))
+            r->copy.failed |= FIRST_ROW;
         failed = r->copy.failed;
     }
     data_cache_hit_writeback(r, sizeof *r);
@@ -522,15 +541,19 @@ void accu_copy_0d_emit(unsigned id, struct text_chunk *chunk, rdp_text_line emit
 {
     const bool tagged = id >= RDP_TMEM_TAG_FIRST && id <= RDP_TMEM_TAG_LAST;
     const bool latched = id >= RDP_COPY_LATCH_FIRST && id <= RDP_COPY_LATCH_LAST;
-    if (tagged ? !seed_runs : latched ? !latch : id < RDP_COPY_0D_FIRST || id > RDP_COPY_0D_LAST)
+    if (tagged ? !seed_runs : latched ? !latch : !is_copy_0d_test(id))
         return;
     const struct latch_run *const trial = latched ? &latch->run[id - RDP_COPY_LATCH_FIRST] : NULL;
     const struct seed_run *const seed = tagged ? &seed_runs[id - RDP_TMEM_TAG_FIRST] : trial ? &trial->seeded : NULL;
     const struct tmem_readback *const readback = seed ? &seed->readback : NULL;
-    if (readback && readback->attempted)
+    if (readback && readback->attempted) {
         emit(chunk, "ACCU64/1 COPYTMEM %u %u %u %u %06x %03x %02x\n",
              id, tagged ? id - RDP_TMEM_TAG_FIRST : 0, readback->mismatches, readback->guards,
              readback->current, readback->status, readback->mi);
+        if (readback->mismatches)
+            emit(chunk, "ACCU64/1 COPYTMEMDIFF %u %u %04x\n",
+                 id, readback->first_index, readback->first_pixel);
+    }
     if (trial && readback->attempted) {
         const unsigned profile = id - RDP_COPY_LATCH_FIRST;
         emit(chunk, "ACCU64/1 COPYLATCH %u %u %u\n", id, profile, profile != LATCH_LOAD_ONLY);
