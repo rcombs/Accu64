@@ -1,5 +1,67 @@
 # Console qualification
 
+## Prior RDP completion at SP release
+
+ROM SHA-256 `c4f8ad4276e5ede9dc2d2f411ace73b8dbad25e2e3f9a36dc4318328eb20006d`,
+source `8e00231`, ran on two NTSC N64 cold boots with Expansion Pak,
+EverDrive-64 X7 and four neutral controllers. Both 676-row cold
+batches had 247 exact matches, 143 timings in range, 263 observations,
+one expected fault, the known EverDrive #139 difference and 21
+planned skips. #389, #1020 and #1032 matched in both cold batches.
+The targeted USB reruns of #1032 and #1020 matched. Boot A's optical
+summary, first results page and timing detail agreed with USB.
+The #24 timing rerun measured 130 Count and #524 detected four
+controllers. [Fixture](rsp.md#prior-rdp-completion-at-sp-release)
+
+Both arms reached the same END before SP release. At that boundary
+the outstanding arm held DPC_STATUS `0E8`, including CMD_BUSY,
+with raw MI.DP clear. It reached `080` at the first raw DP
+observation while the RSP was running. The drained arm held
+`080` with the old DP already acknowledged. SP BREAK and its
+distinct acknowledgement followed release in both arms. The CPU
+verified the fill, RSP checksum `0000E000` and terminal PC `53C`.
+All 24 trials used the same sampled VI half-line and AI_LEN zero.
+
+| N64 observation relative to SP release | Drained, Count | Outstanding, Count |
+| --- | ---: | ---: |
+| Age of the END write | 6,788–6,885 | 874–1,154 |
+| First raw MI.DP | −4,200 to −3,955 | +1,749 to +2,404 |
+| CPU DP ACK | −4,088 to −3,733 | +1,861 to +2,566 |
+| First raw MI.SP | +24,503 to +24,693 | +24,522 to +24,760 |
+| CPU SP ACK | +24,678 to +24,819 | +24,663 to +24,888 |
+
+The signed SP edge contrast, outstanding minus drained, was −129
+to +214 Count. Direct brackets from END to raw DP were
+2,668–2,838 Count in the drained arm and 2,695–3,460 in the
+outstanding arm. Each raw edge is bracketed by the last clear and
+first set samples. The software ACK write has its own bracket.
+The score checks order and state, leaving the Count ranges as
+telemetry for this authored workload.
+
+The current selected ares matched. Its outstanding raw DP
+bracket was +2,409 to +2,551 Count, a signed difference of
++5 to +802 against the N64 range. The current selected Mupen
+retained the fill and SP program checksum. All three outstanding
+launches showed DPC_STATUS `080` and MI.DP already pending.
+Its raw DP bracket was −998 to −53 Count, a signed difference
+of −3,402 to −1,802. The CPU still acknowledged DP after
+release, at +40 to +168 Count. The score was `0x1600`.
+The archived Mupen v26 component set from the motivating game
+receipt produced a byte-identical 984-byte trace on this ROM.
+The archive retains both component sets and the original v26
+component attestations.
+
+| Source | Raw SHA-256 |
+| --- | --- |
+| N64 boot A USB | `13bdb9485e0b1bf068fda6de669ec9d6edbd3cb771338a2f737cb99b9683d027` |
+| N64 boot B USB | `ccebf3acc386d2a46fc082d3b4e54c3a635fa4082c127a2621af69f496c067dc` |
+| Current selected ares trace | `4a4aaff84212124e9da6bd84a5a1cf48bf05e5411239048bb1942402c34ee747` |
+| Current selected Mupen64Plus trace | `413af2734b6bf429bb63aa03de5806b0cc04531c0524863d9652454716b8845f` |
+| Game-receipt Mupen64Plus v26 trace | `413af2734b6bf429bb63aa03de5806b0cc04531c0524863d9652454716b8845f` |
+
+The exact ROM, signed brackets, emulator component pins
+and optical packets are archived by ROM SHA-256.
+
 ## Seeded COPY16 and startup TMEM landing
 
 ROM SHA-256 `6626490534c0e30773daa1ee51166795222911c7a28c85ecae8a5f0bca9b8a33`, source `b208203`,
