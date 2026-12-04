@@ -1,5 +1,67 @@
 # Console qualification
 
+## DMA-idle RSP release phase
+
+ROM SHA-256 `3f4633a348020f8d49606a314d78f1cca924047ce2e03c15cca9b0008cc91d73`, source `8d2f8d4`,
+ran on two NTSC N64 cold boots with Expansion Pak, EverDrive-64 X7
+and four neutral controllers. Both 669-row batches had 244 exact
+matches, 143 timings in range, 262 observations, one expected fault,
+the known EverDrive #139 difference and 18 planned skips. #1025 and
+#1029 matched in both cold batches and in their targeted reruns.
+Boot A supplied the screenshots. The optical and USB packets agreed
+on generations 1, 1 and 2. USB #24 measured 129 Count and #524 detected
+all four controllers.
+
+All 512 #1029 trials verified the same terminal PC `56C`, checksum
+`00002800`, no DMA during the sampled states and a single SP ACK
+clearing both MI.SP and Cause.IP2. On every observer arm the
+pre-release timestamp was the requested 0, 2, 4, 8, 16, 24, 32 or
+48 Count plus 1–2 Count relative to the assembly anchor. The
+release write brackets were 1–2 Count wide. The two branch bodies
+and both traversal orders reproduced the same Cause.IP2 bounds.
+[Fixture](rsp.md#dma-idle-branch-release-phase)
+
+| CPU observer | First poll, Count | Last clear poll, Count | First observed completion, Count |
+| --- | ---: | ---: | ---: |
+| Cached Cause.IP2 | 3–4 | 19,981–19,982 | 19,989–19,990 |
+| SP_STATUS at 19,936 | 19,938–19,952 | 19,938–19,952 | 20,038–20,052 |
+| SP_STATUS at 19,984 | 19,988–20,000 | — | 19,988–20,000 |
+| SP_STATUS at 20,000 | 20,003–20,015 | — | 20,003–20,015 |
+
+The first three columns of timing are relative to the pre-write
+release timestamp. The Cause edge lies inside 19,981–19,990 Count.
+All eight release offsets gave a signed bracket of −9 to +9 Count
+against offset zero. That is the observed bracket resolution. The
+new case allows an absolute 19,960–20,004 Count Cause bracket and
+a ±20 Count phase contrast. #1025 keeps its prior bands.
+
+The near first status sample found HALT in all 128 console
+trials. Selected ares v19 found it in 18 of 32, and its last
+near-arm terminal sample ended at +20,098 Count. Its cached
+Cause brackets spanned 19,965–20,006 Count, with signed differences
+by phase contained in −25 to +25 Count against hardware. The
+guest scored `0x70` while its #1025 row matched in the same batch.
+Selected Mupen64Plus v25 bracketed IP2 at 4,997–5,006 Count in all
+phases and saw HALT on the first early poll. It scored `0x30`.
+Its signed Cause difference from hardware was −14,993 to −14,975
+Count. Both engines passed the work and ACK checks. The raw SP_STATUS
+sampling and cached CPU edge witnesses are retained together.
+
+The earlier isolated #1025 ares experiment ran the same BNE workloads
+under three RSP DMA builds and holds active RSP execution separate
+from the guest's status polls. Its original source-attested receipt
+is retained alongside this independent release-phase test.
+
+| Source | Raw SHA-256 |
+| --- | --- |
+| N64 boot A USB | `95805ce86b86141e4cf38c46fb66b88225d86a5098e2124b80a2cdd4f556f3d6` |
+| N64 boot B USB | `590db090fae71a0237959f81580c0e79780f5e6fe2968d3b525bc5784419ea4d` |
+| Selected ares phase trace | `40a5b8728536e077ed8de0e11749cbb6aa609ab2e3f231dd8fb909662d034833` |
+| Selected Mupen64Plus phase trace | `1cfaff3588556c9772ec682c2779eb2359652abf511ca8d1de5766fe8330151e` |
+
+The exact ROM, packets, signed comparisons and capture verifier
+are archived by ROM SHA-256.
+
 ## Forward and reversed-S multi-row LoadTLUT
 
 ROM SHA-256 `b8004a0f15433d3b66b09e83ea300e9521abf74883ab3f6e4f9350493f22c59b`, source `04c7108`,
