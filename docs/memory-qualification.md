@@ -43,7 +43,7 @@ and zero missing observations.
 
 ## Preceding full and contention qualification
 
-The preceding full ROM uses the [pinned libdragon SDK](../README.md), is based
+The preceding full ROM uses the [pinned libdragon SDK](development.md#build-locally), is based
 on `3ec0294` with the memory/contention additions, and has SHA-256
 `62f71b56e3f8f19496c495d5160ad729b82e082f30d0ee505bee79c8417b0e65`.
 The fast-start build (`ACCU64_FAST=1`) has SHA-256

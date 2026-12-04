@@ -11,6 +11,27 @@ and `FLUSH=0x04`. The range tests also read `START_GCLK=0x08`,
 MI.DP is bit `0x20` in `MI_INTR`. The CPU clears it through
 `MI_MODE` with command `0x800`.
 
+## Manual RDP tests
+
+Both `ALL` and `FAST` report eight manual tests as `SKIPPED` with reason
+`0x00040000`. A stalled RDP can stay blocked after Accu64 returns to its
+menu, affecting later graphics tests and subsequent batches.
+
+- **306** deliberately stalls the original N64's RDP with a covered COPY16
+  triangle. [Triangle stall](#covered-copy-triangle-and-fullsync-stall)
+- **307–308** are COPY32 rectangle controls that complete on the original N64
+  and can leave the RDP blocked on emulators. [Rectangle controls](#standalone-copy32-rectangle-and-fresh-start)
+- **1102–1105** are a set of COPY16 opcode `0D` tests. Run the completing
+  controls in 1102 before the three stalling cases in 1103–1105.
+  [Opcode tests](#copy16-opcode-0d-and-edge-step)
+- **1107** recreates the 1104 stall to test queued RSP IMEM DMA across HALT
+  while the RDP is blocked. [RSP DMA test](rsp.md#queued-wrapping-imem-dma-across-halt)
+
+Select a row with A or send `RUN <id>` over USB. On the original N64, run
+each stalling case last on a fresh boot and power-cycle before running
+more graphics tests. Clearing `FREEZE` failed to recover the 1104 stall.
+[FREEZE trial](qualification.md#frozen-and-blocked-copy16-ranges)
+
 ## START, END and FullSync
 
 IDs 300–304 compare an empty range, a direct FullSync, an empty range

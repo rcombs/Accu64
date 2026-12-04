@@ -3062,7 +3062,7 @@ The v23 RAM export has SHA-256 `5d9ae04955cac637c7afb714ab1c96ce05cdc8e6b91c296a
 ## Repeated dependent D-cache conflicts
 
 Tests 1010–1017 were integrated on top of `7cd2d39` with the
-[pinned libdragon SDK](../README.md). The source archive build used
+[pinned libdragon SDK](development.md#build-locally). The source archive build used
 the CRC1 build identifier. ROM SHA-256 `fe96c7aba4f7373962395951a0b48aadb3a84cf245b220ddd8562f5938376140`.
 
 An NTSC N64 with an Expansion Pak and an EverDrive-64 X7 cold-booted
@@ -3127,7 +3127,7 @@ Calibration ROM SHA-256 `42e215a4e30351e9fe534405906a2168d322485cc42c2226366b2de
 ## VI scanout and paced RDP FullSync
 
 Tests 378–379 were integrated on top of `900affc` using the
-[pinned libdragon SDK](../README.md). ROM SHA-256
+[pinned libdragon SDK](development.md#build-locally). ROM SHA-256
 `34ff1928b32abb0d33d13a8c50cf14c4004f8f5f54cc57227286d147a7625d7c`.
 
 An NTSC N64 with an Expansion Pak and EverDrive-64 X7 cold-booted
@@ -3222,7 +3222,7 @@ EverDrive's CRC warning still needs confirmation on that device.
 ## Uncached loads at fixed VI lines
 
 Tests 854–857 were integrated on top of `fa991ed` using the
-[pinned libdragon SDK](../README.md). Qualification ROM SHA-256
+[pinned libdragon SDK](development.md#build-locally). Qualification ROM SHA-256
 `4fdf7e7544ee3b4b41aceabd8e26b09f1418ea242fbdc36828288a3c5099d725`.
 
 An NTSC N64 with an Expansion Pak and EverDrive-64 X7 cold-booted
@@ -3277,7 +3277,7 @@ Mupen v23 Accu64 RAM export SHA-256
 ## D-cache index writeback and invalidate
 
 Tests 32–35 were integrated on top of `13d5e94` using the
-[pinned libdragon SDK](../README.md).
+[pinned libdragon SDK](development.md#build-locally).
 ROM SHA-256 `3d2868063cc7c7c97508580bd710e65f79c88aff7d89ee62527a2d32a1a4703d`.
 
 ### N64
@@ -3361,7 +3361,7 @@ boot matched its USB reports.
 ### Data Matrix photo mode
 
 Photo mode was integrated on top of `b2da612` using the
-[pinned libdragon SDK](../README.md), with full startup batches and no
+[pinned libdragon SDK](development.md#build-locally), with full startup batches and no
 excluded test IDs. ROM SHA-256
 `92309c083472bb32adbe17f2a3cc1686b607e245f34b64fc4940174a2d1ba6e7`.
 
@@ -3416,7 +3416,7 @@ of physical displays and emulator comparisons were not qualified here.
 ### CPU timing during RSP execution and DMA
 
 Tests 298 and 299 were integrated on top of `ec17341` using the
-[pinned libdragon SDK](../README.md).
+[pinned libdragon SDK](development.md#build-locally).
 ROM SHA-256 `def936ae985aa593fda4797818081ec1fdf0c2d3da7e6e16d73b0c59732e3f18`.
 
 #### N64
@@ -3484,7 +3484,7 @@ packets matched the corresponding USB reports.
 #### SI destination visibility
 
 Tests 545 and 546 were integrated on top of `5eec26e` using the
-[pinned libdragon SDK](../README.md).
+[pinned libdragon SDK](development.md#build-locally).
 ROM SHA-256 `f21b3d7385a61df0edb3b62f0a5e627f04fdab87a71db62355101a4e216c08a7`.
 
 ##### N64
@@ -3561,7 +3561,7 @@ reports. The no-controller capture produced blank video frames.
 ##### DP FullSync and SP interrupt delivery
 
 The three controls were integrated on top of `c3c4ace` using the
-[pinned libdragon SDK](../README.md).
+[pinned libdragon SDK](development.md#build-locally).
 ROM SHA-256 `67cd829d3437600109536a37a8ce39011e02694f3aed51853f06482d67337ea9`.
 
 ###### N64
@@ -3618,7 +3618,7 @@ boots. All raw bracket and callback fields and the three corrected
 
 The 546-row suite integrates the memory/combined-contention probes and fast
 mode on top of `0fba356`, including the newer CPU, RSP and controller timing
-checks. It uses the [pinned libdragon SDK](../README.md). The full ROM has
+checks. It uses the [pinned libdragon SDK](development.md#build-locally). The full ROM has
 SHA-256 `902b1b8daff58f32a46193c0abd6fbef5a98c298f136e2f8375ba16833dc9933`;
 the fast-start ROM (`ACCU64_FAST=1`) has SHA-256
 `0a7246a01a71af49040c20062a8fbf6010dc0bdc14dc2bafd821268c38772126`.
@@ -3692,7 +3692,7 @@ tests and the extracted-reference validation pass.
 ###### Earlier SP interrupt and DMA qualification
 
 The SP interrupt and DMA controls were integrated on top of
-`7b65c3d` and built with the [pinned libdragon SDK](../README.md).
+`7b65c3d` and built with the [pinned libdragon SDK](development.md#build-locally).
 ROM SHA-256 `5c8f62e173b961a869f10ce7d4e14cf1d52e8ec4b3b5625eb766f6b4e3677ee9`.
 
 ###### N64
@@ -3749,7 +3749,7 @@ corresponding USB reports.
 ###### Earlier qualification
 
 Controller timing checks were integrated on top of `30b1481` and built
-with the [pinned libdragon SDK](../README.md).
+with the [pinned libdragon SDK](development.md#build-locally).
 ROM SHA-256 `539706d2ea79629b342b770bcd0e03763fe915a40054be7047aa3d49328eab77`.
 
 ###### N64
@@ -3786,7 +3786,7 @@ corresponding USB batches.
 ###### Earlier D-cache qualification
 
 The D-cache tag and eviction controls were integrated on top of
-`f6d687b` and built with the [pinned libdragon SDK](../README.md).
+`f6d687b` and built with the [pinned libdragon SDK](development.md#build-locally).
 ROM SHA-256 `668addfc1eb7fd77c457a0feb28a8b653cdcf8cda510c3e5450052d4f035a273`.
 
 ###### N64
@@ -3825,7 +3825,7 @@ against the corresponding USB reports.
 ###### Earlier qualification
 
 The D-cache Hit Writeback tag control was integrated on top of
-`581acfe` and built with the [pinned libdragon SDK](../README.md).
+`581acfe` and built with the [pinned libdragon SDK](development.md#build-locally).
 ROM SHA-256 `f8fed4fa1e23ef15d66f6a04d6575514c3ffa7317c386c2cd162911ab5435b22`.
 
 ###### N64
@@ -3863,7 +3863,7 @@ against the corresponding USB reports.
 ###### Earlier qualification
 
 The RSP-issued IMEM DMA alignment tests were integrated on top of
-`9143aa8` and built with the [pinned libdragon SDK](../README.md).
+`9143aa8` and built with the [pinned libdragon SDK](development.md#build-locally).
 ROM SHA-256 `174758dff5a5ec8da07126f957f7075776b607fc8cabff6f474f161a1edbfea0`.
 
 ###### N64
@@ -3897,7 +3897,7 @@ against the corresponding USB reports.
 ###### Earlier qualification
 
 The bracketed CPU cache and RSP DMA tests were integrated on top of
-`c84113b` and built with the [pinned libdragon SDK](../README.md).
+`c84113b` and built with the [pinned libdragon SDK](development.md#build-locally).
 ROM SHA-256 `7f7f53b0eefcfc8398dc42a35da5b76ce19e7d99f1334d7856c16bc957ed8b76`.
 
 ###### N64
@@ -3947,7 +3947,7 @@ screenshots were checked against the corresponding USB reports.
 ###### Earlier qualification
 
 The corrected active-IMEM tests were integrated on top of `a99a08b` and
-built with the [pinned libdragon SDK](../README.md). ROM SHA-256
+built with the [pinned libdragon SDK](development.md#build-locally). ROM SHA-256
 `0168a3fd5c192122ae975da14c4404ff06acdb55f3a0682701802235f39d1e80`.
 
 ###### N64
@@ -4001,7 +4001,7 @@ screenshots were checked against the corresponding USB reports.
 ###### Earlier CPU/RSP and timing qualification
 
 The CPU-to-RSP cache publication tests were integrated on top of `e33dff4`
-and built with the [pinned libdragon SDK](../README.md). ROM SHA-256
+and built with the [pinned libdragon SDK](development.md#build-locally). ROM SHA-256
 `e000f914d2f5cf918a1c0d7c8df73ec19db1cbb40bb429dabc61c546f34687c4`.
 
 ###### N64
@@ -4048,7 +4048,7 @@ batch 2 timing detail.
 ###### Earlier LW, SP DMA, and COP1 qualification
 
 The timing tests were integrated on top of `5a07edf` and built with the
-[pinned libdragon SDK](../README.md). The tested ROM SHA-256 was
+[pinned libdragon SDK](development.md#build-locally). The tested ROM SHA-256 was
 `533eb2e92952e599eb94b1914e3e965dca81a40108b92b973556001fd62159cf`.
 
 ###### N64
@@ -4128,7 +4128,7 @@ summary, first results page and batch 2 timing detail.
 
 ###### Earlier long SP DMA and COP1 qualification
 
-The long SP DMA ROM was built with the [pinned libdragon SDK](../README.md)
+The long SP DMA ROM was built with the [pinned libdragon SDK](development.md#build-locally)
 from the Accu64 timing changes based on `3ec0294`. A clean rebuild
 reproduced the compressed ROM byte for byte. ROM SHA-256
 `49c3824f213611aadf81ef9007732caf58353d5fa3289b19601cd51f66e60cd6`.

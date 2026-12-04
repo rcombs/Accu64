@@ -1,8 +1,37 @@
-# Result transports
+# Read, export, and decode results
 
-All three transports represent the same batch and stable test IDs. A full
-run shows a four-second summary, then switches between three-second result pages
-on retrace. A camera can sample several times per page and validate the CRC.
+## Read the screen
+
+A full run shows a four-second summary, followed by rotating three-second
+result pages. Startup observations retain the original boot snapshot on reruns.
+
+- **Exact** compares the observed word with an expected word.
+- **Timing** compares a measurement with the inclusive range from original
+  hardware. The detail view shows the signed offset from the midpoint,
+  rounded toward the lower endpoint, and the signed distance outside the
+  range. That distance is zero within range.
+- **Observed** records a value without comparing it with a reference. The
+  summary counts recorded and missing observations separately.
+
+![Timing detail on an original N64](screenshots/console-timing.png)
+
+## Export and decode
+
+The screen, cartridge USB text, and RDRAM export use the same batch
+generation and stable test IDs. Install the optical decoder dependencies
+to decode screenshots or photographs.
+
+```sh
+python3 -m pip install -r tools/requirements-decode.txt
+python3 tools/decode.py screenshot.png
+python3 tools/decode.py photograph.jpg --datamatrix
+python3 tools/decode.py report.bin --ram-block
+```
+
+Capture one image per result page from the same generation. For a
+cropped or scaled screenshot, use `--x`, `--y`, `--dx`, and `--dy` to
+describe the grid. For video, use the [video decoder](#video-decoding).
+For a debugger dump, see the [RDRAM export layout](#rdram-export).
 
 ## Binary pages and screen grid
 
@@ -45,8 +74,9 @@ A skipped row with reason `0x00010000` was excluded from the full batch by
 Reason `0x00020000` marks a long-buffer audio observation (412–415) or
 extended combined-contention row (824–835) omitted by fast mode.
 `FAST` selects fast batches; `ALL` selects full batches.
-Start repeats the selected mode. An explicit single-row run overrides either
-kind of batch exclusion.
+Start repeats the selected mode. Reason `0x00040000` marks a
+[manual RDP test](rdp.md#manual-rdp-tests). Any of these rows can be
+run individually.
 
 The optical region starts at (10, 178) in the 320×240 framebuffer. It consists
 of 100×16 cells of 3×3 pixels. Read left to right from the top row, most
@@ -66,8 +96,11 @@ RDRAM keeps the same page layout.
 ## Photograph mode
 
 C-right toggles between the ordinary view and a header plus a Data Matrix
-ECC200 symbol. Toggling pauses page rotation; left/right select result pages
-and B resumes rotation. The summary has its own symbol while it is displayed.
+ECC200 symbol and pauses page rotation. The summary has its own symbol.
+Keep the whole code and its white border in frame, with the display in
+focus and free of glare.
+
+![Photo-mode results on an original N64](screenshots/console-photo-results.png)
 
 The symbol is a standard square 48×48 Data Matrix with four 22×22 data
 regions, 174 data codewords and 68 Reed-Solomon correction codewords. Base256
@@ -94,15 +127,6 @@ The [console qualification](qualification.md#data-matrix-photo-mode) also
 checks real N64 capture frames against the USB transcript. Camera photographs
 of physical displays have not yet been qualified.
 
-## Normalize console screenshots
-
-With FFmpeg installed, run `python3 tools/correct_screenshots.py RUN_DIRECTORY`
-to normalize `console-screen-00.png` through `console-screen-02.png` to
-640×480 images in `RUN_DIRECTORY/corrected/`. The script locates a checksummed
-grid, derives horizontal and vertical scaling from its border, and verifies
-that correction preserves the packet. JSON metadata is written to stdout.
-Use `--output-dir DIRECTORY` to select another destination.
-
 ## Video decoding
 
 `tools/decode_video.py` requires `ffmpeg` and `ffprobe` on PATH; no Python
@@ -116,15 +140,14 @@ python3 tools/decode_video.py capture.mp4 --fps 5 -o results.json
 ```
 
 Automatic detection uses the grid's white rectangular border in the lower half
-of the video. Keep that border visible. For unusual layouts, supply the first
-data cell's top-left edge and horizontal/vertical cell pitches in video pixels:
+of the video. Keep that border visible. For unusual layouts, pass the first
+data cell's top-left edge and horizontal and vertical cell pitches in video
+pixels. An unscaled 320×240 framebuffer uses the following geometry.
 
 ```sh
-python3 tools/decode_video.py capture.mp4 --grid 318.7 777.85 13.0263 11.7692 -o results.json
+python3 tools/decode_video.py capture.mp4 --grid 10 178 3 3 -o results.json
 ```
 
-The example geometry is for a particular 1920×1080 capture, not a PAL preset.
-For an unscaled 320×240 framebuffer, use `--grid 10 178 3 3`.
 Stored video orientation is used without applying rotation metadata.
 
 JSON goes to stdout unless `--output`/`-o` is given; brief progress totals go
@@ -142,7 +165,27 @@ missing/conflicting pages or no decoded pages, and 2 for command/input errors.
 Out-of-range timings or failed hardware checks appear in the report without
 making decoding fail. All accepted pages must pass their embedded checksum.
 
+## RDRAM export
+
+A debugger can read the binary pages directly from uncached RDRAM.
+Resolve `accu_export` using the matching ELF. Its four big-endian words are
+readiness magic `0x41433634`, version 1, generation and page count. Check the
+generation and ready word before and after reading if the guest continues
+running. The pages start 16 bytes into the object and use a 200-byte stride.
+
 ## Text
+
+Libdragon sends the report through supported cartridge USB transports and
+detected ISViewer-compatible debug outputs. For bidirectional cartridge USB, send
+these UNFLoader text commands.
+
+| Command | Action |
+| --- | --- |
+| `LIST` | List test IDs and names. |
+| `REPORT` | Send the current report again. |
+| `ALL` / `FAST` | Rerun the batch in full or [fast mode](contention.md#full-and-fast-modes). |
+| `SHOW <id>` | Open the detail view for a test. |
+| `RUN <id>` | Rerun a test and publish the updated report. |
 
 A batch begins with `ACCU64/1 BEGIN <generation> <count>` and ends with
 `ACCU64/1 END <generation>`. Each record uses the prefix `ACCU64/1`, followed
@@ -848,12 +891,6 @@ AI_LEN, MI_INTR, PI_STATUS, SI_STATUS and VI_CONTROL in that order.
 Cartridge USB sends these lines in bursts of up to 2,048 bytes. A capture
 client can consume the complete batch as soon as it receives the matching
 `END` line, independent of the display cycle.
-
-An emulator can read the same binary pages directly from uncached RDRAM.
-Resolve `accu_export` using the matching ELF. Its four big-endian words are
-readiness magic `0x41433634`, version 1, generation and page count. Check the
-generation and ready word before and after reading if the guest continues
-running. The pages start 16 bytes into the object and use a 200-byte stride.
 
 ID 1100 uses the common key ID, pass, bytes, repetitions, tail,
 and operation for `RDPLOAD`, `RDPLOADSTATE`, and
