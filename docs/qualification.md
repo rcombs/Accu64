@@ -1,5 +1,59 @@
 # Console qualification
 
+## Mapped triangle fetch during FREEZE
+
+ROM SHA-256 `6ae3d49ab04bb946f0864e8fe446bace34e5b564932525d7b6d5c4e653f61088`,
+source `a808937`, ran on two NTSC N64 cold boots with Expansion Pak,
+EverDrive-64 X7 and four neutral controllers. Both 679-row cold
+batches had 248 exact matches, 143 timings in range, 263 observations,
+one expected fault, the known EverDrive #139 difference and 23 planned
+skips. The targeted #1127 reruns matched all 16 trials on each boot.
+Boot A supplied all three optical packets, which matched USB. The #24
+round trip measured 129 Count and #524 detected four controllers.
+[Fixture](rdp.md#mapped-triangle-fetch-during-freeze)
+
+The five frozen arms at 42–50 NOP slots advanced CURRENT inside the
+triangle on each boot. At 46 slots the RSP sampled `3F1808 → 3F1828`
+and STATUS `1E2`. The CPU saw the original END at `3F1878/E2`, then
+the successor END and CURRENT at `3F3038/E2` while frozen. Both targets
+stayed grey and raw MI.DP stayed clear. Thaw produced the original
+marker, followed by raw MI.DP at STATUS `C0` while the successor was
+still grey. The CPU acknowledged DP and repeated only END. A fresh DP
+arrived with the successor marker and the settled state was
+`3F3038/80`. Both surface guards held. The original standalone
+END-only ROM `50e0dfd0…` recorded the same order. The isolated
+46-slot packets and the earlier duplicate-START control retain the
+intermediate CMD_BUSY witness.
+
+| Freeze-arm interval in CP0 Count | N64, two boots | Selected ares v20 | Selected Mupen64Plus v27 |
+| --- | ---: | ---: | ---: |
+| Thaw to first observed post-thaw DP | +207 to +284 | +250 to +322 | −75 to +110 |
+| END-only write to fresh DP | 0 to +204 | −253 to +209 | Unobserved |
+| First observed post-thaw DP to fresh DP | +342 to +612 | +169 to +623 | Unobserved |
+
+These are conservative bounds from CPU reads around the writes and
+polls. A negative lower bound can result from an overlapping bracket.
+At the matched 46-slot setting, ares differs from the N64 by +25 to +99
+Count for thaw to first DP. It preserves the draw and IRQ order, yet
+holds both range latches and does not fetch through the successor END
+during FREEZE. It scores `0x82`. Mupen draws and raises raw DP during
+FREEZE, then shows both markers with the first observed DP after thaw.
+The post-thaw bracket is −315 to −98 Count from the first N64 post-thaw
+bracket at 46 slots. Its event already includes the successor and it
+scores `0xBE`. Both engines finished all 16 arms and preserved the
+final cursors and guards.
+
+| Source | Raw SHA-256 |
+| --- | --- |
+| N64 boot A USB | `6826f77a39d0502675bdbd58b772630b5c11aa5b247ae91a22fe43d1f7cb0b69` |
+| N64 boot B USB | `dda34c49be398fa5c1c1efcb0760ee436e4fb9f35702ac46bbd6d8feb29979e0` |
+| Selected ares v20 trace | `de722bc894b159f1c2bf5bc77ea9d1d04def7bb48fad817cfb20cc438b58947c` |
+| Selected Mupen64Plus v27 trace | `8278c24f508ce96b2a32e60a01835d91063065c9a1fc3159d8727476369529b2` |
+
+The ROM, USB and optical captures, standalone reference packets, exact
+emulator component hashes, raw trials and signed per-slot comparisons
+are archived by ROM SHA-256.
+
 ## SI, prior DP and the second VI notification
 
 ROM SHA-256 `b60ca1cb8ecca733224c02ed2e328e188c3fce7effa5d3be103499f71cce655e`,
