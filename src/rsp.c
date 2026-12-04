@@ -8,6 +8,7 @@
 #include "rsp_irq.h"
 #include "rsp_progress.h"
 #include "rdp_test.h"
+#include "rdp_vi.h"
 
 #include <inttypes.h>
 #include <libdragon.h>
@@ -1774,7 +1775,7 @@ static void restore_beam_vi(void)
 
 static void restore_beam(void)
 {
-    *vi_control = 0;
+    accu_vi_stop_scanout();
     restore_rsp();
     restore_beam_vi();
 }
@@ -2175,8 +2176,10 @@ static void cpu_rsp_beam(struct accu_result *result, unsigned id)
         if (i != 4)
             vi_control[i] = mode[i];
     vi_control[1] = (uintptr_t)beam_scanout & 0x007fffffu;
-    *vi_control = mode[0];
-    sync_access();
+    if (!accu_vi_start_scanout(mode[0], mode[9], mode[10])) {
+        accu_exact(result, 2, 0);
+        return;
+    }
 
     uint32_t failed = 0, values[CPU_RSP_BEAM_REPEATS];
     for (unsigned n = 0; n < CPU_RSP_BEAM_REPEATS; ++n) {

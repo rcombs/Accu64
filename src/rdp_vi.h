@@ -1,6 +1,7 @@
 #ifndef ACCU64_RDP_VI_H
 #define ACCU64_RDP_VI_H
 
+#include <stdbool.h>
 #include <stdint.h>
 
 enum { RDP_VI_FIRST = 378, RDP_VI_SECOND, RDP_VI_RETRACE, RDP_VI_YIELD, RDP_VI_PREEMPT, RDP_VI_PRODUCER, RDP_VI_CENSUS, RDP_FILL_COST = 386 };
@@ -10,10 +11,9 @@ struct rdp_vi_bounds { int32_t lower, upper; };
 
 static inline struct rdp_vi_bounds accu_rdp_vi_bounds(unsigned phase)
 {
-    /* Four times Count: include original-console cold runs with different
-     * physical framebuffer/bank placements, not just one link layout. */
+    /* Four times Count, with H_VIDEO switched during vertical blank. */
     static const struct rdp_vi_bounds bounds[] = {
-        {-51200, -41200}, {-37400, -29400},
+        {172000, 180000}, {121000, 129000},
     };
     return bounds[phase];
 }
@@ -39,7 +39,10 @@ struct rdp_vi_trace {
 
 struct text_chunk;
 typedef void (*rdp_vi_text_line)(struct text_chunk *, const char *, ...);
-void accu_rdp_vi_display_started(void);
+/* Start with a full field outside the vertical fetch window, then set
+ * H_VIDEO and V_VIDEO in vertical blank. The caller owns the VI mode. */
+bool accu_vi_start_scanout(uint32_t control, uint32_t horizontal, uint32_t vertical);
+void accu_vi_stop_scanout(void);
 void accu_rdp_vi_emit(unsigned id, struct text_chunk *, rdp_vi_text_line);
 extern const struct accu_test accu_rdp_vi_tests[];
 

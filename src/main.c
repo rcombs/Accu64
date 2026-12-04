@@ -136,16 +136,12 @@ static void run_range(unsigned first, unsigned last, bool batch, const uint16_t 
     volatile uint32_t *const vi = (void *)0xa4400000;
     volatile uint32_t *const mi_mask = (void *)0xa430000c;
     uint32_t saved_control = vi[0];
+    uint32_t saved_h_video = vi[9], saved_v_video = vi[10];
     bool saved_vi_mask = (*mi_mask & 8u) != 0;
     /* Give each test the same idle scanout state at startup and from the
      * menu. Fixtures that need VI configure their own clocks and scanout. */
     *mi_mask = 0x40; /* Mask the SDK display callback during test execution. */
-    if (saved_control & 3u) {
-        uint32_t start = TICKS_READ();
-        while ((vi[4] & 0x3fe) != 2 && TICKS_READ() - start < TICKS_FROM_MS(40)) {}
-    }
-    vi[0] = 0;
-    dma_barrier();
+    accu_vi_stop_scanout();
     accu_dma_pair_reset();
     accu_memory_batch(batch);
     accu_contention_batch(batch);
@@ -194,8 +190,12 @@ static void run_range(unsigned first, unsigned last, bool batch, const uint16_t 
     accu_memory_batch(false);
     accu_contention_batch(false);
     accu_refresh_contention_batch(false);
-    vi[0] = saved_control;
-    dma_barrier();
+    if (!(saved_control & 3u) || !accu_vi_start_scanout(saved_control, saved_h_video, saved_v_video)) {
+        vi[9] = saved_h_video;
+        vi[10] = saved_v_video;
+        vi[0] = saved_control;
+        dma_barrier();
+    }
     *mi_mask = saved_vi_mask ? 0x80 : 0x40;
     if (si_prepared && pads_running)
         joypad_init();
@@ -883,7 +883,6 @@ int main(void)
     if (usb_available || isviewer_available)
         publish();
     display_init(RESOLUTION_320x240, DEPTH_16_BPP, 2, GAMMA_NONE, FILTERS_RESAMPLE);
-    accu_rdp_vi_display_started();
     joypad_init();
     pads_running = true;
     last_page_change = TICKS_READ();

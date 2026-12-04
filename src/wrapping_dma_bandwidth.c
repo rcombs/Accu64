@@ -2,6 +2,7 @@
 #include "device_overlap.h"
 #include "dmem_bandwidth.h"
 #include "rdp_test.h"
+#include "rdp_vi.h"
 
 #include <inttypes.h>
 #include <libdragon.h>
@@ -40,7 +41,7 @@ extern uint32_t accu_cpu_rsp_parked(void);
 static void restore(void)
 {
     if (vi_owned)
-        bw_vi[0] = 0;
+        accu_vi_stop_scanout();
     if (sp_owned)
         accu_overlap_sp_restore();
     if (dp_owned) {
@@ -57,7 +58,7 @@ static void restore(void)
     }
 }
 
-static void setup_vi(const struct dmem_bw_video *v, bool visible)
+static bool setup_vi(const struct dmem_bw_video *v, bool visible)
 {
     uint32_t mode[14] = {
         0x13016, v->scanout, 320, 1023, 0, 0x03e52239, 0x20d, 0xc15, 0x0c150c15,
@@ -70,8 +71,11 @@ static void setup_vi(const struct dmem_bw_video *v, bool visible)
     for (unsigned i = 1; i < 14; ++i)
         if (i != 4)
             bw_vi[i] = mode[i];
+    if (visible)
+        return accu_vi_start_scanout(mode[0], mode[9], mode[10]);
     bw_vi[0] = mode[0];
     dma_barrier();
+    return true;
 }
 
 static bool wait_line(unsigned line)
@@ -247,8 +251,8 @@ static void bandwidth_case(struct accu_result *result, unsigned context)
     for (unsigned i = 0; i < sizeof read_words / sizeof *read_words; ++i)
         read_words[i] = read_value;
     data_cache_hit_writeback_invalidate(read_words, sizeof read_words);
-    setup_vi(&v, context == VI_ONLY);
-    if (!wait_line(2) || !wait_line(0) || !wait_line(2) || !wait_line(0)) {
+    if (!setup_vi(&v, context == VI_ONLY) || !wait_line(2) || !wait_line(0) ||
+        !wait_line(2) || !wait_line(0)) {
         accu_exact(result, 1, 0);
         return;
     }

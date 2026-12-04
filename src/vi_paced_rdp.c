@@ -12,6 +12,7 @@ enum {
     PACED_COMMAND_WORDS = 8 + PACED_FILL_COUNT * 6 + 2,
     PACED_VI_H = 0x006c02ec, PACED_VI_CONTROL = 0x13016,
     PACED_STEP = 2048, PACED_PIXEL = 0xbde7bde7,
+    PACED_OFFER_LATE = 1u << 6,
 };
 enum {
     ACTIVE_PRIOR = 0, DRAINED_PRIOR, CPU_ONLY,
@@ -102,14 +103,6 @@ static bool paced_inflight;
 /* Keep the capture log after the timed bus buffers. */
 static struct rdp_vi_trace paced_traces[2]
     __attribute__((section(".gnu.linkonce.b.accu64_paced_traces")));
-static bool display_started;
-
-void accu_rdp_vi_display_started(void)
-{
-    display_started = true;
-}
-
-
 static const struct rdp_vi_trace *paced_trace(unsigned id)
 {
     if (id < RDP_VI_FIRST || id > RDP_VI_SECOND)
@@ -120,7 +113,7 @@ static const struct rdp_vi_trace *paced_trace(unsigned id)
 
 static void restore_paced(void)
 {
-    paced_vi[0] = 0;
+    accu_vi_stop_scanout();
     if (paced_inflight && !accu_rdp_wait_dp()) {
         dpc[DPC_STATUS] = 0x20; /* Flush an incomplete test-owned list. */
         dma_barrier();
@@ -222,6 +215,11 @@ static void paced_trial(const struct rdp_vi_trace *trace, struct rdp_vi_sample *
     volatile uint32_t *const pixels = UncachedAddr(paced_pixels);
     const unsigned corner = sizeof paced_pixels / sizeof *paced_pixels - 1;
     pixels[0] = pixels[corner] = 0;
+    /* Changing H_VIDEO during active scanout can wedge VI fetching. */
+    if (!paced_wait_line(522)) {
+        s->failed = 1;
+        return;
+    }
     paced_vi[9] = active ? PACED_VI_H : 0;
     dma_barrier();
     /* Let H_START govern a full field before measuring either arm. */
@@ -284,7 +282,7 @@ static void paced_trial(const struct rdp_vi_trace *trace, struct rdp_vi_sample *
         s->failed |= 1u << 5;
     for (unsigned i = 0; i < RDP_VI_OFFERS; ++i)
         if (s->offers[i].lo < PACED_STEP * i || s->offers[i].hi > PACED_STEP * i + 128)
-            s->failed |= 1u << 6;
+            s->failed |= PACED_OFFER_LATE;
 }
 
 static int32_t paced_latency2(const struct rdp_vi_sample *s)
@@ -297,7 +295,7 @@ static void paced_case(struct accu_result *result, unsigned phase)
 {
     static const uint32_t mode[14] = {
         PACED_VI_CONTROL, 0, PACED_WIDTH, 1023, 0, 0x03e52239, 0x20d, 0xc15,
-        0x0c150c15, PACED_VI_H, 0x002501ff, 0x000e0204, 0x200, 0x400,
+        0x0c150c15, 0, 0x002501ff, 0x000e0204, 0x200, 0x400,
     };
     struct rdp_vi_trace *trace = &paced_traces[phase];
     *trace = (struct rdp_vi_trace){
@@ -315,8 +313,12 @@ static void paced_case(struct accu_result *result, unsigned phase)
         paced_saved_vi[i] = paced_vi[i];
     __asm__ volatile("mfc0 %0,$12" : "=r"(paced_saved_sr));
     paced_inflight = false;
-    accu_on_cleanup(restore_paced);
     __asm__ volatile("mtc0 %0,$12; nop; nop; nop" :: "r"(paced_saved_sr & ~1u) : "memory");
+    if ((paced_saved_vi[0] & 3) && !paced_wait_line(2)) {
+        accu_exact(result, 1, 0);
+        return;
+    }
+    accu_on_cleanup(restore_paced);
     paced_vi[0] = 0;
     setup_paced_list();
     for (unsigned i = 0; i < sizeof paced_scanout / sizeof *paced_scanout; ++i)
@@ -326,15 +328,19 @@ static void paced_case(struct accu_result *result, unsigned phase)
         if (i != 4)
             paced_vi[i] = mode[i];
     paced_vi[1] = (uintptr_t)paced_scanout & 0x1fffffffu;
-    paced_vi[0] = mode[0];
-    dma_barrier();
+    if (!accu_vi_start_scanout(mode[0], mode[9], mode[10])) {
+        accu_exact(result, 1, 0);
+        return;
+    }
 
     /* The first blank draw after entering the VI mode can be faster.
      * Exercise both modes before collecting paired measurements. */
     for (unsigned arm = 0; arm < 2; ++arm) {
         struct rdp_vi_sample warm = {0};
         paced_trial(trace, &warm, arm);
-        if (warm.failed) {
+        /* The warmup establishes device state and primes the first offer's
+         * CPU path. Only measured offers need the pacing witness. */
+        if (warm.failed & ~PACED_OFFER_LATE) {
             trace->trials[0][arm] = warm;
             trace->count = 1;
             accu_exact(result, warm.failed << (arm * 8), 0);
@@ -364,12 +370,7 @@ static void paced_case(struct accu_result *result, unsigned phase)
         /* TAS-Mini steady-state references in Count. */
         struct rdp_vi_bounds bounds = accu_rdp_vi_bounds(phase);
         int32_t contrast = accu_twice_median(values, RDP_VI_REPEATS) - BIAS * 2;
-        /* The reference was established before the application starts display
-         * services. Keep later measurements for diagnosis of VI history. */
-        if (display_started)
-            accu_observe(result, (uint32_t)contrast);
-        else
-            accu_timing(result, contrast, bounds.lower, bounds.upper);
+        accu_timing(result, contrast, bounds.lower, bounds.upper);
     }
 }
 
@@ -1576,7 +1577,9 @@ static bool preempt_trial(struct preempt_run *run, bool longer, uint32_t start_b
     accu_rsp_yield_loops(longer ? 6144 : 1024);
     preempt_at(&poll, GRAPHICS_RESUME);
     preempt_release(&poll, 2, RSP_GFX_RESUME, false);
-    const bool early = preempt_sp(&poll, 2, AUDIO_REQUEST);
+    /* The last poll can still take several MMIO reads. Leave room to reach
+     * the request deadline after polling for the early completion. */
+    const bool early = preempt_sp(&poll, 2, AUDIO_REQUEST - 512);
     preempt_at(&poll, AUDIO_REQUEST);
 
     run->request.lo = TICKS_READ() - poll.start;
@@ -2142,6 +2145,32 @@ __attribute__((cold)) static void emit_fill_cost(struct text_chunk *chunk, rdp_v
                      r->offer.hi, r->current.lo, r->current.hi, r->dp.lo, r->dp.hi, r->status, r->mi,
                      r->end, r->terminal, r->first, r->last, r->guard, r->failed);
         }
+}
+
+__attribute__((noinline)) bool accu_vi_start_scanout(uint32_t control, uint32_t horizontal,
+                                                   uint32_t vertical)
+{
+    paced_vi[0] = 0;
+    paced_vi[9] = 0;
+    paced_vi[10] = 0x03ff0000;
+    paced_vi[0] = control;
+    dma_barrier();
+    if (!paced_wait_line(0) || !paced_wait_line(2) || !paced_wait_line(0))
+        return false;
+    paced_vi[9] = horizontal;
+    paced_vi[10] = vertical;
+    dma_barrier();
+    return true;
+}
+
+void accu_vi_stop_scanout(void)
+{
+    /* Finish the visible field before stopping fetch or restoring geometry.
+     * Keep cleanup bounded if a fixture left the beam stopped. */
+    if ((paced_vi[0] & 3) && paced_vi[9])
+        (void)paced_wait_line(2);
+    paced_vi[0] = 0;
+    dma_barrier();
 }
 
 const struct accu_test accu_rdp_vi_tests[] = {

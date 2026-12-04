@@ -1,5 +1,6 @@
 #include "accu64.h"
 #include "contention.h"
+#include "rdp_vi.h"
 
 #include <limits.h>
 #include <libdragon.h>
@@ -129,7 +130,7 @@ static void restore(void)
             mi[3] = (saved_masks & (1u << bit) ? 2u : 1u) << (2 * bit);
         }
     }
-    vi[0] = 0;
+    accu_vi_stop_scanout();
     for (unsigned i = 1; i < 14; ++i) if (i != 4) vi[i] = saved_vi[i];
     vi[0] = saved_vi[0];
     sync_cpu();

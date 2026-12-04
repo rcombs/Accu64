@@ -10,6 +10,8 @@ import unittest
 
 
 ROOT = Path(__file__).resolve().parents[1]
+# Final calibration for receipts captured before the vertical-blank setup.
+LEGACY_PACED_BOUNDS = {378: (-51200, -41200), 379: (-37400, -29400)}
 LEGACY_DIRTY_CACHE_BOUNDS = {719: (9008, 9011), 743: (-5, 6), 753: (4181, 4187), 757: (3613, 3618)}
 PROGRAM = r'''
 #include <stdio.h>
@@ -187,7 +189,7 @@ class TimingReferenceTests(unittest.TestCase):
     def test_refresh_contention_build_calibration_holdouts(self):
         fixture = json.loads((ROOT / "tests/fixtures/refresh-contention.json").read_text())
         for run in fixture["calibration_controls"]:
-            for key, table in (("values", self.cache), ("paced_values", self.paced)):
+            for key, table in (("values", self.cache), ("paced_values", LEGACY_PACED_BOUNDS)):
                 for id, value in run[key].items():
                     lo, hi = self.measured_bounds(fixture, int(id)) if key == "values" else table[int(id)]
                     self.assertLessEqual(lo, value, (run["rom_sha256"], id))
@@ -211,9 +213,25 @@ class TimingReferenceTests(unittest.TestCase):
                     self.assertLessEqual(lo, recorded[0], (run["rom_sha256"],id))
                     self.assertLessEqual(recorded[0], hi, (run["rom_sha256"],id))
                 for id, recorded in batch["paced_timings"].items():
-                    lo, hi = self.paced[int(id)]
+                    lo, hi = LEGACY_PACED_BOUNDS[int(id)]
                     self.assertLessEqual(lo, recorded[0], (run["rom_sha256"], id))
                     self.assertLessEqual(recorded[0], hi, (run["rom_sha256"], id))
+
+    def test_paced_fullsync_with_vertical_blank_switches(self):
+        fixture = json.loads((ROOT / "tests/fixtures/paced-blanking.json").read_text())
+        for batch in fixture["batches"]:
+            self.assertEqual(set(batch["cases"]), {"378", "379"})
+            for id, case in batch["cases"].items():
+                contrasts = []
+                for blank, visible in case["samples"]:
+                    contrasts.append(sum(visible[2:]) - sum(visible[:2]) -
+                                     (sum(blank[2:]) - sum(blank[:2])))
+                self.assertEqual(len(contrasts), 4)
+                median = sum(sorted(contrasts)[1:3])
+                self.assertEqual(median, case["value"])
+                lo, hi = self.paced[int(id)]
+                self.assertLessEqual(lo, median, (batch["command"], id))
+                self.assertLessEqual(median, hi, (batch["command"], id))
 
     def test_installed_ram_console_holdouts(self):
         fixture = json.loads((ROOT / "tests/fixtures/precise-timing.json").read_text())

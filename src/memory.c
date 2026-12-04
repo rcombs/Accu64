@@ -1,5 +1,6 @@
 #include "accu64.h"
 #include "memory.h"
+#include "rdp_vi.h"
 #include "refresh.h"
 
 #include <limits.h>
@@ -141,7 +142,7 @@ static void restore_memory(void)
         sp[1] = saved_sp_dram;
     }
     if (owns_vi) {
-        vi[0] = 0;
+        accu_vi_stop_scanout();
         for (unsigned i = 1; i < 14; ++i)
             if (i != 4) /* CURRENT is an IRQ acknowledgement, not saved state. */
                 vi[i] = saved_vi[i];
