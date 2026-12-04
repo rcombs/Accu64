@@ -1,6 +1,6 @@
 # CPU checks
 
-IDs 1–2 exercise exception recovery, 10–13 check instruction-cache visibility after SP DMA, and 20–31 measure a CP0 producer-to-consumer delay. IDs 700–780 check COP1 data-cache and arithmetic timing. IDs 781–795 check integer LW refill history and the adjacent load-use delay. IDs 796–797 time mixed COP1 matrix packing and its individual dependencies. Use the stable IDs when comparing the screen, USB text, or binary report. [Result formats](results.md) · [CPU tests](../src/cpu.c)
+IDs 1–2 exercise exception recovery, 10–13 check instruction-cache visibility after SP DMA, and 20–31 measure a CP0 producer-to-consumer delay. IDs 700–780 check COP1 data-cache and arithmetic timing. IDs 781–795 check integer LW refill history and the adjacent load-use delay. IDs 796–797 time mixed COP1 matrix packing and its individual dependencies. IDs 798–799 measure clean refills across 2 KiB RDRAM pages. Use the stable IDs when comparing the screen, USB text, or binary report. [Result formats](results.md) · [CPU tests](../src/cpu.c)
 
 ## Breakpoint recovery
 
@@ -439,6 +439,40 @@ Its `reference-cache-refill-n64-01` packet SHA-256 was
 `d24ec9be6a50c3036db80dcf2c8ebff1b0ef0a61ff086497d936fc8f4a668bfa`.
 The selected Mupen `reference-cache-refill-mupen-02` packet SHA-256 was
 `488bb799d06bee65f7b73e738a56eeb87979e18bb0dc612fe4a732e419384a2a`.
+
+## Clean refills across 2 KiB RDRAM pages
+
+IDs 798 and 799 run separate 64-line KSEG0 sweeps with LW and
+LWC1. Each layout pairs hot and clean, invalid cache lines.
+There are no timed data stores or dirty donors. Six independent
+instructions separate each load from its result use. A common
+uncached prime outside the Count window sets recent RDRAM
+history, and the timed instructions are warmed after setup.
+
+| Layout | First physical address | Load order |
+| --- | ---: | --- |
+| 0 | `33A400` | Consecutive lines within the first page |
+| 1 | `33A800` | Consecutive lines within the second page |
+| 2 | `33A600` | 32 lines before the boundary, then 32 after it |
+| 3 | `33A600` | The same crossing addresses, alternating pages |
+
+All layouts use the same loop for a given opcode. The guest
+checks the loaded words through an order-sensitive hash and
+last-word readback, and verifies the prime and source afterward.
+Eight visits alternate forward and reverse. Each reports raw
+Count, signed cold minus hot, the crossing excess relative
+to each within-page control, and interleaved minus crossed
+on the exact same addresses. The result scores the median
+cold-minus-hot cost for each layout and the median added
+interleaving cost. The single-crossing differences are
+reported with their observed ranges.
+
+ID 798 uses stopped scanout and ordinary RDRAM refresh.
+ID 799 repeats the same matrix in the bounded quiet window,
+restoring refresh after each probe. It reports the stage and
+reason if setup or a timed-window precondition fails. A quiet
+timeout leaves the unobserved Count intervals absent.
+[Console qualification](qualification.md#clean-refills-across-2-kib-rdram-pages)
 
 ## D-cache index writeback and invalidate timing
 

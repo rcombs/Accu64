@@ -1287,6 +1287,30 @@ COP1 output or flags, and idle-state failures. Bits 8–12 score
 both hot gap contrasts in case order. Bits 13 and 14 score the
 hot multiplier and conversion operand contrasts.
 
+IDs 798 and 799 emit `REFILLPAGESETUP` with the ID, stage,
+timeout reason, completed sample count and two hexadecimal
+device busy masks. ID 798 leaves refresh enabled and ID 799
+uses the bounded quiet window. A setup failure can leave zero
+samples. Polling timeouts are named `RI_EDGE_TIMEOUT`,
+`RI_SWEEP_TIMEOUT`, `VI_FIELD_TIMEOUT` and `VI_LINE_TIMEOUT`.
+
+`REFILLPAGE` gives decimal ID, trial, opcode (0 LW or 1 LWC1),
+layout and state (0 hot or 1 cold), hexadecimal physical base,
+decimal elapsed Count, hexadecimal hash, last word and prime word.
+Layouts 0 and 1 stay in one page. Layouts 2 and 3 visit the
+same addresses in sequential and interleaved order respectively.
+
+`REFILLPAGEDELTA` gives ID, visit, opcode and seven signed
+Count values. The first four are cold minus hot by layout.
+The last three subtract within-page 0 from the crossed layout,
+within-page 1 from the crossed layout, and crossed from
+interleaved, all after subtracting the matching hot intervals.
+`REFILLPAGERANGE` gives ID, opcode, delta index in that
+same order, and signed minimum and maximum across visits.
+Bits 0–2 identify load/data, source guard and idle failures.
+Timing bits start at 8 for LW and 15 for LWC1, in delta order.
+The two single-crossing contrasts contribute observations.
+
 ID 1133 shares the ID 1132 trial, state, hash and guard
 records. `RDPPLACE` gives decimal ID, trial and moved-region
 mask, then the hexadecimal physical addresses for the command
