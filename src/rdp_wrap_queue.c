@@ -5,7 +5,8 @@
 enum {
     QUEUE_WRAP_START = 0xfffff8, QUEUE_LOW_LIST = 0x40, QUEUE_LOW_END = 0x340,
     QUEUE_HIGH_START = 0x380, QUEUE_HIGH_END = 0x3c0, QUEUE_BYTES = 0x400,
-    QUEUE_SP_CODE = 0x760, QUEUE_SP_DATA = 0x690, QUEUE_MI_SP = 1, QUEUE_HOLD = 4096,
+    QUEUE_SP_CODE = 0x760, QUEUE_MI_SP = 1, QUEUE_HOLD = 4096,
+    QUEUE_SP_HALTED_BROKE = 3, QUEUE_SP_INTR_BREAK = 0x40, QUEUE_SP_COMPLETED = 0x43,
 };
 enum { QUEUE_FULLSYNC, QUEUE_NOP, QUEUE_START_ONLY, QUEUE_ARMS };
 enum {
@@ -16,7 +17,6 @@ enum { LOW_COLOR = 0x91c791c7, HIGH_COLOR = 0x6c256c25, PIXEL_GUARD = 0x42134213
 
 static volatile uint32_t *const low = (void *)0xa0000000;
 static volatile uint32_t *const sp_imem = (void *)0xa4001000;
-static volatile uint32_t *const sp_dmem = (void *)0xa4000000;
 static volatile uint32_t *const sp_pc = (void *)0xa4080000;
 
 #define LATE(name) __attribute__((aligned(64), section(".gnu.linkonce.b.accu64_" #name)))
@@ -74,61 +74,35 @@ static bool wait_current(uint32_t end)
 
 static bool signal_sp(struct queue_run *r, uint32_t start)
 {
-    const uint32_t program[] = {
-        0xac080690, 0xac000698,      /* Preserve r8 and mark the saved value valid. */
-        0x34080010, 0x40882000,      /* SET_INTR through MTC0 SP_STATUS. */
-        0x8c080690, 0xac000694,      /* Restore r8 and seal the witness. */
-        0x08000000 | ((QUEUE_SP_CODE + 24) / 4), 0,
-    };
-    /* Retire the CPU's IRQ clear while halted, before the RSP asserts MI.SP. */
-    *sp_status = 2 | 4 | 8 | 0x20 | 0x80;
+    const uint32_t program[] = { 0, 0, 0, 0x0000000d };
+    *sp_status = 2 | 4 | 8 | 0x20 | 0x100;
     dma_barrier();
     uint32_t t = TICKS_READ();
-    while (!(*sp_status & 1u)) {
+    while ((*sp_status & QUEUE_SP_COMPLETED) != (1u | QUEUE_SP_INTR_BREAK)) {
         if (TICKS_READ() - t >= TICKS_FROM_MS(5))
             return false;
     }
     for (unsigned i = 0; i < sizeof program / sizeof *program; ++i)
         sp_imem[QUEUE_SP_CODE / 4 + i] = program[i];
-    sp_dmem[(QUEUE_SP_DATA + 4) / 4] = sp_dmem[(QUEUE_SP_DATA + 8) / 4] = UINT32_MAX;
     *sp_pc = QUEUE_SP_CODE;
     dma_barrier();
     *sp_status = 1;
     t = TICKS_READ();
-    while (!(*mi_interrupt & QUEUE_MI_SP) || sp_dmem[(QUEUE_SP_DATA + 4) / 4]) {
-        if (TICKS_READ() - t >= TICKS_FROM_MS(5)) {
-            sample(r, QUEUE_SP, start);
-            *sp_status = 8;
-            dma_barrier();
-            sample(r, QUEUE_SP_ACK, start);
-            return false;
-        }
+    while (!(*mi_interrupt & QUEUE_MI_SP) ||
+           (*sp_status & QUEUE_SP_HALTED_BROKE) != QUEUE_SP_HALTED_BROKE) {
+        if (TICKS_READ() - t >= TICKS_FROM_MS(5))
+            break;
     }
     sample(r, QUEUE_SP, start);
     *sp_status = 8;
     dma_barrier();
     sample(r, QUEUE_SP_ACK, start);
-    const struct queue_edge *signal = &r->edge[QUEUE_SP];
+    const struct queue_edge *signal = &r->edge[QUEUE_SP], *ack = &r->edge[QUEUE_SP_ACK];
     return (signal->mi & (MI_DP | QUEUE_MI_SP)) == QUEUE_MI_SP &&
-           !(signal->sp & 0xfu) && !(r->edge[QUEUE_SP_ACK].mi & (MI_DP | QUEUE_MI_SP));
-}
-
-static void stop_sp(void)
-{
-    *sp_status = 2 | 4 | 8;
-    dma_barrier();
-    if (!sp_dmem[(QUEUE_SP_DATA + 8) / 4] && sp_dmem[(QUEUE_SP_DATA + 4) / 4]) {
-        /* Restore r8 if a failed observation interrupted the task before its restore. */
-        sp_imem[QUEUE_SP_CODE / 4] = 0x8c080690;
-        sp_imem[QUEUE_SP_CODE / 4 + 1] = 0;
-        sp_imem[QUEUE_SP_CODE / 4 + 2] = 0x0000000d;
-        *sp_pc = QUEUE_SP_CODE;
-        dma_barrier();
-        *sp_status = 1 | 4 | 8 | 0x80;
-        uint32_t t = TICKS_READ();
-        while (!(*sp_status & 2u) && TICKS_READ() - t < TICKS_FROM_MS(5)) {}
-        *sp_status = 2 | 4 | 8;
-    }
+           (signal->sp & 0x4fu) == QUEUE_SP_COMPLETED &&
+           (ack->sp & 0x4fu) == QUEUE_SP_COMPLETED &&
+           signal->pc == QUEUE_SP_CODE + sizeof program &&
+           !(ack->mi & (MI_DP | QUEUE_MI_SP));
 }
 
 static bool wrapped_owns_current(const struct queue_edge *edge)
@@ -247,7 +221,8 @@ static void trial(struct queue_run *r, unsigned arm)
         (r->edge[QUEUE_DRAIN].mi & (MI_DP | QUEUE_MI_SP)) != MI_DP)
         r->failed |= 64;
     *mi_mode = 0x800;
-    stop_sp();
+    *sp_status = 2 | 4 | 8 | 0x80;
+    dma_barrier();
 }
 
 void accu_rdp_wrap_queue(struct accu_result *result)

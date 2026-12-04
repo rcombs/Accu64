@@ -149,9 +149,9 @@ CPU interrupt dispatch, and verifies memory restoration after
 the lists finish.
 
 Each arm raises and acknowledges a prior raw MI.DP. A resident
-RSP program then asserts MI.SP with `MTC0 SP_STATUS`, restores
-its scratch register, and stays running. The CPU verifies BROKE
-clear and acknowledges SP independently. It freezes the RDP,
+RSP program then executes BREAK with INTR_BREAK enabled. The
+CPU checks the completion PC, HALT, BROKE, and raw MI.SP before
+acknowledging SP independently. It freezes the RDP,
 offers the wrapped range and samples its CURRENT before writing
 the later START and, in two arms, its END. Both writes have
 Count brackets and separate raw register snapshots.
