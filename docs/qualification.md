@@ -1,5 +1,76 @@
 # Console qualification
 
+## RDP device placement holdouts
+
+ROM SHA-256 `854fbe6581e98b2a78f6e5997d570d1b0c4f769eebba4ee06197a00d8eb90eb1`,
+source `fbbf68d`, passed two NTSC N64 cold boots with
+Expansion Pak, EverDrive-64 X7 and four neutral controllers.
+Each 685-row batch had 252 exact matches, 145 timings in range,
+263 observations, one expected fault, the known EverDrive #139
+difference and 23 planned skips. IDs 1131–1134 matched in both
+batches. ID 1134 also matched in both targeted reruns.
+Both boots were qualified over raw USB. OBS was unavailable
+for a fresh optical capture.
+[Fixture](rdp.md#rdram-device-placement-holdouts)
+
+All 256 trials reached the submitted END, raised fresh MI.DP
+and cleared it on ACK. Full and footprint color/depth hashes,
+interior pixels and outside guards matched at every placement
+and mode. The table gives CP0 Count contrasts with image reads,
+Z compare and Z update enabled. The tail is raw DP minus
+CURRENT at END, bracketed for each arm before subtraction.
+
+| Footprint rows | Contrast | CURRENT at END | Raw DP | DP tail |
+| --- | --- | ---: | ---: | ---: |
+| 4 | Paired surfaces minus all-lower | +4,773 to +5,020 | +5,130 to +5,324 | +225 to +426 |
+| 4 | Exact 2 MiB shift minus all-lower | −50 to +123 | −85 to +89 | −126 to +61 |
+| 4 | All-upper minus all-lower | +5,057 to +5,279 | +5,415 to +5,586 | +225 to +428 |
+| 4 | All-upper minus paired surfaces | +177 to +433 | +197 to +400 | −77 to +105 |
+| 16 | Paired surfaces minus all-lower | +16,626 to +16,871 | +17,807 to +18,002 | +1,006 to +1,238 |
+| 16 | Exact 2 MiB shift minus all-lower | −153 to +95 | −113 to +35 | −115 to +103 |
+| 16 | All-upper minus all-lower | +16,753 to +17,049 | +17,851 to +18,150 | +1,017 to +1,224 |
+| 16 | All-upper minus paired surfaces | −20 to +345 | −56 to +311 | −118 to +116 |
+
+Moving both surfaces together reproduced nearly all of the
+original all-upper delay while the list and texture stayed
+on the lower device. A full 2 MiB shift changes the device
+at fixed local offsets and leaves the timing near all-lower.
+Whether color and depth share a device alone cannot explain
+the difference between these layouts. Turning off Z compare
+and update changes the paired-surface contrast to a small speedup, even
+though the timed far-Z fill remains. The internal page and
+bank mapping remains open.
+
+The other modes give these raw DP contrasts from the
+corresponding all-lower arm.
+
+| Footprint rows | Disabled mode bits | Paired surfaces | Exact 2 MiB shift | All-upper |
+| --- | --- | ---: | ---: | ---: |
+| 4 | Image read | +3,004 to +3,153 | −49 to +99 | +3,920 to +4,061 |
+| 4 | Z compare and update | −965 to −767 | −57 to +61 | −63 to +49 |
+| 4 | Image read, Z compare and update | −480 to −303 | −122 to +60 | −95 to +89 |
+| 16 | Image read | +11,211 to +11,534 | −126 to +5 | +12,180 to +12,380 |
+| 16 | Z compare and update | −560 to −429 | −51 to +81 | −91 to +81 |
+| 16 | Image read, Z compare and update | −387 to −123 | −78 to +181 | −104 to +122 |
+
+Pinned Mupen64Plus v27 and ares v20 both passed #1134's
+functional checks on the same ROM. Their signed CURRENT and
+raw DP shifts for every height, layout and mode included zero.
+The ares host export extended the packet collection limit using
+the pinned machine objects. Raw brackets, the all-upper versus
+exact-shift comparison and signed native differences from
+hardware are in the archive.
+
+| Source | Raw SHA-256 |
+| --- | --- |
+| N64 boot A USB | `b015d41e15e74f0142137b5a7640730a21b12073e594259d0b3292b047da2719` |
+| N64 boot B USB | `2261a7a3ad4755d0eeae17379be46c634768d1b60e61848f71fedfbffc8296fc` |
+| Pinned Mupen64Plus v27 trace | `35e8e1ede6a69672816b4f3bf0cae0d0cf233c7ce1dfc00976a23007a6bfce67` |
+| Pinned ares v20 trace | `919b372b86a6c1ac79634deabf3b879b9f8566db3bea8580c7338dea30e21cba` |
+
+The exact ROM, USB captures, topology receipt, native pins and
+comparison scripts are archived by the ROM SHA-256.
+
 ## RDRAM placement isolation
 
 ROM SHA-256 `073b2b06faf58fdbcb759d82c88567bea4233c5926dcad7e0d976645590e5f68`,
