@@ -1018,6 +1018,16 @@ hexadecimal CURRENT, STATUS and raw MI. Bits 8 and 9 mark
 tag-load setup and readback failure. The standard COPY0D
 checkpoints retain the triangle output separately.
 
+IDs 1115–1118 use the same `COPYTMEM`, `COPY0D`, `COPY0DEDGE` and
+`COPY0DROWS` records as #1110. `COPYLATCH` gives decimal ID, profile
+(0 load only, 1 STW A, 2 STW B, 3 alternate Z) and whether the tagged
+readback rectangle ran. In profile 0 the `COPYTMEM` mismatch count
+compares the untouched readback against prefill. `COPYLATCHSTW`
+gives decimal ID, phase (0 before-triangle primer, 1 full replay),
+guard mismatches and the eight hexadecimal words from the 8 × 2
+earlier draw. Failure bit 10 marks a missing, inconsistent or
+out-of-bounds earlier draw.
+
 IDs 1113–1114 emit `COPY32TRI` with decimal ID and arm (0 one-cycle,
 1 clipped COPY, 2 covered COPY), followed by hexadecimal failures,
 primer START, timed START, submitted END, scissor top in quarter-pixels,

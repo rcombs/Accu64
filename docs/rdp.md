@@ -774,6 +774,27 @@ Choose one seed after a cold boot and run it last. The covered
 triangle stalls the RDP. Both seeds keep #1104's unseeded score
 as a separate test. [Qualification](qualification.md#tagged-tmem-copy16-holdout)
 
+### COPY16 opcode 0D decoder controls
+
+IDs 1115–1118 use tag seed A and the same steep, Z-off opcode 0D
+triangle as #1110. The opcode contains shade and Z words. Select
+one arm per cold boot and run it last. The target triangle leaves
+the RDP stalled. #1110 and #1111 retain their original seed paths.
+
+| ID | Control |
+| ---: | --- |
+| 1115 | Fill all TMEM with LoadTile and replace the priming readback rectangle with two NOPs. Verify that the readback buffer and guards remain at prefill. |
+| 1116 | After the short upload, render a one-cycle textured opcode 0A triangle into a separate guarded RGBA16 target. Supply S=1, T=0, W=1 and dS/dX=+1. |
+| 1117 | Use the same earlier triangle and change its texture coefficients to S=5, T=1, W=2 and dS/dX=−1. |
+| 1118 | Change all four opcode 0D Z words with Z compare and update clear. Keep the same tagged readback and short upload as #1110. |
+
+The STW arms restore the COPY target, scissor and cycle without another
+texture load between the earlier draw and opcode 0D. They check the
+earlier draw's output and both guards in the primer and again in the
+timed replay. All arms retain the eight raw RGBA16 pixels and the two
+stall checkpoints. The score checks the setup, guards and stall.
+[Qualification](qualification.md#copy16-opcode-0d-decoder-controls)
+
 ### Frozen and blocked COPY16 ranges with pending START and END
 
 Build with `gmake ACCU64_RDP_FROZEN_QUEUE=1`, then select ID 1109
