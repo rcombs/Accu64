@@ -62,7 +62,7 @@ def issues(rows, allowed_boot=(), allow_fast=False):
             continue
         if 554 <= id <= 558 and kind == "SKIPPED" and (values[0] & ~0xF, *values[1:]) == (0x800, 0, 0):
             continue  # The SI burst case requires more supported controllers.
-        if (306 <= id <= 308 or 1102 <= id <= 1105 or 1113 <= id <= 1118 or id in (1107, 1110, 1111)) and kind == "SKIPPED" and values == (0x40000, 0, 0):
+        if (306 <= id <= 308 or 1102 <= id <= 1105 or 1113 <= id <= 1120 or id in (1107, 1110, 1111)) and kind == "SKIPPED" and values == (0x40000, 0, 0):
             continue
         if allow_fast and (412 <= id <= 415 or 824 <= id <= 835) and kind == "SKIPPED" and values[0] == 0x20000:
             continue

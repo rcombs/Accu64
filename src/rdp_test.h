@@ -43,9 +43,13 @@ enum { RSP_GRAPHICS_BREAK_ID = 1101, RDP_COPY_0D_FIRST = 1102, RDP_COPY_0D_LAST 
 enum { RDP_FROZEN_QUEUE_ID = 1109, RDP_TMEM_TAG_FIRST = 1110, RDP_TMEM_TAG_LAST = 1111 };
 enum { RDP_COPY32_EMPTY_ID = 1113, RDP_COPY32_COVERED_ID = 1114 };
 enum { RDP_COPY_LATCH_FIRST = 1115, RDP_COPY_LATCH_LAST = 1118 };
+enum { RDP_TLUT_FORWARD_ID = 1119, RDP_TLUT_REVERSED_ID = 1120 };
 struct text_chunk;
 typedef void (*rdp_text_line)(struct text_chunk *, const char *, ...);
 void accu_rdp_texture_load(struct accu_result *);
+void accu_rdp_tlut_forward(struct accu_result *);
+void accu_rdp_tlut_reversed(struct accu_result *);
+void accu_rdp_tlut_emit(unsigned id, struct text_chunk *, rdp_text_line emit);
 bool accu_copy_0d_block(uint32_t *prior_mi, uint32_t *prior_end);
 void accu_imem_halt_drained(struct accu_result *);
 void accu_imem_halt_blocked(struct accu_result *);
