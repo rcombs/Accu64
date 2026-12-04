@@ -160,12 +160,17 @@ static void row_emit(struct text_chunk *, void (*emit)(struct text_chunk *, cons
 const struct accu_test accu_refresh_bank_tests[] = {
     {RI_BANK_WITNESS, "ri.refresh-bank-period", bank_witness, NULL},
     {RI_ROW_WITNESS, "ri.refresh-bank-ref-row", row_witness, NULL},
+    {VI_SETUP_WITNESS, "vi.setup-and-beam", accu_vi_setup_witness, NULL},
     {0},
 };
 
 void accu_refresh_bank_emit(unsigned id, struct text_chunk *chunk,
                            void (*emit)(struct text_chunk *, const char *, ...))
 {
+    if (id == VI_SETUP_WITNESS) {
+        accu_vi_setup_emit(chunk, emit);
+        return;
+    }
     if (id == RI_ROW_WITNESS) {
         row_emit(chunk, emit);
         return;

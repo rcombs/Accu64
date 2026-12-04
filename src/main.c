@@ -31,7 +31,7 @@
 #endif
 #include "build_id.inc"
 
-#define MAX_TESTS (656 + ACCU64_AI_SETUP_DIAGNOSTIC + ACCU64_CPU_TRAVERSAL + ACCU64_RDP_FROZEN_QUEUE)
+#define MAX_TESTS (657 + ACCU64_AI_SETUP_DIAGNOSTIC + ACCU64_CPU_TRAVERSAL + ACCU64_RDP_FROZEN_QUEUE)
 #define MAX_PAGES ((MAX_TESTS + ACCU_PAGE_SIZE - 1) / ACCU_PAGE_SIZE)
 #define GRID_X 10
 #define GRID_Y 178
@@ -139,6 +139,8 @@ static void run_range(unsigned first, unsigned last, bool batch, const uint16_t 
     uint32_t saved_control = vi[0];
     uint32_t saved_h_video = vi[9], saved_v_video = vi[10];
     bool saved_vi_mask = (*mi_mask & 8u) != 0;
+    if (batch || (first < last && rows[first].test->id == VI_SETUP_WITNESS))
+        accu_vi_setup_before_park();
     /* Give each test the same idle scanout state at startup and from the
      * menu. Fixtures that need VI configure their own clocks and scanout. */
     *mi_mask = 0x40; /* Mask the SDK display callback during test execution. */
@@ -167,7 +169,7 @@ static void run_range(unsigned first, unsigned last, bool batch, const uint16_t 
         }
         bool quiet_bus = (id >= DCACHE_INDEX_FIRST && id < DCACHE_INDEX_FIRST + DCACHE_INDEX_ARMS) ||
                          (id >= 500 && id < 600) || (id >= 700 && id <= 795) ||
-                         (id >= 1200 && id <= RI_ROW_WITNESS) || (id >= 800 && id < 1000) || (id >= REUSE_FIRST && id <= REUSE_LAST) ||
+                         (id >= 1200 && id <= VI_SETUP_WITNESS) || (id >= 800 && id < 1000) || (id >= REUSE_FIRST && id <= REUSE_LAST) ||
 #if ACCU64_CPU_TRAVERSAL
                          id == CPU_WALK_ID ||
 #endif

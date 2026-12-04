@@ -23,9 +23,12 @@ bool accu_refresh_resume(struct accu_result *);
 uint32_t accu_refresh_devices_busy(void);
 void accu_refresh_bank_fault(void);
 
-enum { RI_BANK_WITNESS = 1230, RI_ROW_WITNESS = 1231 };
+enum { RI_BANK_WITNESS = 1230, RI_ROW_WITNESS = 1231, VI_SETUP_WITNESS = 1232 };
 extern const struct accu_test accu_refresh_bank_tests[];
 struct text_chunk;
+void accu_vi_setup_before_park(void);
+void accu_vi_setup_witness(struct accu_result *);
+void accu_vi_setup_emit(struct text_chunk *, void (*emit)(struct text_chunk *, const char *, ...));
 void accu_refresh_bank_emit(unsigned id, struct text_chunk *,
                            void (*emit)(struct text_chunk *, const char *, ...));
 
