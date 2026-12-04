@@ -880,6 +880,24 @@ also records STATUS, interrupt and markers.
 Choose one seed after a cold boot and run it last. The covered
 triangle stalls the RDP. [Qualification](qualification.md#tagged-tmem-copy16-holdout)
 
+### Tagged COPY16 render line pitch
+
+ID 1126 repeats #1110 with the same seed A, full tagged upload and
+readback, short LoadBlock, and steep Z-off triangle. The final
+render SetTile word changes from `F5100400` (LINE=2) to `F5100600`
+(LINE=3). Each arm uses its own cold boot. Select #1110 for the
+LINE=2 control and #1126 for LINE=3. Run the selected arm last.
+
+The guard, before-triangle marker, trailing marker, terminal
+CURRENT and raw interrupt checks match the tagged stall fixture.
+The text retains both eight-pixel rows at the 100 ms and one-second
+checkpoints. The archived verifier inverts seed A and applies
+the 32-texel seed tile's odd-row bank swap to recover TMEM
+halfword addresses. It reports the four signed differences from
+pixels 0–3 to their corresponding lanes at pixels 4–7. The
+LINE=3 addresses and deltas are telemetry.
+[Console qualification](qualification.md#tagged-copy16-render-line-pitch)
+
 ### Startup TMEM readback
 
 ID 1125 copies the inherited 4 KiB of TMEM to a guarded 32 × 64

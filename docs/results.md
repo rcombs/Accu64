@@ -1212,6 +1212,13 @@ first-row tag mismatch at either post-triangle checkpoint.
 `COPYTMEMDIFF` gives the decimal ID and first mismatching
 readback index, then the observed hexadecimal halfword.
 
+ID 1126 uses the seed A `COPYTMEM` and `COPY0D*` records
+from #1110. Both IDs also emit `COPYLINE` with decimal ID and
+render LINE followed by the hexadecimal first SetTile word.
+#1126 scores the seed readback, pixels, guards and stall. Its
+decoded TMEM halfword addresses and four group deltas are
+retained with the qualification trace.
+
 ID 1125 observes the 32-bit FNV-1a hash of the startup readback,
 with each RGBA16 halfword hashed high byte first. `BOOTTMEM` gives
 the decimal ID, hexadecimal terminal CURRENT, STATUS and raw MI,
