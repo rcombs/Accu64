@@ -61,7 +61,7 @@ __attribute__((cold)) void accu_overlap_emit(unsigned id, struct text_chunk *, o
 void accu_rsp_max_imem(struct accu_result *);
 void accu_rsp_max_imem_emit(struct text_chunk *, overlap_text_line);
 struct imem_break_geometry { uint32_t source, end, break_pc; };
-bool accu_imem_break_prepare(struct imem_break_geometry *);
+bool accu_imem_break_prepare(struct accu_result *, struct imem_break_geometry *);
 void accu_imem_break_reset(const struct imem_break_geometry *, bool dma);
 bool accu_imem_break_payload(void);
 enum { IMEM_HALT_CPU, IMEM_HALT_RSP, IMEM_HALT_BREAK, IMEM_HALT_NORMAL, IMEM_HALT_ARMS };

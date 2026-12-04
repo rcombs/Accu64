@@ -2128,13 +2128,8 @@ static void cpu_rsp_beam(struct accu_result *result, unsigned id)
                                 (PROGRESS_WIDTH - 1);
     const bool blank = (id - CPU_RSP_VISIBLE_LOADS) & 1;
     const bool dma_metric = id >= CPU_RSP_VISIBLE_DMA;
-    /* N64 calibration medians and margins for each halfline. */
-    static const struct { int32_t center, margin; } references[2][2] = {
-        {{359, 4}, {391, 4}},
-        {{39112, 1800}, {50016, 1800}},
-    };
-    const int32_t center = references[dma_metric][blank].center;
-    const int32_t margin = references[dma_metric][blank].margin;
+    const struct cpu_rsp_beam_bounds bounds =
+        accu_cpu_rsp_beam_bounds(id, get_tv_type() == TV_PAL);
     const unsigned line = blank ? BEAM_BLANK : BEAM_VISIBLE;
     struct cpu_rsp_beam_trace *trace = &beam_traces[id - CPU_RSP_VISIBLE_LOADS];
     *trace = (struct cpu_rsp_beam_trace){.line = line};
@@ -2246,7 +2241,7 @@ static void cpu_rsp_beam(struct accu_result *result, unsigned id)
         accu_exact(result, failed, 0);
     else
         accu_timing(result, accu_twice_median(values, CPU_RSP_BEAM_REPEATS),
-                    2 * (center - margin), 2 * (center + margin));
+                    bounds.lower, bounds.upper);
 }
 
 #define BEAM_CASE(name, id) \
@@ -2653,12 +2648,18 @@ static void stage_wrapping_imem(const uint32_t *code, unsigned words, unsigned l
 
 extern const uint32_t accu_imem_break_begin[], accu_imem_break_end[];
 
-__attribute__((cold)) bool accu_imem_break_prepare(struct imem_break_geometry *g)
+__attribute__((cold)) bool accu_imem_break_prepare(struct accu_result *r, struct imem_break_geometry *g)
 {
     const unsigned words = accu_imem_break_end - accu_imem_break_begin;
     const unsigned regs[] = {8, 9, 10};
-    if (!acquire_max_imem_source() || !save_wrapping_imem(regs, 3, words, 0, 10))
+    if (!acquire_max_imem_source()) {
+        accu_skip(r, 2);
         return false;
+    }
+    if (!save_wrapping_imem(regs, 3, words, 0, 10)) {
+        accu_exact(r, 1, 0);
+        return false;
+    }
     save_data(sp_dmem + 0x100 / 4, 2);
     static const uint32_t clear[] = {SP_WSTATUS_CLEAR_SIG0, SP_WSTATUS_CLEAR_SIG1, SP_WSTATUS_CLEAR_SIG2};
     for (unsigned i = 0; i < 3; ++i)
@@ -3573,14 +3574,14 @@ __attribute__((cold)) void accu_rsp_imem_cursor(struct accu_result *result)
             p->failed = r.failed;
             if ((p->beam & 0x3feu) != BRANCH_PHASE || p->phase_ticks > 192 ||
                 (arm == IQ_WAIT && p->resume_flags != SP_DMA_FLAGS) ||
-                (arm == IQ_CONTROL ? p->cursor != UINT32_MAX : p->bytes < 24000 || p->bytes > 26624))
+                (arm == IQ_CONTROL ? p->cursor != UINT32_MAX : p->bytes < CPU_RSP_CURSOR_MIN || p->bytes > CPU_RSP_CURSOR_MAX))
                 p->failed |= 128;
             failed |= p->failed << (arm * 8);
         }
         const struct imem_cursor_run *a = imem_cursor_runs[n];
         int32_t delta = a[IQ_WAIT].bytes - a[IQ_POLL].bytes;
         /* The early MMIO poll schedule can move with cached table placement. */
-        if (delta < -256 || delta > 1536)
+        if (delta < CPU_RSP_CURSOR_DELTA_MIN || delta > CPU_RSP_CURSOR_DELTA_MAX)
             failed |= 1u << 24;
     }
     accu_exact(result, failed, 0);

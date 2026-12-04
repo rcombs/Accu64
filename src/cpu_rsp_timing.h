@@ -5,6 +5,7 @@
 #define CPU_RSP_BEAM_BUDGET 12000
 
 #ifndef __ASSEMBLER__
+#include <stdbool.h>
 #include <stdint.h>
 
 enum { CPU_RSP_COMPUTE = 298, CPU_RSP_MIXED };
@@ -29,6 +30,32 @@ const struct cpu_rsp_trace *accu_cpu_rsp_trace(unsigned id);
 enum { CPU_RSP_VISIBLE_LOADS = 854, CPU_RSP_BLANK_LOADS,
        CPU_RSP_VISIBLE_DMA, CPU_RSP_BLANK_DMA };
 enum { CPU_RSP_BEAM_REPEATS = 4 };
+
+/* Cursor progress is CPU-observed and varies with heap/table placement.
+ * Include matched native/relocated integration controls, rounded outward
+ * to 256-byte boundaries with at least 128 bytes of headroom. Data, beam
+ * and DMA-state witnesses stay separate. */
+enum { CPU_RSP_CURSOR_MIN = 23552, CPU_RSP_CURSOR_MAX = 27136,
+       CPU_RSP_CURSOR_DELTA_MIN = -256, CPU_RSP_CURSOR_DELTA_MAX = 2048 };
+
+struct cpu_rsp_beam_bounds { int32_t lower, upper; };
+
+static inline struct cpu_rsp_beam_bounds accu_cpu_rsp_beam_bounds(unsigned id, bool pal)
+{
+    static const struct { int32_t center, margin; } references[] = {
+        {359, 4}, {391, 4}, {39112, 1800}, {50016, 1800},
+    };
+    unsigned arm = id - CPU_RSP_VISIBLE_LOADS;
+    /* PAL captures measured 348--350 visible loads with the same register
+     * geometry. Its physical VI clock differs; retain the four-load margin. */
+    int32_t center = pal && arm == 0 ? 349 : references[arm].center;
+    int32_t margin = references[arm].margin;
+    /* NTSC layouts/launch phases scored 353--359 loads. Pad that observed
+     * envelope by four loads instead of padding only its original center.
+     * Preserve the separately measured PAL reference. */
+    int32_t lower = !pal && arm == 0 ? 349 : center - margin;
+    return (struct cpu_rsp_beam_bounds){2 * lower, 2 * (center + margin)};
+}
 
 struct cpu_rsp_beam_edge {
     uint32_t count, vi, status, mem, dram;

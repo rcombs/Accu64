@@ -1174,10 +1174,8 @@ __attribute__((cold)) static void imem_break_case(struct accu_result *result)
     uint32_t sr;
     __asm__ volatile("mfc0 %0,$12" : "=r"(sr));
     __asm__ volatile("mtc0 %0,$12; nop; nop; nop" :: "r"(sr & ~1u) : "memory");
-    if (!accu_imem_break_prepare(&imem_break_geometry)) {
-        accu_exact(result, 1, 0);
+    if (!accu_imem_break_prepare(result, &imem_break_geometry))
         return;
-    }
     configure_vi();
     prepare_fill_commands(commands);
     prepare_fill_commands(break_late_commands);
