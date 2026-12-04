@@ -1,4 +1,9 @@
 #include "rdp_test.h"
+#include "mode_config.inc"
+
+#if ACCU64_RDP_FROZEN_QUEUE
+#include "device_overlap.h"
+#endif
 
 #include <libdragon.h>
 
@@ -31,6 +36,10 @@ static struct run copy_0d_runs[ARMS] LATE_BSS(copy_0d_runs);
  * binary layout. */
 bool accu_rdp_manual_case(unsigned id)
 {
+#if ACCU64_RDP_FROZEN_QUEUE
+    if (id == RDP_FROZEN_QUEUE_ID)
+        return true;
+#endif
     return (id >= RDP_COPY_STALL_ID && id <= RDP_COPY_RECT_LAST) ||
            (id >= RDP_COPY_0D_FIRST && id <= RDP_COPY_0D_LAST) || id == RSP_IMEM_HALT_BLOCKED_ID;
 }
@@ -270,3 +279,259 @@ void accu_copy_0d_emit(unsigned id, struct text_chunk *chunk, rdp_text_line emit
         }
     }
 }
+
+#if ACCU64_RDP_FROZEN_QUEUE
+enum { QUEUE_OPEN, QUEUE_FROZEN, QUEUE_STALLED, QUEUE_ARMS };
+enum {
+    OLD_DP, OLD_ACK, ACTIVE, FREEZE_SET, START_OFFER, END_OFFER,
+    RAW_SP, SP_ACK, HELD, FREEZE_CLEAR, RELEASED, DP_ACK, QUEUE_EDGES,
+};
+enum {
+    FREEZE_SET_CMD = 8, FREEZE_CLEAR_CMD = 4, FREEZE_BIT = 2,
+    QUEUE_MI_SP = 1, MI_SP_DP = QUEUE_MI_SP | MI_DP, PENDING = START_VALID | END_VALID,
+    QUEUE_WORDS = 2048, HOLD_COUNT = 4096, QUEUE_MARK = 0x689b689b,
+};
+enum { BAD_PRIME = 1, BAD_OFFER = 2, BAD_SP = 4, BAD_HOLD = 8, BAD_RELEASE = 16, BAD_MARK = 32 };
+
+struct queue_sample {
+    uint32_t tick, start, end, current, status, mi, sp, pc, before, after, next;
+};
+struct frozen_run {
+    uint32_t valid, failed, base, end, next, next_end, irq_lo, irq_hi;
+    struct queue_sample edge[QUEUE_EDGES];
+};
+static uint32_t frozen_primary[QUEUE_WORDS] LATE_BSS(frozen_primary);
+static uint32_t frozen_successor[16] LATE_BSS(frozen_successor);
+static struct frozen_run frozen_runs[QUEUE_ARMS] LATE_BSS(frozen_runs);
+static volatile uint32_t *const queue_pc = (void *)0xa4080000;
+
+static void queue_sample(struct frozen_run *r, unsigned index, uint32_t epoch)
+{
+    const volatile uint32_t *marker = UncachedAddr(marks);
+    struct queue_sample *s = &r->edge[index];
+    s->tick = TICKS_READ() - epoch;
+    s->start = dpc[DPC_START];
+    s->end = dpc[DPC_END];
+    s->current = dpc[DPC_CURRENT];
+    s->status = dpc[DPC_STATUS];
+    s->mi = *mi_interrupt;
+    s->sp = *sp_status;
+    s->pc = *queue_pc;
+    s->before = marker[0];
+    s->after = marker[2];
+    s->next = marker[3];
+    r->valid |= 1u << index;
+}
+
+static void queue_wait(uint32_t count)
+{
+    const uint32_t start = TICKS_READ();
+    while (TICKS_READ() - start < count) {}
+}
+
+static void queue_issue(uint32_t start, uint32_t end)
+{
+    dpc[DPC_START] = start;
+    dpc[DPC_END] = end;
+    dma_barrier();
+}
+
+static bool queue_prime(struct frozen_run *r, bool stalled, uint32_t epoch)
+{
+    struct run geometry = {0};
+    stage(&geometry, stalled ? STEEP : STRAIGHT);
+    const size_t bytes = geometry.end - geometry.base;
+    memset(frozen_primary, 0, sizeof frozen_primary);
+    memcpy(frozen_primary, commands, bytes);
+    /* Each authored marker stays. Only the primer and successor can post DP. */
+    frozen_primary[(geometry.prefix_end - geometry.base) / 4 - 2] = 0;
+    frozen_primary[bytes / 4 - 2] = 0;
+    const uint32_t next[] = {
+        0xe7000000, 0, 0xff180003, bus(marks), 0xed000000, 0x00010004,
+        0xef300000, 0, 0xf7000000, QUEUE_MARK, 0xf600c000, 0x0000c000,
+        0xe9000000, 0,
+    };
+    memcpy(frozen_successor, next, sizeof next);
+    data_cache_hit_writeback(frozen_primary, sizeof frozen_primary);
+    data_cache_hit_writeback(frozen_successor, sizeof frozen_successor);
+    r->base = bus(frozen_primary);
+    r->end = r->base + sizeof frozen_primary;
+    r->next = bus(frozen_successor);
+    r->next_end = r->next + sizeof next;
+    queue_issue(geometry.base, geometry.prefix_end);
+    const bool irq = accu_rdp_wait_dp();
+    queue_sample(r, OLD_DP, epoch);
+    *mi_mode = 0x800;
+    ((volatile uint32_t *)UncachedAddr(marks))[0] = PREFILL;
+    dma_barrier();
+    queue_sample(r, OLD_ACK, epoch);
+    return irq && r->edge[OLD_DP].current == geometry.prefix_end &&
+           r->edge[OLD_DP].before == FIRST_MARK && !(r->edge[OLD_ACK].mi & MI_SP_DP);
+}
+
+static bool queue_partial(const struct frozen_run *r, const struct queue_sample *s)
+{
+    return s->current >= r->base && s->current < r->end;
+}
+
+static bool queue_held(const struct frozen_run *r, const struct queue_sample *s, bool frozen)
+{
+    return s->start == r->next && s->end == r->next_end &&
+           s->current == r->edge[END_OFFER].current && queue_partial(r, s) &&
+           (s->status & (PENDING | FREEZE_BIT)) == (PENDING | (frozen ? FREEZE_BIT : 0)) &&
+           !(s->mi & MI_SP_DP) && s->next == PREFILL;
+}
+
+static void queue_sp(struct frozen_run *r, uint32_t epoch)
+{
+    *queue_pc = RSP_AUDIO_ENTRY;
+    dma_barrier();
+    *sp_status = SP_WSTATUS_CLEAR_HALT | SP_WSTATUS_CLEAR_BROKE | SP_WSTATUS_CLEAR_SSTEP |
+                 SP_WSTATUS_CLEAR_INTR | SP_WSTATUS_SET_INTR_BREAK | SP_WSTATUS_SET_SIG2 |
+                 SP_WSTATUS_CLEAR_SIG0 | SP_WSTATUS_CLEAR_SIG1;
+    const uint32_t start = TICKS_READ();
+    do {
+        if ((*mi_interrupt & QUEUE_MI_SP) && (*sp_status & SP_STATUS_BROKE))
+            break;
+    } while (TICKS_READ() - start < TICKS_FROM_MS(5));
+    queue_sample(r, RAW_SP, epoch);
+    *sp_status = SP_WSTATUS_CLEAR_INTR;
+    dma_barrier();
+    queue_sample(r, SP_ACK, epoch);
+    const uint32_t normal = SP_STATUS_SIG2 | SP_STATUS_HALTED | SP_STATUS_BROKE | SP_STATUS_INTERRUPT_ON_BREAK;
+    const struct queue_sample *signal = &r->edge[RAW_SP], *ack = &r->edge[SP_ACK];
+    if ((signal->mi & MI_SP_DP) != QUEUE_MI_SP || (signal->sp & 0x3ff) != normal ||
+        signal->pc != RSP_AUDIO_HALT || (ack->sp & 0x3ff) != normal || (ack->mi & MI_SP_DP))
+        r->failed |= BAD_SP;
+}
+
+static void queue_trial(struct frozen_run *r, unsigned arm)
+{
+    const bool held = arm != QUEUE_OPEN, stalled = arm == QUEUE_STALLED;
+    const uint32_t epoch = TICKS_READ();
+    if (!queue_prime(r, stalled, epoch)) {
+        r->failed |= BAD_PRIME;
+        return;
+    }
+
+    if (arm == QUEUE_FROZEN)
+        dpc[DPC_STATUS] = FREEZE_SET_CMD;
+    queue_issue(r->base, r->end);
+    const uint32_t start = TICKS_READ();
+    while (TICKS_READ() - start < TICKS_FROM_MS(5)) {
+        if (held ? dpc[DPC_CURRENT] > r->base : dpc[DPC_CURRENT] == r->end)
+            break;
+    }
+    queue_wait(HOLD_COUNT);
+    queue_sample(r, ACTIVE, epoch);
+    const struct queue_sample *active = &r->edge[ACTIVE];
+    if (stalled)
+        dpc[DPC_STATUS] = FREEZE_SET_CMD;
+    dma_barrier();
+    queue_sample(r, FREEZE_SET, epoch);
+    if (held && (!queue_partial(r, active) || (active->status & PENDING) ||
+                 (stalled && ((active->status & (COMMAND_BUSY | FREEZE_BIT)) != COMMAND_BUSY ||
+                              active->before != FIRST_MARK || active->after != PREFILL)) ||
+                 !(r->edge[FREEZE_SET].status & FREEZE_BIT)))
+        r->failed |= BAD_PRIME;
+
+    dpc[DPC_START] = r->next;
+    dma_barrier();
+    queue_sample(r, START_OFFER, epoch);
+    const struct queue_sample *offer = &r->edge[START_OFFER];
+    if (offer->start != r->next || !(offer->status & START_VALID) ||
+        (held && (!queue_partial(r, offer) || offer->end != r->end)))
+        r->failed |= BAD_OFFER;
+
+    /* Run the SP with no DP completion pending in every arm. */
+    if (!held)
+        queue_sp(r, epoch);
+    dpc[DPC_END] = r->next_end;
+    dma_barrier();
+    queue_sample(r, END_OFFER, epoch);
+    if (held) {
+        if (!queue_held(r, &r->edge[END_OFFER], true))
+            r->failed |= BAD_OFFER;
+        queue_sp(r, epoch);
+        queue_wait(HOLD_COUNT);
+        queue_sample(r, HELD, epoch);
+        if (!queue_held(r, &r->edge[SP_ACK], true) || !queue_held(r, &r->edge[HELD], true))
+            r->failed |= BAD_HOLD;
+    }
+
+    const uint32_t release = TICKS_READ();
+    dpc[DPC_STATUS] = FREEZE_CLEAR_CMD;
+    dma_barrier();
+    queue_sample(r, FREEZE_CLEAR, epoch);
+    const uint32_t limit = stalled ? HOLD_COUNT * 4 : TICKS_FROM_MS(10);
+    do {
+        const uint32_t before = TICKS_READ() - release;
+        if (*mi_interrupt & MI_DP) {
+            r->irq_hi = TICKS_READ() - release;
+            break;
+        }
+        r->irq_lo = before;
+    } while (TICKS_READ() - release < limit);
+    queue_sample(r, RELEASED, epoch);
+    const struct queue_sample *final = &r->edge[RELEASED];
+    if (stalled) {
+        if (!queue_held(r, final, false) || r->irq_hi)
+            r->failed |= BAD_RELEASE;
+    } else if (!r->irq_hi || final->current != r->next_end ||
+               (final->status & (DPC_BUSY | FREEZE_BIT)) || (final->mi & MI_SP_DP) != MI_DP) {
+        r->failed |= BAD_RELEASE;
+    }
+    if (final->before != FIRST_MARK || final->after != (stalled ? PREFILL : LAST_MARK) ||
+        final->next != (stalled ? PREFILL : QUEUE_MARK))
+        r->failed |= BAD_MARK;
+
+    *mi_mode = 0x800;
+    dma_barrier();
+    queue_sample(r, DP_ACK, epoch);
+    if (r->edge[DP_ACK].mi & MI_SP_DP)
+        r->failed |= BAD_RELEASE;
+}
+
+void accu_rdp_frozen_queue(struct accu_result *result)
+{
+    memset(frozen_runs, 0, sizeof frozen_runs);
+    if (!accu_rdp_claim(result) || !accu_overlap_sp_claim(result))
+        return;
+    if (!accu_rsp_yield_prepare(0, 0)) {
+        accu_exact(result, BAD_SP, 0);
+        return;
+    }
+
+    uint32_t failed = 0;
+    for (unsigned arm = 0; arm < QUEUE_ARMS; ++arm) {
+        struct frozen_run *r = &frozen_runs[arm];
+        queue_trial(r, arm);
+        failed |= r->failed << (arm * 8);
+        if (r->failed & (BAD_PRIME | BAD_RELEASE))
+            break;
+    }
+    data_cache_hit_writeback(frozen_runs, sizeof frozen_runs);
+    accu_exact(result, failed, 0);
+}
+
+void accu_rdp_frozen_queue_emit(unsigned id, struct text_chunk *chunk, rdp_text_line emit)
+{
+    if (id != RDP_FROZEN_QUEUE_ID)
+        return;
+    for (unsigned arm = 0; arm < QUEUE_ARMS; ++arm) {
+        const struct frozen_run *r = &frozen_runs[arm];
+        if (!r->valid)
+            continue;
+        emit(chunk, "ACCU64/1 RDPFREEZE %u %u %02x %06x %06x %06x %06x %u %u\n",
+             id, arm, r->failed, r->base, r->end, r->next, r->next_end, r->irq_lo, r->irq_hi);
+        for (unsigned i = 0; i < QUEUE_EDGES; ++i) {
+            const struct queue_sample *s = &r->edge[i];
+            if (!(r->valid & (1u << i)))
+                continue;
+            emit(chunk, "ACCU64/1 RDPFREEZEEDGE %u %u %u %u %06x %06x %06x %03x %02x %03x %03x %08x %08x %08x\n",
+                 id, arm, i, s->tick, s->start, s->end, s->current, s->status, s->mi, s->sp, s->pc,
+                 s->before, s->after, s->next);
+        }
+    }
+}
+#endif

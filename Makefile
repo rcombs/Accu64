@@ -19,6 +19,12 @@ ACCU64_SKIP_TESTS ?=
 ACCU64_FAST ?= 0
 ACCU64_AI_SETUP_DIAGNOSTIC ?= 0
 ACCU64_CPU_TRAVERSAL ?= 0
+ACCU64_RDP_FROZEN_QUEUE ?= 0
+ifneq ($(ACCU64_RDP_FROZEN_QUEUE),0)
+ifneq ($(ACCU64_RDP_FROZEN_QUEUE),1)
+$(error ACCU64_RDP_FROZEN_QUEUE must be 0 or 1)
+endif
+endif
 ifneq ($(ACCU64_CPU_TRAVERSAL),0)
 ifneq ($(ACCU64_CPU_TRAVERSAL),1)
 $(error ACCU64_CPU_TRAVERSAL must be 0 or 1)
@@ -68,8 +74,8 @@ build/accu64.elf: $(objects)
 build/main.o: build/batch_config.inc
 build/main.o: build/mode_config.inc
 build/main.o: build/build_id.inc
-build/ai.o build/ai_setup.o build/vr4300_reuse.o: build/mode_config.inc
-build/ai.o build/ai_setup.o build/vr4300_reuse.o: CFLAGS += -Ibuild
+build/ai.o build/ai_setup.o build/vr4300_reuse.o build/rdp.o build/rdp_copy_0d.o: build/mode_config.inc
+build/ai.o build/ai_setup.o build/vr4300_reuse.o build/rdp.o build/rdp_copy_0d.o: CFLAGS += -Ibuild
 # Keep the UI and result formatter compact so timing fixtures retain
 # their qualified RDRAM layout as the report grows.
 build/main.o: CFLAGS += -Ibuild -Os
@@ -101,7 +107,8 @@ build/mode_config.inc: force-batch-config
 	@mkdir -p $(@D)
 	@printf '%s\n' '#define ACCU64_START_FAST $(ACCU64_FAST)' \
 	    '#define ACCU64_AI_SETUP_DIAGNOSTIC $(ACCU64_AI_SETUP_DIAGNOSTIC)' \
-	    '#define ACCU64_CPU_TRAVERSAL $(ACCU64_CPU_TRAVERSAL)' > $@.tmp
+	    '#define ACCU64_CPU_TRAVERSAL $(ACCU64_CPU_TRAVERSAL)' \
+	    '#define ACCU64_RDP_FROZEN_QUEUE $(ACCU64_RDP_FROZEN_QUEUE)' > $@.tmp
 	@cmp -s $@.tmp $@ || mv $@.tmp $@
 	@rm -f $@.tmp
 

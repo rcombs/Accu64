@@ -1,4 +1,5 @@
 #include "rdp_test.h"
+#include "mode_config.inc"
 
 #include <libdragon.h>
 
@@ -410,6 +411,9 @@ __attribute__((cold)) void accu_rdp_wrap_emit(unsigned id, struct text_chunk *ch
         accu_rsp_graphics_break_emit(id, chunk, emit);
         accu_copy_0d_emit(id, chunk, emit);
         accu_imem_halt_emit(id, chunk, emit);
+#if ACCU64_RDP_FROZEN_QUEUE
+        accu_rdp_frozen_queue_emit(id, chunk, emit);
+#endif
         return;
     }
     for (unsigned arm = 0; arm < 2; ++arm) {
@@ -507,6 +511,9 @@ const struct accu_test accu_rdp_tests[] = {
     {RDP_COPY_0D_LAST, "rdp.copy16-0d-steep-z", accu_copy_0d_steep_z},
     {RSP_IMEM_HALT_ID, "rsp.imem-halt-queued-drain", accu_imem_halt_drained},
     {RSP_IMEM_HALT_BLOCKED_ID, "rsp.imem-halt-blocked-dpc", accu_imem_halt_blocked},
+#if ACCU64_RDP_FROZEN_QUEUE
+    {RDP_FROZEN_QUEUE_ID, "rdp.copy16-frozen-pending-range", accu_rdp_frozen_queue},
+#endif
 #define PAIR_CASE(id, initial, command) {id, "DPC CPU " #initial "/" #command, cpu_##id},
 #include "rdp_pairs.inc"
 #undef PAIR_CASE
