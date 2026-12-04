@@ -1,5 +1,80 @@
 # Console qualification
 
+## RDP texture-load completion
+
+ID 1100 was built from revision `199e98d` with the pinned SDK.
+ROM SHA-256
+`93be32c422c566f6649274c99fe1a4b08c372dc5ac4a4404297d15b30dd491b2`.
+The NTSC N64 with Expansion Pak and EverDrive-64 X7 cold-booted
+twice from volatile USB with four neutral controllers. Each
+604-row startup batch recorded 225 exact matches, 143 timings in
+range, 231 observations and one expected breakpoint. IDs 306–308
+were intentionally skipped and ID 139 retained the EverDrive boot
+difference. Both targeted `RUN 1100` reruns passed. All six
+corrected optical packets matched the USB reports.
+[Standalone schedule](rdp.md#texture-load-completion)
+
+The two arm orderings in each startup and rerun give eight timing
+samples per matrix cell. Every arm reached its offered END, raised
+and acknowledged MI.DP, and retained the source and color guards.
+The changed-source NOP control copied the primed texels. The
+LoadBlock control copied the new texels at the same source address.
+The initial calibration link moved the paced-RDP buffers and ID 378
+went outside its existing range. The qualification link restores
+the paced scanout and DMA area addresses. ID 378 passed both boots
+with its original limits.
+
+The table gives signed conservative bounds in CP0 Count based on
+the raw DP brackets. The base and COPY lists contain the same
+number of command qwords at each repetition count.
+
+| Bytes | Reps | LoadSync − NOP, no draw | LoadSync − NOP, COPY | LoadBlock − LoadSync, no draw | LoadBlock − LoadSync, COPY |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 128 | 1 | -93 to +88 | -65 to +251 | -10 to +125 | -10 to +122 |
+| 128 | 16 | +106 to +363 | +206 to +351 | +774 to +976 | +737 to +944 |
+| 512 | 1 | -67 to +126 | -67 to +121 | +58 to +292 | +102 to +246 |
+| 512 | 16 | +208 to +353 | +195 to +352 | +2,644 to +3,001 | +2,638 to +2,962 |
+| 2,048 | 1 | -66 to +124 | -67 to +135 | +557 to +810 | +557 to +742 |
+| 2,048 | 16 | +165 to +360 | +198 to +349 | +10,487 to +11,006 | +10,473 to +11,017 |
+
+For the long no-draw LoadBlock arm, END was accepted by +124
+Count, CURRENT reached END at +4,742 to +5,041, and raw MI.DP
+arrived at +10,970 to +11,425. Those observations bound different
+events. The DPC TMEM counter advanced by 13,504–14,042 between
+the surrounding samples. COPY minus no draw overlapped zero at
+16 repetitions across all three operations and all load sizes.
+The scored no-draw LoadBlock-minus-LoadSync midpoint was
+10,585–10,937 Count across the four launches, inside the
+9,600–12,000 acceptance window.
+
+On the exact ROM, ares v16 and Mupen v23 passed the data and
+terminal-state checks and both scored 0 Count for the long
+no-draw contrast. Signed native-minus-physical interval residuals
+for that contrast were -11,156 to -10,337 Count on ares
+and -11,087 to -10,406 Count on Mupen.
+The archived comparison retains the separate COPY tail and
+LoadSync deltas and the 512-byte holdout.
+
+The q1701 scene observer motivated the isolation of texture
+traffic from framebuffer activity. Its terminal graphics-SP
+sample and kernel-DP timestamp measure a different schedule.
+The B3956 parked scene remains a separate renderer control. A
+fresh v16 replay of its pinned cartridge
+`a98ca73d7cae1770a319b2f89d408f0b346794af5bf02e6f64e11431127e5039`
+was within 4.80% of the physical Count on all 14 arms, with the
+two established flat-opaque color differences. The earlier sealed
+pause-scene stage measured within 4.4%.
+Research receipts `cursor-q1701-scene-preemption-n64-01.json`
+and `reference-pause-pi-order-01.json`.
+
+First USB wire SHA-256 `77a053e99620b86f51d8b0bc13fbc5122c582f29ac9533b1db28d27b69276cbd`.
+First USB text SHA-256 `30bdfb057f8f389821a6d585b071362fdd43ab16573eeab81f7ed7906d35bd12`.
+Holdout USB wire SHA-256 `a6fba507ae0fe3799cd97d9405b9fd192e0fd8c3ea8ec254a1a5b82bee130acc`.
+Holdout USB text SHA-256 `87c81cc0e30337d67d8cea07a5c50b2702fc0f13f966fabb3839bd54d181ed41`.
+Ares RAM packet SHA-256 `a1fb04201c4f5f5ad12ea1ebf279bc8f5a6925fdaaefe79748e51d72f576b68a`.
+Mupen RAM packet SHA-256 `0ce12fdcbbf197343d7764041c8c7edc13420d38a5bd3368fd421833ce6f0402`.
+B3956 v16 packet SHA-256 `e02338dce9cf19531934be7d120b894d66e6217b254d84c029d0212213aafaf0`.
+
 ## Queued START and END behind a wrapped range
 
 ID 309 was built from revision `4dfd1c9` with the pinned SDK.
