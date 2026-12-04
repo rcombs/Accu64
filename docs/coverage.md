@@ -33,6 +33,7 @@ until it has been run under those conditions.
 | 307–308 | [Standalone COPY32 rectangle](rdp.md#standalone-copy32-rectangle-and-fresh-start) | Two exact pixel patterns, independent post-copy marker, acknowledged FullSync and subsequent START and FullSync |
 | 309 | [Queued START and END behind a wrapped range](rdp.md#queued-start-and-end-behind-a-wrapped-range) | Bounded low wrap with both pending flags, START-only and NOP controls, separate RSP notification and DP acknowledgements |
 | 1100 | [Texture-load completion](rdp.md#texture-load-completion) | Matched NOP, LoadSync and LoadBlock timing, RGBA16 COPY control and TMEM publication |
+| 1101 | [SIG2-clear BREAK with graphics pending](rsp.md#sig2-clear-break-with-a-graphics-completion-pending) | Prior DP ACK and normal SP notifications, later graphics retirement, and SIG2-clear BREAK with IRQ and no-IRQ controls |
 | 310–377 | `dpc-status-pairs-n64-01` | All 68 CPU and RSP clear/set combinations, repeated readback and unchanged cursor |
 | 380 | [VI queue across graphics receive](rdp.md#one-entry-vi-queue-across-graphics-receive) | Matched graphics completion before and during a VI deadline, separate raw VI and handler brackets, and a full token queue after graphics receive |
 | 388 | [Scalar operand visibility within a wrapping IMEM row](rsp.md#rsp-operand-visibility-within-a-wrapping-imem-row) | Row-tagged LUI results at a taken call target and a return delay slot, with resident and drained controls |

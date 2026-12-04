@@ -960,3 +960,30 @@ around the same absolute centers and for the two dependency
 contrasts. Each cadence requires every paired taken-minus-untaken
 interval to fit +1,280–1,792 Count. This scores CPU-visible
 completion separately from the effect of the preceding ADDIU.
+
+### SIG2-clear BREAK with a graphics completion pending
+
+ID 1101 follows the notification routing controls in IDs 295–297
+and the active-IMEM-DMA sequence in ID 389. The CPU stages a prior
+standalone FullSync with dispatch frozen. It launches a resident
+audio control with SIG2 preset, unfreezes the RDP, and observes
+and acknowledges the old DP before the first SP. A resident graphics producer reuses the ID 381
+RSP submission path to offer the synthetic fill list, set SIG2,
+and complete. The guest verifies and acknowledges that SP
+notification independently. Both SIG2-set events use BREAK with
+INTR_BREAK enabled.
+
+The final audio launch reuses the same instruction body as the
+first, with SIG1/SIG2 clear. The three arms place it before later
+MI.DP, after later MI.DP and its ACK, or before later MI.DP with
+INTR_BREAK disabled. In the last control, HALT/BROKE and the
+post-BREAK PC witness retirement with MI.SP clear. In the IRQ
+arms, the guest observes raw MI.SP, then checks that ACK clears it
+and preserves HALT/BROKE. The subsequent FullSync and its ACK are
+tracked separately. The guest does not run a game event queue.
+
+Each run records END acceptance, terminal CURRENT, raw MI,
+SP_STATUS and SP PC. In particular, the tuple at final audio
+launch and at BREAK shows whether command fetch is still active.
+The signed graphics-SP-to-DP Count bracket measures completion
+latency independently of those command-bus observations.

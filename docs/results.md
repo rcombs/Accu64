@@ -845,3 +845,19 @@ a contrast selector for operation. Selectors 0 and 1 are
 LoadSync minus NOP and LoadBlock minus LoadSync. Selectors 2–4
 are COPY minus no draw for the three operations respectively.
 Each contrast is a signed lower and upper Count bound.
+
+For ID 1101, `GFXBREAK` gives ID, repetition, arm (outstanding,
+drained, outstanding with INTR_BREAK disabled), failure bitmap,
+list base and END, VI position, then END-acceptance and terminal
+CURRENT brackets. `GFXBREAKPRIOR` and `GFXBREAKBEFORE` give raw MI,
+SP_STATUS, SP PC and DPC START/END/CURRENT/STATUS before the
+first and final audio releases respectively.
+
+`GFXBREAKSTART` gives the three release brackets. `GFXBREAKIRQ`
+gives the event index (prior DP, audio SP, graphics SP, audio
+BREAK, later DP), its Count bracket, raw MI, SP_STATUS, SP PC,
+DPC START/END/CURRENT/STATUS, ACK bracket, then raw MI and
+SP_STATUS after ACK. In the interrupt-disabled arm the last
+audio event brackets HALT/BROKE and its ACK is omitted.
+`GFXBREAKTAIL` gives the signed raw later-DP minus graphics-SP
+bracket in Count.
