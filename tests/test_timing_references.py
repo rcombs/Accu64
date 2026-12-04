@@ -13,6 +13,7 @@ ROOT = Path(__file__).resolve().parents[1]
 # Final calibration for receipts captured before the vertical-blank setup.
 LEGACY_PACED_BOUNDS = {378: (-51200, -41200), 379: (-37400, -29400)}
 LEGACY_DIRTY_CACHE_BOUNDS = {
+    33: (2633, 2636),
     711: (9002, 9006), 719: (9008, 9011), 739: (-4, 8),
     743: (-5, 6), 753: (4181, 4187), 757: (3613, 3618),
 }
