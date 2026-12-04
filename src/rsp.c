@@ -3168,6 +3168,124 @@ static void imem_queue_quiet(void)
     __asm__ volatile("mtc0 %0,$12; nop; nop; nop" :: "r"(sr & ~1u) : "memory");
 }
 
+enum {
+    MIXED_MAILBOX_WORDS = 10, MIXED_CODE_WORDS = 31, MIXED_GUARD = 0x69b47c23,
+    MIXED_DMEM_FIRST = (MIXED_DMEM_LOCAL - 8) / 4,
+    MIXED_DMEM_WORDS = MIXED_ROWS * 2 + 4,
+    MIXED_SHORT_WORDS = ((MIXED_ROWS - 1) * MIXED_STRIDE + 16) / 4,
+};
+static uint32_t mixed_dmem[MIXED_DMEM_WORDS]
+    __attribute__((section(".gnu.linkonce.b.accu64_mixed_dmem")));
+static uint32_t *mixed_source __attribute__((section(".gnu.linkonce.b.accu64_mixed_source")));
+static bool mixed_saved __attribute__((section(".gnu.linkonce.b.accu64_mixed_saved")));
+
+static void mixed_restore(void)
+{
+    accu_wrapping_imem_restore();
+    if (sp_registers[STATUS] & SP_DMA_FLAGS)
+        return;
+    if (mixed_saved)
+        for (unsigned i = 0; i < MIXED_DMEM_WORDS; ++i)
+            sp_dmem[MIXED_DMEM_FIRST + i] = mixed_dmem[i];
+    free(mixed_source);
+    mixed_source = NULL;
+    mixed_saved = false;
+}
+
+__attribute__((cold)) bool accu_mixed_imem_prepare(struct mixed_imem_geometry *g)
+{
+    const unsigned regs[] = {8, 9, 10, 11, 12, 13, 14};
+    _Static_assert((int)MIXED_CODE_WORDS <= PROGRAM_WORDS, "Saved IMEM window");
+    _Static_assert(MIXED_MAILBOX_WORDS + 1 <= DATA_WORDS, "Saved DMEM words and FC0");
+    accu_on_cleanup(mixed_restore);
+    if (!acquire_max_imem_source())
+        return false;
+    if (!mixed_source)
+        mixed_source = memalign(16, MIXED_SHORT_WORDS * 4);
+    if (!mixed_source || !save_wrapping_imem(regs, sizeof regs / sizeof *regs, MIXED_CODE_WORDS, 0, MIXED_MAILBOX_WORDS))
+        return false;
+    for (unsigned i = 0; i < MIXED_DMEM_WORDS; ++i)
+        mixed_dmem[i] = sp_dmem[MIXED_DMEM_FIRST + i];
+    mixed_saved = true;
+    imem_queue_quiet();
+    for (unsigned i = 0; i < MIXED_SHORT_WORDS; ++i)
+        mixed_source[i] = 0x87e65d0fu;
+    for (unsigned row = 0; row < MIXED_ROWS; ++row) {
+        uint32_t *words = mixed_source + row * MIXED_STRIDE / 4;
+        words[0] = 0xb1500000u | row;
+        words[1] = 0xb2600000u | row;
+    }
+    data_cache_hit_writeback(mixed_source, MIXED_SHORT_WORDS * 4);
+    const uint32_t first = (uintptr_t)max_imem_source & 0x007fffffu;
+    const uint32_t next = (uintptr_t)mixed_source & 0x007fffffu;
+    *g = (struct mixed_imem_geometry){
+        first, first + MAX_IMEM_SPAN, next, next + (MIXED_ROWS - 1) * MIXED_STRIDE + 8,
+    };
+    return true;
+}
+
+__attribute__((cold)) void accu_mixed_imem_stage(const struct mixed_imem_geometry *g, bool late, bool same_bank)
+{
+    const uint32_t code[MIXED_CODE_WORDS] = {
+        0x8c080000, 0x3c0affff, ACTIVE_ORI(10, 10, 0xfffe), ACTIVE_ORI(9, 0, MAX_IMEM_LOCAL),
+        ACTIVE_MTC0(9, MEM_ADDR), ACTIVE_MTC0(8, DRAM_ADDR), ACTIVE_MTC0(10, READ_LEN),
+        ACTIVE_ORI(12, 0, 0x2547), ACTIVE_SW(12, 0, 0x0c),
+        ACTIVE_MFC0(11, SP_DMA_BUSY_REG), late ? 0x1560fffe : 0, 0,
+        0x8c080004, 0x8c090008, 0x3c0a4316, ACTIVE_MTC0(9, MEM_ADDR), ACTIVE_MTC0(8, DRAM_ADDR),
+        ACTIVE_MFC0(11, STATUS), ACTIVE_MFC0(12, READ_LEN), ACTIVE_MFC0(13, WRITE_LEN),
+        ACTIVE_MTC0(10, READ_LEN), ACTIVE_MFC0(14, STATUS),
+        ACTIVE_SW(11, 0, 0x10), ACTIVE_MFC0(11, READ_LEN),
+        ACTIVE_SW(12, 0, 0x14), ACTIVE_MFC0(12, WRITE_LEN),
+        ACTIVE_SW(13, 0, 0x18), ACTIVE_SW(14, 0, 0x1c),
+        ACTIVE_SW(11, 0, 0x20), ACTIVE_SW(12, 0, 0x24), 13,
+    };
+    stage_wrapping_imem(code, MIXED_CODE_WORDS, (MAX_IMEM_LOCAL & 0xfff) / 4, MIXED_CODE_WORDS, 0);
+    write_program(code, MIXED_CODE_WORDS);
+    for (unsigned i = 0; i < MIXED_MAILBOX_WORDS; ++i)
+        sp_dmem[i] = UINT32_MAX;
+    for (unsigned i = 0; i < MIXED_DMEM_WORDS; ++i)
+        sp_dmem[MIXED_DMEM_FIRST + i] = MIXED_GUARD;
+    sp_dmem[0] = g->first;
+    sp_dmem[1] = g->next | 4;
+    sp_dmem[2] = (same_bank ? MIXED_IMEM_LOCAL : MIXED_DMEM_LOCAL) | 5;
+    sp_dmem[0xfc0 / 4] = 0;
+    *sp_pc = PROGRAM_OFFSET;
+    sync_access();
+}
+
+__attribute__((cold)) uint32_t accu_mixed_imem_payload(bool same_bank, uint32_t *witness, uint32_t *payload)
+{
+    for (unsigned i = 0; i < 7; ++i)
+        witness[i] = sp_dmem[3 + i];
+    const uint32_t *tail = max_imem_source + (MAX_IMEM_ROWS - 1) * PROGRESS_STRIDE / 4;
+    payload[0] = sp_imem[0x3f0 / 4];
+    payload[1] = sp_imem[0x7c0 / 4];
+    const unsigned local = same_bank ? MIXED_IMEM_LOCAL & 0xfff : MIXED_DMEM_LOCAL;
+    volatile const uint32_t *bank = same_bank ? sp_imem : sp_dmem;
+    payload[2] = bank[local / 4];
+    payload[3] = bank[((local + MIXED_ROWS * 8 - 4) & 0xfff) / 4];
+    payload[4] = sp_dmem[MIXED_DMEM_FIRST + 1];
+    payload[5] = sp_dmem[MIXED_DMEM_FIRST + MIXED_DMEM_WORDS - 2];
+
+    uint32_t failed = 0;
+    for (unsigned i = 0; i < PROGRESS_WIDTH / 4; ++i) {
+        unsigned primary = (i - (MAX_IMEM_LOCAL & 0xfff) / 4) & 1023u;
+        unsigned next = (i - (MIXED_IMEM_LOCAL & 0xfff) / 4) & 1023u;
+        uint32_t expected = same_bank && next < MIXED_ROWS * 2 ?
+                            mixed_source[next / 2 * MIXED_STRIDE / 4 + next % 2] : tail[primary];
+        if (sp_imem[i] != expected)
+            failed |= 1;
+    }
+    for (unsigned i = 0; i < MIXED_DMEM_WORDS; ++i) {
+        unsigned next = i - 2;
+        uint32_t expected = !same_bank && next < MIXED_ROWS * 2 ?
+                            mixed_source[next / 2 * MIXED_STRIDE / 4 + next % 2] : MIXED_GUARD;
+        if (sp_dmem[MIXED_DMEM_FIRST + i] != expected)
+            failed |= next < MIXED_ROWS * 2 ? 2 : 4;
+    }
+    return failed;
+}
+
 static bool imem_queue_reached(unsigned row, uint32_t base, uint32_t dram)
 {
     return dram - base >= row * PROGRESS_STRIDE + PROGRESS_WIDTH / 4 && dram - base < MAX_IMEM_SPAN;
