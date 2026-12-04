@@ -1,5 +1,55 @@
 # Console qualification
 
+## SetTextureImage width during LoadBlock
+
+ROM SHA-256 `a502298f43ad4c86215a3b87ae3b844ba8ffab4a098f205f580fedad786b6e65`,
+source `77f8448`, ran on two NTSC N64 cold boots with Expansion Pak,
+EverDrive-64 X7 and four neutral controllers. Both 681-row batches
+had 248 exact matches, 145 timings in range, 263 observations,
+one expected fault, the known EverDrive #139 difference and 23 planned
+skips. The targeted #1129 rerun also passed on each boot. Boot A supplied
+all three verified optical packets. The #24 USB round trip measured
+129 Count and #524 detected four controllers.
+[Fixture](rdp.md#settextureimage-width-during-loadblock)
+
+Each arm ran sixteen 2,048-byte RGBA16 LoadBlocks at DXT 256 from
+the same aligned source, with S and T both zero. The SetTextureImage
+word was `FD100000` for width 1 and `FD10001F` for width 32.
+Every pair had the same width-masked command signature `2C0F3CF6`.
+All 32 arms across the cold batches and targeted reruns verified
+the source, both sets of guards and all 1,024 texels in the untimed
+COPY readback. The readback signature was `C0908DC5` in each arm.
+
+| N64 image width | END accepted, Count | CURRENT reaches END, Count | Raw MI.DP, Count | TMEM increment |
+| --- | ---: | ---: | ---: | ---: |
+| 1 | 0–116 | 4,686–4,858 | 10,869–11,035 | 13,388–13,494 |
+| 32 | 0–117 | 4,692–4,858 | 10,858–11,027 | 13,368–13,494 |
+| Paired width 1 minus 32 | −117 to +116 | −170 to +127 | −123 to +109 | |
+
+The Count brackets are relative to the sampled END write. The
+paired envelopes include zero for all three edges. The width 1
+score was 10,948 and 10,964 Count in the cold batches, then 10,942
+and 10,932 in the targeted reruns. The timing band is 10,500–11,400
+Count. The separate #1128 matrix also passed in both cold batches.
+
+On the exact scored ROM, pinned Mupen64Plus v27 and ares v20
+verified the same texture and guard data at both widths. Their
+width 1 raw-DP scores were 36 and 79 Count, respectively. The
+signed raw-DP brackets relative to the width 1 console envelope
+were −11,030 to −10,790 Count on Mupen and −11,030 to −10,722
+on ares. Both emulators had zero TMEM increment at both widths.
+
+| Source | Raw SHA-256 |
+| --- | --- |
+| Unscored N64 calibration USB | `c9a2afa265b43a400811e19a96d0c23804662f82bd0eb061c7bb8960f55d9dc4` |
+| Scored N64 boot A USB | `416f40432437fd9bd4798d9d6d6ae2d516b3d9fd329e2e40683506609ea8d3ed` |
+| Scored N64 boot B USB | `0bf52a00b5c1e7a4485faf7d92422c475594ef6162d9409289493617a57bf75e` |
+| Pinned Mupen64Plus v27 trace | `7d3c19b8ffb2e6060ed735c69242c54beb64280dd06033d88896c2aa8fb84423` |
+| Pinned ares v20 trace | `4f1b02f48c5ce4e11a52f479fb4b91c34c1fbf95a843f71d91296102db47de7c` |
+
+The two exact ROMs, raw captures, component hashes and the signed
+pair comparisons are archived by the scored ROM SHA-256.
+
 ## Nonzero-DXT texture-load timing
 
 ROM SHA-256 `57ccf0a69f28c23b854e4611229f7f6933dcdc52dc74307a489b8a6dfdb5b61f`,
