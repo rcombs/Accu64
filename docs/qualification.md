@@ -1,5 +1,48 @@
 # Console qualification
 
+## IMEM cursor observer controls
+
+Source `31bfee9`, including the graphics-yield controls below, was checked
+on the NTSC N64 with Expansion Pak, EverDrive-64 X7 and four neutral
+controllers using the pinned SDK. The console-tested ROM SHA-256 is
+`0d4bb22d347098a0ae24f39a63010f6244a299ea78d6bbd8e7368c263333f9dd`.
+
+396 passed cold, targeted and full warm reruns. All nine polling and nine
+Count-only samples measured 26,400 payload bytes; all nine paired contrasts
+were zero. Both complete batches had 643 rows. The standard 24/524 USB checks
+and 14 targeted reruns completed, and 15 refresh cohorts replayed correctly.
+[Controls and narrower bands](imem-cursor.md) ·
+[Calibration and prior holdouts](../tests/fixtures/cursor-state.json)
+
+The full suite still has calibration bugs: cold 711 measured 9,008 against
+9,002–9,006 and 719 measured 9,007 against 9,008–9,011; warm 753 measured
+4,188 against 4,181–4,187. The established X7 boot-format difference at 139
+also remained. These are failing results, not a clean full-suite qualification.
+The boot summary shows 228 matches, 141 timings in range, two outside,
+262 observations, one expected breakpoint and eight planned manual skips.
+
+The tracked summary, first results page and ID 24 detail come from this ROM.
+Their optical packets matched USB generations 1, 1 and 2 and were visually
+checked, including `Git 31bfee9`. The warm summary capture was undecodable.
+All 70 host tests pass, CI is green, and every commit boundary built and
+passed its applicable host tests. Static storage ends at `8037B640`, leaving
+about 530 KiB of base RAM.
+
+Before the current-main rebase, normal holdout ROM
+`8aaecbca4d1dbd1acef7fd5f91f8bf3ae1f013fc4fac435466448ea12d803556`
+passed 396 cold/targeted/warm but exposed warm 719, 854/856 and 1022 failures.
+The SDK-capped 4 MiB holdout ROM
+`22b4b73b26314d54f0a75b6c73b268041a187d258369cd7804bd803e9e319925`
+completed both 643-row batches, reporting resource skip 2 for 396 and preserving
+heap/stack bounds and all 32 upper-memory canaries at every publication.
+Its cold 379 result failed; warm retained only 139 and expected skips.
+The integrated build retains the same 396 assembly and fixture addresses.
+
+Source, ELF, raw USB, captures, excluded experiments and commit checks are
+retained by ROM hash in the local archive. An Expansion Pak was physically
+installed throughout; physical Jumper Pak and fresh PAL qualification remain
+outstanding.
+
 ## Graphics-yield drain timing on NTSC
 
 Two diagnostic ROMs ran on the NTSC N64 with an Expansion Pak, EverDrive-64
@@ -56,7 +99,7 @@ endpoints of every trial. The other TV modes retain the prior wide band.
 | 1 | 33 | 266,066–266,192 |
 | 2 | 33 | 266,066–266,223 |
 
-The checked-in screenshots use source `ae1dc0f`, the pinned libdragon
+That qualification's screenshots used source `ae1dc0f`, the pinned libdragon
 SDK, and ROM SHA-256
 `1ec5c9ae9d50bd4f37aadb8acccacad4a52182b73f1b81a54ad08abc769f5555`.
 The NTSC N64 with Expansion Pak booted the ROM over EverDrive-64 X7
