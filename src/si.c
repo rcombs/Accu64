@@ -14,6 +14,7 @@ enum {
     MUTATION_COUNT = 512,
     WINDOW_COUNT = 131072,
     QUIET_COUNT = 32768,
+    RESET_SETTLE_COUNT = 131072,
     POLL_LIMIT = 65536,
 };
 
@@ -414,6 +415,15 @@ static uint32_t identify(unsigned mask, unsigned command, struct joybus_info *in
     return failures;
 }
 
+static uint32_t detect_controllers(unsigned mask, struct joybus_info *info,
+                                   struct accu_si_poll_window *window)
+{
+    /* Let the first valid exchange settle the controller bus before using
+     * presence as a witness for later commands. */
+    uint32_t failed = identify(mask, JOYBUS_INFO, info, window);
+    return failed ? failed : identify(mask, JOYBUS_INFO, info, window);
+}
+
 static uint32_t check_buttons(unsigned mask, unsigned connected, bool neutral)
 {
     volatile const uint8_t *reply = (const void *)uncached_scratch()->left;
@@ -447,7 +457,7 @@ bool accu_overlap_si_claim(struct accu_result *result, unsigned *connected)
         return false;
     struct joybus_info info;
     struct accu_si_poll_window window;
-    uint32_t failed = identify(15, JOYBUS_INFO, &info, &window);
+    uint32_t failed = detect_controllers(15, &info, &window);
     if (failed) {
         accu_exact(result, failed, 0);
         return false;
@@ -606,7 +616,7 @@ static void controller_timing(struct accu_result *result, unsigned mask, unsigne
         return;
     struct joybus_info initial;
     struct accu_si_poll_window preflight;
-    uint32_t failures = identify(mask, JOYBUS_INFO, &initial, &preflight);
+    uint32_t failures = detect_controllers(mask, &initial, &preflight);
     if (failures) {
         accu_exact(result, failures | (1u << 10), 0);
         return;
@@ -615,9 +625,14 @@ static void controller_timing(struct accu_result *result, unsigned mask, unsigne
         accu_skip(result, 0x400u | initial.unsupported);
         return;
     }
-
     struct accu_si_poll_window *samples = poll_windows[id - POLL_MIN_ID];
     for (unsigned n = 0; n < TIMING_SAMPLES; ++n) {
+        /* Keep resets spaced from the INFO preflight and preceding resets.
+         * Controller recovery time is outside the scored PIF read. */
+        if (command == JOYBUS_RESET) {
+            uint32_t start = count_now();
+            while (count_now() - start < RESET_SETTLE_COUNT) {}
+        }
         if (command == JOYBUS_READ) {
             failures = controller_buttons(mask, initial.connected, false, &samples[n]);
         } else {
