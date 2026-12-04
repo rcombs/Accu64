@@ -1,5 +1,49 @@
 # Console qualification
 
+## Seeded COPY16 and startup TMEM landing
+
+ROM SHA-256 `6626490534c0e30773daa1ee51166795222911c7a28c85ecae8a5f0bca9b8a33`, source `b208203`,
+ran on six NTSC N64 cold boots with Expansion Pak, EverDrive-64 X7
+and four neutral controllers. Each 675-row boot batch had
+246 exact matches, 143 timings in range, 263 observations,
+one expected fault, the known EverDrive #139 difference and
+21 planned skips. #1125 captured all 2,048 halfwords with intact
+guards each time. Its USB rerun reproduced the retained bytes and
+fingerprint. #1110 and #1111 verified all eight COPY16 output pixels
+at both checkpoints. #1102, #1103, #1105 and #1107 passed on
+individual cold boots. The straight arms of #1102 and #1103 both
+returned seed-A tag 107 at the first pixel, outside the short upload.
+
+The three checked-in optical screenshots came from the first boot.
+Their packets matched USB generations 1, 1 and 2. The #24 round
+trip measured 130 Count and #524 reported all four controllers.
+
+### D-cache index timing
+
+Before calibration, ROM `e0c2417f557c9c9358e53afc1262fb0f209ab0e1ed1fe69ab1004cb3edfc7dde`
+measured #33 at 2,636–2,637 Count across two cold boots and a
+targeted rerun. All cache data and quiet-device checks passed.
+DPC STATUS settled at `080` with stationary cursors after the
+startup copy. The two earlier current-main controls had STATUS
+`0A8` and measured 2,635–2,636 Count. The timed sweep and scratch
+addresses matched between ROMs. The upper bound now includes
+2,637 Count for the 16-dirty-line case.
+
+| Targeted tests after boot | Startup TMEM fingerprint | USB wire SHA-256 |
+| --- | --- | --- |
+| #24, #524, #1125, #1110 | `C7BEDDD2` | `b3eb2d43f623db1547e839e45465bd91843bb227f94e39569b008fa66d2b52e3` |
+| #1102 | `6D4C941C` | `a181c804434365c61faa23b6fea624c661fa76f79cdf9497972cc046b8bf4278` |
+| #1103 | `C88987E5` | `047eb0b143211b3fa0ee93c13ed311359540801e55ddd40356729b7064689509` |
+| #1105 | `FAFC2E79` | `fc5753b6e66d25e4eba0cd7e60ddcc084ab638d5f447abc348be6342e8b8237d` |
+| #1107 | `FABC668F` | `ef83f052ec4de1efa7e22c9079bd116d04cd095be31964b6eb99e055c6dbf5b3` |
+| #1111 | `294B55E0` | `f1dad31630267161b4a0db7948b16a8a0cb572300ec7d28f6b17694542f4240e` |
+
+The tested source, exact ROM, optical captures, USB packets and
+the two pre-calibration captures are archived by the tested ROM
+SHA-256. The landing ELF matches the tested loadable segments
+apart from the displayed source revision.
+[Fixture](rdp.md#startup-tmem-readback)
+
 ## Startup TMEM across X7 cold boots
 
 Three ordinary USB launches used the same NTSC N64, Expansion Pak,
