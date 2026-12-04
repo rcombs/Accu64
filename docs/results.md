@@ -828,6 +828,15 @@ values, and REF_ROW. Result bits 0–3 score the edge setup,
 4–7 the gate and OPT readbacks, 8 restoration, 9–12 the
 disabled samples and 13–16 beam progression.
 
+ID 1232 emits `VISETUP` with decimal ID and phase (0 before harness
+park, 1 case entry, 2 visible, 3 empty windows, 4 disabled, 5
+restored). Fields follow in order for CONTROL, ORIGIN, decimal
+WIDTH, INTR and V_TOTAL, then hexadecimal H_TOTAL, LEAP, H_START,
+V_START, X_SCALE and Y_SCALE. `VIBEAM` gives decimal ID, phase,
+sample, lower and upper Count and hexadecimal CURRENT. `VIWRAP`
+gives ID, phase, Count bracket and the last and first hexadecimal
+CURRENT at a sampled field wrap.
+
 ID 397 emits `IMEMSLOT` with decimal ID, repeat and arm. It then
 reports hexadecimal first-row cursor target offset, source base and
 RSP SP_DRAM_ADDR before the call, decimal DMA_BUSY, hexadecimal

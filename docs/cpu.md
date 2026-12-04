@@ -79,6 +79,26 @@ disabled BANK and REF_ROW, and restoration. The enabled phase
 relationship and spacing remain observations.
 [Qualification](qualification.md#ri-bank-and-ref_row-phase)
 
+## VI setup and beam witness
+
+ID 1232 samples the inherited VI mode twice. The harness first
+records V_TOTAL, H_TOTAL, LEAP, scanout registers and eight bracketed
+CURRENT reads before parking VI. The case then collects the same
+passive snapshot at entry, before its own mode writes. A cold batch
+captures the launcher state before the SDK initializes its display.
+A targeted rerun captures the current SDK display setup. Those
+values are observations.
+
+The programmed arms all use V_TOTAL 525, H_TOTAL 3093 and LEAP
+`0C150C15`. The visible arm selects a private RGBA16 buffer and a
+small display window. The empty-window arm clears both windows
+with the same pixel depth. The disabled arm keeps the empty windows
+and sets VI_CONTROL to zero. The first two arms record a field wrap
+and successive CURRENT values. The disabled arm samples CURRENT
+after a short settle. All arms retain their Count brackets and the
+fixture restores the entry registers. [Raw result format](results.md#text)
+[Qualification](qualification.md#vi-setup-and-beam-witness)
+
 ## Refresh-free memory baselines
 
 IDs 32–35, 700–763, 781–795 and 900–947 suppress automatic RDRAM refresh
