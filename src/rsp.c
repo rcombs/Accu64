@@ -2340,8 +2340,14 @@ __attribute__((cold)) static void emit_prefix(struct text_chunk *chunk, rsp_timi
     }
 }
 
+static void emit_dma_row(struct text_chunk *chunk, rsp_timing_text_line emit);
+
 __attribute__((cold)) void accu_rsp_timing_emit(unsigned id, struct text_chunk *chunk, rsp_timing_text_line emit)
 {
+    if (id == RSP_DMA_ROW_ID) {
+        emit_dma_row(chunk, emit);
+        return;
+    }
     if (id == RSP_DMA_PREFIX_ID) {
         emit_prefix(chunk, emit);
         return;
@@ -5338,6 +5344,8 @@ STRIDE_CASES(DECLARE_STRIDE)
 #define REGISTER_STRIDE(id, function, label, direction, width, rows, skip) \
     {id, "rsp.dma.stride-" label, function},
 
+#include "rsp_dma_row.inc"
+
 const struct accu_test accu_rsp_tests[] = {
     /* CPU MMIO provides a control independent of the RSP length decoder. */
     {200, "sp.dma.read-row-stride", dma_read_rows},
@@ -5368,6 +5376,7 @@ const struct accu_test accu_rsp_tests[] = {
     {RSP_FC0_ID, "rsp.fc0-data-scheduler", fc0_scheduler},
     {RSP_SCALAR_BRANCH_ID, "rsp.scalar-branch-issue", scalar_branch},
     {RSP_DMA_PREFIX_ID, "rsp.ordinary-dma-prefix", rsp_dma_prefix},
+    {RSP_DMA_ROW_ID, "rsp.dma.single-row-page-split", rsp_dma_row_boundary},
     {RSP_CACHE_WRITEBACK_TAG, "cpu.dcache.hit-writeback-tag", cache_writeback_tag},
     {RSP_CACHE_WRITEBACK_CONFLICT, "cpu.dcache.hit-writeback-conflict", cache_writeback_conflict},
     {RSP_CACHE_DIRTY_CONFLICT, "cpu.dcache.dirty-conflict", cache_dirty_conflict},
