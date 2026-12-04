@@ -1,5 +1,56 @@
 # Console qualification
 
+## Framebuffer reads and Z traffic
+
+ROM SHA-256 `9fb7dee4383c3099a6aa0b412392647db08ac466b65b43183bcb4c155825b021`,
+source `ca0c4c8`, ran on two NTSC N64 cold boots with Expansion Pak,
+EverDrive-64 X7 and four neutral controllers. Both 683-row batches
+had 250 exact matches, 145 timings in range, 263 observations,
+one expected fault, the known EverDrive #139 difference and 23
+planned skips. #1131 and #1132 matched in both batches and both
+targeted #1132 reruns. The qualification used raw USB. OBS stopped
+at its crash-recovery prompt before new optical frames could be
+captured. [Fixture](rdp.md#framebuffer-reads-and-z-traffic)
+
+All 64 trials across the batches and targeted reruns reached END,
+raised and acknowledged fresh MI.DP and matched the original
+standalone ROM's mode-specific color and depth witnesses. The
+outside guards retained both clear values. With Z disabled, the
+full depth surface matched its far-clear hash. The color hash of
+the no-Z read-on mode distinguished it from the other modes at
+each height.
+
+| Footprint rows | Z | N64 CURRENT contrast | N64 raw DP contrast | ares v20 raw DP contrast |
+| --- | --- | ---: | ---: | ---: |
+| 4 | Enabled | +11,196 to +11,399 | +11,595 to +11,752 | +5,910 to +6,014 |
+| 4 | Disabled | +9,213 to +9,422 | +9,507 to +9,673 | +5,910 to +5,971 |
+| 16 | Enabled | +41,393 to +41,621 | +42,749 to +42,937 | +23,807 to +23,869 |
+| 16 | Disabled | +37,120 to +37,427 | +38,327 to +38,596 | +23,794 to +23,856 |
+
+The intervals are signed image-read-on minus read-off brackets
+in CP0 Count. With Z enabled, the N64 raw DP read cost increased
+by +1,975 to +2,236 Count at four rows and +4,153 to +4,537 at
+16 rows. Ares's corresponding interaction brackets include zero.
+With Z enabled, its shortfall against N64 was 5,581–5,842 Count
+at four rows and 18,880–19,130 at 16. Mupen64Plus v27's raw DP
+read contrasts ranged from −11 to +57 Count. Both pinned engines
+ran the exact scored ROM, matched the image and device checks,
+and scored `0xFF00` for the eight timing misses. The raw archive
+contains absolute timings for all modes and both Z contrasts.
+
+| Source | Raw SHA-256 |
+| --- | --- |
+| Original standalone N64 packet | `fd7ddace86a79a220032f32a46e243e51118e9d19ab1a1fcc4aaa4754f24c8fd` |
+| Unscored N64 calibration USB | `2b4c2104698401a230e23e345139de3618e64977a74773780e08526beccd0c0f` |
+| Scored N64 boot A USB | `8eece2b919e9832cdfec1e919aab340c98459837867ee8b85050f35d67e697fa` |
+| Scored N64 boot B USB | `53b1b3177a9338923164bb294b73c68fb641dd99127554bfe8197caf32316a1b` |
+| Pinned ares v20 trace | `a6c459dd8d9ad89fadbc61ddc5e5b1c2f1b8535dd17caf2e33ea695fd523b7ac` |
+| Pinned Mupen64Plus v27 trace | `8d2cbfc307633426ccad52bad83fdd8e14b6b73cb0d61a9cead71bbf1b3875fa` |
+
+The exact ROMs, USB captures, original standalone receipts,
+pinned component hashes and signed comparisons are archived by
+the scored ROM SHA-256.
+
 ## Repeated opaque triangles
 
 ROM SHA-256 `7d36745644610889289a0f585760733f06ef9bda8d4f0d9e088269fe0bc4b06b`,
