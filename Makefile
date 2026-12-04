@@ -105,6 +105,8 @@ build/rsp.o build/wrapping_dma_bandwidth.o: CFLAGS += -Os
 # Keep the refill probe and its scratch bank at the qualified RDRAM addresses.
 build/si.o build/ai.o: CFLAGS += -Os
 build/vi_paced_rdp.o build/wire_device_overlap.o build/memory.o build/refill.o: CFLAGS += -Os
+# Keep the aligned PCM and RDRAM timing buffers at their qualified addresses.
+build/refresh.o build/refresh_contention.o: CFLAGS += -Os
 
 # Leave the existing timing buffers at their qualified RDRAM addresses.
 build/contention.o build/dcache_index.o build/pi.o: CFLAGS += -Os
