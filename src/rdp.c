@@ -416,6 +416,7 @@ __attribute__((cold)) void accu_rdp_wrap_emit(unsigned id, struct text_chunk *ch
         accu_rdp_loadblock_emit(id, chunk, emit);
         accu_rdp_deferred_sync_emit(id, chunk, emit);
         accu_rdp_partial_freeze_emit(id, chunk, emit);
+        accu_rdp_opaque_emit(id, chunk, emit);
 #if ACCU64_RDP_FROZEN_QUEUE
         accu_rdp_frozen_queue_emit(id, chunk, emit);
 #endif
@@ -511,6 +512,7 @@ const struct accu_test accu_rdp_tests[] = {
     {RDP_TEXTURE_LOAD_ID, "rdp.texture-load-timing", accu_rdp_texture_load},
     {RDP_TEXTURE_DXT_ID, "rdp.texture-load-nonzero-dxt", accu_rdp_texture_dxt},
     {RDP_TEXTURE_WIDTH_ID, "rdp.texture-load-image-width", accu_rdp_texture_width},
+    {RDP_OPAQUE_TRIANGLE_ID, "rdp.opaque-triangle-timing", accu_rdp_opaque_triangle},
     {RSP_GRAPHICS_BREAK_ID, "rsp.break-while-graphics-pending", accu_rsp_graphics_break},
     {RDP_COPY_0D_FIRST, "rdp.copy16-0d-controls", accu_copy_0d_controls},
     {RDP_COPY_0D_FIRST + 1, "rdp.copy16-0d-straight-z", accu_copy_0d_straight_z},

@@ -14,6 +14,8 @@
 #define CONTENTION_PIXELS_ADDR 0x800d6480
 #define CONTENTION_PIXELS_BYTES 0x80000
 #define AI_PCM_ADDR 0x8010a000
+#define RSP_PROGRESS_ADDR 0x8024f000
+#define RSP_PROGRESS_BYTES 0x7eef0
 
 /* Cached RDRAM addresses from the qualified 776cd88 layout. Each slot
  * contains one buffer. A missing input, size change or alignment padding
@@ -67,7 +69,7 @@ SECTIONS {
         build/rsp.o(.bss.beam_saved_vi)
         FIXTURE(rsp_cpu_words,      0x8024d680, 0x20)
         FIXTURE(rsp_active_source,  0x8024d800, 0x1678)
-        FIXTURE(rsp_progress_source, 0x8024f000, 0x7eef0)
+        FIXTURE(rsp_progress_source, RSP_PROGRESS_ADDR, RSP_PROGRESS_BYTES)
         build/rsp.o(.bss.restore .bss.saved_witness)
         FIXTURE(rsp_dma_scratch,    0x802ce460, 0x80)
         build/si.o(.bss.visibility_traces)
@@ -124,6 +126,14 @@ SECTIONS {
            accu_ai_pcm >= CONTENTION_PIXELS_ADDR &&
            accu_ai_pcm + ACCU_AI_PCM_BYTES <= CONTENTION_PIXELS_ADDR + CONTENTION_PIXELS_BYTES,
            "Shared AI PCM buffer must be aligned inside the contention RDP target")
+
+    /* Keep color and Z on fixed upper base-RDRAM pages. Even a
+     * lower base-RDRAM placement changes the measured raster timings. */
+    accu_opaque_workspace = ALIGN(RSP_PROGRESS_ADDR, 0x20000);
+    ASSERT(accu_opaque_workspace % ACCU_OPAQUE_ALIGN == 0 &&
+           accu_opaque_workspace >= RSP_PROGRESS_ADDR &&
+           accu_opaque_workspace + ACCU_OPAQUE_BYTES <= RSP_PROGRESS_ADDR + RSP_PROGRESS_BYTES,
+           "Opaque triangle workspace must fit in the RSP DMA source")
 
     ASSERT(ADDR(.accu64_fixtures) >= ADDR(.sbss) + SIZEOF(.sbss),
            "Code and small data exceed space before fixed RDRAM fixtures")

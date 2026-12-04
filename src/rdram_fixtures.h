@@ -8,4 +8,8 @@
 #define ACCU_AI_PCM_ALIGN 0x2000
 #define ACCU_AI_PCM_BYTES 0x42000
 
+/* The opaque triangle case borrows the SP progress source while the RSP is idle. */
+#define ACCU_OPAQUE_ALIGN 0x800
+#define ACCU_OPAQUE_BYTES 0x2e000
+
 #endif
