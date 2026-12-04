@@ -1,5 +1,140 @@
 # Console qualification
 
+## Quiet timing windows and optional Expansion Pak
+
+Cache/refill preparation now blanks vertical fetch state, aligns after a
+long-HSYNC line edge and stops VI before scoring. Checked six-read Count
+stamps resolve CPU cycles in both groups. Relative to the preceding
+conditioned calibration, 52 cache bands and seven refill bands narrow;
+two refill bands gain one cycle to retain observed phases and margin.
+The scored instruction words remain unchanged. Dirty conflicts retain
+small envelopes, including the valid full-suite LD result of 9003 cycles.
+[Method and controls](access-state.md) ·
+[Calibration and holdout receipts](../tests/fixtures/quiet-timing.json)
+
+The NTSC N64 / X7 / four-neutral-controller checks used:
+
+| Build | ROM SHA-256 |
+| --- | --- |
+| Normal ROM | `bede5c0de3422710491922986b9e486da5630e8733af9471e2d83ca0263f9fac` |
+| SDK heap/stack capped at 4 MiB | `c35a1d40b0d34ed74b1befbe5c09cf90b043e19e7248db454caa720c64f56685` |
+
+Both completed 594 rows cold and warm, with all 83 cache/index/refill timings
+in range, plus targeted USB reruns. Eight hot cache costs stayed exactly
+517 CPU cycles and their four paired contrasts zero. Refresh-contention
+receipts independently reconstructed all ten cohorts in each run.
+The normal cold summary had 197 matches, 132 timings in range,
+262 observations and one expected breakpoint. The known X7 boot-format
+bug (139), controller-fixture timing (539) and warm PI skip (600) remain.
+
+Normal static storage ends at `8032B8D8`, leaving about 850 KiB of base RAM;
+the default linker budget reserves at least 512 KiB for runtime storage.
+The capped diagnostic sets RAM size and stack before constructors, checks
+heap/stack bounds and verifies 32 upper-memory canaries at every publication.
+ID 1130 returned `00` at 4 MiB and `F0` with normal 8 MiB detection throughout.
+A separate full opcode matrix placed buffers in Expansion Pak RAM. An
+Expansion Pak was physically installed in every run; physical Jumper Pak
+and fresh PAL qualification remain outstanding.
+
+All four normal optical packets and three capped-run packets matched USB
+and were visually inspected. The capped warm-summary capture was black and
+could not be decoded. The older visible-VI history fixture failure remains
+unresolved, though neither final run reproduced its 854/856 outliers.
+All 58 host tests pass, including raw timestamp reconstruction, bad-control
+rejection, guard recovery modeling, and replay against production bands.
+The clean build reproduces the normal ROM hash and its header CRCs verify.
+Sources, ELF files, raw receipts and failed controls are retained by ROM hash
+in the local validation archive. Earlier two-read integration receipts retain
+[their original preparation and bands](../tests/fixtures/precise-timing.json).
+
+## Explicit refresh contention and timing audit
+
+The NTSC N64 with Expansion Pak, EverDrive-64 X7 and four neutral controllers
+ran production ROM
+`15281329ad02a245b46f31aba503693e57620b27d476fbbf80a1f4b6ef39242d`.
+New observations 1100–1129 cover cached/uncached loads, SP reads/writes,
+and RDP fills with matched refresh-disabled/enabled windows. All five groups
+passed their data and device witnesses in cold, targeted and full warm runs:
+15 cohorts, 960 samples. All 83 cache/refill baseline timings also passed.
+USB checks included 24, 524, 35, 785, 791 and each new workload.
+[Method and subsystem audit](refresh.md) ·
+[Raw receipts and calibration holdouts](../tests/fixtures/refresh-contention.json)
+
+Additional valid console measurements corrected calibration at 35 (one Count
+above its prior ceiling), 785 (half a Count, plus its derived contrasts),
+854 (353–359 NTSC visible loads, retaining four-load padding), and 378
+(cold contrast up to −41,382 in four-times-Count units). PAL's separately
+measured 854 reference is unchanged. These measurements came from several
+link layouts and launch phases; they do not isolate refresh from physical
+bank placement and other arbitration effects.
+
+The cold batch completed all 593 rows with 197 exact matches, 132 timings in
+range, 261 observations and one expected breakpoint. The established X7
+format difference (139) and early controller-fixture timing (539) remained;
+warm USB batches additionally retained the known pending-PI fixture skip
+at 600. The final warm run also reproduced the older VI-history failure:
+854 returned 780 and 856 returned 100,032, close to their blanking results.
+The unchanged pre-refresh control ROM
+`7b19782320c87448459056a99cf270d537914cd57996bf5cd3eeba2efabbb49b`
+had reproduced 780 / 99,904. These remain unqualified fixture results,
+excluded explicitly from valid visible-mode calibration. Full warm VI
+qualification still needs that fixture fix. These are bugs, not passing
+exceptions. Two decoded optical packets
+from results/timing captures matched their USB generations. The 43 host
+tests passed, including refresh-guard modeling and independent reconstruction
+of the new cohorts' ordering, witnesses and extrema. Fresh PAL qualification
+of the refresh-disabled implementation is still needed.
+
+A separate 1025 native/accelerated-refresh control passed 384 trials without
+changing its RSP program or CPU polling. An added-RI-read device control
+reproduced payload/completion failures; the final probes keep RI reads
+outside active DMA. Both controls and failed calibration runs are retained
+under their ROM hashes in the local validation archive.
+
+## Refresh-free baseline timing
+
+The NTSC N64 with Expansion Pak, EverDrive-64 X7 and four neutral controllers
+qualified refresh suppression for timing IDs 32–35, 700–763 and 781–795,
+and for baseline observations 900–947. Matched normal-refresh,
+accelerated-refresh and refresh-disabled controls covered 1,092 visits;
+a 48-visit index follow-up corrected an overly short wrapper budget.
+The scored assembly words were unchanged. Both diagnostic builds passed
+exception/restoration controls. The calibration narrows 63 of 83 timing
+bands and retains the other 20.
+[Method and controls](cpu.md#refresh-free-memory-baselines) ·
+[Retained measurements and input hashes](../tests/fixtures/refresh-free-timing.json)
+
+| Verification | ROM SHA-256 |
+| --- | --- |
+| Final production, cold and full USB rerun | `a99235479878542fb3cc090c45f96f7434c03aa36e40583c7d81f618dc60509a` |
+| Baseline buffers moved 3 MiB into Expansion Pak RAM | `e9e82b502d3a2990fb33748ebf90f95bbde2b1383eada7c4916dc1fbc7e58f7b` |
+
+All 83 baseline timings passed cold, warm and targeted USB checks, including
+the relocated buffers. Baseline reruns covered 35, 700, 703, 730, 781, 795
+and observation 942; USB 24 and 524 also completed. Each boot followed at
+least five seconds powered off. Full warm runs took about 53 seconds.
+
+The final cold run completed 563 rows with 197 exact matches, 132 timings
+in range, 231 observations and one expected breakpoint. The established
+X7 format difference (139) and early controller-fixture timing (539)
+remained. Warm USB batches additionally leave PI test 600 unqualified:
+PI_STATUS's interrupt bit and MI.PI are already pending. The pre-change
+PI fixture reproduced that skip with values `00000008` and `00000010`.
+These remain fixture/launcher issues, not passing results.
+
+A full pre-change control also reproduced warm visible-VI outliers at
+854 and 856. The memory-contention fixture changed `VI_H_VIDEO` during
+active scanout, which can wedge VI fetching. Moving those changes to
+vertical blank removed the outliers and striped display in the final
+cold/warm verification, without relaxing the VI timing bands.
+
+All four final optical packets matched their USB generations and the
+corrected captures were inspected. The 38 host tests cover the retained
+calibration/holdout values and a refresh-guard model including retention,
+Count wrap, stalled refresh, pause overruns and exception cleanup. PAL
+needs a fresh capture of the refresh-disabled implementation; the earlier
+PAL cache measurements used a different refresh contract.
+
 ## Frozen and blocked COPY16 ranges
 
 ID 1109 used the source in `102ffa8`, the pinned SDK, and

@@ -1,0 +1,1367 @@
+{
+  "console": "NTSC original N64, Expansion Pak, EverDrive X7; no PAL qualification",
+  "runs": [
+    {
+      "name": "pilot-39pgi84v",
+      "rom_sha256": "69526bceacd9822c73b4d55df3393897d4493cf10820f9f69c44f92aa740628c",
+      "console.txt_sha256": "bb054e10cb7ea63ef1a5a6d0500c8530dad0443033fcc75a46efaf134ac6358b",
+      "console.wire_sha256": "6b072eaa3b4c3f71e5b0e8238211e054aca81f370b67c5f2c2fdb945ac260cb0",
+      "visits": 64,
+      "samples": 1792
+    },
+    {
+      "name": "phase-noyfr7rq",
+      "rom_sha256": "595424ede8a9dd280f042d3f461030c0314a487f35b63673d9cc312676a3a963",
+      "console.txt_sha256": "c78a7a5d1480637af70f8b17baa2cfb9eab03d8419b0b92ce1b6c960ca84a1b0",
+      "console.wire_sha256": "d47781ebd76095317741e6f3a263e360ecb02b1f2b1b3cfa3e8129b46b10d285",
+      "diagnostic_status": {
+        "qualified_as_uncached_controls": false,
+        "reason": "Modes 1 and 7 accidentally loaded target through its cached alias. Those variants warm one/two target cache lines and are excluded from uncached conditioning conclusions. Corrected builds repeat both experiments. Original ROM, source and receipts retained."
+      },
+      "visits": 1152,
+      "samples": 23040
+    },
+    {
+      "name": "layout-tb8ghuze",
+      "rom_sha256": "d84da1ac3b46c54cb52726ec5651d888e97e50be66b71d40bae2ed41c37347a6",
+      "console.txt_sha256": "60604e5a12bd773b655faf42bc2898a0796c29fe96445a7f191a66a9b71cb48c",
+      "console.wire_sha256": "3cb7a5899e186cc81143ce1d049cb911ec4c6e3b5b5539c53d2515958ae62c47",
+      "diagnostic_status": {
+        "qualified_as_uncached_controls": false,
+        "reason": "Modes 1 and 7 accidentally loaded target through its cached alias. Those variants warm one/two target cache lines and are excluded from uncached conditioning conclusions. Corrected builds repeat both experiments. Original ROM, source and receipts retained."
+      }
+    },
+    {
+      "name": "phase-fixed-rt32o79v",
+      "rom_sha256": "cdd580f597c365ddcc6864ccd332ee172d12f0d2d53208085aedc4f1407bed00",
+      "console.txt_sha256": "3dd6b5c4511e557e8e82c317973b88fc877125ee4ee516809c17a5f2df314718",
+      "console.wire_sha256": "2da2e022021122cc8513bae90bd4ec58033805fcf9cd45626c066d96ad53f7d5",
+      "visits": 1152,
+      "samples": 23040
+    },
+    {
+      "name": "layout-fixed-fjys2jom",
+      "rom_sha256": "450e32bace7bfa4d53a047c0b7cf85dc4ec8b0a1a1e74942ccd148753d1dc173",
+      "console.txt_sha256": "3292291eb038d2dd7cdb46efaab951604065c8461abeed0cb300f6ddf29e0daf",
+      "console.wire_sha256": "dd08d07da028a2d71c78f5e67e7495994178975d2fa239e19ab2f6639f2502d3",
+      "visits": 864,
+      "samples": 17280
+    },
+    {
+      "name": "lengths-sarj212e",
+      "rom_sha256": "6f4a9fabb4e4c946322d2cd911a2b23844541f923efaf9097ab566b5b25f0f16",
+      "console.txt_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "console.wire_sha256": "dbbb96952496d32374fefd147a4e41155cf1d80cdbccdcfed6c23c18b98b7b85",
+      "diagnostic_status": {
+        "qualified": false,
+        "reason": "No complete report. A source audit found cached mutable control globals sharing a cache line with a counter accessed through KSEG1. A stale writeback can replace its uncached update with zero and produce a zero-length assembly loop. Replacement control uses a coherent cached counter, loaded before cache preparation and preserved in a register. Cause is a source-level diagnosis, not a recovered console trace."
+      }
+    },
+    {
+      "name": "lengths-fixed-ju0so16d",
+      "rom_sha256": "2e087b3e8c532833f4d9470381d9a04ba8eb5529a3fdbef4899a8e238d817ac9",
+      "console.txt_sha256": "fa0cfac198b3e463d18a9f98651ee030edaaadb4d40de4a0817c7f70aabcd394",
+      "console.wire_sha256": "ea1a683f889c5d8e3f4c9ab7a627ea47d78fb0d5327896189062390632737f14",
+      "visits": 864,
+      "samples": 16704
+    },
+    {
+      "name": "hsync-0a93bo8n",
+      "rom_sha256": "d5eb9cd5b0b0eb62f02faf2b0f902cb258ae2c6205dcf787409176f2408cb00d",
+      "console.txt_sha256": "f47a4553e34d88ca0f949074208c88eb5127afd1081391e128e89b817972c041",
+      "console.wire_sha256": "125ad3ef6e7a8acd8bec52f7de154710d5f6c40e9d78f75c40bf58e0dafb152b",
+      "visits": 384,
+      "samples": 7680
+    },
+    {
+      "name": "alignment-3xt1o31m",
+      "rom_sha256": "fcf82baf7cbddf6f05a46b8f1423c07ee04625982114c489951f75d4f007ac74",
+      "console.txt_sha256": "ca9b492797d782528f45f7bf61585e34dea449676426db20b4738511343a56ee",
+      "console.wire_sha256": "57b040c2e07fcd56187ef1f60ea14a7565bd1c37ec87f46bd4379612d6b9f733",
+      "diagnostic_status": {
+        "qualified_alignment_controls": false,
+        "reason": "Post-cache line alignment attempted to observe VI_CURRENT while VI_CONTROL was zero. The vertical counter did not advance; all aligned visits returned bounded timeouts. These failed visits are not timing calibration. A corrected matched comparison uses VI_CONTROL=2 with H_START=0, versus VI_CONTROL=0, and verifies the actual control state."
+      }
+    },
+    {
+      "name": "running-vi-pcmbziou",
+      "rom_sha256": "39aefa9ee5b0e163f482e5927e5a6544bef88faf52a43beb3c7a73b5be4e80a1",
+      "console.txt_sha256": "b4838afd52c566ecdfeabe8405c4c1f365b1b38b6ee7ecfc4bce214ea9fec13a",
+      "console.wire_sha256": "0a2cfa18b18a01f25f7a25ad036359f45f9c716f470c7614df32f87c7624b2f2",
+      "visits": 576,
+      "samples": 11520
+    },
+    {
+      "name": "vertical-blank-gy2jgoy1",
+      "rom_sha256": "af68d93471ffab63036aff5e928b26d83a61130d34822c511a514c80e5c5034b",
+      "console.txt_sha256": "488cef8d7cec895a3f1b288c04ff6e046d1b7fad319f4789116a1b0a2ee7d4b5",
+      "console.wire_sha256": "4da585031d8077e4771d1a84299617a2b83426103775eed57999266939bf1216",
+      "visits": 576,
+      "samples": 11520
+    },
+    {
+      "name": "stop-edge-arxl3642",
+      "rom_sha256": "bf0d897c592e01f9d1a2a65f9205f58fa9a5937b7ab8011927e542de99e4d7ed",
+      "console.txt_sha256": "4150dc018c0b7b569772303f4a1bff9b5960fcc55ea8c79bac4f90848bc6ee99",
+      "console.wire_sha256": "0e4e36650ace046dd6cf34eb0d1bca5b5f45014eb6d23c3b00ef023cfbeb620b",
+      "visits": 384,
+      "samples": 7680
+    },
+    {
+      "name": "matrix-clr2fm29",
+      "rom_sha256": "31606a87009644b339e08a4157f59619e66e85b4302005de18e60a4dd048695c",
+      "console.txt_sha256": "1540efe03f0c2bd0dc60712f8a1105d9c0f6c1271d6fe25a6914e121f09a29b9",
+      "console.wire_sha256": "de20c3878cd737d6bc9fbdec4976541da20bb472677042371fbde8d45bc997b3",
+      "visits": 1040,
+      "samples": 7680
+    },
+    {
+      "name": "upper-matrix-wnwzmvy4",
+      "rom_sha256": "cb6b3b1e17abcc9483ead42b8de6acc8d21217b1cce5517bcbbcee69debce578",
+      "console.txt_sha256": "bcf9c5bd04114f84a13cec2c50b4e89d8f63aad9730d191829a8d48a6d5595de",
+      "console.wire_sha256": "fdaeabdceb02727dc3a57ddd20af46b01e12efe89208507454e4ecdcbd2b3ac0",
+      "visits": 1040,
+      "samples": 7680
+    }
+  ],
+  "calibration": {
+    "policy": "One CPU cycle beyond observed individual cache envelopes; hot arms exact. Refill absolute bands use cohort metrics plus one cycle, retaining exact isolated/hot arms. Contrast bounds cover independent endpoints.",
+    "cache_samples": {
+      "0": {
+        "n": 192,
+        "min": 4820,
+        "max": 4820
+      },
+      "1": {
+        "n": 192,
+        "min": 517,
+        "max": 517
+      },
+      "2": {
+        "n": 192,
+        "min": 4820,
+        "max": 4820
+      },
+      "3": {
+        "n": 192,
+        "min": 9003,
+        "max": 9008
+      },
+      "4": {
+        "n": 192,
+        "min": 4820,
+        "max": 4820
+      },
+      "5": {
+        "n": 192,
+        "min": 517,
+        "max": 517
+      },
+      "6": {
+        "n": 192,
+        "min": 4820,
+        "max": 4820
+      },
+      "7": {
+        "n": 192,
+        "min": 9003,
+        "max": 9008
+      },
+      "8": {
+        "n": 192,
+        "min": 4820,
+        "max": 4820
+      },
+      "9": {
+        "n": 192,
+        "min": 517,
+        "max": 517
+      },
+      "10": {
+        "n": 192,
+        "min": 4820,
+        "max": 4820
+      },
+      "11": {
+        "n": 192,
+        "min": 9005,
+        "max": 9005
+      },
+      "12": {
+        "n": 192,
+        "min": 4820,
+        "max": 4820
+      },
+      "13": {
+        "n": 192,
+        "min": 517,
+        "max": 517
+      },
+      "14": {
+        "n": 192,
+        "min": 4820,
+        "max": 4820
+      },
+      "15": {
+        "n": 192,
+        "min": 9003,
+        "max": 9009
+      },
+      "16": {
+        "n": 192,
+        "min": 5394,
+        "max": 5394
+      },
+      "17": {
+        "n": 192,
+        "min": 517,
+        "max": 517
+      },
+      "18": {
+        "n": 192,
+        "min": 5394,
+        "max": 5394
+      },
+      "19": {
+        "n": 192,
+        "min": 9009,
+        "max": 9010
+      },
+      "20": {
+        "n": 192,
+        "min": 5394,
+        "max": 5394
+      },
+      "21": {
+        "n": 192,
+        "min": 517,
+        "max": 517
+      },
+      "22": {
+        "n": 192,
+        "min": 5394,
+        "max": 5394
+      },
+      "23": {
+        "n": 192,
+        "min": 9007,
+        "max": 9013
+      },
+      "24": {
+        "n": 192,
+        "min": 5394,
+        "max": 5394
+      },
+      "25": {
+        "n": 192,
+        "min": 517,
+        "max": 517
+      },
+      "26": {
+        "n": 192,
+        "min": 5394,
+        "max": 5394
+      },
+      "27": {
+        "n": 192,
+        "min": 9007,
+        "max": 9013
+      },
+      "28": {
+        "n": 192,
+        "min": 5394,
+        "max": 5394
+      },
+      "29": {
+        "n": 192,
+        "min": 517,
+        "max": 517
+      },
+      "30": {
+        "n": 192,
+        "min": 5394,
+        "max": 5394
+      },
+      "31": {
+        "n": 192,
+        "min": 9007,
+        "max": 9013
+      }
+    },
+    "refill_metrics": {
+      "781": {
+        "n": 16,
+        "min": 60,
+        "max": 60
+      },
+      "782": {
+        "n": 16,
+        "min": 19,
+        "max": 19
+      },
+      "783": {
+        "n": 16,
+        "min": 6161,
+        "max": 6162
+      },
+      "784": {
+        "n": 16,
+        "min": 1797,
+        "max": 1797
+      },
+      "785": {
+        "n": 16,
+        "min": 6918,
+        "max": 6919
+      },
+      "786": {
+        "n": 16,
+        "min": 1797,
+        "max": 1797
+      },
+      "787": {
+        "n": 16,
+        "min": 6164,
+        "max": 6165
+      },
+      "788": {
+        "n": 16,
+        "min": 1925,
+        "max": 1925
+      },
+      "789": {
+        "n": 16,
+        "min": 41,
+        "max": 41
+      },
+      "790": {
+        "n": 16,
+        "min": 4364,
+        "max": 4365
+      },
+      "791": {
+        "n": 16,
+        "min": 5121,
+        "max": 5122
+      },
+      "792": {
+        "n": 16,
+        "min": 4239,
+        "max": 4240
+      },
+      "793": {
+        "n": 16,
+        "min": 756,
+        "max": 757
+      },
+      "794": {
+        "n": 16,
+        "min": 128,
+        "max": 128
+      },
+      "795": {
+        "n": 16,
+        "min": -126,
+        "max": -124
+      }
+    },
+    "cache_bounds": {
+      "700": [
+        4819,
+        4821
+      ],
+      "701": [
+        517,
+        517
+      ],
+      "702": [
+        4819,
+        4821
+      ],
+      "703": [
+        9002,
+        9009
+      ],
+      "704": [
+        4819,
+        4821
+      ],
+      "705": [
+        517,
+        517
+      ],
+      "706": [
+        4819,
+        4821
+      ],
+      "707": [
+        9002,
+        9009
+      ],
+      "708": [
+        4819,
+        4821
+      ],
+      "709": [
+        517,
+        517
+      ],
+      "710": [
+        4819,
+        4821
+      ],
+      "711": [
+        9002,
+        9006
+      ],
+      "712": [
+        4819,
+        4821
+      ],
+      "713": [
+        517,
+        517
+      ],
+      "714": [
+        4819,
+        4821
+      ],
+      "715": [
+        9002,
+        9010
+      ],
+      "716": [
+        5393,
+        5395
+      ],
+      "717": [
+        517,
+        517
+      ],
+      "718": [
+        5393,
+        5395
+      ],
+      "719": [
+        9008,
+        9011
+      ],
+      "720": [
+        5393,
+        5395
+      ],
+      "721": [
+        517,
+        517
+      ],
+      "722": [
+        5393,
+        5395
+      ],
+      "723": [
+        9006,
+        9014
+      ],
+      "724": [
+        5393,
+        5395
+      ],
+      "725": [
+        517,
+        517
+      ],
+      "726": [
+        5393,
+        5395
+      ],
+      "727": [
+        9006,
+        9014
+      ],
+      "728": [
+        5393,
+        5395
+      ],
+      "729": [
+        517,
+        517
+      ],
+      "730": [
+        5393,
+        5395
+      ],
+      "731": [
+        9006,
+        9014
+      ]
+    },
+    "refill_bounds": {
+      "781": [
+        60,
+        60
+      ],
+      "782": [
+        19,
+        19
+      ],
+      "783": [
+        6160,
+        6163
+      ],
+      "784": [
+        1797,
+        1797
+      ],
+      "785": [
+        6917,
+        6920
+      ],
+      "786": [
+        1797,
+        1797
+      ],
+      "787": [
+        6163,
+        6166
+      ],
+      "788": [
+        1925,
+        1925
+      ],
+      "789": [
+        41,
+        41
+      ],
+      "790": [
+        4363,
+        4366
+      ],
+      "791": [
+        5120,
+        5123
+      ],
+      "792": [
+        4238,
+        4241
+      ],
+      "793": [
+        754,
+        760
+      ],
+      "794": [
+        128,
+        128
+      ],
+      "795": [
+        -128,
+        -122
+      ]
+    }
+  },
+  "full_suite_calibration_adjustment": {
+    "rom_sha256": "580e918cd47e24f4ab92ebf5ec33b0efa7ff379a9201c8857c61d351f09c0353",
+    "id": 711,
+    "value": 9003,
+    "final_band": [
+      9002,
+      9006
+    ],
+    "reason": "Cold and warm complete-suite LD dirty median below isolated matrix; one-cycle lower margin retained; derived contrasts updated"
+  },
+  "band_changes": {
+    "cop1_cases.inc": {
+      "700": {
+        "before": [
+          4818,
+          4828
+        ],
+        "after": [
+          4819,
+          4821
+        ]
+      },
+      "701": {
+        "before": [
+          517,
+          517
+        ],
+        "after": [
+          517,
+          517
+        ]
+      },
+      "702": {
+        "before": [
+          4818,
+          4828
+        ],
+        "after": [
+          4819,
+          4821
+        ]
+      },
+      "703": {
+        "before": [
+          9002,
+          9016
+        ],
+        "after": [
+          9002,
+          9009
+        ]
+      },
+      "704": {
+        "before": [
+          4818,
+          4828
+        ],
+        "after": [
+          4819,
+          4821
+        ]
+      },
+      "705": {
+        "before": [
+          517,
+          517
+        ],
+        "after": [
+          517,
+          517
+        ]
+      },
+      "706": {
+        "before": [
+          4818,
+          4828
+        ],
+        "after": [
+          4819,
+          4821
+        ]
+      },
+      "707": {
+        "before": [
+          9002,
+          9016
+        ],
+        "after": [
+          9002,
+          9009
+        ]
+      },
+      "708": {
+        "before": [
+          4818,
+          4828
+        ],
+        "after": [
+          4819,
+          4821
+        ]
+      },
+      "709": {
+        "before": [
+          517,
+          517
+        ],
+        "after": [
+          517,
+          517
+        ]
+      },
+      "710": {
+        "before": [
+          4818,
+          4828
+        ],
+        "after": [
+          4819,
+          4821
+        ]
+      },
+      "711": {
+        "before": [
+          9002,
+          9009
+        ],
+        "after": [
+          9002,
+          9006
+        ]
+      },
+      "712": {
+        "before": [
+          4818,
+          4828
+        ],
+        "after": [
+          4819,
+          4821
+        ]
+      },
+      "713": {
+        "before": [
+          517,
+          517
+        ],
+        "after": [
+          517,
+          517
+        ]
+      },
+      "714": {
+        "before": [
+          4818,
+          4828
+        ],
+        "after": [
+          4819,
+          4821
+        ]
+      },
+      "715": {
+        "before": [
+          9002,
+          9018
+        ],
+        "after": [
+          9002,
+          9010
+        ]
+      },
+      "716": {
+        "before": [
+          5391,
+          5399
+        ],
+        "after": [
+          5393,
+          5395
+        ]
+      },
+      "717": {
+        "before": [
+          517,
+          517
+        ],
+        "after": [
+          517,
+          517
+        ]
+      },
+      "718": {
+        "before": [
+          5391,
+          5399
+        ],
+        "after": [
+          5393,
+          5395
+        ]
+      },
+      "719": {
+        "before": [
+          9004,
+          9013
+        ],
+        "after": [
+          9008,
+          9011
+        ]
+      },
+      "720": {
+        "before": [
+          5391,
+          5401
+        ],
+        "after": [
+          5393,
+          5395
+        ]
+      },
+      "721": {
+        "before": [
+          517,
+          517
+        ],
+        "after": [
+          517,
+          517
+        ]
+      },
+      "722": {
+        "before": [
+          5391,
+          5401
+        ],
+        "after": [
+          5393,
+          5395
+        ]
+      },
+      "723": {
+        "before": [
+          9006,
+          9020
+        ],
+        "after": [
+          9006,
+          9014
+        ]
+      },
+      "724": {
+        "before": [
+          5390,
+          5401
+        ],
+        "after": [
+          5393,
+          5395
+        ]
+      },
+      "725": {
+        "before": [
+          517,
+          517
+        ],
+        "after": [
+          517,
+          517
+        ]
+      },
+      "726": {
+        "before": [
+          5391,
+          5399
+        ],
+        "after": [
+          5393,
+          5395
+        ]
+      },
+      "727": {
+        "before": [
+          9006,
+          9017
+        ],
+        "after": [
+          9006,
+          9014
+        ]
+      },
+      "728": {
+        "before": [
+          5391,
+          5401
+        ],
+        "after": [
+          5393,
+          5395
+        ]
+      },
+      "729": {
+        "before": [
+          517,
+          517
+        ],
+        "after": [
+          517,
+          517
+        ]
+      },
+      "730": {
+        "before": [
+          5391,
+          5398
+        ],
+        "after": [
+          5393,
+          5395
+        ]
+      },
+      "731": {
+        "before": [
+          9006,
+          9020
+        ],
+        "after": [
+          9006,
+          9014
+        ]
+      },
+      "732": {
+        "before": [
+          -10,
+          10
+        ],
+        "after": [
+          -2,
+          2
+        ]
+      },
+      "733": {
+        "before": [
+          0,
+          0
+        ],
+        "after": [
+          0,
+          0
+        ]
+      },
+      "734": {
+        "before": [
+          -10,
+          10
+        ],
+        "after": [
+          -2,
+          2
+        ]
+      },
+      "735": {
+        "before": [
+          -14,
+          14
+        ],
+        "after": [
+          -7,
+          7
+        ]
+      },
+      "736": {
+        "before": [
+          -10,
+          10
+        ],
+        "after": [
+          -2,
+          2
+        ]
+      },
+      "737": {
+        "before": [
+          0,
+          0
+        ],
+        "after": [
+          0,
+          0
+        ]
+      },
+      "738": {
+        "before": [
+          -10,
+          10
+        ],
+        "after": [
+          -2,
+          2
+        ]
+      },
+      "739": {
+        "before": [
+          -7,
+          16
+        ],
+        "after": [
+          -4,
+          8
+        ]
+      },
+      "740": {
+        "before": [
+          -8,
+          10
+        ],
+        "after": [
+          -2,
+          2
+        ]
+      },
+      "741": {
+        "before": [
+          0,
+          0
+        ],
+        "after": [
+          0,
+          0
+        ]
+      },
+      "742": {
+        "before": [
+          -8,
+          10
+        ],
+        "after": [
+          -2,
+          2
+        ]
+      },
+      "743": {
+        "before": [
+          -7,
+          16
+        ],
+        "after": [
+          -5,
+          6
+        ]
+      },
+      "744": {
+        "before": [
+          -10,
+          11
+        ],
+        "after": [
+          -2,
+          2
+        ]
+      },
+      "745": {
+        "before": [
+          0,
+          0
+        ],
+        "after": [
+          0,
+          0
+        ]
+      },
+      "746": {
+        "before": [
+          -8,
+          7
+        ],
+        "after": [
+          -2,
+          2
+        ]
+      },
+      "747": {
+        "before": [
+          -11,
+          14
+        ],
+        "after": [
+          -8,
+          8
+        ]
+      },
+      "748": {
+        "before": [
+          4301,
+          4311
+        ],
+        "after": [
+          4302,
+          4304
+        ]
+      },
+      "749": {
+        "before": [
+          4174,
+          4198
+        ],
+        "after": [
+          4181,
+          4190
+        ]
+      },
+      "750": {
+        "before": [
+          4301,
+          4311
+        ],
+        "after": [
+          4302,
+          4304
+        ]
+      },
+      "751": {
+        "before": [
+          4174,
+          4198
+        ],
+        "after": [
+          4181,
+          4190
+        ]
+      },
+      "752": {
+        "before": [
+          4301,
+          4311
+        ],
+        "after": [
+          4302,
+          4304
+        ]
+      },
+      "753": {
+        "before": [
+          4174,
+          4191
+        ],
+        "after": [
+          4181,
+          4187
+        ]
+      },
+      "754": {
+        "before": [
+          4301,
+          4311
+        ],
+        "after": [
+          4302,
+          4304
+        ]
+      },
+      "755": {
+        "before": [
+          4174,
+          4200
+        ],
+        "after": [
+          4181,
+          4191
+        ]
+      },
+      "756": {
+        "before": [
+          4874,
+          4882
+        ],
+        "after": [
+          4876,
+          4878
+        ]
+      },
+      "757": {
+        "before": [
+          3605,
+          3622
+        ],
+        "after": [
+          3613,
+          3618
+        ]
+      },
+      "758": {
+        "before": [
+          4874,
+          4884
+        ],
+        "after": [
+          4876,
+          4878
+        ]
+      },
+      "759": {
+        "before": [
+          3605,
+          3629
+        ],
+        "after": [
+          3611,
+          3621
+        ]
+      },
+      "760": {
+        "before": [
+          4873,
+          4884
+        ],
+        "after": [
+          4876,
+          4878
+        ]
+      },
+      "761": {
+        "before": [
+          3607,
+          3626
+        ],
+        "after": [
+          3611,
+          3621
+        ]
+      },
+      "762": {
+        "before": [
+          4874,
+          4884
+        ],
+        "after": [
+          4876,
+          4878
+        ]
+      },
+      "763": {
+        "before": [
+          3608,
+          3629
+        ],
+        "after": [
+          3611,
+          3621
+        ]
+      }
+    },
+    "refill_cases.inc": {
+      "781": {
+        "before": [
+          60,
+          60
+        ],
+        "after": [
+          60,
+          60
+        ]
+      },
+      "782": {
+        "before": [
+          19,
+          19
+        ],
+        "after": [
+          19,
+          19
+        ]
+      },
+      "783": {
+        "before": [
+          6160,
+          6162
+        ],
+        "after": [
+          6160,
+          6163
+        ]
+      },
+      "784": {
+        "before": [
+          1797,
+          1797
+        ],
+        "after": [
+          1797,
+          1797
+        ]
+      },
+      "785": {
+        "before": [
+          6916,
+          6930
+        ],
+        "after": [
+          6917,
+          6920
+        ]
+      },
+      "786": {
+        "before": [
+          1797,
+          1797
+        ],
+        "after": [
+          1797,
+          1797
+        ]
+      },
+      "787": {
+        "before": [
+          6164,
+          6166
+        ],
+        "after": [
+          6163,
+          6166
+        ]
+      },
+      "788": {
+        "before": [
+          1925,
+          1925
+        ],
+        "after": [
+          1925,
+          1925
+        ]
+      },
+      "789": {
+        "before": [
+          40,
+          42
+        ],
+        "after": [
+          41,
+          41
+        ]
+      },
+      "790": {
+        "before": [
+          4362,
+          4366
+        ],
+        "after": [
+          4363,
+          4366
+        ]
+      },
+      "791": {
+        "before": [
+          5118,
+          5134
+        ],
+        "after": [
+          5120,
+          5123
+        ]
+      },
+      "792": {
+        "before": [
+          4238,
+          4242
+        ],
+        "after": [
+          4238,
+          4241
+        ]
+      },
+      "793": {
+        "before": [
+          752,
+          772
+        ],
+        "after": [
+          754,
+          760
+        ]
+      },
+      "794": {
+        "before": [
+          128,
+          128
+        ],
+        "after": [
+          128,
+          128
+        ]
+      },
+      "795": {
+        "before": [
+          -128,
+          -120
+        ],
+        "after": [
+          -128,
+          -122
+        ]
+      }
+    }
+  }
+}

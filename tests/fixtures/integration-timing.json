@@ -1,0 +1,359 @@
+{
+  "description": "Current-main integration: unchanged upstream control, initial layout regression, then late refresh scratch control. Only cursor timing witnesses are admitted below; physical bank changes in paced-RDP setup are corrected by storage placement. Original source and raw transcripts retained by ROM SHA-256.",
+  "cursor_runs": [
+    {
+      "name": "accu64-refresh-main-control",
+      "rom_sha256": "85e9dfd1280dd2412ab234e568645a08ec3b6528946a17cf0f3c3aea6eb6b92d",
+      "transcript_sha256": "efbf89ebfd7463d06d44d4404aec82ba02395cff4afc422715826a0b4789eb2d",
+      "samples": [
+        {
+          "arm": 0,
+          "beam": 192,
+          "phase_ticks": 61,
+          "bytes": -1,
+          "resume_flags": 0,
+          "failed": 0
+        },
+        {
+          "arm": 1,
+          "beam": 192,
+          "phase_ticks": 65,
+          "bytes": 24704,
+          "resume_flags": 0,
+          "failed": 0
+        },
+        {
+          "arm": 2,
+          "beam": 192,
+          "phase_ticks": 65,
+          "bytes": 25344,
+          "resume_flags": 12,
+          "failed": 0
+        },
+        {
+          "arm": 0,
+          "beam": 192,
+          "phase_ticks": 65,
+          "bytes": -1,
+          "resume_flags": 0,
+          "failed": 0
+        },
+        {
+          "arm": 1,
+          "beam": 192,
+          "phase_ticks": 65,
+          "bytes": 24312,
+          "resume_flags": 0,
+          "failed": 0
+        },
+        {
+          "arm": 2,
+          "beam": 192,
+          "phase_ticks": 64,
+          "bytes": 25344,
+          "resume_flags": 12,
+          "failed": 0
+        },
+        {
+          "arm": 1,
+          "beam": 192,
+          "phase_ticks": 47,
+          "bytes": 25472,
+          "resume_flags": 0,
+          "failed": 0
+        },
+        {
+          "arm": 2,
+          "beam": 192,
+          "phase_ticks": 39,
+          "bytes": 26256,
+          "resume_flags": 12,
+          "failed": 0
+        },
+        {
+          "arm": 0,
+          "beam": 192,
+          "phase_ticks": 44,
+          "bytes": -1,
+          "resume_flags": 0,
+          "failed": 0
+        },
+        {
+          "arm": 1,
+          "beam": 192,
+          "phase_ticks": 39,
+          "bytes": 24704,
+          "resume_flags": 0,
+          "failed": 0
+        },
+        {
+          "arm": 2,
+          "beam": 192,
+          "phase_ticks": 51,
+          "bytes": 26256,
+          "resume_flags": 12,
+          "failed": 0
+        },
+        {
+          "arm": 0,
+          "beam": 192,
+          "phase_ticks": 45,
+          "bytes": -1,
+          "resume_flags": 0,
+          "failed": 0
+        },
+        {
+          "arm": 1,
+          "beam": 192,
+          "phase_ticks": 39,
+          "bytes": 25344,
+          "resume_flags": 0,
+          "failed": 0
+        },
+        {
+          "arm": 2,
+          "beam": 192,
+          "phase_ticks": 47,
+          "bytes": 26256,
+          "resume_flags": 12,
+          "failed": 0
+        }
+      ],
+      "deltas": [
+        640,
+        784,
+        912,
+        1032,
+        1552
+      ]
+    },
+    {
+      "name": "accu64-refresh-merged-2j5p4lgh",
+      "rom_sha256": "661bcfff0c5d286a59690ef85f5124ad35a23aaa1ab6f5efa07054f4fb6fba40",
+      "transcript_sha256": "6d26c02538e6493f97a64628432af6a75d7912349b6faa2710c5f17aae7632c1",
+      "samples": [
+        {
+          "arm": 0,
+          "beam": 192,
+          "phase_ticks": 60,
+          "bytes": -1,
+          "resume_flags": 0,
+          "failed": 0
+        },
+        {
+          "arm": 1,
+          "beam": 192,
+          "phase_ticks": 73,
+          "bytes": 24376,
+          "resume_flags": 0,
+          "failed": 0
+        },
+        {
+          "arm": 2,
+          "beam": 192,
+          "phase_ticks": 73,
+          "bytes": 25664,
+          "resume_flags": 12,
+          "failed": 0
+        },
+        {
+          "arm": 0,
+          "beam": 192,
+          "phase_ticks": 73,
+          "bytes": -1,
+          "resume_flags": 0,
+          "failed": 0
+        },
+        {
+          "arm": 1,
+          "beam": 192,
+          "phase_ticks": 73,
+          "bytes": 23992,
+          "resume_flags": 0,
+          "failed": 128
+        },
+        {
+          "arm": 2,
+          "beam": 192,
+          "phase_ticks": 74,
+          "bytes": 25664,
+          "resume_flags": 12,
+          "failed": 0
+        },
+        {
+          "arm": 0,
+          "beam": 192,
+          "phase_ticks": 74,
+          "bytes": -1,
+          "resume_flags": 0,
+          "failed": 0
+        },
+        {
+          "arm": 0,
+          "beam": 192,
+          "phase_ticks": 61,
+          "bytes": -1,
+          "resume_flags": 0,
+          "failed": 0
+        },
+        {
+          "arm": 1,
+          "beam": 192,
+          "phase_ticks": 48,
+          "bytes": 25856,
+          "resume_flags": 0,
+          "failed": 0
+        },
+        {
+          "arm": 2,
+          "beam": 192,
+          "phase_ticks": 48,
+          "bytes": 26960,
+          "resume_flags": 12,
+          "failed": 128
+        },
+        {
+          "arm": 0,
+          "beam": 192,
+          "phase_ticks": 39,
+          "bytes": -1,
+          "resume_flags": 0,
+          "failed": 0
+        },
+        {
+          "arm": 1,
+          "beam": 192,
+          "phase_ticks": 48,
+          "bytes": 25344,
+          "resume_flags": 0,
+          "failed": 0
+        }
+      ],
+      "deltas": [
+        1104,
+        1288,
+        1616,
+        1672
+      ]
+    },
+    {
+      "name": "accu64-refresh-late-scratch-95pbo104",
+      "rom_sha256": "2ae14146039b28239e94bd0d027e88cfd485b778ccdbced1760f2c08614fdda7",
+      "transcript_sha256": "ebd83e4af3f482a21fb168fa7abfee55636dbc4ab83708bd1bf426675d1ea84b",
+      "samples": [
+        {
+          "arm": 0,
+          "beam": 192,
+          "phase_ticks": 60,
+          "bytes": -1,
+          "resume_flags": 0,
+          "failed": 0
+        },
+        {
+          "arm": 1,
+          "beam": 192,
+          "phase_ticks": 65,
+          "bytes": 24504,
+          "resume_flags": 0,
+          "failed": 0
+        },
+        {
+          "arm": 2,
+          "beam": 192,
+          "phase_ticks": 64,
+          "bytes": 25728,
+          "resume_flags": 12,
+          "failed": 0
+        },
+        {
+          "arm": 0,
+          "beam": 192,
+          "phase_ticks": 65,
+          "bytes": -1,
+          "resume_flags": 0,
+          "failed": 0
+        },
+        {
+          "arm": 1,
+          "beam": 192,
+          "phase_ticks": 64,
+          "bytes": 23864,
+          "resume_flags": 0,
+          "failed": 128
+        },
+        {
+          "arm": 1,
+          "beam": 192,
+          "phase_ticks": 65,
+          "bytes": 24576,
+          "resume_flags": 0,
+          "failed": 0
+        },
+        {
+          "arm": 2,
+          "beam": 192,
+          "phase_ticks": 65,
+          "bytes": 25728,
+          "resume_flags": 12,
+          "failed": 0
+        },
+        {
+          "arm": 0,
+          "beam": 192,
+          "phase_ticks": 61,
+          "bytes": -1,
+          "resume_flags": 0,
+          "failed": 0
+        },
+        {
+          "arm": 1,
+          "beam": 192,
+          "phase_ticks": 64,
+          "bytes": 24656,
+          "resume_flags": 0,
+          "failed": 0
+        },
+        {
+          "arm": 2,
+          "beam": 192,
+          "phase_ticks": 64,
+          "bytes": 25936,
+          "resume_flags": 12,
+          "failed": 0
+        },
+        {
+          "arm": 1,
+          "beam": 192,
+          "phase_ticks": 64,
+          "bytes": 24392,
+          "resume_flags": 0,
+          "failed": 0
+        },
+        {
+          "arm": 2,
+          "beam": 192,
+          "phase_ticks": 65,
+          "bytes": 25936,
+          "resume_flags": 12,
+          "failed": 0
+        },
+        {
+          "arm": 0,
+          "beam": 192,
+          "phase_ticks": 66,
+          "bytes": -1,
+          "resume_flags": 0,
+          "failed": 0
+        }
+      ],
+      "deltas": [
+        1152,
+        1224,
+        1280,
+        1544,
+        1864
+      ]
+    }
+  ],
+  "holdouts": []
+}

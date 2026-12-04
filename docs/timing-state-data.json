@@ -1,0 +1,4585 @@
+{
+  "scope": "NTSC N64, Expansion Pak, X7 volatile USB, four neutral controllers",
+  "production_rom_sha256": "15281329ad02a245b46f31aba503693e57620b27d476fbbf80a1f4b6ef39242d",
+  "production_bounds_changed": false,
+  "runs": [
+    {
+      "role": "Count8 alignment and two-read preparation",
+      "rom_sha256": "d58b4c5e60238b22e67166be736d825772e67d50af403f8670b7e49f34fed79c",
+      "transcript_sha256": "9931a8a4885655bcd6bb4d129864076224bfb360c28f9bfb733ceeeab0154e7d",
+      "visits": 192,
+      "samples": 3712,
+      "valid_phase": 0,
+      "invalid_phase": 0,
+      "summary": [
+        {
+          "id": 35,
+          "arm": 3,
+          "mode": 0,
+          "n": 32,
+          "raw_count": [
+            5379,
+            5386
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 35,
+          "arm": 3,
+          "mode": 1,
+          "n": 32,
+          "raw_count": [
+            5379,
+            5386
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 35,
+          "arm": 3,
+          "mode": 2,
+          "n": 32,
+          "raw_count": [
+            5377,
+            5382
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 35,
+          "arm": 3,
+          "mode": 3,
+          "n": 32,
+          "raw_count": [
+            5377,
+            5383
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 700,
+          "arm": 0,
+          "mode": 0,
+          "n": 32,
+          "raw_count": [
+            2409,
+            2413
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 700,
+          "arm": 0,
+          "mode": 1,
+          "n": 32,
+          "raw_count": [
+            2409,
+            2414
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 700,
+          "arm": 0,
+          "mode": 2,
+          "n": 32,
+          "raw_count": [
+            2410,
+            2413
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 700,
+          "arm": 0,
+          "mode": 3,
+          "n": 32,
+          "raw_count": [
+            2410,
+            2413
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 701,
+          "arm": 1,
+          "mode": 0,
+          "n": 32,
+          "raw_count": [
+            258,
+            259
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 701,
+          "arm": 1,
+          "mode": 1,
+          "n": 32,
+          "raw_count": [
+            258,
+            259
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 701,
+          "arm": 1,
+          "mode": 2,
+          "n": 32,
+          "raw_count": [
+            258,
+            259
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 701,
+          "arm": 1,
+          "mode": 3,
+          "n": 32,
+          "raw_count": [
+            258,
+            259
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 703,
+          "arm": 3,
+          "mode": 0,
+          "n": 32,
+          "raw_count": [
+            4502,
+            4508
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 703,
+          "arm": 3,
+          "mode": 1,
+          "n": 32,
+          "raw_count": [
+            4502,
+            4508
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 703,
+          "arm": 3,
+          "mode": 2,
+          "n": 32,
+          "raw_count": [
+            4502,
+            4507
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 703,
+          "arm": 3,
+          "mode": 3,
+          "n": 32,
+          "raw_count": [
+            4502,
+            4508
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 719,
+          "arm": 19,
+          "mode": 0,
+          "n": 32,
+          "raw_count": [
+            4504,
+            4507
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 719,
+          "arm": 19,
+          "mode": 1,
+          "n": 32,
+          "raw_count": [
+            4504,
+            4510
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 719,
+          "arm": 19,
+          "mode": 2,
+          "n": 32,
+          "raw_count": [
+            4503,
+            4506
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 719,
+          "arm": 19,
+          "mode": 3,
+          "n": 32,
+          "raw_count": [
+            4503,
+            4510
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 785,
+          "arm": 0,
+          "mode": 0,
+          "n": 96,
+          "raw_count": [
+            30,
+            30
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 785,
+          "arm": 0,
+          "mode": 1,
+          "n": 96,
+          "raw_count": [
+            30,
+            30
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 785,
+          "arm": 0,
+          "mode": 2,
+          "n": 96,
+          "raw_count": [
+            30,
+            30
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 785,
+          "arm": 0,
+          "mode": 3,
+          "n": 96,
+          "raw_count": [
+            30,
+            30
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 785,
+          "arm": 1,
+          "mode": 0,
+          "n": 96,
+          "raw_count": [
+            9,
+            10
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 785,
+          "arm": 1,
+          "mode": 1,
+          "n": 96,
+          "raw_count": [
+            9,
+            10
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 785,
+          "arm": 1,
+          "mode": 2,
+          "n": 96,
+          "raw_count": [
+            9,
+            10
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 785,
+          "arm": 1,
+          "mode": 3,
+          "n": 96,
+          "raw_count": [
+            9,
+            10
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 785,
+          "arm": 2,
+          "mode": 0,
+          "n": 96,
+          "raw_count": [
+            3080,
+            3084
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 785,
+          "arm": 2,
+          "mode": 1,
+          "n": 96,
+          "raw_count": [
+            3080,
+            3086
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 785,
+          "arm": 2,
+          "mode": 2,
+          "n": 96,
+          "raw_count": [
+            3080,
+            3081
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 785,
+          "arm": 2,
+          "mode": 3,
+          "n": 96,
+          "raw_count": [
+            3080,
+            3085
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 785,
+          "arm": 3,
+          "mode": 0,
+          "n": 96,
+          "raw_count": [
+            898,
+            899
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 785,
+          "arm": 3,
+          "mode": 1,
+          "n": 96,
+          "raw_count": [
+            898,
+            899
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 785,
+          "arm": 3,
+          "mode": 2,
+          "n": 96,
+          "raw_count": [
+            898,
+            899
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 785,
+          "arm": 3,
+          "mode": 3,
+          "n": 96,
+          "raw_count": [
+            898,
+            899
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 785,
+          "arm": 4,
+          "mode": 0,
+          "n": 96,
+          "raw_count": [
+            3459,
+            3464
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 785,
+          "arm": 4,
+          "mode": 1,
+          "n": 96,
+          "raw_count": [
+            3459,
+            3464
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 785,
+          "arm": 4,
+          "mode": 2,
+          "n": 96,
+          "raw_count": [
+            3459,
+            3462
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 785,
+          "arm": 4,
+          "mode": 3,
+          "n": 96,
+          "raw_count": [
+            3459,
+            3464
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 785,
+          "arm": 5,
+          "mode": 0,
+          "n": 96,
+          "raw_count": [
+            898,
+            899
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 785,
+          "arm": 5,
+          "mode": 1,
+          "n": 96,
+          "raw_count": [
+            898,
+            899
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 785,
+          "arm": 5,
+          "mode": 2,
+          "n": 96,
+          "raw_count": [
+            898,
+            899
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 785,
+          "arm": 5,
+          "mode": 3,
+          "n": 96,
+          "raw_count": [
+            898,
+            899
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 785,
+          "arm": 6,
+          "mode": 0,
+          "n": 96,
+          "raw_count": [
+            3082,
+            3088
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 785,
+          "arm": 6,
+          "mode": 1,
+          "n": 96,
+          "raw_count": [
+            3082,
+            3087
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 785,
+          "arm": 6,
+          "mode": 2,
+          "n": 96,
+          "raw_count": [
+            3082,
+            3083
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 785,
+          "arm": 6,
+          "mode": 3,
+          "n": 96,
+          "raw_count": [
+            3082,
+            3088
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 785,
+          "arm": 7,
+          "mode": 0,
+          "n": 96,
+          "raw_count": [
+            962,
+            963
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 785,
+          "arm": 7,
+          "mode": 1,
+          "n": 96,
+          "raw_count": [
+            962,
+            963
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 785,
+          "arm": 7,
+          "mode": 2,
+          "n": 96,
+          "raw_count": [
+            962,
+            963
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 785,
+          "arm": 7,
+          "mode": 3,
+          "n": 96,
+          "raw_count": [
+            962,
+            963
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        }
+      ]
+    },
+    {
+      "role": "Bounded Count12 gate; partial phase-lock failure retained",
+      "rom_sha256": "cde61aa6e641def1377e0dadeb2c60bf8933866c6bd15c56db187a8d4e684d72",
+      "transcript_sha256": "1a2dc79c81f4862b8b8e9b237a662fd67e9f1bf0c3fd7cfabda407d7df8366d6",
+      "visits": 192,
+      "samples": 3712,
+      "valid_phase": 0,
+      "invalid_phase": 0,
+      "summary": [
+        {
+          "id": 35,
+          "arm": 3,
+          "mode": 0,
+          "n": 32,
+          "raw_count": [
+            5378,
+            5384
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 35,
+          "arm": 3,
+          "mode": 1,
+          "n": 32,
+          "raw_count": [
+            5378,
+            5384
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 35,
+          "arm": 3,
+          "mode": 2,
+          "n": 32,
+          "raw_count": [
+            5379,
+            5383
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 35,
+          "arm": 3,
+          "mode": 3,
+          "n": 32,
+          "raw_count": [
+            5378,
+            5383
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 700,
+          "arm": 0,
+          "mode": 0,
+          "n": 32,
+          "raw_count": [
+            2409,
+            2415
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 700,
+          "arm": 0,
+          "mode": 1,
+          "n": 32,
+          "raw_count": [
+            2409,
+            2415
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 700,
+          "arm": 0,
+          "mode": 2,
+          "n": 32,
+          "raw_count": [
+            2410,
+            2413
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 700,
+          "arm": 0,
+          "mode": 3,
+          "n": 32,
+          "raw_count": [
+            2410,
+            2413
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 701,
+          "arm": 1,
+          "mode": 0,
+          "n": 32,
+          "raw_count": [
+            258,
+            259
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 701,
+          "arm": 1,
+          "mode": 1,
+          "n": 32,
+          "raw_count": [
+            258,
+            259
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 701,
+          "arm": 1,
+          "mode": 2,
+          "n": 32,
+          "raw_count": [
+            258,
+            259
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 701,
+          "arm": 1,
+          "mode": 3,
+          "n": 32,
+          "raw_count": [
+            259,
+            259
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 703,
+          "arm": 3,
+          "mode": 0,
+          "n": 32,
+          "raw_count": [
+            4502,
+            4507
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 703,
+          "arm": 3,
+          "mode": 1,
+          "n": 32,
+          "raw_count": [
+            4502,
+            4508
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 703,
+          "arm": 3,
+          "mode": 2,
+          "n": 32,
+          "raw_count": [
+            4502,
+            4507
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 703,
+          "arm": 3,
+          "mode": 3,
+          "n": 32,
+          "raw_count": [
+            4502,
+            4509
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 719,
+          "arm": 19,
+          "mode": 0,
+          "n": 32,
+          "raw_count": [
+            4503,
+            4509
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 719,
+          "arm": 19,
+          "mode": 1,
+          "n": 32,
+          "raw_count": [
+            4504,
+            4511
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 719,
+          "arm": 19,
+          "mode": 2,
+          "n": 32,
+          "raw_count": [
+            4504,
+            4507
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 719,
+          "arm": 19,
+          "mode": 3,
+          "n": 32,
+          "raw_count": [
+            4503,
+            4512
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 785,
+          "arm": 0,
+          "mode": 0,
+          "n": 96,
+          "raw_count": [
+            30,
+            30
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 785,
+          "arm": 0,
+          "mode": 1,
+          "n": 96,
+          "raw_count": [
+            29,
+            33
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 785,
+          "arm": 0,
+          "mode": 2,
+          "n": 96,
+          "raw_count": [
+            30,
+            30
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 785,
+          "arm": 0,
+          "mode": 3,
+          "n": 96,
+          "raw_count": [
+            29,
+            33
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 785,
+          "arm": 1,
+          "mode": 0,
+          "n": 96,
+          "raw_count": [
+            9,
+            10
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 785,
+          "arm": 1,
+          "mode": 1,
+          "n": 96,
+          "raw_count": [
+            9,
+            10
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 785,
+          "arm": 1,
+          "mode": 2,
+          "n": 96,
+          "raw_count": [
+            9,
+            10
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 785,
+          "arm": 1,
+          "mode": 3,
+          "n": 96,
+          "raw_count": [
+            9,
+            10
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 785,
+          "arm": 2,
+          "mode": 0,
+          "n": 96,
+          "raw_count": [
+            3080,
+            3081
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 785,
+          "arm": 2,
+          "mode": 1,
+          "n": 96,
+          "raw_count": [
+            3080,
+            3085
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 785,
+          "arm": 2,
+          "mode": 2,
+          "n": 96,
+          "raw_count": [
+            3080,
+            3081
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 785,
+          "arm": 2,
+          "mode": 3,
+          "n": 96,
+          "raw_count": [
+            3081,
+            3085
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 785,
+          "arm": 3,
+          "mode": 0,
+          "n": 96,
+          "raw_count": [
+            898,
+            899
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 785,
+          "arm": 3,
+          "mode": 1,
+          "n": 96,
+          "raw_count": [
+            898,
+            899
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 785,
+          "arm": 3,
+          "mode": 2,
+          "n": 96,
+          "raw_count": [
+            898,
+            899
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 785,
+          "arm": 3,
+          "mode": 3,
+          "n": 96,
+          "raw_count": [
+            898,
+            899
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 785,
+          "arm": 4,
+          "mode": 0,
+          "n": 96,
+          "raw_count": [
+            3459,
+            3463
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 785,
+          "arm": 4,
+          "mode": 1,
+          "n": 96,
+          "raw_count": [
+            3458,
+            3464
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 785,
+          "arm": 4,
+          "mode": 2,
+          "n": 96,
+          "raw_count": [
+            3459,
+            3464
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 785,
+          "arm": 4,
+          "mode": 3,
+          "n": 96,
+          "raw_count": [
+            3459,
+            3464
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 785,
+          "arm": 5,
+          "mode": 0,
+          "n": 96,
+          "raw_count": [
+            898,
+            899
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 785,
+          "arm": 5,
+          "mode": 1,
+          "n": 96,
+          "raw_count": [
+            898,
+            899
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 785,
+          "arm": 5,
+          "mode": 2,
+          "n": 96,
+          "raw_count": [
+            898,
+            899
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 785,
+          "arm": 5,
+          "mode": 3,
+          "n": 96,
+          "raw_count": [
+            898,
+            899
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 785,
+          "arm": 6,
+          "mode": 0,
+          "n": 96,
+          "raw_count": [
+            3082,
+            3083
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 785,
+          "arm": 6,
+          "mode": 1,
+          "n": 96,
+          "raw_count": [
+            3082,
+            3087
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 785,
+          "arm": 6,
+          "mode": 2,
+          "n": 96,
+          "raw_count": [
+            3082,
+            3083
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 785,
+          "arm": 6,
+          "mode": 3,
+          "n": 96,
+          "raw_count": [
+            3083,
+            3087
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 785,
+          "arm": 7,
+          "mode": 0,
+          "n": 96,
+          "raw_count": [
+            962,
+            963
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 785,
+          "arm": 7,
+          "mode": 1,
+          "n": 96,
+          "raw_count": [
+            962,
+            963
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 785,
+          "arm": 7,
+          "mode": 2,
+          "n": 96,
+          "raw_count": [
+            962,
+            963
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 785,
+          "arm": 7,
+          "mode": 3,
+          "n": 96,
+          "raw_count": [
+            962,
+            963
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        }
+      ]
+    },
+    {
+      "role": "Modified Count12 stride, fixed32-cycle delay and row preparation",
+      "rom_sha256": "ac35a0ea70c1f760fb4ace9d075171fe2499dfee98dc37f8ef592da18bbd6eba",
+      "transcript_sha256": "45ac6b6eba42776ef65720aa8015035323a66cfb080961b992d4340e8284b4c7",
+      "visits": 288,
+      "samples": 5568,
+      "valid_phase": 0,
+      "invalid_phase": 0,
+      "summary": [
+        {
+          "id": 35,
+          "arm": 3,
+          "mode": 0,
+          "n": 32,
+          "raw_count": [
+            5379,
+            5385
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 35,
+          "arm": 3,
+          "mode": 1,
+          "n": 32,
+          "raw_count": [
+            5378,
+            5386
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 35,
+          "arm": 3,
+          "mode": 2,
+          "n": 32,
+          "raw_count": [
+            5379,
+            5383
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 35,
+          "arm": 3,
+          "mode": 3,
+          "n": 32,
+          "raw_count": [
+            5378,
+            5384
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 35,
+          "arm": 3,
+          "mode": 4,
+          "n": 32,
+          "raw_count": [
+            5380,
+            5387
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 35,
+          "arm": 3,
+          "mode": 6,
+          "n": 32,
+          "raw_count": [
+            5377,
+            5383
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 700,
+          "arm": 0,
+          "mode": 0,
+          "n": 32,
+          "raw_count": [
+            2409,
+            2414
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 700,
+          "arm": 0,
+          "mode": 1,
+          "n": 32,
+          "raw_count": [
+            2409,
+            2415
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 700,
+          "arm": 0,
+          "mode": 2,
+          "n": 32,
+          "raw_count": [
+            2409,
+            2413
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 700,
+          "arm": 0,
+          "mode": 3,
+          "n": 32,
+          "raw_count": [
+            2409,
+            2413
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 700,
+          "arm": 0,
+          "mode": 4,
+          "n": 32,
+          "raw_count": [
+            2409,
+            2415
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 700,
+          "arm": 0,
+          "mode": 6,
+          "n": 32,
+          "raw_count": [
+            2410,
+            2413
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 701,
+          "arm": 1,
+          "mode": 0,
+          "n": 32,
+          "raw_count": [
+            258,
+            259
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 701,
+          "arm": 1,
+          "mode": 1,
+          "n": 32,
+          "raw_count": [
+            258,
+            259
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 701,
+          "arm": 1,
+          "mode": 2,
+          "n": 32,
+          "raw_count": [
+            258,
+            259
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 701,
+          "arm": 1,
+          "mode": 3,
+          "n": 32,
+          "raw_count": [
+            258,
+            259
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 701,
+          "arm": 1,
+          "mode": 4,
+          "n": 32,
+          "raw_count": [
+            258,
+            259
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 701,
+          "arm": 1,
+          "mode": 6,
+          "n": 32,
+          "raw_count": [
+            258,
+            259
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 703,
+          "arm": 3,
+          "mode": 0,
+          "n": 32,
+          "raw_count": [
+            4501,
+            4506
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 703,
+          "arm": 3,
+          "mode": 1,
+          "n": 32,
+          "raw_count": [
+            4501,
+            4508
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 703,
+          "arm": 3,
+          "mode": 2,
+          "n": 32,
+          "raw_count": [
+            4501,
+            4508
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 703,
+          "arm": 3,
+          "mode": 3,
+          "n": 32,
+          "raw_count": [
+            4501,
+            4508
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 703,
+          "arm": 3,
+          "mode": 4,
+          "n": 32,
+          "raw_count": [
+            4501,
+            4510
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 703,
+          "arm": 3,
+          "mode": 6,
+          "n": 32,
+          "raw_count": [
+            4501,
+            4508
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 719,
+          "arm": 19,
+          "mode": 0,
+          "n": 32,
+          "raw_count": [
+            4503,
+            4509
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 719,
+          "arm": 19,
+          "mode": 1,
+          "n": 32,
+          "raw_count": [
+            4503,
+            4509
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 719,
+          "arm": 19,
+          "mode": 2,
+          "n": 32,
+          "raw_count": [
+            4503,
+            4504
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 719,
+          "arm": 19,
+          "mode": 3,
+          "n": 32,
+          "raw_count": [
+            4503,
+            4512
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 719,
+          "arm": 19,
+          "mode": 4,
+          "n": 32,
+          "raw_count": [
+            4503,
+            4509
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 719,
+          "arm": 19,
+          "mode": 6,
+          "n": 32,
+          "raw_count": [
+            4503,
+            4509
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 785,
+          "arm": 0,
+          "mode": 0,
+          "n": 96,
+          "raw_count": [
+            30,
+            30
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 785,
+          "arm": 0,
+          "mode": 1,
+          "n": 96,
+          "raw_count": [
+            29,
+            33
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 785,
+          "arm": 0,
+          "mode": 2,
+          "n": 96,
+          "raw_count": [
+            30,
+            30
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 785,
+          "arm": 0,
+          "mode": 3,
+          "n": 96,
+          "raw_count": [
+            29,
+            30
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 785,
+          "arm": 0,
+          "mode": 4,
+          "n": 96,
+          "raw_count": [
+            29,
+            30
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 785,
+          "arm": 0,
+          "mode": 6,
+          "n": 96,
+          "raw_count": [
+            29,
+            30
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 785,
+          "arm": 1,
+          "mode": 0,
+          "n": 96,
+          "raw_count": [
+            9,
+            10
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 785,
+          "arm": 1,
+          "mode": 1,
+          "n": 96,
+          "raw_count": [
+            9,
+            10
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 785,
+          "arm": 1,
+          "mode": 2,
+          "n": 96,
+          "raw_count": [
+            9,
+            10
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 785,
+          "arm": 1,
+          "mode": 3,
+          "n": 96,
+          "raw_count": [
+            9,
+            10
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 785,
+          "arm": 1,
+          "mode": 4,
+          "n": 96,
+          "raw_count": [
+            9,
+            10
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 785,
+          "arm": 1,
+          "mode": 6,
+          "n": 96,
+          "raw_count": [
+            9,
+            10
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 785,
+          "arm": 2,
+          "mode": 0,
+          "n": 96,
+          "raw_count": [
+            3080,
+            3086
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 785,
+          "arm": 2,
+          "mode": 1,
+          "n": 96,
+          "raw_count": [
+            3080,
+            3085
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 785,
+          "arm": 2,
+          "mode": 2,
+          "n": 96,
+          "raw_count": [
+            3080,
+            3081
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 785,
+          "arm": 2,
+          "mode": 3,
+          "n": 96,
+          "raw_count": [
+            3080,
+            3085
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 785,
+          "arm": 2,
+          "mode": 4,
+          "n": 96,
+          "raw_count": [
+            3080,
+            3083
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 785,
+          "arm": 2,
+          "mode": 6,
+          "n": 96,
+          "raw_count": [
+            3081,
+            3081
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 785,
+          "arm": 3,
+          "mode": 0,
+          "n": 96,
+          "raw_count": [
+            898,
+            899
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 785,
+          "arm": 3,
+          "mode": 1,
+          "n": 96,
+          "raw_count": [
+            898,
+            899
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 785,
+          "arm": 3,
+          "mode": 2,
+          "n": 96,
+          "raw_count": [
+            898,
+            899
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 785,
+          "arm": 3,
+          "mode": 3,
+          "n": 96,
+          "raw_count": [
+            898,
+            899
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 785,
+          "arm": 3,
+          "mode": 4,
+          "n": 96,
+          "raw_count": [
+            898,
+            899
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 785,
+          "arm": 3,
+          "mode": 6,
+          "n": 96,
+          "raw_count": [
+            898,
+            899
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 785,
+          "arm": 4,
+          "mode": 0,
+          "n": 96,
+          "raw_count": [
+            3459,
+            3463
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 785,
+          "arm": 4,
+          "mode": 1,
+          "n": 96,
+          "raw_count": [
+            3458,
+            3464
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 785,
+          "arm": 4,
+          "mode": 2,
+          "n": 96,
+          "raw_count": [
+            3459,
+            3461
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 785,
+          "arm": 4,
+          "mode": 3,
+          "n": 96,
+          "raw_count": [
+            3458,
+            3464
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 785,
+          "arm": 4,
+          "mode": 4,
+          "n": 96,
+          "raw_count": [
+            3458,
+            3463
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 785,
+          "arm": 4,
+          "mode": 6,
+          "n": 96,
+          "raw_count": [
+            3459,
+            3464
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 785,
+          "arm": 5,
+          "mode": 0,
+          "n": 96,
+          "raw_count": [
+            898,
+            899
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 785,
+          "arm": 5,
+          "mode": 1,
+          "n": 96,
+          "raw_count": [
+            898,
+            899
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 785,
+          "arm": 5,
+          "mode": 2,
+          "n": 96,
+          "raw_count": [
+            898,
+            899
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 785,
+          "arm": 5,
+          "mode": 3,
+          "n": 96,
+          "raw_count": [
+            898,
+            899
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 785,
+          "arm": 5,
+          "mode": 4,
+          "n": 96,
+          "raw_count": [
+            898,
+            899
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 785,
+          "arm": 5,
+          "mode": 6,
+          "n": 96,
+          "raw_count": [
+            898,
+            899
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 785,
+          "arm": 6,
+          "mode": 0,
+          "n": 96,
+          "raw_count": [
+            3082,
+            3088
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 785,
+          "arm": 6,
+          "mode": 1,
+          "n": 96,
+          "raw_count": [
+            3082,
+            3087
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 785,
+          "arm": 6,
+          "mode": 2,
+          "n": 96,
+          "raw_count": [
+            3082,
+            3083
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 785,
+          "arm": 6,
+          "mode": 3,
+          "n": 96,
+          "raw_count": [
+            3082,
+            3086
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 785,
+          "arm": 6,
+          "mode": 4,
+          "n": 96,
+          "raw_count": [
+            3082,
+            3084
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 785,
+          "arm": 6,
+          "mode": 6,
+          "n": 96,
+          "raw_count": [
+            3082,
+            3084
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 785,
+          "arm": 7,
+          "mode": 0,
+          "n": 96,
+          "raw_count": [
+            962,
+            963
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 785,
+          "arm": 7,
+          "mode": 1,
+          "n": 96,
+          "raw_count": [
+            962,
+            963
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 785,
+          "arm": 7,
+          "mode": 2,
+          "n": 96,
+          "raw_count": [
+            962,
+            963
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 785,
+          "arm": 7,
+          "mode": 3,
+          "n": 96,
+          "raw_count": [
+            962,
+            963
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 785,
+          "arm": 7,
+          "mode": 4,
+          "n": 96,
+          "raw_count": [
+            962,
+            963
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 785,
+          "arm": 7,
+          "mode": 6,
+          "n": 96,
+          "raw_count": [
+            962,
+            963
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        }
+      ]
+    },
+    {
+      "role": "Independent RI transmit/receive clock-stop controls",
+      "rom_sha256": "52c8cda929ecdd75fe93171eb084075657449674e6cfa637cc5b9d69f32f50e1",
+      "transcript_sha256": "133706b80cace08711082e3577a851feda815664d1ff1c59e401280e7ccad7e5",
+      "visits": 384,
+      "samples": 7424,
+      "valid_phase": 0,
+      "invalid_phase": 0,
+      "summary": [
+        {
+          "id": 35,
+          "arm": 3,
+          "mode": 0,
+          "n": 32,
+          "raw_count": [
+            5380,
+            5385
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 35,
+          "arm": 3,
+          "mode": 2,
+          "n": 32,
+          "raw_count": [
+            5377,
+            5384
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 35,
+          "arm": 3,
+          "mode": 4,
+          "n": 32,
+          "raw_count": [
+            5380,
+            5385
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 35,
+          "arm": 3,
+          "mode": 6,
+          "n": 32,
+          "raw_count": [
+            5377,
+            5383
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 35,
+          "arm": 3,
+          "mode": 8,
+          "n": 32,
+          "raw_count": [
+            5380,
+            5385
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 35,
+          "arm": 3,
+          "mode": 10,
+          "n": 32,
+          "raw_count": [
+            5377,
+            5383
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 35,
+          "arm": 3,
+          "mode": 12,
+          "n": 32,
+          "raw_count": [
+            5380,
+            5385
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 35,
+          "arm": 3,
+          "mode": 14,
+          "n": 32,
+          "raw_count": [
+            5377,
+            5383
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 700,
+          "arm": 0,
+          "mode": 0,
+          "n": 32,
+          "raw_count": [
+            2409,
+            2414
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 700,
+          "arm": 0,
+          "mode": 2,
+          "n": 32,
+          "raw_count": [
+            2409,
+            2413
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 700,
+          "arm": 0,
+          "mode": 4,
+          "n": 32,
+          "raw_count": [
+            2410,
+            2414
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 700,
+          "arm": 0,
+          "mode": 6,
+          "n": 32,
+          "raw_count": [
+            2409,
+            2413
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 700,
+          "arm": 0,
+          "mode": 8,
+          "n": 32,
+          "raw_count": [
+            2409,
+            2413
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 700,
+          "arm": 0,
+          "mode": 10,
+          "n": 32,
+          "raw_count": [
+            2409,
+            2413
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 700,
+          "arm": 0,
+          "mode": 12,
+          "n": 32,
+          "raw_count": [
+            2409,
+            2413
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 700,
+          "arm": 0,
+          "mode": 14,
+          "n": 32,
+          "raw_count": [
+            2409,
+            2413
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 701,
+          "arm": 1,
+          "mode": 0,
+          "n": 32,
+          "raw_count": [
+            258,
+            259
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 701,
+          "arm": 1,
+          "mode": 2,
+          "n": 32,
+          "raw_count": [
+            258,
+            259
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 701,
+          "arm": 1,
+          "mode": 4,
+          "n": 32,
+          "raw_count": [
+            258,
+            259
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 701,
+          "arm": 1,
+          "mode": 6,
+          "n": 32,
+          "raw_count": [
+            258,
+            259
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 701,
+          "arm": 1,
+          "mode": 8,
+          "n": 32,
+          "raw_count": [
+            258,
+            259
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 701,
+          "arm": 1,
+          "mode": 10,
+          "n": 32,
+          "raw_count": [
+            258,
+            259
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 701,
+          "arm": 1,
+          "mode": 12,
+          "n": 32,
+          "raw_count": [
+            258,
+            259
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 701,
+          "arm": 1,
+          "mode": 14,
+          "n": 32,
+          "raw_count": [
+            258,
+            259
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 703,
+          "arm": 3,
+          "mode": 0,
+          "n": 32,
+          "raw_count": [
+            4502,
+            4507
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 703,
+          "arm": 3,
+          "mode": 2,
+          "n": 32,
+          "raw_count": [
+            4501,
+            4506
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 703,
+          "arm": 3,
+          "mode": 4,
+          "n": 32,
+          "raw_count": [
+            4502,
+            4507
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 703,
+          "arm": 3,
+          "mode": 6,
+          "n": 32,
+          "raw_count": [
+            4501,
+            4506
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 703,
+          "arm": 3,
+          "mode": 8,
+          "n": 32,
+          "raw_count": [
+            4502,
+            4507
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 703,
+          "arm": 3,
+          "mode": 10,
+          "n": 32,
+          "raw_count": [
+            4501,
+            4506
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 703,
+          "arm": 3,
+          "mode": 12,
+          "n": 32,
+          "raw_count": [
+            4502,
+            4507
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 703,
+          "arm": 3,
+          "mode": 14,
+          "n": 32,
+          "raw_count": [
+            4501,
+            4506
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 719,
+          "arm": 19,
+          "mode": 0,
+          "n": 32,
+          "raw_count": [
+            4504,
+            4509
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 719,
+          "arm": 19,
+          "mode": 2,
+          "n": 32,
+          "raw_count": [
+            4503,
+            4505
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 719,
+          "arm": 19,
+          "mode": 4,
+          "n": 32,
+          "raw_count": [
+            4504,
+            4509
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 719,
+          "arm": 19,
+          "mode": 6,
+          "n": 32,
+          "raw_count": [
+            4503,
+            4506
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 719,
+          "arm": 19,
+          "mode": 8,
+          "n": 32,
+          "raw_count": [
+            4504,
+            4509
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 719,
+          "arm": 19,
+          "mode": 10,
+          "n": 32,
+          "raw_count": [
+            4503,
+            4505
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 719,
+          "arm": 19,
+          "mode": 12,
+          "n": 32,
+          "raw_count": [
+            4504,
+            4509
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 719,
+          "arm": 19,
+          "mode": 14,
+          "n": 32,
+          "raw_count": [
+            4503,
+            4509
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 785,
+          "arm": 0,
+          "mode": 0,
+          "n": 96,
+          "raw_count": [
+            30,
+            30
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 785,
+          "arm": 0,
+          "mode": 2,
+          "n": 96,
+          "raw_count": [
+            30,
+            30
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 785,
+          "arm": 0,
+          "mode": 4,
+          "n": 96,
+          "raw_count": [
+            30,
+            30
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 785,
+          "arm": 0,
+          "mode": 6,
+          "n": 96,
+          "raw_count": [
+            30,
+            30
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 785,
+          "arm": 0,
+          "mode": 8,
+          "n": 96,
+          "raw_count": [
+            30,
+            30
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 785,
+          "arm": 0,
+          "mode": 10,
+          "n": 96,
+          "raw_count": [
+            30,
+            30
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 785,
+          "arm": 0,
+          "mode": 12,
+          "n": 96,
+          "raw_count": [
+            30,
+            30
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 785,
+          "arm": 0,
+          "mode": 14,
+          "n": 96,
+          "raw_count": [
+            30,
+            30
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 785,
+          "arm": 1,
+          "mode": 0,
+          "n": 96,
+          "raw_count": [
+            9,
+            10
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 785,
+          "arm": 1,
+          "mode": 2,
+          "n": 96,
+          "raw_count": [
+            9,
+            10
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 785,
+          "arm": 1,
+          "mode": 4,
+          "n": 96,
+          "raw_count": [
+            9,
+            10
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 785,
+          "arm": 1,
+          "mode": 6,
+          "n": 96,
+          "raw_count": [
+            9,
+            10
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 785,
+          "arm": 1,
+          "mode": 8,
+          "n": 96,
+          "raw_count": [
+            9,
+            10
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 785,
+          "arm": 1,
+          "mode": 10,
+          "n": 96,
+          "raw_count": [
+            9,
+            10
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 785,
+          "arm": 1,
+          "mode": 12,
+          "n": 96,
+          "raw_count": [
+            9,
+            10
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 785,
+          "arm": 1,
+          "mode": 14,
+          "n": 96,
+          "raw_count": [
+            9,
+            10
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 785,
+          "arm": 2,
+          "mode": 0,
+          "n": 96,
+          "raw_count": [
+            3080,
+            3081
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 785,
+          "arm": 2,
+          "mode": 2,
+          "n": 96,
+          "raw_count": [
+            3080,
+            3081
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 785,
+          "arm": 2,
+          "mode": 4,
+          "n": 96,
+          "raw_count": [
+            3080,
+            3081
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 785,
+          "arm": 2,
+          "mode": 6,
+          "n": 96,
+          "raw_count": [
+            3080,
+            3081
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 785,
+          "arm": 2,
+          "mode": 8,
+          "n": 96,
+          "raw_count": [
+            3080,
+            3081
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 785,
+          "arm": 2,
+          "mode": 10,
+          "n": 96,
+          "raw_count": [
+            3080,
+            3081
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 785,
+          "arm": 2,
+          "mode": 12,
+          "n": 96,
+          "raw_count": [
+            3080,
+            3081
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 785,
+          "arm": 2,
+          "mode": 14,
+          "n": 96,
+          "raw_count": [
+            3080,
+            3081
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 785,
+          "arm": 3,
+          "mode": 0,
+          "n": 96,
+          "raw_count": [
+            898,
+            899
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 785,
+          "arm": 3,
+          "mode": 2,
+          "n": 96,
+          "raw_count": [
+            898,
+            899
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 785,
+          "arm": 3,
+          "mode": 4,
+          "n": 96,
+          "raw_count": [
+            898,
+            899
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 785,
+          "arm": 3,
+          "mode": 6,
+          "n": 96,
+          "raw_count": [
+            898,
+            899
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 785,
+          "arm": 3,
+          "mode": 8,
+          "n": 96,
+          "raw_count": [
+            898,
+            899
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 785,
+          "arm": 3,
+          "mode": 10,
+          "n": 96,
+          "raw_count": [
+            898,
+            899
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 785,
+          "arm": 3,
+          "mode": 12,
+          "n": 96,
+          "raw_count": [
+            898,
+            899
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 785,
+          "arm": 3,
+          "mode": 14,
+          "n": 96,
+          "raw_count": [
+            898,
+            899
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 785,
+          "arm": 4,
+          "mode": 0,
+          "n": 96,
+          "raw_count": [
+            3459,
+            3464
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 785,
+          "arm": 4,
+          "mode": 2,
+          "n": 96,
+          "raw_count": [
+            3459,
+            3462
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 785,
+          "arm": 4,
+          "mode": 4,
+          "n": 96,
+          "raw_count": [
+            3459,
+            3464
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 785,
+          "arm": 4,
+          "mode": 6,
+          "n": 96,
+          "raw_count": [
+            3459,
+            3462
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 785,
+          "arm": 4,
+          "mode": 8,
+          "n": 96,
+          "raw_count": [
+            3459,
+            3464
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 785,
+          "arm": 4,
+          "mode": 10,
+          "n": 96,
+          "raw_count": [
+            3459,
+            3462
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 785,
+          "arm": 4,
+          "mode": 12,
+          "n": 96,
+          "raw_count": [
+            3459,
+            3464
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 785,
+          "arm": 4,
+          "mode": 14,
+          "n": 96,
+          "raw_count": [
+            3459,
+            3462
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 785,
+          "arm": 5,
+          "mode": 0,
+          "n": 96,
+          "raw_count": [
+            898,
+            899
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 785,
+          "arm": 5,
+          "mode": 2,
+          "n": 96,
+          "raw_count": [
+            898,
+            899
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 785,
+          "arm": 5,
+          "mode": 4,
+          "n": 96,
+          "raw_count": [
+            898,
+            899
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 785,
+          "arm": 5,
+          "mode": 6,
+          "n": 96,
+          "raw_count": [
+            898,
+            899
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 785,
+          "arm": 5,
+          "mode": 8,
+          "n": 96,
+          "raw_count": [
+            898,
+            899
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 785,
+          "arm": 5,
+          "mode": 10,
+          "n": 96,
+          "raw_count": [
+            898,
+            899
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 785,
+          "arm": 5,
+          "mode": 12,
+          "n": 96,
+          "raw_count": [
+            898,
+            899
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 785,
+          "arm": 5,
+          "mode": 14,
+          "n": 96,
+          "raw_count": [
+            898,
+            899
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 785,
+          "arm": 6,
+          "mode": 0,
+          "n": 96,
+          "raw_count": [
+            3082,
+            3083
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 785,
+          "arm": 6,
+          "mode": 2,
+          "n": 96,
+          "raw_count": [
+            3082,
+            3083
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 785,
+          "arm": 6,
+          "mode": 4,
+          "n": 96,
+          "raw_count": [
+            3082,
+            3083
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 785,
+          "arm": 6,
+          "mode": 6,
+          "n": 96,
+          "raw_count": [
+            3082,
+            3083
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 785,
+          "arm": 6,
+          "mode": 8,
+          "n": 96,
+          "raw_count": [
+            3082,
+            3083
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 785,
+          "arm": 6,
+          "mode": 10,
+          "n": 96,
+          "raw_count": [
+            3082,
+            3083
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 785,
+          "arm": 6,
+          "mode": 12,
+          "n": 96,
+          "raw_count": [
+            3082,
+            3083
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 785,
+          "arm": 6,
+          "mode": 14,
+          "n": 96,
+          "raw_count": [
+            3082,
+            3083
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 785,
+          "arm": 7,
+          "mode": 0,
+          "n": 96,
+          "raw_count": [
+            962,
+            963
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 785,
+          "arm": 7,
+          "mode": 2,
+          "n": 96,
+          "raw_count": [
+            962,
+            963
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 785,
+          "arm": 7,
+          "mode": 4,
+          "n": 96,
+          "raw_count": [
+            962,
+            963
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 785,
+          "arm": 7,
+          "mode": 6,
+          "n": 96,
+          "raw_count": [
+            962,
+            963
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 785,
+          "arm": 7,
+          "mode": 8,
+          "n": 96,
+          "raw_count": [
+            962,
+            963
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 785,
+          "arm": 7,
+          "mode": 10,
+          "n": 96,
+          "raw_count": [
+            962,
+            963
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 785,
+          "arm": 7,
+          "mode": 12,
+          "n": 96,
+          "raw_count": [
+            962,
+            963
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        },
+        {
+          "id": 785,
+          "arm": 7,
+          "mode": 14,
+          "n": 96,
+          "raw_count": [
+            962,
+            963
+          ],
+          "phase_samples": null,
+          "cpu_cycles": null
+        }
+      ]
+    },
+    {
+      "role": "Timestamp prototype; prefix I-cache misses explicitly rejected",
+      "rom_sha256": "db1c1d00876f73ba67bbae047d2209f96dac52428c354f404419b850edff4472",
+      "transcript_sha256": "5f7caf9d951707f9c45f99a648b90e0f5fef5d2dc46beaa1aa76739d43631fdc",
+      "visits": 128,
+      "samples": 512,
+      "valid_phase": 415,
+      "invalid_phase": 97,
+      "summary": [
+        {
+          "id": 700,
+          "arm": 0,
+          "mode": 0,
+          "n": 64,
+          "raw_count": [
+            2409,
+            2414
+          ],
+          "phase_samples": 48,
+          "cpu_cycles": [
+            4819,
+            4827
+          ]
+        },
+        {
+          "id": 700,
+          "arm": 0,
+          "mode": 2,
+          "n": 64,
+          "raw_count": [
+            2410,
+            2413
+          ],
+          "phase_samples": 48,
+          "cpu_cycles": [
+            4820,
+            4826
+          ]
+        },
+        {
+          "id": 701,
+          "arm": 1,
+          "mode": 0,
+          "n": 64,
+          "raw_count": [
+            258,
+            259
+          ],
+          "phase_samples": 48,
+          "cpu_cycles": [
+            517,
+            517
+          ]
+        },
+        {
+          "id": 701,
+          "arm": 1,
+          "mode": 2,
+          "n": 64,
+          "raw_count": [
+            258,
+            259
+          ],
+          "phase_samples": 48,
+          "cpu_cycles": [
+            517,
+            517
+          ]
+        },
+        {
+          "id": 703,
+          "arm": 3,
+          "mode": 0,
+          "n": 64,
+          "raw_count": [
+            4502,
+            4510
+          ],
+          "phase_samples": 48,
+          "cpu_cycles": [
+            9004,
+            9016
+          ]
+        },
+        {
+          "id": 703,
+          "arm": 3,
+          "mode": 2,
+          "n": 64,
+          "raw_count": [
+            4501,
+            4509
+          ],
+          "phase_samples": 48,
+          "cpu_cycles": [
+            9004,
+            9017
+          ]
+        },
+        {
+          "id": 719,
+          "arm": 19,
+          "mode": 0,
+          "n": 64,
+          "raw_count": [
+            4504,
+            4510
+          ],
+          "phase_samples": 63,
+          "cpu_cycles": [
+            9008,
+            9020
+          ]
+        },
+        {
+          "id": 719,
+          "arm": 19,
+          "mode": 2,
+          "n": 64,
+          "raw_count": [
+            4504,
+            4510
+          ],
+          "phase_samples": 64,
+          "cpu_cycles": [
+            9008,
+            9020
+          ]
+        }
+      ]
+    },
+    {
+      "role": "Full cache matrix with resident timestamp prefix",
+      "rom_sha256": "f3931a186088ad32383215cbb2a3a62e9604cd6f9aad894e111cff89d35d66b7",
+      "transcript_sha256": "d55cacbd32754a0fd46163c3a18570ce8dbdea03bec4958efaf573b39334796f",
+      "visits": 1024,
+      "samples": 4096,
+      "valid_phase": 4096,
+      "invalid_phase": 0,
+      "summary": [
+        {
+          "id": 700,
+          "arm": 0,
+          "mode": 0,
+          "n": 64,
+          "raw_count": [
+            2409,
+            2414
+          ],
+          "phase_samples": 64,
+          "cpu_cycles": [
+            4819,
+            4828
+          ]
+        },
+        {
+          "id": 700,
+          "arm": 0,
+          "mode": 2,
+          "n": 64,
+          "raw_count": [
+            2410,
+            2413
+          ],
+          "phase_samples": 64,
+          "cpu_cycles": [
+            4820,
+            4826
+          ]
+        },
+        {
+          "id": 701,
+          "arm": 1,
+          "mode": 0,
+          "n": 64,
+          "raw_count": [
+            258,
+            259
+          ],
+          "phase_samples": 64,
+          "cpu_cycles": [
+            517,
+            517
+          ]
+        },
+        {
+          "id": 701,
+          "arm": 1,
+          "mode": 2,
+          "n": 64,
+          "raw_count": [
+            258,
+            259
+          ],
+          "phase_samples": 64,
+          "cpu_cycles": [
+            517,
+            517
+          ]
+        },
+        {
+          "id": 702,
+          "arm": 2,
+          "mode": 0,
+          "n": 64,
+          "raw_count": [
+            2409,
+            2413
+          ],
+          "phase_samples": 64,
+          "cpu_cycles": [
+            4819,
+            4825
+          ]
+        },
+        {
+          "id": 702,
+          "arm": 2,
+          "mode": 2,
+          "n": 64,
+          "raw_count": [
+            2410,
+            2413
+          ],
+          "phase_samples": 64,
+          "cpu_cycles": [
+            4820,
+            4826
+          ]
+        },
+        {
+          "id": 703,
+          "arm": 3,
+          "mode": 0,
+          "n": 64,
+          "raw_count": [
+            4501,
+            4507
+          ],
+          "phase_samples": 64,
+          "cpu_cycles": [
+            9003,
+            9015
+          ]
+        },
+        {
+          "id": 703,
+          "arm": 3,
+          "mode": 2,
+          "n": 64,
+          "raw_count": [
+            4502,
+            4507
+          ],
+          "phase_samples": 64,
+          "cpu_cycles": [
+            9004,
+            9014
+          ]
+        },
+        {
+          "id": 704,
+          "arm": 4,
+          "mode": 0,
+          "n": 64,
+          "raw_count": [
+            2409,
+            2415
+          ],
+          "phase_samples": 64,
+          "cpu_cycles": [
+            4819,
+            4829
+          ]
+        },
+        {
+          "id": 704,
+          "arm": 4,
+          "mode": 2,
+          "n": 64,
+          "raw_count": [
+            2410,
+            2413
+          ],
+          "phase_samples": 64,
+          "cpu_cycles": [
+            4820,
+            4826
+          ]
+        },
+        {
+          "id": 705,
+          "arm": 5,
+          "mode": 0,
+          "n": 64,
+          "raw_count": [
+            258,
+            259
+          ],
+          "phase_samples": 64,
+          "cpu_cycles": [
+            517,
+            517
+          ]
+        },
+        {
+          "id": 705,
+          "arm": 5,
+          "mode": 2,
+          "n": 64,
+          "raw_count": [
+            258,
+            259
+          ],
+          "phase_samples": 64,
+          "cpu_cycles": [
+            517,
+            517
+          ]
+        },
+        {
+          "id": 706,
+          "arm": 6,
+          "mode": 0,
+          "n": 64,
+          "raw_count": [
+            2409,
+            2413
+          ],
+          "phase_samples": 64,
+          "cpu_cycles": [
+            4819,
+            4825
+          ]
+        },
+        {
+          "id": 706,
+          "arm": 6,
+          "mode": 2,
+          "n": 64,
+          "raw_count": [
+            2410,
+            2413
+          ],
+          "phase_samples": 64,
+          "cpu_cycles": [
+            4820,
+            4826
+          ]
+        },
+        {
+          "id": 707,
+          "arm": 7,
+          "mode": 0,
+          "n": 64,
+          "raw_count": [
+            4501,
+            4508
+          ],
+          "phase_samples": 64,
+          "cpu_cycles": [
+            9003,
+            9015
+          ]
+        },
+        {
+          "id": 707,
+          "arm": 7,
+          "mode": 2,
+          "n": 64,
+          "raw_count": [
+            4502,
+            4507
+          ],
+          "phase_samples": 64,
+          "cpu_cycles": [
+            9004,
+            9014
+          ]
+        },
+        {
+          "id": 708,
+          "arm": 8,
+          "mode": 0,
+          "n": 64,
+          "raw_count": [
+            2409,
+            2415
+          ],
+          "phase_samples": 64,
+          "cpu_cycles": [
+            4819,
+            4829
+          ]
+        },
+        {
+          "id": 708,
+          "arm": 8,
+          "mode": 2,
+          "n": 64,
+          "raw_count": [
+            2410,
+            2413
+          ],
+          "phase_samples": 64,
+          "cpu_cycles": [
+            4820,
+            4826
+          ]
+        },
+        {
+          "id": 709,
+          "arm": 9,
+          "mode": 0,
+          "n": 64,
+          "raw_count": [
+            258,
+            259
+          ],
+          "phase_samples": 64,
+          "cpu_cycles": [
+            517,
+            517
+          ]
+        },
+        {
+          "id": 709,
+          "arm": 9,
+          "mode": 2,
+          "n": 64,
+          "raw_count": [
+            258,
+            259
+          ],
+          "phase_samples": 64,
+          "cpu_cycles": [
+            517,
+            517
+          ]
+        },
+        {
+          "id": 710,
+          "arm": 10,
+          "mode": 0,
+          "n": 64,
+          "raw_count": [
+            2409,
+            2413
+          ],
+          "phase_samples": 64,
+          "cpu_cycles": [
+            4819,
+            4826
+          ]
+        },
+        {
+          "id": 710,
+          "arm": 10,
+          "mode": 2,
+          "n": 64,
+          "raw_count": [
+            2410,
+            2413
+          ],
+          "phase_samples": 64,
+          "cpu_cycles": [
+            4820,
+            4826
+          ]
+        },
+        {
+          "id": 711,
+          "arm": 11,
+          "mode": 0,
+          "n": 64,
+          "raw_count": [
+            4501,
+            4507
+          ],
+          "phase_samples": 64,
+          "cpu_cycles": [
+            9003,
+            9013
+          ]
+        },
+        {
+          "id": 711,
+          "arm": 11,
+          "mode": 2,
+          "n": 64,
+          "raw_count": [
+            4502,
+            4504
+          ],
+          "phase_samples": 64,
+          "cpu_cycles": [
+            9004,
+            9007
+          ]
+        },
+        {
+          "id": 712,
+          "arm": 12,
+          "mode": 0,
+          "n": 64,
+          "raw_count": [
+            2409,
+            2414
+          ],
+          "phase_samples": 64,
+          "cpu_cycles": [
+            4819,
+            4827
+          ]
+        },
+        {
+          "id": 712,
+          "arm": 12,
+          "mode": 2,
+          "n": 64,
+          "raw_count": [
+            2410,
+            2413
+          ],
+          "phase_samples": 64,
+          "cpu_cycles": [
+            4820,
+            4826
+          ]
+        },
+        {
+          "id": 713,
+          "arm": 13,
+          "mode": 0,
+          "n": 64,
+          "raw_count": [
+            258,
+            259
+          ],
+          "phase_samples": 64,
+          "cpu_cycles": [
+            517,
+            517
+          ]
+        },
+        {
+          "id": 713,
+          "arm": 13,
+          "mode": 2,
+          "n": 64,
+          "raw_count": [
+            258,
+            259
+          ],
+          "phase_samples": 64,
+          "cpu_cycles": [
+            517,
+            517
+          ]
+        },
+        {
+          "id": 714,
+          "arm": 14,
+          "mode": 0,
+          "n": 64,
+          "raw_count": [
+            2409,
+            2413
+          ],
+          "phase_samples": 64,
+          "cpu_cycles": [
+            4819,
+            4826
+          ]
+        },
+        {
+          "id": 714,
+          "arm": 14,
+          "mode": 2,
+          "n": 64,
+          "raw_count": [
+            2410,
+            2413
+          ],
+          "phase_samples": 64,
+          "cpu_cycles": [
+            4820,
+            4826
+          ]
+        },
+        {
+          "id": 715,
+          "arm": 15,
+          "mode": 0,
+          "n": 64,
+          "raw_count": [
+            4502,
+            4508
+          ],
+          "phase_samples": 64,
+          "cpu_cycles": [
+            9004,
+            9016
+          ]
+        },
+        {
+          "id": 715,
+          "arm": 15,
+          "mode": 2,
+          "n": 64,
+          "raw_count": [
+            4502,
+            4508
+          ],
+          "phase_samples": 64,
+          "cpu_cycles": [
+            9004,
+            9016
+          ]
+        },
+        {
+          "id": 716,
+          "arm": 16,
+          "mode": 0,
+          "n": 64,
+          "raw_count": [
+            2696,
+            2699
+          ],
+          "phase_samples": 64,
+          "cpu_cycles": [
+            5392,
+            5397
+          ]
+        },
+        {
+          "id": 716,
+          "arm": 16,
+          "mode": 2,
+          "n": 64,
+          "raw_count": [
+            2696,
+            2697
+          ],
+          "phase_samples": 64,
+          "cpu_cycles": [
+            5393,
+            5393
+          ]
+        },
+        {
+          "id": 717,
+          "arm": 17,
+          "mode": 0,
+          "n": 64,
+          "raw_count": [
+            258,
+            259
+          ],
+          "phase_samples": 64,
+          "cpu_cycles": [
+            517,
+            517
+          ]
+        },
+        {
+          "id": 717,
+          "arm": 17,
+          "mode": 2,
+          "n": 64,
+          "raw_count": [
+            258,
+            259
+          ],
+          "phase_samples": 64,
+          "cpu_cycles": [
+            517,
+            517
+          ]
+        },
+        {
+          "id": 718,
+          "arm": 18,
+          "mode": 0,
+          "n": 64,
+          "raw_count": [
+            2696,
+            2699
+          ],
+          "phase_samples": 64,
+          "cpu_cycles": [
+            5392,
+            5398
+          ]
+        },
+        {
+          "id": 718,
+          "arm": 18,
+          "mode": 2,
+          "n": 64,
+          "raw_count": [
+            2696,
+            2697
+          ],
+          "phase_samples": 64,
+          "cpu_cycles": [
+            5393,
+            5393
+          ]
+        },
+        {
+          "id": 719,
+          "arm": 19,
+          "mode": 0,
+          "n": 64,
+          "raw_count": [
+            4504,
+            4509
+          ],
+          "phase_samples": 64,
+          "cpu_cycles": [
+            9008,
+            9018
+          ]
+        },
+        {
+          "id": 719,
+          "arm": 19,
+          "mode": 2,
+          "n": 64,
+          "raw_count": [
+            4504,
+            4506
+          ],
+          "phase_samples": 64,
+          "cpu_cycles": [
+            9008,
+            9011
+          ]
+        },
+        {
+          "id": 720,
+          "arm": 20,
+          "mode": 0,
+          "n": 64,
+          "raw_count": [
+            2696,
+            2702
+          ],
+          "phase_samples": 64,
+          "cpu_cycles": [
+            5392,
+            5403
+          ]
+        },
+        {
+          "id": 720,
+          "arm": 20,
+          "mode": 2,
+          "n": 64,
+          "raw_count": [
+            2696,
+            2700
+          ],
+          "phase_samples": 64,
+          "cpu_cycles": [
+            5393,
+            5399
+          ]
+        },
+        {
+          "id": 721,
+          "arm": 21,
+          "mode": 0,
+          "n": 64,
+          "raw_count": [
+            258,
+            259
+          ],
+          "phase_samples": 64,
+          "cpu_cycles": [
+            517,
+            517
+          ]
+        },
+        {
+          "id": 721,
+          "arm": 21,
+          "mode": 2,
+          "n": 64,
+          "raw_count": [
+            258,
+            259
+          ],
+          "phase_samples": 64,
+          "cpu_cycles": [
+            517,
+            517
+          ]
+        },
+        {
+          "id": 722,
+          "arm": 22,
+          "mode": 0,
+          "n": 64,
+          "raw_count": [
+            2696,
+            2699
+          ],
+          "phase_samples": 64,
+          "cpu_cycles": [
+            5392,
+            5398
+          ]
+        },
+        {
+          "id": 722,
+          "arm": 22,
+          "mode": 2,
+          "n": 64,
+          "raw_count": [
+            2696,
+            2700
+          ],
+          "phase_samples": 64,
+          "cpu_cycles": [
+            5393,
+            5399
+          ]
+        },
+        {
+          "id": 723,
+          "arm": 23,
+          "mode": 0,
+          "n": 64,
+          "raw_count": [
+            4504,
+            4510
+          ],
+          "phase_samples": 64,
+          "cpu_cycles": [
+            9008,
+            9020
+          ]
+        },
+        {
+          "id": 723,
+          "arm": 23,
+          "mode": 2,
+          "n": 64,
+          "raw_count": [
+            4504,
+            4509
+          ],
+          "phase_samples": 64,
+          "cpu_cycles": [
+            9008,
+            9018
+          ]
+        },
+        {
+          "id": 724,
+          "arm": 24,
+          "mode": 0,
+          "n": 64,
+          "raw_count": [
+            2696,
+            2700
+          ],
+          "phase_samples": 64,
+          "cpu_cycles": [
+            5392,
+            5400
+          ]
+        },
+        {
+          "id": 724,
+          "arm": 24,
+          "mode": 2,
+          "n": 64,
+          "raw_count": [
+            2696,
+            2700
+          ],
+          "phase_samples": 64,
+          "cpu_cycles": [
+            5392,
+            5399
+          ]
+        },
+        {
+          "id": 725,
+          "arm": 25,
+          "mode": 0,
+          "n": 64,
+          "raw_count": [
+            258,
+            259
+          ],
+          "phase_samples": 64,
+          "cpu_cycles": [
+            517,
+            517
+          ]
+        },
+        {
+          "id": 725,
+          "arm": 25,
+          "mode": 2,
+          "n": 64,
+          "raw_count": [
+            258,
+            259
+          ],
+          "phase_samples": 64,
+          "cpu_cycles": [
+            517,
+            517
+          ]
+        },
+        {
+          "id": 726,
+          "arm": 26,
+          "mode": 0,
+          "n": 64,
+          "raw_count": [
+            2696,
+            2697
+          ],
+          "phase_samples": 64,
+          "cpu_cycles": [
+            5392,
+            5395
+          ]
+        },
+        {
+          "id": 726,
+          "arm": 26,
+          "mode": 2,
+          "n": 64,
+          "raw_count": [
+            2696,
+            2697
+          ],
+          "phase_samples": 64,
+          "cpu_cycles": [
+            5393,
+            5393
+          ]
+        },
+        {
+          "id": 727,
+          "arm": 27,
+          "mode": 0,
+          "n": 64,
+          "raw_count": [
+            4504,
+            4509
+          ],
+          "phase_samples": 64,
+          "cpu_cycles": [
+            9008,
+            9018
+          ]
+        },
+        {
+          "id": 727,
+          "arm": 27,
+          "mode": 2,
+          "n": 64,
+          "raw_count": [
+            4504,
+            4506
+          ],
+          "phase_samples": 64,
+          "cpu_cycles": [
+            9008,
+            9011
+          ]
+        },
+        {
+          "id": 728,
+          "arm": 28,
+          "mode": 0,
+          "n": 64,
+          "raw_count": [
+            2696,
+            2700
+          ],
+          "phase_samples": 64,
+          "cpu_cycles": [
+            5392,
+            5399
+          ]
+        },
+        {
+          "id": 728,
+          "arm": 28,
+          "mode": 2,
+          "n": 64,
+          "raw_count": [
+            2696,
+            2700
+          ],
+          "phase_samples": 64,
+          "cpu_cycles": [
+            5393,
+            5399
+          ]
+        },
+        {
+          "id": 729,
+          "arm": 29,
+          "mode": 0,
+          "n": 64,
+          "raw_count": [
+            258,
+            259
+          ],
+          "phase_samples": 64,
+          "cpu_cycles": [
+            517,
+            517
+          ]
+        },
+        {
+          "id": 729,
+          "arm": 29,
+          "mode": 2,
+          "n": 64,
+          "raw_count": [
+            258,
+            259
+          ],
+          "phase_samples": 64,
+          "cpu_cycles": [
+            517,
+            517
+          ]
+        },
+        {
+          "id": 730,
+          "arm": 30,
+          "mode": 0,
+          "n": 64,
+          "raw_count": [
+            2696,
+            2699
+          ],
+          "phase_samples": 64,
+          "cpu_cycles": [
+            5392,
+            5398
+          ]
+        },
+        {
+          "id": 730,
+          "arm": 30,
+          "mode": 2,
+          "n": 64,
+          "raw_count": [
+            2696,
+            2698
+          ],
+          "phase_samples": 64,
+          "cpu_cycles": [
+            5393,
+            5396
+          ]
+        },
+        {
+          "id": 731,
+          "arm": 31,
+          "mode": 0,
+          "n": 64,
+          "raw_count": [
+            4504,
+            4510
+          ],
+          "phase_samples": 64,
+          "cpu_cycles": [
+            9008,
+            9020
+          ]
+        },
+        {
+          "id": 731,
+          "arm": 31,
+          "mode": 2,
+          "n": 64,
+          "raw_count": [
+            4504,
+            4509
+          ],
+          "phase_samples": 64,
+          "cpu_cycles": [
+            9008,
+            9018
+          ]
+        }
+      ]
+    }
+  ]
+}
