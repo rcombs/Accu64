@@ -46,7 +46,7 @@ enum { RDP_COPY_LATCH_FIRST = 1115, RDP_COPY_LATCH_LAST = 1118 };
 enum { RDP_TLUT_FORWARD_ID = 1119, RDP_TLUT_REVERSED_ID = 1120 };
 enum { RDP_DEFERRED_SYNC_ID = 1124 };
 enum { RDP_LOADBLOCK_FIRST = 1121, RDP_LOADBLOCK_LAST = 1123 };
-enum { RDP_BOOT_TMEM_ID = 1125, RDP_TMEM_LINE_ID = 1126, RDP_PARTIAL_FREEZE_ID = 1127, RDP_TEXTURE_DXT_ID = 1128 };
+enum { RDP_BOOT_TMEM_ID = 1125, RDP_TMEM_LINE_ID = 1126, RDP_PARTIAL_FREEZE_ID = 1127, RDP_TEXTURE_DXT_ID = 1128, RDP_TEXTURE_WIDTH_ID = 1129 };
 struct text_chunk;
 typedef void (*rdp_text_line)(struct text_chunk *, const char *, ...);
 void accu_rdp_deferred_sync(struct accu_result *);
@@ -58,6 +58,7 @@ bool accu_rdp_partial_rsp_run(uint32_t start, uint32_t end, unsigned delay, uint
                              uint32_t *launch, uint32_t witness[3]);
 void accu_rdp_texture_load(struct accu_result *);
 void accu_rdp_texture_dxt(struct accu_result *);
+void accu_rdp_texture_width(struct accu_result *);
 void accu_rdp_loadblock_controls(struct accu_result *);
 void accu_rdp_loadblock_stall(struct accu_result *);
 void accu_rdp_loadblock_wrapped(struct accu_result *);

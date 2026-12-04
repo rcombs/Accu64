@@ -286,11 +286,14 @@ static void emit_delta(const struct load_trial *a, const struct load_trial *b, u
 }
 
 static void emit_dxt(struct text_chunk *chunk, rdp_text_line emit);
+static void emit_width(struct text_chunk *chunk, rdp_text_line emit);
 
 void accu_rdp_texture_load_emit(unsigned id, struct text_chunk *chunk, rdp_text_line emit)
 {
     if (id == RDP_TEXTURE_DXT_ID)
         emit_dxt(chunk, emit);
+    if (id == RDP_TEXTURE_WIDTH_ID)
+        emit_width(chunk, emit);
     if (id != RDP_TEXTURE_LOAD_ID)
         return;
     for (unsigned pass = 0; pass < PASSES; ++pass)
@@ -323,10 +326,11 @@ struct dxt_trial {
 };
 static struct dxt_trial (*dxt_runs)[DXT_VALUES][SIZES][REPEATS][TAILS][DXT_OPS];
 
-static uint32_t stage_dxt_list(unsigned bytes, unsigned repeat, unsigned dxt, bool load, bool copy)
+static uint32_t stage_dxt_list(unsigned bytes, unsigned repeat, unsigned dxt, bool load, bool copy,
+                               unsigned image_width)
 {
     const unsigned line = 2048 / dxt;
-    const unsigned width = line * 4; /* Four RGBA16 texels per qword. */
+    const unsigned width = image_width ? image_width : line * 4;
     const uint32_t head[] = {
         0xe7000000, 0,
         0xfd100000 | (width - 1), bus(load_source()),
@@ -367,11 +371,11 @@ static uint32_t stage_dxt_list(unsigned bytes, unsigned repeat, unsigned dxt, bo
 }
 
 static bool dxt_trial(struct dxt_trial *r, unsigned bytes, unsigned repeat, unsigned dxt,
-                      bool load, bool copy)
+                      bool load, bool copy, unsigned image_width)
 {
     struct load_trial prime = {0};
     stage_source(false);
-    submit(&prime, stage_dxt_list(SOURCE_BYTES, 1, dxt, true, false));
+    submit(&prime, stage_dxt_list(SOURCE_BYTES, 1, dxt, true, false, 0));
     if (prime.failed) {
         r->load = prime;
         r->load.failed |= PRIME;
@@ -384,7 +388,7 @@ static bool dxt_trial(struct dxt_trial *r, unsigned bytes, unsigned repeat, unsi
     for (unsigned i = 0; i < sizeof target / sizeof *target; ++i)
         target[i] = GUARD;
     data_cache_hit_writeback_invalidate(target, sizeof target);
-    submit(&r->load, stage_dxt_list(bytes, repeat, dxt, load, copy));
+    submit(&r->load, stage_dxt_list(bytes, repeat, dxt, load, copy, image_width));
 
     const volatile uint16_t *const pixels = UncachedAddr(target);
     const volatile uint16_t *const source = UncachedAddr(load_source());
@@ -411,27 +415,50 @@ static bool dxt_trial(struct dxt_trial *r, unsigned bytes, unsigned repeat, unsi
     return !(r->load.failed & COMPLETION);
 }
 
+struct dxt_state { uint32_t sr, h_video; };
+
+static bool claim_dxt(struct accu_result *result, struct dxt_state *state)
+{
+    if ((*sp_status & 0xf) != 1) {
+        accu_skip(result, 2);
+        return false;
+    }
+    if (ai[1] || (ai[3] & 0x80000000u)) {
+        accu_skip(result, 4);
+        return false;
+    }
+    if (!accu_rdp_claim(result))
+        return false;
+    __asm__ volatile("mfc0 %0,$12" : "=r"(state->sr));
+    __asm__ volatile("mtc0 %0,$12; nop; nop; nop" :: "r"(state->sr & ~1u) : "memory");
+    state->h_video = vi[9];
+    vi[9] = 0;
+    dma_barrier();
+    return true;
+}
+
+static void release_dxt(const struct dxt_state *state, uint32_t failed)
+{
+    if (failed & (COMPLETION | PRIME))
+        dpc[DPC_STATUS] = 0x20;
+    vi[9] = state->h_video;
+    dma_barrier();
+    accu_rdp_restore();
+    __asm__ volatile("mtc0 %0,$12; nop; nop; nop" :: "r"(state->sr) : "memory");
+}
+
 __attribute__((cold)) void accu_rdp_texture_dxt(struct accu_result *result)
 {
     if (!dxt_runs)
         dxt_runs = malloc(PASSES * sizeof *dxt_runs);
-    if (!dxt_runs || (*sp_status & 0xf) != 1) {
+    if (!dxt_runs) {
         accu_skip(result, 2);
         return;
     }
     memset(dxt_runs, 0, PASSES * sizeof *dxt_runs);
-    if (ai[1] || (ai[3] & 0x80000000u)) {
-        accu_skip(result, 4);
+    struct dxt_state state;
+    if (!claim_dxt(result, &state))
         return;
-    }
-    if (!accu_rdp_claim(result))
-        return;
-    uint32_t sr;
-    __asm__ volatile("mfc0 %0,$12" : "=r"(sr));
-    __asm__ volatile("mtc0 %0,$12; nop; nop; nop" :: "r"(sr & ~1u) : "memory");
-    const uint32_t h_video = vi[9];
-    vi[9] = 0;
-    dma_barrier();
     uint32_t failed = 0;
     for (unsigned pass = 0; pass < PASSES; ++pass)
         for (unsigned mode = 0; mode < DXT_VALUES; ++mode)
@@ -443,20 +470,15 @@ __attribute__((cold)) void accu_rdp_texture_dxt(struct accu_result *result)
                             const unsigned tail = (t + pass) % TAILS, op = (o + pass) % DXT_OPS;
                             struct dxt_trial *r = &dxt_runs[pass][d][size][rep][tail][op];
                             const bool complete = dxt_trial(r, sizes[size], repetitions[rep],
-                                                            dx_steps[d], op, tail);
+                                                            dx_steps[d], op, tail, 0);
                             failed |= r->load.failed;
                             if (!complete)
                                 goto out;
                         }
 out:
-    if (failed & (COMPLETION | PRIME))
-        dpc[DPC_STATUS] = 0x20;
-    vi[9] = h_video;
-    dma_barrier();
     data_cache_hit_writeback(dxt_runs, PASSES * sizeof *dxt_runs);
     data_cache_hit_writeback(&dxt_runs, sizeof dxt_runs);
-    accu_rdp_restore();
-    __asm__ volatile("mtc0 %0,$12; nop; nop; nop" :: "r"(sr) : "memory");
+    release_dxt(&state, failed);
     if (failed) {
         accu_exact(result, failed, 0);
         return;
@@ -504,4 +526,165 @@ static void emit_dxt(struct text_chunk *chunk, rdp_text_line emit)
                                  (int32_t)load.hi - (int32_t)sync.lo);
                         }
                     }
+}
+
+enum {
+    WIDTH_PASSES = 4, WIDTH_ARMS = 2, WIDTH_32 = 0, WIDTH_1 = 1,
+    WIDTH_DXT = 256, WIDTH_LOADS = 16, READ_COLS = 32, READ_ROWS = 32,
+    READ_X = 4, READ_Y = 2, READ_WIDTH = 40, READ_HEIGHT = 36,
+    BAD_READBACK = 32, BAD_COMMANDS = 64,
+};
+/* Width-one raw DP midpoint. See the measured bounds in
+ * docs/qualification.md. The paired width skew remains visible separately. */
+enum { WIDTH_DP_MIN = 10500, WIDTH_DP_MAX = 11400 };
+static const unsigned image_widths[WIDTH_ARMS] = {32, 1};
+
+struct width_trial {
+    struct dxt_trial timed;
+    uint32_t image, source, list_hash, pixels_hash, bad_pixels, bad_guards, readback_failed;
+};
+
+struct width_trace {
+    struct width_trial runs[WIDTH_PASSES][WIDTH_ARMS];
+    _Alignas(64) uint16_t pixels[READ_WIDTH * READ_HEIGHT];
+};
+static struct width_trace *width_trace;
+
+static uint32_t command_signature(const struct load_trial *r)
+{
+    unsigned words = (r->end - r->base) / sizeof *commands;
+    uint32_t h = 2166136261u;
+    for (unsigned i = 0; i < words; ++i) {
+        /* Word two is SetTextureImage. Its width is the sole variable. */
+        uint32_t word = i == 2 ? commands[i] & ~0xfffu : commands[i];
+        h = (h ^ word) * 16777619u;
+    }
+    return h;
+}
+
+static bool readback_source(struct width_trial *r)
+{
+    uint16_t *pixels = width_trace->pixels;
+    for (unsigned i = 0; i < READ_WIDTH * READ_HEIGHT; ++i)
+        pixels[i] = GUARD;
+    data_cache_hit_writeback_invalidate(pixels, sizeof width_trace->pixels);
+
+    /* Read all loaded rows after both timing brackets have closed. The
+       render tile has the same pitch and samples the same TMEM in each arm. */
+    const uint32_t list[] = {
+        0xe7000000, 0,
+        0xff100000 | (READ_WIDTH - 1), bus(pixels),
+        0xed000000, (READ_WIDTH * 4 << 12) | (READ_HEIGHT * 4),
+        0xf5100000 | ((2048 / WIDTH_DXT) << 9), 0x00080200,
+        0xf2000000, ((READ_COLS - 1) * 4 << 12) | ((READ_ROWS - 1) * 4),
+        0xef200000, 0,
+        0xe4000000 | ((READ_X + READ_COLS - 1) * 4 << 12) | ((READ_Y + READ_ROWS - 1) * 4),
+        (READ_X * 4 << 12) | (READ_Y * 4), 0, 0x10000400,
+        0xe9000000, 0,
+    };
+    memcpy(commands, list, sizeof list);
+    data_cache_hit_writeback(commands, sizeof list);
+    struct load_trial readback = {0};
+    submit(&readback, bus(commands) + sizeof list);
+    r->readback_failed = readback.failed;
+
+    const volatile uint16_t *const sample = UncachedAddr(pixels);
+    uint32_t h = 2166136261u;
+    for (unsigned i = 0; i < READ_WIDTH * READ_HEIGHT; ++i) {
+        const unsigned x = i % READ_WIDTH - READ_X, y = i / READ_WIDTH - READ_Y;
+        const uint16_t value = sample[i];
+        if (x < READ_COLS && y < READ_ROWS) {
+            h = (h ^ value) * 16777619u;
+            r->bad_pixels += value != texel(y * READ_COLS + x, true);
+        } else {
+            r->bad_guards += value != GUARD;
+        }
+    }
+    r->pixels_hash = h;
+    return !(readback.failed & COMPLETION);
+}
+
+__attribute__((cold)) void accu_rdp_texture_width(struct accu_result *result)
+{
+    if (!width_trace)
+        width_trace = memalign(64, sizeof *width_trace);
+    if (!width_trace) {
+        accu_skip(result, 2);
+        return;
+    }
+    memset(width_trace->runs, 0, sizeof width_trace->runs);
+    struct dxt_state state;
+    if (!claim_dxt(result, &state))
+        return;
+
+    uint32_t failed = 0;
+    int32_t sum = 0;
+    for (unsigned pass = 0; pass < WIDTH_PASSES; ++pass) {
+        struct width_trial *r = width_trace->runs[pass];
+        for (unsigned i = 0; i < WIDTH_ARMS; ++i) {
+            const unsigned arm = (i + pass) % WIDTH_ARMS;
+            const unsigned width = image_widths[arm];
+            struct width_trial *trial = &r[arm];
+            struct load_trial *timed = &trial->timed.load;
+            const bool complete = dxt_trial(&trial->timed, SOURCE_BYTES, WIDTH_LOADS, WIDTH_DXT,
+                                            true, false, width);
+            failed |= timed->failed;
+            if (!complete)
+                goto out;
+            trial->image = commands[2];
+            trial->source = commands[3];
+            trial->list_hash = command_signature(timed);
+            if (trial->image != (0xfd100000 | (width - 1)) || trial->source != bus(load_source()))
+                failed |= BAD_COMMANDS;
+
+            const bool readback_complete = readback_source(trial);
+            if (trial->bad_pixels || trial->bad_guards || trial->readback_failed)
+                failed |= BAD_READBACK;
+            if (!readback_complete) {
+                failed |= COMPLETION;
+                goto out;
+            }
+        }
+        if (r[WIDTH_1].list_hash != r[WIDTH_32].list_hash ||
+            r[WIDTH_1].timed.load.end != r[WIDTH_32].timed.load.end)
+            failed |= BAD_COMMANDS;
+        const struct bracket dpi = r[WIDTH_1].timed.load.edge[RAW_DP];
+        sum += (int32_t)(dpi.lo + dpi.hi);
+    }
+out:
+    data_cache_hit_writeback(width_trace->runs, sizeof width_trace->runs);
+    data_cache_hit_writeback(&width_trace, sizeof width_trace);
+    release_dxt(&state, failed);
+    if (failed)
+        accu_exact(result, failed, 0);
+    else
+        accu_timing(result, sum / (2 * WIDTH_PASSES), WIDTH_DP_MIN, WIDTH_DP_MAX);
+}
+
+static void emit_width(struct text_chunk *chunk, rdp_text_line emit)
+{
+    if (!width_trace)
+        return;
+    for (unsigned pass = 0; pass < WIDTH_PASSES; ++pass) {
+        const struct width_trial *r = width_trace->runs[pass];
+        for (unsigned arm = 0; arm < WIDTH_ARMS; ++arm) {
+            const struct width_trial *trial = &r[arm];
+            if (!trial->timed.load.base)
+                continue;
+            emit_trial(&trial->timed.load, RDP_TEXTURE_WIDTH_ID, pass, SOURCE_BYTES, WIDTH_LOADS,
+                       0, image_widths[arm], chunk, emit);
+            emit(chunk, "ACCU64/1 RDPWIDTH %u %u %u %08x %06x %08x %08x %u %u %x\n",
+                 RDP_TEXTURE_WIDTH_ID, pass, image_widths[arm], trial->image, trial->source,
+                 trial->list_hash, trial->pixels_hash, trial->bad_pixels, trial->bad_guards,
+                 trial->readback_failed);
+        }
+        const struct load_trial *wide = &r[WIDTH_32].timed.load, *narrow = &r[WIDTH_1].timed.load;
+        for (unsigned e = 0; e < EDGES; ++e) {
+            if (!(wide->valid & narrow->valid & (1u << e)))
+                continue;
+            const struct bracket x = narrow->edge[e], y = wide->edge[e];
+            emit(chunk, "ACCU64/1 RDPWIDTHDELTA %u %u %u %d %d\n", RDP_TEXTURE_WIDTH_ID, pass, e,
+                 (int32_t)x.lo - (int32_t)y.hi, (int32_t)x.hi - (int32_t)y.lo);
+        }
+    }
 }
