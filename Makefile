@@ -15,6 +15,17 @@ N64_ROM_REGIONFREE := true
 N64_ROM_CONTROLLER1 := n64
 N64_TOOLFLAGS += --size 2M
 
+# Keep half a MiB for the SDK stack, framebuffers and runtime allocations.
+# Eight MiB is an explicit diagnostic override, never the normal build.
+ACCU64_REQUIRED_RAM ?= 4
+ifeq ($(ACCU64_REQUIRED_RAM),4)
+ram_image_limit := 0x80380000
+else ifeq ($(ACCU64_REQUIRED_RAM),8)
+ram_image_limit := 0x80780000
+else
+$(error ACCU64_REQUIRED_RAM must be 4 or 8)
+endif
+
 ACCU64_SKIP_TESTS ?=
 ACCU64_FAST ?= 0
 ACCU64_AI_SETUP_DIAGNOSTIC ?= 0
@@ -69,7 +80,14 @@ accu64.z64: build/accu64.elf tools/rom_crc.py Makefile
 
 .DELETE_ON_ERROR:
 
-build/accu64.elf: $(objects)
+build/accu64.elf: $(objects) build/ram_budget.ld
+build/accu64.elf: LDFLAGS += -Tbuild/ram_budget.ld
+
+build/ram_budget.ld: force-batch-config
+	@mkdir -p $(@D)
+	@printf '%s\n' 'ASSERT(__bss_end <= $(ram_image_limit), "Accu64 image exceeds RAM budget: reserve 512 KiB for stack and runtime")' > $@.tmp
+	@cmp -s $@.tmp $@ || mv $@.tmp $@
+	@rm -f $@.tmp
 
 build/main.o: build/batch_config.inc
 build/main.o: build/mode_config.inc
