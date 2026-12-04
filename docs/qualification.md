@@ -1,5 +1,84 @@
 # Console qualification
 
+## COPY16 opcode 0D edge geometry
+
+IDs 1102–1105 were built from revision `a4a3987` with the pinned
+SDK. ROM SHA-256
+`173acf729e23c2727bed08dacd5281c7152be63ecae5e0e8984b48ec7392baab`.
+The NTSC N64 cold-booted with Expansion Pak, EverDrive-64 X7
+volatile USB and four neutral controllers. The three stall arms
+ran on separate boots. The healthy controls ran before the
+straight Z-enabled arm. The 609-row startup breakdown is in
+the retained USB records. IDs 306–308 and
+1102–1105 were manual skips. ID 139 retained the usual X7 boot
+difference. All nine corrected optical packets matched the USB reports.
+[Standalone schedule](rdp.md#copy16-opcode-0d-and-edge-step)
+
+The before-triangle FullSync, first marker, raw DP and ACK
+worked independently in each arm. All cases reached the final
+END. The empty, narrow straight and wide straight controls
+retired the trailing marker and asserted MI.DP. The stepped
+Z-off case held STATUS `0E0`, kept raw MI.DP clear, and left the
+trailing marker, second row and leading guard at prefill at both
+100 ms and one second. The observed first-row words stayed stable
+between those samples. The two Z-enabled arms also withheld
+retirement. With Z_COMPARE set, the straight arm changed its
+first row and the steep arm left both rows at prefill. The
+steep arm records first-row visibility separately. The steady
+state and the fetch milestone are scored independently.
+
+| ID | Arm | N64 terminal CURRENT, Count | N64 STATUS, IRQ Count | Mupen v24 STATUS, IRQ Count | ares v17 STATUS, IRQ Count |
+| --- | --- | ---: | --- | --- | --- |
+| 1102 | Empty | 80–270 | `080`, 346–378 | `080`, 0–105 | `080`, 525–565 |
+| 1102 | Straight | 125–186 | `080`, 371–403 | `080`, 10–119 | `080`, 550–589 |
+| 1102 | Wide straight | 123–185 | `080`, 631–663 | `080`, 10–118 | `080`, 1,799–1,839 |
+| 1103 | Straight with Z_COMPARE | 79–244 | `0E0`, clear | `0A0`, clear | `0A0`, clear |
+| 1104 | Stepped | 79–244 | `0E0`, clear | `080`, 0–105 | `080`, 573–610 |
+| 1105 | Stepped with Z_COMPARE | 80–244 | `0E0`, clear | `0A0`, clear | `0A0`, clear |
+
+Both pinned emulator renderers reached END and emitted a
+FullSync in the stepped Z-off arm on the exact ROM. Both
+changed the second row and painted the trailing marker. The
+healthy controls retired on both. Mupen changed the leading
+pixel guard on the two straight draws, while ares matched the
+healthy control result. Both reported STATUS `0A0` on the Z-enabled stall arms. The N64 held
+`0E0`. Pixel and guard failures are scored independently of
+completion.
+
+The motivating Z-off research cartridge SHA-256 is
+`452671ccfcb8105b293476a71374cd3a6c793a17c2d0aad175c0efbec583f107`.
+Its N64 packet SHA-256 is
+`08c0829d70247836d816e2b39adbc30535aec9b47982499ebe66486f78423919`.
+The same-ROM reports are
+`cursor-copy-prefix-mupen-v24-01.json` (SHA-256
+`b6e53d49ce66f13c34d4e37a1038fab07f51120eb0555adeae59678248efe6bb`)
+and `cursor-copy-prefix-ares-v17-01.json` (SHA-256
+`5f8062f86027ae5408c0086c32947146409886e8eadfd8480287371c72e28f66`).
+They describe a different command stream and supply provenance
+for the independent edge test.
+
+Two additional cold boots on the earlier scoring build
+`c8bec210a8377e0e7f8701d6510e140225d82dc97fc3dfda83c8f67064863730`
+also reproduced the stepped Z-off stall. Their raw packets and the
+earlier stepped Z-enabled first-row capture are retained with the
+qualification.
+
+The calibrated addresses of the paced scanout and DMA area are
+retained in this ROM. The calibration link placed them elsewhere
+and exposed #378 timing and a #1025 polling outlier. The
+qualification retained their original score limits.
+
+The boot batch before selecting 1104 exceeded the existing
+#1025 tight-poll window. Targeted `RUN 1025` on the same
+ROM and console passed before the COPY16 run. The startup
+outlier remains visible in the raw reports.
+
+- 1102 USB wire SHA-256 `5452e400bf3580e69f2691d6777966912b2a0a7086c4f72803068694ec41a2f2`. Text SHA-256 `ccc87e6c18312d49d0ded1fc64e542275477380b0dbff962ee01bdd9f4a4ce02`.
+- 1104 USB wire SHA-256 `7e3346cede66692f473d3fc7ebde48ece144613945f5d03ca60c4f83669f09cd`. Text SHA-256 `2fec1a94b0a92a3eb0399a87dac8de2ac5941b00c6d5defbb4e42f51df50d3f4`.
+- 1105 USB wire SHA-256 `66a5067cccf442d20f2a7f474ee2b6d396ab93d18cb9f865dfe2bf6ff06f87fd`. Text SHA-256 `6eb84517a9dcb6735fe0ab1cdfce0ae7e85a3d1d01854dff0943acd95dd4e8b8`.
+- Mupen 1104 RAM packet SHA-256 `03da290f7447e0dab79b15eed2b3ef6425089599a3b1b9bbf20817c58051bef3`.
+- ares 1104 RAM packet SHA-256 `97c524bc32fc1a9df2fb76992ff656848bfc21250483ec94968c80da14e10ae1`.
+
 ## SIG2-clear BREAK with a graphics completion pending
 
 ID 1101 was built from revision `0621169` with the pinned SDK.
