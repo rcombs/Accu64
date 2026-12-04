@@ -1,5 +1,94 @@
 # Console qualification
 
+## Multi-port SI burst timeline
+
+ROM SHA-256 `9dcf335b0ab8cb9a8ca58f5d3b92f437dd0a10c6e9fab6048489b761f442a013`, source `15b8a93`,
+ran on two NTSC N64 cold boots with Expansion Pak, EverDrive-64 X7
+and four neutral controllers. Each 662-row boot had 239 exact matches,
+143 in-range timings, 262 observations, one expected fault,
+the known EverDrive #139 difference and 16 planned skips.
+IDs 552–558 matched in both cold batches and in targeted USB runs.
+Boot A supplied the tracked screenshots. Their optical packets were
+verified against USB generations 1, 1 and 2. USB #24 measured 129 Count
+and #524 reported all four ports.
+
+The four-pad runs detected mask `F` in every arm. The commanded masks
+were `0/1/3/7/F/1/F` in test order. The final READ replies were neutral,
+the reset replies carried the standard controller ID, and
+168 of 168 trials witnessed the ordered first-new/last-old split.
+Both endpoint and full-scan traces retain Count brackets, sampled
+BUSY and READ_PENDING, and the cursor and raw MI.SI through ACK.
+[Fixture](si.md#si-read-burst-timeline)
+
+
+With two pads connected, #554 also matched and recorded
+a first-to-IRQ endpoint bracket of 1,068–1,480 Count. #555,
+#556 and #558 skipped for insufficient ports.
+
+With three pads connected, #555 matched and recorded a
+first-to-IRQ endpoint bracket of 1,077–1,625 Count. The four-port
+cases skipped for insufficient ports.
+
+The endpoint-observer bounds below combine the two four-pad boots and
+targeted runs. Times are CP0 Count from RD64B, with signed differences
+formed within each trial. The full-scan observer and individual
+samples are retained in the archive.
+
+| ID | Command | First data | Last data | Raw MI.SI | First data to IRQ | Last data to IRQ |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| #552 | No wire | 29,657–29,977 | 30,961–31,483 | 30,859–31,365 | +1,070 to +1,648 | -547 to +344 |
+| #553 | READ 1 | 41,817–42,148 | 42,920–43,726 | 42,979–43,554 | +1,052 to +1,623 | -555 to +347 |
+| #554 | READ 2 | 53,957–54,262 | 55,264–55,835 | 55,315–55,728 | +1,079 to +1,659 | -520 to +344 |
+| #555 | READ 3 | 66,061–66,417 | 67,389–67,973 | 67,218–67,869 | +1,044 to +1,627 | -572 to +320 |
+| #556 | READ 4 | 78,251–78,575 | 79,558–80,130 | 79,411–80,023 | +1,069 to +1,636 | -573 to +347 |
+| #557 | Reset 1 | 40,940–41,301 | 42,272–42,814 | 42,101–42,645 | +1,046 to +1,459 | -533 to +279 |
+| #558 | Reset 4 | 74,778–75,094 | 76,079–76,701 | 76,130–76,596 | +1,055 to +1,645 | -516 to +344 |
+
+Each added READ moved first publication later by
++11,799 to +12,514 Count and raw MI.SI by
++11,490 to +12,805 Count. These are conservative
+differences between endpoint bracket ranges. The first-to-IRQ ranges overlap
+for all seven cases. Last-data and IRQ brackets overlap, which limits the
+ordering claim at the final burst. The observers measure the CPU-visible
+budget from RD64B and do not timestamp the Joybus wire edges.
+
+The selected emulator replays used the same ROM and four neutral ports.
+Both the guest results and the two observer modes are preserved. The
+signed differences below use full-scan brackets, which continue sampling MI
+before first publication. Negative values are earlier than hardware.
+
+| Engine | ID | First data minus N64 | Last data minus N64 | Raw IRQ minus N64 |
+| --- | --- | ---: | ---: | ---: |
+| ares | #552 | -786 to +488 | -2,250 to -925 | -2,371 to -850 |
+| ares | #553 | -922 to +816 | -1,873 to -337 | -1,896 to -180 |
+| ares | #554 | -135 to +912 | -1,380 to -404 | -1,441 to -357 |
+| ares | #555 | +279 to +1,478 | -1,175 to -96 | -1,057 to +143 |
+| ares | #556 | +733 to +1,810 | -764 to +395 | -690 to +387 |
+| ares | #557 | -906 to +398 | -2,016 to -1,059 | -2,045 to -1,022 |
+| ares | #558 | -765 to +453 | -2,122 to -820 | -2,009 to -826 |
+| Mupen64Plus | #552 | -538 to +530 | -2,021 to -637 | -2,110 to -711 |
+| Mupen64Plus | #553 | -589 to +964 | -1,554 to +46 | -2,119 to -423 |
+| Mupen64Plus | #554 | +158 to +1,240 | -1,192 to -73 | -1,348 to -233 |
+| Mupen64Plus | #555 | +532 to +1,619 | -963 to +69 | -847 to +276 |
+| Mupen64Plus | #556 | +904 to +1,857 | -411 to +549 | -433 to +688 |
+| Mupen64Plus | #557 | -39,441 to -38,102 | -40,558 to -39,700 | -40,589 to -39,698 |
+| Mupen64Plus | #558 | -73,284 to -71,976 | -74,620 to -73,451 | -74,565 to -73,534 |
+
+ares returned `0xC0` for each burst case. The guest did not observe an ordered split or a busy intermediate cursor.
+
+Mupen64Plus returned `0xC0` for each burst case. The guest did not observe an ordered split or a busy intermediate cursor.
+
+| Source | Raw trace SHA-256 |
+| --- | --- |
+| N64 four-a USB | `605d3170829f3a5d1596e7fb95bff3a13699f9f0b8919c241f6cb48740fcc083` |
+| N64 four-b USB | `7d4dedae287fe12d6fd049f5bd72b34d6a8f17a18f26bd719e9b3f38c7beb9d4` |
+| N64 two USB | `07e0e5055a65cf66f42a23832a96a36022a331d70992acba41a16f47cd6477c7` |
+| N64 three USB | `1c12391f49c7633fcd468c9493b9f185581ef2add9c06b4cf4f8b346b4c028f4` |
+| ares RAM | `2c153ff25185b4cb8536752acb819cf7e1a265e139cee91b5842aff5a05742e7` |
+| mupen RAM | `194d20967ffcd71df4ad9396fa623750155a4d1dd48a670b72b8f828540dab5a` |
+
+The exact ROM, raw packets, timing brackets and verifiers are archived by ROM SHA-256.
+
 ## VI setup and beam witness
 
 ROM SHA-256 `6eb820df74d0ff2ae1125074022de77ee1f2201c568e87ad762f942703c27684`, source `f24e78c`,
