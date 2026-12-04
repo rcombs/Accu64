@@ -1,5 +1,109 @@
 # Console qualification
 
+## VI CURRENT publication holdout
+
+ROM SHA-256 `55fc8ab0f0fe959cf7eee01a496f1be594f2665a5c674df3662ab80ab88546f1`, source `b8eb683`,
+ran on two NTSC N64 cold boots with Expansion Pak, EverDrive-64 X7
+and four neutral controllers. Both 665-row reports had 242
+exact matches, 143 timings in range, 262 observations,
+one expected fault, the known EverDrive #139 difference and
+16 planned skips. IDs 309 and 1232–1234 matched in both
+cold batches and targeted runs. Boot A supplied the screenshots.
+Their optical packets agreed with USB generations 1, 1 and 2.
+USB #24 measured 129 Count and #524 reported four ports.
+
+ID 1234 uses a different starting line and horizontal timing from
+#1233. Both window modes start at raw CURRENT 56 under V_TOTAL 525,
+H_TOTAL 2047 and LEAP `07FF07FF`. All 288 of 288 immediate
+post-disable reads retained 56 on hardware. Both modes reached a
+fresh first field wrap in every trial. Raw hardware parity was even.
+[Fixture](cpu.md#vi-current-publication-holdout)
+
+The brackets below use signed CP0 Count relative to the relevant
+CONTROL write. Parentheses count observed old-to-zero edges among
+16 trials. A dash denotes an edge the CPU did not sample. Signed
+bounds spanning enable can include publication before that write.
+
+| Windows | Requested hold | Measured hold | Zero while disabled | Zero around enable | First wrap after enable |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Empty | 0 | 29–218 | — | +0 to +297 (4) | 518,624–518,712 |
+| Empty | 64 | 67–156 | — | +0 to +55 (2) | 518,624–518,697 |
+| Empty | 112 | 115–156 | — | +0 to +104 (16) | 518,616–518,697 |
+| Empty | 144 | 143–155 | — | +0 to +104 (16) | 518,616–518,695 |
+| Empty | 256 | 257–269 | — | +0 to +129 (16) | 518,616–518,696 |
+| Empty | 1024 | 1,025–1,039 | — | +0 to +114 (16) | 518,616–518,696 |
+| Empty | 1824 | 1,825–1,837 | — | +0 to +104 (16) | 518,616–518,696 |
+| Empty | 2304 | 2,310–2,322 | +1,854 to +1,901 (16) | — | 518,624–518,697 |
+| Empty | 4096 | 4,095–4,107 | +1,854 to +1,901 (16) | — | 518,624–518,697 |
+| Visible | 0 | 29–45 | — | — | 518,616–518,691 |
+| Visible | 64 | 86–101 | — | +0 to +106 (16) | 518,617–518,696 |
+| Visible | 112 | 115–130 | — | +0 to +106 (16) | 518,616–518,690 |
+| Visible | 144 | 143–158 | — | +0 to +106 (16) | 518,616–518,696 |
+| Visible | 256 | 257–272 | — | +0 to +106 (16) | 518,616–518,690 |
+| Visible | 1024 | 1,027–1,042 | — | +0 to +106 (16) | 518,616–518,690 |
+| Visible | 1824 | 1,825–1,840 | — | -34 to +104 (16) | 518,616–518,690 |
+| Visible | 2304 | 2,308–2,323 | +1,826 to +1,876 (16) | — | 518,617–518,696 |
+| Visible | 4096 | 4,095–4,124 | +1,819 to +1,876 (16) | — | 518,616–518,696 |
+
+Selected Mupen64Plus v25 returned zero on all 72 immediate
+post-disable reads and scored `0x40`. Selected ares v19 retained
+the old value with odd parity, resumed at the next old-field line
+after the short holds, and scored `0x04`. Their wrap results separate
+the readable register from beam restart. Both provisional latch
+overlays scored MATCH while retaining a timing discrepancy.
+
+| Native run | Windows | Short first wrap minus N64 | Disabled zero at 2304–4096 minus N64 |
+| --- | --- | ---: | ---: |
+| Selected Mupen64Plus | Empty | -99 to +58 | -1,974 to -1,847 |
+| Selected Mupen64Plus | Visible | -83 to +34 | -1,970 to -1,812 |
+| Mupen latch trial | Empty | -105 to +36 | +62 to +134 |
+| Mupen latch trial | Visible | -82 to +39 | +82 to +169 |
+| Selected ares | Empty | -55,324 to -55,163 | -50 to +70 |
+| Selected ares | Visible | -55,295 to -55,158 | -59 to +66 |
+| ares latch trial | Empty | -124 to +64 | +34 to +126 |
+| ares latch trial | Visible | -93 to +44 | +54 to +193 |
+
+At the visible-window 64-Count request, N64 observed zero around
+enable in 16/16 trials with bracket
++0 to +106. The Mupen overlay observed it in
+0/4. At the visible-window 112-Count request, N64
+observed zero in 16/16 at
++0 to +106. The ares overlay observed it in
+4/4 at +1,925 to +1,976. The exact raw parity,
+initial changes, per-arm signed differences and observed hold lengths
+are retained with the ROM. Both provisional overlays used their
+recorded patch and selected engine inputs. The Mupen core hash
+matched its earlier trial. The ares overlay was relinked from source
+and reproduced its original #1233 trace byte for byte.
+
+### Wrapped DP cross-reference
+
+The #309 cold and targeted runs captured raw old DP, its ACK,
+the wrapped fetch cursor and a fresh DP with SP halted at PC
+`770` and STATUS `043`. The FullSync arms asserted raw MI.DP at
+119–190 Count from unfreeze with START+END and 147–170
+with START only. The START-only arm held `000380/000340/000140/540`
+through the raw IRQ, ACK and terminal sample. The matched NOP
+reported no raw DP in the observation window.
+[Existing case](rdp.md#queued-start-and-end-behind-a-wrapped-range)
+
+The Y79 receipt `us-r8-y79-r22-lwu-0100-six-vi-01/result.json`
+has SHA-256 `3c39199b102526627f9b7b74de067552e015f1abec7841d6da39fabfb76ac06d`. Its second kernel DP at +477,568
+Count had audio active, the graphics pointer zero and post-ACK
+SP_STATUS `4C41`. The freeze tuple was `7D0000/000030/0006E0/540`.
+This is an observational link to the synthetic halted-SP arm.
+
+| Source | Raw trace SHA-256 |
+| --- | --- |
+| N64 boot A USB | `d7847c22a7a3725d7321574eb98daf3e63ba4be644767404b6063b733ce95700` |
+| N64 boot B USB | `8c821d2969c2b72bf32ad36e4185c7b668dc1b849f60bf89b886ab596f99a52e` |
+| Selected Mupen64Plus RAM | `5903bda36051b13d74736c79d7e9cafe50aaaa1022e198af574cdab3dddb09ba` |
+| Mupen latch trial RAM | `9772a629e221c1842ae9d7f78504fd53e30f867a990e2e803aa9a17c37287a8d` |
+| Selected ares RAM | `6f2d0d3d2abaab4ae347909137df6b82e3c0825d7b17bea5c23283ff41ce6939` |
+| ares latch trial RAM | `a80b7e83298f7bbbe01fbafca9fc76cef4c55051c501612d88f5be761cf2d8ff` |
+
+The exact ROM, packets, overlay receipts and signed comparison are archived by ROM SHA-256.
+
 ## Ordinary RSP DMA prefix
 
 ROM SHA-256 `5392544b05fca884fbca873e0598ff080e53be674a76352293b6746f2625ab67`, source `ff38a2b`,
