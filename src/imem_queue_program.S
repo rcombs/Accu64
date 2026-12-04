@@ -56,17 +56,33 @@
     mtc0    $9, $1
     ori     $10, $0, 2047
     .if \cursor
+    .if \cursor == 1
+    .globl accu_imem_cursor_sample
+accu_imem_cursor_sample:
     mfc0    $11, $1              /* Active cursor immediately before WR_LEN. */
+    .else
+    nop                          /* Equal-PC uninstrumented companion. */
+    .endif
     .endif
     mtc0    $10, $3
     mfc0    $10, $5
     sw      $10, 0x108($0)        /* RSP-side DMA_FULL immediately after issue. */
+    .if \cursor
+    ori     $12, $0, 0x1000
+    mtc0    $12, $4              /* SIG1 certifies the cursor was latched. */
+    .endif
 2:
     mfc0    $10, $6
     bne     $10, $0, 2b
      nop
     .if \cursor
+    .if \cursor == 1
+    .globl accu_imem_cursor_publish
+accu_imem_cursor_publish:
     sw      $11, 0x110($0)       /* Publish the scalar only after drain. */
+    .else
+    nop
+    .endif
     .endif
     sw      $9, 0x10c($0)
 3:
@@ -89,4 +105,8 @@ accu_imem_offer_end:
 accu_imem_cursor_begin:
     queue_body 0, 1
 accu_imem_cursor_end:
+    .globl accu_imem_cursor_control_begin, accu_imem_cursor_control_end
+accu_imem_cursor_control_begin:
+    queue_body 0, 2
+accu_imem_cursor_control_end:
     .set pop

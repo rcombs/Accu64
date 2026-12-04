@@ -31,14 +31,21 @@ enum { CPU_RSP_VISIBLE_LOADS = 854, CPU_RSP_BLANK_LOADS,
        CPU_RSP_VISIBLE_DMA, CPU_RSP_BLANK_DMA };
 enum { CPU_RSP_BEAM_REPEATS = 4 };
 
-/* Cursor progress is CPU-observed and varies with heap/table placement.
- * Include matched native/relocated integration controls, rounded outward
- * to 256-byte boundaries with at least 128 bytes of headroom. Data, beam
- * and DMA-state witnesses stay separate. */
-enum { CPU_RSP_CURSOR_MIN = 23552, CPU_RSP_CURSOR_MAX = 27136,
-       CPU_RSP_CURSOR_DELTA_MIN = -256, CPU_RSP_CURSOR_DELTA_MAX = 2048 };
-
 struct cpu_rsp_beam_bounds { int32_t lower, upper; };
+
+/* Case 396: quiet VI, constant-body observer, 1 MiB-aligned source +16.
+ * Pad measured polling/Count-only envelopes by 128 payload bytes per arm.
+ * The contrast covers independent endpoints, rather than only paired runs. */
+enum { CPU_RSP_CURSOR_POLL_MIN = 25888, CPU_RSP_CURSOR_POLL_MAX = 26528,
+       CPU_RSP_CURSOR_WAIT_MIN = 26144, CPU_RSP_CURSOR_WAIT_MAX = 26528,
+       CPU_RSP_CURSOR_DELTA_MIN = CPU_RSP_CURSOR_WAIT_MIN - CPU_RSP_CURSOR_POLL_MAX,
+       CPU_RSP_CURSOR_DELTA_MAX = CPU_RSP_CURSOR_WAIT_MAX - CPU_RSP_CURSOR_POLL_MIN };
+
+static inline struct cpu_rsp_beam_bounds accu_imem_cursor_bounds(bool count_only)
+{
+    return count_only ? (struct cpu_rsp_beam_bounds){CPU_RSP_CURSOR_WAIT_MIN, CPU_RSP_CURSOR_WAIT_MAX} :
+                        (struct cpu_rsp_beam_bounds){CPU_RSP_CURSOR_POLL_MIN, CPU_RSP_CURSOR_POLL_MAX};
+}
 
 static inline struct cpu_rsp_beam_bounds accu_cpu_rsp_beam_bounds(unsigned id, bool pal)
 {

@@ -28,8 +28,6 @@ static const struct range refill[] = {
 };
 static const struct { unsigned dirty, lower, upper; } index_cases[] = { INDEX_CASES };
 int main(void) {
-    printf("I %d %d %d %d\n", CPU_RSP_CURSOR_MIN, CPU_RSP_CURSOR_MAX,
-           CPU_RSP_CURSOR_DELTA_MIN, CPU_RSP_CURSOR_DELTA_MAX);
     for (unsigned i = 0; i < sizeof(refill) / sizeof(refill[0]); ++i)
         printf("C %u %d %d\n", refill[i].id, refill[i].lower, refill[i].upper);
     for (unsigned i = 0; i < sizeof(index_cases) / sizeof(index_cases[0]); ++i)
@@ -70,8 +68,6 @@ class TimingReferenceTests(unittest.TestCase):
                 cls.cache[numbers[0]] = tuple(numbers[1:])
             elif kind == "R":
                 cls.paced[numbers[0]] = tuple(numbers[1:])
-            elif kind == "I":
-                cls.cursor = tuple(numbers)
             else:
                 cls.beam[tuple(numbers[:2])] = tuple(numbers[2:])
 
@@ -93,7 +89,7 @@ class TimingReferenceTests(unittest.TestCase):
 
     def test_cursor_integration_measurements(self):
         fixture = json.loads((ROOT / "tests/fixtures/integration-timing.json").read_text())
-        lower,upper,delta_lower,delta_upper = self.cursor
+        lower,upper,delta_lower,delta_upper = fixture['cursor_reference_bands']
         for run in fixture['cursor_runs']:
             for sample in run['samples']:
                 self.assertEqual(sample['failed'] & ~128,0)
