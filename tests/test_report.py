@@ -177,6 +177,26 @@ class ReportTest(unittest.TestCase):
         self.assertIn("outside -1", lines[1])
         self.assertIn("no matching reference", lines[2])
 
+    def test_compare_batch_outcomes(self):
+        first = {
+            1: ("EXPECTED", (0x24, 0x80000000, 0), "BREAK"),
+            2: ("MATCH", (1, 1, 1), "cleanup"),
+            3: ("TIMING", (97, 97, 98, 0, 0), "timing"),
+            4: ("OBSERVED", (0, 0, 0), "sample"),
+        }
+        second = {
+            4: ("OBSERVED", (1, 0, 0), "sample"),
+            3: ("TIMING", (98, 97, 98, 1, 0), "timing"),
+            2: first[2],
+            1: ("EXPECTED", (0x8024, 0x80000000, 0xFFFFFFFF), "BREAK"),
+        }
+        self.assertEqual(list(check_text.changed_outcomes(first, second)), [])
+        second[2] = ("MATCH", (2, 2, 2), "cleanup")
+        second[3] = ("TIMING", (99, 97, 98, 2, 1), "timing")
+        del second[4]
+        second[5] = ("SKIPPED", (1, 0, 0), "new")
+        self.assertEqual([id for id, *_ in check_text.changed_outcomes(first, second)], [2, 3, 4, 5])
+
     def test_memory_reference_signed_differences_and_unsigned_windows(self):
         reference = {
             900: ("OBSERVED", (40, 0, 0), "control min"),

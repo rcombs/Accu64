@@ -50,8 +50,9 @@ static const unsigned batch_skip_ids[] = {
 #include "batch_config.inc"
 };
 
-/* Keep the menu result storage after the aligned hardware fixtures. */
+/* Keep the result and scheduling storage after the aligned hardware fixtures. */
 static struct accu_row rows[MAX_TESTS] __attribute__((section(".gnu.linkonce.b.accu64_rows")));
+static uint16_t shuffled_order[MAX_TESTS] __attribute__((section(".gnu.linkonce.b.accu64_order")));
 static unsigned row_count;
 static uint32_t generation;
 static unsigned selected;
@@ -130,15 +131,29 @@ static bool batch_disabled(unsigned id)
     return false;
 }
 
-static void run_range(unsigned first, unsigned last, bool batch)
+static void run_range(unsigned first, unsigned last, bool batch, const uint16_t *order)
 {
+    volatile uint32_t *const vi = (void *)0xa4400000;
+    volatile uint32_t *const mi_mask = (void *)0xa430000c;
+    uint32_t saved_control = vi[0];
+    bool saved_vi_mask = (*mi_mask & 8u) != 0;
+    /* Give each test the same idle scanout state at startup and from the
+     * menu. Fixtures that need VI configure their own clocks and scanout. */
+    *mi_mask = 0x40; /* Mask the SDK display callback during test execution. */
+    if (saved_control & 3u) {
+        uint32_t start = TICKS_READ();
+        while ((vi[4] & 0x3fe) != 2 && TICKS_READ() - start < TICKS_FROM_MS(40)) {}
+    }
+    vi[0] = 0;
+    dma_barrier();
     accu_dma_pair_reset();
     accu_memory_batch(batch);
     accu_contention_batch(batch);
     accu_refresh_contention_batch(batch);
     bool si_prepared = false;
     bool available = true;
-    for (unsigned i = first; i < last; ++i) {
+    for (unsigned position = first; position < last; ++position) {
+        unsigned i = order ? order[position] : position;
         unsigned id = rows[i].test->id;
         const bool manual_rdp = accu_rdp_manual_case(id);
         if (batch && manual_rdp) {
@@ -163,7 +178,9 @@ static void run_range(unsigned first, unsigned last, bool batch)
                          id == SI_SP_AI_ID || id == RSP_SCALAR_BRANCH_ID || id == RSP_FC0_ID || id == SP_IMEM_QUEUE_ID || id == SP_IMEM_OFFER_ID || id == SP_IMEM_CURSOR_ID || id == SI_AI_DP_ID ||
                          id == SP_IMEM_SLOT_ID || id == SP_IMEM_RETIRE_ID || id == SP_IMEM_BRANCH_ID || id == RDP_WRAP_ID || id == RDP_WRAP_QUEUE_ID || id == RDP_TEXTURE_LOAD_ID || id == RSP_GRAPHICS_BREAK_ID || id == RSP_IMEM_HALT_ID || id == SP_IMEM_MIXED_ID || manual_rdp ||
                          (id >= DMEM_BW_FIRST && id <= DMEM_BW_LAST);
-        if (quiet_bus && !si_prepared) {
+        /* Drain SDK Joybus before the first batch case, whichever test the
+         * schedule selects. Individual runs drain only for bus-sensitive cases. */
+        if ((batch || quiet_bus) && !si_prepared) {
             si_prepared = true;
             if (pads_running)
                 joypad_close();
@@ -174,16 +191,19 @@ static void run_range(unsigned first, unsigned last, bool batch)
         else
             accu_skip(&rows[i].result, 0x100); /* SDK Joybus queue failed to drain. */
     }
-    if (si_prepared && pads_running)
-        joypad_init();
     accu_memory_batch(false);
     accu_contention_batch(false);
     accu_refresh_contention_batch(false);
+    vi[0] = saved_control;
+    dma_barrier();
+    *mi_mask = saved_vi_mask ? 0x80 : 0x40;
+    if (si_prepared && pads_running)
+        joypad_init();
 }
 
-static void run_all(void)
+static void run_all(const uint16_t *order)
 {
-    run_range(0, row_count, true);
+    run_range(0, row_count, true, order);
     selected = 0;
     detail = false;
     rotating = true;
@@ -650,10 +670,9 @@ static void draw_summary(surface_t *screen, const struct screen_style *style)
     draw_packet(screen, packet);
 }
 
-static void render(void)
+static void render(surface_t *screen)
 {
     unsigned page = selected / ACCU_PAGE_SIZE;
-    surface_t *screen = display_get();
     const struct screen_style style = {
         .background = graphics_make_color(9, 20, 32, 255),
         .label = graphics_make_color(169, 196, 224, 255),
@@ -715,7 +734,7 @@ static void render(void)
 
 static void rerun(unsigned index)
 {
-    run_range(index, index + 1, false);
+    run_range(index, index + 1, false, NULL);
     generation++;
     publish();
 }
@@ -727,6 +746,25 @@ static unsigned find_test(uint32_t id)
             return i;
     }
     return row_count;
+}
+
+static void shuffle_tests(uint32_t seed)
+{
+    /* Keep the runner's BREAK and cleanup witness adjacent. */
+    shuffled_order[0] = find_test(1);
+    shuffled_order[1] = find_test(2);
+    unsigned count = 2;
+    for (unsigned i = 0; i < row_count; ++i)
+        if (i != shuffled_order[0] && i != shuffled_order[1])
+            shuffled_order[count++] = i;
+    for (unsigned remaining = count - 2; remaining > 1; --remaining) {
+        seed = seed * UINT32_C(1664525) + UINT32_C(1013904223);
+        unsigned last = remaining + 1;
+        unsigned other = 2 + (seed >> 8) % remaining;
+        uint16_t temp = shuffled_order[last];
+        shuffled_order[last] = shuffled_order[other];
+        shuffled_order[other] = temp;
+    }
 }
 
 static bool usb_command(void)
@@ -757,7 +795,24 @@ static bool usb_command(void)
         flush_text(&chunk);
     } else if (!strcmp(command, "ALL") || !strcmp(command, "FAST")) {
         fast_mode = command[0] == 'F';
-        run_all();
+        run_all(NULL);
+        generation++;
+        publish();
+        return true;
+    } else if (!strncmp(command, "SHUFFLE ", 8)) {
+        const char *digits = command + 8;
+        uint32_t seed = 0;
+        if (!*digits)
+            return false;
+        for (; *digits; ++digits) {
+            unsigned digit = (unsigned)(*digits - '0');
+            if (digit > 9 || seed > (UINT32_MAX - digit) / 10)
+                return false;
+            seed = seed * 10 + digit;
+        }
+        fast_mode = false;
+        shuffle_tests(seed);
+        run_all(shuffled_order);
         generation++;
         publish();
         return true;
@@ -784,7 +839,7 @@ static bool usb_command(void)
         static const char error[] = "ACCU64/1 ERROR unknown test\n";
         usb_write(DATATYPE_TEXT, error, sizeof error - 1);
     } else {
-        static const char error[] = "ACCU64/1 ERROR expected LIST, REPORT, ALL, FAST, SHOW id or RUN id\n";
+        static const char error[] = "ACCU64/1 ERROR expected LIST, REPORT, ALL, FAST, SHUFFLE seed, SHOW id or RUN id\n";
         usb_write(DATATYPE_TEXT, error, sizeof error - 1);
     }
     return false;
@@ -819,7 +874,7 @@ int main(void)
 
 
     generation = 1;
-    run_all();
+    run_all(NULL);
     /* Publish to RAM before probing optional I/O. An emulator test runner can
      * stop here even when its display or cartridge debug path is incomplete. */
     publish();
@@ -832,7 +887,7 @@ int main(void)
     joypad_init();
     pads_running = true;
     last_page_change = TICKS_READ();
-    render();
+    bool redraw = true;
 
     while (true) {
         joypad_poll();
@@ -868,7 +923,7 @@ int main(void)
             if (buttons.z)
                 detail = !detail;
             if (buttons.start) {
-                run_all();
+                run_all(NULL);
                 generation++;
                 publish();
             } else if (buttons.a) {
@@ -877,18 +932,23 @@ int main(void)
         }
         uint32_t now = TICKS_READ();
         uint32_t page_ms = show_summary ? SUMMARY_MS : PAGE_MS;
-        if (rotating && (uint32_t)(now - last_page_change) >= TICKS_FROM_MS(page_ms)) {
+        if (rotating && !redraw && (uint32_t)(now - last_page_change) >= TICKS_FROM_MS(page_ms)) {
             if (show_summary)
                 show_summary = false;
             else
                 selected = ((page + 1) % page_count()) * ACCU_PAGE_SIZE;
             refresh = true;
         }
-        if (refresh) {
-            last_page_change = now;
-            render();
+        redraw |= refresh;
+        if (redraw) {
+            surface_t *screen = display_try_get();
+            if (screen) {
+                last_page_change = now;
+                redraw = false;
+                render(screen);
+            }
         }
-        /* Keep polling responsive without acquiring a framebuffer. */
+        /* Keep polling while the display has no free framebuffer. */
         wait_ms(12);
     }
 }

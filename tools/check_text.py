@@ -71,6 +71,25 @@ def issues(rows, allowed_boot=(), allow_fast=False):
     return bad
 
 
+def outcome(row):
+    kind, values, name = row
+    if kind == "TIMING":
+        values = (*values[1:3], values[-1] == 0)
+    elif kind == "OBSERVED":
+        values = ()
+    elif kind == "EXPECTED":
+        # BREAK defines neither BadVAddr nor the pending interrupt bits.
+        values = (values[0] & 0x8000007C, values[1])
+    return kind, values, name
+
+
+def changed_outcomes(reference, candidate):
+    for id in sorted(reference.keys() | candidate.keys()):
+        before, after = reference.get(id), candidate.get(id)
+        if before is None or after is None or outcome(before) != outcome(after):
+            yield id, before, after
+
+
 def timing_observations(rows):
     for test_id, (kind, values, name) in rows.items():
         if kind != "OBSERVED":
@@ -135,6 +154,8 @@ def main():
     parser.add_argument("transcript", type=Path)
     parser.add_argument("--rows", type=int, help="Require this number of declared test IDs")
     parser.add_argument("--generation", type=int, help="Check this generation instead of all completed batches")
+    parser.add_argument("--compare-runs", action="store_true",
+                        help="Compare each full-batch outcome to the first batch in the transcript")
     parser.add_argument("--timing-reference", type=Path, action="append", default=[],
                         help="Compare PIF, DAC and memory observations to console transcripts")
     parser.add_argument("--allow-everdrive-boot", type=int, action="append", default=[],
@@ -153,6 +174,9 @@ def main():
     selected = [batch for batch in reports if a.generation is None or batch[0] == a.generation]
     if not selected:
         parser.error(f"Generation {a.generation} is missing")
+    if a.compare_runs and (len(selected) < 2 or len({g for g, _ in selected}) != len(selected)):
+        parser.error("Run comparison needs at least two distinct batch generations")
+    first_generation, first_rows = selected[0]
     failed = False
     for generation, rows in selected:
         if a.rows is not None and len(rows) != a.rows:
@@ -161,6 +185,16 @@ def main():
         mismatches = issues(rows, a.allow_everdrive_boot, a.allow_fast_mode)
         for id, kind, value, name in mismatches:
             print(id, kind, name, value)
+        if a.compare_runs and generation != first_generation:
+            changes = list(changed_outcomes(first_rows, rows))
+            sample_changes = Counter(rows[id][0] for id in first_rows.keys() & rows.keys()
+                                     if first_rows[id][0] == rows[id][0] and first_rows[id] != rows[id])
+            print(f"Compared with batch {first_generation}: {len(changes)} changed outcomes, "
+                  f"{sample_changes['TIMING']} changed timing rows, "
+                  f"{sample_changes['OBSERVED']} changed observations")
+            for id, before, after in changes:
+                print(f"{id} changed from {before} to {after}")
+            failed |= bool(changes)
         if reference_rows:
             for row in reference_timings(rows, reference_rows):
                 print(row)
