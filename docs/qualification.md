@@ -1,5 +1,49 @@
 # Console qualification
 
+## Startup TMEM across X7 cold boots
+
+Three ordinary USB launches used the same NTSC N64, Expansion Pak,
+EverDrive-64 X7 with OS 3.11, and four neutral controllers. Each
+power-off interval was just over five seconds. The study ROM was
+`bffba728758a2a1cb4bd72cbc01bd66b2626732a20ef93d5bc4f7e12ed0d818f`.
+The startup TMEM observation used ID 1113 in these captures and
+uses ID 1125 in the current suite. It read all 4 KiB before the
+Accu64 batch. Each boot batch had the known ID 139 exception and
+no unexpected outcomes.
+
+| Launch | FNV-1a | x=3 source | x=5 source | x=7 source |
+| --- | --- | --- | --- | --- |
+| Ordinary 1 | `5E55CABA` | `E10D` | `B4FE` | `AFFF` |
+| Ordinary 2 | `FB110E9B` | `E10D` | `B4FE` | `AFFF` |
+| Ordinary 3 | `84D67C6D` | `E10D` | `B0FE` | `AFFF` |
+| Earlier unseeded #1104 output | | `E10D` | `B0FE` | `AFFF` |
+
+The three pairs of ordinary dumps differ by 575–884 bits out of
+32,768, across 512–723 of the 2,048 halfwords. The x=5 source
+varied by bit 10. The same capture was returned by `RUN 1113`
+after the batch on the first boot.
+
+On a fourth cold boot, a volatile hook at the X7 handoff loaded a
+known pattern into both halves of TMEM immediately before the
+unchanged cartridge startup. ID 1113 returned all 2,048 loaded
+halfwords exactly, with fingerprint `E1813BC5`. The handoff can
+pass through existing TMEM contents. These runs used the X7
+throughout, so the contribution of the stock menu to the ordinary
+samples is unresolved. [Fixture](rdp.md#startup-tmem-readback)
+
+The captures, ROMs, hook source and comparison tool are archived
+as `tmem-startup-bffba728758a` under the Accu64 validation runs.
+Two ordinary cold boots of the rebuilt ROM yielded another 534
+differing bits and repeated the two x=5 values. The ares v17 cold
+launch observed `76EFDDC5`, the fingerprint of a 4 KiB zero image.
+
+A separate run of #1102 followed by #1110 reproduced a readback
+failure in both the original and rebuilt fixtures. All 2,048 tags
+differed with intact guards. The rebuilt fixture read tag 16 at
+index 0. Selecting separate tile descriptors and fencing the upload
+with FullSync also reproduced the shift. The tagged tests use a
+fresh boot for each arm. The archive retains the sequencing captures.
+
 ## Deferred FullSync with an unread FIFO tail
 
 ROM SHA-256 `b1fc2251c64ea99bab0a6bd6cc0484a6172d4ec1c90469df30be7142550bb23d`,
@@ -1080,8 +1124,8 @@ whose second physical packet has SHA-256
 
 ## COPY16 first-row pixels
 
-ID 1104 now scores three full RGBA16 values at both the 100 ms
-and one-second checkpoints. A new cold boot of the exact
+The original ID 1104 oracle scored three full RGBA16 values at both
+the 100 ms and one-second checkpoints. A new cold boot of the exact
 `173acf729e23c2727bed08dacd5281c7152be63ecae5e0e8984b48ec7392baab`
 ROM repeated x = 3, 5 and 7 against its original separately captured
 packet. Earlier calibration cartridges and the new integration
@@ -1094,12 +1138,12 @@ and x = 4.
 | 5 | `B0FE` | `A539` |
 | 7 | `AFFF` | `A529` |
 
-The remaining samples at x = 0, 1, 2, 4 and 6 are retained
+The remaining samples at x = 0, 1, 2, 4 and 6 were retained
 as telemetry. All final runs reached END, held STATUS `0E0`,
 kept MI.DP clear, and verified the leading guard, second row
 and trailing marker against prefill. All three staged ares
-values would trigger bit 6 when evaluated against the qualified
-oracle. Its stall and queue results describe separate checks. Receipt
+values would trigger bit 6 under that oracle. Its stall and queue
+results describe separate checks. Receipt
 `accu64-1104-ares-copy-wrap-01.json` SHA-256
 `7e08cd382d4770df66655e914c637443e93243187ddfc883aeb9d59f24a6d8ce`.
 [Fixture](rdp.md#copy16-opcode-0d-and-edge-step)
