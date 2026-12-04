@@ -6,6 +6,8 @@ N64_INST ?= /opt/libdragon
 
 ifneq ($(filter-out host-test clean,$(or $(MAKECMDGOALS),all)),)
 include $(N64_INST)/include/n64.mk
+# GNU ld reads INSERT scripts before the script they augment.
+N64_LDFLAGS := -Tbuild/rdram_fixtures.ld $(N64_LDFLAGS)
 endif
 
 
@@ -54,14 +56,11 @@ endif
 batch_skip_ids := $(foreach id,$(ACCU64_SKIP_TESTS),$(id),)
 shell_quote = '$(subst ','"'"',$(1))'
 
-objects := $(patsubst src/%,build/%,$(wildcard src/*.c src/*.S))
-objects := $(patsubst %.c,%.o,$(objects))
-objects := $(patsubst %.S,%.o,$(objects))
-# Keep standalone RDP probe code after the timing-sensitive tests.
+c_objects := $(patsubst src/%.c,build/%.o,$(wildcard src/*.c))
+objects := $(c_objects) $(patsubst src/%.S,build/%.o,$(wildcard src/*.S))
+# Retain the qualified instruction layout for the timing-sensitive tests.
 late_rdp_objects := build/rdp_copy_rect.o build/rdp_wrap_queue.o build/rdp_texture_load.o build/rsp_dp_break.o build/rdp_copy_0d.o build/rsp_imem_halt.o build/rsp_imem_mixed.o build/ai_setup.o
-# Fit title trace storage ahead of the aligned scratch without moving the
-# calibrated RDRAM fixtures or heap.
-objects := $(filter-out $(late_rdp_objects) build/vi_title_retrace.o,$(objects)) $(late_rdp_objects) build/vi_title_retrace.o
+objects := $(filter-out $(late_rdp_objects),$(objects)) $(late_rdp_objects)
 
 .PHONY: all clean host-test force-batch-config force-build-id
 all: accu64.z64
@@ -80,8 +79,12 @@ accu64.z64: build/accu64.elf tools/rom_crc.py Makefile
 
 .DELETE_ON_ERROR:
 
-build/accu64.elf: $(objects) build/ram_budget.ld
+build/accu64.elf: $(objects) build/rdram_fixtures.ld build/ram_budget.ld
 build/accu64.elf: LDFLAGS += -Tbuild/ram_budget.ld
+
+build/rdram_fixtures.ld: linker/rdram_fixtures.ld.S build/mode_config.inc src/rdram_fixtures.h
+	@mkdir -p $(@D)
+	$(N64_CC) -E -P -x assembler-with-cpp -Ibuild -Isrc -o $@ $<
 
 build/ram_budget.ld: force-batch-config
 	@mkdir -p $(@D)
@@ -94,22 +97,10 @@ build/main.o: build/mode_config.inc
 build/main.o: build/build_id.inc
 build/ai.o build/ai_setup.o build/vr4300_reuse.o build/rdp.o build/rdp_copy_0d.o: build/mode_config.inc
 build/ai.o build/ai_setup.o build/vr4300_reuse.o build/rdp.o build/rdp_copy_0d.o: CFLAGS += -Ibuild
-# Keep the UI and result formatter compact so timing fixtures retain
-# their qualified RDRAM layout as the report grows.
-build/main.o: CFLAGS += -Ibuild -Os
-build/report.o: CFLAGS += -Os
-build/datamatrix.o build/fault.o build/rdp.o build/rdp_copy_stall.o build/rdp_copy_rect.o build/rdp_wrap_queue.o build/rdp_texture_load.o build/rsp_dp_break.o build/rdp_copy_0d.o build/rsp_imem_halt.o build/rsp_imem_mixed.o build/ai_setup.o build/cpu.o: CFLAGS += -Os
-# Retain the paced FullSync buffers at their qualified RDRAM layout.
-build/boot.o build/cop1.o build/vr4300_reuse.o: CFLAGS += -Os
-build/rsp.o build/wrapping_dma_bandwidth.o: CFLAGS += -Os
-# Keep the refill probe and its scratch bank at the qualified RDRAM addresses.
-build/si.o build/ai.o: CFLAGS += -Os
-build/vi_paced_rdp.o build/wire_device_overlap.o build/memory.o build/refill.o: CFLAGS += -Os
-# Keep the aligned PCM and RDRAM timing buffers at their qualified addresses.
-build/refresh.o build/refresh_contention.o: CFLAGS += -Os
-
-# Leave the existing timing buffers at their qualified RDRAM addresses.
-build/contention.o build/dcache_index.o build/pi.o: CFLAGS += -Os
+# Rebuild the C objects when the shared compile flags change.
+$(c_objects): Makefile
+$(c_objects): CFLAGS += -Os
+build/main.o: CFLAGS += -Ibuild
 build/rsp.o build/vi_paced_rdp.o build/wire_device_overlap.o build/wrapping_dma_bandwidth.o build/si.o: CFLAGS += -fno-inline-functions-called-once
 build/main.o build/report.o build/datamatrix.o build/boot.o: CFLAGS += -falign-functions=4
 build/vr4300_reuse.o: CFLAGS += -fno-inline-functions-called-once

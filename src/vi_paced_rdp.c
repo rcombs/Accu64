@@ -3,6 +3,7 @@
 #include "rdp_vi_retrace.h"
 #include "ai_setup.h"
 #include "device_overlap.h"
+#include "rdram_fixtures.h"
 
 #include <inttypes.h>
 #include <libdragon.h>
@@ -44,7 +45,8 @@ struct retrace_queue_trace {
 static struct retrace_queue_trace queues[RETRACE_REPEATS][2];
 static unsigned queue_count;
 
-static uint32_t frame_commands[PRIOR_WORDS + 2 * BUILD_COMMANDS + 6] __attribute__((aligned(16)));
+static _Alignas(16) uint32_t frame_commands[PRIOR_WORDS + 2 * BUILD_COMMANDS + 6]
+    ACCU_FIXED_RDRAM(retrace_commands);
 static struct retrace_run frames[RETRACE_REPEATS][RETRACE_MODES][2];
 static unsigned frame_count;
 static uint32_t saved_vi_mask;
@@ -93,9 +95,9 @@ static uint32_t yield_end;
 static bool yield_ai_owned;
 
 static const unsigned offer_words[RDP_VI_OFFERS] = {20, 32, 44, PACED_COMMAND_WORDS};
-static uint32_t paced_commands[PACED_COMMAND_WORDS] __attribute__((aligned(16)));
-static uint32_t paced_pixels[PACED_WIDTH * PACED_HEIGHT / 2] __attribute__((aligned(64)));
-static uint16_t paced_scanout[PACED_WIDTH * PACED_HEIGHT] __attribute__((aligned(128)));
+static _Alignas(16) uint32_t paced_commands[PACED_COMMAND_WORDS] ACCU_FIXED_RDRAM(paced_commands);
+static _Alignas(64) uint32_t paced_pixels[PACED_WIDTH * PACED_HEIGHT / 2] ACCU_FIXED_RDRAM(paced_pixels);
+static _Alignas(128) uint16_t paced_scanout[PACED_WIDTH * PACED_HEIGHT] ACCU_FIXED_RDRAM(paced_scanout);
 static volatile uint32_t *const paced_vi = (void *)0xa4400000;
 static volatile uint32_t *const paced_ai = (void *)0xa4500000;
 static uint32_t paced_saved_vi[14], paced_saved_sr;

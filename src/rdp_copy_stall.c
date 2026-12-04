@@ -1,4 +1,5 @@
 #include "rdp_test.h"
+#include "rdram_fixtures.h"
 
 #include <libdragon.h>
 
@@ -9,13 +10,11 @@ enum {
 enum {
     COPY_RECT, COPY_ONE_CYCLE, COPY_FLAT, COPY_COVERED, COPY_ARMS
 };
-#define COPY_LATE(name) __attribute__((aligned(64), section(".gnu.linkonce.b.accu64_" #name)))
-
-uint32_t accu_copy_commands[128] COPY_LATE(copy_commands);
-uint32_t accu_copy_color[COPY_WIDTH * COPY_HEIGHT] COPY_LATE(copy_color);
-static uint32_t copy_depth[COPY_WIDTH * COPY_HEIGHT / 2] COPY_LATE(copy_depth);
-uint32_t accu_copy_texture[8] COPY_LATE(copy_texture);
-uint32_t accu_copy_marks[4] COPY_LATE(copy_marks);
+_Alignas(64) uint32_t accu_copy_commands[128] ACCU_FIXED_RDRAM(copy_commands);
+_Alignas(64) uint32_t accu_copy_color[COPY_WIDTH * COPY_HEIGHT] ACCU_FIXED_RDRAM(copy_color);
+static _Alignas(64) uint32_t copy_depth[COPY_WIDTH * COPY_HEIGHT / 2] ACCU_FIXED_RDRAM(copy_depth);
+_Alignas(64) uint32_t accu_copy_texture[8] ACCU_FIXED_RDRAM(copy_texture);
+_Alignas(64) uint32_t accu_copy_marks[4] ACCU_FIXED_RDRAM(copy_marks);
 
 enum {
     MARK_A = 0x82138213, MARK_B = 0x64976497,
@@ -28,7 +27,8 @@ struct copy_run {
     uint32_t start, pre_end, end, before_mi, irq, failed;
     struct copy_edge pre, sample[2];
 };
-static struct copy_run copy_runs[COPY_ARMS] COPY_LATE(copy_runs);
+static _Alignas(64) struct copy_run copy_runs[COPY_ARMS]
+    __attribute__((section(".gnu.linkonce.b.accu64_copy_runs")));
 
 static uint32_t address(const void *p)
 {

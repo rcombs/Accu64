@@ -1,6 +1,7 @@
 #include "accu64.h"
 #include "contention.h"
 #include "rdp_vi.h"
+#include "rdram_fixtures.h"
 
 #include <limits.h>
 #include <libdragon.h>
@@ -43,16 +44,16 @@ bool accu_contention_extended(unsigned id)
     return false;
 }
 
-static _Alignas(16) uint32_t ring[256]
-    __attribute__((section(".gnu.linkonce.b.accu64_contention_ring")));
-static _Alignas(64) uint16_t scanout[320 * 240];
-static _Alignas(64) uint32_t pixels[GPU_WORDS];
-static _Alignas(8) uint32_t commands[18];
-static _Alignas(8192) uint32_t audio[256];
-static _Alignas(16) uint32_t sp_source[SP_BYTES / 4];
-static _Alignas(16) uint32_t pi_target[PI_BYTES / 4];
-static _Alignas(16) uint32_t si_target[16];
-static uint32_t sp_backup[1024], pif_words[16], rom_words[2];
+static _Alignas(16) uint32_t ring[256] ACCU_FIXED_RDRAM(contention_ring);
+static _Alignas(64) uint16_t scanout[320 * 240] ACCU_FIXED_RDRAM(contention_scanout);
+static _Alignas(64) uint32_t pixels[GPU_WORDS] ACCU_FIXED_RDRAM(contention_pixels);
+static _Alignas(8) uint32_t commands[18] ACCU_FIXED_RDRAM(contention_commands);
+static _Alignas(8192) uint32_t audio[256] ACCU_FIXED_RDRAM(contention_audio);
+static _Alignas(16) uint32_t sp_source[SP_BYTES / 4] ACCU_FIXED_RDRAM(contention_sp);
+static _Alignas(16) uint32_t pi_target[PI_BYTES / 4] ACCU_FIXED_RDRAM(contention_pi);
+static _Alignas(16) uint32_t si_target[16] ACCU_FIXED_RDRAM(contention_si);
+static uint32_t pif_words[16] ACCU_FIXED_RDRAM(contention_pif);
+static uint32_t sp_backup[1024], rom_words[2];
 static volatile uint32_t *const vi = (void *)0xa4400000;
 static volatile uint32_t *const dp = (void *)0xa4100000;
 static volatile uint32_t *const ai = (void *)0xa4500000;
@@ -65,6 +66,7 @@ static uint32_t saved_sr, saved_vi[14], saved_masks, saved_dp_flags;
 static uint32_t saved_sp_mem, saved_sp_dram, saved_pi_mem, saved_pi_cart, saved_si_mem;
 static bool saved_pi_irq;
 static unsigned owned, inflight, command_bytes, audio_bytes, pixel_words;
+static bool pixels_dma_may_be_active;
 uint32_t volatile accu_mix_launched;
 static bool in_kernel;
 static unsigned slot_extra;
@@ -114,6 +116,7 @@ static void restore(void)
         if (!(owned & unit)) continue;
         if ((inflight & unit) && !drain(unit)) {
             if (unit == AI) ai[2] = 0;
+            if (unit == DP) pixels_dma_may_be_active = true;
             continue; /* Leave a late test-owned IRQ masked on failure. */
         }
         acknowledge(unit);
@@ -135,6 +138,16 @@ static void restore(void)
     vi[0] = saved_vi[0];
     sync_cpu();
     __asm__ volatile("mtc0 %0,$12; nop; nop; nop" :: "r"(saved_sr) : "memory");
+}
+
+bool accu_contention_pcm_available(struct accu_result *result)
+{
+    /* A late RDP write could overwrite silence while AI is reading it. */
+    if (pixels_dma_may_be_active) {
+        accu_skip(result, 4);
+        return false;
+    }
+    return true;
 }
 
 static bool claim(struct accu_result *r, const struct profile *p)
@@ -195,6 +208,7 @@ static bool claim(struct accu_result *r, const struct profile *p)
     dp[3] = flags(0); dp[0] = phys(commands); sync_cpu();
     inflight |= DP; dp[1] = phys(commands) + 8;
     if (!drain(DP)) { accu_exact(r, 1u << 7, 0); return false; }
+    pixels_dma_may_be_active = false;
     acknowledge(DP); inflight &= ~DP;
     unsigned height = p->long_window ? 512 : 128;
     unsigned fills = p->long_window ? 4 : 1;

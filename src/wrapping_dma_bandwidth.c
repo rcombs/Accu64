@@ -3,6 +3,7 @@
 #include "dmem_bandwidth.h"
 #include "rdp_test.h"
 #include "rdp_vi.h"
+#include "rdram_fixtures.h"
 
 #include <inttypes.h>
 #include <libdragon.h>
@@ -10,7 +11,7 @@
 enum { QUIET, VI_ONLY, RDP_ONLY };
 enum { PARKED_DMA, READ_DMA, READ_IDLE, ARMS, REPEATS = 4, PHASE = 192 };
 static const uint32_t read_value = 0xb58327e1u;
-static uint32_t read_words[1024] __attribute__((aligned(64)));
+static _Alignas(64) uint32_t read_words[1024] ACCU_FIXED_RDRAM(bandwidth_reads);
 static volatile uint32_t *const bw_sp = (void *)0xa4040000;
 static volatile uint32_t *const bw_vi = (void *)0xa4400000;
 static volatile uint32_t *const bw_ai = (void *)0xa4500004;

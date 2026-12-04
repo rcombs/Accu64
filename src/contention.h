@@ -19,6 +19,7 @@
 #define MIX_SIZE 112
 
 #ifndef __ASSEMBLER__
+#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 struct contention_slot {
@@ -36,5 +37,7 @@ _Static_assert(offsetof(struct contention_sample, pre) == MIX_PRE, "contention w
 _Static_assert(offsetof(struct contention_sample, start) == MIX_START, "contention phase offset");
 void accu_contention_load(struct contention_sample *);
 void accu_contention_load_long(struct contention_sample *);
+struct accu_result;
+bool accu_contention_pcm_available(struct accu_result *);
 #endif
 #endif

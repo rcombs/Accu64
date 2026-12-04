@@ -1,6 +1,7 @@
 #include "accu64.h"
 #include "ai_setup.h"
 #include "mode_config.inc"
+#include "contention.h"
 
 enum { AI_LEN = 1, AI_STATUS = 3 };
 enum { AI_IDLE, AI_REJECTED, AI_TIMED_OUT, AI_DRAINED };
@@ -54,7 +55,7 @@ void accu_ai_setup_case(struct accu_result *r)
     const uint32_t saved[] = {sp_entry, before, len, after, disposition};
 
     memset(controls, 0, sizeof controls);
-    if (!accu_ai_retrace_ready(r, 1))
+    if (!accu_contention_pcm_available(r) || !accu_ai_retrace_ready(r, 1))
         goto done;
     accu_on_cleanup(accu_ai_cleanup_setup_descriptor);
 

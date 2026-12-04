@@ -1,5 +1,6 @@
 #include "device_overlap.h"
 #include "rdp_test.h"
+#include "rdram_fixtures.h"
 
 #include <inttypes.h>
 #include <libdragon.h>
@@ -17,8 +18,8 @@ static volatile uint32_t *const sp_regs = (void *)0xa4040000;
 static volatile uint32_t *const sp_pc = (void *)0xa4080000;
 static volatile uint32_t *const vi = (void *)0xa4400000;
 static volatile uint32_t *const ai = (void *)0xa4500004;
-static uint32_t draw[DP_WIDTH * DP_HEIGHT / 2] __attribute__((aligned(64)));
-static uint32_t commands[12] __attribute__((aligned(16)));
+static _Alignas(64) uint32_t draw[DP_WIDTH * DP_HEIGHT / 2] ACCU_FIXED_RDRAM(overlap_draw);
+static _Alignas(16) uint32_t commands[12] ACCU_FIXED_RDRAM(overlap_commands);
 
 struct overlap_event {
     uint32_t lo, hi, mi, after_ack;

@@ -2,6 +2,7 @@
 #include "accu64.h"
 #include "refresh.h"
 #include "count_phase.h"
+#include "rdram_fixtures.h"
 
 #include <libdragon.h>
 
@@ -43,7 +44,7 @@ extern const uint32_t accu_refill_probe_begin[], accu_refill_probe_end[];
 extern const uint32_t accu_refill_follower[], accu_refill_dependent_word[];
 extern const uint32_t accu_refill_count_begin[];
 
-static uint32_t refill_code[PROBE_BYTES / 4] __attribute__((aligned(32)));
+static _Alignas(32) uint32_t refill_code[PROBE_BYTES / 4] ACCU_FIXED_RDRAM(refill_code);
 _Static_assert(PRIME_OFFSET + LINE_BYTES <= sizeof accu_dcache_scratch, "Refill cache scratch");
 static volatile uint32_t *const vi_control = (void *)0xa4400000u;
 static volatile const uint32_t *const sp_status = (void *)0xa4040010u;

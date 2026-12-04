@@ -1,6 +1,7 @@
 #include "accu64.h"
 #include "refresh.h"
 #include "count_phase.h"
+#include "rdram_fixtures.h"
 
 #include <libdragon.h>
 
@@ -86,10 +87,10 @@ static const cache_probe cache_probes[] = {
     accu_cop1_sw, accu_cop1_swc1, accu_cop1_sd, accu_cop1_sdc1,
 };
 
-/* Both tags occupy private RAM. Match the standalone target's D-cache
- * index without reserving a fixed physical address in Accu64. */
-static uint32_t cache_window[(INDEX_OFFSET + ALIAS_BYTES + LINES * LINE_BYTES) / sizeof(uint32_t)]
-    __attribute__((aligned(ALIAS_BYTES)));
+/* Both tags occupy private RAM and use the standalone target's D-cache index. */
+static _Alignas(ALIAS_BYTES) uint32_t
+    cache_window[(INDEX_OFFSET + ALIAS_BYTES + LINES * LINE_BYTES) / sizeof(uint32_t)]
+    ACCU_FIXED_RDRAM(cop1_cache_window);
 static struct cache_result cache_readback;
 
 static void flush_cache_window(uintptr_t target)

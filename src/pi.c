@@ -1,4 +1,5 @@
 #include "accu64.h"
+#include "rdram_fixtures.h"
 
 enum {
     PI_DRAM_ADDR = 0, PI_CART_ADDR = 1, PI_WR_LEN = 3, PI_STATUS = 4,
@@ -10,7 +11,7 @@ enum {
 static volatile uint32_t *const pi = (void *)0xa4600000u;
 static volatile const uint32_t *const mi_pending = (void *)0xa4300008u;
 static volatile uint32_t *const mi_mask = (void *)0xa430000cu;
-static _Alignas(16) uint32_t scratch[COPY_BYTES / sizeof(uint32_t)];
+static _Alignas(16) uint32_t scratch[COPY_BYTES / sizeof(uint32_t)] ACCU_FIXED_RDRAM(pi_scratch);
 static uint32_t saved_dram, saved_cart;
 static bool saved_mask, saved_irq;
 

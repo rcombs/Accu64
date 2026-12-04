@@ -1,12 +1,12 @@
 #include "dcache_index.h"
 #include "refresh.h"
+#include "rdram_fixtures.h"
 
 #include <libdragon.h>
 
 enum { LINE_BYTES = 16, CACHE_BYTES = LINE_BYTES * DCACHE_INDICES, DPC_ACTIVE = 0x740 };
-/* Keep the index-aligned scratch separate from the timed DMA buffers. */
-uint32_t accu_dcache_scratch[CACHE_BYTES / 4]
-    __attribute__((aligned(CACHE_BYTES), section(".gnu.linkonce.b.accu64_index_scratch")));
+_Alignas(CACHE_BYTES) uint32_t accu_dcache_scratch[CACHE_BYTES / 4]
+    ACCU_FIXED_RDRAM(dcache_scratch);
 /* Keep reporting storage after the qualified RDRAM working sets. */
 static struct dcache_index_trace index_traces[DCACHE_INDEX_ARMS]
     __attribute__((aligned(16), section(".gnu.linkonce.b.accu64_index_traces")));

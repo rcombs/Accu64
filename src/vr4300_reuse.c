@@ -1,5 +1,6 @@
 #include "vr4300_reuse.h"
 #include "mode_config.inc"
+#include "rdram_fixtures.h"
 
 #include <inttypes.h>
 #include <libdragon.h>
@@ -10,8 +11,8 @@ enum {
 };
 enum { TWO_LINE, LOCAL, FAR };
 static const uint32_t initial[] = {0x14352ac7u, 0x9a3146d2u};
-static uint32_t reuse_ram[(DISTANT + CACHE_BYTES + SLOT_OFFSET + 2 * LINE) / 4]
-    __attribute__((aligned(CACHE_BYTES)));
+static _Alignas(CACHE_BYTES) uint32_t reuse_ram[(DISTANT + CACHE_BYTES + SLOT_OFFSET + 2 * LINE) / 4]
+    ACCU_FIXED_RDRAM(reuse_ram);
 static volatile uint32_t *const reuse_vi = (void *)0xa4400000;
 static volatile uint32_t *const reuse_sp = (void *)0xa4040010;
 static volatile uint32_t *const reuse_dpc = (void *)0xa410000c;

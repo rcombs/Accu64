@@ -1,5 +1,7 @@
 #include "device_overlap.h"
 #include "ai_setup.h"
+#include "contention.h"
+#include "rdram_fixtures.h"
 #include "mode_config.inc"
 
 #include <libdragon.h>
@@ -14,13 +16,10 @@ static volatile uint32_t *const mi_pending = (void *)0xA4300008;
 static volatile uint32_t *const mi_mask = (void *)0xA430000C;
 static volatile uint32_t *const vi = (void *)0xA4400000;
 enum { VI_CONTROL = 0, VI_CURRENT = 4, VI_V_SYNC = 6, VI_H_SYNC = 7, VI_LEAP = 8 };
-enum { LONG_BYTES = 0x3fff8, QUEUED_BYTES = 0x860, SAFE_PCM_BYTES = 0x42000 };
+enum { LONG_BYTES = 0x3fff8, QUEUED_BYTES = 0x860 };
 /* AI addresses are 8-byte aligned. Start on an 8 KiB boundary and reserve
  * extra zeroes beyond the transfer for the possible address carry quirk. */
-/* Put the aligned PCM pool at the start of BSS, ahead of the
- * allocator metadata. Keep later device timing buffers at their
- * qualified addresses when code reaches the next BSS page. */
-static uint32_t quiet[SAFE_PCM_BYTES / 4] __attribute__((aligned(8192), section(".bss")));
+extern _Alignas(ACCU_AI_PCM_ALIGN) uint32_t accu_ai_pcm[ACCU_AI_PCM_BYTES / 4];
 static uint32_t saved_mask;
 static uint32_t cleanup_time;
 static uint32_t saved_vi_control, saved_vi_vsync, saved_vi_hsync, saved_vi_leap;
@@ -81,6 +80,8 @@ bool accu_ai_finish_empty(void)
 
 static bool claim_ai(struct accu_result *result)
 {
+    if (!accu_contention_pcm_available(result))
+        return false;
     uint32_t status = ai[AI_STATUS];
     if ((status & AI_BUSY) && ai[AI_LEN]) {
         accu_skip(result, 1);
@@ -105,15 +106,15 @@ static bool claim_ai(struct accu_result *result)
 
 static void queue(unsigned word, unsigned bytes)
 {
-    ai[AI_ADDR] = (uintptr_t)&quiet[word] & 0x1FFFFFFF;
+    ai[AI_ADDR] = (uintptr_t)&accu_ai_pcm[word] & 0x1FFFFFFF;
     ai[AI_LEN] = bytes;
 }
 
 static void prepare_silence(unsigned extent)
 {
-    for (unsigned word = 0; word < extent / sizeof *quiet; ++word)
-        quiet[word] = 0;
-    data_cache_hit_writeback(quiet, extent);
+    for (unsigned word = 0; word < extent / sizeof *accu_ai_pcm; ++word)
+        accu_ai_pcm[word] = 0;
+    data_cache_hit_writeback(accu_ai_pcm, extent);
 }
 
 #if ACCU64_AI_SETUP_DIAGNOSTIC
@@ -151,7 +152,7 @@ void accu_overlap_ai_start(bool active)
         ai[AI_RATE] = 1520;
         ai[AI_BITRATE] = 15;
         queue(0, OVERLAP_AI_BYTES);
-        queue(OVERLAP_AI_NEXT / sizeof *quiet, OVERLAP_AI_BYTES);
+        queue(OVERLAP_AI_NEXT / sizeof *accu_ai_pcm, OVERLAP_AI_BYTES);
     }
     __asm__ volatile("sync" ::: "memory");
 }
@@ -372,7 +373,7 @@ static void dac_observation(struct accu_result *result, unsigned rate, unsigned 
     if (!claim_ai(result))
         return;
     cleanup_time = length == LONG_BYTES ? TICKS_FROM_MS(2700) : TICKS_FROM_MS(80);
-    prepare_silence(length == LONG_BYTES ? SAFE_PCM_BYTES : QUEUED_BYTES + 0x2000);
+    prepare_silence(length == LONG_BYTES ? sizeof accu_ai_pcm : QUEUED_BYTES + 0x2000);
     use_reference_vi_clock();
     uint32_t period = 0;
     uint32_t failed = measure_dac(rate, length, &period);

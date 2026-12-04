@@ -1,5 +1,6 @@
 #include "rdp_test.h"
 #include "mode_config.inc"
+#include "rdram_fixtures.h"
 
 #include <libdragon.h>
 
@@ -166,8 +167,7 @@ static bool rsp_command(uint32_t command, uint32_t *before, uint32_t *after)
     return *sp_pc == SP_CODE + sizeof instructions;
 }
 
-/* The RDP fetches one high bus word and then a bounded authored low page.
- * The CPU executes above the saved low region, with interrupts masked. */
+/* With interrupts masked, the RDP fetches one high bus word and a low list below CPU text. */
 enum {
     WRAP_START = 0xfffff8, WRAP_LIST = 0x200, WRAP_END = 0x240,
     WRAP_BYTES = WRAP_END + 8, WRAP_HOLD = 4096
@@ -181,7 +181,7 @@ static volatile uint32_t *const wrap_low = (void *)0xa0000000;
 static void *const wrap_cached = (void *)0x80000000;
 static uint32_t wrap_saved[0x400 / sizeof(uint32_t)]
     __attribute__((section(".gnu.linkonce.b.accu64_wrap_saved")));
-static uint32_t wrap_pixel[4] __attribute__((aligned(64)));
+static _Alignas(64) uint32_t wrap_pixel[4] ACCU_FIXED_RDRAM(rdp_wrap_pixel);
 static uint32_t wrap_pending[2] __attribute__((aligned(16)));
 static uint32_t wrap_sr;
 static unsigned wrap_bytes;

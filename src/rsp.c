@@ -9,6 +9,7 @@
 #include "rsp_progress.h"
 #include "rdp_test.h"
 #include "rdp_vi.h"
+#include "rdram_fixtures.h"
 
 #include <inttypes.h>
 #include <libdragon.h>
@@ -82,7 +83,7 @@ struct rsp_restore {
     bool have_vi_control;
 };
 
-static uint32_t dma_scratch[32] __attribute__((aligned(16)));
+static _Alignas(16) uint32_t dma_scratch[32] ACCU_FIXED_RDRAM(rsp_dma_scratch);
 /* Place RSP backups and trace buffers after the timed RDRAM working sets. */
 static uint32_t saved_dma_bank[4096 / 4]
     __attribute__((section(".gnu.linkonce.b.accu64_saved_dma_bank")));
@@ -883,8 +884,8 @@ enum {
     PROGRESS_MARKER = PROGRESS_WIDTH - 8,
 };
 
-static uint32_t progress_source[(PROGRESS_OFFSET + PROGRESS_SPAN) / 4]
-    __attribute__((aligned(2048)));
+static _Alignas(2048) uint32_t progress_source[(PROGRESS_OFFSET + PROGRESS_SPAN) / 4]
+    ACCU_FIXED_RDRAM(rsp_progress_source);
 _Static_assert(sizeof progress_source >= RSP_CACHE_CONFLICT_DISTANCE + 16,
                "Scratch must also hold the two cache-publication tags");
 static struct rsp_progress_trace progress_traces[2]
@@ -1089,8 +1090,8 @@ enum {
     ACTIVE_DONE = 0x51a7,
 };
 
-static uint32_t active_source[(ACTIVE_SOURCE_BOUNDARY + ACTIVE_LONG_BYTES) / 4]
-    __attribute__((aligned(2048)));
+static _Alignas(2048) uint32_t active_source[(ACTIVE_SOURCE_BOUNDARY + ACTIVE_LONG_BYTES) / 4]
+    ACCU_FIXED_RDRAM(rsp_active_source);
 static struct rsp_active_trace active_traces[3]
     __attribute__((section(".gnu.linkonce.b.accu64_active_traces")));
 static bool active_ready[3];
@@ -1574,7 +1575,7 @@ enum {
 static struct cpu_rsp_trace cpu_rsp_traces[2]
     __attribute__((section(".gnu.linkonce.b.accu64_cpu_rsp_traces")));
 static bool cpu_rsp_ready[2];
-static uint32_t cpu_rsp_words[8] __attribute__((aligned(32)));
+static _Alignas(32) uint32_t cpu_rsp_words[8] ACCU_FIXED_RDRAM(rsp_cpu_words);
 extern unsigned accu_cpu_rsp_compute(uint32_t *words, uint32_t *values);
 extern unsigned accu_cpu_rsp_mixed(uint32_t *words, uint32_t *values);
 
@@ -1747,8 +1748,8 @@ enum {
 };
 static const uint32_t beam_cpu_value = 0xb58327e1u;
 static uint32_t beam_saved_vi[BEAM_VI_REGS], beam_saved_sr;
-static uint16_t beam_scanout[320 * 240] __attribute__((aligned(64)));
-static uint32_t beam_load_words[1024] __attribute__((aligned(64)));
+static _Alignas(64) uint16_t beam_scanout[320 * 240] ACCU_FIXED_RDRAM(rsp_beam_scanout);
+static _Alignas(64) uint32_t beam_load_words[1024] ACCU_FIXED_RDRAM(rsp_beam_load);
 static struct cpu_rsp_beam_trace beam_traces[4]
     __attribute__((section(".gnu.linkonce.b.accu64_beam_traces")));
 

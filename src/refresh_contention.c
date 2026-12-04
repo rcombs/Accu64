@@ -1,5 +1,6 @@
 #include "refresh_contention.h"
 #include "refresh.h"
+#include "rdram_fixtures.h"
 
 #include <inttypes.h>
 #include <limits.h>
@@ -18,10 +19,9 @@ enum {
     FILL = 0x39cf39cf,
     DPC_ACTIVE = 0x740
 };
-/* Keep new scratch and receipts after existing timing-sensitive buffers. */
-static uint32_t memory[WORDS] __attribute__((aligned(8192), section(".gnu.linkonce.b.accu64_refresh_memory")));
+static _Alignas(8192) uint32_t memory[WORDS] ACCU_FIXED_RDRAM(refresh_memory);
 static uint32_t sp_backup[1024] __attribute__((section(".gnu.linkonce.b.accu64_refresh_backup")));
-static uint32_t commands[12] __attribute__((aligned(8), section(".gnu.linkonce.b.accu64_refresh_commands")));
+static _Alignas(8) uint32_t commands[12] ACCU_FIXED_RDRAM(refresh_commands);
 static volatile uint32_t *const vi = (void *)0xa4400000u;
 static volatile uint32_t *const sp = (void *)0xa4040000u;
 static volatile uint32_t *const dmem = (void *)0xa4000000u;

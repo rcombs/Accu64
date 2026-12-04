@@ -1,6 +1,7 @@
 #include "accu64.h"
 #include "device_overlap.h"
 #include "si_visibility.h"
+#include "rdram_fixtures.h"
 
 #include <libdragon.h>
 
@@ -30,7 +31,7 @@ struct si_scratch {
     uint32_t saved[WORDS];
 };
 
-static struct si_scratch scratch __attribute__((aligned(16)));
+static _Alignas(16) struct si_scratch scratch ACCU_FIXED_RDRAM(si_scratch);
 static uint32_t saved_dram;
 static bool saved_mask, changed_packet;
 
@@ -658,7 +659,7 @@ static void controller_timing(struct accu_result *result, unsigned mask, unsigne
 
 #define VISIBILITY_SENTINEL UINT32_C(0x8ba7dce1)
 
-static uint32_t visibility_packet[ZONE_WORDS] __attribute__((aligned(2048)));
+static _Alignas(2048) uint32_t visibility_packet[ZONE_WORDS] ACCU_FIXED_RDRAM(si_visibility);
 static struct si_visibility_trace visibility_traces[2] __attribute__((aligned(16)));
 static bool visibility_ready[2];
 
