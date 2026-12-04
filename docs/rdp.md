@@ -437,7 +437,11 @@ arms. [Raw report format](results.md#text)
 
 ID 381 runs a private graphics RSP task with three matched work segments
 at VI halfline 192. The same silent AI FIFO is queued at launch in every
-arm. The guest supplies zero, one or two SIG0 yield requests, which the RSP samples at segment
+arm. Both VI fetch windows are blanked with native HSYNC and automatic
+refresh running. The setup crosses a field boundary to clear inherited
+vertical fetch state, then verifies one untimed no-yield trial to warm the
+CPU observer and start each measured cohort after a completed render.
+The guest supplies zero, one or two SIG0 yield requests, which the RSP samples at segment
 boundaries. On each yield the RSP sets SIG1 and SIG2 and breaks. The CPU
 records and acknowledges MI.SP, runs a short audio RSP task, acknowledges
 its own MI.SP, and resumes graphics at the saved PC. The audio task uses
@@ -447,12 +451,16 @@ The last segment submits the same eight-draw list in all arms and signals
 graphics completion with SIG2. A DMEM marker verifies that graphics
 completed all three segments. The CPU polls raw MI, brackets the service
 of each assertion around its acknowledgement, and checks SP status and
-the resumed PC. The test observes the final DPC_END with both range-valid
-latches cleared, recording DPC_CURRENT and DPC_STATUS then and at MI.DP.
-A separate poll brackets the first observation of terminal DPC_CURRENT.
+the resumed PC. Before the final graphics release it checks the idle END
+and CURRENT values. The final SP observer polls raw MI alone. After it
+services SP, separate checks observe acceptance of the final DPC_END with
+both range-valid latches cleared and terminal DPC_CURRENT. Their brackets
+can span the final SP assertion. The DP snapshot records both cursors
+and DPC_STATUS independently.
 The test checks the terminal cursors and framebuffer witnesses. The signed
 DP-minus-final-SP brackets are reported for raw MI and CPU service.
-The test accepts a raw drain tail of +260,000 to +350,000 Count.
+The accepted raw drain tail is +265,900 to +266,500 Count on NTSC.
+Other regions use the +260,000 to +350,000 Count band.
 Each audio release-to-SP bracket must fit 2,900–3,400 Count. A
 graphics release that runs *n* segments must complete within
 6,000 × *n* to 6,500 × *n* + 300 Count. The summary's low three
