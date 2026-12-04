@@ -1,5 +1,77 @@
 # Console qualification
 
+## Ordinary RSP DMA prefix
+
+ROM SHA-256 `5392544b05fca884fbca873e0598ff080e53be674a76352293b6746f2625ab67`, source `ff38a2b`,
+ran on two NTSC N64 cold boots with Expansion Pak, EverDrive-64 X7
+and four neutral controllers. Both 664-row batches had 241 exact matches,
+143 timings in range, 262 observations, one expected fault,
+the known EverDrive #139 difference and 16 planned skips.
+IDs 1024 and 1027 also matched during both targeted USB runs. Boot A supplied
+the screenshots. The optical packets agreed with USB generations
+1, 1 and 2. USB #24 measured 130 Count and #524 reported four ports.
+
+All 80 trials returned the expected descriptor pointer, payload and
+guards. The CPU entered with MI mask 1 and Cause.IP2 clear, observed
+IP2 at BREAK, and cleared it and MI.SP with one ACK. All DMA arms
+drained with MEM_ADDR `0xC80`, DRAM_ADDR at source + 6,128, and
+both LENs at `0x01000FF8`. The no-DMA arm retained separate cursor
+observations. [Fixture](rsp.md#ordinary-dma-prefix-to-break)
+
+Count brackets start before the release write. Signed deltas compare
+each arm to its paired no-DMA trial. Admission counts are asserted
+BUSY samples in the serial arms and asserted FULL samples in the
+mixed FIFO arm. Final drain counts are asserted BUSY samples.
+
+| Arm | Release to IP2 | Paired delta | Admission wait samples | Final BUSY samples | FULL after second offers |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| No DMA | 595–602 | — | 0 | 0 | 0 |
+| Read only | 2,339–2,346 | +1,737 to +1,751 | 356 | 8 | 0 |
+| Write only | 2,027–2,034 | +1,425 to +1,439 | 280 | 6 | 0 |
+| Mixed BUSY | 2,167–2,174 | +1,565 to +1,579 | 312 | 6 | 0 |
+| Mixed FULL | 1,699–1,706 | +1,097 to +1,111 | 198 | 12 | 24 |
+
+The paired mixed FULL minus mixed BUSY interval was -475 to -461 Count.
+Each arm uses a private synthetic descriptor schedule. The CPU brackets
+measure the whole standalone prefix, including scalar issue, DMA
+service and delivery of the raw interrupt line.
+
+The selected emulator replays used the same ROM and four neutral
+ports. Signed differences subtract the N64 bracket from each native
+arm's bounds. Zero in a wait column means the guest never saw an
+asserted sample at that program point.
+
+| Engine | Arm | Release to IP2 | Native minus N64 | Admission wait samples | Final BUSY samples | FULL after second offers |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| ares | No DMA | 583–610 | -19 to +15 | 0 | 0 | 0 |
+| ares | Read only | 783–818 | -1,563 to -1,521 | 24 | 0 | 0 |
+| ares | Write only | 783–810 | -1,251 to -1,217 | 24 | 0 | 0 |
+| ares | Mixed BUSY | 787–810 | -1,387 to -1,357 | 24 | 0 | 0 |
+| ares | Mixed FULL | 679–710 | -1,027 to -989 | 0 | 0 | 0 |
+| Mupen64Plus | No DMA | 3–10 | -599 to -585 | 0 | 0 | 0 |
+| Mupen64Plus | Read only | 3–10 | -2,343 to -2,329 | 0 | 0 | 0 |
+| Mupen64Plus | Write only | 3–10 | -2,031 to -2,017 | 0 | 0 | 0 |
+| Mupen64Plus | Mixed BUSY | 3–10 | -2,171 to -2,157 | 0 | 0 | 0 |
+| Mupen64Plus | Mixed FULL | 3–10 | -1,703 to -1,689 | 0 | 0 | 0 |
+
+Both native runs passed the payload, cursor and drain checks.
+Their `0x20` result identifies the missing FIFO witness.
+
+| Source | Raw trace SHA-256 |
+| --- | --- |
+| N64 boot A USB | `dddb849f5f220b79fc5964617753e3b3e2e790390d1e9c872a93558428df5bdc` |
+| N64 boot B USB | `2c0599d0f4a987efbdfd0657b612a6a2923481a7ae39f45c97a0a7ccfac41344` |
+| ares RAM | `77f76d922dc54afe976a6bab44a240d1f48b14ed314d7a5e0233f0346ba6f6f2` |
+| Mupen64Plus RAM | `09d53f4864cb9e4dcdae57af28b7177e731955fca0760d62dad2d38c95cda3b0` |
+
+The initial integrated ROM `1bf68f384044d093e9379d3fe6f2e9fb6fe4d2a0d15c5a643115b21d2446b466`
+passed #1027, and its layout shifted #1024 progress outside the
+previous window on both console boots. The qualified build copies
+the poll masks and checkpoints to the local polling frame before
+the loop. #1024 passed with its existing windows.
+
+The exact ROMs, raw traces, signed comparisons and verifiers are archived by ROM SHA-256.
+
 ## VI short restart
 
 ROM SHA-256 `3e07c5e7f92e83621811f39212b9418b368f2ba3b72a9304bbd603adb115ae0d`, source `2cf8335`,
