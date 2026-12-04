@@ -1267,6 +1267,26 @@ schedule contrasts in cache-state order. Bits 11–12, 13–14 and
 15–16 are the clean-minus-hot contrasts, dirty-minus-clean
 contrasts and absolute hot samples, in tight/spaced order.
 
+ID 797 emits `COP1EDGE` with decimal ID, trial, case, cache
+state, gap and elapsed Count, then hexadecimal packed hash,
+FCSR, multiply result and check flags. States 1–4 are hot,
+clean alias, dirty alias and input-only miss. Gap is the
+number of intervening NOPs. `COP1EDGEIDLE` uses the same
+fields as `COP1PACKIDLE`.
+
+`COP1EDGEDELTA` gives ID, visit, case, state and signed
+zero-minus-six and one-minus-six Count. `COP1EDGECACHE`
+gives ID, visit, case, gap, clean-minus-hot and dirty-minus-clean.
+`COP1EDGEINPUT` gives ID, visit, gap and input-only-miss
+minus hot for case 0. `COP1EDGEOPERAND` gives ID, visit,
+state, gap, finite-minus-power-of-two multiplier and
+finite-minus-zero conversion Count.
+
+Result bits 0–4 identify data, inputs or guards, donor state,
+COP1 output or flags, and idle-state failures. Bits 8–12 score
+both hot gap contrasts in case order. Bits 13 and 14 score the
+hot multiplier and conversion operand contrasts.
+
 ID 1133 shares the ID 1132 trial, state, hash and guard
 records. `RDPPLACE` gives decimal ID, trial and moved-region
 mask, then the hexadecimal physical addresses for the command

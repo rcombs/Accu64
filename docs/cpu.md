@@ -1,6 +1,6 @@
 # CPU checks
 
-IDs 1–2 exercise exception recovery, 10–13 check instruction-cache visibility after SP DMA, and 20–31 measure a CP0 producer-to-consumer delay. IDs 700–780 check COP1 data-cache and arithmetic timing. IDs 781–795 check integer LW refill history and the adjacent load-use delay. ID 796 times mixed COP1 matrix packing. Use the stable IDs when comparing the screen, USB text, or binary report. [Result formats](results.md) · [CPU tests](../src/cpu.c)
+IDs 1–2 exercise exception recovery, 10–13 check instruction-cache visibility after SP DMA, and 20–31 measure a CP0 producer-to-consumer delay. IDs 700–780 check COP1 data-cache and arithmetic timing. IDs 781–795 check integer LW refill history and the adjacent load-use delay. IDs 796–797 time mixed COP1 matrix packing and its individual dependencies. Use the stable IDs when comparing the screen, USB text, or binary report. [Result formats](results.md) · [CPU tests](../src/cpu.c)
 
 ## Breakpoint recovery
 
@@ -340,6 +340,41 @@ all three cache states, and clean-minus-hot and dirty-minus-clean
 for both schedules. USB retains all raw samples and signed
 per-visit contrasts, including their spread.
 [Console qualification](qualification.md#mixed-cop1-matrix-packing)
+
+### Single-edge packing holdouts
+
+ID 797 retains the 64 four-value rows and mixed COP1/stores of
+#796. Each 60-slot loop moves just one first-lane producer/consumer
+gap through zero, one and six intervening NOPs. The other two gaps
+stay at six. NOPs move from a reserve after MFC1, keeping the
+remaining lanes, loop control and integer stores at fixed offsets.
+Each timed body is warmed after preparing the data cache.
+
+| Case | Edge | Operand |
+| --- | --- | --- |
+| 0 | LWC1 to MUL.S | First word of each input line |
+| 1 | MUL.S to TRUNC.W.S | Power-of-two multiplier 65,536 |
+| 2 | MUL.S to TRUNC.W.S | Ordinary finite multiplier 98,304 |
+| 3 | TRUNC.W.S to MFC1 | +0.0 conversion input |
+| 4 | TRUNC.W.S to MFC1 | +37.625 conversion input |
+
+The two multiplier arms keep the same input. Their products are
+0.3125 and 0.46875. The conversion cases use a direct conversion
+input and a matched independent multiply. Positive zero converts
+to 0 and 37.625 converts to 37. Each case retains the same packed
+words at every gap. The other three lanes carry rotating
+signed fractions. Each arm verifies every packed word, input and
+guard, the multiply result, FCSR and dirty-donor publication.
+
+Hot and clean/dirty 8 KiB alias states match the #796 geometry.
+A fourth state for case 0 misses on the first input load of each
+row and keeps the output lines hot. Each of four visits contains
+the full matrix, with the order reversed on alternating visits.
+Refresh remains enabled while scanout and the other bus masters
+stay idle. The result scores the five hot dependency pairs and
+the two hot operand contrasts. USB retains signed gap, operand
+and cache contrasts for all states.
+[Console qualification](qualification.md#cop1-packing-single-edge-holdouts)
 
 ## LW refill history and load-use timing
 
