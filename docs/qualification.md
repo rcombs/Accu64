@@ -1,5 +1,61 @@
 # Console qualification
 
+## Mixed COP1 matrix packing
+
+ROM SHA-256 `85112215e2b80b738f66e67d3ea52246ea16f7db51e05630bb6d0e7f074a41fd`,
+source `829f6c3`, passed two NTSC N64 cold boots with
+Expansion Pak, EverDrive-64 X7 and four neutral controllers.
+Each 686-row batch had 253 exact matches, 145 timings in
+range, 263 observations, one expected fault, the known
+EverDrive #139 difference and 23 planned skips. ID 796
+matched in both batches and both targeted reruns.
+Both boots were qualified over raw USB. OBS was unavailable
+for a fresh optical capture.
+[Fixture](cpu.md#mixed-cop1-matrix-packing)
+
+All 192 trials on the scored ROM produced the same packed
+output fingerprint `C32E4D25` and passed the input, guard,
+donor writeback, FCSR and idle-device checks. One preceding
+cold calibration boot and targeted rerun used the same
+assembly with timing scoring disabled. Each sample packs 64
+rows. RDRAM refresh stays enabled.
+
+| Contrast, Count | N64 | Mupen64Plus v27 | ares v20 |
+| --- | ---: | ---: | ---: |
+| Tight minus spaced, hot | +351 to +353 | 0 to +1 | 0 |
+| Tight minus spaced, clean alias | +173 to +274 | −1 to +1 | −1 to +1 |
+| Tight minus spaced, dirty alias | +180 to +291 | 0 | 0 |
+| Clean alias minus hot, tight | +2,729 to +2,801 | +3,007 to +3,008 | +2,975 to +2,976 |
+| Clean alias minus hot, spaced | +2,848 to +2,909 | +3,007 to +3,008 | +2,975 to +2,976 |
+| Dirty minus clean alias, tight | +371 to +433 | +380 to +381 | +220 to +221 |
+| Dirty minus clean alias, spaced | +333 to +436 | +380 to +381 | +220 to +221 |
+
+The N64 hot anchors were 2,178–2,179 Count tight and
+1,826–1,827 spaced. The linked instruction words confirm that
+the schedules differ only in the order of the four COP1
+instruction types. The alias contrasts include both input
+refills and output write allocation.
+
+The exact-ROM pinned comparisons passed all data checks and
+returned `0x00018F00` for Mupen64Plus v27 and `0x0001EF00` for
+ares v20. Both missed the three schedule contrasts. The ares
+host export extended the packet collection limit with the
+selected machine objects. The archive contains the individual
+samples, reciprocal pairs and signed native median deviations
+from the N64. The game measurements motivated the workload.
+The timing bands came from the standalone console runs.
+
+| Source | Raw SHA-256 |
+| --- | --- |
+| N64 calibration USB | `af671bbf657747a95914117b5b077452be43d52da31e17ca0f26bfbd2802dfab` |
+| N64 scored boot A USB | `fc07dad9272f52e1e5f7fb068506a6cb61c3c4bb01060f5276449111b52d01f3` |
+| N64 scored boot B USB | `6d598e063b2cadfa2dc84acb198ff6da6dc8103c81c999a0b47c06421890f0fc` |
+| Pinned Mupen64Plus v27 trace | `c51df0cccd691450c7e9a98aca1fb7e99e3853ccbc236cb71ee267b02d320098` |
+| Pinned ares v20 trace | `4b113cecb30ee9da7f11b7623bda9707dc026cf6d2e66f55a20c3603fe0ed97d` |
+
+The exact ROMs, USB captures, native component pins, disassembly
+and original timing receipts are archived by the scored ROM SHA-256.
+
 ## RDP device placement holdouts
 
 ROM SHA-256 `854fbe6581e98b2a78f6e5997d570d1b0c4f769eebba4ee06197a00d8eb90eb1`,
