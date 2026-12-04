@@ -122,6 +122,26 @@ Both automatic batch modes report skip reason `0x00040000`.
 The guest stops at the first failing arm because the graphics
 pipeline may still be blocked.
 
+### RGBA32 COPY triangle coverage
+
+Select #1113 for the covered one-cycle control followed by the clipped
+COPY arm. Select #1114 to run the covered COPY arm independently. Both
+COPY arms use the same private RGBA32 framebuffer, texture, steep opcode
+0F triangle, bare COPY modes and FullSync tail. Changing only the scissor's
+top from 0 to 2 pixels clips both triangle rows. The one-cycle control
+keeps the same scissor and geometry as the covered COPY arm and changes
+only the cycle type. Its coverage mask can leave those pixels untouched. The healthy
+RGBA32 COPY rectangle cases remain available as #307 and #308.
+
+Each arm submits and acknowledges a primer FullSync. The test then
+observes terminal CURRENT and raw MI.DP independently, checks the
+following marker, and records both candidate output rows. It verifies
+the surrounding framebuffer and guards. The covered COPY case samples
+at 100 ms and one second. Run these cases explicitly after a cold boot,
+with #1114 last if running both. The covered COPY arm leaves the RDP
+stalled on the original console.
+[Qualification](qualification.md#rgba32-copy-triangle-coverage)
+
 ### Standalone COPY32 rectangle and fresh START
 
 IDs 307 and 308 use the same COPY cycle and RGBA32 target format

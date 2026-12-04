@@ -1018,6 +1018,22 @@ hexadecimal CURRENT, STATUS and raw MI. Bits 8 and 9 mark
 tag-load setup and readback failure. The standard COPY0D
 checkpoints retain the triangle output separately.
 
+IDs 1113–1114 emit `COPY32TRI` with decimal ID and arm (0 one-cycle,
+1 clipped COPY, 2 covered COPY), followed by hexadecimal failures,
+primer START, timed START, submitted END, scissor top in quarter-pixels,
+high SetOtherModes word, and raw MI after primer ACK. Four decimal Count
+fields bracket terminal CURRENT and raw MI.DP, respectively. A zero
+upper bound marks an unobserved event. Failure bits 0–6 track the primer,
+fetch, IRQ, status, marker, color and guards, and ACK. ID 1113 uses
+bits 0–7 for the one-cycle control and 8–15 for the clipped COPY arm.
+
+`COPY32EDGE` follows decimal ID, arm, phase (0 primer, 1 completion or
+100 ms, 2 one second) and Count with hexadecimal START, END, CURRENT,
+STATUS, raw MI and the two marker words. The final four decimal fields
+count changed pixels on each of the two candidate rows, changed pixels
+on later rows, and changed guard words. `COPY32ROW` follows ID, arm,
+phase and row number with the eight candidate RGBA32 words.
+
 ID 1109 emits `RDPFREEZE` with decimal ID and arm (0 open, 1
 healthy frozen, 2 stalled frozen), hexadecimal failure bitmap,
 primary START/END and successor START/END, and two decimal
