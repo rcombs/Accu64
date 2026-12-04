@@ -1,5 +1,57 @@
 # Console qualification
 
+## DMA-idle BREAK and branch loop length
+
+ROM SHA-256 `86e40247770a0b304eda776c7985c4f9ebcdd5c95369ca39ba2cb472167b1509`,
+source `21595b0`, ran on two NTSC N64 cold boots with Expansion Pak,
+EverDrive-64 X7 and four neutral controllers. Each 673-row cold batch had
+245 exact matches, 143 timings in range, 262 observations, one expected
+fault, the known EverDrive #139 difference and 21 planned skips. #1025,
+#1029 and #1030 matched in both batches. Both targeted IDs also matched
+on every USB rerun.
+Boot A supplied the three verified screenshots. The timing roundtrip
+showed #24 at 130 Count and #524 detected all four controllers.
+[Fixture](rsp.md#dma-idle-break-and-branch-loop-length)
+
+All 192 #1030 trials used VI line 192, DMA idle and the same cached
+Cause.IP2 observer. They verified terminal PC and work, raw MI.SP
+and its ACK, and the release offset. Both passes in each cold batch
+and each targeted rerun reproduced the same brackets across all
+eight offsets. The clear-to-set sample interval determines the
+observed bracket width.
+
+| RSP program | N64 Cause.IP2, Count | Signed change from preceding program, Count | Selected ares v19, Count | Selected Mupen64Plus v25, Count |
+| --- | ---: | ---: | ---: | ---: |
+| Immediate BREAK | 3–14 | — | 0–30 | 0–4 |
+| 1,024 loop iterations | 9,997–10,006 | +9,983 to +10,003 | 9,989–10,022 | 1,997–2,006 |
+| 2,048 loop iterations | 19,981–19,990 | +9,975 to +9,993 | 19,965–20,006 | 4,997–5,006 |
+
+The guest uses absolute bands of 0–24, 9,985–10,018 and
+19,969–20,002 Count, a ±20 Count phase contrast and a paired
+9,970–10,016 Count length contrast. These allowances apply to this
+loop and observer. The hardware bracket for immediate BREAK
+includes release, instruction execution and propagation to CPU IP2.
+The two loop increments overlap at the resolution of the sampler.
+
+The selected ares result was `0xD0`. Its signed edge differences
+from hardware, in table order, were −14 to +27, −17 to +25 and
+−25 to +25 Count. The individual offsets retained different
+brackets. Selected Mupen64Plus returned `0x90` with respective
+signed differences of −14 to +1, −8,009 to −7,991 and −14,993 to
+−14,975 Count. Its first Cause poll already saw immediate BREAK.
+Both emulators completed the work and ACK controls. These
+comparisons use the selected builds and the exact cartridge ROM.
+
+| Source | Raw SHA-256 |
+| --- | --- |
+| N64 boot A USB | `029692cc90453f802986a10b5a0bc884d77ad39b69ecabb658d8164fb8eb2fe1` |
+| N64 boot B USB | `bad21411fb9543fa5f433cab8458e96470cfb08c0fb2858982d12aedbaff26ea` |
+| Selected ares length trace | `531aae013b6a172807fda4493c93bf7d929a68c9bdde3a6f3d2ee8cf3c4d3dc0` |
+| Selected Mupen64Plus length trace | `a9e360707690b3c5a91603ee495a25be513f631c4ebfdebd29f52c6ad0089ca6` |
+
+The exact ROM, calibration source, raw packets and signed
+comparisons are archived by ROM SHA-256.
+
 ## LoadBlock history before LoadTile
 
 ROM SHA-256 `e7515ae28036d715af2a97ad3821a8bbeabd1f260cf2d4a08afed021035f2f81`,
