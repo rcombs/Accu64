@@ -271,12 +271,12 @@ struct vi_restart_trace {
 
 static struct vi_restart_trace *vi_restart_trace;
 
-static bool wait_restart_line(struct vi_transition *start, uint32_t epoch)
+static bool wait_restart_line(struct vi_transition *start, uint32_t epoch, unsigned target)
 {
     struct vi_point prev = current_sample(epoch);
     do {
         struct vi_point now = current_sample(epoch);
-        if (line(prev.current) == RESTART_LINE - 2 && line(now.current) == RESTART_LINE) {
+        if (line(prev.current) == target - 2 && line(now.current) == target) {
             *start = (struct vi_transition){prev, now};
             return true;
         }
@@ -288,7 +288,7 @@ static bool wait_restart_line(struct vi_transition *start, uint32_t epoch)
 static void measure_restart(struct vi_restart_trial *t, uint32_t delay)
 {
     const uint32_t epoch = refresh_count();
-    if (!wait_restart_line(&t->start, epoch)) {
+    if (!wait_restart_line(&t->start, epoch, RESTART_LINE)) {
         t->failed = RESTART_NO_START;
         return;
     }
@@ -407,6 +407,190 @@ __attribute__((cold)) void accu_vi_restart_emit(struct text_chunk *chunk,
             emit(chunk, "ACCU64/1 VIRSTEDGE %u %u %u %u %u %u %03x %u %u %03x\n",
                  VI_RESTART_WITNESS, repeat, arm, e, edge->before.lo, edge->before.hi,
                  edge->before.current, edge->after.lo, edge->after.hi, edge->after.current);
+        }
+    }
+}
+
+enum { PUB_LINE = 2047, PUB_START = 56, PUB_REPEATS = 4, PUB_MODES = 2 };
+enum { PUB_START_EDGE, PUB_OFF_ZERO, PUB_ON_ZERO, PUB_FIRST, PUB_SECOND, PUB_WRAP, PUB_EDGES };
+enum { PUB_OFF, PUB_LAST_OFF, PUB_ON, PUB_POINTS };
+enum { PUB_OFF_LATCH = 64 };
+static const uint32_t pub_delays[] = {0, 64, 112, 144, 256, 1024, 1824, 2304, LONG_OFF_COUNT};
+enum { PUB_ARMS = sizeof pub_delays / sizeof pub_delays[0] };
+
+struct vi_pub_trial {
+    uint32_t failed, off_write, on_write;
+    struct vi_point point[PUB_POINTS];
+    struct vi_transition edge[PUB_EDGES];
+};
+
+struct vi_pub_trace {
+    uint32_t saved[VI_REGS], armed[PUB_MODES][VI_REGS], restored[VI_REGS];
+    uint32_t trials, failed;
+    struct vi_pub_trial trial[PUB_MODES][PUB_REPEATS][PUB_ARMS];
+};
+
+static struct vi_pub_trace *vi_pub_trace
+    __attribute__((section(".gnu.linkonce.b.accu64_vi_pub_trace")));
+
+static void measure_publication(struct vi_pub_trial *t, uint32_t delay)
+{
+    const uint32_t epoch = refresh_count();
+    if (!wait_restart_line(&t->edge[PUB_START_EDGE], epoch, PUB_START)) {
+        t->failed = RESTART_NO_START;
+        return;
+    }
+
+    struct vi_transition off_zero = {0};
+    const uint32_t off_write = refresh_count() - epoch;
+    vi_write(CONTROL, 0);
+    const struct vi_point off = current_sample(epoch);
+    struct vi_point last = off;
+    while (refresh_count() - epoch < off_write + delay) {
+        const struct vi_point now = current_sample(epoch);
+        if (!off_zero.after.hi && line(last.current) && !line(now.current))
+            off_zero = (struct vi_transition){last, now};
+        last = now;
+    }
+    const uint32_t on_write = refresh_count() - epoch;
+    vi_write(CONTROL, 2);
+    const struct vi_point on = current_sample(epoch);
+
+    struct vi_transition on_zero = {0}, changes[RESTART_EDGES] = {0}, wrap = {0};
+    if (line(last.current) == PUB_START && !line(on.current))
+        on_zero = (struct vi_transition){last, on};
+    struct vi_point prev = on;
+    unsigned edges = 0;
+    do {
+        const struct vi_point now = current_sample(epoch);
+        const uint32_t old_line = line(prev.current), new_line = line(now.current);
+        if (old_line != new_line && edges < RESTART_EDGES) {
+            changes[edges++] = (struct vi_transition){prev, now};
+            if (old_line == PUB_START && !new_line && !on_zero.after.hi)
+                on_zero = (struct vi_transition){prev, now};
+        }
+        if (old_line > FIELD / 2 && new_line <= 2) {
+            wrap = (struct vi_transition){prev, now};
+            break;
+        }
+        prev = now;
+    } while (prev.hi - on_write < TICKS_FROM_MS(42));
+
+    t->off_write = off_write;
+    t->on_write = on_write;
+    t->point[PUB_OFF] = off;
+    t->point[PUB_LAST_OFF] = last;
+    t->point[PUB_ON] = on;
+    /* An immediate zero can only be bounded by the last pre-write read. */
+    t->edge[PUB_OFF_ZERO] = line(off.current) ? off_zero :
+        (struct vi_transition){t->edge[PUB_START_EDGE].after, off};
+    t->edge[PUB_ON_ZERO] = on_zero;
+    t->edge[PUB_FIRST] = changes[0];
+    t->edge[PUB_SECOND] = changes[1];
+    t->edge[PUB_WRAP] = wrap;
+    const uint32_t off_line = line(off.current), on_line = line(on.current);
+    if ((off_line && off_line != PUB_START) || (on_line && on_line != PUB_START))
+        t->failed |= RESTART_WRONG_LATCH;
+    const uint32_t first = line(changes[0].after.current);
+    if (edges != RESTART_EDGES || (first != 2 && !(on_line == PUB_START && !first)) ||
+        line(changes[1].after.current) != first + 2)
+        t->failed |= RESTART_NO_EDGES;
+    if (!wrap.after.hi || line(wrap.before.current) != FIELD - 1 || line(wrap.after.current))
+        t->failed |= RESTART_NO_WRAP;
+}
+
+void accu_vi_publication_witness(struct accu_result *result)
+{
+    if (!vi_pub_trace)
+        vi_pub_trace = malloc(sizeof *vi_pub_trace);
+    if (!scanout)
+        scanout = memalign(64, PIXELS_WIDE * PIXELS_TALL * sizeof *scanout);
+    if (!vi_pub_trace || !scanout) {
+        accu_skip(result, 2);
+        return;
+    }
+    struct vi_pub_trace *const t = vi_pub_trace;
+    memset(t, 0, sizeof *t);
+    snapshot(t->saved);
+    if (t->saved[CONTROL] & 3u) {
+        accu_exact(result, NOT_PARKED, 0);
+        return;
+    }
+    for (unsigned p = 0; p < PIXELS_WIDE * PIXELS_TALL; ++p)
+        scanout[p] = 0x0021;
+    data_cache_hit_writeback(scanout, PIXELS_WIDE * PIXELS_TALL * sizeof *scanout);
+    saved_mode = t->saved;
+    accu_on_cleanup(restore);
+
+    uint32_t mode[VI_REGS] = {
+        2, (uintptr_t)scanout & 0x007fffffu, PIXELS_WIDE, 1023, 0, 0x03e52239,
+        FIELD, PUB_LINE, (PUB_LINE << 16) | PUB_LINE, 0, 0, 0x000e0204, 0x100, 0x400,
+    };
+    for (unsigned win = 0; win < PUB_MODES; ++win) {
+        accu_vi_stop_scanout();
+        mode[H_START] = win ? H_WINDOW : 0;
+        mode[V_START] = win ? V_WINDOW : 0;
+        for (unsigned r = 1; r < VI_REGS; ++r)
+            if (r != CURRENT)
+                vi_write(r, mode[r]);
+        vi_write(CONTROL, mode[CONTROL]);
+        snapshot(t->armed[win]);
+        if (!same_mode(mode, t->armed[win]))
+            t->failed |= BAD_CONFIG;
+        bool saw_old_off = false;
+        for (unsigned repeat = 0; repeat < PUB_REPEATS; ++repeat) {
+            for (unsigned arm = 0; arm < PUB_ARMS; ++arm) {
+                struct vi_pub_trial *const trial = &t->trial[win][repeat][arm];
+                measure_publication(trial, pub_delays[arm]);
+                ++t->trials;
+                t->failed |= trial->failed;
+                saw_old_off |= line(trial->point[PUB_OFF].current) == PUB_START;
+                if (trial->failed & (RESTART_NO_START | RESTART_NO_WRAP))
+                    goto done;
+            }
+        }
+        if (!saw_old_off)
+            t->failed |= PUB_OFF_LATCH;
+    }
+done:
+    restore();
+    snapshot(t->restored);
+    if (!same_mode(t->saved, t->restored))
+        t->failed |= BAD_RESTORE;
+    data_cache_hit_writeback(t, sizeof *t);
+    data_cache_hit_writeback(&vi_pub_trace, sizeof vi_pub_trace);
+    accu_exact(result, t->failed, 0);
+}
+
+__attribute__((cold)) void accu_vi_publication_emit(struct text_chunk *chunk,
+                         void (*emit)(struct text_chunk *, const char *, ...))
+{
+    const struct vi_pub_trace *const t = vi_pub_trace;
+    if (!t || !t->trials)
+        return;
+    const unsigned id = VI_PUBLICATION_WITNESS;
+    emit_regs(chunk, emit, id, 0, t->saved);
+    for (unsigned win = 0; win < PUB_MODES; ++win)
+        if (t->armed[win][CONTROL])
+            emit_regs(chunk, emit, id, 1 + win, t->armed[win]);
+    emit_regs(chunk, emit, id, 3, t->restored);
+    for (unsigned i = 0; i < t->trials; ++i) {
+        const unsigned win = i / (PUB_REPEATS * PUB_ARMS);
+        const unsigned repeat = i / PUB_ARMS % PUB_REPEATS, arm = i % PUB_ARMS;
+        const struct vi_pub_trial *const s = &t->trial[win][repeat][arm];
+        emit(chunk, "ACCU64/1 VIPUB %u %u %u %u %u %02x %u %u\n",
+             id, win, repeat, arm, pub_delays[arm], s->failed, s->off_write, s->on_write);
+        for (unsigned k = 0; k < PUB_POINTS; ++k) {
+            const struct vi_point *p = &s->point[k];
+            emit(chunk, "ACCU64/1 VIPUBPOINT %u %u %u %u %u %u %u %03x\n",
+                 id, win, repeat, arm, k, p->lo, p->hi, p->current);
+        }
+        for (unsigned k = 0; k < PUB_EDGES; ++k) {
+            const struct vi_transition *e = &s->edge[k];
+            if (e->after.hi)
+                emit(chunk, "ACCU64/1 VIPUBEDGE %u %u %u %u %u %u %u %03x %u %u %03x\n",
+                     id, win, repeat, arm, k, e->before.lo, e->before.hi, e->before.current,
+                     e->after.lo, e->after.hi, e->after.current);
         }
     }
 }

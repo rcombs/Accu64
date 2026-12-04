@@ -162,6 +162,7 @@ const struct accu_test accu_refresh_bank_tests[] = {
     {RI_ROW_WITNESS, "ri.refresh-bank-ref-row", row_witness, NULL},
     {VI_SETUP_WITNESS, "vi.setup-and-beam", accu_vi_setup_witness, NULL},
     {VI_RESTART_WITNESS, "vi.short-restart", accu_vi_restart_witness, NULL},
+    {VI_PUBLICATION_WITNESS, "vi.current-publication", accu_vi_publication_witness, NULL},
     {0},
 };
 
@@ -174,6 +175,10 @@ void accu_refresh_bank_emit(unsigned id, struct text_chunk *chunk,
     }
     if (id == VI_RESTART_WITNESS) {
         accu_vi_restart_emit(chunk, emit);
+        return;
+    }
+    if (id == VI_PUBLICATION_WITNESS) {
+        accu_vi_publication_emit(chunk, emit);
         return;
     }
     if (id == RI_ROW_WITNESS) {
