@@ -1,5 +1,77 @@
 # Console qualification
 
+## Mixed incoming IMEM and DMEM FIFO
+
+ID 1108 was built from `910f040` using the pinned SDK. ROM
+SHA-256 `f9edea4be4920b8fa37745a39c5df07a58ba73b383afb3500ee78fd10cb920ab`.
+Two NTSC N64 cold boots with Expansion Pak, EverDrive-64 X7 and
+four neutral controllers passed the 612-row batch and targeted
+`RUN 1108`. Each run exercised three repeats of the four arms.
+The opposite-direction #393 control passed in both batches and
+targeted reruns. ID 139 retained the usual X7 boot difference.
+Each batch recorded 228 matches, 143 timings in range, 231 observations,
+one expected breakpoint and 8 manual skips.
+All 6 corrected optical packets matched their USB
+reports. [Standalone schedule](rsp.md#mixed-incoming-imem-and-dmem-fifo)
+
+IMEM `13F0` with `RD_LEN FFFFFFFE` owned the engine first, as
+witnessed by the primary's address range, local bank and LEN
+aliases. In the early mixed arm, RSP BUSY/FULL changed from
+`10` to `11` while both LEN aliases still described the IMEM
+read. HALT and raw MI.SP arrived while the IMEM read was active
+and FULL remained set. The successor later became active with
+FULL clear and the new local bank. In the after-drain arm the
+old terminal LEN was `FF800FF8`. BUSY/FULL changed from `00`
+to `10` as the DMEM read became active before BREAK. CPU
+polling can report the late successor, HALT and raw MI.SP
+in one bracket. Both placements retained the raw interrupt
+through drain and cleared it on ACK.
+
+The mixed successor copied all 776 bytes starting at DMEM
+`0070` from the aligned private source. Both guard qwords
+survived. The terminal local cursor was `0378`, and both
+LEN aliases read `43000FF8`. The same-bank successor applied
+the same geometry at IMEM `1FF8` and ended at `1300`.
+Both arms verified the complete expected IMEM image and the
+short payload tags `B1500000` and `B2600060`.
+
+| Targeted run from SP release | First HALT, Count | First raw MI.SP, Count | Successor active, Count | Drain, Count |
+| --- | ---: | ---: | ---: | ---: |
+| DMEM early | 0–1,010 | 0–1,010 | 122,956–123,510 | 124,089–124,550 |
+| DMEM after drain | 122,818–123,424 | 122,813–123,272 | 122,813–123,272 | 123,980–124,280 |
+| IMEM early | 0–452 | 0–452 | 122,970–123,307 | 124,133–124,430 |
+| IMEM after drain | 122,837–123,084 | 122,837–123,084 | 122,837–123,084 | 123,998–124,283 |
+
+The targeted early-minus-after-drain completion brackets were
+-179 to +548 Count for DMEM and
+-109 to +425 for IMEM. The startup
+DMEM-after-drain arm spanned 123,996–149,187 Count
+across both boots. Startup, targeted runs and native timing share
+the same DMA geometry, with launch and observer state retained
+in the raw brackets. Count is informational.
+
+Pinned Mupen v24 reported `0x1E1E1E1E` in #1108. It copied
+the correct payload and guards, with both transfers drained at
+the first BREAK observation. The early DMEM drain observation
+differed by -124,569 to -123,295 Count from the N64 startup band.
+Pinned ares v17 matched #1108. Its early DMEM drain differed
+by +1,394 to +2,152 Count. The sealed frontend reached its
+packet deadline, so this capture extends only the host reader's
+frame limit and retains the selected machine objects.
+
+The separate synthetic research cartridge
+`c929a1a2c3455780370d769125d3390fb0579652fea6621ae3204ccc6ee8b809`
+also observed the mixed FIFO transition on two physical boots.
+Its short and long sources overlapped, and it used an uncached
+CPU observer. Here the sources are disjoint and the observer
+executes from cached memory. The parked game capture leaves
+the accepted successor unidentified.
+
+- Boot 1 USB wire SHA-256 `c4ce4a773497745a92426127ae2c5f0af596475762a10d3fd521dadab38b2987`. Text SHA-256 `4ed660fe9b2a08a8b0f1f5d3875fe9cb6b725772cdcae1e5cae0710448aae97e`.
+- Boot 2 USB wire SHA-256 `d62afccf187c78c4ea0eb96a58e1519cc992c9db094fde9f007c47fa0896972d`. Text SHA-256 `ea87def62847b7a507126438dbc898e68302ea49702c43b82d9b48a42609cd6e`.
+- Selected Mupen RAM packet SHA-256 `7fa7334cb2cecc4db26e697e4ff912781b38c9cbcc71f8ab70796b2fd26c46ab`.
+- Selected ares RAM packet SHA-256 `9ef43c5b7d884d2713aff1326c3c90bad2017881411739fd18207d71ccad7ff7`.
+
 ## Queued wrapping IMEM DMA across HALT
 
 IDs 1106–1107 were built from `392e599` with the pinned SDK. ROM
