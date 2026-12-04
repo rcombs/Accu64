@@ -248,7 +248,7 @@ register and Count brackets separately.
 
 | ID | Launch halfline | Accepted visible minus blank median |
 | --- | ---: | ---: |
-| 378 | 192 | −12,800 to −10,800 Count |
+| 378 | 192 | −12,800 to −10,345 Count |
 | 379 | 416 | −9,350 to −7,350 Count |
 
 The settled N64 calibration sets these ranges for the synthetic
@@ -260,6 +260,12 @@ a positive contrast on N64, and the live game observer found
 prior graphics still busy at the next audio launch. The live
 ordering depends on the launch and bus history as well as the
 renderer. [Console qualification](qualification.md#vi-scanout-and-paced-rdp-fullsync)
+
+Additional cold console runs measured row 378 as high as −41,382 in its
+four-times-Count result. The upper reference includes that measurement.
+Those builds moved the scanout and fill buffers across different physical
+RDRAM bank locations; the result does not isolate refresh from bank
+placement or other arbitration phase. See the [refresh audit](refresh.md).
 
 ## Second retrace deadline with a graphics handoff
 

@@ -42,6 +42,73 @@ If an adjacent CP0 arm is fast while its spaced arm and the integer controls agr
 
 The bands come from 32 samples per arm of `count-read-cost-n64-01`. The endpoints of the adjacent CP0 bands are 32 Count above the matching spaced bands over 64 dependent uses. The fixture constrains these warm instruction sequences. Its guest SHA-256 is `7009b4a5d0ff30b42b433b07bc753cbc4698fe8e466027f5e8fc073ec9112c45`, and its raw packet SHA-256 is `c641a9e7b18e46ba90299deab8f9f659845e66dac4316df1181d42205ee29a3a`. Include the ROM hash, execution engine and mode, and the full set of related rows when reporting a discrepancy. [Coverage and provenance](coverage.md)
 
+## Refresh-free memory baselines
+
+IDs 32–35, 700–763, 781–795 and 900–947 suppress automatic RDRAM refresh
+while a baseline probe runs. Refresh and peripheral-contention groups keep
+it enabled. Blanking scanout alone does not remove refresh: RI uses VI HSYNC
+as its trigger, even with `VI_CONTROL = 0`.
+[RI refresh timing](https://n64brew.dev/wiki/RDRAM_Interface#0x0470_0010_-_RI_REFRESH)
+
+The [shared guard](../src/refresh.c) requires blanked scanout and idle bus
+masters, then temporarily sets `VI_H_TOTAL = 1023` and both LEAP values to
+1023. It witnesses 512 RI bank-bit transitions before sampling. Untimed
+setup keeps refresh enabled at this faster cadence. Before each pause it
+witnesses a bank transition, waits 2 µs for the in-flight operation to settle,
+and clears only the enable bit. The qualified console uses clean/dirty
+refresh delays of 52/54 MClock cycles, less than 1 µs at nominal clocks.
+A completed pause must fit in 3 ms; after 2 ms since the last full sweep,
+the next pause first performs another sweep. The index probe's assembly
+includes untimed data checks, so its entire wrapper needs about 2.2 ms.
+Other C data verification runs with refresh re-enabled.
+
+Cleanup completes another fast sweep before restoring the inherited
+horizontal timing and the test's ordinary device state. A handled exception
+re-enables refresh in the exception handler, before unwinding to cleanup.
+Polling is bounded, and an expired budget or failed restoration is a setup
+failure. The host model checks row retention across repeated pauses and the
+return to slower timing, Count wrap, timeout and exception paths.
+
+The initial broad diagnostics raced RI state: even writing back an
+already-enabled `RI_REFRESH` could sample and rewrite its asynchronous bank
+bit around a refresh event. An accelerated-refresh control with those writes
+stalled after seven cases; omitting them completed all 64 cache cases.
+Edge-aligned pauses also completed all 64. Unsynchronized pauses then
+produced a data mismatch in ID 701 and stopped the run. The guard therefore
+avoids redundant writes and clears enable only after the witnessed event
+has settled. The internal RI failure is inferred from these controls, not
+from an electrical trace.
+
+Calibration interleaved normal refresh, accelerated refresh, and aligned
+refresh-free samples in one ROM, in both visit orders. Three delay seeds
+exercised Count and CPU/RCP phases; the Count-to-Count instruction words
+were unchanged. The NTSC console completed 1,092 visits. The first 24 quiet
+index visits exceeded the original 2 ms wrapper budget and were excluded;
+a 48-visit follow-up qualified that group with the corrected budget.
+Both diagnostic boots passed deliberate exception/restoration checks.
+[Measurements and ROM hashes](../tests/fixtures/refresh-free-timing.json)
+
+That first calibration narrowed 63 of 83 timing bands and preserved the
+other 20. Shared cache-family bands cover the phase-swept individual samples;
+refill bands cover the twelve-sample medians; index bands cover every sample.
+A one-Count guard is added unless the existing narrower band already covers
+the measured envelope. Contrast bands use independent endpoint differences.
+
+| ID | Unit | Previous band | Initial refresh-free band |
+| --- | --- | --- | --- |
+| 33 | Count | 2630–2688 | 2633–2636 |
+| 703 | half Count (`x2`) | 9062–9142 | 9000–9022 |
+| 730 | half Count (`x2`) | 5394–5512 | 5390–5402 |
+| 783 | half Count (`x2`) | 6212–6284 | 6158–6166 |
+
+These measurements used the NTSC N64 with Expansion Pak and X7. The prior
+PAL captures used automatic refresh and remain historical evidence; their
+cache values do not apply to the changed measurement contract. PAL still
+needs a capture of this implementation. The CPU/RCP clock relationship is
+shared across PAL and NTSC; refresh-free references are not split by TV flag.
+The subsequent preparation and timestamp integration below supersedes the
+cache/refill bands in that historical table.
+
 ## COP1 data-cache timing
 
 The timed loops run `LW/LWC1`, `LD/LDC1`, `SW/SWC1`, and `SD/SDC1` over
@@ -53,10 +120,22 @@ tag 8 KiB away. The dirty case also modifies that tag. The guest masks CPU
 interrupts and pauses VI scanout for sampling.
 [Setup and controls](../src/cop1.c) · [Timed loops](../src/cop1_programs.S)
 
-Each arm reports the median of four Count intervals. Contrast rows
-remeasure both arms and alternate their order. The `x2` suffix means the
-measurement, bounds and signed deviations are reported in half-Count
-units. Every sample checks the final load or store operand and checks the
+Preparation uses the [quiet VI/HSYNC window](access-state.md#quiet-cacherefill-windows)
+and finishes with uncached reads of the first target word and a
+private word 4096 bytes away, followed by three NOPs. Each arm reports the
+median of four intervals reconstructed in CPU cycles. Six Count readings
+with known odd instruction spacings expose the half-tick phase and validate
+the timestamp sequence; an invalid receipt fails with `50484153` (`PHAS`).
+The timestamp prefix and suffix are explicitly warmed in I-cache. The
+original instructions between the scored Count reads remain unchanged.
+[Timestamp reconstruction and controls](timing-state.md#recovering-the-sub-count-phase)
+
+Contrast rows remeasure both arms and alternate their order. CPU-cycle units
+equal the legacy half-Count (`x2`) units. A possible half-cycle median or
+contrast is rounded toward zero, after subtracting medians for contrasts.
+All eight hot opcode rows now require exactly **517 CPU cycles**; their four
+COP1-minus-integer contrasts require zero. Every sample checks the final
+load or store operand and checks the
 target words in backing RAM after cleanup. The dirty-victim check reads the
 donor words through the uncached alias before that cleanup.
 
@@ -66,17 +145,19 @@ donor words through the uncached alias before that cleanup.
 | 732–747 | COP1 minus integer for each matched opcode pair, in the same state order |
 | 748–763 | Invalid minus hot and dirty minus clean, for each opcode |
 
-The absolute bounds use the lowest and highest individual samples across
-both standalone boots for each cache state and load or store family.
-Pooling the matching opcodes includes the refresh variation encountered
-by their controls. The contrast bounds use the difference of the two
-arms' endpoint ranges, so both phases can vary independently.
-The integrated ROM with the long SP DMA tests moved the scratch window.
-Its USB `RUN 730` reruns and two cold boots put the absolute
-clean-conflict SDC1 median at 2,750–2,755.5 Count. ID 730 extends its
-upper bound to 2,756 Count. The paired contrasts stayed in range.
+The current bounds use the quiet-window, phase-aware calibration and
+[full-suite holdouts](../tests/fixtures/quiet-timing.json). The
+[earlier PAL measurements](../tests/fixtures/pal-timing.json) and standalone
+refresh-enabled experiments explain the change of contract: individual
+NTSC dirty-load intervals spanned 4531–4572 Count, and PAL also exceeded the
+old dirty medians. In the matched diagnostic, dirty LW's individual spread
+fell from 39 Count with normal refresh to 6 without it; dirty SWC1 fell from
+40 to 5. Hot arms stayed at 258–259 Count in all three modes. Refresh thus
+accounts for a large component of the former variability. Later HSYNC
+controls reduced the remaining spread further, as described in the
+[access-state study](access-state.md).
 
-The standalone physical boots measured 258–259 Count in every hot arm,
+The earlier refresh-enabled standalone boots measured 258–259 Count in every hot arm,
 with COP1-minus-integer medians within ±0.5 Count. The non-hot paired
 medians fell within ±17 Count. On the standalone guest, the selected Mupen
 v21 timing omits the COP1 refill and dirty-victim costs, the selected ares
@@ -140,7 +221,9 @@ checksum uses each loaded word after the first-use slot.
 
 The probe uses private RAM with the standalone fixture's offsets within
 the D-cache and RDRAM pages. Assembly prepares the invalid or hot data
-lines and reads a common uncached prime word immediately before timing.
+lines, then reads the first target word and a common uncached prime word,
+followed by three NOPs before the timing branch. These two reads reduce
+ordered/dependent refill variability without changing the scored loop.
 The guest warms the exact patched instruction window on every visit.
 Each result uses twelve intervals for each arm, alternating forward and
 reverse visitation order. The checks cover the order-dependent checksum,
@@ -156,12 +239,22 @@ or RDP was already active. [Sampling and controls](../src/refill.c)
 | 794 | Dependent minus independent follower on hot lines |
 | 795 | Dependent cold excess minus independent cold excess |
 
-The rows report half-Count units to preserve signed differences between
-medians. The isolated cold excess field (789) is also the corresponding
-number of CPU clocks. Dividing row 790 by 128 gives CPU clocks per line.
-Each contrast remeasures its arms within one twelve-repeat cohort. The
-separately measured absolute rows can vary with refresh phase.
+The rows report CPU cycles, numerically equal to the legacy half-Count
+(`x2`) units. Six Count reads recover and validate the CPU half-tick phase;
+contrast arithmetic retains twice-medians until the final division, which
+rounds toward zero. Each contrast remeasures its arms within one twelve-repeat
+cohort. The original instructions between scored Count reads are unchanged.
+
+Automatic refresh is disabled for each bounded probe and enabled for C
+verification. Cache and refill probes now also blank vertical fetch state,
+align after a fresh long-HSYNC line edge, and stop VI before priming/scoring.
+Ordered, interleaved and dependent cold bands are 6160–6163, 6917–6920 and
+6163–6166 CPU cycles respectively. These include a one-cycle margin around
+measurements from ordinary and upper-RAM buffer placement.
+[Quiet-window controls and remaining variance](access-state.md) ·
 [Physical calibration and holdout](qualification.md)
+
+These historical standalone measurements had refresh enabled:
 
 | Standalone fixture metric | N64 | Selected Mupen v21 |
 | --- | ---: | ---: |
@@ -205,7 +298,7 @@ held DPC_STATUS at `0xa8` with stationary addresses while both
 CLOCK and PIPEBUSY advanced.
 [Standalone holdout timings](qualification.md#standalone-activity-holdout)
 
-Each row checks four elapsed samples against its reference. USB
+Each row checks four elapsed samples against its refresh-free reference. USB
 retains all four counts, data mismatch totals, both peripheral
 snapshots, and a signed twice-median offset so half ticks survive.
 The failure word uses bits 0–3 for the four data checks, bit 4 for
@@ -219,3 +312,8 @@ The first N64 packet SHA-256 was
 and the activity holdout packet SHA-256 was
 `6289add3490432b1433a0dc05f5db181bca5200d7ec5a11feecdf4c0e8149238`.
 [Console qualification](qualification.md)
+
+[Further timing-state experiments](timing-state.md) compare row preparation,
+clock alignment, RI clock stopping and self-checked sub-Count timestamps.
+The subsequent [access-state controls](access-state.md) integrate checked refill
+timestamps and quieter VI/HSYNC preparation into the production calibration.

@@ -82,6 +82,12 @@ selected row, Z opens its details, B resumes auto-paging, and Start runs the
 suite again. Startup results are frozen snapshots and remain tied to the actual
 boot on reruns.
 
+The normal ROM supports the base 4 MiB of RAM. With an Expansion Pak installed,
+test 1130 (`ram.expansion-regions`) also checks private memory in each of the
+four additional MiB regions. Its observation is `00` when absent and `F0`
+when all four regions pass. The build reserves at least 512 KiB beyond the
+static image for the stack, framebuffers and runtime allocations.
+
 Press **C-right** to toggle photo mode on either the summary or results screen.
 It keeps the header and replaces the text and binary strip with a large Data
 Matrix code for the current page. Toggling pauses automatic paging so the code

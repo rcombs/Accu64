@@ -1,5 +1,25 @@
 # Memory access timing
 
+## Installed RAM
+
+The ordinary build fits within base 4 MiB RAM. A linker assertion leaves at
+least 512 KiB beyond the static image for the SDK stack, framebuffers and heap.
+`ACCU64_REQUIRED_RAM=8` permits larger diagnostic builds; it is not the default
+and does not change the SDK's runtime RAM detection.
+
+ID 160 records the SDK's detected RAM size. ID 1130
+(`ram.expansion-regions`) returns observation zero on a 4 MiB system. On an
+8 MiB system it allocates private storage covering each additional MiB region,
+writes address-dependent patterns throughout the owned upper-memory ranges,
+and verifies them before repeating with complemented patterns. All ranges
+are filled before any are verified, so aliasing between allocations is
+detectable. Observation `F0` means all four regions passed; allocation,
+coverage or data failures report a mismatch. The allocations are released
+on completion or fault. This does not overwrite code, stack or SDK buffers,
+and does not claim to test every installed RAM byte.
+
+## Access probes
+
 The landing integration moved these tests from provisional IDs 700–798 to
 900–998 because main had assigned the earlier range to COP1/refill tests.
 Historical reference transcripts retain their original IDs; add 200 to map
@@ -9,7 +29,9 @@ unchanged.
 IDs 900–998 measure CPU memory access costs with explicit cache preparation,
 paired controls and start-phase sweeps. All timing rows are **observations**:
 setup, data and overlap witnesses can fail, but there are no assumed timing
-bands. Compare captures from the same ROM with
+bands. Baseline groups 900–947 disable automatic refresh during each probe;
+refresh and peripheral-contention groups leave it enabled.
+[Refresh guard and calibration](cpu.md#refresh-free-memory-baselines) Compare captures from the same ROM with
 `python3 tools/check_text.py candidate.txt --timing-reference silicon.txt`.
 Repeat the reference option to form an envelope from several console runs.
 [Assembly](../src/memory_programs.S) · [Setup and sampling](../src/memory.c)
@@ -33,7 +55,7 @@ that row, so rows in a partially rerun report can describe different samples.
 | 912 | Dirty eviction | Target lines absent, clean same-index victims resident | Same victims dirty before the target loads |
 | 918 | Uncached latency | Warm cached dependent loads | Same physical ring through KSEG1 |
 | 924 | Sequential reads | 64 cached word loads | Same 64 words through KSEG1, without address dependencies |
-| 930 | Stores and drain | 64 warm cached word stores, then SYNC | Same stores through KSEG1, then SYNC |
+| 930 | Store issue timing | 64 warm cached word stores, then SYNC | Same stores through KSEG1, then SYNC |
 | 936 | Instruction fills | Warm 1 KiB instruction body | Same body with its 32 I-cache lines invalidated |
 | 942 | Address locality | Uncached dependent ring, 16-byte stride | Uncached dependent ring, 4096-byte stride |
 | 948 | SP read contention | Uncached dependent ring, SP idle | Same ring during SP DMA from separate RDRAM |
@@ -52,8 +74,10 @@ They are Count observations from the refresh cohort, rather than load windows.
 The earlier [single-master reference extracts](memory-reference.txt) and
 [provenance](memory-reference.json) retain the original standalone-memory
 ROM's identity. The contention references also predate landing integration.
-For the integrated suite, use `--timing-reference docs/landing-reference.txt`;
-its [qualification record](qualification.md) identifies the matching ROM.
+The integrated `docs/landing-reference.txt` also predates refresh suppression
+in 900–947. Those baseline values describe a different measurement contract.
+Its [qualification record](qualification.md) identifies the historical ROM;
+collect a fresh reference from the current ROM for comparisons.
 Do not treat a different ROM's address-dependent observations as universal
 timing bands.
 
@@ -66,6 +90,12 @@ executes a 1 KiB body, including its return branch. These are comparisons of
 specific sequences, not bare bus transaction times. Cached stores leave dirty
 cache lines resident: their later writeback is outside the timing bracket.
 Dirty-eviction timing measures writeback pressure separately.
+
+`SYNC` is a NOP on the VR4300; it does not establish write-buffer or RDRAM
+completion. The historical `mem.store-drain` names identify CPU store
+instruction windows, with data checks afterward. They must not be read as
+proof that the last external write completed before the ending timestamp.
+[NEC instruction definition, p. 524](https://hack64.net/docs/VR43XX.pdf#page=524)
 
 ## Clock phase and cache controls
 
@@ -85,7 +115,10 @@ measured window spans the short DMA. The refresh-specific sweep is described
 below.
 
 The VI cohort uses 16 settings, each in both orders, to bound the runtime of
-waiting for scanlines. The first eight use consecutive delays; the remaining
+waiting for scanlines. Each horizontal-window change waits for vertical blank
+at halfline 522; changing `VI_H_VIDEO` during active scanout can wedge VI
+fetching and leave a striped display. The first arm starts with an empty
+window and allows a field to settle before sampling. The first eight use consecutive delays; the remaining
 eight use `((phase - 8) * 293 + 17) % 2048`. Each arm selects the same visible
 scanline, distributed from line-counter values 80 through 320, and waits
 through the preceding line after selecting its window. Fine and coarse delays
@@ -93,7 +126,8 @@ then vary position within or beyond that line. Geometry is fixed progressive
 NTSC in both arms. A bounded scanline wait must succeed.
 
 The ordinary probes **sample phase sensitivity**, including Count rounding and
-refresh/arbitration variation. They do not claim to lock the CPU to an RI
+CPU/RCP arbitration variation. Refresh is suppressed in 900–947; the
+contention groups retain its variation. They do not claim to lock the CPU to an RI
 refresh edge or match the exact instantaneous bus phase between separate arms.
 Small paired differences can be negative. Retain repeated-run envelopes and
 both extrema rather than treating a one-tick difference as a regression.
@@ -115,7 +149,8 @@ and stores have separate data witnesses.
 The runner drains and suspends SDK Joybus work for memory tests, including
 individual reruns. Each measured cohort masks CPU interrupts, blanks ordinary VI scanout,
 and requires an idle SP, AI, PI, SI and DPC command interface. Background
-refresh remains enabled. Device-state checks, data initialization and cache
+refresh is paused only for baseline groups 900–947, with accelerated recovery
+sweeps between short groups. Contention and refresh-specific groups retain it. Device-state checks, data initialization and cache
 maintenance occur outside the timing bracket. Cleanup restores CPU Status,
 VI registers and borrowed SP DMEM and DMA cursors. Polling is bounded.
 
@@ -224,6 +259,10 @@ control's phase through timing history. The control has no explicit bank
 wait; it is not an independently randomized phase reference. In the retained
 cohorts its fine-delay control was as narrow as the synchronized arm. The
 separate broad-delay uncached sweep retains a wider observed envelope.
+
+Explicit matched refresh contention probes are documented in
+[Refresh and timing](refresh.md#explicit-refresh-contention), including
+SP transfers and RDP fills with automatic refresh enabled and disabled.
 
 ## Repeated dependent D-cache conflicts
 

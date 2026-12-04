@@ -353,9 +353,14 @@ interior, successor and terminal checks. All arms keep the same
 blanked NTSC geometry and start at VI halfline 192. The launch
 timestamp must follow line detection by no more than 192 Count.
 
-Each instrumented read must decode to 24,000–26,624 payload bytes.
+Each instrumented read must decode to 23,552–27,136 payload bytes.
 The accepted signed contrast, Count-only wait minus early polling,
-is −256 to +1,536 bytes for this schedule. The trace preserves
+is −256 to +2,048 bytes for this schedule. Integration controls included valid progress of 23,864–26,960 bytes and
+paired differences through +1,864, with data, beam and DMA-state checks
+passing. The bounds include those heap/table placements with outward
+256-byte rounding and at least 128 bytes of headroom.
+[Matched receipts](../tests/fixtures/integration-timing.json)
+The trace preserves
 the raw RSP word, absolute payload positions, paired differences
 and CPU FULL observations. The CPU polls bound when FULL was seen.
 The RSP word describes the active cursor at the instruction
@@ -871,15 +876,37 @@ retains the individual trials and raw register values.
 
 | Test | Measure | VI halfline | Accepted median |
 | --- | --- | ---: | ---: |
-| 854 | Completed loads | 142 | 355–363 |
+| 854 | Completed loads | 142 | NTSC: 349–363; PAL: 345–353 |
 | 855 | Completed loads | 522 | 387–395 |
 | 856 | DMA bytes between cursor reads | 142 | 37,312–40,912 |
 | 857 | DMA bytes between cursor reads | 522 | 48,216–51,816 |
 
-The intervals use the Accu64 calibration boot medians with margins
-of four loads and 1,800 DMA bytes. The independent standalone holdout
+The intervals pad the measured load envelope by four loads and use
+1,800-byte DMA margins. NTSC visible-load medians span 353–359 across
+link layouts and launch phases; the reference includes that envelope. The independent standalone holdout
 used its own loop and sampling schedule.
 [N64 calibration and qualification](qualification.md#uncached-loads-at-fixed-vi-lines)
+
+The test installs the same NTSC VI register geometry on both console regions.
+This does not equalize the physical VI clocks: NTSC uses approximately
+48.6818 MHz and PAL 49.6565 MHz.
+[Clock derivation](https://github.com/meauxdal/N64-Refresh-Rate-Reference/blob/main/N64_Timing_Reference.md)
+The four supplied PAL captures measured 350, 348.5, 348 and 348 completed
+loads at ID 854; their blanking-load and both DMA rows remained in range.
+The PAL reference centers on 349 loads with the existing four-load margin.
+This is a separately measured bound, not a frequency-ratio scaling of the
+NTSC result. The other three reference ranges are unchanged.
+[Retained measurements](../tests/fixtures/pal-timing.json)
+
+Reference selection uses the imported TV flag (boot row 161). The launcher
+must supply the console's region; selecting NTSC on a PAL console does not
+change its physical oscillator. The timing and functional controls still
+run on PAL, including beam brackets, load checksum and DMA completion.
+
+Further NTSC link layouts and launch phases produced 353–354 visible
+loads at 854 with valid beam and data witnesses. The NTSC lower endpoint
+includes that envelope with the existing four-load padding; the PAL bounds
+retain their separately measured reference.
 
 ## Reciprocal CPU and wrapping DMEM DMA bandwidth
 
