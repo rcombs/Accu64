@@ -1,6 +1,8 @@
 #include "refresh.h"
 #include "refresh_hw.h"
 
+#include <malloc.h>
+
 enum {
     RI_REFRESH = 0xa4700010u, VI_CONTROL = 0xa4400000u,
     VI_H_TOTAL = 0xa440001cu, VI_LEAP = 0xa4400020u,
@@ -152,14 +154,22 @@ static void bank_witness(struct accu_result *r)
     accu_exact(r, failures, 0);
 }
 
+static void row_witness(struct accu_result *);
+static void row_emit(struct text_chunk *, void (*emit)(struct text_chunk *, const char *, ...));
+
 const struct accu_test accu_refresh_bank_tests[] = {
     {RI_BANK_WITNESS, "ri.refresh-bank-period", bank_witness, NULL},
+    {RI_ROW_WITNESS, "ri.refresh-bank-ref-row", row_witness, NULL},
     {0},
 };
 
 void accu_refresh_bank_emit(unsigned id, struct text_chunk *chunk,
                            void (*emit)(struct text_chunk *, const char *, ...))
 {
+    if (id == RI_ROW_WITNESS) {
+        row_emit(chunk, emit);
+        return;
+    }
     if (id != RI_BANK_WITNESS)
         return;
     for (unsigned i = 0; i < BANK_SETTINGS; ++i) {
@@ -181,5 +191,187 @@ void accu_refresh_bank_emit(unsigned id, struct text_chunk *chunk,
                      id, i, j, k, e->lo, e->hi, e->ri, lo, hi);
             }
         }
+    }
+}
+
+enum {
+    ROW_ARMS = 4, ROW_PHASES = 3, ROW_SAMPLES = 28, OPT = 1u << 18,
+    RI_ROW = 0xa3f00014u, ROW_VI_CURRENT = 0xa4400010u, ROW_MI_MODE = 0xa4300000u,
+    ROW_H_VIDEO = 0xa4400024u, ROW_V_VIDEO = 0xa4400028u, ROW_HOLD = 22000,
+    MI_RDRAM = 0x200, MI_CLR_RDRAM = 0x1000, MI_SET_RDRAM = 0x2000,
+};
+struct row_sample { uint32_t lo, row_lo, row_hi, hi, ri[2], beam[2], row; };
+struct row_arm {
+    uint32_t period, opt, before, after, paused, resumed, finished;
+    struct row_sample phase[ROW_PHASES][ROW_SAMPLES];
+};
+/* Preserve the last trace for USB without growing the linked 4 MiB image. */
+static struct row_arm *row_runs;
+static uint32_t row_saved_mi, row_saved_opt, row_saved_h, row_saved_v;
+
+static bool row_safe_edge(void)
+{
+    const uint32_t start = refresh_count();
+    const uint32_t initial = refresh_read(RI_REFRESH);
+    do {
+        if ((refresh_read(RI_REFRESH) ^ initial) & BANK) {
+            const uint32_t edge = refresh_count();
+            while (refresh_count() - edge < TICKS_FROM_US(2)) {}
+            return true;
+        }
+    } while (refresh_count() - start < TICKS_FROM_US(250));
+    return false;
+}
+
+static void row_restore(void)
+{
+    if (!bank_claimed)
+        return;
+    const uint32_t ri = refresh_read(RI_REFRESH);
+    refresh_write(ROW_MI_MODE, (row_saved_mi & 0x7f) |
+                           ((row_saved_mi & MI_RDRAM) ? MI_SET_RDRAM : MI_CLR_RDRAM));
+    if ((ri & OPT) != row_saved_opt)
+        refresh_write(RI_REFRESH, (ri & ~OPT) | row_saved_opt | ENABLE);
+    refresh_write(VI_CONTROL, 0);
+    refresh_write(ROW_H_VIDEO, row_saved_h);
+    refresh_write(ROW_V_VIDEO, row_saved_v);
+    restore_bank_witness();
+}
+
+static void sample_rows(struct row_arm *r, unsigned phase, uint32_t epoch)
+{
+    const uint32_t mode = row_saved_mi & 0x7f;
+    for (unsigned i = 0; i < ROW_SAMPLES; ++i) {
+        struct row_sample s;
+        s.lo = refresh_count() - epoch;
+        s.beam[0] = refresh_read(ROW_VI_CURRENT);
+        s.ri[0] = refresh_read(RI_REFRESH);
+        refresh_write(ROW_MI_MODE, mode | MI_SET_RDRAM);
+        s.row_lo = refresh_count() - epoch;
+        s.row = refresh_read(RI_ROW);
+        s.row_hi = refresh_count() - epoch;
+        refresh_write(ROW_MI_MODE, mode | MI_CLR_RDRAM);
+        s.ri[1] = refresh_read(RI_REFRESH);
+        s.beam[1] = refresh_read(ROW_VI_CURRENT);
+        s.hi = refresh_count() - epoch;
+        r->phase[phase][i] = s;
+        while (refresh_count() - epoch - s.lo < r->period) {}
+    }
+}
+
+static void row_witness(struct accu_result *r)
+{
+    if (!row_runs)
+        row_runs = memalign(16, ROW_ARMS * sizeof *row_runs);
+    if (!row_runs) {
+        accu_skip(r, 2);
+        return;
+    }
+    memset(row_runs, 0, ROW_ARMS * sizeof *row_runs);
+    uint32_t sr;
+    __asm__ volatile("mfc0 %0,$12" : "=r"(sr));
+    __asm__ volatile("mtc0 %0,$12; nop; nop; nop" :: "r"(sr & ~1u) : "memory");
+    const uint32_t ri = refresh_read(RI_REFRESH);
+    if (accu_refresh_devices_busy() || refresh_read(VI_CONTROL) || !(ri & ENABLE)) {
+        accu_skip(r, 1);
+        return;
+    }
+    row_saved_opt = ri & OPT;
+    row_saved_mi = refresh_read(ROW_MI_MODE);
+    row_saved_h = refresh_read(ROW_H_VIDEO);
+    row_saved_v = refresh_read(ROW_V_VIDEO);
+    bank_saved_total = refresh_read(VI_H_TOTAL);
+    bank_saved_leap = refresh_read(VI_LEAP);
+    bank_claimed = true;
+    accu_on_cleanup(row_restore);
+    refresh_write(VI_H_TOTAL, FAST_TOTAL);
+    refresh_write(VI_LEAP, (FAST_TOTAL << 16) | FAST_TOTAL);
+    /* Run the beam counters with empty horizontal and vertical windows.
+     * VI_CONTROL=0 also blanks scanout but leaves CURRENT at zero. */
+    refresh_write(ROW_H_VIDEO, 0);
+    refresh_write(ROW_V_VIDEO, 0);
+    refresh_write(VI_CONTROL, 2);
+
+    uint32_t failed = 0;
+    const unsigned order[ROW_ARMS] = {0, 3, 1, 2};
+    for (unsigned i = 0; i < ROW_ARMS; ++i) {
+        const unsigned arm = order[i];
+        struct row_arm *const run = &row_runs[arm];
+        run->period = arm & 1 ? 769 : 193;
+        run->opt = arm & 2 ? OPT : 0;
+        run->before = refresh_read(RI_REFRESH);
+        if (!row_safe_edge()) {
+            failed |= 1u << arm;
+            continue;
+        }
+        uint32_t current = refresh_read(RI_REFRESH);
+        if ((current & OPT) != run->opt)
+            refresh_write(RI_REFRESH, (current & ~OPT) | run->opt);
+        uint32_t epoch = refresh_count();
+        sample_rows(run, 0, epoch);
+        if (!row_safe_edge()) {
+            failed |= 1u << arm;
+            continue;
+        }
+        current = refresh_read(RI_REFRESH);
+        bank_paused = true;
+        run->paused = refresh_count() - epoch;
+        refresh_write(RI_REFRESH, current & ~ENABLE);
+        sample_rows(run, 1, epoch);
+        while (refresh_count() - epoch - run->paused < ROW_HOLD) {}
+        run->resumed = refresh_count() - epoch;
+        refresh_write(RI_REFRESH, current);
+        bank_paused = false;
+        sample_rows(run, 2, epoch);
+        run->after = refresh_read(RI_REFRESH);
+        run->finished = 1;
+
+        bool beam_moved = false;
+        const struct row_sample *const held = &run->phase[1][0];
+        for (unsigned phase = 0; phase < ROW_PHASES; ++phase) {
+            const uint32_t expected = run->opt | (phase == 1 ? 0 : ENABLE);
+            for (unsigned j = 0; j < ROW_SAMPLES; ++j) {
+                const struct row_sample *s = &run->phase[phase][j];
+                beam_moved |= s->beam[1] != run->phase[0][0].beam[0];
+                if (phase == 1 && (s->row != held->row ||
+                    ((s->ri[0] ^ held->ri[0]) | (s->ri[1] ^ held->ri[0])) & BANK))
+                    failed |= 0x200u << arm;
+                if ((s->ri[0] & (OPT | ENABLE)) != expected || (s->ri[1] & (OPT | ENABLE)) != expected)
+                    failed |= 0x10u << arm;
+            }
+        }
+        if (!beam_moved)
+            failed |= 0x2000u << arm;
+    }
+    row_safe_edge();
+    row_restore();
+    if (refresh_read(VI_H_TOTAL) != bank_saved_total || refresh_read(VI_LEAP) != bank_saved_leap ||
+        refresh_read(VI_CONTROL) || refresh_read(ROW_H_VIDEO) != row_saved_h ||
+        refresh_read(ROW_V_VIDEO) != row_saved_v ||
+        (refresh_read(RI_REFRESH) & (OPT | ENABLE)) != (row_saved_opt | ENABLE) ||
+        (refresh_read(ROW_MI_MODE) & (MI_RDRAM | 0x7f)) != (row_saved_mi & (MI_RDRAM | 0x7f)))
+        failed |= 0x100;
+    data_cache_hit_writeback(row_runs, ROW_ARMS * sizeof *row_runs);
+    accu_exact(r, failed, 0);
+}
+
+static void row_emit(struct text_chunk *chunk, void (*emit)(struct text_chunk *, const char *, ...))
+{
+    if (!row_runs)
+        return;
+    for (unsigned arm = 0; arm < ROW_ARMS; ++arm) {
+        const struct row_arm *r = &row_runs[arm];
+        if (!r->period)
+            continue;
+        emit(chunk, "ACCU64/1 RIROW %u %u %u %u %08x %08x %u %u %u\n",
+             RI_ROW_WITNESS, arm, r->period, !!r->opt, r->before, r->after, r->paused, r->resumed, r->finished);
+        for (unsigned phase = 0; phase < ROW_PHASES; ++phase)
+            for (unsigned i = 0; i < ROW_SAMPLES; ++i) {
+                const struct row_sample *s = &r->phase[phase][i];
+                if (s->hi)
+                    emit(chunk, "ACCU64/1 RIROWS %u %u %u %u %u %u %u %u %08x %08x %03x %03x %08x\n",
+                         RI_ROW_WITNESS, arm, phase, i, s->lo, s->row_lo, s->row_hi, s->hi,
+                         s->ri[0], s->ri[1], s->beam[0], s->beam[1], s->row);
+            }
     }
 }
