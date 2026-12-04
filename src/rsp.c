@@ -3069,6 +3069,93 @@ static bool imem_queue_output_matches(uint32_t successor, uint32_t *first, uint3
     return data[-1] == 0x5a5a5a5a && data[IQ_BYTES / 4] == 0x5a5a5a5a;
 }
 
+enum { IMEM_HALT_WAIT = 19, IMEM_HALT_STOP = 23, IMEM_HALT_WORDS = 28 };
+
+__attribute__((cold)) bool accu_imem_halt_prepare(struct imem_halt_geometry *g)
+{
+    const unsigned regs[] = {7, 8, 9, 10, 11};
+    if (!acquire_max_imem_source() ||
+        !save_wrapping_imem(regs, sizeof regs / sizeof *regs, IMEM_HALT_WORDS, 0x100, 6))
+        return false;
+    static const uint32_t clear[] = {SP_WSTATUS_CLEAR_SIG0, SP_WSTATUS_CLEAR_SIG1, SP_WSTATUS_CLEAR_SIG2};
+    for (unsigned i = 0; i < sizeof clear / sizeof *clear; ++i)
+        restore.restore_signals |= clear[i] << !!(restore.state.status & (SP_STATUS_SIG0 << i));
+    const uint32_t source = (uintptr_t)max_imem_source & 0x007fffffu;
+    *g = (struct imem_halt_geometry){
+        source, source + MAX_IMEM_SPAN, source + IQ_OFFSET, source + IQ_OFFSET + IQ_BYTES,
+        PROGRAM_OFFSET + 4 * IMEM_HALT_WAIT, PROGRAM_OFFSET + 4 * IMEM_HALT_STOP,
+    };
+    return true;
+}
+
+__attribute__((cold)) uint32_t accu_imem_halt_stage(const struct imem_halt_geometry *g, unsigned arm)
+{
+    const uint32_t stop[] = {0, ACTIVE_MTC0(7, STATUS), 13, ACTIVE_MTC0(7, STATUS)};
+    const uint32_t code[IMEM_HALT_WORDS] = {
+        0x8c080100, 0x8c090104, 0x8c07010c, /* Source, successor and stop command. */
+        ACTIVE_ORI(10, 0, 0x1000), ACTIVE_MTC0(10, MEM_ADDR), ACTIVE_MTC0(8, DRAM_ADDR),
+        0x240afffe, ACTIVE_MTC0(10, READ_LEN), /* 256 × 4 KiB, skip 4088 bytes. */
+        ACTIVE_ORI(10, 0, 256), 0x254affff, 0x1540fffe, ACTIVE_ORI(11, 0, 0),
+        ACTIVE_ORI(10, 0, IQ_LOCAL), ACTIVE_MTC0(10, MEM_ADDR), ACTIVE_MTC0(9, DRAM_ADDR),
+        ACTIVE_ORI(10, 0, IQ_BYTES - 1), ACTIVE_MTC0(10, WRITE_LEN),
+        ACTIVE_MFC0(10, DMA_FULL), ACTIVE_SW(10, 0, 0x108),
+        ACTIVE_MFC0(10, STATUS), 0x314a0080, 0x1140fffd, 0, /* Wait for CPU SIG0. */
+        stop[arm], ACTIVE_ORI(11, 0, IMEM_HALT_OLD), ACTIVE_SW(11, 0, 0x110), 13, 0,
+    };
+    _Static_assert((int)IMEM_HALT_WORDS <= PROGRAM_WORDS, "Saved IMEM window");
+    stage_wrapping_imem(code, IMEM_HALT_WORDS, 0, IMEM_HALT_WORDS, 0);
+    /* The early rows preserve the resident follower through the halt
+     * bracket. The later rows install the distinct instruction. */
+    for (unsigned row = MAX_IMEM_ROWS / 2; row < MAX_IMEM_ROWS; ++row) {
+        uint32_t *word = max_imem_source + row * PROGRESS_STRIDE / 4 + g->stop_pc / 4 + 1;
+        *word = ACTIVE_ORI(11, 0, IMEM_HALT_NEW);
+        data_cache_hit_writeback(word, sizeof *word);
+    }
+    imem_queue_output_init();
+    write_program(code, IMEM_HALT_WORDS);
+    sp_dmem[0x100 / 4] = g->source;
+    sp_dmem[0x104 / 4] = g->successor;
+    sp_dmem[0x108 / 4] = UINT32_MAX;
+    sp_dmem[0x10c / 4] = SP_STOP | (arm == IMEM_HALT_NORMAL ? SP_SET_IRQ | SP_WSTATUS_SET_SIG2 : 0);
+    sp_dmem[0x110 / 4] = 0;
+    sp_dmem[0x114 / 4] = UINT32_MAX;
+    *sp_pc = PROGRAM_OFFSET;
+    sync_access();
+    return sp_imem[g->stop_pc / 4 + 1];
+}
+
+__attribute__((cold)) bool accu_imem_halt_payload(const struct imem_halt_geometry *g, uint32_t *words)
+{
+    words[0] = sp_dmem[0x108 / 4];
+    words[1] = sp_imem[g->stop_pc / 4 + 1];
+    words[2] = sp_dmem[0x110 / 4];
+    bool copied = imem_queue_output_matches(g->successor, &words[3], &words[4]);
+    const uint32_t *tail = max_imem_source + (MAX_IMEM_ROWS - 1) * PROGRESS_STRIDE / 4;
+    for (unsigned i = 0; i < PROGRESS_WIDTH / 4; ++i)
+        copied &= sp_imem[i] == tail[i];
+    return copied && words[0] == 1 && words[1] == ACTIVE_ORI(11, 0, IMEM_HALT_NEW);
+}
+
+void accu_imem_halt_replay(const struct imem_halt_geometry *g)
+{
+    enum { ENTRY = 0x4c0 };
+    /* Capture the halted GPR before re-running the copied instruction.
+     * If a CPU halt left a loop branch pending, route its target here too. */
+    sp_imem[ENTRY / 4] = ACTIVE_SW(11, 0, 0x114);
+    sp_imem[ENTRY / 4 + 1] = imem_dpc_jump(g->stop_pc + 4);
+    sp_imem[ENTRY / 4 + 2] = 0;
+    sp_imem[g->wait_pc / 4] = imem_dpc_jump(ENTRY);
+    sp_imem[g->wait_pc / 4 + 1] = 0;
+    *sp_pc = ENTRY;
+    sync_access();
+}
+
+uint32_t accu_imem_halt_witness(uint32_t *adjacent)
+{
+    *adjacent = sp_dmem[0x114 / 4];
+    return sp_dmem[0x110 / 4];
+}
+
 static void imem_queue_quiet(void)
 {
     save_data(sp_dmem + 0xfc0 / 4, 1);

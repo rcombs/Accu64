@@ -409,6 +409,7 @@ __attribute__((cold)) void accu_rdp_wrap_emit(unsigned id, struct text_chunk *ch
         accu_rdp_texture_load_emit(id, chunk, emit);
         accu_rsp_graphics_break_emit(id, chunk, emit);
         accu_copy_0d_emit(id, chunk, emit);
+        accu_imem_halt_emit(id, chunk, emit);
         return;
     }
     for (unsigned arm = 0; arm < 2; ++arm) {
@@ -504,6 +505,8 @@ const struct accu_test accu_rdp_tests[] = {
     {RDP_COPY_0D_FIRST + 1, "rdp.copy16-0d-straight-z", accu_copy_0d_straight_z},
     {RDP_COPY_0D_FIRST + 2, "rdp.copy16-0d-steep", accu_copy_0d_steep},
     {RDP_COPY_0D_LAST, "rdp.copy16-0d-steep-z", accu_copy_0d_steep_z},
+    {RSP_IMEM_HALT_ID, "rsp.imem-halt-queued-drain", accu_imem_halt_drained},
+    {RSP_IMEM_HALT_BLOCKED_ID, "rsp.imem-halt-blocked-dpc", accu_imem_halt_blocked},
 #define PAIR_CASE(id, initial, command) {id, "DPC CPU " #initial "/" #command, cpu_##id},
 #include "rdp_pairs.inc"
 #undef PAIR_CASE

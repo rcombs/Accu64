@@ -32,7 +32,7 @@ static struct run copy_0d_runs[ARMS] LATE_BSS(copy_0d_runs);
 bool accu_rdp_manual_case(unsigned id)
 {
     return (id >= RDP_COPY_STALL_ID && id <= RDP_COPY_RECT_LAST) ||
-           (id >= RDP_COPY_0D_FIRST && id <= RDP_COPY_0D_LAST);
+           (id >= RDP_COPY_0D_FIRST && id <= RDP_COPY_0D_LAST) || id == RSP_IMEM_HALT_BLOCKED_ID;
 }
 
 static uint32_t bus(const void *p)
@@ -204,6 +204,17 @@ static bool run_arm(struct run *r, unsigned arm)
     if (!acknowledged)
         r->failed |= INTERRUPT;
     return r->dp_hi && s->current == r->end && s->status == 0x80 && acknowledged;
+}
+
+/* The caller owns DPC. Keep the qualified blocked range for the RSP/SI
+ * observer after independently acknowledging the prefix FullSync. */
+bool accu_copy_0d_block(uint32_t *prior_mi, uint32_t *prior_end)
+{
+    struct run r = {0};
+    run_arm(&r, STEEP);
+    *prior_mi = r.sample[PREFIX].mi;
+    *prior_end = r.prefix_end;
+    return r.failed == 0;
 }
 
 static void copy_0d_case(struct accu_result *result, unsigned arm)
