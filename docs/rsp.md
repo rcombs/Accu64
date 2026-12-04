@@ -315,6 +315,36 @@ word and the guards, including the skipped RDRAM gaps. Each arm runs
 four times. Completion and signed Count contrasts are reported
 separately from the functional checks.
 [Raw result format](results.md#text)
+
+### Single-row DMA page splits
+
+ID 1028 launches an RSP program that offers the same single-row read
+once or 32 times. A matched control replaces the only RD_LEN write
+with NOP. The destination is fixed and the RSP waits for BUSY to
+clear after each offer before taking the common BREAK path.
+
+Two private 2 KiB page pairs have independently tagged sources.
+Per pair, the test samples 16 and 64 bytes within a page and four
+320-byte starts. The two crossing starts split after 256 and 160
+bytes. Each has a within-page control with the same low seven
+address bits. All addresses are eight-byte aligned. The second pass
+reverses the trial order. The CPU verifies the completed iteration
+count, both LENs, terminal cursors, every DMEM word outside the two
+RSP result slots, and the entire source page pair.
+
+Each arm uses line 192 with the horizontal scanout window empty,
+AI_LEN zero and DPC drained. The CPU uses the cached Count and Cause
+observer from #1027 with only SP unmasked at MI. Timing starts at
+the Count read before HALT release. Raw MI.SP and SP_STATUS are
+checked at BREAK, then one ACK must clear MI.SP and Cause.IP2.
+
+The test scores absolute timing, the within-page alignment comparison,
+and both page-split contrasts at 32 repeats. It retains the signed
+one-read differences, where the 256-byte split can overlap the
+observer bracket. The timing bounds describe this schedule and tested
+addresses. The fixture keeps other bus traffic idle.
+[Console qualification](qualification.md#single-row-rsp-dma-page-splits)
+[Raw result format](results.md#text)
 [Qualification](qualification.md#ordinary-rsp-dma-prefix)
 
 ### Scheduler timing with scratch data at DMEM FC0

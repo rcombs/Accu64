@@ -745,6 +745,34 @@ lower and upper Count differences from its no-DMA control.
 Result bits 0–5 cover setup, BREAK and ACK, drain, DMA cursors and
 LENs, payload and guards, and wait or FIFO witnesses.
 
+ID 1028 emits `SPROW`, `SPROWIRQ`, `SPROWDATA`, `SPROWDELTA`
+and `SPROWSPLIT`. Each starts with decimal ID, traversal pass,
+page pair, iteration count and arm. Arms 0–6 are the matched no-DMA
+control, 16 bytes, 64 bytes, two within-page 320-byte controls,
+then the 256+64 and 160+160 splits. The alignment-matched controls
+for arms 5 and 6 are arms 3 and 4 respectively.
+
+- `SPROW` continues with decimal descriptor bytes, hexadecimal
+  source, decimal VI_CURRENT, release upper Count, last clear and
+  first set Cause.IP2 Count, and hexadecimal failure bitmap.
+- `SPROWIRQ` continues with hexadecimal MI mask, Cause before release
+  and at first IP2, raw MI before and after ACK, Cause after ACK,
+  terminal SP_STATUS and SP_PC.
+- `SPROWDATA` continues with hexadecimal terminal MEM_ADDR, DRAM_ADDR
+  and both LENs, decimal completed iterations and asserted BUSY
+  samples, hexadecimal DMEM and source hashes and DPC_STATUS, decimal
+  AI_LEN and hexadecimal VI horizontal window.
+- `SPROWDELTA` and `SPROWSPLIT` continue with signed lower and upper
+  Count differences from the same-run no-DMA or alignment-matched
+  within-page control respectively. Subtraction uses both bracket
+  endpoints.
+
+Result bits 0–7 cover setup, BREAK and ACK, drain, cursors and LENs,
+payload and guards, absolute timing, paired page-split timing and
+the within-page alignment comparison. The separately reported idle
+control leaves the raw source and local cursor readable after its
+NOP in the length-write slot.
+
 ID 393 emits `IMEMQUEUE` with decimal ID, repeat and arm (0 masks
 BREAK IRQ, 1 enables it). The hexadecimal bitmap, incoming RDRAM
 base, successor destination, launch DPC CURRENT and STATUS, and RSP
