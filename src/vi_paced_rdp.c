@@ -1,6 +1,7 @@
 #include "rdp_test.h"
 #include "dmem_bandwidth.h"
 #include "rdp_vi_retrace.h"
+#include "ai_setup.h"
 #include "device_overlap.h"
 
 #include <inttypes.h>
@@ -1027,19 +1028,17 @@ static void retrace_case(struct accu_result *result)
     memset(receive_queues, 0, sizeof receive_queues);
     memset(accu_retrace_title_queues, 0, sizeof accu_retrace_title_queues);
     memset(frames, 0, sizeof frames);
-    if ((*sp_status & 0xfu) != 1 || paced_ai[2] || (paced_ai[3] & 0xc0000000u)) {
-        accu_skip(result, 1);
+    __asm__ volatile("mfc0 %0,$12" : "=r"(paced_saved_sr));
+    __asm__ volatile("mtc0 %0,$12; nop; nop; nop" :: "r"(paced_saved_sr & ~1u) : "memory");
+    if (!accu_ai_retrace_ready(result, *sp_status))
         return;
-    }
     if (!accu_rdp_claim(result))
         return;
     for (unsigned i = 0; i < 14; ++i)
         paced_saved_vi[i] = paced_vi[i];
-    __asm__ volatile("mfc0 %0,$12" : "=r"(paced_saved_sr));
     saved_vi_mask = *mask;
     paced_inflight = false;
     accu_on_cleanup(restore_retrace);
-    __asm__ volatile("mtc0 %0,$12; nop; nop; nop" :: "r"(paced_saved_sr & ~1u) : "memory");
     *mask = 0x40;
     paced_vi[0] = 0;
     for (unsigned i = 2; i < 14; ++i)
@@ -1117,6 +1116,7 @@ done:
 
 __attribute__((cold)) static void emit_retrace(struct text_chunk *chunk, rdp_vi_text_line emit)
 {
+    accu_ai_setup_emit(chunk, emit);
     for (unsigned n = 0; n < frame_count; ++n) {
         for (unsigned mode = 0; mode < RETRACE_MODES; ++mode) {
             for (unsigned late = 0; late < 2; ++late) {

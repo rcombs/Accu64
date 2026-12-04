@@ -17,6 +17,12 @@ N64_TOOLFLAGS += --size 2M
 
 ACCU64_SKIP_TESTS ?=
 ACCU64_FAST ?= 0
+ACCU64_AI_SETUP_DIAGNOSTIC ?= 0
+ifneq ($(ACCU64_AI_SETUP_DIAGNOSTIC),0)
+ifneq ($(ACCU64_AI_SETUP_DIAGNOSTIC),1)
+$(error ACCU64_AI_SETUP_DIAGNOSTIC must be 0 or 1)
+endif
+endif
 ifneq ($(ACCU64_FAST),0)
 ifneq ($(ACCU64_FAST),1)
 $(error ACCU64_FAST must be 0 or 1)
@@ -29,7 +35,7 @@ objects := $(patsubst src/%,build/%,$(wildcard src/*.c src/*.S))
 objects := $(patsubst %.c,%.o,$(objects))
 objects := $(patsubst %.S,%.o,$(objects))
 # Keep standalone RDP probe code after the timing-sensitive tests.
-late_rdp_objects := build/rdp_copy_rect.o build/rdp_wrap_queue.o build/rdp_texture_load.o build/rsp_dp_break.o build/rdp_copy_0d.o build/rsp_imem_halt.o build/rsp_imem_mixed.o
+late_rdp_objects := build/rdp_copy_rect.o build/rdp_wrap_queue.o build/rdp_texture_load.o build/rsp_dp_break.o build/rdp_copy_0d.o build/rsp_imem_halt.o build/rsp_imem_mixed.o build/ai_setup.o
 # Fit title trace storage ahead of the aligned scratch without moving the
 # calibrated RDRAM fixtures or heap.
 objects := $(filter-out $(late_rdp_objects) build/vi_title_retrace.o,$(objects)) $(late_rdp_objects) build/vi_title_retrace.o
@@ -56,11 +62,13 @@ build/accu64.elf: $(objects)
 build/main.o: build/batch_config.inc
 build/main.o: build/mode_config.inc
 build/main.o: build/build_id.inc
+build/ai.o build/ai_setup.o: build/mode_config.inc
+build/ai.o build/ai_setup.o: CFLAGS += -Ibuild
 # Keep the UI and result formatter compact so timing fixtures retain
 # their qualified RDRAM layout as the report grows.
 build/main.o: CFLAGS += -Ibuild -Os
 build/report.o: CFLAGS += -Os
-build/datamatrix.o build/fault.o build/rdp.o build/rdp_copy_stall.o build/rdp_copy_rect.o build/rdp_wrap_queue.o build/rdp_texture_load.o build/rsp_dp_break.o build/rdp_copy_0d.o build/rsp_imem_halt.o build/rsp_imem_mixed.o build/cpu.o: CFLAGS += -Os
+build/datamatrix.o build/fault.o build/rdp.o build/rdp_copy_stall.o build/rdp_copy_rect.o build/rdp_wrap_queue.o build/rdp_texture_load.o build/rsp_dp_break.o build/rdp_copy_0d.o build/rsp_imem_halt.o build/rsp_imem_mixed.o build/ai_setup.o build/cpu.o: CFLAGS += -Os
 # Retain the paced FullSync buffers at their qualified RDRAM layout.
 build/boot.o build/cop1.o build/vr4300_reuse.o: CFLAGS += -Os
 build/rsp.o build/wrapping_dma_bandwidth.o: CFLAGS += -Os
@@ -85,7 +93,8 @@ build/batch_config.inc: force-batch-config
 
 build/mode_config.inc: force-batch-config
 	@mkdir -p $(@D)
-	@printf '%s\n' '#define ACCU64_START_FAST $(ACCU64_FAST)' > $@.tmp
+	@printf '%s\n' '#define ACCU64_START_FAST $(ACCU64_FAST)' \
+	    '#define ACCU64_AI_SETUP_DIAGNOSTIC $(ACCU64_AI_SETUP_DIAGNOSTIC)' > $@.tmp
 	@cmp -s $@.tmp $@ || mv $@.tmp $@
 	@rm -f $@.tmp
 

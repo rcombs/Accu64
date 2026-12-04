@@ -1,4 +1,6 @@
 #include "device_overlap.h"
+#include "ai_setup.h"
+#include "mode_config.inc"
 
 #include <libdragon.h>
 
@@ -60,6 +62,23 @@ static void restore_ai(void)
     *mi_mask = saved_mask & MI_AI ? 0x20 : 0x10;
 }
 
+static bool drain_empty(void)
+{
+    ai[AI_RATE] = 1520;
+    ai[AI_CONTROL] = 1;
+    return drain_ai(TICKS_FROM_MS(10));
+}
+
+bool accu_ai_finish_empty(void)
+{
+    const bool pending = (*mi_pending & MI_AI) != 0;
+    const bool drained = drain_empty();
+    ai[AI_CONTROL] = 0;
+    if (!pending)
+        ai[AI_STATUS] = 0;
+    return drained;
+}
+
 static bool claim_ai(struct accu_result *result)
 {
     uint32_t status = ai[AI_STATUS];
@@ -76,13 +95,9 @@ static bool claim_ai(struct accu_result *result)
      * descriptor pending while DMA is disabled. Its raw state was captured
      * before C startup. Drain it before testing nonzero descriptors. Control
      * and DAC registers are write-only, so leave a known disabled channel. */
-    if (status & AI_BUSY) {
-        ai[AI_RATE] = 1520;
-        ai[AI_CONTROL] = 1;
-        if (!drain_ai(TICKS_FROM_MS(10))) {
-            accu_skip(result, 2);
-            return false;
-        }
+    if ((status & AI_BUSY) && !drain_empty()) {
+        accu_skip(result, 2);
+        return false;
     }
     ai[AI_STATUS] = 0;
     return true;
@@ -100,6 +115,24 @@ static void prepare_silence(unsigned extent)
         quiet[word] = 0;
     data_cache_hit_writeback(quiet, extent);
 }
+
+#if ACCU64_AI_SETUP_DIAGNOSTIC
+void accu_ai_stage_setup_descriptor(unsigned length)
+{
+    ai[AI_CONTROL] = 0;
+    ai[AI_STATUS] = 0;
+    prepare_silence(0x2200);
+    queue(0, length);
+    __asm__ volatile("sync" ::: "memory");
+}
+
+void accu_ai_cleanup_setup_descriptor(void)
+{
+    (void)drain_empty();
+    ai[AI_CONTROL] = 0;
+    ai[AI_STATUS] = 0;
+}
+#endif
 
 enum { OVERLAP_AI_BYTES = 512, OVERLAP_AI_NEXT = 8192 };
 
@@ -398,5 +431,9 @@ const struct accu_test accu_ai_tests[] = {
     DAC_CASES(DAC)
 #undef DAC
     {417, "ai.dac.adjacent-divider", dac_pair},
+#if ACCU64_AI_SETUP_DIAGNOSTIC
+    {AI_SETUP_ID, "ai.disabled-descriptor-setup", accu_ai_setup_case},
+#endif
+
     {0},
 };
