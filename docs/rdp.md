@@ -255,10 +255,15 @@ for ID 379. The VI control and 16-bit depth stay fixed, with
 H_START either zero or set to the visible window. VI scans a
 private buffer separate from the RDP render target. AI stays
 disabled, the SP stays halted, and MI.DP delivery is masked so
-the CPU can poll and acknowledge it directly. Each arm settles its
-H_START setting for a full field, and each mode draws a warmup
-list before four measured pairs alternate which arm runs first. The final framebuffer corners and drained
-DPC cursors verify that the list finished.
+the CPU can poll and acknowledge it directly. The fixture starts with a
+full field with vertical fetch disabled, then enables its scanout window
+in vertical blank. Teardown waits for vertical blank before stopping a
+visible field. Each arm switches H_START
+during vertical blank and lets the setting settle for a full field.
+Each mode draws a warmup list before four measured pairs alternate which
+arm runs first. The warmups verify completion and payload. The measured
+draws also enforce the END offer schedule. The final framebuffer corners
+and drained DPC cursors verify that each list finished.
 
 For each arm, the latency bracket subtracts the latest possible
 END write from the earliest possible DP assertion at its lower end
@@ -272,24 +277,23 @@ register and Count brackets separately.
 
 | ID | Launch halfline | Accepted visible minus blank median |
 | --- | ---: | ---: |
-| 378 | 192 | −12,800 to −10,345 Count |
-| 379 | 416 | −9,350 to −7,350 Count |
+| 378 | 192 | +43,000 to +45,000 Count |
+| 379 | 416 | +30,250 to +32,250 Count |
 
-The settled N64 calibration sets these ranges for the synthetic
-fill list at cold startup. After Accu64 initializes its display,
-reruns report the signed quarter-Count contrast as a two’s-complement
-observation. Some console reruns after display initialization gave
-near-zero contrasts despite matching VI register settings. The distinct parked graphics-list experiment measured
+The same N64 calibration applies to the synthetic fill list at startup
+and on reruns. Earlier builds changed H_START at arbitrary scanlines and
+produced negative or near-zero contrasts despite matching VI register
+settings. Switching during vertical blank produced consistently positive
+contrasts with the same fill and visible timings.
+The distinct parked graphics-list experiment measured
 a positive contrast on N64, and the live game observer found
 prior graphics still busy at the next audio launch. The live
 ordering depends on the launch and bus history as well as the
 renderer. [Console qualification](qualification.md#vi-scanout-and-paced-rdp-fullsync)
 
-Additional cold console runs measured row 378 as high as −41,382 in its
-four-times-Count result. The upper reference includes that measurement.
-Those builds moved the scanout and fill buffers across different physical
-RDRAM bank locations; the result does not isolate refresh from bank
-placement or other arbitration phase. See the [refresh audit](refresh.md).
+Earlier cold runs changed the scanout and fill buffer placement across
+physical RDRAM banks. Those observations retain their original setup and
+bounds. See the [refresh audit](refresh.md).
 
 ## Second retrace deadline with a graphics handoff
 
@@ -479,7 +483,9 @@ graphics yield, launch the first audio task at +8,500 Count, and
 resume graphics at +12,500. The resumed graphics loop uses 1,024
 iterations per segment in the short arm and 6,144 in the long arm.
 
-At +20,000 Count, the CPU checks whether graphics already completed.
+The CPU stops polling for early graphics completion 512 Count before the
+request target to give the last MMIO reads time to finish. At +20,000 Count,
+the CPU checks whether graphics already completed.
 It writes SET_SIG0 only while graphics is running and brackets that
 write independently of the audio release. Both arms dispatch the
 same second audio program at +36,000 Count. The long arm expects a

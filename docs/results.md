@@ -184,6 +184,7 @@ these UNFLoader text commands.
 | `LIST` | List test IDs and names. |
 | `REPORT` | Send the current report again. |
 | `ALL` / `FAST` | Rerun the batch in full or [fast mode](contention.md#full-and-fast-modes). |
+| `SHUFFLE <seed>` | Rerun the full batch in a reproducible shuffled order. Use a decimal seed from 0 to 4294967295. |
 | `SHOW <id>` | Open the detail view for a test. |
 | `RUN <id>` | Rerun a test and publish the updated report. |
 
@@ -193,6 +194,10 @@ by decimal ID, kind, result fields and the rest of the line as the name.
 The three result words are eight-digit hexadecimal for every kind except
 `TIMING`, which reports decimal observed/lower/upper, signed midpoint offset,
 and signed distance outside the range.
+
+Shuffled batches keep the BREAK and cleanup checks together at the start
+and publish rows in their usual report order. Start runs the full batch in
+the usual execution order after a shuffle.
 
 The two long SP DMA rows can include auxiliary lines. The declared batch
 count covers the result rows. An `SPDMA` line follows the result and

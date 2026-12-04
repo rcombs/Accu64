@@ -85,9 +85,11 @@ checks. An absent controller is an ordinary test condition.
 
 The INFO type must begin `05 00` for the N64 pad state test. Other
 types remain visible in INFO and cause the corresponding READ and timing
-cases to skip with `0x400` plus their port mask. The reset timing cases
-run after the neutral state and other timing checks. Keep the stick
-centered because `0xff` can reset its origin.
+cases to skip with `0x400` plus their port mask. Timing and overlap fixtures
+send an untimed INFO exchange before establishing which ports respond.
+Reset/identify waits 131,072 Count after preflight or the preceding sample
+before staging the next reset. The wait stays outside the measured window.
+Keep the stick centered because `0xff` can reset its origin.
 
 Rows 520–529 pack the detected presence mask in bits 27:24 and report
 CP0 Count in bits 23:0. All controller timing rows measure from immediately

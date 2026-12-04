@@ -35,8 +35,9 @@ A field transition clears inherited vertical-fetch state; this setup runs
 with refresh enabled. The temporary field has V_SYNC 511, V_START 03ff0000
 and VI_INTR 1023, all saved and restored afterward.
 
-For each probe, the guard disables refresh, sets H_SYNC 4095 with matching
-LEAP, and starts VI briefly. After cache preparation, assembly waits for a
+For each probe, the guard waits for the same 0→1 RI refresh bank transition
+before disabling refresh. It sets H_SYNC 4095 with matching LEAP and starts
+VI briefly. After cache preparation, assembly waits for a
 fresh VI_CURRENT line edge, stops VI, performs the two uncached priming reads,
 and measures the original instruction sequence. The wait is bounded and
 outside the scored window. VI_CURRENT did not advance with VI_CONTROL zero
@@ -55,7 +56,9 @@ Across their 6,144 cache-arm samples under the new preparation, 24 of 32
 absolute arms were individually exact: hot accesses were 517 CPU cycles,
 invalid/clean loads 4820, and invalid/clean stores 5394. Memory arms retain
 one CPU cycle of margin beyond the observed envelope; hot-cache arms remain
-exact. Dirty conflict arms still require several cycles of range. Their
+exact. Dirty conflict arms and their controls use eight samples, with four
+samples for other cache timings. Dirty conflict arms still require several
+cycles of range. Their
 first full-suite holdout also measured LD dirty at 9003 cycles, below the
 isolated matrix's 9005; its lower band and derived contrasts include that
 valid result with one cycle of margin. Their

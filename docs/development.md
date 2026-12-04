@@ -72,3 +72,15 @@ Save the complete USB transcript and run
 `python3 tools/check_text.py report.txt`. For a known EverDrive launch
 difference, use `--allow-everdrive-boot ID` with that specific boot row.
 See [console qualification](qualification.md) for recorded hardware runs.
+
+To check repeatability, capture the startup report, send `ALL` at least
+twice, then send `SHUFFLE 1`, `SHUFFLE 3735928559` and `SHUFFLE 1`, waiting
+for each batch to finish. Save those full batches in one transcript and run
+`python3 tools/check_text.py report.txt --compare-runs`. The comparison
+checks exact results, faults, skips, timing bounds and timing verdicts by
+ID. It also counts changed timing samples and observations across batches.
+Every batch drains SDK Joybus traffic before executing its first test.
+The runner suspends scanout and the SDK display interrupt for the duration
+of a run. VI fixtures program their own scanout and stop it during vertical
+blank. The runner restores the caller's display through a blank field
+before publishing.
