@@ -25,7 +25,7 @@
 #include "mode_config.inc"
 #include "build_id.inc"
 
-#define MAX_TESTS 605
+#define MAX_TESTS 609
 #define MAX_PAGES ((MAX_TESTS + ACCU_PAGE_SIZE - 1) / ACCU_PAGE_SIZE)
 #define GRID_X 10
 #define GRID_Y 178
@@ -132,7 +132,8 @@ static void run_range(unsigned first, unsigned last, bool batch)
     bool available = true;
     for (unsigned i = first; i < last; ++i) {
         unsigned id = rows[i].test->id;
-        const bool manual_rdp = id >= RDP_COPY_STALL_ID && id <= RDP_COPY_RECT_LAST;
+        const bool manual_rdp = (id >= RDP_COPY_STALL_ID && id <= RDP_COPY_RECT_LAST) ||
+                                (id >= RDP_COPY_0D_FIRST && id <= RDP_COPY_0D_LAST);
         if (batch && manual_rdp) {
             accu_skip(&rows[i].result, SKIP_COLD_RESTART);
             continue;

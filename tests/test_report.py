@@ -232,7 +232,10 @@ class ReportTest(unittest.TestCase):
             307: ("SKIPPED", (0x40000, 0, 0), "COPY32 aligned"),
             308: ("SKIPPED", (0x40000, 0, 0), "COPY32 offset"),
         }
+        cases = (306, 307, 308, 1102, 1103, 1104, 1105)
+        for test_id in cases[3:]:
+            rows[test_id] = ("SKIPPED", (0x40000, 0, 0), "COPY16 opcode 0D")
         self.assertEqual(check_text.issues(rows), [])
-        for test_id in (306, 307, 308):
+        for test_id in cases:
             rows[test_id] = ("SKIPPED", (1, 0, 0), "DPC unavailable")
-        self.assertEqual([r[0] for r in check_text.issues(rows)], [306, 307, 308])
+        self.assertEqual([r[0] for r in check_text.issues(rows)], list(cases))
