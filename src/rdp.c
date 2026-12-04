@@ -513,6 +513,7 @@ const struct accu_test accu_rdp_tests[] = {
     {RDP_TEXTURE_DXT_ID, "rdp.texture-load-nonzero-dxt", accu_rdp_texture_dxt},
     {RDP_TEXTURE_WIDTH_ID, "rdp.texture-load-image-width", accu_rdp_texture_width},
     {RDP_OPAQUE_TRIANGLE_ID, "rdp.opaque-triangle-timing", accu_rdp_opaque_triangle},
+    {RDP_OPAQUE_MODE_ID, "rdp.opaque-triangle-image-read", accu_rdp_opaque_mode},
     {RSP_GRAPHICS_BREAK_ID, "rsp.break-while-graphics-pending", accu_rsp_graphics_break},
     {RDP_COPY_0D_FIRST, "rdp.copy16-0d-controls", accu_copy_0d_controls},
     {RDP_COPY_0D_FIRST + 1, "rdp.copy16-0d-straight-z", accu_copy_0d_straight_z},
