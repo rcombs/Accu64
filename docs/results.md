@@ -669,6 +669,17 @@ gives the trial, terminal-CURRENT, raw MI.DP and ACK Count
 brackets, post-ACK MI and the signed raw DP-minus-final-SP
 interval. Brackets are decimal. Register and MI values are hex.
 
+ID 1151 emits `GFXWRAPTAIL` with decimal ID, trial and arm
+(0 linear, 1 wrapped), hexadecimal ownership bitmap, and four
+decimal Count brackets relative to launch. They are final MI.SP,
+the first accepted successor sample, terminal CURRENT and raw
+MI.DP. Six signed decimal fields give the lower and upper bounds
+for successor minus final SP, DP minus terminal CURRENT, and
+DP minus final SP. A signed pair of `-2147483648` marks a missing
+edge. The low two bytes of the result retain the original fixture's
+ownership checks. Bits 16 and 17 flag the two timing intervals in
+the linear arm. Bits 18 and 19 flag them in the wrapped arm.
+
 ID 382 emits `PREEMPT` with decimal ID, repeat, arm (0 short, 1
 long) and launch VI halfline, hexadecimal failure bitmap, decimal
 completed segments and hexadecimal SP_STATUS after SET_SIG0.

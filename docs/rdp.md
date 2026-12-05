@@ -889,6 +889,26 @@ and event sequence. Absolute Count brackets are measured as
 qualification evidence.
 [Raw report format](results.md#text)
 
+### Signed renderer tail
+
+ID 1151 reruns the same six linear and wrapped trials with its own
+result and trace. It checks the ownership, SP and DP ordering, ACKs
+and surfaces for each run, then scores two signed Count intervals.
+
+- Raw final MI.SP to the first accepted successor sample must be
+  +74,000 to +77,500 Count. The wrapped arm samples CURRENT in the
+  promoted lower range. The linear arm samples CURRENT in the
+  appended portion of its existing range. These are joint read
+  apertures for the first positive observation.
+- Terminal CURRENT to raw MI.DP must be +154,000 to +157,500 Count.
+
+Each interval subtracts the latest possible start from the earliest
+possible finish for its lower bound and uses the opposite endpoints
+for its upper bound. The raw DP-minus-final-SP interval is also
+reported. #1145 retains its separate ownership result and raw trace.
+[Raw report format](results.md#text) ·
+[Console qualification](qualification.md#graphics-renderer-tail-timing)
+
 ## Fixed-request graphics preemption
 
 ID 382 launches at VI halfline 192 with the same graphics and audio
