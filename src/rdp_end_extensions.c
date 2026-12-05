@@ -1051,8 +1051,280 @@ static void emit_opaque_opcode(struct text_chunk *chunk, rdp_text_line emit)
     }
 }
 
+enum {
+    CP0_IP2 = 0x400, MI_CLEAR_MASKS = 0x555, MI_SET_DP_MASK = 0x800,
+    DP_IP2_ARMS = 4, DP_IP2_TRIALS = 2 * DP_IP2_ARMS, DP_IP2_OBSERVE = 512,
+    DP_IP2_MASKED = 1, DP_IP2_DRAW = 2, DP_IP2_PUBLISH = 128,
+    DP_IP2_MASK = 256, DP_IP2_ACK = 512,
+};
+static volatile uint32_t *const dp_mi_mask = (void *)0xa430000c;
+static uint32_t dp_saved_mask;
+
+struct ip2_sample {
+    struct bracket ticks, cause_ticks;
+    uint32_t mi_before, cause, mi_after;
+};
+struct ip2_trial {
+    struct bulk_trial rdp;
+    struct bracket ip2, unmask, ack_write, raw_clear, ip2_clear;
+    struct ip2_sample before, first_dp, first_both, held, settled, after_ack;
+    uint32_t cpu_status, mask_before, mask_after;
+};
+static struct ip2_trial ip2_trials[DP_IP2_TRIALS];
+static unsigned ip2_trial_count;
+
+static void restore_ip2(void)
+{
+    restore_extensions();
+    uint32_t command = 0;
+    for (unsigned bit = 0; bit < 6; ++bit)
+        command |= (dp_saved_mask & (1u << bit) ? 2u : 1u) << (2 * bit);
+    *dp_mi_mask = command;
+    dma_barrier();
+}
+
+static struct ip2_sample sample_ip2(uint32_t start)
+{
+    struct ip2_sample s;
+    s.ticks.lo = TICKS_READ() - start;
+    s.mi_before = *mi_interrupt;
+    s.cause_ticks.lo = TICKS_READ() - start;
+    __asm__ volatile("mfc0 %0,$13" : "=r"(s.cause) :: "memory");
+    s.cause_ticks.hi = TICKS_READ() - start;
+    s.mi_after = *mi_interrupt;
+    s.ticks.hi = TICKS_READ() - start;
+    return s;
+}
+
+static bool dp_seen(const struct ip2_sample *s)
+{
+    return ((s->mi_before | s->mi_after) & MI_DP) != 0;
+}
+
+static bool dp_brackets_cause(const struct ip2_sample *s)
+{
+    return ((s->mi_before & s->mi_after) & MI_DP) != 0;
+}
+
+static void observe_ip2_rise(struct ip2_trial *r, const struct ip2_sample *s)
+{
+    if (!r->ip2.hi) {
+        if (s->cause & CP0_IP2)
+            r->ip2.hi = s->cause_ticks.hi;
+        else
+            r->ip2.lo = s->cause_ticks.lo;
+    }
+    if (!r->first_both.ticks.hi && dp_brackets_cause(s))
+        r->first_both = *s;
+}
+
+static bool measure_ip2(struct ip2_trial *r)
+{
+    struct bulk_trial *const b = &r->rdp;
+    const bool masked = b->arm & DP_IP2_MASKED;
+    const bool drawing = b->arm & DP_IP2_DRAW;
+    /* Use the qualified opaque #1141 draw and the same surface setup in both arms. */
+    *dp_mi_mask = MI_CLEAR_MASKS;
+    dma_barrier();
+    if (!prime_opaque(clear_depth)) {
+        b->failed = SETUP;
+        return false;
+    }
+    const unsigned arm = b->arm;
+    if (drawing) {
+        b->arm = OPAQUE_PASS_0F;
+        build_opaque_list(b);
+        b->arm = arm;
+    } else {
+        uint32_t *const base = area(COMMANDS);
+        uint32_t *p = base;
+        command(&p, 0xe9000000, 0);
+        b->from = bus(base);
+        b->end = bus(p);
+        data_cache_hit_writeback(base, (p - base) * sizeof *p);
+    }
+
+    if (!masked)
+        *dp_mi_mask = MI_SET_DP_MASK;
+    dma_barrier();
+    r->mask_before = *dp_mi_mask;
+    __asm__ volatile("mfc0 %0,$12" : "=r"(r->cpu_status));
+    const uint32_t start = TICKS_READ();
+    r->before = sample_ip2(start);
+    if (r->mask_before != (masked ? 0 : MI_DP) || (r->cpu_status & 1) ||
+        dp_seen(&r->before) || (r->before.cause & CP0_IP2)) {
+        b->failed = SETUP;
+        return false;
+    }
+    b->dp.lo = r->before.ticks.lo;
+    r->ip2.lo = r->before.cause_ticks.lo;
+    inflight = true;
+    dpc[DPC_START] = b->from;
+    dma_barrier();
+    b->offered.lo = TICKS_READ() - start;
+    dpc[DPC_END] = b->end;
+    dma_barrier();
+    b->offered.hi = TICKS_READ() - start;
+
+    struct ip2_sample s;
+    do {
+        if (!b->fetched.hi) {
+            const uint32_t before = TICKS_READ() - start;
+            if (dpc[DPC_CURRENT] == b->end)
+                b->fetched.hi = TICKS_READ() - start;
+            else
+                b->fetched.lo = before;
+        }
+        s = sample_ip2(start);
+        if (masked && (s.cause & CP0_IP2))
+            b->failed |= DP_IP2_MASK;
+        if (!masked) {
+            observe_ip2_rise(r, &s);
+            if ((s.cause & CP0_IP2) && !dp_seen(&s))
+                b->failed |= DP_IP2_PUBLISH;
+        }
+        if (dp_seen(&s)) {
+            r->first_dp = s;
+            b->dp.hi = s.ticks.hi;
+            break;
+        }
+        b->dp.lo = s.ticks.lo;
+    } while (s.ticks.hi < END_LIMIT);
+    if (!b->dp.hi) {
+        b->failed |= COMPLETION;
+        b->terminal = observe(start);
+        return false;
+    }
+    if (masked) {
+        wait_until(start, b->dp.hi + DP_IP2_OBSERVE);
+        r->held = sample_ip2(start);
+        if (!dp_brackets_cause(&r->held) || (r->held.cause & CP0_IP2))
+            b->failed |= DP_IP2_MASK;
+        r->ip2.lo = r->held.cause_ticks.lo;
+        r->unmask.lo = TICKS_READ() - start;
+        *dp_mi_mask = MI_SET_DP_MASK;
+        dma_barrier();
+        r->unmask.hi = TICKS_READ() - start;
+    }
+    const uint32_t rise_deadline = (masked ? r->unmask.hi : b->dp.hi) + DP_IP2_OBSERVE;
+    do {
+        s = sample_ip2(start);
+        observe_ip2_rise(r, &s);
+    } while (s.ticks.hi < rise_deadline);
+    r->settled = s;
+    if (!r->ip2.hi || !r->first_both.ticks.hi || !dp_brackets_cause(&s) || !(s.cause & CP0_IP2))
+        b->failed |= DP_IP2_PUBLISH;
+    r->mask_after = *dp_mi_mask;
+    if (r->mask_after != MI_DP)
+        b->failed |= DP_IP2_MASK;
+    b->terminal = observe(start);
+    if (!b->fetched.hi && b->terminal.current == b->end)
+        b->fetched.hi = b->terminal.ticks.hi;
+    if (b->terminal.current != b->end || b->terminal.end != b->end ||
+        (b->terminal.status & (DPC_BUSY | FREEZE)))
+        b->failed |= COMPLETION;
+
+    r->raw_clear.lo = s.ticks.lo;
+    r->ip2_clear.lo = s.cause_ticks.lo;
+    r->ack_write.lo = TICKS_READ() - start;
+    *mi_mode = CLEAR_DP;
+    dma_barrier();
+    r->ack_write.hi = TICKS_READ() - start;
+    do {
+        s = sample_ip2(start);
+        if (!r->raw_clear.hi) {
+            if (!dp_seen(&s))
+                r->raw_clear.hi = s.ticks.hi;
+            else
+                r->raw_clear.lo = s.ticks.lo;
+        }
+        if (!r->ip2_clear.hi) {
+            if (!(s.cause & CP0_IP2))
+                r->ip2_clear.hi = s.cause_ticks.hi;
+            else
+                r->ip2_clear.lo = s.cause_ticks.lo;
+        }
+    } while (s.ticks.hi < r->ack_write.hi + DP_IP2_OBSERVE);
+    r->after_ack = s;
+    if (dp_seen(&s) || (s.cause & CP0_IP2) || !r->raw_clear.hi || !r->ip2_clear.hi)
+        b->failed |= DP_IP2_ACK;
+    inflight = (b->failed & COMPLETION) || dp_seen(&s);
+    if (inflight)
+        return false;
+
+    read_bulk_surfaces(b, (Y_TOP * WIDTH + X + 8) / 2, (Y_BOTTOM * WIDTH + X + 8) / 2, clear_depth);
+    if (b->color_hash != (drawing ? 0x438d4965 : 0x9e4901c5) ||
+        b->depth_hash != (drawing ? 0x16f0eec5 : 0x80a09dc5))
+        b->failed |= DRAW;
+    return true;
+}
+
+__attribute__((cold)) void accu_rdp_dp_ip2(struct accu_result *result)
+{
+    ip2_trial_count = 0;
+    if (!idle(result))
+        return;
+    dp_saved_mask = *dp_mi_mask;
+    if (!prepare(result))
+        return;
+    accu_on_cleanup(restore_ip2);
+    uint32_t failed = 0;
+    for (unsigned i = 0; i < DP_IP2_TRIALS; ++i) {
+        struct ip2_trial *const r = &ip2_trials[ip2_trial_count++];
+        *r = (struct ip2_trial){0};
+        r->rdp.arm = i < DP_IP2_ARMS ? i : DP_IP2_TRIALS - 1 - i;
+        const bool complete = measure_ip2(r);
+        failed |= r->rdp.failed;
+        if (r->rdp.failed)
+            failed |= 1u << (12 + r->rdp.arm);
+        if (!complete)
+            break;
+    }
+    accu_exact(result, failed, 0);
+}
+
+static void emit_ip2_sample(struct text_chunk *chunk, rdp_text_line emit, unsigned i,
+                            const char *label, const struct ip2_sample *s)
+{
+    emit(chunk, "ACCU64/1 RDPIP2S %u %s %lu %lu %lu %lu %08lX %08lX %08lX\n",
+         i, label, s->ticks.lo, s->ticks.hi, s->cause_ticks.lo, s->cause_ticks.hi,
+         s->mi_before, s->cause, s->mi_after);
+}
+
+static void emit_dp_ip2(struct text_chunk *chunk, rdp_text_line emit)
+{
+    for (unsigned i = 0; i < ip2_trial_count; ++i) {
+        const struct ip2_trial *const r = &ip2_trials[i];
+        const struct bulk_trial *const b = &r->rdp;
+        emit(chunk, "ACCU64/1 RDPIP2 %u %lu %08lX %08lX %08lX %08lX %06lX %06lX %06lX %03lX %08lX %08lX %08lX %08lX\n",
+             i, b->arm, b->failed, r->cpu_status, r->mask_before, r->mask_after,
+             b->from, b->end, b->terminal.current, b->terminal.status,
+             b->color_hash, b->depth_hash, b->guard[0], b->guard[1]);
+        emit(chunk, "ACCU64/1 RDPIP2EDGE %u %lu %lu %lu %lu %lu %lu %lu %lu %lu %lu %lu %lu %lu %lu %lu %lu\n",
+             i, b->offered.lo, b->offered.hi, b->fetched.lo, b->fetched.hi, b->dp.lo, b->dp.hi,
+             r->ip2.lo, r->ip2.hi, r->unmask.lo, r->unmask.hi, r->ack_write.lo, r->ack_write.hi,
+             r->raw_clear.lo, r->raw_clear.hi, r->ip2_clear.lo, r->ip2_clear.hi);
+        if (r->ip2.hi && b->dp.hi) {
+            const struct bracket reference = b->arm & DP_IP2_MASKED ? r->unmask : b->dp;
+            emit(chunk, "ACCU64/1 RDPIP2DELTA %u %ld %ld\n", i,
+                 (int32_t)r->ip2.lo - (int32_t)reference.hi, (int32_t)r->ip2.hi - (int32_t)reference.lo);
+        }
+        emit_ip2_sample(chunk, emit, i, "pre", &r->before);
+        emit_ip2_sample(chunk, emit, i, "raw", &r->first_dp);
+        emit_ip2_sample(chunk, emit, i, "both", &r->first_both);
+        if (b->arm & DP_IP2_MASKED)
+            emit_ip2_sample(chunk, emit, i, "held", &r->held);
+        emit_ip2_sample(chunk, emit, i, "settled", &r->settled);
+        emit_ip2_sample(chunk, emit, i, "ack", &r->after_ack);
+    }
+}
+
 __attribute__((cold)) void accu_rdp_end_extensions_emit(unsigned id, struct text_chunk *chunk, rdp_text_line emit)
 {
+    if (id == RDP_DP_IP2_ID) {
+        emit_dp_ip2(chunk, emit);
+        return;
+    }
     if (id == RDP_OPAQUE_OPCODE_ID) {
         emit_opaque_opcode(chunk, emit);
         return;

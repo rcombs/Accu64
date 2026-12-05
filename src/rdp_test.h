@@ -50,7 +50,8 @@ enum { RDP_BOOT_TMEM_ID = 1125, RDP_TMEM_LINE_ID = 1126, RDP_PARTIAL_FREEZE_ID =
 enum { RDP_OPAQUE_TRIANGLE_ID = 1131, RDP_OPAQUE_MODE_ID = 1132, RDP_OPAQUE_PLACEMENT_ID = 1133,
        RDP_OPAQUE_DEVICE_PLACEMENT_ID = 1134, RDP_END_EXTENSIONS_ID = 1135,
        RDP_TEXTURE_USE_ID = 1136, RDP_FIRST_EXTENSION_ID = 1137, RDP_TRIANGLE_VISIBILITY_ID = 1138,
-       RDP_DISJOINT_TRIANGLE_ID = 1139, RDP_BLEND_FIFO_ID = 1140, RDP_OPAQUE_OPCODE_ID = 1141 };
+       RDP_DISJOINT_TRIANGLE_ID = 1139, RDP_BLEND_FIFO_ID = 1140, RDP_OPAQUE_OPCODE_ID = 1141,
+       RDP_DP_IP2_ID = 1142 };
 struct text_chunk;
 typedef void (*rdp_text_line)(struct text_chunk *, const char *, ...);
 void accu_rdp_deferred_sync(struct accu_result *);
@@ -70,6 +71,7 @@ void accu_rdp_opaque_device_placement(struct accu_result *);
 void accu_rdp_end_extensions(struct accu_result *);
 void accu_rdp_blend_fifo(struct accu_result *);
 void accu_rdp_opaque_opcode(struct accu_result *);
+void accu_rdp_dp_ip2(struct accu_result *);
 void accu_rdp_texture_use(struct accu_result *);
 void accu_rdp_first_extension(struct accu_result *);
 void accu_rdp_triangle_visibility(struct accu_result *);
