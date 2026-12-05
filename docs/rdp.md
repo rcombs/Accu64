@@ -432,6 +432,38 @@ transient STATUS are recorded for comparison.
 
 [Console qualification](qualification.md#partial-triangle-across-disjoint-rdp-ranges)
 
+## Compare-only Z blending and RDP fetch backpressure
+
+ID 1140 submits a private 4,304-byte list with 24 overlapping
+one-cycle shaded/textured opcode 0F triangles on an RGBA16
+surface. The compare-only Z mode uses `EF882C3F 005045D8`
+with image read and forced blending enabled. The paired mode
+arm clears just those two bits, leaving Z comparison, geometry,
+texture, combiner and command layout unchanged.
+
+The two controls use zero-width edges over the same 64 rows or
+replace every triangle qword with a NOP. All four arms keep the
+same prologue, texture upload, byte count and single FullSync.
+They run in reciprocal order with SP halted, AI idle and VI
+scanout stopped. The fixture uses no game commands or assets.
+
+A bulk END offer starts the Count measurement. The CPU polls
+terminal CURRENT and raw MI.DP separately. Fixed Count targets
+from +64 through +32,768 supply joint END/CURRENT/STATUS/MI
+snapshots, including the first command-buffer slowdown. The raw
+timestamps give the actual sample brackets. The result also
+retains two covered RGBA16 words, corresponding depth words,
+both full-surface hashes, and guards.
+
+The score checks the joint fetch state at the +1,024 and +2,048
+targets. All three triangle arms must hold CURRENT at list start
+plus 480 bytes, with command and DMA busy and raw DP clear. At
++2,048 the NOP control must already be at END with raw DP pending.
+Terminal CURRENT and raw IRQ each have their own timing window.
+The score also checks output, untouched depth and guards.
+
+[Console qualification](qualification.md#compare-only-z-blending-and-rdp-fetch-backpressure)
+
 ## VI scanout and paced FullSync
 
 IDs 378 and 379 compare the latency from the final CPU write to

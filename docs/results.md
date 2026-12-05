@@ -465,6 +465,25 @@ guard. Phases 0–5 denote before the first offer, first range
 drained, after the disjoint START alone, after final END, first
 terminal sample, and after ACK.
 
+ID 1140 emits `RDPBLEND` with decimal ID, trial and arm,
+hexadecimal failure bits, START, final END, SP_STATUS and
+VI_CONTROL, then decimal AI_LEN, hexadecimal AI_STATUS and
+post-ACK raw MI. Arms 0–3 select the covered blend mode, the
+mode-only bits-clear contrast, zero area and padded NOPs.
+Each arm occupies one byte of the result word. Failure bits
+0–7 cover setup, schedule, register state, early fetch state,
+terminal state, surfaces, guards and timing. The schedule
+bit is unused in this bulk-only fixture.
+
+`RDPBLENDTIME` gives decimal trial and three Count brackets
+for the END write, first CURRENT at terminal END and first
+raw MI.DP. `RDPBLENDPIXELS` gives decimal trial, hexadecimal
+color and depth hashes, two color words, two depth words and
+two guards. `RDPBLENDSAMPLE` gives decimal trial, sample
+index, phase and Count bounds, then hexadecimal END, CURRENT,
+STATUS and raw MI. Phase 0 gives the ten fixed-target
+snapshots and phase 1 gives the terminal sample.
+
 IDs 378–379 emit `RDPVI` with decimal ID and launch halfline,
 then hexadecimal list start and terminal address. `RDPVIROW` gives
 decimal ID, repetition, arm (0 blank or 1 visible), and MI.DP
