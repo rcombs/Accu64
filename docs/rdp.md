@@ -1023,11 +1023,14 @@ while START is pending. Separate first-observed END and CURRENT
 brackets track each later milestone. The observer keeps raw MI.SP
 and MI.DP independent and checks the terminal cursor and both ACKs.
 
-The two arms score the observed state sequence and bounded
-release-to-START and inter-offer timing. The guest reports signed
-DMA-minus-control startup brackets. Fetch intervals are measured
-separately, including overlap between END and CURRENT apertures.
-[Raw report format](results.md#text)
+The two arms score the observed state sequence and broad producer
+timing. A separate release-to-START result requires each signed
+bracket to overlap its arm's physical band. The no-DMA control
+uses 1,536–1,632 Count and the single 512-byte transfer uses
+1,610–1,657 Count. The guest retains each bracket and the signed
+DMA-minus-control interval. Fetch intervals continue to track
+overlap between END and CURRENT apertures.
+[Raw report format](results.md#text) · [Console qualification](qualification.md#separate-graphics-rsp-release-to-start-score)
 
 ## Graphics RSP yields with a live list wrap
 

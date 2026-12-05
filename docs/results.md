@@ -745,13 +745,17 @@ release bracket, hexadecimal failure bitmap, SP status, PC,
 MEM_ADDR, DRAM_ADDR and checksum, decimal mismatched word count,
 hexadecimal post-ACK MI and decimal upper edge of the first START
 read. The low byte of the result scores no DMA and the next byte
-scores the DMA arm.
+scores the DMA arm. Bit 16 independently scores the no-DMA
+release-to-START bracket and bit 17 scores the DMA bracket.
 
 `GFXSTARTSTATE` gives trial, event, the last negative Count edge,
 the joint read's Count bracket, and hex START, END, CURRENT, STATUS
 and MI. Events 0–2 are the completed old range, first post-release
 sample and new START. Events 3–8 alternate END and CURRENT at +8,
 +48 and +144 bytes. Events 9 and 10 are raw MI.SP and MI.DP.
+`GFXSTARTTIMING` gives the trial index, signed lower and upper
+Count since SP release, and the hexadecimal result bit for that
+trial's arm, or zero when the bracket overlaps its band.
 `GFXSTARTDELTA` gives the reciprocal pair index and signed lower
 and upper DMA-minus-no-DMA release-to-START bounds.
 
