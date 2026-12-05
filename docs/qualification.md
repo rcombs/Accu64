@@ -1,5 +1,99 @@
 # Console qualification
 
+## Opaque triangle opcodes and foreground Z
+
+ID 1141 passed all 112 trials across four cold NTSC N64
+boots and their targeted reruns. All boots used EverDrive-64
+X7, Expansion Pak and four neutral controllers. Boots A and
+D matched all 712 earlier outcomes, including #1135 and
+#1136. Their 713-row batches had 278 exact matches, 265
+observations, 145 timings in range, one expected BREAK,
+the known X7 #139 difference and 23 planned skips.
+
+Supplemental boot B recorded a #1033 port-2 controller
+preflight skip (`0x402`). Boot C matched #1033 in its batch
+and targeted rerun. It recorded a −97 Count lower contrast
+bound on the earlier #1025 case, one Count outside that
+case's tight-poll window. Boot D matched #1025 in its batch
+and targeted rerun. The raw USB captures retain both
+supplemental results. OBS was unavailable.
+[Fixture and controls](rdp.md#opaque-triangle-opcodes-and-foreground-z)
+
+ROM SHA-256
+`91d513addbc3e418948972ce061188d137bfbdcd83be0115d352f301d04c4f3f`.
+The loadable segments match fixture revision `c302261`
+apart from the captured build label `6b0740e`.
+
+All seven arms used the exact opaque mode `EF882C3F 00552078`
+and the 11,312-byte range `270000..272C30`. Texture upload and
+plane initialization completed before the timed END offer.
+All three passing arms drew both color witnesses, wrote the
+same Z values and matched the full color/depth hashes
+`438D4965` and `16F0EEC5`. All three rejection arms
+retained the clear color and the foreground Z plane. The NOP
+control retained clear color and the far Z plane. Every arm
+retained both guards and cleared raw DP on ACK.
+
+| Arm | END to terminal CURRENT (Count) | END to raw MI.DP (Count) | Terminal CURRENT to raw MI.DP (Count) |
+| --- | ---: | ---: | ---: |
+| 0F shade pass | +236,198 to +236,507 | +243,688 to +244,019 | +7,430 to +7,560 |
+| 0D shade pass | +239,939 to +240,260 | +243,754 to +244,007 | +3,724 to +3,838 |
+| 0F textured pass | +236,178 to +236,543 | +243,669 to +244,026 | +7,414 to +7,559 |
+| 0F shade reject | +130,364 to +130,622 | +134,526 to +134,760 | +4,069 to +4,201 |
+| 0D shade reject | +132,348 to +132,649 | +134,453 to +134,731 | +2,044 to +2,158 |
+| 0F textured reject | +130,391 to +130,662 | +134,545 to +134,784 | +4,069 to +4,186 |
+| padded NOP | +2,870 to +3,003 | +2,909 to +3,046 | −28 to +90 |
+
+The signed contrasts below pair trials from the same
+reciprocal pass. The 0D intervals include the eight NOP
+qwords in each equal-length slot.
+
+| Contrast | END to terminal CURRENT (Count) | END to raw MI.DP (Count) | Terminal CURRENT to raw MI.DP (Count) |
+| --- | ---: | ---: | ---: |
+| 0D minus 0F shade, pass | +3,482 to +3,984 | −228 to +256 | −3,834 to −3,620 |
+| 0D minus 0F shade, reject | +1,763 to +2,192 | −283 to +130 | −2,142 to −1,942 |
+| Reject minus pass, 0F shade | −106,096 to −105,615 | −109,437 to −108,982 | −3,473 to −3,247 |
+| Reject minus pass, 0D shade | −107,875 to −107,304 | −109,532 to −109,025 | −1,767 to −1,566 |
+| Reject minus pass, 0F textured | −106,140 to −105,551 | −109,461 to −108,920 | −3,458 to −3,259 |
+
+Padded 0D reached terminal CURRENT later in both depth
+conditions and had a shorter tail. Raw DP intervals
+overlapped for the two opcodes within each depth condition.
+The constant-texture 0F contrasts also overlapped zero. An
+entirely rejected 0D batch still took about 135,000 Count
+to raw DP, compared with about 3,000 for the NOP list.
+
+The identical ROM matched the surface, transfer and IRQ
+checks on selected Mupen v27 and ares v20. Their timing
+kept passing and rejecting 0D at nearly the same raw DP
+time. The ares host relink reads the guest trace using
+sealed machine objects.
+
+| Build | 0D passing raw DP (Count) | 0D rejecting raw DP (Count) | Reject minus pass (Count) |
+| --- | ---: | ---: | ---: |
+| N64 | +243,754 to +244,007 | +134,453 to +134,731 | −109,532 to −109,025 |
+| Mupen v27 | +2,816 to +2,883 | +2,816 to +2,879 | −67 to +63 |
+| ares v20 | +210,727 to +210,811 | +210,723 to +210,815 | −85 to +88 |
+
+Both reference runs used lock
+`8a70385c82ce767efcf23fbbeb0c489ba28b6224e25add3dea47a4c47533b30d`.
+The motivating Y79 shade-work report SHA-256 is
+`f65f074017c2ea9fd6d9ed87d81c7f88aa3438d372e6f384cb114f1c57c9dcb5`.
+The signed Accu64 timings apply to the authored geometry,
+command layout and depth planes.
+
+| Capture | Raw SHA-256 |
+| --- | --- |
+| N64 boot A USB | `00a26d4470b5f011650903bc96c725a5ef9ceda87dcf3af54ca8c270f13825ea` |
+| N64 supplemental boot B USB | `52388055441569178c7f5f1cfb4a8900938e97119dd85683be565633c2444315` |
+| N64 supplemental boot C USB | `c585585c2ebbb6d1475ea00d8b3cf78b8d66027f063dd243f37eff6640de870d` |
+| N64 boot D USB | `8deb8671e8c1c97dd4bc779a160ad0ac433710a1fc5349a8846a0349a57ad0fa` |
+| Selected Mupen trace | `e70d35c04fe6255e2d39f7d456e5cda3f5ec9daef0402c1d1f5194453f7a64c3` |
+| Selected ares trace | `8b3ae7bead83a7fd0e82ebf46cd7ca01114a2464aefa3921c1979b009685bfe5` |
+
+The exact ROM and ELF, raw USB and passive emulator packets,
+signed ranges and verifier are archived under the ROM SHA-256.
+
 ## Phase-matched maximal DMEM DMA and RDRAM placement
 
 The scored ROM passed 96 #1035 trials across three cold
