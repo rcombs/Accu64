@@ -419,6 +419,16 @@ Its `RDPTEXUSEMODE` record gives decimal trial and draw mode
 is bulk. The raw fetch and DP brackets remain independent
 for every mode and arm.
 
+ID 1137 uses the same trial, offer, sample and pixel layouts with
+an `RDPFIRST` prefix. The arms are 0 for sham and 1 for FREEZE.
+`RDPFIRSTSTATUS` gives decimal trial and status write index (0 hold,
+1 thaw), hexadecimal operand and decimal Count write bounds.
+Sample phases 3 and 4 give the readings before and after the
+matching status write. Phase 5 gives a held snapshot before thaw.
+Phases 0–2 retain the ordinary before-offer, after-offer and
+terminal meanings. Bit 3 of each arm's failure byte reports the
+successor state and bit 7 reports the first-extension pair.
+
 IDs 378–379 emit `RDPVI` with decimal ID and launch halfline,
 then hexadecimal list start and terminal address. `RDPVIROW` gives
 decimal ID, repetition, arm (0 blank or 1 visible), and MI.DP

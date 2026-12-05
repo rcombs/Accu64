@@ -340,6 +340,32 @@ texture contrasts are reported as observations. ID 1135 retains
 the fetch backlog check.
 [Console qualification](qualification.md#rdp-draw-side-texture-use-at-fixed-end-offsets)
 
+### Leading PipeSync at the first END extension
+
+ID 1137 reuses ID 1135's literal five-qword prologue and first
+work group. It offers offsets `0x28`, `0x310` and `0x318` at
+the prologue, +8,192 Count and +16,384 Count. The final extension
+makes one FullSync qword available after the original group.
+The SP is halted and VI scanout and AI transfers are idle.
+
+The sham and FREEZE arms share the same commands, addresses and
+Count schedule. Both make a status write at +15,360 and again
+at +32,768 Count. Sham writes zero. FREEZE asserts the hold on
+the first write and clears it on the second. The guest brackets
+the original prologue, first partial fetch, successor offer,
+held state and thaw. Each snapshot reads END, CURRENT, STATUS
+and raw MI in that order within a shared Count bracket. CURRENT
+and STATUS have distinct read instants.
+
+The guest scores the calibrated first-extension pair of CURRENT
+at command base + `0x78` and STATUS `1E8` in both arms. It
+requires CMD_BUSY after the successor offer. The held FREEZE
+sample preserves that cursor and keeps raw MI.DP clear. By the
+same Count target the sham has drained and asserted MI.DP.
+Both arms verify the final cursor, FullSync acknowledgement,
+rendered color, depth and untouched guards. The three paired
+repetitions alternate which arm runs first.
+
 ## VI scanout and paced FullSync
 
 IDs 378 and 379 compare the latency from the final CPU write to
