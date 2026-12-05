@@ -1,5 +1,107 @@
 # Console qualification
 
+## Frozen END-only extension after CURRENT reaches END
+
+ID 1144 offers #1137's prologue and first work group at the
+same addresses and first two Count targets. One START opens
+the list. When the guest proves CURRENT equals the accepted
+old END at `270310`, it either freezes at the first proof
+or waits 16,384 additional Count. The single FullSync
+successor extends only END to `270318`. The SP stays halted
+and the RDP runs after VI is parked and AI is idle.
+[Fixture](rdp.md#frozen-end-only-extension-after-current-reaches-end)
+
+The scored ROM, SHA-256 `6608e88942b6413dbafbc14e52dda0924d482487041e8f4936c59d3462e83171`, passed #1137 and
+#1144 on two independent cold NTSC boots and targeted USB reruns
+with the Expansion Pak, EverDrive-64 X7 and four neutral controllers.
+The final integration ROM, SHA-256 `ca39f8c0567d235ba0faab60bb0ef3da51a99c504075c962366b623ae61db1a5`, passed
+the same checks on two more cold boots. Each cold batch contained
+796 rows. The six #1144 trials per sweep used reciprocal order.
+All 48 trials completed with the expected surfaces, guards and
+separately acknowledged raw DP. OBS was unavailable. The USB
+wire and decoded brackets preserve the qualification evidence.
+
+The first scored ROM also exposed a #1140 lower timing bracket
+that opened seven Count below the padded NoOp band. Its fixed
+CURRENT snapshot proved the range was still outstanding above
+the band's lower limit. The landing scorer uses that sample to
+tighten the bracket. #1140 matched on the final cold report and
+targeted rerun. One landing cold boot received a no-response
+packet on port 2 in the seventh trial of #558, the four-port reset test.
+The same ROM passed #558 on its next cold boot and targeted rerun.
+The known X7 #139 difference appeared in every cold batch.
+
+These snapshots read END, CURRENT, STATUS and MI in order.
+The table gives CURRENT / STATUS with the raw MI.DP bit clear.
+After the END-only write all three arms read END at `270318`.
+
+| Observation | #1137 backlogged | #1144 first observed old END | #1144 settled old END |
+| --- | --- | --- | --- |
+| Immediately before FREEZE | `2702A8 / 160` | `270310 / 0E0` or `0E8` | `270310 / 0A8` |
+| After frozen END-only offer | `2702A8 / 162` | `270318 / 062` | `270318 / 0E2` |
+| Held FREEZE | `2702A8 / 162` | `270318 / 062` | `270318 / 0E2` |
+
+The first-fetched arm read an intermediate late depth word
+`1F801F80` before and during FREEZE. The settled arm read the
+final value `1E801E80` at that pixel in both samples. Both
+reached the same final depth and color hashes after thaw.
+
+The timed ares v20 trial was passively captured on the exact
+scored ROM before the later SI portion of the batch. It matched
+the first-fetched `270318/062` held state. In the settled arm
+its held CURRENT was correct and STATUS was `0A2`, with
+CMD_BUSY clear. #1144 reported `0x0800` for that arm. Its late
+depth sample remained `FFFCFFFC` through the hold in both arms.
+The final surface hashes and guards agreed after FullSync.
+The two feature settings, with and without the held-retirement
+busy option, produced byte-identical packets on the first
+scored ROM. The integration ROM kept the same register, Count and
+result readings in both settings and had one differing late-depth
+sample. On that ROM one of the three settled held reads showed the
+final word and the other two still showed the clear word.
+
+On that same trial, #1137 still matched its scored conditions.
+Its CURRENT reached the old END by the frozen status sample
+and advanced to `270318/062` after the successor offer. This
+is the snapshot sequence that the N64 exhibits after reaching
+old END. The silicon #1137 sequence retains the original
+backlog and keeps CURRENT at `2702A8` throughout the hold.
+
+Signed intervals are CP0 Count ticks relative to the bracketed
+CLEAR_FREEZE write. Negative lower endpoints can result from
+the polling aperture.
+
+| Arm | N64 thaw to raw DP | Timed ares trial | Trial minus N64 |
+| --- | ---: | ---: | ---: |
+| #1137 backlogged | +8,046 to +8,158 | +6,027 to +6,081 | −2,131 to −1,965 |
+| #1144 first observed old END | +6,868 to +7,065 | +5,940 to +6,150 | −1,125 to −718 |
+| #1144 settled old END | +4 to +401 | −516 to +54 | −917 to +50 |
+
+The hardware old-END offer-to-proof bracket was +7,856 to +8,051 Count
+for first-fetched and +7,862 to +8,032 for settled. The lower edge of
+the FREEZE write was +319 to +546 Count after the first proof in
+the first-fetched arm and +16,555 to +16,593 in the settled arm.
+
+The captures used libdragon `e356bf3f56f7`. Timings, the exact ROM
+and ELF, the scored traces and the native component manifests are in
+the qualification archives. The final rebuilt ELF matches the
+console image's loadable sections apart from the Git revision label.
+All eight diagnostic build combinations and the 75 host tests
+were checked, with three host skips.
+
+| Capture | Raw SHA-256 |
+| --- | --- |
+| First scored cold boot and USB reruns | `8b31d1ce441154d7580be2128425b28f991bea2a0cc5bc7a5af18cf0dbe31e2b` |
+| Second scored cold boot and USB reruns | `c0ef1aa0ca80ea074afeabd398ca267cd07d9571b427595517e708bf3228a1d0` |
+| First landing cold boot and USB reruns | `4a0ed0ca0e8b18d2707c9ae1f000481a9946b8c6574f770d6642b7c59a0feee5` |
+| Second landing cold boot and USB reruns | `c33e59feaad7f40d0b98977e8b7b87605457e711e3f88346cbdaaf8b010cc9e5` |
+| Scored ROM, timed ares trial with either busy setting | `88f48dba45410e459891877c14580a3083c467e114349a3376010e86af5c0835` |
+| Landing ROM, timed ares trial | `c3d01635fbf23ee25acaa1f974da170d65f79736f2e682ed65f814dd7303a7ab` |
+| Landing ROM, timed ares trial with held-retirement busy | `38f676f3d6ceb04acc99413c3da90a9b22d86883e30965f3aae24e5d8d17e9a1` |
+
+`Accu64Validation/runs/6608e88942b6413dbafbc14e52dda0924d482487041e8f4936c59d3462e83171/` contains the scored and calibration evidence.
+`Accu64Validation/runs/ca39f8c0567d235ba0faab60bb0ef3da51a99c504075c962366b623ae61db1a5/` contains the final integration evidence.
+
 ## Cached LD to cached or uncached SD
 
 ID 858 matched on two cold NTSC N64 boots and both targeted USB
