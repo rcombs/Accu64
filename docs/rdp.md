@@ -797,6 +797,35 @@ service means a polling acknowledgement in this fixture. The graphics
 segments and list are original to Accu64.
 [Raw report format](results.md#text)
 
+## Graphics RSP yields with a live list wrap
+
+ID 1145 uses the #381 graphics and audio scalar workloads, two
+SIG0 requests, a fixed release schedule and the silent two-entry
+AI FIFO. VI starts at halfline 192 with its scanout windows empty.
+The RSP offers END after each graphics segment and issues one
+FullSync at the end of the third. Both arms use the same eight fill
+draws, PipeSyncs, 72 padding qwords and two audio tasks. The pad
+keeps the first range unread at the yield. The last five fills
+leave the top 16 rows alone, so the final framebuffer independently
+shows the first range's color above the successor's color.
+
+The linear control extends the original END twice. In the wrap
+arm, the RSP writes a lower START and its first END after the second
+graphics segment. The final segment extends that pending END without
+rewriting START. CPU snapshots after the two yielded SP interrupts,
+two audio completions and final graphics SP record START, END,
+CURRENT, STATUS and raw MI in Count brackets. The wrap arm requires
+both range-valid bits while CURRENT is still in the old range. A
+separate observation records the first sample in the successor with
+both latches clear. The test then checks terminal CURRENT, raw DP
+and ACK, and four pixels straddling the draw boundary.
+
+The raw DP interval is signed relative to final SP and retained
+separately from fetch completion. The fixture scores the ownership
+and event sequence. Absolute Count brackets are measured as
+qualification evidence.
+[Raw report format](results.md#text)
+
 ## Fixed-request graphics preemption
 
 ID 382 launches at VI halfline 192 with the same graphics and audio

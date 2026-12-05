@@ -628,6 +628,22 @@ post-ACK MI_INTR. `GFXYIELDTAIL` pairs the signed decimal lower and
 upper raw DP-minus-final-SP bounds with the same bounds for
 CPU acknowledgement.
 
+ID 1145 emits `GFXWRAP` with decimal ID, trial index and arm
+(0 linear, 1 wrapped), hex high and low bases, decimal VI line,
+hex AI_LEN at launch and final SP, arm failure bitmap and four
+sampled pixel words. `GFXWRAPSP` gives trial, event, release and
+raw MI.SP Count brackets, SP PC, SP_STATUS, raw MI and post-ACK MI.
+Events 0–4 are the first yield, first audio, second yield, second
+audio and final graphics SP.
+
+`GFXWRAPSTATE` gives trial, sample index, Count bracket, START,
+END, CURRENT, STATUS and raw MI. Samples 0–4 follow the five SP
+acknowledgements, sample 5 is the first observed accepted
+successor, and sample 6 is the raw DP observation. `GFXWRAPDP`
+gives the trial, terminal-CURRENT, raw MI.DP and ACK Count
+brackets, post-ACK MI and the signed raw DP-minus-final-SP
+interval. Brackets are decimal. Register and MI values are hex.
+
 ID 382 emits `PREEMPT` with decimal ID, repeat, arm (0 short, 1
 long) and launch VI halfline, hexadecimal failure bitmap, decimal
 completed segments and hexadecimal SP_STATUS after SET_SIG0.
