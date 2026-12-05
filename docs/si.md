@@ -174,6 +174,290 @@ on ports 1 and 3, which overlap the replay board's fast port 2 timing.
 | 9 | DMA, interrupt, acknowledgement or final SI_DRAM_ADDR failed |
 | 10 | The failing phase was INFO |
 
+### Shorter controller response experiment
+
+On 2026-12-04, the NTSC console with Expansion Pak and X7 volatile USB
+upload passed all five rapid READ cases at boot and on individual reruns
+with four neutral Teensy controllers. The same ROM also passed with
+nominal response bit cells reduced from 4 to 3 microseconds. The experiment
+scaled data low pulses from 1/3 to 0.75/2.25 microseconds and the wide stop
+low pulse from 2 to 1.5 microseconds. Receive timing and reply turnaround
+were unchanged. These are programmed durations, not oscilloscope measurements.
+
+| Firmware | Rapid READ cases | READ Count, P1 | READ Count, four ports |
+| --- | --- | ---: | ---: |
+| Standard, 4 µs cells | 5/5 at boot and 5/5 on rerun | 43,709 | 80,141 |
+| Experimental, 3 µs cells | 5/5 at boot and 5/5 on rerun | 42,278 | 74,390 |
+
+The board reported zero recovered READ replies on every port in both
+runs. The 558-row suite had no functional failures beyond the documented
+EverDrive boot difference at ID 139. Standard firmware missed the INFO
+batch timing lower bound by 144 Count; experimental firmware completed
+all 15 bounded controller timing cases early. The original timing bounds
+remain unchanged. Standard firmware and the neutral movie were restored,
+and the console was powered off.
+
+ROM SHA-256: `456ac7f4310b0241e2dcda266549787a5e708fa9a31470529bef783aba13f8d7`.
+The Teensyduino 1.62.0 identified-read standard image was
+`b1188f42e910f175293d5f76738c531ca6f81ad791a048ae45b2c74eb6cc36e3`;
+the experimental image was
+`e19a3cba272a2534352a0ba05221fffdf07be1087825beee84d5598c3a248fc7`.
+Source inputs, firmware, ROM and USB transcripts are retained locally in
+`/Volumes/TAS-Mini External/Accu64Validation/runs/controller-rapid-poll-456ac7f4310b`.
+
+### Response speed limit and CPU payload delivery
+
+A separate diagnostic ROM extended the experiment on the same console and
+four-port fixture. READ replies contained `0xa55a3cc3` XOR a per-port
+16-bit incrementing sequence number. Each verified read had to advance
+that number, so a stale reply could not pass. INFO stayed at standard
+speed. Only READ data cells and their stop pulse were shortened, retaining
+the 1:3 duty ratio. Each setting used one cold boot and three complete
+diagnostic batches: 256 rapid reads and 32 payload-visibility reads for
+P1, then the same counts for a four-port packet.
+
+| Nominal READ cell | Result | P1 verified payload | Four-port verified payload | Transmitter payload rate |
+| --- | --- | ---: | ---: | ---: |
+| 4 µs | All batches passed | 8.68 kB/s | 12.87 kB/s | 243.85 kbit/s |
+| 2.5 µs | All batches passed | 9.65 kB/s | 15.11 kB/s | 388.26 kbit/s |
+| 2.375 µs | All batches passed | 9.77 kB/s | 15.40 kB/s | 408.68 kbit/s |
+| 2.25 µs | Intermittent failures in every batch | — | — | 431.34 kbit/s |
+| 2 µs | First measured read failed in every case | — | — | 483.63 kbit/s |
+
+The payload rates use decimal units and the median of the three rapid
+loops. P1 returns four bytes per read; the four-port packet returns 16.
+Elapsed CP0 Count includes destination setup, completion polling, IRQ
+acknowledgement and validation. The command list is uploaded once before
+the timed loop. At 2.375 µs this gives approximately 2,442 single-port
+reads/s or 963 four-port batches/s. These are measured verified READ
+throughputs, not a maximum for arbitrary Joybus commands or reply lengths.
+The transmitter rate divides 32 bits by the Teensy's measured first-LOW
+to final-stop-release duration, including stop and software overhead.
+It uses the board's 600 MHz cycle counter, not an external edge capture.
+Cell durations are quantized to integer CPU cycles.
+
+The visibility cases poisoned every destination payload word, primed a
+clean cached copy, and sampled the uncached words and MI.SI. At 2.375 µs,
+P1's payload change brackets covered 323.46–348.63 µs after SI_RD64B,
+while IRQ brackets covered 352.60–376.98 µs. All four payload words were
+visible at 969.22–998.98 µs for the batch, before IRQ at
+987.56–1,014.95 µs; these are ranges over separate samples, not one
+combined transaction. In every passing sample, the payload was visible
+before its own IRQ bracket. The cached copy retained the poison until
+invalidation; refill then returned the correct fresh sequence.
+
+Failure did not prevent CPU delivery. At 2 µs the PIF returned RX header
+`0x44` on all four ports and corrupted words, for example P1
+`0xa2d1f44c`. Both an uncached CPU read and a cached refill saw those
+corrupted bytes, and SI still completed and interrupted normally. At
+2.25 µs, P1 failed after 24, 19 and zero successful rapid reads in the
+three batches. Thus 2.375 µs was the fastest error-free setting tested,
+with failures at 2.25 µs on this fixture; it is not a general electrical
+timing guarantee. Standard firmware, neutral playback and power-off were
+restored after every boot.
+
+Diagnostic ROM SHA-256:
+`24b7d0ee88446a533580c1a934c56d01179e768e41df47a0a9fd79eab3c98ef2`.
+The complete source, tested firmware, raw transcripts and per-sample
+analysis are retained in
+`/Volumes/TAS-Mini External/Accu64Validation/runs/controller-pulse-limit-24b7d0ee8844`.
+
+### Larger replies and software integrity checks
+
+A follow-up diagnostic used Controller Pak READ (`0x02`, two address
+bytes, 32 data bytes and the native CRC byte) and custom one-byte
+commands with 12–60-byte replies. The Teensy generated sequenced data;
+this measures the Pak command protocol, not a physical Controller Pak's
+storage latency. Custom replies included a two-byte sequence and four-byte
+CRC32. Pak data included a two-byte sequence. The CPU checked the full
+known payload as well as its checksum, rejected stale sequences, and
+continued after corrupted responses and PIF error flags.
+
+The primary comparison used one firmware binary and one continuous boot,
+changing the nominal response cell over USB: 4, 2.375, 2.3, 2.25, 2.2,
+2.15, 2.1 and 2 µs. Each of 16 layouts performed three batches of 128
+timed requests per setting. A request addressed one, two or four ports;
+all addressed responses contribute to the aggregate rate. The table
+shows correct application bytes divided by total elapsed time, including
+unsuccessful attempts and validation. Decimal kB/s excludes sequence and
+checksum bytes. At 4 and 2.3 µs every reply in these batches was correct.
+
+| Layout | Useful bytes per SI read | 4 µs | 2.3 µs |
+| --- | ---: | ---: | ---: |
+| Pak READ, P1 | 30 | 19.01 kB/s | 26.55 kB/s |
+| Custom 60-byte reply, P1 | 54 | 23.14 kB/s | 35.74 kB/s |
+| Custom 28-byte replies, P1/P2 | 44 | 18.75 kB/s | 27.77 kB/s |
+| Custom 12-byte replies, four ports | 24 | 10.10 kB/s | 13.99 kB/s |
+| Pak READ, new write DMA per request | 30 | 16.57 kB/s | 21.99 kB/s |
+| Custom 60-byte reply, new write DMA per request | 54 | 21.03 kB/s | 30.95 kB/s |
+
+The 60-byte custom response occupies PIF bytes 3–62 after its TX length,
+RX length and command bytes. Byte 63 remains the control byte; this
+full packet has no terminator. All 60 bytes reached RDRAM correctly.
+The ordinary SDK helper reserves space more conservatively; these
+diagnostics use raw SI. A Pak reply is too large to fit two complete
+requests in one PIF packet.
+
+Without subtracting the diagnostic metadata, P1 Pak data throughput was
+20.28 kB/s at 4 µs and 28.33 kB/s at 2.3 µs. The corresponding 60-byte
+custom reply rates were 25.71 and 39.72 kB/s. P4 tolerated a 57-byte
+custom reply at 2.25 µs: 39.83 kB/s including metadata, or 35.64 kB/s
+of useful data. P4 Pak data reached 28.72 kB/s at 2.2 µs, or 26.92 kB/s
+after its sequence field. No single port/command-independent timing
+limit follows from these results.
+
+Accepting PIF errors did not improve the best goodput in this sweep.
+Of 61,440 response attempts, 31,994 carried unexpected PIF RX headers;
+none of those contained a correct fresh payload. At 2.25 µs P1's
+60-byte custom reply was correct in only 90 of 384 attempts, reducing
+useful goodput to 8.15 kB/s. At 2 µs it was correct in zero of 384.
+Every timed SI request completed; destination guards and cached refills
+matched backing RAM throughout. Thus the corrupt bytes were available
+to the CPU, but treating the PIF status as advisory did not make them
+usable.
+
+The native Pak CRC accepted 16 incorrect payloads over the lossy
+settings; the known-data check rejected them. No incorrect custom
+payload passed CRC32 in this sweep. Errors were often spread over many
+bytes: P4's failing 57-byte replies at 2.2 µs differed in 12–14 bytes,
+and none of P1's failing 60-byte replies at 2.25 µs differed in only
+one or two bytes. A small byte-error-correcting code would therefore
+not repair these observed frames. No FEC encoder/decoder or complete
+acknowledgement/retransmission protocol was tested. The rates include
+discarded-attempt time; a reliable transport must also account for its
+parity, buffering, acknowledgements and retransmission requests.
+
+These are finite measurements on this fixture, not guaranteed link
+rates. The ROM SHA-256 is
+`db8033070bcd4a67445d6f7685a50581b7e043badfb8af4f43e46e2a63bde6d6`;
+the adjustable firmware SHA-256 is
+`35792bacd3225650a86743dcb916681e7e78a22f307d446557c5bf106d135f48`.
+Sources, per-setting results, mismatch histograms and the complete USB
+capture are retained in
+`/Volumes/TAS-Mini External/Accu64Validation/runs/controller-large-replies-db8033070bcd`.
+Standard firmware, neutral playback and console power-off were restored.
+
+### Continuing past the requested 480 bits
+
+A further diagnostic kept the PIF RX length at 60 bytes while the Teensy
+transmitted 60, 61, 62, 63, 64, 65, 96, 120, 128, 256, 512, 1024 or
+2048 bytes. One boot covered stock 4 µs and 2.3 µs cells. Each setting
+ran a single-read case and a four-read case with immediate retriggers.
+The first 60 bytes had an independent CRC32; each following 60-byte
+source block used a different known pattern. Device counters identified
+how many long responses were actually transmitted.
+
+With one SI read, transmitting beyond 60 bytes did not enlarge or wrap
+the DMA. For all tested lengths through 1024, the first 60 bytes reached
+RDRAM intact and the RX header remained `0x3c`, even though transmission
+continued. At stock speed, the 1024-byte transmission lasted 33.084 ms,
+while the first SI interrupt arrived at 2.435–2.436 ms. The final DMA
+cursor remained +56 and destination guards were intact. After waiting
+89.5 ms for the tail, both RDRAM and a direct PIF RAM snapshot still
+contained the same packet. No post-DMA change appeared in either snapshot.
+
+Immediate SI reads could, however, receive later windows of the ongoing
+stream. For a 512-byte transmission at 2.3 µs, the four readbacks were:
+
+| Read | Source bits in its 60-byte payload | RX header | Outcome |
+| --- | --- | --- | --- |
+| 1 | 0–479 | `0x3c` | Original prefix, CRC32 valid. |
+| 2 | 605–1084 | `0x3c` | Exact later 480-bit window. |
+| 3 | 1209–1688 | `0x3c` | Exact later 480-bit window. |
+| 4 | 1209–1688 again | `0x7c` | Stale duplicate of read 3. |
+
+Only one long response was sent during that four-read case: all these
+windows matched its sequence-2 source stream. The other recorded long
+response was the preceding single-read case. The later windows were
+verified independently with bit-string reconstruction, including their
+non-byte-aligned offsets. Reads 2 and 3 completed in about 1.40 ms each;
+this is not a sustained stream-goodput measurement.
+
+Thus repeated reads can sample a continuous controller transmission,
+but there are unsampled gaps (125 then 124 bits in this example), bit
+alignment changes and stale/error windows. There is no automatic
+larger-buffer transfer. A streaming protocol would need synchronization,
+freshness and integrity checks, plus a way to recover omitted data.
+Some partial/error readbacks retained old packet bytes. No streaming
+framing, FEC or recovery protocol was implemented in this diagnostic.
+
+All 52 cases completed their requested DMAs, preserved guards and
+accepted a normal fresh command after the tail had ended. The 2048-byte
+case initially returned `0xbc` and untouched response guards before
+later reads captured the stream. The fixture constructs the complete
+outgoing buffer before transmitting; this case does not establish a
+hardware receive-length limit or isolate response-turnaround timing.
+The experiment did not increase the requested PIF RX length above 60.
+
+ROM SHA-256:
+`b347969fa20ee7080e1656a694591c2394bb329733f9d3b33a6097898b487892`.
+Firmware SHA-256:
+`2ff1cb5c624a0d3f39b246e63dd98ac412f102e539c9fec89e064c4598bb75d4`.
+Complete sources, raw USB, RAM snapshots, device TX durations and
+bit-window reconstruction are retained in
+`/Volumes/TAS-Mini External/Accu64Validation/runs/controller-overrun-b347969fa20e`.
+Standard firmware and neutral playback were restored with the console off.
+
+### Requesting a response beyond the packet boundary
+
+Two stock-speed diagnostic boots varied the RX header independently of
+the transmitted response. The initial boot tested 13 raw RX values
+against replies of 60, 61, 62, 63, 64, 65 and 128 bytes. The control
+boot used one fixed opcode for all RX values, added ordinary 0-, 1-,
+2- and 59-byte receives, and shifted the command by one `0xff` padding
+byte. That boot used actual replies of 60, 64 and 128 bytes. Device
+logs recorded each accepted command and its transmission duration.
+
+For an unpadded single-byte command on P1, RX=60 worked. RX=61, 62
+or 63 caused no command to reach the fixture's handler and no response
+bytes to change. SI still completed a normal 64-byte DMA in about
+0.15 ms, copying the unchanged PIF packet and its `0x69` response
+guards. The RX header also stayed unchanged: a plain `0x3d` request
+returned `0x3d`, without adding a no-response flag. This is a silent
+skipped operation, not a larger or truncated successful receive.
+
+The padding control established that the boundary follows packet
+position: with one leading `0xff`, RX=59 worked and RX=60 was skipped.
+The observed condition is that the two length bytes, TX bytes and RX
+bytes must end before PIF byte 63, which is the control byte. Thus
+`2 + 1 + 60 = 63` fits without padding, while one padding byte reduces
+the available reply by one byte. No packet wrap or expanded DMA appeared.
+
+The upper two RX bits did not extend the count. Tested values behaved
+as follows in the unpadded packet:
+
+| Raw RX header | Command sent? | Received data | Returned RX header |
+| --- | --- | --- | --- |
+| `0x00`, `0x40`, `0x80`, `0xc0` | Yes | Zero bytes | `0x00` |
+| `0x01`, `0x41`, `0x81`, `0xc1` | Yes | One byte | `0x01` |
+| `0x02` | Yes | Two bytes | `0x02` |
+| `0x3b`, `0x3c` | Yes | 59 or 60 bytes | Same value |
+| `0x3d`, `0x3e`, `0x3f` | No | Guards unchanged | Same value |
+| `0x7f`, `0xbf`, `0xff` | No | Guards unchanged | Same value |
+
+In these cases the PIF used the low six bits as the length. Input
+status bits were cleared for executed operations; oversized operations
+were skipped before that update. Zero length did not underflow into a
+larger receive count. All 148 combinations completed their DMAs with
+cursor +56, preserved destination guards, and accepted a fresh normal
+command afterward. Full before/after PIF and RDRAM images matched the
+expected received prefix or unchanged packet exactly.
+
+Initial ROM SHA-256:
+`b7821edc372ec70f95cf18e193f939ecb08e1c34f5a63f90a879ab899b81c679`.
+Control ROM SHA-256:
+`9f5285ca99361c5607cf9d6194cc5960842eab1de76429abe96df30b436a0066`.
+Both used firmware
+`ea587e4c60728542a4f7322a7bd1488f9d8ad47755f09455b2b0e39cf302e743`.
+Sources, packet images, raw USB and device command logs are retained in
+`/Volumes/TAS-Mini External/Accu64Validation/runs/controller-rx-length-9f5285ca9936`.
+Each job restored standard firmware, neutral playback and console power-off.
+
+The verify-on-absence pattern follows earlier physical PIF captures
+that distinguished a missing response flag from the stale bytes that
+remain in the reserved response area. The standalone guest uses its
+own payload and clocks.
+
 ## SI read destination visibility
 
 IDs 545–546 use one private RDRAM buffer for both directions. The

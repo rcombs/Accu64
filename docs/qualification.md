@@ -1,5 +1,34 @@
 # Console qualification
 
+
+## Rapid controller polling and optional SI fixtures
+
+The new SI cases passed original-console holdouts on three NTSC cold boots
+with an Expansion Pak, EverDrive-64 X7 and four Teensy responders. The
+scored ROM is
+`5ee840f80a15b2e545d0d705cde4e973d5bdbe6c7d1e8a9e44a5d261fb018c71`,
+build label `648da52`, using libdragon `e356bf3f56f7` on main `d52861a`.
+The default image remains equivalent apart from the displayed Git label.
+[Cases, calibrated bounds and complete qualification](si-fixtures.md#landing-on-current-main)
+
+All five rapid-polling cases passed startup, two ordered reruns and three
+shuffled batches with nonneutral sticks. Settled INFO preflights also
+removed the #529 transient-absence mismatch seen in the earlier shuffle
+controls. The on-demand checks passed both unchanged short-cell profiles,
+all 15 2.3 µs presence masks, partial-population 3 µs requests, individual
+ports, neutral data, CRC32 replies, RX bounds and missing-fixture controls.
+There are 59 complete 794-row reports; two incomplete USB reports were
+excluded and their checks replayed with the corrected local capture helper.
+
+The whole suite is not clean: #139 and #544 remain non-passing at startup;
+warm runs add resource skips #396/#1036, a #1292 cart-write difference and,
+in the two ordered reruns, #1137's first-extension pair failure. These
+issues remain visible to the checker and are not accepted as passes.
+OBS was unavailable. Standard Teensy firmware was restored after each job.
+All 75 host tests and each commit-boundary build pass, including individual
+AI-setup, CPU-traversal and frozen-RDP diagnostic builds. All fixed RDRAM
+fixture addresses are preserved. Firmware and hardware tools stay local.
+
 ## Penultimate 0D padding placement
 
 ID 1143 passed two cold NTSC N64 boots and their targeted

@@ -124,3 +124,103 @@ local validation area, outside this repository. The local fixture runbook is
 Use the shared console queue for firmware changes, port configuration and
 captures, and restore standard firmware and neutral playback before release.
 
+The current IDs supersede provisional development IDs: 570–574 were
+552–556, 575–577 were 557–559, and 580–584 were 560–564. Archived development
+reports use skip reason `0x00040000`; current on-demand rows use
+`0x00100000` to distinguish manual RDP exclusions. The original ROM hashes
+and records below are unchanged.
+
+## Hardware validation
+
+NTSC validation used ROM SHA256
+`f14ffa22e460ef1f8c287dacfc7d59e0f7b13abf8bacfacbdb69a84ca33feb51`.
+The default rapid rows passed with nonneutral sticks. Explicit neutral
+checks, both 64-read custom payload cases, RX-size bounds, all five short
+timing rows and a mixed two-responder timing run passed. Stock pulses failed
+the short timing band as intended; missing fixtures produced a setup skip.
+Rapid polling also passed with all ports absent and with ports 1 and 3
+responding. A subsequent `FAST` reset all 13 on-demand rows to their expected
+automatic-batch skip.
+
+The 21 complete 566-row reports, calibration source/results and exact ROMs
+are retained locally under
+`/Volumes/TAS-Mini External/Accu64Validation/runs/si-optional-f14ffa22e460/`.
+The default report also contains the X7 boot-format difference at 139 and
+an out-of-band existing RESET timing result at 544 (77,155 Count versus
+76,610–76,821). The FAST rerun retains those issues and records a PI setup
+skip at 600. This is validation of the changed SI cases, not a clean full
+suite qualification. The optional UI snapshot timed out; no screenshot was
+obtained. Standard firmware was restored before the console lease ended.
+
+The 2.3 µs follow-up calibrated with diagnostic ROM
+`6228d0ca588aa881fdbed86d09a7276ec870407d5f88e25a9143d08235e0bcce`,
+then verified the production ROM
+`254b3e3aa498ad48d6eee4c8a190ba3f851c9cd9e6ac74291b53c4d9087c3016`
+on a separate NTSC cold boot. All 15 nonempty presence masks passed the new
+bounds. The nonneutral-input timing reruns, five neutral-data checks and
+five 256-read rapid cases also passed at 2.3 µs. Both 3 µs and stock 4 µs
+responses failed the new profile's timing bounds as intended. Missing
+responders skipped, the existing five 3 µs cases still passed, and `FAST`
+reset all 18 optional rows to their expected automatic-batch skip.
+
+The 100 complete 571-row production reports and calibration evidence are
+retained locally under
+`/Volumes/TAS-Mini External/Accu64Validation/runs/si-2300-254b3e3aa498/`.
+The default and FAST reports retain the same unrelated issues at 139 and
+544, plus the FAST setup skip at 600. No stock or 3 µs bounds were changed.
+An initial capture accidentally used an earlier full-suite diagnostic and
+timed out repeating it; that attempt contributed no reference values.
+The corrected calibration and production ROMs were frozen before queuing.
+Standard firmware and neutral playback were restored after each boot.
+
+## Landing on current main
+
+The current IDs and skip reason above are the permanent assignments. The
+landing retains the 3 µs and 2.3 µs bounds unchanged. INFO preflights use
+the existing two-exchange settling helper before classifying READ replies.
+This fixes a transient P4 absence in case 529: the pre-integration
+`SHUFFLE 1` runs observed INFO absence followed by a valid READ (`0x88`).
+The settled implementation passed case 529 in all six ordered/shuffled
+holdout batches.
+
+The scored default ROM SHA256 is
+`5ee840f80a15b2e545d0d705cde4e973d5bdbe6c7d1e8a9e44a5d261fb018c71`,
+build label `648da52`, based on main `d52861a`. Three cold NTSC boots used
+four responding Teensy ports, an Expansion Pak and volatile X7 uploads.
+One boot supplied startup, two `ALL` batches and `SHUFFLE 1`,
+`SHUFFLE 3735928559`, `SHUFFLE 1`. All new rapid rows passed with
+nonneutral sticks, and all 18 optional rows retained their batch skip.
+
+The other boots verified both timing profiles (32 scored timing rows,
+128 brackets), all 15 presence masks at 2.3 µs, all three partial-population
+bands at 3 µs, individual ports, nonneutral replies, the two CRC32 payload
+cases and RX bounds. Wrong pulse profiles failed; absent fixtures skipped;
+neutral data and 256-read rapid cases passed at 2.3 µs. `FAST` reset all
+optional rows to the automatic skip. All scored timing brackets fit the
+existing bounds without changes.
+
+There are 59 complete 794-row reports. USB capture lost records in one
+report and truncated another during the long fixture run. Both incomplete
+reports were excluded and their checks replayed with incremental end-marker
+searches and per-report validation. The local capture helper also clears
+stale telemetry fragments before waiting for configuration ACKs. The raw
+captures, excluded reports, scripts and analysis are retained under
+`/Volumes/TAS-Mini External/Accu64Validation/runs/si-landing-5ee840f80a15/`.
+
+These are qualified SI cases, not a clean full-suite result. Startup reports
+retain the #139 X7 VI-format difference and #544 RESET timing outside the
+old band. Warm batches additionally show allocation/setup skips at #396
+and #1036 and a #1292 cart-ROM-write difference after USB initialization.
+The two ordered warm batches also report #1137's first-extension pair
+failure (`0x80`). These remain bugs or resource limitations, not passing
+exceptions; the checker continues to report them. OBS was unavailable,
+so the existing screenshots were retained.
+
+CPU-only result rows occupy setup-space headroom, preserving every fixed
+RDRAM buffer. Conditional diagnostic snapshots use the vacated report-row
+slot. Each supported diagnostic builds individually within the 4 MiB
+budget. The default executable's loadable segments match the scored image
+apart from its displayed Git label. All 75 host tests pass, and every
+commit boundary builds. Teensy firmware and all capture/preparation tools
+remain local; standard firmware and neutral playback were restored after
+every physical job.
