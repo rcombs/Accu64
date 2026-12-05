@@ -1,5 +1,72 @@
 # Console qualification
 
+## VI cadence across natural Count rollover
+
+ID 1235 passed the targeted run on two independent cold NTSC
+N64 boots with an Expansion Pak, EverDrive-64 X7 and four
+neutral controllers. Both 716-row batches retained all 715
+earlier outcomes and reported the planned targeted-only skip. Both boots also passed a targeted
+#1137 replay with its existing sampling window. The first-extension
+read bracket ended at 50 Count after the opening END timestamp.
+The expected CPU BREAK EPC follows the link layout and matches
+the instruction in the scored ELF. The console supplied the raw
+USB text and wire reports. OBS was unavailable.
+[Fixture and controls](cpu.md#vi-field-and-line-irq-cadence-across-count-rollover)
+
+The scored ROM SHA-256 is
+`eb9c82877e9a77a0c721dbeb7efb8888cef211e3e83e876b508e6bd50d4c8ad6`,
+built from `99ca966` with libdragon `e356bf3f56f7`.
+
+Every arm had three field transitions with alternating raw
+CURRENT parity, and four line interrupts. The active arm
+observed line IRQs both before and after the free-running
+32-bit Count crossed zero. The two idle controls used the same
+beam-relative launch, audio FIFO, sampling and ACK schedule.
+The two PCM descriptors advanced and promoted in every arm.
+The active RSP's DMEM counter continued decreasing throughout.
+
+Only VI was enabled in MI and CPU Status.IE was clear. The beam
+advanced while raw MI.VI remained pending for at least 12,000 Count.
+The guest then cleared MI.VI by writing CURRENT and observed its
+subsequent assertions separately from the field transitions.
+
+| RSP arm | Field period (Count) | Line IRQ period (Count) | Field to line IRQ (Count) |
+| --- | ---: | ---: | ---: |
+| Idle before | 780,452 to 783,618 | 781,905 to 782,175 | 189,108 to 190,785 |
+| Running across wrap | 780,466 to 783,630 | 781,898 to 782,173 | 189,029 to 190,761 |
+| Idle after | 780,498 to 783,595 | 781,907 to 782,143 | 189,067 to 190,747 |
+
+| Parity-matched signed comparison | Field period (Count) | Line IRQ period (Count) |
+| --- | ---: | ---: |
+| Running minus idle before | −201 to +216 | −234 to +246 |
+| Running minus idle after | −223 to +242 | −216 to +221 |
+
+The Count-wrap samples spanned −89 to +24 Count relative to zero.
+Each signed interval includes the polling apertures. The archive
+retains both raw CURRENT reads and MI for every edge.
+
+The preliminary V_TOTAL 525 capture kept CURRENT parity fixed
+while the workload, Count wrap and line interrupts remained
+observable. It is archived separately. The scored V_TOTAL 524
+mode used serration and empty fetch windows. The broad guest
+continuity windows require the field and line IRQ periods to
+remain between 760,000 and 805,000 Count and preserve the signed
+measurements at the polling resolution.
+
+Two intermediate boots of the earlier report layout passed
+#1235 but recorded a #1137 scheduling result of `0x0202`.
+The sampled CURRENT/STATUS pair in #1137 was unchanged and the
+polling bracket exceeded its 96-Count window. The final report
+dispatch uses the common skip path. The earlier test's source
+and thresholds stayed intact. The calibration USB records
+retain the original observations.
+
+The exact ROM, traces, signed brackets and earlier-outcome
+verification are indexed under
+`Accu64Validation/runs/eb9c82877e9a77a0c721dbeb7efb8888cef211e3e83e876b508e6bd50d4c8ad6/`.
+The earlier-outcome baseline is
+`Accu64Validation/runs/29214bb66b5a249dac1fe2754d46397f0e7f484f6f0e15ea3c3c5682206458fa/boot-d/console.txt`.
+
 ## AI DMA continuity with CPU interrupts masked
 
 ID 420 passed all 24 trials from two independent cold NTSC N64
