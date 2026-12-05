@@ -28,16 +28,13 @@ struct map_sample { uint32_t address, before, operand, after; };
 enum {
     TRACE_MAX = 32,
     DIAGNOSTIC_EXPORT = ACCU64_AI_SETUP_DIAGNOSTIC || ACCU64_CPU_TRAVERSAL || ACCU64_RDP_FROZEN_QUEUE,
-    LATE_MAP_TRACE = MAP_END - (DIAGNOSTIC_EXPORT ? 8 : 20),
-    /* Allocate CPU-only snapshots on demand to fit diagnostic exports. */
-    DEFERRED_TRACES = DIAGNOSTIC_EXPORT ? LATE_MAP_TRACE - MAP_FIRST - 1 : 38,
+    /* Diagnostic builds allocate all map snapshots when the map family runs. */
+    LATE_MAP_TRACE = MAP_END - (DIAGNOSTIC_EXPORT ? 0 : 20),
+    DEFERRED_TRACES = LATE_MAP_TRACE - MAP_FIRST,
 };
 struct map_trace { unsigned count; struct map_sample sample[TRACE_MAX]; };
 /* Allocate these snapshots when the late-running map family is reached. */
 static struct map_trace *deferred_traces;
-/* Split the remaining CPU-only snapshots across the fixed gaps. */
-static struct map_trace traces[LATE_MAP_TRACE - MAP_FIRST - DEFERRED_TRACES]
-    __attribute__((section(".gnu.linkonce.b.accu64_map_traces")));
 static struct map_trace late_traces[MAP_END - LATE_MAP_TRACE]
     __attribute__((section(".gnu.linkonce.b.accu64_late_map_traces")));
 
@@ -45,7 +42,7 @@ static struct map_trace *trace_for(unsigned id)
 {
     if (id < MAP_FIRST + DEFERRED_TRACES)
         return deferred_traces ? &deferred_traces[id - MAP_FIRST] : NULL;
-    return id < LATE_MAP_TRACE ? &traces[id - MAP_FIRST - DEFERRED_TRACES] : &late_traces[id - LATE_MAP_TRACE];
+    return DIAGNOSTIC_EXPORT ? NULL : &late_traces[id - LATE_MAP_TRACE];
 }
 
 struct register_range { unsigned id; uint32_t first, end; bool write; };
