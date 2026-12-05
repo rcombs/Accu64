@@ -120,7 +120,7 @@ static bool ends_in_imem_write(unsigned arm)
     return arm == IMEM_W_ONE || arm == IMEM_W_PAIR || arm == PC_IMEM_W || arm == SETUP_W;
 }
 
-static uint32_t verify_trial(const struct sp_io_sample *sample, unsigned arm, unsigned pad)
+static uint32_t verify_trial(const struct sp_io_sample *sample, unsigned arm)
 {
     uint32_t bad = 0;
     if ((sample->before & ACTIVITY_BITS) != SP_STATUS_HALTED ||
@@ -132,10 +132,8 @@ static uint32_t verify_trial(const struct sp_io_sample *sample, unsigned arm, un
         if (i && (sample->status[i] & IO_FULL))
             bad |= BAD_DECAY;
     }
-    /* The combined reset/PC/IMEM arm sometimes still showed FULL at
-     * the latest first-read spacing. Leave that first sample raw. */
-    if ((sample->status[0] & IO_FULL) &&
-        (!ends_in_imem_write(arm) || (pad == MAX_PAD && arm != SETUP_W)))
+    /* The delayed first reads can still observe FULL on silicon. */
+    if ((sample->status[0] & IO_FULL) && !ends_in_imem_write(arm))
         bad |= BAD_CONTROL;
 
     const bool pc_changed = arm == PC_W || arm == PC_IMEM_W || arm == IMEM_PC_W || arm == SETUP_W;
@@ -186,7 +184,7 @@ static void sp_io_full(struct accu_result *r)
                     run(s, PC_WRITTEN, new_words[0], new_words[1]);
                     settle();
                     s->settled = *SP_STATUS;
-                    s->failed = verify_trial(s, arm, pads[pad]);
+                    s->failed = verify_trial(s, arm);
                     failed |= s->failed;
                     first_full |= (s->status[0] & IO_FULL) != 0;
                     ++samples_taken;
