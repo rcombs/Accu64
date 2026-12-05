@@ -84,3 +84,44 @@ accu_short_sp_second:
     break   0
 accu_short_sp_end:
     .set pop
+
+/* Single descriptor. The host patches one LEN slot and supplies the
+ * delay count. Sample twice at known instruction offsets, then record
+ * the number of asserted reads in the ordinary three-slot wait. */
+    .set push
+    .set noreorder
+    .set noat
+    .balign 4
+    .globl accu_rsp_visibility_begin
+    .globl accu_rsp_visibility_offer
+    .globl accu_rsp_visibility_end
+accu_rsp_visibility_begin:
+    lw      $2,RSP_STARTUP_INPUT($0)
+    lw      $7,RSP_STARTUP_INPUT + 4($0)
+    ori     $1,$0,RSP_STARTUP_DATA
+    ori     $4,$0,RSP_STARTUP_BYTES - 1
+    mtc0    $1,$0
+    mtc0    $2,$1
+accu_rsp_visibility_offer:
+    mtc0    $4,$2
+1:  addiu   $7,$7,-1
+    bne     $7,$0,1b
+     nop
+    mfc0    $3,$6
+    nop
+    nop
+    mfc0    $7,$6
+    or      $6,$0,$0
+2:  mfc0    $5,$6
+    bne     $5,$0,2b
+     addu   $6,$6,$5
+    mfc0    $1,$0
+    mfc0    $2,$1
+    sw      $3,RSP_VISIBILITY_OUTPUT($0)
+    sw      $7,RSP_VISIBILITY_OUTPUT + 4($0)
+    sw      $6,RSP_VISIBILITY_OUTPUT + 8($0)
+    sw      $1,RSP_VISIBILITY_OUTPUT + 12($0)
+    sw      $2,RSP_VISIBILITY_OUTPUT + 16($0)
+    break   0
+accu_rsp_visibility_end:
+    .set pop

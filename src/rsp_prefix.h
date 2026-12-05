@@ -7,4 +7,14 @@
 #define RSP_PREFIX_RESULT 0xf00
 #define RSP_PREFIX_RELEASE 0x12d
 
+#ifndef __ASSEMBLER__
+#include <stdint.h>
+
+struct prefix_irq_window {
+    uint32_t release, lo, hi, cause;
+};
+
+void accu_rsp_prefix_cause(struct prefix_irq_window *, uint32_t timeout);
+#endif
+
 #endif

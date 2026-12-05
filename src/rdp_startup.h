@@ -6,6 +6,7 @@
 #define RSP_STARTUP_SUM 0x318
 #define RSP_STARTUP_DATA 0x400
 #define RSP_STARTUP_BYTES 512
+#define RSP_VISIBILITY_OUTPUT 0x320
 #define RSP_STARTUP_INIT 512
 #define RSP_STARTUP_WORK 224
 #define RSP_STARTUP_OFFERS 3
@@ -18,6 +19,7 @@ extern const uint32_t accu_rsp_startup_code[], accu_rsp_startup_dma[], accu_rsp_
 bool accu_rsp_startup_prepare(void);
 bool accu_rsp_dma_work_prepare(const uint32_t *, unsigned words);
 extern const uint32_t accu_short_sp_begin[], accu_short_sp_first[], accu_short_sp_second[], accu_short_sp_end[];
+extern const uint32_t accu_rsp_visibility_begin[], accu_rsp_visibility_offer[], accu_rsp_visibility_end[];
 extern const struct accu_test accu_rdp_startup_tests[];
 void accu_rdp_startup_emit(unsigned id, struct text_chunk *, rdp_text_line);
 #endif

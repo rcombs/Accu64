@@ -2132,10 +2132,6 @@ static const uint8_t prefix_directions[PREFIX_ARMS][2] = {
     {PREFIX_IN, PREFIX_OUT}, {PREFIX_IN, PREFIX_OUT},
 };
 
-struct prefix_irq_window {
-    uint32_t release, lo, hi, cause;
-};
-
 struct prefix_trial {
     struct prefix_irq_window irq;
     uint32_t beam, mask, before_cause, status, pc, pending, ack, after_cause;
@@ -2155,7 +2151,6 @@ static uint32_t prefix_saved_mask;
 extern const uint32_t accu_rsp_prefix_begin[], accu_rsp_prefix_end[];
 extern const uint32_t accu_rsp_prefix_first[], accu_rsp_prefix_second[];
 extern const uint32_t accu_rsp_prefix_wait_first[], accu_rsp_prefix_wait_second[];
-extern void accu_rsp_prefix_cause(struct prefix_irq_window *, uint32_t timeout);
 
 static inline uint32_t prefix_cause(void)
 {

@@ -2,6 +2,7 @@
 #include "device_overlap.h"
 #include "cpu_rsp_timing.h"
 #include "rdp_startup.h"
+#include "rsp_prefix.h"
 #include "rdp_vi.h"
 #include "rdram_fixtures.h"
 
@@ -1412,12 +1413,17 @@ __attribute__((cold)) static void emit_shade_blend(unsigned, struct text_chunk *
 __attribute__((cold)) static void emit_end_issue(struct text_chunk *, rdp_text_line);
 __attribute__((cold)) static void emit_ring_restart(struct text_chunk *, rdp_text_line);
 __attribute__((cold)) static void emit_short_dma(struct text_chunk *, rdp_text_line);
+__attribute__((cold)) static void emit_dma_visibility(struct text_chunk *, rdp_text_line);
 __attribute__((cold)) static void emit_short_sp(struct text_chunk *, rdp_text_line);
 
 __attribute__((cold)) void accu_rdp_end_extensions_emit(unsigned id, struct text_chunk *chunk, rdp_text_line emit)
 {
     if (id == RDP_RING_RESTART_ID) {
         emit_ring_restart(chunk, emit);
+        return;
+    }
+    if (id == RSP_DMA_512_VIS_ID) {
+        emit_dma_visibility(chunk, emit);
         return;
     }
     if (id == RSP_DMA_512_ID) {
@@ -3131,10 +3137,207 @@ __attribute__((cold)) static void emit_ring_restart(struct text_chunk *chunk, rd
         }
 }
 
+
+enum { VIS512_IDLE, VIS512_READ, VIS512_WRITE, VIS512_SEAM_READ, VIS512_SEAM_WRITE, VIS512_ARMS };
+enum { VIS512_PHASES = 5, VIS512_VISITS = 2, VIS512_TRIALS = VIS512_PHASES * VIS512_ARMS };
+enum { VIS512_IRQ = 1, VIS512_CURSOR = 2, VIS512_PAYLOAD = 4, VIS512_BUSY = 8,
+       VIS512_WAIT_TIMING = 16, VIS512_IRQ_TIMING = 32 };
+static const unsigned visibility_delays[VIS512_PHASES] = {1, 17, 21, 24, 47};
+
+struct visibility_run {
+    struct prefix_irq_window irq;
+    uint32_t source, first_busy, second_busy, waits, rsp_mem, rsp_dram;
+    uint32_t status, pending, ack, pc, mem, dram, rd_len, wr_len, hash[2], failed;
+};
+
+static struct visibility_run (*visibility_runs)[VIS512_PHASES][VIS512_ARMS];
+static unsigned visibility_count;
+
+static void stage_visibility512(volatile uint32_t *ram, volatile uint32_t *local,
+                                uint32_t source, unsigned arm, unsigned phase)
+{
+    volatile uint32_t *const code = (void *)(0xa4001000 + RSP_STARTUP_IMEM);
+    const uint32_t offer = *accu_rsp_visibility_offer | ((arm & 1) ? 0 : 0x800u);
+    code[accu_rsp_visibility_offer - accu_rsp_visibility_begin] = arm ? offer : 0;
+    short_sp_dmem[RSP_STARTUP_INPUT / 4] = source;
+    short_sp_dmem[RSP_STARTUP_INPUT / 4 + 1] = visibility_delays[phase];
+    for (unsigned i = 0; i < SHORT_SP_WORDS; ++i) {
+        const uint32_t word = guard ^ i;
+        ram[i] = word;
+        local[i] = ~word;
+    }
+    ram[-1] = short_sp_dmem[RSP_STARTUP_DATA / 4 - 1] = clear_color;
+    ram[SHORT_SP_WORDS] = local[SHORT_SP_WORDS] = clear_depth;
+    volatile uint32_t *const output = short_sp_dmem + RSP_VISIBILITY_OUTPUT / 4;
+    for (unsigned i = 0; i < 5; ++i)
+        output[i] = UINT32_MAX;
+    *short_sp_pc = RSP_STARTUP_IMEM;
+    *sp_status = SP_WSTATUS_CLEAR_INTR | SP_WSTATUS_CLEAR_BROKE;
+    dma_barrier();
+}
+
+static bool measure_visibility512(struct visibility_run *r, unsigned arm, unsigned phase, unsigned words)
+{
+    const bool outgoing = arm && !(arm & 1);
+    const unsigned source = SHORT_SP_SOURCE + (arm >= VIS512_SEAM_READ ? 0x700 : 0x400);
+    volatile uint32_t *const ram = UncachedAddr(area(source));
+    volatile uint32_t *const local = short_sp_dmem + RSP_STARTUP_DATA / 4;
+    volatile const uint32_t *const output = short_sp_dmem + RSP_VISIBILITY_OUTPUT / 4;
+    r->source = bus(area(source));
+    stage_visibility512(ram, local, r->source, arm, phase);
+    if (dma512_ip2()) {
+        r->failed |= VIS512_IRQ;
+        return false;
+    }
+    accu_rsp_prefix_cause(&r->irq, TICKS_FROM_MS(4));
+    r->pending = *mi_interrupt;
+    r->status = *sp_status;
+    r->pc = *short_sp_pc;
+    r->mem = short_sp_regs[0];
+    r->dram = short_sp_regs[1];
+    r->rd_len = short_sp_regs[2];
+    r->wr_len = short_sp_regs[3];
+    *sp_status = SP_WSTATUS_CLEAR_INTR | SP_WSTATUS_CLEAR_BROKE;
+    dma_barrier();
+    r->ack = *mi_interrupt;
+    if (!r->irq.hi || !(r->pending & SHORT_SP_INTERRUPT) || (r->ack & SHORT_SP_INTERRUPT) ||
+        dma512_ip2() || (r->status & 0x4fu) != 0x43u || r->pc != RSP_STARTUP_IMEM + 4 * words) {
+        r->failed |= VIS512_IRQ;
+        return false;
+    }
+    r->first_busy = output[0];
+    r->second_busy = output[1];
+    r->waits = output[2];
+    r->rsp_mem = output[3];
+    r->rsp_dram = output[4];
+    if (r->first_busy > 1 || r->second_busy > 1 ||
+        (!arm && (r->first_busy || r->second_busy || r->waits)))
+        r->failed |= VIS512_BUSY;
+    if (arm && (r->mem != RSP_STARTUP_DATA + RSP_STARTUP_BYTES ||
+                r->dram != r->source + RSP_STARTUP_BYTES ||
+                r->rd_len != 0xff8 || r->wr_len != 0xff8 ||
+                r->mem != r->rsp_mem || r->dram != r->rsp_dram))
+        r->failed |= VIS512_CURSOR;
+
+    r->hash[0] = r->hash[1] = 2166136261u;
+    for (unsigned i = 0; i < SHORT_SP_WORDS; ++i) {
+        const uint32_t word = guard ^ i;
+        const uint32_t current_ram = ram[i], current_local = local[i];
+        if (current_ram != (outgoing ? ~word : word) || current_local != (arm && !outgoing ? word : ~word))
+            r->failed |= VIS512_PAYLOAD;
+        r->hash[0] = (r->hash[0] ^ current_ram) * 16777619u;
+        r->hash[1] = (r->hash[1] ^ current_local) * 16777619u;
+    }
+    if (ram[-1] != clear_color || short_sp_dmem[RSP_STARTUP_DATA / 4 - 1] != clear_color ||
+        ram[SHORT_SP_WORDS] != clear_depth || local[SHORT_SP_WORDS] != clear_depth)
+        r->failed |= VIS512_PAYLOAD;
+    return true;
+}
+
+static void score_visibility512(struct visibility_run *r, unsigned phase, unsigned arm)
+{
+    static const uint8_t waits[VIS512_PHASES][VIS512_ARMS] = {
+        {0, 13, 12, 15, 13}, {0, 3, 1, 4, 2}, {0, 0, 0, 2, 0},
+        {0, 0, 0, 0, 0}, {0, 0, 0, 0, 0},
+    };
+    static const uint8_t irq_center[VIS512_PHASES][VIS512_ARMS] = {
+        {34, 98, 90, 106, 94}, {82, 98, 90, 106, 94}, {94, 98, 98, 106, 98},
+        {102, 106, 106, 106, 106}, {174, 174, 174, 174, 174},
+    };
+    const int32_t delta = (int32_t)(r->waits - waits[phase][arm]);
+    const int32_t tolerance = phase == 1 || phase == 2 || phase == 3 ? 3 : 2;
+    /* The middle apertures report individual transition states. Score
+       the repeatable BUSY and clear anchors at the outside apertures. */
+    if (arm && (delta < -tolerance || delta > tolerance ||
+        (!phase && (!r->first_busy || !r->second_busy)) ||
+        (phase == VIS512_PHASES - 1 && (r->first_busy || r->second_busy || r->waits))))
+        r->failed |= VIS512_WAIT_TIMING;
+    const int32_t center = irq_center[phase][arm];
+    const int32_t irq_lo = (int32_t)(r->irq.lo - r->irq.release);
+    if (irq_lo < center - 20 || (int32_t)r->irq.hi > center + 20)
+        r->failed |= VIS512_IRQ_TIMING;
+}
+
+__attribute__((cold)) static void dma_visibility512(struct accu_result *result)
+{
+    visibility_count = 0;
+    if (!idle(result))
+        return;
+    if (!visibility_runs)
+        visibility_runs = malloc(VIS512_VISITS * sizeof *visibility_runs);
+    if (!visibility_runs) {
+        accu_skip(result, 2);
+        return;
+    }
+    if (!prepare(result) || !accu_overlap_sp_claim(result))
+        return;
+    accu_on_cleanup(restore_short_sp);
+    const unsigned words = accu_rsp_visibility_end - accu_rsp_visibility_begin;
+    if (!accu_rsp_dma_work_prepare(accu_rsp_visibility_begin, words)) {
+        accu_skip(result, 3);
+        return;
+    }
+    *(volatile uint32_t *)0xa430000c = 2;
+    dma_barrier();
+    memset(visibility_runs, 0, VIS512_VISITS * sizeof *visibility_runs);
+    uint32_t failed = 0;
+    for (unsigned visit = 0; visit < VIS512_VISITS; ++visit) {
+        visibility_count = visit + 1;
+        for (unsigned i = 0; i < VIS512_TRIALS; ++i) {
+            const unsigned j = visit ? VIS512_TRIALS - i - 1 : i;
+            const unsigned phase = j / VIS512_ARMS, arm = j % VIS512_ARMS;
+            struct visibility_run *const r = &visibility_runs[visit][phase][arm];
+            const bool complete = measure_visibility512(r, arm, phase, words);
+            if (complete)
+                score_visibility512(r, phase, arm);
+            failed |= !!(r->failed & ~(VIS512_WAIT_TIMING | VIS512_IRQ_TIMING)) << arm;
+            failed |= !!(r->failed & VIS512_WAIT_TIMING) << (VIS512_ARMS + arm);
+            failed |= !!(r->failed & VIS512_IRQ_TIMING) << (2 * VIS512_ARMS + arm);
+            if (!complete)
+                goto done;
+        }
+    }
+done:
+    accu_exact(result, failed, 0);
+}
+
+__attribute__((cold)) static void emit_dma_visibility(struct text_chunk *chunk, rdp_text_line emit)
+{
+    for (unsigned v = 0; v < visibility_count; ++v)
+        for (unsigned p = 0; p < VIS512_PHASES; ++p)
+            for (unsigned a = 0; a < VIS512_ARMS; ++a) {
+                const struct visibility_run *const r = &visibility_runs[v][p][a];
+                if (!r->source)
+                    continue;
+                emit(chunk, "ACCU64/1 SP512VIS %u %u %u %u %u %06x %u %u %u %08x %02x\n",
+                     RSP_DMA_512_VIS_ID, v, p, a, visibility_delays[p], r->source,
+                     r->irq.release, r->irq.lo, r->irq.hi, r->irq.cause, r->failed);
+                emit(chunk, "ACCU64/1 SP512VISRSP %u %u %u %u %u %u %04x %06x\n",
+                     v, p, a, r->first_busy, r->second_busy, r->waits, r->rsp_mem, r->rsp_dram);
+                emit(chunk, "ACCU64/1 SP512VISEND %u %u %u %03x %02x %02x %03x %04x %06x %08x %08x %08x %08x\n",
+                     v, p, a, r->status, r->pending, r->ack, r->pc, r->mem, r->dram,
+                     r->rd_len, r->wr_len, r->hash[0], r->hash[1]);
+                if (!a || !r->irq.hi)
+                    continue;
+                const unsigned control = a >= VIS512_SEAM_READ ? a - 2 : VIS512_IDLE;
+                const unsigned comparisons[] = {control, a - 1};
+                for (unsigned k = 0; k < (a & 1 ? 1u : 2u); ++k) {
+                    const unsigned c = comparisons[k];
+                    const struct visibility_run *const b = &visibility_runs[v][p][c];
+                    if (b->irq.hi)
+                        emit(chunk, "ACCU64/1 SP512VISDELTA %u %u %u %u %+d %+d %+d\n",
+                             v, p, a, c, (int32_t)(r->irq.lo - r->irq.release - b->irq.hi),
+                             (int32_t)(r->irq.hi - b->irq.lo + b->irq.release),
+                             (int32_t)(r->waits - b->waits));
+                }
+            }
+}
+
 const struct accu_test accu_rdp_end_issue_tests[] = {
     {RDP_END_ISSUE_ID, "rdp.end-offer-issue-timing", end_issue},
     {RDP_SHORT_SP_ID, "rdp.short-sp-matched-end", short_sp_matched_end},
     {RSP_DMA_512_ID, "rsp.dma.serial-512", short_dma_512},
     {RDP_RING_RESTART_ID, "rdp.drained-ring-restart", ring_restart},
+    {RSP_DMA_512_VIS_ID, "rsp.dma.rsp-busy-512", dma_visibility512},
     {0},
 };
