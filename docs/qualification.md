@@ -1,5 +1,74 @@
 # Console qualification
 
+## Short single-row SP DMA at matched END deadlines
+
+ID 1156 matched all 64 active/idle pairs on two independent
+cold NTSC N64 boots and their dedicated USB selections.
+The ROM SHA-256 is
+`9f714b322307220664f7edf04b369359a4fedc71174d803006efdef4d801805a`.
+The console used libdragon `e356bf3f56f7`, Expansion Pak,
+EverDrive-64 X7 and four neutral controllers. The existing
+#1154 control matched in the cold and targeted batches.
+[Fixture](rdp.md#short-single-row-sp-dma-at-matched-end-deadlines)
+
+Every launch was at VI half-line 192 with AI idle. Blank
+and visible used the same RGBA16 mode and origin with
+H_START either zero or `006C02EC`. The idle END writes
+began 4 to 6
+Count after the paired active pre-write samples. At least
+455 SP rows remained immediately after DP ACK in every active
+arm. Each direction passed its payload, guard, final cursor,
+LEN and raw SP/ACK checks. Every draw reproduced the full
+color/depth hashes `438D4965/16F0EEC5` and both surface guards.
+
+Cursor differences are taken immediately after the last
+END write. Timing differences are active minus idle-SP
+and use each run's last END bracket as its clock origin.
+Rows count completed descriptors by the final offer.
+
+| DMA | VI | Final cursor, bytes | Terminal CURRENT, Count | First raw MI.DP, Count | Completed rows |
+| --- | --- | ---: | ---: | ---: | ---: |
+| 320-byte read | blank | −1,704 | +146,269 to +148,228 | +156,162 to +158,257 | 1,015 to 1,019 |
+| 320-byte read | visible | −1,464 | +226,995 to +232,435 | +241,448 to +247,713 | 902 to 906 |
+| 320-byte seam read | blank | −1,704 | +165,152 to +166,278 | +176,124 to +177,384 | 954 to 961 |
+| 320-byte seam read | visible | −1,864 to −1,624 | +245,055 to +248,160 | +260,587 to +264,189 | 847 to 854 |
+| 176-byte write | blank | −1,464 | +119,921 to +121,239 | +127,548 to +128,822 | 1,638 to 1,642 |
+| 176-byte write | visible | −1,464 | +188,785 to +191,630 | +201,031 to +203,909 | 1,470 to 1,482 |
+| 8-byte write | blank | −560 | +34,860 to +35,526 | +37,161 to +37,742 | 2,982 to 3,011 |
+| 8-byte write | visible | −800 to −560 | +48,525 to +49,863 | +51,653 to +52,991 | 2,598 to 2,622 |
+
+The extra raw DP delay with scanout enabled, after
+subtracting the corresponding blank active/idle contrast,
+was +83,914 to +89,521 Count for the in-page read,
++83,203 to +88,065 for the seam read, +72,568 to +75,536
+for the 176-byte write and +14,194 to +15,345 for the
+8-byte write. The signed reports retain the independently
+bracketed terminal CURRENT, raw DP and their tail.
+
+The fixture scores final post-write CURRENT within a
+480-byte allowance of the calibrated signed difference.
+It scores terminal CURRENT and raw DP against their own
+rounded centers with 10% allowance for this geometry.
+The earlier #1154 and q1701 emulator receipts motivate the
+short descriptors. They use separate cartridges and workloads.
+
+Both 813-row cold batches and their USB selections reproduced
+every prior outcome, including the known X7 #139 difference.
+All eight diagnostic build combinations compiled within the
+4 MiB budget. The host suite ran 75 tests with three skips
+and no failures. Qualification used raw USB.
+
+| Evidence | SHA-256 |
+| --- | --- |
+| Cold boot A and USB selections | `70c8b7ff9b6895e7c8f01be79ba41342dfafa9ca47298cbf090ee0f3148ae7ed` |
+| Cold boot B and USB selections | `268fdbd1f66342c8ca03059a97c98bffcfb7a8d1d78c840fae6a0d1436577a1d` |
+| Calibration boot and USB selections | `9c120fc91510a4fe8ff084675fc1bfb45825b0e9c8041b48306f56c9d36caf1b` |
+| q1701 ares SP descriptor census | `89bf0214e04d275821299e714bde3d6a8f7ab5c424374d9e2db0e1d60b4b1cda` |
+| #1154 ares composition comparison | `ba4ac69176dfc20cc7c28f68febd311a1044c27a95dbb0dc235acdd841ecd851` |
+
+The exact ROM, verified brackets and raw captures are
+archived by ROM SHA-256 under `Accu64Validation/runs`.
+
 ## RSP-side 512-byte DMA visibility
 
 ID 1039 matched across 200 trials on two independent NTSC N64 cold
