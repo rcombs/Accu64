@@ -1771,6 +1771,28 @@ payload and instruction/data selection. Bytes 0 and 1
 cover the disjoint DMEM and IMEM controls. Bytes 2 and 3
 cover the early and late comparisons for each bank.
 
+ID 1042 emits `SIPHALTENV` with the ID, detected controller
+mask, SI-only latency, SP source and watched SI packet addresses,
+row count and stride. `SIPHALT` gives the visit, mode (running
+or halted), schedule (disjoint, early or after drain), desired
+SI-to-SP phase, SI destination, failure flags, terminal PC,
+SP_STATUS and MI before ACK.
+
+`SIPHALTEDGE` adds the edge index and Count bracket to the three
+trial indices. The order is SP release, PIF upload through its
+acknowledgement, SI_RD64B, raw MI.SP, first SP BUSY, first SP drain,
+first new backing marker and raw MI.SI. `SIPHALTSTATE` retains the
+full sample aperture, SP_STATUS, SI_STATUS, raw MI and readback word
+at raw SP, drain, first new marker and raw SI. `SIPHALTWORDS` retains
+the P1 and marker words before launch, in final IMEM and in RDRAM
+after both devices drain. `SIPHALTDELTA` gives signed DMA-drain-minus-
+BREAK and SI-publication-minus-drain brackets.
+
+The result uses one byte per mode for disjoint controls followed
+by one byte per mode for the two same-address schedules. Bits 0–4
+in each byte report SI, SP, DMA edge observation, event order
+and payload respectively.
+
 ID 1155 emits `RDPRING` with ID, reciprocal trial, list
 (0 prior, 1 next), hex START, END and readable START latch,
 then decimal END write, terminal CURRENT and first raw DP

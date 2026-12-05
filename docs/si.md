@@ -605,6 +605,39 @@ guards, terminal SP cursors, and raw SI and SP ACK.
 [Raw report format](results.md#text) ·
 [Console qualification](qualification.md#si-publication-at-a-later-sp-source-row)
 
+## SI publication after RSP BREAK
+
+ID 1042 reuses #1041's 120-row incoming IMEM transfer and neutral
+PIF command for the detected controller mask. It places the guarded
+SI packet in the final row at offset `0x48` so the exact copied
+bytes survive until readback. The two RSP launch programs differ at
+one resident instruction immediately after the RD_LEN write. One
+executes BREAK and the other executes a NOP and waits for DMA_BUSY
+to clear before BREAK. Every source row carries identical code in
+the two modes.
+
+The disjoint control measures DMA drain with SI publishing to a
+different address while SP DMA is busy. The early arm uses that
+measurement and a separate SI-only latency measurement to schedule
+a fresh WR64B and RD64B. It requires raw SP BREAK first in the halted
+mode and new backing data and raw MI.SI while DMA is still busy in
+both modes. The late control starts its fresh SI upload after observed
+DMA drain and a 4,096-Count wait. Both modes must copy the exact new
+packet in the early arm and the exact old packet in the late and
+disjoint arms. The test also checks the rest of terminal IMEM, SI
+guards, terminal BREAK PC and the two raw interrupt acknowledgements.
+
+The CPU samples Count, an uncached backing word, raw MI, SI_STATUS
+and SP_STATUS during DMA. The halted arm has no ongoing RSP
+instruction issue. The fixture reads IMEM and SP_PC after drain.
+Two visits reverse the order of the paired modes and of the overlapping
+schedules. Timing is reported as signed intervals with the CPU sampling
+aperture retained. The independent #1041 case measures publication
+against a live source-row crossing.
+
+[Raw report format](results.md#text) ·
+[Console qualification](qualification.md#si-publication-after-rsp-break)
+
 ## SP DMA progress and normal completion with an AI FIFO
 
 ID 1024 repeats the drained-RDP setup from 1020 in both arms. The
