@@ -1032,6 +1032,49 @@ DMA-minus-control interval. Fetch intervals continue to track
 overlap between END and CURRENT apertures.
 [Raw report format](results.md#text) · [Console qualification](qualification.md#separate-graphics-rsp-release-to-start-score)
 
+### Graphics startup after serial DMEM and IMEM DMA
+
+The standalone companion to #1146 boots from the first 128 bytes of
+IMEM. It issues one 0x800-byte RDRAM-to-DMEM read and waits for an RSP
+BUSY read of zero. After a fixed 64-iteration gap it issues a single
+incoming row to `0x1080` and waits again before jumping into the
+copied program. A resident BREAK at that entry leaves the execution
+marker unset. The copy source contains a fixed prologue before its
+DPC START write, then END offers at +8, +48, and +144. A longer
+fixed interval before the last offer lets the observer ACK the old
+FullSync separately. Both source buffers are 4 KiB aligned.
+
+Each reciprocal sweep crosses two IMEM lengths (0x800 and 0x0F80)
+with the same predecessor fill either drained or still active.
+The short arm uses #385's 2 KiB length with this fixture's serial
+DMEM prelude and fixed prologue. Neither arm changes the copied
+producer code. VI keeps the NTSC beam running with H_START zero.
+Both release schedules use the transition to VI_CURRENT 118 and
+the same Count delay. The raw packet gives the actual phase and
+predecessor END offer. It includes the old DPC tuple on both sides
+of release, both FullSync witnesses as applicable, terminal SP
+cursors, payloads, checksum, color markers and guards.
+
+The boot code sets one SP signal immediately after each RD_LEN
+write and another after its first zero BUSY read. CPU snapshots
+also look for the matching active cursor and an independent
+terminal-cursor/BUSY-clear sample. Admission and first-zero
+brackets include marker publication and CPU polling. A missing
+CPU witness stays unobserved. Keep overlapping signed intervals
+and the raw SP, DPC and MI fields when comparing event order.
+
+```sh
+gmake -C tests/rdp_dma_start N64_INST="$HOME/Library/Developer/Accu64SDK/e356bf3f56f7"
+python3 tools/check_rdp_dma_start.py report.bin --summary --check
+```
+
+Collect the single USB packet through the shared console queue.
+Omit `--summary` for all absolute Count stamps and raw register
+samples. Omit `--check` to inspect incomplete arms and failed
+guards. Summary pairs retain active-minus-drained and long-minus-short
+timing independently for each milestone.
+[Console qualification](qualification.md#graphics-startup-after-serial-dmem-and-imem-dma)
+
 ## Graphics RSP yields with a live list wrap
 
 ID 1145 uses the #381 graphics and audio scalar workloads, two
