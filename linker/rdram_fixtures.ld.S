@@ -36,6 +36,7 @@ SECTIONS {
     .accu64_setup_snapshots (NOLOAD) : ALIGN(16) {
 #if DIAGNOSTIC_ROWS != 0
         *(.gnu.linkonce.b.accu64_shade_blend)
+        build/vi_paced_rdp.o(.bss.renderer_tail)
 #endif
         build/sp_io_full.o(.bss.sp_io_results)
 
