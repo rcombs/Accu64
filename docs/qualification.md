@@ -1,5 +1,55 @@
 # Console qualification
 
+## Eight-byte DMEM write behind a maximal IMEM read
+
+ID 1044 passed all 12 trials in two independent cold NTSC N64
+boots of the scored cartridge. The console used an Expansion Pak,
+EverDrive-64 X7 volatile USB upload, four neutral controllers and
+libdragon `e356bf3f56f7`. The exact ROM SHA-256 is
+`6a2a630ebff7f8ad5772ec44ef1270a0850a730c7f8f9e5397a35f5933bef675`.
+[Fixture](rsp.md#eight-byte-dmem-write-behind-a-maximal-imem-read)
+
+The RSP's STATUS before WR_LEN showed BUSY with FULL clear. The
+post-store STATUS showed BUSY/FULL after the RSP wrote both DMEM
+words. In the mutation arm, the outgoing write returned `64A91F30`
+and `B5D2E077`. The unchanged-pattern arm returned `EA4B1D28`
+and `59398C00`. The CPU retained both RDRAM sentinels and observed
+matching primary IMEM/source cursors at rows 4, 128 and 250 while
+the successor waited. Terminal IMEM, destination guards, DMA
+addresses and LEN aliases matched.
+
+| Arm | First change after release, Count | BUSY clear after release, Count | First change minus BUSY clear, Count | Raw MI.SP minus BUSY clear, Count | Active short BUSY observed |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Original words | +139,122 to +139,526 | +139,122 to +139,526 | −212 to +212 | +901 to +2,401 | 0/6 |
+| Post-offer replacement | +139,036 to +139,462 | +139,036 to +139,462 | −238 to +238 | +902 to +1,230 | 0/6 |
+
+The CPU saw active successor BUSY in 0 trials. It saw
+both words changed in the first publication sample in 12 trials.
+The two sequential reads share one bracket, so a mixed sample
+bounds publication within that aperture. The CPU also sampled
+raw MI.SP clear at drain and before requesting the later BREAK.
+The requested BREAK set raw MI.SP and ACK cleared it.
+
+The focused calibration included a cold boot and a targeted rerun.
+Its 12 trials also preserved the original and replacement outcomes.
+The focused observer caught active successor BUSY in three trials
+and one changed word in the first publication sample in two trials.
+The scored cartridge runs #1044 with the maximal-DMA family to
+acquire the same contiguous arena. The late full-batch pilot
+reached the memory guard in both #1044 and the subsequent #393
+selection. Both final cold batches reproduced all 817 prior
+outcomes, including #393. All eight build configurations compiled.
+The host suite ran 75 tests with three skips and no failures.
+
+| Evidence | SHA-256 |
+| --- | --- |
+| First cold raw USB | `a23f078825077fee4b0028a38bc77c35c90895a289ca023fdef67d01f43f8c66` |
+| Second cold raw USB | `78c60de80cc3b5c679bb09f6bd71673449d759d47aa36a3a4e1e8d84a515d085` |
+| Supplied progressive emulator receipt | `7c612847e862cc6a99950767d8f4a131677aa4de6528fa74cd7623fc53f3b2ef` |
+
+The ROM, raw captures and exact signed ranges are archived by ROM
+SHA-256 under `Accu64Validation/runs`.
+
 ## CPU DMEM read at DMA ownership rollover
 
 ID 1043 passed 336 load and no-load trials, plus eight promotion
