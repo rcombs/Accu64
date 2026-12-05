@@ -181,6 +181,35 @@ at least +8 Count of excess in both the absolute cold time and the
 cold-minus-warm penalty relative to its enabled-empty pair.
 [Console qualification](qualification.md#instruction-cache-demand-with-silent-ai)
 
+### Empty AI queue demand near a VI line transition
+
+This separate cartridge keeps VI_CONTROL at `13016`, H_START at zero,
+and AI enabled at DACRATE `05F0`. The fixture uses the same fixed Count/JALR
+body and branch target as the silent AI DMA test. It runs one arm without
+submitting audio and a second after a 64-byte silent transfer drains and is
+acknowledged. Each demand reads AI_LEN before and after the timed region,
+and each sweep has SP, DPC, PI, SI and AI activity guards.
+
+The guest visits VI_CURRENT 116, 120 and 168 in both directions. It brackets
+the preceding line's first observed read, then schedules 29 phases around
+the projected next transition. The phase grid spans −168 to +168 Count in
+12-Count steps. Warm and cold visits alternate order. The packet preserves
+raw Count windows and beam reads, signed offsets from the projected edge,
+and cold-minus-warm and cold-minus-flank differences. Projected offsets use
+the anchor bracket plus the nominal scanline period.
+
+```sh
+gmake -C tests/ifetch_empty N64_INST="$HOME/Library/Developer/Accu64SDK/e356bf3f56f7"
+python3 tools/check_ifetch_empty.py report.bin --summary
+```
+
+Collect the raw USB packet through the shared console queue. Omit
+`--summary` to retain each individual measurement. The optional
+`--check-tail` expects one cold demand from requested phases −60 through
+−12 to exceed both flank controls by at least 40 Count on each line,
+in each sweep direction and playback history.
+[Console qualification](qualification.md#empty-ai-queue-demand-near-a-vi-line-transition)
+
 ## Instruction cache after SP DMA
 
 Each arm writes a two-instruction function into a private aligned cache line, writes back the data cache, and calls the function through KSEG0 to warm the instruction cache. The function returns 42. An eight-byte SP-to-RDRAM DMA updates the return delay slot so the same function returns 43 when fetched from memory. The test verifies the new instruction through the uncached alias before executing one `CACHE` operation and calling the cached function again. [Fixture setup and controls](../src/cpu.c)
