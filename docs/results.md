@@ -504,6 +504,17 @@ one bit per failing arm. The per-trial trace retains the check bitmap.
 and the signed lower and upper bounds for terminal CURRENT and raw DP,
 relative to each arm's final END write.
 
+ID 1152 uses the same fields with the prefix `RDPSHADE96`
+and four covered arms. Offer index 1 and phase 1 give the
+first joint sample after the second END. In the result word,
+the five nibbles from least significant to most significant
+score structure and guards, color and depth, early CURRENT,
+raw DP timing and terminal CURRENT timing. Within each nibble
+the bit index is the arm. The per-trial failure bitmap records
+early CURRENT at bit 8 and terminal CURRENT timing at bit 9.
+Bit 7 records the raw DP timing. Signed reciprocal intervals
+use the same `DELTA` format as #1147.
+
 
 ID 1141 uses `RDPOP`, `RDPOPTIME`, `RDPOPPIXELS` and
 `RDPOPSAMPLE` with the bulk fields used by #1140. Arms 0–2 use

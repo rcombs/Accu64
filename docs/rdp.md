@@ -590,6 +590,30 @@ The reciprocal pass reports signed differences for each mode bit
 with the other held fixed, and covered minus zero width.
 [Console qualification](qualification.md#shade-only-framebuffer-read-and-force-blend-timing)
 
+#### 96-pixel covered holdout
+
+ID 1152 uses the four covered mode combinations and changes
+the authored width from 192 to 96 pixels. Its 80 rows, eight
+packets, surface, mode words, coverage destination, Z controls
+and END schedule match #1147. The two widths have separate
+results and telemetry. #1147 supplies the zero-width control.
+
+The same joint sample immediately after the second END checks
+CURRENT between the prologue END and list start +0x80, with DMA
+busy and the sample ending within +128 Count of that write.
+The fixture retains the actual observed CURRENT and STATUS
+and scores this aperture apart from terminal fetch and raw DP.
+Read-off terminal CURRENT and DP are bounded at +9,200 to
++10,600 and +19,500 to +21,800 Count from final END. Read-on
+uses +28,000 to +30,600 and +50,000 to +52,800.
+
+The force-only arm accepts the two measured reciprocal color
+and surface-hash tuples. The other modes have one tuple each.
+Both depth words, the depth hash and both guards are scored.
+The reciprocal signed DP contrasts give the image-read and
+force-blend effects with the other bit held fixed.
+[Console qualification](qualification.md#shade-only-blend-at-a-second-width)
+
 ## VI scanout and paced FullSync
 
 IDs 378 and 379 compare the latency from the final CPU write to
