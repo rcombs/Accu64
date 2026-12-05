@@ -396,6 +396,40 @@ signed CURRENT and DP ranges have independent timing checks.
 [Raw report format](results.md#text) ·
 [Console qualification](qualification.md#short-sp-dma-at-matched-end-deadlines)
 
+### Short single-row SP DMA at matched END deadlines
+
+ID 1156 uses the authored #1154 graphics workload with
+four RSP DMA modes. Each mode repeats one single-row
+descriptor: a 320-byte read within a 2 KiB page, a 320-byte
+read split after 256 bytes, a 176-byte write, or an 8-byte
+write. The RSP issues the descriptors and waits for BUSY
+to clear before repeating. DMEM and RDRAM payloads and
+guards are separately verified, along with both terminal
+cursors, LEN aliases, BREAK and raw MI.SP acknowledgement.
+
+Each active arm records all 64 actual END write brackets.
+Its matched idle-SP replay uses the active pre-write Counts
+as deadlines. Both arms start on VI half-line 192 with AI
+idle. Blank and visible arms use the same RGBA16 mode,
+timings and scanout origin. The blank arm sets the horizontal
+window to zero. Two visits exchange the draw regions and
+reverse the DMA/VI arm order.
+
+Reports retain actual submission jitter, joint END/CURRENT/
+STATUS/MI samples at the first, midpoint and final offers,
+and separate brackets for terminal CURRENT and raw MI.DP.
+The signed cursor differences compare the paired samples
+before and after each landmark. The signed elapsed-time
+differences use each arm's own final END bracket. Both
+arms verify the same color and depth hashes, the surface
+guards, and DP acknowledgement. An SP sample just after DP
+ACK confirms that the active RSP still has rows to transfer.
+The score checks the final post-write cursor difference
+and both signed Count intervals independently.
+
+[Raw report format](results.md#text) ·
+[Console qualification](qualification.md#short-single-row-sp-dma-at-matched-end-deadlines)
+
 ### Draw-side texture use at fixed END offsets
 
 ID 1136 uses the same shaded, Z-enabled geometry, command region,

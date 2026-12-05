@@ -580,6 +580,29 @@ schedule failures. Bits 8–11 score the paired terminal CURRENT
 delays and bits 12–15 score paired raw DP delays. Both timing
 groups use the final-END-relative bounds.
 
+ID 1156 emits the paced END fields with prefix `RDPROW`. Its
+arm is twice the DMA mode index plus one for the parked-SP
+replay. Mode indices 0–3 are in-page read 320, split read 320,
+write 176 and write 8. Each pair emits the active arm first.
+`RDPROWENV` gives trial, DMA bytes, RDRAM address, VI origin,
+H_START, initial and final beam reads, SP release or matched
+HALT write bracket, terminal SP PC, raw and post-ACK MI, and
+both LEN aliases. `RDPROWSP` gives trial, witness index
+(first END, final END, just after DP ACK, or SP drain), Count bracket, remaining
+rows, SP_STATUS, MEM_ADDR and both DRAM_ADDR reads.
+
+`RDPROWWRITE` gives trial, offer index, target, actual write
+bracket and signed pre-write jitter for every offer.
+`RDPROWCURSOR` gives pair, landmark and signed active-minus-idle
+CURRENT before and after that landmark, in bytes.
+`RDPROWDELTA` gives pair, edge name and signed active-minus-idle
+Count interval relative to each arm's final END write.
+`RDPROWSCORE` gives pair and a three-bit cursor, terminal
+CURRENT and raw DP failure mask, in that order. Result
+bits 0–15 score the paired functional checks. Bits 16–19,
+20–23 and 24–27 score cursor, terminal CURRENT and raw DP,
+respectively, in DMA mode order.
+
 ID 1141 uses `RDPOP`, `RDPOPTIME`, `RDPOPPIXELS` and
 `RDPOPSAMPLE` with the bulk fields used by #1140. Result bits
 15–17 score the signed reject-minus-pass CURRENT intervals and
