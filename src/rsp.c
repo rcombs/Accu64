@@ -5337,6 +5337,19 @@ bool accu_dmem_bw_finish(const struct dmem_bw_geometry *g, bool running)
     return true;
 }
 
+static bool save_dmem_bw_program(unsigned words)
+{
+    const unsigned reg = 8;
+    save_dma_addresses();
+    for (unsigned i = 0; i < PROGRESS_WIDTH / 4; ++i)
+        saved_dma_bank[i] = sp_dmem[i];
+    restore.dma_bank = sp_dmem;
+    if (!save_registers(&reg, 1, words))
+        return false;
+    restore.dma_register[0] = sp_dmem[SAVED_REGISTER_OFFSET / 4];
+    return true;
+}
+
 __attribute__((cold)) bool accu_dmem_bw_max_stage(struct dmem_bw_geometry *g, uint32_t *ram, bool save)
 {
     const uint32_t source = (uintptr_t)ram & 0x007fffffu;
@@ -5348,16 +5361,8 @@ __attribute__((cold)) bool accu_dmem_bw_max_stage(struct dmem_bw_geometry *g, ui
         ACTIVE_MFC0(8, SP_DMA_BUSY_REG), 0x1500fffeu, 0,
         13,
     };
-    if (save) {
-        const unsigned reg = 8;
-        save_dma_addresses();
-        for (unsigned i = 0; i < PROGRESS_WIDTH / 4; ++i)
-            saved_dma_bank[i] = sp_dmem[i];
-        restore.dma_bank = sp_dmem;
-        if (!save_registers(&reg, 1, sizeof code / sizeof *code))
-            return false;
-        restore.dma_register[0] = sp_dmem[SAVED_REGISTER_OFFSET / 4];
-    }
+    if (save && !save_dmem_bw_program(sizeof code / sizeof *code))
+        return false;
     write_program(code, sizeof code / sizeof *code);
     for (unsigned row = 0; row < MAX_IMEM_ROWS; ++row)
         for (unsigned i = 0; i < PROGRESS_WIDTH / 4; ++i)
@@ -5377,18 +5382,17 @@ __attribute__((cold)) bool accu_dmem_bw_max_prepare(struct dmem_bw_geometry *g)
     return max_imem_source && accu_dmem_bw_max_stage(g, max_imem_source, true);
 }
 
-__attribute__((cold)) bool accu_dmem_bw_max_reserve(uint32_t first, uint32_t last)
+static bool reserve_dmem_bw_source(uint32_t first, uint32_t end, unsigned slack)
 {
     if (max_imem_owner)
         return false;
-    /* Accept only a reservation that owns the whole union of fixed runs.
-     * Earlier allocations can place the heap above the requested window. */
-    const size_t bytes = last - first + MAX_IMEM_SPAN + 0x80000;
+    /* Accept only a reservation that owns the whole requested interval. */
+    const size_t bytes = end - first + slack;
     max_imem_owner = memalign(4096, bytes);
     if (!max_imem_owner)
         return false;
     const uint32_t base = (uintptr_t)max_imem_owner & 0x007fffffu;
-    if (base > first || base + bytes < last + MAX_IMEM_SPAN) {
+    if (base > first || base + bytes < end) {
         release_max_imem_source();
         return false;
     }
@@ -5396,13 +5400,58 @@ __attribute__((cold)) bool accu_dmem_bw_max_reserve(uint32_t first, uint32_t las
     return true;
 }
 
-__attribute__((cold)) unsigned accu_dmem_bw_max_payload(uint32_t *first, uint32_t *last)
+__attribute__((cold)) bool accu_dmem_bw_max_reserve(uint32_t first, uint32_t last)
+{
+    return reserve_dmem_bw_source(first, last + MAX_IMEM_SPAN, 0x80000);
+}
+
+/* The three upper terminal rows and CPU read buffer are inside this
+ * reservation. The short 24F0E8 tail uses the existing progressive buffer. */
+enum { MATCH_STORE_FIRST = 0x43d000, MATCH_STORE_END = 0x5bf000 };
+
+__attribute__((cold)) bool accu_dmem_bw_match_reserve(void)
+{
+    return reserve_dmem_bw_source(MATCH_STORE_FIRST, MATCH_STORE_END, 0x100000);
+}
+
+__attribute__((cold)) bool accu_dmem_bw_match_stage(struct dmem_bw_geometry *g, uint32_t source,
+                                                   unsigned rows, bool save)
+{
+    const uint32_t span = (rows - 1) * PROGRESS_STRIDE + PROGRESS_WIDTH;
+    const uint32_t tail = source + span - PROGRESS_WIDTH;
+    const uint32_t progress = (uintptr_t)progress_source & 0x007fffffu;
+    if (!((tail >= progress && tail + PROGRESS_WIDTH <= progress + sizeof progress_source) ||
+          (max_imem_owner && tail >= MATCH_STORE_FIRST && tail + PROGRESS_WIDTH <= MATCH_STORE_END)))
+        return false;
+    const uint32_t desc = (PROGRESS_SKIP << 20) | ((rows - 1) << 12) | (PROGRESS_WIDTH - 1);
+    const uint32_t code[] = {
+        ACTIVE_MTC0(0, MEM_ADDR),
+        0x3c080000u | (source >> 16), ACTIVE_ORI(8, 8, source & 0xffffu), ACTIVE_MTC0(8, DRAM_ADDR),
+        0x3c080000u | (desc >> 16), ACTIVE_ORI(8, 8, desc & 0xffffu), ACTIVE_MTC0(8, READ_LEN),
+        ACTIVE_MFC0(8, SP_DMA_BUSY_REG), 0x1500fffeu, 0, 13,
+    };
+    if (save && !save_dmem_bw_program(sizeof code / sizeof *code))
+        return false;
+    write_program(code, sizeof code / sizeof *code);
+
+    /* Some fixed input rows overlap live suite memory. Stage only the
+     * terminal row, which is outside the two measured Count windows. */
+    uint32_t *const ram = (void *)(uintptr_t)(0x80000000u | tail);
+    for (unsigned i = 0; i < PROGRESS_WIDTH / 4; ++i)
+        ram[i] = stride_tag((rows - 1) * PROGRESS_WIDTH / 4 + i);
+    data_cache_hit_writeback(ram, PROGRESS_WIDTH);
+    *g = (struct dmem_bw_geometry){source, span, PROGRESS_WIDTH, PROGRESS_STRIDE,
+                                   rows, PROGRAM_OFFSET + sizeof code};
+    return true;
+}
+
+__attribute__((cold)) unsigned accu_dmem_bw_payload(unsigned rows, uint32_t *first, uint32_t *last)
 {
     *first = sp_dmem[0];
     *last = sp_dmem[PROGRESS_WIDTH / 4 - 1];
     unsigned wrong = 0;
     for (unsigned i = 0; i < PROGRESS_WIDTH / 4; ++i)
-        wrong += sp_dmem[i] != stride_tag((MAX_IMEM_ROWS - 1) * PROGRESS_WIDTH / 4 + i);
+        wrong += sp_dmem[i] != stride_tag((rows - 1) * PROGRESS_WIDTH / 4 + i);
     return wrong;
 }
 
