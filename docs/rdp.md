@@ -797,6 +797,42 @@ service means a polling acknowledgement in this fixture. The graphics
 segments and list are original to Accu64.
 [Raw report format](results.md#text)
 
+## Graphics RSP startup and short END offers
+
+ID 1146 begins with a completed one-qword RDRAM FullSync range
+and acknowledges its DP interrupt. The guest stages an original
+scalar RSP program, masks CPU interrupt delivery and samples a
+matched quiet bus with scanout stopped and no AI payload queued.
+
+The program has 512 three-instruction initialization iterations
+before the DMA issue slot. Both arms stage the same SP addresses.
+The DMA arm sends one 512-byte RDRAM-to-DMEM transfer and polls
+BUSY. The no-DMA arm executes a NOP in the length slot and uses
+the same three data operands preloaded into DMEM. The remaining
+DMEM words and two guards distinguish completed DMA from the
+preloaded control. Both arms check the scalar checksum. The
+DMA arm also checks its terminal SP MEM and DRAM cursors.
+
+After START there are three groups of 224 three-instruction
+work iterations. Counting setup, the loop backedge and the
+END write, each group places 680 instruction slots between
+offers. The RSP offers END at +8, +48 and +144 bytes. The
+list is an opening PipeSync, NoOps and a single terminal FullSync.
+
+The CPU brackets the actual SP release store and retains the old
+range in the first joint read. A START-only poll tightens the
+first new START bracket. The following joint START, END, CURRENT,
+STATUS and MI read checks that the old range still owns CURRENT
+while START is pending. Separate first-observed END and CURRENT
+brackets track each later milestone. The observer keeps raw MI.SP
+and MI.DP independent and checks the terminal cursor and both ACKs.
+
+The two arms score the observed state sequence and bounded
+release-to-START and inter-offer timing. The guest reports signed
+DMA-minus-control startup brackets. Fetch intervals are measured
+separately, including overlap between END and CURRENT apertures.
+[Raw report format](results.md#text)
+
 ## Graphics RSP yields with a live list wrap
 
 ID 1145 uses the #381 graphics and audio scalar workloads, two

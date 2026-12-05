@@ -628,6 +628,21 @@ post-ACK MI_INTR. `GFXYIELDTAIL` pairs the signed decimal lower and
 upper raw DP-minus-final-SP bounds with the same bounds for
 CPU acknowledgement.
 
+ID 1146 emits `GFXSTART` with decimal ID, trial, DMA arm and
+release bracket, hexadecimal failure bitmap, SP status, PC,
+MEM_ADDR, DRAM_ADDR and checksum, decimal mismatched word count,
+hexadecimal post-ACK MI and decimal upper edge of the first START
+read. The low byte of the result scores no DMA and the next byte
+scores the DMA arm.
+
+`GFXSTARTSTATE` gives trial, event, the last negative Count edge,
+the joint read's Count bracket, and hex START, END, CURRENT, STATUS
+and MI. Events 0–2 are the completed old range, first post-release
+sample and new START. Events 3–8 alternate END and CURRENT at +8,
++48 and +144 bytes. Events 9 and 10 are raw MI.SP and MI.DP.
+`GFXSTARTDELTA` gives the reciprocal pair index and signed lower
+and upper DMA-minus-no-DMA release-to-START bounds.
+
 ID 1145 emits `GFXWRAP` with decimal ID, trial index and arm
 (0 linear, 1 wrapped), hex high and low bases, decimal VI line,
 hex AI_LEN at launch and final SP, arm failure bitmap and four
