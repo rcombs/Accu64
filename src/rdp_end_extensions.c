@@ -113,7 +113,7 @@ static void draw_triangle(uint32_t **p, unsigned tile, unsigned draw, enum draw_
     *p += TRIANGLE_WORDS;
 }
 
-static bool prime(void)
+static bool prime_depth(uint32_t depth)
 {
     uint32_t *const base = area(COMMANDS);
     uint32_t *p = base;
@@ -122,7 +122,7 @@ static bool prime(void)
     command(&p, 0xef300000, 0);
     command(&p, 0xfe000000, bus(area(DEPTH)));
     command(&p, 0xff100000 | (WIDTH - 1), bus(area(DEPTH)));
-    command(&p, 0xf7000000, clear_depth);
+    command(&p, 0xf7000000, depth);
     command(&p, 0xf6000000 | ((WIDTH - 1) * 4 << 12) | ((HEIGHT - 1) * 4), 0);
     command(&p, 0xe7000000, 0);
     command(&p, 0xff100000 | (WIDTH - 1), bus(area(COLOR)));
@@ -142,6 +142,11 @@ static bool prime(void)
     *mi_mode = CLEAR_DP;
     dma_barrier();
     return dpc[DPC_CURRENT] == bus(p) && !(*mi_interrupt & MI_DP) && !(dpc[DPC_STATUS] & DPC_BUSY);
+}
+
+static bool prime(void)
+{
+    return prime_depth(clear_depth);
 }
 
 static void build_list(uint32_t ends[OFFERS], bool nops, enum draw_mode mode)
@@ -654,18 +659,18 @@ enum {
     BLEND_DRAWS = 24, BLEND_WIDTH = 128, BLEND_ROWS = 64, BLEND_SETUP = 9,
     BLEND_MODE = 0x005045d8, BLEND_IMAGE_READ = 0x40, BLEND_FORCE_BLEND = 0x4000,
 };
-static const uint32_t blend_targets[] = {64, 128, 256, 512, 1024, 2048, 4096, 8192, 16384, 32768};
-enum { BLEND_SAMPLES = sizeof blend_targets / sizeof *blend_targets };
-struct blend_trial {
+static const uint32_t bulk_targets[] = {64, 128, 256, 512, 1024, 2048, 4096, 8192, 16384, 32768};
+enum { BULK_SAMPLES = sizeof bulk_targets / sizeof *bulk_targets };
+struct bulk_trial {
     uint32_t arm, failed, from, end, sp, vi, ai_len, ai_status, ack;
     uint32_t color_hash, depth_hash, color[2], depth[2], guard[2];
     struct bracket offered, fetched, dp;
-    struct sample fixed[BLEND_SAMPLES], terminal;
+    struct sample fixed[BULK_SAMPLES], terminal;
 };
-static struct blend_trial *blend_trials;
+static struct bulk_trial *blend_trials;
 static unsigned blend_trial_count;
 
-static void build_blend_list(struct blend_trial *r)
+static void build_blend_list(struct bulk_trial *r)
 {
     uint32_t *const base = area(COMMANDS);
     uint32_t *p = base;
@@ -710,7 +715,7 @@ static void build_blend_list(struct blend_trial *r)
                    "Leave a border around the triangle");
 }
 
-static void poll_blend(struct blend_trial *r, uint32_t start, uint32_t target)
+static void poll_bulk(struct bulk_trial *r, uint32_t start, uint32_t target)
 {
     do {
         if (!r->fetched.hi) {
@@ -737,7 +742,7 @@ static void poll_blend(struct blend_trial *r, uint32_t start, uint32_t target)
 
 enum { BLEND_FIFO_BYTES = 480, BLEND_FIRST_STALL = 4, BLEND_SECOND_STALL = 5, BLEND_TIMING = 128 };
 
-static void check_blend(struct blend_trial *r)
+static void check_blend(struct bulk_trial *r)
 {
     /* Wide bounds enclose the cold and targeted physical runs. The samples
      * preserve the actual brackets for comparisons within each bound. */
@@ -755,7 +760,7 @@ static void check_blend(struct blend_trial *r)
         r->failed |= DRAW;
 
     uint32_t previous = r->from;
-    for (unsigned i = 0; i < BLEND_SAMPLES; ++i) {
+    for (unsigned i = 0; i < BULK_SAMPLES; ++i) {
         const struct sample *const s = &r->fixed[i];
         if (s->end != r->end || s->current < previous || s->current > r->end ||
             (s->current & 7u) || (s->status & FREEZE))
@@ -781,13 +786,8 @@ static void check_blend(struct blend_trial *r)
     }
 }
 
-static bool measure_blend(struct blend_trial *r)
+static bool measure_bulk(struct bulk_trial *r)
 {
-    if (!prime()) {
-        r->failed = SETUP;
-        return false;
-    }
-    build_blend_list(r);
     r->sp = *sp_status;
     r->vi = vi[0];
     r->ai_len = ai[1];
@@ -804,11 +804,11 @@ static bool measure_blend(struct blend_trial *r)
     dpc[DPC_END] = r->end;
     dma_barrier();
     r->offered.hi = TICKS_READ() - start;
-    for (unsigned i = 0; i < BLEND_SAMPLES; ++i) {
-        poll_blend(r, start, blend_targets[i]);
+    for (unsigned i = 0; i < BULK_SAMPLES; ++i) {
+        poll_bulk(r, start, bulk_targets[i]);
         r->fixed[i] = observe(start);
     }
-    poll_blend(r, start, END_LIMIT);
+    poll_bulk(r, start, END_LIMIT);
     r->terminal = observe(start);
     if (r->dp.hi) {
         *mi_mode = CLEAR_DP;
@@ -822,10 +822,13 @@ static bool measure_blend(struct blend_trial *r)
     }
     inflight = false;
 
+    return true;
+}
+
+static void read_bulk_surfaces(struct bulk_trial *r, unsigned first, unsigned last, uint32_t initial_depth)
+{
     volatile const uint32_t *color = UncachedAddr(area(COLOR));
     volatile const uint32_t *depth = UncachedAddr(area(DEPTH));
-    const unsigned first = (Y_TOP * WIDTH + X + 16) / 2;
-    const unsigned last = ((Y_TOP + 48) * WIDTH + X + 12) / 2;
     r->color[0] = color[first];
     r->color[1] = color[last];
     r->depth[0] = depth[first];
@@ -834,8 +837,20 @@ static bool measure_blend(struct blend_trial *r)
     r->depth_hash = surface_hash(depth);
     r->guard[0] = color[SURFACE_WORDS];
     r->guard[1] = depth[SURFACE_WORDS];
-    if (r->guard[0] != guard || r->guard[1] != guard || color[0] != clear_color || depth[0] != clear_depth)
+    if (r->guard[0] != guard || r->guard[1] != guard || color[0] != clear_color || depth[0] != initial_depth)
         r->failed |= GUARDS;
+}
+
+static bool measure_blend(struct bulk_trial *r)
+{
+    if (!prime()) {
+        r->failed = SETUP;
+        return false;
+    }
+    build_blend_list(r);
+    if (!measure_bulk(r))
+        return false;
+    read_bulk_surfaces(r, (Y_TOP * WIDTH + X + 16) / 2, ((Y_TOP + 48) * WIDTH + X + 12) / 2, clear_depth);
     check_blend(r);
     return true;
 }
@@ -855,8 +870,8 @@ __attribute__((cold)) void accu_rdp_blend_fifo(struct accu_result *result)
         return;
     uint32_t failed = 0;
     for (unsigned i = 0; i < BLEND_TRIALS; ++i) {
-        struct blend_trial *const r = &blend_trials[blend_trial_count++];
-        *r = (struct blend_trial){.arm = i < BLEND_ARMS ? i : BLEND_TRIALS - 1 - i};
+        struct bulk_trial *const r = &blend_trials[blend_trial_count++];
+        *r = (struct bulk_trial){.arm = i < BLEND_ARMS ? i : BLEND_TRIALS - 1 - i};
         const bool complete = measure_blend(r);
         failed |= r->failed << (r->arm * 8);
         if (!complete)
@@ -865,26 +880,186 @@ __attribute__((cold)) void accu_rdp_blend_fifo(struct accu_result *result)
     accu_exact(result, failed, 0);
 }
 
-__attribute__((cold)) static void emit_blend(unsigned i, const struct blend_trial *r, struct text_chunk *chunk, rdp_text_line emit)
+__attribute__((cold)) static void emit_bulk(unsigned id, const char *kind, unsigned i, const struct bulk_trial *r,
+                                           struct text_chunk *chunk, rdp_text_line emit)
 {
-    emit(chunk, "ACCU64/1 RDPBLEND %u %u %u %02x %06x %06x %03x %08x %u %08x %02x\n",
-         RDP_BLEND_FIFO_ID, i, r->arm, r->failed, r->from, r->end, r->sp, r->vi, r->ai_len, r->ai_status, r->ack);
-    emit(chunk, "ACCU64/1 RDPBLENDTIME %u %u %u %u %u %u %u\n",
-         i, r->offered.lo, r->offered.hi, r->fetched.lo, r->fetched.hi, r->dp.lo, r->dp.hi);
-    emit(chunk, "ACCU64/1 RDPBLENDPIXELS %u %08x %08x %08x %08x %08x %08x %08x %08x\n",
-         i, r->color_hash, r->depth_hash, r->color[0], r->color[1], r->depth[0], r->depth[1], r->guard[0], r->guard[1]);
-    for (unsigned j = 0; j < BLEND_SAMPLES; ++j)
+    emit(chunk, "ACCU64/1 %s %u %u %u %02x %06x %06x %03x %08x %u %08x %02x\n",
+         kind, id, i, r->arm, r->failed, r->from, r->end, r->sp, r->vi, r->ai_len, r->ai_status, r->ack);
+    emit(chunk, "ACCU64/1 %sTIME %u %u %u %u %u %u %u\n",
+         kind, i, r->offered.lo, r->offered.hi, r->fetched.lo, r->fetched.hi, r->dp.lo, r->dp.hi);
+    emit(chunk, "ACCU64/1 %sPIXELS %u %08x %08x %08x %08x %08x %08x %08x %08x\n",
+         kind, i, r->color_hash, r->depth_hash, r->color[0], r->color[1], r->depth[0], r->depth[1], r->guard[0], r->guard[1]);
+    for (unsigned j = 0; j < BULK_SAMPLES; ++j)
         if (r->fixed[j].ticks.hi)
-            emit_sample(chunk, emit, "RDPBLEND", i, j, 0, &r->fixed[j]);
+            emit_sample(chunk, emit, kind, i, j, 0, &r->fixed[j]);
     if (r->terminal.ticks.hi)
-        emit_sample(chunk, emit, "RDPBLEND", i, BLEND_SAMPLES, 1, &r->terminal);
+        emit_sample(chunk, emit, kind, i, BULK_SAMPLES, 1, &r->terminal);
+}
+
+enum {
+    OPAQUE_PASS_0F, OPAQUE_PASS_0D, OPAQUE_PASS_TEX,
+    OPAQUE_REJECT_0F, OPAQUE_REJECT_0D, OPAQUE_REJECT_TEX,
+    OPAQUE_NOPS, OPAQUE_ARMS, OPAQUE_TRIALS = 2 * OPAQUE_ARMS,
+    OPAQUE_FOREGROUND = 0,
+};
+static struct bulk_trial *opaque_trials;
+static unsigned opaque_trial_count;
+
+static bool prime_opaque(uint32_t depth)
+{
+    if (!prime_depth(depth))
+        return false;
+    uint32_t *const base = area(COMMANDS);
+    uint32_t *p = base;
+    command(&p, 0xe7000000, 0);
+    command(&p, 0xfd10001f, bus(area(TEXTURE)));
+    command(&p, 0xf5100000, 0x07000000);
+    command(&p, 0xe6000000, 0);
+    command(&p, 0xf3000000, 0x07000000 | (63 << 12) | 256); /* 64 RGBA16 texels. */
+    command(&p, 0xe9000000, 0);
+    data_cache_hit_writeback(base, (p - base) * sizeof *p);
+    dpc[DPC_START] = bus(base);
+    dma_barrier();
+    inflight = true;
+    dpc[DPC_END] = bus(p);
+    dma_barrier();
+    if (!accu_rdp_wait_dp())
+        return false;
+    *mi_mode = CLEAR_DP;
+    dma_barrier();
+    inflight = false;
+    return dpc[DPC_CURRENT] == bus(p) && !(dpc[DPC_STATUS] & DPC_BUSY) && !(*mi_interrupt & MI_DP);
+}
+
+static void build_opaque_list(struct bulk_trial *r)
+{
+    static const enum draw_mode modes[] = {SHADE_0F, SHADE_0D, TEXEL0_SHADE};
+    const enum draw_mode mode = modes[r->arm % 3];
+    const uint64_t combiner = mode == TEXEL0_SHADE ? RDPQ_COMBINER_TEX_SHADE : RDPQ_COMBINER_SHADE;
+    uint32_t *const base = area(COMMANDS);
+    uint32_t *p = base;
+    command(&p, 0xe7000000, 0);
+    command(&p, 0xef882c3f, 0x00552078); /* One cycle, Z compare/update and image read. */
+    command(&p, 0xfc000000 | ((combiner >> 32) & 0xffffff), (uint32_t)combiner);
+    command(&p, 0xf5101000, 0x00080200);
+    command(&p, 0xf2000000, (31 * 4 << 12) | 4);
+    if (r->arm == OPAQUE_NOPS) {
+        const unsigned words = GROUPS * GROUP_DRAWS * TRIANGLE_WORDS;
+        memset(p, 0, words * sizeof *p);
+        p += words;
+    } else {
+        for (unsigned group = 0; group < GROUPS; ++group) {
+            const unsigned tile = group / (GROUPS / 2);
+            for (unsigned i = 0; i < GROUP_DRAWS; ++i)
+                draw_triangle(&p, tile, (group % (GROUPS / 2)) * GROUP_DRAWS + i, mode);
+        }
+    }
+    command(&p, 0xe9000000, 0);
+    r->from = bus(base);
+    r->end = bus(p);
+    data_cache_hit_writeback(base, (p - base) * sizeof *p);
+}
+
+static bool measure_opaque(struct bulk_trial *r)
+{
+    const bool pass = r->arm <= OPAQUE_PASS_TEX;
+    const bool reject = r->arm >= OPAQUE_REJECT_0F && r->arm <= OPAQUE_REJECT_TEX;
+    const uint32_t initial_depth = reject ? OPAQUE_FOREGROUND : clear_depth;
+    if (!prime_opaque(initial_depth)) {
+        r->failed = SETUP;
+        return false;
+    }
+    build_opaque_list(r);
+    if (!measure_bulk(r))
+        return false;
+    read_bulk_surfaces(r, (Y_TOP * WIDTH + X + 8) / 2, (Y_BOTTOM * WIDTH + X + 8) / 2, initial_depth);
+    for (unsigned i = 0; i < 2; ++i) {
+        if (r->color[i] != (pass ? paint[i] : clear_color) ||
+            (pass ? (r->depth[i] & 0xfffcfffcu) != 0x10801080u : r->depth[i] != initial_depth))
+            r->failed |= DRAW;
+    }
+    /* #1136 uses the same vertex and depth inputs. The reject and NOP
+     * arms retain their corresponding uniform initial surfaces. */
+    const uint32_t color_hash = pass ? 0x438d4965 : 0x9e4901c5;
+    const uint32_t depth_hash = pass ? 0x16f0eec5 : reject ? 0xec8b2dc5 : 0x80a09dc5;
+    if (r->color_hash != color_hash || r->depth_hash != depth_hash)
+        r->failed |= DRAW;
+    return true;
+}
+
+__attribute__((cold)) void accu_rdp_opaque_opcode(struct accu_result *result)
+{
+    opaque_trial_count = 0;
+    if (!idle(result))
+        return;
+    if (!opaque_trials)
+        opaque_trials = malloc(OPAQUE_TRIALS * sizeof *opaque_trials);
+    if (!opaque_trials) {
+        accu_skip(result, 2);
+        return;
+    }
+    if (!prepare(result))
+        return;
+
+    volatile uint32_t *const texture = UncachedAddr(area(TEXTURE));
+    for (unsigned i = 0; i < 32; ++i)
+        texture[i] = 0xffffffffu; /* White texels preserve both vertex shades. */
+    dma_barrier();
+
+    uint32_t failed = 0;
+    for (unsigned i = 0; i < OPAQUE_TRIALS; ++i) {
+        struct bulk_trial *const r = &opaque_trials[opaque_trial_count++];
+        *r = (struct bulk_trial){.arm = i < OPAQUE_ARMS ? i : OPAQUE_TRIALS - 1 - i};
+        const bool complete = measure_opaque(r);
+        failed |= r->failed;
+        if (r->failed)
+            failed |= 1u << (8 + r->arm);
+        if (!complete)
+            break;
+    }
+    accu_exact(result, failed, 0);
+}
+
+static void emit_opaque_delta(struct text_chunk *chunk, rdp_text_line emit, unsigned pass,
+                              const struct bulk_trial *a, const struct bulk_trial *b)
+{
+    const int32_t a_fetch_lo = (int32_t)(a->fetched.lo - a->offered.hi);
+    const int32_t a_fetch_hi = (int32_t)(a->fetched.hi - a->offered.lo);
+    const int32_t b_fetch_lo = (int32_t)(b->fetched.lo - b->offered.hi);
+    const int32_t b_fetch_hi = (int32_t)(b->fetched.hi - b->offered.lo);
+    const int32_t a_dp_lo = (int32_t)(a->dp.lo - a->offered.hi);
+    const int32_t a_dp_hi = (int32_t)(a->dp.hi - a->offered.lo);
+    const int32_t b_dp_lo = (int32_t)(b->dp.lo - b->offered.hi);
+    const int32_t b_dp_hi = (int32_t)(b->dp.hi - b->offered.lo);
+    emit(chunk, "ACCU64/1 RDPOPDELTA %u %u %u %+d %+d %+d %+d\n", pass, a->arm, b->arm,
+         a_fetch_lo - b_fetch_hi, a_fetch_hi - b_fetch_lo, a_dp_lo - b_dp_hi, a_dp_hi - b_dp_lo);
+}
+
+static void emit_opaque_opcode(struct text_chunk *chunk, rdp_text_line emit)
+{
+    for (unsigned i = 0; i < opaque_trial_count; ++i)
+        emit_bulk(RDP_OPAQUE_OPCODE_ID, "RDPOP", i, &opaque_trials[i], chunk, emit);
+    if (opaque_trial_count != OPAQUE_TRIALS || !opaque_trials[OPAQUE_TRIALS - 1].dp.hi)
+        return;
+    for (unsigned pass = 0; pass < 2; ++pass) {
+        const struct bulk_trial *const base = pass ? &opaque_trials[OPAQUE_TRIALS - 1] : opaque_trials;
+        const int step = pass ? -1 : 1;
+        emit_opaque_delta(chunk, emit, pass, base + step * OPAQUE_PASS_0D, base + step * OPAQUE_PASS_0F);
+        emit_opaque_delta(chunk, emit, pass, base + step * OPAQUE_REJECT_0D, base + step * OPAQUE_REJECT_0F);
+        for (int mode = 0; mode < 3; ++mode)
+            emit_opaque_delta(chunk, emit, pass, base + step * (OPAQUE_REJECT_0F + mode), base + step * mode);
+    }
 }
 
 __attribute__((cold)) void accu_rdp_end_extensions_emit(unsigned id, struct text_chunk *chunk, rdp_text_line emit)
 {
+    if (id == RDP_OPAQUE_OPCODE_ID) {
+        emit_opaque_opcode(chunk, emit);
+        return;
+    }
     if (id == RDP_BLEND_FIFO_ID) {
         for (unsigned i = 0; i < blend_trial_count; ++i)
-            emit_blend(i, &blend_trials[i], chunk, emit);
+            emit_bulk(id, "RDPBLEND", i, &blend_trials[i], chunk, emit);
         return;
     }
     if (id == RDP_FIRST_EXTENSION_ID) {
