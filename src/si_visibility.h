@@ -3,7 +3,7 @@
 
 #include <stdint.h>
 
-enum { SI_VIS_NO_WIRE = 545, SI_VIS_P1 };
+enum { SI_VIS_NO_WIRE = 545, SI_VIS_P1, SI_COMPLETION_OWNER = 559 };
 enum {
     SI_BURST_NO_WIRE = 552, SI_BURST_P1, SI_BURST_READ_2, SI_BURST_READ_3,
     SI_BURST_READ_4, SI_BURST_RESET_1, SI_BURST_RESET_4, SI_BURST_END,
@@ -27,6 +27,8 @@ struct si_visibility_trace {
 volatile const struct si_visibility_trace *accu_si_visibility_trace(unsigned id);
 
 struct text_chunk;
+void accu_si_owner_emit(unsigned id, struct text_chunk *,
+                        void (*emit)(struct text_chunk *, const char *, ...));
 void accu_si_burst_emit(unsigned id, struct text_chunk *,
                         void (*emit)(struct text_chunk *, const char *, ...));
 

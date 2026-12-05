@@ -10,7 +10,7 @@ import re
 BEGIN = re.compile(r"ACCU64/1 BEGIN (\d+) (\d+)")
 END = re.compile(r"ACCU64/1 END (\d+)")
 ROW = re.compile(r"ACCU64/1 (\d+) (MATCH|DIFFERENT|PENDING|OBSERVED|SKIPPED|FAULT|EXPECTED|TIMING) (.+)")
-ON_DEMAND_IDS = frozenset(range(514, 519)) | frozenset(range(570, 578)) | frozenset(range(580, 585))
+ON_DEMAND_IDS = frozenset({559}) | frozenset(range(514, 519)) | frozenset(range(570, 578)) | frozenset(range(580, 585))
 
 
 def batches(text):

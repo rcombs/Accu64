@@ -1701,6 +1701,8 @@ static void reset_timing_batch(struct accu_result *r) { controller_timing(r, ALL
 static void short_timing_batch(struct accu_result *r) { controller_timing(r, ALL_PORTS, SHORT_TIMING_ID + PORTS, JOYBUS_READ); }
 static void short23_timing_batch(struct accu_result *r) { controller_timing(r, ALL_PORTS, SHORT23_TIMING_ID + PORTS, JOYBUS_READ); }
 
+static void si_completion_owner(struct accu_result *);
+
 const struct accu_test accu_si_tests[] = {
     /* Establish one interrupt, one destination and a retained final burst. */
     {500, "si.read.single-destination", single},
@@ -1751,6 +1753,7 @@ const struct accu_test accu_si_tests[] = {
     {SI_BURST_READ_4, "si.read.burst-four", si_burst_read_4},
     {SI_BURST_RESET_1, "si.reset.burst-one", si_burst_reset_1},
     {SI_BURST_RESET_4, "si.reset.burst-four", si_burst_reset_4},
+    ACCU_ON_DEMAND(SI_COMPLETION_OWNER, "si.pif.completion-ownership", si_completion_owner),
 #define PORT_SHORT_TIMING(port, label) ACCU_ON_DEMAND(SHORT_TIMING_ID + port, "si.pif.read-timing-3us." #label, short_timing_##label),
     PER_PORT(PORT_SHORT_TIMING)
     ACCU_ON_DEMAND(SHORT_TIMING_ID + PORTS, "si.pif.read-timing-3us.batch", short_timing_batch),
@@ -1762,3 +1765,219 @@ const struct accu_test accu_si_tests[] = {
     ACCU_ON_DEMAND(SHORT23_TIMING_ID + PORTS, "si.pif.read-timing-2.3us.batch", short23_timing_batch),
     {0},
 };
+
+enum { OWNER_SINGLE, OWNER_ADJACENT, OWNER_SPACED, OWNER_ARMS, OWNER_TRIALS = 2 * OWNER_ARMS };
+enum { OWNER_FIRST, OWNER_SECOND, OWNER_RESTORE, OWNER_OPERATIONS };
+enum { OWNER_START, OWNER_IO, OWNER_DMA, OWNER_IDLE, OWNER_IRQ, OWNER_ACK, OWNER_EDGES };
+enum { OWNER_SETUP = 1, OWNER_WORDS = 2, OWNER_DIRECT = 4, OWNER_WR64B = 8, OWNER_TAIL = 16, OWNER_TIMING = 32 };
+
+struct owner_sample { uint32_t lo, hi, status, mi; };
+struct owner_operation {
+    uint32_t lo, hi;
+    struct owner_sample edge[OWNER_EDGES];
+};
+struct owner_trial {
+    struct owner_operation op[OWNER_OPERATIONS];
+    struct owner_sample late, settled;
+    uint32_t arm, failed, immediate, returned, end_status, words[2], late_irqs, wrong;
+};
+static struct owner_trial *owner_trials;
+static unsigned owner_count;
+
+static struct owner_sample owner_sample(uint32_t origin)
+{
+    struct owner_sample s;
+    s.lo = count_now() - origin;
+    s.status = si[SI_STATUS];
+    s.mi = *mi_irq;
+    s.hi = count_now() - origin;
+    return s;
+}
+
+static void owner_note(struct owner_sample *edge, struct owner_sample sample, bool seen)
+{
+    if (edge->hi)
+        return;
+    if (seen) {
+        edge->hi = sample.hi;
+        edge->status = sample.status;
+        edge->mi = sample.mi;
+    } else {
+        edge->lo = sample.lo;
+    }
+}
+
+static bool owner_wait(struct owner_operation *op, uint32_t origin)
+{
+    for (unsigned i = OWNER_IO; i <= OWNER_IRQ; ++i)
+        op->edge[i].lo = op->lo;
+    do {
+        const struct owner_sample s = owner_sample(origin);
+        if (!op->edge[OWNER_START].hi)
+            op->edge[OWNER_START] = s;
+        owner_note(&op->edge[OWNER_IO], s, s.status & 2);
+        owner_note(&op->edge[OWNER_DMA], s, s.status & 1);
+        owner_note(&op->edge[OWNER_IDLE], s, !(s.status & SI_BUSY));
+        owner_note(&op->edge[OWNER_IRQ], s, s.mi & MI_SI);
+        if (!(s.status & SI_BUSY) && (s.mi & MI_SI)) {
+            acknowledge();
+            op->edge[OWNER_ACK] = owner_sample(origin);
+            return !(op->edge[OWNER_ACK].status & SI_BUSY) && !(op->edge[OWNER_ACK].mi & MI_SI);
+        }
+    } while (count_now() - origin - op->lo < WINDOW_COUNT);
+    return false;
+}
+
+/* Keep SI masked and retire every observed late request before SDK cleanup. */
+static void owner_quiet(struct owner_trial *r, uint32_t origin)
+{
+    const uint32_t begin = count_now() - origin;
+    do {
+        r->settled = owner_sample(origin);
+        if (r->settled.mi & MI_SI) {
+            if (!r->late_irqs++)
+                r->late = r->settled;
+            acknowledge();
+        }
+    } while (r->settled.hi - begin < WINDOW_COUNT);
+    if (r->late_irqs || (r->settled.status & SI_BUSY) || (r->settled.mi & MI_SI))
+        r->failed |= OWNER_TAIL;
+}
+
+__attribute__((cold)) static void owner_trial(struct owner_trial *r)
+{
+    volatile struct si_scratch *const work = uncached_scratch();
+    volatile uint32_t *const port = (volatile uint32_t *)(uintptr_t)pif_ram;
+    const uint32_t tag = 0x71e293a4, guard = 0x5ac2b83d;
+    for (unsigned i = 0; i < WORDS; ++i)
+        work->packet[i] = packet_word(i);
+    work->packet[1] = guard;
+    if (!upload_packet()) {
+        r->failed = OWNER_SETUP;
+        return;
+    }
+
+    const uint32_t origin = count_now();
+    struct owner_operation *const first = &r->op[OWNER_FIRST];
+    first->lo = count_now() - origin;
+    if (r->arm == OWNER_ADJACENT) {
+        __asm__ volatile("sw %[tag],0(%[port]); lw %[status],24(%[si]); "
+                         "sw %[other],4(%[port]); lw %[value],0(%[port]); lw %[end],24(%[si])"
+                         : [status] "=&r"(r->immediate), [value] "=&r"(r->returned), [end] "=r"(r->end_status)
+                         : [port] "r"(port), [si] "r"(si), [tag] "r"(tag), [other] "r"(~guard) : "memory");
+    } else {
+        __asm__ volatile("sw %[tag],0(%[port]); lw %[status],24(%[si]); "
+                         "lw %[value],0(%[port]); lw %[end],24(%[si])"
+                         : [status] "=&r"(r->immediate), [value] "=&r"(r->returned), [end] "=r"(r->end_status)
+                         : [port] "r"(port), [si] "r"(si), [tag] "r"(tag) : "memory");
+    }
+    first->hi = count_now() - origin;
+    if (!(r->immediate & 2u) || !owner_wait(first, origin))
+        r->failed |= OWNER_DIRECT;
+    if (r->arm == OWNER_SPACED && !(r->failed & OWNER_DIRECT)) {
+        struct owner_operation *const second = &r->op[OWNER_SECOND];
+        second->lo = count_now() - origin;
+        port[1] = ~guard;
+        second->hi = count_now() - origin;
+        if (!owner_wait(second, origin))
+            r->failed |= OWNER_DIRECT;
+    }
+    r->words[0] = port[0];
+    r->words[1] = port[1];
+    if (r->returned != tag || r->words[0] != tag ||
+        r->words[1] != (r->arm == OWNER_SPACED ? ~guard : guard))
+        r->failed |= OWNER_WORDS;
+
+    if (!(r->failed & OWNER_DIRECT)) {
+        struct owner_operation *const wr = &r->op[OWNER_RESTORE];
+        si[SI_DRAM] = physical(work->saved);
+        fence();
+        wr->lo = count_now() - origin;
+        si[SI_WRITE] = PIF_DMA;
+        fence();
+        wr->hi = count_now() - origin;
+        if (!owner_wait(wr, origin) || !wr->edge[OWNER_DMA].hi) {
+            r->failed |= OWNER_WR64B;
+        } else {
+            /* Both events on NTSC fit the observed 2.7–2.85k Count window. */
+            for (unsigned edge = OWNER_IDLE; edge <= OWNER_IRQ; ++edge) {
+                if (wr->edge[edge].lo < wr->hi + 2300 || wr->edge[edge].hi > wr->lo + 3350)
+                    r->failed |= OWNER_TIMING;
+            }
+        }
+    }
+    owner_quiet(r, origin);
+    if (!(r->failed & (OWNER_DIRECT | OWNER_WR64B)) && !(r->settled.status & SI_BUSY)) {
+        for (unsigned i = 0; i < WORDS; ++i)
+            r->wrong += pif_ram[i] != work->saved[i];
+        if (r->wrong)
+            r->failed |= OWNER_WR64B;
+        else
+            changed_packet = false;
+    }
+}
+
+__attribute__((cold)) static void si_completion_owner(struct accu_result *result)
+{
+    owner_count = 0;
+    if (!owner_trials)
+        owner_trials = malloc(OWNER_TRIALS * sizeof *owner_trials);
+    if (!owner_trials) {
+        accu_skip(result, 2);
+        return;
+    }
+    if (!claim_si(result))
+        return;
+    unsigned failed = 0;
+    for (unsigned i = 0; i < OWNER_TRIALS; ++i) {
+        struct owner_trial *const r = &owner_trials[owner_count++];
+        *r = (struct owner_trial){.arm = i < OWNER_ARMS ? i : OWNER_TRIALS - 1 - i};
+        owner_trial(r);
+        failed |= r->failed << (8 * r->arm);
+        if (r->failed & (OWNER_SETUP | OWNER_DIRECT | OWNER_WR64B))
+            break;
+    }
+    accu_exact(result, failed, 0);
+}
+
+__attribute__((cold)) void accu_si_owner_emit(unsigned id, struct text_chunk *chunk,
+                        void (*emit)(struct text_chunk *, const char *, ...))
+{
+    if (id != SI_COMPLETION_OWNER)
+        return;
+    for (unsigned i = 0; i < owner_count; ++i) {
+        const struct owner_trial *const r = &owner_trials[i];
+        emit(chunk, "ACCU64/1 SIOWNER %u %u %02x %08x %08x %08x %08x %08x %u %u\n",
+             i, r->arm, r->failed, r->immediate, r->returned, r->end_status, r->words[0], r->words[1], r->late_irqs, r->wrong);
+        for (unsigned phase = 0; phase < OWNER_OPERATIONS; ++phase) {
+            const struct owner_operation *const op = &r->op[phase];
+            if (!op->hi)
+                continue;
+            emit(chunk, "ACCU64/1 SIOWNERISSUE %u %u %u %u\n", i, phase, op->lo, op->hi);
+            for (unsigned j = 0; j < OWNER_EDGES; ++j) {
+                const struct owner_sample *const s = &op->edge[j];
+                emit(chunk, "ACCU64/1 SIOWNEREDGE %u %u %u %u %u %08x %02x\n",
+                     i, phase, j, s->lo, s->hi, s->status, s->mi);
+            }
+        }
+        const struct owner_sample *const s = &r->settled;
+        emit(chunk, "ACCU64/1 SIOWNERTAIL %u %u %u %08x %02x %u %u %08x %02x\n",
+             i, r->late.lo, r->late.hi, r->late.status, r->late.mi, s->lo, s->hi, s->status, s->mi);
+    }
+    for (unsigned order = 0; order < owner_count / OWNER_ARMS; ++order) {
+        const struct owner_trial *const base = order ? &owner_trials[OWNER_TRIALS - 1] : owner_trials;
+        const int step = order ? -1 : 1;
+        const struct owner_operation *const control = &base->op[OWNER_RESTORE];
+        for (int arm = OWNER_ADJACENT; arm <= OWNER_SPACED; ++arm) {
+            const struct owner_operation *const active = &(base + step * arm)->op[OWNER_RESTORE];
+            if (!active->edge[OWNER_IDLE].hi || !active->edge[OWNER_IRQ].hi ||
+                !control->edge[OWNER_IDLE].hi || !control->edge[OWNER_IRQ].hi)
+                continue;
+            for (unsigned edge = OWNER_IDLE; edge <= OWNER_IRQ; ++edge) {
+                emit(chunk, "ACCU64/1 SIOWNERDELTA %u %d %u %+d %+d\n", order, arm, edge,
+                     (int32_t)(active->edge[edge].lo - active->hi) - (int32_t)(control->edge[edge].hi - control->lo),
+                     (int32_t)(active->edge[edge].hi - active->lo) - (int32_t)(control->edge[edge].lo - control->hi));
+            }
+        }
+    }
+}
