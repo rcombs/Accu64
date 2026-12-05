@@ -1,5 +1,78 @@
 # Console qualification
 
+## RDP fetch backlog across paced END extensions
+
+ID 1135 passed two independent cold NTSC N64 boots and a targeted
+USB rerun on each boot. Both used an Expansion Pak, EverDrive-64 X7
+volatile USB upload and four neutral controllers. The 703-row
+batches each recorded 268 exact matches, 265 observations, 145
+timings in range, one expected BREAK, the known X7 difference at
+#139 and 23 planned skips. All 702 earlier outcomes matched the
+preceding qualification.
+
+The tested ROM SHA-256 is
+`c30d3bb2f8569ce676a5e29fa8aa70b22d8822f54b3129ce3175475a4d39a913`.
+The captured ROM carries base revision label `6a93769`.
+Its loadable segments match fixture revision `5bbc5fe` and the
+landed build apart from that label.
+[Fixture](rdp.md#rdp-fetch-backlog-across-paced-end-extensions)
+
+Across eight paced triangle trials, 16 of the 17 pre-extension
+samples had unread commands. The first final-END observations had
+END `272EB0`, CURRENT `271A80`, STATUS `160` or `168`, and raw
+MI.DP clear. The cursor was eight bytes into a 176-byte triangle.
+Each trial still had 5,168 bytes unread. The paced NOP trials
+caught up before every extension and had no unread bytes in the
+first final-END sample.
+
+| Arm | Final END to CURRENT at END (Count) | Final END to raw MI.DP (Count) |
+| --- | ---: | ---: |
+| Paced triangles | +106,476 to +106,714 | +113,966 to +114,209 |
+| Bulk triangles | +238,747 to +238,990 | +246,237 to +246,458 |
+| Paced NOPs | −4 to +187 | −4 to +199 |
+
+The paced and NOP final END writes were bracketed at
++139,267–139,273 Count from the post-START epoch. From each arm's
+**first** END, raw DP arrived +6,384 to +7,051 Count later in paced
+triangles than in the paired bulk trial. From final END, the paced
+triangle tail was +113,818 to +114,212 Count longer than paced
+NOPs. Negative lower endpoints on an immediate observation reflect
+overlap with the write bracket.
+
+All 24 trials passed terminal cursor, interrupt ACK and surface
+guards. Both draw schedules yielded color hash `438D4965` and depth
+hash `16F0EEC5`, with the green and red interior words and the
+expected updated depth in each footprint. The guest scores fetch
+backlog and device and rendering controls. Its timing intervals
+remain measurements of the authored command stream.
+
+The exact same ROM on selected Mupen v27 scored `00000008`.
+Every paced pre-extension sample had already caught up. At the
+first final-END sample only the eight-byte FullSync remained.
+Paced raw DP was bracketed at −3 to +269 Count from final END,
+or −114,212 to −113,697 Count against the N64 interval. The
+bulk and NOP controls, draw hashes and guards matched the guest
+checks. The core SHA-256 was
+`34b5b9c3b96d490bdcfaa7817b87348d9a0e48cb3da2893fe19e8c3d44caa4da`
+under lock `8a70385c82ce767efcf23fbbeb0c489ba28b6224e25add3dea47a4c47533b30d`.
+
+Boot A produced complete USB round trips and two decoded optical
+frames. Its screenshot reader expected the selected row to be the
+first row of the timing page. Boot B used the actual first row
+and verified the summary, first result page and #24 timing detail
+against the USB generations. The refreshed screenshots are from
+boot B. The two console leases were separate and restored the
+neutral controller configuration before release.
+
+| Capture | Raw SHA-256 |
+| --- | --- |
+| N64 boot A USB | `fcd38ed9190b11bbeea1eafa0643ab5eb2e5e43a68662004bd71944dd4e63397` |
+| N64 boot B USB | `2f48903429835948d35ca592ea8c32bec56d602cd0d77d3e105f5081f30c6e25` |
+| Selected Mupen trace | `29579d92883f4216dc2752389956e2fe045d0190fd79a4d53c3bd40473406883` |
+
+The exact ROM, USB and optical data, selected-emulator packet and
+decoder are archived under the tested ROM SHA-256.
+
 ## Maximal DMEM DMA under concurrent CPU, DP and VI work
 
 ID 1035 passed two cold NTSC N64 boots and a targeted USB rerun
