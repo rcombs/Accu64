@@ -1015,6 +1015,56 @@ static bool measure_opaque(struct bulk_trial *r)
     return true;
 }
 
+struct opaque_interval { int32_t lo, hi; };
+
+static struct opaque_interval opaque_elapsed(const struct bulk_trial *r, struct bracket edge)
+{
+    return (struct opaque_interval){
+        (int32_t)(edge.lo - r->offered.hi), (int32_t)(edge.hi - r->offered.lo),
+    };
+}
+
+static struct opaque_interval opaque_difference(struct opaque_interval a, struct opaque_interval b)
+{
+    return (struct opaque_interval){a.lo - b.hi, a.hi - b.lo};
+}
+
+static bool opaque_outside(struct opaque_interval actual, int32_t lo, int32_t hi)
+{
+    return actual.lo < lo || actual.hi > hi;
+}
+
+__attribute__((cold)) static uint32_t score_opaque_timing(void)
+{
+    uint32_t failed = 0;
+    for (unsigned i = 0; i < OPAQUE_TRIALS; ++i) {
+        const struct bulk_trial *const r = &opaque_trials[i];
+        const struct opaque_interval dp = opaque_elapsed(r, r->dp);
+        const bool passing = r->arm <= OPAQUE_PASS_TEX;
+        const bool nops = r->arm == OPAQUE_NOPS;
+        if (opaque_outside(dp, nops ? 2400 : passing ? 240000 : 130000,
+                               nops ? 3700 : passing ? 249000 : 139000))
+            failed |= 1u << (21 + r->arm);
+    }
+    for (unsigned order = 0; order < 2; ++order) {
+        const struct bulk_trial *const base = order ? &opaque_trials[OPAQUE_TRIALS - 1] : opaque_trials;
+        const int step = order ? -1 : 1;
+        for (int mode = 0; mode < 3; ++mode) {
+            const struct bulk_trial *const pass = base + step * mode;
+            const struct bulk_trial *const reject = base + step * (OPAQUE_REJECT_0F + mode);
+            const struct opaque_interval fetch = opaque_difference(opaque_elapsed(reject, reject->fetched),
+                                                                    opaque_elapsed(pass, pass->fetched));
+            const struct opaque_interval dp = opaque_difference(opaque_elapsed(reject, reject->dp),
+                                                                 opaque_elapsed(pass, pass->dp));
+            if (opaque_outside(fetch, -111000, -102000))
+                failed |= 1u << (15 + mode);
+            if (opaque_outside(dp, -113000, -105000))
+                failed |= 1u << (18 + mode);
+        }
+    }
+    return failed;
+}
+
 __attribute__((cold)) void accu_rdp_opaque_opcode(struct accu_result *result)
 {
     opaque_trial_count = 0;
@@ -1045,22 +1095,20 @@ __attribute__((cold)) void accu_rdp_opaque_opcode(struct accu_result *result)
         if (!complete)
             break;
     }
+    if (opaque_trial_count == OPAQUE_TRIALS && opaque_trials[OPAQUE_TRIALS - 1].dp.hi &&
+        opaque_trials[OPAQUE_TRIALS - 1].fetched.hi)
+        failed |= score_opaque_timing();
     accu_exact(result, failed, 0);
 }
 
 static void emit_opaque_delta(struct text_chunk *chunk, rdp_text_line emit, unsigned pass,
                               const struct bulk_trial *a, const struct bulk_trial *b)
 {
-    const int32_t a_fetch_lo = (int32_t)(a->fetched.lo - a->offered.hi);
-    const int32_t a_fetch_hi = (int32_t)(a->fetched.hi - a->offered.lo);
-    const int32_t b_fetch_lo = (int32_t)(b->fetched.lo - b->offered.hi);
-    const int32_t b_fetch_hi = (int32_t)(b->fetched.hi - b->offered.lo);
-    const int32_t a_dp_lo = (int32_t)(a->dp.lo - a->offered.hi);
-    const int32_t a_dp_hi = (int32_t)(a->dp.hi - a->offered.lo);
-    const int32_t b_dp_lo = (int32_t)(b->dp.lo - b->offered.hi);
-    const int32_t b_dp_hi = (int32_t)(b->dp.hi - b->offered.lo);
+    const struct opaque_interval fetch = opaque_difference(opaque_elapsed(a, a->fetched),
+                                                            opaque_elapsed(b, b->fetched));
+    const struct opaque_interval dp = opaque_difference(opaque_elapsed(a, a->dp), opaque_elapsed(b, b->dp));
     emit(chunk, "ACCU64/1 RDPOPDELTA %u %u %u %+d %+d %+d %+d\n", pass, a->arm, b->arm,
-         a_fetch_lo - b_fetch_hi, a_fetch_hi - b_fetch_lo, a_dp_lo - b_dp_hi, a_dp_hi - b_dp_lo);
+         fetch.lo, fetch.hi, dp.lo, dp.hi);
 }
 
 static void emit_opaque_opcode(struct text_chunk *chunk, rdp_text_line emit)
