@@ -4,8 +4,8 @@
 #include <string.h>
 #include "mode_config.inc"
 
-#define COMBINED_DIAGNOSTICS (ACCU64_AI_SETUP_DIAGNOSTIC + ACCU64_CPU_TRAVERSAL + ACCU64_RDP_FROZEN_QUEUE > 1)
-#if COMBINED_DIAGNOSTICS
+#define DIAGNOSTIC_BUILD (ACCU64_AI_SETUP_DIAGNOSTIC + ACCU64_CPU_TRAVERSAL + ACCU64_RDP_FROZEN_QUEUE != 0)
+#if DIAGNOSTIC_BUILD
 #include <stdlib.h>
 #endif
 
@@ -64,9 +64,9 @@ struct sp_io_sample {
 _Static_assert(offsetof(struct sp_io_sample, count) == 0 && offsetof(struct sp_io_sample, status) == 20 &&
                offsetof(struct sp_io_sample, readback) == 36, "SP I/O probe store layout");
 
-#if COMBINED_DIAGNOSTICS
+#if DIAGNOSTIC_BUILD
 /* Keep the startup image below the fixed RDRAM fixtures when diagnostic
- * guests are combined. The persistent trace uses ordinary heap storage. */
+ * guests are enabled. The persistent trace uses ordinary heap storage. */
 static struct sp_io_sample (*sp_io_storage)[ARMS][FENCES][PADS][REPEATS];
 #define sp_io_results (*sp_io_storage)
 #else
@@ -175,7 +175,7 @@ static void sp_io_full(struct accu_result *r)
         accu_skip(r, 1);
         return;
     }
-#if COMBINED_DIAGNOSTICS
+#if DIAGNOSTIC_BUILD
     if (!sp_io_storage)
         sp_io_storage = malloc(sizeof sp_io_results);
     if (!sp_io_storage) {

@@ -34,14 +34,7 @@
 SECTIONS {
     /* CPU-only snapshots can use space before the fixed RDRAM buffers. */
     .accu64_setup_snapshots (NOLOAD) : ALIGN(16) {
-#if DIAGNOSTIC_ROWS == 0
-        build/watch.o(.bss.*)
-        build/badvaddr.o(.bss.*)
-        build/sp_io_full.o(.bss.*)
-        build/cop1_convert.o(.bss.*)
-#else
         build/sp_io_full.o(.bss.sp_io_results)
-#endif
 
         build/memory_map.o(.bss.*)
         build/memory_bus.o(.bss.*)
@@ -77,13 +70,10 @@ SECTIONS {
         FIXTURE(memory_scanout,     0x8019ed80, 0x25800)
         /* This CPU-only save uses the alignment gap before memory DMA. */
         *(.gnu.linkonce.b.accu64_memory_dmem_backup)
-#if DIAGNOSTIC_ROWS != 0
-        /* The larger diagnostic images use the rest for small CPU snapshots. */
         build/watch.o(.bss.*)
         build/badvaddr.o(.bss.*)
         build/sp_io_full.o(.bss.probe)
         build/cop1_convert.o(.bss.*)
-#endif
         FIXTURE(memory_dma,         0x801c6000, 0x20000)
         FIXTURE(memory_pool,        0x801e6000, 0x40000)
         build/memory.o(.bss.cohorts)
@@ -131,6 +121,7 @@ SECTIONS {
         *(.gnu.linkonce.b.accu64_contention_cohorts .gnu.linkonce.b.accu64_index_traces)
         /* Keep room for another export page before the fixed COPY buffers. */
         *(.gnu.linkonce.b.accu64_copy_runs)
+        *(.gnu.linkonce.b.accu64_drained_trials)
         FIXTURE(dcache_scratch,     0x8033a000, 0x2000)
         *(.gnu.linkonce.b.accu64_export)
 #if DIAGNOSTIC_ROWS != 0

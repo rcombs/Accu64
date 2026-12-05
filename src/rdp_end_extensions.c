@@ -1,4 +1,5 @@
 #include "rdp_test.h"
+#include "rdp_vi.h"
 #include "rdram_fixtures.h"
 
 #include <libdragon.h>
@@ -43,13 +44,26 @@ struct offer {
     struct bracket write;
     struct sample before, after;
 };
-struct trial {
-    uint32_t arm, count, failed, from, end, sp, vi, ai_len, ai_status, ack;
-    uint32_t color_hash, depth_hash, color[2], depth[2], guard[2], backlogged;
-    struct bracket fetched, dp;
+#define TRIAL_WITNESSES \
+    uint32_t arm, count, failed, from, end, sp, vi, ai_len, ai_status, ack; \
+    uint32_t color_hash, depth_hash, color[2], depth[2], guard[2], backlogged; \
+    struct bracket fetched, dp; \
     struct sample terminal;
+
+struct trial {
+    TRIAL_WITNESSES
     struct offer offers[OFFERS];
 };
+
+struct short_trial {
+    TRIAL_WITNESSES
+    struct offer offers[FIRST_OFFERS];
+};
+
+#undef TRIAL_WITNESSES
+_Static_assert(sizeof(struct short_trial) ==
+               offsetof(struct trial, offers) + FIRST_OFFERS * sizeof(struct offer),
+               "Short and full trial records share their initial witnesses");
 struct status_write {
     struct bracket ticks;
     struct sample before, after;
@@ -1325,9 +1339,14 @@ static void emit_dp_ip2(struct text_chunk *chunk, rdp_text_line emit)
 }
 
 __attribute__((cold)) static void emit_lookahead(struct text_chunk *, rdp_text_line);
+__attribute__((cold)) static void emit_drained_freeze(struct text_chunk *, rdp_text_line);
 
 __attribute__((cold)) void accu_rdp_end_extensions_emit(unsigned id, struct text_chunk *chunk, rdp_text_line emit)
 {
+    if (id == RDP_DRAINED_FREEZE_ID) {
+        emit_drained_freeze(chunk, emit);
+        return;
+    }
     if (id == RDP_NOP_LOOKAHEAD_ID) {
         emit_lookahead(chunk, emit);
         return;
@@ -1592,5 +1611,219 @@ __attribute__((cold)) static void emit_lookahead(struct text_chunk *chunk, rdp_t
         const unsigned base = i < LOOKAHEAD_ARMS ? family : LOOKAHEAD_TRIALS - 1 - family;
         if (r->moved && base < lookahead_count && r->dp.hi && lookahead_trials[base].dp.hi)
             emit_lookahead_delta(chunk, emit, i, r, &lookahead_trials[base]);
+    }
+}
+
+enum {
+    DRAINED_TRIALS = 6, SETTLE_RASTER = 16384, FROZEN_OFFER_DELAY = 1024,
+    FROZEN_HOLD = 8192, OLD_END_MISSING = 128,
+};
+
+struct depth_sample {
+    struct bracket ticks;
+    uint32_t word;
+};
+
+struct drained_trial {
+    struct short_trial stream;
+    struct bracket old_fetch;
+    struct sample old_end, held;
+    struct status_write freeze, thaw;
+    struct depth_sample before_depth, held_depth;
+};
+static struct drained_trial drained_trials[DRAINED_TRIALS]
+    __attribute__((section(".gnu.linkonce.b.accu64_drained_trials")));
+static unsigned drained_count;
+
+__attribute__((cold)) static bool park_drained_vi(void)
+{
+    static const unsigned indexes[] = {0, 3, 6, 7, 8, 9, 10};
+    uint32_t saved[sizeof indexes / sizeof *indexes];
+    for (unsigned i = 0; i < sizeof indexes / sizeof *indexes; ++i)
+        saved[i] = vi[indexes[i]];
+    vi[0] = 0;
+    vi[3] = 1023;
+    vi[6] = 0x20d;
+    vi[7] = 0xc15;
+    vi[8] = 0x0c150c15;
+    const bool parked = accu_vi_start_scanout(0x13016, 0, 0x03ff0000);
+    accu_vi_stop_scanout();
+    for (unsigned i = 1; i < sizeof indexes / sizeof *indexes; ++i)
+        vi[indexes[i]] = saved[i];
+    vi[0] = saved[0];
+    dma_barrier();
+    return parked;
+}
+
+__attribute__((cold)) static void sample_late_depth(struct depth_sample *s, uint32_t start)
+{
+    volatile const uint32_t *z = UncachedAddr(area(DEPTH));
+    const unsigned pixel = (Y_TOP + DRAW_ROWS - 2) * WIDTH + X + 2;
+    s->ticks.lo = TICKS_READ() - start;
+    s->word = z[pixel / 2];
+    s->ticks.hi = TICKS_READ() - start;
+}
+
+__attribute__((cold)) static bool wait_for_old_end(struct drained_trial *t, const struct offer *old, uint32_t start)
+{
+    t->old_fetch.lo = old->write.lo;
+    const uint32_t end = old->end;
+    do {
+        const uint32_t lo = TICKS_READ() - start;
+        if (dpc[DPC_CURRENT] != end) {
+            t->old_fetch.lo = lo;
+            continue;
+        }
+        t->old_end = observe(start);
+        if (t->old_end.end == end && t->old_end.current == end &&
+            !(t->old_end.status & (START_VALID | END_VALID | DMA_BUSY | FREEZE)) &&
+            !(t->old_end.mi & MI_DP)) {
+            t->old_fetch.hi = t->old_end.ticks.hi;
+            return true;
+        }
+    } while (TICKS_READ() - start < END_LIMIT);
+    return false;
+}
+
+__attribute__((cold)) static bool measure_drained_freeze(struct drained_trial *t, struct trial *r, bool settled)
+{
+    r->arm = settled;
+    if (!prime()) {
+        r->failed = SETUP;
+        return false;
+    }
+
+    uint32_t ends[OFFERS];
+    build_list(ends, false, ORIGINAL);
+    r->from = bus(area(COMMANDS));
+    uint32_t *fullsync = area(COMMANDS) + (ends[1] - r->from) / 4;
+    uint32_t *next = fullsync;
+    command(&next, 0xe9000000, 0);
+    data_cache_hit_writeback(fullsync, 8);
+    r->end = bus(next);
+    r->sp = *sp_status;
+    r->vi = vi[0];
+    r->ai_len = ai[1];
+    r->ai_status = ai[3];
+
+    r->offers[0] = (struct offer){.end = ends[0]};
+    r->offers[1] = (struct offer){.target = OFFER_STEP, .end = ends[1]};
+    dpc[DPC_START] = r->from;
+    dma_barrier();
+    inflight = true;
+    const uint32_t start = TICKS_READ();
+    offer_end(&r->offers[0], start);
+    offer_end(&r->offers[1], start);
+    r->count = 2;
+    if (!wait_for_old_end(t, &r->offers[1], start)) {
+        r->failed = OLD_END_MISSING;
+        return false;
+    }
+    if (settled)
+        wait_until(start, t->old_fetch.hi + SETTLE_RASTER);
+    sample_late_depth(&t->before_depth, start);
+    t->freeze.before = observe(start);
+    t->freeze.ticks.lo = TICKS_READ() - start;
+    dpc[DPC_STATUS] = SET_FREEZE;
+    dma_barrier();
+    t->freeze.ticks.hi = TICKS_READ() - start;
+    t->freeze.after = observe(start);
+
+    /* Continue the accepted range by one qword. Only its END changes. */
+    struct offer *successor = &r->offers[2];
+    *successor = (struct offer){.target = t->freeze.ticks.hi + FROZEN_OFFER_DELAY, .end = r->end};
+    offer_end(successor, start);
+    r->count = FIRST_OFFERS;
+    wait_until(start, successor->write.hi + FROZEN_HOLD / 2);
+    t->held = observe(start);
+    sample_late_depth(&t->held_depth, start);
+    write_status(&t->thaw, start, successor->write.hi + FROZEN_HOLD, CLEAR_FREEZE);
+    finish(r, start);
+
+    if (t->freeze.before.current != ends[1] || t->freeze.before.end != ends[1] ||
+        t->freeze.after.current != ends[1] || t->freeze.after.end != ends[1] ||
+        (t->freeze.before.status & FREEZE) || !(t->freeze.after.status & FREEZE) ||
+        ((t->freeze.before.mi | t->freeze.after.mi) & MI_DP))
+        r->failed |= REGISTER_STATE;
+    const struct sample *const hold[] = {&successor->after, &t->held, &t->thaw.before};
+    for (unsigned i = 0; i < sizeof hold / sizeof *hold; ++i) {
+        const struct sample *s = hold[i];
+        if (s->end != r->end || s->current != r->end ||
+            !(s->status & FREEZE) || (s->mi & MI_DP))
+            r->failed |= SUCCESSOR_STATE;
+    }
+    /* The immediate and settled arms keep different READY states
+     * while the single fetched FullSync remains held. */
+    const uint32_t held_status = settled ? 0x0e2 : 0x062;
+    if ((t->held.status & (DPC_BUSY | FREEZE | 0xa0u)) != held_status)
+        r->failed |= SUCCESSOR_STATE;
+
+    const struct sample *done = &r->terminal;
+    if (!r->fetched.hi || !r->dp.hi || done->end != r->end || done->current != r->end ||
+        (done->status & (DPC_BUSY | FREEZE)) || !(done->mi & MI_DP) || (r->ack & MI_DP)) {
+        r->failed |= COMPLETION;
+        return false;
+    }
+    inflight = false;
+    check_first_surfaces(r);
+    return true;
+}
+
+__attribute__((cold)) void accu_rdp_drained_freeze(struct accu_result *result)
+{
+    drained_count = 0;
+    if (!idle(result))
+        return;
+    if (!prepare(result))
+        return;
+    if (!park_drained_vi()) {
+        accu_exact(result, SETUP, 0);
+        return;
+    }
+    uint32_t failed = 0;
+    for (unsigned i = 0; i < DRAINED_TRIALS; ++i) {
+        const bool settled = (i + i / 2) & 1;
+        struct drained_trial *t = &drained_trials[drained_count++];
+        *t = (struct drained_trial){0};
+        struct trial r = {0};
+        const bool complete = measure_drained_freeze(t, &r, settled);
+        if (complete && i &&
+            (r.color_hash != drained_trials[0].stream.color_hash ||
+             r.depth_hash != drained_trials[0].stream.depth_hash))
+            r.failed |= DRAW;
+        memcpy(&t->stream, &r, sizeof t->stream);
+        failed |= r.failed << (settled ? 8 : 0);
+        if (!complete)
+            break;
+    }
+    accu_exact(result, failed, 0);
+}
+
+__attribute__((cold)) static void emit_drained_freeze(struct text_chunk *chunk, rdp_text_line emit)
+{
+    for (unsigned i = 0; i < drained_count; ++i) {
+        const struct drained_trial *t = &drained_trials[i];
+        struct trial r;
+        memcpy(&r, &t->stream, sizeof t->stream);
+        emit_trial(RDP_DRAINED_FREEZE_ID, i, &r, "RDPDRAIN", chunk, emit);
+        emit(chunk, "ACCU64/1 RDPDRAINOLD %u %u %u\n", i, t->old_fetch.lo, t->old_fetch.hi);
+        if (t->old_end.ticks.hi)
+            emit_sample(chunk, emit, "RDPDRAIN", i, 1, 6, &t->old_end);
+        const struct status_write *const writes[] = {&t->freeze, &t->thaw};
+        for (unsigned j = 0; j < sizeof writes / sizeof *writes; ++j) {
+            const struct status_write *w = writes[j];
+            if (!w->ticks.hi)
+                continue;
+            emit(chunk, "ACCU64/1 RDPDRAINSTATUS %u %u %02x %u %u\n",
+                 i, j, j ? CLEAR_FREEZE : SET_FREEZE, w->ticks.lo, w->ticks.hi);
+            emit_sample(chunk, emit, "RDPDRAIN", i, j, 3, &w->before);
+            emit_sample(chunk, emit, "RDPDRAIN", i, j, 4, &w->after);
+        }
+        if (t->held.ticks.hi) {
+            emit_sample(chunk, emit, "RDPDRAIN", i, 0, 5, &t->held);
+            emit(chunk, "ACCU64/1 RDPDRAINDEPTH %u %u %u %08x %u %u %08x\n", i,
+                 t->before_depth.ticks.lo, t->before_depth.ticks.hi, t->before_depth.word,
+                 t->held_depth.ticks.lo, t->held_depth.ticks.hi, t->held_depth.word);
+        }
     }
 }
