@@ -653,7 +653,7 @@ active DPC range with MI.DP still clear.
 The CPU polls raw MI and acknowledges prior DP independently of the
 SI schedule. Both arms issue SI_RD64B at +8,192 Count, regardless
 of the time of the DP observation. The outstanding arm requires a
-DP bracket within +2,000–3,600 Count before SI issue. The drained
+DP bracket within +2,000–4,096 Count before SI issue. The drained
 arm requires no DP event in the measurement window. The raw SI edge
 must be 44,000–62,000 Count after issue, and the paired latency
 difference must fit ±512 Count. The trace separately brackets the
