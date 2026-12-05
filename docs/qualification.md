@@ -1,5 +1,101 @@
 # Console qualification
 
+## Cached LD to cached or uncached SD
+
+ID 858 matched on two cold NTSC N64 boots and both targeted USB
+reruns using an Expansion Pak, EverDrive-64 X7 and four neutral
+controllers. All 160 samples completed with the expected last
+word, full readback, unchanged source and guards. Both 777-row
+cold batches preserved the earlier outcomes apart from #1137,
+which changed from the preceding ROM's timing difference to a
+match. OBS was unavailable during calibration. The captures retain
+the raw USB packets and separate Count and VI observations.
+[Fixture](memory.md#cached-ld-to-cached-or-uncached-sd)
+
+The two cold boots used ROM SHA-256
+`ee118bd97128d4c770282b3e4e3d000ba3a790a80c5af74fc594e70a099d8da0`
+with libdragon `e356bf3f56f7`. Cached source `500000` and
+destination `502A00` were common to every arm. The cold and USB
+paths both used the fixture stack at `80503E78` during sampling.
+When the destination was cached, the timed uncached read returned
+the old sentinel and all backing words retained it until the
+explicit line writeback. For the uncached destination, the timed
+read returned the new last doubleword. Both arms checked the
+remaining payload and the guards through KSEG1.
+
+| VI | Doublewords | Cached loop | Uncached loop | Uncached minus cached | Uncached post-SYNC read |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Stopped | 301 | 903–904 | 2,680–2,721 | +1,776 to +1,818 | 54–91 |
+| Stopped | 309 | 927–928 | 2,788–2,794 | +1,861 to +1,867 | 54–55 |
+| Visible, line 192 | 301 | 903–904 | 3,235–3,253 | +2,332 to +2,349 | 54–55 |
+| Visible, line 192 | 309 | 927–928 | 3,308–3,325 | +2,380 to +2,398 | 77–81 |
+
+All intervals are CP0 Count ticks. The loop-to-SYNC timestamp
+added one tick in the copy arms, and the dependent backing read
+took 18–19 ticks in the cached arm. Empty-copy controls measured
+23–24 ticks for the stopped-VI read and 43–53 with visible VI.
+The read interval includes the read and the next Count sample.
+The paired uncached loop cost rose by +517 to +573 Count with
+scanout, while the cached loop deltas stayed within one tick.
+Adding eight doublewords cost +69 to +114 Count on the quiet
+uncached path and +63 to +88 Count with scanout.
+
+Calibration identified a fixture-induced cache conflict. In the
+menu path the original copy destination shared data-cache indices
+with the active stack and cached stores published five or ten
+words before the explicit writeback, depending on placement
+and count. The corrected fixture isolates the sampler stack and
+avoids a cached SDK console-type read during the measured sequence.
+The initial calibration and the recorded menu stack are retained.
+
+Sealed Mupen v27 on the same two-boot ROM passed the cache,
+backing, and guard checks and returned timing-only `0x100`.
+Across the matched aliases its loop difference stayed within
+one Count. The reference lock was
+`8a70385c82ce767efcf23fbbeb0c489ba28b6224e25add3dea47a4c47533b30d`.
+The loop gate uses the broad +1,024 to +3,072 Count interval
+on the paired alias difference. Absolute timings, VI and
+copy-size comparisons remain separate measurements.
+
+| Capture | Raw SHA-256 |
+| --- | --- |
+| First cold N64 boot and USB rerun | `6c53907f80ea6e7e0fc41137ead469dc074771c6319a640db6c760dc45ff1387` |
+| Second cold N64 boot and USB rerun | `deb600e5fce7aeb62c0f6f45e15f6ef66789bff3898fb9e617523e2832945cb7` |
+| Sealed Mupen trace | `4c814c32a658bdadd7531bec334fc478d600908a5898b3aa5f1013f4284b5cc2` |
+
+The ROM, ELF, calibration captures, exact reference components,
+raw snapshots and verifier are archived under
+`Accu64Validation/runs/ee118bd97128d4c770282b3e4e3d000ba3a790a80c5af74fc594e70a099d8da0/`.
+
+The combined ROM with the landed SI suite used SHA-256
+`6049566e71f64614255ca4d92807d5c893d91eaf9f9304d4e2bccb60174c0438`.
+Its 795-row cold batch and targeted rerun passed all 80 samples.
+It reproduced the paired loop costs at +1,813 to +1,863 Count
+with VI stopped and +2,332 to +2,398 Count with visible VI.
+The cold report retained the X7 #139 difference. #544 measured
+76,672 Count, inside its existing band on this boot. Every other
+prior outcome agreed with the 794-row SI baseline.
+
+Sealed Mupen v27 on this exact combined ROM passed the data
+controls and also returned timing-only `0x100`. Its uncached
+loops took 903–904 Count for 301 words and 927–928 for 309 in
+both scanout states. Against the combined hardware ranges that
+is −1,818 to −1,813 Count and −1,864 to −1,860 Count with VI
+stopped, and −2,350 to −2,332 and −2,398 to −2,379 Count with
+visible VI. Its uncached read interval took 1–2 Count.
+
+The landed default ELF differs from the combined capture only
+in its displayed revision label and the source line passed to
+an SP I/O assertion. The linker places a CPU-only DMEM backup
+in an existing alignment gap. Combined optional diagnostic
+builds allocate their SP I/O results on the heap, preserving
+the fixed hardware fixture addresses. All eight build modes
+and the 75 host tests were checked. The integrated USB and
+sealed trace SHA-256 values are
+`79724d8e51556f380e8024015075343947a296274bcab16926270abd2231dde4`
+and `7f70667dd9a7aea2c1345f339198c0eaf6e89d10135b860fdf51f482ea25e53b`.
+The integration archive is
+`Accu64Validation/runs/6049566e71f64614255ca4d92807d5c893d91eaf9f9304d4e2bccb60174c0438/`.
 
 ## Rapid controller polling and optional SI fixtures
 
