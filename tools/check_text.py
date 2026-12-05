@@ -65,6 +65,7 @@ def issues(rows, allowed_boot=(), allow_fast=False):
             continue  # The SI burst case requires more supported controllers.
         # Archived reports can include the deprecated ID 1104.
         manual = (306 <= id <= 308 or 1102 <= id <= 1105 or 1113 <= id <= 1124
+                  or 1148 <= id <= 1150
                   or id in (1107, 1110, 1111, 1126, 1127, 1258, 1259)
                   or id in (1251, 1294, 1295)
                   or 1268 <= id <= 1275 or 1289 <= id <= 1290)

@@ -563,5 +563,8 @@ const struct accu_test accu_rdp_tests[] = {
 #define PAIR_CASE(id, initial, command) {id + 34, "DPC RSP " #initial "/" #command, rsp_##id},
 #include "rdp_pairs.inc"
 #undef PAIR_CASE
+    {RDP_LOADBLOCK_SPAN_FIRST, "rdp.loadblock-loadtile.span-2049", accu_rdp_loadblock_span_2049},
+    {RDP_LOADBLOCK_SPAN_FIRST + 1, "rdp.loadblock-loadtile.span-2689", accu_rdp_loadblock_span_2689},
+    {RDP_LOADBLOCK_SPAN_LAST, "rdp.loadblock-loadtile.span-3329", accu_rdp_loadblock_span_3329},
     {0},
 };

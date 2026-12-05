@@ -3,8 +3,8 @@
 #include <libdragon.h>
 #include <malloc.h>
 
-enum { CONTROL, ORDINARY, MAPPED, CASES };
-enum { NO_BLOCK, PASSING_BLOCK, STALL_BLOCK, FORWARD_BLOCK, SWAPPED_BLOCK };
+enum { CONTROL, ORDINARY, MAPPED, WIDTH_2049, WIDTH_2689, WIDTH_3329, CASES };
+enum { NO_BLOCK, PASSING_BLOCK, STALL_BLOCK, FORWARD_BLOCK, SWAPPED_BLOCK, SPAN_2049, SPAN_2689 };
 enum { BEFORE = 1, WRAP = 2, ALTERNATE_IMAGE = 4 };
 enum {
     MAX_ARMS = 5, TILE_OFFSET = 0x178, BLOCK_OFFSET = 0x120,
@@ -35,6 +35,13 @@ static const struct block_arm mapped_arms[] = {
     {STALL_BLOCK, WRAP | ALTERNATE_IMAGE, true},
 };
 
+/* Each width holdout runs alone. The blocked texture stage needs a cold restart. */
+static const struct block_arm width_arms[] = {
+    {SPAN_2049, 0, false},
+    {SPAN_2689, 0, true},
+    {STALL_BLOCK, 0, true},
+};
+
 struct block_words {
     uint16_t sl, tl, sh, dxt;
 };
@@ -43,6 +50,8 @@ static const struct block_words geometry[] = {
     [STALL_BLOCK] = {2507, 900, 1739, 852},
     [FORWARD_BLOCK] = {151, 900, 3479, 852}, /* Same 12-bit span, increasing S. */
     [SWAPPED_BLOCK] = {1739, 900, 2507, 852},
+    [SPAN_2049] = {2507, 900, 459, 852},
+    [SPAN_2689] = {2507, 900, 1099, 852},
 };
 
 struct block_edge {
@@ -264,6 +273,21 @@ void accu_rdp_loadblock_wrapped(struct accu_result *r)
     block_case(r, MAPPED, mapped_arms, sizeof mapped_arms / sizeof *mapped_arms);
 }
 
+void accu_rdp_loadblock_span_2049(struct accu_result *r)
+{
+    block_case(r, WIDTH_2049, &width_arms[0], 1);
+}
+
+void accu_rdp_loadblock_span_2689(struct accu_result *r)
+{
+    block_case(r, WIDTH_2689, &width_arms[1], 1);
+}
+
+void accu_rdp_loadblock_span_3329(struct accu_result *r)
+{
+    block_case(r, WIDTH_3329, &width_arms[2], 1);
+}
+
 static void emit_submission(unsigned id, unsigned arm, unsigned phase,
                             const struct block_submission *r, struct text_chunk *chunk, rdp_text_line emit)
 {
@@ -278,15 +302,25 @@ static void emit_submission(unsigned id, unsigned arm, unsigned phase,
 
 void accu_rdp_loadblock_emit(unsigned id, struct text_chunk *chunk, rdp_text_line emit)
 {
-    if (!block_trace || id < RDP_LOADBLOCK_FIRST || id > RDP_LOADBLOCK_LAST)
+    if (!block_trace)
         return;
-    const struct block_case *const c = &block_trace[id - RDP_LOADBLOCK_FIRST];
+    const bool width = id >= RDP_LOADBLOCK_SPAN_FIRST && id <= RDP_LOADBLOCK_SPAN_LAST;
+    if (!width && (id < RDP_LOADBLOCK_FIRST || id > RDP_LOADBLOCK_LAST))
+        return;
+    const unsigned profile = width ? WIDTH_2049 + id - RDP_LOADBLOCK_SPAN_FIRST : id - RDP_LOADBLOCK_FIRST;
+    const struct block_case *const c = &block_trace[profile];
     for (unsigned arm = 0; arm < MAX_ARMS; ++arm) {
         const struct block_trace *const r = &c->arm[arm];
         if (!r->source)
             continue;
         emit(chunk, "ACCU64/1 RDPBLOCK %u %u %u %02x %06x %u %02x %u\n",
              id, arm, r->shape, r->flags, r->source, r->bytes, r->failed, c->restored);
+        if (width) {
+            const struct block_words *const g = &geometry[r->shape];
+            const unsigned span = ((g->sh - (unsigned)g->sl) & 0xfffu) + 1;
+            emit(chunk, "ACCU64/1 RDPBLOCKSPAN %u %u %u %u %u %u %u\n",
+                 id, arm, g->sl, g->tl, g->sh, g->dxt, span);
+        }
         emit_submission(id, arm, 0, &r->prime, chunk, emit);
         emit_submission(id, arm, 1, &r->range, chunk, emit);
     }
