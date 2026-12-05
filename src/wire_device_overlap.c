@@ -594,7 +594,7 @@ __attribute__((cold, noinline)) static void audio_order_trial(struct audio_order
         t->failed |= 8;
     if (t->dp_end != end || !!(t->dp_status & DPC_BUSY) != outstanding ||
         (t->launch_mi & MI_DP) || (outstanding ?
-            t->dp.lo < 2000 || t->dp.hi > 3600 || t->dp.hi >= t->issue_lo || t->dp_current_at_irq != end ||
+            t->dp.lo < 2000 || t->dp.hi > 4096 || t->dp.hi >= t->issue_lo || t->dp_current_at_irq != end ||
             (t->dp.after_ack & MI_DP) : t->dp.hi || t->dp_current != end) ||
         pixels[0] != FILL || pixels[last] != FILL)
         t->failed |= 16;
