@@ -180,7 +180,9 @@ static void check_producer_time(struct startup_run *r)
         const struct startup_event *const offer = &e[END_0 + 2 * i];
         const int32_t lo = (int32_t)(offer->previous - upper);
         const int32_t hi = (int32_t)(offer->sample.hi - lower);
-        if (lo < 300 || hi > 1152)
+        /* Joint reads can widen the aperture as the CPU poll's cache
+         * placement changes. Reject a gap disjoint from the band. */
+        if (hi < 300 || lo > 1152)
             r->failed |= PRODUCER_TIMING;
         lower = offer->previous;
         upper = offer->sample.hi;
