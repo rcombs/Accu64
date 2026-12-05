@@ -1,5 +1,62 @@
 # Console qualification
 
+## Short SP DMA at matched END deadlines
+
+ID 1154 matched all 32 trials on two independent cold NTSC N64
+boots and their targeted USB reruns. The ROM SHA-256 is
+`5baf7131931db13a07d92e90c19a86660a303b953a8d9917875c85ca8c52948f`.
+The capture used libdragon `e356bf3f56f7`, Expansion Pak,
+EverDrive-64 X7 and four neutral controllers.
+[Fixture](rdp.md#short-sp-dma-at-matched-end-deadlines)
+
+The idle-SP replay reached each learned pre-write timestamp
+4–6 Count after the paired active arm. Active writes began
+4–43 Count after their nominal targets. The final-END write
+brackets gave active minus idle of −9 to −1 Count. The SP still
+had 630–632 read-only or 604–606 read/write rounds left at the
+final offer. Both DMA payloads, end cursors, raw MI acknowledgement
+and guards passed. The complete color/depth hashes were
+`438D4965/16F0EEC5` in every draw arm.
+
+The table gives signed active-minus-idle Count bounds. Each
+arm uses its own final END write bracket as the origin.
+
+| Draw order and SP traffic | Terminal CURRENT | First raw MI.DP |
+| --- | ---: | ---: |
+| Original, read-only | +112,783 to +112,999 | +112,851 to +112,999 |
+| Original, read/write | +111,522 to +111,966 | +111,559 to +111,900 |
+| Reversed, read/write | +111,836 to +112,166 | +111,858 to +112,114 |
+| Reversed, read-only | +112,324 to +112,683 | +112,377 to +112,616 |
+
+The extra time is already visible at terminal CURRENT. The
+separate timing gates allow +100,000 to +125,000 Count for
+each contrast. The USB records retain absolute brackets,
+launch-relative differences, and both endpoints of every
+END write. The motivating ares v20 receipt relates to the
+longer q2755 research workload on cartridge `D79FC192…`.
+Its matched raw DP difference was −817 to −748 Count
+against +105,337 to +106,183 Count on that workload's N64.
+Those figures were compared separately from this qualification.
+
+An intermediate build exposed a late first #1153 bulk snapshot
+with cold observer code. The final build caches Count and poll
+bookkeeping during the wait and schedules that first snapshot
+earlier. The END targets and checks are the same. #1153 and all
+prior batch outcomes repeated on both final boots. The known
+X7 #139 result was retained. All eight build configurations
+and the host suite passed, with 75 host tests and three skips.
+The calibration boot and both intermediate runs are archived
+with the final captures.
+
+| Evidence | SHA-256 |
+| --- | --- |
+| Cold boot A USB wire, including both selections | `b31d091738f9986d5e64f96ec1bcac9fb510cfd17cb334aa575279abde43c823` |
+| Cold boot B USB wire, including both selections | `9a94292e014f274c4c02eca6f8143b9c24a54cd90d3bc69aed3661eacfaee49f` |
+| Motivating ares v20 comparison | `f6ee7ac78d2ddc46a36525ee96280e98c0044e82070c7d07491d032a677e8058` |
+
+The ROM, raw captures and signed verifier output are archived by
+ROM SHA-256 under `Accu64Validation/runs`.
+
 ## SI completion ownership
 
 ID 559 passed all 12 direct-store and restore trials in targeted
