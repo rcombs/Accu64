@@ -39,7 +39,7 @@
 #include "mode_config.inc"
 #include "build_id.inc"
 
-#define MAX_TESTS (758 + MAP_END - MAP_FIRST + 2 * ACCU64_AI_SETUP_DIAGNOSTIC + ACCU64_CPU_TRAVERSAL + ACCU64_RDP_FROZEN_QUEUE)
+#define MAX_TESTS (759 + MAP_END - MAP_FIRST + 2 * ACCU64_AI_SETUP_DIAGNOSTIC + ACCU64_CPU_TRAVERSAL + ACCU64_RDP_FROZEN_QUEUE)
 #define MAX_PAGES ((MAX_TESTS + ACCU_PAGE_SIZE - 1) / ACCU_PAGE_SIZE)
 #define GRID_X 10
 #define GRID_Y 178
@@ -209,7 +209,7 @@ static void run_range(unsigned first, unsigned last, bool batch, const uint16_t 
             accu_skip(&rows[i].result, SKIP_FAST_MODE);
             continue;
         }
-        bool quiet_bus = id == CPU_COPY64_ID || id == RDP_DRAINED_FREEZE_ID || id == RDP_STARTUP_ID || id == RDP_SHADE_BLEND_ID || id == RDP_SHADE_NARROW_ID || id == RDP_END_ISSUE_ID || id == RDP_SHORT_SP_ID || id == RDP_SHORT_ROWS_ID || id == RDP_RING_RESTART_ID || id == RSP_DMA_512_ID || id == RSP_DMA_512_VIS_ID || id == RSP_DMEM_READ_ID || (id >= MAP_FIRST && id < MAP_END) ||
+        bool quiet_bus = id == CPU_COPY64_ID || id == RDP_DRAINED_FREEZE_ID || id == RDP_STARTUP_ID || id == RDP_SHADE_BLEND_ID || id == RDP_SHADE_NARROW_ID || id == RDP_END_ISSUE_ID || id == RDP_SHORT_SP_ID || id == RDP_SHORT_ROWS_ID || id == RDP_RING_RESTART_ID || id == RSP_DMA_512_ID || id == RSP_DMA_512_VIS_ID || id == RSP_DMEM_READ_ID || id == RSP_DMEM_ROLLOVER_ID || (id >= MAP_FIRST && id < MAP_END) ||
                          (id >= DCACHE_INDEX_FIRST && id < DCACHE_INDEX_FIRST + DCACHE_INDEX_ARMS) ||
                          (id >= 500 && id < 600) || (id >= COP1_FR_ID && id <= REFILL_PAGE_QUIET_ID) ||
                          (id >= 1200 && id <= VI_ROLLOVER_WITNESS) || (id >= 800 && id < 1000) || (id >= REUSE_FIRST && id <= REUSE_LAST) ||
@@ -498,6 +498,8 @@ static void publish(void)
         accu_cop1_pack_emit(id, &chunk, text_line);
         accu_cop1_edges_emit(id, &chunk, text_line);
         accu_overlap_emit(id, &chunk, text_line);
+        if (id == RSP_DMEM_ROLLOVER_ID)
+            accu_dmem_rollover_emit(&chunk, text_line);
         accu_rsp_timing_emit(id, &chunk, text_line);
         accu_sp_io_emit(id, &chunk, text_line);
         accu_dmem_bw_emit(id, &chunk, text_line);
@@ -992,6 +994,7 @@ int main(void)
     register_tests(accu_sp_io_tests);
     /* This retained trace must allocate after the fixed-address DMA reservations. */
     register_tests(accu_si_sp_halted_tests);
+    register_tests(accu_dmem_rollover_tests);
     for (unsigned i = 1; i < sizeof(batch_skip_ids) / sizeof(*batch_skip_ids); ++i)
         assertf(find_test(batch_skip_ids[i]) < row_count,
                 "Unknown ACCU64_SKIP_TESTS ID %u", batch_skip_ids[i]);

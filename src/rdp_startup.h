@@ -22,7 +22,10 @@ extern const uint32_t accu_short_sp_begin[], accu_short_sp_first[], accu_short_s
 extern const uint32_t accu_rsp_visibility_begin[], accu_rsp_visibility_offer[], accu_rsp_visibility_end[];
 extern const uint32_t accu_short_row_begin[], accu_short_row_offer[], accu_short_row_end[];
 extern const uint32_t accu_dmem_read_begin[], accu_dmem_read_offer[], accu_dmem_read_end[];
+extern const uint32_t accu_dmem_roll_begin[], accu_dmem_roll_first[], accu_dmem_roll_second[], accu_dmem_roll_end[];
 extern const struct accu_test accu_rdp_startup_tests[];
+extern const struct accu_test accu_dmem_rollover_tests[];
+void accu_dmem_rollover_emit(struct text_chunk *, rdp_text_line);
 void accu_rdp_startup_emit(unsigned id, struct text_chunk *, rdp_text_line);
 #endif
 
