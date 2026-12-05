@@ -2,6 +2,12 @@
 
 #include <libdragon.h>
 #include <string.h>
+#include "mode_config.inc"
+
+#define COMBINED_DIAGNOSTICS (ACCU64_AI_SETUP_DIAGNOSTIC + ACCU64_CPU_TRAVERSAL + ACCU64_RDP_FROZEN_QUEUE > 1)
+#if COMBINED_DIAGNOSTICS
+#include <stdlib.h>
+#endif
 
 enum {
     IDLE, STATUS_W, PC_W, IMEM_W_ONE, IMEM_W_PAIR, PC_IMEM_W, IMEM_PC_W, SETUP_W,
@@ -58,7 +64,14 @@ struct sp_io_sample {
 _Static_assert(offsetof(struct sp_io_sample, count) == 0 && offsetof(struct sp_io_sample, status) == 20 &&
                offsetof(struct sp_io_sample, readback) == 36, "SP I/O probe store layout");
 
+#if COMBINED_DIAGNOSTICS
+/* Keep the startup image below the fixed RDRAM fixtures when diagnostic
+ * guests are combined. The persistent trace uses ordinary heap storage. */
+static struct sp_io_sample (*sp_io_storage)[ARMS][FENCES][PADS][REPEATS];
+#define sp_io_results (*sp_io_storage)
+#else
 static struct sp_io_sample sp_io_results[ARMS][FENCES][PADS][REPEATS];
+#endif
 static unsigned samples_taken;
 static uint32_t probe[160] __attribute__((aligned(32)));
 extern const uint32_t accu_sp_io_prefix[], accu_sp_io_reads[], accu_sp_io_end[];
@@ -162,6 +175,14 @@ static void sp_io_full(struct accu_result *r)
         accu_skip(r, 1);
         return;
     }
+#if COMBINED_DIAGNOSTICS
+    if (!sp_io_storage)
+        sp_io_storage = malloc(sizeof sp_io_results);
+    if (!sp_io_storage) {
+        accu_skip(r, 2);
+        return;
+    }
+#endif
     saved_pc = *SP_PC;
     for (unsigned i = 0; i < 2; ++i) {
         saved_imem[i] = imem[i];

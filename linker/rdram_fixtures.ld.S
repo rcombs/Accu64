@@ -35,12 +35,13 @@ SECTIONS {
     /* CPU-only snapshots can use space before the fixed RDRAM buffers. */
     .accu64_setup_snapshots (NOLOAD) : ALIGN(16) {
 #if DIAGNOSTIC_ROWS == 0
-        *(.gnu.linkonce.b.accu64_memory_dmem_backup)
-#endif
         build/watch.o(.bss.*)
         build/badvaddr.o(.bss.*)
         build/sp_io_full.o(.bss.*)
         build/cop1_convert.o(.bss.*)
+#else
+        build/sp_io_full.o(.bss.sp_io_results)
+#endif
 
         build/memory_map.o(.bss.*)
         build/memory_bus.o(.bss.*)
@@ -74,6 +75,15 @@ SECTIONS {
         FIXTURE(memory_commands,    0x8017ed50, 0x30)
         FIXTURE(memory_fill,        0x8017ed80, 0x20000)
         FIXTURE(memory_scanout,     0x8019ed80, 0x25800)
+        /* This CPU-only save uses the alignment gap before memory DMA. */
+        *(.gnu.linkonce.b.accu64_memory_dmem_backup)
+#if DIAGNOSTIC_ROWS != 0
+        /* The larger diagnostic images use the rest for small CPU snapshots. */
+        build/watch.o(.bss.*)
+        build/badvaddr.o(.bss.*)
+        build/sp_io_full.o(.bss.probe)
+        build/cop1_convert.o(.bss.*)
+#endif
         FIXTURE(memory_dma,         0x801c6000, 0x20000)
         FIXTURE(memory_pool,        0x801e6000, 0x40000)
         build/memory.o(.bss.cohorts)
@@ -126,7 +136,6 @@ SECTIONS {
 #if DIAGNOSTIC_ROWS != 0
         /* Keep diagnostic snapshots in the vacated result-row slot. */
         build/si.o(.bss.short_poll_windows .bss.si_fixture_crc_table)
-        *(.gnu.linkonce.b.accu64_memory_dmem_backup)
 #endif
 #if ACCU64_RDP_FROZEN_QUEUE
         build/ai.o(.bss.continuity_trials)

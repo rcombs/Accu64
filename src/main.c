@@ -9,6 +9,7 @@
 #include "refresh.h"
 #include "refresh_contention.h"
 #include "cpu_rsp_timing.h"
+#include "cpu_copy64.h"
 #include "dcache_index.h"
 #include "device_overlap.h"
 #include "dmem_bandwidth.h"
@@ -37,7 +38,7 @@
 #include "mode_config.inc"
 #include "build_id.inc"
 
-#define MAX_TESTS (736 + MAP_END - MAP_FIRST + 2 * ACCU64_AI_SETUP_DIAGNOSTIC + ACCU64_CPU_TRAVERSAL + ACCU64_RDP_FROZEN_QUEUE)
+#define MAX_TESTS (737 + MAP_END - MAP_FIRST + 2 * ACCU64_AI_SETUP_DIAGNOSTIC + ACCU64_CPU_TRAVERSAL + ACCU64_RDP_FROZEN_QUEUE)
 #define MAX_PAGES ((MAX_TESTS + ACCU_PAGE_SIZE - 1) / ACCU_PAGE_SIZE)
 #define GRID_X 10
 #define GRID_Y 178
@@ -203,7 +204,7 @@ static void run_range(unsigned first, unsigned last, bool batch, const uint16_t 
             accu_skip(&rows[i].result, SKIP_FAST_MODE);
             continue;
         }
-        bool quiet_bus = (id >= MAP_FIRST && id < MAP_END) ||
+        bool quiet_bus = id == CPU_COPY64_ID || (id >= MAP_FIRST && id < MAP_END) ||
                          (id >= DCACHE_INDEX_FIRST && id < DCACHE_INDEX_FIRST + DCACHE_INDEX_ARMS) ||
                          (id >= 500 && id < 600) || (id >= 700 && id <= REFILL_PAGE_QUIET_ID) ||
                          (id >= 1200 && id <= VI_ROLLOVER_WITNESS) || (id >= 800 && id < 1000) || (id >= REUSE_FIRST && id <= REUSE_LAST) ||
@@ -472,6 +473,7 @@ static void publish(void)
         accu_watch_emit(id, &chunk, text_line);
         accu_badvaddr_emit(id, &chunk, text_line);
         accu_cop1_convert_emit(id, &chunk, text_line);
+        accu_cpu_copy64_emit(id, &chunk, text_line);
         accu_rdp_vi_emit(id, &chunk, text_line);
         if (id == VI_ROLLOVER_WITNESS)
             accu_vi_rollover_emit(&chunk, text_line);

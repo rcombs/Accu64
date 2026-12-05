@@ -61,7 +61,7 @@ objects := $(c_objects) $(patsubst src/%.S,build/%.o,$(wildcard src/*.S))
 # Retain the qualified instruction layout for the timing-sensitive tests.
 late_test_objects := build/rdp_copy_rect.o build/rdp_wrap_queue.o build/rdp_texture_load.o build/rsp_dp_break.o build/rdp_copy_0d.o build/rsp_imem_halt.o build/rsp_imem_mixed.o build/ai_setup.o build/refresh_bank.o build/rdp_copy32_triangle.o build/vi_setup.o build/ordinary_dma_program.o build/single_dma_row_program.o build/rdp_load_tlut.o build/scalar_phase_probe.o build/rdp_loadblock_history.o build/rdp_deferred_sync.o build/rdp_partial_freeze.o build/rdp_opaque_triangle.o build/cop1_pack.o build/cop1_pack_program.o build/cop1_edges.o build/cop1_edge_program.o build/refill_page.o build/refill_page_program.o build/rdp_end_extensions.o build/rdp_triangle_visibility.o
 late_test_objects += build/cop1_convert.o build/cop1_convert_program.o build/vi_rollover.o build/vi_promotion_irq.o
-late_test_objects += build/memory_map.o build/memory_bus.o
+late_test_objects += build/memory_map.o build/memory_bus.o build/cpu_copy64.o build/cpu_copy64_loop.o
 objects := $(filter-out $(late_test_objects),$(objects)) $(late_test_objects)
 
 .PHONY: all clean host-test force-batch-config force-build-id
@@ -99,8 +99,8 @@ build/cop1_pack_program.o build/cop1_edge_program.o: src/cop1_pack_words.inc
 build/main.o: build/batch_config.inc
 build/main.o: build/mode_config.inc
 build/main.o: build/build_id.inc
-build/ai.o build/ai_setup.o build/vr4300_reuse.o build/rdp.o build/rdp_copy_0d.o: build/mode_config.inc
-build/ai.o build/ai_setup.o build/vr4300_reuse.o build/rdp.o build/rdp_copy_0d.o: CFLAGS += -Ibuild
+build/ai.o build/ai_setup.o build/vr4300_reuse.o build/rdp.o build/rdp_copy_0d.o build/sp_io_full.o: build/mode_config.inc
+build/ai.o build/ai_setup.o build/vr4300_reuse.o build/rdp.o build/rdp_copy_0d.o build/sp_io_full.o: CFLAGS += -Ibuild
 # Rebuild the C objects when the shared compile flags change.
 $(c_objects): Makefile
 $(c_objects): CFLAGS += -Os

@@ -1,5 +1,6 @@
 #include "accu64.h"
 #include "memory.h"
+#include "cpu_copy64.h"
 #include "rdp_vi.h"
 #include "refresh.h"
 #include "rdram_fixtures.h"
@@ -609,6 +610,7 @@ const struct accu_test accu_memory_tests[] = {
     ACCU_OBSERVATION(972, "mem.refresh.edge-width.max", refresh_width),
     ACCU_OBSERVATION(973, "mem.refresh.start-phase.min", refresh_phase_lo),
     ACCU_OBSERVATION(974, "mem.refresh.start-phase.max", refresh_phase_hi),
+    {CPU_COPY64_ID, "mem.cached-ld-copy64", accu_cpu_copy64_case},
     {0},
 };
 #undef PROBE_ROWS
