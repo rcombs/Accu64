@@ -1,5 +1,70 @@
 # Console qualification
 
+## Matched wrapping DMEM rows and source
+
+ID 1037 matched on 2 independent cold NTSC N64 boots
+and their targeted USB reruns, covering 64 trial arms and 192
+signed pairs. The scored ROM SHA-256 is
+`bb5c1727fb23295183a673faae458e0ec3fdd819e7d4710f32102c3822aed77a`.
+Every boot used the pinned libdragon SDK `e356bf3f56f7`,
+Expansion Pak, EverDrive-64 X7 and four neutral controllers.
+[Fixture](rsp.md#matched-dmem-descriptor-length-and-source-placement)
+
+The two release-relative Count apertures were +4,073 to +4,572
+and +12,236 to +12,752, at VI_CURRENT 194 and 200.
+H_START was zero and the prior DP was drained and acknowledged.
+All observed DMEM DMA brackets had BUSY set on both sides and FULL
+clear, with the source cursors still in the starting RDRAM device.
+The terminal cursors, LEN aliases, full DMEM row and pre/post backing
+snapshot passed in every arm. Cumulative loads and both source
+cursor reads are preserved in the archive.
+
+| Changed variable | Fixed settings | SP bytes at +4,096 | CPU loads at +4,096 | SP bytes at +12,288 | CPU loads at +12,288 |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Upper CPU − lower CPU | `24F0E8`, 64 rows | −1,152 to +1,280 | +0 to +7 | −1,328 to +1,200 | −3 to +25 |
+| Upper CPU − lower CPU | `24F0E8`, 256 rows | −1,152 to +1,152 | +0 to +1 | −1,328 to +1,328 | +0 to +2 |
+| Upper CPU − lower CPU | `3C0000`, 64 rows | +8,720 to +10,976 | −22 to −21 | +26,800 to +29,240 | −63 to −62 |
+| Upper CPU − lower CPU | `3C0000`, 256 rows | +8,464 to +10,976 | −22 to −21 | +26,680 to +29,240 | −65 to −62 |
+| 256 rows − 64 rows | `24F0E8`, CPU `335840` | −1,152 to +1,280 | +0 to +7 | −944 to +1,584 | −1 to +25 |
+| 256 rows − 64 rows | `24F0E8`, CPU `535840` | −1,152 to +1,152 | +0 | −944 to +1,712 | +0 to +5 |
+| 256 rows − 64 rows | `3C0000`, CPU `335840` | −1,408 to +1,280 | +0 to +1 | −1,664 to +1,288 | −1 to +5 |
+| 256 rows − 64 rows | `3C0000`, CPU `535840` | −1,488 to +1,104 | +0 to +1 | −1,536 to +1,152 | −2 to +4 |
+| `3C0000` − `24F0E8` | 64 rows, CPU `335840` | −10,792 to −8,360 | +21 to +29 | −28,624 to −26,136 | +62 to +87 |
+| `3C0000` − `24F0E8` | 64 rows, CPU `535840` | −920 to +1,336 | +0 | −536 to +1,944 | −1 to +3 |
+| `3C0000` − `24F0E8` | 256 rows, CPU `335840` | −11,048 to −8,360 | +22 to +23 | −29,520 to −26,392 | +62 to +67 |
+| `3C0000` − `24F0E8` | 256 rows, CPU `535840` | −1,304 to +1,336 | +0 to +1 | −1,176 to +1,560 | −3 to +3 |
+
+The upper CPU buffer increased SP progress and reduced completed CPU
+loads with SP starting at `3C0000` at both tested lengths.
+At `24F0E8`, the SP-byte placement bounds overlap zero. Fixed-source
+length contrasts remain near zero, within the sampling spread of
+these runs. These measurements resolve the two tested placements
+at the early window with a single CPU schedule.
+
+The calibration ROM scored the complete cold matrix. Its targeted
+rerun returned allocation skip 3 while reserving a larger range for
+terminal tags. The qualified ROM reserves the upper CPU buffer and
+compares DMA output against read-only terminal snapshots.
+An intermediate targeted run measured a +24-load near-zero pair.
+The final scorer accepts ±32 loads for the near-zero term.
+The 803-row cold batches retained the known X7 #139 result.
+The existing row outcomes matched the preceding qualified ROM.
+All eight diagnostic configurations compiled. The host suite ran
+75 tests with three skips and no failures. Qualification used raw USB.
+
+| Capture | SHA-256 |
+| --- | --- |
+| N64 calibration boot and targeted setup result | `251ba67dd519041d2e6b9bb4ab84dd4b608caadec9f2aeb773099e3910571107` |
+| N64 intermediate cold boot and CPU-load outlier | `e2e977b418cd92e7e2f7a3cd4c713cabf95f2420014b55f50d2aff71a0731920` |
+| N64 scored boot 1 and USB rerun | `47221748904ce37af4b219c086c9317f5158f32e49d86beb6c2c2b1876f73f6f` |
+| N64 scored boot 2 and USB rerun | `23d77d57baae9c0ca5c7d26bf70a2f0ead6215ecf95978a8b9198fa17ac2b093` |
+
+The exact ROMs, ELFs, source patches, build logs, verification scripts
+and raw captures are archived under
+`Accu64Validation/runs/0fa93ccd419e5f1980b1f13bfe76046ac0a122882f3fb811e77a6a9bf83e7f88/`,
+`Accu64Validation/runs/d9646a3299fd1c82b06914955d8dd22e365297d124e960724d3f0acca8400471/`
+and `Accu64Validation/runs/bb5c1727fb23295183a673faae458e0ec3fdd819e7d4710f32102c3822aed77a/`.
+
 ## Shade-only framebuffer read and force-blend timing
 
 ID 1147 matched on six independent cold NTSC boots and
