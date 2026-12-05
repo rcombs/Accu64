@@ -1,5 +1,92 @@
 # Console qualification
 
+## DPC command admission during the bandwidth window
+
+The extended #1023 passed two independent cold NTSC N64 boots
+and a targeted USB rerun after each boot. The exact scored ROM
+SHA-256 is `3c2da6c7572f0eb54de5a84f1bb4568e9855f24271dce89cfea2030534f07fb5`.
+The console used libdragon `e356bf3f56f7`, Expansion Pak,
+EverDrive-64 X7 and four neutral controllers. The four batches
+each ran the original 12 bandwidth trials and four additional
+observer trials. The existing CPU checksum, SP cursor and
+transfer arithmetic, final DMEM payload, framebuffer and DP
+acknowledgement checks passed.
+[Fixture](rsp.md#dpc-command-admission-during-the-bandwidth-window)
+
+The archived `bb5c1727…` ROM observed CURRENT at START with
+STATUS `1A8` in all 32 SP-active edges and CURRENT at END with
+STATUS `068` in all 16 SP-idle edges across its two cold boots.
+Calibration of the new build observed a fetched prefix of
+`+0x50` or `+0xA0` while SP was busy. The scored build accepts
+an aligned cursor inside the submitted range with DMA_BUSY set
+and MI.DP clear for each active window edge. The idle control
+requires terminal CURRENT, clear DMA_BUSY and clear raw MI.DP
+at the same edges.
+
+| Scored arm | CURRENT minus START across all window edges |
+| --- | --- |
+| SP active, CPU parked | `+0xA0` (32) |
+| SP active, CPU reading | `+0xA0` (32) |
+| SP idle, CPU reading | `+0xE8` (32) |
+
+The separate paired observer retains these signed CP0 Count
+brackets relative to the DPC END offer. Both arms use launch
+halfline 192. All eight SP-active runs observed both BUSY edges,
+the incomplete cursor late in the window and its later advance.
+
+| Observed edge | SP active | SP idle |
+| --- | ---: | ---: |
+| SP BUSY rise | +2 to +243 | No edge |
+| SP BUSY drain | +30,957 to +35,020 | No edge |
+| first CURRENT advance | −28 to +243 | −6 to +83 |
+| CURRENT at END | +30,957 to +35,020 | +11 to +359 |
+| raw MI.DP | +300,101 to +326,729 | +269,274 to +269,673 |
+| resumed CURRENT | +30,752 to +35,020 | No edge |
+
+First CURRENT advance minus SP BUSY rise was −243 to +191 Count.
+The two sampling apertures overlap, leaving first fetch and
+DMA onset order unresolved. The last incomplete
+cursor with DMA_BUSY and SP BUSY set was sampled
++30,752 to +34,752 Count after the END offer.
+Resumed CURRENT advance minus SP BUSY drain was
+−391 to +391 Count. These brackets include observer traffic and
+sampling width. The timing data is separate from the admission gate.
+
+The analogous #1035 pre-release samples on the same cartridge
+read `319E68/060` (8), `319E68/068` (8), all with MI.DP clear.
+That fixture retains its own launch timing and witnesses ingress
+already finished before SP release.
+
+Both provisional ares v20 modes in the archived same-ROM audit
+reported END/`068` at every #1023 arm edge. Applying the current
+admission check to those captured registers yields `0x08000000`
+for each mode. The archive distinguishes this retrospective
+check on the pinned `bb5c1727…` packets from the new ROM's
+hardware qualification.
+
+The prior-row outcome changes were none on boot one and #1137 on boot two.
+One #1137 first-extension sample read `270058/1E8` inside
+the +8 to +50 Count aperture. The prior #1153 qualification
+captured another incomplete prefix in that aperture. The
+existing #1137 check is unchanged.
+The compact snapshot placement restored #1153's cold result
+and both dedicated USB reruns passed. The original #1153
+guest and scorer are unchanged.
+The known EverDrive #139 outcome was retained. All eight
+diagnostic combinations built and the host suite ran 75 tests
+with three skips and no failures. Qualification used raw USB.
+
+| Capture or receipt | SHA-256 |
+| --- | --- |
+| Calibration boot and USB rerun | `5da1eaf5c4487e3048988ca83d4665e6b9953d359de3fe5197e905262d55d3ea` |
+| Cold boot 1 and USB rerun | `578f722adb6e844d694c18d38df6bd151632de28dd01f375e04f60a1f76d33bc` |
+| Cold boot 2 and USB rerun | `0992cb28b7adbb27a57b95c46d860a53b8f8b006c8dd39123c931dada19cc09b` |
+| Prior N64 verification | `7df88b1aea2ae876b5385017e522ca997d91a6598e65ea0ad7680084255be51d` |
+| Provisional ares mode 4 receipt | `683eecbbfacfcc12922c3f3702c1747233baeadd6e83134a8c5d4611f2247fbb` |
+
+The exact ROM, raw captures, signed analysis and source provenance
+are archived by ROM SHA-256 under `Accu64Validation/runs`.
+
 ## CPU work at paced END deadlines
 
 ID 1153 matched all 40 trials across two independent cold NTSC
