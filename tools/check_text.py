@@ -65,6 +65,8 @@ def issues(rows, allowed_boot=(), allow_fast=False):
         # Archived reports can include the deprecated ID 1104.
         if (306 <= id <= 308 or 1102 <= id <= 1105 or 1113 <= id <= 1124 or id in (1107, 1110, 1111, 1126, 1127)) and kind == "SKIPPED" and values == (0x40000, 0, 0):
             continue
+        if id == 1235 and kind == "SKIPPED" and values == (0x80000, 0, 0):
+            continue  # Targeted free-running Count rollover can take a full lap.
         if allow_fast and (412 <= id <= 415 or 824 <= id <= 835) and kind == "SKIPPED" and values[0] == 0x20000:
             continue
         if kind in ("DIFFERENT", "PENDING", "SKIPPED", "FAULT") or kind == "TIMING" and values[-1]:

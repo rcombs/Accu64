@@ -2727,6 +2727,30 @@ uint32_t accu_prior_dp_rsp_work(void)
     return sp_dmem[OBSERVATION_OFFSET / 4];
 }
 
+bool accu_vi_rollover_rsp_prepare(uint32_t iterations)
+{
+    const unsigned registers[] = {8};
+    const uint32_t code[] = {
+        0x3c080000u | (iterations >> 16), ACTIVE_ORI(8, 8, iterations & 0xffffu),
+        0x2508ffffu, 0x1500fffeu, /* Decrement and branch back to the decrement. */
+        ACTIVE_SW(8, 0, OBSERVATION_OFFSET), 13,
+    };
+    if (!save_registers(registers, 1, sizeof code / sizeof *code))
+        return false;
+    save_data(sp_dmem + OBSERVATION_OFFSET / 4, 1);
+    write_program(code, sizeof code / sizeof *code);
+    return true;
+}
+
+void accu_vi_rollover_rsp_run(bool active)
+{
+    accu_prior_dp_rsp_reset();
+    if (active) {
+        sp_registers[STATUS] = SP_RELEASE | SP_CLEAR_BROKE | SP_CLEAR_STEP | SP_CLEAR_BREAK_IRQ;
+        sync_access();
+    }
+}
+
 __attribute__((cold)) bool accu_rsp_yield_prepare(uint32_t start, uint32_t end)
 {
     enum { GRAPHICS_WORDS = 28 };

@@ -158,6 +158,25 @@ void accu_overlap_ai_start(bool active)
     __asm__ volatile("sync" ::: "memory");
 }
 
+bool accu_vi_rollover_ai_claim(struct accu_result *result)
+{
+    if (!claim_ai(result))
+        return false;
+    cleanup_time = TICKS_FROM_MS(90);
+    prepare_silence(OVERLAP_AI_NEXT + VI_ROLLOVER_AI_BYTES + 0x2000);
+    return true;
+}
+
+void accu_vi_rollover_ai_start(void)
+{
+    ai[AI_CONTROL] = 1;
+    ai[AI_RATE] = 1520;
+    ai[AI_BITRATE] = 22;
+    queue(0, VI_ROLLOVER_AI_BYTES);
+    queue(OVERLAP_AI_NEXT / sizeof *accu_ai_pcm, VI_ROLLOVER_AI_BYTES);
+    __asm__ volatile("sync" ::: "memory");
+}
+
 bool accu_overlap_ai_drain(void)
 {
     if (!drain_ai(cleanup_time))

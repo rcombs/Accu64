@@ -29,6 +29,11 @@ enum { PRIOR_SP_ITERATIONS = 8192 };
 uint32_t accu_prior_dp_rsp_prepare(void);
 void accu_prior_dp_rsp_reset(void);
 uint32_t accu_prior_dp_rsp_work(void);
+bool accu_vi_rollover_rsp_prepare(uint32_t iterations);
+void accu_vi_rollover_rsp_run(bool active);
+enum { VI_ROLLOVER_AI_BYTES = 4096 };
+bool accu_vi_rollover_ai_claim(struct accu_result *);
+void accu_vi_rollover_ai_start(void);
 
 __attribute__((cold)) bool accu_overlap_sp_prepare(struct overlap_sp_geometry *, bool normal);
 void accu_overlap_sp_reset(bool normal);

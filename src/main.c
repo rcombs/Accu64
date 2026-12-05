@@ -35,7 +35,7 @@
 #include "mode_config.inc"
 #include "build_id.inc"
 
-#define MAX_TESTS (715 + 2 * ACCU64_AI_SETUP_DIAGNOSTIC + ACCU64_CPU_TRAVERSAL + ACCU64_RDP_FROZEN_QUEUE)
+#define MAX_TESTS (716 + 2 * ACCU64_AI_SETUP_DIAGNOSTIC + ACCU64_CPU_TRAVERSAL + ACCU64_RDP_FROZEN_QUEUE)
 #define MAX_PAGES ((MAX_TESTS + ACCU_PAGE_SIZE - 1) / ACCU_PAGE_SIZE)
 #define GRID_X 10
 #define GRID_Y 178
@@ -159,6 +159,10 @@ static void run_range(unsigned first, unsigned last, bool batch, const uint16_t 
         unsigned i = order ? order[position] : position;
         unsigned id = rows[i].test->id;
         const bool manual_rdp = accu_rdp_manual_case(id);
+        if (batch && id == VI_ROLLOVER_WITNESS) {
+            accu_skip(&rows[i].result, VI_ROLLOVER_TARGETED);
+            continue;
+        }
         if (batch && manual_rdp) {
             accu_skip(&rows[i].result, SKIP_COLD_RESTART);
             continue;
@@ -173,7 +177,7 @@ static void run_range(unsigned first, unsigned last, bool batch, const uint16_t 
         }
         bool quiet_bus = (id >= DCACHE_INDEX_FIRST && id < DCACHE_INDEX_FIRST + DCACHE_INDEX_ARMS) ||
                          (id >= 500 && id < 600) || (id >= 700 && id <= REFILL_PAGE_QUIET_ID) ||
-                         (id >= 1200 && id <= VI_PUBLICATION_WITNESS) || (id >= 800 && id < 1000) || (id >= REUSE_FIRST && id <= REUSE_LAST) ||
+                         (id >= 1200 && id <= VI_ROLLOVER_WITNESS) || (id >= 800 && id < 1000) || (id >= REUSE_FIRST && id <= REUSE_LAST) ||
 #if ACCU64_CPU_TRAVERSAL
                          id == CPU_WALK_ID ||
 #endif
@@ -291,7 +295,7 @@ static void publish(void)
                       r->value, r->lower, r->upper, test->name);
         }
         accu_refresh_contention_emit(rows[i].test->id, &chunk, text_line);
-        accu_refresh_bank_emit(rows[i].test->id, &chunk, text_line);
+        accu_refresh_bank_emit(id, &chunk, text_line);
         if (r->kind == ACCU_OBSERVED || r->kind == ACCU_TIMING) {
             unsigned count = 0;
             const struct accu_si_poll_window *windows = accu_si_poll_windows(id, &count);
@@ -423,6 +427,8 @@ static void publish(void)
         accu_badvaddr_emit(id, &chunk, text_line);
         accu_cop1_convert_emit(id, &chunk, text_line);
         accu_rdp_vi_emit(id, &chunk, text_line);
+        if (id == VI_ROLLOVER_WITNESS)
+            accu_vi_rollover_emit(&chunk, text_line);
 #if ACCU64_AI_SETUP_DIAGNOSTIC
         if (id == AI_SETUP_ID)
             accu_ai_setup_diagnostic_emit(&chunk, text_line);

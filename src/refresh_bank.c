@@ -163,6 +163,7 @@ const struct accu_test accu_refresh_bank_tests[] = {
     {VI_SETUP_WITNESS, "vi.setup-and-beam", accu_vi_setup_witness, NULL},
     {VI_RESTART_WITNESS, "vi.short-restart", accu_vi_restart_witness, NULL},
     {VI_PUBLICATION_WITNESS, "vi.current-publication", accu_vi_publication_witness, NULL},
+    {VI_ROLLOVER_WITNESS, "vi.rsp-ai-count-rollover", accu_vi_rollover, NULL},
     {0},
 };
 
