@@ -530,9 +530,11 @@ static bool measure_first(struct first_trial *t, bool freeze)
     offer_end(&r->offers[0], start);
     struct offer *first = &r->offers[1];
     offer_end(first, start);
-    /* An early read can still see the prologue cursor and DMA busy.
-     * Retain it and take one more sample before the status write. */
-    if (first->after.current == ends[0] && first->after.status == 0x1a8)
+    /* An early CURRENT read can still see the prologue while the
+     * following STATUS read already sees command busy. Retain both
+     * snapshots and require the calibrated pair in the same window. */
+    if (first->after.current == ends[0] &&
+        (first->after.status & ~COMMAND_BUSY) == 0x1a8)
         t->first_retry = observe(start);
     write_status(&t->hold, start, HOLD_AT, freeze ? SET_FREEZE : 0);
     offer_end(&r->offers[2], start);
@@ -1748,7 +1750,10 @@ __attribute__((cold)) static bool measure_drained_freeze(struct drained_trial *t
     const struct sample *const hold[] = {&successor->after, &t->held, &t->thaw.before};
     for (unsigned i = 0; i < sizeof hold / sizeof *hold; ++i) {
         const struct sample *s = hold[i];
-        if (s->end != r->end || s->current != r->end ||
+        /* The immediate sequential read can catch the old cursor with
+         * DMA busy. The held and pre-thaw reads must prove the fetch. */
+        const bool fetching = i == 0 && s->current == ends[1] && (s->status & DMA_BUSY);
+        if (s->end != r->end || (s->current != r->end && !fetching) ||
             !(s->status & FREEZE) || (s->mi & MI_DP))
             r->failed |= SUCCESSOR_STATE;
     }
