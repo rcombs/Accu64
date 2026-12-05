@@ -524,6 +524,7 @@ const struct accu_test accu_rdp_tests[] = {
     {RDP_FIRST_EXTENSION_ID, "rdp.leading-pipesync-first-extension", accu_rdp_first_extension},
     {RDP_TRIANGLE_VISIBILITY_ID, "rdp.triangle-visibility-before-fullsync", accu_rdp_triangle_visibility},
     {RDP_DISJOINT_TRIANGLE_ID, "rdp.triangle-disjoint-continuation", accu_rdp_disjoint_triangle},
+    {RDP_BLEND_FIFO_ID, "rdp.compare-blend-fetch-and-retirement", accu_rdp_blend_fifo},
     {RSP_GRAPHICS_BREAK_ID, "rsp.break-while-graphics-pending", accu_rsp_graphics_break},
     {RDP_COPY_0D_FIRST, "rdp.copy16-0d-controls", accu_copy_0d_controls},
     {RDP_COPY_0D_FIRST + 1, "rdp.copy16-0d-straight-z", accu_copy_0d_straight_z},

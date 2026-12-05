@@ -648,8 +648,245 @@ __attribute__((cold)) static void emit_first(unsigned i, const struct first_tria
         emit_sample(chunk, emit, "RDPFIRST", i, 1, 6, &t->first_retry);
 }
 
+enum {
+    BLEND_COVERED, BLEND_MODE_OFF, BLEND_ZERO_AREA, BLEND_PADDED_NOP,
+    BLEND_ARMS, BLEND_TRIALS = 2 * BLEND_ARMS,
+    BLEND_DRAWS = 24, BLEND_WIDTH = 128, BLEND_ROWS = 64, BLEND_SETUP = 9,
+    BLEND_MODE = 0x005045d8, BLEND_IMAGE_READ = 0x40, BLEND_FORCE_BLEND = 0x4000,
+};
+static const uint32_t blend_targets[] = {64, 128, 256, 512, 1024, 2048, 4096, 8192, 16384, 32768};
+enum { BLEND_SAMPLES = sizeof blend_targets / sizeof *blend_targets };
+struct blend_trial {
+    uint32_t arm, failed, from, end, sp, vi, ai_len, ai_status, ack;
+    uint32_t color_hash, depth_hash, color[2], depth[2], guard[2];
+    struct bracket offered, fetched, dp;
+    struct sample fixed[BLEND_SAMPLES], terminal;
+};
+static struct blend_trial *blend_trials;
+static unsigned blend_trial_count;
+
+static void build_blend_list(struct blend_trial *r)
+{
+    uint32_t *const base = area(COMMANDS);
+    uint32_t *p = base;
+    const uint64_t combiner = RDPQ_COMBINER_TEX_SHADE;
+    const uint32_t mode = r->arm == BLEND_MODE_OFF ?
+                          BLEND_MODE & ~(BLEND_IMAGE_READ | BLEND_FORCE_BLEND) : BLEND_MODE;
+    command(&p, 0xe7000000, 0);
+    command(&p, 0xfd10001f, bus(area(TEXTURE)));
+    command(&p, 0xf5100000, 0x07000000); /* RGBA16 load tile, TMEM zero. */
+    command(&p, 0xe6000000, 0);
+    command(&p, 0xf3000000, 0x07000000 | (63 << 12) | 256);
+    command(&p, 0xf5101000, 0x00080200); /* RGBA16 render tile, 32 texels per line. */
+    command(&p, 0xf2000000, (31 * 4 << 12) | 4);
+    command(&p, 0xfc000000 | ((combiner >> 32) & 0xffffff), (uint32_t)combiner);
+    command(&p, 0xef882c3f, mode);
+
+    const unsigned y_end = (Y_TOP + BLEND_ROWS) * 4;
+    const unsigned width = r->arm == BLEND_ZERO_AREA ? 0 : BLEND_WIDTH;
+    for (unsigned i = 0; i < BLEND_DRAWS; ++i) {
+        const uint32_t triangle[TRIANGLE_WORDS] = {
+            [0] = 0x0f800000 | y_end,
+            [1] = (y_end << 16) | (Y_TOP * 4),
+            [2] = X << 16, [4] = X << 16, [6] = (X + width) << 16,
+            [7] = 0u - (width << 16) / BLEND_ROWS,
+            [8] = 0x00ff00ff, [9] = 0x00ff00ff, /* White shade and full alpha. */
+            [25] = 0x40000000, /* Constant W, sample texel zero. */
+            [40] = (0x20000u - i * 0x800u) << 13,
+        };
+        if (r->arm == BLEND_PADDED_NOP)
+            memset(p, 0, sizeof triangle);
+        else
+            memcpy(p, triangle, sizeof triangle);
+        p += TRIANGLE_WORDS;
+    }
+    command(&p, 0xe9000000, 0);
+    r->from = bus(base);
+    r->end = bus(p);
+    data_cache_hit_writeback(base, (p - base) * sizeof *p);
+    _Static_assert((BLEND_SETUP + 1) * 8 + BLEND_DRAWS * TRIANGLE_WORDS * 4 <= TEXTURE - COMMANDS,
+                   "Keep the blended list outside the texture source");
+    _Static_assert(X + BLEND_WIDTH < WIDTH && Y_TOP + BLEND_ROWS < HEIGHT,
+                   "Leave a border around the triangle");
+}
+
+static void poll_blend(struct blend_trial *r, uint32_t start, uint32_t target)
+{
+    do {
+        if (!r->fetched.hi) {
+            const uint32_t before = TICKS_READ() - start;
+            if (dpc[DPC_CURRENT] == r->end)
+                r->fetched.hi = TICKS_READ() - start;
+            else
+                r->fetched.lo = before;
+        }
+        if (!r->dp.hi) {
+            const uint32_t before = TICKS_READ() - start;
+            if (*mi_interrupt & MI_DP)
+                r->dp.hi = TICKS_READ() - start;
+            else
+                r->dp.lo = before;
+        }
+        if (r->fetched.hi && r->dp.hi) {
+            if (target != END_LIMIT)
+                wait_until(start, target);
+            return;
+        }
+    } while (TICKS_READ() - start < target);
+}
+
+enum { BLEND_FIFO_BYTES = 480, BLEND_FIRST_STALL = 4, BLEND_SECOND_STALL = 5, BLEND_TIMING = 128 };
+
+static void check_blend(struct blend_trial *r)
+{
+    /* Wide bounds enclose the cold and targeted physical runs. The samples
+     * preserve the actual brackets for comparisons within each bound. */
+    static const uint32_t elapsed[BLEND_ARMS][2][2] = {
+        {{270000, 288000}, {295000, 313000}},
+        {{199000, 215000}, {217000, 235000}},
+        {{52000, 59500}, {56500, 65000}},
+        {{1024, 1536}, {1024, 1536}},
+    };
+    static const uint32_t color_hash[] = {0xe3d86185, 0x6bd470c5, 0x9e4901c5, 0x9e4901c5};
+    const uint32_t expected_color = r->arm < BLEND_ZERO_AREA ? paint[0] : clear_color;
+    if (r->color_hash != color_hash[r->arm] || r->depth_hash != 0x80a09dc5 ||
+        r->color[0] != expected_color || r->color[1] != expected_color ||
+        r->depth[0] != clear_depth || r->depth[1] != clear_depth)
+        r->failed |= DRAW;
+
+    uint32_t previous = r->from;
+    for (unsigned i = 0; i < BLEND_SAMPLES; ++i) {
+        const struct sample *const s = &r->fixed[i];
+        if (s->end != r->end || s->current < previous || s->current > r->end ||
+            (s->current & 7u) || (s->status & FREEZE))
+            r->failed |= REGISTER_STATE;
+        previous = s->current;
+    }
+    const struct sample *const first = &r->fixed[BLEND_FIRST_STALL];
+    const struct sample *const second = &r->fixed[BLEND_SECOND_STALL];
+    if (r->arm == BLEND_PADDED_NOP) {
+        if (second->current != r->end || !(second->mi & MI_DP))
+            r->failed |= FETCH_BACKLOG;
+    } else {
+        const uint32_t busy = DMA_BUSY | COMMAND_BUSY;
+        if (first->current != r->from + BLEND_FIFO_BYTES || second->current != first->current ||
+            (first->status & busy) != busy || (second->status & busy) != busy || ((first->mi | second->mi) & MI_DP))
+            r->failed |= FETCH_BACKLOG;
+    }
+    const struct bracket events[] = {r->fetched, r->dp};
+    for (unsigned i = 0; i < sizeof events / sizeof *events; ++i) {
+        if (events[i].lo < r->offered.hi + elapsed[r->arm][i][0] ||
+            events[i].hi > r->offered.lo + elapsed[r->arm][i][1])
+            r->failed |= BLEND_TIMING;
+    }
+}
+
+static bool measure_blend(struct blend_trial *r)
+{
+    if (!prime()) {
+        r->failed = SETUP;
+        return false;
+    }
+    build_blend_list(r);
+    r->sp = *sp_status;
+    r->vi = vi[0];
+    r->ai_len = ai[1];
+    r->ai_status = ai[3];
+    if ((r->sp & 0xfu) != 1 || (r->vi & 3u) || r->ai_len || (r->ai_status & 0x80000000u)) {
+        r->failed = SETUP;
+        return false;
+    }
+    dpc[DPC_START] = r->from;
+    dma_barrier();
+    inflight = true;
+    const uint32_t start = TICKS_READ();
+    r->fetched.lo = r->dp.lo = r->offered.lo = TICKS_READ() - start;
+    dpc[DPC_END] = r->end;
+    dma_barrier();
+    r->offered.hi = TICKS_READ() - start;
+    for (unsigned i = 0; i < BLEND_SAMPLES; ++i) {
+        poll_blend(r, start, blend_targets[i]);
+        r->fixed[i] = observe(start);
+    }
+    poll_blend(r, start, END_LIMIT);
+    r->terminal = observe(start);
+    if (r->dp.hi) {
+        *mi_mode = CLEAR_DP;
+        dma_barrier();
+    }
+    r->ack = *mi_interrupt;
+    if (!r->fetched.hi || !r->dp.hi || r->terminal.end != r->end || r->terminal.current != r->end ||
+        (r->terminal.status & (DPC_BUSY | FREEZE)) || !(r->terminal.mi & MI_DP) || (r->ack & MI_DP)) {
+        r->failed |= COMPLETION;
+        return false;
+    }
+    inflight = false;
+
+    volatile const uint32_t *color = UncachedAddr(area(COLOR));
+    volatile const uint32_t *depth = UncachedAddr(area(DEPTH));
+    const unsigned first = (Y_TOP * WIDTH + X + 16) / 2;
+    const unsigned last = ((Y_TOP + 48) * WIDTH + X + 12) / 2;
+    r->color[0] = color[first];
+    r->color[1] = color[last];
+    r->depth[0] = depth[first];
+    r->depth[1] = depth[last];
+    r->color_hash = surface_hash(color);
+    r->depth_hash = surface_hash(depth);
+    r->guard[0] = color[SURFACE_WORDS];
+    r->guard[1] = depth[SURFACE_WORDS];
+    if (r->guard[0] != guard || r->guard[1] != guard || color[0] != clear_color || depth[0] != clear_depth)
+        r->failed |= GUARDS;
+    check_blend(r);
+    return true;
+}
+
+__attribute__((cold)) void accu_rdp_blend_fifo(struct accu_result *result)
+{
+    blend_trial_count = 0;
+    if (!idle(result))
+        return;
+    if (!blend_trials)
+        blend_trials = malloc(BLEND_TRIALS * sizeof *blend_trials);
+    if (!blend_trials) {
+        accu_skip(result, 2);
+        return;
+    }
+    if (!prepare(result))
+        return;
+    uint32_t failed = 0;
+    for (unsigned i = 0; i < BLEND_TRIALS; ++i) {
+        struct blend_trial *const r = &blend_trials[blend_trial_count++];
+        *r = (struct blend_trial){.arm = i < BLEND_ARMS ? i : BLEND_TRIALS - 1 - i};
+        const bool complete = measure_blend(r);
+        failed |= r->failed << (r->arm * 8);
+        if (!complete)
+            break;
+    }
+    accu_exact(result, failed, 0);
+}
+
+__attribute__((cold)) static void emit_blend(unsigned i, const struct blend_trial *r, struct text_chunk *chunk, rdp_text_line emit)
+{
+    emit(chunk, "ACCU64/1 RDPBLEND %u %u %u %02x %06x %06x %03x %08x %u %08x %02x\n",
+         RDP_BLEND_FIFO_ID, i, r->arm, r->failed, r->from, r->end, r->sp, r->vi, r->ai_len, r->ai_status, r->ack);
+    emit(chunk, "ACCU64/1 RDPBLENDTIME %u %u %u %u %u %u %u\n",
+         i, r->offered.lo, r->offered.hi, r->fetched.lo, r->fetched.hi, r->dp.lo, r->dp.hi);
+    emit(chunk, "ACCU64/1 RDPBLENDPIXELS %u %08x %08x %08x %08x %08x %08x %08x %08x\n",
+         i, r->color_hash, r->depth_hash, r->color[0], r->color[1], r->depth[0], r->depth[1], r->guard[0], r->guard[1]);
+    for (unsigned j = 0; j < BLEND_SAMPLES; ++j)
+        if (r->fixed[j].ticks.hi)
+            emit_sample(chunk, emit, "RDPBLEND", i, j, 0, &r->fixed[j]);
+    if (r->terminal.ticks.hi)
+        emit_sample(chunk, emit, "RDPBLEND", i, BLEND_SAMPLES, 1, &r->terminal);
+}
+
 __attribute__((cold)) void accu_rdp_end_extensions_emit(unsigned id, struct text_chunk *chunk, rdp_text_line emit)
 {
+    if (id == RDP_BLEND_FIFO_ID) {
+        for (unsigned i = 0; i < blend_trial_count; ++i)
+            emit_blend(i, &blend_trials[i], chunk, emit);
+        return;
+    }
     if (id == RDP_FIRST_EXTENSION_ID) {
         for (unsigned i = 0; i < first_trial_count; ++i)
             emit_first(i, &first_trials[i], chunk, emit);
