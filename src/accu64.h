@@ -22,9 +22,13 @@ struct accu_test {
     const char *name;
     void (*run)(struct accu_result *);
     bool observation; /* Yields ACCU_OBSERVED when the measurement succeeds. */
+    bool on_demand; /* Requires explicit selection; excluded from ALL and FAST. */
 };
 
 #define ACCU_OBSERVATION(id, name, run) {id, name, run, true}
+#define ACCU_ON_DEMAND(id, name, run) {id, name, run, false, true}
+
+enum { ACCU_SKIP_ON_DEMAND = 0x100000u };
 
 /* Exact comparisons and observations have unsigned 32-bit values. Timing
  * samples and inclusive reference endpoints are signed 32-bit values.
