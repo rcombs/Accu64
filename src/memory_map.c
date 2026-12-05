@@ -3,6 +3,7 @@
 #include "mode_config.inc"
 
 #include <inttypes.h>
+#include <stdlib.h>
 #include <libdragon.h>
 
 enum {
@@ -25,21 +26,25 @@ enum {
 };
 struct map_sample { uint32_t address, before, operand, after; };
 enum {
-    TRACE_MAX = 32,
+    TRACE_MAX = 32, DEFERRED_TRACES = 8,
     /* Diagnostics reuse the early gap freed by their heap-backed SP I/O trace. */
     LATE_MAP_TRACE = MAP_END - ((ACCU64_AI_SETUP_DIAGNOSTIC || ACCU64_CPU_TRAVERSAL ||
                                  ACCU64_RDP_FROZEN_QUEUE) ? 12 : 24),
 };
 struct map_trace { unsigned count; struct map_sample sample[TRACE_MAX]; };
-/* Split the CPU-only snapshots across two gaps in the fixed layout. */
-static struct map_trace traces[LATE_MAP_TRACE - MAP_FIRST]
+/* Allocate these snapshots when the late-running map family is reached. */
+static struct map_trace *deferred_traces;
+/* Split the remaining CPU-only snapshots across the fixed gaps. */
+static struct map_trace traces[LATE_MAP_TRACE - MAP_FIRST - DEFERRED_TRACES]
     __attribute__((section(".gnu.linkonce.b.accu64_map_traces")));
 static struct map_trace late_traces[MAP_END - LATE_MAP_TRACE]
     __attribute__((section(".gnu.linkonce.b.accu64_late_map_traces")));
 
 static struct map_trace *trace_for(unsigned id)
 {
-    return id < LATE_MAP_TRACE ? &traces[id - MAP_FIRST] : &late_traces[id - LATE_MAP_TRACE];
+    if (id < MAP_FIRST + DEFERRED_TRACES)
+        return deferred_traces ? &deferred_traces[id - MAP_FIRST] : NULL;
+    return id < LATE_MAP_TRACE ? &traces[id - MAP_FIRST - DEFERRED_TRACES] : &late_traces[id - LATE_MAP_TRACE];
 }
 
 struct register_range { unsigned id; uint32_t first, end; bool write; };
@@ -141,14 +146,21 @@ bool accu_memory_map_select(unsigned id, uint32_t address)
 
 void accu_memory_map_begin(unsigned id)
 {
-    if (id >= MAP_FIRST && id < MAP_END)
-        trace_for(id)->count = 0;
+    if (id < MAP_FIRST || id >= MAP_END)
+        return;
+    if (id < MAP_FIRST + DEFERRED_TRACES && !deferred_traces)
+        deferred_traces = calloc(DEFERRED_TRACES, sizeof *deferred_traces);
+    struct map_trace *const trace = trace_for(id);
+    if (trace)
+        trace->count = 0;
 }
 
 void accu_memory_map_record(unsigned id, uint32_t address,
                             uint32_t before, uint32_t operand, uint32_t after)
 {
-    struct map_trace *trace = trace_for(id);
+    struct map_trace *const trace = trace_for(id);
+    if (!trace)
+        return;
     assert(trace->count < TRACE_MAX);
     if (trace->count < TRACE_MAX)
         trace->sample[trace->count++] = (struct map_sample){address, before, operand, after};
@@ -159,7 +171,9 @@ void accu_memory_map_emit(unsigned id, struct text_chunk *chunk,
 {
     if (id < MAP_FIRST || id >= MAP_END)
         return;
-    const struct map_trace *trace = trace_for(id);
+    const struct map_trace *const trace = trace_for(id);
+    if (!trace)
+        return;
     for (unsigned i = 0; i < trace->count; ++i) {
         const struct map_sample *s = &trace->sample[i];
         emit(chunk, "ACCU64/1 MEMMAP %u %08" PRIx32 " %08" PRIx32 " %08" PRIx32 " %08" PRIx32 "\n",
