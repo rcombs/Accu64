@@ -494,6 +494,16 @@ two guards. `RDPBLENDSAMPLE` gives decimal trial, sample
 index, phase and Count bounds, then hexadecimal END, CURRENT,
 STATUS and raw MI. Phase 0 gives the ten fixed-target
 snapshots and phase 1 gives the terminal sample.
+ID 1147 uses the `RDPSHADE`, `RDPSHADEOFFER`, `RDPSHADESAMPLE`
+and `RDPSHADEPIXELS` formats of the paced END tests. Arms 0–3 use
+the low bit for image-read and the next bit for force-blend. Arm 4
+is the zero-width control with both bits set. The result bitmap uses
+one bit per failing arm. The per-trial trace retains the check bitmap.
+`RDPSHADEACCEPT` gives trial and final END acceptance Count bracket.
+`RDPSHADEDELTA` gives reciprocal pass, minuend arm, subtrahend arm
+and the signed lower and upper bounds for terminal CURRENT and raw DP,
+relative to each arm's final END write.
+
 
 ID 1141 uses `RDPOP`, `RDPOPTIME`, `RDPOPPIXELS` and
 `RDPOPSAMPLE` with the bulk fields used by #1140. Arms 0–2 use

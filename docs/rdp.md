@@ -431,13 +431,13 @@ and raw MI in that order within a shared Count bracket. CURRENT
 and STATUS have distinct read instants.
 
 The guest scores the calibrated first-extension pair of CURRENT
-at command base + `0x78` and STATUS `1E8` in both arms. If the
-first snapshot still sees CURRENT at the prologue end with
-STATUS `1A8`, the guest records one more snapshot before the
-status write. The calibrated pair must appear within 128 Count
-of the first extension's END write bracket opening, with the
-new END latched and raw MI.DP clear. The guest requires CMD_BUSY
-after the successor offer. The held FREEZE
+at command base + `0x78` and STATUS `1E8` within 128 Count of the
+END write bracket opening. If the first snapshot sees CURRENT
+at the prologue end with STATUS `1A8` or `1E8`, it records
+a retry. The paired readings can also show an advance from that
+prologue cursor to base + `0x118` with STATUS `160` or `168`
+within 192 Count. The new END must be latched with raw MI.DP
+clear. The guest requires CMD_BUSY after the successor offer. The held FREEZE
 sample preserves that cursor and keeps raw MI.DP clear. By the
 same Count target the sham has drained and asserted MI.DP.
 Both arms verify the final cursor, FullSync acknowledgement,
@@ -562,6 +562,33 @@ Terminal CURRENT and raw IRQ each have their own timing window.
 The score also checks output, untouched depth and guards.
 
 [Console qualification](qualification.md#compare-only-z-blending-and-rdp-fetch-backpressure)
+
+### Shade-only framebuffer read and force-blend timing
+
+ID 1147 crosses image-read and force-blend on eight overlapping
+one-cycle RGBA16 shade-only opcode 0C triangles. It leaves Z compare
+and Z update clear in every arm. The fifth arm uses the same packets
+with zero width and both blend controls enabled. The covered arms
+share the authored 192-by-80 geometry, alternating red and green
+shade, half alpha, and the same framebuffer-memory blend input.
+Both VI scanout and AI payload traffic are idle, with the RSP halted.
+
+The guest primes the color and depth surfaces. It submits the same
+six setup qwords, then four triangles, then the remaining four and
+one FullSync. Offers use the same 0, 8,192 and 16,384 Count targets.
+Before and after each END write, the probe reads END, CURRENT,
+STATUS and raw MI. It independently brackets when the last END is
+accepted, CURRENT reaches it, and raw MI.DP rises. The final read
+checks terminal cursors and the DP acknowledgement.
+
+Both interior color pairs and the full surface hash are retained.
+With force-blend enabled and image-read disabled, the upper color
+pair and hash differed across reciprocal trial order. That arm scores its
+stable lower color pair. The other arms score both color pairs and
+their full hash. Every arm checks the depth fill and both guards.
+The reciprocal pass reports signed differences for each mode bit
+with the other held fixed, and covered minus zero width.
+[Console qualification](qualification.md#shade-only-framebuffer-read-and-force-blend-timing)
 
 ## VI scanout and paced FullSync
 

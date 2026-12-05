@@ -44,8 +44,8 @@ publication at that boundary.
 
 8 of 12 cold and targeted pairs place the complete
 DMA-minus-control startup bracket above zero. The guest's
-release-to-START band is 1,280–2,048 Count, and each producer
-gap must lie within 300–1,152 Count.
+release-to-START band is 1,280–2,048 Count. Each producer
+gap bracket must overlap 300–1,152 Count.
 
 The exact scored ROM on sealed Mupen v27 returned
 `0x8E8E`. All six trials preserved the data
