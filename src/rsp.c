@@ -5405,24 +5405,20 @@ __attribute__((cold)) bool accu_dmem_bw_max_reserve(uint32_t first, uint32_t las
     return reserve_dmem_bw_source(first, last + MAX_IMEM_SPAN, 0x80000);
 }
 
-/* The three upper terminal rows and CPU read buffer are inside this
- * reservation. The short 24F0E8 tail uses the existing progressive buffer. */
-enum { MATCH_STORE_FIRST = 0x43d000, MATCH_STORE_END = 0x5bf000 };
-
+/* The upper CPU buffer is the only new fixed RDRAM write. Fit one
+ * allocation over that page even after the menu has allocated buffers. */
 __attribute__((cold)) bool accu_dmem_bw_match_reserve(void)
 {
-    return reserve_dmem_bw_source(MATCH_STORE_FIRST, MATCH_STORE_END, 0x100000);
+    for (unsigned slack = 0x200000; slack >= 0x80000; slack -= 0x80000)
+        if (reserve_dmem_bw_source(0x535000, 0x536000, slack))
+            return true;
+    return false;
 }
 
 __attribute__((cold)) bool accu_dmem_bw_match_stage(struct dmem_bw_geometry *g, uint32_t source,
                                                    unsigned rows, bool save)
 {
     const uint32_t span = (rows - 1) * PROGRESS_STRIDE + PROGRESS_WIDTH;
-    const uint32_t tail = source + span - PROGRESS_WIDTH;
-    const uint32_t progress = (uintptr_t)progress_source & 0x007fffffu;
-    if (!((tail >= progress && tail + PROGRESS_WIDTH <= progress + sizeof progress_source) ||
-          (max_imem_owner && tail >= MATCH_STORE_FIRST && tail + PROGRESS_WIDTH <= MATCH_STORE_END)))
-        return false;
     const uint32_t desc = (PROGRESS_SKIP << 20) | ((rows - 1) << 12) | (PROGRESS_WIDTH - 1);
     const uint32_t code[] = {
         ACTIVE_MTC0(0, MEM_ADDR),
@@ -5434,24 +5430,21 @@ __attribute__((cold)) bool accu_dmem_bw_match_stage(struct dmem_bw_geometry *g, 
         return false;
     write_program(code, sizeof code / sizeof *code);
 
-    /* Some fixed input rows overlap live suite memory. Stage only the
-     * terminal row, which is outside the two measured Count windows. */
-    uint32_t *const ram = (void *)(uintptr_t)(0x80000000u | tail);
-    for (unsigned i = 0; i < PROGRESS_WIDTH / 4; ++i)
-        ram[i] = stride_tag((rows - 1) * PROGRESS_WIDTH / 4 + i);
-    data_cache_hit_writeback(ram, PROGRESS_WIDTH);
     *g = (struct dmem_bw_geometry){source, span, PROGRESS_WIDTH, PROGRESS_STRIDE,
                                    rows, PROGRAM_OFFSET + sizeof code};
     return true;
 }
 
-__attribute__((cold)) unsigned accu_dmem_bw_payload(unsigned rows, uint32_t *first, uint32_t *last)
+__attribute__((cold)) unsigned accu_dmem_bw_payload(unsigned rows, const uint32_t *expected,
+                                                     uint32_t *first, uint32_t *last)
 {
     *first = sp_dmem[0];
     *last = sp_dmem[PROGRESS_WIDTH / 4 - 1];
     unsigned wrong = 0;
-    for (unsigned i = 0; i < PROGRESS_WIDTH / 4; ++i)
-        wrong += sp_dmem[i] != stride_tag((rows - 1) * PROGRESS_WIDTH / 4 + i);
+    for (unsigned i = 0; i < PROGRESS_WIDTH / 4; ++i) {
+        const uint32_t word = expected ? expected[i] : stride_tag((rows - 1) * PROGRESS_WIDTH / 4 + i);
+        wrong += sp_dmem[i] != word;
+    }
     return wrong;
 }
 

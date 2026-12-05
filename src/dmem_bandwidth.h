@@ -24,7 +24,8 @@ bool accu_dmem_bw_max_reserve(uint32_t first, uint32_t last);
 bool accu_dmem_bw_max_stage(struct dmem_bw_geometry *, uint32_t *source, bool save);
 bool accu_dmem_bw_match_reserve(void);
 bool accu_dmem_bw_match_stage(struct dmem_bw_geometry *, uint32_t, unsigned rows, bool save);
-unsigned accu_dmem_bw_payload(unsigned rows, uint32_t *first, uint32_t *last);
+unsigned accu_dmem_bw_payload(unsigned rows, const uint32_t *expected,
+                              uint32_t *first, uint32_t *last);
 
 void accu_dmem_bw_video(struct dmem_bw_video *, bool scanout, bool draw);
 void accu_dmem_bw_dp_reset(void);

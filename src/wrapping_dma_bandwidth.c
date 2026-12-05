@@ -406,7 +406,7 @@ static bool max_submit(struct max_trial *t, const struct dmem_bw_video *v, uint3
 
 static bool max_trial(struct max_trial *t, const struct dmem_bw_video *v,
                       const struct dmem_bw_geometry *g, const uint32_t *words, unsigned arm,
-                      unsigned points)
+                      unsigned points, const uint32_t *expected)
 {
     const bool live = arm & MAX_DP;
     const uint32_t horizontal = arm & MAX_VI ? 0x006c02ec : 0;
@@ -479,7 +479,7 @@ static bool max_trial(struct max_trial *t, const struct dmem_bw_video *v,
         t->final.dram_before != g->source + g->span || t->final.dram_after != t->final.dram_before ||
         t->final.rd != 0xff800ff8u || t->final.wr != t->final.rd)
         t->failed |= MAX_TERMINAL;
-    t->wrong = accu_dmem_bw_payload(g->rows, &t->first, &t->last);
+    t->wrong = accu_dmem_bw_payload(g->rows, expected, &t->first, &t->last);
     if (t->wrong)
         t->failed |= MAX_PAYLOAD;
     if ((t->final.dpc & DPC_BUSY) || !!(t->final.mi & MI_DP) != live ||
@@ -630,7 +630,7 @@ __attribute__((cold)) static void max_bandwidth(struct accu_result *result)
             unsigned arm = repeat ? MAX_ARMS - 1 - i : i;
             struct max_trial *t = &max_trace->trial[repeat][arm];
             ++max_trace->trials;
-            const bool drained = max_trial(t, &v, &max_trace->g, read_words, arm, MAX_POINTS);
+            const bool drained = max_trial(t, &v, &max_trace->g, read_words, arm, MAX_POINTS, NULL);
             failed |= t->failed;
             if (!drained)
                 goto scored;
@@ -788,7 +788,7 @@ __attribute__((cold)) static void max_bank_bandwidth(struct accu_result *result)
                 const unsigned bank = r ? BANK_CPUS - 1 - j : j;
                 struct max_trial *const t = &bank_trace->trial[r][layout][bank];
                 ++bank_trace->trials;
-                const bool drained = max_trial(t, &v, g, cpu[bank], MAX_CPU, MAX_POINTS);
+                const bool drained = max_trial(t, &v, g, cpu[bank], MAX_CPU, MAX_POINTS, NULL);
                 if (!bank_window(t, layout))
                     t->failed |= BANK_GEOMETRY;
                 failed |= t->failed;
@@ -841,6 +841,8 @@ enum {
     MATCH_POINTS = 2, MATCH_SOURCES = 2, MATCH_LENGTHS = 2,
     MATCH_CPU_BANK = 1, MATCH_ROW_COUNT = 2, MATCH_SP_SOURCE = 4,
     MATCH_ARMS = MATCH_SOURCES * MATCH_LENGTHS * BANK_CPUS,
+    MATCH_ROW_BYTES = 4096, MATCH_WINDOW = 1 << 10, MATCH_CPU_TIMING = 1 << 11,
+    MATCH_SP_TIMING = 1 << 12, MATCH_SOURCE_DATA = 1 << 13,
 };
 static const uint32_t match_sources[] = {0x24f0e8, BANK_LOW_SP};
 static const unsigned match_rows[] = {64, 256};
@@ -854,6 +856,15 @@ static struct match_trace *match_trace;
 
 static uint32_t match_contrasts(const struct match_trace *trace)
 {
+    /* The cold calibration resolves CPU placement at 3C0000 in
+     * both lengths. The 24F0E8 placement and fixed-source lengths
+     * stay near zero. Keep each signed term independently testable. */
+    static const struct {
+        int32_t min_bytes, max_bytes, min_loads, max_loads;
+    } placement[MATCH_POINTS] = {
+        {6500, 13000, -33, -14},
+        {22500, 34000, -88, -44},
+    };
     uint32_t failed = 0;
     for (unsigned r = 0; r < MAX_REPEATS; ++r) {
         for (unsigned axis = MATCH_CPU_BANK; axis <= MATCH_SP_SOURCE; axis <<= 1) {
@@ -866,6 +877,19 @@ static uint32_t match_contrasts(const struct match_trace *trace)
                     const struct max_delta d = max_delta(low, high, point);
                     if (!(d.flags & PAIR_PHASE))
                         failed |= MAX_PHASE_CONTRAST;
+                    if (axis == MATCH_SP_SOURCE || !(d.flags & PAIR_ACTIVE))
+                        continue;
+                    if (axis == MATCH_CPU_BANK && (arm & MATCH_SP_SOURCE)) {
+                        if (d.first < placement[point].min_bytes || d.last > placement[point].max_bytes)
+                            failed |= MATCH_SP_TIMING;
+                        if (d.loads < placement[point].min_loads || d.loads > placement[point].max_loads)
+                            failed |= MATCH_CPU_TIMING;
+                    } else {
+                        if (d.first < -4000 || d.last > 4000)
+                            failed |= MATCH_SP_TIMING;
+                        if (d.loads < -20 || d.loads > 20)
+                            failed |= MATCH_CPU_TIMING;
+                    }
                 }
             }
         }
@@ -918,6 +942,9 @@ __attribute__((cold)) static void matched_bandwidth(struct accu_result *result)
         return;
     }
 
+    /* Keep every SP range read-only. The long lower range spans live
+     * suite memory. Snapshot each tail through its RDRAM alias. */
+    uint32_t expected[MATCH_ROW_BYTES / sizeof(uint32_t)];
     uint32_t failed = 0;
     for (unsigned repeat = 0; repeat < MAX_REPEATS; ++repeat) {
         for (unsigned i = 0; i < MATCH_ARMS; ++i) {
@@ -929,9 +956,23 @@ __attribute__((cold)) static void matched_bandwidth(struct accu_result *result)
                 accu_exact(result, failed | MAX_SETUP, 0);
                 return;
             }
+            const volatile uint32_t *const tail =
+                (const void *)(uintptr_t)(0xa0000000u | (g->source + g->span - g->width));
+            for (unsigned word = 0; word < sizeof expected / sizeof *expected; ++word)
+                expected[word] = tail[word];
             struct max_trial *const t = &match_trace->trial[repeat][arm];
             ++match_trace->trials;
-            const bool drained = max_trial(t, &v, g, cpu[!!(arm & MATCH_CPU_BANK)], MAX_CPU, MATCH_POINTS);
+            const bool drained = max_trial(t, &v, g, cpu[!!(arm & MATCH_CPU_BANK)], MAX_CPU, MATCH_POINTS, expected);
+            for (unsigned point = 0; point < MATCH_POINTS; ++point) {
+                const struct max_edge *const e = &t->points[point];
+                if (e->dram_after >= BANK_SPLIT)
+                    t->failed |= MATCH_WINDOW;
+                if ((e->dpc & DPC_BUSY) || e->current != t->before.current)
+                    t->failed |= MAX_ACTIVITY;
+            }
+            for (unsigned word = 0; word < sizeof expected / sizeof *expected; ++word)
+                if (tail[word] != expected[word])
+                    t->failed |= MATCH_SOURCE_DATA;
             failed |= t->failed;
             if (!drained) {
                 accu_exact(result, failed, 0);
