@@ -325,3 +325,257 @@ __attribute__((cold)) void accu_rdp_triangle_visibility_emit(unsigned id, struct
         }
     }
 }
+
+enum {
+    SPLIT_PREFIX = 0x2fb0, SPLIT_LOWER = 0x2000, SPLIT_UPPER = 0x3800, SPLIT_EMPTY = 0x3e00,
+    SPLIT_LEADING = 10, SPLIT_EDGE_WORDS = 8,
+    SPLIT_PREFIX_BYTES = SPLIT_LEADING * 8 + SPLIT_EDGE_WORDS * 4,
+    SPLIT_SUFFIX_BYTES = (TRIANGLE_WORDS - SPLIT_EDGE_WORDS) * 4 + 8,
+    SPLIT_EMPTY_WAIT = 1024, SPLIT_TIMEOUT = 24000,
+};
+enum { SPLIT_LOW, SPLIT_HIGH, SPLIT_END_ONLY, SPLIT_BULK, SPLIT_EMPTY_RANGE, SPLIT_ARMS, SPLIT_TRIALS = 2 * SPLIT_ARMS };
+enum { SPLIT_BEFORE, SPLIT_DRAINED, SPLIT_START, SPLIT_OFFERED, SPLIT_IRQ, SPLIT_ACK, SPLIT_STATES };
+enum { SPLIT_SETUP_BAD = 1, SPLIT_PREFIX_BAD = 2, SPLIT_LAUNCH_BAD = 4, SPLIT_TERMINAL_BAD = 8,
+       SPLIT_COLOR_BAD = 16, SPLIT_GUARD_BAD = 32, SPLIT_EMPTY_BAD = 64 };
+
+struct split_edge {
+    struct bracket ticks;
+    uint32_t start, end, current, status, mi, first, last, guard;
+};
+struct split_trial {
+    uint32_t arm, failed, valid, prefix_end, next_start, final_end;
+    struct bracket prefix_write, prefix_fetch, start_write, end_write, final_fetch, raw_dp;
+    struct split_edge state[SPLIT_STATES];
+};
+static struct split_trial *split_trials;
+static unsigned split_count;
+
+static void build_split_stream(void)
+{
+    uint32_t draw[TRIANGLE_WORDS];
+    triangle(draw, OLD_X, false);
+    uint32_t *const prefix = command_words(SPLIT_PREFIX);
+    memset(prefix, 0, SPLIT_PREFIX_BYTES);
+    prefix[0] = 0xe7000000; /* Opening PipeSync precedes the partial opcode 0D. */
+    memcpy(prefix + SPLIT_LEADING * 2, draw, SPLIT_EDGE_WORDS * 4);
+    const unsigned suffixes[] = {SPLIT_LOWER, SPLIT_UPPER, SPLIT_PREFIX + SPLIT_PREFIX_BYTES};
+    for (unsigned i = 0; i < sizeof suffixes / sizeof *suffixes; ++i) {
+        uint32_t *const suffix = command_words(suffixes[i]);
+        memcpy(suffix, draw + SPLIT_EDGE_WORDS, (TRIANGLE_WORDS - SPLIT_EDGE_WORDS) * 4);
+        suffix[SPLIT_SUFFIX_BYTES / 4 - 2] = 0xe9000000;
+        suffix[SPLIT_SUFFIX_BYTES / 4 - 1] = 0;
+        data_cache_hit_writeback(suffix, SPLIT_SUFFIX_BYTES);
+    }
+    data_cache_hit_writeback(prefix, SPLIT_PREFIX_BYTES);
+    uint32_t *const empty = command_words(SPLIT_EMPTY);
+    empty[0] = 0xe9000000;
+    empty[1] = 0;
+    data_cache_hit_writeback(empty, 8);
+    _Static_assert((SPLIT_PREFIX + SPLIT_LEADING * 8) % 2048 == 0, "Keep the triangle at a page boundary");
+    _Static_assert(SPLIT_LOWER + SPLIT_SUFFIX_BYTES <= SPLIT_PREFIX &&
+                   SPLIT_PREFIX + SPLIT_PREFIX_BYTES + SPLIT_SUFFIX_BYTES <= SPLIT_UPPER &&
+                   SPLIT_UPPER + SPLIT_SUFFIX_BYTES <= SPLIT_EMPTY && SPLIT_EMPTY + 8 <= COLOR,
+                   "Keep command ranges and the framebuffer disjoint");
+}
+
+static void split_sample(struct split_trial *r, unsigned step, uint32_t epoch)
+{
+    struct split_edge *const s = &r->state[step];
+    s->ticks.lo = TICKS_READ() - epoch;
+    s->start = dpc[DPC_START];
+    s->end = dpc[DPC_END];
+    s->current = dpc[DPC_CURRENT];
+    s->status = dpc[DPC_STATUS];
+    s->mi = *mi_interrupt;
+    s->first = *pixel(OLD_X + 2, Y);
+    s->last = *pixel(OLD_X + 2, Y + ROWS - 1);
+    s->guard = *pixel(4, Y);
+    s->ticks.hi = TICKS_READ() - epoch;
+    r->valid |= 1u << step;
+}
+
+static struct bracket write_split(unsigned reg, uint32_t value, uint32_t epoch)
+{
+    struct bracket time;
+    time.lo = TICKS_READ() - epoch;
+    dpc[reg] = value;
+    dma_barrier();
+    time.hi = TICKS_READ() - epoch;
+    return time;
+}
+
+static void wait_split_fetch(struct bracket *b, uint32_t end, uint32_t epoch)
+{
+    do {
+        const uint32_t before = TICKS_READ() - epoch;
+        if (dpc[DPC_CURRENT] == end) {
+            b->hi = TICKS_READ() - epoch;
+            return;
+        }
+        b->lo = before;
+    } while (TICKS_READ() - epoch < SPLIT_TIMEOUT);
+}
+
+static void wait_split_terminal(struct split_trial *r, uint32_t epoch)
+{
+    /* If the first read sees the terminal state, the offer still bounds
+     * how early either transition could have occurred. */
+    r->final_fetch.lo = r->raw_dp.lo = r->end_write.lo;
+    do {
+        if (!r->final_fetch.hi) {
+            const uint32_t before = TICKS_READ() - epoch;
+            if (dpc[DPC_CURRENT] == r->final_end)
+                r->final_fetch.hi = TICKS_READ() - epoch;
+            else
+                r->final_fetch.lo = before;
+        }
+        if (!r->raw_dp.hi) {
+            const uint32_t before = TICKS_READ() - epoch;
+            if (*mi_interrupt & MI_DP)
+                r->raw_dp.hi = TICKS_READ() - epoch;
+            else
+                r->raw_dp.lo = before;
+        }
+    } while ((!r->raw_dp.hi || !r->final_fetch.hi) && TICKS_READ() - epoch < SPLIT_TIMEOUT);
+    split_sample(r, SPLIT_IRQ, epoch);
+    if (r->raw_dp.hi)
+        ack_dp();
+    split_sample(r, SPLIT_ACK, epoch);
+}
+
+static void check_split(struct split_trial *r)
+{
+    const struct split_edge *const before = &r->state[SPLIT_BEFORE];
+    const struct split_edge *const drained = &r->state[SPLIT_DRAINED];
+    const struct split_edge *const start = &r->state[SPLIT_START];
+    const struct split_edge *const irq = &r->state[SPLIT_IRQ];
+    const struct split_edge *const ack = &r->state[SPLIT_ACK];
+    const bool empty = r->arm == SPLIT_EMPTY_RANGE;
+    const uint16_t expected = empty ? GREY : OLD_COLOR;
+
+    if (before->mi & MI_DP)
+        r->failed |= SPLIT_SETUP_BAD;
+    if (r->valid & (1u << SPLIT_DRAINED)) {
+        if (!r->prefix_fetch.hi || drained->end != r->prefix_end || drained->current != r->prefix_end ||
+            (drained->status & (START_VALID | END_VALID | DMA_BUSY)) || (drained->mi & MI_DP) ||
+            drained->first != GREY || drained->last != GREY)
+            r->failed |= empty ? SPLIT_EMPTY_BAD : SPLIT_PREFIX_BAD;
+    }
+    if (r->valid & (1u << SPLIT_START)) {
+        if (start->start != r->next_start || start->end != r->prefix_end || start->current != r->prefix_end ||
+            !(start->status & START_VALID) || (start->mi & MI_DP))
+            r->failed |= SPLIT_LAUNCH_BAD;
+    }
+    if (!r->raw_dp.hi || !r->final_fetch.hi || !(irq->mi & MI_DP) || (ack->mi & MI_DP) ||
+        irq->start != r->next_start || irq->end != r->final_end || irq->current != r->final_end ||
+        ack->start != r->next_start || ack->end != r->final_end || ack->current != r->final_end ||
+        (ack->status & DPC_BUSY))
+        r->failed |= SPLIT_TERMINAL_BAD;
+    if (irq->first != expected || irq->last != expected || ack->first != expected || ack->last != expected)
+        r->failed |= SPLIT_COLOR_BAD;
+    for (unsigned step = 0; step < SPLIT_STATES; ++step)
+        if ((r->valid & (1u << step)) && r->state[step].guard != GUARD)
+            r->failed |= SPLIT_GUARD_BAD;
+}
+
+static bool measure_split(struct split_trial *r)
+{
+    const bool empty = r->arm == SPLIT_EMPTY_RANGE;
+    const bool partial = r->arm <= SPLIT_END_ONLY;
+    const bool disjoint = r->arm <= SPLIT_HIGH;
+    const uint32_t base = bus(empty ? SPLIT_EMPTY : SPLIT_PREFIX);
+    r->prefix_end = empty ? base : base + SPLIT_PREFIX_BYTES;
+    r->next_start = disjoint ? bus(r->arm == SPLIT_LOW ? SPLIT_LOWER : SPLIT_UPPER) : base;
+    const uint32_t suffix_start = disjoint ? r->next_start : r->prefix_end;
+    r->final_end = suffix_start + (empty ? 8 : SPLIT_SUFFIX_BYTES);
+
+    if (!prime()) {
+        r->failed = SPLIT_SETUP_BAD;
+        return false;
+    }
+
+    const uint32_t epoch = TICKS_READ();
+    split_sample(r, SPLIT_BEFORE, epoch);
+    inflight = true;
+    write_split(DPC_START, base, epoch);
+    if (partial || empty) {
+        r->prefix_write = write_split(DPC_END, r->prefix_end, epoch);
+        r->prefix_fetch.lo = r->prefix_write.lo;
+        wait_split_fetch(&r->prefix_fetch, r->prefix_end, epoch);
+        if (empty)
+            wait_until(epoch, r->prefix_write.hi + SPLIT_EMPTY_WAIT);
+        split_sample(r, SPLIT_DRAINED, epoch);
+    }
+    if (disjoint) {
+        r->start_write = write_split(DPC_START, r->next_start, epoch);
+        split_sample(r, SPLIT_START, epoch);
+    }
+    r->end_write = write_split(DPC_END, r->final_end, epoch);
+    split_sample(r, SPLIT_OFFERED, epoch);
+    wait_split_terminal(r, epoch);
+    check_split(r);
+    if (!r->raw_dp.hi || !r->final_fetch.hi)
+        return false;
+    inflight = false;
+    return true;
+}
+
+__attribute__((cold)) void accu_rdp_disjoint_triangle(struct accu_result *result)
+{
+    split_count = 0;
+    if ((*sp_status & 0xf) != 1 || (vi[0] & 3u) || ai[1] || (ai[3] & 0x80000000u)) {
+        accu_skip(result, 1);
+        return;
+    }
+    if (!split_trials)
+        split_trials = malloc(SPLIT_TRIALS * sizeof *split_trials);
+    if (!split_trials) {
+        accu_skip(result, 2);
+        return;
+    }
+    if (!accu_rdp_claim(result))
+        return;
+    inflight = false;
+    accu_on_cleanup(restore_visibility);
+    uint32_t sr;
+    __asm__ volatile("mfc0 %0,$12" : "=r"(sr));
+    __asm__ volatile("mtc0 %0,$12; nop; nop; nop" :: "r"(sr & ~1u) : "memory");
+    data_cache_hit_writeback_invalidate(accu_opaque_workspace, COLOR + WIDTH * HEIGHT * 2);
+    prepare_commands();
+    build_split_stream();
+
+    uint32_t failed = 0;
+    for (unsigned i = 0; i < SPLIT_TRIALS; ++i) {
+        const unsigned arm = i < SPLIT_ARMS ? i : SPLIT_TRIALS - 1 - i;
+        struct split_trial *const r = &split_trials[split_count++];
+        *r = (struct split_trial){.arm = arm};
+        const bool complete = measure_split(r);
+        failed |= r->failed;
+        if (!complete)
+            break;
+    }
+    accu_exact(result, failed, 0);
+}
+
+__attribute__((cold)) void accu_rdp_disjoint_triangle_emit(unsigned id, struct text_chunk *chunk, rdp_text_line emit)
+{
+    if (id != RDP_DISJOINT_TRIANGLE_ID)
+        return;
+    for (unsigned i = 0; i < split_count; ++i) {
+        const struct split_trial *r = &split_trials[i];
+        emit(chunk, "ACCU64/1 RDPSPLIT %u %u %u %02x %02x %06x %06x %06x\n",
+             id, i, r->arm, r->failed, r->valid, r->prefix_end, r->next_start, r->final_end);
+        emit(chunk, "ACCU64/1 RDPSPLITTIME %u %u %u %u %u %u %u %u %u %u %u %u %u\n",
+             i, r->prefix_write.lo, r->prefix_write.hi, r->prefix_fetch.lo, r->prefix_fetch.hi,
+             r->start_write.lo, r->start_write.hi, r->end_write.lo, r->end_write.hi,
+             r->final_fetch.lo, r->final_fetch.hi, r->raw_dp.lo, r->raw_dp.hi);
+        for (unsigned step = 0; step < SPLIT_STATES; ++step) {
+            if (!(r->valid & (1u << step)))
+                continue;
+            const struct split_edge *s = &r->state[step];
+            emit(chunk, "ACCU64/1 RDPSPLITSTATE %u %u %u %u %06x %06x %06x %03x %02x %04x %04x %04x\n",
+                 i, step, s->ticks.lo, s->ticks.hi, s->start, s->end, s->current, s->status, s->mi,
+                 s->first, s->last, s->guard);
+        }
+    }
+}
