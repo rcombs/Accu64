@@ -1,6 +1,6 @@
 # CPU checks
 
-IDs 1–2 exercise exception recovery, 3–9 and 14 check WatchLo, and 10–13 check instruction-cache visibility after SP DMA, and 20–31 measure a CP0 producer-to-consumer delay. IDs 700–780 check COP1 data-cache and arithmetic timing. IDs 781–795 check integer LW refill history and the adjacent load-use delay. IDs 796–797 time mixed COP1 matrix packing and its individual dependencies. IDs 798–799 measure clean refills across 2 KiB RDRAM pages. Use the stable IDs when comparing the screen, USB text, or binary report. [Result formats](results.md) · [CPU tests](../src/cpu.c)
+IDs 1–2 exercise exception recovery, 3–9 and 14 check WatchLo, and 10–13 check instruction-cache visibility after SP DMA, and 20–31 measure a CP0 producer-to-consumer delay. ID 699 pairs FR=0 and FR=1 packing schedules. IDs 700–780 check COP1 data-cache and arithmetic timing. IDs 781–795 check integer LW refill history and the adjacent load-use delay. IDs 796–797 time mixed COP1 matrix packing and its individual dependencies. IDs 798–799 measure clean refills across 2 KiB RDRAM pages. Use the stable IDs when comparing the screen, USB text, or binary report. [Result formats](results.md) · [CPU tests](../src/cpu.c)
 
 ## Breakpoint recovery
 
@@ -508,6 +508,29 @@ stay idle. The result scores the five hot dependency pairs and
 the two hot operand contrasts. USB retains signed gap, operand
 and cache contrasts for all states.
 [Console qualification](qualification.md#cop1-packing-single-edge-holdouts)
+
+### Paired FR modes for COP1 packing
+
+ID 699 runs #797's five hot packing cases with zero or one
+intervening NOP under both FR=0 and FR=1. Each pair uses the
+same compiled 64-row kernel, input bits and cache preparation.
+All COP1 operands in the timed loops are single-precision or
+word operands, using even-numbered registers throughout.
+Four visits alternate which mode and case order runs first.
+ID 797 uses the same even-register kernels and retains its
+six-NOP and alias controls. [NEC VR4300 instruction manual](https://hack64.net/docs/VR43XX.pdf#page=611)
+
+Each sample checks the fixed-point output words, input and
+guards, donor backing and independent product and FCSR
+readbacks. Status records the entry value, both measured
+modes and restoration. The full 64-bit contents of all ten
+affected FPRs are saved in FR=1, restored on both exit paths,
+then read back for a bitwise comparison. FCSR is restored and
+checked independently.
+
+USB gives absolute Count and signed FR=1 minus FR=0,
+adjacent minus one NOP and finite minus special-operand
+contrasts. [Console qualification](qualification.md#paired-fr-modes-for-cop1-packing)
 
 ## LW refill history and load-use timing
 

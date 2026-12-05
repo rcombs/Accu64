@@ -1646,6 +1646,27 @@ hot multiplier and conversion operand contrasts.
 
 
 
+ID 699 emits `COP1FRSTATUS` with the ID, hex entry, FR=0,
+FR=1 and restored CP0 Status, then the before/after device
+busy and AI status pairs. `COP1FRSAVE` gives ID, both hex
+FCSR snapshots and a flag for bitwise equality of the ten
+64-bit FPR snapshots.
+
+`COP1FR` gives decimal ID, visit, FR mode, #797 case, gap
+and Count, then the packed hash, FCSR, product and failure
+flags in hex. The final signed Count is measured against the
+paired FR=0 point. `COP1FRDEP` gives ID, visit, FR mode,
+case and signed adjacent-minus-one-NOP Count. `COP1FROPER`
+gives ID, visit, FR mode, gap, signed finite-minus-power-of-two
+MUL.S Count and finite-minus-zero TRUNC.W.S Count.
+
+Result bits 0–4 use the #797 functional checks. Bit 5 scores
+state restoration. Bits 8–12 and 13–17 score the dependency
+contrasts in case order for FR=0 and FR=1. Bits 18–19 score
+the multiplier contrast in FR order and bits 20–21 score
+the conversion contrast. Bit 22 checks the paired difference
+between the register modes.
+
 ID 1034 emits `SPIO` with decimal ID, access arm, fence
 (0 direct, 1 NOP, 2 SYNC), extra NOPs before the first
 read, and repeat. Four hexadecimal words give pre-issue
