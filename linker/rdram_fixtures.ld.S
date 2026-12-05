@@ -3,6 +3,7 @@
 
 /* Reserve space before the COPY buffers for larger diagnostic exports. */
 #define DIAGNOSTIC_ROWS (2 * ACCU64_AI_SETUP_DIAGNOSTIC + ACCU64_CPU_TRAVERSAL + ACCU64_RDP_FROZEN_QUEUE)
+#define FULL_DIAGNOSTICS (ACCU64_AI_SETUP_DIAGNOSTIC && ACCU64_CPU_TRAVERSAL && ACCU64_RDP_FROZEN_QUEUE)
 #if DIAGNOSTIC_ROWS >= 3
 #define COPY_OFFSET 0x80
 #elif DIAGNOSTIC_ROWS >= 2
@@ -33,16 +34,16 @@
 
 SECTIONS {
     /* CPU-only snapshots can use space before the fixed RDRAM buffers. */
+#if !FULL_DIAGNOSTICS
     .accu64_setup_snapshots (NOLOAD) : ALIGN(16) {
 #if DIAGNOSTIC_ROWS == 0
         *(.gnu.linkonce.b.accu64_imem_short_write)
 #endif
-#if !(ACCU64_AI_SETUP_DIAGNOSTIC && ACCU64_CPU_TRAVERSAL && ACCU64_RDP_FROZEN_QUEUE)
         *(.gnu.linkonce.b.accu64_rsp_store_alias)
-#endif
         /* Keep the output section present for the layout assertion. */
         . += 16;
     }
+#endif
     /* Inside the SDK BSS bounds, in the same load segment as .sbss and .bss.
      * Use BSS inputs so the ELF loader zeroes this space at startup.
      * The ordinary inputs between slots can use the intervening space.
@@ -193,8 +194,13 @@ SECTIONS {
     ASSERT(accu_opaque_snapshot + ACCU_OPAQUE_BYTES <= RSP_PROGRESS_ADDR + RSP_PROGRESS_BYTES,
            "Opaque workspace snapshot must fit after the upper layout")
 
+#if FULL_DIAGNOSTICS
+    ASSERT(ADDR(.accu64_fixtures) >= ADDR(.sbss) + SIZEOF(.sbss),
+           "Code and small data exceed space before fixed RDRAM fixtures")
+#else
     ASSERT(ADDR(.accu64_fixtures) >= ADDR(.accu64_setup_snapshots) + SIZEOF(.accu64_setup_snapshots),
            "Code, small data and setup snapshots exceed space before fixed RDRAM fixtures")
+#endif
     ASSERT(__bss_start <= ADDR(.accu64_fixtures) &&
            ADDR(.accu64_fixtures) + SIZEOF(.accu64_fixtures) <= __bss_end,
            "Fixed RDRAM fixtures must be inside the boot BSS range")
