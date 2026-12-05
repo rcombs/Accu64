@@ -1,5 +1,61 @@
 # Console qualification
 
+## Instruction-cache branch demand
+
+ID 39 returned the slot-specific signatures for all 128 cold/warm
+pairs across two independent NTSC N64 cold boots and targeted
+`RUN 39` commands. Both used the Expansion Pak, EverDrive-64 X7,
+four neutral controllers and libdragon `e356bf3f56f7`. The tested
+ROM SHA-256 is `8f307f165b3d7b0c2799f72181841602e3871b468f2f24191132fdca8aaf72a1`.
+[Fixture and raw records](cpu.md#instruction-cache-demand-fetch)
+
+All samples branch from Count code at `80084660` to the fixed
+physical line `0037FE60`. SP was halted. DPC status remained
+`80` with START/END/CURRENT `270000/271770/271770`.
+AI was disabled with zero length and no FIFO activity. PI and SI
+were idle, and VI_CONTROL was zero. The raw AI_STATUS words
+varied outside the scored activity bits.
+
+| Entry byte offset | Warm Count | Cold Count | Paired cold minus warm |
+| ---: | ---: | ---: | ---: |
+| 0 | +3 to +4 | +25 to +26 | +22 to +23 |
+| 4 | +3 to +4 | +25 to +26 | +21 to +22 |
+| 8 | +3 to +4 | +25 to +26 | +22 |
+| 12 | +3 to +4 | +25 to +26 | +22 |
+| 16 | +3 to +4 | +25 to +26 | +22 to +23 |
+| 20 | +3 to +4 | +25 to +26 | +22 |
+| 24 | +3 to +4 | +25 to +26 | +21 to +23 |
+| 28 | +3 to +4 | +25 to +26 | +22 |
+
+The first integrated calibration saw +21 to +23 over the same
+eight slots. Warm and cold Count reads independently round
+to adjacent ticks, so the gate uses the observed paired spread.
+The separate libdragon reference ROM
+`7f6dbee1e868bcca7bbcde6a8ccd98de0d75dc72dcf0ac6ef8991b7960da4557`
+measured +22 across the line with one +23 at offset 0. On that
+exact reference ROM, selected ares `61d2149d` measured +21 to +22
+at offset 0 and +23 to +25 elsewhere. Mupen `6a72aebb` measured +24
+to +25 for all slots. These comparisons characterize the tested
+quiet-bus demand schedule. The sequential refill cases remain
+independent.
+
+Both targeted #1140 reruns passed. Existing fixed snapshots now
+tighten the lower bound when they show unfinished fetch or raw DP
+clear, with the same timing limits. The second cold batch still
+flagged #1140's coarse upper fetch bracket at 1,769 Count. Its
+fixed sample had already shown CURRENT at END and raw MI.DP set
+by 1,514 Count. The only earlier startup outcome difference was at #1140.
+The host suite ran 78 tests with three skips. All eight diagnostic
+build combinations linked within their previous RAM budget.
+
+| Evidence | SHA-256 |
+| --- | --- |
+| First final cold boot and targeted USB | `db6778a214e404a5efb93ed741a7a09c8001aa8b7503433355e5fe215dcb4001` |
+| Second final cold boot and targeted USB | `ac2e66387d763cc5d91084ba276d3f9e2f0d77e9155d538f7e37fb94448d5383` |
+| Standalone N64 packet | `4c30763f7c6800371ddf9cd97a38ba9020d8cdb52c8eabd0328fab07ec341e8c` |
+
+The validation archive is indexed by the tested ROM SHA-256.
+
 ## RSP scalar store aliases
 
 ID 233 produced the same thirteen observations in two independent
