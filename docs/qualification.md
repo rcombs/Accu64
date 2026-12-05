@@ -1,5 +1,78 @@
 # Console qualification
 
+## Graphics startup after serial DMEM and IMEM DMA
+
+Two independent cold NTSC N64 boots with an Expansion Pak and
+EverDrive-64 X7 used standalone ROM `c9361abe5c4a0f88ea7c160897a69a1029720a7679f64561a6fd5a608b6883f3`.
+Both boots passed all 12 trials for payload, guard, release-phase,
+END/CURRENT, terminal cursors and interrupt order. Each release
+used the transition to VI_CURRENT 118 with scanout closed.
+[Fixture and decoder](rdp.md#graphics-startup-after-serial-dmem-and-imem-dma)
+
+At release, the predecessor START, END and CURRENT were identical
+across arms. DPC STATUS was `080` with the prior FullSync already
+acknowledged, and `0E8` with the prior draw still running.
+Both launch states were present on either side of release.
+The active arm's predecessor DP was observed and acknowledged
+independently of the new producer's terminal DP.
+
+These signed Count brackets are relative to the SP release store.
+A zero-BUSY marker is the RSP's first zero read followed by its
+SP signal write. The CPU also retains a separate clear sample
+with a terminal cursor if it observes one. All 24 IMEM zero-BUSY
+markers and START writes appeared in distinct CPU samples. The
+apertures may still touch or overlap.
+
+| IMEM and prior state | DMEM admission | DMEM zero BUSY | IMEM admission | IMEM zero BUSY | START | END +8 | Old raw DP |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| short-drained | +52 to +676 | +388 to +879 | +628 to +1,088 | +854 to +1,497 | +1,292 to +1,878 | +2,019 to +2,505 | unobserved |
+| short-active | +250 to +723 | +467 to +940 | +702 to +1,174 | +920 to +1,394 | +1,379 to +1,945 | +1,958 to +2,491 | +3,626 to +4,433 |
+| long-drained | +219 to +660 | +408 to +858 | +655 to +1,082 | +1,312 to +1,725 | +1,721 to +2,103 | +2,327 to +2,712 | unobserved |
+| long-active | +122 to +720 | +372 to +936 | +603 to +1,171 | +1,155 to +1,783 | +1,539 to +2,059 | +2,227 to +2,704 | +4,205 to +4,839 |
+
+| IMEM and prior state | IMEM admission to zero BUSY | IMEM zero BUSY to START | DMEM / IMEM BUSY observations |
+| --- | ---: | ---: | ---: |
+| short-drained | -215 to +813 | +8 to +865 | 6/6 · 2/6 |
+| short-active | -227 to +669 | +8 to +1,006 | 6/6 · 6/6 |
+| long-drained | +243 to +1,056 | +9 to +778 | 6/6 · 6/6 |
+| long-active | +8 to +1,144 | -208 to +888 | 4/6 · 6/6 |
+
+Paired START contrasts preserve the full apertures.
+
+| Contrast | START delta | END +8 delta |
+| --- | ---: | ---: |
+| short-active minus short-drained | -499 to +653 | -492 to +368 |
+| long-active minus long-drained | -506 to +338 | -483 to +371 |
+| long-drained minus short-drained | -102 to +811 | -123 to +691 |
+| long-active minus short-active | -321 to +678 | -227 to +739 |
+
+Selected ares `61d2149d` retained both DMA stages and completed the drained
+controls. Its active arms left CURRENT on the old range at the
+first +8 offer. When CURRENT advanced, it already showed +48.
+Selected Mupen `6a72aebb` returned the DMA zero markers and START together
+in its first sample, without an in-flight BUSY sample. Its active
+arm had already drained the prior draw at release.
+
+| Engine | 0x800 drained START | 0x0F80 drained START | 0x0F80 active START |
+| --- | ---: | ---: | ---: |
+| N64 | +1,292 to +1,878 | +1,721 to +2,103 | +1,539 to +2,059 |
+| ares | +1,170 to +1,652 | +1,387 to +1,812 | +1,305 to +1,817 |
+| Mupen | -53 to +341 | -9 to +183 | -32 to +305 |
+
+The 0x800 arm retains #385's transfer length as a companion.
+Its release bracket also includes the serial DMEM prelude and
+the fixed producer prologue. The old #385 START bracket and the
+live SM64 END timings remain separate observations.
+
+| Raw packet | SHA-256 |
+| --- | --- |
+| N64 A | `8cfe9d514ba81b268503990159fa3b94a3f81443e7a8a2a802e7f4ca863d53fe` |
+| N64 B | `a9ff7b6c27bce40912e7471d7c8f8e9a7058952ad19f001683a2d4176cceca38` |
+| ares | `eab0b4af8f413cb298f3fd06365d61d95125004c1ca15ee6fe7ac6cd42e0019a` |
+| Mupen | `39e2366fda24acd2cdfa528f0b45a856101d743e4cec40d384abc797301555b0` |
+
+The validation archive is indexed by the standalone ROM SHA-256.
+
 ## Empty AI queue demand near a VI line transition
 
 Two independent cold NTSC N64 EverDrive-64 X7 boots used the same
