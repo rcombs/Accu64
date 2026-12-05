@@ -36,7 +36,7 @@
 4:  ctc1      $zero,$31
     mtc1      $a3,$f16          /* Test lane scale. */
     lui       $t0,0x4780
-    mtc1      $t0,$f17          /* Fixed 65536.0 for the other lanes. */
+    mtc1      $t0,$f14          /* Fixed 65536.0 for the other lanes. */
     lui       $t0,0x3fa0
     mtc1      $t0,$f18          /* Independent 1.25 for the TRUNC case. */
     move      $a3,$a1
@@ -87,19 +87,20 @@
     gap       (12-\distance)
 
     /* Common guard-lane sequence at the same
-       instruction slots for every arm. */
-    lwc1      $f1,4($a0)
-    lwc1      $f2,8($a0)
-    lwc1      $f3,12($a0)
-    mul.s     $f9,$f1,$f17
-    mul.s     $f10,$f2,$f17
-    mul.s     $f11,$f3,$f17
-    trunc.w.s $f1,$f9
+       instruction slots for every arm. Use only even FPRs for FR=0.
+       Lane three reuses its input register for its product. */
+    lwc1      $f2,4($a0)
+    lwc1      $f4,8($a0)
+    lwc1      $f6,12($a0)
+    mul.s     $f10,$f2,$f14
+    mul.s     $f12,$f4,$f14
+    mul.s     $f6,$f6,$f14
     trunc.w.s $f2,$f10
-    trunc.w.s $f3,$f11
-    mfc1      $t1,$f1
-    mfc1      $t2,$f2
-    mfc1      $t3,$f3
+    trunc.w.s $f4,$f12
+    trunc.w.s $f6,$f6
+    mfc1      $t1,$f2
+    mfc1      $t2,$f4
+    mfc1      $t3,$f6
     pack_fixed_words
     addiu     $a0,$a0,16
     addiu     $t6,$t6,-1
@@ -129,3 +130,27 @@
     edge accu_edge_trunc_0,2,0
     edge accu_edge_trunc_1,2,1
     edge accu_edge_trunc_6,2,6
+
+/* Save and reload the full-width even registers with FR=1. */
+    .macro edge_fprs op
+    \op $f0,0($a0)
+    \op $f2,8($a0)
+    \op $f4,16($a0)
+    \op $f6,24($a0)
+    \op $f8,32($a0)
+    \op $f10,40($a0)
+    \op $f12,48($a0)
+    \op $f14,56($a0)
+    \op $f16,64($a0)
+    \op $f18,72($a0)
+    jr $ra
+     nop
+    .endm
+
+    .globl accu_edge_fpr_save
+accu_edge_fpr_save:
+    edge_fprs sdc1
+
+    .globl accu_edge_fpr_restore
+accu_edge_fpr_restore:
+    edge_fprs ldc1

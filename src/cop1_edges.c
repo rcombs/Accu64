@@ -18,7 +18,7 @@ enum { LOAD_EDGE, POWER_MUL, FINITE_MUL, ZERO_TRUNC, FINITE_TRUNC, CASES };
 enum { HOT = 1, CLEAN, DIRTY, INPUT_MISS };
 enum { TRANSITIONS = CASES * ALIAS_STATES * DISTANCES, ARMS = TRANSITIONS + DISTANCES,
        TRIALS = VISITS * ARMS };
-enum { BAD_OUTPUT = 1, BAD_INPUT = 2, BAD_DONOR = 4, BAD_COP1 = 8, BAD_IDLE = 16 };
+enum { BAD_OUTPUT = 1, BAD_INPUT = 2, BAD_DONOR = 4, BAD_COP1 = 8, BAD_IDLE = 16, BAD_RESTORE = 32 };
 
 /* The assembly writes through KSEG1. Reserve a whole cache line so a
  * dirty cached neighbor cannot write back over the readback words. */
@@ -89,7 +89,21 @@ static uint32_t donor_word(unsigned i)
     return 0x81e3d624u ^ (i * 0x010203u);
 }
 
-static void sample_edge(struct edge_sample *sample, struct edge_arm arm)
+enum { STATUS_FR = 1u << 26 };
+
+static uint32_t read_status(void)
+{
+    uint32_t value;
+    __asm__ volatile("mfc0 %0,$12" : "=r"(value));
+    return value;
+}
+
+static void write_status(uint32_t value)
+{
+    __asm__ volatile("mtc0 %0,$12; nop; nop; nop" :: "r"(value) : "memory");
+}
+
+static void sample_edge(struct edge_sample *sample, struct edge_arm arm, uint32_t status, uint32_t *actual)
 {
     const struct edge_case *test = &cases[arm.operation];
     uint32_t *const target = accu_cop1_cache_window + COP1_WINDOW_INDEX / sizeof(uint32_t);
@@ -107,7 +121,15 @@ static void sample_edge(struct edge_sample *sample, struct edge_arm arm)
     for (unsigned i = 0; i < WORDS * 2; ++i)
         donor[i] = donor_word(i);
 
+    if (actual) {
+        write_status(status);
+        *actual = read_status();
+        if ((*actual ^ status) & STATUS_FR)
+            sample->bad |= BAD_COP1;
+    }
     sample->count = test->test[arm.distance]((uintptr_t)target, arm.state, readback, test->scale);
+    if (actual)
+        write_status(status | STATUS_FR);
     sample->fcsr = readback->fcsr;
     sample->product = readback->product;
     if ((sample->fcsr & ~0x1004u) || sample->product != test->product)
@@ -149,12 +171,12 @@ static void sample_edge(struct edge_sample *sample, struct edge_arm arm)
     sample->hash = hash;
 }
 
-static bool devices_idle(unsigned edge)
+static bool devices_idle(uint32_t *busy, uint32_t *ai_status)
 {
-    idle[edge] = accu_refresh_devices_busy();
-    ai[edge] = *(volatile uint32_t *)0xa450000c;
+    *busy = accu_refresh_devices_busy();
+    *ai_status = *(volatile uint32_t *)0xa450000c;
     /* A zero-byte AI descriptor can latch BUSY without using the bus. */
-    return !(idle[edge] & ~8u) && !(ai[edge] & 0x80000000u);
+    return !(*busy & ~8u) && !(*ai_status & 0x80000000u);
 }
 
 static int32_t count(unsigned visit, unsigned operation, unsigned state, unsigned distance)
@@ -200,7 +222,7 @@ __attribute__((cold)) void accu_cop1_edges(struct accu_result *result)
     }
     memset(edge_trace, 0, TRIALS * sizeof *edge_trace);
     accu_cop1_begin_timing();
-    if (!devices_idle(0)) {
+    if (!devices_idle(&idle[0], &ai[0])) {
         accu_skip(result, 1);
         return;
     }
@@ -209,10 +231,10 @@ __attribute__((cold)) void accu_cop1_edges(struct accu_result *result)
         for (unsigned i = 0; i < ARMS; ++i) {
             const unsigned arm = (visit & 1) ? ARMS - 1 - i : i;
             struct edge_sample *sample = &edge_trace[visit * ARMS + i];
-            sample_edge(sample, arm_at(arm));
+            sample_edge(sample, arm_at(arm), 0, NULL);
             bad |= sample->bad;
         }
-    if (!devices_idle(1))
+    if (!devices_idle(&idle[1], &ai[1]))
         bad |= BAD_IDLE;
     data_cache_hit_writeback(edge_trace, TRIALS * sizeof *edge_trace);
     data_cache_hit_writeback(&edge_trace, sizeof edge_trace);
@@ -221,9 +243,164 @@ __attribute__((cold)) void accu_cop1_edges(struct accu_result *result)
     accu_exact(result, bad, 0);
 }
 
+enum { FR_MODES = 2, FR_GAPS = 2, FR_ARMS = CASES * FR_GAPS, SAVED_FPRS = 10 };
+struct fr_trace {
+    uint32_t entry, measured[FR_MODES], restored;
+    uint32_t idle[FR_MODES], ai[FR_MODES], fcsr[2];
+    uint64_t fpr[2][SAVED_FPRS];
+    struct edge_sample samples[VISITS][FR_MODES][CASES][FR_GAPS];
+};
+static struct fr_trace *fr_trace;
+static struct accu_result *fr_result;
+extern void accu_edge_fpr_save(uint64_t *);
+extern void accu_edge_fpr_restore(const uint64_t *);
+
+static uint32_t read_fcsr(void)
+{
+    uint32_t value;
+    __asm__ volatile("cfc1 %0,$31; nop; nop" : "=r"(value));
+    return value;
+}
+
+static void restore_fr(void)
+{
+    accu_cop1_restore_timing(); /* CU1 and FR=1 are enabled for the full-width reload. */
+    accu_edge_fpr_restore(fr_trace->fpr[0]);
+    accu_edge_fpr_save(fr_trace->fpr[1]);
+    fr_trace->fcsr[1] = read_fcsr();
+    write_status(fr_trace->entry);
+    fr_trace->restored = read_status();
+    if ((fr_result->kind == ACCU_EQUAL || fr_result->kind == ACCU_DIFFERENT) &&
+        (fr_trace->restored != fr_trace->entry || fr_trace->fcsr[0] != fr_trace->fcsr[1] ||
+         memcmp(fr_trace->fpr[0], fr_trace->fpr[1], sizeof fr_trace->fpr[0]) != 0))
+        accu_exact(fr_result, fr_result->value | BAD_RESTORE, 0);
+    data_cache_hit_writeback(fr_trace, sizeof *fr_trace);
+    data_cache_hit_writeback(&fr_trace, sizeof fr_trace);
+}
+
+enum {
+    FR_DEP_BIT = 8, FR_MULTIPLIER_BIT = 18, FR_CONVERSION_BIT = 20,
+    FR_MODE_BIT = 1u << 22,
+};
+
+static uint32_t fr_timing_failures(void)
+{
+    uint32_t bad = 0;
+    for (unsigned visit = 0; visit < VISITS; ++visit) {
+        for (unsigned mode = 0; mode < FR_MODES; ++mode) {
+            const struct edge_sample (*s)[FR_GAPS] = fr_trace->samples[visit][mode];
+            for (unsigned op = 0; op < CASES; ++op) {
+                const int32_t dependency = (int32_t)(s[op][0].count - s[op][1].count);
+                if (dependency < 28 || dependency > 36)
+                    bad |= 1u << (FR_DEP_BIT + mode * CASES + op);
+            }
+            for (unsigned gap = 0; gap < FR_GAPS; ++gap) {
+                const int32_t multiply = (int32_t)(s[FINITE_MUL][gap].count - s[POWER_MUL][gap].count);
+                const int32_t convert = (int32_t)(s[FINITE_TRUNC][gap].count - s[ZERO_TRUNC][gap].count);
+                if (multiply < 90 || multiply > 102)
+                    bad |= 1u << (FR_MULTIPLIER_BIT + mode);
+                if (convert < -4 || convert > 4)
+                    bad |= 1u << (FR_CONVERSION_BIT + mode);
+            }
+        }
+        for (unsigned op = 0; op < CASES; ++op)
+            for (unsigned gap = 0; gap < FR_GAPS; ++gap) {
+                const int32_t delta = (int32_t)(fr_trace->samples[visit][1][op][gap].count -
+                                                fr_trace->samples[visit][0][op][gap].count);
+                if (delta < -4 || delta > 4)
+                    bad |= FR_MODE_BIT;
+            }
+    }
+    return bad;
+}
+
+__attribute__((cold)) static void cop1_fr(struct accu_result *result)
+{
+    if (!fr_trace)
+        fr_trace = malloc(sizeof *fr_trace);
+    if (!fr_trace) {
+        accu_skip(result, 2);
+        return;
+    }
+    memset(fr_trace, 0, sizeof *fr_trace);
+    fr_trace->entry = read_status();
+    accu_cop1_begin_timing();
+    if (!devices_idle(&fr_trace->idle[0], &fr_trace->ai[0])) {
+        accu_skip(result, 1);
+        return;
+    }
+
+    const uint32_t enabled = read_status();
+    accu_edge_fpr_save(fr_trace->fpr[0]);
+    fr_trace->fcsr[0] = read_fcsr();
+    fr_result = result;
+    accu_on_cleanup(restore_fr);
+    uint32_t bad = 0;
+    for (unsigned visit = 0; visit < VISITS; ++visit) {
+        const bool reverse = visit & 1;
+        for (unsigned i = 0; i < FR_ARMS; ++i) {
+            const unsigned arm = reverse ? FR_ARMS - 1 - i : i;
+            const unsigned op = arm / FR_GAPS, gap = arm % FR_GAPS;
+            for (unsigned j = 0; j < FR_MODES; ++j) {
+                const unsigned mode = j ^ reverse;
+                struct edge_sample *sample = &fr_trace->samples[visit][mode][op][gap];
+                const uint32_t status = mode ? enabled : enabled & ~STATUS_FR;
+                sample_edge(sample, (struct edge_arm){op, HOT, gap}, status, &fr_trace->measured[mode]);
+                bad |= sample->bad;
+            }
+        }
+    }
+    if (!devices_idle(&fr_trace->idle[1], &fr_trace->ai[1]))
+        bad |= BAD_IDLE;
+    accu_exact(result, bad ? bad : fr_timing_failures(), 0);
+}
+
+const struct accu_test accu_cop1_fr_tests[] = {
+    {COP1_FR_ID, "COP1 packing FR mode pairs", cop1_fr},
+    {0},
+};
+
+__attribute__((cold)) static void emit_fr(struct text_chunk *chunk,
+                                         void (*emit)(struct text_chunk *, const char *, ...))
+{
+    if (!fr_trace)
+        return;
+    emit(chunk, "ACCU64/1 COP1FRSTATUS %u %08x %08x %08x %08x %02x %08x %02x %08x\n",
+         COP1_FR_ID, fr_trace->entry, fr_trace->measured[0], fr_trace->measured[1], fr_trace->restored,
+         fr_trace->idle[0], fr_trace->ai[0], fr_trace->idle[1], fr_trace->ai[1]);
+    emit(chunk, "ACCU64/1 COP1FRSAVE %u %08x %08x %u\n", COP1_FR_ID,
+         fr_trace->fcsr[0], fr_trace->fcsr[1], memcmp(fr_trace->fpr[0], fr_trace->fpr[1], sizeof fr_trace->fpr[0]) == 0);
+    for (unsigned visit = 0; visit < VISITS; ++visit) {
+        for (unsigned mode = 0; mode < FR_MODES; ++mode) {
+            const struct edge_sample (*s)[FR_GAPS] = fr_trace->samples[visit][mode];
+            if (!s[FINITE_TRUNC][1].count)
+                continue;
+            for (unsigned op = 0; op < CASES; ++op) {
+                for (unsigned gap = 0; gap < FR_GAPS; ++gap) {
+                    const struct edge_sample *point = &s[op][gap];
+                    const uint32_t fr0 = fr_trace->samples[visit][0][op][gap].count;
+                    emit(chunk, "ACCU64/1 COP1FR %u %u %u %u %u %u %08x %08x %08x %02x %+d\n",
+                         COP1_FR_ID, visit, mode, op, gap, point->count, point->hash,
+                         point->fcsr, point->product, point->bad, (int32_t)(point->count - fr0));
+                }
+                emit(chunk, "ACCU64/1 COP1FRDEP %u %u %u %u %+d\n",
+                     COP1_FR_ID, visit, mode, op, (int32_t)(s[op][0].count - s[op][1].count));
+            }
+            for (unsigned gap = 0; gap < FR_GAPS; ++gap)
+                emit(chunk, "ACCU64/1 COP1FROPER %u %u %u %u %+d %+d\n", COP1_FR_ID, visit, mode, gap,
+                     (int32_t)(s[FINITE_MUL][gap].count - s[POWER_MUL][gap].count),
+                     (int32_t)(s[FINITE_TRUNC][gap].count - s[ZERO_TRUNC][gap].count));
+        }
+    }
+}
+
 __attribute__((cold)) void accu_cop1_edges_emit(unsigned id, struct text_chunk *chunk,
                                                void (*emit)(struct text_chunk *, const char *, ...))
 {
+    if (id == COP1_FR_ID) {
+        emit_fr(chunk, emit);
+        return;
+    }
     if (id != COP1_EDGE_ID || !edge_trace)
         return;
     emit(chunk, "ACCU64/1 COP1EDGEIDLE %u %02x %08x %02x %08x\n",
