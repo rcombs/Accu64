@@ -1,5 +1,76 @@
 # Console qualification
 
+## VR4300 BadVAddr startup and retention
+
+ROM SHA-256
+`1cf7bdb92867b523049be63b6189d4df32bf22b42f3b23c70b789453b5c9b42e`,
+source `d7396cf`, passed two independent cold NTSC N64
+boots via an EverDrive-64 X7 volatile USB upload and the
+libdragon loader. Both used an Expansion Pak and four
+neutral controllers. Each 701-row batch and its #15
+rerun recorded 266 exact matches, 265 observations, 145
+timings in range, one expected BREAK, the known X7 #139
+difference and 23 planned skips. OBS was unavailable.
+[Fixture](cpu.md#badvaddr-startup-and-retention)
+
+The linked `MFC0 BadVAddr` at `80046174` is the fifth
+instruction at application ELF entry, immediately after
+saving the first Count. It precedes the BSS scan and
+libdragon runtime. The physical captures each recorded
+loader RA `807FFAAC`, DMEM metadata `00010000`, SDK
+reset flag zero and inherited VI_CONTROL `00013002`.
+The cold native runs used the locked NTSC PIF image and
+libdragon ELF loader. They recorded the same RA,
+metadata and reset flag with VI_CONTROL `00000000`.
+
+| Boot path and CPU mode | ELF entry #140 | Main #170 | Ordinary BREAK #1 | Retention #15 |
+| --- | --- | --- | --- | --- |
+| N64 X7, both cold boots | `FFFFFFFF` | `FFFFFFFF` | `FFFFFFFF` | Match |
+| ares v20, selected cold PIF | `00000000` | `00000000` | `00000000` | Missing Watch |
+| ares v20, Watch trial | `00000000` | `00000000` | `00000000` | Match |
+| Mupen64Plus v27, selected cold PIF | `FFFFFFFF` | `FFFFFFFF` | `FFFFFFFF` | Missing Watch |
+| Mupen64Plus v27, Watch trial | `FFFFFFFF` | `FFFFFFFF` | `FFFFFFFF` | Match |
+
+All #1 captures reported Cause `00000024` and EPC
+`800142B0`. The startup difference was already present
+at ELF handoff. The observations leave pre-IPL3
+BadVAddr open.
+
+In #15 the misaligned LW delivered AdEL at `80046140`
+and wrote BadVAddr `A0123457`. BREAK at `8004614C`
+and Watch at `80046158` retained that value during the
+trap and after recovery. The watched word stayed
+`E0082A67` and its guard stayed `4D217ACD` on both
+cold boots and their targeted reruns. The reruns entered
+#15 with the previous seed still in BadVAddr.
+The Watch-enabled engines reproduced both retention
+checks. The selected engines seeded and retained through
+BREAK, then wrote the replacement word because they
+delivered no Watch. Their only failure bit was `0x08`.
+
+Native captures used lock
+`8a70385c82ce767efcf23fbbeb0c489ba28b6224e25add3dea47a4c47533b30d`.
+The ares packet host changes extended export collection.
+The selected run linked the sealed machine objects and
+the trial substituted the CPU object from the rebuilt
+`69bb90aa…` Watch executable. Mupen used the selected
+components or the verified Watch core with its opt-in enabled.
+The earlier `e3b45c68…` receipt established the #1 difference
+at EPC `80013D34`. The new ELF-entry observer locates the
+difference earlier within the loaded guest.
+
+| Capture | Raw SHA-256 |
+| --- | --- |
+| N64 cold boot A USB | `13204db30a6a54049b65c59a55cb082727db7fc406758fd98781bd2d6c8ec002` |
+| N64 cold boot B USB | `3a7d37030eb54891d85d99ea499b29aeaa4bbb037e7a031b7b35db57136fdd6c` |
+| Selected ares trace | `ff034ca7b26e942fdec1e20a2cef49dcd7b4cb2391e4700fa7e0af14952c09d4` |
+| Watch-enabled ares trace | `99fddf826b960d77087d6a9d69699ad500f5a694418df08158ec9712fcea051a` |
+| Selected Mupen trace | `9dec2425b63136a07ab4f096cbafc45bf0ba468663f44f5c45bd8bdd4870aee3` |
+| Watch-enabled Mupen trace | `dbd841f3684ff7cd9a7a090659e6d6621dcab271b82b3e646c0c94e36cf41d34` |
+
+The exact ROM, USB packets, raw native exports and verifier
+are archived under the ROM SHA-256.
+
 ## SP status IO_FULL from CPU IMEM stores
 
 ID 1034 isolates SP_STATUS bit 4 with the RSP halted and
