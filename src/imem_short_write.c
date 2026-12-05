@@ -2,6 +2,7 @@
 
 #include "device_overlap.h"
 #include "rdp_startup.h"
+#include "refresh_hw.h"
 
 #include <libdragon.h>
 #include <string.h>
@@ -10,12 +11,18 @@ enum {
     TRIALS = 3, ARMS = 2, WIDTH = 4096, STRIDE = WIDTH + 4088,
     DMA_FLAGS = SP_STATUS_DMA_BUSY | SP_STATUS_DMA_FULL,
     SP_IRQ = 1, DRAIN_HOLD = 128,
-    SETUP = 1, OWNER = 2, QUEUE = 4, DATA = 8, TERMINAL = 16, IRQ = 32,
+    SETUP = 1, OWNER = 2, QUEUE = 4, DATA = 8, TERMINAL = 16, IRQ = 32, REFRESH = 64,
+    RI_REFRESH = 0xa4700010u, RI_ENABLE = 1u << 17, RI_BANK = 1u << 16,
+    VI_CONTROL = 0xa4400000u, VI_H_TOTAL = 0xa440001cu, VI_LEAP = 0xa4400020u,
+    VI_H_START = 0xa4400024u, VI_V_START = 0xa4400028u,
+    PHASE_PAIRS = 4, PHASE_SETTLE = 128,
 };
 static const uint32_t guard[] = {0xe014a6c3, 0x159dee83, 0x056f2372, 0xa4cad091};
 static const uint32_t sentinel[] = {0xc4376e81, 0x90f5a62b};
 static const uint32_t patterns[ARMS][2] = {{0xea4b1d28, 0x59398c00}, {0x64a91f30, 0xb5d2e077}};
 static const unsigned rows[] = {4, 128, 250};
+static const unsigned offsets[] = {256, 1536};
+static const uintptr_t vi_registers[] = {VI_CONTROL, VI_H_TOTAL, VI_LEAP, VI_H_START, VI_V_START};
 static volatile uint32_t *const ai = (void *)0xa4500000;
 static volatile uint32_t *const regs = (void *)0xa4040000;
 static volatile uint32_t *const dmem = (void *)0xa4000000;
@@ -44,6 +51,30 @@ struct trace {
 };
 static struct trace trace
     __attribute__((section(".gnu.linkonce.b.accu64_imem_short_write")));
+
+struct phase_run {
+    struct trial transfer;
+    struct bracket edge, check;
+    uint32_t initial_ri, edge_ri, check_ri, origin;
+};
+
+struct phase_trace {
+    struct imem_short_write_geometry g;
+    uint32_t vi_before[sizeof vi_registers / sizeof *vi_registers];
+    uint32_t vi_after[sizeof vi_registers / sizeof *vi_registers];
+    struct phase_run runs[PHASE_PAIRS][ARMS];
+    unsigned attempts;
+};
+static struct phase_trace *phases;
+_Static_assert(sizeof(struct phase_trace) <= ACCU_IMEM_REFRESH_STACK_BYTES,
+               "The refresh trace fits in the cache-index-preserving stack reservation");
+
+void accu_imem_refresh_set_storage(void *storage)
+{
+    phases = storage;
+    phases->attempts = 0;
+}
+
 
 static int position(uint32_t base, uint32_t address)
 {
@@ -174,10 +205,46 @@ static void observe_transfer(struct trial *t, const struct imem_short_write_geom
     } while (TICKS_READ() - origin < TICKS_FROM_MS(20));
 }
 
-static bool measure(struct trial *t, const struct imem_short_write_geometry *g, unsigned arm)
+/* All RI polling finishes before the cached settling wait and SP release.
+ * In particular the shared transfer observer never reads RI. */
+static bool align_refresh(struct phase_run *p, uint32_t bank, unsigned offset)
+{
+    const uint32_t start = TICKS_READ();
+    p->initial_ri = refresh_read(RI_REFRESH);
+    if (!(p->initial_ri & RI_ENABLE))
+        return false;
+    uint32_t previous = p->initial_ri, previous_lo = start;
+    do {
+        const uint32_t lo = TICKS_READ();
+        const uint32_t current = refresh_read(RI_REFRESH);
+        if ((current ^ p->initial_ri) & ~RI_BANK)
+            return false;
+        if (((previous ^ current) & RI_BANK) && (current & RI_BANK) == bank) {
+            p->edge = (struct bracket){previous_lo, TICKS_READ()};
+            p->edge_ri = current;
+            while (TICKS_READ() - p->edge.hi < offset - PHASE_SETTLE) {}
+            p->check.lo = TICKS_READ();
+            p->check_ri = refresh_read(RI_REFRESH);
+            p->check.hi = TICKS_READ();
+            while (TICKS_READ() - p->edge.hi < offset) {}
+            return p->check_ri == current;
+        }
+        previous = current;
+        previous_lo = lo;
+    } while (TICKS_READ() - start < TICKS_FROM_US(750));
+    return false;
+}
+
+__attribute__((noinline, noclone)) static bool measure(struct trial *t,
+        const struct imem_short_write_geometry *g, unsigned arm,
+        struct phase_run *phase, uint32_t bank, unsigned offset)
 {
     volatile uint32_t *const out = (void *)(uintptr_t)(0xa0000000u | g->destination);
     setup(g, out, arm);
+    if (phase && !align_refresh(phase, bank, offset)) {
+        t->failed = REFRESH;
+        return false;
+    }
     const uint32_t origin = TICKS_READ();
     t->launch.lo = TICKS_READ() - origin;
     *sp_status = SP_WSTATUS_CLEAR_HALT | SP_WSTATUS_CLEAR_BROKE | SP_WSTATUS_CLEAR_SSTEP |
@@ -185,6 +252,8 @@ static bool measure(struct trial *t, const struct imem_short_write_geometry *g, 
     dma_barrier();
     t->launch.hi = TICKS_READ() - origin;
     observe_transfer(t, g, out, origin);
+    if (phase)
+        phase->origin = origin;
 
     t->status = *sp_status;
     t->drain_mi = *mi_interrupt;
@@ -258,76 +327,148 @@ static bool measure(struct trial *t, const struct imem_short_write_geometry *g, 
     return t->irq.hi != 0;
 }
 
-__attribute__((cold)) static void imem_short_write(struct accu_result *result)
+__attribute__((cold)) static bool prepare(struct accu_result *result, struct imem_short_write_geometry *g)
 {
-    memset(&trace, 0, sizeof trace);
     if (ai[1] || (ai[3] & 0x80000000u) || (dpc[DPC_STATUS] & DPC_BUSY)) {
         accu_skip(result, SETUP);
-        return;
+        return false;
     }
     if (!accu_overlap_sp_claim(result))
-        return;
+        return false;
     accu_on_cleanup(accu_wrapping_imem_restore);
-    if (!accu_imem_short_write_prepare(&trace.g, accu_imem_short_write_begin,
+    if (!accu_imem_short_write_prepare(g, accu_imem_short_write_begin,
                                       accu_imem_short_write_end - accu_imem_short_write_begin)) {
         accu_skip(result, SETUP << 1);
+        return false;
+    }
+    return true;
+}
+
+__attribute__((cold, noinline, noclone)) static void run_case(struct accu_result *result, bool phase_test)
+{
+    struct imem_short_write_geometry g;
+    if (phase_test) {
+        phases->attempts = 0;
+    } else {
+        memset(&trace, 0, sizeof trace);
+    }
+    if (!prepare(result, &g))
         return;
+    if (phase_test) {
+        phases->g = g;
+        for (unsigned i = 0; i < sizeof vi_registers / sizeof *vi_registers; ++i)
+            phases->vi_before[i] = refresh_read(vi_registers[i]);
+    } else {
+        trace.g = g;
     }
     uint32_t failed = 0;
-    for (unsigned n = 0; n < TRIALS; ++n)
+    for (unsigned n = 0; n < (phase_test ? PHASE_PAIRS : TRIALS); ++n)
         for (unsigned i = 0; i < ARMS; ++i) {
             const unsigned arm = i ^ (n & 1u);
-            struct trial *const t = &trace.trial[n][arm];
-            const bool done = measure(t, &trace.g, arm);
+            struct phase_run *const p = phase_test ? &phases->runs[n][arm] : NULL;
+            struct trial *t;
+            if (p) {
+                memset(p, 0, sizeof *p);
+                ++phases->attempts;
+                t = &p->transfer;
+            } else {
+                t = &trace.trial[n][arm];
+            }
+            const bool done = measure(t, &g, p ? 1 : arm, p,
+                                      n < PHASE_PAIRS / 2 ? 0 : RI_BANK, offsets[arm]);
             failed |= t->failed << (8 * arm);
             if (!done)
                 goto finish;
         }
 finish:
+    if (phase_test) {
+        if (phases->vi_before[0])
+            failed |= 1u << 16;
+        for (unsigned i = 0; i < sizeof vi_registers / sizeof *vi_registers; ++i) {
+            phases->vi_after[i] = refresh_read(vi_registers[i]);
+            if (phases->vi_after[i] != phases->vi_before[i])
+                failed |= 1u << 16;
+        }
+    }
     accu_exact(result, failed, 0);
 }
 
-__attribute__((cold)) void accu_imem_short_write_emit(struct text_chunk *chunk, rdp_text_line emit)
+static void imem_short_write(struct accu_result *result)
 {
-    if (!trace.g.source)
+    run_case(result, false);
+}
+
+static void imem_refresh(struct accu_result *result)
+{
+    run_case(result, true);
+}
+
+__attribute__((cold)) static void emit_trial(const struct trial *t, const char *tag,
+        unsigned n, unsigned arm, struct text_chunk *chunk, rdp_text_line emit)
+{
+    emit(chunk, "ACCU64/1 %s %u %u %02x %03x %06x %03x %03x %03x %06x %u\n",
+         tag, n, arm, t->failed, t->mailbox[0], t->mailbox[1], t->mailbox[2], t->mailbox[3],
+         t->successor_status, t->successor_dram, !!t->short_busy.hi);
+    static const uint8_t edges[] = {
+        offsetof(struct trial, launch), offsetof(struct trial, busy),
+        offsetof(struct trial, full), offsetof(struct trial, successor),
+        offsetof(struct trial, visible), offsetof(struct trial, complete),
+        offsetof(struct trial, drain), offsetof(struct trial, request),
+        offsetof(struct trial, irq), offsetof(struct trial, short_busy),
+    };
+    for (unsigned i = 0; i < sizeof edges / sizeof *edges; ++i) {
+        const struct bracket *e = (const void *)((const char *)t + edges[i]);
+        emit(chunk, "ACCU64/1 %sEDGE %u %u %u %u %u\n", tag, n, arm, i, e->lo, e->hi);
+    }
+    for (unsigned i = 0; i < sizeof rows / sizeof *rows; ++i) {
+        const struct sample *const s = &t->rows[i];
+        if (s->ticks.hi)
+            emit(chunk, "ACCU64/1 %sROW %u %u %u %u %u %03x %06x %04x %06x %03x %02x %08x %08x\n",
+                 tag, n, arm, rows[i], s->ticks.lo, s->ticks.hi, s->status, s->dram[0], s->mem, s->dram[1],
+                 s->end_status, s->mi, s->word[0], s->word[1]);
+    }
+    emit(chunk, "ACCU64/1 %sWORD %u %u %08x %08x %08x %08x %08x %08x %08x %08x %u\n",
+         tag, n, arm, t->first_word[0], t->first_word[1], t->complete_word[0], t->complete_word[1],
+         t->word[0], t->word[1], t->final_source[0], t->final_source[1], t->imem_ok);
+    emit(chunk, "ACCU64/1 %sGUARD %u %u %08x %08x %08x %08x\n", tag, n, arm,
+         t->guards[0], t->guards[1], t->guards[2], t->guards[3]);
+    emit(chunk, "ACCU64/1 %sEND %u %u %03x %04x %06x %08x %08x %02x %02x %03x %03x %02x %02x\n",
+         tag, n, arm, t->status, t->mem, t->dram, t->length[0], t->length[1], t->early_mi, t->drain_mi,
+         t->irq_status, t->irq_pc, t->irq_mi, t->ack_mi);
+    if (t->drain.hi && t->visible.hi && t->irq.hi)
+        emit(chunk, "ACCU64/1 %sDELTA %u %u %+d %+d %+d %+d\n", tag, n, arm,
+             (int32_t)(t->visible.lo - t->drain.hi), (int32_t)(t->visible.hi - t->drain.lo),
+             (int32_t)(t->irq.lo - t->drain.hi), (int32_t)(t->irq.hi - t->drain.lo));
+}
+
+__attribute__((cold)) void accu_imem_short_write_emit(unsigned id, struct text_chunk *chunk, rdp_text_line emit)
+{
+    if (id == SP_IMEM_SHORT_WRITE_ID && trace.g.source) {
+        emit(chunk, "ACCU64/1 IMEMSWENV %u %06x %06x %06x %04x\n", id,
+             trace.g.source, trace.g.end, trace.g.destination, ISW_LOCAL);
+        for (unsigned n = 0; n < TRIALS; ++n)
+            for (unsigned arm = 0; arm < ARMS; ++arm)
+                if (trace.trial[n][arm].launch.hi)
+                    emit_trial(&trace.trial[n][arm], "IMEMSW", n, arm, chunk, emit);
+    }
+    if (id != SP_IMEM_REFRESH_ID || !phases->attempts)
         return;
-    emit(chunk, "ACCU64/1 IMEMSWENV %u %06x %06x %06x %04x\n", SP_IMEM_SHORT_WRITE_ID,
-         trace.g.source, trace.g.end, trace.g.destination, ISW_LOCAL);
-    for (unsigned n = 0; n < TRIALS; ++n)
-        for (unsigned arm = 0; arm < ARMS; ++arm) {
-            const struct trial *const t = &trace.trial[n][arm];
-            if (!t->launch.hi)
-                continue;
-            emit(chunk, "ACCU64/1 IMEMSW %u %u %02x %03x %06x %03x %03x %03x %06x %u\n",
-                 n, arm, t->failed, t->mailbox[0], t->mailbox[1], t->mailbox[2], t->mailbox[3],
-                 t->successor_status, t->successor_dram, !!t->short_busy.hi);
-            const struct bracket edge[] = {t->launch, t->busy, t->full, t->successor, t->visible,
-                                           t->complete, t->drain, t->request, t->irq, t->short_busy};
-            for (unsigned i = 0; i < sizeof edge / sizeof *edge; ++i)
-                emit(chunk, "ACCU64/1 IMEMSWEDGE %u %u %u %u %u\n", n, arm, i, edge[i].lo, edge[i].hi);
-            for (unsigned i = 0; i < sizeof rows / sizeof *rows; ++i) {
-                const struct sample *const s = &t->rows[i];
-                if (s->ticks.hi)
-                    emit(chunk, "ACCU64/1 IMEMSWROW %u %u %u %u %u %03x %06x %04x %06x %03x %02x %08x %08x\n",
-                         n, arm, rows[i], s->ticks.lo, s->ticks.hi, s->status, s->dram[0], s->mem, s->dram[1],
-                         s->end_status, s->mi, s->word[0], s->word[1]);
-            }
-            emit(chunk, "ACCU64/1 IMEMSWWORD %u %u %08x %08x %08x %08x %08x %08x %08x %08x %u\n",
-                 n, arm, t->first_word[0], t->first_word[1], t->complete_word[0], t->complete_word[1],
-                 t->word[0], t->word[1], t->final_source[0], t->final_source[1], t->imem_ok);
-            emit(chunk, "ACCU64/1 IMEMSWGUARD %u %u %08x %08x %08x %08x\n", n, arm,
-                 t->guards[0], t->guards[1], t->guards[2], t->guards[3]);
-            emit(chunk, "ACCU64/1 IMEMSWEND %u %u %03x %04x %06x %08x %08x %02x %02x %03x %03x %02x %02x\n",
-                 n, arm, t->status, t->mem, t->dram, t->length[0], t->length[1], t->early_mi, t->drain_mi,
-                 t->irq_status, t->irq_pc, t->irq_mi, t->ack_mi);
-            if (t->drain.hi && t->visible.hi && t->irq.hi)
-                emit(chunk, "ACCU64/1 IMEMSWDELTA %u %u %+d %+d %+d %+d\n", n, arm,
-                     (int32_t)(t->visible.lo - t->drain.hi), (int32_t)(t->visible.hi - t->drain.lo),
-                     (int32_t)(t->irq.lo - t->drain.hi), (int32_t)(t->irq.hi - t->drain.lo));
-        }
+    emit(chunk, "ACCU64/1 IMEMRFENV %u %06x %06x %06x %04x\n", id,
+         phases->g.source, phases->g.end, phases->g.destination, ISW_LOCAL);
+    for (unsigned i = 0; i < sizeof vi_registers / sizeof *vi_registers; ++i)
+        emit(chunk, "ACCU64/1 IMEMRFVI %u %08x %08x\n", i, phases->vi_before[i], phases->vi_after[i]);
+    for (unsigned visit = 0; visit < phases->attempts; ++visit) {
+        const unsigned n = visit / ARMS, arm = (visit % ARMS) ^ (n & 1u);
+        const struct phase_run *const p = &phases->runs[n][arm];
+        emit(chunk, "ACCU64/1 IMEMRFPHASE %u %u %u %u %08x %08x %08x %u %u %u %u %u\n",
+             n, arm, n >= PHASE_PAIRS / 2, offsets[arm], p->initial_ri, p->edge_ri,
+             p->check_ri, p->edge.lo, p->edge.hi, p->check.lo, p->check.hi, p->origin);
+        emit_trial(&p->transfer, "IMEMRF", n, arm, chunk, emit);
+    }
 }
 
 const struct accu_test accu_imem_short_write_tests[] = {
     {SP_IMEM_SHORT_WRITE_ID, "rsp.imem-queue-dmem-write-8", imem_short_write},
+    {SP_IMEM_REFRESH_ID, "rsp.imem-queue-refresh-phase", imem_refresh},
     {0},
 };
