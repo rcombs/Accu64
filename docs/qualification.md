@@ -1,5 +1,102 @@
 # Console qualification
 
+## Compare-only Z blending and RDP fetch backpressure
+
+ID 1140 passed all 32 scored trials on two independent cold
+NTSC N64 boots and their targeted reruns. The earlier cold
+calibration and its rerun measured 16 trials before scoring.
+Every boot used the EverDrive-64 X7, Expansion Pak and four
+neutral controllers. The two scored 711-row batches had 276
+exact matches, 265 observations, 145 timings in range, one
+expected BREAK, the known X7 #139 difference and 23 planned
+skips. All 710 earlier outcomes agreed with the preceding
+main qualification.
+Both scored boots were verified over USB. OBS was unavailable
+for optical capture of the final ROM.
+[Fixture](rdp.md#compare-only-z-blending-and-rdp-fetch-backpressure)
+
+The scored ROM SHA-256 is
+`263c9aa9ebcffd46d8fe5aa71b21e1dd4efe22ab9ed62953e6e171796adc5713`.
+Its loadable segments match the final build apart from the
+captured revision label `af40ad8`.
+The calibration ROM is
+`c2067264eef75ba76000b0df82eb6eb2751954b12a367989c32a035c24f4c85a`.
+
+The earlier combined ROM `369d5f4dc43de8980c19421e1bae2e5da7d9daa383d516818dac9d30bc1bef81`
+passed #1140 on both boots and their targeted reruns. Both
+cold batches exposed one #797 finite hot arm with zero
+FCSR and product words and a matching output hash
+`985944E5`. In that ELF the witness linked at `80087220`
+and written through KSEG1 shares a D-cache line with cached AI
+bookkeeping at `80087228`. A dirty eviction can restore stale
+data over the uncached witness. The scored build gives the witness
+its own aligned 16-byte line. Both native runs also
+returned `0x8` before the repair. The isolated witness
+restored their known #797 timing-only results `0x3F00`
+(Mupen) and `0x3E00` (ares). The archive retains both
+ELF layouts and the earlier USB and emulator traces.
+
+By the +512 target, all triangle arms held CURRENT at
+START plus 480 with 3,824 bytes unread. The +1,024 and +2,048
+samples retained that cursor, STATUS `160` or `168` and
+raw MI.DP clear. Their actual brackets spanned +1,031 to
++1,099 and +2,058 to +2,120 Count from the launch epoch.
+The padded NOP arm had reached END and raised raw MI.DP
+at the +2,048 target. Both
+covered arms painted the two sampled words `07C107C1`. The
+zero-area and NOP arms retained `22232223`. The two covered
+modes had distinct, repeatable color hashes. All arms kept
+the clear depth image and both guards, and cleared raw DP
+on acknowledgement.
+
+The two independent completion brackets and the interval
+between them are in Count. The ranges cover both scored
+boots and their targeted reruns.
+
+| Arm | END to terminal CURRENT | END to raw MI.DP | Terminal CURRENT to raw MI.DP |
+| --- | ---: | ---: | ---: |
+| Blend and image-read | +278,248 to +278,634 | +303,318 to +303,681 | +24,980 to +25,123 |
+| Bits clear | +207,929 to +208,111 | +226,551 to +226,708 | +18,529 to +18,704 |
+| Zero area | +55,671 to +55,801 | +60,612 to +60,698 | +4,864 to +4,979 |
+| Padded NOP | +1,132 to +1,334 | +1,197 to +1,377 | +4 to +90 |
+
+Paired blend-and-image-read minus bits-clear contrasts
+are calculated within each reciprocal pass.
+
+| Build | END to terminal CURRENT | END to raw MI.DP | Terminal CURRENT to raw MI.DP |
+| --- | ---: | ---: | ---: |
+| N64 | +70,215 to +70,705 | +76,675 to +77,130 | +6,291 to +6,564 |
+| Mupen v27 | −23 to +63 | −19 to +59 | −24 to +24 |
+| ares v20 | +85,325 to +85,479 | +93,121 to +93,243 | +7,702 to +7,859 |
+
+On the identical ROM, selected Mupen returned `80888888`.
+It passed the render witnesses and missed the sampled fetch
+plateau in all three triangle arms. Selected ares returned
+`80880080`. It matched the plateau in the two covered arms
+and the bits-clear timing. Its zero-area raw DP arrived at
++24,501 to +24,555 Count
+with all surface witnesses intact. The ares host relink
+reads the guest trace using sealed machine objects. Both
+runs used reference lock
+`8a70385c82ce767efcf23fbbeb0c489ba28b6224e25add3dea47a4c47533b30d`.
+
+The motivating Y79 census is indexed by SHA-256
+`741b13b30b95f35e556996c0078accd3c1b69a677d907214df2378f2f58fe2e8`.
+This independently authored batch measures service in the
+specified pixel mode and geometry with scanout stopped.
+
+| Capture | Raw SHA-256 |
+| --- | --- |
+| Calibration USB | `61f9fbe4508f2a984ac0ba1c5545e354541e1154ca5919110d8918b81471d46d` |
+| Scored boot A USB | `74687addccf398c1d32bdc5e176a91830aa47fd3e86daf4c9cf3f8d9913210d7` |
+| Scored boot B USB | `b330e7754103ac78e845ceccebdc67b910b557be28dd1eab1f79992fc933c572` |
+| Selected Mupen scored trace | `63a0f6ed01904cf1582fc4f7a8c336e3582733547113a30984858893372f14de` |
+| Selected ares scored trace | `2c3d8659263bfc769792a77a52c0dc17dad2398ed57d12b0628c3bdc0735de77` |
+
+The exact ROMs and ELFs, raw USB and optical captures,
+signed ranges and native traces are archived under the
+scored ROM SHA-256.
+
 ## VR4300 floating-point conversion exceptions
 
 The 710-row ROM built with the pinned SDK had SHA-256
