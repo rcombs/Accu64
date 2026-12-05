@@ -57,7 +57,7 @@ static const unsigned batch_skip_ids[] = {
 #include "batch_config.inc"
 };
 
-/* Keep the result and scheduling storage after the aligned hardware fixtures. */
+/* Keep growing result tables out of the fixed hardware fixture slots. */
 static struct accu_row rows[MAX_TESTS] __attribute__((section(".gnu.linkonce.b.accu64_rows")));
 static uint16_t shuffled_order[MAX_TESTS] __attribute__((section(".gnu.linkonce.b.accu64_order")));
 static unsigned row_count;

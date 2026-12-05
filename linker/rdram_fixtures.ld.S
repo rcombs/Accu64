@@ -48,6 +48,8 @@ SECTIONS {
         build/memory_map.o(.bss.*)
         build/memory_bus.o(.bss.*)
         *(.gnu.linkonce.b.accu64_map_traces)
+        /* Result rows grow with the catalog; preserve the fixed COPY slots. */
+        *(.gnu.linkonce.b.accu64_rows)
     }
     /* Inside the SDK BSS bounds, in the same load segment as .sbss and .bss.
      * Use BSS inputs so the ELF loader zeroes this space at startup.
@@ -123,7 +125,7 @@ SECTIONS {
         /* Keep room for another export page before the fixed COPY buffers. */
         *(.gnu.linkonce.b.accu64_copy_runs)
         FIXTURE(dcache_scratch,     0x8033a000, 0x2000)
-        *(.gnu.linkonce.b.accu64_export .gnu.linkonce.b.accu64_rows)
+        *(.gnu.linkonce.b.accu64_export)
         FIXTURE(copy_marks,         0x80343c80 + COPY_OFFSET, 0x10)
         FIXTURE(copy_texture,       0x80343cc0 + COPY_OFFSET, 0x20)
         FIXTURE(copy_depth,         0x80343d00 + COPY_OFFSET, 0x4000)
