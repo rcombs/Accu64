@@ -589,6 +589,25 @@ untouched guard on the same framebuffer page. The raw record
 keeps publication and command/IRQ state separate.
 [Console qualification](qualification.md#triangle-color-visibility-before-fullsync)
 
+## Drained whole-command ring restart
+
+ID 1155 drains and acknowledges a whole-command fill list
+including 32 NOPs and FullSync. It then submits a shorter
+nonempty fill list with the same START, or restarts from a
+disjoint lower START after an otherwise identical upper
+primary. Both lists draw separate markers in a private
+RGBA16 surface. The two address arrangements run in reciprocal
+order with SP halted, VI scanout stopped and AI idle.
+
+The guest snapshots the pending START while CURRENT and END
+still belong to the old range, then samples the accepted END
+and CURRENT. Terminal CURRENT and each raw MI.DP are bracketed
+separately. The old marker, untouched new marker and both
+markers after the restart are sampled, with a framebuffer guard
+and a separate ACK for each FullSync.
+
+[Console qualification](qualification.md#drained-whole-command-ring-restart)
+
 ## Partial triangle across disjoint RDP ranges
 
 ID 1139 offers a list containing PipeSync, nine NOPs and the

@@ -393,6 +393,27 @@ four times. Completion and signed Count contrasts are reported
 separately from the functional checks.
 [Raw result format](results.md#text)
 
+### Serial 512-byte SP DMA rounds
+
+ID 1038 reuses #1154's original RSP program. Each of 1,024 rounds
+issues two aligned 512-byte single-row descriptors and waits for
+each to drain. The matched no-DMA arm replaces both length
+writes with NOPs. Read/read and read/write arms each use two
+within-page RDRAM placements and a split after 256 bytes of both
+descriptors. All arms use the same local buffer and run with the
+RDP, AI and scanout idle.
+
+A separate single-descriptor launch provides CPU brackets for
+SP release, first BUSY and first clear. The long launch polls
+cached CP0 Cause for IP2 after one joint SP progress and cursor
+snapshot at the +2,048 Count target. Raw MI.SP, HALT, BROKE, the
+terminal cursor and both LEN aliases are retained at completion
+with the ACK result. The guest checks every source, destination
+and DMEM word and the adjoining guards. The seven arms run in
+both orders.
+
+[Console qualification](qualification.md#serial-512-byte-sp-dma-rounds)
+
 ### Single-row DMA page splits
 
 ID 1028 launches an RSP program that offers the same single-row read

@@ -1667,6 +1667,33 @@ the multiplier contrast in FR order and bits 20–21 score
 the conversion contrast. Bit 22 checks the paired difference
 between the register modes.
 
+ID 1038 emits `SP512ENV` with initial DPC status, VI control,
+AI length and AI status. `SP512` gives ID, visit, arm, both
+RDRAM addresses, the single-descriptor release and BUSY/clear
+brackets, the long-launch IP2 bracket and failure flags.
+Arm 0 is no DMA. Arms 1–6 are read/read and read/write at
+each of the two in-page placements and the page split.
+
+`SP512PROGRESS` gives visit and arm, long release bracket,
+checkpoint bracket, completed rounds, SP_STATUS, MEM_ADDR
+and DRAM_ADDR. `SP512END` gives visit and arm, total rounds,
+terminal status, raw MI, post-ACK MI, PC, the two cursors
+and both LEN aliases. `SP512DELTA` gives visit, arm and
+control arm and signed Count bounds. The controls are
+no DMA, read/read for each read/write arm and in-page for
+the page-split arms. Result bits 0–6 score functional
+and progress checks and bits 7–13 score the long IP2
+brackets in the same seven-arm order.
+
+ID 1155 emits `RDPRING` with ID, reciprocal trial, list
+(0 prior, 1 next), hex START, END and readable START latch,
+then decimal END write, terminal CURRENT and first raw DP
+brackets. The final hex values are raw MI post-ACK and the
+per-list failure bitmap. The joint samples with prefix
+`RDPRINGSAMPLE` are after START, just after END, and after
+settling. `RDPRINGPIX` gives trial, list, the two marker
+words and the guard.
+
 ID 1034 emits `SPIO` with decimal ID, access arm, fence
 (0 direct, 1 NOP, 2 SYNC), extra NOPs before the first
 read, and repeat. Four hexadecimal words give pre-issue
