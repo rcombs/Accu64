@@ -1,5 +1,64 @@
 # Console qualification
 
+## VR4300 WatchLo exceptions and RSP bypass
+
+ROM SHA-256 `e3b45c684001fe7babfb650943843fd8fe8f67fdb1cc5609ac95c78f0f256031`,
+source `1df54a9`, passed all eight WatchLo arms at startup and
+on targeted reruns on two independent cold NTSC N64 boots
+with Expansion Pak, EverDrive-64 X7 and four neutral
+controllers. Each 697-row report recorded 264 exact matches,
+145 timings in range, 263 observations, one expected BREAK,
+the known X7 #139 difference and 23 planned skips. The wire
+packets and the linked watched instructions were verified.
+OBS was unavailable, so qualification used raw USB.
+[Fixture](cpu.md#watchlo-physical-address-exceptions)
+
+| IDs | WatchLo | N64 Cause / EPC | Side effect |
+| --- | --- | --- | --- |
+| 3–4, cached and uncached read | `00081542` | `0000005C / 8004A710` | The preceding store committed `2397B149`. The watched load stopped at LW. |
+| 5–6, cached and uncached store | `00081541` | `0000005C / 8004A738` | The preceding load returned `4D6729BA`. The store left the cached and backing words unchanged. |
+| 7, direct SP store | `04040011` | `0000005C / 8004A738` | HALT stayed set, SIG7 stayed clear, PC stayed `F00`. |
+| 8, delay-slot SP store | `04040011` | `8000005C / 8004A758` | BD set and EPC named the branch. HALT and PC stayed at their entry values. |
+| 9, SP store under EXL | `04040011` | `0000005C / 8004A7C0` | The protected store released HALT and set SIG7. Watch arrived at the first instruction after clearing EXL. |
+| 14, RSP self-HALT | `04040011` | Zero CPU traps | The internal MTC0 halted the RSP at PC `F20` with marker `7BD1` and MI.SP clear. |
+
+In #9, SP_STATUS changed from `00000001` to `00004000`
+while CPU EXL was still set. Cause bit 22 stayed clear in that
+sample and on exception delivery. The instruction at the
+reported EPC would have advanced the progress witness from
+2 to 3. Hardware retained 2. After CPU WatchLo disarm, the
+RSP completed its private work and halted at `00004001`
+with marker `7BD1`.
+
+The first calibration placed the RSP fallback branch
+immediately after its HALT write. Its following #14 missed
+the marker and stayed at PC `F20` with HALT clear on silicon. Moving the fallback past four NOPs
+separated it from HALT. The corrected #14 passed on both
+silicon and the two pinned emulators.
+
+Both selected ares v20 and Mupen64Plus v27 read WatchLo
+back correctly and delivered zero Watch traps in IDs 3–9.
+Their watched RDRAM stores updated the word, and the direct
+and delay-slot SP stores released HALT and set SIG7. In #9
+they reached phase 3 after clearing EXL. Their BREAK recovery
+control and #14 passed. The ares capture extended only the
+host export limit and used the selected machine objects.
+The independent source diagnostic `bae2012d…` provides
+precedent for the SP behavior. Its physical packet SHA-256
+was `9834dee8019c2d7bb1d789cd21f3739f84d5c444863f7437a66204a076c4afa2`.
+
+| Capture | Raw SHA-256 |
+| --- | --- |
+| Calibration USB | `64962f7bef1c747f6a8abc0fa53a433fadc50122b54ed915c7901a899d80497b` |
+| Qualified boot A USB | `ef1ae5d6e600b4b67ec33d9c3ad6437187d9d90bc6dea634e111508b323608e9` |
+| Qualified boot B USB | `7d0f6c3f4ff8767a81bed2a7ae76f058ee83e60b0fb924d2bb65e3fa254bd35c` |
+| Pinned ares v20 Watch trace | `88c8156a0e9954431f1f7269bb21d343af18c470a344d04b46b9d13ae253d104` |
+| Pinned Mupen v27 Watch trace | `892b61c10127a5c9e2483cf652ef9f35c0758967dd1982c964545cc818b271c0` |
+
+The ROM, console captures, linked instruction checks and
+exact-component native receipts are archived under the
+qualified ROM SHA-256.
+
 ## Quiet refill AI startup
 
 On the exact previously qualified #798/#799 ROM
