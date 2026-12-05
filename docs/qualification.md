@@ -1,5 +1,94 @@
 # Console qualification
 
+## Serial 512-byte SP DMA rounds
+
+ID 1038 passed all 56 timed arms and their single-descriptor
+probes on two cold NTSC N64 boots and two targeted USB runs.
+Both requested controls use cartridge SHA-256
+`4b99e856eecbd9d8304990d8e4c4a02186d497e14fd765009ca663008fc7c2fc`.
+The captures used libdragon `e356bf3f56f7`, Expansion Pak,
+EverDrive-64 X7 and four neutral controllers.
+[Fixture](rsp.md#serial-512-byte-sp-dma-rounds)
+
+| Geometry | Release to BREAK/IP2, CP0 Count | Completed rounds near +2,048 Count |
+| --- | ---: | ---: |
+| No DMA | +16,934 to +16,949 | 122–125 |
+| Read/read, in-page A | +163,165 to +163,235 | 12 |
+| Read/write, in-page A | +156,471 to +156,551 | 13 |
+| Read/read, in-page B | +163,217 to +163,262 | 12 |
+| Read/write, in-page B | +156,470 to +156,551 | 13 |
+| Read/read, page split | +167,186 to +167,227 | 12 |
+| Read/write, page split | +164,942 to +165,008 | 12 |
+
+Relative to in-page B, the signed split delays were +3,951 to
++3,992 Count for read/read and +8,395 to +8,513 for read/write.
+Read/write minus read/read in-page was −6,772 to −6,658 Count
+across the two in-page placements. The observed progress uses
+the actual Count bracket around the CPU's one checkpoint read.
+The separate single-descriptor observer bracketed BUSY within
++4 to +88 Count and clear within +88 to +184. These brackets
+include the CPU sampler aperture. All terminal cursors, both
+LEN readbacks, payload words, guards and raw SP acknowledgements
+passed. The linked RSP program is byte-identical to #1154's
+21 words. The test gates the per-arm BREAK ranges and checkpoint
+progress independently from the command and data checks.
+
+The motivating Mupen v27 receipt uses the previous #1154 ROM.
+Its early RSP progress is a separate overlap observation. The
+new fixture measures service with DPC, AI and scanout idle and
+preserves quiet CPU Cause polling after the one checkpoint.
+
+## Drained whole-command ring restart
+
+ID 1155 passed all 16 reciprocal pairs across the same two
+cold boots and their USB reruns. The long primary consumed
+312 bytes from `270000` or `270800` and was acknowledged.
+The successor used `270000` to `270038` in both arms.
+The newly latched START initially coexisted with the old
+END and CURRENT. The post-END snapshot read CURRENT at
+`270038` and STATUS `0E8` with raw MI.DP clear in every
+successor. Each successor later raised and acknowledged
+its own raw MI.DP.
+[Fixture](rdp.md#drained-whole-command-ring-restart)
+
+| Successor | END write to terminal CURRENT, Count | END write to raw MI.DP, Count |
+| --- | ---: | ---: |
+| Reused START | −4 to +109 | +109 to +159 |
+| Disjoint lower START | −4 to +109 | +124 to +152 |
+
+The CURRENT lower bracket can fall inside the END write
+aperture. The first range painted `07C107C1` and left the
+new marker `22232223`. The successor retained the first
+marker and painted `F801F801`. The surface guard stayed
+`716D9BC3`. The captured q6 renderer comparison motivated
+this new whole-command case and is archived separately
+from the independent hardware result.
+
+Both 811-row batches reproduced every prior outcome,
+including the known X7 #139 difference. The test catalog
+gained a report page. One map snapshot moved to the existing
+deferred allocation and the large SP I/O trace now allocates
+after earlier timing tests. The pilot with early allocation
+skipped #1036, and the intervening build affected #1153's
+cached shadow timing. One intervening cold boot also recorded
+`00010022` at #551. The final catalog passed #551, #1034,
+#1036, #1153 and #1154 on both cold boots and retained all
+780 SP I/O records. All eight build configurations and the
+75-test host suite passed, with three host skips. Qualification
+used raw USB.
+
+| Evidence | SHA-256 |
+| --- | --- |
+| Final cold boot A with USB selections | `e9cf26c2b404c2527fbf7f72c1437d3f76d6d4b19884695baf9285eaf87bad19` |
+| Final cold boot B with USB selections | `b6083d907c1ece2f7a5d92739a6e2202f0c866595760989326f132290c4fd516` |
+| Cached Cause calibration wire | `4dcb85eed1ffc4bff1ae10094481011e8b7be5b42d2f71c1ea2dd3ea7edbe68a` |
+| Motivating #1154 Mupen receipt | `dcbcac6afdd25ea4eda98e295669dc9989f588b3eefe3e505026df85b1778867` |
+| Motivating retained renderer receipt | `c5531187889f4c939a718b7ddecbfc0691974f8c2f312d115cc5b0d92ed12407` |
+
+The exact ROM, raw wire captures, pilot runs and signed
+verifier output are archived under the final ROM SHA-256
+in `Accu64Validation/runs`.
+
 ## Paired FR modes for COP1 packing
 
 ID 699 matched on two independent NTSC N64 cold boots and
