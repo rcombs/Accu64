@@ -115,6 +115,40 @@ of the result flag pairs outside +21 to +23 Count by word. Bits 8–11
 flag the VI setup, device state, address layout, and sample integrity.
 [Console qualification](qualification.md#instruction-cache-branch-demand)
 
+### Branch demand during NTSC scanout
+
+The standalone phase sweep uses the same Count/JALR body as ID 39.
+It puts the synthetic instructions at physical `00380020` and the
+320×240 RGBA16 surface at `00340000`. The three modes retain the same NTSC
+timings and surface. They switch only VI_CONTROL and H_START between
+format off, an enabled format with a closed horizontal window, and
+visible AA0 scanout.
+
+Slots 0 and 7 are sampled at VI_CURRENT 100 and 320. The probe primes
+the caller and both target neighbors before waiting for a fresh line
+edge. It then waits in cached code for one of 64 Count delays from the
+first new-line read. The packet brackets the edge with the last old
+read and first new read, preserves raw parity, and confirms the same
+line after each demand. The format-off control uses the same delays
+from a local Count read because the beam is stopped. Arm order
+alternates and the second line visits the delays in reverse.
+
+```sh
+gmake -C tests/ifetch_scanout N64_INST="$HOME/Library/Developer/Accu64SDK/e356bf3f56f7"
+python3 tools/check_ifetch_scanout.py report.bin --summary
+```
+
+Capture the cartridge's single raw USB packet through the shared
+console queue. The decoder validates geometry, device state, signatures
+and phase brackets. Omit `--summary` for each raw Count window, signed
+cold-minus-warm pair, and signed visible-minus-closed comparison.
+The optional `--check-tail` requires at least one delay in each line and
+slot sweep with +8 Count or more of visible excess in both the absolute
+cold time and the cold-minus-warm penalty. It checks for a measurable
+tail anywhere in the sweep. Requested delays and measured brackets
+describe the CPU observer schedule.
+[Console qualification](qualification.md#instruction-cache-demand-during-scanout)
+
 ## Instruction cache after SP DMA
 
 Each arm writes a two-instruction function into a private aligned cache line, writes back the data cache, and calls the function through KSEG0 to warm the instruction cache. The function returns 42. An eight-byte SP-to-RDRAM DMA updates the return delay slot so the same function returns 43 when fetched from memory. The test verifies the new instruction through the uncached alias before executing one `CACHE` operation and calling the cached function again. [Fixture setup and controls](../src/cpu.c)
