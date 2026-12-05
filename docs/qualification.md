@@ -1,5 +1,88 @@
 # Console qualification
 
+## SP status IO_FULL from CPU IMEM stores
+
+ID 1034 isolates SP_STATUS bit 4 with the RSP halted and
+SP DMA idle. The motivating standalone WatchLo ROM reported
+`00000011` on the pre-arm read after a status reset, PC write,
+two IMEM stores and SYNC. Its raw packet SHA-256 is
+`9834dee8019c2d7bb1d789cd21f3739f84d5c444863f7437a66204a076c4afa2`.
+The independent Accu64 fixture uses private SP words and
+never arms WatchLo. [Access matrix](rsp.md#cpu-io-and-sp_statusio_full)
+
+The capture-only ROM SHA-256
+`b6a3f695575e70eedb0f379d8208e3ace23bda15991a39b5967f06a7ca675413`
+ran on three independent cold NTSC N64 boots with Expansion
+Pak, EverDrive-64 X7 and four neutral controllers. Each boot
+and each targeted #1034 rerun supplied 780 trials, for
+4,680 total. All payload and idle checks passed. Every
+unpadded arm ending with an IMEM store returned IO_FULL on
+its first read, with the direct, NOP and SYNC forms each
+giving 24/24. Every later consecutive status read was clear.
+
+| Unpadded access | Count after the high first read | Count after the clear second read |
+| --- | ---: | ---: |
+| Single IMEM store | 16–21 | 28–33 |
+| Two IMEM stores | 21–27 | 32–39 |
+| PC write then two IMEM stores | 25–32 | 37–43 |
+| Status reset, PC write, two IMEM stores | 30–37 | 42–49 |
+
+Count starts before the four issue slots. A timestamp
+follows each SP_STATUS load, so the table retains read
+completion brackets and observer cost. A single IMEM store
+was sufficient. PC-only writes, PC after the IMEM writes,
+DMEM stores, register-only and read-only controls, and the
+idle control all read clear.
+
+At eight extra NOPs, the single IMEM store returned a high
+first sample in 18/24 per fence. At 32 NOPs the PC-plus-IMEM
+arm was high in 12–18/24, while the full setup remained
+high in 24/24 per fence. The full setup's 96-NOP direct
+arm had one high first sample out of 24, saved at 66 Count
+with the second read clear by 77. In the next cold holdout
+the IMEM-pair SYNC arm and PC-then-IMEM NOP arm each had
+one high first read at 96 NOPs. The Count samples were 65
+and 67, with the second reads clear by 76 and 79. That
+holdout exposed an overly strict late-clear check.
+
+The final score requires the repeated unpadded witness,
+clear subsequent reads and clear idle, register and
+read controls. Delayed first reads after IMEM writes
+remain observational. The final scoring rule replays as
+a match in all eight earlier reports.
+
+Final ROM SHA-256
+`c40923c276bde1215fc85480b224edf953596550b080ea2f3730283ddf1d15e1`,
+source `42540a9`. The final cold boot and targeted #1034
+rerun both matched with 161 first-read highs in 780 trials.
+The 698-row batches had only the known X7 #139 difference.
+The linked access and sampling instruction words were
+identical across all three capture ROMs.
+Qualification used raw USB because OBS was unavailable.
+Calibration boot C observed the previously seen port-2
+SI response difference in #536, bitmap `0x02`. The next
+two cold boots passed #536, and the late-window holdout's
+targeted #536 rerun was in range at 42,843 Count.
+
+Selected ares v20 and Mupen64Plus v27 each read IO_FULL
+clear in all 780 final trials and scored `0x08`, the
+missing early assertion. Their HALT, DMA, payload and
+clear controls passed. The ares host export used the
+selected machine objects and an extended collection limit.
+
+| Capture | Raw SHA-256 |
+| --- | --- |
+| Calibration A USB | `4d7539648e7e023ddfd4768e5a3ae95281b6484f774e4b49f0fb68df7d50458a` |
+| Calibration B USB | `8c1fa419bb4a4814e11ff930c0eb1879aa9ca3fb009a58dc512711843478cb36` |
+| Calibration C USB | `1fb360ca0984ae2bd541138f9673f44bdaff53574867dc230aee4246f76c479b` |
+| Late-window holdout USB | `de2138507cd97c207bea48443e35c574dba9fbf675eab59d161b3c932716b3c6` |
+| Final scored USB | `cdea08e94d5abf222f4cc3edd14ddb52d920725cf9a0ac5430505e6052b43141` |
+| Pinned ares v20 scored trace | `f8a28eba5eff42ea045b4638cbd98907ed75ab54803289bae44640f153044689` |
+| Pinned Mupen v27 scored trace | `443208a253b34ec9d6397f844cf159f362f2b3b9a5bcf85976af9333c8d9a8de` |
+
+The exact ROMs, raw packets and independent decoder are
+archived under the scored ROM SHA-256.
+
 ## VR4300 WatchLo exceptions and RSP bypass
 
 ROM SHA-256 `e3b45c684001fe7babfb650943843fd8fe8f67fdb1cc5609ac95c78f0f256031`,
