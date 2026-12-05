@@ -1,5 +1,67 @@
 # Console qualification
 
+## RSP-side 512-byte DMA visibility
+
+ID 1039 matched across 200 trials on two independent NTSC N64 cold
+boots and their USB reruns. The exact ROM SHA-256 is
+`9451553d9c6d5357b2144ce72153de5950cdef2ad89eef7425e090f72a71ff84`.
+The captures used libdragon `e356bf3f56f7`, Expansion Pak,
+EverDrive-64 X7 and four neutral controllers.
+The #1038 controls also matched.
+[Fixture](rsp.md#rsp-side-512-byte-dma-visibility)
+
+| Arm | Asserted waits, delay 1 | Release to IP2, delay 1, Count | Fixed BUSY pair, delay 21 | Asserted waits, delay 21 |
+| --- | ---: | ---: | --- | ---: |
+| NOP | 0 | +29 to +38 | `00` | 0 |
+| In-page read | 13 | +93 to +102 | `10` | 0 |
+| In-page write | 12 | +85 to +94 | `00` | 0 |
+| Seam read | 15 | +101 to +110 | `11` | 2 |
+| Seam write | 13 | +89 to +98 | `10` | 0 |
+
+The fixed BUSY pair is `11` at delay 1 for every DMA arm. At
+delay 47 every arm reads `00` and has zero asserted waits.
+At delay 24, the seam read observed `10` or `11` and zero
+to two additional asserted waits.
+The signed seam-minus-in-page contrast at delay 1 is
++2 asserted reads for incoming DMA and
++1 for outgoing. The corresponding CPU brackets are
+−1 to +17 and
+−5 to +13 Count. These include the CPU polling aperture.
+
+CPU timing and RSP BUSY behavior have separate score bits.
+Calibration saw late in-page writes at +125 to +134 Count
+with seven asserted waits at delay 21 and +126 to +134
+with ten asserted waits at delay 17. The active timing band
+allows up to +152 Count before the final delay. The score
+checks early asserted wait counts, one-way BUSY progression,
+and the late clear anchor. The middle offsets retain exact
+pairs and asserted waits in the trace. All scored payload
+words, guards, active terminal cursors, LEN aliases and
+raw MI.SP/ACK checks passed.
+
+An additional exact-ROM cold boot and the targeted #1020
+rerun both matched. Boot B's initial #1020 probe detected
+mask `0xD` and flagged the P2 reply on all six subsequent
+reads. The independent cold boot and #1020 USB rerun each
+detected `0xF` and passed all reads. All other prior result
+rows reproduced their established outcomes, including the
+known X7 #139 difference.
+All eight diagnostic build combinations compiled. The host suite ran
+75 tests with three skips and no failures. Qualification used raw USB.
+
+| Evidence | SHA-256 |
+| --- | --- |
+| Cold boot A and USB selections | `a61ad449e07123fd756cfa7e1fff2d5e6eab6aa67efe1f580486ce323506b482` |
+| Cold boot B and USB selections | `a95997342c0bf7adf1e6f9ded658857920636e7f1bdc9416f151e6174cee328c` |
+| #1020 control boot and USB selection | `9dbcae5fba06bc1b5174cc98e78e8cc6c53b4e2ebd89ebacea3ba763614aed1d` |
+| Calibration cold boot B and USB selections | `d1628baa713e35f0f046fb86b413de398ad7011a97442cbcf3bc50df53e44571` |
+| Second calibration cold boot B and USB selections | `cb699329d5b53c6e5b4183460194b6703d564847807f094f6663789984aec895` |
+| Offline #1038 ares comparison | `357a827f29ab87c0a4683e26efbdd923f46c82ebb206fe7b1fb894d9732cc8cc` |
+| Offline #1038 quiet DMA trial | `d58cea18e5596876e366198907414a332716b109c657e7b8553555c715e95bff` |
+
+The raw captures, ROM and timing verifier are archived by ROM SHA-256
+under `Accu64Validation/runs`.
+
 ## Raw DP timing after a drained ring restart
 
 The #1155 extension matched on two independent NTSC N64
