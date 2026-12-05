@@ -445,6 +445,32 @@ rendered color, depth and untouched guards. The three paired
 repetitions alternate which arm runs first.
 [Console qualification](qualification.md#leading-pipesync-and-the-first-end-extension)
 
+### Frozen END-only extension after CURRENT reaches END
+
+ID 1144 uses the same command addresses, five-qword prologue
+and first work group as #1137. It crosses an empty VI field
+before stopping scanout. A single START opens the prologue.
+The next END offers the work group through `270310` at the
+same +8,192 Count target as #1137.
+
+The guest polls CURRENT, then proves that CURRENT and accepted
+END both equal `270310`, with DMA and the address latches idle.
+One arm asserts FREEZE after the first proof and a depth read.
+The other waits another 16,384 Count after the proof. Both then
+extend END alone through one FullSync qword at `270318`. The
+snapshots read END, CURRENT, STATUS and raw MI in the same
+order as #1137. The guest requires both cursors to reach the
+new END while held, with MI.DP clear, then a FullSync interrupt
+after thaw and a clear MI.DP after ACK.
+
+The two waits retain different held READY states. A late
+depth word is sampled before FREEZE and during the hold. It
+distinguishes partial and final writes at that pixel. Final
+surface hashes, the untouched footprint and guards match
+the #1137 workload. The companion keeps the backlogged
+control available under #1137.
+[Console qualification](qualification.md#frozen-end-only-extension-after-current-reaches-end)
+
 ## Triangle color visibility before FullSync
 
 ID 1138 primes a private RGBA16 surface and offers ten NOPs, an
