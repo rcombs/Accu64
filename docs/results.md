@@ -446,6 +446,23 @@ FullSync offer and phase 2 follows the raw DP observation.
 Bits 7 and 8 of the failure bitmap distinguish early and late
 color publication.
 
+ID 1139 emits `RDPSPLIT` with decimal ID, trial and arm, then
+hexadecimal check failures, snapshot mask, first END, successor
+START and final END. Arms 0–4 select lower START, upper START,
+contiguous END-only, bulk draw and empty range. Failure bits
+0–6 cover setup, partial-range drain, successor START, final
+cursor or IRQ/ACK, final color, guard and the empty range.
+
+`RDPSPLITTIME` gives decimal trial and six Count brackets for
+first END write, first CURRENT reaching END, successor START
+write, final END write, final CURRENT reaching END, and first
+raw MI.DP. Absent brackets are zero. `RDPSPLITSTATE` gives
+decimal trial, phase and Count bounds, then hexadecimal START,
+END, CURRENT, STATUS, raw MI, first and last covered pixels, and
+guard. Phases 0–5 denote before the first offer, first range
+drained, after the disjoint START alone, after final END, first
+terminal sample, and after ACK.
+
 IDs 378–379 emit `RDPVI` with decimal ID and launch halfline,
 then hexadecimal list start and terminal address. `RDPVIROW` gives
 decimal ID, repetition, arm (0 blank or 1 visible), and MI.DP

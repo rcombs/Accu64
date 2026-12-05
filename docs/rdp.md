@@ -402,6 +402,31 @@ untouched guard on the same framebuffer page. The raw record
 keeps publication and command/IRQ state separate.
 [Console qualification](qualification.md#triangle-color-visibility-before-fullsync)
 
+## Partial triangle across disjoint RDP ranges
+
+ID 1139 offers a list containing PipeSync, nine NOPs and the
+four edge qwords of an authored shaded 0D triangle. The guest
+waits for CURRENT to reach the old END and reads raw MI.DP and
+the untouched target before offering the rest of the triangle.
+
+The lower and upper START arms supply identical shade and Z
+coefficients and a terminal FullSync from disjoint, equally
+aligned RDRAM addresses. A contiguous END-only extension and a
+bulk draw use the same command bytes. A separate equal START/END
+arm holds for at least 1,024 Count with no bytes available, then
+extends END by one qword to expose a control FullSync. All five
+arms run in forward and reverse order with private RGBA16 color,
+SP halted, VI scanout off and AI idle.
+
+The score checks that START_VALID can latch while END and
+CURRENT still belong to the drained prefix, that the final
+CURRENT reaches the accepted END, and that the sole FullSync
+asserts raw MI.DP and acknowledges cleanly. It checks both
+covered rows and the untouched guard. The Count brackets and
+transient STATUS are recorded for comparison.
+
+[Console qualification](qualification.md#partial-triangle-across-disjoint-rdp-ranges)
+
 ## VI scanout and paced FullSync
 
 IDs 378 and 379 compare the latency from the final CPU write to
