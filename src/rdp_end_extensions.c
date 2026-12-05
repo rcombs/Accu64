@@ -57,7 +57,7 @@ struct status_write {
 struct first_trial {
     struct trial stream;
     struct status_write hold, thaw;
-    struct sample held;
+    struct sample held, first_retry;
     uint32_t frozen;
 };
 static struct trial *trials;
@@ -509,7 +509,12 @@ static bool measure_first(struct first_trial *t, bool freeze)
     inflight = true;
     const uint32_t start = TICKS_READ();
     offer_end(&r->offers[0], start);
-    offer_end(&r->offers[1], start);
+    struct offer *first = &r->offers[1];
+    offer_end(first, start);
+    /* An early read can still see the prologue cursor and DMA busy.
+     * Retain it and take one more sample before the status write. */
+    if (first->after.current == ends[0] && first->after.status == 0x1a8)
+        t->first_retry = observe(start);
     write_status(&t->hold, start, HOLD_AT, freeze ? SET_FREEZE : 0);
     offer_end(&r->offers[2], start);
     wait_until(start, HELD_AT);
@@ -537,13 +542,16 @@ static bool measure_first(struct first_trial *t, bool freeze)
         t->held.end != r->end || t->thaw.after.end != r->end ||
         (freeze && ((r->offers[2].after.mi | t->held.mi | t->thaw.before.mi) & MI_DP)))
         r->failed |= REGISTER_STATE;
-    const struct offer *first = &r->offers[1], *successor = &r->offers[2];
+    const struct offer *successor = &r->offers[2];
     if (t->hold.ticks.lo < HOLD_AT || t->hold.ticks.hi > HOLD_AT + 128 ||
         t->thaw.ticks.lo < THAW_AT || t->thaw.ticks.hi > THAW_AT + 128 ||
         first->after.ticks.lo < first->write.hi || first->after.ticks.hi - first->write.lo > 96)
         r->failed |= SCHEDULE;
-    /* The calibration ROM observed this pair in both arms before the status writes. */
-    if (first->after.current != r->from + 0x78 || first->after.status != 0x1e8)
+    /* The first extension must expose the calibrated pair before the status write. */
+    const struct sample *pair = t->first_retry.ticks.hi ? &t->first_retry : &first->after;
+    if (pair->current != r->from + 0x78 || pair->status != 0x1e8 ||
+        pair->end != first->end || (pair->mi & MI_DP) ||
+        pair->ticks.hi - first->write.lo > 128)
         r->failed |= FIRST_PAIR;
     if (!(successor->after.status & COMMAND_BUSY) ||
         (freeze ? (t->held.current != successor->after.current || !(t->held.status & COMMAND_BUSY)) :
@@ -636,6 +644,8 @@ __attribute__((cold)) static void emit_first(unsigned i, const struct first_tria
     }
     if (t->held.ticks.hi)
         emit_sample(chunk, emit, "RDPFIRST", i, 0, 5, &t->held);
+    if (t->first_retry.ticks.hi)
+        emit_sample(chunk, emit, "RDPFIRST", i, 1, 6, &t->first_retry);
 }
 
 __attribute__((cold)) void accu_rdp_end_extensions_emit(unsigned id, struct text_chunk *chunk, rdp_text_line emit)
