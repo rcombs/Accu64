@@ -319,6 +319,27 @@ bit 7 marks a missing in-flight cursor step across the repeats.
 `SIBURSTIRQDATA` gives ID, repeat, signed Count bracket and both
 hexadecimal endpoint reads sampled after first observing MI.SI.
 
+ID 559 emits `SIOWNER` with decimal trial and arm, hexadecimal
+failure mask, immediate status, first returned word, status
+after the direct sequence and both PIF words. Decimal late-IRQ
+and wrong-restored-word counts follow. Arms 0–2 select one
+store, the adjacent pair and the idle-and-ACK pair.
+
+`SIOWNERISSUE` has decimal trial, operation and Count bracket.
+Operations 0–2 give the initial sequence, the separately
+issued second store and WR64B. `SIOWNEREDGE` has decimal trial,
+operation, edge and Count bounds, then hexadecimal SI_STATUS
+and raw MI. Edges 0–5 give the first sample, first IO_BUSY,
+first DMA_BUSY, first idle, first raw MI.SI and post-ACK.
+An upper bound of zero marks an edge that was unobserved.
+`SIOWNERTAIL` records the first duplicate and the final sample
+with Count bounds, SI_STATUS and raw MI in that order.
+`SIOWNERDELTA` gives reciprocal pass, arm and edge followed
+by the signed WR64B interval difference from the single arm.
+Each arm uses one result byte. Bits 0–5 identify setup, words,
+direct completion, WR64B state or data, late completion and
+WR64B timing.
+
 IDs 298–299 emit `CPUSP` with the decimal test ID, arm and signed
 twice-median Count difference from the paired idle run. Arms 0–3 are
 idle, resident RSP, RDRAM-to-DMEM and DMEM-to-RDRAM DMA. The
@@ -538,7 +559,11 @@ arm, signed terminal CURRENT and raw DP brackets, then signed
 differences of the lookup and issue sums.
 
 ID 1141 uses `RDPOP`, `RDPOPTIME`, `RDPOPPIXELS` and
-`RDPOPSAMPLE` with the bulk fields used by #1140. Arms 0–2 use
+`RDPOPSAMPLE` with the bulk fields used by #1140. Result bits
+15–17 score the signed reject-minus-pass CURRENT intervals and
+bits 18–20 score the signed raw DP intervals, in the three
+draw mode orders. Bits 21–27 score absolute END-to-DP timing
+per arm. The existing functional result bits remain separate. Arms 0–2 use
 0F SHADE, padded 0D SHADE and 0F TEXEL0 × SHADE with passing Z.
 Arms 3–5 repeat those commands with rejecting Z. Arm 6 uses
 padded NOPs. The aggregate uses the same low failure bits for

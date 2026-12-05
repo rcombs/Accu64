@@ -430,8 +430,13 @@ The guest checks both covered pixels, full color and depth
 hashes, untouched guards, terminal CURRENT and DP ACK. Ten
 fixed Count snapshots retain fetch progress, status and raw MI.
 Terminal CURRENT and the first raw MI.DP have independent Count
-brackets. Signed opcode and rejection contrasts are timing
-observations for this geometry and command layout.
+brackets. Each reciprocal reject-minus-pass pair scores
+terminal CURRENT against −111,000 to −102,000 Count and raw DP
+against −113,000 to −105,000 Count. Absolute END-to-DP timing
+has separate gates of 240,000 to 249,000 Count for passing
+draws, 130,000 to 139,000 for rejected draws, and 2,400 to 3,700
+for padded NOPs. The signed contrast bounds include both Count
+brackets and apply to this geometry and command layout.
 [Console qualification](qualification.md#opaque-triangle-opcodes-and-foreground-z)
 
 ### FullSync interrupt publication to CPU Cause

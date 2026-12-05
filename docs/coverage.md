@@ -65,6 +65,7 @@ until it has been run under those conditions.
 | 400–411 | `ai-final-beat-physical-01` | Twelve descriptor controls at two rates, BUSY vs LEN, first and queued IRQs, drain |
 | 412–417 | `ai-dac-clock-physical-01` | Five silent absolute-period observations and the even/odd divider relationship, with sustained and replenished buffers |
 | 500–507 | SI busy read and input-independent overlap | Eight empty-command reads, busy register rejection, interrupt count, sticky error and eight-byte overlap |
+| 559 | [Direct PIF write completion ownership](si.md#direct-pif-write-completion-ownership) | Single, adjacent and idle-and-ACK stores, WR64B drain and raw IRQ, bounded late-IRQ check |
 | 510–544 | Live PIF and controller detection | Individual and batched INFO, neutral READ, and reset/identify. Check absent response flags and retained bytes. Compare NTSC completion brackets for each command and controller count |
 | 545–546 | [SI read destination visibility](si.md#si-read-destination-visibility) | Known physical sentinel, cached command alias, BUSY and MI.SI brackets, both DMA directions, and detected controller presence |
 | 600 | IPL3 compressed-loading prerequisite | PI RDRAM address readback during a cartridge DMA launched with a KSEG0 destination |

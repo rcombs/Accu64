@@ -33,7 +33,7 @@ RDRAM, or the cartridge.
 | 1263 | Read register mirrors in the SP, DPC, MI, VI, AI, PI, RI and SI blocks | Compare canonical and alias values. For AI status the score uses the documented DMA flags. With scanout parked, write a VI origin alias, check canonical readback and restore the origin. |
 | 1264 | Read cartridge ROM at halfword offsets 0 and 2 | Check each against two word controls. The offset-2 read must yield the high half of the following word. |
 | 1265 | Access PIF RAM with byte, halfword and doubleword stores | Seed and drain each word write before each arm. Check offset-2 reads against the low part of the addressed word. Check the first word after each store and preservation of the adjacent word. |
-| 1266 | Issue back-to-back posted SI writes | Witness SI I/O busy, read back the first write, and verify that the second PIF word was preserved. |
+| 1266 | Issue back-to-back posted SI writes | Witness SI I/O busy, read back the first write, and verify that the second PIF word was preserved. [ID 559](si.md#direct-pif-write-completion-ownership) follows the pair through WR64B and checks for a late duplicate IRQ. |
 | 1267 | Issue back-to-back posted PI writes in the unused high PI range | Stretch Domain 1 timings. Check which store's latch a busy ROM read exposes, witness the error from the second store, and check recovery and ROM readback after drain. |
 | 1268 | Load a word from the unused SP aperture at `0xA40C0020` | A returning load is a difference. |
 | 1269–1271 | Uncached doubleword read of MI, PIF RAM, or cartridge ROM | The RCP does not supply the second word. A returning load is a difference. |

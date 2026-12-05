@@ -736,3 +736,26 @@ three sequential MMIO reads. [Raw report format](results.md#text)
 The score requires an ordered split and an intermediate eight-byte
 cursor step sampled with DMA_BUSY set and MI.SI clear, each at least
 once across the repeats. Absolute Count values remain observations.
+
+
+## Direct PIF write completion ownership
+
+ID 559 is an on-demand companion to memory-map IDs 1265 and
+1266. The CPU writes two synthetic words in PIF RAM in three
+reciprocal arms. The first arm writes only word zero. The
+second uses #1266's adjacent store sequence across an IO_BUSY
+status read. The third waits for the first write to complete,
+acknowledges it and issues the second write from idle. The
+second word must remain at its original value in the adjacent
+arm and update in the spaced arm.
+
+All arms issue WR64B to restore the saved command-free packet.
+Count samples retain SI_STATUS, including IO_BUSY and DMA_BUSY,
+and raw MI.SI. The direct-store sequence bracket includes PIF
+readback, which can stall during the write. DMA idle and the
+first raw IRQ have independent brackets. The test checks the
+complete restored packet and requires the WR64B drain and IRQ
+brackets to fall within 2,300 to 3,350 Count from its own offer.
+SI stays masked through the final ACK and a 131,072-Count
+window that checks and acknowledges any duplicate completion.
+[Console qualification](qualification.md#si-completion-ownership)
