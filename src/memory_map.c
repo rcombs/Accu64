@@ -26,10 +26,11 @@ enum {
 };
 struct map_sample { uint32_t address, before, operand, after; };
 enum {
-    TRACE_MAX = 32, DEFERRED_TRACES = 38,
-    /* Leave room for diagnostic exports by moving some map traces early. */
-    LATE_MAP_TRACE = MAP_END - ((ACCU64_AI_SETUP_DIAGNOSTIC || ACCU64_CPU_TRAVERSAL ||
-                                 ACCU64_RDP_FROZEN_QUEUE) ? 8 : 20),
+    TRACE_MAX = 32,
+    DIAGNOSTIC_EXPORT = ACCU64_AI_SETUP_DIAGNOSTIC || ACCU64_CPU_TRAVERSAL || ACCU64_RDP_FROZEN_QUEUE,
+    LATE_MAP_TRACE = MAP_END - (DIAGNOSTIC_EXPORT ? 8 : 20),
+    /* Allocate CPU-only snapshots on demand to fit diagnostic exports. */
+    DEFERRED_TRACES = DIAGNOSTIC_EXPORT ? LATE_MAP_TRACE - MAP_FIRST - 1 : 38,
 };
 struct map_trace { unsigned count; struct map_sample sample[TRACE_MAX]; };
 /* Allocate these snapshots when the late-running map family is reached. */
