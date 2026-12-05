@@ -1275,9 +1275,9 @@ const struct accu_test accu_si_tests[] = {
 #define PORT_INFO(port, label) ACCU_OBSERVATION(510 + port, "si.pif.info." #label, info_##label),
     PER_PORT(PORT_INFO)
     /* Verify neutral bytes for standard pads and unchanged bytes for absent ports. */
-#define PORT_BUTTONS(port, label) {514 + port, "si.pif.neutral-read." #label, buttons_##label},
+#define PORT_BUTTONS(port, label) ACCU_ON_DEMAND(514 + port, "si.pif.neutral-read." #label, buttons_##label),
     PER_PORT(PORT_BUTTONS)
-    {518, "si.pif.neutral-read.batch", buttons_batch},
+    ACCU_ON_DEMAND(518, "si.pif.neutral-read.batch", buttons_batch),
     ACCU_OBSERVATION(519, "si.pif.info.batch-masks", presence_batch),
     /* Report Count windows without imposing an unmeasured hardware timing band. */
 #define PORT_MIN(port, label) ACCU_OBSERVATION(POLL_MIN_ID + port, "si.pif.read-window-min." #label, min_##label),
