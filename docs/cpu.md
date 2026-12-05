@@ -257,6 +257,26 @@ scoring bands check cadence continuity over a narrow fraction
 of one Count lap.
 [Qualification](qualification.md#vi-cadence-across-natural-count-rollover)
 
+### AI promotion and the first CPU interrupt
+
+After the cadence workload drains, ID 1235 runs a reciprocal
+promotion comparison with the RSP active in every trial. It
+starts both 4,096-byte descriptors on an even field and programs
+VI_INTR to 482. The fixture acknowledges the initial AI admission
+and the preceding VI line before the measurement window. Only AI
+is enabled in the MI mask. At +1,490,000 Count, one arm keeps CPU
+Status.IE clear and the other enables it through promotion.
+
+The enabled arm's first handler samples Count, Cause, EPC,
+CURRENT and raw MI. It clears CPU Status.IE before returning
+and preserves the MI mask. The foreground brackets both raw
+edges, reads FIFO promotion and RSP progress, and acknowledges
+AI and VI separately. It observes the next VI line and checks
+the restored vector word. Signed offsets retain the timing of
+both device assertions and the first CPU handler.
+
+[Qualification](qualification.md#ai-promotion-and-vi-with-cpu-delivery-enabled)
+
 ## Refresh-free memory baselines
 
 IDs 32–35, 700–763, 781–795 and 900–947 suppress automatic RDRAM refresh
