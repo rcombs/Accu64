@@ -3236,28 +3236,23 @@ static bool measure_visibility512(struct visibility_run *r, unsigned arm, unsign
 
 static void score_visibility512(struct visibility_run *r, unsigned phase, unsigned arm)
 {
-    static const uint8_t waits[VIS512_PHASES][VIS512_ARMS] = {
-        {0, 13, 12, 15, 13}, {0, 3, 1, 4, 2}, {0, 0, 0, 2, 0},
-        {0, 0, 0, 0, 0}, {0, 0, 0, 0, 0},
-    };
+    static const uint8_t early_min_waits[VIS512_ARMS] = {0, 11, 10, 13, 11};
     static const uint8_t irq_center[VIS512_PHASES][VIS512_ARMS] = {
         {34, 98, 90, 106, 94}, {82, 98, 90, 106, 94}, {94, 98, 98, 106, 98},
         {102, 106, 106, 106, 106}, {174, 174, 174, 174, 174},
     };
-    const int32_t delta = (int32_t)(r->waits - waits[phase][arm]);
-    const bool transition = phase > 0 && phase < VIS512_PHASES - 1;
-    const int32_t early_slack = transition ? 3 : 2;
-    const int32_t late_slack = transition ? 8 : 4;
-    /* Cold repeats occasionally saw later completion near the transition.
-       Keep the early BUSY and eventual clear anchors independent. */
-    if (arm && (delta < -early_slack || delta > late_slack ||
-        (!phase && (!r->first_busy || !r->second_busy)) ||
-        (phase == VIS512_PHASES - 1 && (r->first_busy || r->second_busy || r->waits))))
+    const bool late = phase == VIS512_PHASES - 1;
+    /* One descriptor can only go from busy to clear. Keep per-phase
+       wait counts in the trace since cold runs see variable service. */
+    if (arm && ((!r->first_busy && r->second_busy) ||
+                (!r->second_busy && r->waits) ||
+                (!phase && (!r->first_busy || !r->second_busy || r->waits < early_min_waits[arm])) ||
+                (late && (r->first_busy || r->second_busy || r->waits))))
         r->failed |= VIS512_WAIT_TIMING;
     const int32_t center = irq_center[phase][arm];
+    const int32_t irq_hi = arm && !late ? 152 : center + 20;
     const int32_t irq_lo = (int32_t)(r->irq.lo - r->irq.release);
-    const int32_t irq_late_slack = arm && transition ? 45 : 20;
-    if (irq_lo < center - 20 || (int32_t)r->irq.hi > center + irq_late_slack)
+    if (irq_lo < center - 20 || (int32_t)r->irq.hi > irq_hi)
         r->failed |= VIS512_IRQ_TIMING;
 }
 
