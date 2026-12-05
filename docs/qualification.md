@@ -1,5 +1,65 @@
 # Console qualification
 
+## FullSync interrupt publication to CPU Cause
+
+ID 1142 passed all 32 trials across two independent cold N64 boots
+and their targeted reruns. Both boots used the NTSC console,
+Expansion Pak, EverDrive-64 X7 and four neutral controllers.
+Both 714-row cold batches matched all 713 earlier outcomes.
+The batches had 279 exact matches, 265 observations, 145 timings
+in range, one expected BREAK, the known X7 #139 difference and
+23 planned skips. USB reports and wire captures were retained.
+OBS was unavailable.
+[Fixture and controls](rdp.md#fullsync-interrupt-publication-to-cpu-cause)
+
+The ROM SHA-256 is
+`32123168487d6d9251bba8a0c4b050156d29234fd959ac3522285a6f39382fa0`,
+built from `210ae11` with libdragon `e356bf3f56f7`.
+
+CPU Status.IE stayed clear. The only enabled MI source was DP.
+Each draw and no-draw list ran with DP already enabled and with
+DP initially masked. The first bracket with raw DP high on both
+sides of Cause always found IP2 high when DP was enabled. The
+masked trials held raw DP pending and IP2 clear before the
+mask write. Both bits cleared on ACK. All trials matched terminal
+CURRENT, full color and depth hashes and the two guards.
+
+The raw DP sampling aperture was 14–15 Count. The interval
+bounds include the time between polls and the surrounding MMIO
+writes. Each signed publication interval is relative to raw DP
+if already enabled, or relative to the mask write otherwise.
+
+| List and MI policy | END to raw DP (Count) | Terminal CURRENT to raw DP (Count) | Signed IP2 publication (Count) |
+| --- | ---: | ---: | ---: |
+| FullSync only, enabled | −302 to +108 | −342 to +433 | −355 to +376 |
+| FullSync only, masked | +23 to +130 | −70 to +121 | −164 to +18 |
+| Opaque draw, enabled | +242,256 to +242,505 | +7,400 to +7,621 | −51 to +161 |
+| Opaque draw, masked | +242,618 to +242,775 | +7,428 to +7,582 | −144 to +37 |
+
+The wider first no-draw interval in each run begins at the
+pre-submission clear sample. In the enabled draw, the first
+IP2 bracket ended within 118 Count of the opening timestamp
+of the first raw DP sample. These measurements do not resolve
+the edge order within an overlapping bracket.
+
+Selected ares v20 matched all eight trials on the identical ROM.
+Selected Mupen v27 reported `0x4080` in #1142. DP asserted in
+both initially enabled draw trials and Cause.IP2 stayed clear
+through the settled sample. The one-command FullSync and
+mask-enable controls passed. The selected emulator's renderer
+hashes and ACK controls also passed. A separate Mupen build
+with the deferred-renderer trial enabled matched with IRQ
+publication enabled and reproduced `0x4080` with publication
+disabled. Both settings gave the same raw DP brackets on the
+initially enabled draw. Absolute RDP service time remains an
+independent measurement.
+
+Exact ROM, wire reports, native component receipts and signed
+brackets are indexed under
+`Accu64Validation/runs/32123168487d6d9251bba8a0c4b050156d29234fd959ac3522285a6f39382fa0/`.
+The earlier-outcome comparison uses
+`Accu64Validation/runs/91d513addbc3e418948972ce061188d137bfbdcd83be0115d352f301d04c4f3f/boot-a/console.txt`.
+
 ## Opaque triangle opcodes and foreground Z
 
 ID 1141 passed all 112 trials across four cold NTSC N64
