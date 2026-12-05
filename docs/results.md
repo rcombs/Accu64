@@ -558,6 +558,28 @@ lateness, END write count and inter-landmark raw MI poll count.
 arm, signed terminal CURRENT and raw DP brackets, then signed
 differences of the lookup and issue sums.
 
+ID 1154 uses the paced END fields with prefix `RDPSHORT`.
+Trials 0–7 alternate active SP and its idle replay. Pairs 0–3
+are read-only, read/write, reverse-order read/write and
+reverse-order read-only. `RDPSHORTWRITE` gives decimal trial
+and slot, target Count, write bracket and signed pre-write
+lateness for every slot. The idle target comes from the
+active arm's write bracket lower bound. `RDPSHORTSP` gives
+trial and three remaining-round samples, followed by the
+three SP_STATUS samples, final SP_PC, raw MI, SP_MEM_ADDR and
+SP_DRAM_ADDR in hex. Samples are after the first and last END
+and once the SP and DP have both settled.
+
+`RDPSHORTDELTA` gives pair, edge and signed active-minus-idle
+Count bounds. `current` and `dp` use the pre-release origin.
+`end-current` and `end-dp` first subtract each arm's actual
+final write bracket. This removes final-offer skew while
+keeping each measurement aperture.
+The eight low result bits identify trial correctness and
+schedule failures. Bits 8–11 score the paired terminal CURRENT
+delays and bits 12–15 score paired raw DP delays. Both timing
+groups use the final-END-relative bounds.
+
 ID 1141 uses `RDPOP`, `RDPOPTIME`, `RDPOPPIXELS` and
 `RDPOPSAMPLE` with the bulk fields used by #1140. Result bits
 15–17 score the signed reject-minus-pass CURRENT intervals and

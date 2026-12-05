@@ -366,6 +366,36 @@ sampling on RDP work.
 [Raw report format](results.md#text) ·
 [Console qualification](qualification.md#cpu-work-at-paced-end-deadlines)
 
+### Short SP DMA at matched END deadlines
+
+ID 1154 submits 32 authored shaded, textured and Z-tested
+triangles, eight texture loads and a single FullSync, with
+VI blank and AI idle. The two orders exchange the two
+disjoint draw regions while preserving descending Z within
+each region. The SP repeatedly transfers aligned 512-byte
+single rows, either reading twice or reading then writing.
+It waits for each transfer to drain before starting the next.
+
+Each active run learns the actual pre-write Count for all 64
+ENDs. The paired run keeps SP halted and replays those times
+with the same commands and actual END writes. The test
+retains the before and after brackets for every write,
+and samples END, CURRENT, STATUS and raw MI at three
+landmarks. Terminal CURRENT and first raw MI.DP have separate
+brackets. Signed active-minus-idle intervals use both the
+pre-release clock and the final END write.
+
+The fixture checks SP progress throughout the offer schedule,
+BREAK and raw SP acknowledgement, end cursors, DMA payload and
+guards, and both complete renderer surface hashes. The
+read-only and read/write pairs repeat in opposite order with
+the draw regions reversed. Each replay's pre-write Count has
+a 128-Count lateness budget against its learned target. The
+signed CURRENT and DP ranges have independent timing checks.
+
+[Raw report format](results.md#text) ·
+[Console qualification](qualification.md#short-sp-dma-at-matched-end-deadlines)
+
 ### Draw-side texture use at fixed END offsets
 
 ID 1136 uses the same shaded, Z-enabled geometry, command region,
