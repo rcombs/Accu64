@@ -365,6 +365,7 @@ same Count target the sham has drained and asserted MI.DP.
 Both arms verify the final cursor, FullSync acknowledgement,
 rendered color, depth and untouched guards. The three paired
 repetitions alternate which arm runs first.
+[Console qualification](qualification.md#leading-pipesync-and-the-first-end-extension)
 
 ## VI scanout and paced FullSync
 

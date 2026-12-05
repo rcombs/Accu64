@@ -1,5 +1,81 @@
 # Console qualification
 
+## Leading PipeSync and the first END extension
+
+ID 1137 first ran as an unscored calibration on one cold NTSC N64
+boot and a targeted rerun. Both arms reproduced the first-extension
+pair in all 12 trials. The scored ROM then passed 24 trials on two
+independent cold boots and their targeted reruns. These runs used
+the EverDrive-64 X7, Expansion Pak and four neutral controllers.
+The 705-row batches recorded 270 exact matches, 265 observations,
+145 timings in range, one expected BREAK, the known X7 #139
+difference and 23 planned skips. All 704 earlier outcomes held,
+including #1135 and #1136.
+
+The tested scored ROM SHA-256 is
+`3f6f0b85269a5dabe75f89ef346213f4622390a8757d1232e3afa5e6cd1f30ce`.
+Its loadable segments match fixture revision `46fca97` and the
+landed build apart from the base build label `6620817`. Scored
+boot A supplied the refreshed summary, results and #24 detail
+images, with all three optical packets verified against USB.
+[Fixture](rdp.md#leading-pipesync-at-the-first-end-extension)
+
+All cases use #1135's five-qword prologue at `270000`, the
+first work group through `270310` and a single FullSync
+successor ending at `270318`. Both arms share the first two
+offers, before their sham or FREEZE status write. The brackets
+contain sequential END, CURRENT, STATUS and MI reads.
+
+| Observation | Scored N64 CURRENT / STATUS | Sealed ares v20 CURRENT / STATUS |
+| --- | --- | --- |
+| First prologue read | `270000/1A8` or `270028/0E8` | `270028/0A8` |
+| Before the first extension | `270028/0A8` | `270028/0A8` |
+| First extension to END `270310` | `270078/1E8` | `270118/168` |
+| After the sham successor offer | `270310/060`, `270310/068` or `270318/060` | `270310/1E8` |
+| After the frozen successor offer | `2702A8/162` | `270310/1EA` |
+| Held FREEZE sample | `2702A8/162` | `270310/1EA` |
+| First read after thaw | `2702A8/160` | `270310/1E8` |
+| Terminal | `270318/080` | `270318/080` |
+
+The first-extension END write fell within +8,195–8,201 Count
+from the post-START epoch on both. The following snapshot fell
+within +4 to +50 Count from the write on hardware and +4 to +52
+on ares. The physical pair
+advances ten qwords with READY set. Ares advances thirty with
+READY clear. The opening prologue is retained as an observation
+because the initial hardware cursor varies.
+
+The matched successors both report CMD_BUSY at their first
+post-offer reads, at +16,395–16,442 Count from the post-START
+epoch on hardware. At +24,581–24,624 Count, sham has drained
+and raw MI.DP is set. The frozen arm retains its successor
+cursor and raw MI.DP is clear. Thaw lets the frozen arm complete.
+The guest acknowledges FullSync in both arms. The upper color/depth words `07C107C1` and
+`1E801E80`, untouched lower footprint, surface hashes and both
+trailing guards agree across all calibration and scored trials.
+
+The same scored ROM on sealed ares v20 returned `00008080`.
+Only the first-extension gate failed in both arms. The
+successor state gate and render witnesses passed, and #1135
+and #1136 still matched. The host-only relink retains the
+sealed machine objects under reference lock
+`8a70385c82ce767efcf23fbbeb0c489ba28b6224e25add3dea47a4c47533b30d`.
+The motivating timed-PipeSync trial receipt SHA-256 is
+`c640e4a68b1ce0ba7e21b6d6dcade7fa757b04da5c869491e2b0305afde89d16`.
+
+| Capture | Raw SHA-256 |
+| --- | --- |
+| Calibration boot USB | `f029a26d202897f78c2d3bd13560e7608326429acbeae74f53a7a055b74d5149` |
+| Scored boot A USB | `2c9f1d24149203c3f6978c499729e78ff42d1c3350e509f50c79f2395a126546` |
+| Scored boot B USB | `129551176f2532b55d7db4f320e5f7e73bbbb28e974f7bc29ac98a6c7c179d3f` |
+| Selected ares scored trace | `61cf9c88bfa2b62b3438fc5f49d3d100b604be315d5f78299aa135c7bcd9c789` |
+
+The calibration ROM is
+`625921c2696d8db5e26c336685fc928ae08428b250ce0b254ee90f123746233d`.
+Both ROMs, the calibration source diff, all USB and optical data,
+the native captures and the joint-state verifier are archived
+under the scored ROM SHA-256.
+
 ## RDP draw-side texture use at fixed END offsets
 
 ID 1136 matched across two independent NTSC N64 cold boots and their
