@@ -92,6 +92,29 @@ Unimplemented Operation cause.
 [VR4300 conversion restrictions](https://n64dev.org/p/U10504EJ7V0UMJ1.pdf#page=244) ·
 [Raw result format](results.md#text)
 
+## Instruction-cache demand fetch
+
+ID 39 measures demand fetch after branching to each word of a single
+32-byte I-cache line. Select it explicitly with `RUN 39` or from the
+standard cartridge's results menu. The caller and both neighboring target lines are filled
+before each visit, including the next line that holds word seven's return
+delay slot. Only the demand line differs between the warm and cold arms.
+The Count reads and JALR are at fixed addresses, and the generated code
+returns a different signature for each word offset.
+
+The runner drains Joybus, parks scanout for a field, stops VI, and masks
+CPU interrupt delivery. Device snapshots check that SP is halted, DPC
+has no command or DMA work and stable cursors, AI has no data queued,
+and PI and SI are idle. Eight visits reverse the slot and arm orders on
+alternate passes. `IFETCHSTATE` records the target line, caller PC, and raw
+device state before and after. The idle check permits changes in the AI
+status bits outside BUSY, FULL and DMA enable. Each `IFETCH` record gives
+the visit, word index, entry address, warm begin/end and signature, cold
+begin/end and signature, and signed cold-minus-warm CP0 Count. Bits 0–7
+of the result flag pairs outside +21 to +23 Count by word. Bits 8–11
+flag the VI setup, device state, address layout, and sample integrity.
+[Console qualification](qualification.md#instruction-cache-branch-demand)
+
 ## Instruction cache after SP DMA
 
 Each arm writes a two-instruction function into a private aligned cache line, writes back the data cache, and calls the function through KSEG0 to warm the instruction cache. The function returns 42. An eight-byte SP-to-RDRAM DMA updates the return delay slot so the same function returns 43 when fetched from memory. The test verifies the new instruction through the uncached alias before executing one `CACHE` operation and calling the cached function again. [Fixture setup and controls](../src/cpu.c)
