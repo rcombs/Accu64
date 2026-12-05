@@ -1820,8 +1820,12 @@ reply bytes. Phase codes are initial status (0), single write
 for MMIO issue and raw MI.SI, SI_STATUS at ACK, raw MI at the
 edge and raw MI after ACK.
 
-`EEPSINGLE` gives the number of status and busy replies and
-the expected and actual 64-bit payloads. `EEPREADY` gives
+`EEPSINGLE` gives the trial, counts of status and busy replies,
+expected and actual 64-bit payloads, packet shape, and requested
+idle gap in Count from the observed WR64B IRQ. Shape 0 places
+`FE` after the reply. Shape 1 places `FE` in the initial reply
+byte and uses zero padding. Earlier transcripts end this line
+after the actual payload field. `EEPREADY` gives
 the busy-observed flag and signed bounds from the write IRQ
 to the EEPROM status transition observation. Lower bound zero
 with busy unobserved records the first-ready-only case.

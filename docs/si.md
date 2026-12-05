@@ -852,14 +852,26 @@ FAST. The hardware capture reads back the complete named save
 after reboot. The X7's timing is recorded as a distinct backend
 from a cartridge with a retail EEPROM device.
 
-Three single-block probes log the accepted EEPROM write reply and
-then send separate status commands as soon as the preceding SI
-read and ACK complete. The trace retains the first status, last
-busy status if observed, first ready status, and poll counts.
-The readiness bracket uses the intervals of those transactions.
-A ready reply on the very first poll gives an upper bound from
-write acknowledgement to that observation and leaves the earlier
-programming phase unresolved.
+The single-block matrix crosses three RD64B issue gaps with two
+command-5 packet shapes in forward and reverse order. The immediate
+arm issues RD64B as soon as the WR64B interrupt is acknowledged.
+The other arms wait in cached code until 8,192 or 49,152 Count
+after observing raw MI.SI for WR64B. The Count brackets retain
+the actual idle gap and each transfer's issue-to-IRQ time.
+
+One packet places `FE` after the reply byte. The padded packet
+places `FE` in the reply byte and sends zeros after it through
+byte 62. Channel, opcode, block, payload, and the execute byte
+match. Both packets use block `0x30` and the same replacement
+value. The guest restores and verifies that block between
+timed writes.
+
+Each write logs the accepted reply, then sends separate status
+commands after RD64B and ACK. The trace retains the first status,
+last busy status if observed, first ready status, and poll counts.
+A ready reply on the first poll gives an upper bound from the
+write RD64B interrupt and leaves the earlier programming phase
+unresolved.
 
 Eight paced writes send two copies of a synthetic four-block
 payload. They wait 12 ms in cached code after each write reply,
@@ -871,4 +883,4 @@ restoration, with timing spans retained for the identified
 backend.
 
 [Raw report format](results.md#text) ·
-[Console qualification](qualification.md#cartridge-eeprom-write-timing)
+[Console qualification](qualification.md#eeprom-reply-gap-and-packet-shape)
