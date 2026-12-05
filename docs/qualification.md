@@ -1,5 +1,58 @@
 # Console qualification
 
+## Graphics renderer tail timing
+
+ID 1151 matched all 24 trials across two independent cold NTSC N64
+boots and their targeted USB reruns, using ROM
+`bb4044c4f8f2e65446d6b735d1330c48c5113193ddfaf50487065e1032097642`.
+The console used the pinned libdragon SDK `e356bf3f56f7`, Expansion Pak,
+EverDrive-64 X7 and four neutral controllers. The original #1145
+ownership records passed on both boots and targeted reruns. USB
+verification also checked that running either ID retained the
+other ID's trace.
+[Fixture](rdp.md#signed-renderer-tail)
+
+The timing envelopes were calibrated from 36 already qualified #1145
+trials across three physical cold boots and their reruns. The first
+accepted successor sample was +75,104 to +75,971 Count after final
+raw MI.SP across both layouts. Terminal CURRENT to raw MI.DP was
++155,271 to +155,824. The standalone #1151 score uses +74,000 to
++77,500 and +154,000 to +157,500 respectively. DP after final SP
+is reported separately.
+
+The selected ares v20 replay and original N64 comparison use the
+exact #1145 ROM `f1dc295f27ca94425c6f74c44666a1425ee1b3d9fd80d3ea2076e876057af378`. Ares
+matched all six ownership, yield and surface trials. Applying the
+new timing bounds to those recorded samples flags all four timing
+bits (`0x000F0000`). The signed deviations compare ares
+with the original N64 samples from that same ROM. The first successor
+sample is the first matching joint cursor and state read aperture.
+
+| Arm | Count interval | New N64 #1151 | Exact original N64 #1145 | ares v20 #1145 | ares minus original N64 |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Linear | Final SP to successor sample | +75,294 to +75,965 | +75,142 to +75,837 | +94,797 to +95,029 | +18,960 to +19,887 |
+| Linear | Terminal CURRENT to raw DP | +155,308 to +155,737 | +155,283 to +155,775 | +185,981 to +186,340 | +30,206 to +31,057 |
+| Linear | Final SP to raw DP | +230,787 to +231,554 | +230,634 to +231,411 | +280,834 to +281,234 | +49,423 to +50,600 |
+| Wrapped | Final SP to successor sample | +75,432 to +75,712 | +75,353 to +75,933 | +94,818 to +95,011 | +18,885 to +19,658 |
+| Wrapped | Terminal CURRENT to raw DP | +155,333 to +155,774 | +155,328 to +155,822 | +185,980 to +186,310 | +30,158 to +30,982 |
+| Wrapped | Final SP to raw DP | +231,015 to +231,365 | +230,925 to +231,621 | +280,855 to +281,155 | +49,234 to +50,230 |
+
+The 804-row cold batches retained the known EverDrive #139 result.
+All 803 pre-existing row outcomes matched the preceding ROM.
+All eight diagnostic build combinations compiled. The host suite
+ran 75 tests with three skips and no failures. Console qualification
+used raw USB.
+
+| Capture | SHA-256 |
+| --- | --- |
+| New scored cold boot 1 and both USB reruns | `7019467b46a9762dc6519c0883a42ec00b9b9119a22ce8871156f97adc44a271` |
+| New scored cold boot 2 and both USB reruns | `44c5c3fd36430907e7bc6ea10c239cd823f2e10ce086fb7d7c697c4f46834991` |
+| Pinned ares v20 #1145 receipt | `24acf4349941aacfbc2631c785353ad7461095f325cf28f800873faa52b6fe56` |
+
+The exact ROM, ELF, source, USB traces, pinned replay receipt and
+verifier are archived under
+`Accu64Validation/runs/bb4044c4f8f2e65446d6b735d1330c48c5113193ddfaf50487065e1032097642/`.
+
 ## Matched wrapping DMEM rows and source
 
 ID 1037 matched on 2 independent cold NTSC N64 boots
