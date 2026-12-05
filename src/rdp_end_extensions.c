@@ -568,11 +568,18 @@ static bool measure_first(struct first_trial *t, bool freeze)
         t->thaw.ticks.lo < THAW_AT || t->thaw.ticks.hi > THAW_AT + 128 ||
         first->after.ticks.lo < first->write.hi || first->after.ticks.hi - first->write.lo > 96)
         r->failed |= SCHEDULE;
-    /* The first extension must expose the calibrated pair before the status write. */
+    /* The sequential observer can catch the prologue before the
+     * first fetch, then miss the 10-qword state before its retry.
+     * Qualify that pair separately from a fast first observation. */
     const struct sample *pair = t->first_retry.ticks.hi ? &t->first_retry : &first->after;
-    if (pair->current != r->from + 0x78 || pair->status != 0x1e8 ||
-        pair->end != first->end || (pair->mi & MI_DP) ||
-        pair->ticks.hi - first->write.lo > 128)
+    const bool first_pair = pair->current == r->from + 0x78 && pair->status == 0x1e8 &&
+                            pair->ticks.hi - first->write.lo <= 128;
+    const bool skipped_pair = t->first_retry.ticks.hi &&
+                              first->after.current == ends[0] &&
+                              (first->after.status & ~COMMAND_BUSY) == 0x1a8 &&
+                              pair->current == r->from + 0x118 && (pair->status & ~8u) == 0x160 &&
+                              pair->ticks.hi - first->write.lo <= 192;
+    if ((!first_pair && !skipped_pair) || pair->end != first->end || (pair->mi & MI_DP))
         r->failed |= FIRST_PAIR;
     if (!(successor->after.status & COMMAND_BUSY) ||
         (freeze ? (t->held.current != successor->after.current || !(t->held.status & COMMAND_BUSY)) :
