@@ -1,5 +1,6 @@
 #include "memory_map.h"
 #include "rdp_test.h"
+#include "mode_config.inc"
 
 #include <inttypes.h>
 #include <libdragon.h>
@@ -23,7 +24,12 @@ enum {
     RDRAM_WIDE_READ_RANGE, RDRAM_WIDE_WRITE_RANGE,
 };
 struct map_sample { uint32_t address, before, operand, after; };
-enum { TRACE_MAX = 32, LATE_MAP_TRACE = MAP_END - 12 };
+enum {
+    TRACE_MAX = 32,
+    /* Diagnostics reuse the early gap freed by their heap-backed SP I/O trace. */
+    LATE_MAP_TRACE = MAP_END - ((ACCU64_AI_SETUP_DIAGNOSTIC || ACCU64_CPU_TRAVERSAL ||
+                                 ACCU64_RDP_FROZEN_QUEUE) ? 12 : 20),
+};
 struct map_trace { unsigned count; struct map_sample sample[TRACE_MAX]; };
 /* Split the CPU-only snapshots across two gaps in the fixed layout. */
 static struct map_trace traces[LATE_MAP_TRACE - MAP_FIRST]

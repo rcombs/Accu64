@@ -99,8 +99,8 @@ build/cop1_pack_program.o build/cop1_edge_program.o: src/cop1_pack_words.inc
 build/main.o: build/batch_config.inc
 build/main.o: build/mode_config.inc
 build/main.o: build/build_id.inc
-build/ai.o build/ai_setup.o build/vr4300_reuse.o build/rdp.o build/rdp_copy_0d.o build/sp_io_full.o: build/mode_config.inc
-build/ai.o build/ai_setup.o build/vr4300_reuse.o build/rdp.o build/rdp_copy_0d.o build/sp_io_full.o: CFLAGS += -Ibuild
+build/ai.o build/ai_setup.o build/vr4300_reuse.o build/rdp.o build/rdp_copy_0d.o build/sp_io_full.o build/memory_map.o: build/mode_config.inc
+build/ai.o build/ai_setup.o build/vr4300_reuse.o build/rdp.o build/rdp_copy_0d.o build/sp_io_full.o build/memory_map.o: CFLAGS += -Ibuild
 # Rebuild the C objects when the shared compile flags change.
 $(c_objects): Makefile
 $(c_objects): CFLAGS += -Os
