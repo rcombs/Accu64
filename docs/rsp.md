@@ -653,6 +653,33 @@ and display allocations leave too little contiguous memory.
 [Raw report format](results.md#text) ·
 [Console qualification](qualification.md#eight-byte-dmem-write-behind-a-maximal-imem-read)
 
+### Wrapping IMEM DMA at paired refresh phases
+
+ID 1045 shares #1044's maximal read and post-offer replacement
+program, RDRAM arena, address geometry, and CPU polling body.
+The same eight-byte successor is queued in every visit. The
+case pairs two HALT release offsets, 256 and 1,536 Count after
+a sampled `RI_REFRESH.BANK` transition. It repeats each BANK
+polarity in both visit orders. VI stays stopped with its timing
+registers intact. Refresh stays enabled at the inherited interval.
+
+Both visits make the same last RI read before the cached
+settling wait and retain its Count bracket. The observer then
+samples the same row 4, 128, and 250 source/local cursor tuples
+with BUSY and FULL set, and still reads both uncached destination
+words at the same point in the polling loop. The primary and
+successor transfer, outgoing data and guards, and independent
+BREAK use the same checks as #1044.
+
+The row times bracket CPU samples inside each row. Count and
+byte intervals between the samples give bounds on segment
+throughput. The score checks the phase witness, VI state, DMA
+and event witnesses. Signed phase contrasts are diagnostic.
+#393 remains the separate queued 2 KiB IMEM-source write.
+
+[Raw report format](results.md#text) ·
+[Console qualification](qualification.md#wrapping-imem-dma-at-paired-refresh-phases)
+
 ### RSP cursor at the queued write offer
 
 ID 396 compares an equal-PC, NOP-padded RSP control with two cursor-sampling

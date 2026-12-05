@@ -1204,6 +1204,17 @@ BREAK, drain MI, BREAK STATUS and PC, raw MI.SP and post-ACK MI.
 `IMEMSWDELTA` retains signed first-change-minus-drain and
 raw-MI.SP-minus-drain intervals.
 
+ID 1045 uses the same transfer records with the `IMEMRF`
+prefix. The arm index selects the early or late release offset.
+`IMEMRFPHASE` gives pair, arm, target BANK bit, Count offset,
+initial RI word, RI word at the BANK edge, last prelaunch RI
+word, absolute Count brackets for the edge and last RI read,
+and the absolute origin for the relative transfer timestamps.
+`IMEMRFVI` gives register index and hexadecimal before/after
+values in CONTROL, H_TOTAL, LEAP, H_START, V_START order.
+Failure bit 6 in an arm reports an unavailable or inconsistent
+refresh witness. Result bit 16 reports unexpected VI state.
+
 ID 394 emits `IMEMOFFER` with decimal ID, repeat and arm (0 early
 slot, 1 late slot). The remaining fields are hexadecimal. They give
 the failed-check bitmap, incoming RDRAM base, IMEM slot PC, expected
