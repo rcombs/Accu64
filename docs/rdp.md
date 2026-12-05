@@ -288,6 +288,36 @@ pending SP interrupt. Cleanup restores the device masks and control
 flags and acknowledges test-owned interrupts. The command range tests
 leave the completed DPC cursor in place.
 
+## RDP fetch backlog across paced END extensions
+
+ID 1135 submits a clean-room RDRAM list with FREEZE clear, the SP
+halted, scanout disabled, and no AI transfer. An untimed fill
+initializes the color and depth surfaces and acknowledges its
+own FullSync. The timed list opens with PipeSync and contains
+64 shaded, textured, Z-enabled triangles and 16 texture uploads.
+Two disjoint footprints use different constant textures and
+descending depth. There is one timed FullSync after the last draw.
+
+The paced arm writes START once, offers the prologue, extends
+END every 8,192 Count for 16 groups of complete commands, then
+extends it once more to expose FullSync. The bulk arm submits
+the same bytes with a single END write. The paced NOP arm uses
+the same schedule with only PipeSync, 16 NOPs and FullSync.
+The six runs use forward and reverse arm order.
+
+The guest samples END, CURRENT, STATUS and raw MI before and
+after each offer. It also brackets terminal CURRENT and the
+first raw MI.DP independently. The paced triangle arm requires
+unread work at multiple intermediate offers and on both sides
+of the final END write, with raw MI.DP still clear. The NOP arm
+requires fetch to catch up before each extension. Every run
+checks terminal cursors, DP acknowledgement and framebuffer
+guards. The draw arms also check known interior color and depth
+values and compare full surface hashes between schedules.
+
+[Raw report format](results.md#text) ·
+[Console qualification](qualification.md#rdp-fetch-backlog-across-paced-end-extensions)
+
 ## VI scanout and paced FullSync
 
 IDs 378 and 379 compare the latency from the final CPU write to

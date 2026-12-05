@@ -394,6 +394,24 @@ Checkpoints are 0 prior DP, 1 prior ACK, 2 SP BREAK, 3 SP ACK,
 4 low range frozen, 5 high START, 6 high END, 7 release,
 8 low raw DP, 9 low DP ACK, 10 terminal, and 11 high cleanup.
 
+ID 1135 emits `RDPEXT` with decimal ID, trial, arm (0 paced
+triangles, 1 bulk triangles, 2 paced NOPs) and offer count.
+The next fields are hexadecimal failure bitmap, command base and
+terminal END, SP_STATUS and VI_CONTROL, decimal AI_LEN, hexadecimal
+AI_STATUS, decimal count of backlogged pre-offer readings, and
+hexadecimal post-ACK MI. The last four fields are decimal Count
+brackets for terminal CURRENT and first raw MI.DP. The bitmap byte
+for each arm uses bits 0–6 for setup, schedule, register state,
+fetch backlog, completion, draw and guards.
+
+`RDPEXTOFFER` gives decimal trial, offer index and Count target,
+hexadecimal offered END and decimal write bounds. `RDPEXTSAMPLE`
+gives decimal trial, offer index, phase (0 before, 1 after, 2 terminal),
+Count bounds and hexadecimal END, CURRENT, STATUS and raw MI.
+`RDPEXTPIXELS` gives decimal trial and eight hexadecimal words
+for the full color and depth hashes, two interior color words,
+two interior depth words and two trailing guards.
+
 IDs 378–379 emit `RDPVI` with decimal ID and launch halfline,
 then hexadecimal list start and terminal address. `RDPVIROW` gives
 decimal ID, repetition, arm (0 blank or 1 visible), and MI.DP
