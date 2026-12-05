@@ -55,6 +55,7 @@ SECTIONS {
         FIXTURE(contention_si,      0x800ad230, 0x40)
         FIXTURE(contention_pi,      0x800ad270, 0x8000)
         FIXTURE(contention_sp,      0x800b5270, 0x20000)
+        *(.gnu.linkonce.b.accu64_gfx_startup)
         FIXTURE(contention_audio,   0x800d6000, 0x400)
         FIXTURE(contention_commands, 0x800d6400, 0x48)
         FIXTURE(contention_pixels,  CONTENTION_PIXELS_ADDR, CONTENTION_PIXELS_BYTES)

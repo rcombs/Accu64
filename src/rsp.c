@@ -10,6 +10,7 @@
 #include "rsp_prefix.h"
 #include "rsp_progress.h"
 #include "rdp_test.h"
+#include "rdp_startup.h"
 #include "rdp_vi.h"
 #include "rdram_fixtures.h"
 
@@ -5688,4 +5689,22 @@ __attribute__((cold)) bool accu_rdp_partial_rsp_run(uint32_t start, uint32_t end
         }
     } while (TICKS_READ() - *launch < 8192);
     return false;
+}
+
+__attribute__((cold)) bool accu_rsp_startup_prepare(void)
+{
+    const unsigned words = accu_rsp_startup_end - accu_rsp_startup_code;
+    const unsigned regs[] = {1, 2, 3, 4, 5, 6, 7};
+    _Static_assert(RSP_STARTUP_IMEM == PROGRAM_OFFSET, "Startup program uses the saved IMEM slot");
+    save_dma_addresses();
+    for (unsigned i = 0; i < sizeof saved_dma_bank / sizeof *saved_dma_bank; ++i)
+        saved_dma_bank[i] = sp_dmem[i];
+    restore.dma_bank = sp_dmem;
+    if (words > PROGRAM_WORDS || !save_registers(regs, sizeof regs / sizeof *regs, words))
+        return false;
+    for (unsigned i = 0; i < sizeof regs / sizeof *regs; ++i)
+        restore.dma_register[i] = sp_dmem[SAVED_REGISTER_OFFSET / 4 + i];
+    write_program(accu_rsp_startup_code, words);
+    sync_access();
+    return true;
 }

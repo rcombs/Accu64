@@ -1,0 +1,23 @@
+#ifndef ACCU64_RDP_STARTUP_H
+#define ACCU64_RDP_STARTUP_H
+
+#define RSP_STARTUP_IMEM 0x520
+#define RSP_STARTUP_INPUT 0x300
+#define RSP_STARTUP_SUM 0x318
+#define RSP_STARTUP_DATA 0x400
+#define RSP_STARTUP_BYTES 512
+#define RSP_STARTUP_INIT 512
+#define RSP_STARTUP_WORK 224
+#define RSP_STARTUP_OFFERS 3
+
+#ifndef __ASSEMBLER__
+#include "rdp_test.h"
+
+enum { RDP_STARTUP_ID = 1146 };
+extern const uint32_t accu_rsp_startup_code[], accu_rsp_startup_dma[], accu_rsp_startup_end[];
+bool accu_rsp_startup_prepare(void);
+extern const struct accu_test accu_rdp_startup_tests[];
+void accu_rdp_startup_emit(unsigned id, struct text_chunk *, rdp_text_line);
+#endif
+
+#endif
