@@ -28,7 +28,7 @@ enum {
     TRACE_MAX = 32,
     /* Diagnostics reuse the early gap freed by their heap-backed SP I/O trace. */
     LATE_MAP_TRACE = MAP_END - ((ACCU64_AI_SETUP_DIAGNOSTIC || ACCU64_CPU_TRAVERSAL ||
-                                 ACCU64_RDP_FROZEN_QUEUE) ? 12 : 20),
+                                 ACCU64_RDP_FROZEN_QUEUE) ? 12 : 24),
 };
 struct map_trace { unsigned count; struct map_sample sample[TRACE_MAX]; };
 /* Split the CPU-only snapshots across two gaps in the fixed layout. */
