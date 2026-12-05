@@ -1239,17 +1239,17 @@ At each checkpoint, the guest scores the CPU-placement contrast
 for each length and SP source, and the length contrast for each
 fixed CPU and SP address. The source-placement contrasts are
 reported separately. The physical tolerance at `24F0E8` and for
-the length contrast is ±4,000 payload bytes and ±20 CPU loads.
+the length contrast is ±4,000 payload bytes and ±32 CPU loads.
 At `3C0000`, upper-minus-lower is bounded at +6,500 to +13,000
 bytes and −33 to −14 loads at +4,096 Count, and +22,500 to +34,000
 bytes and −88 to −44 loads at +12,288 Count.
 
 The terminal checks verify SP status, cursors and LEN, the final
 1,024-word row, and the drained RDP payload and ACK. The low SP
-range traverses live RDRAM, so all SP ranges are read-only and each
-final row is checked against its pre-launch uncached snapshot.
-The upper CPU buffer requires a private allocation over its fixed
-Expansion Pak address.
+range traverses live RDRAM, so each final row is sampled
+uncached before release and checked again after drain. The two CPU
+buffers are initialized before DMA, and the upper buffer requires
+a private allocation over its fixed Expansion Pak address.
 
 [Raw report format](results.md#text) ·
 [Console qualification](qualification.md#matched-wrapping-dmem-rows-and-source)

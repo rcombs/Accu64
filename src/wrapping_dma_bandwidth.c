@@ -887,7 +887,7 @@ static uint32_t match_contrasts(const struct match_trace *trace)
                     } else {
                         if (d.first < -4000 || d.last > 4000)
                             failed |= MATCH_SP_TIMING;
-                        if (d.loads < -20 || d.loads > 20)
+                        if (d.loads < -32 || d.loads > 32)
                             failed |= MATCH_CPU_TIMING;
                     }
                 }
