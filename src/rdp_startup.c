@@ -7,6 +7,7 @@ enum { BEFORE, FIRST, NEW_START, END_0, CURRENT_0, END_1, CURRENT_1, END_2, CURR
        RAW_SP, RAW_DP, EVENTS };
 enum { SETUP = 1, START_STATE = 2, END_STAGES = 4, FETCH_STAGES = 8, DRAIN = 16,
        PAYLOAD = 32, DMA_CURSOR = 64, PRODUCER_TIMING = 128 };
+enum { START_TIME_NO_DMA = 1u << 16, START_TIME_DMA = 1u << 17 };
 enum { MI_SP = 1, FREEZE = 2, DMA_WORDS = RSP_STARTUP_BYTES / 4, REPEATS = 3, ARMS = 2 };
 static const unsigned bytes[RSP_STARTUP_OFFERS] = {8, 48, 144};
 
@@ -270,6 +271,19 @@ static bool measure(struct startup_run *r, bool dma)
     return true;
 }
 
+static uint32_t check_start_time(const struct startup_run *r, bool dma, int32_t *lo, int32_t *hi)
+{
+    /* These are the unions of the START-only apertures across two cold
+     * boots and their targeted reruns. Keep the observed bracket intact. */
+    const int32_t band_lo = dma ? 1610 : 1536;
+    const int32_t band_hi = dma ? 1657 : 1632;
+    *lo = (int32_t)(r->event[NEW_START].previous - r->release_hi);
+    *hi = (int32_t)(r->start_read_hi - r->release_lo);
+    if (*hi < band_lo || *lo > band_hi)
+        return dma ? START_TIME_DMA : START_TIME_NO_DMA;
+    return 0;
+}
+
 static void startup_case(struct accu_result *result)
 {
     trial_count = 0;
@@ -314,6 +328,16 @@ static void startup_case(struct accu_result *result)
         if (!complete)
             break;
     }
+    /* Score the narrow START timing after the final trial. The observer
+     * and the producer trace use the same schedule in both arms. */
+    for (unsigned i = 0; i < trial_count; ++i) {
+        const bool dma = (i + i / ARMS) & 1;
+        const struct startup_run *const r = &gfx_startup.trial[i / ARMS][dma];
+        if (r->start_read_hi) {
+            int32_t lo, hi;
+            failed |= check_start_time(r, dma, &lo, &hi);
+        }
+    }
     data_cache_hit_writeback(gfx_startup.trial, sizeof gfx_startup.trial);
     accu_exact(result, failed, 0);
 }
@@ -334,6 +358,11 @@ void accu_rdp_startup_emit(unsigned id, struct text_chunk *chunk, rdp_text_line 
             if (s->hi)
                 emit(chunk, "ACCU64/1 GFXSTARTSTATE %u %u %u %u %u %06x %06x %06x %03x %02x\n",
                      i, j, e->previous, s->lo, s->hi, s->start, s->end, s->current, s->status, s->mi);
+        }
+        if (r->start_read_hi) {
+            int32_t lo, hi;
+            const uint32_t failed = check_start_time(r, dma, &lo, &hi);
+            emit(chunk, "ACCU64/1 GFXSTARTTIMING %u %d %d %x\n", i, lo, hi, failed);
         }
         if (i % ARMS == ARMS - 1) {
             const struct startup_run *const no_dma = &gfx_startup.trial[i / ARMS][0];
