@@ -1654,9 +1654,14 @@ __attribute__((cold)) static void emit_dma_serial(struct text_chunk *chunk, over
 }
 
 #include "si_sp_publication.inc"
+#include "si_sp_halted.inc"
 
 void accu_overlap_emit(unsigned id, struct text_chunk *chunk, overlap_text_line emit)
 {
+    if (id == SI_SP_HALTED_ID) {
+        emit_si_sp_halted(chunk, emit);
+        return;
+    }
     if (id == SI_SP_PUBLICATION_ID) {
         emit_si_sp_publication(chunk, emit);
         return;
@@ -1816,5 +1821,9 @@ const struct accu_test accu_overlap_tests[] = {
     {SP_IMEM_MIXED_ID, "rsp.imem-queued-incoming", accu_rsp_imem_mixed},
     {SP_IMEM_MIRROR_ID, "rsp.imem-queued-same-start", accu_rsp_imem_mirror},
     {SI_SP_PUBLICATION_ID, "si.sp-source-row-publication", si_sp_publication_case},
+    {0},
+};
+const struct accu_test accu_si_sp_halted_tests[] = {
+    {SI_SP_HALTED_ID, "si.sp-halted-source-publication", si_sp_halted_case},
     {0},
 };

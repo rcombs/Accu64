@@ -240,3 +240,29 @@ accu_si_sp_late:
     break   0
 accu_si_sp_code_end:
     .set pop
+
+/* The resident slot can BREAK immediately after RD_LEN. Every DMA row
+ * carries the same unpatched program for both launch modes. */
+    .set push
+    .set noreorder
+    .set noat
+    .balign 4
+    .globl accu_si_sp_drain_code
+    .globl accu_si_sp_drain_slot
+    .globl accu_si_sp_drain_end
+accu_si_sp_drain_code:
+    lw      $1,SI_SP_CONFIG($0)
+    lw      $3,SI_SP_CONFIG+4($0)
+    lw      $4,SI_SP_CONFIG+8($0)
+    lw      $6,SI_SP_CONFIG+12($0)
+    mtc0    $6,$0
+    mtc0    $1,$1
+    mtc0    $3,$2
+accu_si_sp_drain_slot:
+    nop
+1:  mfc0    $3,$6
+    bne     $3,$0,1b
+     nop
+    break   0
+accu_si_sp_drain_end:
+    .set pop

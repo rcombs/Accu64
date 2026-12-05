@@ -24,6 +24,7 @@
 #include <stdint.h>
 
 extern const uint32_t accu_si_sp_code[], accu_si_sp_early[], accu_si_sp_late[], accu_si_sp_code_end[];
+extern const uint32_t accu_si_sp_drain_code[], accu_si_sp_drain_slot[], accu_si_sp_drain_end[];
 uint32_t *accu_si_sp_prepare(bool imem);
 void accu_si_sp_stage(uint32_t source, uint32_t threshold, bool imem);
 bool accu_si_sp_stage_packet(unsigned mask);
