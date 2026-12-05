@@ -1299,6 +1299,34 @@ COP1 output or flags, and idle-state failures. Bits 8–12 score
 both hot gap contrasts in case order. Bits 13 and 14 score the
 hot multiplier and conversion operand contrasts.
 
+
+IDs 3–9 and 14 emit `WATCH` with decimal ID, hexadecimal
+requested WatchLo and programmed and recovered Lo/Hi pairs,
+decimal exception count, then hexadecimal raw Cause, EPC,
+expected EPC, BadVAddr and failure mask. BadVAddr is retained
+as a raw register. `WATCHACCESS` gives decimal progress
+phase, then hexadecimal initial word or SP_STATUS, final
+word or status, backing word, the preceding load result, and
+Cause, CPU Status and SP_STATUS sampled under EXL. Phase 1 is
+the pre-access or pre-release checkpoint. Phase 2 records
+completion of the immediate access, the protected store or
+RSP self-HALT, depending on the arm. Phase 3 means the
+instruction after clearing EXL executed. `WATCHSP` gives
+terminal SP_PC, SP_STATUS, DMEM marker and raw MI pending.
+
+| Watch result bit | Failed check |
+| --- | --- |
+| 0 | WatchLo or WatchHi readback |
+| 1 | Exception count |
+| 2 | Cause ExcCode, BD or bit 22 |
+| 3 | EPC |
+| 4 | Instruction or RSP progress checkpoint |
+| 5 | Earlier load with the write-only mask |
+| 6 | RDRAM data, guard, or SP store side effect |
+| 7 | EXL, protected Cause or protected SP_STATUS |
+| 8 | RSP halted state, program counter or marker |
+| 9 | Unexpected raw MI.SP |
+
 IDs 798 and 799 emit `REFILLPAGESETUP` with the ID, stage,
 timeout reason, completed sample count and two hexadecimal
 device busy masks. ID 798 leaves refresh enabled and ID 799

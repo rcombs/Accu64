@@ -1,12 +1,49 @@
 # CPU checks
 
-IDs 1–2 exercise exception recovery, 10–13 check instruction-cache visibility after SP DMA, and 20–31 measure a CP0 producer-to-consumer delay. IDs 700–780 check COP1 data-cache and arithmetic timing. IDs 781–795 check integer LW refill history and the adjacent load-use delay. IDs 796–797 time mixed COP1 matrix packing and its individual dependencies. IDs 798–799 measure clean refills across 2 KiB RDRAM pages. Use the stable IDs when comparing the screen, USB text, or binary report. [Result formats](results.md) · [CPU tests](../src/cpu.c)
+IDs 1–2 exercise exception recovery, 3–9 and 14 check WatchLo, and 10–13 check instruction-cache visibility after SP DMA, and 20–31 measure a CP0 producer-to-consumer delay. IDs 700–780 check COP1 data-cache and arithmetic timing. IDs 781–795 check integer LW refill history and the adjacent load-use delay. IDs 796–797 time mixed COP1 matrix packing and its individual dependencies. IDs 798–799 measure clean refills across 2 KiB RDRAM pages. Use the stable IDs when comparing the screen, USB text, or binary report. [Result formats](results.md) · [CPU tests](../src/cpu.c)
 
 ## Breakpoint recovery
 
 ID 1 deliberately executes `break 0`. It reports **EXPECTED** with the breakpoint exception, Cause.ExcCode 9. The SDK unwinds the exception frame and returns into the suite's recovery trampoline. ID 2 then checks that the cleanup callback wrote `AC640001`. Later tests should continue normally. [Exception handler](../src/fault.c) · [Recovery trampoline](../src/fault_entry.S)
 
 When debugging a failure, run ID 1 followed by ID 2. If ID 1 reports a mismatch or never returns, trace exception dispatch, the saved EPC and Status, and the ERET target. If it reports a breakpoint but ID 2 fails, trace the restore path and cleanup callback. Record Cause and EPC together. The report includes BadVAddr, whose meaning depends on the exception class. [Result formats](results.md#binary-pages-and-screen-grid)
+
+## WatchLo physical-address exceptions
+
+IDs 3–6 watch a private, aligned RDRAM word through KSEG0
+or KSEG1. The cached arms warm the target before arming.
+The read-only arms store a new word before the watched load.
+The write-only arms read the old word before the watched
+store. Each checks the instruction that took the exception,
+the earlier access, and the final cached and backing words.
+The other word in the eight-byte watch granule is a guard.
+
+IDs 7 and 8 arm WatchLo with `04040011` for a CPU store to
+SP_STATUS. The store would release HALT and toggle SIG7.
+Both must remain unchanged. A gated RSP program provides a
+second witness through its PC and private DMEM marker.
+ID 8 places the store in a branch delay slot and checks BD
+and the preceding branch EPC. The ordinary Watch ExcCode is
+23. The technical reference describes the physical address,
+R/W masks and BD/EPC semantics. [NEC VR4300 manual, Watch exception](https://n64dev.org/p/U10504EJ7V0UMJ1.pdf#page=198)
+
+ID 9 issues the same SP store with EXL set. It samples STATUS
+and Cause before dropping EXL, verifies that the store took
+effect, then requires delivery at the first instruction
+after MTC0 Status. The progress store at that PC must stay
+unexecuted. Cause bit 22 is checked in both the protected
+sample and the delivered exception. The CPU then opens the
+gate after disarming WatchLo and verifies the RSP's marker
+and silent halt.
+
+ID 14 releases the RSP while the gate is closed and arms
+the same write watch before opening the gate. The RSP's
+internal MTC0 sets HALT, with a DMEM marker and no CPU trap
+or MI.SP. All SP arms restore their saved IMEM, DMEM, PC and
+SIG7. The runner restores CP0 Status and the fixture restores
+WatchLo and WatchHi after every arm. A live SP, DMA, or an
+already pending MI.SP skips the SP arms.
+[Fixture](../src/watch.c) · [Instruction sites](../src/watch_program.S)
 
 ## Instruction cache after SP DMA
 
