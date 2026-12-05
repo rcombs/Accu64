@@ -1,5 +1,61 @@
 # Console qualification
 
+## EEPROM reply gap and packet shape
+
+The updated #585 passed two independent full cold NTSC N64 boots
+using an Expansion Pak, four neutral controllers, EverDrive-64 X7
+and libdragon `e356bf3f56f7`. The exact EEPROM-enabled ROM SHA-256
+is `a7dc3dae54d3b6cf1dc7f8dd12b96f857df59849d19d32866e222fc2a5b40485`.
+[Fixture](si.md#cartridge-eeprom-write-timing)
+
+Each cold boot ran twelve single writes and the eight paced writes
+after explicit `RUN 585` selection. The forward and reverse matrix
+crosses three RD64B issue gaps with the original FE-trailer and
+zero-padded reply-slot FE packets. The same scratch block and
+replacement word were used throughout and the original word was
+restored between visits. All 40 timed writes returned raw `00`.
+
+| Requested gap, Count | Measured WR IRQ to RD issue | WR IRQ to RD IRQ | RD issue to RD IRQ | Padded minus trailer, RD issue to IRQ |
+| ---: | ---: | ---: | ---: | ---: |
+| 0 | 59 to 85 | 40,800 to 40,854 | 40,736 to 40,774 | −38 to +26 |
+| 8,192 | 8,221 to 8,247 | 40,802 to 40,855 | 32,576 to 32,613 | −37 to +26 |
+| 49,152 | 49,180 to 49,209 | 77,475 to 77,525 | 28,287 to 28,325 | −30 to +33 |
+
+The +8,192 Count delay changed the subsequent RD64B interval by
+−8,198 to −8,123 Count. The paired WR IRQ to RD IRQ change was
+−52 to +55 Count. The long wait still left about 28,300 Count between
+RD64B issue and raw MI.SI. All three packet-shape contrasts overlap
+zero at the sampling resolution. The measurements bracket the X7
+transaction without identifying a programming-completion edge.
+
+All 24 single writes received ready status on their first status
+probe. The observed first-ready upper bounds were
+33,856 to 33,906 Count from the write RD64B IRQ. The unpadded
+status RD64B bracket was 29,804 to 29,962 Count. The paced
+series from the first WR64B issue through the final guest delay
+took 4,851,730 to 4,851,784 Count. Retail EEPROM remains
+unmeasured.
+
+The full 512 bytes of the dedicated save matched after reboot in both
+full runs and in the focused run. The mismatched-marker run skipped
+#585 and retained the full save. Every check used the appropriate
+named save and verified whole-image restoration without repair.
+Both full boots reproduced all 819 other results. All eight
+diagnostic configurations compiled. The host suite ran 75 tests
+with three skips and no failures.
+
+| Evidence | SHA-256 |
+| --- | --- |
+| First full raw USB | `e745d8835948e890198584d67878021dcb0f913266843974c6f98fd694a13040` |
+| Second full raw USB | `697fcedecae86f7bf021b174ac7f6f56643e3d659c06af39f7729922378dc0e5` |
+| Focused ROM | `305c9a29851e36bc1a44daf26d15605130334b3789bf4d542aba08b268db313f` |
+| Focused raw USB | `435c58ed399545fcede7c34e1bc7257c6ef57906b0face3eae2a74799cdf0793` |
+| Mismatched-marker raw USB | `bef4c8714b7d3d1dc2aefcf758fe25b7dee2c2adf8de32b25d806c46c4aec4ba` |
+
+The full and focused ROMs, raw brackets, signed contrasts and save
+verification are archived by full ROM SHA-256 under
+`Accu64Validation/runs`.
+
 ## Wrapping IMEM DMA at paired refresh phases
 
 ID 1045 passed sixteen trials in two independent cold NTSC N64
