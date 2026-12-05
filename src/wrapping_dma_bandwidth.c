@@ -404,16 +404,16 @@ static bool max_submit(struct max_trial *t, const struct dmem_bw_video *v, uint3
     return false;
 }
 
-static bool max_trial(struct max_trial *t, const struct dmem_bw_video *v, unsigned arm)
+static bool max_trial(struct max_trial *t, const struct dmem_bw_video *v,
+                      const struct dmem_bw_geometry *g, const uint32_t *words, unsigned arm)
 {
     const bool live = arm & MAX_DP;
     const uint32_t horizontal = arm & MAX_VI ? 0x006c02ec : 0;
-    const struct dmem_bw_geometry *g = &max_trace->g;
-    volatile const uint32_t *read = arm & MAX_CPU ? UncachedAddr(read_words) : read_words;
+    volatile const uint32_t *read = arm & MAX_CPU ? UncachedAddr(words) : words;
     accu_dmem_bw_reset();
     accu_dmem_bw_dp_reset();
     for (unsigned i = 0; i < MAX_READ_WORDS; ++i)
-        (void)((volatile const uint32_t *)read_words)[i];
+        (void)((volatile const uint32_t *)words)[i];
 
     if (!wait_line(0))
         goto setup;
@@ -506,10 +506,9 @@ struct max_delta {
     unsigned flags;
 };
 
-static bool max_phase(const struct max_trial *t, const struct max_edge *e)
+static bool max_phase(const struct max_trial *t, const struct max_edge *e, uint32_t target)
 {
-    const uint32_t target = max_targets[MAX_CONTRAST_POINT];
-    return (t->before.vi & 0x3feu) == PHASE && (e->vi & 0x3feu) == MAX_CONTRAST_PHASE &&
+    return (t->before.vi & 0x3feu) == PHASE &&
            e->lo >= t->release_hi + target - 256 && e->hi <= t->release_lo + target + 640;
 }
 
@@ -525,12 +524,13 @@ static struct max_delta max_delta(const struct max_trial *control, const struct 
         .active_lo = (int32_t)(a->lo - active->release_hi),
         .active_hi = (int32_t)(a->hi - active->release_lo),
     };
-    if (a->first >= 0 && c->first >= 0) {
+    if (a->hi && c->hi && a->first >= 0 && c->first >= 0) {
         d.flags |= PAIR_ACTIVE;
         d.first = a->first - c->last;
         d.last = a->last - c->first;
     }
-    if (point == MAX_CONTRAST_POINT && max_phase(control, c) && max_phase(active, a))
+    if ((a->vi & 0x3feu) == (c->vi & 0x3feu) &&
+        max_phase(control, c, max_targets[point]) && max_phase(active, a, max_targets[point]))
         d.flags |= PAIR_PHASE;
     return d;
 }
@@ -546,15 +546,16 @@ static uint32_t max_timing_failures(const struct max_trace *t)
     uint32_t failed = 0;
     for (unsigned r = 0; r < MAX_REPEATS; ++r) {
         for (unsigned arm = 0; arm < MAX_ARMS; ++arm) {
-            for (unsigned bit = MAX_CPU; bit <= MAX_VI; bit <<= 2) {
-                if (arm & bit)
+            for (unsigned bit = MAX_CPU; bit <= MAX_VI; bit <<= 1) {
+                if (bit == MAX_DP || (arm & bit))
                     continue;
                 const struct max_trial *const control = &t->trial[r][arm];
                 const struct max_trial *const active = &t->trial[r][arm | bit];
                 const struct max_delta d = max_delta(control, active, MAX_CONTRAST_POINT);
                 if (!(d.flags & PAIR_ACTIVE))
                     continue; /* The individual progress checks diagnose missing cursors. */
-                if (!(d.flags & PAIR_PHASE)) {
+                if (!(d.flags & PAIR_PHASE) ||
+                    (active->points[MAX_CONTRAST_POINT].vi & 0x3feu) != MAX_CONTRAST_PHASE) {
                     failed |= MAX_PHASE_CONTRAST;
                     continue;
                 }
@@ -566,6 +567,22 @@ static uint32_t max_timing_failures(const struct max_trace *t)
         }
     }
     return failed;
+}
+
+static bool max_claim(struct accu_result *result)
+{
+    dp_owned = sp_owned = vi_owned = dp_pending = false;
+    if (!accu_rdp_claim(result))
+        return false;
+    dp_owned = true;
+    accu_on_cleanup(restore);
+    if (!accu_overlap_sp_claim(result))
+        return false;
+    accu_on_cleanup(max_restore);
+    uint32_t sr;
+    __asm__ volatile("mfc0 %0,$12" : "=r"(sr));
+    __asm__ volatile("mtc0 %0,$12; nop; nop; nop" :: "r"(sr & ~1u) : "memory");
+    return true;
 }
 
 __attribute__((cold)) static void max_bandwidth(struct accu_result *result)
@@ -586,17 +603,8 @@ __attribute__((cold)) static void max_bandwidth(struct accu_result *result)
     max_trace->ai_len = *bw_ai;
     max_trace->ai_status = bw_ai[2];
 
-    dp_owned = sp_owned = vi_owned = dp_pending = false;
-    if (!accu_rdp_claim(result))
+    if (!max_claim(result))
         return;
-    dp_owned = true;
-    accu_on_cleanup(restore);
-    if (!accu_overlap_sp_claim(result))
-        return;
-    accu_on_cleanup(max_restore);
-    uint32_t sr;
-    __asm__ volatile("mfc0 %0,$12" : "=r"(sr));
-    __asm__ volatile("mtc0 %0,$12; nop; nop; nop" :: "r"(sr & ~1u) : "memory");
     if (!accu_dmem_bw_max_prepare(&max_trace->g)) {
         accu_exact(result, MAX_SETUP, 0);
         return;
@@ -621,7 +629,7 @@ __attribute__((cold)) static void max_bandwidth(struct accu_result *result)
             unsigned arm = repeat ? MAX_ARMS - 1 - i : i;
             struct max_trial *t = &max_trace->trial[repeat][arm];
             ++max_trace->trials;
-            const bool drained = max_trial(t, &v, arm);
+            const bool drained = max_trial(t, &v, &max_trace->g, read_words, arm);
             failed |= t->failed;
             if (!drained)
                 goto scored;
@@ -633,15 +641,15 @@ scored:
     accu_exact(result, failed, 0);
 }
 
-__attribute__((cold)) static void emit_max_edge(struct text_chunk *chunk, dmem_bw_text_line emit,
+__attribute__((cold)) static void emit_max_edge(struct text_chunk *chunk, dmem_bw_text_line emit, const char *kind,
                                                unsigned repeat, unsigned arm, unsigned point,
                                                const struct max_edge *e)
 {
     if (!e->hi)
         return;
-    emit(chunk, "ACCU64/1 MAXDMEMEDGE %u %u %u %u %u %03x %03x %u %u %04x %06x %06x %08x %08x"
+    emit(chunk, "ACCU64/1 %s %u %u %u %u %u %03x %03x %u %u %04x %06x %06x %08x %08x"
                 " %u %03x %06x %02x %d %d %u %08x\n",
-         repeat, arm, point, e->lo, e->hi, e->status, e->status_after, e->busy, e->full, e->mem,
+         kind, repeat, arm, point, e->lo, e->hi, e->status, e->status_after, e->busy, e->full, e->mem,
          e->dram_before, e->dram_after, e->rd, e->wr, e->vi, e->dpc, e->current, e->mi,
          e->first, e->last, e->loads, e->checksum);
 }
@@ -666,10 +674,10 @@ __attribute__((cold)) static void emit_max_bandwidth(struct text_chunk *chunk, d
                  r->release_lo, r->release_hi, r->pc, r->first, r->last, r->wrong, r->ack,
                  r->drained_hi ? (int32_t)(r->drained_lo - r->origin) : 0,
                  r->drained_hi ? (int32_t)(r->drained_hi - r->origin) : 0, r->drained_mi);
-            emit_max_edge(chunk, emit, repeat, arm, 0, &r->before);
+            emit_max_edge(chunk, emit, "MAXDMEMEDGE", repeat, arm, 0, &r->before);
             for (unsigned i = 0; i < MAX_POINTS; ++i)
-                emit_max_edge(chunk, emit, repeat, arm, i + 1, &r->points[i]);
-            emit_max_edge(chunk, emit, repeat, arm, MAX_POINTS + 1, &r->final);
+                emit_max_edge(chunk, emit, "MAXDMEMEDGE", repeat, arm, i + 1, &r->points[i]);
+            emit_max_edge(chunk, emit, "MAXDMEMEDGE", repeat, arm, MAX_POINTS + 1, &r->final);
         }
         for (unsigned bit = MAX_CPU; bit <= MAX_VI; bit <<= 1) {
             for (unsigned arm = 0; arm < MAX_ARMS; ++arm) {
@@ -689,10 +697,151 @@ __attribute__((cold)) static void emit_max_bandwidth(struct text_chunk *chunk, d
     }
 }
 
+enum {
+    BANK_BELOW, BANK_STRADDLE, BANK_ABOVE, BANK_LAYOUTS, BANK_CPUS = 2,
+    BANK_LOW_SP = 0x3c0000, BANK_CROSS_SP = 0x3f0000, BANK_HIGH_SP = 0x404000,
+    BANK_SPLIT = 0x400000, BANK_DEVICE_BYTES = 0x200000, BANK_LOW_CPU = 0x335840,
+    BANK_GEOMETRY = 1 << 10,
+};
+static const uint32_t bank_sources[BANK_LAYOUTS] = {BANK_LOW_SP, BANK_CROSS_SP, BANK_HIGH_SP};
+
+struct max_bank_trace {
+    uint32_t cpu[2], trials;
+    struct dmem_bw_geometry g[BANK_LAYOUTS];
+    struct max_trial trial[MAX_REPEATS][BANK_LAYOUTS][BANK_CPUS];
+};
+static struct max_bank_trace *bank_trace;
+
+static bool bank_window(const struct max_trial *t, unsigned layout)
+{
+    const struct max_edge *const first = &t->points[0];
+    const struct max_edge *const second = &t->points[1];
+    if (first->first < 0 || second->first < 0)
+        return false;
+    if (layout == BANK_BELOW)
+        return second->dram_after < BANK_SPLIT;
+    if (layout == BANK_ABOVE)
+        return first->dram_before >= BANK_SPLIT;
+    return first->dram_after < BANK_SPLIT && second->dram_before >= BANK_SPLIT;
+}
+
+__attribute__((cold)) static void max_bank_bandwidth(struct accu_result *result)
+{
+    if (bank_trace)
+        bank_trace->trials = 0;
+    if (get_memory_size() < 8 * 1024 * 1024 || *bw_ai || (bw_ai[2] & 0x80000000u)) {
+        accu_skip(result, 1);
+        return;
+    }
+    if (!max_claim(result))
+        return;
+    if (!accu_dmem_bw_max_reserve(BANK_LOW_SP, BANK_HIGH_SP)) {
+        accu_skip(result, 3);
+        return;
+    }
+    if (!bank_trace)
+        bank_trace = malloc(sizeof *bank_trace);
+    if (!bank_trace) {
+        accu_skip(result, 2);
+        return;
+    }
+    *bank_trace = (struct max_bank_trace){0};
+    bank_trace->cpu[0] = (uintptr_t)read_words & 0x007fffffu;
+    if (bank_trace->cpu[0] != BANK_LOW_CPU) {
+        accu_exact(result, MAX_SETUP, 0);
+        return;
+    }
+    bank_trace->cpu[1] = bank_trace->cpu[0] + BANK_DEVICE_BYTES;
+    uint32_t *const upper_words = (void *)(uintptr_t)(0x80000000u | bank_trace->cpu[1]);
+    uint32_t *const cpu[] = {read_words, upper_words};
+    for (unsigned b = 0; b < BANK_CPUS; ++b) {
+        for (unsigned i = 0; i < MAX_READ_WORDS; ++i)
+            cpu[b][i] = read_value;
+        data_cache_hit_writeback(cpu[b], MAX_READ_WORDS * sizeof *cpu[b]);
+    }
+
+    struct dmem_bw_video v;
+    accu_dmem_bw_video(&v, true, true);
+    if (!setup_vi(&v, true) || !wait_line(2) || !wait_line(0)) {
+        accu_exact(result, MAX_SETUP, 0);
+        return;
+    }
+    uint32_t failed = 0;
+    for (unsigned r = 0; r < MAX_REPEATS; ++r) {
+        for (unsigned i = 0; i < BANK_LAYOUTS; ++i) {
+            const unsigned layout = r ? BANK_LAYOUTS - 1 - i : i;
+            const uint32_t source = bank_sources[layout];
+            struct dmem_bw_geometry *const g = &bank_trace->g[layout];
+            if (!accu_dmem_bw_max_stage(g, (void *)(uintptr_t)(0x80000000u | source), !bank_trace->trials)) {
+                accu_exact(result, failed | MAX_SETUP, 0);
+                return;
+            }
+            /* The high CPU buffer borrows only a skip hole in each DMA source. */
+            const uint32_t offset = (bank_trace->cpu[1] - source) % g->stride;
+            if (bank_trace->cpu[1] < source || bank_trace->cpu[1] + MAX_READ_WORDS * sizeof *upper_words > source + g->span ||
+                offset < g->width || offset + MAX_READ_WORDS * sizeof *upper_words > g->stride) {
+                accu_exact(result, failed | MAX_SETUP, 0);
+                return;
+            }
+            for (unsigned j = 0; j < BANK_CPUS; ++j) {
+                const unsigned bank = r ? BANK_CPUS - 1 - j : j;
+                struct max_trial *const t = &bank_trace->trial[r][layout][bank];
+                ++bank_trace->trials;
+                const bool drained = max_trial(t, &v, g, cpu[bank], MAX_CPU);
+                if (!bank_window(t, layout))
+                    t->failed |= BANK_GEOMETRY;
+                failed |= t->failed;
+                if (!drained) {
+                    accu_exact(result, failed, 0);
+                    return;
+                }
+            }
+        }
+    }
+    accu_exact(result, failed, 0);
+}
+
+__attribute__((cold)) static void emit_max_bank(struct text_chunk *chunk, dmem_bw_text_line emit)
+{
+    const struct max_bank_trace *const t = bank_trace;
+    if (!t || !t->trials)
+        return;
+    emit(chunk, "ACCU64/1 MAXBANK %u %06x %06x %u\n", DMEM_BW_BANK_ID, t->cpu[0], t->cpu[1], t->trials);
+    for (unsigned r = 0; r < MAX_REPEATS; ++r) {
+        for (unsigned layout = 0; layout < BANK_LAYOUTS; ++layout) {
+            for (unsigned bank = 0; bank < BANK_CPUS; ++bank) {
+                const struct max_trial *const a = &t->trial[r][layout][bank];
+                if (!a->release_hi && !a->failed)
+                    continue;
+                const unsigned arm = layout * BANK_CPUS + bank;
+                emit(chunk, "ACCU64/1 MAXBANKROW %u %u %06x %03x %u %u %03x %08x %08x %u %02x\n",
+                     r, arm, t->g[layout].source, a->failed, a->release_lo, a->release_hi,
+                     a->pc, a->first, a->last, a->wrong, a->ack);
+                emit_max_edge(chunk, emit, "MAXBANKEDGE", r, arm, 0, &a->before);
+                for (unsigned i = 0; i < MAX_POINTS; ++i)
+                    emit_max_edge(chunk, emit, "MAXBANKEDGE", r, arm, i + 1, &a->points[i]);
+                emit_max_edge(chunk, emit, "MAXBANKEDGE", r, arm, MAX_POINTS + 1, &a->final);
+            }
+            const struct max_trial *const low = &t->trial[r][layout][0];
+            const struct max_trial *const high = &t->trial[r][layout][1];
+            for (unsigned i = 0; i < MAX_PROGRESS_SAMPLES; ++i) {
+                if (!low->points[i].hi || !high->points[i].hi)
+                    continue;
+                const struct max_delta d = max_delta(low, high, i);
+                emit(chunk, "ACCU64/1 MAXBANKDELTA %u %u %u %02x %+d %+d %+d %d %d %d %d %u %u\n",
+                     r, layout, i + 1, d.flags, d.first, d.last, d.loads, d.control_lo,
+                     d.control_hi, d.active_lo, d.active_hi, low->points[i].vi, high->points[i].vi);
+            }
+        }
+    }
+}
+
 void accu_dmem_bw_emit(unsigned id, struct text_chunk *chunk, dmem_bw_text_line emit)
 {
     if (id == DMEM_BW_MAX_ID)
         emit_max_bandwidth(chunk, emit);
+    if (id == DMEM_BW_BANK_ID)
+        emit_max_bank(chunk, emit);
     if (id < DMEM_BW_FIRST || id > DMEM_BW_LAST)
         return;
     const struct bw_trace *t = &bw_traces[id - DMEM_BW_FIRST];
@@ -734,5 +883,6 @@ const struct accu_test accu_dmem_bw_tests[] = {
     {DMEM_BW_FIRST + 1, "rsp.dmem-bandwidth.vi", bw_vi_only},
     {DMEM_BW_LAST, "rsp.dmem-bandwidth.rdp", bw_rdp_only},
     {DMEM_BW_MAX_ID, "rsp.dmem-bandwidth.max-contention", max_bandwidth},
+    {DMEM_BW_BANK_ID, "rsp.dmem-bandwidth.rdram-placement", max_bank_bandwidth},
     {0},
 };

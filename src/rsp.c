@@ -5228,16 +5228,9 @@ bool accu_dmem_bw_finish(const struct dmem_bw_geometry *g, bool running)
     return true;
 }
 
-__attribute__((cold)) bool accu_dmem_bw_max_prepare(struct dmem_bw_geometry *g)
+__attribute__((cold)) bool accu_dmem_bw_max_stage(struct dmem_bw_geometry *g, uint32_t *ram, bool save)
 {
-    if (!max_imem_source) {
-        max_imem_owner = memalign(4096, MAX_IMEM_SPAN + 8);
-        max_imem_source = max_imem_owner;
-    }
-    if (!max_imem_source)
-        return false;
-
-    const uint32_t source = (uintptr_t)max_imem_source & 0x007fffffu;
+    const uint32_t source = (uintptr_t)ram & 0x007fffffu;
     const uint32_t code[] = {
         ACTIVE_MTC0(0, MEM_ADDR),
         0x3c080000u | (source >> 16), ACTIVE_ORI(8, 8, source & 0xffffu),
@@ -5246,21 +5239,51 @@ __attribute__((cold)) bool accu_dmem_bw_max_prepare(struct dmem_bw_geometry *g)
         ACTIVE_MFC0(8, SP_DMA_BUSY_REG), 0x1500fffeu, 0,
         13,
     };
-    const unsigned reg = 8;
-    save_dma_addresses();
-    for (unsigned i = 0; i < PROGRESS_WIDTH / 4; ++i)
-        saved_dma_bank[i] = sp_dmem[i];
-    restore.dma_bank = sp_dmem;
-    if (!save_registers(&reg, 1, sizeof code / sizeof *code))
-        return false;
-    restore.dma_register[0] = sp_dmem[SAVED_REGISTER_OFFSET / 4];
+    if (save) {
+        const unsigned reg = 8;
+        save_dma_addresses();
+        for (unsigned i = 0; i < PROGRESS_WIDTH / 4; ++i)
+            saved_dma_bank[i] = sp_dmem[i];
+        restore.dma_bank = sp_dmem;
+        if (!save_registers(&reg, 1, sizeof code / sizeof *code))
+            return false;
+        restore.dma_register[0] = sp_dmem[SAVED_REGISTER_OFFSET / 4];
+    }
     write_program(code, sizeof code / sizeof *code);
     for (unsigned row = 0; row < MAX_IMEM_ROWS; ++row)
         for (unsigned i = 0; i < PROGRESS_WIDTH / 4; ++i)
-            max_imem_source[row * PROGRESS_STRIDE / 4 + i] = stride_tag(row * PROGRESS_WIDTH / 4 + i);
-    data_cache_hit_writeback(max_imem_source, MAX_IMEM_SPAN);
+            ram[row * PROGRESS_STRIDE / 4 + i] = stride_tag(row * PROGRESS_WIDTH / 4 + i);
+    data_cache_hit_writeback(ram, MAX_IMEM_SPAN);
     *g = (struct dmem_bw_geometry){source, MAX_IMEM_SPAN, PROGRESS_WIDTH, PROGRESS_STRIDE,
                                    MAX_IMEM_ROWS, PROGRAM_OFFSET + sizeof code};
+    return true;
+}
+
+__attribute__((cold)) bool accu_dmem_bw_max_prepare(struct dmem_bw_geometry *g)
+{
+    if (!max_imem_source) {
+        max_imem_owner = memalign(4096, MAX_IMEM_SPAN + 8);
+        max_imem_source = max_imem_owner;
+    }
+    return max_imem_source && accu_dmem_bw_max_stage(g, max_imem_source, true);
+}
+
+__attribute__((cold)) bool accu_dmem_bw_max_reserve(uint32_t first, uint32_t last)
+{
+    if (max_imem_owner)
+        return false;
+    /* Accept only a reservation that owns the whole union of fixed runs.
+     * Earlier allocations can place the heap above the requested window. */
+    const size_t bytes = last - first + MAX_IMEM_SPAN + 0x80000;
+    max_imem_owner = memalign(4096, bytes);
+    if (!max_imem_owner)
+        return false;
+    const uint32_t base = (uintptr_t)max_imem_owner & 0x007fffffu;
+    if (base > first || base + bytes < last + MAX_IMEM_SPAN) {
+        release_max_imem_source();
+        return false;
+    }
+    max_imem_source = max_imem_owner;
     return true;
 }
 
