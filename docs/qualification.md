@@ -1,5 +1,63 @@
 # Console qualification
 
+## Empty AI queue demand near a VI line transition
+
+Two independent cold NTSC N64 EverDrive-64 X7 boots used the same
+standalone ROM, SHA-256 `3431ad0ad52bd03c4b179b15f098cd59277fbeac6a989ca6305b8aef4bd04b5a`,
+built with libdragon `e356bf3f56f7`. Each run passed the device,
+VI geometry, empty LEN and return signature checks for 696
+demands. The fixture uses the Expansion Pak and keeps the AI
+queue empty and H_START zero for every measured demand.
+[Fixture and decoder](cpu.md#empty-ai-queue-demand-near-a-vi-line-transition)
+
+The table pools the two sweep directions and both playback
+histories within each engine. The cold window and signed
+cold-minus-flank columns use the requested −36 Count phase.
+Flanks use the first and last phase from the same sweep.
+The last column preserves the projected edge aperture across
+these −36 Count cold demands. Warm uses the entire sweep.
+
+| Engine | VI transition to | Warm Count | Cold phase −36 | Cold minus either flank | Cold start from projected edge |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| N64 | 116 | 3 to 4 | 79 to 91 | +50 to +62 | -10 to +18 |
+| N64 | 120 | 3 to 4 | 79 to 89 | +50 to +60 | -10 to +20 |
+| N64 | 168 | 3 to 4 | 76 to 85 | +47 to +56 | -10 to +19 |
+| ares | 116 | 3 to 4 | 27 | -1 to +0 | -11 to +14 |
+| ares | 120 | 3 to 4 | 27 to 28 | -1 to +1 | -12 to +14 |
+| ares | 168 | 3 to 4 | 27 to 28 | -1 to +1 | -12 to +14 |
+| Mupen | 116 | 3 to 4 | 27 to 28 | -1 to +1 | -32 to -26 |
+| Mupen | 120 | 3 to 4 | 27 to 28 | -1 to +0 | -32 to -26 |
+| Mupen | 168 | 3 to 4 | 27 to 28 | -1 to +1 | -32 to -26 |
+
+N64 no-playback sweep peaks were 79 to 91 Count across the three
+lines and both orders. The two flanks measured 29 Count.
+
+N64 after-silence sweep peaks were 76 to 91 Count across the three
+lines and both orders. The two flanks measured 29 Count.
+
+At requested phase −36, after-silence minus no-playback was
+-9 to +12 Count over the matched line and direction pairs.
+
+The earlier silent-AI ROM reproduced three empty-queue tails
+on both cold boots. Their absolute cold values were 69 Count
+at VI 114→116, 93 at 118→120, and 80 to 85 at 166→168.
+The new fixture finds the slowdown at all three targeted line
+transitions in both queue histories. Its projected phases
+include the observer's MMIO latency. The responsible service
+and its exact timing on the bus remain unmeasured.
+
+Selected ares `61d2149d` and Mupen `6a72aebb` pass the
+functional checks and miss the optional +40 Count phase contrast.
+
+| Raw packet | SHA-256 |
+| --- | --- |
+| N64 A | `6f9b77ca1b7f8394263745a2d072b357d9f045886b7577881f14a1eeda64e022` |
+| N64 B | `6028442ef7ddf11c73ff876aae7412234734472decc06f2a68b0097f6cd6fb42` |
+| ares | `529a2704baeb62239a827eafae0c22ee288876fb4e4c4dec9bf1a242ce270ba1` |
+| Mupen | `fb293895b0fd3144273f4840d9fdbf1ea8d47456d1ff4c818881f70872d16dc4` |
+
+The validation archive is indexed by the standalone ROM SHA-256.
+
 ## Instruction-cache demand with silent AI
 
 Two independent cold NTSC N64 boots passed the geometry, return
