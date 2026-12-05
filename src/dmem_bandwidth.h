@@ -3,7 +3,7 @@
 
 #include "accu64.h"
 
-enum { DMEM_BW_FIRST = 1021, DMEM_BW_LAST = 1023 };
+enum { DMEM_BW_FIRST = 1021, DMEM_BW_LAST = 1023, DMEM_BW_MAX_ID = 1035 };
 
 struct dmem_bw_geometry {
     uint32_t source, span, width, stride, rows, terminal_pc;
@@ -17,6 +17,9 @@ bool accu_dmem_bw_prepare(struct dmem_bw_geometry *);
 void accu_dmem_bw_reset(void);
 void accu_dmem_bw_start(void);
 bool accu_dmem_bw_finish(const struct dmem_bw_geometry *, bool running);
+
+bool accu_dmem_bw_max_prepare(struct dmem_bw_geometry *);
+unsigned accu_dmem_bw_max_payload(uint32_t *first, uint32_t *last);
 
 void accu_dmem_bw_video(struct dmem_bw_video *, bool scanout, bool draw);
 void accu_dmem_bw_dp_reset(void);
