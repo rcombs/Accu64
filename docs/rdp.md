@@ -338,6 +338,7 @@ terminal cursors and DP acknowledgement. CURRENT reaching END
 and first raw MI.DP have separate Count brackets. The signed
 texture contrasts are reported as observations. ID 1135 retains
 the fetch backlog check.
+[Console qualification](qualification.md#rdp-draw-side-texture-use-at-fixed-end-offsets)
 
 ## VI scanout and paced FullSync
 

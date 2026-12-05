@@ -1,5 +1,80 @@
 # Console qualification
 
+## RDP draw-side texture use at fixed END offsets
+
+ID 1136 matched across two independent NTSC N64 cold boots and their
+targeted reruns, using the EverDrive-64 X7, Expansion Pak and four
+neutral controllers. Both boots followed the completed thermometer
+lease. The batches each had 704 rows, with 269 exact matches, 265
+observations, 145 timings in range, one expected BREAK, the known
+X7 #139 difference and 23 planned skips. All 703 existing outcomes
+matched the previous qualification, including the #1135 backlog gate.
+
+ROM SHA-256
+`6d3cf437683d83abf0afb4d9a32b2329ff1c190f1271e900fdf84438c06d8d30`.
+The captured ROM has the base build label `3459a60`. Its loadable
+segments match the fixture at `f4c4d2d` and the landed build apart
+from that label. Boot A supplied the refreshed summary, results and
+#24 detail images. All three optical packets matched the USB results.
+[Fixture](rdp.md#draw-side-texture-use-at-fixed-end-offsets)
+
+All 48 measured trials reached END and a raw DP interrupt, cleared
+the interrupt on ACK and retained the guards. The two interior colors
+were `07C107C1` and `F801F801`, with depth `10801080` in both
+footprints. Full color and depth hashes were `438D4965` and
+`16F0EEC5` for every arm. Every draw arm used the same 11,952-byte
+list span, paced END offsets, geometry and descending Z. The paced
+FullSync offer was scheduled for +139,264 Count.
+
+| Schedule | Draw mode | Final END to CURRENT at END (Count) | Final END to raw DP (Count) |
+| --- | --- | ---: | ---: |
+| Paced | 0F TEXEL0 × SHADE | 106,482–106,667 | 113,958–114,121 |
+| Paced | 0F SHADE | 106,486–106,784 | 114,021–114,297 |
+| Paced | Padded 0D SHADE | 110,147–110,364 | 113,920–114,141 |
+| Bulk | 0F TEXEL0 × SHADE | 238,673–239,012 | 246,148–246,474 |
+| Bulk | 0F SHADE | 238,808–238,976 | 246,285–246,468 |
+| Bulk | Padded 0D SHADE | 242,475–242,692 | 246,255–246,455 |
+
+These signed intervals pair each arm with the TEXEL0 × SHADE arm
+in the same schedule and pass.
+
+| Schedule | SHADE variant | CURRENT-at-END difference (Count) | Raw-DP difference (Count) |
+| --- | --- | ---: | ---: |
+| Paced | 0F | −167 to +216 | −100 to +241 |
+| Paced | Padded 0D | +3,527 to +3,768 | −167 to +47 |
+| Bulk | 0F | −120 to +186 | −112 to +163 |
+| Bulk | Padded 0D | +3,527 to +3,957 | −167 to +259 |
+
+The two 0F modes overlapped in both timings. Both paced 0F modes
+had 5,168 bytes unread at the first final-END sample. Padded 0D
+had 5,248 bytes unread there and its CURRENT-to-DP tail shortened
+by roughly 3,600–3,800 Count. The signed results include the padded
+command layout and observation traffic. The guest scores matched data
+and device state, with the timing contrasts retained as observations.
+
+Selected ares v20 and Mupen v27 matched the #1136 data and state
+checks on the identical ROM. Ares's 0F combiner contrasts also
+overlapped. Its padded 0D moved CURRENT-at-END later by +3,228
+to +3,371 Count across the two schedules, with raw-DP differences
+of −44 to +50 Count. Across all modes and schedules, ares reached
+CURRENT-at-END −34,661 to −32,801 Count relative to silicon and
+raw DP −35,158 to −33,662 Count relative to silicon. The host relink
+extends only the passive packet reader while retaining the sealed
+machine objects. Mupen kept only eight bytes unread at the first
+paced final-END sample in each mode and still failed #1135's
+separate backlog check. Both captures use reference lock
+`8a70385c82ce767efcf23fbbeb0c489ba28b6224e25add3dea47a4c47533b30d`.
+
+| Capture | Raw SHA-256 |
+| --- | --- |
+| N64 boot A USB | `cc88b0daf25d82d338b74dd33b5b2d9a45baf00f3ebf3cab4851b06eed9ae1f4` |
+| N64 boot B USB | `57da36dd0110082ce3f3bf618e3f6e33fc9af2ba57a6c4b147e83460a7d08f36` |
+| Selected ares trace | `7e4f061afa7e228a49bda89c4fb60c973c5a0fbc568c830d362abb797534313e` |
+| Selected Mupen trace | `95537b9d39677f0288fc3ac477630993c7dee991cf4ea299a7c50377e35191da` |
+
+The exact ROM and ELF, raw USB and emulator captures, optical data
+and signed interval verifier are archived under the tested ROM SHA-256.
+
 ## RDP fetch backlog across paced END extensions
 
 ID 1135 passed two independent cold NTSC N64 boots and a targeted
