@@ -38,7 +38,7 @@ SECTIONS {
         *(.gnu.linkonce.b.accu64_shade_blend)
         build/vi_paced_rdp.o(.bss.renderer_tail)
         build/si.o(.bss.burst_traces)
-        build/rdp_end_extensions.o(.bss.dma512_env)
+        build/rdp_end_extensions.o(.bss.dma512_env .bss.row_saved_vi)
 #endif
         *(.gnu.linkonce.b.accu64_map_traces)
         /* Result rows grow with the catalog; preserve the fixed COPY slots. */

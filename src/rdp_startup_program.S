@@ -125,3 +125,31 @@ accu_rsp_visibility_offer:
     break   0
 accu_rsp_visibility_end:
     .set pop
+
+/* Repeat one single-row descriptor. LEN and DRAM address come from DMEM.
+ * The host changes the direction by patching the one offer instruction. */
+    .set push
+    .set noreorder
+    .set noat
+    .balign 4
+    .globl accu_short_row_begin
+    .globl accu_short_row_offer
+    .globl accu_short_row_end
+accu_short_row_begin:
+    lw      $1,RSP_STARTUP_INPUT($0)
+    lw      $4,RSP_STARTUP_INPUT + 4($0)
+    lw      $7,RSP_STARTUP_SUM($0)
+    ori     $3,$0,RSP_STARTUP_DATA
+1:  mtc0    $3,$0
+    mtc0    $1,$1
+accu_short_row_offer:
+    mtc0    $4,$2
+2:  mfc0    $5,$6
+    bne     $5,$0,2b
+     nop
+    addiu   $7,$7,-1
+    bne     $7,$0,1b
+     sw     $7,RSP_STARTUP_SUM($0)
+    break   0
+accu_short_row_end:
+    .set pop
