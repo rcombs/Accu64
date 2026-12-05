@@ -1,5 +1,90 @@
 # Console qualification
 
+## Graphics RSP startup and short END offers
+
+ID 1146 matched on two independent cold NTSC N64 boots and
+both targeted USB reruns. The scored ROM was
+`b8574070f0de9bc2825edfeecd862e80f24b51716c8a6cc7bfe3539be4e1c67b`, using
+libdragon `e356bf3f56f7`, an Expansion Pak, EverDrive-64 X7 and
+four neutral controllers. Each sweep ran three reciprocal pairs.
+All 24 trials completed with the same checksum, both guards,
+the expected DMEM window and both acknowledged interrupts.
+[Fixture](rdp.md#graphics-rsp-startup-and-short-end-offers)
+
+The completed range read `0D5480/0D5488/0D5488/080`
+in START, END, CURRENT and STATUS. The first new START read
+`0D5490` with START_VALID set and both old pointers still
+at `0D5488`. The CPU then observed END and CURRENT at +8,
++48 and +144. The final DMA cursors were SP MEM `0600` and
+RDRAM `0D5480`. The no-DMA arm kept its staged data pattern.
+
+The first calibration measured START with the full joint
+sample. The scored fixture retains the tuple and uses a
+START-only poll for the first edge. This separates the
+startup bracket from the later END and CURRENT observations.
+The first calibration ROM was
+`d51e6a1d6dc02526b7ba06e4ef95035398f9bf22224aa5b71dbce4658d904536`.
+
+All intervals below are signed CP0 Count brackets. The paired
+difference uses reciprocal arms in each sweep. An END-to-CURRENT
+interval spanning zero marks an aperture that includes simultaneous
+publication at that boundary.
+
+| Interval | No DMA | 512-byte SP DMA | DMA minus no DMA |
+| --- | ---: | ---: | ---: |
+| Release to START | +1,536 to +1,632 | +1,610 to +1,657 | −22 to +121 |
+| START to END +8 | +524 to +793 | +527 to +751 | −247 to +212 |
+| END +8 to END +48 | +492 to +960 | +508 to +880 | −445 to +388 |
+| END +48 to END +144 | +340 to +968 | +428 to +983 | −538 to +629 |
+| END to CURRENT at +8 | −225 to +225 | −177 to +319 | −401 to +496 |
+| END to CURRENT at +48 | −243 to +243 | −189 to +189 | −432 to +432 |
+| END to CURRENT at +144 | −261 to +261 | −221 to +383 | −482 to +601 |
+| Release to raw MI.SP | +3,402 to +3,793 | +3,470 to +3,820 | −323 to +300 |
+| Release to raw MI.DP | +3,538 to +4,187 | +3,608 to +3,893 | −563 to +336 |
+
+8 of 12 cold and targeted pairs place the complete
+DMA-minus-control startup bracket above zero. The guest's
+release-to-START band is 1,280–2,048 Count, and each producer
+gap must lie within 300–1,152 Count.
+
+The exact scored ROM on sealed Mupen v27 returned
+`0x8E8E`. All six trials preserved the data
+and both terminal cursors. Every first sample already had END
+at +144. CURRENT was +48 or +144, with no separately observed
+pending START or first two END values. The signed startup
+interval can span the SP release store bracket on this build.
+
+| Interval | v27 no DMA | v27 DMA | v27 minus N64 no DMA | v27 minus N64 DMA |
+| --- | ---: | ---: | ---: | ---: |
+| Release to START | −53 to +190 | −9 to +25 | −1,685 to −1,346 | −1,666 to −1,585 |
+| START to END +8 | −190 to +190 | −25 to +25 | −983 to −334 | −776 to −502 |
+| END +8 to END +48 | −190 to +190 | −25 to +25 | −1,150 to −302 | −905 to −483 |
+| END +48 to END +144 | −190 to +190 | −25 to +25 | −1,158 to −150 | −1,008 to −403 |
+
+The calibration batch recorded an early-poll aperture in
+#1137 and one long #393 queue trial. Both scored cold boots
+and their targeted reruns passed #1137 and #393. The 798-row
+scored reports agreed with the previous baseline, including
+the known X7 entry result for #139.
+
+All eight diagnostic build combinations and 75 host tests were
+checked, with three host skips. The rebuilt guest matches the
+scored ELF's loadable segments apart from its revision label.
+The qualification uses raw USB captures.
+
+| Capture | SHA-256 |
+| --- | --- |
+| Calibration cold boot and rerun | `67ce292b6ceb72ed030687978e5d525e6d0176fe130f8aa9ce53be9ac0a2b64d` |
+| First scored cold boot and reruns | `be334c3661def99563c4f8acb42c7e0dc529e17af4fd5358f963ea58f8d2908a` |
+| Second scored cold boot and reruns | `3e40f837a61e5ec863a4b94ff0fab19dde40934d8b197451461bb2c54938d703` |
+| Sealed Mupen v27 startup window | `39b789d6e5ccb990027bd3d37af26a567b6d2de16b6e37cb9620dac893fc8a25` |
+| Reference lock | `8a70385c82ce767efcf23fbbeb0c489ba28b6224e25add3dea47a4c47533b30d` |
+
+The ROMs, ELFs, raw captures, decoder and native component
+receipts are archived under
+`Accu64Validation/runs/d51e6a1d6dc02526b7ba06e4ef95035398f9bf22224aa5b71dbce4658d904536/`
+and `Accu64Validation/runs/b8574070f0de9bc2825edfeecd862e80f24b51716c8a6cc7bfe3539be4e1c67b/`.
+
 ## Graphics RSP yields with a live list wrap
 
 ID 1145 passed on three cold NTSC N64 boots and targeted USB
