@@ -1692,7 +1692,16 @@ brackets. The final hex values are raw MI post-ACK and the
 per-list failure bitmap. The joint samples with prefix
 `RDPRINGSAMPLE` are after START, just after END, and after
 settling. `RDPRINGPIX` gives trial, list, the two marker
-words and the guard.
+words and the guard. `RDPRINGDELTA` gives ID, reciprocal
+trial and list, then signed decimal END-to-raw-DP and
+terminal-CURRENT-to-raw-DP brackets. These differences use
+both endpoints of each origin bracket.
+
+In the result word, bits 0–3 cover the original ownership,
+cursor, pixel, guard and ACK checks in trial order. Bits
+4–7 cover the successor's signed END-to-raw-DP interval in
+the same order. A timing failure also sets bit 3 in the
+successor's per-list failure bitmap.
 
 ID 1034 emits `SPIO` with decimal ID, access arm, fence
 (0 direct, 1 NOP, 2 SYNC), extra NOPs before the first

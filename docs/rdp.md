@@ -606,6 +606,13 @@ separately. The old marker, untouched new marker and both
 markers after the restart are sampled, with a framebuffer guard
 and a separate ACK for each FullSync.
 
+The successor's first raw MI.DP must lie within +88 to +192
+Count of its END write. The score subtracts the bracketed
+END write from the raw DP bracket and checks the full signed
+interval. Terminal CURRENT remains a functional check with
+its own timing bracket. The raw trace also gives the signed
+CURRENT-to-DP interval for each reciprocal trial.
+
 [Console qualification](qualification.md#drained-whole-command-ring-restart)
 
 ## Partial triangle across disjoint RDP ranges
