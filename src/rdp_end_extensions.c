@@ -3003,7 +3003,7 @@ __attribute__((cold)) static void emit_short_dma(struct text_chunk *chunk, rdp_t
 
 enum { RESTART_ARMS = 2, RESTART_VISITS = 2, RESTART_X = 8, RESTART_Y = 8,
        RESTART_DRAW = 1, RESTART_LATCH = 2, RESTART_COMPLETE = 4,
-       RESTART_DP_TIMING = 8, RESTART_DP_MIN = 88, RESTART_DP_MAX = 192 };
+       RESTART_DP_TIMING = 8, RESTART_DP_MIN = 88, RESTART_DP_MAX = 224 };
 struct restart_pass {
     uint32_t from, end, start_latch, paint[2], guard, ack, failed;
     struct bracket offer, fetched, dp;
