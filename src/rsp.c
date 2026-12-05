@@ -5733,9 +5733,8 @@ __attribute__((cold)) bool accu_rdp_partial_rsp_run(uint32_t start, uint32_t end
     return false;
 }
 
-__attribute__((cold)) bool accu_rsp_startup_prepare(void)
+__attribute__((cold)) bool accu_rsp_dma_work_prepare(const uint32_t *code, unsigned words)
 {
-    const unsigned words = accu_rsp_startup_end - accu_rsp_startup_code;
     const unsigned regs[] = {1, 2, 3, 4, 5, 6, 7};
     _Static_assert(RSP_STARTUP_IMEM == PROGRAM_OFFSET, "Startup program uses the saved IMEM slot");
     save_dma_addresses();
@@ -5746,7 +5745,12 @@ __attribute__((cold)) bool accu_rsp_startup_prepare(void)
         return false;
     for (unsigned i = 0; i < sizeof regs / sizeof *regs; ++i)
         restore.dma_register[i] = sp_dmem[SAVED_REGISTER_OFFSET / 4 + i];
-    write_program(accu_rsp_startup_code, words);
+    write_program(code, words);
     sync_access();
     return true;
+}
+
+__attribute__((cold)) bool accu_rsp_startup_prepare(void)
+{
+    return accu_rsp_dma_work_prepare(accu_rsp_startup_code, accu_rsp_startup_end - accu_rsp_startup_code);
 }

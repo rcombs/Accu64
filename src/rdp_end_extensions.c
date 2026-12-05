@@ -1,4 +1,6 @@
 #include "rdp_test.h"
+#include "device_overlap.h"
+#include "rdp_startup.h"
 #include "rdp_vi.h"
 #include "rdram_fixtures.h"
 
@@ -163,7 +165,8 @@ static bool prime(void)
     return prime_depth(clear_depth);
 }
 
-static void build_list(uint32_t ends[OFFERS], bool nops, enum draw_mode mode)
+static void build_group_list(uint32_t ends[OFFERS], bool nops, enum draw_mode mode,
+                             unsigned groups, bool reverse)
 {
     uint32_t *const base = area(COMMANDS);
     uint32_t *p = base;
@@ -177,29 +180,36 @@ static void build_list(uint32_t ends[OFFERS], bool nops, enum draw_mode mode)
         command(&p, 0xf2000000, (31 * 4 << 12) | 4);
     }
     ends[0] = bus(p);
-    for (unsigned group = 0; group < GROUPS; ++group) {
+    for (unsigned group = 0; group < groups; ++group) {
         if (nops) {
             command(&p, 0, 0);
         } else {
-            const unsigned tile = group / (GROUPS / 2);
+            const unsigned tile = (group / (groups / 2)) ^ reverse;
             command(&p, 0xe7000000, 0);
             command(&p, 0xfd10001f, bus(area(TEXTURE) + tile * TEX_BANK_WORDS));
             command(&p, 0xf5100000, 0x07000000); /* Load tile, TMEM zero. */
             command(&p, 0xe6000000, 0);
             command(&p, 0xf3000000, 0x07000000 | (63 << 12) | 256);
+            const unsigned first_draw = (GROUPS - groups) * GROUP_DRAWS / 2;
+            const unsigned index = first_draw + (group % (groups / 2)) * GROUP_DRAWS;
             for (unsigned i = 0; i < GROUP_DRAWS; ++i)
-                draw_triangle(&p, tile, (group % (GROUPS / 2)) * GROUP_DRAWS + i, mode);
+                draw_triangle(&p, tile, index + i, mode);
         }
         ends[group + 1] = bus(p);
     }
     command(&p, 0xe9000000, 0);
-    ends[OFFERS - 1] = bus(p);
+    ends[groups + 1] = bus(p);
     data_cache_hit_writeback(base, (p - base) * sizeof *p);
 
     _Static_assert((6 + GROUPS * (5 + GROUP_DRAWS * TRIANGLE_WORDS / 2)) * 8 <= TEXTURE - COMMANDS,
                    "Command stream must end before the texture");
     _Static_assert(DEPTH + (SURFACE_WORDS + 1) * 4 <= ACCU_OPAQUE_BYTES,
                    "Surfaces and guards must fit the arena");
+}
+
+static void build_list(uint32_t ends[OFFERS], bool nops, enum draw_mode mode)
+{
+    build_group_list(ends, nops, mode, GROUPS, false);
 }
 
 static struct sample observe(uint32_t start)
@@ -1399,9 +1409,14 @@ __attribute__((cold)) static void emit_lookahead(struct text_chunk *, rdp_text_l
 __attribute__((cold)) static void emit_drained_freeze(struct text_chunk *, rdp_text_line);
 __attribute__((cold)) static void emit_shade_blend(unsigned, struct text_chunk *, rdp_text_line);
 __attribute__((cold)) static void emit_end_issue(struct text_chunk *, rdp_text_line);
+__attribute__((cold)) static void emit_short_sp(struct text_chunk *, rdp_text_line);
 
 __attribute__((cold)) void accu_rdp_end_extensions_emit(unsigned id, struct text_chunk *chunk, rdp_text_line emit)
 {
+    if (id == RDP_SHORT_SP_ID) {
+        emit_short_sp(chunk, emit);
+        return;
+    }
     if (id == RDP_END_ISSUE_ID) {
         emit_end_issue(chunk, emit);
         return;
@@ -2172,7 +2187,7 @@ __attribute__((cold)) static void emit_shade_blend(unsigned id, struct text_chun
 enum { ISSUE_BULK, ISSUE_SHADOW, ISSUE_PACED, ISSUE_REGISTER, ISSUE_SPARSE, ISSUE_ARMS };
 enum {
     ISSUE_TRIALS = 2 * ISSUE_ARMS, ISSUE_FIRST_DUE = 2048, ISSUE_FIRST_GAP = 1024,
-    ISSUE_STEP = 384, ISSUE_LEAD = 256,
+    ISSUE_STEP = 384, ISSUE_LEAD = 256, ISSUE_FIRST_LEAD = 1024,
     ISSUE_PROLOGUE = 5 * 8, ISSUE_STRIDE = 3 * 8,
     ISSUE_LIST_BYTES = (6 + GROUPS * (5 + GROUP_DRAWS * TRIANGLE_WORDS / 2)) * 8,
     ISSUE_LAST = (ISSUE_LIST_BYTES - ISSUE_PROLOGUE + ISSUE_STRIDE - 1) / ISSUE_STRIDE,
@@ -2202,20 +2217,22 @@ static void note_issue_sample(struct trial *r, const struct sample *s)
     note_issue_edge(&r->dp, s->ticks, s->mi & MI_DP);
 }
 
-static void wait_issue_sample(struct issue_trial *t, uint32_t target)
+static void wait_issue_sample(struct issue_trial *t, uint32_t start, uint32_t target)
 {
     if (t->stream.arm == ISSUE_BULK && !t->stream.dp.hi) {
-        uint32_t before;
-        while ((before = TICKS_READ() - t->start) < target) {
-            ++t->polls;
+        uint32_t before, polls = 0, latest = t->stream.dp.lo;
+        while ((before = TICKS_READ() - start) < target) {
+            ++polls;
             if (*mi_interrupt & MI_DP) {
-                t->stream.dp.hi = TICKS_READ() - t->start;
+                t->stream.dp.hi = TICKS_READ() - start;
                 break;
             }
-            t->stream.dp.lo = before;
+            latest = before;
         }
+        t->stream.dp.lo = latest;
+        t->polls += polls;
     }
-    wait_until(t->start, target);
+    wait_until(start, target);
 }
 
 /* Shared issue loop. Bulk arms visit only the sampling slots, so they do
@@ -2226,13 +2243,14 @@ __attribute__((noinline)) static void run_issue_schedule(struct issue_trial *t,
 {
     struct trial *const r = &t->stream;
     const unsigned arm = r->arm;
+    const uint32_t start = t->start;
     const bool bulk = arm == ISSUE_BULK || arm == ISSUE_SPARSE;
     const bool cached = arm == ISSUE_SHADOW || arm == ISSUE_PACED;
     uint32_t lookup_ticks = 0, issue_ticks = 0, late = 0, proof = 0, writes = 0;
     uint32_t target = ISSUE_FIRST_DUE, end = r->from + ISSUE_PROLOGUE;
     for (unsigned slot = 0; slot <= ISSUE_LAST;) {
         const bool landmark = slot <= 1 || slot == ISSUE_LAST || slot % 64 == 0;
-        const uint32_t lo = TICKS_READ() - t->start;
+        const uint32_t lo = TICKS_READ() - start;
         uint32_t issued_end = end;
         uint32_t due = target;
         if (cached) {
@@ -2241,39 +2259,40 @@ __attribute__((noinline)) static void run_issue_schedule(struct issue_trial *t,
         } else if (slot == ISSUE_LAST) {
             issued_end = r->end;
         }
-        lookup_ticks += TICKS_READ() - t->start - lo;
+        lookup_ticks += TICKS_READ() - start - lo;
         proof += due ^ issued_end;
 
         struct offer *o = NULL;
         if (landmark) {
             if (slot)
-                wait_issue_sample(t, due - ISSUE_LEAD);
+                wait_issue_sample(t, start, due - ISSUE_LEAD);
             else
-                wait_until(t->start, due - ISSUE_LEAD);
+                /* The first snapshot runs with cold observer code. */
+                wait_until(start, due - ISSUE_FIRST_LEAD);
             o = &r->offers[r->count++];
             o->target = due;
             o->end = issued_end;
-            o->before = observe(t->start);
+            o->before = observe(start);
             note_issue_sample(r, &o->before);
         }
         if (slot)
-            wait_issue_sample(t, due);
+            wait_issue_sample(t, start, due);
         else
-            wait_until(t->start, due);
-        const uint32_t before = TICKS_READ() - t->start;
+            wait_until(start, due);
+        const uint32_t before = TICKS_READ() - start;
         if (arm == ISSUE_PACED || slot == 0) {
             dpc[DPC_END] = arm == ISSUE_PACED ? issued_end : r->end;
             ++writes;
         }
         dma_barrier();
-        const uint32_t after = TICKS_READ() - t->start;
+        const uint32_t after = TICKS_READ() - start;
         issue_ticks += after - before;
         if (after - due > late)
             late = after - due;
 
         if (o) {
             o->write = (struct bracket){before, after};
-            o->after = observe(t->start);
+            o->after = observe(start);
             note_issue_sample(r, &o->after);
         }
         unsigned step = 1;
@@ -2443,11 +2462,6 @@ __attribute__((cold)) static void end_issue(struct accu_result *result)
     accu_exact(result, failed, 0);
 }
 
-const struct accu_test accu_rdp_end_issue_tests[] = {
-    {RDP_END_ISSUE_ID, "rdp.end-offer-issue-timing", end_issue},
-    {0},
-};
-
 __attribute__((cold)) static void emit_end_issue(struct text_chunk *chunk, rdp_text_line emit)
 {
     for (unsigned i = 0; i < issue_count; ++i) {
@@ -2476,3 +2490,258 @@ __attribute__((cold)) static void emit_end_issue(struct text_chunk *chunk, rdp_t
         }
     }
 }
+
+enum {
+    SHORT_SP_GROUPS = 8, SHORT_SP_OFFERS = 64, SHORT_SP_SAMPLES = 3,
+    SHORT_SP_TRIALS = 8, SHORT_SP_ROUNDS = 1024, SHORT_SP_FIRST = 2048, SHORT_SP_STEP = 1024,
+    SHORT_SP_PROLOGUE = 40, SHORT_SP_STRIDE = 96, SHORT_SP_INTERRUPT = 1,
+    SHORT_SP_HALTED = SP_STATUS_HALTED | SP_STATUS_DMA_BUSY | SP_STATUS_DMA_FULL,
+    SHORT_SP_SOURCE = 0x19000, SHORT_SP_OTHER = 0x19800, SHORT_SP_WORDS = RSP_STARTUP_BYTES / 4,
+    SHORT_SP_JITTER = 128, SHORT_SP_PAYLOAD = 128,
+    SHORT_SP_DELAY_MIN = 100000, SHORT_SP_DELAY_MAX = 125000,
+};
+struct short_sp_run {
+    struct trial draw;
+    struct bracket writes[SHORT_SP_OFFERS];
+    uint32_t target[SHORT_SP_OFFERS];
+    uint32_t remaining[SHORT_SP_SAMPLES], status[SHORT_SP_SAMPLES];
+    uint32_t sp_pc, sp_mi, sp_mem, sp_dram;
+};
+static struct short_sp_run *short_sp_runs;
+static unsigned short_sp_count;
+static volatile uint32_t *const short_sp_regs = (void *)0xa4040000;
+static volatile uint32_t *const short_sp_dmem = (void *)0xa4000000;
+static volatile uint32_t *const short_sp_pc = (void *)0xa4080000;
+
+static void restore_short_sp(void)
+{
+    accu_overlap_sp_restore();
+    restore_extensions();
+}
+
+static void stage_short_sp(bool writes)
+{
+    volatile uint32_t *const imem = (void *)(0xa4001000 + RSP_STARTUP_IMEM);
+    imem[accu_short_sp_second - accu_short_sp_begin] = *accu_short_sp_second | (writes ? 0x800u : 0);
+    volatile uint32_t *const source = UncachedAddr(area(SHORT_SP_SOURCE));
+    volatile uint32_t *const other = UncachedAddr(area(SHORT_SP_OTHER));
+    for (unsigned i = 0; i <= SHORT_SP_WORDS; ++i) {
+        source[i] = guard ^ i;
+        other[i] = ~source[i];
+    }
+    short_sp_dmem[RSP_STARTUP_INPUT / 4] = bus(area(SHORT_SP_SOURCE));
+    short_sp_dmem[RSP_STARTUP_INPUT / 4 + 1] = bus(area(SHORT_SP_OTHER));
+    short_sp_dmem[RSP_STARTUP_SUM / 4] = SHORT_SP_ROUNDS;
+    short_sp_dmem[RSP_STARTUP_DATA / 4 + SHORT_SP_WORDS] = guard;
+    *short_sp_pc = RSP_STARTUP_IMEM;
+    *sp_status = SP_WSTATUS_CLEAR_INTR | SP_WSTATUS_CLEAR_BROKE |
+                 SP_WSTATUS_CLEAR_SSTEP | SP_WSTATUS_SET_INTR_BREAK;
+    dma_barrier();
+}
+
+static void short_sp_sample(struct short_sp_run *run, unsigned i)
+{
+    run->remaining[i] = short_sp_dmem[RSP_STARTUP_SUM / 4];
+    run->status[i] = *sp_status;
+}
+
+static bool short_sp_payload(const struct short_sp_run *run, bool writes)
+{
+    volatile const uint32_t *const source = UncachedAddr(area(SHORT_SP_SOURCE));
+    volatile const uint32_t *const other = UncachedAddr(area(SHORT_SP_OTHER));
+    if (run->remaining[2] || (run->status[2] & 15u) != 3 || !(run->sp_mi & SHORT_SP_INTERRUPT) ||
+        run->sp_mem != RSP_STARTUP_DATA + RSP_STARTUP_BYTES ||
+        run->sp_dram != bus(area(SHORT_SP_OTHER)) + RSP_STARTUP_BYTES ||
+        short_sp_dmem[RSP_STARTUP_DATA / 4 + SHORT_SP_WORDS] != guard || other[SHORT_SP_WORDS] != ~(guard ^ SHORT_SP_WORDS))
+        return false;
+    for (unsigned i = 0; i <= SHORT_SP_WORDS; ++i) {
+        if (source[i] != (guard ^ i))
+            return false;
+        if (i < SHORT_SP_WORDS) {
+            const uint32_t data = writes ? source[i] : ~source[i];
+            if (other[i] != data || short_sp_dmem[RSP_STARTUP_DATA / 4 + i] != data)
+                return false;
+        }
+    }
+    return true;
+}
+
+static void offer_short_sp(struct short_sp_run *run, uint32_t start)
+{
+    struct trial *const r = &run->draw;
+    for (unsigned i = 0; i < SHORT_SP_OFFERS; ++i) {
+        const uint32_t due = run->target[i];
+        const uint32_t end = i == SHORT_SP_OFFERS - 1 ? r->end : r->from + SHORT_SP_PROLOGUE + SHORT_SP_STRIDE * i;
+        const bool anchor = !i || i == SHORT_SP_OFFERS / 2 || i == SHORT_SP_OFFERS - 1;
+        struct offer *sample = NULL;
+        if (anchor) {
+            wait_until(start, due - PRE_OFFER);
+            sample = &r->offers[r->count++];
+            sample->target = due;
+            sample->end = end;
+            sample->before = observe(start);
+        }
+        wait_until(start, due);
+        const uint32_t lo = TICKS_READ() - start;
+        dpc[DPC_END] = end;
+        dma_barrier();
+        const uint32_t hi = TICKS_READ() - start;
+        run->writes[i] = (struct bracket){lo, hi};
+        if (lo - due > SHORT_SP_JITTER)
+            r->failed |= SCHEDULE;
+        if (sample) {
+            sample->write = run->writes[i];
+            sample->after = observe(start);
+            if (sample->after.end != end || sample->after.current < r->from ||
+                sample->after.current > end || (sample->after.mi & MI_DP && end != r->end))
+                r->failed |= REGISTER_STATE;
+        }
+        if (!i || i == SHORT_SP_OFFERS - 1)
+            short_sp_sample(run, !!i);
+    }
+}
+
+static bool measure_short_sp(struct short_sp_run *run, const struct short_sp_run *active, unsigned pair)
+{
+    struct trial *const r = &run->draw;
+    const bool writes = pair == 1 || pair == 2;
+    r->arm = 2 * pair + !!active;
+    if (!prime()) {
+        r->failed = SETUP;
+        return false;
+    }
+    uint32_t ends[OFFERS];
+    build_group_list(ends, false, ORIGINAL, SHORT_SP_GROUPS, pair >= 2);
+    r->from = bus(area(COMMANDS));
+    r->end = ends[SHORT_SP_GROUPS + 1];
+    r->sp = *sp_status;
+    r->vi = vi[0];
+    r->ai_len = ai[1];
+    r->ai_status = ai[3];
+    for (unsigned i = 0; i < SHORT_SP_OFFERS; ++i)
+        run->target[i] = active ? active->writes[i].lo : SHORT_SP_FIRST + SHORT_SP_STEP * i;
+    stage_short_sp(writes);
+    dpc[DPC_START] = r->from;
+    dma_barrier();
+    inflight = true;
+    const uint32_t start = TICKS_READ();
+    *sp_status = active ? SP_WSTATUS_SET_HALT : SP_WSTATUS_CLEAR_HALT;
+    dma_barrier();
+    offer_short_sp(run, start);
+    finish(r, start);
+
+    const struct sample *s = &r->terminal;
+    const bool complete = r->fetched.hi && r->dp.hi && s->end == r->end && s->current == r->end &&
+        !(s->status & (DPC_BUSY | FREEZE)) && (s->mi & MI_DP) && !(r->ack & MI_DP);
+    if (!complete)
+        r->failed |= COMPLETION;
+    inflight = !complete;
+    if (!active)
+        while ((*sp_status & SHORT_SP_HALTED) != SP_STATUS_HALTED &&
+               TICKS_READ() - start < END_LIMIT) {}
+    short_sp_sample(run, 2);
+    run->sp_pc = *short_sp_pc;
+    run->sp_mi = *mi_interrupt;
+    run->sp_mem = short_sp_regs[0];
+    run->sp_dram = short_sp_regs[1];
+    if (active) {
+        for (unsigned i = 0; i < SHORT_SP_SAMPLES; ++i)
+            if ((run->status[i] & 15u) != 1 || run->remaining[i] != SHORT_SP_ROUNDS || (run->sp_mi & SHORT_SP_INTERRUPT))
+                r->failed |= SHORT_SP_PAYLOAD;
+    } else {
+        if (!run->remaining[1] || run->remaining[1] >= run->remaining[0] ||
+            (run->status[0] & 3u) || (run->status[1] & 3u) || !short_sp_payload(run, writes))
+            r->failed |= SHORT_SP_PAYLOAD;
+        *sp_status = SP_WSTATUS_CLEAR_INTR | SP_WSTATUS_CLEAR_BROKE;
+        dma_barrier();
+        if (*mi_interrupt & SHORT_SP_INTERRUPT)
+            r->failed |= SHORT_SP_PAYLOAD;
+    }
+    if (complete) {
+        check_surfaces(r, false);
+        if (r->color_hash != 0x438d4965 || r->depth_hash != 0x16f0eec5)
+            r->failed |= DRAW;
+    }
+    return complete && (run->status[2] & SHORT_SP_HALTED) == SP_STATUS_HALTED;
+}
+
+__attribute__((noinline)) static struct bracket short_sp_edge(const struct short_sp_run *run, unsigned edge, bool relative)
+{
+    struct bracket ticks = edge ? run->draw.dp : run->draw.fetched;
+    if (relative) {
+        const struct bracket last = run->writes[SHORT_SP_OFFERS - 1];
+        ticks.lo -= last.hi;
+        ticks.hi -= last.lo;
+    }
+    return ticks;
+}
+
+__attribute__((cold)) static void short_sp_matched_end(struct accu_result *result)
+{
+    short_sp_count = 0;
+    if (!idle(result))
+        return;
+    if (!short_sp_runs)
+        short_sp_runs = malloc(SHORT_SP_TRIALS * sizeof *short_sp_runs);
+    if (!short_sp_runs) {
+        accu_skip(result, 2);
+        return;
+    }
+    if (!prepare(result) || !accu_overlap_sp_claim(result))
+        return;
+    accu_on_cleanup(restore_short_sp);
+    if (!accu_rsp_dma_work_prepare(accu_short_sp_begin, accu_short_sp_end - accu_short_sp_begin)) {
+        accu_skip(result, 3);
+        return;
+    }
+    uint32_t failure = 0;
+    for (unsigned i = 0; i < SHORT_SP_TRIALS; ++i) {
+        struct short_sp_run *const run = &short_sp_runs[short_sp_count++];
+        *run = (struct short_sp_run){0};
+        const bool complete = measure_short_sp(run, i % 2 ? run - 1 : NULL, i / 2);
+        if (run->draw.failed)
+            failure |= 1u << i;
+        if (!complete)
+            break;
+        if (i % 2) {
+            for (unsigned edge = 0; edge < 2; ++edge) {
+                const struct bracket active = short_sp_edge(run - 1, edge, true);
+                const struct bracket idle = short_sp_edge(run, edge, true);
+                if ((int32_t)(active.lo - idle.hi) < SHORT_SP_DELAY_MIN ||
+                    (int32_t)(active.hi - idle.lo) > SHORT_SP_DELAY_MAX)
+                    failure |= 1u << (SHORT_SP_TRIALS + edge * (SHORT_SP_TRIALS / 2) + i / 2);
+            }
+        }
+    }
+    accu_exact(result, failure, 0);
+}
+
+__attribute__((cold)) static void emit_short_sp(struct text_chunk *chunk, rdp_text_line emit)
+{
+    for (unsigned i = 0; i < short_sp_count; ++i) {
+        const struct short_sp_run *const run = &short_sp_runs[i];
+        const struct trial *const r = &run->draw;
+        emit_trial(RDP_SHORT_SP_ID, i, r, "RDPSHORT", chunk, emit);
+        emit(chunk, "ACCU64/1 RDPSHORTSP %u %u %u %u %03x %03x %03x %03x %02x %04x %06x\n",
+             i, run->remaining[0], run->remaining[1], run->remaining[2], run->status[0], run->status[1],
+             run->status[2], run->sp_pc, run->sp_mi, run->sp_mem, run->sp_dram);
+        for (unsigned j = 0; j < SHORT_SP_OFFERS && run->writes[j].hi; ++j)
+            emit(chunk, "ACCU64/1 RDPSHORTWRITE %u %u %u %u %u %+d\n", i, j, run->target[j],
+                 run->writes[j].lo, run->writes[j].hi, (int32_t)(run->writes[j].lo - run->target[j]));
+        static const char *const edges[] = {"current", "dp", "end-current", "end-dp"};
+        if (i % 2 && r->fetched.hi && r->dp.hi && run[-1].draw.fetched.hi && run[-1].draw.dp.hi) {
+            for (unsigned e = 0; e < 4; ++e) {
+                const struct bracket x = short_sp_edge(run - 1, e & 1, e >= 2);
+                const struct bracket y = short_sp_edge(run, e & 1, e >= 2);
+                emit(chunk, "ACCU64/1 RDPSHORTDELTA %u %s %+d %+d\n", i / 2, edges[e],
+                     (int32_t)x.lo - (int32_t)y.hi, (int32_t)x.hi - (int32_t)y.lo);
+            }
+        }
+    }
+}
+
+const struct accu_test accu_rdp_end_issue_tests[] = {
+    {RDP_END_ISSUE_ID, "rdp.end-offer-issue-timing", end_issue},
+    {RDP_SHORT_SP_ID, "rdp.short-sp-matched-end", short_sp_matched_end},
+    {0},
+};

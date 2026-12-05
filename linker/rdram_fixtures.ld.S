@@ -39,10 +39,7 @@ SECTIONS {
         build/vi_paced_rdp.o(.bss.renderer_tail)
 #endif
         build/sp_io_full.o(.bss.sp_io_results)
-        build/wrapping_dma_bandwidth.o(.bss.admit_runs)
 
-        build/memory_map.o(.bss.*)
-        build/memory_bus.o(.bss.*)
         *(.gnu.linkonce.b.accu64_map_traces)
         /* Result rows grow with the catalog; preserve the fixed COPY slots. */
         *(.gnu.linkonce.b.accu64_rows)
@@ -51,8 +48,7 @@ SECTIONS {
      * Use BSS inputs so the ELF loader zeroes this space at startup.
      * The ordinary inputs between slots can use the intervening space.
      */
-    .accu64_fixtures 0x800ac000 : ALIGN(8192) {
-        *libc.a:*(.bss)
+    .accu64_fixtures 0x800ac160 : ALIGN(16) {
         build/boot.o(.bss.runtime .bss.empty_words)
         build/contention.o(.bss.saved_vi)
         FIXTURE(contention_pif,     0x800ac1f0, 0x40)
@@ -80,6 +76,10 @@ SECTIONS {
         build/badvaddr.o(.bss.*)
         build/sp_io_full.o(.bss.probe)
         build/cop1_convert.o(.bss.*)
+        build/memory_map.o(.bss.*)
+        build/memory_bus.o(.bss.*)
+        /* libc's CPU-only state uses the remaining gap before memory DMA. */
+        *libc.a:*(.bss)
         FIXTURE(memory_dma,         0x801c6000, 0x20000)
         FIXTURE(memory_pool,        0x801e6000, 0x40000)
         build/memory.o(.bss.cohorts)
@@ -139,6 +139,7 @@ SECTIONS {
         build/rdp_end_extensions.o(.bss.ip2_trials)
 #endif
         *(.gnu.linkonce.b.accu64_late_map_traces)
+        build/wrapping_dma_bandwidth.o(.bss.admit_runs)
 #if DIAGNOSTIC_ROWS == 0
         *(.gnu.linkonce.b.accu64_shade_blend)
 #endif

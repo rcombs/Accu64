@@ -46,3 +46,39 @@ accu_rsp_startup_dma:
     nop
 accu_rsp_startup_end:
     .set pop
+
+/* Read one local buffer, then read from or write to a second DRAM region.
+ * Both versions issue identical single-row lengths and poll the same BUSY.
+ * Progress is published after both transfers in each round have drained. */
+    .set push
+    .set noreorder
+    .set noat
+    .balign 4
+    .globl accu_short_sp_begin
+    .globl accu_short_sp_second
+    .globl accu_short_sp_end
+accu_short_sp_begin:
+    lw      $1,RSP_STARTUP_INPUT($0)
+    lw      $2,RSP_STARTUP_INPUT + 4($0)
+    ori     $3,$0,RSP_STARTUP_DATA
+    ori     $4,$0,RSP_STARTUP_BYTES - 1
+    lw      $7,RSP_STARTUP_SUM($0)
+1:  mtc0    $3,$0
+    mtc0    $1,$1
+    mtc0    $4,$2
+2:  mfc0    $5,$6
+    bne     $5,$0,2b
+     nop
+    mtc0    $3,$0
+    mtc0    $2,$1
+accu_short_sp_second:
+    mtc0    $4,$2
+3:  mfc0    $5,$6
+    bne     $5,$0,3b
+     nop
+    addiu   $7,$7,-1
+    bne     $7,$0,1b
+     sw     $7,RSP_STARTUP_SUM($0)
+    break   0
+accu_short_sp_end:
+    .set pop

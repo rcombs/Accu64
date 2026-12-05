@@ -16,6 +16,8 @@
 enum { RDP_STARTUP_ID = 1146 };
 extern const uint32_t accu_rsp_startup_code[], accu_rsp_startup_dma[], accu_rsp_startup_end[];
 bool accu_rsp_startup_prepare(void);
+bool accu_rsp_dma_work_prepare(const uint32_t *, unsigned words);
+extern const uint32_t accu_short_sp_begin[], accu_short_sp_second[], accu_short_sp_end[];
 extern const struct accu_test accu_rdp_startup_tests[];
 void accu_rdp_startup_emit(unsigned id, struct text_chunk *, rdp_text_line);
 #endif
