@@ -39,6 +39,12 @@ SECTIONS {
         build/badvaddr.o(.bss.*)
         build/sp_io_full.o(.bss.*)
         build/cop1_convert.o(.bss.*)
+#if ACCU64_RDP_FROZEN_QUEUE
+        /* The optional RDP command buffer uses the upper BSS headroom.
+         * Keep CPU-only result records here in that diagnostic build. */
+        build/ai.o(.bss.continuity_trials)
+        build/rdp_end_extensions.o(.bss.ip2_trials)
+#endif
     }
     /* Inside the SDK BSS bounds, in the same load segment as .sbss and .bss.
      * Use BSS inputs so the ELF loader zeroes this space at startup.

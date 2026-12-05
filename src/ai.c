@@ -2,6 +2,7 @@
 #include "ai_setup.h"
 #include "contention.h"
 #include "rdram_fixtures.h"
+#include "rdp_test.h"
 #include "mode_config.inc"
 
 #include <libdragon.h>
@@ -424,6 +425,264 @@ static void dac_pair(struct accu_result *result)
 DAC_CASES(DAC)
 #undef DAC
 
+enum {
+    CONTINUITY_RATE = 1520, CONTINUITY_FIRST = 1024, CONTINUITY_SECOND = 1536,
+    CONTINUITY_SECOND_OFFSET = 0x2000, CONTINUITY_ARMS = 3, CONTINUITY_TRIALS = 6,
+    CONTINUITY_GAP_BEGIN = 2, CONTINUITY_GAP_END = 3,
+    CONTINUITY_LEN_SLACK = 48, CONTINUITY_TIMER = 0x8000,
+    CONTINUITY_EDGE = 1, CONTINUITY_LENGTH = 2,
+    CONTINUITY_IRQ = 4, CONTINUITY_DRAIN = 8, CONTINUITY_WRAP = 16,
+    CONTINUITY_WORK = 32, CONTINUITY_SETUP = 64,
+};
+enum { CONTINUITY_QUIET, CONTINUITY_CPU, CONTINUITY_ROLLOVER };
+static const uint32_t continuity_seed = 0xfff80000u;
+static const struct continuity_checkpoint {
+    uint32_t count, expected_length, fifo, mi;
+} continuity_checkpoints[] = {
+    /* #413 gives about 1465.5 Count per four bytes. Round LEN to a beat. */
+    {  20000,  968, AI_BUSY | AI_FULL, 0 },
+    { 140000,  640, AI_BUSY | AI_FULL, 0 },
+    { 260000,  312, AI_BUSY | AI_FULL, 0 },
+    { 540000, 1088, AI_BUSY, MI_AI },
+    { 720000,  592, AI_BUSY, MI_AI },
+    { 880000,  160, AI_BUSY, MI_AI },
+    {1060000,    0, 0, MI_AI },
+};
+enum { CONTINUITY_SAMPLES = sizeof continuity_checkpoints / sizeof *continuity_checkpoints };
+struct continuity_sample {
+    uint32_t lo, hi, first, length, last, mi, cause;
+};
+struct continuity_trial {
+    uint32_t arm, failed, start, cpu_status, mask, work;
+    uint32_t offer_lo, offer_hi, compare, saved_count, restored_count;
+    struct continuity_sample pre, offered, ack, sample[CONTINUITY_SAMPLES], final_ack;
+};
+static struct continuity_trial continuity_trials[CONTINUITY_TRIALS];
+static unsigned continuity_trial_count;
+static uint32_t continuity_count, continuity_compare, continuity_timer;
+static bool continuity_clock_owned;
+
+static void continuity_set_count(uint32_t count)
+{
+    __asm__ volatile("mtc0 %0,$9; nop; nop; nop" :: "r"(count) : "memory");
+}
+
+static uint32_t continuity_restore_count(void)
+{
+    /* Borrow Count with the CPU timer masked. Preserve an already-pending
+     * IP7 and clear a match caused by the trial clock. */
+    if (!continuity_timer && (C0_CAUSE() & CONTINUITY_TIMER))
+        C0_WRITE_COMPARE(continuity_compare);
+    const uint32_t restored = continuity_count + (TICKS_READ() - continuity_seed);
+    continuity_set_count(restored);
+    continuity_clock_owned = false;
+    return restored;
+}
+
+static void continuity_restore(void)
+{
+    if (continuity_clock_owned)
+        (void)continuity_restore_count();
+    restore_ai();
+    uint32_t command = 0;
+    for (unsigned bit = 0; bit < 6; ++bit)
+        command |= (saved_mask & (1u << bit) ? 2u : 1u) << (2 * bit);
+    *mi_mask = command;
+    __asm__ volatile("sync" ::: "memory");
+}
+
+static struct continuity_sample continuity_read(void)
+{
+    struct continuity_sample s;
+    s.lo = TICKS_READ();
+    s.first = ai[AI_STATUS];
+    s.length = ai[AI_LEN];
+    s.last = ai[AI_STATUS];
+    s.mi = *mi_pending;
+    s.cause = C0_CAUSE();
+    s.hi = TICKS_READ();
+    return s;
+}
+
+static bool continuity_fifo(const struct continuity_sample *s, uint32_t fifo)
+{
+    const uint32_t mask = AI_BUSY | AI_FULL;
+    return (s->first & mask) == fifo && (s->last & mask) == fifo;
+}
+
+static void continuity_wait(uint32_t start, uint32_t when, bool compute, uint32_t *work)
+{
+    if (compute) {
+        uint32_t value = *work;
+        while ((uint32_t)(TICKS_READ() - start) < when) {
+            /* Only cached instructions and a dependent ALU chain in the gap. */
+            __asm__ volatile(".rept 64\naddiu %0,%0,1\n.endr" : "+r"(value));
+        }
+        *work = value;
+    } else {
+        while ((uint32_t)(TICKS_READ() - start) < when) {}
+    }
+}
+
+static bool measure_continuity(struct continuity_trial *r)
+{
+    ai[AI_CONTROL] = 1;
+    ai[AI_RATE] = CONTINUITY_RATE;
+    ai[AI_BITRATE] = 22;
+    ai[AI_STATUS] = 0;
+    __asm__ volatile("sync" ::: "memory");
+    r->cpu_status = C0_STATUS();
+    r->mask = *mi_mask;
+    r->compare = C0_COMPARE();
+    r->pre = continuity_read();
+    if (!continuity_fifo(&r->pre, 0) || r->pre.length || (r->pre.mi & MI_AI) ||
+        (r->cpu_status & 1u) || r->mask != MI_AI) {
+        r->failed = CONTINUITY_SETUP;
+        return false;
+    }
+    if (r->arm == CONTINUITY_ROLLOVER) {
+        if (r->cpu_status & CONTINUITY_TIMER) {
+            r->failed = CONTINUITY_SETUP;
+            return false;
+        }
+        continuity_compare = r->compare;
+        continuity_timer = C0_CAUSE() & CONTINUITY_TIMER;
+        continuity_count = r->saved_count = TICKS_READ();
+        continuity_clock_owned = true;
+        continuity_set_count(continuity_seed);
+    }
+
+    r->start = r->offer_lo = TICKS_READ();
+    queue(0, CONTINUITY_FIRST);
+    queue(CONTINUITY_SECOND_OFFSET / sizeof *accu_ai_pcm, CONTINUITY_SECOND);
+    __asm__ volatile("sync" ::: "memory");
+    r->offer_hi = TICKS_READ();
+    r->offered = continuity_read();
+    /* Keep the first LEN read as a phase observation. Admission permits
+     * up to two eight-byte beats to have been consumed by the read. */
+    if (!continuity_fifo(&r->offered, AI_BUSY | AI_FULL) ||
+        r->offered.length > CONTINUITY_FIRST || r->offered.length < CONTINUITY_FIRST - 16 ||
+        (r->offered.length & 7) ||
+        !(r->offered.mi & MI_AI))
+        r->failed |= CONTINUITY_EDGE;
+
+    /* Clear admission once. The CPU performs no further ACK or FIFO work
+     * until the final checkpoint, so promotion is an independent raw edge. */
+    ai[AI_STATUS] = 0;
+    __asm__ volatile("sync" ::: "memory");
+    r->ack = continuity_read();
+    if (r->ack.mi & MI_AI)
+        r->failed |= CONTINUITY_IRQ;
+    for (unsigned i = 0; i < CONTINUITY_SAMPLES; ++i) {
+        const struct continuity_checkpoint *const c = &continuity_checkpoints[i];
+        const bool compute = r->arm == CONTINUITY_CPU && i == CONTINUITY_GAP_END;
+        continuity_wait(r->start, c->count, compute, &r->work);
+        struct continuity_sample *const s = &r->sample[i];
+        *s = continuity_read();
+        const int32_t signed_len = (int32_t)s->length - (int32_t)c->expected_length;
+        if (!continuity_fifo(s, c->fifo))
+            r->failed |= CONTINUITY_EDGE;
+        if ((s->length & 7) || (c->fifo ?
+            (!s->length || signed_len < -CONTINUITY_LEN_SLACK || signed_len > CONTINUITY_LEN_SLACK) :
+            s->length != 0))
+            r->failed |= CONTINUITY_LENGTH;
+        if ((s->mi & MI_AI) != c->mi)
+            r->failed |= CONTINUITY_IRQ;
+        if ((uint32_t)(s->lo - r->start) < c->count || (uint32_t)(s->hi - r->start) > c->count + 512)
+            r->failed |= CONTINUITY_EDGE;
+    }
+    const struct continuity_sample *const end = &r->sample[CONTINUITY_SAMPLES - 1];
+    if (!continuity_fifo(end, 0) || end->length)
+        r->failed |= CONTINUITY_DRAIN;
+    ai[AI_STATUS] = 0;
+    __asm__ volatile("sync" ::: "memory");
+    r->final_ack = continuity_read();
+    if (r->final_ack.mi & MI_AI)
+        r->failed |= CONTINUITY_IRQ;
+    if (r->arm == CONTINUITY_ROLLOVER) {
+        if (r->start < continuity_seed || r->sample[CONTINUITY_GAP_BEGIN].hi < r->start ||
+            r->sample[CONTINUITY_GAP_END].lo >= r->start)
+            r->failed |= CONTINUITY_WRAP;
+        r->restored_count = continuity_restore_count();
+    }
+    if (r->arm == CONTINUITY_CPU ? !r->work || (r->work & 63u) : r->work != 0)
+        r->failed |= CONTINUITY_WORK;
+    return (r->failed & CONTINUITY_DRAIN) == 0;
+}
+
+static void ai_continuity(struct accu_result *result)
+{
+    continuity_trial_count = 0;
+    volatile const uint32_t *const pi_status = (void *)0xa4600010;
+    if ((*sp_status & 0xfu) != 1 || (dpc[DPC_STATUS] & DPC_BUSY) ||
+        (*pi_status & 3) || (vi[VI_CONTROL] & 3)) {
+        accu_skip(result, 1);
+        return;
+    }
+    uint32_t sr = C0_STATUS();
+    __asm__ volatile("mtc0 %0,$12; nop; nop; nop" :: "r"(sr & ~1u) : "memory");
+    if (!claim_ai(result))
+        return;
+    continuity_clock_owned = false;
+    accu_on_cleanup(continuity_restore);
+    *mi_mask = 0x565; /* Set AI and clear SP, SI, VI, PI and DP. */
+    prepare_silence(CONTINUITY_SECOND_OFFSET + CONTINUITY_SECOND + 0x2000);
+    use_reference_vi_clock();
+
+    uint32_t failed = 0;
+    for (unsigned i = 0; i < CONTINUITY_TRIALS; ++i) {
+        struct continuity_trial *const r = &continuity_trials[continuity_trial_count++];
+        *r = (struct continuity_trial){.arm = i < CONTINUITY_ARMS ? i : CONTINUITY_TRIALS - 1 - i};
+        bool complete = measure_continuity(r);
+        if (r->failed)
+            failed |= r->failed | 1u << (8 + r->arm);
+        if (!complete)
+            break;
+    }
+    accu_exact(result, failed, 0);
+}
+
+static void emit_continuity_sample(struct text_chunk *chunk, rdp_vi_text_line emit, unsigned i,
+                                   const char *stage, unsigned step, uint32_t start,
+                                   const struct continuity_sample *s, int32_t expected)
+{
+    emit(chunk, "ACCU64/1 AICONTLEN %u %s %u %08lX %08lX %lu %lu %08lX %lu %08lX %08lX %08lX %ld\n",
+         i, stage, step, s->lo, s->hi, s->lo - start, s->hi - start, s->first, s->length,
+         s->last, s->mi, s->cause, (int32_t)s->length - expected);
+}
+
+void accu_ai_continuity_emit(struct text_chunk *chunk, rdp_vi_text_line emit)
+{
+    for (unsigned i = 0; i < continuity_trial_count; ++i) {
+        const struct continuity_trial *const r = &continuity_trials[i];
+        emit(chunk, "ACCU64/1 AICONT %u %lu %08lX %08lX %08lX %lu %08lX %08lX %08lX %08lX %08lX\n",
+             i, r->arm, r->failed, r->cpu_status, r->mask, r->work, r->offer_lo, r->offer_hi,
+             r->compare, r->saved_count, r->restored_count);
+        emit_continuity_sample(chunk, emit, i, "pre", 0, r->pre.lo, &r->pre, 0);
+        if (r->failed & CONTINUITY_SETUP)
+            continue;
+        emit_continuity_sample(chunk, emit, i, "offer", 0, r->start, &r->offered, CONTINUITY_FIRST);
+        emit_continuity_sample(chunk, emit, i, "ack", 0, r->start, &r->ack, CONTINUITY_FIRST);
+        for (unsigned j = 0; j < CONTINUITY_SAMPLES; ++j)
+            emit_continuity_sample(chunk, emit, i, "wait", j, r->start, &r->sample[j],
+                                   continuity_checkpoints[j].expected_length);
+        emit_continuity_sample(chunk, emit, i, "lastack", 0, r->start, &r->final_ack, 0);
+    }
+    for (unsigned i = 0; i < CONTINUITY_TRIALS && continuity_trial_count == CONTINUITY_TRIALS; i += CONTINUITY_ARMS) {
+        const bool reverse = i != 0;
+        const struct continuity_trial *const quiet = &continuity_trials[reverse ? CONTINUITY_TRIALS - 1 : 0];
+        for (unsigned j = i; j < i + CONTINUITY_ARMS; ++j) {
+            const struct continuity_trial *const r = &continuity_trials[j];
+            if (r->arm == CONTINUITY_QUIET || (r->failed & CONTINUITY_SETUP))
+                continue;
+            for (unsigned k = 0; k < CONTINUITY_SAMPLES; ++k) {
+                emit(chunk, "ACCU64/1 AICONTDELTA %u %lu %u %ld\n", reverse, r->arm, k,
+                     (int32_t)r->sample[k].length - (int32_t)quiet->sample[k].length);
+            }
+        }
+    }
+}
+
 const struct accu_test accu_ai_tests[] = {
 #define REGISTER_BEAT(id, length, next, rate) {id, "AI " #length "/" #next " @" #rate, beat_##id},
     AI_BEAT_CASES(REGISTER_BEAT)
@@ -437,5 +696,6 @@ const struct accu_test accu_ai_tests[] = {
     {AI_BOOT_SETUP_ID, "AI disabled boot zero and ACK", accu_ai_boot_setup},
 #endif
 
+    {AI_CONTINUITY_ID, "ai.dma-interrupt-masked-continuity", ai_continuity},
     {0},
 };
