@@ -1728,6 +1728,23 @@ same placement. Result bits 0–4 score functional checks,
 bits 5–9 score RSP BUSY timing and bits 10–14 score CPU
 BREAK timing, all in arm order.
 
+ID 1040 emits `SPDMEMREAD` with test ID, visit, phase, arm,
+target Count, SP release and load brackets, remaining
+successor offers, post-load IP2 and failure flags. Arms are
+no DMA, single DMA and queued chain. Phases are +128 and
++2,048. `SPDMEMSTATE` gives visit, phase and arm, the
+bracket and raw STATUS for each side of the load, the
+separate BREAK/IP2 bracket, terminal STATUS and raw MI
+before and after ACK. `SPDMEMEND` gives the same indices,
+both source addresses, terminal PC, MEM_ADDR, DRAM_ADDR
+and LEN aliases.
+
+`SPDMEMDELTA` gives visit, phase, arm, control arm and
+the signed difference of the two load-aperture widths.
+The result uses one byte per arm. Bits 0–4 within each
+byte report data and cursors, IRQ/ACK, return and progress,
+load timing, and BUSY/FULL state respectively.
+
 ID 1155 emits `RDPRING` with ID, reciprocal trial, list
 (0 prior, 1 next), hex START, END and readable START latch,
 then decimal END write, terminal CURRENT and first raw DP

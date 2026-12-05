@@ -446,6 +446,34 @@ trace retains each intermediate pair and wait count.
 
 [Console qualification](qualification.md#rsp-side-512-byte-dma-visibility)
 
+### CPU DMEM read during queued RSP DMA
+
+ID 1040 compares an RSP-issued 2,048-byte incoming DMEM
+transfer on its own and with 256 queued 512-byte successors.
+The RSP uses the pending slot whenever FULL clears. A no-DMA
+arm and the two DMA arms all execute the same tail before BREAK.
+The longer first row provides a stable early BUSY window.
+The successors use the same local starting address and a
+separately patterned RDRAM source.
+
+The CPU launches fresh for each read. It waits in cached code
+to the +128 or +2,048 Count target, takes a bracketed SP_STATUS
+sample, and brackets one uncached progress-word load with CP0
+Count. A dependent integer instruction consumes the loaded word
+inside that aperture. A separate post-load SP_STATUS sample and
+Cause.IP2 witness show whether DMA and RSP work continue. The
+guest counts successor offers still to be issued and polls Cause
+for a separate BREAK bracket before raw MI.SP acknowledgement.
+
+The score separates the DMEM read duration, BUSY/FULL and
+return-before-BREAK behavior from final payload, address and
+interrupt checks. The no-DMA aperture and each signed timing
+difference use the same observer. The paired visits reverse
+both checkpoint and arm order. Scanout, AI and the DPC are idle.
+
+[Raw report format](results.md#text) ·
+[Console qualification](qualification.md#cpu-dmem-read-during-queued-rsp-dma)
+
 ### Single-row DMA page splits
 
 ID 1028 launches an RSP program that offers the same single-row read

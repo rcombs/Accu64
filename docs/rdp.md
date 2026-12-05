@@ -409,7 +409,9 @@ cursors, LEN aliases, BREAK and raw MI.SP acknowledgement.
 
 Each active arm records all 64 actual END write brackets.
 Its matched idle-SP replay uses the active pre-write Counts
-as deadlines. Both arms start on VI half-line 192 with AI
+as deadlines. Active writes can begin up to 256 Count after
+their nominal targets. Idle writes have a 48-Count budget
+against the learned targets. Both arms start on VI half-line 192 with AI
 idle. Blank and visible arms use the same RGBA16 mode,
 timings and scanout origin. The blank arm sets the horizontal
 window to zero. Two visits exchange the draw regions and
