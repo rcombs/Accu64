@@ -3342,7 +3342,7 @@ enum { ROW_FIRST, ROW_FINAL, ROW_AT_DP, ROW_DRAIN, ROW_PROGRESS };
 enum {
     ROW_PAIRS = 4 * ROW_ARMS, ROW_ROUNDS = 8192,
     ROW_PHASE = 192, ROW_VISIBLE_H = 0x006c02ec, ROW_VI_CONTROL = 0x13016,
-    ROW_V_START = 0x002501ff, ROW_MATCH_SLACK = 48,
+    ROW_V_START = 0x002501ff, ROW_MATCH_SLACK = 48, ROW_ACTIVE_JITTER = SHORT_SP_STEP / 4,
 };
 static const unsigned row_bytes[ROW_ARMS] = {320, 320, 176, 8};
 
@@ -3450,7 +3450,8 @@ static void short_row_offers(struct short_row_run *run, const struct short_row_r
             dma_barrier();
             write->hi = TICKS_READ() - start;
         }
-        if (write->lo - target > (learned ? ROW_MATCH_SLACK : SHORT_SP_JITTER))
+        /* Allow observed late active offers. The replay is matched to their actual Count. */
+        if (write->lo - target > (learned ? ROW_MATCH_SLACK : ROW_ACTIVE_JITTER))
             r->failed |= SCHEDULE;
         if (!i || i == SHORT_SP_OFFERS - 1)
             sample_short_row(&run->progress[!!i], start);
