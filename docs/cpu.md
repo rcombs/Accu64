@@ -1,12 +1,40 @@
 # CPU checks
 
-IDs 1–2 exercise exception recovery, 3–9 and 14 check WatchLo, and 10–13 check instruction-cache visibility after SP DMA, and 20–31 measure a CP0 producer-to-consumer delay. ID 699 pairs FR=0 and FR=1 packing schedules. IDs 700–780 check COP1 data-cache and arithmetic timing. IDs 781–795 check integer LW refill history and the adjacent load-use delay. IDs 796–797 time mixed COP1 matrix packing and its individual dependencies. IDs 798–799 measure clean refills across 2 KiB RDRAM pages. Use the stable IDs when comparing the screen, USB text, or binary report. [Result formats](results.md) · [CPU tests](../src/cpu.c)
+IDs 1–2 exercise exception recovery, 3–9 and 14 check WatchLo, 10–13 check instruction-cache visibility after SP DMA, 15 checks BadVAddr retention, 16 checks ERET, and 20–31 measure a CP0 producer-to-consumer delay. ID 699 pairs FR=0 and FR=1 packing schedules. IDs 700–780 check COP1 data-cache and arithmetic timing. IDs 781–795 check integer LW refill history and the adjacent load-use delay. IDs 796–797 time mixed COP1 matrix packing and its individual dependencies. IDs 798–799 measure clean refills across 2 KiB RDRAM pages. Use the stable IDs when comparing the screen, USB text, or binary report. [Result formats](results.md) · [CPU tests](../src/cpu.c)
 
 ## Breakpoint recovery
 
 ID 1 deliberately executes `break 0`. It reports **EXPECTED** with the breakpoint exception, Cause.ExcCode 9. The SDK unwinds the exception frame and returns into the suite's recovery trampoline. ID 2 then checks that the cleanup callback wrote `AC640001`. Later tests should continue normally. [Exception handler](../src/fault.c) · [Recovery trampoline](../src/fault_entry.S)
 
 When debugging a failure, run ID 1 followed by ID 2. If ID 1 reports a mismatch or never returns, trace exception dispatch, the saved EPC and Status, and the ERET target. If it reports a breakpoint but ID 2 fails, trace the restore path and cleanup callback. Record Cause and EPC together. The report includes BadVAddr, whose meaning depends on the exception class. [Result formats](results.md#binary-pages-and-screen-grid)
+
+## ERET and ErrorEPC
+
+Select ID 16 explicitly with `RUN 16` or through the results menu.
+It uses software-set Status bits and private cached memory. CPU interrupt
+delivery is masked during each arm. The assembly saves and restores
+Status, EPC and ErrorEPC around the probe.
+
+| Arm | Entry levels | Expected path | Levels after return | SC result |
+| --- | --- | --- | --- | --- |
+| 0 | Neither | Branch to EPC target without ERET | Neither | 1 |
+| 1 | EXL | ERET to EPC | Neither | 0 |
+| 2 | ERL | ERET to ErrorEPC | Neither | 0 |
+| 3 | ERL and EXL | ERET to ErrorEPC | EXL | 0 |
+
+Both return addresses are distinct valid labels. Each arm loads the same
+private word with LL and attempts SC after reaching its target. The
+instruction immediately after ERET sets a register marker if executed.
+The test separately checks the marker, target, Status, SC result,
+returned word and adjacent memory guard.
+
+Each USB `ERET` record gives the ID, arm, requested Status levels, incoming
+Status, Status before the branch or ERET, Status at the target, restored
+Status, both programmed addresses, the following-instruction marker,
+observed target, SC result, LL word, final word, guard, and failure byte.
+The result word packs the four failure bytes from least to most
+significant. The expected outcomes follow the manual and await console
+qualification. [NEC VR4300 manual, ERET](https://hack64.net/docs/VR43XX.pdf#page=434)
 
 ## BadVAddr startup and retention
 
