@@ -1,6 +1,6 @@
 # CPU checks
 
-IDs 1–2 exercise exception recovery, 3–9 and 14 check WatchLo, 10–13 check instruction-cache visibility after SP DMA, 15 checks BadVAddr retention, 16 checks ERET, and 20–31 measure a CP0 producer-to-consumer delay. ID 699 pairs FR=0 and FR=1 packing schedules. IDs 700–780 check COP1 data-cache and arithmetic timing. IDs 781–795 check integer LW refill history and the adjacent load-use delay. IDs 796–797 time mixed COP1 matrix packing and its individual dependencies. IDs 798–799 measure clean refills across 2 KiB RDRAM pages. Use the stable IDs when comparing the screen, USB text, or binary report. [Result formats](results.md) · [CPU tests](../src/cpu.c)
+IDs 1–2 exercise exception recovery, 3–9 and 14 check WatchLo, 10–13 check instruction-cache visibility after SP DMA, 15 checks BadVAddr retention, 19 checks ERET, and 20–31 measure a CP0 producer-to-consumer delay. ID 699 pairs FR=0 and FR=1 packing schedules. IDs 700–780 check COP1 data-cache and arithmetic timing. IDs 781–795 check integer LW refill history and the adjacent load-use delay. IDs 796–797 time mixed COP1 matrix packing and its individual dependencies. IDs 798–799 measure clean refills across 2 KiB RDRAM pages. Use the stable IDs when comparing the screen, USB text, or binary report. [Result formats](results.md) · [CPU tests](../src/cpu.c)
 
 ## Breakpoint recovery
 
@@ -10,7 +10,7 @@ When debugging a failure, run ID 1 followed by ID 2. If ID 1 reports a mismatch 
 
 ## ERET and ErrorEPC
 
-Select ID 16 explicitly with `RUN 16` or through the results menu.
+Select ID 19 explicitly with `RUN 19` or through the results menu.
 It uses software-set Status bits and private cached memory. CPU interrupt
 delivery is masked during each arm. The assembly saves and restores
 Status, EPC and ErrorEPC around the probe.

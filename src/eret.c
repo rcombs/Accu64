@@ -2,7 +2,7 @@
 
 #include <libdragon.h>
 
-enum { ERET_ID = 16, IE = 1, EXL = 2, ERL = 4 };
+enum { ERET_ID = 19, IE = 1, EXL = 2, ERL = 4 };
 enum {
     BAD_ENTRY_STATUS = 1, BAD_TARGET = 2, BAD_RETURN_STATUS = 4,
     BAD_FOLLOWING = 8, BAD_RESERVATION = 16, BAD_MEMORY = 32,
