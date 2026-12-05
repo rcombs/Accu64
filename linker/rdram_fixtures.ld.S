@@ -38,6 +38,7 @@ SECTIONS {
         build/watch.o(.bss.*)
         build/badvaddr.o(.bss.*)
         build/sp_io_full.o(.bss.*)
+        build/cop1_convert.o(.bss.*)
     }
     /* Inside the SDK BSS bounds, in the same load segment as .sbss and .bss.
      * Use BSS inputs so the ELF loader zeroes this space at startup.
