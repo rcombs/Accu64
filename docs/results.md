@@ -516,6 +516,27 @@ Bit 7 records the raw DP timing. Signed reciprocal intervals
 use the same `DELTA` format as #1147.
 
 
+ID 1153 uses the paced END fields with prefix `RDPISSUE`.
+Arms 0–4 select bulk MI polling, cached shadow, paced writes,
+register shadow and sparse bulk. Offer indices enumerate the
+common landmarks. Their brackets delimit the scheduled slot's
+CPU issue segment. The END address for every slot is the
+candidate address from the paced schedule. Only paced writes
+that address, while the other arms write the full END at slot
+zero. The before and after samples retain the actual END.
+The result word has three successive five-bit groups for
+correctness, terminal CURRENT timing and raw DP timing.
+Each group uses the arm index as its bit index. Per-trial
+failure bits 8 and 9 give the two timing checks.
+
+`RDPISSUECPU` gives decimal trial, hexadecimal absolute start
+Count, cached table address and schedule proof, then decimal
+summed lookup Count, summed issue Count, maximum post-issue
+lateness, END write count and inter-landmark raw MI poll count.
+`RDPISSUEDELTA` gives reciprocal pass, minuend and subtrahend
+arm, signed terminal CURRENT and raw DP brackets, then signed
+differences of the lookup and issue sums.
+
 ID 1141 uses `RDPOP`, `RDPOPTIME`, `RDPOPPIXELS` and
 `RDPOPSAMPLE` with the bulk fields used by #1140. Arms 0–2 use
 0F SHADE, padded 0D SHADE and 0F TEXEL0 × SHADE with passing Z.

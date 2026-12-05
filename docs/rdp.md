@@ -318,6 +318,54 @@ values and compare full surface hashes between schedules.
 [Raw report format](results.md#text) ·
 [Console qualification](qualification.md#rdp-fetch-backlog-across-paced-end-extensions)
 
+### CPU work at paced END deadlines
+
+ID 1153 submits the same 64 textured, shaded and depth-tested
+triangles, sixteen texture loads, and single FullSync as the
+authored #1135 draw. It divides the 11,952-byte list into a
+40-byte prologue, 24-byte extensions and the final remainder.
+The first slot follows a common 2,048-Count lead-in. The
+next slot follows 1,024 Count later and the remaining slots
+are 384 Count apart. All 498 slots use the same list,
+surfaces and Count landmarks, with scanout blank,
+AI idle and the SP halted.
+
+- Bulk MI offers the full list at slot zero and polls raw MI.DP
+  between common landmarks.
+- Cached shadow offers the full list at slot zero and reads
+  the cached END/deadline pair at each scheduled slot. It
+  executes the wait, Count brackets and SYNC without the
+  later END stores.
+- Paced reads that same schedule and writes every END.
+- Register shadow replaces the two cached reads per slot with
+  register induction, including the same final remainder.
+- Bulk sparse offers the full list at slot zero and waits on
+  Count between the common samples. The two bulk arms visit
+  only the sampling slots.
+
+Every batch and targeted run executes both orders. The guest
+retains the actual issue bracket and the joint END, CURRENT,
+STATUS and MI samples before and after slot 0, slot 1, each
+64th slot, and the final slot. Independent terminal CURRENT
+and first raw MI.DP brackets continue through a common dense
+poll after the final slot. An edge first seen in a sparse
+sample retains the corresponding wider aperture. The test
+also checks the schedule proof, write counts, final cursor
+and DP ACK, surface hashes, interior color and depth, and
+guard words. Separate result bits check terminal CURRENT
+and raw DP timing relative to the actual first END bracket.
+
+The CPU lookup and issue totals are sums of measured Count
+brackets. They include the Count and observer instructions.
+The lookup bracket covers table reads or register induction.
+The issue bracket excludes waiting for the deadline and
+includes SYNC and any END store. The signed CURRENT and DP
+contrasts use a shared launch origin in each arm. These
+device contrasts include the effects of CPU activity and
+sampling on RDP work.
+[Raw report format](results.md#text) ·
+[Console qualification](qualification.md#cpu-work-at-paced-end-deadlines)
+
 ### Draw-side texture use at fixed END offsets
 
 ID 1136 uses the same shaded, Z-enabled geometry, command region,
