@@ -367,6 +367,33 @@ brackets. Signed opcode and rejection contrasts are timing
 observations for this geometry and command layout.
 [Console qualification](qualification.md#opaque-triangle-opcodes-and-foreground-z)
 
+### FullSync interrupt publication to CPU Cause
+
+ID 1142 pairs the qualified #1141 opaque 0F draw with a
+single FullSync and no draw. Both controls prime the same
+color and depth surfaces. Each list runs twice in reciprocal
+order, with the MI.DP mask enabled either before submission or
+512 Count after the first observed raw DP assertion. CPU Status.IE
+stays clear and all other MI masks stay disabled. SP is halted and
+scanout and AI transfers are idle.
+
+Each polling aperture brackets Cause.IP2 with two raw MI reads.
+The USB report includes the first raw DP sample, the first Cause
+sample surrounded by pending raw DP, and the settled sample.
+Each records its Count aperture and unmasked MI and Cause values.
+The report also records independent edge brackets for terminal
+CURRENT, raw DP, IP2, mask enable, and both signals clearing on ACK.
+The signed publication interval is relative to raw DP when enabled,
+or the mask write when initially masked. Extending across zero means
+the sampling apertures overlap.
+
+The guest checks that raw DP stays pending, that IP2 stays low with
+DP masked, and that IP2 publishes within the 512-Count observation
+window once unmasked. It then checks that acknowledging DP clears
+both signals and verifies color and depth hashes and untouched
+guards. The edge brackets retain the observed timing at the guest's
+polling resolution.
+
 ### Leading PipeSync at the first END extension
 
 ID 1137 reuses ID 1135's literal five-qword prologue and first
