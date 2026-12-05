@@ -59,12 +59,7 @@ static const unsigned batch_skip_ids[] = {
 #include "batch_config.inc"
 };
 
-/* Diagnostic builds use the space before the fixed fixtures for code and snapshots. */
-#if ACCU64_AI_SETUP_DIAGNOSTIC || ACCU64_CPU_TRAVERSAL || ACCU64_RDP_FROZEN_QUEUE
 static struct accu_row *rows;
-#else
-static struct accu_row rows[MAX_TESTS] __attribute__((section(".gnu.linkonce.b.accu64_rows")));
-#endif
 static uint16_t shuffled_order[MAX_TESTS] __attribute__((section(".gnu.linkonce.b.accu64_order")));
 static unsigned row_count;
 static uint32_t generation;
@@ -957,10 +952,10 @@ int main(void)
 {
     accu_boot_capture_runtime();
     accu_guard_init();
-#if ACCU64_AI_SETUP_DIAGNOSTIC || ACCU64_CPU_TRAVERSAL || ACCU64_RDP_FROZEN_QUEUE
-    rows = calloc(MAX_TESTS, sizeof *rows);
-    assertf(rows, "Could not allocate Accu64 diagnostic result rows");
-#endif
+    /* Main owns these rows until reset. Keep the table out of fixed RDRAM
+     * slots and out of the heap used to reserve physical DMA addresses. */
+    struct accu_row result_rows[MAX_TESTS] = {0};
+    rows = result_rows;
     register_tests(accu_boot_tests);
     register_tests(boot_flashcart_tests);
     register_tests(accu_cpu_tests);

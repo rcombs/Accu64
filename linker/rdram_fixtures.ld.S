@@ -41,8 +41,8 @@ SECTIONS {
         build/rdp_end_extensions.o(.bss.dma512_env .bss.row_saved_vi)
 #endif
         *(.gnu.linkonce.b.accu64_map_traces)
-        /* Result rows grow with the catalog; preserve the fixed COPY slots. */
-        *(.gnu.linkonce.b.accu64_rows)
+        /* Keep the output section present for the layout assertion. */
+        . += 16;
     }
     /* Inside the SDK BSS bounds, in the same load segment as .sbss and .bss.
      * Use BSS inputs so the ELF loader zeroes this space at startup.
