@@ -1,5 +1,64 @@
 # Console qualification
 
+## SI publication after RSP BREAK
+
+ID 1042 matched all 48 trials on two independent cold NTSC N64
+boots and their targeted USB reruns. The console used an
+Expansion Pak, an EverDrive-64 X7 and libdragon `e356bf3f56f7`.
+One boot detected four neutral controllers and the other detected
+none. The exact ROM SHA-256 is
+`d0d63d73ee463837e4abcbcc03e18d990f1ee5c4696703ea360dff9fe60dc944`.
+[Fixture](si.md#si-publication-after-rsp-break)
+
+The halted arm asserted raw MI.SP with HALT, BROKE and DMA_BUSY set.
+Early SI publication and raw MI.SI then occurred while those three
+SP status bits were still set. Both modes copied the exact new
+packet, including marker `34026282` and P1 word `00000000` for
+four neutral controllers or `FFFFFFFF` for the no-wire packet.
+Late SI publication updated backing RAM after DMA drain. Both
+modes retained marker `34023141` and P1 sentinel `6C334812` in
+IMEM. The disjoint control retained the old packet in both places.
+Final IMEM, SI guards, terminal PC and raw interrupt ACK matched.
+
+The signed intervals include the CPU observation aperture. The
+fixture samples SP_STATUS during the transfer and reads IMEM and
+SP_PC after drain.
+
+| Controllers | RSP | SI schedule | DMA drain minus raw MI.SP, Count | New backing word minus DMA drain, Count |
+| --- | --- | --- | ---: | ---: |
+| Four | Running | early | −144 to +144 | −35,060 to −34,721 |
+| Four | Running | after-drain | −155 to +155 | +87,319 to +87,710 |
+| Four | Halted | early | +69,972 to +70,282 | −35,791 to −35,398 |
+| Four | Halted | after-drain | +68,545 to +68,850 | +87,325 to +87,707 |
+| None | Running | early | −145 to +145 | −34,165 to −33,654 |
+| None | Running | after-drain | −143 to +143 | +38,546 to +38,891 |
+| None | Halted | early | +70,134 to +70,430 | −34,631 to −34,253 |
+| None | Halted | after-drain | +68,535 to +68,881 | +38,549 to +38,891 |
+
+The cold and targeted batches retained #1041 and the prior
+815 test outcomes for the corresponding controller profiles.
+The calibration build placed #1042's trace allocation before the
+fixed RDRAM reservation for #1036. The final build allocates the
+trace after those reservations. An intermediate cold boot exposed
+a #394 initial FULL reading that the confirming SP_STATUS read did
+not reproduce. The observer now continues until both reads agree.
+A #1137 later retry sampled CURRENT `270118` and STATUS `170`.
+Its retry check admits the observed TMEM_BUSY bit and preserves the
+exact fast-pair check. Both earlier rows matched on the final ROM.
+
+All eight diagnostic build combinations compiled. The host suite
+ran 75 tests with three skips and no failures. Qualification used
+raw USB.
+
+| Evidence | SHA-256 |
+| --- | --- |
+| Four-controller raw USB | `ef0901eccc36221aeff127a643ad7747d7db9c4f0928c554d1d637c1516cc4e7` |
+| No-controller raw USB | `de1a9923f76ba0947ace98439ea6d2595cbf2e8fd86f37da0f62a463a29ff4cc` |
+| Offline progressive Mupen game receipt | `f89f9c6fcfbaf600661cd6a531bb3d8ebb3c40148f2a7909fcf8361b6238978c` |
+
+The exact ROM, captures and all signed intervals are archived by ROM
+SHA-256 under `Accu64Validation/runs`.
+
 ## SI publication at a later SP source row
 
 ID 1041 matched all 48 trials on two independent cold
