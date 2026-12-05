@@ -25,6 +25,7 @@ enum { TEXTURE_ARMS = 6, TEXTURE_TRIALS = 2 * TEXTURE_ARMS, TEXTURE_WORDS = 16 }
 enum {
     FIRST_OFFERS = 3, FIRST_TRIALS = 6,
     FREEZE = 2, SET_FREEZE = 8, CLEAR_FREEZE = 4,
+    START_GCLK = 0x08, TMEM_BUSY = 0x10,
     HOLD_AT = 2 * OFFER_STEP - 2 * PRE_OFFER, THAW_AT = 4 * OFFER_STEP,
     HELD_AT = 3 * OFFER_STEP,
 };
@@ -587,10 +588,11 @@ static bool measure_first(struct first_trial *t, bool freeze)
     const struct sample *pair = t->first_retry.ticks.hi ? &t->first_retry : &first->after;
     const bool first_pair = pair->current == r->from + 0x78 && pair->status == 0x1e8 &&
                             pair->ticks.hi - first->write.lo <= 128;
+    /* START_GCLK and TMEM_BUSY can vary in the later retry sample. */
     const bool skipped_pair = t->first_retry.ticks.hi &&
                               first->after.current == ends[0] &&
                               (first->after.status & ~COMMAND_BUSY) == 0x1a8 &&
-                              pair->current == r->from + 0x118 && (pair->status & ~8u) == 0x160 &&
+                              pair->current == r->from + 0x118 && (pair->status & ~(START_GCLK | TMEM_BUSY)) == 0x160 &&
                               pair->ticks.hi - first->write.lo <= 192;
     if ((!first_pair && !skipped_pair) || pair->end != first->end || (pair->mi & MI_DP))
         r->failed |= FIRST_PAIR;

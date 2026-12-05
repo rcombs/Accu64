@@ -4300,8 +4300,14 @@ __attribute__((cold)) static void imem_offer_trial(struct imem_offer_run *r, uns
         uint32_t dram = sp_registers[DRAM_ADDR];
         raw |= *mi_irq & 1u;
         saw_busy |= !!(status & SP_STATUS_DMA_BUSY);
-        if (status == SP_DMA_FLAGS && !r->samples[OFFER_QUEUE].sp.count_after)
-            imem_queue_sample(&r->samples[OFFER_QUEUE], start, lo);
+        if (status == SP_DMA_FLAGS && !r->samples[OFFER_QUEUE].sp.count_after) {
+            struct imem_queue_sample *const queue = &r->samples[OFFER_QUEUE];
+            imem_queue_sample(queue, start, lo);
+            /* A single early status read can show FULL before the offer.
+             * Require the confirming read and keep looking if it disagrees. */
+            if ((queue->sp.status_before & SP_DMA_FLAGS) != SP_DMA_FLAGS)
+                queue->sp.count_after = 0;
+        }
         if (!status && dram == successor + IQ_BYTES && (saw_busy || lo >= limit / 2)) {
             imem_queue_sample(&r->samples[OFFER_DRAIN], start, lo);
             break;
