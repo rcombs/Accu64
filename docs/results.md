@@ -1179,6 +1179,15 @@ SP_STATUS, SP_DRAM_ADDR, SP_MEM_ADDR, SP_DRAM_ADDR again, SP_STATUS
 again, DPC CURRENT, raw MI and SP_PC. Counts use the timestamp before
 release. The active SP_PC is an informational sample.
 
+ID 233 emits `RSPSTORE` with test ID and zero-based arm,
+encoded instruction, effective DMEM address, SP_STATUS, PC,
+raw MI, post-ACK MI, tag word, and four DMEM words. The last
+four words begin one word before the target's aligned address
+and wrap over the DMEM boundary. The observed result sets bit
+`arm` when the tag, tagged BREAK PC, HALT/BROKE and MI.SP
+agree. Exact failure bits 0–12 identify a failed legal control
+or unexpected DMA or ACK. Bit 16 identifies a setup failure.
+
 ID 1044 emits `IMEMSWENV` with the ID, primary source and
 end, successor destination and initial local address. The
 `IMEMSW` fields are repeat, arm (original values or replacement),

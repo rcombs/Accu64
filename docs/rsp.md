@@ -15,6 +15,32 @@ interrupt pending before the test. Cleanup restores status controls, PC,
 the MI.SP mask and borrowed local words and scalar registers. A completed
 DMA leaves its working cursor and residual length visible.
 
+## Scalar store opcode aliases
+
+ID 233 is an on-demand observation selected with `RUN 233`. It
+compares NOP, SB, SH, SW and major opcodes `2A`, `2C`, `2D`, `2E`
+and `2F` with the same source register, base register and
+displacement. SW and `2F` also run at `253` and `FFF`, alongside
+the aligned arms at `250`. Each visit starts with distinct
+nonzero words around the target. The CPU snapshots both sides
+of the target, including both ends of DMEM in the wrapping arms.
+[Microcode programmer's guide](https://bukosek.si/hardware/collection/sgi-o2/n64-rsp-programmers-guide.pdf)
+
+A standard SW after the candidate writes a separate tag.
+The observation bitmap reports which arms reached that tag and
+the following tagged BREAK, with terminal PC, HALT/BROKE and
+raw MI.SP agreeing. Each arm also reports the post-ACK MI word
+and the actual DMEM data. The legal aligned controls verify the
+sampling setup. The alias and unaligned outcomes are observations.
+
+The fixture saves and restores borrowed SP state. It is available
+in the standard build and when up to two optional diagnostic
+groups are enabled. The combined three-group build uses the
+fixed code region for those diagnostics.
+
+[Raw report format](results.md#text) ·
+[Console qualification](qualification.md#rsp-scalar-store-aliases)
+
 ## DMA source above installed RAM
 
 IDs 275–276 exercise the read that libdragon's IPL3 uses to seed its RDRAM

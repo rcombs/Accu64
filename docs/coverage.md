@@ -18,6 +18,7 @@ until it has been run under those conditions.
 | 204–207, 260–274 | SP BREAK status/control ordering | 19 physical arms, including immediate or padded INTR_BREAK changes, pending MI, branch delay slot and immediate SP_STATUS reads |
 | 210–228 | SP MEM_ADDR selector behavior | All nineteen existing selector/target arms with actual SP local/DRAM changes |
 | 229–232 | After-HALT SP latch, short read and immediate operands | Destination, cursor and bus poll observations. Adjacent COP1 and canonical operands have reciprocal controls |
+| 233 | [RSP scalar store aliases](rsp.md#scalar-store-opcode-aliases) | Aligned, unaligned and wrapping DMEM footprints with a separate tagged BREAK and raw SP IRQ |
 | 240–259 | RSP-issued SP DMA stride matrix | All twenty hardware width/count/skip combinations, both directions, with data, untouched guards, cursors and residual LEN |
 | 275–276 | IPL3 RDRAM clear source | CPU-issued 8-byte DMA into halted SP IMEM. The in-range control verifies the source pattern. The above-8-MiB case records zeroes, mirrored low RAM, unchanged IMEM, or other data |
 | 277–278 | [Long SP DMA visibility](rsp.md#progressive-long-reads) | RSP-issued 64-row strided reads into DMEM and IMEM, with CPU Count brackets for both cursors, an early RSP DMEM marker and full final-bank verification |
