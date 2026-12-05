@@ -59,18 +59,25 @@ static volatile const uint32_t *const mi = (void *)0xa4300008;
 
 struct sp_io_sample {
     uint32_t count[READS+1], status[READS], readback;
-    uint32_t before, settled, failed;
+    uint32_t before, settled;
 };
 _Static_assert(offsetof(struct sp_io_sample, count) == 0 && offsetof(struct sp_io_sample, status) == 20 &&
                offsetof(struct sp_io_sample, readback) == 36, "SP I/O probe store layout");
 
+/* Keep the published Count offsets. The generated probe uses a scratch
+ * record with the pre-issue Count needed to compute those offsets. */
+struct sp_io_trace {
+    uint32_t elapsed[READS], status[READS], readback;
+    uint32_t before, settled, failed;
+};
+
 #if DIAGNOSTIC_BUILD
 /* Keep the startup image below the fixed RDRAM fixtures when diagnostic
  * guests are enabled. The persistent trace uses ordinary heap storage. */
-static struct sp_io_sample (*sp_io_storage)[ARMS][FENCES][PADS][REPEATS];
+static struct sp_io_trace (*sp_io_storage)[ARMS][FENCES][PADS][REPEATS];
 #define sp_io_results (*sp_io_storage)
 #else
-static struct sp_io_sample sp_io_results[ARMS][FENCES][PADS][REPEATS];
+static struct sp_io_trace sp_io_results[ARMS][FENCES][PADS][REPEATS];
 #endif
 static unsigned samples_taken;
 static uint32_t probe[160] __attribute__((aligned(32)));
@@ -194,18 +201,26 @@ static void sp_io_full(struct accu_result *r)
         for (unsigned fence = 0; fence < FENCES; ++fence) {
             for (unsigned pad = 0; pad < PADS; ++pad) {
                 io_probe run = configure_probe(arm, fence, pads[pad]);
-                struct sp_io_sample *repeats = sp_io_results[arm][fence][pad];
+                struct sp_io_trace *repeats = sp_io_results[arm][fence][pad];
+                struct sp_io_sample probe_sample;
                 prime_sp();
-                run(&repeats[0], PC_WRITTEN, new_words[0], new_words[1]); /* Warm the code. */
+                run(&probe_sample, PC_WRITTEN, new_words[0], new_words[1]); /* Warm the code. */
                 bool first_full = false;
                 for (unsigned n = 0; n < REPEATS; ++n) {
-                    struct sp_io_sample *s = &repeats[n];
                     prime_sp();
-                    s->before = *SP_STATUS;
-                    run(s, PC_WRITTEN, new_words[0], new_words[1]);
+                    probe_sample.before = *SP_STATUS;
+                    run(&probe_sample, PC_WRITTEN, new_words[0], new_words[1]);
                     settle();
-                    s->settled = *SP_STATUS;
-                    s->failed = verify_trial(s, arm);
+                    probe_sample.settled = *SP_STATUS;
+                    struct sp_io_trace *s = &repeats[n];
+                    s->before = probe_sample.before;
+                    s->settled = probe_sample.settled;
+                    s->readback = probe_sample.readback;
+                    s->failed = verify_trial(&probe_sample, arm);
+                    for (unsigned i = 0; i < READS; ++i) {
+                        s->elapsed[i] = probe_sample.count[i + 1] - probe_sample.count[0];
+                        s->status[i] = probe_sample.status[i];
+                    }
                     failed |= s->failed;
                     first_full |= (s->status[0] & IO_FULL) != 0;
                     ++samples_taken;
@@ -232,11 +247,11 @@ void accu_sp_io_emit(unsigned id, struct text_chunk *chunk, void (*emit)(struct 
         for (unsigned fence = 0; fence < FENCES; ++fence)
             for (unsigned pad = 0; pad < PADS; ++pad)
                 for (unsigned n = 0; n < REPEATS; ++n) {
-                    const struct sp_io_sample *s = &sp_io_results[arm][fence][pad][n];
+                    const struct sp_io_trace *s = &sp_io_results[arm][fence][pad][n];
                     emit(chunk, "ACCU64/1 SPIO %u %u %u %u %u %08x %08x %08x %08x"
                          " %u %08x %u %08x %u %08x %u %08x\n",
                          id, arm, fence, pads[pad], n, s->before, s->settled, s->readback, s->failed,
-                         s->count[1]-s->count[0], s->status[0], s->count[2]-s->count[0], s->status[1],
-                         s->count[3]-s->count[0], s->status[2], s->count[4]-s->count[0], s->status[3]);
+                         s->elapsed[0], s->status[0], s->elapsed[1], s->status[1],
+                         s->elapsed[2], s->status[2], s->elapsed[3], s->status[3]);
                 }
 }
