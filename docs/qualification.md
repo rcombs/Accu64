@@ -1,5 +1,84 @@
 # Console qualification
 
+## Shade-only blend at a second width
+
+ID 1152 passed all 32 trials on two independent cold NTSC N64
+boots and their targeted USB reruns. The qualified ROM SHA-256 is
+`3cc79d7b3687bcce0d7d741fb9c5fdd17cb59ef3b8731e10089993726d451d35`. The console used
+libdragon `e356bf3f56f7`, Expansion Pak, EverDrive-64 X7 and four
+neutral controllers. One earlier cold calibration and USB rerun
+recorded 16 trials before selecting the new width's timing and
+color oracles. The same image's #1147 recorded 20 wide trials
+across the two scored cold batches.
+[Fixture](rdp.md#96-pixel-covered-holdout)
+
+The holdout changes width from 192 to 96 with 80 rows, the same
+eight opcode 0C packets and three END targets, and the same
+one-cycle RGBA16 mode words and blanked devices. Z stays off.
+The first joint sample after the second END retains these
+CURRENT/STATUS tuples and counts across all arms:
+
+- N64 `270080/1E8` (32), sampled +4 to +51 Count.
+- Ares trial enabled `270170/168` (8), sampled +4 to +52 Count.
+
+The color and timing checks use separate result bits. The
+narrow force-only arm's observed hash/upper/lower tuples were
+`318D06E5/4C814409/4C814409`, `6AFDBBF5/73817381/73817381`. The ares trial yielded `6ABBE005/54C34481/54C34481`.
+Its colors, depth and guards agree between trial settings.
+All physical depth and guard checks passed.
+
+The intervals are signed CP0 Count from final END. The same-ROM
+ares v20 replay uses the source-identical renderer trial from the
+original #1147 receipt, recompiled with its pinned dependencies.
+The host adapter reads only guest results. The read-on absolute
+DP intervals fit the hardware gate. Read-off DP remains late.
+Early CURRENT is still 240 bytes ahead of both scored cold boots
+within the same polling aperture. During calibration the console
+also reported the earlier CURRENT 270030.
+
+| Narrow arm | N64 terminal CURRENT | N64 raw DP | Ares trial disabled raw DP | Ares trial enabled raw DP | Enabled minus N64 DP |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Bits clear | +9,840 to +9,942 | +20,542 to +20,686 | +62,216 to +62,252 | +24,179 to +24,215 | +3,493 to +3,673 |
+| Image-read | +29,142 to +29,254 | +51,327 to +51,384 | +62,216 to +62,266 | +51,464 to +51,507 | +80 to +180 |
+| Force-blend | +9,817 to +9,903 | +20,515 to +20,596 | +62,217 to +62,255 | +24,177 to +24,218 | +3,581 to +3,703 |
+| Both bits | +29,124 to +29,273 | +51,310 to +51,426 | +91,039 to +91,089 | +51,460 to +51,507 | +34 to +197 |
+
+| Paired raw DP contrast | N64 192 pixels | N64 96 pixels | Ares trial enabled 96 pixels |
+| --- | ---: | ---: | ---: |
+| Image-read, force clear | +54,829 to +55,058 | +30,641 to +30,829 | +27,249 to +27,328 |
+| Image-read, force set | +54,862 to +54,961 | +30,740 to +30,911 | +27,248 to +27,324 |
+| Force-blend, read clear | −50 to +92 | −164 to +44 | −38 to +39 |
+| Force-blend, read set | −104 to +80 | −74 to +74 | −47 to +43 |
+
+The hardware image-read contrast at 96 pixels is about 56% of
+the 192-pixel contrast at both force-blend settings. Both hardware
+force-blend timing contrasts overlap zero. The earlier ares fit
+underestimates the narrow image-read contrast despite the close
+absolute read-on DP timing. The trial-disabled and trial-enabled
+result words are `0xFFF40` and
+`0x55F40`. The enabled run misses
+early CURRENT in all four arms, read-off terminal and DP timing,
+and force-only color.
+
+The 805-row cold batches retained the known X7 #139 result.
+All 804 pre-existing row outcomes matched the preceding ROM.
+All eight diagnostic build combinations compiled, and the host
+suite ran 75 tests with three skips and no failures. Qualification
+used raw USB.
+
+| Capture | SHA-256 |
+| --- | --- |
+| Physical calibration cold boot and USB rerun | `2bea91e7b1fb36be53b2d1b0a5057dc18a5b968188637ed5a36c4b59594dc052` |
+| Scored cold boot 1 and USB rerun | `33d7ceae07f95a09c2a5c51aa3d2cd1f7cdb4d8dd91fa4955869dc9fa3d3851c` |
+| Scored cold boot 2 and USB rerun | `852ee99b52885824fee40d05fc7257cfe4935917b7ed32ef0c12949ae39ac7cb` |
+| Ares trial disabled narrow trace | `9eeaafc2d3995257396bdb96b953056c4bf86de5edc21423d46b24137d28f7a9` |
+| Ares trial enabled narrow trace | `c28bd7063178ca463513c5c801ff50dc834cbcc19fd16483c78779e96beafb5a` |
+| Original #1147 ares fit receipt | `ac02a4aac1e3e36b9c87313b081ec9de02d1676426a521d4103464ad58da2a64` |
+
+The exact ROMs, raw captures, replay source and component receipts
+are archived by ROM SHA-256 under `Accu64Validation/runs`.
+Calibration uses `954edabbcca0f76a0abb3649e3f0a43a809be3f23fbec99b8383358437778399`.
+
 ## Graphics renderer tail timing
 
 ID 1151 matched all 24 trials across two independent cold NTSC N64
