@@ -10,6 +10,11 @@ which is available before optional USB initialization, reports
 reruns report the detected value. The detector can miss a cartridge
 whose USB interface is unavailable. [Pinned libdragon USB detection](https://github.com/DragonMinded/libdragon/blob/e356bf3f56f7afbf7e5246329562f145965cfdfc/src/usb.c#L509-L549)
 
+On a cold NTSC EverDrive X7 boot, 182 reported 2 in the 762-row startup
+batch and after `RUN 182`. The cartridge ROM write check still ran
+before USB initialization and matched. ROM SHA-256
+`4e61d2bece5658b509ac9226b63deb8b99e2c1879502d0fa87b03af94ea3618c`.
+
 ## Read the boot rows
 
 The first instruction of the ELF observer reads CP0 Count. The observer uses the reserved kernel scratch registers and saves its words to the uncached alias of its own initialized data. After the Count bracket and register snapshot, it reads the entire linker-defined BSS through its uncached alias and records the bitwise OR of the original words. If any word was nonzero, it clears that range before tail-jumping to libdragon's `_start` without a stack frame. `_start` imports the loader flags from SP DMEM and calls the constructors. The second observer runs at the beginning of `main`, before Accu64 initializes its USB or display paths. Its Count includes the BSS scan and any repair. [Pinned ELF loader](https://github.com/n64brew/libdragon/blob/e356bf3f56f7afbf7e5246329562f145965cfdfc/boot/loader.c) · [Pinned runtime entry](https://github.com/n64brew/libdragon/blob/e356bf3f56f7afbf7e5246329562f145965cfdfc/src/entrypoint.S)

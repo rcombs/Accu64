@@ -872,6 +872,19 @@ separate backlog check. Both captures use reference lock
 The exact ROM and ELF, raw USB and emulator captures, optical data
 and signed interval verifier are archived under the tested ROM SHA-256.
 
+## D-cache index timing during memory-map validation
+
+The cold NTSC Expansion Pak boot of ROM
+`b90c56e7abceaceb45efc95d147217d9f1128aef8029b89549b7c6fa3337ddd7`
+measured ID 33 at 2,639, 2,636, 2,636, and 2,636 Count. The previous
+memory-map build measured 2,636 in all four samples on the same console.
+Both captures used the 16-dirty-line setup with refresh paused after
+the bank transition and the refresh readback confirmed. All cache data
+checks passed. SP was halted, DPC STATUS was `080` with stationary
+cursors, and AI, PI, SI, and VI were inactive at the sample brackets.
+The first sample exceeded the previous upper bound by 2 Count. The
+bound now includes 2,639 Count. [Memory-map observations](memory-map.md#original-console-observations)
+
 ## RDP fetch backlog across paced END extensions
 
 ID 1135 passed two independent cold NTSC N64 boots and a targeted

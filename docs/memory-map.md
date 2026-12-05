@@ -175,6 +175,301 @@ bit 1 indicates DMA completion, and bits 2 and 3 indicate guard changes.
 A failed installed-memory DMA
 control is a difference.
 
+## Original-console observations
+
+One cold NTSC N64 boot with an Expansion Pak and EverDrive X7 returned
+a complete 717-row startup report with all 14 memory-map rows skipped.
+Individual runs of 1240 and 1241 matched. The counter advanced by 105
+and 25 cycles across the two direct stores. It advanced by 5,513 and
+5,479 across the corresponding no-write controls. The ten allocated reads in
+1244 completed, including device type `B4190010` and manufacturer
+`00000500`. A subsequent open-bus read stopped returning USB data
+after the attempt marker for `0xA4900020`. These observations came from
+ROM SHA-256 `36d535f41588bfb01a944bb1fbf4d629b6929f9234e4d824ad0c5f34b0646e5a`.
+
+Nintendo's map marks physical `0x04900020` unused, between SI and the
+cartridge domains. One explanation is that the target never supplies
+a read response and the console never signals a bus error. The capture
+records CPU-visible behavior and leaves the bus signals unmeasured.
+[Nintendo's RCP map](https://ultra64.ca/files/documentation/online-manuals/man/header/rcp.htm) ·
+[NEC VR4300 exception manual](https://n64dev.org/p/U10504EJ7V0UMJ1.pdf#page=190)
+
+A later cold boot passed the five separate DPC tests, the MI/SP test,
+and the defined RDRAM reads in the 722-row startup batch. In individual
+runs, all six reserved RDRAM stores completed. The RAM sentinel and all
+nine checked configuration values stayed unchanged after each store.
+All five other reads returned zero with both seed words. These were
+`AI_CONTROL`, `AI_DACRATE`, `AI_BITRATE`, SI offset `0x08`, and the
+word at `0xBFC00800`. Running 1258 again then stopped the USB replies
+at the attempt marker, including a subsequent `REPORT` request.
+CEN64 instead returned `0x04900490` and the test reported `DIFFERENT`.
+The hardware ROM SHA-256 was
+`15774cc71c8a3cfc02d50d196dfe071abef54ab2b78bf89c5c19afec99e52bbf`.
+
+With all nine probes enabled, a cold boot matched seven exact results
+and returned ten samples each from 1242 and 1244. The ten manual rows
+were skipped. All open-bus samples and reserved-write change masks were
+zero. The hardware ROM SHA-256 was
+`b90c56e7abceaceb45efc95d147217d9f1128aef8029b89549b7c6fa3337ddd7`.
+[D-cache timing observed during this boot](qualification.md#d-cache-index-timing-during-memory-map-validation)
+
+On a cold NTSC boot using the EverDrive X7 with no 64DD, row 1259
+observed `05080508`, `05400540`, `00040004`, and `01240124` in
+that order. Each repeat and the targeted rerun agreed. The earlier
+observational ROM SHA-256 was
+`7ba120fabc4754f26afe76e9dbbc8489cced248e31627ccbde9f22f0b27decae`.
+
+An expanded run on the same setup matched the SP mirror and access-width
+probes, the PI halfword-offset probe, SI posted writes, and the three
+TLB mappings. Both high PI addresses in 1276 echoed `01240124`. The
+save window at `0xA8000124` returned `FFFFFFFF`, and the two PIF boot
+ROM locations returned zero after boot. The RDRAM broadcast read at
+`0xA3F80000` returned the first device's type, `B4190010`. The SP
+aperture load at `0xA40C0020` stalled.
+
+In the same run, PI busy reads showed the first tag and then the second
+tag, with PI error set after the second store. This describes the
+CPU-visible latch. The external write strobes were unmeasured. The
+reserved RDRAM store to `0xA3F00028` coincided with a change in the
+defined MODE readback, while the installed-RAM sentinel stayed intact.
+That finding temporarily moved the probe out of the default batch.
+The expanded run's ROM SHA-256 was
+`83dcd2d2a7a7926273a6df1f19fb7d52ef9fc7d4701b55d714f33b8582e9ffef`.
+
+The follow-up ROM
+`c128d3d57f1060fa418572f738a26f760fec6448eec165e7253327e0853d9b30`
+completed all 750 startup rows with the newly enabled RAM, SP and PI
+checks matching. Draining each PIF setup store restored the addressed
+word's byte and halfword readback and preserved the adjacent word after
+each width probe. The mirrored register values agreed, apart from
+undocumented changing bits in AI status. The PI posted-width probe
+matched before and after the overlapping-store probe. PI recovery
+cleared its error and preserved the pending interrupt. The reserved
+RDRAM no-write controls and post-write comparisons all agreed on this
+boot. The uncached MI doubleword probe stalled after its attempt marker.
+
+### RDRAM MODE readback in 1246
+
+The original difference was the register bitmap `0x08`, which identifies
+`MODE` at `0xA3F0000C`. That ROM did not report the two raw words, so
+the changed bits are unknown. NEC's register map marks index 10
+(`0xA3F00028`) undefined and assigns `MODE` to index 3.
+[NEC µPD488170L data sheet, table 4-1](https://manuals.plus/m/e69c82bd3633eeea30546165471b27ff13caa83820abf8a215b38070d8b779a0#:~:text=0000101x)
+
+`MODE` includes a six-bit output-current code. The pinned libdragon
+IPL3 enables automatic current control and reads back the resulting code
+during calibration. In the N64 CPU word, the code occupies mask
+`0x00C0C0C0`. A difference confined to those bits could be a change in
+current readback. The original bitmap cannot distinguish that from a
+change elsewhere in the word.
+[Rambus MODE register diagram](https://www.ic72.com/pdf_file/r/12406.pdf#page=20) ·
+[Pinned libdragon IPL3 readback](https://github.com/DragonMinded/libdragon/blob/e356bf3f56f7afbf7e5246329562f145965cfdfc/boot/rdram.c#L155-L205) ·
+[Final automatic-mode setup](https://github.com/DragonMinded/libdragon/blob/e356bf3f56f7afbf7e5246329562f145965cfdfc/boot/rdram.c#L350-L366)
+
+A diagnostic ROM ran 1246 in the cold startup batch and then ran
+`RUN 1246 A3F00028` twice on the same NTSC console with the Expansion
+Pak and EverDrive X7. The ordinary comparison matched in all three
+runs. After each comparison, the diagnostic interleaved 4,096 pairs of
+`MODE` reads per sequence. It varied the delay between pairs and
+masked CPU interrupts within each pair. The writes used the original
+tag `0x13579BE0`. All RAM sentinel checks agreed.
+
+| Operation between the two `MODE` reads | Startup | First USB run | Second USB run |
+|---|---:|---:|---:|
+| Back-to-back reads | 4 | 4 | 18 |
+| Write and read the installed-RAM sentinel | 3 | 10 | 21 |
+| Same sentinel check with a `DEVICE_TYPE` read | 1 | 4 | 25 |
+| Same sentinel check with a store to `0xA3F00028`, MI upper mode set | 1 | 5 | 26 |
+| Same sentinel check with a store to `0xA3F00028`, MI upper mode clear | 4 | 10 | 35 |
+
+Every changing pair differed only in bit 6. The recorded examples
+were `0x060080C0` and `0x06008080`, decoded by libdragon's readback
+logic as inverted current codes 25 and 24. The changes in the
+back-to-back control show that the reserved write is unnecessary to
+produce a `MODE` difference. Current-code variation is a likely
+explanation for the original result. The missing raw words prevent
+identifying the original changed bits.
+
+The diagnostic ROM SHA-256 was
+`7ac4ec7103e994685fa4ee0fa582bad541593256840f6588eefa5a56985a1bed`.
+The startup report also recorded a difference in unrelated RSP row 393.
+
+A later cold boot recorded `0x0600C080` and `0x060080C0` in the
+no-write control. These decode to current codes 26 and 25. The two
+words differ in bits 6 and 14 because the one-step change carries
+across two bits of the code. The RAM sentinel still matched. That ROM
+attempted to tolerate bit 6 alone and reported a difference. Its
+SHA-256 was
+`f1ad933ce8611f8e09602ffaeae03cc70d1c16c39edad1d09489ef6529bcf693`.
+
+The ROM with a one-step tolerance completed all 750 rows on the NTSC console.
+Row 1246 matched at all six offsets during startup and in a full USB
+rerun. A targeted USB rerun of `0xA3F00028` also matched. The raw
+`MODE` samples were all `0x060080C0` on this boot. Host-side replay
+checked all 4,096 pairs of current codes and the single-bit changes
+elsewhere in the word. The only startup difference was the known
+EverDrive X7 video state at row 139. The revised ROM SHA-256 was
+`b99ec934d1dfc111351192986f300e9242f52a16d705c260d86034deed769d39`.
+
+The default probe now excludes the entire six-bit drive-current code
+from both comparisons. It reports the three raw `MODE` values at
+each offset and checks every other `MODE` bit, the other sampled
+registers and the RAM sentinel.
+
+### Expanded defaults and DMA routing
+
+On the NTSC console with an Expansion Pak and EverDrive X7, the startup
+batch matched the scored zero reads in 1242, the RCP mirror and PIF RAM
+width checks, the posted SI check, and the TLB mapping test. The high
+PI reads echoed both addresses. The RDRAM broadcast read returned
+`B4190010`, the save window returned `FFFFFFFF`, and the PIF ROM
+reads returned zero after lockout.
+
+Manual runs on that boot returned zero at all six first-window
+reserved RDRAM offsets. The broadcast write to read-only
+`DEVICE_TYPE` preserved it. The BIST/span reads all completed,
+and the external SysAD store completed with the RDRAM sentinel intact.
+The CPU store above installed memory preserved the possible alias.
+Both the SP and PI DMA writes above 8 MiB completed, advanced their
+cursors, and preserved their low-RAM scratch words. The high SI DMA
+test stopped producing a report. ROM SHA-256
+`41b7e9dc8801a9a31efe922544f623e130d74a8208b6a778192d0d4c5fb88211`.
+
+A later ROM confirmed that programming the CPU's DMEM address into
+the PI cartridge cursor does not send either DMA direction to SP DMEM.
+The read returned two zero words and the write left both DMEM tags
+intact. The direct store to locked PIF ROM drained and preserved its
+readback and the PIF RAM guard. The EverDrive accepted a direct write
+into ROM-image padding, and restoration and both guards matched. The
+SI DMA read addressed to PIF ROM completed with SI error, changed
+15 previously nonzero destination words, and preserved PIF RAM. The
+corresponding SI DMA write stopped producing a report after its
+attempt marker. ROM SHA-256
+`223ff7ebae1627f2be90fb98e22d606c975e7002de08b492a5af98fc11779357`.
+
+The 761-row default ROM matched every scored row except the known
+EverDrive video-state difference at 139. A manual REF_ROW broadcast
+changed bit 25 on all four addressed devices, from `00080200` to
+`02080200`. The wider read sweep completed all 240 accesses. The
+initial wide write sweep stopped returning reports in its first block.
+ROM SHA-256
+`b0d8b5b393bd5cd7275628d73f59627544c9c3c03d0303f1a4bc627f573f3bc3`.
+
+Targeted reads confirmed that `0x40`, `0x48`, and `0x4C` returned
+the same device type, delay, and MODE as offsets `0x00`, `0x08`, and
+`0x0C`. The wider write probe now excludes every defined slot in each
+64-byte block and verifies a zero read before each attempted store.
+Targets `0x68`, `0x228`, and `0x3FC` returned zero in the alias
+controls. ROM SHA-256
+`64935ae3580561abbd63ac21c3d34f10aa9300ea3d7cc224278e019a020e7074`.
+
+Separate cold runs completed all 16 absent-device reads with zero
+and all 16 stores with the sentinel intact. The CPU load just above
+8 MiB and the loads in the 16, 32, and 56 MiB regions returned zero.
+The three larger-region stores all completed and preserved the
+corresponding low-RAM word.
+
+The word store to `0xA4900020` also completed through SYNC and
+preserved its RAM guard. The earlier test treated completion as a
+difference. The default store probe now expects completion, while
+the corresponding load remains a manual stall probe.
+
+The cached RDRAM-register load returned `B4190010`, and the store
+to the unused SP aperture completed through SYNC. The previous
+expected-stall assertions for both were corrected. By contrast, on
+isolated boots the doubleword loads from SI and PI, the cached loads
+from MI, SI and PI, and the load from external SysAD all stopped
+returning reports after their attempt markers. Isolated ROM SHA-256
+`f4ca29a417c513aa336519469e343b40fb728c44dd851c24767aa4fefff99505`.
+
+On an isolated boot, the SI DMA to unpopulated RAM reached the marker
+for the high arm after passing the installed-RAM control and then
+stopped returning reports. The SI DMA write addressed to PIF ROM did
+complete when run by itself on another cold boot, with no source or
+PIF RAM change. It remains manual because the earlier run after the
+PIF ROM DMA read did not complete.
+
+An SD persistence control booted a disposable copy through the X7's
+ordinary **Start Game** menu. The diagnostic left `13579BE0` visible
+in cartridge memory at file offset `0x1FFF00` until power-off. After
+reboot the entire SD file matched the original byte for byte, including
+the original zero word at that offset. Both file readings had SHA-256
+`d5287a0a6ac15b56a03eb07eacad8e10e2800aee88c024e35b425e80b58a20e7`.
+The temporary file was deleted and its absence verified.
+
+With 1292 enabled by default, the X7 returned zero during startup.
+A manual rerun in the same boot returned `13579BE0` and reported
+`DIFFERENT` after successfully restoring the word. The X7 can
+therefore fail the read-only check. SummerCart64 still needs the same
+ROM write and SD file checks.
+
+That 761-row boot also matched the cached RDRAM register read and
+SP-aperture write in 1281–1282. The narrowed 1294 sweep completed
+all 90 reserved-slot writes in a manual run. The startup report had
+the known EverDrive video-state difference at 139 and a COP1 timing
+difference at 797. ROM SHA-256
+`f6dfe2775ee28505bd588a09092ef3e85ecb451362d25afdf1dee6aed02a8469`.
+
+#### EverDrive USB initialization and ROM write readback
+
+On a cold USB-loaded X7 boot, a diagnostic ROM repeated the same
+guarded 1292 probe immediately after libdragon's `usb_initialize()`
+returned. The repeat ran before the first Accu64 USB report, display
+and controller initialization, or any host command. The startup
+store read back zero. The post-init repeat and two subsequent
+`RUN 1292` commands read back `13579BE0` and restored the word to
+zero each time. PI asserted I/O busy after the store and cleared
+it before readback in all four attempts.
+
+Accu64 runs the startup batch before USB initialization. The pinned
+libdragon X7 path unlocks the cartridge registers, writes zero to
+`ED_REG_SYSCFG`, sets the USB mode, and sends a heartbeat. The
+console test locates the change in writability at that call. It
+leaves the effect of each individual register write unisolated.
+[Pinned libdragon USB code](https://github.com/DragonMinded/libdragon/blob/e356bf3f56f7afbf7e5246329562f145965cfdfc/src/usb.c#L509-L528)
+
+The diagnostic ROM SHA-256 was
+`01a69ee264a3d7dbb4057e911a416954108d9f05217138843a7abee6a0372c4d`.
+Its startup batch also recorded a difference in RSP timing row 1025
+and the known EverDrive video-state difference at 139.
+
+#### EverDrive register relock
+
+On a separate cold USB-loaded X7 boot, a diagnostic completed the
+same guarded ROM store after USB initialization, after writing zero
+to the EverDrive key register, and after calling `usb_initialize()`
+again. The three arms all started with an idle PI, the same ROM
+header, and zero words at the target and its adjacent guard.
+
+| State | ROM store readback | X7 version register | USB status register |
+|---|---:|---:|---:|
+| USB initialized | `13579BE0` | `ED640013` | `00001400` |
+| Registers locked | `00000000` | `00140014` | `00040004` |
+| USB reinitialized | `13579BE0` | `ED640013` | `00001000` |
+
+The lock restored ROM write protection and made the USB registers
+return PI address echoes. The test checked the version before accessing
+the USB FIFO. A host `REPORT` sent in the locked interval was serviced
+after reinitialization. Both successful ROM stores were restored to
+zero. The diagnostic used the same key write as libcart's X-series
+exit routine. ROM SHA-256
+`13122c83aa420dcf57cfaa775d41e9a070580e7c7e8f275de1dc93d268e0e1de`.
+[Libcart X-series exit](https://github.com/devwizard64/libcart/blob/main/src/edx/edxexit.c)
+
+Individual 1292 reruns with active USB and an identified EverDrive X7
+now relock the cartridge around the guarded probe. Accu64 suspends USB
+output during the lock and reinitializes USB before publishing the
+result, including after a recoverable probe fault. Failure to reopen
+USB records difference code 8. Startup still runs before USB
+initialization, and batch runs leave the current cartridge state alone.
+
+On an NTSC X7 boot, both `RUN 1292` commands reported `MATCH` with
+zero ROM readback. A separate `RUN 182` after the first rerun and
+`RUN 1240` after the second each returned a complete USB report.
+The 762-row startup batch also matched 1292 and recorded a P2 reset
+timing difference in 541 before any relock. ROM SHA-256
+`80ef0ea04b625f2d4e21d95858ed1f33dcebfe71cca08840c0430c351d0c3442`.
+
 ## Related coverage
 
 - Installed RDRAM has CPU load/store and cache checks and an Expansion Pak
