@@ -228,6 +228,35 @@ mode restoration. The Count brackets measure the polling schedule.
 [Raw result format](results.md#text)
 [Qualification](qualification.md#vi-current-publication-holdout)
 
+## VI field and line IRQ cadence across Count rollover
+
+Select ID 1235 from the menu or send `RUN 1235`. It can wait up
+to one free-running CP0 Count lap, about 92 seconds at the NTSC
+CPU rate. Full batches report the targeted-only skip
+`0x00080000`. The fixture leaves Count and Compare free-running.
+
+The VI uses V_TOTAL 524, H_TOTAL 3093, LEAP `0C150C15`,
+serration and empty fetch windows. The CPU launches three captures at a field boundary.
+The first and last use a halted RSP. The middle capture spans
+Count zero while the RSP runs a counted DMEM-writing scalar loop.
+Every arm queues the same two aligned 4,096-byte silent descriptors
+at DACRATE 1520. AI samples verify FIFO occupancy, progress and
+promotion while the RSP samples verify the matched idle or active
+state independently.
+
+Only VI is enabled in MI and CPU Status.IE stays clear. The first
+observed line interrupt is held for at least 12,000 Count before
+the guest acknowledges it. The beam must continue while raw MI.VI
+is pending. Each capture retains three field transitions and four
+line interrupts, their acknowledgements and the activity samples.
+Raw CURRENT and its parity bracket each MI read. The emitters report
+modular Count brackets for field and line periods, the field-to-line
+phase and signed active-minus-idle period differences. The archive
+also pairs measured intervals by the starting field parity. The
+scoring bands check cadence continuity over a narrow fraction
+of one Count lap.
+[Qualification](qualification.md#vi-cadence-across-natural-count-rollover)
+
 ## Refresh-free memory baselines
 
 IDs 32–35, 700–763, 781–795 and 900–947 suppress automatic RDRAM refresh
