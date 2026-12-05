@@ -2985,7 +2985,8 @@ __attribute__((cold)) static void emit_short_dma(struct text_chunk *chunk, rdp_t
 }
 
 enum { RESTART_ARMS = 2, RESTART_VISITS = 2, RESTART_X = 8, RESTART_Y = 8,
-       RESTART_DRAW = 1, RESTART_LATCH = 2, RESTART_COMPLETE = 4 };
+       RESTART_DRAW = 1, RESTART_LATCH = 2, RESTART_COMPLETE = 4,
+       RESTART_DP_TIMING = 8, RESTART_DP_MIN = 88, RESTART_DP_MAX = 192 };
 struct restart_pass {
     uint32_t from, end, start_latch, paint[2], guard, ack, failed;
     struct bracket offer, fetched, dp;
@@ -3096,6 +3097,14 @@ __attribute__((cold)) static void ring_restart(struct accu_result *result)
         }
         if (r[0].failed || r[1].failed)
             failed |= 1u << i;
+        /* Compare the full signed bracket to the successor timing band.
+           The earlier range's FullSync is an independent control. */
+        const int32_t dp_lo = (int32_t)(r[1].dp.lo - r[1].offer.hi);
+        const int32_t dp_hi = (int32_t)(r[1].dp.hi - r[1].offer.lo);
+        if (dp_lo < RESTART_DP_MIN || dp_hi > RESTART_DP_MAX) {
+            r[1].failed |= RESTART_DP_TIMING;
+            failed |= 1u << (RESTART_ARMS * RESTART_VISITS + i);
+        }
     }
     accu_exact(result, failed, 0);
 }
@@ -3110,6 +3119,11 @@ __attribute__((cold)) static void emit_ring_restart(struct text_chunk *chunk, rd
             emit(chunk, "ACCU64/1 RDPRING %u %u %u %06x %06x %06x %u %u %u %u %u %u %02x %02x\n",
                  RDP_RING_RESTART_ID, i, j, r->from, r->end, r->start_latch, r->offer.lo, r->offer.hi,
                  r->fetched.lo, r->fetched.hi, r->dp.lo, r->dp.hi, r->ack, r->failed);
+            if (r->dp.hi && r->fetched.hi)
+                emit(chunk, "ACCU64/1 RDPRINGDELTA %u %u %u %+d %+d %+d %+d\n",
+                     RDP_RING_RESTART_ID, i, j,
+                     (int32_t)(r->dp.lo - r->offer.hi), (int32_t)(r->dp.hi - r->offer.lo),
+                     (int32_t)(r->dp.lo - r->fetched.hi), (int32_t)(r->dp.hi - r->fetched.lo));
             emit_sample(chunk, emit, "RDPRING", i, j, 0, &r->latch);
             emit_sample(chunk, emit, "RDPRING", i, j, 1, &r->accepted);
             emit_sample(chunk, emit, "RDPRING", i, j, 2, &r->settled);
