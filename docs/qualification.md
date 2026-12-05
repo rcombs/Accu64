@@ -1,5 +1,64 @@
 # Console qualification
 
+## Wrapping IMEM DMA at paired refresh phases
+
+ID 1045 passed sixteen trials in two independent cold NTSC N64
+boots with an Expansion Pak, EverDrive-64 X7, four neutral
+controllers and libdragon `e356bf3f56f7`. The exact ROM SHA-256 is
+`7d242035603dcf405be7fc433b5e5c3ab6dad078d9b7f28895f32871bf6bb2be`.
+[Fixture](rsp.md#wrapping-imem-dma-at-paired-refresh-phases)
+
+Both phase arms preserved the original #1044 primary source
+`3BBFA0`, source span end `5BA7A8`, local address `13F0`
+and eight-byte successor at `3BD120`. The RSP binary matches
+the original cartridge byte-for-byte. Both arms use the same
+compiled CPU polling loop, including uncached reads of both
+destination words. The VI CONTROL, H_TOTAL, LEAP, H_START and
+V_START snapshots were stable across the phase visits.
+
+Release followed the observed RI BANK edge by
+262 to 325 Count in the early arm and
+1,542 to 1,584 in the late arm. Both BANK
+polarities were sampled in both visit orders. RI was read before
+release with the same settling wait in both arms. Native refresh
+remained enabled throughout.
+
+| CPU witness | Early | Late | Paired late minus early |
+| --- | −--: | −--: | −--: |
+| Row 4 sample, Count from release | 2,557 to 2,823 | 2,594 to 2,750 | −229 to +193 |
+| Row 128 sample, Count from release | 70,785 to 71,208 | 70,914 to 71,119 | −294 to +333 |
+| Row 250 sample, Count from release | 136,633 to 136,945 | 136,668 to 136,885 | −277 to +202 |
+| Row 4 to 128, bytes per Count | 7.401 to 7.460 | 7.409 to 7.459 | −0.051 to +0.058 |
+| Row 128 to 250, bytes per Count | 7.559 to 7.621 | 7.567 to 7.620 | −0.053 to +0.060 |
+| First outgoing word, Count from release | 139,567 to 140,069 | 139,616 to 139,892 | −397 to +323 |
+| Terminal DMA drain, Count from release | 139,635 to 140,166 | 139,672 to 139,972 | −494 to +257 |
+
+The comparison uses the raw cursor and Count brackets inside each
+row. Both phase-arm estimates retain the slower early segment,
+and the paired bounds for the two launch offsets overlap zero.
+These offsets sample launch phase at the native refresh interval.
+A change in refresh rate or an exact outgoing-write service time
+remains unmeasured.
+
+The incoming and outgoing payloads, guards, BUSY/FULL, terminal
+cursors and independent BREAK/ACK matched. #1044 and the separate
+#393 queued 2 KiB write matched on both cold batches. The second
+boot reproduced all 819 previous outcomes. The first differed
+only at #548, which flagged the reply and data guard on its
+first port-2 read (`0x00010022`). All eight build configurations
+compiled. The host suite ran 75 tests with three skips and no
+failures.
+
+| Evidence | SHA-256 |
+| --- | −-- |
+| First cold raw USB | `eebd63e5b7552ce8749d75c5ec14a5897299968364c10c70a9a1445556fb5cb6` |
+| Second cold raw USB | `28bd6adaea0a2ff1168e8dd22976af0ad0d8bf53490444a4303ba0fa8379995b` |
+| Sealed ares v20 on original #1044 | `8652b33880ffa11dbd7e52f46798abb17b1e037e15132485ce4e7a14b5390d47` |
+| Progressive Mupen worker on original #1044 | `d3b34e4e08f0e2675752ec2be1bedc573ddd724c672bdd3d84678b1fff994e9c` |
+
+The exact ROM and full Count/cursor records are archived by ROM
+SHA-256 under `Accu64Validation/runs`.
+
 ## Cartridge EEPROM write timing
 
 ID 585 passed on three independent cold NTSC N64 boots with an
