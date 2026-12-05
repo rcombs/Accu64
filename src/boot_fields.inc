@@ -1,9 +1,11 @@
 /* Slot, result name, read operation, register or address. Shared by C and assembly. */
-#define ACCU_BOOT_ENTRY_WORDS 38
+#define ACCU_BOOT_ENTRY_WORDS 40
 #define ACCU_BOOT_ENTRY_STAMP 0x41434254
 
 /* First ELF instruction. Establishes the Count origin for the entries below. */
 BOOT_WORD(0, count_begin, first_count, 0)
+/* Sample BadVAddr before the runtime starts. Slot 38 maps to the separate ID 139 check. */
+BOOT_WORD(39, cp0_badvaddr, cp0, $8)
 /* Inherited interrupt, exception and coprocessor mode before _start writes Status. */
 BOOT_WORD(1, cp0_status, cp0, $12)
 /* Sampled exception code and pending CPU interrupt bits. Compare with MI and Status. */

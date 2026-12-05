@@ -1,4 +1,5 @@
 #include "accu64.h"
+#include "badvaddr.h"
 #include "cop1_pack.h"
 #include "refill_page.h"
 #include "ram.h"
@@ -35,7 +36,7 @@
 #endif
 #include "build_id.inc"
 
-#define MAX_TESTS (698 + 2 * ACCU64_AI_SETUP_DIAGNOSTIC + ACCU64_CPU_TRAVERSAL + ACCU64_RDP_FROZEN_QUEUE)
+#define MAX_TESTS (701 + 2 * ACCU64_AI_SETUP_DIAGNOSTIC + ACCU64_CPU_TRAVERSAL + ACCU64_RDP_FROZEN_QUEUE)
 #define MAX_PAGES ((MAX_TESTS + ACCU_PAGE_SIZE - 1) / ACCU_PAGE_SIZE)
 #define GRID_X 10
 #define GRID_Y 178
@@ -420,6 +421,7 @@ static void publish(void)
             }
         }
         accu_watch_emit(id, &chunk, text_line);
+        accu_badvaddr_emit(id, &chunk, text_line);
         accu_rdp_vi_emit(id, &chunk, text_line);
 #if ACCU64_AI_SETUP_DIAGNOSTIC
         if (id == AI_SETUP_ID)
@@ -886,6 +888,8 @@ int main(void)
     register_tests(accu_refresh_contention_tests);
     register_tests(accu_refresh_bank_tests);
     register_tests(accu_ram_tests);
+    /* Keep the intentional BadVAddr seed after the ordinary exception probes. */
+    register_tests(accu_badvaddr_tests);
     for (unsigned i = 1; i < sizeof(batch_skip_ids) / sizeof(*batch_skip_ids); ++i)
         assertf(find_test(batch_skip_ids[i]) < row_count,
                 "Unknown ACCU64_SKIP_TESTS ID %u", batch_skip_ids[i]);

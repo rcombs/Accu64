@@ -34,6 +34,7 @@ static void __attribute__((constructor)) mark_constructor(void)
 
 struct runtime_snapshot {
     uint32_t count_begin;
+    uint32_t cp0_badvaddr;
     uint32_t cp0_status;
     uint32_t cp0_cause;
     uint32_t mi_intr;
@@ -58,6 +59,7 @@ static uint32_t read_register(uintptr_t address)
 void accu_boot_capture_runtime(void)
 {
     runtime.count_begin = C0_COUNT();
+    runtime.cp0_badvaddr = C0_BADVADDR();
     runtime.cp0_status = C0_STATUS();
     runtime.cp0_cause = C0_CAUSE();
     runtime.mi_intr = read_register(0xa4300008);
@@ -139,7 +141,8 @@ static void test_runtime_stamp(struct accu_result *result)
     /* SDK's imported TV flag, useful when matching regional timing modes. */ \
     X(161, tv_type) \
     /* SDK's imported reset flag. Pair it with the recorded launch method. */ \
-    X(162, reset_type)
+    X(162, reset_type) \
+    X(170, cp0_badvaddr)
 
 #define RUNTIME_WORD(id, name)                                            \
     static void test_runtime_##name(struct accu_result *result)           \

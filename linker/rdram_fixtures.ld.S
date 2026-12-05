@@ -36,6 +36,7 @@ SECTIONS {
     .accu64_setup_snapshots (NOLOAD) : ALIGN(16) {
         *(.gnu.linkonce.b.accu64_memory_dmem_backup)
         build/watch.o(.bss.*)
+        build/badvaddr.o(.bss.*)
         build/sp_io_full.o(.bss.*)
     }
     /* Inside the SDK BSS bounds, in the same load segment as .sbss and .bss.
