@@ -1,5 +1,43 @@
 # Console qualification
 
+## VR4300 floating-point conversion exceptions
+
+The 710-row ROM built with the pinned SDK had SHA-256
+`bee56c5a4be9f93fbb7221f1141de3a5863e4cf25b6c99db6ed2932e9c7fdb24`.
+An NTSC N64 with Expansion Pak, EverDrive-64 X7 and four neutral
+controllers matched #16–18 on a cold boot and in individual USB
+reruns. The boot batch recorded 275 exact matches, 265 observations,
+145 timings in range, one expected BREAK, the known #139 EverDrive
+difference and 23 planned skips. USB #24 measured 130 Count and #524
+detected all four controllers. The summary, results and #24 detail
+optical packets matched USB generations 1, 1 and 2. The captured
+ROM carries the build label `eda8c55`. The landed ELF's loadable
+segments match apart from that label.
+
+The finite out-of-range inputs and all nonfinite operands trapped
+at `TRUNC.W.S` with CP0 ExcCode 15 and FCSR Unimplemented
+Operation set. The destination sentinel survived every trap. In
+#18, masked conversion of 37.625 returned 37 with FCSR `00001004`.
+Enabling Inexact trapped with FCSR `00001080`.
+
+The selected ares and Mupen64Plus pure-interpreter builds completed
+the same ROM's batch and matched #16–17. Ares matched #18.
+Mupen64Plus returned `0x720`, with an FCSR mismatch when masked
+and trap, FCSR and destination mismatches when enabled.
+
+The integration control ROM `dad05bfddaf4d56df8d119a58ae4588d2a5ac0d6901d17474a141611dee8ab5e`
+recorded one #1137 immediate read at `270028/1A8`, with END at
+`270310` and raw MI.DP clear. That read came before the calibrated
+`270078/1E8` pair. The landing ROM retains the immediate read and
+resamples once if it sees that early pair. On the landing boot
+and targeted rerun, all 12 trials already observed `270078/1E8`
+on their immediate reads. Ares and Mupen64Plus retained their
+#1137 mismatch codes, `0x8080` and `0x8088`, on both ROMs.
+
+The ROM, USB capture, optical captures and emulator reports are
+stored by ROM SHA-256 on the validation drive.
+[Fixture](cpu.md#cop1-conversion-exceptions) · [Result format](results.md#text)
+
 ## Partial triangle across disjoint RDP ranges
 
 ID 1139 passed 40 scored trials across two independent cold
