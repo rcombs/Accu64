@@ -1,5 +1,99 @@
 # Console qualification
 
+## SI publication at a later SP source row
+
+ID 1041 matched all 48 trials on two independent cold
+NTSC N64 boots and their targeted USB reruns. One boot
+detected four neutral controllers. The other detected
+none and issued real SI writes and reads with a no-wire
+PIF packet. The exact ROM SHA-256 is
+`efb0469de3c3846c97d5a9950252fe0f9912a9e9f3c7112bb1c2017c18a3dc8a`.
+The console used libdragon `e356bf3f56f7`, Expansion Pak
+and EverDrive-64 X7. The independent #388 control also
+matched in all cold and targeted runs. An intermediate
+cartridge captured 72 more passing #1041 trials on three
+cold boots and their reruns. Its loadable segments differ
+only in the revision label and one #1155 scoring immediate.
+The table combines all these passing #1041 trials.
+[Fixture](si.md#si-publication-at-a-later-sp-source-row)
+
+The guest schedules fresh WR64B upload and RD64B read
+as one transaction. An intermediate no-controller build
+staged WR64B before the intended late schedule. The new
+backing word appeared 4,012–7,051 Count before the intended
+crossing despite a later RD64B. The final guest records
+the fresh upload and both completion observations.
+
+The selected 64-byte packet occupies row 64 of an authored
+120-row wrapping read. The CPU separately brackets the
+first new marker in backing RAM, raw MI.SI and the SP
+cursor moving past the marker parcel. All three SP samples
+show DMA busy and matching source/local progress. The
+signed intervals include the CPU observation apertures.
+
+| Controllers | Bank | SI schedule | New word minus crossing, Count | Raw MI.SI minus crossing, Count | SP row at publication |
+| --- | --- | --- | ---: | ---: | ---: |
+| Four | DMEM | disjoint | −27,908 to −27,101 | −27,772 to −26,875 | 14 |
+| Four | DMEM | early | −18,610 to −17,826 | −18,475 to −17,614 | 31 |
+| Four | DMEM | late | +14,617 to +15,294 | +14,735 to +15,525 | 91 |
+| Four | IMEM | disjoint | −27,938 to −27,084 | −27,810 to −26,882 | 14 |
+| Four | IMEM | early | −18,474 to −17,592 | −18,345 to −17,362 | 31 |
+| Four | IMEM | late | +12,385 to +15,357 | +12,576 to +15,558 | 85 to 91 |
+| None | DMEM | disjoint | −27,924 to −27,078 | −27,794 to −26,823 | 13 to 14 |
+| None | DMEM | early | −18,487 to −17,726 | −18,357 to −17,516 | 31 |
+| None | DMEM | late | +15,269 to +15,988 | +15,396 to +16,192 | 92 |
+| None | IMEM | disjoint | −27,798 to −27,043 | −27,669 to −26,840 | 14 |
+| None | IMEM | early | −18,397 to −17,709 | −18,270 to −17,512 | 31 |
+| None | IMEM | late | +13,424 to +16,182 | +13,609 to +16,372 | 87 to 93 |
+
+The DMEM resident word was `34021947`. The early DMEM
+runs read the published marker `34026282` and the exact P1 word
+from that packet. P1 returned `00000000` with four neutral
+controllers and `FFFFFFFF` in the no-wire packet. Late
+and disjoint arms read `34023141` and the original sentinel
+`6C334812`. On the instruction path the same resident,
+new and old instructions yielded `1947`, `6282` and `3141`
+when executed. The terminal-bank checks account for the
+DMEM witness stores. Banks, cursors, packet guards and
+acknowledgements all passed.
+
+The initial calibration read the row marker close to
+the cursor crossing. It could still observe the preceding
+row. The scored fixture samples after another 1,024 bytes
+of cursor advance and brackets the read or call before the
+corresponding slot in the next row. Timing uses the authored
+transfer and measured SI schedule. The separate Mupen v27
+game receipt motivates the two orders.
+
+On the intermediate ROM, #1155 observed two otherwise
+valid successor raw-DP brackets at +169 to +196 and
++162 to +207 Count. The final ROM admits +88 to +224
+Count. #1155 matched in both cold batches and the
+dedicated no-controller rerun. The four-controller third
+USB selection timed out during transcript export. The
+#1041 and #388 selections had already completed.
+
+The four-controller batch reproduced all prior outcomes. The
+no-controller batch used the established absent-port timing ranges
+and skips, with the known X7 #139 difference in both.
+All eight diagnostic build combinations compiled.
+The host suite ran 75 tests with three skips and no
+failures. Qualification used raw USB.
+
+| Evidence | SHA-256 |
+| --- | --- |
+| Four-controller boot A and USB selections | `50ffff8afb0b0ee69f749239d23f2df5d5f6f3407afbe5196bf912a76cd2cea9` |
+| No-controller boot and USB selections | `14386cfee18dc5e92a9987dc2ef33737110c1d474765d173ec3d9e8fb585275a` |
+| Prior-equivalent four-controller boot A | `f29de4898ee919f88a5132eb402c4060c0ea65c84fa7ee4e66f3fe580dd07f79` |
+| Prior-equivalent four-controller boot B | `13ba5831974720f16ccdbf3af9d706bd7ea8be7f027314aa99df01509f6f3305` |
+| Prior-equivalent no-controller boot | `44fb459fc9400cbfba7c7360987792fe8780db20a07053b7af251e96e5b0ffeb` |
+| Initial calibration, including preceding-row captures | `d5a25e716290c48e624ed7269a512406fcb638eeefdf0af3a7a5cdff71f54ffa` |
+| No-controller staged-upload calibration | `d595cbb95ba1721baee26214b8b4f1f63db7ce502863f7ee8173db635b22a292` |
+| Exact offline Mupen game receipt | `e162f0748a30004676e27f279650d070c3c6d5bdbcd15cc9c3bf498d68ecb105` |
+
+The exact ROM, raw captures and verified signed brackets
+are archived by ROM SHA-256 under `Accu64Validation/runs`.
+
 ## CPU DMEM read during queued RSP DMA
 
 ID 1040 passed all 96 trials on two cold NTSC N64 boots
