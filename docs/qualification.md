@@ -1,5 +1,54 @@
 # Console qualification
 
+## RSP scalar store aliases
+
+ID 233 produced the same thirteen observations in two independent
+cold NTSC N64 boots of the standard cartridge and a separate
+focused boot. The standard ROM SHA-256 is
+`240f5c032b3eab306a827ffcbd8fe6e6c5a8f1c058eec708641a1992fbdc4fda`.
+TAS-Mini used its Expansion Pak, EverDrive-64 X7, four neutral
+controllers and libdragon `e356bf3f56f7`.
+[Fixture](rsp.md#scalar-store-opcode-aliases)
+
+The source word was `A1B2C3D4`. The aligned target started at
+`20468ACE` with next word `EFCDAB89`. Every arm preserved
+both outside guard words. The valid NOP, SB, SH, and SW
+controls produced the expected distinct byte footprints.
+
+| Candidate major | Effective DMEM address | Target word | Next word | Matched control |
+| --- | ---: | ---: | ---: | --- |
+| `2A` | `250` | `A1B2C3D4` | `EFCDAB89` | SW |
+| `2C` | `250` | `D4468ACE` | `EFCDAB89` | SB |
+| `2D` | `250` | `C3D48ACE` | `EFCDAB89` | SH |
+| `2E` | `250` | `A1B2C3D4` | `EFCDAB89` | SW |
+| `2F` | `250` | `A1B2C3D4` | `EFCDAB89` | SW |
+| `2F` | `253` | `20468AA1` | `B2C3D489` | SW |
+| `2F` | `FFF` | `20468AA1` | `B2C3D489` | SW |
+
+The final pair spans DMEM words at `FFC` and `000`. In all 39
+arms the RSP wrote tag `00005C39`, halted with BROKE at PC
+`53C`, and asserted raw MI.SP. The CPU ACK cleared MI.SP.
+The guest reported `OBSERVED 00001FFF` on each targeted run.
+
+The second full boot reproduced all 820 prior row outcomes.
+The first differed only at #1137. One sample read CURRENT
+and STATUS `270060/1E8` in the +8 to +50 Count aperture. The
+same transient was recorded in the earlier #1153 qualification.
+#1140 passed on both boots. The host suite ran 75 tests with
+three skips and no failures. All eight existing build
+configurations compiled. The standard build and builds with
+up to two optional diagnostic groups include #233.
+
+| Evidence | SHA-256 |
+| --- | --- |
+| First full raw USB | `a0c4bac6e5780e5e81a469577a70bf0bd2c8ccfd3bbd520b5b3d401a9a85234e` |
+| Second full raw USB | `e77ba957413621d823b31d58fe2ba037eaeb70d69fc95462669dd4bd353dead3` |
+| Focused ROM | `eedc295899f431f270672e060394c993061f88e9f12660359da1545050cb0999` |
+| Focused raw USB | `dd15790a5de029280893f80463db4423fa9f553d667a55710b8d50f97857a820` |
+
+The exact ROMs, captures and per-arm verification are archived by
+standard ROM SHA-256 under `Accu64Validation/runs`.
+
 ## EEPROM reply gap and packet shape
 
 The updated #585 passed two independent full cold NTSC N64 boots
