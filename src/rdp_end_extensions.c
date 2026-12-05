@@ -1417,11 +1417,16 @@ __attribute__((cold)) static void emit_short_dma(struct text_chunk *, rdp_text_l
 __attribute__((cold)) static void emit_dma_visibility(struct text_chunk *, rdp_text_line);
 __attribute__((cold)) static void emit_short_sp(struct text_chunk *, rdp_text_line);
 __attribute__((cold)) static void emit_short_rows(struct text_chunk *, rdp_text_line);
+__attribute__((cold)) static void emit_dmem_read(struct text_chunk *, rdp_text_line);
 
 __attribute__((cold)) void accu_rdp_end_extensions_emit(unsigned id, struct text_chunk *chunk, rdp_text_line emit)
 {
     if (id == RDP_RING_RESTART_ID) {
         emit_ring_restart(chunk, emit);
+        return;
+    }
+    if (id == RSP_DMEM_READ_ID) {
+        emit_dmem_read(chunk, emit);
         return;
     }
     if (id == RSP_DMA_512_VIS_ID) {
@@ -3687,6 +3692,249 @@ __attribute__((cold)) static void emit_short_rows(struct text_chunk *chunk, rdp_
     }
 }
 
+enum { DMEM_NO_DMA, DMEM_SINGLE_DMA, DMEM_CHAIN_DMA, DMEM_READ_ARMS };
+enum {
+    DMEM_READ_VISITS = 4, DMEM_READ_PHASES = 2, DMEM_READ_SUCCESSORS = 256,
+    DMEM_READ_PRIMARY = 2048, DMEM_READ_SECOND = SHORT_SP_SOURCE + 0x1000,
+    DMEM_READ_DATA = 1, DMEM_READ_IRQ = 2, DMEM_READ_PROGRESS = 4,
+    DMEM_READ_WAIT = 8, DMEM_READ_BUSY = 16,
+};
+static const uint32_t dmem_read_checkpoints[DMEM_READ_PHASES] = {128, 2048};
+
+struct dmem_busy_sample {
+    struct bracket ticks;
+    uint32_t status;
+};
+struct dmem_read_run {
+    struct bracket release, read, irq;
+    struct dmem_busy_sample before, after;
+    uint32_t remaining, returned_ip2, first, second, status, raw, ack, pc, mem, dram, len[2], failed;
+};
+static struct dmem_read_run (*dmem_read_runs)[DMEM_READ_PHASES][DMEM_READ_ARMS];
+static unsigned dmem_read_visits;
+
+static void stage_dmem_read(unsigned arm, volatile uint32_t *first, volatile uint32_t *second)
+{
+    volatile uint32_t *const local = short_sp_dmem + RSP_STARTUP_DATA / 4;
+    volatile uint32_t *const imem = (void *)(0xa4001000 + RSP_STARTUP_IMEM);
+    imem[accu_dmem_read_offer - accu_dmem_read_begin] = arm ? *accu_dmem_read_offer : 0;
+    for (unsigned i = 0; i < DMEM_READ_PRIMARY / 4; ++i) {
+        first[i] = guard ^ (i * 0x10001u);
+        local[i] = ~first[i];
+    }
+    for (unsigned i = 0; i < SHORT_SP_WORDS; ++i)
+        second[i] = paint[1] ^ (i * 0x10001u);
+    first[-1] = second[-1] = local[-1] = clear_color;
+    first[DMEM_READ_PRIMARY / 4] = second[SHORT_SP_WORDS] = local[DMEM_READ_PRIMARY / 4] = clear_depth;
+    short_sp_dmem[RSP_STARTUP_INPUT / 4] = bus(area(SHORT_SP_SOURCE));
+    short_sp_dmem[RSP_STARTUP_INPUT / 4 + 1] = bus(area(DMEM_READ_SECOND));
+    short_sp_dmem[RSP_STARTUP_SUM / 4] = arm == DMEM_CHAIN_DMA ? DMEM_READ_SUCCESSORS : 0;
+    *short_sp_pc = RSP_STARTUP_IMEM;
+    *sp_status = SP_WSTATUS_SET_HALT | SP_WSTATUS_CLEAR_INTR | SP_WSTATUS_CLEAR_BROKE |
+                 SP_WSTATUS_CLEAR_SSTEP | SP_WSTATUS_SET_INTR_BREAK;
+    dma_barrier();
+}
+
+static bool check_dmem_read_payload(unsigned arm, volatile const uint32_t *first, volatile const uint32_t *second)
+{
+    volatile const uint32_t *const local = short_sp_dmem + RSP_STARTUP_DATA / 4;
+    if (first[-1] != clear_color || second[-1] != clear_color || local[-1] != clear_color ||
+        first[DMEM_READ_PRIMARY / 4] != clear_depth || second[SHORT_SP_WORDS] != clear_depth ||
+        local[DMEM_READ_PRIMARY / 4] != clear_depth)
+        return false;
+    for (unsigned i = 0; i < DMEM_READ_PRIMARY / 4; ++i) {
+        const uint32_t initial = guard ^ (i * 0x10001u);
+        uint32_t expected = arm ? initial : ~initial;
+        if (i < SHORT_SP_WORDS) {
+            const uint32_t successor = paint[1] ^ (i * 0x10001u);
+            if (second[i] != successor)
+                return false;
+            if (arm == DMEM_CHAIN_DMA)
+                expected = successor;
+        }
+        if (first[i] != initial || local[i] != expected)
+            return false;
+    }
+    return true;
+}
+
+static struct dmem_busy_sample dmem_read_busy(uint32_t start)
+{
+    struct dmem_busy_sample s;
+    s.ticks.lo = TICKS_READ() - start;
+    s.status = *sp_status;
+    s.ticks.hi = TICKS_READ() - start;
+    return s;
+}
+
+static void dmem_read_once(struct dmem_read_run *r, uint32_t start)
+{
+    volatile const uint32_t *const word = short_sp_dmem + RSP_STARTUP_SUM / 4;
+    uint32_t before, after, data;
+    /* Keep the single uncached instruction between the cached Count reads.
+       The SP_STATUS probes stay outside this aperture. */
+    __asm__ volatile(
+        "mfc0 %0,$9\n\t"
+        "lw %1,0(%3)\n\t"
+        "or %1,%1,$0\n\t"
+        "mfc0 %2,$9"
+        : "=&r"(before), "=&r"(data), "=&r"(after) : "r"(word) : "memory");
+    r->read = (struct bracket){before - start, after - start};
+    r->remaining = data;
+    r->returned_ip2 = dma512_ip2();
+}
+
+static bool measure_dmem_read(struct dmem_read_run *r, unsigned arm, unsigned phase)
+{
+    volatile uint32_t *const first = UncachedAddr(area(SHORT_SP_SOURCE));
+    volatile uint32_t *const second = UncachedAddr(area(DMEM_READ_SECOND));
+    r->first = bus(area(SHORT_SP_SOURCE));
+    r->second = bus(area(DMEM_READ_SECOND));
+    stage_dmem_read(arm, first, second);
+    if (dma512_ip2()) {
+        r->failed |= DMEM_READ_IRQ;
+        return false;
+    }
+
+    const uint32_t start = TICKS_READ();
+    launch_dma512(&r->release, start);
+    wait_until(start, dmem_read_checkpoints[phase]);
+    r->before = dmem_read_busy(start);
+    dmem_read_once(r, start);
+    r->after = dmem_read_busy(start);
+
+    r->irq.lo = r->read.hi;
+    do {
+        const uint32_t before = TICKS_READ() - start;
+        if (dma512_ip2())
+            r->irq.hi = TICKS_READ() - start;
+        else
+            r->irq.lo = before;
+    } while (!r->irq.hi && r->irq.lo < END_LIMIT);
+    /* If the load returned with IP2 asserted, its post-read bracket
+       no longer supplies a lower bound for the BREAK edge. */
+    if (r->returned_ip2)
+        r->irq.lo = r->release.lo;
+
+    r->raw = *mi_interrupt;
+    r->status = *sp_status;
+    r->pc = *short_sp_pc;
+    r->mem = short_sp_regs[0];
+    r->dram = short_sp_regs[1];
+    r->len[0] = short_sp_regs[2];
+    r->len[1] = short_sp_regs[3];
+    *sp_status = SP_WSTATUS_CLEAR_INTR | SP_WSTATUS_CLEAR_BROKE;
+    dma_barrier();
+    r->ack = *mi_interrupt;
+    if (!r->irq.hi || !(r->raw & SHORT_SP_INTERRUPT) || (r->ack & SHORT_SP_INTERRUPT) || dma512_ip2() ||
+        (r->status & 15u) != 3 || r->pc != RSP_STARTUP_IMEM + 4 * (accu_dmem_read_end - accu_dmem_read_begin)) {
+        r->failed |= DMEM_READ_IRQ;
+        return false;
+    }
+
+    if (r->returned_ip2 || (r->after.status & 3u) ||
+        (arm == DMEM_CHAIN_DMA ? !r->remaining || r->remaining >= DMEM_READ_SUCCESSORS : r->remaining != 0) ||
+        short_sp_dmem[RSP_STARTUP_SUM / 4])
+        r->failed |= DMEM_READ_PROGRESS;
+    if (arm) {
+        const unsigned length = arm == DMEM_SINGLE_DMA ? DMEM_READ_PRIMARY : RSP_STARTUP_BYTES;
+        const uint32_t source = arm == DMEM_SINGLE_DMA ? r->first : r->second;
+        if (r->mem != RSP_STARTUP_DATA + length || r->dram != source + length ||
+            r->len[0] != 0xff8 || r->len[1] != 0xff8)
+            r->failed |= DMEM_READ_DATA;
+    }
+    if (!check_dmem_read_payload(arm, first, second))
+        r->failed |= DMEM_READ_DATA;
+    return true;
+}
+
+static void score_dmem_read(struct dmem_read_run *r, unsigned arm, unsigned phase)
+{
+    const uint32_t busy = SP_STATUS_DMA_BUSY, full = SP_STATUS_DMA_FULL;
+    const uint32_t before = r->before.status & (busy | full);
+    const uint32_t after = r->after.status & (busy | full);
+    const bool active = arm == DMEM_CHAIN_DMA || (arm == DMEM_SINGLE_DMA && !phase);
+    const uint32_t elapsed = r->read.hi - r->read.lo;
+    /* Active probes include real DMEM wait and the CPU sampling cost. */
+    const uint32_t minimum = active ? (phase ? 24 : 64) : 8;
+    const uint32_t maximum = active ? (phase ? 160 : 256) : 32;
+    if (elapsed < minimum || elapsed > maximum)
+        r->failed |= DMEM_READ_WAIT;
+    if (arm == DMEM_CHAIN_DMA) {
+        if (!(before & after & busy) || !((before | after) & full))
+            r->failed |= DMEM_READ_BUSY;
+    } else if (before != (active ? busy : 0) || after) {
+        r->failed |= DMEM_READ_BUSY;
+    }
+}
+
+__attribute__((cold)) static void dmem_read_during_dma(struct accu_result *result)
+{
+    dmem_read_visits = 0;
+    if (!idle(result))
+        return;
+    if (!dmem_read_runs)
+        dmem_read_runs = malloc(DMEM_READ_VISITS * sizeof *dmem_read_runs);
+    if (!dmem_read_runs) {
+        accu_skip(result, 2);
+        return;
+    }
+    if (!prepare(result) || !accu_overlap_sp_claim(result))
+        return;
+    accu_on_cleanup(restore_short_sp);
+    if (!accu_rsp_dma_work_prepare(accu_dmem_read_begin, accu_dmem_read_end - accu_dmem_read_begin)) {
+        accu_skip(result, 3);
+        return;
+    }
+    *(volatile uint32_t *)0xa430000c = 2;
+    dma_barrier();
+    memset(dmem_read_runs, 0, DMEM_READ_VISITS * sizeof *dmem_read_runs);
+    uint32_t failure = 0;
+    for (unsigned v = 0; v < DMEM_READ_VISITS; ++v) {
+        dmem_read_visits = v + 1;
+        for (unsigned i = 0; i < DMEM_READ_PHASES * DMEM_READ_ARMS; ++i) {
+            const unsigned j = v & 1 ? DMEM_READ_PHASES * DMEM_READ_ARMS - i - 1 : i;
+            const unsigned phase = j / DMEM_READ_ARMS, arm = j % DMEM_READ_ARMS;
+            struct dmem_read_run *const r = &dmem_read_runs[v][phase][arm];
+            const bool complete = measure_dmem_read(r, arm, phase);
+            if (complete)
+                score_dmem_read(r, arm, phase);
+            failure |= r->failed << (arm * 8);
+            if (!complete)
+                goto done;
+        }
+    }
+done:
+    accu_exact(result, failure, 0);
+}
+
+__attribute__((cold)) static void emit_dmem_read(struct text_chunk *chunk, rdp_text_line emit)
+{
+    for (unsigned v = 0; v < dmem_read_visits; ++v)
+        for (unsigned p = 0; p < DMEM_READ_PHASES; ++p)
+            for (unsigned a = 0; a < DMEM_READ_ARMS; ++a) {
+                const struct dmem_read_run *const r = &dmem_read_runs[v][p][a];
+                if (!r->first)
+                    continue;
+                emit(chunk, "ACCU64/1 SPDMEMREAD %u %u %u %u %u %u %u %u %u %u %u %02x\n",
+                     RSP_DMEM_READ_ID, v, p, a, dmem_read_checkpoints[p], r->release.lo, r->release.hi,
+                     r->read.lo, r->read.hi, r->remaining, r->returned_ip2, r->failed);
+                emit(chunk, "ACCU64/1 SPDMEMSTATE %u %u %u %u %u %03x %u %u %03x %u %u %03x %02x %02x\n",
+                     v, p, a, r->before.ticks.lo, r->before.ticks.hi, r->before.status, r->after.ticks.lo,
+                     r->after.ticks.hi, r->after.status, r->irq.lo, r->irq.hi, r->status, r->raw, r->ack);
+                emit(chunk, "ACCU64/1 SPDMEMEND %u %u %u %06x %06x %03x %04x %06x %08x %08x\n",
+                     v, p, a, r->first, r->second, r->pc, r->mem, r->dram, r->len[0], r->len[1]);
+                for (unsigned b = 0; b < a && r->read.hi; ++b) {
+                    const struct dmem_read_run *const control = &dmem_read_runs[v][p][b];
+                    if (control->read.hi) {
+                        const int32_t delta = (int32_t)((r->read.hi - r->read.lo) -
+                                                       (control->read.hi - control->read.lo));
+                        emit(chunk, "ACCU64/1 SPDMEMDELTA %u %u %u %u %+d\n", v, p, a, b, delta);
+                    }
+                }
+            }
+}
+
 const struct accu_test accu_rdp_end_issue_tests[] = {
     {RDP_END_ISSUE_ID, "rdp.end-offer-issue-timing", end_issue},
     {RDP_SHORT_SP_ID, "rdp.short-sp-matched-end", short_sp_matched_end},
@@ -3694,5 +3942,6 @@ const struct accu_test accu_rdp_end_issue_tests[] = {
     {RDP_RING_RESTART_ID, "rdp.drained-ring-restart", ring_restart},
     {RSP_DMA_512_VIS_ID, "rsp.dma.rsp-busy-512", dma_visibility512},
     {RDP_SHORT_ROWS_ID, "rdp.short-row-matched-end", short_rows_matched_end},
+    {RSP_DMEM_READ_ID, "rsp.dma.cpu-dmem-read-during-queue", dmem_read_during_dma},
     {0},
 };

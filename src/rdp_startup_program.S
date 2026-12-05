@@ -153,3 +153,44 @@ accu_short_row_offer:
     break   0
 accu_short_row_end:
     .set pop
+
+/* Keep the first offer identical in both DMA arms. Queue each successor
+ * as soon as the pending slot opens, then drain before the common tail. */
+    .set push
+    .set noreorder
+    .set noat
+    .balign 4
+    .globl accu_dmem_read_begin
+    .globl accu_dmem_read_offer
+    .globl accu_dmem_read_end
+accu_dmem_read_begin:
+    lw      $1,RSP_STARTUP_INPUT($0)
+    lw      $2,RSP_STARTUP_INPUT + 4($0)
+    lw      $7,RSP_STARTUP_SUM($0)
+    ori     $3,$0,RSP_STARTUP_DATA
+    ori     $4,$0,2047
+    mtc0    $3,$0
+    mtc0    $1,$1
+accu_dmem_read_offer:
+    mtc0    $4,$2
+    beq     $7,$0,2f
+     ori    $4,$0,RSP_STARTUP_BYTES - 1
+1:  mfc0    $5,$5
+    bne     $5,$0,1b
+     nop
+    mtc0    $3,$0
+    mtc0    $2,$1
+    mtc0    $4,$2
+    addiu   $7,$7,-1
+    bne     $7,$0,1b
+     sw     $7,RSP_STARTUP_SUM($0)
+2:  mfc0    $5,$6
+    bne     $5,$0,2b
+     nop
+    ori     $4,$0,2048
+3:  addiu   $4,$4,-1
+    bne     $4,$0,3b
+     nop
+    break   0
+accu_dmem_read_end:
+    .set pop
