@@ -1,5 +1,59 @@
 # Console qualification
 
+## CPU DMEM read at DMA ownership rollover
+
+ID 1043 passed 336 load and no-load trials, plus eight promotion
+references, on two independently cold NTSC N64 boots and their
+targeted USB reruns. The console used an Expansion Pak, EverDrive-64
+X7, four neutral controllers, and libdragon `e356bf3f56f7`. The exact
+ROM SHA-256 is
+`2c39287ccbf6ec2656c9706c9d8fc4fbe1f85fce7204bc1e32236de40f94b57c`.
+[Fixture](rsp.md#cpu-dmem-read-at-dma-ownership-rollover)
+
+The primary and successor sources begin at `279000` and `27A000`.
+Both start writing at DMEM `400`. The initial, primary and
+successor words are `67A92C51`, `18DB6E43` and `936CD280`.
+The 2 KiB terminal check and outside guards passed in every arm.
+The independent promotion apertures span +195 to +378 Count
+relative to HALT release across the cold and targeted launches.
+
+| CPU load | Early aperture, Count | Settled aperture, Count |
+| --- | ---: | ---: |
+| Idle | 16 to 19 | 16 to 16 |
+| Single owner | 123 to 224 | 15 to 16 |
+| Queued | 138 to 263 | 15 to 16 |
+
+The paired early queued-minus-idle difference was
++122 to +244 Count. The queued sweep observed
+the primary pattern with BUSY/FULL before the load and BUSY
+after it. On one launch the load bracket was 246 to 286
+Count and returned the primary word with SP_STATUS
+`04C` then `044`. Its separate no-load visit anchor
+bracketed promotion at 280 to 378 Count using the same
+launch-relative Count convention. The returned-word comparison and
+the independent promotion aperture leave the exact order of a
+CPU port grant and successor promotion unresolved in those overlaps.
+
+The sweep returned both words across repeats at phase offsets
+−72, −54, −36, −18, +0 Count from the no-load promotion midpoint. The exact
+returned word, phase, signed interval and matched cursor are kept
+in the raw records.
+
+Test #1040 matched in both cold and targeted runs with its source
+and thresholds intact. The same 816 prior outcomes were reproduced
+in both cold batches. All eight diagnostic build combinations
+compiled. The host suite ran 75 tests with three skips and no
+failures. Qualification used raw USB.
+
+| Evidence | SHA-256 |
+| --- | --- |
+| First cold boot and USB selections | `b3d9f978018ea88b29c85f6b42d724cb3928b80eecead85d6c3c74214593f12d` |
+| Second cold boot and USB selections | `bb13ae7287978f71117645d4db147865775211b6fea28dce415fb7e0ff8cd1bd` |
+| Supplied ares #1040 owner-boundary receipt | `4fb11d928170af692139f79f7b423320bb1450f59fd9701367e8a81172a8faeb` |
+
+The exact ROM, captures and signed intervals are archived by ROM
+SHA-256 under `Accu64Validation/runs`.
+
 ## SI publication after RSP BREAK
 
 ID 1042 matched all 48 trials on two independent cold NTSC N64
