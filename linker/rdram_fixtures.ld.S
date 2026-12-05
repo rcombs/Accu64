@@ -34,20 +34,19 @@
 SECTIONS {
     /* CPU-only snapshots can use space before the fixed RDRAM buffers. */
     .accu64_setup_snapshots (NOLOAD) : ALIGN(16) {
+#if DIAGNOSTIC_ROWS == 0
         *(.gnu.linkonce.b.accu64_memory_dmem_backup)
+#endif
         build/watch.o(.bss.*)
         build/badvaddr.o(.bss.*)
         build/sp_io_full.o(.bss.*)
         build/cop1_convert.o(.bss.*)
-#if ACCU64_RDP_FROZEN_QUEUE
-        /* The optional RDP command buffer uses the upper BSS headroom.
-         * Keep CPU-only result records here in that diagnostic build. */
-        build/ai.o(.bss.continuity_trials)
-        build/rdp_end_extensions.o(.bss.ip2_trials)
-#endif
+
         build/memory_map.o(.bss.*)
         build/memory_bus.o(.bss.*)
         *(.gnu.linkonce.b.accu64_map_traces)
+        /* Result rows grow with the catalog; preserve the fixed COPY slots. */
+        *(.gnu.linkonce.b.accu64_rows)
     }
     /* Inside the SDK BSS bounds, in the same load segment as .sbss and .bss.
      * Use BSS inputs so the ELF loader zeroes this space at startup.
@@ -123,7 +122,16 @@ SECTIONS {
         /* Keep room for another export page before the fixed COPY buffers. */
         *(.gnu.linkonce.b.accu64_copy_runs)
         FIXTURE(dcache_scratch,     0x8033a000, 0x2000)
-        *(.gnu.linkonce.b.accu64_export .gnu.linkonce.b.accu64_rows)
+        *(.gnu.linkonce.b.accu64_export)
+#if DIAGNOSTIC_ROWS != 0
+        /* Keep diagnostic snapshots in the vacated result-row slot. */
+        build/si.o(.bss.short_poll_windows .bss.si_fixture_crc_table)
+        *(.gnu.linkonce.b.accu64_memory_dmem_backup)
+#endif
+#if ACCU64_RDP_FROZEN_QUEUE
+        build/ai.o(.bss.continuity_trials)
+        build/rdp_end_extensions.o(.bss.ip2_trials)
+#endif
         FIXTURE(copy_marks,         0x80343c80 + COPY_OFFSET, 0x10)
         FIXTURE(copy_texture,       0x80343cc0 + COPY_OFFSET, 0x20)
         FIXTURE(copy_depth,         0x80343d00 + COPY_OFFSET, 0x4000)
