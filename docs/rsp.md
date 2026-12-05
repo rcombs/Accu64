@@ -1154,6 +1154,38 @@ SP contrast is outside its range. Bits 0–23 contain the three
 arms’ structural checks in eight-bit groups. Bit 24 records a VI
 setup mismatch. [Console qualification](qualification.md#reciprocal-cpu-and-wrapping-dmem-dma-bandwidth)
 
+### DPC command admission during the bandwidth window
+
+In ID 1023 both edges of each SP-active arm require CURRENT
+within the submitted range and below END, with DPC DMA_BUSY
+set and raw MI.DP clear. The fetch cursor may still be at START
+or may have advanced through part of the range.
+With the SP idle, the same list must reach END with DMA_BUSY
+clear and raw MI.DP still clear at both edges. The existing
+status, transfer arithmetic, FullSync and framebuffer checks
+also apply. The two admission failures use bits 27 and 28
+for the SP-active and SP-idle cases.
+
+Four additional probes run after the scored bandwidth windows.
+They use the same phase, list and DMA geometry, with two
+reciprocal orders of SP-active and SP-idle. The CPU brackets the
+DPC END offer and subsequent SP release or idle reference.
+It then samples DPC END, CURRENT, STATUS and raw MI between
+two SP_STATUS reads. The trace retains independent brackets
+for SP BUSY rise and drain, first valid CURRENT beyond START,
+CURRENT reaching END, raw MI.DP and resumed fetch from the
+last cursor observed with SP BUSY and DPC DMA_BUSY both set.
+It retains the first sample and a checkpoint at least 12,000
+Count after release.
+
+The signed CURRENT-advance differences are observation
+intervals. They include MMIO polling and can overlap device
+transitions within one sample. Bit 29 identifies a probe setup,
+terminal DMA, drawing or ACK failure. The separate #1035
+pre-release sampler retains its own lead-in and can observe a
+list that was already fetched before the SP is released.
+[Console qualification](qualification.md#dpc-command-admission-during-the-bandwidth-window)
+
 ### Maximal DMEM DMA under concurrent CPU, DP and VI work
 
 ID 1035 runs one RSP-issued `RD_LEN=FFFFFFFF` into DMEM on an

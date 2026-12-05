@@ -21,7 +21,7 @@ until it has been run under those conditions.
 | 240–259 | RSP-issued SP DMA stride matrix | All twenty hardware width/count/skip combinations, both directions, with data, untouched guards, cursors and residual LEN |
 | 275–276 | IPL3 RDRAM clear source | CPU-issued 8-byte DMA into halted SP IMEM. The in-range control verifies the source pattern. The above-8-MiB case records zeroes, mirrored low RAM, unchanged IMEM, or other data |
 | 277–278 | [Long SP DMA visibility](rsp.md#progressive-long-reads) | RSP-issued 64-row strided reads into DMEM and IMEM, with CPU Count brackets for both cursors, an early RSP DMEM marker and full final-bank verification |
-| 1021–1023, 1035–1037 | [CPU and wrapping DMEM DMA](rsp.md#reciprocal-cpu-and-wrapping-dmem-dma-bandwidth) | Reciprocal bus contention, maximal progress and bank placement, matched descriptor length and source |
+| 1021–1023, 1035–1037 | [CPU and wrapping DMEM DMA](rsp.md#reciprocal-cpu-and-wrapping-dmem-dma-bandwidth) | Reciprocal bus contention, DPC command admission and fetch brackets, maximal progress and bank placement, matched descriptor length and source |
 | 279–281 | [CPU-to-RSP cache publication](rsp.md#cpu-to-rsp-cache-publication) | KSEG1/KSEG0/KSEG1 brackets and RSP DMA payload checks around D-cache writeback, with uncached-store and neighboring-line controls |
 | 282–284 | [RSP-side MEM_ADDR during IMEM DMA](rsp.md#rsp-side-mem_addr-during-imem-dma) | RSP-issued short, long, and boundary-crossing IMEM reads followed by RSP BUSY/DRAM/MEM/DRAM/BUSY brackets |
 | 285–288 | [IMEM DMA address alignment](rsp.md#imem-dma-address-alignment) | RSP-issued IMEM reads with independently varied source and destination low bits, exact payload and guards, and final cursors |

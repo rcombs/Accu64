@@ -1347,6 +1347,34 @@ gives signed loaded-minus-idle CPU read completions and twice the
 signed read-minus-parked DMA-byte midpoint. A DMA difference of
 `-2147483648` denotes an unavailable comparison.
 
+`DMEMBWCURSOR` gives decimal repeat and arm followed by signed
+CURRENT-before minus START, CURRENT-after minus START and
+CURRENT-after minus CURRENT-before for #1023.
+
+ID 1023 appends `DMEMADMIT` with decimal ID, trial, SP-active
+flag and VI_CURRENT, hexadecimal DPC START and END, then
+decimal Count brackets for END and SP release, poll count,
+hexadecimal post-ACK MI and the probe failure bitmap. The idle
+arm records a Count reference at the same point without writing
+SP_STATUS. Bits 0–2 of the probe bitmap give phase, SP and DP
+failures. The result word separately uses bits 27–29 for
+SP-active admission, SP-idle admission and probe failures.
+
+`DMEMADMITEDGE` gives decimal trial, edge and Count bounds.
+Indices 0–5 denote SP BUSY rise, SP BUSY drain, first valid
+CURRENT advance beyond START, CURRENT at END, raw MI.DP and
+first advance beyond the cursor held during SP DMA.
+An upper bound of zero indicates an unobserved edge.
+`DMEMADMITSAMPLE` gives decimal trial, index and Count bounds,
+then hexadecimal SP_STATUS, DPC_STATUS, DPC_CURRENT, DPC_END,
+raw MI and second SP_STATUS. Sample indices 0–5 retain the
+first positive observation for each edge. Indices 6–8 give the
+first poll, the 12,000-Count checkpoint and the last incomplete
+cursor with SP BUSY on both sides and DPC DMA_BUSY set.
+`DMEMADMITDELTA` gives decimal trial and SP edge followed by
+signed bounds for first advance minus SP BUSY rise (0) or
+resumed advance minus SP BUSY drain (1).
+
 ID 1035 emits `MAXDMEM` with the decimal ID, hexadecimal physical
 source, decimal source span, width, stride and row count, then
 hexadecimal terminal SP_PC, VI_CONTROL, DPC_START and DPC_END.
