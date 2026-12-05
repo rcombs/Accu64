@@ -1,5 +1,120 @@
 # Console qualification
 
+## Shade-only framebuffer read and force-blend timing
+
+ID 1147 matched on six independent cold NTSC boots and
+their targeted USB reruns. Three boots used the scored ROM
+`f400d87b89f8a633e84d297e513201040708745d1cf7fe54e9d854f848e332af`.
+Two pre-landing boots used
+`ab88382959fa93f7461a75c4f862d3087335c54184faf09b103c0e7555ede0b9`. The final cold boot used
+`7fec1261cf469f05625c262c8705c9fbf644bb5e36275b95413c9f5ca68306cd`.
+The console used the pinned libdragon `e356bf3f56f7`, Expansion
+Pak, EverDrive-64 X7 and four neutral controllers. The guest
+visited five arms in forward and reverse order, for 120 scored
+trials across the cold and targeted sweeps.
+[Fixture](rdp.md#shade-only-framebuffer-read-and-force-blend-timing)
+
+The 824-byte list and the 0, 8,192 and 16,384 Count END targets
+were the same in all arms. The three addresses were
+`270030`, `2701B0` and `270338`. Every terminal read reached
+`270338` and observed a fresh raw MI.DP before ACK. The
+probe retained CURRENT, STATUS and raw MI around each END.
+The input mode words were `00500588` with both bits clear,
+`005005C8` for image-read alone, `00504588` for force-blend
+alone and `005045C8` with both bits enabled. Z compare and
+update were clear in all arms, and the depth plane retained
+its fill value through all 120 trials.
+
+These brackets are signed CP0 Count ticks relative to the
+final END write. The acceptance sample checks the specified
+END with both range-valid bits clear. CURRENT reaching END
+and raw MI.DP use independent polls.
+
+| Arm | N64 END accepted | N64 CURRENT at END | N64 raw DP | Mupen v27 raw DP |
+| --- | ---: | ---: | ---: | ---: |
+| Covered, bits clear | −4 to +54 | +24,354 to +24,475 | +43,778 to +43,935 | −4 to +150 |
+| Covered, image-read | −4 to +53 | +58,731 to +58,972 | +98,620 to +98,845 | −4 to +125 |
+| Covered, force-blend | −4 to +54 | +24,355 to +24,454 | +43,787 to +43,888 | −4 to +129 |
+| Covered, both bits | −4 to +52 | +58,740 to +58,977 | +98,681 to +98,839 | −4 to +159 |
+| Zero width, both bits | −4 to +51 | +1,646 to +1,733 | +6,424 to +6,481 | −4 to +106 |
+
+| Paired contrast | N64 CURRENT at END | N64 raw DP | Mupen v27 raw DP |
+| --- | ---: | ---: | ---: |
+| Image-read on − off, force-blend clear | +34,300 to +34,568 | +54,736 to +55,067 | −154 to +129 |
+| Image-read on − off, force-blend set | +34,329 to +34,601 | +54,809 to +55,016 | −133 to +163 |
+| Force-blend on − off, image-read clear | −91 to +83 | −101 to +77 | −154 to +133 |
+| Force-blend on − off, image-read set | −123 to +211 | −107 to +114 | −129 to +163 |
+| Covered − zero width, both bits set | +57,041 to +57,330 | +92,213 to +92,405 | −110 to +163 |
+
+The covered image-read arms still had unread commands from
+the first draw group when the final END was offered. The
+corresponding read-off arms had already fetched the first
+group. Final END acceptance stayed in the same Count aperture.
+The force-blend contrast overlaps zero with image-read clear
+and with image-read set.
+
+The force-blend-only color hashes were `38E8B4E5`, `FB29AD75`, and
+the upper sampled words were `4C815C41`, `73817381`. Its lower
+sampled word was `0B830381` throughout qualification.
+That lower word is the scored color witness for that arm.
+The other arms score both interior words and the full surface
+hash. All arms check the depth surface and both guard words.
+
+The sealed Mupen v27 replays on the scored, pre-landing and final images returned
+`0x1F`. All five arms reached the final
+cursor and acknowledged raw DP. All missed the timing windows.
+Its force-blend-only arm also differed at the stable lower
+color witness. Both guards and the depth checksum agreed in
+every arm.
+
+Three existing timing checks were exercised by the landing
+builds. #1146 judges overlap with its original inter-offer band
+because the calibration image produced wider MMIO brackets. Its
+sealed Mupen v27 control still returned `0x8E8E` on the scored
+ROM. #1137 retains the direct ten-qword observation and also
+accepts the observed prologue-to-thirty-qword retry sequence.
+The second scored boot sampled that sequence twice. One earlier
+#398 cursor contrast fell outside its band; the exact-ROM repeat
+and both pre-landing boots matched #398 with its original scorer.
+
+The two pre-landing boots and the targeted #1026 rerun reproduced
+a late prior-DP bracket of +3,848 to +3,918 Count in one outstanding
+arm. The same arm retained the expected terminal cursor, DP ACK
+and SI order. The final ROM raises the upper #1026 bound from
+3,600 to 4,096 Count, retaining the 2,000 Count lower bound and the
+existing ordering, cursor and ACK checks.
+The final cold batch and both targeted USB reruns matched #1026
+and #1147. Across the 799-row final batch the sole difference
+was the known X7 boot case #139.
+
+All eight diagnostic build combinations compiled. The host suite
+ran 75 tests with three skips and no failures. The final built
+guest and captured ELF agree in all loadable segments apart
+from the displayed revision label. Console qualification used
+raw USB.
+
+| Capture | SHA-256 |
+| --- | --- |
+| Calibration cold boot and rerun | `641831804a0d6469bdab26abeb7607923d2a68dcb30a125399a00b06669bd7d8` |
+| First scored cold boot and reruns | `ef73372fb84af5a747c98900d78031f56971470be6531ac92528ea8fcb60de19` |
+| Second scored cold boot and reruns | `61c72fe4cc4e9887cd68d525a9d6904f3a9edddea585d1a8ca3d14870350a3f0` |
+| Third scored cold boot and reruns | `41e5a0bae6e3a5754deb34ad1066107750b8b5af45221f238a57dd2690465936` |
+| First landing cold boot and reruns | `02d47d282508af4bb8d7a5b55eb26b9ecc7bd6aee16f95a0d3e4def24858b6a9` |
+| Second landing cold boot and reruns | `499073b54db88e1e9b11e12c40e98085f6a2c4fe0de4a1ee0bb6ca8dd818277b` |
+| Final cold boot and reruns | `74ee11d9ca8ad1c78caeedfcd71ce94f9b921b613166b2a2b13a10a879f111f5` |
+| Scored ROM sealed Mupen v27 #1147 trace | `fe3a9e279b8102d3441032ffd946aa0ccb34fdd090f4e091b1de10eea16259a2` |
+| Pre-landing ROM sealed Mupen v27 #1147 trace | `062d2a3436db78792785749e903b92686994a3c964a4d7e68a24250e8e12d753` |
+| Final ROM sealed Mupen v27 #1147 trace | `062d2a3436db78792785749e903b92686994a3c964a4d7e68a24250e8e12d753` |
+| Sealed Mupen v27 #1146 control trace | `080e640ed0afd22d7e01f18464820f034f2048d43910ca705686d2f8971879f9` |
+| Reference lock | `8a70385c82ce767efcf23fbbeb0c489ba28b6224e25add3dea47a4c47533b30d` |
+
+The exact ROMs, ELFs, raw captures, verifier and reference
+component receipts are archived under
+`Accu64Validation/runs/c0018a57f1e54f8bfa835d26fe46a77fdd1a937e974946344b4a9799c50099fb/`,
+`Accu64Validation/runs/f400d87b89f8a633e84d297e513201040708745d1cf7fe54e9d854f848e332af/`,
+`Accu64Validation/runs/ab88382959fa93f7461a75c4f862d3087335c54184faf09b103c0e7555ede0b9/`,
+and `Accu64Validation/runs/7fec1261cf469f05625c262c8705c9fbf644bb5e36275b95413c9f5ca68306cd/`.
+
 ## Graphics RSP startup and short END offers
 
 ID 1146 matched on two independent cold NTSC N64 boots and
