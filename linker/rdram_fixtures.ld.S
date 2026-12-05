@@ -37,6 +37,9 @@ SECTIONS {
 #if DIAGNOSTIC_ROWS == 0
         *(.gnu.linkonce.b.accu64_imem_short_write)
 #endif
+#if !(ACCU64_AI_SETUP_DIAGNOSTIC && ACCU64_CPU_TRAVERSAL && ACCU64_RDP_FROZEN_QUEUE)
+        *(.gnu.linkonce.b.accu64_rsp_store_alias)
+#endif
         /* Keep the output section present for the layout assertion. */
         . += 16;
     }

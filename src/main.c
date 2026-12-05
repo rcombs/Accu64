@@ -25,6 +25,7 @@
 #include "rsp_cache.h"
 #include "rsp_irq.h"
 #include "rsp_progress.h"
+#include "rsp_store_alias.h"
 #include "si_visibility.h"
 #include "vr4300_reuse.h"
 #include "watch_probe.h"
@@ -41,7 +42,7 @@
 #include "mode_config.inc"
 #include "build_id.inc"
 
-#define MAX_TESTS (762 + MAP_END - MAP_FIRST + 2 * ACCU64_AI_SETUP_DIAGNOSTIC + ACCU64_CPU_TRAVERSAL + ACCU64_RDP_FROZEN_QUEUE)
+#define MAX_TESTS (762 + RSP_STORE_ALIAS_INCLUDED + MAP_END - MAP_FIRST + 2 * ACCU64_AI_SETUP_DIAGNOSTIC + ACCU64_CPU_TRAVERSAL + ACCU64_RDP_FROZEN_QUEUE)
 #define MAX_PAGES ((MAX_TESTS + ACCU_PAGE_SIZE - 1) / ACCU_PAGE_SIZE)
 #define GRID_X 10
 #define GRID_Y 178
@@ -501,7 +502,7 @@ static void publish(void)
             accu_dmem_rollover_emit(&chunk, text_line);
         if (id == SP_IMEM_SHORT_WRITE_ID || id == SP_IMEM_REFRESH_ID)
             accu_imem_short_write_emit(id, &chunk, text_line);
-        accu_rsp_timing_emit(id, &chunk, text_line);
+        accu_rsp_detail_emit(id, &chunk, text_line);
         accu_sp_io_emit(id, &chunk, text_line);
         accu_dmem_bw_emit(id, &chunk, text_line);
         const struct rsp_irq_trace *irq = accu_rsp_irq_trace(id);
@@ -962,9 +963,11 @@ int main(void)
      * slots and out of the heap used to reserve physical DMA addresses. */
     struct accu_row result_rows[MAX_TESTS] = {0};
     rows = result_rows;
-    /* Keep the retained trace out of the DMA heap. Reserving one full D-cache
-     * span keeps the caller's stack index alignment for the timing fixtures. */
-    accu_imem_refresh_set_storage(__builtin_alloca(ACCU_IMEM_REFRESH_STACK_BYTES));
+    /* Keep the trace out of the DMA heap. Count the new observation's row
+     * in the existing cache-span reservation to preserve stack indices. */
+    const size_t old_row_bytes = (sizeof(result_rows) - RSP_STORE_ALIAS_INCLUDED * sizeof(struct accu_row) + 7) & ~7u;
+    const size_t row_bytes = (sizeof(result_rows) + 7) & ~7u;
+    accu_imem_refresh_set_storage(__builtin_alloca(ACCU_IMEM_REFRESH_STACK_BYTES - (row_bytes - old_row_bytes)));
     register_tests(accu_boot_tests);
     register_tests(boot_flashcart_tests);
     register_tests(accu_cpu_tests);

@@ -11,6 +11,8 @@
 #include "rsp_irq.h"
 #include "rsp_prefix.h"
 #include "rsp_progress.h"
+#include "rsp_store_alias.h"
+#include "mode_config.inc"
 #include "rdp_test.h"
 #include "rdp_startup.h"
 #include "rdp_vi.h"
@@ -5672,6 +5674,9 @@ const struct accu_test accu_rsp_tests[] = {
     {CPU_RSP_BLANK_LOADS, "rsp.cpu-overlap.vi-blank-loads", beam_blank_loads},
     {CPU_RSP_VISIBLE_DMA, "rsp.cpu-overlap.vi-visible-dma", beam_visible_dma},
     {CPU_RSP_BLANK_DMA, "rsp.cpu-overlap.vi-blank-dma", beam_blank_dma},
+#if RSP_STORE_ALIAS_INCLUDED
+    {RSP_STORE_ALIAS_ID, "rsp.scalar.store-opcode-aliases", accu_rsp_store_alias, true, true},
+#endif
     {0},
 };
 
