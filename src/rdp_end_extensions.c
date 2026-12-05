@@ -1319,8 +1319,14 @@ static void emit_dp_ip2(struct text_chunk *chunk, rdp_text_line emit)
     }
 }
 
+__attribute__((cold)) static void emit_lookahead(struct text_chunk *, rdp_text_line);
+
 __attribute__((cold)) void accu_rdp_end_extensions_emit(unsigned id, struct text_chunk *chunk, rdp_text_line emit)
 {
+    if (id == RDP_NOP_LOOKAHEAD_ID) {
+        emit_lookahead(chunk, emit);
+        return;
+    }
     if (id == RDP_DP_IP2_ID) {
         emit_dp_ip2(chunk, emit);
         return;
@@ -1349,5 +1355,237 @@ __attribute__((cold)) void accu_rdp_end_extensions_emit(unsigned id, struct text
         if (textured)
             emit(chunk, "ACCU64/1 RDPTEXUSEMODE %u %u\n", i, texture_arm(i) / 2);
         emit_trial(id, i, &runs[i], kind, chunk, emit);
+    }
+}
+
+enum {
+    PADDING_QWORDS = TEXTURE_WORDS / 2, PAYLOAD_WORDS = TRIANGLE_WORDS - TEXTURE_WORDS,
+    NOP_PLACEMENTS = PADDING_QWORDS + 1, LOOKAHEAD_ARMS = 2 * NOP_PLACEMENTS,
+    LOOKAHEAD_TRIALS = 2 * LOOKAHEAD_ARMS,
+};
+
+struct lookahead_trial {
+    unsigned moved;
+    bool bulk;
+    uint32_t failed, from, end, packet, schedule, backlogged, ack;
+    uint32_t color_hash, depth_hash, color[2], depth[2], guard[2];
+    struct offer final;
+    struct bracket accepted, payload, fetched, dp;
+    struct sample acceptance, terminal;
+};
+
+static struct lookahead_trial *lookahead_trials;
+static unsigned lookahead_count;
+
+__attribute__((cold)) static void place_penultimate_nops(struct lookahead_trial *r, uint32_t group_end)
+{
+    const uint32_t slot = group_end - 2 * TRIANGLE_WORDS * sizeof(uint32_t);
+    uint32_t *const words = area(COMMANDS) + (slot - r->from) / sizeof *words;
+    const unsigned moved_words = 2 * r->moved;
+    /* Retain all eight padding qwords within the original penultimate slot.
+     * Everything following this slot stays at its #1136 address. */
+    memmove(words + moved_words, words, PAYLOAD_WORDS * sizeof *words);
+    memset(words, 0, moved_words * sizeof *words);
+    data_cache_hit_writeback(words, TRIANGLE_WORDS * sizeof *words);
+    r->packet = slot + moved_words * sizeof *words;
+}
+
+__attribute__((cold)) static void note_payload(struct lookahead_trial *r, uint32_t current, struct bracket observed)
+{
+    if (!r->payload.hi) {
+        if (current >= r->packet + PAYLOAD_WORDS * sizeof(uint32_t))
+            r->payload.hi = observed.hi;
+        else
+            r->payload.lo = observed.lo;
+    }
+}
+
+__attribute__((cold)) static void note_acceptance(struct lookahead_trial *r, const struct sample *s)
+{
+    if (s->end == r->end && !(s->status & END_VALID)) {
+        r->accepted.hi = s->ticks.hi;
+        r->acceptance = *s;
+    } else {
+        r->accepted.lo = s->ticks.lo;
+    }
+}
+
+__attribute__((cold)) static void finish_lookahead(struct lookahead_trial *r, uint32_t start)
+{
+    r->accepted.lo = r->fetched.lo = r->dp.lo = r->final.write.lo;
+    note_acceptance(r, &r->final.after);
+    do {
+        if (!r->accepted.hi) {
+            const struct sample s = observe(start);
+            note_acceptance(r, &s);
+        }
+        if (!r->fetched.hi) {
+            const uint32_t lo = TICKS_READ() - start;
+            const uint32_t current = dpc[DPC_CURRENT];
+            const struct bracket sample = {lo, TICKS_READ() - start};
+            note_payload(r, current, sample);
+            if (current == r->end)
+                r->fetched.hi = sample.hi;
+            else
+                r->fetched.lo = lo;
+        }
+        if (!r->dp.hi) {
+            const uint32_t lo = TICKS_READ() - start;
+            if (*mi_interrupt & MI_DP)
+                r->dp.hi = TICKS_READ() - start;
+            else
+                r->dp.lo = lo;
+        }
+    } while ((!r->accepted.hi || !r->fetched.hi || !r->dp.hi) && TICKS_READ() - start < END_LIMIT);
+    r->terminal = observe(start);
+    if (r->dp.hi) {
+        *mi_mode = CLEAR_DP;
+        dma_barrier();
+    }
+    r->ack = *mi_interrupt;
+}
+
+/* Keep this body in the appended fixture entry point so adding the sweep
+ * does not relocate the qualified early END poll in #1137. */
+static inline __attribute__((always_inline)) bool measure_lookahead(struct lookahead_trial *r)
+{
+    if (!prime()) {
+        r->failed = SETUP;
+        return false;
+    }
+    uint32_t ends[OFFERS];
+    build_list(ends, false, SHADE_0D);
+    r->from = bus(area(COMMANDS));
+    r->end = ends[OFFERS - 1];
+    place_penultimate_nops(r, ends[GROUPS]);
+
+    dpc[DPC_START] = r->from;
+    dma_barrier();
+    inflight = true;
+    const uint32_t start = TICKS_READ();
+    uint32_t previous = r->from;
+    r->schedule = 2166136261u;
+    const unsigned count = r->bulk ? 1 : OFFERS;
+    for (unsigned i = 0; i < count; ++i) {
+        struct offer o = {
+            .target = i * OFFER_STEP,
+            .end = r->bulk ? r->end : ends[i],
+        };
+        offer_end(&o, start);
+        if (i && (o.write.lo < o.target || o.write.hi > o.target + 128))
+            r->failed |= SCHEDULE;
+        if ((o.before.status | o.after.status) & FREEZE || o.before.mi & MI_DP ||
+            (i + 1 < count && o.after.mi & MI_DP))
+            r->failed |= REGISTER_STATE;
+        if (i) {
+            if (o.before.end != previous || o.before.current < r->from ||
+                o.before.current > previous || (o.before.current & 7u))
+                r->failed |= REGISTER_STATE;
+            if (o.before.current < previous)
+                ++r->backlogged;
+        }
+        r->schedule = (r->schedule ^ o.target) * 16777619u;
+        r->schedule = (r->schedule ^ (o.end - r->from)) * 16777619u;
+        previous = o.end;
+        note_payload(r, o.before.current, o.before.ticks);
+        note_payload(r, o.after.current, o.after.ticks);
+        if (i + 1 == count)
+            r->final = o;
+    }
+
+    finish_lookahead(r, start);
+    const struct sample *const s = &r->terminal;
+    if (!r->accepted.hi || !r->payload.hi || !r->fetched.hi || !r->dp.hi ||
+        s->end != r->end || s->current != r->end || (s->status & (DPC_BUSY | FREEZE)) ||
+        !(s->mi & MI_DP) || (r->ack & MI_DP)) {
+        r->failed |= COMPLETION;
+        return false;
+    }
+    inflight = false;
+
+    struct bulk_trial surfaces = {0};
+    read_bulk_surfaces(&surfaces, (Y_TOP * WIDTH + X + 8) / 2, (Y_BOTTOM * WIDTH + X + 8) / 2, clear_depth);
+    r->color_hash = surfaces.color_hash;
+    r->depth_hash = surfaces.depth_hash;
+    memcpy(r->color, surfaces.color, sizeof r->color);
+    memcpy(r->depth, surfaces.depth, sizeof r->depth);
+    memcpy(r->guard, surfaces.guard, sizeof r->guard);
+    r->failed |= surfaces.failed;
+    if (r->color_hash != 0x438d4965 || r->depth_hash != 0x16f0eec5)
+        r->failed |= DRAW;
+    return true;
+}
+
+__attribute__((cold)) void accu_rdp_nop_lookahead(struct accu_result *result)
+{
+    lookahead_count = 0;
+    if (!idle(result))
+        return;
+    if (!lookahead_trials)
+        lookahead_trials = malloc(LOOKAHEAD_TRIALS * sizeof *lookahead_trials);
+    if (!lookahead_trials) {
+        accu_skip(result, 2);
+        return;
+    }
+    if (!prepare(result))
+        return;
+    uint32_t failed = 0;
+    uint32_t schedule[2] = {0};
+    for (unsigned i = 0; i < LOOKAHEAD_TRIALS; ++i) {
+        const unsigned arm = i < LOOKAHEAD_ARMS ? i : LOOKAHEAD_TRIALS - 1 - i;
+        struct lookahead_trial *const r = &lookahead_trials[lookahead_count++];
+        *r = (struct lookahead_trial){.moved = arm % NOP_PLACEMENTS, .bulk = arm >= NOP_PLACEMENTS};
+        const bool complete = measure_lookahead(r);
+        if (r->moved == 0 && i < LOOKAHEAD_ARMS)
+            schedule[r->bulk] = r->schedule;
+        if (r->schedule != schedule[r->bulk])
+            r->failed |= SCHEDULE;
+        failed |= r->failed;
+        if (r->failed)
+            failed |= 1u << (8 + arm);
+        if (!complete)
+            break;
+    }
+    accu_exact(result, failed, 0);
+}
+
+__attribute__((cold)) static void emit_lookahead_delta(struct text_chunk *chunk, rdp_text_line emit, unsigned i,
+                                 const struct lookahead_trial *r, const struct lookahead_trial *base)
+{
+    const struct bracket r_events[] = {r->accepted, r->payload, r->fetched, r->dp};
+    const struct bracket b_events[] = {base->accepted, base->payload, base->fetched, base->dp};
+    static const char *const names[] = {"accept", "payload", "current", "dp"};
+    for (unsigned j = 0; j < sizeof r_events / sizeof *r_events; ++j) {
+        const int32_t lo = (int32_t)(r_events[j].lo - r->final.write.hi) -
+                           (int32_t)(b_events[j].hi - base->final.write.lo);
+        const int32_t hi = (int32_t)(r_events[j].hi - r->final.write.lo) -
+                           (int32_t)(b_events[j].lo - base->final.write.hi);
+        emit(chunk, "ACCU64/1 RDPLOOKDELTA %u %s %+ld %+ld\n", i, names[j], lo, hi);
+    }
+}
+
+__attribute__((cold)) static void emit_lookahead(struct text_chunk *chunk, rdp_text_line emit)
+{
+    for (unsigned i = 0; i < lookahead_count; ++i) {
+        const struct lookahead_trial *const r = &lookahead_trials[i];
+        emit(chunk, "ACCU64/1 RDPLOOK %u %u %u %02lx %06lx %06lx %06lx %08lx %lu %02lx\n",
+             i, r->bulk, r->moved, r->failed, r->from, r->end, r->packet,
+             r->schedule, r->backlogged, r->ack);
+        emit(chunk, "ACCU64/1 RDPLOOKEDGE %u %lu %lu %lu %lu %lu %lu %lu %lu %lu %lu %lu\n",
+             i, r->final.target, r->final.write.lo, r->final.write.hi, r->accepted.lo, r->accepted.hi,
+             r->payload.lo, r->payload.hi, r->fetched.lo, r->fetched.hi, r->dp.lo, r->dp.hi);
+        emit(chunk, "ACCU64/1 RDPLOOKPIXELS %u %08lx %08lx %08lx %08lx %08lx %08lx %08lx %08lx\n",
+             i, r->color_hash, r->depth_hash, r->color[0], r->color[1], r->depth[0], r->depth[1],
+             r->guard[0], r->guard[1]);
+        emit_sample(chunk, emit, "RDPLOOK", i, 0, 0, &r->final.before);
+        emit_sample(chunk, emit, "RDPLOOK", i, 0, 1, &r->final.after);
+        if (r->accepted.hi)
+            emit_sample(chunk, emit, "RDPLOOK", i, 0, 2, &r->acceptance);
+        if (r->terminal.ticks.hi)
+            emit_sample(chunk, emit, "RDPLOOK", i, 0, 3, &r->terminal);
+        const unsigned family = r->bulk * NOP_PLACEMENTS;
+        const unsigned base = i < LOOKAHEAD_ARMS ? family : LOOKAHEAD_TRIALS - 1 - family;
+        if (r->moved && base < lookahead_count && r->dp.hi && lookahead_trials[base].dp.hi)
+            emit_lookahead_delta(chunk, emit, i, r, &lookahead_trials[base]);
     }
 }

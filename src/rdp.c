@@ -527,6 +527,7 @@ const struct accu_test accu_rdp_tests[] = {
     {RDP_BLEND_FIFO_ID, "rdp.compare-blend-fetch-and-retirement", accu_rdp_blend_fifo},
     {RDP_OPAQUE_OPCODE_ID, "rdp.opaque-shade-texture-z", accu_rdp_opaque_opcode},
     {RDP_DP_IP2_ID, "rdp.fullsync-ip2-publication", accu_rdp_dp_ip2},
+    {RDP_NOP_LOOKAHEAD_ID, "rdp.0d-nop-placement", accu_rdp_nop_lookahead},
     {RSP_GRAPHICS_BREAK_ID, "rsp.break-while-graphics-pending", accu_rsp_graphics_break},
     {RDP_COPY_0D_FIRST, "rdp.copy16-0d-controls", accu_copy_0d_controls},
     {RDP_COPY_0D_FIRST + 1, "rdp.copy16-0d-straight-z", accu_copy_0d_straight_z},
