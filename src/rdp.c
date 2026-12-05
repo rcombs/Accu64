@@ -418,6 +418,7 @@ __attribute__((cold)) void accu_rdp_wrap_emit(unsigned id, struct text_chunk *ch
         accu_rdp_partial_freeze_emit(id, chunk, emit);
         accu_rdp_opaque_emit(id, chunk, emit);
         accu_rdp_end_extensions_emit(id, chunk, emit);
+        accu_rdp_triangle_visibility_emit(id, chunk, emit);
 #if ACCU64_RDP_FROZEN_QUEUE
         accu_rdp_frozen_queue_emit(id, chunk, emit);
 #endif
@@ -520,6 +521,7 @@ const struct accu_test accu_rdp_tests[] = {
     {RDP_END_EXTENSIONS_ID, "rdp.paced-end-extensions", accu_rdp_end_extensions},
     {RDP_TEXTURE_USE_ID, "rdp.texture-use-timing", accu_rdp_texture_use},
     {RDP_FIRST_EXTENSION_ID, "rdp.leading-pipesync-first-extension", accu_rdp_first_extension},
+    {RDP_TRIANGLE_VISIBILITY_ID, "rdp.triangle-visibility-before-fullsync", accu_rdp_triangle_visibility},
     {RSP_GRAPHICS_BREAK_ID, "rsp.break-while-graphics-pending", accu_rsp_graphics_break},
     {RDP_COPY_0D_FIRST, "rdp.copy16-0d-controls", accu_copy_0d_controls},
     {RDP_COPY_0D_FIRST + 1, "rdp.copy16-0d-straight-z", accu_copy_0d_straight_z},
