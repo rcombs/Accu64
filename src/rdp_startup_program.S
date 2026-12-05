@@ -1,4 +1,5 @@
 #include "rdp_startup.h"
+#include "si_sp_publication.h"
 
 /* The two arms differ in the RD_LEN issue slot and its BUSY wait.
  * The checksum reads the same three operands after the START write. */
@@ -193,4 +194,49 @@ accu_dmem_read_offer:
      nop
     break   0
 accu_dmem_read_end:
+    .set pop
+
+/* The same driver occupies the same slot in every IMEM row. The DMEM
+ * arm substitutes LW for the two JALs and preserves the loaded words. */
+    .set push
+    .set noreorder
+    .set noat
+    .balign 4
+    .globl accu_si_sp_code
+    .globl accu_si_sp_early
+    .globl accu_si_sp_late
+    .globl accu_si_sp_code_end
+accu_si_sp_code:
+    lw      $1,SI_SP_CONFIG($0)
+    lw      $3,SI_SP_CONFIG+4($0)
+    lw      $4,SI_SP_CONFIG+8($0)
+    lw      $6,SI_SP_CONFIG+12($0)
+    mtc0    $6,$0
+    mtc0    $1,$1
+    mtc0    $3,$2
+accu_si_sp_early:
+    .word   0x0c000000 | (SI_SP_GATE / 4)
+     nop
+    or      $6,$2,$0
+1:  mfc0    $5,$1
+    sltu    $1,$5,$4
+    bne     $1,$0,1b
+     nop
+accu_si_sp_late:
+    .word   0x0c000000 | (SI_SP_GATE / 4)
+     nop
+    mfc0    $1,$1
+    mfc0    $3,$6
+    lw      $4,SI_SP_PACKET+4($0)
+2:  mfc0    $31,$6
+    bne     $31,$0,2b
+     nop
+    sw      $6,SI_SP_WITNESS($0)
+    sw      $5,SI_SP_WITNESS+4($0)
+    sw      $2,SI_SP_WITNESS+8($0)
+    sw      $1,SI_SP_WITNESS+12($0)
+    sw      $3,SI_SP_WITNESS+16($0)
+    sw      $4,SI_SP_WITNESS+20($0)
+    break   0
+accu_si_sp_code_end:
     .set pop

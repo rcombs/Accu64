@@ -1,3 +1,4 @@
+#include "si_sp_publication.h"
 #include "accu64.h"
 #include "memory_map.h"
 #include "device_overlap.h"
@@ -1980,4 +1981,29 @@ __attribute__((cold)) void accu_si_owner_emit(unsigned id, struct text_chunk *ch
             }
         }
     }
+}
+
+__attribute__((cold)) bool accu_si_sp_stage_packet(unsigned mask)
+{
+    volatile struct si_scratch *const work = uncached_scratch();
+    volatile uint8_t *const packet = (void *)work->packet;
+    for (unsigned i = 0; i < PACKET_BYTES; ++i)
+        packet[i] = controller_packet_byte(i, mask, JOYBUS_READ);
+    work->packet[SI_SP_TAG_OFFSET / 4] = SI_SP_ORI(SI_SP_NEW);
+    work->packet[SI_SP_TAG_OFFSET / 4 + 1] = 0x03e00008;
+    return upload_packet();
+}
+
+__attribute__((cold)) uint32_t accu_si_sp_check_packet(volatile const uint32_t *packet, unsigned mask)
+{
+    volatile struct si_scratch *const work = uncached_scratch();
+    uint32_t bad = packet[SI_SP_TAG_OFFSET / 4] != SI_SP_ORI(SI_SP_NEW) ||
+                   packet[SI_SP_TAG_OFFSET / 4 + 1] != 0x03e00008;
+    for (unsigned i = 0; i < WORDS; ++i)
+        work->left[i] = packet[i];
+    for (unsigned i = WORDS; i < ZONE_WORDS; ++i)
+        work->left[i] = guard_word(0, i);
+    work->left[SI_SP_TAG_OFFSET / 4] = 0;
+    work->left[SI_SP_TAG_OFFSET / 4 + 1] = 0;
+    return bad | check_buttons(work->left, mask, mask, true);
 }

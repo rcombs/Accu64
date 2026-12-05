@@ -1,3 +1,4 @@
+#include "si_sp_publication.h"
 #include "accu64.h"
 #include "memory_map.h"
 #include "cpu_rsp_timing.h"
@@ -5748,4 +5749,57 @@ __attribute__((cold)) bool accu_rsp_dma_work_prepare(const uint32_t *code, unsig
 __attribute__((cold)) bool accu_rsp_startup_prepare(void)
 {
     return accu_rsp_dma_work_prepare(accu_rsp_startup_code, accu_rsp_startup_end - accu_rsp_startup_code);
+}
+
+/* Each trial family owns one full DMA bank. The other bank only needs
+ * the ordinary program or configuration/witness backup. */
+__attribute__((cold)) uint32_t *accu_si_sp_prepare(bool imem)
+{
+    const unsigned regs[] = {1, 2, 3, 4, 5, 6, 31};
+    const unsigned words = accu_si_sp_code_end - accu_si_sp_code;
+    _Static_assert(SI_SP_DISJOINT + 128 <= sizeof progress_source,
+                   "Both SI destinations must fit the private SP source arena");
+    if (words > PROGRAM_WORDS)
+        return NULL;
+    save_dma_addresses();
+    restore.dma_bank = imem ? sp_imem : sp_dmem;
+    for (unsigned i = 0; i < sizeof saved_dma_bank / sizeof *saved_dma_bank; ++i)
+        saved_dma_bank[i] = restore.dma_bank[i];
+    if (!save_registers(regs, sizeof regs / sizeof *regs, words))
+        return NULL;
+    if (imem)
+        save_data(sp_dmem + SI_SP_CONFIG / 4, 10);
+    else
+        for (unsigned i = 0; i < sizeof regs / sizeof *regs; ++i)
+            restore.dma_register[i] = sp_dmem[SAVED_REGISTER_OFFSET / 4 + i];
+    write_program(accu_si_sp_code, words);
+    if (!imem) {
+        const uint32_t load = 0x8c020000u | SI_SP_GATE;
+        sp_imem[PROGRAM_OFFSET / 4 + (accu_si_sp_early - accu_si_sp_code)] = load;
+        sp_imem[PROGRAM_OFFSET / 4 + (accu_si_sp_late - accu_si_sp_code)] = load;
+    }
+    for (unsigned row = 0; row < SI_SP_ROWS; ++row) {
+        uint32_t *const bank = progress_source + row * SI_SP_STRIDE / 4;
+        memset(bank, 0, SI_SP_WIDTH);
+        memcpy(bank + PROGRAM_OFFSET / 4, accu_si_sp_code, words * 4);
+        bank[SI_SP_GATE / 4] = SI_SP_ORI(0x5300 + row);
+        bank[SI_SP_GATE / 4 + 1] = 0x03e00008; /* JR r31. */
+    }
+    data_cache_hit_writeback_invalidate(progress_source, SI_SP_DISJOINT + 128);
+    return UncachedAddr(progress_source);
+}
+
+__attribute__((cold)) void accu_si_sp_stage(uint32_t source, uint32_t threshold, bool imem)
+{
+    volatile uint32_t *const bank = imem ? sp_imem : sp_dmem;
+    bank[SI_SP_GATE / 4] = SI_SP_ORI(SI_SP_RESIDENT);
+    bank[SI_SP_GATE / 4 + 1] = 0x03e00008;
+    bank[SI_SP_GATE / 4 + 2] = 0;
+    sp_dmem[SI_SP_CONFIG / 4] = source;
+    sp_dmem[SI_SP_CONFIG / 4 + 1] = (SI_SP_SKIP << 20) | ((SI_SP_ROWS - 1) << 12) | (SI_SP_WIDTH - 1);
+    sp_dmem[SI_SP_CONFIG / 4 + 2] = threshold;
+    sp_dmem[SI_SP_CONFIG / 4 + 3] = imem ? 0x1000 : 0;
+    *sp_pc = PROGRAM_OFFSET;
+    sp_registers[STATUS] = SP_STOP | SP_ACK_IRQ | SP_CLEAR_BROKE | SP_CLEAR_STEP | SP_SET_BREAK_IRQ;
+    sync_access();
 }

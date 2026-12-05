@@ -1,3 +1,4 @@
+#include "si_sp_publication.h"
 #include "device_overlap.h"
 #include "rdp_test.h"
 #include "rdram_fixtures.h"
@@ -1652,8 +1653,14 @@ __attribute__((cold)) static void emit_dma_serial(struct text_chunk *chunk, over
             }
 }
 
+#include "si_sp_publication.inc"
+
 void accu_overlap_emit(unsigned id, struct text_chunk *chunk, overlap_text_line emit)
 {
+    if (id == SI_SP_PUBLICATION_ID) {
+        emit_si_sp_publication(chunk, emit);
+        return;
+    }
     if (id == SP_IMEM_BRANCH_ID) {
         accu_rsp_imem_branch_emit(chunk, emit);
         return;
@@ -1808,5 +1815,6 @@ const struct accu_test accu_overlap_tests[] = {
     {SI_DP_VI_ID, "si.prior-dp-vi-second-retrace", vic_case},
     {SP_IMEM_MIXED_ID, "rsp.imem-queued-incoming", accu_rsp_imem_mixed},
     {SP_IMEM_MIRROR_ID, "rsp.imem-queued-same-start", accu_rsp_imem_mirror},
+    {SI_SP_PUBLICATION_ID, "si.sp-source-row-publication", si_sp_publication_case},
     {0},
 };
