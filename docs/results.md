@@ -1260,9 +1260,33 @@ unavailable active cursor. Checkpoint 0 precedes release. Checkpoints
 1–9 target +4,096, +12,288, +24,576, +49,152, +81,920, +110,592,
 +139,264, +196,608 and +270,336 Count. Checkpoint 10 is after drain.
 The launch record supplies the reference Count bracket for calculating
-release-relative timings. The aggregate ORs the trial bitmaps. Bits
-0–6 correspond to setup, activity and phase, cursor progression,
-CPU data, DP output and ACK, SP terminal state, and DMEM payload.
+release-relative timings. Bits 0–6 of the aggregate retain setup,
+activity, cursor progression, CPU data, DP output and ACK, SP
+terminal state, and DMEM payload. Bits 7–9 report the CPU cursor
+contrast, VI cursor contrast or a mismatched phase for a scored
+pair, respectively.
+
+`MAXDMEMDELTA` gives decimal repeat, checkpoint, changed arm bit
+(1 CPU, 2 DP, 4 VI), control arm and active arm. The hexadecimal
+flags indicate valid active cursors (bit 0) and matched phase
+(bit 1). Signed decimal fields give the active-minus-control
+lower and upper payload bytes, completed CPU loads and both
+release-relative Count brackets (control then active). Two
+decimal VI_CURRENT reads follow in the same order. A byte bound
+of `-2147483648` indicates a missing active cursor.
+
+ID 1036 emits `MAXBANK` with decimal ID, both hexadecimal CPU
+source addresses and decimal trial count. `MAXBANKROW` gives
+decimal repeat and arm, hexadecimal SP source and failure
+bitmap, decimal release bracket, hexadecimal terminal PC and
+both final DMEM endpoint words, decimal mismatch count and
+hexadecimal post-ACK MI. Arm 0–5 is twice the source layout
+(below, crossing, above 4 MiB) plus the CPU bank (0 lower, 1
+upper). `MAXBANKEDGE` has the `MAXDMEMEDGE` layout. `MAXBANKDELTA`
+gives decimal repeat, source layout and checkpoint, then the flags,
+signed intervals, load difference and VI reads used by
+`MAXDMEMDELTA`. The bank intervals are upper CPU minus lower CPU.
+Bit 10 of the result flags an invalid early boundary witness.
 
 IDs 1010–1017 emit `REUSEADDR` with decimal ID and arm, then the
 four hexadecimal KSEG0 ring addresses in traversal order.

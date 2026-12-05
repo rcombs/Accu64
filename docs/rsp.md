@@ -1179,11 +1179,42 @@ other SP registers. The first four checkpoints must show coherent,
 advancing active cursors. After drain, the test checks both
 terminal cursors and LEN aliases, all 1,024 words from the final
 row, the RDP framebuffer endpoints and DP acknowledgement.
-Progress rates and signed paired effects are reported as intervals
-derived from the raw brackets. The data rate remains an observation.
+At +49,152 Count, each reciprocal repeat pairs arms that differ
+in one contender. The pair retains both release-relative Count
+brackets, requires matched launch and checkpoint VI phases and
+subtracts the cursor intervals as active minus control. The CPU
+and VI cursor intervals have independent score bits. The CPU
+bands distinguish the calibrated lower and upper source placements
+and allow the observed spread. Outstanding-minus-drained DP and
+the CPU load-count differences remain observations. The original
+trial bitmap still checks DP delivery, terminal state and payload.
 
 [Raw report format](results.md#text) ·
-[Console qualification](qualification.md#maximal-dmem-dma-under-concurrent-cpu-dp-and-vi-work)
+[Console qualification](qualification.md#phase-matched-maximal-dmem-dma-and-rdram-placement)
+
+### Maximal DMEM DMA across the 4 MiB boundary
+
+ID 1036 keeps VI at the zero horizontal window with the same
+16-bit timing and launch halfline, drains and acknowledges the
+same RDP list before every release, and runs uncached CPU reads
+in every arm. It compares the fixed test buffer at physical
+`335840` with `535840`, the same offset in the next 2 MiB device.
+The upper CPU buffer occupies a skip hole in every SP source.
+
+In one cold batch the same maximal descriptor starts at
+`3C0000`, `3F0000` or `404000`. The first two checkpoints,
++4,096 and +12,288 Count, verify that the early window stays
+below 4 MiB, crosses the boundary, or starts above it. Both CPU
+placements run at each SP address in reciprocal order. The
+test checks both terminal cursors, LEN aliases and the entire
+last row. It reports signed CPU-bank effects at the first four
+checkpoints. Those effects are measurements for these addresses.
+
+The fixture requires an Expansion Pak and a private allocation
+covering the exact DMA ranges. A targeted run can report skip 3
+if the lower address is already occupied.
+
+[Console qualification](qualification.md#phase-matched-maximal-dmem-dma-and-rdram-placement)
 
 ## Scalar ADDIU to branch issue timing
 
