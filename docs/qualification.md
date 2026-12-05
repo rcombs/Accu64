@@ -1,5 +1,62 @@
 # Console qualification
 
+## AI promotion and VI with CPU delivery enabled
+
+The extended #1235 passed on two cold NTSC N64 boots using an
+EverDrive-64 X7, Expansion Pak and four neutral controllers.
+The cold report kept all 716 outcomes from the prior ROM.
+The two targeted runs retained the original natural-wrap
+witnesses and completed all eight promotion trials. Each boot
+also took the expected BREAK after the fixture restored the
+original vector word. OBS was unavailable. Raw USB and signed
+brackets are retained.
+[Fixture and controls](cpu.md#ai-promotion-and-the-first-cpu-interrupt)
+
+The scored ROM SHA-256 is
+`1e233dc37685e560adfb0c83032c929f146e777cb2b69b920a06072c575dcf19`,
+built from `364339b` with libdragon `e356bf3f56f7`.
+
+Each phase used the same two 4,096-byte PCM descriptors, running
+RSP loop and even-field launch. Only AI was enabled in the MI
+mask. The two policies wrote CPU Status at the same Count
+checkpoint. The enabled arm took its first handler while the
+AI promotion bit was pending. The masked arm kept CPU Status.IE
+clear across promotion. The handler captured Cause, EPC,
+CURRENT, Count and raw MI, then cleared Status.IE on return.
+The foreground observed both pending bits and ACKed AI first.
+MI.VI stayed pending until its own ACK. The next VI line
+asserted with the opposite raw parity in every arm. AI LEN
+and the RSP work counter progressed after the paired assertions.
+
+| CPU delivery | Status write to raw AI (Count) | VI minus AI (Count) | Next VI period (Count) | Handler entries |
+| --- | ---: | ---: | ---: | ---: |
+| Masked | 3,460 to 4,776 | +4,830 to +6,385 | 781,921 to 782,189 | 0 in 4 trials |
+| Enabled | 3,293 to 4,474 | +5,236 to +6,440 | 781,931 to 782,138 | 4 in 4 trials |
+
+The handler timestamp was bracketed at −210 to +206 Count
+relative to the independently sampled AI edge. A negative lower
+bound reflects overlap in the foreground polling aperture.
+Across matched enabled-minus-masked arms the raw AI offset differed
+by −800 to +937 Count and the raw VI offset differed by
+−101 to +164 Count. The next VI period differed by
+−250 to +217 Count.
+
+In a counted calibration with the MI mask cleared on handler
+exit, both enabled trials took a second CPU entry while the
+raw AI and VI checks passed. The scored handler instead
+clears CPU Status.IE before ERET. The calibration and the
+scored raw results remain available separately. The original
+SDK vector word was restored on both scored boots, and the
+subsequent BREAK used the SDK handler.
+
+The native CHECK-order trial receipts are indexed with the
+archive as motivation. The guest scores the observable
+device edges and first CPU exception on N64. Exact ROM, wire
+reports, signed brackets and verifiers are retained under
+`Accu64Validation/runs/1e233dc37685e560adfb0c83032c929f146e777cb2b69b920a06072c575dcf19/`.
+The prior full-suite reference is
+`Accu64Validation/runs/eb9c82877e9a77a0c721dbeb7efb8888cef211e3e83e876b508e6bd50d4c8ad6/d/console.txt`.
+
 ## VI cadence across natural Count rollover
 
 ID 1235 passed the targeted run on two independent cold NTSC
