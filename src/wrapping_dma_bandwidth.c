@@ -222,11 +222,23 @@ static uint32_t timing_failures(const struct bw_trace *t, unsigned context)
            ((uint32_t)(dma4 < 4 * bands[context].dma_lo || dma4 > 4 * bands[context].dma_hi) << 26);
 }
 
+enum {
+    ADMIT_ACTIVE = 1u << 27,
+    ADMIT_IDLE = 1u << 28,
+    ADMIT_PROBE = 1u << 29,
+};
+static void reset_admission(void);
+static uint32_t admission_start(void);
+static uint32_t measure_admission(const struct bw_trace *, const struct dmem_bw_video *);
+static void emit_admission(struct text_chunk *, dmem_bw_text_line);
+
 static void bandwidth_case(struct accu_result *result, unsigned context)
 {
     dp_owned = sp_owned = vi_owned = dp_pending = false;
     struct bw_trace *t = &bw_traces[context];
     *t = (struct bw_trace){0};
+    if (context == RDP_ONLY)
+        reset_admission();
     if (*bw_ai || (bw_ai[2] & 0xc0000000u)) {
         accu_skip(result, 1);
         return;
@@ -279,6 +291,8 @@ static void bandwidth_case(struct accu_result *result, unsigned context)
         failed |= 1u << 24;
     if (!failed)
         failed = timing_failures(t, context);
+    if (context == RDP_ONLY)
+        failed |= measure_admission(t, &v);
     accu_exact(result, failed, 0);
 }
 
@@ -1067,7 +1081,18 @@ void accu_dmem_bw_emit(unsigned id, struct text_chunk *chunk, dmem_bw_text_line 
                  s[PARKED_DMA].bytes_lo >= 0 && s[READ_DMA].bytes_lo >= 0 ?
                  s[READ_DMA].bytes_lo + s[READ_DMA].bytes_hi -
                  s[PARKED_DMA].bytes_lo - s[PARKED_DMA].bytes_hi : INT32_MIN);
+        if (id == DMEM_BW_LAST && admission_start()) {
+            const uint32_t start = admission_start();
+            for (unsigned arm = 0; arm < ARMS; ++arm) {
+                if (s[arm].before.hi && s[arm].after.hi)
+                    emit(chunk, "ACCU64/1 DMEMBWCURSOR %u %u %+d %+d %+d\n", r, arm,
+                         (int32_t)(s[arm].before.current - start), (int32_t)(s[arm].after.current - start),
+                         (int32_t)(s[arm].after.current - s[arm].before.current));
+            }
+        }
     }
+    if (id == DMEM_BW_LAST)
+        emit_admission(chunk, emit);
 }
 
 const struct accu_test accu_dmem_bw_tests[] = {
@@ -1079,3 +1104,200 @@ const struct accu_test accu_dmem_bw_tests[] = {
     {DMEM_BW_MATCH_ID, "rsp.dmem-bandwidth.matched-rows-and-source", matched_bandwidth},
     {0},
 };
+
+enum { ADMIT_RUNS = 4, ADMIT_LATE = 12000, ADMIT_INTERVAL = 160 };
+enum { ADMIT_RISE, ADMIT_DRAIN, ADMIT_FETCH, ADMIT_END, ADMIT_DP, ADMIT_RESUME, ADMIT_EDGES };
+enum { ADMIT_FIRST = ADMIT_EDGES, ADMIT_WINDOW, ADMIT_HELD, ADMIT_SAMPLES };
+enum { ADMIT_PHASE_BAD = 1, ADMIT_SP_BAD = 2, ADMIT_DP_BAD = 4 };
+
+struct admit_edge { uint32_t lo, hi; };
+struct admit_sample {
+    uint32_t lo, hi, sp, dpc, current, end, mi, sp_after;
+};
+struct admit_run {
+    uint32_t running, phase, start, end, count, ack, failed;
+    struct admit_edge offered, release, edges[ADMIT_EDGES];
+    struct admit_sample sample[ADMIT_SAMPLES];
+};
+static struct admit_run admit_runs[ADMIT_RUNS];
+static unsigned admit_count;
+
+__attribute__((cold)) static uint32_t admission_start(void)
+{
+    return admit_count ? admit_runs[0].start : 0;
+}
+
+__attribute__((cold)) static void reset_admission(void)
+{
+    admit_count = 0;
+}
+
+static void admit_note(struct admit_run *r, unsigned edge, const struct admit_sample *s, bool observed)
+{
+    struct admit_edge *const e = &r->edges[edge];
+    if (e->hi)
+        return;
+    if (observed) {
+        e->hi = s->hi;
+        r->sample[edge] = *s;
+    } else {
+        e->lo = s->lo;
+    }
+}
+
+/* All timestamps enclose the corresponding MMIO read. The SP pair
+ * permits a BUSY transition inside the joint DPC observation. */
+static struct admit_sample admit_read(uint32_t origin)
+{
+    struct admit_sample s;
+    s.lo = TICKS_READ() - origin;
+    s.sp = bw_sp[4];
+    s.dpc = dpc[DPC_STATUS];
+    s.current = dpc[DPC_CURRENT];
+    s.end = dpc[DPC_END];
+    s.mi = *mi_interrupt;
+    s.sp_after = bw_sp[4];
+    s.hi = TICKS_READ() - origin;
+    return s;
+}
+
+static void admit_observe(struct admit_run *r, const struct admit_sample *s)
+{
+    const bool valid = s->end == r->end && !(s->dpc & (START_VALID | END_VALID)) &&
+                       s->current >= r->start && s->current <= r->end;
+    if (r->running) {
+        const bool busy_before = s->sp & SP_STATUS_DMA_BUSY;
+        const bool busy_after = s->sp_after & SP_STATUS_DMA_BUSY;
+        if (!busy_before && busy_after && !r->edges[ADMIT_RISE].hi)
+            r->edges[ADMIT_RISE].lo = s->lo;
+        admit_note(r, ADMIT_RISE, s, busy_before || busy_after);
+        if (r->edges[ADMIT_RISE].hi) {
+            if (busy_before && !busy_after && !r->edges[ADMIT_DRAIN].hi)
+                r->edges[ADMIT_DRAIN].lo = s->lo;
+            admit_note(r, ADMIT_DRAIN, s, !busy_after);
+        }
+        struct admit_sample *const held = &r->sample[ADMIT_HELD];
+        if (busy_before && busy_after && valid && s->current < r->end && (s->dpc & DMA_BUSY)) {
+            *held = *s;
+            r->edges[ADMIT_RESUME].lo = s->lo;
+        }
+        if (r->edges[ADMIT_DRAIN].hi && held->hi && valid)
+            admit_note(r, ADMIT_RESUME, s, s->current > held->current);
+    }
+    if (valid) {
+        admit_note(r, ADMIT_FETCH, s, s->current > r->start);
+        admit_note(r, ADMIT_END, s, s->current == r->end);
+    }
+    admit_note(r, ADMIT_DP, s, s->mi & MI_DP);
+}
+
+__attribute__((cold)) static bool admit_trial(struct admit_run *r, const struct dmem_bw_geometry *g,
+                                              const struct dmem_bw_video *v, bool running)
+{
+    *r = (struct admit_run){.running = running, .start = v->start, .end = v->end};
+    accu_dmem_bw_reset();
+    accu_dmem_bw_dp_reset();
+    if (!wait_line(PHASE - 2) || !wait_line(PHASE)) {
+        r->failed = ADMIT_PHASE_BAD;
+        return false;
+    }
+    const uint32_t origin = TICKS_READ();
+    r->phase = bw_vi[4];
+    dpc[DPC_START] = v->start;
+    dma_barrier();
+    r->offered.lo = TICKS_READ() - origin;
+    dp_pending = true;
+    dpc[DPC_END] = v->end;
+    dma_barrier();
+    r->offered.hi = TICKS_READ() - origin;
+    r->release.lo = TICKS_READ() - origin;
+    if (running)
+        accu_dmem_bw_start();
+    r->release.hi = TICKS_READ() - origin;
+
+    if (running)
+        r->edges[ADMIT_RISE].lo = r->release.lo;
+    r->edges[ADMIT_FETCH].lo = r->edges[ADMIT_END].lo = r->edges[ADMIT_DP].lo = r->offered.lo;
+    do {
+        const struct admit_sample s = admit_read(origin);
+        if (!r->count++)
+            r->sample[ADMIT_FIRST] = s;
+        if (!r->sample[ADMIT_WINDOW].hi && s.lo - r->release.hi >= ADMIT_LATE)
+            r->sample[ADMIT_WINDOW] = s;
+        admit_observe(r, &s);
+        if (r->edges[ADMIT_END].hi && r->edges[ADMIT_DP].hi && r->sample[ADMIT_WINDOW].hi &&
+            (!running || !(s.sp_after & SP_STATUS_DMA_BUSY)))
+            break;
+        while (TICKS_READ() - origin < s.lo + ADMIT_INTERVAL) {}
+    } while (TICKS_READ() - origin < TICKS_FROM_MS(12));
+
+    if ((r->phase & 0x3feu) != PHASE)
+        r->failed |= ADMIT_PHASE_BAD;
+    if (!accu_dmem_bw_finish(g, running))
+        r->failed |= ADMIT_SP_BAD;
+    if (!r->edges[ADMIT_DP].hi)
+        r->failed |= ADMIT_DP_BAD;
+    else {
+        *mi_mode = 0x800;
+        dma_barrier();
+        dp_pending = false;
+    }
+    r->ack = *mi_interrupt;
+    if (dpc[DPC_CURRENT] != v->end || !accu_dmem_bw_dp_payload() || (r->ack & MI_DP))
+        r->failed |= ADMIT_DP_BAD;
+    return !(r->failed & ADMIT_SP_BAD) && !dp_pending;
+}
+
+__attribute__((cold)) static uint32_t measure_admission(const struct bw_trace *t, const struct dmem_bw_video *v)
+{
+    uint32_t failed = 0;
+    for (unsigned i = 0; i < REPEATS; ++i) {
+        for (unsigned arm = 0; arm < ARMS; ++arm) {
+            const struct bw_sample *const s = &t->sample[i][arm];
+            const struct bw_edge *const e[] = {&s->before, &s->after};
+            const bool running = arm != READ_IDLE;
+            for (unsigned j = 0; j < 2; ++j) {
+                const uint32_t current = e[j]->current;
+                const bool pending = current >= v->start && current < v->end && !(current & 7u);
+                if (!(running ? pending : current == v->end) ||
+                    !!(e[j]->dpc & DMA_BUSY) != running || (e[j]->mi & MI_DP))
+                    failed |= running ? ADMIT_ACTIVE : ADMIT_IDLE;
+            }
+        }
+    }
+    /* Separate observations preserve the original CPU and SP load window. */
+    for (unsigned i = 0; i < ADMIT_RUNS; ++i) {
+        struct admit_run *const r = &admit_runs[admit_count++];
+        const bool complete = admit_trial(r, &t->geometry, v, i == 0 || i == ADMIT_RUNS - 1);
+        if (r->failed)
+            failed |= ADMIT_PROBE;
+        if (!complete)
+            break;
+    }
+    return failed;
+}
+
+__attribute__((cold)) static void emit_admission(struct text_chunk *chunk, dmem_bw_text_line emit)
+{
+    for (unsigned i = 0; i < admit_count; ++i) {
+        const struct admit_run *const r = &admit_runs[i];
+        emit(chunk, "ACCU64/1 DMEMADMIT %u %u %u %u %06x %06x %u %u %u %u %u %02x %02x\n",
+             DMEM_BW_LAST, i, r->running, r->phase, r->start, r->end, r->offered.lo, r->offered.hi,
+             r->release.lo, r->release.hi, r->count, r->ack, r->failed);
+        for (unsigned j = 0; j < ADMIT_SAMPLES; ++j) {
+            const struct admit_sample *const s = &r->sample[j];
+            if (j < ADMIT_EDGES)
+                emit(chunk, "ACCU64/1 DMEMADMITEDGE %u %u %u %u\n", i, j, r->edges[j].lo, r->edges[j].hi);
+            if (s->hi)
+                emit(chunk, "ACCU64/1 DMEMADMITSAMPLE %u %u %u %u %03x %03x %06x %06x %02x %03x\n",
+                     i, j, s->lo, s->hi, s->sp, s->dpc, s->current, s->end, s->mi, s->sp_after);
+        }
+        for (unsigned j = ADMIT_RISE; j <= ADMIT_DRAIN; ++j) {
+            const struct admit_edge *const fetch = &r->edges[j == ADMIT_RISE ? ADMIT_FETCH : ADMIT_RESUME];
+            const struct admit_edge *const sp = &r->edges[j];
+            if (fetch->hi && sp->hi)
+                emit(chunk, "ACCU64/1 DMEMADMITDELTA %u %u %+d %+d\n", i, j,
+                     (int32_t)(fetch->lo - sp->hi), (int32_t)(fetch->hi - sp->lo));
+        }
+    }
+}

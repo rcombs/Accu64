@@ -39,6 +39,7 @@ SECTIONS {
         build/vi_paced_rdp.o(.bss.renderer_tail)
 #endif
         build/sp_io_full.o(.bss.sp_io_results)
+        build/wrapping_dma_bandwidth.o(.bss.admit_runs)
 
         build/memory_map.o(.bss.*)
         build/memory_bus.o(.bss.*)
