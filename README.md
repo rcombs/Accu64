@@ -14,8 +14,9 @@ Extract `accu64.z64` and boot it from a flashcart or in an emulator. The
 summary appears when the tests finish, followed by rotating result pages.
 Follow the on-screen controls to browse, inspect, or rerun tests.
 
-Some tests are disabled by default because they can lock up the RDP.
-[Manual test details](docs/rdp.md#manual-rdp-tests)
+Some tests are disabled by default because they can stall the RDP or an
+address-bus transaction.
+[Manual RDP tests](docs/rdp.md#manual-rdp-tests) · [Manual memory-map probes](docs/memory-map.md#run-the-manual-probes)
 
 ## Sample screenshots
 
@@ -28,7 +29,8 @@ Some tests are disabled by default because they can lock up the RDP.
 - **Startup and recovery** cover [boot and runtime state](docs/boot.md)
   and [CPU exception handling](docs/recovery.md).
 - **CPU and memory** cover [VR4300 instructions, coprocessors, and caches](docs/cpu.md)
-  and [RDRAM access, expansion memory, and bus timing](docs/memory.md).
+  and [RDRAM access, expansion memory, and bus timing](docs/memory.md), with
+  [MMIO, open-bus, and DMA address probes](docs/memory-map.md).
 - **Signal and graphics processors** cover [RSP execution, DMA, and interrupts](docs/rsp.md)
   and [RDP command processing and FullSync](docs/rdp.md).
 - **Audio, controllers, and concurrent I/O** cover [audio queues and interrupts](docs/ai.md),

@@ -74,9 +74,9 @@ A skipped row with reason `0x00010000` was excluded from the full batch by
 Reason `0x00020000` marks a long-buffer audio observation (412–415) or
 extended combined-contention row (824–835) omitted by fast mode.
 `FAST` selects fast batches; `ALL` selects full batches.
-Start repeats the selected mode. Reason `0x00040000` marks a
-[manual RDP test](rdp.md#manual-rdp-tests). Any of these rows can be
-run individually.
+Start repeats the selected mode. Reason `0x00040000` marks a manual
+[RDP test](rdp.md#manual-rdp-tests) or [memory-map probe](memory-map.md).
+Any of these rows can be run individually.
 
 The optical region starts at (10, 178) in the 320×240 framebuffer. It consists
 of 100×16 cells of 3×3 pixels. Read left to right from the top row, most
@@ -187,6 +187,7 @@ these UNFLoader text commands.
 | `SHUFFLE <seed>` | Rerun the full batch in a reproducible shuffled order. Use a decimal seed from 0 to 4294967295. |
 | `SHOW <id>` | Open the detail view for a test. |
 | `RUN <id>` | Rerun a test and publish the updated report. |
+| `RUN <id> <hex address>` | Run one address from an [open-bus read probe or RDRAM register sweep](memory-map.md#run-the-manual-probes). |
 
 A batch begins with `ACCU64/1 BEGIN <generation> <count>` and ends with
 `ACCU64/1 END <generation>`. Each record uses the prefix `ACCU64/1`, followed
