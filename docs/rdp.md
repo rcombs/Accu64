@@ -358,8 +358,13 @@ and raw MI in that order within a shared Count bracket. CURRENT
 and STATUS have distinct read instants.
 
 The guest scores the calibrated first-extension pair of CURRENT
-at command base + `0x78` and STATUS `1E8` in both arms. It
-requires CMD_BUSY after the successor offer. The held FREEZE
+at command base + `0x78` and STATUS `1E8` in both arms. If the
+first snapshot still sees CURRENT at the prologue end with
+STATUS `1A8`, the guest records one more snapshot before the
+status write. The calibrated pair must appear within 128 Count
+of the first extension's END write bracket opening, with the
+new END latched and raw MI.DP clear. The guest requires CMD_BUSY
+after the successor offer. The held FREEZE
 sample preserves that cursor and keeps raw MI.DP clear. By the
 same Count target the sham has drained and asserted MI.DP.
 Both arms verify the final cursor, FullSync acknowledgement,

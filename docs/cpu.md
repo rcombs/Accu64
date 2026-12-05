@@ -69,6 +69,29 @@ WatchLo and WatchHi after every arm. A live SP, DMA, or an
 already pending MI.SP skips the SP arms.
 [Fixture](../src/watch.c) · [Instruction sites](../src/watch_program.S)
 
+## COP1 conversion exceptions
+
+IDs 16–18 run in the default batch and can be selected individually.
+Each arm checks whether the conversion traps, the FCSR value, the
+source register and the destination word. A trap must report CP0
+ExcCode 15 at the conversion instruction. The handler saves the
+exception state, clears pending FPU causes and resumes after the
+instruction so the test can check that the destination kept its
+original value. Cleanup restores the incoming FCSR.
+
+| ID | Cases |
+| --- | --- |
+| 16 | Signed word conversion bounds. Feed `TRUNC.W.S` the largest binary32 value below +2³¹, +2³¹, +2³², −2³¹ and the next binary32 value below −2³¹. Flush-to-zero and Invalid Operation are enabled. A second +2³¹ arm clears both settings. |
+| 17 | Convert both signs of infinity and both legacy NaN classes with `TRUNC.W.S`. Repeat positive infinity with Invalid Operation enabled. |
+| 18 | Convert 37 exactly with Inexact enabled, then convert 37.625 with Inexact disabled and enabled. The disabled arm writes 37 and sets the Inexact flag and cause. The enabled arm traps. |
+
+The nearest positive binary32 value below +2³¹ converts exactly.
+The negative endpoint −2³¹ is also representable as a signed word.
+The out-of-range arms and the nonfinite operands exercise the FCSR
+Unimplemented Operation cause.
+[VR4300 conversion restrictions](https://n64dev.org/p/U10504EJ7V0UMJ1.pdf#page=244) ·
+[Raw result format](results.md#text)
+
 ## Instruction cache after SP DMA
 
 Each arm writes a two-instruction function into a private aligned cache line, writes back the data cache, and calls the function through KSEG0 to warm the instruction cache. The function returns 42. An eight-byte SP-to-RDRAM DMA updates the return delay slot so the same function returns 43 when fetched from memory. The test verifies the new instruction through the uncached alias before executing one `CACHE` operation and calling the cached function again. [Fixture setup and controls](../src/cpu.c)

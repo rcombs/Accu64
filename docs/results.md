@@ -425,6 +425,8 @@ an `RDPFIRST` prefix. The arms are 0 for sham and 1 for FREEZE.
 1 thaw), hexadecimal operand and decimal Count write bounds.
 Sample phases 3 and 4 give the readings before and after the
 matching status write. Phase 5 gives a held snapshot before thaw.
+Phase 6 gives the additional first-extension snapshot when the
+immediate read still sees the prologue cursor with STATUS `1A8`.
 Phases 0–2 retain the ordinary before-offer, after-offer and
 terminal meanings. Bit 3 of each arm's failure byte reports the
 successor state and bit 7 reports the first-extension pair.
@@ -1414,6 +1416,16 @@ read or unexpected first-read IO_FULL on a clear control.
 Bit 3 is scored across repeats and appears only in the
 case result.
 
+
+IDs 16–18 emit one `COP1CONVERT` line per completed conversion arm.
+After the decimal ID and arm index, the hexadecimal fields are the
+input bits, programmed FCSR, source bits after the instruction, integer
+destination word and FCSR after return. A decimal trap count follows.
+The remaining hexadecimal fields are CP0 Cause, captured EPC, expected
+EPC, FCSR at trap entry and the failure nibble. Bits 0–3 of the nibble
+indicate incorrect trap delivery, FCSR, destination or source. The result
+word packs the nibbles in arm order, with arm 0 in the least significant
+bits. [Cases](cpu.md#cop1-conversion-exceptions)
 
 IDs 140 and 170 observe the low word of BadVAddr at ELF
 entry and at main. ID 15 emits `BADVADDR` with the decimal
