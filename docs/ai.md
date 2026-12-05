@@ -90,6 +90,41 @@ observations. A bounded cleanup runs between arms if a zero
 offer stays BUSY, and drains the private nonzero buffer at
 the end. [Console qualification](qualification.md#quiet-refill-ai-startup)
 
+## DMA continuity with CPU interrupt delivery masked
+
+ID 420 runs the same two silent, 8 KiB-separated descriptors in
+three arms and repeats them in reverse order. The first descriptor
+is 1,024 bytes. The queued descriptor is 1,536 bytes. The fixture
+uses DACRATE 1520, the qualified NTSC clock geometry, and 22-bit
+precision. VI scanout, PI and SP DMA, and RDP work are idle. It
+uses no PIF transactions during the measurement.
+
+CPU Status.IE remains clear. The only enabled MI source is AI.
+The launch sample checks both FIFO flags and allows up to two
+eight-byte beats of early LEN progress. The guest acknowledges
+the initial admission, then leaves AI alone apart from the
+fixed read samples. The window crosses promotion and drain
+without servicing the promotion interrupt.
+Raw MI.AI and Cause are separate observations. The final
+acknowledgement clears the retained raw bit.
+
+The quiet arm waits with cached Count reads. The CPU-work arm
+runs a dependent arithmetic loop with no AI reads from the
++260,000 cut to the +540,000 cut. The rollover arm uses the quiet
+schedule and starts Count near `0xFFF80000`, then restores the
+original Count timeline after measuring across zero. The guest
+only borrows Count with the CPU timer interrupt masked.
+
+Each STATUS/LEN/STATUS sample retains its raw Count bracket and
+relative timestamps. Stable FULL, BUSY, LEN and raw MI.AI show
+the active descriptor, FIFO promotion and the eventual drain.
+Active LEN must be eight-byte aligned and within 48 bytes of
+the nominal progress from #413's separately measured DAC period.
+The USB trace retains signed deviations from those anchors and
+from the corresponding quiet arm. The total number of arithmetic
+operations is a separate workload witness.
+[Console qualification](qualification.md#ai-dma-continuity-with-cpu-interrupts-masked)
+
 ## DACRATE and sample clock
 
 Fast batches omit the four long-buffer observations 412–415 with skip
