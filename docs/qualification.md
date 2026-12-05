@@ -1,5 +1,68 @@
 # Console qualification
 
+## Paired FR modes for COP1 packing
+
+ID 699 matched on two independent NTSC N64 cold boots and
+their USB reruns. The scored ROM SHA-256 is
+`b02282cbe8975150e391391b5c95cbdccc30e82ef69fc0953c224e6147994f81`.
+The console used libdragon `e356bf3f56f7`, Expansion Pak,
+EverDrive-64 X7 and four neutral controllers. The two batches
+and two targeted runs produced 320 distinct measurements.
+[Fixture](cpu.md#paired-fr-modes-for-cop1-packing)
+
+| Hot packing contrast, CP0 Count over 64 rows | FR=0 | FR=1 |
+| --- | ---: | ---: |
+| Adjacent LWC1 to MUL.S minus one NOP | +31 to +33 | +31 to +33 |
+| Adjacent MUL.S to TRUNC.W.S minus one NOP, both multipliers | +31 to +33 | +31 to +33 |
+| Adjacent TRUNC.W.S to MFC1 minus one NOP, both inputs | +31 to +33 | +31 to +33 |
+| Finite minus power-of-two multiplier, at both gaps | +95 to +97 | +95 to +97 |
+| Finite minus zero conversion input, at both gaps | −1 to +1 | −1 to +1 |
+
+Every FR=1 minus FR=0 pair was within −1 to +1 Count.
+The guest scores each dependency at +28 through +36, the
+multiplier at +90 through +102 and both the conversion
+and paired mode contrasts at −4 through +4 Count. All
+packed words, inputs, guards, donor words, product and
+FCSR readbacks passed in both modes. Status read
+`241014E1` on entry and after restoration, with
+`201014E0` and `241014E0` during the two measured modes.
+FCSR restored to `01000E00` and all ten full-width FPR
+snapshots matched bit for bit.
+
+The original #797 control still matched in both batches
+and in both separate USB runs. Its linked instruction slots
+and NOP positions were verified against the preceding
+qualification ELF with only the even-register substitutions.
+Both 809-row batches reproduced every earlier outcome.
+The SP I/O snapshot now stores the published Count offsets
+directly to fit the fixed layout. #1034 still emitted all
+780 records and passed in both batches. All eight build
+configurations built and the host suite ran 75 tests with
+three skips. Qualification used raw USB.
+
+The first two calibration boots with odd FPR operands
+returned no USB packet. An instrumented boot completed
+the preceding tests and last reported entry into #699.
+The even-register calibration passed before the timing gates
+were enabled. Its ROM SHA-256 was
+`6158843ec4d5edde102c3e0731eae818381fd78b6b263069516b935873cb4eac`.
+The motivator was the passive ares trace of 350 FR=0 matrix
+conversion entries and a byte-identical game replay with both
+tested timing variants. The comparison uses a separate ROM
+and provides context for the standalone silicon measurements.
+
+| Evidence | SHA-256 |
+| --- | --- |
+| Cold boot A and USB selections | `4fe7902ac305b11a0eb8af6502eeca141bccdf3c4666d06d4f7082fd95673d5a` |
+| Cold boot B and USB selections | `6bb2e3e8faa9a1e472af4d5b95a1403628df7be2012b19e121177b814f119513` |
+| Even-register calibration wire | `7cb02cce9e549f91b7da34b2e2193289185510b67de4dd4291cf77e1c38124ff` |
+| Title FR trace receipt | `fc8ff39a144f21c4c69d901fe84108ab7fe0205ba7c15b9932179122d8d00e48` |
+| Title timing replay receipt | `9c9f24ae87fc49a915c6fedfc65251bf2f6ae4aa88ed1401a5301c3a056b9449` |
+
+The exact ROM, original captures and verified signed
+measurements are archived by ROM SHA-256 under
+`Accu64Validation/runs`.
+
 ## Short SP DMA at matched END deadlines
 
 ID 1154 matched all 32 trials on two independent cold NTSC N64
