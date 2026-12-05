@@ -340,6 +340,33 @@ texture contrasts are reported as observations. ID 1135 retains
 the fetch backlog check.
 [Console qualification](qualification.md#rdp-draw-side-texture-use-at-fixed-end-offsets)
 
+### Opaque triangle opcodes and foreground Z
+
+ID 1141 uses the same original vertices and descending depth
+coefficients as #1136 with one bulk END offer. The three draw
+arms use 0F with SHADE, padded 0D with SHADE, and 0F with
+TEXEL0 × SHADE. Every 0D command has eight trailing NOP qwords.
+The live-texture arm uses a constant white RGBA16 tile. Each
+arm uploads that tile in an untimed list, then uses the same
+one-cycle RGBA16 image-read and Z-compare/update mode
+`EF882C3F 00552078` in the timed list.
+
+The passing arms start with the far depth plane. The rejection
+arms change only the initial depth plane to a foreground value
+that rejects every triangle. The fetch-only control fills the
+triangle slots with NOPs and keeps the far plane. All seven
+arms have the same START, final END and FullSync position.
+They run in reciprocal order with SP halted, AI idle and
+scanout stopped.
+
+The guest checks both covered pixels, full color and depth
+hashes, untouched guards, terminal CURRENT and DP ACK. Ten
+fixed Count snapshots retain fetch progress, status and raw MI.
+Terminal CURRENT and the first raw MI.DP have independent Count
+brackets. Signed opcode and rejection contrasts are timing
+observations for this geometry and command layout.
+[Console qualification](qualification.md#opaque-triangle-opcodes-and-foreground-z)
+
 ### Leading PipeSync at the first END extension
 
 ID 1137 reuses ID 1135's literal five-qword prologue and first

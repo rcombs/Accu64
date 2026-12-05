@@ -484,6 +484,20 @@ index, phase and Count bounds, then hexadecimal END, CURRENT,
 STATUS and raw MI. Phase 0 gives the ten fixed-target
 snapshots and phase 1 gives the terminal sample.
 
+ID 1141 uses `RDPOP`, `RDPOPTIME`, `RDPOPPIXELS` and
+`RDPOPSAMPLE` with the bulk fields used by #1140. Arms 0–2 use
+0F SHADE, padded 0D SHADE and 0F TEXEL0 × SHADE with passing Z.
+Arms 3–5 repeat those commands with rejecting Z. Arm 6 uses
+padded NOPs. The aggregate uses the same low failure bits for
+setup, completion, draw and guards. Bits 8–14 identify arms
+with a failure.
+
+`RDPOPDELTA` gives decimal reciprocal pass, active arm and
+control arm, then signed decimal lower and upper bounds for
+the END-to-CURRENT and END-to-raw-DP contrasts. Each pair
+subtracts control timing from active timing. The individual
+brackets also retain the terminal CURRENT-to-DP interval.
+
 IDs 378–379 emit `RDPVI` with decimal ID and launch halfline,
 then hexadecimal list start and terminal address. `RDPVIROW` gives
 decimal ID, repetition, arm (0 blank or 1 visible), and MI.DP
