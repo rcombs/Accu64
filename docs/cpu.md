@@ -183,6 +183,38 @@ If an adjacent CP0 arm is fast while its spaced arm and the integer controls agr
 
 The bands come from 32 samples per arm of `count-read-cost-n64-01`. The endpoints of the adjacent CP0 bands are 32 Count above the matching spaced bands over 64 dependent uses. The fixture constrains these warm instruction sequences. Its guest SHA-256 is `7009b4a5d0ff30b42b433b07bc753cbc4698fe8e466027f5e8fc073ec9112c45`, and its raw packet SHA-256 is `c641a9e7b18e46ba90299deab8f9f659845e66dac4316df1181d42205ee29a3a`. Include the ROM hash, execution engine and mode, and the full set of related rows when reporting a discrepancy. [Coverage and provenance](coverage.md)
 
+## VI register read timing
+
+The standalone register probe aligns and warms each timed body. Two
+matched producer slots issue zero, one, or two uncached `LW` operations.
+An ALU instruction fills each unused slot. The one-read control visits
+both slots separately. An `ADDU` consumes both results either immediately
+after the second producer or after the middle Count read and two NOPs.
+The initial, middle, and final Count positions are fixed across arms.
+The packet retains all three stamps, both operands and the sum.
+
+Each of VI_CURRENT, VI_WIDTH and MI_VERSION runs 32 reciprocal visits
+with the format off and with the beam advancing behind a closed
+horizontal window. The NTSC geometry is held fixed, width reads
+320, and the two other readback checks use the beam field and the
+stable MI version. The device snapshots verify idle SP, DPC, AI,
+PI and SI around each sweep. The timed body performs no VI line
+alignment or polling.
+
+```sh
+gmake -C tests/vi_read_clock N64_INST="$HOME/Library/Developer/Accu64SDK/e356bf3f56f7"
+python3 tools/check_vi_read_clock.py report.bin --summary
+```
+
+Read the cartridge's raw USB packet through the shared console queue.
+The decoder shows the Count intervals to the middle and final stamps,
+signed differences from the ALU arm, the marginal second read, and
+adjacent-minus-spaced timing. Omit `--summary` for the individual visits.
+Use `--check-timing` to compare the middle and final median read costs
+against the two cold NTSC boots' bands. The decoder still reports all
+sample ranges.
+[Console qualification](qualification.md#vi-register-read-timing)
+
 ## RI refresh BANK period with scanout off
 
 ID 1230 requires idle SP, DP, AI, PI and SI, and masks CPU interrupts.
