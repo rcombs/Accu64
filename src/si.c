@@ -2,6 +2,7 @@
 #include "device_overlap.h"
 #include "si_visibility.h"
 #include "rdram_fixtures.h"
+#include "si_fixture_data.h"
 
 #include <libdragon.h>
 #include <inttypes.h>
@@ -277,16 +278,31 @@ enum {
     INFO_TIMING_ID = READ_TIMING_ID + PORTS + 1,
     RESET_TIMING_ID = INFO_TIMING_ID + PORTS + 1,
     POLL_TESTS = RESET_TIMING_ID + PORTS + 1 - POLL_MIN_ID,
+    SHORT_TIMING_ID = 570, SHORT_TESTS = PORTS + 1,
+    SHORT23_TIMING_ID = 580,
 };
 
 static struct accu_si_poll_window poll_windows[POLL_TESTS][TIMING_SAMPLES];
+static struct accu_si_poll_window short_poll_windows[2 * SHORT_TESTS][TIMING_SAMPLES];
+
+static struct accu_si_poll_window *controller_samples(unsigned id)
+{
+    if (id >= POLL_MIN_ID && id < POLL_MIN_ID + POLL_TESTS)
+        return poll_windows[id - POLL_MIN_ID];
+    if (id >= SHORT_TIMING_ID && id < SHORT_TIMING_ID + SHORT_TESTS)
+        return short_poll_windows[id - SHORT_TIMING_ID];
+    if (id >= SHORT23_TIMING_ID && id < SHORT23_TIMING_ID + SHORT_TESTS)
+        return short_poll_windows[SHORT_TESTS + id - SHORT23_TIMING_ID];
+    return NULL;
+}
 
 const struct accu_si_poll_window *accu_si_poll_windows(unsigned id, unsigned *count)
 {
-    if (id < POLL_MIN_ID || id >= POLL_MIN_ID + POLL_TESTS)
+    const struct accu_si_poll_window *samples = controller_samples(id);
+    if (!samples)
         return NULL;
     *count = TIMING_SAMPLES;
-    return poll_windows[id - POLL_MIN_ID];
+    return samples;
 }
 
 struct joybus_info {
@@ -509,6 +525,48 @@ void accu_overlap_si_restore(void)
     release_si();
 }
 
+/* Reuse the parsed command list: no upload or frame wait between reads. */
+static void controller_rapid(struct accu_result *result, unsigned mask)
+{
+    if (!claim_si(result))
+        return;
+    struct joybus_info info;
+    struct accu_si_poll_window window;
+    uint32_t failures = identify(mask, JOYBUS_INFO, &info, &window);
+    if (failures) {
+        accu_exact(result, failures | (1u << 10), 0);
+        return;
+    }
+    if (info.unsupported) {
+        accu_skip(result, 0x400u | info.unsupported);
+        return;
+    }
+    const uint32_t address = physical(uncached_scratch()->left);
+    const uint32_t prior_error = si[SI_STATUS] & SI_ERROR;
+    for (unsigned n = 0; n < 256; ++n) {
+        if (!n) {
+            failures = controller_buttons(mask, info.connected, false, &window);
+        } else {
+            /* SI retains the final burst address, so retarget every DMA. */
+            si[SI_DRAM] = address;
+            fence();
+            if (!controller_window(&window) || si[SI_DRAM] != address + 56)
+                failures = 1u << 9;
+            else
+                failures = check_buttons(uncached_scratch()->left, mask, info.connected, false);
+        }
+        if ((si[SI_STATUS] & (SI_BUSY | SI_INTERRUPT | SI_ERROR)) != prior_error ||
+            (*mi_irq & MI_SI))
+            failures |= 1u << 9;
+        if (failures) {
+            /* The high half identifies the first failing read, one-based. */
+            accu_exact(result, failures | ((n + 1) << 16), 0);
+            return;
+        }
+    }
+    accu_exact(result, 0, 0);
+}
+
 enum controller_test { INFO, PRESENCE, BUTTONS, MIN_COUNT, MAX_COUNT };
 
 static void controller_case(struct accu_result *result, unsigned mask, unsigned port, enum controller_test test)
@@ -593,6 +651,21 @@ static const struct {
             {75928, 76384}, {76610, 76821},
         },
     },
+    {   /* READ with the optional 3 us fixture. Zero-population entries are
+           unused: a missing fixture skips before timing classification. */
+        .single = {{0, 0}, {41471, 42514}},
+        .batch = {
+            {0, 0}, {71256, 72332}, {71892, 72948},
+            {72804, 73819}, {74239, 74590},
+        },
+    },
+    {   /* READ with the optional 2.3 us fixture; zero population skips. */
+        .single = {{0, 0}, {40777, 41818}},
+        .batch = {
+            {0, 0}, {70831, 71171}, {70688, 71063},
+            {70543, 70895}, {70401, 70739},
+        },
+    },
 };
 
 static void check_poll_bounds(struct accu_result *result,
@@ -640,13 +713,25 @@ static void controller_timing(struct accu_result *result, unsigned mask, unsigne
         accu_skip(result, 0x400u | initial.unsupported);
         return;
     }
-    struct accu_si_poll_window *samples = poll_windows[id - POLL_MIN_ID];
+
+    const bool short_pulse = id >= SHORT_TIMING_ID;
+    if (short_pulse && !initial.connected) {
+        accu_skip(result, 0x800u | mask); /* No replying fixture on these ports. */
+        return;
+    }
+
+    struct accu_si_poll_window *samples = controller_samples(id);
     for (unsigned n = 0; n < TIMING_SAMPLES; ++n) {
         /* Keep resets spaced from the INFO preflight and preceding resets.
          * Controller recovery time is outside the scored PIF read. */
         if (command == JOYBUS_RESET) {
             uint32_t start = count_now();
             while (count_now() - start < RESET_SETTLE_COUNT) {}
+        }
+        if (short_pulse) {
+            static const unsigned phases[] = {0, 97, 509, 2063};
+            uint32_t start = count_now();
+            while (count_now() - start < phases[n]) {}
         }
         if (command == JOYBUS_READ) {
             failures = controller_buttons(mask, initial.connected, false, &samples[n]);
@@ -663,7 +748,8 @@ static void controller_timing(struct accu_result *result, unsigned mask, unsigne
     }
     const struct count_bounds *bounds = NULL;
     if (get_tv_type() == TV_NTSC) {
-        unsigned profile = (id - READ_TIMING_ID) / (PORTS + 1);
+        unsigned profile = id >= SHORT23_TIMING_ID ? 4 :
+            short_pulse ? 3 : (id - READ_TIMING_ID) / (PORTS + 1);
         unsigned connected = __builtin_popcount(initial.connected);
         bounds = mask == ALL_PORTS ? &controller_bounds[profile].batch[connected]
                                    : &controller_bounds[profile].single[connected];
@@ -1232,6 +1318,178 @@ __attribute__((cold)) void accu_si_burst_emit(unsigned id, struct text_chunk *ch
     }
 }
 
+/* These packets are separate from the ordinary eight-byte controller lanes. */
+static void fixture_packet(unsigned mask, unsigned command, unsigned receive,
+                            unsigned padding, unsigned *headers, unsigned *offsets)
+{
+    volatile uint8_t *packet = (void *)uncached_scratch()->packet;
+    for (unsigned i = 0; i < PACKET_BYTES; ++i)
+        packet[i] = 0x69;
+    unsigned cursor = 0;
+    while (cursor < padding)
+        packet[cursor++] = 0xff;
+    for (unsigned port = 0; port < PORTS && (mask >> port); ++port) {
+        if (!(mask & (1u << port))) {
+            packet[cursor++] = 0;
+            continue;
+        }
+        packet[cursor++] = 1;
+        headers[port] = cursor;
+        packet[cursor++] = receive;
+        packet[cursor++] = command;
+        offsets[port] = cursor;
+        cursor += receive & 63u;
+    }
+    if (cursor < PACKET_BYTES - 1)
+        packet[cursor] = 0xfe;
+    packet[PACKET_BYTES - 1] = 1;
+}
+
+static bool fixture_guards(unsigned mask, unsigned receive,
+                            const unsigned *headers, const unsigned *offsets)
+{
+    volatile struct si_scratch *work = uncached_scratch();
+    volatile const uint8_t *reply = (const void *)work->left;
+    volatile const uint8_t *packet = (const void *)work->packet;
+    bool equal = true;
+    for (unsigned i = 0; i < PACKET_BYTES; ++i) {
+        bool response = false;
+        for (unsigned port = 0; port < PORTS; ++port)
+            if (mask & (1u << port))
+                response |= i == headers[port] ||
+                    (i >= offsets[port] && i < offsets[port] + receive);
+        if (!response)
+            equal &= reply[i] == (i == PACKET_BYTES - 1 ? 0 : packet[i]);
+    }
+    for (unsigned i = WORDS; i < ZONE_WORDS; ++i)
+        equal &= work->left[i] == guard_word(0, i);
+    return equal;
+}
+
+static void fixture_payload(struct accu_result *result, unsigned mask, unsigned receive,
+                             unsigned command)
+{
+    if (!claim_si(result))
+        return;
+    struct joybus_info info = {0};
+    struct accu_si_poll_window window;
+    uint32_t failed = identify(mask, JOYBUS_INFO, &info, &window);
+    if (failed) {
+        accu_exact(result, failed | (1u << 10), 0);
+        return;
+    }
+    if (info.connected != mask || info.unsupported) {
+        accu_skip(result, 0x800u | (mask & ~info.connected) | info.unsupported);
+        return;
+    }
+    unsigned headers[PORTS] = {0}, offsets[PORTS] = {0};
+    uint16_t previous[PORTS] = {0};
+    volatile struct si_scratch *work = uncached_scratch();
+    volatile uint8_t *reply = (void *)work->left;
+    const uint32_t address = physical(work->left);
+    const uint32_t prior_error = si[SI_STATUS] & SI_ERROR;
+    fixture_packet(mask, command, receive, 0, headers, offsets);
+    for (unsigned i = WORDS; i < ZONE_WORDS; ++i)
+        work->left[i] = guard_word(0, i);
+    if (!upload_packet()) {
+        accu_exact(result, 1u << 5, 0);
+        return;
+    }
+    si_fixture_init();
+    for (unsigned sample = 0; sample < 64; ++sample) {
+        for (unsigned port = 0; port < PORTS; ++port)
+            if (mask & (1u << port))
+                for (unsigned i = 0; i < receive; ++i)
+                    reply[offsets[port] + i] = 0xb6;
+        si[SI_DRAM] = address;
+        fence();
+        if (!controller_window(&window) || si[SI_DRAM] != address + 56 ||
+            (si[SI_STATUS] & (SI_BUSY | SI_INTERRUPT | SI_ERROR)) != prior_error ||
+            (*mi_irq & MI_SI))
+            failed |= 1u << 5;
+        if (failed) {
+            accu_exact(result, failed | ((sample + 1) << 16), 0);
+            return;
+        }
+        for (unsigned port = 0; port < PORTS; ++port) {
+            if (!(mask & (1u << port)))
+                continue;
+            uint8_t data[60], expected[60];
+            uint32_t lane_failed = 0;
+            for (unsigned i = 0; i < receive; ++i)
+                data[i] = reply[offsets[port] + i];
+            uint16_t sequence = (unsigned)data[0] << 8 | data[1];
+            uint32_t crc = 0;
+            for (unsigned i = receive - 4; i < receive; ++i)
+                crc = crc << 8 | data[i];
+            if (reply[headers[port]] != receive)
+                lane_failed |= 1;
+            if (crc != si_fixture_crc32(data, receive - 4))
+                lane_failed |= 1u << 1;
+            si_fixture_fill(expected, receive, port, sequence);
+            for (unsigned i = 0; i < receive; ++i)
+                if (data[i] != expected[i])
+                    lane_failed |= 1u << 2;
+            if (sample && sequence != (uint16_t)(previous[port] + 1))
+                lane_failed |= 1u << 3;
+            previous[port] = sequence;
+            if (lane_failed)
+                failed |= lane_failed | (1u << (8 + port));
+        }
+        if (!fixture_guards(mask, receive, headers, offsets))
+            failed |= 1u << 4;
+        if (failed) {
+            accu_exact(result, failed | ((sample + 1) << 16), 0);
+            return;
+        }
+    }
+    accu_exact(result, 0, 0);
+}
+
+static void fixture_single(struct accu_result *r) { fixture_payload(r, 1, 60, 0x26); }
+static void fixture_batch(struct accu_result *r) { fixture_payload(r, 15, 12, 0x20); }
+
+static void rx_size_bounds(struct accu_result *result)
+{
+    if (!claim_si(result))
+        return;
+    static const unsigned lengths[] = {61, 62, 63, 0x7f, 0xbf, 0xff, 60};
+    volatile struct si_scratch *work = uncached_scratch();
+    volatile const uint8_t *packet = (const void *)work->packet;
+    volatile const uint8_t *reply = (const void *)work->left;
+    const uint32_t address = physical(work->left);
+    const uint32_t prior_error = si[SI_STATUS] & SI_ERROR;
+    for (unsigned sample = 0; sample < sizeof lengths / sizeof *lengths; ++sample) {
+        unsigned headers[PORTS] = {0}, offsets[PORTS] = {0};
+        fixture_packet(1, JOYBUS_READ, lengths[sample], sample == 6, headers, offsets);
+        for (unsigned i = 0; i < ZONE_WORDS; ++i)
+            work->left[i] = guard_word(0, i);
+        uint32_t failed = 0;
+        struct accu_si_poll_window window;
+        if (!upload_packet()) {
+            accu_exact(result, (1u << 5) | ((sample + 1) << 16), 0);
+            return;
+        }
+        si[SI_DRAM] = address;
+        fence();
+        if (!controller_window(&window) || si[SI_DRAM] != address + 56 ||
+            (si[SI_STATUS] & (SI_BUSY | SI_INTERRUPT | SI_ERROR)) != prior_error ||
+            (*mi_irq & MI_SI))
+            failed |= 1u << 5;
+        for (unsigned i = 0; i < PACKET_BYTES; ++i)
+            if (reply[i] != (i == PACKET_BYTES - 1 ? 0 : packet[i]))
+                failed |= 1;
+        for (unsigned i = WORDS; i < ZONE_WORDS; ++i)
+            if (work->left[i] != guard_word(0, i))
+                failed |= 1u << 4;
+        if (failed) {
+            accu_exact(result, failed | ((sample + 1) << 16), 0);
+            return;
+        }
+    }
+    accu_exact(result, 0, 0);
+}
+
 /* Run INFO immediately before each measured read so reruns use current wiring. */
 #define PER_PORT(X) \
     X(0, p1) \
@@ -1240,6 +1498,9 @@ __attribute__((cold)) void accu_si_burst_emit(unsigned id, struct text_chunk *ch
     X(3, p4)
 
 #define PORT_FUNCTIONS(port, label) \
+    static void short23_timing_##label(struct accu_result *r) { controller_timing(r, 1u << port, SHORT23_TIMING_ID + port, JOYBUS_READ); } \
+    static void short_timing_##label(struct accu_result *r) { controller_timing(r, 1u << port, SHORT_TIMING_ID + port, JOYBUS_READ); } \
+    static void rapid_##label(struct accu_result *r) { controller_rapid(r, 1u << port); } \
     static void info_##label(struct accu_result *r) { controller_case(r, 1u << port, port, INFO); } \
     static void buttons_##label(struct accu_result *r) { controller_case(r, 1u << port, port, BUTTONS); } \
     static void min_##label(struct accu_result *r) { controller_case(r, 1u << port, port, MIN_COUNT); } \
@@ -1250,12 +1511,15 @@ __attribute__((cold)) void accu_si_burst_emit(unsigned id, struct text_chunk *ch
 PER_PORT(PORT_FUNCTIONS)
 
 static void buttons_batch(struct accu_result *r) { controller_case(r, ALL_PORTS, 0, BUTTONS); }
+static void rapid_batch(struct accu_result *r) { controller_rapid(r, ALL_PORTS); }
 static void presence_batch(struct accu_result *r) { controller_case(r, ALL_PORTS, 0, PRESENCE); }
 static void min_batch(struct accu_result *r) { controller_case(r, ALL_PORTS, 0, MIN_COUNT); }
 static void max_batch(struct accu_result *r) { controller_case(r, ALL_PORTS, 0, MAX_COUNT); }
 static void read_timing_batch(struct accu_result *r) { controller_timing(r, ALL_PORTS, READ_TIMING_ID + PORTS, JOYBUS_READ); }
 static void info_timing_batch(struct accu_result *r) { controller_timing(r, ALL_PORTS, INFO_TIMING_ID + PORTS, JOYBUS_INFO); }
 static void reset_timing_batch(struct accu_result *r) { controller_timing(r, ALL_PORTS, RESET_TIMING_ID + PORTS, JOYBUS_RESET); }
+static void short_timing_batch(struct accu_result *r) { controller_timing(r, ALL_PORTS, SHORT_TIMING_ID + PORTS, JOYBUS_READ); }
+static void short23_timing_batch(struct accu_result *r) { controller_timing(r, ALL_PORTS, SHORT23_TIMING_ID + PORTS, JOYBUS_READ); }
 
 const struct accu_test accu_si_tests[] = {
     /* Establish one interrupt, one destination and a retained final burst. */
@@ -1297,6 +1561,9 @@ const struct accu_test accu_si_tests[] = {
     {RESET_TIMING_ID + PORTS, "si.pif.reset-timing.batch", reset_timing_batch},
     {SI_VIS_NO_WIRE, "si.read.visibility-no-wire", visibility_no_wire},
     {SI_VIS_P1, "si.read.visibility-p1", visibility_p1},
+#define PORT_RAPID(port, label) {547 + port, "si.pif.rapid-read." #label, rapid_##label},
+    PER_PORT(PORT_RAPID)
+    {551, "si.pif.rapid-read.batch", rapid_batch},
     {SI_BURST_NO_WIRE, "si.read.burst-no-wire", si_burst_no_wire},
     {SI_BURST_P1, "si.read.burst-p1", si_burst_p1},
     {SI_BURST_READ_2, "si.read.burst-two", si_burst_read_2},
@@ -1304,5 +1571,14 @@ const struct accu_test accu_si_tests[] = {
     {SI_BURST_READ_4, "si.read.burst-four", si_burst_read_4},
     {SI_BURST_RESET_1, "si.reset.burst-one", si_burst_reset_1},
     {SI_BURST_RESET_4, "si.reset.burst-four", si_burst_reset_4},
+#define PORT_SHORT_TIMING(port, label) ACCU_ON_DEMAND(SHORT_TIMING_ID + port, "si.pif.read-timing-3us." #label, short_timing_##label),
+    PER_PORT(PORT_SHORT_TIMING)
+    ACCU_ON_DEMAND(SHORT_TIMING_ID + PORTS, "si.pif.read-timing-3us.batch", short_timing_batch),
+    ACCU_ON_DEMAND(575, "si.pif.fixture-read60.p1", fixture_single),
+    ACCU_ON_DEMAND(576, "si.pif.fixture-read12.batch", fixture_batch),
+    ACCU_ON_DEMAND(577, "si.pif.rx-size-bounds", rx_size_bounds),
+#define PORT_SHORT23_TIMING(port, label) ACCU_ON_DEMAND(SHORT23_TIMING_ID + port, "si.pif.read-timing-2.3us." #label, short23_timing_##label),
+    PER_PORT(PORT_SHORT23_TIMING)
+    ACCU_ON_DEMAND(SHORT23_TIMING_ID + PORTS, "si.pif.read-timing-2.3us.batch", short23_timing_batch),
     {0},
 };
