@@ -400,6 +400,7 @@ The test verifies both old triangle rows and the successor marker
 after FullSync, checks its acknowledgement, and checks an
 untouched guard on the same framebuffer page. The raw record
 keeps publication and command/IRQ state separate.
+[Console qualification](qualification.md#triangle-color-visibility-before-fullsync)
 
 ## VI scanout and paced FullSync
 

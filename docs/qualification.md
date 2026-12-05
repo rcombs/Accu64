@@ -1,5 +1,79 @@
 # Console qualification
 
+## Triangle color visibility before FullSync
+
+ID 1138 passed all 448 trials on two independent cold NTSC N64
+boots and their targeted reruns. An earlier cold calibration
+boot and rerun established the read windows before scoring.
+All jobs used the EverDrive-64 X7, Expansion Pak and four
+neutral controllers. The scored 706-row batches recorded 271
+exact matches, 265 observations, 145 timings in range, one
+expected BREAK, the known X7 #139 difference and 23 planned
+skips. All 705 earlier outcomes matched the preceding suite.
+
+The scored ROM SHA-256 is
+`7fd1c380854acab8603fe3afc19b9ee922ec91f826d13f547128c94662ad1e0c`.
+Its loadable segments match fixture revision `ea9ada6` and
+the landed build apart from the base build label `0ba74dc`.
+Scored boot A supplied the refreshed runbook screenshots, with
+all three optical packets verified against the USB results.
+[Fixture](rdp.md#triangle-color-visibility-before-fullsync)
+
+Each trial samples a single uncached halfword before the only
+timed FullSync. Read bounds below are relative to the actual
+first END write. The same last-grey and first-red targets held
+across the trailing PipeSync and NOP arms and across the early
+and deferred successor arms. The ranges enclose individual
+read brackets from independent trials.
+
+| Covered row | Last grey target | Last grey read (Count) | First red target | First red read (Count) |
+| --- | ---: | ---: | ---: | ---: |
+| First | +64 | +56 to +126 | +128 | +119 to +176 |
+| Last | +192 | +185 to +241 | +272 | +263 to +331 |
+
+The +192 last-row reads were grey with CURRENT at END and raw
+MI.DP clear in the following device snapshot. The +272 last-row
+reads were red with the same cursor and IRQ state. The full
+trace retains the Count brackets and DPC status for both. The
+no-draw controls stayed grey. CPU read brackets were 19–64
+Count for draw and 23–70 for no-draw. At the matched targets
+the draw-minus-no-draw read-width difference spanned −37 to
++39 Count. The two calibration runs' initial no-draw probes
+reached their read targets late while preserving the offer
+order. The scored case checks the actual read ordering and
+uses the recorded bounds for the publication checks.
+
+Every final FullSync left the two drawn old rows at `F801`,
+the successor at `003F` and the same-page guard at `716D`.
+The no-draw output stayed `2223`. Each trial also verified
+terminal CURRENT and cleared raw DP on ACK.
+
+On the identical scored ROM, sealed ares v20 returned
+`00000100` for late publication. Both sampled rows remained
+grey at the +1,024 target with CURRENT at END, STATUS `0A8`
+and raw MI.DP clear. Sealed Mupen v27 returned `00000080`
+for early publication, with red in both rows at the +64
+target. Both engines passed the final color, guard and ACK
+checks. These runs used reference lock
+`8a70385c82ce767efcf23fbbeb0c489ba28b6224e25add3dea47a4c47533b30d`.
+The ares host relink adds the passive result reader with
+sealed machine objects. The motivating host-publication
+receipt SHA-256 is
+`3ca90f64fa13560340b7bf423088ea13be7d4aec10aad6e6683df039348dad06`.
+
+| Capture | Raw SHA-256 |
+| --- | --- |
+| Calibration boot USB | `3fdda8c45e1daa32e534a142838e25013ed89c2b369658ada496cf728e685a6b` |
+| Scored boot A USB | `97c8854f60df12cbb3ea1b3fe079828df47078a2a4f3fc329c7d02f66b4d9ccc` |
+| Scored boot B USB | `9e31b5354a309dff48751d6ad8f074195e706d35805a4654de28aec7c1864be0` |
+| Selected ares scored trace | `6941abdf313ff888bdc214615aab2a4fccc94efedfe73eca5823126f6792ed96` |
+| Selected Mupen scored trace | `f4b7bed511d9fe6a48e52c711b24ffdaa352ef73719253d59ac0c0144868a7ba` |
+
+The calibration ROM is
+`cedd3edcda26e475d352bc0b7d739f9ce3633b265b8fa02e142063499eaf9aa6`.
+The ROMs and ELFs, USB and optical packets, passive emulator
+captures and verifier are archived under the scored ROM SHA-256.
+
 ## Leading PipeSync and the first END extension
 
 ID 1137 first ran as an unscored calibration on one cold NTSC N64
