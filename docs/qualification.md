@@ -1,5 +1,67 @@
 # Console qualification
 
+## Instruction-cache demand with silent AI
+
+Two independent cold NTSC N64 boots passed the geometry, return
+signatures, quiet-device, PCM guard, and descriptor drain checks.
+Each boot used libdragon `e356bf3f56f7`, the Expansion Pak, and an
+EverDrive-64 X7 volatile upload. The tested ROM SHA-256 is
+`53e222ef0b0c91e6e85571e497a9f9ec21bbc13d9a987c9e4717ce07e888ffd2`.
+The standard Accu64 and previous demand fixtures remain separate builds.
+[Fixture and decoder](cpu.md#branch-demand-with-silent-ai-dma)
+
+Both arms use VI_CONTROL `13016`, H_START zero and AI_DACRATE
+`05F0`. The enabled-empty queue and silent active queue use the
+same caller and target slot. Each mode measures 96 cold/warm pairs
+across four rotated, reciprocal sweeps. The guest observes an
+earlier LEN decrement to schedule the active demand and separately
+brackets the length reads around the timed window.
+
+| Exact-ROM run | Empty cold Count | Active cold Count | Active cold brackets with 8-byte decrement | Cold Count in those brackets | Active cold minus matched empty cold |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| N64 A | 25 to 93 | 25 to 52 | 29 | 25 to 52 | -68 to +27 |
+| N64 B | 25 to 93 | 25 to 53 | 29 | 25 to 53 | -68 to +28 |
+| ares | 27 to 28 | 27 to 28 | 27 | 27 to 28 | -1 to +1 |
+| Mupen | 27 to 28 | 27 to 28 | 22 | 27 to 28 | -1 to +1 |
+
+Warm demand measured 3 to 4 Count in every arm. The enabled-empty
+N64 controls include isolated longer reads at 69, 80, 93
+Count on boot A and 69, 85, 93 on boot B. Both active
+sweeps also recorded a 33-Count demand without a bracketed decrement.
+The raw results retain those samples separately.
+
+| Boot | Visit | Requested phase | Active cold Count | Active minus empty cold | Observed LEN decrement aperture from demand start |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| N64 A | 1 | -40 | 52 | +27 | -15 to +99 |
+| N64 A | 4 | -16 | 37 | +8 | -13 to +84 |
+| N64 B | 1 | -40 | 53 | +28 | -15 to +99 |
+| N64 B | 4 | -16 | 38 | +9 | -14 to +84 |
+
+These are the matched tails that pass the optional check. It asks
+for one cold sample with an observed 8-byte decrement and a signed
+excess of at least +8 Count in both absolute cold time and
+cold-minus-warm penalty. Selected ares `61d2149d` and Mupen
+`6a72aebb` passed the functional controls and missed this contrast.
+The apertures describe AI_LEN visibility to the CPU. The underlying
+bus-grant time remains open.
+
+The earlier standalone ROM
+`43bc5e979eca7ca2da529bb371a5366b0311f698745dec2aa768c9444398a06f`
+measured two 35-Count active cold demands at requested phases -16
+and -8, with an 8-byte decrement in both apertures. The reordered
+fixture retains its own requested phases, absolute apertures, and
+idle sample distribution.
+
+| Raw packet | SHA-256 |
+| --- | --- |
+| N64 A | `0944dcd101cb863cbac66424259aaf0981038a77fa860565bf289a93abb6e1a6` |
+| N64 B | `b79223edb80d81ff3d434eafb55946e548af5a0f0f7a9f818eb891ad8f3d4a16` |
+| ares | `bb6f8c4ae0fd9c43008b1af2f8a51b69afd6eb96be36914f1de6c6bb96c185ad` |
+| Mupen | `684c68a0080fbd3a0262b65f386f2c580e95d8342f5fc5d220643a1c46419565` |
+| Earlier N64 | `b86fd806e3f902e03f183b4b0e6f11c40103a162592defceb19bf95d4d6a2407` |
+
+The validation archive is indexed by the tested AI demand ROM SHA-256.
+
 ## VI register read timing
 
 Two independent cold NTSC N64 boots used the same standalone ROM
