@@ -412,6 +412,13 @@ Count bounds and hexadecimal END, CURRENT, STATUS and raw MI.
 for the full color and depth hashes, two interior color words,
 two interior depth words and two trailing guards.
 
+ID 1136 uses the same record fields with a `RDPTEXUSE` prefix.
+Its `RDPTEXUSEMODE` record gives decimal trial and draw mode
+(0 TEXEL0 × SHADE with opcode 0F, 1 SHADE with opcode 0F,
+2 SHADE with padded opcode 0D). Arm 0 is paced and arm 1
+is bulk. The raw fetch and DP brackets remain independent
+for every mode and arm.
+
 IDs 378–379 emit `RDPVI` with decimal ID and launch halfline,
 then hexadecimal list start and terminal address. `RDPVIROW` gives
 decimal ID, repetition, arm (0 blank or 1 visible), and MI.DP

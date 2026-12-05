@@ -318,6 +318,27 @@ values and compare full surface hashes between schedules.
 [Raw report format](results.md#text) ·
 [Console qualification](qualification.md#rdp-fetch-backlog-across-paced-end-extensions)
 
+### Draw-side texture use at fixed END offsets
+
+ID 1136 uses the same shaded, Z-enabled geometry, command region,
+END offsets and 8,192-Count cadence as ID 1135. It compares three
+draw modes under both paced and bulk submission. The first two run
+identical opcode 0F triangle packets. One uses the original
+TEXEL0 × SHADE combiner and the other consumes SHADE alone.
+Both use saturated green and red vertex shades that match the
+constant textures. The third uses opcode 0D with SHADE and Z,
+moves the depth words next to the shade coefficients, and emits
+eight NOP qwords after each triangle to retain its original slot
+length. Its timing contrast includes retirement of those NOPs.
+Each mode still executes all sixteen LoadBlocks.
+
+All six arms run in forward and reverse order. Each checks the
+same color and depth witnesses, full surface hashes, guards,
+terminal cursors and DP acknowledgement. CURRENT reaching END
+and first raw MI.DP have separate Count brackets. The signed
+texture contrasts are reported as observations. ID 1135 retains
+the fetch backlog check.
+
 ## VI scanout and paced FullSync
 
 IDs 378 and 379 compare the latency from the final CPU write to
