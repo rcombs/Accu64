@@ -1798,6 +1798,29 @@ Bits 0–4 cover terminal payload and cursors, BREAK/ACK,
 promotion reference, returned data or aperture, and the
 queued endpoint and waited-primary checks.
 
+ID 585 emits `EEPENV` with test ID, flashcart kind, EEPROM
+block count, scratch start block, pacing in microseconds, and
+the pending, verified and failed restoration bitmaps.
+`EEPRESP` reports trial, phase, raw PIF receive flags and
+reply bytes. Phase codes are initial status (0), single write
+(1), first status (2), last busy status (3), first ready status
+(4), series write (5) and final series status (6).
+`EEPDMA` adds DMA direction (0 WR64B, 1 RD64B), Count brackets
+for MMIO issue and raw MI.SI, SI_STATUS at ACK, raw MI at the
+edge and raw MI after ACK.
+
+`EEPSINGLE` gives the number of status and busy replies and
+the expected and actual 64-bit payloads. `EEPREADY` gives
+the busy-observed flag and signed bounds from the write IRQ
+to the EEPROM status transition observation. Lower bound zero
+with busy unobserved records the first-ready-only case.
+`EEPBLOCK` gives block, Count after the paced wait, expected
+and actual payload. `EEPSERIES` gives Count after the final
+wait, the first WR64B issue bracket and the last write
+RD64B IRQ bracket. `EEPRESTORE` and `EEPGUARD` retain the
+original and verified words. Result bits 0–3 report SI/status,
+write acceptance, payload and restoration.
+
 ID 1041 emits `SIPUBENV` with the detected controller mask,
 SI-only latency for each bank, the selected row, stride and
 row count. `SIPUB` gives bank, visit, arm, desired SI-to-SP

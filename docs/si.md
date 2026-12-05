@@ -2,7 +2,7 @@
 
 The [SI tests](../src/si.c) use two guarded RDRAM destinations and a 64-byte
 PIF packet whose first byte is the `0xfe` terminator. The PIF sees no
-Joybus channel commands. These cases run with no controller or EEPROM.
+Joybus channel commands. The core SI cases run with no controller or EEPROM.
 The earlier `si-busy-read-n64-01` and `si-busy-extent-n64-01` captures used
 three controllers with known replies. Those captures establish the DMA
 admission, interrupt and destination behavior. Accu64 checks the same
@@ -832,3 +832,43 @@ brackets to fall within 2,300 to 3,350 Count from its own offer.
 SI stays masked through the final ACK and a 131,072-Count
 window that checks and acknowledges any duplicate completion.
 [Console qualification](qualification.md#si-completion-ownership)
+
+## Cartridge EEPROM write timing
+
+ID 585 is an on-demand Joybus channel 4 test. It probes EEPROM
+identity and reserves eight private blocks `0x30–0x37`. The two
+neighboring blocks must contain the dedicated fixture markers
+`ACCU64-E` and `EPROM-01` before the guest issues any writes.
+The guest backs up all eight blocks, checks both markers, verifies
+each study payload, and restores and rereads the original data.
+The same cleanup path attempts restoration after a guarded fault.
+
+For a flashcart, build a fresh cartridge with
+`N64_ROM_SAVETYPE=eeprom4k`. Use
+`python3 tools/eeprom_fixture.py ACC64EE.eep` to create an isolated
+512-byte image and assign it to the test cartridge's save slot.
+Select `RUN 585`. The row is intentionally skipped during ALL and
+FAST. The hardware capture reads back the complete named save
+after reboot. The X7's timing is recorded as a distinct backend
+from a cartridge with a retail EEPROM device.
+
+Three single-block probes log the accepted EEPROM write reply and
+then send separate status commands as soon as the preceding SI
+read and ACK complete. The trace retains the first status, last
+busy status if observed, first ready status, and poll counts.
+The readiness bracket uses the intervals of those transactions.
+A ready reply on the very first poll gives an upper bound from
+write acknowledgement to that observation and leaves the earlier
+programming phase unresolved.
+
+Eight paced writes send two copies of a synthetic four-block
+payload. They wait 12 ms in cached code after each write reply,
+including the final quiet interval, and separately record the
+first issue, final write IRQ and final status. The controller
+receipts motivate the schedule. The guest uses only authored
+blocks and packets. The score checks replies, readback and
+restoration, with timing spans retained for the identified
+backend.
+
+[Raw report format](results.md#text) ·
+[Console qualification](qualification.md#cartridge-eeprom-write-timing)

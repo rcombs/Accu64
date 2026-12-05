@@ -78,6 +78,7 @@ until it has been run under those conditions.
 | 559 | [Direct PIF write completion ownership](si.md#direct-pif-write-completion-ownership) | Single, adjacent and idle-and-ACK stores, WR64B drain and raw IRQ, bounded late-IRQ check |
 | 510–544 | Live PIF and controller detection | Individual and batched INFO, neutral READ, and reset/identify. Check absent response flags and retained bytes. Compare NTSC completion brackets for each command and controller count |
 | 545–546 | [SI read destination visibility](si.md#si-read-destination-visibility) | Known physical sentinel, cached command alias, BUSY and MI.SI brackets, both DMA directions, and detected controller presence |
+| 585 | [Cartridge EEPROM write timing](si.md#cartridge-eeprom-write-timing) | Isolated EEPROM scratch, write and readiness replies, independent SI brackets, 12 ms pacing, and verified restoration |
 | 600 | IPL3 compressed-loading prerequisite | PI RDRAM address readback during a cartridge DMA launched with a KSEG0 destination |
 | 699 | [Paired FR modes for COP1 packing](cpu.md#paired-fr-modes-for-cop1-packing) | Identical hot packing kernels under FR=0 and FR=1, signed dependency and operand contrasts, packed words and COP1 state restoration |
 | 700–763 | `reference-cache-cop1-n64-01/02` | Integer and COP1 memory timing with invalid, hot, clean-conflict and dirty-conflict lines, plus load, store and dirty-victim checks |
