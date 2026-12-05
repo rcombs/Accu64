@@ -1922,6 +1922,48 @@ receipts are archived under
 `Accu64Validation/runs/d51e6a1d6dc02526b7ba06e4ef95035398f9bf22224aa5b71dbce4658d904536/`
 and `Accu64Validation/runs/b8574070f0de9bc2825edfeecd862e80f24b51716c8a6cc7bfe3539be4e1c67b/`.
 
+### Separate graphics RSP release-to-START score
+
+The original cold boot and targeted USB packets establish separate
+physical Count bands for release to first DPC START. All 24 original
+trials overlap the band for their arm. The new guest scores that
+overlap in bits 16 and 17 and keeps the signed raw brackets and the
+paired DMA-minus-no-DMA interval.
+
+The updated ROM SHA-256 is `d6624346cffb2b164aa8388914c97ba4b4c67abb1f0b8f0b6aacb3771a6be592`.
+Two cold NTSC EverDrive-64 X7 boots with four neutral controllers
+and three targeted RUN 1146 repeats per boot passed all 48 trials.
+Each emitted START result was recomputed from the raw release and
+START-only stamps. The existing payload, cursor, offer and interrupt
+checks also matched.
+
+| Capture | No DMA, Count | Single 512-byte DMA, Count |
+| --- | ---: | ---: |
+| Original cold and targeted envelope | +1,536 to +1,632 | +1,610 to +1,657 |
+| Updated cold envelope | +1,534 to +1,624 | +1,610 to +1,653 |
+| Updated targeted envelope | +1,534 to +1,624 | +1,610 to +1,655 |
+
+Recomputing the new score from the archived provisional v27
+redirect-on packet gives `0x20000`. Its three DMA brackets are
+`[1530, 1545]` Count, with a signed native-minus-N64
+envelope of −127 to −65 Count. All no-DMA START brackets
+overlap the control band. The original aggregate was `0x0000`.
+
+The same pinned trial replayed the updated cartridge directly.
+It returned `0x20000` with DMA START at +1,530 to +1,546
+Count and existing result bits `0x0000`.
+
+| Capture | Raw SHA-256 |
+| --- | --- |
+| Updated N64 A | `e79e4d1c1e720c232fc8e7d2019e47c45d7b6128dec485e5785ef4ab1cea5e76` |
+| Updated N64 B | `3bcfcb443e294c7b6a229ecd4cdd05d550cf84d95acd6fda3c873e4c602664f7` |
+| Updated v27 redirect-off | `df0e16586cd2f4fb973912f81800d847bfd2b31a7f61c4655954ece1be0bb8b8` |
+| Updated v27 redirect-on | `5d048f5262c90344f826a8bed26f4234c789c2c4ccd56b0e4959666d7770531d` |
+
+The updated archive is indexed by its ROM SHA-256. The original v27
+receipt and both original native packets are retained there.
+
+
 ## Graphics RSP yields with a live list wrap
 
 ID 1145 passed on three cold NTSC N64 boots and targeted USB
