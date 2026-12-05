@@ -2,6 +2,7 @@
 #include "accu64.h"
 #include "memory_map.h"
 #include "device_overlap.h"
+#include "eeprom_timing.h"
 #include "si_visibility.h"
 #include "rdram_fixtures.h"
 #include "si_fixture_data.h"
@@ -2006,4 +2007,12 @@ __attribute__((cold)) uint32_t accu_si_sp_check_packet(volatile const uint32_t *
     work->left[SI_SP_TAG_OFFSET / 4] = 0;
     work->left[SI_SP_TAG_OFFSET / 4 + 1] = 0;
     return bad | check_buttons(work->left, mask, mask, true);
+}
+
+__attribute__((cold)) volatile uint8_t *accu_si_claim_eeprom(struct accu_result *result)
+{
+    if (!claim_si(result))
+        return NULL;
+    changed_packet = true;
+    return (volatile uint8_t *)uncached_scratch()->left;
 }
