@@ -1179,6 +1179,31 @@ SP_STATUS, SP_DRAM_ADDR, SP_MEM_ADDR, SP_DRAM_ADDR again, SP_STATUS
 again, DPC CURRENT, raw MI and SP_PC. Counts use the timestamp before
 release. The active SP_PC is an informational sample.
 
+ID 1044 emits `IMEMSWENV` with the ID, primary source and
+end, successor destination and initial local address. The
+`IMEMSW` fields are repeat, arm (original values or replacement),
+failure flags, RSP STATUS and DRAM_ADDR before WR_LEN, STATUS
+after WR_LEN, STATUS after both DMEM stores, CPU first successor
+STATUS and DRAM_ADDR, and whether active successor BUSY was seen.
+
+`IMEMSWEDGE` gives repeat, arm, event index and Count bracket.
+The indices are release, first BUSY, first BUSY/FULL, successor
+cursor, first changed backing word, both words changed,
+BUSY-clear terminal cursor, BREAK request, raw MI.SP and first
+active successor sample. The last index is zero when unobserved.
+`IMEMSWROW` gives repeat, arm, row and Count bracket, STATUS,
+DRAM_ADDR, MEM_ADDR, second DRAM_ADDR and STATUS, raw MI and
+both destination words in the same aperture.
+
+`IMEMSWWORD` gives the two backing words at first
+change, both changed, and terminal readback, then two terminal
+DMEM words and the final IMEM row check. `IMEMSWGUARD` gives the
+four surrounding guards. `IMEMSWEND` has the drained STATUS,
+local and source cursors, LEN aliases, accumulated MI before
+BREAK, drain MI, BREAK STATUS and PC, raw MI.SP and post-ACK MI.
+`IMEMSWDELTA` retains signed first-change-minus-drain and
+raw-MI.SP-minus-drain intervals.
+
 ID 394 emits `IMEMOFFER` with decimal ID, repeat and arm (0 early
 slot, 1 late slot). The remaining fields are hexadecimal. They give
 the failed-check bitmap, incoming RDRAM base, IMEM slot PC, expected

@@ -616,6 +616,43 @@ drain is 126,000–134,000. The promotion bracket, from the last
 observed BUSY+FULL to the first busy successor sample, is at most
 1,400 Count for this polling schedule.
 
+### Eight-byte DMEM write behind a maximal IMEM read
+
+ID 1044 uses the same 256 × 4,096-byte incoming IMEM geometry,
+4,088-byte aligned skip and local address `13F0` as ID 393.
+The RSP queues an outgoing transfer with local address zero,
+`WR_LEN=0` and an aligned destination in the first private RDRAM
+source gap. The incoming row code is identical in both arms.
+
+After the offer, the RSP stores two values to DMEM addresses
+zero and four. The control restores the original values and the
+mutation arm replaces them. The RSP reads STATUS immediately
+before and after the offer and again after both stores. CPU
+samples while BUSY/FULL are set verify that the incoming source
+and local cursors still describe the primary. The destination
+keeps its sentinels at the pending observations. The mutation
+arm requires the replacement words at service, with BUSY/FULL
+observed after the RSP stores.
+
+The CPU records the first changed word and first sample where
+both words are changed. A separate successor-cursor bracket and
+BUSY-clear bracket retain the MMIO and RDRAM sampling apertures.
+A distinct active successor sample is recorded when the observer
+catches it. The eight-byte response is short enough to complete
+within a sample. The test verifies the final IMEM row, exact
+outgoing words, surrounding guards, terminal addresses and LENs.
+
+The RSP waits on SIG0. Raw MI.SP stays clear during the transfer,
+publication and the drained hold. The CPU then requests BREAK,
+samples raw MI.SP and terminal SP state, and acknowledges it.
+
+The test shares the maximal-DMA family's contiguous 2 MiB arena.
+A targeted run can report a setup skip if earlier retained traces
+and display allocations leave too little contiguous memory.
+
+[Raw report format](results.md#text) ·
+[Console qualification](qualification.md#eight-byte-dmem-write-behind-a-maximal-imem-read)
+
 ### RSP cursor at the queued write offer
 
 ID 396 compares an equal-PC, NOP-padded RSP control with two cursor-sampling
