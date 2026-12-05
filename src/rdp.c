@@ -518,6 +518,7 @@ const struct accu_test accu_rdp_tests[] = {
     {RDP_OPAQUE_PLACEMENT_ID, "rdp.opaque-triangle-placement", accu_rdp_opaque_placement},
     {RDP_OPAQUE_DEVICE_PLACEMENT_ID, "rdp.opaque-triangle-device-placement", accu_rdp_opaque_device_placement},
     {RDP_END_EXTENSIONS_ID, "rdp.paced-end-extensions", accu_rdp_end_extensions},
+    {RDP_TEXTURE_USE_ID, "rdp.texture-use-timing", accu_rdp_texture_use},
     {RSP_GRAPHICS_BREAK_ID, "rsp.break-while-graphics-pending", accu_rsp_graphics_break},
     {RDP_COPY_0D_FIRST, "rdp.copy16-0d-controls", accu_copy_0d_controls},
     {RDP_COPY_0D_FIRST + 1, "rdp.copy16-0d-straight-z", accu_copy_0d_straight_z},

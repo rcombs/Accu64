@@ -14,6 +14,8 @@ enum {
     CLEAR_DP = 0x800, END_LIMIT = 2000000, TRIALS = 6,
 };
 enum { PACED, BULK, NOP_CONTROL, ARMS };
+enum draw_mode { ORIGINAL, TEXEL0_SHADE, SHADE_0F, SHADE_0D };
+enum { TEXTURE_ARMS = 6, TEXTURE_TRIALS = 2 * TEXTURE_ARMS, TEXTURE_WORDS = 16 };
 enum {
     SETUP = 1, SCHEDULE = 2, REGISTER_STATE = 4, FETCH_BACKLOG = 8,
     COMPLETION = 16, DRAW = 32, GUARDS = 64,
@@ -43,6 +45,8 @@ struct trial {
 };
 static struct trial *trials;
 static unsigned trial_count;
+static struct trial *texture_trials;
+static unsigned texture_trial_count;
 static bool inflight;
 
 static uint32_t *area(unsigned offset)
@@ -61,22 +65,32 @@ static void command(uint32_t **p, uint32_t hi, uint32_t lo)
     *(*p)++ = lo;
 }
 
-static void draw_triangle(uint32_t **p, unsigned tile, unsigned draw)
+static void draw_triangle(uint32_t **p, unsigned tile, unsigned draw, enum draw_mode mode)
 {
     const unsigned y = tile ? Y_BOTTOM : Y_TOP;
     const unsigned bottom = (y + DRAW_ROWS) * 4;
+    const bool padded = mode == SHADE_0D;
     const uint32_t triangle[TRIANGLE_WORDS] = {
-        [0] = 0x0f800000 | bottom,
+        [0] = (padded ? 0x0d800000 : 0x0f800000) | bottom,
         [1] = (bottom << 16) | (y * 4),
         [2] = X << 16,
         [4] = X << 16,
         [6] = (X + DRAW_WIDTH) << 16,
         [7] = 0u - (DRAW_WIDTH << 16) / DRAW_ROWS,
-        [8] = 0x00ff00ff, [9] = 0x00ff00ff, /* RGBA shade. */
+        /* Saturated shades reproduce the two constant textures in both combiners. */
+        [8] = mode == ORIGINAL ? 0x00ff00ff : (tile ? 0x00ff0000 : 0x000000ff),
+        [9] = mode == ORIGINAL ? 0x00ff00ff : 0x000000ff,
         [25] = 0x40000000, /* Constant W, sample the first texel. */
         [40] = (0x20000u - draw * 0x800u) << 13, /* Descending Z. */
     };
-    memcpy(*p, triangle, sizeof triangle);
+    if (padded) {
+        /* Move Z next to shade and replace the removed STW coefficients with NOPs. */
+        memcpy(*p, triangle, 24 * sizeof **p);
+        memcpy(*p + 24, triangle + 40, 4 * sizeof **p);
+        memset(*p + 28, 0, TEXTURE_WORDS * sizeof **p);
+    } else {
+        memcpy(*p, triangle, sizeof triangle);
+    }
     *p += TRIANGLE_WORDS;
 }
 
@@ -111,13 +125,14 @@ static bool prime(void)
     return dpc[DPC_CURRENT] == bus(p) && !(*mi_interrupt & MI_DP) && !(dpc[DPC_STATUS] & DPC_BUSY);
 }
 
-static void build_list(uint32_t ends[OFFERS], bool nops)
+static void build_list(uint32_t ends[OFFERS], bool nops, enum draw_mode mode)
 {
     uint32_t *const base = area(COMMANDS);
     uint32_t *p = base;
     command(&p, 0xe7000000, 0); /* Opening PipeSync in every arm. */
     if (!nops) {
-        const uint64_t combiner = RDPQ_COMBINER_TEX_SHADE;
+        const uint64_t combiner = mode == SHADE_0F || mode == SHADE_0D ?
+                                  RDPQ_COMBINER_SHADE : RDPQ_COMBINER_TEX_SHADE;
         command(&p, 0xfc000000 | ((combiner >> 32) & 0xffffff), (uint32_t)combiner);
         command(&p, 0xef882c3f, 0x00552078); /* One cycle, Z compare/update and image read. */
         command(&p, 0xf5101000, 0x00080200); /* Render tile: RGBA16, 32 texels per line. */
@@ -135,7 +150,7 @@ static void build_list(uint32_t ends[OFFERS], bool nops)
             command(&p, 0xe6000000, 0);
             command(&p, 0xf3000000, 0x07000000 | (63 << 12) | 256);
             for (unsigned i = 0; i < GROUP_DRAWS; ++i)
-                draw_triangle(&p, tile, (group % (GROUPS / 2)) * GROUP_DRAWS + i);
+                draw_triangle(&p, tile, (group % (GROUPS / 2)) * GROUP_DRAWS + i, mode);
         }
         ends[group + 1] = bus(p);
     }
@@ -236,7 +251,7 @@ static void check_surfaces(struct trial *r, bool nops)
         r->failed |= GUARDS;
 }
 
-static bool measure(struct trial *r, unsigned arm)
+static bool measure(struct trial *r, unsigned arm, enum draw_mode mode)
 {
     r->arm = arm;
     if (!prime()) {
@@ -244,7 +259,7 @@ static bool measure(struct trial *r, unsigned arm)
         return false;
     }
     uint32_t ends[OFFERS];
-    build_list(ends, arm == NOP_CONTROL);
+    build_list(ends, arm == NOP_CONTROL, mode);
     r->from = bus(area(COMMANDS));
     r->end = ends[OFFERS - 1];
     r->sp = *sp_status;
@@ -289,7 +304,7 @@ static bool measure(struct trial *r, unsigned arm)
         return false;
     }
     inflight = false;
-    if (arm == PACED) {
+    if (arm == PACED && mode == ORIGINAL) {
         const struct offer *last = &r->offers[OFFERS - 1];
         if (r->backlogged < 2 || last->before.current >= ends[OFFERS - 2] ||
             last->after.current >= ends[OFFERS - 2] || !(last->before.status & COMMAND_BUSY) ||
@@ -311,21 +326,20 @@ static void restore_extensions(void)
     accu_rdp_restore();
 }
 
-__attribute__((cold)) void accu_rdp_end_extensions(struct accu_result *result)
+static bool prepare(struct accu_result *result, struct trial **runs, unsigned count)
 {
-    trial_count = 0;
     if ((*sp_status & 0xfu) != 1 || (vi[0] & 3u) || ai[1] || (ai[3] & 0x80000000u)) {
         accu_skip(result, 1);
-        return;
+        return false;
     }
-    if (!trials)
-        trials = malloc(TRIALS * sizeof *trials);
-    if (!trials) {
+    if (!*runs)
+        *runs = malloc(count * sizeof **runs);
+    if (!*runs) {
         accu_skip(result, 2);
-        return;
+        return false;
     }
     if (!accu_rdp_claim(result))
-        return;
+        return false;
     inflight = false;
     accu_on_cleanup(restore_extensions);
     uint32_t sr;
@@ -339,6 +353,14 @@ __attribute__((cold)) void accu_rdp_end_extensions(struct accu_result *result)
     ((volatile uint32_t *)UncachedAddr(area(COLOR)))[SURFACE_WORDS] = guard;
     ((volatile uint32_t *)UncachedAddr(area(DEPTH)))[SURFACE_WORDS] = guard;
     dma_barrier();
+    return true;
+}
+
+__attribute__((cold)) void accu_rdp_end_extensions(struct accu_result *result)
+{
+    trial_count = 0;
+    if (!prepare(result, &trials, TRIALS))
+        return;
 
     uint32_t failed = 0;
     for (unsigned i = 0; i < TRIALS; ++i) {
@@ -346,7 +368,7 @@ __attribute__((cold)) void accu_rdp_end_extensions(struct accu_result *result)
         struct trial *r = &trials[i];
         *r = (struct trial){0};
         ++trial_count;
-        const bool complete = measure(r, arm);
+        const bool complete = measure(r, arm, ORIGINAL);
         if (arm != NOP_CONTROL && i &&
             (r->color_hash != trials[0].color_hash || r->depth_hash != trials[0].depth_hash))
             r->failed |= DRAW;
@@ -357,33 +379,69 @@ __attribute__((cold)) void accu_rdp_end_extensions(struct accu_result *result)
     accu_exact(result, failed, 0);
 }
 
-__attribute__((cold)) static void emit_sample(struct text_chunk *chunk, rdp_text_line emit,
-                                             unsigned trial, unsigned offer, unsigned phase, const struct sample *s)
+/* The second pass reverses both draw modes and submission schedules. */
+static unsigned texture_arm(unsigned index)
 {
-    emit(chunk, "ACCU64/1 RDPEXTSAMPLE %u %u %u %u %u %06x %06x %03x %02x\n",
-         trial, offer, phase, s->ticks.lo, s->ticks.hi, s->end, s->current, s->status, s->mi);
+    return index < TEXTURE_ARMS ? index : TEXTURE_TRIALS - 1 - index;
+}
+
+__attribute__((cold)) void accu_rdp_texture_use(struct accu_result *result)
+{
+    texture_trial_count = 0;
+    if (!prepare(result, &texture_trials, TEXTURE_TRIALS))
+        return;
+
+    uint32_t failed = 0;
+    for (unsigned i = 0; i < TEXTURE_TRIALS; ++i) {
+        unsigned arm = texture_arm(i);
+        enum draw_mode mode = TEXEL0_SHADE + arm / 2;
+        struct trial *r = &texture_trials[i];
+        *r = (struct trial){0};
+        ++texture_trial_count;
+        const bool complete = measure(r, arm & 1, mode);
+        if (complete && i &&
+            (r->color_hash != texture_trials[0].color_hash || r->depth_hash != texture_trials[0].depth_hash))
+            r->failed |= DRAW;
+        failed |= r->failed;
+        if (!complete)
+            break;
+    }
+    accu_exact(result, failed, 0);
+}
+
+__attribute__((cold)) static void emit_sample(struct text_chunk *chunk, rdp_text_line emit,
+                                             const char *kind, unsigned trial, unsigned offer, unsigned phase, const struct sample *s)
+{
+    emit(chunk, "ACCU64/1 %sSAMPLE %u %u %u %u %u %06x %06x %03x %02x\n",
+         kind, trial, offer, phase, s->ticks.lo, s->ticks.hi, s->end, s->current, s->status, s->mi);
 }
 
 __attribute__((cold)) void accu_rdp_end_extensions_emit(unsigned id, struct text_chunk *chunk, rdp_text_line emit)
 {
-    if (id != RDP_END_EXTENSIONS_ID)
+    const bool textured = id == RDP_TEXTURE_USE_ID;
+    if (id != RDP_END_EXTENSIONS_ID && !textured)
         return;
-    for (unsigned i = 0; i < trial_count; ++i) {
-        const struct trial *r = &trials[i];
-        emit(chunk, "ACCU64/1 RDPEXT %u %u %u %u %02x %06x %06x %03x %08x %u %08x %u %02x %u %u %u %u\n",
-             id, i, r->arm, r->count, r->failed, r->from, r->end, r->sp, r->vi, r->ai_len, r->ai_status,
+    const char *kind = textured ? "RDPTEXUSE" : "RDPEXT";
+    const struct trial *runs = textured ? texture_trials : trials;
+    const unsigned count = textured ? texture_trial_count : trial_count;
+    for (unsigned i = 0; i < count; ++i) {
+        const struct trial *r = &runs[i];
+        if (textured)
+            emit(chunk, "ACCU64/1 RDPTEXUSEMODE %u %u\n", i, texture_arm(i) / 2);
+        emit(chunk, "ACCU64/1 %s %u %u %u %u %02x %06x %06x %03x %08x %u %08x %u %02x %u %u %u %u\n",
+             kind, id, i, r->arm, r->count, r->failed, r->from, r->end, r->sp, r->vi, r->ai_len, r->ai_status,
              r->backlogged, r->ack, r->fetched.lo, r->fetched.hi, r->dp.lo, r->dp.hi);
-        emit(chunk, "ACCU64/1 RDPEXTPIXELS %u %08x %08x %08x %08x %08x %08x %08x %08x\n",
-             i, r->color_hash, r->depth_hash, r->color[0], r->color[1], r->depth[0], r->depth[1],
+        emit(chunk, "ACCU64/1 %sPIXELS %u %08x %08x %08x %08x %08x %08x %08x %08x\n",
+             kind, i, r->color_hash, r->depth_hash, r->color[0], r->color[1], r->depth[0], r->depth[1],
              r->guard[0], r->guard[1]);
         for (unsigned j = 0; j < r->count; ++j) {
             const struct offer *o = &r->offers[j];
-            emit(chunk, "ACCU64/1 RDPEXTOFFER %u %u %u %06x %u %u\n",
-                 i, j, o->target, o->end, o->write.lo, o->write.hi);
-            emit_sample(chunk, emit, i, j, 0, &o->before);
-            emit_sample(chunk, emit, i, j, 1, &o->after);
+            emit(chunk, "ACCU64/1 %sOFFER %u %u %u %06x %u %u\n",
+                 kind, i, j, o->target, o->end, o->write.lo, o->write.hi);
+            emit_sample(chunk, emit, kind, i, j, 0, &o->before);
+            emit_sample(chunk, emit, kind, i, j, 1, &o->after);
         }
         if (r->terminal.ticks.hi)
-            emit_sample(chunk, emit, i, r->count, 2, &r->terminal);
+            emit_sample(chunk, emit, kind, i, r->count, 2, &r->terminal);
     }
 }
