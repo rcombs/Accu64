@@ -164,11 +164,13 @@ class ReportTest(unittest.TestCase):
             412: ("OBSERVED", (1464 << 16, 0, 0), "DACRATE"),
             524: ("OBSERVED", (0x03010000, 0, 0), "batch"),
             529: ("OBSERVED", (0x0F010000, 0, 0), "batch upper"),
+            584: ("OBSERVED", (0x03011000, 0, 0), "2.3 us batch"),
         }
         target = {
             412: ("OBSERVED", ((1464 << 16) + 16384, 0, 0), "DACRATE"),
             524: ("OBSERVED", (0x0300FFFF, 0, 0), "batch"),
             529: ("OBSERVED", (0x00010001, 0, 0), "batch upper"),
+            584: ("OBSERVED", (0x03011001, 0, 0), "2.3 us batch"),
         }
         lines = list(check_text.reference_timings(target, [reference]))
         self.assertIn("Count/frame 1464.250000", lines[0])
@@ -176,6 +178,8 @@ class ReportTest(unittest.TestCase):
         self.assertIn("mask 3 Count 65535", lines[1])
         self.assertIn("outside -1", lines[1])
         self.assertIn("no matching reference", lines[2])
+        self.assertIn("mask 3 Count 69633", lines[3])
+        self.assertIn("outside +1", lines[3])
 
     def test_compare_batch_outcomes(self):
         first = {
@@ -270,3 +274,16 @@ class ReportTest(unittest.TestCase):
         for test_id in cases:
             rows[test_id] = ("SKIPPED", (1, 0, 0), "DPC unavailable")
         self.assertEqual([r[0] for r in check_text.issues(rows)], list(cases))
+
+    def test_only_declared_on_demand_skips_are_expected(self):
+        rows = {
+            1: ("EXPECTED", (0x24, 0, 0), "BREAK"),
+            2: ("MATCH", (1, 1, 1), "cleanup"),
+        }
+        for test_id in check_text.ON_DEMAND_IDS:
+            rows[test_id] = ("SKIPPED", (0x100000, 0, 0), "on demand")
+        self.assertEqual(check_text.issues(rows), [])
+        rows[547] = ("SKIPPED", (0x100000, 0, 0), "required rapid polling")
+        rows[570] = ("SKIPPED", (0x801, 0, 0), "missing fixture")
+        rows[575] = ("DIFFERENT", (1, 0, 0), "bad fixture data")
+        self.assertEqual({r[0] for r in check_text.issues(rows)}, {547, 570, 575})

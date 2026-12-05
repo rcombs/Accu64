@@ -171,6 +171,10 @@ static void run_range(unsigned first, unsigned last, bool batch, const uint16_t 
             accu_skip(&rows[i].result, SKIP_BATCH_CONFIG);
             continue;
         }
+        if (batch && rows[i].test->on_demand) {
+            accu_skip(&rows[i].result, ACCU_SKIP_ON_DEMAND);
+            continue;
+        }
         if (batch && fast_mode && ((id >= 412 && id <= 415) || accu_contention_extended(id))) {
             accu_skip(&rows[i].result, SKIP_FAST_MODE);
             continue;
@@ -622,6 +626,10 @@ static void draw_detail(surface_t *screen, const struct screen_style *style)
         length -= columns;
     }
     draw_text(screen, style, 10, 56, result_color(style, r), accu_kind_name(r->kind));
+    if (r->kind == ACCU_SKIPPED && r->value == ACCU_SKIP_ON_DEMAND) {
+        draw_field(screen, style, 73, "On-demand test", "Press A to run");
+        return;
+    }
     if (r->kind == ACCU_TIMING) {
         draw_numeric_field(screen, style, 73, "Measured", "%" PRId64, (int32_t)r->value);
         draw_numeric_field(screen, style, 87, "Range minimum", "%" PRId64, (int32_t)r->lower);
@@ -651,11 +659,15 @@ static void draw_summary(surface_t *screen, const struct screen_style *style)
 {
     struct accu_summary summary = accu_summarize(rows, row_count);
     const uint16_t *counts = summary.counts;
-    unsigned missing = 0;
-    for (unsigned i = 0; i < row_count; ++i)
+    unsigned missing = 0, unexpected_skips = 0;
+    for (unsigned i = 0; i < row_count; ++i) {
+        bool on_demand_skip = rows[i].test->on_demand &&
+            rows[i].result.kind == ACCU_SKIPPED && rows[i].result.value == ACCU_SKIP_ON_DEMAND;
         missing += rows[i].test->observation && rows[i].result.kind != ACCU_OBSERVED &&
                    !(rows[i].result.kind == ACCU_SKIPPED &&
-                     rows[i].result.value == SKIP_FAST_MODE);
+                     rows[i].result.value == SKIP_FAST_MODE) && !on_demand_skip;
+        unexpected_skips += rows[i].result.kind == ACCU_SKIPPED && !on_demand_skip;
+    }
     draw_text(screen, style, 10, 29, style->label, "Total tests");
     draw_count(screen, style, 114, 29, summary.total, false);
     if (ACCU64_GIT_HASH[0]) {
@@ -682,7 +694,7 @@ static void draw_summary(surface_t *screen, const struct screen_style *style)
         unsigned y = 47 + 18 * i;
         unsigned left = summary_rows[i].left_count, right = summary_rows[i].right_count;
         draw_text(screen, style, 10, y, style->label, summary_rows[i].label);
-        draw_count(screen, style, 114, y, counts[left], left == SUMMARY_SKIPPED);
+        draw_count(screen, style, 114, y, counts[left], left == SUMMARY_SKIPPED && unexpected_skips != 0);
         if (summary_rows[i].left)
             draw_text(screen, style, 146, y, style->label, summary_rows[i].left);
         draw_count(screen, style, 216, y, right == SUMMARY_OBSERVED ? missing : counts[right], true);
@@ -816,8 +828,11 @@ static bool usb_command(void)
 
     if (!strcmp(command, "LIST")) {
         struct text_chunk chunk = {0};
-        for (unsigned i = 0; i < row_count; ++i)
+        for (unsigned i = 0; i < row_count; ++i) {
             text_line(&chunk, "ACCU64/1 TEST %u %.80s\n", rows[i].test->id, rows[i].test->name);
+            if (rows[i].test->on_demand)
+                text_line(&chunk, "ACCU64/1 ONDEMAND %u\n", rows[i].test->id);
+        }
         flush_text(&chunk);
     } else if (!strcmp(command, "ALL") || !strcmp(command, "FAST")) {
         fast_mode = command[0] == 'F';

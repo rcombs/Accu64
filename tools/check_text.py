@@ -10,6 +10,7 @@ import re
 BEGIN = re.compile(r"ACCU64/1 BEGIN (\d+) (\d+)")
 END = re.compile(r"ACCU64/1 END (\d+)")
 ROW = re.compile(r"ACCU64/1 (\d+) (MATCH|DIFFERENT|PENDING|OBSERVED|SKIPPED|FAULT|EXPECTED|TIMING) (.+)")
+ON_DEMAND_IDS = frozenset(range(514, 519)) | frozenset(range(570, 578)) | frozenset(range(580, 585))
 
 
 def batches(text):
@@ -67,6 +68,8 @@ def issues(rows, allowed_boot=(), allow_fast=False):
             continue
         if id == 1235 and kind == "SKIPPED" and values == (0x80000, 0, 0):
             continue  # Targeted free-running Count rollover can take a full lap.
+        if id in ON_DEMAND_IDS and kind == "SKIPPED" and values == (0x100000, 0, 0):
+            continue
         if allow_fast and (412 <= id <= 415 or 824 <= id <= 835) and kind == "SKIPPED" and values[0] == 0x20000:
             continue
         if kind in ("DIFFERENT", "PENDING", "SKIPPED", "FAULT") or kind == "TIMING" and values[-1]:
@@ -102,6 +105,9 @@ def timing_observations(rows):
         if 412 <= test_id <= 416:
             yield test_id, None, values[0], name
         elif 520 <= test_id <= 529:
+            word = values[0]
+            yield test_id, word >> 24, word & 0xFFFFFF, name
+        elif 570 <= test_id <= 574 or 580 <= test_id <= 584:
             word = values[0]
             yield test_id, word >> 24, word & 0xFFFFFF, name
         elif 900 <= test_id <= 998 or 700 <= test_id <= 798 and name.startswith("mem."):
