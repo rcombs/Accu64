@@ -1,5 +1,70 @@
 # Console qualification
 
+## AI DMA continuity with CPU interrupts masked
+
+ID 420 passed all 24 trials from two independent cold NTSC N64
+boots and their targeted reruns. The boots used an Expansion Pak,
+EverDrive-64 X7, and four neutral controllers. OBS was unavailable.
+USB reports and wire captures were retained. Both 715-row batches
+had 280 exact matches, 265 observations, 145 timings in range,
+one expected BREAK, the known X7 #139 difference, and 23 planned
+skips. All 714 earlier outcomes matched. The expected BREAK moved
+from `0x800142B0` to `0x80014FE4` with the code layout. The
+archived ELF disassembly verifies both locations.
+[Fixture and controls](ai.md#dma-continuity-with-cpu-interrupt-delivery-masked)
+
+The scored ROM SHA-256 is
+`29214bb66b5a249dac1fe2754d46397f0e7f484f6f0e15ea3c3c5682206458fa`,
+built from `4463b67` with libdragon `e356bf3f56f7`.
+
+Each arm offered 1,024 and 1,536 aligned bytes at DACRATE 1520.
+Only AI was enabled in MI, and CPU Status.IE remained clear.
+Both descriptors were present at admission and the initial raw
+bit cleared on the first ACK. FULL cleared and the second
+descriptor was advancing at the +540,000 cutoff. After promotion,
+raw MI.AI remained pending through DMA drain and cleared on the
+final ACK. The CPU-work arm kept the same endpoints and ran
+cached arithmetic across the +260,000 to +540,000 gap. The
+rollover arm crossed Count zero during that gap with the same
+FIFO transition.
+
+| Checkpoint (Count) | Observed AI_LEN (bytes) | Signed from nominal (bytes) | CPU minus quiet (bytes) | Rollover minus quiet (bytes) |
+| ---: | ---: | ---: | ---: | ---: |
+| +20,000 | 952 to 960 | −16 to −8 | −8 to +8 | −8 to +8 |
+| +140,000 | 624 to 632 | −16 to −8 | −8 to +8 | −8 to +8 |
+| +260,000 | 296 to 304 | −16 to −8 | 0 to +8 | −8 to +8 |
+| +540,000 | 1,072 | −16 | 0 | 0 |
+| +720,000 | 576 to 584 | −16 to −8 | 0 to +8 | −8 to +8 |
+| +880,000 | 144 | −16 | 0 | 0 |
+| +1,060,000 | 0 | 0 | 0 | 0 |
+
+The sampling aperture was 41 to 43 Count. The initial LEN was
+1,008 to 1,016 bytes. CPU-work trials performed 497,344 to 497,472
+dependent additions in the gap. The first post-wrap sampling
+aperture opened 15,720 to 15,721 Count after zero.
+
+The gate permits a 48-byte difference from the nominal sample
+clock for active checkpoints. The signed values above retain the
+physical spread separately. Both locked emulators, Mupen v27 and
+ares v20, passed all six arms on the exact ROM. The native packets
+and component identities are retained.
+
+An initial calibration boot rejected a conflicting MI command
+at setup. The next two cold boots had the correct mask and passed
+the progression and drain checks. Their first LEN read could
+already be 1,008 bytes, so the final fixture accepts up to two
+eight-byte beats of early progress. The calibration ROMs and
+captures are retained separately from the final scored trials.
+IDs 418 and 419 remain in the optional diagnostic build.
+All eight combinations of the three diagnostic build flags fit
+the original RAM budget.
+
+Exact ROM, wire captures, native packets, and signed brackets
+are indexed under
+`Accu64Validation/runs/29214bb66b5a249dac1fe2754d46397f0e7f484f6f0e15ea3c3c5682206458fa/`.
+The earlier-outcome baseline is
+`Accu64Validation/runs/32123168487d6d9251bba8a0c4b050156d29234fd959ac3522285a6f39382fa0/boot-a/console.txt`.
+
 ## FullSync interrupt publication to CPU Cause
 
 ID 1142 passed all 32 trials across two independent cold N64 boots
