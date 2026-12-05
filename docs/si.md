@@ -68,20 +68,26 @@ handler.
 The controller tests re-identify their selected ports each time they run.
 P1 through P4 map to mask bits 0 through 3. Individual tests skip all
 other channels, and the batch test issues four commands in one PIF
-packet. Leave connected controllers neutral for the button and stick
-checks. An absent controller is an ordinary test condition.
+packet. The neutral button/stick checks are on-demand. Default rapid
+polling and timing cases accept live input; an absent controller is an
+ordinary test condition for those default cases.
 
 | IDs | Result |
 | --- | --- |
 | 510–513 | INFO. The upper byte is the complete PIF RX header and the low three bytes are the ID or untouched guards. A full reply uses `0x03` and an absent port uses `0x83`. |
-| 514–517 | Individual READ. A present N64 pad must return header `0x04` and four zero bytes. An absent port must return `0x84` and leave all four reserved response bytes untouched. |
-| 518 | Four-port READ. Check the same contract independently on every lane in one transaction. |
+| 514–517 | On-demand neutral READ. A present N64 pad must return header `0x04` and four zero bytes. An absent port must return `0x84` and leave all four reserved response bytes untouched. |
+| 518 | On-demand four-port neutral READ. Check the same contract independently on every lane in one transaction. |
 | 519 | INFO batch masks. Bits 3:0 identify present ports and bits 7:4 identify devices with a non-N64 controller type. |
 | 520–524 | Minimum read-window Count endpoint for P1 through P4, then the batch. |
 | 525–529 | Maximum read-window Count endpoint for P1 through P4, then the batch. |
 | 530–534 | Bounded READ timing (`0x01`) for P1 through P4, then the batch. |
 | 535–539 | Bounded INFO timing (`0x00`) for P1 through P4, then the batch. |
 | 540–544 | Bounded reset/identify timing (`0xff`) for P1 through P4, then the batch. |
+| 547–551 | 256 consecutive READs for P1 through P4, then the batch, reusing one uploaded command list. |
+| 570–574 | On-demand 3 µs READ timing for P1 through P4, then the batch. |
+| 575–576 | On-demand fixture integrity: 64 sequenced CRC32 replies, one 60-byte reply on P1 or four 12-byte replies. |
+| 577 | On-demand PIF RX-size boundary checks; no special responder needed. |
+| 580–584 | On-demand 2.3 µs READ timing for P1 through P4, then the batch. |
 
 The INFO type must begin `05 00` for the N64 pad state test. Other
 types remain visible in INFO and cause the corresponding READ and timing
@@ -90,6 +96,20 @@ send an untimed INFO exchange before establishing which ports respond.
 Reset/identify waits 131,072 Count after preflight or the preceding sample
 before staging the next reset. The wait stays outside the measured window.
 Keep the stick centered because `0xff` can reset its origin.
+
+The rapid READ cases upload the READ packet once, then issue the next read
+as soon as the previous reply has been checked. There is no frame wait,
+extra write DMA or INFO between reads. Each read sets its destination
+explicitly because SI retains the final burst address. These cases check
+presence flags, packet and destination guards, the final
+DMA cursor, interrupt acknowledgement and preservation of the inherited
+DMA error bit. They impose no elapsed-time bounds. The low failure bits
+use the controller bitmap below; bits 31:16 give the first failing READ
+number (1–256). An initial INFO failure sets bit 10 without a READ number.
+Connected pads may return any button or stick state. A stable controller
+configuration is required for the duration of each case. The neutral-state
+checks (514–518) retain their stronger zero-data assertion when selected
+explicitly. [Optional fixtures and timing references](si-fixtures.md)
 
 Rows 520–529 pack the detected presence mask in bits 27:24 and report
 CP0 Count in bits 23:0. All controller timing rows measure from immediately
@@ -153,11 +173,6 @@ on ports 1 and 3, which overlap the replay board's fast port 2 timing.
 | 8 | Changed command header, terminator, skipped slot, padding or guard |
 | 9 | DMA, interrupt, acknowledgement or final SI_DRAM_ADDR failed |
 | 10 | The failing phase was INFO |
-
-The verify-on-absence pattern follows earlier physical PIF captures
-that distinguished a missing response flag from the stale bytes that
-remain in the reserved response area. The standalone guest uses its
-own payload and clocks.
 
 ## SI read destination visibility
 
