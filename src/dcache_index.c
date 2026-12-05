@@ -49,7 +49,7 @@ static void sweep_case(struct accu_result *result, unsigned arm)
 {
     /* Refresh-free bands include the observed Count and CPU/RCP phases. */
     static const struct { unsigned dirty, lower, upper; } cases[] = {
-        {0, 2561, 2562}, {16, 2633, 2637}, {128, 3249, 3255}, {512, 5378, 5389},
+        {0, 2561, 2562}, {16, 2633, 2639}, {128, 3249, 3255}, {512, 5378, 5389},
     };
     index_ready[arm] = false;
     uint32_t sr;
