@@ -1216,6 +1216,44 @@ if the lower address is already occupied.
 
 [Console qualification](qualification.md#phase-matched-maximal-dmem-dma-and-rdram-placement)
 
+### Matched DMEM descriptor length and source placement
+
+ID 1037 crosses 64 and 256 incoming DMEM rows with SP starts
+`24F0E8` and `3C0000`. Both descriptors use 4,096-byte rows and a
+4,088-byte skip. The RSP uses the same instruction body and changes
+the encoded row count or source address. Across all eight arms the
+VR4300 runs one cached instruction loop reading 64 uncached words
+at `335840` or `535840`. Each arm is repeated in reverse order.
+
+VI uses a zero horizontal window and the same 16-bit timing, with
+release at halfline 192. The prior RDP fill is drained and
+acknowledged before release. The +4,096 and +12,288 Count samples
+must show BUSY on both sides of a coherent cursor aperture, an
+empty FIFO and both DRAM cursor reads still in the starting 2 MiB
+device. Their raw records include both LEN aliases, VI_CURRENT,
+DPC state, MI and cumulative CPU reads. Bytes and loads are
+reported as upper CPU minus lower CPU, 256 rows minus 64 rows,
+and `3C0000` minus `24F0E8` at matched beam phase.
+
+At each checkpoint, the guest scores the CPU-placement contrast
+for each length and SP source, and the length contrast for each
+fixed CPU and SP address. The source-placement contrasts are
+reported separately. The physical tolerance at `24F0E8` and for
+the length contrast is ±4,000 payload bytes and ±20 CPU loads.
+At `3C0000`, upper-minus-lower is bounded at +6,500 to +13,000
+bytes and −33 to −14 loads at +4,096 Count, and +22,500 to +34,000
+bytes and −88 to −44 loads at +12,288 Count.
+
+The terminal checks verify SP status, cursors and LEN, the final
+1,024-word row, and the drained RDP payload and ACK. The low SP
+range traverses live RDRAM, so all SP ranges are read-only and each
+final row is checked against its pre-launch uncached snapshot.
+The upper CPU buffer requires a private allocation over its fixed
+Expansion Pak address.
+
+[Raw report format](results.md#text) ·
+[Console qualification](qualification.md#matched-wrapping-dmem-rows-and-source)
+
 ## Scalar ADDIU to branch issue timing
 
 Test 1025 times a fixed 2,048-iteration RSP body with BEQ and BNE,

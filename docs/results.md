@@ -1354,6 +1354,27 @@ signed intervals, load difference and VI reads used by
 `MAXDMEMDELTA`. The bank intervals are upper CPU minus lower CPU.
 Bit 10 of the result flags an invalid early boundary witness.
 
+ID 1037 emits `MATCHDMEM` with decimal ID, both hexadecimal
+CPU addresses, decimal trial count and the two Count targets.
+`MATCHDMEMROW` gives decimal repeat and arm, hexadecimal SP base,
+decimal row count, hexadecimal terminal DRAM address, failure
+bitmap and VI_H_START, decimal release bracket, hexadecimal final
+PC and both final DMEM endpoint words, decimal bad-word count,
+hexadecimal post-ACK MI, signed prior-DP bracket relative to the
+release epoch and hexadecimal raw prior-DP MI. Arm bits 0, 1 and 2
+select upper CPU bank, 256 rows and SP source `3C0000`.
+
+`MATCHDMEMEDGE` uses the `MAXDMEMEDGE` layout with checkpoint 0
+before release, 1 and 2 targeting +4,096 and +12,288 Count, and
+3 after drain. `MATCHDMEMDELTA` gives decimal repeat, checkpoint,
+changed arm bit, control and active arm, then the flags, signed
+payload and load differences, and both release-relative Count
+brackets used by `MAXDMEMDELTA`. The VI reads are in the edges.
+The bounds use each pair's earliest and latest coherent progress.
+Bit 9 flags a phase mismatch and bit 10 flags a sample outside
+the starting device. Bits 11 and 12 score the CPU loads and SP-byte
+contrasts. Bit 13 records a changed terminal backing row.
+
 IDs 1010–1017 emit `REUSEADDR` with decimal ID and arm, then the
 four hexadecimal KSEG0 ring addresses in traversal order.
 `REUSEROW` gives decimal ID, repeat, arm and elapsed Count, then
