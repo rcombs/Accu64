@@ -1,5 +1,84 @@
 # Console qualification
 
+## CPU DMEM read during queued RSP DMA
+
+ID 1040 passed all 96 trials on two cold NTSC N64 boots
+and their dedicated USB reruns. The ROM SHA-256 is
+`6a5346a7a68f7b803633f6bbc19690fe3082197eacf3be16c473adca30d48501`.
+The console used libdragon `e356bf3f56f7`, Expansion Pak,
+EverDrive-64 X7 and four neutral controllers. Test #1038
+also matched in the cold and targeted batches.
+[Fixture](rsp.md#cpu-dmem-read-during-queued-rsp-dma)
+
+The Count aperture contains one uncached CPU DMEM load
+and one dependent integer instruction. STATUS samples
+precede and follow that bracket. The two status digits
+below are DMA_BUSY and DMA_FULL. The remaining word counts
+successors still to be offered by the RSP.
+
+| Checkpoint target | Arm | Load aperture, Count | BUSY/FULL before and after | Remaining offers |
+| --- | --- | ---: | --- | ---: |
+| +128 | No DMA | 15 to 16 | `00` → `00` | 0 |
+| +128 | Single | 132 to 133 | `10` → `00` | 0 |
+| +128 | Queued chain | 132 to 133 | `11` → `11` | 255 |
+| +2,048 | No DMA | 15 to 16 | `00` → `00` | 0 |
+| +2,048 | Single | 15 to 16 | `00` → `00` | 0 |
+| +2,048 | Queued chain | 41 to 82 | `11` → `11` | 223 |
+
+At the later checkpoint the chained load extends the
+no-DMA aperture by +25 to +67 Count and
+the single-transfer aperture by +25 to +67 Count.
+The later chained bracket spans +2,070 to +2,152 Count
+from the guest's launch origin. BREAK follows that read by
++19,080 to +19,132 Count.
+At the early checkpoint the signed chain-minus-single
+aperture was −1 to +1 Count.
+
+The score allows 8–32 Count when DMA is idle, 64–256 for
+the early active reads and 24–160 for the later chain.
+The single early probe witnesses BUSY before the load
+and clear afterward. The queued arm requires BUSY on
+both sides and FULL on at least one side. It returns
+before BREAK with successor offers still remaining.
+The payload, guards, terminal cursors and both LEN
+aliases passed, and the guest observed and acknowledged
+raw MI.SP in every arm.
+
+The prior opt-in Mupen v27 `#1038` comparison uses ROM
+`4B99E856…` and brackets the load together with follow-up
+register reads. Eight of its twelve active trials reached
+the end of the entire DMA loop before the checkpoint
+closed at +152,098 to +159,777 Count. The owner-wait trial
+closed all active checkpoints at +2,109 to +2,149 Count.
+The new #1040 results use an independent authored fixture.
+
+The earlier calibration builds exposed one #1156 nominal
+END write at +170 and +171 Count in the visible 176-byte
+write arm. Their idle replays followed the measured active
+offer by +5 and +4 Count. #1156 allows up to +256 Count
+against the nominal active schedule and keeps the 48-Count
+matched replay budget. Both cold batches and dedicated
+#1156 selections matched with this allowance.
+
+Both 814-row cold batches and their USB selections
+reproduced all prior outcomes, including the known X7
+#139 difference.
+All eight diagnostic build combinations compiled.
+The host suite ran 75 tests with three skips and no
+failures. Qualification used raw USB.
+
+| Evidence | SHA-256 |
+| --- | --- |
+| Cold boot A and USB selections | `39f358b86435a49a659275144b5fc0903236a85c8211a641af44c70134c0f2c1` |
+| Cold boot B and USB selections | `4d7000ee543df99649c41ab795326e7435905474ec6e91aeb839cb6cd5916851` |
+| Calibration boot and USB selections | `8be2f7fa7af38c8deb6e699e021543d8c2df59d48d34516ed1130e275c6dfde5` |
+| #1156 nominal-jitter calibration | `daab8bf5dbee3ee148233efa76df5ad148b2f3b5f2990bf8bbd3192e233301c9` |
+| Offline #1038 serial service comparison | `69078607afff439ce5e178df1becde6c0f3eaad937d239aacf2031fef026cfbe` |
+| Offline #1038 owner-wait comparison | `f7ec297ce8d47ffbda2549189b6c3db36b1fb2ea1551011a3f31a8c7b4f828f3` |
+
+The exact ROM, signed results and raw captures are
+archived by ROM SHA-256 under `Accu64Validation/runs`.
+
 ## Short single-row SP DMA at matched END deadlines
 
 ID 1156 matched all 64 active/idle pairs on two independent
