@@ -8,6 +8,30 @@ ID 1 deliberately executes `break 0`. It reports **EXPECTED** with the breakpoin
 
 When debugging a failure, run ID 1 followed by ID 2. If ID 1 reports a mismatch or never returns, trace exception dispatch, the saved EPC and Status, and the ERET target. If it reports a breakpoint but ID 2 fails, trace the restore path and cleanup callback. Record Cause and EPC together. The report includes BadVAddr, whose meaning depends on the exception class. [Result formats](results.md#binary-pages-and-screen-grid)
 
+## BadVAddr startup and retention
+
+ID 140 records the low 32 bits of CP0 BadVAddr in the
+ELF entry prologue immediately after the first Count stamp,
+before libdragon startup. ID 170 records it again at the
+start of `main`. Both are observations of the loaded guest.
+Pair them with the boot path and with IDs 106, 108, 119 and
+162 for inherited RA, metadata, VI_CONTROL and the SDK
+reset flag. A menu rerun displays the original startup
+samples. They leave the pre-IPL3 reset value open.
+
+ID 15 first issues a misaligned LW at virtual address
+`A0123457` to seed BadVAddr with AdEL. It then executes
+BREAK and a write to a private uncached word while a
+write-only WatchLo is armed. Each trap records Cause,
+EPC and BadVAddr. The guest reads BadVAddr after recovering
+from each instruction and compares BREAK and Watch
+independently against their incoming register values.
+The protected store and an adjacent guard verify the
+watchpoint separately from retention. A missing Watch trap
+has its own result bit. The startup batch runs ID 15 after
+the other cases so the seed follows their boot observations.
+[VR4300 manual](https://n64dev.org/p/U10504EJ7V0UMJ1.pdf#page=164) · [Result format](results.md#text)
+
 ## WatchLo physical-address exceptions
 
 IDs 3–6 watch a private, aligned RDRAM word through KSEG0

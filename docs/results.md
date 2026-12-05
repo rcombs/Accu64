@@ -1319,6 +1319,30 @@ read or unexpected first-read IO_FULL on a clear control.
 Bit 3 is scored across repeats and appears only in the
 case result.
 
+
+IDs 140 and 170 observe the low word of BadVAddr at ELF
+entry and at main. ID 15 emits `BADVADDR` with the decimal
+ID and seven hexadecimal fields. They give BadVAddr before
+the seed, armed WatchLo and WatchHi, expected WatchLo,
+the final watched word, its guard and the failure bitmap.
+
+`BADVADDRTRAP` gives decimal ID, stage and hit count,
+then hexadecimal Cause, EPC, expected EPC, BadVAddr at
+the trap and BadVAddr after the stage. Stages 0–2 are the
+misaligned load, BREAK and Watch. If a trap is missing,
+the hit count and trap fields stay zero. The post-stage
+sample is still present.
+[Fixture](cpu.md#badvaddr-startup-and-retention)
+
+| Bit | Failed check |
+| --- | --- |
+| 0 | AdEL delivery or its BadVAddr seed |
+| 1 | BREAK delivery |
+| 2 | Delivered BREAK retention |
+| 3 | Watch delivery |
+| 4 | Delivered Watch retention |
+| 5 | Watch register readback, store or guard |
+
 IDs 3–9 and 14 emit `WATCH` with decimal ID, hexadecimal
 requested WatchLo and programmed and recovered Lo/Hi pairs,
 decimal exception count, then hexadecimal raw Cause, EPC,
