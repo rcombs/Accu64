@@ -1,0 +1,389 @@
+#include "rdp_test.h"
+#include "rdram_fixtures.h"
+
+#include <libdragon.h>
+#include <malloc.h>
+#include <string.h>
+
+enum {
+    COLOR = 0, COMMANDS = 0x10000, TEXTURE = 0x14000, DEPTH = 0x20000,
+    WIDTH = 256, HEIGHT = 104, SURFACE_WORDS = WIDTH * HEIGHT / 2,
+    X = 8, Y_TOP = 16, Y_BOTTOM = 72, DRAW_WIDTH = 64, DRAW_ROWS = 24,
+    GROUPS = 16, GROUP_DRAWS = 4, TRIANGLE_WORDS = 44, OFFERS = GROUPS + 2,
+    TEX_BANK_WORDS = 512, OFFER_STEP = 8192, PRE_OFFER = 512,
+    CLEAR_DP = 0x800, END_LIMIT = 2000000, TRIALS = 6,
+};
+enum { PACED, BULK, NOP_CONTROL, ARMS };
+enum {
+    SETUP = 1, SCHEDULE = 2, REGISTER_STATE = 4, FETCH_BACKLOG = 8,
+    COMPLETION = 16, DRAW = 32, GUARDS = 64,
+};
+static const uint32_t paint[2] = {0x07c107c1u, 0xf801f801u};
+static const uint32_t clear_color = 0x22232223, clear_depth = 0xfffcfffc, guard = 0x716d9bc3;
+static volatile uint32_t *const vi = (void *)0xa4400000;
+static volatile uint32_t *const ai = (void *)0xa4500000;
+extern _Alignas(ACCU_OPAQUE_ALIGN) uint8_t accu_opaque_workspace[ACCU_OPAQUE_BYTES];
+
+struct bracket { uint32_t lo, hi; };
+struct sample {
+    struct bracket ticks;
+    uint32_t end, current, status, mi;
+};
+struct offer {
+    uint32_t target, end;
+    struct bracket write;
+    struct sample before, after;
+};
+struct trial {
+    uint32_t arm, count, failed, from, end, sp, vi, ai_len, ai_status, ack;
+    uint32_t color_hash, depth_hash, color[2], depth[2], guard[2], backlogged;
+    struct bracket fetched, dp;
+    struct sample terminal;
+    struct offer offers[OFFERS];
+};
+static struct trial *trials;
+static unsigned trial_count;
+static bool inflight;
+
+static uint32_t *area(unsigned offset)
+{
+    return (void *)(accu_opaque_workspace + offset);
+}
+
+static uint32_t bus(const void *p)
+{
+    return (uintptr_t)p & 0xffffffu;
+}
+
+static void command(uint32_t **p, uint32_t hi, uint32_t lo)
+{
+    *(*p)++ = hi;
+    *(*p)++ = lo;
+}
+
+static void draw_triangle(uint32_t **p, unsigned tile, unsigned draw)
+{
+    const unsigned y = tile ? Y_BOTTOM : Y_TOP;
+    const unsigned bottom = (y + DRAW_ROWS) * 4;
+    const uint32_t triangle[TRIANGLE_WORDS] = {
+        [0] = 0x0f800000 | bottom,
+        [1] = (bottom << 16) | (y * 4),
+        [2] = X << 16,
+        [4] = X << 16,
+        [6] = (X + DRAW_WIDTH) << 16,
+        [7] = 0u - (DRAW_WIDTH << 16) / DRAW_ROWS,
+        [8] = 0x00ff00ff, [9] = 0x00ff00ff, /* RGBA shade. */
+        [25] = 0x40000000, /* Constant W, sample the first texel. */
+        [40] = (0x20000u - draw * 0x800u) << 13, /* Descending Z. */
+    };
+    memcpy(*p, triangle, sizeof triangle);
+    *p += TRIANGLE_WORDS;
+}
+
+static bool prime(void)
+{
+    uint32_t *const base = area(COMMANDS);
+    uint32_t *p = base;
+    command(&p, 0xe7000000, 0);
+    command(&p, 0xed000000, (WIDTH * 4 << 12) | (HEIGHT * 4));
+    command(&p, 0xef300000, 0);
+    command(&p, 0xfe000000, bus(area(DEPTH)));
+    command(&p, 0xff100000 | (WIDTH - 1), bus(area(DEPTH)));
+    command(&p, 0xf7000000, clear_depth);
+    command(&p, 0xf6000000 | ((WIDTH - 1) * 4 << 12) | ((HEIGHT - 1) * 4), 0);
+    command(&p, 0xe7000000, 0);
+    command(&p, 0xff100000 | (WIDTH - 1), bus(area(COLOR)));
+    command(&p, 0xf7000000, clear_color);
+    command(&p, 0xf6000000 | ((WIDTH - 1) * 4 << 12) | ((HEIGHT - 1) * 4), 0);
+    command(&p, 0xe9000000, 0);
+    data_cache_hit_writeback(base, (p - base) * sizeof *p);
+
+    dpc[DPC_START] = bus(base);
+    dma_barrier();
+    inflight = true;
+    dpc[DPC_END] = bus(p);
+    dma_barrier();
+    if (!accu_rdp_wait_dp())
+        return false;
+    inflight = false;
+    *mi_mode = CLEAR_DP;
+    dma_barrier();
+    return dpc[DPC_CURRENT] == bus(p) && !(*mi_interrupt & MI_DP) && !(dpc[DPC_STATUS] & DPC_BUSY);
+}
+
+static void build_list(uint32_t ends[OFFERS], bool nops)
+{
+    uint32_t *const base = area(COMMANDS);
+    uint32_t *p = base;
+    command(&p, 0xe7000000, 0); /* Opening PipeSync in every arm. */
+    if (!nops) {
+        const uint64_t combiner = RDPQ_COMBINER_TEX_SHADE;
+        command(&p, 0xfc000000 | ((combiner >> 32) & 0xffffff), (uint32_t)combiner);
+        command(&p, 0xef882c3f, 0x00552078); /* One cycle, Z compare/update and image read. */
+        command(&p, 0xf5101000, 0x00080200); /* Render tile: RGBA16, 32 texels per line. */
+        command(&p, 0xf2000000, (31 * 4 << 12) | 4);
+    }
+    ends[0] = bus(p);
+    for (unsigned group = 0; group < GROUPS; ++group) {
+        if (nops) {
+            command(&p, 0, 0);
+        } else {
+            const unsigned tile = group / (GROUPS / 2);
+            command(&p, 0xe7000000, 0);
+            command(&p, 0xfd10001f, bus(area(TEXTURE) + tile * TEX_BANK_WORDS));
+            command(&p, 0xf5100000, 0x07000000); /* Load tile, TMEM zero. */
+            command(&p, 0xe6000000, 0);
+            command(&p, 0xf3000000, 0x07000000 | (63 << 12) | 256);
+            for (unsigned i = 0; i < GROUP_DRAWS; ++i)
+                draw_triangle(&p, tile, (group % (GROUPS / 2)) * GROUP_DRAWS + i);
+        }
+        ends[group + 1] = bus(p);
+    }
+    command(&p, 0xe9000000, 0);
+    ends[OFFERS - 1] = bus(p);
+    data_cache_hit_writeback(base, (p - base) * sizeof *p);
+
+    _Static_assert((6 + GROUPS * (5 + GROUP_DRAWS * TRIANGLE_WORDS / 2)) * 8 <= TEXTURE - COMMANDS,
+                   "Command stream must end before the texture");
+    _Static_assert(DEPTH + (SURFACE_WORDS + 1) * 4 <= ACCU_OPAQUE_BYTES,
+                   "Surfaces and guards must fit the arena");
+}
+
+static struct sample observe(uint32_t start)
+{
+    struct sample s;
+    s.ticks.lo = TICKS_READ() - start;
+    s.end = dpc[DPC_END];
+    s.current = dpc[DPC_CURRENT];
+    s.status = dpc[DPC_STATUS];
+    s.mi = *mi_interrupt;
+    s.ticks.hi = TICKS_READ() - start;
+    return s;
+}
+
+static void wait_until(uint32_t start, uint32_t target)
+{
+    while (TICKS_READ() - start < target) {}
+}
+
+static void offer_end(struct offer *o, uint32_t start)
+{
+    if (o->target)
+        wait_until(start, o->target - PRE_OFFER);
+    o->before = observe(start);
+    wait_until(start, o->target);
+    o->write.lo = TICKS_READ() - start;
+    dpc[DPC_END] = o->end;
+    dma_barrier();
+    o->write.hi = TICKS_READ() - start;
+    o->after = observe(start);
+}
+
+static void finish(struct trial *r, uint32_t start)
+{
+    const uint32_t last_offer = r->offers[r->count - 1].write.lo;
+    r->fetched.lo = r->dp.lo = last_offer;
+    do {
+        if (!r->fetched.hi) {
+            const uint32_t before = TICKS_READ() - start;
+            if (dpc[DPC_CURRENT] == r->end)
+                r->fetched.hi = TICKS_READ() - start;
+            else
+                r->fetched.lo = before;
+        }
+        if (!r->dp.hi) {
+            const uint32_t before = TICKS_READ() - start;
+            if (*mi_interrupt & MI_DP)
+                r->dp.hi = TICKS_READ() - start;
+            else
+                r->dp.lo = before;
+        }
+    } while ((!r->fetched.hi || !r->dp.hi) && TICKS_READ() - start < END_LIMIT);
+    r->terminal = observe(start);
+    if (r->dp.hi) {
+        *mi_mode = CLEAR_DP;
+        dma_barrier();
+    }
+    r->ack = *mi_interrupt;
+}
+
+static uint32_t surface_hash(volatile const uint32_t *surface)
+{
+    uint32_t hash = 2166136261u;
+    for (unsigned i = 0; i < SURFACE_WORDS; ++i)
+        hash = (hash ^ surface[i]) * 16777619u;
+    return hash;
+}
+
+static void check_surfaces(struct trial *r, bool nops)
+{
+    volatile const uint32_t *color = UncachedAddr(area(COLOR));
+    volatile const uint32_t *depth = UncachedAddr(area(DEPTH));
+    static const unsigned rows[] = {Y_TOP, Y_BOTTOM};
+    for (unsigned i = 0; i < 2; ++i) {
+        const unsigned word = (rows[i] * WIDTH + X + 8) / 2;
+        r->color[i] = color[word];
+        r->depth[i] = depth[word];
+        if (nops ? r->color[i] != clear_color || r->depth[i] != clear_depth :
+            r->color[i] != paint[i] || (r->depth[i] & 0xfffcfffcu) != 0x10801080)
+            r->failed |= DRAW;
+    }
+    r->color_hash = surface_hash(color);
+    r->depth_hash = surface_hash(depth);
+    r->guard[0] = color[SURFACE_WORDS];
+    r->guard[1] = depth[SURFACE_WORDS];
+    if (r->guard[0] != guard || r->guard[1] != guard || color[0] != clear_color || depth[0] != clear_depth)
+        r->failed |= GUARDS;
+}
+
+static bool measure(struct trial *r, unsigned arm)
+{
+    r->arm = arm;
+    if (!prime()) {
+        r->failed = SETUP;
+        return false;
+    }
+    uint32_t ends[OFFERS];
+    build_list(ends, arm == NOP_CONTROL);
+    r->from = bus(area(COMMANDS));
+    r->end = ends[OFFERS - 1];
+    r->sp = *sp_status;
+    r->vi = vi[0];
+    r->ai_len = ai[1];
+    r->ai_status = ai[3];
+    if ((r->sp & 0xfu) != 1 || (r->vi & 3u) || r->ai_len || (r->ai_status & 0x80000000u))
+        r->failed |= SETUP;
+
+    dpc[DPC_START] = r->from;
+    dma_barrier();
+    inflight = true;
+    const uint32_t start = TICKS_READ();
+    uint32_t previous = r->from;
+    const unsigned count = arm == BULK ? 1 : OFFERS;
+    for (unsigned i = 0; i < count; ++i) {
+        struct offer *o = &r->offers[i];
+        o->target = i * OFFER_STEP;
+        o->end = arm == BULK ? r->end : ends[i];
+        offer_end(o, start);
+        r->count = i + 1;
+        if (i && (o->write.lo < o->target || o->write.hi > o->target + 128))
+            r->failed |= SCHEDULE;
+        if (((o->before.status | o->after.status) & 2u) || (o->before.mi & MI_DP) ||
+            (i + 1 < count && (o->after.mi & MI_DP)))
+            r->failed |= REGISTER_STATE;
+        if (i) {
+            if (o->before.end != previous || o->before.current < r->from || o->before.current > previous ||
+                (o->before.current & 7u))
+                r->failed |= REGISTER_STATE;
+            if (o->before.current < previous)
+                ++r->backlogged;
+        }
+        previous = o->end;
+    }
+
+    finish(r, start);
+    const struct sample *s = &r->terminal;
+    if (!r->fetched.hi || !r->dp.hi || s->end != r->end || s->current != r->end ||
+        (s->status & (DPC_BUSY | 2u)) || !(s->mi & MI_DP) || (r->ack & MI_DP)) {
+        r->failed |= COMPLETION;
+        return false;
+    }
+    inflight = false;
+    if (arm == PACED) {
+        const struct offer *last = &r->offers[OFFERS - 1];
+        if (r->backlogged < 2 || last->before.current >= ends[OFFERS - 2] ||
+            last->after.current >= ends[OFFERS - 2] || !(last->before.status & COMMAND_BUSY) ||
+            (last->after.mi & MI_DP))
+            r->failed |= FETCH_BACKLOG;
+    } else if (arm == NOP_CONTROL && r->backlogged) {
+        r->failed |= FETCH_BACKLOG;
+    }
+    check_surfaces(r, arm == NOP_CONTROL);
+    return true;
+}
+
+static void restore_extensions(void)
+{
+    if (inflight && (dpc[DPC_STATUS] & (DPC_BUSY | 0x20u))) {
+        dpc[DPC_STATUS] = 0x20;
+        dma_barrier();
+    }
+    accu_rdp_restore();
+}
+
+__attribute__((cold)) void accu_rdp_end_extensions(struct accu_result *result)
+{
+    trial_count = 0;
+    if ((*sp_status & 0xfu) != 1 || (vi[0] & 3u) || ai[1] || (ai[3] & 0x80000000u)) {
+        accu_skip(result, 1);
+        return;
+    }
+    if (!trials)
+        trials = malloc(TRIALS * sizeof *trials);
+    if (!trials) {
+        accu_skip(result, 2);
+        return;
+    }
+    if (!accu_rdp_claim(result))
+        return;
+    inflight = false;
+    accu_on_cleanup(restore_extensions);
+    uint32_t sr;
+    __asm__ volatile("mfc0 %0,$12" : "=r"(sr));
+    __asm__ volatile("mtc0 %0,$12; nop; nop; nop" :: "r"(sr & ~1u) : "memory");
+
+    volatile uint32_t *texture = UncachedAddr(area(TEXTURE));
+    data_cache_hit_writeback_invalidate(accu_opaque_workspace, ACCU_OPAQUE_BYTES);
+    for (unsigned i = 0; i < 2 * TEX_BANK_WORDS; ++i)
+        texture[i] = paint[i / TEX_BANK_WORDS];
+    ((volatile uint32_t *)UncachedAddr(area(COLOR)))[SURFACE_WORDS] = guard;
+    ((volatile uint32_t *)UncachedAddr(area(DEPTH)))[SURFACE_WORDS] = guard;
+    dma_barrier();
+
+    uint32_t failed = 0;
+    for (unsigned i = 0; i < TRIALS; ++i) {
+        const unsigned arm = i < ARMS ? i : TRIALS - 1 - i;
+        struct trial *r = &trials[i];
+        *r = (struct trial){0};
+        ++trial_count;
+        const bool complete = measure(r, arm);
+        if (arm != NOP_CONTROL && i &&
+            (r->color_hash != trials[0].color_hash || r->depth_hash != trials[0].depth_hash))
+            r->failed |= DRAW;
+        failed |= r->failed << (arm * 8);
+        if (!complete)
+            break;
+    }
+    accu_exact(result, failed, 0);
+}
+
+__attribute__((cold)) static void emit_sample(struct text_chunk *chunk, rdp_text_line emit,
+                                             unsigned trial, unsigned offer, unsigned phase, const struct sample *s)
+{
+    emit(chunk, "ACCU64/1 RDPEXTSAMPLE %u %u %u %u %u %06x %06x %03x %02x\n",
+         trial, offer, phase, s->ticks.lo, s->ticks.hi, s->end, s->current, s->status, s->mi);
+}
+
+__attribute__((cold)) void accu_rdp_end_extensions_emit(unsigned id, struct text_chunk *chunk, rdp_text_line emit)
+{
+    if (id != RDP_END_EXTENSIONS_ID)
+        return;
+    for (unsigned i = 0; i < trial_count; ++i) {
+        const struct trial *r = &trials[i];
+        emit(chunk, "ACCU64/1 RDPEXT %u %u %u %u %02x %06x %06x %03x %08x %u %08x %u %02x %u %u %u %u\n",
+             id, i, r->arm, r->count, r->failed, r->from, r->end, r->sp, r->vi, r->ai_len, r->ai_status,
+             r->backlogged, r->ack, r->fetched.lo, r->fetched.hi, r->dp.lo, r->dp.hi);
+        emit(chunk, "ACCU64/1 RDPEXTPIXELS %u %08x %08x %08x %08x %08x %08x %08x %08x\n",
+             i, r->color_hash, r->depth_hash, r->color[0], r->color[1], r->depth[0], r->depth[1],
+             r->guard[0], r->guard[1]);
+        for (unsigned j = 0; j < r->count; ++j) {
+            const struct offer *o = &r->offers[j];
+            emit(chunk, "ACCU64/1 RDPEXTOFFER %u %u %u %06x %u %u\n",
+                 i, j, o->target, o->end, o->write.lo, o->write.hi);
+            emit_sample(chunk, emit, i, j, 0, &o->before);
+            emit_sample(chunk, emit, i, j, 1, &o->after);
+        }
+        if (r->terminal.ticks.hi)
+            emit_sample(chunk, emit, i, r->count, 2, &r->terminal);
+    }
+}
