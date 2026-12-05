@@ -23,22 +23,32 @@ explicit line writeback. For the uncached destination, the timed
 read returned the new last doubleword. Both arms checked the
 remaining payload and the guards through KSEG1.
 
-| VI | Doublewords | Cached loop | Uncached loop | Uncached minus cached | Uncached post-SYNC read |
+| VI | Doublewords | Cached pre-SYNC loop | Uncached pre-SYNC loop | Uncached minus cached | Uncached post-SYNC read |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | Stopped | 301 | 903–904 | 2,680–2,721 | +1,776 to +1,818 | 54–91 |
 | Stopped | 309 | 927–928 | 2,788–2,794 | +1,861 to +1,867 | 54–55 |
 | Visible, line 192 | 301 | 903–904 | 3,235–3,253 | +2,332 to +2,349 | 54–55 |
 | Visible, line 192 | 309 | 927–928 | 3,308–3,325 | +2,380 to +2,398 | 77–81 |
 
-All intervals are CP0 Count ticks. The loop-to-SYNC timestamp
-added one tick in the copy arms, and the dependent backing read
-took 18–19 ticks in the cached arm. Empty-copy controls measured
+All intervals are CP0 Count ticks. The loop columns end at the
+Count read immediately after the last iteration and before
+SYNC. The elapsed time from that sample through the post-SYNC
+Count read was one tick in every copy arm. The dependent
+backing read took 18–19 ticks in the cached arm. Empty-copy
+controls measured
 23–24 ticks for the stopped-VI read and 43–53 with visible VI.
 The read interval includes the read and the next Count sample.
 The paired uncached loop cost rose by +517 to +573 Count with
 scanout, while the cached loop deltas stayed within one tick.
 Adding eight doublewords cost +69 to +114 Count on the quiet
 uncached path and +63 to +88 Count with scanout.
+
+The motivating S64A game capture starts at the preceding stock
+synthesis-end timestamp. The observer reads its end Count
+immediately after the final iteration. It then stores the
+timestamp, executes SYNC and publishes the record. The game
+interval includes copy-entry bookkeeping. The fixture starts
+Count at loop entry and reports the post-SYNC sample separately.
 
 Calibration identified a fixture-induced cache conflict. In the
 menu path the original copy destination shared data-cache indices

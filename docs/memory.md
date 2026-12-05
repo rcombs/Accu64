@@ -108,21 +108,24 @@ before an explicit line writeback. In the uncached-destination
 arm it reads the backing payload directly. Both arms check the
 uncopied tail, the source and guards on both ends.
 
-The trace retains Count before the loop, after the final store
-iteration, after SYNC and after a dependent KSEG1 read of the
-last doubleword. The read witnesses CPU-visible data at that
-address. Its interval includes the read latency and setup for
-the next Count sample. The empty-copy control reads a guard and
-measures the timestamp and read sequence without copy stores.
+The `LDSD` trace records four raw Count samples in order. The
+first is at loop entry after setup. The second follows the last
+iteration and precedes SYNC. The third follows SYNC, so it can
+be compared with either loop entry or the pre-SYNC sample. The
+fourth follows a dependent KSEG1 read of the last doubleword.
+That read witnesses CPU-visible data and its interval includes
+the read latency and the next Count sample. The empty-copy
+control measures the same sequence using a guard word. The
+`LDSDDELTA` records report signed differences for the loop,
+SYNC interval, dependent read, through SYNC and through read.
 
 The fixture compares VI stopped after an empty field with active
 16-bit scanout at raw CURRENT line 192. It records VI_CONTROL,
 both vertical and horizontal windows and the beam before and
 after each interval. A guarded private stack uses separate
 D-cache indices so startup and menu entry preserve the same
-copy-line residency. The trace records the stack pointer. The
-other bus masters are idle. Four
-repeats alternate the context and copy-arm order, reporting
+copy-line residency. The trace records the stack pointer.
+The other bus masters are idle. Four repeats alternate the context and copy-arm order, reporting
 unsigned Count intervals and signed alias, size and video deltas.
 The paired loop check expects the uncached arm to cost 1,024 to
 3,072 Count more than the cached arm. Bit `0x100` identifies
