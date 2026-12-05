@@ -26,6 +26,16 @@ nonzero words around the target. The CPU snapshots both sides
 of the target, including both ends of DMEM in the wrapping arms.
 [Microcode programmer's guide](https://bukosek.si/hardware/collection/sgi-o2/n64-rsp-programmers-guide.pdf)
 
+The host checker applies the earlier N64 store matrix to #233
+USB output. It derives each opcode's store width from the
+archived four-word footprints at `3A0`–`3A3` and `FFF`,
+then checks the live fixture's guarded words and BREAK/ACK.
+[Archived hardware rows](../tests/fixtures/rsp-scalar-store-n64.txt)
+
+```sh
+python3 tools/check_rsp_store_alias.py console.txt
+```
+
 A standard SW after the candidate writes a separate tag.
 The observation bitmap reports which arms reached that tag and
 the following tagged BREAK, with terminal PC, HALT/BROKE and

@@ -49,6 +49,28 @@ up to two optional diagnostic groups include #233.
 The exact ROMs, captures and per-arm verification are archived by
 standard ROM SHA-256 under `Accu64Validation/runs`.
 
+### Earlier scalar memory characterization
+
+The SM64 research fixture `rsp-scalar-memory-alias-n64-01`
+recorded 85 rows and paired matching USB reads. Its standalone
+ROM SHA-256 is
+`f774df5919705aed7e8982d25efabc0500feff64593e25e0b4df92cd33ad0a9d`.
+The raw packet SHA-256 is
+`650a52271089484a7eff7bf9116aa4d0c1f1c37ff6e0db52f8d31d627473b059`.
+
+Accu64 retains the 40 synthetic store rows from that packet.
+Each major from `28` through `2F` was tested at all four
+byte alignments and at the `FFF` wrap with displacement `−0x73`.
+All five `2F` rows match SW. The earlier fixture records the
+same store widths for `2A`, `2C`, `2D` and `2E` shown above.
+[Archived hardware rows](../tests/fixtures/rsp-scalar-store-n64.txt)
+
+The host checker uses the archived matrix to verify all 39
+previously recorded #233 arms, with a separate check for the
+tagged BREAK and ACK. The extra alignment coverage belongs to
+the archived hardware fixture. The comparison runs offline.
+[Host checker](../tools/check_rsp_store_alias.py)
+
 ## EEPROM reply gap and packet shape
 
 The updated #585 passed two independent full cold NTSC N64 boots
