@@ -1,5 +1,51 @@
 # Console qualification
 
+## Raw DP timing after a drained ring restart
+
+The #1155 extension matched on two independent NTSC N64
+cold boots and their targeted USB reruns. All 16 restart
+trials passed the original latch, CURRENT, marker, guard
+and ACK checks and the new timing score. The ROM SHA-256
+is `73290fc060a177ed952131d1c8e61870e117607b709a6ea1f49e03cd0110c9bb`.
+The captures used libdragon `e356bf3f56f7`, Expansion Pak,
+EverDrive-64 X7 and four neutral controllers.
+[Fixture](rdp.md#drained-whole-command-ring-restart)
+
+The successor's signed END-to-raw-DP bracket must fit
+inside +88 through +192 CPU Count. The range covers the
+original hardware observations and the wider reused-START
+aperture on this build. The prior list's completion remains
+a functional control. The trace preserves signed CURRENT-to-DP
+intervals for each reciprocal trial with the same observer.
+
+| Successor | END to CURRENT | END to raw MI.DP | CURRENT to raw MI.DP |
+| --- | ---: | ---: | ---: |
+| N64 reused START | −4 to +109 | +109 to +177 | +4 to +177 |
+| N64 lower START | −4 to +109 | +124 to +152 | +19 to +152 |
+| Mupen v27 posted SI, prior ROM | −4 to +57 | −4 to +62 | −57 to +62 |
+| Mupen v27 retained renderer, prior ROM | −4 to +57 | −4 to +62 | −57 to +62 |
+
+The two Mupen rows come from the pinned `4B99E856…`
+offline receipt. Both recorded MATCH on that ROM. The
+new timing comparison applied retrospectively flags all
+four successor samples in each variant and yields
+`0xF0` with the functional bits clear. The original
+intervals include the guest's polling aperture.
+
+Both 811-row cold batches reproduced prior outcomes,
+including the known X7 #139 difference. The host suite
+ran 75 tests with three skips and no failures. All eight
+build configurations compiled. Qualification used raw USB.
+
+| Evidence | SHA-256 |
+| --- | --- |
+| Cold boot A and USB selections | `089e96007fea35cdf6cf11764e0982a86fa573bdaa1912f40fd1ba70ddaa02c8` |
+| Cold boot B and USB selections | `9fa3c8023775c53e170485e5583caec93c971a45d00f92fbb61536c48a3cd2bc` |
+| Offline Mupen comparison | `24c6ffcecdc08de328c30cec0a944e8e575866a3932d7c5190f86598f6cdbde0` |
+
+The exact ROM, raw captures and timing verifier are
+archived by ROM SHA-256 under `Accu64Validation/runs`.
+
 ## Serial 512-byte SP DMA rounds
 
 ID 1038 passed all 56 timed arms and their single-descriptor
