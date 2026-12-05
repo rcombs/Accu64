@@ -798,12 +798,19 @@ static void check_blend(struct bulk_trial *r)
         r->failed |= DRAW;
 
     uint32_t previous = r->from;
+    uint32_t fetch_lower = r->fetched.lo, dp_lower = r->dp.lo;
     for (unsigned i = 0; i < BULK_SAMPLES; ++i) {
         const struct sample *const s = &r->fixed[i];
         if (s->end != r->end || s->current < previous || s->current > r->end ||
             (s->current & 7u) || (s->status & FREEZE))
             r->failed |= REGISTER_STATE;
         previous = s->current;
+        /* Polling stops while each fixed snapshot is taken. An unfinished
+         * read in that gap gives a tighter lower bound than the poll. */
+        if (s->current != r->end && s->ticks.lo > fetch_lower)
+            fetch_lower = s->ticks.lo;
+        if (!(s->mi & MI_DP) && s->ticks.lo > dp_lower)
+            dp_lower = s->ticks.lo;
     }
     const struct sample *const first = &r->fixed[BLEND_FIRST_STALL];
     const struct sample *const second = &r->fixed[BLEND_SECOND_STALL];
@@ -817,14 +824,10 @@ static void check_blend(struct bulk_trial *r)
             r->failed |= FETCH_BACKLOG;
     }
     const struct bracket events[] = {r->fetched, r->dp};
-    /* At the first fixed checkpoint the poll loop has already stopped
-     * for the snapshot. A still-unfinished read there can narrow its
-     * earlier lower bound without changing the sampling schedule. */
-    const bool unfinished[] = {first->current != r->end, !(first->mi & MI_DP)};
+    const uint32_t observed_lower[] = {fetch_lower, dp_lower};
     for (unsigned i = 0; i < sizeof events / sizeof *events; ++i) {
         const uint32_t lower = r->offered.hi + elapsed[r->arm][i][0];
-        if ((events[i].lo < lower && !(unfinished[i] && first->ticks.lo >= lower)) ||
-            events[i].hi > r->offered.lo + elapsed[r->arm][i][1])
+        if (observed_lower[i] < lower || events[i].hi > r->offered.lo + elapsed[r->arm][i][1])
             r->failed |= BLEND_TIMING;
     }
 }
