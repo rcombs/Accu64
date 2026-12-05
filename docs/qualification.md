@@ -1,5 +1,69 @@
 # Console qualification
 
+## Instruction-cache demand during scanout
+
+The standalone phase cartridge passed its geometry, beam, device-state
+and return-signature controls on two independent NTSC N64 cold boots.
+Both used the Expansion Pak, EverDrive-64 X7 and libdragon `e356bf3f56f7`.
+The tested ROM SHA-256 is `510511eb7add8f046df3275c8abc8db2228ddb943ef0653857ad12a577678e62`.
+The standard Accu64 image matches the earlier #39 qualification's
+loadable segments apart from the revision label.
+[Fixture and decoder](cpu.md#branch-demand-during-ntsc-scanout)
+
+The sweep retains width 320, height 240, RGBA16 AA0 when enabled,
+V_SYNC 525, H_SYNC 3093, and the original physical surface and
+instruction addresses. Each mode measures 256 cold/warm pairs across
+slots 0 and 7, two selected beam lines, and delays of 64 to 2,710
+Count after the first new-line read. N64 edge brackets span 26 to 29
+Count. Warm times are 3 to 4 Count in every N64 mode.
+Other devices had no DMA or command work. The ready packet retains
+raw VI registers and parity, Count timestamps, and device snapshots.
+
+| Boot | Format-off cold | Closed-window cold | Visible cold | Visible cold minus closed cold | Visible penalty minus closed penalty |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| N64 A | 25 to 61 | 28 to 29 | 28 to 53 | -1 to +25 | -2 to +25 |
+| N64 B | 25 to 62 | 28 to 29 | 28 to 53 | -1 to +24 | -2 to +25 |
+| ares | 25 to 28 | 25 to 28 | 25 to 28 | -1 to +1 | -2 to +2 |
+| Mupen | 27 to 28 | 27 to 28 | 27 to 28 | -1 to +1 | -2 to +2 |
+
+All values are CP0 Count. Visible cold-minus-warm on the N64 was
++24 to +50. Visible exceeded the closed-window maximum in
+37/256 and 33/256 cold pairs on the two boots.
+Format-off had isolated longer reads (3/256 at 39 to 61
+and 5/256 at 39 to 62 above 29 Count). That arm has no
+beam anchor. The visible contrast uses the enabled closed aperture
+at the same requested beam and delay as its comparison.
+
+| VI_CURRENT | Slot | Peak visible excess, boot A | Peak visible excess, boot B | Nominal delays with both contrasts at least +8 on both boots |
+| ---: | ---: | ---: | ---: | ---: |
+| 100 | 0 | +25 | +22 | 5 |
+| 100 | 7 | +20 | +24 | 4 |
+| 320 | 0 | +23 | +20 | 5 |
+| 320 | 7 | +19 | +22 | 5 |
+
+The two pinned engines ran the identical phase ROM. Both decoded
+every pair and missed the large visible excess. The +8 Count
+coarse tail check passed every hardware line and slot. The phase
+grid and time brackets remain measurements of the observer schedule.
+They leave individual VI grant times open.
+
+The earlier reference ROM
+`358b5a74d630f9a710c3cbd78163132370fb7d571f89f5820d804f10ba45ba38`
+measured 13 of 64 visible cold demands at 38 to 47 Count. Its two
+quiet modes measured 25 to 26 Count. The new beam-anchored sweep
+has a 28 to 29 Count closed-aperture baseline. The archive retains
+both schedules and the original native receipts.
+
+| Evidence | SHA-256 |
+| --- | --- |
+| N64 A raw packet | `41cf673a2c17d820199d633a8a23967537b992aae68924e7f7288af169c8e521` |
+| N64 B raw packet | `5d8fe63cc608e3d40fdf01fc3ca22777651e7241cffd4c9908f3231fb8e508f9` |
+| ares raw packet | `d1107e8fe9fd41ebd8a65e1d1f5cda1b1a71063734f45a1dd30b9b325d591365` |
+| Mupen raw packet | `bd12171a783c1d59585e40fb5b1faf0fe8de8232676b4702307cef8e058b75db` |
+| Earlier standalone N64 packet | `6db931d47d6fe2c70dd0a24d02fe975d896011c3c9f6610ec12aa7667d45e23e` |
+
+The validation archive is indexed by the tested phase ROM SHA-256.
+
 ## Instruction-cache branch demand
 
 ID 39 returned the slot-specific signatures for all 128 cold/warm
