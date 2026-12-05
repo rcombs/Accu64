@@ -1,5 +1,91 @@
 # Console qualification
 
+## Penultimate 0D padding placement
+
+ID 1143 passed two cold NTSC N64 boots and their targeted
+`RUN 1143` reruns using an Expansion Pak, EverDrive-64 X7 and
+four neutral controllers. All four sweeps matched all 36 trials.
+Both 717-row cold batches preserved all 716 earlier outcomes,
+including #1135, #1136 and #1137. OBS was unavailable. The raw
+USB captures include all timing and state witnesses.
+[Fixture](rdp.md#penultimate-0d-padding-placement)
+
+The two cold boots and the native comparisons below used ROM SHA-256
+`4fd230d181ced81d68e750fe7da05f8d925fc1b39a2ec50922bde7639e65dec6`.
+The ROM carries the base label `20bc082` and was built with
+libdragon `e356bf3f56f7`. All arms used the 11,952-byte #1136
+display list at `270000` and matched the color and depth hashes,
+outside guards, terminal cursor and raw DP acknowledgement.
+Paced submissions set final END at the +139,264 Count target.
+
+Each range includes the launch and polling apertures. The
+signed columns pair each position with zero moved NOPs within
+the same schedule, boot, batch and sweep direction. All values
+are CP0 Count ticks.
+
+| Schedule | NOPs moved | Final END to CURRENT=END | Final END to raw DP | Signed CURRENT | Signed raw DP |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Paced | 0 | 109,785…110,590 | 113,602…114,363 | — | — |
+| Paced | 1–4 | 109,674…110,305 | 113,490…114,100 | −774…+169 | −753…+126 |
+| Paced | 5–8 | 106,002…106,450 | 113,485…113,913 | −4,584…−3,384 | −874…+285 |
+| Bulk | 0 | 241,584…241,877 | 245,378…245,649 | — | — |
+| Bulk | 1–4 | 241,557…241,935 | 245,333…245,708 | −306…+266 | −286…+268 |
+| Bulk | 5–8 | 237,833…238,214 | 245,315…245,722 | −4,005…−3,417 | −271…+299 |
+
+Five was the first placement with early terminal CURRENT in
+both schedules on both boots, including both sweep directions
+and both targeted replays. The raw-DP ranges overlap. The
+CURRENT-to-DP interval spans 3,696–3,870 Count at placements
+zero through four and 7,409–7,587 at placements five through
+eight. Final END acceptance was bracketed within 54 Count paced
+and 95 Count bulk. With all eight NOPs moved, the cursor reaches
+the end of the shifted triangle within −13 to +136 Count of
+terminal CURRENT, measured as terminal minus packet. The
+negative bound comes from overlapping observation apertures.
+The archive retains those two brackets
+and the sampled CURRENT, END, STATUS and MI separately. The
+guest scores the schedule, completion and render witnesses.
+The timing differences describe the tested workload.
+
+Selected Mupen v27 reached all 36 arms with matching witnesses
+and had no distinct NOP-placement step. With the retained
+Angrylion work pricing enabled, both settings preserved #1135
+and #1136. Toggling only the experimental opaque lookahead
+produced the early terminal CURRENT step at three moved NOPs
+in both schedules, with raw DP within 62 Count of the
+zero-moved arms. The lookahead trial still reached terminal
+CURRENT and raw DP earlier than silicon. At five through
+eight moved NOPs the trial's CURRENT offset from zero was
+−3,288…−3,206 Count paced and −3,310…−3,185 Count bulk.
+
+| Capture | Raw SHA-256 |
+| --- | --- |
+| N64 boot A USB | `14574cbfb679856a38cb9c8562b795e349ebdcb587330c94d8b835b85f99c5ff` |
+| N64 boot B USB | `790a949189ae6b0af731bf20724be45dd81a281534bccd73ee87c50e83980155` |
+| Selected Mupen trace | `fbbec3c5c9ef14cd8eb999015334347fd147ca11d1834d4e4477075a5a945557` |
+| Angrylion work pricing | `6be636ccea7bbc60ea2a7150dd19e22173092351adf57c73f26d51d48591f609` |
+| Angrylion work pricing and lookahead | `7b1d227d0eaee24d1bcb51a54f19f06b83415bd0e4e7362f63b924a9a75f4cc4` |
+
+The original ROM and ELF, wire captures, data verifier, and
+native comparison with exact lock and component hashes are in
+`Accu64Validation/runs/4fd230d181ced81d68e750fe7da05f8d925fc1b39a2ec50922bde7639e65dec6/`.
+
+The combined ROM with the landed memory-map changes used
+SHA-256 `caf7071d9898ed1598ba8007957647585f60d7d7079509468125368cf9d34cc6`.
+Its 776-row cold batch and targeted rerun passed all 72 #1143
+trials. The step again began at five NOPs. The signed CURRENT
+differences at positions five through eight were −4,685…−3,503
+Count paced and −3,893…−3,465 bulk. The raw-DP differences
+were −953…+143 and −157…+291 Count, respectively.
+
+The combined cold batch retained #1135 and #1136 and recorded
+the known X7 #139 difference. Compared with the qualified
+775-row memory-map batch, #398 changed to a match and #1137
+still differed, with `0x8000` in place of `0x0080`. The combined
+ROM, ELF and raw USB capture are archived under its SHA-256.
+Its raw USB SHA-256 is
+`120ddc7b6b8f9c7023bc858bcd0b68108f57c1cd528c69b43da424540f9f22af`.
+
 ## AI promotion and VI with CPU delivery enabled
 
 The extended #1235 passed on two cold NTSC N64 boots using an
