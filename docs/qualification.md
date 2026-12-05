@@ -1,5 +1,62 @@
 # Console qualification
 
+## Cartridge EEPROM write timing
+
+ID 585 passed on three independent cold NTSC N64 boots with an
+Expansion Pak, EverDrive-64 X7, four neutral controllers and libdragon
+`e356bf3f56f7`. The exact EEPROM-enabled ROM SHA-256 is
+`a16b67af95a1a84e89e3d99641e6d2bfee5cdbd92913cf68f2eb40c00090ffcb`.
+[Fixture](si.md#cartridge-eeprom-write-timing)
+
+Each boot accepted three single 8-byte writes and an eight-block series.
+All 33 timed writes returned raw `00`. The first status reply after
+all nine single writes was `00 80 00` (4K, ready). The guest issued
+that status command +757 to +808 Count after the raw write
+RD64B IRQ. The first ready reply supplies upper bounds of
++33,854 to +33,904 Count from that IRQ. No reply showed busy.
+The probe leaves readiness before the first sample unresolved.
+
+| Interval | Physical bracket, CP0 Count |
+| --- | ---: |
+| Write WR64B issue to raw MI.SI | +2,300 to +2,938 |
+| Write RD64B issue to raw MI.SI | +40,716 to +40,821 |
+| Status WR64B issue to raw MI.SI | +2,317 to +3,129 |
+| Status RD64B issue to raw MI.SI | +29,852 to +29,938 |
+| Paced series first WR64B to last raw write IRQ | +4,289,197 to +4,289,234 |
+| Paced series through final 12 ms delay | +4,851,864 to +4,851,878 |
+| Paced series through final status IRQ | +4,884,882 to +4,884,931 |
+
+All eight scratch blocks and both guards matched after restoration.
+The host independently verified all 512 bytes of the named X7 save
+before and after each cold boot, with no repair. A separate cold
+control with a mismatched trailing marker skipped the write and kept
+the full save unchanged. The regular batch skipped #585 and each
+explicit `RUN 585` returned MATCH. Boots one and three preserved
+all 818 prior outcomes. The second
+cold batch also recorded a #1147 force-only color discrepancy
+before any EEPROM writes. The returned word was `03810381`. The
+qualified word is `0B830381`. That visit passed the RDP timing,
+depth and guard checks. #1147 matched on a cold comparison boot
+of the prior ROM and on its targeted rerun. All eight build
+configurations compiled. The host suite ran 75 tests with three
+skips and no failures.
+
+These results characterize the X7 EEPROM backend. A retail EEPROM
+cartridge was unavailable for qualification. The one-field SM64
+save-path difference remains separate from these device measurements.
+
+| Evidence | SHA-256 |
+| --- | --- |
+| First cold raw USB | `25b7a012346e3459d4ede6fed029e2416fc7f9ccfdfb68b67df58de766abb15c` |
+| Second cold raw USB | `5f62dfd3a0efabb21828004a6bab1dc10beff6f4e7021b565086c4b9550c8200` |
+| Third cold raw USB | `848d64536179bb5e7bc20b02bd2099b5db2cf0134ec55122153a00eea3ffb502` |
+| Prior ROM #1147 cold comparison and rerun | `aab6c115c32c32ad1b063f5fde761c283bf5a7a4b3bf44461de258d5303857d5` |
+| Mismatched-marker raw USB | `3704c9f349476bc68958cd26e1718274f7fbd1fbca111a30c29c33cc50c64464` |
+| 512-byte seed and restored save | `7ab9236af4a722898e5c23fee7acc9069681d0c138798a54fafc15a2295c7b8c` |
+
+The exact ROM, raw captures and verification scripts are archived
+by ROM SHA-256 under `Accu64Validation/runs`.
+
 ## Eight-byte DMEM write behind a maximal IMEM read
 
 ID 1044 passed all 12 trials in two independent cold NTSC N64
