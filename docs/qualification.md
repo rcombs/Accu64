@@ -1,5 +1,75 @@
 # Console qualification
 
+## Partial triangle across disjoint RDP ranges
+
+ID 1139 passed 40 scored trials across two independent cold
+NTSC N64 boots and a targeted rerun on each boot. An earlier
+cold calibration and rerun passed all five arms in both orders.
+All runs used the EverDrive-64 X7, Expansion Pak and four
+neutral controllers. Both scored 707-row batches had 272 exact
+matches, 265 observations, 145 timings in range, one expected
+BREAK, the known X7 #139 difference and 23 planned skips. All
+706 prior outcomes matched the preceding qualification.
+[Fixture](rdp.md#partial-triangle-across-disjoint-rdp-ranges)
+
+The scored ROM SHA-256 is
+`c53e0756c6b8722eb0c4982e61063a8c37bd848bf0fac0c6dbbe406d474a36b2`.
+Its loadable segments match fixture revision `372eb77` apart
+from the build label `f6d55e3`. Boot A supplied the corrected
+summary, results and timing screenshots. All three optical
+packets matched their USB generations.
+
+In the split arms the old prefix stopped at CURRENT and END
+`263020` with STATUS `0E8`, both pixels grey and raw MI.DP
+clear. A disjoint START latched with STATUS `4E8` while END
+and CURRENT stayed at `263020`. All four draw arms reached
+their new END, raised raw MI.DP, and returned `F801` for the
+first and last covered rows. ACK cleared MI.DP. The empty
+range accepted CURRENT `263E00` with STATUS `0A8` and
+stayed grey with raw MI.DP clear through the 1,024 Count
+hold. Extending END to `263E08` raised a fresh DP without
+changing the pixels. The `716D` guard survived every arm.
+
+These signed intervals combine both cold boots and their
+targeted reruns. They bound the differences from the final
+END write to fetch completion and raw IRQ, using the polling
+brackets and the early post-END snapshot. Overlapping
+brackets can give a small negative lower bound.
+
+| Arm | Terminal CURRENT | END to CURRENT (Count) | END to raw MI.DP (Count) |
+| --- | --- | ---: | ---: |
+| Lower START | `262058` | −3 to +223 | +27 to +258 |
+| Upper START | `263858` | −3 to +129 | +214 to +254 |
+| Contiguous END only | `263078` | −3 to +153 | +215 to +256 |
+| Bulk | `263078` | +4 to +153 | +245 to +301 |
+| Empty, then FullSync | `263E08` | −3 to +129 | −2 to +166 |
+
+Selected Mupen v27 passed the cursor, pixel, guard and IRQ
+checks on the identical ROM. It already had both red pixels
+and raw MI.DP set in every disjoint post-END snapshot. The
+N64's corresponding samples kept raw MI.DP clear. The upper
+START raw IRQ interval was −2 to +24 Count in Mupen. Timing
+and early STATUS are recorded separately from the score.
+The reference lock SHA-256 is
+`8a70385c82ce767efcf23fbbeb0c489ba28b6224e25add3dea47a4c47533b30d`.
+
+The calibration ROM is
+`7cd1c45be81f383ee438fa8a6c0e8fb7abbcea436a7ad4c3848b81aa4ef98f79`.
+The motivating native-only retained-renderer comparison used
+another authored ROM and is indexed by receipt SHA-256
+`6596a98a24b16373e858a3b079b15449ee70a54ad5dab005295433d3b4585804`.
+
+| Capture | Raw SHA-256 |
+| --- | --- |
+| Calibration USB | `8e135c05fa79f22ff144ffc788d99389020735d7e49667ea7f497528c1298fca` |
+| Scored boot A USB | `f1aa0822610efe64eb2a1d0b5050a4b5e32956651bf7c880412ba377acb38449` |
+| Scored boot B USB | `598947a1f5bca8bb36534583b3669c3a6788fc991e4a9481d96a346629eca4fb` |
+| Selected Mupen scored trace | `cc8121ebff1b71c3fe1aa7d9fd499cd682e9268746b4995c615c5897c5c97ca1` |
+
+The exact ROMs and ELFs, raw USB and corrected optical
+captures, signed timing ranges and verifier are archived
+under the scored ROM SHA-256.
+
 ## Triangle color visibility before FullSync
 
 ID 1138 passed all 448 trials on two independent cold NTSC N64
