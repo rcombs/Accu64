@@ -97,6 +97,38 @@ instruction windows, with data checks afterward. They must not be read as
 proof that the last external write completed before the ending timestamp.
 [NEC instruction definition, p. 524](https://hack64.net/docs/VR43XX.pdf#page=524)
 
+## Cached LD to cached or uncached SD
+
+ID 858 copies 301 or 309 aligned doublewords between private
+Expansion Pak buffers at `500000` and `502A00`. Both aliases use
+the same six-instruction loop. The source and destination are
+warmed before each timed interval. In the cached-destination arm
+the guest checks the cached payload and the old backing values
+before an explicit line writeback. In the uncached-destination
+arm it reads the backing payload directly. Both arms check the
+uncopied tail, the source and guards on both ends.
+
+The trace retains Count before the loop, after the final store
+iteration, after SYNC and after a dependent KSEG1 read of the
+last doubleword. The read witnesses CPU-visible data at that
+address. Its interval includes the read latency and setup for
+the next Count sample. The empty-copy control reads a guard and
+measures the timestamp and read sequence without copy stores.
+
+The fixture compares VI stopped after an empty field with active
+16-bit scanout at raw CURRENT line 192. It records VI_CONTROL,
+both vertical and horizontal windows and the beam before and
+after each interval. A guarded private stack uses separate
+D-cache indices so startup and menu entry preserve the same
+copy-line residency. The trace records the stack pointer. The
+other bus masters are idle. Four
+repeats alternate the context and copy-arm order, reporting
+unsigned Count intervals and signed alias, size and video deltas.
+The paired loop check expects the uncached arm to cost 1,024 to
+3,072 Count more than the cached arm. Bit `0x100` identifies
+this timing difference independently from the data witnesses.
+[Console qualification](qualification.md#cached-ld-to-cached-or-uncached-sd)
+
 ## Clock phase and cache controls
 
 Every ordinary cohort measures 128 delay settings, each in both control-first
