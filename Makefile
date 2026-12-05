@@ -66,6 +66,7 @@ late_test_objects += build/rdp_startup.o build/rdp_startup_program.o
 late_test_objects += build/rsp_dmem_rollover.o build/dmem_rollover_program.o
 late_test_objects += build/imem_short_write.o build/imem_short_write_program.o
 late_test_objects += build/eeprom_timing.o build/rsp_store_alias.o
+late_test_objects += build/ifetch_demand.o build/ifetch_demand_program.o
 objects := $(filter-out $(late_test_objects),$(objects)) $(late_test_objects)
 
 .PHONY: all clean host-test force-batch-config force-build-id
@@ -105,6 +106,8 @@ build/main.o: build/mode_config.inc
 build/main.o: build/build_id.inc
 build/ai.o build/ai_setup.o build/vr4300_reuse.o build/rdp.o build/rdp_copy_0d.o build/memory_map.o build/rsp.o build/rsp_store_alias.o: build/mode_config.inc
 build/ai.o build/ai_setup.o build/vr4300_reuse.o build/rdp.o build/rdp_copy_0d.o build/memory_map.o build/rsp.o build/rsp_store_alias.o: CFLAGS += -Ibuild
+build/ifetch_demand.o: build/mode_config.inc
+build/ifetch_demand.o: CFLAGS += -Ibuild
 # Rebuild the C objects when the shared compile flags change.
 $(c_objects): Makefile
 $(c_objects): CFLAGS += -Os
