@@ -779,8 +779,13 @@ static void check_blend(struct bulk_trial *r)
             r->failed |= FETCH_BACKLOG;
     }
     const struct bracket events[] = {r->fetched, r->dp};
+    /* At the first fixed checkpoint the poll loop has already stopped
+     * for the snapshot. A still-unfinished read there can narrow its
+     * earlier lower bound without changing the sampling schedule. */
+    const bool unfinished[] = {first->current != r->end, !(first->mi & MI_DP)};
     for (unsigned i = 0; i < sizeof events / sizeof *events; ++i) {
-        if (events[i].lo < r->offered.hi + elapsed[r->arm][i][0] ||
+        const uint32_t lower = r->offered.hi + elapsed[r->arm][i][0];
+        if ((events[i].lo < lower && !(unfinished[i] && first->ticks.lo >= lower)) ||
             events[i].hi > r->offered.lo + elapsed[r->arm][i][1])
             r->failed |= BLEND_TIMING;
     }
