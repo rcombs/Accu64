@@ -1,5 +1,89 @@
 # Console qualification
 
+## Maximal DMEM DMA under concurrent CPU, DP and VI work
+
+ID 1035 passed two cold NTSC N64 boots and a targeted USB rerun
+after each boot. The console used an Expansion Pak, an EverDrive-64
+X7 volatile USB upload and four neutral controllers. The 702-row
+batches each recorded 267 exact matches, 265 observations, 145
+timings in range, one expected BREAK, the known X7 difference at
+#139 and 23 planned skips. All 701 existing outcomes matched the
+preceding qualification. OBS was unavailable and the raw USB
+packets were complete.
+
+ROM SHA-256
+`b28166270a3a28c508b2c770286316d02fa4d9494283f01c304bb866792b3110`.
+Fixture source `129f029`. The loaded guest matches that revision
+apart from the build label carried by the captured ROM.
+[Fixture and controls](rsp.md#maximal-dmem-dma-under-concurrent-cpu-dp-and-vi-work)
+
+All 64 trials had matching advancing cursors at the first four
+checkpoints, no SP FIFO successor, a terminal MEM of zero, terminal
+DRAM equal to source plus `1FE808`, both LEN aliases `FF800FF8`
+and 1,024 correct final DMEM words. At beam 192 the outstanding arms
+had DPC status `60` or `68` and raw MI.DP clear. They were still
+command-busy at +110,592 Count. All drew both framebuffer endpoints
+and reached DPC END. The first outstanding DP notification was
+bracketed by the last sparse checkpoint and the later drain poll
+(+270,335 to +544,125 Count across the arms). The drained controls
+had already observed and acknowledged the same FullSync at launch.
+
+The DP comparisons below use matched arms. Summary ranges enclose
+the measured cursor and Count brackets across the two boots. The
+cold batches started at DRAM `3AC000`. Both targeted reruns
+allocated the same geometry at `401000`.
+
+| RDRAM placement | CPU reads | VI scanout | +4,096 to +49,152 bytes/Count | +49,152 to +110,592 bytes/Count |
+| --- | --- | --- | ---: | ---: |
+| Cold batch | Cached | Blank window | 8.315–8.514 | 8.379–8.525 |
+| Cold batch | Uncached | Blank window | 4.382–4.513 | 6.349–6.470 |
+| Cold batch | Cached | Visible | 7.078–7.268 | 7.138–7.273 |
+| Cold batch | Uncached | Visible | 3.250–3.357 | 5.165–5.277 |
+| Targeted rerun | Cached | Blank window | 8.317–8.527 | 8.375–8.528 |
+| Targeted rerun | Uncached | Blank window | 6.332–6.504 | 6.346–6.471 |
+| Targeted rerun | Cached | Visible | 7.071–7.278 | 7.135–7.271 |
+| Targeted rerun | Uncached | Visible | 5.245–5.396 | 5.253–5.374 |
+
+With all three contenders active, the cold batches copied
+633,936–638,168 bytes at +139,267–139,631 Count and
+938,240–941,992 bytes at +196,612–197,063. The rate between those
+observations was 5.246–5.369 bytes per Count. The early cold window
+in this arm ends just before the DMA crosses 4 MiB. The targeted
+reruns start above that boundary.
+
+At the +49,152 checkpoint, signed contender-minus-control intervals
+from otherwise matched cold trials were:
+
+| Contender | DMA bytes | Completed CPU loads |
+| --- | ---: | ---: |
+| Uncached versus cached CPU reads | −199,336 to −188,784 | −6,468 to −6,363 |
+| Outstanding versus drained DP | −2,440 to +2,176 | −41 to +97 |
+| Visible versus blank VI window | −64,640 to −53,960 | −54 to +89 |
+
+The fixture scores coherent progression, activity, final state
+and payload. The rates and signed contrasts remain observations
+for this workload and source layout. The Y79 trace supplied the
+long-descriptor and contention question. Its physical receipt
+SHA-256 is `12f248842a86cf091930dede6fb55e8aff00a1eb40628387fb8e79d0db2eeb91`.
+The Accu64 workload uses authored RSP instructions and synthetic data.
+
+Selected Mupen v27 ran the identical ROM with core
+`34b5b9c3b96d490bdcfaa7817b87348d9a0e48cb3da2893fe19e8c3d44caa4da`
+under lock `8a70385c82ce767efcf23fbbeb0c489ba28b6224e25add3dea47a4c47533b30d`.
+It reached the terminal DMA state before +4,096 Count in all 16
+trials. In all eight outstanding-DP arms, DPC was already idle
+and raw MI.DP was set before SP release. Final cursors, both LEN
+aliases and DMEM payload passed. Its aggregate was `00000006`.
+
+| Capture | Raw SHA-256 |
+| --- | --- |
+| N64 cold boot A and targeted rerun USB | `120dae1374687491e77cf21bce833ba52ec7afed7dcb8464bf9d7d717776d71a` |
+| N64 cold boot B and targeted rerun USB | `e1b8d3527c01227b5daa35356a8f8efd80f501992e6c3e4cfd26d27cb5427b63` |
+| Selected Mupen trace | `be6ccf91b3d7a0822bc7834f38d997bd58b9e706890f697b24937f6351317731` |
+
+The exact ROM, USB packets, selected-engine exports and verifier
+are archived under the ROM SHA-256.
+
 ## VR4300 BadVAddr startup and retention
 
 ROM SHA-256
