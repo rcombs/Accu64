@@ -383,6 +383,7 @@ static void emit_retrace(struct text_chunk *, rdp_vi_text_line);
 static void emit_yield(struct text_chunk *, rdp_vi_text_line);
 static void emit_preempt(struct text_chunk *, rdp_vi_text_line);
 static void emit_live_wrap(struct text_chunk *, rdp_vi_text_line);
+static void emit_renderer_tail(struct text_chunk *, rdp_vi_text_line);
 static void emit_producer(struct text_chunk *, rdp_vi_text_line);
 static void emit_census(struct text_chunk *, rdp_vi_text_line);
 static void emit_fill_cost(struct text_chunk *, rdp_vi_text_line);
@@ -391,6 +392,10 @@ void accu_rdp_vi_emit(unsigned id, struct text_chunk *chunk, rdp_vi_text_line em
 {
     if (id == RDP_VI_YIELD_WRAP) {
         emit_live_wrap(chunk, emit);
+        return;
+    }
+    if (id == RDP_VI_RENDERER_TAIL) {
+        emit_renderer_tail(chunk, emit);
         return;
     }
     if (id == RDP_FILL_COST) {
@@ -1750,20 +1755,27 @@ __attribute__((cold)) static bool wrap_trial(struct live_wrap_run *out, bool wra
     return true;
 }
 
-__attribute__((cold)) static void live_wrap_case(struct accu_result *result)
+__attribute__((cold)) static bool setup_live_wrap(struct accu_result *result)
 {
-    live_wrap_count = 0;
     wrap_base = PhysicalAddr(frame_commands + WRAP_HIGH_OFFSET);
     wrap_low = PhysicalAddr(frame_commands);
     if (!setup_yield(result, wrap_base, GRAPHICS_WRAP))
-        return;
+        return false;
     wrap_commands();
     paced_vi[10] = YIELD_V_START;
     dma_barrier();
     if (!paced_wait_line(2) || !paced_wait_line(0) || !paced_wait_line(2)) {
         accu_exact(result, WRAP_SETUP, 0);
-        return;
+        return false;
     }
+    return true;
+}
+
+__attribute__((cold)) static void live_wrap_case(struct accu_result *result)
+{
+    live_wrap_count = 0;
+    if (!setup_live_wrap(result))
+        return;
 
     uint32_t failed = 0;
     for (unsigned i = 0; i < YIELD_REPEATS * WRAP_ARMS; ++i) {
@@ -1808,6 +1820,67 @@ __attribute__((cold)) static void emit_live_wrap(struct text_chunk *chunk, rdp_v
             emit(chunk, "ACCU64/1 GFXWRAPDP %u %u %u %u %u %u %u %02x %d %d\n",
                  i, r->current.lo, r->current.hi, r->dp.lo, r->dp.hi, r->ack.lo, r->ack.hi,
                  r->after_ack, (int32_t)(r->dp.lo - r->sp[4].irq.hi), (int32_t)(r->dp.hi - r->sp[4].irq.lo));
+    }
+}
+
+enum { RENDERER_TAIL_TRIALS = YIELD_REPEATS * WRAP_ARMS };
+struct renderer_tail_run {
+    struct rdp_vi_bracket sp, successor, current, dp;
+    uint32_t ownership;
+};
+static struct renderer_tail_run renderer_tail[RENDERER_TAIL_TRIALS];
+static unsigned renderer_tail_count;
+
+static struct rdp_vi_bounds renderer_interval(struct rdp_vi_bracket after, struct rdp_vi_bracket before)
+{
+    if (!after.hi || !before.hi)
+        return (struct rdp_vi_bounds){INT32_MIN, INT32_MIN};
+    return (struct rdp_vi_bounds){(int32_t)(after.lo - before.hi), (int32_t)(after.hi - before.lo)};
+}
+
+__attribute__((cold)) static void renderer_tail_case(struct accu_result *result)
+{
+    renderer_tail_count = 0;
+    if (!setup_live_wrap(result))
+        return;
+
+    /* The original three cold boots and their reruns measured these
+     * apertures in both layouts. Score each component independently. */
+    uint32_t failed = 0;
+    for (unsigned i = 0; i < RENDERER_TAIL_TRIALS; ++i) {
+        const unsigned arm = (i + i / WRAP_ARMS) & 1;
+        struct live_wrap_run trial = {0};
+        const bool complete = wrap_trial(&trial, arm);
+        const struct renderer_tail_run r = {
+            .sp = trial.sp[YIELD_EVENTS - 1].irq, .successor = trial.handoff.tick,
+            .current = trial.current, .dp = trial.dp, .ownership = trial.failed,
+        };
+        renderer_tail[renderer_tail_count++] = r;
+        failed |= trial.failed << (8 * arm);
+        const struct rdp_vi_bounds successor = renderer_interval(r.successor, r.sp);
+        const struct rdp_vi_bounds drain = renderer_interval(r.dp, r.current);
+        if (successor.lower < 74000 || successor.upper > 77500)
+            failed |= 1u << (16 + 2 * arm);
+        if (drain.lower < 154000 || drain.upper > 157500)
+            failed |= 1u << (17 + 2 * arm);
+        if (!complete)
+            break;
+    }
+    accu_exact(result, failed, 0);
+}
+
+__attribute__((cold)) static void emit_renderer_tail(struct text_chunk *chunk, rdp_vi_text_line emit)
+{
+    for (unsigned i = 0; i < renderer_tail_count; ++i) {
+        const struct renderer_tail_run *const r = &renderer_tail[i];
+        const unsigned arm = (i + i / WRAP_ARMS) & 1;
+        const struct rdp_vi_bounds successor = renderer_interval(r->successor, r->sp);
+        const struct rdp_vi_bounds drain = renderer_interval(r->dp, r->current);
+        const struct rdp_vi_bounds full = renderer_interval(r->dp, r->sp);
+        emit(chunk, "ACCU64/1 GFXWRAPTAIL %u %u %u %02x %u %u %u %u %u %u %u %u %d %d %d %d %d %d\n",
+             RDP_VI_RENDERER_TAIL, i, arm, r->ownership, r->sp.lo, r->sp.hi, r->successor.lo, r->successor.hi,
+             r->current.lo, r->current.hi, r->dp.lo, r->dp.hi, successor.lower, successor.upper,
+             drain.lower, drain.upper, full.lower, full.upper);
     }
 }
 
@@ -2439,5 +2512,6 @@ const struct accu_test accu_rdp_vi_tests[] = {
     {RDP_VI_CENSUS, "rdp.rsp-cpu-sampling", census_case},
     {RDP_FILL_COST, "rdp.fill-rectangle-completion", fill_cost_case},
     {RDP_VI_YIELD_WRAP, "rdp.rsp-graphics-yield-wrap", live_wrap_case},
+    {RDP_VI_RENDERER_TAIL, "rdp.rsp-graphics-renderer-tail", renderer_tail_case},
     {0},
 };
