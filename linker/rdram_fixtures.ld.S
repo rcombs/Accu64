@@ -45,6 +45,9 @@ SECTIONS {
         build/ai.o(.bss.continuity_trials)
         build/rdp_end_extensions.o(.bss.ip2_trials)
 #endif
+        build/memory_map.o(.bss.*)
+        build/memory_bus.o(.bss.*)
+        *(.gnu.linkonce.b.accu64_map_traces)
     }
     /* Inside the SDK BSS bounds, in the same load segment as .sbss and .bss.
      * Use BSS inputs so the ELF loader zeroes this space at startup.

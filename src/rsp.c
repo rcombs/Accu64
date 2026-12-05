@@ -1,4 +1,5 @@
 #include "accu64.h"
+#include "memory_map.h"
 #include "cpu_rsp_timing.h"
 #include "imem_observer.h"
 #include "device_overlap.h"
@@ -291,6 +292,45 @@ static void dma_installed_ram(struct accu_result *result)
 static void dma_above_ram(struct accu_result *result)
 {
     dma_ram_boundary(result, true);
+}
+
+void accu_sp_unmapped_destination(struct accu_result *r)
+{
+    const uint32_t dram = (uintptr_t)dma_scratch & 0x007fffffu;
+    const uint32_t absent = dram | 0x00800000u;
+    accu_memory_map_progress(MAP_SP_DESTINATION, 0xa0000000u | absent);
+    if (!claim_rsp(r, &restore.state))
+        return;
+
+    volatile uint32_t *ram = UncachedAddr(dma_scratch);
+    volatile uint32_t *dmem = sp_dmem + DMA_OFFSET / 4;
+    const uint32_t first = 0x1369ade7, second = ~first;
+    save_dma_addresses();
+    save_data(ram, 2);
+    save_data(dmem, 2);
+    dmem[0] = first;
+    dmem[1] = second;
+    for (unsigned arm = 0; arm < 2; ++arm) {
+        ram[0] = ~first;
+        ram[1] = ~second;
+        sync_access();
+        sp_registers[MEM_ADDR] = DMA_OFFSET;
+        sp_registers[DRAM_ADDR] = arm ? absent : dram;
+        sp_registers[WRITE_LEN] = 7;
+        sync_access();
+        bool completed = wait_for_dma();
+        uint32_t address = 0xa0000000u | (arm ? absent : dram);
+        accu_memory_map_record(MAP_SP_DESTINATION, address, sp_registers[STATUS],
+                               sp_registers[DRAM_ADDR], completed);
+        accu_memory_map_record(MAP_SP_DESTINATION, address, first, ram[0], ram[1]);
+        if (!arm && (!completed || sample_changed(ram, first, second))) {
+            accu_exact(r, 1, 0);
+            return;
+        }
+        if (arm)
+            accu_exact(r, (unsigned)!completed |
+                       ((unsigned)sample_changed(ram, ~first, ~second) << 1), 0);
+    }
 }
 
 static int wait_for_break(void)

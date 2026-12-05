@@ -63,7 +63,11 @@ def issues(rows, allowed_boot=(), allow_fast=False):
         if 554 <= id <= 558 and kind == "SKIPPED" and (values[0] & ~0xF, *values[1:]) == (0x800, 0, 0):
             continue  # The SI burst case requires more supported controllers.
         # Archived reports can include the deprecated ID 1104.
-        if (306 <= id <= 308 or 1102 <= id <= 1105 or 1113 <= id <= 1124 or id in (1107, 1110, 1111, 1126, 1127)) and kind == "SKIPPED" and values == (0x40000, 0, 0):
+        manual = (306 <= id <= 308 or 1102 <= id <= 1105 or 1113 <= id <= 1124
+                  or id in (1107, 1110, 1111, 1126, 1127, 1258, 1259)
+                  or id in (1251, 1294, 1295)
+                  or 1268 <= id <= 1275 or 1289 <= id <= 1290)
+        if manual and kind == "SKIPPED" and values == (0x40000, 0, 0):
             continue
         if id == 1235 and kind == "SKIPPED" and values == (0x80000, 0, 0):
             continue  # Targeted free-running Count rollover can take a full lap.

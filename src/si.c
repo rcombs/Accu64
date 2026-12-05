@@ -1,4 +1,5 @@
 #include "accu64.h"
+#include "memory_map.h"
 #include "device_overlap.h"
 #include "si_visibility.h"
 #include "rdram_fixtures.h"
@@ -136,6 +137,76 @@ static bool claim_si(struct accu_result *result)
     return true;
 }
 
+void accu_si_widths(struct accu_result *r)
+{
+    uint32_t address = (uintptr_t)pif_ram;
+    volatile uint32_t *const port = (void *)(uintptr_t)address;
+    const uint32_t first = 0x91a2b3c4u, second = 0x5a6b7c8du, tag = 0x12345678u;
+    static const uint32_t expected[] = {0x34567800, 0x12345678, 0x13579be0};
+    accu_memory_map_progress(MAP_SI_WIDTHS, address);
+    if (!claim_si(r))
+        return;
+    changed_packet = true;
+    unsigned failed = 0;
+    for (unsigned i = 0; i < sizeof expected / sizeof *expected; ++i) {
+        port[0] = first;
+        if (!wait_idle()) {
+            accu_exact(r, 1, 0);
+            return;
+        }
+        port[1] = second;
+        if (!wait_idle() || port[0] != first || port[1] != second) {
+            accu_exact(r, 1, 0);
+            return;
+        }
+        if (i == 0) {
+            uint32_t byte, half;
+            __asm__ volatile("lbu %0,2(%2); lhu %1,2(%2)"
+                             : "=&r"(byte), "=r"(half) : "r"(port) : "memory");
+            accu_memory_map_record(MAP_SI_WIDTHS, address + 2, first, byte, half);
+            failed |= (unsigned)(byte != 0xb3u || half != 0xb3c4u) << 1;
+            __asm__ volatile("sb %0,2(%1)" :: "r"(tag), "r"(port) : "memory");
+        } else if (i == 1) {
+            __asm__ volatile("sh %0,2(%1)" :: "r"(tag), "r"(port) : "memory");
+        } else {
+            const uint64_t doubleword = UINT64_C(0x13579be02468acf1);
+            __asm__ volatile("sd %0,0(%1)" :: "r"(doubleword), "r"(port) : "memory");
+        }
+        uint32_t observed = port[0], adjacent = port[1];
+        accu_memory_map_record(MAP_SI_WIDTHS, address + (i < 2 ? 2 : 0), expected[i], observed, adjacent);
+        failed |= (unsigned)(observed != expected[i] || adjacent != second) << (2 + i);
+    }
+    accu_exact(r, failed, 0);
+}
+
+void accu_si_posted_write(struct accu_result *r)
+{
+    uint32_t address = (uintptr_t)pif_ram;
+    volatile uint32_t *const port = (void *)(uintptr_t)address;
+    const uint32_t tag = 0x71e293a4u, guard = 0x5ac2b83du;
+    accu_memory_map_progress(MAP_SI_POSTED_WRITE, address);
+    if (!claim_si(r))
+        return;
+    changed_packet = true;
+    port[1] = guard;
+    if (!wait_idle() || port[1] != guard) {
+        accu_exact(r, 1, 0);
+        return;
+    }
+    uint32_t status, value, end_status;
+    __asm__ volatile("sw %[tag],0(%[port]); lw %[status],24(%[si]); "
+                     "sw %[other],4(%[port]); lw %[value],0(%[port]); lw %[end],24(%[si])"
+                     : [status] "=&r"(status), [value] "=&r"(value), [end] "=r"(end_status)
+                     : [port] "r"(port), [si] "r"(si), [tag] "r"(tag), [other] "r"(~guard) : "memory");
+    uint32_t after = port[1];
+    accu_memory_map_record(MAP_SI_POSTED_WRITE, address, status, tag, value);
+    accu_memory_map_record(MAP_SI_POSTED_WRITE, address + 4, end_status, ~guard, after);
+    unsigned failed = !(status & 2u);
+    failed |= (unsigned)(value != tag || after != guard) << 1;
+    failed |= (unsigned)(end_status & SI_BUSY ? 1u : 0u) << 2;
+    accu_exact(r, failed, 0);
+}
+
 static uint32_t packet_word(unsigned i)
 {
     if (!i)
@@ -206,6 +277,115 @@ static bool zone_matches(volatile const uint32_t *zone, unsigned bank, bool firs
         equal &= zone[i] == expected;
     }
     return equal;
+}
+
+void accu_si_unmapped_destination(struct accu_result *r)
+{
+    volatile struct si_scratch *work = uncached_scratch();
+    const uint32_t dram = physical(work->left), absent = dram | 0x00800000u;
+    accu_memory_map_progress(MAP_SI_DESTINATION, 0xa0000000u | dram);
+    if (!claim_si(r))
+        return;
+    if (!prepare()) {
+        accu_exact(r, 1, 0);
+        return;
+    }
+    start_dma(SI_READ, dram, true);
+    if (completion_count() != 1 || si[SI_DRAM] != dram + 56 ||
+        !zone_matches(work->left, 0, true, false) ||
+        !zone_matches(work->right, 1, false, false)) {
+        accu_exact(r, 2, 0);
+        return;
+    }
+    for (unsigned i = 0; i < ZONE_WORDS; ++i)
+        work->left[i] = guard_word(0, i);
+    fence();
+
+    uint32_t before = si[SI_STATUS];
+    accu_memory_map_progress(MAP_SI_DESTINATION, 0xa0000000u | absent);
+    start_dma(SI_READ, absent, true);
+    bool completed = wait_completion();
+    uint32_t after = si[SI_STATUS];
+    accu_memory_map_record(MAP_SI_DESTINATION, 0xa0000000u | absent, before, si[SI_DRAM], after);
+    uint32_t changed = 0, copied = 0;
+    for (unsigned i = 0; i < ZONE_WORDS; ++i) {
+        uint32_t word = work->left[i];
+        changed |= (uint32_t)(word != guard_word(0, i)) << i;
+        if (i < WORDS)
+            copied |= (uint32_t)(word == packet_word(i)) << i;
+    }
+    accu_memory_map_record(MAP_SI_DESTINATION, 0xa0000000u | absent, *mi_irq, copied, changed);
+    unsigned failure = 1u | ((unsigned)completed << 1) | ((unsigned)(changed != 0) << 2);
+    failure |= (unsigned)!zone_matches(work->right, 1, false, false) << 3;
+    accu_exact(r, failure, 0); /* Reaching this point means the high SI transfer did not stall the CPU. */
+}
+
+static void si_dma_boot_rom(struct accu_result *r, bool write)
+{
+    const unsigned id = write ? MAP_SI_DMA_ROM_WRITE : MAP_SI_DMA_ROM_READ;
+    const uint32_t rom = 0x1fc00000u;
+    volatile struct si_scratch *work = uncached_scratch();
+    if (!claim_si(r))
+        return;
+    if (!prepare()) {
+        accu_exact(r, 1, 0);
+        return;
+    }
+    start_dma(SI_READ, physical(work->left), true);
+    if (!wait_completion() || !zone_matches(work->left, 0, true, false)) {
+        accu_exact(r, 2, 0);
+        return;
+    }
+    acknowledge();
+    for (unsigned i = 0; i < WORDS; ++i)
+        work->left[i] = write && i != 0 && i != WORDS - 1 ? ~packet_word(i) : packet_word(i);
+    uint32_t pif_changed = 0, ram_changed = 0;
+    uint32_t before = pif_ram[1];
+    accu_memory_map_progress(id, 0xa0000000u | rom);
+    si[SI_DRAM] = physical(work->left);
+    fence();
+    si[write ? SI_WRITE : SI_READ] = rom;
+    fence();
+    bool completed = wait_completion();
+    uint32_t status = si[SI_STATUS];
+    if (!(status & SI_BUSY)) {
+        for (unsigned i = 0; i < WORDS; ++i)
+            pif_changed |= (uint32_t)(pif_ram[i] != packet_word(i)) << i;
+    }
+    for (unsigned i = 0; i < WORDS; ++i) {
+        uint32_t expected = write && i != 0 && i != WORDS - 1 ? ~packet_word(i) : packet_word(i);
+        ram_changed |= (uint32_t)(work->left[i] != expected) << i;
+    }
+    accu_memory_map_record(id, 0xa0000000u | rom, status, si[SI_DRAM], *mi_irq);
+    accu_memory_map_record(id, 0xbfc007c4u, before, pif_changed, ram_changed);
+    if (!zone_matches(work->right, 1, false, false))
+        accu_exact(r, 3, 0);
+    else
+        accu_observe(r, (uint32_t)completed | ((pif_changed != 0) << 1) | ((ram_changed != 0) << 2));
+}
+
+void accu_si_dma_rom_read(struct accu_result *r) { si_dma_boot_rom(r, false); }
+void accu_si_dma_rom_write(struct accu_result *r) { si_dma_boot_rom(r, true); }
+
+void accu_si_pif_rom_write(struct accu_result *r)
+{
+    const uint32_t address = 0xbfc00000u, tag = 0x13579be0u;
+    volatile uint32_t *const rom = (void *)(uintptr_t)address;
+    if (!claim_si(r))
+        return;
+    changed_packet = true;
+    uint32_t first = rom[0], second = rom[1], ram = pif_ram[0];
+    accu_memory_map_progress(MAP_PIF_ROM_WRITE, address);
+    rom[0] = tag;
+    uint32_t status = si[SI_STATUS];
+    if (!wait_idle()) {
+        accu_exact(r, 1, 0);
+        return;
+    }
+    uint32_t after = rom[0];
+    accu_memory_map_record(MAP_PIF_ROM_WRITE, address, first, tag, after);
+    accu_memory_map_record(MAP_PIF_ROM_WRITE, address + 4, second, status, rom[1]);
+    accu_exact(r, (after != first) | ((rom[1] != second) << 1) | ((pif_ram[0] != ram) << 2), 0);
 }
 
 static void read_case(struct accu_result *result, enum mutation mutation, bool separated, bool overlap)

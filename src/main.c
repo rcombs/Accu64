@@ -5,6 +5,7 @@
 #include "cop1_convert.h"
 #include "refill_page.h"
 #include "ram.h"
+#include "memory_map.h"
 #include "refresh.h"
 #include "refresh_contention.h"
 #include "cpu_rsp_timing.h"
@@ -30,12 +31,13 @@
 #include <libdragon.h>
 #include <stdarg.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <usb.h>
 #include "mode_config.inc"
 #include "build_id.inc"
 
-#define MAX_TESTS (716 + 2 * ACCU64_AI_SETUP_DIAGNOSTIC + ACCU64_CPU_TRAVERSAL + ACCU64_RDP_FROZEN_QUEUE)
+#define MAX_TESTS (717 + MAP_END - MAP_FIRST + 2 * ACCU64_AI_SETUP_DIAGNOSTIC + ACCU64_CPU_TRAVERSAL + ACCU64_RDP_FROZEN_QUEUE)
 #define MAX_PAGES ((MAX_TESTS + ACCU_PAGE_SIZE - 1) / ACCU_PAGE_SIZE)
 #define GRID_X 10
 #define GRID_Y 178
@@ -67,6 +69,7 @@ static bool show_summary;
 static bool photo_mode;
 static uint32_t last_page_change;
 static bool usb_available, isviewer_available;
+static uint32_t boot_flashcart = UINT32_MAX;
 static bool pads_running;
 static bool fast_mode = ACCU64_START_FAST;
 static volatile uint32_t drained_token;
@@ -85,6 +88,18 @@ struct accu_export_block accu_export
     __attribute__((aligned(4096), section(".gnu.linkonce.b.accu64_export")));
 
 void accu_boot_capture_runtime(void);
+
+enum { BOOT_FLASHCART_ID = 182 };
+
+static void observe_boot_flashcart(struct accu_result *result)
+{
+    accu_observe(result, boot_flashcart);
+}
+
+static const struct accu_test boot_flashcart_tests[] = {
+    ACCU_OBSERVATION(BOOT_FLASHCART_ID, "boot.flashcart", observe_boot_flashcart),
+    {0},
+};
 
 static void register_tests(const struct accu_test *tests)
 {
@@ -136,6 +151,14 @@ static bool batch_disabled(unsigned id)
     return false;
 }
 
+static bool relock_x7(void)
+{
+    if (boot_flashcart != CART_EVERDRIVE || io_read(0x1f800014u) != 0xed640013u)
+        return false;
+    io_write(0x1f808004u, 0);
+    return true;
+}
+
 static void run_range(unsigned first, unsigned last, bool batch, const uint16_t *order)
 {
     volatile uint32_t *const vi = (void *)0xa4400000;
@@ -158,12 +181,13 @@ static void run_range(unsigned first, unsigned last, bool batch, const uint16_t 
     for (unsigned position = first; position < last; ++position) {
         unsigned i = order ? order[position] : position;
         unsigned id = rows[i].test->id;
+        accu_memory_map_begin(id);
         const bool manual_rdp = accu_rdp_manual_case(id);
         if (batch && id == VI_ROLLOVER_WITNESS) {
             accu_skip(&rows[i].result, VI_ROLLOVER_TARGETED);
             continue;
         }
-        if (batch && manual_rdp) {
+        if (batch && (manual_rdp || accu_memory_map_manual(id))) {
             accu_skip(&rows[i].result, SKIP_COLD_RESTART);
             continue;
         }
@@ -175,7 +199,8 @@ static void run_range(unsigned first, unsigned last, bool batch, const uint16_t 
             accu_skip(&rows[i].result, SKIP_FAST_MODE);
             continue;
         }
-        bool quiet_bus = (id >= DCACHE_INDEX_FIRST && id < DCACHE_INDEX_FIRST + DCACHE_INDEX_ARMS) ||
+        bool quiet_bus = (id >= MAP_FIRST && id < MAP_END) ||
+                         (id >= DCACHE_INDEX_FIRST && id < DCACHE_INDEX_FIRST + DCACHE_INDEX_ARMS) ||
                          (id >= 500 && id < 600) || (id >= 700 && id <= REFILL_PAGE_QUIET_ID) ||
                          (id >= 1200 && id <= VI_ROLLOVER_WITNESS) || (id >= 800 && id < 1000) || (id >= REUSE_FIRST && id <= REUSE_LAST) ||
 #if ACCU64_CPU_TRAVERSAL
@@ -193,9 +218,16 @@ static void run_range(unsigned first, unsigned last, bool batch, const uint16_t 
                 joypad_close();
             available = quiesce_joybus();
         }
-        if (!quiet_bus || available)
+        if (!quiet_bus || available) {
+            bool relocked = !batch && id == MAP_CART_ROM_WRITE &&
+                            usb_available && relock_x7();
+            if (relocked)
+                usb_available = false;
             accu_run_guarded(&rows[i]);
-        else
+            /* Reopen the X7 before publishing, including after a guarded fault. */
+            if (relocked && !(usb_available = usb_initialize()))
+                accu_exact(&rows[i].result, 8, 0);
+        } else
             accu_skip(&rows[i].result, 0x100); /* SDK Joybus queue failed to drain. */
     }
     accu_memory_batch(false);
@@ -260,6 +292,15 @@ static void text_line(struct text_chunk *chunk, const char *format, ...)
     chunk->used += length;
 }
 
+void accu_memory_map_progress(unsigned id, uint32_t address)
+{
+    if (!usb_available && !isviewer_available)
+        return;
+    struct text_chunk chunk = {0};
+    text_line(&chunk, "ACCU64/1 MEMMAPTRY %u %08" PRIx32 "\n", id, address);
+    flush_text(&chunk);
+}
+
 static void publish(void)
 {
     accu_export.ready = 0;
@@ -305,6 +346,7 @@ static void publish(void)
         }
         if (r->kind == ACCU_SKIPPED || r->kind == ACCU_PENDING)
             continue;
+        accu_memory_map_emit(id, &chunk, text_line);
         accu_refill_page_emit(id, &chunk, text_line);
         accu_si_burst_emit(id, &chunk, text_line);
         volatile const struct si_visibility_trace *visibility = accu_si_visibility_trace(id);
@@ -852,20 +894,34 @@ static bool usb_command(void)
             return false;
         for (; *digits >= '0' && *digits <= '9' && id <= UINT16_MAX; ++digits)
             id = id * 10 + (unsigned)(*digits - '0');
-        unsigned index = *digits ? row_count : find_test(id);
+        unsigned index = !*digits || (run && *digits == ' ') ? find_test(id) : row_count;
         if (index < row_count) {
+            if (*digits) {
+                const char *address = digits + 1;
+                if (!strncmp(address, "0x", 2))
+                    address += 2;
+                uint32_t target = strspn(address, "0123456789abcdefABCDEF") == 8 && !address[8]
+                    ? strtoul(address, NULL, 16) : 0;
+                if (!target || !accu_memory_map_select(id, target)) {
+                    static const char error[] = "ACCU64/1 ERROR invalid memory probe address\n";
+                    usb_write(DATATYPE_TEXT, error, sizeof error - 1);
+                    return false;
+                }
+            }
             selected = index;
             detail = true;
             rotating = false;
             show_summary = false;
-            if (run)
+            if (run) {
                 rerun(index);
+                accu_memory_map_select(id, 0);
+            }
             return true;
         }
         static const char error[] = "ACCU64/1 ERROR unknown test\n";
         usb_write(DATATYPE_TEXT, error, sizeof error - 1);
     } else {
-        static const char error[] = "ACCU64/1 ERROR expected LIST, REPORT, ALL, FAST, SHUFFLE seed, SHOW id or RUN id\n";
+        static const char error[] = "ACCU64/1 ERROR expected LIST, REPORT, ALL, FAST, SHUFFLE seed, SHOW id or RUN id [address]\n";
         usb_write(DATATYPE_TEXT, error, sizeof error - 1);
     }
     return false;
@@ -876,6 +932,7 @@ int main(void)
     accu_boot_capture_runtime();
     accu_guard_init();
     register_tests(accu_boot_tests);
+    register_tests(boot_flashcart_tests);
     register_tests(accu_cpu_tests);
     register_tests(accu_watch_tests);
     register_tests(accu_dcache_index_tests);
@@ -897,6 +954,7 @@ int main(void)
     register_tests(accu_refresh_bank_tests);
     register_tests(accu_ram_tests);
     register_tests(accu_cop1_convert_tests);
+    register_tests(accu_memory_map_tests);
     /* Keep the intentional BadVAddr seed after the ordinary exception probes. */
     register_tests(accu_badvaddr_tests);
     for (unsigned i = 1; i < sizeof(batch_skip_ids) / sizeof(*batch_skip_ids); ++i)
@@ -912,9 +970,11 @@ int main(void)
      * stop here even when its display or cartridge debug path is incomplete. */
     publish();
     usb_available = usb_initialize();
+    boot_flashcart = (unsigned char)usb_getcart();
+    if (!batch_disabled(BOOT_FLASHCART_ID))
+        observe_boot_flashcart(&rows[find_test(BOOT_FLASHCART_ID)].result);
     isviewer_available = debug_init_emulog();
-    if (usb_available || isviewer_available)
-        publish();
+    publish();
     display_init(RESOLUTION_320x240, DEPTH_16_BPP, 2, GAMMA_NONE, FILTERS_RESAMPLE);
     joypad_init();
     pads_running = true;

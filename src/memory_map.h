@@ -1,0 +1,108 @@
+#ifndef ACCU64_MEMORY_MAP_H
+#define ACCU64_MEMORY_MAP_H
+
+#include "accu64.h"
+
+enum {
+    MAP_FIRST = 1240,
+    MAP_SP_DESTINATION = 1249,
+    MAP_PI_DESTINATION,
+    MAP_SI_DESTINATION,
+    MAP_RDRAM_ABSENT_DEVICE,
+    MAP_RDRAM_ABSENT_WRITE,
+    MAP_DPC_CURRENT,
+    MAP_DPC_BUFFER_BUSY,
+    MAP_DPC_PIPE_BUSY,
+    MAP_DPC_TMEM,
+    MAP_RCP_HOLE_READ_STALL,
+    MAP_PI_OPEN_BUS,
+    MAP_RAM_WIDTHS,
+    MAP_SP_MIRRORS,
+    MAP_SP_WIDTHS,
+    MAP_RCP_REGISTER_MIRRORS,
+    MAP_PI_READ_WIDTHS,
+    MAP_SI_WIDTHS,
+    MAP_SI_POSTED_WRITE,
+    MAP_PI_POSTED_WRITE,
+    MAP_SP_HOLE_STALL,
+    MAP_RCP_DOUBLE_READ_STALL,
+    MAP_SI_DOUBLE_READ_STALL,
+    MAP_PI_DOUBLE_READ_STALL,
+    MAP_RCP_CACHED_STALL,
+    MAP_SI_CACHED_STALL,
+    MAP_PI_CACHED_STALL,
+    MAP_EXTERNAL_SYSAD_STALL,
+    MAP_PI_HIGH_OPEN_BUS,
+    MAP_TLB_SEGMENTS,
+    MAP_RDRAM_BROADCAST,
+    MAP_RDRAM_BROADCAST_READ,
+    MAP_DEVICE_TEST_REGISTERS,
+    MAP_RDRAM_CACHED_REG_READ,
+    MAP_SP_HOLE_WRITE,
+    MAP_EXTERNAL_SYSAD_WRITE,
+    MAP_PI_WRITE_WIDTHS,
+    MAP_PI_SAVE_OPEN_BUS,
+    MAP_PIF_BOOT_ROM,
+    MAP_PI_DMA_MMIO_READ,
+    MAP_PI_DMA_MMIO_WRITE,
+    MAP_SI_DMA_ROM_READ,
+    MAP_SI_DMA_ROM_WRITE,
+    MAP_PIF_ROM_WRITE,
+    MAP_CART_ROM_WRITE,
+    MAP_RDRAM_WIDE_READ,
+    MAP_RDRAM_WIDE_WRITE,
+    MAP_RDRAM_BROADCAST_REFRESH_ROW,
+    MAP_RDRAM_HIGH_READ,
+    MAP_RDRAM_HIGH_WRITE,
+    MAP_END,
+};
+
+extern const struct accu_test accu_memory_map_tests[];
+bool accu_memory_map_manual(unsigned id);
+/* Limit a probe to one address in its declared set. Zero clears it. */
+bool accu_memory_map_select(unsigned id, uint32_t address);
+void accu_memory_map_begin(unsigned id);
+void accu_memory_map_progress(unsigned id, uint32_t address);
+void accu_memory_map_record(unsigned id, uint32_t address,
+                            uint32_t before, uint32_t operand, uint32_t after);
+
+void accu_sp_unmapped_destination(struct accu_result *);
+void accu_pi_unmapped_destination(struct accu_result *);
+void accu_pi_open_bus(struct accu_result *);
+void accu_pi_save_open_bus(struct accu_result *);
+void accu_pi_read_widths(struct accu_result *);
+void accu_pi_posted_write(struct accu_result *);
+void accu_pi_write_widths(struct accu_result *);
+void accu_si_widths(struct accu_result *);
+void accu_si_posted_write(struct accu_result *);
+void accu_map_ram_widths(struct accu_result *);
+void accu_map_sp_mirrors(struct accu_result *);
+void accu_map_sp_widths(struct accu_result *);
+void accu_map_register_mirrors(struct accu_result *);
+void accu_map_sp_hole_stall(struct accu_result *);
+void accu_map_rcp_double_stall(struct accu_result *);
+void accu_map_si_double_stall(struct accu_result *);
+void accu_map_pi_double_stall(struct accu_result *);
+void accu_map_rcp_cached_stall(struct accu_result *);
+void accu_map_si_cached_stall(struct accu_result *);
+void accu_map_pi_cached_stall(struct accu_result *);
+void accu_map_external_sysad_stall(struct accu_result *);
+void accu_map_pi_high_open_bus(struct accu_result *);
+void accu_map_tlb_segments(struct accu_result *);
+void accu_map_device_test_registers(struct accu_result *);
+void accu_map_sp_hole_write(struct accu_result *);
+void accu_map_external_sysad_write(struct accu_result *);
+void accu_map_pif_boot_rom(struct accu_result *);
+void accu_si_unmapped_destination(struct accu_result *);
+void accu_pi_dma_mmio_read(struct accu_result *);
+void accu_pi_dma_mmio_write(struct accu_result *);
+void accu_pi_cart_rom_write(struct accu_result *);
+void accu_si_dma_rom_read(struct accu_result *);
+void accu_si_dma_rom_write(struct accu_result *);
+void accu_si_pif_rom_write(struct accu_result *);
+
+struct text_chunk;
+void accu_memory_map_emit(unsigned id, struct text_chunk *,
+                          void (*emit)(struct text_chunk *, const char *, ...));
+
+#endif
