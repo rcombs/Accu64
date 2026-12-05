@@ -55,6 +55,7 @@ accu_rsp_startup_end:
     .set noat
     .balign 4
     .globl accu_short_sp_begin
+    .globl accu_short_sp_first
     .globl accu_short_sp_second
     .globl accu_short_sp_end
 accu_short_sp_begin:
@@ -65,6 +66,7 @@ accu_short_sp_begin:
     lw      $7,RSP_STARTUP_SUM($0)
 1:  mtc0    $3,$0
     mtc0    $1,$1
+accu_short_sp_first:
     mtc0    $4,$2
 2:  mfc0    $5,$6
     bne     $5,$0,2b

@@ -1,5 +1,6 @@
 #include "rdp_test.h"
 #include "device_overlap.h"
+#include "cpu_rsp_timing.h"
 #include "rdp_startup.h"
 #include "rdp_vi.h"
 #include "rdram_fixtures.h"
@@ -1409,10 +1410,20 @@ __attribute__((cold)) static void emit_lookahead(struct text_chunk *, rdp_text_l
 __attribute__((cold)) static void emit_drained_freeze(struct text_chunk *, rdp_text_line);
 __attribute__((cold)) static void emit_shade_blend(unsigned, struct text_chunk *, rdp_text_line);
 __attribute__((cold)) static void emit_end_issue(struct text_chunk *, rdp_text_line);
+__attribute__((cold)) static void emit_ring_restart(struct text_chunk *, rdp_text_line);
+__attribute__((cold)) static void emit_short_dma(struct text_chunk *, rdp_text_line);
 __attribute__((cold)) static void emit_short_sp(struct text_chunk *, rdp_text_line);
 
 __attribute__((cold)) void accu_rdp_end_extensions_emit(unsigned id, struct text_chunk *chunk, rdp_text_line emit)
 {
+    if (id == RDP_RING_RESTART_ID) {
+        emit_ring_restart(chunk, emit);
+        return;
+    }
+    if (id == RSP_DMA_512_ID) {
+        emit_short_dma(chunk, emit);
+        return;
+    }
     if (id == RDP_SHORT_SP_ID) {
         emit_short_sp(chunk, emit);
         return;
@@ -2519,19 +2530,19 @@ static void restore_short_sp(void)
     restore_extensions();
 }
 
-static void stage_short_sp(bool writes)
+static void stage_short_sp(bool writes, unsigned first, unsigned second, unsigned rounds)
 {
     volatile uint32_t *const imem = (void *)(0xa4001000 + RSP_STARTUP_IMEM);
     imem[accu_short_sp_second - accu_short_sp_begin] = *accu_short_sp_second | (writes ? 0x800u : 0);
-    volatile uint32_t *const source = UncachedAddr(area(SHORT_SP_SOURCE));
-    volatile uint32_t *const other = UncachedAddr(area(SHORT_SP_OTHER));
+    volatile uint32_t *const source = UncachedAddr(area(first));
+    volatile uint32_t *const other = UncachedAddr(area(second));
     for (unsigned i = 0; i <= SHORT_SP_WORDS; ++i) {
         source[i] = guard ^ i;
         other[i] = ~source[i];
     }
-    short_sp_dmem[RSP_STARTUP_INPUT / 4] = bus(area(SHORT_SP_SOURCE));
-    short_sp_dmem[RSP_STARTUP_INPUT / 4 + 1] = bus(area(SHORT_SP_OTHER));
-    short_sp_dmem[RSP_STARTUP_SUM / 4] = SHORT_SP_ROUNDS;
+    short_sp_dmem[RSP_STARTUP_INPUT / 4] = bus(area(first));
+    short_sp_dmem[RSP_STARTUP_INPUT / 4 + 1] = bus(area(second));
+    short_sp_dmem[RSP_STARTUP_SUM / 4] = rounds;
     short_sp_dmem[RSP_STARTUP_DATA / 4 + SHORT_SP_WORDS] = guard;
     *short_sp_pc = RSP_STARTUP_IMEM;
     *sp_status = SP_WSTATUS_CLEAR_INTR | SP_WSTATUS_CLEAR_BROKE |
@@ -2620,7 +2631,7 @@ static bool measure_short_sp(struct short_sp_run *run, const struct short_sp_run
     r->ai_status = ai[3];
     for (unsigned i = 0; i < SHORT_SP_OFFERS; ++i)
         run->target[i] = active ? active->writes[i].lo : SHORT_SP_FIRST + SHORT_SP_STEP * i;
-    stage_short_sp(writes);
+    stage_short_sp(writes, SHORT_SP_SOURCE, SHORT_SP_OTHER, SHORT_SP_ROUNDS);
     dpc[DPC_START] = r->from;
     dma_barrier();
     inflight = true;
@@ -2740,8 +2751,376 @@ __attribute__((cold)) static void emit_short_sp(struct text_chunk *chunk, rdp_te
     }
 }
 
+
+enum { DMA512_ARMS = 7, DMA512_VISITS = 2, DMA512_CHECKPOINT = 2048,
+       DMA512_IRQ = 1, DMA512_BUSY = 2, DMA512_PROGRESS = 4, DMA512_DATA = 8,
+       DMA512_TIMING = 16 };
+struct dma512_run {
+    struct bracket release[2], busy, clear, checkpoint, irq;
+    uint32_t first, second, progress, active_status, active_mem, active_dram;
+    uint32_t status, pending, ack, pc, mem, dram, rd_len, wr_len, rounds, failed;
+};
+static struct dma512_run (*dma512_runs)[DMA512_ARMS];
+static unsigned dma512_count;
+static uint32_t dma512_env[4];
+
+static void launch_dma512(struct bracket *b, uint32_t start)
+{
+    b->lo = TICKS_READ() - start;
+    *sp_status = SP_WSTATUS_CLEAR_HALT;
+    dma_barrier();
+    b->hi = TICKS_READ() - start;
+}
+
+static bool dma512_ip2(void)
+{
+    uint32_t cause;
+    __asm__ volatile("mfc0 %0,$13" : "=r"(cause) :: "memory");
+    return cause & 0x400;
+}
+
+static void sample_dma512_busy(struct dma512_run *run, uint32_t start)
+{
+    uint32_t last = run->release[0].lo;
+    do {
+        const uint32_t before = TICKS_READ() - start;
+        const bool busy = short_sp_regs[6];
+        const uint32_t after = TICKS_READ() - start;
+        if (busy && !run->busy.hi)
+            run->busy = (struct bracket){last, after};
+        if (!busy && run->busy.hi) {
+            run->clear = (struct bracket){last, after};
+            return;
+        }
+        last = before;
+    } while (!dma512_ip2() && last < 8192);
+}
+
+static bool measure_dma512(struct dma512_run *r, unsigned arm)
+{
+    static const unsigned placements[] = {0x100, 0x400, 0x700};
+    const bool dma = arm != 0, write = arm && !(arm & 1);
+    const unsigned first = SHORT_SP_SOURCE + placements[arm ? (arm - 1) / 2 : 0];
+    const unsigned second = first + 0x800;
+    r->first = bus(area(first));
+    r->second = bus(area(second));
+    volatile uint32_t *const code = (void *)(0xa4001000 + RSP_STARTUP_IMEM);
+    const unsigned first_op = accu_short_sp_first - accu_short_sp_begin;
+    const unsigned second_op = accu_short_sp_second - accu_short_sp_begin;
+    const unsigned data = RSP_STARTUP_DATA / 4, progress = RSP_STARTUP_SUM / 4;
+    volatile uint32_t *const a = UncachedAddr(area(first)), *const b = UncachedAddr(area(second));
+
+    /* One isolated descriptor provides a BUSY aperture without changing
+       the body or MMIO sampling of the timed two-descriptor rounds. */
+    for (unsigned pass = 0; pass < 2; ++pass) {
+        stage_short_sp(write, first, second, pass ? SHORT_SP_ROUNDS : 1);
+        code[first_op] = dma ? *accu_short_sp_first | (!pass && write ? 0x800u : 0) : 0;
+        if (!pass || !dma)
+            code[second_op] = 0;
+        for (unsigned i = 0; i < SHORT_SP_WORDS; ++i)
+            short_sp_dmem[data + i] = guard + i;
+        short_sp_dmem[data - 1] = guard;
+        a[-1] = b[-1] = guard;
+        dma_barrier();
+
+        if (dma512_ip2()) {
+            r->failed |= DMA512_IRQ;
+            return false;
+        }
+        const uint32_t start = TICKS_READ();
+        launch_dma512(&r->release[pass], start);
+        if (!pass) {
+            sample_dma512_busy(r, start);
+        } else {
+            wait_until(start, DMA512_CHECKPOINT);
+            r->checkpoint.lo = TICKS_READ() - start;
+            r->progress = short_sp_dmem[progress];
+            r->active_status = *sp_status;
+            r->active_mem = short_sp_regs[0];
+            r->active_dram = short_sp_regs[1];
+            r->checkpoint.hi = TICKS_READ() - start;
+        }
+
+        struct bracket event = {r->release[pass].lo, 0};
+        do {
+            const uint32_t before = TICKS_READ() - start;
+            if (dma512_ip2())
+                event.hi = TICKS_READ() - start;
+            else
+                event.lo = before;
+        } while (!event.hi && event.lo < END_LIMIT);
+        r->pending = *mi_interrupt;
+        r->status = *sp_status;
+        *sp_status = SP_WSTATUS_CLEAR_INTR | SP_WSTATUS_CLEAR_BROKE;
+        dma_barrier();
+        r->ack = *mi_interrupt;
+        if (!event.hi || !(r->pending & SHORT_SP_INTERRUPT) ||
+            (r->ack & SHORT_SP_INTERRUPT) || dma512_ip2() || (r->status & 15u) != 3) {
+            r->failed |= DMA512_IRQ;
+            return false;
+        }
+        if (pass)
+            r->irq = event;
+        else if (dma ? (!r->busy.hi || !r->clear.hi) : r->busy.hi)
+            r->failed |= DMA512_BUSY;
+    }
+    r->pc = *short_sp_pc;
+    r->mem = short_sp_regs[0];
+    r->dram = short_sp_regs[1];
+    r->rd_len = short_sp_regs[2];
+    r->wr_len = short_sp_regs[3];
+    r->rounds = SHORT_SP_ROUNDS - short_sp_dmem[progress];
+    if (r->rounds != SHORT_SP_ROUNDS || r->progress > SHORT_SP_ROUNDS ||
+        (r->active_status & 3u) || r->pc != RSP_STARTUP_IMEM + 4 * (accu_short_sp_end - accu_short_sp_begin))
+        r->failed |= DMA512_PROGRESS;
+    if (dma && (r->mem != RSP_STARTUP_DATA + RSP_STARTUP_BYTES ||
+        r->dram != r->second + RSP_STARTUP_BYTES || r->rd_len != 0xff8 || r->wr_len != 0xff8))
+        r->failed |= DMA512_DATA;
+    if (a[-1] != guard || b[-1] != guard || short_sp_dmem[data - 1] != guard ||
+        short_sp_dmem[data + SHORT_SP_WORDS] != guard ||
+        a[SHORT_SP_WORDS] != (guard ^ SHORT_SP_WORDS) || b[SHORT_SP_WORDS] != ~(guard ^ SHORT_SP_WORDS))
+        r->failed |= DMA512_DATA;
+    for (unsigned i = 0; i < SHORT_SP_WORDS; ++i) {
+        const uint32_t expected = guard ^ i;
+        const uint32_t last = write ? expected : ~expected;
+        if (a[i] != expected || b[i] != (write ? expected : ~expected) ||
+            short_sp_dmem[data + i] != (dma ? last : guard + i))
+            r->failed |= DMA512_DATA;
+    }
+    return true;
+}
+
+static void score_dma512(struct dma512_run *r, unsigned arm)
+{
+    /* The two-page split has its own anchors in each direction. */
+    static const uint32_t center[DMA512_ARMS] = {
+        16940, 163200, 156500, 163200, 156500, 167200, 165000,
+    };
+    const unsigned margin = arm ? 512 : 128;
+    if (r->irq.lo < center[arm] - margin + r->release[1].hi ||
+        r->irq.hi > center[arm] + margin + r->release[1].lo)
+        r->failed |= DMA512_TIMING;
+    const unsigned completed = SHORT_SP_ROUNDS - r->progress;
+    if (arm ? (completed < 10 || completed > 16) : (completed < 112 || completed > 136))
+        r->failed |= DMA512_PROGRESS;
+}
+
+__attribute__((cold)) static void short_dma_512(struct accu_result *result)
+{
+    dma512_count = 0;
+    if (!idle(result))
+        return;
+    if (!dma512_runs)
+        dma512_runs = malloc(DMA512_VISITS * sizeof *dma512_runs);
+    if (!dma512_runs) {
+        accu_skip(result, 2);
+        return;
+    }
+    dma512_env[0] = dpc[DPC_STATUS];
+    dma512_env[1] = vi[0];
+    dma512_env[2] = ai[1];
+    dma512_env[3] = ai[3];
+    if (!prepare(result) || !accu_overlap_sp_claim(result))
+        return;
+    accu_on_cleanup(restore_short_sp);
+    if (!accu_rsp_dma_work_prepare(accu_short_sp_begin, accu_short_sp_end - accu_short_sp_begin)) {
+        accu_skip(result, 3);
+        return;
+    }
+    /* Leave the CPU's exception delivery masked. Publish SP in Cause.IP2. */
+    *(volatile uint32_t *)0xa430000c = 2;
+    dma_barrier();
+    memset(dma512_runs, 0, DMA512_VISITS * sizeof *dma512_runs);
+    uint32_t failed = 0;
+    for (unsigned visit = 0; visit < DMA512_VISITS; ++visit) {
+        dma512_count = visit + 1;
+        for (unsigned i = 0; i < DMA512_ARMS; ++i) {
+            const unsigned arm = visit ? DMA512_ARMS - i - 1 : i;
+            struct dma512_run *const r = &dma512_runs[visit][arm];
+            const bool complete = measure_dma512(r, arm);
+            if (complete)
+                score_dma512(r, arm);
+            failed |= !!(r->failed & ~DMA512_TIMING) << arm;
+            failed |= !!(r->failed & DMA512_TIMING) << (DMA512_ARMS + arm);
+            if (!complete)
+                goto done;
+        }
+    }
+done:
+    accu_exact(result, failed, 0);
+}
+
+__attribute__((cold)) static void emit_short_dma(struct text_chunk *chunk, rdp_text_line emit)
+{
+    if (dma512_count)
+        emit(chunk, "ACCU64/1 SP512ENV %03x %08x %u %08x\n",
+             dma512_env[0], dma512_env[1], dma512_env[2], dma512_env[3]);
+    for (unsigned v = 0; v < dma512_count; ++v) {
+        const struct dma512_run *const row = dma512_runs[v];
+        for (unsigned a = 0; a < DMA512_ARMS; ++a) {
+            const struct dma512_run *const r = &row[a];
+            if (!r->first)
+                continue;
+            emit(chunk, "ACCU64/1 SP512 %u %u %u %06x %06x %u %u %u %u %u %u %u %u %02x\n",
+                 RSP_DMA_512_ID, v, a, r->first, r->second, r->release[0].lo, r->release[0].hi,
+                 r->busy.lo, r->busy.hi, r->clear.lo, r->clear.hi, r->irq.lo, r->irq.hi, r->failed);
+            emit(chunk, "ACCU64/1 SP512PROGRESS %u %u %u %u %u %u %u %03x %04x %06x\n",
+                 v, a, r->release[1].lo, r->release[1].hi, r->checkpoint.lo, r->checkpoint.hi,
+                 SHORT_SP_ROUNDS - r->progress, r->active_status, r->active_mem, r->active_dram);
+            emit(chunk, "ACCU64/1 SP512END %u %u %u %03x %02x %02x %03x %04x %06x %08x %08x\n",
+                 v, a, r->rounds, r->status, r->pending, r->ack, r->pc, r->mem, r->dram, r->rd_len, r->wr_len);
+            if (!a || !r->irq.hi)
+                continue;
+            const unsigned controls[] = {0, a & 1 ? 0 : a - 1, a > 4 ? a - 2 : 0};
+            for (unsigned contrast = 0; contrast < 3; ++contrast) {
+                const unsigned control = controls[contrast];
+                if ((contrast && !control) || !row[control].irq.hi)
+                    continue;
+                emit(chunk, "ACCU64/1 SP512DELTA %u %u %u %+d %+d\n", v, a, control,
+                     (int32_t)(r->irq.lo - row[control].irq.hi),
+                     (int32_t)(r->irq.hi - row[control].irq.lo));
+            }
+        }
+    }
+}
+
+enum { RESTART_ARMS = 2, RESTART_VISITS = 2, RESTART_X = 8, RESTART_Y = 8,
+       RESTART_DRAW = 1, RESTART_LATCH = 2, RESTART_COMPLETE = 4 };
+struct restart_pass {
+    uint32_t from, end, start_latch, paint[2], guard, ack, failed;
+    struct bracket offer, fetched, dp;
+    struct sample latch, accepted, settled;
+};
+static struct restart_pass (*restart_runs)[2];
+static unsigned restart_count;
+
+static uint32_t build_restart_list(uint32_t *base, unsigned marker)
+{
+    uint32_t *p = base;
+    const unsigned x = RESTART_X + marker * 16, y = RESTART_Y;
+    command(&p, 0xe7000000, 0);
+    command(&p, 0xed000000, (WIDTH * 4 << 12) | HEIGHT * 4);
+    command(&p, 0xef300000, 0);
+    command(&p, 0xff100000 | (WIDTH - 1), bus(area(COLOR)));
+    command(&p, 0xf7000000, paint[marker]);
+    command(&p, 0xf6000000 | ((x + 3) * 4 << 12) | ((y + 3) * 4), (x * 4 << 12) | (y * 4));
+    if (!marker)
+        for (unsigned n = 0; n < 32; ++n)
+            command(&p, 0, 0);
+    command(&p, 0xe9000000, 0);
+    data_cache_hit_writeback(base, (p - base) * sizeof *p);
+    return bus(p);
+}
+
+static bool measure_restart(struct restart_pass *r, uint32_t *base, unsigned marker)
+{
+    const uint32_t old_end = dpc[DPC_END], old_current = dpc[DPC_CURRENT];
+    r->from = bus(base);
+    r->end = build_restart_list(base, marker);
+    const uint32_t start = TICKS_READ();
+    dpc[DPC_START] = r->from;
+    dma_barrier();
+    r->start_latch = dpc[DPC_START];
+    r->latch = observe(start);
+    if (r->start_latch != r->from || r->latch.end != old_end ||
+        r->latch.current != old_current || !(r->latch.status & START_VALID) || (r->latch.mi & MI_DP))
+        r->failed |= RESTART_LATCH;
+
+    inflight = true;
+    r->offer.lo = TICKS_READ() - start;
+    dpc[DPC_END] = r->end;
+    dma_barrier();
+    r->offer.hi = TICKS_READ() - start;
+    r->accepted = observe(start);
+    r->fetched.lo = r->dp.lo = r->offer.lo;
+    do {
+        if (!r->fetched.hi) {
+            const uint32_t before = TICKS_READ() - start;
+            if (dpc[DPC_CURRENT] == r->end)
+                r->fetched.hi = TICKS_READ() - start;
+            else
+                r->fetched.lo = before;
+        }
+        if (!r->dp.hi) {
+            const uint32_t before = TICKS_READ() - start;
+            if (*mi_interrupt & MI_DP)
+                r->dp.hi = TICKS_READ() - start;
+            else
+                r->dp.lo = before;
+        }
+    } while ((!r->fetched.hi || !r->dp.hi) && TICKS_READ() - start < END_LIMIT);
+    r->settled = observe(start);
+    *mi_mode = CLEAR_DP;
+    dma_barrier();
+    r->ack = *mi_interrupt;
+    if (!r->fetched.hi || !r->dp.hi || r->settled.end != r->end || r->settled.current != r->end ||
+        (r->settled.status & (DPC_BUSY | FREEZE)) || !(r->settled.mi & MI_DP) || (r->ack & MI_DP)) {
+        r->failed |= RESTART_COMPLETE;
+        return false;
+    }
+    inflight = false;
+    volatile const uint32_t *const color = UncachedAddr(area(COLOR));
+    for (unsigned i = 0; i < 2; ++i) {
+        r->paint[i] = color[(RESTART_Y * WIDTH + RESTART_X + i * 16) / 2];
+        if (r->paint[i] != (i <= marker ? paint[i] : clear_color))
+            r->failed |= RESTART_DRAW;
+    }
+    r->guard = color[SURFACE_WORDS];
+    if (r->guard != guard || color[0] != clear_color)
+        r->failed |= RESTART_DRAW;
+    return true;
+}
+
+__attribute__((cold)) static void ring_restart(struct accu_result *result)
+{
+    restart_count = 0;
+    if (!idle(result))
+        return;
+    if (!restart_runs)
+        restart_runs = malloc(RESTART_ARMS * RESTART_VISITS * sizeof *restart_runs);
+    if (!restart_runs) {
+        accu_skip(result, 2);
+        return;
+    }
+    if (!prepare(result))
+        return;
+    uint32_t failed = 0;
+    for (unsigned i = 0; i < RESTART_ARMS * RESTART_VISITS; ++i) {
+        struct restart_pass *const r = restart_runs[restart_count++];
+        memset(r, 0, sizeof *r * 2);
+        uint32_t *const prior = area(COMMANDS + ((i == 1 || i == 2) ? 0x800 : 0));
+        if (!prime() || !measure_restart(&r[0], prior, 0) ||
+            !measure_restart(&r[1], area(COMMANDS), 1)) {
+            failed |= 1u << i;
+            break;
+        }
+        if (r[0].failed || r[1].failed)
+            failed |= 1u << i;
+    }
+    accu_exact(result, failed, 0);
+}
+
+__attribute__((cold)) static void emit_ring_restart(struct text_chunk *chunk, rdp_text_line emit)
+{
+    for (unsigned i = 0; i < restart_count; ++i)
+        for (unsigned j = 0; j < 2; ++j) {
+            const struct restart_pass *const r = &restart_runs[i][j];
+            if (!r->from)
+                continue;
+            emit(chunk, "ACCU64/1 RDPRING %u %u %u %06x %06x %06x %u %u %u %u %u %u %02x %02x\n",
+                 RDP_RING_RESTART_ID, i, j, r->from, r->end, r->start_latch, r->offer.lo, r->offer.hi,
+                 r->fetched.lo, r->fetched.hi, r->dp.lo, r->dp.hi, r->ack, r->failed);
+            emit_sample(chunk, emit, "RDPRING", i, j, 0, &r->latch);
+            emit_sample(chunk, emit, "RDPRING", i, j, 1, &r->accepted);
+            emit_sample(chunk, emit, "RDPRING", i, j, 2, &r->settled);
+            emit(chunk, "ACCU64/1 RDPRINGPIX %u %u %08x %08x %08x\n", i, j, r->paint[0], r->paint[1], r->guard);
+        }
+}
+
 const struct accu_test accu_rdp_end_issue_tests[] = {
     {RDP_END_ISSUE_ID, "rdp.end-offer-issue-timing", end_issue},
     {RDP_SHORT_SP_ID, "rdp.short-sp-matched-end", short_sp_matched_end},
+    {RSP_DMA_512_ID, "rsp.dma.serial-512", short_dma_512},
+    {RDP_RING_RESTART_ID, "rdp.drained-ring-restart", ring_restart},
     {0},
 };

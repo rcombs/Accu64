@@ -37,9 +37,9 @@ SECTIONS {
 #if DIAGNOSTIC_ROWS != 0
         *(.gnu.linkonce.b.accu64_shade_blend)
         build/vi_paced_rdp.o(.bss.renderer_tail)
+        build/si.o(.bss.burst_traces)
+        build/rdp_end_extensions.o(.bss.dma512_env)
 #endif
-        build/sp_io_full.o(.bss.sp_io_results)
-
         *(.gnu.linkonce.b.accu64_map_traces)
         /* Result rows grow with the catalog; preserve the fixed COPY slots. */
         *(.gnu.linkonce.b.accu64_rows)
