@@ -13,7 +13,7 @@ MI.DP is bit `0x20` in `MI_INTR`. The CPU clears it through
 
 ## Manual RDP tests
 
-In the default build, `ALL` and `FAST` report 21 manual tests as
+In the default build, `ALL` and `FAST` report 24 manual tests as
 `SKIPPED` with reason `0x00040000`. A stalled RDP can stay blocked after
 Accu64 returns to its menu, affecting later graphics tests and subsequent
 batches.
@@ -35,7 +35,7 @@ batches.
   [Decoder controls](#copy16-opcode-0d-decoder-controls)
 - **1119–1120** test forward and reversed-S multi-row palette loads.
   [Palette tests](#multi-row-loadtlut-and-fullsync)
-- **1121–1123** test how LoadBlock affects a subsequent LoadTile.
+- **1121–1123 and 1148–1150** test how LoadBlock affects a subsequent LoadTile.
   [LoadBlock history](#loadblock-history-before-loadtile)
 - **1124** tests deferred FullSync with an unread FIFO tail.
   [Deferred FullSync](#deferred-fullsync-with-an-unread-fifo-tail)
@@ -1319,6 +1319,19 @@ three rows. Select each ID after a fresh boot and cold-restart
 afterward. Even the before-marker arm can leave the texture stage
 blocked for a successor. [Console qualification](qualification.md#loadblock-history-before-loadtile)
 [Raw result format](results.md#text)
+
+IDs 1148–1150 hold the RGBA16 width-one prime, source alignment, tile,
+SL 2507, TL 900, DXT 852, command slots and following LoadTile fixed.
+The second list inherits the texture image without reissuing it.
+Only SH changes. SH 459, 1099 and 1739 give signed spans of 2,049,
+2,689 and 3,329 texels, respectively. The 2,049 arm completes with
+fresh raw MI.DP and STATUS `080`. The 2,689 and 3,329 arms reach
+END with STATUS `0E0` and raw MI.DP clear through 80 ms. Each ID
+runs one arm. Select it after an independent cold boot, and power
+cycle before another arm after either stall. The trace separates
+fetch, IRQ, settled state, ACK and the source-data check. These
+three outcomes apply to the tested command history and coordinates.
+[Span qualification](qualification.md#signed-loadblock-span-holdout)
 
 ### Deferred FullSync with an unread FIFO tail
 

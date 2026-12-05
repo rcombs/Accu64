@@ -1845,13 +1845,17 @@ final drain. An unobserved checkpoint is omitted. Events witnessed
 in the same poll retain their common bracket.
 
 
-IDs 1121–1123 emit `RDPBLOCK` with decimal ID, arm and LoadBlock
+IDs 1121–1123 and 1148–1150 emit `RDPBLOCK` with decimal ID, arm and LoadBlock
 shape, hexadecimal flags and RDRAM source, decimal main-list bytes,
 hexadecimal failure bits, and decimal low-memory restoration flag.
 Shapes 0–4 are NOP, the other large descending-S block, the tested
 block, an increasing-S block of the same span, and swapped S.
-Flag bits 0–2 select the before marker, bounded RDRAM wrap, and
-alternate texture source.
+Shapes 5 and 6 select the 2,049 and 2,689 signed spans. The 3,329
+control reuses shape 2. Flag bits 0–2 select the before marker,
+bounded RDRAM wrap, and alternate texture source.
+
+The three span holdouts also emit `RDPBLOCKSPAN` with decimal ID,
+arm, SL, TL, SH, DXT, and texel count.
 
 `RDPBLOCKEDGE` gives decimal ID, arm and phase (0 prior list,
 1 main list), hexadecimal failure bits and requested START/END,
