@@ -12,10 +12,13 @@ enum {
     SI_BUSY = 3, SI_INTERRUPT = 0x1000, MI_SI = 2,
     PIF_DMA = 0x1fc007c0, PIF_BYTES = 64, PIF_CART = 4,
     EEPROM_STATUS = 0, EEPROM_READ = 4, EEPROM_WRITE = 5, EEPROM_BUSY = 0x80,
-    BLOCK_BYTES = 8, FIRST_BLOCK = 0x30, BLOCKS = 8, SINGLE = 3, PACE_US = 12000,
+    BLOCK_BYTES = 8, FIRST_BLOCK = 0x30, BLOCKS = 8, PACE_US = 12000,
+    PACKET_SHAPES = 2, REPLY_GAPS = 3, SINGLE = 2 * PACKET_SHAPES * REPLY_GAPS,
     TRANSACTION_MS = 8, READY_MS = 40,
     FAILED_IO = 1, FAILED_WRITE = 2, FAILED_DATA = 4, FAILED_RESTORE = 8,
+    FIRST_STATUS = 0, LAST_BUSY = 1, FIRST_READY = 2, STATUS_SAMPLES = 3,
 };
+static const uint16_t reply_gaps[REPLY_GAPS] = {0, 8192, 49152};
 static const uint64_t marker[] = {UINT64_C(0x4143435536342d45), UINT64_C(0x4550524f4d2d3031)};
 static volatile uint32_t *const si = (void *)0xa4800000u;
 
@@ -27,6 +30,8 @@ struct dma {
 struct exchange {
     struct dma wr, rd;
     uint32_t response, flags;
+    uint16_t gap;
+    bool padded;
 };
 struct status_poll {
     struct exchange transfer;
@@ -34,7 +39,7 @@ struct status_poll {
 };
 struct single {
     struct exchange write;
-    struct status_poll first, last_busy, ready;
+    struct status_poll samples[STATUS_SAMPLES];
     uint32_t polls, busy_polls;
     uint64_t expected, actual;
 };
@@ -64,11 +69,11 @@ static uint64_t load_payload(unsigned index)
     return result;
 }
 
-static void build_packet(unsigned opcode, unsigned block, uint64_t value)
+static void build_packet(unsigned opcode, unsigned block, uint64_t value, bool padded)
 {
     volatile uint8_t *const work = packet;
     for (unsigned i = 0; i < PIF_BYTES; ++i)
-        work[i] = 0xff;
+        work[i] = padded ? 0 : 0xff;
     for (unsigned i = 0; i < PIF_CART; ++i)
         work[i] = 0;
     const unsigned tx = opcode == EEPROM_STATUS ? 1 : opcode == EEPROM_READ ? 2 : 10;
@@ -81,7 +86,9 @@ static void build_packet(unsigned opcode, unsigned block, uint64_t value)
     if (opcode == EEPROM_WRITE)
         for (unsigned i = 0; i < BLOCK_BYTES; ++i)
             work[PIF_CART + 4 + i] = value >> (56 - 8 * i);
-    work[PIF_CART + 2 + tx + rx] = 0xfe;
+    /* The padded write begins with FE in the receive slot. Its reply
+     * overwrites that byte, while its trailing padding stays zero. */
+    work[PIF_CART + 2 + tx + rx - padded] = 0xfe;
     work[PIF_BYTES - 1] = 1;
     dma_barrier();
 }
@@ -133,8 +140,15 @@ static bool run_dma(struct dma *out, unsigned direction, uint32_t origin)
 
 static bool exchange(unsigned opcode, unsigned block, uint64_t value, uint32_t origin, struct exchange *out)
 {
-    build_packet(opcode, block, value);
-    const bool complete = run_dma(&out->wr, SI_WR64B, origin) && run_dma(&out->rd, SI_RD64B, origin);
+    build_packet(opcode, block, value, out->padded);
+    bool complete = run_dma(&out->wr, SI_WR64B, origin);
+    if (complete) {
+        if (out->gap) {
+            const uint32_t anchor = origin + out->wr.irq.hi;
+            while (TICKS_READ() - anchor < out->gap) {}
+        }
+        complete = run_dma(&out->rd, SI_RD64B, origin);
+    }
     volatile const uint8_t *const work = packet;
     out->flags = work[PIF_CART + 1];
     switch (opcode) {
@@ -170,15 +184,15 @@ static bool wait_ready(uint32_t origin, struct single *run)
         if (!status(origin, &poll))
             return false;
         if (run && !run->polls++)
-            run->first = poll;
+            run->samples[FIRST_STATUS] = poll;
         if (!(poll.transfer.response & EEPROM_BUSY)) {
             if (run)
-                run->ready = poll;
+                run->samples[FIRST_READY] = poll;
             return true;
         }
         if (run) {
             ++run->busy_polls;
-            run->last_busy = poll;
+            run->samples[LAST_BUSY] = poll;
         }
     } while (TICKS_READ() - start < TICKS_FROM_MS(READY_MS));
     return false;
@@ -203,10 +217,26 @@ static bool read_guards(uint64_t *guard)
     return read_block(FIRST_BLOCK - 1, &guard[0]) && read_block(FIRST_BLOCK + BLOCKS, &guard[1]);
 }
 
+static bool restore_block(unsigned block, uint64_t original)
+{
+    uint64_t actual;
+    struct exchange wr = {0};
+    const uint32_t origin = TICKS_READ();
+    if (!wait_ready(origin, NULL) || !read_block(block, &actual))
+        return false;
+    if (actual == original)
+        return true;
+    return write_block(block, original, origin, &wr) && wait_ready(origin, NULL) &&
+           read_block(block, &actual) && actual == original;
+}
+
 static bool measure_single(struct eeprom_trace *t, unsigned trial)
 {
     struct single *const run = &t->single[trial];
-    run->expected = UINT64_C(0x67f4a8315b02cde0) ^ (UINT64_C(0x01132609043a1b77) * (trial + 1));
+    const unsigned arm = trial < SINGLE / 2 ? trial : SINGLE - 1 - trial;
+    run->write.gap = reply_gaps[arm / PACKET_SHAPES];
+    run->write.padded = arm % PACKET_SHAPES;
+    run->expected = UINT64_C(0x67f4a8315b02cde0);
     if (run->expected == t->original[0])
         run->expected ^= 1;
     const uint32_t origin = TICKS_READ();
@@ -223,13 +253,20 @@ static bool measure_single(struct eeprom_trace *t, unsigned trial)
         t->failed |= FAILED_DATA;
         return false;
     }
+    /* Every timed write targets the same block with the same old/new data. */
+    if (!restore_block(FIRST_BLOCK, t->original[0])) {
+        t->failed |= FAILED_RESTORE;
+        return false;
+    }
     return true;
 }
 
-static uint64_t series_word(unsigned index)
-{
-    return UINT64_C(0x2a10815cbe47d963) ^ (UINT64_C(0x0102070c0f211d3b) * (index % 4));
-}
+static const uint64_t series_words[] = {
+    UINT64_C(0x2a10815cbe47d963),
+    UINT64_C(0x2b128650b166c458),
+    UINT64_C(0x28148f44a005e315),
+    UINT64_C(0x2916947893248ed2),
+};
 
 static void measure_series(struct eeprom_trace *t)
 {
@@ -238,7 +275,7 @@ static void measure_series(struct eeprom_trace *t)
     for (unsigned i = 0; i < BLOCKS; ++i) {
         t->dirty |= 1u << i;
         ++t->writes;
-        if (!write_block(FIRST_BLOCK + i, series_word(i), origin, &run->write[i])) {
+        if (!write_block(FIRST_BLOCK + i, series_words[i % 4], origin, &run->write[i])) {
             t->failed |= FAILED_WRITE;
             return;
         }
@@ -259,42 +296,24 @@ static void measure_series(struct eeprom_trace *t)
             t->failed |= FAILED_IO;
             return;
         }
-        if (run->actual[i] != series_word(i))
+        if (run->actual[i] != series_words[i % 4])
             t->failed |= FAILED_DATA;
     }
 }
 
 static void restore_blocks(struct eeprom_trace *t)
 {
-    t->restore_failed = 0;
-    if (!wait_idle()) {
-        t->restore_failed = t->dirty;
+    t->restore_failed = t->dirty;
+    if (!wait_idle())
         return;
-    }
     si[SI_STATUS] = 0;
     dma_barrier();
     for (unsigned i = 0; i < BLOCKS; ++i) {
         const unsigned bit = 1u << i;
-        if (!(t->dirty & bit))
-            continue;
-        const unsigned block = FIRST_BLOCK + i;
-        struct exchange wr = {0};
-        const uint32_t origin = TICKS_READ();
-        uint64_t restored;
-        if (!wait_ready(origin, NULL) || !read_block(block, &restored)) {
-            t->restore_failed |= bit;
-            continue;
-        }
-        if (restored != t->original[i] &&
-            (!write_block(block, t->original[i], origin, &wr) || !wait_ready(origin, NULL))) {
-            t->restore_failed |= bit;
-            continue;
-        }
-        if (read_block(block, &restored) && restored == t->original[i])
+        if ((t->dirty & bit) && restore_block(FIRST_BLOCK + i, t->original[i]))
             t->dirty &= ~bit;
-        else
-            t->restore_failed |= bit;
     }
+    t->restore_failed = t->dirty;
     t->verified = 0;
     for (unsigned i = 0; i < BLOCKS; ++i)
         if (read_block(FIRST_BLOCK + i, &t->restored[i]) && t->restored[i] == t->original[i])
@@ -312,14 +331,13 @@ static void release_eeprom(void)
 
 __attribute__((cold)) static void eeprom_timing(struct accu_result *result)
 {
-    if (trace)
-        memset(trace, 0, sizeof *trace);
-    else
-        trace = calloc(1, sizeof *trace);
+    if (!trace)
+        trace = malloc(sizeof *trace);
     if (!trace) {
         accu_skip(result, 2);
         return;
     }
+    memset(trace, 0, sizeof *trace);
     packet = accu_si_claim_eeprom(result);
     if (!packet)
         return;
@@ -366,9 +384,8 @@ static void emit_transfer(struct text_chunk *chunk, rdp_text_line emit, unsigned
                           const struct exchange *op)
 {
     emit(chunk, "ACCU64/1 EEPRESP %u %u %02x %06x\n", trial, phase, op->flags, op->response);
-    const struct dma *const directions[] = {&op->wr, &op->rd};
     for (unsigned d = 0; d < 2; ++d) {
-        const struct dma *const m = directions[d];
+        const struct dma *const m = d ? &op->rd : &op->wr;
         emit(chunk, "ACCU64/1 EEPDMA %u %u %u %u %u %u %u %04x %02x %02x\n",
              trial, phase, d, m->issue.lo, m->issue.hi, m->irq.lo, m->irq.hi, m->status, m->mi, m->ack);
     }
@@ -384,26 +401,24 @@ __attribute__((cold)) void accu_eeprom_timing_emit(struct text_chunk *chunk, rdp
     emit_transfer(chunk, emit, 0, 0, &t->initial.transfer);
     for (unsigned i = 0; i < t->singles; ++i) {
         const struct single *const r = &t->single[i];
-        emit(chunk, "ACCU64/1 EEPSINGLE %u %u %u %016llx %016llx\n", i, r->polls, r->busy_polls,
-             (unsigned long long)r->expected, (unsigned long long)r->actual);
+        emit(chunk, "ACCU64/1 EEPSINGLE %u %u %u %016llx %016llx %u %u\n", i, r->polls, r->busy_polls,
+             (unsigned long long)r->expected, (unsigned long long)r->actual, r->write.padded, r->write.gap);
         emit_transfer(chunk, emit, i, 1, &r->write);
-        if (r->polls)
-            emit_transfer(chunk, emit, i, 2, &r->first.transfer);
-        if (r->busy_polls)
-            emit_transfer(chunk, emit, i, 3, &r->last_busy.transfer);
-        if (r->ready.device) {
-            emit_transfer(chunk, emit, i, 4, &r->ready.transfer);
+        for (unsigned phase = 0; phase < STATUS_SAMPLES; ++phase)
+            if (r->samples[phase].device)
+                emit_transfer(chunk, emit, i, phase + 2, &r->samples[phase].transfer);
+        if (r->samples[FIRST_READY].device) {
             const struct bracket accepted = r->write.rd.irq;
             /* The sample could be taken anywhere in its command aperture. */
             emit(chunk, "ACCU64/1 EEPREADY %u %u %+d %+d\n", i, !!r->busy_polls,
-                 r->busy_polls ? (int32_t)(r->last_busy.transfer.wr.issue.lo - accepted.hi) : 0,
-                 (int32_t)(r->ready.transfer.rd.irq.hi - accepted.lo));
+                 r->busy_polls ? (int32_t)(r->samples[LAST_BUSY].transfer.wr.issue.lo - accepted.hi) : 0,
+                 (int32_t)(r->samples[FIRST_READY].transfer.rd.irq.hi - accepted.lo));
         }
     }
     for (unsigned i = 0; i < t->writes; ++i) {
         emit_transfer(chunk, emit, i, 5, &t->series.write[i]);
         emit(chunk, "ACCU64/1 EEPBLOCK %u %u %016llx %016llx\n", FIRST_BLOCK + i, t->series.wait_end[i],
-             (unsigned long long)series_word(i), (unsigned long long)t->series.actual[i]);
+             (unsigned long long)series_words[i % 4], (unsigned long long)t->series.actual[i]);
     }
     if (t->series.elapsed) {
         emit_transfer(chunk, emit, 0, 6, &t->series.ready.transfer);
