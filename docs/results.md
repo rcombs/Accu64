@@ -1745,6 +1745,34 @@ The result uses one byte per arm. Bits 0–4 within each
 byte report data and cursors, IRQ/ACK, return and progress,
 load timing, and BUSY/FULL state respectively.
 
+ID 1043 emits `DMAROLLENV` with ID, primary and successor
+source addresses, local starting address and both byte lengths.
+`DMAROLLPROMOTE` gives the visit, release bracket, independent
+promotion bracket, two raw source cursors and STATUS samples,
+and reference failure flags. `DMAROLLPHASE`
+gives the visit, phase index and signed offset from the
+promotion bracket midpoint.
+
+`DMAROLL` gives visit, mode (idle, primary only, queued), phase,
+probe (0 cursor only, 1 CPU load), release and load brackets,
+returned word, pre-launch and post-probe Cause.IP2, and flags.
+`DMAROLLSTATE` adds the pre/post SP_STATUS brackets, BREAK
+bracket, terminal SP_STATUS and raw MI before and after ACK.
+`DMAROLLEND` gives terminal PC, local/source cursors, both LEN
+aliases and the untouched DMEM sentinel. `DMAROLLCURSOR` uses
+the same indices and adds the Count aperture, initial STATUS,
+MEM_ADDR, two DRAM_ADDR reads around MEM_ADDR and LEN, final
+STATUS and source-window classification. Probe type 3 is the full cursor sample just after the
+calibration's transition. Cursor reads in probe 1 follow the load.
+
+`DMAROLLDELTA` gives visit, mode and phase, the load-aperture
+width and signed earliest/latest differences for load start
+and return relative to reference promotion. Result bytes
+cover reference, queued runs, and idle/single controls.
+Bits 0–4 cover terminal payload and cursors, BREAK/ACK,
+promotion reference, returned data or aperture, and the
+queued endpoint and waited-primary checks.
+
 ID 1041 emits `SIPUBENV` with the detected controller mask,
 SI-only latency for each bank, the selected row, stride and
 row count. `SIPUB` gives bank, visit, arm, desired SI-to-SP

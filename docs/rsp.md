@@ -474,6 +474,46 @@ both checkpoint and arm order. Scanout, AI and the DPC are idle.
 [Raw report format](results.md#text) ·
 [Console qualification](qualification.md#cpu-dmem-read-during-queued-rsp-dma)
 
+### CPU DMEM read at DMA ownership rollover
+
+ID 1043 uses a page-aligned 2 KiB incoming DMA from RDRAM to DMEM.
+The RSP queues one 512-byte incoming successor at the same DMEM
+start, from a distinct patterned source. It waits for BUSY to clear
+and executes a common scalar tail before BREAK. The idle and
+single-owner controls use the same code with unused RD_LEN writes
+replaced by NOPs. Each run verifies all 2 KiB of terminal DMEM and
+both outside guards.
+
+Each visit first measures promotion without a CPU DMEM load. It
+brackets the last primary source cursor seen with BUSY/FULL and the
+first successor source cursor. The paired snapshots retain local
+progress and LEN separately. Around that
+reference, the guest visits closely spaced target Counts plus
+early and settled controls. At each queued target one launch
+executes a single uncached LW of the first overlapping word and
+a dependent consume between Count reads. A separate launch takes
+a cursor sample at the target. The CPU takes SP_STATUS readings
+outside the timed LW, and the load arm samples the cursor only
+after the LW returns. Raw MI.SP and the cached Cause.IP2 BREAK
+bracket are checked independently. The next visit reverses target
+order and which member of a pair runs first.
+
+The score requires the primary word at the early anchor and the
+successor word at the settled anchor. Each visit must include a
+primary-word load that takes longer than the idle read, with
+BUSY/FULL before the load and BUSY after it. Either exact
+word is accepted at intermediate phases.
+
+The two payloads identify the bytes returned to the CPU. The
+signed intervals compare the load's issue and return brackets
+with the separate promotion reference. They retain the effect
+of the observer and boot-to-boot spread. A bracket from one
+launch cannot identify the granting owner in another launch.
+The sustained successor-chain probe remains ID 1040.
+
+[Raw report format](results.md#text) ·
+[Console qualification](qualification.md#cpu-dmem-read-at-dma-ownership-rollover)
+
 ### Single-row DMA page splits
 
 ID 1028 launches an RSP program that offers the same single-row read
