@@ -1,5 +1,74 @@
 # Console qualification
 
+## VI register read timing
+
+Two independent cold NTSC N64 boots used the same standalone ROM
+with libdragon `e356bf3f56f7`, the Expansion Pak, and the EverDrive-64
+X7 volatile upload. The ROM SHA-256 is `fb8d20f761ba2faa080231d0b275009cdc056c87ee4d213da96073427c84b004`.
+All 1,536 arms on each boot passed the geometry, readback, sum,
+and device-idle checks. The enabled beam advanced with H_START zero,
+and the format-off arm kept scanout disabled.
+[Fixture and decoder](cpu.md#vi-register-read-timing)
+
+Each table entry below is a signed CP0 Count contrast from the two
+N64 boots. Read-minus-ALU subtracts the otherwise matched arm in the
+same visit. The marginal column measures the two-read arm minus
+each corresponding one-read arm. The last column moves the
+two-read ADDU to the immediate consumer position.
+
+| VI state | Register | First read minus ALU | Second read minus ALU | Two reads minus ALU | Marginal read | Adjacent minus spaced |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| format-off | VI_CURRENT | +11 to +13 | +10 to +12 | +21 to +22 | +9 to +12 | +0 to +1 |
+| format-off | VI_WIDTH | +10 to +11 | +10 to +12 | +21 to +22 | +10 to +12 | +0 to +1 |
+| format-off | MI_VERSION | +5 to +6 | +5 to +6 | +11 to +12 | +5 to +7 | +0 to +1 |
+| aperture-closed | VI_CURRENT | +10 to +11 | +10 to +13 | +21 to +22 | +9 to +12 | +0 to +1 |
+| aperture-closed | VI_WIDTH | +10 to +11 | +10 to +12 | +21 to +24 | +10 to +13 | +0 to +2 |
+| aperture-closed | MI_VERSION | +5 to +6 | +5 to +6 | +11 to +12 | +5 to +7 | +0 to +1 |
+
+These VI_CURRENT spans are absolute Count from the first stamp.
+Each cell reports the middle / final interval. The spaced schedule
+takes the middle stamp before its dependent ADDU. The adjacent
+schedule takes it after the ADDU. Both schedules take the final
+stamp after the dependent consumer.
+
+| Engine | VI state | ALU, spaced | One read in second slot, spaced | Two reads, spaced | Two reads, adjacent |
+| --- | --- | ---: | ---: | ---: | ---: |
+| N64 | format-off | 3/5 | 13 to 14/15 to 16 | 24 to 25/26 to 27 | 25/27 |
+| N64 | aperture-closed | 3/5 | 13 to 14/15 to 16 | 24 to 25/26 to 27 | 25/27 |
+| ares | format-off | 3/5 | 13/15 | 23/25 | 23/25 |
+| ares | aperture-closed | 3/5 | 13/15 | 23/25 | 23/25 |
+| Mupen | format-off | 3/5 | 3/5 | 3/5 | 3/5 |
+| Mupen | aperture-closed | 3/5 | 3/5 | 3/5 | 3/5 |
+
+Selected ares `61d2149d` adds +10 Count for one read and +20 for
+two, on all three registers and both VI states. Selected Mupen
+`6a72aebb` adds zero for these contrasts. Both use the identical
+standalone ROM and pass the functional controls.
+
+The optional host timing check scores median read-minus-ALU
+at both Count stamps. The two N64 boots establish +10 to +12
+for one VI read and +21 to +22 for two, and +5 to +6 for one
+MI_VERSION read and +11 to +12 for two. Both pinned engines
+miss this timing check. The signed sample ranges above retain
+every visit, including the individual longer reads.
+
+The earlier scanout phase ROM `510511eb` retains its own observer
+bracket. At its VI_CURRENT LW site `8000F034`, the usual bracket
+covers two reads and 11 issue slots. Its physical interval was
+26 to 29 Count, compared with 25 to 26 on ares and 5 to 6 on Mupen.
+The matched register probe measures warm CPU MMIO service with
+scanout quiet. The existing phase fixture continues to measure
+the beam aperture and active scanout contention separately.
+
+| Packet | SHA-256 |
+| --- | --- |
+| N64 A | `d14faf21596cc93cab221c19c764143381f072c55e2d2bd71e3062ae16082b08` |
+| N64 B | `3747e62d2ecc0973c12c70912ff9da995971883b93b322e43701f8e5682d4388` |
+| ares | `dbedb0ff9125d77ae21950b9a560391beda54bae0c21ddd70ee0d88388082d6b` |
+| Mupen | `0f5f60a0b52ea39b78d938998e4b00fc1869411ad106d14d6fe2c49eead6a7cf` |
+
+The validation archive is indexed by the read-clock ROM SHA-256.
+
 ## Instruction-cache demand during scanout
 
 The standalone phase cartridge passed its geometry, beam, device-state
