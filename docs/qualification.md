@@ -1,5 +1,85 @@
 # Console qualification
 
+## CPU work at paced END deadlines
+
+ID 1153 matched all 40 trials across two independent cold NTSC
+N64 boots and two same-boot USB reruns. The exact scored ROM
+SHA-256 is `8c0c36c49889168665d02591ec6b2a61c8d9c2f2d4da0e1e21bb179fa78bc5c5`.
+The console used libdragon `e356bf3f56f7`, Expansion Pak,
+EverDrive-64 X7 and four neutral controllers. Every run covered
+all five arms in forward and reverse order. The full color and
+depth hashes `438D4965/16F0EEC5`, interior words, guards, terminal
+cursor and DP acknowledgement passed throughout.
+[Fixture](rdp.md#cpu-work-at-paced-end-deadlines)
+
+The first END follows a common lead-in. The maximum observed
+post-issue lateness was 294 Count. All arms retain Count
+brackets and END/CURRENT/STATUS/raw MI before and after the same
+ten nominal deadlines. The raw trace preserves every aperture.
+Terminal CURRENT and first raw DP have separate brackets.
+The intervals in the first table use the actual first END
+bracket as their origin.
+
+| Arm | N64 terminal CURRENT | N64 raw DP | N64 CURRENT-to-DP tail |
+| --- | ---: | ---: | ---: |
+| bulk MI | +236,680 to +236,994 | +244,180 to +244,475 | +7,434 to +7,549 |
+| cached shadow | +236,936 to +237,127 | +244,424 to +244,648 | +7,434 to +7,569 |
+| paced | +240,836 to +241,197 | +248,338 to +248,697 | +7,453 to +7,567 |
+| register shadow | +236,653 to +237,046 | +244,172 to +244,527 | +7,434 to +7,569 |
+| bulk sparse | +236,624 to +236,811 | +244,123 to +244,291 | +7,433 to +7,568 |
+
+The reciprocal differences below use the common pre-offer clock.
+The CPU lookup and issue sums include the measuring instructions.
+The lookup sum measures cached schedule reads or register
+induction. The issue sum starts after the deadline wait and ends
+after the barrier. Bulk MI also polls between landmarks.
+
+| Contrast | N64 terminal CURRENT | N64 raw DP | N64 CPU lookup sum | N64 CPU issue sum |
+| --- | ---: | ---: | ---: | ---: |
+| Cached shadow minus bulk MI | −248 to +486 | −188 to +507 | +2,510 to +3,250 | +1,660 to +1,714 |
+| Paced minus cached shadow | +3,823 to +4,221 | +3,804 to +4,183 | −328 to +378 | +739 to +747 |
+| Cached shadow minus register shadow | −12 to +358 | +45 to +360 | +113 to +810 | −23 to +1 |
+| Sparse bulk minus bulk MI | −554 to +62 | −496 to +63 | −43 to +0 | −45 to +4 |
+
+The cached shadow-minus-bulk DP envelope spans zero on this workload.
+The extra time from paced END writes is already visible at
+terminal CURRENT. The CURRENT-to-DP tail intervals overlap
+across the arms.
+The timer-2755 stream and its signed intervals are archived as
+motivation. The authored #1153 workload uses its own geometry and
+offer cadence.
+
+The passive ares v20 replay retained the sealed machine objects
+and used ordinary neutral frontend gamepads. It stopped in the
+earlier memory-map probe on an unmapped RCP access at
+`0x04900020` before #1153. The archive retains that log and
+the component pins.
+
+The prior-suite outcome differences against the #1152 ROM were
+none on the first cold boot and #1137 on the second.
+The single #1137 outlier read CURRENT/STATUS `270060/1E8`
+in +8 to +50 Count after the first extension issue began.
+A separate exact-ROM cold boot and its #1137 USB rerun
+both matched the existing check. That cold batch recorded
+the previously observed #398 cursor-band outlier, `0x40000`.
+Both scored cold batches passed #398. The existing #1137 and
+#398 checks are unchanged.
+The known EverDrive #139 behavior was retained. The host suite
+ran 75 tests with three skips and no failures, and all eight
+diagnostic combinations built. Qualification used raw USB.
+
+| Capture | SHA-256 |
+| --- | --- |
+| Cold boot 1 and USB rerun | `831cfc60281adb4d8f4afe87f9543ac4ce9354b281821455c4f58db326834cee` |
+| Cold boot 2 and USB rerun | `839b4100690852c11f4785026dea67ca0c9bdb40eb17da88ff302220f3ba1546` |
+| #1137 control boot and USB rerun | `5d3886e1326229afc2bf9b6303048a4583ac6e52f473b4e6541639ea9b2819a3` |
+| Ares frontend log | `801701e8d49382b300ed9997ce48393a6c782beed0aea00866c0bc31c0b1f0e7` |
+| Timer-2755 ares receipt | `502f223b2791c34b53428b5da83b0af231015e7f2f840c22d6f55357b2601b64` |
+
+The cartridge, raw USB, signed analysis, passive replay and
+build records are archived by cartridge SHA-256 under
+`Accu64Validation/runs`.
+
 ## Shade-only blend at a second width
 
 ID 1152 passed all 32 trials on two independent cold NTSC N64
