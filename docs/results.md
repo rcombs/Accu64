@@ -78,6 +78,16 @@ Start repeats the selected mode. Reason `0x00040000` marks a manual
 [RDP test](rdp.md#manual-rdp-tests) or [memory-map probe](memory-map.md).
 Any of these rows can be run individually.
 
+Reason `0x00100000` marks an on-demand test excluded from automatic batches
+in both modes. Select it with A or `RUN <id>`. A subsequent automatic batch
+sets it back to this skipped result. `LIST` identifies these tests with a
+separate `ACCU64/1 ONDEMAND <id>` line after the ordinary `TEST` line.
+The text checker accepts this reason only for the declared on-demand IDs;
+a missing fixture or another setup failure is still an issue. Intended
+on-demand skips do not warn in the screen summary or count as missing
+observations. Explicit build exclusions take precedence and retain reason
+`0x00010000`.
+
 The optical region starts at (10, 178) in the 320×240 framebuffer. It consists
 of 100×16 cells of 3×3 pixels. Read left to right from the top row, most
 significant bit first. A light cell encodes 1. Use the checksum to reject
