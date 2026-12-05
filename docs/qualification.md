@@ -3072,6 +3072,58 @@ The holdout ROM SHA-256 is
 The exact ROM, USB packets, optical captures and capture verifier
 are archived by ROM SHA-256.
 
+### Signed LoadBlock span holdout
+
+IDs 1148–1150 ran on independent cold NTSC N64 boots on the same ROM
+`49e7176cb19361eeb6d7f5f0bcf6727aeea84adfb208e945d0777a6060aa9d37`. Each boot used the
+pinned libdragon SDK `e356bf3f56f7`, an Expansion Pak, EverDrive-64 X7
+and four neutral controllers. The automatic batch skipped each manual
+arm. USB selected one arm per boot, and the runner powered off before
+the next arm. All three targeted selections matched.
+[Fixture](rdp.md#loadblock-history-before-loadtile)
+
+The same authored RGBA16 texture used image width one and source
+`415F80`. A separately acknowledged prime established the
+image state. The target inherited it without a texture-image reissue.
+All three targets used the 392-byte range `41F000–41F188`,
+tile 3, SL 2507, TL 900, DXT 852, the same tile-4 LoadTile and terminal
+FullSync. Only SH differed. Each arm checked the private source after
+the measurement. Times below are CP0 Count from the END offer.
+
+| ID | SH | Signed texels | CURRENT at END | Raw MI.DP | Settled STATUS |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 1148 | 459 | 2,049 | +93 to +139 | +2,453 to +2,476 | `080` |
+| 1149 | 1099 | 2,689 | +94 to +139 | Clear through +3,750,007 | `0E0` |
+| 1150 | 1739 | 3,329 | +93 to +139 | Clear through +3,750,006 | `0E0` |
+
+A standalone cold midpoint probe first observed `031488/0E0` in
+CURRENT/STATUS, with CURRENT reaching END at +99 to +143 Count and
+no raw MI.DP through 80 ms. Its source was `021F80` with the same page
+offset. The prior standalone boundary boots also completed the
+2,049-texel arm. These observations establish the three tested
+outcomes for this authored history.
+
+The 802-row cold batches each contained 276 observations,
+145 in-range timings, one expected exception,
+the known EverDrive #139 difference and 60 planned skips.
+The cold batch for #1148 also had a #1137 first-extension outlier.
+The #1137 retry read CURRENT/STATUS `270118/170` after
+the first sample read `270028/1A8`.
+The other pre-existing row outcomes matched the preceding ROM.
+All eight diagnostic build modes compiled. The host suite ran 75 tests
+with three skips and no failures. Console qualification used raw USB.
+
+| Capture | SHA-256 |
+| --- | --- |
+| Standalone midpoint cold USB | `2cf88b20f0def705fcc7e86a2d130cdff553f1bebcc099bd5e2059b2d314852f` |
+| Targeted #1148 cold USB | `0cc51f21bc20bcf5214b6fa5f3e0d92397da653b6eae22bc5ac178ab7eef0a33` |
+| Targeted #1149 cold USB | `80a72d5a16421ddcb4920390e4dfc4a2f051ff74565bc2da9a9078783ba1f1c1` |
+| Targeted #1150 cold USB | `1e02f46eab016b184b1278fc6b2d0faf69b38209a35a68b64c35ab64af38a374` |
+
+The exact ROMs, source, raw captures and verifier are archived under
+`Accu64Validation/runs/c01ab7b9e68f6be608521a4c9dd23ce89a22343bed88d2c65cbf7f9b2a64e122/`
+and `Accu64Validation/runs/49e7176cb19361eeb6d7f5f0bcf6727aeea84adfb208e945d0777a6060aa9d37/`.
+
 ## DMA-idle RSP release phase
 
 ROM SHA-256 `3f4633a348020f8d49606a314d78f1cca924047ce2e03c15cca9b0008cc91d73`, source `8d2f8d4`,
