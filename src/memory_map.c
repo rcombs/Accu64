@@ -26,7 +26,7 @@ enum {
 };
 struct map_sample { uint32_t address, before, operand, after; };
 enum {
-    TRACE_MAX = 32, DEFERRED_TRACES = 12,
+    TRACE_MAX = 32, DEFERRED_TRACES = 16,
     /* Diagnostics reuse the early gap freed by their heap-backed SP I/O trace. */
     LATE_MAP_TRACE = MAP_END - ((ACCU64_AI_SETUP_DIAGNOSTIC || ACCU64_CPU_TRAVERSAL ||
                                  ACCU64_RDP_FROZEN_QUEUE) ? 12 : 24),

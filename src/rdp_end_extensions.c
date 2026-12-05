@@ -1350,9 +1350,14 @@ static void emit_dp_ip2(struct text_chunk *chunk, rdp_text_line emit)
 __attribute__((cold)) static void emit_lookahead(struct text_chunk *, rdp_text_line);
 __attribute__((cold)) static void emit_drained_freeze(struct text_chunk *, rdp_text_line);
 __attribute__((cold)) static void emit_shade_blend(unsigned, struct text_chunk *, rdp_text_line);
+__attribute__((cold)) static void emit_end_issue(struct text_chunk *, rdp_text_line);
 
 __attribute__((cold)) void accu_rdp_end_extensions_emit(unsigned id, struct text_chunk *chunk, rdp_text_line emit)
 {
+    if (id == RDP_END_ISSUE_ID) {
+        emit_end_issue(chunk, emit);
+        return;
+    }
     if (id == RDP_SHADE_BLEND_ID || id == RDP_SHADE_NARROW_ID) {
         emit_shade_blend(id, chunk, emit);
         return;
@@ -2112,6 +2117,314 @@ __attribute__((cold)) static void emit_shade_blend(unsigned id, struct text_chun
                      (int32_t)(x->dp.lo - ox.hi - y->dp.hi + oy.lo),
                      (int32_t)(x->dp.hi - ox.lo - y->dp.lo + oy.hi));
             }
+        }
+    }
+}
+
+enum { ISSUE_BULK, ISSUE_SHADOW, ISSUE_PACED, ISSUE_REGISTER, ISSUE_SPARSE, ISSUE_ARMS };
+enum {
+    ISSUE_TRIALS = 2 * ISSUE_ARMS, ISSUE_FIRST_DUE = 2048, ISSUE_FIRST_GAP = 1024,
+    ISSUE_STEP = 384, ISSUE_LEAD = 256,
+    ISSUE_PROLOGUE = 5 * 8, ISSUE_STRIDE = 3 * 8,
+    ISSUE_LIST_BYTES = (6 + GROUPS * (5 + GROUP_DRAWS * TRIANGLE_WORDS / 2)) * 8,
+    ISSUE_LAST = (ISSUE_LIST_BYTES - ISSUE_PROLOGUE + ISSUE_STRIDE - 1) / ISSUE_STRIDE,
+};
+enum { ISSUE_FETCH_TIMING = 256, ISSUE_DP_TIMING = 512 };
+struct issue_entry { uint32_t target, end; };
+struct issue_trial {
+    struct trial stream;
+    uint32_t start, table, proof, lookups, issues, late, writes, polls;
+};
+static struct issue_trial *issue_trials;
+static unsigned issue_count;
+
+static void note_issue_edge(struct bracket *edge, struct bracket sample, bool seen)
+{
+    if (!edge->hi) {
+        if (seen)
+            edge->hi = sample.hi;
+        else
+            edge->lo = sample.lo;
+    }
+}
+
+static void note_issue_sample(struct trial *r, const struct sample *s)
+{
+    note_issue_edge(&r->fetched, s->ticks, s->current == r->end);
+    note_issue_edge(&r->dp, s->ticks, s->mi & MI_DP);
+}
+
+static void wait_issue_sample(struct issue_trial *t, uint32_t target)
+{
+    if (t->stream.arm == ISSUE_BULK && !t->stream.dp.hi) {
+        uint32_t before;
+        while ((before = TICKS_READ() - t->start) < target) {
+            ++t->polls;
+            if (*mi_interrupt & MI_DP) {
+                t->stream.dp.hi = TICKS_READ() - t->start;
+                break;
+            }
+            t->stream.dp.lo = before;
+        }
+    }
+    wait_until(t->start, target);
+}
+
+/* Shared issue loop. Bulk arms visit only the sampling slots, so they do
+ * not traverse the cached schedule. Register shadow visits every slot
+ * but computes the same entries by induction. */
+__attribute__((noinline)) static void run_issue_schedule(struct issue_trial *t,
+                                                         const volatile struct issue_entry *table)
+{
+    struct trial *const r = &t->stream;
+    const unsigned arm = r->arm;
+    const bool bulk = arm == ISSUE_BULK || arm == ISSUE_SPARSE;
+    const bool cached = arm == ISSUE_SHADOW || arm == ISSUE_PACED;
+    uint32_t lookup_ticks = 0, issue_ticks = 0, late = 0, proof = 0, writes = 0;
+    uint32_t target = ISSUE_FIRST_DUE, end = r->from + ISSUE_PROLOGUE;
+    for (unsigned slot = 0; slot <= ISSUE_LAST;) {
+        const bool landmark = slot <= 1 || slot == ISSUE_LAST || slot % 64 == 0;
+        const uint32_t lo = TICKS_READ() - t->start;
+        uint32_t issued_end = end;
+        uint32_t due = target;
+        if (cached) {
+            due = table[slot].target;
+            issued_end = table[slot].end;
+        } else if (slot == ISSUE_LAST) {
+            issued_end = r->end;
+        }
+        lookup_ticks += TICKS_READ() - t->start - lo;
+        proof += due ^ issued_end;
+
+        struct offer *o = NULL;
+        if (landmark) {
+            if (slot)
+                wait_issue_sample(t, due - ISSUE_LEAD);
+            else
+                wait_until(t->start, due - ISSUE_LEAD);
+            o = &r->offers[r->count++];
+            o->target = due;
+            o->end = issued_end;
+            o->before = observe(t->start);
+            note_issue_sample(r, &o->before);
+        }
+        if (slot)
+            wait_issue_sample(t, due);
+        else
+            wait_until(t->start, due);
+        const uint32_t before = TICKS_READ() - t->start;
+        if (arm == ISSUE_PACED || slot == 0) {
+            dpc[DPC_END] = arm == ISSUE_PACED ? issued_end : r->end;
+            ++writes;
+        }
+        dma_barrier();
+        const uint32_t after = TICKS_READ() - t->start;
+        issue_ticks += after - before;
+        if (after - due > late)
+            late = after - due;
+
+        if (o) {
+            o->write = (struct bracket){before, after};
+            o->after = observe(t->start);
+            note_issue_sample(r, &o->after);
+        }
+        unsigned step = 1;
+        if (bulk && slot && slot < ISSUE_LAST) {
+            step = 64 - slot % 64;
+            if (step > ISSUE_LAST - slot)
+                step = ISSUE_LAST - slot;
+        }
+        target += slot ? step * ISSUE_STEP : ISSUE_FIRST_GAP;
+        slot += step;
+        end += step * ISSUE_STRIDE;
+    }
+    t->proof = proof;
+    t->lookups = lookup_ticks;
+    t->issues = issue_ticks;
+    t->late = late;
+    t->writes = writes;
+}
+
+static void settle_issue(struct issue_trial *t)
+{
+    struct trial *const r = &t->stream;
+    while ((!r->fetched.hi || !r->dp.hi) && TICKS_READ() - t->start < END_LIMIT) {
+        if (!r->fetched.hi) {
+            const uint32_t before = TICKS_READ() - t->start;
+            if (dpc[DPC_CURRENT] == r->end)
+                r->fetched.hi = TICKS_READ() - t->start;
+            else
+                r->fetched.lo = before;
+        }
+        if (!r->dp.hi) {
+            const uint32_t before = TICKS_READ() - t->start;
+            if (*mi_interrupt & MI_DP)
+                r->dp.hi = TICKS_READ() - t->start;
+            else
+                r->dp.lo = before;
+        }
+    }
+    r->terminal = observe(t->start);
+    if (r->dp.hi) {
+        *mi_mode = CLEAR_DP;
+        dma_barrier();
+    }
+    r->ack = *mi_interrupt;
+}
+
+static void check_issue_samples(struct trial *r)
+{
+    uint32_t previous_end = 0, previous_current = 0;
+    for (unsigned i = 0; i < r->count; ++i) {
+        const struct offer *o = &r->offers[i];
+        const struct sample *samples[] = {&o->before, &o->after};
+        for (unsigned j = 0; j < 2; ++j) {
+            const struct sample *s = samples[j];
+            if (!i && !j)
+                continue; /* START valid before the first END can retain an old cursor. */
+            const uint32_t upper_end = r->arm == ISSUE_PACED ? o->end : r->end;
+            if ((s->status & FREEZE) || s->end < previous_end || s->end > upper_end ||
+                s->current < r->from || s->current < previous_current || s->current > s->end ||
+                (s->current & 7u) ||
+                ((s->mi & MI_DP) && s->end != r->end))
+                r->failed |= REGISTER_STATE;
+            previous_end = s->end;
+            previous_current = s->current;
+        }
+    }
+}
+
+static bool measure_end_issue(struct issue_trial *t, struct issue_entry *table)
+{
+    struct trial *const r = &t->stream;
+    if (!prime()) {
+        r->failed = SETUP;
+        return false;
+    }
+    uint32_t ends[OFFERS];
+    build_list(ends, false, ORIGINAL);
+    r->from = bus(area(COMMANDS));
+    r->end = ends[OFFERS - 1];
+    r->sp = *sp_status;
+    r->vi = vi[0];
+    r->ai_len = ai[1];
+    r->ai_status = ai[3];
+    if (ends[0] - r->from != ISSUE_PROLOGUE || r->end - r->from != ISSUE_LIST_BYTES ||
+        (r->sp & 0xfu) != 1 || (r->vi & 3u) || r->ai_len || (r->ai_status & 0x80000000u)) {
+        r->failed = SETUP;
+        return false;
+    }
+    uint32_t full_proof = 0, sparse_proof = 0;
+    for (unsigned i = 0; i <= ISSUE_LAST; ++i) {
+        const uint32_t end = i == ISSUE_LAST ? r->end : r->from + ISSUE_PROLOGUE + i * ISSUE_STRIDE;
+        const uint32_t due = i ? ISSUE_FIRST_DUE + ISSUE_FIRST_GAP + (i - 1) * ISSUE_STEP : ISSUE_FIRST_DUE;
+        table[i] = (struct issue_entry){due, end};
+        const uint32_t token = table[i].target ^ table[i].end;
+        full_proof += token;
+        if (i <= 1 || i == ISSUE_LAST || i % 64 == 0)
+            sparse_proof += token;
+    }
+    t->table = (uintptr_t)table;
+    dpc[DPC_START] = r->from;
+    dma_barrier();
+    inflight = true;
+    t->start = TICKS_READ();
+    run_issue_schedule(t, table);
+    settle_issue(t);
+
+    const bool bulk = r->arm == ISSUE_BULK || r->arm == ISSUE_SPARSE;
+    if (t->writes != (r->arm == ISSUE_PACED ? ISSUE_LAST + 1 : 1) ||
+        t->proof != (bulk ? sparse_proof : full_proof) ||
+        t->late > ISSUE_STEP || (r->arm == ISSUE_BULK && !t->polls))
+        r->failed |= SCHEDULE;
+    check_issue_samples(r);
+    const struct sample *s = &r->terminal;
+    if (!r->fetched.hi || !r->dp.hi || s->end != r->end || s->current != r->end ||
+        (s->status & (DPC_BUSY | FREEZE)) || !(s->mi & MI_DP) || (r->ack & MI_DP)) {
+        r->failed |= COMPLETION;
+        return false;
+    }
+    inflight = false;
+    check_surfaces(r, false);
+    if (r->color_hash != 0x438d4965 || r->depth_hash != 0x16f0eec5)
+        r->failed |= DRAW;
+
+    /* Allow variation in retirement independently of the functional checks. */
+    const struct bracket first = r->offers[0].write;
+    const bool paced = r->arm == ISSUE_PACED;
+    if (r->fetched.lo < first.hi + (paced ? 236000 : 233000) ||
+        r->fetched.hi > first.lo + (paced ? 249000 : 241000))
+        r->failed |= ISSUE_FETCH_TIMING;
+    if (r->dp.lo < first.hi + (paced ? 243000 : 240000) ||
+        r->dp.hi > first.lo + (paced ? 257000 : 249000))
+        r->failed |= ISSUE_DP_TIMING;
+    return true;
+}
+
+__attribute__((cold)) static void end_issue(struct accu_result *result)
+{
+    issue_count = 0;
+    if (!idle(result))
+        return;
+    if (!issue_trials)
+        issue_trials = malloc(ISSUE_TRIALS * sizeof *issue_trials);
+    if (!issue_trials) {
+        accu_skip(result, 2);
+        return;
+    }
+    if (!prepare(result))
+        return;
+
+    _Alignas(16) struct issue_entry table[ISSUE_LAST + 1];
+    uint32_t failed = 0;
+    for (unsigned i = 0; i < ISSUE_TRIALS; ++i) {
+        const unsigned arm = i < ISSUE_ARMS ? i : ISSUE_TRIALS - 1 - i;
+        struct issue_trial *const t = &issue_trials[issue_count++];
+        *t = (struct issue_trial){.stream.arm = arm};
+        struct trial *const r = &t->stream;
+        const bool complete = measure_end_issue(t, table);
+        if (r->failed & ~(ISSUE_FETCH_TIMING | ISSUE_DP_TIMING))
+            failed |= 1u << arm;
+        if (r->failed & ISSUE_FETCH_TIMING)
+            failed |= 1u << (ISSUE_ARMS + arm);
+        if (r->failed & ISSUE_DP_TIMING)
+            failed |= 1u << (2 * ISSUE_ARMS + arm);
+        if (!complete)
+            break;
+    }
+    accu_exact(result, failed, 0);
+}
+
+const struct accu_test accu_rdp_end_issue_tests[] = {
+    {RDP_END_ISSUE_ID, "rdp.end-offer-issue-timing", end_issue},
+    {0},
+};
+
+__attribute__((cold)) static void emit_end_issue(struct text_chunk *chunk, rdp_text_line emit)
+{
+    for (unsigned i = 0; i < issue_count; ++i) {
+        const struct issue_trial *const t = &issue_trials[i];
+        emit_trial(RDP_END_ISSUE_ID, i, &t->stream, "RDPISSUE", chunk, emit);
+        emit(chunk, "ACCU64/1 RDPISSUECPU %u %08x %08x %08x %u %u %u %u %u\n",
+             i, t->start, t->table, t->proof, t->lookups, t->issues, t->late, t->writes, t->polls);
+    }
+    static const unsigned pairs[][2] = {
+        {ISSUE_SHADOW, ISSUE_BULK}, {ISSUE_PACED, ISSUE_SHADOW},
+        {ISSUE_SHADOW, ISSUE_REGISTER}, {ISSUE_SPARSE, ISSUE_BULK},
+    };
+    for (unsigned pass = 0; pass < issue_count / ISSUE_ARMS; ++pass) {
+        for (unsigned i = 0; i < sizeof pairs / sizeof *pairs; ++i) {
+            const unsigned a = pairs[i][0], b = pairs[i][1];
+            const struct issue_trial *const x = &issue_trials[pass ? ISSUE_TRIALS - 1 - a : a];
+            const struct issue_trial *const y = &issue_trials[pass ? ISSUE_TRIALS - 1 - b : b];
+            if (!x->stream.fetched.hi || !y->stream.fetched.hi || !x->stream.dp.hi || !y->stream.dp.hi)
+                continue;
+            emit(chunk, "ACCU64/1 RDPISSUEDELTA %u %u %u %d %d %d %d %d %d\n", pass, a, b,
+                 (int32_t)x->stream.fetched.lo - (int32_t)y->stream.fetched.hi,
+                 (int32_t)x->stream.fetched.hi - (int32_t)y->stream.fetched.lo,
+                 (int32_t)x->stream.dp.lo - (int32_t)y->stream.dp.hi,
+                 (int32_t)x->stream.dp.hi - (int32_t)y->stream.dp.lo,
+                 (int32_t)x->lookups - (int32_t)y->lookups, (int32_t)x->issues - (int32_t)y->issues);
         }
     }
 }
