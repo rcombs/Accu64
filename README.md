@@ -14,6 +14,9 @@ Extract `accu64.z64` and boot it from a flashcart or in an emulator. The
 summary appears when the tests finish, followed by rotating result pages.
 Follow the on-screen controls to browse, inspect, or rerun tests.
 
+Controller tests requiring neutral input or a special responder run on demand.
+[Optional SI test details](docs/si-fixtures.md)
+
 Some tests are disabled by default because they can stall the RDP or an
 address-bus transaction.
 [Manual RDP tests](docs/rdp.md#manual-rdp-tests) · [Manual memory-map probes](docs/memory-map.md#run-the-manual-probes)
