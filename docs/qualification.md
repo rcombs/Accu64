@@ -1,5 +1,100 @@
 # Console qualification
 
+## Phase-matched maximal DMEM DMA and RDRAM placement
+
+The scored ROM passed 96 #1035 trials across three cold
+NTSC N64 boots and their targeted reruns. All three boots
+also passed 12 #1036 trials each. All runs used an EverDrive-64
+X7 volatile USB upload, Expansion Pak and four neutral
+controllers. Boots A and C matched all 711 prior outcomes.
+Each 712-row batch had 277 exact matches, 265 observations,
+145 timings in range, an expected BREAK, the known X7 #139
+difference and 23 planned skips. Supplemental boot B
+returned `0x22` on #529 before either DMA case ran. Boot C's
+targeted #529 rerun recorded all four read intervals. OBS
+was unavailable. The qualification uses the USB captures.
+[Fixtures and controls](rsp.md#maximal-dmem-dma-under-concurrent-cpu-dp-and-vi-work)
+
+The scored ROM SHA-256 is
+`3e453edd5954fc241f05353b15e4bcca439a9d5ac3c434c5c306ad96bce4bff0`.
+Its loaded guest matches the fixture revision `448d3ba`
+apart from the captured build label `1cdd20e`. The separate
+primary-only ROM `558d7a6df0569f52e2f4cff4da4352922838c79d277f9c2af6c9d998d16c0621`
+also passed its cold #1035 batch and targeted rerun.
+
+At the +49,152 Count checkpoint, all 144 reported pairs on the
+scored N64 ROM had valid cursors, launch halfline 192 and
+checkpoint halfline 224. Each pair held the other two arm bits
+fixed. These are conservative active-minus-control byte
+intervals over both reciprocal orders and all three boots.
+
+| #1035 contender | N64 cold `3BA000` | N64 rerun `40E000` | ares v20 cold |
+| --- | ---: | ---: | ---: |
+| Uncached minus cached CPU | −180,320 to −175,448 | −99,136 to −89,256 | −103,232 to −94,776 |
+| Visible minus blank VI | −63,488 to −59,120 | −63,360 to −53,864 | +23,208 to +31,360 |
+| Outstanding minus drained DP | −1,536 to +2,952 | −1,152 to +2,824 | −1,096 to +896 |
+
+The lower-source CPU score accepts −215,000 to −155,000
+bytes from `3A0000` through `3C0000`. The upper-source CPU
+score accepts −112,000 to −83,000 for starts at or above
+4 MiB. Other lower allocations use −215,000 to −83,000.
+The VI score accepts −71,000 to −48,500 bytes. These ranges
+include the published `3AC000` cold source, the current
+cold source, and the calibrated upper-source reruns. They
+allow cursor and Count variation. DP cursor effects remain
+observations and the original delivery and terminal checks
+are scored separately.
+
+On the identical scored ROM, ares returned `00000180`, the
+CPU and VI contrast bits. Its original progression, DP and
+terminal checks passed. The published v20 receipt
+`a67149f26cba67a477403ac03283b6d27b7d8c06f320ffc298769f76e2695a88` had the same reversed
+VI effect on the earlier ROM. Mupen v27 returned `00000006`
+for the missing active progress and early DP. Both used
+reference lock `8a70385c82ce767efcf23fbbeb0c489ba28b6224e25add3dea47a4c47533b30d`.
+The passive ares host reader used the sealed machine objects.
+
+### Fixed-address 4 MiB sweep
+
+#1036 drained and acknowledged the RDP list before release,
+kept the VI horizontal window zero and swept the three
+SP addresses with both uncached CPU sources `335840` and
+`535840` on each cold boot. The early checkpoints verified
+each placement relative to 4 MiB. All final cursors and
+LEN aliases matched and all 1,024 words per final DMEM
+row passed. The timing entries are upper-minus-lower CPU
+placement at the same SP address, in signed payload bytes.
+
+| SP layout | N64 +12,288 Count | N64 +49,152 Count | ares +12,288 Count |
+| --- | ---: | ---: | ---: |
+| Below `3C0000` | +27,064 to +29,496 | +70,888 to +74,640 | −1,024 to +640 |
+| Crossing `3F0000` | +16,544 to +18,720 | +16,288 to +18,792 | −640 to +896 |
+| Above `404000` | −896 to +896 | −1,280 to +1,664 | −512 to +640 |
+
+Moving the CPU buffer speeds SP progress when the source
+starts below or crosses 4 MiB. Above 4 MiB the paired ranges
+overlap zero. This places the asymmetric effect within a
+single boot, with the same CPU code and SP descriptor.
+Ares passed #1036's functional checks and its timing
+intervals overlapped zero in all three layouts. Mupen
+returned `00000404` for the early cursor observations.
+The source placements, signed Count brackets, CPU loads,
+DP state and terminal data remain in the exact captures.
+
+| Capture | Raw SHA-256 |
+| --- | --- |
+| N64 primary-only calibration USB | `517964b5e452bd5fa93f8cdacb76d2168840436905f37ace4a15d199c9c0518f` |
+| N64 scored boot A USB | `3476190c0b3cea22ffb924134d51e48934a4ee545fdfa587b3e81c937663841c` |
+| N64 supplemental boot B USB | `33df97376d4ddafa69a035a31362077665898aa00bfd77106ef14aafd02008ed` |
+| N64 scored boot C USB | `9413f1a4cece472e689dfda6c36694a1c9a71797247b3a60aa2e74647349f6f6` |
+| Selected ares #1035 trace | `d04c36dcff9654cb6e714110477259e84cece6d8fff3df664652ccb44465b6f9` |
+| Selected ares #1036 trace | `e29ec1e15ba8a80d45eb952f334184ad1c9154d72cfa96b35460f6b74ee35ba3` |
+| Selected Mupen #1035 trace | `22397c559ea7311592ec55ddb9d2bea40c71e9e10c55e1b2c6d79f6574110f9e` |
+| Selected Mupen #1036 trace | `93a5e1f8d29fb333d674b118eafd2ef09cdd734830e648bd3f35680ce628b5ce` |
+
+The ROMs, ELF images, raw USB, passive native exports and
+verification tools are archived under the scored ROM SHA-256.
+
 ## Compare-only Z blending and RDP fetch backpressure
 
 ID 1140 passed all 32 scored trials on two independent cold
@@ -567,9 +662,9 @@ from otherwise matched cold trials were:
 | Outstanding versus drained DP | −2,440 to +2,176 | −41 to +97 |
 | Visible versus blank VI window | −64,640 to −53,960 | −54 to +89 |
 
-The fixture scores coherent progression, activity, final state
-and payload. The rates and signed contrasts remain observations
-for this workload and source layout. The Y79 trace supplied the
+This ROM scored coherent progression, activity, final state and
+payload and kept the rates and signed contrasts as observations.
+[Later signed scoring and placement controls](#phase-matched-maximal-dmem-dma-and-rdram-placement). The Y79 trace supplied the
 long-descriptor and contention question. Its physical receipt
 SHA-256 is `12f248842a86cf091930dede6fb55e8aff00a1eb40628387fb8e79d0db2eeb91`.
 The Accu64 workload uses authored RSP instructions and synthetic data.
