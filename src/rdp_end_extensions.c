@@ -1349,9 +1349,14 @@ static void emit_dp_ip2(struct text_chunk *chunk, rdp_text_line emit)
 
 __attribute__((cold)) static void emit_lookahead(struct text_chunk *, rdp_text_line);
 __attribute__((cold)) static void emit_drained_freeze(struct text_chunk *, rdp_text_line);
+__attribute__((cold)) static void emit_shade_blend(struct text_chunk *, rdp_text_line);
 
 __attribute__((cold)) void accu_rdp_end_extensions_emit(unsigned id, struct text_chunk *chunk, rdp_text_line emit)
 {
+    if (id == RDP_SHADE_BLEND_ID) {
+        emit_shade_blend(chunk, emit);
+        return;
+    }
     if (id == RDP_DRAINED_FREEZE_ID) {
         emit_drained_freeze(chunk, emit);
         return;
@@ -1836,6 +1841,214 @@ __attribute__((cold)) static void emit_drained_freeze(struct text_chunk *chunk, 
             emit(chunk, "ACCU64/1 RDPDRAINDEPTH %u %u %u %08x %u %u %08x\n", i,
                  t->before_depth.ticks.lo, t->before_depth.ticks.hi, t->before_depth.word,
                  t->held_depth.ticks.lo, t->held_depth.ticks.hi, t->held_depth.word);
+        }
+    }
+}
+
+enum {
+    SHADE_READ = 1, SHADE_FORCE = 2, SHADE_EMPTY = 4, SHADE_ARMS = 5, SHADE_TRIALS = 2 * SHADE_ARMS,
+    SHADE_DRAWS = 8, SHADE_WIDTH = 192, SHADE_ROWS = 80, SHADE_WORDS = 24,
+    SHADE_TIMING = 128, SHADE_OFFERS = FIRST_OFFERS, SHADE_BASE_MODE = BLEND_MODE & ~(0x30 | BLEND_IMAGE_READ | BLEND_FORCE_BLEND),
+};
+struct shade_trial {
+    struct short_trial stream;
+    struct bracket accepted;
+};
+static struct shade_trial shade_blend_trials[SHADE_TRIALS]
+    __attribute__((section(".gnu.linkonce.b.accu64_shade_blend")));
+static unsigned shade_blend_count;
+
+__attribute__((cold)) static void build_shade_blend(struct trial *r)
+{
+    uint32_t *const base = area(COMMANDS);
+    uint32_t *p = base;
+    const unsigned mode = r->arm == SHADE_EMPTY ? SHADE_READ | SHADE_FORCE : r->arm;
+    const uint32_t other = SHADE_BASE_MODE |
+                           (mode & SHADE_READ ? BLEND_IMAGE_READ : 0) |
+                           (mode & SHADE_FORCE ? BLEND_FORCE_BLEND : 0);
+    const uint64_t combiner = RDPQ_COMBINER_SHADE;
+    command(&p, 0xe7000000, 0);
+    command(&p, 0xff100000 | (WIDTH - 1), bus(area(COLOR)));
+    command(&p, 0xfe000000, bus(area(DEPTH)));
+    command(&p, 0xed000000, (WIDTH * 4 << 12) | (HEIGHT * 4));
+    command(&p, 0xfc000000 | ((combiner >> 32) & 0xffffff), (uint32_t)combiner);
+    command(&p, 0xef882c3f, other);
+    r->from = bus(base);
+    r->offers[0].end = bus(p);
+
+    const unsigned width = r->arm == SHADE_EMPTY ? 0 : SHADE_WIDTH;
+    const unsigned y_end = (Y_TOP + SHADE_ROWS) * 4;
+    for (unsigned i = 0; i < SHADE_DRAWS; ++i) {
+        const uint32_t triangle[SHADE_WORDS] = {
+            [0] = 0x0c800000 | y_end,
+            [1] = (y_end << 16) | (Y_TOP * 4),
+            [2] = X << 16, [4] = X << 16, [6] = (X + width) << 16,
+            [7] = 0u - (width << 16) / SHADE_ROWS,
+            [8] = i & 1 ? 0x000000df : 0x00dd0000,
+            [9] = 0x00000080, /* Half alpha, alternating red and green. */
+        };
+        memcpy(p, triangle, sizeof triangle);
+        p += SHADE_WORDS;
+        if (i == SHADE_DRAWS / 2 - 1)
+            r->offers[1].end = bus(p);
+    }
+    command(&p, 0xe9000000, 0);
+    r->offers[2].end = r->end = bus(p);
+    data_cache_hit_writeback(base, (p - base) * sizeof *p);
+    _Static_assert(X + SHADE_WIDTH < WIDTH && Y_TOP + SHADE_ROWS < HEIGHT &&
+                   7 * 8 + SHADE_DRAWS * SHADE_WORDS * 4 <= TEXTURE - COMMANDS,
+                   "The shade-only list and surfaces fit the common RDRAM workspace");
+}
+
+__attribute__((cold)) static struct bracket shade_accept(const struct offer *o, uint32_t start)
+{
+    struct bracket b = {o->write.lo, 0};
+    if (o->after.end == o->end && !(o->after.status & (START_VALID | END_VALID))) {
+        b.hi = o->after.ticks.hi;
+        return b;
+    }
+    do {
+        const uint32_t lo = TICKS_READ() - start;
+        if (dpc[DPC_END] == o->end && !(dpc[DPC_STATUS] & (START_VALID | END_VALID))) {
+            b.hi = TICKS_READ() - start;
+            break;
+        }
+        b.lo = lo;
+    } while (b.lo < END_LIMIT);
+    return b;
+}
+
+__attribute__((cold)) static void check_shade_blend(struct trial *r)
+{
+    volatile const uint32_t *const color = UncachedAddr(area(COLOR));
+    volatile const uint32_t *const depth = UncachedAddr(area(DEPTH));
+    static const unsigned inside[] = {
+        (Y_TOP * WIDTH + X + 16) / 2,
+        ((Y_TOP + SHADE_ROWS / 2) * WIDTH + X + 12) / 2,
+    };
+    static const uint32_t color_hash[] = {0x2aeb15c5, 0xdafb2ce5, 0, 0x808ac9c5, 0x9e4901c5};
+    static const uint32_t inner[] = {0x07010701, 0x07010701, 0x0b830381, 0x54c34481, 0x22232223};
+    for (unsigned i = 0; i < 2; ++i) {
+        r->color[i] = color[inside[i]];
+        r->depth[i] = depth[inside[i]];
+    }
+    r->color_hash = surface_hash(color);
+    r->depth_hash = surface_hash(depth);
+    /* The upper pixel and surface hash vary with the preceding trial
+     * in the force-blend-only arm. Its second pixel repeats. */
+    if (r->color[1] != inner[r->arm] || r->depth_hash != 0x80a09dc5 ||
+        r->depth[0] != clear_depth || r->depth[1] != clear_depth ||
+        (r->arm != SHADE_FORCE &&
+         (r->color[0] != inner[r->arm] || r->color_hash != color_hash[r->arm])))
+        r->failed |= DRAW;
+    r->guard[0] = color[SURFACE_WORDS];
+    r->guard[1] = depth[SURFACE_WORDS];
+    if (r->guard[0] != guard || r->guard[1] != guard ||
+        color[0] != clear_color || color[SURFACE_WORDS - 1] != clear_color)
+        r->failed |= GUARDS;
+}
+
+__attribute__((cold)) static bool measure_shade_blend(struct trial *r, struct bracket *accepted)
+{
+    if (!prime()) {
+        r->failed = SETUP;
+        return false;
+    }
+    r->sp = *sp_status;
+    r->vi = vi[0];
+    r->ai_len = ai[1];
+    r->ai_status = ai[3];
+    build_shade_blend(r);
+    dpc[DPC_START] = r->from;
+    dma_barrier();
+    inflight = true;
+    const uint32_t start = TICKS_READ();
+    for (unsigned i = 0; i < SHADE_OFFERS; ++i) {
+        struct offer *const o = &r->offers[i];
+        o->target = i * OFFER_STEP;
+        offer_end(o, start);
+        ++r->count;
+        if (i && (o->write.lo < o->target || o->write.hi > o->target + 128))
+            r->failed |= SCHEDULE;
+        if ((o->before.mi & MI_DP) || (i + 1 < SHADE_OFFERS && (o->after.mi & MI_DP)) ||
+            (o->after.status & FREEZE) || o->after.end != o->end)
+            r->failed |= REGISTER_STATE;
+        if (i && o->before.current < r->offers[i - 1].end)
+            ++r->backlogged;
+    }
+    *accepted = shade_accept(&r->offers[SHADE_OFFERS - 1], start);
+    finish(r, start);
+    if (!accepted->hi || !r->fetched.hi || !r->dp.hi || r->terminal.end != r->end || r->terminal.current != r->end ||
+        (r->terminal.status & (DPC_BUSY | FREEZE)) || !(r->terminal.mi & MI_DP) || (r->ack & MI_DP)) {
+        r->failed |= COMPLETION;
+        return false;
+    }
+    inflight = false;
+    static const uint32_t window[SHADE_ARMS][2][2] = {
+        {{23000, 26000}, {42000, 46000}},
+        {{56500, 61500}, {96000, 101000}},
+        {{23000, 26000}, {42000, 46000}},
+        {{56500, 61500}, {96000, 101000}},
+        {{1200, 2300}, {5700, 7300}},
+    };
+    const struct bracket write = r->offers[SHADE_OFFERS - 1].write;
+    const struct bracket edges[] = {r->fetched, r->dp};
+    for (unsigned i = 0; i < sizeof edges / sizeof *edges; ++i) {
+        if (edges[i].lo < write.hi + window[r->arm][i][0] ||
+            edges[i].hi > write.lo + window[r->arm][i][1])
+            r->failed |= SHADE_TIMING;
+    }
+    check_shade_blend(r);
+    return true;
+}
+
+__attribute__((cold)) void accu_rdp_shade_blend(struct accu_result *result)
+{
+    shade_blend_count = 0;
+    if (!idle(result) || !prepare(result))
+        return;
+    uint32_t failed = 0;
+    for (unsigned i = 0; i < SHADE_TRIALS; ++i) {
+        const unsigned arm = i < SHADE_ARMS ? i : SHADE_TRIALS - 1 - i;
+        struct shade_trial *const out = &shade_blend_trials[shade_blend_count++];
+        *out = (struct shade_trial){0};
+        struct trial r = {.arm = arm};
+        const bool complete = measure_shade_blend(&r, &out->accepted);
+        memcpy(&out->stream, &r, sizeof out->stream);
+        if (r.failed)
+            failed |= 1u << arm;
+        if (!complete)
+            break;
+    }
+    data_cache_hit_writeback(shade_blend_trials, sizeof shade_blend_trials);
+    accu_exact(result, failed, 0);
+}
+
+__attribute__((cold)) static void emit_shade_blend(struct text_chunk *chunk, rdp_text_line emit)
+{
+    for (unsigned i = 0; i < shade_blend_count; ++i) {
+        const struct shade_trial *const t = &shade_blend_trials[i];
+        struct trial r;
+        memcpy(&r, &t->stream, sizeof t->stream);
+        emit_trial(RDP_SHADE_BLEND_ID, i, &r, "RDPSHADE", chunk, emit);
+        emit(chunk, "ACCU64/1 RDPSHADEACCEPT %u %u %u\n", i, t->accepted.lo, t->accepted.hi);
+    }
+    static const unsigned contrasts[][2] = {
+        {1, 0}, {3, 2}, {2, 0}, {3, 1}, {3, SHADE_EMPTY},
+    };
+    for (unsigned pass = 0; (pass + 1) * SHADE_ARMS <= shade_blend_count; ++pass) {
+        for (unsigned i = 0; i < sizeof contrasts / sizeof *contrasts; ++i) {
+            const unsigned a = contrasts[i][0], b = contrasts[i][1];
+            const struct short_trial *const x = &shade_blend_trials[pass ? SHADE_TRIALS - 1 - a : a].stream;
+            const struct short_trial *const y = &shade_blend_trials[pass ? SHADE_TRIALS - 1 - b : b].stream;
+            if (x->dp.hi && y->dp.hi) {
+                const struct bracket ox = x->offers[SHADE_OFFERS - 1].write, oy = y->offers[SHADE_OFFERS - 1].write;
+                emit(chunk, "ACCU64/1 RDPSHADEDELTA %u %u %u %d %d %d %d\n", pass, a, b,
+                     (int32_t)(x->fetched.lo - ox.hi - y->fetched.hi + oy.lo),
+                     (int32_t)(x->fetched.hi - ox.lo - y->fetched.lo + oy.hi),
+                     (int32_t)(x->dp.lo - ox.hi - y->dp.hi + oy.lo),
+                     (int32_t)(x->dp.hi - ox.lo - y->dp.lo + oy.hi));
+            }
         }
     }
 }

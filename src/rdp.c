@@ -529,6 +529,7 @@ const struct accu_test accu_rdp_tests[] = {
     {RDP_DP_IP2_ID, "rdp.fullsync-ip2-publication", accu_rdp_dp_ip2},
     {RDP_NOP_LOOKAHEAD_ID, "rdp.0d-nop-placement", accu_rdp_nop_lookahead},
     {RDP_DRAINED_FREEZE_ID, "rdp.freeze-after-current-end", accu_rdp_drained_freeze},
+    {RDP_SHADE_BLEND_ID, "rdp.shade-blend-paced-timing", accu_rdp_shade_blend},
     {RSP_GRAPHICS_BREAK_ID, "rsp.break-while-graphics-pending", accu_rsp_graphics_break},
     {RDP_COPY_0D_FIRST, "rdp.copy16-0d-controls", accu_copy_0d_controls},
     {RDP_COPY_0D_FIRST + 1, "rdp.copy16-0d-straight-z", accu_copy_0d_straight_z},

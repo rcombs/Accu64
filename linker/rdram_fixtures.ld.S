@@ -34,6 +34,9 @@
 SECTIONS {
     /* CPU-only snapshots can use space before the fixed RDRAM buffers. */
     .accu64_setup_snapshots (NOLOAD) : ALIGN(16) {
+#if DIAGNOSTIC_ROWS != 0
+        *(.gnu.linkonce.b.accu64_shade_blend)
+#endif
         build/sp_io_full.o(.bss.sp_io_results)
 
         build/memory_map.o(.bss.*)
@@ -134,6 +137,9 @@ SECTIONS {
         build/rdp_end_extensions.o(.bss.ip2_trials)
 #endif
         *(.gnu.linkonce.b.accu64_late_map_traces)
+#if DIAGNOSTIC_ROWS == 0
+        *(.gnu.linkonce.b.accu64_shade_blend)
+#endif
         FIXTURE(copy_marks,         0x80343c80 + COPY_OFFSET, 0x10)
         FIXTURE(copy_texture,       0x80343cc0 + COPY_OFFSET, 0x20)
         FIXTURE(copy_depth,         0x80343d00 + COPY_OFFSET, 0x4000)
