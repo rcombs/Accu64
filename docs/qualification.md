@@ -48,9 +48,12 @@ Selected Mupen v27 passed the cursor, pixel, guard and IRQ
 checks on the identical ROM. It already had both red pixels
 and raw MI.DP set in every disjoint post-END snapshot. The
 N64's corresponding samples kept raw MI.DP clear. The upper
-START raw IRQ interval was −2 to +24 Count in Mupen. Timing
-and early STATUS are recorded separately from the score.
-The reference lock SHA-256 is
+START raw IRQ interval was −2 to +24 Count in Mupen.
+Selected ares v20 also passed the functional checks. Its
+upper START raw IRQ interval was +310 to +342 Count. Its
+host relink reads the final guest packet using sealed
+machine objects. Timing and early STATUS are recorded
+separately from the score. The reference lock SHA-256 is
 `8a70385c82ce767efcf23fbbeb0c489ba28b6224e25add3dea47a4c47533b30d`.
 
 The calibration ROM is
@@ -65,6 +68,7 @@ another authored ROM and is indexed by receipt SHA-256
 | Scored boot A USB | `f1aa0822610efe64eb2a1d0b5050a4b5e32956651bf7c880412ba377acb38449` |
 | Scored boot B USB | `598947a1f5bca8bb36534583b3669c3a6788fc991e4a9481d96a346629eca4fb` |
 | Selected Mupen scored trace | `cc8121ebff1b71c3fe1aa7d9fd499cd682e9268746b4995c615c5897c5c97ca1` |
+| Selected ares scored trace | `776edc4f0ef4fab55927266db9b7c50b44813eedf926cc7adbf375290b738dff` |
 
 The exact ROMs and ELFs, raw USB and corrected optical
 captures, signed timing ranges and verifier are archived
