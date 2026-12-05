@@ -429,6 +429,23 @@ Phases 0–2 retain the ordinary before-offer, after-offer and
 terminal meanings. Bit 3 of each arm's failure byte reports the
 successor state and bit 7 reports the first-extension pair.
 
+ID 1138 emits `RDPVISBASE` with decimal ID, hexadecimal START,
+first END, successor END and final END, then decimal trial count.
+`RDPVIS` gives decimal trial, arm, cutoff and row (0 first covered
+row, 1 last), followed by hexadecimal failure bits, sampled color,
+final first-row, last-row and successor colors, guard and post-ACK
+MI. Arm bits 0–2 enable drawing, the trailing PipeSync and the early
+successor respectively.
+
+`RDPVISTIME` gives decimal trial and five decimal Count brackets.
+They bound the first END, successor END, CPU pixel read, FullSync
+END and first pending MI.DP. `RDPVISSTATE` gives decimal trial,
+phase and Count bounds, then hexadecimal END, CURRENT, STATUS
+and raw MI. Phase 0 follows the pixel read, phase 1 precedes the
+FullSync offer and phase 2 follows the raw DP observation.
+Bits 7 and 8 of the failure bitmap distinguish early and late
+color publication.
+
 IDs 378–379 emit `RDPVI` with decimal ID and launch halfline,
 then hexadecimal list start and terminal address. `RDPVIROW` gives
 decimal ID, repetition, arm (0 blank or 1 visible), and MI.DP

@@ -367,6 +367,40 @@ rendered color, depth and untouched guards. The three paired
 repetitions alternate which arm runs first.
 [Console qualification](qualification.md#leading-pipesync-and-the-first-end-extension)
 
+## Triangle color visibility before FullSync
+
+ID 1138 primes a private RGBA16 surface and offers ten NOPs, an
+original shaded opcode 0D triangle and one trailing qword. The
+triangle starts on a 2 KiB RDRAM boundary. The trailing qword is
+either PipeSync or a NOP. The no-draw controls replace both
+triangles with equal-length NOPs.
+
+All arms write an END at +384 Count. The early-successor arms
+expose a second, disjoint triangle in the same stream. The deferred
+arms repeat the first END and expose that same successor with the
+final FullSync. The final END is offered at +2,048 Count in every
+arm. The SP is halted, VI scanout is disabled and AI is idle.
+
+Each trial takes one uncached CPU halfword read at an interior
+pixel on the first or last covered row. Separate trials sample
+those rows at seven Count targets from +64 to +1,024. The CPU
+brackets the read separately from the immediately following END,
+CURRENT, STATUS and raw MI snapshot. A second device snapshot
+precedes the final FullSync offer. The equal-length no-draw arm
+bounds the CPU read bracket under the same sampling schedule.
+
+The calibrated score uses actual read bounds relative to the
+first END write. A read bracket that ends by +96 Count on the
+first row or +224 on the last row must still show grey. A
+bracket that begins at or after +192 or +320 Count respectively
+must show red. Brackets between those anchors contribute
+observations of the publication transition.
+
+The test verifies both old triangle rows and the successor marker
+after FullSync, checks its acknowledgement, and checks an
+untouched guard on the same framebuffer page. The raw record
+keeps publication and command/IRQ state separate.
+
 ## VI scanout and paced FullSync
 
 IDs 378 and 379 compare the latency from the final CPU write to
