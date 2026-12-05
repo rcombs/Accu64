@@ -56,6 +56,7 @@ until it has been run under those conditions.
 | 1027 | [Ordinary DMA prefix to BREAK](rsp.md#ordinary-dma-prefix-to-break) | Matched no-DMA, serial read, serial write and mixed BUSY/FULL arms with cached CP0 Cause timing, drain, terminal cursors and full payload guards |
 | 1039 | [RSP-side 512-byte DMA visibility](rsp.md#rsp-side-512-byte-dma-visibility) | Single reads and writes, in-page and seam geometry, two fixed BUSY samples, repeated wait reads, matched NOP and CPU BREAK brackets |
 | 1040 | [CPU DMEM read during queued RSP DMA](rsp.md#cpu-dmem-read-during-queued-rsp-dma) | Single uncached progress load at two offsets, one DMA vs queued chain, independent BUSY/FULL and BREAK/ACK |
+| 1041 | [SI publication at a later SP source row](si.md#si-publication-at-a-later-sp-source-row) | Real neutral SI commit before/after a live source marker, disjoint control, exact DMEM word and resident/updated IMEM instruction |
 | 1038 | [Serial 512-byte SP DMA rounds](rsp.md#serial-512-byte-sp-dma-rounds) | Isolated read and write BUSY apertures, quiet matched no-DMA, read/read and read/write rounds, in-page and split geometry, raw IRQ and guards |
 | 1028 | [Single-row DMA page splits](rsp.md#single-row-dma-page-splits) | One and 32 serial reads, no-DMA and matching address-alignment controls, two page pairs, signed Count, terminal cursors and payload guards |
 | 1031 | [Single-row DMA page seam](rsp.md#single-row-dma-page-seam) | Identical 320-byte parcel-size controls, signed quiet BREAK and one-shot joint active cursor samples |

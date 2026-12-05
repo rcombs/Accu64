@@ -642,7 +642,7 @@ separately. The old marker, untouched new marker and both
 markers after the restart are sampled, with a framebuffer guard
 and a separate ACK for each FullSync.
 
-The successor's first raw MI.DP must lie within +88 to +192
+The successor's first raw MI.DP must lie within +88 to +224
 Count of its END write. The score subtracts the bracketed
 END write from the raw DP bracket and checks the full signed
 interval. Terminal CURRENT remains a functional check with

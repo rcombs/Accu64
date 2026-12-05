@@ -1745,6 +1745,32 @@ The result uses one byte per arm. Bits 0–4 within each
 byte report data and cursors, IRQ/ACK, return and progress,
 load timing, and BUSY/FULL state respectively.
 
+ID 1041 emits `SIPUBENV` with the detected controller mask,
+SI-only latency for each bank, the selected row, stride and
+row count. `SIPUB` gives bank, visit, arm, desired SI-to-SP
+phase, DMA source, raced word address, SI destination and
+failure flags. Banks are DMEM/IMEM. Arms are disjoint,
+early publication and late publication. The `SIPUBEDGE`
+indices in order are SP release, SI trigger, first new
+backing word, raw MI.SI, SP source crossing, raw MI.SP
+and PIF upload through write acknowledgement.
+
+`SIPUBSAMPLE` gives bank, visit, arm, sample kind, Count
+bracket, two SP DRAM_ADDR reads, MEM_ADDR, SP and SI status,
+raw MI and the uncached word. Kinds are first publication,
+raw SI and SP crossing. `SIPUBRSP` retains the resident
+witness, RSP cursor before the later read or call, selected
+word or operand, cursor afterward, DMA_BUSY and the DMEM
+P1 word. `SIPUBEND` retains terminal SP status, MEM_ADDR,
+DRAM_ADDR, RD_LEN and PC, the final P1 and marker words
+in RDRAM, and post-ACK MI. `SIPUBDELTA` has signed
+publication-minus-crossing and MI.SI-minus-crossing intervals.
+
+Each failure byte uses bits 0–5 for SI, SP, cursor, order,
+payload and instruction/data selection. Bytes 0 and 1
+cover the disjoint DMEM and IMEM controls. Bytes 2 and 3
+cover the early and late comparisons for each bank.
+
 ID 1155 emits `RDPRING` with ID, reciprocal trial, list
 (0 prior, 1 next), hex START, END and readable START latch,
 then decimal END write, terminal CURRENT and first raw DP

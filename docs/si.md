@@ -565,6 +565,46 @@ The bit-3 value in raw SI_STATUS remains visible in the trace.
 The SI completion check uses interrupt, busy, controller and
 cursor witnesses. [Console qualification](qualification.md#sp-dma-progress-at-si-completion-with-prior-rdp-work)
 
+## SI publication at a later SP source row
+
+ID 1041 uses the same 120-row RSP-issued incoming transfer
+in a DMEM data arm and an IMEM instruction arm. Each 4 KiB
+row starts 4,104 bytes after the previous one. Row 64
+contains a 64-byte SI destination at offset `0xA00`, seeded
+with a distinct old packet. The SI uploads a neutral PIF
+READ program for the detected controller mask and performs
+a real PIF-to-RDRAM transfer. With no controllers it uses
+a terminated no-wire packet through the same DMA path.
+
+The three schedules publish to a disjoint destination,
+publish to row 64 before its marker is fetched, or publish
+to row 64 after the fetch. An idle SI transaction measures
+latency from the start of the PIF upload through raw
+MI.SI for the controller configuration. The guest
+schedules the complete upload and read because PIF work
+can begin during WR64B. The disjoint
+run measures the crossing and drain used to space the two
+overlap schedules. The guest independently brackets the
+first new backing word, raw MI.SI and the SP source/local
+cursor while DMA is active. It requires unambiguous observed
+order and retains the signed Count intervals.
+
+The RSP first samples a resident marker immediately after
+its LEN write. Later it samples the row-64 marker after the
+source cursor advances another 1,024 bytes, with a second
+cursor reading before the corresponding slot in the next
+row. The DMEM arm records the exact marker word and P1
+reply word. The IMEM arm executes the marker as a safe
+`ORI` beyond the PIF terminator and records its operand.
+The instruction driver is identical in every IMEM row.
+The two arms check the old/new data and resident/new
+instruction behavior independently of the later SP IRQ.
+Both verify the complete final DMA bank, SI packet and
+guards, terminal SP cursors, and raw SI and SP ACK.
+
+[Raw report format](results.md#text) ·
+[Console qualification](qualification.md#si-publication-at-a-later-sp-source-row)
+
 ## SP DMA progress and normal completion with an AI FIFO
 
 ID 1024 repeats the drained-RDP setup from 1020 in both arms. The
