@@ -1154,6 +1154,37 @@ SP contrast is outside its range. Bits 0–23 contain the three
 arms’ structural checks in eight-bit groups. Bit 24 records a VI
 setup mismatch. [Console qualification](qualification.md#reciprocal-cpu-and-wrapping-dmem-dma-bandwidth)
 
+### Maximal DMEM DMA under concurrent CPU, DP and VI work
+
+ID 1035 runs one RSP-issued `RD_LEN=FFFFFFFF` into DMEM on an
+Expansion Pak console. The effective geometry is 256 rows of 4,096
+bytes with a 4,088-byte source skip. Each row replaces the entire
+DMEM bank. A resident IMEM program waits for BUSY to drop, then
+executes BREAK with the SP interrupt-on-BREAK disabled.
+
+The trial crosses three independently controlled contenders, then
+repeats the eight arms in reverse order:
+
+- The CPU runs the same checksum and Count loop through cached or
+  uncached aliases of the same private RDRAM words.
+- The same eight-fill RDP list is already complete and acknowledged
+  or is submitted just before SP release.
+- VI runs the same 16-bit mode with a visible window or a zero
+  horizontal window. The RSP release is aligned to halfline 192.
+
+Nine sparse Count checkpoints retain both SP cursors, both LEN
+aliases, BUSY/FULL, VI_CURRENT, DPC status and CURRENT, raw MI and
+completed CPU loads. Two DRAM reads bracket SP_MEM_ADDR and the
+other SP registers. The first four checkpoints must show coherent,
+advancing active cursors. After drain, the test checks both
+terminal cursors and LEN aliases, all 1,024 words from the final
+row, the RDP framebuffer endpoints and DP acknowledgement.
+Progress rates and signed paired effects are reported as intervals
+derived from the raw brackets. The data rate remains an observation.
+
+[Raw report format](results.md#text) ·
+[Console qualification](qualification.md#maximal-dmem-dma-under-concurrent-cpu-dp-and-vi-work)
+
 ## Scalar ADDIU to branch issue timing
 
 Test 1025 times a fixed 2,048-iteration RSP body with BEQ and BNE,

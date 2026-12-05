@@ -1148,6 +1148,32 @@ gives signed loaded-minus-idle CPU read completions and twice the
 signed read-minus-parked DMA-byte midpoint. A DMA difference of
 `-2147483648` denotes an unavailable comparison.
 
+ID 1035 emits `MAXDMEM` with the decimal ID, hexadecimal physical
+source, decimal source span, width, stride and row count, then
+hexadecimal terminal SP_PC, VI_CONTROL, DPC_START and DPC_END.
+Decimal AI_LEN and hexadecimal AI_STATUS follow. `MAXDMEMROW`
+gives decimal repeat and arm, hexadecimal failure bitmap and
+VI_H_START, signed decimal END and release Count brackets in the
+same epoch, hexadecimal final SP_PC, first and last DMEM words,
+decimal word mismatch count, hexadecimal post-ACK MI, then the
+signed decimal DP bracket and hexadecimal raw MI for the early
+drained-DP control. Arm bits 0, 1 and 2 select uncached CPU loads,
+an outstanding RDP list and live VI scanout.
+
+`MAXDMEMEDGE` gives decimal repeat, arm, checkpoint and Count bracket,
+hexadecimal SP_STATUS before and after, decimal BUSY and FULL,
+hexadecimal SP_MEM_ADDR, both SP_DRAM_ADDR reads, RD_LEN and WR_LEN,
+decimal VI_CURRENT, hexadecimal DPC_STATUS, DPC_CURRENT and raw MI,
+signed decimal payload-byte bounds, decimal cumulative CPU loads,
+and the hexadecimal CPU XOR. A payload-byte bound of −1 marks an
+unavailable active cursor. Checkpoint 0 precedes release. Checkpoints
+1–9 target +4,096, +12,288, +24,576, +49,152, +81,920, +110,592,
++139,264, +196,608 and +270,336 Count. Checkpoint 10 is after drain.
+The launch record supplies the reference Count bracket for calculating
+release-relative timings. The aggregate ORs the trial bitmaps. Bits
+0–6 correspond to setup, activity and phase, cursor progression,
+CPU data, DP output and ACK, SP terminal state, and DMEM payload.
+
 IDs 1010–1017 emit `REUSEADDR` with decimal ID and arm, then the
 four hexadecimal KSEG0 ring addresses in traversal order.
 `REUSEROW` gives decimal ID, repeat, arm and elapsed Count, then
