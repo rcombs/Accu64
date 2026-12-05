@@ -1,5 +1,89 @@
 # Console qualification
 
+## SI completion ownership
+
+ID 559 passed all 12 direct-store and restore trials in targeted
+USB selections after two independent cold NTSC N64 boots. The
+scored ROM SHA-256 is `099a774b8ea0107fb1e5c925f3c2fab83f5d82d9c6bb544808f9a4a22508a482`.
+The console used libdragon `e356bf3f56f7`, Expansion Pak, EverDrive
+X7 and four neutral controllers. The on-demand sequence stays
+outside the cold batch. [Fixture](si.md#direct-pif-write-completion-ownership)
+
+The adjacent write preserved `5AC2B83D` in word one, like the
+single-store control. The separated store wrote `A53D47C2`.
+Both immediate busy rejection and later ownership have separate
+checks. All arms observed the hardware WR64B raw IRQ and restored
+all 16 words. There were zero extra IRQs in the 131,072-Count
+masked window after final ACK.
+
+The signed brackets below use each WR64B write as origin. Each
+difference pairs two arms in the same reciprocal order.
+
+| Arm | WR64B idle | First raw MI.SI | Idle minus single | IRQ minus single |
+| --- | ---: | ---: | ---: | ---: |
+| Single | +2,645 to +2,907 | +2,645 to +2,907 | Reference | Reference |
+| Adjacent | +2,735 to +2,844 | +2,735 to +2,844 | −149 to +177 | −149 to +177 |
+| Idle and ACK | +2,758 to +2,907 | +2,758 to +2,907 | −149 to +199 | −149 to +199 |
+
+The motivating Mupen v27 receipt uses `8C0C36C4…`. Its
+instrumented base path accepted overlapping direct writes,
+then retired a later restore and delivered a stale IRQ with
+Joybus idle. The busy-rejection trial rejected the later
+`A53D47C2` store and finished without the late-handler crash.
+The new #559 qualification uses its own ROM and timings.
+
+## Foreground Z rejection timing score
+
+The #1141 timing extension passed both cold batches and their
+targeted selections, with 56 total draw and NOP trials. Surface,
+guard and ACK checks passed. The guest score separates the two
+signed reject-minus-pass intervals from the absolute raw DP
+time and retains the existing signed machine-readable records.
+[Fixture](rdp.md#opaque-triangle-opcodes-and-foreground-z)
+
+| Arm | N64 END to terminal CURRENT | N64 END to raw DP |
+| --- | ---: | ---: |
+| 0F shade pass | +236,193 to +236,485 | +243,699 to +243,952 |
+| 0D shade pass | +239,945 to +240,262 | +243,775 to +244,055 |
+| 0F textured pass | +236,250 to +236,497 | +243,755 to +244,009 |
+| 0F shade reject | +130,548 to +130,728 | +134,665 to +134,841 |
+| 0D shade reject | +132,349 to +132,643 | +134,471 to +134,740 |
+| 0F textured reject | +130,490 to +130,691 | +134,621 to +134,783 |
+| padded NOP | +2,908 to +3,032 | +2,958 to +3,059 |
+
+| Reject minus pass | N64 CURRENT | N64 raw DP | Ares v20 raw DP | Ares retained-Z trial raw DP |
+| --- | ---: | ---: | ---: | ---: |
+| 0F SHADE | −105,916 to −105,488 | −109,248 to −108,902 | −118 to +70 | −96,965 to −96,777 |
+| 0D SHADE | −107,840 to −107,408 | −109,465 to −109,125 | −85 to +88 | −96,937 to −96,764 |
+| 0F TEXEL0 × SHADE | −105,956 to −105,664 | −109,298 to −109,062 | −86 to +86 | −96,934 to −96,757 |
+
+The ares intervals come from the archived `91D513AD…` cartridge.
+Retaining its modeled Z surface across FullSync recovers much of
+the signed rejection contrast with identical measured pixel and
+guard witnesses. Applying the new timing checks retrospectively
+gives `0x0FFF8000` for the sealed capture and
+`0x0FFF8000` for the retained-Z trial. The absolute
+DP times and the signed contrasts still fall outside the scored
+physical bands in both archived runs.
+
+All prior batch row outcomes repeated on both scored cold boots.
+The known EverDrive #139 difference was retained. The host suite
+ran 75 tests with three skips and no failures, and all eight
+diagnostic configurations built. Qualification used raw USB.
+An intervening boot produced no USB bytes and was repeated
+using the same cartridge. Its receipt is retained separately.
+
+| Evidence | SHA-256 |
+| --- | --- |
+| Calibration boot and USB selections | `314ffbd4d42f21cabb0c9faad4fe894c67627109d6da0f232f5c912f45cb0c56` |
+| Cold boot 1 and both USB selections | `8ca152da15c9c0e4598555a79ae59cf21f9a878ea886984a62b978da237132d2` |
+| Cold boot 2 and both USB selections | `081418844e70f8e46b242ab72ab2a685f53ee3c42f5fc73ec932c5ec5660e1f0` |
+| Archived Mupen SI receipt | `4fb1ff746c3ef54da6e46a5f775179d43c5f9a50aa320a9c1286d08752c9ed74` |
+| Archived ares foreground-Z receipt | `2dc91fbe2bca077f2add45d36c19d0bc3f6f3d0e177d920427511d6fd78aded2` |
+
+The exact ROM, raw captures and signed reports are archived by
+ROM SHA-256 under `Accu64Validation/runs`.
+
 ## DPC command admission during the bandwidth window
 
 The extended #1023 passed two independent cold NTSC N64 boots
