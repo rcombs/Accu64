@@ -20,7 +20,9 @@ enum { TRANSITIONS = CASES * ALIAS_STATES * DISTANCES, ARMS = TRANSITIONS + DIST
        TRIALS = VISITS * ARMS };
 enum { BAD_OUTPUT = 1, BAD_INPUT = 2, BAD_DONOR = 4, BAD_COP1 = 8, BAD_IDLE = 16 };
 
-struct edge_cop1 { uint32_t fcsr, product; };
+/* The assembly writes through KSEG1. Reserve a whole cache line so a
+ * dirty cached neighbor cannot write back over the readback words. */
+struct edge_cop1 { uint32_t fcsr, product, padding[2]; };
 struct edge_arm { unsigned operation, state, distance; };
 struct edge_sample { uint32_t count, hash, fcsr, product, bad; };
 static struct edge_sample *edge_trace;
