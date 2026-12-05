@@ -17,9 +17,16 @@ enum { PACED, BULK, NOP_CONTROL, ARMS };
 enum draw_mode { ORIGINAL, TEXEL0_SHADE, SHADE_0F, SHADE_0D };
 enum { TEXTURE_ARMS = 6, TEXTURE_TRIALS = 2 * TEXTURE_ARMS, TEXTURE_WORDS = 16 };
 enum {
+    FIRST_OFFERS = 3, FIRST_TRIALS = 6,
+    FREEZE = 2, SET_FREEZE = 8, CLEAR_FREEZE = 4,
+    HOLD_AT = 2 * OFFER_STEP - 2 * PRE_OFFER, THAW_AT = 4 * OFFER_STEP,
+    HELD_AT = 3 * OFFER_STEP,
+};
+enum {
     SETUP = 1, SCHEDULE = 2, REGISTER_STATE = 4, FETCH_BACKLOG = 8,
     COMPLETION = 16, DRAW = 32, GUARDS = 64,
 };
+enum { SUCCESSOR_STATE = FETCH_BACKLOG, FIRST_PAIR = 128 };
 static const uint32_t paint[2] = {0x07c107c1u, 0xf801f801u};
 static const uint32_t clear_color = 0x22232223, clear_depth = 0xfffcfffc, guard = 0x716d9bc3;
 static volatile uint32_t *const vi = (void *)0xa4400000;
@@ -43,10 +50,22 @@ struct trial {
     struct sample terminal;
     struct offer offers[OFFERS];
 };
+struct status_write {
+    struct bracket ticks;
+    struct sample before, after;
+};
+struct first_trial {
+    struct trial stream;
+    struct status_write hold, thaw;
+    struct sample held;
+    uint32_t frozen;
+};
 static struct trial *trials;
 static unsigned trial_count;
 static struct trial *texture_trials;
 static unsigned texture_trial_count;
+static struct first_trial *first_trials;
+static unsigned first_trial_count;
 static bool inflight;
 
 static uint32_t *area(unsigned offset)
@@ -326,18 +345,17 @@ static void restore_extensions(void)
     accu_rdp_restore();
 }
 
-static bool prepare(struct accu_result *result, struct trial **runs, unsigned count)
+static bool idle(struct accu_result *result)
 {
     if ((*sp_status & 0xfu) != 1 || (vi[0] & 3u) || ai[1] || (ai[3] & 0x80000000u)) {
         accu_skip(result, 1);
         return false;
     }
-    if (!*runs)
-        *runs = malloc(count * sizeof **runs);
-    if (!*runs) {
-        accu_skip(result, 2);
-        return false;
-    }
+    return true;
+}
+
+static bool prepare(struct accu_result *result)
+{
     if (!accu_rdp_claim(result))
         return false;
     inflight = false;
@@ -359,7 +377,15 @@ static bool prepare(struct accu_result *result, struct trial **runs, unsigned co
 __attribute__((cold)) void accu_rdp_end_extensions(struct accu_result *result)
 {
     trial_count = 0;
-    if (!prepare(result, &trials, TRIALS))
+    if (!idle(result))
+        return;
+    if (!trials)
+        trials = malloc(TRIALS * sizeof *trials);
+    if (!trials) {
+        accu_skip(result, 2);
+        return;
+    }
+    if (!prepare(result))
         return;
 
     uint32_t failed = 0;
@@ -388,7 +414,15 @@ static unsigned texture_arm(unsigned index)
 __attribute__((cold)) void accu_rdp_texture_use(struct accu_result *result)
 {
     texture_trial_count = 0;
-    if (!prepare(result, &texture_trials, TEXTURE_TRIALS))
+    if (!idle(result))
+        return;
+    if (!texture_trials)
+        texture_trials = malloc(TEXTURE_TRIALS * sizeof *texture_trials);
+    if (!texture_trials) {
+        accu_skip(result, 2);
+        return;
+    }
+    if (!prepare(result))
         return;
 
     uint32_t failed = 0;
@@ -409,6 +443,156 @@ __attribute__((cold)) void accu_rdp_texture_use(struct accu_result *result)
     accu_exact(result, failed, 0);
 }
 
+static void write_status(struct status_write *w, uint32_t start, uint32_t target, uint32_t word)
+{
+    wait_until(start, target - PRE_OFFER);
+    w->before = observe(start);
+    wait_until(start, target);
+    w->ticks.lo = TICKS_READ() - start;
+    dpc[DPC_STATUS] = word;
+    dma_barrier();
+    w->ticks.hi = TICKS_READ() - start;
+    w->after = observe(start);
+}
+
+static void check_first_surfaces(struct trial *r)
+{
+    volatile const uint32_t *color = UncachedAddr(area(COLOR));
+    volatile const uint32_t *depth = UncachedAddr(area(DEPTH));
+    static const unsigned rows[] = {Y_TOP, Y_BOTTOM};
+    for (unsigned i = 0; i < 2; ++i) {
+        const unsigned word = (rows[i] * WIDTH + X + 8) / 2;
+        r->color[i] = color[word];
+        r->depth[i] = depth[word];
+    }
+    r->color_hash = surface_hash(color);
+    r->depth_hash = surface_hash(depth);
+    r->guard[0] = color[SURFACE_WORDS];
+    r->guard[1] = depth[SURFACE_WORDS];
+    if (r->color[0] != paint[0] || r->depth[0] != 0x1e801e80 ||
+        r->color[1] != clear_color || r->depth[1] != clear_depth)
+        r->failed |= DRAW;
+    if (color[0] != clear_color || depth[0] != clear_depth ||
+        r->guard[0] != guard || r->guard[1] != guard)
+        r->failed |= GUARDS;
+}
+
+static bool measure_first(struct first_trial *t, bool freeze)
+{
+    struct trial *r = &t->stream;
+    t->frozen = freeze;
+    r->arm = freeze;
+    if (!prime()) {
+        r->failed = SETUP;
+        return false;
+    }
+
+    uint32_t ends[OFFERS];
+    /* Retain #1135's prologue and first work group, then offer one FullSync. */
+    build_list(ends, false, ORIGINAL);
+    r->from = bus(area(COMMANDS));
+    uint32_t *next = area(COMMANDS) + (ends[1] - r->from) / 4;
+    uint32_t *const fullsync = next;
+    command(&next, 0xe9000000, 0);
+    data_cache_hit_writeback(fullsync, 8);
+    r->end = bus(next);
+    r->sp = *sp_status;
+    r->vi = vi[0];
+    r->ai_len = ai[1];
+    r->ai_status = ai[3];
+
+    r->offers[0] = (struct offer){.end = ends[0]};
+    r->offers[1] = (struct offer){.target = OFFER_STEP, .end = ends[1]};
+    r->offers[2] = (struct offer){.target = 2 * OFFER_STEP, .end = r->end};
+    dpc[DPC_START] = r->from;
+    dma_barrier();
+    inflight = true;
+    const uint32_t start = TICKS_READ();
+    offer_end(&r->offers[0], start);
+    offer_end(&r->offers[1], start);
+    write_status(&t->hold, start, HOLD_AT, freeze ? SET_FREEZE : 0);
+    offer_end(&r->offers[2], start);
+    wait_until(start, HELD_AT);
+    t->held = observe(start);
+    write_status(&t->thaw, start, THAW_AT, freeze ? CLEAR_FREEZE : 0);
+    r->count = FIRST_OFFERS;
+    finish(r, start);
+
+    for (unsigned i = 0; i < FIRST_OFFERS; ++i) {
+        const struct offer *o = &r->offers[i];
+        if (i && (o->write.lo < o->target || o->write.hi > o->target + 128))
+            r->failed |= SCHEDULE;
+        if (i && o->before.current < r->offers[i - 1].end)
+            ++r->backlogged;
+        if (o->after.end != o->end || o->after.current < r->from || o->after.current > o->end ||
+            (o->after.current & 7u) ||
+            !!(o->before.status & FREEZE) != (freeze && i == 2) ||
+            !!(o->after.status & FREEZE) != (freeze && i == 2) ||
+            (o->before.mi & MI_DP) || (i < 2 && (o->after.mi & MI_DP)))
+            r->failed |= REGISTER_STATE;
+    }
+    if (r->offers[1].before.end != ends[0] || r->offers[1].before.current != ends[0] ||
+        (t->hold.before.status & FREEZE) || !!(t->hold.after.status & FREEZE) != freeze ||
+        !!(t->held.status & FREEZE) != freeze || (t->thaw.after.status & FREEZE) ||
+        t->held.end != r->end || t->thaw.after.end != r->end ||
+        (freeze && ((r->offers[2].after.mi | t->held.mi | t->thaw.before.mi) & MI_DP)))
+        r->failed |= REGISTER_STATE;
+    const struct offer *first = &r->offers[1], *successor = &r->offers[2];
+    if (t->hold.ticks.lo < HOLD_AT || t->hold.ticks.hi > HOLD_AT + 128 ||
+        t->thaw.ticks.lo < THAW_AT || t->thaw.ticks.hi > THAW_AT + 128 ||
+        first->after.ticks.lo < first->write.hi || first->after.ticks.hi - first->write.lo > 96)
+        r->failed |= SCHEDULE;
+    /* The calibration ROM observed this pair in both arms before the status writes. */
+    if (first->after.current != r->from + 0x78 || first->after.status != 0x1e8)
+        r->failed |= FIRST_PAIR;
+    if (!(successor->after.status & COMMAND_BUSY) ||
+        (freeze ? (t->held.current != successor->after.current || !(t->held.status & COMMAND_BUSY)) :
+                  (t->held.current != r->end || (t->held.status & COMMAND_BUSY) || !(t->held.mi & MI_DP))))
+        r->failed |= SUCCESSOR_STATE;
+
+    const struct sample *done = &r->terminal;
+    if (!r->fetched.hi || !r->dp.hi || done->end != r->end || done->current != r->end ||
+        (done->status & (DPC_BUSY | FREEZE)) || !(done->mi & MI_DP) || (r->ack & MI_DP)) {
+        r->failed |= COMPLETION;
+        return false;
+    }
+    inflight = false;
+    check_first_surfaces(r);
+    return true;
+}
+
+__attribute__((cold)) void accu_rdp_first_extension(struct accu_result *result)
+{
+    first_trial_count = 0;
+    if (!idle(result))
+        return;
+    if (!first_trials)
+        first_trials = malloc(FIRST_TRIALS * sizeof *first_trials);
+    if (!first_trials) {
+        accu_skip(result, 2);
+        return;
+    }
+    if (!prepare(result))
+        return;
+
+    uint32_t failed = 0;
+    for (unsigned i = 0; i < FIRST_TRIALS; ++i) {
+        const bool freeze = (i + i / 2) & 1;
+        struct first_trial *t = &first_trials[i];
+        *t = (struct first_trial){0};
+        ++first_trial_count;
+        const bool complete = measure_first(t, freeze);
+        struct trial *r = &t->stream;
+        if (complete && i &&
+            (r->color_hash != first_trials[0].stream.color_hash || r->depth_hash != first_trials[0].stream.depth_hash))
+            r->failed |= DRAW;
+        failed |= r->failed << (8 * freeze);
+        if (!complete)
+            break;
+    }
+    accu_exact(result, failed, 0);
+}
+
 __attribute__((cold)) static void emit_sample(struct text_chunk *chunk, rdp_text_line emit,
                                              const char *kind, unsigned trial, unsigned offer, unsigned phase, const struct sample *s)
 {
@@ -416,8 +600,51 @@ __attribute__((cold)) static void emit_sample(struct text_chunk *chunk, rdp_text
          kind, trial, offer, phase, s->ticks.lo, s->ticks.hi, s->end, s->current, s->status, s->mi);
 }
 
+__attribute__((cold)) static void emit_trial(unsigned id, unsigned i, const struct trial *r,
+                                            const char *kind, struct text_chunk *chunk, rdp_text_line emit)
+{
+    emit(chunk, "ACCU64/1 %s %u %u %u %u %02x %06x %06x %03x %08x %u %08x %u %02x %u %u %u %u\n",
+         kind, id, i, r->arm, r->count, r->failed, r->from, r->end, r->sp, r->vi, r->ai_len, r->ai_status,
+         r->backlogged, r->ack, r->fetched.lo, r->fetched.hi, r->dp.lo, r->dp.hi);
+    emit(chunk, "ACCU64/1 %sPIXELS %u %08x %08x %08x %08x %08x %08x %08x %08x\n",
+         kind, i, r->color_hash, r->depth_hash, r->color[0], r->color[1], r->depth[0], r->depth[1],
+         r->guard[0], r->guard[1]);
+    for (unsigned j = 0; j < r->count; ++j) {
+        const struct offer *o = &r->offers[j];
+        emit(chunk, "ACCU64/1 %sOFFER %u %u %u %06x %u %u\n",
+             kind, i, j, o->target, o->end, o->write.lo, o->write.hi);
+        emit_sample(chunk, emit, kind, i, j, 0, &o->before);
+        emit_sample(chunk, emit, kind, i, j, 1, &o->after);
+    }
+    if (r->terminal.ticks.hi)
+        emit_sample(chunk, emit, kind, i, r->count, 2, &r->terminal);
+}
+
+__attribute__((cold)) static void emit_first(unsigned i, const struct first_trial *t,
+                                            struct text_chunk *chunk, rdp_text_line emit)
+{
+    emit_trial(RDP_FIRST_EXTENSION_ID, i, &t->stream, "RDPFIRST", chunk, emit);
+    const struct status_write *writes[] = {&t->hold, &t->thaw};
+    for (unsigned j = 0; j < 2; ++j) {
+        const struct status_write *w = writes[j];
+        if (!w->ticks.hi)
+            continue;
+        const unsigned word = t->frozen ? (j ? CLEAR_FREEZE : SET_FREEZE) : 0;
+        emit(chunk, "ACCU64/1 RDPFIRSTSTATUS %u %u %02x %u %u\n", i, j, word, w->ticks.lo, w->ticks.hi);
+        emit_sample(chunk, emit, "RDPFIRST", i, j, 3, &w->before);
+        emit_sample(chunk, emit, "RDPFIRST", i, j, 4, &w->after);
+    }
+    if (t->held.ticks.hi)
+        emit_sample(chunk, emit, "RDPFIRST", i, 0, 5, &t->held);
+}
+
 __attribute__((cold)) void accu_rdp_end_extensions_emit(unsigned id, struct text_chunk *chunk, rdp_text_line emit)
 {
+    if (id == RDP_FIRST_EXTENSION_ID) {
+        for (unsigned i = 0; i < first_trial_count; ++i)
+            emit_first(i, &first_trials[i], chunk, emit);
+        return;
+    }
     const bool textured = id == RDP_TEXTURE_USE_ID;
     if (id != RDP_END_EXTENSIONS_ID && !textured)
         return;
@@ -425,23 +652,8 @@ __attribute__((cold)) void accu_rdp_end_extensions_emit(unsigned id, struct text
     const struct trial *runs = textured ? texture_trials : trials;
     const unsigned count = textured ? texture_trial_count : trial_count;
     for (unsigned i = 0; i < count; ++i) {
-        const struct trial *r = &runs[i];
         if (textured)
             emit(chunk, "ACCU64/1 RDPTEXUSEMODE %u %u\n", i, texture_arm(i) / 2);
-        emit(chunk, "ACCU64/1 %s %u %u %u %u %02x %06x %06x %03x %08x %u %08x %u %02x %u %u %u %u\n",
-             kind, id, i, r->arm, r->count, r->failed, r->from, r->end, r->sp, r->vi, r->ai_len, r->ai_status,
-             r->backlogged, r->ack, r->fetched.lo, r->fetched.hi, r->dp.lo, r->dp.hi);
-        emit(chunk, "ACCU64/1 %sPIXELS %u %08x %08x %08x %08x %08x %08x %08x %08x\n",
-             kind, i, r->color_hash, r->depth_hash, r->color[0], r->color[1], r->depth[0], r->depth[1],
-             r->guard[0], r->guard[1]);
-        for (unsigned j = 0; j < r->count; ++j) {
-            const struct offer *o = &r->offers[j];
-            emit(chunk, "ACCU64/1 %sOFFER %u %u %u %06x %u %u\n",
-                 kind, i, j, o->target, o->end, o->write.lo, o->write.hi);
-            emit_sample(chunk, emit, kind, i, j, 0, &o->before);
-            emit_sample(chunk, emit, kind, i, j, 1, &o->after);
-        }
-        if (r->terminal.ticks.hi)
-            emit_sample(chunk, emit, kind, i, r->count, 2, &r->terminal);
+        emit_trial(id, i, &runs[i], kind, chunk, emit);
     }
 }
