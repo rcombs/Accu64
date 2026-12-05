@@ -470,6 +470,22 @@ The 762-row startup batch also matched 1292 and recorded a P2 reset
 timing difference in 541 before any relock. ROM SHA-256
 `80ef0ea04b625f2d4e21d95858ed1f33dcebfe71cca08840c0430c351d0c3442`.
 
+The 775-row ROM built from `bf9c457` completed a cold boot on the same
+NTSC X7 setup. Every default-enabled memory-map probe met its expected
+outcome. Both targeted `RUN 1292` commands again read back zero, and
+the subsequent `RUN 182` and `RUN 1240` commands returned complete
+reports. ID 182 identified the EverDrive.
+
+The cold batch recorded the known X7 boot difference at 139 and two
+timing-sensitive differences from the prior 716-row suite. In ID 398,
+one matched polling pair measured a taken-minus-linear difference of
+896 bytes against the 1,024-byte minimum. The other five pairs measured
+1,896–2,536 bytes. In ID 1137, one first-extension read saw the early
+`270028/1A8` pair. Its retry saw `270118/160` and missed the required
+`270078/1E8` pair. The exact ROM, ELF and USB traces are archived under
+ROM SHA-256
+`1dd7eed3972c5a864141fb42bb553bb805abe2a98f67b15773f560a1621dd752`.
+
 ## Related coverage
 
 - Installed RDRAM has CPU load/store and cache checks and an Expansion Pak
