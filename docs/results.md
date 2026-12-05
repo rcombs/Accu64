@@ -1685,6 +1685,26 @@ the page-split arms. Result bits 0–6 score functional
 and progress checks and bits 7–13 score the long IP2
 brackets in the same seven-arm order.
 
+ID 1039 emits `SP512VIS` with ID, reciprocal visit, delay
+index, arm, actual delay in loop iterations, RDRAM address,
+release upper bound, BREAK/IP2 bracket, Cause and failure
+flags. Arms 0–4 are NOP, read, write, seam read and seam
+write. `SP512VISRSP` gives visit, delay index and arm,
+the two fixed BUSY readbacks, the count of asserted wait
+reads and the terminal RSP MEM_ADDR and DRAM_ADDR.
+`SP512VISEND` gives the same indices, terminal SP_STATUS,
+raw MI, post-ACK MI, PC, CPU MEM_ADDR, DRAM_ADDR and LEN
+aliases, and hashes of the RDRAM and DMEM payloads.
+
+`SP512VISDELTA` gives visit, delay index, arm and control
+arm, then signed release-to-BREAK interval differences
+and the signed difference in asserted wait reads. The
+controls are NOP for in-page arms, the matching in-page
+direction for seam arms, and read for write arms at the
+same placement. Result bits 0–4 score functional checks,
+bits 5–9 score RSP BUSY timing and bits 10–14 score CPU
+BREAK timing, all in arm order.
+
 ID 1155 emits `RDPRING` with ID, reciprocal trial, list
 (0 prior, 1 next), hex START, END and readable START latch,
 then decimal END write, terminal CURRENT and first raw DP

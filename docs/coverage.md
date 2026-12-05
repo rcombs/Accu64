@@ -53,6 +53,7 @@ until it has been run under those conditions.
 | 388 | [Scalar operand visibility within a wrapping IMEM row](rsp.md#rsp-operand-visibility-within-a-wrapping-imem-row) | Row-tagged LUI results at a taken call target and a return delay slot, with resident and drained controls |
 | 392 | [DMEM FC0 and RSP completion timing](rsp.md#scheduler-timing-with-scratch-data-at-dmem-fc0) | Identical RSP instructions and DMA with a changed scratch word after launch, raw MI.SP and signed paired timing |
 | 1027 | [Ordinary DMA prefix to BREAK](rsp.md#ordinary-dma-prefix-to-break) | Matched no-DMA, serial read, serial write and mixed BUSY/FULL arms with cached CP0 Cause timing, drain, terminal cursors and full payload guards |
+| 1039 | [RSP-side 512-byte DMA visibility](rsp.md#rsp-side-512-byte-dma-visibility) | Single reads and writes, in-page and seam geometry, two fixed BUSY samples, repeated wait reads, matched NOP and CPU BREAK brackets |
 | 1038 | [Serial 512-byte SP DMA rounds](rsp.md#serial-512-byte-sp-dma-rounds) | Isolated read and write BUSY apertures, quiet matched no-DMA, read/read and read/write rounds, in-page and split geometry, raw IRQ and guards |
 | 1028 | [Single-row DMA page splits](rsp.md#single-row-dma-page-splits) | One and 32 serial reads, no-DMA and matching address-alignment controls, two page pairs, signed Count, terminal cursors and payload guards |
 | 1031 | [Single-row DMA page seam](rsp.md#single-row-dma-page-seam) | Identical 320-byte parcel-size controls, signed quiet BREAK and one-shot joint active cursor samples |

@@ -414,6 +414,38 @@ both orders.
 
 [Console qualification](qualification.md#serial-512-byte-sp-dma-rounds)
 
+### RSP-side 512-byte DMA visibility
+
+ID 1039 uses one RSP-issued 512-byte descriptor at the
+in-page B or 256+256-byte seam address from #1038.
+Read and write arms have the same local buffer. A matched
+NOP leaves the two address writes and all observation
+instructions in place. Two visits reverse the order of the
+arm and delay combinations.
+
+The guest varies the delay loop after the LEN slot while
+keeping both BUSY instructions at the same PCs. The five
+delays use 1, 17, 21, 24 and 47 loop iterations. With a delay
+of N iterations, the two fixed reads occur at subsequent
+instruction slots 3N+1 and 3N+4. The ordinary three-slot
+BUSY polling loop then counts asserted reads, with one final
+clear read to terminate it. The offsets describe the authored
+instruction schedule. The reads sample visibility as seen by
+the RSP.
+
+The CPU uses the cached Cause/IP2 watcher for the separate
+release-to-BREAK bracket, with one raw MI.SP sample and ACK
+after completion. The guest verifies the RSP and CPU terminal
+cursors, both CPU LEN aliases, all transferred words and
+guards. Signed comparisons pair the in-page arms with the
+NOP at the same delay, and each seam arm with the in-page
+arm in its direction. The score checks the early asserted
+wait counts, the late clear anchor, and the one-way BUSY
+transition separately from the CPU BREAK intervals. The
+trace retains each intermediate pair and wait count.
+
+[Console qualification](qualification.md#rsp-side-512-byte-dma-visibility)
+
 ### Single-row DMA page splits
 
 ID 1028 launches an RSP program that offers the same single-row read
