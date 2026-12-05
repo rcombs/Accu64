@@ -11,10 +11,13 @@ enum { DIRECT, NOP_SLOT, SYNC_SLOT, FENCES };
 enum {
     OFFSET = 0xe00, PC_INITIAL = 0xe20, PC_WRITTEN = 0xe40,
     MAX_PAD = 96, REPEATS = 4, READS = 4, SETTLE_COUNT = 256,
-    IO_FULL = 16, MI_SP = 1, WATCH_STATUS = SP_STATUS_HALTED |
+    IO_FULL = 16, MI_SP = 1, ACTIVITY_BITS = SP_STATUS_HALTED |
         SP_STATUS_DMA_BUSY | SP_STATUS_DMA_FULL | IO_FULL,
 };
-enum { BAD_IDLE = 1, BAD_HALTED = 2, BAD_PAYLOAD = 4 };
+enum {
+    BAD_IDLE = 1, BAD_HALTED = 2, BAD_PAYLOAD = 4,
+    BAD_ASSERT = 8, BAD_DECAY = 16, BAD_CONTROL = 32,
+};
 static const unsigned pads[] = {0, 2, 8, 32, MAX_PAD};
 enum { PADS = sizeof pads / sizeof *pads };
 
@@ -81,7 +84,7 @@ static void restore_sp(void)
     for (unsigned signal = 0; signal < 8; ++signal)
         command |= (saved_status & (SP_STATUS_SIG0 << signal) ?
                     SP_WSTATUS_SET_SIG0 : SP_WSTATUS_CLEAR_SIG0) << (2 * signal);
-    *SP_STATUS = command;
+    *SP_STATUS = command | SP_WSTATUS_CLEAR_INTR;
     settle();
 }
 
@@ -112,15 +115,28 @@ static io_probe configure_probe(unsigned arm, unsigned fence, unsigned pad)
     return (io_probe)(uintptr_t)probe;
 }
 
-static uint32_t verify_trial(struct sp_io_sample *sample, unsigned arm)
+static bool ends_in_imem_write(unsigned arm)
+{
+    return arm == IMEM_W_ONE || arm == IMEM_W_PAIR || arm == PC_IMEM_W || arm == SETUP_W;
+}
+
+static uint32_t verify_trial(const struct sp_io_sample *sample, unsigned arm, unsigned pad)
 {
     uint32_t bad = 0;
-    if ((sample->before & WATCH_STATUS) != SP_STATUS_HALTED ||
-        (sample->settled & WATCH_STATUS) != SP_STATUS_HALTED)
+    if ((sample->before & ACTIVITY_BITS) != SP_STATUS_HALTED ||
+        (sample->settled & ACTIVITY_BITS) != SP_STATUS_HALTED)
         bad |= BAD_IDLE;
-    for (unsigned i = 0; i < READS; ++i)
-        if ((sample->status[i] & (WATCH_STATUS & ~IO_FULL)) != SP_STATUS_HALTED)
+    for (unsigned i = 0; i < READS; ++i) {
+        if ((sample->status[i] & (ACTIVITY_BITS & ~IO_FULL)) != SP_STATUS_HALTED)
             bad |= BAD_HALTED;
+        if (i && (sample->status[i] & IO_FULL))
+            bad |= BAD_DECAY;
+    }
+    /* The combined reset/PC/IMEM arm sometimes still showed FULL at
+     * the latest first-read spacing. Leave that first sample raw. */
+    if ((sample->status[0] & IO_FULL) &&
+        (!ends_in_imem_write(arm) || (pad == MAX_PAD && arm != SETUP_W)))
+        bad |= BAD_CONTROL;
 
     const bool pc_changed = arm == PC_W || arm == PC_IMEM_W || arm == IMEM_PC_W || arm == SETUP_W;
     const bool imem_first = arm >= IMEM_W_ONE && arm <= SETUP_W;
@@ -144,7 +160,7 @@ static void sp_io_full(struct accu_result *r)
     __asm__ volatile("mfc0 %0,$12" : "=r"(cpu_status));
     __asm__ volatile("mtc0 %0,$12; nop; nop; nop" :: "r"(cpu_status & ~1u) : "memory");
     saved_status = *SP_STATUS;
-    if ((saved_status & (WATCH_STATUS | SP_STATUS_SSTEP)) != SP_STATUS_HALTED || (*mi & MI_SP)) {
+    if ((saved_status & (ACTIVITY_BITS | SP_STATUS_SSTEP)) != SP_STATUS_HALTED || (*mi & MI_SP)) {
         accu_skip(r, 1);
         return;
     }
@@ -162,6 +178,7 @@ static void sp_io_full(struct accu_result *r)
                 struct sp_io_sample *repeats = sp_io_results[arm][fence][pad];
                 prime_sp();
                 run(&repeats[0], PC_WRITTEN, new_words[0], new_words[1]); /* Warm the code. */
+                bool first_full = false;
                 for (unsigned n = 0; n < REPEATS; ++n) {
                     struct sp_io_sample *s = &repeats[n];
                     prime_sp();
@@ -169,10 +186,13 @@ static void sp_io_full(struct accu_result *r)
                     run(s, PC_WRITTEN, new_words[0], new_words[1]);
                     settle();
                     s->settled = *SP_STATUS;
-                    s->failed = verify_trial(s, arm);
+                    s->failed = verify_trial(s, arm, pads[pad]);
                     failed |= s->failed;
+                    first_full |= (s->status[0] & IO_FULL) != 0;
                     ++samples_taken;
                 }
+                if (ends_in_imem_write(arm) && pads[pad] == 0 && !first_full)
+                    failed |= BAD_ASSERT;
             }
         }
     }
@@ -187,7 +207,7 @@ const struct accu_test accu_sp_io_tests[] = {
 
 void accu_sp_io_emit(unsigned id, struct text_chunk *chunk, void (*emit)(struct text_chunk *, const char *, ...))
 {
-    if (id != SP_IO_FULL_ID || !samples_taken)
+    if (id != SP_IO_FULL_ID || samples_taken != ARMS * FENCES * PADS * REPEATS)
         return;
     for (unsigned arm = 0; arm < ARMS; ++arm)
         for (unsigned fence = 0; fence < FENCES; ++fence)
