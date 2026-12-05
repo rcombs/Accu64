@@ -64,6 +64,7 @@ late_test_objects += build/cop1_convert.o build/cop1_convert_program.o build/vi_
 late_test_objects += build/memory_map.o build/memory_bus.o build/cpu_copy64.o build/cpu_copy64_loop.o
 late_test_objects += build/rdp_startup.o build/rdp_startup_program.o
 late_test_objects += build/rsp_dmem_rollover.o build/dmem_rollover_program.o
+late_test_objects += build/imem_short_write.o build/imem_short_write_program.o
 objects := $(filter-out $(late_test_objects),$(objects)) $(late_test_objects)
 
 .PHONY: all clean host-test force-batch-config force-build-id

@@ -36,11 +36,8 @@ SECTIONS {
     .accu64_setup_snapshots (NOLOAD) : ALIGN(16) {
 #if DIAGNOSTIC_ROWS != 0
         *(.gnu.linkonce.b.accu64_shade_blend)
-        build/vi_paced_rdp.o(.bss.renderer_tail)
-        build/si.o(.bss.burst_traces)
-        build/rdp_end_extensions.o(.bss.dma512_env .bss.row_saved_vi)
 #endif
-        *(.gnu.linkonce.b.accu64_map_traces)
+        *(.gnu.linkonce.b.accu64_imem_short_write)
         /* Keep the output section present for the layout assertion. */
         . += 16;
     }
@@ -142,6 +139,11 @@ SECTIONS {
         build/wrapping_dma_bandwidth.o(.bss.admit_runs)
 #if DIAGNOSTIC_ROWS == 0
         *(.gnu.linkonce.b.accu64_shade_blend)
+#else
+        *(.gnu.linkonce.b.accu64_map_traces)
+        build/vi_paced_rdp.o(.bss.renderer_tail)
+        build/si.o(.bss.burst_traces)
+        build/rdp_end_extensions.o(.bss.dma512_env .bss.row_saved_vi)
 #endif
         FIXTURE(copy_marks,         0x80343c80 + COPY_OFFSET, 0x10)
         FIXTURE(copy_texture,       0x80343cc0 + COPY_OFFSET, 0x20)

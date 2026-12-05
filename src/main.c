@@ -14,6 +14,7 @@
 #include "device_overlap.h"
 #include "dmem_bandwidth.h"
 #include "fault.h"
+#include "imem_short_write.h"
 #include "report.h"
 #include "rdp_vi.h"
 #include "rdp_test.h"
@@ -39,7 +40,7 @@
 #include "mode_config.inc"
 #include "build_id.inc"
 
-#define MAX_TESTS (759 + MAP_END - MAP_FIRST + 2 * ACCU64_AI_SETUP_DIAGNOSTIC + ACCU64_CPU_TRAVERSAL + ACCU64_RDP_FROZEN_QUEUE)
+#define MAX_TESTS (760 + MAP_END - MAP_FIRST + 2 * ACCU64_AI_SETUP_DIAGNOSTIC + ACCU64_CPU_TRAVERSAL + ACCU64_RDP_FROZEN_QUEUE)
 #define MAX_PAGES ((MAX_TESTS + ACCU_PAGE_SIZE - 1) / ACCU_PAGE_SIZE)
 #define GRID_X 10
 #define GRID_Y 178
@@ -213,7 +214,7 @@ static void run_range(unsigned first, unsigned last, bool batch, const uint16_t 
 #endif
                          (id >= RDP_VI_RETRACE && id <= RDP_VI_CENSUS) || id == SI_SP_DP_ID || id == SP_IMEM_DPC_ID || id == RDP_FILL_COST || id == RDP_VI_YIELD_WRAP || id == RDP_VI_RENDERER_TAIL ||
                          id == AI_CONTINUITY_ID || id == SI_SP_AI_ID || id == RSP_SCALAR_BRANCH_ID || id == RSP_FC0_ID || id == RSP_DMA_PREFIX_ID || id == RSP_DMA_ROW_ID || id == RSP_DMA_SEAM_ID || id == RSP_RELEASE_PHASE_ID || id == RSP_RELEASE_LENGTH_ID || id == SP_IMEM_QUEUE_ID || id == SP_IMEM_OFFER_ID || id == SP_IMEM_CURSOR_ID || id == SI_AI_DP_ID || id == PRIOR_DP_SP_ID || id == SI_DP_VI_ID || id == SI_SP_PUBLICATION_ID || id == SI_SP_HALTED_ID || id == SP_IO_FULL_ID ||
-                         id == SP_IMEM_SLOT_ID || id == SP_IMEM_RETIRE_ID || id == SP_IMEM_BRANCH_ID || id == RDP_WRAP_ID || id == RDP_WRAP_QUEUE_ID || id == RDP_TEXTURE_LOAD_ID || id == RDP_TEXTURE_DXT_ID || id == RDP_TEXTURE_WIDTH_ID || id == RDP_OPAQUE_TRIANGLE_ID || id == RDP_OPAQUE_MODE_ID || id == RDP_OPAQUE_PLACEMENT_ID || id == RDP_OPAQUE_DEVICE_PLACEMENT_ID || id == RDP_END_EXTENSIONS_ID || id == RDP_TEXTURE_USE_ID || id == RDP_FIRST_EXTENSION_ID || id == RDP_TRIANGLE_VISIBILITY_ID || id == RDP_DISJOINT_TRIANGLE_ID || id == RDP_BLEND_FIFO_ID || id == RDP_OPAQUE_OPCODE_ID || id == RDP_DP_IP2_ID || id == RDP_NOP_LOOKAHEAD_ID || id == RSP_GRAPHICS_BREAK_ID || id == RSP_IMEM_HALT_ID || id == SP_IMEM_MIXED_ID || id == SP_IMEM_MIRROR_ID || manual_rdp ||
+                         id == SP_IMEM_SLOT_ID || id == SP_IMEM_RETIRE_ID || id == SP_IMEM_BRANCH_ID || id == RDP_WRAP_ID || id == RDP_WRAP_QUEUE_ID || id == RDP_TEXTURE_LOAD_ID || id == RDP_TEXTURE_DXT_ID || id == RDP_TEXTURE_WIDTH_ID || id == RDP_OPAQUE_TRIANGLE_ID || id == RDP_OPAQUE_MODE_ID || id == RDP_OPAQUE_PLACEMENT_ID || id == RDP_OPAQUE_DEVICE_PLACEMENT_ID || id == RDP_END_EXTENSIONS_ID || id == RDP_TEXTURE_USE_ID || id == RDP_FIRST_EXTENSION_ID || id == RDP_TRIANGLE_VISIBILITY_ID || id == RDP_DISJOINT_TRIANGLE_ID || id == RDP_BLEND_FIFO_ID || id == RDP_OPAQUE_OPCODE_ID || id == RDP_DP_IP2_ID || id == RDP_NOP_LOOKAHEAD_ID || id == RSP_GRAPHICS_BREAK_ID || id == RSP_IMEM_HALT_ID || id == SP_IMEM_MIXED_ID || id == SP_IMEM_MIRROR_ID || id == SP_IMEM_SHORT_WRITE_ID || manual_rdp ||
                          id == DMEM_BW_MAX_ID || id == DMEM_BW_BANK_ID || id == DMEM_BW_MATCH_ID || (id >= DMEM_BW_FIRST && id <= DMEM_BW_LAST);
         /* Drain SDK Joybus before the first batch case, whichever test the
          * schedule selects. Individual runs drain only for bus-sensitive cases. */
@@ -495,6 +496,8 @@ static void publish(void)
         accu_overlap_emit(id, &chunk, text_line);
         if (id == RSP_DMEM_ROLLOVER_ID)
             accu_dmem_rollover_emit(&chunk, text_line);
+        if (id == SP_IMEM_SHORT_WRITE_ID)
+            accu_imem_short_write_emit(&chunk, text_line);
         accu_rsp_timing_emit(id, &chunk, text_line);
         accu_sp_io_emit(id, &chunk, text_line);
         accu_dmem_bw_emit(id, &chunk, text_line);
@@ -971,6 +974,7 @@ int main(void)
     register_tests(accu_ai_tests);
     register_tests(accu_si_tests);
     register_tests(accu_overlap_tests);
+    register_tests(accu_imem_short_write_tests);
     register_tests(accu_dmem_bw_tests);
     register_tests(accu_pi_tests);
     register_tests(accu_memory_tests);

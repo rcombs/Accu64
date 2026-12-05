@@ -3,6 +3,7 @@
 #include "memory_map.h"
 #include "cpu_rsp_timing.h"
 #include "imem_observer.h"
+#include "imem_short_write.h"
 #include "device_overlap.h"
 #include "dmem_bandwidth.h"
 #include "rsp_active_mem.h"
@@ -5808,4 +5809,33 @@ __attribute__((cold)) void accu_si_sp_stage(uint32_t source, uint32_t threshold,
     *sp_pc = PROGRAM_OFFSET;
     sp_registers[STATUS] = SP_STOP | SP_ACK_IRQ | SP_CLEAR_BROKE | SP_CLEAR_STEP | SP_SET_BREAK_IRQ;
     sync_access();
+}
+
+__attribute__((cold)) bool accu_imem_short_write_prepare(struct imem_short_write_geometry *g,
+                                                         const uint32_t *code, unsigned words)
+{
+    enum { DESTINATION_OFFSET = PROGRESS_WIDTH + 0x180 };
+    _Static_assert(MAX_IMEM_LOCAL == ISW_LOCAL && PROGRESS_WIDTH == 4096 &&
+                   PROGRESS_SKIP == 4088 && MAX_IMEM_ROWS == 256, "Short-write primary DMA geometry");
+    _Static_assert(DESTINATION_OFFSET % 8 == 0 && DESTINATION_OFFSET - 8 >= PROGRESS_WIDTH &&
+                   DESTINATION_OFFSET + 16 <= PROGRESS_STRIDE, "Guarded write fits in the first source gap");
+    const unsigned regs[] = {8, 9, 10};
+    if (words > PROGRAM_WORDS || !acquire_max_imem_source() ||
+        !save_wrapping_imem(regs, sizeof regs / sizeof *regs, words, 0, ISW_MAILBOX_BYTES / 4))
+        return false;
+    imem_queue_quiet();
+    const uint32_t base = (uintptr_t)max_imem_source & 0x007fffffu;
+    *g = (struct imem_short_write_geometry){base, base + MAX_IMEM_SPAN, base + DESTINATION_OFFSET};
+    stage_wrapping_imem(code, words, (MAX_IMEM_LOCAL & 0xfff) / 4, words, 0);
+    return true;
+}
+
+__attribute__((cold)) bool accu_imem_short_write_payload(void)
+{
+    const uint32_t *last = max_imem_source + (MAX_IMEM_ROWS - 1) * PROGRESS_STRIDE / 4;
+    const unsigned local = (MAX_IMEM_LOCAL & 0xfff) / 4;
+    for (unsigned i = 0; i < PROGRESS_WIDTH / 4; ++i)
+        if (sp_imem[(local + i) & 1023u] != last[i])
+            return false;
+    return true;
 }
