@@ -291,6 +291,7 @@ static void bw_rdp_only(struct accu_result *r) { bandwidth_case(r, RDP_ONLY); }
 enum {
     MAX_CPU = 1, MAX_DP = 2, MAX_VI = 4, MAX_ARMS = 8, MAX_REPEATS = 2,
     MAX_PROGRESS_SAMPLES = 4, MAX_READ_WORDS = 64,
+    MAX_CONTRAST_POINT = 3, MAX_CONTRAST_PHASE = 224,
     MAX_DMA_FLAGS = SP_STATUS_DMA_BUSY | SP_STATUS_DMA_FULL,
 };
 static const uint32_t max_targets[] = {
@@ -300,6 +301,7 @@ enum { MAX_POINTS = sizeof max_targets / sizeof *max_targets };
 enum {
     MAX_SETUP = 1, MAX_ACTIVITY = 2, MAX_PROGRESS = 4, MAX_CPU_DATA = 8,
     MAX_DP_DATA = 16, MAX_TERMINAL = 32, MAX_PAYLOAD = 64,
+    MAX_CPU_CONTRAST = 128, MAX_VI_CONTRAST = 256, MAX_PHASE_CONTRAST = 512,
 };
 
 struct max_edge {
@@ -497,6 +499,75 @@ setup:
     return false;
 }
 
+enum { PAIR_ACTIVE = 1, PAIR_PHASE = 2 };
+
+struct max_delta {
+    int32_t first, last, loads, control_lo, control_hi, active_lo, active_hi;
+    unsigned flags;
+};
+
+static bool max_phase(const struct max_trial *t, const struct max_edge *e)
+{
+    const uint32_t target = max_targets[MAX_CONTRAST_POINT];
+    return (t->before.vi & 0x3feu) == PHASE && (e->vi & 0x3feu) == MAX_CONTRAST_PHASE &&
+           e->lo >= t->release_hi + target - 256 && e->hi <= t->release_lo + target + 640;
+}
+
+static struct max_delta max_delta(const struct max_trial *control, const struct max_trial *active, unsigned point)
+{
+    const struct max_edge *const a = &active->points[point];
+    const struct max_edge *const c = &control->points[point];
+    struct max_delta d = {
+        .first = INT32_MIN, .last = INT32_MIN,
+        .loads = (int32_t)a->loads - (int32_t)c->loads,
+        .control_lo = (int32_t)(c->lo - control->release_hi),
+        .control_hi = (int32_t)(c->hi - control->release_lo),
+        .active_lo = (int32_t)(a->lo - active->release_hi),
+        .active_hi = (int32_t)(a->hi - active->release_lo),
+    };
+    if (a->first >= 0 && c->first >= 0) {
+        d.flags |= PAIR_ACTIVE;
+        d.first = a->first - c->last;
+        d.last = a->last - c->first;
+    }
+    if (point == MAX_CONTRAST_POINT && max_phase(control, c) && max_phase(active, a))
+        d.flags |= PAIR_PHASE;
+    return d;
+}
+
+static uint32_t max_timing_failures(const struct max_trace *t)
+{
+    /* The earlier cold sources 3AC000–3BA000 share this calibration.
+     * The targeted source 401000 has a separate observed CPU band.
+     * Other allocations use the full observed envelope with margin. */
+    const uint32_t source = t->g.source;
+    const int32_t cpu_lo = source >= 0x400000 ? -112000 : -215000;
+    const int32_t cpu_hi = source >= 0x3a0000 && source <= 0x3c0000 ? -155000 : -83000;
+    uint32_t failed = 0;
+    for (unsigned r = 0; r < MAX_REPEATS; ++r) {
+        for (unsigned arm = 0; arm < MAX_ARMS; ++arm) {
+            for (unsigned bit = MAX_CPU; bit <= MAX_VI; bit <<= 2) {
+                if (arm & bit)
+                    continue;
+                const struct max_trial *const control = &t->trial[r][arm];
+                const struct max_trial *const active = &t->trial[r][arm | bit];
+                const struct max_delta d = max_delta(control, active, MAX_CONTRAST_POINT);
+                if (!(d.flags & PAIR_ACTIVE))
+                    continue; /* The individual progress checks diagnose missing cursors. */
+                if (!(d.flags & PAIR_PHASE)) {
+                    failed |= MAX_PHASE_CONTRAST;
+                    continue;
+                }
+                if (bit == MAX_CPU && (d.first < cpu_lo || d.last > cpu_hi))
+                    failed |= MAX_CPU_CONTRAST;
+                if (bit == MAX_VI && (d.first < -71000 || d.last > -48500))
+                    failed |= MAX_VI_CONTRAST;
+            }
+        }
+    }
+    return failed;
+}
+
 __attribute__((cold)) static void max_bandwidth(struct accu_result *result)
 {
     if (max_trace)
@@ -557,6 +628,8 @@ __attribute__((cold)) static void max_bandwidth(struct accu_result *result)
         }
     }
 scored:
+    if (max_trace->trials == MAX_REPEATS * MAX_ARMS)
+        failed |= max_timing_failures(max_trace);
     accu_exact(result, failed, 0);
 }
 
@@ -597,6 +670,21 @@ __attribute__((cold)) static void emit_max_bandwidth(struct text_chunk *chunk, d
             for (unsigned i = 0; i < MAX_POINTS; ++i)
                 emit_max_edge(chunk, emit, repeat, arm, i + 1, &r->points[i]);
             emit_max_edge(chunk, emit, repeat, arm, MAX_POINTS + 1, &r->final);
+        }
+        for (unsigned bit = MAX_CPU; bit <= MAX_VI; bit <<= 1) {
+            for (unsigned arm = 0; arm < MAX_ARMS; ++arm) {
+                if (arm & bit)
+                    continue;
+                const struct max_trial *const control = &t->trial[repeat][arm];
+                const struct max_trial *const active = &t->trial[repeat][arm | bit];
+                if (!control->points[MAX_CONTRAST_POINT].hi || !active->points[MAX_CONTRAST_POINT].hi)
+                    continue;
+                const struct max_delta d = max_delta(control, active, MAX_CONTRAST_POINT);
+                emit(chunk, "ACCU64/1 MAXDMEMDELTA %u %u %u %u %u %02x %+d %+d %+d %d %d %d %d %u %u\n",
+                     repeat, MAX_CONTRAST_POINT + 1, bit, arm, arm | bit, d.flags, d.first, d.last, d.loads,
+                     d.control_lo, d.control_hi, d.active_lo, d.active_hi,
+                     control->points[MAX_CONTRAST_POINT].vi, active->points[MAX_CONTRAST_POINT].vi);
+            }
         }
     }
 }

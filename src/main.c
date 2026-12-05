@@ -182,7 +182,7 @@ static void run_range(unsigned first, unsigned last, bool batch, const uint16_t 
                          (id >= RDP_VI_RETRACE && id <= RDP_VI_CENSUS) || id == SI_SP_DP_ID || id == SP_IMEM_DPC_ID || id == RDP_FILL_COST ||
                          id == SI_SP_AI_ID || id == RSP_SCALAR_BRANCH_ID || id == RSP_FC0_ID || id == RSP_DMA_PREFIX_ID || id == RSP_DMA_ROW_ID || id == RSP_DMA_SEAM_ID || id == RSP_RELEASE_PHASE_ID || id == RSP_RELEASE_LENGTH_ID || id == SP_IMEM_QUEUE_ID || id == SP_IMEM_OFFER_ID || id == SP_IMEM_CURSOR_ID || id == SI_AI_DP_ID || id == PRIOR_DP_SP_ID || id == SI_DP_VI_ID || id == SP_IO_FULL_ID ||
                          id == SP_IMEM_SLOT_ID || id == SP_IMEM_RETIRE_ID || id == SP_IMEM_BRANCH_ID || id == RDP_WRAP_ID || id == RDP_WRAP_QUEUE_ID || id == RDP_TEXTURE_LOAD_ID || id == RDP_TEXTURE_DXT_ID || id == RDP_TEXTURE_WIDTH_ID || id == RDP_OPAQUE_TRIANGLE_ID || id == RDP_OPAQUE_MODE_ID || id == RDP_OPAQUE_PLACEMENT_ID || id == RDP_OPAQUE_DEVICE_PLACEMENT_ID || id == RDP_END_EXTENSIONS_ID || id == RDP_TEXTURE_USE_ID || id == RDP_FIRST_EXTENSION_ID || id == RDP_TRIANGLE_VISIBILITY_ID || id == RDP_DISJOINT_TRIANGLE_ID || id == RDP_BLEND_FIFO_ID || id == RSP_GRAPHICS_BREAK_ID || id == RSP_IMEM_HALT_ID || id == SP_IMEM_MIXED_ID || id == SP_IMEM_MIRROR_ID || manual_rdp ||
-                         (id >= DMEM_BW_FIRST && id <= DMEM_BW_LAST);
+                         id == DMEM_BW_MAX_ID || (id >= DMEM_BW_FIRST && id <= DMEM_BW_LAST);
         /* Drain SDK Joybus before the first batch case, whichever test the
          * schedule selects. Individual runs drain only for bus-sensitive cases. */
         if ((batch || quiet_bus) && !si_prepared) {
