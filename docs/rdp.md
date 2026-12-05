@@ -340,6 +340,25 @@ texture contrasts are reported as observations. ID 1135 retains
 the fetch backlog check.
 [Console qualification](qualification.md#rdp-draw-side-texture-use-at-fixed-end-offsets)
 
+### Penultimate 0D padding placement
+
+ID 1143 moves zero through eight NOP qwords from after the
+penultimate padded 0D triangle in #1136 to immediately before it.
+The same 64 shaded Z triangles, sixteen LoadBlocks, total list
+length and END offsets run in every arm. The following triangle
+and FullSync stay at fixed addresses. The paced arms retain
+#1136's 8,192-Count schedule. The bulk arms use one END write.
+Each schedule runs in forward and reverse placement order.
+
+The test checks the offer schedule, output color and depth
+hashes, guards, terminal cursors and DP acknowledgement. The
+USB trace brackets accepted END, the cursor passing the shifted
+triangle packet, CURRENT reaching final END, and first raw MI.DP.
+It reports each event's signed difference from zero moved
+NOPs within the same submission schedule and sweep direction.
+The timing brackets are measurements of this list and schedule.
+[Console qualification](qualification.md#penultimate-0d-padding-placement)
+
 ### Opaque triangle opcodes and foreground Z
 
 ID 1141 uses the same original vertices and descending depth
