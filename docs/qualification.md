@@ -1,5 +1,90 @@
 # Console qualification
 
+## Graphics RSP yields with a live list wrap
+
+ID 1145 passed on three cold NTSC N64 boots and targeted USB
+reruns with an Expansion Pak, EverDrive-64 X7 and four neutral
+controllers. Two boots used ROM `bb7a04d3077078ebe34221619d069ade3d04545cceabf84272de65150af40a20`.
+The landing boot used ROM `f1dc295f27ca94425c6f74c44666a1425ee1b3d9fd80d3ea2076e876057af378`.
+Each sweep covered six reciprocal linear and wrapped trials.
+All 36 trials matched the three graphics SP events, two audio
+SP events, final surfaces and DP acknowledgement. #381 matched
+on each cold boot and its targeted rerun.
+[Fixture](rdp.md#graphics-rsp-yields-with-a-live-list-wrap)
+
+The first yield showed unread old range data in both arms.
+START was `31CDD0`, END was `31D078` and CURRENT was `31CEC0`
+through all three cold captures and their targeted reruns.
+After the second graphics segment the lower START offer read
+`31C9D0 / 31CA00 / 31CEC0` in START, END and CURRENT. After
+final SP the wrapped arm still held `31C9D0 / 31CA50 / 31CEC0`
+with both valid bits (STATUS `768` or `760`). The lower range then took CURRENT,
+and raw MI.DP first appeared after the drain with both valid
+bits clear. Linear END moved to `31D0F8` without a pending
+START. All 36 trials read `9C679C67` above the boundary and
+`BDE7BDE7` in the successor's band. Each also sampled both
+audio releases and acknowledgements.
+
+These signed Count intervals start at the raw final graphics SP
+bracket. The first successor sample is the first joint cursor
+and status observation with both valid bits clear and CURRENT
+in the successor. Its sample aperture and the terminal-CURRENT
+transition are retained separately.
+
+| Arm | N64 successor sample | N64 terminal CURRENT | N64 raw DP | v27 raw DP | v27 minus N64 raw DP |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Linear | +75,104 to +75,902 | +75,104 to +75,974 | +230,596 to +231,455 | −3 to +752 | −231,458 to −229,844 |
+| Wrapped START | +75,349 to +75,971 | +75,271 to +76,154 | +230,925 to +231,661 | −3 to +636 | −231,664 to −230,289 |
+
+The first graphics release to raw SP was +6,119 to +6,303 Count
+and raw final SP was +31,138 to +31,507 Count from launch.
+The paired hardware wrapped-minus-linear raw DP tail spans
+−465 to +1,017 Count. The result scores backlog, pending
+ownership, handoff, final payload and IRQ/ACK order. It retains
+the timing variation without using the motivating game's drain
+time as a threshold.
+
+The sealed Mupen v27 replay uses the exact landing ROM and four
+neutral controllers. It produces the matched colors and all
+five SP events, with final DP clustered around final SP. At
+the first yield CURRENT is already `31D078` in both arms.
+In the wrapped arm it reaches `31CA00` by the second yield
+with neither range-valid bit set, so this schedule gives the
+native build no old-range backlog to hold the new START.
+#1145 reports `0x2C24`. The linear arm
+reports missing backlog and DP order, and the wrapped arm adds
+missing pending ownership.
+
+The first image exposed two sampler apertures in earlier
+regressions. #1137 could catch the prologue CURRENT and then
+read CMD_BUSY set. It now retries this combination inside
+the same certified Count window and still requires the
+`270078/1E8` pair. #1144 could catch the old CURRENT with
+DMA_BUSY set in the first frozen END sample. It still
+requires the new cursor during the hold before thaw.
+Both controls matched on the landing cold report and targeted
+reruns. The 797-row landing sweep preserved the earlier
+outcomes apart from the known X7 #139 entry difference.
+
+The console captures used the pinned libdragon `e356bf3f56f7`.
+All eight diagnostic build combinations and 75 host tests were
+checked, with three host skips. The rebuilt guest's loadable
+segments match the landing capture apart from the revision
+label. Qualification used raw USB.
+
+| Capture | SHA-256 |
+| --- | --- |
+| First cold boot and USB reruns | `b654390a4a2376fed35dfa67ac65ec269b8cc0c786702796b9c62f2428db4d72` |
+| Second cold boot and USB reruns | `be30d8ae1ddf8a949e5086171596495ad0811c787f88bbb03c5a13f170765e8b` |
+| Landing cold boot and USB reruns | `5b31c9c79606536d403826fe5157cbce6e391d111eb6dcc7fbae4148145dcae2` |
+| Landing sealed Mupen v27 trace | `b6e0383a36ea461d215492f717b6b50f775196acfb95a86b3aad47665066541e` |
+| Reference lock | `8a70385c82ce767efcf23fbbeb0c489ba28b6224e25add3dea47a4c47533b30d` |
+
+The exact ROMs, ELFs, input fixture, raw captures, verifier and
+component manifests are under
+`Accu64Validation/runs/bb7a04d3077078ebe34221619d069ade3d04545cceabf84272de65150af40a20/`
+and `Accu64Validation/runs/f1dc295f27ca94425c6f74c44666a1425ee1b3d9fd80d3ea2076e876057af378/`.
+
 ## Frozen END-only extension after CURRENT reaches END
 
 ID 1144 offers #1137's prologue and first work group at the
