@@ -1300,6 +1300,25 @@ both hot gap contrasts in case order. Bits 13 and 14 score the
 hot multiplier and conversion operand contrasts.
 
 
+
+ID 1034 emits `SPIO` with decimal ID, access arm, fence
+(0 direct, 1 NOP, 2 SYNC), extra NOPs before the first
+read, and repeat. Four hexadecimal words give pre-issue
+SP_STATUS, settled SP_STATUS, the last stimulus read
+operand and the trial failure bitmap. Four pairs follow,
+each with decimal Count since the pre-issue Count sample
+and hexadecimal SP_STATUS. Each Count follows its status
+read. Raw timestamps include the access and sampling
+cost. [Arm mapping](rsp.md#cpu-io-and-sp_statusio_full)
+
+Result bits 0–2 cover the idle boundaries, HALT/SP DMA
+state and payload/readback controls. Bit 3 marks a missing
+early IO_FULL assertion across all four repeats of an
+unpadded write schedule. Bits 4 and 5 mark a high later
+read or unexpected first-read IO_FULL on a clear control.
+Bit 3 is scored across repeats and appears only in the
+case result.
+
 IDs 3–9 and 14 emit `WATCH` with decimal ID, hexadecimal
 requested WatchLo and programmed and recovered Lo/Hi pairs,
 decimal exception count, then hexadecimal raw Cause, EPC,

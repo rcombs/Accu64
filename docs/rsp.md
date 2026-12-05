@@ -654,6 +654,47 @@ SP separately. The test checks that the selected range retired, the
 successor drained with intact data and guards, and SP ACK left DP
 pending.
 
+## CPU I/O and SP_STATUS.IO_FULL
+
+ID 1034 samples the read-only SP_STATUS bit 4 with the RSP
+halted and SP DMA idle. It checks CPU access to SP PC,
+IMEM and DMEM independently of RSP DMA and WatchLo.
+The fixture saves the initial PC, two words from each SP
+memory bank, and the status controls. It restores them
+after the test. [SGI RSP Programmer’s Guide, SP_STATUS](https://ultra64.ca/files/documentation/silicon-graphics/SGI_Nintendo_64_RSP_Programmers_Guide.pdf#page=85)
+
+The access body always has four issue slots, with NOPs in
+unused positions. The last slot is followed by either the
+first status read, one NOP or SYNC. Another 0, 2, 8, 32 or
+96 NOPs separate that point from the first read. Each
+sequence takes four SP_STATUS readings and saves them
+only after the last read. Count is sampled before the
+access body and after each status read. Those timestamps
+include access and observation cost, and bound observed
+transitions without assigning a hidden device timestamp.
+
+| Arm | CPU accesses in issue order |
+| --- | --- |
+| 0 | Idle |
+| 1–2 | SP_STATUS reset mask or SP_PC write |
+| 3–4 | One or two IMEM stores |
+| 5–6 | PC then two IMEM stores, or two IMEM stores then PC |
+| 7 | SP_STATUS reset, PC, two IMEM stores |
+| 8–10 | PC read, two IMEM reads, or PC then two IMEM reads |
+| 11–12 | Two DMEM stores or two DMEM reads |
+
+Payload and readback independently verify the selected
+accesses. Raw words distinguish IO_FULL from the DMA
+flags. Each trial starts after a 256-Count settling
+interval. A second settled read checks the final state.
+The guest requires at least one first-read assertion over
+four repeats in each unpadded schedule ending with an IMEM
+store. The three later reads must be clear. The first read
+must also be clear in the idle, register-only, read-only,
+DMEM and IMEM-then-PC controls. Delayed first reads
+after IMEM writes retain their observed variation.
+[Result format](results.md#text) · [Console qualification](qualification.md#sp-status-io_full-from-cpu-imem-stores)
+
 ## CPU-to-RSP cache publication
 
 IDs 279–281 prime two adjacent 16-byte D-cache lines with private data.
