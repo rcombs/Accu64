@@ -19,6 +19,7 @@
 #include "rsp_progress.h"
 #include "si_visibility.h"
 #include "vr4300_reuse.h"
+#include "watch_probe.h"
 
 #include <assert.h>
 #include <inttypes.h>
@@ -33,7 +34,7 @@
 #endif
 #include "build_id.inc"
 
-#define MAX_TESTS (689 + 2 * ACCU64_AI_SETUP_DIAGNOSTIC + ACCU64_CPU_TRAVERSAL + ACCU64_RDP_FROZEN_QUEUE)
+#define MAX_TESTS (697 + 2 * ACCU64_AI_SETUP_DIAGNOSTIC + ACCU64_CPU_TRAVERSAL + ACCU64_RDP_FROZEN_QUEUE)
 #define MAX_PAGES ((MAX_TESTS + ACCU_PAGE_SIZE - 1) / ACCU_PAGE_SIZE)
 #define GRID_X 10
 #define GRID_Y 178
@@ -417,6 +418,7 @@ static void publish(void)
                 }
             }
         }
+        accu_watch_emit(id, &chunk, text_line);
         accu_rdp_vi_emit(id, &chunk, text_line);
 #if ACCU64_AI_SETUP_DIAGNOSTIC
         if (id == AI_SETUP_ID)
@@ -863,6 +865,7 @@ int main(void)
     accu_guard_init();
     register_tests(accu_boot_tests);
     register_tests(accu_cpu_tests);
+    register_tests(accu_watch_tests);
     register_tests(accu_dcache_index_tests);
     register_tests(accu_cop1_tests);
     register_tests(accu_refill_tests);

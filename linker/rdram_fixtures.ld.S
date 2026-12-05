@@ -32,6 +32,11 @@
            FIXTURE_ERROR(Fixed RDRAM fixture name has unexpected size or alignment));
 
 SECTIONS {
+    /* CPU-only snapshots can use space before the fixed RDRAM buffers. */
+    .accu64_setup_snapshots (NOLOAD) : ALIGN(16) {
+        *(.gnu.linkonce.b.accu64_memory_dmem_backup)
+        build/watch.o(.bss.*)
+    }
     /* Inside the SDK BSS bounds, in the same load segment as .sbss and .bss.
      * Use BSS inputs so the ELF loader zeroes this space at startup.
      * The ordinary inputs between slots can use the intervening space.
@@ -107,7 +112,6 @@ SECTIONS {
         *(.gnu.linkonce.b.accu64_copy_runs)
         FIXTURE(dcache_scratch,     0x8033a000, 0x2000)
         *(.gnu.linkonce.b.accu64_export .gnu.linkonce.b.accu64_rows)
-        *(.gnu.linkonce.b.accu64_memory_dmem_backup)
         FIXTURE(copy_marks,         0x80343c80 + COPY_OFFSET, 0x10)
         FIXTURE(copy_texture,       0x80343cc0 + COPY_OFFSET, 0x20)
         FIXTURE(copy_depth,         0x80343d00 + COPY_OFFSET, 0x4000)
@@ -154,8 +158,8 @@ SECTIONS {
     ASSERT(accu_opaque_snapshot + ACCU_OPAQUE_BYTES <= RSP_PROGRESS_ADDR + RSP_PROGRESS_BYTES,
            "Opaque workspace snapshot must fit after the upper layout")
 
-    ASSERT(ADDR(.accu64_fixtures) >= ADDR(.sbss) + SIZEOF(.sbss),
-           "Code and small data exceed space before fixed RDRAM fixtures")
+    ASSERT(ADDR(.accu64_fixtures) >= ADDR(.accu64_setup_snapshots) + SIZEOF(.accu64_setup_snapshots),
+           "Code, small data and setup snapshots exceed space before fixed RDRAM fixtures")
     ASSERT(__bss_start <= ADDR(.accu64_fixtures) &&
            ADDR(.accu64_fixtures) + SIZEOF(.accu64_fixtures) <= __bss_end,
            "Fixed RDRAM fixtures must be inside the boot BSS range")
