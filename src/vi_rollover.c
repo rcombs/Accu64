@@ -5,6 +5,7 @@
 #include "refresh.h"
 
 #include <libdragon.h>
+#include <stddef.h>
 #include <stdlib.h>
 
 enum {
@@ -18,10 +19,16 @@ enum {
     BAD_CLOCK = 16, BAD_AI = 32, BAD_SP = 64, BAD_ACK = 128,
 };
 enum { IDLE_BEFORE, ACTIVE, IDLE_AFTER };
+enum {
+    MI_AI = 4, PROMOTION_LINE = 482, PROMOTION_TRIALS = 4,
+    PROMOTION_ACK_PRIOR = 1200000, PROMOTION_POLL = 1470000,
+    PROMOTION_ENABLE = 1490000, PROMOTION_STOP = 1550000,
+    PROMOTION_PHASE_WINDOW = 12000, HANDLER_WINDOW = 2048,
+};
 
 static volatile uint32_t *const vi = (void *)0xa4400000;
 static volatile uint32_t *const irq_mask = (void *)0xa430000c;
-static volatile const uint32_t *const audio = (void *)0xa4500000;
+static volatile uint32_t *const audio = (void *)0xa4500000;
 static const uint32_t ai_busy = 0x40000000u, ai_full = 0x80000000u;
 
 struct beam_sample {
@@ -39,10 +46,33 @@ struct vi_arm {
     struct beam_sample held, ack[IRQS];
     struct activity sound[IRQS + 1];
 };
+struct irq_entry {
+    uint32_t count, mi, current, cause, epc, seen;
+};
+volatile struct irq_entry *volatile accu_vi_promotion_irq_log;
+_Static_assert(offsetof(struct irq_entry, seen) == 20 && sizeof(struct irq_entry) == 24,
+               "VI promotion IRQ assembly record");
+extern void accu_vi_promotion_irq_entry(void);
+extern void inthandler(void);
+static volatile uint32_t *const exception_vector = (void *)0x80000180;
+static uint32_t original_vector;
+static bool own_vector;
+
+struct promotion_trial {
+    uint32_t enabled, start, failed, armed_lo, armed_hi, status, status_after, mask, mask_after;
+    struct edge launch, ai, vi, next_vi;
+    struct beam_sample admission, admission_ack, prior, prior_ack, gate, held, ai_ack, vi_ack, next_ack;
+    struct activity before, promoted, later;
+    volatile struct irq_entry handler;
+};
+
 struct vi_trial {
     uint32_t valid, cpu_status, saved_mask, mask, saved_vi[VI_REGS];
     uint32_t before_arm, active_arm;
     struct vi_arm arm[ARMS];
+    unsigned promotion_count;
+    uint32_t vector_before, vector_after;
+    struct promotion_trial promotion[PROMOTION_TRIALS];
 };
 static struct vi_trial *trace;
 static bool own_vi;
@@ -88,8 +118,38 @@ static struct activity devices(void)
     return a;
 }
 
+static void write_cpu_status(uint32_t status)
+{
+    __asm__ volatile("mtc0 %0,$12; nop; nop; nop" :: "r"(status) : "memory");
+}
+
+static void set_vector_word(uint32_t word)
+{
+    *exception_vector = word;
+    data_cache_hit_writeback((void *)exception_vector, 8);
+    inst_cache_hit_invalidate((void *)exception_vector, 8);
+    barrier();
+}
+
+static uint32_t jump_word(void (*entry)(void))
+{
+    return 0x08000000u | (((uintptr_t)entry >> 2) & 0x03ffffffu);
+}
+
+static void restore_promotion_vector(void)
+{
+    if (!own_vector)
+        return;
+    write_cpu_status(C0_STATUS() & ~1u);
+    *irq_mask = 0x555;
+    set_vector_word(original_vector);
+    own_vector = false;
+    accu_vi_promotion_irq_log = NULL;
+}
+
 static void restore_vi_rollover(void)
 {
+    restore_promotion_vector();
     accu_overlap_sp_restore();
     accu_overlap_ai_restore();
     if (own_vi) {
@@ -272,6 +332,172 @@ static bool arm(struct vi_arm *t, bool active)
     return t->completed && t->fields == FIELDS && t->interrupts == IRQS;
 }
 
+static void wait_promotion_offset(uint32_t start, uint32_t when)
+{
+    while (vi_count() - start < when) {}
+}
+
+static bool stable_audio(const struct activity *a, bool queued)
+{
+    const uint32_t expected = ai_busy | (queued ? ai_full : 0);
+    return (a->ai_first & (ai_busy | ai_full)) == expected &&
+           (a->ai_last & (ai_busy | ai_full)) == expected &&
+           a->len && a->len <= VI_ROLLOVER_AI_BYTES && !(a->len & 7);
+}
+
+static bool run_promotion(struct promotion_trial *r, bool enabled, uint32_t sr)
+{
+    r->enabled = enabled;
+    accu_vi_promotion_irq_log = &r->handler;
+    write_cpu_status(sr);
+    *irq_mask = 0x565; /* Only AI contributes to CPU IP2. Raw MI.VI remains observable. */
+    vi[INTR] = PROMOTION_LINE;
+    accu_vi_rollover_rsp_run(false);
+    if (!align_field(&r->launch) ||
+        ((r->launch.now.current & 1u) && !align_field(&r->launch))) {
+        r->failed = BAD_BEAM;
+        return false;
+    }
+
+    vi[CURRENT] = 0;
+    barrier();
+    r->start = vi_count();
+    accu_vi_rollover_ai_start();
+    accu_vi_rollover_rsp_run(true);
+    wait_promotion_offset(r->start, 512);
+    r->admission = beam();
+    audio[3] = 0;
+    barrier();
+    r->admission_ack = beam();
+    if ((r->admission.mi & (MI_AI | MI_VI)) != MI_AI || (r->admission_ack.mi & (MI_AI | MI_VI)))
+        r->failed |= BAD_ACK;
+
+    wait_promotion_offset(r->start, PROMOTION_ACK_PRIOR);
+    r->prior = beam();
+    vi[CURRENT] = 0;
+    barrier();
+    r->prior_ack = beam();
+    if ((r->prior.mi & (MI_AI | MI_VI)) != MI_VI || (r->prior_ack.mi & (MI_AI | MI_VI)))
+        r->failed |= BAD_ACK;
+
+    wait_promotion_offset(r->start, PROMOTION_POLL);
+    r->before = devices();
+    r->mask = *irq_mask;
+    struct beam_sample last_ai = beam(), last_vi = last_ai;
+    bool saw_ai = false, saw_vi = false;
+    do {
+        const struct beam_sample s = beam();
+        if (!r->armed_hi && s.hi - r->start >= PROMOTION_ENABLE) {
+            r->gate = s;
+            r->armed_lo = vi_count();
+            r->status = sr | enabled;
+            write_cpu_status(r->status);
+            r->armed_hi = vi_count();
+        }
+        if (!saw_ai) {
+            saw_ai = (s.mi & MI_AI) != 0;
+            if (saw_ai)
+                r->ai = (struct edge){last_ai, s};
+            else
+                last_ai = s;
+        }
+        if (!saw_vi) {
+            saw_vi = (s.mi & MI_VI) != 0;
+            if (saw_vi)
+                r->vi = (struct edge){last_vi, s};
+            else
+                last_vi = s;
+        }
+        if (saw_ai && saw_vi && (!enabled || r->handler.seen))
+            break;
+    } while (vi_count() - r->start < PROMOTION_STOP);
+
+    r->status_after = C0_STATUS();
+    write_cpu_status(sr);
+    r->held = beam();
+    r->mask_after = *irq_mask;
+    r->promoted = devices();
+    if (!r->armed_hi || r->mask != MI_AI || (r->gate.mi & MI_AI) ||
+        !saw_ai || (r->ai.before.mi & MI_AI) || !stable_audio(&r->before, true) ||
+        !stable_audio(&r->promoted, false) || queued_bytes(&r->promoted) >= queued_bytes(&r->before))
+        r->failed |= BAD_AI;
+    if (!saw_vi || (r->vi.before.mi & MI_VI) || line(r->vi.now.current) < PROMOTION_LINE - 2 ||
+        line(r->vi.now.after) > PROMOTION_LINE + 2 ||
+        !within(r->vi, r->ai, -PROMOTION_PHASE_WINDOW, PROMOTION_PHASE_WINDOW))
+        r->failed |= BAD_IRQ;
+    if ((r->status_after & 1u) || r->mask_after != MI_AI ||
+        (enabled ? (r->handler.seen != 1 || !(r->handler.mi & MI_AI) ||
+                    (r->handler.cause & 0x47cu) != 0x400 ||
+                    (int32_t)(r->handler.count - r->ai.before.lo) < 0 ||
+                    (int32_t)(r->handler.count - r->ai.now.hi) > HANDLER_WINDOW) : r->handler.seen != 0))
+        r->failed |= BAD_CLOCK;
+    if ((r->held.mi & (MI_AI | MI_VI)) != (MI_AI | MI_VI))
+        r->failed |= BAD_ACK;
+    audio[3] = 0;
+    barrier();
+    r->ai_ack = beam();
+    vi[CURRENT] = 0;
+    barrier();
+    r->vi_ack = beam();
+    if ((r->ai_ack.mi & (MI_AI | MI_VI)) != MI_VI || (r->vi_ack.mi & (MI_AI | MI_VI)))
+        r->failed |= BAD_ACK;
+
+    if (saw_vi) {
+        struct beam_sample prev = r->vi_ack;
+        do {
+            const struct beam_sample s = beam();
+            if (s.mi & MI_VI) {
+                r->next_vi = (struct edge){prev, s};
+                break;
+            }
+            prev = s;
+        } while (prev.hi - r->vi.now.hi <= FIELD_MAX);
+        if (!r->next_vi.now.hi || !within(r->next_vi, r->vi, FIELD_MIN, FIELD_MAX) ||
+            ((r->next_vi.now.current ^ r->vi.now.current) & 1u) == 0)
+            r->failed |= BAD_FIELD;
+    }
+    r->later = devices();
+    vi[CURRENT] = 0;
+    barrier();
+    r->next_ack = beam();
+    if (r->next_ack.mi & (MI_AI | MI_VI))
+        r->failed |= BAD_ACK;
+    if (!stable_audio(&r->later, false) || r->later.len >= r->promoted.len)
+        r->failed |= BAD_AI;
+    if ((r->before.sp | r->promoted.sp | r->later.sp) & 15u ||
+        !r->later.work || r->later.work >= r->promoted.work ||
+        r->promoted.work >= r->before.work || r->before.work > SP_ITERATIONS)
+        r->failed |= BAD_SP;
+
+    accu_vi_rollover_rsp_run(false);
+    const bool drained = accu_overlap_ai_drain();
+    if (!drained)
+        r->failed |= BAD_AI;
+    return drained;
+}
+
+static uint32_t promotion_pair(void)
+{
+    original_vector = trace->vector_before = *exception_vector;
+    const uint32_t sr = (C0_STATUS() & ~0xff01u) | 0x400u;
+    if (original_vector != jump_word(inthandler) || exception_vector[1] || (sr & 0x400006u))
+        return BAD_SETUP;
+    own_vector = true;
+    set_vector_word(jump_word(accu_vi_promotion_irq_entry));
+
+    uint32_t flags = 0;
+    for (unsigned i = 0; i < PROMOTION_TRIALS; ++i) {
+        struct promotion_trial *const r = &trace->promotion[trace->promotion_count++];
+        const bool drained = run_promotion(r, i == 1 || i == 2, sr);
+        flags |= r->failed;
+        if (!drained)
+            break;
+    }
+    restore_promotion_vector();
+    trace->vector_after = *exception_vector;
+    return flags | (trace->vector_after != trace->vector_before ? BAD_SETUP : 0);
+}
+
 void accu_vi_rollover(struct accu_result *result)
 {
     if (!trace)
@@ -332,6 +558,10 @@ void accu_vi_rollover(struct accu_result *result)
         if (!complete)
             break;
     }
+    /* Cadence and delivery have independent results once the prior
+     * descriptors have drained and the RSP is halted. */
+    if (trace->valid && trace->arm[trace->valid - 1].completed)
+        flags |= promotion_pair() << 24;
     accu_exact(result, flags, 0);
 }
 
@@ -347,6 +577,50 @@ static void emit_edge(struct text_chunk *chunk, rdp_vi_text_line emit, unsigned 
 {
     emit_point(chunk, emit, arm, kind, n, 0, &e->before);
     emit_point(chunk, emit, arm, kind, n, 1, &e->now);
+}
+
+static void emit_promotion_point(struct text_chunk *chunk, rdp_vi_text_line emit,
+                                 unsigned arm, unsigned event, unsigned side, const struct beam_sample *s)
+{
+    emit(chunk, "ACCU64/1 VIPROMPOINT %u %u %u %08lx %08lx %03lx %02lx %03lx\n",
+         arm, event, side, s->lo, s->hi, s->current, s->mi, s->after);
+}
+
+static void emit_promotion(struct text_chunk *chunk, rdp_vi_text_line emit)
+{
+    emit(chunk, "ACCU64/1 VIPROMVECTOR %08lx %08lx\n", trace->vector_before, trace->vector_after);
+    for (unsigned i = 0; i < trace->promotion_count; ++i) {
+        const struct promotion_trial *const r = &trace->promotion[i];
+        emit(chunk, "ACCU64/1 VIPROM %u %lu %08lx %02lx %08lx %08lx %08lx %08lx %02lx %02lx\n",
+             i, r->enabled, r->start, r->failed, r->armed_lo, r->armed_hi, r->status, r->status_after,
+             r->mask, r->mask_after);
+        const struct edge *const edges[] = {&r->launch, &r->ai, &r->vi, &r->next_vi};
+        for (unsigned j = 0; j < sizeof edges / sizeof *edges; ++j) {
+            emit_promotion_point(chunk, emit, i, j, 0, &edges[j]->before);
+            emit_promotion_point(chunk, emit, i, j, 1, &edges[j]->now);
+        }
+        const struct beam_sample *const points[] = {
+            &r->admission, &r->admission_ack, &r->prior, &r->prior_ack, &r->gate,
+            &r->held, &r->ai_ack, &r->vi_ack, &r->next_ack,
+        };
+        for (unsigned j = 0; j < sizeof points / sizeof *points; ++j)
+            emit_promotion_point(chunk, emit, i, 4 + j, 0, points[j]);
+        const struct activity *const work[] = {&r->before, &r->promoted, &r->later};
+        for (unsigned j = 0; j < sizeof work / sizeof *work; ++j) {
+            const struct activity *const a = work[j];
+            emit(chunk, "ACCU64/1 VIPROMWORK %u %u %08lx %08lx %08lx %lu %08lx %08lx %08lx\n",
+                 i, j, a->lo, a->hi, a->ai_first, a->len, a->ai_last, a->sp, a->work);
+        }
+        const volatile struct irq_entry *const h = &r->handler;
+        emit(chunk, "ACCU64/1 VIPROMHANDLER %u %lu %08lx %02lx %03lx %08lx %08lx\n",
+             i, h->seen, h->count, h->mi, h->current, h->cause, h->epc);
+        if (r->ai.now.hi && r->vi.now.hi) {
+            emit(chunk, "ACCU64/1 VIPROMDELTA %u %+ld %+ld %+ld %+ld\n", i,
+                 lower(r->vi, r->ai), upper(r->vi, r->ai),
+                 (int32_t)(h->seen ? h->count - r->ai.now.hi : 0),
+                 (int32_t)(h->seen ? h->count - r->ai.before.lo : 0));
+        }
+    }
 }
 
 void accu_vi_rollover_emit(struct text_chunk *chunk, rdp_vi_text_line emit)
@@ -389,6 +663,7 @@ void accu_vi_rollover_emit(struct text_chunk *chunk, rdp_vi_text_line emit)
                  i, j, a->lo, a->hi, a->ai_first, a->len, a->ai_last, a->sp, a->work);
         }
     }
+    emit_promotion(chunk, emit);
     if (trace->valid != ARMS)
         return;
     const struct vi_arm *const live = &trace->arm[ACTIVE];
