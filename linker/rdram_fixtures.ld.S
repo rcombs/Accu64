@@ -132,6 +132,7 @@ SECTIONS {
         build/ai.o(.bss.continuity_trials)
         build/rdp_end_extensions.o(.bss.ip2_trials)
 #endif
+        *(.gnu.linkonce.b.accu64_late_map_traces)
         FIXTURE(copy_marks,         0x80343c80 + COPY_OFFSET, 0x10)
         FIXTURE(copy_texture,       0x80343cc0 + COPY_OFFSET, 0x20)
         FIXTURE(copy_depth,         0x80343d00 + COPY_OFFSET, 0x4000)

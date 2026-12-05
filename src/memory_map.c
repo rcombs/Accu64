@@ -23,11 +23,18 @@ enum {
     RDRAM_WIDE_READ_RANGE, RDRAM_WIDE_WRITE_RANGE,
 };
 struct map_sample { uint32_t address, before, operand, after; };
-enum { TRACE_MAX = 32 };
+enum { TRACE_MAX = 32, LATE_MAP_TRACE = MAP_END - 12 };
 struct map_trace { unsigned count; struct map_sample sample[TRACE_MAX]; };
-/* These CPU-only snapshots fit before the fixed, calibrated fixtures. */
-static struct map_trace traces[MAP_END - MAP_FIRST]
+/* Split the CPU-only snapshots across two gaps in the fixed layout. */
+static struct map_trace traces[LATE_MAP_TRACE - MAP_FIRST]
     __attribute__((section(".gnu.linkonce.b.accu64_map_traces")));
+static struct map_trace late_traces[MAP_END - LATE_MAP_TRACE]
+    __attribute__((section(".gnu.linkonce.b.accu64_late_map_traces")));
+
+static struct map_trace *trace_for(unsigned id)
+{
+    return id < LATE_MAP_TRACE ? &traces[id - MAP_FIRST] : &late_traces[id - LATE_MAP_TRACE];
+}
 
 struct register_range { unsigned id; uint32_t first, end; bool write; };
 static const struct register_range register_ranges[] = {
@@ -129,13 +136,13 @@ bool accu_memory_map_select(unsigned id, uint32_t address)
 void accu_memory_map_begin(unsigned id)
 {
     if (id >= MAP_FIRST && id < MAP_END)
-        traces[id - MAP_FIRST].count = 0;
+        trace_for(id)->count = 0;
 }
 
 void accu_memory_map_record(unsigned id, uint32_t address,
                             uint32_t before, uint32_t operand, uint32_t after)
 {
-    struct map_trace *trace = &traces[id - MAP_FIRST];
+    struct map_trace *trace = trace_for(id);
     assert(trace->count < TRACE_MAX);
     if (trace->count < TRACE_MAX)
         trace->sample[trace->count++] = (struct map_sample){address, before, operand, after};
@@ -146,7 +153,7 @@ void accu_memory_map_emit(unsigned id, struct text_chunk *chunk,
 {
     if (id < MAP_FIRST || id >= MAP_END)
         return;
-    const struct map_trace *trace = &traces[id - MAP_FIRST];
+    const struct map_trace *trace = trace_for(id);
     for (unsigned i = 0; i < trace->count; ++i) {
         const struct map_sample *s = &trace->sample[i];
         emit(chunk, "ACCU64/1 MEMMAP %u %08" PRIx32 " %08" PRIx32 " %08" PRIx32 " %08" PRIx32 "\n",
