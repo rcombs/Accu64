@@ -382,12 +382,17 @@ static void paced_416(struct accu_result *r) { paced_case(r, 1); }
 static void emit_retrace(struct text_chunk *, rdp_vi_text_line);
 static void emit_yield(struct text_chunk *, rdp_vi_text_line);
 static void emit_preempt(struct text_chunk *, rdp_vi_text_line);
+static void emit_live_wrap(struct text_chunk *, rdp_vi_text_line);
 static void emit_producer(struct text_chunk *, rdp_vi_text_line);
 static void emit_census(struct text_chunk *, rdp_vi_text_line);
 static void emit_fill_cost(struct text_chunk *, rdp_vi_text_line);
 
 void accu_rdp_vi_emit(unsigned id, struct text_chunk *chunk, rdp_vi_text_line emit)
 {
+    if (id == RDP_VI_YIELD_WRAP) {
+        emit_live_wrap(chunk, emit);
+        return;
+    }
     if (id == RDP_FILL_COST) {
         emit_fill_cost(chunk, emit);
         return;
@@ -1403,7 +1408,7 @@ static void restore_yield(void)
     restore_paced();
 }
 
-enum graphics_program { GRAPHICS_YIELD, GRAPHICS_PRODUCER, GRAPHICS_CENSUS };
+enum graphics_program { GRAPHICS_YIELD, GRAPHICS_PRODUCER, GRAPHICS_CENSUS, GRAPHICS_WRAP };
 
 __attribute__((cold)) static bool setup_yield(struct accu_result *result, uint32_t base,
                                              enum graphics_program program)
@@ -1437,6 +1442,7 @@ __attribute__((cold)) static bool setup_yield(struct accu_result *result, uint32
     setup_paced_list();
     yield_end = base + sizeof paced_commands;
     if (!(program == GRAPHICS_YIELD ? accu_rsp_yield_prepare(base, yield_end) :
+          program == GRAPHICS_WRAP ? accu_rsp_yield_paced_prepare() :
                                      accu_rsp_producer_prepare(base, yield_end, program == GRAPHICS_CENSUS ?
                                                                base + offer_words[1] * 4 : 0))) {
         accu_exact(result, 1, 0);
@@ -1555,6 +1561,254 @@ static bool preempt_sp(struct yield_poll *p, unsigned index, uint32_t limit)
 static bool preempt_edge(const struct yield_edge *e, unsigned status, unsigned pc)
 {
     return (e->status & 0x3cf) == status && e->pc == pc && !(e->after_ack & MI_SP);
+}
+
+enum {
+    WRAP_ARMS = 2, WRAP_PAD = 72, WRAP_HEAD_WORDS = 8 + 3 * 6,
+    WRAP_MID_WORDS = 2 * 6, WRAP_HIGH_OFFSET = 256,
+    WRAP_FIRST_COLOR = 0x9c679c67, WRAP_TAIL_ROW = 16,
+    WRAP_FLAGS = START_VALID | END_VALID,
+    WRAP_FREEZE = 2, WRAP_AUDIO_SECOND = 21000, WRAP_GRAPHICS_FINAL = 25000,
+    WRAP_SETUP = 1, WRAP_SP = 2, WRAP_BACKLOG = 4, WRAP_PENDING = 8,
+    WRAP_HANDOFF = 16, WRAP_DP = 32, WRAP_SURFACE = 64, WRAP_AI = 128,
+};
+
+struct wrap_snapshot {
+    struct rdp_vi_bracket tick;
+    uint32_t start, end, current, status, mi;
+};
+
+struct wrap_sp {
+    struct rdp_vi_bracket release, irq;
+    uint32_t pc, status, mi, after_ack;
+};
+
+struct live_wrap_run {
+    struct wrap_snapshot edge[YIELD_EVENTS], handoff, terminal;
+    struct wrap_sp sp[YIELD_EVENTS];
+    struct rdp_vi_bracket dp, ack, current;
+    uint32_t ai[2], beam, after_ack, failed, pixels[4];
+};
+
+/* Uses the gap below the RI timing workspace. */
+static struct live_wrap_run live_wrap[YIELD_REPEATS][WRAP_ARMS]
+    __attribute__((section(".gnu.linkonce.b.accu64_live_wrap")));
+static unsigned live_wrap_count;
+static uint32_t wrap_base, wrap_low;
+
+__attribute__((cold)) static struct wrap_snapshot wrap_snapshot(uint32_t start)
+{
+    struct wrap_snapshot s;
+    s.tick.lo = TICKS_READ() - start;
+    s.start = dpc[DPC_START];
+    s.end = dpc[DPC_END];
+    s.current = dpc[DPC_CURRENT];
+    s.status = dpc[DPC_STATUS];
+    s.mi = *mi_interrupt;
+    s.tick.hi = TICKS_READ() - start;
+    return s;
+}
+
+__attribute__((cold)) static void wrap_commands(void)
+{
+    _Static_assert(WRAP_HIGH_OFFSET + PACED_COMMAND_WORDS + 2 * WRAP_PAD <=
+                   sizeof frame_commands / sizeof *frame_commands, "Both lobes fit the inactive command buffer");
+    _Static_assert(PACED_COMMAND_WORDS - WRAP_HEAD_WORDS <= WRAP_HIGH_OFFSET,
+                   "Wrapped tail must not overwrite the old range");
+    uint32_t *const high = frame_commands + WRAP_HIGH_OFFSET;
+    uint32_t *const suffix = high + WRAP_HEAD_WORDS + 2 * WRAP_PAD;
+    memcpy(high, paced_commands, WRAP_HEAD_WORDS * sizeof(uint32_t));
+    memset(high + WRAP_HEAD_WORDS, 0, 2 * WRAP_PAD * sizeof(uint32_t));
+    memcpy(suffix, paced_commands + WRAP_HEAD_WORDS,
+           (PACED_COMMAND_WORDS - WRAP_HEAD_WORDS) * sizeof(uint32_t));
+    /* Keep the first lobe's color visible above the successor's draw band. */
+    for (unsigned i = 0; i < PACED_FILL_COUNT - 3; ++i)
+        suffix[6 * i + 3] = WRAP_TAIL_ROW * 4;
+    memcpy(frame_commands, suffix, (PACED_COMMAND_WORDS - WRAP_HEAD_WORDS) * sizeof(uint32_t));
+    data_cache_hit_writeback(frame_commands, sizeof frame_commands);
+}
+
+__attribute__((cold)) static void wrap_drain(struct live_wrap_run *out, struct yield_poll *p,
+                                             uint32_t next, uint32_t end)
+{
+    uint32_t last_dp_clear = p->last_dp_clear, last_short = p->last_current_short;
+    if (p->out->current.hi)
+        out->current = p->out->current;
+    while (TICKS_READ() - p->start < TICKS_FROM_MS(30)) {
+        const struct wrap_snapshot s = wrap_snapshot(p->start);
+        if (!out->handoff.tick.hi && s.end == end &&
+            s.current >= next && s.current <= end && !(s.status & WRAP_FLAGS))
+            out->handoff = s;
+        if (!out->current.hi) {
+            if (s.current == end)
+                out->current = (struct rdp_vi_bracket){last_short, s.tick.hi};
+            else
+                last_short = s.tick.lo;
+        }
+        if (s.mi & MI_DP) {
+            out->dp = (struct rdp_vi_bracket){last_dp_clear, s.tick.hi};
+            out->terminal = s;
+            out->ack.lo = TICKS_READ() - p->start;
+            *mi_mode = 0x800;
+            dma_barrier();
+            out->ack.hi = TICKS_READ() - p->start;
+            out->after_ack = *mi_interrupt;
+            paced_inflight = false;
+            return;
+        }
+        last_dp_clear = s.tick.lo;
+    }
+}
+
+__attribute__((cold)) static bool wrap_trial(struct live_wrap_run *out, bool wrapped)
+{
+    static const uint32_t schedule[] = {0, AUDIO_FIRST, GRAPHICS_RESUME,
+                                        WRAP_AUDIO_SECOND, WRAP_GRAPHICS_FINAL};
+    static const unsigned entry[] = {RSP_GFX_ENTRY, RSP_AUDIO_ENTRY, RSP_GFX_PACED_RESUME,
+                                     RSP_AUDIO_ENTRY, RSP_GFX_PACED_RESUME};
+    const uint32_t old_end = wrap_base + 4 * (WRAP_HEAD_WORDS + 2 * WRAP_PAD);
+    const uint32_t next = wrapped ? wrap_low : old_end;
+    const uint32_t starts[] = {wrap_base, wrapped ? next : 0, 0};
+    const uint32_t ends[] = {old_end, next + 4 * WRAP_MID_WORDS,
+                             next + 4 * (PACED_COMMAND_WORDS - WRAP_HEAD_WORDS)};
+    yield_end = ends[2];
+    accu_rsp_yield_paced_offers(starts, ends);
+    struct yield_run r = {0};
+    struct yield_poll p = {.out = &r};
+    if (!begin_yield(&p, wrap_base - 8, true)) {
+        out->failed |= WRAP_SETUP;
+        return false;
+    }
+    out->beam = r.beam;
+    out->ai[0] = r.ai_launch;
+    for (unsigned i = 0; i < YIELD_EVENTS; ++i) {
+        const bool audio = i & 1, final = i == YIELD_EVENTS - 1;
+        preempt_at(&p, schedule[i]);
+        preempt_release(&p, i, entry[i], !audio && !final);
+        const uint32_t limit = final ? TICKS_FROM_MS(30) : schedule[i + 1] - 400;
+        if (!preempt_sp(&p, i, limit)) {
+            out->sp[i].release = r.release[i];
+            out->failed |= WRAP_SP;
+            return false;
+        }
+        const struct yield_edge *e = &r.sp[i];
+        out->sp[i] = (struct wrap_sp){r.release[i], e->tick, e->pc, e->status, e->mi, e->after_ack};
+        out->edge[i] = wrap_snapshot(p.start);
+        if (!preempt_edge(e, audio ? 0x043 : final ? 0x243 : 0x3c3,
+                          audio ? RSP_AUDIO_HALT : final ? RSP_GFX_PACED_HALT : RSP_GFX_PACED_RESUME))
+            out->failed |= WRAP_SP;
+    }
+    out->ai[1] = paced_ai[2];
+    if ((out->beam & 0x3feu) != YIELD_PHASE || accu_rsp_yield_segments() != RSP_GFX_SEGMENTS)
+        out->failed |= WRAP_SP;
+    if (!out->ai[0] || !out->ai[1])
+        out->failed |= WRAP_AI;
+
+    const struct wrap_snapshot *first = &out->edge[0];
+    if (first->start != wrap_base || first->end != old_end ||
+        first->current < wrap_base || first->current >= old_end ||
+        (first->status & (DMA_BUSY | WRAP_FREEZE | WRAP_FLAGS)) != DMA_BUSY)
+        out->failed |= WRAP_BACKLOG;
+    for (unsigned i = 2; i < YIELD_EVENTS; ++i) {
+        const struct wrap_snapshot *s = &out->edge[i];
+        const uint32_t expected = ends[i / 2];
+        if (s->end != expected || (s->status & WRAP_FREEZE) ||
+            (wrapped && (s->start != next || (s->status & WRAP_FLAGS) != WRAP_FLAGS ||
+                         s->current < wrap_base || s->current >= old_end)) ||
+            (!wrapped && (s->start != wrap_base || (s->status & START_VALID))))
+            out->failed |= WRAP_PENDING;
+    }
+    if (r.dp.tick.hi) {
+        out->dp = r.dp.tick;
+        out->ack = (struct rdp_vi_bracket){r.dp.service_lo, r.dp.ack};
+        out->after_ack = r.dp.after_ack;
+        out->failed |= WRAP_DP;
+    } else {
+        wrap_drain(out, &p, next, ends[2]);
+    }
+    if (!out->handoff.tick.hi || out->handoff.start != (wrapped ? next : wrap_base))
+        out->failed |= WRAP_HANDOFF;
+    const struct wrap_snapshot *terminal = &out->terminal;
+    if (!out->dp.hi || !out->current.hi || out->dp.lo <= out->sp[4].irq.hi ||
+        terminal->end != ends[2] || terminal->current != ends[2] ||
+        (terminal->status & (DPC_BUSY | WRAP_FREEZE)) || (out->after_ack & MI_DP))
+        out->failed |= WRAP_DP;
+    if (paced_inflight)
+        return false;
+    volatile const uint32_t *const pixels = UncachedAddr(paced_pixels);
+    out->pixels[0] = pixels[0];
+    out->pixels[1] = pixels[WRAP_TAIL_ROW * (PACED_WIDTH / 2) - 1];
+    out->pixels[2] = pixels[WRAP_TAIL_ROW * (PACED_WIDTH / 2)];
+    out->pixels[3] = pixels[sizeof paced_pixels / sizeof *paced_pixels - 1];
+    if (out->pixels[0] != WRAP_FIRST_COLOR || out->pixels[1] != WRAP_FIRST_COLOR ||
+        out->pixels[2] != PACED_PIXEL || out->pixels[3] != PACED_PIXEL)
+        out->failed |= WRAP_SURFACE;
+    if (!accu_overlap_ai_drain()) {
+        out->failed |= WRAP_AI;
+        return false;
+    }
+    return true;
+}
+
+__attribute__((cold)) static void live_wrap_case(struct accu_result *result)
+{
+    live_wrap_count = 0;
+    wrap_base = PhysicalAddr(frame_commands + WRAP_HIGH_OFFSET);
+    wrap_low = PhysicalAddr(frame_commands);
+    if (!setup_yield(result, wrap_base, GRAPHICS_WRAP))
+        return;
+    wrap_commands();
+    paced_vi[10] = YIELD_V_START;
+    dma_barrier();
+    if (!paced_wait_line(2) || !paced_wait_line(0) || !paced_wait_line(2)) {
+        accu_exact(result, WRAP_SETUP, 0);
+        return;
+    }
+
+    uint32_t failed = 0;
+    for (unsigned i = 0; i < YIELD_REPEATS * WRAP_ARMS; ++i) {
+        const bool wrapped = (i + i / WRAP_ARMS) & 1;
+        struct live_wrap_run *out = &live_wrap[i / WRAP_ARMS][wrapped];
+        *out = (struct live_wrap_run){0};
+        ++live_wrap_count;
+        const bool complete = wrap_trial(out, wrapped);
+        failed |= out->failed << (8 * wrapped);
+        if (!complete)
+            break;
+    }
+    accu_exact(result, failed, 0);
+}
+
+__attribute__((cold)) static void emit_live_wrap(struct text_chunk *chunk, rdp_vi_text_line emit)
+{
+    for (unsigned i = 0; i < live_wrap_count; ++i) {
+        const unsigned arm = (i + i / WRAP_ARMS) & 1;
+        const struct live_wrap_run *r = &live_wrap[i / WRAP_ARMS][arm];
+        emit(chunk, "ACCU64/1 GFXWRAP %u %u %u %06x %06x %u %03x %03x %02x %08x %08x %08x %08x\n",
+             RDP_VI_YIELD_WRAP, i, arm, wrap_base, wrap_low, r->beam, r->ai[0], r->ai[1],
+             r->failed, r->pixels[0], r->pixels[1], r->pixels[2], r->pixels[3]);
+        for (unsigned j = 0; j < YIELD_EVENTS; ++j) {
+            const struct wrap_sp *e = &r->sp[j];
+            if (e->release.hi)
+                emit(chunk, "ACCU64/1 GFXWRAPSP %u %u %u %u %u %u %03x %03x %02x %02x\n",
+                     i, j, e->release.lo, e->release.hi, e->irq.lo, e->irq.hi,
+                     e->pc, e->status, e->mi, e->after_ack);
+        }
+        const struct wrap_snapshot *const snapshots[] = {
+            &r->edge[0], &r->edge[1], &r->edge[2], &r->edge[3], &r->edge[4],
+            &r->handoff, &r->terminal,
+        };
+        for (unsigned j = 0; j < sizeof snapshots / sizeof *snapshots; ++j) {
+            const struct wrap_snapshot *s = snapshots[j];
+            if (s->tick.hi)
+                emit(chunk, "ACCU64/1 GFXWRAPSTATE %u %u %u %u %06x %06x %06x %03x %02x\n",
+                     i, j, s->tick.lo, s->tick.hi, s->start, s->end, s->current, s->status, s->mi);
+        }
+        if (r->dp.hi)
+            emit(chunk, "ACCU64/1 GFXWRAPDP %u %u %u %u %u %u %u %02x %d %d\n",
+                 i, r->current.lo, r->current.hi, r->dp.lo, r->dp.hi, r->ack.lo, r->ack.hi,
+                 r->after_ack, (int32_t)(r->dp.lo - r->sp[4].irq.hi), (int32_t)(r->dp.hi - r->sp[4].irq.lo));
+    }
 }
 
 static bool preempt_trial(struct preempt_run *run, bool longer, uint32_t start_bus)
@@ -2184,5 +2438,6 @@ const struct accu_test accu_rdp_vi_tests[] = {
     {RDP_VI_PRODUCER, "rdp.rsp-graphics-producer-clock", producer_case},
     {RDP_VI_CENSUS, "rdp.rsp-cpu-sampling", census_case},
     {RDP_FILL_COST, "rdp.fill-rectangle-completion", fill_cost_case},
+    {RDP_VI_YIELD_WRAP, "rdp.rsp-graphics-yield-wrap", live_wrap_case},
     {0},
 };

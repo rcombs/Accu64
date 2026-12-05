@@ -142,6 +142,7 @@ SECTIONS {
         *(.gnu.linkonce.b.accu64_refresh_traces)
         FIXTURE(refresh_commands,   0x80353ea0 + COPY_OFFSET, 0x30)
         *(.gnu.linkonce.b.accu64_refresh_backup .gnu.linkonce.b.accu64_order)
+        *(.gnu.linkonce.b.accu64_live_wrap)
         FIXTURE(refresh_memory,     0x80356000, 0x10000)
     }
 

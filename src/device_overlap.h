@@ -43,8 +43,11 @@ __attribute__((cold)) bool accu_overlap_sp_payload(uint32_t *tags);
 void accu_overlap_sp_restore(void);
 
 enum { RSP_GFX_ENTRY = 0x520, RSP_GFX_RESUME = 0x55c, RSP_GFX_HALT = 0x58c,
+       RSP_GFX_PACED_RESUME = 0x578, RSP_GFX_PACED_HALT = 0x590,
        RSP_AUDIO_ENTRY = 0x620, RSP_AUDIO_HALT = 0x634, RSP_GFX_SEGMENTS = 3, RSP_GFX_LOOPS = 2048 };
 bool accu_rsp_yield_prepare(uint32_t start, uint32_t end);
+bool accu_rsp_yield_paced_prepare(void);
+void accu_rsp_yield_paced_offers(const uint32_t *starts, const uint32_t *ends);
 void accu_rsp_yield_loops(unsigned loops);
 void accu_rsp_yield_start(unsigned pc, bool request);
 uint32_t accu_rsp_yield_segments(void);

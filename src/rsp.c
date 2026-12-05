@@ -2791,10 +2791,33 @@ void accu_vi_rollover_rsp_run(bool active)
     }
 }
 
+enum { GFX_OFFER_TABLE = OBSERVATION_OFFSET + 8 };
+
+__attribute__((cold, noinline)) static bool install_graphics_yield(const uint32_t *graphics,
+                                                                  unsigned words, bool paced)
+{
+    const unsigned regs[] = {4, 6, 7, 8, 9, 10};
+    /* Audio uses only r7. The resumed graphics segment resets it. */
+    const uint32_t audio[] = {ACTIVE_ORI(7, 0, 1024), 0x24e7ffff, 0x14e0fffe, 0, 13, 0};
+    static const uint32_t clear[] = {SP_WSTATUS_CLEAR_SIG0, SP_WSTATUS_CLEAR_SIG1, SP_WSTATUS_CLEAR_SIG2};
+    if (!save_registers(regs, sizeof regs / sizeof *regs, words))
+        return false;
+    save_data(sp_dmem + OBSERVATION_OFFSET / 4, 1);
+    if (paced)
+        save_data(sp_dmem + GFX_OFFER_TABLE / 4, 2 * RSP_GFX_SEGMENTS);
+    save_data(sp_imem + RSP_AUDIO_ENTRY / 4, sizeof audio / sizeof *audio);
+    for (unsigned i = 0; i < 3; ++i)
+        restore.restore_signals |= clear[i] << !!(restore.state.status & (SP_STATUS_SIG0 << i));
+    write_program(graphics, words);
+    for (unsigned i = 0; i < sizeof audio / sizeof *audio; ++i)
+        sp_imem[RSP_AUDIO_ENTRY / 4 + i] = audio[i];
+    sync_access();
+    return true;
+}
+
 __attribute__((cold)) bool accu_rsp_yield_prepare(uint32_t start, uint32_t end)
 {
     enum { GRAPHICS_WORDS = 28 };
-    const unsigned regs[] = {4, 6, 7, 8, 9, 10};
     const uint32_t graphics[GRAPHICS_WORDS] = {
         ACTIVE_ORI(4, 0, RSP_GFX_SEGMENTS), ACTIVE_ORI(6, 0, 0),
         ACTIVE_ORI(7, 0, RSP_GFX_LOOPS), 0x24e7ffff, 0x14e0fffe, 0,
@@ -2808,22 +2831,43 @@ __attribute__((cold)) bool accu_rsp_yield_prepare(uint32_t start, uint32_t end)
         ACTIVE_SW(6, 0, OBSERVATION_OFFSET),
         ACTIVE_ORI(8, 0, SP_WSTATUS_SET_SIG2), ACTIVE_MTC0(8, STATUS), 13, 0,
     };
-    /* Audio uses only r7. The resumed graphics segment resets it. */
-    const uint32_t audio[] = {ACTIVE_ORI(7, 0, 1024), 0x24e7ffff, 0x14e0fffe, 0, 13, 0};
-    static const uint32_t clear[] = {SP_WSTATUS_CLEAR_SIG0, SP_WSTATUS_CLEAR_SIG1, SP_WSTATUS_CLEAR_SIG2};
     _Static_assert((int)RSP_GFX_ENTRY == PROGRAM_OFFSET && (int)GRAPHICS_WORDS <= PROGRAM_WORDS,
                    "Use the saved graphics program slot");
-    if (!save_registers(regs, sizeof regs / sizeof *regs, GRAPHICS_WORDS))
-        return false;
-    save_data(sp_dmem + OBSERVATION_OFFSET / 4, 1);
-    save_data(sp_imem + RSP_AUDIO_ENTRY / 4, sizeof audio / sizeof *audio);
-    for (unsigned i = 0; i < 3; ++i)
-        restore.restore_signals |= clear[i] << !!(restore.state.status & (SP_STATUS_SIG0 << i));
-    write_program(graphics, GRAPHICS_WORDS);
-    for (unsigned i = 0; i < sizeof audio / sizeof *audio; ++i)
-        sp_imem[RSP_AUDIO_ENTRY / 4 + i] = audio[i];
+    return install_graphics_yield(graphics, GRAPHICS_WORDS, false);
+}
+
+__attribute__((cold)) bool accu_rsp_yield_paced_prepare(void)
+{
+    const uint32_t graphics[] = {
+        ACTIVE_ORI(4, 0, RSP_GFX_SEGMENTS), ACTIVE_ORI(6, 0, 0),
+        ACTIVE_ORI(7, 0, RSP_GFX_LOOPS), 0x24e7ffff, 0x14e0fffe, 0,
+        0x000648c0, /* SLL r9,r6,3. Each segment reads one START/END pair. */
+        0x8d2a0000 | GFX_OFFER_TABLE, 0x8d290000 | (GFX_OFFER_TABLE + 4),
+        0x11400002, 0, /* START=0 means extend the current range. */
+        ACTIVE_MTC0(10, 8), ACTIVE_MTC0(9, 9),
+        0x2484ffff, 0x10800009, 0x24c60001, /* Last segment goes to final completion. */
+        ACTIVE_MFC0(8, STATUS), 0x31080080, 0x1100ffef,
+        ACTIVE_ORI(8, 0, SP_WSTATUS_SET_SIG1 | SP_WSTATUS_SET_SIG2),
+        ACTIVE_MTC0(8, STATUS), 13,
+        0x1000ffeb, 0, /* Resume at the scalar loop. */
+        ACTIVE_SW(6, 0, OBSERVATION_OFFSET),
+        ACTIVE_ORI(8, 0, SP_WSTATUS_SET_SIG2), ACTIVE_MTC0(8, STATUS), 13, 0,
+    };
+    _Static_assert(RSP_GFX_PACED_RESUME == PROGRAM_OFFSET + 22 * 4 &&
+                   RSP_GFX_PACED_HALT == PROGRAM_OFFSET + 28 * 4 &&
+                   sizeof graphics / sizeof *graphics <= PROGRAM_WORDS &&
+                   GFX_OFFER_TABLE + 2 * RSP_GFX_SEGMENTS * 4 <= SAVED_REGISTER_OFFSET,
+                   "Paced graphics slots fit in the saved IMEM and DMEM ranges");
+    return install_graphics_yield(graphics, sizeof graphics / sizeof *graphics, true);
+}
+
+__attribute__((cold)) void accu_rsp_yield_paced_offers(const uint32_t *starts, const uint32_t *ends)
+{
+    for (unsigned i = 0; i < RSP_GFX_SEGMENTS; ++i) {
+        sp_dmem[GFX_OFFER_TABLE / 4 + 2 * i] = starts[i];
+        sp_dmem[GFX_OFFER_TABLE / 4 + 2 * i + 1] = ends[i];
+    }
     sync_access();
-    return true;
 }
 
 void accu_rsp_yield_loops(unsigned loops)
