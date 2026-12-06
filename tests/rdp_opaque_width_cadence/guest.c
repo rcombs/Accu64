@@ -1,16 +1,29 @@
 #include <libdragon.h>
 #include <usb.h>
 
+#ifdef OPAQUE_WORD_ALIGNMENT
+enum { EXTRA_WORDS = 7, ALIGNMENT_ARMS = 4, ALIGNMENT_VISITS = 8 };
+#else
+enum { EXTRA_WORDS = 0 };
+#endif
+
 enum {
     RESULT = 0x100000, COMMANDS = 0x320000, TEXTURE = 0x350000,
     COLOR = 0x360000, DEPTH = 0x380000,
     STRIDE = 256, HEIGHT = 112, X = 8, Y_A = 16, Y_B = 80,
     GEOMETRIES = 3, CASES_PER_CADENCE = GEOMETRIES * 8,
-    CASES = 2 * CASES_PER_CADENCE, TRIALS = 2 * CASES,
+    CASES = 2 * CASES_PER_CADENCE,
+#ifdef OPAQUE_WORD_ALIGNMENT
+    TRIALS = ALIGNMENT_ARMS * ALIGNMENT_VISITS,
+    MAGIC = 0x4f574132,
+#else
+    TRIALS = 2 * CASES,
+    MAGIC = 0x4f574331,
+#endif
     GROUPS = 12, DRAWS = 4, CUTS = 4, FAST_GAP = 8192, CUT_DELAY = 512,
-    ROW_WORDS = 4 + 2 * GROUPS + 5 * CUTS + 16,
+    ROW_WORDS = 4 + 2 * GROUPS + 5 * CUTS + 16 + EXTRA_WORDS,
     PRIME_COUNT = 65536, LIMIT = 2000000,
-    MAGIC = 0x4f574331, MI_DP = 0x20, CLEAR_DP = 0x800,
+    MI_DP = 0x20, CLEAR_DP = 0x800,
 };
 
 static volatile uint32_t *const dpc = (void *)0xa4100000u;
@@ -53,7 +66,7 @@ static uint32_t cursor_address(volatile uint32_t *p)
 }
 
 static uint32_t build(uint32_t ends[GROUPS], unsigned width, unsigned height,
-                      unsigned remove, bool near)
+                      unsigned remove, bool near, unsigned x)
 {
     volatile uint32_t *p = ram(COMMANDS);
     const uint64_t combiner = RDPQ_COMBINER_TEX_SHADE;
@@ -98,9 +111,9 @@ static uint32_t build(uint32_t ends[GROUPS], unsigned width, unsigned height,
             const uint32_t triangle[44] = {
                 [0] = 0x0f800000 | bottom,
                 [1] = (bottom << 16) | (y * 4),
-                [2] = X << 16,
-                [4] = X << 16,
-                [6] = (X + width) << 16,
+                [2] = x << 16,
+                [4] = x << 16,
+                [6] = (x + width) << 16,
                 [8] = 0x00ff00ff, [9] = 0x00ff00ff,
                 [25] = 0x40000000,
                 [40] = (0x20000u - step * 0x800u) << 13,
@@ -129,8 +142,29 @@ static uint32_t image_hash(uint32_t address)
     return h;
 }
 
+#ifdef OPAQUE_WORD_ALIGNMENT
+static unsigned covered_pixels(unsigned y, unsigned height)
+{
+    unsigned pixels = 0;
+    for (unsigned row = y; row < y + height; ++row) {
+        for (unsigned x = 0; x < STRIDE; x += 2) {
+            const uint32_t pair = read_pixels(COLOR, x, row);
+            pixels += (pair >> 16 == 0x07c1) + ((pair & 0xffff) == 0x07c1);
+        }
+    }
+    return pixels;
+}
+#endif
+
 static bool trial(volatile uint32_t *row, unsigned arm)
 {
+#ifdef OPAQUE_WORD_ALIGNMENT
+    const unsigned x = X + 2 * (arm >> 1);
+    const unsigned width = 24, height = 16, gap = 2 * FAST_GAP;
+    const bool near = false;
+    const unsigned remove = 0x30 | ((arm & 1) ? 0 : 0x40);
+#else
+    const unsigned x = X;
     const unsigned short_width = 24, wide_width = 48;
     const unsigned geometry = (arm % CASES_PER_CADENCE) / 8;
     const unsigned width = geometry ? wide_width : short_width;
@@ -140,8 +174,10 @@ static bool trial(volatile uint32_t *row, unsigned arm)
     const unsigned gap = arm < CASES_PER_CADENCE ? FAST_GAP : 2 * FAST_GAP;
     const bool near = arm & 4;
     const unsigned masks[] = {0, 0x40, 0x30, 0x70};
+    const unsigned remove = masks[arm & 3];
+#endif
     uint32_t ends[GROUPS];
-    const uint32_t primed = build(ends, width, height, masks[arm & 3], near);
+    const uint32_t primed = build(ends, width, height, remove, near, x);
 
     mi[0] = CLEAR_DP;
     *row++ = arm;
@@ -157,7 +193,12 @@ static bool trial(volatile uint32_t *row, unsigned arm)
      * independent of the value returned. The renderer therefore cannot
      * push back a later END by taking a different observation branch. */
     volatile uint32_t *cuts = row + 2 * GROUPS;
+#ifdef OPAQUE_WORD_ALIGNMENT
+    const uint32_t video_control = vi[0], beam = vi[4];
+    const uint32_t origin = (count() + FAST_GAP + gap - 1) & ~(gap - 1);
+#else
     const uint32_t origin = count() + FAST_GAP;
+#endif
     for (unsigned group = 0; group < GROUPS; ++group) {
         const uint32_t offer = origin + group * gap;
         wait_until(offer);
@@ -196,14 +237,23 @@ static bool trial(volatile uint32_t *row, unsigned arm)
     const uint32_t observation[16] = {
         c_lo, c_hi, dp_lo, dp_hi, dpc[2], dpc[1], dpc[3], raw, *sp,
         image_hash(COLOR), image_hash(DEPTH),
-        read_pixels(COLOR, X + width - 2, Y_A + height - 1),
-        read_pixels(DEPTH, X + width - 2, Y_B + height - 1),
-        read_pixels(COLOR, X + width, Y_A + height - 1),
-        read_pixels(COLOR, X, Y_B + height),
-        read_pixels(DEPTH, X, Y_B + height),
+        read_pixels(COLOR, x + width - 2, Y_A + height - 1),
+        read_pixels(DEPTH, x + width - 2, Y_B + height - 1),
+        read_pixels(COLOR, x + width, Y_A + height - 1),
+        read_pixels(COLOR, x, Y_B + height),
+        read_pixels(DEPTH, x, Y_B + height),
     };
     for (unsigned i = 0; i < sizeof(observation) / sizeof(*observation); ++i)
         *cuts++ = observation[i];
+#ifdef OPAQUE_WORD_ALIGNMENT
+    *cuts++ = origin;
+    *cuts++ = video_control;
+    *cuts++ = beam;
+    *cuts++ = covered_pixels(Y_A, height);
+    *cuts++ = covered_pixels(Y_B, height);
+    *cuts++ = read_pixels(COLOR, x - 2, Y_A + height - 1);
+    *cuts++ = read_pixels(COLOR, x - 2, Y_B);
+#endif
     return valid;
 }
 
@@ -222,7 +272,12 @@ int main(void)
     for (unsigned i = 0; i < 4; ++i)
         ram(TEXTURE)[i] = 0x07c107c1;
     for (unsigned i = 0; i < TRIALS; ++i) {
+#ifdef OPAQUE_WORD_ALIGNMENT
+        const unsigned slot = i % ALIGNMENT_ARMS;
+        const unsigned arm = i / ALIGNMENT_ARMS & 1 ? ALIGNMENT_ARMS - 1 - slot : slot;
+#else
         const unsigned arm = i < CASES ? i : TRIALS - 1 - i;
+#endif
         const bool complete = trial(out + 4 + i * ROW_WORDS, arm);
         out[2] = i + 1;
         if (!complete)
