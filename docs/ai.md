@@ -154,6 +154,48 @@ from the corresponding quiet arm. The total number of arithmetic
 operations is a separate workload witness.
 [Console qualification](qualification.md#ai-dma-continuity-with-cpu-interrupts-masked)
 
+## Transient FIFO phase across VI retraces
+
+The standalone FIFO phase guest starts from an enabled empty queue
+with DACRATE 1520 and precision 22. Three silent PCM descriptors
+start at separate 8 KiB-aligned addresses and carry lengths of
+2,112, 2,176, and 2,240 bytes. Each experiment keeps the descriptor
+order fixed. A second experiment reverses it. Two visits reverse
+the order of both experiments and their early and late arms.
+
+The guest leaves horizontal and vertical display fetch blank,
+retains a progressive NTSC beam, and uses raw MI.VI at halfline 2
+as its retrace marker. Two preceding VI edges estimate the field
+period. The first offer targets 65,536 Count before or after
+the following edge, and the second queues 4,096 Count later.
+The third replenishes the queue 180,224 Count after the next
+observed edge. Each LEN store has its own Count bracket, address
+and value, with FIFO samples on both sides. Five successive
+retrace samples cover startup, both promotions and drain.
+
+CPU interrupt delivery stays masked. The foreground brackets the
+first raw AI admission bit and both promotion bits independently
+of its service reads and ACK stores. A sparse sampler keeps the
+last observed pre-assertion state. Every state sample records
+STATUS/LEN/STATUS, raw MI and VI_CURRENT. When both sources are
+pending in one poll, the guest samples the retrace first and
+retains the overlapping raw edge brackets. The final quiet
+sample, cleared interrupts and PCM guards verify completion.
+
+```sh
+gmake -C tests/ai_fifo_phase N64_INST="$HOME/Library/Developer/Accu64SDK/e356bf3f56f7"
+python3 tools/check_ai_fifo_phase.py report.bin --check-phase --summary
+```
+
+The decoder accepts a 6,540-byte raw USB report. The full JSON
+keeps each offer, read, IRQ and ACK aperture, actual FIFO flags,
+signed late-minus-early Count and length differences, and the
+ordering relative to each VI sample. `--check` verifies the
+workload and cleanup. `--check-phase` also verifies the
+retrace FIFO states, the signed ordering and the qualified
+admission-to-first-promotion interval for each descriptor order.
+[Console qualification](qualification.md#transient-ai-fifo-phase-across-vi-retraces)
+
 ## DACRATE and sample clock
 
 Fast batches omit the four long-buffer observations 412–415 with skip
