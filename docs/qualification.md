@@ -44,6 +44,46 @@ timing checks in both the initial batch and targeted run.
 
 [Fixture and decoder](rdp.md#draw-retirement-with-sp-dma-released-after-terminal-current)
 
+### Z-update control for post-fetch SP DMA
+
+The optional `ACCU64_RDP_LATE_SP=2` build ran as #1162 on ROM
+`f01125e2823081bda4dab71d3081261ef4bae1eba98cbb729a0129e890b30876`.
+Two cold direct SummerCart64 NTSC boots and their targeted reruns
+used an Expansion Pak, four neutral controllers and libdragon
+`e356bf3f56f7`. Every visit passed the late-release, SP payload,
+depth and color surface, guard and ACK checks. All eight blank
+comparisons met the within-mode CURRENT match at the END offers.
+Visible timing is observational. Three of the eight visible
+comparisons met that cursor match in both depth modes.
+
+The late-SP penalty is the active-minus-sham terminal-CURRENT to
+raw-MI.DP interval. All values are signed CPU Count brackets.
+
+| VI | Z update on | Z update off | On minus off |
+| --- | ---: | ---: | ---: |
+| Blank | +9,445…+9,712 | +6,445…+6,708 | +2,737…+3,236 |
+| Visible | +13,513…+15,206 | +9,667…+10,678 | +2,835…+5,496 |
+
+The NOP tail overlapped zero in all visits, spanning −85…+69
+blank and −118…+84 visible. The extended build allows +13,250…+16,000
+for its primary visible draw tail. The extra timing check requires
+at least one eligible blank interval and checks each eligible
+interaction within +2,400…+3,500 Count. Mode 1 keeps its original
+bands. With Z update off, the blank sham CURRENT could be up to
+1,120 bytes ahead of the Z-update-on sham before release. The
+contrast therefore includes the render and fetch history leading
+to release. The packet preserves absolute Count brackets and
+the separate final-END-to-CURRENT and final-END-to-DP contrasts.
+
+Selected ares passed the functional gates on the same ROM. Both
+strict blank interactions included zero, with a combined envelope
+of −110…+165 Count. Selected Mupen returned 0x80 from the learned
+SP progress check and yielded no qualifying interaction. The earlier
+`5d115390` research ROM independently provided two strict blank
+intervals of +2,734…+2,960 and +2,714…+2,941 Count.
+
+[Fixture and decoder](rdp.md#optional-z-update-control)
+
 ## Hit Writeback Invalidate D, SYNC and uncached stores
 
 Standalone ROM
