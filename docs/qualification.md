@@ -1,5 +1,53 @@
 # Console qualification
 
+## MI interrupt recognition and nested RI
+
+Standalone ROM
+`8211340dd41ec85f4a6fad8f1f95affbe419aec70de7dc1da77c50d1510d03ff`
+passed on two cold direct SummerCart64 NTSC boots with an
+Expansion Pak, four neutral controllers and libdragon
+`e356bf3f56f7`. Each boot ran 128 asynchronous VI arms
+and both synchronous controls. The VI interrupt compare
+lines were 102 through 132 in steps of two. Eight cached
+NOP lead-in lengths changed entry timing to the same
+two-word loop at `8000EEC0`.
+[Fixture and decoder](cpu.md#mi-interrupt-recognition-in-a-cached-branch-loop)
+
+| Cold boot | Branch | Delay slot |
+| --- | ---: | ---: |
+| 1 | 67 | 61 |
+| 2 | 64 | 64 |
+
+Both entry records saw raw MI `08` and EPC `8000EEC0`.
+For a branch cut, Cause moved from `00000400` to
+`00000428`. For a delay-slot cut, it moved from
+`80000400` to `80000428`. Thus the nested RI delivered
+ExcCode 10 with the original EPC and BD while EXL was set.
+The watchdog did not fire. MI.VI cleared on ACK and the
+general vector, MI mask and CPU Status restored.
+
+| Cut | Enable stamp to first entry (Count) | First entry to nested RI (Count) | MI read aperture (Count) |
+| --- | ---: | ---: | ---: |
+| Branch | 8,595–53,359 | 103–176 | 6–71 |
+| Delay slot | 8,595–53,357 | 103–176 | 6–71 |
+
+Each entry timestamp comes from the vector jump's
+delay slot. The MI read has its own later Count bracket.
+Compare-line and lead-in results remain per-arm observations.
+The coverage check requires both cuts across the sweep.
+
+The direct and delay-slot SYSCALL controls retained
+Cause.BD and EPC through nested BREAK. The earlier hardware
+SYSCALL/BREAK and TLBL/RI receipts remain independent controls
+in the ROM-indexed archive. The original game's first
+interrupt source is still open.
+
+Same-ROM ares executable `c2f77240a7e0` observed 67 branch
+and 61 delay-slot cuts. Mupen core `5156cb4d0d40` observed
+128 branch cuts. Both retained the observed outer frames
+and passed both synchronous controls. Mupen misses the
+asynchronous delay-slot coverage check for this schedule.
+
 ## Indexed D-cache writeback and invalidate under VI
 
 Standalone ROM
