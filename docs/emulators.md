@@ -43,3 +43,7 @@ exclude four WatchLo probes. Standalone Mupen64Plus, Mupen64Plus-Next, and
 ParaLLEl N64 also exclude two wrapped RDP cases. Mupen64Plus-Next also
 excludes the sustained DAC timing probes. Test 1265 is the SI PIF
 access-width probe.
+
+On MAME 0.289, test 385 can leave DPC START_VALID set and block later tests
+that need an idle RDP. MAME also substitutes CIC status for the PIF command
+byte, which causes SI preflight checks to skip tests.

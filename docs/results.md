@@ -11,7 +11,10 @@ result pages. Startup observations retain the original boot snapshot on reruns.
   rounded toward the lower endpoint, and the signed distance outside the
   range. That distance is zero within range.
 - **Observed** records a value without comparing it with a reference. The
-  summary counts recorded and missing observations separately.
+  summary excludes `default` and `conf` skips from the missing count.
+- **Skipped** shows `default` for built-in exclusions and missing fixtures,
+  `conf` for exclusions set through `ACCU64_SKIP_TESTS`, and `unexpected`
+  for other skips. Nonzero `conf` and `unexpected` counts appear in red.
 
 ![Timing detail on an original N64](screenshots/console-timing.png)
 
@@ -100,8 +103,9 @@ The summary uses the same optical grid and CRC. Its header contains ASCII
 16-bit counts. The order is exact matches, exact differences, timing in range,
 timing outside the range, observations, skips, expected faults, unexpected
 faults, and pending. A four-byte CRC-32 follows the last count. The total equals
-the sum of the counts. The summary is an optical page. The detailed export in
-RDRAM keeps the same page layout.
+the sum of the counts. The optical packet combines all skip categories in its
+skip count. The individual result pages and RDRAM export retain the skip
+reason for each row.
 
 ## Photograph mode
 
