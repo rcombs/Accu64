@@ -1,0 +1,386 @@
+#include <libdragon.h>
+#include <stdint.h>
+#include <usb.h>
+
+enum {
+    MAGIC = 0x41465031, VISITS = 2, ORDERS = 2, MODES = 2,
+    DESCRIPTORS = 3, RETRACES = 5, DACRATE = 1520, PRECISION = 22,
+    PHASE_GAP = 65536, SECOND_GAP = 4096, REPLENISH_DELAY = 180224,
+    STATE_CADENCE = 2048, LIMIT = 5000000,
+    PCM_MAX = 2240, PCM_STRIDE = 8192, VI_MODE = 0x13016, VI_REGS = 14,
+    BAD_REGION = 1, BAD_DEVICE = 2, BAD_AUDIO = 4, BAD_BEAM = 8,
+    BAD_QUEUE = 16, BAD_IRQ = 32, BAD_TIMEOUT = 64, BAD_GUARD = 128,
+};
+enum { AI_ADDR, AI_LEN, AI_CONTROL, AI_STATUS, AI_RATE, AI_BITRATE };
+enum { VI_CONTROL, VI_ORIGIN, VI_WIDTH, VI_INTR, VI_CURRENT };
+enum { SP, DP, PI, SI, DEVICES };
+#define BUSY UINT32_C(0x40000000)
+#define FULL UINT32_C(0x80000000)
+#define MI_AI UINT32_C(0x04)
+#define MI_VI UINT32_C(0x08)
+#define GUARD UINT32_C(0x8843b5ed)
+
+static volatile uint32_t *const ai = (void *)0xa4500000u;
+static volatile uint32_t *const vi = (void *)0xa4400000u;
+static volatile const uint32_t *const mi = (void *)0xa4300008u;
+
+static const unsigned lengths[DESCRIPTORS] = {2112, 2176, 2240};
+/* Each descriptor starts on a separate 8 KiB boundary. The first guard
+ * leaves that alignment intact, and the tail guard follows its own LEN. */
+static _Alignas(PCM_STRIDE) uint32_t pcm[DESCRIPTORS + 1][PCM_STRIDE / 4];
+
+struct bracket { uint32_t lo, hi; };
+struct reading {
+    struct bracket count;
+    uint32_t status, length, confirmed, beam, mi;
+};
+struct offer {
+    struct bracket count;
+    uint32_t due, address, length;
+    struct reading before, after;
+};
+struct audio_irq {
+    struct bracket edge;
+    struct reading prior, service;
+    struct bracket ack;
+    uint32_t mi_after;
+};
+struct retrace {
+    struct bracket edge;
+    struct reading sample;
+    struct bracket ack;
+    uint32_t mi_after;
+};
+struct trial {
+    uint32_t failed, offers, irqs, retraces, epoch;
+    struct bracket anchor[2];
+    uint32_t field;
+    uint32_t before[DEVICES], after[DEVICES];
+    struct reading drain;
+    struct offer offered[DESCRIPTORS];
+    struct audio_irq audio[DESCRIPTORS];
+    struct retrace fields[RETRACES];
+};
+_Static_assert(sizeof(struct trial) == 796, "Trial packet layout");
+
+static _Alignas(16) struct {
+    uint32_t magic, version, ready, failed, tv, attempted, complete, dacrate, precision,
+             phase_gap, replenish_delay, guard_errors;
+    struct reading inherited, final;
+    uint32_t vi[VI_REGS], sources[DESCRIPTORS];
+    struct trial trials[VISITS][ORDERS][MODES];
+} report;
+_Static_assert(sizeof report == 6540, "USB packet layout");
+
+static void sync_bus(void)
+{
+    __asm__ volatile("sync" ::: "memory");
+}
+
+static struct reading sample(uint32_t epoch)
+{
+    struct reading s;
+    s.count.lo = TICKS_READ() - epoch;
+    s.status = ai[AI_STATUS];
+    s.length = ai[AI_LEN];
+    s.confirmed = ai[AI_STATUS];
+    s.beam = vi[VI_CURRENT];
+    s.mi = *mi;
+    s.count.hi = TICKS_READ() - epoch;
+    return s;
+}
+
+static bool idle(const struct reading *s)
+{
+    return !((s->status | s->confirmed) & (BUSY | FULL)) && !s->length;
+}
+
+static void devices(uint32_t state[DEVICES])
+{
+    static volatile const uint32_t *const registers[DEVICES] = {
+        (void *)0xa4040010u, (void *)0xa410000cu, (void *)0xa4600010u, (void *)0xa4800018u,
+    };
+    for (unsigned i = 0; i < DEVICES; ++i)
+        state[i] = *registers[i];
+}
+
+static bool quiet(const uint32_t state[DEVICES])
+{
+    return (state[SP] & 0xd) == 1 && !(state[DP] & 0x742) &&
+           !((state[PI] | state[SI]) & 3);
+}
+
+static bool drain_audio(void)
+{
+    const uint32_t start = TICKS_READ();
+    uint32_t idle_since = start;
+    do {
+        const struct reading s = sample(0);
+        if (!idle(&s))
+            idle_since = s.count.hi;
+        else if (s.count.hi - idle_since >= TICKS_FROM_MS(1))
+            return true;
+    } while (TICKS_READ() - start < TICKS_FROM_MS(100));
+    return false;
+}
+
+static bool wait_blank(void)
+{
+    const uint32_t start = TICKS_READ();
+    do {
+        if ((vi[VI_CURRENT] & 0x3fe) == 2)
+            return true;
+    } while (TICKS_READ() - start < TICKS_FROM_MS(40));
+    return false;
+}
+
+static bool configure_video(void)
+{
+    // Keep the NTSC beam running without framebuffer or vertical fetch.
+    const uint32_t mode[VI_REGS] = {
+        VI_MODE, 0, 320, 2, 0, 0x03e52239, 525, 3093, 0x0c150c15,
+        0, 0x03ff0000, 0x000e0204, 512, 1024,
+    };
+    if ((vi[VI_CONTROL] & 3) && vi[9] && !wait_blank())
+        return false;
+    vi[VI_CONTROL] = 0;
+    for (unsigned i = 1; i < VI_REGS; ++i)
+        vi[i] = mode[i];
+    vi[VI_CONTROL] = mode[VI_CONTROL];
+    sync_bus();
+    for (unsigned i = 0; i < VI_REGS; ++i)
+        report.vi[i] = vi[i];
+    return true;
+}
+
+static struct bracket ack(volatile uint32_t *reg, uint32_t epoch)
+{
+    struct bracket b;
+    b.lo = TICKS_READ() - epoch;
+    *reg = 0;
+    sync_bus();
+    b.hi = TICKS_READ() - epoch;
+    return b;
+}
+
+static bool wait_anchor(struct bracket *edge)
+{
+    const uint32_t start = TICKS_READ();
+    uint32_t clear = start;
+    do {
+        const uint32_t before = TICKS_READ();
+        if (*mi & MI_VI) {
+            *edge = (struct bracket){clear, TICKS_READ()};
+            (void)ack(&vi[VI_CURRENT], 0);
+            return !(*mi & MI_VI);
+        }
+        clear = before;
+    } while (TICKS_READ() - start < TICKS_FROM_MS(40));
+    return false;
+}
+
+static void prepare_pcm(void)
+{
+    for (unsigned i = 0; i < DESCRIPTORS; ++i) {
+        pcm[i][PCM_STRIDE / 4 - 1] = GUARD;
+        pcm[i + 1][lengths[i] / 4] = GUARD;
+        report.sources[i] = PhysicalAddr(pcm[i + 1]);
+    }
+    data_cache_hit_writeback(pcm, sizeof pcm);
+    sync_bus();
+}
+
+static unsigned pcm_errors(void)
+{
+    const volatile uint32_t (*observed)[PCM_STRIDE / 4] = UncachedAddr(pcm);
+    unsigned errors = 0;
+    for (unsigned i = 0; i < DESCRIPTORS; ++i) {
+        errors += observed[i][PCM_STRIDE / 4 - 1] != GUARD;
+        errors += observed[i + 1][lengths[i] / 4] != GUARD;
+        for (unsigned j = 0; j < lengths[i] / 4; ++j)
+            errors += observed[i + 1][j] != 0;
+    }
+    return errors;
+}
+
+static bool submit(struct trial *t, unsigned slot, uint32_t due)
+{
+    struct offer *const o = &t->offered[t->offers];
+    o->due = due;
+    o->address = report.sources[slot];
+    o->length = lengths[slot];
+    o->before = sample(t->epoch);
+    const uint32_t flags = o->before.status & (BUSY | FULL);
+    if (flags != (t->offers ? BUSY : 0) ||
+        flags != (o->before.confirmed & (BUSY | FULL)) ||
+        (t->offers && !o->before.length) || (o->before.mi & MI_AI))
+        return false;
+
+    ai[AI_ADDR] = o->address;
+    sync_bus();
+    o->count.lo = TICKS_READ() - t->epoch;
+    ai[AI_LEN] = o->length;
+    sync_bus();
+    o->count.hi = TICKS_READ() - t->epoch;
+    o->after = sample(t->epoch);
+    ++t->offers;
+    return true;
+}
+
+static bool capture_irq(struct trial *t, struct bracket edge, const struct reading *prior)
+{
+    if (t->irqs >= t->offers)
+        return false;
+    struct audio_irq *const event = &t->audio[t->irqs++];
+    event->edge = edge;
+    event->prior = *prior;
+    event->service = sample(t->epoch);
+    event->ack = ack(&ai[AI_STATUS], t->epoch);
+    event->mi_after = *mi;
+    return (event->service.mi & MI_AI) && !(event->mi_after & MI_AI);
+}
+
+static bool capture_retrace(struct trial *t, struct bracket edge)
+{
+    struct retrace *const field = &t->fields[t->retraces++];
+    field->edge = edge;
+    field->sample = sample(t->epoch);
+    field->ack = ack(&vi[VI_CURRENT], t->epoch);
+    field->mi_after = *mi;
+    return (field->sample.mi & MI_VI) && !(field->mi_after & MI_VI);
+}
+
+static unsigned observe(struct trial *t, bool reverse, bool late)
+{
+    const uint32_t first = late ? t->field + PHASE_GAP : t->field - PHASE_GAP;
+    uint32_t ai_clear = 0, vi_clear = 0, refresh_state = 0;
+    struct reading prior = sample(t->epoch);
+    while (t->retraces < RETRACES) {
+        const uint32_t before = TICKS_READ() - t->epoch;
+        const uint32_t pending = *mi;
+        const uint32_t after = TICKS_READ() - t->epoch;
+        if (after > LIMIT)
+            return BAD_TIMEOUT;
+        if (!(pending & MI_VI))
+            vi_clear = before;
+        if (!(pending & MI_AI))
+            ai_clear = before;
+
+        /* If both bits are visible in one poll, sample the retrace first
+         * and retain both apertures so overlap is still distinguishable. */
+        if ((pending & MI_VI) && !capture_retrace(t, (struct bracket){vi_clear, after}))
+            return BAD_BEAM;
+        if ((pending & MI_AI) &&
+            !capture_irq(t, (struct bracket){ai_clear, after}, &prior))
+            return BAD_IRQ;
+
+        if (t->offers < DESCRIPTORS) {
+            uint32_t due = first + t->offers * SECOND_GAP;
+            if (t->offers == 2)
+                due = t->retraces >= 2 ? t->fields[1].edge.hi + REPLENISH_DELAY : LIMIT;
+            if (after >= due) {
+                const unsigned slot = reverse ? DESCRIPTORS - 1 - t->offers : t->offers;
+                if (!submit(t, slot, due))
+                    return BAD_QUEUE;
+            }
+        }
+
+        if (after >= refresh_state) {
+            const struct reading s = sample(t->epoch);
+            refresh_state = s.count.hi + STATE_CADENCE;
+            if (!(s.mi & MI_AI))
+                prior = s;
+            if (t->irqs == DESCRIPTORS && !t->drain.count.hi && idle(&s))
+                t->drain = s;
+        }
+    }
+    return t->offers == DESCRIPTORS && t->irqs == DESCRIPTORS && t->drain.count.hi ?
+           0 : BAD_TIMEOUT;
+}
+
+static unsigned measure(struct trial *t, bool reverse, bool late)
+{
+    const struct reading start = sample(0);
+    devices(t->before);
+    if (!quiet(t->before) || !idle(&start) || (start.mi & MI_AI))
+        return BAD_DEVICE;
+    vi[VI_CURRENT] = 0;
+    sync_bus();
+    if (!wait_anchor(&t->anchor[0]) || !wait_anchor(&t->anchor[1]))
+        return BAD_BEAM;
+    t->epoch = t->anchor[1].hi;
+    t->field = t->epoch - t->anchor[0].hi;
+    if (t->field < 760000 || t->field > 805000)
+        return BAD_BEAM;
+
+    const unsigned failure = observe(t, reverse, late);
+    devices(t->after);
+    return failure | (quiet(t->after) ? 0 : BAD_DEVICE);
+}
+
+int main(void)
+{
+    report.magic = MAGIC;
+    report.version = 1;
+    report.tv = get_tv_type();
+    report.dacrate = DACRATE;
+    report.precision = PRECISION;
+    report.phase_gap = PHASE_GAP;
+    report.replenish_delay = REPLENISH_DELAY;
+    disable_interrupts();
+    report.inherited = sample(0);
+    uint32_t saved_vi[VI_REGS], state[DEVICES];
+    for (unsigned i = 0; i < VI_REGS; ++i)
+        saved_vi[i] = vi[i];
+    devices(state);
+
+    if (report.tv != TV_NTSC) {
+        report.failed = BAD_REGION;
+    } else if (!quiet(state) || report.inherited.length ||
+               (report.inherited.status | report.inherited.confirmed) & FULL) {
+        report.failed = BAD_DEVICE;
+    } else {
+        ai[AI_RATE] = DACRATE;
+        ai[AI_BITRATE] = PRECISION;
+        ai[AI_CONTROL] = 1;
+        if (!drain_audio()) {
+            report.failed = BAD_AUDIO;
+        } else if (!configure_video()) {
+            report.failed = BAD_BEAM;
+        } else {
+            (void)ack(&ai[AI_STATUS], 0);
+            prepare_pcm();
+            for (unsigned visit = 0; visit < VISITS && !report.failed; ++visit)
+                for (unsigned i = 0; i < ORDERS && !report.failed; ++i)
+                    for (unsigned j = 0; j < MODES && !report.failed; ++j) {
+                        const unsigned order = i ^ visit, phase = j ^ (order ^ visit);
+                        struct trial *const t = &report.trials[visit][order][phase];
+                        ++report.attempted;
+                        t->failed = measure(t, order, phase);
+                        report.failed |= t->failed;
+                        if (!t->failed)
+                            ++report.complete;
+                    }
+            report.guard_errors = pcm_errors();
+            if (report.guard_errors)
+                report.failed |= BAD_GUARD;
+        }
+        if (!drain_audio())
+            report.failed |= BAD_AUDIO;
+        ai[AI_CONTROL] = 0;
+        (void)ack(&ai[AI_STATUS], 0);
+        vi[VI_CONTROL] = 0;
+        for (unsigned i = 1; i < VI_REGS; ++i)
+            vi[i] = i == VI_CURRENT ? 0 : saved_vi[i];
+        vi[VI_CONTROL] = saved_vi[VI_CONTROL];
+        sync_bus();
+    }
+    report.final = sample(0);
+    enable_interrupts();
+    data_cache_hit_writeback(&report, sizeof report);
+    report.ready = 1;
+    data_cache_hit_writeback(&report, 16);
+    if (usb_initialize())
+        usb_write(DATATYPE_RAWBINARY, &report, sizeof report);
+    for (;;) {}
+}
