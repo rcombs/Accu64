@@ -339,6 +339,40 @@ rebuilds byte for byte after sharing the guest's submission code.
 
 [Fixture and decoder](rdp.md#in-flight-loadblock-destination-redirect)
 
+## Paced END-only LoadBlock redirect
+
+The standalone timing holdout rebuilds as ROM SHA-256
+`b5636a996ec20565b715dc6edc06fcbc129a83652af53bf6503ae8755aadf60e`
+with libdragon `e356bf3f56f7`. The original cold direct SummerCart64
+capture and two independent repeats passed all 39 arms. Every arm
+verified both indexed seeds, all uncached sources, framebuffer
+guards, and terminal CURRENT and raw DP with acknowledgement.
+
+| Planned Count | Measured END-to-END gap | STATUS before append | First-source texels in bank 0 |
+| ---: | ---: | ---: | ---: |
+| 0 | +157…+208 | `0A0` | 204 |
+| 96 | +158…+184 | `0A0` | 204 |
+| 192 | +232…+281 | `0B0` | 256 |
+| 384 | +424…+463 | `0A8` | 256 |
+
+These matching-tile arms all observed CURRENT at the prefix END
+before the append. The bulk control and both early arms left
+first-source texels 0–203 in bank 0 and redirected 204–255 to
+matching bank 1 offsets. Both late arms and all eight controls
+using SetTextureImage or another tile preserved the full first
+upload and bank 1 seed. The checker grades the matched bank
+contents, with the exact split, status and Count gaps retained
+as observations. The overlapping early brackets constrain a
+window for this schedule. They leave the beat rate unresolved.
+
+Both selected emulator packets reproduced byte for byte on the
+exact standalone ROM. Every arm passed the source, seed,
+guard and completion controls. Both emulators put the entire
+first source in bank 0 and retained bank 1's seed at every
+tested gap and in the bulk arm.
+
+[Fixture and decoder](rdp.md#paced-end-only-loadblock-redirect)
+
 ## Short width-one RGBA16 LoadBlock
 
 Standalone ROM
