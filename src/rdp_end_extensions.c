@@ -285,7 +285,11 @@ static uint32_t surface_hash(volatile const uint32_t *surface)
     return hash;
 }
 
+#if ACCU64_RDP_LATE_SP == 2
+static void check_surface_mode(struct trial *r, bool nops, bool update_z)
+#else
 static void check_surfaces(struct trial *r, bool nops)
+#endif
 {
     volatile const uint32_t *color = UncachedAddr(area(COLOR));
     volatile const uint32_t *depth = UncachedAddr(area(DEPTH));
@@ -294,8 +298,13 @@ static void check_surfaces(struct trial *r, bool nops)
         const unsigned word = (rows[i] * WIDTH + X + 8) / 2;
         r->color[i] = color[word];
         r->depth[i] = depth[word];
+#if ACCU64_RDP_LATE_SP == 2
+        if (r->color[i] != (nops ? clear_color : paint[i]) ||
+            (update_z ? (r->depth[i] & 0xfffcfffcu) != 0x10801080 : r->depth[i] != clear_depth))
+#else
         if (nops ? r->color[i] != clear_color || r->depth[i] != clear_depth :
             r->color[i] != paint[i] || (r->depth[i] & 0xfffcfffcu) != 0x10801080)
+#endif
             r->failed |= DRAW;
     }
     r->color_hash = surface_hash(color);
@@ -305,6 +314,13 @@ static void check_surfaces(struct trial *r, bool nops)
     if (r->guard[0] != guard || r->guard[1] != guard || color[0] != clear_color || depth[0] != clear_depth)
         r->failed |= GUARDS;
 }
+
+#if ACCU64_RDP_LATE_SP == 2
+static void check_surfaces(struct trial *r, bool nops)
+{
+    check_surface_mode(r, nops, !nops);
+}
+#endif
 
 static bool measure(struct trial *r, unsigned arm, enum draw_mode mode)
 {
@@ -4106,7 +4122,13 @@ __attribute__((cold)) static void emit_dmem_read(struct text_chunk *chunk, rdp_t
 }
 
 enum { FETCH_DRAW, FETCH_NOP, FETCH_WORKLOADS };
-enum { FETCH_LEARNED = 4, FETCH_RUNS, FETCH_VISITS = 2, FETCH_COHORTS = 2 * FETCH_VISITS };
+enum {
+    FETCH_LEARNED = 4,
+#if ACCU64_RDP_LATE_SP == 2
+    FETCH_Z_OFF_ACTIVE, FETCH_Z_OFF_SHAM,
+#endif
+    FETCH_RUNS, FETCH_VISITS = 2, FETCH_COHORTS = 2 * FETCH_VISITS,
+};
 enum { FETCH_FIRST, FETCH_MID, FETCH_LAST, FETCH_AT_DP, FETCH_DRAIN, FETCH_SP_SAMPLES };
 enum {
     FETCH_BURST = 1536, FETCH_OFFERS = 1 + SHORT_SP_GROUPS, FETCH_STEP = 8192,
@@ -4132,7 +4154,31 @@ struct late_sp_release {
     struct row_progress held;
     uint32_t released;
 };
+#if ACCU64_RDP_LATE_SP == 2
+static struct late_sp_release retirement_release[FETCH_COHORTS][4];
+
+static bool fetch_without_depth_write(void)
+{
+    /* The third qword in the authored draw prologue is SetOtherModes. */
+    uint32_t *const modes = area(COMMANDS) + FETCH_BURST / 4 + 4;
+    if (modes[0] != 0xef882c3fu || modes[1] != 0x00552078u)
+        return false;
+    modes[1] &= ~0x20u; /* Keep Z_COMPARE and all image-read state. */
+    data_cache_hit_writeback(modes, 2 * sizeof *modes);
+    return true;
+}
+
+static struct late_sp_release *fetch_release(unsigned cohort, unsigned arm)
+{
+    if (arm < 2)
+        return &retirement_release[cohort][arm];
+    if (arm >= FETCH_Z_OFF_ACTIVE)
+        return &retirement_release[cohort][2 + arm - FETCH_Z_OFF_ACTIVE];
+    return NULL;
+}
+#else
 static struct late_sp_release retirement_release[FETCH_COHORTS][2];
+#endif
 #endif
 
 static void build_fetch_dma_list(uint32_t ends[OFFERS], bool nops, bool reverse)
@@ -4328,9 +4374,21 @@ static bool measure_fetch_dma(struct fetch_dma_run *run, const struct fetch_dma_
         r->failed |= SETUP;
         return false;
     }
+#if ACCU64_RDP_LATE_SP == 2
+    const bool nops = arm / 2 == FETCH_NOP;
+    const bool z_off = arm >= FETCH_Z_OFF_ACTIVE;
+    const bool running = z_off ? arm == FETCH_Z_OFF_ACTIVE : !(arm & 1);
+#else
     const bool running = !(arm & 1), nops = arm / 2 == FETCH_NOP;
+#endif
     uint32_t ends[OFFERS];
     build_fetch_dma_list(ends, nops, reverse);
+#if ACCU64_RDP_LATE_SP == 2
+    if (z_off && !fetch_without_depth_write()) {
+        r->failed |= SETUP;
+        return false;
+    }
+#endif
     r->from = bus(area(COMMANDS));
     r->end = ends[SHORT_SP_GROUPS + 1];
     run->command_hash = 2166136261u;
@@ -4387,9 +4445,16 @@ static bool measure_fetch_dma(struct fetch_dma_run *run, const struct fetch_dma_
     if ((run->beam[0] & 0x3feu) != ROW_PHASE || r->ai_len || (r->ai_status & 0x80000000u))
         r->failed |= SETUP;
     if (complete) {
+#if ACCU64_RDP_LATE_SP == 2
+        const bool update_z = !nops && !z_off;
+        check_surface_mode(r, nops, update_z);
+        if (r->color_hash != (nops ? 0x9e4901c5u : 0x438d4965u) ||
+            r->depth_hash != (update_z ? 0x16f0eec5u : 0x80a09dc5u))
+#else
         check_surfaces(r, nops);
         if (r->color_hash != (nops ? 0x9e4901c5u : 0x438d4965u) ||
             r->depth_hash != (nops ? 0x80a09dc5u : 0x16f0eec5u))
+#endif
             r->failed |= DRAW;
     }
     return complete && halted;
@@ -4437,7 +4502,13 @@ __attribute__((cold)) static void matched_fetch_dma(struct accu_result *result)
         failed |= runs[FETCH_LEARNED].stream.failed;
         if (!complete)
             break;
-        /* Use the same actual learned deadline for all four measured arms. */
+        /* Replay the learned END write times in every measured arm. */
+#if ACCU64_RDP_LATE_SP == 2
+        static const unsigned order[] = {0, 1, 2, 3, FETCH_Z_OFF_ACTIVE, FETCH_Z_OFF_SHAM};
+        for (unsigned j = 0; j < FETCH_RUNS - 1; ++j) {
+            const unsigned arm = order[reverse ? FETCH_RUNS - 2 - j : j];
+            complete = measure_fetch_dma(&runs[arm], &runs[FETCH_LEARNED], arm, reverse, fetch_release(i, arm));
+#else
         for (unsigned j = 0; j < FETCH_LEARNED; ++j) {
             const unsigned arm = reverse ? FETCH_LEARNED - 1 - j : j;
 #if ACCU64_RDP_LATE_SP
@@ -4445,6 +4516,7 @@ __attribute__((cold)) static void matched_fetch_dma(struct accu_result *result)
             complete = measure_fetch_dma(&runs[arm], &runs[FETCH_LEARNED], arm, reverse, late);
 #else
             complete = measure_fetch_dma(&runs[arm], &runs[FETCH_LEARNED], arm, reverse);
+#endif
 #endif
             failed |= runs[arm].stream.failed;
             if (!complete)
@@ -4485,8 +4557,13 @@ __attribute__((cold)) static void emit_fetch_dma(struct text_chunk *chunk, rdp_t
             const unsigned index = c * FETCH_RUNS + arm;
             emit_trial(FETCH_ID, index, &r->stream, FETCH_TAG, chunk, emit);
 #if ACCU64_RDP_LATE_SP
+#if ACCU64_RDP_LATE_SP == 2
+            const struct late_sp_release *const late = fetch_release(c, arm);
+            if (late) {
+#else
             if (arm < 2) {
                 const struct late_sp_release *const late = &retirement_release[c][arm];
+#endif
                 const struct row_progress *const held = &late->held;
                 emit(chunk, "ACCU64/1 RDPLATESP %u %u %u %u %02x %u %u %02x %u %u %u %u %03x\n",
                      index, late->epoch, late->before.lo, late->before.hi, late->mi_before,

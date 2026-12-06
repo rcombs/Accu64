@@ -107,9 +107,10 @@ def compare(active, idle):
                 **{key: interval(active[key], idle[key]) for key in EVENTS})
 
 
-def inspect_run(run, arm, schedule, visible, *, late_released=None):
+def inspect_run(run, arm, schedule, visible, *, late_released=None, depth_update=True):
     want_nop = arm in (2, 3)
-    expected_hashes = (0x9e4901c5, 0x80a09dc5) if want_nop else (0x438d4965, 0x16f0eec5)
+    expected_hashes = (0x9e4901c5 if want_nop else 0x438d4965,
+                       0x16f0eec5 if depth_update and not want_nop else 0x80a09dc5)
     pixels = run["pixels"]
     if (run["arm"], run["count"], run["failed"]) != (arm, len(OFFSETS), 0):
         raise ValueError(f"Arm {arm} incomplete, flags {run['failed']:#x}")

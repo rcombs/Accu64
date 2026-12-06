@@ -36,7 +36,9 @@ ACCU64_RDP_FROZEN_QUEUE ?= 0
 ACCU64_RDP_LATE_SP ?= 0
 ifneq ($(ACCU64_RDP_LATE_SP),0)
 ifneq ($(ACCU64_RDP_LATE_SP),1)
-$(error ACCU64_RDP_LATE_SP must be 0 or 1)
+ifneq ($(ACCU64_RDP_LATE_SP),2)
+$(error ACCU64_RDP_LATE_SP must be 0, 1 or 2)
+endif
 endif
 endif
 ifneq ($(ACCU64_RDP_FROZEN_QUEUE),0)
