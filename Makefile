@@ -34,6 +34,12 @@ ACCU64_AI_SETUP_DIAGNOSTIC ?= 0
 ACCU64_CPU_TRAVERSAL ?= 0
 ACCU64_RDP_FROZEN_QUEUE ?= 0
 ACCU64_RDP_LATE_SP ?= 0
+ACCU64_RDP_TERMINAL_OWNER ?= 0
+ifneq ($(ACCU64_RDP_TERMINAL_OWNER),0)
+ifneq ($(ACCU64_RDP_TERMINAL_OWNER),1)
+$(error ACCU64_RDP_TERMINAL_OWNER must be 0 or 1)
+endif
+endif
 ifneq ($(ACCU64_RDP_LATE_SP),0)
 ifneq ($(ACCU64_RDP_LATE_SP),1)
 ifneq ($(ACCU64_RDP_LATE_SP),2)
@@ -140,7 +146,8 @@ build/mode_config.inc: force-batch-config
 	    '#define ACCU64_AI_SETUP_DIAGNOSTIC $(ACCU64_AI_SETUP_DIAGNOSTIC)' \
 	    '#define ACCU64_CPU_TRAVERSAL $(ACCU64_CPU_TRAVERSAL)' \
 	    '#define ACCU64_RDP_FROZEN_QUEUE $(ACCU64_RDP_FROZEN_QUEUE)' \
-	    '#define ACCU64_RDP_LATE_SP $(ACCU64_RDP_LATE_SP)' > $@.tmp
+	    '#define ACCU64_RDP_LATE_SP $(ACCU64_RDP_LATE_SP)' \
+	    '#define ACCU64_RDP_TERMINAL_OWNER $(ACCU64_RDP_TERMINAL_OWNER)' > $@.tmp
 	@cmp -s $@.tmp $@ || mv $@.tmp $@
 	@rm -f $@.tmp
 

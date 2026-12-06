@@ -1449,8 +1449,18 @@ __attribute__((cold)) static void emit_short_rows(struct text_chunk *, rdp_text_
 __attribute__((cold)) static void emit_fetch_dma(struct text_chunk *, rdp_text_line);
 __attribute__((cold)) static void emit_dmem_read(struct text_chunk *, rdp_text_line);
 
+#if ACCU64_RDP_TERMINAL_OWNER
+__attribute__((cold)) static void emit_terminal_owner(struct text_chunk *, rdp_text_line);
+#endif
+
 __attribute__((cold)) void accu_rdp_end_extensions_emit(unsigned id, struct text_chunk *chunk, rdp_text_line emit)
 {
+#if ACCU64_RDP_TERMINAL_OWNER
+    if (id == RDP_TERMINAL_OWNER_ID) {
+        emit_terminal_owner(chunk, emit);
+        return;
+    }
+#endif
     if (id == RDP_RING_RESTART_ID) {
         emit_ring_restart(chunk, emit);
         return;
@@ -4613,7 +4623,317 @@ __attribute__((cold)) static void emit_fetch_dma(struct text_chunk *chunk, rdp_t
     }
 }
 
+#if ACCU64_RDP_TERMINAL_OWNER
+enum {
+    OWNER_EARLY, OWNER_COMPLETED, OWNER_ARMS,
+    OWNER_COMMANDS = COMMANDS + 0x3000, OWNER_MARKER = COMMANDS + 0x3800,
+    OWNER_WORDS = 16, OWNER_SENTINEL = 0x11231123, OWNER_PAINT = 0x913f913f,
+    OWNER_PIPE_BUSY = 0x20, OWNER_FLAGS = DPC_BUSY | OWNER_PIPE_BUSY | FREEZE | 1,
+};
+enum { OWNER_OFFER, OWNER_ADVANCE, OWNER_END, OWNER_OLD_DP, OWNER_ACK, OWNER_NEW_DP, OWNER_SAMPLES };
+
+struct owner_sample {
+    struct bracket count;
+    uint32_t mi_before, current, status, mi_after;
+};
+struct owner_run {
+    uint32_t epoch, old_start, old_end, next_start, next_end, vi_control, horizontal, beam;
+    uint32_t command_hash, accepted_start, accepted_end, offer_mi, second_mi, old_ack, new_ack;
+    uint32_t before_sync_pixel, final_color, final_depth, marker_first, marker_last, marker_bad, guards[2];
+    uint32_t failed;
+    struct bracket offers[FETCH_OFFERS], old_fetch, offered, old_dp, second_offer, new_dp;
+    struct owner_sample samples[OWNER_SAMPLES];
+};
+static struct owner_run owner_runs[FETCH_COHORTS][OWNER_ARMS];
+static unsigned owner_visits;
+static uint32_t owner_saved_vi[14];
+
+static void restore_owner(void)
+{
+    accu_vi_stop_scanout();
+    for (unsigned i = 1; i < 14; ++i)
+        if (i != 4)
+            vi[i] = owner_saved_vi[i];
+    vi[0] = owner_saved_vi[0];
+    dma_barrier();
+    restore_extensions();
+}
+
+static volatile uint32_t *owner_marker(void)
+{
+    return UncachedAddr(area(OWNER_MARKER));
+}
+
+static void build_owner_successor(void)
+{
+    volatile uint32_t *const pixels = owner_marker();
+    pixels[-1] = OWNER_SENTINEL;
+    for (unsigned i = 0; i <= OWNER_WORDS; ++i)
+        pixels[i] = OWNER_SENTINEL;
+    uint32_t *const commands = area(OWNER_COMMANDS);
+    uint32_t *p = commands;
+    command(&p, 0xe7000000, 0);
+    command(&p, 0xff10003f, bus(area(OWNER_MARKER)));
+    command(&p, 0xef300000, 0);
+    command(&p, 0xf7000000, OWNER_PAINT);
+    command(&p, 0xf607c000, 0); /* First 32 RGBA16 pixels of a private 64-pixel row. */
+    command(&p, 0xe9000000, 0); /* Offered only after acknowledging the old FullSync. */
+    data_cache_hit_writeback(commands, (p - commands) * sizeof *commands);
+    dma_barrier();
+}
+
+static struct owner_sample sample_owner(uint32_t epoch)
+{
+    struct owner_sample s;
+    s.count.lo = TICKS_READ() - epoch;
+    s.mi_before = *mi_interrupt;
+    s.current = dpc[DPC_CURRENT];
+    s.status = dpc[DPC_STATUS];
+    s.mi_after = *mi_interrupt;
+    s.count.hi = TICKS_READ() - epoch;
+    return s;
+}
+
+static bool owner_pending(struct owner_sample s)
+{
+    return (s.mi_before | s.mi_after) & MI_DP;
+}
+
+static bool owner_cursor(uint32_t target, uint32_t epoch, struct bracket *edge)
+{
+    do {
+        const uint32_t before = TICKS_READ() - epoch;
+        if (dpc[DPC_CURRENT] == target) {
+            edge->hi = TICKS_READ() - epoch;
+            return true;
+        }
+        edge->lo = before;
+    } while (TICKS_READ() - epoch < END_LIMIT);
+    return false;
+}
+
+static bool owner_wait_dp(struct owner_run *r, bool old, bool watch_fetch)
+{
+    struct bracket *const edge = old ? &r->old_dp : &r->new_dp;
+    do {
+        const struct owner_sample s = sample_owner(r->epoch);
+        if (owner_pending(s)) {
+            r->samples[old ? OWNER_OLD_DP : OWNER_NEW_DP] = s;
+            edge->hi = s.count.hi;
+            if (!(s.mi_before & MI_DP))
+                edge->lo = s.count.lo;
+            return true;
+        }
+        edge->lo = s.count.lo;
+        if (watch_fetch && s.current > r->next_start && s.current <= r->next_end) {
+            if (!r->samples[OWNER_ADVANCE].count.hi)
+                r->samples[OWNER_ADVANCE] = s;
+            if (s.current == r->next_end && !r->samples[OWNER_END].count.hi)
+                r->samples[OWNER_END] = s;
+        }
+    } while (TICKS_READ() - r->epoch < END_LIMIT);
+    return false;
+}
+
+static bool observe_owner(struct owner_run *r, bool completed)
+{
+    struct owner_sample *const offered = &r->samples[OWNER_OFFER];
+    if (!owner_cursor(r->old_end, r->epoch, &r->old_fetch))
+        return false;
+    if (completed && !owner_wait_dp(r, true, false))
+        return false;
+
+    r->offered.lo = TICKS_READ() - r->epoch;
+    r->offer_mi = *mi_interrupt;
+    dpc[DPC_START] = r->next_start;
+    dpc[DPC_END] = r->next_end;
+    offered->mi_before = *mi_interrupt;
+    r->offered.hi = TICKS_READ() - r->epoch;
+    offered->count.lo = r->offered.hi;
+    offered->current = dpc[DPC_CURRENT];
+    offered->status = dpc[DPC_STATUS];
+    r->accepted_start = dpc[DPC_START];
+    r->accepted_end = dpc[DPC_END];
+    offered->mi_after = *mi_interrupt;
+    offered->count.hi = TICKS_READ() - r->epoch;
+
+    if (r->accepted_start != r->next_start || r->accepted_end != r->next_end ||
+        (completed ? !(r->offer_mi & offered->mi_before & offered->mi_after & MI_DP) ||
+                     offered->current != r->next_end || (offered->status & (START_VALID | END_VALID | DMA_BUSY | FREEZE | 1))
+                   : ((r->offer_mi | offered->mi_before | offered->mi_after) & MI_DP) ||
+                     offered->current != r->next_start || (offered->status & OWNER_FLAGS) != 0x160))
+        r->failed |= SUCCESSOR_STATE;
+
+    if (!completed && !owner_wait_dp(r, true, true))
+        return false;
+    *mi_mode = CLEAR_DP;
+    dma_barrier();
+    r->old_ack = *mi_interrupt;
+    if (r->old_ack & MI_DP)
+        return false;
+
+    struct bracket successor = {0};
+    if (!owner_cursor(r->next_end, r->epoch, &successor))
+        return false;
+    r->samples[OWNER_ACK] = sample_owner(r->epoch);
+    if (owner_pending(r->samples[OWNER_ACK]))
+        return false;
+    r->before_sync_pixel = owner_marker()[0];
+
+    r->second_offer.lo = TICKS_READ() - r->epoch;
+    r->second_mi = *mi_interrupt;
+    if (r->second_mi & MI_DP)
+        return false;
+    dpc[DPC_END] = r->next_end + 8;
+    dma_barrier();
+    r->second_offer.hi = TICKS_READ() - r->epoch;
+    r->new_dp.lo = r->second_offer.lo;
+    if (!owner_wait_dp(r, false, false))
+        return false;
+    *mi_mode = CLEAR_DP;
+    dma_barrier();
+    r->new_ack = *mi_interrupt;
+    return !(r->new_ack & MI_DP) && dpc[DPC_CURRENT] == r->next_end + 8 &&
+           !(dpc[DPC_STATUS] & (DPC_BUSY | FREEZE));
+}
+
+static bool measure_terminal_owner(struct owner_run *r, bool completed, bool reverse)
+{
+    if (!prime()) {
+        r->failed |= SETUP;
+        return false;
+    }
+    uint32_t ends[OFFERS];
+    build_fetch_dma_list(ends, false, reverse);
+    build_owner_successor();
+    r->old_start = bus(area(COMMANDS));
+    r->old_end = ends[SHORT_SP_GROUPS + 1];
+    r->next_start = bus(area(OWNER_COMMANDS));
+    r->next_end = r->next_start + 40;
+    r->command_hash = 2166136261u;
+    for (const uint32_t *p = area(COMMANDS); bus(p) < r->old_end; ++p)
+        r->command_hash = (r->command_hash ^ *p) * 16777619u;
+
+    r->vi_control = vi[0];
+    r->horizontal = vi[9];
+    if (!short_row_wait_line(ROW_PHASE - 2) || !short_row_wait_line(ROW_PHASE)) {
+        r->failed |= SETUP;
+        return false;
+    }
+    dpc[DPC_START] = r->old_start;
+    dma_barrier();
+    inflight = true;
+    r->epoch = TICKS_READ();
+    r->beam = vi[4];
+    if ((r->beam & 0x3feu) != ROW_PHASE)
+        r->failed |= SETUP;
+    for (unsigned i = 0; i < FETCH_OFFERS; ++i) {
+        struct offer o = {
+            .target = SHORT_SP_FIRST + i * FETCH_STEP,
+            .end = i ? ends[i + (i + 1 == FETCH_OFFERS)] : r->old_start + 8 + FETCH_BURST,
+        };
+        offer_end(&o, r->epoch);
+        r->offers[i] = o.write;
+        if (o.write.lo - o.target > FETCH_MATCH_SLACK)
+            r->failed |= SCHEDULE;
+        if (o.after.end != o.end || (o.after.status & FREEZE) ||
+            ((o.before.mi | (i + 1 == FETCH_OFFERS ? 0 : o.after.mi)) & MI_DP))
+            r->failed |= REGISTER_STATE;
+    }
+
+    r->old_fetch.lo = r->old_dp.lo = r->offers[FETCH_OFFERS - 1].lo;
+    if (!observe_owner(r, completed)) {
+        r->failed |= COMPLETION;
+        return false;
+    }
+    inflight = false;
+    r->final_color = surface_hash(UncachedAddr(area(COLOR)));
+    r->final_depth = surface_hash(UncachedAddr(area(DEPTH)));
+    const volatile uint32_t *const pixels = owner_marker();
+    r->marker_first = pixels[0];
+    r->marker_last = pixels[OWNER_WORDS - 1];
+    r->guards[0] = pixels[-1];
+    r->guards[1] = pixels[OWNER_WORDS];
+    for (unsigned i = 0; i < OWNER_WORDS; ++i)
+        r->marker_bad += pixels[i] != OWNER_PAINT;
+    if (r->final_color != 0x438d4965 || r->final_depth != 0x16f0eec5 || r->marker_bad)
+        r->failed |= DRAW;
+    if (r->guards[0] != OWNER_SENTINEL || r->guards[1] != OWNER_SENTINEL ||
+        ((volatile const uint32_t *)UncachedAddr(area(COLOR)))[SURFACE_WORDS] != guard ||
+        ((volatile const uint32_t *)UncachedAddr(area(DEPTH)))[SURFACE_WORDS] != guard)
+        r->failed |= GUARDS;
+    return true;
+}
+
+__attribute__((cold)) static void terminal_owner(struct accu_result *result)
+{
+    memset(owner_runs, 0, sizeof owner_runs);
+    owner_visits = 0;
+    if (!idle(result) || !prepare(result))
+        return;
+    for (unsigned i = 0; i < 14; ++i)
+        owner_saved_vi[i] = vi[i];
+    accu_on_cleanup(restore_owner);
+
+    struct dmem_bw_video video;
+    accu_dmem_bw_video(&video, true, false);
+    uint32_t failed = 0;
+    for (unsigned visit = 0; visit < FETCH_COHORTS; ++visit) {
+        const bool visible = visit >= FETCH_VISITS, reverse = visit & 1;
+        if (!reverse && !short_row_video(video.scanout, visible)) {
+            failed |= SETUP;
+            break;
+        }
+        ++owner_visits;
+        for (unsigned pass = 0; pass < OWNER_ARMS; ++pass) {
+            const unsigned arm = pass ^ reverse;
+            struct owner_run *const r = &owner_runs[visit][arm];
+            const bool complete = measure_terminal_owner(r, arm == OWNER_COMPLETED, reverse);
+            failed |= r->failed;
+            if (!complete)
+                goto done;
+        }
+    }
+done:
+    data_cache_hit_writeback(owner_runs, sizeof owner_runs);
+    data_cache_hit_writeback(&owner_visits, sizeof owner_visits);
+    accu_exact(result, failed, 0);
+}
+
+__attribute__((cold)) static void emit_terminal_owner(struct text_chunk *chunk, rdp_text_line emit)
+{
+    for (unsigned visit = 0; visit < owner_visits; ++visit) {
+        for (unsigned arm = 0; arm < OWNER_ARMS; ++arm) {
+            const struct owner_run *const r = &owner_runs[visit][arm];
+            if (!r->old_start)
+                continue;
+            const unsigned index = visit * OWNER_ARMS + arm;
+            emit(chunk, "ACCU64/1 RDPOWNER %u %u %08x %06x %06x %06x %06x %08x %08x %08x %03x %06x %06x %02x %02x %02x %02x\n",
+                 index, r->failed, r->epoch, r->old_start, r->old_end, r->next_start, r->next_end, r->command_hash,
+                 r->vi_control, r->horizontal, r->beam, r->accepted_start, r->accepted_end,
+                 r->offer_mi, r->second_mi, r->old_ack, r->new_ack);
+            emit(chunk, "ACCU64/1 RDPOWNEREDGE %u %u %u %u %u %u %u %u %u %u %u\n",
+                 index, r->old_fetch.lo, r->old_fetch.hi, r->offered.lo, r->offered.hi, r->old_dp.lo, r->old_dp.hi,
+                 r->second_offer.lo, r->second_offer.hi, r->new_dp.lo, r->new_dp.hi);
+            for (unsigned i = 0; i < FETCH_OFFERS; ++i)
+                emit(chunk, "ACCU64/1 RDPOWNEREND %u %u %u %u\n", index, i, r->offers[i].lo, r->offers[i].hi);
+            for (unsigned i = 0; i < OWNER_SAMPLES; ++i) {
+                const struct owner_sample *const s = &r->samples[i];
+                emit(chunk, "ACCU64/1 RDPOWNERSTATE %u %u %u %u %02x %06x %03x %02x\n",
+                     index, i, s->count.lo, s->count.hi, s->mi_before, s->current, s->status, s->mi_after);
+            }
+            emit(chunk, "ACCU64/1 RDPOWNERPIXEL %u %08x %08x %08x %08x %08x %u %08x %08x\n",
+                 index, r->before_sync_pixel, r->final_color, r->final_depth, r->marker_first, r->marker_last,
+                 r->marker_bad, r->guards[0], r->guards[1]);
+        }
+    }
+}
+#endif
+
 const struct accu_test accu_rdp_end_issue_tests[] = {
+#if ACCU64_RDP_TERMINAL_OWNER
+    {RDP_TERMINAL_OWNER_ID, "rdp.pre-irq-terminal-ownership", terminal_owner},
+#endif
     {RDP_END_ISSUE_ID, "rdp.end-offer-issue-timing", end_issue},
     {RDP_SHORT_SP_ID, "rdp.short-sp-matched-end", short_sp_matched_end},
     {RSP_DMA_512_ID, "rsp.dma.serial-512", short_dma_512},
