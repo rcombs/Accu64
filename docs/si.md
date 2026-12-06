@@ -660,6 +660,8 @@ identification and READ commands. It samples the SP at +16,384,
 brackets SP_MEM_ADDR with SP_DRAM_ADDR reads and brackets both
 addresses with SP_STATUS reads. The check requires advancing,
 consistent cursors in the long descriptor and MI.SI before MI.SP.
+After the checkpoints and SI acknowledgment, the CPU polls only for MI.SP
+until it can capture the terminal SP state.
 The accepted launch-relative MI brackets are +44,000 through +62,000
 Count for SI and +72,000 through +76,000 Count for SP. The three fixed
 checkpoints accept 30,000–42,000, 165,000–185,000 and 265,000–296,000
