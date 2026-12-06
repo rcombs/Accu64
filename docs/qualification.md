@@ -317,6 +317,69 @@ the compact retail-IPL3 receipts, and the three terminal words
 with source packet and receipt hashes. The terminal memory
 dump remains in its original research archive.
 
+### Pre-clear pages at `362E40` and `376D74`
+
+Version 3 of the standalone probe used ROM SHA-256
+`9b13a9f5573ca21beafa369caef4efc0154df9d9e845a35220f0aaa1768bbd5c`.
+Five independent cold boots used the NTSC N64 with Expansion Pak,
+four neutral controller ports, SummerCart64 and libdragon
+`e356bf3f56f7`. The relay-off intervals in the table are measured
+between the fixture's off and on commands. RI_SELECT was `00` at
+Stage 1 entry and `14` at all physical captures. The measurements
+follow SDK mapping and calibration and precede its bulk clear.
+
+The new pages are sampled after the original four page copies.
+Each new sample retains the requested word and the number of
+nonzero halfwords across its 4 KiB page, out of 2,048. Each raw
+packet records the actual Count brackets. The loaded DMEM/ELF,
+initialized words and post-clear checks all passed.
+
+| SummerCart64 launch | Off (s) | `362E40` | Nonzero in `362000` | `376D74` | Nonzero in `376000` |
+| --- | ---: | --- | ---: | --- | ---: |
+| Direct A | 5.030 | `0000090D` | 450 | `00FD008D` | 1,569 |
+| Direct B | 5.030 | `00000000` | 0 | `00000000` | 0 |
+| Direct, long A | 30.020 | `00600008` | 1,473 | `00A90089` | 1,536 |
+| Direct, long B | 30.020 | `00400000` | 1,323 | `00210000` | 1,282 |
+| Bootloader → ROM | 5.030 | `00000000` | 0 | `00000000` | 0 |
+
+The measured physical ranges across these five boots are
+0–1,473 nonzero halfwords for `362000` and 0–1,569 for
+`376000`. Both selected native runs of the standalone ROM show
+zero at both words and entirely zero pages.
+The short direct pair shows boot-to-boot variation at the same
+reported off interval. The pre-clear values and counts are
+observations for this setup. The score covers the capture and
+clear controls.
+
+The separate post-retail-IPL3, pre-BSS entry ROM `e570c720…`
+on a direct SC64 boot measured 5.029 s off. It read
+`007F00EF` at `362E40` and `00FD008D` at `376D74`, with
+1,539 and 1,579 nonzero halfwords in their respective pages.
+Pinned Mupen `4c5b7f3f` and ares `214dd02e` read zero throughout
+both pages of that same entry probe.
+
+Two separate terminal SC64 game captures at SP PC `4D0`
+contain `00000B0D` at `362E40` and `00FD008D` at `376D74`.
+The compact evidence records the terminal page counts, boot
+durations and source hashes. The opcode actually fetched by the RSP,
+the words before IPL3, and a cart-independent power-on pattern
+remain open.
+
+| Stage 1 capture | Packet SHA-256 |
+| --- | --- |
+| Direct A | `3e8d1440b735dac91d885fdb49c6b27db37fecab6b6195de5d45a69e9ae84dc7` |
+| Direct B | `a5f4e6d96ac8f4e2edb3ef532e0f528358cba44c74fe511039ab3c2fd826e3c6` |
+| Direct, long A | `8e87c13964f32373a42a88119c13dd62803fede482b42aec62c4899163ffa2e6` |
+| Direct, long B | `c96fba896d4e82df7e32ac288cd7d55874a7a03f82c65da1e571c6676976ef8f` |
+| Bootloader → ROM | `7e0a9e90f2bea41e94597dc70232de0b9aba4cf2533c4157417936389643568a` |
+| Selected Mupen64Plus | `5f8fd4fd95f2e1b92a0190f25583ba6ae8de6d510a83d911a3ce3ecb32fdf02e` |
+| Selected ares | `b231df154cf56069a845385eb996d101dd1e74720f8a24a5a939bb5b48c3aff9` |
+
+The ROM-indexed archive retains the raw Stage 1 packets, exact
+boot and emulator receipts, and the compact retail-IPL3 and
+terminal game witnesses. The full terminal memory packets
+remain in their original SM64 archives.
+
 ## Paced DPC cursor visits and in-flight surfaces
 
 Two independent cold NTSC N64 boots used SummerCart64 direct boot,
