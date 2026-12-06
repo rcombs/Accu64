@@ -6,7 +6,7 @@ _start:
     addiu $t0, $t0, 0x10
     lui $t1, 0xa010
     addiu $t2, $t1, 4
-    addiu $t3, $t0, 48
+    addiu $t3, $t0, 60
 1:
     lw $t4, 0($t0)
     addiu $t0, $t0, 4

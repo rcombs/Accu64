@@ -14,17 +14,32 @@ import tarfile
 
 SDK = "e356bf3f56f7afbf7e5246329562f145965cfdfc"
 OFFSET = 0x10
-STAMP = 0x4149504c
-FIELDS = (
+LEGACY_STAMP = 0x4149504c
+STAMP = 0x41495032
+LEGACY_FIELDS = (
     "count_begin", "cp0_status", "cp0_cause", "ri_select", "vi_control", "vi_current",
     "mi_intr", "mi_mask", "dpc_status", "pi_status", "count_end",
 )
+FIELDS = (*LEGACY_FIELDS[:-1], "vi_h_sync", "vi_burst", "cp0_badvaddr", "count_end")
+FORMATS = {LEGACY_STAMP: LEGACY_FIELDS, STAMP: FIELDS}
+RECORD_BYTES = 4 * (len(FIELDS) + 1)
+# SP DMA destinations and lengths must be multiples of eight bytes.
+CLEAR_FROM = (OFFSET + RECORD_BYTES + 7) & ~7
+STAMP_ID = 195
+STAGE1_IDS = {name: 171 + i for i, name in enumerate(LEGACY_FIELDS)}
+STAGE1_IDS.update(vi_h_sync=196, vi_burst=197, cp0_badvaddr=198)
+ELF_IDS = {
+    "count_begin": 101, "cp0_status": 102, "cp0_cause": 103, "ri_select": 135,
+    "vi_control": 119, "vi_current": 123, "mi_intr": 109, "mi_mask": 110,
+    "dpc_status": 118, "pi_status": 129, "vi_h_sync": 141, "vi_burst": 143,
+    "cp0_badvaddr": 140, "count_end": 138, "vi_v_sync": 124, "vi_leap": 142,
+}
 MMIO = {
     "ri_select": 0xa470000c, "vi_control": 0xa4400000, "vi_current": 0xa4400010,
     "mi_intr": 0xa4300008, "mi_mask": 0xa430000c, "dpc_status": 0xa410000c,
-    "pi_status": 0xa4600010,
+    "pi_status": 0xa4600010, "vi_h_sync": 0xa440001c, "vi_burst": 0xa4400014,
 }
-CP0 = {"cp0_status": 12, "cp0_cause": 13, "count_end": 9}
+CP0 = {"cp0_status": 12, "cp0_cause": 13, "count_end": 9, "cp0_badvaddr": 8}
 FIELD_COMMENTS = {
     "count_begin": "Count after the dev trampoline and before Stage 1 resets it.",
     "cp0_status": "CPU mode inherited at Stage 1 entry, before the SDK configures it.",
@@ -36,6 +51,9 @@ FIELD_COMMENTS = {
     "mi_mask": "Incoming MI enable bits. Pair with pending sources and CP0 Cause.",
     "dpc_status": "Incoming command queue and busy state from the preceding launch path.",
     "pi_status": "PI activity after the dev payload transfer and before debug transport detection.",
+    "vi_h_sync": "Incoming horizontal period at dev Stage 1 entry.",
+    "vi_burst": "Incoming burst timing at dev Stage 1 entry.",
+    "cp0_badvaddr": "Incoming BadVAddr after the dev trampoline.",
     "count_end": "End of the early scan. Subtract count_begin modulo 2^32.",
 }
 
@@ -79,15 +97,17 @@ def prepare(sdk, output):
     inline = "    asm volatile (\n" + "".join(f'        "{line}\\n"\n' for line in lines) + "    );\n"
     anchor = '    asm ("li $sp, %0"'
     first.write_text(replace_once(first.read_text(), anchor, inline + anchor))
-    loader = replace_once(last.read_text(), "*SP_RSP_ADDR = 0xA4000010;", "*SP_RSP_ADDR = 0xA4000040;")
-    loader = replace_once(loader, "*SP_RD_LEN = 4096-16-1;", "*SP_RD_LEN = 4096-64-1;")
+    loader = replace_once(last.read_text(), "*SP_RSP_ADDR = 0xA4000010;",
+                          f"*SP_RSP_ADDR = 0x{0xa4000000 + CLEAR_FROM:08X};")
+    loader = replace_once(loader, "*SP_RD_LEN = 4096-16-1;",
+                          f"*SP_RD_LEN = 4096-{CLEAR_FROM}-1;")
     last.write_text(loader)
     # This is also useful for verifying the observer instruction sequence without
     # a full SDK build or running a ROM.
     (output / "observer.S").write_text(".text\n" + "\n".join(lines) + "\n")
     return dict(sdk=SDK, source_before=old,
                 source_after={path.name: digest(path.read_bytes()) for path in (first, last)},
-                fields=list(FIELDS), offset=OFFSET, bytes=4 * (len(FIELDS) + 1),
+                fields=list(FIELDS), offset=OFFSET, bytes=RECORD_BYTES, clear_from=CLEAR_FROM,
                 scope="After the normal libdragon dev trampoline, before stage1 initialization")
 
 
@@ -108,9 +128,17 @@ def build(output, n64_inst, make):
 def prepare_app(project, output):
     """Add the optional report rows to a disposable copy of Accu64."""
     app = output / "app"
-    shutil.copytree(project / "src", app / "src")
+    for directory in ("src", "linker"):
+        shutil.copytree(project / directory, app / directory)
     shutil.copyfile(project / "Makefile", app / "Makefile")
+    (app / "tools").mkdir()
+    for name in ("build_id.py", "rom_crc.py"):
+        shutil.copyfile(project / "tools" / name, app / "tools" / name)
+
     src = app / "src"
+    main = src / "main.c"
+    main.write_text(replace_once(main.read_text(), "#define MAX_TESTS (",
+                                 f"#define MAX_TESTS ({len(FIELDS) + 1} + "))
     boot = src / "boot.c"
     original = boot.read_text()
     header = [
@@ -128,21 +156,26 @@ def prepare_app(project, output):
         "{",
         f"    accu_exact(result, stage1_words[0], 0x{STAMP:08x});",
         "}",
+        "",
+        "static __attribute__((noinline)) void observe_stage1(struct accu_result *result, unsigned slot)",
+        "{",
+        f"    if (stage1_words[0] == 0x{STAMP:08x})",
+        "        accu_observe(result, stage1_words[slot]);",
+        "    else",
+        "        accu_skip(result, 3);",
+        "}",
     ]
-    rows = ['    {170, "boot.stage1.stamp", test_stage1_stamp},']
+    rows = [f'    {{{STAMP_ID}, "boot.stage1.stamp", test_stage1_stamp}},']
     for slot, name in enumerate(FIELDS, start=1):
         header.extend([
             "",
             f"/* {FIELD_COMMENTS[name]} */",
             f"static void test_stage1_{name}(struct accu_result *result)",
             "{",
-            f"    if (stage1_words[0] == 0x{STAMP:08x})",
-            f"        accu_observe(result, stage1_words[{slot}]);",
-            "    else",
-            "        accu_skip(result, 3);",
+            f"    observe_stage1(result, {slot});",
             "}",
         ])
-        rows.append(f'    {{{170 + slot}, "boot.stage1.{name}", test_stage1_{name}}},')
+        rows.append(f'    ACCU_OBSERVATION({STAGE1_IDS[name]}, "boot.stage1.{name}", test_stage1_{name}),')
     (src / "boot_stage1_report.inc").write_text("\n".join(header) + "\n")
     source = replace_once(original, "#include <stdint.h>\n",
                           '#include <stdint.h>\n#include "boot_stage1_report.inc"\n')
@@ -156,18 +189,55 @@ def prepare_app(project, output):
 
 def decode(path):
     data = path.read_bytes()
-    size = 4 * (len(FIELDS) + 1)
-    if len(data) == size:
-        snapshot = data
-    elif len(data) >= OFFSET + size:
-        snapshot = data[OFFSET:OFFSET + size]
+    for offset in (0, OFFSET):
+        stamp = int.from_bytes(data[offset:offset + 4], "big")
+        if stamp not in FORMATS:
+            continue
+        fields = FORMATS[stamp]
+        size = 4 * (len(fields) + 1)
+        if len(data) < offset + size:
+            raise ValueError("Truncated dev-IPL3 entry snapshot")
+        snapshot = data[offset:offset + size]
+        words = dict(zip(fields, struct.unpack_from(f">{len(fields)}I", snapshot, 4), strict=True))
+        return dict(snapshot_sha256=digest(snapshot), words=words,
+                    count_span=(words["count_end"] - words["count_begin"]) & 0xffffffff)
+    raise ValueError("Missing dev-IPL3 entry stamp")
+
+
+def read_report(path):
+    if __package__:
+        from .check_text import batches
     else:
-        raise ValueError("Expected the retained 48-byte record or SP DMEM starting at offset zero")
-    stamp, *values = struct.unpack(f">{len(FIELDS) + 1}I", snapshot)
-    if stamp != STAMP:
-        raise ValueError("Missing dev-IPL3 entry stamp")
-    return dict(snapshot_sha256=digest(snapshot), words=dict(zip(FIELDS, values, strict=True)),
-                count_span=(values[-1] - values[0]) & 0xffffffff)
+        from check_text import batches
+
+    def observations(rows, ids, prefix):
+        values = {}
+        for field, test_id in ids.items():
+            kind, words, name = rows[test_id]
+            if kind != "OBSERVED" or name != f"boot.{prefix}.{field}":
+                raise ValueError(f"Missing {prefix} observation {test_id} ({field})")
+            values[field] = words[0]
+        return values
+
+    needed = {100, STAMP_ID, 108, 184, *STAGE1_IDS.values(), *ELF_IDS.values()}
+    for generation, rows in batches(path.read_text()):
+        if needed <= rows.keys():
+            break
+    else:
+        raise ValueError("No single Accu64 batch contains both boot snapshots")
+    for test_id, stamp, prefix in ((100, 0x41434254, "entry"), (STAMP_ID, STAMP, "stage1")):
+        kind, words, name = rows[test_id]
+        if kind != "MATCH" or words[:2] != (stamp, stamp) or name != f"boot.{prefix}.stamp":
+            raise ValueError(f"Missing valid {prefix} marker")
+
+    stage1 = observations(rows, STAGE1_IDS, "stage1")
+    elf = observations(rows, ELF_IDS, "entry")
+    return dict(generation=generation, stage1=stage1, elf_entry=elf,
+                count_spans={name: (words["count_end"] - words["count_begin"]) & 0xffffffff
+                             for name, words in (("stage1", stage1), ("elf_entry", elf))},
+                matching={name: stage1[name] == elf[name]
+                          for name in ("vi_control", "vi_h_sync", "vi_burst", "cp0_badvaddr")},
+                elf_h_sync_check=rows[184][0], elf_flags=rows[108][1][0])
 
 
 def main():
@@ -177,12 +247,16 @@ def main():
     stage.add_argument("sdk", type=Path)
     stage.add_argument("output", type=Path)
     stage.add_argument("--n64-inst", type=Path, help="Build the staged dev header with an installed SDK")
-    stage.add_argument("--project", type=Path, help="Stage an Accu64 app with extra report rows 170–181")
+    stage.add_argument("--project", type=Path, help="Stage the optional Accu64 application rows")
     stage.add_argument("--make", default="gmake")
     actions.add_parser("decode").add_argument("packet", type=Path)
+    actions.add_parser("report", help="Extract both handoff snapshots from a USB transcript").add_argument(
+        "transcript", type=Path)
     args = parser.parse_args()
     if args.action == "decode":
         result = decode(args.packet)
+    elif args.action == "report":
+        result = read_report(args.transcript)
     else:
         result = prepare(args.sdk, args.output)
         if args.n64_inst:
