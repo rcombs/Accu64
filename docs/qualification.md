@@ -1,5 +1,65 @@
 # Console qualification
 
+## Tagged TMEM readback after 4-bit LoadTile
+
+Two independent cold NTSC N64 boots with EverDrive-64 X7 ran the
+same standalone ROM, SHA-256 `182dbeeac39c62a1eb1014b8ea8104ea73fb69e4ffbf5c175c512e401938cf87`.
+Both boots completed all 14 trials with identical full TMEM
+readbacks. The upload and fresh COPY each reached their own END,
+raised raw MI.DP and cleared it on ACK. The RDRAM source and
+framebuffer guards were intact.
+[Fixture and decoder](rdp.md#tagged-tmem-readback-after-4-bit-loadtile)
+
+The seed-only controls retain all 2,048 primer tags. The
+8- and 16-bit loads each replace 16 halfwords. Every 4-bit trial
+replaces 28 halfwords, independent of the seed. Its four nominal
+qwords match the 8-bit control, including the 64-byte source
+stride and the swapped halfword pairs on odd rows. The following
+three qwords are the last nominal qword rotated left by one,
+two and three bytes in readback order. The 4-bit origin arm
+changes TMEM qwords 0–6. At T=1 and TMEM qword 8 it changes
+qwords 8–14. Both neighbors and all other tags survive.
+
+| 4-bit case | Last nominal qword | Following qwords, in order |
+| --- | --- | --- |
+| Origin | `A077 A2C1 ABE3 AE2D` | `77A2 C1AB E3AE 2DA0` · `A2C1 ABE3 AE2D A077` · `C1AB E3AE 2DA0 77A2` |
+| Offset | `A523 A76D A9B7 AC01` | `23A7 6DA9 B7AC 01A5` · `A76D A9B7 AC01 A523` · `6DA9 B7AC 01A5 23A7` |
+
+The intervals below are signed Count from each phase's END
+store. Upload timing covers the full seed-plus-probe range.
+
+| Mode | Upload CURRENT=END | Upload raw DP | COPY CURRENT=END | COPY raw DP |
+| --- | ---: | ---: | ---: | ---: |
+| seed | -76 to +144 | +1,673 to +1,803 | -26 to +74 | +1,264 to +1,310 |
+| rgba16-origin | +43 to +101 | +1,829 to +1,879 | -25 to +73 | +1,265 to +1,309 |
+| rgba8-origin | -42 to +107 | +1,824 to +1,885 | -31 to +92 | +1,281 to +1,343 |
+| rgba16-offset | -43 to +107 | +1,808 to +1,857 | -31 to +92 | +1,295 to +1,371 |
+| rgba8-offset | -45 to +162 | +1,808 to +1,856 | -31 to +92 | +1,295 to +1,371 |
+| four-origin | -43 to +107 | +1,808 to +1,871 | -32 to +93 | +1,292 to +1,343 |
+| four-offset | -42 to +107 | +1,836 to +1,885 | -32 to +93 | +1,266 to +1,343 |
+
+Selected ares `61d2149d` and Mupen `6a72aebb` match all ten
+seed, 8-bit and 16-bit surfaces. Both raise the upload DP on
+the first 4-bit trial and fail to complete the follow-up COPY.
+Rebuilding the ares Vulkan object with the diagnostic flag
+off reproduces the selected packet byte for byte. With only
+the typed crash notification suppressed, both DPC ranges
+retire in all 14 trials and each 4-bit readback retains all
+2,048 original tags. This passes the completion check and
+fails the silicon-qualified texture-content check.
+
+| Raw packet | SHA-256 |
+| --- | --- |
+| N64 A | `9e7a7ed191f3c12eacba6458362048cc64c94a33b531347fd020a76f8bb4a826` |
+| N64 B | `8da0835d4376e3eb45929c09b6dc9960b424521c8f4ac727f6a4d3aae616bc8f` |
+| ares | `fae41033404fb591079b641784eb9e8ab7b24be2d5d96a80d2d80064311ba7a0` |
+| Mupen | `5ca7981b1cbb4dd274f601c85d9bd0eccc1177cfd18f0082e9a8f7f46c039c02` |
+| diagnostic off | `fae41033404fb591079b641784eb9e8ab7b24be2d5d96a80d2d80064311ba7a0` |
+| diagnostic on | `1684630790b9d1ffd86a8ea2efc347dc0f6c204eaace7c91c9c5991f489dd710` |
+
+The exact cartridge, raw packets and diagnostic build
+provenance are indexed by the standalone ROM SHA-256.
+
 ## 4-bit LoadTile around a draw burst
 
 Each of the four independently authored cartridges was run on two
