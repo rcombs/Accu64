@@ -42,8 +42,10 @@ def signed_observations(run):
         successor_fullsync_to_new_dp=delta(edges["new_dp"], edges["fullsync_offer"]),
         successor_end_seen_before_old_dp=bool(first_end["hi"] and not pending(first_end)),
     )
-    if result["successor_end_seen_before_old_dp"]:
-        result["successor_end_observation_to_old_dp"] = delta(edges["old_dp"], bracket(first_end))
+    for name, stage in (("advance", "first_advance"), ("end", "first_end")):
+        sample = states[stage]
+        if sample["hi"] and not pending(sample):
+            result[f"successor_{name}_observation_to_old_dp"] = delta(edges["old_dp"], bracket(sample))
     return result
 
 

@@ -9,6 +9,49 @@ one expected fault, 66 default skips and the pre-existing #398 difference
 also seen on `main` at `9ec95d4`. USB reruns of #24, #524 and #1024 passed.
 All three corrected optical packets matched the USB report.
 
+## START/END ownership before the old FullSync IRQ
+
+Optional test #1163 used ROM
+`3b23bace946f0782294c463605ee200790bd28e73a80333343bd5178c08ed953`
+with libdragon `e356bf3f56f7`. Two independent cold direct SummerCart64 NTSC
+boots used an Expansion Pak and four neutral controllers. Each startup
+batch and targeted rerun passed all eight arms. All 32 trials retained
+the old color/depth hashes, all 32 successor pixels and both guards,
+and delivered two independently acknowledged raw DP edges.
+
+The old range was `270000…271D70`. All 16 early arms reported accepted
+START/END `273000/273028`, CURRENT `273000`, STATUS `160` or `168`, and
+raw MI.DP clear across the offer and snapshot. All 16 completed arms
+reported CURRENT `273028`, STATUS `0A8`, and old raw MI.DP pending.
+The earlier independent `3cb11ffd` cartridge measured `0E8` in its
+completed controls. The gate uses the ownership, DMA_BUSY and
+pending-range bits and retains the complete statuses.
+
+| VI | Old terminal CURRENT to early START/END offer | First successor advance observed to old raw DP | Successor END observed to old raw DP |
+| --- | ---: | ---: | ---: |
+| Blank | +52…+206 | +3,825…+3,951 | +3,730…+3,951 |
+| Visible | +52…+261 | +4,198…+4,395 | +4,198…+4,395 |
+
+All ranges are signed CPU Count apertures. Both MI reads around each
+qualifying successor cursor were clear. In six blank arms the first
+advance sampled `273018`. In the other ten early arms it sampled
+`273028`. This locates the sampled progress relative to the old
+interrupt and retains the aperture of each cursor read. The early
+post-ACK marker still held the sentinel before the END-only extension.
+The completed controls had already painted it. The separate final
+FullSync produced raw DP +71…+183 Count after its offer in the early
+arms and +49…+136 Count in the completed arms.
+
+On the exact new ROM, each pinned emulator failed the four early
+snapshots and passed the completed controls, both interrupts and
+the render checks. Mupen had already published MI.DP and CURRENT
+`273028` at the early offer. Ares reported old CURRENT `271D70` with
+STATUS `768` and raw MI.DP clear, then later showed successor END
+before the old interrupt. The provenance index retains the earlier
+independent ownership and chronology captures separately.
+
+[Fixture and decoder](rdp.md#startend-ownership-before-the-old-fullsync-irq)
+
 ## Draw retirement with SP DMA released after terminal CURRENT
 
 Opt-in test #1162 used ROM
