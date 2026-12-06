@@ -1429,6 +1429,7 @@ __attribute__((cold)) static void emit_short_dma(struct text_chunk *, rdp_text_l
 __attribute__((cold)) static void emit_dma_visibility(struct text_chunk *, rdp_text_line);
 __attribute__((cold)) static void emit_short_sp(struct text_chunk *, rdp_text_line);
 __attribute__((cold)) static void emit_short_rows(struct text_chunk *, rdp_text_line);
+__attribute__((cold)) static void emit_fetch_dma(struct text_chunk *, rdp_text_line);
 __attribute__((cold)) static void emit_dmem_read(struct text_chunk *, rdp_text_line);
 
 __attribute__((cold)) void accu_rdp_end_extensions_emit(unsigned id, struct text_chunk *chunk, rdp_text_line emit)
@@ -1447,6 +1448,10 @@ __attribute__((cold)) void accu_rdp_end_extensions_emit(unsigned id, struct text
     }
     if (id == RSP_DMA_512_ID) {
         emit_short_dma(chunk, emit);
+        return;
+    }
+    if (id == RDP_FETCH_DMA_ID) {
+        emit_fetch_dma(chunk, emit);
         return;
     }
     if (id == RDP_SHORT_ROWS_ID) {
@@ -4099,6 +4104,302 @@ __attribute__((cold)) static void emit_dmem_read(struct text_chunk *chunk, rdp_t
             }
 }
 
+enum { FETCH_DRAW, FETCH_NOP, FETCH_WORKLOADS };
+enum { FETCH_LEARNED = 4, FETCH_RUNS, FETCH_VISITS = 2, FETCH_COHORTS = 2 * FETCH_VISITS };
+enum { FETCH_FIRST, FETCH_MID, FETCH_LAST, FETCH_AT_DP, FETCH_DRAIN, FETCH_SP_SAMPLES };
+enum {
+    FETCH_BURST = 1536, FETCH_OFFERS = 1 + SHORT_SP_GROUPS, FETCH_STEP = 8192,
+    FETCH_MATCH_SLACK = 128, FETCH_OPENING_SAMPLES = 2,
+    FETCH_OPENING_STEP = 256,
+};
+
+struct fetch_dma_run {
+    struct trial stream;
+    struct bracket release;
+    uint32_t cursor_hi[FETCH_OFFERS], opening_hi[FETCH_OPENING_SAMPLES];
+    struct sample opening[FETCH_OPENING_SAMPLES];
+    struct row_progress sp[FETCH_SP_SAMPLES];
+    uint32_t source, origin, horizontal, beam[2], command_hash, pc, raw_sp, ack_sp, len[2];
+};
+static struct fetch_dma_run (*fetch_runs)[FETCH_RUNS];
+static unsigned fetch_cohorts;
+
+static void build_fetch_dma_list(uint32_t ends[OFFERS], bool nops, bool reverse)
+{
+    build_group_list(ends, false, ORIGINAL, SHORT_SP_GROUPS, reverse);
+    uint32_t *const base = area(COMMANDS);
+    const uint32_t bytes = ends[SHORT_SP_GROUPS + 1] - bus(base);
+    /* Leave the opening PipeSync and only FullSync in both lists. */
+    memmove(base + 2 + FETCH_BURST / 4, base + 2, bytes - 8);
+    memset(base + 2, 0, nops ? FETCH_BURST + bytes - 16 : FETCH_BURST);
+    for (unsigned i = 0; i <= SHORT_SP_GROUPS + 1; ++i)
+        ends[i] += FETCH_BURST;
+    data_cache_hit_writeback(base, bytes + FETCH_BURST);
+
+    _Static_assert(FETCH_BURST + 48 + SHORT_SP_GROUPS *
+                       (5 * 8 + GROUP_DRAWS * TRIANGLE_WORDS * 4) <= TEXTURE - COMMANDS,
+                   "Matched command lists must fit before the texture");
+}
+
+static inline void fetch_dma_cursor(struct sample *s, uint32_t *cursor_hi, uint32_t start)
+{
+    s->ticks.lo = TICKS_READ() - start;
+    s->current = dpc[DPC_CURRENT];
+    *cursor_hi = TICKS_READ() - start;
+    s->end = dpc[DPC_END];
+    s->status = dpc[DPC_STATUS];
+    s->mi = *mi_interrupt;
+    s->ticks.hi = TICKS_READ() - start;
+}
+
+static void fetch_dma_offers(struct fetch_dma_run *run, const struct fetch_dma_run *learned,
+                             const uint32_t ends[OFFERS], uint32_t start)
+{
+    struct trial *const r = &run->stream;
+    for (unsigned i = 0; i < FETCH_OFFERS; ++i) {
+        const bool last = i == FETCH_OFFERS - 1;
+        struct offer *const o = &r->offers[r->count++];
+        o->target = learned ? learned->stream.offers[i].write.lo : SHORT_SP_FIRST + i * FETCH_STEP;
+        o->end = i ? ends[i + last] : r->from + 8 + FETCH_BURST;
+        wait_until(start, o->target - PRE_OFFER);
+        o->before = observe(start);
+        if (!i || i == FETCH_OFFERS / 2 || last)
+            sample_short_row(&run->sp[!i ? FETCH_FIRST : last ? FETCH_LAST : FETCH_MID], start);
+
+        wait_until(start, o->target);
+        o->write.lo = TICKS_READ() - start;
+        dpc[DPC_END] = o->end;
+        dma_barrier();
+        o->write.hi = TICKS_READ() - start;
+        fetch_dma_cursor(&o->after, &run->cursor_hi[i], start);
+        if (!i) {
+            for (unsigned k = 0; k < FETCH_OPENING_SAMPLES; ++k) {
+                wait_until(start, o->write.lo + FETCH_OPENING_STEP * (k + 1));
+                fetch_dma_cursor(&run->opening[k], &run->opening_hi[k], start);
+                const struct sample *const s = &run->opening[k];
+                if (s->end != o->end || s->current < o->after.current ||
+                    s->current > o->end || (s->mi & MI_DP) || (s->status & FREEZE))
+                    r->failed |= REGISTER_STATE;
+            }
+        }
+
+        if (o->write.lo - o->target > (learned ? FETCH_MATCH_SLACK : ROW_ACTIVE_JITTER))
+            r->failed |= SCHEDULE;
+        if (o->after.end != o->end || o->after.current < r->from || o->after.current > o->end ||
+            (o->before.mi & MI_DP) || (!last && (o->after.mi & MI_DP)) ||
+            ((o->before.status | o->after.status) & FREEZE))
+            r->failed |= REGISTER_STATE;
+        r->backlogged += o->after.current < o->end;
+    }
+}
+
+static bool finish_fetch_dma_sp(struct fetch_dma_run *run, volatile const uint32_t *ram,
+                                uint32_t start, bool running)
+{
+    if (running)
+        while ((*sp_status & SHORT_SP_HALTED) != SP_STATUS_HALTED && TICKS_READ() - start < END_LIMIT) {}
+    sample_short_row(&run->sp[FETCH_DRAIN], start);
+    const struct row_progress *const done = &run->sp[FETCH_DRAIN];
+    run->pc = *short_sp_pc;
+    run->raw_sp = *mi_interrupt;
+    run->len[0] = short_sp_regs[2];
+    run->len[1] = short_sp_regs[3];
+    *sp_status = SP_WSTATUS_CLEAR_INTR | SP_WSTATUS_CLEAR_BROKE;
+    dma_barrier();
+    run->ack_sp = *mi_interrupt;
+
+    bool valid = short_row_payload(ram, ROW_READ, running) && !(run->ack_sp & SHORT_SP_INTERRUPT);
+    for (unsigned i = 0; i < FETCH_DRAIN; ++i)
+        valid &= running ? !(run->sp[i].status & 3u) && run->sp[i].remaining <= ROW_ROUNDS
+                         : (run->sp[i].status & 15u) == 1 && run->sp[i].remaining == ROW_ROUNDS;
+    if (running)
+        valid &= run->sp[FETCH_FIRST].remaining > run->sp[FETCH_MID].remaining &&
+                 run->sp[FETCH_MID].remaining > run->sp[FETCH_LAST].remaining &&
+                 run->sp[FETCH_LAST].remaining >= run->sp[FETCH_AT_DP].remaining &&
+                 run->sp[FETCH_AT_DP].remaining && !done->remaining &&
+                 (done->status & 15u) == 3 && (run->raw_sp & SHORT_SP_INTERRUPT) &&
+                 run->pc == RSP_STARTUP_IMEM + 4 * (accu_short_row_end - accu_short_row_begin) &&
+                 done->mem == RSP_STARTUP_DATA + row_bytes[ROW_READ] &&
+                 done->dram[0] == run->source + row_bytes[ROW_READ] && done->dram[1] == done->dram[0] &&
+                 run->len[0] == 0xff8 && run->len[1] == 0xff8;
+    else
+        valid &= done->remaining == ROW_ROUNDS && (done->status & 15u) == 1 &&
+                 !(run->raw_sp & SHORT_SP_INTERRUPT);
+    if (!valid)
+        run->stream.failed |= SHORT_SP_PAYLOAD;
+    return (done->status & SHORT_SP_HALTED) == SP_STATUS_HALTED;
+}
+
+static bool measure_fetch_dma(struct fetch_dma_run *run, const struct fetch_dma_run *learned,
+                              unsigned arm, bool reverse)
+{
+    struct trial *const r = &run->stream;
+    r->arm = arm;
+    if (!prime()) {
+        r->failed |= SETUP;
+        return false;
+    }
+    const bool running = !(arm & 1), nops = arm / 2 == FETCH_NOP;
+    uint32_t ends[OFFERS];
+    build_fetch_dma_list(ends, nops, reverse);
+    r->from = bus(area(COMMANDS));
+    r->end = ends[SHORT_SP_GROUPS + 1];
+    run->command_hash = 2166136261u;
+    for (const uint32_t *p = area(COMMANDS); bus(p) < r->end; ++p)
+        run->command_hash = (run->command_hash ^ *p) * 16777619u;
+    volatile uint32_t *const ram = UncachedAddr(area(SHORT_SP_SOURCE + 0x400));
+    run->source = bus(area(SHORT_SP_SOURCE + 0x400));
+    stage_short_row(ROW_READ, run->source, ram);
+
+    r->sp = *sp_status;
+    r->vi = vi[0];
+    r->ai_len = ai[1];
+    r->ai_status = ai[3];
+    run->origin = vi[1];
+    run->horizontal = vi[9];
+    if (!short_row_wait_line(ROW_PHASE - 2) || !short_row_wait_line(ROW_PHASE)) {
+        r->failed |= SETUP;
+        return false;
+    }
+    dpc[DPC_START] = r->from;
+    dma_barrier();
+    inflight = true;
+    const uint32_t start = TICKS_READ();
+    run->beam[0] = vi[4];
+    run->release.lo = TICKS_READ() - start;
+    *sp_status = running ? SP_WSTATUS_CLEAR_HALT : SP_WSTATUS_SET_HALT;
+    dma_barrier();
+    run->release.hi = TICKS_READ() - start;
+    fetch_dma_offers(run, learned, ends, start);
+    finish(r, start);
+    run->beam[1] = vi[4];
+    sample_short_row(&run->sp[FETCH_AT_DP], start);
+    const struct sample *const s = &r->terminal;
+    const bool complete = r->fetched.hi && r->dp.hi && s->end == r->end && s->current == r->end &&
+        !(s->status & (DPC_BUSY | FREEZE)) && (s->mi & MI_DP) && !(r->ack & MI_DP);
+    if (!complete)
+        r->failed |= COMPLETION;
+    inflight = !complete;
+    const bool halted = finish_fetch_dma_sp(run, ram, start, running);
+    if ((run->beam[0] & 0x3feu) != ROW_PHASE || r->ai_len || (r->ai_status & 0x80000000u))
+        r->failed |= SETUP;
+    if (complete) {
+        check_surfaces(r, nops);
+        if (r->color_hash != (nops ? 0x9e4901c5u : 0x438d4965u) ||
+            r->depth_hash != (nops ? 0x80a09dc5u : 0x16f0eec5u))
+            r->failed |= DRAW;
+    }
+    return complete && halted;
+}
+
+__attribute__((cold)) static void matched_fetch_dma(struct accu_result *result)
+{
+    fetch_cohorts = 0;
+    if (!idle(result))
+        return;
+    if (!fetch_runs)
+        fetch_runs = calloc(FETCH_COHORTS, sizeof *fetch_runs);
+    if (!fetch_runs) {
+        accu_skip(result, 2);
+        return;
+    }
+    if (!prepare(result) || !accu_overlap_sp_claim(result))
+        return;
+    for (unsigned i = 0; i < 14; ++i)
+        row_saved_vi[i] = vi[i];
+    accu_on_cleanup(restore_short_rows);
+    if (!accu_rsp_dma_work_prepare(accu_short_row_begin, accu_short_row_end - accu_short_row_begin)) {
+        accu_skip(result, 3);
+        return;
+    }
+
+    struct dmem_bw_video video;
+    accu_dmem_bw_video(&video, true, false);
+    uint32_t failed = 0;
+    for (unsigned i = 0; i < FETCH_COHORTS; ++i) {
+        const bool visible = i >= FETCH_VISITS, reverse = i % FETCH_VISITS;
+        if (!reverse && !short_row_video(video.scanout, visible)) {
+            failed |= SETUP;
+            break;
+        }
+        struct fetch_dma_run *const runs = fetch_runs[i];
+        memset(runs, 0, sizeof *fetch_runs);
+        ++fetch_cohorts;
+        bool complete = measure_fetch_dma(&runs[FETCH_LEARNED], NULL, FETCH_LEARNED, reverse);
+        failed |= runs[FETCH_LEARNED].stream.failed;
+        if (!complete)
+            break;
+        /* Use the same actual learned deadline for all four measured arms. */
+        for (unsigned j = 0; j < FETCH_LEARNED; ++j) {
+            const unsigned arm = reverse ? FETCH_LEARNED - 1 - j : j;
+            complete = measure_fetch_dma(&runs[arm], &runs[FETCH_LEARNED], arm, reverse);
+            failed |= runs[arm].stream.failed;
+            if (!complete)
+                goto done;
+        }
+    }
+done:
+    accu_exact(result, failed, 0);
+}
+
+static struct opaque_interval fetch_dma_elapsed(const struct trial *r, struct bracket edge)
+{
+    const struct bracket write = r->offers[FETCH_OFFERS - 1].write;
+    return (struct opaque_interval){(int32_t)(edge.lo - write.hi), (int32_t)(edge.hi - write.lo)};
+}
+
+__attribute__((cold)) static void emit_fetch_dma(struct text_chunk *chunk, rdp_text_line emit)
+{
+    for (unsigned c = 0; c < fetch_cohorts; ++c) {
+        const struct fetch_dma_run *const runs = fetch_runs[c];
+        for (unsigned arm = 0; arm < FETCH_RUNS; ++arm) {
+            const struct fetch_dma_run *const r = &runs[arm];
+            if (!r->stream.from)
+                continue;
+            const unsigned index = c * FETCH_RUNS + arm;
+            emit_trial(RDP_FETCH_DMA_ID, index, &r->stream, "RDPDMAFETCH", chunk, emit);
+            emit(chunk, "ACCU64/1 RDPDMAFETCHENV %u %06x %06x %08x %03x %03x %u %u %08x %03x %02x %02x %08x %08x\n",
+                 index, r->source, r->origin, r->horizontal, r->beam[0], r->beam[1],
+                 r->release.lo, r->release.hi, r->command_hash, r->pc, r->raw_sp, r->ack_sp, r->len[0], r->len[1]);
+            for (unsigned k = 0; k < FETCH_SP_SAMPLES; ++k) {
+                const struct row_progress *const s = &r->sp[k];
+                emit(chunk, "ACCU64/1 RDPDMAFETCHSP %u %u %u %u %u %03x %04x %06x %06x\n",
+                     index, k, s->ticks.lo, s->ticks.hi, s->remaining, s->status, s->mem, s->dram[0], s->dram[1]);
+            }
+            for (unsigned k = 0; k < FETCH_OPENING_SAMPLES; ++k) {
+                const struct sample *const s = &r->opening[k];
+                emit(chunk, "ACCU64/1 RDPDMAFETCHOPEN %u %u %u %u %u %06x %06x %03x %02x\n",
+                     index, k, s->ticks.lo, r->opening_hi[k], s->ticks.hi,
+                     s->end, s->current, s->status, s->mi);
+            }
+            for (unsigned k = 0; k < r->stream.count; ++k)
+                emit(chunk, "ACCU64/1 RDPDMAFETCHAP %u %u %u %u\n",
+                     index, k, r->stream.offers[k].after.ticks.lo, r->cursor_hi[k]);
+        }
+        for (unsigned w = 0; w < FETCH_WORKLOADS; ++w) {
+            const struct trial *const a = &runs[2 * w].stream, *const b = &runs[2 * w + 1].stream;
+            if (!a->fetched.hi || !a->dp.hi || !b->fetched.hi || !b->dp.hi)
+                continue;
+            for (unsigned k = 0; k < FETCH_OFFERS; ++k) {
+                const struct offer *const x = &a->offers[k], *const y = &b->offers[k];
+                emit(chunk, "ACCU64/1 RDPDMAFETCHCURSOR %u %u %u %+d %+d\n", c, w, k,
+                     (int32_t)(x->before.current - y->before.current),
+                     (int32_t)(x->after.current - y->after.current));
+            }
+            const struct opaque_interval fetch = opaque_difference(fetch_dma_elapsed(a, a->fetched),
+                                                                   fetch_dma_elapsed(b, b->fetched));
+            const struct opaque_interval dp = opaque_difference(fetch_dma_elapsed(a, a->dp),
+                                                                fetch_dma_elapsed(b, b->dp));
+            const struct opaque_interval tail = {
+                (int32_t)(a->dp.lo - a->fetched.hi) - (int32_t)(b->dp.hi - b->fetched.lo),
+                (int32_t)(a->dp.hi - a->fetched.lo) - (int32_t)(b->dp.lo - b->fetched.hi),
+            };
+            emit(chunk, "ACCU64/1 RDPDMAFETCHDELTA %u %u %+d %+d %+d %+d %+d %+d\n",
+                 c, w, fetch.lo, fetch.hi, dp.lo, dp.hi, tail.lo, tail.hi);
+        }
+    }
+}
+
 const struct accu_test accu_rdp_end_issue_tests[] = {
     {RDP_END_ISSUE_ID, "rdp.end-offer-issue-timing", end_issue},
     {RDP_SHORT_SP_ID, "rdp.short-sp-matched-end", short_sp_matched_end},
@@ -4106,6 +4407,7 @@ const struct accu_test accu_rdp_end_issue_tests[] = {
     {RDP_RING_RESTART_ID, "rdp.drained-ring-restart", ring_restart},
     {RSP_DMA_512_VIS_ID, "rsp.dma.rsp-busy-512", dma_visibility512},
     {RDP_SHORT_ROWS_ID, "rdp.short-row-matched-end", short_rows_matched_end},
+    {RDP_FETCH_DMA_ID, "rdp.dma-fetch-matched-end", matched_fetch_dma},
     {RSP_DMEM_READ_ID, "rsp.dma.cpu-dmem-read-during-queue", dmem_read_during_dma},
     {RDP_OPAQUE_CROSS_PLACEMENT_ID, "rdp.opaque-triangle-boundary-placement", accu_rdp_opaque_cross_placement},
     {RDP_SHADE_CARRYOVER_ID, "rdp.force-blend-memory-color", shade_carryover},

@@ -1,0 +1,239 @@
+#!/usr/bin/env python3
+"""Decode the matched-END SP DMA fetch and draw control (Accu64 ID 1157)."""
+
+import argparse
+import json
+from pathlib import Path
+import re
+
+from check_text import batches
+
+ID = 1157
+RUNS = 5
+LEARNED = 4
+OFFSETS = (1544, 2320, 3064, 3808, 4552, 5296, 6040, 6784, 7536)
+MI_DP = 0x20
+ROW_ROUNDS = 8192
+KINDS = ("draw", "nop")
+EVENTS = ("end_to_current", "end_to_dp", "current_to_dp")
+# Rounded allowances around the independently qualified NTSC launch pairs.
+# Keep the command-only delay, draw delay, and post-fetch tail independent.
+TIMING_BANDS = (
+    {"draw": ((140000, 155000), (150000, 167000), (8500, 12000)),
+     "nop": ((250, 650), (250, 650), (-250, 250))},
+    {"draw": ((205000, 235000), (220000, 249000), (12000, 18000)),
+     "nop": ((425, 850), (425, 850), (-250, 250))},
+)
+OPENING_BANDS = (((-800, -550), (-1050, -800)), ((-850, -450), (-1250, -950)))
+
+LINE = re.compile(r"ACCU64/1 RDPDMAFETCH([A-Z]*) (.+)")
+FIELDS = {
+    "": (2, "arm count failed from end sp vi ai_len ai_status backlogged ack fetched_lo fetched_hi dp_lo dp_hi",
+         "ddxxxxxdxdxdddd"),
+    "ENV": (1, "source origin horizontal beam_start beam_dp release_lo release_hi command_hash pc raw_sp ack_sp rd_len wr_len",
+            "xxxxxddxxxxxx"),
+    "OFFER": (2, "target end lo hi", "dxdd"),
+    "SAMPLE": (3, "lo hi end current status mi", "ddxxxx"),
+    "AP": (2, "lo hi", "dd"),
+    "OPEN": (2, "lo cursor_hi hi end current status mi", "dddxxxx"),
+    "SP": (2, "lo hi remaining status mem dram_before dram_after", "dddxxxx"),
+    "PIXELS": (1, "color_hash depth_hash color_a color_b depth_a depth_b color_guard depth_guard", "xxxxxxxx"),
+    "CURSOR": (3, "before after", "dd"),
+    "DELTA": (2, "fetch_lo fetch_hi dp_lo dp_hi tail_lo tail_hi", "dddddd"),
+}
+
+
+def interval(later, earlier):
+    return [later[0] - earlier[1], later[1] - earlier[0]]
+
+
+def bracket(row, lo="lo", hi="hi"):
+    return [row[lo], row[hi]]
+
+
+def parse(text, generation):
+    groups = dict(batches(text))
+    if generation is None:
+        generation = next(reversed(groups))
+    if generation not in groups or ID not in groups[generation]:
+        raise ValueError("Missing the requested generation or test")
+    rec = {kind: {} for kind in FIELDS}
+    begin = text.split(f"ACCU64/1 BEGIN {generation} ", 1)[1]
+    for line in begin.split(f"ACCU64/1 END {generation}\n", 1)[0].splitlines():
+        hit = LINE.fullmatch(line)
+        if not hit:
+            continue
+        kind, body = hit.groups()
+        keys, fields, types = FIELDS[kind]
+        words = body.split()
+        key = tuple(int(word) for word in words[:keys])
+        data = dict(zip(fields.split(),
+                        (int(w, 16 if t == "x" else 10)
+                         for w, t in zip(words[keys:], types, strict=True)), strict=True))
+        if key in rec[kind]:
+            raise ValueError(f"Duplicate record {kind} {key}")
+        rec[kind][key] = data
+    return generation, groups[generation][ID], rec
+
+
+def row(rec, index):
+    r = rec[""][ID, index]
+    env = rec["ENV"][index,]
+    offers = [dict(rec["OFFER"][index, k],
+                   before=rec["SAMPLE"][index, k, 0], after=rec["SAMPLE"][index, k, 1],
+                   cursor_count=bracket(rec["AP"][index, k])) for k in range(r["count"])]
+    fetched = bracket(r, "fetched_lo", "fetched_hi")
+    dp = bracket(r, "dp_lo", "dp_hi")
+    final = bracket(offers[-1])
+    return dict(r, **env, offers=offers, terminal=rec["SAMPLE"].get((index, r["count"], 2)),
+                sp_progress=[rec["SP"][index, k] for k in range(5)], pixels=rec["PIXELS"][index,],
+                opening=[rec["OPEN"][index, k] for k in range(2)],
+                end_to_current=interval(fetched, final), end_to_dp=interval(dp, final),
+                current_to_dp=interval(dp, fetched))
+
+
+def compare(active, idle):
+    cursors = [dict(before=a["before"]["current"] - b["before"]["current"],
+                    after=a["after"]["current"] - b["after"]["current"],
+                    read_count=interval(a["cursor_count"], b["cursor_count"]),
+                    end_count=interval(bracket(a), bracket(b)))
+               for a, b in zip(active["offers"], idle["offers"], strict=True)]
+    opening = [
+        dict(bytes=a["current"] - b["current"],
+             active_from_first_end=interval(bracket(a, "lo", "cursor_hi"), bracket(active["offers"][0])),
+             idle_from_first_end=interval(bracket(b, "lo", "cursor_hi"), bracket(idle["offers"][0])))
+        for a, b in zip(active["opening"], idle["opening"], strict=True)]
+    return dict(cursor=cursors, opening=opening,
+                **{key: interval(active[key], idle[key]) for key in EVENTS})
+
+
+def inspect_run(run, arm, schedule, visible):
+    want_nop = arm in (2, 3)
+    expected_hashes = (0x9e4901c5, 0x80a09dc5) if want_nop else (0x438d4965, 0x16f0eec5)
+    pixels = run["pixels"]
+    if (run["arm"], run["count"], run["failed"]) != (arm, len(OFFSETS), 0):
+        raise ValueError(f"Arm {arm} incomplete, flags {run['failed']:#x}")
+    if (pixels["color_hash"], pixels["depth_hash"]) != expected_hashes or (
+            pixels["color_guard"], pixels["depth_guard"]) != (0x716d9bc3, 0x716d9bc3):
+        raise ValueError(f"Arm {arm} output")
+    if ((run["source"] & 2047) > 2048 - 320 or run["horizontal"] != (0x006c02ec if visible else 0)
+            or run["beam_start"] & 0x3fe != 192 or run["vi"] != 0x13016
+            or run["ai_len"] or run["ai_status"] & 0x80000000):
+        raise ValueError(f"Arm {arm} phase or devices")
+    if run["end"] - run["from"] != OFFSETS[-1] or not (run["terminal"]["mi"] & MI_DP) or run["ack"] & MI_DP:
+        raise ValueError(f"Arm {arm} final range or DP ACK")
+    if not all(0 <= lo <= hi for lo, hi in ((run["fetched_lo"], run["fetched_hi"]),
+                                           (run["dp_lo"], run["dp_hi"]))) or not (
+            run["fetched_hi"] and run["dp_hi"]):
+        raise ValueError(f"Arm {arm} missing terminal edge")
+
+    previous = run["from"]
+    slack = 256 if arm == LEARNED else 128
+    for i, (o, offset, target) in enumerate(zip(run["offers"], OFFSETS, schedule, strict=True)):
+        if (o["target"] != target or not target <= o["lo"] <= target + slack
+                or o["lo"] > o["hi"] or o["end"] != run["from"] + offset):
+            raise ValueError(f"Arm {arm} offer {i} schedule or range")
+        before, after = o["before"], o["after"]
+        lo, hi = o["cursor_count"]
+        if (not o["hi"] <= lo == after["lo"] <= hi <= after["hi"] or
+                not previous <= after["current"] <= o["end"] or after["end"] != o["end"] or
+                after["current"] & 7 or before["mi"] & MI_DP or
+                (i < len(OFFSETS) - 1 and after["mi"] & MI_DP)):
+            raise ValueError(f"Arm {arm} offer {i} aperture or fetch")
+        previous = after["current"]
+
+    first = run["offers"][0]
+    previous = first["after"]["current"]
+    for i, s in enumerate(run["opening"], 1):
+        if (not first["lo"] + 256 * i <= s["lo"] <= s["cursor_hi"] <= s["hi"] <= run["offers"][1]["lo"]
+                or not previous <= s["current"] <= first["end"] or s["end"] != first["end"]
+                or s["current"] & 7 or s["mi"] & MI_DP or s["status"] & 2):
+            raise ValueError(f"Arm {arm} opening burst aperture {i}")
+        previous = s["current"]
+
+    progress = [p["remaining"] for p in run["sp_progress"]]
+    if arm & 1:
+        if progress != [ROW_ROUNDS] * 5 or run["raw_sp"] & 1:
+            raise ValueError(f"Arm {arm} idle SP moved")
+    elif not ROW_ROUNDS >= progress[0] > progress[1] > progress[2] >= progress[3] > progress[4] == 0:
+        raise ValueError(f"Arm {arm} active SP progress")
+    elif not run["raw_sp"] & 1 or (run["rd_len"], run["wr_len"]) != (0xff8, 0xff8):
+        raise ValueError(f"Arm {arm} SP terminal state")
+    if run["ack_sp"] & 1:
+        raise ValueError(f"Arm {arm} SP ACK")
+
+
+def decode(text, generation=None):
+    generation, result, records = parse(text, generation)
+    cohorts = []
+    for i in range(4):
+        visible = i >= 2
+        runs = [row(records, RUNS * i + a) for a in range(RUNS)]
+        schedule = [o["lo"] for o in runs[LEARNED]["offers"]]
+        inspect_run(runs[LEARNED], LEARNED, [2048 + 8192 * k for k in range(len(OFFSETS))], visible)
+        for a, run in enumerate(runs[:LEARNED]):
+            inspect_run(run, a, schedule, visible)
+        for address in ("from", "end", "source", "origin", "horizontal"):
+            if len({r[address] for r in runs}) != 1:
+                raise ValueError(f"Cohort {i} placement changed")
+        hashes = [r["command_hash"] for r in runs]
+        if not hashes[0] == hashes[1] == hashes[4] or hashes[2] != hashes[3] or hashes[0] == hashes[2]:
+            raise ValueError(f"Cohort {i} command hashes")
+        paired = {name: compare(runs[2 * w], runs[2 * w + 1]) for w, name in enumerate(KINDS)}
+        for w, name in enumerate(KINDS):
+            d = paired[name]
+            if d["cursor"] != [dict(records["CURSOR"][i, w, k], read_count=c["read_count"],
+                                    end_count=c["end_count"]) for k, c in enumerate(d["cursor"])]:
+                raise ValueError(f"Cohort {i} {name} signed cursor")
+            logged = records["DELTA"][i, w]
+            if [d[key] for key in EVENTS] != [bracket(logged, f"{k}_lo", f"{k}_hi")
+                                            for k in ("fetch", "dp", "tail")]:
+                raise ValueError(f"Cohort {i} {name} signed timing")
+        contrast = {key: interval(paired["draw"][key], paired["nop"][key]) for key in EVENTS}
+        cohorts.append(dict(visible=visible, reverse=bool(i & 1), runs=runs,
+                            active_minus_idle=paired, draw_minus_nop_contrast=contrast))
+    if result[:2] != ("MATCH", (0, 0, 0)):
+        raise ValueError(f"Guest row {ID} did not match: {result[0]}")
+    return dict(generation=generation, cohorts=cohorts)
+
+
+def timing_issues(cohorts):
+    failures = []
+    for i, c in enumerate(cohorts):
+        visible = c["visible"]
+        for name, pair in c["active_minus_idle"].items():
+            for k, (mark, (lo, hi)) in enumerate(zip(pair["opening"], OPENING_BANDS[visible], strict=True)):
+                if not lo <= mark["bytes"] <= hi:
+                    failures.append(f"Visit {i} {name} opening {k}: {mark['bytes']} bytes outside {lo} to {hi}")
+            for key, bounds in zip(EVENTS, TIMING_BANDS[visible][name], strict=True):
+                lo, hi = pair[key]
+                if not bounds[0] <= lo <= hi <= bounds[1]:
+                    failures.append(f"Visit {i} {name} {key}: [{lo}, {hi}] outside {bounds}")
+        want = -1648 if visible else -1488
+        draw = c["active_minus_idle"]["draw"]["cursor"][-1]["after"]
+        if abs(draw - want) > 128:
+            failures.append(f"Visit {i} final draw cursor: {draw} bytes outside {want - 128} to {want + 128}")
+        for r in c["runs"][2:4]:
+            if not r["from"] < r["opening"][0]["current"] < r["offers"][0]["end"]:
+                failures.append(f"Visit {i} NOP arm {r['arm']}: first delayed CURRENT did not sample a partial fetch")
+    return failures
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("transcript", type=Path)
+    parser.add_argument("--generation", type=int)
+    parser.add_argument("--check-timing", action="store_true", help="verify the signed hardware timing bands")
+    args = parser.parse_args()
+    try:
+        result = decode(args.transcript.read_text(), args.generation)
+        result["timing_issues"] = timing_issues(result["cohorts"])
+        if args.check_timing and result["timing_issues"]:
+            raise ValueError("\n".join(result["timing_issues"]))
+    except (KeyError, OSError, ValueError) as exc:
+        parser.exit(1, f"{exc}\n")
+    print(json.dumps(result, indent=2))
+
+
+if __name__ == "__main__":
+    main()
