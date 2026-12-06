@@ -34,6 +34,12 @@ CONSOLE_COUNTS = {
     "full": {"clean": (11, 11), "left": (13, 13), "right": (13, 13), "both": (15, 15)},
 }
 
+SHORT_COUNTS = {
+    "cache-sync": CONSOLE_COUNTS["short"],
+    "empty": dict.fromkeys(MASKS, (4, 3)),
+    "cache-pair": CONSOLE_COUNTS["short"],
+}
+
 
 def decode(raw):
     if len(raw) != SIZE:
@@ -170,23 +176,24 @@ def phase_issues(data, phases):
     return problems
 
 
-def deviation(r):
-    return r["count"] - CONSOLE_COUNTS[r["body"]][r["mask"]][r["half"]]
+def deviation(r, short_body="cache-sync"):
+    counts = SHORT_COUNTS[short_body] if r["body"] == "short" else CONSOLE_COUNTS["full"]
+    return r["count"] - counts[r["mask"]][r["half"]]
 
 
-def timing_issues(data):
+def timing_issues(data, short_body="cache-sync"):
     return [f"Sequence {r['sequence']}, {r['body']} {r['mask']}, phase {r['opening_phase']}: "
-            f"Count {r['count']}, signed deviation {deviation(r):+d}"
-            for r in data["rows"] if r["opening_phase"] is not None and deviation(r)]
+            f"Count {r['count']}, signed deviation {deviation(r, short_body):+d}"
+            for r in data["rows"] if r["opening_phase"] is not None and deviation(r, short_body)]
 
 
-def summarize(data):
+def summarize(data, short_body="cache-sync"):
     absolute, contrast, deviations = defaultdict(list), defaultdict(list), defaultdict(list)
     measured = [r for r in data["rows"] if r["attempts"] and r["opening_phase"] is not None]
     for r in measured:
         key = f"{r['mode']}/{r['line']}/{r['shift']}/{r['body']}/{r['mask']}"
         absolute[key].append((r["opening_phase"], r["count"]))
-        deviations[key].append((r["opening_phase"], deviation(r)))
+        deviations[key].append((r["opening_phase"], deviation(r, short_body)))
     for kind, r, baseline in paired_groups(measured):
         key = f"{kind}/{r['mode']}/{r['line']}/{r['shift']}/{r['body']}/{r['mask']}"
         contrast[key].append((r["opening_phase"], r["count"] - baseline["count"]))
@@ -194,8 +201,8 @@ def summarize(data):
     return dict(failed=data["failed"], complete=data["complete"],
                 selector_misses=sum(r["target"] != r["selector_tag"] for r in data["rows"]),
                 matched_request_to_opening=phases, phase_issues=phase_issues(data, phases),
-                console_counts=CONSOLE_COUNTS,
-                timing_misses=len(timing_issues(data)) if not data["failed"] else None,
+                console_counts=dict(short=SHORT_COUNTS[short_body], full=CONSOLE_COUNTS["full"]),
+                timing_misses=len(timing_issues(data, short_body)) if not data["failed"] else None,
                 absolute={k: pooled(v) for k, v in sorted(absolute.items())},
                 signed={k: pooled(v) for k, v in sorted(contrast.items())},
                 deviation_from_console={k: pooled(v) for k, v in sorted(deviations.items())})
@@ -204,6 +211,8 @@ def summarize(data):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("packet", type=Path)
+    parser.add_argument("--short-body", choices=SHORT_COUNTS, default="cache-sync",
+                        help="short template used by the captured ROM")
     parser.add_argument("--summary", action="store_true")
     parser.add_argument("--check", action="store_true", help="verify the data, geometry and raw witnesses")
     parser.add_argument("--check-timing", action="store_true", help="also verify six phases and the console counts")
@@ -212,11 +221,14 @@ def main():
         data = decode(args.packet.read_bytes())
         if args.check or args.check_timing:
             check(data)
-        if args.check_timing and (problems := phase_issues(data, phase_map(data)) or timing_issues(data)):
+        if args.check_timing and (problems := phase_issues(data, phase_map(data)) or timing_issues(data, args.short_body)):
             raise ValueError("\n".join(problems))
     except (OSError, ValueError) as exc:
         parser.exit(1, f"{exc}\n")
-    print(json.dumps(summarize(data) if args.summary else data, indent=2))
+    result = summarize(data, args.short_body) if args.summary else data
+    if args.short_body != "cache-sync":
+        result["short_body"] = args.short_body
+    print(json.dumps(result, indent=2))
 
 
 if __name__ == "__main__":

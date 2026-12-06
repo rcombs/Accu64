@@ -286,7 +286,7 @@ int main(void)
     r->beam_delay = BEAM_DELAY;
     if (r->tv != TV_NTSC)
         r->failed = BAD_REGION;
-    else if (r->short_bytes != 44 || r->full_bytes != 56 || memcmp(hit_short, hit_full, 28))
+    else if (r->short_bytes != 44 || r->full_bytes != 56 || memcmp(hit_short, hit_full, HIT_MATCHED_PREFIX_BYTES))
         r->failed = BAD_CODE;
     else {
         disable_interrupts();

@@ -14,6 +14,11 @@
         sw      $t3,\offset+12($s0)
     .endm
 
+    .macro cache_pair
+        cache   0x15,0($s1)
+        cache   0x15,0($s2)
+    .endm
+
     .balign 32
     .globl hit_measure
     .ent hit_measure
@@ -105,6 +110,11 @@ selector:
 selected:
     jalr    $t8
      nop
+#if DCACHE_HIT_SHORT_BODY != HIT_SHORT_CACHE_SYNC
+    /* Finish the isolation arms' publication protocol outside the bracket. */
+    cache_pair
+    sync
+#endif
 
     /* This VI read is outside the timed instruction sequence. */
     lui     $a1,0xa440
@@ -146,15 +156,18 @@ selected:
      addiu  $sp,$sp,32
     .end hit_measure
 
-    /* Both templates execute at hit_code. They share the opening
-       Count sample and CACHE/CACHE/SYNC instruction addresses. */
-    .macro prefix
+    /* Both templates execute at hit_code, with the same closing
+       Count aperture for every variant of the short body. */
+    .macro count_open
         mfc0    $t0,$9
         or      $t1,$t0,$zero
         subu    $t2,$t0,$t1
         nop
-        cache   0x15,0($s1)
-        cache   0x15,0($s2)
+    .endm
+
+    .macro prefix
+        count_open
+        cache_pair
         sync
     .endm
 
@@ -168,7 +181,18 @@ selected:
     .balign 32
     .globl hit_short,hit_short_end
 hit_short:
+#if DCACHE_HIT_SHORT_BODY == HIT_SHORT_CACHE_SYNC
     prefix
+#else
+    count_open
+#if DCACHE_HIT_SHORT_BODY == HIT_SHORT_CACHE_PAIR
+    cache_pair
+#else
+    nop
+    nop
+#endif
+    nop
+#endif
     sample_end
 hit_short_end:
 
