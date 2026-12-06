@@ -1,5 +1,63 @@
 # Console qualification
 
+## VI scanout and the post-END fetch cursor
+
+Two independent cold NTSC N64 boots with an Expansion Pak and
+EverDrive-64 X7 ran standalone ROM
+`075228d8295d045db91e76368e4e138d89dbf1b8733daba499b9f7d8fd741ef6`
+with libdragon `e356bf3f56f7`. All 32 measured arms and four
+warmups passed. All four packets agreed on the color and depth
+hashes `3F4095F7` and `63A6B4A5`, the four sampled colors and
+depths, untouched guards, terminal CURRENT and DP acknowledgment.
+[Fixture and decoder](rdp.md#vi-scanout-and-the-post-end-fetch-cursor)
+
+At all three post-END cuts on both boots, END was the offered
+address and raw MI.DP was clear. The table compares paired
+arms of an identical 17,904-byte list. Positive unread bytes
+mean CURRENT was behind in the visible arm.
+
+| Launch halfline | Cut after final END (Count) | Blank unread bytes | Visible unread bytes | Visible minus blank bytes |
+| ---: | --- | ---: | ---: | ---: |
+| 192 | Immediate | 12,928 | 13,568 | +640 |
+| 192 | +65,536 | 11,280 | 12,048 | +768 |
+| 192 | +147,456 | 9,472 | 10,400 | +928 |
+| 416 | Immediate | 12,928 | 13,328 | +400 |
+| 416 | +65,536 | 11,280 | 11,888 | +608 |
+| 416 | +147,456 | 9,472 | 10,240 | +768 |
+
+The paired visible-minus-blank offer brackets cover −63 to +67
+Count across all 26 writes. On the same clock relative to final
+END, the paired delayed read brackets differ by −65 to +67 Count.
+CURRENT, END, STATUS, MI and VI_CURRENT are sequential reads. The
+full packet preserves their surrounding Count reads and each
+individual END write.
+
+| Launch halfline | Final END to terminal CURRENT | Final END to raw DP | Terminal CURRENT to raw DP |
+| ---: | ---: | ---: | ---: |
+| 192 | +99,355 to +100,746 | +101,726 to +103,075 | +2,270 to +2,498 |
+| 416 | +99,941 to +101,017 | +102,413 to +103,265 | +2,203 to +2,523 |
+
+The timing table reports signed visible-minus-blank Count
+intervals bracketed by the CPU. The scanout check requires the
+delayed cuts to precede raw DP in both modes and retain more unread
+bytes with scanout. Final END to terminal CURRENT and final END
+to raw DP must both increase. The magnitudes remain measurements.
+
+Selected Mupen64Plus v29 `171dd570` shows CURRENT at END in all
+post-END cuts. Selected ares v21 `214dd02e` retains 11,120, 8,912
+and 6,624 unread bytes at the three cuts in both modes and at
+both launch phases. Both pass the functional check and miss
+the paired scanout checks.
+
+| Raw packet | SHA-256 |
+| --- | --- |
+| N64 A | `589d1a21549cd94830f496a5740054f61e9409b29c30b09de6da08efc87621f3` |
+| N64 B | `bf5760ac400be1733e96990c461fa8280762635571e3288e26a8beb636fc27df` |
+| Mupen64Plus | `0436318ea70649ccc4b0c60b326d769825d8b8706d34633c80a18334a677ca1d` |
+| ares | `59dd76ff2dbc1c3bf5d1c315c28afb626c222d98bd9e39c4eba0b7448281f2d0` |
+
+The validation archive is indexed by the standalone ROM SHA-256.
+
 ## RDP range handoff after upper fetch
 
 Two independent cold NTSC N64 boots with an Expansion Pak and
