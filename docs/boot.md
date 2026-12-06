@@ -125,9 +125,18 @@ the marker and eleven words, including a 430-Count bracket.
 
 The standalone boot RDRAM probe samples four 4 KiB pages through KSEG1
 at physical `181000`, `367000`, `36A000` and `36C000`. It preserves
-every word and a Count bracket per page. The decoder lists
-physical `36AD74` and `36CD34` under `observed_words`.
-Those words are observations.
+every word and a Count bracket per page. Before the page copies,
+it reads the three physical words at `3675F4`, `3695EC` and
+`36B5E4` in one compact Count bracket. Version 2 adds 32 bytes
+for that bracket, the three samples and their post-clear controls.
+The original page regions and reserved range are the same.
+
+The decoder lists the compact samples and the page words
+`36AD74` and `36CD34` under `observed_words`. The compact
+`3675F4` read comes first. The later read from the `367000`
+page remains available as `donor_sample.later_page_word_3675f4`.
+Version 1 packets expose their page-based reading of `3675F4`
+and omit the two addresses outside those pages.
 The development trampoline runs first and loads Stage 1 into SP DMEM.
 If RDRAM still needs calibration, the diagnostic lets the SDK map and
 calibrate each chip and postpones the per-chip SDK clears. Calibration
@@ -140,8 +149,9 @@ The observer writes the snapshot only to the reserved physical range
 `3E0000–3E4FFF`. Only after reading all pages does it write and read a
 known pair at disjoint `36D000`. The normal SDK zero sources and
 bulk-clear routine then clear around the snapshot. The application
-reads back the four cleared pages and the cleared pair, checks two
-words from the loaded ELF image, and adds them to the packet. The
+reads back the four cleared pages, the three cleared words and the
+cleared pair. It checks two words from the loaded ELF image and
+adds those controls to the packet. The
 early packet also retains two words from the trampoline-loaded DMEM
 image. The ELF links below the first page and starts with at least
 4 MiB of usable memory.
