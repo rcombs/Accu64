@@ -1026,6 +1026,39 @@ qualified completion and fresh-IRQ sequence and retains signed
 timing as measurement.
 [Console qualification](qualification.md#4-bit-loadtile-around-a-draw-burst)
 
+### Tagged TMEM readback after 4-bit LoadTile
+
+This standalone companion uses two independent full-TMEM seed
+patterns. Each of seven modes reuploads the seed, then submits the
+same aligned 64-texel-wide source with a 4×4, line-one LoadTile.
+The seed-only control replaces the narrow upload with NOPs. The
+origin cases use T=0 and TMEM qword 0. The offset cases use T=1
+and qword 8 for all three sizes. The source byte pattern is shared
+by the 4-, 8-, and 16-bit loads.
+
+After the upload's raw DP and ACK, a fresh COPY range renders all
+2,048 TMEM halfwords as a 32×64 RGBA16 surface. Its own CURRENT
+and raw DP brackets remain separate from the upload. The decoder
+retains all halfwords, maps matching source tags back to their
+RDRAM indices, and exposes the four nominal row slots, the three
+additional 4-bit qwords, and both outside neighbors. Frame and source guards are
+checked independently. A missing readback leaves contents
+unobserved.
+
+```sh
+gmake -C tests/rdp_loadtile_tmem N64_INST="$HOME/Library/Developer/Accu64SDK/e356bf3f56f7"
+python3 tools/check_rdp_loadtile_tmem.py report.bin --summary --check
+```
+
+The guest emits one raw packet on completion or bounded timeout.
+Omit `--summary` for the full TMEM surfaces. Use
+`--check-completion` to score the DPC ranges, raw interrupts,
+ACKs and RDRAM guards alone. The full check also compares every
+halfword with the tagged, silicon-qualified footprint. The preceding
+[4-bit LoadTile draw-burst probe](#4-bit-loadtile-around-a-draw-burst)
+has the separate FIFO, marker and successor control-flow coverage.
+[Console qualification](qualification.md#tagged-tmem-readback-after-4-bit-loadtile)
+
 ## Graphics RSP startup and short END offers
 
 ID 1146 begins with a completed one-qword RDRAM FullSync range
