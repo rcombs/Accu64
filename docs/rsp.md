@@ -725,6 +725,42 @@ and separate mismatch fields for queue state, source, destination
 and terminal cursors. Count brackets are telemetry.
 [Console qualification](qualification.md#queued-sp-dma-address-rewrites)
 
+### Fixed-address timing across incoming IMEM row geometries
+
+The standalone fixture sends the same 2 KiB from RDRAM `022000`
+to IMEM `1000` as 256×8, 32×64, 4×512, or one 2,048-byte row.
+Skip is zero. The queued arm uses the address-rewrite cartridge's
+eight-byte DMEM source at `0000` and destination at `021008`.
+The read-only arm substitutes three NOPs at the outgoing
+address and length writes. The RSP driver runs at `1800`, above
+the incoming range. Four visits reverse geometry and queue
+order and balance which CPU observer runs first.
+
+Both arms wait for the incoming admission to leave FULL, save
+the RSP status and cursor values before and after the offer
+slots, and poll BUSY until drain. BREAK then provides a common
+completion witness. The quiet CPU observer polls CP0 Cause
+without SP MMIO during the wait. The other brackets each
+SP_STATUS read and polls Cause. Only SP is unmasked in MI.
+CPU interrupt delivery and VI scanout are disabled. The
+observer records release, BUSY onset and clear when sampled,
+first BUSY/FULL, and the IP2 bracket. It verifies raw MI.SP,
+ACK, both LENs and cursors, all incoming words, and both
+guarded destination windows.
+
+```sh
+gmake -C tests/sp_dma_rows N64_INST="$HOME/Library/Developer/Accu64SDK/e356bf3f56f7"
+python3 tools/check_sp_dma_rows.py report.bin --check --check-timing --summary
+```
+
+Capture USB through the shared console queue. Omit `--summary`
+for every raw bracket and status word. The summary retains
+signed differences by row shape, queue mode and CPU observer.
+`--check` verifies FIFO and data. The separate `--check-timing`
+scores the 256×8 completion interval and its matched contrast
+with the single-row case. BUSY and IP2 are sampled separately.
+[Console qualification](qualification.md#fixed-address-sp-dma-row-geometry)
+
 ### Wrapping IMEM DMA at paired refresh phases
 
 ID 1045 shares #1044's maximal read and post-offer replacement
