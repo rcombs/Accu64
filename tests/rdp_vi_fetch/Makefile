@@ -50,7 +50,15 @@ build/post_sp_guest.o: guest.c
 	@echo "    [CC] $< (post-SP backlog)"
 	$(CC) -c $(CFLAGS) -DACCU64_RDP_POST_SP -o $@ $<
 
+rdp-vi-post-sp-depth.z64: N64_LDFLAGS := -Tplacements.ld $(N64_LDFLAGS)
+build/rdp-vi-post-sp-depth.elf: build/post_sp_depth_guest.o build/post_sp_rsp.o placements.ld
+
+build/post_sp_depth_guest.o: guest.c
+	@mkdir -p $(@D)
+	@echo "    [CC] $< (post-SP depth clear)"
+	$(CC) -c $(CFLAGS) -DACCU64_RDP_POST_SP -DACCU64_RDP_POST_SP_DEPTH -o $@ $<
+
 clean:
-	rm -rf build rdp-vi-fetch.z64 rdp-vi-visits.z64 rdp-vi-retained.z64 rdp-vi-retained-aa.z64 rdp-vi-post-sp.z64
+	rm -rf build rdp-vi-fetch.z64 rdp-vi-visits.z64 rdp-vi-retained.z64 rdp-vi-retained-aa.z64 rdp-vi-post-sp.z64 rdp-vi-post-sp-depth.z64
 
 -include build/*.d

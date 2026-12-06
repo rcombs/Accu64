@@ -68,11 +68,11 @@ def decode(raw):
                 warmup=warm, phases=phases)
 
 
-def functional(report):
+def check_setup(report, expected=16):
     issues = []
     if (report["failed"], report["tv"], report["attempted"], report["complete"], report["warm_complete"]) != (
-            0, 1, 16, 16, 2):
-        issues.append(f"Setup {report['failed']:#x}, {report['complete']}/16 trials complete")
+            0, 1, expected, expected, 2):
+        issues.append(f"Setup {report['failed']:#x}, {report['complete']}/{expected} trials complete")
     start, end = report["start"], report["end"]
     if start == 0 or end - start != 59568:
         issues.append("Expanded command range size")
@@ -81,6 +81,53 @@ def functional(report):
             vi["v_sync"], vi["h_sync"], vi["leap"]) != (
             NTSC_RGBA16, report["scanout"], 320, 0, 0x002501ff, 525, 3093, 0x0c150c15):
         issues.append("NTSC scanout setup")
+    return issues
+
+
+def check_trial(report, row, line, label, reference, *, control, horizontal, expected_pixels=PIXELS):
+    issues = []
+    start, end = report["start"], report["end"]
+    if (row["failed"] or row["guard_errors"] or row["pixels"] != expected_pixels
+            or any(row[key] != reference[key] for key in ("depths", "color_hash", "depth_hash"))):
+        issues.append(f"{label}: result {row['failed']:#x}, output or guards")
+    if (row["vi_control"] != control or row["h_start"] != horizontal
+            or row["mode_write_beam"] & 0x3fe != 522 or row["line"] != line
+            or [n & 0x3fe for n in row["beam_edge_lines"]] != [line - 2, line]
+            or not quiet(row["devices_before"]) or not quiet(row["devices_after"])):
+        issues.append(f"{label}: video or quiet device controls")
+    for key, target in (("prefix_offer", 384), ("release", SP_RELEASE)):
+        lo, hi = row[key]
+        if not target <= lo <= hi <= target + 192:
+            issues.append(f"{label}: {key} aperture")
+    for key in ("final_sp", "current_at_end", "raw_dp"):
+        lo, hi = row[key]
+        if not row["release"][0] <= lo <= hi or hi == 0:
+            issues.append(f"{label}: {key} bracket")
+    snapshots = row["snapshots"]
+    pre, at_sp, terminal = (snapshots[key] for key in ("pre_release", "at_sp", "terminal"))
+    if (row["prefix_end"] != start + 40 or pre["end"] != start + 40 or pre["current"] != pre["end"]
+            or pre["mi"] & (MI_SP | MI_DP) or pre["count"][1] > row["release"][0]):
+        issues.append(f"{label}: completed prefix and clear IRQs before release")
+    if (not at_sp["mi"] & MI_SP or at_sp["count"][0] < row["final_sp"][1]
+            or row["sp_status"] & 0x24f != 0x243 or row["sp_ack"] & MI_SP):
+        issues.append(f"{label}: final BREAK/SIG2 and SP ACK")
+    if terminal["current"] != end or not terminal["mi"] & MI_DP or row["dp_ack"] & (MI_SP | MI_DP):
+        issues.append(f"{label}: terminal CURRENT and independent DP ACK")
+    prev = pre["current"]
+    for name in ("at_sp", *CUTS, "terminal"):
+        s = snapshots[name]
+        if s["end"] != end or not prev <= s["current"] <= end or s["current"] & 7 or s["status"] & 2:
+            issues.append(f"{label}: {name} range or cursor")
+        prev = s["current"]
+    for name, delay in zip(CUTS, DELAYS, strict=True):
+        lo, hi = snapshots[name]["count"]
+        if not SP_RELEASE + delay <= lo <= hi <= SP_RELEASE + delay + 384:
+            issues.append(f"{label}: {name} aperture")
+    return issues
+
+
+def functional(report):
+    issues = check_setup(report)
     reference = report["warmup"]["blank"]
     groups = [(192, "warmup", report["warmup"])]
     groups.extend((line, i, pair) for line, pairs in report["phases"].items() for i, pair in enumerate(pairs, 1))
@@ -88,42 +135,8 @@ def functional(report):
         for mode in MODES:
             row = pair[mode]
             label = f"{line} {visit} {mode}"
-            if (row["failed"] or row["guard_errors"] or row["pixels"] != PIXELS
-                    or any(row[key] != reference[key] for key in ("depths", "color_hash", "depth_hash"))):
-                issues.append(f"{label}: result {row['failed']:#x}, output or guards")
-            if (row["vi_control"] != NTSC_RGBA16 or row["h_start"] != (VISIBLE_H if mode == "visible" else 0)
-                    or row["mode_write_beam"] & 0x3fe != 522 or row["line"] != line
-                    or [n & 0x3fe for n in row["beam_edge_lines"]] != [line - 2, line]
-                    or not quiet(row["devices_before"]) or not quiet(row["devices_after"])):
-                issues.append(f"{label}: video or quiet device controls")
-            for key, target in (("prefix_offer", 384), ("release", SP_RELEASE)):
-                lo, hi = row[key]
-                if not target <= lo <= hi <= target + 192:
-                    issues.append(f"{label}: {key} aperture")
-            for key in ("final_sp", "current_at_end", "raw_dp"):
-                lo, hi = row[key]
-                if not row["release"][0] <= lo <= hi or hi == 0:
-                    issues.append(f"{label}: {key} bracket")
-            snapshots = row["snapshots"]
-            pre, at_sp, terminal = (snapshots[key] for key in ("pre_release", "at_sp", "terminal"))
-            if (row["prefix_end"] != start + 40 or pre["end"] != start + 40 or pre["current"] != pre["end"]
-                    or pre["mi"] & (MI_SP | MI_DP) or pre["count"][1] > row["release"][0]):
-                issues.append(f"{label}: completed prefix and clear IRQs before release")
-            if (not at_sp["mi"] & MI_SP or at_sp["count"][0] < row["final_sp"][1]
-                    or row["sp_status"] & 0x24f != 0x243 or row["sp_ack"] & MI_SP):
-                issues.append(f"{label}: final BREAK/SIG2 and SP ACK")
-            if terminal["current"] != end or not terminal["mi"] & MI_DP or row["dp_ack"] & (MI_SP | MI_DP):
-                issues.append(f"{label}: terminal CURRENT and independent DP ACK")
-            prev = pre["current"]
-            for name in ("at_sp", *CUTS, "terminal"):
-                s = snapshots[name]
-                if s["end"] != end or not prev <= s["current"] <= end or s["current"] & 7 or s["status"] & 2:
-                    issues.append(f"{label}: {name} range or cursor")
-                prev = s["current"]
-            for name, delay in zip(CUTS, DELAYS, strict=True):
-                lo, hi = snapshots[name]["count"]
-                if not SP_RELEASE + delay <= lo <= hi <= SP_RELEASE + delay + 384:
-                    issues.append(f"{label}: {name} aperture")
+            issues.extend(check_trial(report, row, line, label, reference,
+                                      control=NTSC_RGBA16, horizontal=VISIBLE_H if mode == "visible" else 0))
     return issues
 
 

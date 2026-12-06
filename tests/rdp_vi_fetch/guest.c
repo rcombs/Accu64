@@ -7,6 +7,9 @@ enum {
     WIDTH = 256, HEIGHT = 128, SCAN_WIDTH = 320, SCAN_HEIGHT = 240,
     CONTROL = 0x13016, VISIBLE_H = 0x006c02ec, VISIBLE_V = 0x002501ff,
     VI_REGS = 14, DRAWS = 4, TRI_WORDS = 44,
+#ifdef ACCU64_RDP_POST_SP_DEPTH
+    VIDEO_MODES = 2, EMPTY_V = 0x03ff0000,
+#endif
 #ifdef ACCU64_RDP_POST_SP
     GROUPS = 80, LIST_WORDS = 16384, OFFER_LOG = 1,
     SP_RELEASE = 8192, POLL_STEP = 256, POST_SP_LIMIT = 4000000, MI_SP = 1,
@@ -121,6 +124,9 @@ struct trial {
     struct bracket sp_release, final_sp;
     struct snapshot at_sp;
     uint32_t sp_status, sp_ack;
+#ifdef ACCU64_RDP_POST_SP_DEPTH
+    uint32_t depth_clear, stop_vi, vertical;
+#endif
 #elif defined(ACCU64_RDP_VISITS)
     uint32_t readout;
     struct landmark marks[LANDMARKS];
@@ -132,6 +138,8 @@ struct trial {
 _Static_assert(sizeof(struct snapshot) == 28, "Snapshot layout");
 #ifdef ACCU64_RDP_VISITS
 _Static_assert(sizeof(struct trial) == 1204, "Visit trial layout");
+#elif defined(ACCU64_RDP_POST_SP_DEPTH)
+_Static_assert(sizeof(struct trial) == 364, "Post-SP depth trial layout");
 #elif defined(ACCU64_RDP_POST_SP)
 _Static_assert(sizeof(struct trial) == 352, "Post-SP trial layout");
 #elif defined(ACCU64_RDP_RETAINED)
@@ -153,7 +161,9 @@ static _Alignas(16) struct {
     uint32_t offsets[LANDMARKS];
 #endif
     struct trial warm[MODES];
-#ifdef ACCU64_RDP_VISITS
+#ifdef ACCU64_RDP_POST_SP_DEPTH
+    struct trial trials[PHASES][VISITS][VIDEO_MODES][MODES];
+#elif defined(ACCU64_RDP_VISITS)
     struct trial trials[PHASES][OBS_VISITS][READOUTS][MODES];
 #elif defined(ACCU64_RDP_RETAINED_AA)
     struct trial trials[PHASES][VISITS][AA_MODES][READOUTS][MODES];
@@ -165,6 +175,8 @@ static _Alignas(16) struct {
 } report;
 #ifdef ACCU64_RDP_VISITS
 _Static_assert(sizeof report == 31476, "Visit USB layout");
+#elif defined(ACCU64_RDP_POST_SP_DEPTH)
+_Static_assert(sizeof report == 12528, "Post-SP depth USB layout");
 #elif defined(ACCU64_RDP_POST_SP)
 _Static_assert(sizeof report == 6488, "Post-SP USB layout");
 #elif defined(ACCU64_RDP_RETAINED_AA)
@@ -270,6 +282,9 @@ static bool settle_video(struct trial *r, bool visible)
     vi[0] = r->control;
 #endif
     vi[9] = visible ? VISIBLE_H : 0;
+#ifdef ACCU64_RDP_POST_SP_DEPTH
+    vi[10] = r->stop_vi ? EMPTY_V : VISIBLE_V;
+#endif
     sync_bus();
     return wait_line(0) && wait_line(522);
 }
@@ -364,7 +379,7 @@ static void prepare(void)
     sync_bus();
 }
 
-static bool prime(void)
+static bool prime(uint32_t depth_clear)
 {
     const uint32_t extent = ((WIDTH - 1) * 4 << 12) | (HEIGHT - 1) * 4;
     uint32_t *p = arena.prime;
@@ -373,7 +388,7 @@ static bool prime(void)
     command(&p, 0xef300000, 0);
     command(&p, 0xfe000000, report.depth);
     command(&p, 0xff100000 | (WIDTH - 1), report.depth);
-    command(&p, 0xf7000000, CLEAR_DEPTH);
+    command(&p, 0xf7000000, depth_clear);
     command(&p, 0xf6000000 | extent, 0);
     command(&p, 0xe7000000, 0);
     command(&p, 0xff100000 | (WIDTH - 1), report.color);
@@ -686,7 +701,7 @@ static void after_final(struct trial *r)
 }
 #endif
 
-static void verify_frame(struct trial *r)
+static void verify_frame(struct trial *r, uint32_t depth_clear)
 {
     volatile const uint32_t *const c = UncachedAddr(arena.color);
     volatile const uint32_t *const z = UncachedAddr(arena.depth);
@@ -695,12 +710,13 @@ static void verify_frame(struct trial *r)
         const unsigned at = GUARD_COUNT + (f->y * WIDTH + f->x + 8) / 2;
         r->pixels[i] = c[at];
         r->depths[i] = z[at];
-        if (r->pixels[i] != colors[i / 2] || r->depths[i] == CLEAR_DEPTH)
+        const uint32_t expected = depth_clear ? colors[i / 2] : CLEAR_COLOR;
+        if (r->pixels[i] != expected || (depth_clear ? r->depths[i] == depth_clear : r->depths[i] != 0))
             r->failed |= BAD_SURFACE;
     }
     r->color_hash = hash_words(c + GUARD_COUNT, FRAME_WORDS);
     r->depth_hash = hash_words(z + GUARD_COUNT, FRAME_WORDS);
-    r->guard_errors = c[GUARD_COUNT] != CLEAR_COLOR || z[GUARD_COUNT] != CLEAR_DEPTH;
+    r->guard_errors = c[GUARD_COUNT] != CLEAR_COLOR || z[GUARD_COUNT] != depth_clear;
     for (unsigned i = 0; i < GUARD_COUNT; ++i)
         r->guard_errors += c[i] != GUARD || z[i] != GUARD ||
                            c[i + GUARD_COUNT + FRAME_WORDS] != GUARD ||
@@ -721,7 +737,12 @@ static bool measure(struct trial *r, unsigned phase, bool visible)
         r->failed = BAD_BEAM;
         return false;
     }
-    if (!prime()) {
+#ifdef ACCU64_RDP_POST_SP_DEPTH
+    const uint32_t depth_clear = r->depth_clear;
+#else
+    const uint32_t depth_clear = CLEAR_DEPTH;
+#endif
+    if (!prime(depth_clear)) {
         r->failed = BAD_PRIME;
         return false;
     }
@@ -743,6 +764,14 @@ static bool measure(struct trial *r, unsigned phase, bool visible)
         r->failed = BAD_BEAM;
         return false;
     }
+#ifdef ACCU64_RDP_POST_SP_DEPTH
+    if (r->stop_vi) {
+        vi[0] = 0;
+        sync_bus();
+        r->control = vi[0];
+    }
+    r->vertical = vi[10];
+#endif
     r->start.lo = TICKS_READ() - r->epoch;
     dp[START] = report.base;
     sync_bus();
@@ -828,7 +857,7 @@ static bool measure(struct trial *r, unsigned phase, bool visible)
     if (!quiet(r->after))
         r->failed |= BAD_DEVICE;
     if (!(r->failed & BAD_DP))
-        verify_frame(r);
+        verify_frame(r, depth_clear);
     return !(r->failed & BAD_DP);
 }
 
@@ -838,6 +867,8 @@ int main(void)
 #ifdef ACCU64_RDP_VISITS
     report.version = 2;
     memcpy(report.offsets, offsets, sizeof offsets);
+#elif defined(ACCU64_RDP_POST_SP_DEPTH)
+    report.version = 6;
 #elif defined(ACCU64_RDP_POST_SP)
     report.version = 5;
 #elif defined(ACCU64_RDP_RETAINED)
@@ -895,7 +926,12 @@ int main(void)
 #ifdef ACCU64_RDP_RETAINED_AA
                         report.warm[arm].control = CONTROL;
 #endif
+#ifdef ACCU64_RDP_POST_SP_DEPTH
+                        report.warm[arm].depth_clear = arm ? 0 : CLEAR_DEPTH;
+                        if (measure(&report.warm[arm], 0, false))
+#else
                         if (measure(&report.warm[arm], 0, arm))
+#endif
                             ++report.warm_complete;
                         report.failed |= report.warm[arm].failed;
                     }
@@ -912,6 +948,27 @@ int main(void)
                                     if (measure(r, phase, arm))
                                         ++report.complete;
                                     report.failed |= r->failed;
+                                }
+#elif defined(ACCU64_RDP_POST_SP_DEPTH)
+                    for (unsigned phase = 0; phase < PHASES && !report.failed; ++phase)
+                        for (unsigned visit = 0; visit < VISITS && !report.failed; ++visit)
+                            for (unsigned mode = 0; mode < VIDEO_MODES && !report.failed; ++mode)
+                                for (unsigned i = 0; i < MODES && !report.failed; ++i) {
+                                    const unsigned reversed = (phase + visit) & 1;
+                                    const unsigned stop_vi = mode ^ reversed;
+                                    const unsigned depth = i ^ reversed;
+                                    struct trial *const r = &report.trials[phase][visit][stop_vi][depth];
+                                    r->depth_clear = depth ? 0 : CLEAR_DEPTH;
+                                    r->stop_vi = stop_vi;
+                                    ++report.attempted;
+                                    if (measure(r, phase, false))
+                                        ++report.complete;
+                                    report.failed |= r->failed;
+                                    if (stop_vi) {
+                                        vi[10] = VISIBLE_V;
+                                        vi[0] = CONTROL;
+                                        sync_bus();
+                                    }
                                 }
 #elif defined(ACCU64_RDP_RETAINED_AA)
                     for (unsigned phase = 0; phase < PHASES && !report.failed; ++phase)
