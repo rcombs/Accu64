@@ -861,17 +861,12 @@ static unsigned find_test(uint32_t id)
 
 static void shuffle_tests(uint32_t seed)
 {
-    /* Keep the runner's BREAK and cleanup witness adjacent. */
-    shuffled_order[0] = find_test(1);
-    shuffled_order[1] = find_test(2);
-    unsigned count = 2;
     for (unsigned i = 0; i < row_count; ++i)
-        if (i != shuffled_order[0] && i != shuffled_order[1])
-            shuffled_order[count++] = i;
-    for (unsigned remaining = count - 2; remaining > 1; --remaining) {
+        shuffled_order[i] = i;
+    for (unsigned remaining = row_count; remaining > 1; --remaining) {
         seed = seed * UINT32_C(1664525) + UINT32_C(1013904223);
-        unsigned last = remaining + 1;
-        unsigned other = 2 + (seed >> 8) % remaining;
+        unsigned last = remaining - 1;
+        unsigned other = (seed >> 8) % remaining;
         uint16_t temp = shuffled_order[last];
         shuffled_order[last] = shuffled_order[other];
         shuffled_order[other] = temp;

@@ -54,6 +54,8 @@ void accu_skip(struct accu_result *, uint32_t reason);
  * calls it after normal return and after a handled synchronous exception.
  * The callback can inspect suite-owned static state, including saved registers. */
 void accu_on_cleanup(void (*restore)(void));
+/* Check the result after guarded cleanup and restoration of CP0 Status. */
+void accu_after_cleanup(void (*check)(struct accu_result *));
 /* Annotate a test that intentionally triggers a synchronous CP0 ExcCode. */
 void accu_expect_exception(unsigned code);
 

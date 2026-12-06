@@ -145,8 +145,6 @@ COST_SOURCE(prid_gap, 97, 98)
 COST_SOURCE(count_adjacent, 129, 130)
 COST_SOURCE(count_gap, 97, 98)
 
-/* The runner's own recovery check should appear as an expected breakpoint,
- * followed by a matching cleanup sentinel and normal subsequent results. */
 static volatile uint32_t cleanup_seen;
 
 static void fault_cleanup(void)
@@ -154,25 +152,25 @@ static void fault_cleanup(void)
     cleanup_seen = 0xAC640001;
 }
 
+static void verify_cleanup(struct accu_result *result)
+{
+    if (result->kind == ACCU_EXPECTED_FAULT && cleanup_seen != 0xAC640001)
+        accu_exact(result, cleanup_seen, 0xAC640001);
+}
+
 static void throw_break(struct accu_result *result)
 {
     cleanup_seen = 0;
     accu_on_cleanup(fault_cleanup);
+    accu_after_cleanup(verify_cleanup);
     accu_expect_exception(9); /* CP0 ExcCode for BREAK */
     __asm__ volatile("break 0" ::: "memory");
     accu_exact(result, 0, 1);
 }
 
-static void verify_cleanup(struct accu_result *result)
-{
-    accu_exact(result, cleanup_seen, 0xAC640001);
-}
-
 const struct accu_test accu_cpu_tests[] = {
-    /* Require a real synchronous exception before the driver's cleanup check. */
+    /* Require both a real synchronous exception and successful cleanup. */
     {1, "Expected CPU BREAK", throw_break},
-    /* Catch a runner that reached the next case without executing cleanup. */
-    {2, "CPU recovery cleanup", verify_cleanup},
     /* A hit operation against another index must preserve the stale instruction. */
     {10, "I-cache wrong index", icache_wrong_index},
     /* A hit operation also requires the tag when the index matches. */

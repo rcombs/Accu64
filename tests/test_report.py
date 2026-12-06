@@ -189,6 +189,13 @@ class ReportTest(unittest.TestCase):
         _, rows = check_text.batches(transcript)[0]
         self.assertEqual([issue[0] for issue in check_text.issues(rows)], [139])
         self.assertEqual(check_text.issues(rows, [139]), [])
+        rows[2] = ("DIFFERENT", (0, 1, 0), "Cleanup")
+        self.assertTrue(check_text.issues(rows, [139]))
+        del rows[2]
+        self.assertEqual(check_text.issues(rows, [139]), [])
+        rows[1] = ("DIFFERENT", (0, 0xAC640001, 0), "Expected BREAK")
+        self.assertIn("RECOVERY CONTROL INCOMPLETE",
+                      [issue[1] for issue in check_text.issues(rows, [139])])
         with self.assertRaisesRegex(ValueError, "row count"):
             check_text.batches(transcript.replace("BEGIN 1 4", "BEGIN 1 5"))
 

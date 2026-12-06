@@ -9,6 +9,7 @@ static jmp_buf checkpoint;
 static volatile bool armed;
 static struct accu_result *active;
 static void (*cleanup)(void);
+static void (*after_cleanup)(struct accu_result *);
 static unsigned expected_code;
 static uint32_t saved_sr;
 static exception_handler_t previous_handler;
@@ -54,6 +55,12 @@ void accu_on_cleanup(void (*restore)(void))
     cleanup = restore;
 }
 
+void accu_after_cleanup(void (*check)(struct accu_result *))
+{
+    assert(armed && check);
+    after_cleanup = check;
+}
+
 void accu_expect_exception(unsigned code)
 {
     assert(armed && code > 0 && code < 32);
@@ -65,6 +72,7 @@ void accu_run_guarded(struct accu_row *row)
     active = &row->result;
     *active = (struct accu_result){0};
     cleanup = NULL;
+    after_cleanup = NULL;
     expected_code = 0;
     __asm__ volatile("mfc0 %0,$12" : "=r"(saved_sr));
     __asm__ volatile("move %0,$sp" : "=r"(accu_fault_sp));
@@ -77,6 +85,8 @@ void accu_run_guarded(struct accu_row *row)
     if (cleanup)
         cleanup();
     __asm__ volatile("mtc0 %0,$12; nop; nop; nop" :: "r"(saved_sr) : "memory");
+    if (after_cleanup)
+        after_cleanup(active);
     if (active->kind == ACCU_PENDING)
         accu_skip(active, 0);
     active = NULL;

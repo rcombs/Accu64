@@ -83,7 +83,8 @@ def issues(rows, allowed_boot=(), allow_fast=False):
             continue
         if kind in ("DIFFERENT", "PENDING", "SKIPPED", "FAULT") or kind == "TIMING" and values[-1]:
             bad.append((id, kind, values, name))
-    if rows.get(1, ("",))[0] != "EXPECTED" or rows.get(2, ("",))[0] != "MATCH":
+    # Archived ROMs reported the cleanup witness separately as ID 2.
+    if rows.get(1, ("",))[0] != "EXPECTED" or (2 in rows and rows[2][0] != "MATCH"):
         bad.append((1, "RECOVERY CONTROL INCOMPLETE", (), "Expected BREAK and cleanup"))
     return bad
 
