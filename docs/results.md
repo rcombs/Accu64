@@ -458,7 +458,8 @@ an `RDPFIRST` prefix. The arms are 0 for sham and 1 for FREEZE.
 Sample phases 3 and 4 give the readings before and after the
 matching status write. Phase 5 gives a held snapshot before thaw.
 Phase 6 gives the additional first-extension snapshot when the
-immediate read still sees the prologue cursor with STATUS `1A8`.
+immediate read sees the prologue or an aligned early fetch cursor
+with the corresponding busy status.
 Phases 0–2 retain the ordinary before-offer, after-offer and
 terminal meanings. Bit 3 of each arm's failure byte reports the
 successor state and bit 7 reports the first-extension pair.
@@ -536,6 +537,11 @@ early CURRENT at bit 8 and terminal CURRENT timing at bit 9.
 Bit 7 records the raw DP timing. Signed reciprocal intervals
 use the same `DELTA` format as #1147.
 
+ID 1161 uses the paced END fields with prefix `RDPSHADEMEM`.
+`RDPSHADESEED` gives the decimal trial index, hexadecimal RGBA16
+fill word and hexadecimal color word after the image-read draw.
+Trials 0 and 3 use the red seed. Trials 1 and 2 use the blue seed.
+The result word sets one bit per failing trial, indexed by trial.
 
 ID 1153 uses the paced END fields with prefix `RDPISSUE`.
 Arms 0–4 select bulk MI polling, cached shadow, paced writes,
@@ -1449,8 +1455,9 @@ bounds, hexadecimal MI_INTR and post-ACK MI_INTR, decimal service
 Count bounds, hexadecimal SI_STATUS and guard value.
 `AUDIOORDERREPLY` records the four hexadecimal reply words.
 
-IDs 1021–1023 emit `DMEMBW` with decimal ID, hexadecimal source,
-decimal source span, row width, stride and row count, then hexadecimal
+IDs 1021–1023 and 1047 emit `DMEMBWCPU` with the decimal ID and
+hexadecimal CPU read address. They emit `DMEMBW` with decimal ID,
+hexadecimal source, decimal source span, row width, stride and row count, then hexadecimal
 VI_CONTROL, H_START and terminal DPC address. `DMEMBWROW` gives decimal
 ID, repetition, arm (0 parked with DMA, 1 reading with DMA, 2 reading
 while SP is idle), elapsed Count and completed CPU loads. The remaining
@@ -2025,7 +2032,7 @@ Bits 0–2 identify load/data, source guard and idle failures.
 Timing bits start at 8 for LW and 15 for LWC1, in delta order.
 The two single-crossing contrasts contribute observations.
 
-ID 1133 shares the ID 1132 trial, state, hash and guard
+IDs 1133 and 1160 share the ID 1132 trial, state, hash and guard
 records. `RDPPLACE` gives decimal ID, trial and moved-region
 mask, then the hexadecimal physical addresses for the command
 list, texture, color and depth. Mask bits 0–3 select the upper

@@ -31,19 +31,39 @@ and emulators that check them. Verify them with
 build by its short Git hash, falling back to the ROM header's CRC1 when
 Git metadata is unavailable.
 
-Timing tests that depend on RDRAM placement declare their zero-initialized
-buffers with `ACCU_FIXED_RDRAM(name)`. The [fixture linker script](../linker/rdram_fixtures.ld.S)
-sets each cached address and checks the buffer's size and alignment. These
-slots count toward the base-RAM image budget and are cleared with the rest
-of BSS. Keep a fixture's address and size tied to its console calibration.
-The optional AI setup, CPU traversal, and frozen RDP queue diagnostics
-retain their own fixed layout. The link fails if
-code or other static storage grows into a reserved slot. Ordinary BSS
-follows the fixture region and has its own room to grow up to the RAM
-budget. The audio tests borrow part of the contention test's RDP target
-for silent PCM. This makes the former 264 KiB PCM slot available for
-code and early static data while keeping the heap at its calibrated
-address. Accu64 compiles its C sources with `-Os` to keep code within
+The [fixture linker script](../linker/rdram_fixtures.ld.S) reserves exactly
+1 MiB of base RDRAM at physical `0x1A0000–0x29FFFF`. The arena sits after
+resident BSS and before the SDK heap. The link fails if resident code or
+data grows into it. With 4 MiB installed, the heap and stack have the
+remaining `0x2A0000–0x3FFFFF` range. The menu uses one 320×240 SDK
+framebuffer with the Jumper Pak and two with the Expansion Pak.
+
+Define timing-sensitive views in [rdram_fixtures.h](../src/rdram_fixtures.h)
+and check their sizes and alignments with `ACCU_SCRATCH_CHECK`. Views can
+overlap across tests. Keep simultaneously used views disjoint, including
+buffers accessed by DMA or VI. Initialize the bytes a test uses and drain
+device access in guarded cleanup. Keep results, trace exports and saved
+device state outside the arena. Preserve bank and page geometry where
+tests compare specific RDRAM placements.
+
+Register workloads that require more than 1 MiB with
+`ACCU_EXPANSION_TEST`. They report `SKIPPED` with reason `0x00200000`
+on 4 MiB. With an Expansion Pak, the heap ends at physical `0x3B6000`
+and fixed-address tests share `0x3B6000–0x7EFFFF`. The base-RDRAM tail
+allows transfers across the 4 MiB boundary. Newlib also skips
+`0x335000–0x336FFF` for fixed CPU reads. The 64-row beam transfer keeps
+all three of its buffers in Expansion Pak RAM.
+The upper 64 KiB belongs to the stack. Maximal IMEM tests start their
+workspaces at `0x400000`. The two-device opaque test leases its shifted
+base-RDRAM buffer from the heap on 4 MiB. The original opaque-placement
+case uses `0x0D6800–0x1047FF` before resident BSS. Its boundary-crossing
+counterpart uses the shared arena.
+
+ID 1046 runs the same early and late IMEM next-fetch checks as ID 387 with
+64 full-width rows in place of 256. IDs 277–278 and 1021–1023 provide
+compact DMA progress and contention coverage.
+
+Accu64 compiles its C sources with `-Os` to keep code within
 the RAM budget. Selected files also set function alignment or inlining
 flags for timing-sensitive routines.
 

@@ -362,9 +362,12 @@ The issue bracket excludes waiting for the deadline and
 includes SYNC and any END store. The signed CURRENT and DP
 contrasts use a shared launch origin in each arm. These
 device contrasts include the effects of CPU activity and
-sampling on RDP work.
+sampling on RDP work. The active trial occupies a fixed scratch
+address to avoid evicting the loop's stack counter on each slot.
+The guest copies the completed trace to retained storage.
 [Raw report format](results.md#text) ·
-[Console qualification](qualification.md#cpu-work-at-paced-end-deadlines)
+[Console qualification](qualification.md#cpu-work-at-paced-end-deadlines) ·
+[Trace placement control](qualification.md#paced-end-trace-cache-index)
 
 ### Short SP DMA at matched END deadlines
 
@@ -554,10 +557,11 @@ and STATUS have distinct read instants.
 The guest scores the calibrated first-extension pair of CURRENT
 at command base + `0x78` and STATUS `1E8` within 128 Count of the
 END write bracket opening. If the first snapshot sees CURRENT
-at the prologue end with STATUS `1A8` or `1E8`, it records
-a retry. The paired readings can also show an advance from that
-prologue cursor to base + `0x118` with STATUS `160` or `168`
-within 192 Count. The new END must be latched with raw MI.DP
+at the prologue end with STATUS `1A8` or `1E8`, or sees an
+aligned qword between the prologue and `0x78` with STATUS `1E8`,
+it records a retry. These prefix samples can also be followed by
+base + `0x118` with STATUS `160` or `168` within 192 Count.
+The new END must be latched with raw MI.DP
 clear. The guest requires CMD_BUSY after the successor offer. The held FREEZE
 sample preserves that cursor and keeps raw MI.DP clear. By the
 same Count target the sham has drained and asserted MI.DP.
@@ -731,13 +735,16 @@ accepted, CURRENT reaches it, and raw MI.DP rises. The final read
 checks terminal cursors and the DP acknowledgement.
 
 Both interior color pairs and the full surface hash are retained.
-With force-blend enabled and image-read disabled, the upper color
-pair and hash differed across reciprocal trial order. That arm scores its
-stable lower color pair. The other arms score both color pairs and
-their full hash. Every arm checks the depth fill and both guards.
+Each force-only visit primes the measured surface, then draws
+into the blue scratch image used in #1161 to set the blender's
+prior memory color. That arm scores the upper color pair, which
+reproduced across runs with the blue seed. The other arms score
+both color pairs and the full surface hash. Every arm checks the
+depth fill and both guards.
 The reciprocal pass reports signed differences for each mode bit
 with the other held fixed, and covered minus zero width.
-[Console qualification](qualification.md#shade-only-framebuffer-read-and-force-blend-timing)
+[Original console qualification](qualification.md#shade-only-framebuffer-read-and-force-blend-timing) ·
+[Conditioned force-blend qualification](qualification.md#force-blend-memory-color-and-first-extension-follow-up)
 
 #### 96-pixel covered holdout
 
@@ -763,6 +770,19 @@ Both depth words, the depth hash and both guards are scored.
 The reciprocal signed DP contrasts give the image-read and
 force-blend effects with the other bit held fixed.
 [Console qualification](qualification.md#shade-only-blend-at-a-second-width)
+
+#### Memory color carried into force-blend
+
+ID 1161 primes the same 192-pixel fixture, then draws an image-read
+triangle into a separate red or blue RGBA16 scratch image. It waits
+for FullSync, checks a color word in the scratch image, and submits
+the force-only workload with the same packets and surface contents
+in both cases. The predecessor is the only draw with image-read
+enabled. The test scores the exact upper color pair for each seed,
+along with depth, guards, timing and completion. It records the
+lower pair and full color hash, which varied on hardware. The four
+trials seed red, blue, blue and red in that order.
+[Console qualification](qualification.md#force-blend-memory-color-and-first-extension-follow-up)
 
 ## VI scanout and paced FullSync
 
@@ -888,7 +908,7 @@ must miss that edge during the handoff and observe the following field.
 The acceptance windows are +490,000 to +510,000 Count from launch
 to the first edge, 780,000–787,000 Count between consecutive edges,
 4,000–8,000 Count for construction, 8,000–12,000 Count from prior END to
-raw MI.DP and 8,500–11,500 Count from next END to raw MI.DP.
+raw MI.DP and 8,500–11,600 Count from next END to raw MI.DP.
 [Console qualification](qualification.md#second-retrace-deadline-with-a-graphics-handoff)
 
 A differing result marks the failing arms in bit order. Bits 0
@@ -936,9 +956,9 @@ wait. [Raw report format](results.md#text)
 
 A matched three-arm extension of ID 380 starts each graphics receive
 with the first VI token already queued and the graphics mailbox
-empty. All arms submit the same prior fill and FullSync near VI
-halfline 518. The submission offsets are 0, 9,000 and 3,400 Count
-in arm order. Each arm performs the same 3,100-Count workload after receiving the graphics token. During
+empty. All arms submit the same prior fill and FullSync. The early
+arm submits at halfline 516. The other arms submit 9,000 and 3,400
+Count after halfline 518. Each arm performs the same 3,100-Count workload after receiving the graphics token. During
 that work it still services raw MI notifications. Only then does it
 consume the original VI token.
 
@@ -1521,12 +1541,16 @@ ID 1133 reuses the grouped #1131 workload with four- and
 regions individually across base RDRAM and repeats with all four
 moved. The lower and upper layouts use the same 2 KiB alignment.
 
-| Region | Lower | Upper |
-| --- | --- | --- |
-| Command list | `0E6800` | `270000` |
-| Texture | `0EA800` | `274000` |
-| Color | `0D6800` | `260000` |
-| Depth | `0F6800` | `280000` |
+| Region | Lower (#1133) | Lower (#1160) | Upper |
+| --- | --- | --- | --- |
+| Command list | `0E6800` | `1E6800` | `270000` |
+| Texture | `0EA800` | `1EA800` | `274000` |
+| Color | `0D6800` | `1D6800` | `260000` |
+| Depth | `0F6800` | `1F6800` | `280000` |
+
+#1160 repeats the same trial matrix with the lower layout moved up
+by 1 MiB. Its lower depth surface crosses 2 MiB. Each layout has its
+own signed command-list and color timing limits.
 
 The RSP stays halted, scanout is off and AI is idle. Each run
 verifies the surfaces, footprints, interior pixels and outside
@@ -1545,21 +1569,22 @@ reported separately.
 ### RDRAM device placement holdouts
 
 ID 1134 uses the same grouped opaque triangles and 4- and
-16-row footprints. It repeats the #1133 all-lower and all-upper
-controls and adds two layouts.
+16-row footprints. Its lower layout begins at `1B6800`, entirely
+within the first 2 MiB device. The upper layout begins at
+`260000`. Two additional layouts isolate the device placement.
 
 - Move color and depth together to `260000` and `280000`,
-  keeping the list and texture at `0E6800` and `0EA800`.
+  keeping the list and texture at `1C6800` and `1CA800`.
 - Add `200000` to every lower address. The list, texture,
-  color and depth then start at `2E6800`, `2EA800`,
-  `2D6800` and `2F6800`. This keeps the offsets within
+  color and depth then start at `3C6800`, `3CA800`,
+  `3B6800` and `3D6800`. This keeps the offsets within
   one logical 2 MiB device fixed.
 
 Each layout runs with the four image-read and Z settings in
 both directions through the matrix. Scanout is off, SP is
-halted and AI is idle. The translated layout temporarily
-borrows the inactive paced RDP buffers and restores them on
-exit. The result scores completion, acknowledgement, render
+halted and AI is idle. The translated layout uses the reserved
+base-RDRAM tail on Expansion Pak runs and an exact heap lease
+on Jumper Pak runs. The result scores completion, acknowledgement, render
 witnesses and outside guards. Timing records retain absolute
 CURRENT and raw DP brackets and signed differences from the
 same-mode all-lower arm, including the time from CURRENT

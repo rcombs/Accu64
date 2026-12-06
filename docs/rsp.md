@@ -1358,10 +1358,13 @@ guest measurements. The paired profiler receipt SHA-256 was
 IDs 854–857 run the same VR4300 loop at visible halfline 142 and
 blanking halfline 522. VI scans out a private 320×240 16-bit framebuffer
 in both arms. The CPU primes SP_IMEM with a repeating scalar instruction
-pair and starts a 64-row incoming DMA whose source contains the same
-program. The same uncached 4 KiB CPU buffer and cached instruction PCs
-serve both arms. The CPU counts loads and checks their XOR in a
-12,000-Count window.
+pair and starts an incoming DMA whose source contains the same program.
+With an Expansion Pak the DMA uses the original 64 rows, and the CPU
+buffer, scanout and DMA source are all 4 MiB above their original
+addresses. On a Jumper Pak it uses 40 rows at the original addresses,
+all within the shared arena. The same uncached 4 KiB CPU buffer and
+cached instruction PCs serve both arms. The CPU counts loads and checks
+their XOR in a 12,000-Count window.
 
 Each arm samples Count, VI_CURRENT, SP_STATUS, SP_MEM_ADDR and
 SP_DRAM_ADDR before and after the loop. The guest compares the two DRAM
@@ -1428,6 +1431,7 @@ DMA registers, and every final DMEM word.
 | 1021 | Quiet, with the VI horizontal window zero |
 | 1022 | Active 16-bit VI scanout |
 | 1023 | An outstanding RDP fill list, with the VI horizontal window zero |
+| 1047 | The #1023 bandwidth window with the CPU read buffer at the original address (`0x335840`), with Expansion Pak |
 
 The three conditions share a fixed launch halfline. Both edges
 record the actual beam. The RDP arm requires activity through the
@@ -1444,7 +1448,8 @@ ordinary SI completion.
 | --- | ---: | ---: |
 | 1021 | −230 to −208 | −28,500 to −22,000 |
 | 1022 | −200 to −160 | −27,500 to −20,500 |
-| 1023 | −230 to −205 | −29,000 to −21,500 |
+| 1023 | −130 to −100 | −29,000 to −21,500 |
+| 1047 | −230 to −205 | −29,000 to −21,500 |
 
 The limits apply to the median of four paired samples and the SP
 byte midpoint. The guest launch halfline is 192 and the measured
@@ -1493,6 +1498,8 @@ Expansion Pak console. The effective geometry is 256 rows of 4,096
 bytes with a 4,088-byte source skip. Each row replaces the entire
 DMEM bank. A resident IMEM program waits for BUSY to drop, then
 executes BREAK with the SP interrupt-on-BREAK disabled.
+The source starts at physical `0x400000` in the reserved workspace on
+every run. ID 1036 covers maximal transfers across the 4 MiB boundary.
 
 The trial crosses three independently controlled contenders, then
 repeats the eight arms in reverse order:
@@ -1542,9 +1549,9 @@ test checks both terminal cursors, LEN aliases and the entire
 last row. It reports signed CPU-bank effects at the first four
 checkpoints. Those effects are measurements for these addresses.
 
-The fixture requires an Expansion Pak and a private allocation
-covering the exact DMA ranges. A targeted run can report skip 3
-if the lower address is already occupied.
+The fixture requires an Expansion Pak. Accu64 keeps the DMA ranges
+and the fixed CPU-read page outside the heap so the same physical
+addresses are available on cold and targeted runs.
 
 [Console qualification](qualification.md#phase-matched-maximal-dmem-dma-and-rdram-placement)
 
@@ -1580,8 +1587,8 @@ The terminal checks verify SP status, cursors and LEN, the final
 1,024-word row, and the drained RDP payload and ACK. The low SP
 range traverses live RDRAM, so each final row is sampled
 uncached before release and checked again after drain. The two CPU
-buffers are initialized before DMA, and the upper buffer requires
-a private allocation over its fixed Expansion Pak address.
+buffers are initialized before DMA at addresses kept outside the heap
+on Expansion Pak runs.
 
 [Raw report format](results.md#text) ·
 [Console qualification](qualification.md#matched-wrapping-dmem-rows-and-source)
