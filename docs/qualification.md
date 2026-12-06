@@ -1,5 +1,72 @@
 # Console qualification
 
+## Transient AI FIFO phase across VI retraces
+
+Two independent cold NTSC N64 boots through an EverDrive-64 X7
+ran standalone ROM
+`6feb10fe479704574c4d5f370cc325ccaa0dca15d3b2f75a5a3cafb926654373`
+with libdragon `e356bf3f56f7`. All 16 arms passed. Each arm used
+the same three private silent PCM descriptors at DACRATE 1520.
+Five retraces retained STATUS/LEN/STATUS, raw MI, VI_CURRENT and
+the Count aperture. [Fixture and decoder](ai.md#transient-fifo-phase-across-vi-retraces)
+
+Measured first LEN writes were −65,358 to −64,880 Count
+from the first retrace in the early arms and
++65,712 to +65,800 in the late arms. The third write was
++180,396 to +180,542 Count from retrace 1. All write brackets
+closed within 535 Count of their target. The actual writes and
+read apertures are in the archived packets.
+
+Across both orders, the early arms saw BUSY+FULL at retrace 0,
+BUSY alone at retraces 1 and 2, and idle at 3 and 4. The late
+arms saw idle at 0, BUSY+FULL at 1 and 2, BUSY at 3, and idle
+at 4. Raw admission and promotion assertions, foreground
+service and ACK preceded their paired retrace samples in all
+early arms and followed them in all late arms. The signed ACK
+apertures relative to those samples span −81,313 to −20,742
+Count in the early arms and +48,960 to +110,366 in the late arms.
+
+| Descriptor order | Retrace 0 | Retrace 1 | Retrace 2 | Retrace 3 | Retrace 4 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Forward | −1,920 | −1,824 | −1,888 to −1,880 | +280 | 0 |
+| Reverse | −2,048 | −1,824 to −1,816 | −1,752 | +280 | 0 |
+
+The table reports signed late-minus-early AI_LEN in bytes.
+The compared LEN registers can describe different active
+descriptors. The paired FIFO flags are kept alongside them.
+The N64 service samples at both promotions saw the full new
+length, with 8 bytes in the preceding sampler aperture.
+
+| Engine | Admission to first promotion, forward | Admission to first promotion, reverse | First to second promotion |
+| --- | ---: | ---: | ---: |
+| N64 | 766,467 to 768,180 | 813,275 to 814,487 | 797,192 to 797,283 |
+| ares v21 | 767,132 to 768,095 | 813,330 to 815,016 | 797,151 to 797,303 |
+| Mupen64Plus v29 | 773,599 to 774,282 | 820,574 to 820,940 | 797,207 to 797,273 |
+
+The timing table uses raw MI.AI edge brackets in Count. The
+scored first-promotion windows are 765,000–770,000 Count forward
+and 812,000–816,500 in reverse. Later promotion timing, the
+residue values and signed magnitudes remain observations.
+
+Selected ares `214dd02e` and Mupen64Plus `171dd570` both pass the
+queue, retrace ordering, drain and guard checks. ares overlaps
+the physical first-promotion ranges and passes the phase check.
+Mupen misses that interval in all eight arms. Relative to the
+physical envelopes, it is +5,419 to +7,815 Count later in forward
+order and +6,087 to +7,665 later in reverse. Its later promotion
+spacing overlaps hardware. At both promotion service samples,
+Mupen reads the new length minus eight, while ares and N64
+read the full new length.
+
+| Raw packet | SHA-256 |
+| --- | --- |
+| N64 A | `be7b19ac7c63b38465506eff9c491aaabd6d921822226c8bf2fbdeedbed938cb` |
+| N64 B | `d21a5c10027481ad5dbbe2ab76b3eecb6fbdcbede803826b6311c44bd6a7bf89` |
+| ares v21 | `daf884433e53a45531c1a6fb00d15cd0cba5e8466d6ec42d57ea668759331e75` |
+| Mupen64Plus v29 | `71497e1638df7fc621bfc069d7449b3951a2ed525623b7d154ceb117f978173b` |
+
+The validation archive is indexed by the standalone ROM SHA-256.
+
 ## VI scanout and the post-END fetch cursor
 
 Two independent cold NTSC N64 boots with an Expansion Pak and
