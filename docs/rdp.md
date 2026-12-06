@@ -2117,6 +2117,46 @@ python3 tools/check_rdp_tmem_upload_order.py report.bin --check --summary
 Omit `--summary` to include all 256 raw pixels per arm.
 [Console qualification](qualification.md#two-rgba16-uploads-before-copy-readback)
 
+### In-flight LoadBlock destination redirect
+
+The independent two-bank cartridge seeds both 256-texel TMEM
+regions with different indexed RGBA16 tags. Separate LoadTile,
+FullSync and COPY submissions check both seeds before each arm.
+The 96-byte upload lists then run in this order.
+
+| Arm | Bank 0 | Bank 1 |
+| --- | --- | --- |
+| First LoadBlock only | First source | Seed 1 |
+| Following SetTextureImage only | First source | Seed 1 |
+| Following SetTile on the active load tile only | First-source prefix, then seed 0 | Seed 1 prefix, then first-source suffix |
+| Second LoadBlock on a separately preconfigured tile | First source | First source |
+| Full pair with NOP before rewriting the tile | First-source prefix, then seed 0 | Second source |
+| Same pair with PipeSync | First source | Second source |
+| Same pair with LoadSync | First source | Second source |
+| Same pair with TileSync | First source | Second source |
+
+The SetTile-only arm must preserve both untouched seed regions
+and place every redirected texel at its corresponding offset
+in bank 1. The checker requires a common nonempty split
+and reports its position. The NOP pair checks its own retained
+suffix independently. All three syncs occupy the same slot
+and must preserve both complete uploads.
+
+The guest checks all four uncached source arrays before and after
+each arm, all seed and output framebuffer guards, and terminal
+CURRENT, raw MI.DP, and acknowledgement for each submission.
+The report retains upload Count brackets, exact tagged ranges
+and the two raw 256-texel arrays.
+
+```sh
+gmake -C tests/rdp_tmem_bank_redirect N64_INST=/path/to/pinned/libdragon
+python3 tools/check_rdp_tmem_bank_redirect.py report.bin --check --summary
+```
+
+The ROM is `tests/rdp_tmem_bank_redirect/tmem-dependency.z64`.
+Omit `--summary` to include the raw arrays.
+[Console qualification](qualification.md#in-flight-loadblock-destination-redirect)
+
 ### Multi-row LoadTLUT and FullSync
 
 IDs 1119 and 1120 use a private RGBA16 texture image, source width 1,
