@@ -1000,6 +1000,33 @@ python3 tools/check_imem_first_fetch.py report.bin --check
 
 [Physical qualification and emulator controls](qualification.md#fixed-layout-first-fetch-phase-sweep)
 
+### Self-overwriting IMEM wait loop
+
+This standalone probe calls the same IMEM word repeatedly while a
+wrapping incoming DMA replaces it. The resident instruction reads
+`SP_DMA_BUSY`. Its replacement returns a fixed scalar tag. A common
+caller records the visit number and register samples immediately before
+and after the last resident execution and the first tagged execution.
+The source starts eight bytes before a 2 KiB boundary. The word that
+overwrites the slot comes from the next boundary.
+
+Four reciprocal visits sweep fourteen launch delays with DPC idle or
+fetching an independent mapped fill list. No-DMA and fully drained runs
+anchor the two instruction signatures. The CPU separately brackets
+release, BREAK, DMA drain and raw DP in Count, and records SP and DPC
+registers around the RSP interval. The checker verifies the controls,
+live DMA and the mapped-fetch overlap, terminal data, and IRQ/ACK. It
+preserves the observed execution distribution at each delay.
+
+Build and check a captured binary report with
+
+```sh
+gmake -C tests/imem_wait_overwrite N64_INST=/path/to/libdragon
+python3 tools/check_imem_wait_overwrite.py report.bin --check
+```
+
+[Physical qualification and emulator controls](qualification.md#self-overwriting-imem-wait-loop)
+
 ## CPU I/O and SP_STATUS.IO_FULL
 
 ID 1034 samples the read-only SP_STATUS bit 4 with the RSP
