@@ -1,7 +1,6 @@
 #include "sp_io_full.h"
 
 #include <libdragon.h>
-#include <stdlib.h>
 #include <string.h>
 
 enum {
@@ -66,9 +65,9 @@ struct sp_io_trace {
     uint32_t before, settled, failed;
 };
 
-/* Keep CPU-only snapshots out of the fixed RDRAM fixture region. */
-static struct sp_io_trace (*sp_io_storage)[ARMS][FENCES][PADS][REPEATS];
-#define sp_io_results (*sp_io_storage)
+/* Retain the complete trace for later USB reports. */
+static struct sp_io_trace sp_io_results[ARMS][FENCES][PADS][REPEATS]
+    __attribute__((section(".accu64_trace"), aligned(16)));
 static unsigned samples_taken;
 static uint32_t probe[160] __attribute__((aligned(32)));
 extern const uint32_t accu_sp_io_prefix[], accu_sp_io_reads[], accu_sp_io_end[];
@@ -170,12 +169,6 @@ static void sp_io_full(struct accu_result *r)
     saved_status = *SP_STATUS;
     if ((saved_status & (ACTIVITY_BITS | SP_STATUS_SSTEP)) != SP_STATUS_HALTED || (*mi & MI_SP)) {
         accu_skip(r, 1);
-        return;
-    }
-    if (!sp_io_storage)
-        sp_io_storage = malloc(sizeof sp_io_results);
-    if (!sp_io_storage) {
-        accu_skip(r, 2);
         return;
     }
     saved_pc = *SP_PC;

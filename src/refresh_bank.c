@@ -1,7 +1,7 @@
 #include "refresh.h"
+#include "rdram_fixtures.h"
 #include "refresh_hw.h"
 
-#include <malloc.h>
 
 enum {
     RI_REFRESH = 0xa4700010u, VI_CONTROL = 0xa4400000u,
@@ -279,11 +279,9 @@ static void sample_rows(struct row_arm *r, unsigned phase, uint32_t epoch)
 
 static void row_witness(struct accu_result *r)
 {
-    if (!row_runs)
-        row_runs = memalign(16, ROW_ARMS * sizeof *row_runs);
     if (!row_runs) {
-        accu_skip(r, 2);
-        return;
+        static __typeof__(*row_runs) storage[ROW_ARMS] ACCU_TRACE_STORAGE;
+        row_runs = storage;
     }
     memset(row_runs, 0, ROW_ARMS * sizeof *row_runs);
     uint32_t sr;

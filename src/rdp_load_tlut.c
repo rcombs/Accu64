@@ -1,7 +1,7 @@
 #include "rdp_test.h"
+#include "rdram_fixtures.h"
 
 #include <libdragon.h>
-#include <malloc.h>
 
 enum { PRIOR, SINGLE, SEED, TARGET, READBACK, STAGES };
 enum { FORWARD, REVERSED, CASES };
@@ -33,7 +33,8 @@ struct tlut_work {
 };
 
 #define LATE(name) __attribute__((section(".gnu.linkonce.b.accu64_tlut_" #name)))
-static struct tlut_work *work LATE(work);
+#define work ((struct tlut_work *)ACCU_SCRATCH(rdp_tlut_work))
+ACCU_SCRATCH_CHECK(rdp_tlut_work, sizeof(struct tlut_work), 64);
 static struct tlut_run runs[CASES][STAGES] LATE(runs);
 
 static uint32_t bus(const void *p)
@@ -211,12 +212,6 @@ static void tlut_case(struct accu_result *result, bool reversed)
     struct tlut_run *const row = runs[reversed];
     memset(row, 0, sizeof runs[0]);
     if ((*sp_status & 15) != 1 || (*mi_interrupt & 1)) {
-        accu_skip(result, 2);
-        return;
-    }
-    if (!work)
-        work = memalign(64, sizeof *work);
-    if (!work) {
         accu_skip(result, 2);
         return;
     }

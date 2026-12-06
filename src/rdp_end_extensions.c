@@ -10,7 +10,6 @@
 #include "../build/mode_config.inc"
 
 #include <libdragon.h>
-#include <malloc.h>
 #include <string.h>
 
 enum {
@@ -431,11 +430,9 @@ __attribute__((cold)) void accu_rdp_end_extensions(struct accu_result *result)
     trial_count = 0;
     if (!idle(result))
         return;
-    if (!trials)
-        trials = malloc(TRIALS * sizeof *trials);
     if (!trials) {
-        accu_skip(result, 2);
-        return;
+        static __typeof__(*trials) storage[TRIALS] ACCU_TRACE_STORAGE;
+        trials = storage;
     }
     if (!prepare(result))
         return;
@@ -468,11 +465,9 @@ __attribute__((cold)) void accu_rdp_texture_use(struct accu_result *result)
     texture_trial_count = 0;
     if (!idle(result))
         return;
-    if (!texture_trials)
-        texture_trials = malloc(TEXTURE_TRIALS * sizeof *texture_trials);
     if (!texture_trials) {
-        accu_skip(result, 2);
-        return;
+        static __typeof__(*texture_trials) storage[TEXTURE_TRIALS] ACCU_TRACE_STORAGE;
+        texture_trials = storage;
     }
     if (!prepare(result))
         return;
@@ -640,11 +635,9 @@ __attribute__((cold)) void accu_rdp_first_extension(struct accu_result *result)
     first_trial_count = 0;
     if (!idle(result))
         return;
-    if (!first_trials)
-        first_trials = malloc(FIRST_TRIALS * sizeof *first_trials);
     if (!first_trials) {
-        accu_skip(result, 2);
-        return;
+        static __typeof__(*first_trials) storage[FIRST_TRIALS] ACCU_TRACE_STORAGE;
+        first_trials = storage;
     }
     if (!prepare(result))
         return;
@@ -929,11 +922,9 @@ __attribute__((cold)) void accu_rdp_blend_fifo(struct accu_result *result)
     blend_trial_count = 0;
     if (!idle(result))
         return;
-    if (!blend_trials)
-        blend_trials = malloc(BLEND_TRIALS * sizeof *blend_trials);
     if (!blend_trials) {
-        accu_skip(result, 2);
-        return;
+        static __typeof__(*blend_trials) storage[BLEND_TRIALS] ACCU_TRACE_STORAGE;
+        blend_trials = storage;
     }
     if (!prepare(result))
         return;
@@ -1111,11 +1102,9 @@ __attribute__((cold)) void accu_rdp_opaque_opcode(struct accu_result *result)
     opaque_trial_count = 0;
     if (!idle(result))
         return;
-    if (!opaque_trials)
-        opaque_trials = malloc(OPAQUE_TRIALS * sizeof *opaque_trials);
     if (!opaque_trials) {
-        accu_skip(result, 2);
-        return;
+        static __typeof__(*opaque_trials) storage[OPAQUE_TRIALS] ACCU_TRACE_STORAGE;
+        opaque_trials = storage;
     }
     if (!prepare(result))
         return;
@@ -1703,11 +1692,9 @@ __attribute__((cold)) void accu_rdp_nop_lookahead(struct accu_result *result)
     lookahead_count = 0;
     if (!idle(result))
         return;
-    if (!lookahead_trials)
-        lookahead_trials = malloc(LOOKAHEAD_TRIALS * sizeof *lookahead_trials);
     if (!lookahead_trials) {
-        accu_skip(result, 2);
-        return;
+        static __typeof__(*lookahead_trials) storage[LOOKAHEAD_TRIALS] ACCU_TRACE_STORAGE;
+        lookahead_trials = storage;
     }
     if (!prepare(result))
         return;
@@ -2324,11 +2311,9 @@ __attribute__((cold)) void accu_rdp_shade_blend(struct accu_result *result)
 
 __attribute__((cold)) void accu_rdp_shade_narrow(struct accu_result *result)
 {
-    if (!shade_narrow_trials)
-        shade_narrow_trials = malloc(2 * SHADE_NARROW_ARMS * sizeof *shade_narrow_trials);
     if (!shade_narrow_trials) {
-        accu_skip(result, 3);
-        return;
+        static __typeof__(*shade_narrow_trials) storage[2 * SHADE_NARROW_ARMS] ACCU_TRACE_STORAGE;
+        shade_narrow_trials = storage;
     }
     shade_blend_case(result, shade_narrow_trials, &shade_narrow_count, SHADE_NARROW_WIDTH, SHADE_NARROW_ARMS);
 }
@@ -2620,11 +2605,9 @@ __attribute__((cold)) static void end_issue(struct accu_result *result)
     issue_count = 0;
     if (!idle(result))
         return;
-    if (!issue_trials)
-        issue_trials = malloc(ISSUE_TRIALS * sizeof *issue_trials);
     if (!issue_trials) {
-        accu_skip(result, 2);
-        return;
+        static __typeof__(*issue_trials) storage[ISSUE_TRIALS] ACCU_TRACE_STORAGE;
+        issue_trials = storage;
     }
     if (!prepare(result))
         return;
@@ -2872,11 +2855,9 @@ __attribute__((cold)) static void short_sp_matched_end(struct accu_result *resul
     short_sp_count = 0;
     if (!idle(result))
         return;
-    if (!short_sp_runs)
-        short_sp_runs = malloc(SHORT_SP_TRIALS * sizeof *short_sp_runs);
     if (!short_sp_runs) {
-        accu_skip(result, 2);
-        return;
+        static __typeof__(*short_sp_runs) storage[SHORT_SP_TRIALS] ACCU_TRACE_STORAGE;
+        short_sp_runs = storage;
     }
     if (!prepare(result) || !accu_overlap_sp_claim(result))
         return;
@@ -3098,11 +3079,9 @@ __attribute__((cold)) static void short_dma_512(struct accu_result *result)
     dma512_count = 0;
     if (!idle(result))
         return;
-    if (!dma512_runs)
-        dma512_runs = malloc(DMA512_VISITS * sizeof *dma512_runs);
     if (!dma512_runs) {
-        accu_skip(result, 2);
-        return;
+        static __typeof__(*dma512_runs) storage[DMA512_VISITS] ACCU_TRACE_STORAGE;
+        dma512_runs = storage;
     }
     dma512_env[0] = dpc[DPC_STATUS];
     dma512_env[1] = vi[0];
@@ -3287,11 +3266,9 @@ __attribute__((cold)) static void ring_restart(struct accu_result *result)
     restart_count = 0;
     if (!idle(result))
         return;
-    if (!restart_runs)
-        restart_runs = malloc(RESTART_ARMS * RESTART_VISITS * sizeof *restart_runs);
     if (!restart_runs) {
-        accu_skip(result, 2);
-        return;
+        static __typeof__(*restart_runs) storage[RESTART_ARMS * RESTART_VISITS] ACCU_TRACE_STORAGE;
+        restart_runs = storage;
     }
     if (!prepare(result))
         return;
@@ -3465,11 +3442,9 @@ __attribute__((cold)) static void dma_visibility512(struct accu_result *result)
     visibility_count = 0;
     if (!idle(result))
         return;
-    if (!visibility_runs)
-        visibility_runs = malloc(VIS512_VISITS * sizeof *visibility_runs);
     if (!visibility_runs) {
-        accu_skip(result, 2);
-        return;
+        static __typeof__(*visibility_runs) storage[VIS512_VISITS] ACCU_TRACE_STORAGE;
+        visibility_runs = storage;
     }
     if (!prepare(result) || !accu_overlap_sp_claim(result))
         return;
@@ -3801,11 +3776,9 @@ __attribute__((cold)) static void short_rows_matched_end(struct accu_result *res
     row_count = 0;
     if (!idle(result))
         return;
-    if (!row_runs)
-        row_runs = calloc(ROW_PAIRS, sizeof *row_runs);
     if (!row_runs) {
-        accu_skip(result, 2);
-        return;
+        static __typeof__(*row_runs) storage[ROW_PAIRS] ACCU_TRACE_STORAGE;
+        row_runs = storage;
     }
     if (!prepare(result) || !accu_overlap_sp_claim(result))
         return;
@@ -4069,11 +4042,9 @@ __attribute__((cold)) static void dmem_read_during_dma(struct accu_result *resul
     dmem_read_visits = 0;
     if (!idle(result))
         return;
-    if (!dmem_read_runs)
-        dmem_read_runs = malloc(DMEM_READ_VISITS * sizeof *dmem_read_runs);
     if (!dmem_read_runs) {
-        accu_skip(result, 2);
-        return;
+        static __typeof__(*dmem_read_runs) storage[DMEM_READ_VISITS] ACCU_TRACE_STORAGE;
+        dmem_read_runs = storage;
     }
     if (!prepare(result) || !accu_overlap_sp_claim(result))
         return;
@@ -4228,10 +4199,16 @@ static void fetch_dma_offers(struct fetch_dma_run *run, const struct fetch_dma_r
         struct offer *const o = &r->offers[r->count++];
         o->target = learned ? learned->stream.offers[i].write.lo : SHORT_SP_FIRST + i * FETCH_STEP;
         o->end = i ? ends[i + last] : r->from + 8 + FETCH_BURST;
+        if (!i) {
+            /* The active SP reads can overrun the first END deadline if
+             * they share the DPC pre-offer sampling window. */
+            wait_until(start, o->target - 2 * PRE_OFFER);
+            sample_short_row(&run->sp[FETCH_FIRST], start);
+        }
         wait_until(start, o->target - PRE_OFFER);
         o->before = observe(start);
-        if (!i || i == FETCH_OFFERS / 2 || last)
-            sample_short_row(&run->sp[!i ? FETCH_FIRST : last ? FETCH_LAST : FETCH_MID], start);
+        if (i == FETCH_OFFERS / 2 || last)
+            sample_short_row(&run->sp[last ? FETCH_LAST : FETCH_MID], start);
 
         wait_until(start, o->target);
         o->write.lo = TICKS_READ() - start;
@@ -4475,11 +4452,9 @@ __attribute__((cold)) static void matched_fetch_dma(struct accu_result *result)
     fetch_cohorts = 0;
     if (!idle(result))
         return;
-    if (!fetch_runs)
-        fetch_runs = calloc(FETCH_COHORTS, sizeof *fetch_runs);
     if (!fetch_runs) {
-        accu_skip(result, 2);
-        return;
+        static __typeof__(*fetch_runs) storage[FETCH_COHORTS] ACCU_TRACE_STORAGE;
+        fetch_runs = storage;
     }
     if (!prepare(result) || !accu_overlap_sp_claim(result))
         return;

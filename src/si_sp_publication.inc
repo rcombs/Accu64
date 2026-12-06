@@ -267,11 +267,9 @@ __attribute__((cold)) static void si_sp_publication_case(struct accu_result *res
         accu_skip(result, 1);
         return;
     }
-    if (!sip_trace)
-        sip_trace = calloc(1, sizeof *sip_trace);
     if (!sip_trace) {
-        accu_skip(result, 2);
-        return;
+        static __typeof__(*sip_trace) storage ACCU_TRACE_STORAGE;
+        sip_trace = &storage;
     }
     struct sip_trace *const trace = sip_trace;
     if (!accu_overlap_si_claim(result, &trace->mask))

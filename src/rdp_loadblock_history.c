@@ -1,7 +1,7 @@
 #include "rdp_test.h"
+#include "rdram_fixtures.h"
 
 #include <libdragon.h>
-#include <malloc.h>
 
 enum { CONTROL, ORDINARY, MAPPED, WIDTH_2049, WIDTH_2689, WIDTH_3329, CASES };
 enum { NO_BLOCK, PASSING_BLOCK, STALL_BLOCK, FORWARD_BLOCK, SWAPPED_BLOCK, SPAN_2049, SPAN_2689 };
@@ -76,7 +76,8 @@ struct block_work {
 
 #define LATE(name) __attribute__((section(".gnu.linkonce.b.accu64_rdp_loadblock_" #name)))
 static struct block_case *block_trace LATE(trace);
-static struct block_work *work LATE(work);
+#define work ((struct block_work *)ACCU_SCRATCH(rdp_block_work))
+ACCU_SCRATCH_CHECK(rdp_block_work, sizeof(struct block_work), 4096);
 
 static uint32_t bus(const void *p)
 {
@@ -218,13 +219,9 @@ static uint32_t run_arm(struct block_trace *r, const struct block_arm *arm)
 static void block_case(struct accu_result *result, unsigned profile,
                        const struct block_arm *arms, unsigned count)
 {
-    if (!block_trace)
-        block_trace = calloc(CASES, sizeof *block_trace);
-    if (!work)
-        work = memalign(4096, sizeof *work);
-    if (!block_trace || !work) {
-        accu_skip(result, 2);
-        return;
+    if (!block_trace) {
+        static __typeof__(*block_trace) storage[CASES] ACCU_TRACE_STORAGE;
+        block_trace = storage;
     }
     struct block_case *const trace = &block_trace[profile];
     memset(trace, 0, sizeof *trace);

@@ -622,11 +622,9 @@ __attribute__((cold)) static void max_bandwidth(struct accu_result *result)
         accu_skip(result, 1);
         return;
     }
-    if (!max_trace)
-        max_trace = malloc(sizeof *max_trace);
     if (!max_trace) {
-        accu_skip(result, 2);
-        return;
+        static __typeof__(*max_trace) storage ACCU_TRACE_STORAGE;
+        max_trace = &storage;
     }
     *max_trace = (struct max_trace){0};
     max_trace->ai_len = *bw_ai;
@@ -763,11 +761,9 @@ __attribute__((cold)) static void max_bank_bandwidth(struct accu_result *result)
         accu_skip(result, 1);
         return;
     }
-    if (!bank_trace)
-        bank_trace = malloc(sizeof *bank_trace);
     if (!bank_trace) {
-        accu_skip(result, 2);
-        return;
+        static __typeof__(*bank_trace) storage ACCU_TRACE_STORAGE;
+        bank_trace = &storage;
     }
     if (!max_claim(result))
         return;
@@ -935,11 +931,9 @@ __attribute__((cold)) static void matched_bandwidth(struct accu_result *result)
         accu_skip(result, 1);
         return;
     }
-    if (!match_trace)
-        match_trace = malloc(sizeof *match_trace);
     if (!match_trace) {
-        accu_skip(result, 2);
-        return;
+        static __typeof__(*match_trace) storage ACCU_TRACE_STORAGE;
+        match_trace = &storage;
     }
     if (!max_claim(result))
         return;

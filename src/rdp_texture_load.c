@@ -1,7 +1,7 @@
 #include "rdp_test.h"
+#include "rdram_fixtures.h"
 
 #include <libdragon.h>
-#include <malloc.h>
 
 enum {
     SIZES = 3, REPEATS = 2, TAILS = 2, OPS = 3, PUBLICATION = 2, PASSES = 2,
@@ -449,11 +449,9 @@ static void release_dxt(const struct dxt_state *state, uint32_t failed)
 
 __attribute__((cold)) void accu_rdp_texture_dxt(struct accu_result *result)
 {
-    if (!dxt_runs)
-        dxt_runs = malloc(PASSES * sizeof *dxt_runs);
     if (!dxt_runs) {
-        accu_skip(result, 2);
-        return;
+        static __typeof__(*dxt_runs) storage[PASSES] ACCU_TRACE_STORAGE;
+        dxt_runs = storage;
     }
     memset(dxt_runs, 0, PASSES * sizeof *dxt_runs);
     struct dxt_state state;
@@ -606,11 +604,9 @@ static bool readback_source(struct width_trial *r)
 
 __attribute__((cold)) void accu_rdp_texture_width(struct accu_result *result)
 {
-    if (!width_trace)
-        width_trace = memalign(64, sizeof *width_trace);
     if (!width_trace) {
-        accu_skip(result, 2);
-        return;
+        static __typeof__(*width_trace) storage ACCU_TRACE_STORAGE;
+        width_trace = &storage;
     }
     memset(width_trace->runs, 0, sizeof width_trace->runs);
     struct dxt_state state;

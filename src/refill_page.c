@@ -1,11 +1,11 @@
 #include "refill_page.h"
+#include "rdram_fixtures.h"
 #include "cop1_pack.h"
 #include "ai_setup.h"
 #include "dcache_index.h"
 #include "refresh.h"
 
 #include <libdragon.h>
-#include <malloc.h>
 #include <string.h>
 
 enum { LINES = 64, LINE_BYTES = 16, PAGE_BYTES = 2048, VISITS = 8, PRIME_OFFSET = 2 * PAGE_BYTES };
@@ -155,11 +155,8 @@ static void page_refill(struct accu_result *result, bool quiet)
 {
     struct page_trace *trace = refill_pages[quiet];
     if (!trace) {
-        trace = malloc(sizeof *trace);
-        if (!trace) {
-            accu_skip(result, 2);
-            return;
-        }
+        static struct page_trace storage[2] ACCU_TRACE_STORAGE;
+        trace = &storage[quiet];
         refill_pages[quiet] = trace;
         data_cache_hit_writeback(refill_pages, sizeof refill_pages);
     }

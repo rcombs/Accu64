@@ -2,7 +2,6 @@
 #include "rdram_fixtures.h"
 
 #include <libdragon.h>
-#include <malloc.h>
 #include <string.h>
 
 enum {
@@ -271,11 +270,9 @@ __attribute__((cold)) void accu_rdp_triangle_visibility(struct accu_result *resu
         accu_skip(result, 1);
         return;
     }
-    if (!visibility_trials)
-        visibility_trials = malloc(TRIALS * sizeof *visibility_trials);
     if (!visibility_trials) {
-        accu_skip(result, 2);
-        return;
+        static __typeof__(*visibility_trials) storage[TRIALS] ACCU_TRACE_STORAGE;
+        visibility_trials = storage;
     }
     if (!accu_rdp_claim(result))
         return;
@@ -528,11 +525,9 @@ __attribute__((cold)) void accu_rdp_disjoint_triangle(struct accu_result *result
         accu_skip(result, 1);
         return;
     }
-    if (!split_trials)
-        split_trials = malloc(SPLIT_TRIALS * sizeof *split_trials);
     if (!split_trials) {
-        accu_skip(result, 2);
-        return;
+        static __typeof__(*split_trials) storage[SPLIT_TRIALS] ACCU_TRACE_STORAGE;
+        split_trials = storage;
     }
     if (!accu_rdp_claim(result))
         return;

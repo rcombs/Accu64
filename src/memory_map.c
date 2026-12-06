@@ -1,9 +1,9 @@
 #include "memory_map.h"
+#include "rdram_fixtures.h"
 #include "rdp_test.h"
 #include "mode_config.inc"
 
 #include <inttypes.h>
-#include <stdlib.h>
 #include <libdragon.h>
 
 enum {
@@ -28,12 +28,10 @@ struct map_sample { uint32_t address, before, operand, after; };
 enum {
     TRACE_MAX = 32,
     DIAGNOSTIC_EXPORT = ACCU64_AI_SETUP_DIAGNOSTIC || ACCU64_CPU_TRAVERSAL || ACCU64_RDP_FROZEN_QUEUE,
-    /* Diagnostic builds allocate all map snapshots when the map family runs. */
     LATE_MAP_TRACE = MAP_END - (DIAGNOSTIC_EXPORT ? 0 : 20),
     DEFERRED_TRACES = LATE_MAP_TRACE - MAP_FIRST,
 };
 struct map_trace { unsigned count; struct map_sample sample[TRACE_MAX]; };
-/* Allocate these snapshots when the late-running map family is reached. */
 static struct map_trace *deferred_traces;
 static struct map_trace late_traces[MAP_END - LATE_MAP_TRACE]
     __attribute__((section(".gnu.linkonce.b.accu64_late_map_traces")));
@@ -146,8 +144,10 @@ void accu_memory_map_begin(unsigned id)
 {
     if (id < MAP_FIRST || id >= MAP_END)
         return;
-    if (id < MAP_FIRST + DEFERRED_TRACES && !deferred_traces)
-        deferred_traces = calloc(DEFERRED_TRACES, sizeof *deferred_traces);
+    if (id < MAP_FIRST + DEFERRED_TRACES && !deferred_traces) {
+        static struct map_trace storage[DEFERRED_TRACES] ACCU_TRACE_STORAGE;
+        deferred_traces = storage;
+    }
     struct map_trace *const trace = trace_for(id);
     if (trace)
         trace->count = 0;

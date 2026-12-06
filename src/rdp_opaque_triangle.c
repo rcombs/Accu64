@@ -2,7 +2,6 @@
 #include "rdram_fixtures.h"
 
 #include <libdragon.h>
-#include <malloc.h>
 #include <string.h>
 
 /* The authored geometry and command setup come from the standalone
@@ -40,6 +39,9 @@ enum {
     SHIFTED_WORKSPACE = ACCU_SCRATCH_BASE + ACCU_opaque_low_workspace_OFFSET +
                         ACCU_OPAQUE_DEVICE_BYTES,
 };
+_Static_assert((SHIFTED_WORKSPACE & 0x1fffffffu) >= ACCU_EXPANSION_FIXTURE_BASE &&
+               (SHIFTED_WORKSPACE & 0x1fffffffu) + ARENA_BYTES <= 0x3f0000,
+               "Shifted workspace must fit between the heap and base-RDRAM stack");
 #define accu_opaque_shifted_workspace ((uint8_t *)(uintptr_t)SHIFTED_WORKSPACE)
 
 enum { REGION_LIST, REGION_TEXTURE, REGION_COLOR, REGION_Z, REGIONS };
@@ -261,11 +263,9 @@ static bool prepare_opaque(struct accu_result *result)
 
 __attribute__((cold)) void accu_rdp_opaque_triangle(struct accu_result *result)
 {
-    if (!opaque_trace)
-        opaque_trace = malloc(TRIALS * sizeof *opaque_trace);
     if (!opaque_trace) {
-        accu_skip(result, 2);
-        return;
+        static __typeof__(*opaque_trace) storage[TRIALS] ACCU_TRACE_STORAGE;
+        opaque_trace = storage;
     }
     memset(opaque_trace, 0, TRIALS * sizeof *opaque_trace);
     if (!prepare_opaque(result))
@@ -415,11 +415,9 @@ static uint32_t mode_timing_failures(void)
 
 __attribute__((cold)) void accu_rdp_opaque_mode(struct accu_result *result)
 {
-    if (!opaque_modes)
-        opaque_modes = malloc(MODE_TRIALS * sizeof *opaque_modes);
     if (!opaque_modes) {
-        accu_skip(result, 2);
-        return;
+        static __typeof__(*opaque_modes) storage[MODE_TRIALS] ACCU_TRACE_STORAGE;
+        opaque_modes = storage;
     }
     memset(opaque_modes, 0, MODE_TRIALS * sizeof *opaque_modes);
     if (!prepare_opaque(result))
@@ -563,13 +561,9 @@ static uint32_t placement_timing_failures(const struct placement_trial *placemen
 
 __attribute__((cold)) static void opaque_placement(struct accu_result *result, bool crossing)
 {
-    struct placement_trial *placement_trace = placement_traces[crossing];
-    if (!placement_trace)
-        placement_trace = placement_traces[crossing] = malloc(PLACEMENT_TRIALS * sizeof *placement_trace);
-    if (!placement_trace) {
-        accu_skip(result, 2);
-        return;
-    }
+    static struct placement_trial storage[2][PLACEMENT_TRIALS] ACCU_TRACE_STORAGE;
+    struct placement_trial *const placement_trace = storage[crossing];
+    placement_traces[crossing] = placement_trace;
     memset(placement_trace, 0, PLACEMENT_TRIALS * sizeof *placement_trace);
     if (!prepare_opaque(result))
         return;
@@ -656,41 +650,18 @@ enum {
     DEVICE_TRIALS = MODE_VISITS * DEVICE_VISIT,
 };
 static struct placement_trial *device_placement_trace;
-static void *device_placement_owner;
-
-static void restore_device_placement(void)
-{
-    stop_opaque();
-    accu_rdp_restore();
-    if (!(dpc[DPC_STATUS] & DPC_BUSY)) {
-        free(device_placement_owner);
-        device_placement_owner = NULL;
-    }
-}
 
 __attribute__((cold)) void accu_rdp_opaque_device_placement(struct accu_result *result)
 {
-    if (!device_placement_trace)
-        device_placement_trace = malloc(DEVICE_TRIALS * sizeof *device_placement_trace);
     if (!device_placement_trace) {
-        accu_skip(result, 2);
-        return;
+        static __typeof__(*device_placement_trace) storage[DEVICE_TRIALS] ACCU_TRACE_STORAGE;
+        device_placement_trace = storage;
     }
     memset(device_placement_trace, 0, DEVICE_TRIALS * sizeof *device_placement_trace);
     if (!prepare_opaque(result))
         return;
 
     /* Test the same device-relative address on both base RDRAM devices. */
-    const uint32_t first = SHIFTED_WORKSPACE & 0x1fffffffu;
-    if (!accu_expansion_workspace(first, ARENA_BYTES)) {
-        if (!device_placement_owner)
-            device_placement_owner = accu_rdram_reserve(first, first + ARENA_BYTES);
-        if (!device_placement_owner) {
-            accu_skip(result, 2);
-            return;
-        }
-    }
-    accu_on_cleanup(restore_device_placement);
     prepare_workspace(accu_opaque_low_workspace);
     prepare_workspace(accu_opaque_shifted_workspace);
 

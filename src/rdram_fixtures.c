@@ -3,7 +3,6 @@
 #include <errno.h>
 #include <libdragon.h>
 #include <stdbool.h>
-#include <stdlib.h>
 
 _Static_assert((ACCU_SCRATCH_BASE & 0x1fffffffu) + ACCU_SCRATCH_BYTES < ACCU_EXPANSION_FIXTURE_BASE,
                "Leave heap space between the base arena and the expansion fixtures");
@@ -17,15 +16,16 @@ void *__real_sbrk(ptrdiff_t increment);
 
 void *__wrap_sbrk(ptrdiff_t increment)
 {
-    /* The SDK normally gives malloc everything below the stack. Keep
-     * the fixed DMA ranges outside that heap when the Expansion Pak is in use. */
-    if (!increment || get_memory_size() <= ACCU_BASE_RAM_BYTES)
+    /* Keep the fixed top-of-base-RDRAM fixtures outside the SDK heap. */
+    if (!increment)
         return __real_sbrk(increment);
+
+    const bool expansion = get_memory_size() > ACCU_BASE_RAM_BYTES;
 
     disable_interrupts();
     const uint32_t top = physical(__real_sbrk(0));
     uint32_t start = top;
-    if (increment > 0 && top <= ACCU_EXPANSION_CPU_PAGE &&
+    if (expansion && increment > 0 && top <= ACCU_EXPANSION_CPU_PAGE &&
         (size_t)increment > ACCU_EXPANSION_CPU_PAGE - top)
         start = ACCU_EXPANSION_CPU_PAGE_END;
 
@@ -33,7 +33,7 @@ void *__wrap_sbrk(ptrdiff_t increment)
      * Its trim request may shrink the current extent up to that page. */
     const bool fits = increment > 0 ? start <= ACCU_EXPANSION_FIXTURE_BASE &&
                                      (size_t)increment <= ACCU_EXPANSION_FIXTURE_BASE - start :
-                      top <= ACCU_EXPANSION_CPU_PAGE ||
+                      !expansion || top <= ACCU_EXPANSION_CPU_PAGE ||
                       (top >= ACCU_EXPANSION_CPU_PAGE_END &&
                        increment >= -(ptrdiff_t)(top - ACCU_EXPANSION_CPU_PAGE_END));
     if (!fits) {
@@ -58,25 +58,4 @@ void *accu_expansion_workspace(uint32_t first, size_t bytes)
     if (get_memory_size() < 0x800000u || (!cpu_page && !expansion_range))
         return NULL;
     return (void *)(uintptr_t)(0x80000000u | first);
-}
-
-void *accu_rdram_reserve(uint32_t first, uint32_t end)
-{
-    if (first >= end || end > get_memory_size())
-        return NULL;
-
-    /* Grow the allocation until it covers the requested physical interval. */
-    size_t padding = 0;
-    for (;;) {
-        void *allocation = malloc(end - first + padding);
-        if (!allocation)
-            return NULL;
-        const uint32_t base = physical(allocation);
-        if (base <= first && first - base <= padding)
-            return allocation;
-        free(allocation);
-        if (base > first)
-            return NULL;
-        padding = first - base;
-    }
 }

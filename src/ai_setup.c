@@ -1,4 +1,5 @@
 #include "accu64.h"
+#include "rdram_fixtures.h"
 #include "ai_setup.h"
 #include "mode_config.inc"
 
@@ -48,7 +49,6 @@ void accu_ai_setup_emit(struct text_chunk *chunk, rdp_vi_text_line emit)
 
 #if ACCU64_AI_SETUP_DIAGNOSTIC
 #include <libdragon.h>
-#include <malloc.h>
 
 enum { CLEAN, ZERO, ZERO_MASKED, NONZERO, SETUP_ARMS, SILENT_BYTES = 512, MI_AI = 4 };
 static const uint32_t lengths[SETUP_ARMS] = {0, 0, 7, SILENT_BYTES};
@@ -193,11 +193,9 @@ static uint32_t boot_sequence(struct boot_edge trace[BOOT_EDGES], unsigned arm)
 
 void accu_ai_boot_setup(struct accu_result *r)
 {
-    if (!boot_trace)
-        boot_trace = malloc(BOOT_ARMS * sizeof *boot_trace);
     if (!boot_trace) {
-        accu_skip(r, 2);
-        return;
+        static __typeof__(*boot_trace) storage[BOOT_ARMS] ACCU_TRACE_STORAGE;
+        boot_trace = storage;
     }
     memset(boot_trace, 0, BOOT_ARMS * sizeof *boot_trace);
     uint32_t status;

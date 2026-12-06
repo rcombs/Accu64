@@ -1016,7 +1016,6 @@ int main(void)
     register_tests(accu_badvaddr_tests);
     register_tests(accu_rdp_end_issue_tests);
     register_tests(accu_cop1_fr_tests);
-    /* Keep the large SP I/O history out of earlier timing allocations. */
     register_tests(accu_sp_io_tests);
     register_tests(accu_si_sp_halted_tests);
     register_tests(accu_dmem_rollover_tests);

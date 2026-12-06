@@ -62,11 +62,9 @@ static uint32_t score_release_length(struct phase_trial (*sweep)[LENGTH_PROGRAMS
 
 __attribute__((cold)) static void rsp_release_length(struct accu_result *result)
 {
-    if (!length_trace)
-        length_trace = malloc(PHASE_PASSES * sizeof *length_trace);
     if (!length_trace) {
-        accu_skip(result, 2);
-        return;
+        static __typeof__(*length_trace) storage[PHASE_PASSES] ACCU_TRACE_STORAGE;
+        length_trace = storage;
     }
     memset(length_trace, 0, PHASE_PASSES * sizeof *length_trace);
     if (!prepare_release_phase(result))

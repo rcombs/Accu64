@@ -4,7 +4,6 @@
 #include "rdram_fixtures.h"
 
 #include <libdragon.h>
-#include <stdlib.h>
 #include <string.h>
 
 static volatile uint32_t *const vi = (void *)0xa4400000;
@@ -280,9 +279,11 @@ __attribute__((cold)) static void dmem_rollover_case(struct accu_result *result)
     uint32_t sr;
     __asm__ volatile("mfc0 %0,$12" : "=r"(sr));
     __asm__ volatile("mtc0 %0,$12; nop; nop; nop" :: "r"(sr & ~1u) : "memory");
-    if (!roll_trace)
-        roll_trace = malloc(ROLL_VISITS * sizeof *roll_trace);
-    if (!roll_trace || !accu_rsp_dma_work_prepare(accu_dmem_roll_begin, accu_dmem_roll_end - accu_dmem_roll_begin)) {
+    if (!roll_trace) {
+        static __typeof__(*roll_trace) storage[ROLL_VISITS] ACCU_TRACE_STORAGE;
+        roll_trace = storage;
+    }
+    if (!accu_rsp_dma_work_prepare(accu_dmem_roll_begin, accu_dmem_roll_end - accu_dmem_roll_begin)) {
         accu_skip(result, 2);
         return;
     }

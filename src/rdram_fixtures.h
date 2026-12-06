@@ -5,6 +5,8 @@
 #define ACCU_SCRATCH_BYTES 0x100000
 #define ACCU_ORIGINAL_OPAQUE_BASE 0x800d6800
 #define ACCU_ORIGINAL_OPAQUE_BYTES 0x2e000
+#define ACCU_EXPANSION_CPU_PAGE 0x335000
+#define ACCU_EXPANSION_FIXTURE_BASE 0x3b6000
 
 #ifndef __ASSEMBLER__
 #include <stddef.h>
@@ -12,6 +14,9 @@
 
 extern _Alignas(0x2000) uint8_t accu_scratch[ACCU_SCRATCH_BYTES];
 extern _Alignas(0x800) uint8_t accu_original_opaque[ACCU_ORIGINAL_OPAQUE_BYTES];
+
+/* Retained report data survives reuse of the shared scratch arena. */
+#define ACCU_TRACE_STORAGE __attribute__((section(".accu64_trace"), aligned(64)))
 
 /* These views expire after each guarded test and its hardware cleanup.
  * Retained results, saved device state and heap allocations live outside it. */
@@ -128,6 +133,21 @@ enum {
 
 /* Independent workspaces. */
 enum {
+    ACCU_vi_setup_scanout_OFFSET = 0x00000, ACCU_vi_setup_scanout_BYTES = 0x2000,
+    ACCU_rsp_row_arena_OFFSET = 0x00000, ACCU_rsp_row_arena_BYTES = 0x2000,
+    ACCU_rsp_prefix_ram_OFFSET = 0x00000, ACCU_rsp_prefix_ram_BYTES = 0x1820,
+    ACCU_rdp_freeze_arena_OFFSET = 0x00000, ACCU_rdp_freeze_arena_BYTES = 0x6010,
+    ACCU_rdp_deferred_list_OFFSET = 0x00000, ACCU_rdp_deferred_list_BYTES = 0x1810,
+    ACCU_rdp_deferred_surface_OFFSET = 0x01840, ACCU_rdp_deferred_surface_BYTES = 0x1020,
+    ACCU_rdp_block_work_OFFSET = 0x00000, ACCU_rdp_block_work_BYTES = 0xb000,
+    ACCU_rdp_tlut_work_OFFSET = 0x00000, ACCU_rdp_tlut_work_BYTES = 0x30c0,
+    ACCU_rdp_tmem_seed_OFFSET = 0x00000, ACCU_rdp_tmem_seed_BYTES = 0x2020,
+    ACCU_rdp_copy_latch_OFFSET = 0x02040, ACCU_rdp_copy_latch_BYTES = 0x2c0,
+};
+ACCU_SCRATCH_BEFORE(rdp_deferred_list, rdp_deferred_surface);
+ACCU_SCRATCH_BEFORE(rdp_tmem_seed, rdp_copy_latch);
+
+enum {
     ACCU_refresh_memory_OFFSET = 0xd6000, ACCU_refresh_memory_BYTES = 0x10000,
     ACCU_refresh_commands_OFFSET = 0xfbea0, ACCU_refresh_commands_BYTES = 0x30,
     ACCU_copy_marks_OFFSET = 0x03c80, ACCU_copy_marks_BYTES = 0x10,
@@ -163,15 +183,11 @@ ACCU_SCRATCH_BEFORE(copy_color, copy_commands);
 #define ACCU_BASE_RAM_BYTES ACCU_EXPANSION_BASE
 /* Include the base-RAM tail for tests that cross the 4 MiB boundary.
  * Leave the SDK's top 64 KiB available for the stack. */
-#define ACCU_EXPANSION_FIXTURE_BASE 0x3b6000u
 #define ACCU_EXPANSION_FIXTURE_END 0x7f0000u
-#define ACCU_EXPANSION_CPU_PAGE 0x335000u
 #define ACCU_EXPANSION_CPU_PAGE_END 0x337000u
 
 /* A cached view of a fixed interval reserved only with the Expansion Pak. */
 void *accu_expansion_workspace(uint32_t first, size_t bytes);
-/* Lease a physical interval from the base-RAM heap for a placement test. */
-void *accu_rdram_reserve(uint32_t first, uint32_t end);
 
 #endif
 #endif

@@ -1,7 +1,7 @@
 #include "rdp_test.h"
+#include "rdram_fixtures.h"
 
 #include <libdragon.h>
-#include <malloc.h>
 #include <string.h>
 
 enum {
@@ -36,7 +36,8 @@ struct freeze_trial {
 
 static const unsigned delays[] = {26, 34, 40, 42, 44, 46, 48, 50};
 enum { ARMS = 2, TRIALS = sizeof delays / sizeof *delays * ARMS };
-static uint32_t *arena;
+#define arena ACCU_SCRATCH_ARRAY(rdp_freeze_arena, uint32_t)
+ACCU_SCRATCH_CHECK(rdp_freeze_arena, ARENA_BYTES, 4096);
 static struct freeze_trial *trials;
 
 static uint32_t address(unsigned offset)
@@ -214,13 +215,9 @@ static bool trial(struct freeze_trial *r, unsigned slots, bool freeze)
 
 __attribute__((cold)) void accu_rdp_partial_freeze(struct accu_result *result)
 {
-    if (!arena)
-        arena = memalign(4096, ARENA_BYTES);
-    if (!trials)
-        trials = malloc(TRIALS * sizeof *trials);
-    if (!arena || !trials) {
-        accu_skip(result, 2);
-        return;
+    if (!trials) {
+        static __typeof__(*trials) storage[TRIALS] ACCU_TRACE_STORAGE;
+        trials = storage;
     }
     memset(trials, 0, TRIALS * sizeof *trials);
     if (!accu_rdp_partial_rsp_prepare(result))

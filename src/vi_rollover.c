@@ -1,4 +1,5 @@
 #include "accu64.h"
+#include "rdram_fixtures.h"
 #include "device_overlap.h"
 #include "rdp_test.h"
 #include "rdp_vi.h"
@@ -6,7 +7,6 @@
 
 #include <libdragon.h>
 #include <stddef.h>
-#include <stdlib.h>
 
 enum {
     CONTROL, ORIGIN, WIDTH, INTR, CURRENT, BURST, V_TOTAL, H_TOTAL, LEAP,
@@ -500,11 +500,9 @@ static uint32_t promotion_pair(void)
 
 void accu_vi_rollover(struct accu_result *result)
 {
-    if (!trace)
-        trace = malloc(sizeof *trace);
     if (!trace) {
-        accu_skip(result, 2);
-        return;
+        static __typeof__(*trace) storage ACCU_TRACE_STORAGE;
+        trace = &storage;
     }
     *trace = (struct vi_trial){0};
     const volatile uint32_t *const pi_status = (void *)0xa4600010;

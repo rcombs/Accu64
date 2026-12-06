@@ -1,8 +1,8 @@
 #include "cop1_pack.h"
+#include "rdram_fixtures.h"
 #include "refresh.h"
 
 #include <libdragon.h>
-#include <malloc.h>
 #include <string.h>
 
 enum {
@@ -214,11 +214,9 @@ static uint32_t hot_timing_failures(void)
 
 __attribute__((cold)) void accu_cop1_edges(struct accu_result *result)
 {
-    if (!edge_trace)
-        edge_trace = malloc(TRIALS * sizeof *edge_trace);
     if (!edge_trace) {
-        accu_skip(result, 2);
-        return;
+        static __typeof__(*edge_trace) storage[TRIALS] ACCU_TRACE_STORAGE;
+        edge_trace = storage;
     }
     memset(edge_trace, 0, TRIALS * sizeof *edge_trace);
     accu_cop1_begin_timing();
@@ -316,11 +314,9 @@ static uint32_t fr_timing_failures(void)
 
 __attribute__((cold)) static void cop1_fr(struct accu_result *result)
 {
-    if (!fr_trace)
-        fr_trace = malloc(sizeof *fr_trace);
     if (!fr_trace) {
-        accu_skip(result, 2);
-        return;
+        static __typeof__(*fr_trace) storage ACCU_TRACE_STORAGE;
+        fr_trace = &storage;
     }
     memset(fr_trace, 0, sizeof *fr_trace);
     fr_trace->entry = read_status();

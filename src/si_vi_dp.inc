@@ -266,11 +266,9 @@ timeout:
 
 __attribute__((cold)) static void vic_case(struct accu_result *result)
 {
-    if (!vic_trace)
-        vic_trace = malloc(sizeof *vic_trace);
     if (!vic_trace) {
-        accu_skip(result, 2);
-        return;
+        static __typeof__(*vic_trace) storage ACCU_TRACE_STORAGE;
+        vic_trace = &storage;
     }
     memset(vic_trace, 0, sizeof *vic_trace);
     owned_si = owned_dp = owned_sp = owned_vi = owned_ai = dp_inflight = false;

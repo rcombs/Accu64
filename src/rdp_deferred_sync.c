@@ -1,7 +1,7 @@
 #include "rdp_test.h"
+#include "rdram_fixtures.h"
 
 #include <libdragon.h>
-#include <malloc.h>
 #include <string.h>
 
 enum { EMPTY, TAIL, RASTER, DIRECT, ARMS };
@@ -18,7 +18,10 @@ enum {
     BAD_PAINT = 16, BAD_RETIRE = 32, BAD_RECOVERY = 64,
 };
 
-static uint32_t *list, *surface;
+#define list ACCU_SCRATCH_ARRAY(rdp_deferred_list, uint32_t)
+ACCU_SCRATCH_CHECK(rdp_deferred_list, LIST_ALLOC, 128);
+#define surface ACCU_SCRATCH_ARRAY(rdp_deferred_surface, uint32_t)
+ACCU_SCRATCH_CHECK(rdp_deferred_surface, SURFACE_WORDS * sizeof(uint32_t), 64);
 
 struct sync_sample {
     uint32_t lo, hi, start, end, current, status, mi, sp, clock, buffer, pipe;
@@ -215,15 +218,9 @@ static bool run_trial(struct sync_trial *r, unsigned arm)
 
 __attribute__((cold)) void accu_rdp_deferred_sync(struct accu_result *result)
 {
-    if (!list)
-        list = memalign(128, LIST_ALLOC);
-    if (!surface)
-        surface = memalign(64, SURFACE_WORDS * sizeof *surface);
-    if (!trials)
-        trials = malloc(ARMS * sizeof *trials);
-    if (!list || !surface || !trials) {
-        accu_skip(result, 2);
-        return;
+    if (!trials) {
+        static __typeof__(*trials) storage[ARMS] ACCU_TRACE_STORAGE;
+        trials = storage;
     }
     memset(trials, 0, ARMS * sizeof *trials);
     if (!accu_rdp_claim(result))

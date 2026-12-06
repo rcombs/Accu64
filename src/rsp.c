@@ -20,7 +20,6 @@
 
 #include <inttypes.h>
 #include <libdragon.h>
-#include <malloc.h>
 #include <string.h>
 
 /* Each result is a failed-check bitmap. Bit 0 is the first setup/timeout
@@ -2158,7 +2157,8 @@ struct prefix_trace {
 
 static struct prefix_trace *prefix_trace
     __attribute__((section(".gnu.linkonce.b.accu64_rsp_prefix_trace")));
-static uint32_t *prefix_ram;
+#define prefix_ram ACCU_SCRATCH_ARRAY(rsp_prefix_ram, uint32_t)
+ACCU_SCRATCH_CHECK(rsp_prefix_ram, (PREFIX_RAM_WORDS + 2 * PREFIX_GUARD_WORDS) * sizeof(uint32_t), 2048);
 static uint32_t prefix_saved_mask;
 
 extern const uint32_t accu_rsp_prefix_begin[], accu_rsp_prefix_end[];
@@ -2324,13 +2324,9 @@ __attribute__((cold)) static void rsp_dma_prefix(struct accu_result *result)
 {
     const unsigned words = accu_rsp_prefix_end - accu_rsp_prefix_begin;
     const unsigned regs[] = {1, 2, 3, 4, 5, 6, 7};
-    if (!prefix_trace)
-        prefix_trace = malloc(sizeof *prefix_trace);
-    if (!prefix_ram)
-        prefix_ram = memalign(2048, (PREFIX_RAM_WORDS + 2 * PREFIX_GUARD_WORDS) * sizeof *prefix_ram);
-    if (!prefix_trace || !prefix_ram) {
-        accu_skip(result, 2);
-        return;
+    if (!prefix_trace) {
+        static __typeof__(*prefix_trace) storage ACCU_TRACE_STORAGE;
+        prefix_trace = &storage;
     }
     memset(prefix_trace, 0, sizeof *prefix_trace);
     prefix_saved_mask = *mi_mask;

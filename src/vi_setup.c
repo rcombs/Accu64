@@ -1,8 +1,8 @@
 #include "refresh.h"
+#include "rdram_fixtures.h"
 #include "refresh_hw.h"
 #include "rdp_vi.h"
 
-#include <malloc.h>
 
 enum {
     VI_BASE = 0xa4400000u,
@@ -31,7 +31,8 @@ struct vi_setup_trace {
 };
 static struct vi_setup_trace vi_setup_trace
     __attribute__((aligned(16), section(".gnu.linkonce.b.accu64_vi_setup_trace")));
-static uint16_t *scanout;
+#define scanout ACCU_SCRATCH_ARRAY(vi_setup_scanout, uint16_t)
+ACCU_SCRATCH_CHECK(vi_setup_scanout, PIXELS_WIDE * PIXELS_TALL * sizeof(uint16_t), 64);
 static const uint32_t *saved_mode;
 
 static uint32_t vi_read(unsigned reg)
@@ -157,12 +158,6 @@ void accu_vi_setup_witness(struct accu_result *result)
     if (t->phase[ENTRY].reg[CONTROL] & 3u) {
         t->failures = NOT_PARKED;
         accu_exact(result, t->failures, 0);
-        return;
-    }
-    if (!scanout)
-        scanout = memalign(64, PIXELS_WIDE * PIXELS_TALL * sizeof *scanout);
-    if (!scanout) {
-        accu_skip(result, 2);
         return;
     }
     for (unsigned p = 0; p < PIXELS_WIDE * PIXELS_TALL; ++p)
@@ -336,13 +331,11 @@ static void measure_restart(struct vi_restart_trial *t, uint32_t delay)
 
 void accu_vi_restart_witness(struct accu_result *result)
 {
-    if (!vi_restart_trace)
-        vi_restart_trace = malloc(sizeof *vi_restart_trace);
-    struct vi_restart_trace *const t = vi_restart_trace;
-    if (!t) {
-        accu_skip(result, 2);
-        return;
+    if (!vi_restart_trace) {
+        static __typeof__(*vi_restart_trace) storage ACCU_TRACE_STORAGE;
+        vi_restart_trace = &storage;
     }
+    struct vi_restart_trace *const t = vi_restart_trace;
     memset(t, 0, sizeof *t);
     snapshot(t->saved);
     if (t->saved[CONTROL] & 3u) {
@@ -501,13 +494,9 @@ static void measure_publication(struct vi_pub_trial *t, uint32_t delay)
 
 void accu_vi_publication_witness(struct accu_result *result)
 {
-    if (!vi_pub_trace)
-        vi_pub_trace = malloc(sizeof *vi_pub_trace);
-    if (!scanout)
-        scanout = memalign(64, PIXELS_WIDE * PIXELS_TALL * sizeof *scanout);
-    if (!vi_pub_trace || !scanout) {
-        accu_skip(result, 2);
-        return;
+    if (!vi_pub_trace) {
+        static __typeof__(*vi_pub_trace) storage ACCU_TRACE_STORAGE;
+        vi_pub_trace = &storage;
     }
     struct vi_pub_trace *const t = vi_pub_trace;
     memset(t, 0, sizeof *t);

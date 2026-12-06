@@ -1,11 +1,11 @@
 #include "cpu_copy64.h"
+#include "rdram_fixtures.h"
 #include "dmem_bandwidth.h"
 #include "rdp_test.h"
 #include "rdp_vi.h"
 
 #include <inttypes.h>
 #include <libdragon.h>
-#include <stdlib.h>
 
 enum {
     SRC = 0x500000, DST = 0x502a00,
@@ -242,11 +242,9 @@ __attribute__((cold)) void accu_cpu_copy64_case(struct accu_result *r)
         accu_skip(r, 1);
         return;
     }
-    if (!trace)
-        trace = malloc(sizeof *trace);
     if (!trace) {
-        accu_skip(r, 2);
-        return;
+        static __typeof__(*trace) storage ACCU_TRACE_STORAGE;
+        trace = &storage;
     }
     *trace = (struct copy_trace){
         .sp = *sp_status, .dp = dpc[DPC_STATUS],

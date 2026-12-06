@@ -1,9 +1,9 @@
 #include "eeprom_timing.h"
+#include "rdram_fixtures.h"
 
 #include "device_overlap.h"
 
 #include <libdragon.h>
-#include <stdlib.h>
 #include <string.h>
 #include <usb.h>
 
@@ -331,11 +331,9 @@ static void release_eeprom(void)
 
 __attribute__((cold)) static void eeprom_timing(struct accu_result *result)
 {
-    if (!trace)
-        trace = malloc(sizeof *trace);
     if (!trace) {
-        accu_skip(result, 2);
-        return;
+        static __typeof__(*trace) storage ACCU_TRACE_STORAGE;
+        trace = &storage;
     }
     memset(trace, 0, sizeof *trace);
     packet = accu_si_claim_eeprom(result);

@@ -33,7 +33,8 @@ struct row_trial {
 
 static struct row_trial (*row_trace)[ROW_PAIRS][ROW_LENGTHS][ROW_ARMS]
     __attribute__((section(".gnu.linkonce.b.accu64_rsp_row_trace")));
-static void *row_arena __attribute__((section(".gnu.linkonce.b.accu64_rsp_row_arena")));
+#define row_arena ACCU_SCRATCH(rsp_row_arena)
+ACCU_SCRATCH_CHECK(rsp_row_arena, ROW_PAIR_BYTES * ROW_PAIRS, ROW_PAIR_BYTES * ROW_PAIRS);
 
 extern const uint32_t accu_rsp_row_begin[], accu_rsp_row_end[], accu_rsp_row_offer[];
 
@@ -200,12 +201,6 @@ static uint32_t score_row_timing(struct row_trial (*rows)[ROW_LENGTHS][ROW_ARMS]
 static bool prepare_dma_row(struct accu_result *result, unsigned words)
 {
     const unsigned registers[] = {1, 2, 3, 4, 5, 6, 7};
-    if (!row_arena)
-        row_arena = memalign(ROW_PAIR_BYTES * ROW_PAIRS, ROW_PAIR_BYTES * ROW_PAIRS);
-    if (!row_arena) {
-        accu_skip(result, 2);
-        return false;
-    }
     prefix_saved_mask = *mi_mask;
     if (!claim_rsp(result, &restore.state))
         return false;
@@ -228,11 +223,9 @@ static bool prepare_dma_row(struct accu_result *result, unsigned words)
 __attribute__((cold)) static void rsp_dma_row_boundary(struct accu_result *result)
 {
     const unsigned words = accu_rsp_row_end - accu_rsp_row_begin;
-    if (!row_trace)
-        row_trace = malloc(ROW_PASSES * sizeof *row_trace);
     if (!row_trace) {
-        accu_skip(result, 2);
-        return;
+        static __typeof__(*row_trace) storage[ROW_PASSES] ACCU_TRACE_STORAGE;
+        row_trace = storage;
     }
     memset(row_trace, 0, ROW_PASSES * sizeof *row_trace);
     if (!prepare_dma_row(result, words))

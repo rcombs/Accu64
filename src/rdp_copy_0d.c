@@ -1,4 +1,5 @@
 #include "rdp_test.h"
+#include "rdram_fixtures.h"
 #include "fault.h"
 #include "mode_config.inc"
 
@@ -7,7 +8,6 @@
 #endif
 
 #include <libdragon.h>
-#include <malloc.h>
 
 enum { EMPTY, STRAIGHT, WIDE, STRAIGHT_Z, STEEP, STEEP_Z, ARMS };
 enum { WIDTH = 352, HEIGHT = 4, ROW_WORDS = WIDTH / 2, GUARD_WORDS = 16 };
@@ -411,11 +411,10 @@ struct latch_run {
     struct seed_run seeded;
     struct history draws[2];
 };
-struct latch_fixture {
-    struct latch_work work;
-    struct latch_run run[LATCH_ARMS];
-};
-static struct latch_fixture *latch;
+static struct latch_run *latch_runs;
+#define latch_work_buffer ((struct latch_work *)ACCU_SCRATCH(rdp_copy_latch))
+ACCU_SCRATCH_CHECK(rdp_copy_latch, sizeof(struct latch_work), 64);
+ACCU_SCRATCH_CHECK(rdp_tmem_seed, (2 * TAG_PIXELS + 2 * TAG_GUARD) * sizeof(uint16_t), 64);
 
 static uint16_t seed_texel(unsigned seed, unsigned address)
 {
@@ -472,9 +471,7 @@ static uint32_t read_tmem(struct tmem_readback *r, uint16_t *dest, const uint16_
 static uint32_t seed_tmem(struct tmem_readback *r, unsigned seed, bool readback_rect)
 {
     const size_t count = 2 * TAG_PIXELS + 2 * TAG_GUARD;
-    uint16_t *const source = memalign(64, count * sizeof *source);
-    if (!source)
-        return TAG_SETUP;
+    uint16_t *const source = ACCU_SCRATCH_ARRAY(rdp_tmem_seed, uint16_t);
     uint16_t *const dest = source + TAG_PIXELS + TAG_GUARD;
     for (unsigned i = 0; i < TAG_PIXELS; ++i)
         source[i] = seed_texel(seed, i);
@@ -484,7 +481,7 @@ static uint32_t seed_tmem(struct tmem_readback *r, unsigned seed, bool readback_
 
     const uint32_t failed = read_tmem(r, dest, source, readback_rect);
     if (failed == TAG_SETUP)
-        return failed; /* DPC may still reference this allocation. */
+        return failed;
     volatile const uint16_t *const readback = UncachedAddr(dest);
     for (unsigned i = 0; i < TAG_PIXELS; ++i) {
         const uint16_t pixel = readback[i];
@@ -497,7 +494,6 @@ static uint32_t seed_tmem(struct tmem_readback *r, unsigned seed, bool readback_
             ++r->mismatches;
         }
     }
-    free(source);
     return failed | (r->mismatches ? TAG_READBACK : 0);
 }
 
@@ -517,12 +513,8 @@ static void capture_boot_tmem(struct accu_result *result)
 {
     if (!accu_rdp_claim(result))
         return;
-    const size_t count = TAG_PIXELS + 2 * TAG_GUARD;
-    uint16_t *const storage = memalign(64, count * sizeof *storage);
-    if (!storage) {
-        accu_skip(result, 2);
-        return;
-    }
+    static uint16_t storage[TAG_PIXELS + 2 * TAG_GUARD] ACCU_TRACE_STORAGE;
+    const size_t count = sizeof storage / sizeof *storage;
     for (unsigned i = 0; i < count; ++i)
         storage[i] = TMEM_READBACK_FILL;
     data_cache_hit_writeback_invalidate(storage, count * sizeof *storage);
@@ -530,8 +522,6 @@ static void capture_boot_tmem(struct accu_result *result)
     uint16_t *const dest = storage + TAG_GUARD;
     const uint32_t failed = read_tmem(&boot_tmem_readback, dest, NULL, true);
     if (failed) {
-        if (failed != TAG_SETUP)
-            free(storage);
         accu_exact(result, failed, 0);
         return;
     }
@@ -558,11 +548,9 @@ void accu_rdp_boot_tmem_result(struct accu_result *result)
 
 static void copy_tmem_seed(struct accu_result *result, unsigned variant)
 {
-    if (!seed_runs)
-        seed_runs = calloc(TAG_CASES, sizeof *seed_runs);
     if (!seed_runs) {
-        accu_skip(result, 2);
-        return;
+        static __typeof__(*seed_runs) storage[TAG_CASES] ACCU_TRACE_STORAGE;
+        seed_runs = storage;
     }
     const unsigned seed = variant == TAG_SEED_B;
     const unsigned line = variant == TAG_LINE_HOLDOUT ? COPY_HOLDOUT_LINE : COPY_RENDER_LINE;
@@ -589,20 +577,15 @@ void accu_copy_tmem_line(struct accu_result *r) { copy_tmem_seed(r, TAG_LINE_HOL
 
 static void latch_case(struct accu_result *result, unsigned profile)
 {
-    if (!latch) {
-        latch = memalign(64, sizeof *latch);
-        if (!latch) {
-            accu_skip(result, 2);
-            return;
-        }
-        memset(latch, 0, sizeof *latch);
-        data_cache_hit_writeback_invalidate(latch->work.target, sizeof latch->work.target);
-    }
-    struct latch_run *const r = &latch->run[profile];
+    static struct latch_run storage[LATCH_ARMS] ACCU_TRACE_STORAGE;
+    latch_runs = storage;
+    struct latch_run *const r = &latch_runs[profile];
     memset(r, 0, sizeof *r);
     if (!accu_rdp_claim(result))
         return;
-    struct latch_work *work = profile == LATCH_STW_A || profile == LATCH_STW_B ? &latch->work : NULL;
+    struct latch_work *work = profile == LATCH_STW_A || profile == LATCH_STW_B ? latch_work_buffer : NULL;
+    if (work)
+        data_cache_hit_writeback_invalidate(work->target, sizeof work->target);
     uint32_t failed = seed_tmem(&r->seeded.readback, 0, profile != LATCH_LOAD_ONLY);
     if (!failed) {
         run_copy(&r->seeded.copy, STEEP, work, profile, r->draws, COPY_RENDER_LINE);
@@ -636,9 +619,9 @@ void accu_copy_0d_emit(unsigned id, struct text_chunk *chunk, rdp_text_line emit
     const bool line_holdout = id == RDP_TMEM_LINE_ID;
     const bool tagged = line_holdout || (id >= RDP_TMEM_TAG_FIRST && id <= RDP_TMEM_TAG_LAST);
     const bool latched = id >= RDP_COPY_LATCH_FIRST && id <= RDP_COPY_LATCH_LAST;
-    if (tagged ? !seed_runs : latched ? !latch : !is_copy_0d_test(id))
+    if (tagged ? !seed_runs : latched ? !latch_runs : !is_copy_0d_test(id))
         return;
-    const struct latch_run *const trial = latched ? &latch->run[id - RDP_COPY_LATCH_FIRST] : NULL;
+    const struct latch_run *const trial = latched ? &latch_runs[id - RDP_COPY_LATCH_FIRST] : NULL;
     const unsigned variant = line_holdout ? TAG_LINE_HOLDOUT : id == RDP_TMEM_TAG_LAST ? TAG_SEED_B : TAG_SEED_A;
     const struct seed_run *const seed = tagged ? &seed_runs[variant] : trial ? &trial->seeded : NULL;
     const struct tmem_readback *const readback = seed ? &seed->readback : NULL;

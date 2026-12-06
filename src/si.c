@@ -9,7 +9,6 @@
 
 #include <libdragon.h>
 #include <inttypes.h>
-#include <malloc.h>
 
 enum {
     SI_DRAM = 0, SI_READ = 1, SI_WRITE = 4, SI_STATUS = 6,
@@ -1380,14 +1379,10 @@ static void si_burst_case(struct accu_result *result, unsigned id,
 {
     if (!claim_si(result))
         return;
-    struct si_burst_trace **slot = &burst_traces[id - SI_BURST_NO_WIRE];
-    if (!*slot)
-        *slot = malloc(sizeof **slot);
-    if (!*slot) {
-        accu_skip(result, 2);
-        return;
-    }
-    struct si_burst_trace *const trace = *slot;
+    static struct si_burst_trace storage[sizeof burst_traces / sizeof *burst_traces] ACCU_TRACE_STORAGE;
+    const unsigned index = id - SI_BURST_NO_WIRE;
+    struct si_burst_trace *const trace = &storage[index];
+    burst_traces[index] = trace;
     memset(trace, 0, sizeof *trace);
     struct accu_si_poll_window preflight;
     if (detect_controllers(ALL_PORTS, &trace->info, &preflight)) {
@@ -1924,11 +1919,9 @@ __attribute__((cold)) static void owner_trial(struct owner_trial *r)
 __attribute__((cold)) static void si_completion_owner(struct accu_result *result)
 {
     owner_count = 0;
-    if (!owner_trials)
-        owner_trials = malloc(OWNER_TRIALS * sizeof *owner_trials);
     if (!owner_trials) {
-        accu_skip(result, 2);
-        return;
+        static __typeof__(*owner_trials) storage[OWNER_TRIALS] ACCU_TRACE_STORAGE;
+        owner_trials = storage;
     }
     if (!claim_si(result))
         return;
