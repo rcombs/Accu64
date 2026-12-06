@@ -512,6 +512,14 @@ static void check_first_surfaces(struct trial *r)
         r->failed |= GUARDS;
 }
 
+static bool first_extension_prefix(const struct sample *s, uint32_t prologue)
+{
+    if (s->current == prologue)
+        return (s->status & ~COMMAND_BUSY) == 0x1a8;
+    return s->current > prologue && s->current < prologue + 0x50 &&
+           !(s->current & 7u) && s->status == 0x1e8;
+}
+
 static bool measure_first(struct first_trial *t, bool freeze)
 {
     struct trial *r = &t->stream;
@@ -546,11 +554,10 @@ static bool measure_first(struct first_trial *t, bool freeze)
     offer_end(&r->offers[0], start);
     struct offer *first = &r->offers[1];
     offer_end(first, start);
-    /* An early CURRENT read can still see the prologue while the
-     * following STATUS read already sees command busy. Retain both
-     * snapshots and require the calibrated pair in the same window. */
-    if (first->after.current == ends[0] &&
-        (first->after.status & ~COMMAND_BUSY) == 0x1a8)
+    /* The first CURRENT read may see only a prefix of the new fetch.
+     * Save that sample and require a calibrated state on the retry. */
+    const bool prefix = first_extension_prefix(&first->after, ends[0]);
+    if (prefix)
         t->first_retry = observe(start);
     write_status(&t->hold, start, HOLD_AT, freeze ? SET_FREEZE : 0);
     offer_end(&r->offers[2], start);
@@ -584,16 +591,13 @@ static bool measure_first(struct first_trial *t, bool freeze)
         t->thaw.ticks.lo < THAW_AT || t->thaw.ticks.hi > THAW_AT + 128 ||
         first->after.ticks.lo < first->write.hi || first->after.ticks.hi - first->write.lo > 96)
         r->failed |= SCHEDULE;
-    /* The sequential observer can catch the prologue before the
-     * first fetch, then miss the 10-qword state before its retry.
-     * Qualify that pair separately from a fast first observation. */
+    /* A prefix followed by the calibrated later state can bracket
+     * the 10-qword state without observing it directly. */
     const struct sample *pair = t->first_retry.ticks.hi ? &t->first_retry : &first->after;
     const bool first_pair = pair->current == r->from + 0x78 && pair->status == 0x1e8 &&
                             pair->ticks.hi - first->write.lo <= 128;
     /* START_GCLK and TMEM_BUSY can vary in the later retry sample. */
-    const bool skipped_pair = t->first_retry.ticks.hi &&
-                              first->after.current == ends[0] &&
-                              (first->after.status & ~COMMAND_BUSY) == 0x1a8 &&
+    const bool skipped_pair = t->first_retry.ticks.hi && prefix &&
                               pair->current == r->from + 0x118 && (pair->status & ~(START_GCLK | TMEM_BUSY)) == 0x160 &&
                               pair->ticks.hi - first->write.lo <= 192;
     if ((!first_pair && !skipped_pair) || pair->end != first->end || (pair->mi & MI_DP))
@@ -1418,6 +1422,7 @@ static void emit_dp_ip2(struct text_chunk *chunk, rdp_text_line emit)
 __attribute__((cold)) static void emit_lookahead(struct text_chunk *, rdp_text_line);
 __attribute__((cold)) static void emit_drained_freeze(struct text_chunk *, rdp_text_line);
 __attribute__((cold)) static void emit_shade_blend(unsigned, struct text_chunk *, rdp_text_line);
+__attribute__((cold)) static void emit_shade_carryover(struct text_chunk *, rdp_text_line);
 __attribute__((cold)) static void emit_end_issue(struct text_chunk *, rdp_text_line);
 __attribute__((cold)) static void emit_ring_restart(struct text_chunk *, rdp_text_line);
 __attribute__((cold)) static void emit_short_dma(struct text_chunk *, rdp_text_line);
@@ -1458,6 +1463,10 @@ __attribute__((cold)) void accu_rdp_end_extensions_emit(unsigned id, struct text
     }
     if (id == RDP_SHADE_BLEND_ID || id == RDP_SHADE_NARROW_ID) {
         emit_shade_blend(id, chunk, emit);
+        return;
+    }
+    if (id == RDP_SHADE_CARRYOVER_ID) {
+        emit_shade_carryover(chunk, emit);
         return;
     }
     if (id == RDP_DRAINED_FREEZE_ID) {
@@ -1965,6 +1974,60 @@ static unsigned shade_blend_count;
 static struct shade_trial *shade_narrow_trials;
 static unsigned shade_narrow_count;
 
+struct shade_carryover_case {
+    uint32_t input, predecessor, upper;
+};
+enum { SHADE_SEED_RED, SHADE_SEED_BLUE, SHADE_SEED_COUNT };
+static const struct shade_carryover_case shade_carryover_cases[SHADE_SEED_COUNT] = {
+    [SHADE_SEED_RED] = {0xf801f801, 0x7b818381, 0x83817b81},
+    [SHADE_SEED_BLUE] = {0x003f003f, 0x039f03a1, 0x03a1039f},
+};
+enum { SHADE_SEED_ROWS = 8, SHADE_SEED_WORDS = WIDTH * SHADE_SEED_ROWS / 2 };
+
+/* Load the blender's memory-color state from a separate image. The
+ * measured draw uses the ordinary, independently primed color surface. */
+static bool seed_shade_memory(uint32_t seed, uint32_t *readback)
+{
+    uint32_t *const scratch = area(TEXTURE);
+    _Static_assert(TEXTURE + SHADE_SEED_WORDS * sizeof *scratch <= DEPTH,
+                   "The seed image fits in texture scratch");
+    for (unsigned i = 0; i < SHADE_SEED_WORDS; ++i)
+        scratch[i] = seed;
+    data_cache_hit_writeback(scratch, SHADE_SEED_WORDS * sizeof *scratch);
+
+    uint32_t *const base = area(COMMANDS);
+    uint32_t *p = base;
+    const uint64_t combiner = RDPQ_COMBINER_SHADE;
+    command(&p, 0xe7000000, 0);
+    command(&p, 0xff100000 | (WIDTH - 1), bus(scratch));
+    command(&p, 0xed000000, (WIDTH * 4 << 12) | (SHADE_SEED_ROWS * 4));
+    command(&p, 0xfc000000 | ((combiner >> 32) & 0xffffff), (uint32_t)combiner);
+    command(&p, 0xef882c3f, SHADE_BASE_MODE | BLEND_FORCE_BLEND | BLEND_IMAGE_READ);
+    const uint32_t triangle[SHADE_WORDS] = {
+        [0] = 0x0c800000 | 16, [1] = 16 << 16,
+        [2] = 8 << 16, [4] = 8 << 16, [6] = 24 << 16,
+        [8] = 0x000000df, [9] = 0x00000080,
+    };
+    memcpy(p, triangle, sizeof triangle);
+    p += SHADE_WORDS;
+    command(&p, 0xe9000000, 0);
+    data_cache_hit_writeback(base, (p - base) * sizeof *p);
+
+    dpc[DPC_START] = bus(base);
+    dma_barrier();
+    inflight = true;
+    dpc[DPC_END] = bus(p);
+    dma_barrier();
+    if (!accu_rdp_wait_dp())
+        return false;
+    inflight = false;
+    *mi_mode = CLEAR_DP;
+    dma_barrier();
+    *readback = ((volatile const uint32_t *)UncachedAddr(scratch))[WIDTH / 2 + 8];
+    return dpc[DPC_CURRENT] == bus(p) && !(*mi_interrupt & MI_DP) &&
+           !(dpc[DPC_STATUS] & DPC_BUSY);
+}
+
 __attribute__((cold)) static void build_shade_blend(struct trial *r, unsigned covered_width)
 {
     uint32_t *const base = area(COMMANDS);
@@ -2025,7 +2088,8 @@ __attribute__((cold)) static struct bracket shade_accept(const struct offer *o, 
     return b;
 }
 
-__attribute__((cold)) static void check_shade_blend(struct trial *r, bool wide)
+__attribute__((cold)) static void check_shade_blend(struct trial *r, bool wide,
+                                                   const struct shade_carryover_case *seed)
 {
     volatile const uint32_t *const color = UncachedAddr(area(COLOR));
     volatile const uint32_t *const depth = UncachedAddr(area(DEPTH));
@@ -2036,7 +2100,7 @@ __attribute__((cold)) static void check_shade_blend(struct trial *r, bool wide)
     static const struct { uint32_t hash, upper, lower; } wide_colors[] = {
         {0x2aeb15c5, 0x07010701, 0x07010701},
         {0xdafb2ce5, 0x07010701, 0x07010701},
-        {0, 0, 0x0b830381},
+        {0}, /* Force-only uses the explicit seed's color witness. */
         {0x808ac9c5, 0x54c34481, 0x54c34481},
         {0x9e4901c5, 0x22232223, 0x22232223},
     }, narrow_colors[] = {
@@ -2055,9 +2119,9 @@ __attribute__((cold)) static void check_shade_blend(struct trial *r, bool wide)
     const uint32_t hash = wide ? wide_colors[arm].hash : narrow_colors[arm].hash;
     const uint32_t upper = wide ? wide_colors[arm].upper : narrow_colors[arm].upper;
     const uint32_t lower = wide ? wide_colors[arm].lower : narrow_colors[arm].lower;
-    bool color_matches = r->color[1] == lower &&
-                         (!hash || (r->color_hash == hash && r->color[0] == upper));
-    /* Match complete color tuples observed with force-blend and no image read. */
+    /* The upper pair tracks the seed. Later pixels can vary within that seed. */
+    bool color_matches = seed ? r->color[0] == seed->upper
+                              : r->color_hash == hash && r->color[0] == upper && r->color[1] == lower;
     if (!wide && arm == SHADE_FORCE) {
         color_matches |= r->color_hash == 0x6afdbbf5 &&
                          r->color[0] == 0x73817381 && r->color[1] == 0x73817381;
@@ -2074,9 +2138,10 @@ __attribute__((cold)) static void check_shade_blend(struct trial *r, bool wide)
         r->failed |= GUARDS;
 }
 
-__attribute__((cold)) static bool measure_shade_blend(struct trial *r, struct bracket *accepted, unsigned width)
+__attribute__((cold)) static bool measure_shade_blend(struct trial *r, struct bracket *accepted, unsigned width,
+                                                     const struct shade_carryover_case *seed, uint32_t *readback)
 {
-    if (!prime()) {
+    if (!prime() || (seed && (!seed_shade_memory(seed->input, readback) || *readback != seed->predecessor))) {
         r->failed = SETUP;
         return false;
     }
@@ -2135,7 +2200,7 @@ __attribute__((cold)) static bool measure_shade_blend(struct trial *r, struct br
             !(early->status & DMA_BUSY) || early->ticks.hi > second->write.lo + 128)
             r->failed |= SHADE_EARLY;
     }
-    check_shade_blend(r, wide);
+    check_shade_blend(r, wide, seed);
     return true;
 }
 
@@ -2151,7 +2216,11 @@ __attribute__((cold)) static void shade_blend_case(struct accu_result *result, s
         struct shade_trial *const out = &trials[(*count)++];
         *out = (struct shade_trial){0};
         struct trial r = {.arm = arm};
-        const bool complete = measure_shade_blend(&r, &out->accepted, width);
+        /* Both wide force-only visits start with the same memory color. */
+        const struct shade_carryover_case *const seed =
+            width == SHADE_WIDTH && arm == SHADE_FORCE ? &shade_carryover_cases[SHADE_SEED_BLUE] : NULL;
+        uint32_t readback;
+        const bool complete = measure_shade_blend(&r, &out->accepted, width, seed, &readback);
         memcpy(&out->stream, &r, sizeof out->stream);
         if (width == SHADE_WIDTH) {
             if (r.failed)
@@ -2170,6 +2239,50 @@ __attribute__((cold)) static void shade_blend_case(struct accu_result *result, s
     }
     data_cache_hit_writeback(trials, 2 * arms * sizeof *trials);
     accu_exact(result, failed, 0);
+}
+
+enum { SHADE_CARRYOVER_TRIALS = 2 * SHADE_SEED_COUNT };
+static struct {
+    uint32_t seed, readback;
+    struct shade_trial trial;
+} shade_carryover_trials[SHADE_CARRYOVER_TRIALS];
+static unsigned shade_carryover_count;
+
+__attribute__((cold)) static void shade_carryover(struct accu_result *result)
+{
+    shade_carryover_count = 0;
+    if (!idle(result) || !prepare(result))
+        return;
+    uint32_t failed = 0;
+    for (unsigned i = 0; i < SHADE_CARRYOVER_TRIALS; ++i) {
+        const unsigned arm = i < SHADE_SEED_COUNT ? i : SHADE_CARRYOVER_TRIALS - 1 - i;
+        const struct shade_carryover_case *const seed = &shade_carryover_cases[arm];
+        struct shade_trial *const out = &shade_carryover_trials[i].trial;
+        struct trial r = {.arm = SHADE_FORCE};
+        *out = (struct shade_trial){0};
+        shade_carryover_trials[i].seed = seed->input;
+        shade_carryover_trials[i].readback = 0;
+        ++shade_carryover_count;
+        const bool complete = measure_shade_blend(&r, &out->accepted, SHADE_WIDTH, seed,
+                                                    &shade_carryover_trials[i].readback);
+        memcpy(&out->stream, &r, sizeof out->stream);
+        failed |= !!r.failed << i;
+        if (!complete)
+            break;
+    }
+    accu_exact(result, failed, 0);
+}
+
+__attribute__((cold)) static void emit_shade_carryover(struct text_chunk *chunk, rdp_text_line emit)
+{
+    for (unsigned i = 0; i < shade_carryover_count; ++i) {
+        const struct shade_trial *const t = &shade_carryover_trials[i].trial;
+        struct trial stream;
+        memcpy(&stream, &t->stream, sizeof t->stream);
+        emit(chunk, "ACCU64/1 RDPSHADESEED %u %08x %08x\n",
+             i, shade_carryover_trials[i].seed, shade_carryover_trials[i].readback);
+        emit_trial(RDP_SHADE_CARRYOVER_ID, i, &stream, "RDPSHADEMEM", chunk, emit);
+    }
 }
 
 __attribute__((cold)) void accu_rdp_shade_blend(struct accu_result *result)
@@ -2238,6 +2351,10 @@ struct issue_trial {
 };
 static struct issue_trial *issue_trials;
 static unsigned issue_count;
+enum { ISSUE_ACTIVE = TEXTURE + 0x2000 };
+_Static_assert(ISSUE_ACTIVE >= TEXTURE + 2 * TEX_BANK_WORDS * sizeof(uint32_t) &&
+               ISSUE_ACTIVE + sizeof(struct issue_trial) <= DEPTH,
+               "The active END issue trace fits between texture data and depth");
 
 static void note_issue_edge(struct bracket *edge, struct bracket sample, bool seen)
 {
@@ -2481,13 +2598,16 @@ __attribute__((cold)) static void end_issue(struct accu_result *result)
         return;
 
     _Alignas(16) struct issue_entry table[ISSUE_LAST + 1];
+    /* A heap-dependent cache index can evict the issue loop's stack
+     * variables on every deadline. Keep the active trace at one address. */
+    struct issue_trial *const active = (void *)area(ISSUE_ACTIVE);
     uint32_t failed = 0;
     for (unsigned i = 0; i < ISSUE_TRIALS; ++i) {
         const unsigned arm = i < ISSUE_ARMS ? i : ISSUE_TRIALS - 1 - i;
-        struct issue_trial *const t = &issue_trials[issue_count++];
-        *t = (struct issue_trial){.stream.arm = arm};
-        struct trial *const r = &t->stream;
-        const bool complete = measure_end_issue(t, table);
+        *active = (struct issue_trial){.stream.arm = arm};
+        const bool complete = measure_end_issue(active, table);
+        issue_trials[issue_count++] = *active;
+        const struct trial *const r = &active->stream;
         if (r->failed & ~(ISSUE_FETCH_TIMING | ISSUE_DP_TIMING))
             failed |= 1u << arm;
         if (r->failed & ISSUE_FETCH_TIMING)
@@ -3988,5 +4108,6 @@ const struct accu_test accu_rdp_end_issue_tests[] = {
     {RDP_SHORT_ROWS_ID, "rdp.short-row-matched-end", short_rows_matched_end},
     {RSP_DMEM_READ_ID, "rsp.dma.cpu-dmem-read-during-queue", dmem_read_during_dma},
     {RDP_OPAQUE_CROSS_PLACEMENT_ID, "rdp.opaque-triangle-boundary-placement", accu_rdp_opaque_cross_placement},
+    {RDP_SHADE_CARRYOVER_ID, "rdp.force-blend-memory-color", shade_carryover},
     {0},
 };
