@@ -46,6 +46,9 @@ static const uint32_t offsets[LANDMARKS] = {5992, 9184, 9712, 14920, 17904};
 #define FETCH_ARENA __attribute__((section(".fetch_arena")))
 enum { READOUTS = 2, FIRST_POLL = 256, POLL_STEP = 256 };
 enum { MI_ONLY, MI_AND_CURRENT };
+#ifdef ACCU64_RDP_RETAINED_AA
+enum { AA_MODES = 2, AA_CONTROL_STEP = 1 << 8 };
+#endif
 #else
 #define FETCH_ARENA
 #endif
@@ -133,6 +136,8 @@ static _Alignas(16) struct {
     struct trial warm[MODES];
 #ifdef ACCU64_RDP_VISITS
     struct trial trials[PHASES][OBS_VISITS][READOUTS][MODES];
+#elif defined(ACCU64_RDP_RETAINED_AA)
+    struct trial trials[PHASES][VISITS][AA_MODES][READOUTS][MODES];
 #elif defined(ACCU64_RDP_RETAINED)
     struct trial trials[PHASES][VISITS][READOUTS][MODES];
 #else
@@ -141,6 +146,8 @@ static _Alignas(16) struct {
 } report;
 #ifdef ACCU64_RDP_VISITS
 _Static_assert(sizeof report == 31476, "Visit USB layout");
+#elif defined(ACCU64_RDP_RETAINED_AA)
+_Static_assert(sizeof report == 37112, "Retained AA USB layout");
 #elif defined(ACCU64_RDP_RETAINED)
 _Static_assert(sizeof report == 19192, "Retained USB layout");
 #else
@@ -238,6 +245,9 @@ static bool settle_video(struct trial *r, bool visible)
     if (!wait_line(522))
         return false;
     r->mode_write_beam = vi[4];
+#ifdef ACCU64_RDP_RETAINED_AA
+    vi[0] = r->control;
+#endif
     vi[9] = visible ? VISIBLE_H : 0;
     sync_bus();
     return wait_line(0) && wait_line(522);
@@ -599,6 +609,11 @@ static void verify_frame(struct trial *r)
 static bool measure(struct trial *r, unsigned phase, bool visible)
 {
     r->halfline = lines[phase];
+#ifdef ACCU64_RDP_RETAINED_AA
+    const uint32_t control = r->control;
+#else
+    const uint32_t control = CONTROL;
+#endif
     if (!settle_video(r, visible)) {
         r->failed = BAD_BEAM;
         return false;
@@ -610,7 +625,7 @@ static bool measure(struct trial *r, unsigned phase, bool visible)
     r->control = vi[0];
     r->horizontal = vi[9];
     device_state(r->before);
-    if (!quiet(r->before) || r->control != CONTROL || r->horizontal != (visible ? VISIBLE_H : 0)) {
+    if (!quiet(r->before) || r->control != control || r->horizontal != (visible ? VISIBLE_H : 0)) {
         r->failed = BAD_DEVICE;
         return false;
     }
@@ -688,7 +703,11 @@ int main(void)
     report.version = 2;
     memcpy(report.offsets, offsets, sizeof offsets);
 #elif defined(ACCU64_RDP_RETAINED)
+#ifdef ACCU64_RDP_RETAINED_AA
+    report.version = 4;
+#else
     report.version = 3;
+#endif
     report.first_poll = FIRST_POLL;
     report.poll_step = POLL_STEP;
     report.visits = VISITS;
@@ -731,6 +750,9 @@ int main(void)
                     report.failed = BAD_BEAM;
                 } else {
                     for (unsigned arm = 0; arm < MODES && !report.failed; ++arm) {
+#ifdef ACCU64_RDP_RETAINED_AA
+                        report.warm[arm].control = CONTROL;
+#endif
                         if (measure(&report.warm[arm], 0, arm))
                             ++report.warm_complete;
                         report.failed |= report.warm[arm].failed;
@@ -749,6 +771,23 @@ int main(void)
                                         ++report.complete;
                                     report.failed |= r->failed;
                                 }
+#elif defined(ACCU64_RDP_RETAINED_AA)
+                    for (unsigned phase = 0; phase < PHASES && !report.failed; ++phase)
+                        for (unsigned visit = 0; visit < VISITS && !report.failed; ++visit)
+                            for (unsigned k = 0; k < READOUTS && !report.failed; ++k)
+                                for (unsigned a = 0; a < AA_MODES && !report.failed; ++a)
+                                    for (unsigned i = 0; i < MODES && !report.failed; ++i) {
+                                        const unsigned readout = k ^ (visit & 1);
+                                        const unsigned aa = a ^ ((visit + phase) & 1);
+                                        const unsigned arm = i ^ ((visit + phase) & 1);
+                                        struct trial *const r = &report.trials[phase][visit][aa][readout][arm];
+                                        r->control = CONTROL + aa * AA_CONTROL_STEP;
+                                        r->readout = readout;
+                                        ++report.attempted;
+                                        if (measure(r, phase, arm))
+                                            ++report.complete;
+                                        report.failed |= r->failed;
+                                    }
 #elif defined(ACCU64_RDP_RETAINED)
                     for (unsigned phase = 0; phase < PHASES && !report.failed; ++phase)
                         for (unsigned visit = 0; visit < VISITS && !report.failed; ++visit)

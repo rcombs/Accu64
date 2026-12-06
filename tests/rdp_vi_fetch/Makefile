@@ -34,7 +34,15 @@ build/retained_guest.o: guest.c
 	@echo "    [CC] $< (retained work)"
 	$(CC) -c $(CFLAGS) -DACCU64_RDP_RETAINED -o $@ $<
 
+rdp-vi-retained-aa.z64: N64_LDFLAGS := -Tplacements.ld $(N64_LDFLAGS)
+build/rdp-vi-retained-aa.elf: build/retained_aa_guest.o placements.ld
+
+build/retained_aa_guest.o: guest.c
+	@mkdir -p $(@D)
+	@echo "    [CC] $< (retained work, AA0 and AA1)"
+	$(CC) -c $(CFLAGS) -DACCU64_RDP_RETAINED -DACCU64_RDP_RETAINED_AA -o $@ $<
+
 clean:
-	rm -rf build rdp-vi-fetch.z64 rdp-vi-visits.z64 rdp-vi-retained.z64
+	rm -rf build rdp-vi-fetch.z64 rdp-vi-visits.z64 rdp-vi-retained.z64 rdp-vi-retained-aa.z64
 
 -include build/*.d

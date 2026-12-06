@@ -7,7 +7,7 @@ from pathlib import Path
 import struct
 
 from check_rdp_vi_fetch import (DEVICE_NAMES, FIRST, HEADER, LINES, MI_DP, MODES,
-                                OFFER_COUNT, STEP, VI_NAMES, functional, sample, subtract, union)
+                                NTSC_RGBA16, OFFER_COUNT, STEP, VI_NAMES, functional, sample, subtract, union)
 
 READOUTS = ("mi_only", "mi_and_current")
 VISITS = 4
@@ -94,10 +94,11 @@ def decode(raw):
                 warmup=warm, phases=phases)
 
 
-def functional_issues(data):
+def functional_issues(data, *, measured_control=NTSC_RGBA16):
     phases = {line: [visit[observer] for visit in visits for observer in READOUTS]
               for line, visits in data["phases"].items()}
-    problems = functional(dict(data, phases=phases), 32, allow_missing_cursor=True)
+    problems = functional(dict(data, phases=phases), 32, allow_missing_cursor=True,
+                          measured_control=measured_control)
     if (data["command_hash"], data["warmup"]["blank"]["color_hash"],
             data["warmup"]["blank"]["depth_hash"]) != (0xc29d9ea7, 0x3f4095f7, 0x63a6b4a5):
         problems.append("Command or output hashes")
@@ -146,7 +147,7 @@ def timing_issues(data):
     return problems
 
 
-def summary(data):
+def phase_summary(data):
     phases = {}
     for line, visits in data["phases"].items():
         deltas = [visit["contrasts"] for visit in visits]
@@ -166,10 +167,14 @@ def summary(data):
             dp_cursor_minus_mi_only={mode: union([d["dp_cursor_minus_mi_only"][mode] for d in deltas])
                                      for mode in MODES},
             final_end={name: union([d["final_end"][name] for d in deltas]) for name in READOUTS})
+    return phases
+
+
+def summary(data):
     problems = functional_issues(data)
     return dict(complete=data["complete"], functional_issues=problems,
                 timing_issues=timing_issues(data) if not problems else None,
-                qualified_bands=BANDS, phases=phases)
+                qualified_bands=BANDS, phases=phase_summary(data))
 
 
 def main():

@@ -100,7 +100,7 @@ def quiet(state):
             and not (state["pi_status"] | state["si_status"]) & 3)
 
 
-def functional(data, expected=16, *, allow_missing_cursor=False):
+def functional(data, expected=16, *, allow_missing_cursor=False, measured_control=NTSC_RGBA16):
     failures = []
     if (data["failed"], data["tv"], data["attempted"], data["complete"], data["warm_complete"]) != (
             0, 1, expected, expected, 2):
@@ -126,7 +126,8 @@ def functional(data, expected=16, *, allow_missing_cursor=False):
                 row[name] != frame[name] for name in ("color_hash", "depth_hash", "depth")
             ):
                 failures.append(f"{label} result {row['failed']:#x} or surfaces")
-            if (row["control"] != NTSC_RGBA16 or row["h_start"] != (VISIBLE_H if mode == "visible" else 0)
+            control = NTSC_RGBA16 if visit == "warmup" else measured_control
+            if (row["control"] != control or row["h_start"] != (VISIBLE_H if mode == "visible" else 0)
                     or row["mode_write_beam"] & 0x3fe != 522 or row["line"] != line
                     or [x & 0x3fe for x in row["beam_edge_lines"]] != [line - 2, line]
                     or not quiet(row["devices_before"]) or not quiet(row["devices_after"])):
