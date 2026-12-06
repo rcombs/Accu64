@@ -137,6 +137,16 @@ The decoder lists the compact samples and the page words
 page remains available as `donor_sample.later_page_word_3675f4`.
 Version 1 packets expose their page-based reading of `3675F4`
 and omit the two addresses outside those pages.
+
+Version 3 appends a summary for each page containing `362E40` or
+`376D74`. Each uncached scan records the requested word, the number
+of nonzero halfwords out of 2,048, and a Count bracket. The two
+summaries add 48 bytes and use the existing reserved range. The
+decoder exposes the words under `observed_words` and the counts
+under `page_summaries`. It still reads version 1 and 2 packets.
+Pre-clear values and counts are observations. The summary's
+post-clear OR covers the entire page.
+
 The development trampoline runs first and loads Stage 1 into SP DMEM.
 If RDRAM still needs calibration, the diagnostic lets the SDK map and
 calibrate each chip and postpones the per-chip SDK clears. Calibration
@@ -149,11 +159,10 @@ The observer writes the snapshot only to the reserved physical range
 `3E0000–3E4FFF`. Only after reading all pages does it write and read a
 known pair at disjoint `36D000`. The normal SDK zero sources and
 bulk-clear routine then clear around the snapshot. The application
-reads back the four cleared pages, the three cleared words and the
+reads back all six cleared pages, the three cleared words and the
 cleared pair. It checks two words from the loaded ELF image and
-adds those controls to the packet. The
-early packet also retains two words from the trampoline-loaded DMEM
-image. The ELF links below the first page and starts with at least
+adds those controls to the packet. The early packet also retains
+two words from the trampoline-loaded DMEM image. The ELF links below the first page and starts with at least
 4 MiB of usable memory.
 
 Build with the pinned libdragon source and installed SDK.
