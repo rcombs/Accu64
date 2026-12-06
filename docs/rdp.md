@@ -1568,6 +1568,40 @@ minus width 32 brackets for each edge. The result row scores
 the mean midpoint of width 1's absolute raw DP brackets.
 [Console qualification](qualification.md#settextureimage-width-during-loadblock)
 
+### Width-one 4 KiB LoadBlock holdout
+
+The standalone #1129 companion retains the 16 × 2,048-byte,
+DXT 256 timing control and adds 16 × 4,096 bytes at DXT 128 and
+256. All measured loads use RGBA16, image width one, S=T=0 and a
+load tile with line and TMEM base both zero. Each geometry runs
+from a 2 KiB-aligned source and from an 8-byte-aligned source at
+page offset `7C8`. The shifted source crosses its first 2 KiB
+boundary after 56 bytes.
+
+A full tagged primer runs before each measured list. The timing
+control replaces each LoadBlock with a NOP after the same LoadSync.
+Both arms have the same command counts and a terminal FullSync.
+The guest keeps END acceptance, terminal CURRENT, raw MI.DP and DPC
+counters. The observer keeps H_START zero and SP and AI idle.
+Reciprocal passes preserve signed load-minus-control, size, DXT and
+source-placement contrasts.
+
+After ACK, a separate COPY reads all 2,048 TMEM halfwords with the
+appropriate render pitch. The 2 KiB arm verifies the untouched
+upper half. The LoadSync/NOP arms verify the original tags across
+the whole surface. All arms check source words and framebuffer guards.
+
+```sh
+gmake -C tests/rdp_loadblock_4k N64_INST="$HOME/Library/Developer/Accu64SDK/e356bf3f56f7"
+python3 tools/check_rdp_loadblock_4k.py report.bin --summary --check
+```
+
+Use the shared console queue to collect the raw packet. Omit
+`--summary` for each arm's raw Count and DPC registers.
+`--check-timing` also requires the matched CURRENT and raw-DP
+contrasts to overlap the broad physical bands for each size.
+[Console qualification](qualification.md#width-one-4-kib-loadblock-holdout)
+
 ### Multi-row LoadTLUT and FullSync
 
 IDs 1119 and 1120 use a private RGBA16 texture image, source width 1,
