@@ -84,22 +84,6 @@ static int position(uint32_t base, uint32_t address)
     return row * WIDTH + local;
 }
 
-static struct sample observe_row(uint32_t origin, volatile const uint32_t *output)
-{
-    struct sample s;
-    s.ticks.lo = TICKS_READ() - origin;
-    s.status = *sp_status;
-    s.dram[0] = regs[1];
-    s.mem = regs[0];
-    s.word[0] = output[0];
-    s.word[1] = output[1];
-    s.mi = *mi_interrupt;
-    s.dram[1] = regs[1];
-    s.end_status = *sp_status;
-    s.ticks.hi = TICKS_READ() - origin;
-    return s;
-}
-
 static bool same_row(const struct sample *s, uint32_t base, unsigned row)
 {
     return (s->status & s->end_status & DMA_FLAGS) == DMA_FLAGS &&
@@ -150,8 +134,27 @@ static void observe_transfer(struct trial *t, const struct imem_short_write_geom
         const uint32_t lo = TICKS_READ() - origin;
         const uint32_t status = *sp_status;
         const uint32_t dram = regs[1];
-        t->early_mi |= *mi_interrupt;
+        const bool primary = (status & DMA_FLAGS) == DMA_FLAGS && position(g->source, dram) >= 0;
+        const unsigned cursor_row = (dram - g->source) / STRIDE;
+        while (primary && row < sizeof rows / sizeof *rows && rows[row] < cursor_row)
+            ++row;
+        const bool sample_row = primary && row < sizeof rows / sizeof *rows && rows[row] == cursor_row;
+        const uint32_t mem = sample_row ? regs[0] : 0;
+        const uint32_t mi = *mi_interrupt;
+        t->early_mi |= mi;
         const uint32_t w0 = output[0], w1 = output[1];
+        if (sample_row) {
+            /* Bracket the payload reads with this poll's cursor. Starting
+             * another full poll here can miss a short row on hardware. */
+            struct sample s = {
+                .ticks.lo = lo, .status = status, .dram = {dram, regs[1]},
+                .mem = mem, .mi = mi, .word = {w0, w1},
+            };
+            s.end_status = *sp_status;
+            s.ticks.hi = TICKS_READ() - origin;
+            if (same_row(&s, g->source, rows[row]))
+                t->rows[row++] = s;
+        }
         const uint32_t hi = TICKS_READ() - origin;
 
         if (status & SP_STATUS_DMA_BUSY) {
@@ -161,15 +164,10 @@ static void observe_transfer(struct trial *t, const struct imem_short_write_geom
         } else if (!t->busy.hi) {
             last_not_busy = lo;
         }
-        if ((status & DMA_FLAGS) == DMA_FLAGS && position(g->source, dram) >= 0) {
+        if (primary) {
             last_primary = lo;
             if (!t->full.hi)
                 t->full = (struct bracket){last_not_full, hi};
-            if (row < sizeof rows / sizeof *rows && (dram - g->source) / STRIDE == rows[row]) {
-                const struct sample s = observe_row(origin, output);
-                if (same_row(&s, g->source, rows[row]))
-                    t->rows[row++] = s;
-            }
         } else if (!t->full.hi) {
             last_not_full = lo;
         }

@@ -3786,9 +3786,10 @@ static void dmem_read_once(struct dmem_read_run *r, uint32_t start)
 {
     volatile const uint32_t *const word = short_sp_dmem + RSP_STARTUP_SUM / 4;
     uint32_t before, after, data;
-    /* Keep the single uncached instruction between the cached Count reads.
-       The SP_STATUS probes stay outside this aperture. */
+    /* Keep all four instructions in one I-cache line so a refill cannot
+     * land between the Count reads. SP_STATUS probes stay outside. */
     __asm__ volatile(
+        ".balign 16\n\t"
         "mfc0 %0,$9\n\t"
         "lw %1,0(%3)\n\t"
         "or %1,%1,$0\n\t"
@@ -3870,9 +3871,11 @@ static void score_dmem_read(struct dmem_read_run *r, unsigned arm, unsigned phas
     const uint32_t after = r->after.status & (busy | full);
     const bool active = arm == DMEM_CHAIN_DMA || (arm == DMEM_SINGLE_DMA && !phase);
     const uint32_t elapsed = r->read.hi - r->read.lo;
-    /* Active probes include real DMEM wait and the CPU sampling cost. */
+    /* Active probes include real DMEM wait and the CPU sampling cost.
+     * The early no-DMA control reached 38 Count on a cold direct boot
+     * while the RSP was running and BUSY and FULL stayed clear. */
     const uint32_t minimum = active ? (phase ? 24 : 64) : 8;
-    const uint32_t maximum = active ? (phase ? 160 : 256) : 32;
+    const uint32_t maximum = active ? (phase ? 160 : 256) : 40;
     if (elapsed < minimum || elapsed > maximum)
         r->failed |= DMEM_READ_WAIT;
     if (arm == DMEM_CHAIN_DMA) {
