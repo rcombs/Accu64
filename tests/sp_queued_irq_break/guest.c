@@ -1,0 +1,255 @@
+/* A running SP interrupt followed by BREAK or quiet HALT during two incoming DMAs. */
+#include <libdragon.h>
+#include <cop0.h>
+#include <string.h>
+#include <usb.h>
+
+enum {
+    ROWS = 256, ROW_BYTES = 4096, STRIDE = ROW_BYTES + 4088, SOURCE_PHASE = 0x598,
+    PRIMARY_LOCAL = 0x13f0, PRIMARY_LEN = 0xff8fffff,
+    NEXT_LOCAL = 0xf00, NEXT_WORDS = 16, NEXT_BYTES = 4 * NEXT_WORDS,
+    ENTRY_PC = 0x780, BREAK_PC = 0x7f4, QUIET_PC = 0x800, CODE_WORDS = (QUIET_PC - ENTRY_PC) / 4,
+    BREAK_WORD = 0x0183018d, SENTINEL = 0xdeadface, GUARD = 0x63af5c21, OWNER_ACTIVE = 1,
+    CONSUMER_WAIT = 4096, LIMIT = 2000000, SP_MI = 1, DP_MI = 0x20,
+    SP_BUSY = SP_STATUS_DMA_BUSY, SP_FULL = SP_STATUS_DMA_FULL, SP_DMA = SP_BUSY | SP_FULL,
+    ARMS = 2,
+};
+enum { ARM_QUIET, ARM_BREAK };
+enum { BEFORE, FIRST, FIRST_ACK, CONSUMER, SECOND, SECOND_ACK, AFTER_DRAIN, SAMPLES };
+enum { RELEASE, FIRST_EDGE, ACK_FIRST, CLEAR_OWNER, RESUME, SECOND_EDGE, ACK_SECOND, PROMOTION, DRAIN, EDGES };
+enum { SETUP_FAILURE = 1, FIRST_TIMEOUT = 2, SECOND_TIMEOUT = 4, DRAIN_TIMEOUT = 8 };
+
+static volatile uint32_t *const sp_regs = (void *)0xa4040000;
+static volatile uint32_t *const sp_pc = (void *)0xa4080000;
+static volatile uint32_t *const imem = (void *)0xa4001000;
+static volatile uint32_t *const dmem = (void *)0xa4000000;
+static volatile const uint32_t *const mi = (void *)0xa4300008;
+static volatile uint32_t *const mi_mask = (void *)0xa430000c;
+
+static _Alignas(2048) uint32_t primary[(SOURCE_PHASE + (ROWS - 1) * STRIDE + ROW_BYTES) / 4];
+static _Alignas(64) uint32_t secondary[NEXT_WORDS];
+static volatile uint32_t owner;
+
+struct interval {
+    uint32_t lo, hi;
+};
+struct sample {
+    uint32_t lo, mi, cause, status, dram_lo, local, dram_hi, read_len, write_len, pc, owner, hi;
+};
+struct arm {
+    uint32_t failed, opcode, primary, secondary;
+    struct interval edge[EDGES];
+    struct sample point[SAMPLES];
+    uint32_t imem_errors, guards[2], payload[NEXT_WORDS];
+};
+static _Alignas(16) struct {
+    uint32_t magic, version, ready, started;
+    uint32_t vi_control, dpc_status, ai_len, mi_mask;
+    struct arm arm[ARMS];
+} report;
+
+_Static_assert(sizeof report == 1032, "SP queue IRQ USB packet layout");
+
+static void fence(void)
+{
+    __asm__ volatile("sync" ::: "memory");
+}
+
+static uint32_t phys(const void *p)
+{
+    return (uintptr_t)p & 0x007fffff;
+}
+
+static uint32_t payload_word(unsigned i)
+{
+    return 0x63199000u + i;
+}
+
+static void stage(struct arm *r, unsigned mode, uint32_t program[CODE_WORDS])
+{
+    uint32_t instructions[CODE_WORDS] = {
+        0x340113f0, 0x40810000,                        /* SP_MEM_ADDR = 13F0 */
+        0x3c010000, 0x34210000, 0x40810800,           /* primary source */
+        0x3c01ff8f, 0x3421ffff, 0x40811000,           /* SP_RD_LEN = FF8FFFFF */
+        0x34010f00, 0x40810000,                        /* queue a 64-byte DMEM read */
+        0x3c010000, 0x34210000, 0x40810800,
+        0x3401003f, 0x40811000,
+        0x34015010, 0x40812000,                        /* SIG1, SIG2 and explicit MI.SP */
+        0x40032000, 0x30631000, 0x1060fffd, 0,       /* wait for CPU SIG5 */
+        0x3c010008, 0x40812000,                        /* clear SIG5 */
+        [(BREAK_PC - ENTRY_PC) / 4] = mode == ARM_BREAK ? BREAK_WORD : 0,
+        [(0x7f8 - ENTRY_PC) / 4] = 0x34010002,
+        [(0x7fc - ENTRY_PC) / 4] = 0x40812000,        /* matched quiet HALT */
+    };
+    r->primary = phys(primary + SOURCE_PHASE / 4);
+    r->secondary = phys(secondary);
+    instructions[2] |= r->primary >> 16;
+    instructions[3] |= r->primary & 0xffff;
+    instructions[10] |= r->secondary >> 16;
+    instructions[11] |= r->secondary & 0xffff;
+    memcpy(program, instructions, sizeof instructions);
+
+    /* The incoming rows preserve this private program while they overwrite IMEM. */
+    memset(primary, 0, sizeof primary);
+    for (unsigned row = 0; row < ROWS; ++row) {
+        uint32_t *copy = primary + (SOURCE_PHASE + row * STRIDE) / 4;
+        for (unsigned i = 0; i < CODE_WORDS; ++i) {
+            unsigned offset = (ENTRY_PC + 4 * i - PRIMARY_LOCAL) & 0xfff;
+            copy[offset / 4] = program[i];
+        }
+    }
+    data_cache_hit_writeback(primary, sizeof primary);
+    for (unsigned i = 0; i < CODE_WORDS; ++i)
+        imem[ENTRY_PC / 4 + i] = program[i];
+    volatile uint32_t *const local = dmem + NEXT_LOCAL / 4;
+    local[-1] = local[NEXT_WORDS] = GUARD;
+    for (unsigned i = 0; i < NEXT_WORDS; ++i) {
+        secondary[i] = payload_word(i);
+        local[i] = SENTINEL;
+    }
+    data_cache_hit_writeback(secondary, sizeof secondary);
+    owner = OWNER_ACTIVE;
+    fence();
+    r->opcode = imem[BREAK_PC / 4];
+}
+
+static struct sample sample(uint32_t origin)
+{
+    struct sample s;
+    s.lo = TICKS_READ() - origin;
+    s.mi = *mi;
+    s.cause = C0_CAUSE();
+    s.status = sp_regs[4];
+    s.dram_lo = sp_regs[1];
+    s.local = sp_regs[0];
+    s.dram_hi = sp_regs[1];
+    s.read_len = sp_regs[2];
+    s.write_len = sp_regs[3];
+    s.pc = *sp_pc;
+    s.owner = owner;
+    s.hi = TICKS_READ() - origin;
+    return s;
+}
+
+static bool wait_for(struct interval *edge, volatile const uint32_t *reg, uint32_t mask,
+                     uint32_t want, uint32_t origin)
+{
+    for (;;) {
+        uint32_t before = TICKS_READ() - origin;
+        if ((*reg & mask) == want) {
+            edge->hi = TICKS_READ() - origin;
+            return true;
+        }
+        edge->lo = before;
+        if (before >= LIMIT)
+            return false;
+    }
+}
+
+static void sp_command(struct interval *edge, uint32_t command, uint32_t origin)
+{
+    edge->lo = TICKS_READ() - origin;
+    sp_regs[4] = command;
+    fence();
+    edge->hi = TICKS_READ() - origin;
+}
+
+static bool measure(struct arm *r, unsigned mode)
+{
+    if ((sp_regs[4] & (SP_STATUS_HALTED | SP_DMA)) != SP_STATUS_HALTED) {
+        r->failed = SETUP_FAILURE;
+        return false;
+    }
+    sp_regs[4] = 0x00aaaaae;  /* Clear signals and IRQ, halt, clear BROKE, and clear single step. */
+    fence();
+    uint32_t program[CODE_WORDS];
+    stage(r, mode, program);
+    *sp_pc = ENTRY_PC;
+    sp_regs[4] = (1u << 8) | (1u << 10) | (1u << 16) | (1u << 18) | (1u << 24);
+    fence();
+
+    const uint32_t origin = TICKS_READ();
+    r->point[BEFORE] = sample(origin);
+    sp_command(&r->edge[RELEASE], SP_WSTATUS_CLEAR_HALT, origin);
+    r->edge[FIRST_EDGE].lo = r->edge[RELEASE].lo;
+    if (!wait_for(&r->edge[FIRST_EDGE], mi, SP_MI, SP_MI, origin)) {
+        r->failed = FIRST_TIMEOUT;
+        goto recover;
+    }
+    r->point[FIRST] = sample(origin);
+    sp_command(&r->edge[ACK_FIRST], SP_WSTATUS_CLEAR_INTR, origin);
+    r->point[FIRST_ACK] = sample(origin);
+    while (TICKS_READ() - origin - r->edge[ACK_FIRST].hi < CONSUMER_WAIT) {}
+    r->edge[CLEAR_OWNER].lo = TICKS_READ() - origin;
+    owner = 0;
+    fence();
+    r->edge[CLEAR_OWNER].hi = TICKS_READ() - origin;
+    r->point[CONSUMER] = sample(origin);
+    sp_command(&r->edge[RESUME], SP_WSTATUS_SET_SIG5, origin);
+    r->edge[SECOND_EDGE].lo = r->edge[RESUME].lo;
+    if (!(mode == ARM_BREAK ? wait_for(&r->edge[SECOND_EDGE], mi, SP_MI, SP_MI, origin)
+                           : wait_for(&r->edge[SECOND_EDGE], &sp_regs[4], SP_STATUS_HALTED, SP_STATUS_HALTED, origin))) {
+        r->failed = SECOND_TIMEOUT;
+        goto recover;
+    }
+    r->point[SECOND] = sample(origin);
+    sp_command(&r->edge[ACK_SECOND], SP_WSTATUS_CLEAR_INTR, origin);
+    r->point[SECOND_ACK] = sample(origin);
+    r->edge[PROMOTION].lo = r->edge[ACK_SECOND].lo;
+    if (!wait_for(&r->edge[PROMOTION], &sp_regs[4], SP_FULL, 0, origin)) {
+        r->failed = DRAIN_TIMEOUT;
+        goto recover;
+    }
+    r->edge[DRAIN].lo = r->edge[PROMOTION].lo;
+    if (!wait_for(&r->edge[DRAIN], &sp_regs[4], SP_DMA, 0, origin)) {
+        r->failed = DRAIN_TIMEOUT;
+        goto recover;
+    }
+    r->point[AFTER_DRAIN] = sample(origin);
+    /* CPU local-memory reads follow drain so they cannot grant or stall an active parcel. */
+    for (unsigned i = 0; i < CODE_WORDS; ++i)
+        r->imem_errors += imem[ENTRY_PC / 4 + i] != program[i];
+    volatile const uint32_t *const local = dmem + NEXT_LOCAL / 4;
+    r->guards[0] = local[-1];
+    r->guards[1] = local[NEXT_WORDS];
+    for (unsigned i = 0; i < NEXT_WORDS; ++i)
+        r->payload[i] = local[i];
+    return true;
+
+recover:
+    sp_regs[4] = SP_WSTATUS_SET_HALT | SP_WSTATUS_CLEAR_INTR;
+    fence();
+    return false;
+}
+
+int main(void)
+{
+    disable_interrupts();
+    report.magic = 0x51535032;
+    report.version = 1;
+    report.vi_control = *(volatile const uint32_t *)0xa4400000;
+    report.dpc_status = *(volatile const uint32_t *)0xa410000c;
+    report.ai_len = *(volatile const uint32_t *)0xa4500004;
+    report.mi_mask = *mi_mask;
+    if (!(report.vi_control & 3) && !(report.dpc_status & 0x740) && !report.ai_len && !(*mi & (SP_MI | DP_MI))) {
+        *mi_mask = 0x556;  /* Enable only MI.SP for the IP2 observation. */
+        fence();
+        for (unsigned i = 0; i < ARMS; ++i) {
+            unsigned mode = i == 0 ? ARM_BREAK : ARM_QUIET;
+            ++report.started;
+            if (!measure(&report.arm[i], mode))
+                break;
+        }
+        uint32_t restore = 0;
+        for (unsigned bit = 0; bit < 6; ++bit)
+            restore |= (report.mi_mask & (1u << bit) ? 2u : 1u) << (2 * bit);
+        *mi_mask = restore;
+        fence();
+    }
+    data_cache_hit_writeback(&report, sizeof report);
+    report.ready = 1;
+    data_cache_hit_writeback(&report, 16);
+    if (usb_initialize())
+        usb_write(DATATYPE_RAWBINARY, &report, sizeof report);
+    for (;;) {}
+}
