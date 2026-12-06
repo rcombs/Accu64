@@ -395,6 +395,7 @@ static void emit_retrace(struct text_chunk *, rdp_vi_text_line);
 static void emit_yield(struct text_chunk *, rdp_vi_text_line);
 static void emit_preempt(struct text_chunk *, rdp_vi_text_line);
 static void emit_live_wrap(struct text_chunk *, rdp_vi_text_line);
+static void emit_visible_resume(struct text_chunk *, rdp_vi_text_line);
 static void emit_renderer_tail(struct text_chunk *, rdp_vi_text_line);
 static void emit_producer(struct text_chunk *, rdp_vi_text_line);
 static void emit_census(struct text_chunk *, rdp_vi_text_line);
@@ -402,6 +403,10 @@ static void emit_fill_cost(struct text_chunk *, rdp_vi_text_line);
 
 void accu_rdp_vi_emit(unsigned id, struct text_chunk *chunk, rdp_vi_text_line emit)
 {
+    if (id == RDP_VI_VISIBLE_RESUME) {
+        emit_visible_resume(chunk, emit);
+        return;
+    }
     if (id == RDP_VI_YIELD_WRAP) {
         emit_live_wrap(chunk, emit);
         return;
@@ -1902,6 +1907,334 @@ __attribute__((cold)) static void emit_renderer_tail(struct text_chunk *chunk, r
     }
 }
 
+enum {
+    RESUME_LIVE, RESUME_NO_YIELD, RESUME_DRAINED, RESUME_ARMS,
+    RESUME_REQUEST_AT = 3000, RESUME_AT = 12500, RESUME_AUDIO_AT = 30000,
+};
+
+enum resume_sample {
+    RESUME_YIELD_STATE, RESUME_BEFORE, RESUME_AFTER, RESUME_MIDDLE,
+    RESUME_FINAL, RESUME_AUDIO, RESUME_TERMINAL, RESUME_SAMPLES,
+};
+
+struct resume_run {
+    struct wrap_snapshot state[RESUME_SAMPLES];
+    struct wrap_sp first, final, audio;
+    struct rdp_vi_bracket request, prefix, current, dp;
+    uint32_t beam[RESUME_SAMPLES], launch_vi, h_start, origin, ai[2];
+    uint32_t segments, pixels[6], after_dp_ack, failed;
+};
+
+static struct resume_run resume_runs[YIELD_REPEATS][RESUME_ARMS]
+    __attribute__((section(".gnu.linkonce.b.accu64_yield_resume")));
+static unsigned resume_count;
+
+__attribute__((cold)) static void resume_sample(struct resume_run *r, unsigned sample,
+                                                 uint32_t start)
+{
+    r->state[sample] = wrap_snapshot(start);
+    r->beam[sample] = paced_vi[4];
+    r->state[sample].tick.hi = TICKS_READ() - start;
+}
+
+__attribute__((cold)) static bool resume_irq(struct resume_run *r, struct yield_poll *p,
+                                             struct wrap_sp *sp, unsigned launch,
+                                             unsigned sample, uint32_t middle, uint32_t limit)
+{
+    sp->release = p->out->release[launch];
+    uint32_t last_clear = sp->release.lo;
+    while (TICKS_READ() - p->start < limit) {
+        const uint32_t lo = TICKS_READ() - p->start;
+        const uint32_t mi = *mi_interrupt;
+        const uint32_t hi = TICKS_READ() - p->start;
+        if (!(mi & MI_DP))
+            p->last_dp_clear = lo;
+        if (mi & MI_SP) {
+            sp->irq = (struct rdp_vi_bracket){last_clear, hi};
+            sp->mi = mi;
+            sp->status = *sp_status;
+            sp->pc = *(volatile uint32_t *)0xa4080000;
+            if (sample < RESUME_SAMPLES)
+                resume_sample(r, sample, p->start);
+            *sp_status = SP_WSTATUS_CLEAR_INTR;
+            dma_barrier();
+            sp->after_ack = *mi_interrupt;
+            return true;
+        }
+        if (middle && !r->state[RESUME_MIDDLE].tick.hi && dpc[DPC_END] == middle)
+            resume_sample(r, RESUME_MIDDLE, p->start);
+        last_clear = lo;
+    }
+    return false;
+}
+
+static bool resume_sp_matches(const struct wrap_sp *s, unsigned status, unsigned pc)
+{
+    return s->irq.hi && (s->mi & MI_SP) && (s->status & 0x3cf) == status &&
+           s->pc == pc && !(s->after_ack & MI_SP);
+}
+
+static bool resume_range(const struct wrap_snapshot *s, uint32_t end)
+{
+    return s->tick.hi && s->start == wrap_base && s->end == end &&
+           s->current >= wrap_base && s->current <= end &&
+           !(s->status & (WRAP_FREEZE | WRAP_FLAGS));
+}
+
+/* Keep this observer independent of the already qualified #1151 polling
+ * loop. Reusing wrap_drain changes its compiled MMIO cadence. */
+__attribute__((cold)) static bool resume_drain(struct resume_run *r, struct yield_poll *p,
+                                               uint32_t end)
+{
+    uint32_t last_dp_clear = p->last_dp_clear;
+    const struct wrap_snapshot *final = &r->state[RESUME_FINAL];
+    uint32_t last_short = final->current < end ? final->tick.lo : 0;
+    while (TICKS_READ() - p->start < TICKS_FROM_MS(30)) {
+        const struct wrap_snapshot s = wrap_snapshot(p->start);
+        if (!r->current.hi) {
+            if (s.current == end)
+                r->current = (struct rdp_vi_bracket){last_short, s.tick.hi};
+            else
+                last_short = s.tick.lo;
+        }
+        if (s.mi & MI_DP) {
+            r->dp = (struct rdp_vi_bracket){last_dp_clear, s.tick.hi};
+            r->state[RESUME_TERMINAL] = s;
+            r->beam[RESUME_TERMINAL] = paced_vi[4];
+            *mi_mode = 0x800;
+            dma_barrier();
+            r->after_dp_ack = *mi_interrupt;
+            paced_inflight = false;
+            return true;
+        }
+        last_dp_clear = s.tick.lo;
+    }
+    return false;
+}
+
+__attribute__((cold)) static bool resume_trial(struct resume_run *r, unsigned arm)
+{
+    const bool request_yield = arm != RESUME_NO_YIELD;
+    const bool drain_first = arm == RESUME_DRAINED;
+    const uint32_t prefix = wrap_base + 4 * (WRAP_HEAD_WORDS + 2 * WRAP_PAD);
+    const uint32_t middle = prefix + 4 * WRAP_MID_WORDS;
+    const uint32_t end = prefix + 4 * (PACED_COMMAND_WORDS - WRAP_HEAD_WORDS);
+    const uint32_t starts[] = {wrap_base, 0, 0};
+    const uint32_t ends[] = {prefix, middle, end};
+    const uint32_t limit = TICKS_FROM_MS(30);
+    const unsigned bottom = sizeof paced_pixels / sizeof *paced_pixels - PACED_WIDTH / 2;
+    volatile uint32_t *const pixels = UncachedAddr(paced_pixels);
+    const unsigned samples[] = {0, WRAP_TAIL_ROW * (PACED_WIDTH / 2) - 2,
+                                WRAP_TAIL_ROW * (PACED_WIDTH / 2), bottom,
+                                PACED_WIDTH / 2 - 1, bottom + PACED_WIDTH / 2 - 1};
+    const uint32_t guard = 0x6b9d6b9d;
+    for (unsigned i = 0; i < 6; ++i)
+        pixels[samples[i]] = i >= 4 ? guard : 0;
+    dma_barrier();
+
+    accu_rsp_yield_paced_offers(starts, ends);
+    struct yield_run trace = {0};
+    struct yield_poll poll = {.out = &trace};
+    if (!begin_yield(&poll, wrap_base - 8, true)) {
+        r->failed |= WRAP_SETUP;
+        return false;
+    }
+    /* begin_yield also clears the original fixture's final pixel. */
+    pixels[samples[5]] = guard;
+    dma_barrier();
+    r->launch_vi = trace.beam;
+    r->ai[0] = trace.ai_launch;
+    r->origin = paced_vi[1];
+    r->h_start = paced_vi[9];
+    preempt_release(&poll, 0, RSP_GFX_ENTRY, false);
+    preempt_at(&poll, RESUME_REQUEST_AT);
+    r->request.lo = TICKS_READ() - poll.start;
+    if (request_yield) {
+        *sp_status = SP_WSTATUS_SET_SIG0;
+        dma_barrier();
+    }
+    r->request.hi = TICKS_READ() - poll.start;
+
+    if (!resume_irq(r, &poll, &r->first, 0, request_yield ? RESUME_YIELD_STATE : RESUME_FINAL,
+                    request_yield ? 0 : middle, limit))
+        goto stopped;
+    if (request_yield && r->first.pc == RSP_GFX_PACED_RESUME) {
+        if (!resume_sp_matches(&r->first, 0x3c3, RSP_GFX_PACED_RESUME))
+            r->failed |= WRAP_SP;
+        if (drain_first) {
+            uint32_t last_short = r->state[RESUME_YIELD_STATE].tick.lo;
+            while (TICKS_READ() - poll.start < limit) {
+                const uint32_t before = TICKS_READ() - poll.start;
+                if (dpc[DPC_CURRENT] == prefix) {
+                    r->prefix = (struct rdp_vi_bracket){last_short, TICKS_READ() - poll.start};
+                    break;
+                }
+                last_short = before;
+            }
+            if (!r->prefix.hi)
+                r->failed |= WRAP_BACKLOG;
+        }
+        preempt_at(&poll, RESUME_AT);
+        resume_sample(r, RESUME_BEFORE, poll.start);
+        preempt_release(&poll, 1, RSP_GFX_PACED_RESUME, false);
+        resume_sample(r, RESUME_AFTER, poll.start);
+        if (!resume_irq(r, &poll, &r->final, 1, RESUME_FINAL, middle, limit))
+            goto stopped;
+    } else {
+        if (request_yield) {
+            r->failed |= WRAP_SP;
+            r->state[RESUME_FINAL] = r->state[RESUME_YIELD_STATE];
+            r->beam[RESUME_FINAL] = r->beam[RESUME_YIELD_STATE];
+        }
+        r->final = r->first;
+    }
+    if (r->final.pc != RSP_GFX_PACED_HALT || (r->final.status & 3) != 3)
+        goto stopped;
+    if (!resume_sp_matches(&r->final, 0x243, RSP_GFX_PACED_HALT))
+        r->failed |= WRAP_SP;
+    r->segments = accu_rsp_yield_segments();
+
+    if (drain_first && !resume_drain(r, &poll, end))
+        goto stopped;
+    preempt_at(&poll, RESUME_AUDIO_AT);
+    resume_sample(r, RESUME_AUDIO, poll.start);
+    r->ai[1] = paced_ai[2];
+    preempt_release(&poll, 2, RSP_AUDIO_ENTRY, false);
+    if (!resume_irq(r, &poll, &r->audio, 2, RESUME_SAMPLES, 0, limit))
+        goto stopped;
+    if (!drain_first && !resume_drain(r, &poll, end))
+        goto stopped;
+
+    if ((r->launch_vi & 0x3feu) != YIELD_PHASE || r->h_start != PACED_VI_H ||
+        r->origin != PhysicalAddr(paced_scanout))
+        r->failed |= WRAP_SETUP;
+    if (!resume_sp_matches(&r->audio, 0x043, RSP_AUDIO_HALT) ||
+        r->segments != RSP_GFX_SEGMENTS)
+        r->failed |= WRAP_SP;
+    if (!resume_range(&r->state[RESUME_MIDDLE], middle) ||
+        !resume_range(&r->state[RESUME_FINAL], end) ||
+        !resume_range(&r->state[RESUME_AUDIO], end))
+        r->failed |= WRAP_PENDING;
+    if (request_yield) {
+        const struct wrap_snapshot *yield = &r->state[RESUME_YIELD_STATE];
+        const struct wrap_snapshot *before = &r->state[RESUME_BEFORE];
+        const struct wrap_snapshot *after = &r->state[RESUME_AFTER];
+        /* End the prefix with FillRectangle and PipeSync. */
+        if (!resume_range(yield, prefix) || yield->current > prefix - 16 ||
+            !resume_range(before, prefix) || !resume_range(after, prefix) ||
+            (drain_first ? before->current != prefix || after->current != prefix
+                         : before->current > prefix - 16 || after->current > prefix - 16))
+            r->failed |= WRAP_BACKLOG;
+    }
+    const struct wrap_snapshot *audio = &r->state[RESUME_AUDIO];
+    /* The last rectangle precedes the closing PipeSync and FullSync. */
+    if ((!drain_first && (r->state[RESUME_FINAL].current > end - 24 || audio->current > end - 24)) ||
+        (drain_first && audio->current != end))
+        r->failed |= WRAP_BACKLOG;
+    if (!r->current.hi || !r->dp.hi || (r->after_dp_ack & MI_DP) ||
+        (audio->mi & MI_DP) || r->state[RESUME_TERMINAL].current != end ||
+        !resume_range(&r->state[RESUME_TERMINAL], end) ||
+        (r->state[RESUME_TERMINAL].status & DPC_BUSY) ||
+        (drain_first ? r->dp.hi >= r->audio.release.lo : r->dp.lo <= r->audio.release.hi))
+        r->failed |= WRAP_DP;
+    for (unsigned i = 0; i < 6; ++i) {
+        r->pixels[i] = pixels[samples[i]];
+        if (r->pixels[i] != (i >= 4 ? guard : i >= 2 ? PACED_PIXEL : WRAP_FIRST_COLOR))
+            r->failed |= WRAP_SURFACE;
+    }
+    if (!r->ai[0] || !accu_overlap_ai_drain())
+        r->failed |= WRAP_AI;
+    return true;
+
+stopped:
+    r->failed |= WRAP_SP;
+    return false;
+}
+
+__attribute__((cold)) static void visible_resume_case(struct accu_result *result)
+{
+    resume_count = 0;
+    if (get_tv_type() != TV_NTSC) {
+        accu_skip(result, 1);
+        return;
+    }
+    if (!setup_live_wrap(result))
+        return;
+
+    struct dmem_bw_video video;
+    accu_dmem_bw_video(&video, true, false);
+    /* Leave one untouched word at the right edge of each framebuffer row. */
+    uint32_t *high = frame_commands + WRAP_HIGH_OFFSET;
+    for (unsigned i = 0; i < PACED_FILL_COUNT; ++i) {
+        const unsigned index = 10 + 6 * i + (i >= 3 ? 2 * WRAP_PAD : 0);
+        high[index] -= 2u << 14;
+    }
+    /* Leave a real draw beyond the early fetch window at the first yield. */
+    uint32_t *third = high + WRAP_HEAD_WORDS - 6;
+    uint32_t third_draw[6];
+    memcpy(third_draw, third, sizeof third_draw);
+    memset(third, 0, 2 * WRAP_PAD * sizeof *third);
+    memcpy(third + 2 * WRAP_PAD, third_draw, sizeof third_draw);
+    data_cache_hit_writeback(high, (PACED_COMMAND_WORDS + 2 * WRAP_PAD) * sizeof *high);
+    if (!accu_vi_start_scanout(PACED_VI_CONTROL, PACED_VI_H, 0x002501ff) ||
+        !paced_wait_line(2) || !paced_wait_line(0) || !paced_wait_line(2)) {
+        accu_exact(result, WRAP_SETUP, 0);
+        return;
+    }
+
+    uint32_t failed = 0;
+    for (unsigned rep = 0; rep < YIELD_REPEATS; ++rep)
+        for (unsigned slot = 0; slot < RESUME_ARMS; ++slot) {
+            const unsigned arm = rep & 1 ? RESUME_ARMS - 1 - slot : slot;
+            struct resume_run *r = &resume_runs[rep][arm];
+            *r = (struct resume_run){0};
+            ++resume_count;
+            const bool complete = resume_trial(r, arm);
+            failed |= r->failed << (8 * arm);
+            if (!complete)
+                goto done;
+        }
+done:
+    accu_exact(result, failed, 0);
+}
+
+__attribute__((cold)) static void emit_visible_resume(struct text_chunk *chunk, rdp_vi_text_line emit)
+{
+    for (unsigned i = 0; i < resume_count; ++i) {
+        const unsigned rep = i / RESUME_ARMS, slot = i % RESUME_ARMS;
+        const unsigned arm = rep & 1 ? RESUME_ARMS - 1 - slot : slot;
+        const struct resume_run *r = &resume_runs[rep][arm];
+        emit(chunk, "ACCU64/1 GFXRESUME %u %u %u %02x %u %03x %08x %06x %03x %03x %u %u %u %u\n",
+             RDP_VI_VISIBLE_RESUME, rep, arm, r->failed, r->segments, r->launch_vi, r->h_start,
+             r->origin, r->ai[0], r->ai[1], r->request.lo, r->request.hi, r->prefix.lo, r->prefix.hi);
+        const struct wrap_sp *const edges[] = {&r->first, &r->final, &r->audio};
+        for (unsigned j = 0; j < 3; ++j) {
+            const struct wrap_sp *s = edges[j];
+            if (!s->release.hi)
+                continue;
+            const struct rdp_vi_bounds rel = renderer_interval(s->irq, r->audio.release);
+            emit(chunk, "ACCU64/1 GFXRESUMESP %u %u %u %u %u %u %u %u %03x %03x %02x %02x %d %d\n",
+                 RDP_VI_VISIBLE_RESUME, rep, arm, j, s->release.lo, s->release.hi, s->irq.lo, s->irq.hi,
+                 s->pc, s->status, s->mi, s->after_ack, rel.lower, rel.upper);
+        }
+        for (unsigned j = 0; j < RESUME_SAMPLES; ++j) {
+            const struct wrap_snapshot *s = &r->state[j];
+            if (!s->tick.hi)
+                continue;
+            const struct rdp_vi_bounds rel = renderer_interval(s->tick, r->audio.release);
+            emit(chunk, "ACCU64/1 GFXRESUMEDPC %u %u %u %u %u %u %06x %06x %06x %03x %02x %03x %d %d %d\n",
+                 RDP_VI_VISIBLE_RESUME, rep, arm, j, s->tick.lo, s->tick.hi, s->start, s->end,
+                 s->current, s->status, s->mi, r->beam[j], (int32_t)(s->end - s->current),
+                 rel.lower, rel.upper);
+        }
+        const struct rdp_vi_bounds dp = renderer_interval(r->dp, r->audio.release);
+        emit(chunk, "ACCU64/1 GFXRESUMEDP %u %u %u %u %u %u %u %02x %d %d %08x %08x %08x %08x %08x %08x\n",
+             RDP_VI_VISIBLE_RESUME, rep, arm, r->current.lo, r->current.hi, r->dp.lo, r->dp.hi,
+             r->after_dp_ack, dp.lower, dp.upper, r->pixels[0], r->pixels[1], r->pixels[2],
+             r->pixels[3], r->pixels[4], r->pixels[5]);
+    }
+}
+
 static bool preempt_trial(struct preempt_run *run, bool longer, uint32_t start_bus)
 {
     struct yield_run *r = &run->trace;
@@ -2531,5 +2864,6 @@ const struct accu_test accu_rdp_vi_tests[] = {
     {RDP_FILL_COST, "rdp.fill-rectangle-completion", fill_cost_case},
     {RDP_VI_YIELD_WRAP, "rdp.rsp-graphics-yield-wrap", live_wrap_case},
     {RDP_VI_RENDERER_TAIL, "rdp.rsp-graphics-renderer-tail", renderer_tail_case},
+    {RDP_VI_VISIBLE_RESUME, "rdp.rsp-visible-yield-resume", visible_resume_case},
     {0},
 };
