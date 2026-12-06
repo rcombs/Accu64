@@ -18,7 +18,15 @@ all: rdp-vi-fetch.z64
 
 build/rdp-vi-fetch.elf: build/guest.o
 
+rdp-vi-visits.z64: N64_LDFLAGS := -Tplacements.ld $(N64_LDFLAGS)
+build/rdp-vi-visits.elf: build/visit_guest.o placements.ld
+
+build/visit_guest.o: guest.c
+	@mkdir -p $(@D)
+	@echo "    [CC] $< (cursor visits)"
+	$(CC) -c $(CFLAGS) -DACCU64_RDP_VISITS -o $@ $<
+
 clean:
-	rm -rf build rdp-vi-fetch.z64
+	rm -rf build rdp-vi-fetch.z64 rdp-vi-visits.z64
 
 -include build/*.d

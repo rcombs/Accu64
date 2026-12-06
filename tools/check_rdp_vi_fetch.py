@@ -100,11 +100,11 @@ def quiet(state):
             and not (state["pi_status"] | state["si_status"]) & 3)
 
 
-def functional(data):
+def functional(data, expected=16):
     failures = []
     if (data["failed"], data["tv"], data["attempted"], data["complete"], data["warm_complete"]) != (
-            0, 1, 16, 16, 2):
-        failures.append(f"setup {data['failed']:#x}, {data['complete']}/16 completed")
+            0, 1, expected, expected, 2):
+        failures.append(f"setup {data['failed']:#x}, {data['complete']}/{expected} completed")
     vi = data["vi"]
     if (vi["control"], vi["origin"], vi["width"], vi["h_start"], vi["v_start"],
             vi["v_sync"], vi["h_sync"], vi["leap"]) != (
@@ -181,7 +181,7 @@ def union(brackets):
     return [min(lo for lo, _ in brackets), max(hi for _, hi in brackets)]
 
 
-def summarize(data):
+def summarize(data, expected=16):
     phases = {}
     for line, visits in data["phases"].items():
         arms = {}
@@ -207,7 +207,7 @@ def summarize(data):
             **{event: union([d[event] for d in matched]) for event in (
                 "current_at_end_from_final_end", "raw_dp_from_final_end", "raw_dp_from_current_at_end")},
             offer_count=union([bracket for d in matched for bracket in d["offer_count"]])))
-    problems = functional(data)
+    problems = functional(data, expected)
     return dict(failed=data["failed"], complete=data["complete"], functional_issues=problems,
                 scanout_issues=scanout(data) if not problems else None, phases=phases)
 

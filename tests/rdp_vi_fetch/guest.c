@@ -34,6 +34,16 @@ static const struct footprint footprints[] = {
     {12, 12, 92, 32}, {136, 16, 96, 36}, {16, 70, 112, 40}, {140, 76, 88, 34},
 };
 
+#ifdef ACCU64_RDP_VISITS
+#define FETCH_ARENA __attribute__((section(".fetch_arena")))
+enum { OBS_VISITS = 2, READOUTS = 3, LANDMARKS = 5 };
+enum { SPARSE, CURSOR_ONLY, COLOR_DEPTH };
+/* Group 8, first cyan triangle, first cyan group, group 20, terminal END. */
+static const uint32_t offsets[LANDMARKS] = {5992, 9184, 9712, 14920, 17904};
+#else
+#define FETCH_ARENA
+#endif
+
 static _Alignas(2048) struct {
     _Alignas(2048) uint32_t list[8192];
     _Alignas(2048) uint32_t texture[2][TEX_WORDS];
@@ -41,7 +51,7 @@ static _Alignas(2048) struct {
     _Alignas(2048) uint32_t depth[FRAME_WORDS + 2 * GUARD_COUNT];
     _Alignas(2048) uint16_t scan[SCAN_WIDTH * SCAN_HEIGHT];
     _Alignas(64) uint32_t prime[64];
-} arena;
+} arena FETCH_ARENA;
 static uint32_t ends[OFFERS];
 
 struct bracket { uint32_t lo, hi; };
@@ -50,6 +60,23 @@ struct snapshot {
     struct bracket count;
     uint32_t end, current, status, mi, beam;
 };
+#ifdef ACCU64_RDP_VISITS
+struct cursor_read {
+    struct bracket count;
+    uint32_t current;
+};
+struct landmark {
+    struct cursor_read below, first;
+    struct snapshot before, after;
+    struct bracket readout;
+    uint32_t colors[4], depths[4];
+};
+struct observer {
+    unsigned next;
+    struct cursor_read previous;
+};
+_Static_assert(sizeof(struct landmark) == 120, "Landmark layout");
+#endif
 struct trial {
     uint32_t failed, halfline, control, horizontal, mode_write_beam;
     uint32_t epoch, edge_lo, previous_line, launch_line;
@@ -58,17 +85,37 @@ struct trial {
     struct snapshot pre_final, cuts[CUTS], terminal;
     uint32_t ack, pixels[4], depths[4], color_hash, depth_hash, guard_errors;
     struct offer offers[OFFERS];
+#ifdef ACCU64_RDP_VISITS
+    uint32_t readout;
+    struct landmark marks[LANDMARKS];
+#endif
 };
-_Static_assert(sizeof(struct snapshot) == 28 && sizeof(struct trial) == 600, "Trial layout");
+_Static_assert(sizeof(struct snapshot) == 28, "Snapshot layout");
+#ifdef ACCU64_RDP_VISITS
+_Static_assert(sizeof(struct trial) == 1204, "Visit trial layout");
+#else
+_Static_assert(sizeof(struct trial) == 600, "Trial layout");
+#endif
 
 static _Alignas(16) struct {
     uint32_t magic, version, ready, failed, tv, attempted, complete, warm_complete,
              base, end, texture, color, depth, scan, group_count, step, first, offered,
              delays[CUTS], launch_lines[PHASES], vi[VI_REGS], checksum;
+#ifdef ACCU64_RDP_VISITS
+    uint32_t offsets[LANDMARKS];
+#endif
     struct trial warm[MODES];
+#ifdef ACCU64_RDP_VISITS
+    struct trial trials[PHASES][OBS_VISITS][READOUTS][MODES];
+#else
     struct trial trials[PHASES][VISITS][MODES];
+#endif
 } report;
+#ifdef ACCU64_RDP_VISITS
+_Static_assert(sizeof report == 31476, "Visit USB layout");
+#else
 _Static_assert(sizeof report == 10952, "USB layout");
+#endif
 
 static uint32_t bus(const void *p)
 {
@@ -324,6 +371,91 @@ static void record_events(struct trial *r, const struct snapshot *s)
     }
 }
 
+#ifdef ACCU64_RDP_VISITS
+static struct cursor_read read_cursor(uint32_t epoch)
+{
+    struct cursor_read read;
+    read.count.lo = TICKS_READ() - epoch;
+    read.current = dp[CURRENT];
+    read.count.hi = TICKS_READ() - epoch;
+    return read;
+}
+
+static void record_landmarks(struct trial *r, struct observer *o, struct cursor_read read,
+                             uint32_t offered)
+{
+    if (read.current < report.base || read.current > offered)
+        return;
+    if (o->next < LANDMARKS && read.current >= report.base + offsets[o->next]) {
+        struct landmark mark = {.below = o->previous, .first = read};
+        mark.before = sample(r->epoch);
+        mark.readout.lo = TICKS_READ() - r->epoch;
+        if (r->readout == COLOR_DEPTH) {
+            const volatile uint32_t *const color = UncachedAddr(arena.color);
+            const volatile uint32_t *const depth = UncachedAddr(arena.depth);
+            for (unsigned i = 0; i < sizeof footprints / sizeof *footprints; ++i) {
+                const struct footprint *const f = &footprints[i];
+                const unsigned at = GUARD_COUNT + (f->y * WIDTH + f->x + 8) / 2;
+                mark.colors[i] = color[at];
+                mark.depths[i] = depth[at];
+            }
+        }
+        mark.readout.hi = TICKS_READ() - r->epoch;
+        mark.after = sample(r->epoch);
+        do {
+            r->marks[o->next++] = mark;
+        } while (o->next < LANDMARKS && read.current >= report.base + offsets[o->next]);
+    }
+    o->previous = read;
+}
+
+static void observe_final(struct trial *r, struct observer *o)
+{
+    const unsigned target = FIRST + (OFFERS - 1) * STEP;
+    unsigned cut = 0;
+    r->fetched.lo = r->irq.lo = r->offers[OFFERS - 1].count.lo;
+    do {
+        if (cut < CUTS && TICKS_READ() - r->epoch >= target + delays[cut]) {
+            const struct snapshot s = sample(r->epoch);
+            r->cuts[cut++] = s;
+            record_events(r, &s);
+            record_landmarks(r, o, (struct cursor_read){s.count, s.current}, report.end);
+        } else {
+            const struct cursor_read read = read_cursor(r->epoch);
+            if (!r->fetched.hi) {
+                if (read.current == report.end)
+                    r->fetched.hi = read.count.hi;
+                else
+                    r->fetched.lo = read.count.lo;
+            }
+            if (!r->irq.hi) {
+                const uint32_t before = TICKS_READ() - r->epoch;
+                if (*mi & MI_DP)
+                    r->irq.hi = TICKS_READ() - r->epoch;
+                else
+                    r->irq.lo = before;
+            }
+            record_landmarks(r, o, read, report.end);
+        }
+    } while ((cut < CUTS || !r->fetched.hi || !r->irq.hi) && TICKS_READ() - r->epoch < LIMIT);
+}
+#endif
+
+#ifndef ACCU64_RDP_VISITS
+__attribute__((always_inline)) inline
+#endif
+static void complete_final(struct trial *r)
+{
+    r->terminal = sample(r->epoch);
+    if (r->irq.hi)
+        ack_dp();
+    r->ack = *mi;
+    if (!r->fetched.hi || !r->irq.hi || r->terminal.current != report.end ||
+        r->terminal.end != report.end || (r->terminal.status & (DPC_BUSY | FREEZE)) ||
+        !(r->terminal.mi & MI_DP) || (r->ack & MI_DP))
+        r->failed |= BAD_DP;
+}
+
 static void after_final(struct trial *r)
 {
     const uint32_t target = FIRST + (OFFERS - 1) * STEP;
@@ -351,14 +483,7 @@ static void after_final(struct trial *r)
         }
     } while ((!r->fetched.hi || !r->irq.hi) && TICKS_READ() - r->epoch < LIMIT);
 
-    r->terminal = sample(r->epoch);
-    if (r->irq.hi)
-        ack_dp();
-    r->ack = *mi;
-    if (!r->fetched.hi || !r->irq.hi || r->terminal.current != report.end ||
-        r->terminal.end != report.end || (r->terminal.status & (DPC_BUSY | FREEZE)) ||
-        !(r->terminal.mi & MI_DP) || (r->ack & MI_DP))
-        r->failed |= BAD_DP;
+    complete_final(r);
 }
 
 static void verify_frame(struct trial *r)
@@ -411,12 +536,21 @@ static bool measure(struct trial *r, unsigned phase, bool visible)
     sync_bus();
     r->start.hi = TICKS_READ() - r->epoch;
 
+#ifdef ACCU64_RDP_VISITS
+    struct observer observer = {.previous = {r->start, report.base}};
+#endif
     const unsigned last = OFFERS - 1;
     for (unsigned i = 0; i < OFFERS; ++i) {
         const uint32_t target = FIRST + STEP * i;
         if (i == last) {
             wait_until(r->epoch, target - PRE_FINAL);
             r->pre_final = sample(r->epoch);
+#ifdef ACCU64_RDP_VISITS
+            if (r->readout != SPARSE) {
+                const struct snapshot *s = &r->pre_final;
+                record_landmarks(r, &observer, (struct cursor_read){s->count, s->current}, ends[i - 1]);
+            }
+#endif
         }
         struct offer *const o = &r->offers[i];
         wait_until(r->epoch, target);
@@ -427,8 +561,20 @@ static bool measure(struct trial *r, unsigned phase, bool visible)
         o->end = ends[i];
         if (o->count.lo < target || o->count.hi > target + 192)
             r->failed |= BAD_SCHEDULE;
+#ifdef ACCU64_RDP_VISITS
+        if (r->readout != SPARSE && i != last)
+            record_landmarks(r, &observer, read_cursor(r->epoch), o->end);
+#endif
     }
-    after_final(r);
+#ifdef ACCU64_RDP_VISITS
+    if (r->readout != SPARSE) {
+        observe_final(r, &observer);
+        complete_final(r);
+        if (observer.next != LANDMARKS)
+            r->failed |= BAD_RANGE;
+    } else
+#endif
+        after_final(r);
     if (r->pre_final.end != ends[last - 1] || (r->pre_final.mi & MI_DP) ||
         (r->pre_final.status & FREEZE))
         r->failed |= BAD_RANGE;
@@ -449,7 +595,12 @@ static bool measure(struct trial *r, unsigned phase, bool visible)
 int main(void)
 {
     report.magic = MAGIC;
+#ifdef ACCU64_RDP_VISITS
+    report.version = 2;
+    memcpy(report.offsets, offsets, sizeof offsets);
+#else
     report.version = 1;
+#endif
     report.tv = get_tv_type();
     report.base = bus(arena.list);
     report.texture = bus(arena.texture);
@@ -488,6 +639,21 @@ int main(void)
                             ++report.warm_complete;
                         report.failed |= report.warm[arm].failed;
                     }
+#ifdef ACCU64_RDP_VISITS
+                    for (unsigned phase = 0; phase < PHASES && !report.failed; ++phase)
+                        for (unsigned visit = 0; visit < OBS_VISITS && !report.failed; ++visit)
+                            for (unsigned k = 0; k < READOUTS && !report.failed; ++k)
+                                for (unsigned i = 0; i < MODES && !report.failed; ++i) {
+                                    const unsigned observer = visit ? READOUTS - 1 - k : k;
+                                    const unsigned arm = i ^ ((visit + phase) & 1);
+                                    struct trial *const r = &report.trials[phase][visit][observer][arm];
+                                    r->readout = observer;
+                                    ++report.attempted;
+                                    if (measure(r, phase, arm))
+                                        ++report.complete;
+                                    report.failed |= r->failed;
+                                }
+#else
                     for (unsigned phase = 0; phase < PHASES && !report.failed; ++phase)
                         for (unsigned visit = 0; visit < VISITS && !report.failed; ++visit)
                             for (unsigned i = 0; i < MODES && !report.failed; ++i) {
@@ -498,6 +664,7 @@ int main(void)
                                     ++report.complete;
                                 report.failed |= r->failed;
                             }
+#endif
                 }
             }
         }
