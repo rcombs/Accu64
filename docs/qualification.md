@@ -307,6 +307,49 @@ The standalone uses its own geometry and END schedule.
 
 [Fixture and decoder](rdp.md#long-mapped-rdp-tail-after-final-sp)
 
+## Long post-SP tail with far and near depth clears
+
+The same 59,568 mapped command bytes and hash `333EF487` as the
+long post-SP fixture ran on two cold direct SummerCart64 boots of
+ROM `0112ed0205b2e626c06432be24b066c9d4d3d308d62fdc1b6d5d4b49f96d8773`.
+The NTSC console used its Expansion Pak, four neutral ports and
+libdragon `e356bf3f56f7`. The measured relay-off intervals were
+5.022 and 5.030 s. Both boots completed all 32 measured trials
+and the two warmups. The far clear retained the parent color
+and Z hashes `3F4095F7/96F24D65`. The near clear retained the
+unpainted color and Z hashes `3281DDC5/38699DC5`. Both pinned
+emulators matched those results, guarded surfaces and ACKs.
+
+| VI mode and depth clear | Final SP → terminal CURRENT, Count | Final SP → raw MI.DP, Count | Bytes fetched from +524,288 through +1,048,576 |
+| --- | ---: | ---: | ---: |
+| H_START zero, far | 2,598,871…2,600,217 | 2,615,755…2,617,095 | 12,288…12,448 |
+| H_START zero, near | 1,477,070…1,478,169 | 1,486,276…1,487,369 | 20,800 |
+| VI disabled, far | 2,580,940…2,581,776 | 2,597,569…2,598,399 | 12,448 |
+| VI disabled, near | 1,466,569…1,491,453 | 1,475,786…1,500,909 | 21,008…21,280 |
+
+Both depth settings still had commands unread with raw DP clear
+at the two cuts in that interval on all pairs. The paired
+near-minus-far contrast with VI disabled was +8,560…+8,832
+bytes in the late interval, −1,115,194…−1,089,736 Count to
+terminal CURRENT, and −1,122,613…−1,096,907 to raw DP.
+The CURRENT-to-DP tail moved by −7,957…−6,633. With H_START
+zero and VI running, the corresponding signed shifts were
++8,352…+8,512 bytes, −1,122,889…−1,120,702 Count to terminal
+CURRENT, −1,130,562…−1,128,388 to raw DP and −8,212…−6,892
+in the tail. The depth clear changes in-flight service.
+
+Selected ares `214dd02e` advanced 16,544 bytes in both
+depth settings with H_START zero and 18,992 in both with VI
+disabled. Its near-minus-far timing intervals included zero.
+Stopping VI moved far terminal CURRENT by −289,105…−288,446
+Count on ares versus −19,020…−17,098 on hardware. The physical
+near-clear stop-VI contrast spans both signs and remains
+observational. Selected Mupen64Plus `8c7e8fc7` had drained
+by the first fixed cut in every arm. Both emulators failed the
+separate timing checks on the exact ROM.
+
+[Fixture and decoder](rdp.md#long-post-sp-tail-with-far-and-near-depth-clears)
+
 ## Independent recovery and reserved test memory
 
 The captures use ROM
