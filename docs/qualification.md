@@ -1,5 +1,80 @@
 # Console qualification
 
+## RDP range handoff after upper fetch
+
+Two independent cold NTSC N64 boots with an Expansion Pak and
+EverDrive-64 X7 ran standalone ROM
+`933b5480ba0cc5a01ef281dd121b93cafe5649ef5a717cd99e31e5a34a5edfdb`
+with libdragon `e356bf3f56f7`. All 24 trials passed the
+handoff, surface, guard and interrupt checks. The upper list
+runs one opaque 304×208 primitive after PipeSync and fetches
+eight trailing NOPs. The successor draws a separate 24×8
+marker before FullSync. [Fixture and decoder](rdp.md#rsp-range-handoff-after-upper-fetch-with-paint-outstanding)
+
+Across the eight live-wrap trials, the RSP saw CURRENT at the
+upper END `0230F8` and STATUS `0E0` or `0E8` before the offer.
+After a lower START write, it still saw CURRENT and END
+`0230F8` with START_VALID set. After the END write, its snapshot
+was START/END/CURRENT `022800/0228B8/022800`, STATUS `1E0`
+or `1E8`, with both pending bits clear. The CPU first saw
+successor CURRENT at `022800` or `0228A0`, with the old first
+row red, its last-row marker still grey, the successor marker
+grey and raw MI.DP clear.
+
+The END-only arm also accepted fetch while the old last-row
+marker was grey and kept START unchanged. The drained control
+verified the old FullSync and ACK before the offer. Its
+post-START snapshot was `480` and its post-END snapshot `1A8`
+with CURRENT at the lower START. Both controls reached the
+same final color hash `5DBAE145`, red and blue markers,
+terminal CURRENT and fresh raw DP as the live wrap.
+
+| Arm | Offer to first successor CURRENT | Offer to old last-row pixel | Offer to successor pixel | Offer to raw MI.DP |
+| --- | ---: | ---: | ---: | ---: |
+| Live wrap | −501 to +501 | +264,033 to +265,540 | +265,181 to +266,652 | +265,354 to +266,880 |
+| Drained wrap | −459 to +218 | −1,524 to −579 | +655 to +1,428 | +671 to +1,659 |
+| Live END-only | −302 to +363 | +264,389 to +265,355 | +265,518 to +266,643 | +265,674 to +266,870 |
+
+Values are signed Count bounds from CPU sampling apertures.
+Intervals that straddle zero have overlapping offer and first
+cursor samples. The ordering check uses the RSP snapshots
+and requires an early observed successor cursor and old marker
+still grey in the live arms. Numeric timing remains telemetry.
+The #1151 wrap holds both pending bits while upper command
+bytes remain unread. This fixture starts its offer at upper END.
+[Related #1151 qualification](qualification.md#graphics-renderer-tail-timing)
+
+Selected ares `214dd02e` and Mupen64Plus `171dd570` complete
+all 12 arms and match all terminal surfaces. ares live wrap
+keeps CURRENT at upper END with STATUS `7E8` after the END offer
+and admits the lower range +140,579 to +141,241 Count later.
+Selected Mupen64Plus admits it promptly and exposes both old
+markers as red before the offer.
+
+The exact opt-in retained core `461665ae` with Angrylion
+`5b1d4a41` first shows lower CURRENT `022800`. At cutoff,
+it republishes old CURRENT `0230F8`, STATUS `0A8`, with
+the lower marker grey and no raw DP. Controls after that arm
+are unobserved. A source-matched paint-owner rebuild
+`7f17e4ae` gives a byte-identical packet with its switch off.
+Switch on keeps the old CURRENT and both pending bits with
+STATUS `6A8`, then completes all 12 arms. Live wrap
+admission is +143,378 to +144,313 Count from offer and the
+old framebuffer was already published at offer in this build.
+The switch repairs eventual service and leaves the physical
+early-admission witness unmet.
+
+| Raw packet | SHA-256 |
+| --- | --- |
+| N64 A | `a3fa3944bb994df1f2714fbef65259903c2bd8dbf209a5436cb0d8541ce7bd0f` |
+| N64 B | `8f49abd2e5f1aa356c8738aa7d91a65643f50c5e56e40e4d690ad29d304ed564` |
+| ares | `de2644e6c0358d09c1031ad4c080ca1f19fa2f1a25133474037178da4bb5ff49` |
+| Mupen64Plus | `b9ab3c78be9fb090f59b778a74bdcdbb741f2d66ccd9785dfcd94436fc5fee32` |
+| Retained and source-matched switch-off | `7023e55a4ba796ec48b6ce0363d3928b9f4952004e49cebd5a0d6d0304b84890` |
+| Source-matched switch-on | `e3f0e23279fad6fbf048a52ddf4182c159489bfb479fc729970a13f6f72d40cf` |
+
+The validation archive is indexed by the standalone ROM SHA-256.
+
 ## Closed-aperture D-cache traversal with silent AI
 
 Two independent cold NTSC N64 boots with an Expansion Pak and
