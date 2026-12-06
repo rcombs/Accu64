@@ -1,5 +1,54 @@
 # Console qualification
 
+## Indexed D-cache writeback and invalidate under VI
+
+Standalone ROM
+`50aa6e01047fcb6c1de7a3662fec4338d1850f05bac8fb40de2339fd03706adc`
+passed all 120 arms on three independent cold direct
+SummerCart64 NTSC boots with an Expansion Pak, four neutral
+controller ports and libdragon `e356bf3f56f7`.
+The writeback, invalidation and guard checks all passed.
+Both measured loops start on separate transitions into VI
+halfline 192. VI geometry stays fixed and automatic
+RDRAM refresh remains on. DPC START, END and CURRENT were
+stable. The packet retains latched DPC status and counters
+without treating PIPE_BUSY as command transfer activity.
+[Fixture and decoder](memory.md#indexed-d-cache-writeback-and-invalidate-under-vi)
+
+The 64 KiB cached zeroing loop took 141,189–141,235 Count
+with H_START zero and 160,633–160,745 visible. Its paired
+visible-minus-blank range was +19,399 to +19,531 Count. The
+following table reports the separately timed 512-index sweep.
+
+| Cache state | H_START zero | Visible | Visible minus blank |
+| --- | ---: | ---: | ---: |
+| All invalid | 2,049–2,050 | 2,049–2,050 | −1 to +1 |
+| All valid and clean | 2,561–2,562 | 2,561–2,562 | −1 to +1 |
+| 16 dirty | 2,699–2,700 | 2,694–2,705 | −6 to +6 |
+| 128 dirty | 3,316–3,322 | 3,512–3,529 | +190 to +213 |
+| 512 dirty | 5,503–5,505 | 6,586–6,634 | +1,081 to +1,130 |
+
+The 512-dirty sweep cost +2,942 to +2,944 Count over the
+paired all-clean sweep in blank and +4,024 to +4,073 visible.
+The separate timestamps around SYNC differ by one Count
+after either loop in every physical arm.
+
+The first two boots set absolute and paired timing bands.
+The store bands allow 256 Count slack per side rounded outward
+to 64. The sweep bands allow 64 Count per side rounded outward
+to 16. The third boot passed all bands as a holdout.
+The ROM-indexed archive retains raw USB, per-arm Count and
+beam brackets, signed results and exact emulator receipts.
+
+Pinned ares executable `c2f77240a7e0` and Mupen core
+`5156cb4d0d40` pass the data and device checks on the same ROM.
+Their paired visible-minus-blank sweep intervals stay within
+one Count in the 512-dirty arm. The absolute sweep there takes
+11,265–11,266 Count on ares and 1,026 on Mupen.
+They miss 84 and 108 of 120 timing checks respectively.
+The title clear and sweep timings include their own surrounding
+software and motivate the standalone test.
+
 ## Serialized domain-1 PI timing under VI
 
 Standalone ROM
