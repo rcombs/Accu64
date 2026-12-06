@@ -1,5 +1,62 @@
 # Console qualification
 
+## Preloaded cache walker addresses
+
+Two independent cold NTSC N64 boots used SummerCart64 direct boot
+and libdragon `e356bf3f56f7`. All 768 arms passed on ROM
+`e0f9ab668fa72cb40e13453a2f1d4cdea8ed8ab7f471b3bec31118eade1cac2c`.
+The walk arena is still at physical `050000`, the PCM source
+at `04C040`, and scanout at `026800`, as in `3bb53c5d…`.
+The paired four-state loop runs at `80058000` in both schedules.
+The templates differ only in the base-register fields of 16 timed
+LW instructions. Checksums, endpoints, backing stamps and guards
+passed. [Fixture and decoder](memory.md#preloaded-walker-address-control)
+
+The table shows the paired change in dirty-minus-clean Count
+from one to two misses in the alternating order. It pools both
+store slots and reciprocal visits. The last column subtracts the
+dependent contrast from the matched preloaded contrast.
+
+| Aperture | Audio | Dependent | Preloaded | Preloaded minus dependent |
+| --- | --- | ---: | ---: | ---: |
+| Closed | empty | −439 to −401 | −440 to −403 | −38 to +33 |
+| Closed | active | −381 to −323 | −356 to −307 | −9 to +61 |
+| Visible | empty | +673 to +836 | +585 to +806 | −213 to +104 |
+| Visible | active | +594 to +899 | +527 to +815 | −358 to +119 |
+
+The sign reversal persists in the preloaded schedule. The audio
+descriptor advanced 24–112 bytes with the aperture closed and
+24–128 bytes with it visible across the outer AI reads in both
+schedules. Every empty arm read zero. The guest retains the beam
+and AI read apertures alongside the exact inner CPU interval.
+
+| Aperture | Dirty grouped minus alternating, dependent | Dirty grouped minus alternating, preloaded |
+| --- | ---: | ---: |
+| Closed | −7,908 to −7,587 | −7,908 to −7,784 |
+| Visible | −9,151 to −8,722 | −9,152 to −8,795 |
+
+| Aperture | Dependent absolute Count | Preloaded absolute Count | Paired preloaded minus dependent |
+| --- | ---: | ---: | ---: |
+| Closed | 8,824–40,786 | 8,624–40,789 | −372 to +109 |
+| Visible | 10,414–46,525 | 10,170–46,455 | −247 to +592 |
+
+The signed timing check applies the existing closed and visible
+bands to each schedule. Both selected engines, ares v21 `214dd02e`
+and Mupen64Plus v29 `171dd570`, pass the functional checks and
+keep the one-to-two-miss change within −1 to +1 Count in both
+schedules. The raw comparisons retain their signed deviations
+against each cold boot. The earlier single-step loop remains
+available as the default build target.
+
+| Raw packet | SHA-256 |
+| --- | --- |
+| N64 A | `28f764f86a317f7a9f294b59557b534da5b8c0fa61c2e0207f6e7c8f2fdd0560` |
+| N64 B | `6f0a30084c63f580ae5f4e155a28599d28fe8c40e55f968415861b94390551c1` |
+| ares v21 | `e7d1d895a5998ab4ffb3a29ee88f98055072fcabc9f20b3d8b4714cbd4a30199` |
+| Mupen64Plus v29 | `2e266803b96a2be934b0ca443567d75077051255a907877a90e657af058efd8b` |
+
+The validation archive is indexed by the paired ROM SHA-256.
+
 ## VI startup before Stage 1 and at ELF entry
 
 The optional Stage 1 diagnostic build uses libdragon
