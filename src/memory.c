@@ -611,7 +611,7 @@ static void refresh_phase_hi(struct accu_result *r) { memory_case(r, REFRESH_LOA
     ACCU_OBSERVATION(id+3, "mem." label ".test.max", mem_##id##_tmax), \
     ACCU_OBSERVATION(id+4, "mem." label ".delta.min", mem_##id##_dmin), \
     ACCU_OBSERVATION(id+5, "mem." label ".delta.max", mem_##id##_dmax),
-const struct accu_test accu_memory_tests[] = {
+ACCU_TEST_TABLE(accu_memory_tests) = {
     MEMORY_PROBES(PROBE_ROWS)
     ACCU_OBSERVATION(972, "mem.refresh.edge-width.max", refresh_width),
     ACCU_OBSERVATION(973, "mem.refresh.start-phase.min", refresh_phase_lo),

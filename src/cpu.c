@@ -168,7 +168,7 @@ static void throw_break(struct accu_result *result)
     accu_exact(result, 0, 1);
 }
 
-const struct accu_test accu_cpu_tests[] = {
+ACCU_TEST_TABLE(accu_cpu_tests) = {
     /* Require both a real synchronous exception and successful cleanup. */
     {1, "Expected CPU BREAK", throw_break},
     /* A hit operation against another index must preserve the stale instruction. */

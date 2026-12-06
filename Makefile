@@ -84,7 +84,7 @@ late_test_objects += build/ifetch_demand.o build/ifetch_demand_program.o
 late_test_objects += build/eret_probe.o build/eret_program.o
 objects := $(filter-out $(late_test_objects),$(objects)) $(late_test_objects)
 
-.PHONY: all clean host-test force-batch-config force-build-id
+.PHONY: all clean host-test force-batch-config force-build-id force-test-registry
 all: accu64.z64
 
 accu64.z64: LDFLAGS += -e accu64_boot_entry
@@ -101,8 +101,15 @@ accu64.z64: build/accu64.elf tools/rom_crc.py Makefile
 
 .DELETE_ON_ERROR:
 
-build/accu64.elf: $(objects) build/rdram_fixtures.ld build/ram_budget.ld
+build/accu64.elf: $(objects) build/test_registry.o build/rdram_fixtures.ld build/ram_budget.ld
 build/accu64.elf: LDFLAGS += -Tbuild/ram_budget.ld --wrap sbrk
+
+build/test_registry.o: build/test_registry.S
+	$(N64_CC) -c $(ASFLAGS) -o $@ $<
+
+# Recheck table membership even when a subsystem source file was removed.
+build/test_registry.S: tools/build_test_registry.py $(c_objects) force-test-registry
+	python3 $< $@ $(c_objects)
 
 build/rdram_fixtures.ld: linker/rdram_fixtures.ld.S src/rdram_fixtures.h
 	@mkdir -p $(@D)

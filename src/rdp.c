@@ -497,7 +497,7 @@ static void status_pair(struct accu_result *result, unsigned initial, unsigned c
 #include "rdp_pairs.inc"
 #undef PAIR_CASE
 
-const struct accu_test accu_rdp_tests[] = {
+ACCU_TEST_TABLE(accu_rdp_tests) = {
     /* An idle empty submission still clocks the pipe without commanding a DP interrupt. */
     {300, "RDP initial empty range", initial_empty},
     /* A real FullSync instead drains the pipe and raises MI.DP. */

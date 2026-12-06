@@ -376,7 +376,7 @@ void accu_rdp_startup_emit(unsigned id, struct text_chunk *chunk, rdp_text_line 
     }
 }
 
-const struct accu_test accu_rdp_startup_tests[] = {
+ACCU_TEST_TABLE(accu_rdp_startup_tests) = {
     {RDP_STARTUP_ID, "rdp.rsp-graphics-startup", startup_case},
     {0},
 };

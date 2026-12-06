@@ -404,7 +404,7 @@ PHASE(851, 7, 6) PHASE(852, 7, 7) PHASE(853, 7, 8)
     ACCU_OBSERVATION(id+3, "mix." label ".test.max", mix_##id##_3), \
     ACCU_OBSERVATION(id+4, "mix." label ".delta.min", mix_##id##_4), \
     ACCU_OBSERVATION(id+5, "mix." label ".delta.max", mix_##id##_5),
-const struct accu_test accu_contention_tests[] = {
+ACCU_TEST_TABLE(accu_contention_tests) = {
     MIX_PROFILES(ROWS)
     ACCU_OBSERVATION(848, "mix.vi-rdp-ai.edge-width", mix_phase_848),
     ACCU_OBSERVATION(849, "mix.vi-rdp-ai.phase.min", mix_phase_849),

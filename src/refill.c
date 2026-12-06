@@ -194,7 +194,7 @@ static const volatile struct { int32_t lower, upper; } refill_bands[] = {
 #undef EXCESS
 
 #define REFILL(id, name, ...) {id, name, refill_##id},
-const struct accu_test accu_refill_tests[] = {
+ACCU_TEST_TABLE(accu_refill_tests) = {
 #include "refill_cases.inc"
     {REFILL_PAGE_ID, "Clean refills across RDRAM pages", accu_refill_page},
     {REFILL_PAGE_QUIET_ID, "Clean page refills, quiet window", accu_refill_page_quiet},

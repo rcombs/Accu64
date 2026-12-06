@@ -413,7 +413,7 @@ __attribute__((cold)) void accu_dmem_rollover_emit(struct text_chunk *chunk, rdp
     }
 }
 
-const struct accu_test accu_dmem_rollover_tests[] = {
+ACCU_TEST_TABLE(accu_dmem_rollover_tests) = {
     {RSP_DMEM_ROLLOVER_ID, "rsp.dma.cpu-dmem-read-at-rollover", dmem_rollover_case},
     {0},
 };

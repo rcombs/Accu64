@@ -753,7 +753,7 @@ static void rdram_broadcast_refresh_row(struct accu_result *r)
     accu_exact(r, failed, 0);
 }
 
-const struct accu_test accu_memory_map_tests[] = {
+ACCU_TEST_TABLE(accu_memory_map_tests) = {
     {MAP_DPC_CLOCK, "map.dpc.clock-write", dpc_clock},
     {MAP_RCP_READ_ONLY, "map.rcp.read-only-word-writes", rcp_read_only},
     {MAP_OPEN_READ, "map.mmio-hole.open-bus-read", open_read},

@@ -4954,7 +4954,7 @@ __attribute__((cold)) static void emit_terminal_owner(struct text_chunk *chunk, 
 }
 #endif
 
-const struct accu_test accu_rdp_end_issue_tests[] = {
+ACCU_TEST_TABLE(accu_rdp_end_issue_tests) = {
 #if ACCU64_RDP_TERMINAL_OWNER
     {RDP_TERMINAL_OWNER_ID, "rdp.pre-irq-terminal-ownership", terminal_owner},
 #endif

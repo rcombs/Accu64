@@ -704,7 +704,7 @@ void accu_ai_continuity_emit(struct text_chunk *chunk, rdp_vi_text_line emit)
     }
 }
 
-const struct accu_test accu_ai_tests[] = {
+ACCU_TEST_TABLE(accu_ai_tests) = {
 #define REGISTER_BEAT(id, length, next, rate) {id, "AI " #length "/" #next " @" #rate, beat_##id},
     AI_BEAT_CASES(REGISTER_BEAT)
 #undef REGISTER_BEAT

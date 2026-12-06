@@ -111,7 +111,7 @@ static void eret_exl(struct accu_result *r) { eret_case(r, 0, EXL); }
 static void eret_erl_exl(struct accu_result *r) { eret_case(r, 1, ERL | EXL); }
 static void eret_erl(struct accu_result *r) { eret_case(r, 2, ERL); }
 
-const struct accu_test accu_eret_tests[] = {
+ACCU_TEST_TABLE(accu_eret_tests) = {
     {ERET_EXL_ID, "cpu.eret.exl", eret_exl},
     ACCU_ON_DEMAND(ERET_ERL_EXL_ID, "cpu.eret.erl-exl", eret_erl_exl),
     ACCU_ON_DEMAND(ERET_ERL_ID, "cpu.eret.erl", eret_erl),

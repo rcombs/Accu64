@@ -140,7 +140,7 @@ static void bounds_conversion(struct accu_result *r) { run_conversions(r, 0); }
 static void nonfinite_conversion(struct accu_result *r) { run_conversions(r, 1); }
 static void inexact_conversion(struct accu_result *r) { run_conversions(r, 2); }
 
-const struct accu_test accu_cop1_convert_tests[] = {
+ACCU_TEST_TABLE(accu_cop1_convert_tests) = {
     {BOUNDS_ID, "COP1 signed word conversion bounds", bounds_conversion},
     {NONFINITE_ID, "COP1 NaN and infinity to word", nonfinite_conversion},
     {INEXACT_ID, "COP1 conversion inexact enable", inexact_conversion},

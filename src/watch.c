@@ -309,7 +309,7 @@ WATCH_CASE(sp_delay, SP_DELAY)
 WATCH_CASE(sp_deferred, SP_DEFERRED)
 WATCH_CASE(rsp_halt, RSP_HALT)
 
-const struct accu_test accu_watch_tests[] = {
+ACCU_TEST_TABLE(accu_watch_tests) = {
     {3, "WatchLo cached read mask", cache_load},
     {4, "WatchLo uncached read mask", uncached_load},
     {5, "WatchLo cached write mask", cache_store},

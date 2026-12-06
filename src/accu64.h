@@ -26,6 +26,13 @@ struct accu_test {
     bool expansion; /* Requires RDRAM above the base four MiB. */
 };
 
+/* Keep each subsystem's descriptors together in the compiled object so the
+ * build can read their IDs after preprocessing and constant evaluation. */
+#define ACCU_TEST_TABLE(name) \
+    _Static_assert(sizeof(struct accu_test) == 16 && offsetof(struct accu_test, id) == 0, \
+                   "Test registry descriptor layout"); \
+    const struct accu_test name[] __attribute__((section(".rodata.accu64.tests." #name)))
+
 #define ACCU_OBSERVATION(id, name, run) {id, name, run, true}
 #define ACCU_ON_DEMAND(id, name, run) {id, name, run, false, true}
 #define ACCU_EXPANSION_TEST(id, name, run) {id, name, run, .expansion = true}

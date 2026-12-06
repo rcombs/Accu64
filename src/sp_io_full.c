@@ -215,7 +215,7 @@ static void sp_io_full(struct accu_result *r)
     accu_exact(r, failed, 0);
 }
 
-const struct accu_test accu_sp_io_tests[] = {
+ACCU_TEST_TABLE(accu_sp_io_tests) = {
     {SP_IO_FULL_ID, "SP CPU I/O full and decay", sp_io_full},
     {0},
 };

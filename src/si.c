@@ -1702,7 +1702,7 @@ static void short23_timing_batch(struct accu_result *r) { controller_timing(r, A
 
 static void si_completion_owner(struct accu_result *);
 
-const struct accu_test accu_si_tests[] = {
+ACCU_TEST_TABLE(accu_si_tests) = {
     /* Establish one interrupt, one destination and a retained final burst. */
     {500, "si.read.single-destination", single},
     /* Isolate each busy write and then put both writes in the same window. */

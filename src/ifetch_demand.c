@@ -136,7 +136,7 @@ static void ifetch_demand(struct accu_result *result)
     accu_exact(result, bad, 0);
 }
 
-const struct accu_test accu_ifetch_demand_tests[] = {
+ACCU_TEST_TABLE(accu_ifetch_demand_tests) = {
     ACCU_ON_DEMAND(IFETCH_DEMAND_ID, "cpu.icache.branch-demand", ifetch_demand),
     {0},
 };

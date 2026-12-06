@@ -303,7 +303,7 @@ static void issue_timing(struct accu_result *r, enum issue_arm test,
 #define CACHE_DELTA(id, name, ...) {id, name, cop1_##id},
 #define ISSUE(id, name, ...) {id, name, cop1_##id},
 
-const struct accu_test accu_cop1_tests[] = {
+ACCU_TEST_TABLE(accu_cop1_tests) = {
 #include "cop1_cases.inc"
     {COP1_PACK_ID, "COP1 16.16 matrix packing", accu_cop1_pack},
     {COP1_EDGE_ID, "COP1 packing single-edge timing", accu_cop1_edges},

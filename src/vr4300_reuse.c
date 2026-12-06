@@ -351,7 +351,7 @@ void accu_reuse_emit(unsigned id, struct text_chunk *chunk, reuse_text_line emit
 REUSE_CASES(DEFINE)
 #undef DEFINE
 
-const struct accu_test accu_reuse_tests[] = {
+ACCU_TEST_TABLE(accu_reuse_tests) = {
 #define REGISTER(n, name) {REUSE_FIRST + n, "dcache.reuse." name, reuse_##n},
     REUSE_CASES(REGISTER)
 #undef REGISTER

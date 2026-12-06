@@ -50,7 +50,7 @@ static void expansion_regions(struct accu_result *r)
     accu_observe(r, ((1u << (last - first + 1)) - 1) << first);
 }
 
-const struct accu_test accu_ram_tests[] = {
+ACCU_TEST_TABLE(accu_ram_tests) = {
     ACCU_OBSERVATION(1130, "ram.expansion-regions", expansion_regions),
     {0},
 };

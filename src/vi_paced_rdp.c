@@ -2853,7 +2853,7 @@ void accu_vi_stop_scanout(void)
     dma_barrier();
 }
 
-const struct accu_test accu_rdp_vi_tests[] = {
+ACCU_TEST_TABLE(accu_rdp_vi_tests) = {
     {RDP_VI_FIRST, "rdp.vi-paced-fullsync.192", paced_192},
     {RDP_VI_SECOND, "rdp.vi-paced-fullsync.416", paced_416},
     {RDP_VI_RETRACE, "rdp.vi-second-retrace-deadline", retrace_case},

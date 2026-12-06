@@ -465,7 +465,7 @@ __attribute__((cold)) void accu_imem_short_write_emit(unsigned id, struct text_c
     }
 }
 
-const struct accu_test accu_imem_short_write_tests[] = {
+ACCU_TEST_TABLE(accu_imem_short_write_tests) = {
     ACCU_EXPANSION_TEST(SP_IMEM_SHORT_WRITE_ID, "rsp.imem-queue-dmem-write-8", imem_short_write),
     ACCU_EXPANSION_TEST(SP_IMEM_REFRESH_ID, "rsp.imem-queue-refresh-phase", imem_refresh),
     {0},

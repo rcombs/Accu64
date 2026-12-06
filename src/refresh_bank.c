@@ -157,7 +157,7 @@ static void bank_witness(struct accu_result *r)
 static void row_witness(struct accu_result *);
 static void row_emit(struct text_chunk *, void (*emit)(struct text_chunk *, const char *, ...));
 
-const struct accu_test accu_refresh_bank_tests[] = {
+ACCU_TEST_TABLE(accu_refresh_bank_tests) = {
     {RI_BANK_WITNESS, "ri.refresh-bank-period", bank_witness, NULL},
     {RI_ROW_WITNESS, "ri.refresh-bank-ref-row", row_witness, NULL},
     {VI_SETUP_WITNESS, "vi.setup-and-beam", accu_vi_setup_witness, NULL},

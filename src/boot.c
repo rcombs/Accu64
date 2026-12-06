@@ -261,7 +261,7 @@ static void test_reset_type_handoff(struct accu_result *result)
         accu_exact(result, runtime.reset_type, (entry_words()[boot_word_flags_metadata] >> 8) & 0xff);
 }
 
-const struct accu_test accu_boot_tests[] = {
+ACCU_TEST_TABLE(accu_boot_tests) = {
     /* A missing marker can indicate a fixed loader jump that bypasses ELF e_entry. */
     {100, "boot.entry.stamp", test_entry_stamp},
 #define BOOT_WORD(slot, name, operation, address) ACCU_OBSERVATION(101 + slot, "boot.entry." #name, test_entry_##name),

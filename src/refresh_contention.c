@@ -366,7 +366,7 @@ GROUPS(DEFINE)
         ACCU_OBSERVATION(id + 3, "refresh." label ".on.max", refresh_##id##_3),                    \
         ACCU_OBSERVATION(id + 4, "refresh." label ".delta.min", refresh_##id##_4),                 \
         ACCU_OBSERVATION(id + 5, "refresh." label ".delta.max", refresh_##id##_5),
-const struct accu_test accu_refresh_contention_tests[] = {GROUPS(ROWS){0}};
+ACCU_TEST_TABLE(accu_refresh_contention_tests) = {GROUPS(ROWS){0}};
 #undef ROWS
 
 void accu_refresh_contention_emit(unsigned id, struct text_chunk *chunk, refresh_text_line line)

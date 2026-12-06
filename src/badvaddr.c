@@ -145,7 +145,7 @@ static void badvaddr_retention(struct accu_result *result)
     accu_exact(result, bad, 0);
 }
 
-const struct accu_test accu_badvaddr_tests[] = {
+ACCU_TEST_TABLE(accu_badvaddr_tests) = {
     {BADVADDR_RETENTION_ID, "BadVAddr exception retention", badvaddr_retention},
     {0},
 };

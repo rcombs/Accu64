@@ -185,7 +185,7 @@ def prepare_app(project, output):
         shutil.copytree(project / directory, app / directory)
     shutil.copyfile(project / "Makefile", app / "Makefile")
     (app / "tools").mkdir()
-    for name in ("build_id.py", "rom_crc.py"):
+    for name in ("build_id.py", "build_test_registry.py", "rom_crc.py"):
         shutil.copyfile(project / "tools" / name, app / "tools" / name)
 
     src = app / "src"

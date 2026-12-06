@@ -5717,7 +5717,7 @@ STRIDE_CASES(DECLARE_STRIDE)
 #include "rsp_release_phase.inc"
 #include "rsp_release_length.inc"
 
-const struct accu_test accu_rsp_tests[] = {
+ACCU_TEST_TABLE(accu_rsp_tests) = {
     /* CPU MMIO provides a control independent of the RSP length decoder. */
     {200, "sp.dma.read-row-stride", dma_read_rows},
     {201, "sp.dma.write-row-stride", dma_write_rows},

@@ -1101,7 +1101,7 @@ void accu_dmem_bw_emit(unsigned id, struct text_chunk *chunk, dmem_bw_text_line 
         emit_admission(chunk, emit);
 }
 
-const struct accu_test accu_dmem_bw_tests[] = {
+ACCU_TEST_TABLE(accu_dmem_bw_tests) = {
     {DMEM_BW_FIRST, "rsp.dmem-bandwidth.quiet", bw_quiet},
     {DMEM_BW_FIRST + 1, "rsp.dmem-bandwidth.vi", bw_vi_only},
     {DMEM_BW_LAST, "rsp.dmem-bandwidth.rdp", bw_rdp_only},

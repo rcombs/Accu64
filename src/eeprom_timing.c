@@ -434,7 +434,7 @@ __attribute__((cold)) void accu_eeprom_timing_emit(struct text_chunk *chunk, rdp
     }
 }
 
-const struct accu_test accu_eeprom_timing_tests[] = {
+ACCU_TEST_TABLE(accu_eeprom_timing_tests) = {
     ACCU_ON_DEMAND(EEPROM_TIMING_ID, "si.eeprom.write-timing", eeprom_timing),
     {0},
 };

@@ -351,7 +351,7 @@ __attribute__((cold)) static void cop1_fr(struct accu_result *result)
     accu_exact(result, bad ? bad : fr_timing_failures(), 0);
 }
 
-const struct accu_test accu_cop1_fr_tests[] = {
+ACCU_TEST_TABLE(accu_cop1_fr_tests) = {
     {COP1_FR_ID, "COP1 packing FR mode pairs", cop1_fr},
     {0},
 };

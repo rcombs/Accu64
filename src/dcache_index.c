@@ -118,7 +118,7 @@ static void sweep_16(struct accu_result *r) { sweep_case(r, 1); }
 static void sweep_128(struct accu_result *r) { sweep_case(r, 2); }
 static void sweep_512(struct accu_result *r) { sweep_case(r, 3); }
 
-const struct accu_test accu_dcache_index_tests[] = {
+ACCU_TEST_TABLE(accu_dcache_index_tests) = {
     {DCACHE_INDEX_FIRST, "cpu.dcache.index-wbinv-clean", sweep_clean},
     {DCACHE_INDEX_FIRST + 1, "cpu.dcache.index-wbinv-dirty-16", sweep_16},
     {DCACHE_INDEX_FIRST + 2, "cpu.dcache.index-wbinv-dirty-128", sweep_128},

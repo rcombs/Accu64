@@ -422,7 +422,7 @@ void accu_pi_cart_rom_write(struct accu_result *r)
         accu_exact(r, readback, 0);
 }
 
-const struct accu_test accu_pi_tests[] = {
+ACCU_TEST_TABLE(accu_pi_tests) = {
     {600, "pi.dma.dram-addr-while-busy", dram_addr_while_busy},
     {0},
 };

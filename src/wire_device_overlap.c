@@ -1832,7 +1832,7 @@ void accu_overlap_emit(unsigned id, struct text_chunk *chunk, overlap_text_line 
         emit_onset(chunk, emit);
 }
 
-const struct accu_test accu_overlap_tests[] = {
+ACCU_TEST_TABLE(accu_overlap_tests) = {
     {SP_IMEM_DPC_ID, "rdp.rsp-imem-overlay-admission", imem_dpc_case},
     ACCU_EXPANSION_TEST(SP_IMEM_MAX_ID, "rsp.imem-maximal-next-fetch", accu_rsp_max_imem),
     {SP_IMEM_COMPACT_ID, "rsp.imem-next-fetch-64-rows", accu_rsp_compact_imem},
@@ -1861,7 +1861,7 @@ const struct accu_test accu_overlap_tests[] = {
      .observation = true, .expansion = true},
     {0},
 };
-const struct accu_test accu_si_sp_halted_tests[] = {
+ACCU_TEST_TABLE(accu_si_sp_halted_tests) = {
     {SI_SP_HALTED_ID, "si.sp-halted-source-publication", si_sp_halted_case},
     {0},
 };
