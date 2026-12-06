@@ -1,5 +1,61 @@
 # Console qualification
 
+## Fixed-cadence retained mapped DPC work
+
+Standalone ROM
+`d3634d68e2df495f5eb05b68315df82c9f352827bde487b8f97188efede663cd`
+passed 96 measured arms and six warmups on three independent
+cold NTSC N64 boots. All used direct SummerCart64 boot, an
+Expansion Pak and libdragon `e356bf3f56f7`. The older paced
+fetch and cursor visits variants retain their qualified loadable
+ELF bytes. The new fixture reuses their original synthetic draws,
+texture data and fixed 26-offer cadence.
+[Fixture and decoder](rdp.md#retained-mapped-work-with-a-fixed-mi-polling-schedule)
+
+The final END write brackets in paired scanout modes differ
+by −7 to +7 Count across both observers. The first timed
+CURRENT read at halfline 192 sees 12,928 bytes unread in
+blank and 13,568 visible. At halfline 416 it sees 12,768
+and 13,328 respectively. The cursor observer saves its last
+nonterminal value, which was 48–160 bytes short of END across
+the three boots. The terminal CURRENT, raw DP, ACK, both
+color/depth hashes and guards passed independently.
+
+Each row gives the signed visible-minus-blank interval.
+The first two cold boots set the rounded grading bands.
+The third cold boot passed those bands with the same ROM.
+
+| Count interval | Halfline 192 | Halfline 416 | Qualified band |
+| --- | ---: | ---: | ---: |
+| Final END to terminal CURRENT | +96,749 to +98,064 | +96,492 to +98,065 | +95,000 to +99,500 |
+| Final END to raw DP, MI-only | +98,802 to +99,598 | +98,803 to +100,105 | +97,500 to +101,500 |
+| Final END to raw DP, with CURRENT reads | +98,805 to +100,107 | +98,805 to +100,362 | +97,500 to +102,000 |
+| Terminal CURRENT to raw DP | +1,513 to +3,091 | +1,515 to +2,840 | +750 to +4,000 |
+
+The sham bounds the change in the raw DP interval when CURRENT
+reads are added. At halfline 192 the cursor-minus-sham interval
+is +242 to +1,290 Count in blank and +499 to +1,549 visible.
+At halfline 416 it is +499 to +1,038 in blank and −12 to +2,059
+visible. The packet retains the CPU polling apertures for both endpoints.
+
+Both selected native runs used the exact standalone ROM.
+Mupen core `5156cb4d` and ares executable `c2f77240` pass the
+functional checks. Every paired fetch and DP contrast contains
+zero on both engines. Both miss all 32 signed timing comparisons.
+The motivating 731-offer game experiment has separate command
+data and timing.
+
+| Raw packet | SHA-256 |
+| --- | --- |
+| N64 cold A | `42241b0134693a3ba9f1469c486b314a63bed6a7a940f5f96e72b487fb54370d` |
+| N64 cold B | `cce1c5beae67e1b28762e67f00241211909463bd7ca53916d6af8535a78ca3f0` |
+| N64 cold timing holdout | `ef8ddfdd0a9a131c259af0baaf0b455914c9117938768a7f3d82e0054376099e` |
+| Selected Mupen | `caa69088de86702ccb4a11f81784b0d54ebf66742705d58a1b04bca5926ba309` |
+| Selected ares | `f2a953fc47b339659313471d3fe2cca4d839517d87f08442178a4c56f6a7b543` |
+
+The ROM-indexed qualification archive preserves the raw captures,
+signed Count results and exact native component receipts.
+
 ## Visible graphics yield with mapped work unread
 
 ID 1158 matched on two independent cold SummerCart64 direct NTSC
