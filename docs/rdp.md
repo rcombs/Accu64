@@ -993,6 +993,39 @@ service means a polling acknowledgement in this fixture. The graphics
 segments and list are original to Accu64.
 [Raw report format](results.md#text)
 
+## 4-bit LoadTile around a draw burst
+
+The standalone probe crosses a 4-bit LoadTile source/tile size with
+legal RGBA16, each before and after the same 48-draw burst. Both
+sizes use a 64-texel-wide image, aligned private source, one TMEM
+qword per tile row, and a 4×4 LoadTile. A short first END exposes
+a red marker without FullSync. An END-only extension exposes the
+LoadTile, the repeated fills, a blue marker, and FullSync. After
+the 80 ms observation and ACK, a disjoint START/END offers a yellow
+marker and its own FullSync. The SP, AI and VI scanout stay idle.
+
+Each phase keeps Count brackets for the END store, register
+publication, LOAD and burst cursor crossings where applicable,
+terminal CURRENT, and the first raw MI.DP. It retains the first
+48 register-state changes, settled STATUS and counters, and
+independent framebuffer readbacks. The green burst mark and blue
+tail mark verify draw retirement. The yellow mark verifies the
+fresh range. The probe checks command progression and guards.
+Texture fetch contents are outside this fixture.
+
+```sh
+gmake -C tests/rdp_loadtile_width N64_INST="$HOME/Library/Developer/Accu64SDK/e356bf3f56f7" VARIANT=four-front
+python3 tools/check_rdp_loadtile_width.py report.bin --summary --check
+```
+
+The four build variants are `legal-front`, `legal-back`,
+`four-front`, and `four-back`. Use an independent cold boot and a
+shared queue lease per cartridge. Omit `--summary` for raw stamps,
+DPC states and color readbacks. The decoder checks the console-
+qualified completion and fresh-IRQ sequence and retains signed
+timing as measurement.
+[Console qualification](qualification.md#4-bit-loadtile-around-a-draw-burst)
+
 ## Graphics RSP startup and short END offers
 
 ID 1146 begins with a completed one-qword RDRAM FullSync range
