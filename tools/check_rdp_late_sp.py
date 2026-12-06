@@ -16,7 +16,7 @@ FORMATS = "dddxddxddddx"
 
 # Cold A and B, including targeted visits. Round the draw envelopes
 # outward to 250 Count after allowing 256 Count per side.
-DRAW_TAIL = {"blank": (9000, 10250), "visible": (13750, 15750)}
+DRAW_TAIL = {"blank": (9250, 10000), "visible": (13750, 16000)}
 NOP_TAIL = (-600, 600)
 
 

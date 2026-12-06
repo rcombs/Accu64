@@ -1,5 +1,49 @@
 # Console qualification
 
+## Draw retirement with SP DMA released after terminal CURRENT
+
+Opt-in test #1162 used ROM
+`d8711368d2de9fdc9fe13d4f02a897bf27630339e0db5c025157e9a610400c1e`
+with libdragon `e356bf3f56f7`. Two independent cold SummerCart64
+direct NTSC boots used an Expansion Pak and four neutral controllers.
+Each initial batch and targeted repeat passed the functional and host
+timing checks. All 16 draw pairs qualified, eight for each VI aperture.
+MI.DP was clear on either side of both SP_STATUS writes, with SP still
+parked at terminal CURRENT. Active SP advanced 261…263 rows in
+blank and 320…345 rows in visible by its post-DP sample.
+
+The intervals below are CPU Count ticks, including the sampled
+edge apertures. Signed rows are paired on the same learned END
+schedule and order. The decoder retains absolute Count for every
+bracket and all intermediate END/CURRENT/STATUS/MI samples.
+
+| Aperture | Arm or difference | Final END → terminal CURRENT | Final END → raw DP | Terminal CURRENT → raw DP |
+| --- | --- | ---: | ---: | ---: |
+| Blank | active | 59,133…59,323 | 76,357…76,619 | 17,192…17,350 |
+| Blank | sham | 59,281…59,382 | 66,925…67,039 | 7,611…7,699 |
+| Blank | active minus sham | -188…+42 | +9,383…+9,692 | +9,507…+9,736 |
+| Visible | active | 74,131…74,535 | 97,162…98,195 | 22,709…24,056 |
+| Visible | sham | 73,949…74,525 | 82,534…83,110 | 8,500…8,653 |
+| Visible | active minus sham | -392…+586 | +14,358…+15,532 | +14,075…+15,556 |
+
+The early-release NOP tails included zero in every pair, spanning
+-345…+335 Count blank and -118…+537 visible. All color, depth,
+SP payload, guards and ACKs passed. The timing check uses
+post-fetch draw envelopes of +9,250…+10,000 blank and
++13,750…+16,000 visible, allowing at least 256 Count per side.
+The NOP allowance is ±600 Count and requires the interval to span zero.
+
+The pinned ares capture on the exact ROM qualified all four startup
+draw pairs, including 156…157 real SP rows, but every draw tail
+contrast included zero (envelope -88…+88 Count). The pinned Mupen
+capture stopped at the shared learned arm's SP progress guard.
+Those raw captures are retained separately from the hardware bounds.
+The regular option-off build retains the original CPU instruction
+section byte for byte. Its separate cold boot passed #1157’s existing
+timing checks in both the initial batch and targeted run.
+
+[Fixture and decoder](rdp.md#draw-retirement-with-sp-dma-released-after-terminal-current)
+
 ## Hit Writeback Invalidate D, SYNC and uncached stores
 
 Standalone ROM
