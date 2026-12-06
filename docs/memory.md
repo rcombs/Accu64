@@ -295,6 +295,34 @@ data witnesses independently of the timing check. Omit
 `--summary` for the raw Count and per-line cache observations.
 [Console qualification](qualification.md#hit-writeback-invalidate-d-sync-and-uncached-stores)
 
+### Same-layout short-body controls
+
+Use `VARIANT=empty` to replace the two CACHE slots and SYNC
+with NOPs. Use `VARIANT=cache-pair` to keep the two CACHE
+operations and replace only SYNC. The selected variant writes
+`dcache-hit-vi.z64`. The default `VARIANT=cache-sync` retains
+the original cartridge byte for byte.
+
+Each control uses the original Count read addresses, full
+timed body, cache-line placement and phase sweep. After the
+timed code returns, the controls execute CACHE/CACHE/SYNC
+before checking backing words and invalidation. The data
+checks therefore witness the post-bracket publication
+protocol. The original cartridge independently checks
+publication by its timed CACHE sequence.
+
+```sh
+gmake -C tests/dcache_hit_vi N64_INST=/path/to/pinned/libdragon VARIANT=cache-pair
+python3 tools/check_dcache_hit_vi.py report.bin --short-body cache-pair --check-timing --summary
+```
+
+Pass `--short-body empty` for the NOP capture. The decoder
+uses the selected short-body Count reference and the shared
+full-body reference, with the original signed deviation and
+phase checks. Save each ROM or capture before switching the
+build to another variant.
+[Console qualification](qualification.md#cache-only-and-nop-timing-controls)
+
 ## Indexed D-cache writeback and invalidate under VI
 
 The standalone `dcache-index-vi.z64` pairs 320×240 NTSC

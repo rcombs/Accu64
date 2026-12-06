@@ -2029,6 +2029,17 @@ Omit `--summary` for each Count aperture and raw register
 sample.
 [Console qualification](qualification.md#short-width-one-rgba16-loadblock)
 
+#### RGBA16 LoadBlock/COPY candidate
+
+A separate synthetic warm-up draw on direct SummerCart64
+preserved all 224 guards. The first 200 of 256 covered
+texels matched the expected color and the final 56 differed.
+The original and pixel-diagnostic cartridges reproduced the
+same failure. The pixel witness is ROM `b2510e7108c0ef24`
+and hardware packet `e488bda2d1393ded`. Uncached source and
+TMEM comparisons are needed to locate the earliest mismatch
+before choosing an expected texture or timing result.
+
 ### Multi-row LoadTLUT and FullSync
 
 IDs 1119 and 1120 use a private RGBA16 texture image, source width 1,
