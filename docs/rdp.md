@@ -455,10 +455,12 @@ post-write MMIO read is CURRENT with its own Count bracket,
 before the longer STATUS and raw MI snapshot. Two additional
 CURRENT reads target +256 and +512 Count after the first
 END bracket begins. The shared opening burst and another full group
-at the final offer keep NOP fetch observable. The first SP progress
-sample precedes the DPC pre-offer snapshot so the SP reads have time
-to finish before the first END deadline. SP progress is also sampled
-before the middle and final writes, and after DP and SP drain.
+at the final offer keep NOP fetch observable. The first, middle and
+final SP progress samples each precede the DPC pre-offer snapshot so
+the SP reads have time to finish before the END deadline. Trace stores
+for the opening and final offers follow the delayed CURRENT samples
+and the completion poll, respectively. SP progress is also sampled
+after DP and SP drain.
 
 Blank visits run first. Visible visits use the same phase,
 format, origin and timings, with the horizontal window

@@ -210,8 +210,10 @@ The three result words are eight-digit hexadecimal for every kind except
 `TIMING`, which reports decimal observed/lower/upper, signed midpoint offset,
 and signed distance outside the range.
 
-Shuffled batches publish rows in their usual report order. Start runs
-the full batch in the usual execution order after a shuffle.
+The results screen, `LIST`, and text and binary reports list tests in
+ascending ID order. Cold startup, Start, `ALL`, and `FAST` also execute
+tests in ascending ID order. `SHUFFLE` changes the execution sequence
+during that batch. A seed reproduces the sequence for a given test catalog.
 
 The two long SP DMA rows can include auxiliary lines. The declared batch
 count covers the result rows. An `SPDMA` line follows the result and

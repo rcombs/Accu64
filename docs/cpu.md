@@ -99,8 +99,9 @@ from each instruction and compares BREAK and Watch
 independently against their incoming register values.
 The protected store and an adjacent guard verify the
 watchpoint separately from retention. A missing Watch trap
-has its own result bit. The startup batch runs ID 15 after
-the other cases so the seed follows their boot observations.
+has its own result bit. The incoming BadVAddr is recorded
+for diagnostics, and the checks use the seed established by
+this invocation. Boot observations use the saved startup samples.
 [VR4300 manual](https://n64dev.org/p/U10504EJ7V0UMJ1.pdf#page=164) · [Result format](results.md#text)
 
 ## WatchLo physical-address exceptions

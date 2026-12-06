@@ -79,9 +79,11 @@ emulator builds, test exclusions, and loading options.
 
 ## Add a test
 
-Assign a permanent ID in the subsystem's `accu_test` table. Document the
-setup, the physical observation or reference, what a discrepancy means,
-and the units for any measurement.
+Assign a permanent ID in the subsystem's `ACCU_TEST_TABLE`. The build
+registers all compiled entries in ascending ID order and rejects duplicate
+IDs. Terminate each table with a zero descriptor. Document the setup, the
+physical observation or reference, what a discrepancy means, and the units
+for any measurement.
 
 Tests must not allocate from the heap, directly or through helpers.
 Use the shared RDRAM arena for temporary work buffers and static storage
