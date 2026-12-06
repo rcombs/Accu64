@@ -1,5 +1,62 @@
 # Console qualification
 
+## Width-one 4 KiB LoadBlock holdout
+
+Two independent cold NTSC N64 boots with EverDrive-64 X7 ran
+standalone ROM `baf677c9c0e8081417609d9e45bb9f35ca58d765bf17e51c445b4aa3793edaba`.
+All 96 trials passed full-TMEM COPY readback, source and frame
+guards, DPC terminal states and ACKs. The aligned source
+was `028800`. The shifted source was `028FC8`, with its first
+2 KiB boundary 56 bytes into the transfer.
+[Fixture and decoder](rdp.md#width-one-4-kib-loadblock-holdout)
+
+The timed list contains 16 LoadSync pairs. The load arm puts one
+LoadBlock after each LoadSync. The control uses a NOP there.
+Count brackets are relative to each list's END store. The
+dependent COPY runs as a separate list after raw DP and ACK.
+
+| Bytes, DXT, source | Load CURRENT=END | Load raw DP | CURRENT load−sync | Raw DP load−sync | Load TMEM count |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 2048, 256, aligned | +4,668 to +4,829 | +10,887 to +10,997 | +4,410 to +4,662 | +10,355 to +10,549 | 13,376–13,460 |
+| 2048, 256, crossing | +4,799 to +4,959 | +11,130 to +11,351 | +4,545 to +4,792 | +10,606 to +10,904 | 13,522–13,786 |
+| 4096, 128, aligned | +9,175 to +9,408 | +21,073 to +21,430 | +8,932 to +9,224 | +20,556 to +20,966 | 26,902–27,296 |
+| 4096, 128, crossing | +9,230 to +9,437 | +21,348 to +21,600 | +8,918 to +9,271 | +20,830 to +21,152 | 27,208–27,506 |
+| 4096, 256, aligned | +9,178 to +9,366 | +21,116 to +21,436 | +8,935 to +9,199 | +20,599 to +20,985 | 26,958–27,270 |
+| 4096, 256, crossing | +9,299 to +9,456 | +21,355 to +21,645 | +9,056 to +9,278 | +20,838 to +21,198 | 27,230–27,512 |
+
+Matched load-arm contrasts by pass retain the observation aperture.
+
+| Contrast | CURRENT delta | Raw DP delta |
+| --- | ---: | ---: |
+| 2048-dxt256 crossing-minus-aligned | -27 to +244 | +143 to +443 |
+| 4096-dxt128 crossing-minus-aligned | -105 to +203 | +37 to +368 |
+| 4096-dxt256 crossing-minus-aligned | -15 to +205 | +67 to +317 |
+| 4k-minus-2k-at-dxt256 aligned | +4,350 to +4,653 | +10,133 to +10,528 |
+| dxt256-minus-dxt128-at-4k aligned | -175 to +113 | -113 to +143 |
+| 4k-minus-2k-at-dxt256 crossing | +4,394 to +4,657 | +10,153 to +10,418 |
+| dxt256-minus-dxt128-at-4k crossing | -105 to +154 | -129 to +162 |
+
+The 2 KiB aligned control overlaps #1129's original raw-DP band.
+The 4 KiB DXT pair overlaps zero in both source placements.
+The shifted layout adds raw-DP time at both DXT values.
+Timing checks use rounded per-size bands for the load-minus-sync
+contrasts. The DXT and placement differences remain measurements.
+
+Selected ares `61d2149d` and Mupen `6a72aebb` pass the full
+readback and DPC checks. Both report zero TMEM counter increment
+and matched timing contrasts that span zero. All 4 KiB load
+arms return raw DP within 159 Count of the END store.
+
+| Capture | Packet SHA-256 |
+| --- | --- |
+| N64 A | `f93108b8cc3de9bbbc0a90460b6e39c6cc278c106eb56d8ff7d49279fcfb6b88` |
+| N64 B | `4fb68446ef4a13cd056bdd1da7905da4ea1377deb19e6ff6a9e350e56fae0f09` |
+| ares | `c84857d775b9b6f15f8f681bac41fd3fda3f0725e26e786abb86c65ac2d946d1` |
+| Mupen | `8f4921481855206561588cec23a2c33b60a2bfca0f50393ee9ec25cbc1356b9f` |
+
+The standalone ROM SHA-256 indexes both cold USB packets,
+the selected engine receipts and the signed decoded results.
+
 ## Tagged TMEM readback after 4-bit LoadTile
 
 Two independent cold NTSC N64 boots with EverDrive-64 X7 ran the
