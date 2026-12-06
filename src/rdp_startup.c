@@ -273,10 +273,10 @@ static bool measure(struct startup_run *r, bool dma)
 
 static uint32_t check_start_time(const struct startup_run *r, bool dma, int32_t *lo, int32_t *hi)
 {
-    /* These are the unions of the START-only apertures across two cold
-     * boots and their targeted reruns. Keep the observed bracket intact. */
+    /* Use the union of the observed START-only apertures, including the
+     * 1658–1700 Count DMA aperture from a cold direct boot. */
     const int32_t band_lo = dma ? 1610 : 1536;
-    const int32_t band_hi = dma ? 1657 : 1632;
+    const int32_t band_hi = dma ? 1700 : 1632;
     *lo = (int32_t)(r->event[NEW_START].previous - r->release_hi);
     *hi = (int32_t)(r->start_read_hi - r->release_lo);
     if (*hi < band_lo || *lo > band_hi)

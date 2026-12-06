@@ -797,8 +797,8 @@ timeout:
 
 /* The one-entry mailbox contains token 1 when the graphics receive begins. */
 enum { RECEIVE_EARLY, RECEIVE_INSIDE, RECEIVE_BOUNDARY, RECEIVE_ARMS };
-enum { RECEIVE_OFFER_PHASE = 518, RECEIVE_WORK = 3100 };
-static const unsigned receive_offsets[RECEIVE_ARMS] = {0, 9000, 3400};
+enum { RECEIVE_OFFER_PHASE = 518, RECEIVE_WORK = 3100, RECEIVE_BOUNDARY_WORK = 3600 };
+static const unsigned receive_offsets[RECEIVE_ARMS] = {0, 9000, 2750};
 
 static struct receive_queue_trace receive_queues[RETRACE_REPEATS][RECEIVE_ARMS]
     __attribute__((section(".gnu.linkonce.b.accu64_receive_queues")));
@@ -928,7 +928,10 @@ __attribute__((cold, noinline)) static void receive_queue_trial(struct receive_q
     if (title) {
         title_work(&poll, &slots, title, TITLE_AFTER, arm & 2 ? TITLE_LONG : TITLE_SHORT);
     } else {
-        while (elapsed(&poll) - t->receive.hi < RECEIVE_WORK)
+        /* In the boundary arm, leave room for the entire VI observation
+         * between graphics receipt and consumption of the old token. */
+        const unsigned work = arm == RECEIVE_BOUNDARY ? RECEIVE_BOUNDARY_WORK : RECEIVE_WORK;
+        while (elapsed(&poll) - t->receive.hi < work)
             service_receive_queue(&poll, &slots, t);
     }
     t->consume.lo = elapsed(&poll);

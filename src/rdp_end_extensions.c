@@ -2056,10 +2056,13 @@ __attribute__((cold)) static void check_shade_blend(struct trial *r, bool wide)
     const uint32_t lower = wide ? wide_colors[arm].lower : narrow_colors[arm].lower;
     bool color_matches = r->color[1] == lower &&
                          (!hash || (r->color_hash == hash && r->color[0] == upper));
-    /* The narrow force-only arm has two reciprocal color outcomes. */
-    if (!wide && arm == SHADE_FORCE && r->color_hash == 0x6afdbbf5 &&
-        r->color[0] == 0x73817381 && r->color[1] == 0x73817381)
-        color_matches = true;
+    /* Match complete color tuples observed with force-blend and no image read. */
+    if (!wide && arm == SHADE_FORCE) {
+        color_matches |= r->color_hash == 0x6afdbbf5 &&
+                         r->color[0] == 0x73817381 && r->color[1] == 0x73817381;
+        color_matches |= r->color_hash == 0x09783ac5 &&
+                         r->color[0] == 0x4c814409 && r->color[1] == 0x03870381;
+    }
     if (!color_matches || r->depth_hash != 0x80a09dc5 ||
         r->depth[0] != clear_depth || r->depth[1] != clear_depth)
         r->failed |= DRAW;
@@ -2531,7 +2534,7 @@ enum {
     SHORT_SP_PROLOGUE = 40, SHORT_SP_STRIDE = 96, SHORT_SP_INTERRUPT = 1,
     SHORT_SP_HALTED = SP_STATUS_HALTED | SP_STATUS_DMA_BUSY | SP_STATUS_DMA_FULL,
     SHORT_SP_SOURCE = 0x19000, SHORT_SP_OTHER = 0x19800, SHORT_SP_WORDS = RSP_STARTUP_BYTES / 4,
-    SHORT_SP_JITTER = 128, SHORT_SP_PAYLOAD = 128,
+    SHORT_SP_PRE_OFFER = 896, SHORT_SP_JITTER = 128, SHORT_SP_PAYLOAD = 128,
     SHORT_SP_DELAY_MIN = 100000, SHORT_SP_DELAY_MAX = 125000,
 };
 struct short_sp_run {
@@ -2609,7 +2612,8 @@ static void offer_short_sp(struct short_sp_run *run, uint32_t start)
         const bool anchor = !i || i == SHORT_SP_OFFERS / 2 || i == SHORT_SP_OFFERS - 1;
         struct offer *sample = NULL;
         if (anchor) {
-            wait_until(start, due - PRE_OFFER);
+            /* Leave time for the status reads while SP DMA contends for RDRAM. */
+            wait_until(start, due - SHORT_SP_PRE_OFFER);
             sample = &r->offers[r->count++];
             sample->target = due;
             sample->end = end;
@@ -3064,24 +3068,45 @@ static bool measure_restart(struct restart_pass *r, uint32_t *base, unsigned mar
     dpc[DPC_END] = r->end;
     dma_barrier();
     r->offer.hi = TICKS_READ() - start;
-    r->accepted = observe(start);
-    r->fetched.lo = r->dp.lo = r->offer.lo;
+
+    /* Keep acceptance and completion in one polling interval. Copying the
+     * joint sample out first can consume the rest of a short FullSync. */
+    struct sample accepted;
+    accepted.ticks.lo = TICKS_READ() - start;
+    accepted.end = dpc[DPC_END];
+    accepted.current = dpc[DPC_CURRENT];
+    accepted.status = dpc[DPC_STATUS];
+    const uint32_t mi_lo = TICKS_READ() - start;
+    accepted.mi = *mi_interrupt;
+    accepted.ticks.hi = TICKS_READ() - start;
+    struct bracket dp = {r->offer.lo, 0}, fetched = {r->offer.lo, 0};
+    if (accepted.mi & MI_DP)
+        dp.hi = accepted.ticks.hi;
+    else
+        dp.lo = mi_lo;
+    if (accepted.current == r->end)
+        fetched.hi = accepted.ticks.hi;
+    else
+        fetched.lo = accepted.ticks.lo;
     do {
-        if (!r->fetched.hi) {
-            const uint32_t before = TICKS_READ() - start;
-            if (dpc[DPC_CURRENT] == r->end)
-                r->fetched.hi = TICKS_READ() - start;
-            else
-                r->fetched.lo = before;
-        }
-        if (!r->dp.hi) {
+        if (!dp.hi) {
             const uint32_t before = TICKS_READ() - start;
             if (*mi_interrupt & MI_DP)
-                r->dp.hi = TICKS_READ() - start;
+                dp.hi = TICKS_READ() - start;
             else
-                r->dp.lo = before;
+                dp.lo = before;
         }
-    } while ((!r->fetched.hi || !r->dp.hi) && TICKS_READ() - start < END_LIMIT);
+        if (!fetched.hi) {
+            const uint32_t before = TICKS_READ() - start;
+            if (dpc[DPC_CURRENT] == r->end)
+                fetched.hi = TICKS_READ() - start;
+            else
+                fetched.lo = before;
+        }
+    } while ((!fetched.hi || !dp.hi) && TICKS_READ() - start < END_LIMIT);
+    r->accepted = accepted;
+    r->fetched = fetched;
+    r->dp = dp;
     r->settled = observe(start);
     *mi_mode = CLEAR_DP;
     dma_barrier();
