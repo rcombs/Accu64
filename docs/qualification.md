@@ -1,5 +1,14 @@
 # Console qualification
 
+The README captures use ROM
+`f91a2423dba7078a85fff8053f97b67f0fd8fe5b50bb0f7084e00db534d17178`
+(`2b10410`, libdragon `e356bf3f56f7`) on an NTSC N64 with an Expansion Pak,
+four neutral controllers and SummerCart64 direct boot. The 849-row cold
+batch recorded 354 exact matches, 145 timings in range, 282 observations,
+one expected fault, 66 default skips and the pre-existing #398 difference
+also seen on `main` at `9ec95d4`. USB reruns of #24, #524 and #1024 passed.
+All three corrected optical packets matched the USB report.
+
 ## Draw retirement with SP DMA released after terminal CURRENT
 
 Opt-in test #1162 used ROM
