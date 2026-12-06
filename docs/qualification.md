@@ -53,6 +53,37 @@ independent ownership and chronology captures separately.
 
 [Fixture and decoder](rdp.md#startend-ownership-before-the-old-fullsync-irq)
 
+### Post-ACK successor paint
+
+ROM `cc4d2f714013201959f0f01bd1c71e3afbc429035c0588ac4c74f35b93774ca3`
+passed all 32 arms over two cold direct SummerCart64 boots
+and targeted reruns. The 16 early arms reached successor
+END with raw MI.DP clear on both sides of CURRENT. After
+the old ACK, CURRENT stayed at successor END with STATUS
+`0C0` and marker `11231123` in every sampled aperture.
+The 16 completed controls reported STATUS `0A8` and marker
+`913F913F` in their first post-ACK sample. Every arm passed
+the second DP, acknowledgements, pixels and guard checks.
+
+| VI | Successor END observation to old raw DP | First to last pending sample after ACK |
+| --- | ---: | ---: |
+| H_START zero | +3,746…+3,931 Count | +4,000…+4,162 Count |
+| Visible | +4,205…+4,334 Count | +3,975…+4,161 Count |
+
+The observer stops after the sample that crosses the
+4,096-Count window. These intervals include polling
+apertures. The last unchanged sample gives a lower
+bound on pending paint. The later END extension and
+FullSync verify final paint.
+
+The earlier independent chronology ROM `2ecb140b` also
+observed successor END before old raw DP and held paint
+after ACK in all four early arms. On the new exact ROM,
+selected Mupen reported `0A8` and `913F913F` immediately
+after ACK in all four early arms and missed the quiet
+successor END witness. Both DP acknowledgements, the
+completed controls and the final pixels and guards passed.
+
 ## Draw retirement with SP DMA released after terminal CURRENT
 
 Opt-in test #1162 used ROM
