@@ -126,6 +126,57 @@ in the SM64 lower-poll4044 reports.
 The ROM-indexed qualification archive preserves the raw captures,
 signed Count results and exact native component receipts.
 
+## Retained mapped DPC work with AA0 and AA1
+
+Standalone ROM
+`efab6a3dfc7b7d5c8e9827d0da8d78aa5c3be10b30515d6f9e36094123dca4af`
+passed 192 measured arms and six warmups on three independent
+cold direct SummerCart64 NTSC boots with an Expansion Pak,
+four neutral controllers and libdragon `e356bf3f56f7`.
+
+Within each visit, AA0 (`0x13016`) and AA1 (`0x13116`)
+used the same generated 17,904-byte list at `00023000` with
+command hash `C29D9EA7`, the original 26 END deadlines, and
+identical VI geometry. Each AA mode ran visible and H_START zero.
+SP was halted and AI idle. The output and guard checks, terminal
+cursors, and DP acknowledgement passed in every arm.
+[Fixture and decoder](rdp.md#retained-mapped-work-with-aa0-and-aa1)
+
+At the same aperture, the paired actual final END write brackets
+differed by −6 to +7 Count across AA settings.
+The following intervals pool all three cold boots. The last
+two columns give the absolute tail to the first raw MI.DP.
+
+| Launch halfline | AA | END to terminal CURRENT, blank | Visible | Visible minus blank | CURRENT to raw DP, blank | Visible |
+| ---: | --- | ---: | ---: | ---: | ---: | ---: |
+| 192 | AA0 | 571,147–571,932 | 668,171–668,961 | +96,495 to +97,814 | 16,353–17,144 | 18,911–19,449 |
+| 192 | AA1 | 568,585–568,863 | 598,025–598,814 | +29,165 to +30,227 | 16,352–17,144 | 17,123–17,914 |
+| 416 | AA0 | 571,402–571,933 | 668,172–669,216 | +96,497 to +97,812 | 16,353–17,143 | 18,656–19,449 |
+| 416 | AA1 | 568,586–568,862 | 597,769–598,814 | +28,910 to +30,228 | 16,355–17,144 | 17,120–17,914 |
+
+The next table subtracts the AA1 scanout effect from the
+matched AA0 effect. Raw MI-only sampling keeps the same Count
+deadlines without the additional CURRENT reads.
+
+| Count interval | Halfline 192 | Halfline 416 |
+| --- | ---: | ---: |
+| Final END to terminal CURRENT | +66,525 to +68,645 | +66,529 to +68,902 |
+| Final END to raw DP, MI-only | +67,816 to +69,403 | +68,329 to +70,424 |
+| Final END to raw DP, with CURRENT reads | +67,820 to +70,168 | +68,072 to +70,676 |
+| Terminal CURRENT to raw DP | +214 to +2,859 | +470 to +3,119 |
+
+The first two cold boots set each signed band across both
+phases using 1,024 Count of slack on each side rounded
+outward to 500 Count. The third cold boot passed every band.
+The ROM-indexed archive preserves the raw USB packets, the
+same-ROM native packets and all per-visit brackets.
+
+Pinned Mupen core `5156cb4d0d40` and ares executable
+`c2f77240a7e0` passed the functional checks. Both missed
+88 of 96 timing checks, including every fetch scanout
+contrast and every cross-AA fetch contrast. The separate
+731-offer game probe motivated the comparison.
+
 ## Visible graphics yield with mapped work unread
 
 ID 1158 matched on two independent cold SummerCart64 direct NTSC
