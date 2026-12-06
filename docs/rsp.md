@@ -975,6 +975,31 @@ SP separately. The test checks that the selected range retired, the
 successor drained with intact data and guards, and SP ACK left DP
 pending.
 
+### Fixed-layout first-fetch phase sweep
+
+The standalone phase sweep keeps the release code, producer call site,
+incoming image and transfer descriptor fixed. The RSP varies when it
+enters the common call site by jumping into a shared NOP sled. It reads
+the two tagged operands from either the adjacent `7FC/800` slots or the
+same-qword `7E8/7EC` slots. Reciprocal passes combine seventeen active
+delays with no-DMA resident and fully drained controls in both layouts.
+
+Around the first call, the RSP saves the operands, local and source
+cursors, BUSY and FULL. The CPU brackets release, BREAK and drain in
+Count and retains beam and SP register samples on either side of the
+run. Final IMEM content and cursor checks are separate from the operand
+checks. The expected phase bands apply to this standalone binary.
+ID 397's existing acceptance is unchanged.
+
+Build and check a captured binary report with
+
+```sh
+gmake -C tests/imem_first_fetch N64_INST=/path/to/libdragon
+python3 tools/check_imem_first_fetch.py report.bin --check
+```
+
+[Physical qualification and emulator controls](qualification.md#fixed-layout-first-fetch-phase-sweep)
+
 ## CPU I/O and SP_STATUS.IO_FULL
 
 ID 1034 samples the read-only SP_STATUS bit 4 with the RSP
