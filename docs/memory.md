@@ -345,6 +345,56 @@ the pre-flush sample. The clean arms keep both initial words.
 [Console qualification](qualification.md#repeated-dependent-d-cache-conflicts)
 
 
+### Dirty victims with two intervening walker loads
+
+This standalone companion to IDs 1010–1017 uses two primary cache
+lines 8 KiB apart, with two logical records per line. The alternating
+ring switches primary lines on every step. The grouped ring does
+two steps per line before switching. Both rings take 512 steps,
+execute the same instructions at the same addresses, and sum the
+same payloads. Both return to the first record.
+
+The next primary load depends on two walker loads. The four
+addresses used by each walker either have distinct warmed indices
+or collide at one index. The two walkers use disjoint index sets.
+With zero, one or two conflicting walker sets, the addresses
+change while the dependency chain and load count stay fixed.
+The checksum load uses the already accessed second walker line.
+
+Every step executes two stores, one before the two walker loads
+and one afterward. In the clean control, both target dedicated
+hot scratch lines. In the dirty arms, the selected store targets
+the current primary line. The other store still uses its scratch
+line. The assembly reads the primary backing words through KSEG1
+immediately after the timed window. Eviction stamps are checked
+before any explicit flush. The subsequent data check checks the
+stamps again along with the links, payloads and guards.
+
+Both views use a matched NTSC mode and launch halfline 116.
+The horizontal aperture is either closed or visible, with a
+private 320×240 scanout buffer. H_START switches in vertical
+blank and settles for a field. AI is enabled and empty in the
+control. The active arm starts one silent 512-byte descriptor
+at DACRATE 1520 at halfline 104. The guest brackets STATUS/LEN/STATUS,
+raw MI and the beam around the fixed assembly loop. The AI_LEN
+difference records progress across the outer read apertures.
+The exact Count margins to the inner CPU window are retained.
+The SP, DPC, PI and SI stay idle and CPU interrupts are masked.
+
+```sh
+gmake -C tests/cache_victim_walk N64_INST="$HOME/Library/Developer/Accu64SDK/e356bf3f56f7"
+python3 tools/check_cache_victim_walk.py report.bin --check-timing --summary
+```
+
+The guest sends a 26,248-byte USB packet. The decoder retains
+absolute Count, signed dirty-minus-clean and grouped-minus-alternating
+timing, and matched spacing, audio and aperture contrasts.
+`--against` computes signed differences against another complete
+packet from the same layout. `--check-timing` checks the grouping
+direction and the change in alternating dirty-minus-clean cost
+from one to two walker misses, using separate closed and visible
+bands. [Console qualification](qualification.md#dirty-victims-with-two-intervening-walker-loads)
+
 ## CPU parser and weighted pointer traversal
 
 Build with `gmake ACCU64_CPU_TRAVERSAL=1` and select ID 1018
