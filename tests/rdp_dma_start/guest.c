@@ -28,9 +28,23 @@ static const unsigned offsets[] = {8, 48, 144};
 
 extern const uint32_t bootstrap[], bootstrap_end[], producer[], producer_end[];
 
+#ifdef RDP_START_RELOCATED
+static struct {
+    uint8_t gap[0x40000];
+    _Alignas(4096) uint32_t dmem_source[DMEM_BYTES / 4], imem_source[IMEM_LONG / 4];
+    _Alignas(64) uint32_t prior[12], commands[144 / 4];
+    _Alignas(64) uint32_t frame[WIDTH * HEIGHT / 2 + 32];
+} relocated;
+#define dmem_source relocated.dmem_source
+#define imem_source relocated.imem_source
+#define prior relocated.prior
+#define commands relocated.commands
+#define frame relocated.frame
+#else
 static _Alignas(4096) uint32_t dmem_source[DMEM_BYTES / 4], imem_source[IMEM_LONG / 4];
 static _Alignas(64) uint32_t prior[12], commands[144 / 4];
 static _Alignas(64) uint32_t frame[WIDTH * HEIGHT / 2 + 32];
+#endif
 
 struct state {
     uint32_t lo, hi, sp_before, sp_after, mem, dram, len, start, end, current, dp, mi;
@@ -284,8 +298,13 @@ static bool observe(struct trial *r, uint32_t origin, bool active)
                 record(r, NEW_DP, &s, previous);
             }
         }
+#ifdef RDP_START_NO_SUCCESSOR
+        if (r->event[RAW_SP].s.hi && !old_pending)
+            return true;
+#else
         if (r->event[RAW_SP].s.hi && r->event[NEW_DP].s.hi && r->event[CURRENT144].s.hi)
             return true;
+#endif
         previous = s.lo;
     } while (previous < LIMIT);
     return false;
@@ -381,6 +400,11 @@ static void measure(struct trial *r, unsigned mode)
         r->failed |= BAD_EVENTS;
         return;
     }
+#ifdef RDP_START_NO_SUCCESSOR
+    /* Observe a complete producer/BREAK and a quiet tail with no END offer. */
+    const uint32_t hold = TICKS_READ();
+    while (TICKS_READ() - hold < 2048) {}
+#endif
     r->beam_after = vi[4];
     const struct state last = sample(origin);
     r->final_pc = *pc;
@@ -400,6 +424,13 @@ static void measure(struct trial *r, unsigned mode)
         had_old_dp != active || (r->old_ack & mi_dp))
         r->failed |= BAD_OLD;
     if (!r->event[DMEM_OFFER].s.hi || !r->event[DMEM_CLEAR].s.hi ||
+#ifdef RDP_START_NO_SUCCESSOR
+        !r->event[IMEM_OFFER].s.hi || !r->event[IMEM_CLEAR].s.hi)
+        r->failed |= BAD_EVENTS;
+    if (r->event[NEW_START].s.hi || r->event[NEW_DP].s.hi ||
+        last.start != bus(prior) || (last.mi & mi_dp))
+        r->failed |= BAD_EVENTS;
+#else
         !r->event[IMEM_OFFER].s.hi || !r->event[IMEM_CLEAR].s.hi || !r->event[NEW_START].s.hi)
         r->failed |= BAD_EVENTS;
     for (unsigned i = 0; i < 3; ++i) {
@@ -407,8 +438,13 @@ static void measure(struct trial *r, unsigned mode)
             r->event[CURRENT8 + 2 * i].s.current != bus(commands) + offsets[i])
             r->failed |= BAD_EVENTS;
     }
+#endif
     if ((last.sp_after & 0x4f) != 0x43 || (last.dp & dp_busy) ||
+#ifdef RDP_START_NO_SUCCESSOR
+        last.end != bus(prior) + sizeof prior || last.current != last.end ||
+#else
         last.end != bus(commands) + offsets[2] || last.current != last.end ||
+#endif
         r->final_pc != 0x80 + (producer_end - producer - 1) * 4 ||
         r->final_mem != (0x1000u | ((IMEM_LOCAL + r->length) & 0xfffu)) ||
         r->final_dram != bus(imem_source) + r->length || (r->final_ack & (mi_sp | mi_dp)))
@@ -419,7 +455,11 @@ static void measure(struct trial *r, unsigned mode)
 int main(void)
 {
     report.magic = MAGIC;
+#ifdef RDP_START_NO_SUCCESSOR
+    report.version = 2;
+#else
     report.version = 1;
+#endif
     report.tv = get_tv_type();
     report.dmem_bus = bus(dmem_source);
     report.imem_bus = bus(imem_source);

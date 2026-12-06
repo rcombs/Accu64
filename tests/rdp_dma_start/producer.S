@@ -52,7 +52,11 @@ producer:
     bnez    $5,9b
      nop
     lw      $1,INPUT_START($0)
+#ifdef RDP_START_NO_SUCCESSOR
+    nop
+#else
     mtc0    $1,$8
+#endif
     ori     $1,$0,INPUT_ENDS
     ori     $7,$0,3
     or      $6,$0,$0
@@ -63,7 +67,11 @@ producer:
     bnez    $5,6b
      addu   $6,$6,$2
     lw      $4,0($1)
+#ifdef RDP_START_NO_SUCCESSOR
+    nop
+#else
     mtc0    $4,$9
+#endif
     addiu   $7,$7,-1
     ori     $5,$0,1
     bne     $7,$5,8f
