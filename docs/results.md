@@ -2288,3 +2288,24 @@ SP_DRAM_ADDR, RD_LEN, WR_LEN and the resident adjacent
 instruction. The last word is the separate post-offer
 continuation marker. `IMEMMIRRORSENT` records the eight
 prelaunch DMEM sentinel words.
+
+### ERET return targets
+
+IDs 36–38 return a zero bitmap on a match. Bits 0–8 mark
+the initial CP0 setup, selected target, Status transition,
+EPC and ErrorEPC retention, following-store guard, successful
+cached LL/SC control, reservation clearing, backing word and
+address guards, and restored Status, respectively.
+
+`ERETCP0` gives the decimal ID followed by six hexadecimal
+words for Status, EPC and ErrorEPC before and after ERET.
+The next field is the decimal target (1 EPC, 2 ErrorEPC,
+3 sequential). The hexadecimal fields that follow give the
+following-store guard, restored Status with interrupts still
+masked, and the failure bitmap.
+
+`ERETLL` gives the decimal ID, then the LL value, decimal
+SC result and word readback for the control and for the
+across-ERET pair. It ends with the written-back word and
+the low and high address guards. Words are hexadecimal.
+[Fixture](cpu.md#eret-return-targets-and-cached-reservations)
