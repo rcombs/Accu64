@@ -125,7 +125,9 @@ the marker and eleven words, including a 430-Count bracket.
 
 The standalone boot RDRAM probe samples four 4 KiB pages through KSEG1
 at physical `181000`, `367000`, `36A000` and `36C000`. It preserves
-every word, including `36AD74`, and a Count bracket per page.
+every word and a Count bracket per page. The decoder lists
+physical `36AD74` and `36CD34` under `observed_words`.
+Those words are observations.
 The development trampoline runs first and loads Stage 1 into SP DMEM.
 If RDRAM still needs calibration, the diagnostic lets the SDK map and
 calibrate each chip and postpones the per-chip SDK clears. Calibration

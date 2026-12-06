@@ -129,17 +129,17 @@ The loaded DMEM and ELF witnesses, disjoint initialized-word
 readback and subsequent zero checks passed in every run.
 [Fixture and decoder](boot.md#rdram-before-the-stage-1-clear)
 
-The table lists the observed word and the nonzero halfword count
+The table lists two observed words and the nonzero halfword count
 out of 2,048 in each page. Off intervals are measured from the
 controller fixture's console-off command to its power-on command.
 
-| SummerCart64 launch | Off (s) | Word at `36AD74` | `181000` | `367000` | `36A000` | `36C000` |
-| --- | ---: | --- | ---: | ---: | ---: | ---: |
-| Direct A | 5.023 | `00000000` | 0 | 0 | 0 | 0 |
-| Direct B | 5.025 | `00000000` | 0 | 0 | 0 | 0 |
-| Direct, long A | 30.010 | `00200000` | 1,040 | 514 | 957 | 1,266 |
-| Direct, long B | 30.010 | `00210000` | 672 | 654 | 1,184 | 1,182 |
-| Bootloader → ROM | 5.025 | `00000000` | 0 | 0 | 0 | 0 |
+| SummerCart64 launch | Off (s) | Word at `36AD74` | Word at `36CD34` | `181000` | `367000` | `36A000` | `36C000` |
+| --- | ---: | --- | --- | ---: | ---: | ---: | ---: |
+| Direct A | 5.023 | `00000000` | `00000000` | 0 | 0 | 0 | 0 |
+| Direct B | 5.025 | `00000000` | `00000000` | 0 | 0 | 0 | 0 |
+| Direct, long A | 30.010 | `00200000` | `00040080` | 1,040 | 514 | 957 | 1,266 |
+| Direct, long B | 30.010 | `00210000` | `00040080` | 672 | 654 | 1,184 | 1,182 |
+| Bootloader → ROM | 5.025 | `00000000` | `00000000` | 0 | 0 | 0 | 0 |
 
 Both long-off runs had nonzero data on all four pages. The page
 hashes differed between the two runs. Each cold packet includes
@@ -155,12 +155,25 @@ words remain observational because they vary across physical
 boots and launch conditions.
 
 The separate early SM64 witness ROM `e570c720…` executes
-after retail IPL3 and before game setup. Two direct SC64 boots
-on that ROM observed `00FD0089` and `00FD009F` at the same
-address. The exact pinned native runs of that ROM observed
-zero. The two ROMs measure different handoffs. The origin
-of those bytes before IPL3 and the behavior of a physical
-retail cartridge still need independent measurements.
+after retail IPL3 and before game setup. Two earlier direct
+SC64 boots observed `00FD0089` and `00FD009F` at `36AD74`.
+Two later direct boots of the same ROM sampled `36CD34`.
+
+| Retail-IPL3 entry receipt | Off (s) | Word at `36CD34` | Packet SHA-256 |
+| --- | ---: | --- | --- |
+| Row 27 A | 5.030 | `007F00CD` | `d9364fa703f56bfd412f12100bfb5b646edb753249553e67554fa13d512f19a2` |
+| Row 27 B | 5.023 | `007F00CD` | `85a787600b1b39619ff93d89b00c4eb651a56e4626c2478d9bcb4785aabab0a6` |
+
+The two pinned native runs of the retail-IPL3 ROM reported
+an entirely zero page at `36C000`. The Stage 1 and retail-IPL3
+observations describe different handoffs. The pre-IPL3 origin
+of the bytes and physical retail-cartridge behavior remain open.
+
+Two live PC `468` failures contained `007F00CD` at the DMA
+donor. A detached replay produced BREAK with that donor word
+and retained paired zero controls. The live instruction fetch
+still needs its own observation. All boot words remain
+observational.
 
 | Raw packet | SHA-256 |
 | --- | --- |
