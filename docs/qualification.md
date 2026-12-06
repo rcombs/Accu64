@@ -3266,6 +3266,53 @@ The full and focused ROMs, raw brackets, signed contrasts and save
 verification are archived by full ROM SHA-256 under
 `Accu64Validation/runs`.
 
+### Direct SummerCart64 4K EEPROM control
+
+Two direct SummerCart64 cold boots of the exact X7-focused #585 ROM
+`305c9a29851e36bc1a44daf26d15605130334b3789bf4d542aba08b268db313f`
+passed the twelve single writes and the eight-write series. The
+NTSC N64 used an Expansion Pak and four neutral controller ports.
+The measured relay-off intervals were 5.030 and 5.025 s. Each run
+uploaded the dedicated 4K test seed by USB and independently read
+back all 512 bytes before boot and after the test. Both copies
+matched without repair.
+
+| Requested gap, Count | SC64 WR IRQ → RD issue | SC64 WR IRQ → RD IRQ | SC64 RD issue → IRQ | Same-ROM X7 RD issue → IRQ |
+| ---: | ---: | ---: | ---: | ---: |
+| 0 | 59…85 | 41,040…41,094 | 40,976…41,014 | 40,736…40,774 |
+| 8,192 | 8,221…8,247 | 41,042…41,131 | 32,816…32,889 | 32,568…32,614 |
+| 49,152 | 49,180…49,209 | 77,715…77,806 | 28,527…28,606 | 28,292…28,317 |
+
+The +8,192 gap shortened the SC64 RD interval by 8,099–8,197
+Count across both shapes. The paired WR IRQ to RD IRQ change
+spanned −51…+79 Count. Padded-minus-trailer differences included
+zero at all three gaps. All writes returned `00`, and all first
+status replies were ready `00 80 00` with no busy sample. The
+ready upper bounds were +34,091…+34,150 Count from raw write RD
+IRQ, compared with +33,856…+33,906 on the same-ROM X7 control.
+The eight-write SC64 series ran +4,291,337…+4,291,420 Count
+from first WR issue to last raw write IRQ, compared with
++4,289,217…+4,289,243 on X7. Through the final status IRQ it
+took +4,887,160…+4,887,338 versus +4,884,800…+4,884,825.
+
+A separate two-boot SC64 control used ROM
+`4f896e196e0b225386e33447f27ea2a669fccafbf970d5a2a6ad164f025eb661`.
+It sends the libultra-style `00000000ff010300fffffffffe` status prefix
+and reply-slot FE on the paced writes. Single-write gaps still cross
+both packet shapes. All writes and whole-save restoration passed.
+The status WR IRQ→RD issue bracket was 59…171 Count and WR
+IRQ→RD IRQ was 30,720…30,810. The RD issue→IRQ bracket was
+30,572…30,730 versus 30,044…30,261 on the unpadded SC64 control.
+The upper readiness bounds were +34,618…+34,680 Count. The paced
+series took +4,291,323…+4,291,360 through the final write IRQ and
++4,888,155…+4,888,240 through the final status IRQ.
+
+These flashcart observations bracket SI service and the latest
+observed ready reply. The EEPROM programming-completion edge and
+retail EEPROM timing remain open. Both ROMs, the four SC64 wire
+captures, the same-ROM X7 evidence, and signed comparisons are
+archived under the focused ROM SHA-256 in `Accu64Validation/runs`.
+
 ## Wrapping IMEM DMA at paired refresh phases
 
 ID 1045 passed sixteen trials in two independent cold NTSC N64
