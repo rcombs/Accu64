@@ -10,6 +10,46 @@ ID 1 deliberately executes `break 0`. It reports **EXPECTED** with the breakpoin
 
 When debugging a failure, run ID 1 followed by ID 2. If ID 1 reports a mismatch or never returns, trace exception dispatch, the saved EPC and Status, and the ERET target. If it reports a breakpoint but ID 2 fails, trace the restore path and cleanup callback. Record Cause and EPC together. The report includes BadVAddr, whose meaning depends on the exception class. [Result formats](results.md#binary-pages-and-screen-grid)
 
+## MI interrupt recognition in a cached branch loop
+
+The standalone `mi-branch-exl.z64` warms a single I-cache
+line containing a self-branch and NOP delay slot. It enters
+that loop with sixteen real VI interrupt compare lines
+(102 through 132) crossed with eight lengths of a cached
+NOP lead-in. Every trial arms from halfline 96. VI is the
+only unmasked MI source. The CPU Compare watchdog bounds
+a missed VI and has a distinct Cause pending bit.
+
+The first vector entry records Count, Cause, EPC, Status,
+and a Count-bracketed raw MI read. With EXL still set and MI.VI
+still pending, the handler issues an original reserved
+instruction outside a delay slot and records the second
+entry the same way. The decoder checks the change from
+ExcCode 0 to 10, the original branch EPC, and retention of
+the original BD at either recognition phase. It also checks
+raw VI before both entries, ACK, and restoration of the
+general vector, MI mask and CPU Status. The Count witness is
+a vector-entry observation and includes the vector fetch.
+
+The standalone includes direct and delay-slot SYSCALL
+followed by nested BREAK as synchronous controls. The
+separate hardware `r8_nested_general_frames.py` controls
+and the `r21-wrong-refill-chip-n64-01` outer TLBL followed
+by RI retain their original roles. The asynchronous sweep
+uses its own code, addresses and schedule.
+
+```sh
+gmake -C tests/mi_branch_exl N64_INST=/path/to/pinned/libdragon
+python3 tools/check_mi_branch_exl.py report.bin --check-phases --summary
+```
+
+`--check` verifies the recorded source, frames and cleanup.
+`--check-phases` also requires observation of both branch
+cuts over the sweep. The summary gives counts for both cuts
+by compare line. Omit `--summary` for each Count, MI, EPC and
+BD record. The per-arm phase and latency are observations.
+[Console qualification](qualification.md#mi-interrupt-recognition-and-nested-ri)
+
 ## ERET return targets and cached reservations
 
 The three arms write ordinary 32-bit EPC, ErrorEPC and Status
