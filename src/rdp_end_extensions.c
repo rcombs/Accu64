@@ -6,6 +6,7 @@
 #include "rsp_prefix.h"
 #include "rdp_vi.h"
 #include "rdram_fixtures.h"
+#include "refresh_hw.h"
 
 #include <libdragon.h>
 #include <malloc.h>
@@ -2927,6 +2928,14 @@ static void score_dma512(struct dma512_run *r, unsigned arm)
         r->failed |= DMA512_PROGRESS;
 }
 
+static struct refresh_vi_horizontal dma512_horizontal;
+
+static void restore_dma512(void)
+{
+    restore_short_sp();
+    refresh_vi_restore_horizontal(&dma512_horizontal);
+}
+
 __attribute__((cold)) static void short_dma_512(struct accu_result *result)
 {
     dma512_count = 0;
@@ -2944,7 +2953,8 @@ __attribute__((cold)) static void short_dma_512(struct accu_result *result)
     dma512_env[3] = ai[3];
     if (!prepare(result) || !accu_overlap_sp_claim(result))
         return;
-    accu_on_cleanup(restore_short_sp);
+    accu_on_cleanup(restore_dma512);
+    refresh_vi_use_ntsc(&dma512_horizontal);
     if (!accu_rsp_dma_work_prepare(accu_short_sp_begin, accu_short_sp_end - accu_short_sp_begin)) {
         accu_skip(result, 3);
         return;

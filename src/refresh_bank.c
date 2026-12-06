@@ -213,6 +213,7 @@ void accu_refresh_bank_emit(unsigned id, struct text_chunk *chunk,
 enum {
     ROW_ARMS = 4, ROW_PHASES = 3, ROW_SAMPLES = 28, OPT = 1u << 18,
     RI_ROW = 0xa3f00014u, ROW_VI_CURRENT = 0xa4400010u, ROW_MI_MODE = 0xa4300000u,
+    ROW_V_SYNC = 0xa4400018u, ROW_FIELD = 525,
     ROW_H_VIDEO = 0xa4400024u, ROW_V_VIDEO = 0xa4400028u, ROW_HOLD = 22000,
     MI_RDRAM = 0x200, MI_CLR_RDRAM = 0x1000, MI_SET_RDRAM = 0x2000,
 };
@@ -223,7 +224,7 @@ struct row_arm {
 };
 /* Preserve the last trace for USB without growing the linked 4 MiB image. */
 static struct row_arm *row_runs;
-static uint32_t row_saved_mi, row_saved_opt, row_saved_h, row_saved_v;
+static uint32_t row_saved_mi, row_saved_opt, row_saved_h, row_saved_v, row_saved_v_sync;
 
 static bool row_safe_edge(void)
 {
@@ -249,6 +250,7 @@ static void row_restore(void)
     if ((ri & OPT) != row_saved_opt)
         refresh_write(RI_REFRESH, (ri & ~OPT) | row_saved_opt | ENABLE);
     refresh_write(VI_CONTROL, 0);
+    refresh_write(ROW_V_SYNC, row_saved_v_sync);
     refresh_write(ROW_H_VIDEO, row_saved_h);
     refresh_write(ROW_V_VIDEO, row_saved_v);
     restore_bank_witness();
@@ -296,14 +298,16 @@ static void row_witness(struct accu_result *r)
     row_saved_mi = refresh_read(ROW_MI_MODE);
     row_saved_h = refresh_read(ROW_H_VIDEO);
     row_saved_v = refresh_read(ROW_V_VIDEO);
+    row_saved_v_sync = refresh_read(ROW_V_SYNC);
     bank_saved_total = refresh_read(VI_H_TOTAL);
     bank_saved_leap = refresh_read(VI_LEAP);
     bank_claimed = true;
     accu_on_cleanup(row_restore);
+    refresh_write(ROW_V_SYNC, ROW_FIELD);
     refresh_write(VI_H_TOTAL, FAST_TOTAL);
     refresh_write(VI_LEAP, (FAST_TOTAL << 16) | FAST_TOTAL);
-    /* Run the beam counters with empty horizontal and vertical windows.
-     * VI_CONTROL=0 also blanks scanout but leaves CURRENT at zero. */
+    /* Advance the beam with empty fetch windows, including after a cold
+     * launch that left the vertical period at zero. */
     refresh_write(ROW_H_VIDEO, 0);
     refresh_write(ROW_V_VIDEO, 0);
     refresh_write(VI_CONTROL, 2);
@@ -362,6 +366,7 @@ static void row_witness(struct accu_result *r)
     row_safe_edge();
     row_restore();
     if (refresh_read(VI_H_TOTAL) != bank_saved_total || refresh_read(VI_LEAP) != bank_saved_leap ||
+        refresh_read(ROW_V_SYNC) != row_saved_v_sync ||
         refresh_read(VI_CONTROL) || refresh_read(ROW_H_VIDEO) != row_saved_h ||
         refresh_read(ROW_V_VIDEO) != row_saved_v ||
         (refresh_read(RI_REFRESH) & (OPT | ENABLE)) != (row_saved_opt | ENABLE) ||

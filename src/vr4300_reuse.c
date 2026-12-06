@@ -1,6 +1,7 @@
 #include "vr4300_reuse.h"
 #include "mode_config.inc"
 #include "rdram_fixtures.h"
+#include "refresh_hw.h"
 
 #include <inttypes.h>
 #include <libdragon.h>
@@ -20,6 +21,7 @@ static volatile uint32_t *const reuse_ai = (void *)0xa4500004;
 static volatile uint32_t *const reuse_pi = (void *)0xa4600010;
 static volatile uint32_t *const reuse_si = (void *)0xa4800018;
 static uint32_t saved_vi;
+static struct refresh_vi_horizontal reuse_horizontal;
 
 struct reuse_sample {
     uint32_t count, observed[4], backing[2], after_flush[2];
@@ -46,6 +48,12 @@ extern void accu_reuse_dirty(uint32_t *, volatile struct reuse_sample *);
 static void restore_vi(void)
 {
     *reuse_vi = saved_vi;
+}
+
+static void restore_reuse_vi(void)
+{
+    refresh_vi_restore_horizontal(&reuse_horizontal);
+    restore_vi();
 }
 
 static void write_word(uint32_t *address, uint32_t value)
@@ -141,6 +149,8 @@ static void reuse_case(struct accu_result *result, unsigned index)
 
     if (!claim_quiet_bus(result))
         return;
+    accu_on_cleanup(restore_reuse_vi);
+    refresh_vi_use_ntsc(&reuse_horizontal);
 
     uint32_t paired[REPEATS], failed = 0;
     for (unsigned n = 0; n < REPEATS; ++n) {
