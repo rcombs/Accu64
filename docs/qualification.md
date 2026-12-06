@@ -1,5 +1,68 @@
 # Console qualification
 
+## Closed-aperture D-cache traversal with silent AI
+
+Two independent cold NTSC N64 boots with an Expansion Pak and
+EverDrive-64 X7 ran standalone ROM
+`18a552d11870f8848f7ffd074b4a54b4b2b0f1ada8803f4bda4aefec2cd33d9e`
+built with libdragon `e356bf3f56f7`. Both passed all 64 arms,
+their warmup walks, endpoint and checksum checks, and complete
+uncached readback and guard checks. Each active descriptor
+drained before the next trial. [Fixture and decoder](memory.md#weighted-walk-with-a-closed-horizontal-aperture-and-silent-ai)
+
+The companion and #1018 have identical instruction words from
+the first through the last Count read in the weighted kernel.
+The new Count anchor store is after both reads. The quiet #1018
+diagnostic's loadable segments compare equal to the previous
+build apart from the revision label.
+
+The table pools both cold boots. Grouped minus alternating
+uses matched visit, spacing, AI state and bank placement. Warm
+walks took 28,673–28,674 Count at either spacing in every
+audio and visit order, with paired differences from −1 to +1.
+
+| Spacing | AI | Conflicting alternating | Conflicting grouped | Grouped minus alternating |
+| ---: | --- | ---: | ---: | ---: |
+| 16 bytes | Empty | 118,663–118,680 | 106,395–106,429 | −12,285 to −12,234 |
+| 16 bytes | Active | 118,792–118,827 | 106,751–106,802 | −12,071 to −11,990 |
+| 32 bytes | Empty | 118,660–118,680 | 106,395–106,429 | −12,285 to −12,234 |
+| 32 bytes | Active | 118,801–118,822 | 106,706–106,763 | −12,095 to −12,056 |
+
+| Spacing | Active minus empty, alternating | Active minus empty, grouped |
+| ---: | ---: | ---: |
+| 16 bytes | +112 to +159 | +326 to +407 |
+| 32 bytes | +131 to +162 | +308 to +346 |
+
+The second table covers conflicting banks only. In matched
+active grouped visits, 32-byte minus 16-byte spacing ranges
+from −82 to −4 Count. The other conflicting stride contrasts
+overlap zero and remain telemetry.
+
+The timed repeat began on VI_CURRENT 116 or 168, 158–416
+Count after the sampled transition in empty arms and 163–208
+in active arms. All 64 active brackets recorded a LEN decrease.
+Warm arms showed 72–80 bytes, while conflicting arms showed
+288–328. The active LEN brackets open 39–40 Count before
+the measured start and close 48–53 after the measured end.
+They witness descriptor progress within that aperture.
+No individual RDRAM grant is timestamped.
+
+Selected ares `61d2149d` and Mupen64Plus `171dd570` pass
+the data, phase and AI state checks. Both miss the conflicting
+grouping and active-minus-empty timing checks. ares reports
+zero for both contrasts. Mupen64Plus reports −1 to +1 Count
+for each across the matrix. Native receipts pin the exact
+components used for this standalone ROM.
+
+| Raw packet | SHA-256 |
+| --- | --- |
+| N64 A | `c408292390acd6aef43d4e8d507c1aa7861581840f3103c2d062330a57c2c4d3` |
+| N64 B | `9bbec2a5c4a2ce995ec03b0ba7fb4ee7d5820614492ddb3fa674d9a3b236beea` |
+| ares | `d7328cf383578a71692bde8f61bec22e7ba8b824f2fe64cf34e150cf1ae6701d` |
+| Mupen64Plus | `a3155a2905ae37794b86d490d95c14dfb8bb2dbe8836e64d55864f39b9346b79` |
+
+The validation archive is indexed by the standalone ROM SHA-256.
+
 ## Fixed-address SP DMA row geometry
 
 Two independent cold NTSC N64 boots with an Expansion Pak and
