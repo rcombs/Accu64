@@ -2389,7 +2389,7 @@ static void note_issue_sample(struct trial *r, const struct sample *s)
     note_issue_edge(&r->dp, s->ticks, s->mi & MI_DP);
 }
 
-static void wait_issue_sample(struct issue_trial *t, uint32_t start, uint32_t target)
+static inline __attribute__((always_inline)) void wait_issue_sample(struct issue_trial *t, uint32_t start, uint32_t target)
 {
     if (t->stream.arm == ISSUE_BULK && !t->stream.dp.hi) {
         uint32_t before, polls = 0, latest = t->stream.dp.lo;
@@ -4190,42 +4190,85 @@ static inline void fetch_dma_cursor(struct sample *s, uint32_t *cursor_hi, uint3
     s->ticks.hi = TICKS_READ() - start;
 }
 
+static void finish_fetch_dma(struct trial *r, uint32_t start, uint32_t end,
+                             uint32_t write_lo, const struct sample *after, uint32_t cursor_hi)
+{
+    struct bracket fetched = after->current == end
+        ? (struct bracket){write_lo, cursor_hi} : (struct bracket){after->ticks.lo, 0};
+    struct bracket dp = after->mi & MI_DP
+        ? (struct bracket){write_lo, after->ticks.hi} : (struct bracket){after->ticks.lo, 0};
+    do {
+        if (!fetched.hi) {
+            const uint32_t before = TICKS_READ() - start;
+            if (dpc[DPC_CURRENT] == end)
+                fetched.hi = TICKS_READ() - start;
+            else
+                fetched.lo = before;
+        }
+        if (!dp.hi) {
+            const uint32_t before = TICKS_READ() - start;
+            if (*mi_interrupt & MI_DP)
+                dp.hi = TICKS_READ() - start;
+            else
+                dp.lo = before;
+        }
+    } while ((!fetched.hi || !dp.hi) && TICKS_READ() - start < END_LIMIT);
+    r->fetched = fetched;
+    r->dp = dp;
+    r->terminal = observe(start);
+    if (dp.hi) {
+        *mi_mode = CLEAR_DP;
+        dma_barrier();
+    }
+    r->ack = *mi_interrupt;
+}
+
 static void fetch_dma_offers(struct fetch_dma_run *run, const struct fetch_dma_run *learned,
-                             const uint32_t ends[OFFERS], uint32_t start)
+                             const uint32_t ends[OFFERS], uint32_t start, bool finish_on_end)
 {
     struct trial *const r = &run->stream;
     for (unsigned i = 0; i < FETCH_OFFERS; ++i) {
         const bool last = i == FETCH_OFFERS - 1;
         struct offer *const o = &r->offers[r->count++];
-        o->target = learned ? learned->stream.offers[i].write.lo : SHORT_SP_FIRST + i * FETCH_STEP;
-        o->end = i ? ends[i + last] : r->from + 8 + FETCH_BURST;
-        if (!i) {
-            /* The active SP reads can overrun the first END deadline if
-             * they share the DPC pre-offer sampling window. */
-            wait_until(start, o->target - 2 * PRE_OFFER);
-            sample_short_row(&run->sp[FETCH_FIRST], start);
+        const uint32_t target = learned ? learned->stream.offers[i].write.lo : SHORT_SP_FIRST + i * FETCH_STEP;
+        const uint32_t end = i ? ends[i + last] : r->from + 8 + FETCH_BURST;
+        if (!i || i == FETCH_OFFERS / 2 || last) {
+            /* Active SP reads can overrun an END deadline if they share
+             * the DPC pre-offer sampling window. */
+            wait_until(start, target - 2 * PRE_OFFER);
+            sample_short_row(&run->sp[!i ? FETCH_FIRST : last ? FETCH_LAST : FETCH_MID], start);
         }
-        wait_until(start, o->target - PRE_OFFER);
-        o->before = observe(start);
-        if (i == FETCH_OFFERS / 2 || last)
-            sample_short_row(&run->sp[last ? FETCH_LAST : FETCH_MID], start);
+        wait_until(start, target - PRE_OFFER);
+        const struct sample before = observe(start);
 
-        wait_until(start, o->target);
-        o->write.lo = TICKS_READ() - start;
-        dpc[DPC_END] = o->end;
+        /* Keep trace stores out of the interval immediately before END. */
+        wait_until(start, target);
+        const uint32_t write_lo = TICKS_READ() - start;
+        dpc[DPC_END] = end;
         dma_barrier();
-        o->write.hi = TICKS_READ() - start;
-        fetch_dma_cursor(&o->after, &run->cursor_hi[i], start);
+        const uint32_t write_hi = TICKS_READ() - start;
+        struct sample after;
+        uint32_t cursor_hi;
+        fetch_dma_cursor(&after, &cursor_hi, start);
         if (!i) {
             for (unsigned k = 0; k < FETCH_OPENING_SAMPLES; ++k) {
-                wait_until(start, o->write.lo + FETCH_OPENING_STEP * (k + 1));
+                wait_until(start, write_lo + FETCH_OPENING_STEP * (k + 1));
                 fetch_dma_cursor(&run->opening[k], &run->opening_hi[k], start);
                 const struct sample *const s = &run->opening[k];
-                if (s->end != o->end || s->current < o->after.current ||
-                    s->current > o->end || (s->mi & MI_DP) || (s->status & FREEZE))
+                if (s->end != end || s->current < after.current ||
+                    s->current > end || (s->mi & MI_DP) || (s->status & FREEZE))
                     r->failed |= REGISTER_STATE;
             }
         }
+        if (last && finish_on_end)
+            finish_fetch_dma(r, start, end, write_lo, &after, cursor_hi);
+
+        o->target = target;
+        o->end = end;
+        o->write = (struct bracket){write_lo, write_hi};
+        o->before = before;
+        o->after = after;
+        run->cursor_hi[i] = cursor_hi;
 
         if (o->write.lo - o->target > (learned ? FETCH_MATCH_SLACK : ROW_ACTIVE_JITTER))
             r->failed |= SCHEDULE;
@@ -4408,14 +4451,14 @@ static bool measure_fetch_dma(struct fetch_dma_run *run, const struct fetch_dma_
 #endif
     dma_barrier();
     run->release.hi = TICKS_READ() - start;
-    fetch_dma_offers(run, learned, ends, start);
 #if ACCU64_RDP_LATE_SP
+    fetch_dma_offers(run, learned, ends, start, !late);
     bool released = running;
     if (late)
         released = release_after_fetch(run, late, start, running);
-    else
+#else
+    fetch_dma_offers(run, learned, ends, start, true);
 #endif
-        finish(r, start);
     run->beam[1] = vi[4];
     sample_short_row(&run->sp[FETCH_AT_DP], start);
     const struct sample *const s = &r->terminal;
