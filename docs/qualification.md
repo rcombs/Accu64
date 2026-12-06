@@ -1,5 +1,60 @@
 # Console qualification
 
+## 4-bit LoadTile around a draw burst
+
+Each of the four independently authored cartridges was run on two
+cold NTSC N64 EverDrive-64 X7 boots. Both 4-bit streams and both
+RGBA16 controls completed the full 928-byte extended range, painted
+the burst and tail, and raised raw MI.DP. After ACK the fresh 56-byte
+range painted its own marker and raised a second raw DP. Sources
+and framebuffer guards were intact on all eight captures.
+[Fixture and decoder](rdp.md#4-bit-loadtile-around-a-draw-burst)
+
+All extended ranges settled at CURRENT=END and STATUS `080`.
+The same is true of the new successor. Red prefix readback
+appeared by the early sample on hardware. The decoder retains
+that timing sample and checks the marker by the settled window.
+Timing brackets below use the actual END store as origin. The
+decoder retains separate fetch and interrupt apertures.
+
+| Load and placement | Extended CURRENT=END | Extended raw DP | Fresh raw DP |
+| --- | ---: | ---: | ---: |
+| legal-front | +71,899 to +72,367 | +100,777 to +101,191 | +30 to +648 |
+| legal-back | +80,435 to +81,040 | +105,366 to +105,815 | +31 to +647 |
+| four-front | +71,814 to +72,384 | +100,735 to +101,122 | +30 to +648 |
+| four-back | +80,332 to +80,974 | +105,369 to +105,820 | +31 to +648 |
+
+The signed 4-bit-minus-RGBA16 raw-DP brackets across the
+corresponding cold runs were
+-456 to +345 Count for front.
+-446 to +454 Count for back.
+
+Selected ares `61d2149d` and Mupen `6a72aebb`
+both completed the RGBA16 controls. For the 4-bit cases, the
+settled values below give the CURRENT offset from that
+range's submitted START, STATUS, and the raw MI.DP bit.
+
+| Engine and load location | Extended | Successor |
+| --- | --- | --- |
+| ares four-front | +170 / 168 / 00 | +1B0 / 768 / 00 |
+| ares four-back | +3A0 / 0E0 / 20 | +0 / 0E0 / 00 |
+| Mupen four-front | +3A0 / 080 / 20 | +0 / 0A8 / 00 |
+| Mupen four-back | +3A0 / 080 / 20 | +0 / 0A8 / 00 |
+
+Only the silicon results set the completion check. The
+probe measures command progression and fresh interrupt
+delivery with authored geometry and private memory.
+
+| Variant | Cartridge SHA-256 |
+| --- | --- |
+| legal-front | `dabbf3aef87cba4344ce033e1b556f52eafb4ec1cd2ba405cab7f9b9d1099b94` |
+| legal-back | `89261feecda5316d920c9d9c6339f5b32640606c5006303b1b0094be9a360538` |
+| four-front | `6ff233183649983d57e6f87a985066bc41dbf921be7f7cf3bc18e87e8a25c04d` |
+| four-back | `81c9f23eafe3a5c165beafaf8cadd198e32c94b2a2c1ca2ad5cb1934ccecf488` |
+
+Raw packets and engine identities are archived under the
+four-front ROM digest, alongside the historical worker comparison.
+
 ## Graphics startup after serial DMEM and IMEM DMA
 
 Two independent cold NTSC N64 boots with an Expansion Pak and
