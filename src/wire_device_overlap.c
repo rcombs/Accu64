@@ -1703,8 +1703,8 @@ void accu_overlap_emit(unsigned id, struct text_chunk *chunk, overlap_text_line 
         accu_rsp_imem_branch_emit(chunk, emit);
         return;
     }
-    if (id == SP_IMEM_RETIRE_ID) {
-        accu_rsp_imem_retire_emit(chunk, emit);
+    if (id == SP_IMEM_RETIRE_ID || id == SP_IMEM_RETIRE_BLANK_ID || id == SP_IMEM_RETIRE_SCANOUT_ID) {
+        accu_rsp_imem_retire_emit(id, chunk, emit);
         return;
     }
     if (id == SP_IMEM_SLOT_ID) {
@@ -1855,6 +1855,10 @@ const struct accu_test accu_overlap_tests[] = {
     ACCU_EXPANSION_TEST(SP_IMEM_MIXED_ID, "rsp.imem-queued-incoming", accu_rsp_imem_mixed),
     ACCU_EXPANSION_TEST(SP_IMEM_MIRROR_ID, "rsp.imem-queued-same-start", accu_rsp_imem_mirror),
     {SI_SP_PUBLICATION_ID, "si.sp-source-row-publication", si_sp_publication_case},
+    {SP_IMEM_RETIRE_BLANK_ID, "rsp.imem-retire.vi-blank", accu_rsp_imem_retire_blank,
+     .observation = true, .expansion = true},
+    {SP_IMEM_RETIRE_SCANOUT_ID, "rsp.imem-retire.vi-scanout", accu_rsp_imem_retire_scanout,
+     .observation = true, .expansion = true},
     {0},
 };
 const struct accu_test accu_si_sp_halted_tests[] = {

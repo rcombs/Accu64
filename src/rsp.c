@@ -4677,7 +4677,12 @@ __attribute__((cold)) void accu_rsp_imem_slot_emit(struct text_chunk *chunk, ove
 
 enum { RETIRE_TAKEN, RETIRE_LINEAR, RETIRE_IDLE, RETIRE_MODES };
 enum { RETIRE_POLL, RETIRE_WAIT, RETIRE_OBSERVERS };
+enum retire_vi { RETIRE_VI_STOPPED, RETIRE_VI_BLANK, RETIRE_VI_SCANOUT, RETIRE_VI_STATES };
 enum { RETIRE_ITERATIONS = 256, RETIRE_TAIL_PC = 0x200, RETIRE_RESUME_COUNT = 8500 };
+enum { RETIRE_VI_H = 0x006c02ec, RETIRE_VI_V = 0x002501ff, RETIRE_VI_EMPTY = 0x03ff0000 };
+static const unsigned imem_retire_lines[] = {96, BRANCH_PHASE, 320};
+_Static_assert(sizeof imem_retire_lines / sizeof *imem_retire_lines == OVERLAP_REPEATS,
+               "One VI half-line per retirement cohort");
 
 struct imem_retire_run {
     uint32_t source, beam, phase, failed;
@@ -4686,9 +4691,10 @@ struct imem_retire_run {
     uint32_t idle_lo, idle_hi, idle_status, idle_cursor, irq, ack;
     struct imem_queue_sample bands[2];
     int32_t bytes;
+    uint32_t beam_end;
 };
 
-static struct imem_retire_run imem_retire_runs[OVERLAP_REPEATS][RETIRE_MODES][RETIRE_OBSERVERS]
+static struct imem_retire_run imem_retire_runs[RETIRE_VI_STATES][OVERLAP_REPEATS][RETIRE_MODES][RETIRE_OBSERVERS]
     __attribute__((section(".gnu.linkonce.b.accu64_imem_retire")));
 
 extern const uint32_t accu_imem_retire_head[], accu_imem_retire_head_end[];
@@ -4716,7 +4722,8 @@ __attribute__((cold)) static void imem_retire_stage(unsigned mode)
     data_cache_hit_writeback(max_imem_source, MAX_IMEM_SPAN);
 }
 
-__attribute__((cold)) static void imem_retire_trial(struct imem_retire_run *r, unsigned mode, unsigned observer)
+__attribute__((cold)) static void imem_retire_trial(struct imem_retire_run *r, unsigned mode,
+                                                   unsigned observer, unsigned line, bool stop_vi)
 {
     const uint32_t source = r->source = (uintptr_t)max_imem_source & 0x007fffffu;
     const uint32_t successor = source + IQ_OFFSET;
@@ -4732,15 +4739,18 @@ __attribute__((cold)) static void imem_retire_trial(struct imem_retire_run *r, u
     for (unsigned n = 0; n < PROGRESS_WIDTH / 4; ++n)
         sp_imem[n] = max_imem_source[n];
     *sp_pc = PROGRAM_OFFSET;
-    *vi_control = BRANCH_VI_CONTROL;
-    sync_access();
-    if (!wait_beam_line(BRANCH_PHASE - 2) || !wait_beam_line(BRANCH_PHASE)) {
+    if (stop_vi) {
+        *vi_control = BRANCH_VI_CONTROL;
+        sync_access();
+    }
+    if (!wait_beam_line(line - 2) || !wait_beam_line(line)) {
         r->failed = 1;
         return;
     }
     const uint32_t phase = progress_count();
     r->beam = vi_control[4];
-    *vi_control = 0;
+    if (stop_vi)
+        *vi_control = 0;
     sync_access();
     const uint32_t start = progress_count();
     sp_registers[STATUS] = SP_RELEASE | SP_CLEAR_BROKE | SP_CLEAR_STEP | SP_ACK_IRQ | SP_SET_BREAK_IRQ;
@@ -4805,10 +4815,17 @@ __attribute__((cold)) static void imem_retire_trial(struct imem_retire_run *r, u
     r->bytes = max_imem_bytes(source, r->cursor);
     if (!r->drain_hi || mail[3] != successor || !(r->irq & 1u))
         r->failed |= 1;
-    if ((r->beam & 0x3feu) != BRANCH_PHASE || r->phase > 192 ||
+    if ((r->beam & 0x3feu) != line || r->phase > 192 ||
         r->checksum != (mode == RETIRE_LINEAR ? 0u : 0x4a3cu) ||
         r->counter != (idle ? RETIRE_ITERATIONS : 0))
         r->failed |= 2;
+    if (!stop_vi) {
+        r->beam_end = vi_control[4];
+        const unsigned end = r->beam_end & 0x3feu;
+        /* The same aperture covers the complete sample in both running modes. */
+        if (*vi_control != BRANCH_VI_CONTROL || end <= line || end >= (RETIRE_VI_V & 0x3ffu))
+            r->failed |= 2;
+    }
 
     const int initial = max_imem_bytes(source, r->initial);
     const int idle_pos = max_imem_bytes(source, r->idle_cursor);
@@ -4847,9 +4864,18 @@ __attribute__((cold)) static void imem_retire_trial(struct imem_retire_run *r, u
         r->failed |= 32;
 }
 
-__attribute__((cold)) void accu_rsp_imem_retire(struct accu_result *result)
+static void restore_imem_retire_scanout(void)
 {
-    memset(imem_retire_runs, 0, sizeof imem_retire_runs);
+    accu_vi_stop_scanout();
+    accu_wrapping_imem_restore();
+    restore_beam_vi();
+}
+
+__attribute__((cold)) static void imem_retire(struct accu_result *result, enum retire_vi vi)
+{
+    struct imem_retire_run (*const runs)[RETIRE_MODES][RETIRE_OBSERVERS] = imem_retire_runs[vi];
+    const bool stop_vi = vi == RETIRE_VI_STOPPED;
+    memset(runs, 0, sizeof imem_retire_runs[vi]);
     if (!claim_rsp(result, &restore.state))
         return;
     if (!acquire_max_imem_source()) {
@@ -4863,25 +4889,40 @@ __attribute__((cold)) void accu_rsp_imem_retire(struct accu_result *result)
         return;
     }
     save_data(sp_dmem + 0xfc0 / 4, 1);
-    configure_branch_beam(restore_wrapping_beam);
-    /* Cross a vertically empty field to clear inherited video fetches.
-     * Each trial then stops VI after beam alignment and before SP release. */
-    vi_control[10] = 0x03ff0000;
-    sync_access();
-    if (!wait_beam_line(BRANCH_PHASE) || !wait_beam_line(0) || !wait_beam_line(2)) {
-        accu_exact(result, 0x5649, 0);
-        return;
+    configure_branch_beam(stop_vi ? restore_wrapping_beam : restore_imem_retire_scanout);
+    if (stop_vi) {
+        /* Cross a vertically empty field to clear inherited video fetches.
+         * Each trial then stops VI after beam alignment and before SP release. */
+        vi_control[10] = RETIRE_VI_EMPTY;
+        sync_access();
+        if (!wait_beam_line(BRANCH_PHASE) || !wait_beam_line(0) || !wait_beam_line(2)) {
+            accu_exact(result, 0x5649, 0);
+            return;
+        }
+    } else {
+        const uint32_t vertical = vi == RETIRE_VI_SCANOUT ? RETIRE_VI_V : RETIRE_VI_EMPTY;
+        memset(beam_scanout, 0, sizeof beam_scanout);
+        data_cache_hit_writeback(beam_scanout, sizeof beam_scanout);
+        const uint32_t origin = (uintptr_t)beam_scanout & 0x1fffffffu;
+        if (!accu_vi_start_scanout(BRANCH_VI_CONTROL, RETIRE_VI_H, vertical) ||
+            vi_control[1] != origin || vi_control[2] != 320 ||
+            vi_control[9] != RETIRE_VI_H || vi_control[10] != vertical) {
+            accu_exact(result, 0x5649, 0);
+            return;
+        }
     }
 
     uint32_t failed = 0;
+    int32_t min_delta = INT32_MAX;
     for (unsigned n = 0; n < OVERLAP_REPEATS; ++n) {
+        const unsigned line = stop_vi ? BRANCH_PHASE : imem_retire_lines[n];
         for (unsigned i = 0; i < RETIRE_MODES; ++i) {
             unsigned mode = (n + i) % RETIRE_MODES;
             imem_retire_stage(mode);
             for (unsigned j = 0; j < RETIRE_OBSERVERS; ++j) {
                 unsigned observer = (n + j) % RETIRE_OBSERVERS;
-                struct imem_retire_run *r = &imem_retire_runs[n][mode][observer];
-                imem_retire_trial(r, mode, observer);
+                struct imem_retire_run *r = &runs[n][mode][observer];
+                imem_retire_trial(r, mode, observer, line, stop_vi);
                 failed |= r->failed << (6 * mode);
                 if (r->failed & 1u) {
                     accu_exact(result, failed, 0);
@@ -4890,22 +4931,43 @@ __attribute__((cold)) void accu_rsp_imem_retire(struct accu_result *result)
             }
         }
         for (unsigned observer = 0; observer < RETIRE_OBSERVERS; ++observer) {
-            const int taken = imem_retire_runs[n][RETIRE_TAKEN][observer].bytes;
-            const int linear = imem_retire_runs[n][RETIRE_LINEAR][observer].bytes;
+            const int taken = runs[n][RETIRE_TAKEN][observer].bytes;
+            const int linear = runs[n][RETIRE_LINEAR][observer].bytes;
             const int delta = taken - linear;
             /* Compare the schedules at a matched CPU observation cadence. */
-            if (taken < 0 || linear < 0 || delta < 1024 || delta > 3328)
+            if (taken < 0 || linear < 0 || (stop_vi && (delta < 1024 || delta > 3328)))
                 failed |= 1u << (6 * RETIRE_MODES);
+            if (delta < min_delta)
+                min_delta = delta;
         }
     }
-    accu_exact(result, failed, 0);
+    if (failed || stop_vi)
+        accu_exact(result, failed, 0);
+    else
+        accu_observe(result, min_delta);
 }
 
-__attribute__((cold)) void accu_rsp_imem_retire_emit(struct text_chunk *chunk, overlap_text_line emit)
+void accu_rsp_imem_retire(struct accu_result *result)
 {
-    const unsigned id = SP_IMEM_RETIRE_ID;
+    imem_retire(result, RETIRE_VI_STOPPED);
+}
+
+void accu_rsp_imem_retire_blank(struct accu_result *result)
+{
+    imem_retire(result, RETIRE_VI_BLANK);
+}
+
+void accu_rsp_imem_retire_scanout(struct accu_result *result)
+{
+    imem_retire(result, RETIRE_VI_SCANOUT);
+}
+
+__attribute__((cold)) void accu_rsp_imem_retire_emit(unsigned id, struct text_chunk *chunk, overlap_text_line emit)
+{
+    const enum retire_vi vi = id == SP_IMEM_RETIRE_SCANOUT_ID ? RETIRE_VI_SCANOUT :
+                              id == SP_IMEM_RETIRE_BLANK_ID ? RETIRE_VI_BLANK : RETIRE_VI_STOPPED;
     for (unsigned n = 0; n < OVERLAP_REPEATS; ++n) {
-        const struct imem_retire_run (*r)[RETIRE_OBSERVERS] = imem_retire_runs[n];
+        const struct imem_retire_run (*r)[RETIRE_OBSERVERS] = imem_retire_runs[vi][n];
         for (unsigned mode = 0; mode < RETIRE_MODES; ++mode) {
             for (unsigned observer = 0; observer < RETIRE_OBSERVERS; ++observer) {
                 const struct imem_retire_run *p = &r[mode][observer];
@@ -4914,6 +4976,9 @@ __attribute__((cold)) void accu_rsp_imem_retire_emit(struct text_chunk *chunk, o
                 emit(chunk, "ACCU64/1 IMEMRETIRE %u %u %u %u %06x %u %u %06x %06x %+d %04x %u %u %02x\n",
                      id, n, mode, observer, p->source, p->beam, p->phase, p->initial, p->cursor,
                      p->bytes, p->checksum, p->counter, p->full, p->failed);
+                if (vi != RETIRE_VI_STOPPED)
+                    emit(chunk, "ACCU64/1 IMEMRETIREBEAM %u %u %u %u %u %u\n",
+                         id, n, mode, observer, imem_retire_lines[n], p->beam_end);
                 emit(chunk, "ACCU64/1 IMEMRETIRETIME %u %u %u %u %03x %u %u %u %u %u %03x %06x %u %u %02x %02x\n",
                      id, n, mode, observer, p->first_status, p->full_lo, p->full_hi, p->promote_lo, p->promote_hi,
                      p->drain_hi, p->idle_status, p->idle_cursor, p->idle_lo, p->idle_hi, p->irq, p->ack);
