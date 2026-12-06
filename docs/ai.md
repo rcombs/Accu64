@@ -7,6 +7,35 @@ buffer and make later tests correctly reject the AI as occupied. The quiet
 interval is outside the measured DAC windows and spans more than two stereo
 frames at the slowest DACRATE used by these fixtures.
 
+## CPU timing of AI register reads
+
+The standalone cartridge uses explicitly warmed straight-line assembly
+with `MFC0 Count`, one producer slot, another `MFC0 Count`, a dependent
+`ADDU`, and a final `MFC0 Count`. The producer is either an ALU
+instruction or a KSEG1 `LW` of AI_LEN or AI_STATUS. It records all
+three timestamps, the loaded word and the dependent sum.
+
+Each boot runs 32 matched triples per visit in each of three AI
+states. The disabled-empty and enabled-empty states have no
+descriptor. The active state plays 4 KiB of silent PCM at DACRATE
+`05F0`. A second visit reverses the state order and flips the trial
+order. The fixture disables VI format and masks CPU interrupts.
+SP, DPC, PI and SI must be idle. Setup and teardown retain AI_LEN,
+AI_STATUS and raw MI. The active sweeps verify declining AI_LEN,
+and cleanup checks drain, ACK and uncached PCM guards.
+
+```sh
+gmake -C tests/ai_read_clock N64_INST="$HOME/Library/Developer/Accu64SDK/e356bf3f56f7"
+python3 tools/check_ai_read_clock.py report.bin --summary --check-timing
+```
+
+Capture USB through the shared console queue. Omit `--summary` for
+all raw Count and device observations. The summary keeps the
+read and consumer intervals and signed differences from the matched
+ALU control. The optional timing check uses the read interval's
+per-visit median. There is no beam alignment or timed branch demand.
+[Console qualification](qualification.md#cpu-timing-of-ai-register-reads)
+
 ## Descriptor admission, final beat, and interrupt delivery
 
 IDs 400–411 run the same six descriptor combinations at DAC rate register
