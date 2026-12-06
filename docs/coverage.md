@@ -14,6 +14,7 @@ until it has been run under those conditions.
 | 20–31 | `count-read-cost-n64-01` | Six warm cached CPU Count producer/consumer arms, two extremes per arm |
 | 32–35 | [D-cache index writeback and invalidate](cpu.md#d-cache-index-writeback-and-invalidate-timing) | All 512 indices resident with four dirty populations, signed timing, exact writeback/refill checks and RCP activity witnesses |
 | 100–199 | [Boot measurements](boot.md) | ELF entry and first C statement, boot metadata, runtime init and raw CP0/RCP state. Early open-IPL3 capture is optional |
+| Standalone | [RDRAM before the Stage 1 clear](boot.md#rdram-before-the-stage-1-clear) | Cold pre-clear base-memory and Expansion Pak contents, loaded-image and initialized-data controls, and SDK clear |
 | 200–201 | SP DMA skip/stride | CPU launch, both directions, two aligned rows, untouched gaps and final cursor/LEN |
 | 204–207, 260–274 | SP BREAK status/control ordering | 19 physical arms, including immediate or padded INTR_BREAK changes, pending MI, branch delay slot and immediate SP_STATUS reads |
 | 210–228 | SP MEM_ADDR selector behavior | All nineteen existing selector/target arms with actual SP local/DRAM changes |

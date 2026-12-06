@@ -186,6 +186,15 @@ under `page_summaries`. It still reads version 1 and 2 packets.
 Pre-clear values and counts are observations. The summary's
 post-clear OR covers the entire page.
 
+Version 4 captures two additional 4 KiB Expansion Pak windows,
+`5345A0–53559F` and `5355A0–53659F`. The observer reads them first
+through KSEG1 when 8 MiB are mapped. On a 4 MiB boot, their records
+are explicitly absent and the guest skips all upper-memory accesses.
+The decoder reports nonzero bytes, set bits, window hashes, and the
+number of differing bits at matching offsets. It keeps older packet
+versions readable. None of the pre-clear bits are pass criteria.
+The SDK-clear check covers the same unaligned windows byte for byte.
+
 The development trampoline runs first and loads Stage 1 into SP DMEM.
 If RDRAM still needs calibration, the diagnostic lets the SDK map and
 calibrate each chip and postpones the per-chip SDK clears. Calibration
@@ -195,11 +204,11 @@ capacity probe at chip bases. It reports incoming RI_SELECT and
 RI_SELECT at capture so the reader can distinguish these paths.
 
 The observer writes the snapshot only to the reserved physical range
-`3E0000–3E4FFF`. Only after reading all pages does it write and read a
+`3E0000–3E6FFF`. Only after reading all windows does it write and read a
 known pair at disjoint `36D000`. The normal SDK zero sources and
 bulk-clear routine then clear around the snapshot. The application
-reads back all six cleared pages, the three cleared words and the
-cleared pair. It checks two words from the loaded ELF image and
+reads back all six cleared base-memory pages, the Expansion Pak
+windows when present, the three cleared words and the cleared pair. It checks two words from the loaded ELF image and
 adds those controls to the packet. The early packet also retains
 two words from the trampoline-loaded DMEM image. The ELF links below the first page and starts with at least
 4 MiB of usable memory.
@@ -211,11 +220,11 @@ make -C tests/boot_rdram N64_INST="$N64_INST" LIBDRAGON_CHECKOUT="$LIBDRAGON_CHE
 python3 -B tools/check_boot_rdram.py report.bin --check
 ```
 
-The standalone ROM sends a 16,524-byte raw USB packet. A debugger
+The standalone ROM sends a 24,828-byte raw USB packet. A debugger
 can also read it at physical `3E0000` once the ready word at
 `3E0008` is 1. The decoder checks mapping, image, initialization and
-post-clear controls. The four early pages are observations, with
-raw bytes, hashes and halfword counts retained per boot. An
+post-clear controls. The raw packet contains all four original pages
+and both Expansion Pak windows when sampled. An
 alternative loader can reuse the capture layout after it maps
 RDRAM by keeping its code, stack and writes outside the sample
 windows and preserving the report until readout.
@@ -224,6 +233,8 @@ The measurement follows the development trampoline and whichever
 RDRAM setup runs on that launch path. An independent retail IPL3
 handoff can leave different memory contents. The console receipt
 includes flashcart, launch mode and measured power-off interval.
+[Expansion Pak qualification](qualification.md#untouched-expansion-pak-windows)
+
 [Console qualification](qualification.md#cold-rdram-before-the-stage-1-clear)
 
 ## Check PI readback used by compressed loading
