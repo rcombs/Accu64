@@ -1,0 +1,429 @@
+#include <libdragon.h>
+#include <usb.h>
+
+enum {
+    MAGIC = 0x50495331, REPEATS = 3, ALIGNMENTS = 3, VIDEO_MODES = 2, OBSERVERS = 2,
+    BLOCKS = 3, MAX_BYTES = 4096, ASSET_BYTES = 16384, PAGE_BYTES = 512,
+    DEST_WORDS = MAX_BYTES / 2, GUARD_WORDS = 256, SENTINEL = 0x2d7e,
+    LINE = 192, FIRST = 24000, STEP = 120000, LIMIT = 100000,
+    WIDTH = 320, HEIGHT = 240, VI_REGS = 14,
+    VI_CONTROL = 0x13016, VI_VISIBLE = 0x006c02ec,
+    DMA_BUSY = 1, IO_BUSY = 2, PI_ERROR = 4, PI_IRQ = 8, PI_ACK = 2,
+    MI_PI = 0x10, CAUSE_IP2 = 0x400,
+    BAD_SETUP = 1, BAD_BEAM = 2, BAD_ISSUE = 4, BAD_IRQ = 8,
+    BAD_DELIVERY = 16, BAD_DATA = 32, BAD_LATE_IRQ = 64,
+};
+enum { REG_DRAM, REG_CART, REG_RD_LEN, REG_WR_LEN, REG_STATUS, DOM1_LAT, DOM1_PWD, DOM1_PGS, DOM1_RLS };
+enum { RAW_THEN_ENABLE, DELIVERY_ENABLED };
+
+static const uint32_t domain[] = {0x40, 0x12, 0x07, 0x03};
+/* Domain 1 page-aligned, a halfword into a page, then halfway through a page. */
+static const uint32_t offsets[ALIGNMENTS] = {0, 2, PAGE_BYTES / 2};
+static const uint32_t lengths[BLOCKS] = {4096, 4096, 2528};
+static volatile uint32_t *const vi = (void *)0xa4400000u;
+static volatile uint32_t *const pi = (void *)0xa4600000u;
+static volatile uint32_t *const mi_mask = (void *)0xa430000cu;
+static volatile const uint32_t *const mi = (void *)0xa4300008u;
+static volatile uint32_t *const ai = (void *)0xa4500000u;
+static volatile const uint32_t *const sp_status = (void *)0xa4040010u;
+static volatile const uint32_t *const dp_status = (void *)0xa410000cu;
+static volatile const uint32_t *const si_status = (void *)0xa4800018u;
+
+static _Alignas(512) uint16_t destination[DEST_WORDS + 2 * GUARD_WORDS];
+static _Alignas(128) uint16_t scanout[WIDTH * HEIGHT];
+
+struct bracket { uint32_t lo, hi; };
+struct transfer {
+    uint32_t failed, bytes, cart, beam, target;
+    struct bracket issue, raw;
+    uint32_t unmask_request, callback, posted, receive, callbacks;
+    uint32_t start_status, start_mi, busy_status, raw_status, raw_mi, raw_cause;
+    uint32_t callback_status, callback_mi, finish_status, finish_mi, finish_cause;
+    uint32_t terminal_dram, terminal_cart, mismatches, guard_errors, data_hash;
+};
+struct trial {
+    uint32_t failed, video, alignment, observer, setup_beam, launch_beam;
+    uint32_t timing[4], sp, ai_len, ai_status, dp, si;
+    struct transfer blocks[BLOCKS];
+};
+static _Alignas(16) struct {
+    uint32_t magic, version, ready, failed, tv, completed, unexpected, source, source_base, dest, scanout;
+    uint32_t launch_line, first, step, vi[VI_REGS];
+    struct trial trials[REPEATS][VIDEO_MODES][ALIGNMENTS][OBSERVERS];
+} report;
+
+_Static_assert(sizeof(struct transfer) == 120, "Transfer wire layout");
+_Static_assert(sizeof(struct trial) == 420, "Trial wire layout");
+_Static_assert(sizeof report == 15232, "Report wire layout");
+
+static uint32_t masked_sr;
+static uint32_t epoch;
+static volatile struct transfer *volatile active;
+static volatile uint32_t unexpected;
+
+static uint32_t cpu_status(void)
+{
+    uint32_t value;
+    __asm__ volatile("mfc0 %0,$12" : "=r"(value));
+    return value;
+}
+
+static uint32_t cpu_cause(void)
+{
+    uint32_t value;
+    __asm__ volatile("mfc0 %0,$13" : "=r"(value));
+    return value;
+}
+
+static void set_cpu_status(uint32_t value)
+{
+    __asm__ volatile("mtc0 %0,$12; nop; nop; nop" :: "r"(value) : "memory");
+}
+
+static void sync_bus(void)
+{
+    __asm__ volatile("sync" ::: "memory");
+}
+
+static uint32_t elapsed(void)
+{
+    return TICKS_READ() - epoch;
+}
+
+static void on_pi(void)
+{
+    const uint32_t entry = elapsed();
+    volatile struct transfer *const block = active;
+    if (!block) {
+        ++unexpected;
+        return;
+    }
+    ++block->callbacks;
+    if (block->callbacks == 1) {
+        /* The SDK has acknowledged PI before calling this callback. */
+        block->callback = entry;
+        block->callback_status = pi[REG_STATUS];
+        block->callback_mi = *mi;
+        block->posted = elapsed();
+    }
+}
+
+static void enable_delivery(struct transfer *block)
+{
+    /* Timestamp the request immediately before Status. The first callback
+     * may run before this enable instruction sequence has returned. */
+    block->unmask_request = elapsed();
+    set_cpu_status(masked_sr | 1);
+}
+
+static bool wait_line(unsigned target)
+{
+    const uint32_t begin = TICKS_READ();
+    do {
+        if ((vi[4] & 0x3fe) == target)
+            return true;
+    } while (TICKS_READ() - begin < TICKS_FROM_MS(40));
+    return false;
+}
+
+static bool wait_pi_idle(void)
+{
+    const uint32_t begin = TICKS_READ();
+    do {
+        if (!(pi[REG_STATUS] & (DMA_BUSY | IO_BUSY)))
+            return true;
+    } while (TICKS_READ() - begin < TICKS_FROM_MS(25));
+    return false;
+}
+
+static bool quiet_ai(void)
+{
+    if (ai[1] || (ai[3] & 0x80000000u))
+        return false;
+    /* Drain an inherited disabled zero-length descriptor if present. */
+    if (ai[3] & 0x40000000u) {
+        ai[4] = 0x5f0;
+        ai[2] = 1;
+        const uint32_t begin = TICKS_READ();
+        while ((ai[3] & 0xc0000000u) && TICKS_READ() - begin < TICKS_FROM_MS(10)) {}
+    }
+    ai[2] = 0;
+    sync_bus();
+    return !ai[1] && !(ai[3] & 0xc0000000u);
+}
+
+static bool configure_video(void)
+{
+    const uint32_t mode[VI_REGS] = {
+        VI_CONTROL, PhysicalAddr(scanout), WIDTH, 1023, 0, 0x03e52239,
+        525, 3093, 0x0c150c15, 0, 0x03ff0000, 0x000e0204, 512, 1024,
+    };
+    if ((vi[0] & 3) && vi[9] && !wait_line(2))
+        return false;
+    vi[0] = 0;
+    for (unsigned i = 1; i < VI_REGS; ++i)
+        if (i != 4)
+            vi[i] = mode[i];
+    vi[0] = VI_CONTROL;
+    sync_bus();
+    if (!wait_line(2) || !wait_line(0))
+        return false;
+    vi[10] = 0x002501ff;
+    sync_bus();
+    for (unsigned i = 0; i < VI_REGS; ++i)
+        report.vi[i] = vi[i];
+    return true;
+}
+
+static bool settle_video(struct trial *t)
+{
+    if (!wait_line(522))
+        return false;
+    t->setup_beam = vi[4];
+    vi[9] = t->video ? VI_VISIBLE : 0;
+    sync_bus();
+    if (!wait_line(0) || !wait_line(522) || !wait_line(LINE - 2) || !wait_line(LINE))
+        return false;
+    epoch = TICKS_READ();
+    t->launch_beam = vi[4];
+    return (t->launch_beam & 0x3fe) == LINE && vi[9] == (t->video ? VI_VISIBLE : 0);
+}
+
+static void verify_data(struct transfer *block)
+{
+    const unsigned source_word = (block->cart - report.source) / 2;
+    uint32_t hash = 2166136261u;
+    for (unsigned i = 0; i < block->bytes / 2; ++i) {
+        const unsigned at = source_word + i;
+        const uint16_t expected = at * 0x9e37u ^ (at >> 3) ^ 0x4567u;
+        const uint16_t observed = destination[GUARD_WORDS + i];
+        block->mismatches += expected != observed;
+        hash = (hash ^ observed) * 16777619u;
+    }
+    block->data_hash = hash;
+    for (unsigned i = 0; i < GUARD_WORDS; ++i)
+        block->guard_errors += destination[i] != SENTINEL;
+    for (unsigned i = GUARD_WORDS + block->bytes / 2; i < sizeof destination / sizeof *destination; ++i)
+        block->guard_errors += destination[i] != SENTINEL;
+    if (block->mismatches || block->guard_errors)
+        block->failed |= BAD_DATA;
+}
+
+static void watch_raw(struct transfer *block)
+{
+    uint32_t last_clear = block->issue.lo;
+    do {
+        const uint32_t before = elapsed();
+        const uint32_t pending = *mi;
+        if (pending & MI_PI) {
+            block->raw = (struct bracket){last_clear, elapsed()};
+            block->raw_mi = pending;
+            block->raw_status = pi[REG_STATUS];
+            block->raw_cause = cpu_cause();
+            if ((block->raw_status & 15) != PI_IRQ)
+                block->failed |= BAD_IRQ;
+            return;
+        }
+        last_clear = before;
+    } while (last_clear - block->issue.lo < LIMIT);
+    block->failed |= BAD_IRQ;
+}
+
+static bool transfer(struct transfer *block, bool gated)
+{
+    for (unsigned i = 0; i < sizeof destination / sizeof *destination; ++i)
+        destination[i] = SENTINEL;
+    data_cache_hit_writeback_invalidate(destination, sizeof destination);
+    if (!wait_pi_idle())
+        goto bad_setup;
+    block->start_status = pi[REG_STATUS];
+    block->start_mi = *mi;
+    if ((block->start_status & 15) || (block->start_mi & MI_PI))
+        goto bad_setup;
+    pi[REG_DRAM] = report.dest;
+    pi[REG_CART] = block->cart;
+    sync_bus();
+    active = block;
+    if (!gated)
+        enable_delivery(block);
+
+    while (elapsed() < block->target) {}
+    block->beam = vi[4];
+    block->issue.lo = elapsed();
+    pi[REG_WR_LEN] = block->bytes - 1;
+    sync_bus();
+    block->issue.hi = elapsed();
+    block->busy_status = pi[REG_STATUS];
+    if ((block->busy_status & 15) != DMA_BUSY || block->issue.hi > block->target + 256)
+        block->failed |= BAD_ISSUE;
+
+    if (gated) {
+        watch_raw(block);
+        enable_delivery(block);
+    }
+    const volatile struct transfer *const token = block;
+    do {
+        if (token->posted) {
+            block->receive = elapsed();
+            break;
+        }
+    } while (elapsed() - block->issue.lo < LIMIT);
+    set_cpu_status(masked_sr);
+    active = NULL;
+    block->finish_status = pi[REG_STATUS];
+    block->finish_mi = *mi;
+    block->finish_cause = cpu_cause();
+    block->terminal_dram = pi[REG_DRAM];
+    block->terminal_cart = pi[REG_CART];
+    if (!block->receive || block->callbacks != 1 || (block->callback_status & 15) ||
+        (block->callback_mi & MI_PI) || (block->finish_status & 15) ||
+        (block->finish_mi & MI_PI) || (block->finish_cause & CAUSE_IP2))
+        block->failed |= BAD_DELIVERY;
+    if (!block->receive || (block->finish_status & (DMA_BUSY | IO_BUSY)))
+        return false;
+    verify_data(block);
+    return true;
+
+bad_setup:
+    block->failed |= BAD_SETUP;
+    return false;
+}
+
+static bool measure(struct trial *t, unsigned visible, unsigned align, unsigned observer)
+{
+    t->video = visible;
+    t->alignment = offsets[align];
+    t->observer = observer;
+    for (unsigned i = 0; i < 4; ++i)
+        t->timing[i] = pi[DOM1_LAT + i];
+    t->sp = *sp_status;
+    t->ai_len = ai[1];
+    t->ai_status = ai[3];
+    t->dp = *dp_status;
+    t->si = *si_status;
+    if ((t->sp & 0xd) != 1 || t->ai_len || (t->ai_status & 0xc0000000u) ||
+        (t->dp & 0x742) || (t->si & 3) || *mi_mask != MI_PI ||
+        memcmp(t->timing, domain, sizeof domain)) {
+        t->failed = BAD_SETUP;
+        return false;
+    }
+    if (!settle_video(t)) {
+        t->failed = BAD_BEAM;
+        return false;
+    }
+    uint32_t cart = report.source_base + offsets[align];
+    for (unsigned i = 0; i < BLOCKS; ++i) {
+        struct transfer *block = &t->blocks[i];
+        block->bytes = lengths[i];
+        block->cart = cart;
+        block->target = FIRST + i * STEP;
+        const bool complete = transfer(block, observer == RAW_THEN_ENABLE);
+        t->failed |= block->failed;
+        if (!complete)
+            return false;
+        cart += block->bytes;
+    }
+    return true;
+}
+
+static void run(void)
+{
+    if (dfs_init(DFS_DEFAULT_LOCATION) == DFS_ESUCCESS)
+        report.source = dfs_rom_addr("/payload.bin") & 0x1fffffffu;
+    if (report.tv != TV_NTSC || !report.source || (report.source & 1) ||
+        dfs_rom_size("/payload.bin") != ASSET_BYTES || !wait_pi_idle() || (pi[REG_STATUS] & PI_ERROR)) {
+        report.failed = BAD_SETUP;
+        return;
+    }
+    report.source_base = (report.source + PAGE_BYTES - 1) & ~(PAGE_BYTES - 1);
+    report.dest = PhysicalAddr(destination + GUARD_WORDS);
+    report.scanout = PhysicalAddr(scanout);
+    for (unsigned i = 0; i < WIDTH * HEIGHT; ++i)
+        scanout[i] = (i / WIDTH & 16) ? 0x5295 : 0x318d;
+    data_cache_hit_writeback(scanout, sizeof scanout);
+
+    const uint32_t saved_sr = cpu_status();
+    masked_sr = (saved_sr & ~0xff01u) | CAUSE_IP2;
+    set_cpu_status(masked_sr);
+    const uint32_t saved_mask = *mi_mask;
+    uint32_t saved_domain[4], saved_vi[VI_REGS], saved_ai_rate = ai[4], saved_ai_control = ai[2];
+    for (unsigned i = 0; i < VI_REGS; ++i)
+        saved_vi[i] = vi[i];
+    for (unsigned i = 0; i < 4; ++i)
+        saved_domain[i] = pi[DOM1_LAT + i];
+    if (!quiet_ai())
+        goto restore;
+
+    *mi_mask = 0x555;
+    pi[REG_STATUS] = PI_ACK;
+    for (unsigned i = 0; i < 4; ++i)
+        pi[DOM1_LAT + i] = domain[i];
+    register_PI_handler(on_pi);
+    set_PI_interrupt(1);
+    sync_bus();
+    if (configure_video()) {
+        bool complete = true;
+        for (unsigned n = 0; n < REPEATS && complete; ++n)
+            for (unsigned a = 0; a < ALIGNMENTS && complete; ++a)
+                for (unsigned v = 0; v < VIDEO_MODES && complete; ++v)
+                    for (unsigned m = 0; m < OBSERVERS && complete; ++m) {
+                        const unsigned align = n & 1 ? ALIGNMENTS - 1 - a : a;
+                        const unsigned visible = v ^ ((n + a) & 1);
+                        const unsigned observer = m ^ (n & 1);
+                        struct trial *t = &report.trials[n][visible][align][observer];
+                        complete = measure(t, visible, align, observer);
+                        report.failed |= t->failed;
+                        report.completed += complete;
+                    }
+    } else {
+        report.failed |= BAD_BEAM;
+    }
+
+    set_cpu_status(masked_sr | 1);
+    const uint32_t wait = TICKS_READ();
+    while (TICKS_READ() - wait < TICKS_FROM_MS(2)) {}
+    set_cpu_status(masked_sr);
+    report.unexpected = unexpected;
+    if (unexpected || (*mi & MI_PI))
+        report.failed |= BAD_LATE_IRQ;
+    unregister_PI_handler(on_pi);
+
+restore:
+    if ((vi[0] & 3) && vi[9])
+        (void)wait_line(2);
+    vi[0] = 0;
+    for (unsigned i = 1; i < VI_REGS; ++i)
+        if (i != 4)
+            vi[i] = saved_vi[i];
+    vi[0] = saved_vi[0];
+    ai[4] = saved_ai_rate;
+    ai[2] = saved_ai_control;
+    for (unsigned i = 0; i < 4; ++i)
+        pi[DOM1_LAT + i] = saved_domain[i];
+    *mi_mask = 0x555;
+    uint32_t restore_mask = 0;
+    for (unsigned i = 0; i < 6; ++i)
+        restore_mask |= ((saved_mask >> i) & 1) << (2 * i + 1);
+    *mi_mask = restore_mask;
+    sync_bus();
+    set_cpu_status(saved_sr);
+    if (report.completed != REPEATS * VIDEO_MODES * ALIGNMENTS * OBSERVERS)
+        report.failed |= BAD_SETUP;
+}
+
+int main(void)
+{
+    report.magic = MAGIC;
+    report.version = 1;
+    report.tv = get_tv_type();
+    report.launch_line = LINE;
+    report.first = FIRST;
+    report.step = STEP;
+    run();
+    data_cache_hit_writeback(&report, sizeof report);
+    report.ready = 1;
+    data_cache_hit_writeback(&report, 16);
+    if (usb_initialize())
+        usb_write(DATATYPE_RAWBINARY, &report, sizeof report);
+    for (;;) {}
+}
