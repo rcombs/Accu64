@@ -1368,6 +1368,44 @@ reported. #1145 retains its separate ownership result and raw trace.
 [Raw report format](results.md#text) ·
 [Console qualification](qualification.md#graphics-renderer-tail-timing)
 
+### Mapped backlog across visible graphics yield and resume
+
+ID 1158 reuses the paced RSP producer from #1145 and #1151 with a
+single linear, mapped RDRAM range. All arms settle into the same
+NTSC 320×240 RGBA16 scanout and release graphics at halfline 192.
+The VI reads its own buffer. Graphics writes three increasing END
+values for eight private fills and one terminal FullSync. The first
+offer places a block of NOPs between its second and third draws. The final five draws
+preserve the first sixteen rows. Four color words and two untouched
+guards verify both portions of the render.
+
+- The live arm requests SIG0 at +3,000 Count during the first
+  segment. After the first END and yielded SP, graphics resumes
+  at +12,500 with at least the third draw still unread. The next audio program
+  is released at +30,000 after final graphics SP.
+- The no-yield arm runs the same three segments and END offers
+  continuously, with the same +30,000 audio target.
+- The drained control requests the same yield and waits for CURRENT
+  to reach the accepted prefix END before resuming. It waits for
+  terminal FullSync and acknowledges DP before releasing audio.
+
+The test records raw SP and DP separately from acknowledgement,
+and samples the mapped START, END, CURRENT and STATUS before and
+after resume, at intermediate END and final SP, and just before
+the following audio release. Each sample has a Count aperture and
+an unread byte count. The signed Count pairs use the audio release
+as zero. The guest checks the state and event order. Absolute Count
+values are observations of the guest's schedule and sampling traffic.
+
+The silent AI FIFO is seeded identically at graphics launch. AI_LEN
+at the audio release records any change while the drained arm waits.
+This fixture's Count and backlog ranges are scoped to its authored
+list, independently of the motivating SM64 trace.
+
+`python3 tools/check_gfx_resume.py console.txt --generation 2 --check`
+decodes the raw samples and checks the reported ordering.
+[Raw report format](results.md#text)
+
 ### RSP range handoff after upper fetch with paint outstanding
 
 This standalone fixture uses a leading PipeSync, one large opaque

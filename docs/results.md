@@ -792,6 +792,28 @@ edge. The low two bytes of the result retain the original fixture's
 ownership checks. Bits 16 and 17 flag the two timing intervals in
 the linear arm. Bits 18 and 19 flag them in the wrapped arm.
 
+ID 1158 emits `GFXRESUME` with decimal ID, repeat and arm (0 live,
+1 no yield, 2 drained), a hexadecimal failure byte, decimal segment
+count, then hex VI_CURRENT, H_START, VI origin and both AI_LEN
+samples. Decimal brackets give the SIG0 request slot and, in the
+drained arm, first observation of CURRENT reaching the prefix END.
+
+`GFXRESUMESP` adds event (0 first graphics, 1 final graphics,
+2 following audio), release and raw MI.SP Count brackets, then hex
+PC, SP_STATUS, raw MI and MI after ACK. In the no-yield arm both
+graphics records refer to the same interrupt.
+
+`GFXRESUMEDPC` gives sample (0 yield, 1 before resume, 2 after
+resume, 3 middle END, 4 final SP, 5 just before audio release,
+6 raw DP), its Count bracket, hex START, END, CURRENT, STATUS,
+MI and nearby VI_CURRENT, and signed decimal unread bytes.
+`GFXRESUMEDP` gives the terminal CURRENT and raw MI.DP brackets,
+hex post-ACK MI and two signed Count bounds before the four color
+and two guard words. The last two fields of each SP and DPC line
+also give that sample's signed Count bounds relative to the audio
+release. A pair of `-2147483648` marks an unavailable signed
+interval. Other Count brackets use the trial launch as zero.
+
 ID 382 emits `PREEMPT` with decimal ID, repeat, arm (0 short, 1
 long) and launch VI halfline, hexadecimal failure bitmap, decimal
 completed segments and hexadecimal SP_STATUS after SET_SIG0.
