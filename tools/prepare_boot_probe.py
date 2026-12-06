@@ -82,7 +82,7 @@ def digest(data):
     return hashlib.sha256(data).hexdigest()
 
 
-def prepare(sdk, output):
+def export_boot(sdk, output):
     revision = subprocess.check_output(["git", "-C", sdk, "rev-parse", "HEAD"], text=True).strip()
     if revision != SDK:
         raise ValueError(f"Expected libdragon {SDK}, found {revision}")
@@ -90,7 +90,11 @@ def prepare(sdk, output):
     export = subprocess.check_output(["git", "-C", sdk, "archive", SDK, "boot"])
     with tarfile.open(fileobj=io.BytesIO(export)) as archive:
         archive.extractall(output, filter="data")
-    boot = output / "boot"
+    return output / "boot"
+
+
+def prepare(sdk, output):
+    boot = export_boot(sdk, output)
     first, last = boot / "ipl3.c", boot / "loader.c"
     old = {path.name: digest(path.read_bytes()) for path in (first, last)}
     lines = probe_assembly()
@@ -109,6 +113,55 @@ def prepare(sdk, output):
                 source_after={path.name: digest(path.read_bytes()) for path in (first, last)},
                 fields=list(FIELDS), offset=OFFSET, bytes=RECORD_BYTES, clear_from=CLEAR_FROM,
                 scope="After the normal libdragon dev trampoline, before stage1 initialization")
+
+
+def prepare_rdram(sdk, output):
+    boot = export_boot(sdk, output)
+    fixture = Path(__file__).resolve().parents[1] / "tests" / "boot_rdram"
+    shutil.copyfile(fixture / "boot_capture.inc", boot / "boot_capture.inc")
+    shutil.copyfile(fixture / "packet.h", boot / "boot_rdram_packet.h")
+    stage1, layout = boot / "ipl3.c", boot / "ipl3_dev.ld"
+    original = {path.name: digest(path.read_bytes()) for path in (stage1, layout)}
+    anchor = '__attribute__((noreturn, section(".stage1")))'
+    source = replace_once(stage1.read_text(), anchor, '#include "boot_capture.inc"\n\n' + anchor)
+    source = replace_once(source, "    entropy_init();",
+                          """    const uint32_t entry_count = C0_COUNT();
+    const uint32_t ri_in = *RI_SELECT;
+    const uint32_t entry_flags = (ipl2_romType << 24) | (ipl2_tvType << 16) |
+                                 (ipl2_resetType << 8);
+    entropy_init();""")
+    source = replace_once(source, "if (!bbplayer && *RI_SELECT == 0) {\n        memsize = rdram_init(mem_bank_init);",
+                          "if (!bbplayer && ri_in == 0) {\n        memsize = rdram_init(postpone_bank_clear);")
+    clear = """        // Clear memory. Skip the first 0x400"""
+    before, sep, tail = source.partition(clear)
+    if not sep or source.count(clear) != 1:
+        raise ValueError("Expected the original Stage 1 clear block")
+    end = "    debugf(\"Total memory: \", memsize);"
+    _, sep, after = tail.partition(end)
+    if not sep:
+        raise ValueError("Missing end of the original Stage 1 clear block")
+    stage1.write_text(before + """    }
+    const bool capture = !bbplayer && memsize >= PROBE_MIN_RDRAM;
+    if (capture)
+        capture_boot_rdram(memsize, ri_in, entry_count, entry_flags);
+
+    // Preserve the usual low boot words and keep just the snapshot out of the clear.
+    rsp_bzero_init(bbplayer);
+    if (capture) {
+        rsp_bzero_async(0xA0000400, PROBE_BASE - 0x400);
+        rsp_bzero_async(0xA0000000 + PROBE_BASE + PROBE_RESERVED,
+                        memsize - TOTAL_RESERVED_SIZE - PROBE_BASE - PROBE_RESERVED);
+    } else if (memsize > 0x400 + TOTAL_RESERVED_SIZE) {
+        rsp_bzero_async(0xA0000400, memsize - 0x400 - TOTAL_RESERVED_SIZE);
+    }
+
+""" + end + after)
+    layout.write_text(replace_once(layout.read_text(), "        __stage2_end = .;",
+                                   """        __stage2_end = .;
+        build/ipl3.o (.accu_rdram_capture)"""))
+    return dict(sdk=SDK, source_before=original,
+                source_after={path.name: digest(path.read_bytes()) for path in (stage1, layout)},
+                scope="Mapped RDRAM at Stage 1 before the SDK bulk clear")
 
 
 def build(output, n64_inst, make):
@@ -244,11 +297,13 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     actions = parser.add_subparsers(dest="action", required=True)
     stage = actions.add_parser("prepare")
-    stage.add_argument("sdk", type=Path)
-    stage.add_argument("output", type=Path)
-    stage.add_argument("--n64-inst", type=Path, help="Build the staged dev header with an installed SDK")
+    rdram = actions.add_parser("prepare-rdram", help="Stage the standalone RDRAM probe header")
+    for action in (stage, rdram):
+        action.add_argument("sdk", type=Path)
+        action.add_argument("output", type=Path)
+        action.add_argument("--n64-inst", type=Path, help="Build the staged header with an installed SDK")
+        action.add_argument("--make", default="gmake")
     stage.add_argument("--project", type=Path, help="Stage the optional Accu64 application rows")
-    stage.add_argument("--make", default="gmake")
     actions.add_parser("decode").add_argument("packet", type=Path)
     actions.add_parser("report", help="Extract both handoff snapshots from a USB transcript").add_argument(
         "transcript", type=Path)
@@ -258,10 +313,11 @@ def main():
     elif args.action == "report":
         result = read_report(args.transcript)
     else:
-        result = prepare(args.sdk, args.output)
+        stage_header = prepare_rdram if args.action == "prepare-rdram" else prepare
+        result = stage_header(args.sdk, args.output)
         if args.n64_inst:
             result["build"] = build(args.output, args.n64_inst, args.make)
-        if args.project:
+        if args.action == "prepare" and args.project:
             result["application"] = prepare_app(args.project, args.output)
     print(json.dumps(result, indent=2))
 

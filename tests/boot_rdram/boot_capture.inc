@@ -1,0 +1,51 @@
+/* Included by the staged libdragon Stage 1, before its first memory clear. */
+#include "boot_rdram_packet.h"
+
+static void postpone_bank_clear(int chip_id, bool last)
+{
+    (void)chip_id;
+    (void)last;
+}
+
+static uint32_t probe_count(void)
+{
+    uint32_t count;
+    asm volatile ("sync; mfc0 %0,$9" : "=r"(count) : : "memory");
+    return count;
+}
+
+__attribute__((noinline, far, section(".accu_rdram_capture")))
+static void capture_boot_rdram(int size, uint32_t ri_in, uint32_t count, uint32_t flags)
+{
+    static const uint32_t addresses[PAGE_COUNT] = {0x00181000, 0x00367000, 0x0036a000, 0x0036c000};
+    volatile struct boot_rdram_probe *const report = PROBE_PACKET;
+    report->ready = 0;
+    report->ri_in = ri_in;
+    report->entry_count = count;
+    report->entry_flags = flags;
+    report->ri_ready = *RI_SELECT;
+    report->memory_size = size;
+    for (unsigned i = 0; i < PAGE_COUNT; ++i) {
+        volatile struct probe_page *const page = &report->pages[i];
+        const volatile uint32_t *const src = (const volatile uint32_t *)(0xa0000000u | addresses[i]);
+        page->address = addresses[i];
+        page->count_before = probe_count();
+        for (unsigned j = 0; j < PAGE_WORDS; ++j)
+            page->words[j] = src[j];
+        page->count_after = probe_count();
+    }
+
+    /* Independently check the trampoline's DMEM load and a disjoint RDRAM write/read. */
+    const volatile uint32_t *const loaded = (const volatile uint32_t *)banner;
+    report->stage1_image[0] = loaded[0];
+    report->stage1_image[1] = loaded[1];
+    volatile uint32_t *const control = (volatile uint32_t *)(0xa0000000u | PROBE_CONTROL);
+    control[0] = PROBE_TAG_A;
+    control[1] = PROBE_TAG_B;
+    asm volatile ("sync" : : : "memory");
+    report->initialized[0] = control[0];
+    report->initialized[1] = control[1];
+    report->version = PROBE_VERSION;
+    report->magic = PROBE_MAGIC;
+    asm volatile ("sync" : : : "memory");
+}
