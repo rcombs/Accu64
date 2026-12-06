@@ -1,0 +1,520 @@
+#include <libdragon.h>
+#include <stdint.h>
+#include <usb.h>
+
+enum {
+    MAGIC = 0x52564631, PHASES = 2, MODES = 2, VISITS = 4, CUTS = 3,
+    WIDTH = 256, HEIGHT = 128, SCAN_WIDTH = 320, SCAN_HEIGHT = 240,
+    CONTROL = 0x13016, VISIBLE_H = 0x006c02ec, VISIBLE_V = 0x002501ff,
+    VI_REGS = 14, GROUPS = 24, DRAWS = 4, TRI_WORDS = 44, OFFERS = GROUPS + 2,
+    STEP = 8192, FIRST = 384, PRE_FINAL = 512, LIMIT = 3000000,
+    FRAME_WORDS = WIDTH * HEIGHT / 2, TEX_WORDS = 32,
+    GUARD_COUNT = 8, MI_DP = 0x20, FREEZE = 2, DPC_BUSY = 0x740,
+    BAD_REGION = 1, BAD_DEVICE = 2, BAD_BEAM = 4, BAD_PRIME = 8,
+    BAD_DP = 16, BAD_SURFACE = 32, BAD_SCHEDULE = 64, BAD_RANGE = 128,
+};
+enum { START, END, CURRENT, STATUS };
+enum { AI_ADDR, AI_LEN, AI_CONTROL, AI_STATUS, AI_RATE, AI_BITRATE };
+enum { SP_STATE, AI_LENGTH, AI_STATE, PI_STATE, SI_STATE, DEVICE_WORDS };
+#define CLEAR_COLOR UINT32_C(0x294b294b)
+#define CLEAR_DEPTH UINT32_C(0xfffcfffc)
+#define GUARD UINT32_C(0x197e42cb)
+
+static volatile uint32_t *const vi = (void *)0xa4400000u, *const ai = (void *)0xa4500000u;
+static volatile uint32_t *const dp = (void *)0xa4100000u, *const mi_mode = (void *)0xa4300000u;
+static volatile const uint32_t *const mi = (void *)0xa4300008u, *const sp = (void *)0xa4040010u;
+static volatile const uint32_t *const pi = (void *)0xa4600010u, *const si = (void *)0xa4800018u;
+
+static const uint32_t colors[2] = {0xffc1ffc1, 0x07ff07ff};
+static const unsigned lines[PHASES] = {192, 416};
+/* The first cut is the immediate read after END and SYNC. */
+static const unsigned delays[CUTS] = {0, 65536, 147456};
+struct footprint { unsigned x, y, width, rows; };
+static const struct footprint footprints[] = {
+    {12, 12, 92, 32}, {136, 16, 96, 36}, {16, 70, 112, 40}, {140, 76, 88, 34},
+};
+
+static _Alignas(2048) struct {
+    _Alignas(2048) uint32_t list[8192];
+    _Alignas(2048) uint32_t texture[2][TEX_WORDS];
+    _Alignas(2048) uint32_t color[FRAME_WORDS + 2 * GUARD_COUNT];
+    _Alignas(2048) uint32_t depth[FRAME_WORDS + 2 * GUARD_COUNT];
+    _Alignas(2048) uint16_t scan[SCAN_WIDTH * SCAN_HEIGHT];
+    _Alignas(64) uint32_t prime[64];
+} arena;
+static uint32_t ends[OFFERS];
+
+struct bracket { uint32_t lo, hi; };
+struct offer { struct bracket count; uint32_t end; };
+struct snapshot {
+    struct bracket count;
+    uint32_t end, current, status, mi, beam;
+};
+struct trial {
+    uint32_t failed, halfline, control, horizontal, mode_write_beam;
+    uint32_t epoch, edge_lo, previous_line, launch_line;
+    uint32_t before[DEVICE_WORDS], after[DEVICE_WORDS];
+    struct bracket start, fetched, irq;
+    struct snapshot pre_final, cuts[CUTS], terminal;
+    uint32_t ack, pixels[4], depths[4], color_hash, depth_hash, guard_errors;
+    struct offer offers[OFFERS];
+};
+_Static_assert(sizeof(struct snapshot) == 28 && sizeof(struct trial) == 600, "Trial layout");
+
+static _Alignas(16) struct {
+    uint32_t magic, version, ready, failed, tv, attempted, complete, warm_complete,
+             base, end, texture, color, depth, scan, group_count, step, first, offered,
+             delays[CUTS], launch_lines[PHASES], vi[VI_REGS], checksum;
+    struct trial warm[MODES];
+    struct trial trials[PHASES][VISITS][MODES];
+} report;
+_Static_assert(sizeof report == 10952, "USB layout");
+
+static uint32_t bus(const void *p)
+{
+    return PhysicalAddr(p);
+}
+
+static void sync_bus(void)
+{
+    __asm__ volatile("sync" ::: "memory");
+}
+
+static void device_state(uint32_t out[DEVICE_WORDS])
+{
+    out[SP_STATE] = *sp;
+    out[AI_LENGTH] = ai[AI_LEN];
+    out[AI_STATE] = ai[AI_STATUS];
+    out[PI_STATE] = *pi;
+    out[SI_STATE] = *si;
+}
+
+static bool quiet(const uint32_t state[DEVICE_WORDS])
+{
+    return (state[SP_STATE] & 0xd) == 1 && !state[AI_LENGTH] &&
+           !(state[AI_STATE] & 0xc0000000u) && !((state[PI_STATE] | state[SI_STATE]) & 3);
+}
+
+static bool drain_empty_ai(void)
+{
+    if (ai[AI_LEN] || (ai[AI_STATUS] & 0x80000000u))
+        return false;
+    ai[AI_RATE] = 0x05f0;
+    ai[AI_CONTROL] = 1;
+    const uint32_t start = TICKS_READ();
+    uint32_t idle = start;
+    do {
+        const uint32_t status = ai[AI_STATUS], len = ai[AI_LEN], now = TICKS_READ();
+        if ((status & 0xc0000000u) || len)
+            idle = now;
+        else if (now - idle >= TICKS_FROM_MS(1)) {
+            ai[AI_CONTROL] = 0;
+            ai[AI_STATUS] = 0;
+            return true;
+        }
+    } while (TICKS_READ() - start < TICKS_FROM_MS(10));
+    ai[AI_CONTROL] = 0;
+    return false;
+}
+
+static void ack_dp(void)
+{
+    *mi_mode = 0x800;
+    sync_bus();
+}
+
+static bool wait_line(unsigned target)
+{
+    const uint32_t start = TICKS_READ();
+    do {
+        if ((vi[4] & 0x3fe) == target)
+            return true;
+    } while (TICKS_READ() - start < TICKS_FROM_MS(40));
+    return false;
+}
+
+static bool configure_video(void)
+{
+    const uint32_t mode[VI_REGS] = {
+        CONTROL, bus(arena.scan), SCAN_WIDTH, 1023, 0, 0x03e52239,
+        525, 3093, 0x0c150c15, 0, 0x03ff0000, 0x000e0204, 512, 1024,
+    };
+    if ((vi[0] & 3) && vi[9] && !wait_line(2))
+        return false;
+    vi[0] = 0;
+    for (unsigned i = 1; i < VI_REGS; ++i)
+        if (i != 4)
+            vi[i] = mode[i];
+    vi[0] = CONTROL;
+    sync_bus();
+    if (!wait_line(2) || !wait_line(0))
+        return false;
+    vi[10] = VISIBLE_V;
+    sync_bus();
+    for (unsigned i = 0; i < VI_REGS; ++i)
+        report.vi[i] = vi[i];
+    return true;
+}
+
+static bool settle_video(struct trial *r, bool visible)
+{
+    if (!wait_line(522))
+        return false;
+    r->mode_write_beam = vi[4];
+    vi[9] = visible ? VISIBLE_H : 0;
+    sync_bus();
+    return wait_line(0) && wait_line(522);
+}
+
+static bool align_launch(struct trial *r, unsigned target)
+{
+    uint32_t last = TICKS_READ();
+    const uint32_t start = last;
+    uint32_t prior = vi[4];
+    do {
+        const uint32_t before = TICKS_READ();
+        const uint32_t current = vi[4];
+        if ((prior & 0x3fe) == target - 2 && (current & 0x3fe) == target) {
+            r->epoch = TICKS_READ();
+            r->edge_lo = last;
+            r->previous_line = prior;
+            r->launch_line = current;
+            return true;
+        }
+        last = before;
+        prior = current;
+    } while (TICKS_READ() - start < TICKS_FROM_MS(40));
+    return false;
+}
+
+static void command(uint32_t **p, uint32_t hi, uint32_t lo)
+{
+    *(*p)++ = hi;
+    *(*p)++ = lo;
+}
+
+static void triangle(uint32_t **p, const struct footprint *f, unsigned index)
+{
+    const unsigned bottom = (f->y + f->rows) * 4;
+    const uint32_t words[TRI_WORDS] = {
+        [0] = 0x0f800000 | bottom, [1] = (bottom << 16) | (f->y * 4),
+        [2] = f->x << 16, [4] = f->x << 16, [6] = (f->x + f->width) << 16,
+        [7] = 0u - (f->width << 16) / f->rows,
+        [8] = 0x00ff00ff, [9] = 0x00ff00ff,
+        [25] = 0x40000000, /* Constant W with S=T=0. */
+        [40] = (0x28000u - index * 0x600u) << 13,
+    };
+    memcpy(*p, words, sizeof words);
+    *p += TRI_WORDS;
+}
+
+static uint32_t hash_words(const volatile uint32_t *data, unsigned words)
+{
+    uint32_t hash = 2166136261u;
+    for (unsigned i = 0; i < words; ++i)
+        hash = (hash ^ data[i]) * 16777619u;
+    return hash;
+}
+
+static void prepare(void)
+{
+    for (unsigned i = 0; i < sizeof arena.scan / sizeof *arena.scan; ++i)
+        arena.scan[i] = (i / SCAN_WIDTH & 16) ? 0x5295 : 0x318d;
+    for (unsigned bank = 0; bank < 2; ++bank)
+        for (unsigned i = 0; i < TEX_WORDS; ++i)
+            arena.texture[bank][i] = colors[bank];
+
+    uint32_t *p = arena.list;
+    const uint64_t combiner = RDPQ_COMBINER_TEX_SHADE;
+    command(&p, 0xe7000000, 0);
+    command(&p, 0xfc000000 | ((combiner >> 32) & 0xffffff), (uint32_t)combiner);
+    command(&p, 0xef882c3f, 0x00552078);
+    command(&p, 0xf5101000, 0x00080200);
+    command(&p, 0xf2000000, (31 * 4 << 12) | 4);
+    ends[0] = bus(p);
+    for (unsigned g = 0; g < GROUPS; ++g) {
+        const unsigned bank = g >= GROUPS / 2;
+        command(&p, 0xe7000000, 0);
+        command(&p, 0xfd10001f, bus(arena.texture[bank]));
+        command(&p, 0xf5100000, 7u << 24);
+        command(&p, 0xe6000000, 0);
+        command(&p, 0xf3000000, (7u << 24) | (63u << 12) | 256);
+        for (unsigned i = 0; i < DRAWS; ++i)
+            triangle(&p, &footprints[2 * bank + (i & 1)], g * DRAWS + i);
+        ends[g + 1] = bus(p);
+    }
+    command(&p, 0xe9000000, 0);
+    ends[OFFERS - 1] = report.end = bus(p);
+    report.checksum = hash_words(arena.list, p - arena.list);
+    data_cache_hit_writeback(arena.list, (p - arena.list) * 4);
+    data_cache_hit_writeback(arena.texture, sizeof arena.texture);
+    data_cache_hit_writeback(arena.scan, sizeof arena.scan);
+    sync_bus();
+}
+
+static bool prime(void)
+{
+    const uint32_t extent = ((WIDTH - 1) * 4 << 12) | (HEIGHT - 1) * 4;
+    uint32_t *p = arena.prime;
+    command(&p, 0xe7000000, 0);
+    command(&p, 0xed000000, (WIDTH * 4 << 12) | HEIGHT * 4);
+    command(&p, 0xef300000, 0);
+    command(&p, 0xfe000000, report.depth);
+    command(&p, 0xff100000 | (WIDTH - 1), report.depth);
+    command(&p, 0xf7000000, CLEAR_DEPTH);
+    command(&p, 0xf6000000 | extent, 0);
+    command(&p, 0xe7000000, 0);
+    command(&p, 0xff100000 | (WIDTH - 1), report.color);
+    command(&p, 0xf7000000, CLEAR_COLOR);
+    command(&p, 0xf6000000 | extent, 0);
+    command(&p, 0xe9000000, 0);
+    data_cache_hit_writeback(arena.prime, (p - arena.prime) * 4);
+    volatile uint32_t *const color = UncachedAddr(arena.color);
+    volatile uint32_t *const depth = UncachedAddr(arena.depth);
+    for (unsigned i = 0; i < GUARD_COUNT; ++i) {
+        color[i] = depth[i] = GUARD;
+        color[GUARD_COUNT + FRAME_WORDS + i] = depth[GUARD_COUNT + FRAME_WORDS + i] = GUARD;
+    }
+    sync_bus();
+    dp[START] = bus(arena.prime);
+    sync_bus();
+    dp[END] = bus(p);
+    sync_bus();
+    const uint32_t started = TICKS_READ();
+    do {
+        if (*mi & MI_DP) {
+            ack_dp();
+            return !(*mi & MI_DP) && dp[CURRENT] == bus(p) && !(dp[STATUS] & (DPC_BUSY | FREEZE));
+        }
+    } while (TICKS_READ() - started < LIMIT);
+    return false;
+}
+
+static struct snapshot sample(uint32_t epoch)
+{
+    struct snapshot s;
+    s.count.lo = TICKS_READ() - epoch;
+    s.current = dp[CURRENT];
+    s.end = dp[END];
+    s.status = dp[STATUS];
+    s.mi = *mi;
+    s.beam = vi[4];
+    s.count.hi = TICKS_READ() - epoch;
+    return s;
+}
+
+static void wait_until(uint32_t epoch, uint32_t ticks)
+{
+    while (TICKS_READ() - epoch < ticks) {}
+}
+
+static void record_events(struct trial *r, const struct snapshot *s)
+{
+    if (!r->fetched.hi) {
+        if (s->current == report.end)
+            r->fetched.hi = s->count.hi;
+        else
+            r->fetched.lo = s->count.lo;
+    }
+    if (!r->irq.hi) {
+        if (s->mi & MI_DP)
+            r->irq.hi = s->count.hi;
+        else
+            r->irq.lo = s->count.lo;
+    }
+}
+
+static void after_final(struct trial *r)
+{
+    const uint32_t target = FIRST + (OFFERS - 1) * STEP;
+    r->fetched.lo = r->irq.lo = r->offers[OFFERS - 1].count.lo;
+    for (unsigned i = 0; i < CUTS; ++i) {
+        wait_until(r->epoch, target + delays[i]);
+        r->cuts[i] = sample(r->epoch);
+        record_events(r, &r->cuts[i]);
+    }
+
+    do {
+        if (!r->fetched.hi) {
+            const uint32_t before = TICKS_READ() - r->epoch;
+            if (dp[CURRENT] == report.end)
+                r->fetched.hi = TICKS_READ() - r->epoch;
+            else
+                r->fetched.lo = before;
+        }
+        if (!r->irq.hi) {
+            const uint32_t before = TICKS_READ() - r->epoch;
+            if (*mi & MI_DP)
+                r->irq.hi = TICKS_READ() - r->epoch;
+            else
+                r->irq.lo = before;
+        }
+    } while ((!r->fetched.hi || !r->irq.hi) && TICKS_READ() - r->epoch < LIMIT);
+
+    r->terminal = sample(r->epoch);
+    if (r->irq.hi)
+        ack_dp();
+    r->ack = *mi;
+    if (!r->fetched.hi || !r->irq.hi || r->terminal.current != report.end ||
+        r->terminal.end != report.end || (r->terminal.status & (DPC_BUSY | FREEZE)) ||
+        !(r->terminal.mi & MI_DP) || (r->ack & MI_DP))
+        r->failed |= BAD_DP;
+}
+
+static void verify_frame(struct trial *r)
+{
+    volatile const uint32_t *const c = UncachedAddr(arena.color);
+    volatile const uint32_t *const z = UncachedAddr(arena.depth);
+    for (unsigned i = 0; i < sizeof footprints / sizeof *footprints; ++i) {
+        const struct footprint *f = &footprints[i];
+        const unsigned at = GUARD_COUNT + (f->y * WIDTH + f->x + 8) / 2;
+        r->pixels[i] = c[at];
+        r->depths[i] = z[at];
+        if (r->pixels[i] != colors[i / 2] || r->depths[i] == CLEAR_DEPTH)
+            r->failed |= BAD_SURFACE;
+    }
+    r->color_hash = hash_words(c + GUARD_COUNT, FRAME_WORDS);
+    r->depth_hash = hash_words(z + GUARD_COUNT, FRAME_WORDS);
+    r->guard_errors = c[GUARD_COUNT] != CLEAR_COLOR || z[GUARD_COUNT] != CLEAR_DEPTH;
+    for (unsigned i = 0; i < GUARD_COUNT; ++i)
+        r->guard_errors += c[i] != GUARD || z[i] != GUARD ||
+                           c[i + GUARD_COUNT + FRAME_WORDS] != GUARD ||
+                           z[i + GUARD_COUNT + FRAME_WORDS] != GUARD;
+    if (r->guard_errors)
+        r->failed |= BAD_SURFACE;
+}
+
+static bool measure(struct trial *r, unsigned phase, bool visible)
+{
+    r->halfline = lines[phase];
+    if (!settle_video(r, visible)) {
+        r->failed = BAD_BEAM;
+        return false;
+    }
+    if (!prime()) {
+        r->failed = BAD_PRIME;
+        return false;
+    }
+    r->control = vi[0];
+    r->horizontal = vi[9];
+    device_state(r->before);
+    if (!quiet(r->before) || r->control != CONTROL || r->horizontal != (visible ? VISIBLE_H : 0)) {
+        r->failed = BAD_DEVICE;
+        return false;
+    }
+    if (!align_launch(r, r->halfline)) {
+        r->failed = BAD_BEAM;
+        return false;
+    }
+    r->start.lo = TICKS_READ() - r->epoch;
+    dp[START] = report.base;
+    sync_bus();
+    r->start.hi = TICKS_READ() - r->epoch;
+
+    const unsigned last = OFFERS - 1;
+    for (unsigned i = 0; i < OFFERS; ++i) {
+        const uint32_t target = FIRST + STEP * i;
+        if (i == last) {
+            wait_until(r->epoch, target - PRE_FINAL);
+            r->pre_final = sample(r->epoch);
+        }
+        struct offer *const o = &r->offers[i];
+        wait_until(r->epoch, target);
+        o->count.lo = TICKS_READ() - r->epoch;
+        dp[END] = ends[i];
+        sync_bus();
+        o->count.hi = TICKS_READ() - r->epoch;
+        o->end = ends[i];
+        if (o->count.lo < target || o->count.hi > target + 192)
+            r->failed |= BAD_SCHEDULE;
+    }
+    after_final(r);
+    if (r->pre_final.end != ends[last - 1] || (r->pre_final.mi & MI_DP) ||
+        (r->pre_final.status & FREEZE))
+        r->failed |= BAD_RANGE;
+    for (unsigned i = 0; i < CUTS; ++i) {
+        const struct snapshot *const s = &r->cuts[i];
+        if (s->end != report.end || s->current < report.base || s->current > report.end ||
+            (s->status & FREEZE) || (s->current & 7))
+            r->failed |= BAD_RANGE;
+    }
+    device_state(r->after);
+    if (!quiet(r->after))
+        r->failed |= BAD_DEVICE;
+    if (!(r->failed & BAD_DP))
+        verify_frame(r);
+    return !(r->failed & BAD_DP);
+}
+
+int main(void)
+{
+    report.magic = MAGIC;
+    report.version = 1;
+    report.tv = get_tv_type();
+    report.base = bus(arena.list);
+    report.texture = bus(arena.texture);
+    report.color = bus(arena.color + GUARD_COUNT);
+    report.depth = bus(arena.depth + GUARD_COUNT);
+    report.scan = bus(arena.scan);
+    report.group_count = GROUPS;
+    report.step = STEP;
+    report.first = FIRST;
+    report.offered = OFFERS;
+    memcpy(report.delays, delays, sizeof delays);
+    memcpy(report.launch_lines, lines, sizeof lines);
+
+    if (report.tv != TV_NTSC) {
+        report.failed = BAD_REGION;
+    } else {
+        disable_interrupts();
+        uint32_t saved_vi[VI_REGS], state[DEVICE_WORDS];
+        for (unsigned i = 0; i < VI_REGS; ++i)
+            saved_vi[i] = vi[i];
+        if (!drain_empty_ai()) {
+            report.failed = BAD_DEVICE;
+        } else {
+            device_state(state);
+            if (!quiet(state) || dp[STATUS] & (DPC_BUSY | FREEZE)) {
+                report.failed = BAD_DEVICE;
+            } else {
+                prepare();
+                dp[STATUS] = 0x15;
+                ack_dp();
+                if (!configure_video()) {
+                    report.failed = BAD_BEAM;
+                } else {
+                    for (unsigned arm = 0; arm < MODES && !report.failed; ++arm) {
+                        if (measure(&report.warm[arm], 0, arm))
+                            ++report.warm_complete;
+                        report.failed |= report.warm[arm].failed;
+                    }
+                    for (unsigned phase = 0; phase < PHASES && !report.failed; ++phase)
+                        for (unsigned visit = 0; visit < VISITS && !report.failed; ++visit)
+                            for (unsigned i = 0; i < MODES && !report.failed; ++i) {
+                                const unsigned arm = i ^ ((visit + phase) & 1);
+                                struct trial *const r = &report.trials[phase][visit][arm];
+                                ++report.attempted;
+                                if (measure(r, phase, arm))
+                                    ++report.complete;
+                                report.failed |= r->failed;
+                            }
+                }
+            }
+        }
+        if ((vi[0] & 3u) && vi[9])
+            (void)wait_line(2);
+        vi[0] = 0;
+        for (unsigned i = 1; i < VI_REGS; ++i)
+            if (i != 4)
+                vi[i] = saved_vi[i];
+        vi[0] = saved_vi[0];
+        sync_bus();
+        enable_interrupts();
+    }
+    data_cache_hit_writeback(&report, sizeof report);
+    report.ready = 1;
+    data_cache_hit_writeback(&report, 16);
+    if (usb_initialize())
+        usb_write(DATATYPE_RAWBINARY, &report, sizeof report);
+    for (;;) {}
+}
