@@ -1323,6 +1323,40 @@ The synthetic timings use their own console captures. Paired journal
 comparison SHA-256
 `cd1131feed4ecbcd0d49d75cc4d949b8f582b2cc4d19528919bfc68a64265dad`.
 
+## Running SP interrupt and BREAK during queued DMA
+
+The standalone SP queue IRQ cartridge uses a private RSP program and
+a CPU-owned marker. The RSP starts an incoming wrapping IMEM read
+of 256 × 4,096 bytes with a 4,088-byte skip, then offers a 64-byte
+incoming DMEM successor. Every primary row carries the same private
+instruction sequence over the resident code. Both arms set SIG1 and
+SIG2 and explicitly raise MI.SP while still running.
+
+The CPU observes raw MI.SP and Cause.IP2, ACKs the first IRQ and
+keeps its owner marker active for at least 4,096 Count. It then
+clears the marker before setting SIG5 to release the RSP. The BREAK
+arm executes `0183018D` and raises a second IRQ. The matched NOP
+arm reaches a silent HALT with BROKE clear. Both use the same RSP
+layout, source addresses, and CPU schedule up to the terminal
+observation.
+
+The checker reports IRQ and ACK state, HALT/BROKE, CPU marker
+ordering, DMA residency, and payload as separate failure groups.
+It keeps both DRAM reads around each local cursor, both LEN aliases,
+and separate Count brackets for the offers, observations, FULL clear,
+and drain. It verifies the queued words, two DMEM guards and the
+copied IMEM code after drain so the data reads do not stall the
+active transfer. The game scheduler is outside the fixture.
+
+```sh
+gmake -C tests/sp_queued_irq_break N64_INST=/path/to/pinned/libdragon
+python3 tools/check_sp_queued_irq_break.py report.bin --check
+```
+
+The ROM is `tests/sp_queued_irq_break/sp-queued-irq-break.z64`.
+The recorded Count intervals include CPU polling and MMIO access.
+[Console qualification](qualification.md#running-sp-interrupt-and-break-during-queued-dma)
+
 ## CPU timing with a resident RSP or SP DMA
 
 IDs 298–299 run 1,024 iterations of a VR4300 loop with hot
