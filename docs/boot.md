@@ -22,21 +22,29 @@ The first instruction of the ELF observer reads CP0 Count. The observer uses the
 | IDs | What the result measures |
 | --- | --- |
 | 100 | ELF-entry marker `41434254` |
-| 101–138 | ELF-entry Count bounds, CP0 and selected device registers, low words of SP and RA, and the loader flags |
+| 101–138, 140 | ELF-entry Count bounds, CP0 and selected device registers, low words of SP and RA, and the loader flags |
 | 139 | VI_CONTROL bits 1:0 at ELF entry. A reset-style launch leaves pixel output disabled |
+| 141–146 | Raw ELF-entry VI_H_SYNC, VI_LEAP, VI_BURST, VI_V_BURST, VI_X_SCALE and VI_Y_SCALE |
 | 150 | Main snapshot marker `4D41494E` |
 | 151–162 | Main Count bounds, selected CP0 and device registers, and libdragon's memory size, TV type and reset type |
 | 163–165 | Initialized data cookie, zero-filled BSS sample and constructor cookie |
 | 166–168 | Equality of the runtime memory size, TV type and reset type with the loader flags read at ELF entry |
 | 169 | Bitwise OR of every BSS word at ELF entry, before repair. The expectation is zero |
+| 183 | VI_V_SYNC at ELF entry. The reset-style expectation is zero. ID 124 retains the raw observation |
+| 184–185 | VI_H_SYNC equals `0x7ff` and VI_LEAP equals zero at ELF entry |
+| 186–187 | CP0 Status is in kernel mode with IE, EXL and ERL clear. Config.K0 selects cacheable KSEG0 |
+| 188–190 | MI interrupt sources are masked, SP is halted with its DMA queue empty, and DPC has no queued ranges, command activity or DMA |
+| 191–194 | AI DMA is idle, PI and SI have no busy or error flags, and automatic RDRAM refresh is enabled |
 
-Markers, initialization checks, and handoff checks have exact expectations. The other words are raw observations, including the device registers and both Count brackets. Compute elapsed Count with unsigned 32-bit subtraction. The device reads occur in sequence, so Count, VI_CURRENT, pending interrupts and DMA status can advance within a snapshot. [Field order and addresses](../src/boot_fields.inc) · [Result formats](results.md)
+The register assertions use the captured ELF-entry words. Raw rows retain the complete status words, pending interrupts, PI cartridge timings and changing values such as the RI refresh bank bit. Compute elapsed Count with unsigned 32-bit subtraction. The device reads occur in sequence, so Count, VI_CURRENT, pending interrupts and DMA status can advance within a snapshot. [Field order and addresses](../src/boot_fields.inc) · [Result formats](results.md)
 
 ## Investigate a mismatch
 
 - **100 differs and 150 matches.** Check the ELF entry address and trace the actual boot jump. A fixed jump to libdragon's original `_start` can start `main` while bypassing the observer. Entry observation rows skip with reason 1 when its marker is absent. [ELF entry observer](../src/boot_entry.S)
 - **150 differs.** Check the path into the runtime capture at the beginning of `main`. Its observation rows skip with reason 2 when the marker is absent. [Runtime capture](../src/main.c) · [Marker check](../src/boot.c)
 - **139 differs.** Check ID 119 for the complete VI_CONTROL. An EverDrive menu can leave a 16-bit format active while displaying black. A documented EverDrive-only format mismatch can be excepted by its exact ID. The result measures inherited pixel format. Beam phase and RDRAM calibration still need their own measurements. [VI entry check](../src/boot.c)
+- **183 differs.** Check ID 124 for the captured VI_V_SYNC. A cartridge menu can leave a vertical period programmed at ELF entry. A rerun still uses the original entry snapshot. [VI entry check](../src/boot.c)
+- **184 or 185 differs.** Compare the raw horizontal timing in 141–142. Test #1232 separately reports timing before the harness parks scanout, after SDK startup. Workload tests that depend on the refresh cadence program their own horizontal timing. [VI entry checks](../src/boot.c) · [VI setup witness](../src/vi_setup.c)
 - **163, 164 or 165 differs.** Check the ELF load range for initialized data, zeroing for the BSS sample, or the constructor list and the SDK's startup call. The checks report the actual values so a trace can identify the missing store or affected region. [Initialization checks](../src/boot.c)
 - **166–168 differs.** Compare the ELF snapshot's DMEM word with the runtime value. Check the memory-size word, the byte lanes of the TV and reset flags, and their reads during startup before tracing later game or device state. [Boot flag reads](../src/boot_fields.inc) · [Pinned runtime entry](https://github.com/n64brew/libdragon/blob/e356bf3f56f7afbf7e5246329562f145965cfdfc/src/entrypoint.S)
 

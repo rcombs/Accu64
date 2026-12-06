@@ -94,6 +94,11 @@ fixtures, and [boot measurements](boot.md) for startup capture boundaries.
 
 ## Check a console run
 
+Use a cold SummerCart64 direct boot as the reference launch for Accu64.
+Entry checks report the state captured during that launch on every
+rerun. Workload tests program the device state they need before
+measuring behavior.
+
 Save the complete USB transcript and run
 `python3 tools/check_text.py report.txt`. For a known EverDrive launch
 difference, use `--allow-everdrive-boot ID` with that specific boot row.

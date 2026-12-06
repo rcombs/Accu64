@@ -329,8 +329,9 @@ contention groups 1200–1229. It measures BANK transitions.
 
 ## RI BANK, beam and addressed REF_ROW
 
-ID 1231 keeps the VI beam running at H_SYNC 1023 with empty
-horizontal and vertical scanout windows. SP, DP, AI, PI and SI
+ID 1231 programs VI_V_SYNC 525 and H_SYNC 1023, with matching LEAP
+and empty horizontal and vertical scanout windows. It restores the
+inherited timing and windows during cleanup. SP, DP, AI, PI and SI
 must be idle. The test crosses RI_REFRESH.OPT clear and set with
 two sample gaps of at least 193 and 769 Count, interleaving the
 four arms. Each arm samples with refresh enabled, disabled for

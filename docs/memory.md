@@ -317,8 +317,10 @@ stay fixed across placements within the clean and dirty schedules.
 The dirty schedule stores the iteration stamps in distinct words
 of both primary lines.
 
-The guest pauses VI and masks interrupts while it measures. It
-checks the final pointer registers, the four original links, both
+The guest stops scanout and masks interrupts while it measures.
+It sets NTSC horizontal timing for a repeatable RDRAM refresh
+cadence and restores the incoming VI state on exit. It checks
+the final pointer registers, the four original links, both
 backing words before explicit cache maintenance, and both words
 after writeback and invalidation. The pre-flush backing reads run
 in the assembly leaf after the Count window. They occur before

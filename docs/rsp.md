@@ -437,7 +437,9 @@ each to drain. The matched no-DMA arm replaces both length
 writes with NOPs. Read/read and read/write arms each use two
 within-page RDRAM placements and a split after 256 bytes of both
 descriptors. All arms use the same local buffer and run with the
-RDP, AI and scanout idle.
+RDP, AI and scanout idle. The test programs NTSC horizontal timing
+for a repeatable RDRAM refresh cadence and restores the incoming
+timing on exit.
 
 A separate single-descriptor launch provides CPU brackets for
 SP release, first BUSY and first clear. The long launch polls
@@ -496,15 +498,19 @@ The CPU launches fresh for each read. It waits in cached code
 to the +128 or +2,048 Count target, takes a bracketed SP_STATUS
 sample, and brackets one uncached progress-word load with CP0
 Count. A dependent integer instruction consumes the loaded word
-inside that aperture. A separate post-load SP_STATUS sample and
+inside that aperture. The two Count reads, load and dependent
+instruction fit in one instruction-cache line. A separate
+post-load SP_STATUS sample and
 Cause.IP2 witness show whether DMA and RSP work continue. The
 guest counts successor offers still to be issued and polls Cause
 for a separate BREAK bracket before raw MI.SP acknowledgement.
 
 The score separates the DMEM read duration, BUSY/FULL and
 return-before-BREAK behavior from final payload, address and
-interrupt checks. The no-DMA aperture and each signed timing
-difference use the same observer. The paired visits reverse
+interrupt checks. The no-DMA aperture allows 8–40 Count and
+uses the same observer as the DMA arms. A cold direct boot
+recorded 38 Count with the RSP running and DMA idle.
+The paired visits reverse
 both checkpoint and arm order. Scanout, AI and the DPC are idle.
 
 [Raw report format](results.md#text) ·
@@ -666,7 +672,8 @@ mutation arm replaces them. The RSP reads STATUS immediately
 before and after the offer and again after both stores. CPU
 samples while BUSY/FULL are set verify that the incoming source
 and local cursors still describe the primary. The destination
-keeps its sentinels at the pending observations. The mutation
+reads share the same poll as the cursor and must retain both
+sentinels while the write is pending. The mutation
 arm requires the replacement words at service, with BUSY/FULL
 observed after the RSP stores.
 

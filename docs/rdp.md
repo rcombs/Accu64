@@ -381,7 +381,9 @@ ENDs. The paired run keeps SP halted and replays those times
 with the same commands and actual END writes. The test
 retains the before and after brackets for every write,
 and samples END, CURRENT, STATUS and raw MI at three
-landmarks. Terminal CURRENT and first raw MI.DP have separate
+landmarks. The pre-write landmark sample starts up to 896 Count
+ahead of the END target to allow for contention with SP DMA.
+Terminal CURRENT and first raw MI.DP have separate
 brackets. Signed active-minus-idle intervals use both the
 pre-release clock and the final END write.
 
@@ -637,8 +639,10 @@ order with SP halted, VI scanout stopped and AI idle.
 
 The guest snapshots the pending START while CURRENT and END
 still belong to the old range, then samples the accepted END
-and CURRENT. Terminal CURRENT and each raw MI.DP are bracketed
-separately. The old marker, untouched new marker and both
+and CURRENT. The accepted sample also supplies the first raw
+MI.DP observation. Polling continues before the guest saves
+the snapshot, with separate brackets for terminal CURRENT
+and raw MI.DP. The old marker, untouched new marker and both
 markers after the restart are sampled, with a framebuffer guard
 and a separate ACK for each FullSync.
 
@@ -752,8 +756,9 @@ Read-off terminal CURRENT and DP are bounded at +9,200 to
 +10,600 and +19,500 to +21,800 Count from final END. Read-on
 uses +28,000 to +30,600 and +50,000 to +52,800.
 
-The force-only arm accepts the two measured reciprocal color
-and surface-hash tuples. The other modes have one tuple each.
+The force-only arm accepts three measured complete color and
+surface-hash tuples, including `09783AC5/4C814409/03870381`
+from repeated cold direct boots. The other modes have one tuple each.
 Both depth words, the depth hash and both guards are scored.
 The reciprocal signed DP contrasts give the image-read and
 force-blend effects with the other bit held fixed.
@@ -949,6 +954,9 @@ token it posted, and the token it dropped. The trace also brackets
 the graphics receive and later VI consumption. Signed slack is the
 nominal second VI minus the receive or consume bracket. A separate
 signed bracket gives VI handler time relative to graphics receive.
+The boundary arm offers graphics early enough for the whole VI
+observation bracket to follow graphics receipt, then keeps working
+until the VI handler has had time to run.
 The test uses Accu64's polling handler and its own graphics list.
 
 Bits 8 through 10 in the aggregate result identify the early,
@@ -1124,8 +1132,12 @@ The two arms score the observed state sequence and broad producer
 timing. A separate release-to-START result requires each signed
 bracket to overlap its arm's physical band. The no-DMA control
 uses 1,536–1,632 Count and the single 512-byte transfer uses
-1,610–1,657 Count. The guest retains each bracket and the signed
-DMA-minus-control interval. Fetch intervals continue to track
+1,610–1,700 Count. The wider DMA range includes a cold direct-boot
+aperture of 1,658–1,700 Count. The same trial preserved the START,
+END, CURRENT and interrupt sequence. A controlled sweep varied the
+pre-launch RDRAM refresh phase and shifted the DMA aperture by
+over 30 Count without changing that sequence. The guest retains each
+bracket and the signed DMA-minus-control interval. Fetch intervals track
 overlap between END and CURRENT apertures.
 [Raw report format](results.md#text) · [Console qualification](qualification.md#separate-graphics-rsp-release-to-start-score)
 
