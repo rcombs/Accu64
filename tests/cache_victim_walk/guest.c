@@ -1,3 +1,4 @@
+#include <assert.h>
 #include <libdragon.h>
 #include <stdint.h>
 #include <usb.h>
@@ -22,9 +23,15 @@ static volatile uint32_t *const vi = (void *)0xa4400000u;
 static volatile uint32_t *const ai = (void *)0xa4500000u;
 static volatile const uint32_t *const mi = (void *)0xa4300008u;
 
-static _Alignas(2 * CACHE_BYTES) uint32_t arena[ARENA_BYTES / 4];
-static _Alignas(CACHE_BYTES) uint32_t pcm[PCM_BYTES / 4 + 2 * PCM_GUARD];
-static _Alignas(64) uint16_t scan[320 * 240];
+#ifdef ACCU64_WALK_DEPENDENCY
+#define PLACEMENT(name) __attribute__((section(".walk_" #name)))
+#else
+#define PLACEMENT(name)
+#endif
+
+static _Alignas(2 * CACHE_BYTES) uint32_t arena[ARENA_BYTES / 4] PLACEMENT(arena);
+static _Alignas(CACHE_BYTES) uint32_t pcm[PCM_BYTES / 4 + 2 * PCM_GUARD] PLACEMENT(pcm);
+static _Alignas(64) uint16_t scan[320 * 240] PLACEMENT(scan);
 static const uint32_t tags[STATES] = {0x113, 0x529, 0x9e1, 0xb43};
 
 struct bracket { uint32_t lo, hi; };
@@ -33,9 +40,19 @@ struct sound { struct bracket count; uint32_t status, len, confirmed, beam, mi; 
 struct walk { uint32_t start, end, checksum, endpoint, before_flush[2]; };
 struct plan {
     uint32_t first, second, early_mask, early_offset, late_mask, late_offset, prime[10];
+#ifdef ACCU64_WALK_DEPENDENCY
+    uint32_t addresses[STATES][3];
+#endif
 };
-_Static_assert(sizeof(struct plan) == 64 && sizeof(struct walk) == 24, "Assembly layout");
+_Static_assert(offsetof(struct plan, prime) == 24 && sizeof(struct walk) == 24, "Assembly layout");
+#ifdef ACCU64_WALK_DEPENDENCY
+_Static_assert(offsetof(struct plan, addresses) == 64, "Assembly preload table");
+extern const uint8_t paired_dependent[], paired_dependent_end[], paired_preloaded[], paired_preloaded_end[];
+static _Alignas(32) uint8_t executable[1024] PLACEMENT(code);
+#define walk_victims ((void (*)(const struct plan *, volatile struct walk *))(uintptr_t)executable)
+#else
 extern void walk_victims(const struct plan *, volatile struct walk *);
+#endif
 
 struct trial {
     uint32_t failed, data_errors;
@@ -53,12 +70,30 @@ struct packet {
     struct trial trials[VISITS][SCANS][AUDIO][MISSES][DIRTY][SLOTS][ORDERS];
 };
 _Static_assert(sizeof(struct packet) == 26248, "USB layout");
+#ifdef ACCU64_WALK_DEPENDENCY
+static _Alignas(16) struct packet storage[2];
+#else
 static _Alignas(16) struct packet storage;
+#endif
 
 static void sync_bus(void)
 {
     __asm__ volatile("sync" ::: "memory");
 }
+
+#ifdef ACCU64_WALK_DEPENDENCY
+static void install_schedule(bool independent)
+{
+    const uint8_t *start = independent ? paired_preloaded : paired_dependent;
+    const uint8_t *end = independent ? paired_preloaded_end : paired_dependent_end;
+    const size_t size = (uintptr_t)end - (uintptr_t)start;
+    assert(size <= sizeof executable);
+    memcpy(executable, start, size);
+    data_cache_hit_writeback(executable, size);
+    sync_bus();
+    inst_cache_hit_invalidate(executable, size);
+}
+#endif
 
 static void devices(volatile uint32_t out[DEVICES])
 {
@@ -198,6 +233,14 @@ static void prepare(struct plan *p, unsigned misses, bool dirty, bool late, bool
         p->prime[i] = (uintptr_t)w1;
         p->prime[STATES + i] = (uintptr_t)w2;
     }
+#ifdef ACCU64_WALK_DEPENDENCY
+    for (unsigned i = 0, state = 0; i < STATES; ++i) {
+        p->addresses[i][0] = p->prime[state];
+        p->addresses[i][1] = p->prime[STATES + state];
+        state = next[grouped][state];
+        p->addresses[i][2] = (uintptr_t)primary(state);
+    }
+#endif
     p->first = (uintptr_t)primary(0);
     p->second = (uintptr_t)primary(1);
     p->prime[8] = (uintptr_t)shadow(0);
@@ -306,6 +349,9 @@ static void sweep(volatile struct packet *r)
         r->failed = BAD_DEVICE;
         return;
     }
+#ifdef ACCU64_WALK_DEPENDENCY
+    memcpy((void *)(r + 1), (const void *)r, offsetof(struct packet, trials));
+#endif
     for (unsigned v = 0; v < VISITS && !r->failed; ++v)
         for (unsigned s = 0; s < SCANS && !r->failed; ++s) {
             const unsigned scan_mode = s ^ v;
@@ -321,11 +367,22 @@ static void sweep(volatile struct packet *r)
                                 const unsigned misses = v ? MISSES - 1 - m : m;
                                 const unsigned dirty = d ^ v, late = k ^ v, grouped = o ^ v;
                                 const unsigned active = a ^ ((m + d + k + o + v) & 1);
-                                volatile struct trial *const t = &r->trials[v][scan_mode][active][misses][dirty][late][grouped];
+#ifdef ACCU64_WALK_DEPENDENCY
+                                for (unsigned n = 0; n < 2 && !r->failed; ++n) {
+                                    const unsigned schedule = n ^ v;
+                                    install_schedule(schedule);
+                                    volatile struct packet *const results = r + schedule;
+#else
+                                volatile struct packet *const results = r;
+#endif
+                                volatile struct trial *const t = &results->trials[v][scan_mode][active][misses][dirty][late][grouped];
                                 t->failed = measure(t, active, misses, dirty, late, grouped, r->pcm);
                                 r->failed = t->failed;
                                 if (!t->failed)
-                                    ++r->completed;
+                                    ++results->completed;
+#ifdef ACCU64_WALK_DEPENDENCY
+                                }
+#endif
                             }
         }
     devices(r->after);
@@ -392,6 +449,13 @@ int main(void)
         sync_bus();
         enable_interrupts();
     }
+#ifdef ACCU64_WALK_DEPENDENCY
+    r[1].pcm_errors = r->pcm_errors;
+    r[1].failed = r->failed;
+    for (unsigned i = 0; i < DEVICES; ++i)
+        r[1].after[i] = r->after[i];
+    r[1].ready = 1;
+#endif
     r->ready = 1;
     sync_bus();
     if (usb_initialize())

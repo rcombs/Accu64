@@ -77,6 +77,20 @@ def decode(raw):
                 before=list(h[26:30]), after=list(h[30:34]), rows=rows)
 
 
+def read_packets(path):
+    raw = path.read_bytes()
+    if len(raw) == SIZE:
+        return {"legacy": decode(raw)}
+    if len(raw) != 2 * SIZE:
+        raise ValueError(f"Expected {SIZE} or {2 * SIZE} bytes, got {len(raw)}")
+    cases = {"dependent": decode(raw[:SIZE]), "preloaded": decode(raw[SIZE:])}
+    for arm, data in cases.items():
+        if (data["code"], data["arena"], data["pcm"], data["scan"]) != (
+                0x80058000, 0x80050000, 0x4c040, 0x26800):
+            raise ValueError(f"{arm}: unexpected code or RDRAM placement")
+    return cases
+
+
 def quiet(regs):
     sp, dp, pi, si = regs
     return sp & 0xd == 1 and not dp & 0x742 and not (pi | si) & 3
@@ -213,20 +227,31 @@ def main():
     parser.add_argument("--against", type=Path, help="retain signed deltas against a matched packet")
     args = parser.parse_args()
     try:
-        data = decode(args.packet.read_bytes())
-        if args.check or args.check_timing:
+        cases = read_packets(args.packet)
+        references = read_packets(args.against) if args.against else {}
+        if references and cases.keys() != references.keys():
+            raise ValueError("Comparison needs the same schedules")
+        out = {}
+        for arm, data in cases.items():
             problems = functional(data)
-            if args.check_timing and not problems:
-                problems = timing_problems(contrast_rows(pooled(data["rows"])))
-            if problems:
-                raise ValueError("\n".join(problems))
-        out = summarize(data) if args.summary else dict(data, rows=list(data["rows"].values()))
-        if args.against:
-            reference = decode(args.against.read_bytes())
-            if functional(reference) or functional(data) or any(
-                    data[k] != reference[k] for k in ("code", "arena", "pcm", "scan", "steps")):
-                raise ValueError("Comparison needs complete packets from the same layout")
-            out["minus_reference"] = align_packets(data, reference, args.summary)
+            if args.check or args.check_timing:
+                if args.check_timing and not problems:
+                    problems = timing_problems(contrast_rows(pooled(data["rows"])))
+                if problems:
+                    raise ValueError(f"{arm}: " + "\n".join(problems))
+            result = (summarize(data) if args.summary else
+                      dict(data, rows=list(data["rows"].values())))
+            if references:
+                reference = references[arm]
+                if functional(reference) or problems or any(
+                        data[k] != reference[k] for k in ("code", "arena", "pcm", "scan", "steps")):
+                    raise ValueError("Comparison needs complete packets from the same layout")
+                result["minus_reference"] = align_packets(data, reference, args.summary)
+            out[arm] = result
+        if "legacy" in out:
+            out = out["legacy"]
+        elif all(not functional(d) for d in cases.values()):
+            out["preloaded_minus_dependent"] = align_packets(cases["preloaded"], cases["dependent"], args.summary)
     except (OSError, ValueError) as exc:
         parser.exit(1, f"{exc}\n")
     print(json.dumps(out, indent=2))

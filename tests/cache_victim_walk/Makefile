@@ -18,7 +18,15 @@ all: cache-victim-walk.z64
 
 build/cache-victim-walk.elf: build/guest.o build/walk.o
 
+cache-victim-dependency.z64: N64_LDFLAGS := -Tplacements.ld $(N64_LDFLAGS)
+build/cache-victim-dependency.elf: build/dependency_guest.o build/paired_walk.o placements.ld
+
+build/dependency_guest.o: guest.c
+	@mkdir -p $(@D)
+	@echo "    [CC] $< (paired dependency fixture)"
+	$(CC) -c $(CFLAGS) -DACCU64_WALK_DEPENDENCY -o $@ $<
+
 clean:
-	rm -rf build cache-victim-walk.z64
+	rm -rf build cache-victim-walk.z64 cache-victim-dependency.z64
 
 -include build/*.d
