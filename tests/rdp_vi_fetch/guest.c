@@ -28,7 +28,9 @@ static volatile const uint32_t *const pi = (void *)0xa4600010u, *const si = (voi
 static const uint32_t colors[2] = {0xffc1ffc1, 0x07ff07ff};
 static const unsigned lines[PHASES] = {192, 416};
 /* The first cut is the immediate read after END and SYNC. */
+#ifndef ACCU64_RDP_RETAINED
 static const unsigned delays[CUTS] = {0, 65536, 147456};
+#endif
 struct footprint { unsigned x, y, width, rows; };
 static const struct footprint footprints[] = {
     {12, 12, 92, 32}, {136, 16, 96, 36}, {16, 70, 112, 40}, {140, 76, 88, 34},
@@ -40,6 +42,10 @@ enum { OBS_VISITS = 2, READOUTS = 3, LANDMARKS = 5 };
 enum { SPARSE, CURSOR_ONLY, COLOR_DEPTH };
 /* Group 8, first cyan triangle, first cyan group, group 20, terminal END. */
 static const uint32_t offsets[LANDMARKS] = {5992, 9184, 9712, 14920, 17904};
+#elif defined(ACCU64_RDP_RETAINED)
+#define FETCH_ARENA __attribute__((section(".fetch_arena")))
+enum { READOUTS = 2, FIRST_POLL = 256, POLL_STEP = 256 };
+enum { MI_ONLY, MI_AND_CURRENT };
 #else
 #define FETCH_ARENA
 #endif
@@ -60,11 +66,13 @@ struct snapshot {
     struct bracket count;
     uint32_t end, current, status, mi, beam;
 };
-#ifdef ACCU64_RDP_VISITS
+#if defined(ACCU64_RDP_VISITS) || defined(ACCU64_RDP_RETAINED)
 struct cursor_read {
     struct bracket count;
     uint32_t current;
 };
+#endif
+#ifdef ACCU64_RDP_VISITS
 struct landmark {
     struct cursor_read below, first;
     struct snapshot before, after;
@@ -81,18 +89,31 @@ struct trial {
     uint32_t failed, halfline, control, horizontal, mode_write_beam;
     uint32_t epoch, edge_lo, previous_line, launch_line;
     uint32_t before[DEVICE_WORDS], after[DEVICE_WORDS];
-    struct bracket start, fetched, irq;
-    struct snapshot pre_final, cuts[CUTS], terminal;
+    struct bracket start;
+#ifndef ACCU64_RDP_RETAINED
+    struct bracket fetched;
+#endif
+    struct bracket irq;
+    struct snapshot pre_final;
+#ifndef ACCU64_RDP_RETAINED
+    struct snapshot cuts[CUTS];
+#endif
+    struct snapshot terminal;
     uint32_t ack, pixels[4], depths[4], color_hash, depth_hash, guard_errors;
     struct offer offers[OFFERS];
 #ifdef ACCU64_RDP_VISITS
     uint32_t readout;
     struct landmark marks[LANDMARKS];
+#elif defined(ACCU64_RDP_RETAINED)
+    uint32_t readout, raw_mi, polls, max_late;
+    struct cursor_read first, last_nonterminal, first_terminal;
 #endif
 };
 _Static_assert(sizeof(struct snapshot) == 28, "Snapshot layout");
 #ifdef ACCU64_RDP_VISITS
 _Static_assert(sizeof(struct trial) == 1204, "Visit trial layout");
+#elif defined(ACCU64_RDP_RETAINED)
+_Static_assert(sizeof(struct trial) == 560, "Retained trial layout");
 #else
 _Static_assert(sizeof(struct trial) == 600, "Trial layout");
 #endif
@@ -100,19 +121,28 @@ _Static_assert(sizeof(struct trial) == 600, "Trial layout");
 static _Alignas(16) struct {
     uint32_t magic, version, ready, failed, tv, attempted, complete, warm_complete,
              base, end, texture, color, depth, scan, group_count, step, first, offered,
-             delays[CUTS], launch_lines[PHASES], vi[VI_REGS], checksum;
+#ifdef ACCU64_RDP_RETAINED
+             first_poll, poll_step, visits,
+#else
+             delays[CUTS],
+#endif
+             launch_lines[PHASES], vi[VI_REGS], checksum;
 #ifdef ACCU64_RDP_VISITS
     uint32_t offsets[LANDMARKS];
 #endif
     struct trial warm[MODES];
 #ifdef ACCU64_RDP_VISITS
     struct trial trials[PHASES][OBS_VISITS][READOUTS][MODES];
+#elif defined(ACCU64_RDP_RETAINED)
+    struct trial trials[PHASES][VISITS][READOUTS][MODES];
 #else
     struct trial trials[PHASES][VISITS][MODES];
 #endif
 } report;
 #ifdef ACCU64_RDP_VISITS
 _Static_assert(sizeof report == 31476, "Visit USB layout");
+#elif defined(ACCU64_RDP_RETAINED)
+_Static_assert(sizeof report == 19192, "Retained USB layout");
 #else
 _Static_assert(sizeof report == 10952, "USB layout");
 #endif
@@ -355,6 +385,7 @@ static void wait_until(uint32_t epoch, uint32_t ticks)
     while (TICKS_READ() - epoch < ticks) {}
 }
 
+#ifndef ACCU64_RDP_RETAINED
 static void record_events(struct trial *r, const struct snapshot *s)
 {
     if (!r->fetched.hi) {
@@ -371,7 +402,9 @@ static void record_events(struct trial *r, const struct snapshot *s)
     }
 }
 
-#ifdef ACCU64_RDP_VISITS
+#endif
+
+#if defined(ACCU64_RDP_VISITS) || defined(ACCU64_RDP_RETAINED)
 static struct cursor_read read_cursor(uint32_t epoch)
 {
     struct cursor_read read;
@@ -380,7 +413,9 @@ static struct cursor_read read_cursor(uint32_t epoch)
     read.count.hi = TICKS_READ() - epoch;
     return read;
 }
+#endif
 
+#ifdef ACCU64_RDP_VISITS
 static void record_landmarks(struct trial *r, struct observer *o, struct cursor_read read,
                              uint32_t offered)
 {
@@ -441,7 +476,7 @@ static void observe_final(struct trial *r, struct observer *o)
 }
 #endif
 
-#ifndef ACCU64_RDP_VISITS
+#if !defined(ACCU64_RDP_VISITS)
 __attribute__((always_inline)) inline
 #endif
 static void complete_final(struct trial *r)
@@ -450,12 +485,63 @@ static void complete_final(struct trial *r)
     if (r->irq.hi)
         ack_dp();
     r->ack = *mi;
+#ifdef ACCU64_RDP_RETAINED
+    if (r->readout == MI_AND_CURRENT && !r->first_terminal.count.hi)
+        r->failed |= BAD_DP;
+    if (!r->irq.hi || r->terminal.current != report.end ||
+#else
     if (!r->fetched.hi || !r->irq.hi || r->terminal.current != report.end ||
+#endif
         r->terminal.end != report.end || (r->terminal.status & (DPC_BUSY | FREEZE)) ||
         !(r->terminal.mi & MI_DP) || (r->ack & MI_DP))
         r->failed |= BAD_DP;
 }
 
+#ifdef ACCU64_RDP_RETAINED
+static void after_final(struct trial *r)
+{
+    const unsigned last_offer = FIRST + (OFFERS - 1) * STEP;
+    const bool read_current = r->readout == MI_AND_CURRENT;
+    r->irq.lo = r->offers[OFFERS - 1].count.lo;
+    if (read_current) {
+        r->last_nonterminal = (struct cursor_read){r->pre_final.count, r->pre_final.current};
+    }
+
+    /* The two observers issue MI reads at the same Count targets. The
+     * extra CURRENT load fits within a slot and stops at terminal CURRENT. */
+    for (uint32_t target = last_offer + FIRST_POLL; target < LIMIT; target += POLL_STEP) {
+        wait_until(r->epoch, target);
+        const uint32_t before = TICKS_READ() - r->epoch;
+        const uint32_t raw = *mi;
+        const uint32_t after = TICKS_READ() - r->epoch;
+        const uint32_t late = before - target;
+        if (late > r->max_late)
+            r->max_late = late;
+        ++r->polls;
+        if (raw & MI_DP) {
+            r->irq.hi = after;
+            r->raw_mi = raw;
+        } else {
+            r->irq.lo = before;
+        }
+        if (read_current && !r->first_terminal.count.hi) {
+            const struct cursor_read cursor = read_cursor(r->epoch);
+            if (!r->first.count.hi)
+                r->first = cursor;
+            if (cursor.current == report.end)
+                r->first_terminal = cursor;
+            else
+                r->last_nonterminal = cursor;
+        }
+        if (r->irq.hi)
+            break;
+    }
+
+    if (r->max_late >= POLL_STEP)
+        r->failed |= BAD_SCHEDULE;
+    complete_final(r);
+}
+#else
 static void after_final(struct trial *r)
 {
     const uint32_t target = FIRST + (OFFERS - 1) * STEP;
@@ -485,6 +571,7 @@ static void after_final(struct trial *r)
 
     complete_final(r);
 }
+#endif
 
 static void verify_frame(struct trial *r)
 {
@@ -578,12 +665,14 @@ static bool measure(struct trial *r, unsigned phase, bool visible)
     if (r->pre_final.end != ends[last - 1] || (r->pre_final.mi & MI_DP) ||
         (r->pre_final.status & FREEZE))
         r->failed |= BAD_RANGE;
+#ifndef ACCU64_RDP_RETAINED
     for (unsigned i = 0; i < CUTS; ++i) {
         const struct snapshot *const s = &r->cuts[i];
         if (s->end != report.end || s->current < report.base || s->current > report.end ||
             (s->status & FREEZE) || (s->current & 7))
             r->failed |= BAD_RANGE;
     }
+#endif
     device_state(r->after);
     if (!quiet(r->after))
         r->failed |= BAD_DEVICE;
@@ -598,6 +687,11 @@ int main(void)
 #ifdef ACCU64_RDP_VISITS
     report.version = 2;
     memcpy(report.offsets, offsets, sizeof offsets);
+#elif defined(ACCU64_RDP_RETAINED)
+    report.version = 3;
+    report.first_poll = FIRST_POLL;
+    report.poll_step = POLL_STEP;
+    report.visits = VISITS;
 #else
     report.version = 1;
 #endif
@@ -611,7 +705,9 @@ int main(void)
     report.step = STEP;
     report.first = FIRST;
     report.offered = OFFERS;
+#ifndef ACCU64_RDP_RETAINED
     memcpy(report.delays, delays, sizeof delays);
+#endif
     memcpy(report.launch_lines, lines, sizeof lines);
 
     if (report.tv != TV_NTSC) {
@@ -648,6 +744,20 @@ int main(void)
                                     const unsigned arm = i ^ ((visit + phase) & 1);
                                     struct trial *const r = &report.trials[phase][visit][observer][arm];
                                     r->readout = observer;
+                                    ++report.attempted;
+                                    if (measure(r, phase, arm))
+                                        ++report.complete;
+                                    report.failed |= r->failed;
+                                }
+#elif defined(ACCU64_RDP_RETAINED)
+                    for (unsigned phase = 0; phase < PHASES && !report.failed; ++phase)
+                        for (unsigned visit = 0; visit < VISITS && !report.failed; ++visit)
+                            for (unsigned k = 0; k < READOUTS && !report.failed; ++k)
+                                for (unsigned i = 0; i < MODES && !report.failed; ++i) {
+                                    const unsigned readout = k ^ (visit & 1);
+                                    const unsigned arm = i ^ ((visit + phase) & 1);
+                                    struct trial *const r = &report.trials[phase][visit][readout][arm];
+                                    r->readout = readout;
                                     ++report.attempted;
                                     if (measure(r, phase, arm))
                                         ++report.complete;

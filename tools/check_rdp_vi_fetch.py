@@ -100,7 +100,7 @@ def quiet(state):
             and not (state["pi_status"] | state["si_status"]) & 3)
 
 
-def functional(data, expected=16):
+def functional(data, expected=16, *, allow_missing_cursor=False):
     failures = []
     if (data["failed"], data["tv"], data["attempted"], data["complete"], data["warm_complete"]) != (
             0, 1, expected, expected, 2):
@@ -141,7 +141,8 @@ def functional(data, expected=16):
                     or not terminal["mi"] & MI_DP or row["ack"] & MI_DP
                     or terminal["status"] & (FREEZE | 0x740) or terminal["current"] != end
                     or not all(0 <= row[name][0] <= row[name][1] and row[name][1]
-                               for name in ("current_at_end", "raw_dp"))):
+                               for name in ("current_at_end", "raw_dp")
+                               if not (allow_missing_cursor and name == "current_at_end" and row[name] is None))):
                 failures.append(f"{label} completion or ACK")
             last_current = start
             for name, s in snapshots.items():

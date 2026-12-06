@@ -26,7 +26,15 @@ build/visit_guest.o: guest.c
 	@echo "    [CC] $< (cursor visits)"
 	$(CC) -c $(CFLAGS) -DACCU64_RDP_VISITS -o $@ $<
 
+rdp-vi-retained.z64: N64_LDFLAGS := -Tplacements.ld $(N64_LDFLAGS)
+build/rdp-vi-retained.elf: build/retained_guest.o placements.ld
+
+build/retained_guest.o: guest.c
+	@mkdir -p $(@D)
+	@echo "    [CC] $< (retained work)"
+	$(CC) -c $(CFLAGS) -DACCU64_RDP_RETAINED -o $@ $<
+
 clean:
-	rm -rf build rdp-vi-fetch.z64 rdp-vi-visits.z64
+	rm -rf build rdp-vi-fetch.z64 rdp-vi-visits.z64 rdp-vi-retained.z64
 
 -include build/*.d
