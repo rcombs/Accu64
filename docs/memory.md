@@ -251,6 +251,52 @@ phase index in bits 22:16 and pair order in bit 24:
 | 6 | Refresh-bank 0→1 transition was not observed within the polling bound |
 | 7 | RDP/AI/PI/SI failed to complete within its bound |
 
+## Serialized domain-1 PI DMA under VI scanout
+
+The standalone `pi-serial.z64` uses generated ROM test data.
+Each trial reads 4,096, 4,096 and 2,528 bytes from consecutive
+ROM ranges into the same 512-byte-aligned RDRAM destination.
+The initial ROM address is page-aligned, one halfword into
+the page, or halfway through it. The packet keeps the physical
+source and destination and the PI domain-1 LAT/PWD/PGS/RLS
+readbacks. Each trial uses `40/12/07/03` in hexadecimal.
+
+The issue schedule starts from VI halfline 192. The three
+Count targets are +24,000, +144,000 and +264,000, with the
+write apertures and actual beam reads retained. The visible
+and H_START-zero runs use the same NTSC 320×240 RGBA16 mode
+and a separate scanout buffer. Each arm has three visits.
+SP, AI, DP and SI are quiet.
+
+One observer leaves PI enabled in MI and holds CPU delivery
+while polling raw MI.PI. It brackets the PI_WR_LEN store and
+the first raw assertion, then records PI_STATUS, Cause,
+the CPU unmask request, and entry to the libdragon callback.
+The SDK acknowledges PI before this callback. The callback
+posts a single software token and the foreground takes it.
+The packet keeps the callback, post and receipt timestamps
+for the synthetic consumer. An otherwise matched arm leaves
+CPU delivery enabled at issue and times the callback and
+receipt without polling raw MI.PI.
+
+Each transfer verifies the complete payload, neighboring
+guards, final cursors, drained state and the ACK. The guest
+also checks for an extra completion after the sequence.
+The decoder reports signed visible-minus-blank and
+unaligned-minus-aligned contrasts. The console timing bands
+apply to issue-to-raw MI.PI. Callback and receive timing
+remain separate measurements.
+
+```sh
+gmake -C tests/pi_serial N64_INST=/path/to/pinned/libdragon
+python3 tools/check_pi_serial.py report.bin --check-timing --summary
+```
+
+The standalone sends a 15,232-byte raw USB packet. Omit
+`--summary` for each issue and MI.PI bracket and every
+software timestamp.
+[Console qualification](qualification.md#serialized-domain-1-pi-timing-under-vi)
+
 ## Remaining scope
 
 These probes cover CPU access costs and interference from each RCP bus
