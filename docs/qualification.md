@@ -1,5 +1,61 @@
 # Console qualification
 
+## Short width-one RGBA16 LoadBlock
+
+Standalone ROM
+`1f4343c1975465d51026a7ca1aaf32e9dd7922b3f76ec1d3544539900499c04c`
+passed 144 measured arms on three independent cold direct
+SummerCart64 NTSC boots with an Expansion Pak, four neutral
+controllers and libdragon `e356bf3f56f7`. Each boot used
+four reciprocal comparisons at each size and page offset.
+The width-one RGBA16 loads use tile 7, S=T=0, zero line and
+zero TMEM base. The paired lists differ in the 16 LoadBlock
+slots, each replaced with a NOP following the same LoadSync.
+[Fixture and decoder](rdp.md#short-width-one-rgba16-loadblock)
+
+The table pools the signed LoadBlock-minus-NOP intervals
+across all three placements and cold boots. Count is measured
+from the actual END offer bracket.
+
+| Each upload | Accepted END | Terminal CURRENT | Raw MI.DP |
+| --- | ---: | ---: | ---: |
+| 128 B, DXT 1024 | −123 to +139 | +7 to +790 | +659 to +1,274 |
+| 512 B, DXT 512 | −123 to +123 | +928 to +1,749 | +2,643 to +3,657 |
+
+At the second scheduled sample, the 128-byte and 512-byte
+load lists still had 56 and 136 bytes unread respectively.
+The NOP controls had reached END. All 72 load arms observed
+terminal CURRENT with raw MI.DP still clear. From terminal
+CURRENT to raw DP, the absolute intervals were 515–1,146 Count
+for the 128-byte shape and 1,536–2,136 for the 512-byte shape.
+Actual Count apertures and up to 273 Count of sampling
+lateness are preserved.
+
+Each placement contrast below compares the load list to
+its matched page-zero load list. All four pairs overlap zero.
+
+| Each upload | Page offset | Terminal CURRENT | Raw MI.DP |
+| --- | --- | ---: | ---: |
+| 128 B | `180` | −147 to +275 | −396 to +396 |
+| 128 B | `780` | −150 to +220 | −396 to +203 |
+| 512 B | `180` | −211 to +404 | −203 to +395 |
+| 512 B | `780` | −212 to +404 | −204 to +397 |
+
+All TMEM COPY readbacks, source pixels and guards passed.
+The timed-list TMEM counter rose by 596–716 for the
+128-byte load lists and 3,274–3,566 for the 512-byte lists.
+The NOP controls measured zero.
+
+The first two boots set the baseline bands with 256 Count
+of slack per side, rounded outward to 128. They score raw
+DP for both sizes and terminal CURRENT for the 512-byte
+arm. The third cold boot passed all bands. Exact-ROM ares
+`c2f77240a7e0` and Mupen `5156cb4d0d40` both passed the
+readback and guard checks, reached END by the first
+CURRENT sample and missed all 36 timing checks. The
+ROM-indexed archive retains the raw USB and per-trial
+brackets and the exact native receipts.
+
 ## MI interrupt recognition and nested RI
 
 Standalone ROM
