@@ -1,5 +1,60 @@
 # Console qualification
 
+## VI startup before Stage 1 and at ELF entry
+
+The optional Stage 1 diagnostic build uses libdragon
+`e356bf3f56f7` and the original signed development trampoline.
+Two independent cold NTSC N64 boots used SummerCart64 direct boot.
+A third cold boot used the SummerCart64 bootloader with the same ROM.
+The qualified ROM SHA-256 is
+`2e103193d813735c35b459014ca2dc16dc8e3bf929c112975bb6a61bca661e80`.
+The diagnostic used the FAST startup batch with 859 rows.
+[Fixture and decoder](boot.md#observe-the-beginning-of-ipl3)
+
+Each cell gives pre-Stage-1 / ELF-entry values from one boot.
+The pre-Stage-1 values are from the development payload after
+the trampoline loaded it. The ELF values are from the ordinary
+Accu64 reader before runtime startup.
+
+| Launch | H_SYNC | BURST | CONTROL | CURRENT | BadVAddr |
+| --- | --- | --- | --- | --- | --- |
+| SummerCart64 direct A | `000007FF` / `000007FF` | `00000001` / `00000001` | `00000000` / `00000000` | `00000000` / `00000000` | `FFFFFFFF` / `FFFFFFFF` |
+| SummerCart64 direct B | `000007FF` / `000007FF` | `00000001` / `00000001` | `00000000` / `00000000` | `00000000` / `00000000` | `FFFFFFFF` / `FFFFFFFF` |
+| SummerCart64 bootloader | `000007FF` / `000007FF` | `00000001` / `00000001` | `00000000` / `00000000` | `00000000` / `00000000` | `FFFFFFFF` / `FFFFFFFF` |
+| Selected Mupen64Plus v29 | `00000000` / `00000000` | `00000000` / `00000000` | `00000000` / `00000000` | `00000000` / `00000000` | `FFFFFFFF` / `FFFFFFFF` |
+| Selected ares v21 | `00000000` / `00000000` | `00000000` / `00000000` | `00000000` / `00000000` | `00000000` / `00000000` | `00000000` / `00000000` |
+
+Both direct boots and the separate bootloader control already
+had H_SYNC `7FF` and BURST `1` before Stage 1 setup. All three
+retained them through ELF entry. ELF V_SYNC and LEAP were zero,
+and ID 184 passed. The earliest sample follows the preceding
+boot code and development trampoline.
+
+| Launch | Pre-Stage-1 Count bracket (span) | ELF-entry Count bracket (span) |
+| --- | --- | --- |
+| SummerCart64 direct A | `0076962A–00769932` (776) | `009A0712–009A0C06` (1,268) |
+| SummerCart64 direct B | `00769609–00769911` (776) | `0099A622–0099AAED` (1,227) |
+| SummerCart64 bootloader | `00091E55–0009215D` (776) | `0099EA58–0099EF23` (1,227) |
+| Selected Mupen64Plus v29 | `00038ED7–00038EED` (22) | `00534C02–00534E1D` (539) |
+| Selected ares v21 | `004EBDAA–004EBFD5` (555) | `0082311F–00823506` (999) |
+
+The Count brackets have independent origins. Stage 1 restarts
+Count before the ELF reader. The archive retains the raw
+startup flags, CPU and device words, separate launch receipts,
+and exact component identities. The native comparisons use
+the same optional ROM under cold NTSC PIF boot.
+
+| Capture | Transcript or native Stage 1 packet SHA-256 |
+| --- | --- |
+| SummerCart64 direct A | `94de972b169a5222fcf9b3da6dd91264968a093ba20b67db7415719809e32404` |
+| SummerCart64 direct B | `ece7d50e4fcc2e3032a1b44e9b8b65ea9f319ddb83d40c10298a72489a28bad3` |
+| SummerCart64 bootloader | `efa8bec33e7c8628f03aa224ffe36fa3bd3dd56b5b2d6eb5df41ba8031ad7969` |
+| Selected Mupen64Plus v29 | `df6a8df33792d8ed8c616512011ccf91fd992d9126000103340953f671a6b585` |
+| Selected ares v21 | `e3e1e3656bbb7eb7f39af54a1a876801911c278781c97707042f2ce4fc508fb5` |
+
+Native ELF-entry packets are archived separately from the retained
+Stage 1 packet. The archive is indexed by the diagnostic ROM hash.
+
 ## Force-only blender memory RGB map
 
 Two independent cold NTSC N64 boots with an Expansion Pak and
