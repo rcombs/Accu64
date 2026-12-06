@@ -38,6 +38,6 @@ _Static_assert(offsetof(struct contention_sample, start) == MIX_START, "contenti
 void accu_contention_load(struct contention_sample *);
 void accu_contention_load_long(struct contention_sample *);
 struct accu_result;
-bool accu_contention_pcm_available(struct accu_result *);
+bool accu_contention_workspace_available(void);
 #endif
 #endif

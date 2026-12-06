@@ -1,6 +1,5 @@
 #include "device_overlap.h"
 #include "ai_setup.h"
-#include "contention.h"
 #include "rdram_fixtures.h"
 #include "rdp_test.h"
 #include "mode_config.inc"
@@ -20,7 +19,8 @@ enum { VI_CONTROL = 0, VI_CURRENT = 4, VI_V_SYNC = 6, VI_H_SYNC = 7, VI_LEAP = 8
 enum { LONG_BYTES = 0x3fff8, QUEUED_BYTES = 0x860 };
 /* AI addresses are 8-byte aligned. Start on an 8 KiB boundary and reserve
  * extra zeroes beyond the transfer for the possible address carry quirk. */
-extern _Alignas(ACCU_AI_PCM_ALIGN) uint32_t accu_ai_pcm[ACCU_AI_PCM_BYTES / 4];
+#define accu_ai_pcm ACCU_SCRATCH_ARRAY(ai_pcm, uint32_t)
+ACCU_SCRATCH_CHECK(ai_pcm, (ACCU_AI_PCM_BYTES / 4) * sizeof(uint32_t), ACCU_AI_PCM_ALIGN);
 static uint32_t saved_mask;
 static uint32_t cleanup_time;
 static uint32_t saved_vi_control, saved_vi_vsync, saved_vi_hsync, saved_vi_leap;
@@ -81,8 +81,6 @@ bool accu_ai_finish_empty(void)
 
 static bool claim_ai(struct accu_result *result)
 {
-    if (!accu_contention_pcm_available(result))
-        return false;
     uint32_t status = ai[AI_STATUS];
     if ((status & AI_BUSY) && ai[AI_LEN]) {
         accu_skip(result, 1);
@@ -137,6 +135,10 @@ void accu_ai_cleanup_setup_descriptor(void)
 #endif
 
 enum { OVERLAP_AI_BYTES = 512, OVERLAP_AI_NEXT = 8192 };
+_Static_assert(ACCU_ai_pcm_OFFSET + OVERLAP_AI_NEXT + OVERLAP_AI_BYTES <= ACCU_si_visibility_OFFSET,
+               "AI and SI overlap tests require separate DMA buffers");
+_Static_assert(ACCU_ai_pcm_OFFSET + OVERLAP_AI_NEXT + VI_ROLLOVER_AI_BYTES + 0x2000 <=
+               ACCU_rsp_progress_source_OFFSET, "Keep compact PCM below SP DMA scratch");
 
 bool accu_overlap_ai_claim(struct accu_result *result)
 {

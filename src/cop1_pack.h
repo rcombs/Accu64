@@ -2,6 +2,7 @@
 #define ACCU64_COP1_PACK_H
 
 #include "accu64.h"
+#include "rdram_fixtures.h"
 
 enum {
     COP1_FR_ID = 699,
@@ -13,7 +14,7 @@ enum {
     COP1_WINDOW_LINE = 16,
 };
 
-extern uint32_t accu_cop1_cache_window[];
+#define accu_cop1_cache_window ACCU_SCRATCH_ARRAY(cop1_cache_window, uint32_t)
 void accu_cop1_begin_timing(void);
 void accu_cop1_restore_timing(void);
 void accu_cop1_pack(struct accu_result *);

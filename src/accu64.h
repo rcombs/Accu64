@@ -23,12 +23,14 @@ struct accu_test {
     void (*run)(struct accu_result *);
     bool observation; /* Yields ACCU_OBSERVED when the measurement succeeds. */
     bool on_demand; /* Requires explicit selection; excluded from ALL and FAST. */
+    bool expansion; /* Requires RDRAM above the base four MiB. */
 };
 
 #define ACCU_OBSERVATION(id, name, run) {id, name, run, true}
 #define ACCU_ON_DEMAND(id, name, run) {id, name, run, false, true}
+#define ACCU_EXPANSION_TEST(id, name, run) {id, name, run, .expansion = true}
 
-enum { ACCU_SKIP_ON_DEMAND = 0x100000u };
+enum { ACCU_SKIP_ON_DEMAND = 0x100000u, ACCU_SKIP_EXPANSION = 0x200000u };
 
 /* Exact comparisons and observations have unsigned 32-bit values. Timing
  * samples and inclusive reference endpoints are signed 32-bit values.

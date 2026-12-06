@@ -303,3 +303,15 @@ class ReportTest(unittest.TestCase):
         rows[570] = ("SKIPPED", (0x801, 0, 0), "missing fixture")
         rows[575] = ("DIFFERENT", (1, 0, 0), "bad fixture data")
         self.assertEqual({r[0] for r in check_text.issues(rows)}, {547, 570, 575})
+
+    def test_expansion_skips_require_base_ram_and_an_expansion_case(self):
+        rows = {
+            1: ("EXPECTED", (0x24, 0, 0), "BREAK"),
+            2: ("MATCH", (1, 1, 1), "cleanup"),
+            160: ("OBSERVED", (0x400000, 0, 0), "boot.main.memsize"),
+            387: ("SKIPPED", (0x200000, 0, 0), "maximal next fetch"),
+            1046: ("SKIPPED", (0x200000, 0, 0), "compact next fetch"),
+        }
+        self.assertEqual({r[0] for r in check_text.issues(rows)}, {1046})
+        rows[160] = ("OBSERVED", (0x800000, 0, 0), "boot.main.memsize")
+        self.assertEqual({r[0] for r in check_text.issues(rows)}, {387, 1046})

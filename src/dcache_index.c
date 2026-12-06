@@ -5,8 +5,7 @@
 #include <libdragon.h>
 
 enum { LINE_BYTES = 16, CACHE_BYTES = LINE_BYTES * DCACHE_INDICES, DPC_ACTIVE = 0x740 };
-_Alignas(CACHE_BYTES) uint32_t accu_dcache_scratch[CACHE_BYTES / 4]
-    ACCU_FIXED_RDRAM(dcache_scratch);
+ACCU_SCRATCH_CHECK(dcache_scratch, (CACHE_BYTES / 4) * sizeof(uint32_t), CACHE_BYTES);
 /* Keep reporting storage after the qualified RDRAM working sets. */
 static struct dcache_index_trace index_traces[DCACHE_INDEX_ARMS]
     __attribute__((aligned(16), section(".gnu.linkonce.b.accu64_index_traces")));

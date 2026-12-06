@@ -4,7 +4,7 @@
 #include "accu64.h"
 
 enum { DMEM_BW_FIRST = 1021, DMEM_BW_LAST = 1023, DMEM_BW_MAX_ID = 1035, DMEM_BW_BANK_ID = 1036,
-       DMEM_BW_MATCH_ID = 1037 };
+       DMEM_BW_MATCH_ID = 1037, DMEM_BW_ORIGINAL_CPU_ID = 1047 };
 
 struct dmem_bw_geometry {
     uint32_t source, span, width, stride, rows, terminal_pc;
@@ -22,7 +22,6 @@ bool accu_dmem_bw_finish(const struct dmem_bw_geometry *, bool running);
 bool accu_dmem_bw_max_prepare(struct dmem_bw_geometry *);
 bool accu_dmem_bw_max_reserve(uint32_t first, uint32_t last);
 bool accu_dmem_bw_max_stage(struct dmem_bw_geometry *, uint32_t *source, bool save);
-bool accu_dmem_bw_match_reserve(void);
 bool accu_dmem_bw_match_stage(struct dmem_bw_geometry *, uint32_t, unsigned rows, bool save);
 unsigned accu_dmem_bw_payload(unsigned rows, const uint32_t *expected,
                               uint32_t *first, uint32_t *last);

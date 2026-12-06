@@ -1,16 +1,177 @@
 #ifndef ACCU64_RDRAM_FIXTURES_H
 #define ACCU64_RDRAM_FIXTURES_H
 
-/* Zero-initialized timing storage placed by linker/rdram_fixtures.ld.S. */
-#define ACCU_FIXED_RDRAM(name) __attribute__((section(".bss.accu64.fixed." #name)))
+#define ACCU_SCRATCH_BASE 0x801a0000
+#define ACCU_SCRATCH_BYTES 0x100000
+#define ACCU_ORIGINAL_OPAQUE_BASE 0x800d6800
+#define ACCU_ORIGINAL_OPAQUE_BYTES 0x2e000
 
-/* The linker places this view inside the contention test's RDP target. */
+#ifndef __ASSEMBLER__
+#include <stddef.h>
+#include <stdint.h>
+
+extern _Alignas(0x2000) uint8_t accu_scratch[ACCU_SCRATCH_BYTES];
+extern _Alignas(0x800) uint8_t accu_original_opaque[ACCU_ORIGINAL_OPAQUE_BYTES];
+
+/* These views expire after each guarded test and its hardware cleanup.
+ * Retained results, saved device state and heap allocations live outside it. */
+#define ACCU_SCRATCH(slot) (accu_scratch + ACCU_##slot##_OFFSET)
+#define ACCU_SCRATCH_ARRAY(slot, type) \
+    (*(type (*)[ACCU_##slot##_BYTES / sizeof(type)])(accu_scratch + ACCU_##slot##_OFFSET))
+#define ACCU_SCRATCH_CHECK(slot, bytes, align) \
+    _Static_assert((size_t)(bytes) == ACCU_##slot##_BYTES && \
+                   ACCU_##slot##_OFFSET + ACCU_##slot##_BYTES <= ACCU_SCRATCH_BYTES && \
+                   (ACCU_SCRATCH_BASE + ACCU_##slot##_OFFSET) % (align) == 0, \
+                   #slot " scratch layout")
+#define ACCU_SCRATCH_BEFORE(first, second) \
+    _Static_assert(ACCU_##first##_OFFSET + ACCU_##first##_BYTES <= ACCU_##second##_OFFSET, \
+                   #first " overlaps " #second)
+
+/* Contention profiles. */
+enum {
+    ACCU_contention_pixels_OFFSET = 0x76480, ACCU_contention_pixels_BYTES = 0x80000,
+    ACCU_contention_scanout_OFFSET = 0x16480, ACCU_contention_scanout_BYTES = 0x25800,
+    ACCU_contention_sp_OFFSET = 0x3bd00, ACCU_contention_sp_BYTES = 0x20000,
+    ACCU_contention_pi_OFFSET = 0x5bd00, ACCU_contention_pi_BYTES = 0x8000,
+    ACCU_contention_audio_OFFSET = 0x66000, ACCU_contention_audio_BYTES = 0x400,
+    ACCU_contention_commands_OFFSET = 0x66400, ACCU_contention_commands_BYTES = 0x48,
+    ACCU_contention_ring_OFFSET = 0x67fe0, ACCU_contention_ring_BYTES = 0x400,
+    ACCU_contention_pif_OFFSET = 0x6c1f0, ACCU_contention_pif_BYTES = 0x40,
+    ACCU_contention_si_OFFSET = 0x6d230, ACCU_contention_si_BYTES = 0x40,
+};
+
+/* Memory tests. */
+enum {
+    ACCU_memory_source_OFFSET = 0x1ecd8, ACCU_memory_source_BYTES = 0x40,
+    ACCU_memory_commands_OFFSET = 0x1ed50, ACCU_memory_commands_BYTES = 0x30,
+    ACCU_memory_scanout_OFFSET = 0x1ed80, ACCU_memory_scanout_BYTES = 0x25800,
+    ACCU_memory_pool_OFFSET = 0x66000, ACCU_memory_pool_BYTES = 0x40000,
+    ACCU_memory_dma_OFFSET = 0xa6000, ACCU_memory_dma_BYTES = 0x20000,
+    ACCU_memory_fill_OFFSET = 0xc6d80, ACCU_memory_fill_BYTES = 0x20000,
+};
+
+/* Paced VI and RDP, with optional SP, AI and SI traffic. The combined
+ * tests use only the leading descriptors of the full PCM view. */
+enum {
+    ACCU_paced_scanout_OFFSET = 0x0ed80, ACCU_paced_scanout_BYTES = 0x25800,
+    ACCU_paced_pixels_OFFSET = 0x34580, ACCU_paced_pixels_BYTES = 0x25800,
+    ACCU_paced_commands_OFFSET = 0x59d80, ACCU_paced_commands_BYTES = 0xe8,
+    ACCU_frame_commands_OFFSET = 0x5c9d0, ACCU_frame_commands_BYTES = 0x848,
+    ACCU_bandwidth_reads_OFFSET = 0x05840, ACCU_bandwidth_reads_BYTES = 0x1000,
+    ACCU_max_cpu_words_OFFSET = 0xf5840, ACCU_max_cpu_words_BYTES = 0x100,
+    ACCU_ai_pcm_OFFSET = 0x6a000, ACCU_ai_pcm_BYTES = 0x42000,
+    ACCU_si_visibility_OFFSET = 0x6e800, ACCU_si_visibility_BYTES = 0x80,
+    ACCU_si_scratch_OFFSET = 0x6eba0, ACCU_si_scratch_BYTES = 0x180,
+    ACCU_rsp_active_source_OFFSET = 0x03800, ACCU_rsp_active_source_BYTES = 0x1678,
+    ACCU_rsp_progress_source_OFFSET = 0x6f000, ACCU_rsp_progress_source_BYTES = 0x7eef0,
+    ACCU_rsp_dma_scratch_OFFSET = 0x6e460, ACCU_rsp_dma_scratch_BYTES = 0x80,
+    ACCU_rsp_beam_load_OFFSET = 0x86e40, ACCU_rsp_beam_load_BYTES = 0x1000,
+    ACCU_rsp_beam_scanout_OFFSET = 0x07e40, ACCU_rsp_beam_scanout_BYTES = 0x25800,
+    ACCU_rsp_cpu_words_OFFSET = 0x03680, ACCU_rsp_cpu_words_BYTES = 0x20,
+    ACCU_overlap_commands_OFFSET = 0xfb870, ACCU_overlap_commands_BYTES = 0x30,
+    ACCU_overlap_draw_OFFSET = 0xfb8c0, ACCU_overlap_draw_BYTES = 0x3000,
+};
+
+ACCU_SCRATCH_BEFORE(contention_scanout, contention_sp);
+ACCU_SCRATCH_BEFORE(contention_sp, contention_pi);
+ACCU_SCRATCH_BEFORE(contention_pi, contention_audio);
+ACCU_SCRATCH_BEFORE(contention_audio, contention_commands);
+ACCU_SCRATCH_BEFORE(contention_commands, contention_ring);
+ACCU_SCRATCH_BEFORE(contention_ring, contention_pif);
+ACCU_SCRATCH_BEFORE(contention_pif, contention_si);
+ACCU_SCRATCH_BEFORE(contention_si, contention_pixels);
+ACCU_SCRATCH_BEFORE(memory_source, memory_commands);
+ACCU_SCRATCH_BEFORE(memory_commands, memory_scanout);
+ACCU_SCRATCH_BEFORE(memory_scanout, memory_pool);
+ACCU_SCRATCH_BEFORE(memory_pool, memory_dma);
+ACCU_SCRATCH_BEFORE(memory_dma, memory_fill);
+ACCU_SCRATCH_BEFORE(rsp_cpu_words, rsp_active_source);
+ACCU_SCRATCH_BEFORE(rsp_beam_scanout, rsp_beam_load);
+ACCU_SCRATCH_BEFORE(rsp_beam_scanout, rsp_progress_source);
+ACCU_SCRATCH_BEFORE(bandwidth_reads, paced_scanout);
+ACCU_SCRATCH_BEFORE(paced_scanout, paced_pixels);
+ACCU_SCRATCH_BEFORE(paced_pixels, paced_commands);
+ACCU_SCRATCH_BEFORE(paced_commands, frame_commands);
+ACCU_SCRATCH_BEFORE(frame_commands, ai_pcm);
+
+ACCU_SCRATCH_BEFORE(si_visibility, si_scratch);
+ACCU_SCRATCH_BEFORE(si_scratch, rsp_progress_source);
+ACCU_SCRATCH_BEFORE(rsp_progress_source, overlap_commands);
+ACCU_SCRATCH_BEFORE(overlap_commands, overlap_draw);
+
+/* CPU/RSP beam timings retain the qualified RAM offsets. */
+enum {
+    ACCU_beam_counter_scanout_OFFSET = 0x87e40, ACCU_beam_counter_scanout_BYTES = 0x25800,
+    ACCU_beam_counter_source_OFFSET = 0xaf000, ACCU_beam_counter_source_BYTES = 0x4eec8,
+};
+ACCU_SCRATCH_BEFORE(rsp_beam_load, beam_counter_scanout);
+ACCU_SCRATCH_BEFORE(beam_counter_scanout, beam_counter_source);
+
+/* FullSync and second-retrace tests use the color surface across the
+ * 2 MiB boundary, with the same offsets within each MiB as calibration. */
+enum {
+    ACCU_timed_scanout_OFFSET = 0x2ed80, ACCU_timed_scanout_BYTES = 0x25800,
+    ACCU_timed_pixels_OFFSET = 0x54580, ACCU_timed_pixels_BYTES = 0x25800,
+    ACCU_timed_commands_OFFSET = 0x79d80, ACCU_timed_commands_BYTES = 0xe8,
+    ACCU_retrace_commands_OFFSET = 0x7c9d0, ACCU_retrace_commands_BYTES = 0x848,
+};
+ACCU_SCRATCH_BEFORE(timed_scanout, timed_pixels);
+ACCU_SCRATCH_BEFORE(timed_pixels, timed_commands);
+ACCU_SCRATCH_BEFORE(timed_commands, retrace_commands);
+
+/* Opaque RDP placement and rendering. */
+enum {
+    ACCU_opaque_cross_workspace_OFFSET = 0x36800, ACCU_opaque_cross_workspace_BYTES = 0x2e000,
+    ACCU_opaque_low_workspace_OFFSET = 0x16800, ACCU_opaque_low_workspace_BYTES = 0x2e000,
+    ACCU_opaque_workspace_OFFSET = 0xc0000, ACCU_opaque_workspace_BYTES = 0x2e000,
+};
+
+/* Independent workspaces. */
+enum {
+    ACCU_refresh_memory_OFFSET = 0xd6000, ACCU_refresh_memory_BYTES = 0x10000,
+    ACCU_refresh_commands_OFFSET = 0xfbea0, ACCU_refresh_commands_BYTES = 0x30,
+    ACCU_copy_marks_OFFSET = 0x03c80, ACCU_copy_marks_BYTES = 0x10,
+    ACCU_copy_texture_OFFSET = 0x03cc0, ACCU_copy_texture_BYTES = 0x20,
+    ACCU_copy_depth_OFFSET = 0x03d00, ACCU_copy_depth_BYTES = 0x4000,
+    ACCU_copy_color_OFFSET = 0x07d00, ACCU_copy_color_BYTES = 0x8000,
+    ACCU_copy_commands_OFFSET = 0x0fd00, ACCU_copy_commands_BYTES = 0x200,
+    ACCU_cop1_cache_window_OFFSET = 0x1c000, ACCU_cop1_cache_window_BYTES = 0x2c00,
+    ACCU_pi_scratch_OFFSET = 0x06940, ACCU_pi_scratch_BYTES = 0x200,
+    ACCU_rdp_wrap_pixel_OFFSET = 0x06b80, ACCU_rdp_wrap_pixel_BYTES = 0x10,
+    ACCU_refill_code_OFFSET = 0x06c00, ACCU_refill_code_BYTES = 0x200,
+    ACCU_reuse_ram_OFFSET = 0x1e000, ACCU_reuse_ram_BYTES = 0x12130,
+    ACCU_dcache_scratch_OFFSET = 0x1a000, ACCU_dcache_scratch_BYTES = 0x2000,
+};
+
+ACCU_SCRATCH_BEFORE(opaque_low_workspace, opaque_workspace);
+ACCU_SCRATCH_BEFORE(opaque_cross_workspace, opaque_workspace);
+ACCU_SCRATCH_BEFORE(refresh_memory, refresh_commands);
+ACCU_SCRATCH_BEFORE(copy_marks, copy_texture);
+ACCU_SCRATCH_BEFORE(copy_texture, copy_depth);
+ACCU_SCRATCH_BEFORE(copy_depth, copy_color);
+ACCU_SCRATCH_BEFORE(copy_color, copy_commands);
+
 #define ACCU_AI_PCM_ALIGN 0x2000
-#define ACCU_AI_PCM_BYTES 0x42000
-
-/* Opaque triangle tests borrow the SP progress source and contention RDP target. */
+#define ACCU_AI_PCM_BYTES ACCU_ai_pcm_BYTES
+#define ACCU_REFRESH_MEMORY_ALIGN 0x2000
+#define ACCU_REFRESH_MEMORY_BYTES ACCU_refresh_memory_BYTES
 #define ACCU_OPAQUE_ALIGN 0x800
-#define ACCU_OPAQUE_BYTES 0x2e000
+#define ACCU_OPAQUE_BYTES ACCU_opaque_workspace_BYTES
 #define ACCU_OPAQUE_DEVICE_BYTES 0x200000
 
+#define ACCU_EXPANSION_BASE 0x400000u
+#define ACCU_BASE_RAM_BYTES ACCU_EXPANSION_BASE
+/* Include the base-RAM tail for tests that cross the 4 MiB boundary.
+ * Leave the SDK's top 64 KiB available for the stack. */
+#define ACCU_EXPANSION_FIXTURE_BASE 0x3b6000u
+#define ACCU_EXPANSION_FIXTURE_END 0x7f0000u
+#define ACCU_EXPANSION_CPU_PAGE 0x335000u
+#define ACCU_EXPANSION_CPU_PAGE_END 0x337000u
+
+/* A cached view of a fixed interval reserved only with the Expansion Pak. */
+void *accu_expansion_workspace(uint32_t first, size_t bytes);
+/* Lease a physical interval from the base-RAM heap for a placement test. */
+void *accu_rdram_reserve(uint32_t first, uint32_t end);
+
+#endif
 #endif

@@ -10,11 +10,12 @@ enum {
 enum {
     COPY_RECT, COPY_ONE_CYCLE, COPY_FLAT, COPY_COVERED, COPY_ARMS
 };
-_Alignas(64) uint32_t accu_copy_commands[128] ACCU_FIXED_RDRAM(copy_commands);
-_Alignas(64) uint32_t accu_copy_color[COPY_WIDTH * COPY_HEIGHT] ACCU_FIXED_RDRAM(copy_color);
-static _Alignas(64) uint32_t copy_depth[COPY_WIDTH * COPY_HEIGHT / 2] ACCU_FIXED_RDRAM(copy_depth);
-_Alignas(64) uint32_t accu_copy_texture[8] ACCU_FIXED_RDRAM(copy_texture);
-_Alignas(64) uint32_t accu_copy_marks[4] ACCU_FIXED_RDRAM(copy_marks);
+ACCU_SCRATCH_CHECK(copy_commands, 128 * sizeof(uint32_t), 64);
+ACCU_SCRATCH_CHECK(copy_color, COPY_WIDTH * COPY_HEIGHT * sizeof(uint32_t), 64);
+#define copy_depth ACCU_SCRATCH_ARRAY(copy_depth, uint32_t)
+ACCU_SCRATCH_CHECK(copy_depth, (COPY_WIDTH * COPY_HEIGHT / 2) * sizeof(uint32_t), 64);
+ACCU_SCRATCH_CHECK(copy_texture, 8 * sizeof(uint32_t), 64);
+ACCU_SCRATCH_CHECK(copy_marks, 4 * sizeof(uint32_t), 64);
 
 enum {
     MARK_A = 0x82138213, MARK_B = 0x64976497,

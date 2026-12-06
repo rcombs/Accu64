@@ -2,6 +2,7 @@
 #define ACCU64_RDP_TEST_H
 
 #include "accu64.h"
+#include "rdram_fixtures.h"
 
 enum {
     DPC_START,
@@ -33,8 +34,10 @@ bool accu_rdp_wrap_begin(struct accu_result *, unsigned bytes);
 bool accu_rdp_wrap_finish(void);
 void accu_rdp_wrap_queue(struct accu_result *);
 enum { RDP_COPY_WIDTH = 1024, RDP_COPY_HEIGHT = 8 };
-extern uint32_t accu_copy_commands[128], accu_copy_color[RDP_COPY_WIDTH * RDP_COPY_HEIGHT];
-extern uint32_t accu_copy_texture[8], accu_copy_marks[4];
+#define accu_copy_commands ACCU_SCRATCH_ARRAY(copy_commands, uint32_t)
+#define accu_copy_color ACCU_SCRATCH_ARRAY(copy_color, uint32_t)
+#define accu_copy_texture ACCU_SCRATCH_ARRAY(copy_texture, uint32_t)
+#define accu_copy_marks ACCU_SCRATCH_ARRAY(copy_marks, uint32_t)
 
 void accu_rdp_copy_stall(struct accu_result *);
 void accu_rdp_copy_rect_aligned(struct accu_result *);
@@ -53,7 +56,8 @@ enum { RDP_OPAQUE_TRIANGLE_ID = 1131, RDP_OPAQUE_MODE_ID = 1132, RDP_OPAQUE_PLAC
        RDP_TEXTURE_USE_ID = 1136, RDP_FIRST_EXTENSION_ID = 1137, RDP_TRIANGLE_VISIBILITY_ID = 1138,
        RDP_DISJOINT_TRIANGLE_ID = 1139, RDP_BLEND_FIFO_ID = 1140, RDP_OPAQUE_OPCODE_ID = 1141,
        RDP_DP_IP2_ID = 1142, RDP_NOP_LOOKAHEAD_ID = 1143, RDP_DRAINED_FREEZE_ID = 1144, RDP_SHADE_BLEND_ID = 1147,
-       RDP_SHADE_NARROW_ID = 1152, RDP_END_ISSUE_ID = 1153, RDP_SHORT_SP_ID = 1154, RDP_RING_RESTART_ID = 1155, RDP_SHORT_ROWS_ID = 1156 };
+       RDP_SHADE_NARROW_ID = 1152, RDP_END_ISSUE_ID = 1153, RDP_SHORT_SP_ID = 1154, RDP_RING_RESTART_ID = 1155, RDP_SHORT_ROWS_ID = 1156,
+       RDP_OPAQUE_CROSS_PLACEMENT_ID = 1160 };
 struct text_chunk;
 typedef void (*rdp_text_line)(struct text_chunk *, const char *, ...);
 void accu_rdp_deferred_sync(struct accu_result *);
@@ -69,6 +73,7 @@ void accu_rdp_texture_width(struct accu_result *);
 void accu_rdp_opaque_triangle(struct accu_result *);
 void accu_rdp_opaque_mode(struct accu_result *);
 void accu_rdp_opaque_placement(struct accu_result *);
+void accu_rdp_opaque_cross_placement(struct accu_result *);
 void accu_rdp_opaque_device_placement(struct accu_result *);
 void accu_rdp_end_extensions(struct accu_result *);
 void accu_rdp_blend_fifo(struct accu_result *);

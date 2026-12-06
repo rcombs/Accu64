@@ -12,7 +12,8 @@ enum {
 static volatile uint32_t *const pi = (void *)0xa4600000u;
 static volatile const uint32_t *const mi_pending = (void *)0xa4300008u;
 static volatile uint32_t *const mi_mask = (void *)0xa430000cu;
-static _Alignas(16) uint32_t scratch[COPY_BYTES / sizeof(uint32_t)] ACCU_FIXED_RDRAM(pi_scratch);
+#define scratch ACCU_SCRATCH_ARRAY(pi_scratch, uint32_t)
+ACCU_SCRATCH_CHECK(pi_scratch, (COPY_BYTES / sizeof(uint32_t)) * sizeof(uint32_t), 16);
 static uint32_t saved_dram, saved_cart;
 static bool saved_mask, saved_irq;
 

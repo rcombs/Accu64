@@ -9,7 +9,7 @@
 
 enum {
     SRC = 0x500000, DST = 0x502a00,
-    STACK_BASE = 0x503800, STACK_TOP = 0x504000, RESERVATION = 0x200000,
+    STACK_BASE = 0x503800, STACK_TOP = 0x504000,
     SMALL_COPY = 301, LARGE_COPY = 309, WORDS = LARGE_COPY, GUARDS = 2,
     COPY_COUNTS = 2, DESTINATIONS = 2, CONTEXTS = 2, REPEATS = 4,
     CACHE_EXTENT = (WORDS + 2 * GUARDS + 1) / 2 * 16,
@@ -54,7 +54,6 @@ struct copy_trace {
     struct sample copies[REPEATS][CONTEXTS][COPY_COUNTS][DESTINATIONS];
 };
 static struct copy_trace *trace;
-static void *reservation;
 
 extern void accu_cpu_copy64_loop(const uint64_t *source, uint64_t *dest,
                                  unsigned doublewords, struct clock_sample *);
@@ -68,8 +67,6 @@ static void restore(void)
             vi[i] = trace->saved_vi[i];
     vi[CONTROL] = trace->saved_vi[CONTROL];
     dma_barrier();
-    free(reservation);
-    reservation = NULL;
 }
 
 static bool wait_line(unsigned line)
@@ -260,11 +257,8 @@ __attribute__((cold)) void accu_cpu_copy64_case(struct accu_result *r)
         accu_skip(r, 3);
         return;
     }
-    reservation = malloc(RESERVATION);
-    const uintptr_t base = (uintptr_t)reservation & 0x1fffffffu;
-    if (!reservation || base > SRC - 8 * GUARDS || base + RESERVATION < STACK_TOP) {
-        free(reservation);
-        reservation = NULL;
+    const uint32_t first = SRC - 8 * GUARDS;
+    if (!accu_expansion_workspace(first, STACK_TOP - first)) {
         accu_skip(r, 4);
         return;
     }

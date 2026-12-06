@@ -8,10 +8,12 @@
 #include <inttypes.h>
 #include <libdragon.h>
 
-enum { QUIET, VI_ONLY, RDP_ONLY };
+enum { QUIET, VI_ONLY, RDP_ONLY, RDP_ORIGINAL_CPU, BW_CONTEXTS };
 enum { PARKED_DMA, READ_DMA, READ_IDLE, ARMS, REPEATS = 4, PHASE = 192 };
 static const uint32_t read_value = 0xb58327e1u;
-static _Alignas(64) uint32_t read_words[1024] ACCU_FIXED_RDRAM(bandwidth_reads);
+#define read_words ACCU_SCRATCH_ARRAY(bandwidth_reads, uint32_t)
+ACCU_SCRATCH_CHECK(bandwidth_reads, (1024) * sizeof(uint32_t), 64);
+#define ORIGINAL_READ_WORDS (ACCU_EXPANSION_CPU_PAGE + 0x840u)
 static volatile uint32_t *const bw_sp = (void *)0xa4040000;
 static volatile uint32_t *const bw_vi = (void *)0xa4400000;
 static volatile uint32_t *const bw_ai = (void *)0xa4500004;
@@ -28,11 +30,11 @@ struct bw_sample {
 
 struct bw_trace {
     struct dmem_bw_geometry geometry;
-    uint32_t count, vi_control, h_start, dp_end;
+    uint32_t count, vi_control, h_start, dp_end, cpu;
     struct bw_sample sample[REPEATS][ARMS];
 };
 
-static struct bw_trace bw_traces[3];
+static struct bw_trace bw_traces[BW_CONTEXTS];
 static uint32_t saved_vi[14];
 static bool dp_owned, sp_owned, vi_owned, dp_pending;
 
@@ -124,9 +126,10 @@ static bool cursor(const struct dmem_bw_geometry *g, const struct bw_edge *e,
 }
 
 static bool sample(struct bw_sample *s, const struct dmem_bw_geometry *g,
-                   const struct dmem_bw_video *v, unsigned context, unsigned arm)
+                   const struct dmem_bw_video *v, unsigned context, unsigned arm,
+                   const uint32_t *cpu)
 {
-    const bool renders = context == RDP_ONLY;
+    const bool renders = context >= RDP_ONLY;
     const bool running = arm != READ_IDLE;
     s->bytes_lo = s->bytes_hi = -1;
     accu_dmem_bw_reset();
@@ -151,7 +154,7 @@ static bool sample(struct bw_sample *s, const struct dmem_bw_geometry *g,
     if (arm == PARKED_DMA)
         s->elapsed = accu_cpu_rsp_parked();
     else
-        s->loads = accu_cpu_rsp_uncached(UncachedAddr(read_words), &s->elapsed, &s->checksum);
+        s->loads = accu_cpu_rsp_uncached(UncachedAddr(cpu), &s->elapsed, &s->checksum);
     s->after = edge(origin);
 
     if ((s->before.vi & 0x3feu) != PHASE ||
@@ -206,6 +209,7 @@ static uint32_t timing_failures(const struct bw_trace *t, unsigned context)
     } bands[] = {
         {-230, -208, -28500, -22000},
         {-200, -160, -27500, -20500},
+        {-130, -100, -29000, -21500},
         {-230, -205, -29000, -21500},
     };
     enum { BIAS = 1 << 20 };
@@ -239,6 +243,12 @@ static void bandwidth_case(struct accu_result *result, unsigned context)
     *t = (struct bw_trace){0};
     if (context == RDP_ONLY)
         reset_admission();
+    uint32_t *const cpu = context == RDP_ORIGINAL_CPU ?
+        accu_expansion_workspace(ORIGINAL_READ_WORDS, sizeof read_words) : read_words;
+    if (!cpu) {
+        accu_skip(result, 2);
+        return;
+    }
     if (*bw_ai || (bw_ai[2] & 0xc0000000u)) {
         accu_skip(result, 1);
         return;
@@ -260,10 +270,11 @@ static void bandwidth_case(struct accu_result *result, unsigned context)
     }
 
     struct dmem_bw_video v;
-    accu_dmem_bw_video(&v, context == VI_ONLY, context == RDP_ONLY);
+    accu_dmem_bw_video(&v, context == VI_ONLY, context >= RDP_ONLY);
     for (unsigned i = 0; i < sizeof read_words / sizeof *read_words; ++i)
-        read_words[i] = read_value;
-    data_cache_hit_writeback_invalidate(read_words, sizeof read_words);
+        cpu[i] = read_value;
+    data_cache_hit_writeback_invalidate(cpu, sizeof read_words);
+    t->cpu = (uintptr_t)cpu & 0x1fffffffu;
     if (!setup_vi(&v, context == VI_ONLY) || !wait_line(2) || !wait_line(0) ||
         !wait_line(2) || !wait_line(0)) {
         accu_exact(result, 1, 0);
@@ -278,7 +289,7 @@ static void bandwidth_case(struct accu_result *result, unsigned context)
         for (unsigned i = 0; i < ARMS; ++i) {
             unsigned arm = (i + r) % ARMS;
             struct bw_sample *s = &t->sample[r][arm];
-            bool drained = sample(s, &t->geometry, &v, context, arm);
+            bool drained = sample(s, &t->geometry, &v, context, arm, cpu);
             t->count = r + 1;
             failed |= s->failed << (arm * 8);
             if (!drained) {
@@ -299,6 +310,7 @@ static void bandwidth_case(struct accu_result *result, unsigned context)
 static void bw_quiet(struct accu_result *r) { bandwidth_case(r, QUIET); }
 static void bw_vi_only(struct accu_result *r) { bandwidth_case(r, VI_ONLY); }
 static void bw_rdp_only(struct accu_result *r) { bandwidth_case(r, RDP_ONLY); }
+static void bw_rdp_original_cpu(struct accu_result *r) { bandwidth_case(r, RDP_ORIGINAL_CPU); }
 
 /* Fixed Count milestones give every contender the same CPU observation
  * traffic. DP is offered at the launch beam or run to completion earlier. */
@@ -308,6 +320,8 @@ enum {
     MAX_CONTRAST_POINT = 3, MAX_CONTRAST_PHASE = 224,
     MAX_DMA_FLAGS = SP_STATUS_DMA_BUSY | SP_STATUS_DMA_FULL,
 };
+#define max_cpu_words ACCU_SCRATCH_ARRAY(max_cpu_words, uint32_t)
+ACCU_SCRATCH_CHECK(max_cpu_words, MAX_READ_WORDS * sizeof(uint32_t), 64);
 static const uint32_t max_targets[] = {
     4096, 12288, 24576, 49152, 81920, 110592, 139264, 196608, 270336,
 };
@@ -628,8 +642,8 @@ __attribute__((cold)) static void max_bandwidth(struct accu_result *result)
     struct dmem_bw_video v;
     accu_dmem_bw_video(&v, true, true);
     for (unsigned i = 0; i < MAX_READ_WORDS; ++i)
-        read_words[i] = read_value;
-    data_cache_hit_writeback(read_words, MAX_READ_WORDS * sizeof *read_words);
+        max_cpu_words[i] = read_value;
+    data_cache_hit_writeback(max_cpu_words, MAX_READ_WORDS * sizeof *max_cpu_words);
     if (!setup_vi(&v, true) || !wait_line(2) || !wait_line(0)) {
         accu_exact(result, MAX_SETUP, 0);
         return;
@@ -644,7 +658,7 @@ __attribute__((cold)) static void max_bandwidth(struct accu_result *result)
             unsigned arm = repeat ? MAX_ARMS - 1 - i : i;
             struct max_trial *t = &max_trace->trial[repeat][arm];
             ++max_trace->trials;
-            const bool drained = max_trial(t, &v, &max_trace->g, read_words, arm, MAX_POINTS, NULL);
+            const bool drained = max_trial(t, &v, &max_trace->g, max_cpu_words, arm, MAX_POINTS, NULL);
             failed |= t->failed;
             if (!drained)
                 goto scored;
@@ -715,7 +729,8 @@ __attribute__((cold)) static void emit_max_bandwidth(struct text_chunk *chunk, d
 enum {
     BANK_BELOW, BANK_STRADDLE, BANK_ABOVE, BANK_LAYOUTS, BANK_CPUS = 2,
     BANK_LOW_SP = 0x3c0000, BANK_CROSS_SP = 0x3f0000, BANK_HIGH_SP = 0x404000,
-    BANK_SPLIT = 0x400000, BANK_DEVICE_BYTES = 0x200000, BANK_LOW_CPU = 0x335840,
+    BANK_SPLIT = ACCU_EXPANSION_BASE, BANK_DEVICE_BYTES = 0x200000,
+    BANK_LOW_CPU = 0x335840,
     BANK_GEOMETRY = 1 << 10,
 };
 static const uint32_t bank_sources[BANK_LAYOUTS] = {BANK_LOW_SP, BANK_CROSS_SP, BANK_HIGH_SP};
@@ -748,27 +763,28 @@ __attribute__((cold)) static void max_bank_bandwidth(struct accu_result *result)
         accu_skip(result, 1);
         return;
     }
-    if (!max_claim(result))
-        return;
-    if (!accu_dmem_bw_max_reserve(BANK_LOW_SP, BANK_HIGH_SP)) {
-        accu_skip(result, 3);
-        return;
-    }
     if (!bank_trace)
         bank_trace = malloc(sizeof *bank_trace);
     if (!bank_trace) {
         accu_skip(result, 2);
         return;
     }
-    *bank_trace = (struct max_bank_trace){0};
-    bank_trace->cpu[0] = (uintptr_t)read_words & 0x007fffffu;
-    if (bank_trace->cpu[0] != BANK_LOW_CPU) {
-        accu_exact(result, MAX_SETUP, 0);
+    if (!max_claim(result))
+        return;
+    if (!accu_dmem_bw_max_reserve(BANK_LOW_SP, BANK_HIGH_SP)) {
+        accu_skip(result, 3);
         return;
     }
-    bank_trace->cpu[1] = bank_trace->cpu[0] + BANK_DEVICE_BYTES;
-    uint32_t *const upper_words = (void *)(uintptr_t)(0x80000000u | bank_trace->cpu[1]);
-    uint32_t *const cpu[] = {read_words, upper_words};
+    *bank_trace = (struct max_bank_trace){0};
+    bank_trace->cpu[0] = BANK_LOW_CPU;
+    bank_trace->cpu[1] = BANK_LOW_CPU + BANK_DEVICE_BYTES;
+    uint32_t *const lower_words = accu_expansion_workspace(bank_trace->cpu[0], MAX_READ_WORDS * sizeof(uint32_t));
+    uint32_t *const upper_words = accu_expansion_workspace(bank_trace->cpu[1], MAX_READ_WORDS * sizeof(uint32_t));
+    if (!lower_words || !upper_words) {
+        accu_skip(result, 3);
+        return;
+    }
+    uint32_t *const cpu[] = {lower_words, upper_words};
     for (unsigned b = 0; b < BANK_CPUS; ++b) {
         for (unsigned i = 0; i < MAX_READ_WORDS; ++i)
             cpu[b][i] = read_value;
@@ -919,30 +935,25 @@ __attribute__((cold)) static void matched_bandwidth(struct accu_result *result)
         accu_skip(result, 1);
         return;
     }
-    if (!max_claim(result))
-        return;
-    if (!accu_dmem_bw_match_reserve()) {
-        accu_skip(result, 3);
-        return;
-    }
     if (!match_trace)
         match_trace = malloc(sizeof *match_trace);
     if (!match_trace) {
         accu_skip(result, 2);
         return;
     }
+    if (!max_claim(result))
+        return;
     *match_trace = (struct match_trace){0};
-    const uint32_t base = (uintptr_t)read_words & 0x007fffffu;
-    if (base != BANK_LOW_CPU) {
-        accu_exact(result, MAX_SETUP, 0);
+    match_trace->cpu[0] = BANK_LOW_CPU;
+    match_trace->cpu[1] = BANK_LOW_CPU + BANK_DEVICE_BYTES;
+    uint32_t *const cpu[] = {
+        accu_expansion_workspace(match_trace->cpu[0], MAX_READ_WORDS * sizeof(uint32_t)),
+        accu_expansion_workspace(match_trace->cpu[1], MAX_READ_WORDS * sizeof(uint32_t)),
+    };
+    if (!cpu[0] || !cpu[1]) {
+        accu_skip(result, 3);
         return;
     }
-
-    match_trace->cpu[0] = base;
-    match_trace->cpu[1] = base + BANK_DEVICE_BYTES;
-    uint32_t *const cpu[] = {
-        read_words, (void *)(uintptr_t)(0x80000000u | match_trace->cpu[1]),
-    };
     for (unsigned bank = 0; bank < BANK_CPUS; ++bank) {
         for (unsigned i = 0; i < MAX_READ_WORDS; ++i)
             cpu[bank][i] = read_value;
@@ -1048,12 +1059,13 @@ void accu_dmem_bw_emit(unsigned id, struct text_chunk *chunk, dmem_bw_text_line 
         emit_max_bank(chunk, emit);
     if (id == DMEM_BW_MATCH_ID)
         emit_matched_bandwidth(chunk, emit);
-    if (id < DMEM_BW_FIRST || id > DMEM_BW_LAST)
+    if (id != DMEM_BW_ORIGINAL_CPU_ID && (id < DMEM_BW_FIRST || id > DMEM_BW_LAST))
         return;
-    const struct bw_trace *t = &bw_traces[id - DMEM_BW_FIRST];
+    const struct bw_trace *t = &bw_traces[id == DMEM_BW_ORIGINAL_CPU_ID ? RDP_ORIGINAL_CPU : id - DMEM_BW_FIRST];
     if (!t->count)
         return;
     const struct dmem_bw_geometry *g = &t->geometry;
+    emit(chunk, "ACCU64/1 DMEMBWCPU %u %06" PRIx32 "\n", id, t->cpu);
     emit(chunk, "ACCU64/1 DMEMBW %u %06" PRIx32 " %" PRIu32 " %" PRIu32 " %" PRIu32
                 " %" PRIu32 " %08" PRIx32 " %08" PRIx32 " %06" PRIx32 "\n",
          id, g->source, g->span, g->width, g->stride, g->rows, t->vi_control, t->h_start, t->dp_end);
@@ -1099,9 +1111,10 @@ const struct accu_test accu_dmem_bw_tests[] = {
     {DMEM_BW_FIRST, "rsp.dmem-bandwidth.quiet", bw_quiet},
     {DMEM_BW_FIRST + 1, "rsp.dmem-bandwidth.vi", bw_vi_only},
     {DMEM_BW_LAST, "rsp.dmem-bandwidth.rdp", bw_rdp_only},
-    {DMEM_BW_MAX_ID, "rsp.dmem-bandwidth.max-contention", max_bandwidth},
-    {DMEM_BW_BANK_ID, "rsp.dmem-bandwidth.rdram-placement", max_bank_bandwidth},
-    {DMEM_BW_MATCH_ID, "rsp.dmem-bandwidth.matched-rows-and-source", matched_bandwidth},
+    ACCU_EXPANSION_TEST(DMEM_BW_ORIGINAL_CPU_ID, "rsp.dmem-bandwidth.rdp-original-cpu-page", bw_rdp_original_cpu),
+    ACCU_EXPANSION_TEST(DMEM_BW_MAX_ID, "rsp.dmem-bandwidth.max-contention", max_bandwidth),
+    ACCU_EXPANSION_TEST(DMEM_BW_BANK_ID, "rsp.dmem-bandwidth.rdram-placement", max_bank_bandwidth),
+    ACCU_EXPANSION_TEST(DMEM_BW_MATCH_ID, "rsp.dmem-bandwidth.matched-rows-and-source", matched_bandwidth),
     {0},
 };
 

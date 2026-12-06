@@ -19,8 +19,10 @@ static volatile uint32_t *const sp_regs = (void *)0xa4040000;
 static volatile uint32_t *const sp_pc = (void *)0xa4080000;
 static volatile uint32_t *const vi = (void *)0xa4400000;
 static volatile uint32_t *const ai = (void *)0xa4500004;
-static _Alignas(64) uint32_t draw[DP_WIDTH * DP_HEIGHT / 2] ACCU_FIXED_RDRAM(overlap_draw);
-static _Alignas(16) uint32_t commands[12] ACCU_FIXED_RDRAM(overlap_commands);
+#define draw ACCU_SCRATCH_ARRAY(overlap_draw, uint32_t)
+ACCU_SCRATCH_CHECK(overlap_draw, (DP_WIDTH * DP_HEIGHT / 2) * sizeof(uint32_t), 64);
+#define commands ACCU_SCRATCH_ARRAY(overlap_commands, uint32_t)
+ACCU_SCRATCH_CHECK(overlap_commands, (12) * sizeof(uint32_t), 16);
 
 struct overlap_event {
     uint32_t lo, hi, mi, after_ack;
@@ -1710,8 +1712,8 @@ void accu_overlap_emit(unsigned id, struct text_chunk *chunk, overlap_text_line 
         accu_rsp_imem_visibility_emit(chunk, emit);
         return;
     }
-    if (id == SP_IMEM_MAX_ID) {
-        accu_rsp_max_imem_emit(chunk, emit);
+    if (id == SP_IMEM_MAX_ID || id == SP_IMEM_COMPACT_ID) {
+        accu_rsp_max_imem_emit(id, chunk, emit);
         return;
     }
     if (id == SP_IMEM_DPC_ID) {
@@ -1801,25 +1803,26 @@ void accu_overlap_emit(unsigned id, struct text_chunk *chunk, overlap_text_line 
 
 const struct accu_test accu_overlap_tests[] = {
     {SP_IMEM_DPC_ID, "rdp.rsp-imem-overlay-admission", imem_dpc_case},
-    {SP_IMEM_MAX_ID, "rsp.imem-maximal-next-fetch", accu_rsp_max_imem},
+    ACCU_EXPANSION_TEST(SP_IMEM_MAX_ID, "rsp.imem-maximal-next-fetch", accu_rsp_max_imem),
+    {SP_IMEM_COMPACT_ID, "rsp.imem-next-fetch-64-rows", accu_rsp_compact_imem},
     {SP_IMEM_VIS_ID, "rsp.imem-row-operand-visibility", accu_rsp_imem_visibility},
-    {SP_IMEM_BREAK_ID, "rsp.imem-dma-break-dp-overlap", imem_break_case},
-    {SP_DMA_PAIR_ID, "rdp.sequential-wrapping-dma-gate", dma_pair_case},
-    {SP_DMA_SERIAL_ID, "rsp.serial-dma-before-wrapping-read", dma_serial_case},
-    {SP_IMEM_QUEUE_ID, "rsp.imem-wrapping-queued-write", accu_rsp_imem_queue},
-    {SP_IMEM_OFFER_ID, "rsp.imem-fetch-before-queued-dma", accu_rsp_imem_offer},
-    {SP_DMA_PAIR_TIMING_ID, "rdp.seq-dma.start-to-nop", dma_pair_start_to_nop},
-    {SP_IMEM_CURSOR_ID, "rsp.imem-wr-len-offer-cursor", accu_rsp_imem_cursor},
-    {SP_IMEM_SLOT_ID, "rsp.imem-same-slot-producer", accu_rsp_imem_slot},
-    {SP_IMEM_RETIRE_ID, "rsp.imem-retirement-under-dma", accu_rsp_imem_retire},
-    {SP_IMEM_BRANCH_ID, "rsp.imem-same-address-branch", accu_rsp_imem_branch},
+    ACCU_EXPANSION_TEST(SP_IMEM_BREAK_ID, "rsp.imem-dma-break-dp-overlap", imem_break_case),
+    ACCU_EXPANSION_TEST(SP_DMA_PAIR_ID, "rdp.sequential-wrapping-dma-gate", dma_pair_case),
+    ACCU_EXPANSION_TEST(SP_DMA_SERIAL_ID, "rsp.serial-dma-before-wrapping-read", dma_serial_case),
+    ACCU_EXPANSION_TEST(SP_IMEM_QUEUE_ID, "rsp.imem-wrapping-queued-write", accu_rsp_imem_queue),
+    ACCU_EXPANSION_TEST(SP_IMEM_OFFER_ID, "rsp.imem-fetch-before-queued-dma", accu_rsp_imem_offer),
+    ACCU_EXPANSION_TEST(SP_DMA_PAIR_TIMING_ID, "rdp.seq-dma.start-to-nop", dma_pair_start_to_nop),
+    ACCU_EXPANSION_TEST(SP_IMEM_CURSOR_ID, "rsp.imem-wr-len-offer-cursor", accu_rsp_imem_cursor),
+    ACCU_EXPANSION_TEST(SP_IMEM_SLOT_ID, "rsp.imem-same-slot-producer", accu_rsp_imem_slot),
+    ACCU_EXPANSION_TEST(SP_IMEM_RETIRE_ID, "rsp.imem-retirement-under-dma", accu_rsp_imem_retire),
+    ACCU_EXPANSION_TEST(SP_IMEM_BRANCH_ID, "rsp.imem-same-address-branch", accu_rsp_imem_branch),
     {SI_SP_DP_ID, "si.sp-dma-with-prior-dp", overlap_case},
     {SI_SP_AI_ID, "si.sp-dma-with-ai-fifo", audio_case},
     {SI_AI_DP_ID, "si.audio-prior-dp-order", audio_order_case},
     {PRIOR_DP_SP_ID, "rdp.prior-dp-at-sp-release", prior_release_case},
     {SI_DP_VI_ID, "si.prior-dp-vi-second-retrace", vic_case},
-    {SP_IMEM_MIXED_ID, "rsp.imem-queued-incoming", accu_rsp_imem_mixed},
-    {SP_IMEM_MIRROR_ID, "rsp.imem-queued-same-start", accu_rsp_imem_mirror},
+    ACCU_EXPANSION_TEST(SP_IMEM_MIXED_ID, "rsp.imem-queued-incoming", accu_rsp_imem_mixed),
+    ACCU_EXPANSION_TEST(SP_IMEM_MIRROR_ID, "rsp.imem-queued-same-start", accu_rsp_imem_mirror),
     {SI_SP_PUBLICATION_ID, "si.sp-source-row-publication", si_sp_publication_case},
     {0},
 };

@@ -87,9 +87,9 @@ accu64.z64: build/accu64.elf tools/rom_crc.py Makefile
 .DELETE_ON_ERROR:
 
 build/accu64.elf: $(objects) build/rdram_fixtures.ld build/ram_budget.ld
-build/accu64.elf: LDFLAGS += -Tbuild/ram_budget.ld
+build/accu64.elf: LDFLAGS += -Tbuild/ram_budget.ld --wrap sbrk
 
-build/rdram_fixtures.ld: linker/rdram_fixtures.ld.S build/mode_config.inc src/rdram_fixtures.h
+build/rdram_fixtures.ld: linker/rdram_fixtures.ld.S src/rdram_fixtures.h
 	@mkdir -p $(@D)
 	$(N64_CC) -E -P -x assembler-with-cpp -Ibuild -Isrc -o $@ $<
 

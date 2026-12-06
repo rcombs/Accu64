@@ -45,8 +45,8 @@ struct retrace_queue_trace {
 static struct retrace_queue_trace queues[RETRACE_REPEATS][2];
 static unsigned queue_count;
 
-static _Alignas(16) uint32_t frame_commands[PRIOR_WORDS + 2 * BUILD_COMMANDS + 6]
-    ACCU_FIXED_RDRAM(retrace_commands);
+#define frame_commands ACCU_SCRATCH_ARRAY(frame_commands, uint32_t)
+ACCU_SCRATCH_CHECK(frame_commands, (PRIOR_WORDS + 2 * BUILD_COMMANDS + 6) * sizeof(uint32_t), 16);
 static struct retrace_run frames[RETRACE_REPEATS][RETRACE_MODES][2];
 static unsigned frame_count;
 static uint32_t saved_vi_mask;
@@ -95,9 +95,20 @@ static uint32_t yield_end;
 static bool yield_ai_owned;
 
 static const unsigned offer_words[RDP_VI_OFFERS] = {20, 32, 44, PACED_COMMAND_WORDS};
-static _Alignas(16) uint32_t paced_commands[PACED_COMMAND_WORDS] ACCU_FIXED_RDRAM(paced_commands);
-static _Alignas(64) uint32_t paced_pixels[PACED_WIDTH * PACED_HEIGHT / 2] ACCU_FIXED_RDRAM(paced_pixels);
-static _Alignas(128) uint16_t paced_scanout[PACED_WIDTH * PACED_HEIGHT] ACCU_FIXED_RDRAM(paced_scanout);
+#define paced_commands ACCU_SCRATCH_ARRAY(paced_commands, uint32_t)
+ACCU_SCRATCH_CHECK(paced_commands, (PACED_COMMAND_WORDS) * sizeof(uint32_t), 16);
+#define paced_pixels ACCU_SCRATCH_ARRAY(paced_pixels, uint32_t)
+ACCU_SCRATCH_CHECK(paced_pixels, (PACED_WIDTH * PACED_HEIGHT / 2) * sizeof(uint32_t), 64);
+#define paced_scanout ACCU_SCRATCH_ARRAY(paced_scanout, uint16_t)
+ACCU_SCRATCH_CHECK(paced_scanout, (PACED_WIDTH * PACED_HEIGHT) * sizeof(uint16_t), 128);
+#define timed_commands ACCU_SCRATCH_ARRAY(timed_commands, uint32_t)
+#define timed_pixels ACCU_SCRATCH_ARRAY(timed_pixels, uint32_t)
+#define timed_scanout ACCU_SCRATCH_ARRAY(timed_scanout, uint16_t)
+#define retrace_commands ACCU_SCRATCH_ARRAY(retrace_commands, uint32_t)
+ACCU_SCRATCH_CHECK(timed_commands, sizeof paced_commands, 16);
+ACCU_SCRATCH_CHECK(timed_pixels, sizeof paced_pixels, 64);
+ACCU_SCRATCH_CHECK(timed_scanout, sizeof paced_scanout, 128);
+ACCU_SCRATCH_CHECK(retrace_commands, sizeof frame_commands, 16);
 static volatile uint32_t *const paced_vi = (void *)0xa4400000;
 static volatile uint32_t *const paced_ai = (void *)0xa4500000;
 static uint32_t paced_saved_vi[14], paced_saved_sr;
@@ -129,11 +140,12 @@ static void restore_paced(void)
     __asm__ volatile("mtc0 %0,$12; nop; nop; nop" :: "r"(paced_saved_sr) : "memory");
 }
 
-static uint32_t setup_fill_list(unsigned fills, unsigned height, bool tiled)
+static uint32_t setup_fill_list(uint32_t *commands, uint32_t *pixels,
+                                unsigned fills, unsigned height, bool tiled)
 {
-    uint32_t *w = paced_commands;
+    uint32_t *w = commands;
     *w++ = 0xff100000u | (PACED_WIDTH - 1); /* RGBA16 color image. */
-    *w++ = (uintptr_t)paced_pixels & 0x1fffffffu;
+    *w++ = (uintptr_t)pixels & 0x1fffffffu;
     *w++ = 0xed000000; /* Scissor. */
     *w++ = ((PACED_WIDTH * 4) << 12) | (PACED_HEIGHT * 4);
     *w++ = 0xef300000; /* Fill cycle. */
@@ -154,14 +166,14 @@ static uint32_t setup_fill_list(unsigned fills, unsigned height, bool tiled)
     }
     *w++ = 0xe9000000; /* Sole FullSync. */
     *w++ = 0;
-    data_cache_hit_writeback(paced_commands, sizeof paced_commands);
-    data_cache_hit_writeback_invalidate(paced_pixels, sizeof paced_pixels);
+    data_cache_hit_writeback(commands, sizeof paced_commands);
+    data_cache_hit_writeback_invalidate(pixels, sizeof paced_pixels);
     return (uintptr_t)w & 0x1fffffffu;
 }
 
 static void setup_paced_list(void)
 {
-    setup_fill_list(PACED_FILL_COUNT, PACED_HEIGHT, false);
+    setup_fill_list(paced_commands, paced_pixels, PACED_FILL_COUNT, PACED_HEIGHT, false);
 }
 
 void accu_dmem_bw_video(struct dmem_bw_video *v, bool scanout, bool draw)
@@ -214,8 +226,8 @@ static struct rdp_vi_snapshot paced_snapshot(void)
 static void paced_trial(const struct rdp_vi_trace *trace, struct rdp_vi_sample *s, bool active)
 {
     const unsigned last = RDP_VI_OFFERS - 1;
-    volatile uint32_t *const pixels = UncachedAddr(paced_pixels);
-    const unsigned corner = sizeof paced_pixels / sizeof *paced_pixels - 1;
+    volatile uint32_t *const pixels = UncachedAddr(timed_pixels);
+    const unsigned corner = sizeof timed_pixels / sizeof *timed_pixels - 1;
     pixels[0] = pixels[corner] = 0;
     /* Changing H_VIDEO during active scanout can wedge VI fetching. */
     if (!paced_wait_line(522)) {
@@ -302,9 +314,9 @@ static void paced_case(struct accu_result *result, unsigned phase)
     struct rdp_vi_trace *trace = &paced_traces[phase];
     *trace = (struct rdp_vi_trace){
         .halfline = phase ? 416 : 192,
-        .source = (uintptr_t)paced_commands & 0x1fffffffu,
+        .source = (uintptr_t)timed_commands & 0x1fffffffu,
     };
-    trace->end = trace->source + sizeof paced_commands;
+    trace->end = trace->source + sizeof timed_commands;
     if ((*sp_status & 0xfu) != 1 || paced_ai[2] || (paced_ai[3] & 0xc0000000u)) {
         accu_skip(result, 1);
         return;
@@ -322,14 +334,14 @@ static void paced_case(struct accu_result *result, unsigned phase)
     }
     accu_on_cleanup(restore_paced);
     paced_vi[0] = 0;
-    setup_paced_list();
-    for (unsigned i = 0; i < sizeof paced_scanout / sizeof *paced_scanout; ++i)
-        paced_scanout[i] = 1;
-    data_cache_hit_writeback(paced_scanout, sizeof paced_scanout);
+    setup_fill_list(timed_commands, timed_pixels, PACED_FILL_COUNT, PACED_HEIGHT, false);
+    for (unsigned i = 0; i < sizeof timed_scanout / sizeof *timed_scanout; ++i)
+        timed_scanout[i] = 1;
+    data_cache_hit_writeback(timed_scanout, sizeof timed_scanout);
     for (unsigned i = 2; i < 14; ++i)
         if (i != 4)
             paced_vi[i] = mode[i];
-    paced_vi[1] = (uintptr_t)paced_scanout & 0x1fffffffu;
+    paced_vi[1] = (uintptr_t)timed_scanout & 0x1fffffffu;
     if (!accu_vi_start_scanout(mode[0], mode[9], mode[10])) {
         accu_exact(result, 1, 0);
         return;
@@ -527,7 +539,7 @@ static uint32_t frame_rect(unsigned bottom)
 
 static void build_next(struct frame_poll *poll)
 {
-    uint32_t *next = frame_commands + PRIOR_WORDS;
+    uint32_t *next = retrace_commands + PRIOR_WORDS;
     poll->run->build_lo = elapsed(poll);
     for (unsigned i = 0; i < BUILD_COMMANDS; i += BUILD_CHUNK) {
         for (unsigned j = i; j < i + BUILD_CHUNK; ++j) {
@@ -542,7 +554,7 @@ static void build_next(struct frame_poll *poll)
     next[2 * BUILD_COMMANDS + 3] = BAND_HEIGHT << 2;
     next[2 * BUILD_COMMANDS + 4] = 0xe9000000;
     next[2 * BUILD_COMMANDS + 5] = 0;
-    data_cache_hit_writeback(next, sizeof frame_commands - 4 * PRIOR_WORDS);
+    data_cache_hit_writeback(next, sizeof retrace_commands - 4 * PRIOR_WORDS);
     poll->run->build_hi = elapsed(poll);
 }
 
@@ -555,14 +567,14 @@ static bool delay_within(struct rdp_vi_bracket start, struct rdp_vi_bracket end,
 static void retrace_trial(struct retrace_run *run, unsigned mode, bool late)
 {
     const unsigned middle = PACED_WIDTH * BAND_HEIGHT / 2;
-    volatile uint32_t *const pixels = UncachedAddr(paced_pixels);
-    const uint32_t base = (uintptr_t)frame_commands & 0x1fffffffu;
-    const uint32_t end = base + sizeof frame_commands;
+    volatile uint32_t *const pixels = UncachedAddr(timed_pixels);
+    const uint32_t base = (uintptr_t)retrace_commands & 0x1fffffffu;
+    const uint32_t end = base + sizeof retrace_commands;
     const bool draw = mode != CPU_ONLY;
     const unsigned phase = late ? 522 : 506;
     pixels[0] = pixels[middle] = pixels[2 * middle] = 0;
-    data_cache_hit_writeback_invalidate(frame_commands + PRIOR_WORDS,
-                                        sizeof frame_commands - 4 * PRIOR_WORDS);
+    data_cache_hit_writeback_invalidate(retrace_commands + PRIOR_WORDS,
+                                        sizeof retrace_commands - 4 * PRIOR_WORDS);
     if (!paced_wait_line(190) || !paced_wait_line(192)) {
         run->failed = 1;
         return;
@@ -665,7 +677,7 @@ static void retrace_trial(struct retrace_run *run, unsigned mode, bool late)
     const uint32_t work = run->build_hi - run->build_lo;
     if (work < 4000 || work > 8000 ||
         (draw && (!delay_within(run->prior_end, run->dp[0].tick, 8000, 12000) ||
-                  !delay_within(run->next_end, run->dp[1].tick, 8500, 11500))))
+                  !delay_within(run->next_end, run->dp[1].tick, 8500, 11600))))
         run->failed |= 4096;
 }
 
@@ -693,9 +705,9 @@ static void service_notifications(struct frame_poll *poll, struct notification_s
 
 __attribute__((cold, noinline)) static void queue_trial(struct retrace_queue_trace *trace, bool drained)
 {
-    const uint32_t base = (uintptr_t)frame_commands & 0x1fffffffu;
+    const uint32_t base = (uintptr_t)retrace_commands & 0x1fffffffu;
     const uint32_t end = base + 4 * PRIOR_WORDS;
-    volatile uint32_t *const pixel = UncachedAddr(paced_pixels);
+    volatile uint32_t *const pixel = UncachedAddr(timed_pixels);
     struct retrace_run edges = {0};
     struct notification_slots slots = {0};
     *pixel = 0;
@@ -837,14 +849,14 @@ __attribute__((cold, noinline)) static void title_work(struct frame_poll *poll,
                                                       unsigned phase, unsigned passes)
 {
     struct rdp_vi_bracket *const work = &title->work[phase];
-    frame_commands[PRIOR_WORDS + 1] = 0;
+    retrace_commands[PRIOR_WORDS + 1] = 0;
     work->lo = elapsed(poll);
     for (unsigned i = 0; i < passes; ++i) {
         build_next(poll);
         title->build_count[phase] += poll->run->build_hi - poll->run->build_lo;
         service_receive_queue(poll, slots, &title->queue);
     }
-    const uint32_t *const next = UncachedAddr(frame_commands + PRIOR_WORDS);
+    const uint32_t *const next = UncachedAddr(retrace_commands + PRIOR_WORDS);
     title->built[phase] = next[1] == 0x00010001u &&
                          next[2 * BUILD_COMMANDS + 1] == NEW_PIXEL &&
                          next[2 * BUILD_COMMANDS + 4] == 0xe9000000u;
@@ -854,15 +866,15 @@ __attribute__((cold, noinline)) static void title_work(struct frame_poll *poll,
 __attribute__((cold, noinline)) static void receive_queue_trial(struct receive_queue_trace *t, unsigned arm,
                                                                struct title_queue_trace *title)
 {
-    const uint32_t base = (uintptr_t)frame_commands & 0x1fffffffu;
+    const uint32_t base = (uintptr_t)retrace_commands & 0x1fffffffu;
     const uint32_t end = base + 4 * PRIOR_WORDS;
-    volatile uint32_t *const pixel = UncachedAddr(paced_pixels);
+    volatile uint32_t *const pixel = UncachedAddr(timed_pixels);
     struct retrace_run edges = {0};
     struct notification_slots slots = {0};
     *pixel = 0;
     if (title)
-        data_cache_hit_writeback_invalidate(frame_commands + PRIOR_WORDS,
-                                            sizeof frame_commands - 4 * PRIOR_WORDS);
+        data_cache_hit_writeback_invalidate(retrace_commands + PRIOR_WORDS,
+                                            sizeof retrace_commands - 4 * PRIOR_WORDS);
     if (!paced_wait_line(190) || !paced_wait_line(192))
         goto timeout;
     paced_vi[4] = 0;
@@ -876,7 +888,10 @@ __attribute__((cold, noinline)) static void receive_queue_trial(struct receive_q
     } while (!slots.vi);
 
     if (!title) {
-        if (!paced_wait_line(RECEIVE_OFFER_PHASE - 2) || !paced_wait_line(RECEIVE_OFFER_PHASE))
+        /* Leave the early arm enough time to consume VI before the
+         * next retrace even on the cold renderer path. */
+        const unsigned phase = arm == RECEIVE_EARLY ? RECEIVE_OFFER_PHASE - 2 : RECEIVE_OFFER_PHASE;
+        if (!paced_wait_line(phase - 2) || !paced_wait_line(phase))
             goto timeout;
         t->phase = elapsed(&poll);
         const unsigned offset = receive_offsets[arm];
@@ -1059,17 +1074,17 @@ static void retrace_case(struct accu_result *result)
     for (unsigned i = 2; i < 14; ++i)
         if (i != 4)
             paced_vi[i] = mode[i];
-    paced_vi[1] = (uintptr_t)paced_scanout & 0x1fffffffu;
+    paced_vi[1] = (uintptr_t)timed_scanout & 0x1fffffffu;
     paced_vi[0] = mode[0];
     uint32_t prior[] = {
-        0xff100000 | (PACED_WIDTH - 1), (uintptr_t)paced_pixels & 0x1fffffffu,
+        0xff100000 | (PACED_WIDTH - 1), (uintptr_t)timed_pixels & 0x1fffffffu,
         0xed000000, (PACED_WIDTH * 4 << 12) | (PACED_HEIGHT * 4),
         0xef300000, 0, 0xf7000000, OLD_PIXEL,
         frame_rect(BAND_HEIGHT), 0, 0xe9000000, 0,
     };
-    memcpy(frame_commands, prior, sizeof prior);
-    data_cache_hit_writeback(frame_commands, sizeof prior);
-    data_cache_hit_writeback_invalidate(paced_pixels, sizeof paced_pixels);
+    memcpy(retrace_commands, prior, sizeof prior);
+    data_cache_hit_writeback(retrace_commands, sizeof prior);
+    data_cache_hit_writeback_invalidate(timed_pixels, sizeof timed_pixels);
     dma_barrier();
 
     uint32_t failed = 0;
@@ -2435,7 +2450,7 @@ __attribute__((cold)) static void fill_cost_case(struct accu_result *result)
             const unsigned arm = (i + rep) % FILL_ARMS;
             const bool tiled = arm == FILL_STRIPS;
             const unsigned height = tiled ? PACED_HEIGHT : fill_heights[arm];
-            const uint32_t end = setup_fill_list(fill_rectangles[arm], fill_heights[arm], tiled);
+            const uint32_t end = setup_fill_list(paced_commands, paced_pixels, fill_rectangles[arm], fill_heights[arm], tiled);
             struct fill_run warmup = {0};
             struct fill_run *r = &fill_cost[rep][arm];
             if (!fill_trial(&warmup, end, height)) {

@@ -90,12 +90,16 @@ struct rsp_restore {
     bool have_vi_control;
 };
 
-static _Alignas(16) uint32_t dma_scratch[32] ACCU_FIXED_RDRAM(rsp_dma_scratch);
+#define dma_scratch ACCU_SCRATCH_ARRAY(rsp_dma_scratch, uint32_t)
+ACCU_SCRATCH_CHECK(rsp_dma_scratch, (32) * sizeof(uint32_t), 16);
 /* Place RSP backups and trace buffers after the timed RDRAM working sets. */
 static uint32_t saved_dma_bank[4096 / 4]
     __attribute__((section(".gnu.linkonce.b.accu64_saved_dma_bank")));
 static uint32_t saved_witness[WITNESS_WORDS];
 static struct rsp_restore restore;
+#define progress_source ACCU_SCRATCH_ARRAY(rsp_progress_source, uint32_t)
+ACCU_SCRATCH_CHECK(rsp_progress_source, ACCU_rsp_progress_source_BYTES, 2048);
+
 static void restore_rsp(void);
 static void restore_irq_dispatch(void);
 
@@ -769,7 +773,7 @@ enum cache_store_arm {
     CACHE_ARMS,
 };
 
-static uint32_t progress_source[];
+
 static struct rsp_cache_trace coherence_traces[CACHE_ARMS] __attribute__((aligned(16)))
     __attribute__((section(".gnu.linkonce.b.accu64_coherence_traces")));
 static bool coherence_ready[CACHE_ARMS];
@@ -930,8 +934,8 @@ enum {
     PROGRESS_MARKER = PROGRESS_WIDTH - 8,
 };
 
-static _Alignas(2048) uint32_t progress_source[(PROGRESS_OFFSET + PROGRESS_SPAN) / 4]
-    ACCU_FIXED_RDRAM(rsp_progress_source);
+_Static_assert(sizeof progress_source == PROGRESS_OFFSET + PROGRESS_SPAN,
+               "SP progress source size");
 _Static_assert(sizeof progress_source >= RSP_CACHE_CONFLICT_DISTANCE + 16,
                "Scratch must also hold the two cache-publication tags");
 static struct rsp_progress_trace progress_traces[2]
@@ -1136,8 +1140,8 @@ enum {
     ACTIVE_DONE = 0x51a7,
 };
 
-static _Alignas(2048) uint32_t active_source[(ACTIVE_SOURCE_BOUNDARY + ACTIVE_LONG_BYTES) / 4]
-    ACCU_FIXED_RDRAM(rsp_active_source);
+#define active_source ACCU_SCRATCH_ARRAY(rsp_active_source, uint32_t)
+ACCU_SCRATCH_CHECK(rsp_active_source, ((ACTIVE_SOURCE_BOUNDARY + ACTIVE_LONG_BYTES) / 4) * sizeof(uint32_t), 2048);
 static struct rsp_active_trace active_traces[3]
     __attribute__((section(".gnu.linkonce.b.accu64_active_traces")));
 static bool active_ready[3];
@@ -1621,7 +1625,8 @@ enum {
 static struct cpu_rsp_trace cpu_rsp_traces[2]
     __attribute__((section(".gnu.linkonce.b.accu64_cpu_rsp_traces")));
 static bool cpu_rsp_ready[2];
-static _Alignas(32) uint32_t cpu_rsp_words[8] ACCU_FIXED_RDRAM(rsp_cpu_words);
+#define cpu_rsp_words ACCU_SCRATCH_ARRAY(rsp_cpu_words, uint32_t)
+ACCU_SCRATCH_CHECK(rsp_cpu_words, (8) * sizeof(uint32_t), 32);
 extern unsigned accu_cpu_rsp_compute(uint32_t *words, uint32_t *values);
 extern unsigned accu_cpu_rsp_mixed(uint32_t *words, uint32_t *values);
 
@@ -1794,8 +1799,10 @@ enum {
 };
 static const uint32_t beam_cpu_value = 0xb58327e1u;
 static uint32_t beam_saved_vi[BEAM_VI_REGS], beam_saved_sr;
-static _Alignas(64) uint16_t beam_scanout[320 * 240] ACCU_FIXED_RDRAM(rsp_beam_scanout);
-static _Alignas(64) uint32_t beam_load_words[1024] ACCU_FIXED_RDRAM(rsp_beam_load);
+#define beam_scanout ACCU_SCRATCH_ARRAY(rsp_beam_scanout, uint16_t)
+ACCU_SCRATCH_CHECK(rsp_beam_scanout, (320 * 240) * sizeof(uint16_t), 64);
+#define beam_load_words ACCU_SCRATCH_ARRAY(rsp_beam_load, uint32_t)
+ACCU_SCRATCH_CHECK(rsp_beam_load, (1024) * sizeof(uint32_t), 64);
 static struct cpu_rsp_beam_trace beam_traces[4]
     __attribute__((section(".gnu.linkonce.b.accu64_beam_traces")));
 
@@ -2455,9 +2462,28 @@ static struct cpu_rsp_beam_edge sample_beam_edge(void)
     return edge;
 }
 
-static int32_t beam_dma_position(uint32_t cursor, uint32_t source)
+/* The Jumper Pak fixture keeps the sustained-DMA Count window and
+ * the original scanout and CPU read addresses. */
+enum {
+    BEAM_COMPACT_ROWS = 40,
+    BEAM_COMPACT_SPAN = (BEAM_COMPACT_ROWS - 1) * PROGRESS_STRIDE + PROGRESS_WIDTH,
+    BEAM_FULL_LOAD = ((ACCU_SCRATCH_BASE & 0x1fffffffu) + ACCU_rsp_beam_load_OFFSET) + ACCU_EXPANSION_BASE,
+    BEAM_FULL_SCANOUT = ((ACCU_SCRATCH_BASE & 0x1fffffffu) + ACCU_beam_counter_scanout_OFFSET) + ACCU_EXPANSION_BASE,
+    BEAM_FULL_SOURCE = ((ACCU_SCRATCH_BASE & 0x1fffffffu) + ACCU_beam_counter_source_OFFSET) + ACCU_EXPANSION_BASE,
+};
+#define beam_counter_source ACCU_SCRATCH_ARRAY(beam_counter_source, uint32_t)
+#define beam_counter_scanout ACCU_SCRATCH_ARRAY(beam_counter_scanout, uint16_t)
+ACCU_SCRATCH_CHECK(beam_counter_source, BEAM_COMPACT_SPAN, 2048);
+ACCU_SCRATCH_CHECK(beam_counter_scanout, sizeof beam_scanout, 64);
+_Static_assert(BEAM_FULL_LOAD >= ACCU_EXPANSION_BASE &&
+               BEAM_FULL_LOAD + sizeof beam_load_words <= BEAM_FULL_SCANOUT &&
+               BEAM_FULL_SCANOUT + sizeof beam_counter_scanout <= BEAM_FULL_SOURCE &&
+               BEAM_FULL_SOURCE + PROGRESS_SPAN <= ACCU_EXPANSION_FIXTURE_END,
+               "The full beam fixture stays in reserved Expansion Pak RAM");
+
+static int32_t beam_dma_position(uint32_t cursor, uint32_t source, unsigned span)
 {
-    if (cursor < source || cursor >= source + PROGRESS_SPAN || (cursor & 7))
+    if (cursor < source || cursor >= source + span || (cursor & 7))
         return -1;
     uint32_t offset = cursor - source;
     uint32_t row = offset / PROGRESS_STRIDE, parcel = offset % PROGRESS_STRIDE;
@@ -2472,7 +2498,13 @@ static void cpu_rsp_beam(struct accu_result *result, unsigned id)
     };
     static const uint32_t program[] = {0x34080000u | BEAM_RSP_VALUE, 0xac080000};
     const uint32_t last_first = 0x24080000u | BEAM_RSP_VALUE; /* Same result via ADDIU. */
-    const uint32_t descriptor = (PROGRESS_SKIP << 20) | ((PROGRESS_ROWS - 1) << 12) |
+    uint8_t *const full = accu_expansion_workspace(BEAM_FULL_LOAD, BEAM_FULL_SOURCE - BEAM_FULL_LOAD + PROGRESS_SPAN);
+    uint32_t *const load = full ? (uint32_t *)full : beam_load_words;
+    uint16_t *const scanout = full ? (uint16_t *)(full + (BEAM_FULL_SCANOUT - BEAM_FULL_LOAD)) : beam_counter_scanout;
+    uint32_t *const dma_source = full ? (uint32_t *)(full + (BEAM_FULL_SOURCE - BEAM_FULL_LOAD)) : beam_counter_source;
+    const unsigned rows = full ? PROGRESS_ROWS : BEAM_COMPACT_ROWS;
+    const unsigned span = (rows - 1) * PROGRESS_STRIDE + PROGRESS_WIDTH;
+    const uint32_t descriptor = (PROGRESS_SKIP << 20) | ((rows - 1) << 12) |
                                 (PROGRESS_WIDTH - 1);
     const bool blank = (id - CPU_RSP_VISIBLE_LOADS) & 1;
     const bool dma_metric = id >= CPU_RSP_VISIBLE_DMA;
@@ -2501,26 +2533,26 @@ static void cpu_rsp_beam(struct accu_result *result, unsigned id)
         return;
     }
 
-    const uint32_t source = (uintptr_t)progress_source & 0x007fffffu;
+    const uint32_t source = (uintptr_t)dma_source & 0x007fffffu;
     trace->source = source;
-    volatile uint32_t *const ram = UncachedAddr(progress_source);
-    data_cache_hit_writeback_invalidate(progress_source, PROGRESS_SPAN);
-    for (unsigned row = 0; row < PROGRESS_ROWS; ++row) {
+    volatile uint32_t *const ram = UncachedAddr(dma_source);
+    data_cache_hit_writeback_invalidate(dma_source, span);
+    for (unsigned row = 0; row < rows; ++row) {
         volatile uint32_t *dst = ram + row * PROGRESS_STRIDE / 4;
         for (unsigned i = 0; i < PROGRESS_WIDTH / 4; ++i)
             dst[i] = program[i & 1];
-        if (row == PROGRESS_ROWS - 1)
+        if (row == rows - 1)
             dst[0] = last_first;
     }
     for (unsigned i = 0; i < 1024; ++i)
-        beam_load_words[i] = beam_cpu_value;
-    data_cache_hit_writeback_invalidate(beam_load_words, sizeof beam_load_words);
-    memset(beam_scanout, 0, sizeof beam_scanout);
-    data_cache_hit_writeback(beam_scanout, sizeof beam_scanout);
+        load[i] = beam_cpu_value;
+    data_cache_hit_writeback_invalidate(load, sizeof beam_load_words);
+    memset(scanout, 0, sizeof beam_counter_scanout);
+    data_cache_hit_writeback(scanout, sizeof beam_counter_scanout);
     for (unsigned i = 2; i < BEAM_VI_REGS; ++i)
         if (i != 4)
             vi_control[i] = mode[i];
-    vi_control[1] = (uintptr_t)beam_scanout & 0x007fffffu;
+    vi_control[1] = (uintptr_t)scanout & 0x007fffffu;
     if (!accu_vi_start_scanout(mode[0], mode[9], mode[10])) {
         accu_exact(result, 2, 0);
         return;
@@ -2545,7 +2577,7 @@ static void cpu_rsp_beam(struct accu_result *result, unsigned id)
         sp_registers[READ_LEN] = descriptor;
         sync_access();
         sample->before = sample_beam_edge();
-        sample->loads = accu_cpu_rsp_uncached(UncachedAddr(beam_load_words),
+        sample->loads = accu_cpu_rsp_uncached(UncachedAddr(load),
                                              &sample->elapsed, &sample->checksum);
         sample->after = sample_beam_edge();
         sp_registers[STATUS] = SP_STOP;
@@ -2563,8 +2595,8 @@ static void cpu_rsp_beam(struct accu_result *result, unsigned id)
             !sample->loads || sample->checksum != (sample->loads & 1 ? beam_cpu_value : 0))
             sample->failed |= BEAM_BAD_LOAD;
         const uint32_t mask = SP_HALT | SP_BROKE | SP_DMA_FLAGS;
-        int32_t start = beam_dma_position(sample->before.dram, source);
-        int32_t end = beam_dma_position(sample->after.dram, source);
+        int32_t start = beam_dma_position(sample->before.dram, source, span);
+        int32_t end = beam_dma_position(sample->after.dram, source, span);
         bool active = (sample->before.status & mask) == SP_STATUS_DMA_BUSY &&
                       (sample->after.status & mask) == SP_STATUS_DMA_BUSY;
         sample->bytes = active && start >= 0 && end > start ? end - start : -1;
@@ -2572,7 +2604,7 @@ static void cpu_rsp_beam(struct accu_result *result, unsigned id)
             sample->failed |= 1u << 4;
         if (!drained || (sp_registers[STATUS] & mask) != SP_HALT)
             sample->failed |= 1u << 5;
-        if (sample->final_mem != 0x1000 || sample->final_dram != source + PROGRESS_SPAN)
+        if (sample->final_mem != 0x1000 || sample->final_dram != source + span)
             sample->failed |= 1u << 6;
         if (drained) {
             for (unsigned i = 0; i < PROGRESS_WIDTH / 4; ++i)
@@ -3033,8 +3065,13 @@ enum {
     MAX_IMEM_ROWS = 256, MAX_IMEM_SPAN = (MAX_IMEM_ROWS - 1) * PROGRESS_STRIDE + PROGRESS_WIDTH,
     MAX_IMEM_LOCAL = 0x13f0, MAX_IMEM_RESIDENT = 0x4d31, MAX_IMEM_REPLACEMENT = 0x4d32,
 };
-static const unsigned max_imem_rows[] = {0, 4, 64, 192, 255};
-enum { MAX_IMEM_MARKS = sizeof max_imem_rows / sizeof *max_imem_rows };
+enum { COMPACT_IMEM_ROWS = 64, MAX_IMEM_MARKS = 5 };
+static const unsigned max_imem_rows[2][MAX_IMEM_MARKS] = {
+    {0, 4, 64, 192, MAX_IMEM_ROWS - 1},
+    {0, 4, 16, 48, COMPACT_IMEM_ROWS - 1},
+};
+_Static_assert((COMPACT_IMEM_ROWS - 1) * PROGRESS_STRIDE + PROGRESS_WIDTH + 8 <= sizeof progress_source,
+               "Compact IMEM transfer and guards must fit the SP scratch view");
 
 struct max_imem_run {
     struct rsp_progress_sample marks[MAX_IMEM_MARKS];
@@ -3042,34 +3079,23 @@ struct max_imem_run {
     uint32_t drain_lo, drain_hi, final_status, final_mem, final_dram, len;
     uint32_t early, late, failed;
 };
-static struct max_imem_run max_imem_runs[OVERLAP_REPEATS]
-    __attribute__((section(".gnu.linkonce.b.accu64_imem_max")));
-static unsigned max_imem_count;
-static uint32_t max_imem_base;
+static struct {
+    struct max_imem_run runs[OVERLAP_REPEATS];
+    unsigned count;
+    uint32_t base;
+} max_imem_trace[2];
 static uint32_t *max_imem_source;
-static void *max_imem_owner;
-
-static void release_max_imem_source(void)
-{
-    free(max_imem_owner);
-    max_imem_owner = max_imem_source = NULL;
-}
 
 void accu_wrapping_imem_restore(void)
 {
     restore_rsp();
-    if (!(sp_registers[STATUS] & SP_DMA_FLAGS)) {
-        release_max_imem_source();
-    }
+    if (!(sp_registers[STATUS] & SP_DMA_FLAGS))
+        max_imem_source = NULL;
 }
 
 static uint32_t *acquire_max_imem_source(void)
 {
-    if (!max_imem_source) {
-        max_imem_owner = memalign(16, MAX_IMEM_SPAN + 8);
-        max_imem_source = max_imem_owner;
-    }
-    return max_imem_source;
+    return max_imem_source = accu_expansion_workspace(ACCU_EXPANSION_BASE, MAX_IMEM_SPAN + 8);
 }
 
 static bool save_wrapping_imem(const unsigned *regs, unsigned count, unsigned words,
@@ -3084,10 +3110,10 @@ static bool save_wrapping_imem(const unsigned *regs, unsigned count, unsigned wo
 }
 
 static void stage_wrapping_imem_at(const uint32_t *code, unsigned words, unsigned local_word,
-                                   unsigned pc, unsigned patch_word, uint32_t replacement)
+                                   unsigned pc, unsigned patch_word, uint32_t replacement, unsigned rows)
 {
     unsigned entry = (pc / 4 - local_word) & 1023u;
-    for (unsigned row = 0; row < MAX_IMEM_ROWS; ++row) {
+    for (unsigned row = 0; row < rows; ++row) {
         uint32_t *payload = max_imem_source + row * PROGRESS_STRIDE / 4;
         for (unsigned word = 0; word < PROGRESS_WIDTH / 4; ++word) {
             unsigned tag = row * (PROGRESS_WIDTH / 4) + word;
@@ -3097,16 +3123,16 @@ static void stage_wrapping_imem_at(const uint32_t *code, unsigned words, unsigne
         memcpy(payload + entry, code, words * 4);
         if (patch_word < words)
             payload[entry + patch_word] = replacement;
-        if (row + 1 < MAX_IMEM_ROWS)
+        if (row + 1 < rows)
             memset(payload + PROGRESS_WIDTH / 4, 0xa5, PROGRESS_SKIP);
     }
-    data_cache_hit_writeback(max_imem_source, MAX_IMEM_SPAN);
+    data_cache_hit_writeback(max_imem_source, (rows - 1) * PROGRESS_STRIDE + PROGRESS_WIDTH);
 }
 
 static void stage_wrapping_imem(const uint32_t *code, unsigned words, unsigned local_word,
                                 unsigned patch_word, uint32_t replacement)
 {
-    stage_wrapping_imem_at(code, words, local_word, PROGRAM_OFFSET, patch_word, replacement);
+    stage_wrapping_imem_at(code, words, local_word, PROGRAM_OFFSET, patch_word, replacement, MAX_IMEM_ROWS);
 }
 
 extern const uint32_t accu_imem_break_begin[], accu_imem_break_end[];
@@ -3286,7 +3312,8 @@ static int max_imem_bytes(uint32_t base, uint32_t cursor)
     return offset / PROGRESS_STRIDE * PROGRESS_WIDTH + offset % PROGRESS_STRIDE;
 }
 
-static void max_imem_observe(struct max_imem_run *r, uint32_t base, uint32_t start)
+static void max_imem_observe(struct max_imem_run *r, uint32_t base, uint32_t start,
+                             unsigned span, const unsigned *marks)
 {
     unsigned mark = 0;
     uint32_t last_no_irq = 0, last_busy = 0;
@@ -3312,8 +3339,8 @@ static void max_imem_observe(struct max_imem_run *r, uint32_t base, uint32_t sta
         if (status & SP_STATUS_DMA_BUSY) {
             last_busy = now;
             if (mark < MAX_IMEM_MARKS &&
-                dram - base >= max_imem_rows[mark] * PROGRESS_STRIDE + PROGRESS_WIDTH / 4 &&
-                dram - base < MAX_IMEM_SPAN) {
+                dram - base >= marks[mark] * PROGRESS_STRIDE + PROGRESS_WIDTH / 4 &&
+                dram - base < span) {
                 struct rsp_progress_sample s;
                 s.count_before = now;
                 s.status_before = sp_registers[STATUS];
@@ -3325,12 +3352,12 @@ static void max_imem_observe(struct max_imem_run *r, uint32_t base, uint32_t sta
                 /* Retry if the sampling reads straddle a row boundary. */
                 unsigned offset = s.dram_before - base;
                 unsigned row = offset / PROGRESS_STRIDE;
-                if (row <= max_imem_rows[mark] + 2 &&
+                if (row <= marks[mark] + 2 &&
                     offset % PROGRESS_STRIDE >= PROGRESS_WIDTH / 4 &&
                     s.dram_after - base < row * PROGRESS_STRIDE + PROGRESS_WIDTH)
                     r->marks[mark++] = s;
             }
-        } else if (dram == base + MAX_IMEM_SPAN && !r->drain_hi) {
+        } else if (dram == base + span && !r->drain_hi) {
             r->drain_lo = last_busy;
             r->drain_hi = now;
         }
@@ -3343,39 +3370,49 @@ static void max_imem_observe(struct max_imem_run *r, uint32_t base, uint32_t sta
     r->len = sp_registers[READ_LEN];
 }
 
-__attribute__((cold)) void accu_rsp_max_imem(struct accu_result *result)
+__attribute__((cold)) static void run_max_imem(struct accu_result *result, bool compact)
 {
-    enum { NEXT = 7, LOCAL_WORD = (MAX_IMEM_LOCAL & 0xfff) / 4 };
-    max_imem_count = 0;
+    enum { LOCAL_WORD = (MAX_IMEM_LOCAL & 0xfff) / 4 };
+    const unsigned next = 7 + compact;
+    const unsigned rows = compact ? COMPACT_IMEM_ROWS : MAX_IMEM_ROWS;
+    const unsigned span = (rows - 1) * PROGRESS_STRIDE + PROGRESS_WIDTH;
+    const unsigned *marks = max_imem_rows[compact];
+    max_imem_trace[compact].count = 0;
     if (!claim_rsp(result, &restore.state))
         return;
-    if (!acquire_max_imem_source()) {
+    if (compact)
+        max_imem_source = progress_source;
+    else if (!acquire_max_imem_source()) {
         accu_skip(result, 2);
         return;
     }
     accu_on_cleanup(accu_wrapping_imem_restore);
-    const uint32_t base = max_imem_base = (uintptr_t)max_imem_source & 0x007fffffu;
+    const uint32_t base = max_imem_trace[compact].base = (uintptr_t)max_imem_source & 0x007fffffu;
     const unsigned regs[] = {7, 8, 9};
-    const uint32_t code[] = {
+    const uint32_t desc = (PROGRESS_SKIP << 20) | ((COMPACT_IMEM_ROWS - 1) << 12) | 0xffeu;
+    const uint32_t program[] = {
+        0x3c070000u | (desc >> 16), /* Preload the compact descriptor's high half. */
         ACTIVE_ORI(8, 0, MAX_IMEM_LOCAL | 5), ACTIVE_MTC0(8, MEM_ADDR),
         0x3c090000u | base >> 16, ACTIVE_ORI(9, 9, (base & 0xffffu) | 4), ACTIVE_MTC0(9, DRAM_ADDR),
-        0x2408fffe, ACTIVE_MTC0(8, READ_LEN),
+        compact ? ACTIVE_ORI(8, 7, desc & 0xffffu) : 0x2408fffe, ACTIVE_MTC0(8, READ_LEN),
         ACTIVE_ORI(7, 0, MAX_IMEM_RESIDENT), ACTIVE_SW(7, 0, OBSERVATION_OFFSET), 13,
     };
+    const uint32_t *code = program + !compact;
+    const unsigned words = sizeof program / sizeof *program - !compact;
     _Static_assert(PROGRESS_WIDTH == 4096 && PROGRESS_SKIP == 4088, "Maximal descriptor geometry");
-    if (!save_wrapping_imem(regs, sizeof regs / sizeof *regs, sizeof code / sizeof *code,
+    if (!save_wrapping_imem(regs, sizeof regs / sizeof *regs, words,
                             OBSERVATION_OFFSET, 2)) {
         accu_exact(result, 1, 0);
         return;
     }
     /* The two copies differ only at the instruction immediately after RD_LEN. */
-    stage_wrapping_imem(code, sizeof code / sizeof *code, LOCAL_WORD, NEXT,
-                       ACTIVE_ORI(7, 0, MAX_IMEM_REPLACEMENT));
+    stage_wrapping_imem_at(code, words, LOCAL_WORD, PROGRAM_OFFSET, next,
+                           ACTIVE_ORI(7, 0, MAX_IMEM_REPLACEMENT), rows);
     unsigned failed = 0;
     for (unsigned n = 0; n < OVERLAP_REPEATS; ++n) {
-        struct max_imem_run *r = &max_imem_runs[n];
+        struct max_imem_run *r = &max_imem_trace[compact].runs[n];
         *r = (struct max_imem_run){0};
-        max_imem_count = n + 1;
+        max_imem_trace[compact].count = n + 1;
         /* Prime the visible cursors so an earlier trial's terminal address
          * cannot be mistaken for this trial's drain before RSP launch. */
         sp_registers[MEM_ADDR] = OBSERVATION_OFFSET;
@@ -3386,7 +3423,7 @@ __attribute__((cold)) void accu_rsp_max_imem(struct accu_result *result)
             failed |= r->failed = 1;
             break;
         }
-        write_program(code, sizeof code / sizeof *code);
+        write_program(code, words);
         sp_dmem[OBSERVATION_OFFSET / 4] = 0;
         *sp_pc = PROGRAM_OFFSET;
         sync_access();
@@ -3396,7 +3433,7 @@ __attribute__((cold)) void accu_rsp_max_imem(struct accu_result *result)
         uint32_t start = progress_count();
         sp_registers[STATUS] = SP_RELEASE | SP_CLEAR_BROKE | SP_CLEAR_STEP | SP_SET_BREAK_IRQ | SP_ACK_IRQ;
         sync_access();
-        max_imem_observe(r, base, start);
+        max_imem_observe(r, base, start, span, marks);
         __asm__ volatile("mtc0 %0,$12; nop; nop; nop" :: "r"(sr) : "memory");
         if (r->final_status & SP_DMA_FLAGS) {
             failed |= r->failed = 1;
@@ -3407,7 +3444,7 @@ __attribute__((cold)) void accu_rsp_max_imem(struct accu_result *result)
             r->failed |= 2;
         if (!r->irq_hi || !r->drain_hi || r->irq_hi > r->drain_lo ||
             (r->irq_status & (SP_HALT | SP_BROKE | SP_DMA_FLAGS)) != (SP_HALT | SP_BROKE | SP_STATUS_DMA_BUSY) ||
-            r->irq_pc != PROGRAM_OFFSET + sizeof code)
+            r->irq_pc != PROGRAM_OFFSET + words * 4)
             r->failed |= 128;
         for (unsigned j = 0; j < MAX_IMEM_MARKS; ++j) {
             const struct rsp_progress_sample *s = &r->marks[j];
@@ -3418,16 +3455,16 @@ __attribute__((cold)) void accu_rsp_max_imem(struct accu_result *result)
             unsigned local_gap = (s->mem - MAX_IMEM_LOCAL - (unsigned)first) & 0xfffu;
             if (!s->count_after || (s->status_before & SP_DMA_FLAGS) != SP_STATUS_DMA_BUSY ||
                 (s->status_after & SP_DMA_FLAGS) != SP_STATUS_DMA_BUSY ||
-                row < max_imem_rows[j] || row > max_imem_rows[j] + 2 ||
+                row < marks[j] || row > marks[j] + 2 ||
                 first < row_start + PROGRESS_WIDTH / 4 || last < first ||
                 last >= row_start + PROGRESS_WIDTH || (s->mem & ~0xff8u) != 0x1000 ||
                 (unsigned)first + local_gap > (unsigned)last)
                 r->failed |= 4;
         }
-        if (!r->drain_hi || r->final_mem != MAX_IMEM_LOCAL || r->final_dram != base + MAX_IMEM_SPAN ||
+        if (!r->drain_hi || r->final_mem != MAX_IMEM_LOCAL || r->final_dram != base + span ||
             r->len != (PROGRESS_SKIP << 20 | 0xff8u))
             r->failed |= 8;
-        const uint32_t *last = max_imem_source + (MAX_IMEM_ROWS - 1) * PROGRESS_STRIDE / 4;
+        const uint32_t *last = max_imem_source + (rows - 1) * PROGRESS_STRIDE / 4;
         for (unsigned word = 0; word < PROGRESS_WIDTH / 4; ++word)
             if (sp_imem[(LOCAL_WORD + word) & 1023u] != last[word])
                 r->failed |= 16;
@@ -3435,7 +3472,7 @@ __attribute__((cold)) void accu_rsp_max_imem(struct accu_result *result)
             r->failed |= 64;
         if (!(r->failed & 16)) {
             sp_dmem[OBSERVATION_OFFSET / 4] = 0;
-            if (run_rsp(PROGRAM_OFFSET + NEXT * 4, SP_CLEAR_BREAK_IRQ))
+            if (run_rsp(PROGRAM_OFFSET + next * 4, SP_CLEAR_BREAK_IRQ))
                 r->late = sp_dmem[OBSERVATION_OFFSET / 4];
             if (r->late != MAX_IMEM_REPLACEMENT || (*mi_irq & 1u))
                 r->failed |= 32;
@@ -3445,18 +3482,30 @@ __attribute__((cold)) void accu_rsp_max_imem(struct accu_result *result)
     accu_exact(result, failed, 0);
 }
 
-__attribute__((cold)) void accu_rsp_max_imem_emit(struct text_chunk *chunk, overlap_text_line emit)
+void accu_rsp_max_imem(struct accu_result *result)
 {
-    for (unsigned n = 0; n < max_imem_count; ++n) {
-        const struct max_imem_run *r = &max_imem_runs[n];
+    run_max_imem(result, false);
+}
+
+void accu_rsp_compact_imem(struct accu_result *result)
+{
+    run_max_imem(result, true);
+}
+
+__attribute__((cold)) void accu_rsp_max_imem_emit(unsigned id, struct text_chunk *chunk, overlap_text_line emit)
+{
+    const bool compact = id == SP_IMEM_COMPACT_ID;
+    const unsigned *marks = max_imem_rows[compact];
+    for (unsigned n = 0; n < max_imem_trace[compact].count; ++n) {
+        const struct max_imem_run *r = &max_imem_trace[compact].runs[n];
         emit(chunk, "ACCU64/1 IMEMMAX %u %u %x %06x %04x %04x %u %u %03x %03x %04x %06x %u %u %03x %04x %06x %08x\n",
-             SP_IMEM_MAX_ID, n, r->failed, max_imem_base, r->early, r->late, r->irq_lo, r->irq_hi, r->irq_status, r->irq_pc,
+             id, n, r->failed, max_imem_trace[compact].base, r->early, r->late, r->irq_lo, r->irq_hi, r->irq_status, r->irq_pc,
              r->irq_mem, r->irq_dram, r->drain_lo, r->drain_hi, r->final_status, r->final_mem, r->final_dram, r->len);
         for (unsigned j = 0; j < MAX_IMEM_MARKS; ++j) {
             const struct rsp_progress_sample *s = &r->marks[j];
             if (s->count_after)
                 emit(chunk, "ACCU64/1 IMEMMAXROW %u %u %u %u %u %03x %06x %04x %06x %03x\n",
-                     SP_IMEM_MAX_ID, n, max_imem_rows[j], s->count_before, s->count_after, s->status_before,
+                     id, n, marks[j], s->count_before, s->count_after, s->status_before,
                      s->dram_before, s->mem, s->dram_after, s->status_after);
         }
     }
@@ -3655,6 +3704,7 @@ enum {
     MIXED_DMEM_FIRST = (MIXED_DMEM_LOCAL - 8) / 4,
     MIXED_DMEM_WORDS = MIXED_ROWS * 2 + 4,
     MIXED_SHORT_WORDS = ((MIXED_ROWS - 1) * MIXED_STRIDE + 16) / 4,
+    MIXED_SHORT_OFFSET = (MAX_IMEM_SPAN + 8 + 15) & ~15,
 };
 static uint32_t mixed_dmem[MIXED_DMEM_WORDS]
     __attribute__((section(".gnu.linkonce.b.accu64_mixed_dmem")));
@@ -3669,7 +3719,6 @@ static void mixed_restore(void)
     if (mixed_saved)
         for (unsigned i = 0; i < MIXED_DMEM_WORDS; ++i)
             sp_dmem[MIXED_DMEM_FIRST + i] = mixed_dmem[i];
-    free(mixed_source);
     mixed_source = NULL;
     mixed_saved = false;
 }
@@ -3680,12 +3729,12 @@ __attribute__((cold)) bool accu_mixed_imem_prepare(struct mixed_imem_geometry *g
     _Static_assert((int)MIXED_CODE_WORDS <= PROGRAM_WORDS, "Saved IMEM window");
     _Static_assert(MIXED_MAILBOX_WORDS + 1 <= DATA_WORDS, "Saved DMEM words and FC0");
     accu_on_cleanup(mixed_restore);
-    if (!acquire_max_imem_source())
+    max_imem_source = accu_expansion_workspace(ACCU_EXPANSION_BASE,
+                                               MIXED_SHORT_OFFSET + MIXED_SHORT_WORDS * 4);
+    if (!max_imem_source ||
+        !save_wrapping_imem(regs, sizeof regs / sizeof *regs, MIXED_CODE_WORDS, 0, MIXED_MAILBOX_WORDS))
         return false;
-    if (!mixed_source)
-        mixed_source = memalign(16, MIXED_SHORT_WORDS * 4);
-    if (!mixed_source || !save_wrapping_imem(regs, sizeof regs / sizeof *regs, MIXED_CODE_WORDS, 0, MIXED_MAILBOX_WORDS))
-        return false;
+    mixed_source = max_imem_source + MIXED_SHORT_OFFSET / 4;
     for (unsigned i = 0; i < MIXED_DMEM_WORDS; ++i)
         mixed_dmem[i] = sp_dmem[MIXED_DMEM_FIRST + i];
     mixed_saved = true;
@@ -3729,7 +3778,7 @@ __attribute__((cold)) void accu_mixed_imem_stage(const struct mixed_imem_geometr
         code[31] = ACTIVE_SW(12, 0, 0x28);
         code[32] = 13;
     }
-    stage_wrapping_imem_at(code, words, (MAX_IMEM_LOCAL & 0xfff) / 4, pc, words, 0);
+    stage_wrapping_imem_at(code, words, (MAX_IMEM_LOCAL & 0xfff) / 4, pc, words, 0, MAX_IMEM_ROWS);
     for (unsigned i = 0; i < words; ++i)
         sp_imem[pc / 4 + i] = code[i];
     for (unsigned i = 0; i < (mirror ? MIXED_MAILBOX_WORDS : MIXED_MAILBOX_WORDS - 1); ++i)
@@ -4077,13 +4126,13 @@ __attribute__((cold)) void accu_rsp_imem_cursor(struct accu_result *result)
         return;
     }
     if (accu_cursor_mode & 2u) {
-        if (max_imem_source) {
-            accu_skip(result, 3); /* Another unfinished fixture owns its source. */
+        const uint32_t base = ACCU_EXPANSION_BASE + ((accu_cursor_mode & 8u) ? 0 : 0x2000);
+        if (accu_cursor_offset >= ACCU_EXPANSION_FIXTURE_END - base) {
+            accu_skip(result, 2);
             return;
         }
-        max_imem_owner = memalign(accu_cursor_mode & 8u ? 1024*1024 : 8192,
-                                MAX_IMEM_SPAN + 8 + accu_cursor_offset);
-        max_imem_source = max_imem_owner ? (uint32_t *)((uintptr_t)max_imem_owner + accu_cursor_offset) : NULL;
+        max_imem_source = accu_expansion_workspace(base + accu_cursor_offset,
+                                                   MAX_IMEM_SPAN + 8);
     } else {
         acquire_max_imem_source();
     }
@@ -4263,7 +4312,7 @@ static void imem_offer_restore(void)
         accu_rdp_wait_dp();
     accu_rdp_restore();
     if (!(sp_registers[STATUS] & SP_DMA_FLAGS) && !(irq_dpc[IRQ_DPC_STATUS] & 0x740u)) {
-        release_max_imem_source();
+        max_imem_source = NULL;
     }
 }
 
@@ -5380,44 +5429,13 @@ __attribute__((cold)) bool accu_dmem_bw_max_stage(struct dmem_bw_geometry *g, ui
 
 __attribute__((cold)) bool accu_dmem_bw_max_prepare(struct dmem_bw_geometry *g)
 {
-    if (!max_imem_source) {
-        max_imem_owner = memalign(4096, MAX_IMEM_SPAN + 8);
-        max_imem_source = max_imem_owner;
-    }
-    return max_imem_source && accu_dmem_bw_max_stage(g, max_imem_source, true);
-}
-
-static bool reserve_dmem_bw_source(uint32_t first, uint32_t end, unsigned slack)
-{
-    if (max_imem_owner)
-        return false;
-    /* Accept only a reservation that owns the whole requested interval. */
-    const size_t bytes = end - first + slack;
-    max_imem_owner = memalign(4096, bytes);
-    if (!max_imem_owner)
-        return false;
-    const uint32_t base = (uintptr_t)max_imem_owner & 0x007fffffu;
-    if (base > first || base + bytes < end) {
-        release_max_imem_source();
-        return false;
-    }
-    max_imem_source = max_imem_owner;
-    return true;
+    return acquire_max_imem_source() && accu_dmem_bw_max_stage(g, max_imem_source, true);
 }
 
 __attribute__((cold)) bool accu_dmem_bw_max_reserve(uint32_t first, uint32_t last)
 {
-    return reserve_dmem_bw_source(first, last + MAX_IMEM_SPAN, 0x80000);
-}
-
-/* The upper CPU buffer is the only new fixed RDRAM write. Fit one
- * allocation over that page even after the menu has allocated buffers. */
-__attribute__((cold)) bool accu_dmem_bw_match_reserve(void)
-{
-    for (unsigned slack = 0x200000; slack >= 0x80000; slack -= 0x80000)
-        if (reserve_dmem_bw_source(0x535000, 0x536000, slack))
-            return true;
-    return false;
+    max_imem_source = accu_expansion_workspace(first, last - first + MAX_IMEM_SPAN);
+    return max_imem_source != NULL;
 }
 
 __attribute__((cold)) bool accu_dmem_bw_match_stage(struct dmem_bw_geometry *g, uint32_t source,

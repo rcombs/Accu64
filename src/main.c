@@ -3,6 +3,7 @@
 #include "badvaddr.h"
 #include "cop1_pack.h"
 #include "cop1_convert.h"
+#include "contention.h"
 #include "refill_page.h"
 #include "ram.h"
 #include "memory_map.h"
@@ -43,8 +44,8 @@
 #include "mode_config.inc"
 #include "build_id.inc"
 
-enum { BOOT_REGISTER_ROWS = 17 };
-#define MAX_TESTS (763 + BOOT_REGISTER_ROWS + RSP_STORE_ALIAS_INCLUDED + IFETCH_DEMAND_INCLUDED + MAP_END - MAP_FIRST + 2 * ACCU64_AI_SETUP_DIAGNOSTIC + ACCU64_CPU_TRAVERSAL + ACCU64_RDP_FROZEN_QUEUE)
+enum { BOOT_REGISTER_ROWS = 17, ARENA_VARIANT_ROWS = 3 };
+#define MAX_TESTS (763 + BOOT_REGISTER_ROWS + ARENA_VARIANT_ROWS + RSP_STORE_ALIAS_INCLUDED + IFETCH_DEMAND_INCLUDED + MAP_END - MAP_FIRST + 2 * ACCU64_AI_SETUP_DIAGNOSTIC + ACCU64_CPU_TRAVERSAL + ACCU64_RDP_FROZEN_QUEUE)
 #define MAX_PAGES ((MAX_TESTS + ACCU_PAGE_SIZE - 1) / ACCU_PAGE_SIZE)
 #define GRID_X 10
 #define GRID_Y 178
@@ -182,6 +183,7 @@ static void run_range(unsigned first, unsigned last, bool batch, const uint16_t 
     accu_memory_batch(batch);
     accu_contention_batch(batch);
     accu_refresh_contention_batch(batch);
+    const bool expansion = get_memory_size() > ACCU_BASE_RAM_BYTES;
     bool si_prepared = false;
     bool available = true;
     for (unsigned position = first; position < last; ++position) {
@@ -209,6 +211,14 @@ static void run_range(unsigned first, unsigned last, bool batch, const uint16_t 
             accu_skip(&rows[i].result, SKIP_FAST_MODE);
             continue;
         }
+        if (rows[i].test->expansion && !expansion) {
+            accu_skip(&rows[i].result, ACCU_SKIP_EXPANSION);
+            continue;
+        }
+        if (!accu_refresh_contention_workspace_available() || !accu_contention_workspace_available()) {
+            accu_skip(&rows[i].result, 1); /* A transfer still owns shared RDRAM. */
+            continue;
+        }
         bool quiet_bus = (IFETCH_DEMAND_INCLUDED && id == IFETCH_DEMAND_ID) || id == CPU_COPY64_ID || id == RDP_DRAINED_FREEZE_ID || id == RDP_STARTUP_ID || id == RDP_SHADE_BLEND_ID || id == RDP_SHADE_NARROW_ID || id == RDP_END_ISSUE_ID || id == RDP_SHORT_SP_ID || id == RDP_SHORT_ROWS_ID || id == RDP_RING_RESTART_ID || id == RSP_DMA_512_ID || id == RSP_DMA_512_VIS_ID || id == RSP_DMEM_READ_ID || id == RSP_DMEM_ROLLOVER_ID || (id >= MAP_FIRST && id < MAP_END) ||
                          (id >= DCACHE_INDEX_FIRST && id < DCACHE_INDEX_FIRST + DCACHE_INDEX_ARMS) ||
                          (id >= 500 && id < 600) || (id >= COP1_FR_ID && id <= REFILL_PAGE_QUIET_ID) ||
@@ -217,9 +227,11 @@ static void run_range(unsigned first, unsigned last, bool batch, const uint16_t 
                          id == CPU_WALK_ID ||
 #endif
                          (id >= RDP_VI_RETRACE && id <= RDP_VI_CENSUS) || id == SI_SP_DP_ID || id == SP_IMEM_DPC_ID || id == RDP_FILL_COST || id == RDP_VI_YIELD_WRAP || id == RDP_VI_RENDERER_TAIL ||
-                         id == AI_CONTINUITY_ID || id == SI_SP_AI_ID || id == RSP_SCALAR_BRANCH_ID || id == RSP_FC0_ID || id == RSP_DMA_PREFIX_ID || id == RSP_DMA_ROW_ID || id == RSP_DMA_SEAM_ID || id == RSP_RELEASE_PHASE_ID || id == RSP_RELEASE_LENGTH_ID || id == SP_IMEM_QUEUE_ID || id == SP_IMEM_OFFER_ID || id == SP_IMEM_CURSOR_ID || id == SI_AI_DP_ID || id == PRIOR_DP_SP_ID || id == SI_DP_VI_ID || id == SI_SP_PUBLICATION_ID || id == SI_SP_HALTED_ID || id == SP_IO_FULL_ID ||
+                         id == AI_CONTINUITY_ID || id == SI_SP_AI_ID || id == RSP_SCALAR_BRANCH_ID || id == RSP_FC0_ID || id == RSP_DMA_PREFIX_ID || id == RSP_DMA_ROW_ID || id == RSP_DMA_SEAM_ID || id == RSP_RELEASE_PHASE_ID || id == RSP_RELEASE_LENGTH_ID || id == SP_IMEM_COMPACT_ID || id == SP_IMEM_QUEUE_ID || id == SP_IMEM_OFFER_ID || id == SP_IMEM_CURSOR_ID || id == SI_AI_DP_ID || id == PRIOR_DP_SP_ID || id == SI_DP_VI_ID || id == SI_SP_PUBLICATION_ID || id == SI_SP_HALTED_ID || id == SP_IO_FULL_ID ||
                          id == SP_IMEM_SLOT_ID || id == SP_IMEM_RETIRE_ID || id == SP_IMEM_BRANCH_ID || id == RDP_WRAP_ID || id == RDP_WRAP_QUEUE_ID || id == RDP_TEXTURE_LOAD_ID || id == RDP_TEXTURE_DXT_ID || id == RDP_TEXTURE_WIDTH_ID || id == RDP_OPAQUE_TRIANGLE_ID || id == RDP_OPAQUE_MODE_ID || id == RDP_OPAQUE_PLACEMENT_ID || id == RDP_OPAQUE_DEVICE_PLACEMENT_ID || id == RDP_END_EXTENSIONS_ID || id == RDP_TEXTURE_USE_ID || id == RDP_FIRST_EXTENSION_ID || id == RDP_TRIANGLE_VISIBILITY_ID || id == RDP_DISJOINT_TRIANGLE_ID || id == RDP_BLEND_FIFO_ID || id == RDP_OPAQUE_OPCODE_ID || id == RDP_DP_IP2_ID || id == RDP_NOP_LOOKAHEAD_ID || id == RSP_GRAPHICS_BREAK_ID || id == RSP_IMEM_HALT_ID || id == SP_IMEM_MIXED_ID || id == SP_IMEM_MIRROR_ID || id == SP_IMEM_SHORT_WRITE_ID || id == SP_IMEM_REFRESH_ID || manual_rdp ||
-                         id == DMEM_BW_MAX_ID || id == DMEM_BW_BANK_ID || id == DMEM_BW_MATCH_ID || (id >= DMEM_BW_FIRST && id <= DMEM_BW_LAST);
+                         id == DMEM_BW_MAX_ID || id == DMEM_BW_BANK_ID || id == DMEM_BW_MATCH_ID ||
+                         id == DMEM_BW_ORIGINAL_CPU_ID || id == RDP_OPAQUE_CROSS_PLACEMENT_ID ||
+                         (id >= DMEM_BW_FIRST && id <= DMEM_BW_LAST);
         /* Drain SDK Joybus before the first batch case, whichever test the
          * schedule selects. Individual runs drain only for bus-sensitive cases. */
         if ((batch || quiet_bus) && !si_prepared) {
@@ -689,6 +701,10 @@ static void draw_detail(surface_t *screen, const struct screen_style *style)
         draw_field(screen, style, 73, "On-demand test", "Press A to run");
         return;
     }
+    if (r->kind == ACCU_SKIPPED && r->value == ACCU_SKIP_EXPANSION) {
+        draw_field(screen, style, 73, "Requires", "Expansion Pak");
+        return;
+    }
     if (r->kind == ACCU_TIMING) {
         draw_numeric_field(screen, style, 73, "Measured", "%" PRId64, (int32_t)r->value);
         draw_numeric_field(screen, style, 87, "Range minimum", "%" PRId64, (int32_t)r->lower);
@@ -725,7 +741,8 @@ static void draw_summary(surface_t *screen, const struct screen_style *style)
         missing += rows[i].test->observation && rows[i].result.kind != ACCU_OBSERVED &&
                    !(rows[i].result.kind == ACCU_SKIPPED &&
                      rows[i].result.value == SKIP_FAST_MODE) && !on_demand_skip;
-        unexpected_skips += rows[i].result.kind == ACCU_SKIPPED && !on_demand_skip;
+        bool expansion_skip = rows[i].test->expansion && rows[i].result.value == ACCU_SKIP_EXPANSION;
+        unexpected_skips += rows[i].result.kind == ACCU_SKIPPED && !on_demand_skip && !expansion_skip;
     }
     draw_text(screen, style, 10, 29, style->label, "Total tests");
     draw_count(screen, style, 114, 29, summary.total, false);
@@ -963,13 +980,13 @@ int main(void)
 {
     accu_boot_capture_runtime();
     accu_guard_init();
-    /* Main owns these rows until reset. Keep the table out of fixed RDRAM
-     * slots and out of the heap used to reserve physical DMA addresses. */
+    /* Main owns these rows until reset. Keep the table outside scratch
+     * and the heap used to reserve physical DMA addresses. */
     struct accu_row result_rows[MAX_TESTS] = {0};
     rows = result_rows;
     /* Account for the appended rows in the existing stack reservation
      * to preserve the timing fixtures' cache indices. */
-    const size_t appended_rows = BOOT_REGISTER_ROWS + RSP_STORE_ALIAS_INCLUDED + IFETCH_DEMAND_INCLUDED;
+    const size_t appended_rows = BOOT_REGISTER_ROWS + ARENA_VARIANT_ROWS + RSP_STORE_ALIAS_INCLUDED + IFETCH_DEMAND_INCLUDED;
     const size_t old_row_bytes = (sizeof(result_rows) - appended_rows * sizeof(struct accu_row) + 7) & ~7u;
     const size_t row_bytes = (sizeof(result_rows) + 7) & ~7u;
     accu_imem_refresh_set_storage(__builtin_alloca(ACCU_IMEM_REFRESH_STACK_BYTES - (row_bytes - old_row_bytes)));
@@ -1000,12 +1017,10 @@ int main(void)
     register_tests(accu_memory_map_tests);
     /* Keep the intentional BadVAddr seed after the ordinary exception probes. */
     register_tests(accu_badvaddr_tests);
-    /* Leave the fixed-address DMA reservations ahead of the new trace allocation. */
     register_tests(accu_rdp_end_issue_tests);
     register_tests(accu_cop1_fr_tests);
     /* Keep the large SP I/O history out of earlier timing allocations. */
     register_tests(accu_sp_io_tests);
-    /* This retained trace must allocate after the fixed-address DMA reservations. */
     register_tests(accu_si_sp_halted_tests);
     register_tests(accu_dmem_rollover_tests);
     register_tests(accu_eeprom_timing_tests);
@@ -1029,7 +1044,8 @@ int main(void)
         observe_boot_flashcart(&rows[find_test(BOOT_FLASHCART_ID)].result);
     isviewer_available = debug_init_emulog();
     publish();
-    display_init(RESOLUTION_320x240, DEPTH_16_BPP, 2, GAMMA_NONE, FILTERS_RESAMPLE);
+    unsigned framebuffers = get_memory_size() <= ACCU_BASE_RAM_BYTES ? 1 : 2;
+    display_init(RESOLUTION_320x240, DEPTH_16_BPP, framebuffers, GAMMA_NONE, FILTERS_RESAMPLE);
     joypad_init();
     pads_running = true;
     last_page_change = TICKS_READ();

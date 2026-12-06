@@ -42,11 +42,16 @@ static void remember_failure(enum probe probe, const struct accu_result *r)
     cohorts[probe].valid = true;
 }
 
-static _Alignas(8192) uint32_t pool[POOL_BYTES / 4] ACCU_FIXED_RDRAM(memory_pool);
-static _Alignas(8192) uint32_t dma_area[DMA_BYTES / 4] ACCU_FIXED_RDRAM(memory_dma);
-static _Alignas(64) uint16_t framebuffer[PIXELS] ACCU_FIXED_RDRAM(memory_scanout);
-static _Alignas(64) uint32_t fillbuffer[512 * 128 / 2] ACCU_FIXED_RDRAM(memory_fill);
-static _Alignas(8) uint32_t fill_commands[12] ACCU_FIXED_RDRAM(memory_commands);
+#define pool ACCU_SCRATCH_ARRAY(memory_pool, uint32_t)
+ACCU_SCRATCH_CHECK(memory_pool, (POOL_BYTES / 4) * sizeof(uint32_t), 8192);
+#define dma_area ACCU_SCRATCH_ARRAY(memory_dma, uint32_t)
+ACCU_SCRATCH_CHECK(memory_dma, (DMA_BYTES / 4) * sizeof(uint32_t), 8192);
+#define framebuffer ACCU_SCRATCH_ARRAY(memory_scanout, uint16_t)
+ACCU_SCRATCH_CHECK(memory_scanout, (PIXELS) * sizeof(uint16_t), 64);
+#define fillbuffer ACCU_SCRATCH_ARRAY(memory_fill, uint32_t)
+ACCU_SCRATCH_CHECK(memory_fill, (512 * 128 / 2) * sizeof(uint32_t), 64);
+#define fill_commands ACCU_SCRATCH_ARRAY(memory_commands, uint32_t)
+ACCU_SCRATCH_CHECK(memory_commands, (12) * sizeof(uint32_t), 8);
 /* Keep restoration storage after the aligned DMA and VI working sets. */
 static uint32_t dmem_backup[1024]
     __attribute__((section(".gnu.linkonce.b.accu64_memory_dmem_backup")));
@@ -58,7 +63,8 @@ static bool owns_sp, owns_vi;
 static enum probe active_probe;
 static bool owns_contender, contender_inflight;
 static uint32_t saved_cursor[2], saved_flags;
-static uint32_t source_words[16] ACCU_FIXED_RDRAM(memory_source);
+#define source_words ACCU_SCRATCH_ARRAY(memory_source, uint32_t)
+ACCU_SCRATCH_CHECK(memory_source, (16) * sizeof(uint32_t), _Alignof(uint32_t));
 static uint32_t saved_contender_mask, contender_mask_clear;
 static volatile uint32_t *const ai = (void *)0xa4500000;
 static volatile uint32_t *const pi = (void *)0xa4600000;
@@ -610,7 +616,7 @@ const struct accu_test accu_memory_tests[] = {
     ACCU_OBSERVATION(972, "mem.refresh.edge-width.max", refresh_width),
     ACCU_OBSERVATION(973, "mem.refresh.start-phase.min", refresh_phase_lo),
     ACCU_OBSERVATION(974, "mem.refresh.start-phase.max", refresh_phase_hi),
-    {CPU_COPY64_ID, "mem.cached-ld-copy64", accu_cpu_copy64_case},
+    ACCU_EXPANSION_TEST(CPU_COPY64_ID, "mem.cached-ld-copy64", accu_cpu_copy64_case),
     {0},
 };
 #undef PROBE_ROWS

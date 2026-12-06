@@ -181,7 +181,8 @@ static volatile uint32_t *const wrap_low = (void *)0xa0000000;
 static void *const wrap_cached = (void *)0x80000000;
 static uint32_t wrap_saved[0x400 / sizeof(uint32_t)]
     __attribute__((section(".gnu.linkonce.b.accu64_wrap_saved")));
-static _Alignas(64) uint32_t wrap_pixel[4] ACCU_FIXED_RDRAM(rdp_wrap_pixel);
+#define wrap_pixel ACCU_SCRATCH_ARRAY(rdp_wrap_pixel, uint32_t)
+ACCU_SCRATCH_CHECK(rdp_wrap_pixel, (4) * sizeof(uint32_t), 64);
 static uint32_t wrap_pending[2] __attribute__((aligned(16)));
 static uint32_t wrap_sr;
 static unsigned wrap_bytes;
@@ -553,8 +554,8 @@ const struct accu_test accu_rdp_tests[] = {
     {RDP_PARTIAL_FREEZE_ID, "rdp.fetch.partial-triangle-freeze-end-only", accu_rdp_partial_freeze},
     ACCU_OBSERVATION(RDP_BOOT_TMEM_ID, "rdp.boot-tmem", accu_rdp_boot_tmem_result),
     {RDP_TMEM_LINE_ID, "rdp.copy16-0d-tmem-render-line-3", accu_copy_tmem_line},
-    {RSP_IMEM_HALT_ID, "rsp.imem-halt-queued-drain", accu_imem_halt_drained},
-    {RSP_IMEM_HALT_BLOCKED_ID, "rsp.imem-halt-blocked-dpc", accu_imem_halt_blocked},
+    ACCU_EXPANSION_TEST(RSP_IMEM_HALT_ID, "rsp.imem-halt-queued-drain", accu_imem_halt_drained),
+    ACCU_EXPANSION_TEST(RSP_IMEM_HALT_BLOCKED_ID, "rsp.imem-halt-blocked-dpc", accu_imem_halt_blocked),
 #if ACCU64_RDP_FROZEN_QUEUE
     {RDP_FROZEN_QUEUE_ID, "rdp.copy16-frozen-pending-range", accu_rdp_frozen_queue},
 #endif

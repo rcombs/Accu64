@@ -11,6 +11,7 @@ BEGIN = re.compile(r"ACCU64/1 BEGIN (\d+) (\d+)")
 END = re.compile(r"ACCU64/1 END (\d+)")
 ROW = re.compile(r"ACCU64/1 (\d+) (MATCH|DIFFERENT|PENDING|OBSERVED|SKIPPED|FAULT|EXPECTED|TIMING) (.+)")
 ON_DEMAND_IDS = frozenset({39, 233, 559}) | frozenset(range(514, 519)) | frozenset(range(570, 578)) | frozenset(range(580, 586))
+EXPANSION_IDS = frozenset({387, 389, 390, 391, 858, 1035, 1036, 1037, 1044, 1045, 1047, 1106, 1107, 1108, 1112}) | frozenset(range(393, 400))
 
 
 def batches(text):
@@ -56,6 +57,7 @@ def batches(text):
 
 def issues(rows, allowed_boot=(), allow_fast=False):
     bad = []
+    base_ram = rows.get(160, ())[:2] == ("OBSERVED", (0x400000, 0, 0))
     for id, (kind, values, name) in rows.items():
         if kind == "EXPECTED" and (id != 1 or (values[0] >> 2) & 31 != 9):
             bad.append((id, "UNEXPECTED EXCEPTION", values, name))
@@ -74,6 +76,8 @@ def issues(rows, allowed_boot=(), allow_fast=False):
         if id == 1235 and kind == "SKIPPED" and values == (0x80000, 0, 0):
             continue  # Targeted free-running Count rollover can take a full lap.
         if id in ON_DEMAND_IDS and kind == "SKIPPED" and values == (0x100000, 0, 0):
+            continue
+        if base_ram and id in EXPANSION_IDS and kind == "SKIPPED" and values == (0x200000, 0, 0):
             continue
         if allow_fast and (412 <= id <= 415 or 824 <= id <= 835) and kind == "SKIPPED" and values[0] == 0x20000:
             continue

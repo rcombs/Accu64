@@ -13,7 +13,8 @@ static volatile uint32_t *const mi_mask = (void *)0xa430000c;
 static volatile uint32_t *const sp_regs = (void *)0xa4040000;
 static volatile uint32_t *const dmem = (void *)0xa4000000;
 static volatile uint32_t *const sp_pc = (void *)0xa4080000;
-extern _Alignas(ACCU_OPAQUE_ALIGN) uint8_t accu_opaque_workspace[ACCU_OPAQUE_BYTES];
+#define accu_opaque_workspace ACCU_SCRATCH_ARRAY(opaque_workspace, uint8_t)
+ACCU_SCRATCH_CHECK(opaque_workspace, (ACCU_OPAQUE_BYTES) * sizeof(uint8_t), ACCU_OPAQUE_ALIGN);
 
 struct bracket { uint32_t lo, hi; };
 struct status_sample { struct bracket ticks; uint32_t status; };

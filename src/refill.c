@@ -45,7 +45,8 @@ extern const uint32_t accu_refill_probe_begin[], accu_refill_probe_end[];
 extern const uint32_t accu_refill_follower[], accu_refill_dependent_word[];
 extern const uint32_t accu_refill_count_begin[];
 
-static _Alignas(32) uint32_t refill_code[PROBE_BYTES / 4] ACCU_FIXED_RDRAM(refill_code);
+#define refill_code ACCU_SCRATCH_ARRAY(refill_code, uint32_t)
+ACCU_SCRATCH_CHECK(refill_code, (PROBE_BYTES / 4) * sizeof(uint32_t), 32);
 _Static_assert(PRIME_OFFSET + LINE_BYTES <= sizeof accu_dcache_scratch, "Refill cache scratch");
 static volatile uint32_t *const vi_control = (void *)0xa4400000u;
 static volatile const uint32_t *const sp_status = (void *)0xa4040010u;

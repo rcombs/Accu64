@@ -25,6 +25,7 @@ struct text_chunk;
 typedef void (*refresh_text_line)(struct text_chunk *, const char *, ...);
 extern const struct accu_test accu_refresh_contention_tests[];
 void accu_refresh_contention_batch(bool);
+bool accu_refresh_contention_workspace_available(void);
 void accu_refresh_contention_emit(unsigned, struct text_chunk *, refresh_text_line);
 #endif
 #endif

@@ -12,16 +12,18 @@ enum {
     SP_READ,
     SP_WRITE,
     RDP_FILL,
-    WORDS = 16384,
+    WORDS = ACCU_REFRESH_MEMORY_BYTES / sizeof(uint32_t),
     RI_ENABLE = 1u << 17,
     RI_BANK = 1u << 16,
     TAG = 0x651ac237,
     FILL = 0x39cf39cf,
     DPC_ACTIVE = 0x740
 };
-static _Alignas(8192) uint32_t memory[WORDS] ACCU_FIXED_RDRAM(refresh_memory);
+#define accu_refresh_memory ACCU_SCRATCH_ARRAY(refresh_memory, uint32_t)
+ACCU_SCRATCH_CHECK(refresh_memory, (WORDS) * sizeof(uint32_t), ACCU_REFRESH_MEMORY_ALIGN);
 static uint32_t sp_backup[1024] __attribute__((section(".gnu.linkonce.b.accu64_refresh_backup")));
-static _Alignas(8) uint32_t commands[12] ACCU_FIXED_RDRAM(refresh_commands);
+#define commands ACCU_SCRATCH_ARRAY(refresh_commands, uint32_t)
+ACCU_SCRATCH_CHECK(refresh_commands, (12) * sizeof(uint32_t), 8);
 static volatile uint32_t *const vi = (void *)0xa4400000u;
 static volatile uint32_t *const sp = (void *)0xa4040000u;
 static volatile uint32_t *const dmem = (void *)0xa4000000u;
@@ -30,6 +32,7 @@ static volatile uint32_t *const mi = (void *)0xa4300000u;
 static volatile uint32_t *const ri = (void *)0xa4700010u;
 static uint32_t saved_vi, saved_sp_mem, saved_sp_dram, saved_dp_flags, saved_dp_mask;
 static unsigned owner;
+static bool workspace_needs_drain;
 static bool batch;
 static struct {
     bool valid, ready;
@@ -71,6 +74,7 @@ static bool drain(unsigned group)
 static void restore(void)
 {
     bool idle = owner < SP_READ || drain(owner);
+    workspace_needs_drain = !idle;
     if (idle && (owner == SP_READ || owner == SP_WRITE)) {
         for (unsigned i = 0; i < 1024; ++i)
             dmem[i] = sp_backup[i];
@@ -84,6 +88,14 @@ static void restore(void)
     }
     *vi = saved_vi;
     sync_cpu();
+}
+
+bool accu_refresh_contention_workspace_available(void)
+{
+    /* A failed drain can leave DMA in the shared RSP workspace. */
+    if (workspace_needs_drain && drain(owner))
+        workspace_needs_drain = false;
+    return !workspace_needs_drain;
 }
 
 void accu_refresh_contention_batch(bool enabled)
@@ -120,10 +132,10 @@ static bool claim(struct accu_result *r, unsigned group)
     }
     if (!accu_refresh_begin(r))
         return false;
-    data_cache_hit_writeback_invalidate(memory, sizeof memory);
+    data_cache_hit_writeback_invalidate(accu_refresh_memory, sizeof accu_refresh_memory);
     if (group == RDP_FILL) {
         const uint32_t list[] = {
-            0xff1001ff, phys(memory), 0xed000000, 0x00800100, 0xef300000, 0,
+            0xff1001ff, phys(accu_refresh_memory), 0xed000000, 0x00800100, 0xef300000, 0,
             0xf7000000, FILL,         0xf67fc0fc, 0,          0xe9000000, 0,
         }; /* RGBA16, 512x64, fill cycle, then FullSync. */
         for (unsigned i = 0; i < 12; ++i)
@@ -135,10 +147,10 @@ static bool claim(struct accu_result *r, unsigned group)
 
 static void prepare(unsigned group)
 {
-    volatile uint32_t *ram = UncachedAddr(memory);
+    volatile uint32_t *ram = UncachedAddr(accu_refresh_memory);
     if (group < SP_READ) {
-        data_cache_hit_writeback_invalidate(memory, 1024);
-        uintptr_t alias = (uintptr_t)(group == HOT ? memory : (void *)ram);
+        data_cache_hit_writeback_invalidate(accu_refresh_memory, 1024);
+        uintptr_t alias = (uintptr_t)(group == HOT ? accu_refresh_memory : (void *)ram);
         for (unsigned i = 0; i < 64; ++i)
             ram[4 * i] = alias + ((i + 1) % 64) * 16;
     } else if (group == SP_READ) {
@@ -156,7 +168,7 @@ static void prepare(unsigned group)
     }
     if (group == SP_READ || group == SP_WRITE) {
         sp[0] = 0;
-        sp[1] = phys(memory);
+        sp[1] = phys(accu_refresh_memory);
     }
     if (group == RDP_FILL)
         dp[0] = phys(commands);
@@ -197,23 +209,23 @@ static void device_sample(unsigned group, struct refresh_contention_sample *s)
 
 static uint32_t verify(unsigned group, const struct refresh_contention_sample *s)
 {
-    volatile uint32_t *ram = UncachedAddr(memory);
+    volatile uint32_t *ram = UncachedAddr(accu_refresh_memory);
     uint32_t failed = 0;
     if (group < SP_READ) {
-        uintptr_t alias = (uintptr_t)(group == HOT ? memory : (void *)ram);
+        uintptr_t alias = (uintptr_t)(group == HOT ? accu_refresh_memory : (void *)ram);
         if (s->value != alias)
             failed |= 1;
         for (unsigned i = 0; i < 64; ++i)
             if (ram[4 * i] != alias + ((i + 1) % 64) * 16)
                 failed |= 2;
     } else if (group == SP_READ) {
-        if (sp[0] != 0 || sp[1] != phys(memory) + sizeof memory)
+        if (sp[0] != 0 || sp[1] != phys(accu_refresh_memory) + sizeof accu_refresh_memory)
             failed |= 4;
         for (unsigned i = 0; i < 1024; ++i)
             if (dmem[i] != (TAG ^ (WORDS - 1024 + i)))
                 failed |= 8;
     } else if (group == SP_WRITE) {
-        if (sp[0] != 0 || sp[1] != phys(memory) + sizeof memory)
+        if (sp[0] != 0 || sp[1] != phys(accu_refresh_memory) + sizeof accu_refresh_memory)
             failed |= 4;
         for (unsigned i = 0; i < WORDS; ++i)
             if (ram[i] != (TAG ^ (i % 1024)))
@@ -274,7 +286,7 @@ static void contention_case(struct accu_result *r, unsigned group, unsigned metr
                 s->edge_lo = edge.lower;
                 s->edge_hi = edge.upper;
                 if (group < SP_READ)
-                    accu_refresh_load((uintptr_t)(group == HOT ? memory : UncachedAddr(memory)),
+                    accu_refresh_load((uintptr_t)(group == HOT ? accu_refresh_memory : UncachedAddr(accu_refresh_memory)),
                                       phase, s);
                 else
                     device_sample(group, s);

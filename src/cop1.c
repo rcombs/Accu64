@@ -90,9 +90,7 @@ static const cache_probe cache_probes[] = {
 };
 
 /* Both tags occupy private RAM and use the standalone target's D-cache index. */
-_Alignas(ALIAS_BYTES) uint32_t
-    accu_cop1_cache_window[(INDEX_OFFSET + ALIAS_BYTES + LINES * LINE_BYTES) / sizeof(uint32_t)]
-    ACCU_FIXED_RDRAM(cop1_cache_window);
+ACCU_SCRATCH_CHECK(cop1_cache_window, INDEX_OFFSET + ALIAS_BYTES + LINES * LINE_BYTES, ALIAS_BYTES);
 static struct cache_result cache_readback;
 
 static void flush_cache_window(uintptr_t target)

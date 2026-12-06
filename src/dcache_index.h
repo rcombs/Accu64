@@ -7,6 +7,7 @@
 
 #ifndef __ASSEMBLER__
 #include "accu64.h"
+#include "rdram_fixtures.h"
 
 enum { DCACHE_INDEX_FIRST = 32, DCACHE_INDEX_ARMS = 4, DCACHE_INDEX_REPEATS = 4 };
 
@@ -27,7 +28,7 @@ struct dcache_index_trace {
 };
 
 /* Separate cache fixtures initialize this aligned buffer before each use. */
-extern uint32_t accu_dcache_scratch[DCACHE_INDICES * 4];
+#define accu_dcache_scratch ACCU_SCRATCH_ARRAY(dcache_scratch, uint32_t)
 extern const struct accu_test accu_dcache_index_tests[];
 volatile const struct dcache_index_trace *accu_dcache_index_trace(unsigned id);
 #endif

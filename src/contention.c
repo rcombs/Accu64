@@ -44,15 +44,24 @@ bool accu_contention_extended(unsigned id)
     return false;
 }
 
-static _Alignas(16) uint32_t ring[256] ACCU_FIXED_RDRAM(contention_ring);
-static _Alignas(64) uint16_t scanout[320 * 240] ACCU_FIXED_RDRAM(contention_scanout);
-static _Alignas(64) uint32_t pixels[GPU_WORDS] ACCU_FIXED_RDRAM(contention_pixels);
-static _Alignas(8) uint32_t commands[18] ACCU_FIXED_RDRAM(contention_commands);
-static _Alignas(8192) uint32_t audio[256] ACCU_FIXED_RDRAM(contention_audio);
-static _Alignas(16) uint32_t sp_source[SP_BYTES / 4] ACCU_FIXED_RDRAM(contention_sp);
-static _Alignas(16) uint32_t pi_target[PI_BYTES / 4] ACCU_FIXED_RDRAM(contention_pi);
-static _Alignas(16) uint32_t si_target[16] ACCU_FIXED_RDRAM(contention_si);
-static uint32_t pif_words[16] ACCU_FIXED_RDRAM(contention_pif);
+#define ring ACCU_SCRATCH_ARRAY(contention_ring, uint32_t)
+ACCU_SCRATCH_CHECK(contention_ring, (256) * sizeof(uint32_t), 16);
+#define scanout ACCU_SCRATCH_ARRAY(contention_scanout, uint16_t)
+ACCU_SCRATCH_CHECK(contention_scanout, (320 * 240) * sizeof(uint16_t), 64);
+#define pixels ACCU_SCRATCH_ARRAY(contention_pixels, uint32_t)
+ACCU_SCRATCH_CHECK(contention_pixels, (GPU_WORDS) * sizeof(uint32_t), 64);
+#define commands ACCU_SCRATCH_ARRAY(contention_commands, uint32_t)
+ACCU_SCRATCH_CHECK(contention_commands, (18) * sizeof(uint32_t), 8);
+#define audio ACCU_SCRATCH_ARRAY(contention_audio, uint32_t)
+ACCU_SCRATCH_CHECK(contention_audio, (256) * sizeof(uint32_t), 8192);
+#define sp_source ACCU_SCRATCH_ARRAY(contention_sp, uint32_t)
+ACCU_SCRATCH_CHECK(contention_sp, (SP_BYTES / 4) * sizeof(uint32_t), 16);
+#define pi_target ACCU_SCRATCH_ARRAY(contention_pi, uint32_t)
+ACCU_SCRATCH_CHECK(contention_pi, (PI_BYTES / 4) * sizeof(uint32_t), 16);
+#define si_target ACCU_SCRATCH_ARRAY(contention_si, uint32_t)
+ACCU_SCRATCH_CHECK(contention_si, (16) * sizeof(uint32_t), 16);
+#define pif_words ACCU_SCRATCH_ARRAY(contention_pif, uint32_t)
+ACCU_SCRATCH_CHECK(contention_pif, (16) * sizeof(uint32_t), _Alignof(uint32_t));
 static uint32_t sp_backup[1024], rom_words[2];
 static volatile uint32_t *const vi = (void *)0xa4400000;
 static volatile uint32_t *const dp = (void *)0xa4100000;
@@ -66,7 +75,7 @@ static uint32_t saved_sr, saved_vi[14], saved_masks, saved_dp_flags;
 static uint32_t saved_sp_mem, saved_sp_dram, saved_pi_mem, saved_pi_cart, saved_si_mem;
 static bool saved_pi_irq;
 static unsigned owned, inflight, command_bytes, audio_bytes, pixel_words;
-static bool pixels_dma_may_be_active;
+static unsigned pending_drain;
 uint32_t volatile accu_mix_launched;
 static bool in_kernel;
 static unsigned slot_extra;
@@ -109,29 +118,37 @@ static void acknowledge(unsigned unit)
     if (unit == SI) si[6] = 0;
 }
 
+static void restore_unit(unsigned unit)
+{
+    acknowledge(unit);
+    if (unit == DP) dp[3] = flags(saved_dp_flags);
+    if (unit == AI) ai[2] = 0;
+    if (unit == SP) {
+        for (unsigned i = 0; i < 1024; ++i) dmem[i] = sp_backup[i];
+        sp[0] = saved_sp_mem; sp[1] = saved_sp_dram;
+    }
+    if (unit == PI) { pi[0] = saved_pi_mem; pi[1] = saved_pi_cart; }
+    if (unit == SI) si[0] = saved_si_mem;
+    if (unit != SP) {
+        unsigned bit = irq_index(unit);
+        mi[3] = (saved_masks & (1u << bit) ? 2u : 1u) << (2 * bit);
+    }
+}
+
 static void restore(void)
 {
     if (in_kernel) inflight = launched_units();
     for (unsigned unit = 1; unit <= SI; unit <<= 1) {
         if (!(owned & unit)) continue;
         if ((inflight & unit) && !drain(unit)) {
-            if (unit == AI) ai[2] = 0;
-            if (unit == DP) pixels_dma_may_be_active = true;
-            continue; /* Leave a late test-owned IRQ masked on failure. */
+            /* A late test-owned transfer keeps its scratch view and IRQ mask. */
+            if (unit == AI)
+                ai[2] = 0;
+            else
+                pending_drain |= unit;
+            continue;
         }
-        acknowledge(unit);
-        if (unit == DP) dp[3] = flags(saved_dp_flags);
-        if (unit == AI) ai[2] = 0;
-        if (unit == SP) {
-            for (unsigned i = 0; i < 1024; ++i) dmem[i] = sp_backup[i];
-            sp[0] = saved_sp_mem; sp[1] = saved_sp_dram;
-        }
-        if (unit == PI) { pi[0] = saved_pi_mem; pi[1] = saved_pi_cart; }
-        if (unit == SI) si[0] = saved_si_mem;
-        if (unit != SP) {
-            unsigned bit = irq_index(unit);
-            mi[3] = (saved_masks & (1u << bit) ? 2u : 1u) << (2 * bit);
-        }
+        restore_unit(unit);
     }
     accu_vi_stop_scanout();
     for (unsigned i = 1; i < 14; ++i) if (i != 4) vi[i] = saved_vi[i];
@@ -140,14 +157,15 @@ static void restore(void)
     __asm__ volatile("mtc0 %0,$12; nop; nop; nop" :: "r"(saved_sr) : "memory");
 }
 
-bool accu_contention_pcm_available(struct accu_result *result)
+bool accu_contention_workspace_available(void)
 {
-    /* A late RDP write could overwrite silence while AI is reading it. */
-    if (pixels_dma_may_be_active) {
-        accu_skip(result, 4);
-        return false;
+    for (unsigned unit = 1; pending_drain && unit <= SI; unit <<= 1) {
+        if ((pending_drain & unit) && drain(unit)) {
+            restore_unit(unit);
+            pending_drain &= ~unit;
+        }
     }
-    return true;
+    return !pending_drain;
 }
 
 static bool claim(struct accu_result *r, const struct profile *p)
@@ -208,7 +226,6 @@ static bool claim(struct accu_result *r, const struct profile *p)
     dp[3] = flags(0); dp[0] = phys(commands); sync_cpu();
     inflight |= DP; dp[1] = phys(commands) + 8;
     if (!drain(DP)) { accu_exact(r, 1u << 7, 0); return false; }
-    pixels_dma_may_be_active = false;
     acknowledge(DP); inflight &= ~DP;
     unsigned height = p->long_window ? 512 : 128;
     unsigned fills = p->long_window ? 4 : 1;

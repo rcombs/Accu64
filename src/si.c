@@ -37,7 +37,8 @@ struct si_scratch {
     uint32_t saved[WORDS];
 };
 
-static _Alignas(16) struct si_scratch scratch ACCU_FIXED_RDRAM(si_scratch);
+#define scratch (*(struct si_scratch *)ACCU_SCRATCH(si_scratch))
+ACCU_SCRATCH_CHECK(si_scratch, sizeof(struct si_scratch), 16);
 static uint32_t saved_dram;
 static bool saved_mask, changed_packet;
 
@@ -941,7 +942,8 @@ static void controller_timing(struct accu_result *result, unsigned mask, unsigne
 
 #define VISIBILITY_SENTINEL UINT32_C(0x8ba7dce1)
 
-static _Alignas(2048) uint32_t visibility_packet[ZONE_WORDS] ACCU_FIXED_RDRAM(si_visibility);
+#define visibility_packet ACCU_SCRATCH_ARRAY(si_visibility, uint32_t)
+ACCU_SCRATCH_CHECK(si_visibility, (ZONE_WORDS) * sizeof(uint32_t), 2048);
 static struct si_visibility_trace visibility_traces[2] __attribute__((aligned(16)));
 static bool visibility_ready[2];
 

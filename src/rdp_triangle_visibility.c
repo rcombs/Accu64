@@ -23,7 +23,8 @@ static const uint32_t cutoffs[] = {64, 128, 192, 272, 448, 640, 1024};
 enum { CUTS = sizeof cutoffs / sizeof *cutoffs, TRIALS = ARMS * LANES * CUTS };
 static volatile uint32_t *const vi = (void *)0xa4400000;
 static volatile uint32_t *const ai = (void *)0xa4500000;
-extern _Alignas(ACCU_OPAQUE_ALIGN) uint8_t accu_opaque_workspace[ACCU_OPAQUE_BYTES];
+#define accu_opaque_workspace ACCU_SCRATCH_ARRAY(opaque_workspace, uint8_t)
+ACCU_SCRATCH_CHECK(opaque_workspace, (ACCU_OPAQUE_BYTES) * sizeof(uint8_t), ACCU_OPAQUE_ALIGN);
 
 struct bracket { uint32_t lo, hi; };
 struct state {

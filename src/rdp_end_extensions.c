@@ -39,7 +39,8 @@ static const uint32_t paint[2] = {0x07c107c1u, 0xf801f801u};
 static const uint32_t clear_color = 0x22232223, clear_depth = 0xfffcfffc, guard = 0x716d9bc3;
 static volatile uint32_t *const vi = (void *)0xa4400000;
 static volatile uint32_t *const ai = (void *)0xa4500000;
-extern _Alignas(ACCU_OPAQUE_ALIGN) uint8_t accu_opaque_workspace[ACCU_OPAQUE_BYTES];
+#define accu_opaque_workspace ACCU_SCRATCH_ARRAY(opaque_workspace, uint8_t)
+ACCU_SCRATCH_CHECK(opaque_workspace, (ACCU_OPAQUE_BYTES) * sizeof(uint8_t), ACCU_OPAQUE_ALIGN);
 
 struct bracket { uint32_t lo, hi; };
 struct sample {
@@ -3986,5 +3987,6 @@ const struct accu_test accu_rdp_end_issue_tests[] = {
     {RSP_DMA_512_VIS_ID, "rsp.dma.rsp-busy-512", dma_visibility512},
     {RDP_SHORT_ROWS_ID, "rdp.short-row-matched-end", short_rows_matched_end},
     {RSP_DMEM_READ_ID, "rsp.dma.cpu-dmem-read-during-queue", dmem_read_during_dma},
+    {RDP_OPAQUE_CROSS_PLACEMENT_ID, "rdp.opaque-triangle-boundary-placement", accu_rdp_opaque_cross_placement},
     {0},
 };
