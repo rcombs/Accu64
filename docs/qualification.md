@@ -1,5 +1,63 @@
 # Console qualification
 
+## Hit Writeback Invalidate D, SYNC and uncached stores
+
+Standalone ROM
+`4855aa6c644f1532d3034fdedef813a658fcca3590bf64f0fa7b62a2c9497080`
+passed all 2,304 data arms across three independent cold direct
+SummerCart64 NTSC boots with an Expansion Pak, four neutral
+controllers and libdragon `e356bf3f56f7`. The cached bodies
+share address `8003B240`. The unshifted lines are at physical
+`0AEAF0` and `062BF0`, which use distinct cache indices. The
+separate placement adds 16 to both addresses.
+[Fixture and decoder](memory.md#hit-writeback-invalidate-d-sync-and-uncached-stores)
+
+The opening Count sample followed the beam anchor's upper
+timestamp by 2,083–2,202 Count. The post-body
+beam read still saw halfline 4 or 114 as requested. Both
+windows ran visible and H_START zero. Every selector request
+matched, and the Count and half stamps give a 20-CPU-cycle
+selector-to-opening advance. All six opening phases occurred
+in every cohort.
+
+The first two cold boots gave the following exact Count
+table. The independent third boot repeated it in every arm.
+
+| Resident lines | Short, half 0 | Short, half 1 | Full, either half | Dirty minus clean |
+| --- | ---: | ---: | ---: | ---: |
+| Both clean | 10 | 9 | 11 | +0 |
+| Dirty left | 12 | 11 | 13 | +2 |
+| Dirty right | 12 | 11 | 13 | +2 |
+| Both dirty | 14 | 13 | 15 | +4 |
+
+The full-minus-short contrast was +1 Count at opening half 0
+and +2 at half 1. The phase-matched visible-minus-blank and
+shifted-minus-unshifted contrasts were zero in this schedule.
+The Count bracket covers the instruction sequence. Separate
+backing reads verified both dirty writebacks, the full-arm
+store values, and the unchanged clean tails. Reloads and guards
+passed independently. The packet also retains DPC cursors and
+raw device state.
+
+The exact-ROM ares executable `c2f77240a7e0` and Mupen core
+`6844ca45ae9e` both passed the data checks and missed all
+768 Count results. Ares shows +20 Count for either single
+dirty line and +40 for both, relative to clean. Its signed
+deviations from silicon are −6, +12 and +30 Count for zero,
+one and two dirty lines. Mupen shows zero dirty-minus-clean
+throughout and deviations of −6, −8 and −10 Count. Mupen
+also had one selector-to-opening transition that differed
+from its other visits.
+
+The original warmup-to-stage setup-clock reports are
+separate observations. Their blank dirty-minus-clean
+difference was +7 to +8 Count on X7 and SC64 and +19 to
++20 on the two ares builds. The visible comparison gave
+−50 to +68 on hardware and +19 to +22 on ares. The
+ROM-indexed archive retains these receipt identities
+alongside the new raw packets, beam and phase brackets,
+data witnesses and native comparisons.
+
 ## Short width-one RGBA16 LoadBlock
 
 Standalone ROM
