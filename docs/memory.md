@@ -397,6 +397,43 @@ direction and the change in alternating dirty-minus-clean cost
 from one to two walker misses, using separate closed and visible
 bands. [Console qualification](qualification.md#dirty-victims-with-two-intervening-walker-loads)
 
+#### Preloaded walker address control
+
+The paired cartridge retains the original walk's arena, all data
+addresses and cache indices, and the PCM and scanout placements.
+The same two visits cross the original miss, store, traversal,
+audio and aperture arms. Each visit runs both schedules at the
+same VI anchors, with their order reversed on the second visit.
+
+The 512 steps use a four-state loop. Both schedules preload
+the same two walker addresses and next primary address per
+state before Count starts. Both execute the same four LW
+slots, two stores, checksum update, and branch in each step.
+The first three branches of a group target the next step.
+The fourth returns to the start of the group. Each template
+is copied to the same executable address and made visible to
+the instruction cache before warming the loop.
+
+Only the base-register fields of the 16 timed LW instructions
+differ between templates. The dependent version gets those bases
+from the chain. The preloaded version uses the supplied addresses
+for the two walkers, checksum read, and next primary. Both keep
+the loaded links and payloads, checksum, endpoint, backing stamps,
+guards, and observed AI progress checks.
+
+```sh
+make -C tests/cache_victim_walk N64_INST=/path/to/libdragon cache-victim-dependency.z64
+python3 tools/check_cache_victim_walk.py report.bin --summary --check-timing
+```
+
+The paired cartridge sends two walk packets in one USB report.
+The decoder keeps the absolute Count and signed contrasts for
+each schedule and subtracts matched dependent results from the
+preloaded results. It scores the same qualified changes in
+alternating dirty cost and the grouping direction on both.
+The original build target and raw packet format remain available.
+[Console qualification](qualification.md#preloaded-cache-walker-addresses)
+
 ## CPU parser and weighted pointer traversal
 
 Build with `gmake ACCU64_CPU_TRAVERSAL=1` and select ID 1018
