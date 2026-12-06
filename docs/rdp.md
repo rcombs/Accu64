@@ -1018,6 +1018,37 @@ are null because it does not sample CURRENT. Omit `--summary`
 for each visit's actual END, CURRENT and raw MI.DP brackets.
 [Console qualification](qualification.md#fixed-cadence-retained-mapped-dpc-work)
 
+#### Retained mapped work with AA0 and AA1
+
+The companion `rdp-vi-retained-aa.z64` runs the same
+17,904-byte generated list at the same mapped addresses,
+26 END targets and NTSC geometry. Each four-arm visit
+crosses VI_CONTROL AA0 (`0x13016`) and AA1 (`0x13116`)
+with visible and H_START-zero scanout. The mode and
+horizontal window are programmed in vblank and settle for
+a field. Launches and observers are the same as in the
+fixed MI polling fixture. Visit order reverses each time.
+
+The 37,112-byte packet records the actual VI control and
+beam, all END issue brackets, CURRENT and raw MI.DP. The
+summary preserves absolute intervals by mode, signed
+visible-minus-blank intervals within each AA mode, and
+AA0-minus-AA1 differences at the same aperture and
+between the two scanout effects. The tail from terminal
+CURRENT to raw DP is available from the cursor observer.
+The MI-only arm retains the matched polling control.
+
+```sh
+gmake -C tests/rdp_vi_fetch N64_INST=/path/to/pinned/libdragon rdp-vi-retained-aa.z64
+python3 tools/check_rdp_vi_retained_aa.py report.bin --check-timing --summary
+```
+
+`--check` verifies the device state, schedule, surfaces,
+guards and IRQ acknowledgement. `--check-timing` also
+scores the signed scanout effects and their cross-AA
+contrasts. Omit `--summary` to inspect each visit.
+[Console qualification](qualification.md#retained-mapped-dpc-work-with-aa0-and-aa1)
+
 ## Second retrace deadline with a graphics handoff
 
 The setup logs raw SP and AI state and can drain an inherited
