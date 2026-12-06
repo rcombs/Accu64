@@ -1,5 +1,60 @@
 # Console qualification
 
+## Queued SP DMA address rewrites
+
+Two independent cold NTSC N64 boots with an Expansion Pak and
+EverDrive-64 X7 ran standalone ROM
+`70394b1ef6e39bc86db5e354f3ca4d9e871b3eaca0d664a5e3066338fb7fc2e8`
+built with libdragon `e356bf3f56f7`. Each boot ran both bank
+directions and all four rewrite modes twice, with reciprocal
+visit order. [Fixture and decoder](rsp.md#address-writes-while-an-outgoing-dma-waits-in-the-fifo)
+
+In all 32 trials, RSP BUSY/FULL was `10` before the outgoing
+`WR_LEN` offer, `11` after the offer, and `11` after the rewrites.
+The RSP continued to read the primary IMEM/DRAM cursors while
+the queued write waited. The CPU also caught BUSY/FULL across
+both unchanged destination pairs in every trial.
+
+| Rewrite after WR_LEN | N64 source | N64 destination | Selected ares source | Selected ares destination |
+| --- | --- | --- | --- | --- |
+| Neither | Offered | Offered | Offered | Offered |
+| MEM only | Offered | Offered | Rewritten | Offered |
+| DRAM only | Offered | Offered | Offered | Rewritten |
+| Both | Offered | Offered | Rewritten | Rewritten |
+
+The physical DMEM-source arms wrote `D0234567 D089ABCD` and the
+IMEM-source arms wrote `1F234567 1F89ABCD`. Both wrote at `021008`.
+The rewrite destination at `021808` retained its guards and
+sentinels. Post-drain local cursors were `0008` and `1000`
+respectively, DRAM was `021010`, and both LENs were `00000FF8`.
+Both boots verified the entire primary IMEM result and guard
+ranges. Raw MI.SP remained clear at drain and asserted only
+after the CPU released the separate BREAK gate. ACK cleared it.
+
+The CPU snapshots after the drain signal spanned +2,530 to +3,087
+Count from release across both boots. The aperture includes CPU
+polling and the sequential MMIO reads. No exact Count window is
+scored.
+
+Selected ares `61d2149d` has the same RSP FIFO state transitions
+in all 16 trials. Its four unchanged controls pass. The 12
+rewrite trials use the rewritten fields and fail the corresponding
+payload, destination or cursor checks. Selected Mupen64Plus v28
+`6a72aebb` matches the final words, addresses, guards, and BREAK
+in all 16 trials. Its RSP snapshots see BUSY/FULL clear throughout
+and the primary cursor already drained, so they give no queued
+address-rewrite witness. The cartridge qualifies one eight-byte
+RSP-issued successor behind the tested incoming IMEM geometry.
+
+| Raw packet | SHA-256 |
+| --- | --- |
+| N64 A | `fc8b662a35e6088bfa80f021fd9c9cd7520501ed89e59c0383f5848898789d96` |
+| N64 B | `ef1c5c69287a0ca359345196557ce10fbf52da1bbc02de0af1451572e2ae1b0f` |
+| ares | `a8c50a5ef80dedd775cda21640b9aed085013cedc8b4e097d5840352428dfe01` |
+| Mupen64Plus | `75c10faa6679921b18e8d2c76d47b4918198c5cc6ee6996a3e8d07420f8374eb` |
+
+The validation archive is indexed by the standalone ROM SHA-256.
+
 ## CPU timing of AI register reads
 
 Two independent cold NTSC N64 boots with an Expansion Pak and
