@@ -54,6 +54,49 @@ warm FullSync and NOP controls remain separate.
 
 [Fixture and decoder](boot.md#cold-dpc-start-without-end)
 
+## Running SP interrupt and BREAK during queued DMA
+
+Two independent cold direct SummerCart64 NTSC boots of the
+standalone ROM
+`388426aa67c69bda928d7d19ebf8eaf4c78f4a1815d5d48bd64867b0d72b67c3`
+with libdragon `e356bf3f56f7` passed both arms. The fixture uses
+private source arrays with the original 2 KiB address phase.
+It does not depend on the original game's RDRAM addresses.
+
+Both measured first IRQs retained BUSY/FULL, SIG1/SIG2 and
+INTR_BREAK while HALT and BROKE were clear. STATUS remained
+`4FCC` at first ACK. The CPU-owned marker changed from 1 to 0
+after ACK and before the RSP release. The next sample was
+`4FCF` with MI.SP and IP2 set on BREAK, or `4FCD` with both
+clear on quiet HALT. The second ACK left both raw lines
+clear. Both descriptors remained live through that sample.
+
+| CPU Count bracket | BREAK arm | Quiet HALT |
+| --- | ---: | ---: |
+| Release to first raw IRQ | −26…+144 | +16…+56 |
+| First ACK to owner clear | +4,185…+4,232 | +4,100…+4,107 |
+| RSP release to terminal observation | −62…+243 | −4…+61 |
+| Terminal observation to DMA drain | +119,010…+119,416 | +119,209…+119,353 |
+
+The carryover at the terminal observation is an in-flight
+cursor in the primary source, with the IMEM bank selected.
+The two DRAM reads bracketed 41,912–42,168 primary payload
+bytes in the BREAK arm and 38,832–39,088 in the quiet arm.
+After drain, the local cursor was `F40`, DRAM was the secondary
+source plus 64, and both LEN aliases were `FF8`. The 16 queued
+words, both guards and resident instructions verified. The
+signed intervals include the sampling aperture and are
+retained separately from the structural pass conditions.
+
+Pinned ares passed all groups on the exact ROM. Pinned
+Mupen64Plus delivered and cleared both IRQs as expected and
+passed the owner, opcode and payload checks. It reached
+the queued transfer's terminal cursor before the first IRQ
+sample, with STATUS `4FC0` at that sample. It failed the
+separate DMA residency and cursor checks in both arms.
+
+[Fixture and decoder](rsp.md#running-sp-interrupt-and-break-during-queued-dma)
+
 ## Independent recovery and reserved test memory
 
 The captures use ROM
