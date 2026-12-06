@@ -1,5 +1,28 @@
 # Console qualification
 
+The numeric-order captures use ROM
+`bd9c6591d16b87173521438355b27592f27ecb73cd49797e95b79d11b708046f`
+(source `7640017`, libdragon `e356bf3f56f7`). An independent cold boot
+of `main` at `7eda99f` used ROM
+`3d951845cea8e8ee44b6651ccc4253ea39dcdcc6eb1fb1c6fc56345b2518a795`.
+Both used the same NTSC N64 with an Expansion Pak, four neutral
+controllers, and SummerCart64 direct boot. All 850 outcomes matched by
+ID: 354 exact matches, 145 timings in range, 284 observations, one
+expected fault, and 66 default skips. The candidate report lists IDs in
+ascending order. The results screenshot shows page 23 of 85 (IDs
+#312–321) with complete test titles. USB reruns of #24, #524 and #1157
+completed with expected results. All three optical packets matched
+their USB reports.
+
+On the candidate's cold run, #15 matched with incoming BadVAddr
+`FFFFFFFF` and used its own seed `A0123457` for the guarded exceptions.
+An intermediate build placed #1153's wait code on the same
+instruction-cache lines as its timed loop. Inlining that wait restored
+#1153 on the final ROM. #1157 passed the strict host timing checker on both
+cold runs and on the candidate's targeted rerun with the existing bounds.
+
+## Independent recovery and reserved test memory
+
 The captures use ROM
 `3d951845cea8e8ee44b6651ccc4253ea39dcdcc6eb1fb1c6fc56345b2518a795`
 (`bbff91f`, libdragon `e356bf3f56f7`) on an NTSC N64 with an Expansion
