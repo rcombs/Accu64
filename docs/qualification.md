@@ -1,5 +1,58 @@
 # Console qualification
 
+## CPU timing of AI register reads
+
+Two independent cold NTSC N64 boots with an Expansion Pak and
+EverDrive-64 X7 ran standalone ROM
+`5450a8925be46bf644575ddfc0a90c01627d5aefa6d908dd26a433833b7797c7`
+built with libdragon `e356bf3f56f7`. Both passed all 576
+instruction and readback trials per boot plus device, PCM guard,
+drain and ACK checks. Active sweeps captured a 24–32 byte LEN
+decrement. VI format and CPU interrupt delivery stayed disabled
+for each measured sweep. [Fixture and decoder](ai.md#cpu-timing-of-ai-register-reads)
+
+Values are CP0 Count ticks to the first stamp after the producer.
+The signed columns subtract the ALU from the corresponding read
+within a trial. Each boot and state contributes 64 paired samples.
+
+| Engine and AI state | ALU | AI_LEN | AI_STATUS | AI_LEN minus ALU | AI_STATUS minus ALU |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| N64 disabled-empty | 1 | 11–12 | 11–12 | +10 to +11 | +10 to +11 |
+| N64 enabled-empty | 1 | 11–14 | 11–12 | +10 to +13 | +10 to +11 |
+| N64 enabled-active | 1 | 11–12 | 11–12 | +10 to +11 | +10 to +11 |
+| ares, all three | 1 | 11 | 11 | +10 | +10 |
+| Mupen64Plus v28, all three | 1 | 1 | 1 | +0 | +0 |
+
+One of 128 enabled-empty AI_LEN reads took 14 Count. All
+others took 11–12 Count. The dependent-consumer stamp added
+one Count in every arm on both boots and both emulators.
+
+Selected ares `61d2149d` and Mupen64Plus `6a72aebb` both pass
+the device and instruction checks. ares passes the per-visit
+median timing check at the low edge of the physical band.
+Mupen64Plus misses the paired +10 to +11 Count band for both
+registers in all states.
+
+The separate qualified RI/VI matrix ROM
+`f38331a5344e43b105be409c7a4870bbd1dda40d9b0039dee02c6233836be7e6`
+provides an archived cross-check. Before branch demand, 394 of
+416 N64 enabled-empty AI_LEN brackets took 11–12 Count.
+Twenty-one took 13 and one took 14. All 96 enabled-active
+brackets took 11–12 Count. Selected ares took 11 and selected
+Mupen64Plus took 1 in every pre-demand bracket. The archived
+extraction uses the Count stamps surrounding the AI_LEN load
+before the branch, separately from the branch refill interval.
+
+| Raw packet | SHA-256 |
+| --- | --- |
+| N64 A | `b431f8b5f12e742f3b8fb8b475f1ee5d58dc83d3f3724cf1554b8ef3e7b384bc` |
+| N64 B | `f12f833355ec15a868c356bfa9230f37ab489d2dcf6c2feb1d1d21efc97070d0` |
+| ares | `1ebb5ac3b3abd926d5fa391b3e5374b15454eaec5b28376a693c63c296dc0972` |
+| Mupen64Plus | `f4db5833f9e1b5d4366f36104dba96e8cb51c6b87a5aed93af5e827e46eb5624` |
+
+The validation archive is indexed by the standalone ROM SHA-256.
+It includes the extraction from the earlier cartridge.
+
 ## Width-one 4 KiB LoadBlock holdout
 
 Two independent cold NTSC N64 boots with EverDrive-64 X7 ran
