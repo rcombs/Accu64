@@ -255,6 +255,68 @@ The archive indexed by the standalone ROM hash retains the raw
 wire captures, measured off intervals, exact native component
 receipts and separate retail-IPL3 witness receipts.
 
+
+### Compact pre-clear donor words
+
+The version 2 Stage 1 ROM
+`06fe4acda9cdff660e08c22fa83f7c76f0dee1d7442b8a7c8ac8714d897ee13f`
+adds three uncached word reads before its existing page copies.
+The same NTSC N64, Expansion Pak, SummerCart64 and pinned
+libdragon SDK qualified the three independent cold boots below.
+All entered Stage 1 with RI_SELECT `00` and sampled at `14`,
+after SDK mapping and calibration and before the bulk clear.
+The Count bracket covers all three compact reads. The four
+page checks, image and initialized controls passed, and every
+donor read returned zero after the clear.
+
+| SummerCart64 launch | Off (s) | `3675F4` | `3695EC` | `36B5E4` | Page word `36CD34` | Donor Count span |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Direct | 5.030 | `7FBFE791` | `00000000` | `FF73FFAB` | `00070081` | 1,291 |
+| Direct, long | 30.020 | `40004281` | `00000000` | `00000000` | `00040080` | 1,291 |
+| Bootloader → ROM | 5.030 | `00000000` | `00000000` | `00000000` | `00000000` | 1,290 |
+
+The later page copy agreed with the compact `3675F4` read in
+all three boots. In the original version 1 packets, `3675F4`
+was zero in the short-off direct and bootloader launches and
+`00000081` and `40000081` in the two long-off direct launches.
+The other donor addresses were outside those page windows.
+Selected Mupen64Plus core `5156cb4d` and ares executable
+`c2f77240` both passed the new ROM's controls and returned
+zero at all three addresses. Pre-clear values stay observational.
+
+Two additional SC64 receipts for the separate retail-IPL3 entry
+ROM `e570c720…`, with measured 5.030 s off each, sampled the
+three donors directly after IPL3 and before game setup. All
+three were zero on both boots. In the same packets `36CD34`
+was `00000000` and `00000080`. The corresponding native
+retail-IPL3 entry receipts also read zero at all three donors.
+The four earlier compact entry receipts above omitted these
+word samples.
+
+The separate terminal f7 game receipt uses ROM `b3f5c4b2…`
+and a 5.029 s direct launch. It preserves the stock CPU vectors
+and SP PC `D10`. The successive DRAM and RD_LEN reads place
+the active row 27 cursor at byte offsets `840` and `940`
+under the independently trapped descriptor. The `D0C` word
+lies at `91C`, with its parcel ending at `920`. The later IMEM
+read occurred after transfer retirement. The exact terminal packet
+confirmed `014D014D` at the earlier row 24, 25 and 26 donor
+addresses. The actual fetched opcode and the earlier contents
+of those words on that same boot remain open.
+
+| Stage 1 capture | Packet SHA-256 |
+| --- | --- |
+| Direct | `f913254b925761e817e1ee54628dbf33faa8a61dc34e9ecb8a2a9045aa623913` |
+| Direct, long | `99df8c658ceac785f9e1fce9c11204fa6cecad191aba9ab1171b95ef8ac6a167` |
+| Bootloader → ROM | `efe2815a8282d9a64f8d0833c1ff0cc2ffcf326829ce13d6a0cb59896bc9ba54` |
+| Selected Mupen64Plus | `44fab5c0330374c153837faa294f072c68603657c6dfdd970f9f09fec406bae7` |
+| Selected ares | `a2cd71c3bed656538412def2b7ae0b486120e54420c0b7be53abde797b931c88` |
+
+The new ROM-indexed archive retains the Stage 1 wire packets,
+the compact retail-IPL3 receipts, and the three terminal words
+with source packet and receipt hashes. The terminal memory
+dump remains in its original research archive.
+
 ## Paced DPC cursor visits and in-flight surfaces
 
 Two independent cold NTSC N64 boots used SummerCart64 direct boot,
