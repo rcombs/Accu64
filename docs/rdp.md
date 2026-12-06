@@ -2157,6 +2157,36 @@ The ROM is `tests/rdp_tmem_bank_redirect/tmem-dependency.z64`.
 Omit `--summary` to include the raw arrays.
 [Console qualification](qualification.md#in-flight-loadblock-destination-redirect)
 
+### Paced END-only LoadBlock redirect
+
+This standalone timing holdout uses the same tagged banks,
+COPY readback, and 96-byte command extent as the functional
+redirect fixture. It runs one bulk SetTile-only control,
+then 12 paired END-only append arms. The first END publishes
+six qwords through the first width-one LoadBlock. The CPU
+appends the other six qwords and FullSync with one more END
+write. START receives only its original write.
+
+At four planned delays (0, 96, 192, and 384 Count), the
+suffix either rewrites the active load tile, changes only
+SetTextureImage, or rewrites a separate preconfigured tile.
+The guest verifies both seeds and all guards, uncached
+sources, terminal CURRENT, and the acknowledged raw IRQ.
+The checker verifies indexed pixels across both banks and
+reports the exact split, the measured END-to-END gap, the
+pre-append CURRENT/STATUS/MI sample, and separate terminal
+CURRENT and raw DP brackets. The measured gaps include the
+observer's MMIO reads and may overlap at nearby targets.
+
+```sh
+gmake -C tests/rdp_tmem_append N64_INST=/path/to/pinned/libdragon
+python3 tools/check_rdp_tmem_append.py report.bin --check --summary
+```
+
+The ROM is `tests/rdp_tmem_append/tmem-dependency.z64`.
+Omit `--summary` to include both raw pixel arrays per arm.
+[Console qualification](qualification.md#paced-end-only-loadblock-redirect)
+
 ### Multi-row LoadTLUT and FullSync
 
 IDs 1119 and 1120 use a private RGBA16 texture image, source width 1,
