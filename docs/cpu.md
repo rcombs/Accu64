@@ -210,6 +210,38 @@ Collect the raw USB packet through the shared console queue. Omit
 in each sweep direction and playback history.
 [Console qualification](qualification.md#empty-ai-queue-demand-near-a-vi-line-transition)
 
+### Branch demand with matched refresh and VI windows
+
+This standalone cartridge keeps NTSC beam timing, VI_CONTROL `13016`,
+H_START zero and AI enabled with an empty queue. It crosses automatic
+RI refresh enabled or paused with two VI vertical windows: a passing
+window and an inverted window that closes vertical scanout. Both visits
+bracket VI_CURRENT 112→114 and schedule warm and cold branches around
+the projected edge at 116. The phase grid runs from −168 to +168 Count,
+including two far-phase controls. The Count/JALR body and target slot
+are shared with the enabled-empty and silent-AI fixtures.
+
+The refresh-off arm waits 2 µs after clearing enable and restores it
+immediately after the measurement. The fixture bounds each pause at
+6,000 Count and leaves at least 45 ms between pauses with refresh enabled.
+SP, DPC, PI and SI are idle. A separate silent-PCM sweep keeps refresh
+enabled and records AI_STATUS, two bracketed AI_LEN and VI_CURRENT
+reads around demand, and the directly observed preceding VI edge.
+An eight-byte LEN step is an observation of descriptor progress.
+
+```sh
+gmake -C tests/ifetch_refresh N64_INST="$HOME/Library/Developer/Accu64SDK/e356bf3f56f7"
+python3 tools/check_ifetch_refresh.py report.bin --check-contrasts --summary
+```
+
+Collect the raw USB packet through the shared console queue. Omit
+`--summary` for every raw Count and MMIO bracket. `--check` verifies
+the branch signature, device state and safety checks independently of
+timing. `--check-contrasts` also compares the −12 Count cold demand
+against each mode's flanks and the closed/paused arm, allowing a
+small flank-to-flank difference. Active-AI timing remains telemetry.
+[Console qualification](qualification.md#branch-demand-with-matched-refresh-and-vi-windows)
+
 ## Instruction cache after SP DMA
 
 Each arm writes a two-instruction function into a private aligned cache line, writes back the data cache, and calls the function through KSEG0 to warm the instruction cache. The function returns 42. An eight-byte SP-to-RDRAM DMA updates the return delay slot so the same function returns 43 when fetched from memory. The test verifies the new instruction through the uncached alias before executing one `CACHE` operation and calling the cached function again. [Fixture setup and controls](../src/cpu.c)
