@@ -784,6 +784,39 @@ lower pair and full color hash, which varied on hardware. The four
 trials seed red, blue, blue and red in that order.
 [Console qualification](qualification.md#force-blend-memory-color-and-first-extension-follow-up)
 
+##### Standalone RGB carry map
+
+The companion to #1161 draws two separated, constant-shade RGBA16
+rectangles with force blend enabled, IMAGE_READ clear and dithering
+disabled. Each is 96 pixels wide. The probe keeps six sampled rows
+at fixed coordinates and adds 0, 2, 16 or 64 covered rows ahead of
+the first sample. It records the first and last two pixels of each
+sampled row. It also scans every covered pixel for the first RGB
+difference from the initial pair, including in the added rows.
+
+A draw with IMAGE_READ enabled into a third image gives each trial
+the same preceding memory color. A second predecessor uses a red
+or blue seed and has its own IMAGE_READ switch. It draws either into
+the seeded scratch image or into a seeded strip of the measured
+image. The measured rectangles have independently selected
+background colors in both cases. A PipeSync and a FullSync or
+equal-width NOP precede the force-only draws. The CPU extends END
+on the same command range. Both predecessor readbacks, CURRENT,
+raw DP, ACK and the surrounding pixel guards are checked separately.
+
+```sh
+make -C tests/rdp_blender_map N64_INST=/path/to/libdragon
+python3 tools/check_rdp_blender_map.py report.bin --check-rgb --summary
+```
+
+The standalone guest emits a 47,176-byte raw USB packet.
+The decoder retains each RGBA16 sample, its RGB bits and its stored
+high coverage bit separately. Omit `--summary` for the row maps and
+matched seed, background, predecessor, target, sync and prefix
+comparisons. `--check` verifies completion, guards and the stored
+coverage bit. `--check-rgb` adds the qualified RGB landmarks.
+[Console qualification](qualification.md#force-only-blender-memory-rgb-map)
+
 ## VI scanout and paced FullSync
 
 IDs 378 and 379 compare the latency from the final CPU write to
