@@ -318,6 +318,40 @@ values and compare full surface hashes between schedules.
 [Raw report format](results.md#text) ·
 [Console qualification](qualification.md#rdp-fetch-backlog-across-paced-end-extensions)
 
+### Opaque RGBA16 width and END cadence
+
+The standalone cartridge crosses `24×16`, `48×8` and `48×16`
+footprints with near and far depth clears and four image-read and Z
+mode combinations. The first two geometries hold pixel count fixed.
+The first and third hold span count fixed. Scanout is disabled and
+the RSP is halted. An untimed priming range clears the surfaces,
+uploads a constant texture and drains before the timed offers.
+
+Each arm has twelve END writes at either 8,192 or 16,384 Count
+intervals, four opaque textured triangles per offer, and a trailing
+FullSync. The 48 arms run forward and then in reverse. Cursor cuts
+start 512 Count after offers 0, 3, 6 and 9. The guest keeps the
+actual END-write apertures, four CURRENT/END/raw MI samples, and
+separate terminal CURRENT and raw MI.DP read brackets.
+
+The decoder checks the full color and depth hashes and three
+outside guard words. It also reports signed interval differences
+for image-read on versus off, with and without Z, plus their
+interaction and the slow width contrast. It retains final END to
+terminal CURRENT, final END to raw MI.DP, and the CURRENT to DP
+tail as independent measurements. The timing check uses the
+resolved hardware directions and the matched slow-cadence cursor
+control.
+
+```sh
+gmake -C tests/rdp_opaque_width_cadence N64_INST=/path/to/libdragon
+python3 -B tools/check_rdp_opaque_width_cadence.py report.bin --check-timing
+```
+
+The binary USB report is 24,592 bytes and is also available at
+physical `100000` after the `OWC1` header appears.
+[Console qualification](qualification.md#opaque-rgba16-width-and-end-cadence)
+
 ### CPU work at paced END deadlines
 
 ID 1153 submits the same 64 textured, shaded and depth-tested
