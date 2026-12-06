@@ -1,5 +1,54 @@
 # Console qualification
 
+## Serialized domain-1 PI timing under VI
+
+Standalone ROM
+`43bd4d2fe05cc5bd30a4733f83a2f696ce848ca11f42ffc47c9e96af471918ed`
+completed 324 transfers on three independent cold NTSC boots
+with direct SummerCart64, an Expansion Pak, four neutral
+controllers and libdragon `e356bf3f56f7`. All payload, guard,
+terminal cursor, ACK and duplicate-completion checks passed.
+The three blocks used the same RDRAM destination on every
+visit and were issued at VI halflines 208, 288 and 368.
+PI domain-1 LAT/PWD/PGS/RLS read back as `40/12/07/03`.
+[Fixture and decoder](memory.md#serialized-domain-1-pi-dma-under-vi-scanout)
+
+The table pools the 162 issue-to-raw MI.PI brackets from
+the three cold boots. Offsets are bytes into a 512-byte
+PI page. The paired column subtracts the blank bracket from
+the visible bracket at the same offset, block and visit.
+
+| Offset | Block | H_START zero (Count) | Visible (Count) | Visible minus blank (Count) |
+| ---: | :--- | ---: | ---: | ---: |
+| 0 | First 4,096 B | 36,531–36,629 | 36,606–36,777 | −23 to +245 |
+| 0 | Second 4,096 B | 36,490–36,567 | 36,606–36,679 | +39 to +188 |
+| 0 | Final 2,528 B | 22,525–22,634 | 22,641–22,675 | +17 to +150 |
+| 2 | First 4,096 B | 36,532–36,556 | 36,784–36,841 | +228 to +309 |
+| 2 | Second 4,096 B | 36,532–36,588 | 36,669–36,705 | +81 to +172 |
+| 2 | Final 2,528 B | 22,515–22,549 | 22,622–22,679 | +74 to +163 |
+| 256 | First 4,096 B | 36,543–36,654 | 36,679–36,777 | +25 to +233 |
+| 256 | Second 4,096 B | 36,543–36,588 | 36,669–36,728 | +81 to +181 |
+| 256 | Final 2,528 B | 22,589–22,688 | 22,693–22,717 | +5 to +128 |
+
+The first two cold boots set the decoder's grading bands
+with 64 Count of slack on each side, rounded outward
+to 20 Count. The third cold boot passed every band.
+On the exact same ROM the pinned Mupen core `5156cb4d0d40`
+missed 9 of 54 bands, and the pinned ares executable
+`c2f77240a7e0` missed 51 of 54. Both passed the functional
+checks.
+
+The raw observer holds CPU delivery until after observing
+the edge. On the first block, raw MI.PI to the unmask request
+was 42–135 Count and the request to the post-ACK libdragon
+callback was 180–978 Count. On the last two blocks those
+intervals were 43–96 and 180–375 Count. The separate observer
+leaves delivery enabled throughout. Its callback to token post
+took 46–106 Count, and the post to foreground receipt took
+29–116 Count. Those software intervals are observations.
+The original title measurements bracket a different endpoint
+at kernel handling.
+
 ## Fixed-cadence retained mapped DPC work
 
 Standalone ROM
