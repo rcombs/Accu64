@@ -1217,6 +1217,41 @@ scores the signed scanout effects and their cross-AA
 contrasts. Omit `--summary` to inspect each visit.
 [Console qualification](qualification.md#retained-mapped-dpc-work-with-aa0-and-aa1)
 
+#### Long mapped RDP tail after final SP
+
+The standalone `rdp-vi-post-sp.z64` uses the same VI settle,
+synthetic textures, color and Z witnesses and guards as the
+post-END fetch fixtures. It expands the authored workload to
+320 textured, shaded, Z-enabled triangles in 80 groups with one
+terminal FullSync. The 59,568-byte list and buffer addresses
+are identical in the visible and H_START-zero modes. AI is idle.
+Four reciprocal visits start at each of halflines 192 and 416.
+
+The CPU submits a 40-byte setup prefix and witnesses its drain
+with raw DP clear. At +8,192 Count from the launch beam edge it
+releases a resident RSP program. The program writes the final
+mapped END, sets SIG2 and breaks. The CPU brackets raw MI.SP
+and MI.DP with the same polling loop, samples CURRENT/END/STATUS
+at the first SP observation, and acknowledges SP independently.
+It retains three more snapshots +65,536, +524,288 and +1,048,576
+Count from the nominal release target. A fixed 256-Count polling
+schedule brackets terminal CURRENT and raw MI.DP separately.
+The packet also checks the final surfaces, guards and DP ACK.
+
+```sh
+gmake -C tests/rdp_vi_fetch N64_INST=/path/to/libdragon rdp-vi-post-sp.z64
+python3 -B tools/check_rdp_post_sp.py report.bin --check-timing --summary
+```
+
+The 6,488-byte packet retains each raw aperture and the signed
+final-SP-to-CURRENT, final-SP-to-DP and CURRENT-to-DP intervals.
+The timing check also requires at least 48 KiB unread near SP,
+at least 32 KiB with raw DP clear at the last cut, and a positive
+visible-minus-blank shift at terminal CURRENT and raw DP. These
+checks use the standalone workload. The one-entry VI mailbox
+is covered separately by #380.
+[Console qualification](qualification.md#long-mapped-rdp-tail-after-final-sp)
+
 ## Second retrace deadline with a graphics handoff
 
 The setup logs raw SP and AI state and can drain an inherited
