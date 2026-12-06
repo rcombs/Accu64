@@ -36,6 +36,7 @@ until it has been run under those conditions.
 | 307–308 | [Standalone COPY32 rectangle](rdp.md#standalone-copy32-rectangle-and-fresh-start) | Two exact pixel patterns, independent post-copy marker, acknowledged FullSync and subsequent START and FullSync |
 | 309 | [Queued START and END behind a wrapped range](rdp.md#queued-start-and-end-behind-a-wrapped-range) | Bounded low wrap with both pending flags, START-only and NOP controls, separate RSP notification and DP acknowledgements |
 | 1100 | [Texture-load completion](rdp.md#texture-load-completion) | Matched NOP, LoadSync and LoadBlock timing, RGBA16 COPY control and TMEM publication |
+| Standalone | [Two RGBA16 uploads before COPY readback](rdp.md#two-rgba16-uploads-before-copy-readback) | Individually tagged TMEM suffix, matched NOP and PipeSync, single uploads, uncached source and framebuffer guards |
 | 1101 | [SIG2-clear BREAK with graphics pending](rsp.md#sig2-clear-break-with-a-graphics-completion-pending) | Prior DP ACK and normal SP notifications, later graphics retirement, and SIG2-clear BREAK with IRQ and no-IRQ controls |
 | 1102–1105 | [COPY16 opcode 0D geometry](rdp.md#copy16-opcode-0d-and-edge-step) | Empty and straight-sided controls and a depth-compare cross, with separate fetch, framebuffer, final marker and raw IRQ checks |
 | 1119–1120 | [Multi-row LoadTLUT and FullSync](rdp.md#multi-row-loadtlut-and-fullsync) | Manual forward stall and reversed-S no-op, prior list and single-row controls, raw DP and END, tagged TMEM and framebuffer guards |

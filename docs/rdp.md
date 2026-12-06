@@ -2064,16 +2064,47 @@ Omit `--summary` for each Count aperture and raw register
 sample.
 [Console qualification](qualification.md#short-width-one-rgba16-loadblock)
 
-#### RGBA16 LoadBlock/COPY candidate
+### Two RGBA16 uploads before COPY readback
 
-A separate synthetic warm-up draw on direct SummerCart64
-preserved all 224 guards. The first 200 of 256 covered
-texels matched the expected color and the final 56 differed.
-The original and pixel-diagnostic cartridges reproduced the
-same failure. The pixel witness is ROM `b2510e7108c0ef24`
-and hardware packet `e488bda2d1393ded`. Uncached source and
-TMEM comparisons are needed to locate the earliest mismatch
-before choosing an expected texture or timing result.
+The standalone `tmem-dependency.z64` uses private RGBA16
+sources and independently seeds 256 TMEM texels with
+distinct tags. It preserves the seven-arm cartridge order
+from the original hardware comparison.
+
+1. Two LoadBlocks with no explicit prior seed.
+2. Seed only.
+3. Seed, then one LoadTile overwrite.
+4. Seed, then one width-one LoadBlock overwrite.
+5. Seed, then the two LoadBlocks without padding.
+6. Seed, then the same two LoadBlocks with a NOP after the first LoadBlock.
+7. Seed, then the same padded list with PipeSync in the NOP's slot.
+
+Both LoadBlocks use width-one SetTextureImage and transfer
+256 RGBA16 texels. Between them, the list changes the
+source and rewrites tile 7 to the disjoint TMEM base 256
+in qwords. The NOP and PipeSync lists differ by only the
+command in the slot before that rewrite. The seed, upload
+and COPY readback retire in separate submissions. COPY
+does not issue a texture upload.
+
+Every nonempty submission checks terminal CURRENT, raw
+MI.DP and acknowledgement. The guest checks all three
+uncached source arrays before and after each arm and
+checks all 224 pixels outside the 16×16 copy. The checker
+requires exact single-upload, seed-only and PipeSync
+pixels. The two seeded double-load arms must return an
+uploaded prefix and a nonempty, correctly indexed
+suffix from the earlier seed. The exact boundary and
+the signed prefix changes are reported observations.
+The unseeded arm's last texels remain observational.
+
+```sh
+gmake -C tests/rdp_tmem_upload_order N64_INST=/path/to/pinned/libdragon
+python3 tools/check_rdp_tmem_upload_order.py report.bin --check --summary
+```
+
+Omit `--summary` to include all 256 raw pixels per arm.
+[Console qualification](qualification.md#two-rgba16-uploads-before-copy-readback)
 
 ### Multi-row LoadTLUT and FullSync
 
