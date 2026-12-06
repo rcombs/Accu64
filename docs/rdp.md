@@ -535,6 +535,41 @@ the post-fetch HALT write and SP progress window. The decoder
 retains visible intervals and the cross-mode cursor differences.
 [Console qualification](qualification.md#z-update-control-for-post-fetch-sp-dma)
 
+### START/END ownership before the old FullSync IRQ
+
+Optional ID 1163 reuses #1157's authored textured scene and
+nine paced END offers. SP remains halted and AI idle.
+Each reciprocal pair starts at the same VI halfline with
+scanout visible or H_START zero.
+
+The early arm observes the old terminal CURRENT and
+immediately writes a new, disjoint mapped START and END.
+The first snapshot brackets the offer with raw MI.DP and
+retains the accepted START, END, CURRENT and STATUS.
+The completed control waits for the old raw interrupt,
+leaves it pending, and issues the same START and END.
+
+The early arm also samples successor progress through
+the first old interrupt. A pre-interrupt fetch observation
+requires raw MI.DP clear on both sides of the cursor read.
+The second FullSync is exposed by an END-only extension
+after the old IRQ is acknowledged and the successor
+reaches its first END. The fixture checks both assertions,
+both acknowledgements, the original color/depth hashes,
+and all 32 successor pixels and their guards.
+
+```sh
+gmake N64_INST=/path/to/pinned/libdragon ACCU64_RDP_TERMINAL_OWNER=1
+python3 tools/check_rdp_terminal_owner.py console.txt --generation 2 --check-fetch
+```
+
+Use `RUN 1163` for the targeted transcript. The decoder
+reports Count apertures and signed intervals separately
+from ownership and data. `--check-fetch` requires a witnessed
+successor END with the old MI.DP clear in each early arm,
+in addition to the immediate ownership and IRQ checks.
+[Console qualification](qualification.md#startend-ownership-before-the-old-fullsync-irq)
+
 ### Draw-side texture use at fixed END offsets
 
 ID 1136 uses the same shaded, Z-enabled geometry, command region,

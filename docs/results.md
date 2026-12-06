@@ -2354,3 +2354,21 @@ and after each offer for a visit and workload (0 draw, 1 NOP).
 final END to terminal CURRENT, final END to raw MI.DP and
 terminal CURRENT to raw MI.DP, in that order.
 [Decoder](../tools/check_rdp_sp_fetch.py)
+
+### DPC ownership before the old FullSync IRQ
+
+Optional ID 1163 emits `RDPOWNER` with a decimal arm index
+and failure bits, then hexadecimal Count origin, old and
+successor ranges, old command hash, VI state, accepted START
+and END, raw MI at both offers and readback after both ACKs.
+`RDPOWNEREND` retains the nine original END write brackets.
+`RDPOWNEREDGE` records the relative Count pairs for old
+terminal CURRENT, successor START/END, old raw DP, second
+FullSync exposure and new raw DP. `RDPOWNERSTATE` emits the
+offer, first successor advance, first successor END, old DP,
+post-ACK and new DP snapshots with MI on both sides of each
+cursor observation. Zero timestamps mark a missing snapshot.
+`RDPOWNERPIXEL` reports the marker before the second FullSync,
+old render hashes, final marker endpoints, error count and
+both guards. The decoder reconstructs absolute Count and
+signed intervals from these records.
