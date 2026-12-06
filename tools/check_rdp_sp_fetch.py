@@ -26,7 +26,6 @@ TIMING_BANDS = (
 )
 OPENING_BANDS = (((-800, -550), (-1050, -800)), ((-850, -450), (-1250, -950)))
 
-LINE = re.compile(r"ACCU64/1 RDPDMAFETCH([A-Z]*) (.+)")
 FIELDS = {
     "": (2, "arm count failed from end sp vi ai_len ai_status backlogged ack fetched_lo fetched_hi dp_lo dp_hi",
          "ddxxxxxdxdxdddd"),
@@ -51,16 +50,17 @@ def bracket(row, lo="lo", hi="hi"):
     return [row[lo], row[hi]]
 
 
-def parse(text, generation):
+def parse(text, generation, *, test_id=ID, prefix="RDPDMAFETCH"):
+    line_pattern = re.compile(r"ACCU64/1 " + re.escape(prefix) + r"([A-Z]*) (.+)")
     groups = dict(batches(text))
     if generation is None:
         generation = next(reversed(groups))
-    if generation not in groups or ID not in groups[generation]:
+    if generation not in groups or test_id not in groups[generation]:
         raise ValueError("Missing the requested generation or test")
     rec = {kind: {} for kind in FIELDS}
     begin = text.split(f"ACCU64/1 BEGIN {generation} ", 1)[1]
     for line in begin.split(f"ACCU64/1 END {generation}\n", 1)[0].splitlines():
-        hit = LINE.fullmatch(line)
+        hit = line_pattern.fullmatch(line)
         if not hit:
             continue
         kind, body = hit.groups()
@@ -73,11 +73,11 @@ def parse(text, generation):
         if key in rec[kind]:
             raise ValueError(f"Duplicate record {kind} {key}")
         rec[kind][key] = data
-    return generation, groups[generation][ID], rec
+    return generation, groups[generation][test_id], rec
 
 
-def row(rec, index):
-    r = rec[""][ID, index]
+def row(rec, index, *, test_id=ID):
+    r = rec[""][test_id, index]
     env = rec["ENV"][index,]
     offers = [dict(rec["OFFER"][index, k],
                    before=rec["SAMPLE"][index, k, 0], after=rec["SAMPLE"][index, k, 1],
@@ -107,7 +107,7 @@ def compare(active, idle):
                 **{key: interval(active[key], idle[key]) for key in EVENTS})
 
 
-def inspect_run(run, arm, schedule, visible):
+def inspect_run(run, arm, schedule, visible, *, late_released=None):
     want_nop = arm in (2, 3)
     expected_hashes = (0x9e4901c5, 0x80a09dc5) if want_nop else (0x438d4965, 0x16f0eec5)
     pixels = run["pixels"]
@@ -151,14 +151,23 @@ def inspect_run(run, arm, schedule, visible):
             raise ValueError(f"Arm {arm} opening burst aperture {i}")
         previous = s["current"]
 
-    progress = [p["remaining"] for p in run["sp_progress"]]
-    if arm & 1:
+    samples = run["sp_progress"]
+    progress = [p["remaining"] for p in samples]
+    released = not arm & 1 if late_released is None else late_released
+    if late_released is not None and (progress[:3] != [ROW_ROUNDS] * 3 or
+                                      any(p["status"] & 15 != 1 for p in samples[:3])):
+        raise ValueError(f"Arm {arm} SP moved before terminal CURRENT")
+    if not released:
         if progress != [ROW_ROUNDS] * 5 or run["raw_sp"] & 1:
             raise ValueError(f"Arm {arm} idle SP moved")
-    elif not ROW_ROUNDS >= progress[0] > progress[1] > progress[2] >= progress[3] > progress[4] == 0:
-        raise ValueError(f"Arm {arm} active SP progress")
-    elif not run["raw_sp"] & 1 or (run["rd_len"], run["wr_len"]) != (0xff8, 0xff8):
-        raise ValueError(f"Arm {arm} SP terminal state")
+    else:
+        if late_released is None:
+            if not ROW_ROUNDS >= progress[0] > progress[1] > progress[2] >= progress[3] > progress[4] == 0:
+                raise ValueError(f"Arm {arm} active SP progress")
+        elif not ROW_ROUNDS >= progress[3] >= progress[4] == 0:
+            raise ValueError(f"Arm {arm} late SP drain")
+        if not run["raw_sp"] & 1 or (run["rd_len"], run["wr_len"]) != (0xff8, 0xff8):
+            raise ValueError(f"Arm {arm} SP terminal state")
     if run["ack_sp"] & 1:
         raise ValueError(f"Arm {arm} SP ACK")
 

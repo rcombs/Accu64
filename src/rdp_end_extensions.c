@@ -7,6 +7,7 @@
 #include "rdp_vi.h"
 #include "rdram_fixtures.h"
 #include "refresh_hw.h"
+#include "../build/mode_config.inc"
 
 #include <libdragon.h>
 #include <malloc.h>
@@ -1450,7 +1451,7 @@ __attribute__((cold)) void accu_rdp_end_extensions_emit(unsigned id, struct text
         emit_short_dma(chunk, emit);
         return;
     }
-    if (id == RDP_FETCH_DMA_ID) {
+    if (id == (ACCU64_RDP_LATE_SP ? RDP_LATE_SP_ID : RDP_FETCH_DMA_ID)) {
         emit_fetch_dma(chunk, emit);
         return;
     }
@@ -4123,6 +4124,16 @@ struct fetch_dma_run {
 };
 static struct fetch_dma_run (*fetch_runs)[FETCH_RUNS];
 static unsigned fetch_cohorts;
+#if ACCU64_RDP_LATE_SP
+struct late_sp_release {
+    uint32_t epoch;
+    struct bracket before, after;
+    uint32_t mi_before, mi_after;
+    struct row_progress held;
+    uint32_t released;
+};
+static struct late_sp_release retirement_release[FETCH_COHORTS][2];
+#endif
 
 static void build_fetch_dma_list(uint32_t ends[OFFERS], bool nops, bool reverse)
 {
@@ -4193,8 +4204,70 @@ static void fetch_dma_offers(struct fetch_dma_run *run, const struct fetch_dma_r
     }
 }
 
+#if ACCU64_RDP_LATE_SP
+static bool release_after_fetch(struct fetch_dma_run *run, struct late_sp_release *release,
+                                uint32_t start, bool requested)
+{
+    struct trial *const r = &run->stream;
+    r->fetched.lo = r->dp.lo = r->offers[r->count - 1].write.lo;
+    do {
+        const uint32_t now = TICKS_READ() - start;
+        if (dpc[DPC_CURRENT] == r->end) {
+            r->fetched.hi = TICKS_READ() - start;
+            break;
+        }
+        r->fetched.lo = now;
+    } while (TICKS_READ() - start < END_LIMIT);
+
+    release->epoch = start;
+    sample_short_row(&release->held, start);
+    release->before.lo = TICKS_READ() - start;
+    release->mi_before = *mi_interrupt;
+    release->before.hi = TICKS_READ() - start;
+    const bool running = requested && r->fetched.hi && !(release->mi_before & MI_DP);
+    run->release.lo = TICKS_READ() - start;
+    *sp_status = running ? SP_WSTATUS_CLEAR_HALT : SP_WSTATUS_SET_HALT;
+    dma_barrier();
+    run->release.hi = TICKS_READ() - start;
+    release->after.lo = TICKS_READ() - start;
+    release->mi_after = *mi_interrupt;
+    release->after.hi = TICKS_READ() - start;
+    release->released = running;
+
+    if (release->mi_before & MI_DP) {
+        r->dp.hi = release->before.hi;
+    } else if (release->mi_after & MI_DP) {
+        r->dp = (struct bracket){release->before.lo, release->after.hi};
+    } else {
+        r->dp.lo = release->after.lo;
+        while (TICKS_READ() - start < END_LIMIT) {
+            const uint32_t now = TICKS_READ() - start;
+            if (*mi_interrupt & MI_DP) {
+                r->dp.hi = TICKS_READ() - start;
+                break;
+            }
+            r->dp.lo = now;
+        }
+    }
+    r->terminal = observe(start);
+    if (r->dp.hi) {
+        *mi_mode = CLEAR_DP;
+        dma_barrier();
+    }
+    r->ack = *mi_interrupt;
+    if ((release->held.status & 15u) != 1 || release->held.remaining != ROW_ROUNDS)
+        r->failed |= SHORT_SP_PAYLOAD;
+    return running;
+}
+
+#endif
+
 static bool finish_fetch_dma_sp(struct fetch_dma_run *run, volatile const uint32_t *ram,
-                                uint32_t start, bool running)
+                                uint32_t start, bool running
+#if ACCU64_RDP_LATE_SP
+                                , bool late
+#endif
+                                )
 {
     if (running)
         while ((*sp_status & SHORT_SP_HALTED) != SP_STATUS_HALTED && TICKS_READ() - start < END_LIMIT) {}
@@ -4209,6 +4282,17 @@ static bool finish_fetch_dma_sp(struct fetch_dma_run *run, volatile const uint32
     run->ack_sp = *mi_interrupt;
 
     bool valid = short_row_payload(ram, ROW_READ, running) && !(run->ack_sp & SHORT_SP_INTERRUPT);
+#if ACCU64_RDP_LATE_SP
+    for (unsigned i = 0; i < FETCH_DRAIN; ++i)
+        valid &= running && !late ? !(run->sp[i].status & 3u) && run->sp[i].remaining <= ROW_ROUNDS
+                 : running && i == FETCH_AT_DP ? run->sp[i].remaining <= ROW_ROUNDS
+                 : (run->sp[i].status & 15u) == 1 && run->sp[i].remaining == ROW_ROUNDS;
+    if (running)
+        valid &= (late || (run->sp[FETCH_FIRST].remaining > run->sp[FETCH_MID].remaining &&
+                 run->sp[FETCH_MID].remaining > run->sp[FETCH_LAST].remaining &&
+                 run->sp[FETCH_LAST].remaining >= run->sp[FETCH_AT_DP].remaining &&
+                 run->sp[FETCH_AT_DP].remaining)) && !done->remaining &&
+#else
     for (unsigned i = 0; i < FETCH_DRAIN; ++i)
         valid &= running ? !(run->sp[i].status & 3u) && run->sp[i].remaining <= ROW_ROUNDS
                          : (run->sp[i].status & 15u) == 1 && run->sp[i].remaining == ROW_ROUNDS;
@@ -4217,6 +4301,7 @@ static bool finish_fetch_dma_sp(struct fetch_dma_run *run, volatile const uint32
                  run->sp[FETCH_MID].remaining > run->sp[FETCH_LAST].remaining &&
                  run->sp[FETCH_LAST].remaining >= run->sp[FETCH_AT_DP].remaining &&
                  run->sp[FETCH_AT_DP].remaining && !done->remaining &&
+#endif
                  (done->status & 15u) == 3 && (run->raw_sp & SHORT_SP_INTERRUPT) &&
                  run->pc == RSP_STARTUP_IMEM + 4 * (accu_short_row_end - accu_short_row_begin) &&
                  done->mem == RSP_STARTUP_DATA + row_bytes[ROW_READ] &&
@@ -4231,7 +4316,11 @@ static bool finish_fetch_dma_sp(struct fetch_dma_run *run, volatile const uint32
 }
 
 static bool measure_fetch_dma(struct fetch_dma_run *run, const struct fetch_dma_run *learned,
-                              unsigned arm, bool reverse)
+                              unsigned arm, bool reverse
+#if ACCU64_RDP_LATE_SP
+                              , struct late_sp_release *late
+#endif
+                              )
 {
     struct trial *const r = &run->stream;
     r->arm = arm;
@@ -4267,11 +4356,21 @@ static bool measure_fetch_dma(struct fetch_dma_run *run, const struct fetch_dma_
     const uint32_t start = TICKS_READ();
     run->beam[0] = vi[4];
     run->release.lo = TICKS_READ() - start;
+#if ACCU64_RDP_LATE_SP
+    *sp_status = running && !late ? SP_WSTATUS_CLEAR_HALT : SP_WSTATUS_SET_HALT;
+#else
     *sp_status = running ? SP_WSTATUS_CLEAR_HALT : SP_WSTATUS_SET_HALT;
+#endif
     dma_barrier();
     run->release.hi = TICKS_READ() - start;
     fetch_dma_offers(run, learned, ends, start);
-    finish(r, start);
+#if ACCU64_RDP_LATE_SP
+    bool released = running;
+    if (late)
+        released = release_after_fetch(run, late, start, running);
+    else
+#endif
+        finish(r, start);
     run->beam[1] = vi[4];
     sample_short_row(&run->sp[FETCH_AT_DP], start);
     const struct sample *const s = &r->terminal;
@@ -4280,7 +4379,11 @@ static bool measure_fetch_dma(struct fetch_dma_run *run, const struct fetch_dma_
     if (!complete)
         r->failed |= COMPLETION;
     inflight = !complete;
+#if ACCU64_RDP_LATE_SP
+    const bool halted = finish_fetch_dma_sp(run, ram, start, released, late != NULL);
+#else
     const bool halted = finish_fetch_dma_sp(run, ram, start, running);
+#endif
     if ((run->beam[0] & 0x3feu) != ROW_PHASE || r->ai_len || (r->ai_status & 0x80000000u))
         r->failed |= SETUP;
     if (complete) {
@@ -4325,20 +4428,35 @@ __attribute__((cold)) static void matched_fetch_dma(struct accu_result *result)
         struct fetch_dma_run *const runs = fetch_runs[i];
         memset(runs, 0, sizeof *fetch_runs);
         ++fetch_cohorts;
+#if ACCU64_RDP_LATE_SP
+        memset(retirement_release[i], 0, sizeof retirement_release[i]);
+        bool complete = measure_fetch_dma(&runs[FETCH_LEARNED], NULL, FETCH_LEARNED, reverse, NULL);
+#else
         bool complete = measure_fetch_dma(&runs[FETCH_LEARNED], NULL, FETCH_LEARNED, reverse);
+#endif
         failed |= runs[FETCH_LEARNED].stream.failed;
         if (!complete)
             break;
         /* Use the same actual learned deadline for all four measured arms. */
         for (unsigned j = 0; j < FETCH_LEARNED; ++j) {
             const unsigned arm = reverse ? FETCH_LEARNED - 1 - j : j;
+#if ACCU64_RDP_LATE_SP
+            struct late_sp_release *const late = arm < 2 ? &retirement_release[i][arm] : NULL;
+            complete = measure_fetch_dma(&runs[arm], &runs[FETCH_LEARNED], arm, reverse, late);
+#else
             complete = measure_fetch_dma(&runs[arm], &runs[FETCH_LEARNED], arm, reverse);
+#endif
             failed |= runs[arm].stream.failed;
             if (!complete)
                 goto done;
         }
     }
 done:
+#if ACCU64_RDP_LATE_SP
+    data_cache_hit_writeback(fetch_runs, FETCH_COHORTS * sizeof *fetch_runs);
+    data_cache_hit_writeback(retirement_release, sizeof retirement_release);
+    data_cache_hit_writeback(&fetch_runs, sizeof fetch_runs);
+#endif
     accu_exact(result, failed, 0);
 }
 
@@ -4347,6 +4465,14 @@ static struct opaque_interval fetch_dma_elapsed(const struct trial *r, struct br
     const struct bracket write = r->offers[FETCH_OFFERS - 1].write;
     return (struct opaque_interval){(int32_t)(edge.lo - write.hi), (int32_t)(edge.hi - write.lo)};
 }
+
+#if ACCU64_RDP_LATE_SP
+#define FETCH_ID RDP_LATE_SP_ID
+#define FETCH_TAG "RDPLATESPFETCH"
+#else
+#define FETCH_ID RDP_FETCH_DMA_ID
+#define FETCH_TAG "RDPDMAFETCH"
+#endif
 
 __attribute__((cold)) static void emit_fetch_dma(struct text_chunk *chunk, rdp_text_line emit)
 {
@@ -4357,23 +4483,33 @@ __attribute__((cold)) static void emit_fetch_dma(struct text_chunk *chunk, rdp_t
             if (!r->stream.from)
                 continue;
             const unsigned index = c * FETCH_RUNS + arm;
-            emit_trial(RDP_FETCH_DMA_ID, index, &r->stream, "RDPDMAFETCH", chunk, emit);
-            emit(chunk, "ACCU64/1 RDPDMAFETCHENV %u %06x %06x %08x %03x %03x %u %u %08x %03x %02x %02x %08x %08x\n",
+            emit_trial(FETCH_ID, index, &r->stream, FETCH_TAG, chunk, emit);
+#if ACCU64_RDP_LATE_SP
+            if (arm < 2) {
+                const struct late_sp_release *const late = &retirement_release[c][arm];
+                const struct row_progress *const held = &late->held;
+                emit(chunk, "ACCU64/1 RDPLATESP %u %u %u %u %02x %u %u %02x %u %u %u %u %03x\n",
+                     index, late->epoch, late->before.lo, late->before.hi, late->mi_before,
+                     late->after.lo, late->after.hi, late->mi_after, late->released,
+                     held->ticks.lo, held->ticks.hi, held->remaining, held->status);
+            }
+#endif
+            emit(chunk, "ACCU64/1 " FETCH_TAG "ENV %u %06x %06x %08x %03x %03x %u %u %08x %03x %02x %02x %08x %08x\n",
                  index, r->source, r->origin, r->horizontal, r->beam[0], r->beam[1],
                  r->release.lo, r->release.hi, r->command_hash, r->pc, r->raw_sp, r->ack_sp, r->len[0], r->len[1]);
             for (unsigned k = 0; k < FETCH_SP_SAMPLES; ++k) {
                 const struct row_progress *const s = &r->sp[k];
-                emit(chunk, "ACCU64/1 RDPDMAFETCHSP %u %u %u %u %u %03x %04x %06x %06x\n",
+                emit(chunk, "ACCU64/1 " FETCH_TAG "SP %u %u %u %u %u %03x %04x %06x %06x\n",
                      index, k, s->ticks.lo, s->ticks.hi, s->remaining, s->status, s->mem, s->dram[0], s->dram[1]);
             }
             for (unsigned k = 0; k < FETCH_OPENING_SAMPLES; ++k) {
                 const struct sample *const s = &r->opening[k];
-                emit(chunk, "ACCU64/1 RDPDMAFETCHOPEN %u %u %u %u %u %06x %06x %03x %02x\n",
+                emit(chunk, "ACCU64/1 " FETCH_TAG "OPEN %u %u %u %u %u %06x %06x %03x %02x\n",
                      index, k, s->ticks.lo, r->opening_hi[k], s->ticks.hi,
                      s->end, s->current, s->status, s->mi);
             }
             for (unsigned k = 0; k < r->stream.count; ++k)
-                emit(chunk, "ACCU64/1 RDPDMAFETCHAP %u %u %u %u\n",
+                emit(chunk, "ACCU64/1 " FETCH_TAG "AP %u %u %u %u\n",
                      index, k, r->stream.offers[k].after.ticks.lo, r->cursor_hi[k]);
         }
         for (unsigned w = 0; w < FETCH_WORKLOADS; ++w) {
@@ -4382,7 +4518,7 @@ __attribute__((cold)) static void emit_fetch_dma(struct text_chunk *chunk, rdp_t
                 continue;
             for (unsigned k = 0; k < FETCH_OFFERS; ++k) {
                 const struct offer *const x = &a->offers[k], *const y = &b->offers[k];
-                emit(chunk, "ACCU64/1 RDPDMAFETCHCURSOR %u %u %u %+d %+d\n", c, w, k,
+                emit(chunk, "ACCU64/1 " FETCH_TAG "CURSOR %u %u %u %+d %+d\n", c, w, k,
                      (int32_t)(x->before.current - y->before.current),
                      (int32_t)(x->after.current - y->after.current));
             }
@@ -4394,7 +4530,7 @@ __attribute__((cold)) static void emit_fetch_dma(struct text_chunk *chunk, rdp_t
                 (int32_t)(a->dp.lo - a->fetched.hi) - (int32_t)(b->dp.hi - b->fetched.lo),
                 (int32_t)(a->dp.hi - a->fetched.lo) - (int32_t)(b->dp.lo - b->fetched.hi),
             };
-            emit(chunk, "ACCU64/1 RDPDMAFETCHDELTA %u %u %+d %+d %+d %+d %+d %+d\n",
+            emit(chunk, "ACCU64/1 " FETCH_TAG "DELTA %u %u %+d %+d %+d %+d %+d %+d\n",
                  c, w, fetch.lo, fetch.hi, dp.lo, dp.hi, tail.lo, tail.hi);
         }
     }
@@ -4407,7 +4543,11 @@ const struct accu_test accu_rdp_end_issue_tests[] = {
     {RDP_RING_RESTART_ID, "rdp.drained-ring-restart", ring_restart},
     {RSP_DMA_512_VIS_ID, "rsp.dma.rsp-busy-512", dma_visibility512},
     {RDP_SHORT_ROWS_ID, "rdp.short-row-matched-end", short_rows_matched_end},
+#if ACCU64_RDP_LATE_SP
+    {RDP_LATE_SP_ID, "rdp.late-sp-retirement", matched_fetch_dma},
+#else
     {RDP_FETCH_DMA_ID, "rdp.dma-fetch-matched-end", matched_fetch_dma},
+#endif
     {RSP_DMEM_READ_ID, "rsp.dma.cpu-dmem-read-during-queue", dmem_read_during_dma},
     {RDP_OPAQUE_CROSS_PLACEMENT_ID, "rdp.opaque-triangle-boundary-placement", accu_rdp_opaque_cross_placement},
     {RDP_SHADE_CARRYOVER_ID, "rdp.force-blend-memory-color", shade_carryover},
