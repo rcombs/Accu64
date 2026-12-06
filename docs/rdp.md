@@ -813,6 +813,37 @@ Earlier cold runs changed the scanout and fill buffer placement across
 physical RDRAM banks. Those observations retain their original setup and
 bounds. See the [refresh audit](refresh.md).
 
+### VI scanout and the post-END fetch cursor
+
+The standalone `rdp-vi-fetch.z64` extends the paced FullSync setup
+with a mixed workload and direct post-END cursor observations. The
+original list contains 96 textured shade+Z triangles and 24 LoadBlocks
+over two synthetic RGBA16 textures. The list, texture, color, depth and
+VI buffers stay at the same addresses in every arm. Scanout uses its
+own 320×240 buffer, with AI idle and the RSP halted. H_START changes
+during vertical blank and the new mode settles for a full field.
+
+The CPU brackets its START and 26 END writes. END offers begin 384 Count
+after the observed VI edge, at intervals of 8,192 Count. Four reciprocal
+pairs start at each of halflines 192 and 416. The final END adds the sole
+FullSync. The guest samples CURRENT, END, STATUS, raw MI and the beam
+just before and just after final END and at offsets of 65,536 and
+147,456 Count afterward. Each snapshot brackets sequential MMIO reads.
+The polling after the last cut separately brackets CURRENT reaching END
+and the first raw MI.DP assertion. The guest acknowledges DP and checks
+color, depth and untouched memory guards.
+
+Build with `gmake -C tests/rdp_vi_fetch N64_INST=/path/to/pinned/libdragon`.
+The standalone guest sends a 10,952-byte raw USB packet.
+`python3 tools/check_rdp_vi_fetch.py report.bin --check` verifies completion,
+output and matched setup. The JSON includes each offer and snapshot,
+signed visible-minus-blank unread bytes, terminal fetch and IRQ latency
+brackets and the CURRENT-to-IRQ tail. `--summary` pools the observed ranges
+by launch phase. `--check-scanout` requires raw DP clear at both delayed
+cuts, more unread bytes in the visible arm at each cut, and later
+terminal CURRENT and raw DP. It scores the direction of each contrast.
+[Console qualification](qualification.md#vi-scanout-and-the-post-end-fetch-cursor)
+
 ## Second retrace deadline with a graphics handoff
 
 The setup logs raw SP and AI state and can drain an inherited
