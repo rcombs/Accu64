@@ -245,6 +245,61 @@ live SM64 END timings remain separate observations.
 
 The validation archive is indexed by the standalone ROM SHA-256.
 
+## Branch demand with matched refresh and VI windows
+
+Two independent cold NTSC N64 EverDrive-64 X7 boots with an Expansion Pak
+ran standalone ROM
+`f38331a5344e43b105be409c7a4870bbd1dda40d9b0039dee02c6233836be7e6`
+with libdragon `e356bf3f56f7`. Both passed all 208 empty-queue and 48
+silent-PCM demand checks, including 104 refresh pauses at 2,804–3,222 Count.
+Each pause was followed by at least 45 ms with refresh enabled.
+[Fixture and decoder](cpu.md#branch-demand-with-matched-refresh-and-vi-windows)
+
+The following bounds pool both visits on both cold boots. Near uses
+requested offsets −48 through +12 Count from the projected VI 116
+edge. Far uses −168 and +168. Warm demand took 3–4 Count in all modes.
+
+| Automatic refresh | Vertical window | Near cold (Count) | Cold at −12 (Count) | Far cold (Count) |
+| --- | --- | ---: | ---: | ---: |
+| Enabled | Passing | 25–92 | 78–84 | 25–29 |
+| Paused | Passing | 25–55 | 41 | 25–29 |
+| Enabled | Closed | 25–65 | 52–62 | 25–26 |
+| Paused | Closed | 25–27 | 25–26 | 25–26 |
+
+At −12 Count, enabling refresh in the closed-window arm added +27
+to +36 Count. Opening the vertical window while refresh was paused
+added +15 to +16 Count. These are within-visit cold differences with
+H_START zero throughout. At −24 the measured differences varied
+more widely. That phase sits near a steep timing change, so the
+archive retains the raw Count and VI_CURRENT brackets and all signed
+per-phase comparisons.
+
+With silent PCM active and refresh enabled, cold demands ranged
+from 25–31 Count on boot A and 25–97 on boot B. Eight of the 48
+cold trials bracketed an eight-byte AI_LEN decrement. In the 97-Count
+trial, AI_LEN advanced 3,728→3,720 while VI_CURRENT advanced 178→180.
+The LEN change was bracketed at −13 to +113 Count from demand start,
+which began 2,965–3,010 Count after the directly observed previous
+beam edge. The same requested phase on boot A took 26 Count, with
+the same LEN change and a 2,950–2,996 Count beam age. This is a
+coincident beam and descriptor observation with overlapping
+apertures. The separate silent-AI cartridge remains the independently
+qualified phase comparison.
+
+Selected ares `61d2149d` and Mupen `6a72aebb` pass the functional
+checks. Both measured 27–28 Count for every cold mode and missed
+the −12 Count timing contrast. Component provenance is in each
+native receipt.
+
+| Raw packet | SHA-256 |
+| --- | --- |
+| N64 A | `ae78f7eb55ed516e61087ae2e2502f27158fe72f4bee24aacddd2b5dab7b55e3` |
+| N64 B | `1f930d614f610a79c9341e0236a0648d72d97fe77f76856a64970e88481b6233` |
+| ares | `a523b03f02b295402a41eceeb98e3a4ad8be6daf53fc5b53e460c4aafa62b2e0` |
+| Mupen | `b78a5e9ddd305cfd9b014612924e51eb4b69f3c1660aec4fd4a77654e8dfa19c` |
+
+The validation archive is indexed by the standalone ROM SHA-256.
+
 ## Empty AI queue demand near a VI line transition
 
 Two independent cold NTSC N64 EverDrive-64 X7 boots used the same
