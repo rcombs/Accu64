@@ -21,6 +21,39 @@ instruction-cache lines as its timed loop. Inlining that wait restored
 #1153 on the final ROM. #1157 passed the strict host timing checker on both
 cold runs and on the candidate's targeted rerun with the existing bounds.
 
+## Cold DPC START without END
+
+Four cold direct SummerCart64 NTSC boots with libdragon
+`e356bf3f56f7` measured the first DPC offer before any END:
+two canonical runs, one alias and one matched NOP. The
+canonical ROM SHA-256 is
+`53198d9e0093f2d6c72190d6806b041383a1db2fe4ae79193bcdac3c3fb1f7ad`.
+The archive preserves each exact image and capture.
+
+| Boot and instruction | Entry STATUS | At BREAK | After the wait |
+| --- | ---: | ---: | ---: |
+| Direct SC64 canonical START (two boots) | `0A8` | `4A8` | `4A8` |
+| Direct SC64 alias START | `0A8` | `4A8` | `4A8` |
+| Direct SC64 NOP | `0A8` | `0A8` | `0A8` |
+| Mupen64Plus canonical and alias | `008` | `408` | `408` |
+| ares canonical and alias | `080` | `480` | `480` |
+
+On hardware, the two instructions latched START `C80000`
+and left END `F3FFF8`, CURRENT `000000`, and raw MI clear.
+START at entry varied between `DF8DA8` and `DF8DB8`.
+The NOP preserved its entry tuple. All arms reached
+HALT/BROKE at SP PC `00C` with MI.SP clear. The raw
+Count apertures and CLOCK samples remain in the packet.
+
+Both pinned emulators passed the relative latch, cursor,
+and IRQ checks, including their own unchanged NOP controls.
+Their inherited status accounts for the observed difference
+after START. The exact physical status check is scoped to
+the measured direct SC64 libdragon ELF launch. The earlier
+warm FullSync and NOP controls remain separate.
+
+[Fixture and decoder](boot.md#cold-dpc-start-without-end)
+
 ## Independent recovery and reserved test memory
 
 The captures use ROM
