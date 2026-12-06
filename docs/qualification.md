@@ -183,6 +183,49 @@ the raw power-on contents and the effects of a retail mask-ROM cart open.
 
 [Fixture and decoder](boot.md#rdram-before-the-stage-1-clear)
 
+## Opaque RGBA16 width and END cadence
+
+Accu64's standalone build reproduced the authored ROM SHA-256
+`39c6a79250bb129798dadfe77d26754c30681292e3b60afb17c4439be093c92f`
+with libdragon `e356bf3f56f7`. Two cold direct SummerCart64 boots
+with four neutral ports captured all 96 arms at 5.022 and 5.025 s
+of measured relay-off time. The full color and depth hashes,
+interior witnesses and outside guards agreed on both boots and
+on selected ares `214dd02e` and Mupen64Plus `8c7e8fc7`.
+The latest END-write aperture ended within 27 Count of its target
+on both hardware runs.
+
+| Far `24×16`, image read and Z active | 8,192 Count gaps | 16,384 Count gaps |
+| --- | --- | --- |
+| N64 unread bytes at the four cuts | 312, 472, 632, 832 | 312, 312, 312, 312 |
+| Selected ares | 312, 312, 312, 312 | 312, 312, 312, 312 |
+| Selected Mupen64Plus | 0, 0, 0, 0 | 0, 0, 0, 0 |
+
+On the N64, the far image-read cost without Z at slow cadence
+was +2,033…+2,080 Count for `24×16` and +3,412…+3,440 Count
+for `48×16`. The paired width contrast was +624…+707 Count at
+terminal CURRENT, +1,341…+1,398 at raw MI.DP, and +644…+764 in
+the CURRENT-to-DP tail. The raw-DP image-read × Z interaction
+was +644…+706 Count at `24×16` and −410…−356 at `48×16`.
+Selected ares had slow image-read contrast apertures of
++1,475…+1,504 and +1,478…+1,507 Count without Z, respectively,
+and its read × Z interactions included zero.
+
+| Far N64, image read and Z active | Final END → terminal CURRENT | Final END → raw MI.DP | CURRENT → raw MI.DP |
+| --- | ---: | ---: | ---: |
+| `24×16`, fast | 11,529…11,646 | 15,863…15,936 | 4,284…4,341 |
+| `24×16`, slow | 4,627…4,647 | 8,950…8,963 | 4,310…4,330 |
+| `48×16`, slow | 7,160…7,192 | 14,083…14,107 | 6,893…6,944 |
+
+The intervals include the CPU sampling apertures. The timing
+checker requires the increasing fast backlog, the steady slow
+control, and the resolved signs of the slow width and interaction
+contrasts. It preserves the measured magnitudes for comparison.
+Both selected engines passed the draw checks and differed on
+the timing checks.
+
+[Fixture and decoder](rdp.md#opaque-rgba16-width-and-end-cadence)
+
 ## Independent recovery and reserved test memory
 
 The captures use ROM
