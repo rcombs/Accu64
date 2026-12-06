@@ -13,6 +13,7 @@ CONTROL = 0x0036d000
 ADDRESSES = (0x00181000, 0x00367000, 0x0036a000, 0x0036c000)
 PAGE_BYTES = 4096
 ANCHOR = 0x0036ad74
+WORD_ADDRESSES = (ANCHOR, 0x0036cd34)
 HEADER = struct.Struct(">19I")
 PAGE = struct.Struct(">4I")
 SIZE = HEADER.size + len(ADDRESSES) * (PAGE.size + PAGE_BYTES)
@@ -25,7 +26,7 @@ def decode(raw):
     if h[:3] != (MAGIC, 1, 1):
         raise ValueError("Missing completed Stage 1 snapshot")
     pages = {}
-    anchor = None
+    observed_words = {}
     for i, expected in enumerate(ADDRESSES):
         start = HEADER.size + i * (PAGE.size + PAGE_BYTES)
         address, count_start, count_end, after_clear = PAGE.unpack_from(raw, start)
@@ -35,8 +36,10 @@ def decode(raw):
         words = struct.unpack(">2048H", data)
         counts = {f"{word:04x}": words.count(word) for word in (0, 0xff00, 0x00ff, 0xffff)}
         counts["other"] = len(words) - sum(counts.values())
-        if address <= ANCHOR < address + PAGE_BYTES:
-            anchor = struct.unpack_from(">I", data, ANCHOR - address)[0]
+        for word_address in WORD_ADDRESSES:
+            if address <= word_address < address + PAGE_BYTES:
+                word, = struct.unpack_from(">I", data, word_address - address)
+                observed_words[f"{word_address:06x}"] = f"{word:08x}"
         pages[f"{address:06x}"] = dict(
             sha256=hashlib.sha256(data).hexdigest(), halfword_counts=counts,
             before_clear_nonzero_halfwords=len(words) - counts["0000"],
@@ -54,7 +57,8 @@ def decode(raw):
         runtime_memory_size=h[12], runtime_flags=f"{h[13]:08x}",
         elf_image=dict(address=f"{h[14]:06x}", words=[f"{w:08x}" for w in h[15:17]]),
         report_address=f"{REPORT_BASE:06x}",
-        anchor=dict(address=f"{ANCHOR:06x}", word=f"{anchor:08x}"), pages=pages)
+        anchor=dict(address=f"{ANCHOR:06x}", word=observed_words[f"{ANCHOR:06x}"]),
+        observed_words=observed_words, pages=pages)
 
 
 def verify(data):
