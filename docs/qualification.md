@@ -1,5 +1,68 @@
 # Console qualification
 
+## Force-only blender memory RGB map
+
+Two independent cold NTSC N64 boots with an Expansion Pak and
+SummerCart64 direct boot ran standalone ROM
+`f1e3eceae822e064dc5e36dbc4978757095b3c4cdcde11140f3febc8e2be8519`
+with libdragon `e356bf3f56f7`. Each completed 256 trials.
+The three image guards, predecessor witnesses, terminal CURRENT
+and IRQ acknowledgments passed. The stored high coverage bit
+was set at every covered probe pixel.
+[Fixture and decoder](rdp.md#standalone-rgb-carry-map)
+
+All sampled rows in both force-only primitives began with
+the same two RGB values for their predecessor mode. The
+changes in the table are zero-based pixel offset 4 relative
+to the left edge of each primitive. The final two pixels in
+each sampled row matched the later value when a change was
+present. On flat trials they matched the leading pair.
+The reported RGB words exclude the stored coverage bit.
+
+| Predecessor | First two pixels per row | First different pixel, when present | Last two pixels on changed rows |
+| --- | --- | --- | --- |
+| Image-read, red | `7B40 / 7B40` | `3D00` | `3D00 / 3D00` |
+| Image-read, blue | `035E / 035E` | `050E` | `050E / 050E` |
+| Image-read off, conditioned | `5414 / 5414` | `2D4A` | `2D4A / 2D4A` |
+
+The first RGB change occurred in both draws in 196 trials on
+boot A and 198 on boot B. Every changed trial first differed
+at the fifth covered pixel of each primitive, including the
+first primitive's added rows. The leading pair recurred in
+the second primitive and through the largest 6,144-pixel
+prefix. In the red target-switch control with the default
+destination and the NOP boundary, all 16 trials showed the
+fifth-pixel transition and the same six row-edge pairs in
+both primitives. The decoder requires that landmark. The
+other controls accept either observed row-edge pattern
+and retain the exact readbacks and RGB hashes.
+
+The leading pairs were stable across destination, target
+and FullSync choices. Later maps varied. Across the 128
+reciprocal FullSync pairs per boot, 48 and 52 pairs changed
+the RGB hash in both draws. This comparison includes
+the observed variation across repeats. The no-read
+predecessor preserved the conditioned leading pair for
+both seed values.
+
+Selected Mupen64Plus v29 `171dd570` reproduced the three leading
+pairs and kept them through the full covered region of both
+primitives. It misses the red control's fifth-pixel transition.
+Selected ares v21 `214dd02e` changed the output in all 128
+destination pairs and in none of the seed pairs. Both completed
+all 256 trials and passed the stored high coverage, predecessor
+rendering and guard checks. The original #1161 upper and lower
+witnesses remain in their own qualification.
+
+| Raw packet | SHA-256 |
+| --- | --- |
+| N64 A | `56121b05860b19b0385c11f2ebfc78c8e171f240b85bf6fc910c3880fcc01cae` |
+| N64 B | `23027e18af60fd4adc3c210e6dd2c3a910d57fb7b280ca3040a0ab8ae628b06f` |
+| ares v21 | `85042c17afe47faf93c48121393135f04486c5fb55df6e6768a3062cc4ee2f6e` |
+| Mupen64Plus v29 | `b169d4a47dbecb6cffbb9e982aeac3d2b2cf070a773cd7c76d34e56ac3cec930` |
+
+The validation archive is indexed by the standalone ROM SHA-256.
+
 ## Shared arena console capture
 
 The README screenshots use an NTSC N64 with an Expansion Pak,
