@@ -1,5 +1,73 @@
 # Console qualification
 
+## Command fetch and raster work under matched-END SP DMA
+
+ID 1157 passed on two independent cold SummerCart64 direct
+boots and a targeted USB run after each boot. The N64 used an
+Expansion Pak, four neutral controller ports and libdragon
+e356bf3f56f7. The exact scoped FAST ROM SHA-256 is
+b02d32fc2492aa811356c90f03d4da1bc24412d5cca4161b7742fc75126fedef.
+The existing batch-skip option limited unrelated telemetry.
+All 64 measured arms and 16 learning runs matched their
+surface, SP DMA and IRQ acknowledgment controls.
+[Fixture and decoder](rdp.md#command-fetch-and-raster-work-under-the-same-sp-dma)
+
+All learned replays started their END writes 4–6 Count after
+the recorded deadlines. Active and idle pre-write timestamps
+were within two Count. Both VI modes started at half-line 192.
+Each stream occupied 7,536 bytes and made nine END offers.
+The in-page 320-byte SP read started at physical 279400.
+
+The table gives active minus idle. Opening bytes use the
++256 Count sample, and the final cursor bytes use the first
+read after final END. Terminal fetch and raw DP are measured
+from each run's actual final END bracket. The tail has its own
+CURRENT-to-DP comparison.
+
+| VI | Workload | Opening CURRENT, bytes | Final-offer CURRENT, bytes | Terminal CURRENT, Count | Raw MI.DP, Count | Post-fetch tail, Count |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Blank | NOP | −728 to −648 | 0 | +372 to +480 | +362 to +442 | −102 to +54 |
+| Blank | Draw | −704 to −648 | −1,488 | +146,614 to +147,597 | +156,687 to +157,564 | +9,876 to +10,209 |
+| Visible | NOP | −664 to −568 | 0 | +560 to +685 | +561 to +655 | −116 to +85 |
+| Visible | Draw | −744 to −568 | −1,648 | +217,197 to +221,258 | +231,034 to +236,102 | +13,745 to +15,788 |
+
+The +256 Count aperture caught each NOP arm partway through
+the shared burst. It spanned +256 to +318 Count relative to
+the first END write bracket. The second aperture spanned
++512 to +587 Count across all arms and retained a −1,144
+to −904 byte lag. At DP the active draw arms had completed
+4,389–4,410 SP rows in blank and 5,294–5,384 in visible.
+The NOP arms had completed 1,142–1,143 and 1,072–1,074,
+respectively. Draw and NOP finish with verified surface
+hashes and different color/depth outcomes.
+
+The console calibration cart first sampled CURRENT too soon
+to see advance in the opening burst. It also observed 144–145
+Count of nominal cold learning-write lateness. The qualified
+cart retains that first sample, adds the two later apertures,
+and uses #1156's 256-Count nominal learning allowance.
+Matched replay lateness is checked separately. The host
+timing check uses rounded allowances around the signed bands.
+
+On the exact qualified ROM, selected ares v21 214dd02e
+passes the guest's functional row. Its opening and final
+cursor contrasts are zero and its raw DP contrasts include
+zero. Selected Mupen64Plus 4c5b7f3f reports flag 80
+because the SP DMA loop has finished before the expected
+observation. Its cursor and raw DP contrasts also miss
+the hardware timing check. Native RDRAM captures retain
+the full paired timing and SP records. This independent
+workload has its own hardware expectations.
+
+| Console capture | Raw wire SHA-256 |
+| --- | --- |
+| Cold A and USB selection | 297fd0a24690b431fbb53359ff1ac77ec0b8e5e0045fbce1725e77dca753bd36 |
+| Cold B and USB selection | 9ddd63da91ac5b56f25940a1834a9d848e4b6a5a37a0c26be2baa9fc158a3b54 |
+
+The archive indexed by the qualified ROM SHA-256 retains
+the exact ROM, raw wire, decoded intervals and emulator
+component receipts.
+
 ## VR4300 ERET with software-set EXL and ERL
 
 Two independent cold NTSC N64 boots used SummerCart64 direct boot,
