@@ -145,6 +145,44 @@ at those targets and retains its original acceptance.
 
 [Fixture and decoder](rsp.md#fixed-layout-first-fetch-phase-sweep)
 
+## Untouched Expansion Pak windows
+
+Version 4 of the pre-clear probe used ROM
+`766b11b0aa49d68a7fc53f373c14187b6c4e252bbf4108cf887bda801136db5e`
+and libdragon `e356bf3f56f7`. Four independent boots used an NTSC N64
+with an Expansion Pak, four neutral controller ports, and SummerCart64
+over USB. All four reported PIF reset type zero and RI_SELECT `00` at
+Stage 1 entry and `14` at capture. The uncached reads follow the SDK
+calibration and precede its first bulk memory clear. They sample the
+same two windows on each boot without writing to either window.
+
+| Launch | Relay off (s) | Nonzero bytes at `5345A0` / `5355A0` | Same-offset differing bits out of 32,768 |
+| --- | ---: | ---: | ---: |
+| Direct A | 5.030 | 2,148 / 2,123 | 32,369 |
+| Direct B | 5.030 | 0 / 0 | 0 |
+| Direct, long off | 30.030 | 238 / 219 | 572 |
+| Bootloader → ROM | 5.030 | 0 / 0 | 0 |
+
+Direct A and B differed by 16,376 and 16,351 bits between the
+corresponding windows, respectively. Direct A and the long-off boot
+differed by 16,088 and 16,067 bits. The exact ROM on selected Mupen64Plus
+`8c7e8fc7` and ares `214dd02e` returned zero throughout both windows.
+All six packets passed the loaded-image, initialized-data and
+post-clear controls. The pre-clear data remain observations.
+
+The separate US retail-IPL3 first-entry diagnostic
+`bfe8b76f9e85a793748f2ab81781dc74fb4ccbc5fa60fbebcba10fafe854cb30`
+read these windows before game BSS or gameplay on two direct SC64
+boots. Each window differed by one bit between those two boots.
+The adjacent windows differed by 32,569 and 32,567 bits at matching
+offsets. The selected engines returned zeros on that same diagnostic.
+Earlier EverDrive X7 captures through its menu and a clean chainloader
+also had zeros in both windows, on a different first-entry ROM. The
+three boot profiles are retained separately. These observations leave
+the raw power-on contents and the effects of a retail mask-ROM cart open.
+
+[Fixture and decoder](boot.md#rdram-before-the-stage-1-clear)
+
 ## Independent recovery and reserved test memory
 
 The captures use ROM
