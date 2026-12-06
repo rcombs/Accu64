@@ -131,6 +131,44 @@ functional checks and miss the optional +40 Count phase contrast.
 
 The validation archive is indexed by the standalone ROM SHA-256.
 
+### Buffered successor before predecessor DP
+
+The startup decoder now scores two distinct successor CURRENT
+samples (+8 and +48) while raw MI.DP is clear, then checks CMD_BUSY
+when the predecessor raises raw DP. The original two cold captures
+pass all three checks on every active trial. Old-DP STATUS is
+`0C0` or `0E8`. GCLK, PIPE_BUSY, and signed Count brackets remain
+measurements.
+
+Two more cold boots use the relocated ROM
+`1681457f19b5a937da03464db09a639e2479ebd194c59237cf4e6b4b7324f235`.
+The DMEM/IMEM sources move to `066000`/`067000`, and old/new
+lists to `067F80`/`067FC0`. All 12 active trials retain both
+early CURRENT samples and report `0C0` at old raw DP.
+
+The matched relocated no-successor ROM
+`17df94ef3a73c991bd0c0375d61998a4223cfd51a8c5ab67daa6a98d975db446`
+runs both DMA stages and the same producer schedule with the DPC
+START and END writes replaced by NOPs. It reports `080` at all
+12 active predecessor interrupts and a separate SP BREAK. Both
+cold boots retain the payloads, frame guards, and no fresh DP
+through the post-BREAK observation.
+
+The exact-ROM stock ares receipt misses both early CURRENT
+witnesses and CMD_BUSY in all six active arms. The scoped prefetch
+receipt recovers both CURRENT samples in all six and sees
+CMD_BUSY at old raw DP in one. The other five read `080`.
+
+| Raw packet | SHA-256 |
+| --- | --- |
+| Relocated N64 A | `0be510eb0736567cc32fac60f93b7b956949f5ae98ed534b87b5f349f2bdd626` |
+| Relocated N64 B | `0f42fab8cbac8515569bc150047e990c611a4f874b42294846b8e646d564eed2` |
+| No successor N64 A | `48dcbc492a9a3c388df546f4b2ecfb7baaafe81610ae763f66a744f8acc131cd` |
+| No successor N64 B | `5f321f998cd919278a91b69b6607a610b3e1f46f9238aabd45b5151d83ef7ef0` |
+
+Both holdout ROMs, raw packets and the compact ares receipt are
+archived under the relocated ROM SHA-256.
+
 ## Instruction-cache demand with silent AI
 
 Two independent cold NTSC N64 boots passed the geometry, return
