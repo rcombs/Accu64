@@ -121,6 +121,51 @@ yielded zeroed record words. The instrumented header preserved
 the marker and eleven words, including a 430-Count bracket.
 [Historical native packets and identities](boot-stage1-ares-smoke.json)
 
+## RDRAM before the Stage 1 clear
+
+The standalone boot RDRAM probe samples four 4 KiB pages through KSEG1
+at physical `181000`, `367000`, `36A000` and `36C000`. It preserves
+every word, including `36AD74`, and a Count bracket per page.
+The development trampoline runs first and loads Stage 1 into SP DMEM.
+If RDRAM still needs calibration, the diagnostic lets the SDK map and
+calibrate each chip and postpones the per-chip SDK clears. Calibration
+writes to the first two words of each chip, outside the sampled pages.
+For an inherited mapping, the diagnostic reads after the SDK's
+capacity probe at chip bases. It reports incoming RI_SELECT and
+RI_SELECT at capture so the reader can distinguish these paths.
+
+The observer writes the snapshot only to the reserved physical range
+`3E0000–3E4FFF`. Only after reading all pages does it write and read a
+known pair at disjoint `36D000`. The normal SDK zero sources and
+bulk-clear routine then clear around the snapshot. The application
+reads back the four cleared pages and the cleared pair, checks two
+words from the loaded ELF image, and adds them to the packet. The
+early packet also retains two words from the trampoline-loaded DMEM
+image. The ELF links below the first page and starts with at least
+4 MiB of usable memory.
+
+Build with the pinned libdragon source and installed SDK.
+
+```sh
+make -C tests/boot_rdram N64_INST="$N64_INST" LIBDRAGON_CHECKOUT="$LIBDRAGON_CHECKOUT"
+python3 -B tools/check_boot_rdram.py report.bin --check
+```
+
+The standalone ROM sends a 16,524-byte raw USB packet. A debugger
+can also read it at physical `3E0000` once the ready word at
+`3E0008` is 1. The decoder checks mapping, image, initialization and
+post-clear controls. The four early pages are observations, with
+raw bytes, hashes and halfword counts retained per boot. An
+alternative loader can reuse the capture layout after it maps
+RDRAM by keeping its code, stack and writes outside the sample
+windows and preserving the report until readout.
+
+The measurement follows the development trampoline and whichever
+RDRAM setup runs on that launch path. An independent retail IPL3
+handoff can leave different memory contents. The console receipt
+includes flashcart, launch mode and measured power-off interval.
+[Console qualification](qualification.md#cold-rdram-before-the-stage-1-clear)
+
 ## Check PI readback used by compressed loading
 
 ID 600 starts a 512-byte cartridge-to-RDRAM DMA into private scratch memory
