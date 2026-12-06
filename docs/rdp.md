@@ -902,6 +902,40 @@ cuts, more unread bytes in the visible arm at each cut, and later
 terminal CURRENT and raw DP. It scores the direction of each contrast.
 [Console qualification](qualification.md#vi-scanout-and-the-post-end-fetch-cursor)
 
+#### First sampled cursor visits and in-flight surfaces
+
+The optional `rdp-vi-visits.z64` holds the original command bytes, physical
+buffer addresses, END schedule and two launch halflines fixed. It runs
+two reciprocal visits per phase with three CPU sampling schedules.
+Sparse sampling retains the original cuts. Cursor-only sampling reads
+CURRENT after each nonfinal END write and polls it between the original
+post-final cuts. The third schedule adds four uncached color and four
+depth reads on each landmark crossing. The cursor-only arm retains the
+same small Count aperture around the omitted surface reads.
+
+The landmarks are the ends of group 8, the first cyan triangle,
+the first cyan group, group 20 and the list. For each, the packet keeps
+the last sample below the landmark and the first sample at or beyond
+it. The first eligible END offer tightens the lower bound. The decoder
+reports the bracket width, exact hits and overshoot when a sample passes
+the landmark. If one sample crosses multiple landmarks, they share the
+same observation. Before and after each readout, the guest separately
+brackets CURRENT, END, STATUS, raw MI and the beam. Yellow and cyan words
+witness completed texture use. The sampled depth words also track changes
+from later overlapping draws to the same footprints.
+
+Build with `gmake -C tests/rdp_vi_fetch N64_INST=/path/to/pinned/libdragon rdp-vi-visits.z64`.
+Run `python3 tools/check_rdp_vi_visits.py report.bin --check` on its
+31,476-byte packet. The decoder verifies matched setup, final colors,
+depth, guards, DP acknowledgment and the cursor brackets. It reports
+signed visible-minus-blank landmark latencies and signed changes to
+terminal CURRENT and raw DP from adding either sampling schedule.
+Use `--summary` to pool the ranges. `--check-visits` additionally checks
+that visible scanout delays each landmark and raw DP, that raw DP stays
+clear through every readout, and that the in-flight colors and depth
+progression match the console.
+[Console qualification](qualification.md#paced-dpc-cursor-visits-and-in-flight-surfaces)
+
 ## Second retrace deadline with a graphics handoff
 
 The setup logs raw SP and AI state and can drain an inherited
