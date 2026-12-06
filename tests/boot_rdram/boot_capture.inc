@@ -14,6 +14,18 @@ static uint32_t probe_count(void)
     return count;
 }
 
+/* Inlined into the mapped Stage 1 capture section, including the KSEG1 loads. */
+static inline __attribute__((always_inline)) void capture_page(
+    volatile struct probe_page *page, uint32_t address)
+{
+    const volatile uint32_t *const source = (const volatile uint32_t *)(0xa0000000u | address);
+    page->address = address;
+    page->count_before = probe_count();
+    for (unsigned i = 0; i < PAGE_WORDS; ++i)
+        page->words[i] = source[i];
+    page->count_after = probe_count();
+}
+
 __attribute__((noinline, far, section(".accu_rdram_capture")))
 static void capture_boot_rdram(int size, uint32_t ri_in, uint32_t count, uint32_t flags)
 {
@@ -25,6 +37,22 @@ static void capture_boot_rdram(int size, uint32_t ri_in, uint32_t count, uint32_
     report->entry_flags = flags;
     report->ri_ready = *RI_SELECT;
     report->memory_size = size;
+
+    /* Read Expansion Pak contents first. A base-memory boot never accesses those addresses. */
+    for (unsigned i = 0; i < EXPANSION_COUNT; ++i) {
+        volatile struct probe_page *const page = &report->expansion[i];
+        if (size >= PROBE_EXPANSION_RDRAM) {
+            capture_page(page, EXPANSION_START + i * PAGE_WORDS * sizeof(uint32_t));
+        } else {
+            page->address = 0;
+            page->count_before = 0;
+            page->count_after = 0;
+            page->after_clear_or = 0;
+            for (unsigned j = 0; j < PAGE_WORDS; ++j)
+                page->words[j] = 0;
+        }
+    }
+
     report->donor_count_before = probe_count();
     for (unsigned i = 0; i < DONOR_COUNT; ++i) {
         const volatile uint32_t *const word =
@@ -32,15 +60,8 @@ static void capture_boot_rdram(int size, uint32_t ri_in, uint32_t count, uint32_
         report->donor_words[i] = *word;
     }
     report->donor_count_after = probe_count();
-    for (unsigned i = 0; i < PAGE_COUNT; ++i) {
-        volatile struct probe_page *const page = &report->pages[i];
-        const volatile uint32_t *const src = (const volatile uint32_t *)(0xa0000000u | addresses[i]);
-        page->address = addresses[i];
-        page->count_before = probe_count();
-        for (unsigned j = 0; j < PAGE_WORDS; ++j)
-            page->words[j] = src[j];
-        page->count_after = probe_count();
-    }
+    for (unsigned i = 0; i < PAGE_COUNT; ++i)
+        capture_page(&report->pages[i], addresses[i]);
 
     for (unsigned i = 0; i < SUMMARY_COUNT; ++i) {
         volatile struct probe_page_summary *const summary = &report->summaries[i];

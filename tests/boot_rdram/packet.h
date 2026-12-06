@@ -5,13 +5,16 @@
 
 enum {
     PROBE_MAGIC = 0x42524431,
-    PROBE_VERSION = 3,
+    PROBE_VERSION = 4,
     PROBE_MIN_RDRAM = 0x00400000,
+    PROBE_EXPANSION_RDRAM = 0x00800000,
     PROBE_BASE = 0x003e0000,
-    PROBE_RESERVED = 0x5000,
+    PROBE_RESERVED = 0x7000,
     PROBE_CONTROL = 0x0036d000,
     PAGE_WORDS = 1024,
     PAGE_COUNT = 4,
+    EXPANSION_COUNT = 2,
+    EXPANSION_START = 0x005345a0,
     DONOR_COUNT = 3,
     SUMMARY_COUNT = 2,
 };
@@ -48,11 +51,12 @@ struct boot_rdram_probe {
     uint32_t donor_count_before, donor_count_after;
     uint32_t donor_words[DONOR_COUNT], donor_cleared[DONOR_COUNT];
     struct probe_page_summary summaries[SUMMARY_COUNT];
+    struct probe_page expansion[EXPANSION_COUNT];
 };
 
 #define PROBE_PACKET ((volatile struct boot_rdram_probe *)(0xa0000000u | PROBE_BASE))
 
-_Static_assert(sizeof(struct boot_rdram_probe) == 16604, "Boot RDRAM packet format");
+_Static_assert(sizeof(struct boot_rdram_probe) == 24828, "Boot RDRAM packet format");
 _Static_assert(sizeof(struct boot_rdram_probe) <= PROBE_RESERVED, "Report overlaps memory clear");
 
 #endif

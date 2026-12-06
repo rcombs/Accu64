@@ -12,6 +12,7 @@ REPORT_BASE = 0x003e0000
 CONTROL = 0x0036d000
 ADDRESSES = (0x00181000, 0x00367000, 0x0036a000, 0x0036c000)
 PAGE_BYTES = 4096
+EXPANSION_ADDRESSES = (0x005345a0, 0x005355a0)
 ANCHOR = 0x0036ad74
 DONOR_ADDRESSES = (0x003675f4, 0x003695ec, 0x0036b5e4)
 PAGE_WORD_ADDRESSES = (ANCHOR, 0x0036cd34, DONOR_ADDRESSES[0])
@@ -22,11 +23,43 @@ SUMMARY_ADDRESSES = (0x00362e40, 0x00376d74)
 SUMMARY = struct.Struct(">6I")
 PAGE_PACKET_SIZE = HEADER.size + len(ADDRESSES) * (PAGE.size + PAGE_BYTES)
 DONOR_PACKET_SIZE = PAGE_PACKET_SIZE + DONORS.size
+SUMMARY_PACKET_SIZE = DONOR_PACKET_SIZE + len(SUMMARY_ADDRESSES) * SUMMARY.size
 PACKET_SIZES = {
     1: PAGE_PACKET_SIZE,
     2: DONOR_PACKET_SIZE,
-    3: DONOR_PACKET_SIZE + len(SUMMARY_ADDRESSES) * SUMMARY.size,
+    3: SUMMARY_PACKET_SIZE,
+    4: SUMMARY_PACKET_SIZE + len(EXPANSION_ADDRESSES) * (PAGE.size + PAGE_BYTES),
 }
+
+
+def bit_distance(left, right):
+    return sum((a ^ b).bit_count() for a, b in zip(left, right, strict=True))
+
+
+def read_expansion(raw, memory_size):
+    """Summarize the same-offset bytes while retaining the complete packet."""
+    tail = raw[SUMMARY_PACKET_SIZE:]
+    if memory_size < 0x800000:
+        if any(tail):
+            raise ValueError("Unexpected Expansion Pak samples on a base-memory boot")
+        return dict(sampled=False, rows={})
+    rows = {}
+    contents = []
+    for i, expected in enumerate(EXPANSION_ADDRESSES):
+        offset = i * (PAGE.size + PAGE_BYTES)
+        address, count_start, count_end, after_clear = PAGE.unpack_from(tail, offset)
+        if address != expected:
+            raise ValueError(f"Unexpected Expansion Pak window at {address:#08x}, expected {expected:#08x}")
+        data = tail[offset + PAGE.size:offset + PAGE.size + PAGE_BYTES]
+        contents.append(data)
+        rows[f"{address:06x}"] = dict(
+            length=len(data), sha256=hashlib.sha256(data).hexdigest(),
+            first_word=data[:4].hex(), last_word=data[-4:].hex(),
+            nonzero_bytes=len(data) - data.count(0),
+            one_bits=sum(byte.bit_count() for byte in data), after_clear_or=f"{after_clear:08x}",
+            count=[count_start, count_end], count_span=(count_end - count_start) & 0xffffffff)
+    return dict(sampled=True, rows=rows, comparable_bits=PAGE_BYTES * 8,
+                adjacent_differing_bits=bit_distance(*contents))
 
 
 def decode(raw):
@@ -97,6 +130,8 @@ def decode(raw):
                 after_clear_or=f"{after_clear:08x}", count=[count_start, count_end],
                 count_span=(count_end - count_start) & 0xffffffff)
         result["page_summaries"] = summaries
+    if version >= 4:
+        result["expansion"] = read_expansion(raw, h[3])
     return result
 
 
@@ -134,6 +169,11 @@ def verify(data):
             failures.append(f"{address} summary halfword count")
         if page["after_clear_or"] != "00000000":
             failures.append(f"{address} summary SDK clear control")
+    for address, window in data.get("expansion", {}).get("rows", {}).items():
+        if not window["count_span"]:
+            failures.append(f"{address} Expansion Pak capture bracket")
+        if window["after_clear_or"] != "00000000":
+            failures.append(f"{address} Expansion Pak SDK clear control")
     return failures
 
 

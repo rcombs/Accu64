@@ -4,9 +4,8 @@
 
 static const uint32_t loaded_image[2] = {PROBE_ELF_A, PROBE_ELF_B};
 
-static uint32_t cleared_page(uint32_t address)
+static uint32_t cleared_window(uint32_t base)
 {
-    const uint32_t base = address & ~(PAGE_WORDS * sizeof(uint32_t) - 1);
     const volatile uint32_t *const page = (const volatile uint32_t *)(0xa0000000u | base);
     uint32_t any = 0;
     for (unsigned i = 0; i < PAGE_WORDS; ++i)
@@ -32,9 +31,15 @@ int main(void)
     report->cleared_control[0] = control[0];
     report->cleared_control[1] = control[1];
     for (unsigned i = 0; i < PAGE_COUNT; ++i)
-        report->pages[i].after_clear_or = cleared_page(report->pages[i].address);
-    for (unsigned i = 0; i < SUMMARY_COUNT; ++i)
-        report->summaries[i].after_clear_or = cleared_page(probe_summary_addresses[i]);
+        report->pages[i].after_clear_or = cleared_window(report->pages[i].address);
+    for (unsigned i = 0; i < SUMMARY_COUNT; ++i) {
+        const uint32_t base = probe_summary_addresses[i] & ~(PAGE_WORDS * sizeof(uint32_t) - 1);
+        report->summaries[i].after_clear_or = cleared_window(base);
+    }
+    if (report->runtime_memory_size >= PROBE_EXPANSION_RDRAM)
+        for (unsigned i = 0; i < EXPANSION_COUNT; ++i)
+            report->expansion[i].after_clear_or =
+                cleared_window(EXPANSION_START + i * PAGE_WORDS * sizeof(uint32_t));
 
     for (unsigned i = 0; i < DONOR_COUNT; ++i) {
         const volatile uint32_t *const word =
