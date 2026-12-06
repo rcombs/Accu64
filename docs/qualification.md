@@ -1,5 +1,62 @@
 # Console qualification
 
+## Fixed-address SP DMA row geometry
+
+Two independent cold NTSC N64 boots with an Expansion Pak and
+EverDrive-64 X7 ran standalone ROM
+`f7dbcab9cc7cf65dd8710dcb5f049c01f767cd284dc9d4604cbdfdb51e091199`
+built with libdragon `e356bf3f56f7`. Both passed all 64 functional
+and timing trials. The input and the 2 KiB-aligned source at
+`022000`, IMEM start `1000`, and queued DMEM `0000` → RDRAM
+`021008` match the address-rewrite fixture's DMEM control.
+[Fixture and decoder](rsp.md#fixed-address-timing-across-incoming-imem-row-geometries)
+
+Intervals are release to sampled CP0 Cause.IP2, in Count, pooled
+over both boots. The RSP executes a common BREAK after BUSY clears.
+
+| Rows × bytes | Cause only, read | Cause only, queued | Status and Cause, read | Status and Cause, queued |
+| --- | ---: | ---: | ---: | ---: |
+| 256 × 8 | 2,343–2,507 | 2,385–2,413 | 2,504–2,665 | 2,465–2,585 |
+| 32 × 64 | 336–385 | 336–364 | 368–462 | 393–490 |
+| 4 × 512 | 273–301 | 287–344 | 310–541 | 328–412 |
+| 1 × 2,048 | 273–330 | 287–344 | 310–429 | 328–425 |
+
+Within matched visits, 256×8 minus 1×2,048 spans +2,013 to
++2,355 Count across queue and observer choices. The 32×64
+Cause-only contrasts span +6 to +110 Count. The 4×512 and
+1×2,048 differences overlap zero. The decoder applies the
+rounded timing bounds only to 256×8 and its contrast with
+1×2,048. These observations include RSP polling and completion
+publication.
+
+For 256×8, status polling minus Cause-only is +35 to +255
+Count for the read-only arm and +53 to +187 for the queued arm.
+Queued minus read-only overlaps zero with both samplers over
+the two boots. The CPU observed BUSY in all 64 status-polling
+trials and FULL in every queued trial. It bracketed BUSY clear
+before IP2 in 62 of those 64 trials, spanning +2,484 to +2,629
+Count for 256×8 read-only and +2,444 to +2,574 with the queued
+write. Both boots verify the RSP's BUSY/FULL and active primary
+cursors, exact terminal payload and cursors, BREAK and ACK.
+
+Selected ares `61d2149d` passes the functional checks and
+fails the timing gate. Its 256×8 release-to-IP2 range is
++368 to +453 Count, and the matched 256×8 minus 1×2,048 gap is
++120 to +270. Selected Mupen64Plus v28 `6a72aebb` matches
+terminal data, cursors and IRQ/ACK, while the RSP and CPU
+samples miss BUSY/FULL and the first Cause sample already
+sees IP2. The previous address-rewrite cartridge rebuilds
+byte-for-byte and retains its separate score.
+
+| Raw packet | SHA-256 |
+| --- | --- |
+| N64 A | `603ace30cccbd1533c47aad711d9348e2a3ace50a0b59fe9f27874bfbe23ad71` |
+| N64 B | `0e4d9466e13279ca515dde8bc45a984825ca4bc5e4f5802b72ee7e32cddb22fa` |
+| ares | `ac0ff8ac06bb1122cb9c956030accd4404b6e8f6932b99a3786f1bdb271bae10` |
+| Mupen64Plus | `27e989e3f436d7495030581b3f4eefe938866d55e85c160f56841adafe0dd0c1` |
+
+The validation archive is indexed by the standalone ROM SHA-256.
+
 ## Queued SP DMA address rewrites
 
 Two independent cold NTSC N64 boots with an Expansion Pak and
