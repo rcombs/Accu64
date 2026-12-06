@@ -976,6 +976,45 @@ clear through every readout, and that the in-flight colors and depth
 progression match the console.
 [Console qualification](qualification.md#paced-dpc-cursor-visits-and-in-flight-surfaces)
 
+#### Retained mapped work with a fixed MI polling schedule
+
+The standalone `rdp-vi-retained.z64` uses the same authored
+17,904-byte list, mapped addresses and 26 END offers as the
+cursor visits fixture. Both scanout modes preserve the NTSC
+RGBA16 geometry and start at the same VI halfline. The RSP
+remains halted and AI idle. Four reciprocal visits at each
+of halflines 192 and 416 cross visible and H_START-zero
+scanout with two post-END observers.
+
+Both observers read raw MI at fixed 256-Count slots, starting
+256 Count after the nominal final END target. The cursor
+observer adds a bracketed CURRENT read after each MI sample
+until CURRENT reaches END. The MI-only control uses the same
+offer and MI deadlines. Both capture the shared pre-final
+state and read the final DPC and surface controls after raw
+DP was observed.
+
+The packet preserves all actual END write brackets and the
+first post-END CURRENT read, the last nonterminal read and
+the first terminal read. It separately retains the raw
+MI.DP bracket, MI polling count and maximum polling lateness.
+The decoder subtracts the actual final END bracket for fetch
+and interrupt latencies. It also reports the signed interval
+from terminal CURRENT to raw DP and how adding CURRENT
+polling moves raw DP for each scanout mode.
+
+```sh
+gmake -C tests/rdp_vi_fetch N64_INST=/path/to/pinned/libdragon rdp-vi-retained.z64
+python3 tools/check_rdp_vi_retained.py report.bin --check-timing --summary
+```
+
+The 19,192-byte packet carries independent output and guard
+checks. `--check` verifies those checks, the polling schedule
+and raw observations. `--check-timing` also scores the four
+signed visible-minus-blank intervals. Omit `--summary` for
+all END and cursor brackets.
+[Console qualification](qualification.md#fixed-cadence-retained-mapped-dpc-work)
+
 ## Second retrace deadline with a graphics handoff
 
 The setup logs raw SP and AI state and can drain an inherited
