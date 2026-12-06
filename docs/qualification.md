@@ -91,8 +91,29 @@ Both selected native runs used the exact standalone ROM.
 Mupen core `5156cb4d` and ares executable `c2f77240` pass the
 functional checks. Every paired fetch and DP contrast contains
 zero on both engines. Both miss all 32 signed timing comparisons.
-The motivating 731-offer game experiment has separate command
-data and timing.
+
+A separate 731-offer parked-list experiment measured the same
+two endpoints on one cold direct SummerCart64 boot per scanout
+arm. The only porting change to the probe was its post-publication
+exporter. Its timing complements the authored fixture and uses
+its own command data and schedule.
+
+| Parked-list observer | Final END to terminal CURRENT, visible | H_START zero | Terminal CURRENT to raw MI.DP, visible | H_START zero |
+| --- | ---: | ---: | ---: | ---: |
+| N64 | 336,400–336,555 | 281,982–282,137 | 4,123–4,410 | 3,993–4,279 |
+| Retained Mupen trial | 220,893–221,037 | 220,893–221,037 | −130 to +139 | −130 to +139 |
+| Selected ares | 305,961–306,116 | 305,961–306,116 | 3,447–3,737 | 3,447–3,737 |
+
+The parked-list hardware intervals give a visible-minus-blank
+fetch delay of +54,263 to +54,573 Count and a tail contrast of
+−156 to +417 Count. In the Mupen trial the absolute tail brackets
+overlap zero at the probe’s polling cadence. The parked-list
+receipts are
+`sc64-f7-prior-end-parked-terminal-hardware-01.json`,
+`sc64-f7-prior-end-mupen-parked-terminal-01.json` (retained,
+burst reserve off) and
+`sc64-f7-prior-end-ares-parked-terminal-01.json`
+in the SM64 lower-poll4044 reports.
 
 | Raw packet | SHA-256 |
 | --- | --- |
