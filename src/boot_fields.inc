@@ -1,5 +1,5 @@
 /* Slot, result name, read operation, register or address. Shared by C and assembly. */
-#define ACCU_BOOT_ENTRY_WORDS 40
+#define ACCU_BOOT_ENTRY_WORDS 46
 #define ACCU_BOOT_ENTRY_STAMP 0x41434254
 
 /* First ELF instruction. Establishes the Count origin for the entries below. */
@@ -78,5 +78,13 @@ BOOT_WORD(34, ri_select, mmio, 0xa470000c)
 BOOT_WORD(35, ri_refresh, mmio, 0xa4700010)
 /* SI busy, error and interrupt state after the PIF handoff. Compare with MI.SI. */
 BOOT_WORD(36, si_status, mmio, 0xa4800018)
+/* Horizontal period and leap values affect the RDRAM refresh cadence. */
+BOOT_WORD(40, vi_h_sync, mmio, 0xa440001c)
+BOOT_WORD(41, vi_leap, mmio, 0xa4400020)
+/* Capture the remaining burst timing and scanout scaling registers. */
+BOOT_WORD(42, vi_burst, mmio, 0xa4400014)
+BOOT_WORD(43, vi_v_burst, mmio, 0xa440002c)
+BOOT_WORD(44, vi_x_scale, mmio, 0xa4400030)
+BOOT_WORD(45, vi_y_scale, mmio, 0xa4400034)
 /* Read after the register scan. Subtract the initial Count modulo 2^32. */
 BOOT_WORD(37, count_end, cp0, $9)

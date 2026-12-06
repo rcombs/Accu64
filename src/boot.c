@@ -1,6 +1,8 @@
 #include "accu64.h"
 
 #include <n64sys.h>
+#include <cop0.h>
+#include <rsp.h>
 #include <stdint.h>
 
 enum boot_word {
@@ -90,13 +92,19 @@ static void test_entry_stamp(struct accu_result *result)
     accu_exact(result, entry_words()[ACCU_BOOT_ENTRY_WORDS], ACCU_BOOT_ENTRY_STAMP);
 }
 
-#define BOOT_WORD(slot, name, operation, address)                         \
-    static void test_entry_##name(struct accu_result *result)             \
-    {                                                                    \
-        if (entry_snapshot_available())                                  \
-            accu_observe(result, entry_words()[slot]);                    \
-        else                                                             \
-            accu_skip(result, no_entry_snapshot);                        \
+/* Share the result paths so these rows fit before the fixed RDRAM slots. */
+static __attribute__((noinline)) void observe_entry_register(struct accu_result *result, unsigned slot)
+{
+    if (entry_snapshot_available())
+        accu_observe(result, entry_words()[slot]);
+    else
+        accu_skip(result, no_entry_snapshot);
+}
+
+#define BOOT_WORD(slot, name, operation, address) \
+    static void test_entry_##name(struct accu_result *result) \
+    { \
+        observe_entry_register(result, slot); \
     }
 #include "boot_fields.inc"
 #undef BOOT_WORD
@@ -111,6 +119,47 @@ static void test_entry_video_off(struct accu_result *result)
     else
         accu_skip(result, no_entry_snapshot);
 }
+
+enum {
+    CP0_STATUS_KSU = 0x18, CP0_K0_MASK = 7,
+    MI_INTERRUPT_MASK = 0x3f,
+    DPC_QUEUE_AND_DMA = 0x740,
+    PI_BUSY_OR_ERROR = 7, SI_BUSY_OR_ERROR = 0xb,
+    RI_REFRESH_ENABLE = 1u << 17,
+};
+
+/* The raw entry rows retain the other bits for diagnosis. */
+#define ENTRY_REGISTER_CHECKS(X) \
+    X(183, vi_v_sync, "vi-v-sync-zero", UINT32_MAX, 0) \
+    X(184, vi_h_sync, "vi-h-sync-reset", UINT32_MAX, 0x7ff) \
+    X(185, vi_leap, "vi-leap-zero", UINT32_MAX, 0) \
+    X(186, cp0_status, "cp0-kernel-interrupts-off", \
+      CP0_STATUS_KSU | C0_STATUS_ERL | C0_STATUS_EXL | C0_STATUS_IE, 0) \
+    X(187, cp0_config, "cp0-kseg0-cacheable", CP0_K0_MASK, 3) \
+    X(188, mi_mask, "mi-interrupts-masked", MI_INTERRUPT_MASK, 0) \
+    X(189, sp_status, "sp-halted-dma-idle", SP_STATUS_HALTED | SP_STATUS_DMA_BUSY | SP_STATUS_DMA_FULL, SP_STATUS_HALTED) \
+    X(190, dpc_status, "dpc-queue-idle", DPC_QUEUE_AND_DMA, 0) \
+    X(191, ai_status, "ai-dma-idle", 0xc0000000u, 0) \
+    X(192, pi_status, "pi-idle", PI_BUSY_OR_ERROR, 0) \
+    X(193, si_status, "si-idle", SI_BUSY_OR_ERROR, 0) \
+    X(194, ri_refresh, "ri-refresh-enabled", RI_REFRESH_ENABLE, RI_REFRESH_ENABLE)
+
+static __attribute__((noinline)) void check_entry_register(struct accu_result *result, unsigned slot,
+                                                           uint32_t mask, uint32_t expected)
+{
+    if (entry_snapshot_available())
+        accu_exact(result, entry_words()[slot] & mask, expected);
+    else
+        accu_skip(result, no_entry_snapshot);
+}
+
+#define ENTRY_REGISTER_CHECK(id, field, name, mask, expected) \
+    static void check_entry_##field(struct accu_result *result) \
+    { \
+        check_entry_register(result, boot_word_##field, mask, expected); \
+    }
+ENTRY_REGISTER_CHECKS(ENTRY_REGISTER_CHECK)
+#undef ENTRY_REGISTER_CHECK
 
 static void test_runtime_stamp(struct accu_result *result)
 {
@@ -219,6 +268,9 @@ const struct accu_test accu_boot_tests[] = {
 #include "boot_fields.inc"
 #undef BOOT_WORD
     {139, "boot.entry.vi-format-off", test_entry_video_off},
+#define ENTRY_REGISTER_TEST(id, field, name, mask, expected) {id, "boot.entry." name, check_entry_##field},
+    ENTRY_REGISTER_CHECKS(ENTRY_REGISTER_TEST)
+#undef ENTRY_REGISTER_TEST
     {169, "boot.entry.bss", test_entry_bss},
     /* Confirms that the first main call captured state before Accu64's setup. */
     {150, "boot.main.stamp", test_runtime_stamp},
