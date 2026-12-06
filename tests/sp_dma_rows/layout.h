@@ -1,0 +1,15 @@
+#ifndef ACCU64_SP_DMA_ROWS_LAYOUT_H
+#define ACCU64_SP_DMA_ROWS_LAYOUT_H
+
+#define ENTRY 0x800
+#define MAILBOX 0x800
+#define IN_PRIMARY (MAILBOX + 0)
+#define IN_LENGTH (MAILBOX + 4)
+#define IN_DESTINATION (MAILBOX + 8)
+#define OUT_BEFORE (MAILBOX + 12)
+#define OUT_AFTER (MAILBOX + 32)
+#define OUT_POLLS (MAILBOX + 52)
+#define OUT_DONE (MAILBOX + 56)
+#define DONE_TAG 0x57a1
+
+#endif

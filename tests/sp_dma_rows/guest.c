@@ -1,0 +1,279 @@
+#include <libdragon.h>
+#include <stdint.h>
+#include <usb.h>
+
+#include "layout.h"
+
+enum {
+    MAGIC = 0x53445231, VISITS = 4, SHAPES = 4, SAMPLERS = 2, QUEUE_MODES = 2,
+    BYTES = 2048, WORDS = BYTES / 4, TARGET = 2, LIMIT = 5000000,
+    MI_SP = 1, IP2 = 0x400, BAD_SETUP = 1, BAD_IRQ_TIMEOUT = 2,
+    BAD_DRAIN_TIMEOUT = 4, BAD_INITIAL_IP2 = 8,
+};
+#define FIFO (SP_STATUS_DMA_BUSY | SP_STATUS_DMA_FULL)
+#define GUARD UINT32_C(0x92d5bb07)
+
+static volatile uint32_t *const sp = (void *)0xa4040000u, *const pc = (void *)0xa4080000u;
+static volatile uint32_t *const dmem = (void *)0xa4000000u, *const imem = (void *)0xa4001000u;
+static volatile uint32_t *const mi = (void *)0xa4300008u, *const vi = (void *)0xa4400000u;
+static volatile uint32_t *const dpc = (void *)0xa410000cu;
+static volatile uint32_t *const ai = (void *)0xa4500000u;
+static volatile uint32_t *const pi = (void *)0xa4600010u, *const si = (void *)0xa4800018u;
+extern const uint32_t producer[], producer_end[], offer_mem[], offer_dram[], offer_len[], after_break[];
+
+static const uint32_t lengths[SHAPES] = {0x000ff000, 0x0001f038, 0x000031f8, 0x000007f8};
+static const uint32_t tag[2] = {0xd0234567, 0xd089abcd};
+
+static _Alignas(2048) struct {
+    uint32_t dest[2][WORDS], source[WORDS];
+} arena __attribute__((section(".sp_dma_arena")));
+
+struct owner {
+    uint32_t status, mem, dram, rd_len, wr_len;
+};
+struct read_stamp {
+    uint32_t lo, value, hi;
+};
+struct status_edges {
+    struct read_stamp last_idle, first_busy, first_full, last_busy, clear;
+};
+struct trial {
+    uint32_t failed, release, cause_initial, retired_pc, mi_post, ack, polls, done;
+    struct read_stamp ip2;
+    struct status_edges edges;
+    struct owner rsp[2], at_irq, terminal;
+    uint32_t readback[2][2], dest_errors, imem_errors, local_errors;
+};
+_Static_assert(sizeof(struct trial) == 212, "Trial layout");
+
+static _Alignas(16) struct {
+    uint32_t magic, version, ready, failed, tv, completed, source, destination[2],
+             retired_pc, initial_sp, initial_dp, initial_ai, initial_ai_len, initial_pi,
+             initial_si, lengths[SHAPES];
+    struct trial trials[VISITS][SHAPES][SAMPLERS][QUEUE_MODES];
+} report;
+_Static_assert(sizeof report == 13648, "USB layout");
+
+static void sync_bus(void)
+{
+    __asm__ volatile("sync" ::: "memory");
+}
+
+static uint32_t seed(unsigned side, unsigned index)
+{
+    return 0x371ec488u ^ (side << 24) ^ (index * 0x00010421u);
+}
+
+static struct owner owner_read(void)
+{
+    const uint32_t status = sp[4];
+    return (struct owner){status, sp[0], sp[1], sp[2], sp[3]};
+}
+
+static void stage(unsigned shape, bool queued)
+{
+    for (unsigned side = 0; side < 2; ++side) {
+        volatile uint32_t *const dst = UncachedAddr(arena.dest[side]);
+        for (unsigned i = 0; i < WORDS; ++i)
+            dst[i] = seed(side, i);
+    }
+
+    for (unsigned i = 0; i < producer_end - producer; ++i) {
+        const uint32_t *const insn = producer + i;
+        const bool offer = insn == offer_mem || insn == offer_dram || insn == offer_len;
+        imem[ENTRY / 4 + i] = offer && !queued ? 0 : *insn;
+    }
+    imem[0xff0 / 4] = GUARD;
+    dmem[2] = GUARD;
+    for (unsigned i = 0; i < 2; ++i)
+        dmem[i] = tag[i];
+    dmem[IN_PRIMARY / 4] = report.source;
+    dmem[IN_LENGTH / 4] = lengths[shape];
+    dmem[IN_DESTINATION / 4] = report.destination[0];
+    for (unsigned i = OUT_BEFORE / 4; i <= OUT_DONE / 4; ++i)
+        dmem[i] = 0;
+
+    *pc = ENTRY;
+    sp[4] = SP_WSTATUS_SET_HALT | SP_WSTATUS_CLEAR_BROKE | SP_WSTATUS_CLEAR_INTR |
+            SP_WSTATUS_CLEAR_SSTEP | SP_WSTATUS_SET_INTR_BREAK;
+    sync_bus();
+}
+
+static void retain_status(struct status_edges *edges, struct read_stamp current)
+{
+    if (current.value & SP_STATUS_DMA_BUSY) {
+        if (!edges->first_busy.hi)
+            edges->first_busy = current;
+        edges->last_busy = current;
+        edges->clear.hi = 0;
+    } else if (!edges->first_busy.hi) {
+        edges->last_idle = current;
+    } else if (!edges->clear.hi) {
+        edges->clear = current;
+    }
+    if ((current.value & FIFO) == FIFO && !edges->first_full.hi)
+        edges->first_full = current;
+}
+
+static bool wait_for_ip2(struct trial *t, uint32_t origin, bool poll_status)
+{
+    uint32_t last_lo = 0;
+    do {
+        if (poll_status) {
+            struct read_stamp status;
+            status.lo = TICKS_READ() - origin;
+            status.value = sp[4];
+            status.hi = TICKS_READ() - origin;
+            retain_status(&t->edges, status);
+        }
+        const uint32_t before = TICKS_READ() - origin;
+        const uint32_t cause = C0_CAUSE();
+        if (cause & IP2) {
+            t->ip2 = (struct read_stamp){last_lo, cause, TICKS_READ() - origin};
+            return true;
+        }
+        last_lo = before;
+    } while (last_lo < LIMIT);
+    return false;
+}
+
+static void verify_payload(struct trial *t, bool queued)
+{
+    for (unsigned side = 0; side < 2; ++side) {
+        volatile const uint32_t *const dst = UncachedAddr(arena.dest[side]);
+        for (unsigned i = 0; i < WORDS; ++i) {
+            const uint32_t actual = dst[i];
+            const bool target = i >= TARGET && i < TARGET + 2;
+            if (target)
+                t->readback[side][i - TARGET] = actual;
+            if (!target || side || !queued)
+                t->dest_errors += actual != seed(side, i);
+        }
+    }
+    for (unsigned i = 0; i < WORDS; ++i)
+        t->imem_errors += imem[i] != arena.source[i];
+    for (unsigned i = 0; i < producer_end - producer; ++i) {
+        const uint32_t *const insn = producer + i;
+        const bool offer = insn == offer_mem || insn == offer_dram || insn == offer_len;
+        t->local_errors += imem[ENTRY / 4 + i] != (offer && !queued ? 0 : *insn);
+    }
+    t->local_errors += imem[0xff0 / 4] != GUARD || dmem[2] != GUARD;
+    for (unsigned i = 0; i < 2; ++i)
+        t->local_errors += dmem[i] != tag[i];
+    for (unsigned i = 0; i < 2; ++i) {
+        const unsigned at = (OUT_BEFORE + i * 20) / 4;
+        t->rsp[i] = (struct owner){dmem[at], dmem[at + 1], dmem[at + 2],
+                                   dmem[at + 3], dmem[at + 4]};
+    }
+    t->polls = dmem[OUT_POLLS / 4];
+    t->done = dmem[OUT_DONE / 4];
+}
+
+static void measure(struct trial *t, unsigned shape, bool poll_status, bool queued)
+{
+    stage(shape, queued);
+    t->cause_initial = C0_CAUSE();
+    if (t->cause_initial & IP2) {
+        t->failed = BAD_INITIAL_IP2;
+        return;
+    }
+    const uint32_t origin = TICKS_READ();
+    sp[4] = SP_WSTATUS_CLEAR_HALT;
+    sync_bus();
+    t->release = TICKS_READ() - origin;
+    if (!wait_for_ip2(t, origin, poll_status)) {
+        t->failed = BAD_IRQ_TIMEOUT;
+        return;
+    }
+
+    t->mi_post = mi[0];
+    t->at_irq = owner_read();
+    t->retired_pc = *pc;
+    const uint32_t drain_start = TICKS_READ();
+    while (sp[4] & FIFO) {
+        if (TICKS_READ() - drain_start >= LIMIT) {
+            t->failed = BAD_DRAIN_TIMEOUT;
+            return;
+        }
+    }
+    t->terminal = owner_read();
+    verify_payload(t, queued);
+    sp[4] = SP_WSTATUS_CLEAR_INTR;
+    sync_bus();
+    t->ack = mi[0];
+}
+
+int main(void)
+{
+    report.magic = MAGIC;
+    report.version = 1;
+    report.tv = get_tv_type();
+    report.source = PhysicalAddr(arena.source);
+    for (unsigned i = 0; i < 2; ++i)
+        report.destination[i] = PhysicalAddr(arena.dest[i] + TARGET);
+    report.retired_pc = ENTRY + (after_break - producer) * 4;
+    memcpy(report.lengths, lengths, sizeof lengths);
+
+    disable_interrupts();
+    const uint32_t saved_vi = vi[0];
+    const uint32_t saved_mask = mi[1];
+    vi[0] = 0;
+    sync_bus();
+    report.initial_sp = sp[4];
+    report.initial_dp = *dpc;
+    report.initial_ai = ai[3];
+    report.initial_ai_len = ai[1];
+    report.initial_pi = *pi;
+    report.initial_si = *si;
+    if ((report.initial_sp & (SP_STATUS_HALTED | FIFO)) != SP_STATUS_HALTED ||
+        report.initial_dp & 0x740 || report.initial_ai & 0x80000000u ||
+        report.initial_ai_len || (report.initial_pi | report.initial_si) & 3 ||
+        producer_end - producer >= (0xff0 - ENTRY) / 4 ||
+        report.source != 0x22000 || report.destination[0] != 0x21008 ||
+        report.destination[1] != 0x21808) {
+        report.failed = BAD_SETUP;
+    } else {
+        mi[1] = 0x555; /* Mask every RCP source, then enable only SP. */
+        mi[1] = 2;
+        for (unsigned i = 0; i < WORDS; ++i)
+            arena.source[i] = 0x35394c89u + 0x0109750du * i;
+        arena.source[0] = 0x10234567;
+        arena.source[1] = 0x1089abcd;
+        arena.source[0x7f8 / 4] = GUARD;
+        data_cache_hit_writeback(arena.source, sizeof arena.source);
+
+        for (unsigned visit = 0; visit < VISITS && !report.failed; ++visit) {
+            const bool reverse = visit & 1;
+            for (unsigned i = 0; i < SHAPES && !report.failed; ++i)
+                for (unsigned j = 0; j < SAMPLERS && !report.failed; ++j)
+                    for (unsigned k = 0; k < QUEUE_MODES && !report.failed; ++k) {
+                        const unsigned shape = reverse ? SHAPES - 1 - i : i;
+                        const unsigned sampler = j ^ (reverse ^ (visit >> 1));
+                        const unsigned queued = k ^ reverse;
+                        struct trial *const t = &report.trials[visit][shape][sampler][queued];
+                        measure(t, shape, sampler, queued);
+                        report.failed = t->failed;
+                        if (!t->failed)
+                            ++report.completed;
+                    }
+        }
+        sp[4] = SP_WSTATUS_SET_HALT | SP_WSTATUS_CLEAR_BROKE | SP_WSTATUS_CLEAR_INTR |
+                SP_WSTATUS_CLEAR_INTR_BREAK;
+        mi[1] = 0x555;
+        uint32_t mask = 0;
+        for (unsigned i = 0; i < 6; ++i)
+            if (saved_mask & (1u << i))
+                mask |= 2u << (2 * i);
+        mi[1] = mask;
+    }
+    vi[0] = saved_vi;
+    sync_bus();
+    enable_interrupts();
+
+    data_cache_hit_writeback(&report, sizeof report);
+    report.ready = 1;
+    data_cache_hit_writeback(&report, 16);
+    if (usb_initialize())
+        usb_write(DATATYPE_RAWBINARY, &report, sizeof report);
+    for (;;) {}
+}
