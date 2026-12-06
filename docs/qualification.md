@@ -229,6 +229,41 @@ selector alias.
 
 [Fixture and decoder](memory.md#same-layout-short-body-controls)
 
+## Two RGBA16 uploads before COPY readback
+
+The standalone build reproduces ROM SHA-256
+`6b18eaea248a769fd6dc791f9f3d75a9ee2428c578fdb05402d132d173814418`
+with libdragon `e356bf3f56f7`. The first cold direct
+SummerCart64 capture completed all seven arms, with exact
+uncached sources before and after every arm and all 224
+framebuffer guards intact in each arm.
+
+| Arm | First cold result |
+| --- | --- |
+| Unseeded double LoadBlock | 200 correct leading texels, 56 other texels |
+| Seed only | All 256 indexed tags |
+| Single LoadTile overwrite | All 256 uploaded texels |
+| Single width-one LoadBlock overwrite | All 256 uploaded texels |
+| Seeded double LoadBlock | Original tags retained at indexes 200–255 |
+| Seeded double LoadBlock with NOP | Original tags retained at indexes 204–255 |
+| Seeded double LoadBlock with PipeSync | All 256 uploaded texels |
+
+The NOP added four texels to the observed prefix and
+PipeSync added another 52. The qualification records
+these exact indexes and scores the retained tagged suffix
+without fixing its length. The earlier warm-up pixel
+probe `b2510e7108c0ef24` also had 200 correct leading
+texels and 224 intact guards. The new seeded arms show
+the source of the unchanged suffix directly.
+
+Both pinned emulator runs on the exact cartridge
+completed the functional controls and fully overwrote
+TMEM in both double-load arms. They miss the retained
+suffix check. The archive keeps the raw pixel arrays,
+source witnesses and separate CURRENT/raw DP brackets.
+
+[Fixture and decoder](rdp.md#two-rgba16-uploads-before-copy-readback)
+
 ## Short width-one RGBA16 LoadBlock
 
 Standalone ROM
