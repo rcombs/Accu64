@@ -1,0 +1,35 @@
+#ifndef DCACHE_HIT_VI_LAYOUT_H
+#define DCACHE_HIT_VI_LAYOUT_H
+
+#define LEFT_OLD 0x2145a973
+#define RIGHT_OLD 0xa45d19bc
+#define LEFT_TAIL 0x031ad099
+#define RIGHT_TAIL 0x2967ac17
+#define LEFT_DIRTY 0xb83467c0
+#define RIGHT_DIRTY 0x753cb129
+#define LEFT_EXTERNAL 0x9107d449
+#define RIGHT_EXTERNAL 0xc76a705c
+#define LEFT_STORE 0x7434602a
+#define RIGHT_STORE 0x79a4b3dc
+#define LEFT_REFILL 0x1473f92c
+#define RIGHT_REFILL 0x937326be
+
+#define TARGET_PHASE 0
+#define DEADLINE 4
+#define SELECT_COUNT 8
+#define SELECT_TAG 12
+#define ATTEMPTS 16
+#define OPEN_COUNT 20
+#define OPEN_FORWARDED 24
+#define OPEN_HALF 28
+#define CLOSE_COUNT 32
+#define CACHED 36
+#define BACKING 52
+#define PUBLISHED 68
+#define REFILL 84
+#define POST_BEAM 100
+#define POST_BEAM_LO 104
+#define POST_BEAM_HI 108
+#define WORK_BYTES 112
+
+#endif
