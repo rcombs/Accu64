@@ -311,6 +311,34 @@ source witnesses and separate CURRENT/raw DP brackets.
 
 [Fixture and decoder](rdp.md#two-rgba16-uploads-before-copy-readback)
 
+## In-flight LoadBlock destination redirect
+
+The standalone two-bank cartridge rebuilds as ROM SHA-256
+`32db44cfff6895a3bdd5aa933bc021208fc0ff5815dcdbf7cbce95d188d8919e`
+with libdragon `e356bf3f56f7`. The original cold direct SummerCart64
+capture and two independent cold repeats passed all 24 arms.
+Every arm verified all four uncached sources, both seed readbacks,
+all framebuffer guards and the raw DP completions and acknowledgements.
+
+In all three SetTile-only arms, bank 0 held first-source texels
+0–203 and seed tags 204–255. Bank 1 held seed tags 0–203 and
+first-source texels 204–255 at the original offsets. In the full
+NOP pair, bank 0 kept the same suffix of its seed and bank 1 held
+all of the second source. PipeSync, LoadSync and TileSync in that
+slot preserved both complete loads. SetTextureImage alone and a
+second LoadBlock on a separate tile preserved the first full upload.
+The checker records every tagged range and scores a matching split
+without fixing its position.
+
+The pinned ares and Mupen64Plus packets on the exact ROM passed
+the source, seed, guard and completion checks. Both filled bank 0
+with the entire first source and left bank 1's seed unchanged in
+the SetTile-only arm. Both missed the retained bank 0 suffix in
+the full NOP pair. The earlier seven-arm standalone ROM also
+rebuilds byte for byte after sharing the guest's submission code.
+
+[Fixture and decoder](rdp.md#in-flight-loadblock-destination-redirect)
+
 ## Short width-one RGBA16 LoadBlock
 
 Standalone ROM
