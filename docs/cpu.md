@@ -1,14 +1,14 @@
 # CPU checks
 
-IDs 1–2 exercise exception recovery. IDs 3–9 and 14 check WatchLo, and IDs 10–13 check instruction-cache
+ID 1 exercises exception recovery. IDs 3–9 and 14 check WatchLo, and IDs 10–13 check instruction-cache
 visibility after SP DMA. IDs 20–31 measure a CP0 producer-to-consumer
 delay, and IDs 36–38 check ERET. ID 699 pairs FR=0 and FR=1 packing schedules. IDs 700–780 check COP1 data-cache and arithmetic timing. IDs 781–795 check integer LW refill history and the adjacent load-use delay. IDs 796–797 time mixed COP1 matrix packing and its individual dependencies. IDs 798–799 measure clean refills across 2 KiB RDRAM pages. Use the stable IDs when comparing the screen, USB text, or binary report. [Result formats](results.md) · [CPU tests](../src/cpu.c)
 
 ## Breakpoint recovery
 
-ID 1 deliberately executes `break 0`. It reports **EXPECTED** with the breakpoint exception, Cause.ExcCode 9. The SDK unwinds the exception frame and returns into the suite's recovery trampoline. ID 2 then checks that the cleanup callback wrote `AC640001`. Later tests should continue normally. [Exception handler](../src/fault.c) · [Recovery trampoline](../src/fault_entry.S)
+ID 1 deliberately executes `break 0`. The SDK unwinds the exception frame and returns into the suite's recovery trampoline. The test reports **EXPECTED** with Cause.ExcCode 9 after verifying that its cleanup callback wrote `AC640001`. [Exception handler](../src/fault.c) · [Recovery trampoline](../src/fault_entry.S)
 
-When debugging a failure, run ID 1 followed by ID 2. If ID 1 reports a mismatch or never returns, trace exception dispatch, the saved EPC and Status, and the ERET target. If it reports a breakpoint but ID 2 fails, trace the restore path and cleanup callback. Record Cause and EPC together. The report includes BadVAddr, whose meaning depends on the exception class. [Result formats](results.md#binary-pages-and-screen-grid)
+To debug, run ID 1 on its own. **DIFFERENT** with expected value `1` means BREAK returned normally. **DIFFERENT** with expected value `AC640001` means the cleanup sentinel was missing. **FAULT** reports an unexpected exception with Cause, EPC, and BadVAddr. If the test hangs, trace exception dispatch, the saved EPC and Status, and the ERET target. [Result formats](results.md#binary-pages-and-screen-grid)
 
 ## MI interrupt recognition in a cached branch loop
 

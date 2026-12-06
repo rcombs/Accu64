@@ -210,9 +210,8 @@ The three result words are eight-digit hexadecimal for every kind except
 `TIMING`, which reports decimal observed/lower/upper, signed midpoint offset,
 and signed distance outside the range.
 
-Shuffled batches keep the BREAK and cleanup checks together at the start
-and publish rows in their usual report order. Start runs the full batch in
-the usual execution order after a shuffle.
+Shuffled batches publish rows in their usual report order. Start runs
+the full batch in the usual execution order after a shuffle.
 
 The two long SP DMA rows can include auxiliary lines. The declared batch
 count covers the result rows. An `SPDMA` line follows the result and

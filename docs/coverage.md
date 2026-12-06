@@ -8,7 +8,7 @@ until it has been run under those conditions.
 
 | Accu64 IDs | Physical fixture or scope | Standalone coverage |
 |---|---|---|
-| 1–2 | Accu64 recovery control | Ordinary CPU breakpoint, recovery trampoline, per-test cleanup and continuation |
+| 1 | Accu64 recovery control | Ordinary CPU breakpoint, recovery trampoline, per-test cleanup and continuation |
 | 10–13 | `pif-icache-chip-n64-01` | Actual SP DMA update behind a warm I-cache line, mismatched and matched Hit and Index Invalidate controls |
 | 16–18 | [COP1 conversion exceptions](cpu.md#cop1-conversion-exceptions) | Signed word conversion bounds, NaN and infinity conversions, and masked and enabled Inexact behavior |
 | 20–31 | `count-read-cost-n64-01` | Six warm cached CPU Count producer/consumer arms, two extremes per arm |

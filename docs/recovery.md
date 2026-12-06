@@ -3,13 +3,15 @@
 ID 1 deliberately executes a CPU BREAK in normal kernel code. Accu64
 records CP0 Cause, EPC and BadVAddr, returns through libdragon's exception
 epilogue and ERET, then restores the runner stack and jumps back to the
-test driver. ID 2 checks that ID 1's cleanup actually ran. Continuing
-through subsequent tests confirms that the interrupt return was usable.
+test driver. ID 1 verifies that its cleanup ran before it can report the
+expected fault. Continuing through subsequent tests confirms that the
+interrupt return was usable. Older ROMs reported the cleanup check as ID 2.
 
 Each test can register one cleanup function before touching shared state.
 Cleanup runs on normal return and after recoverable test exceptions. It
 must have bounded waits and use state stored beyond the test's stack.
-The driver restores the saved CP0 Status after cleanup. Tests that
+The driver restores the saved CP0 Status after cleanup. A test can use
+`accu_after_cleanup` to check the result at that point. Tests that
 temporarily change other processor or device state also restore it when
 hardware supports that operation.
 

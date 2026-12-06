@@ -32,32 +32,33 @@ build by its short Git hash, falling back to the ROM header's CRC1 when
 Git metadata is unavailable.
 
 The [fixture linker script](../linker/rdram_fixtures.ld.S) reserves exactly
-1 MiB of base RDRAM at physical `0x1A0000–0x29FFFF`. The arena sits after
-resident BSS and before the SDK heap. The link fails if resident code or
-data grows into it. With 4 MiB installed, the heap and stack have the
-remaining `0x2A0000–0x3FFFFF` range. The menu uses one 320×240 SDK
-framebuffer with the Jumper Pak and two with the Expansion Pak.
+1 MiB of base RDRAM at physical `0x1A0000–0x29FFFF`. Resident BSS precedes
+the arena. Static report storage follows it at `0x2A0000`, and the SDK heap
+starts at the end of BSS. The menu uses one 320×240 SDK framebuffer with
+the Jumper Pak and two with the Expansion Pak.
 
 Define timing-sensitive views in [rdram_fixtures.h](../src/rdram_fixtures.h)
 and check their sizes and alignments with `ACCU_SCRATCH_CHECK`. Views can
 overlap across tests. Keep simultaneously used views disjoint, including
 buffers accessed by DMA or VI. Initialize the bytes a test uses and drain
 device access in guarded cleanup. Keep results, trace exports and saved
-device state outside the arena. Preserve bank and page geometry where
+device state outside the arena. Use `ACCU_TRACE_STORAGE` for report buffers
+that must survive later tests. Preserve bank and page geometry where
 tests compare specific RDRAM placements.
 
 Register workloads that require more than 1 MiB with
 `ACCU_EXPANSION_TEST`. They report `SKIPPED` with reason `0x00200000`
-on 4 MiB. With an Expansion Pak, the heap ends at physical `0x3B6000`
-and fixed-address tests share `0x3B6000–0x7EFFFF`. The base-RDRAM tail
-allows transfers across the 4 MiB boundary. Newlib also skips
+on 4 MiB. The heap ends at physical `0x3B6000` with either memory
+configuration. Fixed-address tests share `0x3B6000–0x7EFFFF` with an
+Expansion Pak. The base-RDRAM tail allows transfers across the 4 MiB
+boundary. With an Expansion Pak, Newlib also skips
 `0x335000–0x336FFF` for fixed CPU reads. The 64-row beam transfer keeps
 all three of its buffers in Expansion Pak RAM.
 The upper 64 KiB belongs to the stack. Maximal IMEM tests start their
-workspaces at `0x400000`. The two-device opaque test leases its shifted
-base-RDRAM buffer from the heap on 4 MiB. The original opaque-placement
-case uses `0x0D6800–0x1047FF` before resident BSS. Its boundary-crossing
-counterpart uses the shared arena.
+workspaces at `0x400000`. The two-device opaque test uses the reserved
+interval `0x3B6800–0x3E47FF` with either memory configuration. The original
+opaque-placement case uses `0x0D6800–0x1047FF` before resident BSS.
+Its boundary-crossing counterpart uses the shared arena.
 
 ID 1046 runs the same early and late IMEM next-fetch checks as ID 387 with
 64 full-width rows in place of 256. IDs 277–278 and 1021–1023 provide
@@ -82,13 +83,22 @@ Assign a permanent ID in the subsystem's `accu_test` table. Document the
 setup, the physical observation or reference, what a discrepancy means,
 and the units for any measurement.
 
-Every new test must give the same pass or fail outcome when run on its own,
-rerun in the same session, or run in a different order. Establish the
-required hardware and software state at the start of each invocation so
-the test can run after any other test. Register cleanup with
-`accu_on_cleanup` before changing shared hardware. If a timing verdict
-varies across runs, check the starting state and timing phase before
-adjusting the bounds. Verify repeated and shuffled batches using the
+Tests must not allocate from the heap, directly or through helpers.
+Use the shared RDRAM arena for temporary work buffers and static storage
+for data that must survive the test, such as report traces.
+
+Every test must run independently. Set up all required hardware and
+software state on each invocation. A test must never depend on state,
+side effects, or results left by a previous test. Group dependent steps
+in one test. Capture startup state during boot and use the saved sample
+when reporting or rerunning a boot observation.
+
+Register cleanup with `accu_on_cleanup` before changing shared hardware.
+Restore the state the test changes, including pending faults or device
+activity it leaves behind. The same test must give the same pass or fail
+outcome on its own, on a rerun, and in a different batch order. If a timing
+verdict varies, check the starting state and timing phase before adjusting
+the bounds. Verify repeated and shuffled batches using the
 [console run procedure](#check-a-console-run).
 
 Bound polling loops and put timed instruction sequences in assembly.

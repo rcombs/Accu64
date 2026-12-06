@@ -25,7 +25,7 @@ address-bus transaction.
 
 ![Accu64 summary on an original N64](docs/screenshots/console-summary.png)
 
-![Accu64 results page on an original N64](docs/screenshots/console-results.png)
+![Accu64 cache timing results on an original N64, page 13 of 85](docs/screenshots/console-results.png)
 
 ## What it tests
 
