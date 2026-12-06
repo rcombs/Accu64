@@ -226,6 +226,44 @@ the timing checks.
 
 [Fixture and decoder](rdp.md#opaque-rgba16-width-and-end-cadence)
 
+## Opaque RGBA16 framebuffer word alignment
+
+Two cold direct SummerCart64 boots with four neutral ports used
+standalone ROM SHA-256
+`2228dbbc4d26e8ce0ed55bf56d8248d2e7fb90309260ac5c343fcd6ec6337683`
+and libdragon `e356bf3f56f7`. The relay was off for 5.029 and 5.021 s.
+Each boot passed all 32 arms. VI_CONTROL and the sampled VI_CURRENT
+were zero. All END apertures ended within 52 Count of their targets.
+The four cursor cuts each showed 312 unread bytes. The two 384-pixel
+rectangles, unchanged far depth, full color and Z hashes and guards
+passed at both placements for both image-read settings.
+
+| Placement and image read | Final END → terminal CURRENT | Final END → raw MI.DP | CURRENT → raw MI.DP |
+| --- | ---: | ---: | ---: |
+| X=8, off | 1,076…1,138 | 1,985…2,059 | 887…974 |
+| X=10, off | 1,211…1,279 | 2,273…2,324 | 1,002…1,075 |
+| X=8, on | 2,123…2,185 | 4,060…4,118 | 1,906…1,948 |
+| X=10, on | 2,264…2,328 | 4,334…4,393 | 2,042…2,093 |
+
+| Paired X=10 minus X=8 | Terminal CURRENT | Raw MI.DP | CURRENT-to-DP tail |
+| --- | ---: | ---: | ---: |
+| Image read off | +87…+201 | +214…+339 | +49…+188 |
+| Image read on | +79…+200 | +222…+330 | +96…+187 |
+| Read-on shift minus read-off shift | −96…+88 | −60…+116 | −71…+107 |
+
+The prior optional ares trial predicted a read-only increment of
++195…+251 Count at raw MI.DP. On hardware the positive placement
+delay is present in both modes and the paired residual varies
+across visits, outside that predicted band. The verifier scores
+the positive shift in each mode. The residual stays observational.
+Selected ares `214dd02e` and Mupen64Plus `8c7e8fc7` reproduced
+the endpoint data on this same ROM, with no consistently positive
+shift in either mode at terminal CURRENT or raw MI.DP.
+
+The earlier width/cadence cartridge retains identical stripped ELF
+bytes. The shared source updates its packaged debug symbols.
+[Fixture and decoder](rdp.md#framebuffer-word-alignment-companion)
+
 ## Independent recovery and reserved test memory
 
 The captures use ROM
