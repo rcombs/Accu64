@@ -1927,6 +1927,50 @@ Use the shared console queue to collect the raw packet. Omit
 contrasts to overlap the broad physical bands for each size.
 [Console qualification](qualification.md#width-one-4-kib-loadblock-holdout)
 
+### Short width-one RGBA16 LoadBlock
+
+The companion `loadblock-short.z64` times 16 repetitions
+of each short upload. Both geometries use SetTextureImage
+width one, RGBA16 load tile 7, S=T=0, line zero and TMEM
+base zero. The 128-byte load uses DXT 1024 for 8 texels
+per logical row. The 512-byte load uses DXT 512 for 16.
+The same tagged source is placed at offsets `000`, `180`
+and `780` in a 2 KiB page. At `780`, the short upload
+ends at the boundary and the larger upload crosses it.
+
+Within a pair, the control replaces each LoadBlock with a
+NOP after the same LoadSync. The mapped command addresses,
+list length and FullSync are shared. The observer warms
+once, then samples CURRENT, raw MI.DP, STATUS and END at
+the same 192-Count cadence in both arms, beginning 64
+Count after the END write bracket. It keeps five joint
+snapshots, the last nonterminal CURRENT and independent
+brackets for accepted END, terminal CURRENT and raw DP.
+The report includes actual read brackets and late polls.
+The cadence sets the read targets. A late observation
+can widen the measured bracket. H_START is zero and SP
+and AI are idle.
+
+After ACK, a separate COPY checks all 2,048 TMEM halfwords.
+The loaded prefix must have the new tags, and the
+untouched suffix and the entire control must retain the
+primer's tags. Source and destination guards are verified.
+The timed list's TMEM counter is retained separately.
+
+```sh
+gmake -C tests/rdp_loadblock_4k N64_INST=/path/to/pinned/libdragon loadblock-short.z64
+python3 tools/check_rdp_loadblock_short.py report.bin --summary --check-timing
+```
+
+The summary shows absolute Count intervals, signed
+LoadBlock-minus-NOP and source placement contrasts, and
+remaining command bytes at each snapshot. The timing
+check scores raw DP for both sizes and terminal CURRENT
+for the 512-byte arm. Placement contrasts are observations.
+Omit `--summary` for each Count aperture and raw register
+sample.
+[Console qualification](qualification.md#short-width-one-rgba16-loadblock)
+
 ### Multi-row LoadTLUT and FullSync
 
 IDs 1119 and 1120 use a private RGBA16 texture image, source width 1,
