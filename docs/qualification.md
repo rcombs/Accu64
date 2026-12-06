@@ -142,6 +142,40 @@ ROM-indexed archive retains these receipt identities
 alongside the new raw packets, beam and phase brackets,
 data witnesses and native comparisons.
 
+### CACHE-only and NOP timing controls
+
+The two standalone controls reproduced the original
+qualification's cache and instruction addresses. Each
+completed all 768 functional, Count and phase checks in
+an independent cold direct SummerCart64 capture. The
+rebuilds matched the captured ROMs byte for byte.
+
+| Resident lines | NOP, halves 0 / 1 | CACHE pair, halves 0 / 1 | CACHE pair minus NOP, either half |
+| --- | ---: | ---: | ---: |
+| Both clean | 4 / 3 | 10 / 9 | +6 |
+| Dirty left | 4 / 3 | 12 / 11 | +8 |
+| Dirty right | 4 / 3 | 12 / 11 | +8 |
+| Both dirty | 4 / 3 | 14 / 13 | +10 |
+
+The original short CACHE/CACHE/SYNC bracket and the CACHE
+pair had the same Count in every matched phase and geometry.
+The unchanged full timed body reproduced its original
+11 / 13 / 15 Count bands in both control captures.
+The controls check backing data and invalidation after the
+untimed CACHE/CACHE/SYNC protocol.
+
+The NOP ROM is
+`30b378fe226555421f96996b4e22341b3bb3a6dcdf84cfa2b23067febbfc8117`
+and the CACHE-pair ROM is
+`6df6a190a9349c861356761652d6d24ae0cf68a94026849cd4a820e923fce122`.
+Their binary USB records contain the raw Count, phase and
+backing words. Separately, scoped ares and Mupen research
+trials matched all 768 Count results on the original
+cartridge. The Mupen trial retained its separate phase
+selector alias.
+
+[Fixture and decoder](memory.md#same-layout-short-body-controls)
+
 ## Short width-one RGBA16 LoadBlock
 
 Standalone ROM
