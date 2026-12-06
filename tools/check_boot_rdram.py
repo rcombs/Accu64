@@ -13,18 +13,24 @@ CONTROL = 0x0036d000
 ADDRESSES = (0x00181000, 0x00367000, 0x0036a000, 0x0036c000)
 PAGE_BYTES = 4096
 ANCHOR = 0x0036ad74
-WORD_ADDRESSES = (ANCHOR, 0x0036cd34)
+DONOR_ADDRESSES = (0x003675f4, 0x003695ec, 0x0036b5e4)
+PAGE_WORD_ADDRESSES = (ANCHOR, 0x0036cd34, DONOR_ADDRESSES[0])
 HEADER = struct.Struct(">19I")
 PAGE = struct.Struct(">4I")
-SIZE = HEADER.size + len(ADDRESSES) * (PAGE.size + PAGE_BYTES)
+DONORS = struct.Struct(">8I")
+PAGE_PACKET_SIZE = HEADER.size + len(ADDRESSES) * (PAGE.size + PAGE_BYTES)
+PACKET_SIZES = {1: PAGE_PACKET_SIZE, 2: PAGE_PACKET_SIZE + DONORS.size}
 
 
 def decode(raw):
-    if len(raw) != SIZE:
-        raise ValueError(f"Expected {SIZE} bytes, got {len(raw)}")
+    if len(raw) < HEADER.size:
+        raise ValueError("Truncated Stage 1 snapshot header")
     h = HEADER.unpack_from(raw)
-    if h[:3] != (MAGIC, 1, 1):
+    magic, version, ready = h[:3]
+    if magic != MAGIC or version not in PACKET_SIZES or ready != 1:
         raise ValueError("Missing completed Stage 1 snapshot")
+    if len(raw) != PACKET_SIZES[version]:
+        raise ValueError(f"Expected {PACKET_SIZES[version]} bytes for version {version}, got {len(raw)}")
     pages = {}
     observed_words = {}
     for i, expected in enumerate(ADDRESSES):
@@ -36,7 +42,7 @@ def decode(raw):
         words = struct.unpack(">2048H", data)
         counts = {f"{word:04x}": words.count(word) for word in (0, 0xff00, 0x00ff, 0xffff)}
         counts["other"] = len(words) - sum(counts.values())
-        for word_address in WORD_ADDRESSES:
+        for word_address in PAGE_WORD_ADDRESSES:
             if address <= word_address < address + PAGE_BYTES:
                 word, = struct.unpack_from(">I", data, word_address - address)
                 observed_words[f"{word_address:06x}"] = f"{word:08x}"
@@ -45,7 +51,7 @@ def decode(raw):
             before_clear_nonzero_halfwords=len(words) - counts["0000"],
             after_clear_or=f"{after_clear:08x}", count=[count_start, count_end],
             count_span=(count_end - count_start) & 0xffffffff)
-    return dict(
+    result = dict(
         packet_sha256=hashlib.sha256(raw).hexdigest(),
         memory_size=h[3], ri_select_at_stage1=h[4], ri_select_at_capture=h[5],
         capture_path="inherited_mapping" if h[4] else "after_sdk_calibration",
@@ -59,6 +65,17 @@ def decode(raw):
         report_address=f"{REPORT_BASE:06x}",
         anchor=dict(address=f"{ANCHOR:06x}", word=observed_words[f"{ANCHOR:06x}"]),
         observed_words=observed_words, pages=pages)
+    if version == 2:
+        count_start, count_end, *words = DONORS.unpack_from(raw, PAGE_PACKET_SIZE)
+        keys = [f"{address:06x}" for address in DONOR_ADDRESSES]
+        before = dict(zip(keys, (f"{word:08x}" for word in words[:len(keys)]), strict=True))
+        after = dict(zip(keys, (f"{word:08x}" for word in words[len(keys):]), strict=True))
+        result["donor_sample"] = dict(count=[count_start, count_end],
+                                      count_span=(count_end - count_start) & 0xffffffff,
+                                      before_clear=before, after_clear=after,
+                                      later_page_word_3675f4=observed_words[keys[0]])
+        observed_words.update(before)
+    return result
 
 
 def verify(data):
@@ -80,6 +97,11 @@ def verify(data):
             failures.append(f"{address} capture bracket")
         if page["after_clear_or"] != "00000000":
             failures.append(f"{address} SDK clear control")
+    if donors := data.get("donor_sample"):
+        if not donors["count_span"]:
+            failures.append("Donor-word capture bracket")
+        if any(word != "00000000" for word in donors["after_clear"].values()):
+            failures.append("Donor-word SDK clear control")
     return failures
 
 

@@ -25,6 +25,13 @@ static void capture_boot_rdram(int size, uint32_t ri_in, uint32_t count, uint32_
     report->entry_flags = flags;
     report->ri_ready = *RI_SELECT;
     report->memory_size = size;
+    report->donor_count_before = probe_count();
+    for (unsigned i = 0; i < DONOR_COUNT; ++i) {
+        const volatile uint32_t *const word =
+            (const volatile uint32_t *)(0xa0000000u | probe_donor_addresses[i]);
+        report->donor_words[i] = *word;
+    }
+    report->donor_count_after = probe_count();
     for (unsigned i = 0; i < PAGE_COUNT; ++i) {
         volatile struct probe_page *const page = &report->pages[i];
         const volatile uint32_t *const src = (const volatile uint32_t *)(0xa0000000u | addresses[i]);

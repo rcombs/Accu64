@@ -30,6 +30,12 @@ int main(void)
         page->after_clear_or = any;
     }
 
+    for (unsigned i = 0; i < DONOR_COUNT; ++i) {
+        const volatile uint32_t *const word =
+            (const volatile uint32_t *)(0xa0000000u | probe_donor_addresses[i]);
+        report->donor_cleared[i] = *word;
+    }
+
     asm volatile ("sync" : : : "memory");
     report->ready = 1;
     asm volatile ("sync" : : : "memory");

@@ -5,13 +5,18 @@
 
 enum {
     PROBE_MAGIC = 0x42524431,
-    PROBE_VERSION = 1,
+    PROBE_VERSION = 2,
     PROBE_MIN_RDRAM = 0x00400000,
     PROBE_BASE = 0x003e0000,
     PROBE_RESERVED = 0x5000,
     PROBE_CONTROL = 0x0036d000,
     PAGE_WORDS = 1024,
     PAGE_COUNT = 4,
+    DONOR_COUNT = 3,
+};
+
+static const uint32_t probe_donor_addresses[DONOR_COUNT] = {
+    0x003675f4, 0x003695ec, 0x0036b5e4,
 };
 
 #define PROBE_TAG_A UINT32_C(0x96e1025b)
@@ -30,11 +35,13 @@ struct boot_rdram_probe {
     uint32_t stage1_image[2], initialized[2];
     uint32_t runtime_memory_size, runtime_flags, elf_address, elf_image[2], cleared_control[2];
     struct probe_page pages[PAGE_COUNT];
+    uint32_t donor_count_before, donor_count_after;
+    uint32_t donor_words[DONOR_COUNT], donor_cleared[DONOR_COUNT];
 };
 
 #define PROBE_PACKET ((volatile struct boot_rdram_probe *)(0xa0000000u | PROBE_BASE))
 
-_Static_assert(sizeof(struct boot_rdram_probe) == 16524, "Boot RDRAM packet format");
+_Static_assert(sizeof(struct boot_rdram_probe) == 16556, "Boot RDRAM packet format");
 _Static_assert(sizeof(struct boot_rdram_probe) <= PROBE_RESERVED, "Report overlaps memory clear");
 
 #endif
