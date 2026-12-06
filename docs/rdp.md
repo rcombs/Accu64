@@ -552,22 +552,31 @@ leaves it pending, and issues the same START and END.
 The early arm also samples successor progress through
 the first old interrupt. A pre-interrupt fetch observation
 requires raw MI.DP clear on both sides of the cursor read.
-The second FullSync is exposed by an END-only extension
-after the old IRQ is acknowledged and the successor
-reaches its first END. The fixture checks both assertions,
+The early arm requires successor CURRENT at END before
+that old edge. After the old ACK, it samples CURRENT,
+STATUS, raw MI.DP and the uncached marker for 4,096 Count.
+The marker must still hold its sentinel and CMD_BUSY must
+stay set in every sampled aperture. In the completed arm,
+the first post-ACK sample must show the marker and CMD_BUSY
+clear. The last held sample gives a lower bound on pending
+paint at this polling cadence.
+
+The second FullSync is exposed by an END-only extension.
+The fixture checks both assertions,
 both acknowledgements, the original color/depth hashes,
 and all 32 successor pixels and their guards.
 
 ```sh
 gmake N64_INST=/path/to/pinned/libdragon ACCU64_RDP_TERMINAL_OWNER=1
-python3 tools/check_rdp_terminal_owner.py console.txt --generation 2 --check-fetch
+python3 tools/check_rdp_terminal_owner.py console.txt --generation 2 --check-chronology
 ```
 
 Use `RUN 1163` for the targeted transcript. The decoder
 reports Count apertures and signed intervals separately
-from ownership and data. `--check-fetch` requires a witnessed
-successor END with the old MI.DP clear in each early arm,
-in addition to the immediate ownership and IRQ checks.
+from ownership and data. `--check-chronology` checks the
+pre-IRQ fetch, post-ACK apertures, and completed control
+along with ownership, data and both IRQs. Use `--check-fetch`
+to check archived captures that predate the post-ACK sampler.
 [Console qualification](qualification.md#startend-ownership-before-the-old-fullsync-irq)
 
 ### Draw-side texture use at fixed END offsets
