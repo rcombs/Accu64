@@ -477,6 +477,45 @@ tail against independent hardware-derived allowances.
 [Report decoder](../tools/check_rdp_sp_fetch.py) ·
 [Console qualification](qualification.md#command-fetch-and-raster-work-under-matched-end-sp-dma)
 
+### Draw retirement with SP DMA released after terminal CURRENT
+
+ID 1162 reuses #1157's generated scene, nine learned END
+deadlines, SP row program and surface checks. The two draw
+arms keep SP halted through the final mapped command fetch.
+After observing terminal CURRENT, the CPU records a parked
+SP witness, brackets raw MI, writes SP_STATUS, and brackets
+raw MI again. The active write clears HALT when DP is clear.
+The sham writes just the HALT-set mask. Both arms report the
+actual write aperture and the raw bits on either side.
+
+The verifier scores a draw pair when MI.DP is clear around
+both writes, the active arm shows row progress at its
+post-DP sample, and the command hashes, payload, render
+surfaces, guards and acknowledgments pass. A pair with an
+earlier DP or no SP progress is reported as ineligible.
+The packet keeps each arm's absolute Count brackets for
+final END, terminal CURRENT, SP release and raw MI.DP, plus
+their signed differences. The SP sample has its own Count
+bracket after DP observation.
+
+Blank and visible each run reciprocal pairs. The original
+NOP controls still run the DMA from launch against parked SP.
+Their CURRENT-to-DP contrast checks the command-only case.
+
+Build the companion with `ACCU64_RDP_LATE_SP=1`. This
+registers #1162 in the matched-END row. Use the regular
+build for #1157 and its original polling code.
+
+```sh
+gmake N64_INST=/path/to/pinned/libdragon ACCU64_RDP_LATE_SP=1
+python3 tools/check_rdp_late_sp.py console.txt --generation 2 --check-timing
+```
+
+Use `RUN 1162` for the targeted transcript. The host check
+applies the post-fetch tail bands to eligible draw pairs
+and verifies the zero-spanning NOP tails.
+[Console qualification](qualification.md#draw-retirement-with-sp-dma-released-after-terminal-current)
+
 ### Draw-side texture use at fixed END offsets
 
 ID 1136 uses the same shaded, Z-enabled geometry, command region,
