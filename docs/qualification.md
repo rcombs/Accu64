@@ -1,5 +1,54 @@
 # Console qualification
 
+## VR4300 ERET with software-set EXL and ERL
+
+Two independent cold NTSC N64 boots used SummerCart64 direct boot,
+four neutral ports, an Expansion Pak and libdragon `e356bf3f56f7`.
+ROM SHA-256
+`c009121a7cf4fb15154afd5c5be86869cf70f4c7504cbd9cd1e5775b6235b214`
+uses the existing FAST and batch-skip settings to shorten the USB
+reports. It retains the BREAK and cleanup controls, IDs 36–38 and
+flashcart observation. Each boot first runs ID 36 in the batch,
+then selects all three cases through the normal USB `RUN` command,
+in reciprocal order. The first boot repeats EXL after both ERL arms.
+All nine observations match. [Fixture](cpu.md#eret-return-targets-and-cached-reservations)
+
+| ID | Status before | Selected target | Status after |
+| --- | --- | --- | --- |
+| 36 | `0000FF02` | EPC `80085654` | `0000FF00` |
+| 37 | `0000FF06` | ErrorEPC `8008565C` | `0000FF02` |
+| 38 | `0000FF04` | ErrorEPC `8008565C` | `0000FF00` |
+
+EPC and ErrorEPC retain their programmed values, and the
+following-store guard reads `7904DCA1` in every arm. Ordinary
+cached SC returns 1 and stores `2D70`. The SC across ERET
+returns 0 and leaves that word intact in both aliases. Both
+neighboring guards survive. Restored Status with delivery still
+masked reads `241014E0` in the startup batch and `241094E0`
+in each targeted run.
+
+The unfiltered FAST cartridge also passed ID 36 on its first
+cold batch. Its next full USB report exceeded the capture
+deadline. The scoped profile changes the two linked target
+immediates in the ERET routine. All other instruction words
+match the unfiltered routine.
+
+On the exact scoped ROM, pinned ares v21 `214dd02e` and
+Mupen64Plus v29 `171dd570` both publish ID 36 as MATCH and
+37–38 as on-demand skips. A separate native harness links
+the same probe and runs it directly. Ares passes all three,
+while selected Mupen's pure interpreter matches the normal
+packet and stops at the first ERL ERET. The earlier independent
+SC64 and patched-Mupen receipts are archived separately.
+
+| Console capture | Raw wire SHA-256 |
+| --- | --- |
+| Cold A | `d09a272bcb86c946280378a6ab1d0f8ae04372ffdd476d7eb9d7196e10cbb07e` |
+| Cold B | `7abb259fabd57dfe1ab298044b610440ae356338d7bf15c42bacf7480abb58f5` |
+
+The archive indexed by the scoped ROM hash retains both wire
+captures, decoded fields, source, skip list and native receipts.
+
 ## Cold RDRAM before the Stage 1 clear
 
 Five cold boots on an NTSC N64 with an Expansion Pak used
