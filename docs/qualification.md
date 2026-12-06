@@ -1,14 +1,30 @@
 # Console qualification
 
-The README captures use ROM
-`de12ad9e6b49c14231bd1f784eb87ef995bc0a1942238bb349f231e773458e86`
-(`f404d9c`, libdragon `e356bf3f56f7`) on an NTSC N64 with an Expansion Pak,
-four neutral controllers and SummerCart64 direct boot. The 851-row cold
-batch recorded 355 exact matches, 145 timings in range, 284 observations,
-one expected fault and 66 default skips. The full comparison with
-`main` at `22745e6` recorded no regressions. USB reruns of #24, #524,
-#398, #1048 and #1049 completed with the expected results. All three
-corrected optical packets matched the USB report.
+The captures use ROM
+`3d951845cea8e8ee44b6651ccc4253ea39dcdcc6eb1fb1c6fc56345b2518a795`
+(`bbff91f`, libdragon `e356bf3f56f7`) on an NTSC N64 with an Expansion
+Pak, four neutral controllers and SummerCart64 direct boot. The 850-row
+cold batch recorded 354 exact matches, 145 timings in range, 284
+observations, one expected fault and 66 default skips. The results image
+shows page 13 of 85 (IDs #710–719). USB reruns of #24, #524 and #1157
+completed with expected results. All three optical packets matched their
+USB reports.
+
+A separate cold boot under the same setup used `main` at `c727ff2` with
+ROM `3680297309307b606947307244479ce6aaad6d35315c70cbfe222c93f5e2c696`.
+The comparison covered all 851 baseline IDs. The candidate retired #2,
+and #1 reported the expected breakpoint at its new instruction address.
+On this boot, `main` recorded #1155's second-arm END-to-DP bracket at
+149–231 Count against its 88–224 band. The candidate recorded 124–150
+Count for that arm and matched all other retained result outcomes.
+
+The landing ROM's two cold captures and two targeted #1157 reruns matched
+the launch phase, scanout origin and SP DMA source across each visible NOP
+pair. The largest final END-to-CURRENT active-minus-idle bracket was
+707–865 Count. The host ceiling for that bracket is now 875 Count.
+The guest's END schedule and the other host timing bands keep their
+existing limits. The cold captures and targeted reruns all pass the host
+checker with that calibration.
 
 ## START/END ownership before the old FullSync IRQ
 
