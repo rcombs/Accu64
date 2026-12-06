@@ -1,5 +1,64 @@
 # Console qualification
 
+## Cold RDRAM before the Stage 1 clear
+
+Five cold boots on an NTSC N64 with an Expansion Pak used
+SummerCart64 and libdragon `e356bf3f56f7`. The standalone ROM
+SHA-256 was
+`7758d52282ba9bc3041d34f57e4ae6b115545e92e344ee4cdbab9c56e5b2c27f`.
+All five entered Stage 1 with RI_SELECT `00` and sampled at `14`,
+after the SDK's mapping and calibration and before its bulk clear.
+The loaded DMEM and ELF witnesses, disjoint initialized-word
+readback and subsequent zero checks passed in every run.
+[Fixture and decoder](boot.md#rdram-before-the-stage-1-clear)
+
+The table lists the observed word and the nonzero halfword count
+out of 2,048 in each page. Off intervals are measured from the
+controller fixture's console-off command to its power-on command.
+
+| SummerCart64 launch | Off (s) | Word at `36AD74` | `181000` | `367000` | `36A000` | `36C000` |
+| --- | ---: | --- | ---: | ---: | ---: | ---: |
+| Direct A | 5.023 | `00000000` | 0 | 0 | 0 | 0 |
+| Direct B | 5.025 | `00000000` | 0 | 0 | 0 | 0 |
+| Direct, long A | 30.010 | `00200000` | 1,040 | 514 | 957 | 1,266 |
+| Direct, long B | 30.010 | `00210000` | 672 | 654 | 1,184 | 1,182 |
+| Bootloader → ROM | 5.025 | `00000000` | 0 | 0 | 0 | 0 |
+
+Both long-off runs had nonzero data on all four pages. The page
+hashes differed between the two runs. Each cold packet includes
+the actual bytes, Count brackets and halfword counts. On the
+console each sequential ROM-resident page copy took
+1,016,215–1,027,231 Count. Stage 1 restarts Count between
+its entry snapshot and the page copies.
+
+Selected ares v21 `214dd02e` and Mupen64Plus v29 `171dd570`
+ran the exact standalone cartridge and passed the transport
+controls. All four pages were zero on both. The uninitialized
+words remain observational because they vary across physical
+boots and launch conditions.
+
+The separate early SM64 witness ROM `e570c720…` executes
+after retail IPL3 and before game setup. Two direct SC64 boots
+on that ROM observed `00FD0089` and `00FD009F` at the same
+address. The exact pinned native runs of that ROM observed
+zero. The two ROMs measure different handoffs. The origin
+of those bytes before IPL3 and the behavior of a physical
+retail cartridge still need independent measurements.
+
+| Raw packet | SHA-256 |
+| --- | --- |
+| Direct A | `8fa19f0fd220df1e35687d04c173a88764b4868cfff6600cbdf2b3580ddcaaff` |
+| Direct B | `84c98b18b5688becedda9cb1f03e50d33e818e9e50c09cc81778c965fae1ef2d` |
+| Direct, long A | `0e94df89bb7ad41922d11167a9056a16aab060d0a1ff69320e90e86cfbb9b8db` |
+| Direct, long B | `fcdc2a3d65f6c678620ad465b260cacffedc2ff679398b40fe91abe8be8ef2da` |
+| Bootloader → ROM | `24060b929f9d96ea4b34971cb0a250d523d9a169235376e44e73d9bcf3a02be5` |
+| ares v21 | `52fc64bb30ca3b5eb1d039e9cfe940ffc5020b02c57bf92563772e1cdb623623` |
+| Mupen64Plus v29 | `f445f024620b5e99e3da297128fbe95e2be049f0bb8049b7bfe56aa8ec7f77e9` |
+
+The archive indexed by the standalone ROM hash retains the raw
+wire captures, measured off intervals, exact native component
+receipts and separate retail-IPL3 witness receipts.
+
 ## Paced DPC cursor visits and in-flight surfaces
 
 Two independent cold NTSC N64 boots used SummerCart64 direct boot,
