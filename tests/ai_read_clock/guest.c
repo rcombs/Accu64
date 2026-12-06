@@ -1,0 +1,233 @@
+#include <libdragon.h>
+#include <stddef.h>
+#include <stdint.h>
+#include <usb.h>
+
+enum {
+    MAGIC = 0x41495231, SEED = 0x54d3, REPEATS = 32, VISITS = 2,
+    MODES = 3, ARMS = 3, PCM_BYTES = 4096, DACRATE = 0x05f0,
+    BAD_DEVICE = 1, BAD_AUDIO = 2, BAD_READBACK = 4, BAD_COUNT = 8,
+};
+enum { AI_ADDR, AI_LEN, AI_CONTROL, AI_STATUS, AI_RATE, AI_BITRATE };
+enum { DISABLED, EMPTY, ACTIVE };
+enum { ALU, LEN, STATUS };
+enum { SP, DPC, PI, SI, VI, MI, LENGTH, AUDIO, STATE_WORDS };
+#define BUSY UINT32_C(0x40000000)
+#define FULL UINT32_C(0x80000000)
+#define MI_AI UINT32_C(4)
+#define GUARD UINT32_C(0x4f95e82b)
+
+static volatile uint32_t *const ai = (void *)0xa4500000u;
+static volatile uint32_t *const vi = (void *)0xa4400000u;
+static const uint32_t addresses[ARMS] = {0, 0xa4500004u, 0xa450000cu};
+
+/* Eight KiB alignment avoids the address carry quirk. Guards are outside
+ * the descriptor and checked through the uncached alias after drain. */
+static _Alignas(8192) uint32_t pcm[PCM_BYTES / 4 + 16];
+
+struct sample {
+    uint32_t start, after_read, after_use, word, consumed;
+};
+_Static_assert(sizeof(struct sample) == 20 && offsetof(struct sample, consumed) == 16,
+               "Assembly output layout");
+extern void ai_read_alu(uint32_t, uint32_t, struct sample *, unsigned);
+extern void ai_read_lw(uint32_t, uint32_t, struct sample *, unsigned);
+
+struct sweep {
+    uint32_t before[STATE_WORDS], after[STATE_WORDS];
+    struct sample samples[REPEATS][ARMS];
+};
+
+static _Alignas(16) struct {
+    uint32_t magic, version, ready, failed, tv, completed, seed, rate,
+             initial_len, initial_status, final_len, final_status, final_mi,
+             pcm_errors, pcm_address, reserved;
+    struct sweep sweeps[VISITS][MODES];
+} report;
+_Static_assert(sizeof report == 11968, "USB packet layout");
+
+static uint32_t reg(uint32_t address)
+{
+    return *(volatile const uint32_t *)(uintptr_t)address;
+}
+
+static void sync_bus(void)
+{
+    __asm__ volatile("sync" ::: "memory");
+}
+
+static void snapshot(uint32_t state[STATE_WORDS])
+{
+    static const uint32_t registers[STATE_WORDS] = {
+        0xa4040010u, 0xa410000cu, 0xa4600010u, 0xa4800018u,
+        0xa4400000u, 0xa4300008u, 0xa4500004u, 0xa450000cu,
+    };
+    for (unsigned i = 0; i < STATE_WORDS; ++i)
+        state[i] = reg(registers[i]);
+}
+
+static bool quiet(const uint32_t state[STATE_WORDS])
+{
+    return (state[SP] & 0xdu) == 1 && !(state[DPC] & 0x740) &&
+           !(state[PI] & 3) && !(state[SI] & 3) && !state[VI];
+}
+
+static bool drain_audio(void)
+{
+    const uint32_t start = TICKS_READ();
+    uint32_t idle_since = start;
+    do {
+        const uint32_t status = ai[AI_STATUS];
+        const uint32_t len = ai[AI_LEN];
+        const uint32_t now = TICKS_READ();
+        if ((status & (BUSY | FULL)) || len)
+            idle_since = now;
+        else if (now - idle_since >= TICKS_FROM_MS(1))
+            return true;
+    } while (TICKS_READ() - start < TICKS_FROM_MS(100));
+    return false;
+}
+
+static bool valid_state(const uint32_t state[STATE_WORDS], bool active)
+{
+    return (state[AUDIO] & (BUSY | FULL)) == (active ? BUSY : 0) &&
+           (active ? state[LENGTH] && state[LENGTH] <= PCM_BYTES && !(state[LENGTH] & 7)
+                   : state[LENGTH] == 0);
+}
+
+static unsigned validate(const struct sweep *s, bool active)
+{
+    if (!quiet(s->before) || !quiet(s->after))
+        return BAD_DEVICE;
+    if (!valid_state(s->before, active) || !valid_state(s->after, active) ||
+        (active && s->before[LENGTH] <= s->after[LENGTH]))
+        return BAD_AUDIO;
+
+    for (unsigned i = 0; i < REPEATS; ++i) {
+        const struct sample *row = s->samples[i];
+        if (row[ALU].word != SEED || row[LEN].word & 7 ||
+            row[LEN].word > s->before[LENGTH] || row[LEN].word < s->after[LENGTH] ||
+            (row[STATUS].word & (BUSY | FULL)) != (active ? BUSY : 0))
+            return BAD_READBACK;
+        for (unsigned arm = 0; arm < ARMS; ++arm)
+            if (row[arm].consumed != row[arm].word + SEED)
+                return BAD_READBACK;
+            else if (!(row[arm].after_read - row[arm].start) ||
+                     !(row[arm].after_use - row[arm].after_read) ||
+                     row[arm].after_use - row[arm].start >= 512)
+                return BAD_COUNT;
+    }
+    return 0;
+}
+
+static unsigned measure(unsigned visit, unsigned mode)
+{
+    struct sweep *const s = &report.sweeps[visit][mode];
+    ai[AI_CONTROL] = mode != DISABLED;
+    if (mode == ACTIVE) {
+        ai[AI_ADDR] = report.pcm_address;
+        ai[AI_LEN] = PCM_BYTES;
+        const uint32_t start = TICKS_READ();
+        do {
+            if (ai[AI_LEN] && (ai[AI_STATUS] & BUSY))
+                break;
+        } while (TICKS_READ() - start < TICKS_FROM_MS(2));
+    }
+    sync_bus();
+    snapshot(s->before);
+    unsigned failed = 0;
+    if (!quiet(s->before))
+        failed = BAD_DEVICE;
+    else if (!valid_state(s->before, mode == ACTIVE))
+        failed = BAD_AUDIO;
+    else {
+        for (unsigned i = 0; i < REPEATS; ++i) {
+            for (unsigned j = 0; j < ARMS; ++j) {
+                const unsigned arm = (i + visit) & 1 ? ARMS - 1 - j : j;
+                const unsigned skew = 1 + (i & 7);
+                if (arm == ALU)
+                    ai_read_alu(0, SEED, &s->samples[i][arm], skew);
+                else
+                    ai_read_lw(addresses[arm], SEED, &s->samples[i][arm], skew);
+            }
+        }
+        snapshot(s->after);
+        failed = validate(s, mode == ACTIVE);
+    }
+    if (mode == ACTIVE) {
+        if (drain_audio())
+            ai[AI_STATUS] = 0;
+        else
+            failed |= BAD_AUDIO;
+    }
+    return failed;
+}
+
+static void sweep_all(void)
+{
+    /* Allow a boot-time zero descriptor to retire with AI enabled.
+     * An occupied nonzero descriptor is rejected before we own AI. */
+    ai[AI_RATE] = DACRATE;
+    ai[AI_BITRATE] = 15;
+    ai[AI_CONTROL] = 1;
+    if (!drain_audio()) {
+        report.failed = BAD_AUDIO;
+        return;
+    }
+    ai[AI_STATUS] = 0;
+
+    for (unsigned i = PCM_BYTES / 4; i < sizeof pcm / sizeof *pcm; ++i)
+        pcm[i] = GUARD;
+    data_cache_hit_writeback(pcm, sizeof pcm);
+    sync_bus();
+
+    for (unsigned visit = 0; visit < VISITS && !report.failed; ++visit) {
+        for (unsigned i = 0; i < MODES; ++i) {
+            report.failed = measure(visit, visit ? MODES - 1 - i : i);
+            if (report.failed)
+                break;
+            ++report.completed;
+        }
+    }
+    volatile const uint32_t *const observed = UncachedAddr(pcm);
+    for (unsigned i = 0; i < sizeof pcm / sizeof *pcm; ++i)
+        report.pcm_errors += observed[i] != (i >= PCM_BYTES / 4 ? GUARD : 0);
+    if (report.pcm_errors)
+        report.failed |= BAD_READBACK;
+}
+
+int main(void)
+{
+    report.magic = MAGIC;
+    report.version = 1;
+    report.tv = get_tv_type();
+    report.seed = SEED;
+    report.rate = DACRATE;
+    report.pcm_address = PhysicalAddr(pcm);
+    disable_interrupts();
+    report.initial_status = ai[AI_STATUS];
+    report.initial_len = ai[AI_LEN];
+    if ((report.initial_status & FULL) || report.initial_len) {
+        report.failed = BAD_DEVICE;
+    } else {
+        const uint32_t saved_vi = vi[0];
+        vi[0] = 0;
+        sync_bus();
+        sweep_all();
+        ai[AI_CONTROL] = 0;
+        ai[AI_STATUS] = 0;
+        vi[0] = saved_vi;
+        sync_bus();
+    }
+    report.final_status = ai[AI_STATUS];
+    report.final_len = ai[AI_LEN];
+    report.final_mi = reg(0xa4300008u);
+    enable_interrupts();
+
+    data_cache_hit_writeback(&report, sizeof report);
+    report.ready = 1;
+    data_cache_hit_writeback(&report, 16);
+    if (usb_initialize())
+        usb_write(DATATYPE_RAWBINARY, &report, sizeof report);
+    for (;;) {}
+}
