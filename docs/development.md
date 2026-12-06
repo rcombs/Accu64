@@ -73,21 +73,8 @@ Set `ACCU64_FAST=1` to start in [fast mode](contention.md#full-and-fast-modes).
 Set `ACCU64_SKIP_TESTS` to a space-separated list of test IDs to exclude
 from automatic batches. The list defaults to empty. Excluded rows appear
 as `SKIPPED` with reason `0x00010000` and can still be run individually.
-
-### MAME 0.289 workaround
-
-MAME 0.289 reaches the summary with uncompressed loading and the RSP
-exclusions below. Compressed loading fails before the tests run. Running
-an excluded row individually can still abort MAME.
-[PI readback diagnosis](boot.md#check-pi-readback-used-by-compressed-loading)
-
-```sh
-gmake -j N64_INST=/path/to/libdragon-sdk N64_ROM_ELFCOMPRESS=0 \
-  ACCU64_SKIP_TESTS='210 211 213 215 216 217 219 220 221 222 223 224 225 226 227 228 229 231'
-```
-
-If you change only `N64_ROM_ELFCOMPRESS`, remove the generated ROM or run
-`gmake clean` before rebuilding so libdragon repacks the ROM.
+See [emulator compatibility](emulators.md) for tested combinations of
+emulator builds, test exclusions, and loading options.
 
 ## Add a test
 
