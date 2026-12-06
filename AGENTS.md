@@ -23,12 +23,16 @@ buildable and testable.
 ## Original-console calibration
 
 Before landing, rebase onto current `main`, then run the full default suite
-on original hardware for both `main` and the candidate's final rebased
-history with the same setup. After any further rebase, rerun the full suite
-for both revisions and compare again. This comparison is required even when
-new tests passed scoped or standalone qualification. Compare every test by
-ID. Any regression on original console blocks merging, including in tests
-outside the changed subsystem.
+on original hardware for both `main` and the rebased candidate with the same
+setup. This comparison is required even when new tests passed scoped or
+standalone qualification. Compare every test by ID. Any regression on
+original console blocks merging, including in tests outside the changed
+subsystem.
+
+After validation, rebuild and rerun the full suite for each ROM whose code or
+build configuration changes, including changes from a rebase. Compare the
+results again. Reuse the existing runs for changes limited to documentation,
+screenshots or the displayed Git revision.
 
 An original console returning an out-of-range result always indicates a bug
 somewhere in the test setup: in Accu64's test or calibration, the launcher,
