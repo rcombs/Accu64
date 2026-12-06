@@ -1911,10 +1911,12 @@ static void branch_trial(struct branch_sample *t, unsigned kind, unsigned arm, b
     } while (t->lo < TICKS_FROM_MS(2));
 }
 
+enum { BRANCH_VI_CONTROL = 0x13016 };
+
 static void configure_branch_beam(void (*restore_fixture)(void))
 {
     static const uint32_t mode[BEAM_VI_REGS] = {
-        0x13016, 0, 320, 1023, 0, 0x03e52239, 0x20d, 0xc15, 0x0c150c15,
+        BRANCH_VI_CONTROL, 0, 320, 1023, 0, 0x03e52239, 0x20d, 0xc15, 0x0c150c15,
         0, 0x002501ff, 0x000e0204, 0x200, 0x400,
     };
     for (unsigned i = 0; i < BEAM_VI_REGS; ++i)
@@ -4730,12 +4732,15 @@ __attribute__((cold)) static void imem_retire_trial(struct imem_retire_run *r, u
     for (unsigned n = 0; n < PROGRESS_WIDTH / 4; ++n)
         sp_imem[n] = max_imem_source[n];
     *sp_pc = PROGRAM_OFFSET;
+    *vi_control = BRANCH_VI_CONTROL;
+    sync_access();
     if (!wait_beam_line(BRANCH_PHASE - 2) || !wait_beam_line(BRANCH_PHASE)) {
         r->failed = 1;
         return;
     }
     const uint32_t phase = progress_count();
     r->beam = vi_control[4];
+    *vi_control = 0;
     sync_access();
     const uint32_t start = progress_count();
     sp_registers[STATUS] = SP_RELEASE | SP_CLEAR_BROKE | SP_CLEAR_STEP | SP_ACK_IRQ | SP_SET_BREAK_IRQ;
@@ -4859,6 +4864,14 @@ __attribute__((cold)) void accu_rsp_imem_retire(struct accu_result *result)
     }
     save_data(sp_dmem + 0xfc0 / 4, 1);
     configure_branch_beam(restore_wrapping_beam);
+    /* Cross a vertically empty field to clear inherited video fetches.
+     * Each trial then stops VI after beam alignment and before SP release. */
+    vi_control[10] = 0x03ff0000;
+    sync_access();
+    if (!wait_beam_line(BRANCH_PHASE) || !wait_beam_line(0) || !wait_beam_line(2)) {
+        accu_exact(result, 0x5649, 0);
+        return;
+    }
 
     uint32_t failed = 0;
     for (unsigned n = 0; n < OVERLAP_REPEATS; ++n) {
