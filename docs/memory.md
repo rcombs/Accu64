@@ -251,6 +251,50 @@ phase index in bits 22:16 and pair order in bit 24:
 | 6 | Refresh-bank 0→1 transition was not observed within the polling bound |
 | 7 | RDP/AI/PI/SI failed to complete within its bound |
 
+## Hit Writeback Invalidate D, SYNC and uncached stores
+
+The standalone `dcache-hit-vi.z64` prepares two private
+16-byte lines at distinct D-cache indices. It tests both
+clean, dirty left, dirty right and both dirty, then repeats
+with both addresses shifted by 16 bytes. An uncached tail
+marker distinguishes actual writeback from an untouched clean
+line. The short arm checks the published first word too.
+The full arm checks that the later stores replace both first
+words while the tails retain the writeback witness. Separate
+backing changes and cached reloads check invalidation.
+Interior words and adjoining guards also remain checked.
+
+The assembly installs two bodies at the same aligned
+instruction address. They share the opening Count read,
+both `CACHE 0x15` operations and the first SYNC. The short
+body samples Count there. The full body executes two
+KSEG1 word stores and a second SYNC before sampling Count.
+The bodies contain no device reads. The publication and
+refill checks run after the closing timestamp.
+
+The guest settles 320×240 RGBA16 NTSC with visible scanout
+or H_START zero and uses both halfline 4 and 114 as beam
+anchors. The timing selector begins at least 2,048 Count later.
+It targets the two observed Count halves in each of the three
+Count residues and records the actual opening Count and half.
+The relative CPU/RCP phase uses the opening CPU-cycle index
+modulo three. A post-body beam read brackets where the work
+landed. SP stays halted, the DPC range stays idle and automatic
+refresh stays enabled. AI is drained and PI/SI stay idle.
+
+```sh
+gmake -C tests/dcache_hit_vi N64_INST=/path/to/pinned/libdragon
+python3 tools/check_dcache_hit_vi.py report.bin --check-timing --summary
+```
+
+The checker reports phase-matched dirty-minus-clean,
+full-minus-short, visible-minus-blank and shifted-minus-unshifted
+contrasts. It also retains signed deviations from the console
+counts by opening half. `--check` verifies the geometry and
+data witnesses independently of the timing check. Omit
+`--summary` for the raw Count and per-line cache observations.
+[Console qualification](qualification.md#hit-writeback-invalidate-d-sync-and-uncached-stores)
+
 ## Indexed D-cache writeback and invalidate under VI
 
 The standalone `dcache-index-vi.z64` pairs 320×240 NTSC
