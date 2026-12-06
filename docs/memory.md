@@ -371,3 +371,40 @@ The scored bitmap separates data and endpoint failures in bits 0–7
 from timing failures in bits 8–15. USB retains every absolute Count
 and signed paired difference for four rotations through the arms.
 [Raw report format](results.md#text)
+
+### Weighted walk with a closed horizontal aperture and silent AI
+
+This standalone companion uses #1018's timed 4,096-link kernel with
+private rings and independently generated weights and tags. Records
+start 16 or 32 bytes apart in each bank. Both orders visit every record
+equally often and return to the same first record. The grouped order
+follows all 64 records in one bank before switching. The alternating
+order switches banks on each link. The same-index banks are 8 KiB apart.
+The warm control offsets the second bank by another 2 KiB so the two
+footprints use disjoint D-cache indices at either spacing.
+
+Each ring is warmed once before the timed repeat, with AI enabled
+and empty. Both measured arms use NTSC VI_CONTROL `13016` with
+H_START zero and vertical window `002501FF`. The active arm starts
+a private silent 4 KiB descriptor at DACRATE `05F0` six lines before
+the target. It drains and acknowledges the descriptor before the
+next shot. Four visits run reciprocal orders on VI_CURRENT 116 and
+168. SP, DPC, PI and SI stay idle and CPU interrupts are masked.
+
+The report keeps the exact in-kernel Count window and separately
+brackets the launch, target beam edge, and the VI_CURRENT and
+AI_LEN reads around the walk. AI_LEN deltas identify descriptor
+progress across those outer brackets. AI_STATUS and MI are retained
+separately. Every shot verifies both checksums and endpoints plus
+the entire backing ring, spare words, and guards.
+
+```sh
+gmake -C tests/cache_walk_ai N64_INST="$HOME/Library/Developer/Accu64SDK/e356bf3f56f7"
+python3 tools/check_cache_walk_ai.py report.bin --check --check-locality --check-audio-timing --summary
+```
+
+Capture USB through the shared console queue. Omit `--summary`
+for the individual brackets. The two optional timing checks score
+the grouping benefit and the active-minus-empty contrast separately.
+The decoder retains the signed stride and placement differences.
+[Console qualification](qualification.md#closed-aperture-d-cache-traversal-with-silent-ai)
