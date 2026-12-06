@@ -1198,6 +1198,45 @@ reported. #1145 retains its separate ownership result and raw trace.
 [Raw report format](results.md#text) ·
 [Console qualification](qualification.md#graphics-renderer-tail-timing)
 
+### RSP range handoff after upper fetch with paint outstanding
+
+This standalone fixture uses a leading PipeSync, one large opaque
+opcode 0F primitive and eight trailing NOP qwords in an upper list.
+The CPU first observes CURRENT at the upper END. It then starts
+a short RSP program that offers a disjoint lower START and END with
+FREEZE clear. The lower list draws a blue marker and issues FullSync.
+The old draw paints red. Uncached samples at its first and last
+rows distinguish early paint from last-row publication.
+
+The drained control appends an old FullSync and ACKs it before the
+lower offer. The END-only control uses identical successor commands
+laid out contiguously and replaces the RSP's START write with a NOP.
+Each boot runs four reciprocal visits across the three arms.
+
+The RSP reads START, END, CURRENT and STATUS just before START, after
+START and after END. Separate SP signals bracket the offer in CPU
+Count. CPU samples include the first joint pending-bit observation,
+the first observed successor cursor with both pending bits clear,
+the last-row and successor pixel publications, and raw MI.DP. The
+first successor cursor can be tentative. Terminal CURRENT, the two
+color marks and the raw interrupt independently verify that the
+new range actually ran. The report preserves the CPU sampling
+apertures and checks final pixels, guards and ACKs.
+
+```sh
+gmake -C tests/rdp_paint_tail N64_INST="$HOME/Library/Developer/Accu64SDK/e356bf3f56f7"
+python3 tools/check_rdp_paint_tail.py report.bin --check-handoff --summary
+```
+
+Capture USB through the shared console queue. Omit `--summary` for
+all RSP and CPU samples, including timeout snapshots and signed
+event intervals. The hardware-qualified ordering requires an old
+cursor at END before the offer and successor admission while the
+old last-row pixel is still clear. START_VALID is visible following
+the wrapped START write. The post-END RSP sample shows both
+valid bits clear. `--check` verifies completion and surfaces
+independently of this ordering. [Console qualification](qualification.md#rdp-range-handoff-after-upper-fetch)
+
 ## Fixed-request graphics preemption
 
 ID 382 launches at VI halfline 192 with the same graphics and audio
