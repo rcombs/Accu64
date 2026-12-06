@@ -42,6 +42,26 @@ static void capture_boot_rdram(int size, uint32_t ri_in, uint32_t count, uint32_
         page->count_after = probe_count();
     }
 
+    for (unsigned i = 0; i < SUMMARY_COUNT; ++i) {
+        volatile struct probe_page_summary *const summary = &report->summaries[i];
+        const uint32_t address = probe_summary_addresses[i];
+        const uint32_t base = address & ~(PAGE_WORDS * sizeof(uint32_t) - 1);
+        const unsigned target = (address - base) / sizeof(uint32_t);
+        const volatile uint32_t *const src = (const volatile uint32_t *)(0xa0000000u | base);
+        uint32_t word = 0, nonzero = 0;
+        summary->address = address;
+        summary->count_before = probe_count();
+        for (unsigned j = 0; j < PAGE_WORDS; ++j) {
+            const uint32_t value = src[j];
+            nonzero += ((value >> 16) != 0) + ((value & 0xffffu) != 0);
+            if (j == target)
+                word = value;
+        }
+        summary->count_after = probe_count();
+        summary->word = word;
+        summary->nonzero_halfwords = nonzero;
+    }
+
     /* Independently check the trampoline's DMEM load and a disjoint RDRAM write/read. */
     const volatile uint32_t *const loaded = (const volatile uint32_t *)banner;
     report->stage1_image[0] = loaded[0];

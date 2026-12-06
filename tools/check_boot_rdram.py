@@ -18,8 +18,15 @@ PAGE_WORD_ADDRESSES = (ANCHOR, 0x0036cd34, DONOR_ADDRESSES[0])
 HEADER = struct.Struct(">19I")
 PAGE = struct.Struct(">4I")
 DONORS = struct.Struct(">8I")
+SUMMARY_ADDRESSES = (0x00362e40, 0x00376d74)
+SUMMARY = struct.Struct(">6I")
 PAGE_PACKET_SIZE = HEADER.size + len(ADDRESSES) * (PAGE.size + PAGE_BYTES)
-PACKET_SIZES = {1: PAGE_PACKET_SIZE, 2: PAGE_PACKET_SIZE + DONORS.size}
+DONOR_PACKET_SIZE = PAGE_PACKET_SIZE + DONORS.size
+PACKET_SIZES = {
+    1: PAGE_PACKET_SIZE,
+    2: DONOR_PACKET_SIZE,
+    3: DONOR_PACKET_SIZE + len(SUMMARY_ADDRESSES) * SUMMARY.size,
+}
 
 
 def decode(raw):
@@ -65,7 +72,7 @@ def decode(raw):
         report_address=f"{REPORT_BASE:06x}",
         anchor=dict(address=f"{ANCHOR:06x}", word=observed_words[f"{ANCHOR:06x}"]),
         observed_words=observed_words, pages=pages)
-    if version == 2:
+    if version >= 2:
         count_start, count_end, *words = DONORS.unpack_from(raw, PAGE_PACKET_SIZE)
         keys = [f"{address:06x}" for address in DONOR_ADDRESSES]
         before = dict(zip(keys, (f"{word:08x}" for word in words[:len(keys)]), strict=True))
@@ -75,6 +82,21 @@ def decode(raw):
                                       before_clear=before, after_clear=after,
                                       later_page_word_3675f4=observed_words[keys[0]])
         observed_words.update(before)
+    if version >= 3:
+        summaries = {}
+        for i, expected in enumerate(SUMMARY_ADDRESSES):
+            offset = DONOR_PACKET_SIZE + i * SUMMARY.size
+            address, count_start, count_end, word, nonzero, after_clear = SUMMARY.unpack_from(raw, offset)
+            if address != expected:
+                raise ValueError(f"Unexpected summary at {address:#08x}, expected {expected:#08x}")
+            page_address = address & ~(PAGE_BYTES - 1)
+            key = f"{address:06x}"
+            observed_words[key] = f"{word:08x}"
+            summaries[f"{page_address:06x}"] = dict(
+                word_address=key, before_clear_nonzero_halfwords=nonzero,
+                after_clear_or=f"{after_clear:08x}", count=[count_start, count_end],
+                count_span=(count_end - count_start) & 0xffffffff)
+        result["page_summaries"] = summaries
     return result
 
 
@@ -102,6 +124,16 @@ def verify(data):
             failures.append("Donor-word capture bracket")
         if any(word != "00000000" for word in donors["after_clear"].values()):
             failures.append("Donor-word SDK clear control")
+    for address, page in data.get("page_summaries", {}).items():
+        if not page["count_span"]:
+            failures.append(f"{address} summary capture bracket")
+        word = int(data["observed_words"][page["word_address"]], 16)
+        word_nonzero = int(word >> 16 != 0) + int(word & 0xffff != 0)
+        page_nonzero = page["before_clear_nonzero_halfwords"]
+        if not word_nonzero <= page_nonzero <= PAGE_BYTES // 2 - (2 - word_nonzero):
+            failures.append(f"{address} summary halfword count")
+        if page["after_clear_or"] != "00000000":
+            failures.append(f"{address} summary SDK clear control")
     return failures
 
 

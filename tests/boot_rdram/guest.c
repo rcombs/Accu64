@@ -4,6 +4,16 @@
 
 static const uint32_t loaded_image[2] = {PROBE_ELF_A, PROBE_ELF_B};
 
+static uint32_t cleared_page(uint32_t address)
+{
+    const uint32_t base = address & ~(PAGE_WORDS * sizeof(uint32_t) - 1);
+    const volatile uint32_t *const page = (const volatile uint32_t *)(0xa0000000u | base);
+    uint32_t any = 0;
+    for (unsigned i = 0; i < PAGE_WORDS; ++i)
+        any |= page[i];
+    return any;
+}
+
 int main(void)
 {
     volatile struct boot_rdram_probe *const report = PROBE_PACKET;
@@ -21,14 +31,10 @@ int main(void)
     const volatile uint32_t *const control = (const volatile uint32_t *)(0xa0000000u | PROBE_CONTROL);
     report->cleared_control[0] = control[0];
     report->cleared_control[1] = control[1];
-    for (unsigned i = 0; i < PAGE_COUNT; ++i) {
-        volatile struct probe_page *const page = &report->pages[i];
-        const volatile uint32_t *const cleared = (const volatile uint32_t *)(0xa0000000u | page->address);
-        uint32_t any = 0;
-        for (unsigned j = 0; j < PAGE_WORDS; ++j)
-            any |= cleared[j];
-        page->after_clear_or = any;
-    }
+    for (unsigned i = 0; i < PAGE_COUNT; ++i)
+        report->pages[i].after_clear_or = cleared_page(report->pages[i].address);
+    for (unsigned i = 0; i < SUMMARY_COUNT; ++i)
+        report->summaries[i].after_clear_or = cleared_page(probe_summary_addresses[i]);
 
     for (unsigned i = 0; i < DONOR_COUNT; ++i) {
         const volatile uint32_t *const word =
