@@ -831,11 +831,13 @@ original timing checks. Receipts preserve the actual drain time separately.
 
 #### Retirement under the ID 396 IMEM transfer
 
-ID 398 is the retirement companion to ID 396. It uses the same
-blanked AA0 NTSC mode, releases at VI half-line 192 and keeps the
-same RSP entry and primary RD_LEN instruction at IMEM `520` and
-`548`. All arms use a wrapping read of 256 × 4096 bytes with a
-4088-byte source skip and the same queued 2 KiB write.
+ID 398 is the retirement companion to ID 396. It crosses a field
+with an empty VI vertical window, then aligns each trial to
+half-line 192 and stops VI before releasing the RSP. All arms use
+the same RSP entry and primary RD_LEN instruction at IMEM `520`
+and `548`, a wrapping read of 256 × 4096 bytes from physical
+`0x400000` with a 4088-byte source skip, and the same queued 2 KiB
+write. The test restores the prior VI configuration after the batch.
 
 The taken arm runs 256 `ADDIU/BNE/NOP` groups with 255 taken
 redirects. The straight-line arm runs 256 unrolled
@@ -862,6 +864,25 @@ at +32,768 and +65,536 support a separate payload-rate measurement.
 Each matched taken-minus-straight pair has a qualified range of
 +1,024 to +3,328 payload bytes. Workload retirement, external
 bandwidth and the CPU observer each have their own trace fields.
+
+#### Retirement with VI running
+
+IDs 1048 and 1049 run the same RSP programs, DMA geometry and CPU
+observers as 398. Both configure the same fixed 320-pixel RGBA16
+framebuffer and cross an empty field before enabling their windows.
+ID 1048 leaves the vertical window empty with VI running. ID 1049
+opens the visible window and leaves scanout running throughout the
+transfer. The three cohorts launch at half-lines 96, 192 and 320.
+Each cohort runs all three RSP workloads with both CPU observers.
+`IMEMRETIREBEAM` reports the target half-line and the measured beam
+position after the transfer. The test checks that the beam advances
+and the transfer ends within the matched aperture.
+
+Each row reports the minimum signed taken-minus-straight cursor
+difference in bytes. The raw `IMEMRETIREPAIR` records retain all six
+contrasts, and `IMEMRETIREBW` records the cursor samples for comparing
+bandwidth. The variants check queueing, payload, cursor coherence and
+interrupt acknowledgement. Their numeric contrasts are observations.
 
 #### Same-address branch during wrapping IMEM DMA
 

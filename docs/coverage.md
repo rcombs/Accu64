@@ -76,6 +76,7 @@ until it has been run under those conditions.
 | 396 | [RSP cursor at the queued write offer](rsp.md#rsp-cursor-at-the-queued-write-offer) | Paired RSP pre-WR_LEN cursor with early CPU SP polls or Count-only waiting, plus an equal-PC NOP control and a register-only CPU observer at the same VI phase |
 | 397 | [Adjacent scalar producers at one IMEM boundary](rsp.md#adjacent-scalar-producers-at-one-imem-boundary) | Resident and DMA-copied operands at the same instruction addresses, with the selected DPC START and queued successor |
 | 398 | [RSP retirement under the ID 396 IMEM transfer](rsp.md#retirement-under-the-id-396-imem-transfer) | Matched taken and straight-line scalar schedules, halted DMA, and separate offer, observer and bandwidth measurements |
+| 1048–1049 | [RSP retirement with VI running](rsp.md#retirement-with-vi-running) | Empty vertical window and active scanout at three matched beam phases |
 | 399 | [Same-address branch during wrapping IMEM DMA](rsp.md#same-address-branch-during-wrapping-imem-dma) | Taken versus untaken at one BNE address, positive redirect control, DMA-idle control, opposite fetch lane and signed cursor and completion brackets |
 | 400–411 | `ai-final-beat-physical-01` | Twelve descriptor controls at two rates, BUSY vs LEN, first and queued IRQs, drain |
 | 412–417 | `ai-dac-clock-physical-01` | Five silent absolute-period observations and the even/odd divider relationship, with sustained and replenished buffers |
