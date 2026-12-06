@@ -15,6 +15,7 @@ FIRST_POLL = POLL_STEP = 256
 TRIAL = struct.Struct(">140I")
 SIZE = HEADER.size + (1 + len(LINES) * VISITS * len(READOUTS)) * len(MODES) * TRIAL.size
 EVENTS = ("fetch", "dp_mi_only", "dp_with_cursor", "post_fetch_dp")
+INTERVALS = ("current_at_end_from_final_end", "raw_dp_from_final_end", "raw_dp_from_current_at_end")
 # Both launch phases use these rounded allowances around two cold boots.
 # The third cold boot checks the bands without changing them.
 BANDS = {
@@ -149,7 +150,17 @@ def summary(data):
     phases = {}
     for line, visits in data["phases"].items():
         deltas = [visit["contrasts"] for visit in visits]
+        absolute = {}
+        for observer in READOUTS:
+            absolute[observer] = {}
+            for mode in MODES:
+                intervals = {}
+                for event in INTERVALS:
+                    brackets = [visit[observer][mode][event] for visit in visits]
+                    intervals[event] = union(brackets) if all(b is not None for b in brackets) else None
+                absolute[observer][mode] = intervals
         phases[line] = dict(
+            absolute_intervals=absolute,
             **{event: union([d[event] for d in deltas]) if all(d[event] for d in deltas) else None
                for event in EVENTS},
             dp_cursor_minus_mi_only={mode: union([d["dp_cursor_minus_mi_only"][mode] for d in deltas])

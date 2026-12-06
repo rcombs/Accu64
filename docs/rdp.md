@@ -1011,8 +1011,11 @@ python3 tools/check_rdp_vi_retained.py report.bin --check-timing --summary
 The 19,192-byte packet carries independent output and guard
 checks. `--check` verifies those checks, the polling schedule
 and raw observations. `--check-timing` also scores the four
-signed visible-minus-blank intervals. Omit `--summary` for
-all END and cursor brackets.
+signed visible-minus-blank intervals. The summary keeps
+the absolute intervals by launch halfline, scanout mode and
+observer. In the MI-only arm, fetch and post-fetch intervals
+are null because it does not sample CURRENT. Omit `--summary`
+for each visit's actual END, CURRENT and raw MI.DP brackets.
 [Console qualification](qualification.md#fixed-cadence-retained-mapped-dpc-work)
 
 ## Second retrace deadline with a graphics handoff
