@@ -24,6 +24,7 @@ The first instruction of the ELF observer reads CP0 Count. The observer uses the
 | 100 | ELF-entry marker `41434254` |
 | 101–138, 140 | ELF-entry Count bounds, CP0 and selected device registers, low words of SP and RA, and the loader flags |
 | 139 | VI_CONTROL bits 1:0 at ELF entry. A reset-style launch leaves pixel output disabled |
+| 140 | BadVAddr at ELF entry |
 | 141–146 | Raw ELF-entry VI_H_SYNC, VI_LEAP, VI_BURST, VI_V_BURST, VI_X_SCALE and VI_Y_SCALE |
 | 150 | Main snapshot marker `4D41494E` |
 | 151–162 | Main Count bounds, selected CP0 and device registers, and libdragon's memory size, TV type and reset type |
@@ -66,21 +67,59 @@ The earlier RAM comparison receipt `physical-pair-02.json` has SHA-256 `0cc270c3
 
 Before the regular ELF-entry observer runs, libdragon restarts Count, clears Cause, chooses an RDRAM initialization path from RI_SELECT, clears memory, and resets several RCP registers. Its reset routine masks MI interrupts and leaves VI programming and PI domain timing registers available for later observation. To see incoming state before those initialization steps, build the optional open libdragon development header. [Stage 1](https://github.com/n64brew/libdragon/blob/e356bf3f56f7afbf7e5246329562f145965cfdfc/boot/ipl3.c) · [RCP reset routine](https://github.com/n64brew/libdragon/blob/e356bf3f56f7afbf7e5246329562f145965cfdfc/boot/minidragon.h)
 
-The optional observer runs after the development trampoline loads the IPL3 payload, just before Stage 1 setup. It leaves a 48-byte record at SP DMEM `0x10..0x3F`. The diagnostic Stage 3 clear starts at `0x40` so the application can copy the record at startup. ID 170 checks the `4149504C` marker and IDs 171–181 report eleven raw words. If the marker is absent, those observations skip with reason 3. A reported Count includes the execution phase reached after the dev trampoline. [Dev trampoline](https://github.com/n64brew/libdragon/blob/e356bf3f56f7afbf7e5246329562f145965cfdfc/boot/boot_trampoline.S) · [Probe builder and decoder](../tools/prepare_boot_probe.py)
+The optional observer runs after the development trampoline loads
+the IPL3 payload, before Stage 1 sets up its stack and devices.
+It leaves a 60-byte record at SP DMEM `0x10..0x4B`. Its last
+three words overlap instructions that have already executed in
+the IPL3 prologue and observer. Stage 3 clears from `0x50`, the next
+eight-byte boundary, and the application copies the retained
+record at startup. The staged app also runs the ordinary ELF-entry
+observer. Both sets of measurements come from one boot.
+[Dev trampoline](https://github.com/n64brew/libdragon/blob/e356bf3f56f7afbf7e5246329562f145965cfdfc/boot/boot_trampoline.S)
 
-From the Accu64 checkout, point `LIBDRAGON_CHECKOUT` at the pinned SDK source and `N64_INST` at the installed SDK.
+| Optional ID | Observation |
+| --- | --- |
+| 195 | Record marker `41495032` |
+| 171–181 | Original Count bracket and raw Status, Cause, RI_SELECT, VI_CONTROL, VI_CURRENT, MI, DPC and PI fields |
+| 196 | VI_H_SYNC before Stage 1 |
+| 197 | VI_BURST before Stage 1 |
+| 198 | BadVAddr before Stage 1 |
+
+The raw rows skip with reason 3 if the marker is absent. Compare
+196 and 197 with the ordinary ELF rows 141 and 143, and 198 with
+140. The ELF snapshot also has V_SYNC and LEAP controls. Each
+Count span belongs to its own snapshot because Stage 1 restarts
+Count. The earlier bracket includes the reads of the three new
+fields. The earliest observation is after the trampoline and
+preceding boot code have run.
+[Console qualification](qualification.md#vi-startup-before-stage-1-and-at-elf-entry)
+
+From the Accu64 checkout, set `LIBDRAGON_CHECKOUT` to the pinned
+SDK source, `N64_INST` to the installed SDK and
+`BOOT_PROBE_OUTPUT` to a new build directory.
 
 ```sh
-scratch=$(mktemp -d)
-python3 -B tools/prepare_boot_probe.py prepare "$LIBDRAGON_CHECKOUT" "$scratch/probe" \
-  --n64-inst "$N64_INST" --project .
-gmake -C "$scratch/probe/app" N64_INST="$N64_INST" \
-  N64_ROM_HEADER="$scratch/probe/boot/bin/ipl3_dev.z64"
+python3 -B tools/prepare_boot_probe.py prepare "$LIBDRAGON_CHECKOUT" "$BOOT_PROBE_OUTPUT" \
+  --n64-inst "$N64_INST" --project . --make make
+make -C "$BOOT_PROBE_OUTPUT/app" N64_INST="$N64_INST" \
+  N64_ROM_HEADER="$BOOT_PROBE_OUTPUT/boot/bin/ipl3_dev.z64"
+python3 -B tools/prepare_boot_probe.py report console.txt
 ```
 
-Use the same built diagnostic ROM for comparisons across launch paths. Its build verifies the upstream signed trampoline byte for byte. For an emulator with an ELF-entry breakpoint, the decoder also accepts the first 64 bytes of SP DMEM or a 48-byte dump starting at offset `0x10`. Run `python3 -B tools/prepare_boot_probe.py decode RAW_PACKET` on the dump. [Probe builder and decoder](../tools/prepare_boot_probe.py)
+The build verifies the upstream signed trampoline byte for byte.
+Use the same diagnostic ROM for each matched launch path. The
+`report` command checks both markers in one USB batch and returns
+both sets of words and their individual Count spans.
+`python3 -B tools/prepare_boot_probe.py decode RAW_PACKET` reads
+a raw record or a DMEM dump starting at offset zero. It also
+supports the older 48-byte record.
+[Probe builder and decoder](../tools/prepare_boot_probe.py)
 
-A direct ares PIF test booted the same minimal witness ELF under both development headers. The original header yielded 48 zero bytes. The instrumented header preserved all eleven samples and the marker through Stage 3 and the ELF handoff. Its Count bracket spanned 430 ticks in that emulator run. The witness verifies the capture transport. A hardware comparison of launch conditions needs its own matched observations. [Witness source](../tests/fixtures/boot-stage1-witness.S) · [Native packets and identities](boot-stage1-ares-smoke.json)
+The historical direct ares PIF test booted the same minimal
+witness ELF under both development headers. The original header
+yielded zeroed record words. The instrumented header preserved
+the marker and eleven words, including a 430-Count bracket.
+[Historical native packets and identities](boot-stage1-ares-smoke.json)
 
 ## Check PI readback used by compressed loading
 
