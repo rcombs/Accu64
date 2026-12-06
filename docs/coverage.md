@@ -37,6 +37,7 @@ until it has been run under those conditions.
 | 307–308 | [Standalone COPY32 rectangle](rdp.md#standalone-copy32-rectangle-and-fresh-start) | Two exact pixel patterns, independent post-copy marker, acknowledged FullSync and subsequent START and FullSync |
 | 309 | [Queued START and END behind a wrapped range](rdp.md#queued-start-and-end-behind-a-wrapped-range) | Bounded low wrap with both pending flags, START-only and NOP controls, separate RSP notification and DP acknowledgements |
 | Standalone | [Opaque RGBA16 width and END cadence](rdp.md#opaque-rgba16-width-and-end-cadence) | Span and width controls, near and far depth, read × Z contrasts, paced cursor cuts and separate raw DP tail |
+| Standalone | [RGBA16 framebuffer word alignment](rdp.md#framebuffer-word-alignment-companion) | Six versus seven words at fixed coverage, image-read off/on, signed cursor and raw DP intervals, and framebuffer guards |
 | 1100 | [Texture-load completion](rdp.md#texture-load-completion) | Matched NOP, LoadSync and LoadBlock timing, RGBA16 COPY control and TMEM publication |
 | Standalone | [Two RGBA16 uploads before COPY readback](rdp.md#two-rgba16-uploads-before-copy-readback) | Individually tagged TMEM suffix, matched NOP and PipeSync, single uploads, uncached source and framebuffer guards |
 | Standalone | [In-flight LoadBlock destination redirect](rdp.md#in-flight-loadblock-destination-redirect) | Indexed tags in both banks, SetTile versus SetTextureImage and distinct load tile, matched NOP and three sync controls |

@@ -352,6 +352,34 @@ The binary USB report is 24,592 bytes and is also available at
 physical `100000` after the `OWC1` header appears.
 [Console qualification](qualification.md#opaque-rgba16-width-and-end-cadence)
 
+#### Framebuffer word alignment companion
+
+The companion uses the same `24×16` far-clear workload with Z compare
+and update clear. Each span covers 24 RGBA16 pixels. Translating its
+left edge from X=8 to X=10 changes the number of aligned 64-bit words
+intersected by each span from six to seven. Image read is toggled at
+both placements. The command slots, color and Z bases, stride, texture,
+and 16,384-Count END cadence are shared.
+
+Each boot records eight reciprocal visits to the four arms. Scanout
+stays disabled, and every first offer uses the same CP0 Count phase
+modulo 16,384. The packet keeps the actual END apertures, VI state,
+terminal CURRENT, raw MI.DP and their tail. The decoder checks both
+384-pixel footprints, the full translated color hash, clear depth,
+and the left, right and below guard words. It reports the signed
+translation in each image-read mode and their difference. The timing
+check uses the observed positive translation in both modes at CURRENT
+and MI.DP.
+
+```sh
+gmake -C tests/rdp_opaque_width_cadence N64_INST=/path/to/libdragon alignment.z64
+python3 -B tools/check_rdp_opaque_width_cadence.py report.bin --check-timing
+```
+
+The 9,104-byte report is available by USB or at physical `100000`
+after the `OWA2` header appears.
+[Console qualification](qualification.md#opaque-rgba16-framebuffer-word-alignment)
+
 ### CPU work at paced END deadlines
 
 ID 1153 submits the same 64 textured, shaded and depth-tested
