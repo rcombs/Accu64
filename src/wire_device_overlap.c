@@ -228,6 +228,32 @@ static int32_t active_position(const struct overlap_sp_geometry *g, const struct
     return gap <= (uint32_t)(last - first) ? first : -1;
 }
 
+static __attribute__((noinline)) void finish_sp(struct overlap_trial *t, uint32_t start)
+{
+    t->at_break = sample_sp(start, NULL);
+    *sp_status = 8; /* ACK MI.SP, preserving HALT and BROKE. */
+    dma_barrier();
+}
+
+static __attribute__((noinline)) void wait_sp_after_si(struct overlap_trial *t, uint32_t start,
+                                                        uint32_t last_clear, uint32_t timeout)
+{
+    for (;;) {
+        const uint32_t before = TICKS_READ() - start;
+        const uint32_t mi = *mi_interrupt;
+        if (mi & MI_SP) {
+            struct overlap_event *sp = &t->events[EVENT_SP];
+            *sp = (struct overlap_event){last_clear, TICKS_READ() - start, mi, 0};
+            finish_sp(t, start);
+            sp->after_ack = *mi_interrupt;
+            return;
+        }
+        if (before >= timeout)
+            return;
+        last_clear = before;
+    }
+}
+
 static void poll_events(struct overlap_trial *t, unsigned connected, bool outstanding,
                         uint32_t start, struct audio_trial *audio)
 {
@@ -268,9 +294,7 @@ static void poll_events(struct overlap_trial *t, unsigned connected, bool outsta
                 t->si_guard = accu_overlap_si_finish(connected, t->reply);
                 break;
             case EVENT_SP:
-                t->at_break = sample_sp(start, NULL);
-                *sp_status = 8; /* ACK MI.SP, preserving HALT and BROKE. */
-                dma_barrier();
+                finish_sp(t, start);
                 break;
             }
             event->after_ack = *mi_interrupt;
@@ -281,9 +305,16 @@ static void poll_events(struct overlap_trial *t, unsigned connected, bool outsta
             m->ai_len = *ai;
             m->ai_status = ai[2];
         }
-        if ((!audio || mark == CHECKPOINTS) && t->events[EVENT_SI].hi && t->events[EVENT_SP].hi &&
-            (!outstanding || t->events[EVENT_DP].hi))
-            return;
+        if ((!audio || mark == CHECKPOINTS) && t->events[EVENT_SI].hi &&
+            (!outstanding || t->events[EVENT_DP].hi)) {
+            if (t->events[EVENT_SP].hi)
+                return;
+            /* The full loop can delay SP completion during the active-AI arm. */
+            if (audio && !(t->events[EVENT_SI].after_ack & MI_SI)) {
+                wait_sp_after_si(t, start, previous[EVENT_SP], timeout);
+                return;
+            }
+        }
     } while ((uint32_t)(TICKS_READ() - start) < timeout);
 }
 
@@ -345,7 +376,7 @@ static void trial(struct overlap_trace *trace, struct overlap_trial *t, bool out
     if ((t->beam & 0x3feu) != PHASE || t->trigger_hi > SI_DELAY + 256)
         t->failed |= 1u << 3;
     if (old != outstanding || (!outstanding && t->dpc_current != end) ||
-        (audio && ((t->dpc_status & DPC_BUSY) || (t->dpc_mi & MI_DP))) ||
+        (audio && ((t->dpc_status & DPC_BUSY) || ((t->dpc_mi | sp->mi) & MI_DP))) ||
         (outstanding ? !dp->hi || dp->hi >= si->lo || t->completed_dpc != end : dp->hi != 0))
         t->failed |= 1u << 4;
     /* Brackets are deliberately wide enough to cover controller-dependent
