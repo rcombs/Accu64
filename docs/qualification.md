@@ -264,6 +264,49 @@ The earlier width/cadence cartridge retains identical stripped ELF
 bytes. The shared source updates its packaged debug symbols.
 [Fixture and decoder](rdp.md#framebuffer-word-alignment-companion)
 
+## Long mapped RDP tail after final SP
+
+Two direct SummerCart64 cold boots with 5.030 s relay-off time
+used NTSC, an Expansion Pak, four neutral ports and libdragon
+`e356bf3f56f7`. The exact standalone ROM SHA-256 was
+`421bed0d31e3708947c414516d0c9d171dde77d59fcdcf4445173ec8e5905697`.
+Each boot passed two warmups and all 16 measured trials. The
+59,568-byte mapped list had command hash `333EF487`. Both
+cold boots and the pinned emulators agreed on color hash
+`3F4095F7`, Z hash `96F24D65`, endpoint pixels and guards.
+
+Release to raw final SP was +6…+69 Count across both modes.
+At that observation both modes had 59,288…59,384 unread bytes
+with raw DP clear. Visible-minus-blank unread bytes at the
+first two fixed cuts were +240 and +1,328 respectively.
+At +1,048,576 Count from the release target, blank retained
+34,352…34,512 bytes and visible retained 37,168…37,328.
+
+| Launch halfline and mode | Final SP → terminal CURRENT | Final SP → raw MI.DP | CURRENT → raw MI.DP |
+| --- | ---: | ---: | ---: |
+| 192 blank | 2,599,370…2,599,951 | 2,616,002…2,616,829 | 16,361…17,148 |
+| 192 visible | 2,920,397…2,923,022 | 2,939,585…2,942,204 | 18,919…19,453 |
+| 416 blank | 2,598,854…2,599,438 | 2,615,741…2,616,318 | 16,617…17,149 |
+| 416 visible | 2,920,398…2,921,229 | 2,939,587…2,940,411 | 18,920…19,453 |
+
+Most of the paired scanout delay accrued before terminal CURRENT. At halfline 192 it added +320,446…+323,394
+Count to terminal CURRENT and +322,756…+325,947 to raw DP.
+At 416 it added +321,216…+322,375 and +323,526…+324,670.
+The paired terminal-to-DP tail adds +1,772…+3,090 and
++1,771…+2,835, respectively.
+
+Selected ares `214dd02e` had 59,128 unread bytes at final SP
+and halfline-192 raw DP at +1,940,156…+1,940,484 Count in
+both modes. Selected Mupen64Plus `8c7e8fc7` also had an
+outstanding range at this synthetic final SP, but all work
+was fetched by the first fixed cut. Halfline-192 raw DP was
++14,544…+14,839 Count in both modes. Both emulators failed
+the retained-work and scanout checks on the exact ROM.
+The Castle Grounds observations motivated the fixture.
+The standalone uses its own geometry and END schedule.
+
+[Fixture and decoder](rdp.md#long-mapped-rdp-tail-after-final-sp)
+
 ## Independent recovery and reserved test memory
 
 The captures use ROM
