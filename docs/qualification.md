@@ -1,5 +1,71 @@
 # Console qualification
 
+## Visible graphics yield with mapped work unread
+
+ID 1158 matched on two independent cold SummerCart64 direct NTSC
+boots and a targeted USB rerun after each boot. Each sweep ran nine
+trials in reciprocal order using an Expansion Pak, four neutral
+controller ports and libdragon `e356bf3f56f7`. The scoped FAST ROM
+SHA-256 was
+`67390a2b30442064e4198a482d8ddb46bb9e92b66ec2b38ea56b32ee905affe5`.
+The scoped skip list limits unrelated telemetry. All 36 trials
+matched their IRQ, cursor and surface controls.
+[Fixture](rdp.md#mapped-backlog-across-visible-graphics-yield-and-resume)
+
+The live arm issued SIG0 during its first graphics segment and took
+a yielded SP after the first END. It resumed under visible RGBA16
+scanout with the same DPC CURRENT. The prefix includes a rectangle
+after its NOP block, so the unread bytes include a draw. The END
+offers moved to `1FD0A8` and `1FD0F8` with CURRENT still at
+`1FCEC0`. The following table gives the joint CPU read apertures
+over all live visits, relative to the actual audio release bracket.
+
+| Live sample | DPC END / CURRENT | Unread bytes | Count from audio release |
+| --- | --- | ---: | ---: |
+| Yield | `1FD078 / 1FCEC0` | 440 | −23,614 to −23,091 |
+| Before graphics resume | `1FD078 / 1FCEC0` | 440 | −17,792 to −17,523 |
+| After graphics resume | `1FD078 / 1FCEC0` | 440 | −17,491 to −17,238 |
+| Final graphics SP | `1FD0F8 / 1FCEC0` | 568 | −5,098 to −4,745 |
+| Before audio release | `1FD0F8 / 1FCEC0` | 568 | −292 to −46 |
+
+Raw final graphics MI.SP was −5,188 to −5,069 Count in the live
+arm and −11,542 to −11,414 in the no-yield arm. The no-yield arm
+also had 568 bytes unread at final SP and audio release. Its three
+graphics segments issued through one release. Raw DP arrived
++289,726 to +290,373 Count after audio release in the live arm and
++289,552 to +290,115 in the no-yield arm. The drained control waited
+for the accepted prefix to fetch before resume and ACKed FullSync
+before audio. It retained 440 bytes at yield, zero on both sides of
+resume, and zero at audio. Its raw DP bracket was −872 to −315 Count
+relative to audio. Absolute timing remains unsigned in the launch
+clock records and signed relative to the audio release aperture.
+The guest scores the observed ordering and unread draw work.
+
+On the exact ROM, selected Mupen with core `5156cb4d`,
+paraLLEl-RSP `c810c852`, and Angrylion `1f13167d` reports
+`0x062424`. It yields and resumes in its first live trial with
+zero unread bytes at both apertures. Final graphics SP and
+audio release also see zero in both the first live and no-yield
+arms. The next drained trial stops before final graphics SP.
+The separate SM64 bus-reservation receipts motivate the fixture.
+
+The neighboring #382 and #1151 rows matched on both targeted
+runs. An intermediate build shared the #1151 drain observer and
+changed its compiled polling cadence. The pre-change SC64 control
+matched #1151 at +155,294 to +155,818 Count from terminal CURRENT
+to raw DP. The shared observer gave +157,478 to +158,031 and
+failed its tail checks. The independent observer restored the
+existing test to +155,393 to +155,809 Count on the final cartridge.
+
+| Console capture | Raw wire SHA-256 |
+| --- | --- |
+| Cold A and targeted selections | `f84b9a133fdd9171034229b6f65fb1d8dbfa0ba2ede5c424e05d5d7484977708` |
+| Cold B and targeted selections | `7fb46f12b8b174ef8201fd3d0c3cdfd15588e484032b6ed907985c42fc1e2555` |
+
+The ROM-indexed validation archive contains the exact ELF and ROM,
+USB packets, decoded signed brackets, emulator and game receipts,
+and the pre-change and shared-observer controls.
+
 ## Command fetch and raster work under matched-END SP DMA
 
 ID 1157 passed on two independent cold SummerCart64 direct
