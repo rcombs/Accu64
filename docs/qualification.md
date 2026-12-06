@@ -1,13 +1,14 @@
 # Console qualification
 
 The README captures use ROM
-`f91a2423dba7078a85fff8053f97b67f0fd8fe5b50bb0f7084e00db534d17178`
-(`2b10410`, libdragon `e356bf3f56f7`) on an NTSC N64 with an Expansion Pak,
-four neutral controllers and SummerCart64 direct boot. The 849-row cold
-batch recorded 354 exact matches, 145 timings in range, 282 observations,
-one expected fault, 66 default skips and the pre-existing #398 difference
-also seen on `main` at `9ec95d4`. USB reruns of #24, #524 and #1024 passed.
-All three corrected optical packets matched the USB report.
+`de12ad9e6b49c14231bd1f784eb87ef995bc0a1942238bb349f231e773458e86`
+(`f404d9c`, libdragon `e356bf3f56f7`) on an NTSC N64 with an Expansion Pak,
+four neutral controllers and SummerCart64 direct boot. The 851-row cold
+batch recorded 355 exact matches, 145 timings in range, 284 observations,
+one expected fault and 66 default skips. The full comparison with
+`main` at `22745e6` recorded no regressions. USB reruns of #24, #524,
+#398, #1048 and #1049 completed with the expected results. All three
+corrected optical packets matched the USB report.
 
 ## START/END ownership before the old FullSync IRQ
 
