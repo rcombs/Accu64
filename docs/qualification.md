@@ -955,7 +955,7 @@ The validation archive is indexed by the standalone ROM SHA-256.
 
 ## Shared arena console capture
 
-The README screenshots use an NTSC N64 with an Expansion Pak,
+The shared-arena validation used an NTSC N64 with an Expansion Pak,
 four neutral controllers, and SummerCart64 USB direct boot. The
 console was off for 5.030 seconds before booting source revision
 `8d6b7da` with libdragon `e356bf3f56f7`. The captured ROM SHA-256
