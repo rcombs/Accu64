@@ -9,13 +9,16 @@ import re
 from check_text import batches
 
 ID = 1163
-MI_DP = 0x20
+MI_DP, CMD_BUSY = 0x20, 0x40
+WATCH_COUNT = 4096
 PAINT, SENTINEL = 0x913f913f, 0x11231123
 HEADER = ("failed epoch old_start old_end next_start next_end command_hash vi_control horizontal beam "
           "accepted_start accepted_end offer_mi second_mi old_ack new_ack").split()
 PIXELS = "before_sync old_color old_depth first last errors guard_before guard_after".split()
 STATE = "lo hi mi_before current status mi_after".split()
 EDGES = ("old_current", "successor_offer", "old_dp", "fullsync_offer", "new_dp")
+HOLD_FIELDS = (*STATE, "pixel")
+HOLD_SAMPLES = ("initial", "last")
 STAGES = ("offer", "first_advance", "first_end", "old_dp", "old_ack", "new_dp")
 NUM_OFFERS = 9
 
@@ -46,7 +49,19 @@ def signed_observations(run):
         sample = states[stage]
         if sample["hi"] and not pending(sample):
             result[f"successor_{name}_observation_to_old_dp"] = delta(edges["old_dp"], bracket(sample))
+    if hold := run.get("post_ack"):
+        initial, last = hold["initial"], hold["last"]
+        if initial["hi"] and last["hi"]:
+            result["post_ack_sample_span"] = delta(bracket(last), bracket(initial))
+            if deferred_paint(last, run["next_end"], completed=False):
+                result["old_dp_to_last_pending_paint_observation"] = delta(bracket(last), edges["old_dp"])
     return result
+
+
+def deferred_paint(sample, end, *, completed):
+    return (sample["current"] == end and not pending(sample)
+            and bool(sample["status"] & CMD_BUSY) == (not completed)
+            and sample["pixel"] == (PAINT if completed else SENTINEL))
 
 
 def decode(text, generation=None):
@@ -61,10 +76,10 @@ def decode(text, generation=None):
         if match := re.fullmatch(r"ACCU64/1 RDPOWNER([A-Z]*) (.*)", line):
             kind, body = match.groups()
             words = body.split()
-            keys = 2 if kind in ("END", "STATE") else 1
+            keys = 2 if kind in ("END", "STATE", "HOLD") else 1
             key = (kind, *map(int, words[:keys]))
             formats = {"": "d" + "x" * 15, "PIXEL": "xxxxxdxx", "STATE": "ddxxxx",
-                       "EDGE": "d" * 10, "END": "dd"}[kind]
+                       "HOLD": "ddxxxxx", "EDGE": "d" * 10, "END": "dd"}[kind]
             record = [int(w, 16 if fmt == "x" else 10) for w, fmt in zip(words[keys:], formats, strict=True)]
             if key in records:
                 raise ValueError(f"Duplicate ownership record {key}")
@@ -82,6 +97,9 @@ def decode(text, generation=None):
                    states={name: dict(zip(STATE, records["STATE", i, k], strict=True))
                            for k, name in enumerate(STAGES)},
                    pixels=dict(zip(PIXELS, records["PIXEL", i], strict=True)))
+        if any(("HOLD", i, k) in records for k in range(len(HOLD_SAMPLES))):
+            run["post_ack"] = {name: dict(zip(HOLD_FIELDS, records["HOLD", i, k], strict=True))
+                               for k, name in enumerate(HOLD_SAMPLES)}
         run["absolute_count"] = {name: [(run["epoch"] + count) & 0xffffffff for count in bounds]
                                  for name, bounds in run["edges"].items() if bounds[1]}
         run["signed_count"] = signed_observations(run)
@@ -89,7 +107,7 @@ def decode(text, generation=None):
     return dict(generation=generation, result=result, arms=arms)
 
 
-def check(report, *, check_fetch=False):
+def check(report, *, check_fetch=False, check_chronology=False):
     if report["result"][:2] != ("MATCH", (0, 0, 0)) or len(report["arms"]) != 8:
         raise ValueError(f"Ownership test did not complete all arms: {report['result']}")
     for run in report["arms"]:
@@ -140,8 +158,23 @@ def check(report, *, check_fetch=False):
                     or stage == "first_end" and sample["current"] != end
                     or not offer["hi"] <= sample["lo"] <= sample["hi"] <= edges["old_dp"][1]):
                 raise ValueError(f"{tag}: invalid pre-interrupt {stage} sample")
-        if check_fetch and not completed and not run["signed_count"]["successor_end_seen_before_old_dp"]:
+        if ((check_fetch or check_chronology) and not completed
+                and not run["signed_count"]["successor_end_seen_before_old_dp"]):
             raise ValueError(f"{tag}: successor END was never observed with old raw DP clear")
+        if check_chronology:
+            if not (hold := run.get("post_ack")):
+                raise ValueError(f"{tag}: missing post-ACK paint observations")
+            initial, last = hold["initial"], hold["last"]
+            if ({k: initial[k] for k in STATE} != states["old_ack"]
+                    or px["before_sync"] != last["pixel"]
+                    or (completed and initial != last)):
+                raise ValueError(f"{tag}: inconsistent post-ACK endpoints")
+            for sample in (initial, last):
+                if (not edges["old_dp"][1] <= sample["lo"] <= sample["hi"] <= edges["fullsync_offer"][0]
+                        or not deferred_paint(sample, end, completed=completed)):
+                    raise ValueError(f"{tag}: successor paint or CMD_BUSY disagrees with old IRQ order")
+            if not completed and (last["lo"] < initial["hi"] or last["hi"] - initial["lo"] < WATCH_COUNT):
+                raise ValueError(f"{tag}: incomplete post-ACK observation window")
     for early, completed in zip(report["arms"][::2], report["arms"][1::2], strict=True):
         for name in ("old_start", "old_end", "next_start", "next_end", "command_hash", "vi_control", "horizontal"):
             if early[name] != completed[name]:
@@ -154,11 +187,13 @@ def main():
     parser.add_argument("--generation", type=int)
     parser.add_argument("--check", action="store_true", help="verify ownership, data and two DP assertions")
     parser.add_argument("--check-fetch", action="store_true", help="also require early successor fetch before old raw DP")
+    parser.add_argument("--check-chronology", action="store_true",
+                        help="require pre-IRQ successor fetch and the matched post-ACK paint/CMD_BUSY contrast")
     args = parser.parse_args()
     try:
         report = decode(args.transcript.read_text(), args.generation)
-        if args.check or args.check_fetch:
-            check(report, check_fetch=args.check_fetch)
+        if args.check or args.check_fetch or args.check_chronology:
+            check(report, check_fetch=args.check_fetch, check_chronology=args.check_chronology)
     except (KeyError, OSError, ValueError) as exc:
         parser.exit(1, f"{exc}\n")
     print(json.dumps(report, indent=2))

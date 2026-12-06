@@ -4628,6 +4628,7 @@ enum {
     OWNER_EARLY, OWNER_COMPLETED, OWNER_ARMS,
     OWNER_COMMANDS = COMMANDS + 0x3000, OWNER_MARKER = COMMANDS + 0x3800,
     OWNER_WORDS = 16, OWNER_SENTINEL = 0x11231123, OWNER_PAINT = 0x913f913f,
+    OWNER_WATCH = 4096, OWNER_FETCH_FAIL = 128, OWNER_PAINT_FAIL = 256,
     OWNER_PIPE_BUSY = 0x20, OWNER_FLAGS = DPC_BUSY | OWNER_PIPE_BUSY | FREEZE | 1,
 };
 enum { OWNER_OFFER, OWNER_ADVANCE, OWNER_END, OWNER_OLD_DP, OWNER_ACK, OWNER_NEW_DP, OWNER_SAMPLES };
@@ -4636,6 +4637,10 @@ struct owner_sample {
     struct bracket count;
     uint32_t mi_before, current, status, mi_after;
 };
+struct owner_paint_sample {
+    struct owner_sample state;
+    uint32_t pixel;
+};
 struct owner_run {
     uint32_t epoch, old_start, old_end, next_start, next_end, vi_control, horizontal, beam;
     uint32_t command_hash, accepted_start, accepted_end, offer_mi, second_mi, old_ack, new_ack;
@@ -4643,6 +4648,7 @@ struct owner_run {
     uint32_t failed;
     struct bracket offers[FETCH_OFFERS], old_fetch, offered, old_dp, second_offer, new_dp;
     struct owner_sample samples[OWNER_SAMPLES];
+    struct owner_paint_sample first_paint, last_paint;
 };
 static struct owner_run owner_runs[FETCH_COHORTS][OWNER_ARMS];
 static unsigned owner_visits;
@@ -4694,6 +4700,19 @@ static struct owner_sample sample_owner(uint32_t epoch)
     return s;
 }
 
+static struct owner_paint_sample sample_owner_paint(uint32_t epoch, volatile const uint32_t *marker)
+{
+    struct owner_paint_sample sample;
+    sample.state.count.lo = TICKS_READ() - epoch;
+    sample.state.mi_before = *mi_interrupt;
+    sample.state.current = dpc[DPC_CURRENT];
+    sample.state.status = dpc[DPC_STATUS];
+    sample.pixel = *marker;
+    sample.state.mi_after = *mi_interrupt;
+    sample.state.count.hi = TICKS_READ() - epoch;
+    return sample;
+}
+
 static bool owner_pending(struct owner_sample s)
 {
     return (s.mi_before | s.mi_after) & MI_DP;
@@ -4735,6 +4754,27 @@ static bool owner_wait_dp(struct owner_run *r, bool old, bool watch_fetch)
     return false;
 }
 
+static void watch_owner_paint(struct owner_run *r, bool completed)
+{
+    const volatile uint32_t *const marker = owner_marker();
+    struct owner_paint_sample sample = sample_owner_paint(r->epoch, marker);
+    r->first_paint = sample;
+    r->samples[OWNER_ACK] = sample.state;
+    do {
+        r->last_paint = sample;
+        if (sample.state.current != r->next_end || owner_pending(sample.state) ||
+            !!(sample.state.status & COMMAND_BUSY) == completed ||
+            sample.pixel != (completed ? OWNER_PAINT : OWNER_SENTINEL)) {
+            r->failed |= OWNER_PAINT_FAIL;
+            break;
+        }
+        if (completed || sample.state.count.hi - r->first_paint.state.count.lo >= OWNER_WATCH)
+            break;
+        sample = sample_owner_paint(r->epoch, marker);
+    } while (true);
+    r->before_sync_pixel = sample.pixel;
+}
+
 static bool observe_owner(struct owner_run *r, bool completed)
 {
     struct owner_sample *const offered = &r->samples[OWNER_OFFER];
@@ -4764,21 +4804,22 @@ static bool observe_owner(struct owner_run *r, bool completed)
                      offered->current != r->next_start || (offered->status & OWNER_FLAGS) != 0x160))
         r->failed |= SUCCESSOR_STATE;
 
-    if (!completed && !owner_wait_dp(r, true, true))
-        return false;
+    if (!completed) {
+        if (!owner_wait_dp(r, true, true))
+            return false;
+        if (!r->samples[OWNER_END].count.hi)
+            r->failed |= OWNER_FETCH_FAIL;
+    }
     *mi_mode = CLEAR_DP;
     dma_barrier();
     r->old_ack = *mi_interrupt;
     if (r->old_ack & MI_DP)
         return false;
 
+    watch_owner_paint(r, completed);
     struct bracket successor = {0};
-    if (!owner_cursor(r->next_end, r->epoch, &successor))
+    if (r->last_paint.state.current != r->next_end && !owner_cursor(r->next_end, r->epoch, &successor))
         return false;
-    r->samples[OWNER_ACK] = sample_owner(r->epoch);
-    if (owner_pending(r->samples[OWNER_ACK]))
-        return false;
-    r->before_sync_pixel = owner_marker()[0];
 
     r->second_offer.lo = TICKS_READ() - r->epoch;
     r->second_mi = *mi_interrupt;
@@ -4921,6 +4962,14 @@ __attribute__((cold)) static void emit_terminal_owner(struct text_chunk *chunk, 
                 const struct owner_sample *const s = &r->samples[i];
                 emit(chunk, "ACCU64/1 RDPOWNERSTATE %u %u %u %u %02x %06x %03x %02x\n",
                      index, i, s->count.lo, s->count.hi, s->mi_before, s->current, s->status, s->mi_after);
+            }
+            const struct owner_paint_sample *const samples[] = {&r->first_paint, &r->last_paint};
+            for (unsigned i = 0; i < 2; ++i) {
+                const struct owner_paint_sample *const sample = samples[i];
+                const struct owner_sample *const s = &sample->state;
+                emit(chunk, "ACCU64/1 RDPOWNERHOLD %u %u %u %u %02x %06x %03x %02x %08x\n",
+                     index, i, s->count.lo, s->count.hi, s->mi_before, s->current, s->status, s->mi_after,
+                     sample->pixel);
             }
             emit(chunk, "ACCU64/1 RDPOWNERPIXEL %u %08x %08x %08x %08x %08x %u %08x %08x\n",
                  index, r->before_sync_pixel, r->final_color, r->final_depth, r->marker_first, r->marker_last,
