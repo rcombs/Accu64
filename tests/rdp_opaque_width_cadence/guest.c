@@ -1,0 +1,241 @@
+#include <libdragon.h>
+#include <usb.h>
+
+enum {
+    RESULT = 0x100000, COMMANDS = 0x320000, TEXTURE = 0x350000,
+    COLOR = 0x360000, DEPTH = 0x380000,
+    STRIDE = 256, HEIGHT = 112, X = 8, Y_A = 16, Y_B = 80,
+    GEOMETRIES = 3, CASES_PER_CADENCE = GEOMETRIES * 8,
+    CASES = 2 * CASES_PER_CADENCE, TRIALS = 2 * CASES,
+    GROUPS = 12, DRAWS = 4, CUTS = 4, FAST_GAP = 8192, CUT_DELAY = 512,
+    ROW_WORDS = 4 + 2 * GROUPS + 5 * CUTS + 16,
+    PRIME_COUNT = 65536, LIMIT = 2000000,
+    MAGIC = 0x4f574331, MI_DP = 0x20, CLEAR_DP = 0x800,
+};
+
+static volatile uint32_t *const dpc = (void *)0xa4100000u;
+static volatile uint32_t *const mi = (void *)0xa4300000u;
+static volatile uint32_t *const sp = (void *)0xa4040010u;
+static volatile uint32_t *const vi = (void *)0xa4400000u;
+
+static volatile uint32_t *ram(uint32_t address)
+{
+    return (void *)(0xa0000000u | address);
+}
+
+static uint32_t count(void)
+{
+    uint32_t ticks;
+    __asm__ volatile("mfc0 %0,$9" : "=r"(ticks));
+    return ticks;
+}
+
+static void barrier(void)
+{
+    __asm__ volatile("sync" ::: "memory");
+}
+
+static void wait_until(uint32_t then)
+{
+    while ((int32_t)(count() - then) < 0)
+        ;
+}
+
+static void command(volatile uint32_t **p, uint32_t hi, uint32_t lo)
+{
+    *(*p)++ = hi;
+    *(*p)++ = lo;
+}
+
+static uint32_t cursor_address(volatile uint32_t *p)
+{
+    return (uintptr_t)p & 0x00ffffffu;
+}
+
+static uint32_t build(uint32_t ends[GROUPS], unsigned width, unsigned height,
+                      unsigned remove, bool near)
+{
+    volatile uint32_t *p = ram(COMMANDS);
+    const uint64_t combiner = RDPQ_COMBINER_TEX_SHADE;
+    uint32_t clear = ((STRIDE - 1) * 4 << 12) | ((HEIGHT - 1) * 4);
+    /* Clear both surfaces and load the same constant texture in every arm.
+     * Switching near/far changes one FillColor word. A common PipeSync
+     * separates this setup from the measured stream without raising MI.DP. */
+    command(&p, 0xe7000000, 0);
+    command(&p, 0xed000000, (STRIDE * 4 << 12) | (HEIGHT * 4));
+    command(&p, 0xef300000, 0);
+    command(&p, 0xfe000000, DEPTH);
+    command(&p, 0xff100000 | (STRIDE - 1), DEPTH);
+    command(&p, 0xf7000000, near ? 0 : 0xfffcfffc);
+    command(&p, 0xf6000000 | clear, 0);
+    command(&p, 0xe7000000, 0);
+    command(&p, 0xff100000 | (STRIDE - 1), COLOR);
+    command(&p, 0xf7000000, 0x22232223);
+    command(&p, 0xf6000000 | clear, 0);
+    command(&p, 0xe7000000, 0);
+    command(&p, 0xfd100007, TEXTURE);
+    command(&p, 0xf5100000, 0x07000000);
+    command(&p, 0xe6000000, 0);
+    command(&p, 0xf3000000, 0x07007000);
+    command(&p, 0xe7000000, 0);
+    command(&p, 0xf5100400, 0x00080200);
+    command(&p, 0xf2000000, 0x0001c000);
+    command(&p, 0xfc000000 | ((combiner >> 32) & 0xffffff), (uint32_t)combiner);
+    command(&p, 0xef882c3f, 0x00552078u & ~remove);
+    command(&p, 0xe7000000, 0);
+    const uint32_t primed = cursor_address(p);
+
+    for (unsigned group = 0; group < GROUPS; ++group) {
+        command(&p, 0xe7000000, 0);
+        for (unsigned i = 0; i < DRAWS; ++i) {
+            const unsigned y = group % 2 ? Y_B : Y_A;
+            const unsigned step = (group / 2) * DRAWS + i;
+            const unsigned bottom = (y + height) * 4;
+            /* 0F with constant left/right edges and Ymid=Ybottom gives a
+             * rectangular run of width samples on every populated row.
+             * Descending Z passes every draw after the far clear and rejects
+             * every draw after the near clear, with the same instruction bytes. */
+            const uint32_t triangle[44] = {
+                [0] = 0x0f800000 | bottom,
+                [1] = (bottom << 16) | (y * 4),
+                [2] = X << 16,
+                [4] = X << 16,
+                [6] = (X + width) << 16,
+                [8] = 0x00ff00ff, [9] = 0x00ff00ff,
+                [25] = 0x40000000,
+                [40] = (0x20000u - step * 0x800u) << 13,
+            };
+            for (unsigned word = 0; word < 44; ++word)
+                *p++ = triangle[word];
+        }
+        if (group + 1 == GROUPS)
+            command(&p, 0xe9000000, 0);
+        ends[group] = cursor_address(p);
+    }
+    return primed;
+}
+
+static uint32_t read_pixels(uint32_t addr, unsigned x, unsigned y)
+{
+    return *ram(addr + (y * STRIDE + x) * sizeof(uint16_t));
+}
+
+static uint32_t image_hash(uint32_t address)
+{
+    const volatile uint32_t *p = ram(address);
+    uint32_t h = 2166136261u;
+    for (unsigned i = 0; i < STRIDE * HEIGHT / 2; ++i)
+        h = (h ^ p[i]) * 16777619u;
+    return h;
+}
+
+static bool trial(volatile uint32_t *row, unsigned arm)
+{
+    const unsigned short_width = 24, wide_width = 48;
+    const unsigned geometry = (arm % CASES_PER_CADENCE) / 8;
+    const unsigned width = geometry ? wide_width : short_width;
+    const unsigned height = geometry == 1 ? 8 : 16;
+    /* Leave more drain time as an independent service-saturation control.
+     * Apart from the cadence, every command and sample phase is identical. */
+    const unsigned gap = arm < CASES_PER_CADENCE ? FAST_GAP : 2 * FAST_GAP;
+    const bool near = arm & 4;
+    const unsigned masks[] = {0, 0x40, 0x30, 0x70};
+    uint32_t ends[GROUPS];
+    const uint32_t primed = build(ends, width, height, masks[arm & 3], near);
+
+    mi[0] = CLEAR_DP;
+    *row++ = arm;
+    *row++ = primed;
+    dpc[0] = COMMANDS;
+    dpc[1] = primed;
+    barrier();
+    wait_until(count() + PRIME_COUNT);
+    *row++ = dpc[2];
+    *row++ = mi[2];
+
+    /* Coherent CPU-timed apertures. Cursor reads occur on a fixed schedule
+     * independent of the value returned. The renderer therefore cannot
+     * push back a later END by taking a different observation branch. */
+    volatile uint32_t *cuts = row + 2 * GROUPS;
+    const uint32_t origin = count() + FAST_GAP;
+    for (unsigned group = 0; group < GROUPS; ++group) {
+        const uint32_t offer = origin + group * gap;
+        wait_until(offer);
+        const uint32_t before = count() - origin;
+        dpc[1] = ends[group];
+        barrier();
+        const uint32_t after = count() - origin;
+        *row++ = before;
+        *row++ = after;
+        if (group % 3 == 0) {
+            wait_until(offer + CUT_DELAY);
+            const uint32_t lo = count() - origin;
+            const uint32_t cursor = dpc[2], end = dpc[1], raw = mi[2];
+            const uint32_t hi = count() - origin;
+            *cuts++ = lo;
+            *cuts++ = hi;
+            *cuts++ = cursor;
+            *cuts++ = end;
+            *cuts++ = raw;
+        }
+    }
+
+    const uint32_t terminal = ends[GROUPS - 1];
+    uint32_t c_lo = 0, c_hi = 0, dp_lo, dp_hi, raw;
+    do {
+        if (!c_hi) {
+            c_lo = count() - origin;
+            if (dpc[2] == terminal)
+                c_hi = count() - origin;
+        }
+        dp_lo = count() - origin;
+        raw = mi[2];
+        dp_hi = count() - origin;
+    } while ((!c_hi || !(raw & MI_DP)) && dp_hi < LIMIT);
+    const uint32_t valid = c_hi && (raw & MI_DP);
+    const uint32_t observation[16] = {
+        c_lo, c_hi, dp_lo, dp_hi, dpc[2], dpc[1], dpc[3], raw, *sp,
+        image_hash(COLOR), image_hash(DEPTH),
+        read_pixels(COLOR, X + width - 2, Y_A + height - 1),
+        read_pixels(DEPTH, X + width - 2, Y_B + height - 1),
+        read_pixels(COLOR, X + width, Y_A + height - 1),
+        read_pixels(COLOR, X, Y_B + height),
+        read_pixels(DEPTH, X, Y_B + height),
+    };
+    for (unsigned i = 0; i < sizeof(observation) / sizeof(*observation); ++i)
+        *cuts++ = observation[i];
+    return valid;
+}
+
+int main(void)
+{
+    disable_interrupts();
+    volatile uint32_t *out = ram(RESULT);
+    out[0] = 0;
+    out[1] = 1;
+    out[2] = 0;
+    out[3] = ROW_WORDS;
+    *sp = 0xae;
+    vi[0] = 0;
+    vi[9] = 0;
+    dpc[3] = 0x15;
+    for (unsigned i = 0; i < 4; ++i)
+        ram(TEXTURE)[i] = 0x07c107c1;
+    for (unsigned i = 0; i < TRIALS; ++i) {
+        const unsigned arm = i < CASES ? i : TRIALS - 1 - i;
+        const bool complete = trial(out + 4 + i * ROW_WORDS, arm);
+        out[2] = i + 1;
+        if (!complete)
+            break;
+    }
+    barrier();
+    out[0] = MAGIC;
+    barrier();
+    /* Keep cart activity downstream of the last timed arm. Native runners
+     * also read the completed packet directly from uncached RDRAM. */
+    enable_interrupts();
+    if (usb_initialize())
+        usb_write(DATATYPE_RAWBINARY, (const void *)out,
+                  (4 + TRIALS * ROW_WORDS) * sizeof(*out));
+    for (;;) {}
+}
