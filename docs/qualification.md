@@ -1,5 +1,64 @@
 # Console qualification
 
+## Dirty victims with two intervening walker loads
+
+Two independent cold NTSC N64 boots through an EverDrive-64 X7
+ran standalone ROM
+`3bb53c5d5392368028f6024523a611f0dffd0cfde8775d2047a2c26f744e306e`
+with libdragon `e356bf3f56f7`. All 384 arms passed. They used
+the same 512-iteration loop at `80000480` with fixed load and
+store PCs. Checksums, endpoints, eviction stamps, and final
+backing guards passed in all clean and dirty placements.
+[Fixture and decoder](memory.md#dirty-victims-with-two-intervening-walker-loads)
+
+The table pools both store slots and reciprocal visits.
+The first three timing columns are signed dirty-minus-clean
+Count for the alternating order. The last column subtracts
+the one-miss dirty cost from the two-miss dirty cost within
+each paired visit and store slot.
+
+| Aperture | Audio | Zero misses | One miss | Two misses | Change from one to two |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Closed | empty | +1,550 to +1,574 | +6,270 to +6,274 | +5,834 to +5,838 | −440 to −432 |
+| Closed | active | +1,563 to +1,610 | +6,179 to +6,254 | +5,871 to +5,959 | −353 to −261 |
+| Visible | empty | +3,169 to +3,200 | +6,247 to +6,405 | +7,100 to +7,246 | +698 to +853 |
+| Visible | active | +3,182 to +3,236 | +6,350 to +6,579 | +7,071 to +7,324 | +555 to +871 |
+
+Dirty grouped-minus-alternating timing was −7,923 to −7,588
+Count closed and −9,161 to −8,795 Count visible. Across all
+arms, absolute CPU time was 8,825–40,797 Count closed and
+10,415–46,456 Count visible. The signed store-spacing and
+audio contrasts stay available by placement. The timing check
+requires negative grouping contrasts and an alternating change
+in dirty cost within −600 to −150 Count closed and +500 to
++1,100 Count visible.
+
+The active descriptor advanced 24–112 bytes closed and
+24–128 bytes visible across the bracketing AI_LEN reads.
+The empty arms read zero throughout. On hardware the outer
+Count bracket began 395–515 Count before the CPU start and
+ended 141–214 Count after the CPU end. The two STATUS reads,
+AI_LEN, beam, raw MI and absolute Count values are retained.
+AI progress is measured across that aperture. Active-minus-empty
+CPU differences span −17 to +164 Count closed and −156 to
++439 Count visible.
+
+Selected Mupen64Plus v29 `171dd570` and ares v21 `214dd02e`
+passed the functional and grouping checks. Both give −1 to
++1 Count for the change in alternating dirty cost from one
+to two misses, including the visible arms. The archive retains
+signed absolute and contrast differences against each independent
+console packet. These are measurements of the synthetic workload.
+
+| Raw packet | SHA-256 |
+| --- | --- |
+| N64 A | `342df031f00eaf6032ed21929223ca96b91d3f0bf48a6d21c4ab711e71710a85` |
+| N64 B | `f33efa01a7bb6db82e45d73baeed6d16780ff56368d4388cb42eaca874c152ba` |
+| ares v21 | `7b601cf2d0428b4429ea221806032779f764aaf87bb81d1cab2bbc177f241441` |
+| Mupen64Plus v29 | `3f89dd0f1c5e7341a68bd5f38bbb078ff3b227e71b34c3e67b061bf0d695e247` |
+
+The validation archive is indexed by the standalone ROM SHA-256.
+
 ## Transient AI FIFO phase across VI retraces
 
 Two independent cold NTSC N64 boots through an EverDrive-64 X7
