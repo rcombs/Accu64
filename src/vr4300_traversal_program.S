@@ -79,6 +79,10 @@ accu_cpu_weighted_walk:
     nop
     nop
     subu    $t5,$t5,$t4
+#ifdef ACCU64_WEIGHTED_WALK_STAMP
+    /* The standalone observer needs the actual in-kernel Count anchor. */
+    sw      $t4,12($a1)
+#endif
     sw      $t5,0($a1)
     sw      $v0,4($a1)
     jr      $ra
