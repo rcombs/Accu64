@@ -67,6 +67,7 @@ late_test_objects += build/rsp_dmem_rollover.o build/dmem_rollover_program.o
 late_test_objects += build/imem_short_write.o build/imem_short_write_program.o
 late_test_objects += build/eeprom_timing.o build/rsp_store_alias.o
 late_test_objects += build/ifetch_demand.o build/ifetch_demand_program.o
+late_test_objects += build/eret_probe.o build/eret_program.o
 objects := $(filter-out $(late_test_objects),$(objects)) $(late_test_objects)
 
 .PHONY: all clean host-test force-batch-config force-build-id

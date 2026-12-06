@@ -15,6 +15,7 @@
 #include "device_overlap.h"
 #include "dmem_bandwidth.h"
 #include "eeprom_timing.h"
+#include "eret_probe.h"
 #include "fault.h"
 #include "imem_short_write.h"
 #include "ifetch_demand.h"
@@ -45,7 +46,7 @@
 #include "build_id.inc"
 
 enum { BOOT_REGISTER_ROWS = 17, ARENA_VARIANT_ROWS = 3, SHADE_CARRYOVER_ROWS = 1 };
-#define MAX_TESTS (763 + BOOT_REGISTER_ROWS + ARENA_VARIANT_ROWS + SHADE_CARRYOVER_ROWS + RSP_STORE_ALIAS_INCLUDED + IFETCH_DEMAND_INCLUDED + MAP_END - MAP_FIRST + 2 * ACCU64_AI_SETUP_DIAGNOSTIC + ACCU64_CPU_TRAVERSAL + ACCU64_RDP_FROZEN_QUEUE)
+#define MAX_TESTS (763 + ERET_TESTS + BOOT_REGISTER_ROWS + ARENA_VARIANT_ROWS + SHADE_CARRYOVER_ROWS + RSP_STORE_ALIAS_INCLUDED + IFETCH_DEMAND_INCLUDED + MAP_END - MAP_FIRST + 2 * ACCU64_AI_SETUP_DIAGNOSTIC + ACCU64_CPU_TRAVERSAL + ACCU64_RDP_FROZEN_QUEUE)
 #define MAX_PAGES ((MAX_TESTS + ACCU_PAGE_SIZE - 1) / ACCU_PAGE_SIZE)
 #define GRID_X 10
 #define GRID_Y 178
@@ -492,6 +493,7 @@ static void publish(void)
         }
         accu_watch_emit(id, &chunk, text_line);
         accu_badvaddr_emit(id, &chunk, text_line);
+        accu_eret_emit(id, &chunk, text_line);
         if (IFETCH_DEMAND_INCLUDED && id == IFETCH_DEMAND_ID)
             accu_ifetch_demand_emit(&chunk, text_line);
         accu_cop1_convert_emit(id, &chunk, text_line);
@@ -1024,6 +1026,7 @@ int main(void)
     register_tests(accu_si_sp_halted_tests);
     register_tests(accu_dmem_rollover_tests);
     register_tests(accu_eeprom_timing_tests);
+    register_tests(accu_eret_tests);
     if (IFETCH_DEMAND_INCLUDED)
         register_tests(accu_ifetch_demand_tests);
     for (unsigned i = 1; i < sizeof(batch_skip_ids) / sizeof(*batch_skip_ids); ++i)
