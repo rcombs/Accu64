@@ -437,6 +437,46 @@ and both signed Count intervals independently.
 [Raw report format](results.md#text) ·
 [Console qualification](qualification.md#short-single-row-sp-dma-at-matched-end-deadlines)
 
+### Command fetch and raster work under the same SP DMA
+
+ID 1157 pairs #1156's in-page 320-byte RDRAM-to-DMEM loop
+with two equal-length command streams. Both begin with
+PipeSync and a shared 1,536-byte NOP burst. The draw stream
+then issues eight texture loads and 32 textured, shaded and
+Z-tested triangles. The control uses NOPs through the same
+slots. Both end with one FullSync at the same relative address.
+The two reciprocal visits exchange the draw regions.
+
+Each visit first learns nine actual END deadlines in a draw
+with active SP DMA. All four measured arms replay those
+deadlines and offer exactly the same qword counts. Each draw
+and NOP pair compares active DMA to halted SP. The first
+post-write MMIO read is CURRENT with its own Count bracket,
+before the longer STATUS and raw MI snapshot. Two additional
+CURRENT reads target +256 and +512 Count after the first
+END bracket begins. The shared opening burst and another
+full group at the final offer keep NOP fetch observable. SP DMEM progress is sampled before
+the first, middle and final writes, and after DP and SP drain.
+
+Blank visits run first. Visible visits use the same phase,
+format, origin and timings, with the horizontal window
+opened at vertical blank. AI stays idle. The fixture checks
+the END writes, launch phase, SP payload and guards, both
+surface hashes, terminal cursors and IRQ acknowledgments.
+
+The report keeps active-minus-idle cursor bytes together
+with the actual sample and write brackets for each offer.
+Terminal CURRENT and first raw MI.DP use separate polling
+brackets. The decoder also reports the signed
+CURRENT-to-DP tail and the difference between the draw and
+NOP contention contrasts. These observations distinguish
+the command stream from work left after final fetch.
+The host decoder's `--check-timing` verifies the paired
+opening cursor gaps, terminal fetch, raw DP and post-fetch
+tail against independent hardware-derived allowances.
+[Report decoder](../tools/check_rdp_sp_fetch.py) ·
+[Console qualification](qualification.md#command-fetch-and-raster-work-under-matched-end-sp-dma)
+
 ### Draw-side texture use at fixed END offsets
 
 ID 1136 uses the same shaded, Z-enabled geometry, command region,

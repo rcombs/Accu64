@@ -2309,3 +2309,22 @@ SC result and word readback for the control and for the
 across-ERET pair. It ends with the written-back word and
 the low and high address guards. Words are hexadecimal.
 [Fixture](cpu.md#eret-return-targets-and-cached-reservations)
+
+### Matched-END command fetch under SP DMA
+
+ID 1157 uses the paced END record family with prefix
+`RDPDMAFETCH`. Index divided by five selects the visit,
+and the remainder selects draw with active or idle SP (0, 1),
+NOP with active or idle SP (2, 3), or the learning draw (4).
+Visits 0–1 use blank and visits 2–3 use visible scanout.
+`ENV` and `SP` retain the launch and progress fields used by
+ID 1156. The `ENV` record also includes the command hash
+before the terminal SP PC. The five SP samples are pre-first,
+pre-middle, pre-final, post-DP and drained. `AP` gives
+the Count bracket for the first CURRENT read after each END
+write. `CURSOR` gives signed active-minus-idle bytes before
+and after each offer for a visit and workload (0 draw, 1 NOP).
+`DELTA` gives signed lower and upper Count bounds for
+final END to terminal CURRENT, final END to raw MI.DP and
+terminal CURRENT to raw MI.DP, in that order.
+[Decoder](../tools/check_rdp_sp_fetch.py)
