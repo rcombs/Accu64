@@ -251,6 +251,47 @@ phase index in bits 22:16 and pair order in bit 24:
 | 6 | Refresh-bank 0→1 transition was not observed within the polling bound |
 | 7 | RDP/AI/PI/SI failed to complete within its bound |
 
+## Indexed D-cache writeback and invalidate under VI
+
+The standalone `dcache-index-vi.z64` pairs 320×240 NTSC
+RGBA16 scanout with H_START zero. Both modes keep refresh
+enabled, use the same private framebuffer and geometry, and
+settle after a vblank mode write. The cached-store pass and
+index sweep each start at a bracketed transition into VI
+halfline 192. SP, DP, AI, PI and SI stay idle. DPC cursor
+readbacks distinguish idle status and free-running counters
+from command transfer activity.
+
+The first timed assembly loop clears 64 KiB through KSEG0.
+Its last 8 KiB fills all 512 cache indices with dirty lines.
+The guest verifies cached zeroes and old backing RAM before
+preparing the sweep state. Untimed Hit Writeback leaves the
+clean lines valid. The all-invalid arm uses Index Writeback
+Invalidate before the timed sweep. Each measured arm executes
+the same 512 indexed operations with all lines invalid, all
+valid and clean, or 16, 128, or 512 dirty lines. Registers hold
+loop state throughout. Each timing endpoint precedes a separately
+timestamped SYNC.
+
+An uncached marker in each final line distinguishes dirty
+writeback from clean or invalid state. The guest changes each
+backing marker again and reloads through KSEG0 to catch stale
+lines after invalidation. It also verifies every word of the
+earlier zeroed region, the other words in each final line,
+and the adjacent guards.
+
+```sh
+gmake -C tests/dcache_index_vi N64_INST=/path/to/pinned/libdragon
+python3 tools/check_dcache_index_vi.py report.bin --check-timing --summary
+```
+
+The report preserves raw Count stamps and beam brackets,
+absolute issue and SYNC intervals, signed visible-minus-blank
+pairs and differences from the all-clean case. The timing
+grade uses the store and sweep intervals separately. IDs 32–35
+remain the refresh-free quiet reference.
+[Console qualification](qualification.md#indexed-d-cache-writeback-and-invalidate-under-vi)
+
 ## Serialized domain-1 PI DMA under VI scanout
 
 The standalone `pi-serial.z64` uses generated ROM test data.
