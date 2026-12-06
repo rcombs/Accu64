@@ -1252,6 +1252,38 @@ checks use the standalone workload. The one-entry VI mailbox
 is covered separately by #380.
 [Console qualification](qualification.md#long-mapped-rdp-tail-after-final-sp)
 
+#### Long post-SP tail with far and near depth clears
+
+The companion `rdp-vi-post-sp-depth.z64` uses the same 59,568-byte
+mapped command stream, 80 texture uploads, physical buffer layout,
+RSP END/BREAK program and fixed cursor cuts. The priming fill sets
+depth to `FFFCFFFC` for the far clear or zero for the near clear.
+The far arm paints both textures and updates Z. The near arm
+preserves the clear color and depth. All output hashes and
+framebuffer guards are checked.
+
+Both video modes close H_START. One keeps the prior NTSC beam
+and control settings. The other settles for a full field with
+an empty vertical window, aligns to the same launch halfline,
+then clears VI_CONTROL before START. It restores the running
+beam for the next trial. Both controls use four reciprocal
+far/near pairs at each of halflines 192 and 416 with AI idle.
+
+```sh
+gmake -C tests/rdp_vi_fetch N64_INST=/path/to/libdragon rdp-vi-post-sp-depth.z64
+python3 -B tools/check_rdp_post_sp_depth.py report.bin --check-timing --summary
+```
+
+The 12,528-byte packet retains final SP, all fixed cursor and
+raw MI cuts, terminal CURRENT, raw DP and the CURRENT-to-DP
+tail. Each cursor interval records transferred bytes, its
+actual Count bracket and whether both arms were still fetching.
+The timing check scores earlier near-clear completion and extra
+near-clear progress at the two later in-flight intervals. The
+summary also reports signed changes from stopping VI at each
+depth setting.
+[Console qualification](qualification.md#long-post-sp-tail-with-far-and-near-depth-clears)
+
 ## Second retrace deadline with a graphics handoff
 
 The setup logs raw SP and AI state and can drain an inherited
