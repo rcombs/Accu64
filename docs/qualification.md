@@ -1,5 +1,73 @@
 # Console qualification
 
+## Paced DPC cursor visits and in-flight surfaces
+
+Two independent cold NTSC N64 boots used SummerCart64 direct boot,
+an Expansion Pak and libdragon `e356bf3f56f7`. ROM
+`4c9fa38574289127374e4793171ec30f3cc0210f6ef5c1b149d29d1bc6c4b929`
+completed 48 measured arms and four warmups. The command checksum
+`C29D9EA7`, physical buffer addresses, terminal color/depth hashes,
+guards and DP acknowledgment match the original paced fetch fixture.
+[Fixture and decoder](rdp.md#first-sampled-cursor-visits-and-in-flight-surfaces)
+
+The table gives paired visible-minus-blank Count relative to actual
+final END in the color/depth readout arm. Both ends of each timing
+bracket contribute to the signed contrast.
+
+| Landmark | Halfline 192 | Halfline 416 |
+| --- | ---: | ---: |
+| Group 8 | +33,577 to +34,646 | +22,081 to +22,788 |
+| First cyan triangle | +53,983 to +54,912 | +42,642 to +43,455 |
+| First cyan group | +56,404 to +57,383 | +45,064 to +45,872 |
+| Group 20 | +78,444 to +80,046 | +78,195 to +78,986 |
+| Terminal CURRENT | +97,620 to +99,113 | +97,166 to +97,884 |
+| Raw MI.DP | +100,105 to +101,629 | +99,567 to +100,386 |
+
+The surface-read arm brackets the crossings within 96–103 Count.
+21 of 80 observations read CURRENT exactly at the landmark.
+The other observations keep the overshoot. Cursor-only brackets
+span 96–210 Count with 19 of 80 exact observations. The raw
+snapshots preserve STATUS, END and MI before and after each
+readout. For example, the group 8 sample first reads 24 bytes
+past the landmark, with STATUS `160` or `168` and raw DP clear.
+
+The group 8 reads saw two yellow and two clear footprints.
+At the first cyan triangle, just one of the two cyan footprints
+had changed. The other had changed by the first cyan group.
+Subsequent visits show depth changes while the colors stay fixed.
+At terminal CURRENT the colors have all been written and raw DP
+is still clear. From terminal CURRENT to raw DP, blank takes
++16,877 to +17,153 Count and visible takes +19,350 to +19,704
+in the surface-read arm.
+
+The eight surface reads occupy 211–352 Count. The cursor-only
+aperture occupies 4–37. At halfline 416, adding surface reads
+moves raw DP by +456 to +1,345 Count in blank and +163 to +1,073
+in visible. At halfline 192, the cursor-only control reproducibly
+spans a much wider range across reciprocal visits. The signed
+surface-minus-cursor raw DP bands there are −95,376 to +518 in
+blank and −110,601 to +549 in visible. The three sampling
+schedules keep their own timing ranges.
+
+On the exact ROM, selected ares v21 `214dd02e` and Mupen64Plus v29
+`171dd570` pass completion and surface guards. Both put zero inside
+the visible-minus-blank terminal CURRENT and raw DP bands.
+In ares, some landmark reads still see the clear color after
+the N64 has drawn, and the depth progression differs. Mupen
+already sees both cyan footprints at the first cyan landmark
+and reports raw DP pending by its terminal landmark read.
+Both miss the qualified landmark check.
+
+| Raw packet | SHA-256 |
+| --- | --- |
+| N64 A | `10933a46ec5563b2bc85328da7f5bc688be767b774058679c567f220286f9f1e` |
+| N64 B | `d84ddc87e9e2f7d0ed77bb03bff279680f6851e4b5a0dc73a395c7635fa20508` |
+| ares v21 | `a6973ef6eeba628ee1dd616792cf652b18316a7dd530e190f4f342283836c285` |
+| Mupen64Plus v29 | `cc1b44dddea2cf8c95a34d15440766a5e7f29363024bddcf0f1560512bb7028d` |
+
+The archive indexed by the ROM SHA-256 keeps the wire captures,
+decoded observations and component receipts.
+
 ## Preloaded cache walker addresses
 
 Two independent cold NTSC N64 boots used SummerCart64 direct boot
