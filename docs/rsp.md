@@ -689,6 +689,42 @@ and display allocations leave too little contiguous memory.
 [Raw report format](results.md#text) ·
 [Console qualification](qualification.md#eight-byte-dmem-write-behind-a-maximal-imem-read)
 
+### Address writes while an outgoing DMA waits in the FIFO
+
+This standalone cartridge runs a resident RSP program in upper IMEM.
+It starts a 256-row incoming DMA with eight contiguous bytes per
+row into lower IMEM. The RSP waits for FULL to clear, then sets
+the source and destination. It confirms BUSY set and FULL clear
+in its pre-offer snapshot and issues one eight-byte outgoing row
+with `MTC0 SP_WR_LEN`.
+
+After queue admission the RSP rewrites only `SP_MEM_ADDR`, only
+`SP_DRAM_ADDR`, both, or neither. It leaves the length alone. Both
+source directions run in every mode, starting at DMEM `0000` or
+IMEM `1FF8` and offering the other bank on MEM rewrite. Four tagged
+pairs identify the source independently of its published cursor.
+Two guarded RDRAM windows identify which destination was used. The
+physical result requires the original addresses from the length
+offer to select both the source and destination.
+
+RSP snapshots preserve STATUS, both addresses, and the two LEN reads
+before the offer, after the offer, and after the rewrite. A separate
+CPU aperture checks both RDRAM pairs if BUSY/FULL remains set
+throughout. The RSP signals drain and waits at a gate so the CPU
+can verify the exact IMEM payload, guard words, terminal cursors
+and raw MI.SP before asking for BREAK. It then verifies BREAK and ACK.
+
+```sh
+gmake -C tests/sp_fifo_address N64_INST="$HOME/Library/Developer/Accu64SDK/e356bf3f56f7"
+python3 tools/check_sp_fifo_address.py report.bin --check --summary
+```
+
+Capture the USB packet through the shared console queue. Omit
+`--summary` for every RSP and CPU snapshot, both output windows,
+and separate mismatch fields for queue state, source, destination
+and terminal cursors. Count brackets are telemetry.
+[Console qualification](qualification.md#queued-sp-dma-address-rewrites)
+
 ### Wrapping IMEM DMA at paired refresh phases
 
 ID 1045 shares #1044's maximal read and post-offer replacement
