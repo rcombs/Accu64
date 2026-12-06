@@ -16,8 +16,36 @@ PROGRAM = r'''
 #include "report.h"
 #include <stdio.h>
 
-int main(void)
+static int print_skip_summary(void)
 {
+    static const struct accu_test observation = {.observation = true};
+    static const struct accu_test on_demand = {.observation = true, .on_demand = true};
+    static const struct accu_test expansion = {.observation = true, .expansion = true};
+    static const struct accu_row rows[] = {
+        {&observation, {ACCU_SKIPPED, ACCU_SKIP_COLD_RESTART, 0, 0}},
+        {&observation, {ACCU_SKIPPED, ACCU_SKIP_FAST_MODE, 0, 0}},
+        {&observation, {ACCU_SKIPPED, ACCU_SKIP_TARGETED, 0, 0}},
+        {&on_demand, {ACCU_SKIPPED, ACCU_SKIP_ON_DEMAND, 0, 0}},
+        {&expansion, {ACCU_SKIPPED, ACCU_SKIP_EXPANSION, 0, 0}},
+        {&observation, {ACCU_SKIPPED, ACCU_SKIP_CONTROLLER_FIXTURE | 3u, 0, 0}},
+        {&observation, {ACCU_SKIPPED, ACCU_SKIP_UNSUPPORTED_CONTROLLER | 4u, 0, 0}},
+        {&observation, {ACCU_SKIPPED, ACCU_SKIP_BATCH_CONFIG, 0, 0}},
+        {&observation, {ACCU_SKIPPED, 1, 0, 0}},
+        {&observation, {ACCU_DIFFERENT, 4, 0, 0}},
+        {&observation, {ACCU_OBSERVED, 0, 0, 0}},
+    };
+    struct accu_summary summary = accu_summarize(rows, sizeof rows / sizeof *rows);
+    printf("%hu %hu %hu %hu %hu\n", summary.counts[SUMMARY_SKIPPED],
+           summary.skips[ACCU_SKIP_EXPECTED], summary.skips[ACCU_SKIP_CONFIGURED],
+           summary.skips[ACCU_SKIP_UNEXPECTED], summary.missing_observations);
+    return 0;
+}
+
+int main(int argc, char **argv)
+{
+    (void)argv;
+    if (argc > 1)
+        return print_skip_summary();
     static const struct accu_test tests[] = {
         {.id = 3, .name = "exact"}, {.id = 8, .name = "timed"}, {.id = 10, .name = "fault"},
     };
@@ -74,6 +102,7 @@ class ReportTest(unittest.TestCase):
             data = subprocess.check_output([path / "report"])
             cls.data = data[:2 * decode.PAGE_BYTES]
             cls.encoded_summary = data[2 * decode.PAGE_BYTES:]
+            cls.skip_summary = subprocess.check_output([path / "report", "skips"], text=True)
 
     def test_round_trip(self):
         pages = decode.decode_export(self.data)
@@ -92,6 +121,10 @@ class ReportTest(unittest.TestCase):
         self.assertEqual(summary["total"], 3)
         self.assertEqual({k: v for k, v in summary["counts"].items() if v},
                          {"match": 1, "timing_out": 1, "fault": 1})
+
+    def test_summary_skip_reasons_and_missing_observations(self):
+        skipped, expected, configured, unexpected, missing = map(int, self.skip_summary.split())
+        self.assertEqual((skipped, expected, configured, unexpected, missing), (9, 7, 1, 1, 2))
 
     def test_fault_and_corruption(self):
         corrupted = bytearray(self.data)

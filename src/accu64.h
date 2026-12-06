@@ -30,7 +30,17 @@ struct accu_test {
 #define ACCU_ON_DEMAND(id, name, run) {id, name, run, false, true}
 #define ACCU_EXPANSION_TEST(id, name, run) {id, name, run, .expansion = true}
 
-enum { ACCU_SKIP_ON_DEMAND = 0x100000u, ACCU_SKIP_EXPANSION = 0x200000u };
+enum {
+    /* The low four bits hold a controller port mask for these two reasons. */
+    ACCU_SKIP_UNSUPPORTED_CONTROLLER = 0x400u,
+    ACCU_SKIP_CONTROLLER_FIXTURE = 0x800u,
+    ACCU_SKIP_BATCH_CONFIG = 0x10000u,
+    ACCU_SKIP_FAST_MODE = 0x20000u,
+    ACCU_SKIP_COLD_RESTART = 0x40000u,
+    ACCU_SKIP_TARGETED = 0x80000u,
+    ACCU_SKIP_ON_DEMAND = 0x100000u,
+    ACCU_SKIP_EXPANSION = 0x200000u,
+};
 
 /* Exact comparisons and observations have unsigned 32-bit values. Timing
  * samples and inclusive reference endpoints are signed 32-bit values.

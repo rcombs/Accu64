@@ -55,11 +55,8 @@ enum { BOOT_REGISTER_ROWS = 17, ARENA_VARIANT_ROWS = 3, SHADE_CARRYOVER_ROWS = 1
 #define PAGE_MS 3000
 #define TEXT_CHUNK_BYTES 2048
 #define COMPLETE_MAGIC 0x41433634
-#define SKIP_BATCH_CONFIG 0x10000u
 #define LIST_NAME_COLUMNS 20
 #define DETAIL_NAME_COLUMNS 31
-#define SKIP_FAST_MODE 0x20000u
-#define SKIP_COLD_RESTART 0x40000u
 
 static const unsigned batch_skip_ids[] = {
     0,
@@ -193,15 +190,15 @@ static void run_range(unsigned first, unsigned last, bool batch, const uint16_t 
         accu_memory_map_begin(id);
         const bool manual_rdp = accu_rdp_manual_case(id);
         if (batch && id == VI_ROLLOVER_WITNESS) {
-            accu_skip(&rows[i].result, VI_ROLLOVER_TARGETED);
+            accu_skip(&rows[i].result, ACCU_SKIP_TARGETED);
             continue;
         }
         if (batch && (manual_rdp || accu_memory_map_manual(id))) {
-            accu_skip(&rows[i].result, SKIP_COLD_RESTART);
+            accu_skip(&rows[i].result, ACCU_SKIP_COLD_RESTART);
             continue;
         }
         if (batch && batch_disabled(id)) {
-            accu_skip(&rows[i].result, SKIP_BATCH_CONFIG);
+            accu_skip(&rows[i].result, ACCU_SKIP_BATCH_CONFIG);
             continue;
         }
         if (batch && rows[i].test->on_demand) {
@@ -209,7 +206,7 @@ static void run_range(unsigned first, unsigned last, bool batch, const uint16_t 
             continue;
         }
         if (batch && fast_mode && ((id >= 412 && id <= 415) || accu_contention_extended(id))) {
-            accu_skip(&rows[i].result, SKIP_FAST_MODE);
+            accu_skip(&rows[i].result, ACCU_SKIP_FAST_MODE);
             continue;
         }
         if (rows[i].test->expansion && !expansion) {
@@ -733,22 +730,13 @@ static void draw_count(surface_t *screen, const struct screen_style *style,
     draw_text(screen, style, x, y, warning && n ? style->warning : style->value, text);
 }
 
-static void draw_summary(surface_t *screen, const struct screen_style *style)
+/* Keep the summary's temporary rows out of the stack frame used by tests. */
+static __attribute__((noinline)) void draw_summary(surface_t *screen, const struct screen_style *style)
 {
     struct accu_summary summary = accu_summarize(rows, row_count);
     const uint16_t *counts = summary.counts;
-    unsigned missing = 0, unexpected_skips = 0;
-    for (unsigned i = 0; i < row_count; ++i) {
-        bool on_demand_skip = rows[i].test->on_demand &&
-            rows[i].result.kind == ACCU_SKIPPED && rows[i].result.value == ACCU_SKIP_ON_DEMAND;
-        missing += rows[i].test->observation && rows[i].result.kind != ACCU_OBSERVED &&
-                   !(rows[i].result.kind == ACCU_SKIPPED &&
-                     rows[i].result.value == SKIP_FAST_MODE) && !on_demand_skip;
-        bool expansion_skip = rows[i].test->expansion && rows[i].result.value == ACCU_SKIP_EXPANSION;
-        unexpected_skips += rows[i].result.kind == ACCU_SKIPPED && !on_demand_skip && !expansion_skip;
-    }
     draw_text(screen, style, 10, 29, style->label, "Total tests");
-    draw_count(screen, style, 114, 29, summary.total, false);
+    draw_count(screen, style, 104, 29, summary.total, false);
     if (ACCU64_GIT_HASH[0]) {
         draw_text(screen, style, 146, 29, style->label, "Git");
         draw_text(screen, style, 232, 29, style->value, ACCU64_GIT_HASH);
@@ -759,25 +747,30 @@ static void draw_summary(surface_t *screen, const struct screen_style *style)
         draw_text(screen, style, 146, 29, style->label, "CRC");
         draw_text(screen, style, 232, 29, style->value, crc);
     }
-    static const struct {
-        const char *label, *left, *right;
-        uint8_t left_count, right_count;
+    const struct {
+        const char *label;
+        struct {
+            unsigned count;
+            const char *label;
+            bool warning;
+        } left, right;
     } summary_rows[] = {
-        {"Exact", "match", "differ", SUMMARY_MATCH, SUMMARY_DIFFERENT},
-        {"Timing", "in range", "outside", SUMMARY_TIMING_IN, SUMMARY_TIMING_OUT},
-        {"Observed", "recorded", "missing", SUMMARY_OBSERVED, SUMMARY_OBSERVED},
-        {"Faults", "expected", "other", SUMMARY_EXPECTED, SUMMARY_FAULT},
-        {"Skipped", NULL, "pending", SUMMARY_SKIPPED, SUMMARY_PENDING},
+        {"Exact", {counts[SUMMARY_MATCH], "match", false}, {counts[SUMMARY_DIFFERENT], "differ", true}},
+        {"Timing", {counts[SUMMARY_TIMING_IN], "in range", false}, {counts[SUMMARY_TIMING_OUT], "outside", true}},
+        {"Observed", {counts[SUMMARY_OBSERVED], "recorded", false}, {summary.missing_observations, "missing", true}},
+        {"Faults", {counts[SUMMARY_EXPECTED], "expected", false}, {counts[SUMMARY_FAULT], "other", true}},
+        {"Skipped", {summary.skips[ACCU_SKIP_EXPECTED], "default", false},
+                    {summary.skips[ACCU_SKIP_CONFIGURED], "conf", true}},
+        {NULL, {summary.skips[ACCU_SKIP_UNEXPECTED], "unexpected", true}, {counts[SUMMARY_PENDING], "pending", true}},
     };
     for (unsigned i = 0; i < sizeof summary_rows / sizeof *summary_rows; ++i) {
         unsigned y = 47 + 18 * i;
-        unsigned left = summary_rows[i].left_count, right = summary_rows[i].right_count;
-        draw_text(screen, style, 10, y, style->label, summary_rows[i].label);
-        draw_count(screen, style, 114, y, counts[left], left == SUMMARY_SKIPPED && unexpected_skips != 0);
-        if (summary_rows[i].left)
-            draw_text(screen, style, 146, y, style->label, summary_rows[i].left);
-        draw_count(screen, style, 216, y, right == SUMMARY_OBSERVED ? missing : counts[right], true);
-        draw_text(screen, style, 248, y, style->label, summary_rows[i].right);
+        if (summary_rows[i].label)
+            draw_text(screen, style, 10, y, style->label, summary_rows[i].label);
+        draw_count(screen, style, 104, y, summary_rows[i].left.count, summary_rows[i].left.warning);
+        draw_text(screen, style, 136, y, style->label, summary_rows[i].left.label);
+        draw_count(screen, style, 218, y, summary_rows[i].right.count, summary_rows[i].right.warning);
+        draw_text(screen, style, 250, y, style->label, summary_rows[i].right.label);
     }
     draw_button(screen, style, 10, 150, "A", "View breakdown");
     draw_button(screen, style, 178, 150, "START", fast_mode ? "Run fast" : "Run all");

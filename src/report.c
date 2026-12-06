@@ -74,24 +74,54 @@ static uint32_t crc32(const uint8_t *data, size_t size)
     return ~crc;
 }
 
+static enum accu_skip_class classify_skip(const struct accu_row *row)
+{
+    uint32_t reason = row->result.value;
+    switch (reason) {
+    case ACCU_SKIP_BATCH_CONFIG:
+        return ACCU_SKIP_CONFIGURED;
+    case ACCU_SKIP_FAST_MODE:
+    case ACCU_SKIP_COLD_RESTART:
+    case ACCU_SKIP_TARGETED:
+        return ACCU_SKIP_EXPECTED;
+    case ACCU_SKIP_ON_DEMAND:
+        return row->test->on_demand ? ACCU_SKIP_EXPECTED : ACCU_SKIP_UNEXPECTED;
+    case ACCU_SKIP_EXPANSION:
+        return row->test->expansion ? ACCU_SKIP_EXPECTED : ACCU_SKIP_UNEXPECTED;
+    default:
+        reason &= ~0xfu;
+        return reason == ACCU_SKIP_UNSUPPORTED_CONTROLLER || reason == ACCU_SKIP_CONTROLLER_FIXTURE
+               ? ACCU_SKIP_EXPECTED : ACCU_SKIP_UNEXPECTED;
+    }
+}
+
 struct accu_summary accu_summarize(const struct accu_row *rows, size_t count)
 {
     assert(count <= UINT16_MAX);
     struct accu_summary summary = {.total = count};
     for (size_t i = 0; i < count; ++i) {
-        const struct accu_result *r = &rows[i].result;
+        const struct accu_row *row = &rows[i];
+        const struct accu_result *r = &row->result;
+        bool missing = row->test->observation && r->kind != ACCU_OBSERVED;
         enum accu_summary_kind kind;
         switch (r->kind) {
         case ACCU_EQUAL: kind = SUMMARY_MATCH; break;
         case ACCU_DIFFERENT: kind = SUMMARY_DIFFERENT; break;
         case ACCU_TIMING: kind = accu_outside(r) ? SUMMARY_TIMING_OUT : SUMMARY_TIMING_IN; break;
         case ACCU_OBSERVED: kind = SUMMARY_OBSERVED; break;
-        case ACCU_SKIPPED: kind = SUMMARY_SKIPPED; break;
+        case ACCU_SKIPPED: {
+            enum accu_skip_class skip = classify_skip(row);
+            ++summary.skips[skip];
+            missing &= skip == ACCU_SKIP_UNEXPECTED;
+            kind = SUMMARY_SKIPPED;
+            break;
+        }
         case ACCU_EXPECTED_FAULT: kind = SUMMARY_EXPECTED; break;
         case ACCU_FAULT: kind = SUMMARY_FAULT; break;
         default: kind = SUMMARY_PENDING; break;
         }
         ++summary.counts[kind];
+        summary.missing_observations += missing;
     }
     return summary;
 }

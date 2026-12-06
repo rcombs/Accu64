@@ -19,9 +19,15 @@ enum accu_summary_kind {
     SUMMARY_PENDING, SUMMARY_KINDS,
 };
 
+enum accu_skip_class {
+    ACCU_SKIP_EXPECTED, ACCU_SKIP_CONFIGURED, ACCU_SKIP_UNEXPECTED, ACCU_SKIP_CLASSES,
+};
+
 struct accu_summary {
     uint16_t total;
     uint16_t counts[SUMMARY_KINDS];
+    uint16_t skips[ACCU_SKIP_CLASSES];
+    uint16_t missing_observations;
 };
 
 struct accu_summary accu_summarize(const struct accu_row *rows, size_t count);

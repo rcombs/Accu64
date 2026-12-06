@@ -672,7 +672,7 @@ bool accu_overlap_si_claim(struct accu_result *result, unsigned *connected)
         return false;
     }
     if (info.unsupported) {
-        accu_skip(result, 0x400 | info.unsupported);
+        accu_skip(result, ACCU_SKIP_UNSUPPORTED_CONTROLLER | info.unsupported);
         return false;
     }
     *connected = info.connected;
@@ -721,7 +721,7 @@ static void controller_rapid(struct accu_result *result, unsigned mask)
         return;
     }
     if (info.unsupported) {
-        accu_skip(result, 0x400u | info.unsupported);
+        accu_skip(result, ACCU_SKIP_UNSUPPORTED_CONTROLLER | info.unsupported);
         return;
     }
     const uint32_t address = physical(uncached_scratch()->left);
@@ -773,7 +773,7 @@ static void controller_case(struct accu_result *result, unsigned mask, unsigned 
     }
     if (info.unsupported) {
         /* INFO works for other devices, whose state command can differ. */
-        accu_skip(result, 0x400u | info.unsupported);
+        accu_skip(result, ACCU_SKIP_UNSUPPORTED_CONTROLLER | info.unsupported);
         return;
     }
     if (test == BUTTONS) {
@@ -893,13 +893,13 @@ static void controller_timing(struct accu_result *result, unsigned mask, unsigne
         return;
     }
     if (initial.unsupported) {
-        accu_skip(result, 0x400u | initial.unsupported);
+        accu_skip(result, ACCU_SKIP_UNSUPPORTED_CONTROLLER | initial.unsupported);
         return;
     }
 
     const bool short_pulse = id >= SHORT_TIMING_ID;
     if (short_pulse && !initial.connected) {
-        accu_skip(result, 0x800u | mask); /* No replying fixture on these ports. */
+        accu_skip(result, ACCU_SKIP_CONTROLLER_FIXTURE | mask);
         return;
     }
 
@@ -1032,7 +1032,7 @@ static void visibility_case(struct accu_result *result, unsigned mask)
         return;
     }
     if (info.unsupported) {
-        accu_skip(result, 0x400u | info.unsupported);
+        accu_skip(result, ACCU_SKIP_UNSUPPORTED_CONTROLLER | info.unsupported);
         return;
     }
 
@@ -1397,7 +1397,7 @@ static void si_burst_case(struct accu_result *result, unsigned id,
     const unsigned available = trace->info.connected & ~trace->info.unsupported;
     if (id == SI_BURST_P1) {
         if (trace->info.unsupported & 1u) {
-            accu_skip(result, 0x401u);
+            accu_skip(result, ACCU_SKIP_UNSUPPORTED_CONTROLLER | 1u);
             return;
         }
         trace->mask = 1; /* Preserve the absent-P1 READ control. */
@@ -1410,7 +1410,7 @@ static void si_burst_case(struct accu_result *result, unsigned id,
             }
         }
         if (ports) {
-            accu_skip(result, 0x800u | trace->info.connected);
+            accu_skip(result, ACCU_SKIP_CONTROLLER_FIXTURE | trace->info.connected);
             return;
         }
     }
@@ -1563,7 +1563,7 @@ static void fixture_payload(struct accu_result *result, unsigned mask, unsigned 
         return;
     }
     if (info.connected != mask || info.unsupported) {
-        accu_skip(result, 0x800u | (mask & ~info.connected) | info.unsupported);
+        accu_skip(result, ACCU_SKIP_CONTROLLER_FIXTURE | (mask & ~info.connected) | info.unsupported);
         return;
     }
     unsigned headers[PORTS] = {0}, offsets[PORTS] = {0};
