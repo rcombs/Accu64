@@ -145,6 +145,74 @@ at those targets and retains its original acceptance.
 
 [Fixture and decoder](rsp.md#fixed-layout-first-fetch-phase-sweep)
 
+## Self-overwriting IMEM wait loop
+
+Two cold NTSC N64 boots used direct SummerCart64, an Expansion Pak,
+four neutral controller ports and libdragon `e356bf3f56f7`. Relay-off
+intervals were 5.027 and 5.021 seconds. Both used standalone ROM
+`badeb3e5d0c8a766fd04ed291f11759e2a46bee7a5789170d8b41ba032bdda67`.
+Each boot completed all 128 runs, including 16 endpoint controls.
+
+The RSP offered `1A3D` / `058FFD` / `FFFFFFFE`. The effective
+destination and source were `1A38` / `058FF8`, with 256 wrapping
+4,096-byte rows and a 4,088-byte source skip. IMEM PC `240` was
+rewritten from source-row offset `808`, at physical `059800` in
+row zero. The DMA images preserve every other instruction.
+
+The table gives first copied execution visit numbers and frequencies
+across both boots. Visit 1 means the copied instruction executed on
+the first call.
+
+| Launch delay, NOPs | DPC idle | Mapped DPC fetch outstanding |
+| ---: | --- | --- |
+| 0 | 3 × 7, 4 × 1 | 3 × 8 |
+| 24 | 2 × 5, 3 × 3 | 2 × 2, 3 × 6 |
+| 48 | 2 × 8 | 2 × 6, 3 × 2 |
+| 64 | 2 × 8 | 2 × 8 |
+| 80 | 1 × 5, 2 × 3 | 1 × 2, 2 × 5, 3 × 1 |
+| 96 | 1 × 6, 5 × 1, 6 × 1 | 1 × 8 |
+| 112 and 128, each | 1 × 8 | 1 × 7, 2 × 1 |
+| 160 through 448, each sampled delay | 1 × 8 | 1 × 8 |
+
+Both RSP BUSY reads on each side of each retained execution were set
+in every active case. In the mapped-list arms, the CPU observed
+unread commands, DPC DMA_BUSY and raw DP clear before release and
+after BREAK. After BREAK it still saw 320 unread bytes in all
+112 active mapped-list runs. The no-DMA control returned resident
+BUSY=0 on visit 1. The fully drained control returned the copied tag
+on visit 1 with BUSY clear. Both controls passed on every visit.
+
+In the active idle-DPC runs, release to SP occupied +362…+1,958 Count
+across the sweep. The mapped runs occupied +384…+1,944, with raw DP
+observed +605,227…+646,975 Count after SP. The aperture includes
+the CPU observation cadence. The RSP samples carry an execution
+ordinal and the joint local, source, RD_LEN and BUSY readings.
+CPU Count brackets surround the RSP interval independently.
+Terminal IMEM, both length aliases, final local and source cursors,
+the RDP marker guards and both IRQ acknowledgements passed.
+
+Selected ares `214dd02e` passed the checks and always saw the
+copied word on visit 1 at 64 NOPs, where all 16 hardware runs
+needed visit 2. Selected Mupen64Plus `8c7e8fc7` saw the copied word
+on visit 1 in all active runs, with BUSY already clear at each
+execution and raw DP already set before release in the mapped arm.
+Its endpoint controls passed. No visit cutoff is graded. The
+physical SM64 capture motivating this test shows an active transfer.
+The exact instruction retired in the game remains unobserved.
+
+The archive under `Accu64Validation/runs/badeb3e5d0c8a766fd04ed291f11759e2a46bee7a5789170d8b41ba032bdda67/`
+contains both wire captures, both native packets, the ROM/ELF, and
+per-phase signed Count envelopes for the same binary.
+
+| Capture | Binary packet SHA-256 |
+| --- | --- |
+| N64 A | `e94babded80f82e961c9adcd270a00fd11fa93dd40a677cb88dd9be7a9d96b9e` |
+| N64 B | `60e1c22aa390ebe493feeedbec21866e460212bffea86b884036cfb62fa602bf` |
+| ares | `e3dbde73eb1675842cc69e24aea7c11a74518004b1149fa9f2d5207deff66082` |
+| Mupen64Plus | `f2ae4178db66ff238eb07401ca4bff2f5de5cdb4bee878beb93e24ca9014a733` |
+
+[Fixture and decoder](rsp.md#self-overwriting-imem-wait-loop)
+
 ## Untouched Expansion Pak windows
 
 Version 4 of the pre-clear probe used ROM
