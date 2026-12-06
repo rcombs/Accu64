@@ -97,6 +97,54 @@ separate DMA residency and cursor checks in both arms.
 
 [Fixture and decoder](rsp.md#running-sp-interrupt-and-break-during-queued-dma)
 
+## Fixed-layout first-fetch phase sweep
+
+Two cold direct SummerCart64 NTSC boots with libdragon
+`e356bf3f56f7` passed all 304 trials on standalone ROM
+`2dc791426764e235f8ed8637fb9c5b6844e65dedc1f259a4c6049ad536c3b942`.
+Each boot traversed the phase sweep four times in reciprocal order.
+The N64 had an Expansion Pak and each power-off interval exceeded 5 s.
+Both runs used closed horizontal scanout at launch halfline 192.
+The common producer call was at IMEM `F54`, and the RSP assembly
+word fingerprint was `91D111B2`. An incoming read of `FFFFFFFE`
+started at physical `04D690` and IMEM `1000` with 256 rows of
+4096 bytes and effective source skip `FF8`.
+
+| NOP delay | Adjacent slots `7FC/800` | Same-qword slots `7E8/7EC` |
+| --- | --- | --- |
+| 0, 48, 56 | Resident `10/40` | Resident `10/40` |
+| 64, 72 | Copied `20/80` | Six copied and two resident per delay |
+| 80 through 448 at sampled delays | Copied `20/80` | Copied `20/80` |
+
+Both layouts returned the resident pair with DMA idle and the copied
+pair after a full drain. In the active arms, the RSP and CPU samples
+around the producer call and BREAK still showed BUSY set and FULL
+clear. In the adjacent layout at 56 NOPs, the RSP's source cursor
+represented 1,776–2,032 payload bytes before the call and 2,288–2,544
+after it. The Count bracket from CPU release to BREAK was +337…+347.
+At 64 NOPs the corresponding ranges were 2,160–2,416 and 2,544–2,800
+bytes, with +381…+391 Count to BREAK. These are sampling apertures.
+The packet retains both cursors and the CPU beam and Count readings
+for each visit. Final IMEM, the terminal local and DRAM cursors and
+RD_LEN matched across both boots.
+
+Selected ares `214dd02e` missed 36 tagged-operand checks, with valid
+in-flight cursors. At 64 NOPs in the adjacent layout it still sampled
+the resident pair, with 768–896 payload bytes before the call. At
+144 it reported the mixed `20/40` pair on the adjacent layout.
+Selected Mupen64Plus `8c7e8fc7` returned the copied pair in every
+active arm and had already drained DMA at both active observations.
+Both emulators passed the resident, drained and terminal-data controls.
+
+For comparison, the three archived physical runs of ROM
+`a3a0e5c8d0d59764a43dff50822b2701f8834b7598cb3075dca29bc26befed4a`
+all reported resident operands for ID 397's `680` and `700`
+targets. The ares 60-clock trial on that image reported the copied
+pair. The standalone ID 397 qualification observed both outcomes
+at those targets and retains its original acceptance.
+
+[Fixture and decoder](rsp.md#fixed-layout-first-fetch-phase-sweep)
+
 ## Independent recovery and reserved test memory
 
 The captures use ROM
