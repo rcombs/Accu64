@@ -516,6 +516,25 @@ applies the post-fetch tail bands to eligible draw pairs
 and verifies the zero-spanning NOP tails.
 [Console qualification](qualification.md#draw-retirement-with-sp-dma-released-after-terminal-current)
 
+#### Optional Z-update control
+
+Build with `ACCU64_RDP_LATE_SP=2` and select `RUN 1162`. Each
+reciprocal visit adds a second late-release pair with only
+`Z_UPDATE` cleared in the draw prologue. The same learned END
+schedule, Z comparison, commands after the prologue, and RSP
+work apply. The final color and guards must match the primary
+draw arms. The full depth surface must retain its clear value.
+
+`--check-timing` still checks the original draw and NOP witnesses,
+using a separate visible draw band for this extended schedule.
+Add `--check-z-update` to also check the signed difference between
+the two draw penalties. That extra check uses only blank-video
+pairs with identical CURRENT at the sampled END offers within
+each active/sham pair. Both depth modes must separately qualify
+the post-fetch HALT write and SP progress window. The decoder
+retains visible intervals and the cross-mode cursor differences.
+[Console qualification](qualification.md#z-update-control-for-post-fetch-sp-dma)
+
 ### Draw-side texture use at fixed END offsets
 
 ID 1136 uses the same shaded, Z-enabled geometry, command region,
