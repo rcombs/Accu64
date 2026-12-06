@@ -39,6 +39,45 @@ The first instruction of the ELF observer reads CP0 Count. The observer uses the
 
 The register assertions use the captured ELF-entry words. Raw rows retain the complete status words, pending interrupts, PI cartridge timings and changing values such as the RI refresh bank bit. Compute elapsed Count with unsigned 32-bit subtraction. The device reads occur in sequence, so Count, VI_CURRENT, pending interrupts and DMA status can advance within a snapshot. [Field order and addresses](../src/boot_fields.inc) · [Result formats](results.md)
 
+## Cold DPC START without END
+
+The regular ELF-entry rows 115–118 capture DPC START, END,
+CURRENT and STATUS before constructors. The runtime
+[range tests #300–304](rdp.md#start-end-and-fullsync) check
+START_VALID before they submit END after claiming DPC.
+The standalone probe measures the transition at ELF entry
+and never writes END.
+
+Its stackless hook records Count, STATUS, START, END,
+CURRENT, CLOCK, raw MI, SP_STATUS and SP_PC, followed by
+the CPU and loader flags. It proceeds only with CPU
+interrupt delivery disabled, DPC idle with both pending
+latches clear, and SP halted with DMA idle. It stages three
+original RSP instructions and records the joint DPC/SP
+state at BREAK and again at least 4,096 Count later.
+
+The three builds use a canonical RSP MTC0 DPC START, the
+reported `44814000` alias, and a matched NOP. The only
+changed loaded word is the RSP instruction. Both START
+arms offer `42C80000`, whose DPC address is `C80000`. The
+matching NOP runs through the same BREAK. The probe leaves
+the pending START unconsumed and exports the fixed packet
+through libdragon USB after the ELF-entry snapshot.
+
+```sh
+gmake -C tests/boot_dpc_start N64_INST=/path/to/pinned/libdragon
+python3 tools/check_dpc_start_entry.py report.bin --check-sc64-direct
+```
+
+Boot each of `dpc-start.z64`, `dpc-start-alias.z64` and
+`dpc-start-sham.z64` separately. Use `--check` for the
+relative latch, cursor, and IRQ checks on other loaders.
+The direct-SC64 check also grades the measured cold NTSC
+status tuple. Raw addresses, CLOCK, and Count brackets
+are retained as observations. The profile applies to
+the measured libdragon ELF launch through SummerCart64
+direct mode. [Console qualification](qualification.md#cold-dpc-start-without-end)
+
 ## Investigate a mismatch
 
 - **100 differs and 150 matches.** Check the ELF entry address and trace the actual boot jump. A fixed jump to libdragon's original `_start` can start `main` while bypassing the observer. Entry observation rows skip with reason 1 when its marker is absent. [ELF entry observer](../src/boot_entry.S)

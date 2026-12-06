@@ -39,6 +39,7 @@ until it has been run under those conditions.
 | Standalone | [Two RGBA16 uploads before COPY readback](rdp.md#two-rgba16-uploads-before-copy-readback) | Individually tagged TMEM suffix, matched NOP and PipeSync, single uploads, uncached source and framebuffer guards |
 | Standalone | [In-flight LoadBlock destination redirect](rdp.md#in-flight-loadblock-destination-redirect) | Indexed tags in both banks, SetTile versus SetTextureImage and distinct load tile, matched NOP and three sync controls |
 | Standalone | [Paced END-only LoadBlock redirect](rdp.md#paced-end-only-loadblock-redirect) | Bulk and paced two-bank redirects, same-extent image and tile controls, signed END and completion brackets |
+| Standalone | [Cold DPC START without END](boot.md#cold-dpc-start-without-end) | Cold ELF-entry state, RSP canonical and aliased START, matched NOP, unchanged END/CURRENT and raw MI |
 | 1101 | [SIG2-clear BREAK with graphics pending](rsp.md#sig2-clear-break-with-a-graphics-completion-pending) | Prior DP ACK and normal SP notifications, later graphics retirement, and SIG2-clear BREAK with IRQ and no-IRQ controls |
 | 1102–1105 | [COPY16 opcode 0D geometry](rdp.md#copy16-opcode-0d-and-edge-step) | Empty and straight-sided controls and a depth-compare cross, with separate fetch, framebuffer, final marker and raw IRQ checks |
 | 1119–1120 | [Multi-row LoadTLUT and FullSync](rdp.md#multi-row-loadtlut-and-fullsync) | Manual forward stall and reversed-S no-op, prior list and single-row controls, raw DP and END, tagged TMEM and framebuffer guards |
