@@ -97,6 +97,23 @@ def expected_readback(r):
     return value, witness
 
 
+def check_readback_and_phases(r, key, command_base):
+    if r["stages"] != 3 or any(r[k] for k in ("failed", "bad_pixels", "bad_guards", "bad_source")):
+        raise ValueError(f"Texture, guard or phase failure: {key}")
+    if (r["pixel_hash"], r["witness"]) != expected_readback(r):
+        raise ValueError(f"Full TMEM readback mismatch: {key}")
+    for name, length in zip(PHASES, (56, 376, 72), strict=True):
+        p = r["phases"][name]
+        end = command_base + length
+        if not p or not all(p["event"].values()):
+            raise ValueError(f"Unobserved {name} edge: {key}")
+        s = p["settled"]
+        if ((s["start"], s["end"], s["current"], p["end"]) != (command_base, end, end, end)
+                or s["status"] & 0x742 or s["sp"] & 0xd != 1 or s["hstart"]
+                or not s["mi"] & 0x20 or s["ack"] & 0x20):
+            raise ValueError(f"Wrong {name} terminal state: {key}")
+
+
 def check(result):
     if result["failed"] or result["completed"] != 48 or result["tv"] != 1:
         raise ValueError(f"Guest failure {result['failed']:#x}; completed {result['completed']} of 48")
@@ -115,20 +132,7 @@ def check(result):
         if ((r["bytes"], r["dxt"]) != (length, dxt) or r["sequence"] != visit * 12 + order + 1
                 or r["source"] != a["sources"] + 2048 + (0x7c8 if shifted else 0) or r["block"] != command):
             raise ValueError(f"Wrong LoadBlock geometry or order: {key}")
-        if r["stages"] != 3 or any(r[k] for k in ("failed", "bad_pixels", "bad_guards", "bad_source")):
-            raise ValueError(f"Texture, guard or phase failure: {key}")
-        if (r["pixel_hash"], r["witness"]) != expected_readback(r):
-            raise ValueError(f"Full TMEM readback mismatch: {key}")
-        for name, length in zip(PHASES, (56, 376, 72), strict=True):
-            p = r["phases"][name]
-            end = a["commands"] + length
-            if not p or not all(p["event"].values()):
-                raise ValueError(f"Unobserved {name} edge: {key}")
-            s = p["settled"]
-            if ((s["start"], s["end"], s["current"], p["end"]) != (a["commands"], end, end, end)
-                    or s["status"] & 0x742 or s["sp"] & 0xd != 1 or s["hstart"]
-                    or not s["mi"] & 0x20 or s["ack"] & 0x20):
-                raise ValueError(f"Wrong {name} terminal state: {key}")
+        check_readback_and_phases(r, key, a["commands"])
 
 
 def timed(r, event):

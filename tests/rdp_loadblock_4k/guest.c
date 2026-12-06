@@ -2,9 +2,14 @@
 #include <stdint.h>
 #include <usb.h>
 
-enum { MAGIC = 0x4c423431, FULL = 2048, PAGE = 2048, SHIFT = 0x7c8, GUARD_WORDS = 16,
-       PASSES = 4, PROFILES = 3, PLACEMENTS = 2, ARMS = 2, REPEATS = 16,
+enum { FULL = 2048, PAGE = 2048, GUARD_WORDS = 16, PASSES = 4, ARMS = 2, REPEATS = 16,
        LIMIT = 3750000, FRAME_WORDS = 72 * 68, OLD = 0, NEW = 1 };
+#ifdef ACCU64_LOADBLOCK_SHORT
+enum { MAGIC = 0x4c425331, PROFILES = 2, PLACEMENTS = 3, MAX_SHIFT = 0x780,
+       CUTS = 5, FIRST_POLL = 64, POLL_STEP = 192 };
+#else
+enum { MAGIC = 0x4c423431, PROFILES = 3, PLACEMENTS = 2, MAX_SHIFT = 0x7c8 };
+#endif
 enum { DPC_START, DPC_END, DPC_CURRENT, DPC_STATUS, DPC_CLOCK, DPC_BUFBUSY, DPC_PIPEBUSY, DPC_TMEM };
 enum { ACCEPTED, FETCHED, RAW_DP, EVENTS };
 enum { PRIME, LOAD, COPY, PHASES };
@@ -15,13 +20,20 @@ static volatile const uint32_t *const mi = (void *)0xa4300008u, *const sp = (voi
 static volatile const uint32_t *const pi = (void *)0xa4600010u, *const si = (void *)0xa4800018u;
 static volatile uint32_t *const vi = (void *)0xa4400000u, *const ai = (void *)0xa4500000u;
 
-static _Alignas(PAGE) uint16_t sources[(PAGE + SHIFT) / 2 + FULL + GUARD_WORDS];
+static _Alignas(PAGE) uint16_t sources[(PAGE + MAX_SHIFT) / 2 + FULL + GUARD_WORDS];
 static _Alignas(64) uint16_t seed[FULL], frame[FRAME_WORDS];
 static _Alignas(64) uint32_t commands[96];
 
 static const uint16_t guard = 0x13ce;
+#ifdef ACCU64_LOADBLOCK_SHORT
+static const unsigned lengths[PROFILES] = {128, 512};
+static const unsigned steps[PROFILES] = {1024, 512};
+static const unsigned shifts[PLACEMENTS] = {0, 0x180, MAX_SHIFT};
+static const unsigned cut_slots[CUTS] = {0, 1, 3, 7, 15};
+#else
 static const unsigned lengths[PROFILES] = {2048, 4096, 4096};
 static const unsigned steps[PROFILES] = {256, 128, 256};
+#endif
 
 struct edge {
     uint32_t lo, hi;
@@ -34,11 +46,27 @@ struct phase {
     uint32_t before[4], after[4];
 };
 
+#ifdef ACCU64_LOADBLOCK_SHORT
+struct sample {
+    uint32_t target;
+    struct edge cursor;
+    uint32_t current;
+    struct edge irq;
+    uint32_t mi;
+    struct edge acceptance;
+    uint32_t status, end;
+};
+#endif
+
 struct trial {
     uint32_t sequence, bytes, dxt, source, block_hi, block_lo, stages,
              failed, pixel_hash, bad_pixels, bad_guards, bad_source;
     struct phase phase[PHASES];
     uint32_t witness[8];
+#ifdef ACCU64_LOADBLOCK_SHORT
+    struct sample cuts[CUTS], last_nonterminal;
+    uint32_t polls, max_late;
+#endif
 };
 
 static _Alignas(16) struct {
@@ -47,8 +75,14 @@ static _Alignas(16) struct {
              entry_pi, entry_si, entry_ai, entry_ai_len;
     struct trial trials[PASSES][PROFILES][PLACEMENTS][ARMS];
 } report;
-_Static_assert(sizeof(struct phase) == 104 && sizeof(struct trial) == 392, "Trial layout");
+_Static_assert(sizeof(struct phase) == 104, "Phase layout");
+#ifdef ACCU64_LOADBLOCK_SHORT
+_Static_assert(sizeof(struct sample) == 44 && sizeof(struct trial) == 664, "Short trial layout");
+_Static_assert(sizeof report == 31952, "Short USB packet layout");
+#else
+_Static_assert(sizeof(struct trial) == 392, "Trial layout");
 _Static_assert(sizeof report == 18896, "USB packet layout");
+#endif
 
 static uint32_t bus(const void *p)
 {
@@ -143,7 +177,64 @@ static void watch(struct edge *e, bool seen, uint32_t t, uint32_t origin)
     }
 }
 
+#ifdef ACCU64_LOADBLOCK_SHORT
+static void observe_timed(struct phase *p, struct trial *r)
+{
+    unsigned cut = 0;
+    uint32_t target = p->offer_hi + FIRST_POLL;
+    for (unsigned slot = 0; target < LIMIT; ++slot, target += POLL_STEP) {
+        uint32_t now;
+        do {
+            now = TICKS_READ() - p->origin;
+        } while (now < target);
+
+        struct sample s;
+        s.target = target;
+        s.cursor.lo = now;
+        s.current = dp[DPC_CURRENT];
+        s.cursor.hi = TICKS_READ() - p->origin;
+        s.irq.lo = TICKS_READ() - p->origin;
+        s.mi = *mi;
+        s.irq.hi = TICKS_READ() - p->origin;
+        s.acceptance.lo = TICKS_READ() - p->origin;
+        s.status = dp[DPC_STATUS];
+        s.end = dp[DPC_END];
+        s.acceptance.hi = TICKS_READ() - p->origin;
+
+        if (!p->event[FETCHED].hi) {
+            if (s.current == p->end)
+                p->event[FETCHED].hi = s.cursor.hi;
+            else {
+                p->event[FETCHED].lo = s.cursor.lo;
+                r->last_nonterminal = s;
+            }
+        }
+        if (!p->event[RAW_DP].hi) {
+            if (s.mi & 0x20)
+                p->event[RAW_DP].hi = s.irq.hi;
+            else
+                p->event[RAW_DP].lo = s.irq.lo;
+        }
+        if (!p->event[ACCEPTED].hi) {
+            if (!(s.status & 0x600) && s.end == p->end)
+                p->event[ACCEPTED].hi = s.acceptance.hi;
+            else
+                p->event[ACCEPTED].lo = s.acceptance.lo;
+        }
+        ++r->polls;
+        if (now - target > r->max_late)
+            r->max_late = now - target;
+        if (cut < CUTS && slot == cut_slots[cut])
+            r->cuts[cut++] = s;
+        if (cut == CUTS && p->event[ACCEPTED].hi && p->event[FETCHED].hi && p->event[RAW_DP].hi)
+            break;
+    }
+}
+
+static bool submit(struct phase *p, unsigned words, struct trial *timed)
+#else
 static bool submit(struct phase *p, unsigned words)
+#endif
 {
     data_cache_hit_writeback(commands, words * 4);
     const uint32_t base = bus(commands);
@@ -157,6 +248,11 @@ static bool submit(struct phase *p, unsigned words)
     dp[DPC_END] = p->end;
     sync_bus();
     p->offer_hi = TICKS_READ() - p->origin;
+#ifdef ACCU64_LOADBLOCK_SHORT
+    if (timed)
+        observe_timed(p, timed);
+    else
+#endif
     do {
         uint32_t before = TICKS_READ() - p->origin;
         watch(&p->event[RAW_DP], (*mi & 0x20) != 0, before, p->origin);
@@ -238,12 +334,26 @@ static void verify(struct trial *r, uint16_t *src, unsigned cols, unsigned rows,
 
 static bool measure(struct trial *r, unsigned profile, unsigned placement, bool load)
 {
-    uint16_t *const src = sources + (PAGE + (placement ? SHIFT : 0)) / 2;
+#ifdef ACCU64_LOADBLOCK_SHORT
+    uint16_t *const src = sources + (PAGE + shifts[placement]) / 2;
+#else
+    uint16_t *const src = sources + (PAGE + (placement ? MAX_SHIFT : 0)) / 2;
+#endif
     r->source = bus(src);
     r->bytes = lengths[profile];
     r->dxt = steps[profile];
     const unsigned cols = (2048 / r->dxt) * 4, rows = FULL / cols;
     prepare(src, r->bytes / 2);
+#ifdef ACCU64_LOADBLOCK_SHORT
+    if (!submit(&r->phase[PRIME], prime_list(cols, rows), NULL))
+        goto timeout;
+    ++r->stages;
+    if (!submit(&r->phase[LOAD], timed_list(r, load), r))
+        goto timeout;
+    ++r->stages;
+    if (!submit(&r->phase[COPY], copy_list(cols, rows), NULL))
+        goto timeout;
+#else
     if (!submit(&r->phase[PRIME], prime_list(cols, rows)))
         goto timeout;
     ++r->stages;
@@ -252,6 +362,7 @@ static bool measure(struct trial *r, unsigned profile, unsigned placement, bool 
     ++r->stages;
     if (!submit(&r->phase[COPY], copy_list(cols, rows)))
         goto timeout;
+#endif
     ++r->stages;
     verify(r, src, cols, rows, load);
     return true;
@@ -274,6 +385,14 @@ static bool quiet_ai(void)
 
 static void sweep(void)
 {
+#ifdef ACCU64_LOADBLOCK_SHORT
+    /* Keep the cold observer's first I-cache fill out of the pairs. */
+    struct trial warm = {0};
+    if (!measure(&warm, 0, 0, false) || warm.failed) {
+        report.failed = warm.failed;
+        return;
+    }
+#endif
     unsigned sequence = 0;
     for (unsigned pass = 0; pass < PASSES; ++pass)
         for (unsigned i = 0; i < PROFILES * PLACEMENTS; ++i) {

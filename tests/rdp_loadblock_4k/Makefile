@@ -18,7 +18,14 @@ all: loadblock-4k.z64
 
 build/loadblock-4k.elf: build/guest.o
 
+build/loadblock-short.elf: build/short_guest.o
+
+build/short_guest.o: guest.c
+	@mkdir -p $(@D)
+	@echo "    [CC] $< (short LoadBlock)"
+	$(CC) -c $(CFLAGS) -DACCU64_LOADBLOCK_SHORT -o $@ $<
+
 clean:
-	rm -rf build loadblock-4k.z64
+	rm -rf build loadblock-4k.z64 loadblock-short.z64
 
 -include build/*.d
