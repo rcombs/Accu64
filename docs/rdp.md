@@ -1073,6 +1073,14 @@ Omit `--summary` for all absolute Count stamps and raw register
 samples. Omit `--check` to inspect incomplete arms and failed
 guards. Summary pairs retain active-minus-drained and long-minus-short
 timing independently for each milestone.
+
+The active predecessor check requires separate CURRENT +8 and +48
+samples with raw MI.DP clear, followed by CMD_BUSY set at old raw
+DP. GCLK, PIPE_BUSY, and Count remain raw observations. Build with
+`VARIANT=relocated` to move both source buffers and both RDP lists.
+Build with `VARIANT=no-successor` to run the same relocated producer
+with START and END writes replaced by NOPs. That control requires
+the old completion with CMD_BUSY clear and a separate SP BREAK.
 [Console qualification](qualification.md#graphics-startup-after-serial-dmem-and-imem-dma)
 
 ## Graphics RSP yields with a live list wrap
