@@ -1,5 +1,48 @@
 # Console qualification
 
+## SummerCart64 direct-boot reference
+
+An NTSC N64 with an Expansion Pak and four neutral controllers ran
+commit `122bbef` with libdragon `e356bf3f56f7`. SummerCart64 loaded
+the ROM over USB in direct mode after 5.030 seconds powered off.
+The qualified ROM SHA-256 is
+`2b8d6ba1e38faa0ceba85b96807410dd071ee5c7f0edefea9b7f6116315174c5`.
+
+| Result | Cold | Warm ALL |
+| --- | ---: | ---: |
+| Exact match | 348 | 330 |
+| Exact difference | 0 | 3 |
+| Timing in range | 145 | 144 |
+| Timing outside range | 0 | 0 |
+| Observations | 282 | 282 |
+| Expected faults | 1 | 1 |
+| Documented skips | 64 | 64 |
+| Unexpected skips | 0 | 16 |
+
+The 19 warm failures occur during memory-fixture setup. IDs 390,
+391 and 1035 returned their setup failure codes. IDs 387, 389,
+393–399, 858, 1036, 1044, 1045, 1106, 1108 and 1112 skipped.
+
+The cold ELF snapshot recorded VI_V_SYNC and VI_LEAP as zero and
+VI_H_SYNC as `0x7ff`. All entry assertions matched, including
+on the warm run. The cache reuse, serial SP DMA, and refresh-row
+fixtures establish the VI clock settings they require.
+[Boot checks](boot.md#read-the-boot-rows)
+
+An initial #1040 cold capture placed the second Count read in the
+next instruction-cache line. The early DMA-idle control's read
+bracket spanned 68 Count. With the full probe in one cache line,
+the corresponding aperture was 15 Count. #1040 and the #1155
+ring restart matched in the cold and warm qualification batches.
+[DMEM read fixture](rsp.md#cpu-dmem-read-during-queued-rsp-dma) ·
+[Ring restart fixture](rdp.md#drained-whole-command-ring-restart)
+
+The USB `RUN 24`, `RUN 524` and `ALL` round trips completed.
+The cold summary and results, timing detail and warm summary
+decoded to their USB reports. All 78 host tests passed.
+The USB transcript SHA-256 is
+`65dafbb3e4bcdb0f2bfa66751b9df56ac1635f3440a7fffdfa2eddd9a3100ecb`.
+
 ## Dirty victims with two intervening walker loads
 
 Two independent cold NTSC N64 boots through an EverDrive-64 X7
