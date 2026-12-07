@@ -1625,6 +1625,70 @@ packets, signed comparisons and default startup batches are in
 [Fixture and decoder](memory-map.md#cpu-opcode-fetches-and-dependent-loads-in-idle-sp-memory)
 
 
+## Dependent SP-local CPU accesses by instruction issuer
+
+Standalone ROM
+`a42fd11716992eec5c4cf065f12c344cfeeeec3735cabf628332d9402f1c9aa7`
+passed all 144 independent data and device checks on each of two
+direct SummerCart64 NTSC cold boots with Expansion Pak and four
+neutral controllers. The power-off intervals were 5.030 and 5.029
+seconds. SP remained halted with BUSY/FULL and raw MI.SP clear.
+DPC START, END and CURRENT were stable through each arm with raw
+MI.DP clear. Both boots inherited DPC STATUS `0A8`. The two
+original prototype captures stopped at setup because the first
+guard excluded that inherited state. Both prototype wires and
+the final packet's raw entry status are retained.
+
+All table values are signed CPU Count. The SP issuer column spans
+the independent DMEM- and IMEM-resident bodies. The last column
+subtracts the cached-issuer contrast from the SP-issuer contrast
+within each visit and data bank.
+
+| Access, steps, data bank | Cached issuer minus sham | SP issuer minus sham | SP minus cached contrast |
+| --- | ---: | ---: | ---: |
+| LW, 32, DMEM | +432 | +423…+434 | −9…+2 |
+| LW, 32, IMEM | +432…+433 | +430…+434 | −2…+2 |
+| LW, 96, DMEM | +1,296…+1,297 | +1,294…+1,298 | −3…+2 |
+| LW, 96, IMEM | +1,296…+1,299 | +1,293…+1,298 | −4…+2 |
+| SW, 32, DMEM | +98 | +37…+47 | −61…−51 |
+| SW, 32, IMEM | +98…+99 | +138…+142 | +40…+43 |
+| SW, 96, DMEM | +338…+340 | +141…+145 | −197…−193 |
+| SW, 96, IMEM | +338…+339 | +426…+430 | +87…+92 |
+
+The store contrast changes sign with the data bank on both boots.
+The LW issuer interaction spans zero. The 192 extra SP-issued sham
+opcodes take +2,870…+2,883 Count on N64, +2,008…+2,016 on ares and
++2,879…+2,881 on Mupen. The post-return SYNC bracket is two Count
+throughout.
+
+Both selected engines match all functional checks. Ares executable
+`e6ce4fd2…` gives +960 Count over 96 loads from all issuers, so its
+issuer contrast overlaps hardware while its access increment is
+early. Mupen core `9be5ccb4…` gives +1,392 Count with cached
+instructions and −1…+1 with SP instructions. Both engines' store
+increments stay near zero and miss all 20 store access and issuer
+contrasts. These results cover an idle post-loader aperture.
+Absent-device data and RDRAM MODE are measured separately.
+
+| Raw packet | SHA-256 |
+| --- | --- |
+| N64 A | `3f68fda2eb7fab1503cc4aedba5b005968de12efaf3fc5e15c9a4b50c37fd12a` |
+| N64 B | `e151dc484bd7f3b609a6ecfc0379bc69f950a61d5cb134852f92ca3554d0fa35` |
+| ares | `0890c2e8c14e40580dff9013bc13a219cba745244bd323552a0404c8998e1b9c` |
+| Mupen64Plus | `f7094b4c1d72508686cc9f246df7685d5ab28a47b52380d440c75cfd95a97883` |
+
+The original `60eb0265…` opcode cartridge rebuilds byte for byte.
+All 872 default outcomes match by ID on main `99326e6` and final
+candidate `aa3d8ff` cold startup batches. Their default ROM bytes differ only
+in the displayed revision and header checksum.
+
+The validation archive indexed by ROM SHA-256 contains the exact
+ELF and ROM, raw wires, per-visit Count and signed comparisons, the
+reference lock `2dd52e38…`, all loaded component pins, and both full
+startup transcripts.
+[Fixture and decoder](memory-map.md#dependent-sp-local-cpu-accesses-by-instruction-issuer)
+
+
 ## Uncached RDRAM opcode timing within a VI line
 
 Two independent direct SummerCart64 cold boots ran ROM

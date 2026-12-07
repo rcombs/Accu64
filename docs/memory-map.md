@@ -160,6 +160,46 @@ have separate timing boundaries.
 [Console qualification](qualification.md#cpu-opcode-fetches-and-dependent-loads-in-idle-sp-memory)
 
 
+## Dependent SP-local CPU accesses by instruction issuer
+
+The companion `sp-cpu-issuer.z64` runs the same VR4300 body
+from warm cached RDRAM, canonical KSEG1 DMEM and canonical KSEG1
+IMEM. Each code location uses the same offsets and identical
+instruction words. The data address independently selects DMEM
+or IMEM. It is outside the code area even when both accesses
+use the same bank.
+
+The 32- and 96-step bodies have the same three instruction slots
+per step in the register-only, dependent LW and dependent SW
+arms. A load supplies the offset for the next step. A store
+consumes the newly computed offset and writes a distinct word.
+The register-only sham advances the same offset without touching
+the target. All arms check the final offset signature, the full
+data window, its untouched tail, and the code replicas and guards.
+Four visits alternate order.
+
+A warm cached wrapper reads Count before the call, immediately
+after its return, and after SYNC. The packet retains raw SP
+status, PC, BUSY/FULL, MI and DPC registers on both sides, including
+the inherited quiet DPC status. VI format and AI are off. Timing
+results retain absolute elapsed Count, the post-return SYNC
+aperture, access minus sham, and the difference of that matched
+contrast between issuers.
+
+```sh
+gmake -C tests/sp_cpu_timing N64_INST=/path/to/pinned/libdragon sp-cpu-issuer.z64
+python3 -B tools/check_sp_cpu_issuer.py report.bin \
+    --reference cold-a/report.bin --reference cold-b/report.bin --check-timing
+```
+
+The optional timing check compares the access and issuer contrast
+ranges to the supplied console captures. Absolute opcode and SYNC
+apertures remain available as independent observations. The
+[original opcode and cached-issuer load test](#cpu-opcode-fetches-and-dependent-loads-in-idle-sp-memory)
+is retained.
+[Console qualification](qualification.md#dependent-sp-local-cpu-accesses-by-instruction-issuer)
+
+
 ## Uncached RDRAM opcode timing within a VI line
 
 The standalone NTSC `ifetch-uncached.z64` executes a generated

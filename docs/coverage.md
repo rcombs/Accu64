@@ -132,6 +132,7 @@ until it has been run under those conditions.
 | Standalone | [Uncached RDRAM opcode timing within a VI line](memory-map.md#uncached-rdram-opcode-timing-within-a-vi-line) | Tight loop, branch, warm and Count controls, inner and cached outer stamps at lines 114/192, reciprocal VI_ORIGIN shifts, separate refresh and vertical-window crossings |
 | Standalone | [Automatic RDRAM MODE readback](memory-map.md#automatic-rdram-mode-readback) | Two raw MODE reads per automatic seed, reciprocal sweep and delayed history arms, quiet SP-local observer and RAM restoration |
 | Standalone | [CPU opcode fetches and dependent loads in idle SP memory](memory-map.md#cpu-opcode-fetches-and-dependent-loads-in-idle-sp-memory) | Identical cached and uncached RDRAM and SP opcode streams, cached-code dependent LW control, signed timing and halted SP witnesses |
+| Standalone | [Dependent SP-local CPU accesses by instruction issuer](memory-map.md#dependent-sp-local-cpu-accesses-by-instruction-issuer) | Cached RDRAM, SP DMEM and SP IMEM issuers, paired LW/SW/sham and two lengths, exact data and raw Count/SP/MI/DPC witnesses |
 
 The research regression registry covers many additional behaviors. Its cases
 include exact-engine launchers, raw archive validation, destructive or
