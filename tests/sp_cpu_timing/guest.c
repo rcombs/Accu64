@@ -1,0 +1,180 @@
+#include <libdragon.h>
+#include <stdint.h>
+#include <usb.h>
+
+enum {
+    MAGIC = 0x53435431, VISITS = 8, KINDS = 3, SIZES = 2, LOCATIONS = 4, BANKS = 3,
+    BANK_BYTES = 4096, LONG = 0x200, SHORT = 0x600, DATA = 0xa00,
+    FIRST = LONG - 16, LAST = DATA + 0x190, LONG_STEPS = 96, SEED = 0x5972,
+    FETCH = 0, LOAD = 1, ALU = 2,
+    BAD_REGION = 1, BAD_DEVICE = 2, BAD_LAYOUT = 4, BAD_MEMORY = 8,
+};
+#define GUARD UINT32_C(0x719dbba8)
+
+static volatile const uint32_t *const sp = (void *)0xa4040000u, *const pc = (void *)0xa4080000u;
+static volatile const uint32_t *const vi = (void *)0xa4400000u, *const ai = (void *)0xa4500000u;
+static volatile const uint32_t *const dp = (void *)0xa4100000u, *const mi = (void *)0xa4300008u;
+static volatile const uint32_t *const si = (void *)0xa4800018u, *const pi = (void *)0xa4600010u;
+
+extern const uint32_t sp_cpu_fetch_short[], sp_cpu_fetch_short_end[];
+extern const uint32_t sp_cpu_fetch_long[], sp_cpu_fetch_long_end[];
+extern const uint32_t sp_cpu_load_short[], sp_cpu_load_long[], sp_cpu_alu_short[], sp_cpu_alu_long[];
+
+struct observation { uint32_t lo, hi, value; };
+extern void sp_cpu_measure(uintptr_t target, uint32_t seed, uintptr_t data, struct observation *out);
+
+struct rsp_state { uint32_t status, pc, full, busy, mi; };
+struct devices { uint32_t vi_control, beam, ai_control, ai_len, ai_status, dpc, pi, si; };
+struct trial {
+    struct observation measure;
+    struct rsp_state before, after;
+};
+static _Alignas(BANK_BYTES) uint32_t image[BANK_BYTES / sizeof(uint32_t)];
+static _Alignas(16) struct {
+    uint32_t magic, version, ready, failed, tv, rdram, visits, complete;
+    struct devices startup, terminal;
+    uint32_t prepared[BANKS], final[BANKS];
+    struct trial trials[VISITS][KINDS][SIZES][LOCATIONS];
+} report;
+_Static_assert(sizeof report == 10104, "SP CPU timing USB layout");
+
+static void sync_bus(void)
+{
+    __asm__ volatile("sync" ::: "memory");
+}
+
+static struct rsp_state rsp_state(void)
+{
+    return (struct rsp_state){sp[4], *pc, sp[5], sp[6], *mi};
+}
+
+static bool rsp_idle(struct rsp_state s)
+{
+    return (s.status & 0xdu) == 1 && !s.full && !s.busy && !(s.mi & 1);
+}
+
+static struct devices devices(void)
+{
+    return (struct devices){vi[0], vi[4], ai[2], ai[1], ai[3], dp[3], *pi, *si};
+}
+
+static bool idle(struct devices d)
+{
+    return !(d.vi_control & 3) && !(d.ai_control & 1) && !d.ai_len &&
+           !(d.ai_status & 0x80000000u) && !(d.dpc & 0x742) && !((d.pi | d.si) & 3);
+}
+
+static void copy_words(volatile uint32_t *to, const uint32_t *from, unsigned n)
+{
+    for (unsigned i = 0; i < n; ++i)
+        to[i] = from[i];
+}
+
+static uint32_t checksum(volatile const uint32_t *bank)
+{
+    uint32_t hash = UINT32_C(2166136261);
+    for (unsigned i = FIRST / 4; i < LAST / 4; ++i)
+        hash = (hash ^ bank[i]) * UINT32_C(16777619);
+    return hash;
+}
+
+static bool prepare(volatile uint32_t *const banks[BANKS])
+{
+    const unsigned long_words = sp_cpu_fetch_long_end - sp_cpu_fetch_long;
+    const unsigned short_words = sp_cpu_fetch_short_end - sp_cpu_fetch_short;
+    if (long_words != 195 || short_words != 67)
+        return false;
+    data_cache_hit_writeback_invalidate(image, sizeof image);
+    for (unsigned bank = 0; bank < BANKS; ++bank) {
+        volatile uint32_t *const p = banks[bank];
+        for (unsigned i = FIRST / 4; i < LAST / 4; ++i)
+            p[i] = GUARD;
+        copy_words(p + LONG / 4, sp_cpu_fetch_long, long_words);
+        copy_words(p + SHORT / 4, sp_cpu_fetch_short, short_words);
+        for (unsigned i = 0; i < LONG_STEPS; ++i)
+            p[DATA / 4 + i] = (i + 1) * 4;
+        sync_bus();
+        report.prepared[bank] = checksum(p);
+    }
+    inst_cache_hit_invalidate(image, sizeof image);
+    return true;
+}
+
+static void measure(const uintptr_t locations[LOCATIONS])
+{
+    const unsigned offsets[SIZES] = {SHORT, LONG};
+    const uint32_t *const data_targets[2][SIZES] = {
+        {sp_cpu_load_short, sp_cpu_load_long}, {sp_cpu_alu_short, sp_cpu_alu_long},
+    };
+    for (unsigned visit = 0; visit < VISITS; ++visit) {
+        const unsigned arms = KINDS * SIZES * LOCATIONS;
+        for (unsigned i = 0; i < arms; ++i) {
+            const unsigned slot = visit & 1 ? arms - 1 - i : i;
+            const unsigned kind = slot / (SIZES * LOCATIONS);
+            const unsigned size = slot / LOCATIONS % SIZES;
+            const unsigned loc = slot % LOCATIONS;
+            const uint32_t seed = kind == FETCH ? SEED : 0;
+
+            uintptr_t warm = locations[0] + offsets[size];
+            uintptr_t target = locations[loc] + offsets[size];
+            if (kind != FETCH)
+                warm = target = (uintptr_t)data_targets[kind - LOAD][size];
+
+            struct observation warmup;
+            sp_cpu_measure(warm, seed, locations[0] + DATA, &warmup);
+            struct trial *const trial = &report.trials[visit][kind][size][loc];
+            trial->before = rsp_state();
+            if (!rsp_idle(trial->before)) {
+                report.failed |= BAD_DEVICE;
+                return;
+            }
+            sp_cpu_measure(target, seed, locations[loc] + DATA, &trial->measure);
+            trial->after = rsp_state();
+            if (!rsp_idle(trial->after) || trial->before.pc != trial->after.pc) {
+                report.failed |= BAD_DEVICE;
+                return;
+            }
+            ++report.complete;
+        }
+    }
+}
+
+int main(void)
+{
+    const uintptr_t locations[LOCATIONS] = {
+        (uintptr_t)image, (uintptr_t)UncachedAddr(image), 0xa4000000u, 0xa4001000u,
+    };
+    volatile uint32_t *const banks[BANKS] = {
+        (void *)locations[1], (void *)locations[2], (void *)locations[3],
+    };
+    report.magic = MAGIC;
+    report.version = 1;
+    report.tv = get_tv_type();
+    report.visits = VISITS;
+    report.rdram = PhysicalAddr(image);
+    disable_interrupts();
+    report.startup = devices();
+    if (report.tv != TV_NTSC)
+        report.failed = BAD_REGION;
+    else if (!idle(report.startup) || !rsp_idle(rsp_state()))
+        report.failed = BAD_DEVICE;
+    else if (!prepare(banks))
+        report.failed = BAD_LAYOUT;
+    else {
+        measure(locations);
+        for (unsigned bank = 0; bank < BANKS; ++bank) {
+            report.final[bank] = checksum(banks[bank]);
+            if (report.final[bank] != report.prepared[bank] || report.prepared[bank] != report.prepared[0])
+                report.failed |= BAD_MEMORY;
+        }
+    }
+    report.terminal = devices();
+    if (!idle(report.terminal))
+        report.failed |= BAD_DEVICE;
+    enable_interrupts();
+    report.ready = 1;
+    data_cache_hit_writeback(&report, sizeof report);
+    if (usb_initialize())
+        usb_write(DATATYPE_RAWBINARY, &report, sizeof report);
+    for (;;) {}
+}
