@@ -1148,12 +1148,27 @@ bytes through END alone, with a timed sham at the START deadline.
 Equal-length NOP lobes and a one-qword drained predecessor with an
 independent FullSync provide separate fetch and dispatch controls.
 
+The opcode comparison adds wide and half-width shade-and-texture
+`0E` triangles with the same 27/29 covered row extents. It uses the
+one-cycle mode word `005041C8` and omits the four Z-coefficient words.
+Two NOP qwords pad each triangle slot. The paired `0F` uses the same
+color, coverage, texture uploads and mode with four zero Z words.
+FillRect uses the matching bounding boxes and NOP padding instead of
+triangle or texture work. All six new recipes keep the original offered
+byte counts and END deadlines and run both linear and wrapped. The
+original Z-writing `0F` and both inert recipes remain in the same ROM.
+
 The packet retains actual write brackets, a sample before the successor
 offer, START-only and START/END samples, and raw DPC and MI state around
 pending-clear, first successor CURRENT, terminal CURRENT and raw DP.
 The signed comparison uses corresponding blank and visible visits on
 each cold boot. It reports the terminal-to-IRQ interval independently
 and checks completed color, Z, source hashes, guard words and ACK.
+The two triangle encodings must produce identical surfaces at each
+width. Their depth hashes and the FillRect depth hashes must match the
+cleared control. The decoder also reports signed wide-minus-short and
+`0E`-minus-`0F` intervals per visibility and signed differences in their
+scanout penalties.
 
 ```sh
 gmake -C tests/rdp_vi_wrap N64_INST=/path/to/pinned/libdragon
@@ -1164,7 +1179,10 @@ python3 tools/check_rdp_vi_wrap.py candidate.bin \
 Supply physical packets from the same ROM as the two references.
 Use `--report-only` to retain all observations from a failing engine.
 Ownership, signed timing and functional discrepancies are reported
-separately. [Console qualification](qualification.md#vi-scanout-across-a-pending-rdp-wrap)
+separately. Version 1 packets from the original three-workload ROM
+still decode against their original references.
+[Opcode qualification](qualification.md#shade-and-texture-across-a-pending-rdp-wrap) ·
+[Original qualification](qualification.md#vi-scanout-across-a-pending-rdp-wrap)
 
 ## VI scanout and paced FullSync
 
