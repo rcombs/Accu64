@@ -185,6 +185,71 @@ firmware images and verified comparisons are in
 `Accu64Validation/runs/40875fcbead0d4912435d09bb8db98360e92cfa6eec62b6e749d9163a8e07ecb/`.
 [Fixture and decoder](boot.md#cold-boot-phase-and-drift)
 
+## Cold boot relay to IPL3
+
+Four reciprocal cold NTSC boots on the same N64 used the development
+IPL3 timing ROM
+`92336da6fcaa74d8e5f0c67d88045c716dfbbcad018353a3058d427061afe893`.
+SummerCart64 was in ROM-direct mode with an Expansion Pak and the same
+four neutral controller responders. The immediate powered predecessor
+lasted approximately three seconds. The board measured off intervals
+of 5.020549 and 5.027848 s, and 30.021540 and 30.021271 s.
+
+| Boot | Relay command to first IPL3 USB arrival (ms) | First marker to post-RDRAM USB arrival (ms) | First marker to ELF (ms) | ELF to VI enable (Count) |
+| --- | ---: | ---: | ---: | ---: |
+| `marker-5a` | 1305.984…1306.217 | 101.221…101.690 | 141.430…142.408 | 43,697…43,726 |
+| `marker-30a` | 1981.776…1982.001 | 101.549…101.987 | 141.655…142.626 | 43,642…43,671 |
+| `marker-30b` | 1977.240…1977.505 | 104.570…105.116 | 141.239…142.251 | 43,663…43,692 |
+| `marker-5b` | 1299.732…1300.055 | 101.930…102.604 | 139.268…140.337 | 43,717…43,746 |
+
+The 30-second-minus-5-second differences in relay-to-marker were
++675.559…+676.017 and +677.184…+677.773 ms. The difference through to
+steady video GPIO service was +676.008 and +679.420 ms. The first
+resolved off-time difference is therefore present before the
+pre-RDRAM USB marker.
+
+At the first C entry, the raw Count reads were 7,771,794, 7,771,786,
+7,771,807 and 7,771,786 in test order. The first print Count was a
+further 8,546…8,548 later. The loader explicitly wrote zero to Count;
+its following sampled value was 15 on all four boots. Combining the
+two Count intervals, with the small gap across the reset omitted,
+puts Stage 1 entry to ELF at 6,724,472…6,782,635 Count across all
+boots. The two paired changes were +11,048…+11,564 and
++51,695…+52,211 Count. The phase guest's first field wrap and
+subsequent Joybus exchanges retained their normal cadence.
+
+The relay and video stamps are Teensy DWT reads. The USB arrival
+uses a host bridge to the same clock. The four first-marker clock
+translation widths are 0.224…0.324 ms. The Teensy clock-probe round trips
+and first Joybus issue-to-IRQ bounds remain in the capture. This
+measurement includes cartridge transport to the host. The
+pre-marker interval also includes relay actuation, power and
+reset behavior, earlier boot code, and the signed trampoline.
+The result applies to that combined interval.
+
+The standalone timing experiment uses the same ELF in all arms.
+Both configurations of the development header differ by the
+selector at ROM offset `2C08`, with identical signed trampoline bytes.
+The normal-message control ROM
+`e3e344cfcebfc61e45c9b543f2af7f7fab53be880d313038ef814fcce8922a4f`
+adds +676.097…+676.724 ms to the relay-to-marker interval and
+−1.096…+1.023 ms from the first marker to ELF. The original
+production-header phase ROM reproduces a +674.021 ms shift in
+relay-to-steady-video service with an ELF-to-VI-enable difference
+of −44…+12 Count. Across the nine captures, including the stock
+development pilot, VI enable to first wrap spans 783,508…783,621
+Count. Every capture completes 4,352 steady fields and 12 valid
+Joybus exchanges. The extra early GPIO callback in `marker-30b`
+is retained with its original DWT stamp.
+
+The independent default cold startup batches agree on all 853
+outcomes by ID. The strict #1157 checker records the same
+−808-byte opening in both. The exact ROMs, firmware, per-boot USB
+and Teensy logs, Count measurements, full batches and rerunnable
+verifier are in
+`Accu64Validation/runs/92336da6fcaa74d8e5f0c67d88045c716dfbbcad018353a3058d427061afe893/`.
+[Fixture and decoder](boot.md#timing-from-the-relay-command-through-ipl3)
+
 ## Paced LoadBlock and PipeSync
 
 The standalone ROM
