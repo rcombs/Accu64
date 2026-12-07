@@ -1841,6 +1841,37 @@ bytes differ only in the display revision and header checksum.
 [Fixture and decoder](memory-map.md#first-access-versus-elapsed-settling)
 
 
+## RDRAM MODE read address control
+
+Version 3 ROM
+`32c04d456cb2d6b302156cf26e18ebb5e16a14b069b04a12a05e40cedd116260`
+passed 96 seed-31 arms per boot on two independent direct SC64 NTSC
+cold boots with Expansion Pak and four neutral ports. The rebuilt
+version 1 and 2 fixtures retain their exact loadable images.
+
+| Early operation | Late MODE aperture (Count) | Late MODE code | Outside 24–25 |
+| --- | ---: | ---: | ---: |
+| None | +1,218…+1,392 | 23–27 | 12/32 |
+| MI gate only | +1,162…+1,302 | 22–27 | 18/32 |
+| Gated MODE read | +1,207…+1,344 | 25 | 0/32 |
+| Gated DEVICE_TYPE read | +1,177…+1,347 | 25 | 0/32 |
+| Gated ordinary uncached RDRAM read | +1,207…+1,347 | 25–26 | 2/32 |
+
+Every matched alternate-read bracket intersects the early-MODE
+arm's bracket. The DEVICE_TYPE loads returned `B4190010` and the
+ordinary loads returned their per-device sentinels. The data show
+convergence with a different addressed register and comparable
+behavior after a gated ordinary RDRAM transaction. The exact
+transaction phase and the effect of ungated ordinary reads remain
+open. Bit 28 of the MODE response keeps the same per-selector split
+as version 2. Selected ares and Mupen echo seed 31 throughout and
+pass the ordinary data checks. The archive under this ROM hash
+retains raw command and response words, timing brackets, and exact
+native receipts. The original cold manual calibration remains an
+independent holdout.
+[Fixture](memory-map.md#first-access-versus-elapsed-settling)
+
+
 ## Untouched Expansion Pak windows
 
 Version 4 of the pre-clear probe used ROM
@@ -2994,6 +3025,37 @@ outcomes by ID. The strict #1157 checker records the same
 per-visit results and full startup comparisons are in
 `Accu64Validation/runs/70e9981b58b3ee8a27bdcd1f7d2cf103bec372d41e13a86d25e5e62155f2962d/`.
 [Fixture and decoder](memory.md#indexed-d-cache-writeback-placement-and-ordered-reads)
+
+## Indexed D-cache ordered read locality and dwell
+
+Version 2 ROM
+`a0d9995eed6d93606e1ef714ee9acfcc5ab3e0f0e6416d299ca28d4a804935c2`
+passed all 180 functional arms on each of two cold direct SC64 NTSC
+boots with Expansion Pak and four neutral ports. The original
+placement fixture's loadable image matches its qualification.
+The backing, cached reload, and neighboring guard checks passed
+on both native engines as well.
+
+Actual issue-end to ordered-access dwell was 5, 68, or 1,028 Count.
+Every clean/dirty ordered-access phase bracket overlaps with
+H_START zero or visible. Clean blank same-row reads take 18 Count.
+The two different-row targets both take 22. Blank dirty-minus-clean
+ordered reads of the same-bank different row add one Count at the
+first two dwells and zero or one at the longest. The different-bank
+target gives −1…0 at all three. Visible scanout produces separate
+positive tails. With the same-bank different-row target, the
+ordered-read contribution beyond issue is +1…+24 Count even at
+1,028 Count dwell. The matching SYNC arm is 0…+1. These are signed
+paired observations at the measured phase and do not assign a
+writeback deadline.
+
+Pinned Mupen still reads in 1–2 Count and misses 81 of 90 signed
+through-order bands. Pinned ares reads in 18–21 Count and misses
+70 of 90. Both keep all final SYNC contrast bands. The ROM-hash
+archive retains all absolute brackets, raw data, exact components,
+and signed address/dwell comparisons.
+[Fixture](memory.md#indexed-d-cache-writeback-placement-and-ordered-reads)
+
 
 ## Serialized domain-1 PI timing under VI
 

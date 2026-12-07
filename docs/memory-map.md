@@ -281,6 +281,14 @@ and gate-only variation remain in the output as measurements. The
 version 1 sweep and manual cold calibration remain independent.
 [Console qualification](qualification.md#rdram-mode-first-access-and-elapsed-settling)
 
+Build `rdram-mode-auto-access.z64` for the version 3 access control.
+Two more arms use the same early gated load, with its address selected
+before the timed interval. They read DEVICE_TYPE at the same device
+selector or a guarded ordinary uncached word on that device. The
+decoder records these loads as their own raw values. Only MODE loads
+contribute to the decoded current code and bit-28 observations.
+[Access control qualification](qualification.md#rdram-mode-read-address-control)
+
 
 ## Interpret the report
 

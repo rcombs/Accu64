@@ -518,6 +518,31 @@ read bounds the first observation by this CPU path. Visibility to a
 different bus client needs its own observation.
 [Console qualification](qualification.md#indexed-d-cache-writeback-placement-and-ordered-reads)
 
+Build `dcache-index-order-rows.z64` for the version 2 locality
+and dwell control. Every arm sweeps the same indices with either
+all clean lines or one dirty final line. The first ordered access is
+SYNC or an uncached read of one of these physical words:
+
+| Ordered read | Address |
+| --- | --- |
+| Written backing word | `181FF0` |
+| Another word in the same 2 KiB row | `181FF8` |
+| Another row in the same 1 MiB bank | `1817F8` |
+| Same row offset in the other 1 MiB bank of the device | `081FF8` |
+
+The bank comparison follows the documented per-megabyte active
+page organization. [N64 Programming Manual](https://ultra64.ca/files/documentation/online-manuals/man/pro-man/pro04/04-03.html)
+
+A cached wait requests 0, 64, or 1,024 Count from the end-of-issue
+stamp. The launch delay moves in the opposite direction for matched
+read phase. Both actual apertures remain in the report, along with
+the dirty-minus-clean issue, dispatch, read, through-order, and final
+SYNC measurements. Through-order minus issue exposes the signed
+contribution of the suffix, independently of data and guard checks.
+The dwell anchor is an instruction-issue timestamp. Publication to
+other bus clients remains a separate observation.
+[Locality control qualification](qualification.md#indexed-d-cache-ordered-read-locality-and-dwell)
+
 ## Serialized domain-1 PI DMA under VI scanout
 
 The standalone `pi-serial.z64` uses generated ROM test data.
