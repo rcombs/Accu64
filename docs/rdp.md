@@ -1891,6 +1891,57 @@ list, independently of the motivating SM64 trace.
 decodes the raw samples and checks the reported ordering.
 [Raw report format](results.md#text)
 
+### Matched post-yield DPC wrap checkpoint
+
+`rdp-pending-wrap.z64` uses a fixed Count schedule to replay the
+graphics offers on the CPU. A separate RSP body raises yielded
+and final SP completions without writing DPC. The first END
+offers 13,728 bytes of original shaded-Z commands and padding.
+After the second SP completion, a lower START and END offer
+the same 5,728-byte successor used by the contiguous END-only
+control. A measured sample before the release target records
+START, END, CURRENT, STATUS, raw MI, SP_STATUS and VI_CURRENT.
+SP is parked during the measured tail. VI crosses an empty
+field before being stopped.
+
+The unheld wrap and linear cases use the same absolute program
+schedule and command bytes. The held cases assert FREEZE before
+the old offer and clear it at the release target. The empty-old
+control offers the same successor with the first range empty.
+Both layouts verify distinct old and new RGBA16 footprints,
+the untouched background, depth hash, guards, and each SP and
+DP acknowledgement. The trailing pad precedes the last draw
+so terminal CURRENT and raw DP can be observed separately.
+
+```sh
+gmake -C tests/rdp_pending_wrap N64_INST=/path/to/pinned/libdragon
+python3 tools/check_rdp_pending_wrap.py report.bin --check \
+  --reference cold-a.bin --reference cold-b.bin --summary
+```
+
+The score separates comparison eligibility from timing. The
+layout, command hashes, offered registers and values, and the
+starting state must agree. The timed write apertures must
+also fit the fixed schedule. GCLK is retained and exact raw
+matches are counted separately. An unmatched state reports
+its earliest sampled staging difference. A matched cut grades
+the first negative-to-positive brackets for latch clearing,
+successor CURRENT, terminal CURRENT and raw MI.DP independently.
+The timing reference spans the reciprocal hardware visits for
+that mode and visible checkpoint.
+An event already true at the cut retains its raw positive
+observation with no fabricated lower bound. The signed
+successor-to-terminal and terminal-to-DP intervals are separate.
+
+The [long post-SP tail](#long-mapped-rdp-tail-after-final-sp)
+and the [pre-yield producer](#mapped-rdp-backlog-before-the-first-graphics-yield)
+exercise larger lists with actual RSP END production and visible
+scanout. The new checkpoint lets the offer schedule remain fixed
+while measuring mapped RDP service. The [paced LoadBlock
+control](#transfer-size-before-the-second-end) keeps texture
+service independently observable.
+[Console qualification](qualification.md#matched-post-yield-dpc-wrap-checkpoint)
+
 ### RSP range handoff after upper fetch with paint outstanding
 
 This standalone fixture uses a leading PipeSync, one large opaque
