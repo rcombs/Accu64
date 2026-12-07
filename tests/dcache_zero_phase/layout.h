@@ -1,0 +1,30 @@
+#ifndef DCACHE_ZERO_PHASE_LAYOUT_H
+#define DCACHE_ZERO_PHASE_LAYOUT_H
+
+#define HALF_LINE 384
+#define CACHE_BYTES 8192
+#define WINDOW_BYTES 1024
+#define LINE_BYTES 16
+#define PREFIX_LINES 8
+#define OLD_FILL 0x71946a1d
+#define OLD_VICTIM 0x28c6539b
+#define VICTIM_TAG 0x93af4705
+
+/* The first word is an input. The remainder is uncached output. */
+#define DELAY 0
+#define EDGE_LO 4
+#define EDGE_HI 8
+#define PREVIOUS 12
+#define CURRENT 16
+#define STORE_START 20
+#define FIRST_EIGHT 24
+#define STORE_END 28
+#define END_BEAM 32
+#define END_BEAM_COUNT 36
+#define ALIAS_START 40
+#define ALIAS_END 44
+#define TARGET_START 48
+#define TARGET_END 52
+#define SAMPLE_BYTES 56
+
+#endif
