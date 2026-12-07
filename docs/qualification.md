@@ -301,6 +301,44 @@ independent evidence.
 
 [Fixture and result fields](memory-map.md#canonical-sp-imem-doubleword-load)
 
+## Canonical SP DMEM doubleword load
+
+The exact candidate ROM
+`a7aa3c0c0c1b7e3c4618f866a4a02f7e8c339920c236f76f23082a8f7ff54614`
+used libdragon `e356bf3f56f7` on a cold direct SummerCart64 NTSC boot
+with an Expansion Pak and four neutral controllers. The companion
+syscall reported Cause `00000020` and EPC `8013DD20`, with BD clear.
+
+Manual ID 1300 used that CPU instruction slot. Its uncached DMEM LW
+returned `91A2B3C4` from `A4000240`, and the uncached RDRAM LD
+returned `2E3D4C5BA4B3C2D1`. The DMEM LD armed at the same slot
+with SP_STATUS `00000001` and produced no normal or general
+exception result over the 8.010-second host observation.
+
+A separate cold boot of the same ROM rechecked ID 1298 after
+sharing the implementation. The IMEM LD had the same tested CPU
+slot and SP_STATUS and remained armed throughout its 8.000-second
+observation. The syscall control passed in both boots. All 852
+existing default outcomes matched by ID. ID 1300 adds one manual
+skip to the default batch.
+
+The independent DMEM cartridge used a different seed and returned
+`30410203` for LW in 184 Count. Its LD arm also published only the
+armed record in the reported eight-second window. On that earlier
+ROM, selected Mupen `5f70473` returned `3041020340511213`. The
+combined candidate `795c577a` held the load at the issued PC while
+Count advanced by 3,134,084. The 184-Count result belongs to the
+independent diagnostic. The Accu64 score covers the aligned
+canonical address with the RSP halted and DMA idle.
+
+The archive under
+`Accu64Validation/runs/a7aa3c0c0c1b7e3c4618f866a4a02f7e8c339920c236f76f23082a8f7ff54614/`
+contains the full default comparison, exact ROM, raw USB frames,
+bounded observation receipts and independent physical and native
+DMEM evidence.
+
+[Fixture and result fields](memory-map.md#canonical-sp-dmem-doubleword-load)
+
 ## Untouched Expansion Pak windows
 
 Version 4 of the pre-clear probe used ROM
