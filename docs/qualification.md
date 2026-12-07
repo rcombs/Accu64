@@ -1570,6 +1570,72 @@ packets, signed comparisons and default startup batches are in
 [Fixture and decoder](memory-map.md#cpu-opcode-fetches-and-dependent-loads-in-idle-sp-memory)
 
 
+## Uncached RDRAM opcode timing within a VI line
+
+Two independent direct SummerCart64 cold boots ran ROM
+`9e472b44779608ead3ef7962a05a46aab1b449f769d504a8cb67f0a7474a5b25`
+from `1ab43d0` with libdragon `e356bf3f56f7`, NTSC, Expansion Pak,
+four neutral ports and 5.030 seconds off. Each completed 544
+within-line trials and 48 independent crossing trials. Device
+idle state, executed results, code guards and refresh restoration
+passed throughout. Each section primes its setup and call path
+before its first measured opening deadline.
+
+| Tight loop with actual inner opening intersecting +550…+850 Count | N64 cold A inner / outer | N64 cold B inner / outer | Selected and opt-in ares inner / outer |
+| --- | ---: | ---: | ---: |
+| Visible line 114 | 331–363 / 432–465 | 330–359 / 432–466 | 323–324 / 414–416 |
+| Visible line 192 | 315–330 / 408–424 | 315–330 / 408–425 | 323–324 / 414–416 |
+| Closed H_START, both lines | 297 / 381–388 | 297 / 381–387 | 297 / 381–382 |
+
+At line 114, overlapping openings put ares 6–40 Count early in the
+inner bracket and 16–52 early in the cached outer bracket. The
+line 192 envelopes overlap. Selected Mupen returns 297 inner and
+381 outer Count throughout the tight sweep, and misses both visible
+lines. The warm tight loop takes 9 inner and 13 outer Count on N64.
+The equal-slot untaken control takes 297 inner Count with H_START
+closed, and also varies with visible phase. The Count-only control
+takes 33 inner Count closed and 33–57 visible at line 114.
+
+The independent 64-NOP arms keep H_START closed. All early arms
+stay within the selected line. All late arms cross one transition.
+The two hardware boots record these inner Count ranges:
+
+| Late crossing | Vertical window | Line 114 | Line 192 |
+| --- | --- | ---: | ---: |
+| Refresh paused | Closed | 1,072–1,076 | 1,072–1,074 |
+| Refresh enabled | Closed | 1,106–1,112 | 1,105–1,111 |
+| Refresh paused | Passing | 1,088–1,095 | 1,092–1,098 |
+| Refresh enabled | Passing | 1,125–1,133 | 1,129–1,136 |
+
+For same-visit pairs with intersecting actual openings, enabling
+refresh adds 31–38 Count with the vertical window closed and 30–43
+with it passing. Passing the vertical window with refresh paused
+adds 16–25 Count. All early signed counterparts are −1…+1 Count.
+Hardware pause brackets are 1,512–3,554 Count. Both ares builds
+and selected Mupen miss the late gate-dependent delays. Mupen
+also lacks a shared opening bracket in several early cases.
+The decoder keeps missing phase overlap separate from signed
+measured timing and keeps the crossing grade separate from
+the visible within-line grade.
+
+The native comparison used lock `99bc6cf13fac`, selected ares
+`e6ce4fd2593f`, opt-in ares `4f6ef2354084` and Mupen core
+`e99136f6a711`. The ranges qualify the authored instruction schedule and measured
+video apertures.
+
+[Fixture and decoder](memory-map.md#uncached-rdram-opcode-timing-within-a-vi-line).
+The validation archive under this ROM hash retains the raw console
+and native packets, loaded component pins, complete splits and
+beam brackets, and default startup transcripts.
+
+Full cold startup used main `5d007c0` and candidate `1ab43d0`.
+All 872 outcomes match between the exact main repeat and candidate.
+The first main boot captured the previously documented #1144
+sampling transient in immediate arm 4. The immediate sequential
+read returned END/CURRENT/STATUS `270318/270310/0E2`.
+The held read reached `270318/270318/062` and FullSync completed.
+The archive retains both main captures and the candidate capture.
+
 ## Automatic RDRAM MODE readback
 
 Standalone ROM
