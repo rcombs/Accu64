@@ -160,6 +160,45 @@ have separate timing boundaries.
 [Console qualification](qualification.md#cpu-opcode-fetches-and-dependent-loads-in-idle-sp-memory)
 
 
+## Automatic RDRAM MODE readback
+
+The standalone `rdram-mode-auto.z64` uses a development libdragon
+header to retain the final automatic MODE command for each mapped
+device. The signed trampoline and the normal boot calibration stay
+in use. The ledger keeps the submitted word, since the live current
+field at readback does not identify the submitted seed.
+
+The CPU runs the measurement code from halted SP IMEM and keeps the
+whole plan and capture in DMEM. The guest checks a quiet blank boot,
+keeps RI refresh enabled, and parks MI repeat for single writes. It
+restores the incoming MI latch and each device's exact boot command.
+It checks a private sentinel on every installed device and restores
+all original words in those scratch ranges.
+
+Each device has a read-only blank, ascending and descending seed
+sweeps from 26 to 36, and a seed-31 holdout approached from 28 and
+34. The sweeps keep two separately gated raw CPU MODE reads per
+write. The history, blank and restoration rows keep a delayed third
+sample. A read-only first absent address supplies a separate bus
+control. Raw words, non-current bits, Count brackets, signed
+code-minus-seed and inter-read changes are exported. The guest
+measures automatic readback. The boot's manual data-survival
+calibration stays outside the timed test.
+
+```sh
+gmake -C tests/rdram_mode_auto N64_INST=/path/to/pinned/libdragon \
+    LIBDRAGON_CHECKOUT=/path/to/pinned/libdragon-source
+python3 -B tools/check_rdram_mode_auto.py report.bin \
+    --reference cold-a/report.bin --reference cold-b/report.bin --check-readback
+```
+
+The readback check finds seeds with two consistently non-echoed
+samples in both references. It flags a seed when every observed
+pair echoes it. The distributions and raw words retain room for
+individual matches, history and rare readings.
+[Console qualification](qualification.md#automatic-rdram-mode-readback)
+
+
 ## Interpret the report
 
 `ACCU64/1 MEMMAP` lines contain the decimal test ID, then four
