@@ -3106,6 +3106,43 @@ The archive under `Accu64Validation/runs/2d6f2a4836b646a6e5c6c08f56a5b4aa2b8357b
 keeps both ROMs, raw USB captures, endpoint brackets and
 byte-identical replays on Mupen `4ed92d59` and ares `7e095cd1`.
 
+## Cached zero-fill within one VI line
+
+The original `bc56e4b44114337e886f66061fdd1b83b69ceee7391fb4a44b85afba965b948f`
+packets reverify all 60 arms in both direct cold captures.
+The reciprocal H_START cartridge
+`3e795536687277c73038968b98785df07d58c38bb18b5de01d90e13d91a7b352`
+passed all 120 arms per direct SummerCart64 NTSC cold boot,
+with Expansion Pak and four neutral controllers. Its latest
+eight-line cutoff was within +2,632 Count of the observed
+beam edge. The warm 64-line store body took 257 Count in
+every hardware and native arm.
+
+| First eight lines | Original hardware | Four-gate hardware |
+| --- | ---: | ---: |
+| Visible minus closed, clean +192 | −1…+1 | −1…+1 |
+| Visible minus closed, clean +992 | +18…+32 | +26…+32 |
+| Visible minus closed, dirty +192 | +7…+8 | +7…+9 |
+| Visible minus closed, dirty +1632 | +44…+56 | +50…+56 |
+| Later minus earlier H_START, clean +192 | | +7…+20 |
+| Later minus earlier H_START, dirty +1632 | | −22…−10 |
+
+The two reciprocal translation effects recur with the same
+sign on each boot. Selected ares and Mupen report within
+one Count of zero on both translated contrasts. The
+measurements establish aperture-dependent service in this
+probe. They leave the individual VI fetch slots unobserved.
+
+| Raw packet | SHA-256 |
+| --- | --- |
+| N64 A | `099f98c9fde8f6276acd35b758c835deb1f59dda1e8627ba3430e816a3c0b758` |
+| N64 B | `8fd891565e13f4e1e18f02c70b70d6ec52039ccf3a8ec8f9fd3368ee647f68a1` |
+| ares | `022a794e29f6f793e594427c361fad63b82823e1956be78c9ca09e02be286f6a` |
+| Mupen64Plus | `542683d07cb725896561629ba88defbbfb13a74497bd1e3d7e8b8b5d2586bb6d` |
+
+[Fixture and decoder](memory.md#cached-zero-fill-within-one-vi-line)
+
+
 ## Indexed D-cache writeback and invalidate under VI
 
 Standalone ROM
@@ -10510,6 +10547,43 @@ still completed.
 
 The exact ROM, raw cursor sequences, signed comparisons and
 optical captures are archived by ROM SHA-256.
+
+## DMA-idle RSP loop and straight-line pacing
+
+ROM `8e1302915e4b75e82645115d3f7b9069409f8bb0f53c3610b3edb544d0f30095`
+passed all 18 functional arms on each of two direct SummerCart64
+NTSC cold boots with Expansion Pak and four neutral controllers.
+All SIG, BREAK, checksum, terminal-PC and IRQ/ACK checks passed.
+The matched bodies have three dynamic instructions per iteration.
+
+| Body or paired contrast | N64 CP0 Count interval |
+| --- | ---: |
+| Taken loop, 128→256 slope | 2.914…3.070 per iteration |
+| Straight-line, 128→256 slope | 2.148…2.305 per iteration |
+| Unrolled fallthrough, 128→256 slope | 2.156…2.305 per iteration |
+| Loop minus straight line at 256 | +185…+206 |
+| Fallthrough minus straight line at 256 | −10…+10 |
+
+This directly measures scaling without loop redirects, with
+an untaken branch-decode control. #1025 provides the
+independent operand and taken-branch ground truth. Selected
+ares overlaps every signed timing band. Selected Mupen
+delivers the event with effectively no resolved slope. No
+experimental issue-clock overlay was used for these packets.
+
+| Raw packet | SHA-256 |
+| --- | --- |
+| N64 A | `a1b5cbc7e4bf1945594247c14ac54e15ce15bc76d8798d97b27c5da102d19f0d` |
+| N64 B | `f5ad7c06a0cf1d4c4832131458c54ee4df2db8013f9c25a68a6410427f716c0a` |
+| ares | `badcd82bdcff51c749631b6ff899b1d66a5f8cc0e03003c80ba583770c39410e` |
+| Mupen64Plus | `22ae2236d767135dc672e406221db397a6d1886af673b490a87a4e4dbd7af659` |
+
+Both this fixture and the cached zero-fill phase comparison
+use reference lock `f48b11ac…`. The ROM-indexed archives
+retain the raw packets and exact component pins.
+
+[Fixture and decoder](rsp.md#dma-idle-rsp-loop-and-straight-line-pacing)
+
 
 ## DMA-idle BREAK and branch loop length
 

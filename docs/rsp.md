@@ -437,6 +437,33 @@ The acceptance ranges apply to the tested observer and workloads.
 [Console qualification](qualification.md#dma-idle-break-and-branch-loop-length)
 [Raw result format](results.md#text)
 
+### DMA-idle RSP loop and straight-line pacing
+
+The standalone `rsp-scalar-pacing.z64` complements #1025 and
+#1030 with a straight-line comparison. For 32, 128 or 256
+iterations, it times three dynamically equal instruction bodies.
+Each triplet decrements a counter, executes BNE or a register-only
+instruction, and increments a second counter. The loop takes N−1
+backward branches. The unrolled fallthrough uses always-false BNE
+and the straight-line body uses ADDU in the same slot. The two
+final counters, terminal PC and code/data guards witness execution.
+Both branch forms exercise their delay slots.
+
+SP DMA, scanout and other bus clients are idle. Only SP is
+unmasked at MI and CPU exception delivery is disabled. The
+CPU polls cached CP0 Count/Cause between release and IP2,
+then records raw MI.SP, SIG0/SIG1, HALT/BROKE, and the ACK.
+The decoder retains per-visit signed timing and length slopes
+independently of the functional checks.
+
+```sh
+gmake -C tests/rsp_scalar_pacing N64_INST=/path/to/pinned/libdragon
+python3 -B tools/check_rsp_scalar_pacing.py report.bin \
+    --reference cold-a.bin --reference cold-b.bin --check-timing
+```
+
+[Console qualification](qualification.md#dma-idle-rsp-loop-and-straight-line-pacing)
+
 ### Ordinary DMA prefix to BREAK
 
 ID 1027 runs one program with 24 pairs of short RSP-issued descriptors.

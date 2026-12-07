@@ -480,6 +480,32 @@ AA1 minus blank, dither-filter and dirty-minus-clean contrasts. The
 bands describe this fixed layout and phase.
 [Console qualification](qualification.md#cached-byte-stores-under-aa-scanout)
 
+### Cached zero-fill within one VI line
+
+The standalone `dcache-zero-phase.z64` keeps VI_ORIGIN, NTSC
+geometry and the timed store instructions fixed. It measures
+warm target, clean alias and dirty alias cache preparation.
+The 382→384 VI_CURRENT bracket anchors five launch ages.
+The first Count cut follows eight 16-byte cache lines and
+the second follows 64. All MMIO and backing checks fall
+outside the timed store body.
+
+The gate arms use H_START zero and three 640-dot windows.
+The two translated windows move both endpoints by −64 and
++64 dots from `006C02EC`. Two visits reverse gate and phase
+order. The decoder retains both raw Count apertures and only
+pairs intersecting opening bounds. It accepts original two-gate
+packets separately from the four-gate version.
+
+```sh
+gmake -C tests/dcache_zero_phase N64_INST=/path/to/pinned/libdragon
+python3 -B tools/check_dcache_zero_phase.py report.bin \
+    --reference cold-a.bin --reference cold-b.bin --check-timing
+```
+
+[Console qualification](qualification.md#cached-zero-fill-within-one-vi-line)
+
+
 ## Indexed D-cache writeback placement and ordered reads
 
 The standalone `dcache-index-order.z64` sweeps all 512 resident
