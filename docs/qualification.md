@@ -11268,6 +11268,60 @@ full startup comparisons are in
 `Accu64Validation/runs/c0cec6d8587d5e1d282d38c8d51314dbd2e8b4c13de3c9860815ce04ff222ef8/`.
 [Fixture and decoder](rdp.md#raw-dp-and-graphics-publication-at-the-vi-mailbox-deadline)
 
+## Active DPC at the VI mailbox deadline
+
+Standalone ROM
+`78f912a5a3f6256e30a454d6e89f90f2b5201ec25428c2bdb9aaa1e105ec75c0`
+completed 36 arms per cold boot on two independent direct NTSC
+SummerCart64 boots, with four neutral controllers, an Expansion Pak,
+and libdragon `e356bf3f56f7`. The original deadline and publication
+cartridges retain identical loaded ELF segments.
+
+| Command arm | Offered bytes | Unread at the second VI | RSP release to terminal CURRENT | RSP release to raw MI.DP | VI tokens taken |
+| --- | ---: | ---: | ---: | ---: | --- |
+| Short NoOp | 568 | 0 | −29…+523 Count | +145…+742 Count | 1, 2 |
+| Short draw | 568 | 248 or 328 | +295,953…+321,735 Count | +296,310…+321,601 Count | 1, 3 |
+| Padded NoOp | 33,080 | 0 | +8,096…+8,747 Count | +8,275…+8,645 Count | 1, 2 |
+| Padded draw | 33,080 | 32,760 or 32,840 | +304,131…+304,964 Count | +304,607…+304,882 Count | 1, 3 |
+
+At each loss, START and END describe the accepted range and both pending
+bits are clear. STATUS is `160` or `168`, with DMA, command and pipe busy.
+MI.DP stays clear throughout the 69–96 Count DPC aperture and IRQ routing
+is enabled. The receiver is waiting on an empty graphics slot with a live
+owner. It retains token 1 and later receives token 3. The drained NoOp
+controls have STATUS `80` and already acknowledged DP by that VI. Every
+arm passes the independent surface and SP/DP ACK checks. Short-draw phase
+2 in the reversed visit has a distinct late mode on both boots and stays
+in the reference. The terminal CURRENT-to-DP brackets include zero at the
+available polling resolution.
+
+Pinned ares `841f2315` reproduces the exact second-VI unread bytes and
+mailbox outcomes. Its padded draw reaches terminal CURRENT
+28,376–29,678 Count late and raw DP 28,622–29,120 Count late. Its padded
+NoOp raw DP is 7,761–8,499 Count early. Pinned Mupen `7752523d` drains
+all draw arms before the second VI and always consumes tokens 1 and 2.
+Both engines pass the functional render and mailbox consistency checks.
+
+The physical tutorial samples at q1696 and q1702 give 29,728 and 41,040
+unread bytes at the lost posts, with DMA busy, no pending START/END and
+MI.DP clear. This standalone test uses private fills, marker pixels and
+NoOps. The reference bands come from the authored fixture.
+
+The complete default startup batches matched all 853 outcomes by ID
+on current main `50266e4` and candidate `d631b2b`. Both current-main
+boots pass the strict #1157 decoder and record −728 bytes at the first
+blank opening. The candidate records the documented −808-byte opening.
+The archived pre-change `a78313e` boot has the same raw CURRENT, STATUS,
+MI and Count brackets at that opening, including the later idle read.
+All three default ELFs differ only in the displayed revision.
+The original #1157 timing bound remains in effect.
+
+The exact ROM and independent wire captures, pinned emulator packets,
+signed timing contrasts and full startup comparison are in
+`Accu64Validation/runs/78f912a5a3f6256e30a454d6e89f90f2b5201ec25428c2bdb9aaa1e105ec75c0/`.
+[Fixture and decoder](rdp.md#active-dpc-at-the-vi-mailbox-deadline)
+
+
 ## Mixed incoming IMEM and DMEM FIFO
 
 ID 1108 was built from `910f040` using the pinned SDK. ROM
