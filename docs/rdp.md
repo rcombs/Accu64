@@ -1252,6 +1252,39 @@ checks use the standalone workload. The one-entry VI mailbox
 is covered separately by #380.
 [Console qualification](qualification.md#long-mapped-rdp-tail-after-final-sp)
 
+#### Mapped RDP backlog before the first graphics yield
+
+The standalone `rdp-vi-pre-yield.z64` keeps the long-tail list,
+framebuffer, texture and depth checks, and two launch halflines.
+A synthetic RSP producer offers 28 groups at release, offers the
+next 28 on a CPU signal, then waits for the yield request. The CPU
+samples accepted START/END/CURRENT/STATUS after each burst and
+records raw MI in the same Count brackets. It samples again on
+first yielded SP, checks the resumed PC and SIG state, and ACKs SP.
+
+At the fixed resume deadline the RSP offers the remaining 24
+groups and the only FullSync, then signals final graphics SP.
+The inherited observer retains the fixed cursor cuts after this
+release and separately brackets terminal CURRENT and raw MI.DP.
+Each phase visits visible scanout and H_START zero in reciprocal
+order. The 64 KiB mapped arena has room for the full list and uses
+one contiguous range. IDs 1145 and 1151 supply actual wrap controls.
+
+```sh
+gmake -C tests/rdp_vi_fetch N64_INST=/path/to/libdragon rdp-vi-pre-yield.z64
+python3 -B tools/check_rdp_pre_yield.py report.bin --check-timing \
+  --reference cold-a.bin --reference cold-b.bin --summary
+```
+
+The decoder grades backlog and tail separately. The backlog grade
+checks absolute unread bytes at four milestones and the joint
+visible-minus-blank contrast before and at yield. Tail grading
+uses final SP to terminal CURRENT, final SP to raw DP, and terminal
+CURRENT to raw DP. Signed differences and raw samples are available
+independently. Match the standalone ROM and physical layout when
+selecting reference packets.
+[Console qualification](qualification.md#mapped-rdp-backlog-before-the-first-graphics-yield)
+
 #### Long post-SP tail with far and near depth clears
 
 The companion `rdp-vi-post-sp-depth.z64` uses the same 59,568-byte
