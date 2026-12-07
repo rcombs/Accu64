@@ -3431,7 +3431,10 @@ static void score_visibility512(struct visibility_run *r, unsigned phase, unsign
                 (late && (r->first_busy || r->second_busy || r->waits))))
         r->failed |= VIS512_WAIT_TIMING;
     const int32_t center = irq_center[phase][arm];
-    const int32_t irq_hi = arm && !late ? 152 : center + 20;
+    int32_t irq_hi = arm && !late ? 152 : center + 20;
+    /* A seam read still busy at both samples can take another CPU poll. */
+    if (!late && arm == VIS512_SEAM_READ && r->first_busy && r->second_busy && r->waits)
+        irq_hi = 154;
     const int32_t irq_lo = (int32_t)(r->irq.lo - r->irq.release);
     if (irq_lo < center - 20 || (int32_t)r->irq.hi > irq_hi)
         r->failed |= VIS512_IRQ_TIMING;
@@ -3937,10 +3940,10 @@ static void dmem_read_once(struct dmem_read_run *r, uint32_t start)
 {
     volatile const uint32_t *const word = short_sp_dmem + RSP_STARTUP_SUM / 4;
     uint32_t before, after, data;
-    /* Keep all four instructions in one I-cache line so a refill cannot
-     * land between the Count reads. SP_STATUS probes stay outside. */
+    /* Start in the first half of an I-cache line so the trailing Count
+     * read has room before the next line fetch. SP_STATUS stays outside. */
     __asm__ volatile(
-        ".balign 16\n\t"
+        ".balign 32\n\t"
         "mfc0 %0,$9\n\t"
         "lw %1,0(%3)\n\t"
         "or %1,%1,$0\n\t"
@@ -4063,12 +4066,12 @@ __attribute__((cold)) static void dmem_read_during_dma(struct accu_result *resul
             const unsigned j = v & 1 ? DMEM_READ_PHASES * DMEM_READ_ARMS - i - 1 : i;
             const unsigned phase = j / DMEM_READ_ARMS, arm = j % DMEM_READ_ARMS;
             struct dmem_read_run *const r = &dmem_read_runs[v][phase][arm];
-            const bool complete = measure_dmem_read(r, arm, phase);
-            if (complete)
-                score_dmem_read(r, arm, phase);
-            failure |= r->failed << (arm * 8);
-            if (!complete)
+            if (!measure_dmem_read(r, arm, phase)) {
+                failure |= r->failed << (arm * 8);
                 goto done;
+            }
+            score_dmem_read(r, arm, phase);
+            failure |= r->failed << (arm * 8);
         }
     }
 done:
