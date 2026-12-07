@@ -78,6 +78,50 @@ are retained as observations. The profile applies to
 the measured libdragon ELF launch through SummerCart64
 direct mode. [Console qualification](qualification.md#cold-dpc-start-without-end)
 
+## Cold boot phase and drift
+
+The standalone `boot-phase.z64` starts its Count bracket at the first
+ELF instruction. The hook records inherited VI programming and CURRENT
+before entering libdragon. The guest then records the beginning of
+`main`, the writes that program a fixed progressive NTSC mode, and
+CURRENT immediately before and after VI_CONTROL enables it. The first
+beam step, first field wrap and first raw MI.VI assertion each retain
+the last and first samples around the event. CPU interrupt delivery is
+deliberately masked through that raw assertion, then enabled for the
+first libdragon VI callback. The callback is a software timestamp.
+
+A private PIF packet identifies port 1 with `0xFF` after the first wrap.
+The next five fields with scheduled reads provide an early cadence
+witness. Additional neutral reads act as cross-clock anchors through
+field 4,336. Each transfer retains its WR64B and RD64B writes, first raw
+MI.SI bounds, ACK and returned data. The guest records 4,352 VI callbacks
+and brackets a late field wrap. The decoder separates startup Count
+intervals, including phase relative to VI enable, from the later Count
+per field computed over 256-field spans.
+
+```sh
+gmake -C tests/boot_phase N64_INST=/path/to/pinned/libdragon
+python3 tools/check_boot_phase.py report.bin --board-log board.txt --summary
+```
+
+The optional board input contains an LMH1980 GPIO callback series and
+Joybus dispatch brackets on one free-running Teensy cycle counter. The
+decoder retains the 32-bit stamps, unwraps the board counter and aligns
+the clocks using the matched Joybus transactions. It separates the
+first GPIO service from the first run of eight consecutive spacings
+within 5% of the late period. Both the leading records and later
+spacing outliers stay in the trace. The per-poll count comparison
+uses only a phase range and the observed late-period spread. Omit `--summary` for all per-boot samples.
+A GPIO callback can run late when Joybus occupies the shared handler.
+The acquisition records callback work and possible proximity to a
+Joybus dispatch. It measures service of the external signal, with the
+electrical edge time and relay switching delay outside its bounds.
+
+Use the same ROM and controller setup across cold boots. For the
+TAS-Mini capture, the board image and launch sequence are fixed and the
+sham disarms only timestamp recording. Timing is observational.
+[Console qualification](qualification.md#cold-boot-phase-and-drift)
+
 ## Investigate a mismatch
 
 - **100 differs and 150 matches.** Check the ELF entry address and trace the actual boot jump. A fixed jump to libdragon's original `_start` can start `main` while bypassing the observer. Entry observation rows skip with reason 1 when its marker is absent. [ELF entry observer](../src/boot_entry.S)
