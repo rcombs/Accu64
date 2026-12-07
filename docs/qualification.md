@@ -292,6 +292,62 @@ firmware images and verified comparisons are in
 `Accu64Validation/runs/40875fcbead0d4912435d09bb8db98360e92cfa6eec62b6e749d9163a8e07ecb/`.
 [Fixture and decoder](boot.md#cold-boot-phase-and-drift)
 
+## Cold VI mailbox and first Joybus reads
+
+Standalone ROM
+`2f3afb5cf913653a70ee54fd14e6ddd6cb10041e5684d900ec2624ad8142cdf0`
+completed on two independent cold NTSC direct SummerCart64 boots
+with an Expansion Pak, four neutral controllers, and libdragon
+`e356bf3f56f7`. All three arms verify both READ packets and consume
+two VI tokens. The long-running boot-phase ROM retains the same
+loaded ELF segments as its qualified cartridge.
+
+| Schedule | Beam and token at first READ | Received tokens | Successful posts after first request | First to second READ request |
+| --- | --- | --- | ---: | ---: |
+| Cold entry | 174, token 1 | 1, 2 | 1 | 526,619–526,690 Count |
+| Earlier request | 0, empty | 1, 2 | 2 | 784,625–784,666 Count |
+| Later registration | 174, empty | 2, 3 | 2 | 1,310,176–1,310,240 Count |
+
+The cold arm registers its mailbox at +1,037–1,089 Count relative
+to VI enable. The first raw VI bracket is +2,955–3,046 at half-line
+2. The first software post follows raw MI.VI by +305–422 Count in
+this polling dispatcher. The next post occurs +526,543–526,601
+Count after the first request. After the first READ completes, the
+first receive takes 159–253 Count and the second takes
+438,416–438,544. The first wrap is +783,496–783,627 from enable.
+
+The earlier request starts before the first raw VI. That first edge
+arrives during SI and still supplies token 1. In the later-registration
+arm the dispatcher observes and ACKs that edge about 21k Count before
+registration. With no first post, the request interval grows by
+783,497–783,611 Count relative to the cold arm within each boot.
+
+Pinned ares `841f2315` and Mupen `7752523d` both match the three
+token orders, raw/ACK checks and half-lines at the first READ with
+the same programmed startup and four neutral ports. Their cold
+second-receive waits are 2,144–2,320 and 2,321–2,456 Count longer
+than the console brackets, respectively. The raw SI intervals and
+the post and consume brackets remain separate in the archive.
+At ELF entry SC64 and Mupen both read H_SYNC/BURST as `7FF/1`.
+Ares reads `0/0`. The guest then programs both registers.
+
+The stock q0 to q1 opening motivated this control. The standalone
+guest uses its own VI programming, software dispatcher and PIF data.
+Mupen retains the first token with this programmed startup. The
+upstream cause of the stock split remains open.
+
+All 853 default outcomes matched by ID between current main
+`316ff37` and candidate `9333ffa` on cold direct SC64. The
+separate #1157 decoder reports the known −808-byte opening with
+the same CURRENT and offer-relative Count brackets in both runs.
+The default ELFs differ only in the displayed revision.
+
+The exact ROM, raw independent console and native packets, signed
+Count comparisons and full startup transcripts are in
+`Accu64Validation/runs/2f3afb5cf913653a70ee54fd14e6ddd6cb10041e5684d900ec2624ad8142cdf0/`.
+[Fixture and decoder](boot.md#cold-vi-mailbox-and-first-joybus-reads)
+
+
 ## Cold boot relay to IPL3
 
 Four reciprocal cold NTSC boots on the same N64 used the development
