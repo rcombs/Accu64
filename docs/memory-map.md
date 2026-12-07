@@ -200,6 +200,37 @@ is retained.
 [Console qualification](qualification.md#dependent-sp-local-cpu-accesses-by-instruction-issuer)
 
 
+## Absent RDRAM loads from halted SP DMEM
+
+The standalone `sp-rdram-absent.z64` places an authored CPU
+body at `A4000A00`. It runs 120 groups with the same branch
+decisions and instruction count in both arms. At one fixed
+opcode slot, the LW reads `A0BB0804`, or the sham writes zero
+to the same register with ADDU. The returned checksum depends
+on the zero result and the final branch path. Four visits
+alternate which arm runs first.
+
+The guest requires 8 MiB, the measured MI version and enabled
+refresh. It retains raw SP, MI, DPC and RI state immediately
+outside each timed body. Three installed words around
+`A03B0804` are checked before and after each arm and restored
+at the end. The code and adjacent DMEM guards are also checked.
+The absent address is read-only. The cached wrapper retains
+separate raw Count samples for entry, return and post-SYNC.
+
+```sh
+gmake -C tests/sp_cpu_timing N64_INST=/path/to/pinned/libdragon sp-rdram-absent.z64
+python3 -B tools/check_sp_absent_load.py report.bin \
+    --reference cold-a/report.bin --reference cold-b/report.bin --check-timing
+```
+
+The optional timing check keeps the paired LW-minus-sham
+Count by visit order and compares it with distinct console
+captures. The opcode and SP-local data controls retain their
+own cartridges.
+[Console qualification](qualification.md#absent-rdram-loads-from-halted-sp-dmem)
+
+
 ## Uncached RDRAM opcode timing within a VI line
 
 The standalone NTSC `ifetch-uncached.z64` executes a generated

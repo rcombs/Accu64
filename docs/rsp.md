@@ -1792,6 +1792,43 @@ trial bitmap still checks DP delivery, terminal state and payload.
 [Raw report format](results.md#text) ·
 [Console qualification](qualification.md#phase-matched-maximal-dmem-dma-and-rdram-placement)
 
+### Sustained wrapping DMEM DMA under CPU and VI load
+
+The standalone `sp-dma-sustained.z64` follows #1035's Count-based
+CPU/VI matrix in a private fixed-address arena. The RSP issues
+`RD_LEN=FFFFFFFE` from physical `1D40E8` to DMEM `0380`. There are
+256 rows of 4 KiB and 4,088 source skip bytes. The CPU reads 64
+words at `335840` through either alias of the same lower-memory
+buffer, in a skip hole of the DMA source. The cache-warmed
+observer uses the same Count and checksum loop. NTSC VI at
+halfline 192 uses a tagged private surface at `3D8000` with
+visible or zero H_START. Four visits reverse order.
+
+A real FullSync primes the same mapped DPC range once. The CPU
+ACKs it and verifies unchanged terminal CURRENT/END and raw
+MI.DP clear at every cut. AI is idle. The common live window
+uses +32,768 and +106,496 Count. The late window uses +155,648
+and +243,712. Every cut records the Count aperture, raw beam,
+two source cursors around the local cursor, both LEN aliases,
+BUSY/FULL, DPC and CPU load progression. The decoder computes
+a service rate only between two coherent live samples. Final
+DMEM tags, canaries, BREAK, MI.SP and ACK have separate checks.
+
+```sh
+gmake -C tests/sp_dma_sustained N64_INST=/path/to/pinned/libdragon
+python3 -B tools/check_sp_dma_sustained.py report.bin \
+    --reference cold-a/report.bin --reference cold-b/report.bin --check-timing
+```
+
+The optional timing score compares the combined arm's late
+active rate and final-cut payload to the supplied cold packets.
+The decoder preserves signed cursor and CPU-load effects for
+the other arms and the signed native residuals. The Count
+bounds for drain span the last observed active cut and the
+first terminal observation.
+[Console qualification](qualification.md#sustained-wrapping-dmem-dma-under-cpu-and-vi-load)
+
+
 ### Maximal DMEM DMA across the 4 MiB boundary
 
 ID 1036 keeps VI at the zero horizontal window with the same

@@ -1689,6 +1689,42 @@ startup transcripts.
 [Fixture and decoder](memory-map.md#dependent-sp-local-cpu-accesses-by-instruction-issuer)
 
 
+## Absent RDRAM loads from halted SP DMEM
+
+ROM `11401fd9176d4ed78e7502e2d4627ff255a0057fd6905b0a859813e1f050efbd`
+passed each of eight arms on two direct SummerCart64 NTSC cold
+boots with Expansion Pak and four neutral ports. Each boot
+held power off for 5.030 seconds. All LW arms returned the
+zero-path checksum and preserved the installed canaries,
+code and guards. SP stayed halted with DMA idle. The packet
+retains the MI_VERSION gate and raw RI state.
+
+| Engine or visit order | LW minus register-only sham, Count | Native minus hardware, Count |
+| --- | ---: | ---: |
+| N64, sham first | +2,116…+2,176 | |
+| N64, LW first | +2,073…+2,186 | |
+| Selected ares | −21…0 | −2,207…−2,073 |
+| Selected Mupen64Plus | −22…+1 | −2,208…−2,072 |
+
+Both selected engines passed every functional arm. The small
+first-call effects remain visible in the raw return and SYNC
+brackets. Both visit orders retain the timing gap. The game-lab
++1,850 Count sample used a different body. The authored timing
+bands come from the two cold packets.
+
+| Raw packet | SHA-256 |
+| --- | --- |
+| N64 A | `3065ac9a12df62ca7dd420a542e3599342ac29f12f08018746510d2793d714ec` |
+| N64 B | `ad23b450eff70b47460cf93d09a2739c037e8df493fbbc59fa1bcf47271d10e7` |
+| ares | `8a931e54e79da1d1d203cd3244eefb99c31085c5db857a8b54797ba52213b4aa` |
+| Mupen64Plus | `03595456498cc0a3916d4c364b69a349b872999c52a3d7a80c86625f6e88a79c` |
+
+The ROM-indexed validation archive holds both cold wires and
+exact native receipts. The two earlier SP CPU timing cartridges
+rebuild byte for byte.
+[Fixture and decoder](memory-map.md#absent-rdram-loads-from-halted-sp-dmem)
+
+
 ## Uncached RDRAM opcode timing within a VI line
 
 Two independent direct SummerCart64 cold boots ran ROM
@@ -8181,6 +8217,65 @@ command layout and depth planes.
 
 The exact ROM and ELF, raw USB and passive emulator packets,
 signed ranges and verifier are archived under the ROM SHA-256.
+
+## Sustained wrapping DMEM DMA under CPU and VI load
+
+ROM `04eb4b5ad40e3db181d4ad75120286a98b5babba64365fe94247231c7d7596eb`
+passed all 16 arms on each of two direct SummerCart64 NTSC cold
+boots with Expansion Pak and four neutral ports, after 5.021
+and 5.030 seconds off. The test starts with AI idle and an
+acknowledged prior FullSync. Each arm checks unchanged DPC CURRENT
+and END, clear raw MI.DP, the full DMEM payload, and raw MI.SP and ACK.
+
+| CPU and VI arm | Common live rate, bytes per Count | Late live rate, bytes per Count |
+| --- | ---: | ---: |
+| Cached, blank | 8.407–8.523 | |
+| Uncached, blank | 6.024–6.104 | |
+| Cached, visible | 7.097–7.184 | |
+| Uncached, visible | 4.950–5.025 | 3.111–3.159 |
+
+The combined arm's late snapshots bracket +155,664…+156,045
+and +243,723…+244,058 Count, at beams 296 and 354. It completes
+2,600–2,609 CPU loads across that window and shows
+993,448–995,112 payload bytes at the later cut. The first
+observed drain follows within the aggregate bracket
++243,723…+256,752. The other three arms are drained at
+the later cut. This synthetic workload has its own measured
+rate, independent of the game's CPU and RCP activity.
+
+Both selected engines pass the functional checks and are
+already drained at the late cut, **+53,464…+55,128 payload
+bytes** relative to the console. Ares's common combined-arm
+rate is +0.204…+0.338 bytes per Count above silicon. Its drain
+bracket overlaps the hardware interval. Mupen is drained by
+its first cut, bounding its drain residual to
+−256,752…−210,725 Count. The missing live interval remains
+explicit.
+
+The exact detached components from the game comparison
+run the authored ROM at 8.460–8.537 bytes per Count in the
+common combined-arm window, **+3.435…+3.587** above N64.
+Their terminal cursor is visible by the +155,648 cut, with
+an observed drain residual of −150,248…−87,846 Count.
+The build on the newer selected Mupen base reproduces the
+same raw packet. These comparisons do not select either
+trial in the reference lock.
+
+| Raw packet | SHA-256 |
+| --- | --- |
+| N64 A | `71d3252b46ee24ad8f0c789ddb914cad64c888e6815828071c0f62dd3819687f` |
+| N64 B | `306c2271ce61adebd6f0fdc1702dcf24b6620450fe2fa3ae0a858292fd8b8d09` |
+| Selected ares | `d3542657ca8417e47ba62ebcc43a7f4d7324cf80ae52cb0823d76b80455b3009` |
+| Selected Mupen64Plus | `7156d6af71005cfcb54409f028886e652848680b2d4b289c619837eb23f3a884` |
+| Detached Mupen64Plus | `dede8ead5ecb073fb98db49279c7904d97b1bd57a2cf47b28ed7685f03ef4360` |
+
+The full original-console comparison matches all 873 outcomes
+on main `b211f28` and candidate `7e1a0a5`. Both new probes are
+standalone. The validation archives indexed by ROM SHA-256
+retain exact wires, comparisons and native component pins under
+selected lock `2f1c1470…` and the detached game lock `39496a0d…`.
+[Fixture and decoder](rsp.md#sustained-wrapping-dmem-dma-under-cpu-and-vi-load)
+
 
 ## Phase-matched maximal DMEM DMA and RDRAM placement
 
