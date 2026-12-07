@@ -974,6 +974,183 @@ tested gap and in the bulk arm.
 
 [Fixture and decoder](rdp.md#paced-end-only-loadblock-redirect)
 
+## Overlays with the numeric test registry
+
+Main at `0982dfd` and the rebased overlays each completed an independent
+cold startup on the same NTSC N64 with an Expansion Pak, four neutral
+controllers, SummerCart64 direct boot, and libdragon `e356bf3f56f7`.
+Both reported all 853 rows in ascending ID order with zero unexpected
+results. The per-ID comparison found only the expected #1 BREAK address
+relocation from `80014DCC` to `800812A0`. #1144 matched on both boots.
+#1157 passed the strict host timing check on both boots.
+
+| ROM | SHA-256 |
+| --- | --- |
+| Main | `e335c1faef1bee5011bcd5b3c7556418cedda48acd7db81fc80d605910f74a62` |
+| Rebased overlays | `cce8f8ec56c2e6c04e41590ddc2133a39a34f99e284759e3119990cb201d6556` |
+
+After rebasing onto `13e2b94`, both rebuilt default ROMs had byte-identical
+loadable segments after substituting the displayed Git revision. The
+packaged overlay bytes also matched the tested ROM.
+
+## Overlays rebased onto heap-free main
+
+The all-resident control rebuilt byte for byte as
+`3d951845cea8e8ee44b6651ccc4253ea39dcdcc6eb1fb1c6fc56345b2518a795`.
+The default ROM sources were the same at `03a80e8` and `f734e21`.
+Both overlay builds completed all 850 rows on an NTSC N64 with an
+Expansion Pak, four neutral controllers and SummerCart64 direct boot.
+The cold outcomes matched the all-resident control, with the expected
+BREAK instruction moving from `80014DCC` to `800812D0`. Both warm grouped
+shuffles matched their respective cold outcomes.
+
+The rebased build includes main's #1024 fix, which polls only MI.SP once
+SI is acknowledged and the fixed checkpoints are complete. The SP
+completion brackets on both arms were within the original limits. #1160
+matched in both batches and on an individual rerun before the alignment
+change. Its earlier cold excursion did not recur.
+
+#1040's four-instruction observer linked at `800939F0` before the change
+and at `80093A00` afterward. Starting in the first half of a 32-byte
+instruction-cache line reduced the first idle aperture from 37 Count
+to 15 cold and 16 warm. The two cold samples both started at +199
+Count, and DMA BUSY and FULL were clear around the read. The previous
+overlay build based on `9f9c516` had placed the same probe at `80093FF0`
+and recorded 41 Count. The #1040 limits stay at their qualified values.
+
+The initial alignment moved #1157's observer code by 32 bytes. Its first
+matched END offers moved from +2,145–2,147 to +2,175 Count, with the same
+VI line, origin, SP source and relative opening sample apertures. The first
+blank draw opening showed −808 bytes of cursor progress difference in both
+batches, eight bytes beyond the original lower bound. Both pre-change
+batches passed the original bound.
+
+Handling an incomplete #1040 trial before entering its scoring path let
+the aligned probe fit without moving #1157. The final probe starts at
+`800939E0`, and the RDP overlay bytes from #1157's observer at `80094060`
+onward match the pre-change ROM. On cold boot, grouped shuffle and
+`RUN 1157`, the learned END returned to +2,141 Count and the blank-draw
+opening returned to −728 bytes. All three passed the original #1157
+bounds, and #1040's first idle aperture was 16 Count.
+
+The final cold batch had one #1144 mismatch. In a settled trial, the
+immediate END sample caught the old CURRENT with DMA_BUSY clear. The
+held sample reached the new END and FullSync completed. The same
+mixed sample occurred in an all-resident shuffle in the immediate arm.
+#1144 ran before the changed #1040 code in the cold batch, and its
+instruction bytes match the pre-change overlay. The grouped batch
+matched #1144 and had zero unexpected guest results.
+
+| ROM | SHA-256 |
+| --- | --- |
+| Rebased control | `eb5b221e81d3070b4879e3293ff9272203e47d78335214e808238ef3bde12a90` |
+| Initial alignment with the #1157 timing miss | `916a0b03b73b8874db6dd23602eeb55dfb12e720badf36ff6d59f66e955e0139` |
+| Alignment preserving the #1157 layout | `35f2f85088fef67bf89625cc62446157c3ccf3c98392a86f32da3324191f9385` |
+
+## Overlays rebased onto the summary skip labels
+
+The build based on `9f9c516` reported 849 rows on a cold SummerCart64
+direct boot and a warm `SHUFFLE OVERLAYS 1`. All three ERET cases ran
+from the CPU overlay and matched. The two on-demand cases were run
+individually over USB.
+
+The cold and grouped batches both flagged #1024 and #1040. In #1024
+the SP completion bracket in the idle-AI arm ended at 79,127 and
+79,163 Count, above the 76,000 limit. The all-resident summary capture
+`5ba1fff45167adef92b1331b27c98fa79fc623084ee9239298cc7b319ae470ed`
+also flagged #1024, in the active-AI arm. In #1040 the first no-DMA
+DMEM read took 41 Count in both overlay batches against a 40 Count
+limit. #1160 missed its four-row list-placement CURRENT band on the
+cold run by six Count and matched in the grouped run. The all-resident
+capture matched #1040 and #1160.
+
+The invalid-directory ROM displayed `Overlay load error` in the summary
+header and counted 783 unexpected skips and 66 default skips. USB
+reported one load error and distinguished it from 782 aborted rows.
+
+| ROM | SHA-256 |
+| --- | --- |
+| Rebased overlays | `95af5d49641b5d2933f58121978dd34120d99c4c4b9d202d01c2f5da44a97060` |
+| Invalid overlay directory | `ba85a43887666ce777981c0f8ffe43993232b77500dd78479a27a02ed3f439f9` |
+
+## Boot overlay and load errors
+
+The eleven-overlay ROM ran all 844 catalog rows in an ordered cold boot and
+a warm `SHUFFLE OVERLAYS 1` on the NTSC N64 with an Expansion Pak and
+SummerCart64 direct boot. Both batches had zero unexpected results. The
+entry and `main` snapshot markers matched, and ID 182 identified the cart.
+
+A diagnostic ROM with one byte changed in the overlay-directory magic
+displayed `Overlay load error` in the summary. The USB report identified
+test 100 and overlay group 11. It recorded one load error, 779 rows
+skipped because the batch stopped, and 64 normal skips. A targeted
+`RUN 24` reported its own load error.
+
+| ROM | SHA-256 |
+| --- | --- |
+| Ordered cold and grouped shuffle | `4ca8c9a535663a7c5520d2bef0de20bfd3df64a21f0878973d9673752ae8ca0d` |
+| Invalid overlay directory | `2387b586496408e5bad23054af90f624ebebb33ae4bba17013afb403949dd330` |
+
+## Ten fixed-address test overlays
+
+The 763 overlay-backed rows preserve the default 844-row catalog,
+including its order and labels. On an NTSC N64 with SummerCart64
+direct boot, the ordered cold batch and warm seed-1 shuffle had
+zero unexpected results. After switching groups, targeted runs
+reproduced the CPU BREAK at `8008126C`, its cleanup sentinel,
+the Count timing result, and the RAM observation. Both cold
+reports before and after the migration exported the same 406
+trace record families.
+
+| Boot | ROM SHA-256 |
+| --- | --- |
+| Ordered cold, warm shuffle and targeted reruns | `dd75b7b2c95ce15dde2cf7519c4acc0ae869ea05b8e83f1ce0caee2f8d126544` |
+| 4 MiB cap and targeted reruns | `701152d08f30f7de246ba9a138b904142bb8502f3a37b5d4357c9975304eb706` |
+
+The 4 MiB ROM capped the SDK and stack at base RDRAM with the
+Expansion Pak installed. It had zero unexpected results and 21
+documented Expansion Pak skips. All 79 host tests passed.
+[Overlay and RDRAM layout](development.md#test-overlays)
+
+### Lower heap extent control
+
+Two focused 4 MiB-cap ROMs held 16 KiB allocations until malloc
+returned no space, checked both ends of each block, then freed
+them. The second ROM added a heap extent at
+`0x8013E000–0x8019FFFF` before using the SDK's existing extent
+above scratch. Both ROMs leave the scratch arena in place.
+
+| Heap layout | Cold blocks (lower + upper) | Warm blocks (lower + upper) |
+| --- | ---: | ---: |
+| SDK extent | 0 + 82 | 0 + 72 |
+| Lower and SDK extents | 24 + 83 | 13 + 83 |
+
+The 392 KiB lower extent held 384 KiB of allocation payload
+on the cold run. Total payload capacity increased by 400 KiB
+cold and 384 KiB warm in this control. The production ROM
+continues to use the existing heap layout.
+
+The control and two-extent ROM SHA-256 values are
+`780a5b33a87b4145064607aa220c9c042555ea633b872445caa302a257b58245`
+and `d6970c5cb6ad21411cc5dc0e96a4a8d500241a0ee08a5636537297ce4f1d0a80`.
+The ROMs, source, and USB reports are archived by ROM SHA-256
+under `Accu64Validation/runs`.
+
+## Fixed-address CPU and RAM overlays
+
+On an NTSC N64 with SummerCart64 direct boot, the overlay ROM
+`898de787810211b3917f27d777fcebfce271af3c9194b6c635f4509df7b302a1`
+reported all 844 rows without unexpected results in the ordered
+cold boot and warm seed-1 shuffle. Targeted runs switched between
+#1130 and #24 in both directions. The CPU BREAK issued at
+`80180458` inside the overlay, and the cleanup sentinel matched.
+The 4 MiB-cap ROM
+`7d585a66a784e60a45ba3f004dbe69c228866e72e11a29df36bcb836ac4f5d24`
+also matched with the 21 documented Expansion Pak skips. An
+invalid overlay entry in a diagnostic ROM reported a load error
+and the next CPU test reloaded successfully.
+[Overlay layout](development.md#test-overlays)
+
 ## Short width-one RGBA16 LoadBlock
 
 Standalone ROM
@@ -4344,6 +4521,20 @@ and the late clear anchor. The middle offsets retain exact
 pairs and asserted waits in the trace. All scored payload
 words, guards, active terminal cursors, LEN aliases and
 raw MI.SP/ACK checks passed.
+
+Later cold and warm shuffled boots captured seam-read IP2 brackets
+ending at +154 Count at delays 17 and 24. In both cases the RSP
+read BUSY twice and made further asserted reads (14 and 9,
+respectively). The complete payload, cursors, guards and interrupt
+acknowledgement passed. The earlier seam-read arm accepts an
+upper bracket of +154 Count when both BUSY samples are asserted
+and the loop recorded further waits.
+
+Both captures used the prior +152 Count bound and flagged its
+timing bit. The pre-change cold shuffle used ROM
+`ac49719129c63318d6cf28fd9ddb990ebe02a5f7b9c3ec2d6d58cfee1622bff4`.
+The all-resident warm shuffle used ROM
+`8ed2f15e70c1adcf125b86f74d0f4d128db1d7b633af206f55f4fc5578d068dc`.
 
 An additional exact-ROM cold boot and the targeted #1020
 rerun both matched. Boot B's initial #1020 probe detected
