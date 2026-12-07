@@ -225,6 +225,87 @@ const uint32_t accu64_ipl3_marker = 0x41434355;
                 scope="Development Stage 1, after the signed trampoline")
 
 
+def prepare_count(sdk, output):
+    boot = export_boot(sdk, output)
+    stage, layout, loader = (boot / name for name in ("ipl3.c", "ipl3_dev.ld", "loader.c"))
+    original = {path.name: digest(path.read_bytes()) for path in (stage, layout, loader)}
+    # The unsigned payload normally starts with a dummy opcode. Leave the
+    # signed trampoline intact and sample Count at the replacement word.
+    layout.write_text(replace_once(layout.read_text(), "LONG(0x3044d236);", "LONG(0x401a4800);"))
+    source = replace_once(stage.read_text(), '    asm ("li $sp, %0"', r'''    asm volatile (
+        ".set push\n"
+        ".set noreorder\n"
+        "lui $k1,0xa400\n"
+        "nop\n"
+        "sw $k0,0x10($k1)\n"
+        "mfc0 $k0,$11\n"
+        "lui $t0,0xa440\n"
+        "nop\n"
+        "sw $k0,0x14($k1)\n"
+        "mfc0 $k0,$13\n"
+        "lw $t1,0($t0)\n"
+        "lw $t2,16($t0)\n"
+        "sw $k0,0x18($k1)\n"
+        "sw $t1,0x1c($k1)\n"
+        "sw $t2,0x20($k1)\n"
+        "mfc0 $k0,$9\n"
+        "nop\n"
+        "nop\n"
+        "sw $k0,0x24($k1)\n"
+        ".set pop\n"
+    );
+    asm ("li $sp, %0"''')
+    source = replace_once(source, "    C0_WRITE_COUNT(0);", r'''    asm volatile (
+        ".set push\n"
+        ".set noreorder\n"
+        "lui $k1,0xa400\n"
+        "mfc0 $k0,$9\n"
+        "nop\n"
+        "nop\n"
+        "sw $k0,0x28($k1)\n"
+        ".globl accu64_count_reset\n"
+        "accu64_count_reset: mtc0 $zero,$9\n"
+        "nop\n"
+        "nop\n"
+        "mfc0 $k0,$9\n"
+        "nop\n"
+        "nop\n"
+        "sw $k0,0x2c($k1)\n"
+        ".set pop\n"
+        ::: "memory"
+    );''')
+    source = replace_once(source, "    int memsize;\n    bool bbplayer",
+                          "    *(volatile uint32_t *)0xa400003c = *RI_SELECT;\n"
+                          "    int memsize;\n    bool bbplayer")
+    source = replace_once(source, "    *PI_WR_LEN = stage2_size-1;",
+                          "    *(volatile uint32_t *)0xa4000030 = C0_COUNT();\n"
+                          "    *PI_WR_LEN = stage2_size-1;")
+    stage.write_text(source)
+    source = replace_once(loader.read_text(), '    debugf("Hello from RDRAM ", __builtin_frame_address(0));',
+                          '    *(volatile uint32_t *)0xa4000034 = C0_COUNT();\n'
+                          '    *(volatile uint32_t *)0xa4000038 = 0x42434e31;\n'
+                          '    debugf("Hello from RDRAM ", __builtin_frame_address(0));')
+    source = replace_once(source, "*SP_RSP_ADDR = 0xA4000010;", "*SP_RSP_ADDR = 0xA4000040;")
+    loader.write_text(replace_once(source, "*SP_RD_LEN = 4096-16-1;", "*SP_RD_LEN = 4096-64-1;"))
+    return dict(sdk=SDK, source_before=original,
+                source_after={path.name: digest(path.read_bytes()) for path in (stage, layout, loader)},
+                scope="First instruction of the unsigned development IPL3 after the signed trampoline")
+
+
+def count_control(output, n64_inst, header):
+    symbols = subprocess.check_output(
+        [n64_inst.resolve() / "bin/mips64-elf-nm", output / "boot/build/ipl3.elf"],
+        text=True).splitlines()
+    address, = (int(row.split()[0], 16) for row in symbols if row.endswith(" accu64_count_reset"))
+    offset = address - 0xa4000040 + 0x1040
+    raw = Path(header).read_bytes()
+    if not 0x1040 < offset < 0x2000 or raw[offset:offset + 4] != bytes.fromhex("40 80 48 00"):
+        raise ValueError("Unexpected Count reset instruction in the unsigned development IPL3")
+    control = output / "ipl3-count-retain.z64"
+    control.write_bytes(raw[:offset] + bytes(4) + raw[offset + 4:])
+    return dict(image=str(control.resolve()), sha256=digest(control.read_bytes()), reset_offset=offset)
+
+
 def timing_control(output, n64_inst, header):
     symbols = subprocess.check_output(
         [n64_inst.resolve() / "bin/mips64-elf-nm", output / "boot/build/ipl3.elf"],
@@ -375,7 +456,8 @@ def main():
     stage = actions.add_parser("prepare")
     rdram = actions.add_parser("prepare-rdram", help="Stage the standalone RDRAM probe header")
     timing = actions.add_parser("prepare-ipl3-timing", help="Stage the development IPL3 timing pair")
-    for action in (stage, rdram, timing):
+    count = actions.add_parser("prepare-count", help="Stage the early Count reset/retain header pair")
+    for action in (stage, rdram, timing, count):
         action.add_argument("sdk", type=Path)
         action.add_argument("output", type=Path)
         action.add_argument("--n64-inst", type=Path, help="Build the staged header with an installed SDK")
@@ -391,13 +473,15 @@ def main():
         result = read_report(args.transcript)
     else:
         stage_header = {"prepare": prepare, "prepare-rdram": prepare_rdram,
-                        "prepare-ipl3-timing": prepare_ipl3_timing}[args.action]
+                        "prepare-ipl3-timing": prepare_ipl3_timing, "prepare-count": prepare_count}[args.action]
         result = stage_header(args.sdk, args.output)
         if args.n64_inst:
             result["build"] = build(args.output, args.n64_inst, args.make)
             if args.action == "prepare-ipl3-timing":
                 result["control"] = timing_control(args.output, args.n64_inst,
                                                    result["build"]["image"])
+            if args.action == "prepare-count":
+                result["control"] = count_control(args.output, args.n64_inst, result["build"]["image"])
         if args.action == "prepare" and args.project:
             result["application"] = prepare_app(args.project, args.output)
     print(json.dumps(result, indent=2))
