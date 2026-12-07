@@ -116,6 +116,37 @@ CURRENT-to-IRQ interval. For version 1 packets, the original
 is taken at completion.
 [Console qualification](qualification.md#late-fullsync-after-an-acknowledged-list)
 
+### I4 FillRect and vertical scissor bounds
+
+The standalone `fill4-*.z64` cartridges use the same authored
+FillRect and horizontal scissor. In the four I4 comparisons, the
+top is 20 quarter pixels and the bottom is 8, 19, 20 or 36.
+The fill enables Z compare and framebuffer image read in each.
+The ordered RGBA16 control uses valid fill modes and checks all
+expected pixels. A separate covered I4 control enables only
+framebuffer image read in fill cycle.
+
+Each cartridge acknowledges a legal primer FullSync before
+offering the tested range. The guest records terminal CURRENT,
+the first fresh raw MI.DP, and STATUS up to 80 ms after END.
+If the interrupt arrives, it acknowledges it and offers a fresh
+legal marker. The report checks both framebuffer skirts, depth
+guards, changed words and the successor's pixels and IRQ.
+Use a separate cold boot for each cartridge because an arm may
+leave the RDP stalled.
+
+```sh
+gmake -C tests/rdp_fill4_scissor N64_INST=/path/to/pinned/libdragon VARIANT=inverted
+python3 tools/check_rdp_fill4_scissor.py report.bin --json measurements.json \
+  --reference tests/rdp_fill4_scissor/reference.json
+```
+
+Other variants are `quarter`, `equal`, `ordered`, `rgba16`
+and `unsupported`. The checker scores the terminal state, both
+interrupts and the framebuffer witnesses. Count brackets remain
+observations.
+[Console qualification](qualification.md#i4-fillrect-and-vertical-scissor-bounds)
+
 ### Wrapped low-RDRAM FullSync
 
 ID 305 primes a private ordinary FullSync, observes raw MI.DP
