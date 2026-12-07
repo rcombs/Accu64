@@ -9,7 +9,8 @@ enum {
     PRIMER_COLOR = 0x17c1, TARGET_COLOR = 0x59a7, NEXT_COLOR = 0xe801,
 };
 enum { START, END, CURRENT, STATUS };
-enum { INVERTED, QUARTER, EQUAL, ORDERED, RGBA16, UNSUPPORTED };
+enum { INVERTED, QUARTER, EQUAL, ORDERED, RGBA16, UNSUPPORTED,
+       COVERAGE_ORDERED, COVERAGE_X_EMPTY, COVERAGE_ONE_ROW };
 enum { PRIMER, TARGET, SUCCESSOR, LISTS, WORDS = 16 };
 
 static volatile uint32_t *const dp = (void *)0xa4100000u;
@@ -29,6 +30,11 @@ struct run {
     uint32_t issue_lo, issue_hi, fetch_lo, fetch_hi, irq_lo, irq_hi, ack, guards;
     struct observation opening, first_irq, settled;
 };
+#ifdef FILL4_COVERAGE
+struct image_hashes {
+    uint32_t target, depth, successor, guards;
+};
+#endif
 static _Alignas(16) struct {
     uint32_t magic, version, ready, variant, failed, hold;
     uint32_t ylo, yhi, image_size, other_mode, original_sp, original_dp;
@@ -36,8 +42,17 @@ static _Alignas(16) struct {
     uint32_t target_color_errors, prime_color_errors, successor_color_errors, depth_guards;
     uint32_t offered[LISTS], framebuffer[LISTS], depth_address, reserved;
     struct run list[LISTS];
+#ifdef FILL4_COVERAGE
+    uint32_t target_scissor[2];
+    struct image_hashes after_hold, after_successor;
+#endif
 } report;
-_Static_assert(sizeof(struct run) == 116 && sizeof report == 460, "Snapshot packet");
+_Static_assert(sizeof(struct run) == 116, "Snapshot run");
+#ifdef FILL4_COVERAGE
+_Static_assert(sizeof report == 500, "Coverage packet");
+#else
+_Static_assert(sizeof report == 460, "Snapshot packet");
+#endif
 
 static void sync_bus(void)
 {
@@ -92,6 +107,37 @@ static unsigned check_color(unsigned index, uint16_t color, unsigned xmin,
     return errors;
 }
 
+#ifdef FILL4_COVERAGE
+static uint32_t hash_words(uint32_t hash, const uint32_t *image, unsigned words)
+{
+    volatile const uint32_t *const src = UncachedAddr(image);
+    for (unsigned i = 0; i < words; ++i) {
+        const uint32_t word = src[i];
+        for (int shift = 24; shift >= 0; shift -= 8)
+            hash = (hash ^ ((word >> shift) & 0xff)) * 16777619u;
+    }
+    return hash;
+}
+
+static struct image_hashes hash_images(void)
+{
+    const uint32_t basis = 2166136261u;
+    struct image_hashes hashes = {
+        .target = hash_words(basis, surface[TARGET] + SKIRT, BODY),
+        .depth = hash_words(basis, depth + SKIRT, BODY),
+        .successor = hash_words(basis, surface[SUCCESSOR] + SKIRT, BODY),
+        .guards = basis,
+    };
+    for (unsigned i = 0; i < LISTS; ++i) {
+        hashes.guards = hash_words(hashes.guards, surface[i], SKIRT);
+        hashes.guards = hash_words(hashes.guards, surface[i] + SKIRT + BODY, SKIRT);
+    }
+    hashes.guards = hash_words(hashes.guards, depth, SKIRT);
+    hashes.guards = hash_words(hashes.guards, depth + SKIRT + BODY, SKIRT);
+    return hashes;
+}
+#endif
+
 static uint32_t xy(unsigned x, unsigned y)
 {
     return (x << 12) | y;
@@ -101,11 +147,16 @@ static void build(unsigned list, unsigned size, unsigned ylo, unsigned yhi,
                   unsigned mode, unsigned x0, unsigned y0, unsigned x1, unsigned y1,
                   uint16_t color)
 {
+#ifdef FILL4_COVERAGE
+    const unsigned scissor_left = list == TARGET && report.variant == COVERAGE_X_EMPTY ? 28 : 4;
+#else
+    const unsigned scissor_left = 4;
+#endif
     const uint32_t words[WORDS] = {
         0xe7000000, 0,                                              // PipeSync
         0xff000000 | (size << 19) | (WIDTH - 1), report.framebuffer[list],
         0xfe000000, report.depth_address,
-        0xed000000 | xy(4 * 4, ylo), xy(60 * 4, yhi),
+        0xed000000 | xy(scissor_left * 4, ylo), xy(60 * 4, yhi),
         0xef300000, mode,                                           // FILL cycle
         0xf7000000, (uint32_t)color << 16 | color,
         0xf6000000 | xy(4 * x1, 4 * y1), xy(4 * x0, 4 * y0),
@@ -189,8 +240,18 @@ static void run(unsigned variant)
     report.yhi = variant == INVERTED ? 8 : variant == QUARTER ? 19 : variant == EQUAL ? 20 : 36;
     report.image_size = variant == RGBA16 ? 2 : 0;
     report.other_mode = variant == RGBA16 ? 0 : variant == UNSUPPORTED ? 0x40 : 0x50;
+#ifdef FILL4_COVERAGE
+    report.other_mode = 0x40;
+    if (variant == COVERAGE_ONE_ROW)
+        report.yhi = 24;
+#endif
     build(TARGET, report.image_size, report.ylo, report.yhi, report.other_mode,
           8, 3, 27, 11, TARGET_COLOR);
+
+#ifdef FILL4_COVERAGE
+    report.target_scissor[0] = commands[TARGET][6];
+    report.target_scissor[1] = commands[TARGET][7];
+#endif
 
     submit(PRIMER, false);
     report.prime_color_errors = check_color(PRIMER, PRIMER_COLOR, 8, 11, 1, 1);
@@ -204,6 +265,9 @@ static void run(unsigned variant)
     report.depth_changed = changed(LISTS, depth);
     if (variant == RGBA16)
         report.target_color_errors = check_color(TARGET, TARGET_COLOR, 8, 27, 5, 8);
+#ifdef FILL4_COVERAGE
+    report.after_hold = hash_images();
+#endif
     if (report.list[TARGET].irq_hi && !(report.list[TARGET].ack & MI_DP))
         submit(SUCCESSOR, false);
     report.successor_color_errors = report.list[SUCCESSOR].issue_hi
@@ -213,12 +277,19 @@ static void run(unsigned variant)
     for (unsigned i = 0; i < LISTS; ++i)
         report.list[i].guards = guards(i, surface[i]);
     report.depth_guards = guards(LISTS, depth);
+#ifdef FILL4_COVERAGE
+    report.after_successor = hash_images();
+#endif
 }
 
 int main(void)
 {
     report.magic = MAGIC;
+#ifdef FILL4_COVERAGE
+    report.version = 2;
+#else
     report.version = 1;
+#endif
     report.variant = variant_config;
     report.hold = TICKS_FROM_MS(80);
     disable_interrupts();

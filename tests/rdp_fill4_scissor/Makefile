@@ -7,6 +7,9 @@ case.equal := 2
 case.ordered := 3
 case.rgba16 := 4
 case.unsupported := 5
+case.coverage-ordered := 6
+case.coverage-x-empty := 7
+case.coverage-one-row := 8
 ifeq ($(case.$(VARIANT)),)
 $(error Unknown VARIANT: $(VARIANT))
 endif
@@ -25,6 +28,9 @@ endif
 
 N64_TOOLFLAGS += --size 2M
 N64_CFLAGS += -DFILL_CASE=$(case.$(VARIANT))
+ifneq ($(filter coverage-%,$(VARIANT)),)
+N64_CFLAGS += -DFILL4_COVERAGE
+endif
 
 .PHONY: all clean
 all: $(ROM).z64
@@ -32,6 +38,6 @@ all: $(ROM).z64
 $(BUILD_DIR)/$(ROM).elf: $(BUILD_DIR)/guest.o
 
 clean:
-	rm -rf build $(addprefix fill4-,$(addsuffix .z64,inverted quarter equal ordered rgba16 unsupported))
+	rm -rf build fill4-*.z64
 
 -include $(BUILD_DIR)/*.d
