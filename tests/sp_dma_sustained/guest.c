@@ -3,17 +3,19 @@
 #include <usb.h>
 
 enum {
-    VISITS = 4, VISIBLE = 2,
-#if defined(DMA_REFILL)
-    MAGIC = 0x53435231, ARMS = 4, CUTS = 4, INVALIDATE = 1, CPU_WORDS = 192,
+    VISIBLE = 2,
+#if defined(DMA_VICTIM)
+    MAGIC = 0x53435631, VISITS = 2, ARMS = 6, CUTS = 4, CPU_WORDS = 192, LAUNCH_LINE = 68,
+#elif defined(DMA_REFILL)
+    MAGIC = 0x53435231, VISITS = 4, LAUNCH_LINE = 192, ARMS = 4, CUTS = 4, INVALIDATE = 1, CPU_WORDS = 192,
 #elif defined(DMA_CROSSING)
-    MAGIC = 0x53534432, ARMS = 8, CUTS = 8, RELOCATED = 4, CPU_LOW = 0x2b5840, UNCACHED = 1, CPU_WORDS = 64,
+    MAGIC = 0x53534432, VISITS = 4, LAUNCH_LINE = 192, ARMS = 8, CUTS = 8, RELOCATED = 4, CPU_LOW = 0x2b5840, UNCACHED = 1, CPU_WORDS = 64,
 #else
-    MAGIC = 0x53534431, ARMS = 4, CUTS = 4, UNCACHED = 1, CPU_WORDS = 64,
+    MAGIC = 0x53534431, VISITS = 4, LAUNCH_LINE = 192, ARMS = 4, CUTS = 4, UNCACHED = 1, CPU_WORDS = 64,
 #endif
     SOURCE = 0x1d40e8, CPU = 0x335840, SCANOUT = 0x3d8000, PIXELS = 320 * 240,
     ROWS = 256, WIDTH = 4096, STRIDE = WIDTH + 0xff8, SPAN = (ROWS - 1) * STRIDE + WIDTH,
-    LOCAL = 0x380, ENTRY = 0x520, LAUNCH_LINE = 192, LIMIT = 1000000,
+    LOCAL = 0x380, ENTRY = 0x520, LIMIT = 1000000,
     SETUP = 1, BEAM = 2, CPU_DATA = 4, SP_STATE = 8, DP_STATE = 16, GUARD_DATA = 32,
 };
 #define VIDEO_WORD UINT32_C(0xa529a529)
@@ -37,7 +39,7 @@ static const uint32_t targets[4][CUTS] = {
     {32768, 82000, 86000, 90000, 174000, 178000, 182000, 196608},
     {32768, 119000, 123000, 127000, 174000, 178000, 182000, 196608},
 };
-#elif !defined(DMA_REFILL)
+#elif !defined(DMA_REFILL) && !defined(DMA_VICTIM)
 static const uint32_t targets[CUTS] = {32768, 106496, 155648, 243712};
 #endif
 static const uint32_t producer[] = {
@@ -54,6 +56,12 @@ struct cursor {
     uint32_t status, dram_before, mem, rd, wr, full, busy, dram_after, status_after;
     uint32_t beam, dpc_status, dpc_end, dpc_current, mi, loads, checksum;
 };
+#ifdef DMA_VICTIM
+#define CAPTURE_VOLATILE volatile
+struct burst { uint32_t lo0, dram0, beam0, hi0, lo1, dram1, beam1, hi1, sum; };
+#else
+#define CAPTURE_VOLATILE
+#endif
 #ifdef DMA_REFILL
 struct burst { uint32_t lo0, dram0, hi0, lo1, dram1, hi1, checksum; };
 #endif
@@ -64,7 +72,10 @@ struct trial {
     uint32_t cpu;
 #endif
     struct cursor cuts[CUTS], terminal;
-#ifdef DMA_REFILL
+#ifdef DMA_VICTIM
+    uint32_t resident, updated;
+#endif
+#if defined(DMA_REFILL) || defined(DMA_VICTIM)
     struct burst burst;
 #endif
 };
@@ -80,6 +91,8 @@ _Static_assert((CPU_LOW - SOURCE) % STRIDE >= WIDTH + 4 &&
                (CPU_LOW & 0xfff) == (CPU & 0xfff), "Matched CPU ring in another source gap");
 #elif defined(DMA_REFILL)
 _Static_assert(sizeof report == 6920, "DMA cache refill report");
+#elif defined(DMA_VICTIM)
+_Static_assert(sizeof report == 5400, "DMA cache victim report");
 #else
 _Static_assert(sizeof report == 6472, "Sustained DMA report");
 #endif
@@ -166,7 +179,7 @@ static void setup(void)
         screen[i] = VIDEO_WORD;
     screen[-1] = screen[PIXELS / 2] = GUARD;
     data_cache_hit_writeback(source - 1, SPAN + 8);
-#ifdef DMA_REFILL
+#if defined(DMA_REFILL) || defined(DMA_VICTIM)
     /* Hit Invalidate D is used only after these lines have been made clean. */
     data_cache_hit_writeback_invalidate(cpu - 1, CPU_WORDS * 4 + 8);
 #endif
@@ -188,14 +201,14 @@ static void setup(void)
     report.vi_control = vi[0];
 }
 
-static bool coherent_terminal(const struct cursor *s)
+static bool coherent_terminal(const CAPTURE_VOLATILE struct cursor *s)
 {
     return (s->status & 0xfu) == 3 && (s->status_after & 0xfu) == 3 && !s->busy && !s->full &&
            s->mem == LOCAL && s->dram_before == SOURCE + SPAN && s->dram_after == s->dram_before &&
            s->rd == 0xff800ff8u && s->wr == s->rd;
 }
 
-static void snapshot(struct cursor *s, uint32_t origin, uint32_t loads, uint32_t checksum)
+static void snapshot(CAPTURE_VOLATILE struct cursor *s, uint32_t origin, uint32_t loads, uint32_t checksum)
 {
     s->time.lo = TICKS_READ() - origin;
     s->status = sp[4];
@@ -217,13 +230,15 @@ static void snapshot(struct cursor *s, uint32_t origin, uint32_t loads, uint32_t
     s->checksum = checksum;
 }
 
-static bool dp_idle(const struct cursor *s)
+static bool dp_idle(const CAPTURE_VOLATILE struct cursor *s)
 {
     return !(s->mi & 0x20) && !(s->dpc_status & 0x742) &&
            s->dpc_end == report.dp_end && s->dpc_current == s->dpc_end;
 }
 
-#ifdef DMA_REFILL
+#ifdef DMA_VICTIM
+#include "victim.inc"
+#elif defined(DMA_REFILL)
 #include "refill.inc"
 #else
 static void measure(struct trial *t, unsigned arm)
@@ -328,10 +343,18 @@ int main(void)
         report.failed = SETUP;
     } else {
         setup();
+#ifdef DMA_VICTIM
+        /* Publish trials through KSEG1 so observer stores do not displace the victims. */
+        data_cache_hit_writeback_invalidate(report.trial, sizeof report.trial);
+#endif
         for (unsigned visit = 0; visit < VISITS && !report.failed; ++visit) {
             for (unsigned i = 0; i < ARMS; ++i) {
                 unsigned arm = visit & 1 ? ARMS - 1 - i : i;
+#ifdef DMA_VICTIM
+                volatile struct trial *const t = (void *)uncached(PhysicalAddr(&report.trial[visit][arm]));
+#else
                 struct trial *const t = &report.trial[visit][arm];
+#endif
 #ifdef DMA_REFILL
                 measure(t, arm, visit);
 #else

@@ -28,7 +28,13 @@ build/refill.o: guest.c
 	mkdir -p $(@D)
 	$(CC) -c $(CFLAGS) -DDMA_REFILL -o $@ $<
 
+sp-dma-cache-victim.z64: N64_ROM_TITLE := "Accu64 DMA Victim"
+build/sp-dma-cache-victim.elf: build/victim.o
+build/victim.o: guest.c
+	mkdir -p $(@D)
+	$(CC) -c $(CFLAGS) -DDMA_VICTIM -o $@ $<
+
 clean:
-	rm -rf build sp-dma-sustained.z64 sp-dma-crossing.z64 sp-dma-cache-refill.z64
+	rm -rf build sp-dma-sustained.z64 sp-dma-crossing.z64 sp-dma-cache-refill.z64 sp-dma-cache-victim.z64
 
 -include build/*.d
