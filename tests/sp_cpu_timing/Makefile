@@ -18,8 +18,9 @@ all: sp-cpu-timing.z64
 
 build/sp-cpu-timing.elf: build/guest.o build/bodies.o
 build/sp-cpu-issuer.elf: build/issuer.o build/issuer_bodies.o
+build/sp-rdram-absent.elf: build/absent.o build/absent_bodies.o build/issuer_bodies.o
 
 clean:
-	rm -rf build sp-cpu-timing.z64 sp-cpu-issuer.z64
+	rm -rf build sp-cpu-timing.z64 sp-cpu-issuer.z64 sp-rdram-absent.z64
 
 -include build/*.d
