@@ -118,7 +118,13 @@ zero_phase_work:
     .endm
 
     mfc0    $t0,$9
+#ifdef ZERO_VICTIM
+    stores  1
+    mfc0    $v1,$9
+    stores  PREFIX_LINES-1
+#else
     stores  PREFIX_LINES
+#endif
     mfc0    $t1,$9
     stores  WINDOW_BYTES/LINE_BYTES-PREFIX_LINES
     mfc0    $t2,$9
@@ -127,6 +133,9 @@ zero_phase_work:
     sw      $t0,STORE_START($s1)
     sw      $t1,FIRST_EIGHT($s1)
     sw      $t2,STORE_END($s1)
+#ifdef ZERO_VICTIM
+    sw      $v1,FIRST_LINE($s1)
+#endif
     sw      $t3,END_BEAM($s1)
     sw      $t4,END_BEAM_COUNT($s1)
 

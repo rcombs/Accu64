@@ -24,7 +24,16 @@ build/origin.o: guest.c
 	mkdir -p $(@D)
 	$(CC) -c $(CFLAGS) -DZERO_ORIGIN -o $@ $<
 
+dcache-zero-victim.z64: N64_ROM_TITLE := "Accu64 Zero Victim"
+build/dcache-zero-victim.elf: build/victim.o build/victim-work.o
+build/victim.o: guest.c
+	mkdir -p $(@D)
+	$(CC) -c $(CFLAGS) -DZERO_ORIGIN -DZERO_VICTIM -o $@ $<
+build/victim-work.o: work.S
+	mkdir -p $(@D)
+	$(CC) -c $(ASFLAGS) -DZERO_VICTIM -o $@ $<
+
 clean:
-	rm -rf build dcache-zero-phase.z64 dcache-zero-origin.z64
+	rm -rf build dcache-zero-phase.z64 dcache-zero-origin.z64 dcache-zero-victim.z64
 
 -include build/*.d

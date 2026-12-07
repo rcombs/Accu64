@@ -6,7 +6,12 @@
 enum {
     VISITS = 2, STATES = 3, GUARDS = 4,
 #ifdef ZERO_ORIGIN
-    MAGIC = 0x5a4f5631, MODES = 2, PHASES = 3, PAIRS = 4,
+    MODES = 2, PHASES = 3,
+#ifdef ZERO_VICTIM
+    MAGIC = 0x5a565632, PAIRS = 8, REGION_PAIRS = 2,
+#else
+    MAGIC = 0x5a4f5631, PAIRS = 4, REGION_PAIRS = 1,
+#endif
     REGION_BYTES = 0x100000, TARGET_OFFSET = 0x6000, VICTIM_OFFSET = 0x4000, SCREEN_OFFSET = 0x18000,
     LOW_REGION = 0x200000,
 #else
@@ -34,7 +39,7 @@ static volatile const uint32_t *const si = (void *)0xa4800018u;
 static _Alignas(REGION_BYTES) union {
     uint32_t words[REGION_BYTES / 4];
     uint16_t pixels[REGION_BYTES / 2];
-} regions[2];
+} regions[2 * REGION_PAIRS];
 
 static uint16_t *video_buffer(unsigned range)
 {
@@ -59,6 +64,9 @@ struct devices {
 struct sample {
     uint32_t delay, edge_lo, edge_hi, previous, current, start, first_eight,
         end, end_beam, end_beam_count, alias_start, alias_end, target_start, target_end;
+#ifdef ZERO_VICTIM
+    uint32_t first_line;
+#endif
 };
 struct row {
     uint32_t failure, h_start, window, fill_errors, alias_errors, guard_errors, h_end, reserved;
@@ -70,7 +78,9 @@ struct row {
 static _Alignas(16) struct {
     uint32_t magic, version, ready, failures, tv, complete, target, alias, screen, line;
     uint32_t vi[VI_REGS];
-#ifdef ZERO_ORIGIN
+#if defined(ZERO_VICTIM)
+    struct row rows[REGION_PAIRS][VISITS][PAIRS][MODES][STATES][PHASES];
+#elif defined(ZERO_ORIGIN)
     struct row rows[VISITS][PAIRS][MODES][STATES][PHASES];
 #else
     struct row rows[VISITS][MODES][STATES][PHASES];
@@ -80,7 +90,12 @@ static _Alignas(16) struct {
 #ifdef ZERO_ORIGIN
 _Static_assert(TARGET_OFFSET - VICTIM_OFFSET == CACHE_BYTES, "Cache index geometry");
 _Static_assert(SCREEN_OFFSET + 320 * 240 * 2 <= REGION_BYTES, "Private framebuffer extent");
+#ifdef ZERO_VICTIM
+_Static_assert(sizeof storage == 60000, "Victim placement packet layout");
+_Static_assert(offsetof(struct sample, first_line) == FIRST_LINE, "First-line timing offset");
+#else
 _Static_assert(sizeof storage == 14496, "Origin placement packet layout");
+#endif
 #else
 _Static_assert(offsetof(typeof(memory), data) == CACHE_BYTES, "Cache index geometry");
 _Static_assert(sizeof storage == 10656, "VI phase packet layout");
@@ -94,12 +109,19 @@ extern unsigned zero_phase_work(uint32_t *, uint32_t *, volatile struct sample *
 static unsigned measure(volatile struct row *r, unsigned mode, unsigned state, uint32_t delay
 #ifdef ZERO_ORIGIN
                         , unsigned vi_range, unsigned cpu_range
+#ifdef ZERO_VICTIM
+                        , unsigned victim_range
+#endif
 #endif
 )
 {
 #ifdef ZERO_ORIGIN
     uint32_t *const destination = &regions[cpu_range].words[TARGET_OFFSET / 4];
+#ifdef ZERO_VICTIM
+    uint32_t *const victim_lines = &regions[victim_range].words[VICTIM_OFFSET / 4];
+#else
     uint32_t *const victim_lines = &regions[cpu_range].words[VICTIM_OFFSET / 4];
+#endif
     volatile uint32_t *const target = UncachedAddr(destination), *const alias = UncachedAddr(victim_lines);
     volatile uint32_t *const before = &target[-GUARDS], *const after = &target[WINDOW_BYTES / 4];
     const uint32_t origin = PhysicalAddr(video_buffer(vi_range));
@@ -119,6 +141,10 @@ static unsigned measure(volatile struct row *r, unsigned mode, unsigned state, u
     for (unsigned i = 0; i < GUARDS; ++i) {
         before[i] = 0x523d6ac0u + i;
         after[i] = 0x4105f8b0u + i;
+#ifdef ZERO_VICTIM
+        alias[(int)i - GUARDS] = 0x6ca27309u + i;
+        alias[WINDOW_BYTES / 4 + i] = 0x15df8ac7u + i;
+#endif
     }
 
     /* Set the horizontal gate at the same line in either arm and let it
@@ -173,8 +199,13 @@ static unsigned measure(volatile struct row *r, unsigned mode, unsigned state, u
         const uint32_t expected = state && i % (LINE_BYTES / 4) == 0 ? VICTIM_TAG : OLD_VICTIM;
         alias_errors += alias[i] != expected;
     }
-    for (unsigned i = 0; i < GUARDS; ++i)
+    for (unsigned i = 0; i < GUARDS; ++i) {
         guards += (before[i] != 0x523d6ac0u + i) + (after[i] != 0x4105f8b0u + i);
+#ifdef ZERO_VICTIM
+        guards += (alias[(int)i - GUARDS] != 0x6ca27309u + i)
+                + (alias[WINDOW_BYTES / 4 + i] != 0x15df8ac7u + i);
+#endif
+    }
     r->fill_errors = fill_errors;
     r->alias_errors = alias_errors;
     r->guard_errors = guards;
@@ -195,7 +226,7 @@ int main(void)
 #ifdef ZERO_ORIGIN
     r->target = PhysicalAddr(&regions[0].words[TARGET_OFFSET / 4]);
     r->alias = PhysicalAddr(&regions[0].words[VICTIM_OFFSET / 4]);
-    const bool placement_ok = PhysicalAddr(regions) == LOW_REGION && get_memory_size() >= 4 * REGION_BYTES;
+    const bool placement_ok = PhysicalAddr(regions) == LOW_REGION && get_memory_size() >= LOW_REGION + 2 * REGION_PAIRS * REGION_BYTES;
 #else
     r->target = PhysicalAddr(memory.data);
     r->alias = PhysicalAddr(victim);
@@ -209,7 +240,7 @@ int main(void)
         for (unsigned i = 0; i < VI_REGS; ++i)
             saved[i] = vi[i];
 #ifdef ZERO_ORIGIN
-        for (unsigned range = 0; range < 2; ++range) {
+        for (unsigned range = 0; range < 2 * REGION_PAIRS; ++range) {
             volatile uint16_t *const pixels = UncachedAddr(video_buffer(range));
             for (unsigned i = 0; i < 320 * 240; ++i)
                 pixels[i] = i / 320 & 16 ? 0x2151 : 0x39ad;
@@ -226,7 +257,7 @@ int main(void)
             r->failures = BAD_VIDEO;
         else
 #ifdef ZERO_ORIGIN
-            for (unsigned step = 0; step < VISITS * PAIRS; ++step)
+            for (unsigned step = 0; step < REGION_PAIRS * VISITS * PAIRS; ++step)
 #else
             for (unsigned visit = 0; visit < VISITS; ++visit)
 #endif
@@ -234,13 +265,23 @@ int main(void)
                     for (unsigned p = 0; p < PHASES; ++p)
                         for (unsigned s = 0; s < STATES; ++s) {
 #ifdef ZERO_ORIGIN
+#ifdef ZERO_VICTIM
+                            const unsigned visit = step / PAIRS % VISITS;
+#else
                             const unsigned visit = step / PAIRS;
+#endif
                             const unsigned pair = (step % PAIRS) ^ (visit ? PAIRS - 1 : 0);
 #endif
                             const unsigned mode = visit ? MODES - 1 - m : m;
                             const unsigned phase = visit ? PHASES - 1 - p : p;
                             const unsigned state = (s + visit + mode) % STATES;
-#ifdef ZERO_ORIGIN
+#if defined(ZERO_VICTIM)
+                            const unsigned region_pair = step / (VISITS * PAIRS);
+                            const unsigned region = 2 * region_pair;
+                            volatile struct row *const row = &r->rows[region_pair][visit][pair][mode][state][phase];
+                            row->failure = measure(row, mode, state, delays[phase], region + (pair >> 2),
+                                                   region + ((pair >> 1) & 1), region + (pair & 1));
+#elif defined(ZERO_ORIGIN)
                             volatile struct row *const row = &r->rows[visit][pair][mode][state][phase];
                             row->failure = measure(row, mode, state, delays[phase], pair >> 1, pair & 1);
 #else

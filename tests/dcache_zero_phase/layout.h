@@ -25,6 +25,11 @@
 #define ALIAS_END 44
 #define TARGET_START 48
 #define TARGET_END 52
+#ifdef ZERO_VICTIM
+#define FIRST_LINE 56
+#define SAMPLE_BYTES 60
+#else
 #define SAMPLE_BYTES 56
+#endif
 
 #endif
