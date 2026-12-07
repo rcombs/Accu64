@@ -4,26 +4,52 @@
 
     /* Keep the original four LW slots, stores, checksum and loop branch.
        Only the load base registers differ between the two templates. */
-    .macro step w1, w2, next, target
+    .macro step w1, w2, next, target, limit=$zero, opening=0, cut=0
     and     $t2, $s0, $s2
     and     $t3, $s0, $s4
     addu    $t2, $t2, $s3
     addu    $t3, $t3, $s5
     sw      $t6, 8($t2)
+    .if \cut
+        .if \cut == 1
+        mfc0    $k1, $9
+        .else
+        nop
+        .endif
+    .endif
     lw      $t1, 0(\w1)
+    .if \cut
+        or      $t1, $t1, $zero
+        .if \cut == 2
+        mfc0    $k1, $9
+        .else
+        nop
+        .endif
+    .endif
     lw      $s0, 0(\w2)
+    .if \cut
+        or      $s0, $s0, $zero
+        .if \cut == 3
+        mfc0    $k1, $9
+        .else
+        nop
+        .endif
+    .endif
     lw      $t5, 4(\w2)
     sw      $t6, 8($t3)
+    .if \opening
+    mfc0    $k0, $9
+    .endif
     lw      $t0, 0(\next)
     addu    $s7, $s7, $t5
     addiu   $t6, $t6, -1
-    bne     $t6, $zero, \target
+    bne     $t6, \limit, \target
      nop
     .endm
 
     /* All branches are PC-relative so each template can run at the
        same aligned address after publishing and invalidating it. */
-    .macro routine name, independent
+    .macro routine name, independent, window=0
     .balign 32
     .globl \name, \name\()_end
     .ent \name
@@ -74,6 +100,9 @@
     lw      $t0, 0($s0)
     addiu   $t6, $zero, 512
     move    $s7, $zero
+    .if \window
+    addiu   $k0, $zero, 508
+    .endif
     mfc0    $t7, $9
 2:
     .if \independent
@@ -83,7 +112,28 @@
 4:
     step $t8, $t9, $s1, 5f
 5:
+    .if \window
+    step $s6, $fp, $a0, 2b, $k0
+    beq     $t6, $zero, 9f
+     nop
+    /* The second group records one aperture. Return to the ordinary
+       loop with the same remaining count and original loop terminator. */
+    step $a1, $a2, $a3, 6f, $zero, 1
+6:
+    step $v0, $v1, $t4, 7f, $zero, 0, \window
+7:
+    step $t8, $t9, $s1, 8f
+8:
+    step $s6, $fp, $a0, 10f
+10:
+    sw      $k0, 80($sp)
+    sw      $k1, 84($sp)
+    b       2b
+     move   $k0, $zero
+9:
+    .else
     step $s6, $fp, $a0, 2b
+    .endif
     .else
     step $t0, $t1, $s0, 3f
 3:
@@ -110,6 +160,12 @@
     sw      $s0, 12($a1)
     sw      $t2, 16($a1)
     sw      $t3, 20($a1)
+    .if \window
+    lw      $t2, 80($sp)
+    lw      $t3, 84($sp)
+    sw      $t2, 24($a1)
+    sw      $t3, 28($a1)
+    .endif
 
     ld      $s0, 0($sp)
     ld      $s1, 8($sp)
@@ -128,3 +184,9 @@
 
     routine paired_dependent, 0
     routine paired_preloaded, 1
+
+#ifdef ACCU64_WALK_WINDOW
+    routine window_first_demand, 1, 1
+    routine window_second_demand, 1, 2
+    routine window_second_return, 1, 3
+#endif

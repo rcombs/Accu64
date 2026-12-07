@@ -26,7 +26,18 @@ build/dependency_guest.o: guest.c
 	@echo "    [CC] $< (paired dependency fixture)"
 	$(CC) -c $(CFLAGS) -DACCU64_WALK_DEPENDENCY -o $@ $<
 
+cache-victim-window.z64: N64_LDFLAGS := -Tplacements.ld $(N64_LDFLAGS)
+build/cache-victim-window.elf: build/window_guest.o build/window_walk.o placements.ld
+
+build/window_guest.o: guest.c
+	@mkdir -p $(@D)
+	$(CC) -c $(CFLAGS) -DACCU64_WALK_DEPENDENCY -DACCU64_WALK_WINDOW -MMD -MP -o $@ $<
+
+build/window_walk.o: paired_walk.S
+	@mkdir -p $(@D)
+	$(CC) -c $(ASFLAGS) -DACCU64_WALK_WINDOW -MMD -MP -o $@ $<
+
 clean:
-	rm -rf build cache-victim-walk.z64 cache-victim-dependency.z64
+	rm -rf build cache-victim-walk.z64 cache-victim-dependency.z64 cache-victim-window.z64
 
 -include build/*.d

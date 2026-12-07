@@ -4,7 +4,12 @@
 #include <usb.h>
 
 enum {
-    MAGIC = 0x43565731, STEPS = 512, CACHE_BYTES = 8192, ARENA_BYTES = 4 * CACHE_BYTES,
+#ifdef ACCU64_WALK_WINDOW
+    MAGIC = 0x43565732, APERTURES = 4,
+#else
+    MAGIC = 0x43565731,
+#endif
+    STEPS = 512, CACHE_BYTES = 8192, ARENA_BYTES = 4 * CACHE_BYTES,
     PRIMARY = 0x180, SHADOW_EARLY = 0x40, SHADOW_LATE = 0x80, STATES = 4,
     VISITS = 2, SCANS = 2, AUDIO = 2, MISSES = 3, DIRTY = 2, SLOTS = 2, ORDERS = 2,
     LINE = 116, AUDIO_LINE = 104, VI_REGS = 14, VI_MODE = 0x13016, H_VISIBLE = 0x006c02ec,
@@ -37,17 +42,33 @@ static const uint32_t tags[STATES] = {0x113, 0x529, 0x9e1, 0xb43};
 struct bracket { uint32_t lo, hi; };
 struct edge { struct bracket count; uint32_t previous, current; };
 struct sound { struct bracket count; uint32_t status, len, confirmed, beam, mi; };
-struct walk { uint32_t start, end, checksum, endpoint, before_flush[2]; };
+struct walk {
+    uint32_t start, end, checksum, endpoint, before_flush[2];
+#ifdef ACCU64_WALK_WINDOW
+    struct bracket window;
+#endif
+};
 struct plan {
     uint32_t first, second, early_mask, early_offset, late_mask, late_offset, prime[10];
 #ifdef ACCU64_WALK_DEPENDENCY
     uint32_t addresses[STATES][3];
 #endif
 };
-_Static_assert(offsetof(struct plan, prime) == 24 && sizeof(struct walk) == 24, "Assembly layout");
+_Static_assert(offsetof(struct plan, prime) == 24 && offsetof(struct walk, before_flush) == 16,
+               "Assembly layout");
+#ifdef ACCU64_WALK_WINDOW
+_Static_assert(offsetof(struct walk, window) == 24 && sizeof(struct walk) == 32, "Split Count layout");
+#else
+_Static_assert(sizeof(struct walk) == 24, "Full Count layout");
+#endif
 #ifdef ACCU64_WALK_DEPENDENCY
 _Static_assert(offsetof(struct plan, addresses) == 64, "Assembly preload table");
 extern const uint8_t paired_dependent[], paired_dependent_end[], paired_preloaded[], paired_preloaded_end[];
+#ifdef ACCU64_WALK_WINDOW
+extern const uint8_t window_first_demand[], window_first_demand_end[];
+extern const uint8_t window_second_demand[], window_second_demand_end[];
+extern const uint8_t window_second_return[], window_second_return_end[];
+#endif
 static _Alignas(32) uint8_t executable[1024] PLACEMENT(code);
 #define walk_victims ((void (*)(const struct plan *, volatile struct walk *))(uintptr_t)executable)
 #else
@@ -62,15 +83,27 @@ struct trial {
     struct walk measurement;
     uint32_t after_flush[2];
 };
+#ifdef ACCU64_WALK_WINDOW
+_Static_assert(sizeof(struct trial) == 144, "Split trial packet layout");
+#else
 _Static_assert(sizeof(struct trial) == 136, "Trial packet layout");
+#endif
 
 struct packet {
     uint32_t magic, version, ready, failed, tv, completed, steps, code, arena, pcm, scan, pcm_errors;
     uint32_t vi[VI_REGS], before[DEVICES], after[DEVICES];
+#ifdef ACCU64_WALK_WINDOW
+    struct trial trials[VISITS][SCANS][MISSES][DIRTY][SLOTS][APERTURES];
+#else
     struct trial trials[VISITS][SCANS][AUDIO][MISSES][DIRTY][SLOTS][ORDERS];
+#endif
 };
+#ifdef ACCU64_WALK_WINDOW
+_Static_assert(sizeof(struct packet) == 27784, "Split USB layout");
+#else
 _Static_assert(sizeof(struct packet) == 26248, "USB layout");
-#ifdef ACCU64_WALK_DEPENDENCY
+#endif
+#if defined(ACCU64_WALK_DEPENDENCY) && !defined(ACCU64_WALK_WINDOW)
 static _Alignas(16) struct packet storage[2];
 #else
 static _Alignas(16) struct packet storage;
@@ -82,10 +115,23 @@ static void sync_bus(void)
 }
 
 #ifdef ACCU64_WALK_DEPENDENCY
+#ifdef ACCU64_WALK_WINDOW
+static void install_schedule(unsigned aperture)
+{
+    static const uint8_t *const templates[APERTURES][2] = {
+        {paired_preloaded, paired_preloaded_end},
+        {window_first_demand, window_first_demand_end},
+        {window_second_demand, window_second_demand_end},
+        {window_second_return, window_second_return_end},
+    };
+    const uint8_t *start = templates[aperture][0];
+    const uint8_t *end = templates[aperture][1];
+#else
 static void install_schedule(bool independent)
 {
     const uint8_t *start = independent ? paired_preloaded : paired_dependent;
     const uint8_t *end = independent ? paired_preloaded_end : paired_dependent_end;
+#endif
     const size_t size = (uintptr_t)end - (uintptr_t)start;
     assert(size <= sizeof executable);
     memcpy(executable, start, size);
@@ -349,6 +395,30 @@ static void sweep(volatile struct packet *r)
         r->failed = BAD_DEVICE;
         return;
     }
+#ifdef ACCU64_WALK_WINDOW
+    for (unsigned v = 0; v < VISITS && !r->failed; ++v)
+        for (unsigned s = 0; s < SCANS && !r->failed; ++s) {
+            const unsigned scan_mode = s ^ v;
+            if (!video_aperture(scan_mode)) {
+                r->failed = BAD_VIDEO;
+                break;
+            }
+            for (unsigned m = 0; m < MISSES && !r->failed; ++m)
+                for (unsigned d = 0; d < DIRTY && !r->failed; ++d)
+                    for (unsigned k = 0; k < SLOTS && !r->failed; ++k)
+                        for (unsigned a = 0; a < APERTURES && !r->failed; ++a) {
+                            const unsigned misses = v ? MISSES - 1 - m : m;
+                            const unsigned dirty = d ^ v, late = k ^ v;
+                            const unsigned aperture = v ? APERTURES - 1 - a : a;
+                            install_schedule(aperture);
+                            volatile struct trial *const t = &r->trials[v][scan_mode][misses][dirty][late][aperture];
+                            t->failed = measure(t, true, misses, dirty, late, false, r->pcm);
+                            r->failed = t->failed;
+                            if (!t->failed)
+                                ++r->completed;
+                        }
+        }
+#else
 #ifdef ACCU64_WALK_DEPENDENCY
     memcpy((void *)(r + 1), (const void *)r, offsetof(struct packet, trials));
 #endif
@@ -385,6 +455,7 @@ static void sweep(volatile struct packet *r)
 #endif
                             }
         }
+#endif
     devices(r->after);
     if (!quiet(r->after))
         r->failed |= BAD_DEVICE;
@@ -449,7 +520,7 @@ int main(void)
         sync_bus();
         enable_interrupts();
     }
-#ifdef ACCU64_WALK_DEPENDENCY
+#if defined(ACCU64_WALK_DEPENDENCY) && !defined(ACCU64_WALK_WINDOW)
     r[1].pcm_errors = r->pcm_errors;
     r[1].failed = r->failed;
     for (unsigned i = 0; i < DEVICES; ++i)

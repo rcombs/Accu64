@@ -96,10 +96,10 @@ def quiet(regs):
     return sp & 0xd == 1 and not dp & 0x742 and not (pi | si) & 3
 
 
-def functional(data):
+def functional(data, expected_rows=len(ROWS)):
     problems = []
-    if (data["failed"], data["tv"], data["completed"], data["pcm_errors"]) != (0, 1, len(ROWS), 0):
-        problems.append(f"setup or incomplete {data['failed']:#x}, {data['completed']}/{len(ROWS)} complete")
+    if (data["failed"], data["tv"], data["completed"], data["pcm_errors"]) != (0, 1, expected_rows, 0):
+        problems.append(f"setup or incomplete {data['failed']:#x}, {data['completed']}/{expected_rows} complete")
     if not quiet(data["before"]) or not quiet(data["after"]):
         problems.append("SP, DPC, PI or SI active")
     vi = data["vi"]
