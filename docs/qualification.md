@@ -1834,6 +1834,10 @@ packet data, per-selector and per-visit comparisons, SDK loader
 identity, and native component receipts. These results cover
 post-loader automatic readback. The stock cold manual calibration
 and the original automatic sweep remain separate controls.
+The default cold main `87193f8` and candidate `dbd4697` batches
+matched all 872 outcomes by ID. Both reproduced the existing #1144
+mixed immediate sample with bit `0x08` in the result. The default ROM
+bytes differ only in the display revision and header checksum.
 [Fixture and decoder](memory-map.md#first-access-versus-elapsed-settling)
 
 
