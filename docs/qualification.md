@@ -385,6 +385,51 @@ packets, detached build identity and default-suite captures are in
 `Accu64Validation/runs/69d57dc07c9126bee4fab6e862825ffce2100abe45b52de35368baffa764c0e9/`.
 [Fixture and decoder](rdp.md#i4-fillrect-and-vertical-scissor-bounds)
 
+### I4 FillRect horizontal clip and single row
+
+Six independent cold direct SummerCart64 NTSC boots repeat the
+three I4 FILL image-read (`0x40`) variants in reciprocal order.
+The carts use the same rectangle, command buffers, guards and
+80 ms hold. Their loadable images differ only in the selector.
+The extension leaves all six earlier loadable images unchanged.
+The X-clipped ROM SHA-256 is
+`d43f85ab68a656db845c82307b15f8db5ab1a79b39756cc1412efe9e8b8c7c19`.
+
+| Variant | Authored scissor | Settled STATUS | Target raw MI.DP | Successor |
+| --- | --- | ---: | --- | --- |
+| `coverage-ordered` | `ED010014 000F0024` | `0E0` | Clear through 80 ms | No offer after the stall |
+| `coverage-x-empty` | `ED070014 000F0024` | `080` | Yes | Marker and fresh MI.DP |
+| `coverage-one-row` | `ED010014 000F0018` | `0A0` | Clear through 80 ms | No offer after the stall |
+
+All arms reached END at `0228C0`. The X-clipped target and
+successor raise MI.DP within +2…+246 and
++2…+244 Count of their respective END writes.
+The one-row stall keeps PIPE_BUSY set and CMD_BUSY clear at
+80 ms. The ordered four-row stall keeps both busy bits set.
+
+The target, depth and guards retain their seeded FNV-1a hashes
+`7574AC8D`, `3D210095` and
+`1E7301E5` through both snapshots in every arm.
+The successor hash starts at `C2A17771` and
+changes to `C484A7FA` only in the X-clipped arm. Its four
+expected pixels and all guards pass.
+
+The exact detached ares executable `283e46f6` matches the
+ordered control. In the one-row arm it suppresses native's early
+IRQ but holds STATUS `0E0` instead of the physical `0A0`.
+The X-clipped packet is byte-identical to selected ares
+`e747e7d4`. It raises the target IRQ at `0A0` and misses the
+successor marker and IRQ.
+
+All 853 default outcomes match by ID against `1320e0c`.
+The separate #1157 checker again sees the documented −808-byte
+opening in both the candidate and the exact pre-change cold
+repeat. Its score and bounds are unchanged.
+Exact ROMs, USB captures, reference hashes and native receipts
+are in
+`Accu64Validation/runs/d43f85ab68a656db845c82307b15f8db5ab1a79b39756cc1412efe9e8b8c7c19/`.
+[Fixture and decoder](rdp.md#horizontal-clipping-and-one-covered-row)
+
 ## Cold DPC START without END
 
 Four cold direct SummerCart64 NTSC boots with libdragon

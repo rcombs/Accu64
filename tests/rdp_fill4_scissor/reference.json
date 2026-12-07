@@ -64,5 +64,80 @@
     "target_color_errors": 0,
     "successor_dp": false,
     "successor_color_errors": 0
+  },
+  "coverage-ordered": {
+    "raw_dp": false,
+    "first_irq_status": null,
+    "current": 64,
+    "status": 224,
+    "color_changed": 0,
+    "depth_changed": 0,
+    "target_color_errors": 0,
+    "successor_dp": false,
+    "successor_color_errors": 0,
+    "hashes": {
+      "after_hold": {
+        "target": 1970580621,
+        "depth": 1025573013,
+        "successor": 3265361777,
+        "guards": 510853605
+      },
+      "after_successor": {
+        "target": 1970580621,
+        "depth": 1025573013,
+        "successor": 3265361777,
+        "guards": 510853605
+      }
+    }
+  },
+  "coverage-x-empty": {
+    "raw_dp": true,
+    "first_irq_status": 128,
+    "current": 64,
+    "status": 128,
+    "color_changed": 0,
+    "depth_changed": 0,
+    "target_color_errors": 0,
+    "successor_dp": true,
+    "successor_color_errors": 0,
+    "hashes": {
+      "after_hold": {
+        "target": 1970580621,
+        "depth": 1025573013,
+        "successor": 3265361777,
+        "guards": 510853605
+      },
+      "after_successor": {
+        "target": 1970580621,
+        "depth": 1025573013,
+        "successor": 3297028090,
+        "guards": 510853605
+      }
+    }
+  },
+  "coverage-one-row": {
+    "raw_dp": false,
+    "first_irq_status": null,
+    "current": 64,
+    "status": 160,
+    "color_changed": 0,
+    "depth_changed": 0,
+    "target_color_errors": 0,
+    "successor_dp": false,
+    "successor_color_errors": 0,
+    "hashes": {
+      "after_hold": {
+        "target": 1970580621,
+        "depth": 1025573013,
+        "successor": 3265361777,
+        "guards": 510853605
+      },
+      "after_successor": {
+        "target": 1970580621,
+        "depth": 1025573013,
+        "successor": 3265361777,
+        "guards": 510853605
+      }
+    }
   }
 }
