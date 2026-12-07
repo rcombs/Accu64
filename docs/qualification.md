@@ -120,6 +120,62 @@ Archived ROMs, packets and signed brackets are in
 `Accu64Validation/runs/4926f9b3d648a3831dc441424e0a669c36e27f7ec6598fd724c7bb2039fc218f/`.
 [Fixture and decoder](rdp.md#two-upload-end-spacing)
 
+### Two-upload transfer size
+
+Two direct SummerCart64 NTSC cold boots of
+`fe021693e51600ed3350f7ac957525ae4efa6a263714190d918ede6ab9b1c942` ran
+160 arms each with Expansion Pak, four neutral controllers and
+libdragon `e356bf3f56f7`. Each boot checked the actual source and
+LoadBlock words, reciprocal END order, timed pre-second CURRENT,
+raw MI, terminal CURRENT, delayed FullSync and ACK, tagged COPY
+rows and source/frame guards. Each boot's pre-second samples also
+pass the other boot's observed ranges.
+
+The table combines the two repeated-upload arms with and without
+PipeSync at the measured aligned and shifted source addresses.
+Count brackets are relative to the actual first data END write.
+
+| First LoadBlock bytes / DXT | Scheduled gap | Pre-second Count | Unread bytes | STATUS / TMEM_BUSY | TMEM count increase |
+| --- | ---: | ---: | ---: | --- | ---: |
+| 2,048 / `0x100` | 384 | +263…+326 | 16 | `170`, `178` / 1 | 263…308 |
+| 2,048 / `0x100` | 1,024 | +904…+965 | 0 | `0A8` / 0 | 814…888 |
+| 3,200 / `0x067` | 384 | +263…+327 | 16 | `170` / 1 | 275…309 |
+| 3,200 / `0x067` | 1,024 | +874…+969 | 16 | `170`, `178` / 1 | 1,092…1,173 |
+
+Both sizes leave 16 bytes unread at the short gap. At the long
+gap only the 3,200-byte loads remain pending, at both tested
+placements. The long-gap aligned 3,200-minus-2,048-byte TMEM
+count difference is +278…+346. All first-load-NOP arms
+have zero unread bytes and zero TMEM advancement. Raw MI.DP
+stays clear in every pre-second aperture and through data
+retirement. The separately appended FullSync raises raw DP
+at -3…+182 Count relative to its END.
+
+The two boots recorded six and seven post-final cuts that opened
++134…+364 Count after their nominal cuts. Their raw apertures,
+cursor, status and IRQ checks are retained independently of the
+pre-second timing score.
+
+With the same ROM, pinned Mupen64Plus `a87f5782` and ares
+`e747e7d4` pass the data, guards and interrupt sequence on all
+160 arms. Both report no unread bytes, TMEM_BUSY clear and zero
+TMEM count advancement in every pre-second sample. The report
+retains each failed pre-second check and the late-aperture flags.
+
+The complete default startup batches from `999c982`
+and the candidate match all 853 outcomes by ID. The candidate's
+separate #1157 strict check records the known −808-byte opening.
+An earlier cold baseline reproduced that result with the same
+loadable image apart from the displayed revision. Its raw capture
+is included, and the #1157 timing limits remain in effect.
+The previous 17-offer, aligned two-upload and STATUS-only controls
+retain identical loadable segments. The landing build of the size
+fixture also matches the qualified ROM's loadable segments. The exact
+ROM, both raw hardware packets, pinned native packets and suite
+transcripts are in
+`Accu64Validation/runs/fe021693e51600ed3350f7ac957525ae4efa6a263714190d918ede6ab9b1c942/`.
+[Fixture and decoder](rdp.md#transfer-size-before-the-second-end)
+
 ## Two-upload status and counter transitions
 
 The two-upload command bytes, physical buffers, END deadlines and

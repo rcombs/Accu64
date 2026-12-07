@@ -1,0 +1,62 @@
+{
+  "2048_dxt256_src000_gap384": {
+    "single": {"from_first_end": [269, 325], "unread": [0], "tmem_busy": [false], "tmem_advanced": [false]},
+    "repeated": {"from_first_end": [270, 326], "unread": [16], "tmem_busy": [true], "tmem_advanced": [true]},
+    "single_pipe": {"from_first_end": [269, 326], "unread": [0], "tmem_busy": [false], "tmem_advanced": [false]},
+    "repeated_pipe": {"from_first_end": [269, 326], "unread": [16], "tmem_busy": [true], "tmem_advanced": [true]}
+  },
+  "2048_dxt256_src000_gap1024": {
+    "single": {"from_first_end": [911, 965], "unread": [0], "tmem_busy": [false], "tmem_advanced": [false]},
+    "repeated": {"from_first_end": [908, 965], "unread": [0], "tmem_busy": [false], "tmem_advanced": [true]},
+    "single_pipe": {"from_first_end": [904, 964], "unread": [0], "tmem_busy": [false], "tmem_advanced": [false]},
+    "repeated_pipe": {"from_first_end": [904, 964], "unread": [0], "tmem_busy": [false], "tmem_advanced": [true]}
+  },
+  "2048_dxt256_src0c8_gap384": {
+    "single": {"from_first_end": [269, 325], "unread": [0], "tmem_busy": [false], "tmem_advanced": [false]},
+    "repeated": {"from_first_end": [269, 326], "unread": [16], "tmem_busy": [true], "tmem_advanced": [true]},
+    "single_pipe": {"from_first_end": [265, 322], "unread": [0], "tmem_busy": [false], "tmem_advanced": [false]},
+    "repeated_pipe": {"from_first_end": [263, 324], "unread": [16], "tmem_busy": [true], "tmem_advanced": [true]}
+  },
+  "2048_dxt256_src0c8_gap1024": {
+    "single": {"from_first_end": [908, 965], "unread": [0], "tmem_busy": [false], "tmem_advanced": [false]},
+    "repeated": {"from_first_end": [908, 965], "unread": [0], "tmem_busy": [false], "tmem_advanced": [true]},
+    "single_pipe": {"from_first_end": [904, 964], "unread": [0], "tmem_busy": [false], "tmem_advanced": [false]},
+    "repeated_pipe": {"from_first_end": [904, 964], "unread": [0], "tmem_busy": [false], "tmem_advanced": [true]}
+  },
+  "2048_dxt256_src3c8_gap384": {
+    "single": {"from_first_end": [270, 325], "unread": [0], "tmem_busy": [false], "tmem_advanced": [false]},
+    "repeated": {"from_first_end": [269, 326], "unread": [16], "tmem_busy": [true], "tmem_advanced": [true]},
+    "single_pipe": {"from_first_end": [265, 322], "unread": [0], "tmem_busy": [false], "tmem_advanced": [false]},
+    "repeated_pipe": {"from_first_end": [265, 324], "unread": [16], "tmem_busy": [true], "tmem_advanced": [true]}
+  },
+  "2048_dxt256_src3c8_gap1024": {
+    "single": {"from_first_end": [911, 964], "unread": [0], "tmem_busy": [false], "tmem_advanced": [false]},
+    "repeated": {"from_first_end": [908, 964], "unread": [0], "tmem_busy": [false], "tmem_advanced": [true]},
+    "single_pipe": {"from_first_end": [911, 964], "unread": [0], "tmem_busy": [false], "tmem_advanced": [false]},
+    "repeated_pipe": {"from_first_end": [911, 964], "unread": [0], "tmem_busy": [false], "tmem_advanced": [true]}
+  },
+  "3200_dxt103_src000_gap384": {
+    "single": {"from_first_end": [269, 325], "unread": [0], "tmem_busy": [false], "tmem_advanced": [false]},
+    "repeated": {"from_first_end": [269, 326], "unread": [16], "tmem_busy": [true], "tmem_advanced": [true]},
+    "single_pipe": {"from_first_end": [265, 325], "unread": [0], "tmem_busy": [false], "tmem_advanced": [false]},
+    "repeated_pipe": {"from_first_end": [263, 323], "unread": [16], "tmem_busy": [true], "tmem_advanced": [true]}
+  },
+  "3200_dxt103_src000_gap1024": {
+    "single": {"from_first_end": [911, 965], "unread": [0], "tmem_busy": [false], "tmem_advanced": [false]},
+    "repeated": {"from_first_end": [908, 968], "unread": [16], "tmem_busy": [true], "tmem_advanced": [true]},
+    "single_pipe": {"from_first_end": [904, 964], "unread": [0], "tmem_busy": [false], "tmem_advanced": [false]},
+    "repeated_pipe": {"from_first_end": [874, 965], "unread": [16], "tmem_busy": [true], "tmem_advanced": [true]}
+  },
+  "3200_dxt103_src740_gap384": {
+    "single": {"from_first_end": [268, 325], "unread": [0], "tmem_busy": [false], "tmem_advanced": [false]},
+    "repeated": {"from_first_end": [270, 327], "unread": [16], "tmem_busy": [true], "tmem_advanced": [true]},
+    "single_pipe": {"from_first_end": [243, 322], "unread": [0], "tmem_busy": [false], "tmem_advanced": [false]},
+    "repeated_pipe": {"from_first_end": [263, 319], "unread": [16], "tmem_busy": [true], "tmem_advanced": [true]}
+  },
+  "3200_dxt103_src740_gap1024": {
+    "single": {"from_first_end": [910, 965], "unread": [0], "tmem_busy": [false], "tmem_advanced": [false]},
+    "repeated": {"from_first_end": [909, 969], "unread": [16], "tmem_busy": [true], "tmem_advanced": [true]},
+    "single_pipe": {"from_first_end": [904, 964], "unread": [0], "tmem_busy": [false], "tmem_advanced": [false]},
+    "repeated_pipe": {"from_first_end": [909, 966], "unread": [16], "tmem_busy": [true], "tmem_advanced": [true]}
+  }
+}
