@@ -538,6 +538,43 @@ cold packets. The H_START translation keeps its own cartridge
 and timing results. [Console qualification](qualification.md#reciprocal-vi-origin-and-cpu-cache-placement)
 
 
+### Independent write-allocate and victim placement
+
+The standalone `dcache-zero-victim.z64` gives the write-allocate
+destination and the resident victim separate region selectors.
+VI origin has a third selector. Each role independently uses
+one of two regions within a test pair. The primary regions
+start at `200000` and `300000`. A second pair at `400000` and
+`500000` holds the same offsets and cache indices. The cartridge
+requires an Expansion Pak.
+
+For each pair, the two visits reverse the eight placements and
+phase order. Each placement crosses warm, clean and dirty initial
+cache states and visible or closed H_START. All launches target
++192, +512 or +1632 Count from the measured halfline 384 edge.
+A register-only Count stamp after one cache line joins the existing
+eight- and 64-line cuts. The guest checks the cache backing before
+and after the timed stores, both buffers' skirts and idle devices.
+The VI origin, actual beam, Count stamps and backing probes remain
+in the USB packet.
+
+The checker holds one role fixed while crossing the other two.
+A cohort contributes only if all four measured launch brackets
+intersect. It reports each absolute duration and the signed sum of
+the two separated durations minus the two matched durations.
+The optional timing checks score the dirty target-by-victim contrasts
+and their absolute bands at the two early closed H_START phases.
+The warm, clean, visible and later-phase measurements stay available
+in the same output.
+
+```sh
+gmake -C tests/dcache_zero_phase N64_INST=/path/to/pinned/libdragon dcache-zero-victim.z64
+python3 -B tools/check_dcache_zero_victim.py report.bin     --reference cold-a.bin --reference cold-b.bin --check-timing
+```
+
+[Console qualification](qualification.md#independent-write-allocate-and-victim-placement)
+
+
 ## Indexed D-cache writeback placement and ordered reads
 
 The standalone `dcache-index-order.z64` sweeps all 512 resident
