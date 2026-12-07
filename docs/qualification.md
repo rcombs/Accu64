@@ -1389,6 +1389,51 @@ DMEM evidence.
 
 [Fixture and result fields](memory-map.md#canonical-sp-dmem-doubleword-load)
 
+## CPU opcode fetches and dependent loads in idle SP memory
+
+Standalone ROM
+`60eb02658da73a953d36193ab8f839713cc0b0a520e33d9f828f58931cd50b0e`
+completed all 192 timed arms on each of two independent cold direct
+SummerCart64 boots with an Expansion Pak and pinned libdragon
+`e356bf3f56f7`. Each timed call has halted SP and no DMA BUSY or FULL
+on both sides. PC, returned values and the authored code, data and
+guard hashes agree across both boots. The VI format is off, AI is
+disabled with length zero, and PI and SI are idle.
+
+| Location | 128 extra opcodes, N64 Count | ares | Mupen | 64 extra dependent LW minus ALU, N64 Count | ares | Mupen |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Cached RDRAM | 64 | 64 | 64 | 31–33 | 32 | 32–33 |
+| Uncached RDRAM | 2,107–2,186 | 2,111–2,112 | 2,112 | 1,033–1,079 | 1,039–1,041 | 0 |
+| SP DMEM | 1,917–1,922 | 1,342–1,344 | 64 | 895–898 | 640 | 928 |
+| SP IMEM | 1,918–1,922 | 1,344 | 64 | 894–897 | 640 | 928 |
+
+Silicon measures about 15 Count per additional opcode in either SP
+bank. The long-minus-short SP fetch intervals are shorter by
+573–580 Count in pinned ares `841f2315` and 1,853–1,858 Count in
+pinned Mupen `7752523d`. The dependent word-load contrast adds about
+14 Count per load after subtracting the arithmetic control. Its
+signed offsets across the two banks are −258…−254 Count in
+ares and +30…+34 in Mupen over 64 extra loads. Both native engines
+pass the execution and idle-device checks. The raw Count markers,
+per-placement aperture variation, and separate opcode and data
+contrasts remain in the packet-backed report.
+
+This qualification uses an idle post-loader guest. The separately
+observed retail cold-calibration join and native absent-chip
+instruction census motivate the aperture. The full IPL3 pass and
+active RSP or DMA traffic retain their separate measurement scope.
+
+Both cold default startup batches matched all 853 outcomes by ID
+between main `bd317d3` and candidate `a673393`. Both reproduced
+the known #1157 strict −808-byte opening. The default ELFs differ
+only in the displayed revision.
+
+The exact cartridge, two raw console wires, both pinned native
+packets, signed comparisons and default startup batches are in
+`Accu64Validation/runs/60eb02658da73a953d36193ab8f839713cc0b0a520e33d9f828f58931cd50b0e/`.
+[Fixture and decoder](memory-map.md#cpu-opcode-fetches-and-dependent-loads-in-idle-sp-memory)
+
+
 ## Untouched Expansion Pak windows
 
 Version 4 of the pre-clear probe used ROM
