@@ -57,7 +57,8 @@ RDRAM, or the cartridge.
 | 1295 | Broadcast writes to the RDRAM refresh-row register | On identified NEC devices, suspend refresh for a bounded sequence, drive one row bit both ways through the broadcast window, read each device separately, and restore the saved row words and refresh setting. |
 | 1296–1297 | Read or write farther into unpopulated RDRAM | Sample offsets in the 16, 32 and 56 MiB regions that would hit the same installed scratch word if the address wrapped at 8 MiB. Record load responses and require stores to preserve the scratch word. |
 | 1298 | Aligned uncached doubleword load from canonical SP IMEM at `0xA4001240` | With the RSP halted and DMA idle, publish the armed marker and attempt LD. A return or recoverable exception is a difference. |
-| 1299 | SYSCALL at the same CPU instruction slot as 1298 | Require the guarded general exception to report ExcCode 8, BD clear, and EPC at the access slot. Both rows verify the same returning IMEM LW and RDRAM LD first. |
+| 1299 | SYSCALL at the shared CPU instruction slot | Require the guarded general exception to report ExcCode 8, BD clear, and EPC at the access slot. Verify a returning IMEM LW and RDRAM LD first. |
+| 1300 | Aligned uncached doubleword load from canonical SP DMEM at `0xA4000240` | Verify a returning DMEM LW and RDRAM LD with the RSP halted and DMA idle. Publish the armed marker and attempt the DMEM LD. |
 
 The DPC checks also verify START, END, STATUS and the acknowledged
 DP interrupt. Row 1242 reads SI offset `0x08`, `AI_CONTROL`,
@@ -75,7 +76,7 @@ and reserved sweeps cover the first 64 bytes of the addressed window.
 Startup, `ALL`, `FAST`, and `SHUFFLE` run rows 1240–1250,
 1252–1257, 1260–1267, 1276–1288, 1291–1293, and 1296–1297.
 They skip 1251, 1258–1259, 1268–1275, 1289–1290,
-1294–1295, and 1298–1299 with reason
+1294–1295, and 1298–1300 with reason
 `0x00040000`. To run one
 individually, select it and press A or send `RUN <id>`.
 A bus access that never completes can stop the CPU before exception
@@ -109,6 +110,17 @@ LW result and the two RDRAM LD halves in that order. A qualified
 stalled arm has both markers and no completion or guarded fault
 report for the eight-second host observation. This claim covers the
 canonical IMEM word pair and the observed idle state. [Console qualification](qualification.md#canonical-sp-imem-doubleword-load)
+
+### Canonical SP DMEM doubleword load
+
+Use `RUN 1299` for the shared exception control, then `RUN 1300`
+to test canonical DMEM on a boot reserved for that load. The DMEM
+row seeds its own word pair and verifies a DMEM LW and RDRAM LD at
+the shared CPU slot. For this row the word in `MEMMAPARM` is the
+returning DMEM LW. A return or recoverable exception from the
+DMEM LD is a difference. The eight-second observation covers the
+aligned canonical KSEG1 address with the RSP halted and DMA idle.
+[Console qualification](qualification.md#canonical-sp-dmem-doubleword-load)
 
 ## Interpret the report
 
@@ -155,7 +167,7 @@ meanings below.
 | 1293–1294, aggregate | Cumulative accesses | Nonzero read count in this block | Read digest or zero for writes |
 | 1295 | Saved device row word | Readback after clearing bit | Readback after setting bit |
 | 1296–1297 | Initial scratch word | Seed or store operand | Returned value or scratch after store |
-| 1298, if LD returns | Armed SP_STATUS | Returned high word | Returned low word |
+| 1298 and 1300, if LD returns | Armed SP_STATUS | Returned high word | Returned low word |
 | 1299, syscall record at exception EPC | Cause | BadVAddr | Armed CPU access PC |
 
 For rows 1249–1251 the first word gives the KSEG1 address corresponding
