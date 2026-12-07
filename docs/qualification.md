@@ -214,6 +214,48 @@ native packets and the default-suite comparison are in
 `Accu64Validation/runs/518b92d10bb14b9115e0f3e6770e19c1d0bb52c155b69b7141250142e66e3532/`.
 [Fixture and decoder](rdp.md#late-fullsync-after-an-acknowledged-list)
 
+### Drained STATUS at the IRQ and after 80 ms
+
+Version 2 ROM
+`eaeb159a4e6b6b1b0363565a502aa72d6cd1666f51f7590f10c3ccc7641133f8`
+keeps both original authored lists and holds off ACK until
+80 ms after END. Two direct SummerCart64 cold boots passed all
+16 arms each. Both profiles reported STATUS `080` at the
+FullSync IRQ and at 80 ms. Both TileSync controls reached END,
+reported `0A8` at 80 ms and kept MI.DP clear. The checker
+scores these STATUS observations separately from the functional
+checks and the IRQ timing. An offline change to `0E0` in
+both FullSync snapshots failed only the STATUS checks.
+
+| Profile | N64 END → terminal CURRENT | N64 END → raw MI.DP | Mupen END → raw MI.DP | ares END → raw MI.DP |
+| --- | ---: | ---: | ---: | ---: |
+| Short | −25…+279 | +53…+791 | −2…+92 | +27…+759 |
+| Mixed | +20,228…+20,623 | +21,354…+21,601 | +718…+898 | +6,165…+6,421 |
+
+Both native builds pass the authored STATUS and data checks.
+Mixed raw MI.DP was 20,456–20,883 Count early in Mupen
+`a87f5782` and 14,933–15,436 early in ares `e747e7d4`.
+The second console boot passes the first boot's timing ranges.
+Version 1 packets and the original timing reference remain
+supported.
+
+The independently supplied parked range has a different STATUS
+result on the same ares build. It reaches CURRENT `001688` and
+asserts raw MI.DP at +5,201…+5,473 Count with STATUS `0E0`,
+which persists at 80 ms. The N64 and promoted Mupen report
+`080` at both samples. Their parked IRQ brackets are
++35,149…+35,418 and +29,501…+29,762 Count respectively.
+All three parked TileSync runs finish at CURRENT `001688`,
+STATUS `0A8` with raw MI.DP clear. The archive preserves the four
+parked receipts separately from the version 2 packets.
+
+All 853 default outcomes matched by ID against `d2fa27f`.
+The separate strict #1157 checker reproduced the known
+−808-byte opening sample on both ROMs. Both captures and
+their signed timing apertures are in the same archive.
+
+`Accu64Validation/runs/eaeb159a4e6b6b1b0363565a502aa72d6cd1666f51f7590f10c3ccc7641133f8/`
+
 ## Cold DPC START without END
 
 Four cold direct SummerCart64 NTSC boots with libdragon
