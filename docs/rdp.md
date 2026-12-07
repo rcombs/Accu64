@@ -147,6 +147,24 @@ interrupts and the framebuffer witnesses. Count brackets remain
 observations.
 [Console qualification](qualification.md#i4-fillrect-and-vertical-scissor-bounds)
 
+#### Horizontal clipping and one covered row
+
+The three `coverage-*` variants all use I4 FILL with image read
+and the same rectangle at X 8–27 and Y 3–11. The ordered control
+uses scissor words `ED010014 000F0024`. `coverage-x-empty`
+moves only the left edge to X 28 (`ED070014`).
+`coverage-one-row` lowers only the bottom edge to Y 6
+(`000F0018`), leaving row 5 covered.
+
+Build each with the command above and its corresponding `VARIANT`.
+The guest keeps the 80 ms hold and fresh successor FullSync check.
+It exports the actual scissor words and FNV-1a hashes of target color,
+depth, successor color and guards after the hold and after the
+successor stage. Hashes use big-endian framebuffer bytes. The same
+checker recognizes both packet formats and scores against the
+matching variant.
+[Console qualification](qualification.md#i4-fillrect-horizontal-clip-and-single-row)
+
 ### Wrapped low-RDRAM FullSync
 
 ID 305 primes a private ordinary FullSync, observes raw MI.DP
