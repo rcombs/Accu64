@@ -136,6 +136,7 @@ until it has been run under those conditions.
 | Standalone | [CPU opcode fetches and dependent loads in idle SP memory](memory-map.md#cpu-opcode-fetches-and-dependent-loads-in-idle-sp-memory) | Identical cached and uncached RDRAM and SP opcode streams, cached-code dependent LW control, signed timing and halted SP witnesses |
 | Standalone | [Dependent SP-local CPU accesses by instruction issuer](memory-map.md#dependent-sp-local-cpu-accesses-by-instruction-issuer) | Cached RDRAM, SP DMEM and SP IMEM issuers, paired LW/SW/sham and two lengths, exact data and raw Count/SP/MI/DPC witnesses |
 | Standalone | [Sustained wrapping DMEM DMA](rsp.md#sustained-wrapping-dmem-dma-under-cpu-and-vi-load) | Fixed source and local offset, visible and blank VI, cached and uncached CPU buffers, late coherent cursor rates and device state |
+| Standalone | [Dirty D-cache victims during wrapping DMEM DMA](rsp.md#dirty-d-cache-victims-during-wrapping-dmem-dma) | Matched 48 cached loads, resident and clean/dirty victim arms, backing updates, and signed payload at common Count |
 | Standalone | [Absent RDRAM loads from SP DMEM](memory-map.md#absent-rdram-loads-from-halted-sp-dmem) | Reciprocal matched fixed-PC LW/sham, installed canaries and MI/RI context |
 
 The research regression registry covers many additional behaviors. Its cases

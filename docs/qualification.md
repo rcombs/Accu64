@@ -8493,6 +8493,50 @@ raw Count and cursor samples, and reference lock `d371ea65…`.
 [Fixture and decoder](rsp.md#clean-d-cache-refills-during-wrapping-dmem-dma)
 
 
+## Dirty D-cache victims during wrapping DMEM DMA
+
+ROM `e065df75784933e4bc313ed3b3b71616516bbe13be8ca206b838115f2cc86c27`
+passed all 12 arms on each of three direct SummerCart64 NTSC
+cold boots with Expansion Pak and four neutral controllers.
+Every burst stayed in the CPU buffers' 1 MiB region. The dirty
+arms verified 48 resident tags and 48 exact backing updates.
+Both common cuts retained a negative initial-adjusted payload
+contrast in every reciprocal visit.
+
+| Integrated hardware | Dirty minus clean CPU Count | Clean burst SP bytes per Count | Dirty minus clean SP bytes at +114,688 |
+| --- | ---: | ---: | ---: |
+| H_START zero | +1,255…+1,369 | 4.199…4.345 | −7,960…−2,168 |
+| Visible | +1,243…+1,375 | 3.057…3.157 | −6,984…−2,112 |
+
+The rates use each arm's own burst aperture. They remain
+observations because dirty changes the CPU burst duration.
+The signed payload compares both schedules at the same
+nominal deadline, subtracting their baseline payload
+difference and retaining the intersecting Count brackets.
+The physical result measures this exact contention workload.
+
+The original `0d247605…` ROM and `8b375430…` packet
+reverify independently. All exact native runs on the integrated
+ROM pass the resident, backing and terminal functional checks.
+Selected ares measures 7.207…7.462 bytes/Count in visible
+clean bursts, with all four first-cut contrasts including zero.
+Selected Mupen is drained before the burst and has no
+simultaneous payload measurement. The checker keeps this
+absence separate from a resolved signed difference.
+
+| Raw packet | SHA-256 |
+| --- | --- |
+| N64 A | `e01f2fdbce65debe5945c3909c428aadc48724523d73436e354429dd6b1235bb` |
+| N64 B | `5cdb374898be8ea59ffeea3a9d29712b9065f06051d6f1a8003fb2daf2828504` |
+| N64 C | `4658138ab91ae95654b3b30a0eff88b7e881c12f08ce9bd504f0bfdd4910dc9c` |
+| ares | `366a788641cdf9845fafeb97095b00da31734a99d8282782f705a9b5200b2c79` |
+| Mupen64Plus | `2fddb2dbc4e313c0ecc0ab08f9eb88f78e8b3a98089341d879c6c7a034db003b` |
+
+The ROM-indexed archive retains the raw frames and native
+component identities under reference lock `f48b11ac…`.
+[Fixture and decoder](rsp.md#dirty-d-cache-victims-during-wrapping-dmem-dma)
+
+
 ## Phase-matched maximal DMEM DMA and RDRAM placement
 
 The scored ROM passed 96 #1035 trials across three cold

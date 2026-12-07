@@ -1925,6 +1925,43 @@ captures. The two visit orders retain their own payload bands.
 [Console qualification](qualification.md#clean-d-cache-refills-during-wrapping-dmem-dma)
 
 
+### Dirty D-cache victims during wrapping DMEM DMA
+
+The standalone `sp-dma-cache-victim.z64` shares the sustained
+wrapping read from `1D40E8` to DMEM `0380`. Each arm reads the
+first word of 48 cached lines at `335840` with the same code.
+The resident control primes the target lines. The two replacement
+arms prime the same-index alias at `337840` as clean or dirty.
+The setup checks original backing and 48 resident tags. The
+dirty arm must publish exactly 48 backing updates by the final
+check. Assembly keeps cached stores and stack traffic out of
+the measured read loop.
+
+The RSP launches at NTSC halfline 68. The baseline snapshot
+targets +106,496 Count, and the CPU burst follows at +108,544
+near halfline 140. The two visits reverse the resident/clean/dirty
+and H_START-zero/visible order. Count brackets, beam, SP
+status/LEN and both DRAM cursors surround the read loop and
+the common cuts. DP is drained and acknowledged before the
+matrix, RI refresh stays enabled and final data, SP IRQ/ACK
+and guards are verified independently.
+
+The signed payload subtracts the initial dirty-minus-clean
+difference from the dirty-minus-clean difference at a common cut.
+The optional comparison uses only the first common cut at
++114,688 and keeps the two visit orders separate. Active same-region
+bursts and intersecting Count apertures are required. A drained
+or unmatched pair remains unmeasured. Per-burst rates and CPU
+Count are retained as observations.
+
+```sh
+gmake -C tests/sp_dma_sustained N64_INST=/path/to/pinned/libdragon sp-dma-cache-victim.z64
+python3 -B tools/check_sp_dma_cache_victim.py report.bin \
+    --reference cold-a.bin --reference cold-b.bin --check-timing
+```
+
+[Console qualification](qualification.md#dirty-d-cache-victims-during-wrapping-dmem-dma)
+
 ### Maximal DMEM DMA across the 4 MiB boundary
 
 ID 1036 keeps VI at the zero horizontal window with the same
