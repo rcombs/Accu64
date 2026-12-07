@@ -1,5 +1,68 @@
 # Console qualification
 
+## Preposted graphics at the second VI deadline
+
+The [preposted graphics companion](rdp.md#preposted-graphics-at-the-second-vi-deadline)
+was built with libdragon `e356bf3f56f7`. Two direct NTSC
+SummerCart64 cold boots with Expansion Pak and four neutral
+ports each passed all 27 arms. The measured bands pool the same
+schedule across three visits per boot. In all arms the real
+graphics release, SP/DP assertions and ACKs precede CPU work.
+
+| Schedule | Graphics post minus second VI post | First VI receive minus second VI post | Second token taken |
+| --- | ---: | ---: | ---: |
+| Preposted, work at +577,000 | −534,016…−533,739 | −6,044…−5,524 | 2 |
+| Preposted, work at +608,000 | −535,453…−533,924 | +23,415…+25,116 | 3 |
+| Held before VI, work at +545,000 | −8,664…−8,538 | −8,538…−8,450 | 2 |
+| Held after VI, work at +545,000 | +5,260…+5,508 | +5,330…+5,597 | 3 |
+
+All intervals are CPU Count. The preposted +577,000 and +608,000
+arms each take just 71–100 Count to receive the queued graphics
+token. The late walk still occupies the CPU at the second VI, so
+the first token survives and the second VI post drops. In the
++545,000 held-after arm the CPU instead waits for the software
+graphics post. DP has already been ACKed. With the +608,000
+walk both held controls have graphics queued at receive entry,
+including the one published just after the second VI post.
+
+| +577,000 preposted, Count | N64 | ares minus N64 | Mupen minus N64 |
+| --- | ---: | ---: | ---: |
+| CPU wall workload | 200,398…201,072 | +34,152…+35,313 | +28,909…+30,167 |
+| Launch beam to second raw MI.VI | 1,283,818…1,284,206 | −1,007…+1,742 | −2,006…+896 |
+| Launch beam to second VI post | 1,284,176…1,284,457 | +793…+1,654 | −221…+821 |
+| First VI receive minus second post | −6,044…−5,524 | +33,174…+33,853 | +28,894…+29,634 |
+
+Both pinned engines pass the checksum, render, interrupt and
+queue-consistency checks. Both take token 3 at the +577,000
+preposted point with the longer measured walk. The archive keeps
+raw edges and post brackets separately and records the signed
+residuals for every schedule under lock `f48b11acb7a1`.
+
+In the motivating q124→125 direct SC64 events probe, the already
+queued graphics receive took 412 Count and first VI return
+preceded the second observed post by 16,176 Count. The exact
+native return-minus-post residuals were −51,388 on ares and
+−180,446 on Mupen. The game script residuals were −45,974 and
+−176,837. The second software post moved +18,341 and +16,192 from
+the same controller request. Those observers establish the
+game's software timing. The standalone timings come from the
+authored walk, fill and mailbox.
+
+ROM `fd6e58ea718cd0f7de75a532bf0d14c2d312945f8fcf2de46bb00dbc88326622`
+indexes the cold USB frames, exact pinned native packets, signed
+comparisons and motivating receipt pins. The three earlier mailbox
+cartridges retain identical loadable ELF segments.
+
+The baseline `a6e2995` and repeated candidate `604a5ff` default
+cold batches match all 873 results by ID. The first candidate
+recorded the existing #1137 timing outlier. Its retry sampled
+`270118/1E8` with MI.DP clear at +172…+213 Count against the
++192 upper bound. The archived pre-change boot at `e491f87`
+has the same flag and +172…+212 Count sample. The current default
+ROMs differ in their loadable data by seven displayed revision
+bytes. The archive keeps both candidate runs and the baseline.
+
+
 ## Single-triangle RGBA4 raster controls
 
 The three [single-triangle variants](rdp.md#single-triangle-raster-controls)
