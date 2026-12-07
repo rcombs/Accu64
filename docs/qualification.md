@@ -1126,6 +1126,40 @@ emulator packets and a verifier. The matched direct SC64 default
 batches had identical outcomes across all 853 IDs.
 [Fixture and decoder](memory.md#first-pass-cache-timing-under-vi-scanout)
 
+### First-pass VI read control
+
+Two companion gap-zero ROMs use equal-length warmed instruction
+paths at each 256-byte beam sample. One reads VI_CURRENT at all
+32 samples in the first 8 KiB. The other substitutes the last
+beam value for the first 31 reads. Both measure the real 8 KiB
+endpoint beam and keep the usual reads for all later samples.
+The cartridge payloads differ only in the selector immediate at
+`0x111B8`. The extended report moves the framebuffer 384 bytes
+relative to the original gap-zero ROM, equally in both controls.
+
+One cold direct NTSC SummerCart64 boot per ROM completed all 24
+arms with four neutral controllers. All data and guard checks
+passed. The endpoint brackets confirmed the 32-versus-1 read
+counts and launch within the measured aperture. The paired
+first-pass ranges are in CP0 Count.
+
+| First-pass contrast | N64, reads | N64, skips | Mupen, reads / skips | ares, reads / skips |
+| --- | ---: | ---: | ---: | ---: |
+| Clean visible minus blank | +1,971…+2,058 | +1,787…+1,894 | 0 / 0 | +1,280 / +1,280 |
+| Visible dirty minus clean | +6,074…+6,097 | +6,082…+6,180 | +10,201 / +10,201 | +6,623…+6,624 / +6,608 |
+
+The clean scanout penalty persists with the sparse observer.
+The skip-minus-read interval for that contrast is −271…−77
+Count across the two physical boots. Removing the reads also
+changes the phase of subsequent memory requests. The original
+first-pass timing grade still uses the full-observer packets.
+
+The read ROM is `2d6f2a4836b646a6e5c6c08f56a5b4aa2b8357b6aabe221ef67274ee821dcdc7`.
+The skip ROM is `a33ef9bf1b9ff49727ca8c53ef5cab3205e78bb041bf7ee1d3a790c9d41d3c4b`.
+The archive under `Accu64Validation/runs/2d6f2a4836b646a6e5c6c08f56a5b4aa2b8357b6aabe221ef67274ee821dcdc7/`
+keeps both ROMs, raw USB captures, endpoint brackets and
+byte-identical replays on Mupen `4ed92d59` and ares `7e095cd1`.
+
 ## Indexed D-cache writeback and invalidate under VI
 
 Standalone ROM

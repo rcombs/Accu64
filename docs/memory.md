@@ -434,6 +434,11 @@ envelope with 64 Count of slack. Absolute timings, the later cuts,
 and the full fill and drain remain separately available in the JSON.
 [Console qualification](qualification.md#first-pass-cache-timing-under-vi-scanout)
 
+The [gap-zero observer control](qualification.md#first-pass-vi-read-control)
+also measures the first 8 KiB with only the endpoint VI_CURRENT
+read. Its matched ROMs preserve the original launch bracket and
+cache checks and record the actual endpoint read count.
+
 ## Serialized domain-1 PI DMA under VI scanout
 
 The standalone `pi-serial.z64` uses generated ROM test data.
