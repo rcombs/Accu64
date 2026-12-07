@@ -24,7 +24,14 @@ build/publication.o: guest.c
 	@mkdir -p $(@D)
 	$(CC) -c $(CFLAGS) -DACCU64_VI_PUBLICATION -o $@ $<
 
+vi-mailbox-dpc-progress.z64: N64_ROM_TITLE := "VI Mailbox DPC"
+build/vi-mailbox-dpc-progress.elf: build/dpc-progress.o build/producer.o
+
+build/dpc-progress.o: guest.c
+	@mkdir -p $(@D)
+	$(CC) -c $(CFLAGS) -DACCU64_VI_DPC_PROGRESS -o $@ $<
+
 clean:
-	rm -rf build vi-mailbox-deadline.z64 vi-mailbox-publication.z64
+	rm -rf build vi-mailbox-deadline.z64 vi-mailbox-publication.z64 vi-mailbox-dpc-progress.z64
 
 -include build/*.d

@@ -89,49 +89,56 @@ def functional(report):
     if report["end"] - report["start"] != 56 or report["walk"] & 8191 or report["start"] & 15:
         issues.append("Command range or walker alignment")
     for visit, cpu, gfx, r in each(report):
-        label = f"visit {visit} CPU {cpu} graphics {gfx}"
-        if (r["failed"] or (r["cpu_slot"], r["gfx_slot"], r["steps"], r["checksum"], r["index"]) !=
-                (cpu, gfx, 8192, CHECKSUM, 0) or r["guards"] or r["pixels"] != [COLOR, COLOR, GUARD]):
-            issues.append(f"{label}: guest flags {r['failed']:#x}, input checksum or render guards")
-        if (r["beam"] & 0x3fe != 192 or r["anchor"] != r["fields"][0]["raw"][1]
-                or not 0 < r["active_work"] <= r["work"][1] - r["work"][0]):
-            issues.append(f"{label}: launch beam, Count anchor or fixed work")
-        for stamp, target in ((r["work"], report["work_offsets"][cpu]), (r["release"], report["gfx_offsets"][gfx])):
-            if not target <= stamp[0] - r["anchor"] <= target + 4096 or stamp[0] > stamp[1]:
-                issues.append(f"{label}: planned deadline and actual issue")
-        for key, bit in (("sp", MI_SP), ("dp", MI_DP)):
-            e = r[key]
-            if not e["mi"] & bit or e["after_ack"] & bit or not ordered(e["raw"], e["handler"]):
-                issues.append(f"{label}: raw {key.upper()} and ACK")
-        dp, sp = r["dp"], r["sp"]
-        if (sp["cursor"] != 28 or sp["status"] & 0x24f != 0x243 or sp["end"] != report["end"] or dp["status"] & 0x742
-                or dp["cursor"] != dp["end"] or dp["end"] != report["end"] or
-                r["graphics_ready"] != (dp["handler"][1] <= r["graphics_entry"][0])):
-            issues.append(f"{label}: RSP completion, terminal DPC range or software completion readiness")
-        if not (ordered(r["work"], r["graphics_entry"]) and ordered(r["graphics_entry"], r["graphics_receive"])
-                and ordered(dp["handler"], r["graphics_receive"]) and ordered(r["graphics_receive"], r["first"])
-                and ordered(r["first"], r["second"])):
-            issues.append(f"{label}: work, graphics receive and VI consume order")
-        fields = r["fields"]
-        if any(not ordered(e["raw"], e["handler"]) or not e["mi"] & MI_VI or e["after_ack"] & MI_VI
-               for e in fields if e["raw"][1]):
-            issues.append(f"{label}: raw VI and ACK")
-        first, deadline, third = fields
-        late = deadline["handler"][1] <= r["first"][0]
-        expected = [(0, 1, 1, 0), (1, 1, 0, 2), (0, 3, 3, 0)] if late else [
-            (0, 1, 1, 0), (0, 2, 2, 0), (0, 0, 0, 0)]
-        actual = [tuple(e[key] for key in ("before", "after", "posted", "dropped")) for e in fields]
-        selected = third if late else deadline
-        if (not ordered(first["handler"], r["first"]) or not ordered(selected["handler"], r["second"])
-                or not late and not ordered(r["first"], deadline["handler"])
-                or r["taken"] != [1, 3 if late else 2] or actual != expected
-                or not late and third["raw"][1]):
-            issues.append(f"{label}: mailbox post results and consumed fields")
-        for older, newer in zip(fields, fields[1:]):
-            if newer["raw"][1]:
-                lo, hi = difference(newer["raw"], older["raw"])
-                if not 777000 <= lo <= hi <= 790000:
-                    issues.append(f"{label}: VI period {lo}..{hi}")
+        issues.extend(trial_issues(r, visit, cpu, gfx, report["work_offsets"][cpu],
+                                   report["gfx_offsets"][gfx], report["end"], [COLOR, COLOR, GUARD]))
+    return issues
+
+
+def trial_issues(r, visit, cpu, gfx, work_at, release_at, end, pixels):
+    issues = []
+    label = f"visit {visit} CPU {cpu} graphics {gfx}"
+    if (r["failed"] or (r["cpu_slot"], r["gfx_slot"], r["steps"], r["checksum"], r["index"]) !=
+            (cpu, gfx, 8192, CHECKSUM, 0) or r["guards"] or r["pixels"] != pixels):
+        issues.append(f"{label}: guest flags {r['failed']:#x}, input checksum or render guards")
+    if (r["beam"] & 0x3fe != 192 or r["anchor"] != r["fields"][0]["raw"][1]
+            or not 0 < r["active_work"] <= r["work"][1] - r["work"][0]):
+        issues.append(f"{label}: launch beam, Count anchor or fixed work")
+    for stamp, target in ((r["work"], work_at), (r["release"], release_at)):
+        if not target <= stamp[0] - r["anchor"] <= target + 4096 or stamp[0] > stamp[1]:
+            issues.append(f"{label}: planned deadline and actual issue")
+    for key, bit in (("sp", MI_SP), ("dp", MI_DP)):
+        e = r[key]
+        if not e["mi"] & bit or e["after_ack"] & bit or not ordered(e["raw"], e["handler"]):
+            issues.append(f"{label}: raw {key.upper()} and ACK")
+    dp, sp = r["dp"], r["sp"]
+    if (sp["cursor"] != 28 or sp["status"] & 0x24f != 0x243 or sp["end"] != end or dp["status"] & 0x742
+            or dp["cursor"] != dp["end"] or dp["end"] != end or
+            r["graphics_ready"] != (dp["handler"][1] <= r["graphics_entry"][0])):
+        issues.append(f"{label}: RSP completion, terminal DPC range or software completion readiness")
+    if not (ordered(r["work"], r["graphics_entry"]) and ordered(r["graphics_entry"], r["graphics_receive"])
+            and ordered(dp["handler"], r["graphics_receive"]) and ordered(r["graphics_receive"], r["first"])
+            and ordered(r["first"], r["second"])):
+        issues.append(f"{label}: work, graphics receive and VI consume order")
+    fields = r["fields"]
+    if any(not ordered(e["raw"], e["handler"]) or not e["mi"] & MI_VI or e["after_ack"] & MI_VI
+           for e in fields if e["raw"][1]):
+        issues.append(f"{label}: raw VI and ACK")
+    first, deadline, third = fields
+    late = deadline["handler"][1] <= r["first"][0]
+    expected = [(0, 1, 1, 0), (1, 1, 0, 2), (0, 3, 3, 0)] if late else [
+        (0, 1, 1, 0), (0, 2, 2, 0), (0, 0, 0, 0)]
+    actual = [tuple(e[key] for key in ("before", "after", "posted", "dropped")) for e in fields]
+    selected = third if late else deadline
+    if (not ordered(first["handler"], r["first"]) or not ordered(selected["handler"], r["second"])
+            or not late and not ordered(r["first"], deadline["handler"])
+            or r["taken"] != [1, 3 if late else 2] or actual != expected
+            or not late and third["raw"][1]):
+        issues.append(f"{label}: mailbox post results and consumed fields")
+    for older, newer in zip(fields, fields[1:]):
+        if newer["raw"][1]:
+            lo, hi = difference(newer["raw"], older["raw"])
+            if not 777000 <= lo <= hi <= 790000:
+                issues.append(f"{label}: VI period {lo}..{hi}")
     return issues
 
 

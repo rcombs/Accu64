@@ -12,7 +12,16 @@ enum { BAD_SETUP = 1, BAD_TIMEOUT = 2, BAD_WORK = 4, BAD_DRAW = 8 };
 #define GUARD UINT32_C(0xa75819de)
 #define COLOR UINT32_C(0x6be16be1)
 
-#ifdef ACCU64_VI_PUBLICATION
+#ifdef ACCU64_VI_DPC_PROGRESS
+enum {
+    MAGIC = 0x56445031, GRAPHICS_ARMS = 4, DRAW_SLOTS = 32,
+    SHORT_PAD = 32, LONG_PAD = 4096, LIST_SETUP = 5, LIST_TAIL = 2,
+    CURSOR_STEP = 512, MI_MASK_VI_DP = 0x880,
+};
+#define DRAW_COLOR UINT32_C(0xd20bd20b)
+static const uint32_t work_offsets[SLOTS] = {420000, 420000, 420000};
+static const uint32_t gfx_offsets[SLOTS] = {740000, 754000, 768000};
+#elif defined(ACCU64_VI_PUBLICATION)
 enum { MAGIC = 0x564d5031, EARLY_HELD = 1 };
 static const uint32_t work_offsets[SLOTS] = {420000, 440000, 460000};
 /* The early pair uses the same producer at the same release deadline. */
@@ -22,6 +31,9 @@ static const uint32_t held_post_offsets[SLOTS] = {788000, 794000, 800000};
 enum { MAGIC = 0x564d4431 };
 static const uint32_t work_offsets[SLOTS] = {510000, 577000, 660000};
 static const uint32_t gfx_offsets[SLOTS] = {749000, 770000, 776000};
+#endif
+#ifndef ACCU64_VI_DPC_PROGRESS
+enum { GRAPHICS_ARMS = SLOTS };
 #endif
 static volatile uint32_t *const vi = (void *)0xa4400000u, *const dp = (void *)0xa4100000u;
 static volatile uint32_t *const ai = (void *)0xa4500000u, *const mi_mode = (void *)0xa4300000u;
@@ -33,7 +45,11 @@ extern const uint32_t mailbox_producer[], mailbox_producer_end[];
 
 static _Alignas(8192) uint32_t walk[WALK_LINES][4];
 static _Alignas(64) uint32_t image[WIDTH * ROWS / 2 + 16];
+#ifdef ACCU64_VI_DPC_PROGRESS
+static _Alignas(2048) uint64_t commands[LIST_SETUP + DRAW_SLOTS + LONG_PAD + LIST_TAIL];
+#else
 static _Alignas(16) uint32_t commands[14];
+#endif
 
 struct bracket { uint32_t lo, hi; };
 struct irq {
@@ -45,6 +61,16 @@ struct field {
     struct bracket raw, handler;
     uint32_t mi, after_ack, beam, before, after, posted, dropped;
 };
+#ifdef ACCU64_VI_DPC_PROGRESS
+struct dpc_observation {
+    struct bracket count;
+    uint32_t mi_before, start, end, current, status, mi_after, beam;
+};
+struct cursor_observation {
+    struct bracket count;
+    uint32_t current;
+};
+#endif
 struct trial {
     uint32_t failed, cpu_slot, gfx_slot, launch_beam, anchor;
     uint32_t work_ticks, steps, checksum, index, graphics_ready;
@@ -55,15 +81,21 @@ struct trial {
 #ifdef ACCU64_VI_PUBLICATION
     struct bracket graphics_post;
     uint32_t second_waiting, second_owner, second_graphics_depth, second_dp_acked;
+#elif defined(ACCU64_VI_DPC_PROGRESS)
+    uint32_t offer_end, mi_mask, second_waiting, second_owner, second_graphics_depth;
+    struct dpc_observation before_release, second_vi_dpc;
+    struct cursor_observation last_unfetched, terminal;
 #endif
 };
 static _Alignas(16) struct {
     uint32_t magic, version, ready, failed, tv, complete;
     uint32_t walk, start, end, checksum, steps, visits, width, rows;
     uint32_t work_offsets[SLOTS], gfx_offsets[SLOTS];
-    struct trial trials[VISITS][SLOTS][SLOTS];
+    struct trial trials[VISITS][SLOTS][GRAPHICS_ARMS];
 } report;
-#ifdef ACCU64_VI_PUBLICATION
+#ifdef ACCU64_VI_DPC_PROGRESS
+_Static_assert(sizeof(struct trial) == 432 && sizeof report == 15632, "USB DPC progress report layout");
+#elif defined(ACCU64_VI_PUBLICATION)
 _Static_assert(sizeof(struct trial) == 340 && sizeof report == 9260, "USB publication report layout");
 #else
 _Static_assert(sizeof(struct trial) == 316 && sizeof report == 8612, "USB report layout");
@@ -74,6 +106,8 @@ struct observer {
     bool dp_token;
 #ifdef ACCU64_VI_PUBLICATION
     bool graphics_owner;
+#elif defined(ACCU64_VI_DPC_PROGRESS)
+    uint32_t next_cursor;
 #endif
 };
 
@@ -127,6 +161,7 @@ static void prepare(void)
         walk[i][1] = (i ^ 0x5a3) * 17 + 3;
         report.checksum += walk[i][1] * (STEPS / WALK_LINES);
     }
+#ifndef ACCU64_VI_DPC_PROGRESS
     const uint32_t list[] = {
         0xe7000000, 0,
         0xff100000 | (WIDTH - 1), PhysicalAddr(image + 8),
@@ -138,13 +173,77 @@ static void prepare(void)
     };
     memcpy(commands, list, sizeof commands);
     data_cache_hit_writeback(commands, sizeof commands);
+#endif
     for (unsigned i = 0; i < (uintptr_t)(mailbox_producer_end - mailbox_producer); ++i)
         imem[i] = mailbox_producer[i];
     dmem[0] = report.start;
+#ifndef ACCU64_VI_DPC_PROGRESS
     dmem[1] = report.end;
+#endif
     dp[STATUS] = 0x15;
     barrier();
 }
+
+#ifdef ACCU64_VI_DPC_PROGRESS
+static uint64_t command(uint32_t hi, uint32_t lo)
+{
+    return (uint64_t)hi << 32 | lo;
+}
+
+static void prepare_range(struct trial *r)
+{
+    const bool draw = r->gfx_slot & 1;
+    const unsigned padding = (r->gfx_slot & 2) ? LONG_PAD : SHORT_PAD;
+    unsigned n = 0;
+    commands[n++] = command(0xe7000000, 0); /* PipeSync */
+    commands[n++] = command(0xff100000 | (WIDTH - 1), PhysicalAddr(image + 8));
+    commands[n++] = command(0xed000000, (WIDTH * 4 << 12) | ROWS * 4);
+    commands[n++] = command(0xef300000, 0); /* Fill cycle, no Z or memory read */
+    commands[n++] = command(0xf7000000, DRAW_COLOR);
+    for (unsigned i = 0; i < DRAW_SLOTS; ++i)
+        commands[n++] = draw ? command(0xf6000000 | (316 * 4 << 12) | 62 * 4, 0) : 0;
+    /* The same final marker and FullSync follow the independently sized tail. */
+    for (unsigned i = 0; i < padding; ++i)
+        commands[n++] = 0;
+    commands[n++] = command(0xf6000000 | (4 << 12) | 63 * 4, 63 * 4);
+    commands[n++] = command(0xe9000000, 0);
+    data_cache_hit_writeback(commands, n * sizeof *commands);
+    r->offer_end = report.start + n * sizeof *commands;
+    dmem[1] = r->offer_end;
+}
+
+static struct dpc_observation dpc_state(const struct observer *o)
+{
+    struct dpc_observation r;
+    r.count.lo = now(o);
+    r.mi_before = *mi;
+    r.start = dp[START];
+    r.end = dp[END];
+    r.current = dp[CURRENT];
+    r.status = dp[STATUS];
+    r.mi_after = *mi;
+    r.beam = vi[4];
+    r.count.hi = now(o);
+    return r;
+}
+
+static void observe_cursor(struct trial *r, struct observer *o)
+{
+    if (!r->sp.raw.hi || r->terminal.count.hi)
+        return;
+    const uint32_t tick = now(o);
+    if (tick < o->next_cursor)
+        return;
+    struct cursor_observation cursor = {.count.lo = tick};
+    cursor.current = dp[CURRENT];
+    cursor.count.hi = now(o);
+    o->next_cursor = tick + CURSOR_STEP;
+    if (cursor.current == r->offer_end)
+        r->terminal = cursor;
+    else
+        r->last_unfetched = cursor;
+}
+#endif
 
 #ifdef ACCU64_VI_PUBLICATION
 static void publish_graphics(struct trial *r, struct observer *o)
@@ -167,6 +266,14 @@ static void observe(struct trial *r, struct observer *o)
     const uint32_t raw_mi = *mi;
     const struct bracket raw = {o->previous, now(o)};
     o->previous = lower;
+#ifdef ACCU64_VI_DPC_PROGRESS
+    if ((raw_mi & MI_VI) && o->field_count == 1) {
+        r->second_vi_dpc = dpc_state(o);
+        r->second_graphics_depth = o->dp_token;
+        r->second_waiting = r->enter.hi && !r->received_dp.hi && !o->dp_token;
+        r->second_owner = r->release.hi && !r->dp.handler.hi;
+    }
+#endif
     if ((raw_mi & MI_SP) && !r->sp.raw.hi) {
         r->sp.raw = raw;
         r->sp.mi = raw_mi;
@@ -222,6 +329,9 @@ static void observe(struct trial *r, struct observer *o)
         event->after = o->vi_token;
         event->handler.hi = now(o);
     }
+#ifdef ACCU64_VI_DPC_PROGRESS
+    observe_cursor(r, o);
+#endif
 }
 
 static void idle(const struct observer *o)
@@ -276,6 +386,10 @@ static bool trial(struct trial *r)
     f[8] = f[8 + (ROWS - 1) * (WIDTH / 2)] = 0;
     f[8 + IMAGE_WORDS - 1] = GUARD;
     data_cache_hit_writeback_invalidate(walk, sizeof walk);
+#ifdef ACCU64_VI_DPC_PROGRESS
+    prepare_range(r);
+    r->mi_mask = *(volatile const uint32_t *)0xa430000cu;
+#endif
     *pc = 0;
     *sp = SP_WSTATUS_CLEAR_INTR;
     barrier();
@@ -294,11 +408,18 @@ static bool trial(struct trial *r)
         return false;
     r->anchor = r->fields[0].raw.hi;
 
+#ifdef ACCU64_VI_DPC_PROGRESS
+    const uint32_t release_at = gfx_offsets[r->cpu_slot];
+#else
+    const uint32_t release_at = gfx_offsets[r->gfx_slot];
+#endif
     while (!(r->enter.hi && o.dp_token && r->sp.raw.hi) && now(&o) < timeout) {
         const uint32_t tick = now(&o) - r->anchor;
-        if (!r->release.hi && tick >= gfx_offsets[r->gfx_slot]) {
+        if (!r->release.hi && tick >= release_at) {
 #ifdef ACCU64_VI_PUBLICATION
             o.graphics_owner = true;
+#elif defined(ACCU64_VI_DPC_PROGRESS)
+            r->before_release = dpc_state(&o);
 #endif
             release_rsp(r, &o);
         }
@@ -335,10 +456,18 @@ static bool trial(struct trial *r)
         r->guard_errors += f[i] != GUARD || f[8 + IMAGE_WORDS + i] != GUARD;
     if (r->checksum != report.checksum || r->index || r->steps != STEPS)
         r->failed |= BAD_WORK;
+#ifdef ACCU64_VI_DPC_PROGRESS
+    const uint32_t first = (r->gfx_slot & 1) ? DRAW_COLOR : 0;
+    if (r->guard_errors || r->pixels[0] != first || r->pixels[1] != DRAW_COLOR || r->pixels[2] != GUARD ||
+        r->dp.cursor != r->offer_end || r->dp.end != r->offer_end || (r->dp.status & 0x742) ||
+        (r->dp.after_ack & MI_DP) || (r->sp.status & 0x24f) != 0x243 || r->sp.cursor != 28 ||
+        (r->sp.after_ack & MI_SP))
+#else
     if (r->guard_errors || r->pixels[0] != COLOR || r->pixels[1] != COLOR || r->pixels[2] != GUARD ||
         r->dp.cursor != report.end || r->dp.end != report.end || (r->dp.status & 0x742) ||
         (r->dp.after_ack & MI_DP) || (r->sp.status & 0x24f) != 0x243 || r->sp.cursor != 28 ||
         (r->sp.after_ack & MI_SP))
+#endif
         r->failed |= BAD_DRAW;
     return true;
 }
@@ -362,6 +491,9 @@ int main(void)
         report.failed = BAD_SETUP;
     } else {
         prepare();
+#ifdef ACCU64_VI_DPC_PROGRESS
+        *(volatile uint32_t *)0xa430000cu = MI_MASK_VI_DP;
+#endif
         vi[0] = 0;
         for (unsigned i = 1; i < sizeof mode / sizeof *mode; ++i)
             if (i != 4)
@@ -372,9 +504,9 @@ int main(void)
         if (!wait_line(2) || !wait_line(0) || !wait_line(2))
             report.failed = BAD_SETUP;
         for (unsigned v = 0; v < VISITS && !report.failed; ++v) {
-            for (unsigned k = 0; k < SLOTS * SLOTS && !report.failed; ++k) {
-                const unsigned slot = v & 1 ? SLOTS * SLOTS - 1 - k : k;
-                const unsigned cpu = slot / SLOTS, gfx = slot % SLOTS;
+            for (unsigned k = 0; k < SLOTS * GRAPHICS_ARMS && !report.failed; ++k) {
+                const unsigned slot = v & 1 ? SLOTS * GRAPHICS_ARMS - 1 - k : k;
+                const unsigned cpu = slot / GRAPHICS_ARMS, gfx = slot % GRAPHICS_ARMS;
                 struct trial *const r = &report.trials[v][cpu][gfx];
                 r->cpu_slot = cpu;
                 r->gfx_slot = gfx;
