@@ -402,6 +402,38 @@ cursor. The clean closing arm's post-write timing remains an
 observation because both physical ranges recur.
 [Console qualification](qualification.md#cached-zero-fill-across-a-vi-h_start-write)
 
+### First-pass cache timing under VI scanout
+
+Build the same standalone probe with `FIRST8_GAP=0`, `16`, or `48`
+to take Count stamps at 8, 16 and 24 KiB. In the first 8 KiB every
+index replaces its prepared clean or dirty alias. In the second and
+third 8 KiB windows both arms replace destination lines dirtied by
+the earlier stores. All three cuts finish before the H_START write.
+
+Each 16-byte line has four stores followed by a branch and delay
+slot. The branch enters a prewarmed block with 0, 16, or 48 extra
+NOP slots. Both branches, the stores, and the observers stay at the
+same addresses across builds. The scanout modes keep the same
+launch beam, placement, and VI_CURRENT sampling every 256 bytes.
+The full fill, post-store SYNC, index drain, and data checks still run.
+
+The ROM keeps the same filename for each build. Save each copy
+before switching spacing. The packet identifies the first-pass
+variant. Pair reference captures using the matching ROM hash and
+supply its spacing to the decoder.
+
+```sh
+gmake -C tests/dcache_zero_vi N64_INST=/path/to/pinned/libdragon FIRST8_GAP=16
+python3 tools/check_dcache_zero_vi.py report.bin --first8-gap 16 \
+  --reference cold-a.bin --reference cold-b.bin --check-timing
+```
+
+The optional timing grade checks first-pass visible-minus-blank
+and dirty-minus-clean ranges against the matched console reference
+envelope with 64 Count of slack. Absolute timings, the later cuts,
+and the full fill and drain remain separately available in the JSON.
+[Console qualification](qualification.md#first-pass-cache-timing-under-vi-scanout)
+
 ## Serialized domain-1 PI DMA under VI scanout
 
 The standalone `pi-serial.z64` uses generated ROM test data.
