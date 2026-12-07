@@ -54,6 +54,8 @@ enum {
     MAP_RDRAM_BROADCAST_REFRESH_ROW,
     MAP_RDRAM_HIGH_READ,
     MAP_RDRAM_HIGH_WRITE,
+    MAP_SP_IMEM_LD_STALL,
+    MAP_SP_IMEM_LD_CONTROL,
     MAP_END,
 };
 
@@ -63,6 +65,8 @@ bool accu_memory_map_manual(unsigned id);
 bool accu_memory_map_select(unsigned id, uint32_t address);
 void accu_memory_map_begin(unsigned id);
 void accu_memory_map_progress(unsigned id, uint32_t address);
+void accu_memory_map_imem_armed(unsigned id, uint32_t address, uint32_t pc,
+                                uint32_t opcode, uint32_t status, uint32_t word, uint64_t ram);
 void accu_memory_map_record(unsigned id, uint32_t address,
                             uint32_t before, uint32_t operand, uint32_t after);
 
@@ -80,6 +84,8 @@ void accu_map_sp_mirrors(struct accu_result *);
 void accu_map_sp_widths(struct accu_result *);
 void accu_map_register_mirrors(struct accu_result *);
 void accu_map_sp_hole_stall(struct accu_result *);
+void accu_map_sp_imem_ld_stall(struct accu_result *);
+void accu_map_sp_imem_ld_control(struct accu_result *);
 void accu_map_rcp_double_stall(struct accu_result *);
 void accu_map_si_double_stall(struct accu_result *);
 void accu_map_pi_double_stall(struct accu_result *);

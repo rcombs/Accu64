@@ -320,11 +320,11 @@ class ReportTest(unittest.TestCase):
             1: ("EXPECTED", (0x24, 0, 0), "BREAK"),
             2: ("MATCH", (1, 1, 1), "cleanup"),
         }
-        for test_id in range(1239, 1299):
+        for test_id in range(1239, 1301):
             rows[test_id] = ("SKIPPED", (0x40000, 0, 0), "memory map")
         required = [1239, *range(1240, 1251), 1252, 1253,
                     1254, 1255, 1256, 1257, *range(1260, 1268), *range(1276, 1289),
-                    1291, 1292, 1293, 1296, 1297, 1298]
+                    1291, 1292, 1293, 1296, 1297, 1300]
         self.assertEqual([r[0] for r in check_text.issues(rows)], required)
         rows[1251] = ("SKIPPED", (1, 0, 0), "setup failed")
         self.assertEqual([r[0] for r in check_text.issues(rows)], sorted([*required, 1251]))

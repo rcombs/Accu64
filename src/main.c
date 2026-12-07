@@ -324,6 +324,19 @@ void accu_memory_map_progress(unsigned id, uint32_t address)
     flush_text(&chunk);
 }
 
+void accu_memory_map_imem_armed(unsigned id, uint32_t address, uint32_t pc,
+                                uint32_t opcode, uint32_t status, uint32_t word, uint64_t ram)
+{
+    if (!usb_available && !isviewer_available)
+        return;
+    struct text_chunk chunk = {0};
+    text_line(&chunk, "ACCU64/1 MEMMAPARM %u %08" PRIx32 " %08" PRIx32 " %08" PRIx32
+              " %08" PRIx32 " %08" PRIx32 " %08" PRIx32 " %08" PRIx32 "\n",
+              id, address, pc, opcode, status, word, (uint32_t)(ram >> 32), (uint32_t)ram);
+    text_line(&chunk, "ACCU64/1 MEMMAPTRY %u %08" PRIx32 "\n", id, address);
+    flush_text(&chunk);
+}
+
 static void publish(void)
 {
     accu_export.ready = 0;
@@ -979,7 +992,8 @@ int main(void)
     rows = result_rows;
     /* Account for the appended rows in the existing stack reservation
      * to preserve the timing fixtures' cache indices. */
-    const size_t appended_rows = BOOT_REGISTER_ROWS + ARENA_VARIANT_ROWS + SHADE_CARRYOVER_ROWS + GRAPHICS_RESUME_ROWS + RSP_STORE_ALIAS_INCLUDED + IFETCH_DEMAND_INCLUDED;
+    const size_t appended_rows = BOOT_REGISTER_ROWS + ARENA_VARIANT_ROWS + SHADE_CARRYOVER_ROWS + GRAPHICS_RESUME_ROWS + RSP_STORE_ALIAS_INCLUDED + IFETCH_DEMAND_INCLUDED
+                                 + (MAP_END - MAP_SP_IMEM_LD_STALL);
     const size_t old_row_bytes = (sizeof(result_rows) - appended_rows * sizeof(struct accu_row) + 7) & ~7u;
     const size_t row_bytes = (sizeof(result_rows) + 7) & ~7u;
     accu_imem_refresh_set_storage(__builtin_alloca(ACCU_IMEM_REFRESH_STACK_BYTES - (row_bytes - old_row_bytes)));

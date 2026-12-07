@@ -28,7 +28,7 @@ struct map_sample { uint32_t address, before, operand, after; };
 enum {
     TRACE_MAX = 32,
     DIAGNOSTIC_EXPORT = ACCU64_AI_SETUP_DIAGNOSTIC || ACCU64_CPU_TRAVERSAL || ACCU64_RDP_FROZEN_QUEUE,
-    LATE_MAP_TRACE = MAP_END - (DIAGNOSTIC_EXPORT ? 0 : 20),
+    LATE_MAP_TRACE = DIAGNOSTIC_EXPORT ? MAP_END : MAP_RDRAM_BROADCAST,
     DEFERRED_TRACES = LATE_MAP_TRACE - MAP_FIRST,
 };
 struct map_trace { unsigned count; struct map_sample sample[TRACE_MAX]; };
@@ -101,7 +101,8 @@ bool accu_memory_map_manual(unsigned id)
            (id >= MAP_SP_HOLE_STALL && id <= MAP_EXTERNAL_SYSAD_STALL) ||
            (id >= MAP_SI_DMA_ROM_READ && id <= MAP_SI_DMA_ROM_WRITE) ||
            id == MAP_RDRAM_WIDE_WRITE ||
-           id == MAP_RDRAM_BROADCAST_REFRESH_ROW;
+           id == MAP_RDRAM_BROADCAST_REFRESH_ROW ||
+           id == MAP_SP_IMEM_LD_STALL || id == MAP_SP_IMEM_LD_CONTROL;
 }
 
 bool accu_memory_map_select(unsigned id, uint32_t address)
@@ -812,5 +813,7 @@ ACCU_TEST_TABLE(accu_memory_map_tests) = {
     {MAP_RDRAM_BROADCAST_REFRESH_ROW, "map.rdram.broadcast-refresh-row", rdram_broadcast_refresh_row},
     ACCU_OBSERVATION(MAP_RDRAM_HIGH_READ, "map.unmapped-ram.high-cpu-read", rdram_high_read),
     {MAP_RDRAM_HIGH_WRITE, "map.unmapped-ram.high-cpu-write", rdram_high_write},
+    {MAP_SP_IMEM_LD_STALL, "map.sp.imem-double-read-stall", accu_map_sp_imem_ld_stall},
+    {MAP_SP_IMEM_LD_CONTROL, "map.sp.imem-double-read-controls", accu_map_sp_imem_ld_control},
     {0},
 };
