@@ -1657,6 +1657,42 @@ Use `RUN 1145` and `RUN 1151` for the complementary
 and its signed drain timing.
 [Console qualification](qualification.md#cpu-and-graphics-deadlines-at-a-one-slot-vi-mailbox)
 
+### Preposted graphics at the second VI deadline
+
+The standalone `vi-mailbox-preposted.z64` runs the same mapped
+RSP producer, guarded fill and fixed cached walk as the deadline
+fixture. It releases the RSP at +240,000 Count from the first
+observed raw VI. In every arm the CPU sees and acknowledges
+SP and FullSync before the cached work starts. VI runs with
+H_START zero.
+
+The primary arm posts the graphics token after those ACKs, before
+starting the walk at +545,000, +577,000 or +608,000 Count.
+The two other arms keep the same real DP completion and hold
+the software graphics post to +775,000 or +789,000. They exercise
+publication on either side of the second VI post. Across three
+visits, the middle visit reverses the nine schedules. Every arm
+checks the walk checksum, pixels, guards and both acknowledgements.
+
+The CPU clocks the actual 190→192 halfline transition, each raw MI
+edge, VI ACK/service and the narrower software mailbox post or drop.
+The report gives CPU active and wall intervals, graphics depth at
+receive entry and at the second VI, and which token each receive took.
+At a full mailbox the first token survives and the next accepted
+post is token 3. CPU interrupt delivery is masked during the sample.
+Raw edge times are polling brackets.
+
+The decoder reports signed first-receive, workload and incoming-VI
+residuals separately. The optional comparison scores the spread
+from at least two distinct cold console packets of the same layout.
+
+```sh
+gmake -C tests/vi_mailbox_deadline N64_INST=/path/to/pinned/libdragon vi-mailbox-preposted.z64
+python3 -B tools/check_vi_mailbox_preposted.py report.bin     --reference cold-a/report.bin --reference cold-b/report.bin --check-reference
+```
+
+[Console qualification](qualification.md#preposted-graphics-at-the-second-vi-deadline)
+
 ### Raw DP and graphics publication at the VI mailbox deadline
 
 The optional `vi-mailbox-publication.z64` companion uses the same
