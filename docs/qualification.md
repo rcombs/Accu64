@@ -11218,6 +11218,56 @@ runs measured the idle cursor 260–331 Count after the first END.
 The archive records both strict-check failures and the byte-identical
 default overlay payloads.
 
+## Raw DP and graphics publication at the VI mailbox deadline
+
+Standalone ROM
+`c0cec6d8587d5e1d282d38c8d51314dbd2e8b4c13de3c9860815ce04ff222ef8`
+completed all 54 arms on two independent cold NTSC direct
+SummerCart64 boots. Both used an Expansion Pak, four neutral ports
+and libdragon `e356bf3f56f7`. The guest verifies the RSP completion,
+terminal DPC state, render markers, CPU work, guard words and all
+post and consumption events independently.
+
+| Schedule | Raw DP minus second VI handler | Graphics post minus second VI handler | DP already ACKed at second VI | VI tokens taken |
+| --- | ---: | ---: | ---: | --- |
+| Early DP and immediate post | −25,285…−24,678 Count | −25,022…−24,464 Count | Yes | 1, 2 |
+| Early DP and held post | −25,431…−24,790 Count | +4,417…+16,434 Count | Yes | 1, 3 |
+| Late DP and immediate post | +4,626…+5,272 Count | +4,888…+5,384 Count | No | 1, 3 |
+
+In both loss schedules the consumer is already waiting, the graphics
+queue is empty, the graphics owner is still live and token 1 remains
+queued. The held-post case delays publication by 29,387…41,376
+Count from DP acknowledgement. Its release-to-raw-DP interval
+relative to the early control is −313…+283 Count across paired
+visits. After the first take, the first successful VI post is token 3.
+
+Pinned ares `841f2315` passes all three schedules. Pinned Mupen
+`7752523d` passes the held-post arm and accepts token 2 in all
+nine late-DP visits. Its raw DP in those visits precedes the second
+VI handler by 4,185…4,623 Count. Both engines pass the independent
+render and queue-consistency checks on this exact ROM.
+
+The physical SM64 order witness places both tutorial drops while
+the game thread was waiting on an empty graphics queue with a live
+display owner. The drops were +1,515,958 and +1,503,341 Count
+after the previous controller request at q1696 and q1702. That
+observation motivates the two loss arms.
+The delay in the held arm is selected software behavior on the
+test ROM. The game witness leaves its raw-DP and publication
+ordering open.
+
+The full default suite matched all 853 outcomes by ID on cold direct SC64
+boots of current main `a78313e` and candidate `93bc4af`. Main
+reproduced the known #1157 strict opening sample of −808 bytes. The
+candidate passed the separate strict check. The original standalone
+mailbox ROM and its rebuilt counterpart have identical loaded ELF
+segments.
+
+The exact ROM, raw USB and native packets, signed brackets and
+full startup comparisons are in
+`Accu64Validation/runs/c0cec6d8587d5e1d282d38c8d51314dbd2e8b4c13de3c9860815ce04ff222ef8/`.
+[Fixture and decoder](rdp.md#raw-dp-and-graphics-publication-at-the-vi-mailbox-deadline)
+
 ## Mixed incoming IMEM and DMEM FIFO
 
 ID 1108 was built from `910f040` using the pinned SDK. ROM
