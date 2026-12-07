@@ -29,24 +29,29 @@ def decode(raw):
         raise ValueError("Invalid CPU-primary SP queue packet header")
     rows = []
     for (visit, shape, load, queue), words in zip(AXES, ROW.iter_unpack(raw[HEADER.size:]), strict=True):
-        owners = [dict(zip(OWNER, words[i:i + 7], strict=True)) for i in range(18, 39, 7)]
-        row = dict(visit=visit, shape=shape, load=load, queue=queue, failed=words[0],
-                   issue=list(words[1:3]), release=list(words[3:5]), lw=list(words[5:7]),
-                   break_ip2=list(words[7:9]), **dict(zip(FIELDS, words[9:18], strict=True)),
-                   before=owners[0], after=owners[1], terminal=owners[2])
-        row["post_offer_primary_cursor"] = active_primary(row["after"], source)
-        row["post_offer_primary_endpoint"] = (
-            row["after"]["mem"] == PRIMARY_MEM + PRIMARY_BYTES
-            and row["after"]["dram"] == source + PRIMARY_BYTES
-            and row["after"]["rd"] == row["after"]["wr"] == 0xff8)
-        if row["lw"][1]:
-            row["lw_count"] = row["lw"][1] - row["lw"][0]
-        if row["break_ip2"][1]:
-            row["break_from_release"] = interval_minus(row["break_ip2"], row["release"])
+        row = dict(visit=visit, shape=shape, load=load, queue=queue, **decode_observation(words, source))
         rows.append(row)
     return dict(tv=tv, failed=failed, complete=complete, source=source, successor=successor,
                 pc=pc, watched=watched, expected=expected, initial=list(header[11:16]),
                 lengths=list(header[16:]), rows=rows)
+
+
+def decode_observation(words, source):
+    owners = [dict(zip(OWNER, words[i:i + 7], strict=True)) for i in range(18, 39, 7)]
+    row = dict(failed=words[0],
+               issue=list(words[1:3]), release=list(words[3:5]), lw=list(words[5:7]),
+               break_ip2=list(words[7:9]), **dict(zip(FIELDS, words[9:18], strict=True)),
+               before=owners[0], after=owners[1], terminal=owners[2])
+    row["post_offer_primary_cursor"] = active_primary(row["after"], source)
+    row["post_offer_primary_endpoint"] = (
+        row["after"]["mem"] == PRIMARY_MEM + PRIMARY_BYTES
+        and row["after"]["dram"] == source + PRIMARY_BYTES
+        and row["after"]["rd"] == row["after"]["wr"] == 0xff8)
+    if row["lw"][1]:
+        row["lw_count"] = row["lw"][1] - row["lw"][0]
+    if row["break_ip2"][1]:
+        row["break_from_release"] = interval_minus(row["break_ip2"], row["release"])
+    return row
 
 
 def interval_minus(a, b):

@@ -5,11 +5,19 @@
 #include "layout.h"
 
 enum {
-    MAGIC = 0x53435131, VISITS = 2, SHAPES = 4, BINARY = 2,
-    PRIMARY_WORDS = 512, WATCHED = 0x7f8, NEXT_WORDS = 24, RESULT_WORDS = 16,
+    MAGIC = 0x53435131, VISITS = 2, BINARY = 2,
+    PRIMARY_WORDS = 512, WATCHED = 0x7f8, RESULT_WORDS = 16,
     LIMIT = 5000000, MI_SP = 1, IP2 = 0x400, SETUP = 1, BREAK_TIMEOUT = 2,
     LOCAL_GUARD = 1, PRIMARY_DATA = 2, NEXT_DATA = 4, NEXT_SOURCE = 8,
 };
+#ifdef ACCU64_INCOMING_FULL
+enum { VERSION = 2, SHAPES = 1, ARMS = 3, NEXT_WORDS = 16, REUSE_TIMEOUT = 4,
+       TRIAL_BYTES = 484, PACKET_BYTES = 5880, ADDRESS_ONLY = 1, THIRD_OFFER = 2 };
+typedef unsigned arm_t;
+#else
+enum { VERSION = 1, SHAPES = 4, ARMS = 2, NEXT_WORDS = 24, TRIAL_BYTES = 156, PACKET_BYTES = 5072 };
+typedef bool arm_t;
+#endif
 #define FIFO (SP_STATUS_DMA_BUSY | SP_STATUS_DMA_FULL)
 #define GUARD UINT32_C(0x9c5b7dd3)
 
@@ -21,9 +29,18 @@ static volatile const uint32_t *const ai = (void *)0xa4500000u;
 static volatile const uint32_t *const pi = (void *)0xa4600010u, *const si = (void *)0xa4800018u;
 extern const uint32_t producer[], producer_end[], offer_mem[], offer_dram[], offer_len[], after_break[];
 
-static const uint32_t lengths[SHAPES] = {0x000ff000, 0x0001f038, 0x000031f8, 0x000007f8};
+static const uint32_t lengths[SHAPES] = {
+    0x000ff000,
+#ifndef ACCU64_INCOMING_FULL
+    0x0001f038, 0x000031f8, 0x000007f8,
+#endif
+};
 static _Alignas(2048) uint32_t source[PRIMARY_WORDS];
 static _Alignas(64) uint32_t successor[NEXT_WORDS];
+#ifdef ACCU64_INCOMING_FULL
+extern const uint32_t rewrite_mem[], rewrite_dram[], third_len[];
+static _Alignas(64) uint32_t alternate[NEXT_WORDS];
+#endif
 
 struct bracket { uint32_t lo, hi; };
 struct owner { uint32_t status, full, busy, mem, dram, rd, wr; };
@@ -32,14 +49,23 @@ struct trial {
     struct bracket issue, release, load, irq;
     uint32_t value, cause, raw_mi, ack, ack_cause, pc, done, guards, status_after_load;
     struct owner rsp[2], terminal;
+#ifdef ACCU64_INCOMING_FULL
+    struct owner rewritten, reused;
+    struct bracket reuse;
+    uint32_t reuse_mi, reuse_guards;
+    uint32_t queued_data[2][RESULT_WORDS], reused_data[2][RESULT_WORDS];
+#endif
 };
 static _Alignas(16) struct {
     uint32_t magic, version, ready, tv, failed, completed, source, successor,
              retired_pc, watched, expected, initial[5], lengths[SHAPES];
-    struct trial trials[VISITS][SHAPES][BINARY][BINARY];
+#ifdef ACCU64_INCOMING_FULL
+    uint32_t alternate;
+#endif
+    struct trial trials[VISITS][SHAPES][BINARY][ARMS];
 } report;
-_Static_assert(sizeof(struct owner) == 28 && sizeof(struct trial) == 156, "Owner and row layout");
-_Static_assert(sizeof report == 5072, "USB layout");
+_Static_assert(sizeof(struct owner) == 28 && sizeof(struct trial) == TRIAL_BYTES, "Owner and row layout");
+_Static_assert(sizeof report == PACKET_BYTES, "USB layout");
 
 static void fence(void)
 {
@@ -56,20 +82,30 @@ static uint32_t next_tag(unsigned i)
     return 0x42e8b169u ^ (i * 0x31458d79u);
 }
 
-static uint32_t opcode(const uint32_t *p, bool queue)
+static uint32_t opcode(const uint32_t *p, arm_t arm)
 {
-    return !queue && (p == offer_mem || p == offer_dram || p == offer_len) ? 0 : *p;
+#ifdef ACCU64_INCOMING_FULL
+    const bool address_write = p == rewrite_mem || p == rewrite_dram;
+    return (address_write && arm < ADDRESS_ONLY) || (p == third_len && arm < THIRD_OFFER) ? 0 : *p;
+#else
+    return !arm && (p == offer_mem || p == offer_dram || p == offer_len) ? 0 : *p;
+#endif
 }
 
-static void stage(bool queue)
+static void stage(arm_t arm)
 {
     for (const uint32_t *p = producer; p < producer_end; ++p)
-        imem[ENTRY / 4 + (p - producer)] = opcode(p, queue);
+        imem[ENTRY / 4 + (p - producer)] = opcode(p, arm);
     imem[WATCHED / 4] = GUARD;
     imem[0xff0 / 4] = GUARD;
     for (unsigned i = DMEM_TARGET / 4 - 1; i <= DMEM_TARGET / 4 + RESULT_WORDS; ++i)
         dmem[i] = GUARD;
     dmem[IN_SOURCE / 4] = report.successor;
+#ifdef ACCU64_INCOMING_FULL
+    for (unsigned i = OTHER_TARGET / 4 - 1; i <= OTHER_TARGET / 4 + RESULT_WORDS; ++i)
+        dmem[i] = GUARD;
+    dmem[IN_OTHER_SOURCE / 4] = report.alternate;
+#endif
     for (unsigned i = OUT_BEFORE / 4; i <= OUT_DONE / 4; ++i)
         dmem[i] = 0;
     *pc = ENTRY;
@@ -84,7 +120,7 @@ static struct owner mailbox_owner(unsigned offset)
     return (struct owner){p[0], p[1], p[2], p[3], p[4], p[5], p[6]};
 }
 
-static void verify_data(struct trial *t, bool queue)
+static void verify_data(struct trial *t, arm_t arm)
 {
     const volatile uint32_t *const input = UncachedAddr(source);
     const volatile uint32_t *const next = UncachedAddr(successor);
@@ -94,22 +130,72 @@ static void verify_data(struct trial *t, bool queue)
     for (unsigned i = 0; i < NEXT_WORDS; ++i)
         if (next[i] != next_tag(i))
             t->guards |= NEXT_SOURCE;
+#ifdef ACCU64_INCOMING_FULL
+    const volatile uint32_t *const other = UncachedAddr(alternate);
+    for (unsigned i = 0; i < RESULT_WORDS; ++i) {
+        t->queued_data[0][i] = dmem[DMEM_TARGET / 4 + i];
+        t->queued_data[1][i] = dmem[OTHER_TARGET / 4 + i];
+        if (other[i] != next_tag(i + 32))
+            t->guards |= NEXT_SOURCE;
+    }
+    if (dmem[OTHER_TARGET / 4 - 1] != GUARD || dmem[OTHER_TARGET / 4 + RESULT_WORDS] != GUARD)
+        t->guards |= LOCAL_GUARD;
+#else
     for (unsigned i = 0; i < RESULT_WORDS; ++i) {
         const unsigned index = i < 8 ? i : i + 4;
-        if (dmem[DMEM_TARGET / 4 + i] != (queue ? next_tag(index) : GUARD))
+        if (dmem[DMEM_TARGET / 4 + i] != (arm ? next_tag(index) : GUARD))
             t->guards |= NEXT_DATA;
     }
+#endif
     for (const uint32_t *p = producer; p < producer_end; ++p)
-        if (imem[ENTRY / 4 + (p - producer)] != opcode(p, queue))
+        if (imem[ENTRY / 4 + (p - producer)] != opcode(p, arm))
             t->guards |= LOCAL_GUARD;
     if (imem[0xff0 / 4] != GUARD || dmem[DMEM_TARGET / 4 - 1] != GUARD ||
         dmem[DMEM_TARGET / 4 + RESULT_WORDS] != GUARD)
         t->guards |= LOCAL_GUARD;
 }
 
-static void measure(struct trial *t, unsigned shape, bool load, bool queue)
+#ifdef ACCU64_INCOMING_FULL
+static void reuse(struct trial *t, uint32_t origin)
 {
-    stage(queue);
+    volatile uint32_t *const next = UncachedAddr(successor);
+    volatile uint32_t *const other = UncachedAddr(alternate);
+    for (unsigned i = 0; i < 2; ++i) {
+        next[i] = next_tag(i + 64);
+        other[i] = next_tag(i + 96);
+    }
+    fence();
+    t->reuse.lo = TICKS_READ() - origin;
+    sp[2] = 7; /* Use only the staged pair left by the accepted queue. */
+    fence();
+    while (sp[4] & FIFO) {
+        if (TICKS_READ() - origin - t->reuse.lo >= LIMIT) {
+            t->failed = REUSE_TIMEOUT;
+            return;
+        }
+    }
+    t->reuse.hi = TICKS_READ() - origin;
+    t->reused = (struct owner){sp[4], sp[5], sp[6], sp[0], sp[1], sp[2], sp[3]};
+    t->reuse_mi = mi[0];
+    for (unsigned i = 0; i < RESULT_WORDS; ++i) {
+        t->reused_data[0][i] = dmem[DMEM_TARGET / 4 + i];
+        t->reused_data[1][i] = dmem[OTHER_TARGET / 4 + i];
+    }
+    t->reuse_guards = (dmem[DMEM_TARGET / 4 - 1] != GUARD) +
+                      (dmem[DMEM_TARGET / 4 + RESULT_WORDS] != GUARD) +
+                      (dmem[OTHER_TARGET / 4 - 1] != GUARD) +
+                      (dmem[OTHER_TARGET / 4 + RESULT_WORDS] != GUARD);
+    for (unsigned i = 0; i < 2; ++i) {
+        next[i] = next_tag(i);
+        other[i] = next_tag(i + 32);
+    }
+    fence();
+}
+#endif
+
+static void measure(struct trial *t, unsigned shape, bool load, arm_t arm)
+{
+    stage(arm);
     if (C0_CAUSE() & IP2) {
         t->failed = SETUP;
         return;
@@ -161,16 +247,23 @@ static void measure(struct trial *t, unsigned shape, bool load, bool queue)
     t->rsp[0] = mailbox_owner(OUT_BEFORE);
     t->rsp[1] = mailbox_owner(OUT_AFTER);
     t->done = dmem[OUT_DONE / 4];
-    verify_data(t, queue);
+    verify_data(t, arm);
+#ifdef ACCU64_INCOMING_FULL
+    t->rewritten = mailbox_owner(OUT_REWRITTEN);
+    reuse(t, origin);
+#endif
 }
 
 int main(void)
 {
     report.magic = MAGIC;
-    report.version = 1;
+    report.version = VERSION;
     report.tv = get_tv_type();
     report.source = PhysicalAddr(source);
     report.successor = PhysicalAddr(successor);
+#ifdef ACCU64_INCOMING_FULL
+    report.alternate = PhysicalAddr(alternate);
+#endif
     report.retired_pc = ENTRY + (after_break - producer) * 4;
     report.watched = WATCHED;
     report.expected = tag(WATCHED / 4);
@@ -197,14 +290,24 @@ int main(void)
             successor[i] = next_tag(i);
         data_cache_hit_writeback(source, sizeof source);
         data_cache_hit_writeback(successor, sizeof successor);
+#ifdef ACCU64_INCOMING_FULL
+        for (unsigned i = 0; i < NEXT_WORDS; ++i)
+            alternate[i] = next_tag(i + 32);
+        data_cache_hit_writeback(alternate, sizeof alternate);
+#endif
         for (unsigned visit = 0; visit < VISITS && !report.failed; ++visit)
             for (unsigned i = 0; i < SHAPES && !report.failed; ++i)
                 for (unsigned j = 0; j < BINARY && !report.failed; ++j)
-                    for (unsigned k = 0; k < BINARY && !report.failed; ++k) {
+                    for (unsigned k = 0; k < ARMS && !report.failed; ++k) {
                         const unsigned shape = visit ? SHAPES - 1 - i : i;
-                        const bool load = j ^ visit, queue = k ^ visit;
-                        struct trial *const t = &report.trials[visit][shape][load][queue];
-                        measure(t, shape, load, queue);
+                        const bool load = j ^ visit;
+#ifdef ACCU64_INCOMING_FULL
+                        const arm_t arm = visit ? ARMS - 1 - k : k;
+#else
+                        const arm_t arm = k ^ visit;
+#endif
+                        struct trial *const t = &report.trials[visit][shape][load][arm];
+                        measure(t, shape, load, arm);
                         report.failed = t->failed;
                         report.completed += !t->failed;
                     }

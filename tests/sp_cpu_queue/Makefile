@@ -17,8 +17,17 @@ N64_TOOLFLAGS += --size 2M
 all: sp-cpu-queue.z64
 
 build/sp-cpu-queue.elf: build/guest.o build/producer.o
+build/sp-incoming-full.elf: build/full_guest.o build/full_producer.o
+
+build/full_guest.o: guest.c
+	@mkdir -p $(@D)
+	$(CC) -c $(CFLAGS) -DACCU64_INCOMING_FULL -o $@ $<
+
+build/full_producer.o: producer.S
+	@mkdir -p $(@D)
+	$(CC) -c $(ASFLAGS) -DACCU64_INCOMING_FULL -o $@ $<
 
 clean:
-	rm -rf build sp-cpu-queue.z64
+	rm -rf build sp-cpu-queue.z64 sp-incoming-full.z64
 
 -include build/*.d

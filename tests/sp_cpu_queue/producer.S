@@ -5,6 +5,9 @@
     .set noat
     .balign 8
     .globl producer, producer_end, offer_mem, offer_dram, offer_len, after_break
+#ifdef ACCU64_INCOMING_FULL
+    .globl rewrite_mem, rewrite_dram, third_len
+#endif
 
     .macro observe out
     mfc0    $12,$4
@@ -37,6 +40,19 @@ offer_len:
     mtc0    $3,$2
     observe OUT_AFTER
 
+#ifdef ACCU64_INCOMING_FULL
+    lw      $5,IN_OTHER_SOURCE($0)
+    ori     $6,$0,OTHER_TARGET
+    ori     $7,$0,7
+    /* The host replaces only these MTC0s for the matched controls. */
+rewrite_mem:
+    mtc0    $6,$0
+rewrite_dram:
+    mtc0    $5,$1
+third_len:
+    mtc0    $7,$2
+    observe OUT_REWRITTEN
+#endif
 1:  mfc0    $9,$6
     bnez    $9,1b
      nop
