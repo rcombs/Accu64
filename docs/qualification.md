@@ -2624,6 +2624,62 @@ available as the default build target.
 
 The validation archive is indexed by the paired ROM SHA-256.
 
+### Split cache victim demand and return windows
+
+Two independent cold NTSC SummerCart64 direct boots passed all 192
+arms each on ROM
+`c572310d12a2f603b4f0240e7164042d3e876d2e5615ae7504966cbcb3d964df`.
+The test uses libdragon `e356bf3f56f7`, an Expansion Pak and four
+neutral controllers. The original `e0f9ab66` packets pass their
+existing checks. The full arm uses that cartridge's exact preloaded
+assembly template at `80058000`. The three split templates differ
+from each other only in the slot that reads the closing Count.
+
+The table pools the two store slots and two reciprocal visits per
+boot. Each value is the change in dirty-minus-clean Count when
+going from one to two walker misses. The service estimates
+subtract the adjoining apertures from separate matched trials.
+
+| Aperture | N64 closed | N64 visible | Mupen closed | Mupen visible |
+| --- | ---: | ---: | ---: | ---: |
+| Full 512-step template | -349…-279 | +555…+813 | 0 | 0 |
+| Primary to first demand | -1…+1 | -6…+5 | 0 | 0 |
+| Primary to second demand | -1…+1 | +3…+5 | 0 | +0…+1 |
+| Primary through second return | -1…+1 | +7…+19 | -1 | -1 |
+| First walker service estimate | -2…+1 | +0…+10 | 0 | +0…+1 |
+| Second walker service estimate | -2…+2 | +2…+15 | -1 | -2…-1 |
+
+In the sampled group with visible video, the effect measures
++3…+5 Count before the second demand and adds
++2…+15 across its service aperture. Closed video has
+a local second-service estimate of -2…+2. This early
+sample leaves the source of the accumulated negative full-window
+contrast open.
+
+The hardware one- and two-miss openings lie +989…+1,329 Count
+after the observed halfline 116 edge. Their closing samples lie
++1,063…+1,469 Count after it. The outer samples observe
+40–128 bytes of AI progress during the whole walk.
+The raw Count, beam, FIFO, payload, and backing observations retain
+the actual phase and each store slot. They support timing comparisons
+within the sampled group and the independent full-window holdout.
+
+Selected Mupen `a87f5782` (manifest `f853b720`) passes the
+structural checks on the exact ROM. The archived rows preserve
+its signed differences against each hardware visit. Timing remains
+observational in the companion decoder. The rebuilt legacy ELF
+differs from the qualified image only in the failure-path assertion
+line number. The original hardware image remains in the archive.
+
+All 853 default-suite outcomes match by ID against `f9473ac`.
+Both runs pass the separate strict #1157 host check.
+The first candidate capture stopped at the transport startup line.
+The fresh cold replay of the same ROM provided the full batch.
+The ROMs, exact templates, signed rows and USB wire captures
+are in
+`Accu64Validation/runs/c572310d12a2f603b4f0240e7164042d3e876d2e5615ae7504966cbcb3d964df/`.
+[Fixture and decoder](memory.md#split-demand-and-return-windows)
+
 ## VI startup before Stage 1 and at ELF entry
 
 The optional Stage 1 diagnostic build uses libdragon

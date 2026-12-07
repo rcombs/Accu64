@@ -671,7 +671,7 @@ The original build target and raw packet format remain available.
 #### Split demand and return windows
 
 The companion `cache-victim-window.z64` uses the preloaded alternating
-walk with continuous silent AI, the same early and late store slots,
+walk with silent AI active, the same early and late store slots,
 and visible or closed H_START. Each reciprocal visit measures zero
 (warm), one and two walker misses with clean and dirty victims.
 The full arm runs the original 512-step preloaded template.
