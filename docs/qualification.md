@@ -1077,6 +1077,55 @@ matched default-suite comparison.
 
 [Fixture and decoder](memory.md#cached-zero-fill-across-a-vi-h_start-write)
 
+## First-pass cache timing under VI scanout
+
+The three standalone ROMs use libdragon `e356bf3f56f7`. Their
+loaded code differs only at the two branch displacements selecting
+the extra issue slots per 16-byte line. The target, victim and
+scanout buffers have the same physical addresses in all three.
+The original 64 KiB-cut build reproduced its qualified ROM exactly.
+
+| Extra issue slots | ROM SHA-256 | Direct SC64 cold boots |
+| ---: | --- | ---: |
+| 0 | `0cf1e6974b1cbce9947521680c6f5d3f328c86f774276e6fe684fdd152adaf04` | 4 |
+| 16 | `3c904a946d8bdb2e1e5c288e323bf72037204d0fe6bae7725fcc2bdb73c88a5d` | 3 |
+| 48 | `474adf833a98b7efd9bd2230f0a5177016758d96e03226f0e8ec28cd2300ded3` | 3 |
+
+All 240 console arms passed the data, device and beam checks.
+The runs used NTSC, an Expansion Pak, four neutral ports, and at
+least five seconds powered off. The timing grade uses paired
+first-pass Count contrasts. The first gap-zero holdout widened the
+visible dirty-minus-clean range to +6,515 Count. A further cold
+boot passed the updated reference, as did the independent holdouts
+at gaps 16 and 48 against their respective earlier captures.
+
+| Extra slots | First-pass contrast | N64 | Mupen `4ed92d59` | ares `7e095cd1` |
+| ---: | --- | ---: | ---: | ---: |
+| 0 | Clean, visible minus blank | +1,641…+1,828 | −1…+1 | +1,279…+1,281 |
+| 16 | Clean, visible minus blank | +1,958…+2,100 | −1…+1 | +1,279…+1,280 |
+| 48 | Clean, visible minus blank | +2,269…+2,676 | −1…+1 | +1,280…+1,281 |
+| 0 | Blank, dirty minus clean | +5,740…+5,842 | +3,264…+3,265 | +5,916…+5,917 |
+| 16 | Blank, dirty minus clean | +2,338…+2,434 | 0…+1 | +2,559…+2,561 |
+| 48 | Blank, dirty minus clean | +2,671…+2,800 | −1…+1 | +2,560 |
+| 0 | Visible, dirty minus clean | +6,316…+6,515 | +10,340…+10,341 | +6,685…+6,686 |
+| 16 | Visible, dirty minus clean | +2,289…+2,402 | +6,252…+6,253 | +3,583…+3,585 |
+| 48 | Visible, dirty minus clean | +2,904…+3,201 | 0…+1 | +3,583…+3,584 |
+
+Both pinned engines passed all 72 functional arms and missed the
+timing grade at each spacing. The later cuts keep the scanout
+effect measurable after both arms begin replacing destination
+lines dirtied by the loop. The second and third windows retain
+their own signed observations. Spacing also changes the phase of
+memory requests, so the comparison leaves the individual refill
+and writeback service times open.
+
+The ROM-indexed archive under
+`Accu64Validation/runs/0cf1e6974b1cbce9947521680c6f5d3f328c86f774276e6fe684fdd152adaf04/`
+contains the raw console wire captures, all intervals, exact
+emulator packets and a verifier. The matched direct SC64 default
+batches had identical outcomes across all 853 IDs.
+[Fixture and decoder](memory.md#first-pass-cache-timing-under-vi-scanout)
+
 ## Indexed D-cache writeback and invalidate under VI
 
 Standalone ROM
