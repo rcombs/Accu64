@@ -265,6 +265,41 @@ the external evidence, and absolute and signed timing results.
 
 [Fixture and decoder](si.md#short-joybus-read-replies)
 
+### Mixed-width Joybus READ with a common final packet
+
+The existing short-reply ROM `1027afaf…` ran the new tape in
+four independent cold direct SummerCart64 NTSC boots, with two
+reciprocal pairs. Each boot detected four standard controllers
+and independently verified the RX2 counters and literal reports.
+The compared middle READs are 4/4/3/4 and 4/4/3/3. The final
+READ is 3/3/3/3 in both arms and produced the same 64 PIF bytes
+in every capture. P4 retained the seed's fourth byte `54` in
+mask `0xC`. The two middle packets differed only in its receive
+flag, `04` or `44`.
+
+| Capture | Mask `0x4`, raw MI.SI Count | Mask `0xC`, raw MI.SI Count | `0xC` minus `0x4` |
+| --- | ---: | ---: | ---: |
+| N64 pair A | 58,498–58,548 | 61,066–61,118 | +2,518…+2,620 |
+| N64 pair B | 58,509–58,558 | 61,041–61,090 | +2,483…+2,581 |
+| Mupen `4ed92d59` | 58,953–58,970 | 2,293–2,309 | −56,677…−56,644 |
+| ares `7e095cd1`, host width admission | 58,926–58,985 | 56,391–56,450 | −2,594…−2,476 |
+
+The checker uses the union of the direct-console brackets for
+each mask and also scores their signed contrast. BUSY clear is
+recorded independently. Both native pairs matched all PIF,
+guard and ACK checks and missed the mixed-width timing grade.
+An ordinary four-pad boot completed all six SI operations and
+reported a shortened-width skip. The archived one-pad control
+still passes its INFO checks and reports its detected mask.
+
+The independent SC64 probe measured 59,334–59,370 Count for
+mask `0x4` and 61,829–61,867 for `0xC`. It uses its own tape
+and observer. The Accu64 archive supplement at
+`Accu64Validation/runs/1027afaffcd1bad896dce08c68487141faf7069b0678025f0d58b5002a884a88/mixed-0c/`
+preserves both sources of evidence, the raw RX2 and USB captures,
+and the exact native comparison.
+[Mixed-width fixture and decoder](si.md#mixed-widths-with-a-common-final-four-short-read)
+
 ## Canonical SP IMEM doubleword load
 
 The full Accu64 ROM
