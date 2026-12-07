@@ -56,6 +56,8 @@ RDRAM, or the cartridge.
 | 1293–1294 | Sweep the rest of the first 1 KiB RDRAM register aperture | Read all word offsets `0x40`–`0x3FC`. Write only the six reserved slots in each 64-byte block, with a zero-read preflight and register and RAM sentinels. |
 | 1295 | Broadcast writes to the RDRAM refresh-row register | On identified NEC devices, suspend refresh for a bounded sequence, drive one row bit both ways through the broadcast window, read each device separately, and restore the saved row words and refresh setting. |
 | 1296–1297 | Read or write farther into unpopulated RDRAM | Sample offsets in the 16, 32 and 56 MiB regions that would hit the same installed scratch word if the address wrapped at 8 MiB. Record load responses and require stores to preserve the scratch word. |
+| 1298 | Aligned uncached doubleword load from canonical SP IMEM at `0xA4001240` | With the RSP halted and DMA idle, publish the armed marker and attempt LD. A return or recoverable exception is a difference. |
+| 1299 | SYSCALL at the same CPU instruction slot as 1298 | Require the guarded general exception to report ExcCode 8, BD clear, and EPC at the access slot. Both rows verify the same returning IMEM LW and RDRAM LD first. |
 
 The DPC checks also verify START, END, STATUS and the acknowledged
 DP interrupt. Row 1242 reads SI offset `0x08`, `AI_CONTROL`,
@@ -73,7 +75,7 @@ and reserved sweeps cover the first 64 bytes of the addressed window.
 Startup, `ALL`, `FAST`, and `SHUFFLE` run rows 1240–1250,
 1252–1257, 1260–1267, 1276–1288, 1291–1293, and 1296–1297.
 They skip 1251, 1258–1259, 1268–1275, 1289–1290,
-and 1294–1295 with reason
+1294–1295, and 1298–1299 with reason
 `0x00040000`. To run one
 individually, select it and press A or send `RUN <id>`.
 A bus access that never completes can stop the CPU before exception
@@ -90,6 +92,23 @@ the target address before each attempt. A `MEMMAPTRY` line without a
 complete report records the last probe reached.
 For 1296–1297, pass `A1000000`, `A2000000`, or `A3800000` to select
 one of the three region bases. The attempt marker includes the scratch offset.
+
+### Canonical SP IMEM doubleword load
+
+Run `RUN 1299` first to verify the synchronous exception path, then
+`RUN 1298` on the same ROM. Both rows seed two canonical IMEM words
+with the RSP halted, verify a returning IMEM LW and RDRAM LD, and
+run the selected instruction at the same patched CPU instruction
+slot. They leave SP DMA idle and CPU interrupt delivery disabled.
+The fixture restores the saved IMEM words if the probe returns or
+traps through the guard.
+
+`MEMMAPARM` precedes the usual `MEMMAPTRY` line. It contains the
+test ID, target address, CPU access PC, instruction, SP_STATUS, IMEM
+LW result and the two RDRAM LD halves in that order. A qualified
+stalled arm has both markers and no completion or guarded fault
+report for the eight-second host observation. This claim covers the
+canonical IMEM word pair and the observed idle state. [Console qualification](qualification.md#canonical-sp-imem-doubleword-load)
 
 ## Interpret the report
 
@@ -136,6 +155,8 @@ meanings below.
 | 1293–1294, aggregate | Cumulative accesses | Nonzero read count in this block | Read digest or zero for writes |
 | 1295 | Saved device row word | Readback after clearing bit | Readback after setting bit |
 | 1296–1297 | Initial scratch word | Seed or store operand | Returned value or scratch after store |
+| 1298, if LD returns | Armed SP_STATUS | Returned high word | Returned low word |
+| 1299, syscall record at exception EPC | Cause | BadVAddr | Armed CPU access PC |
 
 For rows 1249–1251 the first word gives the KSEG1 address corresponding
 to the programmed DMA endpoint. SP and PI emit two lines per transfer. SP emits

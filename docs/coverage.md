@@ -105,7 +105,7 @@ until it has been run under those conditions.
 | 781–795 | [`reference-cache-refill-n64-01`](cpu.md#lw-refill-history-and-load-use-timing) | Isolated and streamed integer LW refills, shuffled same-address stream, and adjacent load-use timing at fixed instruction addresses |
 | 800–853 | [Concurrent gameplay peripherals](contention.md) | VI with RDP/audio/SP/PI/SI combinations, marginal-cost controls, scanline and CPU phase sweeps, refresh-anchored variants and per-device overlap/data witnesses. Dense PI/SI cohorts can be skipped in fast mode |
 | 900–998 | [Memory access timing](memory.md) | Sixteen paired cache/load/store/fetch/address-locality and SP/VI/RDP/AI/PI/SI contention probes; fine/coarse phase sweeps, refresh-bank synchronization with measured polling uncertainty, data and overlap controls |
-| 1240–1297 | [CPU and DMA memory-map probes](memory-map.md) | Read-only stores, RDRAM register apertures and broadcast, unpopulated RAM and DMA destinations, PI open bus and routing, RCP mirroring, access widths, TLB segments, posted writes, ROM access, and manual bus-stall probes |
+| 1240–1299 | [CPU and DMA memory-map probes](memory-map.md) | Read-only stores, RDRAM register apertures and broadcast, unpopulated RAM and DMA destinations, PI open bus and routing, RCP mirroring, access widths, TLB segments, posted writes, ROM access, and manual bus-stall probes including canonical SP IMEM LD |
 
 The research regression registry covers many additional behaviors. Its cases
 include exact-engine launchers, raw archive validation, destructive or
