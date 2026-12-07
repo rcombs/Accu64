@@ -165,6 +165,45 @@ ELF-to-video interval. These measurements are specific to the measured
 direct-boot configuration.
 [Physical runs](qualification.md#cold-boot-relay-to-ipl3)
 
+
+## Cold VI mailbox and first Joybus reads
+
+The optional `boot-retrace-si.z64` starts with the same first-instruction
+ELF snapshot as the boot-phase fixture. It then programs NTSC progressive
+RGBA16 at 320 pixels per line, with visible scanout and the interrupt
+compare at half-line 2. SP remains halted and the guest keeps graphics
+and audio idle. The first register sequence and controller request
+start from fixed Count deadlines. Beam phase and IRQ arrival are
+observations.
+
+The guest leaves VI and SI unmasked at MI and masks CPU interrupt
+delivery during the trials. A polling dispatcher records raw MI bits,
+acknowledgement, software route registration, and each nonblocking
+post to a private one-slot mailbox. Acknowledgement and posting have
+separate Count brackets. The guest also records first line advance
+and wrap, both SI DMA edges and their acknowledgements, all four PIF
+reply slots, queue occupancy at each request and receive, and the
+identity of the consumed VI tokens. The second Joybus READ is issued
+after both receives. The first READ is the guest's first Joybus transaction.
+
+The first arm uses the cold entry. It registers about 1,024 Count
+after VI enable and requests input at +260,000 Count. The two warm
+controls repeat the VI mode after a short off interval. One advances
+the request to +2,048 Count with unchanged registration. The other
+keeps the +260,000 request and registers at +24,000 Count, so a
+raw edge observed before registration is acknowledged without
+posting a token. The same software consume and PIF checks run in
+every arm. The decoder exports signed Count deviations separately
+from the reference queue-order checks.
+
+```sh
+gmake -C tests/boot_phase N64_INST=/path/to/pinned/libdragon boot-retrace-si.z64
+python3 -B tools/check_boot_retrace_si.py report.bin \
+    --reference cold-a/report.bin --reference cold-b/report.bin --check-reference
+```
+
+[Console qualification](qualification.md#cold-vi-mailbox-and-first-joybus-reads)
+
 ## Investigate a mismatch
 
 - **100 differs and 150 matches.** Check the ELF entry address and trace the actual boot jump. A fixed jump to libdragon's original `_start` can start `main` while bypassing the observer. Entry observation rows skip with reason 1 when its marker is absent. [ELF entry observer](../src/boot_entry.S)
