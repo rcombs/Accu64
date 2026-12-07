@@ -164,6 +164,82 @@ def prepare_rdram(sdk, output):
                 scope="Mapped RDRAM at Stage 1 before the SDK bulk clear")
 
 
+def prepare_ipl3_timing(sdk, output):
+    boot = export_boot(sdk, output)
+    stage1, debug = boot / "ipl3.c", boot / "debug.c"
+    original = {path.name: digest(path.read_bytes()) for path in (stage1, debug)}
+    source = replace_once(stage1.read_text(), """    entropy_init();
+    usb_init();
+    debugf("Libdragon IPL3");
+\x20\x20\x20\x20
+    entropy_add(C0_COUNT());
+    C0_WRITE_CAUSE(0);
+    C0_WRITE_COUNT(0);
+    C0_WRITE_COMPARE(0);
+\tC0_WRITE_WATCHLO(0);""", """#ifndef NDEBUG
+    /* The signed trampoline has already made DMEM and ROM available. */
+    const uint32_t entry = C0_COUNT();
+    extern const uint32_t accu64_ipl3_marker;
+    const bool marker = io_read((uint32_t)&accu64_ipl3_marker) != 0;
+#endif
+    entropy_init();
+    usb_init();
+#ifndef NDEBUG
+    if (marker)
+        debugf("A64 IPL3 ENTRY: ", entry, C0_COUNT());
+    else
+#endif
+        debugf("Libdragon IPL3");
+
+    entropy_add(C0_COUNT());
+    C0_WRITE_CAUSE(0);
+#ifndef NDEBUG
+    const uint32_t before_reset = C0_COUNT();
+#endif
+    C0_WRITE_COUNT(0);
+    C0_WRITE_COMPARE(0);
+    C0_WRITE_WATCHLO(0);
+#ifndef NDEBUG
+    const uint32_t after_reset = C0_COUNT();
+#endif""")
+    source = replace_once(source, '    debugf("Total memory: ", memsize);', """#ifndef NDEBUG
+    if (marker)
+        debugf("A64 IPL3 RAM: ", before_reset, after_reset, C0_COUNT(), memsize);
+    else
+#endif
+        debugf("Total memory: ", memsize);""")
+    source = replace_once(source, '    debugf("stage2 ", stage2_start, stage2_size);', """#ifndef NDEBUG
+    if (marker)
+        debugf("A64 IPL3 PI: ", C0_COUNT(), stage2_start, stage2_size);
+    else
+#endif
+        debugf("stage2 ", stage2_start, stage2_size);""")
+    stage1.write_text(source)
+    with debug.open("a") as file:
+        file.write("""
+/* Read from the ROM aperture. The same-layout control sets this word to 0. */
+const uint32_t accu64_ipl3_marker = 0x41434355;
+""")
+    return dict(sdk=SDK, source_before=original,
+                source_after={path.name: digest(path.read_bytes()) for path in (stage1, debug)},
+                scope="Development Stage 1, after the signed trampoline")
+
+
+def timing_control(output, n64_inst, header):
+    symbols = subprocess.check_output(
+        [n64_inst.resolve() / "bin/mips64-elf-nm", output / "boot/build/ipl3.elf"],
+        text=True).splitlines()
+    address, = (int(row.split()[0], 16) for row in symbols
+                if row.endswith(" accu64_ipl3_marker"))
+    offset = address - 0xb0000000
+    data = Path(header).read_bytes()
+    if offset < 0x1040 or data[offset:offset + 4] != b"ACCU":
+        raise ValueError("The marker selector must be in the unsigned development payload")
+    control = output / "ipl3-timing-control.z64"
+    control.write_bytes(data[:offset] + bytes(4) + data[offset + 4:])
+    return dict(image=str(control.resolve()), sha256=digest(control.read_bytes()), offset=offset)
+
+
 def build(output, n64_inst, make):
     boot = output / "boot"
     image = boot / "bin/ipl3_dev.z64"
@@ -298,7 +374,8 @@ def main():
     actions = parser.add_subparsers(dest="action", required=True)
     stage = actions.add_parser("prepare")
     rdram = actions.add_parser("prepare-rdram", help="Stage the standalone RDRAM probe header")
-    for action in (stage, rdram):
+    timing = actions.add_parser("prepare-ipl3-timing", help="Stage the development IPL3 timing pair")
+    for action in (stage, rdram, timing):
         action.add_argument("sdk", type=Path)
         action.add_argument("output", type=Path)
         action.add_argument("--n64-inst", type=Path, help="Build the staged header with an installed SDK")
@@ -313,10 +390,14 @@ def main():
     elif args.action == "report":
         result = read_report(args.transcript)
     else:
-        stage_header = prepare_rdram if args.action == "prepare-rdram" else prepare
+        stage_header = {"prepare": prepare, "prepare-rdram": prepare_rdram,
+                        "prepare-ipl3-timing": prepare_ipl3_timing}[args.action]
         result = stage_header(args.sdk, args.output)
         if args.n64_inst:
             result["build"] = build(args.output, args.n64_inst, args.make)
+            if args.action == "prepare-ipl3-timing":
+                result["control"] = timing_control(args.output, args.n64_inst,
+                                                   result["build"]["image"])
         if args.action == "prepare" and args.project:
             result["application"] = prepare_app(args.project, args.output)
     print(json.dumps(result, indent=2))
