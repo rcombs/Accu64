@@ -1129,6 +1129,43 @@ comparisons. `--check` verifies completion, guards and the stored
 coverage bit. `--check-rgb` adds the qualified RGB landmarks.
 [Console qualification](qualification.md#force-only-blender-memory-rgb-map)
 
+## VI scanout across a pending RDP wrap
+
+The standalone `rdp-vi-wrap.z64` compares blank and visible NTSC RGBA16
+at the same half-line 240 transition. It settles the horizontal aperture
+before each run and keeps VI geometry, its private scanout buffer,
+the CPU offer schedule, and the RDP inputs fixed. The RSP stays halted,
+with AI, PI and SI idle. The guest primes and acknowledges a clearing
+list before measuring each trial.
+
+The drawn workload contains 24 one-cycle textured, shaded and Z-writing
+opcode `0F` triangles in each lobe, separate patterned RGBA16 tiles,
+and a single FullSync at the final END. The upper and successor triangles
+write distinct color and depth markers. They use generated geometry and
+private buffers. The upper END is followed by a lower START and END while
+the upper range is active. The linear control offers the same successor
+bytes through END alone, with a timed sham at the START deadline.
+Equal-length NOP lobes and a one-qword drained predecessor with an
+independent FullSync provide separate fetch and dispatch controls.
+
+The packet retains actual write brackets, a sample before the successor
+offer, START-only and START/END samples, and raw DPC and MI state around
+pending-clear, first successor CURRENT, terminal CURRENT and raw DP.
+The signed comparison uses corresponding blank and visible visits on
+each cold boot. It reports the terminal-to-IRQ interval independently
+and checks completed color, Z, source hashes, guard words and ACK.
+
+```sh
+gmake -C tests/rdp_vi_wrap N64_INST=/path/to/pinned/libdragon
+python3 tools/check_rdp_vi_wrap.py candidate.bin \
+    --reference cold-a/report.bin --reference cold-b/report.bin
+```
+
+Supply physical packets from the same ROM as the two references.
+Use `--report-only` to retain all observations from a failing engine.
+Ownership, signed timing and functional discrepancies are reported
+separately. [Console qualification](qualification.md#vi-scanout-across-a-pending-rdp-wrap)
+
 ## VI scanout and paced FullSync
 
 IDs 378 and 379 compare the latency from the final CPU write to
