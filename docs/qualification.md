@@ -421,6 +421,16 @@ The X-clipped packet is byte-identical to selected ares
 `e747e7d4`. It raises the target IRQ at `0A0` and misses the
 successor marker and IRQ.
 
+Pinned Mupen64Plus `a87f5782` reaches END at STATUS `080` and
+raises raw target MI.DP on all three coverage variants. In the
+X-clipped arm, the successor is offered after ACK. All four marker
+pixels remain at their seed values and raw successor MI.DP stays
+clear. The ordered and one-row arms both fail the separate
+target IRQ assertion. The current checker accepts all 18 archived
+physical packets and the native RGBA16 control. All six original
+native packet hashes reproduce. The replay records are in
+`Accu64Validation/runs/d43f85ab68a656db845c82307b15f8db5ab1a79b39756cc1412efe9e8b8c7c19-mupen-a87f5782/`.
+
 All 853 default outcomes match by ID against `1320e0c`.
 The separate #1157 checker again sees the documented −808-byte
 opening in both the candidate and the exact pre-change cold

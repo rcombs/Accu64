@@ -142,8 +142,9 @@ python3 tools/check_rdp_fill4_scissor.py report.bin --json measurements.json \
 ```
 
 Other variants are `quarter`, `equal`, `ordered`, `rgba16`
-and `unsupported`. The checker scores the terminal state, both
-interrupts and the framebuffer witnesses. Count brackets remain
+and `unsupported`. The checker scores target raw MI.DP, successor raw MI.DP
+and successor marker pixel errors as separate fields. It also checks
+terminal state and framebuffer witnesses. Count brackets remain
 observations.
 [Console qualification](qualification.md#i4-fillrect-and-vertical-scissor-bounds)
 
