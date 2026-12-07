@@ -295,6 +295,37 @@ The origin grade is independent of the within-line and crossing
 grades. Version 1 captures still decode against their original
 references. [Origin qualification](qualification.md#reciprocal-vi-origin-during-uncached-rdram-fetch)
 
+## MI INIT_MODE command readback
+
+The standalone `mi-init-mode.z64` records the post-loader mode,
+checks that SP and the bus clients are parked, and drains and ACKs
+one mapped DPC FullSync. Each arm primes low length 15 with the explicit INIT-clear
+command `008F` and records the readback. The deselect arm first
+selects the register window with `200F`. A length-carrying
+`000F` supplies the matched prearm write in the other arms.
+
+Four reciprocal visits compare bare `0000`, `0800`, `2000` and
+`1000` with `000F`, `080F`, `200F` and `100F`. The CPU executes
+the command sequence from halted SP IMEM and holds its readbacks
+in registers. It confirms selector and INIT restoration after
+`108F` before exporting to DMEM scratch or returning to cached
+RDRAM. The report retains raw prearm, command and restoration
+states, the command's Count bracket, and readbacks of MI and the
+drained DPC across the matrix.
+
+```sh
+gmake -C tests/mi_init_mode N64_INST=/path/to/pinned/libdragon
+python3 -B tools/check_mi_init_mode.py report.bin --check
+```
+
+The test issues no RDRAM register or data transactions while
+selected. IPL3 INIT consumption and RDRAM calibration use
+different apertures. The optional score compares raw readbacks
+to the qualified cold matrix separately from parked-state checks.
+Supply two `--reference` packets to compare a new console matrix.
+[Console qualification](qualification.md#mi-init_mode-command-readback)
+
+
 ## Automatic RDRAM MODE readback
 
 The standalone `rdram-mode-auto.z64` uses a development libdragon

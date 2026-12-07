@@ -1843,6 +1843,53 @@ The second boot's #1144 immediate snapshot shows
 `270318/270310/062`, followed by a held `270318/270318/062` and
 successful FullSync.
 
+## MI INIT_MODE command readback
+
+Standalone ROM
+`a5e1ff1d620d9870fae9678ed93c75b9bac15c75e1792dbdf946c5b94aa46367`
+completed all 32 arms on each of two direct SummerCart64 NTSC
+cold boots with Expansion Pak and four neutral ports. Both
+incoming post-loader readbacks were `00F`. Selected ares
+read `000` and selected Mupen64Plus read `080` before the
+explicit clear. All three then observed `00F` at every
+`008F` prime and `20F` when prearming deselect with `200F`.
+
+| Command | Bare write | N64 bare readback | Selected ares and Mupen bare readback | Length-carrying write | Readback on all three |
+| --- | --- | --- | --- | --- | --- |
+| Zero | `0000` | `00F` | `000` | `000F` | `00F` |
+| DP ACK | `0800` | `00F` | `000` | `080F` | `00F` |
+| Select | `2000` | `20F` | `200` | `200F` | `20F` |
+| Deselect | `1000` | `00F` | `000` | `100F` | `00F` |
+
+All visits read `00F` on the first `108F` restoration.
+The real preceding FullSync asserted and cleared raw MI.DP.
+CURRENT stayed at END through the matrix, and raw MI.DP and
+MI.SP stayed clear. Both selected engines pass the
+length-carrying controls and the restoration checks. The
+tested command-only writes preserve length 15 on the N64.
+The stock IPL3 INIT-consuming transaction remains a separate
+observation.
+
+The initial build stalled at a compiler-generated uncached
+64-bit DMEM read while exporting the snapshot. The qualified
+build reads each snapshot word explicitly. Its disassembly,
+raw Count brackets and exact captures are in the ROM-indexed
+validation archive.
+
+| Capture | Raw packet SHA-256 |
+| --- | --- |
+| N64 A | `646bd719624f95147976d6e8d13c562debc205dfe352c3e14096d1d9cac2b4cf` |
+| N64 B | `5287868c339869764a5d038612b4f2e8dc73ebe2268568ffc57bc0f93a4f2600` |
+| Selected ares | `63ccb79231f8deb8ef104964159529cd08b2a78731249838c4bcda413f4fc388` |
+| Selected Mupen64Plus | `406b914e4bef49e4cf0c0cf7bc47a0c36e4f07c02007b13697f3adccffde147e` |
+
+The reference lock is `2f1c1470…`. Main `21f5ed6` and
+candidate `ae642cb` matched all 873 default cold outcomes.
+The standalone source and decoder updates affect only the
+displayed revision and CIC checksum of the default ROM.
+[Fixture and decoder](memory-map.md#mi-init_mode-command-readback)
+
+
 ## Automatic RDRAM MODE readback
 
 Standalone ROM
