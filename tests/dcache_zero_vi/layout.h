@@ -1,0 +1,33 @@
+#ifndef DCACHE_ZERO_VI_LAYOUT_H
+#define DCACHE_ZERO_VI_LAYOUT_H
+
+#define CACHE_BYTES 8192
+#define LINE_BYTES 16
+#define STORE_BYTES 262144
+#define GROUP_BYTES 256
+#define LAUNCH_LINE 384
+#define CLOSE_LINE 4
+#define OLD_FILL 0x71946a1d
+#define OLD_VICTIM 0x28c6539b
+#define VICTIM_TAG 0x93af4705
+
+#define LAUNCH_EDGE 0
+#define STORE_START 16
+#define CROSS_EDGE 20
+#define WRITE_LO 36
+#define WRITE_HI 40
+#define CURSOR 44
+#define H_READBACK 48
+#define LINE_AFTER_WRITE 52
+#define CHECKPOINTS 56
+#define STORE_END 68
+#define STORE_SYNC 72
+#define BACKING_PROBES 76
+#define DRAIN_START 88
+#define DRAIN_END 92
+#define DRAIN_SYNC 96
+#define VICTIM_PROBES 100
+#define NEXT_H 108
+#define WORK_BYTES 112
+
+#endif
