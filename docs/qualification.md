@@ -213,6 +213,58 @@ per-phase signed Count envelopes for the same binary.
 
 [Fixture and decoder](rsp.md#self-overwriting-imem-wait-loop)
 
+## Four-port short Joybus replies
+
+The authored standalone ROM SHA-256 is
+`1027afaffcd1bad896dce08c68487141faf7069b0678025f0d58b5002a884a88`.
+Four independent NTSC boots used direct SummerCart64 and an RX2
+controller fixture with all four standard pads detected. The two
+sequences used the same ROM, command list and literal reports. Each
+started with a full seed and a shared P3-short exchange. The final
+exchange shortened P1 through P3 and optionally P4. A separate
+one-pad cold boot detected mask `01` and stopped after INFO.
+
+The table gives conservative Count brackets from the RD64B write
+to the target's first raw MI.SI. Deltas subtract interval endpoints.
+
+| Capture | Three short | Four short | Four minus three |
+| --- | ---: | ---: | ---: |
+| N64 pair A | 63,624–63,674 | 66,166–66,215 | +2,492…+2,591 |
+| N64 pair B | 63,631–63,680 | 66,143–66,194 | +2,463…+2,563 |
+| Mupen64Plus, selected objects | 64,002–64,019 | 2,293–2,310 | −61,726…−61,692 |
+| ares, selected objects with host width admission | 63,988–64,045 | 56,383–56,440 | −7,662…−7,548 |
+
+Against the union of both hardware boots for each arm, the signed
+MI.SI errors for Mupen are +322…+395 and −63,922…−63,833 Count.
+For ares they are +308…+421 and −9,832…−9,703. The target BUSY
+clear is retained independently. Its hardware envelopes were
+63,624–63,680 and 66,166–66,225 Count, respectively.
+
+The four-port replays all matched the complete PIF packets.
+The first three ports retained fourth bytes `31/42/43`. In the
+matched full-P4 arm, P4 received `D4` with flag `04`. In the
+four-short arm, P4 retained `64` with flag `44`. The guarded RDRAM
+buffers and SI acknowledgements passed. The board's width counters
+and literal report receipts were verified separately from the
+guest readback. The native manifests are `65cc6ff2` (Mupen64Plus)
+and `07cf6be8` (ares). The ares four-short replay changes only
+host admission of the width schedule.
+
+The external same-ROM fixture measured 64,398–64,434 Count with
+three short replies and 66,973–67,009 with four, for +2,539…+2,611.
+An additional published four-short packet measured 67,039–67,075.
+Those packets use a different input tape and timing observer.
+Their native four-short brackets were 2,288–2,307 for Mupen
+and 56,393–56,433 for ares. The tests observe SI and PIF directly.
+Stock audio and graphics scheduling remains unobserved here.
+
+The archive under
+`Accu64Validation/runs/1027afaffcd1bad896dce08c68487141faf7069b0678025f0d58b5002a884a88/`
+preserves the authored ROM, raw hardware and emulator records,
+the external evidence, and absolute and signed timing results.
+
+[Fixture and decoder](si.md#short-joybus-read-replies)
+
 ## Untouched Expansion Pak windows
 
 Version 4 of the pre-clear probe used ROM
