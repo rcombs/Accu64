@@ -292,6 +292,29 @@ def prepare_count(sdk, output):
                 scope="First instruction of the unsigned development IPL3 after the signed trampoline")
 
 
+def prepare_mode_current(sdk, output):
+    boot = export_boot(sdk, output)
+    init, loader = boot / "rdram.c", boot / "loader.c"
+    original = {path.name: digest(path.read_bytes()) for path in (init, loader)}
+    # Keep the actual final calibrated write command. Readback reflects live
+    # current and cannot recover the seed needed to restore the device.
+    source = replace_once(init.read_text(), "    int total_memory = 0;",
+                          "    volatile uint32_t *const saved = (void *)0xa4000010;\n"
+                          "    saved[0] = 0x41554d31;\n"
+                          "    saved[1] = 0;\n"
+                          "    int total_memory = 0;")
+    source = replace_once(source, "        chip_id += 2;",
+                          "        saved[2 + (chip_id >> 1)] = byteswap32(0xc6 | CCVALUE(target_cc ^ 63));\n"
+                          "        saved[1] |= 1u << (chip_id >> 1);\n"
+                          "        chip_id += 2;")
+    init.write_text(source)
+    cleanup = replace_once(loader.read_text(), "*SP_RSP_ADDR = 0xA4000010;", "*SP_RSP_ADDR = 0xA4000028;")
+    loader.write_text(replace_once(cleanup, "*SP_RD_LEN = 4096-16-1;", "*SP_RD_LEN = 4096-40-1;"))
+    return dict(sdk=SDK, source_before=original,
+                source_after={path.name: digest(path.read_bytes()) for path in (init, loader)},
+                scope="Cold libdragon final automatic MODE command per mapped RDRAM device")
+
+
 def count_control(output, n64_inst, header):
     symbols = subprocess.check_output(
         [n64_inst.resolve() / "bin/mips64-elf-nm", output / "boot/build/ipl3.elf"],
@@ -457,7 +480,8 @@ def main():
     rdram = actions.add_parser("prepare-rdram", help="Stage the standalone RDRAM probe header")
     timing = actions.add_parser("prepare-ipl3-timing", help="Stage the development IPL3 timing pair")
     count = actions.add_parser("prepare-count", help="Stage the early Count reset/retain header pair")
-    for action in (stage, rdram, timing, count):
+    current = actions.add_parser("prepare-mode-current", help="Stage the automatic MODE restoration ledger")
+    for action in (stage, rdram, timing, count, current):
         action.add_argument("sdk", type=Path)
         action.add_argument("output", type=Path)
         action.add_argument("--n64-inst", type=Path, help="Build the staged header with an installed SDK")
@@ -473,7 +497,8 @@ def main():
         result = read_report(args.transcript)
     else:
         stage_header = {"prepare": prepare, "prepare-rdram": prepare_rdram,
-                        "prepare-ipl3-timing": prepare_ipl3_timing, "prepare-count": prepare_count}[args.action]
+                        "prepare-ipl3-timing": prepare_ipl3_timing, "prepare-count": prepare_count,
+                        "prepare-mode-current": prepare_mode_current}[args.action]
         result = stage_header(args.sdk, args.output)
         if args.n64_inst:
             result["build"] = build(args.output, args.n64_inst, args.make)
