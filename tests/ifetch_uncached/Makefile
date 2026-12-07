@@ -1,0 +1,25 @@
+.DEFAULT_GOAL := all
+
+BUILD_DIR := build
+N64_INST ?= /opt/libdragon
+N64_ROM_TITLE := Accu64 Uncached Fetch
+N64_ROM_CATEGORY := D
+N64_ROM_REGIONFREE := true
+N64_ROM_ELFCOMPRESS := 0
+
+ifneq ($(MAKECMDGOALS),clean)
+include $(N64_INST)/include/n64.mk
+endif
+
+N64_TOOLFLAGS += --size 2M
+N64_LDFLAGS += -Taddress.ld
+
+.PHONY: all clean
+all: ifetch-uncached.z64
+
+build/ifetch-uncached.elf: build/guest.o build/timing.o address.ld
+
+clean:
+	rm -rf build ifetch-uncached.z64
+
+-include build/*.d
