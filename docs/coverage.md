@@ -40,7 +40,7 @@ until it has been run under those conditions.
 | Standalone | [RGBA16 framebuffer word alignment](rdp.md#framebuffer-word-alignment-companion) | Six versus seven words at fixed coverage, image-read off/on, signed cursor and raw DP intervals, and framebuffer guards |
 | 1100 | [Texture-load completion](rdp.md#texture-load-completion) | Matched NOP, LoadSync and LoadBlock timing, RGBA16 COPY control and TMEM publication |
 | Standalone | [Paced LoadBlock and PipeSync](rdp.md#paced-loadblock-and-pipesync) | Reciprocal single/repeated uploads with matched ENDs, unread CURRENT before FullSync, and separate raw DP and tagged readback |
-| Standalone | [Late FullSync after an acknowledged list](rdp.md#late-fullsync-after-an-acknowledged-list) | Matched FullSync/TileSync tails, short and mixed ranges, early CURRENT, terminal CURRENT and fresh raw MI.DP |
+| Standalone | [Late FullSync after an acknowledged list](rdp.md#late-fullsync-after-an-acknowledged-list) | Matched FullSync/TileSync tails, short and mixed ranges, independent drained STATUS and IRQ timing through an 80 ms hold |
 | Standalone | [Two-upload END spacing](rdp.md#two-upload-end-spacing) | Short and long gaps, first-load NOP and PipeSync controls, pre-second CURRENT/STATUS/TMEM and independent final CURRENT and raw DP |
 | Standalone | [Two RGBA16 uploads before COPY readback](rdp.md#two-rgba16-uploads-before-copy-readback) | Individually tagged TMEM suffix, matched NOP and PipeSync, single uploads, uncached source and framebuffer guards |
 | Standalone | [In-flight LoadBlock destination redirect](rdp.md#in-flight-loadblock-destination-redirect) | Indexed tags in both banks, SetTile versus SetTextureImage and distinct load tile, matched NOP and three sync controls |

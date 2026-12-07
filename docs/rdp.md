@@ -90,9 +90,9 @@ prefix hashes and the matched extents.
 The CPU records the actual END write bracket and an early
 CURRENT, END, STATUS, MI, SP and TMEM sample. It keeps separate
 brackets for terminal CURRENT and the first fresh raw MI.DP.
-The TileSync arm leaves MI.DP unacknowledged for the measured
-80 ms hold so a transiently early assertion stays observable.
-The final sample preserves the drained cursor and status.
+Both tails are observed for 80 ms after END before ACK. FullSync
+retains its first raw IRQ sample and the settled sample. TileSync
+must keep raw MI.DP clear throughout the hold.
 
 After that observation and ACK, a separate END-only extension
 offers a recovery FullSync, checks its fresh IRQ and ACK, and
@@ -103,12 +103,17 @@ uses its own command and data buffers.
 ```sh
 gmake -C tests/rdp_late_fullsync N64_INST=/path/to/pinned/libdragon
 python3 tools/check_rdp_late_fullsync.py report.bin --summary --json measurements.json \
-  --timing-reference tests/rdp_late_fullsync/timing-reference.json
+  --timing-reference tests/rdp_late_fullsync/timing-reference-v2.json
 ```
 
-The timing check compares the FullSync bracket to the cold
-console ranges separately for each list. JSON includes signed
-END-to-IRQ deviations and the terminal CURRENT-to-IRQ interval.
+The drained STATUS check scores FullSync `080` both at the
+first raw IRQ and at 80 ms, and TileSync `0A8` at 80 ms.
+The IRQ timing check compares the FullSync bracket to the cold
+console ranges separately for each list. JSON includes both
+grades, signed END-to-IRQ deviations and the terminal
+CURRENT-to-IRQ interval. For version 1 packets, the original
+`timing-reference.json` applies and FullSync's settled sample
+is taken at completion.
 [Console qualification](qualification.md#late-fullsync-after-an-acknowledged-list)
 
 ### Wrapped low-RDRAM FullSync
