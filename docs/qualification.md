@@ -21,6 +21,86 @@ instruction-cache lines as its timed loop. Inlining that wait restored
 #1153 on the final ROM. #1157 passed the strict host timing checker on both
 cold runs and on the candidate's targeted rerun with the existing bounds.
 
+## Cold boot phase and drift
+
+Six original NTSC N64 runs used direct SummerCart64, Expansion Pak,
+four neutral Teensy responders and a private port-1 packet. The
+guest was built with libdragon `e356bf3f56f7`. All runs used ROM
+`40875fcbead0d4912435d09bb8db98360e92cfa6eec62b6e749d9163a8e07ecb`.
+Each lease used an approximately three-second powered predecessor
+before the measured off/on sequence. The Teensy clock observer
+was armed on four boots and disarmed on two using the same firmware.
+The prior receiver image and its feature readback were restored
+after every lease.
+
+| Boot | Board off interval (s) | First ELF Count | VI enable to first wrap (Count) | Steady GPIO from relay command (ms) | Earlier GPIO callbacks |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `cold-5a` | 5.029888 | 4,659,002 | 783,527…783,611 | 1,429.180 | 0 |
+| `cold-30a` | 30.029828 | 4,700,767 | 783,519…783,604 | 2,109.549 | 4 |
+| `cold-5b` | 5.029963 | 4,704,338 | 783,536…783,620 | 1,418.657 | 0 |
+| `cold-30b` | 30.029845 | 4,704,305 | 783,524…783,608 | 2,094.271 | 1 |
+| `sham-5` | 5.030129 | 4,695,355 | 783,526…783,612 | — | — |
+| `sham-30` | 30.024879 | 4,718,423 | 783,527…783,611 | — | — |
+
+The earliest guest checkpoint already differs at the first Count
+read. ELF CONTROL/CURRENT/V_SYNC/H_SYNC/BURST agree at
+`0/0/0/7FF/1` on all six boots. Count at ELF follows the loader's
+Count restart. Once the guest enabled VI, the first CURRENT step
+was +2,979…+3,070 Count, raw MI.VI
++11,909…+11,997, and the first software
+callback +12,984…+13,109.
+The callback follows the deliberate opening of CPU interrupt
+delivery. The first P1 `0xFF` issue was
++784,590…+784,689 Count from VI
+enable and the first READ
++1,579,871…+1,579,925. The packet includes
+both SI DMA brackets and ACKs for each transaction. All six boots
+complete 4,352 callbacks and 12 successful SI exchanges.
+
+The median of the late 256-field spans is
+783,525.7441…783,526.2832 guest Count
+per field and 16,714.820335…16,714.820602 µs per
+field on the nominal 600 MHz Teensy clock. The independent
+CPU-to-board ratio is
+0.0781268522…0.0781269015 CPU Count per
+Teensy cycle. Matched Joybus dispatches place the first sustained
+GPIO cadence within a broad
++767,346…+789,617
+Count interval from the guest enable, overlapping the wrap
+brackets. That alignment uses the dispatch contained inside the
+guest's SI issue/completion window. Its uncertainty is much wider
+than the guest beam polls.
+
+The nonperiodic GPIO prefix on `cold-30a` (4), `cold-30b` (1) occurs before the
+sustained cadence. Every armed boot has 4,352 steady detections.
+The first valid Joybus transaction rebases the board's legacy field
+counter. The DWT timestamp stream stays continuous across that reset.
+The legacy board reply counter and the guest both span 4,333
+fields from the first to the last READ on armed and sham boots.
+Each measured in-run detection count fits an arbitrary starting
+phase and the measured late period. The early prefix does not fit
+that same periodic train. The two off-time groups retain their
+individual samples.
+
+Late consecutive GPIO-service spacings span
+16,714.793…16,714.848 µs. The recorded part of the edge
+callback took 22…28 Teensy ticks. Joybus dispatch
+windows span 135.25…168.34 µs and share the GPIO IRQ.
+The timestamp is ISR service, with electrical input and relay
+latency outside the measured bounds. The separate stock f7
+receipt has 4,224–4,231 detections where phase and its own later
+period predict 4,224–4,225. This probe reproduces neither that
+in-run excess nor the original workload. The original source of
+the surplus remains open.
+
+Both full default startup batches match all 853 test
+outcomes by ID. The separate #1157 baseline check records the
+known −808-byte opening. The candidate passes the strict check.
+The raw USB packets and wire, individual board timestamp logs,
+firmware images and verified comparisons are in
+`Accu64Validation/runs/40875fcbead0d4912435d09bb8db98360e92cfa6eec62b6e749d9163a8e07ecb/`.
+[Fixture and decoder](boot.md#cold-boot-phase-and-drift)
+
 ## Paced LoadBlock and PipeSync
 
 The standalone ROM
