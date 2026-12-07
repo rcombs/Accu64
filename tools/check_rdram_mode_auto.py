@@ -294,8 +294,12 @@ def settling_selectors(report):
         stable = [row["samples"][1] for row in tested if row["schedule"] == "early_read"]
         bits = {sample["mode_bit_28"] for row in tested for sample in row["samples"]
                 if sample["role"] == "read"}
-        result[chip["address"]] = dict(after_early_read=sorted({s["code"] for s in stable}),
-                                       mode_bit_28=sorted(bits))
+        found = dict(after_early_read=sorted({s["code"] for s in stable}), mode_bit_28=sorted(bits))
+        if report["version"] == 3:
+            for control in APERTURES[-2:]:
+                found["after_" + control] = sorted({row["samples"][1]["code"] for row in tested
+                                                   if row["schedule"] == control})
+        result[chip["address"]] = found
     return result
 
 
@@ -313,8 +317,17 @@ def compare_settling(report, references):
             issues.append(dict(selector=selector, field="response_after_early_read"))
         if bit_value is not None and found["mode_bit_28"] != [bit_value]:
             issues.append(dict(selector=selector, field="MODE bit 28"))
-        results.append(dict(selector=selector, observed=found, hardware_codes=code_band,
-                            hardware_mode_bit_28=bit_value))
+        match = dict(selector=selector, observed=found, hardware_codes=code_band, hardware_mode_bit_28=bit_value)
+        if report["version"] == 3:
+            match["hardware_alternate_reads"] = {}
+            for control in APERTURES[-2:]:
+                field = "after_" + control
+                codes = sorted({code for boot in silicon for code in boot[selector][field]})
+                band = codes if codes[-1] - codes[0] <= 1 and 31 not in codes else None
+                if not band or any(code not in band for code in found[field]):
+                    issues.append(dict(selector=selector, field="response_" + field))
+                match["hardware_alternate_reads"][control] = band
+        results.append(match)
     return dict(selectors=results, readback_issues=issues)
 
 
