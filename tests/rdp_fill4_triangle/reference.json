@@ -297,5 +297,157 @@
       "25": 1371988903,
       "26": 1371988899
     }
+  },
+  "moving-short": {
+    "target_accepted_range": [
+      0,
+      80
+    ],
+    "target_current_offsets": [
+      80,
+      80
+    ],
+    "target_pipe_busy": true,
+    "target_command_busy": false,
+    "target_dma_busy": false,
+    "target_end_pending": false,
+    "target_start_pending": false,
+    "target_raw_dp": false,
+    "target_status": 160,
+    "successor_accepted_range": [
+      -72,
+      -16
+    ],
+    "successor_current_offsets": [
+      -16,
+      -16
+    ],
+    "successor_pipe_busy": true,
+    "successor_command_busy": true,
+    "successor_dma_busy": false,
+    "successor_end_pending": false,
+    "successor_start_pending": false,
+    "successor_raw_dp": false,
+    "successor_status": 224,
+    "successor_marker": "clear",
+    "color_before_successor": {
+      "changed_words": 0,
+      "hash": 408935877,
+      "first_word": 4294967295,
+      "last_word": 4294967295
+    },
+    "color_after_successor": {
+      "changed_words": 0,
+      "hash": 408935877,
+      "first_word": 4294967295,
+      "last_word": 4294967295
+    },
+    "changed_prefix_words": {},
+    "first_color_word": 2911210373
+  },
+  "moving-long": {
+    "target_accepted_range": [
+      0,
+      16480
+    ],
+    "target_current_offsets": [
+      320,
+      320
+    ],
+    "target_pipe_busy": true,
+    "target_command_busy": true,
+    "target_dma_busy": true,
+    "target_end_pending": false,
+    "target_start_pending": false,
+    "target_raw_dp": false,
+    "target_status": 352,
+    "successor_accepted_range": [
+      -72,
+      -16
+    ],
+    "successor_current_offsets": [
+      320,
+      320
+    ],
+    "successor_pipe_busy": true,
+    "successor_command_busy": true,
+    "successor_dma_busy": true,
+    "successor_end_pending": true,
+    "successor_start_pending": true,
+    "successor_raw_dp": false,
+    "successor_status": 1888,
+    "successor_marker": "clear",
+    "color_before_successor": {
+      "changed_words": 0,
+      "hash": 408935877,
+      "first_word": 4294967295,
+      "last_word": 4294967295
+    },
+    "color_after_successor": {
+      "changed_words": 0,
+      "hash": 408935877,
+      "first_word": 4294967295,
+      "last_word": 4294967295
+    },
+    "changed_prefix_words": {},
+    "first_color_word": 2911210373
+  },
+  "step-long": {
+    "target_accepted_range": [
+      0,
+      16480
+    ],
+    "target_current_offsets": [
+      16480,
+      16480
+    ],
+    "target_pipe_busy": false,
+    "target_command_busy": false,
+    "target_dma_busy": false,
+    "target_end_pending": false,
+    "target_start_pending": false,
+    "target_raw_dp": true,
+    "target_status": 128,
+    "successor_accepted_range": [
+      -72,
+      -16
+    ],
+    "successor_current_offsets": [
+      -16,
+      -16
+    ],
+    "successor_pipe_busy": false,
+    "successor_command_busy": false,
+    "successor_dma_busy": false,
+    "successor_end_pending": false,
+    "successor_start_pending": false,
+    "successor_raw_dp": true,
+    "successor_status": 128,
+    "successor_marker": "painted",
+    "color_before_successor": {
+      "changed_words": 10,
+      "hash": 3709812514,
+      "first_word": 10,
+      "last_word": 19
+    },
+    "color_after_successor": {
+      "changed_words": 10,
+      "hash": 3709812514,
+      "first_word": 10,
+      "last_word": 19
+    },
+    "changed_prefix_words": {
+      "10": 1371988903,
+      "11": 1371988903,
+      "12": 1371988903,
+      "13": 1371988903,
+      "14": 1371988903,
+      "15": 1371988903,
+      "16": 1371988903,
+      "17": 1371988903,
+      "18": 1371988903,
+      "19": 1371988903
+    },
+    "first_color_word": 2911210373
   }
 }
