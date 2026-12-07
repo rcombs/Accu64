@@ -2329,6 +2329,49 @@ the first DMEM drain from RSP launch and the raw brackets remain
 in the ID 390 detail. The first-DMEM interval has its own launch
 reference.
 
+### Autonomous second READ timing
+
+ID 1050 is an on-demand companion to #390. Both arms reuse the
+two 256×4 KiB descriptors, source views eight bytes apart, and
+the first DMEM payload witnesses. The control waits for the
+same CPU SIG0 handoff as #390. The autonomous arm replaces the
+park-loop branch with NOP, so the RSP writes the second RD_LEN
+as soon as its own first-drain path finishes. Both wait for the
+IMEM transfer to drain and then execute a common BREAK. The
+copied gate targets BREAK directly. The existing #390 DPC and
+#395 START-to-NOP controls remain separate.
+
+The CPU brackets the first-drained SIG1, the second read's first
+BUSY observation and its last BUSY to first clear transition.
+The RSP sets SIG2 immediately after the second RD_LEN, which
+gives a separate post-write witness. The accompanying cursor
+sample confirms the IMEM bank and retains both LEN aliases.
+The CPU also takes a Count-bracketed snapshot at its first
+sampling opportunity at or after +250,000, relative to launch.
+The raw IRQ-on-BREAK, ACK, terminal cursors, and both final
+payloads have independent checks. Scanout is stopped after an
+empty vertical window, with DP and AI idle.
+
+Run `RUN 1050` on an Expansion Pak console. The signed
+service interval subtracts the admission bracket from the drain
+bracket, retaining their widths. For the CPU arm the decoder
+also applies the observed pre-SIG0 Count as an admission lower
+bound. The raw brackets remain unchanged. The decoder reports
+autonomous-minus-CPU contrasts and the sampled payload at the
+fixed Count cut. The cut matches the research question. Its
+measured payload and timing use the synthetic fixture's own
+schedule.
+
+```sh
+python3 -B tools/check_dma_pair_admission.py console.txt --generation 2
+python3 -B tools/check_dma_pair_admission.py console.txt --generation 2 \
+    --reference cold-a/console.txt --reference cold-b/console.txt --check-timing
+```
+
+[Raw report format](results.md#text) ·
+[Console qualification](qualification.md#autonomous-second-read-in-the-wrapping-dma-pair)
+
+
 ## RDP rectangle fill completion cost
 
 ID 386 varies the CPU-submitted list length and fill area with SP

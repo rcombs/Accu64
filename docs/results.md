@@ -970,6 +970,31 @@ underlying START and NOP brackets are events 1 and 2 of the ID 390
 `DMAPAIREDGE` records. Event 0 retains the separate first-DMEM drain
 bracket. ID 390 also retains the spaced and drained controls.
 
+ID 1050 emits `DMACHAIN` with decimal ID, repeat and arm
+(0 CPU handshake, 1 autonomous). Hexadecimal failure bitmap,
+source and both source endpoints precede decimal launch upper
+bound and CPU handoff bracket. The first-drain cursor pair,
+final SP status and PC, raw MI and post-ACK MI follow in hex.
+Bits 0–6 cover timeout, the CPU control's first terminal
+cursor, missing or overlapping second-read edges, active
+descriptor, drained descriptor, terminal payload or SP state,
+and IRQ or DP stability. `DMACHAINWORDS` retains the same
+DMEM and IMEM witness words as `DMAPAIRWORDS`. The third word
+is the DMEM word at the old gate-operand slot in this arm.
+
+`DMACHAINEDGE` gives decimal ID, repeat, arm, event index and
+Count bracket, then hexadecimal SP_STATUS. Events 0–4 are first
+drained SIG1, second post-RD_LEN SIG2, second BUSY, second
+drain, and fresh raw MI.SP. The two signals are RSP instruction
+witnesses. The BUSY and drain intervals come from separate
+CPU STATUS reads. The raw IRQ bracket ends at the MI read.
+
+`OVERLAPSP` and `DMACHAINSTATE` have matching decimal sample
+indices (0 second accepted, 1 second drained, 2 +250,000 Count
+cut). The latter adds hexadecimal second STATUS, RD_LEN,
+WR_LEN and raw MI. Counts are relative to the launch call.
+
+
 ID 391 emits `DMASERIAL` with decimal ID, repeat, arm (0 NOP, 1
 serial) and mode (0 polling, 1–4 quiet checkpoints in chronological
 order). Hexadecimal failure bitmap and RDRAM source precede the

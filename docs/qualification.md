@@ -13157,6 +13157,72 @@ Holdout USB text SHA-256 `954597558f22a0252d5152f8c6aef8bcb0d39a494b0192014bd56c
 ares RAM packet SHA-256 `5ad76ddec20e7c8cf63bcb0510cf313a8def4021b37cff2394d3f2ba8264dd2c`.
 Mupen RAM packet SHA-256 `0f1e3bcc6ab625a57b04454cf6396050bfdce0a1a836260962b5b481ff833c21`.
 
+## Autonomous second READ in the wrapping DMA pair
+
+The exact on-demand ROM
+`7c8ce0967420dc1603131198f47ab57c39caf0b424e580c7ed03764e73fa364a`
+passed all six #1050 arms after each of two direct SummerCart64
+NTSC cold boots with Expansion Pak and four neutral controllers.
+Both descriptors move 1 MiB. The first ends at MEM/DRAM
+`0000/5FE808` in the handshake control. The wrapping IMEM read
+ends at `13F0/5FE810` with both LEN aliases `FF800FF8` in
+both arms. The copied words, raw BREAK and ACK agree. The
+original #390 and #395 RSP program bytes are unchanged.
+
+Values are CPU Count. Launch brackets are relative to the
+HALT clear. The service column subtracts the admission
+bracket from the separate drain bracket. The last row
+uses signed within-visit subtraction.
+
+| Arm | First visible second-read BUSY | Second-read drain | Second-read service |
+| --- | ---: | ---: | ---: |
+| CPU handshake | +122,862…+123,176 | +245,680…+246,038 | +122,744…+122,985 |
+| Autonomous | +122,770…+122,928 | +245,567…+245,640 | +122,666…+122,845 |
+| Autonomous minus handshaked | −406…+66 | −471…−40 | −230…+99 |
+
+On both boots, the independently sampled +250,000 Count
+checkpoint already sees the entire second transfer drained in
+this quiet synthetic fixture. The game Compare cut motivates
+the checkpoint. Timing bands come from the two synthetic cold
+runs.
+
+The separately built startup selector
+`b0200ef19efaeca9cd7c75f7629d3c2e1d59682b11d20ebb2bdbff86774342d5`
+runs the same #1050 program after #1. Its direct SC64 control
+also passes six of six. Against this exact selector ROM,
+selected ares `b6d16d02…` puts autonomous admission
++57,323…+57,516 Count later and service +12…+256 Count
+longer. Mupen core `9be5ccb4…` records SIG2, BREAK and the
+terminal payload in all six arms but exposes no second-read
+BUSY window. Its admission-to-drain interval stays unobserved.
+The first prototype only patched the resident SIG2 instruction.
+The qualified ROM also places it in the copied image, so
+immediate replacement of that instruction retains the witness.
+
+| On-demand ROM capture | Full transcript SHA-256 |
+| --- | --- |
+| Direct SC64 A | `124312bd39047c1839dcae5ba4ffce42f543b7982a1f0c7c3168b08c9ac099c8` |
+| Direct SC64 B | `62d66fd40dfafd3f63b2f672c56a79b3c5a6e83ecde85cab0da88b6a6e09243b` |
+
+The validation archive indexed by the on-demand ROM SHA-256
+retains the exact ROM and ELF, raw USB transcripts, signed
+differences, native trace exports and component lock
+`39496a0d96acc64473407334c99065e76b8053873d5698ee1b6a355e6ae433d9`.
+Candidate `b8f092a` and the exact cold repeat of main
+`531a5a7` matched all 872 prior default outcomes. The added
+default entry is the expected on-demand skip. Main also
+recorded the known #1144 mixed-aperture result in two other
+cold batches. Candidate cold boot B hit one #1137 first-pair
+miss, with CURRENT/STATUS `270030/1E8` then `270118/1E8`
+on its retry. The #1137 object and linked sampling and
+scoring instructions are identical. Another exact cold boot
+and six targeted reruns on each ROM all passed #1137. The
+archive retains the miss, both matched default batches and
+the repeated #1137 controls.
+
+[Fixture and decoder](rdp.md#autonomous-second-read-timing)
+
+
 ## Signed START-to-NOP timing for sequential wrapping DMA
 
 Test 395 was built from revision `81f80ee` with the pinned SDK.
