@@ -120,6 +120,51 @@ Archived ROMs, packets and signed brackets are in
 `Accu64Validation/runs/4926f9b3d648a3831dc441424e0a669c36e27f7ec6598fd724c7bb2039fc218f/`.
 [Fixture and decoder](rdp.md#two-upload-end-spacing)
 
+## Staged addresses on a drained RD_LEN reload
+
+Two cold direct SummerCart64 NTSC boots of standalone ROM
+`9ca8ef1b7d266756d2e7be5c7a4173bef26755bd68eb8f0320c18ad72eb8ca28`
+with libdragon `e356bf3f56f7` passed all 32 arms. The original
+16-byte read retired at MEM `390`, DRAM `021C58`. The replacement
+pair was `5C0/021C88`, and the decoy was `900/021CC8`.
+The address-only stage preserved the architectural readback.
+
+| Reload address writes | Final MEM_ADDR | Final DRAM_ADDR |
+| --- | ---: | ---: |
+| Neither | `388` | `021C50` |
+| MEM only | `5C8` | `021C50` |
+| DRAM only | `388` | `021C90` |
+| Both | `5C8` | `021C90` |
+
+All four CPU/RSP initiator pairs produced those same endpoints.
+Both LEN aliases ended at `FF8`. The second qword came from the
+selected staged source with the new tags. Untouched DMEM, the
+source, the RSP program, and raw MI.SP checks all passed.
+
+Pinned ares `7e095cd1` matched both physical packets byte for byte.
+Pinned Mupen64Plus `4ed92d59` completed all arms and selected the
+wrong qword in 18 of 32. With neither address rewritten, CPU-issued
+reloads used the advanced cursors, ending at `398/021C60`.
+CPU→RSP used the intentionally distinct earlier RSP pair and
+ended at `908/021CD0`. RSP→RSP and the reloads that wrote both
+addresses transferred the expected payload. The independent
+address-only readback check also distinguishes CPU writes which
+change Mupen's reported cursor immediately.
+
+Both default cold batches matched all 853 outcomes by ID. The
+pre-change `33b2675` run reproduced the known #1157 opening
+sample of −808 bytes. The candidate passed the separate strict
+#1157 host check, and its default loadable segments differ
+from the pre-change ROM only in the displayed revision.
+
+The separate research fixture's N64 packet
+`cf5df7cd51ee5fbf1c4253fe3a9e87e717807eaef0a1eeb3724c60d12b351e5e`
+is retained as provenance. The Accu64 fixture has its own tags,
+memory placement and reciprocal matrix. The exact ROMs, raw
+SC64 frames, native packets and default-suite comparison are in
+`Accu64Validation/runs/9ca8ef1b7d266756d2e7be5c7a4173bef26755bd68eb8f0320c18ad72eb8ca28/`.
+[Fixture and decoder](rsp.md#staged-addresses-on-a-drained-rd_len-reload)
+
 ## Cold DPC START without END
 
 Four cold direct SummerCart64 NTSC boots with libdragon
