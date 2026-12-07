@@ -122,6 +122,49 @@ TAS-Mini capture, the board image and launch sequence are fixed and the
 sham disarms only timestamp recording. Timing is observational.
 [Console qualification](qualification.md#cold-boot-phase-and-drift)
 
+### Timing from the relay command through IPL3
+
+The optional development header replaces three existing USB debug messages
+with tagged Count samples. It reads Count at the first C entry after the
+signed trampoline and sends that value over the cart's normal early
+USB path, before RDRAM setup. It uses the development loader's DMEM stack
+and ROM routines, so the first marker needs no RDRAM or Joybus traffic.
+The RDRAM message carries the last Count before the loader's explicit zero
+write, the first sampled Count after it and the Count after RDRAM setup.
+The third Count is after the Stage 2 ROM address and length are known and
+before the loader's wait and first Stage 2 PI DMA. The existing Stage 2
+entry and boot-flags messages provide two additional external checkpoints.
+
+```sh
+python3 tools/prepare_boot_probe.py prepare-ipl3-timing /path/to/libdragon-source work/ipl3 \
+    --n64-inst /path/to/pinned/libdragon
+# Use a fresh build directory or clean tests/boot_phase between headers.
+gmake -C tests/boot_phase N64_INST=/path/to/pinned/libdragon \
+    N64_ROM_HEADER="$PWD/work/ipl3/boot/bin/ipl3_dev.z64"
+python3 tools/check_boot_ipl3_timing.py work/capture-5 work/capture-30
+```
+
+For the same-layout control use `work/ipl3/ipl3-timing-control.z64`
+as the header and keep the same ELF. The four-byte selector changes
+the debug payloads back to the normal development messages. Build the
+same phase guest with the production header as a separate control for
+development-loader effects.
+
+The capture timestamps each SC64 USB frame on arrival at the host. It
+periodically asks the Teensy to snapshot the DWT cycle counter used for
+the relay command and Joybus/video observations. Each reply places the
+snapshot within its host request/response interval. The decoder intersects
+nearby clock bounds and reports the transfer as an arrival on the Teensy
+clock. The reported aperture covers clock translation and host readout.
+The time for a guest write to arrive at the host is part of the
+relay-to-USB measurement. The pre-marker interval includes relay and
+power behavior, reset, earlier boot code and the signed trampoline.
+The two Count epochs measure the intervening IPL3 work around the reset.
+The phase guest's own first-instruction Count sample anchors the later
+ELF-to-video interval. These measurements are specific to the measured
+direct-boot configuration.
+[Physical runs](qualification.md#cold-boot-relay-to-ipl3)
+
 ## Investigate a mismatch
 
 - **100 differs and 150 matches.** Check the ELF entry address and trace the actual boot jump. A fixed jump to libdragon's original `_start` can start `main` while bypassing the observer. Entry observation rows skip with reason 1 when its marker is absent. [ELF entry observer](../src/boot_entry.S)
