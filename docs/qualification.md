@@ -1,5 +1,28 @@
 # Console qualification
 
+## Wide integer, control flow and SI polling
+
+Independent cold boots used the pinned SDK, an NTSC N64 with Expansion
+Pak, four neutral controllers, and SummerCart64 direct boot. Both ROMs
+ran the full default batch. The candidate at `3322dba` was based on
+`main` at `5bfe641`. Builds after rebasing onto `d015b41` reproduced both
+tested ROMs byte for byte using the original build labels.
+
+| ROM | SHA-256 | Rows | Exact matches | Timings in bounds | Observations | Expected fault | Skips |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Main | `7cf1e5f50abb619dcd74b9a924faebcd944f783bbd8cb74ebadb4380fba4e9ad` | 853 | 354 | 145 | 284 | 1 | 69 |
+| Candidate | `6634881b171fbd3036e270c006fa68dcf1bbd2b74e32eee54ecce8c01389a32e` | 872 | 373 | 145 | 284 | 1 | 69 |
+
+All 19 new rows matched. All 853 existing verdicts and skip reasons
+matched by test ID. The linked BREAK in ID 1 moved with the code and
+reported the expected exception and cleanup on both boots. USB reruns
+of IDs 24 and 524 also returned on both boots. The screenshots show the
+startup summary, results page 1 of 88 and the timing detail for ID 24.
+All three optical packets matched the corresponding USB records.
+[CPU fixtures](cpu.md#wide-integer-and-control-flow-checks) · [SI fixture](si.md#si-completion-during-cpu-polling)
+
+## Numeric test order
+
 The numeric-order captures use ROM
 `bd9c6591d16b87173521438355b27592f27ecb73cd49797e95b79d11b708046f`
 (source `7640017`, libdragon `e356bf3f56f7`). An independent cold boot
@@ -9,7 +32,7 @@ Both used the same NTSC N64 with an Expansion Pak, four neutral
 controllers, and SummerCart64 direct boot. All 850 outcomes matched by
 ID: 354 exact matches, 145 timings in range, 284 observations, one
 expected fault, and 66 default skips. The candidate report lists IDs in
-ascending order. The results screenshot shows page 23 of 85 (IDs
+ascending order. The results capture showed page 23 of 85 (IDs
 #312–321) with complete test titles. USB reruns of #24, #524 and #1157
 completed with expected results. All three optical packets matched
 their USB reports.
