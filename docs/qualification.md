@@ -165,6 +165,55 @@ SC64 frames, native packets and default-suite comparison are in
 `Accu64Validation/runs/9ca8ef1b7d266756d2e7be5c7a4173bef26755bd68eb8f0320c18ad72eb8ca28/`.
 [Fixture and decoder](rsp.md#staged-addresses-on-a-drained-rd_len-reload)
 
+## Late FullSync after an acknowledged list
+
+Two cold direct SummerCart64 NTSC boots of standalone ROM
+`518b92d10bb14b9115e0f3e6770e19c1d0bb52c155b69b7141250142e66e3532`
+with libdragon `e356bf3f56f7` passed all 16 arms. The two lists
+contain 9 and 414 qwords, respectively. Each pair's final qword
+changes FullSync to TileSync by toggling one opcode bit.
+Both versions reached the same terminal CURRENT. Every TileSync
+arm retained raw MI.DP clear across 3,750,000 Count (80 ms).
+Settled STATUS was `080` for FullSync and `0A8` for TileSync.
+SP remained halted, and the recovery IRQ, ACK and data checks passed.
+
+| List | N64 END → terminal CURRENT | N64 END → raw MI.DP | Mupen64Plus END → raw MI.DP | ares END → raw MI.DP |
+| --- | ---: | ---: | ---: | ---: |
+| Short | −25…+276 | +53…+793 | −2…+92 | +27…+759 |
+| Mixed | +20,145…+20,500 | +21,245…+21,585 | +722…+904 | +6,165…+6,404 |
+
+All values are Count brackets from the measured FullSync arms.
+The second boot's IRQ brackets overlap the first boot's ranges
+for both profiles. In the mixed pair, the early N64 CURRENT was
+16–24 bytes past START with STATUS `1E8`. Mupen and ares had read
+960 and 240 bytes respectively, both at `168`. On the console,
+raw MI.DP followed terminal CURRENT by +780…+1,341 Count. The
+mixed TileSync reached END in +20,329…+20,566 Count.
+
+Pinned Mupen bundle `79439f6b` and ares executable `7e095cd1`
+passed all functional arms. The signed mixed-list END-to-IRQ
+deviations from the console ranges were −20,863…−20,341 Count
+for Mupen and −15,420…−14,841 for ares. The short-list envelopes
+overlap, although three individual Mupen brackets fall before
+the hardware range. The complete apertures, including negative
+lower bounds due to sampling, are retained.
+
+All 853 default outcomes matched by ID against `b877464`.
+The candidate's strict #1157 checker recorded the known
+−808-byte opening sample. The archived `33b2675` pre-change
+boot recorded the same cursor difference and the same active
+and idle Count brackets. Its default ROM, current main, and
+the candidate have identical loadable bytes apart from the
+displayed revision. The #1157 bound is unchanged.
+
+The separate parked SM64 comparison motivates the fixture. It
+observes a supplied range after a previous ACK. The live accepted
+range remains unobserved. Accu64 supplies private texture and
+framebuffer data and measures its own command lists. Raw captures,
+native packets and the default-suite comparison are in
+`Accu64Validation/runs/518b92d10bb14b9115e0f3e6770e19c1d0bb52c155b69b7141250142e66e3532/`.
+[Fixture and decoder](rdp.md#late-fullsync-after-an-acknowledged-list)
+
 ## Cold DPC START without END
 
 Four cold direct SummerCart64 NTSC boots with libdragon
