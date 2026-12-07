@@ -1,0 +1,239 @@
+#!/usr/bin/env python3
+"""Compare matched VI apertures for authored RDP work across a range wrap."""
+
+import argparse
+import json
+from pathlib import Path
+import struct
+
+HEADER = struct.Struct(">30I")
+TRIAL = struct.Struct(">127I")
+MAGIC = 0x56575231
+VISITS = 4
+WORKLOADS = ("short", "nop", "draw")
+LAYOUTS = ("linear", "wrap")
+MODES = tuple((w, layout, v) for w in WORKLOADS for layout in LAYOUTS for v in (False, True))
+SIZE = HEADER.size + VISITS * len(MODES) * TRIAL.size
+WRITES = {"old_start": 128, "old_end": 512, "next_start": 2560, "next_end": 3072}
+POINTS = ("before_next", "after_start", "after_next", "settled")
+EVENTS = ("pending_clear", "successor", "terminal", "raw_dp")
+METRICS = (*EVENTS, "successor_to_terminal", "terminal_to_dp")
+PENDING, FREEZE, MI_DP = 0x600, 2, 0x20
+H_VISIBLE, LINE = 0x006c02ec, 240
+SETUP_VI = {0: 0x13016, 2: 320, 3: 1023, 6: 525, 7: 3093, 8: 0x0c150c15,
+            9: 0, 10: 0x002501ff, 12: 512, 13: 1024}
+
+
+def diff(later, earlier):
+    return [later[0] - earlier[1], later[1] - earlier[0]]
+
+
+def band(values):
+    return [min(v[0] for v in values), max(v[1] for v in values)]
+
+
+def overlaps(a, b):
+    return max(a[0], b[0]) <= min(a[1], b[1])
+
+
+def predicates(s, successor, end, layout):
+    return (not s["status"] & PENDING,
+            successor + (8 if layout == "linear" else 0) <= s["current"] <= end,
+            s["current"] == end, bool(s["mi"] & MI_DP))
+
+
+def decode(raw):
+    if len(raw) != SIZE:
+        raise ValueError(f"Expected {SIZE} bytes, got {len(raw)}")
+    h = HEADER.unpack_from(raw)
+    if h[:3] != (MAGIC, 1, 1) or h[6:8] != (VISITS, TRIAL.size):
+        raise ValueError("Invalid VI-wrap report header")
+    data = dict(zip(("setup", "tv", "attempted", "visits", "stride", "upper", "lower", "upper_bytes",
+                     "lower_bytes", "color", "depth", "texture", "scan"), h[3:16], strict=True))
+    data["vi"] = list(h[16:])
+    rows = []
+    for visit in range(VISITS):
+        for slot, (work, layout, visible) in enumerate(MODES):
+            r = TRIAL.unpack_from(raw, HEADER.size + (visit * len(MODES) + slot) * TRIAL.size)
+            row = dict(zip(("sequence", "errors", "epoch", "before_line", "launch_line", "align_lo",
+                            "h_start", "mode_line", "upper_hash", "lower_hash", "texture_hash",
+                            "color_hash", "depth_hash", "guards", "old_color", "next_color",
+                            "background", "old_z", "next_z", "background_z", "ack", "sp_before",
+                            "sp_after"), r[:23], strict=True))
+            row.update(visit=visit + 1, workload=work, layout=layout, visible=visible)
+            tail = iter(r[23:])
+
+            def take(n):
+                return [next(tail) for _ in range(n)]
+
+            def state():
+                return dict(count=take(2), **dict(zip(
+                    ("start", "end", "current", "status", "mi", "beam"), take(6), strict=True)))
+
+            writes = row["writes"] = {name: take(2) for name in WRITES}
+            row["states"] = {name: state() for name in POINTS}
+            old_end = data["upper"] + (8 if work == "short" else data["upper_bytes"])
+            successor = old_end if layout == "linear" else data["lower"]
+            end = successor + (8 if work == "short" else data["lower_bytes"])
+            row.update(old_end=old_end, successor=successor, end=end)
+            row["events"] = {}
+            for index, name in enumerate(EVENTS):
+                before, after = state(), state()
+                interval = None
+                if after["count"][1] and predicates(after, successor, end, layout)[index]:
+                    # DPC has no pending bits before an immediately accepted END. In
+                    # that case no pending-clear edge is observable.
+                    if not predicates(before, successor, end, layout)[index]:
+                        interval = [max(before["count"][0], writes["next_end"][0]), after["count"][1]]
+                row["events"][name] = dict(before=before, after=after, bracket=interval,
+                                          from_old_end=diff(interval, writes["old_end"]) if interval else None)
+            after_next = row["states"]["after_next"]
+            row["unread_after_offer"] = (old_end - after_next["current"]
+                                         if data["upper"] <= after_next["current"] <= old_end else None)
+            times = {name: e["from_old_end"] for name, e in row["events"].items()}
+            for name, later, earlier in (("successor_to_terminal", "terminal", "successor"),
+                                         ("terminal_to_dp", "raw_dp", "terminal")):
+                a, b = (row["events"][edge]["bracket"] for edge in (later, earlier))
+                times[name] = diff(a, b) if a and b else None
+            row["timing"] = times
+            rows.append(row)
+    data["trials"] = rows
+    return data
+
+
+def witnesses(row):
+    return tuple(row[key] for key in ("upper_hash", "lower_hash", "texture_hash", "color_hash",
+                                     "depth_hash", "old_color", "next_color", "old_z", "next_z"))
+
+
+def functional(data):
+    if (data["setup"], data["tv"], data["attempted"]) != (0, 1, VISITS * len(MODES)):
+        return [f"Incomplete or skipped capture (setup {data['setup']}, {data['attempted']} attempts)"]
+    errors = []
+    if any(data["vi"][i] != v for i, v in SETUP_VI.items()) or data["vi"][1] != data["scan"]:
+        errors.append("NTSC scanout configuration")
+    if data["lower"] + data["lower_bytes"] > data["upper"]:
+        errors.append("Overlapping or reversed mapped command buffers")
+    recipes = {}
+    for row in data["trials"]:
+        visit, work, layout, visible = (row[k] for k in ("visit", "workload", "layout", "visible"))
+        prefix = f"{visit} {work} {layout} {'visible' if visible else 'blank'}"
+        index = MODES.index((work, layout, visible))
+        if not visit & 1:
+            index = len(MODES) - 1 - index
+        launch = (row["epoch"] - row["align_lo"]) & 0xffffffff
+        if (row["sequence"] != (visit - 1) * len(MODES) + index + 1 or row["errors"]
+                or row["h_start"] != (H_VISIBLE if visible else 0)
+                or row["mode_line"] & 0x3fe != 522 or row["before_line"] & 0x3fe != LINE - 2
+                or row["launch_line"] & 0x3fe != LINE or not 0 < launch <= 256):
+            errors.append(f"{prefix}: order, setup or beam")
+        for name, (lo, hi) in row["writes"].items():
+            if not WRITES[name] <= lo <= hi <= WRITES[name] + 256:
+                errors.append(f"{prefix}: {name} offer outside fixed aperture [{lo}, {hi}]")
+        before, just_start, cut, settled = (row["states"][key] for key in POINTS)
+        if (before["end"] != row["old_end"] or before["start"] != data["upper"]
+                or cut["end"] != row["end"]
+                or settled["start"] != (row["successor"] if layout == "wrap" else data["upper"])
+                or (settled["end"], settled["current"]) != (row["end"], row["end"])
+                or settled["status"] & (PENDING | FREEZE | 0x140) or settled["mi"] & (MI_DP | 1)
+                or (before["mi"] | just_start["mi"] | row["ack"]) & (MI_DP | 1)
+                or (before["status"] | just_start["status"] | cut["status"]) & FREEZE
+                or (row["sp_before"] & 0xd, row["sp_after"] & 0xd) != (1, 1)
+                or not all(row["timing"][n] for n in ("successor", "terminal", "raw_dp"))):
+            errors.append(f"{prefix}: latched registers, raw IRQ/ACK, halt or missing edge")
+        if work == "short" and (before["current"] != row["old_end"] or cut["status"] & PENDING):
+            errors.append(f"{prefix}: short predecessor did not drain")
+        if row["guards"] or (row["background"], row["background_z"]) != (0x2a53, 0xfffc):
+            errors.append(f"{prefix}: surface guards")
+        anchors = (row["old_color"], row["next_color"], row["old_z"], row["next_z"])
+        if work == "draw":
+            if (anchors[0] == 0x2a53 or anchors[1] == 0x2a53 or anchors[0] == anchors[1]
+                    or 0xfffc in anchors[2:]):
+                errors.append(f"{prefix}: both draw and depth markers")
+        elif anchors != (0x2a53, 0x2a53, 0xfffc, 0xfffc):
+            errors.append(f"{prefix}: inert controls changed the surface")
+        actual = witnesses(row)
+        if recipes.setdefault(work, actual) != actual:
+            errors.append(f"{prefix}: matched command/texture/surface witness differs")
+    return errors
+
+
+def ownership(data):
+    errors = []
+    for row in data["trials"]:
+        if row["workload"] != "draw" or row["layout"] != "wrap":
+            continue
+        start = row["states"]["after_start"]
+        cut = row["states"]["after_next"]
+        if (start["status"] & PENDING != 0x400 or cut["status"] & PENDING != PENDING
+                or cut["start"] != row["successor"] or cut["mi"] & MI_DP
+                or not row["unread_after_offer"] or not row["timing"]["pending_clear"]):
+            errors.append(f"visit {row['visit']} visible={row['visible']}: missing live wrapped ownership")
+    return errors
+
+
+def contrasts(data):
+    rows = iter(data["trials"])
+    pairs = []
+    for blank, visible in zip(rows, rows, strict=True):
+        times = {metric: diff(visible["timing"][metric], blank["timing"][metric])
+                 if visible["timing"][metric] and blank["timing"][metric] else None for metric in METRICS}
+        pairs.append(dict(visit=blank["visit"], workload=blank["workload"], layout=blank["layout"],
+                          visible_minus_blank=times,
+                          old_end_offer_delta=diff(visible["writes"]["old_end"], blank["writes"]["old_end"]),
+                          next_end_offer_delta=diff(visible["writes"]["next_end"], blank["writes"]["next_end"]),
+                          unread_after_offer=[blank["unread_after_offer"], visible["unread_after_offer"]]))
+    return pairs
+
+
+def references(data):
+    for boot in data:
+        if problems := functional(boot) + ownership(boot):
+            raise ValueError(f"Invalid physical reference: {problems}")
+    expected = {row["workload"]: witnesses(row) for row in data[0]["trials"]}
+    if any(witnesses(row) != expected[row["workload"]] for boot in data for row in boot["trials"]):
+        raise ValueError("Physical references differ in generated commands or rendered data")
+    pairs = [p for boot in data for p in contrasts(boot) if p["workload"] == "draw"]
+    envelopes = {}
+    for layout in LAYOUTS:
+        metrics = (*METRICS[1:], "pending_clear") if layout == "wrap" else METRICS[1:]
+        envelopes[layout] = {metric: band([p["visible_minus_blank"][metric] for p in pairs
+                                           if p["layout"] == layout]) for metric in metrics}
+    return dict(boots=len(data), envelopes=envelopes, witnesses=expected)
+
+
+def compare(data, reference):
+    errors = []
+    for pair in contrasts(data):
+        if pair["workload"] != "draw":
+            continue
+        for metric, expected in reference["envelopes"][pair["layout"]].items():
+            observed = pair["visible_minus_blank"][metric]
+            if observed is None and metric == "pending_clear":
+                continue  # Missing pending ownership has a separate outcome.
+            if observed is None or not overlaps(observed, expected):
+                errors.append(f"visit {pair['visit']} {pair['layout']} {metric}: {observed} outside {expected}")
+    return errors
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("packet", type=Path)
+    parser.add_argument("--reference", type=Path, action="append", default=[])
+    parser.add_argument("--report-only", action="store_true")
+    args = parser.parse_args()
+    data = decode(args.packet.read_bytes())
+    reference = references([decode(p.read_bytes()) for p in args.reference]) if args.reference else None
+    errors = dict(functional=functional(data), ownership=ownership(data),
+                  timing=compare(data, reference) if reference else None)
+    if reference and not errors["functional"]:
+        for row in data["trials"]:
+            if witnesses(row) != reference["witnesses"][row["workload"]]:
+                errors["functional"].append(f"visit {row['visit']} {row['workload']}: physical witness differs")
+                break
+    print(json.dumps(dict(**data, contrasts=contrasts(data), reference=reference, errors=errors), indent=2))
+    return bool(not args.report_only and any(errors.values()))
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
