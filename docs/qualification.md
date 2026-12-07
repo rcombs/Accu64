@@ -4799,6 +4799,16 @@ The validation archive indexed by ROM SHA-256 retains both
 cold wires, the original lab provenance, the native captures
 and exact component pins. Drained address staging and queued
 outgoing WR_LEN retain their independent tests.
+The full default cold suite matched all 872 outcomes on
+candidate `030be48` and the exact repeat of main `380d1c6`.
+Main's first boot hit the existing #1144 mixed-aperture result
+`270318/270310/062` for END/CURRENT/STATUS. The held sample
+reached `270318/270318/062` and FullSync completed. All three
+transcripts remain in the archive. The default ROMs differ
+only in the displayed revision and header checksum. The
+earlier standalone CPU-primary queue retains identical loadable
+ELF segments and its two archived packets decode identically.
+
 [Fixture and decoder](rsp.md#incoming-sp-dma-addresses-while-full)
 
 
