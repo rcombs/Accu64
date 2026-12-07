@@ -506,6 +506,38 @@ python3 -B tools/check_dcache_zero_phase.py report.bin \
 [Console qualification](qualification.md#cached-zero-fill-within-one-vi-line)
 
 
+### Reciprocal VI origin and CPU cache placement
+
+The standalone `dcache-zero-origin.z64` uses the same timed
+store body as the H_START translation fixture. It fixes the
+VI windows and sweeps VI origin and the CPU target/victim
+pair independently across physical regions `200000` and
+`300000`. The offsets `18000`, `6000` and `4000`
+are held for origin, target and victim. The address region
+does not specify an internal RDRAM bank.
+
+The two visits reverse placement and phase order. Each runs
+closed or visible H_START and warm, clean or dirty initial
+cache state at +192, +512 and +1632 Count from the measured
+halfline-384 edge. The decoder retains the first-eight and
+full 64-line cuts, raw Count and beam values, and the cache
+and backing witnesses. It compares only four-arm groups
+with a common intersection of all measured opening brackets.
+It reports each origin and CPU move and the sum of the two
+cross-region durations minus the two same-region durations.
+
+```sh
+gmake -C tests/dcache_zero_phase N64_INST=/path/to/pinned/libdragon dcache-zero-origin.z64
+python3 -B tools/check_dcache_zero_origin.py report.bin \
+    --reference cold-a.bin --reference cold-b.bin --check-timing
+```
+
+The optional timing check compares the visible contrasts and
+the warm and small closed-window controls against separate
+cold packets. The H_START translation keeps its own cartridge
+and timing results. [Console qualification](qualification.md#reciprocal-vi-origin-and-cpu-cache-placement)
+
+
 ## Indexed D-cache writeback placement and ordered reads
 
 The standalone `dcache-index-order.z64` sweeps all 512 resident

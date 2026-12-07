@@ -124,6 +124,7 @@ until it has been run under those conditions.
 | 700–763 | `reference-cache-cop1-n64-01/02` | Integer and COP1 memory timing with invalid, hot, clean-conflict and dirty-conflict lines, plus load, store and dirty-victim checks |
 | Standalone | [Cached zero-fill across a VI H_START write](memory.md#cached-zero-fill-across-a-vi-h_start-write) | Matched blank, visible and closing arms, resident clean/dirty victims, fixed-size store cuts, closure cursor and separate cache drain |
 | Standalone | [First-pass cache timing under VI scanout](memory.md#first-pass-cache-timing-under-vi-scanout) | 0/16/48 independent issue slots per line, 8/16/24 KiB Count cuts and signed scanout/victim contrasts |
+| Standalone | [Reciprocal VI origin and CPU cache placement](memory.md#reciprocal-vi-origin-and-cpu-cache-placement) | Four-way phase-matched placement, 8/64-line cuts, and warm/closed controls |
 | Standalone | [Cached byte stores under AA scanout](memory.md#cached-byte-stores-under-aa-scanout) | Four-slot byte loop, dense and 96-NOP word loops, clean/dirty aliases, fixed beam, separate RDRAM devices and signed AA0/AA1 contrasts |
 | 764–780 | `reference-fpu-issue-n64-01/02` | Matched NOP, independent and dependent single-precision issue timing with register and FCSR checks |
 | 781–795 | [`reference-cache-refill-n64-01`](cpu.md#lw-refill-history-and-load-use-timing) | Isolated and streamed integer LW refills, shuffled same-address stream, and adjacent load-use timing at fixed instruction addresses |

@@ -3143,6 +3143,64 @@ probe. They leave the individual VI fetch slots unobserved.
 [Fixture and decoder](memory.md#cached-zero-fill-within-one-vi-line)
 
 
+## Reciprocal VI origin and CPU cache placement
+
+The original `9d9a488d9c1d85c55fc4e0df0a149baea91c3c88f453b74510eba2b6844a6cf4`
+ROM reverified both 144-arm cold packets. The integrated
+`fa70702a2535fc815cc451cdc632602e31a913c8f8db1f096379fbe3777d5f65`
+ROM passed 144 arms on each of two direct SummerCart64 NTSC
+cold boots with Expansion Pak and four neutral controllers.
+Every condition retained 16 four-arm comparisons per boot
+with intersecting measured opening brackets.
+
+| Full 64-line signed contrast, Count | Original hardware | Integrated hardware |
+| --- | ---: | ---: |
+| Visible clean +512, higher VI origin with lower CPU region | −97…−87 | −98…−78 |
+| Visible clean +512, higher VI origin with higher CPU region | +77…+98 | +76…+98 |
+| Visible clean +512, cross minus same | −185…−164 | −196…−163 |
+| Visible clean +1632, cross minus same | −78…−49 | −76…−49 |
+| Visible dirty +512, cross minus same | −73…−42 | −70…−31 |
+| Visible dirty +1632, cross minus same | −159…−141 | −163…−138 |
+| Closed clean +1632, cross minus same | −8…−6 | −15…−6 |
+
+Warm full windows held at 257 Count in every placement.
+Individual closed-window origin effects ranged from −11
+to +9 Count on the integrated ROM, compared with at most
+five Count in the original captures. The visible clean +192
+first-eight interaction spans −1…+1 on the integrated ROM.
+These controls retain the separate short and full-window
+observations.
+
+Both exact selected engines complete all functional arms
+and report individual origin-move contrasts within one Count
+of zero. Both miss the six scored visible comparisons and
+the small closed interaction. Lock `f48b11ac…` pins ares
+executable `1488bc69…`, Mupen core `8e780780…`, paraLLEl-RSP
+`670dede0…` and Angrylion `9aa40550…`. The original and
+integrated raw packets stay separately identified in the
+ROM-indexed archive.
+
+| Raw integrated packet | SHA-256 |
+| --- | --- |
+| N64 A | `4d2a344af38616f294009a9f07757bca8529cba2897b6a1d208918ca99ffe214` |
+| N64 B | `bb48a6618404ea57e4f06317be0029c030f640c45f028ce8010e6e85bc924c3f` |
+| ares | `e7ed10e48fd8c05053f9850d391fd0d09234f95c7e4ffec1b700987d5937da49` |
+| Mupen64Plus | `e7b7731df6b5fdeec572f93df3ef6c3694125184c3ccffe78a74ded60523dc71` |
+
+Both unchanged-main default cold boots ran all 873 IDs.
+The first flagged #1137 when the retry observed the expected
+later cursor `270118/1E8` with MI.DP clear in a +168…+213 Count
+bracket against a +192 limit. The repeat flagged #1160 when
+the four-row list-placement CURRENT contrast was −86…−6
+against a −700…−50 bound. The candidate passed both checks
+and all other default outcomes matched each baseline by ID.
+The archive retains both baseline outliers and the candidate
+transcript. These ROMs differ only in the displayed revision
+and header checksum.
+
+[Fixture and decoder](memory.md#reciprocal-vi-origin-and-cpu-cache-placement)
+
+
 ## Indexed D-cache writeback and invalidate under VI
 
 Standalone ROM
