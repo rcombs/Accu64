@@ -12,6 +12,14 @@ HEADER = struct.Struct(">16I")
 ROW = struct.Struct(">235I")
 PAIR_ROW = struct.Struct(">109I")
 PROFILES = ("2048_dxt256", "3200_dxt103")
+SIZE_LAYOUTS = ((0, 1024, 0x100), (0x0c8, 1024, 0x100), (0x3c8, 1024, 0x100),
+                (0, 1600, 0x067), (0x740, 1600, 0x067))
+SIZE_CASES = tuple((offset, texels, dxt, gap)
+                   for offset, texels, dxt in SIZE_LAYOUTS for gap in (384, 1024))
+SIZE_PROFILES = tuple(f"{texels * 2}_dxt{dxt}_src{offset:03x}_gap{gap}"
+                      for offset, texels, dxt, gap in SIZE_CASES)
+GEOMETRY = struct.Struct(">5I")
+TMEM_BUSY = 0x10
 PAIR_PROFILES = ("gap_384", "gap_1024")
 SECOND_GAPS = (384, 1024)
 ARMS = ("single", "repeated", "single_pipe", "repeated_pipe")
@@ -83,16 +91,21 @@ def decode(raw):
     if len(raw) < HEADER.size:
         raise ValueError("Missing paced LoadBlock/PipeSync header")
     h = HEADER.unpack_from(raw)
-    pair = h[0] == 0x4c505032
+    size = h[0] == 0x4c505a31
+    pair = size or h[0] == 0x4c505032
     row = PAIR_ROW if pair else ROW
     names = PAIR_PROFILES if pair else PROFILES
-    expected = HEADER.size + row.size * PASSES * len(names) * len(ARMS)
+    if size:
+        names = SIZE_PROFILES
+    body = HEADER.size + row.size * PASSES * len(names) * len(ARMS)
+    expected = body + GEOMETRY.size * len(names) if size else body
     if len(raw) != expected:
         raise ValueError(f"Expected {expected} bytes, got {len(raw)}")
-    if (h[0] not in (0x4c505631, 0x4c505032) or h[1:3] != (1, 1)
-            or h[10:15] != (STEP, 3 * STEP + 32768 if pair else SYNC_TARGET, 2, 4, PASSES)):
+    if (h[0] not in (0x4c505631, 0x4c505032, 0x4c505a31) or h[1:3] != (1, 1)
+            or h[10:15] != (STEP, 3 * STEP + 32768 if pair else SYNC_TARGET,
+                            len(names), len(ARMS), PASSES)):
         raise ValueError("Invalid paced LoadBlock/PipeSync header")
-    rows = iter(row.iter_unpack(raw[HEADER.size:]))
+    rows = iter(row.iter_unpack(raw[HEADER.size:body]))
     passes = []
     for _ in range(PASSES):
         profiles = {}
@@ -106,8 +119,20 @@ def decode(raw):
             }
             profiles[profile] = data
         passes.append(profiles)
-    return dict(failed=h[3], tv=h[4], complete=h[5], start=h[6], data_end=h[7], sync_end=h[8],
+    data = dict(failed=h[3], tv=h[4], complete=h[5], start=h[6], data_end=h[7], sync_end=h[8],
                 source=h[9], warmup=h[15], passes=passes)
+    if size:
+        layouts = {}
+        for name, (offset, texels, dxt, gap), words in zip(
+                names, SIZE_CASES, GEOMETRY.iter_unpack(raw[body:]), strict=True):
+            source, image, hi, lo, deadline = words
+            if words != (h[9] + offset, 0xfd100000, 0xf3000000,
+                         (7 << 24) | ((texels - 1) << 12) | dxt, gap):
+                raise ValueError(f"Unexpected source or LoadBlock encoding for {name}")
+            layouts[name] = dict(source=source, offset=offset, bytes=2 * texels, dxt=dxt,
+                                 image_word=image, load_words=[hi, lo], gap=deadline)
+        data["layouts"] = layouts
+    return data
 
 
 def tag(i):
@@ -116,25 +141,33 @@ def tag(i):
 
 def functional(data):
     errors = []
-    if (data["failed"], data["tv"], data["complete"], data["warmup"]) != (0, 1, 32, 1):
-        errors.append(f"setup {data['failed']:#x}, {data['complete']}/32 completed")
-    base, end, sync_end = (data[n] for n in ("start", "data_end", "sync_end"))
     profiles_seen = tuple(data["passes"][0])
-    pair = profiles_seen == PAIR_PROFILES
+    size = profiles_seen == SIZE_PROFILES
+    pair = size or profiles_seen == PAIR_PROFILES
+    planned = PASSES * len(profiles_seen) * len(ARMS)
+    if (data["failed"], data["tv"], data["complete"], data["warmup"]) != (0, 1, planned, 1):
+        errors.append(f"setup {data['failed']:#x}, {data['complete']}/{planned} completed")
+    base, end, sync_end = (data[n] for n in ("start", "data_end", "sync_end"))
     offer_count = 3 if pair else OFFERS
     ends = [base + 8 * (4 + 32 * i) for i in range(offer_count)]
     if (base & 63 or end != ends[-1] or sync_end != end + 8 or data["source"] & 2047):
         errors.append("command or texture placement")
     for p, profiles in enumerate(data["passes"]):
         for i, profile in enumerate(profiles_seen):
-            cols = 32 if pair or i == 0 else 80
-            final_target = 2 * STEP + SECOND_GAPS[i] if pair else OFFERS * STEP
+            if size:
+                layout = data["layouts"][profile]
+                cols = 32 if layout["bytes"] == 2048 else 80
+                final_target = 2 * STEP + layout["gap"]
+            else:
+                cols = 32 if pair or i == 0 else 80
+                final_target = 2 * STEP + SECOND_GAPS[i] if pair else OFFERS * STEP
             sync_target = final_target + 32768
             for j, arm in enumerate(ARMS):
                 r = profiles[profile][arm]
                 label = f"pass {p + 1} {profile} {arm}"
                 slot = i * 4 + j
-                sequence = 1 + 8 * p + (7 - slot if p & 1 else slot)
+                stride = len(profiles_seen) * len(ARMS)
+                sequence = 1 + stride * p + (stride - 1 - slot if p & 1 else slot)
                 if (r["sequence"], r["profile"], r["arm"], r["load_count"], r["pipe_count"]) != (
                         sequence, i, j, offer_count - 1 if j & 1 else 1,
                         (1 if pair else OFFERS - 1) if j & 2 else 0):
@@ -162,7 +195,7 @@ def functional(data):
                     if (s["end"] != end or s["mi"] & MI_DP or s["status"] & 2 or s["current"] & 7
                             or not previous_current <= s["current"] <= end
                             or not max(target, cut_end) <= s["count"][0] <= s["count"][1]
-                            or latest > target + 128):
+                            or (not size and latest > target + 128)):
                         errors.append(f"{label}: cut +{offset}")
                     previous_current = s["current"]
                     cut_end = s["count"][1]
@@ -201,7 +234,8 @@ def extent(intervals):
 def timing_summary(*runs):
     summary = {}
     names = tuple(runs[0]["passes"][0])
-    pair = names == PAIR_PROFILES
+    size = names == SIZE_PROFILES
+    pair = size or names == PAIR_PROFILES
     for profile in names:
         visits = [p[profile] for run in runs for p in run["passes"]]
         contrasts = {name: [v["contrasts"][name] for v in visits]
@@ -230,6 +264,11 @@ def timing_summary(*runs):
                     pre_second_tmem_increment=extent(
                         [v[arm]["pre_second_tmem_increment"]] for v in visits),
                 )
+                if size:
+                    extra.update(pre_second_tmem_busy=sorted({bool(s["status"] & TMEM_BUSY)
+                                                               for s in before}),
+                                 pre_second_raw_mi=sorted({s["mi"] for s in before}),
+                                 pre_second_raw_dp=sorted({bool(s["mi"] & MI_DP) for s in before}))
                 summary[profile]["arms"][arm].update(extra)
             for name, pairings in contrasts.items():
                 summary[profile]["contrasts"][name]["pre_second_tmem_increment"] = extent(
@@ -237,7 +276,71 @@ def timing_summary(*runs):
     return summary
 
 
+def size_contrasts(data):
+    """Keep equal-gap size deltas and the actual sampling apertures per visit."""
+    aligned = {(layout["bytes"], layout["gap"]): name
+               for name, layout in data["layouts"].items() if layout["offset"] == 0}
+    comparisons = []
+    for p, profiles in enumerate(data["passes"], 1):
+        for gap in SECOND_GAPS:
+            small, large = aligned[2048, gap], aligned[3200, gap]
+            for arm in ARMS:
+                a, b = profiles[small][arm], profiles[large][arm]
+                before = [r["offers"][2]["before"] for r in (a, b)]
+                comparisons.append(dict(
+                    visit=p, arm=arm, gap=gap,
+                    aligned_2048_from_first_end=a["pre_second_from_first"],
+                    aligned_3200_from_first_end=b["pre_second_from_first"],
+                    unread_delta=before[1]["unread"] - before[0]["unread"],
+                    tmem_busy_delta=bool(before[1]["status"] & TMEM_BUSY)
+                                    - bool(before[0]["status"] & TMEM_BUSY),
+                    tmem_count_delta=b["pre_second_tmem_increment"] - a["pre_second_tmem_increment"],
+                    terminal_current_delta=subtract(b["data_end_to_current"], a["data_end_to_current"]),
+                    fullsync_to_dp_delta=subtract(b["sync_end_to_dp"], a["sync_end_to_dp"])))
+    return comparisons
+
+
+def late_post_final_cuts(data):
+    misses = []
+    for p, profiles in enumerate(data["passes"], 1):
+        for profile, layout in data["layouts"].items():
+            for arm in ARMS:
+                for offset, s in profiles[profile][arm]["cuts"].items():
+                    lateness = s["count"][0] - (2 * STEP + layout["gap"] + offset)
+                    if lateness > 128:
+                        misses.append(dict(visit=p, profile=profile, arm=arm, offset=offset,
+                                           lateness=lateness, count=s["count"]))
+    return misses
+
+
+def size_timing_issues(data, reference):
+    errors = []
+    if set(reference) != set(SIZE_PROFILES):
+        raise ValueError("Expected the qualified size-matrix reference")
+    for p, profiles in enumerate(data["passes"], 1):
+        for profile, v in profiles.items():
+            for arm in ARMS:
+                r = v[arm]
+                target = reference[profile][arm]
+                label = f"pass {p} {profile} {arm}"
+                lo, hi = r["pre_second_from_first"]
+                low, high = target["from_first_end"]
+                if hi < low or lo > high:
+                    errors.append(f"{label}: pre-second aperture [{lo}, {hi}] outside [{low}, {high}]")
+                    continue
+                before = r["offers"][2]["before"]
+                for name, actual in (
+                        ("unread", before["unread"]),
+                        ("tmem_busy", bool(before["status"] & TMEM_BUSY)),
+                        ("tmem_advanced", bool(r["pre_second_tmem_increment"]))):
+                    if actual not in target[name]:
+                        errors.append(f"{label}: pre-second {name} {actual}, expected {target[name]}")
+    return errors
+
+
 def timing_issues(data, reference):
+    if "layouts" in data:
+        return size_timing_issues(data, reference)
     errors = []
     pair = tuple(data["passes"][0]) == PAIR_PROFILES
     for p, profiles in enumerate(data["passes"], 1):
@@ -274,6 +377,9 @@ def main():
     data = decode(args.packet.read_bytes())
     data["functional_issues"] = functional(data)
     data["summary"] = timing_summary(data)
+    if "layouts" in data:
+        data["aligned_size_contrasts"] = size_contrasts(data)
+        data["late_post_final_cuts"] = late_post_final_cuts(data)
     data["timing_issues"] = (
         timing_issues(data, json.loads(args.timing_reference.read_text()))
         if args.timing_reference and not data["functional_issues"] else [])
@@ -283,7 +389,11 @@ def main():
         print(json.dumps(data["summary"], indent=2))
     for issue in data["functional_issues"] + data["timing_issues"]:
         print(issue)
-    print(f"{data['complete']}/32 completed, {len(data['functional_issues'])} functional issues, "
+    if "late_post_final_cuts" in data:
+        print(f"{len(data['late_post_final_cuts'])} post-final cuts started over 128 Count late"
+              " (actual brackets retained)")
+    planned = PASSES * len(data["passes"][0]) * len(ARMS)
+    print(f"{data['complete']}/{planned} completed, {len(data['functional_issues'])} functional issues, "
           f"{len(data['timing_issues'])} timing issues")
     return bool(data["functional_issues"] or data["timing_issues"])
 

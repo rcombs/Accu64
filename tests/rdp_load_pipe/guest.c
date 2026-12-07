@@ -3,14 +3,17 @@
 #include <usb.h>
 
 enum {
-#if defined(LOAD_PIPE_STATUS)
+#if defined(LOAD_PIPE_SIZE)
+    MAGIC = 0x4c505a31, GROUPS = 2, PROFILES = 10,
+#elif defined(LOAD_PIPE_STATUS)
+    PROFILES = 2,
     MAGIC = 0x4c505333, GROUPS = 2,
 #elif defined(LOAD_PIPE_PAIR)
-    MAGIC = 0x4c505032, GROUPS = 2,
+    MAGIC = 0x4c505032, GROUPS = 2, PROFILES = 2,
 #else
-    MAGIC = 0x4c505631, GROUPS = 16,
+    MAGIC = 0x4c505631, GROUPS = 16, PROFILES = 2,
 #endif
-    PROFILES = 2, ARMS = 4, PASSES = 4,
+    ARMS = 4, PASSES = 4,
     GROUP_QWORDS = 32, HEAD = 4, OFFERS = GROUPS + 1,
     DATA_QWORDS = HEAD + GROUPS * GROUP_QWORDS, CUTS = 4,
     FIRST = 384, STEP = 384, LEAD = 112, POLL = 128, HOLD = 32768,
@@ -35,11 +38,22 @@ static _Alignas(64) uint16_t FIXED_BUFFER(seed) seed[160];
 static _Alignas(64) uint32_t FIXED_BUFFER(commands) commands[2 * (DATA_QWORDS + 1)];
 static _Alignas(64) uint32_t FIXED_BUFFER(auxiliary) auxiliary[32];
 #else
+#ifdef LOAD_PIPE_SIZE
+static _Alignas(PAGE) uint16_t source_page[PAGE + 2048 + GUARD_WORDS];
+#else
 static _Alignas(PAGE) uint16_t source_page[PAGE / 2 + 2048 + GUARD_WORDS];
+#endif
 static _Alignas(64) uint16_t seed[160], frame[FRAME_WIDTH * FRAME_HEIGHT];
 static _Alignas(64) uint32_t commands[2 * (DATA_QWORDS + 1)], auxiliary[32];
 #endif
-#ifdef LOAD_PIPE_PAIR
+#if defined(LOAD_PIPE_SIZE)
+// Each texture layout is visited at both END spacings.
+static const unsigned texels[PROFILES] = {1024, 1024, 1024, 1024, 1024, 1024, 1600, 1600, 1600, 1600};
+static const unsigned dxt[PROFILES] = {0x100, 0x100, 0x100, 0x100, 0x100, 0x100, 0x067, 0x067, 0x067, 0x067};
+static const unsigned columns[PROFILES] = {32, 32, 32, 32, 32, 32, 80, 80, 80, 80};
+static const unsigned source_offsets[PROFILES] = {0, 0, 0x0c8, 0x0c8, 0x3c8, 0x3c8, 0, 0, 0x740, 0x740};
+static const unsigned second_gap[PROFILES] = {384, 1024, 384, 1024, 384, 1024, 384, 1024, 384, 1024};
+#elif defined(LOAD_PIPE_PAIR)
 static const unsigned texels[PROFILES] = {1024, 1024};
 static const unsigned dxt[PROFILES] = {256, 256};
 static const unsigned columns[PROFILES] = {32, 32};
@@ -97,9 +111,14 @@ static _Alignas(16) struct {
     uint32_t plan, frame, auxiliary, seed;
 #endif
     struct trial trials[PASSES][PROFILES][ARMS];
+#ifdef LOAD_PIPE_SIZE
+    uint32_t geometry[PROFILES][5];
+#endif
 } report;
 #if defined(LOAD_PIPE_STATUS)
 _Static_assert(sizeof(struct trial) == 216 && sizeof report == 6992, "Status USB layout");
+#elif defined(LOAD_PIPE_SIZE)
+_Static_assert(sizeof(struct trial) == 436 && sizeof report == 70024, "Size comparison USB layout");
 #elif defined(LOAD_PIPE_PAIR)
 _Static_assert(sizeof(struct trial) == 436 && sizeof report == 14016, "Paired USB layout");
 #else
@@ -222,8 +241,15 @@ static bool copy_out(unsigned cols)
 
 static void build_list(struct trial *r)
 {
+#ifdef LOAD_PIPE_SIZE
+    uint32_t source = report.source;
+    source += source_offsets[r->profile];
+    const uint32_t head[] = {0xe7000000, 0, 0xef000000, 0,
+                             0xfd100000, source, 0xf5100000, 7u << 24};
+#else
     const uint32_t head[] = {0xe7000000, 0, 0xef000000, 0,
                              0xfd100000, report.source, 0xf5100000, 7u << 24};
+#endif
     memset(commands, 0, sizeof commands);
     memcpy(commands, head, sizeof head);
     for (unsigned group = 0; group < GROUPS; ++group) {
@@ -243,6 +269,16 @@ static void build_list(struct trial *r)
             ++r->pipe_count;
         }
     }
+#ifdef LOAD_PIPE_SIZE
+    // The second data group always loads. Attest the actual command words.
+    const unsigned block = 2 * (HEAD + GROUP_QWORDS);
+    uint32_t *const geometry = report.geometry[r->profile];
+    geometry[0] = commands[5];
+    geometry[1] = commands[4];
+    geometry[2] = commands[block + 2];
+    geometry[3] = commands[block + 3];
+    geometry[4] = second_gap[r->profile];
+#endif
     commands[2 * DATA_QWORDS] = 0xe9000000;
     data_cache_hit_writeback(commands, sizeof commands);
 }
@@ -380,7 +416,12 @@ static void verify_pixels(struct trial *r, unsigned cols)
 static bool trial(struct trial *r)
 {
     const unsigned cols = columns[r->profile], words = texels[r->profile];
+#ifdef LOAD_PIPE_SIZE
+    uint16_t *source = source_page + PAGE / 2;
+    source += source_offsets[r->profile] / 2;
+#else
     uint16_t *const source = source_page + PAGE / 2;
+#endif
     volatile uint16_t *const pixel = UncachedAddr(frame);
     for (unsigned i = 0; i < FRAME_WIDTH * FRAME_HEIGHT; ++i)
         pixel[i] = GUARD;
