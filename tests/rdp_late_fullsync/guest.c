@@ -1,0 +1,354 @@
+#include <libdragon.h>
+#include <stdint.h>
+#include <usb.h>
+
+enum {
+    MAGIC = 0x4c445031, VISITS = 4, PROFILES = 2, TAILS = 2,
+    LONG_GROUPS = 24, GROUP_QWORDS = 17, LONG_QWORDS = 6 + LONG_GROUPS * GROUP_QWORDS,
+    FRAME_W = 96, FRAME_H = 104, TEXELS = 1024, VI_WORDS = 14,
+    MI_DP = 0x20, MI_SP = 1, DPC_QUEUE = 0x742, SP_IDLE = 1, SP_STATE = 0xd,
+    POLL_GAP = 72, LIMIT = 524288, GUARD = 0x091d,
+    BAD_SETUP = 1, BAD_PRIMER = 2, BAD_IRQ = 4, BAD_CURSOR = 8, BAD_ACK = 16,
+};
+
+static volatile uint32_t *const dp = (void *)0xa4100000u;
+static volatile uint32_t *const mi_mode = (void *)0xa4300000u;
+static volatile const uint32_t *const mi = (void *)0xa4300008u;
+static volatile const uint32_t *const sp = (void *)0xa4040010u;
+static volatile uint32_t *const vi = (void *)0xa4400000u, *const ai = (void *)0xa4500000u;
+static volatile const uint32_t *const pi = (void *)0xa4600010u, *const si = (void *)0xa4800018u;
+
+enum { START, END, CURRENT, STATUS, CLOCK, BUF_BUSY, PIPE_BUSY, TMEM };
+static _Alignas(64) const uint32_t primer[2] = {0xe9000000, 0};
+static _Alignas(64) uint32_t commands[2 * (LONG_QWORDS + 1)];
+static _Alignas(2048) uint16_t texture[TEXELS];
+static _Alignas(64) uint16_t frame[FRAME_W * FRAME_H];
+
+struct bracket { uint32_t lo, hi; };
+struct snapshot {
+    struct bracket count;
+    uint32_t current, end, status, mi, sp, tmem;
+};
+struct trial {
+    uint32_t failed, ordinal, profile, tile, qwords, prefix_hash, tail_opcode;
+    uint32_t prior_ack, measured_ack, recovery_ack, pixel_errors, source_errors;
+    struct bracket offer, fetched, irq;
+    struct snapshot prior, opening, first_terminal, first_dp, settled, recovery;
+};
+static _Alignas(16) struct {
+    uint32_t magic, version, ready, failed, tv, complete, primer, start, texture, frame;
+    uint32_t hold, visits, profiles, tails, sp_initial, unused;
+    struct trial trials[VISITS][PROFILES][TAILS];
+} report;
+_Static_assert(sizeof(struct trial) == 264 && sizeof report == 4288, "USB report layout");
+
+static void sync_bus(void)
+{
+    __asm__ volatile("sync" ::: "memory");
+}
+
+static void wait_until(uint32_t epoch, uint32_t target)
+{
+    while (TICKS_READ() - epoch < target) {}
+}
+
+static bool wait_line(unsigned line)
+{
+    const uint32_t epoch = TICKS_READ();
+    do {
+        if ((vi[4] & 0x3fe) == line)
+            return true;
+    } while (TICKS_READ() - epoch < TICKS_FROM_MS(40));
+    return false;
+}
+
+static bool prepare_quiet(void)
+{
+    if ((report.sp_initial & SP_STATE) != SP_IDLE || (dp[STATUS] & DPC_QUEUE) ||
+        (*mi & (MI_DP | MI_SP)) || ((*pi | *si) & 3) ||
+        ai[1] || (ai[3] & 0x80000000u))
+        return false;
+    ai[4] = 0x5f0;
+    ai[2] = 1;
+    const uint32_t epoch = TICKS_READ();
+    while (ai[3] & 0xc0000000u)
+        if (TICKS_READ() - epoch >= LIMIT) {
+            ai[2] = 0;
+            return false;
+        }
+    ai[2] = 0;
+    ai[3] = 0;
+    vi[0] = 0;
+    vi[1] = report.frame;
+    vi[2] = 320;
+    vi[6] = 525;
+    vi[7] = 3093;
+    vi[8] = 0x0c150c15;
+    vi[9] = 0;
+    vi[10] = 0x03ff0000;
+    vi[0] = 0x13016;
+    sync_bus();
+    if (!wait_line(2) || !wait_line(0) || !wait_line(2) || !wait_line(0))
+        return false;
+    vi[0] = 0;
+    dp[STATUS] = 0x15;
+    sync_bus();
+    return !vi[0] && !vi[9];
+}
+
+static uint32_t ack_dp(void)
+{
+    *mi_mode = 0x800;
+    sync_bus();
+    return *mi;
+}
+
+static struct snapshot observe(uint32_t origin)
+{
+    struct snapshot s;
+    s.count.lo = TICKS_READ() - origin;
+    s.current = dp[CURRENT];
+    s.end = dp[END];
+    s.status = dp[STATUS];
+    s.mi = *mi;
+    s.sp = *sp;
+    s.tmem = dp[TMEM];
+    s.count.hi = TICKS_READ() - origin;
+    return s;
+}
+
+static struct bracket offer_end(uint32_t origin, uint32_t end)
+{
+    const uint32_t lo = TICKS_READ() - origin;
+    dp[END] = end;
+    sync_bus();
+    return (struct bracket){lo, TICKS_READ() - origin};
+}
+
+static bool wait_dp(uint32_t origin, uint32_t end, struct snapshot *event)
+{
+    do {
+        if (*mi & MI_DP) {
+            *event = observe(origin);
+            return event->current == end && event->end == end && (event->mi & MI_DP);
+        }
+    } while (TICKS_READ() - origin < LIMIT);
+    return false;
+}
+
+static uint32_t xy(unsigned x, unsigned y)
+{
+    return (x * 4 << 12) | y * 4;
+}
+
+static uint16_t color(unsigned group)
+{
+    return group & 1 ? 0x07e1 : 0xf83f;
+}
+
+static uint16_t texel(unsigned index)
+{
+    return (uint16_t)(0x8241u ^ index * 73u);
+}
+
+static void emit(unsigned *qword, uint32_t upper, uint32_t lower)
+{
+    commands[2 * *qword] = upper;
+    commands[2 * *qword + 1] = lower;
+    ++*qword;
+}
+
+static void build(struct trial *t)
+{
+    const unsigned groups = t->profile ? LONG_GROUPS : 1;
+    unsigned qword = 0;
+    emit(&qword, 0xe7000000, 0);
+    emit(&qword, 0xff100000 | (FRAME_W - 1), report.frame);
+    emit(&qword, 0xed000000, xy(FRAME_W, FRAME_H));
+    if (t->profile) {
+        emit(&qword, 0xfd100000, report.texture);        // RGBA16, width one
+        emit(&qword, 0xf5100000, 7u << 24);             // Load tile, TMEM base zero
+    }
+    for (unsigned n = 0; n < groups; ++n) {
+        if (t->profile) {
+            emit(&qword, 0xe7000000, 0);
+            emit(&qword, 0xef000000, 0);
+            emit(&qword, 0xe6000000, 0);
+            emit(&qword, 0xf3000000, (7u << 24) | ((TEXELS - 1) << 12) | 256);
+        }
+        emit(&qword, 0xe7000000, 0);
+        emit(&qword, 0xef300000, 0);
+        emit(&qword, 0xf7000000, (uint32_t)color(n) << 16 | color(n));
+        const unsigned y = 4 + n * 4;
+        emit(&qword, 0xf6000000 | xy(71, y + 2), xy(8, y));
+        for (unsigned pad = 0; pad < (t->profile ? 9u : 1u); ++pad)
+            emit(&qword, 0, 0);
+    }
+    uint32_t hash = 2166136261u;
+    for (unsigned i = 0; i < 2 * qword; ++i)
+        hash = (hash ^ commands[i]) * 16777619u;
+    t->prefix_hash = hash;
+    t->tail_opcode = t->tile ? 0xe8000000 : 0xe9000000;
+    emit(&qword, t->tail_opcode, 0);
+    t->qwords = qword;
+    emit(&qword, 0xe9000000, 0);  // Offered after the measured observation and ACK.
+    data_cache_hit_writeback(commands, qword * 8);
+}
+
+static void verify_data(struct trial *t)
+{
+    volatile const uint16_t *const pixels = UncachedAddr(frame);
+    volatile const uint16_t *const src = UncachedAddr(texture);
+    const unsigned groups = t->profile ? LONG_GROUPS : 1;
+    for (unsigned y = 0; y < FRAME_H; ++y)
+        for (unsigned x = 0; x < FRAME_W; ++x) {
+            const unsigned row = y - 4;
+            const bool painted = row < groups * 4 && (row & 3) < 3 && x >= 8 && x <= 71;
+            const uint16_t expected = painted ? color(row / 4) : GUARD;
+            t->pixel_errors += pixels[y * FRAME_W + x] != expected;
+        }
+    for (unsigned i = 0; i < TEXELS; ++i)
+        t->source_errors += src[i] != texel(i);
+}
+
+static void measure(struct trial *t, uint32_t origin, uint32_t end)
+{
+    struct snapshot s = observe(origin);
+    t->opening = s;
+    t->fetched.lo = t->irq.lo = t->offer.lo;
+    const uint32_t deadline = t->offer.hi + (t->tile ? report.hold : LIMIT);
+    for (;;) {
+        if (!t->fetched.hi) {
+            if (s.current == end) {
+                t->fetched.hi = s.count.hi;
+                t->first_terminal = s;
+            } else {
+                t->fetched.lo = s.count.lo;
+            }
+        }
+        if (!t->irq.hi) {
+            if (s.mi & MI_DP) {
+                t->irq.hi = s.count.hi;
+                t->first_dp = s;
+            } else {
+                t->irq.lo = s.count.lo;
+            }
+        }
+        if ((!t->tile && t->fetched.hi && t->irq.hi) || s.count.lo >= deadline)
+            break;
+        wait_until(origin, s.count.hi + POLL_GAP);
+        s = observe(origin);
+    }
+    t->settled = s;
+}
+
+static bool run_trial(struct trial *t)
+{
+    volatile uint16_t *const pixels = UncachedAddr(frame);
+    for (unsigned i = 0; i < FRAME_W * FRAME_H; ++i)
+        pixels[i] = GUARD;
+    build(t);
+    sync_bus();
+    dp[START] = report.primer;
+    sync_bus();
+    uint32_t origin = TICKS_READ();
+    offer_end(origin, report.primer + 8);
+    if (!wait_dp(origin, report.primer + 8, &t->prior)) {
+        t->failed = BAD_PRIMER;
+        return false;
+    }
+    t->prior_ack = ack_dp();
+    if (t->prior_ack & MI_DP) {
+        t->failed = BAD_ACK;
+        return false;
+    }
+
+    const uint32_t end = report.start + t->qwords * 8;
+    dp[START] = report.start;
+    sync_bus();
+    origin = TICKS_READ();
+    t->offer = offer_end(origin, end);
+    measure(t, origin, end);
+    if (t->tile == (t->irq.hi != 0))
+        t->failed |= BAD_IRQ;
+    if (!t->fetched.hi || t->settled.current != end || t->settled.end != end)
+        t->failed |= BAD_CURSOR;
+    t->measured_ack = ack_dp();
+    if (t->measured_ack & MI_DP)
+        t->failed |= BAD_ACK;
+    if (t->failed & (BAD_CURSOR | BAD_ACK))
+        return false;
+
+    offer_end(origin, end + 8);
+    const uint32_t recovery = TICKS_READ();
+    if (!wait_dp(recovery, end + 8, &t->recovery)) {
+        t->failed |= BAD_IRQ;
+        return false;
+    }
+    t->recovery_ack = ack_dp();
+    if (t->recovery_ack & MI_DP)
+        t->failed |= BAD_ACK;
+    verify_data(t);
+    return true;
+}
+
+static void sweep(void)
+{
+    volatile uint16_t *const src = UncachedAddr(texture);
+    for (unsigned i = 0; i < TEXELS; ++i)
+        src[i] = texel(i);
+    for (unsigned visit = 0; visit < VISITS; ++visit)
+        for (unsigned slot = 0; slot < PROFILES * TAILS; ++slot) {
+            const unsigned index = visit & 1 ? PROFILES * TAILS - 1 - slot : slot;
+            struct trial *const t = &report.trials[visit][index / TAILS][index % TAILS];
+            t->ordinal = 1 + visit * PROFILES * TAILS + slot;
+            t->profile = index / TAILS;
+            t->tile = index % TAILS;
+            const bool completed = run_trial(t);
+            report.failed |= t->failed;
+            if (!completed)
+                return;
+            ++report.complete;
+        }
+}
+
+int main(void)
+{
+    report.magic = MAGIC;
+    report.version = 1;
+    report.tv = get_tv_type();
+    report.primer = PhysicalAddr(primer);
+    report.start = PhysicalAddr(commands);
+    report.texture = PhysicalAddr(texture);
+    report.frame = PhysicalAddr(frame);
+    report.hold = TICKS_FROM_MS(80);
+    report.visits = VISITS;
+    report.profiles = PROFILES;
+    report.tails = TAILS;
+
+    disable_interrupts();
+    report.sp_initial = *sp;
+    uint32_t saved_vi[VI_WORDS];
+    for (unsigned i = 0; i < VI_WORDS; ++i)
+        saved_vi[i] = vi[i];
+    if (report.tv == TV_NTSC && prepare_quiet())
+        sweep();
+    else
+        report.failed = BAD_SETUP;
+    if (*mi & MI_DP)
+        ack_dp();
+    vi[0] = 0;
+    for (unsigned i = 1; i < VI_WORDS; ++i)
+        if (i != 4)
+            vi[i] = saved_vi[i];
+    vi[4] = 0;
+    vi[0] = saved_vi[0];
+    sync_bus();
+    enable_interrupts();
+
+    report.ready = 1;
+    data_cache_hit_writeback(&report, sizeof report);
+    if (usb_initialize())
+        usb_write(DATATYPE_RAWBINARY, &report, sizeof report);
+    for (;;) {}
+}
