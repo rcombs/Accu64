@@ -11,7 +11,9 @@ import struct
 MASK = 0xffffffff
 HEADER = struct.Struct(">12I")
 ROW = struct.Struct(">29I")
+STRUCT_SPACING = struct.Struct(">31I")
 ARMS = ("sham", "absent_lw")
+SPACING_ARMS = ("immediate_sham", "immediate_lw", "spaced_sham", "spaced_lw")
 VISITS = 4
 STATE = ("sp", "pc", "full", "busy", "mi", "dpc", "ri_mode", "ri_select", "ri_refresh")
 CANARY = [0x35cb821e, 0xac721b3d, 0xf5836107]
@@ -19,18 +21,27 @@ LOADS = 120
 
 
 def decode(raw):
-    if len(raw) != HEADER.size + VISITS * len(ARMS) * ROW.size:
-        raise ValueError(f"Unexpected absent-load packet length {len(raw)}")
+    if len(raw) < HEADER.size:
+        raise ValueError(f"Short absent-load packet of {len(raw)} bytes")
     magic, version, ready, failed, tv, ram, complete, mi, installed, absent, words, slot = HEADER.unpack_from(raw)
-    if (magic, version, ready) != (0x53414c31, 1, 1):
+    spacing = magic == 0x53414c32
+    if magic not in (0x53414c31, 0x53414c32) or (version, ready) != (1, 1):
         raise ValueError("Missing complete absent-load packet")
+    layout = STRUCT_SPACING if spacing else ROW
+    arms = SPACING_ARMS if spacing else ARMS
+    state = (*STATE, "mi_init") if spacing else STATE
+    if len(raw) != HEADER.size + VISITS * len(arms) * layout.size:
+        raise ValueError(f"Unexpected absent-load packet length {len(raw)}")
     rows = []
-    for (visit, arm), w in zip(product(range(VISITS), ARMS), ROW.iter_unpack(raw[HEADER.size:]), strict=True):
+    before, after = 4, 4 + len(state)
+    canaries = after + len(state)
+    for (visit, arm), w in zip(product(range(VISITS), arms), layout.iter_unpack(raw[HEADER.size:]), strict=True):
         rows.append(dict(visit=visit, arm=arm, count=list(w[:3]), elapsed=(w[1] - w[0]) & MASK,
                          sync_tail=(w[2] - w[1]) & MASK, value=w[3],
-                         before=dict(zip(STATE, w[4:13], strict=True)),
-                         after=dict(zip(STATE, w[13:22], strict=True)),
-                         canary_before=list(w[22:25]), canary_after=list(w[25:28]), code_errors=w[28]))
+                         before=dict(zip(state, w[before:after], strict=True)),
+                         after=dict(zip(state, w[after:canaries], strict=True)),
+                         canary_before=list(w[canaries:canaries + 3]),
+                         canary_after=list(w[canaries + 3:-1]), code_errors=w[-1]))
     return dict(sha256=sha256(raw).hexdigest(), failed=failed, tv=tv, ram=ram, complete=complete, mi_version=mi,
                 installed=installed, absent=absent, code_words=words, slot=slot, rows=rows)
 
@@ -48,16 +59,17 @@ def idle(s):
 
 
 def functional(report):
-    if (report["failed"], report["tv"], report["ram"], report["complete"]) != (0, 1, 0x800000, 8):
-        return [f"Setup or guest failure {report['failed']:#x}, {report['complete']}/8 arms"]
+    arms = len(report["rows"])
+    if (report["failed"], report["tv"], report["ram"], report["complete"]) != (0, 1, 0x800000, arms):
+        return [f"Setup or guest failure {report['failed']:#x}, {report['complete']}/{arms} arms"]
     errors = []
     if (report["mi_version"], report["installed"], report["absent"], report["code_words"], report["slot"]) != (
-            0x02020102, 0x3b0804, 0xbb0804, 12, 1):
+            0x02020102, 0x3b0804, 0xbb0804, 13 if arms == 16 else 12, 1):
         errors.append("Checked topology and fixed opcode layout")
     for row in report["rows"]:
         name = f"{row['visit']}/{row['arm']}"
         a, b = row["before"], row["after"]
-        if not idle(a) or not idle(b) or any(a[k] != b[k] for k in ("pc", "ri_mode", "ri_select")):
+        if not idle(a) or not idle(b) or any(a.get(k) != b.get(k) for k in ("pc", "ri_mode", "ri_select", "mi_init")):
             errors.append(f"{name}: halted SP, idle DPC and RI context")
         if row["code_errors"] or row["canary_before"] != CANARY or row["canary_after"] != CANARY:
             errors.append(f"{name}: code and installed canaries")
@@ -67,6 +79,16 @@ def functional(report):
 
 
 def contrasts(report):
+    if len(report["rows"]) == VISITS * len(SPACING_ARMS):
+        results = []
+        for visit in range(VISITS):
+            immediate_sham, immediate, spaced_sham, spaced = report["rows"][4 * visit:4 * visit + 4]
+            immediate_delta = immediate["elapsed"] - immediate_sham["elapsed"]
+            spaced_delta = spaced["elapsed"] - spaced_sham["elapsed"]
+            results.append(dict(visit=visit, order=[SPACING_ARMS[i ^ visit] for i in range(4)],
+                                immediate=immediate_delta, spaced=spaced_delta,
+                                spaced_minus_immediate=spaced_delta - immediate_delta))
+        return results
     return [dict(visit=visit, first=ARMS[visit & 1], count=load["elapsed"] - sham["elapsed"],
                  sync_tail=load["sync_tail"] - sham["sync_tail"])
             for visit, (sham, load) in enumerate(zip(report["rows"][::2], report["rows"][1::2], strict=True))]
@@ -76,8 +98,12 @@ def windows(reports):
     out = {}
     for report in reports:
         for pair in contrasts(report):
-            for key in ("all", pair["first"] + "_first"):
-                out.setdefault(key, []).append(pair["count"])
+            if "order" in pair:
+                for key in ("immediate", "spaced", "spaced_minus_immediate"):
+                    out.setdefault(key, []).append(pair[key])
+            else:
+                for key in ("all", pair["first"] + "_first"):
+                    out.setdefault(key, []).append(pair["count"])
     return {key: [min(v), max(v)] for key, v in sorted(out.items())}
 
 
@@ -99,6 +125,8 @@ def main():
             refs = [decode(path.read_bytes()) for path in args.reference]
             if any(functional(x) for x in refs) or len({x["sha256"] for x in refs}) != len(refs):
                 raise ValueError("References must be distinct and functionally complete")
+            if any(len(x["rows"]) != len(report["rows"]) for x in refs):
+                raise ValueError("References must use the same dependency matrix")
             misses = []
             report["comparison"] = {}
             for key, (lo, hi) in windows(refs).items():

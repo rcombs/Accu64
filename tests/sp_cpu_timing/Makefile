@@ -20,7 +20,13 @@ build/sp-cpu-timing.elf: build/guest.o build/bodies.o
 build/sp-cpu-issuer.elf: build/issuer.o build/issuer_bodies.o
 build/sp-rdram-absent.elf: build/absent.o build/absent_bodies.o build/issuer_bodies.o
 
+build/sp-rdram-absent-spacing.elf: build/absent_spacing.o build/absent_spacing_bodies.o build/issuer_bodies.o
+
+build/absent_spacing.o: absent.c
+	mkdir -p $(@D)
+	$(CC) -c $(CFLAGS) -DABSENT_SPACING -o $@ $<
+
 clean:
-	rm -rf build sp-cpu-timing.z64 sp-cpu-issuer.z64 sp-rdram-absent.z64
+	rm -rf build sp-cpu-timing.z64 sp-cpu-issuer.z64 sp-rdram-absent.z64 sp-rdram-absent-spacing.z64
 
 -include build/*.d
