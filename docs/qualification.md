@@ -3054,6 +3054,11 @@ through-order bands. Pinned ares reads in 18–21 Count and misses
 70 of 90. Both keep all final SYNC contrast bands. The ROM-hash
 archive retains all absolute brackets, raw data, exact components,
 and signed address/dwell comparisons.
+The full default cold comparison of main `d223821` and candidate
+`02631d5` matched all 872 outcomes by ID with zero unexpected
+results. Their default ROMs differ only in the displayed revision
+and ROM header checksum. The transcript pair is in the locality
+archive and covers both standalone follow-ups.
 [Fixture](memory.md#indexed-d-cache-writeback-placement-and-ordered-reads)
 
 
