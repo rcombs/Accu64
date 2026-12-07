@@ -3,7 +3,9 @@
 #include <usb.h>
 
 enum {
-#ifdef LOAD_PIPE_PAIR
+#if defined(LOAD_PIPE_STATUS)
+    MAGIC = 0x4c505333, GROUPS = 2,
+#elif defined(LOAD_PIPE_PAIR)
     MAGIC = 0x4c505032, GROUPS = 2,
 #else
     MAGIC = 0x4c505631, GROUPS = 16,
@@ -25,9 +27,18 @@ static volatile const uint32_t *const mi = (void *)0xa4300008u, *const sp = (voi
 static volatile const uint32_t *const pi = (void *)0xa4600010u, *const si = (void *)0xa4800018u;
 static volatile uint32_t *const vi = (void *)0xa4400000u, *const ai = (void *)0xa4500000u;
 
+#ifdef LOAD_PIPE_STATUS
+#define FIXED_BUFFER(name) __attribute__((section(".load_pipe." #name)))
+static _Alignas(PAGE) uint16_t FIXED_BUFFER(source) source_page[PAGE / 2 + 2048 + GUARD_WORDS];
+static _Alignas(64) uint16_t FIXED_BUFFER(frame) frame[FRAME_WIDTH * FRAME_HEIGHT];
+static _Alignas(64) uint16_t FIXED_BUFFER(seed) seed[160];
+static _Alignas(64) uint32_t FIXED_BUFFER(commands) commands[2 * (DATA_QWORDS + 1)];
+static _Alignas(64) uint32_t FIXED_BUFFER(auxiliary) auxiliary[32];
+#else
 static _Alignas(PAGE) uint16_t source_page[PAGE / 2 + 2048 + GUARD_WORDS];
 static _Alignas(64) uint16_t seed[160], frame[FRAME_WIDTH * FRAME_HEIGHT];
 static _Alignas(64) uint32_t commands[2 * (DATA_QWORDS + 1)], auxiliary[32];
+#endif
 #ifdef LOAD_PIPE_PAIR
 static const unsigned texels[PROFILES] = {1024, 1024};
 static const unsigned dxt[PROFILES] = {256, 256};
@@ -38,15 +49,28 @@ static const unsigned texels[PROFILES] = {1024, 1600};
 static const unsigned dxt[PROFILES] = {256, 103};
 static const unsigned columns[PROFILES] = {32, 80};
 #endif
+#ifndef LOAD_PIPE_STATUS
 static const unsigned cut_offsets[CUTS] = {128, 384, 768, 1536};
+#endif
 
 struct bracket { uint32_t lo, hi; };
 struct sample {
     struct bracket tick;
     uint32_t current, end, status, mi, tmem;
 };
+#ifdef LOAD_PIPE_STATUS
+enum { STATUS_ONLY, STATUS_FIRST, CURRENT_FIRST, COUNTERS };
+enum { AFTER_SECOND = 1 << 16 };
+static const volatile uint32_t probe_plan = LOAD_PIPE_STATUS;
+struct probe {
+    struct bracket tick;
+    uint32_t status, current, end, mi, clock, tmem;
+};
+#endif
 struct offer {
+#ifndef LOAD_PIPE_STATUS
     struct sample before;
+#endif
     struct bracket write;
     uint32_t end;
 };
@@ -54,19 +78,29 @@ struct trial {
     uint32_t failed, sequence, profile, arm, load_count, pipe_count;
     uint32_t bad_source, bad_pixels, bad_guards;
     struct bracket data_current, sync_offer, sync_current, raw_dp;
+#ifdef LOAD_PIPE_STATUS
+    struct probe cut;
+    struct sample before_sync, terminal;
+#else
     struct sample cuts[CUTS], before_sync, terminal;
+#endif
     struct offer offers[OFFERS];
     uint32_t pixels[4], start_tmem, ack;
-#ifdef LOAD_PIPE_PAIR
+#if defined(LOAD_PIPE_PAIR) && !defined(LOAD_PIPE_STATUS)
     struct sample last_data_pending, first_data_done;
 #endif
 };
 static _Alignas(16) struct {
     uint32_t magic, version, ready, failed, tv, complete, base, data_end, sync_end;
     uint32_t source, step, append_target, profiles, arms, passes, warmup;
+#ifdef LOAD_PIPE_STATUS
+    uint32_t plan, frame, auxiliary, seed;
+#endif
     struct trial trials[PASSES][PROFILES][ARMS];
 } report;
-#ifdef LOAD_PIPE_PAIR
+#if defined(LOAD_PIPE_STATUS)
+_Static_assert(sizeof(struct trial) == 216 && sizeof report == 6992, "Status USB layout");
+#elif defined(LOAD_PIPE_PAIR)
 _Static_assert(sizeof(struct trial) == 436 && sizeof report == 14016, "Paired USB layout");
 #else
 _Static_assert(sizeof(struct trial) == 940 && sizeof report == 30144, "Timed USB layout");
@@ -246,6 +280,9 @@ static void record_edge(struct bracket *event, bool seen, struct bracket tick)
     }
 }
 
+#ifdef LOAD_PIPE_STATUS
+#include "status_probe.h"
+#else
 static bool paced(struct trial *r)
 {
 #ifdef LOAD_PIPE_PAIR
@@ -320,6 +357,8 @@ static bool paced(struct trial *r)
     }
     return false;
 }
+
+#endif
 
 static void verify_pixels(struct trial *r, unsigned cols)
 {
@@ -407,6 +446,12 @@ int main(void)
     report.profiles = PROFILES;
     report.arms = ARMS;
     report.passes = PASSES;
+#ifdef LOAD_PIPE_STATUS
+    report.plan = probe_plan;
+    report.frame = PhysicalAddr(frame);
+    report.auxiliary = PhysicalAddr(auxiliary);
+    report.seed = PhysicalAddr(seed);
+#endif
 
     disable_interrupts();
     uint32_t saved_vi[VI_WORDS];
