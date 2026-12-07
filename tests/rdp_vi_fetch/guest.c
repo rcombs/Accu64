@@ -13,6 +13,10 @@ enum {
 #ifdef ACCU64_RDP_POST_SP
     GROUPS = 80, LIST_WORDS = 16384, OFFER_LOG = 1,
     SP_RELEASE = 8192, POLL_STEP = 256, POST_SP_LIMIT = 4000000, MI_SP = 1,
+#ifdef ACCU64_RDP_PRE_YIELD
+    SECOND_BURST = 16384, YIELD_RESUME = 24576, BURST_GROUPS = 28,
+    PRE_YIELD_CUTS = 3,
+#endif
 #else
     GROUPS = 24, LIST_WORDS = 8192, OFFER_LOG = GROUPS + 2,
 #endif
@@ -85,6 +89,12 @@ struct snapshot {
     struct bracket count;
     uint32_t end, current, status, mi, beam;
 };
+#ifdef ACCU64_RDP_PRE_YIELD
+struct yield_cursor {
+    struct snapshot range;
+    uint32_t start;
+};
+#endif
 #if defined(ACCU64_RDP_VISITS) || defined(ACCU64_RDP_RETAINED) || defined(ACCU64_RDP_POST_SP)
 struct cursor_read {
     struct bracket count;
@@ -124,6 +134,12 @@ struct trial {
     struct bracket sp_release, final_sp;
     struct snapshot at_sp;
     uint32_t sp_status, sp_ack;
+#ifdef ACCU64_RDP_PRE_YIELD
+    struct bracket first_release, second_request, yield_request;
+    struct yield_cursor backlog[PRE_YIELD_CUTS];
+    struct bracket first_sp;
+    uint32_t yield_status, yield_pc, yield_ack;
+#endif
 #ifdef ACCU64_RDP_POST_SP_DEPTH
     uint32_t depth_clear, stop_vi, vertical;
 #endif
@@ -140,6 +156,8 @@ _Static_assert(sizeof(struct snapshot) == 28, "Snapshot layout");
 _Static_assert(sizeof(struct trial) == 1204, "Visit trial layout");
 #elif defined(ACCU64_RDP_POST_SP_DEPTH)
 _Static_assert(sizeof(struct trial) == 364, "Post-SP depth trial layout");
+#elif defined(ACCU64_RDP_PRE_YIELD)
+_Static_assert(sizeof(struct trial) == 492, "Pre-yield trial layout");
 #elif defined(ACCU64_RDP_POST_SP)
 _Static_assert(sizeof(struct trial) == 352, "Post-SP trial layout");
 #elif defined(ACCU64_RDP_RETAINED)
@@ -177,6 +195,8 @@ static _Alignas(16) struct {
 _Static_assert(sizeof report == 31476, "Visit USB layout");
 #elif defined(ACCU64_RDP_POST_SP_DEPTH)
 _Static_assert(sizeof report == 12528, "Post-SP depth USB layout");
+#elif defined(ACCU64_RDP_PRE_YIELD)
+_Static_assert(sizeof report == 9008, "Pre-yield USB layout");
 #elif defined(ACCU64_RDP_POST_SP)
 _Static_assert(sizeof report == 6488, "Post-SP USB layout");
 #elif defined(ACCU64_RDP_RETAINED_AA)
@@ -559,6 +579,10 @@ static void stage_rsp(void)
     for (unsigned i = 0; i < (uintptr_t)(post_sp_rsp_end - post_sp_rsp); ++i)
         sp_imem[i] = post_sp_rsp[i];
     sp_dmem[0] = report.end;
+#ifdef ACCU64_RDP_PRE_YIELD
+    sp_dmem[1] = ends[BURST_GROUPS];
+    sp_dmem[2] = ends[2 * BURST_GROUPS];
+#endif
     *sp_pc = 0;
     sync_bus();
 }
@@ -573,9 +597,95 @@ static void record_irq(struct bracket *event, uint32_t raw, uint32_t bit, struct
     }
 }
 
+#ifdef ACCU64_RDP_PRE_YIELD
+extern const uint32_t pre_yield_resume[];
+
+static struct yield_cursor read_backlog(uint32_t epoch)
+{
+    const uint32_t before = TICKS_READ() - epoch;
+    const uint32_t start = dp[START];
+    struct yield_cursor s = {sample(epoch), start};
+    s.range.count.lo = before;
+    return s;
+}
+
+static bool accepted_end(struct trial *r, unsigned stage, uint32_t end, uint32_t deadline)
+{
+    while (TICKS_READ() - r->epoch < deadline) {
+        if (dp[END] == end) {
+            const struct yield_cursor s = read_backlog(r->epoch);
+            r->backlog[stage] = s;
+            return s.start == report.base && s.range.end == end &&
+                   s.range.current >= report.base && s.range.current <= end &&
+                   !(s.range.mi & (MI_SP | MI_DP)) && !(s.range.status & FREEZE);
+        }
+    }
+    return false;
+}
+
+static bool observe_pre_yield(struct trial *r)
+{
+    const uint32_t epoch = r->epoch;
+    const uint32_t run = SP_WSTATUS_CLEAR_HALT | SP_WSTATUS_CLEAR_BROKE |
+                         SP_WSTATUS_SET_INTR_BREAK | SP_WSTATUS_CLEAR_SSTEP |
+                         SP_WSTATUS_CLEAR_SIG0 | SP_WSTATUS_CLEAR_SIG1 |
+                         SP_WSTATUS_CLEAR_SIG2 | SP_WSTATUS_CLEAR_SIG3;
+    wait_until(epoch, SP_RELEASE);
+    r->first_release.lo = TICKS_READ() - epoch;
+    *sp_status_write = run;
+    sync_bus();
+    r->first_release.hi = TICKS_READ() - epoch;
+    if (!accepted_end(r, 0, ends[BURST_GROUPS], SECOND_BURST - 512))
+        return false;
+
+    wait_until(epoch, SECOND_BURST);
+    r->second_request.lo = TICKS_READ() - epoch;
+    *sp_status_write = SP_WSTATUS_SET_SIG3;
+    sync_bus();
+    r->second_request.hi = TICKS_READ() - epoch;
+    if (!accepted_end(r, 1, ends[2 * BURST_GROUPS], YIELD_RESUME - 1024))
+        return false;
+
+    r->yield_request.lo = TICKS_READ() - epoch;
+    *sp_status_write = SP_WSTATUS_SET_SIG0;
+    sync_bus();
+    r->yield_request.hi = TICKS_READ() - epoch;
+    r->first_sp.lo = r->yield_request.lo;
+    do {
+        const uint32_t before = TICKS_READ() - epoch;
+        const uint32_t raw = *mi;
+        record_irq(&r->first_sp, raw, MI_SP, (struct bracket){before, TICKS_READ() - epoch});
+    } while (!r->first_sp.hi && TICKS_READ() - epoch < YIELD_RESUME - 512);
+    if (!r->first_sp.hi)
+        return false;
+    r->backlog[2] = read_backlog(epoch);
+    r->yield_status = *sp;
+    r->yield_pc = *sp_pc;
+    *sp_status_write = SP_WSTATUS_CLEAR_INTR;
+    sync_bus();
+    r->yield_ack = *mi;
+    const uint32_t resume_pc = (uintptr_t)pre_yield_resume - (uintptr_t)post_sp_rsp;
+    if ((r->yield_status & 0x7cf) != 0x7c3 || r->yield_pc != resume_pc ||
+        !(r->backlog[2].range.mi & MI_SP) || (r->yield_ack & (MI_SP | MI_DP)))
+        return false;
+
+    wait_until(epoch, YIELD_RESUME);
+    r->sp_release.lo = TICKS_READ() - epoch;
+    *sp_status_write = run;
+    sync_bus();
+    r->sp_release.hi = TICKS_READ() - epoch;
+    return true;
+}
+#endif
+
 static void observe_post_sp(struct trial *r)
 {
     const uint32_t epoch = r->epoch;
+#ifdef ACCU64_RDP_PRE_YIELD
+    const uint32_t release = YIELD_RESUME;
+#else
+    const uint32_t release = SP_RELEASE;
+#endif
     r->final_sp.lo = r->irq.lo = r->fetched.lo = r->sp_release.lo;
     /* Poll raw MI for both edges before reading the RSP or RDP registers. */
     do {
@@ -584,7 +694,7 @@ static void observe_post_sp(struct trial *r)
         const struct bracket now = {before, TICKS_READ() - epoch};
         record_irq(&r->final_sp, raw, MI_SP, now);
         record_irq(&r->irq, raw, MI_DP, now);
-    } while (!r->final_sp.hi && TICKS_READ() - epoch < SP_RELEASE + 65536);
+    } while (!r->final_sp.hi && TICKS_READ() - epoch < release + 65536);
     if (!r->final_sp.hi) {
         r->failed |= BAD_DEVICE;
         *sp_status_write = SP_WSTATUS_SET_HALT | SP_WSTATUS_CLEAR_INTR;
@@ -602,7 +712,7 @@ static void observe_post_sp(struct trial *r)
 
     /* Keep the slow observer on fixed deadlines after the final offer. */
     unsigned cut = 0;
-    for (uint32_t target = SP_RELEASE + POLL_STEP; target < POST_SP_LIMIT; target += POLL_STEP) {
+    for (uint32_t target = release + POLL_STEP; target < POST_SP_LIMIT; target += POLL_STEP) {
         wait_until(epoch, target);
         if (!r->irq.hi) {
             const uint32_t before = TICKS_READ() - epoch;
@@ -616,7 +726,7 @@ static void observe_post_sp(struct trial *r)
             else
                 r->fetched.lo = cursor.count.lo;
         }
-        if (cut < CUTS && target == SP_RELEASE + delays[cut]) {
+        if (cut < CUTS && target == release + delays[cut]) {
             r->cuts[cut] = sample(epoch);
             ++cut;
         }
@@ -790,12 +900,21 @@ static bool measure(struct trial *r, unsigned phase, bool visible)
 
     wait_until(r->epoch, SP_RELEASE - PRE_FINAL);
     r->pre_final = sample(r->epoch);
+#ifdef ACCU64_RDP_PRE_YIELD
+    if (!observe_pre_yield(r)) {
+        r->failed |= BAD_RANGE;
+        *sp_status_write = SP_WSTATUS_SET_HALT | SP_WSTATUS_CLEAR_INTR;
+        sync_bus();
+        return false;
+    }
+#else
     wait_until(r->epoch, SP_RELEASE);
     r->sp_release.lo = TICKS_READ() - r->epoch;
     *sp_status_write = SP_WSTATUS_CLEAR_HALT | SP_WSTATUS_CLEAR_BROKE |
                        SP_WSTATUS_SET_INTR_BREAK | SP_WSTATUS_CLEAR_SIG2 | SP_WSTATUS_CLEAR_SSTEP;
     sync_bus();
     r->sp_release.hi = TICKS_READ() - r->epoch;
+#endif
     observe_post_sp(r);
     if (!r->final_sp.hi)
         return false;
@@ -869,6 +988,8 @@ int main(void)
     memcpy(report.offsets, offsets, sizeof offsets);
 #elif defined(ACCU64_RDP_POST_SP_DEPTH)
     report.version = 6;
+#elif defined(ACCU64_RDP_PRE_YIELD)
+    report.version = 7;
 #elif defined(ACCU64_RDP_POST_SP)
     report.version = 5;
 #elif defined(ACCU64_RDP_RETAINED)
@@ -893,7 +1014,11 @@ int main(void)
     report.step = STEP;
     report.first = FIRST;
 #ifdef ACCU64_RDP_POST_SP
+#ifdef ACCU64_RDP_PRE_YIELD
+    report.offered = 4;
+#else
     report.offered = OFFER_LOG + 1;
+#endif
 #else
     report.offered = OFFERS;
 #endif

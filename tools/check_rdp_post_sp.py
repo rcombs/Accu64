@@ -84,7 +84,8 @@ def check_setup(report, expected=16):
     return issues
 
 
-def check_trial(report, row, line, label, reference, *, control, horizontal, expected_pixels=PIXELS):
+def check_trial(report, row, line, label, reference, *, control, horizontal, expected_pixels=PIXELS,
+                release_target=SP_RELEASE):
     issues = []
     start, end = report["start"], report["end"]
     if (row["failed"] or row["guard_errors"] or row["pixels"] != expected_pixels
@@ -95,7 +96,7 @@ def check_trial(report, row, line, label, reference, *, control, horizontal, exp
             or [n & 0x3fe for n in row["beam_edge_lines"]] != [line - 2, line]
             or not quiet(row["devices_before"]) or not quiet(row["devices_after"])):
         issues.append(f"{label}: video or quiet device controls")
-    for key, target in (("prefix_offer", 384), ("release", SP_RELEASE)):
+    for key, target in (("prefix_offer", 384), ("release", release_target)):
         lo, hi = row[key]
         if not target <= lo <= hi <= target + 192:
             issues.append(f"{label}: {key} aperture")
@@ -121,7 +122,7 @@ def check_trial(report, row, line, label, reference, *, control, horizontal, exp
         prev = s["current"]
     for name, delay in zip(CUTS, DELAYS, strict=True):
         lo, hi = snapshots[name]["count"]
-        if not SP_RELEASE + delay <= lo <= hi <= SP_RELEASE + delay + 384:
+        if not release_target + delay <= lo <= hi <= release_target + delay + 384:
             issues.append(f"{label}: {name} aperture")
     return issues
 
