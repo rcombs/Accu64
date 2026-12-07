@@ -1,5 +1,58 @@
 # Console qualification
 
+## Cached byte stores under AA scanout
+
+ROM `329d9c000f34c5b2fd358ae229d8fa1d4b50ccd6d469f6ebf66938449b4c91d0`
+was built at `0b88bca` with libdragon `e356bf3f56f7`. Two independent
+NTSC SummerCart64 direct cold boots used an Expansion Pak, four neutral
+controllers and 5.025–5.029 seconds off. Both completed 96 arms. Target,
+victim and guard checks passed, including both backing tags sampled
+after victim preparation. The hardware retained every requested VI
+control bit. The sampled edge was 198→200 in all arms.
+
+| Dirty byte stores | N64 Count | Selected Mupen | Selected ares |
+| --- | ---: | ---: | ---: |
+| H_START zero | 28,800–28,802 | 28,420 | 28,932 |
+| Visible AA0 | 31,100–31,111 | 28,420 | 31,236 |
+| Visible AA1 | 28,802–28,815 | 28,420 | 28,932 |
+| Visible AA0, dither filter off | 31,110–31,111 | 28,420 | 31,236 |
+
+| Same-visit AA0 minus H_START zero | N64 Count | Selected Mupen | Selected ares |
+| --- | ---: | ---: | ---: |
+| Clean bytes | +2,723…+2,770 | 0 | +1,280 |
+| Dirty bytes | +2,298…+2,311 | 0 | +2,304 |
+| Dirty dense words | +2,001…+2,014 | +7,154…+7,155 | +2,048…+2,049 |
+| Dirty words, 96 NOPs | +100…+114 | 0 | +2,304 |
+
+Dirty byte AA0 minus AA1 is +2,285…+2,308 Count. Clearing the dither
+filter in visible AA0 changes that kernel by −1…+10 Count. The physical
+dirty AA0 first and second 4 KiB cuts take 15,541–15,553 and
+15,558–15,560 Count. The separate SYNC bracket is 2 Count in all arms.
+These intervals apply to the measured issue schedules and VI phase.
+
+Selected native components use lock `58c3e0c7bccb`, Mupen identity
+`c14e7f67ba99` (core `051204956e66`) and ares identity `d8fd64327938`
+(executable `e6ce4fd2593f`). Both pass setup and data checks and miss
+timing contrasts. The opt-in Mupen core `8e73ab0dae99` (manifest
+`cb91e82115cf`) takes 31,225 Count on the dirty visible AA0 byte arms,
+including with the dither filter off. Its other 88 totals move by at
+most 1 Count from selected Mupen. The trial improves the visible
+absolute time and leaves the dirty-byte AA0-minus-blank contrast
+494–507 Count above the physical interval.
+
+[Fixture and decoder](memory.md#cached-byte-stores-under-aa-scanout).
+The validation archive under the ROM hash retains the ELF, both raw
+SC64 USB packets, three native packets and component receipts, signed
+per-visit measurements and the complete default startup transcripts.
+
+The full default startup gate compared `6209a65` (ROM
+`51e09f88c117bddf5edf7d3a15de1f1d77491df93e2cbab1b68effb1a805230a`)
+and `0b88bca` (ROM
+`115ba43b7bd28de587b2983f3f0f8f2d10a6a18ae88178d0259fe941bc4f580f`)
+on independent cold boots with the same setup. All 872 outcomes match
+by ID. Both transcripts have 373 expected values, 145 timings in range,
+284 observations, 69 documented skips and one expected BREAK.
+
 ## Wide integer, control flow and SI polling
 
 Independent cold boots used the pinned SDK, an NTSC N64 with Expansion
