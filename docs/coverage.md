@@ -43,6 +43,7 @@ until it has been run under those conditions.
 | Standalone | [Late FullSync after an acknowledged list](rdp.md#late-fullsync-after-an-acknowledged-list) | Matched FullSync/TileSync tails, short and mixed ranges, independent drained STATUS and IRQ timing through an 80 ms hold |
 | Standalone | [I4 FillRect and vertical scissor bounds](rdp.md#i4-fillrect-and-vertical-scissor-bounds) | Inverted, equal and ordered Y, independent fill controls, FullSync and successor IRQ, and color/depth guards |
 | Standalone | [Two-upload END spacing](rdp.md#two-upload-end-spacing) | Short and long gaps, first-load NOP and PipeSync controls, pre-second CURRENT/STATUS/TMEM and independent final CURRENT and raw DP |
+| Standalone | [Two-upload TMEM_BUSY and GCLK](rdp.md#tmem_busy-and-gclk-around-the-two-end-offers) | Single cold cuts, reciprocal STATUS/CURRENT order and separate CLOCK/TMEM readings |
 | Standalone | [Two RGBA16 uploads before COPY readback](rdp.md#two-rgba16-uploads-before-copy-readback) | Individually tagged TMEM suffix, matched NOP and PipeSync, single uploads, uncached source and framebuffer guards |
 | Standalone | [In-flight LoadBlock destination redirect](rdp.md#in-flight-loadblock-destination-redirect) | Indexed tags in both banks, SetTile versus SetTextureImage and distinct load tile, matched NOP and three sync controls |
 | Standalone | [Paced END-only LoadBlock redirect](rdp.md#paced-end-only-loadblock-redirect) | Bulk and paced two-bank redirects, same-extent image and tile controls, signed END and completion brackets |

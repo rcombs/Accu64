@@ -2414,6 +2414,42 @@ unread bytes before the second offer and the signed terminal
 CURRENT bracket in each gap and PipeSync condition.
 [Console qualification](qualification.md#two-upload-end-spacing)
 
+#### TMEM_BUSY and GCLK around the two END offers
+
+The `load-pipe-status-*.z64` variants reuse the two-upload command
+lists, physical buffer addresses, 384/1,024 Count END schedule,
+tagged COPY and source/pixel guards. Each trial takes one live
+sample between the first and second data ENDs or after the second.
+The cold-boot selector fixes the cut and read order for all four
+reciprocal passes. The original `load-pipe-pair.z64` is the
+separate joint-observer control.
+
+STATUS-only boots sample +224, +240, +256, +272, +288 and +320
+Count relative to the first data END deadline, or +736 through
++1,024 in 32-Count steps relative to the second. At +272 and +896,
+separate boots exchange the STATUS and CURRENT reads between END
+and raw MI.DP. Further boots sample DPC_CLOCK and DPC_TMEM in their
+own Count bracket. The reports retain each actual END write, the
+cut's absolute Count bracket and its signed interval relative to the
+corresponding write. The same delayed FullSync independently checks
+raw MI.DP and ACK after the data range drains.
+
+Use `STATUS_PLAN = delay + phase * 65536 + mode * 16777216`.
+Phase 0 is after the first data END and phase 1 is after the
+second. Modes 0 through 3 select STATUS only, STATUS before
+CURRENT, CURRENT before STATUS, and CLOCK/TMEM respectively.
+
+```sh
+gmake -C tests/rdp_load_pipe N64_INST=/path/to/pinned/libdragon \
+  STATUS_PLAN=224 load-pipe-status-224.z64
+python3 tools/check_rdp_load_status.py report.bin --json measurements.json
+```
+
+The decoder verifies the isolated cut, schedule, data, guards,
+FullSync and ACK. It groups TMEM_BUSY and GCLK independently and
+keeps the observer orders and counter reads in separate packets.
+[Console qualification](qualification.md#two-upload-status-and-counter-transitions)
+
 ### Two RGBA16 uploads before COPY readback
 
 The standalone `tmem-dependency.z64` uses private RGBA16
