@@ -256,6 +256,54 @@ their signed timing apertures are in the same archive.
 
 `Accu64Validation/runs/eaeb159a4e6b6b1b0363565a502aa72d6cd1666f51f7590f10c3ccc7641133f8/`
 
+## I4 FillRect and vertical scissor bounds
+
+Two reciprocal passes used one direct SummerCart64 NTSC cold boot
+per variant, the same Expansion Pak and four neutral controllers.
+Each cartridge used libdragon `e356bf3f56f7` and differed from the
+inverted-bound cartridge in one selector byte in the loadable ELF.
+Its ROM SHA-256 is
+`69d57dc07c9126bee4fab6e862825ffce2100abe45b52de35368baffa764c0e9`.
+The generated 64-byte target range has its own color and depth
+buffers. A legal primer raised MI.DP and was acknowledged before
+each target. The target IRQ, if any, stayed pending for the full
+80 ms window before ACK and submission of the successor marker.
+
+| Target | Raw scissor Y (10.2) | Raw MI.DP | STATUS at first IRQ / 80 ms | Successor marker and fresh MI.DP |
+| --- | ---: | --- | --- | --- |
+| I4 inverted | 20 → 8 | Yes | `080` / `080` | Yes |
+| I4 one-quarter-pixel inverted | 20 → 19 | Yes | `080` / `080` | Yes |
+| I4 equal | 20 → 20 | Yes | `080` / `080` | Yes |
+| I4 covered, Z compare and image read | 20 → 36 | Clear through 80 ms | — / `0E0` | Outside the stalled arm |
+| RGBA16 covered | 20 → 36 | Yes | `080` / `080` | Yes |
+| I4 covered, image read only | 20 → 36 | Clear through 80 ms | — / `0E0` | Outside the stalled arm |
+
+All targets reached terminal CURRENT at START +64. For the
+completing targets, END-to-raw-DP observation brackets across the
+two passes span +2…+246 CPU Count. These brackets include the
+polling aperture and are recorded as telemetry. Only the RGBA16 target changed color: 80 pixels in
+the expected interior. The depth surface was unchanged in every arm.
+All framebuffer and depth guards were intact.
+
+On the same cartridges, selected ares `e747e7d4` raised the
+target IRQ at STATUS `0A0` for all five I4 variants. None reached
+the successor marker and IRQ. The detached guard trial
+`c8b68547` changes the inverted and one-quarter-pixel inverted
+variants to `080` with both correct IRQs and markers. It leaves the
+equal-bound and covered I4 results at `0A0`. Selected Mupen
+`a87f5782` raised the target IRQ at `080` on all five I4 variants
+and failed to draw or interrupt on their successors. Both selected
+engines passed the legal RGBA16 control. The independent parked
+mixed list reported `0E0` on selected ares. Its validation trace
+motivated the matrix and is preserved separately.
+
+All 853 default outcomes match by ID against `2a1dc99`. Both
+default-suite captures passed the separate strict #1157 check.
+The exact ROMs, loadable layout check, both cold passes, native
+packets, detached build identity and default-suite captures are in
+`Accu64Validation/runs/69d57dc07c9126bee4fab6e862825ffce2100abe45b52de35368baffa764c0e9/`.
+[Fixture and decoder](rdp.md#i4-fillrect-and-vertical-scissor-bounds)
+
 ## Cold DPC START without END
 
 Four cold direct SummerCart64 NTSC boots with libdragon

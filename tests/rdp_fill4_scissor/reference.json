@@ -1,0 +1,68 @@
+{
+  "inverted": {
+    "raw_dp": true,
+    "first_irq_status": 128,
+    "current": 64,
+    "status": 128,
+    "color_changed": 0,
+    "depth_changed": 0,
+    "target_color_errors": 0,
+    "successor_dp": true,
+    "successor_color_errors": 0
+  },
+  "quarter": {
+    "raw_dp": true,
+    "first_irq_status": 128,
+    "current": 64,
+    "status": 128,
+    "color_changed": 0,
+    "depth_changed": 0,
+    "target_color_errors": 0,
+    "successor_dp": true,
+    "successor_color_errors": 0
+  },
+  "equal": {
+    "raw_dp": true,
+    "first_irq_status": 128,
+    "current": 64,
+    "status": 128,
+    "color_changed": 0,
+    "depth_changed": 0,
+    "target_color_errors": 0,
+    "successor_dp": true,
+    "successor_color_errors": 0
+  },
+  "ordered": {
+    "raw_dp": false,
+    "first_irq_status": null,
+    "current": 64,
+    "status": 224,
+    "color_changed": 0,
+    "depth_changed": 0,
+    "target_color_errors": 0,
+    "successor_dp": false,
+    "successor_color_errors": 0
+  },
+  "rgba16": {
+    "raw_dp": true,
+    "first_irq_status": 128,
+    "current": 64,
+    "status": 128,
+    "color_changed": 40,
+    "depth_changed": 0,
+    "target_color_errors": 0,
+    "successor_dp": true,
+    "successor_color_errors": 0
+  },
+  "unsupported": {
+    "raw_dp": false,
+    "first_irq_status": null,
+    "current": 64,
+    "status": 224,
+    "color_changed": 0,
+    "depth_changed": 0,
+    "target_color_errors": 0,
+    "successor_dp": false,
+    "successor_color_errors": 0
+  }
+}
