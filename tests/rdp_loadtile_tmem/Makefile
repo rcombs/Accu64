@@ -17,8 +17,13 @@ N64_TOOLFLAGS += --size 2M
 all: loadtile-tmem.z64
 
 build/loadtile-tmem.elf: build/guest.o
+build/loadtile-reversed-t.elf: build/reversed_guest.o
+
+build/reversed_guest.o: guest.c
+	@mkdir -p $(@D)
+	$(CC) -c $(CFLAGS) -DACCU64_LOADTILE_REVERSED_T -o $@ $<
 
 clean:
-	rm -rf build loadtile-tmem.z64
+	rm -rf build loadtile-tmem.z64 loadtile-reversed-t.z64
 
 -include build/*.d

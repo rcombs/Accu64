@@ -3,11 +3,18 @@
 #include <usb.h>
 
 enum {
-    MAGIC = 0x544c5431, TEXELS = 2048, SEEDS = 2, MODES = 7, SOURCE_WORDS = 1024, GUARDS = 32,
-    WAIT_LIMIT = 3750000, CLAIM_LIMIT = 2000000, UPLOAD = 0, READBACK = 1, PHASES = 2,
+    MAGIC = 0x544c5431, TEXELS = 2048, SEEDS = 2, SOURCE_WORDS = 1024, GUARDS = 32,
+    WAIT_LIMIT = 3750000, CLAIM_LIMIT = 2000000, UPLOAD = 0, READBACK = 1,
 };
+#ifdef ACCU64_LOADTILE_REVERSED_T
+enum { VERSION = 2, MODES = 3, PHASES = 3, PRIME = 2, STAMP_SIDE = 8,
+       UPLOAD_WORDS = 28, TRIAL_BYTES = 4352, PACKET_BYTES = 26200 };
+#else
+enum { VERSION = 1, MODES = 7, PHASES = 2, UPLOAD_WORDS = 24,
+       TRIAL_BYTES = 4264, PACKET_BYTES = 59776 };
+#endif
 enum { DPC_START, DPC_END, DPC_CURRENT, DPC_STATUS, DPC_CLOCK, DPC_BUFBUSY, DPC_PIPEBUSY, DPC_TMEM };
-enum { BAD_START = 1, BAD_UPLOAD = 2, BAD_READBACK = 4, BAD_RDRAM = 8 };
+enum { BAD_START = 1, BAD_UPLOAD = 2, BAD_READBACK = 4, BAD_RDRAM = 8, BAD_MARKER = 16, BAD_PRIME = 32 };
 static const uint32_t pending = 0x740u, mi_dp = 0x20u, mi_sp = 1u;
 static const uint16_t prefill = 0x17de, guard = 0xdffe;
 
@@ -19,14 +26,23 @@ static volatile uint32_t *const vi = (void *)0xa4400000u, *const ai = (void *)0x
 static _Alignas(64) uint16_t primer[TEXELS], source[SOURCE_WORDS + 2 * GUARDS];
 static _Alignas(64) uint16_t frame[TEXELS + 2 * GUARDS];
 static _Alignas(64) uint32_t upload[32], copy[20];
+#ifdef ACCU64_LOADTILE_REVERSED_T
+static _Alignas(64) uint32_t prime[16];
+static _Alignas(64) uint16_t marker_surface[STAMP_SIDE * STAMP_SIDE + 2 * GUARDS];
+static const uint16_t marker_color = 0x003f;
+#endif
 
 struct control {
     unsigned bits, t, tmem;
 };
 
 static const struct control controls[MODES] = {
+#ifdef ACCU64_LOADTILE_REVERSED_T
+    {0, 0, 0x2f}, {16, 0, 0}, {4, 0, 0x2f},
+#else
     {0, 0, 0}, {16, 0, 0}, {8, 0, 0},
     {16, 1, 8}, {8, 1, 8}, {4, 0, 0}, {4, 1, 8},
+#endif
 };
 
 struct dpc_state {
@@ -42,16 +58,22 @@ struct trial {
     uint32_t mode, seed, bits, t, tmem, failure, output_guards, source_mismatches;
     struct phase phase[PHASES];
     uint16_t pixels[TEXELS];
+#ifdef ACCU64_LOADTILE_REVERSED_T
+    uint32_t load_w0, load_w1, marker_errors, marker_guards, marker;
+#endif
 };
 
 static _Alignas(16) struct {
     uint32_t magic, version, ready, failed, completed, tv, source, primer, frame,
              upload, copy, entry_sp, entry_dp, entry_mi, entry_pi, entry_si, entry_ai,
              entry_ai_len, vi_control, timeout;
+#ifdef ACCU64_LOADTILE_REVERSED_T
+    uint32_t prime, marker_surface;
+#endif
     struct trial trial[MODES][SEEDS];
 } report;
-_Static_assert(sizeof(struct phase) == 68 && sizeof(struct trial) == 4264, "Row layout");
-_Static_assert(sizeof report == 59776, "USB packet layout");
+_Static_assert(sizeof(struct phase) == 68 && sizeof(struct trial) == TRIAL_BYTES, "Row layout");
+_Static_assert(sizeof report == PACKET_BYTES, "USB packet layout");
 
 static uint32_t bus(const void *p)
 {
@@ -84,7 +106,59 @@ static void prepare_source(void)
     data_cache_hit_writeback(source, sizeof source);
 }
 
-static void prepare_trial(const struct control *config, unsigned seed)
+#ifdef ACCU64_LOADTILE_REVERSED_T
+static void prepare_probe(struct trial *r, const struct control *config)
+{
+    /* Use the requested YUV4 source and tile descriptor in the matched
+       NOP and reversed-T arms. The source and marker buffers are ours. */
+    const bool legal = config->bits == 16;
+    r->load_w0 = legal ? 0xf4000000 : config->bits ? 0x34353637 : 0;
+    r->load_w1 = legal ? 0x0000c00c : config->bits ? 0x38394142 : 0;
+    const uint32_t commands[] = {
+        0xe7000000, 0,
+        0xef000000, 0,
+        legal ? 0xfd10003f : 0xfd20030a, bus(source + GUARDS),
+        legal ? 0xf5100200 : 0xf578202f, legal ? 0 : 0x00253578,
+        0xf2000000, legal ? 0 : 0x0003c03c,
+        0xe6000000, 0,
+        r->load_w0, r->load_w1,
+        0xe7000000, 0,
+        0xff100007, bus(marker_surface + GUARDS),
+        0xed000000, 0x00020020,
+        0xef300000, 0,
+        0xf7000000, ((uint32_t)marker_color << 16) | marker_color,
+        0xf6014014, 0x00008008,
+        0xe9000000, 0,
+    };
+    _Static_assert(sizeof commands == UPLOAD_WORDS * 4, "Probe END");
+    memcpy(upload, commands, sizeof commands);
+
+    volatile uint16_t *const f = UncachedAddr(marker_surface);
+    for (unsigned i = 0; i < STAMP_SIDE * STAMP_SIDE + 2 * GUARDS; ++i)
+        f[i] = i >= GUARDS && i < GUARDS + STAMP_SIDE * STAMP_SIDE ? prefill : guard;
+}
+
+static void read_marker(struct trial *r)
+{
+    const volatile uint16_t *const f = UncachedAddr(marker_surface);
+    r->marker = f[GUARDS + 3 * STAMP_SIDE + 3];
+    for (unsigned y = 0; y < STAMP_SIDE; ++y)
+        for (unsigned x = 0; x < STAMP_SIDE; ++x) {
+            const bool painted = x >= 2 && x <= 5 && y >= 2 && y <= 5;
+            r->marker_errors += f[GUARDS + y * STAMP_SIDE + x] != (painted ? marker_color : prefill);
+        }
+    for (unsigned i = 0; i < GUARDS; ++i) {
+        r->marker_guards += f[i] != guard;
+        r->marker_guards += f[GUARDS + STAMP_SIDE * STAMP_SIDE + i] != guard;
+    }
+}
+#endif
+
+static void prepare_trial(const struct control *config, unsigned seed
+#ifdef ACCU64_LOADTILE_REVERSED_T
+                          , struct trial *r
+#endif
+)
 {
     for (unsigned i = 0; i < TEXELS; ++i)
         primer[i] = tag(seed, i);
@@ -106,7 +180,15 @@ static void prepare_trial(const struct control *config, unsigned seed)
         0xf5101000, 7u << 24, /* Tile 7, eight qwords per row. */
         0xe6000000, 0,
         0xf4000000, (7u << 24) | (31u * 4u << 12) | (63u * 4u),
+#ifdef ACCU64_LOADTILE_REVERSED_T
+        0xe9000000, 0,
+#endif
     };
+#ifdef ACCU64_LOADTILE_REVERSED_T
+    memcpy(prime, seed_commands, sizeof seed_commands);
+    data_cache_hit_writeback(prime, sizeof prime);
+    prepare_probe(r, config);
+#else
     memcpy(upload, seed_commands, sizeof seed_commands);
 
     /* All probe arms use the same bytes in RDRAM, width 64, and tile
@@ -125,6 +207,7 @@ static void prepare_trial(const struct control *config, unsigned seed)
         memset(upload + 12, 0, sizeof probe);
     upload[22] = 0xe9000000;
     upload[23] = 0;
+#endif
     data_cache_hit_writeback(upload, sizeof upload);
 
     const uint32_t readback_commands[] = {
@@ -221,13 +304,17 @@ static bool quiet_ai(void)
 int main(void)
 {
     report.magic = MAGIC;
-    report.version = 1;
+    report.version = VERSION;
     report.tv = get_tv_type();
     report.source = bus(source + GUARDS);
     report.primer = bus(primer);
     report.frame = bus(frame + GUARDS);
     report.upload = bus(upload);
     report.copy = bus(copy);
+#ifdef ACCU64_LOADTILE_REVERSED_T
+    report.prime = bus(prime);
+    report.marker_surface = bus(marker_surface + GUARDS);
+#endif
     report.entry_sp = *sp;
     report.entry_dp = dp[DPC_STATUS];
     report.entry_mi = *mi;
@@ -260,11 +347,26 @@ int main(void)
                     r->bits = config->bits;
                     r->t = config->t;
                     r->tmem = config->tmem;
+#ifdef ACCU64_LOADTILE_REVERSED_T
+                    prepare_trial(config, seed, r);
+                    if (!submit(&r->phase[PRIME], prime, 14))
+                        r->failure |= BAD_PRIME;
+                    else {
+                        if (!submit(&r->phase[UPLOAD], upload, UPLOAD_WORDS))
+                            r->failure |= BAD_UPLOAD;
+                        read_marker(r);
+                        if (r->marker_errors || r->marker_guards)
+                            r->failure |= BAD_MARKER;
+                        if (!(r->failure & BAD_UPLOAD) && !submit(&r->phase[READBACK], copy, 18))
+                            r->failure |= BAD_READBACK;
+                    }
+#else
                     prepare_trial(config, seed);
-                    if (!submit(&r->phase[UPLOAD], upload, 24))
+                    if (!submit(&r->phase[UPLOAD], upload, UPLOAD_WORDS))
                         r->failure |= BAD_UPLOAD;
                     else if (!submit(&r->phase[READBACK], copy, 18))
                         r->failure |= BAD_READBACK;
+#endif
                     read_pixels(r);
                     report.failed |= r->failure;
                     ++report.completed;

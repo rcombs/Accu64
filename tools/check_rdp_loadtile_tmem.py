@@ -7,11 +7,15 @@ import struct
 
 MAGIC = 0x544c5431
 SIZE = 59776
+REVERSED_T_SIZE = 26200
 TEXELS = 2048
 MODES = ("seed", "rgba16-origin", "rgba8-origin", "rgba16-offset", "rgba8-offset",
          "four-origin", "four-offset")
 GEOMETRY = ((0, 0, 0), (16, 0, 0), (8, 0, 0), (16, 1, 8), (8, 1, 8), (4, 0, 0), (4, 1, 8))
 PHASES = ("upload", "readback")
+REVERSED_MODES = ("nop", "rgba16-origin", "yuv4-reversed-t")
+REVERSED_GEOMETRY = ((0, 0, 0x2f), (16, 0, 0), (4, 0, 0x2f))
+REVERSED_TARGETS = ((0, 0), (0xf4000000, 0x0000c00c), (0x34353637, 0x38394142))
 DPC = ("start", "end", "current", "status", "mi", "clock", "buffer_busy", "pipe_busy", "tmem")
 
 
@@ -55,29 +59,44 @@ def phase(raw, offset):
                 settled=dict(zip(DPC, registers, strict=True)), post_ack_mi=ack)
 
 
-def trial(raw, number):
-    offset = 80 + number * 4264
+def trial(raw, number, reversed_t=False):
+    phases = (*PHASES, "prime") if reversed_t else PHASES
+    modes, geometry = (REVERSED_MODES, REVERSED_GEOMETRY) if reversed_t else (MODES, GEOMETRY)
+    offset = 88 + number * 4352 if reversed_t else 80 + number * 4264
     mode, seed, bits, t, tmem, failure, guards, source_mismatches = struct.unpack_from(">8I", raw, offset)
-    if (mode, seed) != divmod(number, 2) or (bits, t, tmem) != GEOMETRY[mode]:
+    if (mode, seed) != divmod(number, 2) or (bits, t, tmem) != geometry[mode]:
         raise ValueError(f"Wrong trial identity for slot {number}")
-    phases = {name: phase(raw, offset + 32 + i * 68) for i, name in enumerate(PHASES)}
-    pixels = struct.unpack_from(">2048H", raw, offset + 168)
-    return dict(mode=MODES[mode], seed=seed, bits=bits, t=t, tmem_qword=tmem, failure=failure,
-                source_mismatches=source_mismatches, frame_guard_mismatches=guards,
-                phases=phases, pixels=list(pixels))
+    samples = {name: phase(raw, offset + 32 + i * 68) for i, name in enumerate(phases)}
+    pixels = struct.unpack_from(">2048H", raw, offset + 32 + len(phases) * 68)
+    row = dict(mode=modes[mode], seed=seed, bits=bits, t=t, tmem_qword=tmem, failure=failure,
+               source_mismatches=source_mismatches, frame_guard_mismatches=guards,
+               phases=samples, pixels=list(pixels))
+    if reversed_t:
+        w0, w1, errors, marker_guards, marker = struct.unpack_from(">5I", raw, offset + 4332)
+        if (w0, w1) != REVERSED_TARGETS[mode]:
+            raise ValueError(f"Unexpected load command in slot {number}")
+        row.update(load_command=[w0, w1], marker=marker, marker_mismatches=errors,
+                   marker_guard_mismatches=marker_guards)
+        if samples["prime"] and samples["upload"]:
+            row["upload_tmem_counter_delta"] = (samples["upload"]["settled"]["tmem"] -
+                                                samples["prime"]["settled"]["tmem"])
+    return row
 
 
 def decode(raw):
-    if len(raw) != SIZE:
-        raise ValueError(f"Expected {SIZE} bytes, got {len(raw)}")
+    if len(raw) not in (SIZE, REVERSED_T_SIZE):
+        raise ValueError(f"Unexpected packet size {len(raw)}")
     (magic, version, ready, failed, completed, tv, source, primer, frame, upload, copy,
      sp, dpc, mi, pi, si, ai, ai_len, vi, timeout) = struct.unpack_from(">20I", raw)
-    if (magic, version, ready) != (MAGIC, 1, 1) or completed > 14:
+    reversed_t = len(raw) == REVERSED_T_SIZE
+    if (magic, version, ready) != (MAGIC, 2 if reversed_t else 1, 1) or completed > (6 if reversed_t else 14):
         raise ValueError("Invalid LoadTile report header")
+    addresses = dict(source=source, primer=primer, frame=frame, upload=upload, copy=copy)
+    if reversed_t:
+        addresses["prime"], addresses["marker"] = struct.unpack_from(">2I", raw, 80)
     return dict(failed=failed, completed=completed, tv=tv, vi_control=vi, timeout=timeout,
-                addresses=dict(source=source, primer=primer, frame=frame, upload=upload, copy=copy),
-                entry=dict(sp=sp, dpc=dpc, mi=mi, pi=pi, si=si, ai=ai, ai_len=ai_len),
-                trials=[trial(raw, n) for n in range(completed)])
+                addresses=addresses, entry=dict(sp=sp, dpc=dpc, mi=mi, pi=pi, si=si, ai=ai, ai_len=ai_len),
+                trials=[trial(raw, n, reversed_t) for n in range(completed)])
 
 
 def completed_phase(p):
@@ -119,8 +138,9 @@ def summarize(result):
         changed = mapped_words(row)
         summary["changed_halfwords"] = len(changed) if changed is not None else None
         summary["writes"] = changed
-        summary["local_rows_and_neighbors"] = local_rows(row)
-        if row["bits"] == 4 and changed is not None:
+        if "load_command" not in row:
+            summary["local_rows_and_neighbors"] = local_rows(row)
+        if row["bits"] == 4 and changed is not None and "load_command" not in row:
             geometry = row["mode"].split("-")[1]
             base = row["tmem_qword"] * 4
             summary["matched_control"] = {}
@@ -136,28 +156,41 @@ def summarize(result):
 
 
 def check_completion(result):
-    if result["failed"] or result["completed"] != 14 or result["tv"] != 1 or result["vi_control"]:
-        raise ValueError(f"Guest failure {result['failed']:#x}; completed {result['completed']} of 14")
     a = result["addresses"]
-    if a["source"] & 63 or a["primer"] & 63 or a["frame"] & 63:
-        raise ValueError("Source, primer or readback lost alignment")
+    reversed_t = "prime" in a
+    expected_count = 6 if reversed_t else 14
+    completion_failure = result["failed"] & ~16 if reversed_t else result["failed"]
+    if result["tv"] != 1 or result["vi_control"]:
+        raise ValueError("Expected quiet NTSC video")
+    aligned = ("source", "primer", "frame", "marker") if reversed_t else ("source", "primer", "frame")
+    if any(a[k] & 63 for k in aligned):
+        raise ValueError("Source or surface lost alignment")
+    ranges = {"prime": (a["prime"], 56), "upload": (a["upload"], 112)} if reversed_t else {
+        "upload": (a["upload"], 96),
+    }
+    ranges["readback"] = (a["copy"], 72)
     for row in result["trials"]:
-        if row["failure"] or row["source_mismatches"] or row["frame_guard_mismatches"]:
-            raise ValueError(f"RDRAM or trial guard failed for {row['mode']}, seed {row['seed']}")
-        for name, size in zip(PHASES, (96, 72), strict=True):
+        if row["source_mismatches"] or row["frame_guard_mismatches"] or row.get("marker_guard_mismatches", 0):
+            raise ValueError(f"RDRAM guard failed for {row['mode']}, seed {row['seed']}")
+        for name, (start, size) in ranges.items():
             p = row["phases"][name]
-            if not completed_phase(p):
-                raise ValueError(f"Did not complete {name} for {row['mode']}")
-            start = a["copy" if name == "readback" else name]
+            if not p or not p["terminal_current"]:
+                raise ValueError(f"No terminal CURRENT for {row['mode']}, {name}")
+            if not p["raw_dp"]:
+                raise ValueError(f"No raw MI.DP for {row['mode']}, {name}")
+            if p["post_ack_mi"] & 0x20:
+                raise ValueError(f"MI.DP remained set on ACK for {row['mode']}, {name}")
             s = p["settled"]
             if ((s["start"], s["end"], s["current"]) != (start, start + size, start + size)
                     or s["status"] & 0x742 or not s["mi"] & 0x20):
                 raise ValueError(f"Incorrect DPC tuple for {row['mode']}, {name}")
+    if completion_failure or result["completed"] != expected_count:
+        raise ValueError(f"Guest failure {result['failed']:#x}; completed {result['completed']} of {expected_count}")
 
 
 def expected_pixels(row):
     pixels = [tag(row["seed"], i) for i in range(TEXELS)]
-    if not row["bits"]:
+    if not row["bits"] or row["mode"] == "yuv4-reversed-t":
         return pixels
     base = row["tmem_qword"] * 4
     stride = 64 if row["bits"] == 16 else 32
@@ -178,6 +211,8 @@ def expected_pixels(row):
 
 def check_contents(result):
     for row in result["trials"]:
+        if "marker" in row and (row["marker_mismatches"] or row["marker"] != 0x003f):
+            raise ValueError(f"No correct trailing marker for {row['mode']}, seed {row['seed']}")
         for i, (observed, expected) in enumerate(zip(row["pixels"], expected_pixels(row), strict=True)):
             if observed != expected:
                 raise ValueError(f"{row['mode']} seed {row['seed']}: TMEM halfword {i:#05x} "
@@ -190,7 +225,7 @@ def main():
     parser.add_argument("--summary", action="store_true", help="include all changed words and local neighbor rows")
     parser.add_argument("--check-completion", action="store_true",
                         help="check both DPC ranges, raw IRQs, ACKs and RDRAM guards")
-    parser.add_argument("--check", action="store_true", help="also check all qualified TMEM halfwords")
+    parser.add_argument("--check", action="store_true", help="also check all qualified TMEM halfwords and any trailing marker")
     args = parser.parse_args()
     try:
         decoded = decode(args.packet.read_bytes())
