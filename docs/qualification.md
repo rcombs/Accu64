@@ -4963,6 +4963,12 @@ That leaves its tag readback unavailable. The earlier research
 ROM qualifies the isolated probe and marker without this
 additional tagged COPY phase. The archive retains both comparisons,
 exact loaded components, raw packets and separate phase timings.
+The initial cold main `f019002` and exact repeat of candidate
+`9cc0759` match all 872 default outcomes. The first candidate run
+flagged a P2 reply or presence mismatch in #539. A main repeat
+captured the documented #1144 mixed snapshot. All four transcripts
+are retained. The default ROMs differ only in the displayed revision
+and header checksum. The existing scoring bounds stay in effect.
 [Fixture and decoder](rdp.md#yuv4-loadtile-with-reversed-t)
 
 ## 4-bit LoadTile around a draw burst
