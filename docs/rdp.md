@@ -2279,6 +2279,40 @@ Omit `--summary` for each Count aperture and raw register
 sample.
 [Console qualification](qualification.md#short-width-one-rgba16-loadblock)
 
+### Paced LoadBlock and PipeSync
+
+The standalone `load-pipe.z64` compares one upload in the final
+group with an upload in each of 16 groups. Each of those arms runs
+with and without a PipeSync after the LoadBlock slot. All four use
+the same prologue, LoadSync slots, qword counts and 384-Count END
+schedule. The test uses width-one RGBA16 sources and covers 2,048
+bytes at DXT 256 and 3,200 bytes at DXT 103. SP, AI and scanout are
+idle during the measurements.
+
+Each END write has a preceding CURRENT, END, STATUS, raw MI and TMEM
+counter sample. Four more snapshots and an independent terminal
+CURRENT bracket follow the final data offer. The only FullSync
+arrives in a separate END extension after a fixed wait with raw
+MI.DP clear. The decoder reports its CURRENT and raw DP edges
+separately and checks the ACK. A subsequent COPY verifies two rows
+of uniquely tagged texels, the source, and the framebuffer guards.
+
+```sh
+gmake -C tests/rdp_load_pipe N64_INST=/path/to/pinned/libdragon
+python3 tools/check_rdp_load_pipe.py report.bin --summary --json measurements.json \
+  --timing-reference tests/rdp_load_pipe/timing-reference.json
+```
+
+Reciprocal passes keep signed repeated-minus-single and
+PipeSync-minus-NOP contrasts. The timing reference checks the
+repeated-minus-single unread bytes at four cuts and final-data
+END-to-CURRENT delay, with and without PipeSync. The reference
+compares whole Count brackets. The PipeSync-only contrasts and
+the separate FullSync interval remain observations. The existing
+#1135 draw/bulk/NOP comparison provides an independent paced
+workload with FullSync.
+[Console qualification](qualification.md#paced-loadblock-and-pipesync)
+
 ### Two RGBA16 uploads before COPY readback
 
 The standalone `tmem-dependency.z64` uses private RGBA16

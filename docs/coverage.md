@@ -39,6 +39,7 @@ until it has been run under those conditions.
 | Standalone | [Opaque RGBA16 width and END cadence](rdp.md#opaque-rgba16-width-and-end-cadence) | Span and width controls, near and far depth, read × Z contrasts, paced cursor cuts and separate raw DP tail |
 | Standalone | [RGBA16 framebuffer word alignment](rdp.md#framebuffer-word-alignment-companion) | Six versus seven words at fixed coverage, image-read off/on, signed cursor and raw DP intervals, and framebuffer guards |
 | 1100 | [Texture-load completion](rdp.md#texture-load-completion) | Matched NOP, LoadSync and LoadBlock timing, RGBA16 COPY control and TMEM publication |
+| Standalone | [Paced LoadBlock and PipeSync](rdp.md#paced-loadblock-and-pipesync) | Reciprocal single/repeated uploads with matched ENDs, unread CURRENT before FullSync, and separate raw DP and tagged readback |
 | Standalone | [Two RGBA16 uploads before COPY readback](rdp.md#two-rgba16-uploads-before-copy-readback) | Individually tagged TMEM suffix, matched NOP and PipeSync, single uploads, uncached source and framebuffer guards |
 | Standalone | [In-flight LoadBlock destination redirect](rdp.md#in-flight-loadblock-destination-redirect) | Indexed tags in both banks, SetTile versus SetTextureImage and distinct load tile, matched NOP and three sync controls |
 | Standalone | [Paced END-only LoadBlock redirect](rdp.md#paced-end-only-loadblock-redirect) | Bulk and paced two-bank redirects, same-extent image and tile controls, signed END and completion brackets |
