@@ -1,0 +1,242 @@
+#include <libdragon.h>
+#include <stdint.h>
+#include <usb.h>
+
+enum {
+    MAGIC = 0x46345332, WIDTH = 64, HEIGHT = 24, BODY = WIDTH * HEIGHT / 2,
+    SKIRT = 16, SRAM_WORDS = BODY + 2 * SKIRT,
+    POLL = 128, SHORT_LIMIT = 750000, MI_DP = 0x20,
+    PRIMER_COLOR = 0x17c1, TARGET_COLOR = 0x59a7, NEXT_COLOR = 0xe801,
+};
+enum { START, END, CURRENT, STATUS };
+enum { INVERTED, QUARTER, EQUAL, ORDERED, RGBA16, UNSUPPORTED };
+enum { PRIMER, TARGET, SUCCESSOR, LISTS, WORDS = 16 };
+
+static volatile uint32_t *const dp = (void *)0xa4100000u;
+static volatile uint32_t *const mi_mode = (void *)0xa4300000u;
+static volatile const uint32_t *const mi = (void *)0xa4300008u;
+static volatile const uint32_t *const sp = (void *)0xa4040010u;
+static volatile const uint32_t *const vi = (void *)0xa4400000u;
+static volatile const uint32_t *const ai = (void *)0xa4500000u;
+static const volatile uint32_t variant_config = FILL_CASE;
+static _Alignas(64) uint32_t commands[LISTS][WORDS];
+static _Alignas(64) uint32_t surface[LISTS][SRAM_WORDS], depth[SRAM_WORDS];
+
+struct observation {
+    uint32_t lo, hi, start, end, current, status, mi;
+};
+struct run {
+    uint32_t issue_lo, issue_hi, fetch_lo, fetch_hi, irq_lo, irq_hi, ack, guards;
+    struct observation opening, first_irq, settled;
+};
+static _Alignas(16) struct {
+    uint32_t magic, version, ready, variant, failed, hold;
+    uint32_t ylo, yhi, image_size, other_mode, original_sp, original_dp;
+    uint32_t vi_control, ai_status, color_changed, depth_changed;
+    uint32_t target_color_errors, prime_color_errors, successor_color_errors, depth_guards;
+    uint32_t offered[LISTS], framebuffer[LISTS], depth_address, reserved;
+    struct run list[LISTS];
+} report;
+_Static_assert(sizeof(struct run) == 116 && sizeof report == 460, "Snapshot packet");
+
+static void sync_bus(void)
+{
+    __asm__ volatile("sync" ::: "memory");
+}
+
+static uint32_t seed(unsigned surface_index, unsigned word)
+{
+    return (0x29653491u + (surface_index << 24)) ^ word * 0x0003ac19u;
+}
+
+static void initialize(unsigned index, uint32_t *image)
+{
+    volatile uint32_t *const dst = UncachedAddr(image);
+    for (unsigned i = 0; i < SRAM_WORDS; ++i)
+        dst[i] = seed(index, i);
+}
+
+static unsigned guards(unsigned index, const uint32_t *image)
+{
+    volatile const uint32_t *const src = UncachedAddr(image);
+    unsigned errors = 0;
+    for (unsigned i = 0; i < SKIRT; ++i) {
+        errors += src[i] != seed(index, i);
+        errors += src[SKIRT + BODY + i] != seed(index, SKIRT + BODY + i);
+    }
+    return errors;
+}
+
+static unsigned changed(unsigned index, const uint32_t *image)
+{
+    volatile const uint32_t *const src = UncachedAddr(image);
+    unsigned count = 0;
+    for (unsigned i = SKIRT; i < SKIRT + BODY; ++i)
+        count += src[i] != seed(index, i);
+    return count;
+}
+
+static unsigned check_color(unsigned index, uint16_t color, unsigned xmin,
+                            unsigned xmax, unsigned ymin, unsigned ymax)
+{
+    volatile const uint16_t *const src = UncachedAddr(surface[index] + SKIRT);
+    unsigned errors = 0;
+    for (unsigned y = 0; y < HEIGHT; ++y)
+        for (unsigned x = 0; x < WIDTH; ++x) {
+            const unsigned i = y * WIDTH + x;
+            const uint32_t background = seed(index, SKIRT + i / 2);
+            const uint16_t expected = x >= xmin && x <= xmax && y >= ymin && y <= ymax
+                ? color : (uint16_t)(background >> ((i & 1) ? 0 : 16));
+            errors += src[i] != expected;
+        }
+    return errors;
+}
+
+static uint32_t xy(unsigned x, unsigned y)
+{
+    return (x << 12) | y;
+}
+
+static void build(unsigned list, unsigned size, unsigned ylo, unsigned yhi,
+                  unsigned mode, unsigned x0, unsigned y0, unsigned x1, unsigned y1,
+                  uint16_t color)
+{
+    const uint32_t words[WORDS] = {
+        0xe7000000, 0,                                              // PipeSync
+        0xff000000 | (size << 19) | (WIDTH - 1), report.framebuffer[list],
+        0xfe000000, report.depth_address,
+        0xed000000 | xy(4 * 4, ylo), xy(60 * 4, yhi),
+        0xef300000, mode,                                           // FILL cycle
+        0xf7000000, (uint32_t)color << 16 | color,
+        0xf6000000 | xy(4 * x1, 4 * y1), xy(4 * x0, 4 * y0),
+        0xe9000000, 0,
+    };
+    memcpy(commands[list], words, sizeof words);
+    data_cache_hit_writeback(commands[list], sizeof words);
+}
+
+static struct observation sample(uint32_t epoch)
+{
+    struct observation s;
+    s.lo = TICKS_READ() - epoch;
+    s.mi = *mi;
+    s.start = dp[START];
+    s.current = dp[CURRENT];
+    s.status = dp[STATUS];
+    s.end = dp[END];
+    s.hi = TICKS_READ() - epoch;
+    return s;
+}
+
+static void submit(unsigned list, bool hold)
+{
+    struct run *const run = &report.list[list];
+    const uint32_t end = report.offered[list] + WORDS * 4;
+    dp[START] = report.offered[list];
+    sync_bus();
+    const uint32_t epoch = TICKS_READ();
+    run->issue_lo = TICKS_READ() - epoch;
+    dp[END] = end;
+    sync_bus();
+    run->issue_hi = TICKS_READ() - epoch;
+    struct observation s = sample(epoch);
+    run->opening = s;
+
+    const uint32_t until = run->issue_hi + (hold ? report.hold : SHORT_LIMIT);
+    for (;;) {
+        if (!run->fetch_hi) {
+            if (s.current == end)
+                run->fetch_hi = s.hi;
+            else
+                run->fetch_lo = s.lo;
+        }
+        if (!run->irq_hi) {
+            if (s.mi & MI_DP) {
+                run->irq_hi = s.hi;
+                run->first_irq = s;
+            } else {
+                run->irq_lo = s.lo;
+            }
+        }
+        if ((!hold && run->irq_hi) || s.lo >= until)
+            break;
+        const uint32_t next = s.hi + POLL;
+        while (TICKS_READ() - epoch < next) {}
+        s = sample(epoch);
+    }
+    run->settled = s;
+    if (run->irq_hi) {
+        *mi_mode = 0x800;
+        sync_bus();
+        run->ack = *mi;
+    }
+}
+
+static void run(unsigned variant)
+{
+    for (unsigned i = 0; i < LISTS; ++i) {
+        report.offered[i] = PhysicalAddr(commands[i]);
+        report.framebuffer[i] = PhysicalAddr(surface[i] + SKIRT);
+        initialize(i, surface[i]);
+    }
+    report.depth_address = PhysicalAddr(depth + SKIRT);
+    initialize(LISTS, depth);
+    sync_bus();
+
+    build(PRIMER, 2, 0, 4 * HEIGHT, 0, 8, 1, 11, 1, PRIMER_COLOR);
+    build(SUCCESSOR, 2, 0, 4 * HEIGHT, 0, 12, 2, 15, 2, NEXT_COLOR);
+    report.ylo = 20;
+    report.yhi = variant == INVERTED ? 8 : variant == QUARTER ? 19 : variant == EQUAL ? 20 : 36;
+    report.image_size = variant == RGBA16 ? 2 : 0;
+    report.other_mode = variant == RGBA16 ? 0 : variant == UNSUPPORTED ? 0x40 : 0x50;
+    build(TARGET, report.image_size, report.ylo, report.yhi, report.other_mode,
+          8, 3, 27, 11, TARGET_COLOR);
+
+    submit(PRIMER, false);
+    report.prime_color_errors = check_color(PRIMER, PRIMER_COLOR, 8, 11, 1, 1);
+    if (!report.list[PRIMER].irq_hi || report.list[PRIMER].ack & MI_DP ||
+        report.prime_color_errors) {
+        report.failed = 2;
+        return;
+    }
+    submit(TARGET, true);
+    report.color_changed = changed(TARGET, surface[TARGET]);
+    report.depth_changed = changed(LISTS, depth);
+    if (variant == RGBA16)
+        report.target_color_errors = check_color(TARGET, TARGET_COLOR, 8, 27, 5, 8);
+    if (report.list[TARGET].irq_hi && !(report.list[TARGET].ack & MI_DP))
+        submit(SUCCESSOR, false);
+    report.successor_color_errors = report.list[SUCCESSOR].issue_hi
+        ? check_color(SUCCESSOR, NEXT_COLOR, 12, 15, 2, 2)
+        : changed(SUCCESSOR, surface[SUCCESSOR]);
+
+    for (unsigned i = 0; i < LISTS; ++i)
+        report.list[i].guards = guards(i, surface[i]);
+    report.depth_guards = guards(LISTS, depth);
+}
+
+int main(void)
+{
+    report.magic = MAGIC;
+    report.version = 1;
+    report.variant = variant_config;
+    report.hold = TICKS_FROM_MS(80);
+    disable_interrupts();
+    report.original_sp = *sp;
+    report.original_dp = dp[STATUS];
+    report.vi_control = vi[0];
+    report.ai_status = ai[3];
+    if ((report.original_sp & 0xd) == 1 && !(report.original_dp & 0x742) && !(*mi & 0x21)) {
+        dp[STATUS] = 0x15;
+        sync_bus();
+        run(report.variant);
+    } else {
+        report.failed = 1;
+    }
+    report.ready = 1;
+    data_cache_hit_writeback(&report, sizeof report);
+    enable_interrupts();
+    if (usb_initialize())
+        usb_write(DATATYPE_RAWBINARY, &report, sizeof report);
+    for (;;) {}
+}
