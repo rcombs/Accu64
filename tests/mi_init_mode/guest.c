@@ -97,7 +97,9 @@ static void measure(struct row *r, unsigned arm)
     volatile struct sample *const out = (void *)(dmem + SCRATCH);
     typedef void (*kernel)(uint32_t, uint32_t, volatile struct sample *);
     ((kernel)(uintptr_t)imem)(r->command, r->prearm_command, out);
-    r->sample = *out;
+    /* Read the local port with LW. A volatile structure copy can emit LD. */
+    r->sample = (struct sample){out->prime, out->prearm, out->lo, out->observed,
+                                out->hi, out->restore_first, out->restored};
     r->scratch_errors = (dmem[SCRATCH - 1] != CANARY) + (dmem[SCRATCH + WORDS] != CANARY);
     r->mi_intr = mi[2];
     r->dpc_current = dp[2];
