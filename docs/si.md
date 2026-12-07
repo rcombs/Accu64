@@ -850,6 +850,29 @@ the qualified NTSC direct-boot setup and authored tape.
 
 [Physical qualification and emulator comparisons](qualification.md#four-port-short-joybus-replies)
 
+### Mixed widths with a common final four-short READ
+
+The same standalone ROM also accepts a paired RX2 schedule of
+`0/0x4/0xF` and `0/0xC/0xF`. The timed READ is the middle
+exchange, with all four ports present. P3 returns three bytes in
+both arms. P4 returns four in the control and three in the `0xC`
+arm. Both schedules use `movie(mixed=True)`. Its middle P4 report
+has the same fourth byte, `54`, as the full seed. The checker
+verifies that the `0xC` reply retains that byte and that the final
+four-short exchange produces identical 64-byte PIF readback.
+
+```sh
+python3 tools/check_joybus_short_reply.py mixed-c.bin --mask 0xC \
+  --pair mixed-4.bin --check-timing
+```
+
+The decoder compares raw MI.SI for the middle READ separately
+from BUSY clear and the shared final READ. With automatic width
+selection, detected controller or replay limitations skip the
+shortened-width timing comparison after the ordinary SI and PIF
+checks. `--mask` requires the specified stimulus for a qualified
+replay. [Mixed-width qualification](qualification.md#mixed-width-joybus-read-with-a-common-final-packet)
+
 ## Direct PIF write completion ownership
 
 ID 559 is an on-demand companion to memory-map IDs 1265 and
