@@ -71,7 +71,7 @@ static bool pair_admission_run(struct dma_pair_admission_trial *t, bool autonomo
         }
         if (hi >= DMA_PAIR_PHASE_COUNT && !t->checkpoint.sp.hi)
             t->checkpoint = pair_dma_sample(start);
-        if (issued && (status & 0xfu) == 3u) {
+        if (first && (status & 0xfu) == 3u) {
             uint32_t irq_lo = TICKS_READ() - start;
             t->final_mi = *mi_interrupt;
             if (t->final_mi & MI_SP) {
