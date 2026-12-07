@@ -21,6 +21,90 @@ instruction-cache lines as its timed loop. Inlining that wait restored
 #1153 on the final ROM. #1157 passed the strict host timing checker on both
 cold runs and on the candidate's targeted rerun with the existing bounds.
 
+## Matched post-yield DPC wrap checkpoint
+
+Two cold direct SummerCart64 NTSC boots of ROM
+`41c3cd33c025a922812d03668680e7e64af96f7e1451a01f09f817459a0d2e18`
+used an Expansion Pak, four neutral ports and libdragon
+`e356bf3f56f7`. Each ran 20 arms with reciprocal visits. The
+native pin is `72b89fab2784484eca2be9198b6dbe4222f4c237e0093684880a03948a7104ec`,
+selecting ares `e5e1c3dd` and Mupen64Plus `07a2c10f`. Each
+native run uses the exact standalone ROM and completes all
+20 arms with matching depth, colors and guards. The upper
+and successor list hashes are `0DB82815` and `586B9BC8`.
+The guest submits the same writes in the same deadline
+windows and observes two SP interrupts and their ACKs.
+
+At the live wrap cut, both engines are tested against physical
+START/END/CURRENT `024800/025E60/026140`, both valid bits set,
+raw MI zero and SP_STATUS `343`. The accepted upper END
+`0285A0` leaves 13,408 bytes unread, and 5,728 bytes are offered
+to the lower range. Ares matches the cut in all four visits.
+Six of the eight physical visits also match its entire raw
+STATUS word `768`. The other two read `760`, with GCLK clear.
+The full raw samples and exact-match counts are retained.
+
+| Live wrapped milestone from release | N64 Count | Ares Count |
+| --- | ---: | ---: |
+| Pending bits clear | +1,235,502…+1,236,162 | +789,489…+789,764 |
+| CURRENT enters lower successor | +1,235,502…+1,236,162 | +789,489…+789,764 |
+| CURRENT reaches final END | +1,280,421…+1,281,089 | +822,129…+822,407 |
+| Raw MI.DP asserts | +1,291,367…+1,291,842 | +830,192…+830,470 |
+| Terminal CURRENT to raw MI.DP | +10,475…+11,215 | +7,791…+8,337 |
+
+Ares differs first at the post-old-END STATUS sample
+(`168` versus `1A8` on N64), then reaches the matched cut.
+The first resolved timing difference from that cut is
+successor admission, about 446,000 Count early. Terminal
+CURRENT is also early in the matched live linear control.
+The wrapped gap therefore survives with the same visible
+starting backlog and is also present in contiguous work.
+
+Mupen diverges by first yield, where CURRENT is `026A30`
+against `026140` on hardware. It has already cleared the latches
+by the live wrapped cut, so the decoder reports its staging
+difference with no matched timing grade. Both selected engines
+also lack the physical `F0` bytes of held prefetch at the frozen
+cut. The held and empty-old controls retain those independent
+results. The score uses the reciprocal hardware bracket
+envelope and preserves the individual samples.
+
+### Independent game and standalone holdouts
+
+The archived q117 and q119 parked packets still show both valid
+bits and upper CURRENT on hardware, with ares already in the
+lower range. The matched standalone cut measures the service gap
+that those unmatched initial states could not isolate.
+
+The q1036 receive-only packet retains the three-field interval
+and a 1,006,303-Count graphics receive. The combined RSP and
+renderer trial reaches within 1,376 unread bytes of the full
+hardware probe at final SP and still posts kernel DP 534,485
+Count earlier relative to final SP. The exact
+[long post-SP tail](#long-mapped-rdp-tail-after-final-sp) supplies
+the independent large-backlog test with true RSP offers,
+terminal CURRENT and raw DP. The one-slot VI mailbox fixture
+separately covers the resulting post deadline.
+
+The archived q1701 width-one timing trial replays both packets
+byte for byte. Its 16 priced uploads leave the 690-Count
+graphics receive and two-field result unchanged. The physical
+receive is 505,917 Count over the three-field interval. The
+[mapped pre-yield producer](#mapped-rdp-backlog-before-the-first-graphics-yield)
+retains the separate SP and END checkpoints, and the paced
+LoadBlock fixture retains the independent texture-service
+measurements. The matched wrap fixture has no timed texture
+uploads. These checks leave an unread-byte-only or texture-only
+explanation insufficient for the observed deadlines.
+
+Both complete default startup batches matched all 853 outcomes
+by ID. The independent #1157 checker found the same documented
+−808-byte opening in both. The exact standalone ROM, hardware
+wire and native packets, full-suite captures, and the re-decoded
+game holdouts are in
+`Accu64Validation/runs/41c3cd33c025a922812d03668680e7e64af96f7e1451a01f09f817459a0d2e18/`.
+[Fixture and decoder](rdp.md#matched-post-yield-dpc-wrap-checkpoint)
+
 ## Cold boot phase and drift
 
 Six original NTSC N64 runs used direct SummerCart64, Expansion Pak,
