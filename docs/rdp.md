@@ -3209,3 +3209,30 @@ python3 tools/check_rdp_fill4_triangle.py report.bin --json measurements.json \
 Count brackets record the sampling aperture. Exact Count values and
 individual early busy-bit transitions are telemetry.
 [Console qualification](qualification.md#rgba4-fill-triangle-writeback-and-fetch-backpressure)
+
+### Single-triangle raster controls
+
+The `moving-short` and `moving-long` cartridges each use one
+left-major RGBA4 FILL triangle with a moving major edge and a
+clipped, reversed Y split. The short list ends after the edge
+coefficients. The long list appends the same PipeSync, NOP tail and
+FullSync as the two-triangle fixture. The accepted `step-long`
+control uses a stepped minor edge and a one-column scissor. All
+three retain the independent RGBA16 successor and use private
+scratch RDRAM.
+
+With a reference packet, the checker reports `score_failures.raster`
+for the whole-image observations before and after the successor,
+the first color word and the 64-word prefix. It reports cursor,
+terminal STATUS, pending bits, marker and raw MI.DP under
+`score_failures.fifo_irq`. It also accepts the original 1,220-byte
+scout packets for these three variants. Count brackets remain
+available in both formats.
+
+```sh
+gmake -C tests/rdp_fill4_triangle N64_INST=/path/to/pinned/libdragon VARIANT=moving-short
+python3 -B tools/check_rdp_fill4_triangle.py report.bin \
+    --reference tests/rdp_fill4_triangle/reference.json
+```
+
+[Console qualification](qualification.md#single-triangle-rgba4-raster-controls)
