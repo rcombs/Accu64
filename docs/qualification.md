@@ -1023,6 +1023,60 @@ and 61 delay-slot cuts. Mupen core `5156cb4d0d40` observed
 and passed both synchronous controls. Mupen misses the
 asynchronous delay-slot coverage check for this schedule.
 
+## Cached zero-fill across a VI H_START write
+
+Standalone ROM
+`0c6b4bbeb69906d1d39130138c96ec86d9e28874ae0ae7ff8cae069cf88ac2ec`
+passed all 72 arms on three independent cold direct SummerCart64
+NTSC boots with libdragon `e356bf3f56f7`, an Expansion Pak and four
+neutral ports. All backing, victim, and guard checks passed. Every
+H_START write sampled raw VI_CURRENT `4` after `2`. The cursor
+records issued cached stores, with final backing visibility verified
+separately.
+
+| H_START arm | Initial victims | Bytes at halfline-4 write | Store issue, Count | Final index drain, Count |
+| --- | --- | ---: | ---: | ---: |
+| Zero throughout | Clean | 97,024 | 599,104–599,176 | 5,464–5,528 |
+| Zero throughout | Dirty | 94,208 | 605,312–605,344 | 5,531–5,538 |
+| Visible throughout | Clean | 87,808 | 664,626–665,125 | 6,581–6,654 |
+| Visible throughout | Dirty | 84,992 | 671,445–672,185 | 6,709–6,751 |
+| Visible → zero | Clean | 87,808 | 620,251–620,474 or 676,156–676,459 | 5,532–5,533 or 6,798–6,913 |
+| Visible → zero | Dirty | 84,992 | 626,638–626,876 | 5,525–5,530 |
+
+With dirty victims, closing shortened the full store interval by
+44,807–45,431 Count versus the matched visible arm. The third
+64 KiB took 151,429–151,442 Count with closure and
+151,434–151,439 with the aperture already closed. The clean closing
+arm had two samples around 620k and ten around 676k Count, all
+with H_START read back as zero and the same issue cursor. In those
+two groups the third 64 KiB took 151,451–151,481 and
+175,258–175,664 Count respectively. The raw per-visit packets
+preserve both groups. The optional timing grade covers the first
+64 KiB and closure cursor for this arm and leaves the later portion
+observational. The first two boots set the stable references and the
+third passed the timing check. Immediate SYNC after store issue
+took one Count in every hardware run.
+
+Selected Mupen `5f70473` and the combined `795c577a` bundle
+returned identical packets and passed the functional checks. At
+the closure write they had issued 10,240 fewer bytes with clean
+victims and 11,008 fewer with dirty victims. The dirty closing run
+took +9,844…+10,083 Count overall versus hardware even though its
+third 64 KiB was −5,520…−5,507 Count early. In the always-visible
+arms its store issue was +104,975…+105,475 Count with clean victims
+and +108,651…+109,392 with dirty victims. Its index drain took
+1,024–1,025 Count. The decoder retains the signed issue, cursor and
+drain deviations separately.
+
+The earlier title capture observes a different zero-fill loop and
+an asynchronous H_START write. Its packets are retained as
+motivation. The ROM-indexed archive under
+`Accu64Validation/runs/0c6b4bbeb69906d1d39130138c96ec86d9e28874ae0ae7ff8cae069cf88ac2ec/`
+contains the authored ROM, raw captures, signed decoder output and
+matched default-suite comparison.
+
+[Fixture and decoder](memory.md#cached-zero-fill-across-a-vi-h_start-write)
+
 ## Indexed D-cache writeback and invalidate under VI
 
 Standalone ROM
