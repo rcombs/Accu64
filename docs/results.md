@@ -198,7 +198,8 @@ these UNFLoader text commands.
 | `LIST` | List test IDs and names. |
 | `REPORT` | Send the current report again. |
 | `ALL` / `FAST` | Rerun the batch in full or [fast mode](contention.md#full-and-fast-modes). |
-| `SHUFFLE <seed>` | Rerun the full batch in a reproducible shuffled order. Use a decimal seed from 0 to 4294967295. |
+| `SHUFFLE <seed>` | Rerun the full batch in a reproducible shuffled order. |
+| `SHUFFLE OVERLAYS <seed>` | Shuffle the overlays and the tests within each overlay. Run each overlay as a block. |
 | `SHOW <id>` | Open the detail view for a test. |
 | `RUN <id>` | Rerun a test and publish the updated report. |
 | `RUN <id> <hex address>` | Run one address from an [open-bus read probe or RDRAM register sweep](memory-map.md#run-the-manual-probes). |
@@ -212,8 +213,14 @@ and signed distance outside the range.
 
 The results screen, `LIST`, and text and binary reports list tests in
 ascending ID order. Cold startup, Start, `ALL`, and `FAST` also execute
-tests in ascending ID order. `SHUFFLE` changes the execution sequence
-during that batch. A seed reproduces the sequence for a given test catalog.
+tests in ascending ID order. Both shuffle commands change the execution
+sequence for the batch and accept decimal seeds from 0 to 4294967295.
+A seed reproduces the sequence for a given test catalog.
+
+An overlay load failure adds an `ACCU64/1 ERROR` line naming the test and
+overlay group. The affected row reports `SKIPPED` with reason `0x00400000`.
+Later eligible rows in that batch report unexpected skips with reason
+`0x00800000`; normal skip rules still apply.
 
 The two long SP DMA rows can include auxiliary lines. The declared batch
 count covers the result rows. An `SPDMA` line follows the result and

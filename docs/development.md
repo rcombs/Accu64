@@ -22,7 +22,7 @@ N64_INST=/path/to/libdragon-sdk make -j
 make host-test
 ```
 
-On macOS, use GNU Make (`gmake`) for both commands. The build produces
+The build uses GNU Make 4.3 or later (`gmake` on macOS). It produces
 `accu64.z64` and the matching symbols in `build/accu64.elf`.
 
 The build fills the legacy CIC-6102 CRC1/CRC2 header fields for flashcarts
@@ -68,6 +68,53 @@ Accu64 compiles its C sources with `-Os` to keep code within
 the RAM budget. Selected files also set function alignment or inlining
 flags for timing-sensitive routines.
 
+### Test overlays
+
+The default catalog has 853 tests across eleven ROM overlays. The ELF entry
+and early `main` still capture launch state before the first overlay load.
+The boot overlay evaluates those snapshots. The overlays share a 256 KiB
+window at cached addresses `0x80080000–0x800BFFFF`.
+The linker places the window between the initialized startup image and
+the original opaque fixture. All addresses below are cached aliases.
+
+| Range | Use |
+| --- | --- |
+| `0x80080000–0x800BFFFF` | One overlay at a time |
+| `0x800D6800–0x801047FF` | Original opaque RDP fixture |
+| `0x80106000–0x80140857` | Resident BSS in the default build |
+| `0x80142000–0x8019FFFF` | 376 KiB between the aligned resident end and the scratch arena |
+| `0x801A0000–0x8029FFFF` | Shared fixture scratch |
+| `0x802A0000–0x80325677` | Retained test traces |
+| `0x80325678–0x803B5FFF` | SDK heap address range |
+
+The initialized boot image is 328 KiB, down from 698 KiB in the
+all-resident build with the same SDK and build settings. The largest
+overlay is RDP at 103.8 KiB, leaving 152.2 KiB in the load window.
+With that overlay active, initialized code and data occupy about
+266 KiB less than they did in the all-resident build. The SDK's
+contiguous heap starts after the traces, so using the 376 KiB below
+scratch for allocation requires a separate extent.
+[Heap capacity control](qualification.md#lower-heap-extent-control)
+
+Declare groups in `linker/test_overlays.def`. The build reads the
+compiled test tables and generates the resident catalog of IDs, names,
+flags and overlay IDs. The numeric registry points to that catalog in
+ascending test ID order. The build generates the placement script from the
+object relocations. Groups get their executable sections and private
+constants. Shared helpers, mutable state, and everything reached by
+resident code stay resident. Each overlay starts with its callable test
+tables. The link checks the window size and rejects cross-overlay
+references or calls from resident code into an overlay.
+
+The runner checks the resident flags before resolving a test. It reuses
+the active group and loads a different one using PI DMA and instruction
+cache invalidation. Cleanup finishes before a test's overlay can be
+replaced. The resident summary and USB report show the first load error.
+The runner preserves results already recorded in the batch and marks the
+remaining eligible rows as unexpectedly skipped. For debugging, select the
+active overlay's section in `accu64.elf`. The ROM's symbol table covers the
+resident image.
+
 ### Batch configuration
 
 Set `ACCU64_FAST=1` to start in [fast mode](contention.md#full-and-fast-modes).
@@ -99,8 +146,9 @@ Register cleanup with `accu_on_cleanup` before changing shared hardware.
 Restore the state the test changes, including pending faults or device
 activity it leaves behind. The same test must give the same pass or fail
 outcome on its own, on a rerun, and in a different batch order. If a timing
-verdict varies, check the starting state and timing phase before adjusting
-the bounds. Verify repeated and shuffled batches using the
+verdict varies, check the starting state and timing phase. Follow the
+[calibration rules](../AGENTS.md#original-console-calibration) before
+widening a timing bound. Verify repeated and shuffled batches using the
 [console run procedure](#check-a-console-run).
 
 Bound polling loops and put timed instruction sequences in assembly.

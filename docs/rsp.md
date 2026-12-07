@@ -499,9 +499,9 @@ to the +128 or +2,048 Count target, takes a bracketed SP_STATUS
 sample, and brackets one uncached progress-word load with CP0
 Count. A dependent integer instruction consumes the loaded word
 inside that aperture. The two Count reads, load and dependent
-instruction fit in one instruction-cache line. A separate
-post-load SP_STATUS sample and
-Cause.IP2 witness show whether DMA and RSP work continue. The
+instruction occupy the first half of a 32-byte instruction-cache
+line. A separate post-load SP_STATUS sample and Cause.IP2 witness
+show whether DMA and RSP work continue. The
 guest counts successor offers still to be issued and polls Cause
 for a separate BREAK bracket before raw MI.SP acknowledgement.
 

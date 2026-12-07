@@ -35,12 +35,17 @@ results again. Reuse the existing runs for changes limited to documentation,
 screenshots or the displayed Git revision.
 
 An original console returning an out-of-range result always indicates a bug
-somewhere in the test setup: in Accu64's test or calibration, the launcher,
-the console hardware, or connected peripherals. A small deviation is still
-a bug to investigate. Check input state, region and timing phase before
-changing a range; if a valid hardware result exceeds it, the calibration
-must include that result. Emulator disagreement alone does not justify
-discarding an original-console measurement.
+somewhere in the test setup, including Accu64's test or calibration, the
+launcher, the console hardware, or connected peripherals. Investigate even
+small deviations. Check input state, region and timing phase.
+
+Widen a timing bound only after reproducing the miss on original hardware
+with the pre-change code and the previous bounds. A human maintainer can
+explicitly approve an exception. Without a reproduction or that approval,
+identify and correct the cause of the miss.
+
+Emulator disagreement alone does not justify discarding an original-console
+measurement.
 Documented launcher or fixture exceptions remain bugs, not passing results.
 
 ## Refresh observations during DMA
