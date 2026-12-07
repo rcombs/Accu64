@@ -231,6 +231,28 @@ own cartridges.
 [Console qualification](qualification.md#absent-rdram-loads-from-halted-sp-dmem)
 
 
+## Absent RDRAM load-use spacing from SP DMEM
+
+The companion `sp-rdram-absent-spacing.z64` executes all four
+arms at `A4000A00`. The LW from `A0BB0804` always occupies
+`A4000A04`. Two integer updates and a NOP move from after
+the dependent branch and its delay slot to before them.
+Both schedules use eight issue slots per group, the same
+register-only zero-producing sham in the LW slot, and
+the same zero-path checksum. The four visits reciprocate
+schedule and LW/sham order. Each arm exports raw
+`MI_INIT_MODE` and `MI_INTR` in addition to the original
+idle and installed canary context. Access to absent memory
+remains read-only.
+
+Build the `sp-rdram-absent-spacing.z64` target of
+`tests/sp_cpu_timing`. Use `tools/check_sp_absent_load.py`
+with two cold packets from the spacing cartridge for its
+own paired and signed timing comparison.
+
+[Console qualification](qualification.md#absent-rdram-load-use-spacing-from-sp-dmem)
+
+
 ## Uncached RDRAM opcode timing within a VI line
 
 The standalone NTSC `ifetch-uncached.z64` executes a generated

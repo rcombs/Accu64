@@ -1725,6 +1725,40 @@ rebuild byte for byte.
 [Fixture and decoder](memory-map.md#absent-rdram-loads-from-halted-sp-dmem)
 
 
+## Absent RDRAM load-use spacing from SP DMEM
+
+ROM `6351ec7a0516415ff2c12b61c2898fd224caf92752cbc47ca52c6c1fc4d69609`
+completed all 16 arms on each of two direct SummerCart64 NTSC
+cold boots with Expansion Pak and four neutral controllers.
+The copied LW remained at `A4000A04`. The two matched
+schedules used the same eight-slot cadence. The parent
+seven-slot loop retains its own captured timings.
+
+| Engine | Immediate LW minus sham | Spaced LW minus sham | Spaced contrast minus immediate contrast |
+| --- | ---: | ---: | ---: |
+| N64 | +1,991…+2,044 | +1,885…+1,952 | −155…−63 |
+| Selected ares | −22…0 | 0 | 0…+22 |
+| Selected Mupen64Plus | −22…+1 | −1…0 | −2…+21 |
+
+Values are CPU Count per 120 loads. Physical immediate LW
+took 16,454…16,492 Count and spaced LW 16,333…16,399. The
+shams took 14,446…14,468 and 14,446…14,449 respectively.
+Spacing resolves part of the hardware load cost. Its remaining
+cost and the distinct private loop's cost have separate bounds.
+Hardware read `MI_INIT_MODE=00F`, ares `000`, and Mupen
+`080` before and after each arm. Raw `MI_INTR` was zero
+throughout. All guards and result signatures passed.
+
+| Raw packet | SHA-256 |
+| --- | --- |
+| N64 A | `f2706221e1d3e3cdd94602b1aaa4342a5e85af199200d275b03a55d374d5d59b` |
+| N64 B | `79e4ee8c76315eb334a489349b75f285bbee926465e66223859a292a5aaccb7e` |
+| ares | `0772b95d152bf39199dd8490b2092b2b9b332e33654f83f69dfd7cceb6aa4283` |
+| Mupen64Plus | `7624ddd83f99e0183cffd151dff336f388ead5341f9881bb07da668a517b77f5` |
+
+[Fixture and decoder](memory-map.md#absent-rdram-load-use-spacing-from-sp-dmem)
+
+
 ## Uncached RDRAM opcode timing within a VI line
 
 Two independent direct SummerCart64 cold boots ran ROM
@@ -8322,6 +8356,54 @@ standalone. The validation archives indexed by ROM SHA-256
 retain exact wires, comparisons and native component pins under
 selected lock `2f1c1470…` and the detached game lock `39496a0d…`.
 [Fixture and decoder](rsp.md#sustained-wrapping-dmem-dma-under-cpu-and-vi-load)
+
+
+## Sustained DMEM DMA CPU ring placement
+
+ROM `f5f542ebc6f04e9c2688b528ef18586829268b3edd696a13a2535eab431f9386`
+passed 32 arms on each of two direct SummerCart64 NTSC cold
+boots with Expansion Pak and four neutral controllers.
+All BREAK, MI.SP, ACK, source/DMEM guards and DPC idle
+checks passed. Count is relative to the bracketed SP release.
+Payload and CPU comparisons are `2B5840` minus `335840`.
+
+| Uncached CPU arm | Source crosses `300000`, high ring | Source crosses `300000`, relocated ring | Payload at the scheduled cut | Completed CPU loads at the cut |
+| --- | ---: | ---: | ---: | ---: |
+| Blank, +96,000 | 96,006…96,441 | 141,008…145,469 | −196,736…−193,848 bytes | +446…+459 |
+| Visible, +123,000 | 119,006…123,499 | 174,006…178,499 | −182,344…−178,136 bytes | +709…+733 |
+
+At +32,768 Count, well before either source crossing,
+relocation already reduces uncached progress by 43,480…46,168
+bytes blank and 21,296…24,496 visible. Both cached-placement
+contrasts include zero at that cut. The early high-ring
+uncached rate slows by 0.168…3.769 bytes/Count blank and
+0.180…3.237 visible between the two sampled windows.
+The rate contrasts around the relocated crossings both
+include zero. The measured shift depends on CPU ring
+placement. These apertures do not identify the bus grant
+mechanism.
+
+Both selected engines pass the functional checks and miss
+all four signed relocation comparisons. Ares resolves
+only −904…+1,288 bytes blank and −1,032…+1,032 visible at
+the scored cuts. Mupen has already drained there and
+reports a zero byte contrast. Exact packets retain Count
+and beam apertures, raw cursor pairs and signed residuals.
+
+| Raw packet | SHA-256 |
+| --- | --- |
+| N64 A | `e7352613b5f88d33a05ae6a710a11b04c5f33d22e44d92a3bffb9a5abf5c98fa` |
+| N64 B | `2895d6302af900d7bc1660db378be721dc0a47d5b4a3cbbde4a9edca64337163` |
+| ares | `f6685414724ab5140cb15056ee4abee44f07166fa55fdb2d57b8c6d3a1b46099` |
+| Mupen64Plus | `b39c263ff130eab6815c606fc594cd54ad279d5e880247acb36907aabb001d07` |
+
+Both ROM-indexed archives retain the raw hardware and
+native packets under reference lock `2f1c1470…`.
+The full original-console comparison matched all 873 outcomes
+on baseline `7bc1118` and candidate `e0e9105`.
+The two parent standalone rebuilds differ only in SDK
+source-line metadata and retain identical stripped ELFs.
+[Fixture and decoder](rsp.md#sustained-dmem-dma-cpu-ring-placement)
 
 
 ## Phase-matched maximal DMEM DMA and RDRAM placement

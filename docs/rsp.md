@@ -1829,6 +1829,38 @@ first terminal observation.
 [Console qualification](qualification.md#sustained-wrapping-dmem-dma-under-cpu-and-vi-load)
 
 
+### Sustained DMEM DMA CPU ring placement
+
+The companion `sp-dma-crossing.z64` keeps the source, RSP
+program, NTSC mode and CPU loop from the sustained matrix.
+It visits `335840` and `2B5840`, both equally aligned
+source skip holes in the same 2 MiB region. Each placement
+uses the same cached and uncached aliases, visible and zero
+H_START arms, and per-arm Count deadlines. Four visits
+alternate forward and reverse order.
+
+The uncached cuts at +92/+96/+100k blank and +119/+123/+127k
+visible target the original ring's source crossing of
+`300000`. Additional cuts at +137/+141/+145k blank and
++174/+178/+182k visible bracket the smaller address's
+crossing. The cached arms use earlier cuts. Every snapshot
+keeps its actual Count and beam brackets, both DRAM reads,
+the SP cursor and LEN aliases, CPU load counts and checksum,
+and the DPC and MI guards. The decoder retains separate
+crossing apertures, live rates and signed low-minus-high
+payload and CPU load counts. Its optional timing check uses
+paired relocation at +96k blank and +123k visible against
+two independent cold captures.
+
+```sh
+gmake -C tests/sp_dma_sustained N64_INST=/path/to/pinned/libdragon sp-dma-crossing.z64
+python3 -B tools/check_sp_dma_sustained.py report.bin \
+    --reference cold-a/report.bin --reference cold-b/report.bin --check-timing
+```
+
+[Console qualification](qualification.md#sustained-dmem-dma-cpu-ring-placement)
+
+
 ### Maximal DMEM DMA across the 4 MiB boundary
 
 ID 1036 keeps VI at the zero horizontal window with the same
