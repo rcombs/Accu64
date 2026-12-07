@@ -162,12 +162,14 @@ def summary(data):
 def compare(data, references):
     if any(functional(ref) for ref in references):
         raise ValueError("A reference packet failed its fixture checks")
-    trials = [ref["trials"] for ref in references]
+    layout = ("old_start", "lower", "old_bytes", "next_bytes", "frame", "depth", "old_hash", "next_hash")
+    if any(any(data[k] != ref[k] for k in layout) for ref in references):
+        raise ValueError("Reference list, color or depth placement differs")
+    by_mode = {name: [row for ref in references for row in ref["trials"] if row["mode"] == name]
+               for name in MODES}
     comparison = []
-    for index, row in enumerate(data["trials"]):
-        refs = [packet[index] for packet in trials]
-        if any((r["mode"], r["visit"]) != (row["mode"], row["visit"]) for r in refs):
-            raise ValueError("Reference trial order differs")
+    for row in data["trials"]:
+        refs = by_mode[row["mode"]]
         cut = row["states"]["cut"]
         state_refs = [r for r in refs if projection(r["states"]["cut"]) == projection(cut)]
         exact_cuts = sum(projection(r["states"]["cut"], exact=True) == projection(cut, exact=True) for r in refs)
