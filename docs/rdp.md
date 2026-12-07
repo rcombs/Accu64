@@ -2023,6 +2023,45 @@ list, independently of the motivating SM64 trace.
 decodes the raw samples and checks the reported ordering.
 [Raw report format](results.md#text)
 
+### Incremental RSP END offers under scanout
+
+The standalone `rdp-rsp-offers.z64` runs a synthetic RSP producer
+at NTSC halflines 114 and 242 with visible RGBA16 AA0 and H_START zero.
+It writes two successive ENDs in the upper range, then two more ENDs
+after a lower START or at the next linear address. The authored
+draw list uses shaded Z-writing triangles, disjoint marker footprints,
+and one final FullSync. A same-size NOP stream has the same producer
+program and FullSync. The CPU primes and acknowledges a separate
+clear list before releasing the RSP.
+
+The RSP runs 1,024 scalar loop iterations after every END, including
+the final one before BREAK. It exports the offered address values,
+the scalar checksum, and a finish tag through DMEM. The CPU reads
+this ledger after BREAK. Independently, CPU samples bracket each
+observed END milestone, lower admission, BREAK, terminal CURRENT,
+and raw MI.DP. An unsampled END stays missing in the timing report
+even when it is present in the producer ledger.
+
+The CPU also records DPC and raw MI at phase-relative targets
++16,384, +49,152, +98,304 and +750,000 Count with actual sampling
+bounds. The decoder calculates unread bytes across both lobes
+when the new END is accepted and the old range still owns CURRENT.
+Final END to DP, BREAK to DP, terminal CURRENT to DP, and
+visible-minus-blank deltas retain signed intervals. Reference scoring
+separates producer timing, backlog and ownership, absolute consumption
+intervals, and scanout contrasts. Both images, guard lines and
+independent SP/DP acknowledgments are checked.
+
+```sh
+gmake -C tests/rdp_rsp_offers N64_INST=/path/to/pinned/libdragon
+python3 -B tools/check_rdp_rsp_offers.py report.bin \
+  --reference cold-a/report.bin cold-b/report.bin
+```
+
+Use captures of the exact same ROM. Add `--report-only` to collect
+timing from an engine that misses the physical bands.
+[Console qualification](qualification.md#incremental-rsp-end-offers-under-scanout)
+
 ### Matched post-yield DPC wrap checkpoint
 
 `rdp-pending-wrap.z64` uses a fixed Count schedule to replay the
