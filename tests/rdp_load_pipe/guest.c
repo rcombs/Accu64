@@ -1,0 +1,395 @@
+#include <libdragon.h>
+#include <stdint.h>
+#include <usb.h>
+
+enum {
+    MAGIC = 0x4c505631, PROFILES = 2, ARMS = 4, PASSES = 4,
+    GROUPS = 16, GROUP_QWORDS = 32, HEAD = 4, OFFERS = GROUPS + 1,
+    DATA_QWORDS = HEAD + GROUPS * GROUP_QWORDS, CUTS = 4,
+    FIRST = 384, STEP = 384, LEAD = 112, POLL = 128, HOLD = 32768,
+    END_TARGET = FIRST + GROUPS * STEP, SYNC_TARGET = END_TARGET + HOLD,
+    LIMIT = 524288, PI_BUSY = 3, MI_DP = 0x20, DPC_UNSETTLED = 0x742,
+    PAGE = 2048, GUARD_WORDS = 16, FRAME_WIDTH = 96, FRAME_HEIGHT = 6, VI_WORDS = 14,
+    GUARD = 0x13ce, BAD_SETUP = 1, BAD_DP = 2, BAD_DATA = 4, BAD_PACE = 8,
+    REPEATED = 1, PIPE_SYNC = 2,
+};
+enum { START, END, CURRENT, STATUS, CLOCK, BUF_BUSY, PIPE_BUSY, TMEM };
+
+static volatile uint32_t *const dp = (void *)0xa4100000u, *const mi_mode = (void *)0xa4300000u;
+static volatile const uint32_t *const mi = (void *)0xa4300008u, *const sp = (void *)0xa4040010u;
+static volatile const uint32_t *const pi = (void *)0xa4600010u, *const si = (void *)0xa4800018u;
+static volatile uint32_t *const vi = (void *)0xa4400000u, *const ai = (void *)0xa4500000u;
+
+static _Alignas(PAGE) uint16_t source_page[PAGE / 2 + 2048 + GUARD_WORDS];
+static _Alignas(64) uint16_t seed[160], frame[FRAME_WIDTH * FRAME_HEIGHT];
+static _Alignas(64) uint32_t commands[2 * (DATA_QWORDS + 1)], auxiliary[32];
+static const unsigned texels[PROFILES] = {1024, 1600};
+static const unsigned dxt[PROFILES] = {256, 103};
+static const unsigned columns[PROFILES] = {32, 80};
+static const unsigned cut_offsets[CUTS] = {128, 384, 768, 1536};
+
+struct bracket { uint32_t lo, hi; };
+struct sample {
+    struct bracket tick;
+    uint32_t current, end, status, mi, tmem;
+};
+struct offer {
+    struct sample before;
+    struct bracket write;
+    uint32_t end;
+};
+struct trial {
+    uint32_t failed, sequence, profile, arm, load_count, pipe_count;
+    uint32_t bad_source, bad_pixels, bad_guards;
+    struct bracket data_current, sync_offer, sync_current, raw_dp;
+    struct sample cuts[CUTS], before_sync, terminal;
+    struct offer offers[OFFERS];
+    uint32_t pixels[4], start_tmem, ack;
+};
+static _Alignas(16) struct {
+    uint32_t magic, version, ready, failed, tv, complete, base, data_end, sync_end;
+    uint32_t source, step, append_target, profiles, arms, passes, warmup;
+    struct trial trials[PASSES][PROFILES][ARMS];
+} report;
+_Static_assert(sizeof(struct trial) == 940 && sizeof report == 30144, "Timed USB layout");
+
+static void barrier(void)
+{
+    __asm__ volatile("sync" ::: "memory");
+}
+
+static void wait_until(uint32_t epoch, uint32_t deadline)
+{
+    while (TICKS_READ() - epoch < deadline) {}
+}
+
+static bool wait_line(unsigned line)
+{
+    const uint32_t begin = TICKS_READ();
+    do {
+        if ((vi[4] & 0x3fe) == line)
+            return true;
+    } while (TICKS_READ() - begin < TICKS_FROM_MS(40));
+    return false;
+}
+
+static bool prepare_quiet(void)
+{
+    if ((*sp & 0xd) != 1 || (dp[STATUS] & DPC_UNSETTLED) || (*mi & (MI_DP | 1)) ||
+        ((*pi | *si) & PI_BUSY) || ai[1] || (ai[3] & 0x80000000u))
+        return false;
+    ai[4] = 0x5f0;
+    ai[2] = 1;
+    const uint32_t begin = TICKS_READ();
+    while (ai[3] & 0xc0000000u)
+        if (TICKS_READ() - begin >= LIMIT) {
+            ai[2] = 0;
+            return false;
+        }
+    ai[2] = 0;
+    ai[3] = 0;
+
+    vi[0] = 0;
+    vi[1] = PhysicalAddr(frame);
+    vi[2] = 320;
+    vi[6] = 525;
+    vi[7] = 3093;
+    vi[8] = 0x0c150c15;
+    vi[9] = 0;
+    vi[10] = 0x03ff0000;
+    vi[0] = 0x13016;
+    barrier();
+    if (!wait_line(2) || !wait_line(0) || !wait_line(2) || !wait_line(0))
+        return false;
+    vi[0] = 0;
+    dp[STATUS] = 0x15;
+    barrier();
+    return !vi[0] && !vi[9];
+}
+
+static uint32_t xy(unsigned x, unsigned y)
+{
+    return (x * 4 << 12) | y * 4;
+}
+
+static uint16_t tag(unsigned i)
+{
+    return 0xa001u | (((i * 293u + 17u) & 2047u) << 1);
+}
+
+static uint32_t ack_dp(void)
+{
+    *mi_mode = 0x800;
+    barrier();
+    return *mi;
+}
+
+static bool submit_auxiliary(const uint32_t *words, unsigned count)
+{
+    memcpy(auxiliary, words, count * 4);
+    data_cache_hit_writeback(auxiliary, count * 4);
+    const uint32_t start = PhysicalAddr(auxiliary), end = start + count * 4;
+    dp[START] = start;
+    barrier();
+    dp[END] = end;
+    barrier();
+    const uint32_t begin = TICKS_READ();
+    do {
+        if (*mi & MI_DP)
+            return dp[CURRENT] == end && !(ack_dp() & MI_DP);
+    } while (TICKS_READ() - begin < LIMIT);
+    return false;
+}
+
+static bool prime(unsigned cols)
+{
+    const uint32_t words[] = {
+        0xe7000000, 0, 0xef000000, 0,
+        0xfd100000 | (cols - 1), PhysicalAddr(seed),
+        0xf5100000 | ((cols / 4) << 9), 7u << 24,
+        0xe6000000, 0, 0xf4000000, (7u << 24) | xy(cols - 1, 1),
+        0xe9000000, 0,
+    };
+    return submit_auxiliary(words, sizeof words / 4);
+}
+
+static bool copy_out(unsigned cols)
+{
+    const uint32_t words[] = {
+        0xe7000000, 0,
+        0xff100000 | (FRAME_WIDTH - 1), PhysicalAddr(frame),
+        0xed000000, xy(FRAME_WIDTH, FRAME_HEIGHT),
+        0xf5100000 | ((cols / 4) << 9), 0,
+        0xf2000000, xy(cols - 1, 1), 0xef200000, 0,
+        0xe4000000 | xy(4 + cols - 1, 3), xy(4, 2), 0, 0x10000400,
+        0xe9000000, 0,
+    };
+    return submit_auxiliary(words, sizeof words / 4);
+}
+
+static void build_list(struct trial *r)
+{
+    const uint32_t head[] = {0xe7000000, 0, 0xef000000, 0,
+                             0xfd100000, report.source, 0xf5100000, 7u << 24};
+    memset(commands, 0, sizeof commands);
+    memcpy(commands, head, sizeof head);
+    for (unsigned group = 0; group < GROUPS; ++group) {
+        uint32_t *const block = commands + 2 * (HEAD + group * GROUP_QWORDS);
+        block[0] = 0xe6000000;
+        if ((r->arm & REPEATED) || group == GROUPS - 1) {
+            block[2] = 0xf3000000;
+            block[3] = (7u << 24) | ((texels[r->profile] - 1) << 12) | dxt[r->profile];
+            ++r->load_count;
+        }
+        if (r->arm & PIPE_SYNC) {
+            block[4] = 0xe7000000;
+            ++r->pipe_count;
+        }
+    }
+    commands[2 * DATA_QWORDS] = 0xe9000000;
+    data_cache_hit_writeback(commands, sizeof commands);
+}
+
+static struct sample observe(uint32_t epoch)
+{
+    struct sample s;
+    s.tick.lo = TICKS_READ() - epoch;
+    s.current = dp[CURRENT];
+    s.end = dp[END];
+    s.status = dp[STATUS];
+    s.mi = *mi;
+    s.tmem = dp[TMEM];
+    s.tick.hi = TICKS_READ() - epoch;
+    return s;
+}
+
+static struct bracket extend(uint32_t epoch, uint32_t end)
+{
+    struct bracket t;
+    t.lo = TICKS_READ() - epoch;
+    dp[END] = end;
+    barrier();
+    t.hi = TICKS_READ() - epoch;
+    return t;
+}
+
+static void record_edge(struct bracket *event, bool seen, struct bracket tick)
+{
+    if (!event->hi) {
+        if (seen)
+            event->hi = tick.hi;
+        else
+            event->lo = tick.lo;
+    }
+}
+
+static bool paced(struct trial *r)
+{
+    r->start_tmem = dp[TMEM];
+    dp[START] = report.base;
+    barrier();
+    const uint32_t epoch = TICKS_READ();
+    for (unsigned i = 0; i < OFFERS; ++i) {
+        struct offer *const o = &r->offers[i];
+        const uint32_t target = FIRST + i * STEP;
+        o->end = report.base + 8 * (HEAD + i * GROUP_QWORDS);
+        wait_until(epoch, target - LEAD);
+        o->before = observe(epoch);
+        wait_until(epoch, target);
+        o->write = extend(epoch, o->end);
+        if (o->write.hi > target + POLL || (o->before.mi & MI_DP))
+            r->failed |= BAD_PACE;
+    }
+
+    unsigned cut = 0;
+    r->data_current.lo = r->offers[OFFERS - 1].write.lo;
+    for (uint32_t target = END_TARGET + POLL; target < SYNC_TARGET - POLL; target += POLL) {
+        wait_until(epoch, target);
+        const struct sample s = observe(epoch);
+        record_edge(&r->data_current, s.current == report.data_end, s.tick);
+        if (s.mi & MI_DP)
+            r->failed |= BAD_DP;
+        if (cut < CUTS && target == END_TARGET + cut_offsets[cut])
+            r->cuts[cut++] = s;
+        if (cut == CUTS && r->data_current.hi)
+            break;
+    }
+    wait_until(epoch, SYNC_TARGET - LEAD);
+    r->before_sync = observe(epoch);
+    if (!r->data_current.hi || r->before_sync.current != report.data_end ||
+        r->before_sync.end != report.data_end || (r->before_sync.mi & MI_DP))
+        return false;
+
+    wait_until(epoch, SYNC_TARGET);
+    r->sync_offer = extend(epoch, report.sync_end);
+    if (r->sync_offer.hi > SYNC_TARGET + POLL)
+        r->failed |= BAD_PACE;
+    r->sync_current.lo = r->raw_dp.lo = r->sync_offer.lo;
+    for (uint32_t target = SYNC_TARGET + POLL; target < LIMIT; target += POLL) {
+        wait_until(epoch, target);
+        const struct sample s = observe(epoch);
+        record_edge(&r->sync_current, s.current == report.sync_end, s.tick);
+        record_edge(&r->raw_dp, s.mi & MI_DP, s.tick);
+        if (r->sync_current.hi && r->raw_dp.hi) {
+            r->terminal = s;
+            r->ack = ack_dp();
+            return s.end == report.sync_end && !(s.status & DPC_UNSETTLED) &&
+                   (s.mi & MI_DP) && !(r->ack & MI_DP);
+        }
+    }
+    return false;
+}
+
+static void verify_pixels(struct trial *r, unsigned cols)
+{
+    volatile const uint16_t *const pixel = UncachedAddr(frame);
+    for (unsigned i = 0; i < FRAME_WIDTH * FRAME_HEIGHT; ++i) {
+        const unsigned x = i % FRAME_WIDTH - 4, y = i / FRAME_WIDTH - 2;
+        if (x < cols && y < 2)
+            r->bad_pixels += pixel[i] != tag(y * cols + x);
+        else
+            r->bad_guards += pixel[i] != GUARD;
+    }
+    for (unsigned i = 0; i < 2; ++i) {
+        const unsigned offset = FRAME_WIDTH * (2 + i) + 4;
+        r->pixels[2 * i] = pixel[offset];
+        r->pixels[2 * i + 1] = pixel[offset + cols - 1];
+    }
+}
+
+static bool trial(struct trial *r)
+{
+    const unsigned cols = columns[r->profile], words = texels[r->profile];
+    uint16_t *const source = source_page + PAGE / 2;
+    volatile uint16_t *const pixel = UncachedAddr(frame);
+    for (unsigned i = 0; i < FRAME_WIDTH * FRAME_HEIGHT; ++i)
+        pixel[i] = GUARD;
+    for (unsigned i = 0; i < sizeof seed / sizeof *seed; ++i)
+        seed[i] = 0x2001u | (i << 1);
+    for (unsigned i = 0; i < words; ++i)
+        source[i] = tag(i);
+    for (unsigned i = 0; i < GUARD_WORDS; ++i)
+        source[(int)i - GUARD_WORDS] = source[words + i] = GUARD;
+    data_cache_hit_writeback(seed, sizeof seed);
+    data_cache_hit_writeback(source - GUARD_WORDS, (words + 2 * GUARD_WORDS) * sizeof *source);
+    barrier();
+
+    build_list(r);
+    if (!prime(cols) || !paced(r) || !copy_out(cols)) {
+        r->failed |= BAD_DP;
+        return false;
+    }
+    verify_pixels(r, cols);
+    volatile const uint16_t *const backing = UncachedAddr(source);
+    for (unsigned i = 0; i < words; ++i)
+        r->bad_source += backing[i] != tag(i);
+    for (unsigned i = 0; i < GUARD_WORDS; ++i)
+        r->bad_source += backing[(int)i - GUARD_WORDS] != GUARD || backing[words + i] != GUARD;
+    if (r->bad_pixels || r->bad_guards || r->bad_source)
+        r->failed |= BAD_DATA;
+    return true;
+}
+
+static void sweep(void)
+{
+    struct trial warm = {0};
+    if (!trial(&warm) || warm.failed) {
+        report.failed = warm.failed;
+        return;
+    }
+    report.warmup = 1;
+    for (unsigned p = 0; p < PASSES && !report.failed; ++p)
+        for (unsigned slot = 0; slot < PROFILES * ARMS && !report.failed; ++slot) {
+            const unsigned index = p & 1 ? PROFILES * ARMS - 1 - slot : slot;
+            const unsigned profile = index / ARMS, arm = index % ARMS;
+            struct trial *const r = &report.trials[p][profile][arm];
+            r->sequence = 1 + p * PROFILES * ARMS + slot;
+            r->profile = profile;
+            r->arm = arm;
+            if (trial(r))
+                ++report.complete;
+            report.failed |= r->failed;
+        }
+}
+
+int main(void)
+{
+    report.magic = MAGIC;
+    report.version = 1;
+    report.tv = get_tv_type();
+    report.base = PhysicalAddr(commands);
+    report.data_end = report.base + DATA_QWORDS * 8;
+    report.sync_end = report.data_end + 8;
+    report.source = PhysicalAddr(source_page + PAGE / 2);
+    report.step = STEP;
+    report.append_target = SYNC_TARGET;
+    report.profiles = PROFILES;
+    report.arms = ARMS;
+    report.passes = PASSES;
+
+    disable_interrupts();
+    uint32_t saved_vi[VI_WORDS];
+    for (unsigned i = 0; i < VI_WORDS; ++i)
+        saved_vi[i] = vi[i];
+    if (report.tv == TV_NTSC && prepare_quiet())
+        sweep();
+    else
+        report.failed = BAD_SETUP;
+    if (*mi & MI_DP)
+        ack_dp();
+    vi[0] = 0;
+    for (unsigned i = 1; i < VI_WORDS; ++i)
+        if (i != 4)
+            vi[i] = saved_vi[i];
+    vi[4] = 0;
+    vi[0] = saved_vi[0];
+    barrier();
+    enable_interrupts();
+
+    data_cache_hit_writeback(&report, sizeof report);
+    report.ready = 1;
+    data_cache_hit_writeback(&report, 16);
+    if (usb_initialize())
+        usb_write(DATATYPE_RAWBINARY, &report, sizeof report);
+    for (;;) {}
+}
