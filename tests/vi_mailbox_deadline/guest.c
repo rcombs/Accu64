@@ -3,7 +3,7 @@
 #include <usb.h>
 
 enum {
-    MAGIC = 0x564d4431, VISITS = 3, SLOTS = 3, FIELDS = 3,
+    VISITS = 3, SLOTS = 3, FIELDS = 3,
     WIDTH = 320, ROWS = 64, WALK_LINES = 2048, STEPS = 8192, CHUNK = 64,
     MI_SP = 1, MI_VI = 8, MI_DP = 0x20, VI_CONTROL = 0x13016,
 };
@@ -12,8 +12,17 @@ enum { BAD_SETUP = 1, BAD_TIMEOUT = 2, BAD_WORK = 4, BAD_DRAW = 8 };
 #define GUARD UINT32_C(0xa75819de)
 #define COLOR UINT32_C(0x6be16be1)
 
+#ifdef ACCU64_VI_PUBLICATION
+enum { MAGIC = 0x564d5031, EARLY_HELD = 1 };
+static const uint32_t work_offsets[SLOTS] = {420000, 440000, 460000};
+/* The early pair uses the same producer at the same release deadline. */
+static const uint32_t gfx_offsets[SLOTS] = {749000, 749000, 779000};
+static const uint32_t held_post_offsets[SLOTS] = {788000, 794000, 800000};
+#else
+enum { MAGIC = 0x564d4431 };
 static const uint32_t work_offsets[SLOTS] = {510000, 577000, 660000};
 static const uint32_t gfx_offsets[SLOTS] = {749000, 770000, 776000};
+#endif
 static volatile uint32_t *const vi = (void *)0xa4400000u, *const dp = (void *)0xa4100000u;
 static volatile uint32_t *const ai = (void *)0xa4500000u, *const mi_mode = (void *)0xa4300000u;
 static volatile const uint32_t *const mi = (void *)0xa4300008u, *const pi = (void *)0xa4600010u;
@@ -43,6 +52,10 @@ struct trial {
     uint32_t taken[2], pixels[3], guard_errors;
     struct irq sp, dp;
     struct field fields[FIELDS];
+#ifdef ACCU64_VI_PUBLICATION
+    struct bracket graphics_post;
+    uint32_t second_waiting, second_owner, second_graphics_depth, second_dp_acked;
+#endif
 };
 static _Alignas(16) struct {
     uint32_t magic, version, ready, failed, tv, complete;
@@ -50,11 +63,18 @@ static _Alignas(16) struct {
     uint32_t work_offsets[SLOTS], gfx_offsets[SLOTS];
     struct trial trials[VISITS][SLOTS][SLOTS];
 } report;
+#ifdef ACCU64_VI_PUBLICATION
+_Static_assert(sizeof(struct trial) == 340 && sizeof report == 9260, "USB publication report layout");
+#else
 _Static_assert(sizeof(struct trial) == 316 && sizeof report == 8612, "USB report layout");
+#endif
 
 struct observer {
     uint32_t epoch, previous, vi_token, field_count;
     bool dp_token;
+#ifdef ACCU64_VI_PUBLICATION
+    bool graphics_owner;
+#endif
 };
 
 static void barrier(void)
@@ -126,6 +146,21 @@ static void prepare(void)
     barrier();
 }
 
+#ifdef ACCU64_VI_PUBLICATION
+static void publish_graphics(struct trial *r, struct observer *o)
+{
+    if (!o->graphics_owner || !r->dp.handler.hi || !r->sp.handler.hi)
+        return;
+    const uint32_t tick = now(o);
+    if (r->gfx_slot == EARLY_HELD && tick - r->anchor < held_post_offsets[r->cpu_slot])
+        return;
+    r->graphics_post.lo = tick;
+    o->dp_token = true;
+    o->graphics_owner = false;
+    r->graphics_post.hi = now(o);
+}
+#endif
+
 static void observe(struct trial *r, struct observer *o)
 {
     const uint32_t lower = now(o);
@@ -154,9 +189,14 @@ static void observe(struct trial *r, struct observer *o)
         *mi_mode = 0x800;
         barrier();
         r->dp.after_ack = *mi;
+#ifndef ACCU64_VI_PUBLICATION
         o->dp_token = true;
+#endif
         r->dp.handler.hi = now(o);
     }
+#ifdef ACCU64_VI_PUBLICATION
+    publish_graphics(r, o);
+#endif
     if ((raw_mi & MI_VI) && o->field_count < FIELDS) {
         struct field *const event = &r->fields[o->field_count++];
         event->raw = raw;
@@ -164,6 +204,14 @@ static void observe(struct trial *r, struct observer *o)
         event->handler.lo = now(o);
         event->beam = vi[4];
         event->before = o->vi_token;
+#ifdef ACCU64_VI_PUBLICATION
+        if (o->field_count == 2) {
+            r->second_graphics_depth = o->dp_token;
+            r->second_waiting = r->enter.hi && !r->received_dp.hi && !o->dp_token;
+            r->second_owner = o->graphics_owner;
+            r->second_dp_acked = r->dp.handler.hi && !(r->dp.after_ack & MI_DP);
+        }
+#endif
         vi[4] = 0;
         barrier();
         event->after_ack = *mi;
@@ -248,8 +296,12 @@ static bool trial(struct trial *r)
 
     while (!(r->enter.hi && o.dp_token && r->sp.raw.hi) && now(&o) < timeout) {
         const uint32_t tick = now(&o) - r->anchor;
-        if (!r->release.hi && tick >= gfx_offsets[r->gfx_slot])
+        if (!r->release.hi && tick >= gfx_offsets[r->gfx_slot]) {
+#ifdef ACCU64_VI_PUBLICATION
+            o.graphics_owner = true;
+#endif
             release_rsp(r, &o);
+        }
         if (r->steps < STEPS && tick >= work_offsets[r->cpu_slot]) {
             work_chunk(r, &o);
             if (r->steps == STEPS) {

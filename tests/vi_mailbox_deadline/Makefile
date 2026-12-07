@@ -17,7 +17,14 @@ N64_TOOLFLAGS += --size 2M
 all: vi-mailbox-deadline.z64
 build/vi-mailbox-deadline.elf: build/guest.o build/producer.o
 
+vi-mailbox-publication.z64: N64_ROM_TITLE := "VI Mailbox Publish"
+build/vi-mailbox-publication.elf: build/publication.o build/producer.o
+
+build/publication.o: guest.c
+	@mkdir -p $(@D)
+	$(CC) -c $(CFLAGS) -DACCU64_VI_PUBLICATION -o $@ $<
+
 clean:
-	rm -rf build vi-mailbox-deadline.z64
+	rm -rf build vi-mailbox-deadline.z64 vi-mailbox-publication.z64
 
 -include build/*.d
