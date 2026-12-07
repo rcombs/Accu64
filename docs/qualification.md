@@ -1793,6 +1793,50 @@ boot command ledger source and startup transcripts are archived at
 [Fixture and decoder](memory-map.md#automatic-rdram-mode-readback)
 
 
+## RDRAM MODE first access and elapsed settling
+
+Standalone ROM
+`7ca8326d640f27e22596c5391b5643c11908fdd33b9272b0e00e7cbb7f261822`
+passed the sampler, quiet-state, restoration, and RAM guards on two
+independent cold direct SC64 NTSC boots with four neutral controllers
+and an Expansion Pak. Each boot has 64 seed-31 arms across four
+selectors. The development loader bytes and the rebuilt original
+standalone's loadable ELF image match the original qualification.
+
+| Earlier operation | Late aperture from write completion, CP0 Count | Late code after 28 | Late code after 34 |
+| --- | ---: | ---: | ---: |
+| None | +1,218…+1,357 | 22–25 | 24–27 |
+| Gated MODE read | +1,207…+1,344 | 24–25 | 24–25 |
+| MI gate only | +1,162…+1,317 | 22–25 | 24–27 |
+
+All 32 matched late-first/early-read comparisons overlap in Count.
+The signed difference of their aperture endpoints is bounded by
+−149…+126 Count. The gate-only comparisons also overlap throughout.
+The original schedule's first aperture covers +648…+785 Count and
+repeats the positive 34-minus-28 predecessor effect on every matched
+visit. Its third aperture, at +5,247…+5,420, returns 24–25 in both
+approaches. The late-first and gate-only schedules retain
+predecessor-sensitive response codes at the matched late aperture.
+The earlier gated read yields 24–25 on every selector. The Count
+brackets encompass the gate and read sequence, so the result
+distinguishes the measured schedules without setting an exact
+response timestamp or a general rule for later first reads.
+
+Raw bit 28 stays clear at selectors `A3F0000C` and `A3F0080C` and
+set at `A3F0100C` and `A3F0180C`. It is independent of the six code
+bits. Both pinned engines return seed 31 on every sampled seed-31
+read and leave bit 28 clear on all four selectors. All other guest
+functional checks pass on the pinned ares `d8fd6432` and Mupen
+source `399d537a` captures.
+
+The ROM-indexed archive contains the exact inputs, SC64 wire and
+packet data, per-selector and per-visit comparisons, SDK loader
+identity, and native component receipts. These results cover
+post-loader automatic readback. The stock cold manual calibration
+and the original automatic sweep remain separate controls.
+[Fixture and decoder](memory-map.md#first-access-versus-elapsed-settling)
+
+
 ## Untouched Expansion Pak windows
 
 Version 4 of the pre-clear probe used ROM

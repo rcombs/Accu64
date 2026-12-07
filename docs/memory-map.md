@@ -262,6 +262,25 @@ pair echoes it. The distributions and raw words retain room for
 individual matches, history and rare readings.
 [Console qualification](qualification.md#automatic-rdram-mode-readback)
 
+### First access versus elapsed settling
+
+Build `rdram-mode-auto-settle.z64` with the same SDK and loader options.
+The follow-up keeps the original two-read and delayed-third schedule
+as a control. After a write of seed 31, three additional schedules
+target a gated read at the same Count deadline from write completion.
+They vary the earlier operation between no access, a gated MODE read,
+and an MI gate set/clear with no MODE read. Both predecessor seeds
+(28 and 34) run in reciprocal order on each device. The report retains
+the actual gates and read apertures, including their signed overlap.
+
+The version 2 decoder exports the raw word, six response bits as one
+decoded code, bit 28 separately, and all other MODE bits. With two
+cold references, `--check-readback` checks the compact post-read code
+band and stable bit 28 separately for each exact selector. First-read
+and gate-only variation remain in the output as measurements. The
+version 1 sweep and manual cold calibration remain independent.
+[Console qualification](qualification.md#rdram-mode-first-access-and-elapsed-settling)
+
 
 ## Interpret the report
 
