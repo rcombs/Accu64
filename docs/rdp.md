@@ -1838,6 +1838,27 @@ halfword with the tagged, silicon-qualified footprint. The preceding
 has the separate FIFO, marker and successor control-flow coverage.
 [Console qualification](qualification.md#tagged-tmem-readback-after-4-bit-loadtile)
 
+### YUV4 LoadTile with reversed T
+
+Build `loadtile-reversed-t.z64` in the same directory for an
+isolated reversed-T control. It primes all TMEM with either of the
+two tagged patterns and acknowledges that list. The next list
+submits the exact LoadTile words `34353637 38394142` with a YUV4
+width-779 source and a tile-0 descriptor with line 16 and TMEM
+qword 47. It uses its own aligned source, a separate 8×8 marker
+surface and a legal fill suffix. An equal-width NOP uses the
+same setup and suffix. The third list uses a legal 4×4 RGBA16
+load in the same command slot.
+
+The decoder checks all marker pixels and guards, then checks
+all 2,048 TMEM halfwords in a fresh COPY range. Each range has
+its own terminal CURRENT, raw MI.DP and ACK. A stalled COPY
+leaves TMEM contents unobserved even when the first range
+painted its marker and posted DP. Use the same decoder with
+`--check` for all three ranges, marker and tag checks.
+[Console qualification](qualification.md#yuv4-loadtile-with-reversed-t)
+
+
 ## Graphics RSP startup and short END offers
 
 ID 1146 begins with a completed one-qword RDRAM FullSync range

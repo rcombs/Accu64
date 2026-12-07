@@ -4935,6 +4935,36 @@ fails the silicon-qualified texture-content check.
 The exact cartridge, raw packets and diagnostic build
 provenance are indexed by the standalone ROM SHA-256.
 
+## YUV4 LoadTile with reversed T
+
+ROM `bf4988998f7204d4fd02bc38c755cee8c6a971fdf541b7b4b1ad4af0208a045a`
+completed all six trials on each of two cold direct SummerCart64
+NTSC boots with Expansion Pak and four neutral ports. The original
+tagged LoadTile cartridge keeps its exact loadable image.
+
+| Target | Changed TMEM halfwords | DPC TMEM counter change | Probe END to raw MI.DP (Count) |
+| --- | ---: | ---: | ---: |
+| Equal-width NOP | 0 | 0 | +204…+232 |
+| Legal RGBA16 | 16 | 4 | +276…+331 |
+| YUV4 reversed T | 0 | 0 | +219…+261 |
+
+All probe ranges paint the trailing marker and settle at END
+with status `080`. All prime, probe and COPY ranges raise raw DP
+and clear it on ACK. Both source and surface guards pass. These
+effects qualify the authored setup and suffix. The #1122
+history-dependent LoadTile test remains independent.
+
+Pinned ares `d8fd6432` passes all six functional trials. Pinned
+Mupen source `399d537a` completes all phases of both controls.
+The reversed-T range reaches END, paints the correct marker,
+and raises and clears MI.DP. Its new COPY range stays at START
+with status `0A8` and raw MI.DP clear through the 80 ms timeout.
+That leaves its tag readback unavailable. The earlier research
+ROM qualifies the isolated probe and marker without this
+additional tagged COPY phase. The archive retains both comparisons,
+exact loaded components, raw packets and separate phase timings.
+[Fixture and decoder](rdp.md#yuv4-loadtile-with-reversed-t)
+
 ## 4-bit LoadTile around a draw burst
 
 Each of the four independently authored cartridges was run on two
