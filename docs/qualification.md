@@ -21,6 +21,59 @@ instruction-cache lines as its timed loop. Inlining that wait restored
 #1153 on the final ROM. #1157 passed the strict host timing checker on both
 cold runs and on the candidate's targeted rerun with the existing bounds.
 
+## Paced LoadBlock and PipeSync
+
+The standalone ROM
+`226a3f8182d741d39a2d2f0b95038bea09005b64f765f9906357d02d66bff758`
+uses libdragon `e356bf3f56f7`. It was measured on an NTSC N64
+with Expansion Pak, four neutral controllers and direct
+SummerCart64 boot. Each boot exercised all 32 arms in reciprocal
+order. The timed ranges contain no draw and no FullSync. A delayed
+END appends one FullSync after the fetch measurement. Every arm
+checked raw DP, ACK, the tagged COPY rows and source/frame guards.
+
+Both independent cold boots passed all 32 arms. The table reports
+16 loads minus one for the cut scheduled 128 Count after final data
+END. The terminal CURRENT interval is independently bracketed.
+
+| Transfer | Slot after load | Extra unread bytes | Extra END-to-CURRENT Count |
+| --- | --- | ---: | ---: |
+| 2,048 bytes, DXT 256 | NOP | +1,920…+2,064 | +4,810…+5,303 |
+| 2,048 bytes, DXT 256 | PipeSync | +2,064 | +5,307…+5,939 |
+| 3,200 bytes, DXT 103 | NOP | +2,544…+2,624 | +10,315…+10,937 |
+| 3,200 bytes, DXT 103 | PipeSync | +2,544…+2,784 | +10,696…+11,310 |
+
+At 2,048 bytes, substituting PipeSync for NOP in the repeated arm
+moved terminal CURRENT by +316…+1,075 Count. At 3,200 bytes the
+same contrast spanned −53…+902. The delayed FullSync's separate
+END-to-raw-DP brackets spanned −3…+164 Count. Both edges usually
+fall in the same poll aperture. The timing check scores the
+repeated-minus-single fetch contrasts, including the three later
+cursor cuts. The second boot also passes the first boot's ranges.
+
+Pinned Mupen64Plus `4ed92d59` and ares `7e095cd1` pass all
+structural and data checks on the same ROM. Both have zero unread
+bytes at every post-final cut in all arms, with no resolved
+repeated-upload delay. Each fails all 80 fetch contrast checks.
+
+The motivating direct-SC64 observation is wire q114 (recorder tag
+115), with 5,832 unread bytes at the cutoff. The captured suffix
+contains LoadBlock, PipeSync and textured triangles, with no
+FullSync. The preceding legacy q113 sample has a separate wire
+label. This fixture uses private patterned texture data and a fixed
+CPU END schedule, with measured timing from its own console runs.
+The original #1135 and #1157 draw and NOP controls remain independent.
+
+The complete default batches from pre-change `fab7d81` and the
+candidate matched all 853 outcomes by ID, including #1135 and
+#1157. The separate strict #1157 decoder measured the known
+−808-byte opening against the −800-byte limit on both ROMs.
+The bound is unchanged. Raw wire captures, exact ROMs, pinned
+native packets and the full-suite comparison are preserved in
+`Accu64Validation/runs/226a3f8182d741d39a2d2f0b95038bea09005b64f765f9906357d02d66bff758/`.
+
+[Fixture and decoder](rdp.md#paced-loadblock-and-pipesync)
+
 ## Cold DPC START without END
 
 Four cold direct SummerCart64 NTSC boots with libdragon
