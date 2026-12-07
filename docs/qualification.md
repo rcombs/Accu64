@@ -5197,6 +5197,46 @@ The exact ROM, ELF, source, USB traces, pinned replay receipt and
 verifier are archived under
 `Accu64Validation/runs/bb4044c4f8f2e65446d6b735d1330c48c5113193ddfaf50487065e1032097642/`.
 
+### SP-owned wrap and the opening VI deadline
+
+The three independent cold direct SummerCart64 runs for the
+[VI mailbox fixture](#cpu-and-graphics-deadlines-at-a-one-slot-vi-mailbox)
+also captured eighteen #1145 and eighteen #1151 trials. All matched.
+The nine wrapped #1145 trials sampled START `1FC9D0`, END `1FCA50`
+and CURRENT `1FCEC0` just after acknowledging final SP `243`.
+STATUS was `768` seven times and `760` twice. Both range-valid bits
+were still set and raw MI.DP was clear, with 440 bytes unread in the
+upper range and 128 bytes offered to the lower range. The next
+ownership observation placed CURRENT in the lower range with both
+valid bits clear. Terminal CURRENT, the DP edge and its ACK were
+checked separately.
+
+| #1151 layout | Final SP to successor sample | Terminal CURRENT to raw DP | Final SP to raw DP |
+| --- | ---: | ---: | ---: |
+| Linear END extension | +75,088…+75,915 | +155,288…+155,697 | +230,616…+231,475 |
+| Wrapped START/END | +75,330…+75,593 | +155,345…+155,735 | +230,852…+231,194 |
+
+The first wrapped visit in the separate #1145 schedule had a
+raw-DP-minus-final-SP interval of +254,927…+255,298 Count.
+The later two wrapped visits spanned +230,950…+231,243.
+The raw evidence preserves these visits and the independently
+scored #1151 ranges.
+
+In the exact SM64 probe `4bca8be5…` at wire q117 and q119, the
+N64 measured +380,110 and +429,754 Count between the
+final SP observer and the kernel's pre-ACK DP sample. Both final
+SP samples held START/END valid with CURRENT in the upper range.
+Ares measured +133,729 and +134,273 with the lower range already
+near END. Mupen measured +532 and −1,305 with CURRENT at END.
+These are game observer stamps that include interrupt entry.
+The synthetic wrap tests measure raw MI and the independent VI
+mailbox fixture measures the effect of crossing the post deadline.
+
+The supplement at
+`Accu64Validation/runs/6001d2fe83c16b3ce6b6957e295f847ce3a48367655c41d866e03aadb0ef9148/q117-wrap/`
+verifies the signed intervals from the three archived cold runs and
+the matched game receipts from `sc64-f7-q117-graphics.md`.
+
 ## Matched wrapping DMEM rows and source
 
 ID 1037 matched on 2 independent cold NTSC N64 boots

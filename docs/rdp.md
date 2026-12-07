@@ -1493,6 +1493,9 @@ reference packets from the same ROM and schedule. See #380 for
 the software queue behavior around a ready graphics receive and
 the [pre-yield fixture](#mapped-rdp-backlog-before-the-first-graphics-yield)
 for unread command backlog and the long renderer tail.
+Use `RUN 1145` and `RUN 1151` for the complementary
+[SP-owned ring wrap](#graphics-rsp-yields-with-a-live-list-wrap)
+and its signed drain timing.
 [Console qualification](qualification.md#cpu-and-graphics-deadlines-at-a-one-slot-vi-mailbox)
 
 ## Graphics RSP yield and RDP drain
@@ -1741,6 +1744,10 @@ for its upper bound. The raw DP-minus-final-SP interval is also
 reported. #1145 retains its separate ownership result and raw trace.
 [Raw report format](results.md#text) ·
 [Console qualification](qualification.md#graphics-renderer-tail-timing)
+
+The [direct SummerCart64 q117 comparison](qualification.md#sp-owned-wrap-and-the-opening-vi-deadline)
+cross-references both controls with the independent one-slot VI
+mailbox test.
 
 ### Mapped backlog across visible graphics yield and resume
 
