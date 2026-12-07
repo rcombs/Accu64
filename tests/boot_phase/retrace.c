@@ -1,0 +1,316 @@
+#include <libdragon.h>
+#include <stdint.h>
+#include <usb.h>
+
+enum {
+    MAGIC = 0x42565231, TRIALS = 3, VI_EVENTS = 4, FIELDS = 14,
+    MI_SI = 2, MI_VI = 8, MI_VI_SI_MASK = 0x599,
+    VI_LINE = 2, VI_MODE = 0x13016, LIMIT = 2800000, SI_LIMIT = 240000,
+};
+enum { CONTROL, ORIGIN, WIDTH, INTR, CURRENT, BURST, V_SYNC, H_SYNC,
+       LEAP, H_START, V_START, V_BURST, X_SCALE, Y_SCALE };
+enum { BAD_IDLE = 1, BAD_PHASE = 2, BAD_SI = 4, BAD_RECEIVE = 8, BAD_REGION = 16 };
+
+static volatile uint32_t *const vi = (void *)0xa4400000u, *const si = (void *)0xa4800000u;
+static volatile uint32_t *const mi = (void *)0xa4300008u;
+static volatile const uint32_t *const sp = (void *)0xa4040010u, *const dp = (void *)0xa410000cu;
+static volatile const uint32_t *const ai = (void *)0xa4500000u, *const pi = (void *)0xa4600010u;
+
+struct bracket { uint32_t lo, hi; };
+struct entry {
+    uint32_t lo, hi, current, control, intr, vsync, hsync, burst, leap, mi, cp0_status, metadata;
+};
+struct sample { struct bracket count; uint32_t beam, mi, token; };
+struct vi_event {
+    struct bracket raw, ack, post;
+    uint32_t beam, mi, after_ack, before, after, posted, dropped, registered;
+};
+struct si_event { struct bracket issue, raw, ack; uint32_t mi, status, after_ack; };
+struct read {
+    struct sample request, complete;
+    struct si_event wr, rd;
+    uint32_t connected;
+    uint8_t packet[64];
+};
+struct receive { struct sample enter, exit; uint32_t token; };
+struct trial {
+    uint32_t failed, epoch, register_at, request_at, mask, events;
+    struct sample inherited, before_enable, after_enable;
+    struct bracket enable, registration;
+    struct sample line_before, line_after, wrap_before, wrap_after;
+    struct read reads[2];
+    struct receive takes[2];
+    struct vi_event fields[VI_EVENTS];
+};
+
+extern const struct entry boot_phase_elf;
+static _Alignas(64) uint32_t framebuffer[320 * 240 / 2];
+static _Alignas(64) uint8_t pif_page[64];
+static _Alignas(16) struct {
+    uint32_t magic, version, ready, failed, tv, complete;
+    struct entry elf;
+    uint32_t config[FIELDS];
+    struct trial trials[TRIALS];
+} report;
+_Static_assert(sizeof(struct trial) == 852 && sizeof report == 2684, "Retrace USB layout");
+
+struct observer {
+    struct trial *trial;
+    uint32_t last_vi_clear, last_si_clear, token;
+    struct sample last;
+    struct si_event *si;
+    bool registered;
+};
+
+static void sync_bus(void)
+{
+    __asm__ volatile("sync" ::: "memory");
+}
+
+static uint32_t now(const struct observer *o)
+{
+    return TICKS_READ() - o->trial->epoch;
+}
+
+static struct sample snapshot(const struct observer *o)
+{
+    struct sample s;
+    s.count.lo = now(o);
+    s.beam = vi[CURRENT];
+    s.mi = mi[0];
+    s.token = o->token;
+    s.count.hi = now(o);
+    return s;
+}
+
+static void service_vi(struct observer *o, struct sample s)
+{
+    struct trial *t = o->trial;
+    struct vi_event *event = t->events < VI_EVENTS ? &t->fields[t->events] : NULL;
+    ++t->events;
+    const uint32_t begin = now(o);
+    vi[CURRENT] = 0;
+    sync_bus();
+    const uint32_t after_ack = mi[0];
+    if (!event)
+        return;
+    event->raw = (struct bracket){o->last_vi_clear, s.count.hi};
+    event->ack = (struct bracket){begin, now(o)};
+    event->beam = s.beam;
+    event->mi = s.mi;
+    event->after_ack = after_ack;
+    event->before = o->token;
+    event->registered = o->registered;
+    if (o->registered) {
+        event->post.lo = now(o);
+        if (o->token)
+            event->dropped = t->events;
+        else
+            o->token = event->posted = t->events;
+        event->post.hi = now(o);
+    }
+    event->after = o->token;
+}
+
+static void service_si(struct observer *o, struct sample s)
+{
+    struct si_event *const e = o->si;
+    e->raw = (struct bracket){o->last_si_clear, s.count.hi};
+    e->mi = s.mi;
+    e->ack.lo = now(o);
+    e->status = si[6];
+    si[6] = 0;
+    sync_bus();
+    e->after_ack = mi[0];
+    e->ack.hi = now(o);
+    o->si = NULL;
+}
+
+static void observe(struct observer *o)
+{
+    struct trial *t = o->trial;
+    const struct sample s = snapshot(o);
+    const unsigned from = o->last.beam & 0x3fe, to = s.beam & 0x3fe;
+    if (!t->line_after.count.hi && from != to) {
+        t->line_before = o->last;
+        t->line_after = s;
+    }
+    if (!t->wrap_after.count.hi && from >= 516 && to <= 4) {
+        t->wrap_before = o->last;
+        t->wrap_after = s;
+    }
+    if (s.mi & MI_VI)
+        service_vi(o, s);
+    else
+        o->last_vi_clear = s.count.lo;
+    if (s.mi & MI_SI) {
+        if (o->si)
+            service_si(o, s);
+    } else {
+        o->last_si_clear = s.count.lo;
+    }
+    o->last = s;
+}
+
+static void wait_until(struct observer *o, uint32_t tick)
+{
+    while (now(o) < tick)
+        observe(o);
+}
+
+static bool transfer(struct observer *o, struct si_event *e, unsigned reg)
+{
+    if ((si[6] & 3) || (mi[0] & MI_SI))
+        return false;
+    o->si = e;
+    si[0] = PhysicalAddr(pif_page);
+    sync_bus();
+    e->issue.lo = now(o);
+    o->last_si_clear = e->issue.lo;
+    si[reg] = 0x1fc007c0;
+    sync_bus();
+    e->issue.hi = now(o);
+    while (o->si && now(o) - e->issue.lo < SI_LIMIT)
+        observe(o);
+    return !o->si && !(e->after_ack & MI_SI);
+}
+
+static bool read_controllers(struct observer *o, struct read *r)
+{
+    r->request = snapshot(o);
+    volatile uint8_t *const page = UncachedAddr(pif_page);
+    for (unsigned port = 0; port < 4; ++port) {
+        unsigned at = 7 * port;
+        page[at] = 1;
+        page[at + 1] = 4;
+        page[at + 2] = 1;
+        for (unsigned i = 3; i < 7; ++i)
+            page[at + i] = 0xa0 + at + i;
+    }
+    page[28] = 0xfe;
+    for (unsigned i = 29; i < 63; ++i)
+        page[i] = 0;
+    page[63] = 1;
+    sync_bus();
+    if (!transfer(o, &r->wr, 4) || !transfer(o, &r->rd, 1))
+        return false;
+    r->complete = snapshot(o);
+    for (unsigned i = 0; i < sizeof r->packet; ++i)
+        r->packet[i] = page[i];
+    for (unsigned port = 0; port < 4; ++port)
+        if (!(r->packet[7 * port + 1] & 0xc0))
+            r->connected |= 1 << port;
+    return true;
+}
+
+static bool take_vi(struct observer *o, struct receive *r)
+{
+    r->enter = snapshot(o);
+    while (!o->token && now(o) < LIMIT)
+        observe(o);
+    r->token = o->token;
+    o->token = 0;
+    r->exit = snapshot(o);
+    return r->token != 0;
+}
+
+static bool quiet(void)
+{
+    return (*sp & 0xd) == 1 && !(*dp & 0x742) && !ai[1] &&
+           !(ai[3] & 0x80000000u) && !(si[6] & 3) && !(*pi & 3);
+}
+
+static void run(struct trial *t, unsigned arm)
+{
+    struct observer o = {.trial = t};
+    t->epoch = TICKS_READ();
+    t->inherited = snapshot(&o);
+    t->register_at = arm == 2 ? 24000 : 1024;
+    t->request_at = arm == 1 ? 2048 : 260000;
+    vi[CONTROL] = 0;
+    vi[CURRENT] = 0;
+    si[6] = 0;
+    for (unsigned i = 1; i < FIELDS; ++i)
+        if (i != CURRENT)
+            vi[i] = report.config[i];
+    mi[1] = MI_VI_SI_MASK;
+    sync_bus();
+    t->mask = mi[1];
+    if (!quiet() || (mi[0] & (MI_SI | MI_VI))) {
+        t->failed = BAD_IDLE;
+        return;
+    }
+    t->before_enable = snapshot(&o);
+    t->enable.lo = now(&o);
+    vi[CONTROL] = report.config[CONTROL];
+    sync_bus();
+    t->enable.hi = now(&o);
+    t->after_enable = snapshot(&o);
+    o.last = t->after_enable;
+    o.last_vi_clear = t->before_enable.count.lo;
+    wait_until(&o, t->enable.hi + t->register_at);
+    t->registration.lo = now(&o);
+    o.registered = true;
+    t->registration.hi = now(&o);
+    wait_until(&o, t->enable.hi + t->request_at);
+
+    if (!read_controllers(&o, &t->reads[0])) {
+        t->failed = BAD_SI;
+        return;
+    }
+    if (!take_vi(&o, &t->takes[0])) {
+        t->failed = BAD_RECEIVE;
+        return;
+    }
+    /* A fixed, small pre-receive CPU interval. No graphics are submitted. */
+    wait_until(&o, now(&o) + 4096);
+    if (!take_vi(&o, &t->takes[1])) {
+        t->failed = BAD_RECEIVE;
+        return;
+    }
+    if (!read_controllers(&o, &t->reads[1])) {
+        t->failed = BAD_SI;
+        return;
+    }
+    if (!t->line_after.count.hi || !t->wrap_after.count.hi)
+        t->failed = BAD_PHASE;
+}
+
+int main(void)
+{
+    report.magic = MAGIC;
+    report.version = 1;
+    report.elf = *(const struct entry *)UncachedAddr(&boot_phase_elf);
+    report.tv = get_tv_type();
+    const uint32_t mode[FIELDS] = {
+        VI_MODE, PhysicalAddr(framebuffer), 320, VI_LINE, 0, 0x03e52239,
+        525, 3093, 0x0c150c15, 0x006c02ec, 0x002501ff, 0x000e0204, 0x200, 0x400,
+    };
+    memcpy(report.config, mode, sizeof mode);
+    disable_interrupts();
+    if (report.tv == TV_NTSC) {
+        for (unsigned arm = 0; arm < TRIALS; ++arm) {
+            if (arm) {
+                vi[CONTROL] = 0;
+                sync_bus();
+                const uint32_t start = TICKS_READ();
+                while (TICKS_READ() - start < 94000) {}
+            }
+            run(&report.trials[arm], arm);
+            report.failed |= report.trials[arm].failed;
+            report.complete += !report.trials[arm].failed;
+        }
+    } else {
+        report.failed = BAD_REGION;
+    }
+    vi[CURRENT] = 0;
+    si[6] = 0;
+    mi[1] = 0x44;  /* Mask VI and SI before restoring CPU delivery. */
+    sync_bus();
+    enable_interrupts();
+    report.ready = 1;
+    data_cache_hit_writeback(&report, sizeof report);
+    if (usb_initialize())
+        usb_write(DATATYPE_RAWBINARY, &report, sizeof report);
+    for (;;) {}
+}
