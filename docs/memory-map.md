@@ -201,6 +201,29 @@ The decoder reports within-line and crossing timing outcomes
 separately. Add `--report-only` when collecting measurements from a
 failing engine. [Console qualification](qualification.md#uncached-rdram-opcode-timing-within-a-vi-line)
 
+### Reciprocal VI_ORIGIN controls
+
+The same ROM also runs the tight loop at baseline origin `0038FA80`
+and at `0038FC00` on line 114 or `0038F900` on line 192. Each origin
+uses identical opaque RGBA16 pixels, scanout geometry and a settled
+vblank write. Both the visible and H_START-zero controls retain the
+passing vertical window. The test checks origin readback, the entire
+union of the framebuffer contents, and the unchanged generated code.
+
+Six reciprocal visits exercise three requested ages at each line.
+Consecutive cached Count reads before the call recover its half-Count
+phase without changing the timed loop. Within a boot, the decoder
+pairs origins at the same line, horizontal window, requested delay
+and six-slot phase with intersecting actual inner opening brackets.
+Visible shifted-minus-baseline must be negative at 114 and positive
+at 192 for both Count brackets. The closed inner result must stay
+zero. The closed outer spread must include zero and, with two console
+references, stay within the spread of phase-matched same-origin
+repeats. The signed measurements and pair indices are retained.
+The origin grade is independent of the within-line and crossing
+grades. Version 1 captures still decode against their original
+references. [Origin qualification](qualification.md#reciprocal-vi-origin-during-uncached-rdram-fetch)
+
 ## Automatic RDRAM MODE readback
 
 The standalone `rdram-mode-auto.z64` uses a development libdragon
