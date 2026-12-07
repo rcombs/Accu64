@@ -668,6 +668,38 @@ alternating dirty cost and the grouping direction on both.
 The original build target and raw packet format remain available.
 [Console qualification](qualification.md#preloaded-cache-walker-addresses)
 
+#### Split demand and return windows
+
+The companion `cache-victim-window.z64` uses the preloaded alternating
+walk with continuous silent AI, the same early and late store slots,
+and visible or closed H_START. Each reciprocal visit measures zero
+(warm), one and two walker misses with clean and dirty victims.
+The full arm runs the original 512-step preloaded template.
+
+The three split templates run at the same guest address as the full
+arm. A single sampled group follows the first four steps. Its opening
+Count is immediately before the next primary demand. The closing
+Count is before walker 1, after walker 1 returns and before walker 2,
+or after walker 2 returns. The two walker loads have the same
+dependent consumers and the same three closing slots in all split
+templates. The unused slots are NOPs. Each timed visit runs its
+template once to warm the code, then prepares the data again.
+
+The decoder retains the signed change in dirty-minus-clean Count
+from one to two misses for each aperture. Differences between the
+reciprocal aperture measurements estimate the first and second
+demand service contributions. Each visit keeps raw Count/VI phase,
+outer AI length and status, checksum, backing tags and guards.
+The structural checks verify those witnesses and Count ordering.
+The signed timing ranges are observations.
+
+```sh
+gmake -C tests/cache_victim_walk N64_INST=/path/to/libdragon cache-victim-window.z64
+python3 tools/check_cache_victim_window.py report.bin --check
+```
+
+[Console qualification](qualification.md#split-cache-victim-demand-and-return-windows)
+
 ## CPU parser and weighted pointer traversal
 
 Build with `gmake ACCU64_CPU_TRAVERSAL=1` and select ID 1018
