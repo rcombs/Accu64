@@ -166,6 +166,20 @@ checker recognizes both packet formats and scores against the
 matching variant.
 [Console qualification](qualification.md#i4-fillrect-horizontal-clip-and-single-row)
 
+#### Two covered rows
+
+`coverage-two-rows` extends only the one-row scissor's bottom
+edge to Y 7 (`000F001C`). It covers X 8–27 on rows 5 and 6.
+`coverage-two-rows-half` moves the right scissor edge to X 18
+(`0004801C`), so X 8–17 are covered on both rows. The latter
+arm covers the same 20 pixels by count as the one-row control.
+
+Both cartridges keep the authored rectangle, I4 image-read mode
+`0x40`, the 80 ms hold, independent IRQs and the marker, depth
+and guard checks. Build with the same `VARIANT` selector and
+verify against the existing scissor reference file.
+[Console qualification](qualification.md#i4-fillrect-two-row-width-controls)
+
 ### Wrapped low-RDRAM FullSync
 
 ID 305 primes a private ordinary FullSync, observes raw MI.DP
