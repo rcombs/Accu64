@@ -4753,6 +4753,55 @@ in the displayed revision and header checksum.
 [Fixture and decoder](rsp.md#cpu-owned-imem-primary-with-an-incoming-dmem-successor)
 
 
+## Incoming SP DMA address staging while FULL
+
+Standalone ROM
+`15db8fcefeab29701fd460cc291ded8bcf642075654e4e0a886d20b540852d98`
+passed all 12 arms on each of two direct SC64 NTSC cold boots
+with Expansion Pak and four neutral ports, after 5.029 and
+5.030 seconds off. All arms saw FULL/BUSY `1/1` both before and
+after the rewrite slots. The original 64-byte transfer finished at
+MEM/DRAM `03A0/021100` with both LEN aliases `00000FF8`. After BREAK
+and ACK, an eight-byte LEN-only read reused the original pair
+and finished at `0368/0210C8`. Both 64-byte windows were checked
+before and after reuse. The third window and all guards stayed
+unchanged. The observations allow either ignoring the address
+writes during FULL or restoring the original pair before reuse.
+
+| Selected engine | FIFO observation | Address-only and third-RD_LEN arms |
+| --- | --- | --- |
+| ares | FULL/BUSY `1/1` through both cuts | Redirects the accepted 64 bytes and the later eight-byte reload in all eight rewrite arms |
+| Mupen64Plus | Primary cursor already at its endpoint at the offer, with FULL clear | Reload uses the third pair in all eight rewrite arms. A third LEN write also copies its own eight bytes in all four third-LEN arms |
+
+The selected lock is
+`2dd52e38b8ea9ece7f3542ffbfdfdbd446ee41fd5442c9355602fd9557e17bcf`.
+The compact test confirms the original direct-SC64 lab witness
+(`52aea5f9…`) with a shorter CPU primary. The lab's detached
+Mupen forwarding trial preserves the original 64-byte transfer
+on the longer wrapping geometry. Its later staged reuse is a
+separate check. The detached replay of the compact case
+retains the selected Mupen failure pattern.
+
+Across the two compact console boots, the uncached LW aperture
+took 2,313–2,385 Count and Cause-only release-to-IP2 brackets
+span +2,353…+2,526. LEN-only reload brackets took 89–130 Count.
+These timings and the paired signed differences do not affect
+the functional score.
+
+| Raw packet | SHA-256 |
+| --- | --- |
+| N64 A | `3747bc3432fcea18a08656c5a1e39dc5838fde17e56fc51e6fad734c26701fc0` |
+| N64 B | `9ddb35ee095808d939c41b211d985fb065318097467671bf58d014468cd95351` |
+| ares | `a3ac5617d30c34c623084e941b04028c573de0e3a97d71f75a63be484fba9816` |
+| Mupen64Plus | `fbed59e76018cf71c109ea76261524b732e821fbb6556c41e236d19db447f596` |
+
+The validation archive indexed by ROM SHA-256 retains both
+cold wires, the original lab provenance, the native captures
+and exact component pins. Drained address staging and queued
+outgoing WR_LEN retain their independent tests.
+[Fixture and decoder](rsp.md#incoming-sp-dma-addresses-while-full)
+
+
 ## Queued SP DMA address rewrites
 
 Two independent cold NTSC N64 boots with an Expansion Pak and

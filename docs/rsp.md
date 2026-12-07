@@ -830,6 +830,35 @@ python3 tools/check_sp_cpu_queue.py report.bin --check \
 [Console qualification](qualification.md#cpu-primary-imem-dma-with-an-incoming-dmem-successor)
 
 
+### Incoming SP DMA addresses while FULL
+
+The standalone `sp-incoming-full.z64` uses the CPU-issued 256×8
+IMEM primary and the two observers from the CPU-owned queue
+fixture. The RSP queues one 64-byte incoming DMEM transfer,
+then makes no writes, rewrites both addresses, or rewrites both
+addresses and offers a third eight-byte read. The three arms
+use the same instruction slots and run in reciprocal order
+under each observer.
+
+The packet retains RSP BUSY/FULL, cursors and both LEN aliases
+before the offer and on each side of the rewrite slots. The
+CPU checks both 64-byte windows and guards after drain. It
+retags both sources, then writes `RD_LEN` alone. The first two
+words must change in the original DMEM window and the rest
+must retain their original tags. The third window must retain
+its sentinel throughout. BREAK, raw MI.SP, Cause.IP2 and ACK
+have independent checks. The release, read and reload Count
+samples and signed contrasts are telemetry.
+
+```sh
+gmake -C tests/sp_cpu_queue N64_INST=/path/to/pinned/libdragon sp-incoming-full.z64
+python3 tools/check_sp_incoming_full.py report.bin --check
+```
+
+[Console qualification](qualification.md#incoming-sp-dma-address-staging-while-full) ·
+[Outgoing address rewrites](#address-writes-while-an-outgoing-dma-waits-in-the-fifo)
+
+
 ### Wrapping IMEM DMA at paired refresh phases
 
 ID 1045 shares #1044's maximal read and post-offer replacement
