@@ -26,6 +26,7 @@ until it has been run under those conditions.
 | 1021–1023, 1035–1037 | [CPU and wrapping DMEM DMA](rsp.md#reciprocal-cpu-and-wrapping-dmem-dma-bandwidth) | Reciprocal bus contention, DPC command admission and fetch brackets, maximal progress and bank placement, matched descriptor length and source |
 | 279–281 | [CPU-to-RSP cache publication](rsp.md#cpu-to-rsp-cache-publication) | KSEG1/KSEG0/KSEG1 brackets and RSP DMA payload checks around D-cache writeback, with uncached-store and neighboring-line controls |
 | 282–284 | [RSP-side MEM_ADDR during IMEM DMA](rsp.md#rsp-side-mem_addr-during-imem-dma) | RSP-issued short, long, and boundary-crossing IMEM reads followed by RSP BUSY/DRAM/MEM/DRAM/BUSY brackets |
+| Standalone | [Live RSP cursors during wrapping IMEM DMA](rsp.md#live-rsp-cursors-during-wrapping-imem-dma) | One versus 256 incoming rows, canonical RSP MEM/DRAM parcel brackets, complete final IMEM and independent SP callback timing |
 | 285–288 | [IMEM DMA address alignment](rsp.md#imem-dma-address-alignment) | RSP-issued IMEM reads with independently varied source and destination low bits, exact payload and guards, and final cursors |
 | 289–291 | [D-cache Hit Writeback tag and eviction](rsp.md#d-cache-hit-writeback-tag) | TagLo after fresh fill and across Hit Writeback D, plus separate same-index eviction checks with and without writeback |
 | 292–294 | [SP interrupts during RSP DMA](rsp.md#sp-interrupts-during-rsp-dma) | Two RSP assertions separated by CPU ACK, with immediate and delayed ACK arms and a single-assertion control |

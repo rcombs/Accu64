@@ -1255,6 +1255,45 @@ Accu64 uses private source memory with the same offsets within the RDRAM
 pages and records the resulting absolute addresses.
 [Console qualification](qualification.md)
 
+## Live RSP cursors during wrapping IMEM DMA
+
+The standalone `rsp-wrapped-cursor.z64` extends IDs 282–284 with a
+256-row RSP-issued read and a one-row comparison. Both start at local
+`1658` and use 4,096-byte rows and a 4,088-byte RDRAM skip. Each
+private source row is rotated to put identical microcode at the
+resident PC after any wrap. Row-dependent data fill the surrounding
+words. Only the descriptor row count changes between the paired arms.
+
+The loop runs 176 visits. It brackets `MFC0 SP_MEM_ADDR` with two
+`MFC0 SP_DRAM_ADDR` reads and samples BUSY at both ends. The decoder
+enumerates a row's 128-byte parcels, clipped at 2 KiB page edges and
+the end of the row. It checks that both DRAM values lie on those
+parcels and that an admissible parcel in the interval accounts for
+the in-bank local value. Equal progressed cursors are valid. Their
+frequency and indices remain observations.
+
+After storing the samples, the RSP raises SP MI and continues through
+drain. The CPU brackets release and records Count at entry to its
+SP callback, with only the SP interrupt unmasked and a cached CPU
+wait in between. The callback interval includes CPU interrupt
+delivery. The RSP reads the final cursors and executes a silent
+BREAK. The guest verifies both processors' final cursors, the entire
+last-row IMEM image, untouched DMEM, RDRAM canaries and the interrupt
+ACK. The report also retains the post-callback SP status and the
+later BREAK's aperture when bounded.
+
+```sh
+gmake -C tests/rsp_wrapped_cursor N64_INST=/path/to/pinned/libdragon
+python3 tools/check_rsp_wrapped_cursor.py candidate.bin \
+    --reference cold-a/report.bin --reference cold-b/report.bin
+```
+
+Use captures from the same ROM. The decoder scores the terminal
+witnesses, live cursor structure and signed timing separately.
+The timing comparison covers each arm and the paired wrapped-minus-one
+callback interval. `--report-only` retains a failing engine's full
+packet analysis. [Console qualification](qualification.md#live-rsp-cursors-during-wrapping-imem-dma)
+
 ## IMEM DMA address alignment
 
 The RSP runs from a separate part of IMEM, writes both address registers
