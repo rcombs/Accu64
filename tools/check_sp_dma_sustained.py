@@ -19,6 +19,15 @@ VISITS = 4
 CURSOR = ("lo", "hi", "status", "dram_before", "mem", "rd", "wr", "full", "busy", "dram_after",
           "status_after", "beam", "dpc_status", "dpc_end", "dpc_current", "mi", "loads", "checksum")
 CPU_WORD = 0x7491bd35
+CROSSING = 0x300000
+LOW_RING = 0x2b5840
+HIGH_RING = 0x335840
+CROSSING_CUTS = {
+    "blank_cached": (32768, 69000, 73000, 77000, 137000, 141000, 145000, 155648),
+    "blank_uncached": (32768, 92000, 96000, 100000, 137000, 141000, 145000, 155648),
+    "visible_cached": (32768, 82000, 86000, 90000, 174000, 178000, 182000, 196608),
+    "visible_uncached": (32768, 119000, 123000, 127000, 174000, 178000, 182000, 196608),
+}
 
 
 def minus(a, b):
@@ -59,18 +68,40 @@ def interval(a, b):
     return dict(count=time, bytes=data, bytes_per_count=rate, cpu_loads=b["loads"] - a["loads"])
 
 
+def seam_bracket(samples):
+    """Conservative Count cut for crossing the physical address, even inside a snapshot."""
+    prior, later = None, None
+    for s in samples:
+        if not s["position"]:
+            continue
+        if s["dram_before"] < CROSSING:
+            prior = s["lo"]
+        if s["dram_after"] >= CROSSING:
+            later = s["hi"]
+            break
+    return [prior, later]
+
+
 def decode(raw):
-    if len(raw) != HEADER.size + VISITS * len(ARMS) * TRIAL.size:
-        raise ValueError(f"Unexpected sustained DMA report length {len(raw)}")
+    if len(raw) < HEADER.size:
+        raise ValueError(f"Short sustained DMA report of {len(raw)} bytes")
     (magic, version, ready, failed, tv, ram, completed, source, span, cpu, scanout, local,
      vi, dp_end, ri_before, ri_after, prior_mi, prior_ack) = HEADER.unpack_from(raw)
-    if (magic, version, ready) != (0x53534431, 1, 1):
+    crossing = magic == 0x53534432
+    if magic not in (0x53534431, 0x53534432) or (version, ready) != (1, 1):
         raise ValueError("Missing complete sustained DMA report")
+    rings = (HIGH_RING, LOW_RING) if crossing else (HIGH_RING,)
+    trial = struct.Struct(">173I") if crossing else TRIAL
+    if len(raw) != HEADER.size + VISITS * len(rings) * len(ARMS) * trial.size:
+        raise ValueError(f"Unexpected sustained DMA report length {len(raw)}")
     rows = []
-    for (visit, arm), w in zip(product(range(VISITS), ARMS), TRIAL.iter_unpack(raw[HEADER.size:]), strict=True):
+    for (visit, ring, arm), w in zip(product(range(VISITS), rings, ARMS),
+                                     trial.iter_unpack(raw[HEADER.size:]), strict=True):
         hstart, beam, errors, pc, ack, first, last, wrong, release_lo, release_hi = w[:10]
-        samples = [cursor(w[i:i + 18], source, span) for i in range(10, len(w), 18)]
-        cuts = dict(zip(CUTS, samples[:-1], strict=True))
+        offset = 11 if crossing else 10
+        samples = [cursor(w[i:i + 18], source, span) for i in range(offset, len(w), 18)]
+        targets = CROSSING_CUTS[arm] if crossing else CUTS
+        cuts = dict(zip(targets, samples[:-1], strict=True))
         # If the first sample has already drained, launch remains the lower bound.
         active = [s for s in cuts.values() if s["state"] == "active"]
         drained = [s for s in samples if s["state"] == "drained"]
@@ -79,8 +110,14 @@ def decode(raw):
         rows.append(dict(visit=visit, arm=arm, hstart=hstart, beam=beam, errors=errors, pc=pc, ack=ack,
                          tags=[first, last], wrong=wrong, release=[release_lo, release_hi], cuts=cuts,
                          terminal=samples[-1], observed_drain=done,
-                         common=interval(cuts[CUTS[0]], cuts[CUTS[1]]),
-                         late=interval(cuts[CUTS[2]], cuts[CUTS[3]])))
+                         common=interval(cuts[targets[0]], cuts[targets[1]]),
+                         late=interval(cuts[targets[-2]], cuts[targets[-1]])))
+        if crossing:
+            rows[-1].update(cpu=w[10], expected_cpu=ring, seam_bracket=seam_bracket(samples),
+                            first_window=interval(cuts[targets[1]], cuts[targets[2]]),
+                            second_window=interval(cuts[targets[2]], cuts[targets[3]]),
+                            late_first_window=interval(cuts[targets[4]], cuts[targets[5]]),
+                            late_second_window=interval(cuts[targets[5]], cuts[targets[6]]))
     return dict(sha256=sha256(raw).hexdigest(), failed=failed, tv=tv, ram=ram, completed=completed,
                 source=source, span=span, cpu=cpu, scanout=scanout, local=local, vi_control=vi,
                 dp_end=dp_end, ri=[ri_before, ri_after], prior_mi=prior_mi, prior_ack=prior_ack, rows=rows)
@@ -91,8 +128,9 @@ def tag(word):
 
 
 def functional(report):
-    if (report["failed"], report["tv"], report["ram"], report["completed"]) != (0, 1, 0x800000, 16):
-        return [f"Setup or guest failure {report['failed']:#x}, {report['completed']}/16 arms"]
+    expected_arms = len(report["rows"])
+    if (report["failed"], report["tv"], report["ram"], report["completed"]) != (0, 1, 0x800000, expected_arms):
+        return [f"Setup or guest failure {report['failed']:#x}, {report['completed']}/{expected_arms} arms"]
     errors = []
     if (report["source"], report["span"], report["cpu"], report["scanout"], report["local"]) != (
             0x1d40e8, 255 * STRIDE + WIDTH, 0x335840, 0x3d8000, LOCAL):
@@ -102,6 +140,10 @@ def functional(report):
     tags = [tag(255 * WIDTH // 4 + ((byte - LOCAL) & (WIDTH - 1)) // 4) for byte in (0, WIDTH - 4)]
     for row in report["rows"]:
         name = f"{row['visit']}/{row['arm']}"
+        if "cpu" in row:
+            name += f"/{row['expected_cpu']:06x}"
+            if row["cpu"] != row["expected_cpu"]:
+                errors.append(f"{name}: CPU ring address")
         horizontal = 0x006c02ec if row["arm"].startswith("visible") else 0
         if row["errors"] or row["wrong"] or row["tags"] != tags or row["pc"] != 0x54c or row["ack"] & 0x21:
             errors.append(f"{name}: terminal data, guards or SP ACK")
@@ -134,6 +176,10 @@ def windows(reports):
             values.setdefault(key, []).extend(value)
 
     for report in reports:
+        if "cpu" in report["rows"][0]:
+            for key, value in crossing_windows(report):
+                add(key, value)
+            continue
         rows = {(r["visit"], r["arm"]): r for r in report["rows"]}
         for (visit, arm), row in rows.items():
             add(f"{arm}/observed_drain", row["observed_drain"])
@@ -154,6 +200,30 @@ def windows(reports):
                         add(f"{arm}-minus-{control}/{target}/bytes", minus(s["position"], c["position"]))
                     add(f"{arm}-minus-{control}/{target}/cpu_loads", [s["loads"] - c["loads"]])
     return {key: [min(v), max(v)] for key, v in sorted(values.items())}
+
+
+def crossing_windows(report):
+    rows = {(r["visit"], r["cpu"], r["arm"]): r for r in report["rows"]}
+    for (visit, ring, arm), row in rows.items():
+        label = f"{arm}/{ring:06x}"
+        if None not in row["seam_bracket"]:
+            yield f"{label}/seam_count", row["seam_bracket"]
+        for target, sample in row["cuts"].items():
+            yield f"{label}/{target}/position", sample["position"]
+            if ring == LOW_RING:
+                control = rows[(visit, HIGH_RING, arm)]["cuts"][target]
+                key = f"{arm}/low-minus-high/{target}"
+                if sample["position"] and control["position"]:
+                    yield f"{key}/bytes", minus(sample["position"], control["position"])
+                yield f"{key}/cpu_loads", [sample["loads"] - control["loads"]]
+        for window in ("first_window", "second_window", "late_first_window", "late_second_window"):
+            r = row[window]
+            yield f"{label}/{window}/rate", r["bytes_per_count"]
+            yield f"{label}/{window}/cpu_loads", [r["cpu_loads"]]
+        for prefix in ("", "late_"):
+            first, second = (row[prefix + key]["bytes_per_count"] for key in ("first_window", "second_window"))
+            if first and second:
+                yield f"{label}/{prefix}second-minus-first/rate", minus(second, first)
 
 
 def comparisons(observed, physical):
@@ -179,12 +249,25 @@ def main():
             refs = [decode(p.read_bytes()) for p in args.reference]
             if any(functional(x) for x in refs) or len({x["sha256"] for x in refs}) != len(refs):
                 raise ValueError("References must be distinct and functionally complete")
-            if any(row["late"]["bytes_per_count"] is None for r in refs for row in r["rows"]
+            crossing = "cpu" in result["rows"][0]
+            if any(("cpu" in r["rows"][0]) != crossing for r in refs):
+                raise ValueError("References must use the same sampling matrix")
+            if not crossing and any(row["late"]["bytes_per_count"] is None for r in refs for row in r["rows"]
                    if row["arm"] == "visible_uncached"):
                 raise ValueError("References lack a live sustained-contention window")
             comparison = comparisons(result["windows"], windows(refs))
             result["comparison"] = comparison
-            keys = ("visible_uncached/late/rate", "visible_uncached/243712/position")
+            if crossing:
+                keys = (
+                    "blank_uncached/low-minus-high/96000/bytes",
+                    "blank_uncached/low-minus-high/96000/cpu_loads",
+                    "visible_uncached/low-minus-high/123000/bytes",
+                    "visible_uncached/low-minus-high/123000/cpu_loads",
+                )
+                if any(key not in comparison for key in keys):
+                    raise ValueError("References lack the paired relocation cuts")
+            else:
+                keys = ("visible_uncached/late/rate", "visible_uncached/243712/position")
             result["timing_issues"] = [key for key in keys if not comparison[key]["overlaps"]]
     except (OSError, ValueError) as error:
         parser.exit(1, f"{error}\n")

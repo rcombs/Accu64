@@ -3,7 +3,12 @@
 #include <usb.h>
 
 enum {
-    MAGIC = 0x53534431, VISITS = 4, ARMS = 4, CUTS = 4, VISIBLE = 2, UNCACHED = 1,
+    VISITS = 4, VISIBLE = 2, UNCACHED = 1,
+#ifdef DMA_CROSSING
+    MAGIC = 0x53534432, ARMS = 8, CUTS = 8, RELOCATED = 4, CPU_LOW = 0x2b5840,
+#else
+    MAGIC = 0x53534431, ARMS = 4, CUTS = 4,
+#endif
     SOURCE = 0x1d40e8, CPU = 0x335840, SCANOUT = 0x3d8000, PIXELS = 320 * 240,
     ROWS = 256, WIDTH = 4096, STRIDE = WIDTH + 0xff8, SPAN = (ROWS - 1) * STRIDE + WIDTH,
     LOCAL = 0x380, ENTRY = 0x520, LAUNCH_LINE = 192, CPU_WORDS = 64, LIMIT = 1000000,
@@ -23,7 +28,16 @@ static volatile uint32_t *const imem = (void *)0xa4001000u;
 static volatile const uint32_t *const dmem = (void *)0xa4000000u;
 extern char __bss_end[];
 
+#ifdef DMA_CROSSING
+static const uint32_t targets[4][CUTS] = {
+    {32768, 69000, 73000, 77000, 137000, 141000, 145000, 155648},
+    {32768, 92000, 96000, 100000, 137000, 141000, 145000, 155648},
+    {32768, 82000, 86000, 90000, 174000, 178000, 182000, 196608},
+    {32768, 119000, 123000, 127000, 174000, 178000, 182000, 196608},
+};
+#else
 static const uint32_t targets[CUTS] = {32768, 106496, 155648, 243712};
+#endif
 static const uint32_t producer[] = {
     0x34010380, 0x40810000,                 /* SP_MEM_ADDR 0380. */
     0x3c01001d, 0x342140e8, 0x40810800,     /* SP_DRAM_ADDR 1D40E8. */
@@ -41,6 +55,9 @@ struct cursor {
 struct trial {
     uint32_t hstart, launch_beam, failed, pc, ack, tags[2], wrong;
     struct bracket release;
+#ifdef DMA_CROSSING
+    uint32_t cpu;
+#endif
     struct cursor cuts[CUTS], terminal;
 };
 static _Alignas(16) struct {
@@ -48,7 +65,14 @@ static _Alignas(16) struct {
     uint32_t vi_control, dp_end, ri_before, ri_after, prior_mi, prior_ack;
     struct trial trial[VISITS][ARMS];
 } report;
+#ifdef DMA_CROSSING
+_Static_assert(sizeof report == 22216, "DMA crossing report");
+_Static_assert((CPU_LOW - SOURCE) % STRIDE >= WIDTH + 4 &&
+               (CPU_LOW - SOURCE) % STRIDE + CPU_WORDS * 4 + 4 <= STRIDE &&
+               (CPU_LOW & 0xfff) == (CPU & 0xfff), "Matched CPU ring in another source gap");
+#else
 _Static_assert(sizeof report == 6472, "Sustained DMA report");
+#endif
 
 _Static_assert(CPU >= SOURCE && (CPU - SOURCE) % STRIDE >= WIDTH &&
                (CPU - SOURCE) % STRIDE + CPU_WORDS * 4 + 4 <= STRIDE, "CPU buffer in a source gap");
@@ -101,17 +125,32 @@ static bool prime_dp(void)
            dp[1] == report.dp_end && dp[2] == report.dp_end;
 }
 
+#ifdef DMA_CROSSING
+static void setup_cpu_ring(uint32_t address)
+{
+    uint32_t *const cpu = cached(address);
+    for (unsigned i = 0; i < CPU_WORDS; ++i)
+        cpu[i] = CPU_WORD;
+    *cached(address - 4) = cpu[CPU_WORDS] = GUARD;
+}
+#endif
+
 static void setup(void)
 {
     uint32_t *const source = cached(SOURCE);
     uint32_t *const screen = cached(SCANOUT);
-    uint32_t *const cpu = cached(CPU);
     for (unsigned row = 0; row < ROWS; ++row)
         for (unsigned word = 0; word < WIDTH / 4; ++word)
             source[row * STRIDE / 4 + word] = tag(row * WIDTH / 4 + word);
+#ifdef DMA_CROSSING
+    setup_cpu_ring(CPU);
+    setup_cpu_ring(CPU_LOW);
+#else
+    uint32_t *const cpu = cached(CPU);
     for (unsigned i = 0; i < CPU_WORDS; ++i)
         cpu[i] = CPU_WORD;
     cpu[-1] = cpu[CPU_WORDS] = GUARD;
+#endif
     source[-1] = source[SPAN / 4] = GUARD;
     for (unsigned i = 0; i < PIXELS / 2; ++i)
         screen[i] = VIDEO_WORD;
@@ -173,9 +212,17 @@ static bool dp_idle(const struct cursor *s)
 static void measure(struct trial *t, unsigned arm)
 {
     const uint32_t horizontal = arm & VISIBLE ? 0x006c02ec : 0;
-    volatile const uint32_t *const read = arm & UNCACHED ? uncached(CPU) : cached(CPU);
+#ifdef DMA_CROSSING
+    const uint32_t address = arm & RELOCATED ? CPU_LOW : CPU;
+    const uint32_t *const deadlines = targets[arm & (VISIBLE | UNCACHED)];
+    t->cpu = address;
+#else
+    const uint32_t address = CPU;
+    const uint32_t *const deadlines = targets;
+#endif
+    volatile const uint32_t *const read = arm & UNCACHED ? uncached(address) : cached(address);
     for (unsigned i = 0; i < CPU_WORDS; ++i)
-        (void)((volatile const uint32_t *)cached(CPU))[i];
+        (void)((volatile const uint32_t *)cached(address))[i];
     if (!wait_line(2) || !wait_line(0)) {
         t->failed = BEAM;
         return;
@@ -199,7 +246,7 @@ static void measure(struct trial *t, unsigned arm)
     uint32_t count = 0, checksum = 0;
     for (unsigned i = 0; i < CUTS; ++i) {
         const uint32_t earlier = count;
-        while (TICKS_READ() - origin < targets[i]) {
+        while (TICKS_READ() - origin < deadlines[i]) {
             checksum ^= read[count & (CPU_WORDS - 1)];
             ++count;
         }
@@ -232,7 +279,7 @@ static void measure(struct trial *t, unsigned arm)
     for (unsigned i = 0; i < WIDTH / 4; ++i)
         t->wrong += dmem[((LOCAL / 4) + i) & (WIDTH / 4 - 1)] != tag((ROWS - 1) * WIDTH / 4 + i);
     volatile const uint32_t *const source = uncached(SOURCE);
-    volatile const uint32_t *const cpu = uncached(CPU);
+    volatile const uint32_t *const cpu = uncached(address);
     volatile const uint32_t *const screen = uncached(SCANOUT);
     if (t->wrong || source[-1] != GUARD || source[SPAN / 4] != GUARD ||
         cpu[-1] != GUARD || cpu[CPU_WORDS] != GUARD ||

@@ -17,8 +17,12 @@ N64_TOOLFLAGS += --size 2M
 all: sp-dma-sustained.z64
 
 build/sp-dma-sustained.elf: build/guest.o
+build/sp-dma-crossing.elf: build/crossing.o
+build/crossing.o: guest.c
+	mkdir -p $(@D)
+	$(CC) -c $(CFLAGS) -DDMA_CROSSING -o $@ $<
 
 clean:
-	rm -rf build sp-dma-sustained.z64
+	rm -rf build sp-dma-sustained.z64 sp-dma-crossing.z64
 
 -include build/*.d
