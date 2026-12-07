@@ -8,8 +8,8 @@ from pathlib import Path
 import struct
 
 SLOTS = 4
-PACKET_SIZES = {1: 6740, 2: 10484}
-APERTURES = ("original", "late_first", "early_read", "early_gate")
+PACKET_SIZES = {1: 6740, 2: 10484, 3: 15476}
+APERTURES = ("original", "late_first", "early_read", "early_gate", "device_type", "uncached_ram")
 MODE_BIT_28 = 1 << 28
 AUTO, CURRENT = 0xc6000000, 0x00c0c0c0
 MODE_BASE, STRIDE = 0xa3f0000c, 0x800
@@ -42,9 +42,10 @@ def plan(slot, restore):
         yield "restore", restore, True
 
 
-def settling_plan(slot, restore):
+def settling_plan(slot, restore, version=2):
     yield "blank", 0, 1
-    arms = [(seed, aperture) for seed in (28, 34) for aperture in APERTURES]
+    apertures = APERTURES if version == 3 else APERTURES[:4]
+    arms = [(seed, aperture) for seed in (28, 34) for aperture in apertures]
     for visit in range(2):
         order = reversed(arms) if visit ^ (slot & 1) else arms
         for seed, aperture in order:
@@ -61,7 +62,7 @@ def decode(raw):
     version = int.from_bytes(raw[4:8], "big")
     if len(raw) != PACKET_SIZES.get(version):
         raise ValueError(f"Unexpected MODE packet version {version}, size {len(raw)}")
-    record_plan = settling_plan if version == 2 else plan
+    record_plan = plan if version == 1 else lambda slot, restore: settling_plan(slot, restore, version)
     words = iter(struct.unpack(f">{len(raw) // 4}I", raw))
 
     def take(n):
@@ -73,13 +74,14 @@ def decode(raw):
         roles = {
             0: ("read", "read", "unused"), 1: ("read", "read", "read"),
             2: ("unused", "read", "unused"), 3: ("read", "read", "unused"),
-            4: ("gate_only", "read", "unused"),
+            4: ("gate_only", "read", "unused"), 5: ("device_type", "read", "unused"),
+            6: ("uncached_ram", "read", "unused"),
         }.get(delayed, ("unused",) * 3)
         samples = []
         for role in roles:
             lo, hi, value = take(3)
             sample = dict(count=[lo, hi], raw=value, code=code(value), non_current=value & ~CURRENT)
-            if version == 2:
+            if version >= 2:
                 sample.update(role=role, mode_bit_28=bool(value & MODE_BIT_28) if role == "read" else None,
                               other_mode_bits=value & ~(CURRENT | MODE_BIT_28) if role == "read" else None)
                 if role != "read":
@@ -118,7 +120,7 @@ def decode(raw):
                 installed=installed, tested=tested, before=before, after=after,
                 active_mi=active_mi, original_hash=original, restored_hash=restored,
                 restore_errors=restore_errors, absent=absent, chips=chips)
-    if version == 2:
+    if version >= 2:
         result["version"] = version
     return result
 
@@ -181,8 +183,9 @@ def functional(report):
     absent = report["absent"]
     if absent["command"] or absent["delayed"] != 1 or not valid_timing(absent, True):
         errors.append("Unwritten absent-device control")
-    settling = report.get("version") == 2
-    record_plan = settling_plan if settling else plan
+    version = report.get("version", 1)
+    settling = version >= 2
+    record_plan = plan if not settling else lambda slot, restore: settling_plan(slot, restore, version)
     for s, chip in enumerate(report["chips"][:slots]):
         if chip["address"] != MODE_BASE + s * STRIDE or chip["restore"] & ~CURRENT != AUTO:
             errors.append(f"Device {s}: address or original automatic command")
@@ -198,6 +201,11 @@ def functional(report):
                          else row["samples"][:2 + aperture])
                 if any(not sample["raw"] & 0x02000000 for sample in reads):
                     errors.append(f"Device {s} row {i}: enabled MODE readback")
+                if version == 3:
+                    early = row["samples"][0]
+                    sentinel = 0x83bdd47b ^ ((s + 1) * 0x12bda885) ^ 0x6bc93853
+                    if early["role"] == "uncached_ram" and early["raw"] != sentinel:
+                        errors.append(f"Device {s} row {i}: early RDRAM load did not return the sentinel")
     return errors
 
 
@@ -245,13 +253,14 @@ def settling_summary(report):
                 for row in chip["rows"] if "visit" in row}
         for visit in range(2):
             for predecessor in (28, 34):
-                late_rows = {name: arms[visit, predecessor, name] for name in APERTURES[1:]}
+                late_rows = {name: arms[visit, predecessor, name] for name in APERTURES[1:]
+                             if (visit, predecessor, name) in arms}
                 late_codes = {name: row["samples"][1]["code"] for name, row in late_rows.items()}
                 late_counts = {name: row["since_write"][-1] for name, row in late_rows.items()}
                 early = arms[visit, predecessor, "original"]
                 separate = arms[visit, 34, "original"]["samples"][0]["code"] - (
                     arms[visit, 28, "original"]["samples"][0]["code"])
-                pairs.append(dict(
+                pair = dict(
                     selector=chip["address"], visit=visit, predecessor=predecessor,
                     original_codes=[s["code"] for s in early["samples"]],
                     original_apertures=early["since_write"],
@@ -263,7 +272,18 @@ def settling_summary(report):
                                                                         late_counts["late_first"]),
                     early_gate_minus_late_first_count=bracket_difference(late_counts["early_gate"],
                                                                         late_counts["late_first"]),
-                ))
+                )
+                if report["version"] == 3:
+                    for control in APERTURES[-2:]:
+                        pair[control] = dict(
+                            early_raw=late_rows[control]["samples"][0]["raw"],
+                            early_aperture=[distance(x, late_rows[control]["write"][1])
+                                            for x in late_rows[control]["samples"][0]["count"]],
+                            minus_early_mode_code=late_codes[control] - late_codes["early_read"],
+                            minus_early_mode_count=bracket_difference(late_counts[control],
+                                                                      late_counts["early_read"]),
+                        )
+                pairs.append(pair)
     return pairs
 
 
@@ -317,7 +337,7 @@ def main():
         if args.check_readback and len({ref["sha256"] for ref in references}) < 2:
             raise ValueError("Reference packet captures must be distinct")
         if not errors:
-            settling = report.get("version") == 2
+            settling = report.get("version", 1) >= 2
             result["summary"] = settling_summary(report) if settling else summary(report)
             if references:
                 compare_readback = compare_settling if settling else compare

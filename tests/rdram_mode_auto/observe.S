@@ -20,12 +20,12 @@
      nop
     .endm
 
-    .macro sample lo,hi,value,read=1
+    .macro sample lo,hi,value,read=1,address=$a0
     count $t5
     sw    $t1,0($t0)
     sync
     .if \read
-    lw    $t7,0($a0)
+    lw    $t7,0(\address)
     .else
     or    $t7,$zero,$zero
     .endif
@@ -75,17 +75,42 @@ mode_observer:
      nop
 #ifdef ACCU64_AUTO_SETTLE
 .Lsettle:
-    # Apertures 2, 3, and 4 share a deadline relative to the write.
-    # They precede the late gated load with nothing, a gated load, or
-    # a gate operation with no load, respectively.
+    # The late read uses one deadline measured from write completion.
     addiu $t8,$t3,-2
     beq   $t8,$zero,.Llate
      nop
+#ifdef ACCU64_AUTO_ACCESS
+    # Select the operand before waiting so the gated loads use the
+    # same instruction and gate sequence. Selectors are 0x800 apart.
+    or    $v0,$a0,$zero
+    addiu $t8,$t3,-5
+    beq   $t8,$zero,.Ldevtype
+     nop
+    addiu $t8,$t3,-6
+    bne   $t8,$zero,.Learly
+     nop
+    andi  $v0,$a0,0x1800
+    sll   $v0,$v0,10
+    lui   $t8,0xa010
+    ori   $t8,$t8,0x1000
+    or    $v0,$v0,$t8
+    b     .Learly
+     nop
+.Ldevtype:
+    addiu $v0,$a0,-12
+.Learly:
+    after $t4,512
+    addiu $t8,$t3,-4
+    beq   $t8,$zero,.Lgate
+     nop
+    sample 16,20,24,1,$v0
+#else
     after $t4,512
     addiu $t8,$t3,-3
     bne   $t8,$zero,.Lgate
      nop
     sample 16,20,24
+#endif
     b     .Llate
      nop
 .Lgate:
