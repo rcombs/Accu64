@@ -1,4 +1,5 @@
 #include "rdram_fixtures.h"
+#include "test_overlay.h"
 
 SECTIONS {
     /* The fixed arena keeps its physical address. Retained traces follow
@@ -17,8 +18,10 @@ SECTIONS {
     .accu64_traces ALIGN(64) (NOLOAD) : {
         *(.accu64_trace)
     } :main
-    ASSERT(__bss_start <= accu_original_opaque,
-           "The original opaque fixture must start within boot BSS")
+    ASSERT(ADDR(.sbss) + SIZEOF(.sbss) <= ACCU_OVERLAY_BASE,
+           "Accu64 startup image overlaps the test overlay window")
+    ASSERT(ACCU_OVERLAY_BASE + ACCU_OVERLAY_BYTES <= accu_original_opaque,
+           "Accu64 test overlay window overlaps the original opaque fixture")
     ASSERT(ADDR(.accu64_resident) + SIZEOF(.accu64_resident) <= ADDR(.accu64_scratch),
            "Accu64 resident state overlaps the shared scratch arena")
     ASSERT(__bss_start <= accu_scratch && __bss_end <= 0x80000000 + ACCU_EXPANSION_CPU_PAGE,

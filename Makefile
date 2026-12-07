@@ -7,7 +7,7 @@ N64_INST ?= /opt/libdragon
 ifneq ($(filter-out host-test clean,$(or $(MAKECMDGOALS),all)),)
 include $(N64_INST)/include/n64.mk
 # GNU ld reads INSERT scripts before the script they augment.
-N64_LDFLAGS := -Tbuild/rdram_fixtures.ld $(N64_LDFLAGS)
+N64_LDFLAGS := -Tbuild/test_overlays.ld -Tbuild/rdram_fixtures.ld $(N64_LDFLAGS)
 endif
 
 
@@ -84,24 +84,30 @@ late_test_objects += build/ifetch_demand.o build/ifetch_demand_program.o
 late_test_objects += build/eret_probe.o build/eret_program.o
 objects := $(filter-out $(late_test_objects),$(objects)) $(late_test_objects)
 
+overlay_names := $(shell awk '!/^[[:space:]]*#/ && NF { print $$1 }' linker/test_overlays.def)
+overlay_files := $(addprefix build/,$(addsuffix .overlay,$(overlay_names)))
+# n64tool offsets are relative to the end of the 4 KiB cartridge header.
+overlay_rom_offset := 1048576
+
 .PHONY: all clean host-test force-batch-config force-build-id force-test-registry
 all: accu64.z64
 
 accu64.z64: LDFLAGS += -e accu64_boot_entry
 # Package with the SDK tools, then fill the legacy CIC-6102 header CRCs.
 # The SDK's default ROM recipe leaves these unused by libdragon IPL3.
-accu64.z64: build/accu64.elf tools/rom_crc.py Makefile
-	$(N64_SYM) $< $<.sym
-	cp $< $<.stripped
-	$(N64_STRIP) -s $<.stripped
+accu64.z64: build/accu64.elf build/test_overlays.bin tools/rom_crc.py Makefile
+	$(N64_OBJCOPY) $(foreach name,$(overlay_names),--remove-section=.accu64_overlay_$(name)) $< $<.resident
+	$(N64_SYM) $<.resident $<.sym
+	$(N64_STRIP) -s -o $<.stripped $<.resident
 	$(N64_ELFCOMPRESS) -o $(dir $<) -c $(N64_ROM_ELFCOMPRESS) $<.stripped
-	$(N64_TOOL) $(N64_TOOLFLAGS) --toc --output $@ --align 256 $<.stripped --align 8 $<.sym --align 8
+	$(N64_TOOL) $(N64_TOOLFLAGS) --toc --output $@ --align 256 $<.stripped --align 8 $<.sym \
+	    --offset $(overlay_rom_offset) build/test_overlays.bin
 	$(N64_ED64ROMCONFIG) $(N64_ED64ROMCONFIGFLAGS) $@
 	python3 tools/rom_crc.py $@
 
 .DELETE_ON_ERROR:
 
-build/accu64.elf: $(objects) build/test_registry.o build/rdram_fixtures.ld build/ram_budget.ld
+build/accu64.elf: $(objects) build/overlay_catalog.o build/test_registry.o build/test_overlays.ld build/rdram_fixtures.ld build/ram_budget.ld
 build/accu64.elf: LDFLAGS += -Tbuild/ram_budget.ld --wrap sbrk
 
 build/test_registry.o: build/test_registry.S
@@ -109,11 +115,25 @@ build/test_registry.o: build/test_registry.S
 
 # Recheck table membership even when a subsystem source file was removed.
 build/test_registry.S: tools/build_test_registry.py $(c_objects) force-test-registry
-	python3 $< $@ $(c_objects)
+	python3 $< --symbol-prefix accu_catalog_ $@ $(c_objects)
 
-build/rdram_fixtures.ld: linker/rdram_fixtures.ld.S src/rdram_fixtures.h
+build/rdram_fixtures.ld: linker/rdram_fixtures.ld.S src/rdram_fixtures.h src/test_overlay.h
 	@mkdir -p $(@D)
 	$(N64_CC) -E -P -x assembler-with-cpp -Ibuild -Isrc -o $@ $<
+
+build/test_overlays.ld build/overlay_catalog.c &: $(objects) linker/test_overlays.def tools/link_overlays.py src/test_overlay.h Makefile
+	python3 tools/link_overlays.py linker/test_overlays.def build/test_overlays.ld.S build/overlay_catalog.c $(objects)
+	$(N64_CC) -E -P -x assembler-with-cpp -Isrc -o build/test_overlays.ld build/test_overlays.ld.S
+
+build/overlay_catalog.o: build/overlay_catalog.c
+	$(N64_CC) $(CFLAGS) -Os -Isrc -c $< -o $@
+
+build/%.overlay: build/accu64.elf
+	$(N64_OBJCOPY) --set-section-flags .accu64_overlay_$*=alloc,load,readonly,code,contents \
+	    -O binary -j .accu64_overlay_$* $< $@
+
+build/test_overlays.bin: $(overlay_files) tools/pack_overlays.py Makefile
+	python3 tools/pack_overlays.py $@ $(overlay_files)
 
 build/ram_budget.ld: force-batch-config
 	@mkdir -p $(@D)
@@ -134,6 +154,9 @@ build/ifetch_demand.o: CFLAGS += -Ibuild
 $(c_objects): Makefile
 $(c_objects): CFLAGS += -Os
 build/main.o: CFLAGS += -Ibuild
+build/main.o build/test_overlay.o: CFLAGS += -DACCU_OVERLAY_GROUPS=$(words $(overlay_names))
+build/main.o build/test_overlay.o: linker/test_overlays.def
+build/test_overlay.o: CFLAGS += -DACCU_OVERLAY_ROM_OFFSET=$(overlay_rom_offset)
 build/rsp.o build/vi_paced_rdp.o build/wire_device_overlap.o build/wrapping_dma_bandwidth.o build/si.o: CFLAGS += -fno-inline-functions-called-once
 build/main.o build/report.o build/datamatrix.o build/boot.o: CFLAGS += -falign-functions=4
 build/vr4300_reuse.o: CFLAGS += -fno-inline-functions-called-once
@@ -164,4 +187,4 @@ clean:
 host-test:
 	python3 -m unittest discover -s tests -v
 
--include $(objects:.o=.d)
+-include $(objects:.o=.d) build/overlay_catalog.d

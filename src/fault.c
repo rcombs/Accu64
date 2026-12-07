@@ -1,5 +1,6 @@
 #include "fault.h"
 #include "refresh.h"
+#include "test_overlay.h"
 
 #include <assert.h>
 #include <libdragon.h>
@@ -69,6 +70,13 @@ void accu_expect_exception(unsigned code)
 
 void accu_run_guarded(struct accu_row *row)
 {
+    accu_test_fn run = row->test->run;
+    if (!run)
+        run = accu_overlay_test(row->test);
+    if (!run) {
+        accu_skip(&row->result, ACCU_SKIP_OVERLAY);
+        return;
+    }
     active = &row->result;
     *active = (struct accu_result){0};
     cleanup = NULL;
@@ -78,12 +86,13 @@ void accu_run_guarded(struct accu_row *row)
     __asm__ volatile("move %0,$sp" : "=r"(accu_fault_sp));
     if (setjmp(checkpoint) == 0) {
         armed = true;
-        row->test->run(active);
+        run(active);
     }
     armed = false;
     accu_refresh_cleanup(active);
     if (cleanup)
         cleanup();
+    cleanup = NULL;
     __asm__ volatile("mtc0 %0,$12; nop; nop; nop" :: "r"(saved_sr) : "memory");
     if (after_cleanup)
         after_cleanup(active);

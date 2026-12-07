@@ -16,6 +16,7 @@ _Alignas(32) volatile uint32_t accu_boot_entry_words[ACCU_BOOT_ENTRY_WORDS + 1] 
     [ACCU_BOOT_ENTRY_WORDS] = 0xacc00000,
 };
 volatile uint32_t accu_boot_bss_bits = UINT32_MAX;
+uint32_t accu_boot_flashcart = UINT32_MAX;
 
 enum {
     no_entry_snapshot = 1,
@@ -92,7 +93,7 @@ static void test_entry_stamp(struct accu_result *result)
     accu_exact(result, entry_words()[ACCU_BOOT_ENTRY_WORDS], ACCU_BOOT_ENTRY_STAMP);
 }
 
-/* Share the result paths so these rows fit before the fixed RDRAM slots. */
+/* Share the result path across the raw entry observations. */
 static __attribute__((noinline)) void observe_entry_register(struct accu_result *result, unsigned slot)
 {
     if (entry_snapshot_available())
@@ -261,6 +262,11 @@ static void test_reset_type_handoff(struct accu_result *result)
         accu_exact(result, runtime.reset_type, (entry_words()[boot_word_flags_metadata] >> 8) & 0xff);
 }
 
+static void observe_boot_flashcart(struct accu_result *result)
+{
+    accu_observe(result, accu_boot_flashcart);
+}
+
 ACCU_TEST_TABLE(accu_boot_tests) = {
     /* A missing marker can indicate a fixed loader jump that bypasses ELF e_entry. */
     {100, "boot.entry.stamp", test_entry_stamp},
@@ -289,5 +295,6 @@ ACCU_TEST_TABLE(accu_boot_tests) = {
     {167, "boot.handoff.tv_type", test_tv_type_handoff},
     /* Checks the reset flag import independently of the host's reset mechanism. */
     {168, "boot.handoff.reset_type", test_reset_type_handoff},
+    ACCU_OBSERVATION(ACCU_BOOT_FLASHCART_ID, "boot.flashcart", observe_boot_flashcart),
     {0},
 };

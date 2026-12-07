@@ -17,13 +17,16 @@ struct accu_result {
     uint32_t upper;
 };
 
+typedef void (*accu_test_fn)(struct accu_result *);
+
 struct accu_test {
     uint16_t id;
     const char *name;
-    void (*run)(struct accu_result *);
+    accu_test_fn run;
     bool observation; /* Yields ACCU_OBSERVED when the measurement succeeds. */
     bool on_demand; /* Requires explicit selection; excluded from ALL and FAST. */
     bool expansion; /* Requires RDRAM above the base four MiB. */
+    uint8_t overlay; /* Zero for resident code, otherwise a ROM overlay ID. */
 };
 
 /* Keep each subsystem's descriptors together in the compiled object so the
@@ -47,6 +50,8 @@ enum {
     ACCU_SKIP_TARGETED = 0x80000u,
     ACCU_SKIP_ON_DEMAND = 0x100000u,
     ACCU_SKIP_EXPANSION = 0x200000u,
+    ACCU_SKIP_OVERLAY = 0x400000u,
+    ACCU_SKIP_OVERLAY_ABORT = 0x800000u,
 };
 
 /* Exact comparisons and observations have unsigned 32-bit values. Timing
@@ -67,6 +72,9 @@ void accu_after_cleanup(void (*check)(struct accu_result *));
 void accu_expect_exception(unsigned code);
 
 extern const struct accu_test accu_boot_tests[];
+enum { ACCU_BOOT_FLASHCART_ID = 182 };
+extern uint32_t accu_boot_flashcart;
+void accu_boot_capture_runtime(void);
 extern const struct accu_test accu_rsp_tests[];
 extern const struct accu_test accu_rdp_tests[];
 extern const struct accu_test accu_ai_tests[];

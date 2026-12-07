@@ -1,0 +1,13 @@
+# Each line names an overlay followed by its compiled test catalogs.
+# A catalog prefixed with ? may be absent in some build modes.
+cpu accu_cpu_tests accu_watch_tests accu_dcache_index_tests accu_refill_tests accu_reuse_tests accu_badvaddr_tests accu_eret_tests ?accu_ifetch_demand_tests
+cop1 accu_cop1_tests accu_cop1_convert_tests accu_cop1_fr_tests
+rsp accu_rsp_tests accu_imem_short_write_tests accu_sp_io_tests accu_dmem_rollover_tests
+rdp accu_rdp_tests accu_rdp_startup_tests accu_rdp_end_issue_tests
+video accu_rdp_vi_tests
+ai accu_ai_tests
+si accu_si_tests accu_eeprom_timing_tests
+overlap accu_overlap_tests accu_si_sp_halted_tests
+memory accu_ram_tests accu_memory_tests accu_contention_tests accu_refresh_contention_tests accu_refresh_bank_tests accu_dmem_bw_tests
+map accu_pi_tests accu_memory_map_tests
+boot accu_boot_tests

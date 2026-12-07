@@ -56,6 +56,8 @@ def registry_entries(tables):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--symbol-prefix", default="",
+                        help="prefix for a generated copy of each test table")
     parser.add_argument("output", type=Path)
     parser.add_argument("objects", type=Path, nargs="+")
     args = parser.parse_args()
@@ -68,7 +70,7 @@ def main():
             "    .type accu_test_registry,@object",
             "accu_test_registry:",
         ]
-        lines.extend(f"    .word {symbol} + {offset} # {test_id}"
+        lines.extend(f"    .word {args.symbol_prefix}{symbol} + {offset} # {test_id}"
                      for test_id, (symbol, offset) in entries)
         lines.extend(("    .word 0", "    .size accu_test_registry, . - accu_test_registry", ""))
         source = "\n".join(lines)

@@ -1,0 +1,231 @@
+"""Generate overlay sections and a resident catalog from MIPS test objects."""
+
+import argparse
+from collections import defaultdict
+import json
+from pathlib import Path
+import re
+from struct import iter_unpack, unpack_from
+from typing import NamedTuple
+
+
+SHT_SYMTAB = 2
+SHT_RELA = 4
+SHT_REL = 9
+SHF_WRITE = 1
+SHF_ALLOC = 2
+R_MIPS_32 = 2
+STB_GLOBAL = 1
+
+
+class Section(NamedTuple):
+    name: int
+    kind: int
+    flags: int
+    address: int
+    offset: int
+    size: int
+    link: int
+    info: int
+    alignment: int
+    entry_size: int
+
+
+class Symbol(NamedTuple):
+    name: str
+    value: int
+    size: int
+    info: int
+    section: int
+
+
+def c_string(data, offset):
+    return data[offset:data.index(b"\0", offset)].decode("ascii")
+
+
+class ObjectFile:
+    def __init__(self, path):
+        self.path = path
+        self.data = Path(path).read_bytes()
+        if self.data[:7] != b"\x7fELF\x01\x02\x01" or unpack_from(">HH", self.data, 16) != (1, 8):
+            raise ValueError(f"{path}: expected a big-endian ELF32 MIPS relocatable object")
+        header_offset, = unpack_from(">I", self.data, 32)
+        entry_size, count, names = unpack_from(">HHH", self.data, 46)
+        if entry_size != 40:
+            raise ValueError(f"{path}: unexpected ELF section entry size")
+        self.sections = [
+            Section(*entry) for entry in iter_unpack(">10I", self.data[header_offset:header_offset + count * 40])
+        ]
+        strings = self.contents(names)
+        self.names = [c_string(strings, section.name) for section in self.sections]
+        self.symbols = []
+        self.relocations = defaultdict(dict)
+        for index, section in enumerate(self.sections):
+            if section.kind == SHT_SYMTAB:
+                strings = self.contents(section.link)
+                self.symbols = [
+                    Symbol(c_string(strings, name), value, size, info, shndx)
+                    for name, value, size, info, _, shndx in iter_unpack(">IIIBBH", self.contents(index))
+                ]
+            elif section.kind in (SHT_RELA, SHT_REL) and self.sections[section.info].flags & SHF_ALLOC:
+                if section.kind != SHT_REL:  # MIPS32 uses implicit addends.
+                    raise ValueError(f"{path}: unexpected explicit-addend relocation")
+                for offset, info in iter_unpack(">II", self.contents(index)):
+                    if info & 0xff:
+                        self.relocations[section.info][offset] = (info >> 8, info & 0xff)
+
+    def contents(self, index):
+        section = self.sections[index]
+        return self.data[section.offset:section.offset + section.size]
+
+
+def closure(roots, edges):
+    reached = set(roots)
+    pending = list(roots)
+    while pending:
+        for target in edges.get(pending.pop(), ()):
+            if target not in reached:
+                reached.add(target)
+                pending.append(target)
+    return reached
+
+
+def read_groups(path):
+    groups = {}
+    for line in path.read_text().splitlines():
+        fields = line.split("#", 1)[0].split()
+        if not fields:
+            continue
+        group, *tables = fields
+        if not tables or group in groups or not re.fullmatch(r"[a-z][a-z0-9_]*", group):
+            raise ValueError(f"invalid overlay group: {line}")
+        groups[group] = tables
+    return groups
+
+
+def generate(objects, groups):
+    exports = {}
+    for obj in objects:
+        for symbol in obj.symbols:
+            if symbol.info >> 4 and 0 < symbol.section < len(obj.sections):
+                if symbol.name not in exports or symbol.info >> 4 == STB_GLOBAL:
+                    exports[symbol.name] = (obj, symbol)
+
+    def target(obj, symbol_index):
+        symbol = obj.symbols[symbol_index]
+        if 0 < symbol.section < len(obj.sections):
+            return obj, symbol
+        if not symbol.section:
+            return exports.get(symbol.name)
+        return None
+
+    sections = [(obj, index) for obj in objects for index, section in enumerate(obj.sections)
+                if section.flags & SHF_ALLOC and section.size]
+    edges = defaultdict(set)
+    for obj, index in sections:
+        for symbol_index, _ in obj.relocations.get(index, {}).values():
+            resolved = target(obj, symbol_index)
+            if resolved:
+                other, symbol = resolved
+                if other.sections[symbol.section].flags & SHF_ALLOC:
+                    edges[obj, index].add((other, symbol.section))
+
+    owners = defaultdict(set)
+    tables = {}
+    for group, names in groups.items():
+        tables[group] = []
+        for name in names:
+            if name[0] == "?" and name[1:] not in exports:
+                continue
+            name = name.removeprefix("?")
+            if name not in exports:
+                raise ValueError(f"missing catalog {name}")
+            obj, symbol = exports[name]
+            tables[group].append((name, obj, symbol))
+        if not tables[group]:
+            raise ValueError(f"{group}: no enabled catalogs")
+        for section in closure({(obj, symbol.section) for _, obj, symbol in tables[group]}, edges):
+            owners[section].add(group)
+
+    # Resident code may call shared helpers and read saved results at any time.
+    # Writable sections and everything reachable from a resident section
+    # remain resident, including any callbacks stored in initialized data.
+    roots = {(obj, index) for obj, index in sections
+             if len(owners[obj, index]) != 1 or obj.sections[index].flags & SHF_WRITE
+             or not obj.names[index].startswith((".text", ".rodata", ".rdata"))}
+    resident = closure(roots, edges)
+    members = defaultdict(list)
+    for obj, index in sections:
+        if (obj, index) not in resident:
+            members[next(iter(owners[obj, index]))].append((obj, index))
+
+    linker = ['#include "test_overlay.h"', "SECTIONS {"]
+    catalog = ['#include "accu64.h"']
+    outputs = []
+    for group_id, (group, group_tables) in enumerate(tables.items(), 1):
+        output = f".accu64_overlay_{group}"
+        outputs.append(output)
+        linker += [f"    {output} ACCU_OVERLAY_BASE (INFO) : {{",
+                   f"        LONG({group_id})", f"        LONG({len(group_tables)})"]
+        table_sections = set()
+        for name, obj, symbol in group_tables:
+            index = symbol.section
+            if (obj, index) in resident or symbol.value or symbol.size != obj.sections[index].size:
+                raise ValueError(f"{name} must occupy its own section in the {group} overlay")
+            data = obj.contents(index)
+            if len(data) < 32 or len(data) % 16 or any(data[-16:]):
+                raise ValueError(f"{name}: expected 16-byte test descriptors and a zero terminator")
+            count = len(data) // 16 - 1
+            linker += [f"        LONG({name} - ACCU_OVERLAY_BASE)", f"        LONG({count})"]
+            table_sections.add((obj, index))
+            catalog += ["", f"const struct accu_test accu_catalog_{name}[] = {{"]
+            for offset in range(0, count * 16, 16):
+                test_id, _, name_addend, _ = unpack_from(">HHII", data, offset)
+                observation, on_demand, expansion, overlay = data[offset + 12:offset + 16]
+                relocation = obj.relocations[index]
+                name_symbol, name_kind = relocation[offset + 4]
+                run_symbol, run_kind = relocation[offset + 8]
+                if not test_id or overlay or name_kind != R_MIPS_32 or run_kind != R_MIPS_32:
+                    raise ValueError(f"{name}: invalid descriptor at byte {offset}")
+                label_obj, label = target(obj, name_symbol)
+                test_name = c_string(label_obj.contents(label.section), label.value + name_addend)
+                run_obj, run = target(obj, run_symbol)
+                if (run_obj, run.section) in resident:
+                    raise ValueError(f"{name}: test {test_id} entry {run_obj.names[run.section]} is resident")
+                if owners[run_obj, run.section] != {group}:
+                    raise ValueError(f"{name}: test {test_id} entry belongs to another overlay")
+                catalog.append(f"    {{{test_id}, {json.dumps(test_name)}, NULL, "
+                               f"{observation}, {on_demand}, {expansion}, {group_id}}},")
+            catalog += ["    {0},", "};"]
+        for obj, index in members[group]:
+            if (obj, index) in table_sections:
+                linker.append(f"        KEEP({obj.path}({obj.names[index]}))")
+        for obj, index in members[group]:
+            if (obj, index) not in table_sections:
+                linker.append(f"        {obj.path}({obj.names[index]})")
+        linker += ["        . = ALIGN(16);", "    } :NONE",
+                   f'    ASSERT(SIZEOF({output}) <= ACCU_OVERLAY_BYTES, "{group} overlay exceeds its RAM window")']
+    linker += ["}", "INSERT BEFORE .text;",
+               f"NOCROSSREFS({' '.join(outputs)})"]
+    for output in outputs:
+        linker.append(f"NOCROSSREFS_TO({output} .text .rodata .data .sdata .lit4 .lit8 .ctors .intvectors)")
+    return "\n".join(linker) + "\n", "\n".join(catalog) + "\n"
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("groups", type=Path)
+    parser.add_argument("linker", type=Path)
+    parser.add_argument("catalog", type=Path)
+    parser.add_argument("objects", nargs="+")
+    args = parser.parse_args()
+    try:
+        linker, catalog = generate([ObjectFile(path) for path in args.objects], read_groups(args.groups))
+        args.linker.write_text(linker)
+        args.catalog.write_text(catalog)
+    except (OSError, ValueError, KeyError) as error:
+        parser.exit(1, f"{error}\n")
+
+
+if __name__ == "__main__":
+    main()

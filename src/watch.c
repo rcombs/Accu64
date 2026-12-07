@@ -1,3 +1,4 @@
+#include "test_overlay.h"
 #include "watch_probe.h"
 #include "fault.h"
 
@@ -321,11 +322,13 @@ ACCU_TEST_TABLE(accu_watch_tests) = {
     {0},
 };
 
+extern const struct accu_test ACCU_CATALOG(accu_watch_tests)[];
+
 void accu_watch_emit(unsigned id, struct text_chunk *chunk, void (*emit)(struct text_chunk *, const char *, ...))
 {
-    for (unsigned i = 0; accu_watch_tests[i].id; ++i) {
+    for (unsigned i = 0; ACCU_CATALOG(accu_watch_tests)[i].id; ++i) {
         const struct watch_trace *t = &traces[i];
-        if (id != accu_watch_tests[i].id || !t->request)
+        if (id != ACCU_CATALOG(accu_watch_tests)[i].id || !t->request)
             continue;
         emit(chunk, "ACCU64/1 WATCH %u %08x %08x %08x %08x %08x %u %08x %08x %08x %08x %08x\n",
              id, t->request, t->programmed_lo, t->programmed_hi, t->recovery_lo, t->recovery_hi,
