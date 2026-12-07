@@ -3173,3 +3173,39 @@ sets and clears FREEZE explicitly with synthetic commands.
 The research receipt is `upper-q3903-y79-cursor-r29-r2-metadata-n64-02.json`
 (SHA-256 `44c9cfb9e6415b06d590acb1fcf0bbc458afd1b1b257dd5210bb00c0950baa9f`).
 [Console qualification](qualification.md#frozen-and-blocked-copy16-ranges)
+
+## RGBA4 FILL triangle writeback and fetch backpressure
+
+The standalone `fill4-triangle-*.z64` cartridges use two authored
+opcode `08` triangles, private width-one color and depth surfaces,
+and a separate RGBA16 successor marker. A legal primer draws and
+acknowledges a fresh FullSync. SP is halted, AI is idle and VI is
+stopped during the test. Run one variant per cold boot.
+
+| Variant | Target list |
+| --- | --- |
+| `rgba4-write` | One-column RGBA4 fill, then four NOP qwords in place of the second triangle |
+| `rgba4-short` | The same one-column fill plus a clipped left-major triangle with a reversed Y split, ending at the last coefficient qword |
+| `rgba4-long` | The same two triangles followed by PipeSync, 2,048 NOP qwords and FullSync |
+| `nop-long` | Long list with both triangle packets replaced by equal-length NOPs |
+| `rgba16-long` | Long list with the same geometry and a legal RGBA16 color image |
+
+The CPU brackets each END write and five DPC register snapshots through
+80 ms after it. The raw samples retain both pending bits, DMA, command
+and pipe busy, and MI.DP. The last negative and first positive samples
+bound the observed cursor or IRQ event. RAM reads use uncached
+addresses and separate Count brackets. The packet retains the first
+64 scratch color words, full surface hashes before and after the
+successor, and depth and guard checks. A second START/END offers the
+legal marker even after a stalled target. The checker grades target
+and successor fetch, bus state, interrupt and RAM output individually.
+
+```sh
+gmake -C tests/rdp_fill4_triangle N64_INST=/path/to/pinned/libdragon VARIANT=rgba4-long
+python3 tools/check_rdp_fill4_triangle.py report.bin --json measurements.json \
+  --reference tests/rdp_fill4_triangle/reference.json
+```
+
+Count brackets record the sampling aperture. Exact Count values and
+individual early busy-bit transitions are telemetry.
+[Console qualification](qualification.md#rgba4-fill-triangle-writeback-and-fetch-backpressure)
