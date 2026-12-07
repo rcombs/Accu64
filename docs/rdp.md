@@ -76,6 +76,41 @@ The main operation uses bits 0–5. When the case primes with FullSync,
 its prelude uses the same bitmap shifted left eight bits. An exact
 match has a zero word.
 
+### Late FullSync after an acknowledged list
+
+The standalone `rdp-late-fullsync.z64` drains and acknowledges
+a one-qword FullSync primer before each measured mapped range.
+The short range draws one fill rectangle. The longer range
+combines 24 patterned 2 KiB RGBA16 LoadBlocks, fill rectangles,
+sync commands, and NOP padding. Each range is offered with one
+END write. Its paired arms change one opcode bit in the last
+qword, selecting FullSync or TileSync. The checker compares the
+prefix hashes and the matched extents.
+
+The CPU records the actual END write bracket and an early
+CURRENT, END, STATUS, MI, SP and TMEM sample. It keeps separate
+brackets for terminal CURRENT and the first fresh raw MI.DP.
+The TileSync arm leaves MI.DP unacknowledged for the measured
+80 ms hold so a transiently early assertion stays observable.
+The final sample preserves the drained cursor and status.
+
+After that observation and ACK, a separate END-only extension
+offers a recovery FullSync, checks its fresh IRQ and ACK, and
+verifies the complete framebuffer and source. SP is halted, AI
+is idle, and scanout is stopped during measurement. The fixture
+uses its own command and data buffers.
+
+```sh
+gmake -C tests/rdp_late_fullsync N64_INST=/path/to/pinned/libdragon
+python3 tools/check_rdp_late_fullsync.py report.bin --summary --json measurements.json \
+  --timing-reference tests/rdp_late_fullsync/timing-reference.json
+```
+
+The timing check compares the FullSync bracket to the cold
+console ranges separately for each list. JSON includes signed
+END-to-IRQ deviations and the terminal CURRENT-to-IRQ interval.
+[Console qualification](qualification.md#late-fullsync-after-an-acknowledged-list)
+
 ### Wrapped low-RDRAM FullSync
 
 ID 305 primes a private ordinary FullSync, observes raw MI.DP
