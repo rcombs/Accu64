@@ -94,7 +94,7 @@ def functional(report):
     return issues
 
 
-def trial_issues(r, visit, cpu, gfx, work_at, release_at, end, pixels):
+def trial_issues(r, visit, cpu, gfx, work_at, release_at, end, pixels, graphics_post=None):
     issues = []
     label = f"visit {visit} CPU {cpu} graphics {gfx}"
     if (r["failed"] or (r["cpu_slot"], r["gfx_slot"], r["steps"], r["checksum"], r["index"]) !=
@@ -111,12 +111,14 @@ def trial_issues(r, visit, cpu, gfx, work_at, release_at, end, pixels):
         if not e["mi"] & bit or e["after_ack"] & bit or not ordered(e["raw"], e["handler"]):
             issues.append(f"{label}: raw {key.upper()} and ACK")
     dp, sp = r["dp"], r["sp"]
+    if graphics_post is None:
+        graphics_post = dp["handler"]
     if (sp["cursor"] != 28 or sp["status"] & 0x24f != 0x243 or sp["end"] != end or dp["status"] & 0x742
             or dp["cursor"] != dp["end"] or dp["end"] != end or
-            r["graphics_ready"] != (dp["handler"][1] <= r["graphics_entry"][0])):
+            r["graphics_ready"] != (graphics_post[1] <= r["graphics_entry"][0])):
         issues.append(f"{label}: RSP completion, terminal DPC range or software completion readiness")
     if not (ordered(r["work"], r["graphics_entry"]) and ordered(r["graphics_entry"], r["graphics_receive"])
-            and ordered(dp["handler"], r["graphics_receive"]) and ordered(r["graphics_receive"], r["first"])
+            and ordered(graphics_post, r["graphics_receive"]) and ordered(r["graphics_receive"], r["first"])
             and ordered(r["first"], r["second"])):
         issues.append(f"{label}: work, graphics receive and VI consume order")
     fields = r["fields"]

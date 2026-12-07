@@ -12,6 +12,10 @@ enum { BAD_SETUP = 1, BAD_TIMEOUT = 2, BAD_WORK = 4, BAD_DRAW = 8 };
 #define GUARD UINT32_C(0xa75819de)
 #define COLOR UINT32_C(0x6be16be1)
 
+#if defined(ACCU64_VI_PUBLICATION) || defined(ACCU64_VI_PREPOSTED)
+#define ACCU64_HELD_GRAPHICS
+#endif
+
 #ifdef ACCU64_VI_DPC_PROGRESS
 enum {
     MAGIC = 0x56445031, GRAPHICS_ARMS = 4, DRAW_SLOTS = 32,
@@ -21,6 +25,11 @@ enum {
 #define DRAW_COLOR UINT32_C(0xd20bd20b)
 static const uint32_t work_offsets[SLOTS] = {420000, 420000, 420000};
 static const uint32_t gfx_offsets[SLOTS] = {740000, 754000, 768000};
+#elif defined(ACCU64_VI_PREPOSTED)
+enum { MAGIC = 0x564d5131 };
+static const uint32_t work_offsets[SLOTS] = {545000, 577000, 608000};
+static const uint32_t gfx_offsets[SLOTS] = {240000, 240000, 240000};
+static const uint32_t post_offsets[SLOTS] = {0, 775000, 789000};
 #elif defined(ACCU64_VI_PUBLICATION)
 enum { MAGIC = 0x564d5031, EARLY_HELD = 1 };
 static const uint32_t work_offsets[SLOTS] = {420000, 440000, 460000};
@@ -78,7 +87,7 @@ struct trial {
     uint32_t taken[2], pixels[3], guard_errors;
     struct irq sp, dp;
     struct field fields[FIELDS];
-#ifdef ACCU64_VI_PUBLICATION
+#ifdef ACCU64_HELD_GRAPHICS
     struct bracket graphics_post;
     uint32_t second_waiting, second_owner, second_graphics_depth, second_dp_acked;
 #elif defined(ACCU64_VI_DPC_PROGRESS)
@@ -86,15 +95,24 @@ struct trial {
     struct dpc_observation before_release, second_vi_dpc;
     struct cursor_observation last_unfetched, terminal;
 #endif
+#ifdef ACCU64_VI_PREPOSTED
+    struct bracket launch, vi_post[FIELDS];
+    uint32_t launch_previous, second_steps;
+#endif
 };
 static _Alignas(16) struct {
     uint32_t magic, version, ready, failed, tv, complete;
     uint32_t walk, start, end, checksum, steps, visits, width, rows;
     uint32_t work_offsets[SLOTS], gfx_offsets[SLOTS];
+#ifdef ACCU64_VI_PREPOSTED
+    uint32_t post_offsets[SLOTS];
+#endif
     struct trial trials[VISITS][SLOTS][GRAPHICS_ARMS];
 } report;
 #ifdef ACCU64_VI_DPC_PROGRESS
 _Static_assert(sizeof(struct trial) == 432 && sizeof report == 15632, "USB DPC progress report layout");
+#elif defined(ACCU64_VI_PREPOSTED)
+_Static_assert(sizeof(struct trial) == 380 && sizeof report == 10352, "USB preposted report layout");
 #elif defined(ACCU64_VI_PUBLICATION)
 _Static_assert(sizeof(struct trial) == 340 && sizeof report == 9260, "USB publication report layout");
 #else
@@ -104,7 +122,7 @@ _Static_assert(sizeof(struct trial) == 316 && sizeof report == 8612, "USB report
 struct observer {
     uint32_t epoch, previous, vi_token, field_count;
     bool dp_token;
-#ifdef ACCU64_VI_PUBLICATION
+#ifdef ACCU64_HELD_GRAPHICS
     bool graphics_owner;
 #elif defined(ACCU64_VI_DPC_PROGRESS)
     uint32_t next_cursor;
@@ -245,14 +263,19 @@ static void observe_cursor(struct trial *r, struct observer *o)
 }
 #endif
 
-#ifdef ACCU64_VI_PUBLICATION
+#ifdef ACCU64_HELD_GRAPHICS
 static void publish_graphics(struct trial *r, struct observer *o)
 {
     if (!o->graphics_owner || !r->dp.handler.hi || !r->sp.handler.hi)
         return;
     const uint32_t tick = now(o);
+#ifdef ACCU64_VI_PREPOSTED
+    if (tick - r->anchor < post_offsets[r->gfx_slot])
+        return;
+#else
     if (r->gfx_slot == EARLY_HELD && tick - r->anchor < held_post_offsets[r->cpu_slot])
         return;
+#endif
     r->graphics_post.lo = tick;
     o->dp_token = true;
     o->graphics_owner = false;
@@ -296,12 +319,12 @@ static void observe(struct trial *r, struct observer *o)
         *mi_mode = 0x800;
         barrier();
         r->dp.after_ack = *mi;
-#ifndef ACCU64_VI_PUBLICATION
+#ifndef ACCU64_HELD_GRAPHICS
         o->dp_token = true;
 #endif
         r->dp.handler.hi = now(o);
     }
-#ifdef ACCU64_VI_PUBLICATION
+#ifdef ACCU64_HELD_GRAPHICS
     publish_graphics(r, o);
 #endif
     if ((raw_mi & MI_VI) && o->field_count < FIELDS) {
@@ -311,22 +334,32 @@ static void observe(struct trial *r, struct observer *o)
         event->handler.lo = now(o);
         event->beam = vi[4];
         event->before = o->vi_token;
-#ifdef ACCU64_VI_PUBLICATION
+#ifdef ACCU64_HELD_GRAPHICS
         if (o->field_count == 2) {
             r->second_graphics_depth = o->dp_token;
             r->second_waiting = r->enter.hi && !r->received_dp.hi && !o->dp_token;
             r->second_owner = o->graphics_owner;
             r->second_dp_acked = r->dp.handler.hi && !(r->dp.after_ack & MI_DP);
+#ifdef ACCU64_VI_PREPOSTED
+            r->second_steps = r->steps;
+#endif
         }
 #endif
         vi[4] = 0;
         barrier();
         event->after_ack = *mi;
+#ifdef ACCU64_VI_PREPOSTED
+        struct bracket *post = &r->vi_post[o->field_count - 1];
+        post->lo = now(o);
+#endif
         if (o->vi_token)
             event->dropped = o->field_count;
         else
             o->vi_token = event->posted = o->field_count;
         event->after = o->vi_token;
+#ifdef ACCU64_VI_PREPOSTED
+        post->hi = now(o);
+#endif
         event->handler.hi = now(o);
     }
 #ifdef ACCU64_VI_DPC_PROGRESS
@@ -377,6 +410,33 @@ static void take_vi(struct observer *o, struct bracket *time, uint32_t *token)
     time->hi = now(o);
 }
 
+#ifdef ACCU64_VI_PREPOSTED
+static bool align_launch(struct trial *r, struct observer *o)
+{
+    if (!wait_line(190))
+        return false;
+    o->epoch = TICKS_READ();
+    uint32_t previous = vi[4], last = 0;
+    while (now(o) < TICKS_FROM_MS(40)) {
+        const uint32_t start = now(o);
+        const uint32_t beam = vi[4];
+        if ((previous & 0x3fe) == 190 && (beam & 0x3fe) == 192) {
+            r->launch.lo = last;
+            r->launch.hi = now(o);
+            r->launch_previous = previous;
+            r->launch_beam = beam;
+            vi[4] = 0;
+            barrier();
+            o->previous = now(o);
+            return true;
+        }
+        previous = beam;
+        last = start;
+    }
+    return false;
+}
+#endif
+
 static bool trial(struct trial *r)
 {
     enum { IMAGE_WORDS = WIDTH * ROWS / 2 };
@@ -393,12 +453,18 @@ static bool trial(struct trial *r)
     *pc = 0;
     *sp = SP_WSTATUS_CLEAR_INTR;
     barrier();
+#ifdef ACCU64_VI_PREPOSTED
+    struct observer o = {0};
+    if (!align_launch(r, &o))
+        return false;
+#else
     if (!wait_line(190) || !wait_line(192))
         return false;
     vi[4] = 0;
     barrier();
     struct observer o = {.epoch = TICKS_READ()};
     r->launch_beam = vi[4];
+#endif
     const uint32_t timeout = TICKS_FROM_MS(70);
     while (!o.vi_token && now(&o) < timeout) {
         observe(r, &o);
@@ -416,7 +482,7 @@ static bool trial(struct trial *r)
     while (!(r->enter.hi && o.dp_token && r->sp.raw.hi) && now(&o) < timeout) {
         const uint32_t tick = now(&o) - r->anchor;
         if (!r->release.hi && tick >= release_at) {
-#ifdef ACCU64_VI_PUBLICATION
+#ifdef ACCU64_HELD_GRAPHICS
             o.graphics_owner = true;
 #elif defined(ACCU64_VI_DPC_PROGRESS)
             r->before_release = dpc_state(&o);
@@ -486,6 +552,9 @@ int main(void)
     report.rows = ROWS;
     memcpy(report.work_offsets, work_offsets, sizeof work_offsets);
     memcpy(report.gfx_offsets, gfx_offsets, sizeof gfx_offsets);
+#ifdef ACCU64_VI_PREPOSTED
+    memcpy(report.post_offsets, post_offsets, sizeof post_offsets);
+#endif
     disable_interrupts();
     if (report.tv != TV_NTSC || !quiet()) {
         report.failed = BAD_SETUP;
