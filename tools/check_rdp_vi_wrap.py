@@ -10,10 +10,9 @@ HEADER = struct.Struct(">30I")
 TRIAL = struct.Struct(">127I")
 MAGIC = 0x56575231
 VISITS = 4
-WORKLOADS = ("short", "nop", "draw")
+ORIGINAL = ("short", "nop", "draw")
+WORKLOADS = (*ORIGINAL, "0e_wide", "0e_short", "0f_wide", "0f_short", "fill_wide", "fill_short")
 LAYOUTS = ("linear", "wrap")
-MODES = tuple((w, layout, v) for w in WORKLOADS for layout in LAYOUTS for v in (False, True))
-SIZE = HEADER.size + VISITS * len(MODES) * TRIAL.size
 WRITES = {"old_start": 128, "old_end": 512, "next_start": 2560, "next_end": 3072}
 POINTS = ("before_next", "after_start", "after_next", "settled")
 EVENTS = ("pending_clear", "successor", "terminal", "raw_dp")
@@ -42,19 +41,29 @@ def predicates(s, successor, end, layout):
             s["current"] == end, bool(s["mi"] & MI_DP))
 
 
+def modes(version):
+    recipes = ORIGINAL if version == 1 else WORKLOADS
+    return tuple((w, layout, v) for w in recipes for layout in LAYOUTS for v in (False, True))
+
+
 def decode(raw):
-    if len(raw) != SIZE:
-        raise ValueError(f"Expected {SIZE} bytes, got {len(raw)}")
+    if len(raw) < HEADER.size:
+        raise ValueError("Truncated VI-wrap report header")
     h = HEADER.unpack_from(raw)
-    if h[:3] != (MAGIC, 1, 1) or h[6:8] != (VISITS, TRIAL.size):
+    if h[0] != MAGIC or h[1] not in (1, 2) or h[2] != 1 or h[6:8] != (VISITS, TRIAL.size):
         raise ValueError("Invalid VI-wrap report header")
+    recipe_modes = modes(h[1])
+    size = HEADER.size + VISITS * len(recipe_modes) * TRIAL.size
+    if len(raw) != size:
+        raise ValueError(f"Expected {size} bytes, got {len(raw)}")
     data = dict(zip(("setup", "tv", "attempted", "visits", "stride", "upper", "lower", "upper_bytes",
                      "lower_bytes", "color", "depth", "texture", "scan"), h[3:16], strict=True))
+    data["version"] = h[1]
     data["vi"] = list(h[16:])
     rows = []
     for visit in range(VISITS):
-        for slot, (work, layout, visible) in enumerate(MODES):
-            r = TRIAL.unpack_from(raw, HEADER.size + (visit * len(MODES) + slot) * TRIAL.size)
+        for slot, (work, layout, visible) in enumerate(recipe_modes):
+            r = TRIAL.unpack_from(raw, HEADER.size + (visit * len(recipe_modes) + slot) * TRIAL.size)
             row = dict(zip(("sequence", "errors", "epoch", "before_line", "launch_line", "align_lo",
                             "h_start", "mode_line", "upper_hash", "lower_hash", "texture_hash",
                             "color_hash", "depth_hash", "guards", "old_color", "next_color",
@@ -86,7 +95,8 @@ def decode(raw):
                     if not predicates(before, successor, end, layout)[index]:
                         interval = [max(before["count"][0], writes["next_end"][0]), after["count"][1]]
                 row["events"][name] = dict(before=before, after=after, bracket=interval,
-                                          from_old_end=diff(interval, writes["old_end"]) if interval else None)
+                                          from_old_end=diff(interval, writes["old_end"]) if interval else None,
+                                          from_next_end=diff(interval, writes["next_end"]) if interval else None)
             after_next = row["states"]["after_next"]
             row["unread_after_offer"] = (old_end - after_next["current"]
                                          if data["upper"] <= after_next["current"] <= old_end else None)
@@ -107,7 +117,8 @@ def witnesses(row):
 
 
 def functional(data):
-    if (data["setup"], data["tv"], data["attempted"]) != (0, 1, VISITS * len(MODES)):
+    recipe_modes = modes(data["version"])
+    if (data["setup"], data["tv"], data["attempted"]) != (0, 1, VISITS * len(recipe_modes)):
         return [f"Incomplete or skipped capture (setup {data['setup']}, {data['attempted']} attempts)"]
     errors = []
     if any(data["vi"][i] != v for i, v in SETUP_VI.items()) or data["vi"][1] != data["scan"]:
@@ -115,14 +126,15 @@ def functional(data):
     if data["lower"] + data["lower_bytes"] > data["upper"]:
         errors.append("Overlapping or reversed mapped command buffers")
     recipes = {}
+    clear_depth = next(row["depth_hash"] for row in data["trials"] if row["workload"] == "nop")
     for row in data["trials"]:
         visit, work, layout, visible = (row[k] for k in ("visit", "workload", "layout", "visible"))
         prefix = f"{visit} {work} {layout} {'visible' if visible else 'blank'}"
-        index = MODES.index((work, layout, visible))
+        index = recipe_modes.index((work, layout, visible))
         if not visit & 1:
-            index = len(MODES) - 1 - index
+            index = len(recipe_modes) - 1 - index
         launch = (row["epoch"] - row["align_lo"]) & 0xffffffff
-        if (row["sequence"] != (visit - 1) * len(MODES) + index + 1 or row["errors"]
+        if (row["sequence"] != (visit - 1) * len(recipe_modes) + index + 1 or row["errors"]
                 or row["h_start"] != (H_VISIBLE if visible else 0)
                 or row["mode_line"] & 0x3fe != 522 or row["before_line"] & 0x3fe != LINE - 2
                 or row["launch_line"] & 0x3fe != LINE or not 0 < launch <= 256):
@@ -146,29 +158,39 @@ def functional(data):
         if row["guards"] or (row["background"], row["background_z"]) != (0x2a53, 0xfffc):
             errors.append(f"{prefix}: surface guards")
         anchors = (row["old_color"], row["next_color"], row["old_z"], row["next_z"])
-        if work == "draw":
-            if (anchors[0] == 0x2a53 or anchors[1] == 0x2a53 or anchors[0] == anchors[1]
-                    or 0xfffc in anchors[2:]):
-                errors.append(f"{prefix}: both draw and depth markers")
-        elif anchors != (0x2a53, 0x2a53, 0xfffc, 0xfffc):
-            errors.append(f"{prefix}: inert controls changed the surface")
+        if work in ("short", "nop"):
+            if anchors != (0x2a53, 0x2a53, 0xfffc, 0xfffc):
+                errors.append(f"{prefix}: inert controls changed the surface")
+        else:
+            if 0x2a53 in anchors[:2] or anchors[0] == anchors[1]:
+                errors.append(f"{prefix}: both color markers")
+            if work == "draw":
+                if 0xfffc in anchors[2:]:
+                    errors.append(f"{prefix}: both depth markers")
+            elif anchors[2:] != (0xfffc, 0xfffc) or row["depth_hash"] != clear_depth:
+                errors.append(f"{prefix}: Z-disabled control changed depth")
         actual = witnesses(row)
         if recipes.setdefault(work, actual) != actual:
             errors.append(f"{prefix}: matched command/texture/surface witness differs")
+    if data["version"] == 2:
+        for shape in ("wide", "short"):
+            if recipes[f"0e_{shape}"][3:] != recipes[f"0f_{shape}"][3:]:
+                errors.append(f"{shape}: matched 0E/0F color or depth differs")
     return errors
 
 
 def ownership(data):
     errors = []
     for row in data["trials"]:
-        if row["workload"] != "draw" or row["layout"] != "wrap":
+        if row["workload"] in ("short", "nop") or row["layout"] != "wrap":
             continue
         start = row["states"]["after_start"]
         cut = row["states"]["after_next"]
         if (start["status"] & PENDING != 0x400 or cut["status"] & PENDING != PENDING
                 or cut["start"] != row["successor"] or cut["mi"] & MI_DP
                 or not row["unread_after_offer"] or not row["timing"]["pending_clear"]):
-            errors.append(f"visit {row['visit']} visible={row['visible']}: missing live wrapped ownership")
+            errors.append(f"visit {row['visit']} {row['workload']} visible={row['visible']}: "
+                          "missing live wrapped ownership")
     return errors
 
 
@@ -186,33 +208,64 @@ def contrasts(data):
     return pairs
 
 
+def intervals_minus(left, right):
+    return {name: diff(left[name], right[name]) if left[name] and right[name] else None for name in METRICS}
+
+
+def opcode_contrasts(data, paired):
+    if data["version"] == 1:
+        return []
+    trials = {(r["visit"], r["layout"], r["visible"], r["workload"]): r["timing"] for r in data["trials"]}
+    video = {(p["visit"], p["layout"], p["workload"]): p["visible_minus_blank"] for p in paired}
+    recipes = [(f"{op}_wide", f"{op}_short") for op in ("0e", "0f", "fill")]
+    recipes += [(f"0e_{shape}", f"0f_{shape}") for shape in ("wide", "short")]
+    return [
+        dict(visit=visit, layout=layout, left=left, right=right,
+             blank=intervals_minus(trials[visit, layout, False, left], trials[visit, layout, False, right]),
+             visible=intervals_minus(trials[visit, layout, True, left], trials[visit, layout, True, right]),
+             visibility_interaction=intervals_minus(video[visit, layout, left], video[visit, layout, right]))
+        for visit in range(1, VISITS + 1) for layout in LAYOUTS for left, right in recipes
+    ]
+
+
 def references(data):
     for boot in data:
         if problems := functional(boot) + ownership(boot):
             raise ValueError(f"Invalid physical reference: {problems}")
+    version = data[0]["version"]
+    if any(boot["version"] != version for boot in data):
+        raise ValueError("Physical references use different packet versions")
     expected = {row["workload"]: witnesses(row) for row in data[0]["trials"]}
     if any(witnesses(row) != expected[row["workload"]] for boot in data for row in boot["trials"]):
         raise ValueError("Physical references differ in generated commands or rendered data")
-    pairs = [p for boot in data for p in contrasts(boot) if p["workload"] == "draw"]
+    pairs = {}
+    for boot in data:
+        for pair in contrasts(boot):
+            if pair["workload"] not in ("short", "nop"):
+                pairs.setdefault((pair["workload"], pair["layout"]), []).append(pair["visible_minus_blank"])
     envelopes = {}
-    for layout in LAYOUTS:
-        metrics = (*METRICS[1:], "pending_clear") if layout == "wrap" else METRICS[1:]
-        envelopes[layout] = {metric: band([p["visible_minus_blank"][metric] for p in pairs
-                                           if p["layout"] == layout]) for metric in metrics}
-    return dict(boots=len(data), envelopes=envelopes, witnesses=expected)
+    for (work, layout), measured in pairs.items():
+        metrics = METRICS if layout == "wrap" else METRICS[1:]
+        envelopes.setdefault(work, {})[layout] = {
+            metric: band([p[metric] for p in measured]) for metric in metrics
+        }
+    return dict(version=version, boots=len(data), envelopes=envelopes, witnesses=expected)
 
 
-def compare(data, reference):
+def compare(data, reference, paired):
+    if data["version"] != reference["version"]:
+        raise ValueError("Physical references must use the same packet version")
     errors = []
-    for pair in contrasts(data):
-        if pair["workload"] != "draw":
+    for pair in paired:
+        work, layout = pair["workload"], pair["layout"]
+        if work not in reference["envelopes"]:
             continue
-        for metric, expected in reference["envelopes"][pair["layout"]].items():
+        for metric, expected in reference["envelopes"][work][layout].items():
             observed = pair["visible_minus_blank"][metric]
             if observed is None and metric == "pending_clear":
                 continue  # Missing pending ownership has a separate outcome.
             if observed is None or not overlaps(observed, expected):
-                errors.append(f"visit {pair['visit']} {pair['layout']} {metric}: {observed} outside {expected}")
+                errors.append(f"visit {pair['visit']} {work} {layout} {metric}: {observed} outside {expected}")
     return errors
 
 
@@ -224,14 +277,16 @@ def main():
     args = parser.parse_args()
     data = decode(args.packet.read_bytes())
     reference = references([decode(p.read_bytes()) for p in args.reference]) if args.reference else None
+    paired = contrasts(data)
     errors = dict(functional=functional(data), ownership=ownership(data),
-                  timing=compare(data, reference) if reference else None)
+                  timing=compare(data, reference, paired) if reference else None)
     if reference and not errors["functional"]:
         for row in data["trials"]:
             if witnesses(row) != reference["witnesses"][row["workload"]]:
                 errors["functional"].append(f"visit {row['visit']} {row['workload']}: physical witness differs")
                 break
-    print(json.dumps(dict(**data, contrasts=contrasts(data), reference=reference, errors=errors), indent=2))
+    print(json.dumps(dict(**data, contrasts=paired, opcode_contrasts=opcode_contrasts(data, paired),
+                          reference=reference, errors=errors), indent=2))
     return bool(not args.report_only and any(errors.values()))
 
 

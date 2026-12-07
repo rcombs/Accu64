@@ -3,7 +3,7 @@
 #include <usb.h>
 
 enum {
-    MAGIC = 0x56575231, VISITS = 4, WORKLOADS = 3, LAYOUTS = 2, VIDEOS = 2,
+    MAGIC = 0x56575231, VISITS = 4, LAYOUTS = 2, VIDEOS = 2,
     WIDTH = 256, HEIGHT = 112, SCAN_WIDTH = 320, SCAN_HEIGHT = 240, GUARDS = 16,
     TILE_TEXELS = 64, DRAW_WORDS = 44, GROUPS = 4, DRAWS = 6,
     GROUP_WORDS = 10 + DRAWS * DRAW_WORDS,
@@ -16,7 +16,10 @@ enum { START, END, CURRENT, STATUS };
 enum { OLD_START, OLD_END, NEW_START, NEW_END, WRITES };
 enum { BEFORE_NEXT, AFTER_START, AFTER_NEXT, SETTLED, STATES };
 enum { CLEAR, ENTER, TERMINAL, RAW_DP, EVENTS };
-enum { SHORT, NOP, DRAW };
+enum {
+    SHORT, NOP, DRAW, TEX_WIDE, TEX_SHORT, TEX_Z_WIDE, TEX_Z_SHORT, FILL_WIDE, FILL_SHORT,
+    WORKLOADS,
+};
 enum { LINEAR, WRAP };
 static const uint32_t deadlines[WRITES] = {128, 512, 2560, 3072};
 static const uint16_t texel[2] = {0xf481, 0x047d};
@@ -160,20 +163,31 @@ static void command(uint32_t **out, uint32_t hi, uint32_t lo)
     *(*out)++ = lo;
 }
 
-static void triangle(uint32_t **out, unsigned lobe, unsigned order)
+static void primitive(uint32_t **out, unsigned workload, unsigned lobe, unsigned order)
 {
+    const bool narrow = workload == TEX_SHORT || workload == TEX_Z_SHORT || workload == FILL_SHORT;
     const unsigned x = lobe ? 138 : 14;
     const unsigned y = lobe ? 55 : 13;
-    const unsigned width = lobe ? 100 : 108;
+    const unsigned width = (lobe ? 100 : 108) >> narrow;
     const unsigned rows = lobe ? 29 : 27;
+    if (workload >= FILL_WIDE) {
+        const uint32_t far = ((x + width - 1) << 14) | ((y + rows - 1) << 2);
+        command(out, 0xf6000000 | far, (x << 14) | (y << 2));
+        *out += DRAW_WORDS - 2; /* Match the ENDs and command bytes offered. */
+        return;
+    }
+
+    const bool no_z_words = workload == TEX_WIDE || workload == TEX_SHORT;
     const unsigned bottom = (y + rows) << 2;
     const uint32_t words[DRAW_WORDS] = {
-        [0] = 0x0f800000 | bottom, [1] = (bottom << 16) | (y << 2),
+        [0] = (no_z_words ? 0x0e800000 : 0x0f800000) | bottom, [1] = (bottom << 16) | (y << 2),
         [2] = x << 16, [4] = x << 16, [6] = (x + width) << 16,
         [7] = 0u - (width << 16) / rows,
         [8] = 0x00ff00ff, [9] = 0x00ff00ff,
         [25] = 0x40000000, /* Constant S/T/W. Every group still reloads the tile. */
-        [40] = (0x27000 - order * 0x240) << 13,
+        /* 0E stops at word 39. Z-disabled 0F carries four zero words.
+           The corresponding 0E slots are two qwords of NOP. */
+        [40] = workload == DRAW ? (0x27000 - order * 0x240) << 13 : 0,
     };
     memcpy(*out, words, sizeof words);
     *out += DRAW_WORDS;
@@ -183,12 +197,14 @@ static void build_lists(unsigned workload)
 {
     memset(arena.upper, 0, sizeof arena.upper);
     memset(arena.lower, 0, sizeof arena.lower);
-    if (workload == DRAW) {
+    if (workload >= DRAW) {
+        const bool fill = workload >= FILL_WIDE;
         const uint64_t combiner = RDPQ_COMBINER_TEX_SHADE;
         uint32_t *out = arena.upper;
         command(&out, 0xe7000000, 0);
         command(&out, 0xfc000000 | ((combiner >> 32) & 0xffffff), (uint32_t)combiner);
-        command(&out, 0xef882c3f, 0x00552078);
+        command(&out, fill ? 0xef300000 : 0xef882c3f,
+                workload == DRAW ? 0x00552078 : fill ? 0 : 0x005041c8);
         command(&out, 0xf5100400, 0x00080200);
         command(&out, 0xf2000000, (28 << 12) | 28);
         for (unsigned lobe = 0; lobe < 2; ++lobe) {
@@ -196,12 +212,17 @@ static void build_lists(unsigned workload)
                 out = arena.lower;
             for (unsigned g = 0; g < GROUPS; ++g) {
                 command(&out, 0xe7000000, 0);
-                command(&out, 0xfd100007, PhysicalAddr(arena.texture[lobe]));
-                command(&out, 0xf5100000, 7u << 24);
-                command(&out, 0xe6000000, 0);
-                command(&out, 0xf3000000, (7u << 24) | (63u << 12) | 1024);
+                if (fill) {
+                    command(&out, 0xf7000000, ((uint32_t)texel[lobe] << 16) | texel[lobe]);
+                    out += 6; /* NOPs in the texture setup slots. */
+                } else {
+                    command(&out, 0xfd100007, PhysicalAddr(arena.texture[lobe]));
+                    command(&out, 0xf5100000, 7u << 24);
+                    command(&out, 0xe6000000, 0);
+                    command(&out, 0xf3000000, (7u << 24) | (63u << 12) | 1024);
+                }
                 for (unsigned n = 0; n < DRAWS; ++n)
-                    triangle(&out, lobe, g * DRAWS + n);
+                    primitive(&out, workload, lobe, g * DRAWS + n);
             }
         }
     }
@@ -373,7 +394,7 @@ int main(void)
 {
     disable_interrupts();
     report.magic = MAGIC;
-    report.version = 1;
+    report.version = 2;
     report.tv = get_tv_type();
     report.visits = VISITS;
     report.trial_bytes = sizeof(struct trial);
