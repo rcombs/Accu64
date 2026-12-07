@@ -1,0 +1,205 @@
+enum { DMA_PAIR_PHASE_COUNT = 250000, DMA_PAIR_ADMISSION_ARMS = 2 };
+enum { ADMIT_FIRST, ADMIT_ISSUE, ADMIT_ACTIVE, ADMIT_DRAIN, ADMIT_BREAK, ADMIT_EVENTS };
+
+struct dma_pair_sample {
+    struct overlap_sp_sample sp;
+    uint32_t status_after, rd_len, wr_len, mi;
+};
+
+struct dma_pair_admission_trial {
+    struct onset_edge event[ADMIT_EVENTS];
+    struct dma_pair_sample accepted, drained, checkpoint;
+    uint32_t release_hi, handshake_lo, handshake_hi, first_mem, first_dram;
+    uint32_t final_status, final_pc, final_mi, ack, words[5], failed;
+};
+
+static struct dma_pair_admission_trial pair_admission[OVERLAP_REPEATS][DMA_PAIR_ADMISSION_ARMS];
+static struct dma_pair_geometry pair_admission_geometry;
+
+static struct dma_pair_sample pair_dma_sample(uint32_t start)
+{
+    struct dma_pair_sample sample;
+    sample.sp = sample_sp(start, NULL);
+    sample.rd_len = sp_regs[2];
+    sample.wr_len = sp_regs[3];
+    sample.status_after = *sp_status;
+    sample.mi = *mi_interrupt;
+    sample.sp.hi = TICKS_READ() - start;
+    return sample;
+}
+
+static bool pair_admission_run(struct dma_pair_admission_trial *t, bool autonomous)
+{
+    const struct dma_pair_geometry *g = &pair_admission_geometry;
+    const uint32_t initial_dp = dpc[DPC_CURRENT];
+    accu_dma_pair_admission_stage(g, autonomous);
+    uint32_t start = TICKS_READ();
+    accu_rsp_yield_start(RSP_GFX_ENTRY, false);
+    t->release_hi = TICKS_READ() - start;
+
+    uint32_t previous = 0, last_unaccepted = 0, last_busy = 0, last_no_irq = 0;
+    while (TICKS_READ() - start < TICKS_FROM_MS(20)) {
+        uint32_t lo = TICKS_READ() - start;
+        uint32_t status = *sp_status;
+        uint32_t hi = TICKS_READ() - start;
+        const bool first = status & SP_STATUS_SIG1, issued = status & SP_STATUS_SIG2;
+        const bool busy = status & SP_STATUS_DMA_BUSY;
+        if (first && !t->event[ADMIT_FIRST].hi) {
+            t->event[ADMIT_FIRST] = (struct onset_edge){previous, hi, status};
+            if (!autonomous) {
+                t->first_mem = sp_regs[0];
+                t->first_dram = sp_regs[1];
+                t->handshake_lo = TICKS_READ() - start;
+                *sp_status = SP_WSTATUS_SET_SIG0;
+                dma_barrier();
+                t->handshake_hi = TICKS_READ() - start;
+            }
+        }
+        if (issued && !t->event[ADMIT_ISSUE].hi)
+            t->event[ADMIT_ISSUE] = (struct onset_edge){previous, hi, status};
+        if (first && busy) {
+            last_busy = lo;
+            if (!t->event[ADMIT_ACTIVE].hi) {
+                t->event[ADMIT_ACTIVE] = (struct onset_edge){last_unaccepted, hi, status};
+                t->accepted = pair_dma_sample(start);
+            }
+        } else if (t->event[ADMIT_ACTIVE].hi && !t->event[ADMIT_DRAIN].hi) {
+            t->event[ADMIT_DRAIN] = (struct onset_edge){last_busy, hi, status};
+            t->drained = pair_dma_sample(start);
+        } else if (!issued) {
+            last_unaccepted = lo;
+        }
+        if (hi >= DMA_PAIR_PHASE_COUNT && !t->checkpoint.sp.hi)
+            t->checkpoint = pair_dma_sample(start);
+        if (issued && (status & 0xfu) == 3u) {
+            uint32_t irq_lo = TICKS_READ() - start;
+            t->final_mi = *mi_interrupt;
+            if (t->final_mi & MI_SP) {
+                t->event[ADMIT_BREAK] = (struct onset_edge){last_no_irq, TICKS_READ() - start, status};
+                break;
+            }
+            last_no_irq = irq_lo;
+        } else {
+            /* A fresh IRQ-on-BREAK cannot precede HALT/BROKE. */
+            last_no_irq = lo;
+        }
+        previous = lo;
+    }
+
+    if (!t->event[ADMIT_BREAK].hi) {
+        t->failed |= 1;
+        return false;
+    }
+    if (!t->checkpoint.sp.hi) {
+        while (TICKS_READ() - start < DMA_PAIR_PHASE_COUNT) {}
+        t->checkpoint = pair_dma_sample(start);
+    }
+    t->final_status = *sp_status;
+    t->final_pc = *sp_pc;
+    *sp_status = SP_WSTATUS_CLEAR_INTR;
+    dma_barrier();
+    t->ack = *mi_interrupt;
+
+    if (!autonomous && (t->first_mem || t->first_dram != g->dmem_end))
+        t->failed |= 2;
+    if (!t->event[ADMIT_FIRST].hi || !t->event[ADMIT_ISSUE].hi ||
+        !t->event[ADMIT_ACTIVE].hi || !t->event[ADMIT_DRAIN].hi ||
+        t->event[ADMIT_ACTIVE].hi >= t->event[ADMIT_DRAIN].lo)
+        t->failed |= 4;
+    if (t->event[ADMIT_ACTIVE].hi &&
+        ((t->accepted.sp.mem & 0x1000u) == 0 ||
+         (t->accepted.rd_len & 0xff800000u) != 0xff800000u ||
+         !(t->accepted.status_after & SP_STATUS_DMA_BUSY)))
+        t->failed |= 8;
+    if (t->event[ADMIT_DRAIN].hi &&
+        (t->drained.sp.mem != 0x13f0 || t->drained.sp.dram_before != g->imem_end ||
+         t->drained.sp.dram_after != g->imem_end || t->drained.rd_len != 0xff800ff8u ||
+         t->drained.wr_len != 0xff800ff8u))
+        t->failed |= 16;
+    if (!accu_dma_pair_payload(t->words) || t->final_pc != g->pc ||
+        (t->final_status & 0x3cfu) != 0x343u ||
+        sp_regs[0] != 0x13f0 || sp_regs[1] != g->imem_end ||
+        sp_regs[2] != 0xff800ff8u || sp_regs[3] != 0xff800ff8u)
+        t->failed |= 32;
+    if ((t->final_mi & MI_DP) || (t->ack & (MI_DP | MI_SP)) ||
+        dpc[DPC_CURRENT] != initial_dp || (dpc[DPC_STATUS] & DPC_BUSY))
+        t->failed |= 64;
+    return true;
+}
+
+__attribute__((cold)) static void dma_pair_admission_case(struct accu_result *result)
+{
+    memset(pair_admission, 0, sizeof pair_admission);
+    owned_si = owned_dp = owned_sp = owned_vi = owned_ai = dp_inflight = false;
+    if ((dpc[DPC_STATUS] & DPC_BUSY) || (*mi_interrupt & MI_DP) || *ai || (ai[2] & AI_FIFO)) {
+        accu_skip(result, 2);
+        return;
+    }
+    if (!accu_overlap_sp_claim(result))
+        return;
+    owned_sp = true;
+    accu_on_cleanup(restore_dma_pair_overlap);
+    if (!accu_dma_pair_admission_prepare(&pair_admission_geometry)) {
+        accu_exact(result, 1, 0);
+        return;
+    }
+    uint32_t sr;
+    __asm__ volatile("mfc0 %0,$12" : "=r"(sr));
+    __asm__ volatile("mtc0 %0,$12; nop; nop; nop" :: "r"(sr & ~1u) : "memory");
+    configure_vi();
+    vi[10] = 0;
+    dma_barrier();
+    if (!wait_line(PHASE) || !wait_line(2)) {
+        accu_exact(result, 1, 0);
+        return;
+    }
+    vi[0] = 0;
+    dma_barrier();
+
+    uint32_t failed = 0;
+    for (unsigned n = 0; n < OVERLAP_REPEATS; ++n) {
+        for (unsigned i = 0; i < DMA_PAIR_ADMISSION_ARMS; ++i) {
+            unsigned arm = i ^ (n & 1);
+            struct dma_pair_admission_trial *t = &pair_admission[n][arm];
+            bool complete = pair_admission_run(t, arm != 0);
+            failed |= t->failed << (arm * 8);
+            if (!complete)
+                goto done;
+        }
+    }
+done:
+    accu_exact(result, failed, 0);
+}
+
+__attribute__((cold)) static void emit_pair_admission(struct text_chunk *chunk, overlap_text_line emit)
+{
+    for (unsigned n = 0; n < OVERLAP_REPEATS; ++n) {
+        for (unsigned arm = 0; arm < DMA_PAIR_ADMISSION_ARMS; ++arm) {
+            const struct dma_pair_admission_trial *t = &pair_admission[n][arm];
+            if (!t->release_hi && !t->failed)
+                continue;
+            emit(chunk, "ACCU64/1 DMACHAIN %u %u %u %02x %06x %06x %06x %u %u %u %04x %06x %03x %03x %02x %02x\n",
+                 SP_DMA_PAIR_ADMISSION_ID, n, arm, t->failed, pair_admission_geometry.source,
+                 pair_admission_geometry.dmem_end, pair_admission_geometry.imem_end, t->release_hi,
+                 t->handshake_lo, t->handshake_hi, t->first_mem, t->first_dram,
+                 t->final_status, t->final_pc, t->final_mi, t->ack);
+            emit(chunk, "ACCU64/1 DMACHAINWORDS %u %u %u %08x %08x %08x %08x %08x\n",
+                 SP_DMA_PAIR_ADMISSION_ID, n, arm, t->words[0], t->words[1], t->words[2], t->words[3], t->words[4]);
+            for (unsigned i = 0; i < ADMIT_EVENTS; ++i) {
+                const struct onset_edge *e = &t->event[i];
+                if (e->hi)
+                    emit(chunk, "ACCU64/1 DMACHAINEDGE %u %u %u %u %u %u %03x\n",
+                         SP_DMA_PAIR_ADMISSION_ID, n, arm, i, e->lo, e->hi, e->status);
+            }
+            const struct dma_pair_sample *const samples[] = {&t->accepted, &t->drained, &t->checkpoint};
+            for (unsigned i = 0; i < sizeof samples / sizeof *samples; ++i) {
+                const struct dma_pair_sample *s = samples[i];
+                if (!s->sp.hi)
+                    continue;
+                emit_sp(SP_DMA_PAIR_ADMISSION_ID, n, arm, i, &s->sp, chunk, emit);
+                emit(chunk, "ACCU64/1 DMACHAINSTATE %u %u %u %u %03x %08x %08x %02x\n",
+                     SP_DMA_PAIR_ADMISSION_ID, n, arm, i, s->status_after, s->rd_len, s->wr_len, s->mi);
+            }
+        }
+    }
+}

@@ -8,6 +8,8 @@
     .globl accu_dma_pair_writer
     .globl accu_dma_pair_end
     .globl accu_dma_pair_park
+    .globl accu_dma_pair_park_branch
+    .globl accu_dma_pair_after_second_offer
 accu_dma_pair_begin:
     lw      $1, 0x100($0)       /* Source of first DMA, second starts eight bytes later. */
     lw      $3, 0x104($0)       /* Base of the private DPC ranges. */
@@ -31,6 +33,7 @@ accu_dma_pair_begin:
 accu_dma_pair_park:
     mfc0    $5, $4
     andi    $5, $5, 0x80
+accu_dma_pair_park_branch:
     beq     $5, $0, 2b
      nop
     ori     $5, $0, 0x200       /* CLEAR_SIG0. */
@@ -47,6 +50,7 @@ accu_dma_pair_park:
     addiu   $1, $1, 8
     mtc0    $1, $1
     mtc0    $2, $2
+accu_dma_pair_after_second_offer:
     beq     $7, $0, 6f
      nop
 5:

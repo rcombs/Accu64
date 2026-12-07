@@ -6,7 +6,7 @@
 enum {
     SI_SP_DP_ID = 1020, SI_SP_AI_ID = 1024, SI_AI_DP_ID = 1026, PRIOR_DP_SP_ID = 1032, SI_DP_VI_ID = 1033, SI_SP_PUBLICATION_ID = 1041, SI_SP_HALTED_ID = 1042,
     SP_IMEM_DPC_ID = 385, SP_IMEM_MAX_ID = 387, SP_IMEM_COMPACT_ID = 1046, SP_IMEM_VIS_ID = 388, SP_IMEM_BREAK_ID = 389, SP_DMA_PAIR_ID = 390, SP_DMA_SERIAL_ID = 391, SP_IMEM_QUEUE_ID = 393, SP_IMEM_OFFER_ID = 394, SP_DMA_PAIR_TIMING_ID = 395, SP_IMEM_CURSOR_ID = 396, SP_IMEM_SLOT_ID = 397, SP_IMEM_RETIRE_ID = 398, SP_IMEM_BRANCH_ID = 399, OVERLAP_REPEATS = 3,
-    SP_IMEM_RETIRE_BLANK_ID = 1048, SP_IMEM_RETIRE_SCANOUT_ID = 1049,
+    SP_IMEM_RETIRE_BLANK_ID = 1048, SP_IMEM_RETIRE_SCANOUT_ID = 1049, SP_DMA_PAIR_ADMISSION_ID = 1050,
 };
 enum {
     OVERLAP_FIRST_WIDTH = 4096, OVERLAP_FIRST_ROWS = 125, OVERLAP_FIRST_SKIP = 8,
@@ -93,9 +93,11 @@ enum { DMA_PAIR_OLD = 8, DMA_PAIR_NEW = 24 };
 struct dma_pair_geometry { uint32_t source, dmem_end, imem_end, pc; };
 void accu_dma_pair_reset(void);
 bool accu_dma_pair_prepare(struct dma_pair_geometry *);
+bool accu_dma_pair_admission_prepare(struct dma_pair_geometry *);
 void accu_dma_pair_restore(void);
 void accu_dma_pair_stage(const struct dma_pair_geometry *, uint32_t dpc_base, unsigned spacing, bool drained);
 bool accu_dma_pair_payload(uint32_t *words);
+void accu_dma_pair_admission_stage(const struct dma_pair_geometry *, bool autonomous);
 uint32_t accu_dma_serial_stage(const struct dma_pair_geometry *, bool serial);
 bool accu_dma_serial_payload(uint32_t *word, uint32_t expected);
 void accu_rsp_imem_visibility(struct accu_result *);

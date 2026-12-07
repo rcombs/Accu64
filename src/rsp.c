@@ -3186,7 +3186,7 @@ static uint32_t pair_dmem_backup[1024]
     __attribute__((section(".gnu.linkonce.b.accu64_dma_pair")));
 static bool pair_saved;
 
-__attribute__((cold)) bool accu_dma_pair_prepare(struct dma_pair_geometry *g)
+__attribute__((cold)) static bool dma_pair_prepare(struct dma_pair_geometry *g, bool admission)
 {
     const unsigned regs[] = {1, 2, 3, 4, 5, 6, 7};
     const unsigned words = accu_dma_pair_end - accu_dma_pair_begin;
@@ -3209,7 +3209,8 @@ __attribute__((cold)) bool accu_dma_pair_prepare(struct dma_pair_geometry *g)
     g->pc = PROGRAM_OFFSET + words * 4;
     const unsigned local = (MAX_IMEM_LOCAL & 0xfffu) - DMA_PAIR_SOURCE_BIAS;
     stage_wrapping_imem(accu_dma_pair_begin, words, local / 4, words, 0);
-    const uint32_t gate = imem_dpc_jump(PROGRAM_OFFSET + (accu_dma_pair_writer - accu_dma_pair_begin) * 4);
+    const uint32_t gate = imem_dpc_jump(admission ? g->pc - 4 :
+        PROGRAM_OFFSET + (accu_dma_pair_writer - accu_dma_pair_begin) * 4);
     for (unsigned row = 0; row < MAX_IMEM_ROWS; ++row) {
         uint32_t *payload = max_imem_source + row * PROGRESS_STRIDE / 4;
         payload[(DMA_PAIR_GATE - local) / 4] = gate;
@@ -3219,6 +3220,16 @@ __attribute__((cold)) bool accu_dma_pair_prepare(struct dma_pair_geometry *g)
     }
     data_cache_hit_writeback(max_imem_source, MAX_IMEM_SPAN + DMA_PAIR_SOURCE_BIAS);
     return true;
+}
+
+bool accu_dma_pair_prepare(struct dma_pair_geometry *g)
+{
+    return dma_pair_prepare(g, false);
+}
+
+bool accu_dma_pair_admission_prepare(struct dma_pair_geometry *g)
+{
+    return dma_pair_prepare(g, true);
 }
 
 void accu_dma_pair_restore(void)
@@ -3246,6 +3257,20 @@ void accu_dma_pair_stage(const struct dma_pair_geometry *g, uint32_t dpc_base, u
     sp_dmem[0x104 / 4] = dpc_base;
     sp_dmem[0x108 / 4] = spacing;
     sp_dmem[0x10c / 4] = drained;
+    sync_access();
+}
+
+extern const uint32_t accu_dma_pair_park_branch[], accu_dma_pair_after_second_offer[];
+
+void accu_dma_pair_admission_stage(const struct dma_pair_geometry *g, bool autonomous)
+{
+    accu_dma_pair_stage(g, 0, 0, true);
+    if (autonomous)
+        sp_imem[PROGRAM_OFFSET / 4 + (accu_dma_pair_park_branch - accu_dma_pair_begin)] = 0;
+    /* Replace the branch around the drain wait with a post-RD_LEN signal. */
+    sp_dmem[0x10c / 4] = SP_WSTATUS_SET_SIG2;
+    sp_imem[PROGRAM_OFFSET / 4 + (accu_dma_pair_after_second_offer - accu_dma_pair_begin)] =
+        ACTIVE_MTC0(7, STATUS);
     sync_access();
 }
 

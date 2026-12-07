@@ -1504,6 +1504,8 @@ __attribute__((cold)) static void emit_dma_pair(struct text_chunk *chunk, overla
         }
 }
 
+#include "dma_pair_admission.inc"
+
 enum { SERIAL_ARMS = 2, SERIAL_PROBES = 4, SERIAL_MODES = SERIAL_PROBES + 1 };
 static const uint32_t serial_targets[SERIAL_PROBES] = {6000, 40000, 84000, 180000};
 
@@ -1731,6 +1733,10 @@ void accu_overlap_emit(unsigned id, struct text_chunk *chunk, overlap_text_line 
         emit_dma_serial(chunk, emit);
         return;
     }
+    if (id == SP_DMA_PAIR_ADMISSION_ID) {
+        emit_pair_admission(chunk, emit);
+        return;
+    }
     if (id == SP_DMA_PAIR_ID) {
         emit_dma_pair(chunk, emit);
         return;
@@ -1839,6 +1845,8 @@ ACCU_TEST_TABLE(accu_overlap_tests) = {
     {SP_IMEM_VIS_ID, "rsp.imem-row-operand-visibility", accu_rsp_imem_visibility},
     ACCU_EXPANSION_TEST(SP_IMEM_BREAK_ID, "rsp.imem-dma-break-dp-overlap", imem_break_case),
     ACCU_EXPANSION_TEST(SP_DMA_PAIR_ID, "rdp.sequential-wrapping-dma-gate", dma_pair_case),
+    {SP_DMA_PAIR_ADMISSION_ID, "rsp.sequential-wrapping-read-admission", dma_pair_admission_case,
+     .on_demand = true, .expansion = true},
     ACCU_EXPANSION_TEST(SP_DMA_SERIAL_ID, "rsp.serial-dma-before-wrapping-read", dma_serial_case),
     ACCU_EXPANSION_TEST(SP_IMEM_QUEUE_ID, "rsp.imem-wrapping-queued-write", accu_rsp_imem_queue),
     ACCU_EXPANSION_TEST(SP_IMEM_OFFER_ID, "rsp.imem-fetch-before-queued-dma", accu_rsp_imem_offer),
