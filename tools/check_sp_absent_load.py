@@ -52,7 +52,7 @@ def functional(report):
         return [f"Setup or guest failure {report['failed']:#x}, {report['complete']}/8 arms"]
     errors = []
     if (report["mi_version"], report["installed"], report["absent"], report["code_words"], report["slot"]) != (
-            0x02020102, 0x3b0804, 0xbb0804, 11, 1):
+            0x02020102, 0x3b0804, 0xbb0804, 12, 1):
         errors.append("Checked topology and fixed opcode layout")
     for row in report["rows"]:
         name = f"{row['visit']}/{row['arm']}"
