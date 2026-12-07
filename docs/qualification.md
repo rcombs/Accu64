@@ -545,7 +545,10 @@ at first yield in both modes. The halfline-192 DP edge was
 +1,923,770…+1,924,110 Count to DP at halfline 192. Both passed
 the functional controls and missed both timing grades. The
 synthetic producer uses its own commands and fixed two-release
-schedule. The pause witness motivates the checkpoints.
+schedule. In the motivating direct-SC64 pause witness, wire poll
+2617 had 39,760 unread bytes in the request-only capture and
+40,096 in the active capture. Both reported CURRENT `22FDA0`,
+with END `2398F0` and `239A40`, respectively.
 
 The ROM-indexed archive under
 `Accu64Validation/runs/37b4eaeb27284c8085d3d748b0a3441769461d7159f1962707278c389279aacc/`
