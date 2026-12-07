@@ -29,7 +29,8 @@ def decode(raw):
     if len(raw) != size:
         raise ValueError(f"Expected {size} bytes, got {len(raw)}")
     h = HEADER.unpack_from(raw)
-    if h[:3] != (0x4c445031, 1, 1) or h[10:14] != (3750000, VISITS, 2, 2):
+    if (h[0] != 0x4c445031 or h[1] not in (1, 2) or h[2] != 1
+            or h[10:14] != (3750000, VISITS, 2, 2)):
         raise ValueError("Invalid late FullSync header")
     rows = iter(ROW.iter_unpack(raw[HEADER.size:]))
     visits = []
@@ -52,7 +53,7 @@ def decode(raw):
                        for i, name in enumerate(SNAPSHOTS)})
             profiles[profile] = arms
         visits.append(profiles)
-    return dict(failed=h[3], tv=h[4], complete=h[5], primer=h[6], start=h[7], texture=h[8],
+    return dict(version=h[1], failed=h[3], tv=h[4], complete=h[5], primer=h[6], start=h[7], texture=h[8],
                 frame=h[9], hold=h[10], sp_initial=h[14], visits=visits)
 
 
@@ -101,20 +102,35 @@ def functional(data):
                 done, settled = (r[n] for n in ("first_terminal", "settled"))
                 if (not r["fetched"][1] or done["current"] != end or done["end"] != end
                         or settled["current"] != end or settled["end"] != end
-                        or settled["status"] & 0x702
                         or not r["offer"][0] <= r["fetched"][0] <= done["count"][0]
                         <= r["fetched"][1] == done["count"][1] <= settled["count"][1]):
                     errors.append(f"{label}: terminal CURRENT or bracket")
+                if (i or data["version"] == 2) and settled["count"][0] - r["offer"][1] < data["hold"]:
+                    errors.append(f"{label}: missing 80 ms hold")
                 irq = r["first_dp"]
                 if i:
-                    if (r["irq"][1] or (o["mi"] | settled["mi"] | irq["mi"]) & MI_DP
-                            or settled["count"][0] - r["offer"][1] < data["hold"]):
-                        errors.append(f"{label}: fresh IRQ or missing 80 ms hold")
+                    if r["irq"][1] or (o["mi"] | settled["mi"] | irq["mi"]) & MI_DP:
+                        errors.append(f"{label}: unexpected fresh IRQ")
                 elif (not (irq["mi"] & settled["mi"] & MI_DP) or not r["irq"][1]
-                      or irq["end"] != end or irq["current"] != end or irq["status"] & 0x702
+                      or irq["end"] != end or irq["current"] != end
                       or not r["offer"][0] <= r["irq"][0] <= irq["count"][0]
                       <= r["irq"][1] == irq["count"][1] <= settled["count"][1]):
                     errors.append(f"{label}: fresh FullSync IRQ or bracket")
+    return errors
+
+
+def status_issues(data):
+    errors = []
+    for v, profiles in enumerate(data["visits"], 1):
+        for profile, arms in profiles.items():
+            for tail, r in arms.items():
+                locations = [("settled", 0xa8 if tail == "tilesync" else 0x80)]
+                if tail == "fullsync" and r["irq"][1]:
+                    locations.append(("first_dp", 0x80))
+                for location, expected in locations:
+                    if r[location]["count"][1] and r[location]["status"] != expected:
+                        errors.append(f"visit {v} {profile} {tail} {location}: "
+                                      f"STATUS {r[location]['status']:03x} expected {expected:03x}")
     return errors
 
 
@@ -137,6 +153,8 @@ def summary(*runs):
                                                   for r in trials}),
                          opening_status=sorted({r["opening"]["status"] for r in trials}),
                          settled_status=sorted({r["settled"]["status"] for r in trials}))
+            if tail == "fullsync":
+                stats["first_irq_status"] = sorted({r["first_dp"]["status"] for r in trials if r["irq"][1]})
             result[profile][tail] = stats
     return result
 
@@ -145,7 +163,11 @@ def timing_issues(data, reference):
     errors = []
     for v, profiles in enumerate(data["visits"], 1):
         for profile in PROFILES:
-            lo, hi = profiles[profile]["fullsync"]["end_to_irq"]
+            bracket = profiles[profile]["fullsync"]["end_to_irq"]
+            if bracket is None:
+                errors.append(f"visit {v} {profile}: missing END to MI.DP bracket")
+                continue
+            lo, hi = bracket
             a, b = reference[profile]
             if lo > b or hi < a:
                 errors.append(f"visit {v} {profile}: END to MI.DP [{lo}, {hi}] outside [{a}, {b}]")
@@ -161,24 +183,26 @@ def main():
     args = cli.parse_args()
     data = decode(args.packet.read_bytes())
     data["functional_issues"] = functional(data)
+    data["status_issues"] = status_issues(data)
     data["summary"] = summary(data)
     data["timing_issues"] = []
-    if args.timing_reference and not data["functional_issues"]:
+    if args.timing_reference:
         reference = json.loads(args.timing_reference.read_text())
         data["timing_issues"] = timing_issues(data, reference)
         data["signed_irq_deviation"] = {
-            p: subtract(data["summary"][p]["fullsync"]["end_to_irq"], reference[p]) for p in PROFILES}
+            p: subtract(data["summary"][p]["fullsync"]["end_to_irq"], reference[p])
+            for p in PROFILES if "end_to_irq" in data["summary"][p]["fullsync"]}
     if args.json:
         args.json.write_text(json.dumps(data, indent=2) + "\n")
     if args.summary:
         print(json.dumps(data["summary"], indent=2))
         if "signed_irq_deviation" in data:
             print("END to MI.DP minus console", data["signed_irq_deviation"])
-    for issue in data["functional_issues"] + data["timing_issues"]:
+    for issue in data["functional_issues"] + data["status_issues"] + data["timing_issues"]:
         print(issue)
     print(f"{data['complete']}/16 complete, {len(data['functional_issues'])} functional issues, "
-          f"{len(data['timing_issues'])} timing issues")
-    return bool(data["functional_issues"] or data["timing_issues"])
+          f"{len(data['status_issues'])} STATUS issues, {len(data['timing_issues'])} timing issues")
+    return bool(data["functional_issues"] or data["status_issues"] or data["timing_issues"])
 
 
 if __name__ == "__main__":

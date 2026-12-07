@@ -269,6 +269,11 @@ static bool run_trial(struct trial *t)
     origin = TICKS_READ();
     t->offer = offer_end(origin, end);
     measure(t, origin, end);
+    // Keep the fresh IRQ pending until the same aperture used for TileSync.
+    if (!t->tile) {
+        wait_until(origin, t->offer.hi + report.hold);
+        t->settled = observe(origin);
+    }
     if (t->tile == (t->irq.hi != 0))
         t->failed |= BAD_IRQ;
     if (!t->fetched.hi || t->settled.current != end || t->settled.end != end)
@@ -315,7 +320,7 @@ static void sweep(void)
 int main(void)
 {
     report.magic = MAGIC;
-    report.version = 1;
+    report.version = 2;
     report.tv = get_tv_type();
     report.primer = PhysicalAddr(primer);
     report.start = PhysicalAddr(commands);
