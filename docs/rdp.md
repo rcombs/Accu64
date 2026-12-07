@@ -1462,6 +1462,39 @@ retains the second receive separately from first consumption
 and keeps the signed deadline slack. Bits 11–14 score the four
 arms. [Raw report format](results.md#text)
 
+### CPU and graphics deadlines at a one-slot VI mailbox
+
+The standalone `vi-mailbox-deadline.z64` begins on a matched
+NTSC halfline 192 with H_START zero. After the first raw MI.VI
+posts token 1, it crosses three CPU start deadlines with three
+graphics release deadlines. Every arm walks the same 32 KiB
+of private cached nodes for 8,192 dependent steps, using fixed
+64-step chunks. Every arm releases the same RSP program to
+offer one mapped fill list and FullSync, set SIG2, and BREAK.
+
+The CPU polls raw MI between chunks and while waiting. The
+software handler acknowledges SP, DP and VI independently and
+records each VI post or drop. The consumer takes the graphics
+completion after CPU work, then receives two VI tokens. If
+field 2 found the one-slot mailbox full, the received tokens are
+1 and 3. The trace keeps CPU active and wall time, RSP release to
+raw SP and DP, the graphics receive wait, and signed CPU, raw DP,
+and first-receive margins relative to the second VI post.
+
+```sh
+gmake -C tests/vi_mailbox_deadline N64_INST=/path/to/libdragon
+python3 -B tools/check_vi_mailbox_deadline.py report.bin --check-timing \
+  --reference cold-a.bin --reference cold-b.bin --summary
+```
+
+The decoder grades the CPU clock, graphics timing, and deadline
+outcome separately. The optional timing comparison requires
+reference packets from the same ROM and schedule. See #380 for
+the software queue behavior around a ready graphics receive and
+the [pre-yield fixture](#mapped-rdp-backlog-before-the-first-graphics-yield)
+for unread command backlog and the long renderer tail.
+[Console qualification](qualification.md#cpu-and-graphics-deadlines-at-a-one-slot-vi-mailbox)
+
 ## Graphics RSP yield and RDP drain
 
 ID 381 runs a private graphics RSP task with three matched work segments
