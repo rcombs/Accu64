@@ -94,6 +94,7 @@ until it has been run under those conditions.
 | 412–417 | `ai-dac-clock-physical-01` | Five silent absolute-period observations and the even/odd divider relationship, with sustained and replenished buffers |
 | 500–507 | SI busy read and input-independent overlap | Eight empty-command reads, busy register rejection, interrupt count, sticky error and eight-byte overlap |
 | 559 | [Direct PIF write completion ownership](si.md#direct-pif-write-completion-ownership) | Single, adjacent and idle-and-ACK stores, WR64B drain and raw IRQ, bounded late-IRQ check |
+| Standalone | [Short Joybus READ replies](si.md#short-joybus-read-replies) | Four standard pads, matched three-short and four-short schedules, retained fourth bytes, and raw SI/ACK Count brackets |
 | 510–544 | Live PIF and controller detection | Individual and batched INFO, neutral READ, and reset/identify. Check absent response flags and retained bytes. Compare NTSC completion brackets for each command and controller count |
 | 545–546 | [SI read destination visibility](si.md#si-read-destination-visibility) | Known physical sentinel, cached command alias, BUSY and MI.SI brackets, both DMA directions, and detected controller presence |
 | 585 | [Cartridge EEPROM write timing](si.md#cartridge-eeprom-write-timing) | Isolated EEPROM scratch, paired write-reply gaps and packet shapes, readiness bounds, 12 ms pacing, and verified restoration |

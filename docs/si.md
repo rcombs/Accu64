@@ -812,6 +812,43 @@ The score requires an ordered split and an intermediate eight-byte
 cursor step sampled with DMA_BUSY set and MI.SI clear, each at least
 once across the repeats. Absolute Count values remain observations.
 
+## Short Joybus READ replies
+
+The standalone probe detects standard controllers with INFO before
+running the four-port sequence. It uploads one normal four-byte
+READ command per port, then reads the same parsed command list
+three times. The first exchange seeds four distinct fourth bytes.
+In the second exchange only P3 replies short. The final exchange
+pairs three short replies and a full P4 with four short replies.
+An external fixture plays the same literal reports in both arms.
+Arm the fixture after startup INFO, during the guest's two-second
+pause. The tape generator and the archived RX2 capture script
+record the report order and actual widths.
+
+An omitted byte must retain the preceding PIF value. In particular,
+P4 changes from flag `04` and fourth byte `D4` to flag `44`
+and fourth byte `64`. The checker verifies all 64 PIF bytes and
+the surrounding RDRAM guards, the final SI cursor, and ACK.
+WR64B, RD64B busy clear and first raw MI.SI have separate Count
+brackets. The probe runs without game or save data.
+
+A normal controller layout needs no shortened-reply stimulus for
+the default Accu64 batch. The standalone probe reports the actual
+detected mask and stops after INFO when four standard controllers
+are unavailable. With four unmodified replies it reports missing
+width stimulus. Requiring a particular replay makes either
+condition a setup failure for that replay.
+
+```sh
+gmake -C tests/joybus_short_reply N64_INST=/path/to/libdragon
+python3 tools/check_joybus_short_reply.py four-short.bin --mask 15 --pair three-short.bin --check-timing
+```
+
+The decoder reports signed errors for absolute MI.SI and the
+four-minus-three contrast. Its optional timing check applies to
+the qualified NTSC direct-boot setup and authored tape.
+
+[Physical qualification and emulator comparisons](qualification.md#four-port-short-joybus-replies)
 
 ## Direct PIF write completion ownership
 
