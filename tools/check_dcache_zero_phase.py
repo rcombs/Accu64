@@ -45,29 +45,31 @@ def decode(raw):
         raise ValueError(f"Guest setup or guards {failed:#x}, {complete}/{len(cases)} arms, {failures[:5]}")
     rows = []
     for (visit, mode, state, delay), words in zip(cases, ROW.iter_unpack(raw[HEADER.size:]), strict=True):
-        (err, h_start, v_start, fill_errors, alias_errors, guards, h_end, _, deadline, edge_lo, edge_hi,
-         previous, current, start, first, end, beam_end, beam_count, alias_first, alias_last,
-         target_first, target_last) = words
-        gate = gates[mode]
-        initial_alias = 0x28c6539b if state == "dirty" else 0x93af4705
-        initial_target = 0x93af4705 if state == "warm" else 0x71946a1d
-        opening = [elapsed(start, edge_hi), elapsed(start, edge_lo)]
-        prefix, total = elapsed(first, start), elapsed(end, start)
-        if ((err, h_start, v_start, fill_errors, alias_errors, guards, h_end, deadline)
-                != (0, gate, VI_WINDOW, 0, 0, 0, gate, delay)
-                or (alias_first, alias_last, target_first, target_last)
-                != (initial_alias, initial_alias, initial_target, initial_target)
-                or (previous & 0x3fe, current & 0x3fe) != (382, 384)
-                or not delay <= opening[0] <= opening[1] <= delay + 128
-                or not 0 < prefix < total < 8000 or not 0 < elapsed(beam_count, end) < 256
-                or not 384 <= beam_end & 0x3fe <= 392):
-            raise ValueError(f"{visit}/{mode}/{state}/{delay}: timing, beam, or guard failure {words}")
-        rows.append(dict(visit=visit, mode=mode, state=state, deadline=delay, opening=opening,
-                         first_eight=prefix, full=total, first_eight_from_edge=[v + prefix for v in opening],
-                         edge=[edge_lo, edge_hi], beam=[previous, current, beam_end],
-                         count=[start, first, end, beam_count], backing=[alias_first, alias_last,
-                                                                        target_first, target_last]))
+        rows.append(decode_row(words, visit, mode, state, delay, gates[mode]))
     return dict(sha256=sha256(raw).hexdigest(), target=target, alias=alias, origin=origin, vi=vi, gates=gates, rows=rows)
+
+
+def decode_row(words, visit, mode, state, delay, gate):
+    (err, h_start, v_start, fill_errors, alias_errors, guards, h_end, _, deadline, edge_lo, edge_hi,
+     previous, current, start, first, end, beam_end, beam_count, alias_first, alias_last,
+     target_first, target_last) = words
+    initial_alias = 0x28c6539b if state == "dirty" else 0x93af4705
+    initial_target = 0x93af4705 if state == "warm" else 0x71946a1d
+    opening = [elapsed(start, edge_hi), elapsed(start, edge_lo)]
+    prefix, total = elapsed(first, start), elapsed(end, start)
+    if ((err, h_start, v_start, fill_errors, alias_errors, guards, h_end, deadline)
+            != (0, gate, VI_WINDOW, 0, 0, 0, gate, delay)
+            or (alias_first, alias_last, target_first, target_last)
+            != (initial_alias, initial_alias, initial_target, initial_target)
+            or (previous & 0x3fe, current & 0x3fe) != (382, 384)
+            or not delay <= opening[0] <= opening[1] <= delay + 128
+            or not 0 < prefix < total < 8000 or not 0 < elapsed(beam_count, end) < 256
+            or not 384 <= beam_end & 0x3fe <= 392):
+        raise ValueError(f"{visit}/{mode}/{state}/{delay}: timing, beam, or guard failure {words}")
+    return dict(visit=visit, mode=mode, state=state, deadline=delay, opening=opening,
+                first_eight=prefix, full=total, first_eight_from_edge=[v + prefix for v in opening],
+                edge=[edge_lo, edge_hi], beam=[previous, current, beam_end],
+                count=[start, first, end, beam_count], backing=[alias_first, alias_last, target_first, target_last])
 
 
 def contrasts(report):
