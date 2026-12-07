@@ -181,6 +181,66 @@ game holdouts are in
 `Accu64Validation/runs/41c3cd33c025a922812d03668680e7e64af96f7e1451a01f09f817459a0d2e18/`.
 [Fixture and decoder](rdp.md#matched-post-yield-dpc-wrap-checkpoint)
 
+## Shade and texture across a pending RDP wrap
+
+The version 2 ROM
+`8e237987086ee69f4941f98c81a7ae1c40eb22b9cb2e4b57eba1ff6ea4287d43`
+was built at `b2ab426` with libdragon `e356bf3f56f7`. Two NTSC
+SummerCart64 direct cold boots used an Expansion Pak, four neutral
+controllers and 5.028–5.030 seconds off. Both completed all 144 arms.
+The shade-and-texture pair uses one-cycle mode `005041C8` and both
+encodings have the same final color and untouched depth at each width.
+The color hashes are `7855927D` and `DC26BB87` for wide and half-width.
+The original Z-writing `0F`, FillRect and inert controls also pass
+their distinct surface, guard and ACK checks.
+
+Each pair starts at the observed 238→240 halfline transition in
+progressive 320-wide RGBA16 AA0. Only H_START differs. All drawn wraps
+retain START_VALID and END_VALID with raw MI.DP clear at the post-offer
+cut. The wide `0E` starts that cut with 3,944 bytes unread in both
+modes, and the half-width arm samples 3,784 blank and 3,944 visible.
+Across both boots, the `0E` successor END write is bracketed at
++3,075…+3,081 Count relative to the beam anchor.
+
+| Wrapped recipe, visible minus blank | Successor CURRENT | Terminal CURRENT | Raw MI.DP | Terminal-to-DP tail |
+| --- | ---: | ---: | ---: | ---: |
+| Wide `0E` | +12,691…+13,642 | +24,979…+25,933 | +25,758…+26,953 | +120…+1,930 |
+| Half-width `0E` | +5,526…+9,548 | +10,643…+18,249 | +11,162…+19,017 | −135…+1,419 |
+| Wide matched `0F`, Z disabled | +11,677…+13,134 | +24,740…+25,929 | +25,764…+26,951 | +123…+1,928 |
+| Half-width matched `0F`, Z disabled | +4,520…+9,034 | +9,626…+18,251 | +10,151…+18,763 | −137…+1,414 |
+| Wide FillRect | +7,573…+8,265 | +14,741…+15,693 | +15,002…+15,941 | −398…+908 |
+| Half-width FillRect | +2,441…+4,940 | +5,524…+9,802 | +5,527…+10,058 | −643…+1,153 |
+
+For wide wrapped `0E`, terminal CURRENT is +148,218…+148,804 Count
+from the first END when blank and +173,532…+174,151 visible. The
+separate tail is +5,818…+6,723 and +6,841…+7,748 Count. The wide
+`0E`-minus-`0F` successor interval is positive in both apertures,
+while the terminal contrast includes zero. Both encodings have a
+larger scanout penalty at the wider geometry. The decoder retains
+all per-visit brackets including the wider spread in linear and
+half-width arms.
+
+Both pinned native builds under lock `99bc6cf13fac` complete every
+trial and match the physical color and depth hashes. Ares identity
+`d8fd64327938` has both valid bits and the same wide `0E` unread
+bytes, but wide terminal CURRENT arrives at +142,566…+142,918
+Count across both settings. The signed wide `0E` wrap terminal
+contrast is −352…+329. Mupen identity `d254ddbdffde` has no pending
+bits after the offer in the drawn wraps. Its wide terminal and raw DP
+share a sampled aperture and show −290…+264 Count visible minus blank.
+These timings and the SM64 census use distinct command lists.
+
+[Fixture and decoder](rdp.md#vi-scanout-across-a-pending-rdp-wrap).
+The validation archive under the ROM hash includes the raw SC64 and
+native packets, per-visit beam, write and event brackets, adjacent
+version 1 compatibility evidence, and native component pins.
+
+The full default startup comparison used `55a1c81` and `b2ab426`
+on independent cold boots with identical hardware setup. All 872
+outcomes match by ID. Both transcripts have 373 exact matches, 145
+timings in range, 284 observations, 69 documented skips and one
+expected BREAK.
+
 ## VI scanout across a pending RDP wrap
 
 The standalone ROM
