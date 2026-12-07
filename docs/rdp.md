@@ -1639,6 +1639,46 @@ Use `RUN 1145` and `RUN 1151` for the complementary
 and its signed drain timing.
 [Console qualification](qualification.md#cpu-and-graphics-deadlines-at-a-one-slot-vi-mailbox)
 
+### Raw DP and graphics publication at the VI mailbox deadline
+
+The optional `vi-mailbox-publication.z64` companion uses the same
+authored CPU walk, RSP producer and fill as the deadline fixture.
+The consumer enters graphics receive before the second VI, with
+token 1 queued. An owner stays live from RSP release until the
+software graphics post. The observer records raw SP and DP, their
+ACKs, the graphics post and receipt, and every VI post attempt.
+
+The early pair releases the RSP at +749,000 Count from the first VI
+anchor. One arm posts after ACK. Its matched arm acknowledges DP
+at the same opportunity and holds the post until +788,000,
++794,000 or +800,000 Count. The late-DP control releases at +779,000
+Count and posts immediately after ACK. It leaves the graphics owner
+live when the second VI handler runs. The three phase settings start
+the same CPU work at +420,000, +440,000 or +460,000 Count and use
+reciprocal arm order.
+
+At the second VI, the packet records whether the graphics receiver is
+waiting, whether the task is still owned, graphics queue depth and
+whether DP was already acknowledged. The two late-receive controls
+must drop token 2 and retain token 1 while the graphics slot is
+empty. After the consumer takes token 1, the third VI posts token 3.
+The timing checks keep raw DP before the failed VI post in the held
+arm and after it in the late-DP control. The early-post control
+consumes token 1 in time for token 2.
+
+```sh
+gmake -C tests/vi_mailbox_deadline N64_INST=/path/to/libdragon vi-mailbox-publication.z64
+python3 -B tools/check_vi_mailbox_publication.py report.bin \
+    --reference cold-a/report.bin --reference cold-b/report.bin
+```
+
+These are intentional synthetic publication schedules. The guest
+classifies raw device completion and software publication
+separately, and the decoder retains signed Count brackets against
+the direct SC64 captures.
+[Console qualification](qualification.md#raw-dp-and-graphics-publication-at-the-vi-mailbox-deadline)
+
+
 ## Graphics RSP yield and RDP drain
 
 ID 381 runs a private graphics RSP task with three matched work segments
