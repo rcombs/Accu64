@@ -440,6 +440,44 @@ are in
 `Accu64Validation/runs/d43f85ab68a656db845c82307b15f8db5ab1a79b39756cc1412efe9e8b8c7c19/`.
 [Fixture and decoder](rdp.md#horizontal-clipping-and-one-covered-row)
 
+### I4 FillRect two-row width controls
+
+Seven direct SummerCart64 NTSC cold boots cover the two new variants
+and same-build controls. The two widths each run twice, in reciprocal
+order. The carts use libdragon `e356bf3f56f7`, an Expansion Pak and
+four neutral controllers. They share one loadable image apart from
+the variant selector. The 2 × 20 ROM SHA-256 is
+`ef312527ed6bd2030539c2d63439d9a539d4ff7ed93f56e7a584fe2c4985df6c`.
+
+| Shape | Scissor words | Cold boots | Opening STATUS/MI | 80 ms STATUS/MI | Fresh target MI.DP | Successor |
+| --- | --- | ---: | ---: | ---: | --- | --- |
+| X-empty | `ED070014 000F0024` | 1 | `0E8/00` | `080/20` | Raised | Marker and IRQ |
+| 1 × 20 | `ED010014 000F0018` | 1 | `0E8/00` | `0A0/00` | Clear | Unsubmitted |
+| 2 × 20 | `ED010014 000F001C` | 2 | `0E8/00` | `0A0/00` | Clear | Unsubmitted |
+| 2 × 10 | `ED010014 0004801C` | 2 | `0E8/00` | `0A0/00` | Clear | Unsubmitted |
+| 4 × 20 | `ED010014 000F0024` | 1 | `0E8/00` | `0E0/00` | Clear | Unsubmitted |
+
+Every target reaches END at `0228C0`. Both two-row widths reproduce the one-row PIPE_BUSY-only stall.
+The four-row, 20-pixel control also keeps CMD_BUSY set.
+The sampled narrow and wide two-row cases share the same
+settled state at covered areas of 20 and 40 pixels.
+
+The target, depth and guard hashes remain at their seeded values
+after the hold and after the successor stage. The X-empty control
+paints its four expected successor pixels and raises a fresh second
+MI.DP. The earlier nine packet references continue to pass.
+
+All 853 default-suite outcomes match by ID against `2a1ef18`.
+The archive retains the first candidate's documented #536 port-2
+INFO response difference (`0x02`) and the matching cold repeat with
+the exact same candidate ROM.
+The separate #1157 host check records the known baseline
+opening observation. Its score and bounds are unchanged.
+The exact carts, raw status and MI observations, wire captures,
+and verification are in
+`Accu64Validation/runs/ef312527ed6bd2030539c2d63439d9a539d4ff7ed93f56e7a584fe2c4985df6c/`.
+[Fixture and decoder](rdp.md#two-covered-rows)
+
 ## Cold DPC START without END
 
 Four cold direct SummerCart64 NTSC boots with libdragon
