@@ -120,6 +120,87 @@ Archived ROMs, packets and signed brackets are in
 `Accu64Validation/runs/4926f9b3d648a3831dc441424e0a669c36e27f7ec6598fd724c7bb2039fc218f/`.
 [Fixture and decoder](rdp.md#two-upload-end-spacing)
 
+## Two-upload status and counter transitions
+
+The two-upload command bytes, physical buffers, END deadlines and
+tagged COPY controls match the qualified fixture above. Each cold
+status cartridge changes one selector word in the loadable image.
+The first STATUS-only cartridge, for +224 Count, is
+`b09dd09c5f48a76c32d3faebaf2e5ba81de95d542c0a57a61b0e47cc78d99411`.
+One full cold series covers 22 combinations of offset and observer
+mode. A second series repeats 11 selected cuts. Both include a
+separate cold boot of the original `4926f9b3` joint observer. All trials use direct NTSC
+SummerCart64, an Expansion Pak, four neutral controllers, at least
+five seconds off and libdragon `e356bf3f56f7`.
+
+All 1,056 isolated trials passed the END schedule, tagged COPY,
+source and framebuffer guards, delayed FullSync and raw MI.DP ACK
+checks. Both 32-arm joint control packets pass the existing cursor
+and timing reference. Their repeated short-gap pre-second STATUS
+distribution is `170` (16).
+
+### Before the second END
+
+| Cut | END-relative Count | STATUS | Unread |
+| --- | ---: | --- | ---: |
+| +224 STATUS only | +221…+236 | `170` (8/8) | — |
+| +272 STATUS only | +269…+284 | `170` (8/8) | — |
+| +272 STATUS first | +269…+314 | `170` (8/8) | 16 |
+| +272 CURRENT first | +270…+316 | `178` (8/8) | 16 |
+| +320 STATUS only | +317…+332 | `170` (8/8) | — |
+
+The table uses the repeated short-gap NOP arm. Both multi-read
+orders see raw MI.DP clear and 16 bytes unread. The STATUS-only
+grid finds TMEM_BUSY set by the earliest sampled aperture. The
+reciprocal read orders show a GCLK difference with overlapping
+Count brackets and the same fetch/IRQ state. The counter-only
+arm at +269…+295 Count shows a TMEM increment of 272 from the
+pre-START read. The first-load-NOP control shows zero. Raw DPC_CLOCK and TMEM values are
+retained independently of the sampled GCLK bit.
+
+### After the second END
+
+| Cut | END-relative Count | STATUS | Unread |
+| --- | ---: | --- | ---: |
+| +896 STATUS only | +893…+908 | `170` (8/8) | — |
+| +896 STATUS first | +893…+938 | `178` (8/8) | 32 |
+| +896 CURRENT first | +894…+939 | `170` (8/8) | 32 |
+| +960 STATUS only | +956…+971 | `170` (4/4) | — |
+| +992 STATUS only | +989…+1,005 | `0E8` (4/4) | — |
+| +1,024 STATUS only | +1,022…+1,037 | `0A8` (8/8) | — |
+
+In the repeated short-gap NOP arm, both +896 joint orders see
+32 bytes unread and raw MI.DP clear. The STATUS-only sweep for
+that arm first shows TMEM_BUSY clear at the +992 cut. With
+PipeSync the +1,024 samples are `170` (6/8) and `1F8` (2/8) over
++1,022…+1,037 Count. The +896 counter-only increment is 1,516
+with NOP and 1,468–1,470 with PipeSync. The later data-drained check and separate FullSync pass
+in both cases.
+
+All reported intervals are signed Count brackets from the actual
+END write. The offset sweeps combine independent trials and preserve
+mixed STATUS results. The counter reads run separately from STATUS
+and CURRENT. The data show which levels were observed inside
+each aperture and leaves the exact transition cycles open.
+
+The detached retained Mupen pair (core `19bdea05`, renderer
+`fa096934`) passes the schedule, data and IRQ checks in all 44
+replays. The owner switch changes only the TMEM_BUSY bit in the
+sampled STATUS words. At +270…+277 Count the repeated
+short-gap STATUS-only cut is `168` without ownership and `178`
+with it, while the console reads `170`. At +1,024 the trial
+has cleared TMEM_BUSY in all arms. Both replays report zero
+TMEM counter advancement in the +272 counter cut.
+
+The default-suite ROMs match all 853 outcomes by ID against
+`df2025b`. The candidate passes the independent strict #1157 check.
+The baseline reproduces the known −808-byte opening and −1,488-byte
+final visible cursor observations. The timing limits are unchanged.
+The exact ROMs, USB packets, signed cut grid and detached build
+identity are in
+`Accu64Validation/runs/b09dd09c5f48a76c32d3faebaf2e5ba81de95d542c0a57a61b0e47cc78d99411/`.
+[Fixture and decoder](rdp.md#tmem_busy-and-gclk-around-the-two-end-offers)
+
 ## Staged addresses on a drained RD_LEN reload
 
 Two cold direct SummerCart64 NTSC boots of standalone ROM

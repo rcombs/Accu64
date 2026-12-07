@@ -2430,7 +2430,7 @@ Count relative to the first data END deadline, or +736 through
 separate boots exchange the STATUS and CURRENT reads between END
 and raw MI.DP. Further boots sample DPC_CLOCK and DPC_TMEM in their
 own Count bracket. The reports retain each actual END write, the
-cut's absolute Count bracket and its signed interval relative to the
+cut's actual Count bracket and its signed interval relative to the
 corresponding write. The same delayed FullSync independently checks
 raw MI.DP and ACK after the data range drains.
 
