@@ -204,6 +204,53 @@ python3 -B tools/check_boot_retrace_si.py report.bin \
 
 [Console qualification](qualification.md#cold-vi-mailbox-and-first-joybus-reads)
 
+
+## NTSC boot Count and the half-second guard
+
+The optional `boot-count.z64` measures the inherited Count separately
+from an authored workload after ELF entry. It samples Count in the first
+ELF instruction and brackets Compare, Cause, Status, VI CONTROL,
+CURRENT, INTR and timing registers, along with MI and PI. The guest
+leaves the inherited VI mode in place.
+
+The development header adds an earlier Count read in the first
+instruction of the unsigned IPL3 payload. The signed trampoline
+loads that payload first. The probe stores the early Compare, Cause
+and VI state in the unused DMEM words below its code, then records
+both sides of the loader's usual Count reset, the Stage 2 PI offer
+and Stage 2 entry. A same-layout control replaces the dev payload's
+Count reset with a NOP. Both headers preserve the normal Compare
+write and loader sequence. The ordinary production header has an
+ELF-entry observation and its own reference.
+
+The guest runs a fixed eight-instruction scalar loop for 2,097,152
+iterations, then 32 serialized 16 KiB domain-1 ROM-to-RDRAM reads
+from four private patterned blocks. It brackets each length write
+and raw MI.PI observation, checks the acknowledgement, and records
+the time after the data hash and guard checks. It samples absolute
+Count and device state before a deliberate wait at 23,437,500 Count,
+then records the release. The decoder keeps same-epoch intervals,
+absolute margins and signed comparisons. Use separate references
+for each loader and hardware transport.
+
+```sh
+python3 -B tools/prepare_boot_probe.py prepare-count /path/to/pinned/libdragon-source \
+    "$PWD/work/count" --n64-inst /path/to/pinned/libdragon
+gmake -C tests/boot_phase N64_INST=/path/to/pinned/libdragon boot-count.z64
+gmake -B -C tests/boot_phase N64_INST=/path/to/pinned/libdragon \
+    N64_ROM_HEADER="$PWD/work/count/ipl3-count-retain.z64" boot-count.z64
+python3 -B tools/check_boot_count.py check retain report.bin \
+    --reference retain-a/report.bin --reference retain-b/report.bin
+```
+
+Keep a copy of each cartridge before rebuilding with the next header.
+Use `work/count/boot/bin/ipl3_dev.z64` and decoder profile `reset`
+for the reset arm. Use `prod` with the production header.
+The earliest sample is a raw Count value from the dev payload's
+entry. An external power-to-boot interval needs a separate clock.
+[Console qualification](qualification.md#ntsc-boot-count-and-the-half-second-guard)
+
+
 ## Investigate a mismatch
 
 - **100 differs and 150 matches.** Check the ELF entry address and trace the actual boot jump. A fixed jump to libdragon's original `_start` can start `main` while bypassing the observer. Entry observation rows skip with reason 1 when its marker is absent. [ELF entry observer](../src/boot_entry.S)

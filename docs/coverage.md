@@ -51,6 +51,7 @@ until it has been run under those conditions.
 | Standalone | [Paced END-only LoadBlock redirect](rdp.md#paced-end-only-loadblock-redirect) | Bulk and paced two-bank redirects, same-extent image and tile controls, signed END and completion brackets |
 | Standalone | [Cold DPC START without END](boot.md#cold-dpc-start-without-end) | Cold ELF-entry state, RSP canonical and aliased START, matched NOP, unchanged END/CURRENT and raw MI |
 | Standalone | [Cold boot phase and drift](boot.md#cold-boot-phase-and-drift) | Optional pre-RDRAM IPL3 USB mark, ELF and VI startup phase, raw MI.VI and callback, timed Joybus and external field clocks |
+| Standalone | [NTSC boot Count and the half-second guard](boot.md#ntsc-boot-count-and-the-half-second-guard) | First development IPL3 instruction, normal reset and retained Count, fixed CPU and PI work, absolute guard margin |
 | Standalone | [Cold VI mailbox and first Joybus reads](boot.md#cold-vi-mailbox-and-first-joybus-reads) | VI enable and raw phase, route registration, SI DMA, first-token retention and two consecutive takes |
 | Standalone | [Running SP interrupt and BREAK during queued DMA](rsp.md#running-sp-interrupt-and-break-during-queued-dma) | MI.SP and IP2 through two ACKs, interleaved and deferred CPU message consumption, maximal IMEM read and queued DMEM payload, quiet HALT |
 | 1101 | [SIG2-clear BREAK with graphics pending](rsp.md#sig2-clear-break-with-a-graphics-completion-pending) | Prior DP ACK and normal SP notifications, later graphics retirement, and SIG2-clear BREAK with IRQ and no-IRQ controls |
