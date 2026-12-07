@@ -97,6 +97,61 @@ instruction-cache lines as its timed loop. Inlining that wait restored
 #1153 on the final ROM. #1157 passed the strict host timing checker on both
 cold runs and on the candidate's targeted rerun with the existing bounds.
 
+## Incremental RSP END offers under scanout
+
+ROM `3cac29fb560c0ab1652d23c78470accf036c24a1813fc3972d21ce84bc74300b`
+from `d5c9640` used libdragon `e356bf3f56f7`. Two independent
+SummerCart64 direct NTSC cold boots with Expansion Pak and four
+neutral ports completed 48 trials each. All four END values were
+sampled in every trial. The RSP's local offer log, scalar checksum,
+finish tag, raster markers, color and depth hashes, guards and
+independent SP/DP acknowledgments matched across visits.
+
+Every hardware drawn wrap retained both pending latches with
+CURRENT in the upper range after a lower END. At BREAK all drawn
+arms had accepted the final END and held 6,600 bytes unread.
+The first three phase-targeted draw samples recorded 6,600,
+6,360–6,600 and 6,120–6,360 bytes with raw MI.DP clear. At +750,000 Count,
+both visibility arms still had commands unread:
+
+| Drawn wrap | Unread at late cut | Final END to raw DP, Count | BREAK to raw DP, Count |
+| --- | ---: | ---: | ---: |
+| Line 114, blank | 1,864–2,024 | +949,170…+963,916 | +946,356…+961,099 |
+| Line 114, visible | 2,664–3,144 | +1,068,976…+1,125,931 | +1,066,162…+1,122,759 |
+| Line 242, blank | 1,864–2,024 | +949,173…+982,349 | +946,353…+979,532 |
+| Line 242, visible | 2,664–2,904 | +1,068,977…+1,083,725 | +1,066,161…+1,080,908 |
+
+Matched visible-minus-blank BREAK-to-DP intervals are
++105,063…+176,403 Count at line 114 and +86,629…+133,533 at 242.
+All NOP controls observe raw DP before BREAK and drain before the
+first fixed checkpoint. The draw/linear control executes the same
+draw commands through successive ENDs. The result records the
+independent clocks of the RSP producer, DPC command fetch, and
+FullSync publication. The timing bands come from these authored
+console trials. The SM64 pause observations motivate the comparison.
+
+Under lock `7b310d87f6bd`, ares `d8fd64327938` retained both valid
+bits, saw 6,600 bytes unread at BREAK, and overlapped every physical
+producer bracket. It had zero unread bytes at the late cut and
+showed no resolved visible-minus-blank BREAK-to-DP delay.
+Mupen `886c0d323f4a` had all four values in the local offer log
+and sampled neither pending latch in drawn wraps.
+Its first END was absent from the CPU samples, and its sampled
+release-to-BREAK interval for wraps was +2,819…+3,470 Count
+versus N64 about +12,000…+12,700. Its draw-wrap raw DP was
+197–820 Count before BREAK, with all cuts drained. Both engines
+matched the render and ACK checks.
+
+[Fixture and decoder](rdp.md#incremental-rsp-end-offers-under-scanout).
+The exact ROM archive retains the loaded component pins, raw direct
+boot and native packets, signed timing and byte comparisons, and
+the complete default startup transcripts.
+
+The full cold startup gate compared `3b57675` and `d5c9640`
+in independent leases with matching hardware setup. All 872
+outcomes matched by ID. The default ELFs match after normalizing
+the displayed Git revision.
+
 ## Matched post-yield DPC wrap checkpoint
 
 Two cold direct SummerCart64 NTSC boots of ROM
