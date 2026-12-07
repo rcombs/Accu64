@@ -2372,6 +2372,58 @@ They miss 84 and 108 of 120 timing checks respectively.
 The title clear and sweep timings include their own surrounding
 software and motivate the standalone test.
 
+## Indexed D-cache writeback placement and ordered reads
+
+ROM `70e9981b58b3ee8a27bdcd1f7d2cf103bec372d41e13a86d25e5e62155f2962d`
+uses libdragon `e356bf3f56f7`. Two independent cold NTSC boots with
+direct SummerCart64, an Expansion Pak and four neutral ports each
+completed 1,296 arms. Every arm passed the resident and backing
+checks, writeback, invalidation, read result, idle devices and guards.
+The preceding large-population sweep has its own ROM and
+qualification.
+
+| 16 dirty, sweep issue with SYNC suffix | VI off | H_START zero | Visible RGBA16 |
+| --- | ---: | ---: | ---: |
+| Leading | +72…+111 | +71…+72 | +84…+108 |
+| Trailing | +67…+109 | +67…+69 | +74…+112 |
+| Spaced | +31…+33 | +31…+33 | +31…+33 |
+| Leading indices across two physical regions | +71…+74 | +71…+73 | +84…+107 |
+
+All entries are same-visit dirty minus clean in CPU Count. One and
+two dirty lines give +1…+3 and +3…+5 Count across the SYNC layouts.
+In phases 192/+256, 192/+768 and 416/+1216, visible leading 16
+costs +92…+94, +84…+85 and +105…+108 Count respectively. The
+split leading arm follows those ranges closely. The sparse arm
+keeps a smaller penalty across all phases. The raw packets preserve
+the slower VI-off visits and the separate trailing phase results.
+
+The measured SYNC suffix gives −1…+1 Count dirty minus clean.
+Every first KSEG1 observation returned the expected word before
+the common final SYNC. For visible 16-line arms, the first-read
+dirty-minus-clean spread is −5…+40 Count for the backing target and
+−1…+40 Count for the distinct target. Subtracting the distinct
+read's paired change from the backing read's paired change gives
+−21…+22 Count. This keeps the occasional longer reads visible and
+leaves both signs possible for a same-target penalty under this
+schedule. It gives a CPU observation after the sweep.
+
+The ares comparison retains all 20 machine objects of pinned
+cursor executable `86513b667841…`. The capture-only host relink
+raises the frame limit from 1,100 to 6,600. All functional checks
+pass. Its 16-line issue contrast with the SYNC suffix stays at
++319…+321 Count across placements and modes. All 648 paired issue
+contrasts fall outside their corresponding physical envelopes.
+The visible ordered-read contrasts for 16 lines stay within one
+Count of zero on ares. The separately archived 6/11 trial used
+the previous large-population ROM.
+
+Both independent full default startup batches match all 853
+outcomes by ID. The strict #1157 checker records the same
+−808-byte opening on both. The exact ROM, raw packets, signed
+per-visit results and full startup comparisons are in
+`Accu64Validation/runs/70e9981b58b3ee8a27bdcd1f7d2cf103bec372d41e13a86d25e5e62155f2962d/`.
+[Fixture and decoder](memory.md#indexed-d-cache-writeback-placement-and-ordered-reads)
+
 ## Serialized domain-1 PI timing under VI
 
 Standalone ROM
