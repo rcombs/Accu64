@@ -22,7 +22,13 @@ build/crossing.o: guest.c
 	mkdir -p $(@D)
 	$(CC) -c $(CFLAGS) -DDMA_CROSSING -o $@ $<
 
+sp-dma-cache-refill.z64: N64_ROM_TITLE := "Accu64 DMA Refill"
+build/sp-dma-cache-refill.elf: build/refill.o
+build/refill.o: guest.c
+	mkdir -p $(@D)
+	$(CC) -c $(CFLAGS) -DDMA_REFILL -o $@ $<
+
 clean:
-	rm -rf build sp-dma-sustained.z64 sp-dma-crossing.z64
+	rm -rf build sp-dma-sustained.z64 sp-dma-crossing.z64 sp-dma-cache-refill.z64
 
 -include build/*.d
