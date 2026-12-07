@@ -1441,6 +1441,30 @@ The ROM is `tests/sp_queued_irq_break/sp-queued-irq-break.z64`.
 The recorded Count intervals include CPU polling and MMIO access.
 [Console qualification](qualification.md#running-sp-interrupt-and-break-during-queued-dma)
 
+### Deferred consumer ordering
+
+The companion `sp-queued-irq-deferred.z64` runs three arms with
+the same producer, DMA data and SIG5 release gate. Each arm waits
+at least 4,096 Count after the first ACK before releasing the RSP.
+A two-entry FIFO records a message only after the CPU samples
+and ACKs an asserted MI.SP. The first receive clears the live
+CPU owner. Each message retains its own owner snapshot.
+
+| Arm | CPU message order | Owners latched at the two posts |
+| --- | --- | --- |
+| Interleaved BREAK | Post 1, receive 1, post 2, receive 2 | 1, 0 |
+| Deferred BREAK | Post 1, post 2, receive 1, receive 2 | 1, 1 |
+| Deferred quiet HALT | Post 1, quiet HALT, receive 1 | 1 |
+
+Each post or receive logs its Count bracket, message ID, stored
+owner, live owner before and after, and FIFO depth. The checker
+verifies the two pre-ACK MI.SP, IP2 and STATUS observations, the
+ACKs and FIFO order independently of DMA residency and terminal
+data. It also retains the signed interval from terminal ACK to
+the owner's clear. The original ROM and packet remain supported
+by the same decoder.
+[Console qualification](qualification.md#two-sp-messages-before-owner-clear)
+
 ## CPU timing with a resident RSP or SP DMA
 
 IDs 298–299 run 1,024 iterations of a VR4300 loop with hot
