@@ -516,6 +516,53 @@ separate DMA residency and cursor checks in both arms.
 
 [Fixture and decoder](rsp.md#running-sp-interrupt-and-break-during-queued-dma)
 
+### Two SP messages before owner clear
+
+Two independent cold direct SummerCart64 NTSC boots passed all
+three arms of `sp-queued-irq-deferred.z64`, using libdragon
+`e356bf3f56f7`, an Expansion Pak and four neutral controllers.
+The ROM SHA-256 is
+`f4c36d5dd84e4c54884a8e3ede6791300d8dfbd2f246fecf34e98167f3b4a5ee`.
+
+| Arm | First → terminal STATUS | Owner at the two pre-ACK samples | FIFO depth after each operation | Terminal ACK → owner clear |
+| --- | --- | --- | --- | ---: |
+| Interleaved BREAK | `4FCC → 4FCF` | 1, 0 | 1 → 0 → 1 → 0 | −1,245…−1,189 Count |
+| Deferred BREAK | `4FCC → 4FCF` | 1, 1 | 1 → 2 → 1 → 0 | +398…+405 Count |
+| Deferred quiet HALT | `4FCC → 4FCD` | 1, 1 | 1 → 0 | +423…+434 Count |
+
+Both BREAK arms see MI.SP and Cause.IP2 high at each pre-ACK
+sample and clear after each ACK. In deferred BREAK, the second
+message has stored owner 1 when it reaches the consumer after
+the first message cleared the live owner to 0. The quiet
+terminal sample has MI.SP and IP2 clear and produces no second
+message. Its terminal ACK is the same control write with the
+line already clear.
+
+BUSY/FULL stays set through the terminal samples and ACKs.
+The deferred BREAK's terminal DRAM reads bracket 38,192–38,448
+bytes of primary IMEM progress. The CPU drains its FIFO before
+polling for DMA promotion and drain. All arms verify the
+queued DMEM words, both guards, copied IMEM and terminal cursors.
+The original two-arm loadable image and its packet checks
+remain supported. The Count brackets include the sampling
+aperture. The supplied game traces motivate the owner ordering
+and are archived as separate receipts.
+
+Pinned ares passes all groups. Pinned Mupen passes raw IRQ,
+ACK, FIFO and owner order, HALT/BROKE and terminal payload.
+It has already drained both requests at the first IRQ,
+failing DMA residency independently.
+
+All 853 default-suite results match by ID against `6eba3b5`.
+The separate #1157 decoder reproduces the documented −808-byte
+opening on both default ROMs. Its score and timing limits are
+unchanged.
+
+The raw console packets, exact ROMs, signed Count brackets and
+pinned native packets are in
+`Accu64Validation/runs/f4c36d5dd84e4c54884a8e3ede6791300d8dfbd2f246fecf34e98167f3b4a5ee/`.
+[Fixture and decoder](rsp.md#deferred-consumer-ordering)
+
 ## Fixed-layout first-fetch phase sweep
 
 Two cold direct SummerCart64 NTSC boots with libdragon
