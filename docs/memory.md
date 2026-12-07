@@ -364,6 +364,44 @@ grade uses the store and sweep intervals separately. IDs 32–35
 remain the refresh-free quiet reference.
 [Console qualification](qualification.md#indexed-d-cache-writeback-and-invalidate-under-vi)
 
+## Cached zero-fill across a VI H_START write
+
+The standalone probe fills 256 KiB through KSEG0 with an original
+eight-store assembly loop. It starts at the transition into NTSC
+halfline 384. A shared observer reads the beam every 256 bytes and
+issues one H_START write on the first sample of halfline 4. The
+controls rewrite their initial value, either zero or the visible
+aperture. The closing arm starts visible and writes zero. All three
+use the same instruction body, video format, framebuffer and memory
+placement.
+
+Every cache index initially holds a known resident alias. In the
+clean arm, Hit Writeback publishes the tags before launch. In the
+dirty arm, the alias backing still has its old values. The guest
+reads the first and last backing tags before launch and verifies
+every victim and destination word and both guards after the run.
+Before the final index drain, uncached samples check that an early
+store was already written back and the tail still has its old data.
+
+The report records the byte cursor at H_START issue, the preceding
+beam bracket, the write and readback aperture, and stamps at fixed
+64 KiB cuts. Store issue ends before SYNC. The final 512-line index
+drain and its SYNC have their own timestamps. IRQ delivery is masked
+and the peripheral witnesses qualify the idle non-VI buses.
+
+```sh
+gmake -C tests/dcache_zero_vi N64_INST=/path/to/pinned/libdragon
+python3 tools/check_dcache_zero_vi.py report.bin --reference cold-a.bin --reference cold-b.bin --check-timing
+```
+
+The decoder gives signed visible-minus-blank, closing-minus-visible
+and dirty-minus-clean measurements and signed differences against
+the reference packets. Optional timing checks add 512 Count for the
+store windows, 128 Count for the drain and one group for the byte
+cursor. The clean closing arm's post-write timing remains an
+observation because both physical ranges recur.
+[Console qualification](qualification.md#cached-zero-fill-across-a-vi-h_start-write)
+
 ## Serialized domain-1 PI DMA under VI scanout
 
 The standalone `pi-serial.z64` uses generated ROM test data.
