@@ -10084,6 +10084,61 @@ The physical game packet SHA-256 is
 - Boot 1 USB wire SHA-256 `c0bd045fb0b913c6e8cc97bd5a7963388be4fec3f282e3c2fe637ab14ce2471f`. Text SHA-256 `d1e4eaf636efdae5442a31b4dbe9d54c4fceab6a2cf9fa9a199e9d0472c562da`.
 - Boot 2 USB wire SHA-256 `5a5c9fd4f6bdfcaf4c331b1fcdb94dab34bd08997a5c93403869c5d690e4f6ad`. Text SHA-256 `7ca8ded977b1cd56d3540b8b55d8b3b4f015005cc71f8263591f60600c4d8dec`.
 
+## CPU and graphics deadlines at a one-slot VI mailbox
+
+ROM `6001d2fe83c16b3ce6b6957e295f847ce3a48367655c41d866e03aadb0ef9148`
+completed all 81 arms across three independent cold direct
+SummerCart64 NTSC boots, with an Expansion Pak, four neutral
+ports, and libdragon `e356bf3f56f7`. The first two boots set the
+reference ranges. The third passed the CPU, graphics and deadline
+grades. The verifier allows 4,096 Count around the measured CPU
+and deadline intervals and 2,048 for graphics edge intervals.
+
+The CPU starts at +510,000, +577,000 or +660,000 Count from the
+first observed VI. The RSP releases at +749,000, +770,000 or
++776,000. Every arm checks the same walk checksum, pixels and
+guards. Across visits the CPU took 192,684…196,753 active Count
+and 201,107…212,248 wall Count. The RSP-release-to-raw-DP
+bracket ranged from +9,345 to +19,808 Count.
+
+| CPU start / RSP release | CPU finish minus second post | Raw DP minus second post | Graphics receive wait | First VI receive minus second post | Second field received |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 577,000 / 749,000 | −2,882…−2,371 | −16,584…−13,753 | 79…126 | −2,745…−2,210 | 2 |
+| 577,000 / 770,000 | −4,387…−3,872 | +314…+1,053 | 4,997…5,199 | +669…+1,243 | 3 |
+| 660,000 / 749,000 | +79,438…+87,849 | −16,795…−14,192 | 76…189 | +79,576…+88,072 | 3 |
+
+For the three RSP release times in order, the early CPU start
+received fields 2, 2, 3 on its second receive. The middle start
+received 2, 3, 3 and the late start received 3, 3, 3. Every arm
+first received field 1. The near-deadline graphics pair holds the
+CPU start fixed. The early graphics pair also shows a drop with
+the graphics token ready and the CPU still working at the VI post.
+
+Both pinned emulators passed functionally. At the 577,000 /
+749,000 point, Mupen `4ed92d59` and ares `7e095cd1` consumed
+field 3 because the CPU finished later. Mupen also consumed field
+2 at 510,000 / 776,000, where the console waited for graphics
+through the second post. The raw timestamps preserve these
+different causes of the mailbox result.
+
+In the motivating SM64 direct-SC64 capture at q117, first VI
+receive returned +202,289 Count after the second post attempt.
+Ares and Mupen were −59,227 and −184,798 Count on the same
+diagnostic. The standalone bounds come from the authored workload.
+The ROM-indexed archive under
+`Accu64Validation/runs/6001d2fe83c16b3ce6b6957e295f847ce3a48367655c41d866e03aadb0ef9148/`
+preserves the cold wire data, exact native packets, receipt pins
+for the motivating comparison and the default-suite comparison.
+[Fixture and decoder](rdp.md#cpu-and-graphics-deadlines-at-a-one-slot-vi-mailbox)
+
+All 853 default outcomes matched by ID. The strict #1157 host
+checker reported −808 bytes at the first blank draw opening
+against its −800-byte lower bound. A repeat cold boot of the
+pre-change ROM reproduced the same checkpoint and result. Both
+runs measured the idle cursor 260–331 Count after the first END.
+The archive records both strict-check failures and the byte-identical
+default overlay payloads.
+
 ## Mixed incoming IMEM and DMEM FIFO
 
 ID 1108 was built from `910f040` using the pinned SDK. ROM
