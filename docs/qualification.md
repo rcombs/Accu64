@@ -501,6 +501,58 @@ The standalone uses its own geometry and END schedule.
 
 [Fixture and decoder](rdp.md#long-mapped-rdp-tail-after-final-sp)
 
+## Mapped RDP backlog before the first graphics yield
+
+Standalone ROM
+`37b4eaeb27284c8085d3d748b0a3441769461d7159f1962707278c389279aacc`
+completed all 54 arms across three independent direct SummerCart64
+cold NTSC boots with an Expansion Pak, four neutral ports and
+libdragon `e356bf3f56f7`. The two calibration boots set the per-phase
+reference bands. The third passed the independent backlog and tail
+grades. The verifier retains the raw samples and the observed ranges
+before adding tolerance. The checks add 256 bytes for individual
+cursor observations and 128 bytes for the paired early contrast.
+The final-SP intervals allow 8,192 Count and the terminal-to-DP
+interval allows 1,024 Count around the measured ranges.
+
+The 59,568-byte list had hash `333EF487`, and the color and depth
+hashes were `3F4095F7` and `96F24D65`. All raw SP and DP ACKs and
+pixel and guard checks passed. At both launch halflines, the second
+accepted END was `02D2E8` and START was `023000`. The pre-SIG0
+sample and first SP yield both saw 41,024 bytes unread in the
+H_START-zero arm and 41,264 visible. Raw DP was clear. The final
+SP sample retained 58,728 and 58,888 bytes respectively.
+
+| Launch halfline and mode | Final SP → terminal CURRENT | Final SP → raw MI.DP | CURRENT → raw MI.DP |
+| --- | ---: | ---: | ---: |
+| 192 H_START zero | 2,583,002…2,661,144 | 2,599,887…2,678,024 | 16,615…17,149 |
+| 192 visible | 2,904,017…2,906,357 | 2,923,207…2,925,540 | 18,663…19,452 |
+| 416 H_START zero | 2,582,482…2,583,321 | 2,599,369…2,599,945 | 16,361…17,150 |
+| 416 visible | 2,904,240…2,905,625 | 2,923,431…2,924,554 | 18,664…19,453 |
+
+Count is relative to the observed final SP bracket. The third
+halfline-192 blank visit on every boot took about 2.678 million
+Count to raw DP, with 35,840 bytes still unread at the last fixed
+cut versus 34,032 on the other visits. The range includes both
+observed groups. At 416, the paired visible-minus-blank delay
+was +320,943…+323,127 Count to terminal CURRENT and
++323,486…+325,172 to raw DP.
+
+Mupen `4ed92d59` retained 19,872 bytes before SIG0 and 16,168
+at first yield in both modes. The halfline-192 DP edge was
++4,282…+4,833 Count after final SP. Ares `7e095cd1` retained
+41,024 bytes at both checkpoints in both modes and took
++1,923,770…+1,924,110 Count to DP at halfline 192. Both passed
+the functional controls and missed both timing grades. The
+synthetic producer uses its own commands and fixed two-release
+schedule. The pause witness motivates the checkpoints.
+
+The ROM-indexed archive under
+`Accu64Validation/runs/37b4eaeb27284c8085d3d748b0a3441769461d7159f1962707278c389279aacc/`
+preserves cold wire data, independent timing comparisons, exact
+native packets and the default-suite comparison.
+[Fixture and decoder](rdp.md#mapped-rdp-backlog-before-the-first-graphics-yield)
+
 ## Long post-SP tail with far and near depth clears
 
 The same 59,568 mapped command bytes and hash `333EF487` as the
