@@ -1679,6 +1679,43 @@ the direct SC64 captures.
 [Console qualification](qualification.md#raw-dp-and-graphics-publication-at-the-vi-mailbox-deadline)
 
 
+### Active DPC at the VI mailbox deadline
+
+The optional `vi-mailbox-dpc-progress.z64` companion posts graphics completion
+immediately after acknowledging natural FullSync. It keeps the fixed CPU walk,
+the one-slot mailbox, and the mapped RSP START/END producer from the deadline
+fixture. CPU IRQ delivery is masked during the trial. The guest polls raw MI,
+with VI and DP enabled in MI_MASK. NTSC VI runs with H_START zero.
+
+The producer submits either 568 or 33,080 bytes from the same aligned address.
+Each size has the same 32 command slots for large RGBA16 FillRects or equal-width
+NoOps. The extra bytes are NoOps in both padded arms. Every list has the same
+final marker and one FullSync. This keeps offered size independent of the heavy
+draw work and gives all four arms a real completion. All arms check the marker,
+the draw or NoOp pixel, the surrounding guards, the CPU checksum, and both SP
+and DP acknowledgements.
+
+Each visit crosses the four lists with releases at +740,000, +754,000, and
++768,000 Count from the first VI. Visits reverse arm order. At the second VI,
+the guest brackets START, END, CURRENT, STATUS and beam with raw MI reads before
+it ACKs or publishes either event. It records whether the graphics receive is
+waiting, whether the display owner is live, and whether the graphics slot is
+empty. The same mailbox checks require the original token to survive a failed
+post and token 3 to supply the second receive. Sparse CURRENT reads separately
+bound terminal fetch; the raw DP and software receive brackets remain distinct.
+
+```sh
+gmake -C tests/vi_mailbox_deadline N64_INST=/path/to/libdragon vi-mailbox-dpc-progress.z64
+python3 -B tools/check_vi_mailbox_dpc.py report.bin \
+    --reference cold-a/report.bin --reference cold-b/report.bin --check-reference
+```
+
+The decoder reports progress, mailbox results and timing separately. Its
+reference check compares the observed physical spread at each release and
+command arm. It exports signed size and draw contrasts within each visit.
+[Console qualification](qualification.md#active-dpc-at-the-vi-mailbox-deadline)
+
+
 ## Graphics RSP yield and RDP drain
 
 ID 381 runs a private graphics RSP task with three matched work segments
