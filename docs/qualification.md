@@ -1636,6 +1636,58 @@ read returned END/CURRENT/STATUS `270318/270310/0E2`.
 The held read reached `270318/270318/062` and FullSync completed.
 The archive retains both main captures and the candidate capture.
 
+## Reciprocal VI origin during uncached RDRAM fetch
+
+Two independent direct SummerCart64 cold boots ran ROM
+`66b82ba18c4aefdcc0f95cdcb971991bf817b1c5aacfc7a0391ed9b79a395898`
+from `f201ed4`, with libdragon `e356bf3f56f7`, NTSC, Expansion Pak,
+four neutral ports and 5.030 seconds off. Each completed all 144
+origin trials and the existing 544 within-line and 48 separate
+crossing trials. Origin readback, code and framebuffer checks pass.
+
+Every signed pair below comes from the same boot, line, requested
+delay, and cached Count phase, with intersecting actual inner
+opening brackets. The two visits may differ. Multiple matches
+can share one trial, and all trial indices and brackets are retained.
+
+| Shifted minus baseline | Matched pairs | Inner Count | Cached outer Count |
+| --- | ---: | ---: | ---: |
+| Visible line 114, `+180` hex | 61 | −51…−15 | −48…−16 |
+| Visible line 192, `−180` hex | 66 | +16…+53 | +8…+45 |
+| H_START zero, line 114 | 89 | 0 | −6…+6 |
+| H_START zero, line 192 | 75 | 0 | 0 |
+
+The six-Count closed outer excursions at line 114 are in the
+outer-start to inner-start span. Phase-matched repeats at the
+same origin independently reproduce the six-Count spread.
+Line 192 has zero same-origin spread. The scorer requires a
+zero closed inner result and uses the repeat spread for the
+closed outer control. Visible scores use the sign of each bracket.
+The offset-to-scanout-row relationship is inferred from the
+programmed geometry. The guest observes VI_ORIGIN and CPU timing.
+
+Exact ares `e6ce4fd2593f` and Mupen core `e99136f6a711` under lock
+`99bc6cf13fac` completed all controls. Both pass the closed-origin
+grade and miss both visible directional contrasts. Ares gives
+zero in both brackets at 114 and −1…+1 inner and 0…+1 outer at
+192. Mupen gives zero for both brackets at both lines. The
+within-line and refresh/vertical crossing grades remain separate.
+
+[Fixture and decoder](memory-map.md#reciprocal-vi_origin-controls).
+The exact ROM archive contains both raw N64 and native packets,
+component identities, decoded Count brackets and signed pairs,
+and default startup comparisons.
+
+The complete cold startup gate used `a9fddd7` and `f201ed4`.
+Their default ROM payloads match byte for byte after normalizing the
+displayed revision and ROM header checksum. All 872 outcomes match
+by ID between the third main boot and the candidate. The earlier
+main boots record the documented #541 P2 reset response and #1144
+mixed-sample transients. Both transcripts remain in the archive.
+The second boot's #1144 immediate snapshot shows
+`270318/270310/062`, followed by a held `270318/270318/062` and
+successful FullSync.
+
 ## Automatic RDRAM MODE readback
 
 Standalone ROM
