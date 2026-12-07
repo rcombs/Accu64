@@ -413,6 +413,69 @@ verifier are in
 `Accu64Validation/runs/92336da6fcaa74d8e5f0c67d88045c716dfbbcad018353a3058d427061afe893/`.
 [Fixture and decoder](boot.md#timing-from-the-relay-command-through-ipl3)
 
+## NTSC boot Count and the half-second guard
+
+Six independent cold NTSC direct SummerCart64 boots on the same
+Expansion Pak console measure the production, development-reset
+and development-retain headers twice each. The measured off time
+was 5.0234–5.0301 s. The three ROMs use the same libdragon
+`e356bf3f56f7` guest ELF and verify all 32 PI copies, raw PI IRQs,
+acknowledgements, CPU checksum and destination guards. The two
+development cartridges differ by one instruction at ROM offset
+`10F8`. The signed trampoline is identical.
+
+| Direct SC64 header | First unsigned payload Count | ELF entry bracket | Count at guard | Margin from 23,437,500 | Guard |
+| --- | ---: | ---: | ---: | ---: | --- |
+| Development retain | 7,771,639–7,771,745 | 14,395,078–14,413,385 | 30,362,538–30,380,491 | +6,925,038…+6,942,991 | Continue |
+| Development reset | 7,771,654–7,771,658 | 6,559,232–6,579,370 | 22,526,496–22,546,531 | −911,004…−890,969 | Wait |
+| Production | — | 4,660,772–4,734,177 | 20,579,055–20,652,366 | −2,858,445…−2,785,134 | Wait |
+
+The first payload sample follows the signed trampoline and precedes
+RDRAM setup. Compare at that point varied across the cold boots
+and the raw values are retained. At ELF entry and through the
+guard, Compare, VI_CONTROL and VI_CURRENT were all zero. The reset
+samples preserve the epoch boundary. The two after-reset reads
+are both 29 Count. The retained profile measures
++22,590,793…+22,608,852 Count from the first payload sample to the
+guard. Across all profiles, the fixed scalar work takes
+8,388,921–8,389,226 Count and the length-write-to-raw-MI.PI
+brackets are 145,805–145,987 Count per block.
+
+On the retained cartridge, pinned ares `841f2315` reaches the
+first payload instruction at 5,160,352 Count and pinned Mupen
+`7752523d` at 129,873. Their signed differences from the two
+direct SC64 boots are −2,611,393…−2,611,287 and
+−7,641,872…−7,641,766 Count respectively, before the guest
+work. Ares continues at the guard and Mupen waits
+6,249,731–6,249,739 Count. The scalar workload brackets overlap
+silicon on both. Mupen's complete PI loop is about 2.347M Count
+shorter even though its raw IRQ bracket is slightly later.
+The archive retains each IRQ-to-verified-data interval so that
+CPU readback remains distinct from PI service.
+
+These measurements qualify the clean libdragon direct-SC64 path.
+The archived US diagnostic receipts use the retail IPL3 and are a
+separate comparison. The retained guest preserves Count at the
+development loader's reset slot. Earlier Count origins and the
+first cause of the retail startup split remain open.
+
+All 853 default outcomes matched by ID between both cold main
+`5a47a04` boots and the exact cold candidate `64b8471` rerun.
+The first candidate run had a #1160 four-row list-placement
+CURRENT interval of −89…−8 Count against the −700…−50 bound.
+The archived pre-change cart `95af5d49…` records the same check
+and result bit at −125…−44 Count. The first candidate also saw
+the documented #1157 −808-byte opening. The exact candidate
+rerun and both main runs pass the strict #1157 decoder.
+The default ELFs differ only in the displayed revision.
+The original bounds and all transcripts are retained.
+
+The exact three cartridges, cold and pinned native packets, header
+manifest, signed intervals and startup transcripts are in
+`Accu64Validation/runs/8ed90d7c1897dbfef073eff165a6cc2a1b5cd98d365a813b73ff27f7c2a67804/`.
+[Fixture and decoder](boot.md#ntsc-boot-count-and-the-half-second-guard)
+
+
 ## Paced LoadBlock and PipeSync
 
 The standalone ROM
