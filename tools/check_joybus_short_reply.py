@@ -17,12 +17,16 @@ WORDS = (
     (0x00001231, 0x00001742, 0x00001b53, 0x00001f64),
     (0x000021a1, 0x000026b2, 0x00002bc3, 0x00002ed4),
 )
+P4_SEED_BYTE = WORDS[0][3] & 0xff
+MIXED_WORDS = (WORDS[0], (*WORDS[1][:3], (WORDS[1][3] & ~0xff) | P4_SEED_BYTE), WORDS[2])
+MIXED_MASKS = (4, 12)
+LEGACY_MASKS = (7, 15)
 NEED_FOUR_PADS = 4
 # Direct SC64, two independent boots per width with the supplied tape.
-MI_SI_BANDS = {7: [63624, 63680], 15: [66143, 66215]}
+MI_SI_BANDS = {4: [58498, 58558], 7: [63624, 63680], 12: [61041, 61118], 15: [66143, 66215]}
 
 
-def movie():
+def movie(*, mixed=False):
     """All arms transmit the same literal input reports at the board."""
     header = bytearray(1024)
     header[:4] = b"M64\x1a"
@@ -32,7 +36,8 @@ def movie():
     struct.pack_into("<I", header, 24, 8 * 4)
     struct.pack_into("<H", header, 28, 2)
     struct.pack_into("<I", header, 32, 15)
-    return bytes(header) + b"".join(struct.pack(">4I", *words) for words in WORDS) + bytes(5 * 16)
+    reports = MIXED_WORDS if mixed else WORDS
+    return bytes(header) + b"".join(struct.pack(">4I", *words) for words in reports) + bytes(5 * 16)
 
 
 def delta(later, earlier):
@@ -61,6 +66,25 @@ def readback(history, words, short_mask):
         result[base + 4:base + 4 + width] = word.to_bytes(4, "big")[:width]
     result[-1] = 0
     return bytes(result)
+
+
+def observed_width(data):
+    flags = data[2:32:8]
+    if any(flag not in (4, 0x44) for flag in flags):
+        raise ValueError("Unexpected READ reply flag")
+    return sum((flag == 0x44) << port for port, flag in enumerate(flags))
+
+
+def readbacks(mask):
+    words, widths = ((MIXED_WORDS, (0, mask, 15)) if mask in MIXED_MASKS else (WORDS, (0, 4, mask)))
+    history = command_packet(1)
+    for report, width in zip(words, widths, strict=True):
+        history = readback(history, report, width)
+        yield history
+
+
+def measured_read(mask):
+    return "shared_short" if mask in MIXED_MASKS else "target"
 
 
 def decode(raw):
@@ -130,15 +154,29 @@ def check(report, mask=None):
     base = command_packet(1)
     if bytes.fromhex(rows["read_write"]["pif"]) != base:
         errors.append("READ command buffer changed on WR64B")
+    reads = [bytes.fromhex(rows[name]["pif"]) for name in OPERATIONS[-3:]]
     if mask is None:
-        if all(bytes.fromhex(rows["target"]["pif"])[2 + 8 * port] == 4 for port in range(4)):
+        try:
+            seed, middle, last = map(observed_width, reads)
+        except ValueError as exc:
+            return "incomplete", errors + [str(exc)]
+        # Legacy mask 15 and mixed mask 4 have the same receive flags.
+        # Their full P4 reply in the middle read has a different tail byte.
+        if seed == 0 and last == 15 and (middle == 12 or middle == 4 and reads[1][31] == P4_SEED_BYTE):
+            mask = middle
+        elif seed == 0 and middle == 4 and last in LEGACY_MASKS:
+            mask = last
+        else:
+            for name, data, short in zip(OPERATIONS[-3:], reads, (seed, middle, last), strict=True):
+                words = [int.from_bytes(data[offset:offset+4], "big") for offset in range(4, 32, 8)]
+                base = readback(base, words, short)
+                if data != base:
+                    errors.append(f"{name}: READ framing, retained fourth byte or PIF guards")
             return "width stimulus", errors
-        mask = sum((bytes.fromhex(rows["target"]["pif"])[2 + 8 * port] == 0x44) << port for port in range(4))
-    if mask not in (7, 15):
+    if mask not in (*LEGACY_MASKS, *MIXED_MASKS):
         return "incomplete", errors + ["Unrecognized target width pattern"]
-    for name, words, short in zip(OPERATIONS[-3:], WORDS, (0, 4, mask), strict=True):
-        base = readback(base, words, short)
-        if bytes.fromhex(rows[name]["pif"]) != base:
+    for name, data, expected in zip(OPERATIONS[-3:], reads, readbacks(mask), strict=True):
+        if data != expected:
             errors.append(f"{name}: transmitted bytes, RX flags, retained fourth bytes or PIF guards")
     return mask, errors
 
@@ -146,7 +184,8 @@ def check(report, mask=None):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("packet", type=Path)
-    parser.add_argument("--mask", type=int, choices=(7, 15), help="require the programmed four-port replay")
+    parser.add_argument("--mask", type=lambda n: int(n, 0), choices=(*LEGACY_MASKS, *MIXED_MASKS),
+                        help="require the programmed four-port replay")
     parser.add_argument("--pair", type=Path, help="compare with the opposite width on the same ROM and tape")
     parser.add_argument("--check", action="store_true", help="require valid SI state and complete reply words")
     parser.add_argument("--check-timing", action="store_true", help="require overlap with qualified N64 timing")
@@ -158,25 +197,42 @@ def main():
         parser.exit(1, f"{exc}\n")
     report["arm"], report["issues"] = check(report, args.mask)
     reports = {report["arm"]: report}
+    pair_name = None
     if other is not None:
         other["arm"], other["issues"] = check(other)
-        if {report["arm"], other["arm"]} != {7, 15}:
-            parser.exit(1, "A comparison requires one valid width schedule of each kind\n")
+        arms = {report["arm"], other["arm"]}
+        if arms == set(LEGACY_MASKS):
+            earlier, later = LEGACY_MASKS
+            pair_name = "four_minus_three_mi_si"
+        elif arms == set(MIXED_MASKS):
+            earlier, later = MIXED_MASKS
+            pair_name = "two_minus_one_mi_si"
+            report["identical_final_pif"] = (report["operations"]["target"]["pif"] ==
+                                             other["operations"]["target"]["pif"])
+            if not report["identical_final_pif"]:
+                report["issues"].append("The final four-short PIF readbacks differ")
+        else:
+            parser.exit(1, "A comparison requires the 7/15 or 4/12 width pair\n")
         reports[other["arm"]] = other
         report["pair"] = other
     for arm, row in reports.items():
+        if arm in MIXED_MASKS:
+            row["measured_read"] = measured_read(arm)
+        if arm in ("controllers", "width stimulus") and not row["issues"]:
+            row["shortened_width_skipped"] = arm
         if arm in MI_SI_BANDS:
-            row["raw_mi_si_comparison"] = comparison(row["operations"]["target"]["raw_mi_si"], MI_SI_BANDS[arm])
-    if other is not None:
-        pair = delta(reports[15]["operations"]["target"]["raw_mi_si"],
-                     reports[7]["operations"]["target"]["raw_mi_si"])
-        report["four_minus_three_mi_si"] = comparison(pair, delta(MI_SI_BANDS[15], MI_SI_BANDS[7]))
+            row["raw_mi_si_comparison"] = comparison(row["operations"][measured_read(arm)]["raw_mi_si"],
+                                                      MI_SI_BANDS[arm])
+    if pair_name:
+        pair = delta(*(reports[arm]["operations"][measured_read(arm)]["raw_mi_si"] for arm in (later, earlier)))
+        report[pair_name] = comparison(pair, delta(MI_SI_BANDS[later], MI_SI_BANDS[earlier]))
     print(json.dumps(report, indent=2))
     if (args.check or args.check_timing) and any(row["issues"] for row in reports.values()):
         parser.exit(1)
     if args.check_timing and (
-        any(not row.get("raw_mi_si_comparison", {}).get("overlaps") for row in reports.values())
-        or other is not None and not report["four_minus_three_mi_si"]["overlaps"]
+        any(not row.get("raw_mi_si_comparison", {}).get("overlaps")
+            for row in reports.values() if "shortened_width_skipped" not in row)
+        or pair_name and not report[pair_name].get("overlaps")
     ):
         parser.exit(1)
 
