@@ -1,5 +1,46 @@
 # Console qualification
 
+## Independent write-allocate and victim placement
+
+The [standalone victim placement cartridge](memory.md#independent-write-allocate-and-victim-placement)
+was built with libdragon `e356bf3f56f7`. Two NTSC SummerCart64 direct
+cold boots with Expansion Pak and four neutral controllers completed
+576/576 arms each. The console was off for 5.026–5.030 seconds.
+Every comparison retained 16 reciprocal cohorts per boot, each with
+four intersecting launch brackets and the third address held fixed.
+
+| H_START closed, dirty victim | First line | Eight lines | 64 lines |
+| --- | ---: | ---: | ---: |
+| `200000/300000` at +192 | −5…−1 | −128…−124 | −1,136…−1,132 |
+| `200000/300000` at +512 | −4…−3 | −127…−124 | −1,135…−1,132 |
+| `400000/500000` at +192 | −4…−2 | −127…−124 | −1,135…−1,132 |
+| `400000/500000` at +512 | −5…−2 | −128…−124 | −1,136…−1,132 |
+
+The table gives the two separated durations minus the two matched
+durations in CPU Count. Across these four conditions the absolute
+eight-line dirty times are 273–274 matched and 210–211 separated.
+The 64-line times are 2,247–2,248 matched and 1,680–1,681 separated.
+At +192, the warm 64-line arms take 257–258 Count and the clean
+arms take 1,442–1,446 Count. With visible H_START at +512, the clean
+VI-origin-by-target contrast is −194…−155 for the base pair and
+−195…−156 for the Expansion Pak pair. Each comparison holds the victim address fixed. The result holds for these address pairs.
+
+Selected ares `3b2b44684681` and Mupen `553ad084afc6` under lock
+`f48b11acb7a1` pass all functional checks and yield the closed dirty
+placement contrast within two Count. Both placements take 2,296–2,297
+Count over 64 lines on ares and 2,264–2,265 on Mupen at the early
+phases. All 48 scored absolute comparisons miss on both engines.
+Ares misses 22 of the 24 signed comparisons and Mupen misses all 24.
+
+ROM `ae895f9c25f2d6e2c20b529c52396e5085d2538d5b085f35ebfa83b3101221a0`
+indexes the validation archive. It retains the original and integrated
+packet identities, all Count and address observations, direct console
+USB frames, and both reference emulator receipts. The full default
+cold batches from baseline `52ec983` and candidate `c5e9873` matched
+all 873 outcomes by ID. Both existing phase and origin fixtures
+retained byte-identical loadable ELF segments.
+
+
 ## RGBA4 FILL triangle writeback and fetch backpressure
 
 The [five standalone variants](rdp.md#rgba4-fill-triangle-writeback-and-fetch-backpressure)
