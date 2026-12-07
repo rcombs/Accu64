@@ -41,10 +41,12 @@ measure_fetch:
     mfc0    $s4,$9
     lw      $s5,16($s3)
     mfc0    $s6,$9
-    li      $a1,4
+    /* Consecutive cached Count reads expose the half-Count phase.
+       The loop initializer occupies the existing delay slot. */
+    mfc0    $t4,$9
     mfc0    $s7,$9
     jalr    $s0
-     nop
+     li     $a1,4
     mfc0    $t0,$9
     mfc0    $t1,$9
     lw      $t2,16($s3)
@@ -62,6 +64,7 @@ measure_fetch:
     sw      $v1,INNER_STOP($s2)
     sw      $a2,RETURN_TAG($s2)
     sw      $a1,RETURN_COUNTER($s2)
+    sw      $t4,PHASE_COUNT($s2)
     ld      $ra,0($sp)
     ld      $s0,8($sp)
     ld      $s1,16($sp)

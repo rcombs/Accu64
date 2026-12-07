@@ -2,7 +2,7 @@
 """Check RDRAM opcode timing within a VI line and across a separate line edge."""
 
 import argparse
-from itertools import product
+from itertools import combinations, product
 import json
 from pathlib import Path
 import struct
@@ -10,6 +10,9 @@ import struct
 HEADER = struct.Struct(">44I")
 SAMPLE = struct.Struct(">20I")
 CROSS = struct.Struct(">25I")
+SAMPLE_V2 = struct.Struct(">21I")
+CROSS_V2 = struct.Struct(">26I")
+ORIGIN_SAMPLE = struct.Struct(">22I")
 LINES = (114, 192)
 AGES = (128, 256, 384, 448, 480, 512, 544, 576, 608, 640, 672, 704, 736, 768, 800, 928, 1088)
 KINDS = {"tight": (0x41ac, 0), "untaken": (0x62b7, 0), "warm": (0x41ac, 0), "count": (0x74d8, 4),
@@ -17,6 +20,8 @@ KINDS = {"tight": (0x41ac, 0), "untaken": (0x62b7, 0), "warm": (0x41ac, 0), "cou
 SAME_AXES = tuple(product(range(2), (False, True), LINES, AGES, tuple(KINDS)[:-1]))
 CROSS_AXES = tuple(product(range(3), (False, True), (False, True), LINES, (False, True)))
 CROSS_AGES = ((256, 2292), (352, 2340), (448, 2388))
+ORIGIN_AGES = (200, 390, 510)
+ORIGIN_AXES = tuple(product(range(6), (False, True), LINES, ORIGIN_AGES, (False, True)))
 FOCUS = (550, 850)
 STAMP = ("edge_lo", "edge_hi", "previous", "current", "open_lo", "open_line", "open_hi",
          "close_lo", "close_line", "close_hi", "outer_start", "outer_stop", "inner_start",
@@ -25,7 +30,8 @@ DEVICES = ("sp", "dpc", "ai_len", "ai_status", "pi", "si", "mi", "dpc_current")
 VI_SETUP = {0: 0x13016, 1: 0x38fa80, 2: 320, 3: 1023, 6: 525, 7: 3093, 8: 0x0c150c15,
             9: 0, 10: 0x002501ff, 12: 512, 13: 1024}
 V_PASS, V_EMPTY = 0x002501ff, 0x03ff0000
-H_VISIBLE = 0x006c02ec
+H_VISIBLE, ORIGIN = 0x006c02ec, 0x38fa80
+ORIGIN_SHIFT = {114: 0x180, 192: -0x180}
 RI_ENABLE = 0x20000
 DURATIONS = ("inner", "outer")
 
@@ -47,7 +53,11 @@ def interval_minus(left, right):
 
 
 def timing(words):
-    s = dict(zip(STAMP, words, strict=True))
+    s = dict(zip(STAMP, words[:len(STAMP)], strict=True))
+    if len(words) > len(STAMP):
+        s["phase_count"] = words[len(STAMP)]
+        half = elapsed(s["outer_start"], s["phase_count"])
+        s["outer_phase"] = (2 * s["outer_start"] + (half == 0)) % 6
     s["inner_age"] = [elapsed(s["inner_start"], s[key]) for key in ("edge_hi", "edge_lo")]
     s["outer_age"] = [elapsed(s["outer_start"], s[key]) for key in ("edge_hi", "edge_lo")]
     s["inner"] = elapsed(s["inner_stop"], s["inner_start"])
@@ -57,27 +67,42 @@ def timing(words):
 
 
 def decode(raw):
-    if len(raw) != HEADER.size + SAMPLE.size * len(SAME_AXES) + CROSS.size * len(CROSS_AXES):
-        raise ValueError(f"Unexpected uncached-fetch packet length {len(raw)}")
+    if len(raw) < HEADER.size:
+        raise ValueError("Truncated uncached-fetch header")
     h = HEADER.unpack_from(raw)
-    if h[:3] != (0x55494631, 1, 1):
+    magic, version, ready = h[:3]
+    if magic != 0x55494631 or version not in (1, 2) or ready != 1:
         raise ValueError("Uncached-fetch header")
+    sample, crossing_sample = (SAMPLE, CROSS) if version == 1 else (SAMPLE_V2, CROSS_V2)
+    header_end = HEADER.size + (8 if version == 2 else 0)
+    same_end = header_end + sample.size * len(SAME_AXES)
+    cross_end = same_end + crossing_sample.size * len(CROSS_AXES)
+    size = cross_end + (ORIGIN_SAMPLE.size * len(ORIGIN_AXES) if version == 2 else 0)
+    if len(raw) != size:
+        raise ValueError(f"Unexpected uncached-fetch packet length {len(raw)} for version {version}")
     data = dict(zip(("failed", "tv", "ram", "completed", "cross_completed", "ri_initial", "ri_final",
                      "origin", "target", "recovery", "guard_errors"), h[3:14], strict=True))
     data.update(vi=h[14:28], before=dict(zip(DEVICES, h[28:36], strict=True)),
                 after=dict(zip(DEVICES, h[36:44], strict=True)))
-    offset = HEADER.size + SAMPLE.size * len(SAME_AXES)
     rows = []
     for (visit, visible, line, age, kind), words in zip(
-            SAME_AXES, SAMPLE.iter_unpack(raw[HEADER.size:offset]), strict=True):
+            SAME_AXES, sample.iter_unpack(raw[header_end:same_end]), strict=True):
         rows.append(dict(visit=visit, visible=visible, line=line, request=age, kind=kind, **timing(words)))
     crossing = []
     for (visit, vertical, paused, line, late), words in zip(
-            CROSS_AXES, CROSS.iter_unpack(raw[offset:]), strict=True):
-        gates = dict(zip(("ri_before", "ri_during", "ri_after", "pause", "resume"), words[20:], strict=True))
+            CROSS_AXES, crossing_sample.iter_unpack(raw[same_end:cross_end]), strict=True):
+        gates = dict(zip(("ri_before", "ri_during", "ri_after", "pause", "resume"), words[-5:], strict=True))
         crossing.append(dict(visit=visit, vertical=vertical, paused=paused, line=line, late=late,
-                             request=CROSS_AGES[visit][late], kind="cross", **timing(words[:20]), **gates))
-    return dict(**data, rows=rows, crossing=crossing)
+                             request=CROSS_AGES[visit][late], kind="cross", **timing(words[:-5]), **gates))
+    if version == 2:
+        complete, damage = struct.unpack_from(">2I", raw, HEADER.size)
+        origin_rows = []
+        for (visit, visible, line, age, shifted), words in zip(
+                ORIGIN_AXES, ORIGIN_SAMPLE.iter_unpack(raw[cross_end:]), strict=True):
+            origin_rows.append(dict(visit=visit, visible=visible, line=line, request=age, kind="tight",
+                                    shifted=shifted, vi_origin=words[-1], **timing(words[:-1])))
+        data.update(origin_completed=complete, pixel_errors=damage, origin_rows=origin_rows)
+    return dict(**data, version=version, rows=rows, crossing=crossing)
 
 
 def idle(d):
@@ -98,7 +123,12 @@ def functional(data):
         errors.append("Idle devices, untimed DPC cursor or instruction guards")
     if not data["ri_initial"] & data["ri_final"] & RI_ENABLE or data["recovery"] != len(CROSS_AXES) // 2:
         errors.append("Refresh restoration or recovery")
-    for group in (data["rows"], data["crossing"]):
+    groups = [data["rows"], data["crossing"]]
+    if data["version"] == 2:
+        if data["origin_completed"] != len(ORIGIN_AXES) or data["pixel_errors"]:
+            errors.append("Origin trials or framebuffer contents")
+        groups.append(data["origin_rows"])
+    for group in groups:
         if {r["sequence"] for r in group} != set(range(1, len(group) + 1)):
             errors.append("Missing or repeated trial sequence")
         for r in group:
@@ -119,6 +149,10 @@ def functional(data):
                     r["h_start"] != (H_VISIBLE if r.get("visible") else 0) or
                     r["v_start"] != (V_PASS if r.get("vertical", True) else V_EMPTY)):
                 errors.append(f"{label}: signature, branch counter or VI window")
+            if data["version"] == 2 and not 0 <= elapsed(r["outer_start"], r["phase_count"]) <= 1:
+                errors.append(f"{label}: cached Count phase stamp")
+            if "vi_origin" in r and r["vi_origin"] != ORIGIN + (ORIGIN_SHIFT[line] if r["shifted"] else 0):
+                errors.append(f"{label}: VI_ORIGIN readback")
             if r["kind"] == "cross" and (
                     not r["ri_before"] & r["ri_after"] & RI_ENABLE or
                     bool(r["ri_during"] & RI_ENABLE) == r["paused"] or
@@ -162,6 +196,67 @@ def crossing_pairs(rows):
             result.append(dict(visit=visit, line=line, late=late, control="passing_minus_closed",
                                paused=gate, **paired(passing, closed)))
     return result
+
+
+def origin_groups(rows):
+    rows_by_phase = {}
+    for row in rows:
+        key = tuple(row[k] for k in ("visible", "line", "request", "outer_phase"))
+        rows_by_phase.setdefault(key, ([], []))[row["shifted"]].append(row)
+
+    return rows_by_phase
+
+
+def origin_pairs(rows):
+    return [
+        dict(visible=visible, line=line, request=request, phase=phase,
+             baseline_sequence=base["sequence"], shifted_sequence=shifted["sequence"],
+             origin_offset=ORIGIN_SHIFT[line], **paired(shifted, base))
+        for (visible, line, request, phase), (baseline, moved) in origin_groups(rows).items()
+        for base, shifted in product(baseline, moved)
+    ]
+
+
+def closed_repeat_limits(reference_rows):
+    repeats = {line: [] for line in LINES}
+    for (visible, line, _, _), groups in origin_groups(reference_rows).items():
+        if visible:
+            continue
+        for group in groups:
+            repeats[line].extend(abs(a["outer"] - b["outer"]) for a, b in combinations(group, 2)
+                                 if overlaps(a["inner_age"], b["inner_age"]))
+    return {line: max(values) for line, values in repeats.items() if values}
+
+
+def origin_comparison(pairs, errors, repeat_limits):
+    results = []
+    for visible, line in product((False, True), LINES):
+        label = dict(visible=visible, line=line)
+        matched = [p for p in pairs if p["visible"] == visible and p["line"] == line
+                   and p["overlapping_openings"]]
+        result = dict(**label, matched=len(matched))
+        results.append(result)
+        if not matched:
+            errors.append(dict(**label, reason="No shared opening and Count phase"))
+            continue
+        inner, outer = (band([p["deltas"][k] for p in matched]) for k in DURATIONS)
+        result.update(inner=inner, outer=outer)
+        if visible:
+            direction = -1 if ORIGIN_SHIFT[line] > 0 else 1
+            for metric, interval in (("inner", inner), ("outer", outer)):
+                if min(v * direction for v in interval) <= 0:
+                    errors.append(dict(**label, metric=metric, delta=interval,
+                                       reason="Visible origin contrast has the wrong direction"))
+        else:
+            limit = repeat_limits.get(line)
+            result["closed_outer_same_origin_spread"] = limit
+            if inner != [0, 0]:
+                errors.append(dict(**label, metric="inner", delta=inner,
+                                   reason="Origin changes the closed-horizontal inner bracket"))
+            if not outer[0] <= 0 <= outer[1] or (limit is not None and max(map(abs, outer)) > limit):
+                errors.append(dict(**label, metric="outer", delta=outer, repeat_limit=limit,
+                                   reason="Closed-horizontal outer contrast exceeds repeat variation"))
+    return results
 
 
 def comparison(rows, hardware, errors, crossing):
@@ -212,17 +307,23 @@ def main():
     errors = dict(functional=functional(data), within_line_timing=[], crossing_timing=[])
     data["errors"] = errors
     if not errors["functional"]:
+        refs = []
         data["within_line_contrasts"] = same_pairs(data["rows"])
         data["crossing_contrasts"] = crossing_pairs(data["crossing"])
         if args.reference:
             raw = [p.read_bytes() for p in args.reference]
             refs = [decode(packet) for packet in raw]
-            if raw[0] == raw[1] or any(functional(r) for r in refs):
+            if raw[0] == raw[1] or any(r["version"] != data["version"] or functional(r) for r in refs):
                 parser.error("References must be independent successful cold captures of the same ROM")
             data["within_line_comparison"] = comparison(data["rows"], refs[0]["rows"] + refs[1]["rows"],
                                                         errors["within_line_timing"], crossing=False)
             data["crossing_comparison"] = comparison(data["crossing"], refs[0]["crossing"] + refs[1]["crossing"],
                                                       errors["crossing_timing"], crossing=True)
+        if data["version"] == 2:
+            pairs = data["origin_contrasts"] = origin_pairs(data["origin_rows"])
+            limits = closed_repeat_limits([r for ref in refs for r in ref["origin_rows"]])
+            errors["origin_timing"] = []
+            data["origin_comparison"] = origin_comparison(pairs, errors["origin_timing"], limits)
     print(json.dumps(data, indent=2))
     return bool(any(errors.values()) and not args.report_only)
 

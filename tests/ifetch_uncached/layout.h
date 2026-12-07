@@ -12,6 +12,7 @@
 #define INNER_STOP 52
 #define RETURN_TAG 56
 #define RETURN_COUNTER 60
+#define PHASE_COUNT 80
 
 #define TIGHT_TAG 0x41ac
 #define UNTAKEN_TAG 0x62b7
