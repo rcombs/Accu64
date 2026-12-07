@@ -160,6 +160,47 @@ have separate timing boundaries.
 [Console qualification](qualification.md#cpu-opcode-fetches-and-dependent-loads-in-idle-sp-memory)
 
 
+## Uncached RDRAM opcode timing within a VI line
+
+The standalone NTSC `ifetch-uncached.z64` executes a generated
+four-iteration, four-instruction loop from one Expansion Pak RDRAM
+page. The inner MFC0 Count instructions and three taken backedges
+have the same instruction spacing in every launch. The controls use
+an equal-slot untaken body, the same tight body through a prewarmed
+cached alias, and a Count-only body at the same address. Each returns
+a signature and the final iteration count. The instruction page and
+its guard words are checked after execution.
+
+The cached caller reads Count around the full call. It also brackets
+VI_CURRENT immediately before and after the call. The packet preserves
+both raw Count pairs and the observed previous/new VI line reads.
+Blank and visible AA0 use the same 320-wide RGBA16 geometry and beam
+at lines 114 and 192. Reciprocal visits sweep requested ages. The
+reference check uses actual inner openings with intersecting age
+brackets and requires both beam readings to stay on the launch line.
+It grades the inner and outer durations separately in the +550…+850
+Count focus. Branch, warm and Count-only controls retain signed pairs
+throughout the sweep.
+
+A separate 64-NOP uncached body deliberately crosses one line at
+later openings with H_START zero. It varies the passing vertical
+window and automatic refresh independently, with an early same-line
+control under each configuration. Refresh is restored before every
+recovery interval and on a guest exception. The report retains the
+actual gate words and pause length. The 6,000-Count maximum and 45 ms
+recovery match the previously qualified refresh pause protocol.
+
+```sh
+gmake -C tests/ifetch_uncached N64_INST=/path/to/pinned/libdragon
+python3 -B tools/check_ifetch_uncached.py report.bin \
+    --reference cold-a/report.bin cold-b/report.bin
+```
+
+Use two independent cold console packets from the exact same ROM.
+The decoder reports within-line and crossing timing outcomes
+separately. Add `--report-only` when collecting measurements from a
+failing engine. [Console qualification](qualification.md#uncached-rdram-opcode-timing-within-a-vi-line)
+
 ## Automatic RDRAM MODE readback
 
 The standalone `rdram-mode-auto.z64` uses a development libdragon
