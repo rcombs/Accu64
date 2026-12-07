@@ -1,0 +1,31 @@
+#pragma once
+
+#define LINE_BYTES 16
+#define INDICES 512
+#define CACHE_BYTES (INDICES * LINE_BYTES)
+#define INITIAL_WORD 0x25714a31
+#define DIRTY_TAG 0x79b24000
+#define BACKING_TAG 0x3268c000
+#define REFILL_TAG 0x54332000
+#define OTHER_WORD 0xa6b19d47
+
+#define AT_EDGE_LO 0
+#define AT_EDGE_HI 4
+#define AT_LINE_PREV 8
+#define AT_LINE_CURRENT 12
+#define AT_ISSUE_START 16
+#define AT_ISSUE_END 20
+#define AT_ORDER_START 24
+#define AT_ORDER_END 28
+#define AT_FINAL_SYNC 32
+#define READ_VALUE 36
+#define PRE_CACHE_ERRORS 40
+#define PRE_BACK_ERRORS 44
+#define WRITEBACK_ERRORS 48
+#define INVALID_ERRORS 52
+#define TRACE_BYTES 56
+
+#define CONF_BASE 0
+#define CONF_READ 4
+#define CONF_DELAY 8
+#define CONF_LINE 12
