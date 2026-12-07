@@ -4743,6 +4743,13 @@ authored geometries, with the longer wrapping CPU and RSP primary
 fixtures remaining independent. The archive indexed by ROM hash
 retains matched and absolute timings, raw captures and loaded
 component pins.
+The exact repeat of candidate `3dd4b37` matches all 872 default
+outcomes on both current main `dcf9a6f` boots. The first candidate
+boot captured the documented #1144 mixed END/CURRENT/STATUS
+`270318/270310/062` at the immediate aperture. The held sample
+reached `270318/270318/062` and FullSync completed. All four
+transcripts remain in the archive. Default ROM bytes differ only
+in the displayed revision and header checksum.
 [Fixture and decoder](rsp.md#cpu-owned-imem-primary-with-an-incoming-dmem-successor)
 
 
