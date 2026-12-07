@@ -7,7 +7,10 @@ import json
 from pathlib import Path
 import struct
 
-SLOTS, ROWS, SIZE = 4, 31, 6740
+SLOTS = 4
+PACKET_SIZES = {1: 6740, 2: 10484}
+APERTURES = ("original", "late_first", "early_read", "early_gate")
+MODE_BIT_28 = 1 << 28
 AUTO, CURRENT = 0xc6000000, 0x00c0c0c0
 MODE_BASE, STRIDE = 0xa3f0000c, 0x800
 POSITIONS = (6, 14, 22, 7, 15, 23)
@@ -39,14 +42,27 @@ def plan(slot, restore):
         yield "restore", restore, True
 
 
+def settling_plan(slot, restore):
+    yield "blank", 0, 1
+    arms = [(seed, aperture) for seed in (28, 34) for aperture in APERTURES]
+    for visit in range(2):
+        order = reversed(arms) if visit ^ (slot & 1) else arms
+        for seed, aperture in order:
+            yield "history_predecessor", command(restore, seed), 0
+            yield (visit, seed, aperture), command(restore, 31), 1 + APERTURES.index(aperture)
+            yield "restore", restore, 1
+
+
 def distance(later, earlier):
     return (later - earlier) & 0xffffffff
 
 
 def decode(raw):
-    if len(raw) != SIZE:
-        raise ValueError(f"Expected {SIZE} MODE bytes, got {len(raw)}")
-    words = iter(struct.unpack(f">{SIZE // 4}I", raw))
+    version = int.from_bytes(raw[4:8], "big")
+    if len(raw) != PACKET_SIZES.get(version):
+        raise ValueError(f"Unexpected MODE packet version {version}, size {len(raw)}")
+    record_plan = settling_plan if version == 2 else plan
+    words = iter(struct.unpack(f">{len(raw) // 4}I", raw))
 
     def take(n):
         return [next(words) for _ in range(n)]
@@ -54,21 +70,31 @@ def decode(raw):
     def unpack_row():
         cmd, delayed = take(2)
         write = take(2)
+        roles = {
+            0: ("read", "read", "unused"), 1: ("read", "read", "read"),
+            2: ("unused", "read", "unused"), 3: ("read", "read", "unused"),
+            4: ("gate_only", "read", "unused"),
+        }.get(delayed, ("unused",) * 3)
         samples = []
-        for _ in range(3):
+        for role in roles:
             lo, hi, value = take(3)
-            samples.append(dict(count=[lo, hi], raw=value, code=code(value), non_current=value & ~CURRENT))
+            sample = dict(count=[lo, hi], raw=value, code=code(value), non_current=value & ~CURRENT)
+            if version == 2:
+                sample.update(role=role, mode_bit_28=bool(value & MODE_BIT_28) if role == "read" else None,
+                              other_mode_bits=value & ~(CURRENT | MODE_BIT_28) if role == "read" else None)
+                if role != "read":
+                    sample.update(code=None, non_current=None)
+            samples.append(sample)
         row = dict(command=cmd, seed=(code(cmd) ^ 63) if cmd else None, delayed=delayed,
                    write=write, samples=samples)
-        if delayed in (0, 1):
-            captured = samples[:2 + delayed]
-            row["delta_from_command"] = [s["code"] - row["seed"] for s in captured] if cmd else None
-            row["delta_from_first"] = [s["code"] - captured[0]["code"] for s in captured[1:]]
-            row["since_write"] = [[distance(x, write[1]) for x in s["count"]] for s in captured]
+        reads = [sample for sample, role in zip(samples, roles) if role == "read"]
+        row["delta_from_command"] = [s["code"] - row["seed"] for s in reads] if cmd else None
+        row["delta_from_first"] = [s["code"] - reads[0]["code"] for s in reads[1:]]
+        row["since_write"] = [[distance(x, write[1]) for x in s["count"]] for s in reads]
         return row
 
     magic, version, ready, failed, tv, size, installed, tested = take(8)
-    if (magic, version, ready) != (0x52414d31, 1, 1):
+    if magic != 0x52414d31 or ready != 1:
         raise ValueError("Missing completed automatic MODE report")
     before, after = (dict(zip(STATES, take(len(STATES)), strict=True)) for _ in range(2))
     original, restored = take(SLOTS), take(SLOTS)
@@ -77,13 +103,24 @@ def decode(raw):
     chips = []
     for slot in range(SLOTS):
         address, restore, errors = take(3)
-        rows = [dict(unpack_row(), schedule=arm) for arm, _, _ in plan(slot, restore)]
+        rows = []
+        for arm, _, _ in record_plan(slot, restore):
+            row = unpack_row()
+            if isinstance(arm, tuple):
+                visit, predecessor, aperture = arm
+                row.update(schedule=aperture, visit=visit, predecessor=predecessor)
+            else:
+                row["schedule"] = arm
+            rows.append(row)
         chips.append(dict(address=address, restore=restore, seed=code(restore) ^ 63,
                           scratch_errors=errors, rows=rows))
-    return dict(sha256=sha256(raw).hexdigest(), failed=failed, tv=tv, size=size,
+    result = dict(sha256=sha256(raw).hexdigest(), failed=failed, tv=tv, size=size,
                 installed=installed, tested=tested, before=before, after=after,
                 active_mi=active_mi, original_hash=original, restored_hash=restored,
                 restore_errors=restore_errors, absent=absent, chips=chips)
+    if version == 2:
+        result["version"] = version
+    return result
 
 
 def quiet(d):
@@ -108,6 +145,25 @@ def valid_timing(row, delayed):
     return c["count"] == [0, 0] and c["raw"] == 0
 
 
+def valid_settling_timing(row):
+    aperture = row["delayed"]
+    if aperture < 2:
+        return valid_timing(row, bool(aperture))
+    write_lo, write_hi = row["write"]
+    early, late, unused = row["samples"]
+    count = [write_lo, write_hi]
+    if aperture != 2:
+        count.extend(early["count"])
+        if distance(early["count"][0], write_hi) < 512 or (aperture == 4 and early["raw"]):
+            return False
+    elif early["count"] != [0, 0] or early["raw"]:
+        return False
+    count.extend(late["count"])
+    return (unused["count"] == [0, 0] and not unused["raw"]
+            and 1024 <= distance(late["count"][0], write_hi) < 20000
+            and all(distance(y, x) < 20000 for x, y in zip(count, count[1:])))
+
+
 def functional(report):
     errors = []
     slots = report["size"] >> 21
@@ -125,16 +181,23 @@ def functional(report):
     absent = report["absent"]
     if absent["command"] or absent["delayed"] != 1 or not valid_timing(absent, True):
         errors.append("Unwritten absent-device control")
+    settling = report.get("version") == 2
+    record_plan = settling_plan if settling else plan
     for s, chip in enumerate(report["chips"][:slots]):
         if chip["address"] != MODE_BASE + s * STRIDE or chip["restore"] & ~CURRENT != AUTO:
             errors.append(f"Device {s}: address or original automatic command")
         if chip["scratch_errors"]:
             errors.append(f"Device {s}: RAM sentinel")
-        for i, (row, (_, wanted, delayed)) in enumerate(zip(chip["rows"], plan(s, chip["restore"]), strict=True)):
-            if row["command"] != wanted or row["delayed"] != delayed or not valid_timing(row, delayed):
+        for i, (row, (_, wanted, aperture)) in enumerate(
+                zip(chip["rows"], record_plan(s, chip["restore"]), strict=True)):
+            timing_ok = valid_settling_timing(row) if settling else valid_timing(row, aperture)
+            if row["command"] != wanted or row["delayed"] != aperture or not timing_ok:
                 errors.append(f"Device {s} row {i}: schedule or Count bracket")
-            elif any(not sample["raw"] & 0x02000000 for sample in row["samples"][:2 + delayed]):
-                errors.append(f"Device {s} row {i}: enabled MODE readback")
+            else:
+                reads = ([sample for sample in row["samples"] if sample["role"] == "read"] if settling
+                         else row["samples"][:2 + aperture])
+                if any(not sample["raw"] & 0x02000000 for sample in reads):
+                    errors.append(f"Device {s} row {i}: enabled MODE readback")
     return errors
 
 
@@ -171,6 +234,70 @@ def compare(report, references):
     return dict(qualified_non_echo_seeds=anchors, echo_only=echo_only)
 
 
+def bracket_difference(a, b):
+    return [a[0] - b[1], a[1] - b[0]]
+
+
+def settling_summary(report):
+    pairs = []
+    for chip in report["chips"][:report["tested"]]:
+        arms = {(row["visit"], row["predecessor"], row["schedule"]): row
+                for row in chip["rows"] if "visit" in row}
+        for visit in range(2):
+            for predecessor in (28, 34):
+                late_rows = {name: arms[visit, predecessor, name] for name in APERTURES[1:]}
+                late_codes = {name: row["samples"][1]["code"] for name, row in late_rows.items()}
+                late_counts = {name: row["since_write"][-1] for name, row in late_rows.items()}
+                early = arms[visit, predecessor, "original"]
+                separate = arms[visit, 34, "original"]["samples"][0]["code"] - (
+                    arms[visit, 28, "original"]["samples"][0]["code"])
+                pairs.append(dict(
+                    selector=chip["address"], visit=visit, predecessor=predecessor,
+                    original_codes=[s["code"] for s in early["samples"]],
+                    original_apertures=early["since_write"],
+                    original_first_code_after_34_minus_28=separate,
+                    late_codes=late_codes, late_apertures=late_counts,
+                    early_read_minus_late_first_codes=late_codes["early_read"] - late_codes["late_first"],
+                    early_gate_minus_late_first_codes=late_codes["early_gate"] - late_codes["late_first"],
+                    early_read_minus_late_first_count=bracket_difference(late_counts["early_read"],
+                                                                        late_counts["late_first"]),
+                    early_gate_minus_late_first_count=bracket_difference(late_counts["early_gate"],
+                                                                        late_counts["late_first"]),
+                ))
+    return pairs
+
+
+def settling_selectors(report):
+    result = {}
+    for chip in report["chips"][:report["tested"]]:
+        tested = [row for row in chip["rows"] if "visit" in row]
+        stable = [row["samples"][1] for row in tested if row["schedule"] == "early_read"]
+        bits = {sample["mode_bit_28"] for row in tested for sample in row["samples"]
+                if sample["role"] == "read"}
+        result[chip["address"]] = dict(after_early_read=sorted({s["code"] for s in stable}),
+                                       mode_bit_28=sorted(bits))
+    return result
+
+
+def compare_settling(report, references):
+    observed = settling_selectors(report)
+    silicon = [settling_selectors(ref) for ref in references]
+    results, issues = [], []
+    for selector, found in observed.items():
+        codes = sorted({code for boot in silicon for code in boot[selector]["after_early_read"]})
+        bits = sorted({bit for boot in silicon for bit in boot[selector]["mode_bit_28"]})
+        # Only qualify a compact, non-echo response and a unanimous raw bit.
+        code_band = codes if codes[-1] - codes[0] <= 1 and 31 not in codes else None
+        bit_value = bits[0] if len(bits) == 1 else None
+        if not code_band or any(code not in code_band for code in found["after_early_read"]):
+            issues.append(dict(selector=selector, field="response_after_early_read"))
+        if bit_value is not None and found["mode_bit_28"] != [bit_value]:
+            issues.append(dict(selector=selector, field="MODE bit 28"))
+        results.append(dict(selector=selector, observed=found, hardware_codes=code_band,
+                            hardware_mode_bit_28=bit_value))
+    return dict(selectors=results, readback_issues=issues)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("packet", type=Path)
@@ -184,19 +311,26 @@ def main():
         errors = functional(report)
         result = dict(**report, functional_issues=errors)
         references = [decode(p.read_bytes()) for p in args.reference]
-        if any(functional(ref) or ref["installed"] != report["installed"] for ref in references):
-            raise ValueError("References must pass functional checks and match the installed devices")
+        if any(functional(ref) or ref["installed"] != report["installed"]
+               or ref.get("version") != report.get("version") for ref in references):
+            raise ValueError("References must pass functional checks and match the packet version and devices")
         if args.check_readback and len({ref["sha256"] for ref in references}) < 2:
             raise ValueError("Reference packet captures must be distinct")
         if not errors:
-            result["summary"] = summary(report)
+            settling = report.get("version") == 2
+            result["summary"] = settling_summary(report) if settling else summary(report)
             if references:
-                result["comparison"] = compare(report, references)
+                compare_readback = compare_settling if settling else compare
+                result["comparison"] = compare_readback(report, references)
     except (ValueError, OSError) as exc:
         parser.exit(1, f"{exc}\n")
     print(json.dumps(result, indent=2))
-    return bool(errors or args.check_readback and (
-        result["comparison"]["echo_only"] or not result["comparison"]["qualified_non_echo_seeds"]))
+    if errors or not args.check_readback:
+        return bool(errors)
+    comparison = result["comparison"]
+    if settling:
+        return bool(comparison["readback_issues"])
+    return bool(comparison["echo_only"] or not comparison["qualified_non_echo_seeds"])
 
 
 if __name__ == "__main__":

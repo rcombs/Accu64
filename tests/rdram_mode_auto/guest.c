@@ -4,10 +4,17 @@
 
 enum {
     MAGIC = 0x52414d31, BOOT_LEDGER = 0x41554d31,
-    SLOTS = 4, ROWS = 31, WORDS = 32, STRIDE = 0x800,
+    SLOTS = 4, WORDS = 32, STRIDE = 0x800,
     MODE_BASE = 0xa3f0000cu, AUTO_MODE = 0xc6000000u, CURRENT = 0x00c0c0c0u,
     BAD_BOOT = 1, BAD_DEVICE = 2, BAD_MODE = 4, BAD_SCRATCH = 8, BAD_KERNEL = 16,
 };
+
+#ifdef ACCU64_AUTO_SETTLE
+enum { VERSION = 2, VISITS = 2, APPROACHES = 2, APERTURES = 4,
+       ROWS = 1 + VISITS * APPROACHES * APERTURES * 3, PACKET_SIZE = 10484 };
+#else
+enum { VERSION = 1, ROWS = 31, PACKET_SIZE = 6740 };
+#endif
 
 static volatile const uint32_t *const vi = (void *)0xa4400000u, *const ai = (void *)0xa4500000u;
 static volatile const uint32_t *const sp = (void *)0xa4040000u, *const dpc = (void *)0xa410000cu;
@@ -19,7 +26,7 @@ extern const uint32_t mode_observer[], mode_observer_end[];
 
 struct bracket { uint32_t lo, hi; };
 struct sample { struct bracket count; uint32_t raw; };
-struct row { uint32_t command, delayed; struct bracket write; struct sample samples[3]; };
+struct row { uint32_t command, aperture; struct bracket write; struct sample samples[3]; };
 struct quiet {
     uint32_t vi, h_start, beam, ai_ctl, ai_len, ai_status, sp_status, full, busy;
     uint32_t dp_status, pi, si, refresh, mi_mode, mi_intr;
@@ -36,7 +43,7 @@ static _Alignas(16) struct {
     struct row absent;
     struct chip chips[SLOTS];
 } report;
-_Static_assert(sizeof(struct row) == 52 && sizeof report == 6740, "MODE current USB layout");
+_Static_assert(sizeof(struct row) == 52 && sizeof report == PACKET_SIZE, "MODE current USB layout");
 _Static_assert(0x100 + ROWS * sizeof(struct row) <= 0x1000, "DMEM sample record");
 
 static void sync_bus(void)
@@ -79,21 +86,35 @@ static uint32_t command(uint32_t original, unsigned seed)
 
 static void observe_chip(struct chip *chip, unsigned slot)
 {
-    struct row plan[ROWS] = {{.delayed = 1}};
+    struct row plan[ROWS] = {{.aperture = 1}};
     unsigned at = 1;
+#ifdef ACCU64_AUTO_SETTLE
+    for (unsigned visit = 0; visit < VISITS; ++visit) {
+        const unsigned arms = APPROACHES * APERTURES;
+        for (unsigned k = 0; k < arms; ++k) {
+            const unsigned arm = (visit ^ (slot & 1)) ? arms - 1 - k : k;
+            const unsigned prev = arm < APERTURES ? 28 : 34;
+            plan[at++].command = command(chip->restore, prev);
+            plan[at++] = (struct row){.command = command(chip->restore, 31),
+                                      .aperture = 1 + arm % APERTURES};
+            plan[at++] = (struct row){.command = chip->restore, .aperture = 1};
+        }
+    }
+#else
     for (unsigned visit = 0; visit < 2; ++visit) {
         for (unsigned k = 0; k < 11; ++k) {
             const unsigned seed = (visit ^ (slot & 1)) ? 36 - k : 26 + k;
             plan[at++].command = command(chip->restore, seed);
         }
-        plan[at++] = (struct row){.command = chip->restore, .delayed = 1};
+        plan[at++] = (struct row){.command = chip->restore, .aperture = 1};
     }
     for (unsigned visit = 0; visit < 2; ++visit) {
         const unsigned prev = (visit ^ (slot & 1)) ? 34 : 28;
         plan[at++].command = command(chip->restore, prev);
-        plan[at++] = (struct row){.command = command(chip->restore, 31), .delayed = 1};
-        plan[at++] = (struct row){.command = chip->restore, .delayed = 1};
+        plan[at++] = (struct row){.command = command(chip->restore, 31), .aperture = 1};
+        plan[at++] = (struct row){.command = chip->restore, .aperture = 1};
     }
+#endif
     if (at != ROWS) {
         report.failed |= BAD_MODE;
         return;
@@ -132,7 +153,7 @@ static void run(unsigned slots)
         }
     }
     sync_bus();
-    const struct row blank = {.delayed = 1};
+    const struct row blank = {.aperture = 1};
     observe(MODE_BASE + slots * STRIDE, &blank, 1, &report.absent);
     for (unsigned s = 0; s < slots; ++s) {
         struct chip *const chip = &report.chips[s];
@@ -163,7 +184,7 @@ static void run(unsigned slots)
 int main(void)
 {
     report.magic = MAGIC;
-    report.version = 1;
+    report.version = VERSION;
     report.tv = get_tv_type();
     report.size = get_memory_size();
     const unsigned slots = report.size >> 21;

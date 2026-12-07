@@ -20,11 +20,15 @@
      nop
     .endm
 
-    .macro sample lo,hi,value
+    .macro sample lo,hi,value,read=1
     count $t5
     sw    $t1,0($t0)
     sync
+    .if \read
     lw    $t7,0($a0)
+    .else
+    or    $t7,$zero,$zero
+    .endif
     sw    $t2,0($t0)
     sync
     count $t6
@@ -50,6 +54,11 @@ mode_observer:
     count $t6
     sw    $t5,8($a1)
     sw    $t6,12($a1)
+#ifdef ACCU64_AUTO_SETTLE
+    sltiu $t8,$t3,2
+    beq   $t8,$zero,.Lsettle
+     or   $t4,$t6,$zero
+#endif
     after $t6,512
     sample 16,20,24
     sample 28,32,36
@@ -64,4 +73,27 @@ mode_observer:
      addiu $a1,$a1,52
     jr    $ra
      nop
+#ifdef ACCU64_AUTO_SETTLE
+.Lsettle:
+    # Apertures 2, 3, and 4 share a deadline relative to the write.
+    # They precede the late gated load with nothing, a gated load, or
+    # a gate operation with no load, respectively.
+    addiu $t8,$t3,-2
+    beq   $t8,$zero,.Llate
+     nop
+    after $t4,512
+    addiu $t8,$t3,-3
+    bne   $t8,$zero,.Lgate
+     nop
+    sample 16,20,24
+    b     .Llate
+     nop
+.Lgate:
+    sample 16,20,24,0
+.Llate:
+    after $t4,1024
+    sample 28,32,36
+    b     4b
+     nop
+#endif
 mode_observer_end:
