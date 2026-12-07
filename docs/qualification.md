@@ -105,6 +105,62 @@ game holdouts are in
 `Accu64Validation/runs/41c3cd33c025a922812d03668680e7e64af96f7e1451a01f09f817459a0d2e18/`.
 [Fixture and decoder](rdp.md#matched-post-yield-dpc-wrap-checkpoint)
 
+## VI scanout across a pending RDP wrap
+
+The standalone ROM
+`350be7a4a4b6ec02c18775dbcbd584ea9ed590c35b2a07778b92fcfd1fb05f47`
+uses the pinned libdragon `e356bf3f56f7`. Two independent direct
+SummerCart64 NTSC boots with an Expansion Pak and four neutral
+controllers each completed 48 trials, with four visits alternating
+the order. Both visibility arms started on the same measured
+half-line 240 transition. The wrap draw pairs' actual successor
+END brackets put visible-minus-blank offer jitter within −30…+29
+Count across the boots. Every wrapped draw has 3,944 upper bytes
+unread at the post-offer sample, CURRENT `0281E0`, START/END
+`026800/027928` and STATUS `760`. Raw MI.DP is clear there.
+All trials preserve their guards, expected pixels, and raw DP/ACK.
+
+| Draw-wrap milestone, Count | Blank N64 | Visible N64 | Paired visible minus blank |
+| --- | ---: | ---: | ---: |
+| Successor CURRENT | 166,395…166,983 | 189,659…190,275 | +22,678…+23,625 |
+| Terminal CURRENT | 339,452…340,041 | 387,547…388,171 | +47,511…+48,719 |
+| Raw MI.DP | 353,533…354,372 | 403,675…404,547 | +49,304…+50,775 |
+| Terminal CURRENT to raw MI.DP | 13,752…14,660 | 15,797…16,709 | +1,144…+2,955 |
+
+The CPU observes pending-clear and first successor CURRENT in
+the same aperture in most visits. One blank trial samples the
+latches clear while CURRENT still equals the old END, one poll
+before the first lower CURRENT sample. The two inert controls
+have signed terminal and DP envelopes that include zero. The visible linear draw control has
+six pairs around +48k Count at terminal and one pair on each boot
+around +116k. In the slower pair terminal CURRENT crosses into
+vertical blank. The decoder keeps both groups and the measured
+beam and offer brackets.
+
+The exact ROM completes every trial on the ares and Mupen64Plus
+components pinned by lock
+`72b89fab2784484eca2be9198b6dbe4222f4c237e0093684880a03948a7104ec`.
+Both match the N64 draw color and Z hashes `562ABE0D/BCFD16A5`
+and the functional controls. Ares matches all eight wrapped
+ownership checks and the 3,944-byte unread distance. The GCLK bit
+differs at the post-END sample (`768` versus `760`). The first
+resolved signed timing miss is pending-clear and successor CURRENT,
+with −351…+342 Count across the ares pairs. Mupen has already
+drained the upper range at the pre-offer sample and has neither
+pending bit after the lower END. Its terminal and raw DP share the
+first sampled aperture, and visible-minus-blank is −293…+285
+Count for both. Both engines miss the draw timing comparisons.
+The SM64 replay supplied workload context. The Accu64 lists,
+textures and clear surfaces are independently authored.
+
+Both full default startup batches agree on all 853 outcomes.
+The independent strict #1157 checker reports the same
+−808-byte opening on both. The exact ROM, raw N64 and native
+packets, decoded trials, reference lock and complete startup
+comparisons are in
+`Accu64Validation/runs/350be7a4a4b6ec02c18775dbcbd584ea9ed590c35b2a07778b92fcfd1fb05f47/`.
+[Fixture and decoder](rdp.md#vi-scanout-across-a-pending-rdp-wrap)
+
 ## Cold boot phase and drift
 
 Six original NTSC N64 runs used direct SummerCart64, Expansion Pak,
