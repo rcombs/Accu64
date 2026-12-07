@@ -102,7 +102,7 @@ bool accu_memory_map_manual(unsigned id)
            (id >= MAP_SI_DMA_ROM_READ && id <= MAP_SI_DMA_ROM_WRITE) ||
            id == MAP_RDRAM_WIDE_WRITE ||
            id == MAP_RDRAM_BROADCAST_REFRESH_ROW ||
-           id == MAP_SP_IMEM_LD_STALL || id == MAP_SP_IMEM_LD_CONTROL;
+           (id >= MAP_SP_IMEM_LD_STALL && id <= MAP_SP_DMEM_LD_STALL);
 }
 
 bool accu_memory_map_select(unsigned id, uint32_t address)
@@ -815,5 +815,6 @@ ACCU_TEST_TABLE(accu_memory_map_tests) = {
     {MAP_RDRAM_HIGH_WRITE, "map.unmapped-ram.high-cpu-write", rdram_high_write},
     {MAP_SP_IMEM_LD_STALL, "map.sp.imem-double-read-stall", accu_map_sp_imem_ld_stall},
     {MAP_SP_IMEM_LD_CONTROL, "map.sp.imem-double-read-controls", accu_map_sp_imem_ld_control},
+    {MAP_SP_DMEM_LD_STALL, "map.sp.dmem-double-read-stall", accu_map_sp_dmem_ld_stall},
     {0},
 };

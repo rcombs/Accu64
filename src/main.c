@@ -324,8 +324,8 @@ void accu_memory_map_progress(unsigned id, uint32_t address)
     flush_text(&chunk);
 }
 
-void accu_memory_map_imem_armed(unsigned id, uint32_t address, uint32_t pc,
-                                uint32_t opcode, uint32_t status, uint32_t word, uint64_t ram)
+void accu_memory_map_sp_load_armed(unsigned id, uint32_t address, uint32_t pc,
+                                   uint32_t opcode, uint32_t status, uint32_t word, uint64_t ram)
 {
     if (!usb_available && !isviewer_available)
         return;

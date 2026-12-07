@@ -237,48 +237,48 @@ void accu_map_pi_double_stall(struct accu_result *r)
 }
 
 enum {
-    IMEM_LD_ADDRESS = SP_IMEM_BASE + 0x240,
+    SP_LOAD_OFFSET = 0x240,
     SLOT_LW = 0x8c820000u, SLOT_LD = 0xdc820000u, SLOT_SYSCALL = 0x0000000cu,
     RAM_HIGH = 0x2e3d4c5b, RAM_LOW = 0xa4b3c2d1u,
     SP_IDLE_MASK = SP_STATUS_HALTED | SP_STATUS_DMA_BUSY | SP_STATUS_DMA_FULL,
 };
 
-static _Alignas(32) uint32_t imem_ld_code[8];
-static uint32_t imem_ld_saved[2];
-typedef uint64_t (*imem_load_slot)(volatile uint32_t *);
+static _Alignas(32) uint32_t sp_load_code[8];
+static volatile uint32_t *sp_load_target;
+static uint32_t sp_load_saved[2];
+typedef uint64_t (*sp_load_slot)(volatile uint32_t *);
 
-static void restore_imem_ld_words(void)
+static void restore_sp_load_words(void)
 {
-    volatile uint32_t *imem = bus_word(IMEM_LD_ADDRESS);
-    imem[0] = imem_ld_saved[0];
-    imem[1] = imem_ld_saved[1];
+    sp_load_target[0] = sp_load_saved[0];
+    sp_load_target[1] = sp_load_saved[1];
     dma_barrier();
 }
 
-static imem_load_slot stage_imem_ld_slot(uint32_t opcode)
+static sp_load_slot stage_sp_load_slot(uint32_t opcode)
 {
-    imem_ld_code[0] = opcode;
-    imem_ld_code[1] = 0x03e00008; /* JR RA */
-    imem_ld_code[2] = 0;
-    data_cache_hit_writeback(imem_ld_code, sizeof imem_ld_code);
+    sp_load_code[0] = opcode;
+    sp_load_code[1] = 0x03e00008; /* JR RA */
+    sp_load_code[2] = 0;
+    data_cache_hit_writeback(sp_load_code, sizeof sp_load_code);
     dma_barrier();
-    inst_cache_hit_invalidate(imem_ld_code, sizeof imem_ld_code);
-    return (imem_load_slot)(uintptr_t)imem_ld_code;
+    inst_cache_hit_invalidate(sp_load_code, sizeof sp_load_code);
+    return (sp_load_slot)(uintptr_t)sp_load_code;
 }
 
-static void verify_imem_syscall(struct accu_result *r)
+static void verify_sp_load_syscall(struct accu_result *r)
 {
     if (r->kind != ACCU_EXPECTED_FAULT && r->kind != ACCU_FAULT)
         return;
     accu_memory_map_record(MAP_SP_IMEM_LD_CONTROL, r->lower, r->value, r->upper,
-                          (uintptr_t)imem_ld_code);
+                          (uintptr_t)sp_load_code);
     if (r->kind == ACCU_EXPECTED_FAULT)
-        accu_exact(r, (r->value & 0x80000000u) || r->lower != (uintptr_t)imem_ld_code, 0);
+        accu_exact(r, (r->value & 0x80000000u) || r->lower != (uintptr_t)sp_load_code, 0);
 }
 
-__attribute__((noinline)) static void imem_ld_probe(struct accu_result *r, bool syscall)
+__attribute__((noinline)) static void sp_load_probe(struct accu_result *r, unsigned id, uint32_t address)
 {
-    const unsigned id = syscall ? MAP_SP_IMEM_LD_CONTROL : MAP_SP_IMEM_LD_STALL;
+    const bool syscall = id == MAP_SP_IMEM_LD_CONTROL;
     volatile uint32_t *const status = bus_word(SP_STATUS_ADDRESS);
     irq_off();
     if ((*status & SP_IDLE_MASK) != SP_STATUS_HALTED) {
@@ -286,49 +286,55 @@ __attribute__((noinline)) static void imem_ld_probe(struct accu_result *r, bool 
         return;
     }
 
-    volatile uint32_t *const imem = bus_word(IMEM_LD_ADDRESS);
+    volatile uint32_t *const local = bus_word(address);
     volatile uint32_t *const ram = UncachedAddr(ram_scratch);
-    imem_ld_saved[0] = imem[0];
-    imem_ld_saved[1] = imem[1];
-    accu_on_cleanup(restore_imem_ld_words);
-    imem[0] = FIRST_WORD;
-    imem[1] = SECOND_WORD;
+    sp_load_target = local;
+    sp_load_saved[0] = local[0];
+    sp_load_saved[1] = local[1];
+    accu_on_cleanup(restore_sp_load_words);
+    local[0] = FIRST_WORD;
+    local[1] = SECOND_WORD;
     ram[0] = RAM_HIGH;
     ram[1] = RAM_LOW;
     dma_barrier();
 
-    const uint32_t word = stage_imem_ld_slot(SLOT_LW)(imem);
-    const uint64_t ram_pair = stage_imem_ld_slot(SLOT_LD)(ram);
+    const uint32_t word = stage_sp_load_slot(SLOT_LW)(local);
+    const uint64_t ram_pair = stage_sp_load_slot(SLOT_LD)(ram);
     const uint32_t sp_status = *status;
-    if (word != FIRST_WORD || imem[1] != SECOND_WORD ||
+    if (word != FIRST_WORD || local[1] != SECOND_WORD ||
             ram_pair != ((uint64_t)RAM_HIGH << 32 | RAM_LOW) ||
             (sp_status & SP_IDLE_MASK) != SP_STATUS_HALTED) {
-        accu_memory_map_record(id, IMEM_LD_ADDRESS, sp_status, word, imem[1]);
+        accu_memory_map_record(id, address, sp_status, word, local[1]);
         accu_memory_map_record(id, (uintptr_t)ram, 0, (uint32_t)(ram_pair >> 32), (uint32_t)ram_pair);
         accu_exact(r, 2, 0);
         return;
     }
 
     const uint32_t opcode = syscall ? SLOT_SYSCALL : SLOT_LD;
-    const imem_load_slot access = stage_imem_ld_slot(opcode);
+    const sp_load_slot access = stage_sp_load_slot(opcode);
     if (syscall) {
         accu_expect_exception(8);
-        accu_after_cleanup(verify_imem_syscall);
+        accu_after_cleanup(verify_sp_load_syscall);
     }
-    accu_memory_map_imem_armed(id, IMEM_LD_ADDRESS, (uintptr_t)access, opcode, sp_status, word, ram_pair);
-    const uint64_t value = access(imem);
-    accu_memory_map_record(id, IMEM_LD_ADDRESS, sp_status, (uint32_t)(value >> 32), (uint32_t)value);
+    accu_memory_map_sp_load_armed(id, address, (uintptr_t)access, opcode, sp_status, word, ram_pair);
+    const uint64_t value = access(local);
+    accu_memory_map_record(id, address, sp_status, (uint32_t)(value >> 32), (uint32_t)value);
     accu_exact(r, 1, 0);
 }
 
 void accu_map_sp_imem_ld_stall(struct accu_result *r)
 {
-    imem_ld_probe(r, false);
+    sp_load_probe(r, MAP_SP_IMEM_LD_STALL, SP_IMEM_BASE + SP_LOAD_OFFSET);
 }
 
 void accu_map_sp_imem_ld_control(struct accu_result *r)
 {
-    imem_ld_probe(r, true);
+    sp_load_probe(r, MAP_SP_IMEM_LD_CONTROL, SP_IMEM_BASE + SP_LOAD_OFFSET);
+}
+
+void accu_map_sp_dmem_ld_stall(struct accu_result *r)
+{
+    sp_load_probe(r, MAP_SP_DMEM_LD_STALL, SP_DMEM_BASE + SP_LOAD_OFFSET);
 }
 
 void accu_map_rcp_cached_stall(struct accu_result *r)
