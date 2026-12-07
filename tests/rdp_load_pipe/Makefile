@@ -16,8 +16,11 @@ N64_TOOLFLAGS += --size 2M
 .PHONY: all clean
 all: load-pipe.z64
 build/load-pipe.elf: build/guest.o
+build/load-pipe-pair.elf: build/guest-pair.o
+build/guest-pair.o: guest.c
+	$(CC) $(CPPFLAGS) $(CFLAGS) -DLOAD_PIPE_PAIR -MMD -MP -c $< -o $@
 
 clean:
-	rm -rf build load-pipe.z64
+	rm -rf build load-pipe.z64 load-pipe-pair.z64
 
 -include build/*.d

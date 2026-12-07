@@ -10,7 +10,10 @@ from check_rdp_vi_fetch import subtract
 
 HEADER = struct.Struct(">16I")
 ROW = struct.Struct(">235I")
+PAIR_ROW = struct.Struct(">109I")
 PROFILES = ("2048_dxt256", "3200_dxt103")
+PAIR_PROFILES = ("gap_384", "gap_1024")
+SECOND_GAPS = (384, 1024)
 ARMS = ("single", "repeated", "single_pipe", "repeated_pipe")
 PASSES = 4
 OFFERS = 17
@@ -29,9 +32,9 @@ def sample(words):
     return dict(count=[lo, hi], current=current, end=end, status=status, mi=mi, tmem=tmem)
 
 
-def trial(words, data_end):
+def trial(words, data_end, pair=False):
     offers = []
-    for i in range(OFFERS):
+    for i in range(3 if pair else OFFERS):
         pos = 59 + 10 * i
         offers.append(dict(before=sample(words[pos:pos + 7]), count=list(words[pos + 7:pos + 9]),
                            end=words[pos + 9]))
@@ -42,38 +45,59 @@ def trial(words, data_end):
         s["unread"] = data_end - s["current"]
         s["from_final_end"] = subtract(s["count"], offers[-1]["count"])
     fetched, sync, sync_fetched, irq = (list(words[i:i + 2]) for i in (9, 11, 13, 15))
-    return dict(failed=words[0], sequence=words[1], profile=words[2], arm=words[3],
+    pos = 59 + 10 * len(offers)
+    data = dict(failed=words[0], sequence=words[1], profile=words[2], arm=words[3],
                 load_count=words[4], pipe_count=words[5], source_errors=words[6],
                 pixel_errors=words[7], guard_errors=words[8], cuts=cuts, offers=offers,
                 data_current=fetched, sync_offer=sync, sync_current=sync_fetched, raw_dp=irq,
                 before_sync=sample(words[45:52]), terminal=sample(words[52:59]),
-                pixels=list(words[229:233]), start_tmem=words[233], ack=words[234],
+                pixels=list(words[pos:pos + 4]), start_tmem=words[pos + 4], ack=words[pos + 5],
                 data_end_to_current=subtract(fetched, offers[-1]["count"]),
                 sync_end_to_current=subtract(sync_fetched, sync),
                 sync_end_to_dp=subtract(irq, sync), sync_current_to_dp=subtract(irq, sync_fetched))
+    if pair:
+        before = offers[-1]["before"]
+        data.update(
+            write_gap=subtract(offers[2]["count"], offers[1]["count"]),
+            pre_second_from_first=subtract(before["count"], offers[1]["count"]),
+            pre_second_tmem_increment=(before["tmem"] - offers[1]["before"]["tmem"]) & 0xffffff,
+            last_data_pending=sample(words[pos + 6:pos + 13]),
+            first_data_done=sample(words[pos + 13:pos + 20]),
+        )
+    return data
 
 
 def compare(a, b):
     events = ("data_end_to_current", "sync_end_to_current", "sync_end_to_dp", "sync_current_to_dp")
-    return dict(pre_offer_unread=[v["before"]["unread"] - u["before"]["unread"]
+    result = dict(pre_offer_unread=[v["before"]["unread"] - u["before"]["unread"]
                                   for u, v in zip(a["offers"][1:], b["offers"][1:], strict=True)],
                 post_final_unread=[b["cuts"][n]["unread"] - a["cuts"][n]["unread"] for n in CUTS],
                 **{name: subtract(b[name], a[name]) for name in events})
+    if "pre_second_tmem_increment" in a:
+        result["pre_second_tmem_increment"] = (
+            b["pre_second_tmem_increment"] - a["pre_second_tmem_increment"])
+    return result
 
 
 def decode(raw):
-    expected = HEADER.size + ROW.size * PASSES * len(PROFILES) * len(ARMS)
+    if len(raw) < HEADER.size:
+        raise ValueError("Missing paced LoadBlock/PipeSync header")
+    h = HEADER.unpack_from(raw)
+    pair = h[0] == 0x4c505032
+    row = PAIR_ROW if pair else ROW
+    names = PAIR_PROFILES if pair else PROFILES
+    expected = HEADER.size + row.size * PASSES * len(names) * len(ARMS)
     if len(raw) != expected:
         raise ValueError(f"Expected {expected} bytes, got {len(raw)}")
-    h = HEADER.unpack_from(raw)
-    if h[:3] != (0x4c505631, 1, 1) or h[10:15] != (STEP, SYNC_TARGET, 2, 4, PASSES):
+    if (h[0] not in (0x4c505631, 0x4c505032) or h[1:3] != (1, 1)
+            or h[10:15] != (STEP, 3 * STEP + 32768 if pair else SYNC_TARGET, 2, 4, PASSES)):
         raise ValueError("Invalid paced LoadBlock/PipeSync header")
-    rows = iter(ROW.iter_unpack(raw[HEADER.size:]))
+    rows = iter(row.iter_unpack(raw[HEADER.size:]))
     passes = []
     for _ in range(PASSES):
         profiles = {}
-        for profile in PROFILES:
-            data = {arm: trial(next(rows), h[7]) for arm in ARMS}
+        for profile in names:
+            data = {arm: trial(next(rows), h[7], pair) for arm in ARMS}
             data["contrasts"] = {
                 "repeated_minus_single": compare(data["single"], data["repeated"]),
                 "repeated_minus_single_with_pipe": compare(data["single_pipe"], data["repeated_pipe"]),
@@ -95,26 +119,32 @@ def functional(data):
     if (data["failed"], data["tv"], data["complete"], data["warmup"]) != (0, 1, 32, 1):
         errors.append(f"setup {data['failed']:#x}, {data['complete']}/32 completed")
     base, end, sync_end = (data[n] for n in ("start", "data_end", "sync_end"))
-    ends = [base + 8 * (4 + 32 * i) for i in range(OFFERS)]
+    profiles_seen = tuple(data["passes"][0])
+    pair = profiles_seen == PAIR_PROFILES
+    offer_count = 3 if pair else OFFERS
+    ends = [base + 8 * (4 + 32 * i) for i in range(offer_count)]
     if (base & 63 or end != ends[-1] or sync_end != end + 8 or data["source"] & 2047):
         errors.append("command or texture placement")
     for p, profiles in enumerate(data["passes"]):
-        for i, profile in enumerate(PROFILES):
-            cols = (32, 80)[i]
+        for i, profile in enumerate(profiles_seen):
+            cols = 32 if pair or i == 0 else 80
+            final_target = 2 * STEP + SECOND_GAPS[i] if pair else OFFERS * STEP
+            sync_target = final_target + 32768
             for j, arm in enumerate(ARMS):
                 r = profiles[profile][arm]
                 label = f"pass {p + 1} {profile} {arm}"
                 slot = i * 4 + j
                 sequence = 1 + 8 * p + (7 - slot if p & 1 else slot)
                 if (r["sequence"], r["profile"], r["arm"], r["load_count"], r["pipe_count"]) != (
-                        sequence, i, j, 16 if j & 1 else 1, 16 if j & 2 else 0):
+                        sequence, i, j, offer_count - 1 if j & 1 else 1,
+                        (1 if pair else OFFERS - 1) if j & 2 else 0):
                     errors.append(f"{label}: arm or reciprocal order")
                 if (r["failed"] or r["source_errors"] or r["pixel_errors"] or r["guard_errors"]
                         or r["pixels"] != [tag(k) for k in (0, cols - 1, cols, 2 * cols - 1)]):
                     errors.append(f"{label}: render or guards")
                 previous_current = base
                 for k, (o, offered) in enumerate(zip(r["offers"], ends, strict=True)):
-                    target = STEP * (k + 1)
+                    target = final_target if k == len(ends) - 1 else STEP * (k + 1)
                     before = o["before"]
                     if (o["end"] != offered or before["mi"] & MI_DP or before["status"] & 2
                             or not target - 112 <= before["count"][0] <= before["count"][1]
@@ -125,24 +155,41 @@ def functional(data):
                         errors.append(f"{label}: interim cursor {k}")
                     if k:
                         previous_current = before["current"]
+                cut_end = r["offers"][-1]["count"][1]
                 for offset, s in r["cuts"].items():
-                    target = OFFERS * STEP + offset
+                    target = final_target + offset
+                    latest = s["count"][0] if pair else s["count"][1]
                     if (s["end"] != end or s["mi"] & MI_DP or s["status"] & 2 or s["current"] & 7
                             or not previous_current <= s["current"] <= end
-                            or not target <= s["count"][0] <= s["count"][1] <= target + 128):
+                            or not max(target, cut_end) <= s["count"][0] <= s["count"][1]
+                            or latest > target + 128):
                         errors.append(f"{label}: cut +{offset}")
                     previous_current = s["current"]
+                    cut_end = s["count"][1]
                 before, after = r["before_sync"], r["terminal"]
                 if (before["current"] != end or before["end"] != end or before["mi"] & MI_DP
+                        or before["count"][0] < cut_end
                         or after["current"] != sync_end or after["end"] != sync_end
                         or after["status"] & 0x742 or not after["mi"] & MI_DP or r["ack"] & MI_DP
                         or not r["offers"][-1]["count"][0] <= r["data_current"][0]
                         <= r["data_current"][1] <= before["count"][1]
-                        <= r["sync_offer"][0] <= r["sync_offer"][1] <= SYNC_TARGET + 128
-                        or r["sync_offer"][0] < SYNC_TARGET
+                        <= r["sync_offer"][0] <= r["sync_offer"][1] <= sync_target + 128
+                        or r["sync_offer"][0] < sync_target
                         or not all(r["sync_offer"][0] <= r[name][0] <= r[name][1] <= after["count"][1]
                                    for name in ("sync_current", "raw_dp"))):
                     errors.append(f"{label}: terminal CURRENT, FullSync or ACK")
+                if pair:
+                    pending, done = r["last_data_pending"], r["first_data_done"]
+                    if (done["end"] != end or done["current"] != end or done["mi"] & MI_DP
+                            or done["status"] & 2 or done["count"][1] != r["data_current"][1]
+                            or not r["offers"][-1]["count"][1] <= done["count"][0] <= done["count"][1]
+                            or (pending["count"][1] and (
+                                pending["end"] != end or not base <= pending["current"] < end
+                                or pending["current"] & 7 or pending["status"] & 2 or pending["mi"] & MI_DP
+                                or pending["count"][0] != r["data_current"][0]
+                                or not r["offers"][-1]["count"][1] <= pending["count"][0]
+                                <= pending["count"][1] <= done["count"][0]))):
+                        errors.append(f"{label}: final-data transition witness")
     return errors
 
 
@@ -153,7 +200,9 @@ def extent(intervals):
 
 def timing_summary(*runs):
     summary = {}
-    for profile in PROFILES:
+    names = tuple(runs[0]["passes"][0])
+    pair = names == PAIR_PROFILES
+    for profile in names:
         visits = [p[profile] for run in runs for p in run["passes"]]
         contrasts = {name: [v["contrasts"][name] for v in visits]
                      for name in visits[0]["contrasts"]}
@@ -170,19 +219,40 @@ def timing_summary(*runs):
                    for event in ("data_end_to_current", "sync_end_to_dp")})
                        for name, pairings in contrasts.items()},
         )
+        if pair:
+            for arm in ARMS:
+                before = [v[arm]["offers"][2]["before"] for v in visits]
+                extra = dict(
+                    write_gap=extent(v[arm]["write_gap"] for v in visits),
+                    pre_second_from_first=extent(v[arm]["pre_second_from_first"] for v in visits),
+                    pre_second_unread=extent([s["unread"]] for s in before),
+                    pre_second_status=sorted({s["status"] for s in before}),
+                    pre_second_tmem_increment=extent(
+                        [v[arm]["pre_second_tmem_increment"]] for v in visits),
+                )
+                summary[profile]["arms"][arm].update(extra)
+            for name, pairings in contrasts.items():
+                summary[profile]["contrasts"][name]["pre_second_tmem_increment"] = extent(
+                    [row["pre_second_tmem_increment"]] for row in pairings)
     return summary
 
 
 def timing_issues(data, reference):
     errors = []
+    pair = tuple(data["passes"][0]) == PAIR_PROFILES
     for p, profiles in enumerate(data["passes"], 1):
         for profile, v in profiles.items():
             for name in GATES:
                 observed = v["contrasts"][name]
                 qualified = reference[profile]["contrasts"][name]
-                checks = [(f"unread at +{cut}", [value, value], bounds)
-                          for cut, value, bounds in zip(CUTS, observed["post_final_unread"],
-                                                        qualified["post_final_unread"], strict=True)]
+                if pair:
+                    before = observed["pre_offer_unread"][-1]
+                    checks = [("unread before second END", [before, before],
+                               qualified["pre_final_unread"])]
+                else:
+                    checks = [(f"unread at +{cut}", [value, value], bounds)
+                              for cut, value, bounds in zip(CUTS, observed["post_final_unread"],
+                                                            qualified["post_final_unread"], strict=True)]
                 checks.append(("final END to CURRENT", observed["data_end_to_current"],
                                qualified["data_end_to_current"]))
                 for label, (lo, hi), (min_count, max_count) in checks:

@@ -3,8 +3,13 @@
 #include <usb.h>
 
 enum {
-    MAGIC = 0x4c505631, PROFILES = 2, ARMS = 4, PASSES = 4,
-    GROUPS = 16, GROUP_QWORDS = 32, HEAD = 4, OFFERS = GROUPS + 1,
+#ifdef LOAD_PIPE_PAIR
+    MAGIC = 0x4c505032, GROUPS = 2,
+#else
+    MAGIC = 0x4c505631, GROUPS = 16,
+#endif
+    PROFILES = 2, ARMS = 4, PASSES = 4,
+    GROUP_QWORDS = 32, HEAD = 4, OFFERS = GROUPS + 1,
     DATA_QWORDS = HEAD + GROUPS * GROUP_QWORDS, CUTS = 4,
     FIRST = 384, STEP = 384, LEAD = 112, POLL = 128, HOLD = 32768,
     END_TARGET = FIRST + GROUPS * STEP, SYNC_TARGET = END_TARGET + HOLD,
@@ -23,9 +28,16 @@ static volatile uint32_t *const vi = (void *)0xa4400000u, *const ai = (void *)0x
 static _Alignas(PAGE) uint16_t source_page[PAGE / 2 + 2048 + GUARD_WORDS];
 static _Alignas(64) uint16_t seed[160], frame[FRAME_WIDTH * FRAME_HEIGHT];
 static _Alignas(64) uint32_t commands[2 * (DATA_QWORDS + 1)], auxiliary[32];
+#ifdef LOAD_PIPE_PAIR
+static const unsigned texels[PROFILES] = {1024, 1024};
+static const unsigned dxt[PROFILES] = {256, 256};
+static const unsigned columns[PROFILES] = {32, 32};
+static const unsigned second_gap[PROFILES] = {384, 1024};
+#else
 static const unsigned texels[PROFILES] = {1024, 1600};
 static const unsigned dxt[PROFILES] = {256, 103};
 static const unsigned columns[PROFILES] = {32, 80};
+#endif
 static const unsigned cut_offsets[CUTS] = {128, 384, 768, 1536};
 
 struct bracket { uint32_t lo, hi; };
@@ -45,13 +57,20 @@ struct trial {
     struct sample cuts[CUTS], before_sync, terminal;
     struct offer offers[OFFERS];
     uint32_t pixels[4], start_tmem, ack;
+#ifdef LOAD_PIPE_PAIR
+    struct sample last_data_pending, first_data_done;
+#endif
 };
 static _Alignas(16) struct {
     uint32_t magic, version, ready, failed, tv, complete, base, data_end, sync_end;
     uint32_t source, step, append_target, profiles, arms, passes, warmup;
     struct trial trials[PASSES][PROFILES][ARMS];
 } report;
+#ifdef LOAD_PIPE_PAIR
+_Static_assert(sizeof(struct trial) == 436 && sizeof report == 14016, "Paired USB layout");
+#else
 _Static_assert(sizeof(struct trial) == 940 && sizeof report == 30144, "Timed USB layout");
+#endif
 
 static void barrier(void)
 {
@@ -181,7 +200,11 @@ static void build_list(struct trial *r)
             block[3] = (7u << 24) | ((texels[r->profile] - 1) << 12) | dxt[r->profile];
             ++r->load_count;
         }
-        if (r->arm & PIPE_SYNC) {
+        if ((r->arm & PIPE_SYNC)
+#ifdef LOAD_PIPE_PAIR
+            && group == 0
+#endif
+        ) {
             block[4] = 0xe7000000;
             ++r->pipe_count;
         }
@@ -225,13 +248,23 @@ static void record_edge(struct bracket *event, bool seen, struct bracket tick)
 
 static bool paced(struct trial *r)
 {
+#ifdef LOAD_PIPE_PAIR
+    const uint32_t final_target = FIRST + STEP + second_gap[r->profile];
+#else
+    const uint32_t final_target = END_TARGET;
+#endif
+    const uint32_t sync_target = final_target + HOLD;
     r->start_tmem = dp[TMEM];
     dp[START] = report.base;
     barrier();
     const uint32_t epoch = TICKS_READ();
     for (unsigned i = 0; i < OFFERS; ++i) {
         struct offer *const o = &r->offers[i];
-        const uint32_t target = FIRST + i * STEP;
+        uint32_t target = FIRST + i * STEP;
+#ifdef LOAD_PIPE_PAIR
+        if (i == OFFERS - 1)
+            target = final_target;
+#endif
         o->end = report.base + 8 * (HEAD + i * GROUP_QWORDS);
         wait_until(epoch, target - LEAD);
         o->before = observe(epoch);
@@ -243,29 +276,37 @@ static bool paced(struct trial *r)
 
     unsigned cut = 0;
     r->data_current.lo = r->offers[OFFERS - 1].write.lo;
-    for (uint32_t target = END_TARGET + POLL; target < SYNC_TARGET - POLL; target += POLL) {
+    for (uint32_t target = final_target + POLL; target < sync_target - POLL; target += POLL) {
         wait_until(epoch, target);
         const struct sample s = observe(epoch);
+#ifdef LOAD_PIPE_PAIR
+        if (!r->data_current.hi) {
+            if (s.current == report.data_end)
+                r->first_data_done = s;
+            else
+                r->last_data_pending = s;
+        }
+#endif
         record_edge(&r->data_current, s.current == report.data_end, s.tick);
         if (s.mi & MI_DP)
             r->failed |= BAD_DP;
-        if (cut < CUTS && target == END_TARGET + cut_offsets[cut])
+        if (cut < CUTS && target == final_target + cut_offsets[cut])
             r->cuts[cut++] = s;
         if (cut == CUTS && r->data_current.hi)
             break;
     }
-    wait_until(epoch, SYNC_TARGET - LEAD);
+    wait_until(epoch, sync_target - LEAD);
     r->before_sync = observe(epoch);
     if (!r->data_current.hi || r->before_sync.current != report.data_end ||
         r->before_sync.end != report.data_end || (r->before_sync.mi & MI_DP))
         return false;
 
-    wait_until(epoch, SYNC_TARGET);
+    wait_until(epoch, sync_target);
     r->sync_offer = extend(epoch, report.sync_end);
-    if (r->sync_offer.hi > SYNC_TARGET + POLL)
+    if (r->sync_offer.hi > sync_target + POLL)
         r->failed |= BAD_PACE;
     r->sync_current.lo = r->raw_dp.lo = r->sync_offer.lo;
-    for (uint32_t target = SYNC_TARGET + POLL; target < LIMIT; target += POLL) {
+    for (uint32_t target = sync_target + POLL; target < LIMIT; target += POLL) {
         wait_until(epoch, target);
         const struct sample s = observe(epoch);
         record_edge(&r->sync_current, s.current == report.sync_end, s.tick);
