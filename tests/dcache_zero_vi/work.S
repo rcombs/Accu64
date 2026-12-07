@@ -2,6 +2,18 @@
 
     .set noreorder
     .section .text.zero_vi,"ax",@progbits
+#ifdef DCACHE_ZERO_FIRST8_GAP
+    /* Keep the branch and delay slot at every spacing. Only its target
+       changes, so every build has the same code footprint. */
+    .macro first8_gap
+        b       .Lpad_end\@ - 4 * DCACHE_ZERO_FIRST8_GAP
+         nop
+        .rept   48
+        nop
+        .endr
+.Lpad_end\@:
+    .endm
+#endif
     .balign 32
     .globl zero_vi_work
     .ent zero_vi_work
@@ -105,18 +117,33 @@ zero_vi_work:
     sw      $zero,4($a0)
     sw      $zero,8($a0)
     sw      $zero,12($a0)
+#ifdef DCACHE_ZERO_FIRST8_GAP
+    first8_gap
+#endif
     sw      $zero,16($a0)
     sw      $zero,20($a0)
     sw      $zero,24($a0)
     sw      $zero,28($a0)
+#ifdef DCACHE_ZERO_FIRST8_GAP
+    first8_gap
+#endif
     addiu   $a0,$a0,32
     bne     $a0,$t1,.Lstores
      nop
     beq     $a0,$a1,.Lstores_done
      subu   $t3,$a0,$s0
+#ifdef DCACHE_ZERO_FIRST8_GAP
+    andi    $t0,$t3,0x1fff
+    bnez    $t0,.Lbeam_poll
+     nop
+    sltiu   $t0,$t3,0x6001
+    beqz    $t0,.Lbeam_poll
+     nop
+#else
     andi    $t0,$t3,0xffff
     bnez    $t0,.Lbeam_poll
      nop
+#endif
     mfc0    $t0,$9
     sw      $t0,0($s7)
     addiu   $s7,$s7,4

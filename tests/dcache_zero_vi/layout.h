@@ -11,6 +11,12 @@
 #define OLD_VICTIM 0x28c6539b
 #define VICTIM_TAG 0x93af4705
 
+#ifdef DCACHE_ZERO_FIRST8_GAP
+#define DCACHE_ZERO_MAGIC 0x5a385631
+#else
+#define DCACHE_ZERO_MAGIC 0x5a564931
+#endif
+
 #define LAUNCH_EDGE 0
 #define STORE_START 16
 #define CROSS_EDGE 20
