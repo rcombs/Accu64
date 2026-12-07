@@ -1,0 +1,50 @@
+{
+  "gap_384": {
+    "contrasts": {
+      "repeated_minus_single": {
+        "pre_final_unread": [
+          16,
+          16
+        ],
+        "data_end_to_current": [
+          73,
+          564
+        ]
+      },
+      "repeated_minus_single_with_pipe": {
+        "pre_final_unread": [
+          16,
+          16
+        ],
+        "data_end_to_current": [
+          67,
+          568
+        ]
+      }
+    }
+  },
+  "gap_1024": {
+    "contrasts": {
+      "repeated_minus_single": {
+        "pre_final_unread": [
+          0,
+          0
+        ],
+        "data_end_to_current": [
+          -309,
+          196
+        ]
+      },
+      "repeated_minus_single_with_pipe": {
+        "pre_final_unread": [
+          0,
+          0
+        ],
+        "data_end_to_current": [
+          -311,
+          191
+        ]
+      }
+    }
+  }
+}

@@ -74,6 +74,52 @@ native packets and the full-suite comparison are preserved in
 
 [Fixture and decoder](rdp.md#paced-loadblock-and-pipesync)
 
+### Two-upload END spacing
+
+Two independent direct SummerCart64 NTSC boots of ROM
+`4926f9b3d648a3831dc441424e0a669c36e27f7ec6598fd724c7bb2039fc218f`
+with libdragon `e356bf3f56f7` passed all 32 arms each. Both verified
+the tagged COPY rows, unchanged source, framebuffer guards,
+delayed FullSync and raw MI.DP ACK. The real END write brackets
+spanned 374–392 Count apart in the short-gap arms and
+1,015–1,033 Count apart in the long-gap arms.
+
+| Scheduled gap | Slot after first load | Extra unread bytes before second END | Two uploads minus one, second END to terminal CURRENT |
+| --- | --- | ---: | ---: |
+| 384 Count | NOP | +16 | +73…+564 Count |
+| 384 Count | PipeSync | +16 | +67…+568 Count |
+| 1,024 Count | NOP | 0 | −309…+196 Count |
+| 1,024 Count | PipeSync | 0 | −311…+191 Count |
+
+Before the short-gap second offer, the two-upload STATUS was
+`170` or `178` and the TMEM counter had advanced by 277–307 ticks
+since the pre-first sample. At the long gap the first group had
+reached END, STATUS was `0A8` and TMEM had advanced by 814–864.
+The first-load-NOP controls read `0A8` and zero TMEM advancement.
+PipeSync minus NOP for terminal CURRENT in the two-upload arms
+spanned −305…+311 Count at the short gap and −311…+218 at the
+long gap. These brackets leave a separate PipeSync timing cost
+unresolved. The nominal +384 post-second cut sometimes ended as
+late as +525 Count relative to the write. It retains its actual
+aperture and is outside the paired timing score.
+
+Pinned Mupen64Plus `4ed92d59` and ares `7e095cd1` passed all
+32 functional arms. Both had zero unread bytes before the second
+END, failing eight short-gap cursor checks each. The 17-offer
+guest's rebuilt loadable segments match its qualified binary.
+
+The full default batches from `d34f715` and the candidate matched
+all 853 outcomes by ID. In the pre-change run, #1157's last
+visible draw read straddled −1,648 and −1,488 bytes, with the
+second read outside the independent host check's band. Both reads
+were −1,648 in the candidate, which passed the strict host check.
+The default ROM's loadable bytes differ only in the displayed
+revision. #1157's bounds are unchanged.
+
+Archived ROMs, packets and signed brackets are in
+`Accu64Validation/runs/4926f9b3d648a3831dc441424e0a669c36e27f7ec6598fd724c7bb2039fc218f/`.
+[Fixture and decoder](rdp.md#two-upload-end-spacing)
+
 ## Cold DPC START without END
 
 Four cold direct SummerCart64 NTSC boots with libdragon
