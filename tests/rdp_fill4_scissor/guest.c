@@ -10,7 +10,8 @@ enum {
 };
 enum { START, END, CURRENT, STATUS };
 enum { INVERTED, QUARTER, EQUAL, ORDERED, RGBA16, UNSUPPORTED,
-       COVERAGE_ORDERED, COVERAGE_X_EMPTY, COVERAGE_ONE_ROW };
+       COVERAGE_ORDERED, COVERAGE_X_EMPTY, COVERAGE_ONE_ROW,
+       COVERAGE_TWO_ROWS, COVERAGE_TWO_ROWS_HALF };
 enum { PRIMER, TARGET, SUCCESSOR, LISTS, WORDS = 16 };
 
 static volatile uint32_t *const dp = (void *)0xa4100000u;
@@ -149,14 +150,15 @@ static void build(unsigned list, unsigned size, unsigned ylo, unsigned yhi,
 {
 #ifdef FILL4_COVERAGE
     const unsigned scissor_left = list == TARGET && report.variant == COVERAGE_X_EMPTY ? 28 : 4;
+    const unsigned scissor_right = list == TARGET && report.variant == COVERAGE_TWO_ROWS_HALF ? 18 : 60;
 #else
-    const unsigned scissor_left = 4;
+    const unsigned scissor_left = 4, scissor_right = 60;
 #endif
     const uint32_t words[WORDS] = {
         0xe7000000, 0,                                              // PipeSync
         0xff000000 | (size << 19) | (WIDTH - 1), report.framebuffer[list],
         0xfe000000, report.depth_address,
-        0xed000000 | xy(scissor_left * 4, ylo), xy(60 * 4, yhi),
+        0xed000000 | xy(scissor_left * 4, ylo), xy(scissor_right * 4, yhi),
         0xef300000, mode,                                           // FILL cycle
         0xf7000000, (uint32_t)color << 16 | color,
         0xf6000000 | xy(4 * x1, 4 * y1), xy(4 * x0, 4 * y0),
@@ -244,6 +246,8 @@ static void run(unsigned variant)
     report.other_mode = 0x40;
     if (variant == COVERAGE_ONE_ROW)
         report.yhi = 24;
+    else if (variant == COVERAGE_TWO_ROWS || variant == COVERAGE_TWO_ROWS_HALF)
+        report.yhi = 28;
 #endif
     build(TARGET, report.image_size, report.ylo, report.yhi, report.other_mode,
           8, 3, 27, 11, TARGET_COLOR);

@@ -10,6 +10,8 @@ case.unsupported := 5
 case.coverage-ordered := 6
 case.coverage-x-empty := 7
 case.coverage-one-row := 8
+case.coverage-two-rows := 9
+case.coverage-two-rows-half := 10
 ifeq ($(case.$(VARIANT)),)
 $(error Unknown VARIANT: $(VARIANT))
 endif

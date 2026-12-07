@@ -11,11 +11,13 @@ from check_rdp_vi_fetch import subtract
 HEADER = struct.Struct(">28I")
 RUN = struct.Struct(">29I")
 VARIANTS = ("inverted", "quarter", "equal", "ordered", "rgba16", "unsupported")
-COVERAGE_VARIANTS = ("coverage-ordered", "coverage-x-empty", "coverage-one-row")
+COVERAGE_VARIANTS = ("coverage-ordered", "coverage-x-empty", "coverage-one-row",
+                     "coverage-two-rows", "coverage-two-rows-half")
 COVERAGE = struct.Struct(">10I")
 HASHES = ("target", "depth", "successor", "guards")
 SCISSORS = dict(zip(COVERAGE_VARIANTS, (
     (0xed010014, 0x000f0024), (0xed070014, 0x000f0024), (0xed010014, 0x000f0018),
+    (0xed010014, 0x000f001c), (0xed010014, 0x0004801c),
 ), strict=True))
 LISTS = ("primer", "target", "successor")
 MI_DP = 0x20
