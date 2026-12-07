@@ -439,6 +439,44 @@ also measures the first 8 KiB with only the endpoint VI_CURRENT
 read. Its matched ROMs preserve the original launch bracket and
 cache checks and record the actual endpoint read count.
 
+## Indexed D-cache writeback placement and ordered reads
+
+The standalone `dcache-index-order.z64` sweeps all 512 resident
+D-cache indices through one warmed `CACHE 0x01` body at a fixed
+code location. Each dirty trial has its own all-clean control with
+the same physical tags and read target. It tries 1, 2 and 16 dirty
+lines at the start, at the end, and at even index spacings. The split
+case keeps the leading index order and alternates those resident
+lines between physical `180000` and `380000`.
+
+The blank and visible NTSC RGBA16 arms change H_START with the same
+beam geometry. Their launch phases are halfline 192 plus 256 or 768
+Count, and halfline 416 plus 1,216 Count. The VI-off arms use the
+same software delays from a Count anchor. The packet retains the
+actual Count and beam apertures. SP is halted and DPC, AI, PI and SI
+are idle during the measurements.
+
+After the last CACHE instruction, an isolated suffix executes SYNC
+or one KSEG1 load. The load reads the backing word of the final
+dirty index or a distinct, guarded RDRAM word. The CPU records Count
+and the consumed value before the common final SYNC. The guest
+checks resident cached and backing words before the sweep, all
+post-sweep writebacks, invalidation through a changed backing tag,
+and the remaining words and guards in both banks.
+
+```sh
+gmake -C tests/dcache_index_order N64_INST=/path/to/pinned/libdragon
+python3 tools/check_dcache_index_order.py candidate.bin \
+    --reference cold-a/report.bin --reference cold-b/report.bin
+```
+
+Use reference packets captured from the same ROM. The decoder reports
+each arm's absolute Count and keeps signed dirty-minus-clean,
+placement, video, phase and read-target contrasts. The ordered
+read bounds the first observation by this CPU path. Visibility to a
+different bus client needs its own observation.
+[Console qualification](qualification.md#indexed-d-cache-writeback-placement-and-ordered-reads)
+
 ## Serialized domain-1 PI DMA under VI scanout
 
 The standalone `pi-serial.z64` uses generated ROM test data.
