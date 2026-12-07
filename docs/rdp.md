@@ -2313,6 +2313,36 @@ the separate FullSync interval remain observations. The existing
 workload with FullSync.
 [Console qualification](qualification.md#paced-loadblock-and-pipesync)
 
+#### Two-upload END spacing
+
+The companion `load-pipe-pair.z64` offers the same prologue and
+two 32-qword groups in every arm. Both groups have LoadSync. The
+second always uploads the same 2 KiB RGBA16 source at DXT 256.
+The first upload slot holds the identical LoadBlock or a NOP, and
+the slot immediately after it holds a PipeSync or a NOP. The
+second END is scheduled 384 or 1,024 Count after the first
+data END. Both gaps run in reciprocal order with scanout stopped
+and SP and AI idle.
+
+The report retains both actual END write brackets and CURRENT,
+STATUS, TMEM and raw MI immediately before the second END.
+After that offer, it records four sampled cuts and the last
+nonterminal and first terminal CURRENT observations. Delayed
+polls retain their actual Count aperture. A later END appends
+FullSync for a separate interrupt and ACK check. The same tagged
+COPY and guard checks verify the transfer.
+
+```sh
+gmake -C tests/rdp_load_pipe N64_INST=/path/to/pinned/libdragon load-pipe-pair.z64
+python3 tools/check_rdp_load_pipe.py report.bin --summary --json measurements.json \
+  --timing-reference tests/rdp_load_pipe/pair-reference.json
+```
+
+The paired timing reference checks the two-upload-minus-one
+unread bytes before the second offer and the signed terminal
+CURRENT bracket in each gap and PipeSync condition.
+[Console qualification](qualification.md#two-upload-end-spacing)
+
 ### Two RGBA16 uploads before COPY readback
 
 The standalone `tmem-dependency.z64` uses private RGBA16
