@@ -14,6 +14,7 @@ until it has been run under those conditions.
 | 20–31 | `count-read-cost-n64-01` | Six warm cached CPU Count producer/consumer arms, two extremes per arm |
 | 32–35 | [D-cache index writeback and invalidate](cpu.md#d-cache-index-writeback-and-invalidate-timing) | All 512 indices resident with four dirty populations, signed timing, exact writeback/refill checks and RCP activity witnesses |
 | Standalone | [Indexed D-cache writeback placement and ordered reads](memory.md#indexed-d-cache-writeback-placement-and-ordered-reads) | Matched dirty-line placement, VI phase and first KSEG1 backing/distinct read versus SYNC |
+| 40–56 | [Wide integer and control flow](cpu.md#wide-integer-and-control-flow-checks) | Exact 64-bit ALU, compare, shift, multiply and divide results, paired byte walks, and delay-slot and tail-jump controls |
 | 100–199 | [Boot measurements](boot.md) | ELF entry and first C statement, boot metadata, runtime init and raw CP0/RCP state. Early open-IPL3 capture is optional |
 | Standalone | [RDRAM before the Stage 1 clear](boot.md#rdram-before-the-stage-1-clear) | Cold pre-clear base-memory and Expansion Pak contents, loaded-image and initialized-data controls, and SDK clear |
 | 200–201 | SP DMA skip/stride | CPU launch, both directions, two aligned rows, untouched gaps and final cursor/LEN |
@@ -115,6 +116,7 @@ until it has been run under those conditions.
 | 510–544 | Live PIF and controller detection | Individual and batched INFO, neutral READ, and reset/identify. Check absent response flags and retained bytes. Compare NTSC completion brackets for each command and controller count |
 | 545–546 | [SI read destination visibility](si.md#si-read-destination-visibility) | Known physical sentinel, cached command alias, BUSY and MI.SI brackets, both DMA directions, and detected controller presence |
 | 585 | [Cartridge EEPROM write timing](si.md#cartridge-eeprom-write-timing) | Isolated EEPROM scratch, paired write-reply gaps and packet shapes, readiness bounds, 12 ms pacing, and verified restoration |
+| 586–587 | [SI completion during CPU polling](si.md#si-completion-during-cpu-polling) | Matched bounded waits for an SI callback, with a NOP or a Count read in the polling loop |
 | 600 | IPL3 compressed-loading prerequisite | PI RDRAM address readback during a cartridge DMA launched with a KSEG0 destination |
 | 699 | [Paired FR modes for COP1 packing](cpu.md#paired-fr-modes-for-cop1-packing) | Identical hot packing kernels under FR=0 and FR=1, signed dependency and operand contrasts, packed words and COP1 state restoration |
 | 700–763 | `reference-cache-cop1-n64-01/02` | Integer and COP1 memory timing with invalid, hot, clean-conflict and dirty-conflict lines, plus load, store and dirty-victim checks |

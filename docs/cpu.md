@@ -4,6 +4,29 @@ ID 1 exercises exception recovery. IDs 3–9 and 14 check WatchLo, and IDs 10–
 visibility after SP DMA. IDs 20–31 measure a CP0 producer-to-consumer
 delay, and IDs 36–38 check ERET. ID 699 pairs FR=0 and FR=1 packing schedules. IDs 700–780 check COP1 data-cache and arithmetic timing. IDs 781–795 check integer LW refill history and the adjacent load-use delay. IDs 796–797 time mixed COP1 matrix packing and its individual dependencies. IDs 798–799 measure clean refills across 2 KiB RDRAM pages. Use the stable IDs when comparing the screen, USB text, or binary report. [Result formats](results.md) · [CPU tests](../src/cpu.c)
 
+## Wide integer and control-flow checks
+
+IDs 40–56 execute fixed VR4300 instruction sequences. The assembly stores
+wide results in big-endian order. The checker compares each 32-bit word
+and reports the first mismatch, so it can still diagnose a guest with
+broken 64-bit comparison.
+
+| IDs | Checks |
+| --- | --- |
+| 40–44 | Doubleword load/store control, carry and borrow across bit 32, immediate sign extension, and left, logical right and arithmetic right shifts by 32 |
+| 45 | Signed and unsigned order with bit 63 set, plus positive values whose low-word order reverses their full-width order |
+| 46–49 | Both halves of signed and unsigned multiplies, including the divide-by-ten reciprocal, and the signed and unsigned quotient and remainder from division by ten |
+| 50–51 | Matched NUL-terminated byte walks. The pointer increment and final subtract use word or doubleword instructions, including in the return delay slot |
+| 52–54 | Direct and indirect tail jumps and a forward branch past an early return. The returned values witness the jump and return delay slots |
+| 55–56 | A linked call followed by a stack-restoring tail jump, and a cold block after the only return that branches back to it |
+
+The byte-walk pair reproduces the instruction shape Newlib selects for
+MIPS `strlen`. These tests use ordinary 32-bit guest addresses with
+both instruction widths. The tail-jump cases share a leaf that returns
+to the original caller. IDs 55 and 56 place a reserved instruction after
+the reachable code to catch fallthrough.
+[Test cases](../src/cpu_integer.c) · [Instruction sequences](../src/cpu_integer_program.S)
+
 ## Breakpoint recovery
 
 ID 1 deliberately executes `break 0`. The SDK unwinds the exception frame and returns into the suite's recovery trampoline. The test reports **EXPECTED** with Cause.ExcCode 9 after verifying that its cleanup callback wrote `AC640001`. [Exception handler](../src/fault.c) · [Recovery trampoline](../src/fault_entry.S)

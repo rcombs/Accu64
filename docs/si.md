@@ -895,6 +895,20 @@ SI stays masked through the final ACK and a 131,072-Count
 window that checks and acknowledges any duplicate completion.
 [Console qualification](qualification.md#si-completion-ownership)
 
+## SI completion during CPU polling
+
+IDs 586 and 587 queue the same empty Joybus transaction. The SDK's normal
+SI handler services both DMA directions and sets a completion flag through
+the callback. The guest polls only that RAM flag for up to 131,072 iterations.
+The second arm reads CP0 Count before checking the flag each time. The first
+arm executes a NOP at the same point. Both report whether the callback ran
+by the end of the loop.
+
+The cleanup has its own bounded Count-based drain and restores SI_DRAM
+once the callback has run. Any completion during cleanup comes after the
+scored sample. The tests use an empty PIF command and need no controller.
+[Test cases](../src/si_irq_wait.c) · [Polling loops](../src/si_irq_wait_program.S)
+
 ## Cartridge EEPROM write timing
 
 ID 585 is an on-demand Joybus channel 4 test. It probes EEPROM
