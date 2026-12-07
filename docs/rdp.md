@@ -2447,6 +2447,36 @@ unread bytes before the second offer and the signed terminal
 CURRENT bracket in each gap and PipeSync condition.
 [Console qualification](qualification.md#two-upload-end-spacing)
 
+#### Transfer size before the second END
+
+`load-pipe-size.z64` uses the two-upload schedule for width-one RGBA16
+LoadBlock at 2,048 bytes/DXT `0x100` and 3,200 bytes/DXT `0x067`.
+Both have a 2 KiB-aligned source control. The 2,048-byte profiles
+also visit page offsets `0x0C8` and `0x3C8`; the 3,200-byte profiles
+also visit `0x740`. The patterned sources and COPY destination are
+private. The guest attests the actual source address and LoadBlock
+words for each layout, with SP halted, VI stopped and AI idle.
+
+Both 384- and 1,024-Count gaps use the original four arms and
+reciprocal passes. The pre-second sample retains Count, CURRENT,
+END, STATUS, TMEM counter and raw MI. The size comparison reports
+signed 3,200-minus-2,048-byte cursor, TMEM and timing differences
+at aligned addresses. The qualification check uses the actual
+pre-second aperture, unread bytes, TMEM_BUSY and whether the TMEM
+counter advanced. Raw MI.DP must remain clear until the separate
+FullSync. Absolute Counter deltas, terminal CURRENT and the
+FullSync edge retain separate observations. A post-final cut
+starting more than 128 Count late is flagged with its actual
+bracket. The cursor, status and IRQ checks still apply to that cut.
+
+```sh
+gmake -C tests/rdp_load_pipe N64_INST=/path/to/pinned/libdragon load-pipe-size.z64
+python3 tools/check_rdp_load_pipe.py report.bin --summary --json measurements.json \
+  --timing-reference tests/rdp_load_pipe/size-reference.json
+```
+
+[Console qualification](qualification.md#two-upload-transfer-size)
+
 #### TMEM_BUSY and GCLK around the two END offers
 
 The `load-pipe-status-*.z64` variants reuse the two-upload command
