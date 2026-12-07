@@ -4710,6 +4710,42 @@ byte-for-byte and retains its separate score.
 
 The validation archive is indexed by the standalone ROM SHA-256.
 
+## CPU-primary IMEM DMA with an incoming DMEM successor
+
+Standalone ROM
+`7bf42d4d12cc9e8ff6ebc0e9ac3cf649127d09feb3ff67877523cf66ecf185f1`
+passed all 32 functional arms on each of two direct SC64 NTSC cold
+boots with Expansion Pak and four neutral ports. Every queued arm
+observed BUSY before the offer and BUSY plus FULL after it. The
+queued DMEM payload and guards pass and both terminal LEN aliases
+read `01000FF8`; the primary-only controls read `00000FF8`.
+The two quickest loaded cases sampled the primary's endpoint in
+the later post-offer MFC0 fields on both cold boots, while the
+earlier status and flags still showed FULL and BUSY. The raw
+sequential observations retain that aperture.
+
+| CPU primary rows × bytes | N64 queued BREAK from release, Cause-only | N64 queued LW interval | ares queued LW interval | Mupen queued LW interval |
+| --- | ---: | ---: | ---: | ---: |
+| 256 × 8 | +2,359…+2,408 | 2,327–2,369 | 388–393 | 167–199 |
+| 32 × 64 | +299…+390 | 266–284 | 218–220 | 176–199 |
+| 4 × 512 | +235…+319 | 191–205 | 177–199 | 175–199 |
+| 1 × 2,048 | +235…+317 | 191–205 | 118–140 | 176–199 |
+
+Timings are CPU Count. The LW sampler records status separately
+after the read. A BREAK already pending at its first Cause sample
+has a wider aperture. Pinned ares `d8fd6432` passes the functional
+checks. Pinned Mupen source `399d537a` copies both payloads with
+the correct terminal cursors and BREAK/ACK. It misses FULL on
+every queued offer and retains the primary LEN aliases in all 16
+queued arms. Its pre-offer cursor is already at the primary
+endpoint while BUSY remains set. This result applies to the
+authored geometries, with the longer wrapping CPU and RSP primary
+fixtures remaining independent. The archive indexed by ROM hash
+retains matched and absolute timings, raw captures and loaded
+component pins.
+[Fixture and decoder](rsp.md#cpu-owned-imem-primary-with-an-incoming-dmem-successor)
+
+
 ## Queued SP DMA address rewrites
 
 Two independent cold NTSC N64 boots with an Expansion Pak and
@@ -4969,6 +5005,13 @@ flagged a P2 reply or presence mismatch in #539. A main repeat
 captured the documented #1144 mixed snapshot. All four transcripts
 are retained. The default ROMs differ only in the displayed revision
 and header checksum. The existing scoring bounds stay in effect.
+A later same-binary Angrylion diagnostic tested the empty-row
+guard against this exact ROM. With the guard off, the native
+packet is byte-identical to the selected failure. With it on,
+all six trials pass, the first four trial records are byte-identical
+to guard-off, and the reversed-T arms each retain all 2,048 tags.
+The detached comparison is under the ROM hash with suffix
+`-empty-rows-ab` in the validation archive.
 [Fixture and decoder](rdp.md#yuv4-loadtile-with-reversed-t)
 
 ## 4-bit LoadTile around a draw burst

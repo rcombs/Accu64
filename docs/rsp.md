@@ -800,6 +800,36 @@ scores the 256×8 completion interval and its matched contrast
 with the single-row case. BUSY and IP2 are sampled separately.
 [Console qualification](qualification.md#fixed-address-sp-dma-row-geometry)
 
+### CPU-owned IMEM primary with an incoming DMEM successor
+
+The standalone `sp-cpu-queue.z64` starts the same 2 KiB aligned
+IMEM transfer from the CPU in four row geometries. The released
+RSP offers two 32-byte DMEM rows with a 16-byte source gap.
+The gap gives the successor a distinct terminal LEN from the
+primary. A matched arm replaces the SP address and LEN offers
+with NOPs. One observer polls cached CPU Cause for BREAK. The
+other first brackets a single uncached IMEM LW and its dependent
+consume, then polls Cause. Both use the same RSP instruction
+schedule, source layout and quiet device setup.
+
+The RSP logs BUSY, FULL, both cursors and both LEN aliases on
+either side of its offer. These reads are sequential. The
+decoder grades pre-offer ownership and immediate admission
+separately, and retains the later cursor sample as telemetry.
+The CPU checks the terminal cursors and length aliases, both
+payloads, guards, BREAK, raw MI.SP, Cause.IP2 and ACK. Signed
+Count measurements and paired differences remain independent
+of functional scoring.
+
+```sh
+gmake -C tests/sp_cpu_queue N64_INST=/path/to/pinned/libdragon
+python3 tools/check_sp_cpu_queue.py report.bin --check \
+    --reference cold-a/report.bin --reference cold-b/report.bin
+```
+
+[Console qualification](qualification.md#cpu-primary-imem-dma-with-an-incoming-dmem-successor)
+
+
 ### Wrapping IMEM DMA at paired refresh phases
 
 ID 1045 shares #1044's maximal read and post-offer replacement
