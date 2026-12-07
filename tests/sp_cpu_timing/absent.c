@@ -120,8 +120,9 @@ int main(void)
         fence();
     }
     enable_interrupts();
-    report.ready = 1;
     data_cache_hit_writeback(&report, sizeof report);
+    report.ready = 1;
+    data_cache_hit_writeback(&report, 16);
     if (usb_initialize())
         usb_write(DATATYPE_RAWBINARY, &report, sizeof report);
     for (;;) {}
