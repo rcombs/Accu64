@@ -13,6 +13,11 @@ ROW = struct.Struct(">14I")
 VISITS = 4
 COMMANDS = (0, 0x800, 0x2000, 0x1000)
 NAMES = ("zero", "dp_ack", "select", "deselect")
+# Two independent direct NTSC cold runs with a primed length of 15.
+QUALIFIED_READBACK = {
+    "0000": [0x00f], "0800": [0x00f], "2000": [0x20f], "1000": [0x00f],
+    "000f": [0x00f], "080f": [0x00f], "200f": [0x20f], "100f": [0x00f],
+}
 AXES = tuple(product(range(VISITS), (False, True), NAMES))
 QUIET = ("sp_status", "sp_full", "sp_busy", "sp_pc", "dpc_start", "dpc_end", "dpc_current",
          "dpc_status", "mi", "mode", "vi", "h_start", "ai_control", "ai_len", "ai_status", "pi", "si")
@@ -96,8 +101,7 @@ def main():
         report = decode(args.packet.read_bytes())
         errors = functional(report)
         values = readbacks(report)
-        report.update(functional_issues=errors, readbacks=values)
-        failures = []
+        expected = QUALIFIED_READBACK
         if args.reference:
             refs = [decode(path.read_bytes()) for path in args.reference]
             if any(functional(x) for x in refs) or len({x["sha256"] for x in refs}) != len(refs):
@@ -105,10 +109,8 @@ def main():
             expected = readbacks(refs[0])
             if any(readbacks(x) != expected for x in refs) or any(len(words) != 1 for words in expected.values()):
                 raise ValueError("Console references disagree or have multiple values")
-            failures = command_failures(values, expected)
-            report.update(reference=expected, readback_issues=failures)
-        elif args.check:
-            p.error("--check requires two cold console --reference packets")
+        failures = command_failures(values, expected)
+        report.update(functional_issues=errors, readbacks=values, reference=expected, readback_issues=failures)
     except (OSError, ValueError) as error:
         p.exit(1, f"{error}\n")
     print(json.dumps(report, indent=2, sort_keys=True))
