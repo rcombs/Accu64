@@ -161,6 +161,57 @@ comparisons are in
 `Accu64Validation/runs/350be7a4a4b6ec02c18775dbcbd584ea9ed590c35b2a07778b92fcfd1fb05f47/`.
 [Fixture and decoder](rdp.md#vi-scanout-across-a-pending-rdp-wrap)
 
+## Live RSP cursors during wrapping IMEM DMA
+
+Two direct SummerCart64 NTSC cold boots of ROM
+`edb49846e8893030b014d4b11d74f0954078ebcad8a312bb2a84831499d40000`
+used libdragon `e356bf3f56f7`, an Expansion Pak and four neutral
+controllers. Four reciprocal visits per boot exercised one and
+256 incoming rows at the same source `0276A8` and local `1658`.
+Each row is 4,096 bytes, separated by a 4,088-byte source skip.
+All arms reached BREAK at `604`. CPU and RSP agree on final
+MEM `1658` and DRAM `0286A8` or `225EB0`. All guard checks
+and the complete final IMEM image pass independently.
+
+Every physical live bracket is coherent. The one-row arm has
+9–13 BUSY samples. All 176 samples are BUSY in each 256-row arm,
+which reaches row 21 with 86,528–88,576 payload bytes observed.
+There are 32–40 stable, progressed brackets per wrapped run.
+At callback return, the wrapped arm still has SP DMA BUSY.
+
+| Release to SP callback | N64 Count | Pinned ares Count | Pinned Mupen Count |
+| --- | ---: | ---: | ---: |
+| One row | 3,132…3,749 | 2,779…3,418 | 280…965 |
+| Wrapped 256 rows | 10,499…11,510 | 12,643…13,118 | 117…570 |
+| Wrapped minus one, paired | +7,118…+8,116 | +9,545…+10,027 | −456…+1 |
+
+Both engines use the same Accu64 ROM. The earlier selection is pinned
+by lock `72b89fab2784484eca2be9198b6dbe4222f4c237e0093684880a03948a7104ec`.
+It preserves final data and guards. Pinned Mupen exposes zero BUSY
+samples in either arm. Pinned ares reports 148 off-grid brackets
+in each wrapped run. The promoted ares projection, pinned by
+`aca4e6835e0dbbbc1dc7ccc2d1ec5f37b935ff17a5612c3a795fe52760d8baa5`,
+clears those wrapped cursor errors. Only sampled address words
+differ in the two ares packets. The wrapped callback remains
++1,133…+2,619 Count late relative to the physical envelope.
+Both ares builds expose BUSY with a stationary submitted
+address in the one-row control.
+
+The fixed loop and RAM placement are original Accu64 code and
+data. Timing is qualified on this ROM. The earlier physical
+comparison used a different loop and supplied the test motivation.
+
+The initial main startup batch saw the documented #558 transient
+with a port-2 no-response on the last four-port reset trial.
+The unchanged main ROM passed #558 on a new cold boot and
+matched all 853 outcomes from the candidate. The strict #1157
+checker found the known −808-byte opening on the repeat main
+boot and passed on the candidate. All three runs are retained.
+The exact ROM, both physical USB wires, pinned and projected
+native packets and signed comparisons are in
+`Accu64Validation/runs/edb49846e8893030b014d4b11d74f0954078ebcad8a312bb2a84831499d40000/`.
+[Fixture and decoder](rsp.md#live-rsp-cursors-during-wrapping-imem-dma)
+
 ## Cold boot phase and drift
 
 Six original NTSC N64 runs used direct SummerCart64, Expansion Pak,
