@@ -1861,6 +1861,43 @@ python3 -B tools/check_sp_dma_sustained.py report.bin \
 [Console qualification](qualification.md#sustained-dmem-dma-cpu-ring-placement)
 
 
+### Clean D-cache refills during wrapping DMEM DMA
+
+The standalone `sp-dma-cache-refill.z64` shares the sustained
+fixture's RSP program, wrapped transfer, drained DPC check, and
+visible or H_START-zero launch at NTSC halfline 192. At
++16,384 or +106,496 Count, the CPU primes the same 48 clean
+16-byte lines at `335840`. Both arms execute 48 Hit Invalidate D
+operations. The cold arm addresses the primed tags and the warm
+arm addresses different tags at the same indices. The timed
+load loop, addresses, checksum and opcode cadence are identical.
+The CPU reads one word per line without stack or data stores in
+the loop. Four visits reciprocate warm and cold order.
+
+The guest saves Count and SP_DRAM_ADDR on either side of the
+loop, plus full SP, DPC, MI and beam snapshots before and after.
+The shared nominal cuts follow +16,384 and +32,768 Count after
+the initial deadline. The decoder keeps each actual aperture and
+subtracts the initial cold-minus-warm payload difference from the
+later paired difference. A cut after drain has no active-rate or
+paired payload estimate. Region labels describe which 1 MiB
+address ranges the CPU and DMA touched in the observed aperture.
+
+```sh
+gmake -C tests/sp_dma_sustained N64_INST=/path/to/pinned/libdragon sp-dma-cache-refill.z64
+python3 -B tools/check_sp_dma_cache_refill.py report.bin \
+    --reference cold-a/report.bin --reference cold-b/report.bin --check-timing
+```
+
+Functional checks cover payload, DRAM guards, live cursor
+coherence when available, and SP BREAK, IRQ and ACK. The optional
+comparison separately reports paired CPU Count, DMA residency
+and the first common-cut payload against independent cold
+captures. The two visit orders retain their own payload bands.
+
+[Console qualification](qualification.md#clean-d-cache-refills-during-wrapping-dmem-dma)
+
+
 ### Maximal DMEM DMA across the 4 MiB boundary
 
 ID 1036 keeps VI at the zero horizontal window with the same

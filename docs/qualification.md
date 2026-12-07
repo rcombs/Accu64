@@ -8406,6 +8406,56 @@ source-line metadata and retain identical stripped ELFs.
 [Fixture and decoder](rsp.md#sustained-dmem-dma-cpu-ring-placement)
 
 
+## Clean D-cache refills during wrapping DMEM DMA
+
+ROM `cd0e68917e1475ce3d8a5dcc615534c94716629a1bb316667dde9b33c2c3ea8d`
+passed all 16 arms on each of three direct SummerCart64 NTSC
+cold boots with Expansion Pak and four neutral ports. All eight
+paired load bursts per boot had coherent live DMA cursors.
+The warm loop took 120–121 Count across all three. The first
+common cut was +32,768 Count for the early visits and +122,880
+for the late visits. Both arms’ first-cut Count apertures
+overlapped in all 24 pairs. The payload contrast subtracts the
+cold-minus-warm difference at the initial snapshot.
+
+| Aperture and display | Cold minus warm, CPU Count | Warm-first adjusted bytes | Cold-first adjusted bytes |
+| --- | ---: | ---: | ---: |
+| Early, blank | +1,700…+1,701 | +768…+4,952 | −5,512…−1,712 |
+| Early, visible | +1,732…+1,850 | −8,080…−4,240 | −7,312…−3,720 |
+| Late, blank | +1,353…+1,401 | −8,592…−4,872 | −8,336…−4,616 |
+| Late, visible | +1,393…+1,432 | −7,696…−4,936 | −7,824…−5,192 |
+
+The early blank signs recur in both reciprocal visits on each
+boot. Visit order is an observed association. The fixture
+does not isolate its cause. The later blank pairs drained by
+the second common cut. The early and late bursts put the SP
+cursor in different and same 1 MiB regions relative to the
+CPU lines, respectively. Aperture and source region vary
+together.
+
+The earlier supplied physical ROM `0fb7419b…` and packet
+`caaf3a15…` also verify with the decoder and reproduce both
+early blank directions. The timing comparison uses the three
+cold packets from the integrated ROM. Both selected engines
+pass the functional checks but produce only +1,127…+1,129
+CPU Count of paired refill cost. Ares has active bursts and
+every adjusted first-cut interval includes zero. Seven of those
+eight intervals miss the corresponding physical band. Mupen
+has drained before the first aperture, so no live payload pair
+is available. The archive retains the exact signed residuals,
+raw Count and cursor samples, and reference lock `d371ea65…`.
+
+| Raw packet | SHA-256 |
+| --- | --- |
+| N64 A | `498439c03225780ee847c46270d1cf4450fc02815cb507f45d3cd87e70feaffb` |
+| N64 B | `8f701fbdc0b047740053ffae990ca0a60ab404835d83d40b4ffa11480c5754be` |
+| N64 C | `941e425fa9789bb61bdd8f5d98ca085fa66b4fcb891e4ac53bad8eb5c9eb0386` |
+| ares | `8bf6beab40a2b769d0bca3bc6b7fc9e0118ec46dc4e65364b4ff90eb92073c75` |
+| Mupen64Plus | `3c030f168a81e5829e77b5a2a0a13acfeb571d2810cf30e884d66ed18522c755` |
+
+[Fixture and decoder](rsp.md#clean-d-cache-refills-during-wrapping-dmem-dma)
+
+
 ## Phase-matched maximal DMEM DMA and RDRAM placement
 
 The scored ROM passed 96 #1035 trials across three cold
