@@ -94,6 +94,38 @@ settings.
 | 9 | | Unexpected MI.SP |
 | 10 | | Scalar register restore failed |
 
+## Staged addresses on a drained RD_LEN reload
+
+The standalone `sp-rdlen-reuse.z64` runs a 16-byte read followed by
+an 8-byte read. The first descriptor writes both address registers.
+The second is issued after the first has fully drained, with neither,
+just MEM_ADDR, just DRAM_ADDR, or both rewritten. Every rewrite mode
+runs with CPU→CPU, CPU→RSP, RSP→CPU and RSP→RSP issue, in forward and
+reverse order.
+
+Before the first read, the future reload initiator stages a distinct
+decoy pair without offering a length. The first read then programs
+the real pair through its own initiator. This distinguishes the
+shared staged addresses from an initiator-local copy. The address-only
+stage also checks that the preceding transfer's drained cursors and
+LEN readbacks remain visible.
+
+The CPU records both completed address pairs, both LEN aliases,
+HALT/BROKE, BUSY/FULL, raw MI.SP and the RSP's BREAK PC. The source
+tags change between reads, so the DMEM snapshots distinguish a fresh
+copy at the staged destination from one at the advanced address or
+the decoy. Leading and trailing DMEM guards, untouched qwords, the
+source and IMEM are checked for all arms. IDs 200–201 and 240–259
+cover stride. The FIFO address fixture covers writes while another
+descriptor owns the transfer.
+
+```sh
+gmake -C tests/sp_rdlen_reuse N64_INST=/path/to/pinned/libdragon
+python3 tools/check_sp_rdlen_reuse.py report.bin --json measurements.json
+```
+
+[Console qualification](qualification.md#staged-addresses-on-a-drained-rd_len-reload)
+
 ## BREAK and interrupt-on-BREAK visibility
 
 IDs 204–207 compare clearing an enabled `INTR_BREAK` and setting a
