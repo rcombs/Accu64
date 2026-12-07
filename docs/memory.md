@@ -439,6 +439,47 @@ also measures the first 8 KiB with only the endpoint VI_CURRENT
 read. Its matched ROMs preserve the original launch bracket and
 cache checks and record the actual endpoint read count.
 
+## Cached byte stores under AA scanout
+
+The standalone NTSC cartridge measures the first 8 KiB of a cached
+zero fill at a fixed beam. Each 16-byte destination line replaces a
+resident line exactly 8 KiB away. Both victim states install the same
+tags. The clean arm writes those tags back with Hit Writeback D before
+the run. The dirty arm leaves the tags resident and checks the old
+backing values before starting. The target and victim are in the same
+2 MiB RDRAM region, and the framebuffer is in a separate region. The
+cartridge requires an Expansion Pak.
+
+The byte loop advances one byte in four scalar issue slots and stores
+in the branch delay slot. The controls use one word store per line, with
+zero or 96 intervening NOPs. The cartridge primes the instruction cache
+before preparing the data cache. Start, 4 KiB, end and post-SYNC Count
+stamps stay in registers until after the workload. The midpoint adds a
+single control-flow boundary without a memory access. Each arm starts
+after sampling the 198→200 VI transition and records the actual launch
+bracket and ending halfline. It checks every target and victim word and
+both guard lines after writeback.
+
+All arms use a 320-wide progressive opaque RGBA16 framebuffer. Blanking
+only zeroes H_START. The two visible AA modes use the same aperture and
+geometry. A visible AA0 arm also clears the dither-filter bit. Mode,
+kernel and victim visits run in reciprocal orders. SP is halted and
+the RDP, AI, PI and SI are idle at both endpoints.
+
+```sh
+gmake -C tests/dcache_byte_vi N64_INST=/path/to/pinned/libdragon
+python3 tools/check_dcache_byte_vi.py report.bin \
+  --reference cold-a.bin cold-b.bin
+```
+
+Without references, the decoder checks setup, beam chronology and data.
+Supply two cold packets from the exact same ROM to grade AA0 minus blank
+and AA0 minus AA1 independently for each kernel and victim state. The
+JSON also retains both halves, the SYNC interval, absolute timing errors,
+AA1 minus blank, dither-filter and dirty-minus-clean contrasts. The
+bands describe this fixed layout and phase.
+[Console qualification](qualification.md#cached-byte-stores-under-aa-scanout)
+
 ## Indexed D-cache writeback placement and ordered reads
 
 The standalone `dcache-index-order.z64` sweeps all 512 resident
