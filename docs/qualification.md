@@ -1434,6 +1434,56 @@ packets, signed comparisons and default startup batches are in
 [Fixture and decoder](memory-map.md#cpu-opcode-fetches-and-dependent-loads-in-idle-sp-memory)
 
 
+## Automatic RDRAM MODE readback
+
+Standalone ROM
+`54bea05f193b5450d45a3e106b27b8f83850450d86bf5a1b9c7cd2ae3cf736af`
+completed on two independent cold direct SummerCart64 boots with
+8 MiB, NTSC, four neutral ports and libdragon `e356bf3f56f7`.
+Both runs tested four installed devices. All device sentinels
+and all 128 saved scratch words verified after restoring the
+boot's original automatic commands. RI automatic refresh stayed
+enabled. The first absent selector was read without a MODE write.
+
+| Submitted seed | Ascending raw pair decoded on N64 | Descending raw pair decoded on N64 |
+| --- | --- | --- |
+| 30 | 23→24 or 24→24 | 25→24 |
+| 31 | 24→25 | 25→25 |
+| 32 | 25→25 | 25→25 or 26→25 |
+
+Neither cold boot had a pair echo among its 88 sweep writes.
+The first and second decoded readings differed in 56 and 50 pairs,
+respectively. Across both boots, seeds 27–36 differed from both
+readbacks on every sweep. The first gated read spans 708–867 Count
+after the completed write bracket. At seed 31 approached from 28,
+the first code spans 22–25. At seed 31 approached from 34 it spans
+25–27. The delayed samples span 24–25 with either predecessor.
+The raw words and both read apertures remain in the packet.
+
+Pinned ares `841f2315` and Mupen `7752523d` each echo all 88
+sweep pairs and pass the restoration, scratch and idle-state
+checks. Mupen enters with MI repeat set. The guest parks it for
+the single-write interval, then reads back the original latch.
+The decoder qualifies repeatable non-echo seeds from the two
+cold references. Individual offsets, read-pair differences and
+rare readbacks remain observations.
+
+The fixture measures a quiet post-loader device. The archived
+stock 6102 pass and its rare raw second-read outlier are separate
+evidence, as is the manual data bit-survival curve.
+
+All 853 default startup outcomes matched by ID between main
+`42fd135` and candidate `ee4698b` on cold direct SC64. The
+candidate reproduced the known #1157 strict −808-byte opening
+from an archived pre-change boot. Both default ELFs differ only
+in the displayed revision. The #1157 bounds stay in effect.
+
+The exact ROM, two raw USB captures, pinned emulator packets,
+boot command ledger source and startup transcripts are archived at
+`Accu64Validation/runs/54bea05f193b5450d45a3e106b27b8f83850450d86bf5a1b9c7cd2ae3cf736af/`.
+[Fixture and decoder](memory-map.md#automatic-rdram-mode-readback)
+
+
 ## Untouched Expansion Pak windows
 
 Version 4 of the pre-clear probe used ROM
