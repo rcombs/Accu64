@@ -7,7 +7,7 @@
 
 enum {
     MAGIC = 0x44494f31, VIDEO_MODES = 3, PHASES = 3, LAYOUTS = 4, POPULATIONS = 3,
-    ORDERS = 3, VISITS = 2, VARIANTS = 2, GUARDS = 4, VI_REGS = 14,
+    VISITS = 2, VARIANTS = 2, GUARDS = 4, VI_REGS = 14,
     VI_CONTROL = 0x13016, H_VISIBLE = 0x006c02ec,
     BAD_VIDEO = 1, BAD_DEVICE = 2, BAD_PHASE = 4, BAD_DATA = 8,
 };
@@ -16,14 +16,28 @@ enum { LEADING, TRAILING, SPACED, SPLIT };
 enum { SYNC, BACKING, DISTINCT };
 enum { AI_LEN = 1, AI_CONTROL, AI_STATUS, AI_RATE };
 #define GUARD UINT32_C(0x8f61124d)
-#define PLAN_COUNT (LAYOUTS * POPULATIONS * ORDERS)
+#ifdef ACCU64_INDEX_ROWS
+enum { VERSION = 2, PLAN_COUNT = 5, HIGH_BANK = 0x080000, REPORT_BYTES = 26020 };
+enum { SAME_ROW = 2, SAME_BANK, OTHER_BANK, ROW_NEIGHBOR = INDICES - 1 - 128 };
+#else
+enum { VERSION = 1, PLAN_COUNT = LAYOUTS * POPULATIONS * 3, HIGH_BANK = 0x380000,
+       REPORT_BYTES = 186724 };
+enum { ORDERS = 3 };
+#endif
 
 static volatile uint32_t *const vi = (void *)0xa4400000, *const ai = (void *)0xa4500000;
 static volatile const uint32_t *const sp = (void *)0xa4040010, *const dp = (void *)0xa410000c;
 static volatile const uint32_t *const si = (void *)0xa4800018, *const pi = (void *)0xa4600010;
+#ifdef ACCU64_INDEX_ROWS
+/* Move launch in the opposite direction to the cached dwell. */
+static const unsigned ages[PHASES] = {0, 64, 1024};
+static const unsigned offsets[PHASES] = {1280, 1216, 256};
+static const unsigned lines[PHASES] = {192, 192, 192};
+#else
 static const unsigned counts[POPULATIONS] = {1, 2, 16};
 static const unsigned offsets[PHASES] = {256, 768, 1216};
 static const unsigned lines[PHASES] = {192, 192, 416};
+#endif
 
 struct bank {
     uint32_t padding[CACHE_BYTES / 4 - GUARDS], before[GUARDS];
@@ -40,7 +54,14 @@ struct trace {
     uint32_t issue_start, issue_end, order_start, order_end, final_sync, read_value;
     uint32_t pre_cache_errors, pre_back_errors, writeback_errors, invalid_errors;
 };
-struct config { uint32_t base, read; unsigned delay; int line; };
+struct config {
+    uint32_t base, read;
+    unsigned delay;
+    int line;
+#ifdef ACCU64_INDEX_ROWS
+    unsigned age;
+#endif
+};
 static _Alignas(16) struct config config;
 _Static_assert(sizeof(struct trace) == TRACE_BYTES, "Assembly trace size");
 _Static_assert(offsetof(struct trace, final_sync) == AT_FINAL_SYNC &&
@@ -57,7 +78,7 @@ static _Alignas(16) struct {
     uint32_t vi[VI_REGS];
     struct trial trials[VISITS][VIDEO_MODES][PHASES][PLAN_COUNT][VARIANTS];
 } report;
-_Static_assert(sizeof(struct trial) == 144 && sizeof report == 186724, "USB report layout");
+_Static_assert(sizeof(struct trial) == 144 && sizeof report == REPORT_BYTES, "USB report layout");
 
 extern unsigned index_order_work(volatile uint32_t *, volatile struct trace *,
                                  volatile struct config *);
@@ -203,6 +224,22 @@ static unsigned measure(volatile struct trial *r, unsigned video, unsigned phase
     const unsigned last = index_of(layout, count, count - 1);
     const uint32_t backing = (p[last] & ~1u) | 0x20000000;
     volatile struct config *const c = UncachedAddr(&config);
+#ifdef ACCU64_INDEX_ROWS
+    *c = (struct config){.base = (uintptr_t)bank_low.line, .delay = offsets[phase],
+                         .line = video == OFF ? -1 : lines[phase]};
+    c->age = ages[phase];
+    if (order == BACKING)
+        c->read = backing;
+    r->expected_read = order == BACKING ? (dirty ? DIRTY_TAG : BACKING_TAG) ^ last : 0;
+    if (order >= SAME_ROW) {
+        const unsigned index = order == SAME_BANK ? ROW_NEIGHBOR : last;
+        const bool alternate = order == OTHER_BANK;
+        c->read = (uintptr_t)&(alternate ? high : low)->line[index][2];
+        r->expected_read = neighbor(alternate, index, 2);
+    }
+    r->dirty = dirty ? count : 0;
+    r->read_address = c->read;
+#else
     *c = (struct config){(uintptr_t)bank_low.line, 0, offsets[phase], video == OFF ? -1 : lines[phase]};
     if (order == BACKING)
         c->read = backing;
@@ -212,6 +249,7 @@ static unsigned measure(volatile struct trial *r, unsigned video, unsigned phase
     r->read_address = c->read;
     r->expected_read = order == SYNC ? 0 : (order == DISTINCT ? OTHER_WORD :
                                            (dirty ? DIRTY_TAG : BACKING_TAG) ^ last);
+#endif
     sync_bus();
     r->before = devices();
     if (!quiet(r->before, video))
@@ -230,7 +268,7 @@ int main(void)
     data_cache_hit_writeback_invalidate(&report, sizeof report);
     volatile typeof(report) *const r = UncachedAddr(&report);
     r->magic = MAGIC;
-    r->version = 1;
+    r->version = VERSION;
     r->tv = get_tv_type();
     r->stride = sizeof(struct trial);
     r->low = PhysicalAddr(bank_low.line);
@@ -238,7 +276,7 @@ int main(void)
     r->distinct = PhysicalAddr(&bank_high.distinct);
     r->screen = PhysicalAddr(screen);
     disable_interrupts();
-    if (r->tv != TV_NTSC || r->low != 0x180000 || r->high != 0x380000 || !drain_empty_ai()) {
+    if (r->tv != TV_NTSC || r->low != 0x180000 || r->high != HIGH_BANK || !drain_empty_ai()) {
         r->failed = BAD_DEVICE;
     } else {
         volatile uint16_t *const scan = UncachedAddr(screen);
@@ -256,9 +294,13 @@ int main(void)
                 for (unsigned phase = 0; phase < PHASES && !r->failed; ++phase)
                     for (unsigned slot = 0; slot < PLAN_COUNT && !r->failed; ++slot) {
                         const unsigned cell = visit & 1 ? PLAN_COUNT - 1 - slot : slot;
+#ifdef ACCU64_INDEX_ROWS
+                        const unsigned layout = TRAILING, order = cell, count = 1;
+#else
                         const unsigned layout = cell / (POPULATIONS * ORDERS);
                         const unsigned order = cell % ORDERS;
                         const unsigned count = counts[cell / ORDERS % POPULATIONS];
+#endif
                         for (unsigned a = 0; a < VARIANTS; ++a) {
                             const bool dirty = (a ^ (visit & 1));
                             volatile struct trial *const t = &r->trials[visit][video][phase][cell][dirty];

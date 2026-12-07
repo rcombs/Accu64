@@ -57,6 +57,10 @@ index_order_work:
     lw      $t0,CONF_BASE($a2)
     lw      $a3,CONF_READ($a2)
     lw      $t6,CONF_DELAY($a2)
+#ifdef ACCU64_INDEX_ROWS
+    lw      $t9,CONF_AGE($a2)
+    mtlo    $t9                 /* Keep the dwell across the beam poll. */
+#endif
     addiu   $t1,$t0,CACHE_BYTES
     la      $t7,order_sync
     beqz    $a3,4f
@@ -118,6 +122,15 @@ measure:
     bne     $t0,$t1,6b
      nop
     mfc0    $t3,$9
+#ifdef ACCU64_INDEX_ROWS
+    mflo    $t9
+settle_age:
+    mfc0    $v1,$9
+    subu    $v0,$v1,$t3
+    sltu    $v0,$v0,$t9
+    bnez    $v0,settle_age
+     nop
+#endif
     jr      $t7
      nop
 

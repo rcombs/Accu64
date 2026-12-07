@@ -18,6 +18,12 @@ ORDERS = ("sync", "backing", "distinct")
 CASES = tuple(product(LAYOUTS, POPULATIONS, ORDERS))
 ARM_COUNT = VISITS * len(VIDEO) * len(PHASES) * len(CASES) * 2
 SIZE = HEADER.size + ARM_COUNT * TRIAL.size
+ROW_ORDERS = ("sync", "backing", "same_row", "same_bank", "other_bank")
+ROW_CASES = tuple(("trailing", 1, order) for order in ROW_ORDERS)
+ROW_PHASES = ((192, 1280), (192, 1216), (192, 256))
+AGES = (0, 64, 1024)
+ROW_ARMS = VISITS * len(VIDEO) * len(ROW_PHASES) * len(ROW_CASES) * 2
+ROW_SIZE = HEADER.size + ROW_ARMS * TRIAL.size
 
 TRACE = ("edge_lo", "edge_hi", "previous_line", "current_line", "issue_start",
          "issue_end", "order_start", "order_end", "final_sync", "value",
@@ -33,13 +39,16 @@ def elapsed(end, begin):
 
 
 def decode(raw):
-    if len(raw) != SIZE:
-        raise ValueError(f"Expected {SIZE} bytes, got {len(raw)}")
+    if len(raw) not in (SIZE, ROW_SIZE):
+        raise ValueError(f"Invalid CACHE 0x01 placement report size {len(raw)}")
     h = HEADER.unpack_from(raw)
-    if (h[:3], h[6], h[7:9]) != ((0x44494f31, 1, 1), TRIAL.size, (0x180000, 0x380000)):
+    locality = len(raw) == ROW_SIZE
+    version, high = (2, 0x080000) if locality else (1, 0x380000)
+    cases = ROW_CASES if locality else CASES
+    if (h[:3], h[6], h[7:9]) != ((0x44494f31, version, 1), TRIAL.size, (0x180000, high)):
         raise ValueError("Invalid CACHE 0x01 placement report header")
     rows = []
-    axes = product(range(VISITS), VIDEO, range(len(PHASES)), CASES, (False, True))
+    axes = product(range(VISITS), VIDEO, range(len(PHASES)), cases, (False, True))
     for ((visit, video, phase, (layout, count, order), dirty), words) in zip(
             axes, TRIAL.iter_unpack(raw[HEADER.size:]), strict=True):
         trace = dict(zip(TRACE, words[:14], strict=True))
@@ -56,8 +65,11 @@ def decode(raw):
         row.update(visit=visit, video=video, phase=phase, layout=layout, count=count, order=order,
                    treatment=dirty, trace=trace, before=before, after=after,
                    alignment=alignment, timing=periods)
+        if locality:
+            row["requested_dwell"] = AGES[phase]
+            row["order_alignment"] = [elapsed(trace["order_start"], trace[k]) for k in ("edge_hi", "edge_lo")]
         rows.append(row)
-    return dict(failed=h[3], tv=h[4], complete=h[5], low=h[7], high=h[8], distinct=h[9],
+    return dict(version=version, failed=h[3], tv=h[4], complete=h[5], low=h[7], high=h[8], distinct=h[9],
                 screen=h[10], vi=list(h[11:]), rows=rows)
 
 
@@ -69,8 +81,10 @@ def quiet(d, video):
 
 
 def check(data):
-    if (data["failed"], data["tv"], data["complete"]) != (0, 1, ARM_COUNT):
-        return [f"Incomplete capture (state {data['failed']}, {data['complete']}/{ARM_COUNT} arms)"]
+    locality = data["version"] == 2
+    arm_count, cases, phases = (ROW_ARMS, ROW_CASES, ROW_PHASES) if locality else (ARM_COUNT, CASES, PHASES)
+    if (data["failed"], data["tv"], data["complete"]) != (0, 1, arm_count):
+        return [f"Incomplete capture (state {data['failed']}, {data['complete']}/{arm_count} arms)"]
     errors = []
     if any(data["vi"][i] != v for i, v in HEADER_VI.items()) or data["vi"][1] != data["screen"]:
         errors.append("Programmed NTSC geometry differs")
@@ -81,20 +95,21 @@ def check(data):
             r[k] for k in ("visit", "video", "phase", "layout", "count", "order", "treatment"))
         label = f"{visit + 1} {video} phase {phase + 1} {layout} {n} {order} dirty={dirty}"
         video_slot = VIDEO.index(video)
-        cell = CASES.index((layout, n, order))
+        cell = cases.index((layout, n, order))
         if visit & 1:
-            cell, video_slot = len(CASES) - 1 - cell, len(VIDEO) - 1 - video_slot
-        expected_sequence = 1 + (((visit * len(VIDEO) + video_slot) * len(PHASES) + phase) *
-                                 len(CASES) + cell) * 2 + (dirty ^ (visit & 1))
+            cell, video_slot = len(cases) - 1 - cell, len(VIDEO) - 1 - video_slot
+        expected_sequence = 1 + (((visit * len(VIDEO) + video_slot) * len(phases) + phase) *
+                                 len(cases) + cell) * 2 + (dirty ^ (visit & 1))
         if r["sequence"] != expected_sequence or r["dirty"] != (n if dirty else 0):
             errors.append(f"{label}: trial order or dirty population")
         trace = r["trace"]
-        target_line, delay = PHASES[phase]
+        target_line, delay = phases[phase]
         beam = [trace[k] for k in ("previous_line", "current_line")]
         if ((video == "off" and beam != [0xffffffff, 0xffffffff])
                 or (video != "off" and [value & 0x3fe for value in beam] != [target_line - 2, target_line])
                 or not delay <= r["alignment"][0] <= r["alignment"][1] <= delay + 256
-                or any(value < 0 for value in r["timing"].values())):
+                or any(value < 0 for value in r["timing"].values())
+                or (locality and not AGES[phase] <= r["timing"]["dispatch"] <= AGES[phase] + 32)):
             errors.append(f"{label}: phase or Count ordering")
         if not quiet(r["before"], video) or not quiet(r["after"], video):
             errors.append(f"{label}: idle devices or aperture")
@@ -105,6 +120,11 @@ def check(data):
         if order == "backing":
             expected = (0x79b24000 if dirty else 0x3268c000) ^ last
             address = 0xa0000000 | (bank + 16 * last)
+        elif locality and order in ROW_ORDERS[2:]:
+            index = 383 if order == "same_bank" else last
+            alternate = order == "other_bank"
+            expected = 0x1c38e502 ^ (alternate << 28) ^ (index << 5) ^ 2
+            address = 0xa0000000 | ((data["high"] if alternate else data["low"]) + index * 16 + 8)
         elif order == "distinct":
             expected, address = 0xa6b19d47, 0xa0000000 | data["distinct"]
         else:
@@ -122,8 +142,18 @@ def paired(data):
     rows = iter(data["rows"])
     pairs = []
     for clean, dirty in zip(rows, rows, strict=True):
-        pairs.append(dict(**{k: dirty[k] for k in ("visit", "video", "phase", "layout", "count", "order")},
-                          dirty_minus_clean=differences(dirty["timing"], clean["timing"])))
+        delta = differences(dirty["timing"], clean["timing"])
+        pair = dict(**{k: dirty[k] for k in ("visit", "video", "phase", "layout", "count", "order")},
+                    dirty_minus_clean=delta)
+        if data["version"] == 2:
+            order_phase = {key: row["order_alignment"] for key, row in
+                           (("clean", clean), ("dirty", dirty))}
+            clean_phase, dirty_phase = order_phase.values()
+            pair.update(requested_dwell=dirty["requested_dwell"], order_phase=order_phase,
+                        clean_dirty_phase_overlap=max(clean_phase[0], dirty_phase[0])
+                        <= min(clean_phase[1], dirty_phase[1]),
+                        through_order_minus_issue=delta["through_order"] - delta["issue"])
+        pairs.append(pair)
     return pairs
 
 
@@ -135,6 +165,10 @@ def comparisons(pairs):
                      contrast=differences(p["dirty_minus_clean"],
                                           get[(tuple(p[k] for k in keys), control)]))
                 for p in pairs if p[axis] != control]
+    if pairs and "requested_dwell" in pairs[0]:
+        return dict(dwell=cross("phase", 0), aperture=cross("video", "blank"),
+                    tail=cross("order", "sync"),
+                    locality=[p for p in cross("order", "same_row") if p["order"] in ROW_ORDERS[3:]])
     return dict(placement=cross("layout", "leading"), aperture=cross("video", "blank"),
                 phase=cross("phase", 0), tail=cross("order", "sync"),
                 read_target=[p for p in cross("order", "distinct") if p["order"] == "backing"])
@@ -177,6 +211,8 @@ def main():
     pairs = paired(data)
     if args.reference:
         physical = [decode(path.read_bytes()) for path in args.reference]
+        if any(p["version"] != data["version"] for p in physical):
+            cli.error("References must match the CACHE placement variant")
         ref = against_reference(pairs, paired_envelopes(physical))
     else:
         ref = None

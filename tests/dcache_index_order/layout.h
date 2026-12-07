@@ -29,3 +29,4 @@
 #define CONF_READ 4
 #define CONF_DELAY 8
 #define CONF_LINE 12
+#define CONF_AGE 16
