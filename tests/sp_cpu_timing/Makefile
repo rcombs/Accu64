@@ -17,8 +17,9 @@ N64_TOOLFLAGS += --size 2M
 all: sp-cpu-timing.z64
 
 build/sp-cpu-timing.elf: build/guest.o build/bodies.o
+build/sp-cpu-issuer.elf: build/issuer.o build/issuer_bodies.o
 
 clean:
-	rm -rf build sp-cpu-timing.z64
+	rm -rf build sp-cpu-timing.z64 sp-cpu-issuer.z64
 
 -include build/*.d
