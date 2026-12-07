@@ -1,5 +1,52 @@
 # Console qualification
 
+## RGBA4 FILL triangle writeback and fetch backpressure
+
+The [five standalone variants](rdp.md#rgba4-fill-triangle-writeback-and-fetch-backpressure)
+use libdragon `e356bf3f56f7`. They were each run on two independently
+cold-booted NTSC SummerCart64 direct visits with Expansion Pak and four
+neutral controllers and 5.021–5.028 seconds off.
+
+The two-triangle arms first draw a one-column RGBA4 triangle and then
+offer a clipped, reversed-Y RGBA4 triangle in the same command list.
+The first triangle changes 16 words (11–26), including two masked
+edges. Word 11 changes from `B1CDE87E` to `B1CDE3A7` and word 26
+from `B7A4FBA3` to `51C6E3A3`. The intervening words are all
+`51C6E3A7`. The same footprint appears in the write-only control.
+The second triangle leaves the footprint intact. The combined
+arm witnesses writeback and a persistent stall at distinct primitives.
+
+The short list fetches through END and settles at STATUS `0A0`.
+Its successor also fetches through END and holds `0E0`, the clear
+marker and no raw MI.DP. The long list parks CURRENT at START + `140`
+with STATUS `160`. Offering the marker sets both valid bits and
+leaves CURRENT unchanged, STATUS `760`, the marker clear, and MI.DP
+clear through the second 80 ms hold. The final target snapshots
+open at +3,750,003 and +3,750,004 Count after the END-write brackets.
+The write-only, NOP and RGBA16 controls finish both ranges
+with STATUS `080`, a painted marker and independent MI.DP assertions
+followed by ACKs. All ten boots keep depth and guard words intact.
+
+Pinned Mupen `553ad084afc6` and ares `3b2b44684681` used lock
+`f48b11acb7a1`. Both reproduce the 16-word masked write and complete the
+write-only control. Both fetch the entire long list and assert MI.DP,
+settling at STATUS `080` on Mupen and `0E0` on ares. Neither preserves
+both pending latches on the subsequent offer. The short ares replay
+paints the successor with MI.DP clear. The short Mupen replay misses
+the successor's terminal cursor. Both complete the RGBA16 control's
+interrupt sequence. The N64 changes 27 color words there, Mupen 53,
+and ares zero. The NOP control agrees in both engines.
+
+The long cartridge SHA-256 is
+`be022238852846600949b4a6c6d1efc436fbff7e0a64ba0b2340688babc74a56`.
+The validation archive under that hash retains the five ROMs and ELFs,
+ten raw SC64 packets with independently verified USB frames, ten raw
+native packets with loaded component identities, and decoded readings.
+The independent full default cold batches on baseline `0b1bfb9` and
+candidate `df02667` each reported 873 rows with identical outcomes by ID.
+
+
+
 ## Cached byte stores under AA scanout
 
 ROM `329d9c000f34c5b2fd358ae229d8fa1d4b50ccd6d469f6ebf66938449b4c91d0`
