@@ -12,7 +12,11 @@ enum {
     BREAK_WORD = 0x0183018d, SENTINEL = 0xdeadface, GUARD = 0x63af5c21, OWNER_ACTIVE = 1,
     CONSUMER_WAIT = 4096, LIMIT = 2000000, SP_MI = 1, DP_MI = 0x20,
     SP_BUSY = SP_STATUS_DMA_BUSY, SP_FULL = SP_STATUS_DMA_FULL, SP_DMA = SP_BUSY | SP_FULL,
+#ifdef SP_QUEUE_DEFERRED
+    ARMS = 3,
+#else
     ARMS = 2,
+#endif
 };
 enum { ARM_QUIET, ARM_BREAK };
 enum { BEFORE, FIRST, FIRST_ACK, CONSUMER, SECOND, SECOND_ACK, AFTER_DRAIN, SAMPLES };
@@ -46,9 +50,22 @@ static _Alignas(16) struct {
     uint32_t magic, version, ready, started;
     uint32_t vi_control, dpc_status, ai_len, mi_mask;
     struct arm arm[ARMS];
+#ifdef SP_QUEUE_DEFERRED
+    struct queue_trace {
+        uint32_t count;
+        struct queue_step {
+            struct interval tick;
+            uint32_t action, event, latched_owner, owner_before, owner_after, depth_before, depth_after;
+        } steps[4];
+    } queues[ARMS];
+#endif
 } report;
 
+#ifdef SP_QUEUE_DEFERRED
+_Static_assert(sizeof report == 1976, "Deferred SP queue IRQ USB packet layout");
+#else
 _Static_assert(sizeof report == 1032, "SP queue IRQ USB packet layout");
+#endif
 
 static void fence(void)
 {
@@ -154,7 +171,60 @@ static void sp_command(struct interval *edge, uint32_t command, uint32_t origin)
     edge->hi = TICKS_READ() - origin;
 }
 
+#ifdef SP_QUEUE_DEFERRED
+enum { POST = 1, RECEIVE };
+struct message { uint32_t event, owner; };
+struct queue {
+    unsigned read, written;
+    struct message messages[2];
+    struct queue_trace *trace;
+};
+
+static void post_event(struct queue *queue, unsigned event, const struct sample *irq, uint32_t origin)
+{
+    if (!(irq->mi & SP_MI))
+        return;
+
+    struct queue_step *step = &queue->trace->steps[queue->trace->count++];
+    step->tick.lo = TICKS_READ() - origin;
+    step->action = POST;
+    step->event = event;
+    step->latched_owner = irq->owner;
+    step->owner_before = owner;
+    step->depth_before = queue->written - queue->read;
+    queue->messages[queue->written++] = (struct message){event, irq->owner};
+    step->depth_after = queue->written - queue->read;
+    step->owner_after = owner;
+    step->tick.hi = TICKS_READ() - origin;
+}
+
+static void receive_events(struct queue *queue, struct interval *clear_owner, uint32_t origin)
+{
+    while (queue->read < queue->written) {
+        struct queue_step *step = &queue->trace->steps[queue->trace->count++];
+        step->tick.lo = TICKS_READ() - origin;
+        step->action = RECEIVE;
+        step->owner_before = owner;
+        step->depth_before = queue->written - queue->read;
+        struct message message = queue->messages[queue->read++];
+        step->event = message.event;
+        step->latched_owner = message.owner;
+        if (step->owner_before == OWNER_ACTIVE) {
+            clear_owner->lo = TICKS_READ() - origin;
+            owner = 0;
+            fence();
+            clear_owner->hi = TICKS_READ() - origin;
+        }
+        step->owner_after = owner;
+        step->depth_after = queue->written - queue->read;
+        step->tick.hi = TICKS_READ() - origin;
+    }
+}
+
+static bool measure(struct arm *r, unsigned mode, bool defer, struct queue_trace *trace)
+#else
 static bool measure(struct arm *r, unsigned mode)
+#endif
 {
     if ((sp_regs[4] & (SP_STATUS_HALTED | SP_DMA)) != SP_STATUS_HALTED) {
         r->failed = SETUP_FAILURE;
@@ -179,11 +249,20 @@ static bool measure(struct arm *r, unsigned mode)
     r->point[FIRST] = sample(origin);
     sp_command(&r->edge[ACK_FIRST], SP_WSTATUS_CLEAR_INTR, origin);
     r->point[FIRST_ACK] = sample(origin);
+#ifdef SP_QUEUE_DEFERRED
+    struct queue queue = {.trace = trace};
+    post_event(&queue, 1, &r->point[FIRST], origin);
+#endif
     while (TICKS_READ() - origin - r->edge[ACK_FIRST].hi < CONSUMER_WAIT) {}
+#ifdef SP_QUEUE_DEFERRED
+    if (!defer)
+        receive_events(&queue, &r->edge[CLEAR_OWNER], origin);
+#else
     r->edge[CLEAR_OWNER].lo = TICKS_READ() - origin;
     owner = 0;
     fence();
     r->edge[CLEAR_OWNER].hi = TICKS_READ() - origin;
+#endif
     r->point[CONSUMER] = sample(origin);
     sp_command(&r->edge[RESUME], SP_WSTATUS_SET_SIG5, origin);
     r->edge[SECOND_EDGE].lo = r->edge[RESUME].lo;
@@ -195,6 +274,10 @@ static bool measure(struct arm *r, unsigned mode)
     r->point[SECOND] = sample(origin);
     sp_command(&r->edge[ACK_SECOND], SP_WSTATUS_CLEAR_INTR, origin);
     r->point[SECOND_ACK] = sample(origin);
+#ifdef SP_QUEUE_DEFERRED
+    post_event(&queue, 2, &r->point[SECOND], origin);
+    receive_events(&queue, &r->edge[CLEAR_OWNER], origin);
+#endif
     r->edge[PROMOTION].lo = r->edge[ACK_SECOND].lo;
     if (!wait_for(&r->edge[PROMOTION], &sp_regs[4], SP_FULL, 0, origin)) {
         r->failed = DRAIN_TIMEOUT;
@@ -226,7 +309,11 @@ int main(void)
 {
     disable_interrupts();
     report.magic = 0x51535032;
+#ifdef SP_QUEUE_DEFERRED
+    report.version = 2;
+#else
     report.version = 1;
+#endif
     report.vi_control = *(volatile const uint32_t *)0xa4400000;
     report.dpc_status = *(volatile const uint32_t *)0xa410000c;
     report.ai_len = *(volatile const uint32_t *)0xa4500004;
@@ -235,10 +322,17 @@ int main(void)
         *mi_mask = 0x556;  /* Enable only MI.SP for the IP2 observation. */
         fence();
         for (unsigned i = 0; i < ARMS; ++i) {
+#ifdef SP_QUEUE_DEFERRED
+            const unsigned mode = i == ARMS - 1 ? ARM_QUIET : ARM_BREAK;
+            ++report.started;
+            if (!measure(&report.arm[i], mode, i != 0, &report.queues[i]))
+                break;
+#else
             unsigned mode = i == 0 ? ARM_BREAK : ARM_QUIET;
             ++report.started;
             if (!measure(&report.arm[i], mode))
                 break;
+#endif
         }
         uint32_t restore = 0;
         for (unsigned bit = 0; bit < 6; ++bit)

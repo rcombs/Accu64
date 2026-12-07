@@ -14,12 +14,17 @@ endif
 N64_TOOLFLAGS += --size 2M
 
 .PHONY: all clean
-all: sp-queued-irq-break.z64
+all: sp-queued-irq-break.z64 sp-queued-irq-deferred.z64
 
 build/sp-queued-irq-break.elf: build/guest.o
+build/sp-queued-irq-deferred.elf: build/guest-deferred.o
+
+build/guest-deferred.o: guest.c
+	@mkdir -p $(@D)
+	$(CC) $(CPPFLAGS) $(CFLAGS) -DSP_QUEUE_DEFERRED -MMD -MP -c $< -o $@
 
 clean:
-	rm -rf build sp-queued-irq-break.z64
+	rm -rf build sp-queued-irq-break.z64 sp-queued-irq-deferred.z64
 
 .DELETE_ON_ERROR:
 -include build/*.d
