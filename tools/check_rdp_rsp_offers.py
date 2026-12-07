@@ -1,0 +1,287 @@
+#!/usr/bin/env python3
+"""Check incremental RSP END offers and independent RDP completion under VI."""
+
+import argparse
+from itertools import product
+import json
+from pathlib import Path
+import struct
+
+HEADER = struct.Struct(">46I")
+TRIAL = struct.Struct(">236I")
+PHASES = (114, 242)
+CUTS = (16384, 49152, 98304, 750000)
+AXES = tuple(product(range(3), PHASES, (False, True), (False, True), (False, True)))
+MI_SP, MI_DP, PENDING, BUSY = 1, 0x20, 0x600, 0x740
+EVENTS = ("promotion", "break", "terminal", "raw_dp")
+PRODUCER = ("release_to_end_1", "release_to_end_2", "release_to_end_3",
+            "release_to_end_4", "release_to_break")
+CONSUMER = ("final_end_to_terminal", "final_end_to_dp", "break_to_terminal",
+            "break_to_dp", "terminal_to_dp")
+VI_REGS = {0: 0x13016, 2: 320, 3: 1023, 6: 525, 7: 3093, 8: 0x0c150c15,
+           9: 0, 10: 0x002501ff, 12: 512, 13: 1024}
+
+
+def interval_minus(a, b):
+    return [a[0] - b[1], a[1] - b[0]] if a is not None and b is not None else None
+
+
+def overlaps(a, b):
+    return max(a[0], b[0]) <= min(a[1], b[1])
+
+
+def envelope(values):
+    values = [v for v in values if v is not None]
+    return [min(v[0] for v in values), max(v[1] for v in values)] if values else None
+
+
+def unread(sample, row):
+    current = sample["current"]
+    end = row["expected"][-1]
+    if sample["end"] != end:
+        return None
+    if not row["wrap"]:
+        return end - current if row["upper"] <= current <= end else None
+    if row["successor"] <= current <= end:
+        return end - current
+    if row["upper"] <= current <= row["old_end"]:
+        return row["old_end"] - current + end - row["successor"]
+    return None
+
+
+def decode(raw):
+    if len(raw) != HEADER.size + len(AXES) * TRIAL.size:
+        raise ValueError(f"Unexpected RSP offer packet length {len(raw)}")
+    hdr = HEADER.unpack_from(raw)
+    if hdr[:3] != (0x524f4631, 1, 1) or hdr[7] != TRIAL.size:
+        raise ValueError("RSP offer packet header")
+    data = dict(zip(("setup", "tv", "ram", "complete", "stride", "upper", "lower", "old_bytes",
+                     "next_bytes", "color", "depth", "scan", "text_words"), hdr[3:16], strict=True))
+    data.update(vi=hdr[16:30], initial=hdr[30:38], final=hdr[38:])
+    rows = []
+    for (visit, phase, draw, wrap, visible), raw_words in zip(
+            AXES, TRIAL.iter_unpack(raw[HEADER.size:]), strict=True):
+        words = iter(raw_words)
+
+        def fields(names):
+            return {name: next(words) for name in names.split()}
+
+        def take(n):
+            return [next(words) for _ in range(n)]
+
+        def state():
+            return dict(count=take(2), **fields("beam start end current status sp mi"))
+
+        row = fields("sequence errors phase visible wrap draw epoch h_start")
+        row.update(visit=visit, key=(phase, draw, wrap, visible), upper=data["upper"],
+                   old_end=data["upper"] + data["old_bytes"])
+        row["successor"] = data["lower"] if wrap else row["old_end"]
+        row["expected"], row["log"] = take(4), take(6)
+        row.update(fields("color_hash depth_hash guards old_color next_color background old_z next_z "
+                          "background_z sp_ack dp_ack final_pc upper_hash lower_hash"))
+        row.update(line=take(2), release=take(2), previous_line=next(words), new_line=next(words))
+        row["pre"] = state()
+        row["cuts"] = [dict(target=due, **state()) for due in CUTS]
+        row["settled"] = state()
+
+        def event():
+            previous, first = state(), state()
+            return dict(previous=previous, first=first,
+                        bracket=[max(row["release"][0], previous["count"][0]), first["count"][1]]
+                        if first["count"][1] else None)
+
+        row["offers"] = [event() for _ in range(4)]
+        row["events"] = {name: event() for name in EVENTS}
+        for cut in row["cuts"]:
+            cut["unread"] = unread(cut, row)
+        row["break_unread"] = unread(row["events"]["break"]["first"], row)
+        end = row["offers"][-1]["bracket"]
+        breaks, terminal, irq = (row["events"][k]["bracket"] for k in ("break", "terminal", "raw_dp"))
+        times = {f"release_to_end_{i + 1}": interval_minus(e["bracket"], row["release"])
+                 for i, e in enumerate(row["offers"])}
+        times.update(release_to_break=interval_minus(breaks, row["release"]),
+                     final_end_to_terminal=interval_minus(terminal, end),
+                     final_end_to_dp=interval_minus(irq, end), break_to_terminal=interval_minus(terminal, breaks),
+                     break_to_dp=interval_minus(irq, breaks), terminal_to_dp=interval_minus(irq, terminal))
+        row["timing"] = times
+        row["pending_after_lower_end"] = any(
+            e["first"]["status"] & PENDING == PENDING and
+            row["upper"] <= e["first"]["current"] < row["old_end"]
+            for e in row["offers"][2:]
+        ) if wrap else None
+        rows.append(row)
+    return dict(**data, rows=rows)
+
+
+def witnesses(row):
+    return tuple(row[k] for k in ("upper_hash", "lower_hash", "color_hash", "depth_hash",
+                                 "old_color", "next_color", "old_z", "next_z"))
+
+
+def idle(dev):
+    return ((dev[0] & 0xd) == 1 and not dev[1] & (BUSY | 3) and not dev[2] and
+            not dev[3] & 0xc0000000 and not (dev[4] | dev[5]) & 3 and not dev[6] & 0x37)
+
+
+def functional(data):
+    if (data["setup"], data["tv"], data["complete"]) != (0, 1, len(AXES)):
+        return [f"Setup {data['setup']:#x}, {data['complete']} of {len(AXES)} trials"]
+    errors = []
+    if (data["vi"][1] != data["scan"] or any(data["vi"][i] != v for i, v in VI_REGS.items()) or
+            (data["old_bytes"], data["next_bytes"]) != (3456, 3464) or
+            data["lower"] + data["next_bytes"] > data["upper"]):
+        errors.append("Draw layout or VI geometry")
+    if not idle(data["initial"]) or not idle(data["final"]):
+        errors.append("Idle device state")
+    recipes = {}
+    for r in data["rows"]:
+        phase, draw, wrap, visible = r["key"]
+        label = f"{r['visit']} {phase} draw={draw} wrap={wrap} visible={visible}"
+        index = PHASES.index(phase) * 8 + draw * 4 + wrap * 2 + visible
+        if r["visit"] & 1:
+            index = 15 - index
+        if (r["sequence"] != r["visit"] * 16 + index + 1 or r["errors"] or
+                (r["phase"], r["draw"], r["wrap"], r["visible"]) != r["key"] or
+                r["h_start"] != (0x006c02ec if visible else 0) or
+                r["previous_line"] & 0x3fe != phase - 2 or r["new_line"] & 0x3fe != phase or
+                r["line"][1] != r["epoch"] or not 0 < (r["line"][1] - r["line"][0]) & 0xffffffff < 256):
+            errors.append(f"{label}: reciprocal visit, setup or beam")
+        upper, successor, old_end = r["upper"], r["successor"], r["old_end"]
+        expected = [upper + 1728, old_end, successor + 1728, successor + data["next_bytes"]]
+        if r["expected"] != expected or r["log"] != expected + [2095104, 0x62da]:
+            errors.append(f"{label}: producer offer or scalar work log")
+        prior, end = r["pre"], expected[-1]
+        settled = r["settled"]
+        if (not 640 <= r["release"][0] <= r["release"][1] <= 896 or prior["mi"] & (MI_SP | MI_DP) or
+                prior["sp"] & 0xd != 1 or prior["status"] & (BUSY | 3) or
+                settled["start"] != (successor if wrap else upper) or
+                (settled["end"], settled["current"]) != (end, end) or settled["status"] & (BUSY | 3) or
+                settled["mi"] & (MI_SP | MI_DP) != MI_SP | MI_DP or
+                r["sp_ack"] & (MI_SP | MI_DP) != MI_DP or r["dp_ack"] & (MI_SP | MI_DP) or
+                any(r["events"][k]["bracket"] is None for k in EVENTS)):
+            errors.append(f"{label}: state, interrupt edges or ACK")
+        for cut in r["cuts"]:
+            slack = 1280 if cut["target"] == CUTS[-1] else 768
+            if not cut["target"] <= cut["count"][0] <= cut["count"][1] <= cut["target"] + slack:
+                errors.append(f"{label}: fixed checkpoint {cut['target']} aperture")
+        if r["guards"] or (r["background"], r["background_z"]) != (0x296b, 0xfffc):
+            errors.append(f"{label}: background or surface guards")
+        marks = r["old_color"], r["next_color"], r["old_z"], r["next_z"]
+        if draw:
+            if 0x296b in marks[:2] or marks[0] == marks[1] or 0xfffc in marks[2:]:
+                errors.append(f"{label}: both render footprints")
+        elif marks != (0x296b, 0x296b, 0xfffc, 0xfffc):
+            errors.append(f"{label}: NOP surface")
+        if recipes.setdefault(draw, witnesses(r)) != witnesses(r):
+            errors.append(f"{label}: matched command and surface hashes")
+    return errors
+
+
+def contrasts(rows):
+    pair_index = {(r["visit"], *r["key"]): r for r in rows}
+    result = []
+    for visit, phase, draw, wrap in product(range(3), PHASES, (False, True), (False, True)):
+        blank, visible = (pair_index[visit, phase, draw, wrap, v] for v in (False, True))
+        byte_deltas = [b["unread"] - a["unread"] if a["unread"] is not None and b["unread"] is not None
+                       else None for a, b in zip(blank["cuts"], visible["cuts"], strict=True)]
+        result.append(dict(visit=visit, phase=phase, draw=draw, wrap=wrap,
+                           visible_minus_blank={k: interval_minus(visible["timing"][k], blank["timing"][k])
+                                                for k in (*PRODUCER, *CONSUMER)},
+                           visible_minus_blank_unread=byte_deltas))
+    return result
+
+
+def references(boots):
+    if any(functional(d) for d in boots):
+        raise ValueError("Reference hardware has setup or functional errors")
+    rows = {}
+    for d in boots:
+        for r in d["rows"]:
+            rows.setdefault(r["key"], []).append(r)
+    return rows
+
+
+def compare(rows, refs, errors):
+    results = []
+    for r in rows:
+        phase, draw, wrap, visible = r["key"]
+        label = dict(visit=r["visit"], phase=phase, draw=draw, wrap=wrap, visible=visible)
+        physical = refs[r["key"]]
+        if any(witnesses(p) != witnesses(r) for p in physical):
+            errors["functional"].append(dict(**label, reason="Physical command or surface witness"))
+        ranks = dict(**label, timing={}, checkpoints=[])
+        results.append(ranks)
+        for group, metrics in (("producer", PRODUCER), ("consumer", CONSUMER if draw else ())):
+            for metric in metrics:
+                expected = envelope([p["timing"][metric] for p in physical])
+                measured = r["timing"][metric]
+                ranks["timing"][metric] = dict(observed=measured, physical=expected,
+                                                observed_minus_physical=interval_minus(measured, expected))
+                if expected is not None and (measured is None or not overlaps(measured, expected)):
+                    errors[group].append(dict(**label, metric=metric, observed=measured, physical=expected))
+        if draw and wrap and all(p["pending_after_lower_end"] for p in physical) and not r["pending_after_lower_end"]:
+            errors["backlog"].append(dict(**label, reason="No sampled live wrap with both valid flags"))
+        for i, cut in enumerate(r["cuts"]):
+            complete = [p["cuts"][i] for p in physical]
+            expected = [p["unread"] for p in complete if p["unread"] is not None]
+            band = [min(expected), max(expected)] if expected else None
+            measured = cut["unread"]
+            ranks["checkpoints"].append(dict(target=cut["target"], observed=measured, physical=band,
+                                            observed_minus_physical=interval_minus([measured, measured], band)
+                                            if measured is not None else None))
+            if (draw and len(expected) == len(complete) and band[0] > 0 and
+                    all(not p["mi"] & MI_DP for p in complete) and
+                    (measured is None or not measured or cut["mi"] & MI_DP)):
+                errors["backlog"].append(dict(**label, target=cut["target"], observed=measured, physical=band))
+    return results
+
+
+def compare_visibility(pairs, boots, errors):
+    physical = {}
+    for boot in boots:
+        for pair in contrasts(boot["rows"]):
+            if pair["draw"]:
+                physical.setdefault((pair["phase"], pair["wrap"]), []).append(pair["visible_minus_blank"])
+    results = []
+    for pair in pairs:
+        if not pair["draw"]:
+            continue
+        key = (pair["phase"], pair["wrap"])
+        label = {k: pair[k] for k in ("visit", "phase", "wrap")}
+        values = {}
+        for metric in CONSUMER:
+            measured = pair["visible_minus_blank"][metric]
+            expected = envelope([r[metric] for r in physical[key]])
+            values[metric] = dict(observed=measured, physical=expected,
+                                  observed_minus_physical=interval_minus(measured, expected))
+            if expected is not None and (measured is None or not overlaps(measured, expected)):
+                errors.append(dict(**label, metric=metric, observed=measured, physical=expected))
+        results.append(dict(**label, timing=values))
+    return results
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("packet", type=Path)
+    parser.add_argument("--reference", type=Path, nargs=2, metavar=("COLD_A", "COLD_B"))
+    parser.add_argument("--report-only", action="store_true")
+    args = parser.parse_args()
+    data = decode(args.packet.read_bytes())
+    errors = dict(functional=functional(data), producer=[], backlog=[], consumer=[], scanout=[])
+    data["errors"] = errors
+    data["visible_pairs"] = contrasts(data["rows"])
+    if args.reference:
+        raw = [p.read_bytes() for p in args.reference]
+        if raw[0] == raw[1]:
+            parser.error("The two references must come from independent cold boots")
+        hardware = [decode(p) for p in raw]
+        refs = references(hardware)
+        if not errors["functional"]:
+            data["comparison"] = compare(data["rows"], refs, errors)
+            data["scanout_comparison"] = compare_visibility(data["visible_pairs"], hardware, errors["scanout"])
+    print(json.dumps(data, indent=2))
+    return bool(any(errors.values()) and not args.report_only)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
