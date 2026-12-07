@@ -1,5 +1,51 @@
 # Console qualification
 
+## Single-triangle RGBA4 raster controls
+
+The three [single-triangle variants](rdp.md#single-triangle-raster-controls)
+use the prior direct SummerCart64 scouts as their references. Each
+rebuilt cartridge was verified once on an independent NTSC direct
+cold boot with Expansion Pak and four neutral controllers. The
+new builds agree with the scouts on the whole-image, first-word,
+terminal DPC, marker and MI.DP observations. Raw Count brackets
+remain measurements for each build.
+
+| Authored variant | N64 color words changed | Whole-image hash | First color word | Settled target/successor STATUS |
+| --- | ---: | --- | --- | --- |
+| `moving-short` | 0 | `185FDDC5` | `AD858B85` | `0A0/0E0` |
+| `moving-long` | 0 | `185FDDC5` | `AD858B85` | `160/760` |
+| `step-long` | 10 | `DD1F3F22` | `AD858B85` | `080/080` |
+
+The moving-major short successor fetches through its END. The
+long successor leaves the old CURRENT parked with both pending
+bits set. Neither successor paints or raises MI.DP. The stepped
+control changes words 10–19 and completes both FullSyncs with a
+painted successor. All depth and color guards pass.
+
+The selected Mupen `553ad084afc6` and the Angrylion trial
+`8a6ce760dfd0e` use the same core and RSP under lock `f48b11acb7a1`.
+Both write 14 words in each moving-major arm, yielding hash
+`CAB34546` and first word `51C6E3A7`. The opt-in trial matches the
+terminal FIFO, marker and IRQ observations in both arms while the
+raster check still fails. Both Mupen configurations miss the
+stepped control's ten-word footprint and successor. Selected ares
+preserves the moving-major color correctly and differs on FIFO
+or successor fields. It also misses the stepped control.
+
+ROM `36b223deaec8fa111681f5528b92911c56cc7381507a8b598637192a223daccb`
+indexes all three rebuilt cartridges, the earlier scout payloads
+and receipts, and the exact selected and opt-in results. The five
+existing cartridge builds retain byte-identical loadable ELF segments
+and their previous console packets pass the updated checker.
+
+The candidate default cold batch at `0448107` and the repeated
+baseline at `e491f87` match all 873 outcomes by ID. The first
+unchanged baseline recorded the existing #1137 first-extension
+timing outlier. Its retry caught `270118/1E8` with MI.DP clear
+at +172…212 Count against the +192 upper bound. Both baseline
+transcripts and the candidate transcript are retained.
+
+
 ## Independent write-allocate and victim placement
 
 The [standalone victim placement cartridge](memory.md#independent-write-allocate-and-victim-placement)
