@@ -6,6 +6,9 @@ case.rgba16-long := 1
 case.rgba4-short := 2
 case.rgba4-long := 3
 case.rgba4-write := 4
+case.moving-short := 5
+case.moving-long := 6
+case.step-long := 7
 ifeq ($(case.$(VARIANT)),)
 $(error Unknown VARIANT: $(VARIANT))
 endif
@@ -24,6 +27,9 @@ endif
 
 N64_TOOLFLAGS += --size 2M
 N64_CFLAGS += -DFILL4_TRI_CASE=$(case.$(VARIANT))
+ifneq ($(filter moving-short moving-long step-long,$(VARIANT)),)
+N64_CFLAGS += -DFILL4_SINGLE_RASTER
+endif
 
 .PHONY: all clean
 all: $(ROM).z64

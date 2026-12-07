@@ -12,31 +12,41 @@ MAGIC = 0x46345431
 HOLD = 3750000
 MI_DP = 0x20
 CHECKPOINTS = (0, 2048, 16384, 262144, HOLD)
-VARIANTS = ("nop-long", "rgba16-long", "rgba4-short", "rgba4-long", "rgba4-write")
+RASTER_VARIANTS = ("moving-short", "moving-long", "step-long")
+VARIANTS = ("nop-long", "rgba16-long", "rgba4-short", "rgba4-long", "rgba4-write") + RASTER_VARIANTS
+SCOUT_VARIANTS = dict(zip((6, 7, 13), RASTER_VARIANTS, strict=True))
+MOVING_EDGES = [0x08800044, 0x01F03D00, 0x00260000, 0, 0x00030000, 0x00000600, 0x00290000, 0xFFFFFE00]
+STEP_EDGES = [0x088001B8, 0x0080000C, 0x00280000, 0, 0x002A0000, 0, 0x002F0000, 0]
 STATES = ("target", "successor")
 IMAGE_KEYS = ("changed_words", "hash", "first_word", "last_word")
 UNCHANGED = dict(zip(IMAGE_KEYS, (0, 0x185FDDC5, 0xFFFFFFFF, 0xFFFFFFFF), strict=True))
 MARKERS = {0x296B296B: "clear", 0x07C107C1: "painted"}
 STATUS_BITS = {"pipe_busy": 0x20, "command_busy": 0x40, "dma_busy": 0x100,
                "end_pending": 0x200, "start_pending": 0x400}
-HEADER_WORDS = 38
 STAGE_WORDS = 7 + len(CHECKPOINTS) * 18
-IMAGE_OFFSET = HEADER_WORDS + len(STATES) * STAGE_WORDS
+RASTER_KEYS = ("color_before_successor", "color_after_successor", "first_color_word", "changed_prefix_words")
 
 
 def decode(raw):
-    if len(raw) != 1240:
+    if len(raw) not in (1220, 1240):
         raise ValueError("Wrong FILL triangle packet size")
-    a = struct.unpack(">310I", raw)
-    if a[:3] != (MAGIC, 1, 1) or a[4] >= len(VARIANTS) or a[5] != HOLD:
+    a = struct.unpack(f">{len(raw) // 4}I", raw)
+    scout = len(raw) == 1220
+    variants = SCOUT_VARIANTS if scout else dict(enumerate(VARIANTS))
+    if a[:3] != (MAGIC, 1, 1) or a[4] not in variants or a[5] != HOLD:
         raise ValueError("Invalid FILL triangle packet header")
+    header_words = 30 if scout else 38
+    image_words = 5 if scout else 4
+    image_offset = header_words + len(STATES) * STAGE_WORDS
+    guard_offset = image_offset + 3 * image_words
+    triangles = [list(a[i:i + 8]) for i in range(22, header_words, 8)]
 
     stages = {}
     images = {}
     for n, key in enumerate(("color_before_successor", "color_after_successor", "depth")):
-        i = IMAGE_OFFSET + n * 4
+        i = image_offset + n * image_words
         images[key] = dict(zip(IMAGE_KEYS, a[i:i + 4], strict=True))
-    for name, offset in zip(STATES, (HEADER_WORDS, HEADER_WORDS + STAGE_WORDS), strict=True):
+    for name, offset in zip(STATES, (header_words, header_words + STAGE_WORDS), strict=True):
         offer, fetch, irq = (list(a[offset + i:offset + i + 2]) for i in (0, 2, 4))
         samples = []
         for i, checkpoint in enumerate(CHECKPOINTS):
@@ -57,14 +67,14 @@ def decode(raw):
             fetched_to_irq=subtract(irq, fetch) if fetch[1] and irq[1] else None)
 
     return dict(
-        variant=VARIANTS[a[4]], failed=a[3], hold=a[5], tv=a[6], sp=a[7], vi=a[8],
+        variant=variants[a[4]], failed=a[3], hold=a[5], tv=a[6], sp=a[7], vi=a[8],
         ai=a[9], modes=a[10], color_address=a[11], depth_address=a[12],
         primer_color_address=a[13], marker_color_address=a[14], target_range=list(a[15:17]),
         successor_range=list(a[17:19]), primer_irq=a[19], primer_ack=a[20],
-        primer_color_errors=a[21], triangles=[list(a[22:30]), list(a[30:38])],
+        primer_color_errors=a[21], triangles=triangles,
         stages=stages, **images,
-        marker_errors=a[IMAGE_OFFSET + 12], guard_errors=a[IMAGE_OFFSET + 13],
-        color_prefix=list(a[IMAGE_OFFSET + 14:]))
+        marker_errors=a[guard_offset], guard_errors=a[guard_offset + 1],
+        color_prefix=list(a[guard_offset + 2:]))
 
 
 def functional(data):
@@ -78,11 +88,16 @@ def functional(data):
         errors.append("depth changed")
     if data["guard_errors"] or data["marker_errors"]:
         errors.append("surface guards or marker footprint")
-    target_bytes = 17 * 8
-    if data["variant"] != "rgba4-short":
+    variant = data["variant"]
+    target_bytes = (10 if variant in RASTER_VARIANTS else 17) * 8
+    if variant not in ("rgba4-short", "moving-short"):
         target_bytes += (2048 + 2) * 8
     if data["target_range"][1] - data["target_range"][0] != target_bytes:
         errors.append("target command extent")
+    if variant in RASTER_VARIANTS:
+        edges, *other = data["triangles"]
+        if edges != (STEP_EDGES if variant == "step-long" else MOVING_EDGES) or any(any(e) for e in other):
+            errors.append("single-triangle edge words")
     if data["successor_range"][1] - data["successor_range"][0] != 56:
         errors.append("successor command extent")
     for name in STATES:
@@ -129,6 +144,8 @@ def outcome(data):
         for flag in STATUS_BITS:
             results[f"{name}_{flag}"] = last["flags"][flag]
         results[f"{name}_raw_dp"] = bool(last["mi"] & MI_DP)
+        if data["variant"] in RASTER_VARIANTS:
+            results[f"{name}_status"] = last["status"]
     results["successor_marker"] = MARKERS.get(
         data["stages"]["successor"]["samples"][-1]["marker"], "unexpected")
     for key in ("color_before_successor", "color_after_successor"):
@@ -136,7 +153,17 @@ def outcome(data):
     results["changed_prefix_words"] = {
         str(i): word for i, word in enumerate(data["color_prefix"]) if word != seed(i)
     }
+    if data["variant"] in RASTER_VARIANTS:
+        results["first_color_word"] = data["color_prefix"][0]
     return results
+
+
+def compare(observed, expected):
+    differences = {key: dict(observed=value, expected=expected[key])
+                   for key, value in observed.items() if value != expected[key]}
+    scores = dict(raster=[key for key in differences if key in RASTER_KEYS],
+                  fifo_irq=[key for key in differences if key not in RASTER_KEYS])
+    return differences, scores
 
 
 def main():
@@ -148,16 +175,14 @@ def main():
     data = decode(args.packet.read_bytes())
     data["functional_issues"] = functional(data)
     data["outcome"] = outcome(data)
-    data["differences"] = {}
+    data["differences"], data["score_failures"] = {}, None
     if args.reference and not data["failed"]:
         expected = json.loads(args.reference.read_text())[data["variant"]]
-        for key, observed in data["outcome"].items():
-            if observed != expected[key]:
-                data["differences"][key] = dict(observed=observed, expected=expected[key])
+        data["differences"], data["score_failures"] = compare(data["outcome"], expected)
     if args.json:
         args.json.write_text(json.dumps(data, indent=2) + "\n")
     print(json.dumps({key: data[key] for key in
-                      ("variant", "outcome", "functional_issues", "differences")}))
+                      ("variant", "outcome", "functional_issues", "differences", "score_failures")}))
     return bool(data["functional_issues"] or data["differences"])
 
 

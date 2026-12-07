@@ -9,7 +9,10 @@ enum {
     ORIGINAL = 0x296b, PRIMER_COLOR = 0x17c1, NEXT_COLOR = 0x07c1,
 };
 enum { START, END, CURRENT, STATUS, CLOCK, BUF_BUSY, PIPE_BUSY, TMEM };
-enum { NOP_LONG, RGBA16_LONG, RGBA4_SHORT, RGBA4_LONG, RGBA4_WRITE };
+enum {
+    NOP_LONG, RGBA16_LONG, RGBA4_SHORT, RGBA4_LONG, RGBA4_WRITE,
+    MOVING_SHORT, MOVING_LONG, STEP_LONG,
+};
 
 static volatile uint32_t *const dp = (void *)0xa4100000u;
 static volatile uint32_t *const mi_mode = (void *)0xa4300000u;
@@ -141,6 +144,28 @@ static void emit_triangle(uint32_t **p, unsigned index, const uint32_t edges[8],
 static void build_target(unsigned variant)
 {
     uint32_t *p = main_list;
+#ifdef FILL4_SINGLE_RASTER
+    /* The moving major edge retains the clipped top and reversed Y split.
+     * The accepted contrast uses a one-column scissor and a stepped minor edge. */
+    const bool stepped = variant == STEP_LONG;
+    const uint32_t moving_edges[8] = {
+        0x08800000 | y(68), y(496) << 16 | y(-768),
+        38u << 16, 0, 3u << 16, 1536, 41u << 16, (uint32_t)-512,
+    };
+    const uint32_t step_edges[8] = {
+        0x08800000 | y(440), y(128) << 16 | y(12),
+        40u << 16, 0, 42u << 16, 0, 47u << 16, 0,
+    };
+    emit(&p, 0xe7000000, 0);
+    emit(&p, 0xff000000, report.target);
+    emit(&p, 0xfe000000, report.depth);
+    emit(&p, 0xed000000 | (stepped ? xy(43 * 4, 0) : 0),
+         xy((stepped ? 44u : 320u) * 4, 240 * 4));
+    emit(&p, 0xef382c3f, report.mode);
+    emit(&p, 0xf7000000, 0x51c6e3a7);
+    emit_triangle(&p, 0, stepped ? step_edges : moving_edges, false);
+    const bool short_list = variant == MOVING_SHORT;
+#else
     /* A one-column right-major triangle whose major edge meets
      * the scissor. The width-one surface exposes both end masks. */
     const uint32_t write_edges[8] = {
@@ -164,7 +189,9 @@ static void build_target(unsigned variant)
     emit(&p, 0xf7000000, 0xbace7f21);
     emit_triangle(&p, 1, stall_edges, variant == NOP_LONG || variant == RGBA4_WRITE);
 
-    if (variant != RGBA4_SHORT) {
+    const bool short_list = variant == RGBA4_SHORT;
+#endif
+    if (!short_list) {
         emit(&p, 0xe7000000, 0);
         for (unsigned i = 0; i < NOP_TAIL; ++i)
             emit(&p, 0, 0);
