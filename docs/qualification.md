@@ -265,6 +265,42 @@ the external evidence, and absolute and signed timing results.
 
 [Fixture and decoder](si.md#short-joybus-read-replies)
 
+## Canonical SP IMEM doubleword load
+
+The full Accu64 ROM
+`783d3102ba1113eab039ef7f6aa37111a0ed340da3f0b1ffb0286f11529dcd85`
+was built with libdragon `e356bf3f56f7` and cold booted in direct
+SummerCart64 NTSC mode with an Expansion Pak and four neutral pads.
+After the complete default batch, `RUN 1299` and `RUN 1298`
+used the same CPU instruction slot at `8013DB20`.
+
+Both arms sampled SP_STATUS `00000001` with the RSP halted and
+DMA idle. At the patched slot, the uncached IMEM LW returned
+`91A2B3C4` from `A4001240`, and the distinct uncached RDRAM LD
+returned `2E3D4C5BA4B3C2D1`. The syscall arm completed with
+Cause `00000020`, EPC `8013DB20`, and BD clear. The canonical
+IMEM LD then published its armed record. The host received neither
+the normal result nor a guarded general exception record during
+the 8.010-second observation.
+
+The earlier independent idle cartridge with its own exception vector
+and three wrapping-IMEM arms also had armed-only terminal records.
+On those independent fixtures, selected Mupen `5f70473` returned
+the pair of IMEM words. Selected ares held the wrapping-fixture
+requests, including idle IMEM. The pure-interpreter Mupen correction
+held the reads and passed the 55-group native qualification. Those
+receipts have separate ROM provenance. This Accu64 qualification
+covers the aligned canonical IMEM request in the observed idle
+state. DMEM, mirrors, reset and IRQ delivery remain open.
+
+The archive under
+`Accu64Validation/runs/783d3102ba1113eab039ef7f6aa37111a0ed340da3f0b1ffb0286f11529dcd85/`
+contains the exact ROM, full baseline and candidate captures,
+original USB wire, bounded observation receipt and the previous
+independent evidence.
+
+[Fixture and result fields](memory-map.md#canonical-sp-imem-doubleword-load)
+
 ## Untouched Expansion Pak windows
 
 Version 4 of the pre-clear probe used ROM
