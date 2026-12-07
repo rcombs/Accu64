@@ -122,6 +122,44 @@ DMEM LD is a difference. The eight-second observation covers the
 aligned canonical KSEG1 address with the RSP halted and DMA idle.
 [Console qualification](qualification.md#canonical-sp-dmem-doubleword-load)
 
+## CPU opcode fetches and dependent loads in idle SP memory
+
+The standalone `sp-cpu-timing.z64` runs after the libdragon loader
+handoff on a cold NTSC boot. The RSP remains halted and its DMA stays
+idle. The fixture checks the inherited VI, AI, DPC, PI and SI states
+and records SP status, PC, DMA BUSY/FULL and raw MI around each call.
+
+The same authored VR4300 opcodes run from cached and uncached aliases
+of one RDRAM image and from canonical KSEG1 DMEM and IMEM. Each
+location gets identical 67- and 195-opcode bodies, including the
+entry, return and delay slot. The aligned entries and warm cached
+Count/JALR wrapper keep the call overhead matched. Long minus short
+gives the cost of 128 added opcodes. Each call returns a computed
+signature.
+
+The separate load arm keeps all CPU instruction fetches in warm
+cached RDRAM. It follows 32 or 96 dependent word loads from the
+selected region. The matched control advances the same offsets
+with integer arithmetic in place of the load. The decoder keeps
+the load-minus-arithmetic bracket and its slope independently of
+the opcode samples. Both arms check the endpoint. The fixture also
+hashes the authored code, data chain and guards in all three banks
+before and after execution. Eight visits alternate measurement order.
+
+```sh
+gmake -C tests/sp_cpu_timing N64_INST=/path/to/pinned/libdragon
+python3 -B tools/check_sp_cpu_timing.py report.bin \
+    --reference cold-a/report.bin --reference cold-b/report.bin
+```
+
+The reference comparison retains signed Count differences and
+observed spread. Add `--check-timing` to require overlapping
+ranges. This fixture measures the idle CPU apertures. The retail
+IPL3 calibration pass and any active RSP or DMA arbitration
+have separate timing boundaries.
+[Console qualification](qualification.md#cpu-opcode-fetches-and-dependent-loads-in-idle-sp-memory)
+
+
 ## Interpret the report
 
 `ACCU64/1 MEMMAP` lines contain the decimal test ID, then four
