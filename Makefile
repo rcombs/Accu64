@@ -83,6 +83,7 @@ late_test_objects += build/eeprom_timing.o build/rsp_store_alias.o
 late_test_objects += build/ifetch_demand.o build/ifetch_demand_program.o
 late_test_objects += build/eret_probe.o build/eret_program.o
 late_test_objects += build/cpu_integer.o build/cpu_integer_program.o
+late_test_objects += build/si_irq_wait.o build/si_irq_wait_program.o
 objects := $(filter-out $(late_test_objects),$(objects)) $(late_test_objects)
 
 overlay_names := $(shell awk '!/^[[:space:]]*#/ && NF { print $$1 }' linker/test_overlays.def)
