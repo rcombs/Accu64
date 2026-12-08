@@ -108,8 +108,10 @@ def decode(data):
     h = HEADER.unpack_from(data)
     magic, version, ready, error, complete, source, conflict, other, local, stages, phases, visits, modes, words, pc, tv = h[:16]
     fixed_delay, control, horizontal, vertical, memory = h[16:]
-    if (magic, version, ready, source, conflict, other, local, stages, phases, visits, modes, words, pc, tv,
-            fixed_delay) != (0x53524631, 4, 1, 0x3e000, 0x40000, 0x42000, 0x380, STAGES,
+    if (source, conflict, other) not in ((0x3e000, 0x40000, 0x42000), (0x1ae000, 0x1b0000, 0x1b2000)):
+        raise ValueError("Unexpected refill or victim address")
+    if (magic, version, ready, local, stages, phases, visits, modes, words, pc, tv,
+            fixed_delay) != (0x53524631, 4, 1, 0x380, STAGES,
                             len(PHASES), VISITS, len(MODES), WORDS, 0x80, 1, 88):
         raise ValueError("Invalid SP refill victim matrix header")
     problems = []

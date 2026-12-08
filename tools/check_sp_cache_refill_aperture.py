@@ -125,9 +125,9 @@ def decode(data):
         raise ValueError(f"Unexpected aperture packet size {len(data)}")
     (magic, version, ready, error, complete, source, conflict, control, local, stages, phases, visits,
      modes, words, break_pc, tv) = HEADER.unpack_from(data)
-    if (magic, version, ready, source, conflict, control, local, stages, phases, visits, modes, words, tv) != (
-        0x53524631, 2, 1, 0x3e000, 0x40000, 0x40200, 0x380, STAGES, len(APERTURE_PHASES), VISITS, len(MODES), WORDS, 1
-    ):
+    if ((source, conflict, control) not in ((0x3e000, 0x40000, 0x40200), (0x1ae000, 0x1b0000, 0x1b0200))
+            or (magic, version, ready, local, stages, phases, visits, modes, words, tv) != (
+                0x53524631, 2, 1, 0x380, STAGES, len(APERTURE_PHASES), VISITS, len(MODES), WORDS, 1)):
         raise ValueError("Invalid SP refill aperture header")
     problems = []
     if error or complete != TRIALS:

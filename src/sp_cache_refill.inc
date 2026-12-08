@@ -1,6 +1,9 @@
+#include "probe_devices.h"
+#include "probe_capture.h"
+#include "rdram_fixtures.h"
+
 #include <libdragon.h>
 #include <stdint.h>
-#include <usb.h>
 
 enum {
     INDEX_PERIOD = 8192, LINE = 16, LINES = 20, WORDS = LINES * LINE / 4,
@@ -30,16 +33,16 @@ enum { FIRST_PHASE = 7, APERTURE_PHASES = 5, SLOTS = 9 };
 enum { NO_READ, REGISTER_SHAM, READ_STATUS, READ_DRAM, READ_LEN, READ_KINDS };
 enum { ARMS_PER_PHASE = MODES + SLOTS * (READ_KINDS - 1) * 2 };
 enum { APERTURE_TRIALS = VISITS * APERTURE_PHASES * ARMS_PER_PHASE };
-static _Alignas(INDEX_PERIOD) uint32_t arena[3 * INDEX_PERIOD / 4] __attribute__((section(".refill_arena")));
+#define arena (*(uint32_t (*)[3 * INDEX_PERIOD / 4])(accu_scratch + 0xc000))
 #elif defined(ACCU64_REFILL_VICTIMS)
 enum { RUN_DMA = 1, WRITE_DIRTY = 2, PRIME_OTHER = 4, VICTIM_MODES = 8, RSP_DELAY = 88 };
 enum { VICTIM_WORDS = STAGES * LINE / 4 };
 #define OTHER_OLD UINT32_C(0x36d40070)
 #define OTHER_NEW UINT32_C(0xbe310080)
-static _Alignas(INDEX_PERIOD) uint32_t arena[4 * INDEX_PERIOD / 4] __attribute__((section(".refill_arena")));
+#define arena (*(uint32_t (*)[4 * INDEX_PERIOD / 4])(accu_scratch + 0xc000))
 extern const uint32_t refill_program_offer[];
 #else
-static _Alignas(INDEX_PERIOD) uint32_t arena[3 * INDEX_PERIOD / 4];
+#define arena (*(uint32_t (*)[3 * INDEX_PERIOD / 4])(accu_scratch + 0xc000))
 #endif
 static volatile uint32_t *const dmem = (void *)0xa4000000u, *const imem = (void *)0xa4001000u;
 static volatile uint32_t *const sp = (void *)0xa4040000u, *const pc = (void *)0xa4080000u;
@@ -74,7 +77,7 @@ struct trial {
     uint32_t other_before[WORDS], other_after[WORDS], rdlen_instruction;
 #endif
 };
-static _Alignas(16) struct packet {
+struct cache_probe_packet {
     uint32_t magic, version, ready, errors, complete, source, conflict, control;
     uint32_t local, stages, phases, visits, modes, words, break_pc, tv;
 #ifdef ACCU64_REFILL_APERTURE
@@ -85,7 +88,9 @@ static _Alignas(16) struct packet {
 #else
     struct trial rows[VISITS][PHASES][MODES];
 #endif
-} packet;
+};
+#define packet (*(struct cache_probe_packet *)(accu_scratch + 0x20000))
+_Static_assert(0x20000 + sizeof packet <= ACCU_SCRATCH_BYTES, "Refill packet fits in scratch RAM");
 #ifdef ACCU64_REFILL_APERTURE
 _Static_assert(offsetof(struct cpu_burst, sample) == 60 && sizeof(struct cpu_burst) == 72, "Aperture CPU trace");
 _Static_assert(sizeof(struct trial) == 1148 && sizeof packet == 861064, "Aperture USB packet layout");
@@ -316,12 +321,27 @@ static void run_trial(volatile uint32_t *source, volatile struct trial *row)
         row->errors = 4;
 }
 
-int main(void)
+static void test(struct accu_result *result)
 {
+    if (get_tv_type() != TV_NTSC) {
+        accu_skip(result, ACCU_SKIP_TARGETED);
+        return;
+    }
+    if (get_memory_size() != 0x800000u) {
+        accu_skip(result, ACCU_SKIP_EXPANSION);
+        return;
+    }
+    if (!accu_probe_claim_sp_video(result))
+        return;
+    if (!accu_probe_quiet_video()) {
+        accu_exact(result, 1, 0);
+        return;
+    }
+    memset(&packet, 0, sizeof packet);
     /* Put the source one aligned page into the arena to leave a leading guard. */
     volatile uint32_t *const source = arena + INDEX_PERIOD / 4;
     data_cache_hit_writeback_invalidate(&packet, sizeof packet);
-    volatile struct packet *const out = UncachedAddr(&packet);
+    volatile struct cache_probe_packet *const out = UncachedAddr(&packet);
     out->magic = 0x53524631;
 #ifdef ACCU64_REFILL_APERTURE
     out->version = 2;
@@ -355,7 +375,7 @@ int main(void)
     out->break_pc = (refill_program_end - refill_program) * 4;
     out->tv = get_tv_type();
 
-    disable_interrupts();
+    C0_WRITE_STATUS(C0_STATUS() & ~1u);
     if (!quiet()) {
         out->errors = 1;
     } else {
@@ -444,8 +464,6 @@ int main(void)
     fence();
     out->ready = 1;
     fence();
-    enable_interrupts();
-    if (usb_initialize())
-        usb_write(DATATYPE_RAWBINARY, &packet, sizeof packet);
-    for (;;) {}
+    accu_probe_capture(PROBE_ID, &packet, sizeof packet);
+    accu_exact(result, out->errors, 0);
 }

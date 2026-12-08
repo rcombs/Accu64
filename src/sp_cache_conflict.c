@@ -1,6 +1,10 @@
+#define PROBE_ID ACCU_SP_CACHE_CONFLICT
+#include "probe_devices.h"
+#include "probe_capture.h"
+#include "rdram_fixtures.h"
+
 #include <libdragon.h>
 #include <stdint.h>
-#include <usb.h>
 
 enum { VISITS = 4, MODES = 2, INDEX_PERIOD = 8192, LINE_BYTES = 16, DMA_LOCAL = 0x6c0 };
 enum { SI_DRAM, SI_RD64B, SI_UNUSED2, SI_UNUSED3, SI_WR64B, SI_UNUSED5, SI_STATUS };
@@ -9,8 +13,8 @@ enum { SI_DRAM, SI_RD64B, SI_UNUSED2, SI_UNUSED3, SI_WR64B, SI_UNUSED5, SI_STATU
 #define GUARD UINT32_C(0x182fa590)
 
 static const uint32_t payload[] = {OLD, 0xbedc4207, 0x182fa590, 0x4de07631};
-static _Alignas(INDEX_PERIOD) uint32_t arena[(INDEX_PERIOD + 2 * LINE_BYTES) / 4];
-static _Alignas(64) uint8_t joybus[64];
+#define arena (*(uint32_t (*)[(INDEX_PERIOD + 2 * LINE_BYTES) / 4])(accu_scratch + 0xc000))
+#define joybus (*(uint8_t (*)[64])accu_scratch)
 static volatile uint32_t *const sp = (void *)0xa4040010u;
 static volatile uint32_t *const dmem = (void *)0xa4000000u, *const imem = (void *)0xa4001000u;
 static volatile uint32_t *const si = (void *)0xa4800000u, *const vi = (void *)0xa4400000u;
@@ -40,10 +44,12 @@ struct row {
     struct si_stamp si[2];
     struct cpu_stamp cpu;
 };
-static _Alignas(16) struct packet {
+struct cache_probe_packet {
     uint32_t magic, version, ready, errors, complete, source, control, conflict;
     struct row rows[VISITS][MODES];
-} packet;
+};
+#define packet (*(struct cache_probe_packet *)(accu_scratch + 0x20000))
+_Static_assert(0x20000 + sizeof packet <= ACCU_SCRATCH_BYTES, "Refill packet fits in scratch RAM");
 _Static_assert(offsetof(struct cpu_stamp, phase) == 36 && sizeof(struct sp_stamp) == 80, "Assembly trace");
 _Static_assert(sizeof packet == 2208, "USB packet layout");
 
@@ -88,20 +94,31 @@ static bool controller_info(volatile struct row *row)
     return si_transfer(SI_WR64B, &row->si[0]) && si_transfer(SI_RD64B, &row->si[1]);
 }
 
-int main(void)
+static void test(struct accu_result *result)
 {
+    if (get_tv_type() != TV_NTSC) {
+        accu_skip(result, ACCU_SKIP_TARGETED);
+        return;
+    }
+    if (!accu_probe_claim_sp_video(result))
+        return;
+    if (!accu_probe_quiet_video()) {
+        accu_exact(result, 1, 0);
+        return;
+    }
+    memset(&packet, 0, sizeof packet);
     data_cache_hit_writeback_invalidate(&packet, sizeof packet);
-    volatile struct packet *const out = UncachedAddr(&packet);
+    volatile struct cache_probe_packet *const out = UncachedAddr(&packet);
     out->magic = 0x53434331;
     out->version = 1;
     out->source = PhysicalAddr(arena);
     out->conflict = out->source + INDEX_PERIOD;
     out->control = out->conflict + LINE_BYTES;
-    disable_interrupts();
+    C0_WRITE_STATUS(C0_STATUS() & ~1u);
     if ((*sp & 0xd) != 1 || (*dp & 0x742) || (*pi & 3) || (si[SI_STATUS] & 3) || ai[1] || (*mi & 0x37)) {
         out->errors = 1;
     } else {
-        const uint32_t saved_vi = vi[0], saved_h = vi[9];
+        const uint32_t saved_vi = vi[0], saved_h = vi[9], saved_si = si[SI_DRAM];
         vi[9] = 0;
         vi[0] = 0;
         fence();
@@ -136,6 +153,10 @@ int main(void)
             }
         }
         data_cache_hit_writeback_invalidate(arena, sizeof arena);
+        if (!(si[SI_STATUS] & 3)) {
+            si[SI_STATUS] = 0;
+            si[SI_DRAM] = saved_si;
+        }
         vi[9] = saved_h;
         vi[0] = saved_vi;
     }
@@ -143,8 +164,11 @@ int main(void)
     fence();
     out->ready = 1;
     fence();
-    enable_interrupts();
-    if (usb_initialize())
-        usb_write(DATATYPE_RAWBINARY, &packet, sizeof packet);
-    for (;;) {}
+    accu_probe_capture(PROBE_ID, &packet, sizeof packet);
+    accu_exact(result, out->errors, 0);
 }
+
+ACCU_TEST_TABLE(accu_sp_cache_conflict_tests) = {
+    ACCU_ON_DEMAND(ACCU_SP_CACHE_CONFLICT, "sp.cache-conflict", test),
+    {0},
+};
