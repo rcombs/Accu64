@@ -12951,6 +12951,67 @@ signed timing contrasts and full startup comparison are in
 `Accu64Validation/runs/78f912a5a3f6256e30a454d6e89f90f2b5201ec25428c2bdb9aaa1e105ec75c0/`.
 [Fixture and decoder](rdp.md#active-dpc-at-the-vi-mailbox-deadline)
 
+## Accepted graphics backlog at the second VI
+
+Standalone ROM
+`813b28fad04290c02cc14d82e2ea1357dfd1dfa00c0bc48ecf667a9b649d8c83`
+with libdragon `e356bf3f56f7` completed eight arms per boot on three
+direct cold SummerCart64 NTSC boots with an Expansion Pak and four
+neutral controllers. Every arm completed the same SIG0 request,
+yield BREAK, resume, final END and final SP BREAK. The whole rendered
+surface and guards matched. The receive and second-VI apertures
+both show the same mapped START with clear pending latches.
+
+The accepted arms at the second VI have 32,624 or 32,704 unread
+bytes, according to the phase. The deferred arms have exhausted
+their accepted prefix and the final END has yet to issue. Both
+arms have the same live graphics owner, an empty completion
+mailbox and raw MI.DP clear around the second-VI DPC sample.
+On all 24 trials the second VI post finds token 1 still queued.
+Graphics publication follows the two ACKed completion events,
+then the two VI receives return tokens 1 and 3.
+
+| Phase and END arm | Raw DP minus graphics receive entry, Count | First VI take minus second VI post, Count |
+| --- | ---: | ---: |
+| Earlier, accepted | +97,593…+99,174 | +19,537…+21,079 |
+| Earlier, unissued | +393,822…+394,863 | +315,883…+316,410 |
+| Later, accepted | +265,157…+265,946 | +187,029…+187,608 |
+| Later, unissued | +393,862…+394,815 | +315,933…+316,357 |
+
+For matched visits, deferring END adds +294,818…+296,790 Count
+to receive-to-raw-DP in the earlier phase and +127,937…+129,658
+in the later phase. The terminal-CURRENT-to-DP contrasts include
+zero in both phases. The third boot repeated every ownership and
+queue outcome. It extends several of the narrow software timing
+envelopes from the first two boots by under 500 Count. The signed
+per-visit comparisons and all three raw packets remain in the
+reference set.
+
+Under lock `f48b11acb7a1`, Mupen build `553ad084afc6` already
+has CURRENT at END and the accepted arm's completion queued when
+graphics receive begins. Both accepted arms return tokens 1 and 2.
+Ares `3b2b44684681` has the accepted unread backlog at receive,
+then completes the earlier phase before VI post 2 and also returns
+1 and 2 in that phase. It returns 1 and 3 in the later phase.
+Both engines return 1 and 3 when the final END is withheld. All
+pass the rendering and functional SP/DP/VI checks. The newer
+Mupen build `3911fe1f1f69` under lock `5e19a1ab18a1` repeats the
+older Mupen packet byte for byte.
+
+This is a linear-list holdout with a withheld END control. The
+late-tutorial direct-SC64 packet `b3b5ddee79ec` motivates the same-owner
+receive aperture. The measured bands above come from the standalone ROM.
+
+Independent default-suite cold runs of baseline `9ac15b0` and
+candidate `6fe33c3` matched all 873 outcomes by ID. Their loadable
+payloads differ only in the displayed revision. All four prior
+mailbox cartridges rebuilt byte for byte.
+The exact ROM, cold wire captures, reference builds, signed
+comparisons and full startup transcripts are in
+`Accu64Validation/runs/813b28fad04290c02cc14d82e2ea1357dfd1dfa00c0bc48ecf667a9b649d8c83/`.
+
+[Fixture and decoder](rdp.md#accepted-graphics-backlog-versus-an-unissued-end-at-the-second-vi)
+
 
 ## Mixed incoming IMEM and DMEM FIFO
 
