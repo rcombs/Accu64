@@ -4008,6 +4008,79 @@ setup scout and signed timings are archived under
 `Accu64Validation/runs/4c0bb5d96740156cbd2243308134526606bd559c9dcceab598f4b5849fa093f2/`.
 [Fixture and decoder](memory.md#mixed-hit-load-pairs)
 
+### Cached byte-pair issue
+
+The independent ROM
+`92be4c1980f92ac8833184751e58454397ff1586fb46c33dd8155f95d32d672a`
+passes all 104 repeated and 192 single-pair arms on each of two
+cold direct NTSC SummerCart64 boots. Both boots used libdragon
+`e356bf3f56f7`, an Expansion Pak and four neutral ports. The data
+checks verify the signed LB results, each big-endian store lane,
+the hot stack-word result, D-cache tags, victim writeback and
+untouched backing. VI was settled and stopped, with other devices
+idle. The word-pair and mixed-hit cartridges rebuild byte for byte.
+
+The table pools both direct captures over each 64-pair body.
+The three linked integer and word-pair controls agree with
+their qualified absolute timing. The timed instruction
+words match the parent controls.
+
+| Repeated pair | Adjacent Count | Spaced Count | Adjacent minus spaced |
+| --- | ---: | ---: | ---: |
+| Independent signed LB→LB, all four direct placements | 128–129 | 128–129 | −1 to +1 |
+| Independent signed LB→LB, cached alias | 128–129 | 128–129 | −1 to +1 |
+| Dependent-address LB→LB, same alias | 160–161 | 128–129 | +31 to +33 |
+| Warm SB→LW, all four byte lanes | 160–161 | 128–129 | +31 to +33 |
+
+At the cached alias, dependency adds 31–33 Count to the
+adjacent schedule and −1 to +1 Count to the spaced schedule.
+
+The single-pair closing brackets cover the first pair and the
+separate consuming XOR. Both opening Count halves occur in
+each residency and spacing group. The table gives the normal
+measurements from both boots. Each of the listed CPU-cycle
+durations is exact over the other 383 single-pair observations.
+
+| Store destination | Adjacent Count / CPU cycles | Spaced Count / CPU cycles |
+| --- | ---: | ---: |
+| Warm | 3 / 6 | 2–3 / 5 |
+| Cold with a clean victim | 25–26 / 51 | 25 / 50 |
+| Cold with a dirty victim | 25–26 / 51 | 25 / 50 |
+
+One dirty spaced arm in cold boot B (visit 1, byte lane 3,
+zero-based) takes 60 Count, or 120 CPU cycles. The signed
+adjacent-minus-spaced contrast for that pair is −34 Count.
+The opening and closing triples reconstruct cleanly, and
+the victim publication and all data checks pass. The extra
+70 cycles are within the timed pair bracket. This observation
+is retained alongside the other 63 dirty spaced visits.
+
+Under lock `610540fd6873`, both selected engines pass the data
+checks and overcharge the four direct independent LB forms.
+Against corresponding hardware visits, ares `be161b0ad9d9`
+is +31 to +33 Count and Mupen core `909f72251692` is
++32 to +33 Count. Ares also overcharges the translated
+independent pair by +31 to +33 Count and matches the
+dependent pair within one Count. Mupen matches the
+translated independent pair within one Count and runs the
+dependent pair 31–32 Count early.
+
+Both engines reproduce the warm SB→LW results. For the
+regular cold single-pair observations, ares measures 52 CPU
+cycles in both schedules, +1 adjacent and +2 spaced.
+Mupen measures 53 adjacent and 52 spaced, +2 in either
+schedule. Both replay the 120-cycle spaced hardware arm
+at 52 cycles.
+
+Raw Count, signed comparisons against both boots, exact emulator
+pins and linked instruction bytes are in
+`Accu64Validation/runs/92be4c1980f92ac8833184751e58454397ff1586fb46c33dd8155f95d32d672a/`.
+The cold default batches for `5917925` and `0e50f72` match
+all 873 stable IDs. Their loaded images differ only in the
+displayed revision.
+
+[Fixture and decoder](memory.md#cached-byte-pair-issue).
+
 ## Cached zero-fill across a VI H_START write
 
 Standalone ROM
