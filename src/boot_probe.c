@@ -28,6 +28,11 @@ void accu_boot_probe_unavailable(unsigned id)
 void accu_boot_probe_capture(void)
 {
     accu_boot_count_capture();
+    if (get_memory_size() >= (4u << 20))
+        accu_boot_preclear_capture();
+    else
+        accu_boot_probe_skip(ACCU_BOOT_RDRAM);
+
     accu_boot_retrace_capture();
 }
 
@@ -47,6 +52,7 @@ BOOT_RESULT(dpc_alias, ACCU_BOOT_DPC_ALIAS)
 BOOT_RESULT(dpc_nop, ACCU_BOOT_DPC_NOP)
 BOOT_RESULT(phase, ACCU_BOOT_PHASE)
 BOOT_RESULT(retrace, ACCU_BOOT_RETRACE_SI)
+BOOT_RESULT(rdram, ACCU_BOOT_RDRAM)
 #undef BOOT_RESULT
 
 ACCU_TEST_TABLE(accu_boot_probe_tests) = {
@@ -56,6 +62,7 @@ ACCU_TEST_TABLE(accu_boot_probe_tests) = {
     {ACCU_BOOT_PHASE, "boot.phase-drift", phase},
     {ACCU_BOOT_RETRACE_SI, "boot.first-retrace-si", retrace},
     {ACCU_BOOT_COUNT, "cpu.count-write-and-deadline", accu_boot_count_test},
+    {ACCU_BOOT_RDRAM, "boot.preclear-rdram", rdram},
     ACCU_ON_DEMAND(ACCU_VI_CADENCE_FULL, "vi.cadence-full", accu_vi_cadence_full),
     {0},
 };
