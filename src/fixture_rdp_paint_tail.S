@@ -1,0 +1,5 @@
+#define producer accu_rdp_paint_tail_producer
+#define producer_end accu_rdp_paint_tail_producer_end
+#define write_start accu_rdp_paint_tail_write_start
+#define after_break accu_rdp_paint_tail_after_break
+#include "rdp_paint_tail_work.inc"

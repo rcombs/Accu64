@@ -1,4 +1,4 @@
-#include "layout.h"
+#include "../tests/rdp_paint_tail/layout.h"
 
     .section .rodata
     .set noreorder
