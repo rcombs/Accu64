@@ -1326,6 +1326,44 @@ python3 -B tools/check_sp_cache_refill.py report.bin --check-sweep --json decode
 
 [Console qualification](qualification.md#one-320-byte-refill-across-staged-cache-evictions)
 
+##### Single-read refill apertures
+
+The optional `sp-cache-refill-aperture.z64` repeats phase
+indices 7–11 (72, 80, 88, 96 and 112 RSP delay iterations).
+It keeps the donor, cache indices, RSP program and uninstrumented
+no-conflict, overlap and fully published payload controls. It
+also runs separate repetitions with one SP_STATUS, SP_DRAM_ADDR
+or SP_RD_LEN read, or a register-only instruction at the same
+slot. Each read has a Count bracket and no surrounding SYNC.
+It can fall before the first LW, after any of the six LWs, or
+after the burst at +464 or +544 Count from release. Actual
+Count stamps preserve lateness if a preceding load runs long.
+Both the phase and repetition orders reverse in the second visit.
+
+The decoder reports issue and drain windows from separate
+STATUS runs at the same phase, visit and CPU arm. The issue
+window uses BUSY or the RSP's post-RD_LEN signal as the positive
+witness. The drain window uses a BUSY sample followed in the
+sweep by an issued, BUSY-clear sample. SIG1 after the RSP's
+first clear read has its own window. An interior DRAM cursor
+gives direct evidence of progress. A terminal-valued DRAM
+sample can also reflect the previous transfer before this
+one starts. The windows preserve the actual samples and
+can overlap or cross when separate runs vary.
+
+The decoder pairs each load's full aperture, close stamp
+and duration against the register sham and the uninstrumented
+arm. A second contrast compares the same read and slot with
+and without the CPU conflicts. The packet keeps the copied
+words and backing checks for every repetition.
+
+```sh
+gmake -C tests/sp_cache_conflict N64_INST=/path/to/libdragon sp-cache-refill-aperture.z64
+python3 -B tools/check_sp_cache_refill_aperture.py report.bin --json decoded.json
+```
+
+[Console qualification](qualification.md#single-read-sp-refill-apertures)
+
 ### D-cache Hit Writeback tag
 
 ID 289 repeats the cached-store arm and samples TagLo with Index Load
