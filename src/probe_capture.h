@@ -50,7 +50,8 @@ enum {
     ACCU_MI_INIT_MODE = 1438,
     ACCU_JOYBUS_SHORT_REPLY = 1439,
     ACCU_SP_DMA_ROWS = 1440,
-    ACCU_ROM_PROBE_END = ACCU_SP_DMA_ROWS + 1,
+    ACCU_MI_BRANCH_EXL = 1441,
+    ACCU_ROM_PROBE_END = ACCU_MI_BRANCH_EXL + 1,
 };
 
 void accu_probe_clear(void);

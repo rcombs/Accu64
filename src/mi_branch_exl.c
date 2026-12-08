@@ -1,8 +1,11 @@
-#include "layout.h"
+#include "accu64.h"
+#include "probe_capture.h"
+#include "rdram_fixtures.h"
+
+#include "../tests/mi_branch_exl/layout.h"
 #include <libdragon.h>
 #include <stddef.h>
 #include <stdint.h>
-#include <usb.h>
 
 enum {
     MAGIC = 0x4d424531, VI_REGS = 14, TOTAL = TARGETS * SHIFTS + 2,
@@ -29,7 +32,7 @@ struct report {
     uint32_t vi[VI_REGS];
     struct arm irq[TARGETS][SHIFTS], control[2];
 };
-static _Alignas(16) struct report storage;
+#define storage (*(struct report *)ACCU_SCRATCH(probe_packet))
 _Static_assert(sizeof(struct entry) == ENTRY_BYTES && sizeof(struct arm) == ARM_BYTES &&
                offsetof(struct arm, outer) == ARM_OUTER && offsetof(struct arm, nested) == ARM_NESTED &&
                offsetof(struct arm, return_status) == ARM_RETURN_STATUS &&
@@ -171,8 +174,13 @@ static unsigned run_trials(volatile struct report *r, uint32_t masked_status)
     return 0;
 }
 
-int main(void)
+static void test(struct accu_result *result)
 {
+    if (get_tv_type() != TV_NTSC) {
+        accu_skip(result, ACCU_SKIP_TARGETED);
+        return;
+    }
+    memset(&storage, 0, sizeof storage);
     data_cache_hit_writeback_invalidate(&storage, sizeof storage);
     volatile struct report *const r = UncachedAddr(&storage);
     r->magic = MAGIC;
@@ -228,7 +236,11 @@ int main(void)
     }
     r->ready = 1;
     sync_bus();
-    if (usb_initialize())
-        usb_write(DATATYPE_RAWBINARY, &storage, sizeof storage);
-    for (;;) {}
+    accu_probe_capture(ACCU_MI_BRANCH_EXL, &storage, sizeof storage);
+    accu_exact(result, r->failed | (r->completed == TOTAL ? 0 : BAD_RETURN), 0);
 }
+
+ACCU_TEST_TABLE(accu_mi_branch_exl_tests) = {
+    ACCU_ON_DEMAND(ACCU_MI_BRANCH_EXL, "mi.branch-exl", test),
+    {0},
+};

@@ -1,4 +1,4 @@
-#include "layout.h"
+#include "../tests/mi_branch_exl/layout.h"
 
     .set noreorder
     .section .text.mi_branch_exl,"ax",@progbits
