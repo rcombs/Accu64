@@ -770,6 +770,72 @@ differ only in the displayed revision. The archive retains
 the first transcript and both accepted complete startup batches.
 [Fixture and decoder](rsp.md#single-read-refill-apertures)
 
+### Staged refill with clean and dirty victim placement
+
+Standalone ROM
+`12bd01f40639a816e93eb7e1d6e5dd0c1e41f4b7c817dd08e49e4fc70bcbadb7`
+completed all 304 arms on each of two direct NTSC SummerCart64
+cold boots with an Expansion Pak, four neutral ports and libdragon
+`e356bf3f56f7`. Both reciprocal visits keep the 320-byte source
+at `03E000`, destination at DMEM `0380` and 88-iteration RSP
+delay. The CPU always demands the same six lines at `040000`.
+The two possible victim rows are `03E000` and `042000`.
+
+The CPU holds all six Count brackets in registers and issues only
+cached instructions until +1,024 Count after the release stamp.
+Every first SP_STATUS read after that wait saw the RSP signaled
+and halted. All tag, guard, cursor, raw IRQ and ACK checks passed.
+Both dirty placements write back the same six indices. The
+DMA-off shams leave DMEM intact. DMA-on with clean victims or
+dirty victims at `042000` returns all 320 old source bytes.
+
+The table uses fixed RSP work and moves only the CPU launch
+deadline. Each selected deadline gives the same longest load
+in both dirty DMA-on placements, both visits and both boots.
+The signed columns use the separately timed DMA-off arm at
+the same phase, visit and victim placement.
+
+| CPU deadline (Count) | Longest LW | Donor dirty, DMA minus off (Count) | Other row dirty, DMA minus off (Count) | New bytes from dirty donor |
+| ---: | ---: | ---: | ---: | ---: |
+| +120 | 6 | +19 to +20 | +22 to +23 | 64 |
+| +152 | 5 | +21 to +22 | +22 to +23 | 48 |
+| +200 | 4 | +19 to +21 | +22 to +23 | 32 |
+| +232 | 3 | +19 to +20 | +22 to +45 | 16 |
+
+Across the full sweep the dirty donor returns 0–96 new bytes.
+The disjoint dirty controls retain the phase-dependent
+slowdown with an entirely old DMA payload. The clean controls
+also have a smaller slowdown. At +200, loads 5 and 6 add
+11–13 Count across both clean victim placements. The
+decoder keeps the per-load clean/dirty and DMA/sham differences
+and their signed interactions separate from the copied words.
+
+Selected ares `be161b0ad9d9`, selected Mupen core
+`909f72251692`, and the detached 16-byte Mupen worker
+(`53b3f03c8489` core, `1201b9e95f1b` RSP) pass all
+functional checks under lock `610540fd6873`. They all give
+35 Count for dirty loads 2–6 across the sweep and have no
+moving timing penalty in the two dirty placements. Of the
+26 phase/visit pairs with a mixed donor payload on at least
+one cold boot, ares matches four exact 320-byte payloads.
+Both Mupen modes match zero. The detached worker's disabled
+packet equals the selected Mupen packet byte for byte.
+
+The post-burst CPU signals are retained with their full observation
+slack. The six load brackets and completed payload are the timing
+and publication evidence. The separately qualified single-register
+aperture ROM remains an independent control and rebuilds with
+identical load segments. The archive also keeps the initial scout,
+whose trace stores follow its final LW immediately.
+
+Raw packets, wire frames and signed per-load contrasts are in
+`Accu64Validation/runs/12bd01f40639a816e93eb7e1d6e5dd0c1e41f4b7c817dd08e49e4fc70bcbadb7/`.
+The cold default batches for `e6ed350` and `89e78ec` match
+all 873 stable IDs. The default load images differ only in the
+displayed revision.
+
+[Fixture and decoder](rsp.md#staged-refill-with-clean-and-dirty-victim-placement).
+
 ## Incremental RSP END offers under scanout
 
 ROM `3cac29fb560c0ab1652d23c78470accf036c24a1813fc3972d21ce84bc74300b`
