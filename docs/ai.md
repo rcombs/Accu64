@@ -194,6 +194,17 @@ ordering relative to each VI sample. `--check` verifies the
 workload and cleanup. `--check-phase` also verifies the
 retrace FIFO states, the signed ordering and the qualified
 admission-to-first-promotion interval for each descriptor order.
+
+`opening_length` groups the first post-write sample, first IRQ-service
+sample and first promotion-service sample for each visit. It records
+the signed post-write-minus-first-service length in bytes and retains
+each sample's Count bracket, beam, FIFO flags and raw MI. The Count span
+covers the whole STATUS/LEN/STATUS, VI_CURRENT and MI tuple. Relative
+brackets use either the corresponding descriptor's LEN write, the first
+LEN write or the sampled raw IRQ edge. The raw first-promotion interval
+is also available independently of its service read. These are timing
+observations.
+
 [Console qualification](qualification.md#transient-ai-fifo-phase-across-vi-retraces)
 
 ## DACRATE and sample clock

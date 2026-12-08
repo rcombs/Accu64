@@ -6383,6 +6383,32 @@ read the full new length.
 
 The validation archive is indexed by the standalone ROM SHA-256.
 
+### Opening length and first promotion
+
+Re-decoding the same two X7 packets finds a stable BUSY-only state
+with a nonzero LEN in all 16 first post-write samples. Relative to
+the first LEN write, the post-write tuples span +2…+194 Count and
+the first IRQ-service tuples span +195…+611. On each boot the signed
+post-write-minus-service difference is 0 bytes once, +8 bytes six
+times and +16 bytes once. First service reads the active descriptor
+length minus 16 bytes. First promotion service reads all 2,176 bytes
+of the next descriptor. These brackets capture a change in exposed
+length between observations.
+
+The archived ares, selected Mupen and detached Mupen packets have
+zero post-write-minus-service difference in all eight arms per build.
+The combined detached prefill and rounding trial passes the existing
+phase bands and matches the first service and first promotion lengths.
+Its first post-write length is up to 16 bytes below hardware and raw
+first promotion remains +164…+1,452 Count late relative to the first
+LEN write. At first promotion the corresponding service apertures
+from the first LEN write are disjoint. The signed comparison retains
+their beam and Count brackets alongside the lengths.
+
+The original fixture is the independent FIFO baseline. The re-decoded
+observations and exact native receipt pins are in
+`Accu64Validation/runs/6feb10fe479704574c4d5f370cc325ccaa0dca15d3b2f75a5a3cafb926654373-length-apertures/`.
+
 ## VI scanout and the post-END fetch cursor
 
 Two independent cold NTSC N64 boots with an Expansion Pak and
