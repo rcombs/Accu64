@@ -1,8 +1,22 @@
+#define producer accu_sp_dma_rows_producer
+#define producer_end accu_sp_dma_rows_producer_end
+#define offer_mem accu_sp_dma_rows_offer_mem
+#define offer_dram accu_sp_dma_rows_offer_dram
+#define offer_len accu_sp_dma_rows_offer_len
+#define after_break accu_sp_dma_rows_after_break
+#define PROBE_ID ACCU_SP_DMA_ROWS
+#define PROBE_WORKSPACE sp_dma_rows
+#define FIXTURE_BUFFER(name) ACCU_PROBE_BUFFER(name)
+#define FIXTURE_CLEAR(name) ACCU_PROBE_CLEAR_BUFFERS(name)
+
+#include "probe_devices.h"
+#include "probe_capture.h"
+#include "rdram_fixtures.h"
+
 #include <libdragon.h>
 #include <stdint.h>
-#include <usb.h>
 
-#include "layout.h"
+#include "../tests/sp_dma_rows/layout.h"
 
 enum {
     MAGIC = 0x53445231, VISITS = 4, SHAPES = 4, SAMPLERS = 2, QUEUE_MODES = 2,
@@ -15,7 +29,7 @@ enum {
 
 static volatile uint32_t *const sp = (void *)0xa4040000u, *const pc = (void *)0xa4080000u;
 static volatile uint32_t *const dmem = (void *)0xa4000000u, *const imem = (void *)0xa4001000u;
-static volatile uint32_t *const mi = (void *)0xa4300008u, *const vi = (void *)0xa4400000u;
+static volatile uint32_t *const mi = (void *)0xa4300008u;
 static volatile uint32_t *const dpc = (void *)0xa410000cu;
 static volatile uint32_t *const ai = (void *)0xa4500000u;
 static volatile uint32_t *const pi = (void *)0xa4600010u, *const si = (void *)0xa4800018u;
@@ -24,9 +38,10 @@ extern const uint32_t producer[], producer_end[], offer_mem[], offer_dram[], off
 static const uint32_t lengths[SHAPES] = {0x000ff000, 0x0001f038, 0x000031f8, 0x000007f8};
 static const uint32_t tag[2] = {0xd0234567, 0xd089abcd};
 
-static _Alignas(2048) struct {
+struct dma_row_arena {
     uint32_t dest[2][WORDS], source[WORDS];
-} arena __attribute__((section(".sp_dma_arena")));
+};
+#define arena (*(struct dma_row_arena *)0x80221000u)
 
 struct owner {
     uint32_t status, mem, dram, rd_len, wr_len;
@@ -46,12 +61,14 @@ struct trial {
 };
 _Static_assert(sizeof(struct trial) == 212, "Trial layout");
 
-static _Alignas(16) struct {
+struct sp_dma_rows_report {
     uint32_t magic, version, ready, failed, tv, completed, source, destination[2],
              retired_pc, initial_sp, initial_dp, initial_ai, initial_ai_len, initial_pi,
              initial_si, lengths[SHAPES];
     struct trial trials[VISITS][SHAPES][SAMPLERS][QUEUE_MODES];
-} report;
+};
+#define report (*(struct sp_dma_rows_report *)ACCU_SCRATCH(probe_packet))
+_Static_assert(sizeof report <= ACCU_probe_packet_BYTES, "Probe packet scratch capacity");
 _Static_assert(sizeof report == 13648, "USB layout");
 
 static void sync_bus(void)
@@ -203,8 +220,16 @@ static void measure(struct trial *t, unsigned shape, bool poll_status, bool queu
     t->ack = mi[0];
 }
 
-int main(void)
+static void test(struct accu_result *result)
 {
+    if (get_tv_type() != TV_NTSC) {
+        accu_skip(result, ACCU_SKIP_TARGETED);
+        return;
+    }
+    if (!accu_probe_claim_sp_video(result))
+        return;
+    accu_probe_clear_buffers(&arena, sizeof arena);
+    memset(&report, 0, sizeof report);
     report.magic = MAGIC;
     report.version = 1;
     report.tv = get_tv_type();
@@ -214,23 +239,22 @@ int main(void)
     report.retired_pc = ENTRY + (after_break - producer) * 4;
     memcpy(report.lengths, lengths, sizeof lengths);
 
-    disable_interrupts();
-    const uint32_t saved_vi = vi[0];
+    C0_WRITE_STATUS(C0_STATUS() & ~1u);
     const uint32_t saved_mask = mi[1];
-    vi[0] = 0;
-    sync_bus();
+    const bool quiet = accu_probe_quiet_video();
     report.initial_sp = sp[4];
     report.initial_dp = *dpc;
     report.initial_ai = ai[3];
     report.initial_ai_len = ai[1];
     report.initial_pi = *pi;
     report.initial_si = *si;
-    if ((report.initial_sp & (SP_STATUS_HALTED | FIFO)) != SP_STATUS_HALTED ||
+    if (!quiet || (report.initial_sp & (SP_STATUS_HALTED | FIFO)) != SP_STATUS_HALTED ||
         report.initial_dp & 0x740 || report.initial_ai & 0x80000000u ||
         report.initial_ai_len || (report.initial_pi | report.initial_si) & 3 ||
         producer_end - producer >= (0xff0 - ENTRY) / 4 ||
-        report.source != 0x22000 || report.destination[0] != 0x21008 ||
-        report.destination[1] != 0x21808) {
+        report.source != 0x222000 ||
+        report.destination[0] + 0xff8 != report.source ||
+        report.destination[1] + 0x7f8 != report.source) {
         report.failed = BAD_SETUP;
     } else {
         mi[1] = 0x555; /* Mask every RCP source, then enable only SP. */
@@ -266,14 +290,25 @@ int main(void)
                 mask |= 2u << (2 * i);
         mi[1] = mask;
     }
-    vi[0] = saved_vi;
     sync_bus();
-    enable_interrupts();
 
     data_cache_hit_writeback(&report, sizeof report);
     report.ready = 1;
     data_cache_hit_writeback(&report, 16);
-    if (usb_initialize())
-        usb_write(DATATYPE_RAWBINARY, &report, sizeof report);
-    for (;;) {}
+    data_cache_hit_writeback(&report, sizeof report);
+    accu_probe_capture(PROBE_ID, &report, sizeof report);
+    unsigned failed = report.failed;
+    for (unsigned v = 0; v < VISITS; ++v)
+        for (unsigned s = 0; s < SHAPES; ++s)
+            for (unsigned p = 0; p < SAMPLERS; ++p)
+                for (unsigned q = 0; q < QUEUE_MODES; ++q) {
+                    const struct trial *trial = &report.trials[v][s][p][q];
+                    failed |= trial->dest_errors | trial->imem_errors | trial->local_errors;
+                }
+    accu_exact(result, failed, 0);
 }
+
+ACCU_TEST_TABLE(accu_sp_dma_rows_tests) = {
+    ACCU_ON_DEMAND(ACCU_SP_DMA_ROWS, "sp.dma-row-geometry", test),
+    {0},
+};

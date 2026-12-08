@@ -1,4 +1,10 @@
-#include "layout.h"
+#define producer accu_sp_dma_rows_producer
+#define producer_end accu_sp_dma_rows_producer_end
+#define offer_mem accu_sp_dma_rows_offer_mem
+#define offer_dram accu_sp_dma_rows_offer_dram
+#define offer_len accu_sp_dma_rows_offer_len
+#define after_break accu_sp_dma_rows_after_break
+#include "../tests/sp_dma_rows/layout.h"
 
     .section .rodata
     .set noreorder

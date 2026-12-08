@@ -18,7 +18,8 @@ BUSY, FULL, IP2, MI_SP = 4, 8, 0x400, 1
 FIFO = BUSY | FULL
 OWNER = ("status", "mem", "dram", "rd_len", "wr_len")
 EDGES = ("last_idle", "first_busy", "first_full", "last_busy", "clear")
-SOURCE, DEST, GUARD_DEST = 0x22000, 0x21008, 0x21808
+STANDALONE_ARENA = (0x22000, 0x21008, 0x21808)
+ACCU64_ARENA = (0x222000, 0x221008, 0x221808)
 SIZE = HEADER.size + VISITS * len(SHAPES) * len(SAMPLERS) * len(QUEUES) * TRIAL.size
 
 
@@ -54,7 +55,7 @@ def row(words):
                 errors=dict(zip(("destinations", "imem", "local_guards"), words[50:], strict=True)))
 
 
-def check_row(r, queued, poll_status, pc):
+def check_row(r, queued, poll_status, pc, source, dest):
     if r["failed"] or not r["cause_ip2"]:
         return ["incomplete"]
     problems = []
@@ -67,11 +68,11 @@ def check_row(r, queued, poll_status, pc):
     owners = [r["rsp"]["before_offer"], r["rsp"]["after_offer"]]
     if [o["status"] & FIFO for o in owners] != [BUSY, FIFO if queued else BUSY]:
         problems.append("RSP BUSY/FULL")
-    if any(not 0x1000 <= o["mem"] < 0x1800 or not SOURCE <= o["dram"] < SOURCE + 2048
+    if any(not 0x1000 <= o["mem"] < 0x1800 or not source <= o["dram"] < source + 2048
            or (o["mem"] | o["dram"]) & 7 for o in owners):
         problems.append("active primary cursors")
     terminal = r["terminal"]
-    expected = (8, DEST + 8) if queued else (0x1800, SOURCE + 2048)
+    expected = (8, dest + 8) if queued else (0x1800, source + 2048)
     if (terminal["status"] & FIFO or (terminal["mem"], terminal["dram"]) != expected
             or (terminal["rd_len"], terminal["wr_len"]) != (0xff8, 0xff8)):
         problems.append("terminal cursors")
@@ -88,8 +89,8 @@ def decode(raw):
         raise ValueError(f"Expected {SIZE} bytes, got {len(raw)}")
     (magic, version, ready, failed, tv, completed, source, dest, guard, pc, sp, dp, ai,
      ai_len, pi, si, *lengths) = HEADER.unpack_from(raw)
-    if (magic, version, ready, source, dest, guard, tuple(lengths)) != (
-            0x53445231, 1, 1, SOURCE, DEST, GUARD_DEST, LENGTHS):
+    if ((magic, version, ready, tuple(lengths)) != (0x53445231, 1, 1, LENGTHS)
+            or (source, dest, guard) not in (STANDALONE_ARENA, ACCU64_ARENA)):
         raise ValueError("SP row geometry packet or fixed addresses differ")
     offset = HEADER.size
     visits = []
@@ -101,7 +102,7 @@ def decode(raw):
                 rows[shape][sampler] = {}
                 for queue in QUEUES:
                     sample = row(TRIAL.unpack_from(raw, offset))
-                    sample["mismatches"] = check_row(sample, queue == QUEUES[1], sampler == SAMPLERS[1], pc)
+                    sample["mismatches"] = check_row(sample, queue == QUEUES[1], sampler == SAMPLERS[1], pc, source, dest)
                     rows[shape][sampler][queue] = sample
                     offset += TRIAL.size
         visits.append(rows)

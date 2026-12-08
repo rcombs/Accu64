@@ -31,6 +31,14 @@ void accu_probe_restore_video(void)
     __asm__ volatile("sync" ::: "memory");
 }
 
+bool accu_probe_quiet_video(void)
+{
+    if ((vi[0] & 3) && !accu_vi_start_scanout(vi[0], 0, 0x03ff0000))
+        return false;
+    accu_vi_stop_scanout();
+    return true;
+}
+
 static void restore_ai_video(void)
 {
     accu_overlap_ai_restore();
