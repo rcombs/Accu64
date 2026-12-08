@@ -25,6 +25,8 @@ def decode(raw):
     pairs = LAYOUTS.get(raw[:4])
     if not pairs:
         raise ValueError("Invalid victim-placement packet magic")
+    if len(raw) >= HEADER.size and raw[:4] == b"ZVV2" and HEADER.unpack_from(raw)[6] == 0x406000:
+        pairs = ((0x400000, 0x500000), (0x600000, 0x700000))
     cases = tuple(product(pairs, range(2), tuple(product(range(2), repeat=3)), GATES, STATES, DELAYS))
     if len(raw) != HEADER.size + len(cases) * ROW.size:
         raise ValueError(f"Invalid victim-placement packet size {len(raw)}")

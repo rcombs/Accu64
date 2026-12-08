@@ -1,7 +1,15 @@
-#include "layout.h"
+#define FIXTURE_BUFFER(name) ACCU_PROBE_BUFFER(name)
+#define FIXTURE_CLEAR(name) ACCU_PROBE_CLEAR_BUFFERS(name)
+#include "device_overlap.h"
+#include "fault.h"
+#include "probe_capture.h"
+#include "probe_devices.h"
+#include "rdram_fixtures.h"
+#include "test_overlay.h"
+
+#include "../tests/dcache_zero_phase/layout.h"
 #include <libdragon.h>
 #include <stddef.h>
-#include <usb.h>
 #ifdef ZERO_CROSSING
 #include <exception.h>
 #endif
@@ -16,7 +24,11 @@ enum {
     MAGIC = 0x5a4f5631, PAIRS = 4, REGION_PAIRS = 1,
 #endif
     REGION_BYTES = 0x100000, TARGET_OFFSET = 0x6000, VICTIM_OFFSET = 0x4000, SCREEN_OFFSET = 0x18000,
-    LOW_REGION = 0x200000,
+#ifdef ZERO_VICTIM
+    LOW_REGION = 0x400000,
+#else
+    LOW_REGION = 0x0c0000,
+#endif
 #elif defined(ZERO_FIRST_STORE)
     MAGIC = 0x5a465331, MODES = 4, PHASES = 17,
 #elif defined(ZERO_CROSSING)
@@ -54,10 +66,25 @@ static volatile const uint32_t *const mi = (void *)0xa4300008u, *const pi = (voi
 static volatile const uint32_t *const si = (void *)0xa4800018u;
 #ifdef ZERO_ORIGIN
 /* Two physical address ranges. This layout makes no chip or bank assumption. */
-static _Alignas(REGION_BYTES) union {
+union region {
     uint32_t words[REGION_BYTES / 4];
     uint16_t pixels[REGION_BYTES / 2];
-} regions[2 * REGION_PAIRS];
+};
+#define regions ((union region *)(uintptr_t)(0x80000000u | LOW_REGION))
+#ifdef ZERO_VICTIM
+_Static_assert(LOW_REGION >= ACCU_EXPANSION_FIXTURE_BASE &&
+               LOW_REGION + (2 * REGION_PAIRS - 1) * REGION_BYTES + SCREEN_OFFSET + 320 * 240 * 2
+                   <= ACCU_EXPANSION_FIXTURE_END, "Victim placements fit in expansion RAM");
+#else
+_Static_assert((0x80000000u | LOW_REGION) >= ACCU_OVERLAY_BASE + ACCU_OVERLAY_BYTES &&
+               (0x80000000u | LOW_REGION) + SCREEN_OFFSET + 320 * 240 * 2
+                   <= ACCU_ORIGINAL_OPAQUE_BASE + ACCU_ORIGINAL_OPAQUE_BYTES,
+               "The first placement fits below resident state");
+_Static_assert((0x80000000u | LOW_REGION) + REGION_BYTES >= ACCU_SCRATCH_BASE &&
+               (0x80000000u | LOW_REGION) + REGION_BYTES + SCREEN_OFFSET + 320 * 240 * 2
+                   <= ACCU_SCRATCH_BASE + ACCU_PROBE_PACKET_OFFSET,
+               "The second placement fits in scratch RAM");
+#endif
 
 static uint16_t *video_buffer(unsigned range)
 {
@@ -66,18 +93,18 @@ static uint16_t *video_buffer(unsigned range)
 
 #define framebuffer video_buffer(0)
 #else
-static _Alignas(64) uint16_t framebuffer[320 * 240];
-static _Alignas(CACHE_BYTES) uint32_t victim[WINDOW_BYTES / 4];
+static _Alignas(64) uint16_t framebuffer[320 * 240] FIXTURE_BUFFER(PROBE_WORKSPACE);
+static _Alignas(CACHE_BYTES) uint32_t victim[WINDOW_BYTES / 4] FIXTURE_BUFFER(PROBE_WORKSPACE);
 static _Alignas(CACHE_BYTES) struct {
     uint32_t pad[CACHE_BYTES / 4 - GUARDS];
     uint32_t before[GUARDS], data[WINDOW_BYTES / 4], after[GUARDS];
-} memory;
+} memory FIXTURE_BUFFER(PROBE_WORKSPACE);
 #endif
 
 struct devices {
     uint32_t sp, dpc, start, end, current, clock, cmd_busy, pipe_busy, ai_len, ai_status, pi, si, mi;
 };
-#include "../dcache_zero_vi/quiet-vi.inc"
+#include "../tests/dcache_zero_vi/quiet-vi.inc"
 
 #ifdef ZERO_CROSSING
 static volatile uint32_t *const ri_refresh = (void *)0xa4700010u;
@@ -93,6 +120,14 @@ static void restore_refresh(void)
         fence();
         *saved = 0;
     }
+}
+
+static void restore_crossing(void)
+{
+    restore_refresh();
+    register_exception_handler(previous_handler);
+    accu_overlap_ai_restore();
+    accu_probe_restore_video();
 }
 
 static void crossing_fault(exception_t *exception)
@@ -122,7 +157,7 @@ struct row {
     uint32_t origin, target, victim;
 #endif
 };
-static _Alignas(16) struct {
+struct dcache_zero_phase_report {
     uint32_t magic, version, ready, failures, tv, complete, target, alias, screen, line;
     uint32_t vi[VI_REGS];
 #if defined(ZERO_VICTIM)
@@ -134,7 +169,9 @@ static _Alignas(16) struct {
 #else
     struct row rows[VISITS][MODES][STATES][PHASES];
 #endif
-} storage;
+};
+#define storage (*(struct dcache_zero_phase_report *)ACCU_SCRATCH(probe_packet))
+_Static_assert(sizeof storage <= ACCU_probe_packet_BYTES, "Probe packet scratch capacity");
 
 #ifdef ZERO_ORIGIN
 _Static_assert(TARGET_OFFSET - VICTIM_OFFSET == CACHE_BYTES, "Cache index geometry");
@@ -337,8 +374,24 @@ static void measure_crossings(volatile typeof(storage) *r)
 }
 #endif
 
-int main(void)
+static void test(struct accu_result *result)
 {
+    if (get_tv_type() != TV_NTSC) {
+        accu_skip(result, ACCU_SKIP_TARGETED);
+        return;
+    }
+#ifdef ZERO_VICTIM
+    if (get_memory_size() != 0x800000u) {
+        accu_skip(result, ACCU_SKIP_EXPANSION);
+        return;
+    }
+#endif
+    if (!accu_probe_claim_ai_video(result))
+        return;
+#ifndef ZERO_ORIGIN
+    FIXTURE_CLEAR(PROBE_WORKSPACE);
+#endif
+    memset(&storage, 0, sizeof storage);
     data_cache_hit_writeback_invalidate(&storage, sizeof storage);
     volatile typeof(storage) *const r = UncachedAddr(&storage);
     r->magic = MAGIC;
@@ -356,9 +409,10 @@ int main(void)
     r->screen = PhysicalAddr(framebuffer);
     r->line = HALF_LINE;
     if (r->tv == TV_NTSC && placement_ok) {
-        disable_interrupts();
+        C0_WRITE_STATUS(C0_STATUS() & ~1u);
 #ifdef ZERO_CROSSING
         previous_handler = register_exception_handler(crossing_fault);
+        accu_on_cleanup(restore_crossing);
 #endif
         uint32_t saved[VI_REGS];
         for (unsigned i = 0; i < VI_REGS; ++i)
@@ -433,15 +487,12 @@ int main(void)
         fence();
 #ifdef ZERO_CROSSING
         restore_refresh();
-        register_exception_handler(previous_handler);
 #endif
-        enable_interrupts();
     } else {
         r->failures = BAD_REGION;
     }
     r->ready = 1;
     fence();
-    if (usb_initialize())
-        usb_write(DATATYPE_RAWBINARY, &storage, sizeof storage);
-    for (;;) {}
+    accu_probe_capture(PROBE_ID, &storage, sizeof storage);
+    accu_exact(result, r->failures, 0);
 }

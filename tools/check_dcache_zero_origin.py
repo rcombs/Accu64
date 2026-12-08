@@ -25,7 +25,10 @@ def decode(raw):
     if len(raw) != HEADER.size + len(CASES) * ROW.size or raw[:4] != MAGIC:
         raise ValueError("Invalid origin placement packet")
     _, version, ready, failed, tv, completed, target, alias, origin, line, *vi = HEADER.unpack_from(raw)
-    low = REGIONS[0]
+    low = target - TARGET
+    regions = (low, low + 0x100000)
+    if regions not in (REGIONS, (0x0c0000, 0x1c0000)):
+        raise ValueError("Unexpected origin placement")
     if ((version, ready, failed, tv, completed) != (1, 1, 0, 1, len(CASES))
             or (target, alias, origin, line) != (low + TARGET, low + VICTIM, low + SCREEN, 384)
             or (vi[0], vi[1], vi[2], vi[6], vi[7], vi[8], vi[9], vi[10])
@@ -37,22 +40,22 @@ def decode(raw):
     rows = []
     for (visit, (v, c), mode, state, delay), words in zip(CASES, ROW.iter_unpack(raw[HEADER.size:]), strict=True):
         origin, target, alias = words[22:]
-        if words[7] or (origin, target, alias) != (REGIONS[v] + SCREEN, REGIONS[c] + TARGET, REGIONS[c] + VICTIM):
+        if words[7] or (origin, target, alias) != (regions[v] + SCREEN, regions[c] + TARGET, regions[c] + VICTIM):
             raise ValueError(f"{visit}/{v}/{c}/{mode}/{state}/{delay}: physical placement")
         row = decode_row(words[:22], visit, mode, state, delay, GATES[mode])
-        row.update(vi_region=REGIONS[v], cpu_region=REGIONS[c], origin=origin, target=target, alias=alias)
+        row.update(vi_region=regions[v], cpu_region=regions[c], origin=origin, target=target, alias=alias)
         rows.append(row)
-    return dict(sha256=sha256(raw).hexdigest(), vi=vi, regions=REGIONS, rows=rows, comparisons=contrasts(rows))
+    return dict(sha256=sha256(raw).hexdigest(), vi=vi, regions=regions, rows=rows, comparisons=contrasts(rows, regions))
 
 
-def contrasts(rows):
+def contrasts(rows, regions=REGIONS):
     groups = defaultdict(list)
     for row in rows:
         key = row["mode"], row["state"], row["deadline"], row["vi_region"], row["cpu_region"]
         groups[key].append(row)
     result = {}
     for mode, state, delay in product(GATES, STATES, DELAYS):
-        cells = [groups[mode, state, delay, REGIONS[v], REGIONS[c]] for v, c in PLACEMENTS]
+        cells = [groups[mode, state, delay, regions[v], regions[c]] for v, c in PLACEMENTS]
         quads = []
         for arms in product(*cells):
             lo, hi = max(row["opening"][0] for row in arms), min(row["opening"][1] for row in arms)

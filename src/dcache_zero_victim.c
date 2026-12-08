@@ -1,0 +1,11 @@
+#define ZERO_ORIGIN
+#define ZERO_VICTIM
+#define zero_phase_work accu_dcache_zero_victim_work
+#define PROBE_ID ACCU_DCACHE_ZERO_VICTIM
+#define PROBE_WORKSPACE dcache_zero_victim
+#include "dcache_zero_phase.inc"
+
+ACCU_TEST_TABLE(accu_dcache_zero_victim_tests) = {
+    ACCU_ON_DEMAND(ACCU_DCACHE_ZERO_VICTIM, "cpu.dcache-zero-victim", test),
+    {0},
+};
