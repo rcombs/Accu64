@@ -411,6 +411,15 @@ before the timed interval. They read DEVICE_TYPE at the same device
 selector or a guarded ordinary uncached word on that device. The
 decoder records these loads as their own raw values. Only MODE loads
 contribute to the decoded current code and bit-28 observations.
+
+For each matched selector, visit and predecessor, `against_late_first`
+reports the signed code and Count difference from the delayed first
+read. A Count interval that contains zero marks overlapping apertures.
+The `late_predecessor_pairs` output gives the independent signed
+34-minus-28 contrasts for each selector and visit. With two cold
+reference packets from the same ROM and setup, the version 3
+alternate-read check uses the exact observed non-echo code set for
+each selector. Sparse sets preserve measured residuals.
 [Access control qualification](qualification.md#rdram-mode-read-address-control)
 
 
