@@ -31,7 +31,7 @@
 .Ldone\@:
     .endm
 
-    .macro refill_body name, aperture
+    .macro refill_body name, aperture, relative=0
     .balign 32
     .globl \name
     .ent \name
@@ -59,7 +59,11 @@
 1:
     mfc0    $t0,$9
     subu    $t0,$t0,$t9
+    .if \relative
+    sltu    $t0,$t0,$a2
+    .else
     sltiu   $t0,$t0,176
+    .endif
     bnez    $t0,1b
      nop
 
@@ -82,6 +86,17 @@
     staged_load 64, $s2, $s3, 5
     staged_load 80, $s4, $s5, 6
     .purgem staged_load
+
+    .if \relative
+    /* Keep trace stores and CPU SP polls outside the overlap. */
+2:
+    mfc0    $a3,$9
+    subu    $s1,$a3,$t9
+    sltiu   $s1,$s1,1024
+    bnez    $s1,2b
+     nop
+    sw      $a3,60($a1)
+    .endif
 
     .if \aperture
     aperture_slot 7, 464
@@ -119,7 +134,11 @@
     .end \name
     .endm
 
+#ifdef ACCU64_REFILL_VICTIMS
+    refill_body stage_refill_evictions_relative, 0, 1
+#else
     refill_body stage_refill_evictions, 0
+#endif
 #ifdef ACCU64_REFILL_APERTURE
     refill_body stage_refill_aperture, 1
 #endif
@@ -143,6 +162,10 @@ refill_program:
     bnez    $9,1b
      nop
 2:
+#ifdef ACCU64_REFILL_VICTIMS
+    .globl refill_program_offer
+refill_program_offer:
+#endif
     mtc0    $11,$2
     mtc0    $12,$4
     mfc0    $15,$6

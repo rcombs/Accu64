@@ -23,7 +23,7 @@ def pattern(payload):
                    for i, word in enumerate(payload))
 
 
-def decode_trial(w):
+def decode_trial(w, modes=MODES):
     visit, phase, delay, mode, errors = w[:5]
     release = list(w[5:7])
     loads = [list(w[i:i + 2]) for i in range(7, 19, 2)]
@@ -41,7 +41,7 @@ def decode_trial(w):
     rsp_cursors, cpu_cursors, guards = list(w[35:38]), list(w[38:41]), w[41]
     old, final, payload = [list(w[i:i + WORDS]) for i in (42, 122, 202)]
     marks = pattern(payload)
-    return dict(visit=visit, phase=phase, delay_iterations=delay, mode=MODES[mode], errors=errors,
+    return dict(visit=visit, phase=phase, delay_iterations=delay, mode=modes[mode], errors=errors,
                 release=release, loads=loads, loaded_xor=w[19], issue_signal=issue, drain_signal=drain,
                 directly_sampled_signals=sampled_signals,
                 raw_sp=raw, ack=ack, first_status=first_status, terminal_status=status, raw_mi=mi,

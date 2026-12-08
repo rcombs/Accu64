@@ -32,7 +32,19 @@ build/refill_aperture_probe.o: refill_probe.S
 	@mkdir -p $(@D)
 	$(CC) -c $(ASFLAGS) -DACCU64_REFILL_APERTURE -MMD -MP -o $@ $<
 
+sp-cache-refill-victims.z64: N64_ROM_TITLE := "Accu64 SP Victims"
+sp-cache-refill-victims.z64: N64_LDFLAGS := -Trefill_arena.ld $(N64_LDFLAGS)
+build/sp-cache-refill-victims.elf: build/refill_victims.o build/refill_victims_probe.o refill_arena.ld
+
+build/refill_victims.o: refill.c
+	@mkdir -p $(@D)
+	$(CC) -c $(CFLAGS) -DACCU64_REFILL_VICTIMS -MMD -MP -o $@ $<
+
+build/refill_victims_probe.o: refill_probe.S
+	@mkdir -p $(@D)
+	$(CC) -c $(ASFLAGS) -DACCU64_REFILL_VICTIMS -MMD -MP -o $@ $<
+
 clean:
-	rm -rf build sp-cache-conflict.z64 sp-cache-refill.z64 sp-cache-refill-aperture.z64
+	rm -rf build sp-cache-conflict.z64 sp-cache-refill.z64 sp-cache-refill-aperture.z64 sp-cache-refill-victims.z64
 
 -include build/*.d
