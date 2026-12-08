@@ -319,6 +319,29 @@ def retouch_matches(rows):
                                    anchor=anchor, cadence=cadence, touch=touch, witnesses=witnesses)
 
 
+def realized_references(rows, reference):
+    """Pair equal realized cuts even when their programmed gaps differ."""
+    dimensions = ("region", "placement", "dirty", "hot", "touch")
+    def group(samples):
+        grouped = {}
+        for row in samples.values():
+            if row["valid"]:
+                key = tuple(row[name] for name in dimensions)
+                grouped.setdefault(key, []).append(row)
+        return grouped
+
+    ours, theirs = group(rows), group(reference)
+    for key in sorted(ours.keys() & theirs.keys()):
+        for field, anchor, cadence, current in match_apertures(ours[key]):
+            other = [r for r in theirs[key] if r["cadence"] == cadence and r[field] == anchor]
+            cells = {"measured": current, "reference": other}
+            witnesses = timing_witnesses(cells, (("measured", 1), ("reference", -1)),
+                                         gap_change=field == "after_primary_return")
+            if witnesses:
+                yield dict(zip(dimensions, key, strict=True), field=field, anchor=anchor,
+                           cadence=cadence, witnesses=witnesses)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("packet", type=Path)
@@ -340,9 +363,12 @@ def main():
         other = reference["rows"]
         if reference["failures"] or reference["completed"] != len(other) or not all(r["valid"] for r in other.values()):
             raise ValueError(f"{path}: invalid reference")
-        report["references"].append(dict(sha256=reference["sha256"], pairs=[
+        comparison = dict(sha256=reference["sha256"], pairs=[
             dict(key_fields(key), **compare([(row, 1), (other[key], -1)]))
-            for key, row in rows.items() if key in other]))
+            for key, row in rows.items() if key in other])
+        if reference["version"] == report["version"] == 6:
+            comparison["realized_matches"] = list(realized_references(rows, other))
+        report["references"].append(comparison)
     print(json.dumps(report, indent=2))
     return int(bool(report["failures"] or report["pcm_errors"] or report["completed"] != len(rows)
                     or not all(r["valid"] for r in rows.values())))
