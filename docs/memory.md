@@ -758,6 +758,40 @@ python3 -B tools/check_dcache_first_store.py report.bin \
 
 [Console qualification](qualification.md#first-cached-store-under-shifted-vi-h_start)
 
+### Fixed-aperture VI source advance
+
+The `scale` mode of ID 1473 keeps the nominal 640-dot H_START
+window, V_START, origin, width, stride and VI timing fixed. Two
+settings, `VI_X_SCALE=0100` and `01C0`, advance through at most
+160 and 280 source pixels across the window, respectively. Both
+use zero X offset and leave room for filter taps inside the same
+320-pixel backed row. The H_START-zero control repeats both X
+settings. The measured timings bracket CPU demand and VI beam
+position.
+
+Reciprocal visits sweep six launch delays after VI_CURRENT
+382→384, including +192 and +1,632 Count from the four-gate
+fixture. The probe preserves warm, clean-alias and dirty-alias
+first SW, eight-line and full-store measurements. It stages the
+cache state near the measured edge. A separate warmed code path
+times a KSEG1 word load from the same physical target and its
+immediate dependent ALU operation. The KSEG1 path bypasses cache
+replacement. The guest checks both loaded and
+consumed values, the original backing data and the guard words.
+
+```sh
+# USB commands on accu64.z64: RUN 1473 scale, then RAW 1473
+python3 -B tools/check_dcache_zero_scale.py report.bin > decoded.json
+```
+
+The decoder retains absolute Count and beam brackets, raw device
+state, both X_SCALE readbacks and the signed faster-advance minus
+slower-advance contrast. The four-arm interaction subtracts the
+closed contrast from the visible one. Use only comparisons whose
+opening bounds intersect. The original 1470 and 1473 packets and
+scoring still use their own geometry.
+[Console qualification](qualification.md#fixed-aperture-vi-source-advance)
+
 ### Cached-store crossing with H_START closed
 
 ID 1474 varies automatic RI refresh
