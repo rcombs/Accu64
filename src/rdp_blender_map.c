@@ -1,6 +1,9 @@
+#include "probe_devices.h"
+#include "probe_capture.h"
+#include "rdram_fixtures.h"
+
 #include <libdragon.h>
 #include <stdint.h>
-#include <usb.h>
 
 enum {
     MAGIC = 0x424d5031, WIDTH = 128, HEIGHT = 104, FRAME = WIDTH * HEIGHT,
@@ -25,10 +28,11 @@ static const unsigned prefix_rows[PREFIXES] = {0, 2, 16, 64};
 static const uint16_t seeds[2] = {0xf801, 0x003f};
 static const uint16_t backgrounds[2] = {0x4211, 0xa52b};
 
-static _Alignas(64) uint32_t commands[512];
-static _Alignas(64) uint16_t anchor[FRAME + 2 * GUARDS];
-static _Alignas(64) uint16_t scratch[FRAME + 2 * GUARDS];
-static _Alignas(64) uint16_t frame[FRAME + 2 * GUARDS];
+/* Preserve the original layout within the next 2 MiB device. */
+#define commands (*(uint32_t (*)[512])0x8023ee80u)
+#define anchor (*(uint16_t (*)[FRAME + 2 * GUARDS])0x80238600u)
+#define scratch (*(uint16_t (*)[FRAME + 2 * GUARDS])0x80231d80u)
+#define frame (*(uint16_t (*)[FRAME + 2 * GUARDS])0x8022b500u)
 
 struct trial {
     uint32_t failed, middle, end, mid_current, mid_status, mid_mi, mid_ack,
@@ -39,11 +43,13 @@ struct trial {
 };
 _Static_assert(sizeof(struct trial) == 184, "Trial packet layout");
 
-static _Alignas(16) struct {
+struct rdp_blender_map_report {
     uint32_t magic, version, ready, failed, completed, tv, width, height, from,
              scratch_addr, frame_addr, prefixes[PREFIXES], other_modes, anchor_addr, seed_band;
     struct trial runs[VISITS][PREFIXES][MODES];
-} report;
+};
+#define report (*(struct rdp_blender_map_report *)ACCU_SCRATCH(probe_packet))
+_Static_assert(sizeof report <= ACCU_probe_packet_BYTES, "Probe packet scratch capacity");
 _Static_assert(sizeof report == 47176, "USB packet layout");
 
 static void sync_bus(void)
@@ -309,8 +315,16 @@ static bool run_trial(struct trial *r, unsigned prefix, unsigned mode)
     return true;
 }
 
-int main(void)
+static void test(struct accu_result *result)
 {
+    if (get_tv_type() != TV_NTSC) {
+        accu_skip(result, ACCU_SKIP_TARGETED);
+        return;
+    }
+    if (!accu_probe_claim_rdp_video(result))
+        return;
+    accu_probe_clear_buffers(frame, 0x23ee80 + sizeof commands - 0x22b500);
+    memset(&report, 0, sizeof report);
     report.magic = MAGIC;
     report.version = 1;
     report.tv = get_tv_type();
@@ -324,7 +338,7 @@ int main(void)
     report.other_modes = 0x00504588;
     memcpy(report.prefixes, prefix_rows, sizeof prefix_rows);
 
-    disable_interrupts();
+    C0_WRITE_STATUS(C0_STATUS() & ~1u);
     const uint32_t saved_vi = vi[0];
     if (!drain_empty_ai() || !quiet() || !stop_video()) {
         report.failed = ERR_SETUP;
@@ -355,11 +369,14 @@ int main(void)
         vi[0] = saved_vi;
         sync_bus();
     }
-    enable_interrupts();
     data_cache_hit_writeback(&report, sizeof report);
     report.ready = 1;
     data_cache_hit_writeback(&report, 16);
-    if (usb_initialize())
-        usb_write(DATATYPE_RAWBINARY, &report, sizeof report);
-    for (;;) {}
+    accu_probe_capture(ACCU_RDP_BLENDER_MAP, &report, sizeof report);
+    accu_exact(result, report.failed, 0);
 }
+
+ACCU_TEST_TABLE(accu_rdp_blender_map_tests) = {
+    ACCU_ON_DEMAND(ACCU_RDP_BLENDER_MAP, "rdp.blender-map", test),
+    {0},
+};

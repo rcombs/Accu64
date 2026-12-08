@@ -1,2 +1,3 @@
 /* Workspaces share the base of the fixed arena, below the RAW packet. */
 PROBE_WORKSPACE(rdp_late_fullsync)
+PROBE_WORKSPACE(rdp_blender_map)
