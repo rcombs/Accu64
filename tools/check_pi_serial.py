@@ -8,6 +8,9 @@ from pathlib import Path
 import struct
 
 from check_rdp_vi_fetch import VI_NAMES, subtract, union
+from pi_serial_phase import decode_phase, phase_issues, phase_summary
+from pi_serial_cause import decode_cause, cause_issues, cause_summary
+from pi_serial_audio import decode_audio, audio_issues, audio_summary
 
 MAGIC, VERSION = 0x50495331, 1
 REPEATS = 3
@@ -65,6 +68,14 @@ def block(words):
 
 
 def decode(raw):
+    if len(raw) >= HEADER.size:
+        h = HEADER.unpack_from(raw)
+        if h[:3] == (MAGIC, 2, 1):
+            return decode_phase(h, raw[HEADER.size:], block)
+        if h[:3] == (MAGIC, 4, 1):
+            return decode_cause(h, raw[HEADER.size:], block)
+        if h[:3] == (MAGIC, 3, 1):
+            return decode_audio(h, raw[HEADER.size:], block)
     if len(raw) != SIZE:
         raise ValueError(f"Expected {SIZE} bytes, got {len(raw)}")
     h = HEADER.unpack_from(raw)
@@ -197,9 +208,50 @@ def main():
     parser.add_argument("--summary", action="store_true")
     parser.add_argument("--check", action="store_true")
     parser.add_argument("--check-timing", action="store_true")
+    parser.add_argument("--reference", type=Path, help="A same-version reference packet for phase-matched timing")
     args = parser.parse_args()
     try:
         data = decode(args.packet.read_bytes())
+        if data.get("version") == 4:
+            reference = decode(args.reference.read_bytes()) if args.reference else None
+            if reference:
+                validate = {3: audio_issues, 4: cause_issues}.get(reference.get("version"))
+                if validate is None or validate(reference, expected_hash):
+                    raise ValueError("Cause references require valid version 3 or 4")
+            if args.check_timing:
+                raise ValueError("Cause timing uses signed intervals in --summary")
+            if args.check:
+                issues = cause_issues(data, expected_hash)
+                if issues:
+                    raise ValueError("\n".join(issues[:20]))
+            print(json.dumps(cause_summary(data, expected_hash, reference) if args.summary else data, indent=2))
+            return
+        if data.get("version") == 3:
+            reference = decode(args.reference.read_bytes()) if args.reference else None
+            if reference and (reference.get("version") != 3 or audio_issues(reference, expected_hash)):
+                raise ValueError("The audio reference must be a valid version 3 packet")
+            if args.check_timing:
+                raise ValueError("Audio timing uses signed intervals in --summary")
+            if args.check:
+                issues = audio_issues(data, expected_hash)
+                if issues:
+                    raise ValueError("\n".join(issues[:20]))
+            print(json.dumps(audio_summary(data, expected_hash, reference) if args.summary else data, indent=2))
+            return
+        if data.get("version") == 2:
+            reference = decode(args.reference.read_bytes()) if args.reference else None
+            if reference and reference.get("version") != 2:
+                raise ValueError("The phase reference must use packet version 2")
+            if args.check_timing:
+                raise ValueError("Use version 1 for published timing bands, or --summary --reference for version 2")
+            if args.check:
+                issues = phase_issues(data, expected_hash)
+                if issues:
+                    raise ValueError("\n".join(issues))
+            print(json.dumps(phase_summary(data, expected_hash, reference) if args.summary else data, indent=2))
+            return
+        if args.reference:
+            raise ValueError("--reference requires phase or audio packet")
         if args.check or args.check_timing:
             issues = functional_issues(data)
             if args.check_timing and not issues:

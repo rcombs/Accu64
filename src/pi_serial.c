@@ -72,8 +72,9 @@ static uint32_t epoch;
 static volatile struct transfer *volatile active;
 static volatile uint32_t unexpected;
 static struct {
-    uint32_t mask, domain[4], ai_rate, ai_control, dram, cart;
-    bool registered;
+    uint32_t mask, domain[4], ai_rate, ai_control, dram, cart, ai_bits;
+    uint32_t vector[2];
+    bool registered, vector_installed, ai_owned;
 } saved;
 
 static uint32_t cpu_status(void)
@@ -167,10 +168,34 @@ static bool quiet_ai(void)
     return !ai[1] && !(ai[3] & 0xc0000000u);
 }
 
+static void phase_write_vector(uint32_t head, uint32_t slot);
+
+static bool finish_owned_audio(void)
+{
+    if (!saved.ai_owned)
+        return true;
+    const uint32_t begin = TICKS_READ();
+    do {
+        if (!ai[1] && !(ai[3] & 0xc0000000u)) {
+            ai[2] = 0;
+            ai[3] = 0;
+            sync_bus();
+            saved.ai_owned = false;
+            return !(*mi & 4);
+        }
+    } while (TICKS_READ() - begin < TICKS_FROM_MS(30));
+    return false;
+}
+
+
 static void restore(void)
 {
     set_cpu_status(masked_sr);
     active = NULL;
+    if (saved.vector_installed) {
+        phase_write_vector(saved.vector[0], saved.vector[1]);
+        saved.vector_installed = false;
+    }
     if (saved.registered) {
         unregister_PI_handler(on_pi);
         saved.registered = false;
@@ -182,6 +207,9 @@ static void restore(void)
     }
     for (unsigned i = 0; i < 4; ++i)
         pi[DOM1_LAT + i] = saved.domain[i];
+    (void)finish_owned_audio();
+    if (accu_pi_serial_profile == PI_SERIAL_AUDIO || accu_pi_serial_profile == PI_SERIAL_CAUSE)
+        ai[5] = saved.ai_bits;
     ai[4] = saved.ai_rate;
     ai[2] = saved.ai_control;
     accu_probe_restore_video();
@@ -229,24 +257,36 @@ static bool settle_video(struct trial *t)
     return (t->launch_beam & 0x3fe) == LINE && vi[9] == (t->video ? VI_VISIBLE : 0);
 }
 
-static void verify_data(struct transfer *block)
+static void verify_buffer(struct transfer *block, const uint16_t *buffer)
 {
     const unsigned source_word = (block->cart - report.source) / 2;
     uint32_t hash = 2166136261u;
     for (unsigned i = 0; i < block->bytes / 2; ++i) {
         const unsigned at = source_word + i;
         const uint16_t expected = at * 0x9e37u ^ (at >> 3) ^ 0x4567u;
-        const uint16_t observed = destination[GUARD_WORDS + i];
+        const uint16_t observed = buffer[GUARD_WORDS + i];
         block->mismatches += expected != observed;
         hash = (hash ^ observed) * 16777619u;
     }
     block->data_hash = hash;
     for (unsigned i = 0; i < GUARD_WORDS; ++i)
-        block->guard_errors += destination[i] != SENTINEL;
+        block->guard_errors += buffer[i] != SENTINEL;
     for (unsigned i = GUARD_WORDS + block->bytes / 2; i < sizeof destination / sizeof *destination; ++i)
-        block->guard_errors += destination[i] != SENTINEL;
+        block->guard_errors += buffer[i] != SENTINEL;
     if (block->mismatches || block->guard_errors)
         block->failed |= BAD_DATA;
+}
+
+static void verify_data(struct transfer *block)
+{
+    verify_buffer(block, destination);
+}
+
+static void prepare_buffer(uint16_t *buffer)
+{
+    for (unsigned i = 0; i < sizeof destination / sizeof *destination; ++i)
+        buffer[i] = SENTINEL;
+    data_cache_hit_writeback_invalidate(buffer, sizeof destination);
 }
 
 static void watch_raw(struct transfer *block)
@@ -271,9 +311,7 @@ static void watch_raw(struct transfer *block)
 
 static bool transfer(struct transfer *block, bool gated)
 {
-    for (unsigned i = 0; i < sizeof destination / sizeof *destination; ++i)
-        destination[i] = SENTINEL;
-    data_cache_hit_writeback_invalidate(destination, sizeof destination);
+    prepare_buffer(destination);
     if (!wait_pi_idle())
         goto bad_setup;
     block->start_status = pi[REG_STATUS];
@@ -366,6 +404,10 @@ static bool measure(struct trial *t, unsigned visible, unsigned align, unsigned 
     return true;
 }
 
+#include "pi_serial_phase.inc"
+#include "pi_serial_audio.inc"
+#include "pi_serial_cause.inc"
+
 static void run(void)
 {
     static uint32_t source;
@@ -401,6 +443,8 @@ static void run(void)
     saved.mask = *mi_mask;
     saved.ai_rate = ai[4];
     saved.ai_control = ai[2];
+    if (accu_pi_serial_profile == PI_SERIAL_AUDIO || accu_pi_serial_profile == PI_SERIAL_CAUSE)
+        saved.ai_bits = ai[5];
     saved.dram = pi[REG_DRAM];
     saved.cart = pi[REG_CART];
     for (unsigned i = 0; i < 4; ++i)
@@ -420,7 +464,15 @@ static void run(void)
     saved.registered = true;
     set_PI_interrupt(1);
     sync_bus();
-    if (configure_video()) {
+    if (!configure_video()) {
+        report.failed |= BAD_BEAM;
+    } else if (accu_pi_serial_profile == PI_SERIAL_CAUSE) {
+        run_cause();
+    } else if (accu_pi_serial_profile == PI_SERIAL_AUDIO) {
+        run_audio();
+    } else if (accu_pi_serial_profile == PI_SERIAL_PHASE) {
+        run_phase();
+    } else {
         bool complete = true;
         for (unsigned n = 0; n < REPEATS && complete; ++n)
             for (unsigned a = 0; a < ALIGNMENTS && complete; ++a)
@@ -434,8 +486,6 @@ static void run(void)
                         report.failed |= t->failed;
                         report.completed += complete;
                     }
-    } else {
-        report.failed |= BAD_BEAM;
     }
 
     set_cpu_status(masked_sr | 1);
@@ -445,7 +495,10 @@ static void run(void)
     report.unexpected = unexpected;
     if (unexpected || (*mi & MI_PI))
         report.failed |= BAD_LATE_IRQ;
-    if (report.completed != REPEATS * VIDEO_MODES * ALIGNMENTS * OBSERVERS)
+    const unsigned expected = accu_pi_serial_profile == PI_SERIAL_CAUSE ? CAUSE_CASES :
+        accu_pi_serial_profile == PI_SERIAL_AUDIO ? AUDIO_CASES :
+        accu_pi_serial_profile == PI_SERIAL_PHASE ? PHASE_CASES : REPEATS * VIDEO_MODES * ALIGNMENTS * OBSERVERS;
+    if (report.completed != expected)
         report.failed |= BAD_SETUP;
 }
 
@@ -457,17 +510,20 @@ static void test(struct accu_result *result)
     }
     unexpected = 0;
     FIXTURE_CLEAR(PROBE_WORKSPACE);
-    memset(&report, 0, sizeof report);
+    const size_t bytes = accu_pi_serial_profile == PI_SERIAL_CAUSE ? sizeof cause_report :
+        accu_pi_serial_profile == PI_SERIAL_AUDIO ? sizeof audio_report :
+        accu_pi_serial_profile == PI_SERIAL_PHASE ? sizeof phase_report : sizeof report;
+    memset(&report, 0, bytes);
     report.magic = MAGIC;
-    report.version = 1;
+    report.version = accu_pi_serial_profile + 1;
     report.tv = get_tv_type();
     report.launch_line = LINE;
     report.first = FIRST;
     report.step = STEP;
     run();
     report.ready = 1;
-    data_cache_hit_writeback(&report, sizeof report);
-    accu_probe_capture(PROBE_ID, &report, sizeof report);
+    data_cache_hit_writeback(&report, bytes);
+    accu_probe_capture(PROBE_ID, &report, bytes);
     accu_exact(result, report.failed, 0);
 }
 

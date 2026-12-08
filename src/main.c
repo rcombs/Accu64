@@ -1096,8 +1096,18 @@ static bool usb_command(void)
                 else if (!strcmp(digits, " ring"))
                     zero_profile = ACCU_ZERO_RING;
             }
+            enum pi_serial_profile pi_profile = PI_SERIAL_DEFAULT;
+            if (run && id == ACCU_PI_SERIAL) {
+                if (!strcmp(digits, " phase") || !strcmp(digits, " 000000c0") || !strcmp(digits, " 0x000000c0"))
+                    pi_profile = PI_SERIAL_PHASE;
+                else if (!strcmp(digits, " audio"))
+                    pi_profile = PI_SERIAL_AUDIO;
+                else if (!strcmp(digits, " cause"))
+                    pi_profile = PI_SERIAL_CAUSE;
+            }
             if (*digits && cache_profile == CACHE_SHORT_DEFAULT && !frozen_latches &&
-                    !index_paired && !index_rsp && zero_profile == ACCU_ZERO_DEFAULT) {
+                    !index_paired && !index_rsp && zero_profile == ACCU_ZERO_DEFAULT &&
+                    pi_profile == PI_SERIAL_DEFAULT) {
                 const char *address = digits + 1;
                 if (!strncmp(address, "0x", 2))
                     address += 2;
@@ -1121,7 +1131,9 @@ static bool usb_command(void)
                 accu_index_writeback_paired = index_paired;
                 accu_index_writeback_rsp = index_rsp;
                 accu_dcache_zero_profile = zero_profile;
+                accu_pi_serial_profile = pi_profile;
                 rerun(index);
+                accu_pi_serial_profile = PI_SERIAL_DEFAULT;
                 accu_dcache_zero_profile = ACCU_ZERO_DEFAULT;
                 accu_index_writeback_paired = false;
                 accu_index_writeback_rsp = false;
