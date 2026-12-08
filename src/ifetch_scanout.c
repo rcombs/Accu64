@@ -1,10 +1,13 @@
+#include "probe_devices.h"
+#include "probe_capture.h"
+#include "rdram_fixtures.h"
+
 #include <libdragon.h>
 #include <stddef.h>
 #include <stdint.h>
-#include <usb.h>
 
 enum {
-    MAGIC = 0x49465332, ORIGIN = 0x00340000, TARGET = 0x80380020,
+    MAGIC = 0x49465332, ORIGIN = 0x00200000, TARGET = 0x80240020,
     WIDTH = 320, HEIGHT = 240, LINE_BYTES = 32, ICACHE_BYTES = 16384,
     ACTIVE_CONTROL = 0x301e, ACTIVE_HSTART = 0x006c02ec,
     PHASES = 64, FIRST_PHASE = 64, PHASE_STEP = 42,
@@ -28,11 +31,13 @@ struct mode_trace {
     uint32_t before[DEVICES], after[DEVICES], vi[REGS];
     struct sample samples[LINES][SLOTS][PHASES][ARMS];
 };
-static _Alignas(16) struct {
+struct ifetch_scanout_report {
     uint32_t magic, version, ready, failed, target, caller, origin, tv,
              phases, first_phase, phase_step, lines[LINES], slots[SLOTS], completed;
     struct mode_trace modes[MODES];
-} report;
+};
+#define report (*(struct ifetch_scanout_report *)ACCU_SCRATCH(probe_packet))
+_Static_assert(sizeof report <= ACCU_probe_packet_BYTES, "Probe packet scratch capacity");
 _Static_assert(sizeof report == 55768, "USB packet layout");
 
 extern void accu_ifetch_scan_measure(uint32_t *, uint32_t *, unsigned, struct sample *);
@@ -136,8 +141,15 @@ static uint32_t measure(unsigned mode)
     return idle(trace->after) && stable(trace->before, trace->after) ? 0 : BAD_DEVICE;
 }
 
-int main(void)
+static void test(struct accu_result *result)
 {
+    if (get_tv_type() != TV_NTSC) {
+        accu_skip(result, ACCU_SKIP_TARGETED);
+        return;
+    }
+    if (!accu_probe_claim_rdp_video(result))
+        return;
+    memset(&report, 0, sizeof report);
     report.magic = MAGIC;
     report.version = 1;
     report.target = TARGET;
@@ -158,7 +170,7 @@ int main(void)
              !independent_indices((uintptr_t)accu_ifetch_scan_measure, (uintptr_t)accu_ifetch_scan_end))
         report.failed = BAD_LAYOUT;
     else {
-        disable_interrupts();
+        C0_WRITE_STATUS(C0_STATUS() & ~1u);
         uint32_t saved[REGS];
         for (unsigned i = 0; i < REGS; ++i)
             saved[i] = vi[i];
@@ -178,12 +190,15 @@ int main(void)
                 vi[i] = saved[i];
         vi[0] = saved[0];
         __asm__ volatile("sync" ::: "memory");
-        enable_interrupts();
     }
     data_cache_hit_writeback(&report, sizeof report);
     report.ready = 1;
     data_cache_hit_writeback(&report, 16);
-    if (usb_initialize())
-        usb_write(DATATYPE_RAWBINARY, &report, sizeof report);
-    for (;;) {}
+    accu_probe_capture(ACCU_IFETCH_SCANOUT, &report, sizeof report);
+    accu_exact(result, report.failed, 0);
 }
+
+ACCU_TEST_TABLE(accu_ifetch_scanout_tests) = {
+    ACCU_ON_DEMAND(ACCU_IFETCH_SCANOUT, "cpu.ifetch-scanout", test),
+    {0},
+};

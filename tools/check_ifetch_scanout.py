@@ -52,8 +52,10 @@ def decode(packet):
     if len(packet) != SIZE:
         raise ValueError(f"Expected {SIZE} packet bytes, received {len(packet)}")
     magic, version, ready, failed, target, caller, origin, tv, phases, first, step, *layout = HEADER.unpack_from(packet)
-    if (magic, version, ready, failed, target, origin, tv, phases, first, step, *layout) != (
-            0x49465332, 1, 1, 0, 0x80380020, 0x340000, 1, PHASES, FIRST_PHASE, PHASE_STEP, *BEAMS, *SLOTS, len(MODES)):
+    if (target, origin) not in ((0x80380020, 0x340000), (0x80240020, 0x200000)):
+        raise ValueError("Unexpected scanout or target address")
+    if (magic, version, ready, failed, tv, phases, first, step, *layout) != (
+            0x49465332, 1, 1, 0, 1, PHASES, FIRST_PHASE, PHASE_STEP, *BEAMS, *SLOTS, len(MODES)):
         raise ValueError(f"Incomplete or incompatible fixture: flags={failed:#x}, header={HEADER.unpack_from(packet)}")
     if caller & 31 or any((caller + body - target - neighbor) % 16384 == 0
                           for body in (0, 32) for neighbor in (-32, 0, 32)):
