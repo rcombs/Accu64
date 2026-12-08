@@ -1,0 +1,45 @@
+#include "accu64.h"
+#include "boot_ipl3.h"
+#include "boot_probe.h"
+#include "probe_capture.h"
+
+#include <n64sys.h>
+
+enum { CAPTURE_MISSING = 1u << 31 };
+static uint32_t failures[ACCU_BOOT_PROBE_ROWS];
+static bool skipped[ACCU_BOOT_PROBE_ROWS];
+
+void accu_boot_probe_record(unsigned id, uint32_t failed, const void *data, size_t bytes)
+{
+    failures[id - ACCU_BOOT_PROBE_FIRST] = failed;
+    accu_probe_capture_boot(id, data, bytes);
+}
+
+void accu_boot_probe_skip(unsigned id)
+{
+    skipped[id - ACCU_BOOT_PROBE_FIRST] = true;
+}
+
+void accu_boot_probe_unavailable(unsigned id)
+{
+    failures[id - ACCU_BOOT_PROBE_FIRST] = CAPTURE_MISSING;
+}
+
+static void result(struct accu_result *out, unsigned id)
+{
+    unsigned slot = id - ACCU_BOOT_PROBE_FIRST;
+    if (skipped[slot])
+        accu_skip(out, ACCU_SKIP_BOOT_FIXTURE);
+    else
+        accu_exact(out, failures[slot], 0);
+}
+
+#define BOOT_RESULT(fn, id) \
+    static void fn(struct accu_result *out) { result(out, id); }
+BOOT_RESULT(dpc_nop, ACCU_BOOT_DPC_NOP)
+#undef BOOT_RESULT
+
+ACCU_TEST_TABLE(accu_boot_probe_tests) = {
+    {ACCU_BOOT_DPC_NOP, "boot.dpc-start.nop", dpc_nop},
+    {0},
+};

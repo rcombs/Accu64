@@ -50,7 +50,7 @@
 
 enum { BOOT_REGISTER_ROWS = 17, ARENA_VARIANT_ROWS = 3, SHADE_CARRYOVER_ROWS = 1, GRAPHICS_RESUME_ROWS = 1, RETIRE_VI_ROWS = 2 };
 enum { CPU_INTEGER_ROWS = 17, SI_IRQ_WAIT_ROWS = 2, FROZEN_RDP_ROWS = 1 };
-enum { PROBE_ROWS = FROZEN_RDP_ROWS };
+enum { PROBE_ROWS = FROZEN_RDP_ROWS + 1 };
 #define MAX_TESTS (764 + PROBE_ROWS + ERET_TESTS + BOOT_REGISTER_ROWS + ARENA_VARIANT_ROWS + \
                    SHADE_CARRYOVER_ROWS + GRAPHICS_RESUME_ROWS + RETIRE_VI_ROWS + CPU_INTEGER_ROWS + \
                    SI_IRQ_WAIT_ROWS + RSP_STORE_ALIAS_INCLUDED + IFETCH_DEMAND_INCLUDED + MAP_END - MAP_FIRST + \
@@ -1064,8 +1064,9 @@ int main(void)
 
 
 
-    accu_rdp_capture_boot_tmem();
     generation = 1;
+    accu_rdp_capture_boot_tmem();
+    accu_boot_dpc_capture();
     run_all(NULL);
     /* Publish to RAM before probing optional I/O. An emulator test runner can
      * stop here even when its display or cartridge debug path is incomplete. */
