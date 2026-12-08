@@ -39,3 +39,22 @@ timed_copy:
     jr      $ra
      sw     $t7,28($a3)
     .end timed_copy
+
+    /* Put observer spills in indices 0x1800..0x1fff. The copy and its
+       victim ranges use only indices below 0x1800. */
+    .globl accu_tlb_byte_copy_sweep
+    .ent accu_tlb_byte_copy_sweep
+accu_tlb_byte_copy_sweep:
+    addiu   $sp,$sp,-16
+    sd      $ra,0($sp)
+    sd      $s0,8($sp)
+    move    $s0,$sp
+    la      $sp,accu_scratch + 0x7fff0
+    jal     accu_tlb_byte_copy_cases
+     nop
+    move    $sp,$s0
+    ld      $ra,0($sp)
+    ld      $s0,8($sp)
+    jr      $ra
+     addiu  $sp,$sp,16
+    .end accu_tlb_byte_copy_sweep

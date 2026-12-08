@@ -19,7 +19,9 @@ STATES = ("warm_source", "cold_source", "dirty_victim")
 VIDEOS, LINES, SIZES, VISITS = ("closed", "visible"), (114, 192), (12, 1020, 2044), range(2)
 AXES = tuple(product(VISITS, VIDEOS, LINES, LAYOUTS, SIZES, STATES, VIEWS))
 SIZE = HEADER.size + ROW.size * len(AXES)
-SOURCE, TARGET, VICTIM, SCANOUT, MAPPED = 0x60000, 0x70404, 0x80000, 0x118000, 0x04000000
+STANDALONE = (0x60000, 0x70404, 0x80000, 0x118000)
+ACCU64 = (0x1a0000, 0x1b0404, 0x1c0000, 0x1d8000)
+MAPPED = 0x04000000
 TIMINGS = ("loop", "sync", "writeback")
 
 
@@ -56,15 +58,15 @@ def expected_sequence(key):
     return visit * len(VIDEOS) * size_per_video + order + 1
 
 
-def row(w, key):
+def row(w, key, physical_source, physical_target):
     visit, video, line, layout, size, state, view = key
     sequence, errors, edge_lo, edge_hi, previous, first, before, after, after_count = w[:9]
     deadline, start, end, sync, source_end, target_end, remaining, last = w[9:17]
     resident_before, resident_after = list(w[17:20]), list(w[20:23])
     flush, flushed = w[23:25]
     hashes = list(w[25:28])
-    source = (MAPPED if view == "tlb" else 0x80000000 + SOURCE) + LAYOUTS[layout]
-    target = 0x80000000 + TARGET
+    source = (MAPPED if view == "tlb" else 0x80000000 + physical_source) + LAYOUTS[layout]
+    target = 0x80000000 + physical_target
     if ((sequence, errors, source_end, target_end, remaining, last, hashes) !=
             (expected_sequence(key), 0, source + size, target + size, 0, pattern(size - 1), data_hashes(size, state))):
         raise ValueError(f"{key}: sequence, pointers, byte/guard check or backing hashes")
@@ -103,20 +105,23 @@ def decode(raw):
     h = HEADER.unpack_from(raw)
     if h[:7] != (0x54424331, 1, 1, 0, 1, 0x800000, len(AXES)):
         raise ValueError(f"Invalid setup or incomplete byte copies {h[:7]}")
-    fixed = (SOURCE, *LAYOUTS.values(), TARGET, VICTIM, SCANOUT, *SIZES, *LINES, 0, 0x006c02ec)
+    source, target, victim, scanout = h[7], h[10], h[11], h[12]
+    if (source, target, victim, scanout) not in (STANDALONE, ACCU64):
+        raise ValueError("Unexpected TLB copy arena")
+    fixed = (source, *LAYOUTS.values(), target, victim, scanout, *SIZES, *LINES, 0, 0x006c02ec)
     if h[7:20] != fixed:
         raise ValueError("Changed source, target or beam geometry")
     vi = h[20:34]
     if (vi[0], vi[1], vi[2], vi[3], vi[6], vi[7], vi[8], vi[9], vi[10]) != (
-         0x13016, SCANOUT, 320, 1023, 525, 3093, 0x0c150c15, 0, 0x002501ff):
+         0x13016, scanout, 320, 1023, 525, 3093, 0x0c150c15, 0, 0x002501ff):
         raise ValueError("Unexpected NTSC scanout timing")
     tlb = h[34:38]
-    if (tlb[0] & ~0xff, *tlb[1:]) != (MAPPED, 0x1e000, (SOURCE >> 6) | 0x1a, 0):
+    if (tlb[0] & ~0xff, *tlb[1:]) != (MAPPED, 0x1e000, (source >> 6) | 0x1a, 0):
         raise ValueError("TLB copy source is outside the expected cached 64 KiB mapping")
     before, after = devices(h[38:51]), devices(h[51:64])
     if any(before[k] != after[k] for k in ("start", "end", "current")) or (before["mi"] | after["mi"]) & 0x37:
         raise ValueError("Active copy-time devices or changed DPC range")
-    rows = {key: row(w, key) for key, w in zip(AXES, ROW.iter_unpack(raw[HEADER.size:]), strict=True)}
+    rows = {key: row(w, key, source, target) for key, w in zip(AXES, ROW.iter_unpack(raw[HEADER.size:]), strict=True)}
     views = []
     for key in AXES[::2]:
         direct, translated = (rows[(*key[:-1], view)] for view in VIEWS)

@@ -1,5 +1,10 @@
+#include "device_overlap.h"
+#include "fault.h"
+#include "probe_capture.h"
+#include "probe_devices.h"
+#include "rdram_fixtures.h"
+
 #include <libdragon.h>
-#include <usb.h>
 
 enum {
     VISITS = 2, VIDEO = 2, PHASES = 2, LAYOUTS = 2, SIZES = 3, STATES = 3, VIEWS = 2,
@@ -15,10 +20,13 @@ static const unsigned lengths[SIZES] = {12, 1020, MAX_BYTES};
 static const unsigned lines[PHASES] = {114, 192};
 static const unsigned offsets[LAYOUTS] = {0x1004, 0x404};
 
-static _Alignas(64) uint8_t sources[0x1900] __attribute__((section(".copy_sources")));
-static _Alignas(64) uint8_t target[0x900] __attribute__((section(".copy_target")));
-static _Alignas(64) uint8_t victims[0x1900] __attribute__((section(".copy_victims")));
-static _Alignas(64) uint16_t framebuffer[320 * 240] __attribute__((section(".copy_scanout")));
+/* Keep the original 64 KiB page and D-cache index relationships. */
+#define sources_buffer (*(uint8_t (*)[0x1900])(accu_scratch + 0x00000))
+#define target (*(uint8_t (*)[0x900])(accu_scratch + 0x10400))
+#define victims_buffer (*(uint8_t (*)[0x1900])(accu_scratch + 0x20000))
+#define framebuffer (*(uint16_t (*)[320 * 240])(accu_scratch + 0x38000))
+_Static_assert(ACCU_SCRATCH_BASE % 0x10000 == 0, "64 KiB TLB source alignment");
+_Static_assert(0x38000 + sizeof framebuffer <= ACCU_PROBE_PACKET_OFFSET, "TLB copy fits before RAW");
 static volatile uint32_t *const vi = (void *)0xa4400000u, *const ai = (void *)0xa4500000u;
 static volatile uint32_t *const dp = (void *)0xa4100000u;
 static volatile const uint32_t *const sp = (void *)0xa4040010u, *const mi = (void *)0xa4300008u;
@@ -26,7 +34,7 @@ static volatile const uint32_t *const pi = (void *)0xa4600010u, *const si = (voi
 struct devices {
     uint32_t sp, dpc, start, end, current, clock, busy, pipe, ai_len, ai_status, pi, si, mi;
 };
-#include "../dcache_zero_vi/quiet-vi.inc"
+#include "../tests/dcache_zero_vi/quiet-vi.inc"
 
 struct beam_edge { uint32_t lo, hi, previous, first; };
 struct copy_clock { uint32_t deadline, start, end, sync, source_end, target_end, remaining, last; };
@@ -38,13 +46,14 @@ struct row {
     uint32_t resident_before[3], resident_after[3], drain_start, drain_end;
     uint32_t source_hash, destination_hash, victim_hash;
 };
-static _Alignas(16) struct report {
+struct report {
     uint32_t magic, version, ready, errors, tv, memory, complete;
     uint32_t sources, offsets[LAYOUTS], destination, victims, scanout;
     uint32_t lengths[SIZES], lines[PHASES], h_start[VIDEO], vi[VI_REGS], tlb[4];
     struct devices before, after;
     struct row rows[VISITS][VIDEO][PHASES][LAYOUTS][SIZES][STATES][VIEWS];
-} storage;
+};
+#define storage (*(struct report *)ACCU_SCRATCH(probe_packet))
 _Static_assert(sizeof(struct row) == 112 && sizeof storage == 32512, "Byte copy packet layout");
 
 extern void timed_copy(const uint8_t *, uint8_t *, unsigned, volatile struct copy_clock *);
@@ -71,13 +80,28 @@ static void tlb_write(struct tlb_state s)
     C0_WRITE_ENTRYLO1(s.odd);
 }
 
+static struct tlb_state saved_tlb, old_slot;
+static bool installed;
+
+static void restore(void)
+{
+    if (installed) {
+        tlb_write(old_slot);
+        C0_TLBWI();
+        installed = false;
+    }
+    tlb_write(saved_tlb);
+    accu_overlap_ai_restore();
+    accu_probe_restore_video();
+}
+
 static bool map_source(volatile struct report *r, struct tlb_state caller, struct tlb_state *old)
 {
     if (C0_WIRED() > TLB_SLOT)
         return false;
     const struct tlb_state map = {
         .hi = MAPPED_PAGE | (caller.hi & 0xff), .index = TLB_SLOT, .mask = PAGE_MASK,
-        .even = ((PhysicalAddr(sources) >> 12) << 6) | (3 << 3) | 2,
+        .even = ((PhysicalAddr(sources_buffer) >> 12) << 6) | (3 << 3) | 2,
     };
     tlb_write(map);
     C0_TLBP();
@@ -205,7 +229,7 @@ static void run_row(volatile struct row *row, unsigned phase, unsigned layout,
                     unsigned bytes, unsigned state, unsigned view)
 {
     const unsigned offset = offsets[layout];
-    uint8_t *const source = sources + offset, *const dest = target + TARGET_OFFSET, *const victim = victims + offset;
+    uint8_t *const source = sources_buffer + offset, *const dest = target + TARGET_OFFSET, *const victim = victims_buffer + offset;
     prepare(source, dest, victim, bytes, layout, state);
     row->resident_before[0] = resident(source, bytes);
     row->resident_before[1] = resident(dest, bytes);
@@ -227,7 +251,7 @@ static void run_row(volatile struct row *row, unsigned phase, unsigned layout,
     readback(source, dest, victim, bytes, state, row);
 }
 
-static void sweep(volatile struct report *r)
+void accu_tlb_byte_copy_cases(volatile struct report *r)
 {
     const unsigned cells = PHASES * LAYOUTS * SIZES * STATES * VIEWS;
     for (unsigned visit = 0; visit < VISITS && !r->errors; ++visit)
@@ -255,17 +279,30 @@ static void sweep(volatile struct report *r)
         }
 }
 
-int main(void)
+void accu_tlb_byte_copy_sweep(volatile struct report *);
+
+static void test(struct accu_result *result)
 {
+    if (get_tv_type() != TV_NTSC) {
+        accu_skip(result, ACCU_SKIP_TARGETED);
+        return;
+    }
+    if (get_memory_size() != 0x800000u) {
+        accu_skip(result, ACCU_SKIP_EXPANSION);
+        return;
+    }
+    if (!accu_probe_claim_ai_video(result))
+        return;
+    memset(&storage, 0, sizeof storage);
     data_cache_hit_writeback_invalidate(&storage, sizeof storage);
     volatile struct report *const r = UncachedAddr(&storage);
     r->magic = 0x54424331;
     r->version = 1;
     r->tv = get_tv_type();
     r->memory = get_memory_size();
-    r->sources = PhysicalAddr(sources);
+    r->sources = PhysicalAddr(sources_buffer);
     r->destination = PhysicalAddr(target + TARGET_OFFSET);
-    r->victims = PhysicalAddr(victims);
+    r->victims = PhysicalAddr(victims_buffer);
     r->scanout = PhysicalAddr(framebuffer);
     for (unsigned i = 0; i < LAYOUTS; ++i)
         r->offsets[i] = offsets[i];
@@ -274,25 +311,21 @@ int main(void)
     for (unsigned i = 0; i < PHASES; ++i)
         r->lines[i] = lines[i];
 
-    disable_interrupts();
-    uint32_t saved[VI_REGS];
-    for (unsigned i = 0; i < VI_REGS; ++i)
-        saved[i] = vi[i];
-    const uint32_t audio_enabled = ai[2], audio_rate = ai[4];
-    const struct tlb_state caller = tlb_read();
-    struct tlb_state old;
-    bool mapped = false;
-    if (r->tv != TV_NTSC || r->memory != 0x800000 || !drain_empty_ai() || !configure_vi(r->vi)) {
+    C0_WRITE_STATUS(C0_STATUS() & ~1u);
+    saved_tlb = tlb_read();
+    accu_on_cleanup(restore);
+    if (!drain_empty_ai() || !configure_vi(r->vi)) {
         r->errors = 1;
     } else {
         sample_devices(&r->before);
-        mapped = quiet(&r->before) && map_source(r, caller, &old);
-        if (mapped) {
+        if (quiet(&r->before))
+            installed = map_source(r, saved_tlb, &old_slot);
+        if (installed) {
             volatile uint16_t *const scan = UncachedAddr(framebuffer);
             for (unsigned i = 0; i < 320 * 240; ++i)
                 scan[i] = (i / 320 & 32) ? 0x4211 : 0x7bdf;
             fence();
-            sweep(r);
+            accu_tlb_byte_copy_sweep(r);
         } else {
             r->errors = 1;
         }
@@ -300,24 +333,13 @@ int main(void)
         if (!quiet(&r->after))
             r->errors |= 1;
     }
-    if (mapped) {
-        tlb_write(old);
-        C0_TLBWI();
-    }
-    tlb_write(caller);
-    if (vi[9])
-        (void)wait_line(2);
-    vi[0] = 0;
-    for (unsigned i = 1; i < VI_REGS; ++i)
-        if (i != 4)
-            vi[i] = saved[i];
-    vi[0] = saved[0];
-    ai[4] = audio_rate;
-    ai[2] = audio_enabled;
     r->ready = 1;
     fence();
-    enable_interrupts();
-    if (usb_initialize())
-        usb_write(DATATYPE_RAWBINARY, &storage, sizeof storage);
-    for (;;) {}
+    accu_probe_capture(ACCU_TLB_BYTE_COPY, &storage, sizeof storage);
+    accu_exact(result, r->errors, 0);
 }
+
+ACCU_TEST_TABLE(accu_tlb_byte_copy_tests) = {
+    ACCU_ON_DEMAND(ACCU_TLB_BYTE_COPY, "cpu.tlb-byte-copy", test),
+    {0},
+};
