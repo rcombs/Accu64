@@ -1,6 +1,12 @@
+#define FIXTURE_BUFFER(name) ACCU_PROBE_BUFFER(name)
+#define FIXTURE_CLEAR(name) ACCU_PROBE_CLEAR_BUFFERS(name)
+
+#include "probe_devices.h"
+#include "probe_capture.h"
+#include "rdram_fixtures.h"
+
 #include <libdragon.h>
 #include <stdint.h>
-#include <usb.h>
 
 enum {
     MAGIC = 0x544c5431, TEXELS = 2048, SEEDS = 2, SOURCE_WORDS = 1024, GUARDS = 32,
@@ -23,12 +29,12 @@ static volatile const uint32_t *const mi = (void *)0xa4300008u, *const sp = (voi
 static volatile const uint32_t *const pi = (void *)0xa4600010u, *const si = (void *)0xa4800018u;
 static volatile uint32_t *const vi = (void *)0xa4400000u, *const ai = (void *)0xa4500000u;
 
-static _Alignas(64) uint16_t primer[TEXELS], source[SOURCE_WORDS + 2 * GUARDS];
-static _Alignas(64) uint16_t frame[TEXELS + 2 * GUARDS];
-static _Alignas(64) uint32_t upload[32], copy[20];
+static _Alignas(64) uint16_t primer[TEXELS], source[SOURCE_WORDS + 2 * GUARDS] FIXTURE_BUFFER(PROBE_WORKSPACE);
+static _Alignas(64) uint16_t frame[TEXELS + 2 * GUARDS] FIXTURE_BUFFER(PROBE_WORKSPACE);
+static _Alignas(64) uint32_t upload[32], copy[20] FIXTURE_BUFFER(PROBE_WORKSPACE);
 #ifdef ACCU64_LOADTILE_REVERSED_T
-static _Alignas(64) uint32_t prime[16];
-static _Alignas(64) uint16_t marker_surface[STAMP_SIDE * STAMP_SIDE + 2 * GUARDS];
+static _Alignas(64) uint32_t prime[16] FIXTURE_BUFFER(PROBE_WORKSPACE);
+static _Alignas(64) uint16_t marker_surface[STAMP_SIDE * STAMP_SIDE + 2 * GUARDS] FIXTURE_BUFFER(PROBE_WORKSPACE);
 static const uint16_t marker_color = 0x003f;
 #endif
 
@@ -63,7 +69,7 @@ struct trial {
 #endif
 };
 
-static _Alignas(16) struct {
+struct rdp_loadtile_tmem_report {
     uint32_t magic, version, ready, failed, completed, tv, source, primer, frame,
              upload, copy, entry_sp, entry_dp, entry_mi, entry_pi, entry_si, entry_ai,
              entry_ai_len, vi_control, timeout;
@@ -71,7 +77,9 @@ static _Alignas(16) struct {
     uint32_t prime, marker_surface;
 #endif
     struct trial trial[MODES][SEEDS];
-} report;
+};
+#define report (*(struct rdp_loadtile_tmem_report *)ACCU_SCRATCH(probe_packet))
+_Static_assert(sizeof report <= ACCU_probe_packet_BYTES, "Probe packet scratch capacity");
 _Static_assert(sizeof(struct phase) == 68 && sizeof(struct trial) == TRIAL_BYTES, "Row layout");
 _Static_assert(sizeof report == PACKET_BYTES, "USB packet layout");
 
@@ -301,8 +309,16 @@ static bool quiet_ai(void)
     return true;
 }
 
-int main(void)
+static void test(struct accu_result *result)
 {
+    if (get_tv_type() != TV_NTSC) {
+        accu_skip(result, ACCU_SKIP_TARGETED);
+        return;
+    }
+    if (!accu_probe_claim_rdp_video(result))
+        return;
+    FIXTURE_CLEAR(PROBE_WORKSPACE);
+    memset(&report, 0, sizeof report);
     report.magic = MAGIC;
     report.version = VERSION;
     report.tv = get_tv_type();
@@ -328,7 +344,7 @@ int main(void)
         report.entry_ai_len || (report.entry_ai & 0x80000000u)) {
         report.failed = BAD_START;
     } else {
-        disable_interrupts();
+        C0_WRITE_STATUS(C0_STATUS() & ~1u);
         const uint32_t saved_vi = vi[0];
         if (!quiet_ai()) {
             report.failed = BAD_START;
@@ -375,12 +391,10 @@ int main(void)
         }
         vi[0] = saved_vi;
         sync_bus();
-        enable_interrupts();
-    }
+        }
     data_cache_hit_writeback(&report, sizeof report);
     report.ready = 1;
     data_cache_hit_writeback(&report, 16);
-    if (usb_initialize())
-        usb_write(DATATYPE_RAWBINARY, &report, sizeof report);
-    for (;;) {}
+    accu_probe_capture(PROBE_ID, &report, sizeof report);
+    accu_exact(result, report.failed, 0);
 }
