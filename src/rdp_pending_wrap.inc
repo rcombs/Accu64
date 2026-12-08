@@ -66,6 +66,24 @@ _Static_assert(sizeof report <= ACCU_probe_packet_BYTES, "Probe packet scratch c
 _Static_assert(sizeof(struct state) == 36 && sizeof(struct trial) == 848, "USB trial layout");
 _Static_assert(sizeof report == 17056, "USB packet layout");
 
+enum { DCACHE_HALF = 0x1000, TRIAL_WORK_OFFSET = 0x4800 };
+_Static_assert(ACCU_PROBE_PACKET_OFFSET % (2 * DCACHE_HALF) == 0 &&
+               TRIAL_WORK_OFFSET % DCACHE_HALF == DCACHE_HALF / 2,
+               "Trial work areas must be centered in their cache halves");
+_Static_assert(sizeof report <= TRIAL_WORK_OFFSET &&
+               TRIAL_WORK_OFFSET + DCACHE_HALF + sizeof(struct trial) <= ACCU_probe_packet_BYTES &&
+               sizeof(struct trial) <= DCACHE_HALF / 4, "Trial work areas must fit after the packet");
+
+static inline struct trial *trial_work(void)
+{
+    uintptr_t stack;
+    __asm__ volatile("move %0,$sp" : "=r"(stack));
+    /* The poll and its callees use less than 1 KiB below this stack
+     * pointer. Use the middle of the opposite 4 KiB cache half. */
+    const unsigned offset = TRIAL_WORK_OFFSET + ((stack & DCACHE_HALF) ? 0 : DCACHE_HALF);
+    return (void *)(ACCU_SCRATCH(probe_packet) + offset);
+}
+
 static void sync_bus(void)
 {
     __asm__ volatile("sync" ::: "memory");
@@ -482,16 +500,18 @@ static void test(struct accu_result *result)
         dp[STATUS] = 0x15;
         *mi_mode = 0x800;
         build();
-        struct trial warm = {0};
-        run(&warm, DRAINED_WRAP);
-        if (!warm.completed)
+        struct trial *const work = trial_work();
+        memset(work, 0, sizeof *work);
+        run(work, DRAINED_WRAP);
+        if (!work->completed)
             report.setup = 3;
         for (unsigned p = 0; p < VISITS && !report.setup; ++p)
             for (unsigned i = 0; i < MODES; ++i) {
                 const unsigned mode = p & 1 ? MODES - i - 1 : i;
-                struct trial *const r = &report.trial[p][mode];
-                r->sequence = ++report.attempts;
-                run(r, mode);
+                memset(work, 0, sizeof *work);
+                work->sequence = ++report.attempts;
+                run(work, mode);
+                report.trial[p][mode] = *work;
             }
     }
     vi[0] = 0;
