@@ -5,4 +5,4 @@
 #define ACCU_MODE_ID ACCU_BOOT_MODE_AUTO
 #define mode_observer mode_observer_auto
 #define mode_observer_end mode_observer_auto_end
-#include "../tests/rdram_mode_auto/suite_guest.inc"
+#include "../tests/rdram_mode_auto/guest.c"

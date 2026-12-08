@@ -1,6 +1,5 @@
 #include <libdragon.h>
 #include <stdint.h>
-#include <usb.h>
 
 enum {
     MAGIC = 0x52414d31, BOOT_LEDGER = 0x41554d31,
@@ -46,7 +45,9 @@ static _Alignas(16) struct {
     uint32_t original_hash[SLOTS], restored_hash[SLOTS], restored_errors, active_mi;
     struct row absent;
     struct chip chips[SLOTS];
-} report;
+} report
+    ACCU_BOOT_PACKET
+    ;
 _Static_assert(sizeof(struct row) == 52 && sizeof report == PACKET_SIZE, "MODE current USB layout");
 _Static_assert(0x100 + ROWS * sizeof(struct row) <= 0x1000, "DMEM sample record");
 
@@ -185,14 +186,14 @@ static void run(unsigned slots)
         report.failed |= BAD_SCRATCH;
 }
 
-int main(void)
+void ACCU_MODE_CAPTURE(void)
 {
     report.magic = MAGIC;
     report.version = VERSION;
     report.tv = get_tv_type();
     report.size = get_memory_size();
     const unsigned slots = report.size >> 21;
-    const volatile uint32_t *const ledger = (void *)0xa4000010u;
+    const volatile uint32_t *const ledger = (void *)ACCU_IPL3_MODE_ADDRESS;
     report.installed = ledger[1];
     disable_interrupts();
     report.before = state();
@@ -212,6 +213,13 @@ int main(void)
                 report.failed |= BAD_MODE;
         }
         if (!report.failed) {
+            uint32_t saved_code[1024];
+            uint32_t saved_data[ROWS * sizeof(struct row) / sizeof(uint32_t)];
+            volatile uint32_t *const dmem = (void *)local;
+            for (unsigned w = 0; w < words; ++w)
+                saved_code[w] = imem[w];
+            for (unsigned w = 0; w < sizeof saved_data / sizeof *saved_data; ++w)
+                saved_data[w] = dmem[w];
             for (unsigned w = 0; w < words; ++w)
                 imem[w] = mode_observer[w];
             sync_bus();
@@ -232,6 +240,11 @@ int main(void)
                 mi[0] = length | ((report.before.mi_mode & 0x80) ? 0x100 : 0x80);
                 sync_bus();
             }
+            for (unsigned w = 0; w < words; ++w)
+                imem[w] = saved_code[w];
+            for (unsigned w = 0; w < sizeof saved_data / sizeof *saved_data; ++w)
+                dmem[w] = saved_data[w];
+            sync_bus();
         }
     }
     report.after = state();
@@ -240,7 +253,5 @@ int main(void)
     enable_interrupts();
     report.ready = 1;
     data_cache_hit_writeback(&report, sizeof report);
-    if (usb_initialize())
-        usb_write(DATATYPE_RAWBINARY, &report, sizeof report);
-    for (;;) {}
+    accu_boot_probe_record(ACCU_MODE_ID, report.failed, &report, sizeof report);
 }
