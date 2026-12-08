@@ -83,6 +83,22 @@ static _Alignas(2048) struct {
 } arena FETCH_ARENA;
 static uint32_t ends[OFFERS];
 
+#ifdef ACCU64_RDP_UPLOAD_VISIBILITY
+enum { PLACEMENTS = 4, WATCHES = 3, WATCH_VISITS = 2, WATCH_OBSERVERS = 1 + 2 * WATCHES };
+enum { WATCH_OFFER = 2 };
+enum { PREFILL, AFTER_ONE, AFTER_TWO, AFTER_FOUR, TAG_STATES };
+/* Aligned pairs in the original triangle footprints. The corresponding
+ * shams use the same scanline in Z outside all draw footprints. */
+static const struct { unsigned y, x, dummy_x; } watches[WATCHES] = {
+    {12, 20, 4}, {16, 144, 0}, {49, 138, 10},
+};
+static _Alignas(2048) uint32_t high_color[FRAME_WORDS + 2 * GUARD_COUNT]
+    __attribute__((section(".fetch_color_high")));
+static _Alignas(2048) uint32_t high_depth[FRAME_WORDS + 2 * GUARD_COUNT]
+    __attribute__((section(".fetch_depth_high")));
+static _Alignas(64) uint32_t prefix[20 + TRI_WORDS * DRAWS + 2];
+#endif
+
 struct bracket { uint32_t lo, hi; };
 struct offer { struct bracket count; uint32_t end; };
 struct snapshot {
@@ -134,6 +150,16 @@ struct upload_cut {
     struct bracket counter;
     uint32_t tmem_or_start;
 };
+#ifdef ACCU64_RDP_UPLOAD_VISIBILITY
+struct visibility_cut {
+    uint32_t sequence, address;
+    struct bracket access;
+    uint32_t value, current_after, mi_after, after_count, final;
+};
+struct tag_reference {
+    uint32_t color, depth, words[MODES][TAG_STATES][WATCHES];
+};
+#endif
 #endif
 struct trial {
     uint32_t failed, halfline, control, horizontal, mode_write_beam;
@@ -174,6 +200,9 @@ struct trial {
     uint32_t keep_uploads, observe_uploads, command_hash, texture_hash, tmem_start, tmem_end;
     struct bracket tmem_start_count;
     struct upload_cut upload_cuts[UPLOAD_CUTS];
+#ifdef ACCU64_RDP_UPLOAD_VISIBILITY
+    struct visibility_cut visibility;
+#endif
 #endif
 #ifdef ACCU64_RDP_AA_CURSOR
     struct aa_sample aa_samples[AA_WINDOWS][AA_SAMPLES];
@@ -191,6 +220,8 @@ _Static_assert(sizeof(struct trial) == 492, "Pre-yield trial layout");
 _Static_assert(sizeof(struct trial) == 352, "Post-SP trial layout");
 #elif defined(ACCU64_RDP_AA_CURSOR)
 _Static_assert(sizeof(struct trial) == 2096, "Retained AA cursor trial layout");
+#elif defined(ACCU64_RDP_UPLOAD_VISIBILITY)
+_Static_assert(sizeof(struct trial) == 868, "Upload visibility trial layout");
 #elif defined(ACCU64_RDP_UPLOAD_CUTS)
 _Static_assert(sizeof(struct trial) == 832, "Upload cuts trial layout");
 #elif defined(ACCU64_RDP_RETAINED)
@@ -212,7 +243,10 @@ static _Alignas(16) struct {
     uint32_t offsets[LANDMARKS];
 #endif
     struct trial warm[MODES];
-#ifdef ACCU64_RDP_POST_SP_DEPTH
+#ifdef ACCU64_RDP_UPLOAD_VISIBILITY
+    struct tag_reference tags[PLACEMENTS];
+    struct trial trials[PHASES][WATCH_VISITS][PLACEMENTS][WATCH_OBSERVERS][MODES];
+#elif defined(ACCU64_RDP_POST_SP_DEPTH)
     struct trial trials[PHASES][VISITS][VIDEO_MODES][MODES];
 #elif defined(ACCU64_RDP_VISITS)
     struct trial trials[PHASES][OBS_VISITS][READOUTS][MODES];
@@ -236,6 +270,8 @@ _Static_assert(sizeof report == 6488, "Post-SP USB layout");
 _Static_assert(sizeof report == 138488, "Retained AA cursor USB layout");
 #elif defined(ACCU64_RDP_RETAINED_AA)
 _Static_assert(sizeof report == 37112, "Retained AA USB layout");
+#elif defined(ACCU64_RDP_UPLOAD_VISIBILITY)
+_Static_assert(sizeof report == 196736, "Upload visibility USB layout");
 #elif defined(ACCU64_RDP_UPLOAD_CUTS)
 _Static_assert(sizeof report == 28440, "Upload cuts USB layout");
 #elif defined(ACCU64_RDP_RETAINED)
@@ -248,6 +284,25 @@ static uint32_t bus(const void *p)
 {
     return PhysicalAddr(p);
 }
+
+#ifdef ACCU64_RDP_UPLOAD_VISIBILITY
+static volatile uint32_t *surface(uint32_t address)
+{
+    return (void *)(uintptr_t)(0xa0000000u | address);
+}
+
+static uint32_t watch_address(unsigned tag, bool dummy)
+{
+    const unsigned x = dummy ? watches[tag].dummy_x : watches[tag].x;
+    return report.depth + 2 * (watches[tag].y * WIDTH + x);
+}
+
+static void select_placement(unsigned placement)
+{
+    report.color = bus((placement & 2 ? high_color : arena.color) + GUARD_COUNT);
+    report.depth = bus((placement & 1 ? high_depth : arena.depth) + GUARD_COUNT);
+}
+#endif
 
 static void sync_bus(void)
 {
@@ -477,8 +532,13 @@ static bool prime(uint32_t depth_clear)
 #endif
     command(&p, 0xe9000000, 0);
     data_cache_hit_writeback(arena.prime, (p - arena.prime) * 4);
+#ifdef ACCU64_RDP_UPLOAD_VISIBILITY
+    volatile uint32_t *const color = surface(report.color) - GUARD_COUNT;
+    volatile uint32_t *const depth = surface(report.depth) - GUARD_COUNT;
+#else
     volatile uint32_t *const color = UncachedAddr(arena.color);
     volatile uint32_t *const depth = UncachedAddr(arena.depth);
+#endif
     for (unsigned i = 0; i < GUARD_COUNT; ++i) {
         color[i] = depth[i] = GUARD;
         color[GUARD_COUNT + FRAME_WORDS + i] = depth[GUARD_COUNT + FRAME_WORDS + i] = GUARD;
@@ -497,6 +557,54 @@ static bool prime(uint32_t depth_clear)
     } while (TICKS_READ() - started < LIMIT);
     return false;
 }
+
+#ifdef ACCU64_RDP_UPLOAD_VISIBILITY
+static bool submit_prefix(unsigned draws)
+{
+    /* Only the calibration uses a copied prefix and its own FullSync. */
+    const unsigned words = 20 + draws * TRI_WORDS;
+    memcpy(prefix, arena.list, words * sizeof *prefix);
+    uint32_t *end = prefix + words;
+    command(&end, 0xe9000000, 0);
+    data_cache_hit_writeback(prefix, (end - prefix) * sizeof *prefix);
+    sync_bus();
+    dp[START] = bus(prefix);
+    sync_bus();
+    dp[END] = bus(end);
+    sync_bus();
+    const uint32_t start = TICKS_READ();
+    do {
+        if (*mi & MI_DP) {
+            ack_dp();
+            return !(*mi & MI_DP) && dp[CURRENT] == bus(end) && !(dp[STATUS] & (DPC_BUSY | FREEZE));
+        }
+    } while (TICKS_READ() - start < LIMIT);
+    return false;
+}
+
+static bool calibrate_tags(void)
+{
+    static const unsigned draws[TAG_STATES] = {0, 1, 2, 4};
+    for (unsigned placement = 0; placement < PLACEMENTS; ++placement) {
+        struct tag_reference *const ref = &report.tags[placement];
+        select_placement(placement);
+        ref->color = report.color;
+        ref->depth = report.depth;
+        for (unsigned stream = 0; stream < MODES; ++stream) {
+            struct trial settings = {.keep_uploads = stream};
+            select_uploads(&settings);
+            for (unsigned state = 0; state < TAG_STATES; ++state) {
+                if (!prime(CLEAR_DEPTH) || (draws[state] && !submit_prefix(draws[state])))
+                    return false;
+                for (unsigned tag = 0; tag < WATCHES; ++tag)
+                    ref->words[stream][state][tag] = *surface(watch_address(tag, false));
+            }
+        }
+    }
+    select_placement(0);
+    return true;
+}
+#endif
 
 #ifdef ACCU64_RDP_UPLOAD_CUTS
 static struct snapshot sample_at(uint32_t epoch, unsigned cursor)
@@ -525,13 +633,47 @@ static struct snapshot sample(uint32_t epoch)
     return sample_at(epoch, CURRENT);
 }
 
+#ifdef ACCU64_RDP_UPLOAD_VISIBILITY
+static struct snapshot sample_watch(struct trial *r)
+{
+    struct visibility_cut *const read = &r->visibility;
+    const volatile uint32_t *const word = surface(read->address);
+    struct snapshot s;
+    uint32_t lo, hi, value;
+    s.count.lo = TICKS_READ() - r->epoch;
+    s.current = dp[CURRENT];
+    __asm__ volatile(
+        ".set push\n\t.set noreorder\n\t"
+        "mfc0 %0,$9\n\tlw %1,0(%3)\n\tmfc0 %2,$9\n\t"
+        ".set pop"
+        : "=&r"(lo), "=&r"(value), "=&r"(hi) : "r"(word) : "memory");
+    /* A stable cursor on both sides bounds fetch independently of the word. */
+    read->current_after = dp[CURRENT];
+    read->mi_after = *mi;
+    read->after_count = TICKS_READ() - r->epoch;
+    read->access = (struct bracket){lo - r->epoch, hi - r->epoch};
+    read->value = value;
+    s.end = dp[END];
+    s.status = dp[STATUS];
+    s.mi = read->mi_after;
+    s.beam = vi[4];
+    s.count.hi = TICKS_READ() - r->epoch;
+    return s;
+}
+#endif
+
 static void sample_upload(struct trial *r, unsigned cut)
 {
     struct upload_cut *const mark = &r->upload_cuts[cut];
     const bool final = cut == UPLOAD_CUTS - 1;
     /* Retain the original final CURRENT in both observers. Earlier
      * dummy apertures replace CURRENT and TMEM with reads of DPC START. */
-    mark->state = sample_at(r->epoch, final || r->observe_uploads ? CURRENT : START);
+#ifdef ACCU64_RDP_UPLOAD_VISIBILITY
+    if (upload_offers[cut] == WATCH_OFFER && r->visibility.address)
+        mark->state = sample_watch(r);
+    else
+#endif
+        mark->state = sample_at(r->epoch, final || r->observe_uploads ? CURRENT : START);
     mark->counter.lo = TICKS_READ() - r->epoch;
     mark->tmem_or_start = dp[r->observe_uploads ? TMEM : START];
     mark->counter.hi = TICKS_READ() - r->epoch;
@@ -932,8 +1074,15 @@ static void after_final(struct trial *r)
 
 static void verify_frame(struct trial *r, uint32_t depth_clear)
 {
+#ifdef ACCU64_RDP_UPLOAD_VISIBILITY
+    volatile const uint32_t *const c = surface(report.color) - GUARD_COUNT;
+    volatile const uint32_t *const z = surface(report.depth) - GUARD_COUNT;
+    if (r->visibility.address)
+        r->visibility.final = *surface(r->visibility.address);
+#else
     volatile const uint32_t *const c = UncachedAddr(arena.color);
     volatile const uint32_t *const z = UncachedAddr(arena.depth);
+#endif
     for (unsigned i = 0; i < sizeof footprints / sizeof *footprints; ++i) {
         const struct footprint *f = &footprints[i];
         const unsigned at = GUARD_COUNT + (f->y * WIDTH + f->x + 8) / 2;
@@ -1134,7 +1283,9 @@ int main(void)
 #elif defined(ACCU64_RDP_POST_SP)
     report.version = 5;
 #elif defined(ACCU64_RDP_RETAINED)
-#ifdef ACCU64_RDP_UPLOAD_CUTS
+#ifdef ACCU64_RDP_UPLOAD_VISIBILITY
+    report.version = 11;
+#elif defined(ACCU64_RDP_UPLOAD_CUTS)
     report.version = 9;
 #elif defined(ACCU64_RDP_AA_CURSOR)
     report.version = 8;
@@ -1145,7 +1296,11 @@ int main(void)
 #endif
     report.first_poll = FIRST_POLL;
     report.poll_step = POLL_STEP;
+#ifdef ACCU64_RDP_UPLOAD_VISIBILITY
+    report.visits = WATCH_VISITS;
+#else
     report.visits = VISITS;
+#endif
 #else
     report.version = 1;
 #endif
@@ -1172,7 +1327,11 @@ int main(void)
 #endif
     memcpy(report.launch_lines, lines, sizeof lines);
 
-    if (report.tv != TV_NTSC) {
+    if (report.tv != TV_NTSC
+#ifdef ACCU64_RDP_UPLOAD_VISIBILITY
+        || get_memory_size() != 0x800000
+#endif
+    ) {
         report.failed = BAD_REGION;
     } else {
         disable_interrupts();
@@ -1199,6 +1358,9 @@ int main(void)
 #ifdef ACCU64_RDP_UPLOAD_CUTS
                         report.warm[arm].keep_uploads = arm;
                         report.warm[arm].readout = MI_AND_CURRENT;
+#ifdef ACCU64_RDP_UPLOAD_VISIBILITY
+                        report.warm[arm].observe_uploads = 1;
+#endif
                         if (measure(&report.warm[arm], 0, false))
 #elif defined(ACCU64_RDP_POST_SP_DEPTH)
                         report.warm[arm].depth_clear = arm ? 0 : CLEAR_DEPTH;
@@ -1261,6 +1423,33 @@ int main(void)
                                             ++report.complete;
                                         report.failed |= r->failed;
                                     }
+#elif defined(ACCU64_RDP_UPLOAD_VISIBILITY)
+                    if (!report.failed && !calibrate_tags())
+                        report.failed = BAD_PRIME;
+                    for (unsigned phase = 0; phase < PHASES && !report.failed; ++phase)
+                        for (unsigned visit = 0; visit < WATCH_VISITS && !report.failed; ++visit)
+                            for (unsigned p = 0; p < PLACEMENTS && !report.failed; ++p) {
+                                const bool reverse = (phase + visit) & 1;
+                                const unsigned placement = reverse ? PLACEMENTS - 1 - p : p;
+                                select_placement(placement);
+                                for (unsigned k = 0; k < WATCH_OBSERVERS && !report.failed; ++k) {
+                                    const unsigned observer = reverse ? WATCH_OBSERVERS - 1 - k : k;
+                                    for (unsigned i = 0; i < MODES && !report.failed; ++i) {
+                                        const unsigned arm = i ^ reverse;
+                                        struct trial *const r = &report.trials[phase][visit][placement][observer][arm];
+                                        r->readout = MI_AND_CURRENT;
+                                        r->keep_uploads = arm;
+                                        r->observe_uploads = 1;
+                                        if (observer)
+                                            r->visibility.address = watch_address((observer - 1) / 2, !(observer & 1));
+                                        r->visibility.sequence = ++report.attempted;
+                                        if (measure(r, phase, false))
+                                            ++report.complete;
+                                        report.failed |= r->failed;
+                                    }
+                                }
+                            }
+                    select_placement(0);
 #elif defined(ACCU64_RDP_RETAINED)
                     for (unsigned phase = 0; phase < PHASES && !report.failed; ++phase)
                         for (unsigned visit = 0; visit < VISITS && !report.failed; ++visit)
