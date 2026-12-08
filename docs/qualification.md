@@ -3581,6 +3581,62 @@ engine packets and research hashes are in
 `Accu64Validation/runs/9a6386ec4fdc4bcccde8d4a04adde5ffad69342d7ca28e95f3a75e7e0f611bba/`.
 [Fixture and decoder](memory.md#first-cached-store-under-shifted-vi-h_start)
 
+### Cached-store crossing with H_START closed
+
+Standalone ROM
+`ec397f902fe5f95e75a15c03615103d077d36f1c000d06c7cd38a6c169acaac9`
+used libdragon `e356bf3f56f7`. Two cold SummerCart64 direct NTSC
+boots with Expansion Pak and four neutral controllers each verified
+96 arms. Both boots used about five seconds off. The physical
+target, alias and VI origin were `028000`, `02A000` and `02A400`.
+The refresh control was restored on every visit, with the pause
+brackets spanning 562–2,594 Count and at least 45 ms of recovery.
+
+The bulk clean interval is measured from the eight-line Count to
+the 64-line Count. Both early launches stayed in halfline 384.
+The later clean and dirty launches crossed to 386. The midpoint
+beam control confirmed the eight-line cut was still in 384.
+All differences are signed, in Count, pooled across reciprocal
+visits and both boots.
+
+| Refresh | VI vertical window | Clean, within 384 | Clean, crossing to 386 | Clean, late minus early | Dirty, late minus early |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Enabled | Passing | 1,260–1,261 | 1,318–1,320 | +57…+59 | +60…+66 |
+| Enabled | Empty | 1,261 | 1,291–1,292 | +30…+31 | +38…+39 |
+| Paused | Passing | 1,260–1,261 | 1,281 | +20…+21 | +22…+23 |
+| Paused | Empty | 1,260 | 1,260–1,261 | 0…+1 | +1 |
+
+For phase-matched late clean bulk launches, enabling refresh adds
++37…+39 Count with the vertical window passing and +30…+32 with
+it empty. Opening the vertical window adds +26…+29 with refresh
+enabled and +20…+21 with it paused. The four-way interaction is
++5…+9 Count in the late clean arms with a common opening bracket.
+These differences apply to this phase and store cadence. The midpoint
+observer also retains the effect, with +61…+64 Count in the
+clean suffix when both gates are enabled and −1…+1 with both
+closed. The beam read itself cost 11–19 Count. Bulk warm
+controls were 224–225 Count and stayed within halfline 384.
+
+Under lock `f48b11acb7a1`, ares `3b2b44684681` and Mupen64Plus
+`553ad084afc6` both pass the 96 functional and aperture checks.
+Their clean bulk late-minus-early differences stay within −1…+1 Count across
+the four gate combinations. For the clean, refresh-enabled,
+passing-window pair, phase-matched ares is +27…+28 Count
+within the line and −32…−29 crossing it. Mupen's launch
+brackets do not intersect the physical brackets. Its absolute
+clean bulk intervals are 1,540–1,541 Count at both launch ages.
+The decoder retains timing contrasts separately from guard results.
+
+The full default cold runs at `1dccaaf` and `f113e11` match all
+873 outcomes by ID. The phase, origin, victim and first-store
+cartridges have byte-identical ELF load segments. The default
+load images differ only in the displayed Git revision.
+
+The exact ROM, both cold wires, native packets, timing brackets
+and full-suite receipts are in
+`Accu64Validation/runs/ec397f902fe5f95e75a15c03615103d077d36f1c000d06c7cd38a6c169acaac9/`.
+[Fixture and decoder](memory.md#cached-store-crossing-with-h_start-closed)
+
 
 ## Reciprocal VI origin and CPU cache placement
 
