@@ -6283,6 +6283,43 @@ seed-dependent upper word and retain the lower word and hash in
 the trace.
 [Fixture](rdp.md#shade-only-framebuffer-read-and-force-blend-timing)
 
+
+##### Reciprocal three-region predecessor placement
+
+Both direct cold SummerCart64 boots of
+`4b89fb3a384d14b005930aa914e40702866384a346623b26d95361dfbff05552`
+passed all 576 version 5 arms. The first boot also passed all 1,152
+original version 4 arms. The console was NTSC with Expansion Pak and
+four neutral ports. The cold interval was 5.030 seconds on each visit.
+The hot subsequent demand was 2 Count throughout both captures.
+
+Both physical orders of the three-region dirty tuple hit actual refill
+start separations of 34 and 37 Count. At 37 the available phase-matched
+split-minus-same dirty intervals are −1…+1 Count across both orders and
+cold boots. At 34 the matched dirty comparison for incoming `0x5BAAF0`
+is 0…+1 Count. There is no matched same-region dirty cell for incoming
+`0x606AF0` at 34. Across the available four-arm comparisons at 34 and
+37, the placement-by-dirty interaction spans −1…+2 Count. Cold
+clean demand takes 18–19 Count in those comparisons.
+
+At the early 26–27 Count starts the available matched same-region
+dirty witnesses take 25 or 27 Count for the final demand with 18–19
+Count clean. The three-region dirty witnesses in those comparisons take
+19 Count. The reciprocal 27-Count comparison with incoming
+`0x606AF0` gives −6 Count split-minus-same dirty on both boots.
+At matched ages of 168 or 173 Count after the primary return, the
+available dirty-minus-clean demand comparisons are 0…+1 Count.
+The packet and decoder retain unmatched phase cells and both absolute
+service times. The 1 MiB regions are physical address groupings.
+
+Default cold startup still reproduces the earlier branch-local #381
+regression. It passes on the archived exact main baseline. This
+placement extension remains on the topic branch. The archive contains
+both default transcripts, exact ROM and ELF, raw and decoded packets,
+and fully matched timing witnesses at
+`Accu64Validation/runs/4b89fb3a384d14b005930aa914e40702866384a346623b26d95361dfbff05552/`.
+[Fixture and decoder](memory.md#short-spacing-third-row-refill)
+
 ### Paced END trace cache index
 
 #1153's reverse paced visit repeatedly spent about 13,000 Count
