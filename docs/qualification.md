@@ -548,6 +548,39 @@ Exact packets, pins and signed contrasts are archived under
 `Accu64Validation/runs/1af335e0d1160fcd7cb860c150f59caab50ba9b1ee6cf5d79fe2b41c142fa71c/`.
 [Fixture and decoder](rdp.md#reciprocal-scanout-origin-at-matched-current)
 
+#### START_GCLK at matched CURRENT
+
+The host decoder rechecked the archived cold `4f59c675`
+and `1af335e0` packets and their exact ares `07f7bfc`
+replays. Each ares cut was compared with eligible console
+states from the same cursor, visit and layout. The layout
+includes the programmed scanout origin.
+
+| ROM | Exact cut | SC64 bit set | ares bit set | ares cuts outside the observed SC64 states |
+| --- | --- | ---: | ---: | ---: |
+| `4f59c675` | START+560 | 12/64 | 32/32 | 23/32 |
+| `4f59c675` | START+800 | 18/64 | 32/32 | 20/32 |
+| `1af335e0` | START+560 | 12/128 | 64/64 | 54/64 |
+| `1af335e0` | START+800 | 22/128 | 64/64 | 43/64 |
+
+The compared ares Count brackets are disjoint from their
+console counterparts in both captures. The comparison
+retains the launch and surrounding VI_CURRENT witnesses.
+The result establishes a status difference at matched
+CURRENT. Its dependence on arrival time is open. Mupen
+has no eligible exact cuts on these captures, so its
+START_GCLK status remains unscored here.
+
+Both console packets per ROM pass the separate status
+check against their observed states. A one-bit mutation
+changes only the status score. The full-suite hardware
+gate at `95e5ca4` was reverified across all 873 IDs.
+The scoped ROM load images match the archived fixtures
+and the default load differs only in the displayed
+revision. The offline receipts and signed comparisons
+are in `Accu64Validation/runs/rdp-start-gclk-4f59c675-1af335e0/`.
+[Fixture and decoder](rdp.md#transient-depth-at-matched-current)
+
 ## Cached halfword publication across a conflict
 
 Two direct SummerCart64 NTSC cold boots of
