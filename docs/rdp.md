@@ -3062,21 +3062,22 @@ of uniquely tagged texels, the source, and the framebuffer guards.
 ```sh
 # USB commands on accu64.z64: RUN 1464, then RAW 1464
 python3 tools/check_rdp_load_pipe.py report.bin --summary --json measurements.json \
-  --timing-reference tests/rdp_load_pipe/timing-reference-v2.json
+  --timing-reference tests/rdp_load_pipe/timing-reference-v3.json
 ```
 
 Reciprocal passes keep signed repeated-minus-single and
 PipeSync-minus-NOP contrasts. The timing reference checks the
 repeated-minus-single unread bytes at four cuts and final-data
 END-to-CURRENT delay, with and without PipeSync. It checks the
-median across reciprocal visits. The timed observer saves each END
-and the first cursor cut before writing the capture to RAM. The
-version 2 data-cut bracket encloses CURRENT itself. END, STATUS, MI
-and TMEM are then read for context. The old observer could move the
-first CURRENT read past a scheduled cut while storing its capture.
-Version 2 uses original-console cursor values from the corrected
-observer and keeps the original END-to-CURRENT Count bands. Use
-`timing-reference.json` for version 1 captures.
+median across reciprocal visits. Version 3 takes both opening cursor
+samples before writing the final offer record. It reserves time for all
+four context reads and polls CURRENT alone between them. Near expected
+completion the poll interval is 32 Count. The cursor brackets enclose
+CURRENT itself, followed by END, STATUS, MI and TMEM for context.
+MI.DP stays latched until ACK, so the fixed cuts and the pre-FullSync
+sample can detect an early interrupt. The terminal timing bands are
+specific to the version 3 observer. Use `timing-reference.json` for
+version 1 and `timing-reference-v2.json` for version 2 captures.
 The fixture retries a missed CPU aperture only after the RDP
 and data checks complete. The PipeSync-only contrasts and
 the separate FullSync interval remain observations. The existing
