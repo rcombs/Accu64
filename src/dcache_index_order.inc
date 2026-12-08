@@ -285,11 +285,16 @@ static unsigned measure(volatile struct trial *r, unsigned video, unsigned phase
 
 #ifndef ACCU64_INDEX_ROWS
 #include "dcache_index_pair.inc"
+#include "dcache_index_rsp.inc"
 #endif
 
 static void test(struct accu_result *result)
 {
 #ifndef ACCU64_INDEX_ROWS
+    if (accu_index_writeback_rsp) {
+        test_index_rsp(result);
+        return;
+    }
     if (accu_index_writeback_paired) {
         test_index_pair(result);
         return;

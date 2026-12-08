@@ -1,0 +1,13 @@
+#pragma once
+
+#define INDEX_RSP_RELEASE 0x12d
+#define INDEX_RSP_LOCAL 0x380
+
+#define AT_RSP_RELEASE_LO 56
+#define AT_RSP_RELEASE_HI 60
+#define AT_RSP_SYNC 64
+#define AT_RSP_POST_LO 68
+#define AT_RSP_POST_STATUS 72
+#define AT_RSP_POST_HI 76
+#define AT_RSP_HALTED 80
+#define INDEX_RSP_TRACE_BYTES 84

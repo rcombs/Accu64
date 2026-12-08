@@ -1,5 +1,8 @@
 #include "../tests/dcache_index_order/layout.h"
 #include "dcache_index_issue.inc"
+#ifdef ACCU64_INDEX_RSP
+#include "dcache_index_rsp_layout.h"
+#endif
 
     .set noreorder
     .text
@@ -100,6 +103,16 @@ next_edge:
      li     $v0,1
 edge_ready:
     mfc0    $t8,$9
+#ifdef ACCU64_INDEX_RSP
+    lui     $v0,0xa404
+    ori     $t9,$zero,INDEX_RSP_RELEASE
+    mfc0    $v1,$9
+    sw      $t9,16($v0)
+    sync
+    mfc0    $t9,$9
+    sw      $v1,AT_RSP_RELEASE_LO($a1)
+    sw      $t9,AT_RSP_RELEASE_HI($a1)
+#endif
     sw      $t5,AT_EDGE_LO($a1)
     sw      $t8,AT_EDGE_HI($a1)
     sw      $t3,AT_LINE_PREV($a1)
@@ -116,6 +129,34 @@ edge_ready:
     .balign 32
 measure:
     index_issue_loop $t0,$t1,$t2,$t3
+#ifdef ACCU64_INDEX_RSP
+    /* Keep the original sweep and immediate SYNC. The later KSEG1 guard
+       is held until DMA retirement so the CPU can't publish via that read. */
+    sync
+    mfc0    $t6,$9
+    lui     $t8,0xa404
+    mfc0    $t4,$9
+    lw      $t5,16($t8)
+    mfc0    $t9,$9
+    sw      $t6,AT_RSP_SYNC($a1)
+    sw      $t4,AT_RSP_POST_LO($a1)
+    sw      $t5,AT_RSP_POST_STATUS($a1)
+    sw      $t9,AT_RSP_POST_HI($a1)
+.Lwait_rsp:
+    lw      $t5,16($t8)
+    andi    $v0,$t5,3
+    xori    $v0,$v0,3
+    beqz    $v0,.Lrsp_done
+     mfc0   $v1,$9
+    subu    $v0,$v1,$t9
+    sltiu   $v0,$v0,20000
+    bnez    $v0,.Lwait_rsp
+     nop
+    jr      $ra
+     li     $v0,1
+.Lrsp_done:
+    sw      $v1,AT_RSP_HALTED($a1)
+#endif
 #ifdef ACCU64_INDEX_ROWS
     mflo    $t9
 settle_age:
