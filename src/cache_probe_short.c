@@ -5,7 +5,7 @@
 #include <string.h>
 
 enum {
-    MAGIC = 0x43565331, VERSION = 2,
+    MAGIC = 0x43565331, VERSION = 3,
     LINE = 116, AUDIO_LINE = 104, DEMAND_AGE = 1040,
     VI_REGS = 14, VI_MODE = 0x13016, H_VISIBLE = 0x006c02ec,
     PCM_BYTES = 512, PCM_GUARD = 16, DACRATE = 1520,
@@ -23,10 +23,15 @@ enum { SP, DP, PI, SI, DEVICES };
 #define scan_buffer ACCU_SCRATCH_ARRAY(cache_probe_scan, uint16_t)
 #define executable ACCU_SCRATCH_ARRAY(cache_probe_code, uint8_t)
 
-/* Sample both sides of each native cluster. Actual start separation
- * includes the primary return and quantization of the cached Count gates. */
-static const unsigned gaps[] = {24, 25, 26, 27, 28, 32, 33, 34, 35, 36, 37, 38, 52, 192};
-enum { GAPS = sizeof gaps / sizeof *gaps,
+/* The alternate wait bodies fill gaps skipped by the original phase. */
+static const struct schedule {
+    unsigned gap, cadence;
+} schedules[] = {
+    {24, 0}, {25, 0}, {26, 0}, {27, 0}, {28, 0}, {36, 0}, {37, 0}, {52, 0}, {192, 0},
+    {33, 1}, {34, 1}, {35, 1}, {36, 1}, {37, 1},
+    {33, 2}, {34, 2}, {36, 2}, {37, 2},
+};
+enum { GAPS = sizeof schedules / sizeof *schedules,
        CELLS = REGIONS * PLACEMENTS * VICTIMS * TEMPERATURES * GAPS };
 static const unsigned bases[REGIONS] = {0x430000, 0x530000};
 static const unsigned demand_offsets[PLACEMENTS] = {0x2300, 0x0300, 0x4300, 0x4300};
@@ -35,6 +40,24 @@ static volatile uint32_t *const ai = (void *)0xa4500000u;
 static volatile const uint32_t *const mi = (void *)0xa4300008u;
 
 extern const uint8_t accu_cache_short_work[], accu_cache_short_work_end[];
+extern const uint8_t accu_cache_short_wait_one[], accu_cache_short_wait_one_end[];
+extern const uint8_t accu_cache_short_wait_two[], accu_cache_short_wait_two_end[];
+
+static size_t load_work(unsigned cadence)
+{
+    static const struct { const uint8_t *start, *end; } work[] = {
+        {accu_cache_short_work, accu_cache_short_work_end},
+        {accu_cache_short_wait_one, accu_cache_short_wait_one_end},
+        {accu_cache_short_wait_two, accu_cache_short_wait_two_end},
+    };
+    const size_t length = (uintptr_t)work[cadence].end - (uintptr_t)work[cadence].start;
+    if (length > sizeof executable)
+        return 0;
+    memcpy(executable, work[cadence].start, length);
+    data_cache_hit_writeback(executable, length);
+    inst_cache_hit_invalidate(executable, length);
+    return length;
+}
 
 struct bracket { uint32_t lo, hi; };
 struct edge { struct bracket count; uint32_t previous, current; };
@@ -205,14 +228,6 @@ void accu_cache_short(struct accu_result *result)
     r->pcm = PhysicalAddr(pcm_buffer + PCM_GUARD);
     r->scan = PhysicalAddr(scan_buffer);
 
-    const size_t length = (uintptr_t)accu_cache_short_work_end - (uintptr_t)accu_cache_short_work;
-    if (length > sizeof executable) {
-        r->failed = BAD_DEVICE;
-        goto done;
-    }
-    memcpy(executable, accu_cache_short_work, length);
-    data_cache_hit_writeback(executable, length);
-    inst_cache_hit_invalidate(executable, length);
     for (unsigned i = 0; i < sizeof scan_buffer / sizeof *scan_buffer; ++i)
         scan_buffer[i] = 0x294b;
     for (unsigned i = 0; i < sizeof pcm_buffer / sizeof *pcm_buffer; ++i)
@@ -232,10 +247,21 @@ void accu_cache_short(struct accu_result *result)
         r->failed = BAD_VIDEO;
         goto done;
     }
+    unsigned cadence = (unsigned)-1;
+    size_t length = 0;
     for (unsigned visit = 0; visit < VISITS; ++visit)
         for (unsigned step = 0; step < CELLS; ++step) {
             unsigned arm = visit ? CELLS - 1 - step : step;
             const unsigned gap = arm % GAPS;
+            const struct schedule plan = schedules[gap];
+            if (plan.cadence != cadence) {
+                cadence = plan.cadence;
+                length = load_work(cadence);
+                if (!length) {
+                    r->failed |= BAD_DEVICE;
+                    goto done;
+                }
+            }
             unsigned pair = arm / GAPS;
             const bool hot = pair % TEMPERATURES;
             pair /= TEMPERATURES;
@@ -244,7 +270,7 @@ void accu_cache_short(struct accu_result *result)
             const unsigned placement = pair % PLACEMENTS;
             const unsigned region = pair / PLACEMENTS;
             volatile struct trial *const t = &r->trials[visit][region][placement][dirty][hot][gap];
-            t->failed = measure(t, region, placement, dirty, hot, gaps[gap], r->pcm, length);
+            t->failed = measure(t, region, placement, dirty, hot, plan.gap, r->pcm, length);
             r->failed |= t->failed;
             r->completed++;
         }

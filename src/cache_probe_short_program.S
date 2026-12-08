@@ -3,9 +3,6 @@
     .set noreorder
     .set noat
     .text
-    .balign 32
-    .globl accu_cache_short_work, accu_cache_short_work_end
-    .ent accu_cache_short_work
 
     .macro sample_tag address, offset
     cache   0x05,0(\address)
@@ -17,7 +14,11 @@
     sw      $t5,\offset($a0)
     .endm
 
-accu_cache_short_work:
+    .macro short_work name, extra
+    .balign 32
+    .globl \name, \name\()_end
+    .ent \name
+\name:
     /* The plan and capture are uncached. No stack accesses between
        setting the cache tags and checking the replacement. */
     lw      $t0,SHORT_OLD($a0)
@@ -61,9 +62,15 @@ accu_cache_short_work:
     lw      $v0,0($t1)
     or      $v0,$v0,$zero
     mfc0    $t7,$9
+    .rept \extra
+    nop
+    .endr
 4:
     mfc0    $t5,$9
     subu    $t6,$t5,$t4
+    .if \extra
+    nop
+    .endif
     bltz    $t6,4b
      nop
     mfc0    $t4,$9
@@ -86,5 +93,10 @@ accu_cache_short_work:
     nop
     jr      $ra
      nop
-accu_cache_short_work_end:
-    .end accu_cache_short_work
+\name\()_end:
+    .end \name
+    .endm
+
+    short_work accu_cache_short_work,0
+    short_work accu_cache_short_wait_one,1
+    short_work accu_cache_short_wait_two,2
