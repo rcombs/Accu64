@@ -13487,6 +13487,59 @@ The physical game packet SHA-256 is
 - Boot 1 USB wire SHA-256 `c0bd045fb0b913c6e8cc97bd5a7963388be4fec3f282e3c2fe637ab14ce2471f`. Text SHA-256 `d1e4eaf636efdae5442a31b4dbe9d54c4fceab6a2cf9fa9a199e9d0472c562da`.
 - Boot 2 USB wire SHA-256 `5a5c9fd4f6bdfcaf4c331b1fcdb94dab34bd08997a5c93403869c5d690e4f6ad`. Text SHA-256 `7ca8ded977b1cd56d3540b8b55d8b3b4f015005cc71f8263591f60600c4d8dec`.
 
+## Phased cached workload across VI and SP delivery
+
+Two direct NTSC SummerCart64 cold boots of
+`5473373d25f14ca4a038b47dc0dda9673302f767f4d3a2569b9d49b3038006a5`
+passed all 72 arms each. Both used an Expansion Pak, four neutral
+controllers and libdragon `e356bf3f56f7`. Each boot has 36 disjoint
+SP-first brackets, 32 disjoint VI-first brackets and four
+overlapping pairs. The early/late SP release times and the three
+worker launches stay separate in the report. Worker checksum,
+saved successor pointer, SP tag, backing guards and restoration
+of the exception vector and interrupt mask all passed.
+
+Each boot has 28 in-work continuations with immediate delivery
+and 28 with the post-ERET peer. The deferred arms see both raw
+levels during or before the work and service them after the
+last slice, with no worker resumption pending. Count is sampled
+at the exception vector, around ERET, and by the first
+instruction of the original worker's next slice.
+
+| Delivery | Service entry to EXL exit | EXL exit to original worker |
+| --- | ---: | ---: |
+| Immediate | 121–262 Count | 267–704 Count |
+| Immediate with peer | 121–131 Count | 1,848–1,961 Count |
+| Deferred | 126–192 Count | No worker continuation |
+
+The peer itself took 1,537–1,563 Count with EXL clear and CPU
+delivery masked. For paired visits with both worker continuations
+observed, the peer-minus-immediate exit-to-resume interval was
++1,236…+1,649 Count at SP and +1,565…+1,687 at VI. The raw
+assertion-to-service bounds in deferred mode were
+8,467–22,085 Count at SP and 9,740–20,064 at VI. Cold slices
+sum to 11,196–11,272 Count and warm slices to 6,173–6,178.
+Worker wall time includes the scheduler checkpoints and any
+peer work between slices.
+
+Selected ares `07f7bfc` (executable `be161b0ad9d9`) records
+56 continuations and both disjoint event orders. Mupen core
+`909f72251692` records 32 continuations. Its SP completes
+first in all 72 arms and the live SP completions precede
+the worker. Both pass the data and ordering checks for their
+observed schedules under lock `610540fd6873`. These are
+comparisons of the authored checkpoint schedule. The first
+parser's retail thread residence remains separate evidence.
+
+Cold default runs at `bebabdf` and `048e13b` match all 873
+outcomes by ID. The default load images differ only in the
+displayed revision.
+
+The exact cartridge, linked marker instructions, cold USB
+wires, native packets and signed intervals are in
+`Accu64Validation/runs/5473373d25f14ca4a038b47dc0dda9673302f767f4d3a2569b9d49b3038006a5/`.
+[Fixture and decoder](memory.md#phased-cached-workload-across-vi-and-sp-delivery)
+
 ## CPU and graphics deadlines at a one-slot VI mailbox
 
 ROM `6001d2fe83c16b3ce6b6957e295f847ce3a48367655c41d866e03aadb0ef9148`
