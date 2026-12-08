@@ -36,6 +36,11 @@ cropped or scaled screenshot, use `--x`, `--y`, `--dx`, and `--dy` to
 describe the grid. For video, use the [video decoder](#video-decoding).
 For a debugger dump, see the [RDRAM export layout](#rdram-export).
 
+After `RUN <id>` for a Fill4, cache-victim or full VI cadence probe, send `RAW <id>`
+over USB to retrieve its binary packet for the family-specific checker.
+Run another test after retrieving the packet. Startup rows keep
+their packets available by ID until reset.
+
 ## Binary pages and screen grid
 
 All multibyte integers are big-endian. There are at most ten records per page.
@@ -90,6 +95,9 @@ a missing fixture or another setup failure is still an issue. Intended
 on-demand skips do not warn in the screen summary or count as missing
 observations. Explicit build exclusions take precedence and retain reason
 `0x00010000`.
+
+Reason `0x01000000` marks a startup fixture unavailable on the selected
+loader, RDRAM calibration path or video region.
 
 The optical region starts at (10, 178) in the 320×240 framebuffer. It consists
 of 100×16 cells of 3×3 pixels. Read left to right from the top row, most

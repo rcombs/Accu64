@@ -9,16 +9,22 @@ and packages the ROM. Signed-in GitHub users can download `accu64-rom` and
 `accu64-debug-symbols` from a successful run. Artifacts are retained for 90
 days. The debug symbols artifact contains `accu64.elf`.
 
+## Adding hardware tests
+
+Add new hardware tests to the main Accu64 ROM. A separate ROM or a new
+build-time configuration setting requires explicit approval from a human
+maintainer.
+
 ## Build locally
 
 Build and install [libdragon](https://github.com/DragonMinded/libdragon) and
 its tools, then set `N64_INST` to the installed SDK prefix. The reference
 SDK revision is `e356bf3f56f7afbf7e5246329562f145965cfdfc`. Its toolchain
 recipe uses GCC 16.2.0, binutils 2.45, and Newlib 4.4.0.20231231.
-Keep SDK downloads and build scratch outside this repository.
+Set `LIBDRAGON_CHECKOUT` to a source checkout at that revision. Accu64 builds its instrumented IPL3 into `build/accu64-ipl3.z64`.
 
 ```sh
-N64_INST=/path/to/libdragon-sdk make -j
+N64_INST=/path/to/libdragon-sdk LIBDRAGON_CHECKOUT=/path/to/libdragon-source make -j
 make host-test
 ```
 
@@ -70,7 +76,7 @@ flags for timing-sensitive routines.
 
 ### Test overlays
 
-The default catalog has 853 tests across eleven ROM overlays. The ELF entry
+The default catalog has 910 tests across thirteen ROM overlays. The ELF entry
 and early `main` still capture launch state before the first overlay load.
 The boot overlay evaluates those snapshots. The overlays share a 256 KiB
 window at cached addresses `0x80080000–0x800BFFFF`.
@@ -81,18 +87,14 @@ the original opaque fixture. All addresses below are cached aliases.
 | --- | --- |
 | `0x80080000–0x800BFFFF` | One overlay at a time |
 | `0x800D6800–0x801047FF` | Original opaque RDP fixture |
-| `0x80106000–0x80140857` | Resident BSS in the default build |
-| `0x80142000–0x8019FFFF` | 376 KiB between the aligned resident end and the scratch arena |
+| `0x80106000–0x80143F97` | Resident BSS in the default build |
+| `0x80144000–0x8019FFFF` | 368 KiB between the aligned resident end and the scratch arena |
 | `0x801A0000–0x8029FFFF` | Shared fixture scratch |
 | `0x802A0000–0x80325677` | Retained test traces |
 | `0x80325678–0x803B5FFF` | SDK heap address range |
 
-The initialized boot image is 328 KiB, down from 698 KiB in the
-all-resident build with the same SDK and build settings. The largest
-overlay is RDP at 103.8 KiB, leaving 152.2 KiB in the load window.
-With that overlay active, initialized code and data occupy about
-266 KiB less than they did in the all-resident build. The SDK's
-contiguous heap starts after the traces, so using the 376 KiB below
+RDP is the largest overlay. The SDK's contiguous heap starts after
+the traces, so using the gap below
 scratch for allocation requires a separate extent.
 [Heap capacity control](qualification.md#lower-heap-extent-control)
 

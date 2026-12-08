@@ -13,7 +13,7 @@ MI.DP is bit `0x20` in `MI_INTR`. The CPU clears it through
 
 ## Manual RDP tests
 
-In the default build, `ALL` and `FAST` report 24 manual tests as
+In the default build, `ALL` and `FAST` report 44 manual tests as
 `SKIPPED` with reason `0x00040000`. A stalled RDP can stay blocked after
 Accu64 returns to its menu, affecting later graphics tests and subsequent
 batches.
@@ -41,6 +41,14 @@ batches.
   [Deferred FullSync](#deferred-fullsync-with-an-unread-fifo-tail)
 - **1127** tests mapped triangle fetch during FREEZE and an END-only restart.
   [Partial triangle fetch](#mapped-triangle-fetch-during-freeze)
+- **1109** tests frozen and blocked COPY16 ranges with pending START and END.
+  [Frozen ranges](#frozen-and-blocked-copy16-ranges-with-pending-start-and-end)
+- **1320–1330** run the eleven I4 FillRect/scissor and RGBA16 control variants
+  in cartridge variant order. Use `RAW <id>` for the scissor checker.
+  [FillRect probes](#i4-fillrect-and-vertical-scissor-bounds)
+- **1331–1338** run the eight RGBA4 FILL triangle and control variants
+  in cartridge variant order. Use `RAW <id>` for the triangle checker.
+  [FILL triangles](#rgba4-fill-triangle-writeback-and-fetch-backpressure)
 
 Select a row with A or send `RUN <id>` over USB. On the original N64, run
 each stalling case last on a fresh boot and power-cycle before running
@@ -126,17 +134,16 @@ The ordered RGBA16 control uses valid fill modes and checks all
 expected pixels. A separate covered I4 control enables only
 framebuffer image read in fill cycle.
 
-Each cartridge acknowledges a legal primer FullSync before
+Each case acknowledges a legal primer FullSync before
 offering the tested range. The guest records terminal CURRENT,
 the first fresh raw MI.DP, and STATUS up to 80 ms after END.
 If the interrupt arrives, it acknowledges it and offers a fresh
 legal marker. The report checks both framebuffer skirts, depth
 guards, changed words and the successor's pixels and IRQ.
-Use a separate cold boot for each cartridge because an arm may
-leave the RDP stalled.
+Run each stalling arm on a fresh boot. For the inverted case, send
+`RUN 1320` and then `RAW 1320`.
 
 ```sh
-gmake -C tests/rdp_fill4_scissor N64_INST=/path/to/pinned/libdragon VARIANT=inverted
 python3 tools/check_rdp_fill4_scissor.py report.bin --json measurements.json \
   --reference tests/rdp_fill4_scissor/reference.json
 ```
@@ -871,10 +878,10 @@ at command base + `0x78` and STATUS `1E8` within 128 Count of the
 END write bracket opening. If the first snapshot sees CURRENT
 at the prologue end with STATUS `1A8` or `1E8`, or sees an
 aligned qword between the prologue and `0x78` with STATUS `1E8`,
-it records a retry. These prefix samples can also be followed by
-base + `0x118` with STATUS `160` or `168` within 192 Count.
-The new END must be latched with raw MI.DP
-clear. The guest requires CMD_BUSY after the successor offer. The held FREEZE
+it retries within the existing observation window before storing
+the offer in the report. These prefix samples can also be followed by
+base + `0x118` with the later STATUS pattern within 192 Count.
+The new END must be latched and raw MI.DP must stay clear. The guest requires CMD_BUSY after the successor offer. The held FREEZE
 sample preserves that cursor and keeps raw MI.DP clear. By the
 same Count target the sham has drained and asserted MI.DP.
 Both arms verify the final cursor, FullSync acknowledgement,
@@ -3495,8 +3502,7 @@ stall checkpoints. The score checks the setup, guards and stall.
 
 ### Frozen and blocked COPY16 ranges with pending START and END
 
-Build with `gmake ACCU64_RDP_FROZEN_QUEUE=1`, then select ID 1109
-or send `RUN 1109` over USB after a cold boot. Run this case last.
+Select ID 1109 or send `RUN 1109` over USB after a cold boot. Run this case last.
 The covered-triangle arm intentionally leaves the RDP blocked with
 a queued range, so a cold restart restores the console for other
 RDP tests.
@@ -3553,8 +3559,9 @@ successor, and depth and guard checks. A second START/END offers the
 legal marker even after a stalled target. The checker grades target
 and successor fetch, bus state, interrupt and RAM output individually.
 
+For the long RGBA4 case, send `RUN 1334` and then `RAW 1334`.
+
 ```sh
-gmake -C tests/rdp_fill4_triangle N64_INST=/path/to/pinned/libdragon VARIANT=rgba4-long
 python3 tools/check_rdp_fill4_triangle.py report.bin --json measurements.json \
   --reference tests/rdp_fill4_triangle/reference.json
 ```
@@ -3565,7 +3572,7 @@ individual early busy-bit transitions are telemetry.
 
 ### Single-triangle raster controls
 
-The `moving-short` and `moving-long` cartridges each use one
+The `moving-short` and `moving-long` cases each use one
 left-major RGBA4 FILL triangle with a moving major edge and a
 clipped, reversed Y split. The short list ends after the edge
 coefficients. The long list appends the same PipeSync, NOP tail and
@@ -3582,8 +3589,9 @@ terminal STATUS, pending bits, marker and raw MI.DP under
 scout packets for these three variants. Count brackets remain
 available in both formats.
 
+For the short moving-edge case, send `RUN 1336` and then `RAW 1336`.
+
 ```sh
-gmake -C tests/rdp_fill4_triangle N64_INST=/path/to/pinned/libdragon VARIANT=moving-short
 python3 -B tools/check_rdp_fill4_triangle.py report.bin \
     --reference tests/rdp_fill4_triangle/reference.json
 ```

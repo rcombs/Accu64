@@ -1002,6 +1002,28 @@ Explicit matched refresh contention probes are documented in
 [Refresh and timing](refresh.md#explicit-refresh-contention), including
 SP transfers and RDP fills with automatic refresh enabled and disabled.
 
+## On-demand cache-victim timing
+
+| ID | Workload | Packet checker |
+| --- | --- | --- |
+| 1340 | Repeated dependent walk | `check_cache_victim_walk.py` |
+| 1341 | Dependent and preloaded walkers | `check_cache_victim_walk.py` |
+| 1342 | Split demand and return windows | `check_cache_victim_window.py` |
+| 1343 | Phase-matched early and late windows | `check_cache_victim_phase.py` |
+| 1344 | Fixed-admission cache history | `check_cache_victim_admission.py` |
+| 1345 | Fixed-admission third-row refill | `check_cache_victim_admission.py` |
+
+For each row, send `RUN <id>`, then `RAW <id>` before running another
+test. The row checks the guest's functional witnesses. Use the host
+checker for per-window Count and timing contrasts. The four fixed
+regions move together by `0x180000` into the main ROM's shared arena.
+The packet records the actual addresses. The checker accepts both the
+original and integrated layouts. Compare timing against matching
+original-console packets from the same layout. The phase sweep holds
+its edge and AI samples in cached locals until the walker returns.
+This keeps packet stores outside the launch interval and preserves
+the original deadline and its 8-Count tolerance.
+
 ## Repeated dependent D-cache conflicts
 
 IDs 1010–1017 repeatedly follow a synthetic pointer ring for 4,096
@@ -1086,8 +1108,9 @@ difference records progress across the outer read apertures.
 The exact Count margins to the inner CPU window are retained.
 The SP, DPC, PI and SI stay idle and CPU interrupts are masked.
 
+Send `RUN 1340` and then `RAW 1340` to retrieve the packet.
+
 ```sh
-gmake -C tests/cache_victim_walk N64_INST="$HOME/Library/Developer/Accu64SDK/e356bf3f56f7"
 python3 tools/check_cache_victim_walk.py report.bin --check-timing --summary
 ```
 
@@ -1124,8 +1147,9 @@ for the two walkers, checksum read, and next primary. Both keep
 the loaded links and payloads, checksum, endpoint, backing stamps,
 guards, and observed AI progress checks.
 
+Send `RUN 1341` and then `RAW 1341` to retrieve the packet.
+
 ```sh
-make -C tests/cache_victim_walk N64_INST=/path/to/libdragon cache-victim-dependency.z64
 python3 tools/check_cache_victim_walk.py report.bin --summary --check-timing
 ```
 
@@ -1162,8 +1186,9 @@ outer AI length and status, checksum, backing tags and guards.
 The structural checks verify those witnesses and Count ordering.
 The signed timing ranges are observations.
 
+Send `RUN 1342` and then `RAW 1342` to retrieve the packet.
+
 ```sh
-gmake -C tests/cache_victim_walk N64_INST=/path/to/libdragon cache-victim-window.z64
 python3 tools/check_cache_victim_window.py report.bin --check
 ```
 
@@ -1195,8 +1220,9 @@ samples bracket outer DMA progress. The inner Count stamps do not
 sample AI or VI during the walk. The JSON retains unmatched rows
 and flags their alignment in reference comparisons.
 
+Send `RUN 1343` and then `RAW 1343` to retrieve the packet.
+
 ```sh
-gmake -C tests/cache_victim_walk N64_INST=/path/to/libdragon cache-victim-phase.z64
 python3 -B tools/check_cache_victim_phase.py report.bin \
   --against cold-a/report.bin --against cold-b/report.bin --json decoded.json
 ```
@@ -1230,8 +1256,9 @@ keeps the underlying observations even when an opening fails
 to intersect. Optional timing checks use two raw cold packets of
 the same cartridge.
 
+Send `RUN 1344` and then `RAW 1344` to retrieve the packet.
+
 ```sh
-gmake -C tests/cache_victim_walk N64_INST=/path/to/libdragon cache-victim-admission.z64
 python3 -B tools/check_cache_victim_admission.py report.bin \
   --reference cold-a/report.bin --reference cold-b/report.bin --check-reference --json decoded.json
 ```
@@ -1261,8 +1288,9 @@ PCM ages and a common AI_LEN. The physical address choice tests
 a modeled row relationship. The decoder makes no assumption about
 hardware bank mapping.
 
+Send `RUN 1345` and then `RAW 1345` to retrieve the packet.
+
 ```sh
-gmake -C tests/cache_victim_walk N64_INST=/path/to/libdragon cache-victim-history.z64
 python3 -B tools/check_cache_victim_admission.py report.bin \
   --reference cold-a/report.bin --reference cold-b/report.bin --check-reference --json decoded.json
 ```

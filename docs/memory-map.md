@@ -413,8 +413,7 @@ Supply two `--reference` packets to compare a new console matrix.
 
 ## Automatic RDRAM MODE readback
 
-The standalone `rdram-mode-auto.z64` uses a development libdragon
-header to retain the final automatic MODE command for each mapped
+Row #1357 uses the default ROM's instrumented libdragon header to retain the final automatic MODE command for each mapped
 device. The signed trampoline and the normal boot calibration stay
 in use. The ledger keeps the submitted word, since the live current
 field at readback does not identify the submitted seed.
@@ -437,12 +436,11 @@ measures automatic readback. The boot's manual data-survival
 calibration stays outside the timed test.
 
 ```sh
-gmake -C tests/rdram_mode_auto N64_INST=/path/to/pinned/libdragon \
-    LIBDRAGON_CHECKOUT=/path/to/pinned/libdragon-source
 python3 -B tools/check_rdram_mode_auto.py report.bin \
     --reference cold-a/report.bin --reference cold-b/report.bin --check-readback
 ```
 
+Send `RAW 1357` after boot to retrieve the sweep packet.
 The readback check finds seeds with two consistently non-echoed
 samples in both references. It flags a seed when every observed
 pair echoes it. The distributions and raw words retain room for
@@ -451,7 +449,7 @@ individual matches, history and rare readings.
 
 ### First access versus elapsed settling
 
-Build `rdram-mode-auto-settle.z64` with the same SDK and loader options.
+Send `RAW 1358` for the settling packet.
 The follow-up keeps the original two-read and delayed-third schedule
 as a control. After a write of seed 31, three additional schedules
 target a gated read at the same Count deadline from write completion.
@@ -468,7 +466,7 @@ and gate-only variation remain in the output as measurements. The
 version 1 sweep and manual cold calibration remain independent.
 [Console qualification](qualification.md#rdram-mode-first-access-and-elapsed-settling)
 
-Build `rdram-mode-auto-access.z64` for the version 3 access control.
+Send `RAW 1359` for the version 3 access control.
 Two more arms use the same early gated load, with its address selected
 before the timed interval. They read DEVICE_TYPE at the same device
 selector or a guarded ordinary uncached word on that device. The

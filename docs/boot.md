@@ -15,6 +15,35 @@ batch and after `RUN 182`. The cartridge ROM write check still ran
 before USB initialization and matched. ROM SHA-256
 `4e61d2bece5658b509ac9226b63deb8b99e2c1879502d0fa87b03af94ea3618c`.
 
+## Startup captures in the default ROM
+
+The default ROM uses an instrumented libdragon IPL3 with the existing signed
+trampoline. The loader saves Count around its reset, each device's last
+calibrated MODE command, and the contents of the sampled RDRAM pages before
+zeroing. The regular ELF snapshot remains the source of inherited register
+state. Startup tests consume those records before the usual device setup.
+One VI sequence measures the first retraces and performs the first controller
+read, then records eight callbacks from the same running VI.
+
+| IDs | Capture or exercise | Checker for `RAW <id>` |
+| --- | --- | --- |
+| 1350–1352 | Canonical DPC START, alias, and NOP control, run NOP first | `check_dpc_start_entry.py --check` |
+| 1353 | Shared first VI/SI capture, eight VI callbacks and six Joybus anchors | `check_boot_phase.py` |
+| 1354 | First controller read, VI mailbox and both recreated warm controls | `check_boot_retrace_si.py` |
+| 1355 | Runtime CP0 Count write-zero and retain arms, with saved boot observations | `check_boot_count.py` |
+| 1356 | Pre-clear memory and post-clear controls | `check_boot_rdram.py --check` |
+| 1357–1359 | Automatic MODE sweep, settling and alternate-access tests | `check_rdram_mode_auto.py` |
+| 1360 | On-demand capture of 4,352 VI callbacks and twelve Joybus anchors | `check_boot_phase.py` |
+
+`RUN <id>` re-evaluates a saved startup result or runs #1355 again.
+`RAW <id>` retrieves its packet. Select #1360 or send `RUN 1360` for the
+roughly 73-second trace. It recreates the VI setup after boot, with the
+menu display paused, and retains sparse Joybus anchors for measuring drift
+over 256-field spans. Send `RAW 1360` before running another test. The saved
+#1353 startup packet remains available. On a launcher that inherits RDRAM
+already calibrated, IPL3 has no new MODE command to record, so #1357–1359
+skip.
+
 ## Read the boot rows
 
 The first instruction of the ELF observer reads CP0 Count. The observer uses the reserved kernel scratch registers and saves its words to the uncached alias of its own initialized data. After the Count bracket and register snapshot, it reads the entire linker-defined BSS through its uncached alias and records the bitwise OR of the original words. If any word was nonzero, it clears that range before tail-jumping to libdragon's `_start` without a stack frame. `_start` imports the loader flags from SP DMEM and calls the constructors. The second observer runs at the beginning of `main`, before Accu64 initializes its USB or display paths. Its Count includes the BSS scan and any repair. [Pinned ELF loader](https://github.com/n64brew/libdragon/blob/e356bf3f56f7afbf7e5246329562f145965cfdfc/boot/loader.c) · [Pinned runtime entry](https://github.com/n64brew/libdragon/blob/e356bf3f56f7afbf7e5246329562f145965cfdfc/src/entrypoint.S)
@@ -41,140 +70,51 @@ The register assertions use the captured ELF-entry words. Raw rows retain the co
 
 ## Cold DPC START without END
 
-The regular ELF-entry rows 115–118 capture DPC START, END,
-CURRENT and STATUS before constructors. The runtime
-[range tests #300–304](rdp.md#start-end-and-fullsync) check
-START_VALID before they submit END after claiming DPC.
-The standalone probe measures the transition at ELF entry
-and never writes END.
+ELF-entry rows 115–118 sample DPC START, END, CURRENT and STATUS before
+constructors. During early startup, the suite establishes the same idle DPC
+range for each test arm. It runs a NOP, the canonical RSP MTC0 DPC START,
+and the `44814000` alias in that order. Both START arms offer `42C80000`,
+whose DPC address is `C80000`.
 
-Its stackless hook records Count, STATUS, START, END,
-CURRENT, CLOCK, raw MI, SP_STATUS and SP_PC, followed by
-the CPU and loader flags. It proceeds only with CPU
-interrupt delivery disabled, DPC idle with both pending
-latches clear, and SP halted with DMA idle. It stages three
-original RSP instructions and records the joint DPC/SP
-state at BREAK and again at least 4,096 Count later.
-
-The three builds use a canonical RSP MTC0 DPC START, the
-reported `44814000` alias, and a matched NOP. The only
-changed loaded word is the RSP instruction. Both START
-arms offer `42C80000`, whose DPC address is `C80000`. The
-matching NOP runs through the same BREAK. The probe leaves
-the pending START unconsumed and exports the fixed packet
-through libdragon USB after the ELF-entry snapshot.
-
-```sh
-gmake -C tests/boot_dpc_start N64_INST=/path/to/pinned/libdragon
-python3 tools/check_dpc_start_entry.py report.bin --check-sc64-direct
-```
-
-Boot each of `dpc-start.z64`, `dpc-start-alias.z64` and
-`dpc-start-sham.z64` separately. Use `--check` for the
-relative latch, cursor, and IRQ checks on other loaders.
-The direct-SC64 check also grades the measured cold NTSC
-status tuple. Raw addresses, CLOCK, and Count brackets
-are retained as observations. The profile applies to
-the measured libdragon ELF launch through SummerCart64
-direct mode. [Console qualification](qualification.md#cold-dpc-start-without-end)
+The probe records Count, STATUS, START, END, CURRENT, CLOCK, raw MI,
+SP_STATUS and SP_PC before launch, at BREAK, and at least 4,096 Count later.
+It checks that either START opcode sets START_VALID while END, CURRENT, and
+raw interrupt bits remain steady. The NOP checks the same interval without
+a START write. The suite drains the pending START after sampling each arm.
+Retrieve the packets with `RAW 1350`, `RAW 1351`, or `RAW 1352` and pass the
+files to `python3 tools/check_dpc_start_entry.py report.bin --check`.
+[Earlier isolated cold measurements](qualification.md#cold-dpc-start-without-end)
 
 ## Cold boot phase and drift
 
-The standalone `boot-phase.z64` starts its Count bracket at the first
-ELF instruction. The hook records inherited VI programming and CURRENT
-before entering libdragon. The guest then records the beginning of
-`main`, the writes that program a fixed progressive NTSC mode, and
-CURRENT immediately before and after VI_CONTROL enables it. The first
-beam step, first field wrap and first raw MI.VI assertion each retain
-the last and first samples around the event. CPU interrupt delivery is
-deliberately masked through that raw assertion, then enabled for the
-first libdragon VI callback. The callback is a software timestamp.
+#1353 uses the first VI setup and Joybus reads shared with #1354. It records
+inherited VI registers at ELF entry and brackets VI enable, the first beam
+step, field wrap, and raw MI.VI assertion. It captures eight VI callbacks
+and six Joybus anchors. Each anchor records the SI writes, raw MI.SI, ACK,
+and the controller reply.
 
-A private PIF packet identifies port 1 with `0xFF` after the first wrap.
-The next five fields with scheduled reads provide an early cadence
-witness. Additional neutral reads act as cross-clock anchors through
-field 4,336. Each transfer retains its WR64B and RD64B writes, first raw
-MI.SI bounds, ACK and returned data. The guest records 4,352 VI callbacks
-and brackets a late field wrap. The decoder separates startup Count
-intervals, including phase relative to VI enable, from the later Count
-per field computed over 256-field spans.
-
-```sh
-gmake -C tests/boot_phase N64_INST=/path/to/pinned/libdragon
-python3 tools/check_boot_phase.py report.bin --board-log board.txt --summary
-```
-
-The optional board input contains an LMH1980 GPIO callback series and
-Joybus dispatch brackets on one free-running Teensy cycle counter. The
-decoder retains the 32-bit stamps, unwraps the board counter and aligns
-the clocks using the matched Joybus transactions. It separates the
-first GPIO service from the first run of eight consecutive spacings
-within 5% of the late period. Both the leading records and later
-spacing outliers stay in the trace. The per-poll count comparison
-uses only a phase range and the observed late-period spread. Omit `--summary` for all per-boot samples.
-A GPIO callback can run late when Joybus occupies the shared handler.
-The acquisition records callback work and possible proximity to a
-Joybus dispatch. It measures service of the external signal, with the
-electrical edge time and relay switching delay outside its bounds.
-
-Use the same ROM and controller setup across cold boots. For the
-TAS-Mini capture, the board image and launch sequence are fixed and the
-sham disarms only timestamp recording. Timing is observational.
-[Console qualification](qualification.md#cold-boot-phase-and-drift)
+`RUN 1360` repeats the VI setup and captures 4,352 callbacks and twelve
+Joybus anchors through field 4,336. The full packet supports cadence
+measurements over 256-field spans. Decode either packet with
+`python3 tools/check_boot_phase.py report.bin --summary`.
+[Earlier phase measurements](qualification.md#cold-boot-phase-and-drift)
 
 ### Timing from the relay command through IPL3
 
-The optional development header replaces three existing USB debug messages
-with tagged Count samples. It reads Count at the first C entry after the
-signed trampoline and sends that value over the cart's normal early
-USB path, before RDRAM setup. It uses the development loader's DMEM stack
-and ROM routines, so the first marker needs no RDRAM or Joybus traffic.
-The RDRAM message carries the last Count before the loader's explicit zero
-write, the first sampled Count after it and the Count after RDRAM setup.
-The third Count is after the Stage 2 ROM address and length are known and
-before the loader's wait and first Stage 2 PI DMA. The existing Stage 2
-entry and boot-flags messages provide two additional external checkpoints.
-
-```sh
-python3 tools/prepare_boot_probe.py prepare-ipl3-timing /path/to/libdragon-source work/ipl3 \
-    --n64-inst /path/to/pinned/libdragon
-# Use a fresh build directory or clean tests/boot_phase between headers.
-gmake -C tests/boot_phase N64_INST=/path/to/pinned/libdragon \
-    N64_ROM_HEADER="$PWD/work/ipl3/boot/bin/ipl3_dev.z64"
-python3 tools/check_boot_ipl3_timing.py work/capture-5 work/capture-30
-```
-
-For the same-layout control use `work/ipl3/ipl3-timing-control.z64`
-as the header and keep the same ELF. The four-byte selector changes
-the debug payloads back to the normal development messages. Build the
-same phase guest with the production header as a separate control for
-development-loader effects.
-
-The capture timestamps each SC64 USB frame on arrival at the host. It
-periodically asks the Teensy to snapshot the DWT cycle counter used for
-the relay command and Joybus/video observations. Each reply places the
-snapshot within its host request/response interval. The decoder intersects
-nearby clock bounds and reports the transfer as an arrival on the Teensy
-clock. The reported aperture covers clock translation and host readout.
-The time for a guest write to arrive at the host is part of the
-relay-to-USB measurement. The pre-marker interval includes relay and
-power behavior, reset, earlier boot code and the signed trampoline.
-The two Count epochs measure the intervening IPL3 work around the reset.
-The phase guest's own first-instruction Count sample anchors the later
-ELF-to-video interval. These measurements are specific to the measured
-direct-boot configuration.
-[Physical runs](qualification.md#cold-boot-relay-to-ipl3)
-
+An earlier experiment used USB markers in libdragon IPL3 and Teensy clock
+samples to bracket the relay-to-boot interval. The recorded intervals
+include relay actuation, pre-marker boot code, and USB transport. The
+experiment compared measurements with a matched libdragon development
+header and applies to that launch setup.
+[Historical relay-to-IPL3 measurements](qualification.md#cold-boot-relay-to-ipl3)
 
 ## Cold VI mailbox and first Joybus reads
 
-The optional `boot-retrace-si.z64` starts with the same first-instruction
-ELF snapshot as the boot-phase fixture. It then programs NTSC progressive
-RGBA16 at 320 pixels per line, with visible scanout and the interrupt
-compare at half-line 2. SP remains halted and the guest keeps graphics
-and audio idle. The first register sequence and controller request
-start from fixed Count deadlines. Beam phase and IRQ arrival are
-observations.
+#1354 uses the same startup snapshot and VI setup as #1353. It programs
+NTSC progressive RGBA16 at 320 pixels per line, with visible scanout and
+the interrupt compare at half-line 2. SP remains halted and graphics and
+audio stay idle. Registration and the first controller request start at
+fixed Count offsets. Beam phase and IRQ arrival are observations.
 
 The guest leaves VI and SI unmasked at MI and masks CPU interrupt
 delivery during the trials. A polling dispatcher records raw MI bits,
@@ -196,60 +136,20 @@ posting a token. The same software consume and PIF checks run in
 every arm. The decoder exports signed Count deviations separately
 from the reference queue-order checks.
 
-```sh
-gmake -C tests/boot_phase N64_INST=/path/to/pinned/libdragon boot-retrace-si.z64
-python3 -B tools/check_boot_retrace_si.py report.bin \
-    --reference cold-a/report.bin --reference cold-b/report.bin --check-reference
-```
+Retrieve the packet with `RAW 1354` and pass it to
+`python3 tools/check_boot_retrace_si.py report.bin`. For a timing comparison,
+use reference packets with the same VI setup.
+[Earlier cold-retrace measurements](qualification.md#cold-vi-mailbox-and-first-joybus-reads)
 
-[Console qualification](qualification.md#cold-vi-mailbox-and-first-joybus-reads)
+## CP0 Count writes and deadlines
 
-
-## NTSC boot Count and the half-second guard
-
-The optional `boot-count.z64` measures the inherited Count separately
-from an authored workload after ELF entry. It samples Count in the first
-ELF instruction and brackets Compare, Cause, Status, VI CONTROL,
-CURRENT, INTR and timing registers, along with MI and PI. The guest
-leaves the inherited VI mode in place.
-
-The development header adds an earlier Count read in the first
-instruction of the unsigned IPL3 payload. The signed trampoline
-loads that payload first. The probe stores the early Compare, Cause
-and VI state in the unused DMEM words below its code, then records
-both sides of the loader's usual Count reset, the Stage 2 PI offer
-and Stage 2 entry. A same-layout control replaces the dev payload's
-Count reset with a NOP. Both headers preserve the normal Compare
-write and loader sequence. The ordinary production header has an
-ELF-entry observation and its own reference.
-
-The guest runs a fixed eight-instruction scalar loop for 2,097,152
-iterations, then 32 serialized 16 KiB domain-1 ROM-to-RDRAM reads
-from four private patterned blocks. It brackets each length write
-and raw MI.PI observation, checks the acknowledgement, and records
-the time after the data hash and guard checks. It samples absolute
-Count and device state before a deliberate wait at 23,437,500 Count,
-then records the release. The decoder keeps same-epoch intervals,
-absolute margins and signed comparisons. Use separate references
-for each loader and hardware transport.
-
-```sh
-python3 -B tools/prepare_boot_probe.py prepare-count /path/to/pinned/libdragon-source \
-    "$PWD/work/count" --n64-inst /path/to/pinned/libdragon
-gmake -C tests/boot_phase N64_INST=/path/to/pinned/libdragon boot-count.z64
-gmake -B -C tests/boot_phase N64_INST=/path/to/pinned/libdragon \
-    N64_ROM_HEADER="$PWD/work/count/ipl3-count-retain.z64" boot-count.z64
-python3 -B tools/check_boot_count.py check retain report.bin \
-    --reference retain-a/report.bin --reference retain-b/report.bin
-```
-
-Keep a copy of each cartridge before rebuilding with the next header.
-Use `work/count/boot/bin/ipl3_dev.z64` and decoder profile `reset`
-for the reset arm. Use `prod` with the production header.
-The earliest sample is a raw Count value from the dev payload's
-entry. An external power-to-boot interval needs a separate clock.
-[Console qualification](qualification.md#ntsc-boot-count-and-the-half-second-guard)
-
+#1355 runs two arms with Count seeded at 8,192. The write-zero arm must
+read back below the deadline and wait for Count to reach 4,096. The retain
+arm must observe the seeded Count above the deadline and continue without
+waiting. The packet also records independent Count observations from IPL3
+and ELF entry. Retrieve it with `RAW 1355` and decode it with
+`python3 tools/check_boot_count.py report.bin`.
+[Earlier half-second guard measurements](qualification.md#ntsc-boot-count-and-the-half-second-guard)
 
 ## Investigate a mismatch
 
@@ -277,65 +177,16 @@ The earlier RAM comparison receipt `physical-pair-02.json` has SHA-256 `0cc270c3
 
 ## Observe the beginning of IPL3
 
-Before the regular ELF-entry observer runs, libdragon restarts Count, clears Cause, chooses an RDRAM initialization path from RI_SELECT, clears memory, and resets several RCP registers. Its reset routine masks MI interrupts and leaves VI programming and PI domain timing registers available for later observation. To see incoming state before those initialization steps, build the optional open libdragon development header. [Stage 1](https://github.com/n64brew/libdragon/blob/e356bf3f56f7afbf7e5246329562f145965cfdfc/boot/ipl3.c) · [RCP reset routine](https://github.com/n64brew/libdragon/blob/e356bf3f56f7afbf7e5246329562f145965cfdfc/boot/minidragon.h)
-
-The optional observer runs after the development trampoline loads
-the IPL3 payload, before Stage 1 sets up its stack and devices.
-It leaves a 60-byte record at SP DMEM `0x10..0x4B`. Its last
-three words overlap instructions that have already executed in
-the IPL3 prologue and observer. Stage 3 clears from `0x50`, the next
-eight-byte boundary, and the application copies the retained
-record at startup. The staged app also runs the ordinary ELF-entry
-observer. Both sets of measurements come from one boot.
-[Dev trampoline](https://github.com/n64brew/libdragon/blob/e356bf3f56f7afbf7e5246329562f145965cfdfc/boot/boot_trampoline.S)
-
-| Optional ID | Observation |
-| --- | --- |
-| 195 | Record marker `41495032` |
-| 171–181 | Original Count bracket and raw Status, Cause, RI_SELECT, VI_CONTROL, VI_CURRENT, MI, DPC and PI fields |
-| 196 | VI_H_SYNC before Stage 1 |
-| 197 | VI_BURST before Stage 1 |
-| 198 | BadVAddr before Stage 1 |
-
-The raw rows skip with reason 3 if the marker is absent. Compare
-196 and 197 with the ordinary ELF rows 141 and 143, and 198 with
-140. The ELF snapshot also has V_SYNC and LEAP controls. Each
-Count span belongs to its own snapshot because Stage 1 restarts
-Count. The earlier bracket includes the reads of the three new
-fields. The earliest observation is after the trampoline and
-preceding boot code have run.
-[Console qualification](qualification.md#vi-startup-before-stage-1-and-at-elf-entry)
-
-From the Accu64 checkout, set `LIBDRAGON_CHECKOUT` to the pinned
-SDK source, `N64_INST` to the installed SDK and
-`BOOT_PROBE_OUTPUT` to a new build directory.
-
-```sh
-python3 -B tools/prepare_boot_probe.py prepare "$LIBDRAGON_CHECKOUT" "$BOOT_PROBE_OUTPUT" \
-  --n64-inst "$N64_INST" --project . --make make
-make -C "$BOOT_PROBE_OUTPUT/app" N64_INST="$N64_INST" \
-  N64_ROM_HEADER="$BOOT_PROBE_OUTPUT/boot/bin/ipl3_dev.z64"
-python3 -B tools/prepare_boot_probe.py report console.txt
-```
-
-The build verifies the upstream signed trampoline byte for byte.
-Use the same diagnostic ROM for each matched launch path. The
-`report` command checks both markers in one USB batch and returns
-both sets of words and their individual Count spans.
-`python3 -B tools/prepare_boot_probe.py decode RAW_PACKET` reads
-a raw record or a DMEM dump starting at offset zero. It also
-supports the older 48-byte record.
-[Probe builder and decoder](../tools/prepare_boot_probe.py)
-
-The historical direct ares PIF test booted the same minimal
-witness ELF under both development headers. The original header
-yielded zeroed record words. The instrumented header preserved
-the marker and eleven words, including a 430-Count bracket.
-[Historical native packets and identities](boot-stage1-ares-smoke.json)
+An earlier diagnostic captured VI, RI, MI, DPC, PI and CP0 registers after
+the development trampoline and before libdragon Stage 1 initialization.
+It preserved the snapshot in SP DMEM and compared it with the ordinary
+ELF-entry observations from the same boot. Stage 1 resets Count, so each
+snapshot has its own Count bracket.
+[Console measurements](qualification.md#vi-startup-before-stage-1-and-at-elf-entry) · [Historical native packets](boot-stage1-ares-smoke.json)
 
 ## RDRAM before the Stage 1 clear
 
-The standalone boot RDRAM probe samples four 4 KiB pages through KSEG1
+The boot RDRAM probe samples four 4 KiB pages through KSEG1
 at physical `181000`, `367000`, `36A000` and `36C000`. It preserves
 every word and a Count bracket per page. Before the page copies,
 it reads the three physical words at `3675F4`, `3695EC` and
@@ -386,14 +237,12 @@ adds those controls to the packet. The early packet also retains
 two words from the trampoline-loaded DMEM image. The ELF links below the first page and starts with at least
 4 MiB of usable memory.
 
-Build with the pinned libdragon source and installed SDK.
+After booting the default ROM, send `RAW 1356` to retrieve the
+24,828-byte packet.
 
 ```sh
-make -C tests/boot_rdram N64_INST="$N64_INST" LIBDRAGON_CHECKOUT="$LIBDRAGON_CHECKOUT"
 python3 -B tools/check_boot_rdram.py report.bin --check
-```
-
-The standalone ROM sends a 24,828-byte raw USB packet. A debugger
+``` A debugger
 can also read it at physical `3E0000` once the ready word at
 `3E0008` is 1. The decoder checks mapping, image, initialization and
 post-clear controls. The raw packet contains all four original pages
