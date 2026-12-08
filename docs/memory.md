@@ -792,6 +792,37 @@ opening bounds intersect. The original 1470 and 1473 packets and
 scoring still use their own geometry.
 [Console qualification](qualification.md#fixed-aperture-vi-source-advance)
 
+
+#### Repeated uncached ring at the fixed aperture
+
+The `ring` mode of ID 1473 keeps the same X_SCALE settings, H_START
+arms, line 384 anchor and framebuffer geometry. It uses reciprocal
+visits at +192, +232 and +1,632 Count and repeats the original
+warm, clean-alias, dirty-alias and single uncached-load controls.
+
+The repeated-load arm adapts #960's dependent traversal to the
+same 64 target lines used by the store body. One word per 16-byte
+line points to the next uncached node. A register-only sham advances
+through the same pointers, including the wrap, with one integer
+instruction in place of each LW. Both use warmed cached instructions
+and take register-only Count stamps at launch and after 1, 8 and
+64 operations. The VI edge before launch and the beam read after
+the final cut bound the apertures. The guest checks the pointer
+results, full backing ring, untouched alias, and guard words.
+
+```sh
+# USB commands on accu64.z64: RUN 1473 ring, then RAW 1473
+python3 -B tools/check_dcache_zero_scale.py report.bin > decoded.json
+```
+
+The `ZXR1` packet retains the three absolute durations in both
+arms, the signed ring-minus-sham differences, and the X_SCALE
+interaction before and after subtracting the sham. The decoder
+reports the common launch bracket for each comparison. The signed
+timing values remain observations. The original `scale` and plain
+`RUN 1473` packets retain their formats.
+[Console qualification](qualification.md#repeated-uncached-ring-at-the-fixed-aperture)
+
 ### Cached-store crossing with H_START closed
 
 ID 1474 varies automatic RI refresh

@@ -134,6 +134,7 @@ until it has been run under those conditions.
 | 1422–1424 | [First-pass cache timing under VI scanout](memory.md#first-pass-cache-timing-under-vi-scanout) | 0/16/48 independent issue slots per line, 8/16/24 KiB Count cuts and signed scanout/victim contrasts |
 | 1474 | [Cached-store crossing with H_START closed](memory.md#cached-store-crossing-with-h_start-closed) | Independent refresh and vertical-window controls, Count and beam cuts |
 | 1471–1472 | [Reciprocal VI origin and CPU cache placement](memory.md#reciprocal-vi-origin-and-cpu-cache-placement) | Four-way phase-matched placement, 8/64-line cuts, and warm/closed controls |
+| 1473, ring | [Repeated uncached loads under fixed-aperture VI](memory.md#repeated-uncached-ring-at-the-fixed-aperture) | Matched 64-node KSEG1 ring and register sham, first/eight/full Count cuts, retained store and single-load controls |
 | 1449 | [Cached byte stores under AA scanout](memory.md#cached-byte-stores-under-aa-scanout) | Four-slot byte loop, dense and 96-NOP word loops, clean/dirty aliases, fixed beam, separate RDRAM devices and signed AA0/AA1 contrasts |
 | 764–780 | `reference-fpu-issue-n64-01/02` | Matched NOP, independent and dependent single-precision issue timing with register and FCSR checks |
 | 781–795 | [`reference-cache-refill-n64-01`](cpu.md#lw-refill-history-and-load-use-timing) | Isolated and streamed integer LW refills, shuffled same-address stream, and adjacent load-use timing at fixed instruction addresses |
