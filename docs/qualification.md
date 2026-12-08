@@ -919,6 +919,53 @@ cartridges. Cold default batches at `13084f6` and `0de45c4` agree on
 all 873 stable IDs. The loaded default images differ only in the
 displayed revision. [Fixture and decoder](rdp.md#textured-draw-placement-at-matched-current)
 
+#### Textured draw Z modes at matched CURRENT
+
+Two NTSC direct SummerCart64 cold boots with Expansion Pak and four
+neutral controllers ran `RUN 1477 z-mode` on ROM
+`2c9fbbd6ce52be66c8d6a20e8e376227f25dae1fa44b18cb870dc0e950703b2c`.
+Both boots followed 5.030 seconds off. Each boot passed 96/96 arms
+and recorded 192 exact, MI.DP-clear CURRENT apertures. The RSP offer
+and acceptance ledger, final color and Z hashes, texture source,
+guards, and independent interrupt ACKs passed for all three modes.
+Both pending bits were set over unread upper commands at the third
+release in every arm. The successor promotion and terminal CURRENT
+were observed before raw MI.DP. Terminal CURRENT to raw MI.DP
+spanned +16,816…+26,823 Count across the matrix.
+
+These signed Count ranges pool both reciprocal visits and both
+boots at START+800, relative to the sampled VI edge at halfline
+192. Shared-minus-split changes only the depth placement. Each
+visible-minus-blank result holds the surfaces and scan origin fixed.
+
+| Other Modes low | Shared minus split, closed H_START | Shared minus split, visible | Visible minus closed, lower origin | Visible minus closed, upper origin |
+| --- | ---: | ---: | ---: | ---: |
+| `00552078` | +16,304…+17,305 | +17,842…+19,343 | +7,804…+10,615 | +7,599…+10,662 |
+| `00552478` | +16,299…+17,102 | +17,632…+19,120 | +7,733…+10,712 | +7,609…+10,403 |
+| `00442478` | +16,306…+17,043 | +17,684…+19,127 | +7,800…+10,720 | +7,600…+10,397 |
+
+At the same placements, the Z-mode-bit-only arm minus opaque spans
+−677…+810 Count and the full mode minus opaque spans
+−1,119…+935. Full minus Z-mode-bit-only spans −733…+831.
+The larger positive placement and visibility effects appear in all
+three modes. These are bands from the new observer profile.
+
+At START+640 all first-lobe color samples were `B801` and the
+untouched guard was `38E7`. The first depth sample was `3800`
+or `3900`, with the other two at `3900`. At START+800 the
+depth tuples were `3700/3800/3800` or `3800/3800/3800`.
+Depth could vary between boots at the same cut and layout.
+The raw captures and per-visit signed intervals for matched
+CURRENT, successor admission, terminal CURRENT and raw MI.DP are
+in `Accu64Validation/runs/2c9fbbd6ce52be66c8d6a20e8e376227f25dae1fa44b18cb870dc0e950703b2c/`.
+The plain #1477 profile still passed all 142 arms and 256 exact
+apertures. Its sampler, deadline tables and RSP producer retain
+their original code and data placement. All 1,047 default outcomes
+match main `8f0b80c` in the candidate cold batch, two warm `ALL`
+batches and the three prescribed shuffles.
+
+[Fixture and decoder](rdp.md#textured-draw-z-mode-comparison)
+
 #### START_GCLK at matched CURRENT
 
 The host decoder rechecked the archived cold `4f59c675`
