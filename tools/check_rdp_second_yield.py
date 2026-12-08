@@ -16,12 +16,21 @@ HEADER = struct.Struct(">18I")
 ROW = struct.Struct(">826I")
 CUTS = ("release1", "request1", "audio1", "release2", "request2", "audio2", "release3")
 DEADLINES = (640, 2200, 8500, 14000, 29000, 58000, 65000)
+DRAIN_DEADLINES = (640, 2200, 8500, 74000, 89000, 118000, 125000)
 IRQS = ("yield1", "audio_end1", "yield2", "audio_end2", "final_sp", "dp")
 MILESTONES = ("old_tail", "successor", "terminal")
-ARMS = ("live_wrap", "live_linear", "short_wrap")
+ARMS = ("live_wrap", "live_linear", "short_wrap", "draw_audio", "draw_sham", "nop_audio", "nop_sham")
+SHAM = (4, 6)
+NOP = (5, 6)
+PREFIX_BYTES, LARGE_BYTES = 8640, 10368
 BUSY, PENDING, PIPE, SP, DP = 0x740, 0x600, 0x20, 1, 0x20
 SURFACE = (0x6a08d715, 0xf162b2b5, 0xf001, 0x067f, 0x2a00, 0x2a00)
 LIST_HASHES = (0xa088ab05, 0x89a7fd8d)
+DRAIN_SURFACE = (0x6a08d715, 0x6b6b46b5, 0xf001, 0x067f, 0x1500, 0x2a00)
+DRAIN_HASHES = (0x924f4385, 0x5deebfe5)
+DRAIN_VALUES = ("bytes_drained", "unread_at_yield", "unread_before_resume",
+                "z_at_yield", "z_before_resume", "z_delta")
+DRAIN_PAIRS = ((3, 4), (5, 6), (3, 5), (4, 6))
 
 
 def named(words, names):
@@ -53,6 +62,9 @@ def timing(r):
         final_sp_minus_request2=interval(i["final_sp"]["raw"], c["request2"]["count"]),
         audio1_minus_request1=interval(c["audio1"]["count"], c["request1"]["count"]),
         audio2_minus_request2=interval(c["audio2"]["count"], c["request2"]["count"]),
+        yield1_to_resume_store=interval(c["release2"]["count"], i["yield1"]["raw"]),
+        audio1_slot=interval(c["release2"]["count"], c["audio1"]["count"]),
+        audio1_service=interval(i["audio_end1"]["raw"], c["audio1"]["count"]),
         third_release_to_final_sp=interval(i["final_sp"]["raw"], c["release3"]["count"]),
         lower_offer_minus_request2=interval(r["offer"][2]["count"], c["request2"]["count"]),
         lower_offer_to_successor=interval(m["successor"]["count"], r["offer"][2]["count"]),
@@ -64,14 +76,18 @@ def timing(r):
 
 
 def decode(raw):
-    if len(raw) != HEADER.size + 6 * ROW.size:
+    if len(raw) < HEADER.size:
         raise ValueError(f"Incorrect report size {len(raw)}")
     h = HEADER.unpack_from(raw)
-    if h[:3] != (0x47593231, 1, 1):
+    if h[0] != 0x47593231 or h[1] not in (1, 2) or h[2] != 1:
         raise ValueError("Missing completed conditional-yield report")
+    arm_count = len(ARMS) if h[1] == 2 else 3
+    if len(raw) != HEADER.size + 2 * arm_count * ROW.size:
+        raise ValueError(f"Incorrect report size {len(raw)}")
     out = named(h[3:], "setup tv completed stride upper lower old_bytes next_bytes color depth scan "
                       "yield_pc1 yield_pc2 final_pc audio_pc")
     out["packet_sha256"] = sha256(raw).hexdigest()
+    out.update(version=h[1], arm_count=arm_count)
     out["rows"] = []
     for w in ROW.iter_unpack(raw[HEADER.size:]):
         r = named(w[:8], "visit arm sequence errors epoch previous_line new_line successor")
@@ -85,6 +101,8 @@ def decode(raw):
         r["irq"] = {name: irq(w[671+23*i:694+23*i]) for i, name in enumerate(IRQS)}
         r["final"] = state(w[809:])
         r["timing"] = timing(r)
+        r["upper"] = out["upper"]
+        r["first_yield_drain"] = first_yield_drain(r)
         r["offer_to_accept"] = [
             difference(accepted["count"], offered["count"]) if accepted["count"][1] else None
             for offered, accepted in zip(r["offer"], r["accepted"], strict=True)]
@@ -96,27 +114,48 @@ def well_bracketed(pair):
     return 0 < pair[0] <= pair[1]
 
 
+def first_yield_drain(r):
+    first = r["irq"]["yield1"]["seen"]
+    resume = r["cut"]["release2"]["before"]
+    start = r["upper"]
+    end = r["want"][0]
+    if not resume["count"][1] or not first["count"][1]:
+        return None
+    if not all(s["start"] == start and s["end"] == end and start <= s["current"] <= end
+               and not (s["current"] & 7 or s["status"] & (PENDING | 2))
+               for s in (first, resume)):
+        return None
+    return dict(first_yield=first, pre_resume=resume,
+                snapshot_interval=difference(resume["count"], first["count"]),
+                bytes_drained=resume["current"] - first["current"],
+                unread_at_yield=end - first["current"], unread_before_resume=end - resume["current"],
+                z_at_yield=first["old_z"], z_before_resume=resume["old_z"],
+                z_delta=resume["old_z"] - first["old_z"])
+
+
 def verify(data):
     issues = {"setup": [], "sp": [], "offers": [], "dp": [], "render": []}
-    if (data["setup"], data["tv"], data["completed"], data["stride"]) != (0, 1, 6, ROW.size):
-        issues["setup"].append(f"Setup {data['setup']:#x}, {data['completed']}/6 complete")
+    arm_count = data["arm_count"]
+    if (data["setup"], data["tv"], data["completed"], data["stride"]) != (0, 1, 2 * arm_count, ROW.size):
+        issues["setup"].append(f"Setup {data['setup']:#x}, {data['completed']}/{2 * arm_count} complete")
         return issues
     upper, lower, width, next_bytes = (data[k] for k in ("upper", "lower", "old_bytes", "next_bytes"))
     if (width, next_bytes) != (3456, 3464) or lower >= upper or (lower | upper | data["scan"]) & 2047:
         issues["setup"].append("Unexpected linear/wrapped layout")
     for index, r in enumerate(data["rows"]):
-        visit, seq = divmod(index, len(ARMS))
-        arm = len(ARMS) - 1 - seq if visit else seq
+        visit, seq = divmod(index, arm_count)
+        arm = arm_count - 1 - seq if visit else seq
         label = f"visit {visit + 1}, {ARMS[arm]}"
         linear = arm == 1
         successor = upper + width if linear else lower
-        want = [upper + width // 2, upper + width, successor + width // 2, successor + next_bytes]
+        first_bytes, old_bytes = (PREFIX_BYTES, LARGE_BYTES) if arm >= 3 else (width // 2, width)
+        want = [upper + first_bytes, upper + old_bytes, successor + width // 2, successor + next_bytes]
         c, i, final = r["cut"], r["irq"], r["final"]
         two_yields = bool(i["yield2"]["raw"][1])
         if ((r["visit"], r["sequence"], r["arm"]) != (visit, seq, arm) or
                 (r["previous_line"] & 0x3fe, r["new_line"] & 0x3fe) != (190, 192) or r["errors"]):
             issues["setup"].append(f"{label}: beam, errors or reciprocal order")
-        for cut, due in zip(c.values(), DEADLINES, strict=True):
+        for cut, due in zip(c.values(), DRAIN_DEADLINES if arm >= 3 else DEADLINES, strict=True):
             if cut is c["release3"] and not two_yields:
                 if cut["count"] != [0, 0] or cut["seen"]["count"][0] < due:
                     issues["sp"].append(f"{label}: skipped third release or its sample")
@@ -131,7 +170,7 @@ def verify(data):
             ("audio_end2", data["audio_pc"], 0, "audio2"),
             ("final_sp", data["final_pc"], 0x200, "release3" if two_yields else "release2"),
         ):
-            if name == "yield2" and not two_yields:
+            if (name == "yield2" and not two_yields) or (name == "audio_end1" and arm in SHAM):
                 continue
             edge = i[name]
             if (not well_bracketed(edge["raw"]) or edge["raw"][1] < c[triggered_by]["count"][0]
@@ -146,6 +185,23 @@ def verify(data):
             edge = c[until]["count"] if c[until]["count"][1] else c[until]["seen"]["count"]
             if i[name]["ack"][1] > edge[0]:
                 issues["sp"].append(f"{label}: {name} ACK overlaps {until}")
+        if arm in SHAM and (i["audio_end1"]["raw"] != [0, 0] or
+                            c["audio1"]["seen"]["sp"] & 0xd != 1):
+            issues["sp"].append(f"{label}: sham audio slot released SP")
+        if arm >= 3:
+            drain = r["first_yield_drain"]
+            if not drain:
+                issues["offers"].append(f"{label}: first END is not held and accepted")
+            else:
+                first, resume = drain["first_yield"], drain["pre_resume"]
+                if (drain["snapshot_interval"][0] <= 0 or drain["bytes_drained"] < 0 or
+                        any(s["offered"] != [want[0], 0, 0, 0] or
+                            (s["mi_before"] | s["mi_after"]) & DP for s in (first, resume))):
+                    issues["offers"].append(f"{label}: progress, END ledger or raw DP during fixed END")
+                if (resume["sp"] & 0xd != 1 or (resume["mi_before"] | resume["mi_after"]) & SP):
+                    issues["sp"].append(f"{label}: SP not halted and acknowledged before resume")
+                if arm in NOP and (drain["z_at_yield"], drain["z_before_resume"]) != (0xfffc, 0xfffc):
+                    issues["render"].append(f"{label}: NOP prefix changed the old depth witness")
 
         if (r["successor"], r["want"], final["offered"], final["starts"]) != (
                 successor, want, want, [upper, 0 if linear else lower]):
@@ -164,8 +220,10 @@ def verify(data):
                 or final["status"] & (BUSY | 3) or final["mi_after"] & (DP | SP)
                 or not r["milestone"]["successor"]["count"][1] or not r["milestone"]["terminal"]["count"][1]):
             issues["dp"].append(f"{label}: successor, terminal fetch or idle endpoint")
+        surface = DRAIN_SURFACE if arm >= 3 else SURFACE
+        upper_hash = DRAIN_HASHES[arm in NOP] if arm >= 3 else LIST_HASHES[0]
         if (tuple(r[k] for k in ("color_hash", "depth_hash", "old_pixel", "next_pixel", "old_z", "next_z"))
-                != SURFACE or r["guard_errors"] or (r["upper_hash"], r["lower_hash"]) != LIST_HASHES):
+                != surface or r["guard_errors"] or (r["upper_hash"], r["lower_hash"]) != (upper_hash, LIST_HASHES[1])):
             issues["render"].append(f"{label}: complete color/depth, guard or list witness")
     return issues
 
@@ -176,8 +234,7 @@ def checkpoints(r):
               "third_slot": r["cut"]["release3"]["before"],
               "successor": r["milestone"]["successor"]["seen"], "old_tail": r["milestone"]["old_tail"]["seen"]}
     result = {}
-    midpoint, end = r["want"][:2]
-    start = 2 * midpoint - end
+    start, end = r["upper"], r["want"][1]
     for name, s in states.items():
         if not s["count"][1]:
             result[name] = None
@@ -193,12 +250,31 @@ def checkpoints(r):
 
 def contrasts(data):
     pairs = {(row["visit"], row["arm"]): row for row in data["rows"]}
+    arms = ((0, 1), (2, 0), *DRAIN_PAIRS) if data["version"] == 2 else ((0, 1), (2, 0))
     return {str(visit): {
         f"{ARMS[arm]}_minus_{ARMS[control]}": {
             k: difference(span, pairs[visit, control]["timing"][k])
             for k, span in pairs[visit, arm]["timing"].items() if span and pairs[visit, control]["timing"][k]}
-        for arm, control in ((0, 1), (2, 0))}
+        for arm, control in arms}
         for visit in range(2)}
+
+
+def signed_drain(sample, control):
+    if not sample or not control:
+        return None
+    return dict(snapshot_interval=difference(sample["snapshot_interval"], control["snapshot_interval"]),
+                **{key: sample[key] - control[key] for key in DRAIN_VALUES})
+
+
+def drain_contrasts(data):
+    rows = {(r["visit"], r["arm"]): r["first_yield_drain"] for r in data["rows"]}
+    return {f"{ARMS[a]}_minus_{ARMS[b]}": [signed_drain(rows[v, a], rows[v, b]) for v in range(2)]
+            for a, b in DRAIN_PAIRS}
+
+
+def overlaps(window, peers):
+    return bool(window and peers and window[0] <= max(p[1] for p in peers)
+                and window[1] >= min(p[0] for p in peers))
 
 
 def comparisons(data, refs):
@@ -208,13 +284,14 @@ def comparisons(data, refs):
     result = {}
     issues = []
     for other in refs:
-        if any(verify(other).values()):
+        if other["version"] != data["version"] or any(verify(other).values()):
             raise ValueError("Reference failed the functional checker")
         pairs = []
         for r, ref in zip(data["rows"], other["rows"], strict=True):
             if r["want"] != ref["want"]:
                 raise ValueError("Reference and candidate use different command addresses")
             pairs.append(dict(visit=r["visit"], arm=r["arm"], candidate=checkpoints(r), physical=checkpoints(ref),
+                              first_yield_drain_signed=signed_drain(r["first_yield_drain"], ref["first_yield_drain"]),
                               signed={k: difference(span, ref["timing"][k])
                                       for k, span in r["timing"].items() if span and ref["timing"][k]}))
         result[other["packet_sha256"]] = pairs
@@ -230,13 +307,37 @@ def comparisons(data, refs):
             if any(checkpoints(p)["third_slot"]["pending"] == PENDING for p in peers) and (
                     cut is None or not cut["old_unread"] or cut["pending"] != PENDING):
                 issues.append(f"{label}: pending lower range at the third slot")
-        for key in ("final_sp_minus_request2", "lower_offer_to_successor", "final_sp_to_terminal",
-                    "final_sp_to_dp", "terminal_to_dp"):
+        keys = ("final_sp_minus_request2", "lower_offer_to_successor", "final_sp_to_terminal",
+                "final_sp_to_dp", "terminal_to_dp")
+        if r["arm"] >= 3:
+            keys += ("yield1_to_resume_store", "audio1_slot")
+            if r["arm"] not in SHAM:
+                keys += ("audio1_service",)
+            sample = r["first_yield_drain"]
+            physical = [p["first_yield_drain"] for p in peers]
+            if not sample or not overlaps(sample["snapshot_interval"], [p["snapshot_interval"] for p in physical]):
+                issues.append(f"{label}: fixed-END observation interval outside console envelope")
+            if sample:
+                for key in DRAIN_VALUES:
+                    values = [p[key] for p in physical]
+                    if not min(values) <= sample[key] <= max(values):
+                        issues.append(f"{label}: {key} outside fixed-END console envelope")
+        for key in keys:
             physical = [p["timing"][key] for p in peers if p["timing"][key]]
-            span = r["timing"][key]
-            if (not span or not physical or span[0] > max(p[1] for p in physical)
-                    or span[1] < min(p[0] for p in physical)):
+            if not overlaps(r["timing"][key], physical):
                 issues.append(f"{label}: {key} outside reciprocal console envelope")
+    if data["version"] == 2:
+        physical = [drain_contrasts(ref) for ref in refs]
+        for pair, visits in drain_contrasts(data).items():
+            peers = [visit for ref in physical for visit in ref[pair]]
+            for index, row in enumerate(visits, 1):
+                if not row:
+                    issues.append(f"{index}/{pair}: missing signed fixed-END contrast")
+                    continue
+                for key in DRAIN_VALUES:
+                    values = [p[key] for p in peers]
+                    if not min(values) <= row[key] <= max(values):
+                        issues.append(f"{index}/{pair}: signed {key} outside console envelope")
     return result, issues
 
 
@@ -251,9 +352,11 @@ def main():
         cli.error("--check-reference requires a cold --reference")
     report = decode(args.packet.read_bytes())
     report["issues"] = verify(report)
-    if report["completed"] == 6:
+    if report["completed"] == 2 * report["arm_count"]:
         report["contrasts"] = contrasts(report)
         report["checkpoints"] = [checkpoints(r) for r in report["rows"]]
+        if report["version"] == 2:
+            report["first_yield_contrasts"] = drain_contrasts(report)
         refs = [decode(path.read_bytes()) for path in args.reference]
         report["reference"], report["reference_issues"] = comparisons(report, refs)
     if args.json:
@@ -264,7 +367,7 @@ def main():
     for issue in report.get("reference_issues", []):
         print(f"reference: {issue}")
     count = sum(map(len, report["issues"].values()))
-    print(f"{report['completed']}/6 arms, {count} functional differences")
+    print(f"{report['completed']}/{2 * report['arm_count']} arms, {count} functional differences")
     return bool(count or (args.check_reference and report.get("reference_issues")))
 
 

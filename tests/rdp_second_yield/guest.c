@@ -5,22 +5,25 @@
 #include <usb.h>
 
 enum {
-    MAGIC = 0x47593231, VISITS = 2, ARMS = 3, OFFERS = 4,
+    MAGIC = 0x47593231, VISITS = 2, ARMS = 7, OFFERS = 4,
     WIDTH = 256, HEIGHT = 128, GUARDS = 16, SCAN_WIDTH = 320, SCAN_HEIGHT = 240,
     HALF_GROUPS = 8, GROUPS = 2 * HALF_GROUPS, GROUP_WORDS = 54,
     OLD_WORDS = GROUPS * GROUP_WORDS, NEXT_WORDS = OLD_WORDS + 2,
+    DRAIN_PREFIX = 40, DRAIN_GROUPS = 48, DRAIN_WORDS = DRAIN_GROUPS * GROUP_WORDS,
+    SHORT_AUDIO = 512, LONG_AUDIO = 17408,
     BG = 0x296b, Z_CLEAR = 0xfffc, GUARD = 0x38e7,
     MI_SP = 1, MI_DP = 0x20, PENDING = 0x600, BUSY = 0x740, FREEZE = 2,
-    H_VISIBLE = 0x006c02ec, LIMIT = 1800000, STEP = 384, LINE = 192,
+    H_VISIBLE = 0x006c02ec, LIMIT = 4200000, STEP = 384, LINE = 192,
     BAD_SETUP = 1, BAD_TIME = 2,
 };
 enum { START, END, CURRENT, STATUS };
-enum { LIVE_WRAP, LIVE_LINEAR, SHORT_WRAP };
+enum { LIVE_WRAP, LIVE_LINEAR, SHORT_WRAP, DRAW_AUDIO, DRAW_SHAM, NOP_AUDIO, NOP_SHAM };
 enum { RELEASE1, REQUEST1, AUDIO1, RELEASE2, REQUEST2, AUDIO2, RELEASE3, CUTS };
 enum { YIELD1, AUDIO_END1, YIELD2, AUDIO_END2, FINAL_SP, DP_EDGE, IRQS };
 enum { OLD_TAIL, SUCCESSOR, TERMINAL, MILESTONES };
 
 static const unsigned due[CUTS] = {640, 2200, 8500, 14000, 29000, 58000, 65000};
+static const unsigned drain_due[CUTS] = {640, 2200, 8500, 74000, 89000, 118000, 125000};
 static volatile uint32_t *const dp = (void *)0xa4100000, *const vi = (void *)0xa4400000;
 static volatile uint32_t *const mi_mode = (void *)0xa4300000, *const ai = (void *)0xa4500000;
 static volatile uint32_t *const sp = (void *)0xa4040010, *const pc = (void *)0xa4080000;
@@ -32,7 +35,7 @@ extern const uint32_t yield_first[], yield_second[], graphics_return[];
 
 static _Alignas(2048) struct {
     _Alignas(2048) uint32_t lower[NEXT_WORDS];
-    _Alignas(2048) uint32_t upper[OLD_WORDS + NEXT_WORDS];
+    _Alignas(2048) uint32_t upper[DRAIN_WORDS + NEXT_WORDS];
     _Alignas(64) uint32_t prime[64];
     _Alignas(2048) uint16_t color[WIDTH * HEIGHT + 2 * GUARDS];
     _Alignas(2048) uint16_t depth[WIDTH * HEIGHT + 2 * GUARDS];
@@ -69,7 +72,22 @@ static _Alignas(16) struct {
     uint32_t yield_pc[2], final_pc, audio_pc;
     struct trial rows[VISITS * ARMS];
 } report;
-_Static_assert(sizeof(struct trial) == 3304 && sizeof report == 19896, "USB trace layout");
+_Static_assert(sizeof(struct trial) == 3304 && sizeof report == 46328, "USB trace layout");
+
+static bool drain_arm(unsigned arm)
+{
+    return arm >= DRAW_AUDIO;
+}
+
+static bool sham_arm(unsigned arm)
+{
+    return arm == DRAW_SHAM || arm == NOP_SHAM;
+}
+
+static unsigned old_words(unsigned arm)
+{
+    return drain_arm(arm) ? DRAIN_WORDS : OLD_WORDS;
+}
 
 static void fence(void)
 {
@@ -139,15 +157,15 @@ static uint32_t hash(const volatile uint32_t *p, unsigned words)
     return h;
 }
 
-/* Use the private shaded-Z lobes from rdp_rsp_offers for all three schedules. */
-static void draw_lobe(uint32_t *list, bool successor)
+/* Authored shaded-Z lobes shared with the incremental-offer fixture. */
+static void draw_lobe(uint32_t *list, bool successor, unsigned first, unsigned end)
 {
     const unsigned x = successor ? 64 : 16;
     const unsigned y = successor ? 71 : 9;
     const unsigned width = successor ? 144 : 208;
     const unsigned height = successor ? 39 : 52;
     const unsigned bottom = (y + height) * 4;
-    for (unsigned i = 0; i < GROUPS; ++i) {
+    for (unsigned i = first; i < end; ++i) {
         const uint32_t commands[] = {
             [0] = 0xe7000000,
             [2] = 0x0d800000 | bottom, [3] = (bottom << 16) | (y << 2),
@@ -158,6 +176,20 @@ static void draw_lobe(uint32_t *list, bool successor)
         };
         memcpy(list + i * GROUP_WORDS, commands, sizeof commands);
     }
+}
+
+static void prepare_lists(unsigned arm)
+{
+    const unsigned groups = drain_arm(arm) ? DRAIN_GROUPS : GROUPS;
+    unsigned first = 0;
+    if (arm == NOP_AUDIO || arm == NOP_SHAM) {
+        first = DRAIN_PREFIX;
+        memset(arena.upper, 0, first * GROUP_WORDS * sizeof(*arena.upper));
+    }
+    draw_lobe(arena.upper, false, first, groups);
+    memcpy(arena.upper + old_words(arm), arena.lower, sizeof arena.lower);
+    data_cache_hit_writeback(arena.upper, (old_words(arm) + NEXT_WORDS) * sizeof(*arena.upper));
+    fence();
 }
 
 static bool prime(void)
@@ -200,13 +232,14 @@ static bool prime(void)
 static void setup_producer(struct trial *r)
 {
     r->successor = r->arm == LIVE_LINEAR ? report.upper + report.old_bytes : report.lower;
-    r->want[0] = report.upper + report.old_bytes / 2;
-    r->want[1] = report.upper + report.old_bytes;
+    r->want[0] = report.upper + (drain_arm(r->arm) ? DRAIN_PREFIX * GROUP_WORDS * 4 : report.old_bytes / 2);
+    r->want[1] = report.upper + old_words(r->arm) * 4;
     r->want[2] = r->successor + report.old_bytes / 2;
     r->want[3] = r->successor + report.next_bytes;
     dmem[START_ADDRESS / 4] = report.upper;
     dmem[WRAP_ADDRESS / 4] = r->arm == LIVE_LINEAR ? 0 : r->successor;
     dmem[POST_OFFER_ROUNDS / 4] = r->arm == SHORT_WRAP ? 1024 : 8192;
+    dmem[AUDIO_ROUNDS / 4] = drain_arm(r->arm) ? LONG_AUDIO : SHORT_AUDIO;
     for (unsigned i = 0; i < OFFERS; ++i) {
         dmem[END_ADDRESSES / 4 + i] = r->want[i];
         dmem[END_LOG / 4 + i] = 0;
@@ -301,10 +334,11 @@ static bool schedule(struct trial *r)
     const unsigned release = SP_WSTATUS_CLEAR_HALT | SP_WSTATUS_CLEAR_BROKE |
                              SP_WSTATUS_CLEAR_SIG0 | SP_WSTATUS_CLEAR_SIG1 | SP_WSTATUS_CLEAR_SIG2;
     const unsigned audio = (audio_entry - producer) * 4;
+    const unsigned *const deadlines = drain_arm(r->arm) ? drain_due : due;
     unsigned window = RELEASE1;
     int running_audio = -1;
     struct state previous = sample(r);
-    for (unsigned next = due[RELEASE1]; next < LIMIT; next += STEP) {
+    for (unsigned next = deadlines[RELEASE1]; next < LIMIT; next += STEP) {
         while (now(r) < next) {}
         const struct state s = sample(r);
         const unsigned pending = s.mi_before | s.mi_after;
@@ -324,7 +358,7 @@ static bool schedule(struct trial *r)
         if (pending & MI_DP && !r->irq[DP_EDGE].raw.hi)
             acknowledge(r, DP_EDGE, &previous, &s);
 
-        if (window < CUTS && now(r) >= due[window]) {
+        if (window < CUTS && now(r) >= deadlines[window]) {
             switch (window) {
             case RELEASE1:
                 write_sp(r, window, release, true, 0);
@@ -336,17 +370,22 @@ static bool schedule(struct trial *r)
             case AUDIO1:
                 if (!r->irq[YIELD1].ack.hi)
                     return false;
-                running_audio = AUDIO_END1;
-                write_sp(r, window, release, true, audio);
+                if (sham_arm(r->arm))
+                    write_sp(r, window, SP_WSTATUS_SET_HALT, true, audio);
+                else {
+                    running_audio = AUDIO_END1;
+                    write_sp(r, window, release, true, audio);
+                }
                 break;
             case RELEASE2:
-                if (!r->irq[AUDIO_END1].ack.hi)
+                if (!sham_arm(r->arm) && !r->irq[AUDIO_END1].ack.hi)
                     return false;
                 write_sp(r, window, release, true, r->irq[YIELD1].pc);
                 break;
             case AUDIO2:
                 if (!r->irq[YIELD2].ack.hi && !r->irq[FINAL_SP].ack.hi)
                     return false;
+                dmem[AUDIO_ROUNDS / 4] = SHORT_AUDIO;
                 running_audio = AUDIO_END2;
                 write_sp(r, window, release, true, audio);
                 break;
@@ -387,7 +426,7 @@ static void surfaces(struct trial *r)
     r->next_z = z[next];
     r->color_hash = hash(UncachedAddr(arena.color), sizeof arena.color / 4);
     r->depth_hash = hash(UncachedAddr(arena.depth), sizeof arena.depth / 4);
-    r->upper_hash = hash(UncachedAddr(arena.upper), OLD_WORDS);
+    r->upper_hash = hash(UncachedAddr(arena.upper), old_words(r->arm));
     const uint32_t *const lower = r->arm == LIVE_LINEAR ? arena.upper + OLD_WORDS : arena.lower;
     r->lower_hash = hash(UncachedAddr(lower), NEXT_WORDS);
     for (unsigned i = 0; i < GUARDS; ++i) {
@@ -398,11 +437,8 @@ static void surfaces(struct trial *r)
 
 static void prepare(void)
 {
-    draw_lobe(arena.upper, false);
-    draw_lobe(arena.lower, true);
+    draw_lobe(arena.lower, true, 0, GROUPS);
     arena.lower[NEXT_WORDS - 2] = 0xe9000000;
-    memcpy(arena.upper + OLD_WORDS, arena.lower, sizeof arena.lower);
-    data_cache_hit_writeback(arena.upper, sizeof arena.upper);
     data_cache_hit_writeback(arena.lower, sizeof arena.lower);
     uint32_t *const scan = UncachedAddr(arena.scan);
     for (unsigned i = 0; i < sizeof arena.scan / sizeof arena.scan[0]; ++i)
@@ -426,7 +462,7 @@ static void prepare(void)
 int main(void)
 {
     report.magic = MAGIC;
-    report.version = 1;
+    report.version = 2;
     report.tv = get_tv_type();
     report.stride = sizeof(struct trial);
     report.upper = bus(arena.upper);
@@ -453,6 +489,7 @@ int main(void)
                 r->visit = v;
                 r->arm = v ? ARMS - 1 - s : s;
                 r->sequence = s;
+                prepare_lists(r->arm);
                 if (!prime() || !align(r))
                     r->errors = BAD_SETUP;
                 else {

@@ -62,7 +62,7 @@ graphics_return:
 
     /* The audio slot uses its own register, preserving graphics state. */
 audio_entry:
-    ori     $16, $0, 512
+    lw      $16, AUDIO_ROUNDS($0)
 5:
     addiu   $16, $16, -1
     bnez    $16, 5b

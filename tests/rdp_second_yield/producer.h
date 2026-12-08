@@ -6,3 +6,4 @@
 #define POST_OFFER_ROUNDS 24
 #define END_LOG 28
 #define START_LOG 44
+#define AUDIO_ROUNDS 52
