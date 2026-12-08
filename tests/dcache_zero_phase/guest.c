@@ -14,6 +14,8 @@ enum {
 #endif
     REGION_BYTES = 0x100000, TARGET_OFFSET = 0x6000, VICTIM_OFFSET = 0x4000, SCREEN_OFFSET = 0x18000,
     LOW_REGION = 0x200000,
+#elif defined(ZERO_FIRST_STORE)
+    MAGIC = 0x5a465331, MODES = 4, PHASES = 17,
 #else
     MAGIC = 0x5a505632, MODES = 4, PHASES = 5,
 #endif
@@ -24,6 +26,12 @@ enum {
 #ifdef ZERO_ORIGIN
 static const uint32_t gate[MODES] = {0, 0x006c02ec};
 static const uint32_t delays[PHASES] = {192, 512, 1632};
+#elif defined(ZERO_FIRST_STORE)
+/* Shift both 640-dot endpoints by the same amount. */
+static const uint32_t gate[MODES] = {0, 0x002c02ac, 0x006c02ec, 0x00ac032c};
+static const uint32_t delays[PHASES] = {
+    152, 192, 232, 272, 312, 352, 392, 432, 472, 512, 592, 672, 832, 992, 1312, 1632, 2272,
+};
 #else
 /* The visible windows all span 640 VI dots and share VI_ORIGIN. */
 static const uint32_t gate[MODES] = {0, 0x006c02ec, 0x002c02ac, 0x00ac032c};
@@ -66,6 +74,8 @@ struct sample {
         end, end_beam, end_beam_count, alias_start, alias_end, target_start, target_end;
 #ifdef ZERO_VICTIM
     uint32_t first_line;
+#elif defined(ZERO_FIRST_STORE)
+    uint32_t first_store;
 #endif
 };
 struct row {
@@ -98,7 +108,12 @@ _Static_assert(sizeof storage == 14496, "Origin placement packet layout");
 #endif
 #else
 _Static_assert(offsetof(typeof(memory), data) == CACHE_BYTES, "Cache index geometry");
+#ifdef ZERO_FIRST_STORE
+_Static_assert(sizeof storage == 37632, "First-store packet layout");
+_Static_assert(offsetof(struct sample, first_store) == FIRST_STORE, "First-store timing offset");
+#else
 _Static_assert(sizeof storage == 10656, "VI phase packet layout");
+#endif
 #endif
 _Static_assert(sizeof(struct sample) == SAMPLE_BYTES &&
                offsetof(struct sample, first_eight) == FIRST_EIGHT &&
@@ -167,6 +182,9 @@ static unsigned measure(volatile struct row *r, unsigned mode, unsigned state, u
     r->victim = PhysicalAddr(victim_lines);
     if (r->origin != origin)
         return BAD_VIDEO;
+#elif defined(ZERO_FIRST_STORE)
+    if (vi[1] != PhysicalAddr(framebuffer))
+        return BAD_VIDEO;
 #endif
     if (r->h_start != h || r->window != 0x002501ff)
         return BAD_VIDEO;
@@ -185,6 +203,9 @@ static unsigned measure(volatile struct row *r, unsigned mode, unsigned state, u
         return BAD_DEVICE;
 #ifdef ZERO_ORIGIN
     if (vi[1] != origin)
+        return BAD_VIDEO;
+#elif defined(ZERO_FIRST_STORE)
+    if (vi[1] != PhysicalAddr(framebuffer))
         return BAD_VIDEO;
 #endif
     if (r->h_end != h)
@@ -274,7 +295,11 @@ int main(void)
 #endif
                             const unsigned mode = visit ? MODES - 1 - m : m;
                             const unsigned phase = visit ? PHASES - 1 - p : p;
+#ifdef ZERO_FIRST_STORE
+                            const unsigned state = visit ? STATES - 1 - s : s;
+#else
                             const unsigned state = (s + visit + mode) % STATES;
+#endif
 #if defined(ZERO_VICTIM)
                             const unsigned region_pair = step / (VISITS * PAIRS);
                             const unsigned region = 2 * region_pair;

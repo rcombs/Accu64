@@ -118,7 +118,16 @@ zero_phase_work:
     .endm
 
     mfc0    $t0,$9
-#ifdef ZERO_VICTIM
+#ifdef ZERO_FIRST_STORE
+    /* Observe the first allocating store before any other store issues. */
+    sw      $zero,0($a0)
+    mfc0    $v1,$9
+    sw      $zero,4($a0)
+    sw      $zero,8($a0)
+    sw      $zero,12($a0)
+    addiu   $a0,$a0,LINE_BYTES
+    stores  PREFIX_LINES-1
+#elif defined(ZERO_VICTIM)
     stores  1
     mfc0    $v1,$9
     stores  PREFIX_LINES-1
@@ -135,6 +144,8 @@ zero_phase_work:
     sw      $t2,STORE_END($s1)
 #ifdef ZERO_VICTIM
     sw      $v1,FIRST_LINE($s1)
+#elif defined(ZERO_FIRST_STORE)
+    sw      $v1,FIRST_STORE($s1)
 #endif
     sw      $t3,END_BEAM($s1)
     sw      $t4,END_BEAM_COUNT($s1)

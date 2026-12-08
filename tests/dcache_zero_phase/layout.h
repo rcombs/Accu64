@@ -28,6 +28,9 @@
 #ifdef ZERO_VICTIM
 #define FIRST_LINE 56
 #define SAMPLE_BYTES 60
+#elif defined(ZERO_FIRST_STORE)
+#define FIRST_STORE 56
+#define SAMPLE_BYTES 60
 #else
 #define SAMPLE_BYTES 56
 #endif

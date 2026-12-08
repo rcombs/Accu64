@@ -33,7 +33,16 @@ build/victim-work.o: work.S
 	mkdir -p $(@D)
 	$(CC) -c $(ASFLAGS) -DZERO_VICTIM -o $@ $<
 
+dcache-zero-first-store.z64: N64_ROM_TITLE := "Accu64 First Store"
+build/dcache-zero-first-store.elf: build/first-store.o build/first-store-work.o
+build/first-store.o: guest.c
+	mkdir -p $(@D)
+	$(CC) -c $(CFLAGS) -DZERO_FIRST_STORE -o $@ $<
+build/first-store-work.o: work.S
+	mkdir -p $(@D)
+	$(CC) -c $(ASFLAGS) -DZERO_FIRST_STORE -o $@ $<
+
 clean:
-	rm -rf build dcache-zero-phase.z64 dcache-zero-origin.z64 dcache-zero-victim.z64
+	rm -rf build dcache-zero-phase.z64 dcache-zero-origin.z64 dcache-zero-victim.z64 dcache-zero-first-store.z64
 
 -include build/*.d
