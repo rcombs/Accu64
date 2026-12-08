@@ -162,6 +162,31 @@ static uint32_t measure(unsigned mode)
 
 static uint32_t saved[VI_REGS];
 
+static bool timing_matches(void)
+{
+    for (unsigned mode = 0; mode < MODES; ++mode)
+        for (unsigned source = 0; source < SOURCES; ++source)
+            for (unsigned schedule = 0; schedule < SCHEDULES; ++schedule)
+                for (unsigned arm = 1; arm < MASKS; ++arm) {
+                    const bool mi_version = source == READ_MI_VERSION;
+                    const bool pair = arm == MASKS - 1;
+                    const int32_t lo = pair ? (mi_version ? 11 : 21) : (mi_version ? 5 : 10);
+                    const int32_t hi = pair ? (mi_version ? 12 : 22) : (mi_version ? 6 : 12);
+                    uint32_t middle[REPEATS], end[REPEATS];
+                    for (unsigned i = 0; i < REPEATS; ++i) {
+                        const struct sample *s = report.mode[mode].samples[i][source][schedule];
+                        middle[i] = 512 + (s[arm].middle - s[arm].start) - (s[0].middle - s[0].start);
+                        end[i] = 512 + (s[arm].end - s[arm].start) - (s[0].end - s[0].start);
+                    }
+                    const int32_t middle_cost = accu_twice_median(middle, REPEATS) - 1024;
+                    const int32_t complete = accu_twice_median(end, REPEATS) - 1024;
+                    if (middle_cost < 2 * lo || middle_cost > 2 * hi ||
+                        complete < 2 * lo || complete > 2 * hi)
+                        return false;
+                }
+    return true;
+}
+
 static void restore_video(void)
 {
     vi[0] = 0;
@@ -201,6 +226,8 @@ static void read_clock(struct accu_result *result)
             break;
         ++report.completed;
     }
+    if (!report.failed && !timing_matches())
+        report.failed |= BAD_COUNT;
     report.ready = 1;
     data_cache_hit_writeback(&report, sizeof report);
     accu_probe_capture(ACCU_VI_READ_CLOCK, &report, sizeof report);

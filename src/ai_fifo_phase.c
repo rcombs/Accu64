@@ -12,7 +12,7 @@ enum {
     STATE_CADENCE = 2048, LIMIT = 5000000,
     PCM_MAX = 2240, PCM_STRIDE = 8192, VI_MODE = 0x13016, VI_REGS = 14,
     BAD_REGION = 1, BAD_DEVICE = 2, BAD_AUDIO = 4, BAD_BEAM = 8,
-    BAD_QUEUE = 16, BAD_IRQ = 32, BAD_TIMEOUT = 64, BAD_GUARD = 128,
+    BAD_QUEUE = 16, BAD_IRQ = 32, BAD_TIMEOUT = 64, BAD_GUARD = 128, BAD_PHASE = 256,
 };
 enum { AI_ADDR, AI_LEN, AI_CONTROL, AI_STATUS, AI_RATE, AI_BITRATE };
 enum { VI_CONTROL, VI_ORIGIN, VI_WIDTH, VI_INTR, VI_CURRENT };
@@ -326,6 +326,55 @@ static unsigned measure(struct trial *t, bool reverse, bool late)
     return failure | (quiet(t->after) ? 0 : BAD_DEVICE);
 }
 
+static bool ordered(struct bracket event, struct bracket reference, bool late)
+{
+    return late ? event.lo > reference.hi : event.hi < reference.lo;
+}
+
+static bool fifo_matches(const struct reading *s, uint32_t flags)
+{
+    return (s->status & (BUSY | FULL)) == flags && (s->confirmed & (BUSY | FULL)) == flags &&
+           !!s->length == !!flags && !(s->length & 7) && s->length <= PCM_MAX;
+}
+
+static bool phase_matches(const struct trial *t, bool reverse, bool late)
+{
+    const uint32_t first = late ? t->field + PHASE_GAP : t->field - PHASE_GAP;
+    const uint32_t due[] = {first, first + SECOND_GAP, t->fields[1].edge.hi + REPLENISH_DELAY};
+    const uint32_t early_flags[] = {BUSY | FULL, BUSY, BUSY, 0, 0};
+    const uint32_t late_flags[] = {0, BUSY | FULL, BUSY | FULL, BUSY, 0};
+    const uint32_t *const flags = late ? late_flags : early_flags;
+    if (t->offers != DESCRIPTORS || t->irqs != DESCRIPTORS || t->retraces != RETRACES ||
+        !idle(&t->drain))
+        return false;
+    for (unsigned i = 0; i < DESCRIPTORS; ++i) {
+        const unsigned slot = reverse ? DESCRIPTORS - 1 - i : i;
+        const struct offer *o = &t->offered[i];
+        if (o->due != due[i] || o->length != lengths[slot] || o->address != report.sources[slot] ||
+            o->count.lo < due[i] || o->count.hi < o->count.lo || o->count.hi > due[i] + 1024 ||
+            !fifo_matches(&o->after, BUSY | (i ? FULL : 0)) ||
+            (i < 2 && !ordered(o->count, t->fields[0].edge, late)))
+            return false;
+    }
+    for (unsigned i = 0; i < RETRACES; ++i) {
+        const struct retrace *field = &t->fields[i];
+        if ((field->sample.beam & 0x3fe) != 2 || !fifo_matches(&field->sample, flags[i]) ||
+            (i && (field->edge.lo < t->fields[i - 1].edge.hi + 760000 ||
+                   field->edge.hi > t->fields[i - 1].edge.lo + 805000)))
+            return false;
+        if (i < DESCRIPTORS) {
+            const struct audio_irq *irq = &t->audio[i];
+            if (!ordered(irq->edge, field->sample.count, late) ||
+                !ordered(irq->service.count, field->sample.count, late) ||
+                !ordered(irq->ack, field->sample.count, late))
+                return false;
+        }
+    }
+    const struct bracket first_irq = t->audio[0].edge, promotion = t->audio[1].edge;
+    return promotion.lo >= first_irq.hi + (reverse ? 812000u : 765000u) &&
+           promotion.hi <= first_irq.lo + (reverse ? 816500u : 770000u);
+}
+
 static void fifo_phase(struct accu_result *result)
 {
     if (get_tv_type() != TV_NTSC) {
@@ -382,6 +431,13 @@ static void fifo_phase(struct accu_result *result)
         (void)ack(&ai[AI_STATUS], 0);
     }
     report.final = sample(0);
+    if (!report.failed) {
+        for (unsigned visit = 0; visit < VISITS; ++visit)
+            for (unsigned order = 0; order < ORDERS; ++order)
+                for (unsigned phase = 0; phase < MODES; ++phase)
+                    if (!phase_matches(&report.trials[visit][order][phase], order, phase))
+                        report.failed |= BAD_PHASE;
+    }
     report.ready = 1;
     data_cache_hit_writeback(&report, sizeof report);
     accu_probe_capture(ACCU_AI_FIFO_PHASE, &report, sizeof report);

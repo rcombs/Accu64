@@ -73,6 +73,26 @@ static void snapshot(uint32_t state[STATE_WORDS])
         state[i] = reg(registers[i]);
 }
 
+static bool timing_matches(void)
+{
+    for (unsigned visit = 0; visit < VISITS; ++visit)
+        for (unsigned mode = 0; mode < MODES; ++mode) {
+            uint32_t alu[REPEATS], len[REPEATS], status[REPEATS];
+            for (unsigned i = 0; i < REPEATS; ++i) {
+                const struct sample *s = report.sweeps[visit][mode].samples[i];
+                alu[i] = s[ALU].after_read - s[ALU].start;
+                len[i] = 512 + (s[LEN].after_read - s[LEN].start) - alu[i];
+                status[i] = 512 + (s[STATUS].after_read - s[STATUS].start) - alu[i];
+            }
+            const int32_t median_len = accu_twice_median(len, REPEATS) - 1024;
+            const int32_t median_status = accu_twice_median(status, REPEATS) - 1024;
+            if (accu_twice_median(alu, REPEATS) != 2 || median_len < 20 || median_len > 22 ||
+                median_status < 20 || median_status > 22)
+                return false;
+        }
+    return true;
+}
+
 static bool quiet(const uint32_t state[STATE_WORDS])
 {
     return (state[SP] & 0xdu) == 1 && !(state[DPC] & 0x740) &&
@@ -225,6 +245,8 @@ static void read_clock(struct accu_result *result)
     report.final_status = ai[AI_STATUS];
     report.final_len = ai[AI_LEN];
     report.final_mi = reg(0xa4300008u);
+    if (!report.failed && !timing_matches())
+        report.failed |= BAD_COUNT;
     report.ready = 1;
     data_cache_hit_writeback(&report, sizeof report);
     accu_probe_capture(ACCU_AI_READ_CLOCK, &report, sizeof report);
