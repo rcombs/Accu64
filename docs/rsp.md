@@ -1364,6 +1364,46 @@ python3 -B tools/check_sp_cache_refill_aperture.py report.bin --json decoded.jso
 
 [Console qualification](qualification.md#single-read-sp-refill-apertures)
 
+##### Staged refill with clean and dirty victim placement
+
+`sp-cache-refill-victims.z64` keeps the 320-byte descriptor,
+physical donor `03E000`, DMEM destination `0380` and 88-iteration
+RSP delay fixed. The CPU varies its start deadline relative to
+SP release across 19 phases. It always executes the same six
+cached loads from `040000` into the same six direct-mapped cache
+indices, with identical tags and dependent Count brackets.
+
+Each phase crosses clean and dirty victims at the donor or at
+`042000`, a disjoint physical row at matching indices. Each
+of those four states has a matching DMA-off arm. The DMA-off
+RSP replaces the single RD_LEN write with a NOP, retains the
+staged addresses, observes BUSY clear and reaches the same BREAK.
+The CPU uses the same timed body for every arm. The two visits
+reverse both phase and arm order with VI settled and stopped.
+
+The CPU keeps all six load brackets in registers and waits until
++1,024 Count before any trace stores or SP register observations.
+The first post-burst STATUS shows the RSP has signaled and halted.
+The CPU records raw MI.SP and then checks ACK,
+terminal cursors, both backing arrays and guards. The dirty cases
+must publish exactly the six intended lines to the selected row.
+Only the dirty donor case may supply new words to the DMA. Word
+tags preserve mixed and non-prefix payloads. The post-burst signal
+brackets retain their polling slack.
+
+The decoder reports signed DMA-minus-sham and dirty-minus-clean
+deltas at each load, their interaction, and the remaining
+source-minus-other contrast. It keeps those timing observations
+independent of the functional checks and the earlier single-read
+apertures.
+
+```sh
+gmake -C tests/sp_cache_conflict N64_INST=/path/to/libdragon sp-cache-refill-victims.z64
+python3 -B tools/check_sp_cache_refill_victims.py report.bin --json decoded.json
+```
+
+[Console qualification](qualification.md#staged-refill-with-clean-and-dirty-victim-placement)
+
 ### D-cache Hit Writeback tag
 
 ID 289 repeats the cached-store arm and samples TagLo with Index Load
