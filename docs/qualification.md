@@ -13066,6 +13066,55 @@ comparisons and full startup transcripts are in
 
 [Fixture and decoder](rdp.md#accepted-graphics-backlog-versus-an-unissued-end-at-the-second-vi)
 
+### Service from accepted END through graphics receive
+
+The same standalone ROM and three cold packets also bracket service
+from final END acceptance. The decoder carries the last pre-offer
+observation and the first CPU sample of accepted END into every
+signed interval. It keeps terminal CURRENT, raw DP, DP ACK,
+graphics publication and receive return distinct. The deferred-arm
+receive begins 82,427–83,463 Count before acceptance on the console.
+Command bytes, final END and both reciprocal visit orders are fixed.
+
+| Accepted arm | N64 acceptance to raw DP | Selected ares | Selected Mupen |
+| --- | ---: | ---: | ---: |
+| Earlier | +341,333…+343,469 | +318,746…+320,007 | +7,668…+8,873 |
+| Later | +334,358…+335,686 | +318,391…+319,318 | +7,668…+8,502 |
+
+These are Count brackets. The matched ares-minus-console residuals
+are −24,322…−21,569 and −17,295…−15,040 Count, respectively.
+Mupen-minus-console is −335,801…−332,460 and −328,018…−325,856.
+Across both phases the acceptance-to-terminal CURRENT residual is
+−24,874…−14,671 Count for ares and −336,006…−325,554 for Mupen.
+The residual ranges for terminal CURRENT to raw DP and raw DP to
+graphics post include zero for both engines. The service lead is
+already visible at terminal CURRENT.
+
+The independent late-tutorial ares receipt `cae8abf69aad` uses
+measuring ROM `d53de6d59524` and build `3b2b44684681`. It
+records 6,880 matched controller inputs. At next-wire 1695 and
+1701 it observes 42,488 and 41,368 accepted unread bytes with
+STATUS `168` on the sole resume in each owner generation. The
+console has 14,344 and 6,560 accepted unread bytes at first resume
+and resumes a second time in each window. Mupen sees zero unread
+at its first resume. At the pre-ACK CPU stamp all three report
+terminal CURRENT and END `231BF0`. The ares pre-ACK stamps bracket
+−263,335…−262,940 and −355,501…−355,132 Count relative to receive
+entry. The console stamps bracket +469,045…+469,376 and
++505,095…+505,424. These are game-level samples of an accepted
+range and a later pre-ACK observation. The acceptance-relative
+bands above come from the authored fixture.
+
+The repeated default cold runs at `d0a6d3a` and `b6f8526`
+match all 873 outcomes by ID. The initial baseline recorded
+the #544 reset-reply bitmap `00000002`. The first candidate
+reproduced the #1160 four-row list-placement outlier at
+−86…−6 Count. Both exact-ROM repeats passed.
+
+The re-decoded packets, signed per-visit comparisons and
+research receipt pins are in
+`Accu64Validation/runs/813b28fad04290c02cc14d82e2ea1357dfd1dfa00c0bc48ecf667a9b649d8c83-acceptance/`.
+
 
 ## Mixed incoming IMEM and DMEM FIFO
 
