@@ -34,6 +34,10 @@ SECTIONS {
     .accu64_traces ALIGN(64) (NOLOAD) : {
         *(.accu64_trace)
     } :main
+    PROVIDE(accu_writeback_rodata_start = ADDR(.rodata));
+    PROVIDE(accu_writeback_rodata_end = ADDR(.rodata) + SIZEOF(.rodata));
+    PROVIDE(accu_writeback_boot_start = ADDR(.accu64_boot_probe));
+    PROVIDE(accu_writeback_boot_end = ADDR(.accu64_boot_probe) + SIZEOF(.accu64_boot_probe));
     ASSERT(ADDR(.sbss) + SIZEOF(.sbss) <= ACCU_OVERLAY_BASE,
            "Accu64 startup image overlaps the test overlay window")
     ASSERT(ACCU_OVERLAY_BASE + ACCU_OVERLAY_BYTES <= accu_original_opaque,

@@ -283,8 +283,18 @@ static unsigned measure(volatile struct trial *r, unsigned video, unsigned phase
           r->trace.invalid_errors || r->guard_errors) ? BAD_DATA : 0);
 }
 
+#ifndef ACCU64_INDEX_ROWS
+#include "dcache_index_pair.inc"
+#endif
+
 static void test(struct accu_result *result)
 {
+#ifndef ACCU64_INDEX_ROWS
+    if (accu_index_writeback_paired) {
+        test_index_pair(result);
+        return;
+    }
+#endif
     if (get_tv_type() != TV_NTSC) {
         accu_skip(result, ACCU_SKIP_TARGETED);
         return;

@@ -1,4 +1,5 @@
 #include "../tests/dcache_index_order/layout.h"
+#include "dcache_index_issue.inc"
 
     .set noreorder
     .text
@@ -114,14 +115,7 @@ edge_ready:
 
     .balign 32
 measure:
-    mfc0    $t2,$9
-    nop
-    nop
-6:  cache   0x01,0($t0)
-    addiu   $t0,$t0,LINE_BYTES
-    bne     $t0,$t1,6b
-     nop
-    mfc0    $t3,$9
+    index_issue_loop $t0,$t1,$t2,$t3
 #ifdef ACCU64_INDEX_ROWS
     mflo    $t9
 settle_age:
