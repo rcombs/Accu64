@@ -1,0 +1,8 @@
+#define hit_code accu_dcache_hit_vi_sync_code
+#define hit_measure accu_dcache_hit_vi_sync_hit_measure
+#define hit_short accu_dcache_hit_vi_sync_hit_short
+#define hit_short_end accu_dcache_hit_vi_sync_hit_short_end
+#define hit_full accu_dcache_hit_vi_sync_hit_full
+#define hit_full_end accu_dcache_hit_vi_sync_hit_full_end
+#define DCACHE_HIT_SHORT_BODY 0
+#include "dcache_hit_vi_work.inc"

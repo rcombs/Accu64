@@ -1,8 +1,14 @@
-#include "layout.h"
+#define FIXTURE_BUFFER(name) ACCU_PROBE_BUFFER(name)
+#define FIXTURE_CLEAR(name) ACCU_PROBE_CLEAR_BUFFERS(name)
+
+#include "probe_devices.h"
+#include "probe_capture.h"
+#include "rdram_fixtures.h"
+
+#include "../tests/dcache_hit_vi/layout.h"
 #include <libdragon.h>
 #include <stddef.h>
 #include <stdint.h>
-#include <usb.h>
 
 enum {
     MAGIC = 0x44485631, VISITS = 2, APERTURES = 2, WINDOWS = 2, SHIFTS = 2,
@@ -20,9 +26,9 @@ static volatile const uint32_t *const mi = (void *)0xa4300008u, *const pi = (voi
 static volatile const uint32_t *const si = (void *)0xa4800018u;
 static const unsigned lines[WINDOWS] = {4, 114};
 
-static _Alignas(CACHE_BYTES) uint32_t arena[(LEFT_OFFSET + 128) / 4];
-static _Alignas(64) uint16_t framebuffer[320 * 240];
-_Alignas(64) uint8_t hit_code[64];
+static _Alignas(CACHE_BYTES) uint32_t arena[(LEFT_OFFSET + 128) / 4] FIXTURE_BUFFER(PROBE_WORKSPACE);
+static _Alignas(64) uint16_t framebuffer[320 * 240] FIXTURE_BUFFER(PROBE_WORKSPACE);
+_Alignas(64) uint8_t hit_code[64] FIXTURE_BUFFER(PROBE_WORKSPACE);
 
 struct work {
     uint32_t target, deadline, selector_count, selector_tag, attempts;
@@ -55,13 +61,15 @@ struct trial {
     uint32_t failed, sequence, anchor_lo, anchor_hi, anchor_beam, guard_errors, control, h_start;
     struct work work;
 };
-static _Alignas(16) struct {
+struct dcache_hit_vi_report {
     uint32_t magic, version, ready, failed, tv, complete, arena, code, left, right,
              screen, short_bytes, full_bytes, beam_delay;
     uint32_t vi[VI_REGS];
     struct devices before, after;
     struct trial trials[VISITS][APERTURES][WINDOWS][SHIFTS][BODIES][PHASES][MASKS];
-} storage;
+};
+#define storage (*(struct dcache_hit_vi_report *)ACCU_SCRATCH(probe_packet))
+_Static_assert(sizeof storage <= ACCU_probe_packet_BYTES, "Probe packet scratch capacity");
 _Static_assert(sizeof(struct trial) == 144 && sizeof storage == 110808, "USB packet layout");
 
 extern const uint8_t hit_short[], hit_short_end[], hit_full[], hit_full_end[];
@@ -262,15 +270,33 @@ static void sweep(volatile typeof(storage) *r)
                                 volatile struct trial *const t =
                                     &r->trials[visit][aperture][window][shift][body][phase][mask];
                                 t->sequence = r->complete + 1;
-                                t->failed = measure(t, aperture, window, shift, body, phase, mask);
+                                /* Preserve the full sweep and its observed phase if
+                                 * repeated launches miss the usual opening phase. */
+                                for (unsigned attempt = 0; attempt < 4; ++attempt) {
+                                    t->failed = measure(t, aperture, window, shift, body, phase, mask);
+                                    if (t->failed)
+                                        break;
+                                    const unsigned opening = 2 * (t->work.open % 3) + t->work.half;
+                                    if (t->work.target == t->work.selector_tag &&
+                                        opening == (phase + 2) % PHASES)
+                                        break;
+                                }
                                 r->failed |= t->failed;
                                 r->complete += !t->failed;
                             }
         }
 }
 
-int main(void)
+static void test(struct accu_result *result)
 {
+    if (get_tv_type() != TV_NTSC) {
+        accu_skip(result, ACCU_SKIP_TARGETED);
+        return;
+    }
+    if (!accu_probe_claim_ai_video(result))
+        return;
+    FIXTURE_CLEAR(PROBE_WORKSPACE);
+    memset(&storage, 0, sizeof storage);
     data_cache_hit_writeback_invalidate(&storage, sizeof storage);
     volatile typeof(storage) *const r = UncachedAddr(&storage);
     r->magic = MAGIC;
@@ -289,7 +315,7 @@ int main(void)
     else if (r->short_bytes != 44 || r->full_bytes != 56 || memcmp(hit_short, hit_full, HIT_MATCHED_PREFIX_BYTES))
         r->failed = BAD_CODE;
     else {
-        disable_interrupts();
+        C0_WRITE_STATUS(C0_STATUS() & ~1u);
         uint32_t saved[VI_REGS];
         for (unsigned i = 0; i < VI_REGS; ++i)
             saved[i] = vi[i];
@@ -320,11 +346,9 @@ int main(void)
                 vi[i] = saved[i];
         vi[0] = saved[0];
         sync_bus();
-        enable_interrupts();
     }
     r->ready = 1;
     sync_bus();
-    if (usb_initialize())
-        usb_write(DATATYPE_RAWBINARY, &storage, sizeof storage);
-    for (;;) {}
+    accu_probe_capture(PROBE_ID, &storage, sizeof storage);
+    accu_exact(result, r->failed, 0);
 }

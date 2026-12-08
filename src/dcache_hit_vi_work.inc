@@ -1,4 +1,4 @@
-#include "layout.h"
+#include "../tests/dcache_hit_vi/layout.h"
 
     .set noreorder
     .section .text.dcache_hit_vi,"ax",@progbits
