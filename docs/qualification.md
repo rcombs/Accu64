@@ -4708,6 +4708,77 @@ agree on all 873 stable IDs. Their default load images
 differ only in the displayed revision.
 [Fixture and decoder](rdp.md#repeated-texture-uploads-at-pre-end-cuts)
 
+### Triangle-2 depth visibility at the first upload cut
+
+Standalone ROM
+`cdb9621b460100bcde433bc975c8acd3b99056e8c53ea9b8005f75d8ec32f98f`
+uses the exact original textures, triangle words, stream variants
+and 26 END offers. Two direct SummerCart64 cold boots used NTSC,
+an Expansion Pak, four neutral controllers and libdragon
+`e356bf3f56f7`. Each completed 224 measured arms and two warmups.
+All final color, depth and texture hashes, guards, END acceptance
+and raw DP/ACK checks passed.
+
+Four placements combine color/depth bases `02B820/03C020` with
+`22B820/23C020` independently. Each placement uses both resident
+and upload streams at halflines 192 and 416 in reciprocal order.
+Timed depth reads leave the original Z clear unchanged. Independent
+acknowledged command prefixes authenticate the first two triangles'
+depth values and the different values from draws 3 and 4 at the same
+pixels.
+
+| Color/depth placement | CURRENT around the triangle-2 reads | Triangle 1 | Triangle 2 early | Triangle 2 late |
+| --- | ---: | ---: | ---: | ---: |
+| Both original | START+440 | `30003000` | `FFFCFFFC` | `FFFCFFFC` |
+| Only depth high | START+680 | `30003000` | `2F402F40` | `FFFCFFFC` |
+| Only color high | START+680 | `30003000` | `2F402F40` | `FFFCFFFC` |
+| Both high | START+440 | `30003000` | `FFFCFFFC` | `FFFCFFFC` |
+
+Both upload streams agree at all three depth tags on both boots,
+and raw MI.DP is clear through the cuts. The early and late
+triangle-2 LW brackets span +16,277 to +16,333 Count from the
+beam anchor. The separate cursor-only rows on the high shared
+placement record +440 or +520 with NoOps. The two triangle-2
+reads on that placement each retain +440 on both sides.
+174 of 192 read/sham Count brackets intersect, including 61
+of 64 pairs for the early triangle-2 word. All observations
+and their signed brackets are retained.
+
+The split placements establish an early triangle-2 write before
+END offer 2 with CURRENT stable at +680. The shared placements
+establish that both watched triangle-2 words still contain the clear
+value while CURRENT holds +440 over the read. Issue time in the
+shared case remains unresolved by those writes.
+
+The independent cursor-only controls bracket terminal CURRENT
+570,635–572,190 Count after final END with both original surfaces,
+and 399,881–401,948 after splitting the surfaces. Raw MI.DP is
+587,515–588,807 and 413,178–415,239 Count, respectively. The
+terminal-to-DP interval is retained separately. Two later-read
+scouts captured the same depth values and are archived with their
+own readout code and timings.
+
+The exact selected ares executable `be161b0ad9d9` reproduced
+START+680 before and after the depth read in every layout, stream
+and visit. All three watched words still read the clear value
+`FFFCFFFC` at the cut. Its prefix and final checks pass. The
+parent ROM's passive ledger confirms that triangle 2 issues
+at START+440 and ares then fills to START+680 while triangle 2
+is active. The new observation records CPU-visible RDRAM and
+cannot identify a hidden issue instant on its own.
+
+The archive at
+`Accu64Validation/runs/cdb9621b460100bcde433bc975c8acd3b99056e8c53ea9b8005f75d8ec32f98f/`
+retains raw packets, SC64 wire frames, exact
+build and passive ledger pins, separate original no-read and
+read/sham rows, and terminal CURRENT and MI.DP brackets.
+The parent cartridge retains matching ELF load segments.
+The default cold batches for `361c2c2` and `5887de1` match
+all 873 stable IDs. Their default load images differ only in
+the displayed revision.
+
+[Fixture and decoder](rdp.md#triangle-2-depth-visibility-at-the-first-upload-cut).
+
 ## Visible graphics yield with mapped work unread
 
 ID 1158 matched on two independent cold SummerCart64 direct NTSC
