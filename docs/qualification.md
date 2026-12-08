@@ -2727,6 +2727,73 @@ loaded payload differs only in the displayed revision.
 
 [Fixture and decoder](memory-map.md#exact-48-byte-row-13-at-matched-launch-phase).
 
+### Exact four-repeat row 48 at matched launch phase
+
+Standalone ROM
+`01abb1b5b62430c3d6e550af606886e23dc7c75b1974478c25ab34d046ad2f3f`
+ran 624 arms on each of two cold direct SummerCart64 NTSC boots with
+an Expansion Pak. All opcodes, guards, device checks and VI apertures
+passed. The DPC stayed at `A8` with CURRENT zero. There were 226 and 221
+samples whose observed uncached opening brackets contained the target age.
+Both visits on both boots covered all three cached launch residues and
+both Count halves in each VI mode at each age.
+
+| Opening age (Count) | H_START | N64 inner Count | N64 cached outer Count | N64 outer CPU cycles |
+| ---: | --- | ---: | ---: | ---: |
+| +674.25 | Zero | 297 | 381–387 | 762–775 |
+| +674.25 | Visible | 330–369 | 447–471 | 894–942 |
+| +704.25 | Zero | 297 | 381–387 | 762–774 |
+| +704.25 | Visible | 330–368 | 431–469 | 863–938 |
+
+Selected ares `be161b0a` and the detached warm-byte executable
+`cf2d580e` produced byte-identical packets. At both visible openings
+they measured 323–324 inner Count, 414–416 outer Count and 828–832
+outer CPU cycles. Native and physical intervals intersect at the
+requested age in all 48 cells per boot when matched by visibility,
+visit, launch half and CPU/RCP residue. The VI read bracket bounds
+the physical opening age. The half and residue refer to the cached
+launch stamps.
+
+| Visible opening (Count) | ares minus N64 inner Count | ares minus N64 cached outer Count | ares minus N64 outer CPU cycles |
+| ---: | ---: | ---: | ---: |
+| +674.25 | −46…−6 | −56…−31 | −111…−63 |
+| +704.25 | −45…−6 | −54…−16 | −108…−33 |
+
+Requiring the same scheduled delay as well gives 4 and 5 of 12 visible
+cells at +674.25 on the two boots, and 12 and 10 at +704.25. In those
+subsets the inner differences are −39…−6 and −44…−22 Count,
+respectively, and the outer differences are −50…−31 and −44…−16.
+With H_START zero both ares packets match the 297 inner Count result
+at both ages. Selected Mupen `909f7225` also measures 297 with either
+H_START mode. It has all 48 actual-opening cells per boot using
+different scheduled delays. The selected lock is `610540fd`.
+
+The retained legacy passive trace has 647 CPU cycles between the
+two MFC0 instructions in both ares builds and an even opening sample.
+At +674.25 the two following uncached NOP fetches take 35 and 36 CPU
+cycles. At +704.25 they take 36 and 35. Accounting for the ages of
+the two forwarded values gives
+`floor((647 + 36)/2) - floor(35/2) = 324` and
+`floor((647 + 35)/2) - floor(36/2) = 323`. This explains the legacy
+one-Count change. The independent outer-cycle deficit in the new
+fixture measures a larger visible fetch-service difference. The
+original X7 and direct SC64 row 48 each measured 360 inner Count.
+
+The first current-main startup batch recorded a #1160 outlier in the
+16-row color-placement raw DP contrast. It measured −614…−571 Count
+against the −600…+125 band. The exact baseline repeat at `078d0dd`
+and the candidate at `8cd685f` matched all 873 outcomes by ID.
+Their default loadable images differ only in the displayed revision.
+
+The ROM-hash archive retains both USB wires, the three native packets,
+exact build and guest identities, the raw legacy forwarding trace,
+the signed per-cell comparisons and all three default transcripts in
+`Accu64Validation/runs/01abb1b5b62430c3d6e550af606886e23dc7c75b1974478c25ab34d046ad2f3f/`.
+The row 13 cartridge rebuilt byte-identically and its cold packet
+decodes identically with the shared checker.
+
+[Fixture and decoder](memory-map.md#exact-four-repeat-row-48-at-matched-launch-phase).
+
 ## MI INIT_MODE command readback
 
 Standalone ROM
