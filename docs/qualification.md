@@ -4571,6 +4571,71 @@ are in
 `Accu64Validation/runs/c572310d12a2f603b4f0240e7164042d3e876d2e5615ae7504966cbcb3d964df/`.
 [Fixture and decoder](memory.md#split-demand-and-return-windows)
 
+#### Phase-matched early and late cache-victim windows
+
+ROM `fc7dba00a04c35affd23e18b4e21eb46bd7daafbffacc5321542aae15fe49db1`
+uses libdragon `e356bf3f56f7`. Both direct SummerCart64 NTSC
+cold boots used an Expansion Pak and four neutral controllers.
+All 1,344 arms per boot passed the device, backing, guard, data
+and Count checks. All 624 within-boot contrast groups met the
+beam and, where active, audio opening criteria. The preloaded
+one- and two-miss schedules retain the original arena and code
+addresses. The zero-walker and original split measurements
+remain in the earlier cartridges.
+
+Each table cell is in Count, pooled across both store slots,
+three scheduled phases, two orders and two cold boots. The
+interaction is the dirty-minus-clean difference for two demands
+minus the same difference for one. The late prelude ends just
+before the primary load in the group sampled after 504 steps.
+
+| H_START / AI | Full clean, one demand | Full clean, two demands | Full interaction | Late prelude interaction |
+| --- | ---: | ---: | ---: | ---: |
+| Closed / empty | 25,008–25,026 | 34,861–34,906 | −485…−384 | −433…−373 |
+| Closed / active | 25,013–25,194 | 34,898–34,952 | −424…−254 | −373…−259 |
+| Visible / empty | 28,195–28,358 | 38,929–39,164 | +559…+877 | +519…+878 |
+| Visible / active | 28,285–28,470 | 39,074–39,294 | +555…+888 | +507…+855 |
+
+In the closed active-AI arms the early prelude interaction was
+−11…+6 Count. The absolute full dirty intervals were
+31,274–31,388 and 40,804–40,865 Count for one and two demands.
+The late prelude captures most of the signed full-walk effect.
+Later local cuts are at the same instruction slots, with their
+own elapsed Count from the beam anchor. The outer brackets
+do not pin the local bus phase at those cuts.
+
+The selected Mupen core `fa9779bae878`, build `3911fe1f1f69`
+under lock `5e19a1ab18a1`, passed all 1,344 functional arms.
+Its clean full intervals were 28,928–28,929 and
+40,960–40,961 Count in all four device settings, and its
+full interactions were −1…+1. In the phase-matched closed
+enabled-empty control, its clean absolute error across both boots
+was +3,903…+3,921 and +6,054…+6,099 Count. The closed active
+AI arms had pre-walk AI_LEN 456 in Mupen and 448 on hardware.
+These have the same programmed schedule and a different
+measured audio opening, so they are retained as unmatched.
+The selected ares packet runner stops at 1,100 fields, before
+this longer sweep publishes its packet.
+
+Both archived `c572310d` console packets were decoded again.
+On that cartridge the selected Mupen closed active-AI absolute
+clean excess is +2,001…+2,031, +3,807…+3,855 and +6,072…+6,091
+Count for zero, one and two demands. The one-demand dirty
+excess is +894…+942. Those are same-schedule comparisons from
+the original apertures.
+
+Cold default runs at `ca6a2be` and `42004fb` match all
+873 outcomes by ID. The original walk has an identical load
+image, and the paired cartridges differ by one assertion
+line-number byte each. The originally qualified ROMs remain
+in their existing archives.
+
+The exact ROMs, raw wires, native build pins, signed reference
+comparisons and re-decoded absolute results for the original
+split control are archived under
+`Accu64Validation/runs/fc7dba00a04c35affd23e18b4e21eb46bd7daafbffacc5321542aae15fe49db1/`.
+[Fixture and decoder](memory.md#phase-matched-early-and-late-cache-victim-windows)
+
 ## VI startup before Stage 1 and at ELF entry
 
 The optional Stage 1 diagnostic build uses libdragon
