@@ -1,4 +1,4 @@
-#include "layout.h"
+#include "../tests/workload_irq_phase/layout.h"
 
     .set noreorder
     .text

@@ -1,9 +1,12 @@
-#include "layout.h"
+#include "probe_devices.h"
+#include "probe_capture.h"
+#include "rdram_fixtures.h"
+
+#include "../tests/workload_irq_phase/layout.h"
 
 #include <libdragon.h>
 #include <stddef.h>
 #include <stdint.h>
-#include <usb.h>
 
 enum {
     MAGIC = 0x57514931, VISITS = 2, PHASES = 3, RELEASES = 2, PREPARATIONS = 2, MODES = 3,
@@ -27,12 +30,12 @@ static volatile uint32_t *const sp = (void *)0xa4040010u, *const pc = (void *)0x
 static volatile uint32_t *const imem = (void *)0xa4001000u, *const dmem = (void *)0xa4000000u;
 static volatile const uint32_t *const pi = (void *)0xa4600010u, *const si = (void *)0xa4800018u;
 static volatile uint32_t *const vector = (void *)0x80000180u;
-static _Alignas(64) uint16_t framebuffer[320 * 240];
+static _Alignas(64) uint16_t framebuffer[320 * 240] ACCU_PROBE_BUFFER(workload_irq_phase);
 
 struct devices {
     uint32_t sp, dpc, start, end, current, clock, busy, pipe, ai_len, ai_status, pi, si, mi;
 };
-#include "../dcache_zero_vi/quiet-vi.inc"
+#include "../tests/dcache_zero_vi/quiet-vi.inc"
 
 struct bracket { uint32_t lo, hi; };
 struct edge { struct bracket count; uint32_t mi, observed_at; };
@@ -57,15 +60,16 @@ static _Alignas(8192) struct {
     uint32_t before[CACHE_LINE / 4];
     uint32_t line[LINES][CACHE_LINE / 4];
     uint32_t after[CACHE_LINE / 4];
-} arena;
-static _Alignas(16) struct report {
+} arena ACCU_PROBE_BUFFER(workload_irq_phase);
+struct report {
     uint32_t magic, version, ready, failed, tv, completed;
     uint32_t worker, irq_wait, irq_wait_end, irq_exit, line_base, expected_sum, before_status, after_status;
     uint32_t before_mask, after_mask, before_vector[2], after_vector[2];
     uint32_t vi[VI_REGS];
     struct devices before, after;
     struct trial trials[VISITS][PHASES][RELEASES][PREPARATIONS][MODES];
-} storage;
+};
+#define storage (*(struct report *)ACCU_SCRATCH(probe_packet))
 
 _Static_assert(offsetof(struct irq, entry) == IRQ_ENTRY && offsetof(struct irq, status) == IRQ_STATUS &&
                offsetof(struct irq, cause) == IRQ_CAUSE && offsetof(struct irq, epc) == IRQ_EPC &&
@@ -335,8 +339,16 @@ static void sweep(volatile struct report *r, uint32_t sr)
         }
 }
 
-int main(void)
+static void test(struct accu_result *result)
 {
+    if (get_tv_type() != TV_NTSC) {
+        accu_skip(result, ACCU_SKIP_TARGETED);
+        return;
+    }
+    if (!accu_probe_claim_rdp_sp_video(result))
+        return;
+    ACCU_PROBE_CLEAR_BUFFERS(workload_irq_phase);
+    memset(&storage, 0, sizeof storage);
     data_cache_hit_writeback_invalidate(&storage, sizeof storage);
     volatile struct report *const r = UncachedAddr(&storage);
     r->magic = MAGIC;
@@ -400,7 +412,11 @@ int main(void)
     }
     r->ready = 1;
     fence();
-    if (usb_initialize())
-        usb_write(DATATYPE_RAWBINARY, &storage, sizeof storage);
-    for (;;) {}
+    accu_probe_capture(ACCU_WORKLOAD_IRQ_PHASE, &storage, sizeof storage);
+    accu_exact(result, r->failed, 0);
 }
+
+ACCU_TEST_TABLE(accu_workload_irq_phase_tests) = {
+    ACCU_ON_DEMAND(ACCU_WORKLOAD_IRQ_PHASE, "cpu.workload-irq-phase", test),
+    {0},
+};
