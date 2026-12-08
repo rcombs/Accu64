@@ -2135,8 +2135,8 @@ decodes the raw samples and checks the reported ordering.
 The standalone `rdp-second-yield.z64` uses the shaded-Z draw lobes
 from the incremental-offer fixture. It starts at NTSC halfline
 192 with visible scanout and draws into separate guarded color and
-depth surfaces. Both audio slots run the same bounded no-DMA RSP
-program at fixed CPU Count deadlines. Each slot reports raw SP
+depth surfaces. The original three arms run the same bounded no-DMA
+RSP program at both scheduled audio slots. Each slot reports raw SP
 and has its own ACK.
 
 The CPU requests SIG0 twice at fixed deadlines. The first real
@@ -2159,6 +2159,22 @@ CURRENT's position relative to the upper END, pipe status, an
 uncached upper-depth witness and raw MI on both sides of the
 sample. Successor CURRENT, terminal CURRENT, raw DP, and its
 separate acknowledgment are bracketed independently.
+
+Four additional reciprocal arms offer an 8,640-byte upper prefix
+before the first yield. The first-yield and pre-resume samples keep
+the accepted START and END fixed. Both samples include Count, DPC
+CURRENT and STATUS, raw MI, the RSP offer ledger and an uncached
+upper-depth word. The longer first slot either runs a scalar,
+no-DMA audio body or writes HALT at the matched deadline. The later
+audio slot and conditional second SIG0 still run in all four arms.
+
+The drawn prefix and its equal-size NOP control share the later
+draw suffix, lower range, final END and render witnesses. The
+decoder reports unread bytes at both endpoints, signed cursor
+advance and depth change, the time between the two sampling
+apertures, and separate audio release and raw SP intervals.
+Signed comparisons pair audio with sham and draw with NOP.
+The archived earlier packet format remains readable.
 
 ```sh
 gmake -C tests/rdp_second_yield N64_INST=/path/to/libdragon
