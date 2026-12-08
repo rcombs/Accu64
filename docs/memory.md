@@ -540,6 +540,32 @@ python3 -B tools/check_dcache_first_store.py report.bin \
 
 [Console qualification](qualification.md#first-cached-store-under-shifted-vi-h_start)
 
+### Cached-store crossing with H_START closed
+
+The standalone `dcache-zero-crossing.z64` varies automatic RI refresh
+and the VI vertical window independently while H_START stays zero.
+Two reciprocal visits run warm, clean-alias and dirty-alias stores
+at two launch ages after the same observed halfline 382→384 edge.
+The guest records the opening and closing VI_CURRENT brackets
+and the Count cuts after eight and 64 cache lines. The bulk arm
+keeps the store body between those cuts free of MMIO. A companion
+arm samples VI_CURRENT at the eight-line cut and times its suffix
+separately from the beam read.
+
+RI refresh is paused only around the short window and restored
+before the backing and guard reads. The decoder checks the refresh
+state, recovery and device guards. It retains absolute intervals
+and signed comparisons, pairing matched-launch arms only when
+their opening brackets overlap and their crossing state agrees.
+
+```sh
+gmake -C tests/dcache_zero_phase N64_INST=/path/to/libdragon dcache-zero-crossing.z64
+python3 -B tools/check_dcache_zero_crossing.py report.bin \
+    --reference cold-a/report.bin --reference cold-b/report.bin --json decoded.json
+```
+
+[Console qualification](qualification.md#cached-store-crossing-with-h_start-closed)
+
 ### Reciprocal VI origin and CPU cache placement
 
 The standalone `dcache-zero-origin.z64` uses the same timed
