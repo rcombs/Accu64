@@ -959,6 +959,44 @@ post-SYNC observation. Local issue and SYNC timing are separate from
 visibility to a second bus client.
 [Console qualification](qualification.md#paired-16-line-indexed-d-cache-writeback)
 
+### RSP visibility of indexed writeback
+
+`RUN 1468 rsp` uses the original 512-index CACHE loop, with
+1, 2 or 16 leading dirty indices and 16 spaced dirty indices.
+The test uses the reserved #1468 arena at physical `1E0000`.
+It anchors CPU issue to halfline 192 with H_START zero and captures
+idle AI_LEN and STATUS around the trial. A fresh RSP launch samples
+one 8-byte parcel from the first or last dirty index. The second
+word is an untouched neighbor. The RSP retains initial BUSY,
+DRAM_ADDR and RD_LEN, plus its terminal MEM_ADDR, DRAM_ADDR and
+RD_LEN. The CPU collects the copied tags, DMA cursors, raw MI.SP,
+BREAK and a separate ACK.
+
+At each delay the no-DMA control runs the same RSP program with a
+NOP at the RD_LEN write. The timed CPU loop and its immediate
+SYNC contain no SP reads. The later KSEG1 guard reads after the
+RSP has stopped, so it cannot publish the word being sampled.
+The guest also verifies all backing data, refill tags and guards.
+
+A third visit polls the issued, drained and raw SP signals at the
+same beam and delay with no concurrent CACHE sweep. Its brackets
+calibrate the delay from RSP release. The concurrent visit retains
+its actual release, CPU issue and SYNC times plus one post-SYNC
+STATUS sample. Publication is reported by the copied tag.
+Interpreting the clocking run's brackets as a precise DMA word
+read time in a concurrent run would conflate different observers.
+
+```sh
+# USB commands on accu64.z64: RUN 1468 rsp, then RAW 1468
+python3 -B tools/check_dcache_index_rsp.py report.bin --physical-controls
+```
+
+The decoder retains signed active-minus-sham CPU issue and SYNC
+differences alongside the opening intersection and raw per-arm
+observations. The early and late controls authenticate the old
+and new tags. The intermediate visits retain either outcome.
+[Console qualification](qualification.md#rsp-visibility-of-indexed-writeback)
+
 Use ID 1469 for the version 2 locality
 and dwell control. Every arm sweeps the same indices with either
 all clean lines or one dirty final line. The first ordered access is
