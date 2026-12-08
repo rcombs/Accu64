@@ -68,15 +68,15 @@ def interval(a, b):
     return dict(count=time, bytes=data, bytes_per_count=rate, cpu_loads=b["loads"] - a["loads"])
 
 
-def seam_bracket(samples):
+def seam_bracket(samples, seam=CROSSING):
     """Conservative Count cut for crossing the physical address, even inside a snapshot."""
     prior, later = None, None
     for s in samples:
         if not s["position"]:
             continue
-        if s["dram_before"] < CROSSING:
+        if s["dram_before"] < seam:
             prior = s["lo"]
-        if s["dram_after"] >= CROSSING:
+        if s["dram_after"] >= seam:
             later = s["hi"]
             break
     return [prior, later]
@@ -90,7 +90,7 @@ def decode(raw):
     crossing = magic == 0x53534432
     if magic not in (0x53534431, 0x53534432) or (version, ready) != (1, 1):
         raise ValueError("Missing complete sustained DMA report")
-    rings = (HIGH_RING, LOW_RING) if crossing else (HIGH_RING,)
+    rings = (cpu, cpu + LOW_RING - HIGH_RING) if crossing else (cpu,)
     trial = struct.Struct(">173I") if crossing else TRIAL
     if len(raw) != HEADER.size + VISITS * len(rings) * len(ARMS) * trial.size:
         raise ValueError(f"Unexpected sustained DMA report length {len(raw)}")
@@ -113,7 +113,7 @@ def decode(raw):
                          common=interval(cuts[targets[0]], cuts[targets[1]]),
                          late=interval(cuts[targets[-2]], cuts[targets[-1]])))
         if crossing:
-            rows[-1].update(cpu=w[10], expected_cpu=ring, seam_bracket=seam_bracket(samples),
+            rows[-1].update(cpu=w[10], expected_cpu=ring, seam_bracket=seam_bracket(samples, CROSSING + cpu - HIGH_RING),
                             first_window=interval(cuts[targets[1]], cuts[targets[2]]),
                             second_window=interval(cuts[targets[2]], cuts[targets[3]]),
                             late_first_window=interval(cuts[targets[4]], cuts[targets[5]]),
@@ -127,13 +127,17 @@ def tag(word):
     return 0x217bcead ^ ((word * 0x16ca4205) & MASK)
 
 
+def valid_placement(source, cpu, scanout):
+    return (source, cpu, scanout) in ((0x1d40e8, 0x335840, 0x3d8000), (0x3d40e8, 0x535840, 0x5d8000))
+
+
 def functional(report):
     expected_arms = len(report["rows"])
     if (report["failed"], report["tv"], report["ram"], report["completed"]) != (0, 1, 0x800000, expected_arms):
         return [f"Setup or guest failure {report['failed']:#x}, {report['completed']}/{expected_arms} arms"]
     errors = []
-    if (report["source"], report["span"], report["cpu"], report["scanout"], report["local"]) != (
-            0x1d40e8, 255 * STRIDE + WIDTH, 0x335840, 0x3d8000, LOCAL):
+    if (not valid_placement(report["source"], report["cpu"], report["scanout"])
+            or (report["span"], report["local"]) != (255 * STRIDE + WIDTH, LOCAL)):
         errors.append("Fixed DMA, CPU and scanout placement")
     if report["vi_control"] != 0x13016 or not report["prior_mi"] & 0x20 or report["prior_ack"] & 0x20:
         errors.append("VI setup or prior DP/ACK")
@@ -204,14 +208,15 @@ def windows(reports):
 
 def crossing_windows(report):
     rows = {(r["visit"], r["cpu"], r["arm"]): r for r in report["rows"]}
+    offset = report["cpu"] - HIGH_RING
     for (visit, ring, arm), row in rows.items():
-        label = f"{arm}/{ring:06x}"
+        label = f"{arm}/{ring - offset:06x}"
         if None not in row["seam_bracket"]:
             yield f"{label}/seam_count", row["seam_bracket"]
         for target, sample in row["cuts"].items():
             yield f"{label}/{target}/position", sample["position"]
-            if ring == LOW_RING:
-                control = rows[(visit, HIGH_RING, arm)]["cuts"][target]
+            if ring == LOW_RING + offset:
+                control = rows[(visit, HIGH_RING + offset, arm)]["cuts"][target]
                 key = f"{arm}/low-minus-high/{target}"
                 if sample["position"] and control["position"]:
                     yield f"{key}/bytes", minus(sample["position"], control["position"])

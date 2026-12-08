@@ -1,6 +1,9 @@
+#include "probe_devices.h"
+#include "probe_capture.h"
+#include "rdram_fixtures.h"
+
 #include <libdragon.h>
 #include <stdint.h>
-#include <usb.h>
 
 enum {
     VISIBLE = 2,
@@ -9,11 +12,11 @@ enum {
 #elif defined(DMA_REFILL)
     MAGIC = 0x53435231, VISITS = 4, LAUNCH_LINE = 192, ARMS = 4, CUTS = 4, INVALIDATE = 1, CPU_WORDS = 192,
 #elif defined(DMA_CROSSING)
-    MAGIC = 0x53534432, VISITS = 4, LAUNCH_LINE = 192, ARMS = 8, CUTS = 8, RELOCATED = 4, CPU_LOW = 0x2b5840, UNCACHED = 1, CPU_WORDS = 64,
+    MAGIC = 0x53534432, VISITS = 4, LAUNCH_LINE = 192, ARMS = 8, CUTS = 8, RELOCATED = 4, CPU_LOW = 0x4b5840, UNCACHED = 1, CPU_WORDS = 64,
 #else
     MAGIC = 0x53534431, VISITS = 4, LAUNCH_LINE = 192, ARMS = 4, CUTS = 4, UNCACHED = 1, CPU_WORDS = 64,
 #endif
-    SOURCE = 0x1d40e8, CPU = 0x335840, SCANOUT = 0x3d8000, PIXELS = 320 * 240,
+    SOURCE = 0x3d40e8, CPU = 0x535840, SCANOUT = 0x5d8000, PIXELS = 320 * 240,
     ROWS = 256, WIDTH = 4096, STRIDE = WIDTH + 0xff8, SPAN = (ROWS - 1) * STRIDE + WIDTH,
     LOCAL = 0x380, ENTRY = 0x520, LIMIT = 1000000,
     SETUP = 1, BEAM = 2, CPU_DATA = 4, SP_STATE = 8, DP_STATE = 16, GUARD_DATA = 32,
@@ -30,7 +33,6 @@ static volatile const uint32_t *const si = (void *)0xa4800018u, *const pi = (voi
 static volatile const uint32_t *const ri = (void *)0xa4700000u;
 static volatile uint32_t *const imem = (void *)0xa4001000u;
 static volatile const uint32_t *const dmem = (void *)0xa4000000u;
-extern char __bss_end[];
 
 #ifdef DMA_CROSSING
 static const uint32_t targets[4][CUTS] = {
@@ -44,7 +46,7 @@ static const uint32_t targets[CUTS] = {32768, 106496, 155648, 243712};
 #endif
 static const uint32_t producer[] = {
     0x34010380, 0x40810000,                 /* SP_MEM_ADDR 0380. */
-    0x3c01001d, 0x342140e8, 0x40810800,     /* SP_DRAM_ADDR 1D40E8. */
+    0x3c010000u | (SOURCE >> 16), 0x34210000u | (SOURCE & 0xffff), 0x40810800, /* SP_DRAM_ADDR. */
     0x2401fffe, 0x40811000,                 /* 256 rows of 4 KiB, skip 0xFF8. */
     0x40013000, 0x1420fffe, 0, 13,          /* Wait on BUSY, then BREAK. */
 };
@@ -79,11 +81,13 @@ struct trial {
     struct burst burst;
 #endif
 };
-static _Alignas(16) struct {
+struct sp_dma_sustained_report {
     uint32_t magic, version, ready, failed, tv, ram, completed, source, span, cpu, scanout, local;
     uint32_t vi_control, dp_end, ri_before, ri_after, prior_mi, prior_ack;
     struct trial trial[VISITS][ARMS];
-} report;
+};
+#define report (*(struct sp_dma_sustained_report *)ACCU_SCRATCH(probe_packet))
+_Static_assert(sizeof report <= ACCU_probe_packet_BYTES, "Probe packet scratch capacity");
 #ifdef DMA_CROSSING
 _Static_assert(sizeof report == 22216, "DMA crossing report");
 _Static_assert((CPU_LOW - SOURCE) % STRIDE >= WIDTH + 4 &&
@@ -99,7 +103,8 @@ _Static_assert(sizeof report == 6472, "Sustained DMA report");
 
 _Static_assert(CPU >= SOURCE && (CPU - SOURCE) % STRIDE >= WIDTH &&
                (CPU - SOURCE) % STRIDE + CPU_WORDS * 4 + 4 <= STRIDE, "CPU buffer in a source gap");
-_Static_assert(SOURCE + SPAN < SCANOUT - 4 && SCANOUT + PIXELS * 2 < 0x400000, "Private scanout");
+_Static_assert(SOURCE - 4 >= ACCU_EXPANSION_FIXTURE_BASE && SOURCE + SPAN < SCANOUT - 4 &&
+               SCANOUT + PIXELS * 2 + 4 < ACCU_EXPANSION_FIXTURE_END, "Private scanout");
 
 static volatile uint32_t *uncached(uint32_t phys)
 {
@@ -237,9 +242,9 @@ static bool dp_idle(const CAPTURE_VOLATILE struct cursor *s)
 }
 
 #ifdef DMA_VICTIM
-#include "victim.inc"
+#include "../tests/sp_dma_sustained/victim.inc"
 #elif defined(DMA_REFILL)
-#include "refill.inc"
+#include "../tests/sp_dma_sustained/refill.inc"
 #else
 static void measure(struct trial *t, unsigned arm)
 {
@@ -323,8 +328,19 @@ static void measure(struct trial *t, unsigned arm)
 
 #endif
 
-int main(void)
+static void test(struct accu_result *result)
 {
+    if (get_tv_type() != TV_NTSC) {
+        accu_skip(result, ACCU_SKIP_TARGETED);
+        return;
+    }
+    if (get_memory_size() != 0x800000u) {
+        accu_skip(result, ACCU_SKIP_EXPANSION);
+        return;
+    }
+    if (!accu_probe_claim_rdp_sp_video(result))
+        return;
+    memset(&report, 0, sizeof report);
     report.magic = MAGIC;
     report.version = 1;
     report.tv = get_tv_type();
@@ -334,10 +350,10 @@ int main(void)
     report.cpu = CPU;
     report.scanout = SCANOUT;
     report.local = LOCAL;
-    disable_interrupts();
+    C0_WRITE_STATUS(C0_STATUS() & ~1u);
     report.ri_before = ri[4];
     if (report.tv != TV_NTSC || report.ram != 8 * 1024 * 1024 ||
-        PhysicalAddr(__bss_end) >= SOURCE - 16 || (sp[4] & 0xdu) != 1 ||
+        (sp[4] & 0xdu) != 1 ||
         (dp[3] & 0x742u) || (mi[2] & 0x21u) || (ai[2] & 1) || ai[1] ||
         (ai[3] & 0x80000000u) || ((*pi | *si) & 3) || !prime_dp()) {
         report.failed = SETUP;
@@ -370,11 +386,10 @@ int main(void)
         fence();
     }
     report.ri_after = ri[4];
-    enable_interrupts();
     data_cache_hit_writeback(&report, sizeof report);
     report.ready = 1;
     data_cache_hit_writeback(&report, 16);
-    if (usb_initialize())
-        usb_write(DATATYPE_RAWBINARY, &report, sizeof report);
-    for (;;) {}
+    data_cache_hit_writeback(&report, sizeof report);
+    accu_probe_capture(PROBE_ID, &report, sizeof report);
+    accu_exact(result, report.failed, 0);
 }

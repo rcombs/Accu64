@@ -8,6 +8,7 @@ from pathlib import Path
 import struct
 
 from check_sp_dma_sustained import (
+    valid_placement,
     CPU_WORD, HEADER, LOCAL, MASK, STRIDE, WIDTH, comparisons, cursor, decode_position, minus, tag,
 )
 
@@ -40,8 +41,7 @@ def decode(raw):
         raise ValueError("Missing complete refill packet")
     if (failed, tv, ram, completed) != (0, 1, 0x800000, VISITS * len(ARMS)):
         raise ValueError(f"Setup or guest failure {failed:#x}, {completed}/16 arms")
-    if (source, span, cpu, scanout, local, vi) != (0x1d40e8, 255 * STRIDE + WIDTH, 0x335840,
-                                                  0x3d8000, LOCAL, 0x13016):
+    if not valid_placement(source, cpu, scanout) or (span, local, vi) != (255 * STRIDE + WIDTH, LOCAL, 0x13016):
         raise ValueError("Unexpected DMA, CPU or video geometry")
     if not prior & 0x20 or ack & 0x20 or not (ri_before & ri_after & (1 << 17)):
         raise ValueError("Drained DP/ACK or enabled refresh guard")
