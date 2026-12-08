@@ -1377,6 +1377,35 @@ matching witness keys so the 26/27 and 34/37 Count samples can be traced
 to their individual visit, phase, absolute stamps and backing data.
 
 
+#### Final uncached row touch
+
+`RUN 1362 retouch` and `RAW 1362` select the version 6 follow-up.
+It keeps both reciprocal orders and their same-region controls, with
+the same clean/dirty and hot/cold preparation. Each arm adds exactly
+one uncached word load from the old line, the incoming line, or the
+fixed unrelated Expansion Pak line at `0x746AF0`. The read uses the
+same instruction and line offset in all three arms. It follows the
+original old-backing read, tag observations and diagnostic writes.
+The assembly holds its value and two Count stamps in registers until
+both timed loads have returned.
+
+The retouch target is +736 Count from the same observed halfline-116
+edge. The final demand still targets +1040 and uses the original
+wait templates. The reciprocal traversal includes the short window
+around the measured 34- and 37-Count starts and the 192-Count aged
+control. The legacy version 4 and version 5 commands remain available
+with the unchanged timed instruction bodies.
+
+The decoder checks the retouch address, value and chronology along
+with the original data, tag, backing, PCM and device checks. It
+retains actual retouch-to-primary age, absolute primary-refill and
+final-demand service, and signed contrasts between each touch and
+the old-row control. The signed placement interaction is available
+for four-arm cohorts with matching VI and PCM apertures, equal
+opening AI_LEN and either the same actual start separation or a
+matched primary-return age. The rows and unmatched samples remain
+available for independent analysis.
+
 ## CPU parser and weighted pointer traversal
 
 Build with `gmake ACCU64_CPU_TRAVERSAL=1` and select ID 1018
