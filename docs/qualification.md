@@ -4081,6 +4081,64 @@ displayed revision.
 
 [Fixture and decoder](memory.md#cached-byte-pair-issue).
 
+### Cacheable TLB byte copies
+
+Standalone ROM
+`358ce855873bab39731dd18a9c02f338a24d85d2b230ff8bef2199d0f932f059`
+completed 288 arms per boot on two independent direct NTSC
+SummerCart64 cold boots with an Expansion Pak and libdragon
+`e356bf3f56f7`. The guest makes no controller requests.
+All 144 direct/translated pairs per boot have intersecting
+beam-relative opening brackets. Every source/target index
+and TLB tag, copied byte, pointer, dirty victim backing value
+and guard passed.
+
+The closed-scanout 2,044-byte disjoint-index arm gives the
+following raw Count intervals pooled across both visits,
+halflines and cold boots. The last column is a signed
+per-visit difference.
+
+| Source preparation | KSEG0 loop | TLB loop | TLB minus KSEG0 |
+| --- | ---: | ---: | ---: |
+| Warm | 7,154–7,155 | 7,154–7,155 | −1 to +1 |
+| Cold | 9,481–9,503 | 9,482–9,500 | −3 to +2 |
+| Dirty alias victim | 10,026–10,041 | 10,024–10,041 | −17 to +1 |
+
+For the 12-byte warm disjoint-index arm both views take
+42–43 Count across both display apertures. At 2,044 bytes,
+a cold source adds 2,326–2,348 Count with H_START zero
+and 2,428–2,444 with visible scanout. A dirty alias adds
+another 524–560 and 819–928 respectively. SYNC takes one
+Count in every loop. Explicit destination writeback and
+invalidation is bracketed separately. For the long closed
+disjoint-index cold arm it takes 1,405–1,408 Count.
+For the same-index cold holdout, KSEG0 and TLB each take
+about 114.4k Count with H_START zero. Their paired
+translation contrast is −30 to +7 Count.
+
+The exact selected ares executable `be161b0ad9d9`
+(source `07f7bfc`) and Mupen build `a4e2fd6` (core
+`909f72251692`) pass every data and residency witness
+under lock `610540fd6873`. With closed scanout and a
+2,044-byte cold source at disjoint indices, the eight
+matched TLB samples give ares +659 to +677 Count
+(+0.322 to +0.331 per byte) and Mupen −2,346 to
+−2,327 (−1.148 to −1.138 per byte) against N64.
+Mupen's TLB cold copy takes 7,154–7,155 Count, within
+its warm range. Its signed same-index cold view difference
+is −116,186 to −116,185 Count. The archive retains all
+visible phases, writeback intervals and signed native
+comparisons independently of the game traces.
+
+Exact CPU and cart pins, raw packets and the prior
+title evidence digest are in
+`Accu64Validation/runs/358ce855873bab39731dd18a9c02f338a24d85d2b230ff8bef2199d0f932f059/`.
+The complete cold batches for `0441da8` and `38a317d`
+match all 873 test IDs, with only the displayed revision
+changing in their loaded images.
+
+[Fixture and decoder](memory.md#cacheable-tlb-byte-copies).
+
 ## Cached zero-fill across a VI H_START write
 
 Standalone ROM
