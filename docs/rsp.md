@@ -1288,6 +1288,44 @@ python3 -B tools/check_sp_cache_conflict.py report.bin --json decoded.json
 
 [Console qualification](qualification.md#cached-halfword-publication-across-a-conflict)
 
+#### One 320-byte refill across staged cache evictions
+
+The optional `sp-cache-refill.z64` uses one RSP-issued,
+single-row 320-byte read into DMEM `0380`. The CPU prepares
+20 dirty 16-byte lines with older words still in backing
+RDRAM. Six unrolled cached LWs to addresses 8 KiB away
+conflict with the first six lines. The other 14 stay dirty
+through the measured refill. The no-conflict control loads
+equal tags at different indices. The fully published
+control evicts all 20 lines before launching the same RSP
+program and runs the same different-index loads.
+
+The program sweeps 16 RSP delay lengths in reciprocal order.
+The CPU brackets SP release and each dependent LW with Count.
+The timed burst has no intervening stores or SP register reads.
+The RSP sets one signal after RD_LEN and another after it reads
+BUSY clear, then records its BUSY poll count and final cursors
+before BREAK. After the load burst the CPU polls those signals
+and raw MI.SP. A signal already high on the first poll has a
+bound starting at release. The signal bounds describe the
+strobes and carry the observer's polling slack. IRQ
+acknowledgement and terminal CPU cursor reads are independent.
+
+The packet retains all 80 copied words and the backing words
+before and after each arm. The decoder identifies old and new
+words individually, including any change within a 16-byte
+line. It reports signed signal-minus-load, release-to-IRQ and
+paired control intervals. The sweep check grades early old
+data, mixed staged lines and late publication without fixing
+each interior delay to a single pattern.
+
+```sh
+gmake -C tests/sp_cache_conflict N64_INST=/path/to/libdragon sp-cache-refill.z64
+python3 -B tools/check_sp_cache_refill.py report.bin --check-sweep --json decoded.json
+```
+
+[Console qualification](qualification.md#one-320-byte-refill-across-staged-cache-evictions)
+
 ### D-cache Hit Writeback tag
 
 ID 289 repeats the cached-store arm and samples TagLo with Index Load
