@@ -14386,6 +14386,58 @@ covered-triangle arm on both reference engines.
 - Mupen v24 exact-ROM RAM packet SHA-256 `9e35d170c3adfcfd287e0a73cb949621b95bfc5d0ca15c734a81e87347750a1f`.
 - ares v17 exact-ROM RAM packet SHA-256 `a57550c2d93c11dbee316bc579f18d12061d6cef83e5fa0d1004614f43236579`.
 
+
+### Scored frozen CURRENT and mapped command custody
+
+The exact ROM
+`66e3bd7fa184457af1fac8e4f4181954af60197e1a7e416f5689801daadc2eca`
+passed all three original #1109 arms and all six fill-only latch arms
+on each of two cold direct SummerCart64 boots. The console was NTSC with
+Expansion Pak and four neutral controllers. Each cold interval was
+5.030 seconds. Both full default suites matched all 1,015 outcomes
+from current main `707e10e` on the same console.
+
+The stricter original score confirms the healthy +0xF0 and blocked
++0x1E0 at all seven held samples, with healthy prefill intact and the
+blocked first marker painted. The existing X7 transcripts also pass
+the new cursor and marker checks. Their healthy thaw-to-DP bracket
+remains +2,467…+2,488 Count. The direct SC64 original arms measured
++2,375…+2,407 Count, and the unchanged main control measured
++2,386…+2,406. The older exact-ROM ares and Mupen packets under lock
+`a49d2fc7` fail all seven new healthy cursor checks with offset zero.
+
+The fill-only follow-up held CURRENT at `0x13F4B0` (+0xF0) throughout.
+The before-pending, START and END samples gave STATUS
+`162→562→762`. Both address latches survived the independent SP
+BREAK and MI.SP ACK. Markers remained prefill and raw MI.DP was
+clear during the hold.
+
+| Follow-up observation | Two cold SC64 boots |
+| --- | --- |
+| Source rewrite at primary +0x24 and +0x124 | RDRAM held both new color operands |
+| Primary draws after the rewrite | Original early color `4CB94CB9`, new late color `07C107C1` |
+| Duplicate START write `2615F8` | Visible START stayed `2615C0` |
+| Second END write `261630` | Replaced `261668` with CURRENT and STATUS unchanged |
+| Short successor after thaw | The first and second markers painted, the long extension stayed prefill |
+
+All visits retain the independent SP and DP assertions and ACKs
+and clean output guards. The controls witness command-byte custody
+and visible draw effects. Silent parser issue remains unobserved.
+Thaw-to-DP is recorded separately for the fill-only sham
+(+2,303…+2,459 Count), overwrite (+2,303…+2,387) and latch replacement
+(+2,263…+2,337).
+
+Both pinned native captures on the scoped fill-only ROM complete
+all six visits, retain the first START and replace the pending END.
+Both park CURRENT at START and draw both replacement colors. Ares
+reports held STATUS `7A2` and Mupen reports `762`. The native
+ROM, build manifests, both physical ROMs and transcripts, and raw
+and decoded observations are in
+`Accu64Validation/runs/66e3bd7fa184457af1fac8e4f4181954af60197e1a7e416f5689801daadc2eca/`.
+The archive also retains the COPY-based pilot separately. It twice
+stalled at +0x1E0 on the reverse-order overwrite visit after thaw.
+[Fixture and decoder](rdp.md#command-custody-and-pending-address-writes-under-freeze)
+
 ## CPU parser and weighted pointer traversal
 
 ID 1018 was built from the test sources in `142ed31` with the
