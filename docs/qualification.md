@@ -19779,3 +19779,48 @@ retains the documented #558 cold controller outlier and #1144
 warm cursor outlier. Both match earlier unchanged-code observations.
 Earlier candidate timeouts and their baseline comparisons are archived
 separately from the passing fixed-buffer qualification.
+
+## Strided cached stores at a fixed VI aperture
+
+Two independent 5.030-second-off SummerCart64 direct NTSC boots with the
+Expansion Pak and four neutral controllers passed all 192 #1506 arms.
+The ROM SHA-256 was
+`a62c10df67da744c7f89947cdfc4c086312d4f9b565ad535a77ea259b1eaeddd`.
+Physical packet SHA-256 values were
+`92862d47c20ca85b24d3d55cda8e0ac28e53b6d0f3adfb7fbc227b921296252c`
+and `4b356738188ef0a81c0e0b23320eaa1f1daec29425cac4ea1c1e779d1fd1a0a6`.
+
+Measured opening brackets span +196…231 and +1,636…1,671 CP0 Count
+from halfline 384. All 208 contrast groups in each packet retained
+intersecting openings. The warmed issue body took 959 Count throughout.
+Across the dirty arms, strided minus packed issue was −11…+10 Count,
+and moving origin from 0 to 8 added +23…+45 Count. Visible scanout added
++1,884…+1,910 Count for dirty victims, +1,077…+1,171 for clean victims,
+and zero for warm targets.
+
+These are the absolute issue brackets for the strided, offset-8,
+dirty-victim arms, pooling the two independently measured tails.
+
+| Nominal age | H_START | N64 | Ares | Mupen64Plus |
+| --- | --- | ---: | ---: | ---: |
+| +192 | Zero | 13,769–13,770 | 13,851–13,852 | 13,659 |
+| +192 | Visible | 15,668–15,679 | 15,392 | 19,035 |
+| +1,632 | Zero | 13,822–13,823 | 13,851 | 13,659 |
+| +1,632 | Visible | 15,707–15,717 | 15,392 | 19,035 |
+
+The pinned ares executable `b7bf04d69d31` and Mupen core
+`3385d37e4a95` under lock `2f3fe7c4e7d4` passed all 192 functional
+checks on shared startup-scoped ROM `8950b7882340`. The reference
+decoder found a measured opening match for every native arm.
+In the table's visible arms, ares was −325…−276 Count and Mupen was
++3,318…+3,367 Count relative to the matched console issue brackets.
+
+The SYNC arm in those rows took one Count across the console and both
+engines. The separate ordered-read arm took 30 Count on the console,
+18 with H_START zero and 20–21 visible in ares, and 1–2 in Mupen. The
+guest read back the ordered word and verified the evicted alias tags and
+untouched target words. The final target flush occurred after the clocks.
+The exact ROMs, raw packets, transcripts, build pins and signed
+comparisons are in
+`Accu64Validation/runs/a62c10df67da744c7f89947cdfc4c086312d4f9b565ad535a77ea259b1eaeddd/`.
+[Fixture and decoder](memory.md#strided-cached-stores-at-a-fixed-vi-aperture)
