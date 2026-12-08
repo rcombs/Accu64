@@ -1,4 +1,7 @@
-#include "layout.h"
+#define cursor_program accu_rsp_wrapped_cursor_cursor_program
+#define cursor_after_break accu_rsp_wrapped_cursor_cursor_after_break
+#define cursor_program_end accu_rsp_wrapped_cursor_cursor_program_end
+#include "../tests/rsp_wrapped_cursor/layout.h"
 
     .section .rodata.rsp_wrapped_cursor,"a",@progbits
     .balign 8

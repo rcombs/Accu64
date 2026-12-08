@@ -1,9 +1,21 @@
+#define cursor_program accu_rsp_wrapped_cursor_cursor_program
+#define cursor_after_break accu_rsp_wrapped_cursor_cursor_after_break
+#define cursor_program_end accu_rsp_wrapped_cursor_cursor_program_end
+#define PROBE_ID ACCU_RSP_WRAPPED_CURSOR
+#define PROBE_WORKSPACE rsp_wrapped_cursor
+#define FIXTURE_BUFFER(name) ACCU_PROBE_BUFFER(name)
+#define FIXTURE_CLEAR(name) ACCU_PROBE_CLEAR_BUFFERS(name)
+
+#include "fault.h"
+#include "probe_devices.h"
+#include "probe_capture.h"
+#include "rdram_fixtures.h"
+
 #include <cop0.h>
 #include <libdragon.h>
 #include <stdint.h>
-#include <usb.h>
 
-#include "layout.h"
+#include "../tests/rsp_wrapped_cursor/layout.h"
 
 enum {
     MAGIC = 0x52574331, VISITS = 4, WRAPPED = 256,
@@ -24,7 +36,9 @@ static volatile uint32_t *const vi = (void *)0xa4400000, *const mi = (void *)0xa
 static volatile const uint32_t *const ai = (void *)0xa4500000, *const dpc = (void *)0xa410000c;
 static volatile const uint32_t *const pi = (void *)0xa4600010, *const si = (void *)0xa4800018;
 
-static _Alignas(PAGE) uint32_t source[SOURCE_WORDS];
+enum { SOURCE_BASE = 0x427000 };
+#define source_buffer (*(uint32_t (*)[SOURCE_WORDS])(uintptr_t)(0x80000000u | SOURCE_BASE))
+_Static_assert(SOURCE_BASE + sizeof source_buffer <= ACCU_EXPANSION_FIXTURE_END, "Full DMA source fits in expansion RAM");
 struct sample { uint32_t busy_before, dram_before, local, dram_after, busy_after; };
 
 struct trial {
@@ -35,17 +49,20 @@ struct trial {
     struct sample sample[SAMPLES];
 };
 
-static _Alignas(16) struct {
+struct rsp_wrapped_cursor_report {
     uint32_t magic, version, ready, setup, tv, visits, attempted, stride;
     uint32_t source, local, row_bytes, skip, samples, entry, after_break, code_hash;
     uint32_t idle_vi, initial_sp, initial_ai, initial_len, initial_dp, initial_pi, initial_si;
     struct trial trials[VISITS][2];
-} report;
+};
+#define report (*(struct rsp_wrapped_cursor_report *)ACCU_SCRATCH(probe_packet))
+_Static_assert(sizeof report <= ACCU_probe_packet_BYTES, "Probe packet scratch capacity");
 _Static_assert(sizeof(struct sample) == SAMPLE_BYTES, "Sampler layout");
 _Static_assert(sizeof(struct trial) == 3624 && sizeof report == 29084, "Report layout");
 _Static_assert(SAMPLE_START + SAMPLES * SAMPLE_BYTES < ROW_BYTES, "DMEM guard space");
 
 static volatile uint32_t callback_tick, callback_count;
+static bool callback_registered;
 
 static void fence(void)
 {
@@ -56,6 +73,15 @@ static void sp_callback(void)
 {
     callback_tick = TICKS_READ();
     ++callback_count;
+}
+
+static void release_callback(struct accu_result *result)
+{
+    (void)result;
+    if (callback_registered) {
+        unregister_SP_handler(sp_callback);
+        callback_registered = false;
+    }
 }
 
 static uint32_t row_word(unsigned row, unsigned local_word)
@@ -72,9 +98,9 @@ static uint32_t hash(uint32_t previous, uint32_t value)
 
 static void stage_source(void)
 {
-    uint32_t *const first = source + SOURCE_PHASE / 4;
+    uint32_t *const first = source_buffer + SOURCE_PHASE / 4;
     for (unsigned i = 0; i < SOURCE_WORDS; ++i)
-        source[i] = GUARD;
+        source_buffer[i] = GUARD;
     for (unsigned row = 0; row < WRAPPED; ++row) {
         uint32_t *const out = first + row * STRIDE / 4;
         for (unsigned i = 0; i < WORDS; ++i) {
@@ -86,7 +112,7 @@ static void stage_source(void)
     report.code_hash = 2166136261u;
     for (const uint32_t *word = cursor_program; word < cursor_program_end; ++word)
         report.code_hash = hash(report.code_hash, *word);
-    data_cache_hit_writeback(source, sizeof source);
+    data_cache_hit_writeback(source_buffer, sizeof source_buffer);
     fence();
 }
 
@@ -106,7 +132,7 @@ static void stage_run(uint32_t length)
 
 static void check_payload(struct trial *r)
 {
-    const volatile uint32_t *const first = UncachedAddr(source + SOURCE_PHASE / 4);
+    const volatile uint32_t *const first = UncachedAddr(source_buffer + SOURCE_PHASE / 4);
     r->imem_hash = 2166136261u;
     for (unsigned i = 0; i < WORDS; ++i) {
         const uint32_t word = imem[i];
@@ -182,10 +208,26 @@ static void run(struct trial *r, unsigned rows)
     check_payload(r);
 }
 
-int main(void)
+static void test(struct accu_result *result)
 {
-    disable_interrupts();
+    if (get_tv_type() != TV_NTSC) {
+        accu_skip(result, ACCU_SKIP_TARGETED);
+        return;
+    }
+    if (get_memory_size() != 0x800000u) {
+        accu_skip(result, ACCU_SKIP_EXPANSION);
+        return;
+    }
+    if (!accu_probe_claim_rdp_sp_video(result))
+        return;
+
+    if (!accu_probe_quiet_video()) {
+        accu_exact(result, BAD_SETUP, 0);
+        return;
+    }
+    memset(&report, 0, sizeof report);
     const uint32_t saved_vi = vi[0], saved_mi = mi[1], saved_cpu = C0_STATUS();
+    C0_WRITE_STATUS(saved_cpu & ~1u);
     vi[0] = 0;
     fence();
     report.magic = MAGIC;
@@ -210,15 +252,16 @@ int main(void)
         (report.initial_sp & (SP_STATUS_HALTED | DMA_FLAGS)) != SP_STATUS_HALTED ||
         report.initial_len || (report.initial_ai & 0x80000000) || (report.initial_dp & 0x740) ||
         ((report.initial_pi | report.initial_si) & 3) || (mi[0] & 1) ||
-        report.after_break > ROW_BYTES || PhysicalAddr(source) + sizeof source > get_memory_size()) {
+        report.after_break > ROW_BYTES || PhysicalAddr(source_buffer) + sizeof source_buffer > get_memory_size()) {
         report.setup = BAD_SETUP;
     } else {
         stage_source();
         register_SP_handler(sp_callback);
+        callback_registered = true;
+        accu_after_cleanup(release_callback);
         mi[1] = 0x555;
         mi[1] = 2;              /* Only SP can reach the CPU dispatcher. */
-        C0_WRITE_STATUS((saved_cpu & ~0xff00u) | 0x0400u);
-        enable_interrupts();
+        C0_WRITE_STATUS((saved_cpu & ~0xff00u) | 0x0401u);
         for (unsigned visit = 0; visit < VISITS && !report.setup; ++visit) {
             for (unsigned slot = 0; slot < 2; ++slot) {
                 const unsigned wrapped = slot ^ (visit & 1);
@@ -231,9 +274,10 @@ int main(void)
                 }
             }
         }
-        disable_interrupts();
-        C0_WRITE_STATUS(saved_cpu);
+        C0_WRITE_STATUS(C0_STATUS() & ~1u);
+        C0_WRITE_STATUS(saved_cpu & ~1u);
         unregister_SP_handler(sp_callback);
+        callback_registered = false;
         mi[1] = 0x555;
         for (unsigned i = 0; i < 6; ++i)
             if (saved_mi & (1u << i))
@@ -241,8 +285,18 @@ int main(void)
     }
     vi[0] = saved_vi;
     report.ready = 1;
-    usb_initialize();
     data_cache_hit_writeback(&report, sizeof report);
-    usb_write(DATATYPE_RAWBINARY, &report, sizeof report);
-    for (;;) {}
+    accu_probe_capture(PROBE_ID, &report, sizeof report);
+    uint32_t failed = report.setup;
+    for (unsigned v = 0; v < VISITS; ++v)
+        for (unsigned arm = 0; arm < 2; ++arm) {
+            const struct trial *trial = &report.trials[v][arm];
+            failed |= trial->error | trial->imem_errors | trial->dmem_errors | trial->source_errors;
+        }
+    accu_exact(result, failed, 0);
 }
+
+ACCU_TEST_TABLE(accu_rsp_wrapped_cursor_tests) = {
+    ACCU_ON_DEMAND(ACCU_RSP_WRAPPED_CURSOR, "rsp.wrapped-cursor", test),
+    {0},
+};
