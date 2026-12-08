@@ -299,6 +299,21 @@ class ReportTest(unittest.TestCase):
         self.assertEqual({r[0] for r in check_text.issues(rows, allow_fast=True)},
                          {414, 416, 417, 800, 825})
 
+    def test_short_default_replacements(self):
+        rows = {
+            1: ("EXPECTED", (0x24, 0, 0), "BREAK"),
+            2: ("MATCH", (1, 1, 1), "cleanup"),
+            417: ("SKIPPED", (0x100000, 0, 0), "full divider"),
+            853: ("SKIPPED", (0x100000, 0, 0), "full phase maximum"),
+            421: ("SKIPPED", (0x100000, 0, 0), "short divider"),
+            864: ("OBSERVED", (0xFFFFFFFE, 0, 0), "short contention delta"),
+            889: ("OBSERVED", (300, 0, 0), "short phase maximum"),
+        }
+        self.assertEqual({r[0] for r in check_text.issues(rows)}, {421})
+        timing = list(check_text.reference_timings(rows, [rows]))
+        self.assertIn("Count/window -2", timing[0])
+        self.assertIn("Count 300", timing[1])
+
     def test_intentional_copy_batch_exclusion(self):
         rows = {
             1: ("EXPECTED", (0x24, 0, 0), "BREAK"),

@@ -4,7 +4,7 @@
 #include "accu64.h"
 #include "rdp_vi.h"
 
-enum { AI_SETUP_ID = 418, AI_BOOT_SETUP_ID = 419, AI_CONTINUITY_ID = 420 };
+enum { AI_SETUP_ID = 418, AI_BOOT_SETUP_ID = 419, AI_CONTINUITY_ID = 420, ACCU_SHORT_DAC_ROWS = 1 };
 struct accu_ai_sample {
     uint32_t status, length, confirmed, mi, mask;
 };

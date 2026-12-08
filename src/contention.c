@@ -10,38 +10,40 @@ enum { DP = 1, AI = 2, SP = 4, PI = 8, SI = 16 };
 enum { SP_BYTES = 128 * 1024, PI_BYTES = 32 * 1024, GPU_WORDS = 512 * 512 / 2 };
 enum { FILL = 0x39cf39cf, TAG = 0x6d3a52c7 };
 struct profile {
-    unsigned id, background, treatment, phases;
-    bool anchored, extended, long_window;
+    unsigned background, treatment, phases;
+    bool anchored, long_window;
 };
 static const struct profile profiles[] = {
-    {800, 0, DP, 16, false, false, false},
-    {806, 0, AI, 16, false, false, false},
-    {812, DP, DP | AI, 16, false, false, false},
-    {818, DP | AI, DP | AI | SP, 16, false, false, false},
-    {824, DP | AI, DP | AI | PI, 128, false, true, false},
-    {830, DP | AI, DP | AI | SI, 128, false, true, true},
-    {836, DP, DP | AI, 32, true, false, false},
-    {842, DP | AI, DP | AI | SP, 32, true, false, false},
+    {0, DP, 16, false, false},
+    {0, AI, 16, false, false},
+    {DP, DP | AI, 16, false, false},
+    {DP | AI, DP | AI | SP, 16, false, false},
+    {DP | AI, DP | AI | PI, 128, false, false},
+    {DP | AI, DP | AI | SI, 128, false, true},
+    {DP, DP | AI, 32, true, false},
+    {DP | AI, DP | AI | SP, 32, true, false},
 };
-enum { PROFILE_COUNT = sizeof profiles / sizeof *profiles };
+enum { PROFILE_COUNT = sizeof profiles / sizeof *profiles, SHORT_PHASES = 8 };
+/* Sample the original coordinate grids at spread-out beam positions and
+ * delays. In the SI grid these indices cover all eight fine delays. */
+static const uint8_t short_phases[][SHORT_PHASES] = {
+    {0, 1, 18, 37, 64, 91, 110, 127}, /* PI */
+    {0, 17, 34, 51, 76, 93, 110, 127}, /* SI */
+    {0, 3, 6, 9, 18, 23, 28, 31}, /* refresh-anchored AI */
+    {0, 3, 6, 9, 18, 23, 28, 31}, /* refresh-anchored SP */
+};
+enum { SHORT_PROFILES = sizeof short_phases / sizeof *short_phases,
+       COHORTS = PROFILE_COUNT + SHORT_PROFILES };
 static bool batch;
 /* Keep these private buffers outside the early layout used by the
  * separately qualified cache and paced RDP timings. */
-static struct { bool valid; struct accu_result metrics[9]; } cohorts[PROFILE_COUNT]
+static struct { bool valid; struct accu_result metrics[9]; } cohorts[COHORTS]
     __attribute__((section(".gnu.linkonce.b.accu64_contention_cohorts")));
 
 void accu_contention_batch(bool enabled)
 {
     batch = enabled;
-    for (unsigned i = 0; i < PROFILE_COUNT; ++i) cohorts[i].valid = false;
-}
-
-bool accu_contention_extended(unsigned id)
-{
-    for (unsigned i = 0; i < PROFILE_COUNT; ++i)
-        if (profiles[i].extended && id >= profiles[i].id && id < profiles[i].id + 6)
-            return true;
-    return false;
+    for (unsigned i = 0; i < COHORTS; ++i) cohorts[i].valid = false;
 }
 
 #define ring ACCU_SCRATCH_ARRAY(contention_ring, uint32_t)
@@ -338,12 +340,16 @@ static void remember(unsigned index, const struct accu_result *r)
 
 static void contention_case(struct accu_result *r, unsigned index, unsigned metric)
 {
-    const struct profile *p = &profiles[index];
+    const bool short_run = index >= PROFILE_COUNT;
+    const unsigned profile = short_run ? index - SHORT_PROFILES : index;
+    const struct profile *p = &profiles[profile];
     if (batch && cohorts[index].valid) { *r = cohorts[index].metrics[metric]; return; }
     if (!claim(r, p)) { remember(index, r); return; }
     int32_t lo[3] = {INT32_MAX, INT32_MAX, INT32_MAX}, hi[3] = {INT32_MIN, INT32_MIN, INT32_MIN};
     uint32_t width = 0, phase_lo = UINT32_MAX, phase_hi = 0;
-    for (unsigned n = 0; n < p->phases; ++n) {
+    const unsigned visits = short_run ? SHORT_PHASES : p->phases;
+    for (unsigned visit = 0; visit < visits; ++visit) {
+        const unsigned n = short_run ? short_phases[index - PROFILE_COUNT][visit] : visit;
         unsigned delay = p->anchored ? n : p->phases == 16 ?
             (n < 8 ? n : ((n - 8) * 293 + 17) % 2048) :
             (n < 64 ? n : ((n - 64) * 73 + 17) % 2048);
@@ -380,10 +386,18 @@ static void contention_case(struct accu_result *r, unsigned index, unsigned metr
     accu_observe(r, values[metric]);
 }
 
-#define MIX_PROFILES(X) \
-    X(800, 0, "vi-rdp") X(806, 1, "vi-ai") X(812, 2, "vi-rdp-ai") \
-    X(818, 3, "vi-rdp-ai-sp") X(824, 4, "vi-rdp-ai-pi") X(830, 5, "vi-rdp-ai-si") \
+#define CORE_PROFILES(X) \
+    X(800, 0, "vi-rdp") X(806, 1, "vi-ai") X(812, 2, "vi-rdp-ai") X(818, 3, "vi-rdp-ai-sp")
+#define FULL_PROFILES(X) \
+    X(824, 4, "vi-rdp-ai-pi") X(830, 5, "vi-rdp-ai-si") \
     X(836, 6, "vi-rdp-ai-lock") X(842, 7, "vi-rdp-ai-sp-lock")
+#define SHORT_PROFILES_TABLE(X) \
+    X(860, PROFILE_COUNT, "vi-rdp-ai-pi.short") X(866, PROFILE_COUNT + 1, "vi-rdp-ai-si.short") \
+    X(872, PROFILE_COUNT + 2, "vi-rdp-ai-lock.short") X(878, PROFILE_COUNT + 3, "vi-rdp-ai-sp-lock.short")
+#define FULL_PHASES(X) \
+    X(848, 6, "vi-rdp-ai") X(851, 7, "vi-rdp-ai-sp")
+#define SHORT_PHASES_TABLE(X) \
+    X(884, PROFILE_COUNT + 2, "vi-rdp-ai.short") X(887, PROFILE_COUNT + 3, "vi-rdp-ai-sp.short")
 #define DEFINE(id, index, label) \
     static void mix_##id##_0(struct accu_result *r) { contention_case(r, index, 0); } \
     static void mix_##id##_1(struct accu_result *r) { contention_case(r, index, 1); } \
@@ -391,27 +405,39 @@ static void contention_case(struct accu_result *r, unsigned index, unsigned metr
     static void mix_##id##_3(struct accu_result *r) { contention_case(r, index, 3); } \
     static void mix_##id##_4(struct accu_result *r) { contention_case(r, index, 4); } \
     static void mix_##id##_5(struct accu_result *r) { contention_case(r, index, 5); }
-MIX_PROFILES(DEFINE)
+CORE_PROFILES(DEFINE)
+FULL_PROFILES(DEFINE)
+SHORT_PROFILES_TABLE(DEFINE)
 #undef DEFINE
-#define PHASE(id, index, metric) static void mix_phase_##id(struct accu_result *r) { contention_case(r, index, metric); }
-PHASE(848, 6, 6) PHASE(849, 6, 7) PHASE(850, 6, 8)
-PHASE(851, 7, 6) PHASE(852, 7, 7) PHASE(853, 7, 8)
-#undef PHASE
-#define ROWS(id, index, label) \
-    ACCU_OBSERVATION(id, "mix." label ".control.min", mix_##id##_0), \
-    ACCU_OBSERVATION(id+1, "mix." label ".control.max", mix_##id##_1), \
-    ACCU_OBSERVATION(id+2, "mix." label ".test.min", mix_##id##_2), \
-    ACCU_OBSERVATION(id+3, "mix." label ".test.max", mix_##id##_3), \
-    ACCU_OBSERVATION(id+4, "mix." label ".delta.min", mix_##id##_4), \
-    ACCU_OBSERVATION(id+5, "mix." label ".delta.max", mix_##id##_5),
+#define DEFINE(id, index, label) \
+    static void mix_##id##_6(struct accu_result *r) { contention_case(r, index, 6); } \
+    static void mix_##id##_7(struct accu_result *r) { contention_case(r, index, 7); } \
+    static void mix_##id##_8(struct accu_result *r) { contention_case(r, index, 8); }
+FULL_PHASES(DEFINE)
+SHORT_PHASES_TABLE(DEFINE)
+#undef DEFINE
+#define MIX_OBSERVATION(id, name, run) ACCU_OBSERVATION(id, name, run)
+#define MIX_ON_DEMAND(id, name, run) {id, name, run, .observation = true, .on_demand = true}
+#define ROWS(row, id, label) \
+    row(id, "mix." label ".control.min", mix_##id##_0), \
+    row(id+1, "mix." label ".control.max", mix_##id##_1), \
+    row(id+2, "mix." label ".test.min", mix_##id##_2), \
+    row(id+3, "mix." label ".test.max", mix_##id##_3), \
+    row(id+4, "mix." label ".delta.min", mix_##id##_4), \
+    row(id+5, "mix." label ".delta.max", mix_##id##_5),
+#define PHASE_ROWS(row, id, label) \
+    row(id, "mix." label ".edge-width", mix_##id##_6), \
+    row(id+1, "mix." label ".phase.min", mix_##id##_7), \
+    row(id+2, "mix." label ".phase.max", mix_##id##_8),
+#define OBSERVED(id, index, label) ROWS(MIX_OBSERVATION, id, label)
+#define ON_DEMAND(id, index, label) ROWS(MIX_ON_DEMAND, id, label)
+#define PHASE_OBSERVED(id, index, label) PHASE_ROWS(MIX_OBSERVATION, id, label)
+#define PHASE_ON_DEMAND(id, index, label) PHASE_ROWS(MIX_ON_DEMAND, id, label)
 ACCU_TEST_TABLE(accu_contention_tests) = {
-    MIX_PROFILES(ROWS)
-    ACCU_OBSERVATION(848, "mix.vi-rdp-ai.edge-width", mix_phase_848),
-    ACCU_OBSERVATION(849, "mix.vi-rdp-ai.phase.min", mix_phase_849),
-    ACCU_OBSERVATION(850, "mix.vi-rdp-ai.phase.max", mix_phase_850),
-    ACCU_OBSERVATION(851, "mix.vi-rdp-ai-sp.edge-width", mix_phase_851),
-    ACCU_OBSERVATION(852, "mix.vi-rdp-ai-sp.phase.min", mix_phase_852),
-    ACCU_OBSERVATION(853, "mix.vi-rdp-ai-sp.phase.max", mix_phase_853),
+    CORE_PROFILES(OBSERVED)
+    FULL_PROFILES(ON_DEMAND)
+    FULL_PHASES(PHASE_ON_DEMAND)
+    SHORT_PROFILES_TABLE(OBSERVED)
+    SHORT_PHASES_TABLE(PHASE_OBSERVED)
     {0},
 };
-#undef ROWS

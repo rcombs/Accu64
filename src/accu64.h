@@ -87,7 +87,7 @@ extern const struct accu_test accu_memory_tests[];
 void accu_memory_batch(bool enabled);
 extern const struct accu_test accu_contention_tests[];
 void accu_contention_batch(bool enabled);
-bool accu_contention_extended(unsigned id);
+enum { ACCU_SHORT_CONTENTION_ROWS = 30 };
 
 struct accu_si_poll_window {
     uint32_t lower, upper;

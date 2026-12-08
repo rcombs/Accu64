@@ -11,6 +11,7 @@ BEGIN = re.compile(r"ACCU64/1 BEGIN (\d+) (\d+)")
 END = re.compile(r"ACCU64/1 END (\d+)")
 ROW = re.compile(r"ACCU64/1 (\d+) (MATCH|DIFFERENT|PENDING|OBSERVED|SKIPPED|FAULT|EXPECTED|TIMING) (.+)")
 ON_DEMAND_IDS = frozenset({37, 38, 39, 233, 559, 1050, 1360, 1362}) | frozenset(range(514, 519)) | frozenset(range(570, 578)) | frozenset(range(580, 586)) | frozenset(range(1340, 1346))
+ON_DEMAND_IDS |= frozenset({417}) | frozenset(range(412, 416)) | frozenset(range(824, 854))
 ROM_PROBE_IDS = range(1400, 1504)
 EXPANSION_IDS = frozenset({387, 389, 390, 391, 858, 1035, 1036, 1037, 1044, 1045, 1047,
                            1048, 1049, 1050, 1106, 1107, 1108, 1112, 1462, 1463}) | frozenset(range(393, 400))
@@ -141,9 +142,11 @@ def timing_observations(rows):
             if (test_id - (1200 if test_id >= 1200 else 1100)) % 6 >= 4 and word & 0x80000000:
                 word -= 1 << 32
             yield test_id, "memory", word, name
-        elif 800 <= test_id <= 853:
+        elif 800 <= test_id <= 853 or 860 <= test_id <= 889:
             word = values[0]
-            if test_id <= 847 and (test_id - 800) % 6 >= 4 and word & 0x80000000:
+            delta = (800 <= test_id <= 847 and (test_id - 800) % 6 >= 4
+                     or 860 <= test_id <= 883 and (test_id - 860) % 6 >= 4)
+            if delta and word & 0x80000000:
                 word -= 1 << 32
             yield test_id, "memory", word, name
 
@@ -157,7 +160,7 @@ def reference_timings(rows, reference_rows):
     for test_id, mask, observed, name in timing_observations(rows):
         context = f"{test_id} {name}"
         if mask == "memory":
-            context += " Count" if 772 <= test_id <= 774 or 972 <= test_id <= 974 or 848 <= test_id <= 853 else " Count/window"
+            context += " Count" if 772 <= test_id <= 774 or 972 <= test_id <= 974 or 848 <= test_id <= 853 or 884 <= test_id <= 889 else " Count/window"
         elif mask is not None:
             context += f" mask {mask:x} Count"
         else:
@@ -190,7 +193,7 @@ def main():
     parser.add_argument("--allow-everdrive-boot", type=int, action="append", default=[],
                         help="Name one known EverDrive-only boot exception by ID")
     parser.add_argument("--allow-fast-mode", action="store_true",
-                        help="Accept intentional FAST skips of long audio IDs 412–415 and extended contention IDs 824–835")
+                        help="Accept historical FAST skips of long audio IDs 412–415 and extended contention IDs 824–835")
     a = parser.parse_args()
     if any(not 100 <= id < 200 for id in a.allow_everdrive_boot):
         parser.error("Only explicit boot IDs 100–199 can be excepted")

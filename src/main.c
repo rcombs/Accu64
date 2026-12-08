@@ -58,7 +58,7 @@ enum {
 };
 #define MAX_TESTS (764 + PROBE_ROWS + ERET_TESTS + BOOT_REGISTER_ROWS + ARENA_VARIANT_ROWS + \
                    SHADE_CARRYOVER_ROWS + GRAPHICS_RESUME_ROWS + RETIRE_VI_ROWS + CPU_INTEGER_ROWS + \
-                   SI_IRQ_WAIT_ROWS + RSP_STORE_ALIAS_INCLUDED + IFETCH_DEMAND_INCLUDED + MAP_END - MAP_FIRST + \
+                   SI_IRQ_WAIT_ROWS + ACCU_SHORT_CONTENTION_ROWS + ACCU_SHORT_DAC_ROWS + RSP_STORE_ALIAS_INCLUDED + IFETCH_DEMAND_INCLUDED + MAP_END - MAP_FIRST + \
                    2 * ACCU64_AI_SETUP_DIAGNOSTIC + ACCU64_CPU_TRAVERSAL + ACCU64_RDP_TERMINAL_OWNER)
 #define MAX_PAGES ((MAX_TESTS + ACCU_PAGE_SIZE - 1) / ACCU_PAGE_SIZE)
 #define GRID_X 10
@@ -225,10 +225,6 @@ static void run_range(unsigned first, unsigned last, bool batch, const uint16_t 
         }
         if (batch && rows[i].test->on_demand) {
             accu_skip(&rows[i].result, ACCU_SKIP_ON_DEMAND);
-            continue;
-        }
-        if (batch && fast_mode && ((id >= 412 && id <= 415) || accu_contention_extended(id))) {
-            accu_skip(&rows[i].result, ACCU_SKIP_FAST_MODE);
             continue;
         }
         if (rows[i].test->expansion && !expansion) {
@@ -1222,7 +1218,7 @@ int main(void)
     rows = result_rows;
     /* Account for the appended rows in the existing stack reservation
      * to preserve the timing fixtures' cache indices. */
-    const size_t appended_rows = PROBE_ROWS + BOOT_REGISTER_ROWS + ARENA_VARIANT_ROWS + SHADE_CARRYOVER_ROWS + GRAPHICS_RESUME_ROWS + CPU_INTEGER_ROWS + SI_IRQ_WAIT_ROWS + RSP_STORE_ALIAS_INCLUDED + IFETCH_DEMAND_INCLUDED
+    const size_t appended_rows = PROBE_ROWS + BOOT_REGISTER_ROWS + ARENA_VARIANT_ROWS + SHADE_CARRYOVER_ROWS + GRAPHICS_RESUME_ROWS + CPU_INTEGER_ROWS + SI_IRQ_WAIT_ROWS + ACCU_SHORT_CONTENTION_ROWS + ACCU_SHORT_DAC_ROWS + RSP_STORE_ALIAS_INCLUDED + IFETCH_DEMAND_INCLUDED
                                  + (MAP_END - MAP_SP_IMEM_LD_STALL);
     const size_t old_row_bytes = (sizeof(result_rows) - appended_rows * sizeof(struct accu_row) + 7) & ~7u;
     const size_t row_bytes = (sizeof(result_rows) + 7) & ~7u;

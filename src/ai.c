@@ -405,21 +405,68 @@ static void dac_observation(struct accu_result *result, unsigned rate, unsigned 
         accu_observe(result, period);
 }
 
+enum { EDGE_START_BYTES = 64, EDGE_SPAN_BYTES = 8192, EDGE_BUFFER_BYTES = 8448 };
+
+static bool dac_len_edge(unsigned remaining, uint32_t *edge)
+{
+    const uint32_t start = TICKS_READ();
+    uint32_t lower = start;
+    bool seen_before = false;
+    do {
+        const uint32_t before = TICKS_READ();
+        const uint32_t len = ai[AI_LEN];
+        const uint32_t after = TICKS_READ();
+        if (len <= remaining) {
+            if (!seen_before || len != remaining || after - lower > 256)
+                return false;
+            *edge = lower + (after - lower) / 2;
+            return true;
+        }
+        seen_before = true;
+        lower = before;
+    } while (lower - start < TICKS_FROM_MS(100));
+    return false;
+}
+
+static uint32_t measure_dac_edges(unsigned rate, uint32_t *period)
+{
+    ai[AI_CONTROL] = 1;
+    ai[AI_RATE] = rate;
+    ai[AI_BITRATE] = 22;
+    ai[AI_STATUS] = 0;
+    queue(0, EDGE_BUFFER_BYTES);
+    struct ai_progress start, end;
+    uint32_t first, last;
+    if (!sample_progress(EDGE_BUFFER_BYTES, 1, &start) ||
+        !dac_len_edge(EDGE_BUFFER_BYTES - EDGE_START_BYTES, &first) ||
+        !dac_len_edge(EDGE_BUFFER_BYTES - EDGE_START_BYTES - EDGE_SPAN_BYTES, &last) ||
+        !sample_progress(EDGE_BUFFER_BYTES, 1, &end) ||
+        !check_dac_phases(EDGE_BUFFER_BYTES, 1, end))
+        return 1;
+
+    /* Use the same phase of two LEN beats. The edge brackets contribute
+     * at most 256 Count of interval error over 2048 stereo frames. */
+    *period = ((uint64_t)(last - first) << 16) / (EDGE_SPAN_BYTES / 4);
+    return 0;
+}
+
 /* Four independent sustained buffers isolate the divider from FIFO service.
  * Their tails are short enough to drain before the next clock is installed.
  * The physical periods give steps near two Count per frame and are within
  * 0.06 Count for 1520/1521. The 30-million-Count window resolves these shifts
  * despite progress being quantized to 8-byte beats. */
-static void dac_pair(struct accu_result *result)
+static void dac_pair(struct accu_result *result, bool short_window)
 {
     if (!claim_ai(result))
         return;
-    cleanup_time = TICKS_FROM_MS(950);
-    prepare_silence(PAIR_BYTES + 0x2000);
+    cleanup_time = TICKS_FROM_MS(short_window ? 100 : 950);
+    prepare_silence((short_window ? EDGE_BUFFER_BYTES : PAIR_BYTES) + 0x2000);
     use_reference_vi_clock();
     uint32_t periods[4];
     for (unsigned i = 0; i < 4; ++i) {
-        if (measure_dac(1519 + i, PAIR_BYTES, &periods[i]) || !drain_ai(cleanup_time)) {
+        const uint32_t failed = short_window ? measure_dac_edges(1519 + i, &periods[i])
+                                             : measure_dac(1519 + i, PAIR_BYTES, &periods[i]);
+        if (failed || !drain_ai(cleanup_time)) {
             accu_exact(result, 1u << i, 0);
             return;
         }
@@ -432,19 +479,23 @@ static void dac_pair(struct accu_result *result)
     accu_exact(result, failed, 0);
 }
 
+static void dac_pair_full(struct accu_result *r) { dac_pair(r, false); }
+static void dac_pair_short(struct accu_result *r) { dac_pair(r, true); }
+
 /* Long descriptors establish the lower neighbor, even/odd pair and upper
  * neighbor. The 1520 queue control uses two 2144-byte silent descriptors. */
 #define DAC_CASES(X) \
     X(412, 1519, LONG_BYTES, "long-count") \
     X(413, 1520, LONG_BYTES, "long-count") \
     X(414, 1521, LONG_BYTES, "long-count") \
-    X(415, 1522, LONG_BYTES, "long-count") \
-    X(416, 1520, QUEUED_BYTES, "queued-count")
+    X(415, 1522, LONG_BYTES, "long-count")
 
 #define DAC(id, rate, length, label) \
     static void dac_##id(struct accu_result *r) { dac_observation(r, rate, length); }
 DAC_CASES(DAC)
 #undef DAC
+
+static void dac_416(struct accu_result *r) { dac_observation(r, 1520, QUEUED_BYTES); }
 
 enum {
     CONTINUITY_RATE = 1520, CONTINUITY_FIRST = 1024, CONTINUITY_SECOND = 1536,
@@ -708,10 +759,12 @@ ACCU_TEST_TABLE(accu_ai_tests) = {
 #define REGISTER_BEAT(id, length, next, rate) {id, "AI " #length "/" #next " @" #rate, beat_##id},
     AI_BEAT_CASES(REGISTER_BEAT)
 #undef REGISTER_BEAT
-#define DAC(id, rate, length, label) ACCU_OBSERVATION(id, "ai.dac." #rate "-" label, dac_##id),
+#define DAC(id, rate, length, label) {id, "ai.dac." #rate "-" label, dac_##id, .observation = true, .on_demand = true},
     DAC_CASES(DAC)
 #undef DAC
-    {417, "ai.dac.adjacent-divider", dac_pair},
+    ACCU_OBSERVATION(416, "ai.dac.1520-queued-count", dac_416),
+    ACCU_ON_DEMAND(417, "ai.dac.adjacent-divider", dac_pair_full),
+    {421, "ai.dac.adjacent-divider-short", dac_pair_short},
 #if ACCU64_AI_SETUP_DIAGNOSTIC
     {AI_SETUP_ID, "ai.disabled-descriptor-setup", accu_ai_setup_case},
     {AI_BOOT_SETUP_ID, "AI disabled boot zero and ACK", accu_ai_boot_setup},
