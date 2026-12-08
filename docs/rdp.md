@@ -2209,6 +2209,40 @@ matched offsets as separate fields.
 
 [Console qualification](qualification.md#transient-depth-at-matched-current)
 
+#### Reciprocal scanout origin at matched CURRENT
+
+Build `rdp-second-yield-origin.z64` for the VI_ORIGIN contrast.
+It repeats the full publication matrix at physical `06D800` and
+`26D800` with identical scanout pixels. Command buffers stay
+at `048000` and `049000`. The four original color/depth
+placements, Z-write-off arms, fixed END, and Count schedule
+carry over. One fixed observation buffer serves all timed
+runs. The original command lists, render hashes and guards
+still verify.
+
+Each visit writes the selected origin and H_START at halfline
+522, lets a field settle and uses the same 190→192 launch
+anchor. VI_ORIGIN is read back before the trial and after
+completion. A preliminary live-wrap run warms the observer
+before the first scored release schedule. The second visit
+reverses the matrix. Both blank-H_START origins are controls.
+
+The v4 packet retains the +560 and +800 exact CURRENT
+samples and depth words. The decoder reports the absolute
+Count windows, visible minus blank at each origin, high
+minus low at matched visibility, and the difference between
+the two visible penalties. Each contrast requires all of
+its contributing cuts to have exact CURRENT and raw MI.DP
+clear. The same signed comparisons are available for the
+interval between the two cuts.
+
+```sh
+gmake -C tests/rdp_second_yield N64_INST=/path/to/pinned/libdragon rdp-second-yield-origin.z64
+python3 -B tools/check_rdp_second_yield.py report.bin --json decoded.json
+```
+
+[Console qualification](qualification.md#reciprocal-scanout-origin-at-matched-current)
+
 ### Incremental RSP END offers under scanout
 
 The standalone `rdp-rsp-offers.z64` runs a synthetic RSP producer
