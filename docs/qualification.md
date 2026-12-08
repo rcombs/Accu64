@@ -4589,6 +4589,64 @@ agree on all 873 stable IDs, with only the displayed revision
 changing in the default load image.
 [Fixture and decoder](rdp.md#intermediate-current-with-aa0-and-aa1)
 
+### Repeated texture uploads at pre-END cuts
+
+Two independent cold direct NTSC SummerCart64 boots of
+`f0328477d1cba747d5a591228110eaf0157bbfd4535a3483f7a0a3f802f7e836`
+passed all 32 measured arms and two warmups each, with an
+Expansion Pak, four neutral ports and libdragon `e356bf3f56f7`.
+Both blank halfline launches use the same mapped list and
+offer deadlines as `6c829067`. The original stream hash is
+`C29D9EA7`. The resident stream's hash is `0E8A70A7`, with
+the first 12 LoadBlock qwords replaced by NoOps. Both arms
+prime the same first-half texture before the paced work.
+The color and depth hashes, source texture hash, guards,
+accepted ENDs and raw DP acknowledgement all pass.
+
+For each of the six sampled cuts, the two streams reach
+the same CURRENT in all physical visits. The table pools
+both launch phases and boots. The TMEM column subtracts
+each arm's pre-launch baseline and then reports uploads
+minus NoOps in DPC_TMEM counter units.
+
+| Before END index | CURRENT from START, both streams | Extra TMEM counter ticks with uploads |
+| ---: | ---: | ---: |
+| 2 | 440 bytes | +34 |
+| 4 | 1,000 bytes | +34 |
+| 8 | 1,720 bytes | +68 |
+| 12 | 2,528 bytes | +102 |
+| 16 | 3,248 bytes | +136 |
+| 25 | 4,976 bytes | +238 to +320 |
+
+Replacing the 12 uploads advances terminal CURRENT by
+491–1,557 Count and raw MI.DP by 501–1,549 Count across
+both observers. The signed change in the terminal-to-DP
+tail is −793 to +790 Count. Substituting real reads for the
+dummy reads changes raw DP by −523 to +526 Count. The
+last END issue brackets differ by −7 to +7 Count between
+the uploads and NoOps.
+
+Selected ares `07f7bfc` (executable `be161b0ad9d9`) reads
+START+6,784 at the pre-final cut in both arms, 1,808 bytes
+ahead of this cartridge's console captures. The first
+of the six cuts already reads 240 bytes ahead. Both ares
+and Mupen core `909f72251692` complete the frame and guards
+with zero sampled TMEM counter differences and raw DP
+contrasts that include zero. The native captures use lock
+`610540fd6873`. The console retires the NoOp list sooner
+and has equal fetch progress at every measured pre-END
+cut. This bounds the contribution of these repeated
+uploads to the sampled cursor lead for this workload.
+
+The qualified AA/CURRENT load image still matches its
+archive. Exact paired apertures, wire captures and build
+pins for the companion are in
+`Accu64Validation/runs/f0328477d1cba747d5a591228110eaf0157bbfd4535a3483f7a0a3f802f7e836/`.
+The cold default batches for `a685554` and `cfb7380`
+agree on all 873 stable IDs. Their default load images
+differ only in the displayed revision.
+[Fixture and decoder](rdp.md#repeated-texture-uploads-at-pre-end-cuts)
+
 ## Visible graphics yield with mapped work unread
 
 ID 1158 matched on two independent cold SummerCart64 direct NTSC
