@@ -15,9 +15,15 @@ BASE = 0x500000
 CODE = 0x1a6c00
 ENABLE = 0x20000
 FUNCTIONAL_FLAGS = 0x1f
-TIMING_FLAGS = {32: "resident", 64: "long", 128: "short", 256: "refresh", 512: "page_order"}
+TIMING_FLAGS = {32: "resident", 64: "long", 128: "short", 256: "refresh", 512: "page_order",
+                1024: "spacing"}
 BANK = 0x10000
 HEADER, ROW = Struct(">42I"), Struct(">22I")
+SPACING_HEADER, SPACING_ROW = Struct(">2I"), Struct(">12I")
+SLOTS = (0, 0, 24, 56, 104, 120, 128, 136, 184, 248)
+PAGES = ("same_page", "next_page", "same_destination")
+SPACING_ADDRESSES = ((0x7e0, 0x7f0), (0x7f0, 0x800), (0x810, 0x800))
+SPACING_CASES = tuple(product(range(len(SLOTS)), range(len(PAGES)), range(4)))
 DEVICES = "control h_start v_start h_sync leap sp dp dp_start dp_end dp_current ai_len ai_status pi si mi".split()
 SHAPES = (
     ("long", 0x000, 65536, False, False),
@@ -59,20 +65,90 @@ def expected(shape, hot):
     return footprint, digest, last, BASE + address
 
 
+def word_tag(offset):
+    return 0xec53af27 ^ ((offset // 4 * 0x9e3779b9) & MASK)
+
+
+def decode_spacing(raw, faults):
+    completed, code = SPACING_HEADER.unpack_from(raw)
+    if completed != 2 * len(SPACING_CASES) or not 0x80000 <= code < 0xc0000 or code % 32:
+        faults.append(f"Spacing code or completion {code:#x}, {completed}/{2 * len(SPACING_CASES)}")
+    rows = {}
+    for i, w in enumerate(SPACING_ROW.iter_unpack(raw[SPACING_HEADER.size:])):
+        visit, arm = divmod(i, len(SPACING_CASES))
+        gap, page, hot = SPACING_CASES[arm]
+        sequence, failure, ri0, ri1, start, returned, request, stop, first, second, slots, seed = w
+        if not sequence:
+            continue
+        expected_sequence = arm + 1 if visit == 0 else 2 * len(SPACING_CASES) - arm
+        first_offset, second_offset = SPACING_ADDRESSES[page]
+        total = elapsed(stop, start)
+        ages = (elapsed(returned, start), elapsed(request, returned), elapsed(stop, request)) if gap else None
+        label = f"spacing {visit}/{gap}/{PAGES[page]}/{hot}"
+        if (sequence, failure, first, second, slots, seed) != (
+                expected_sequence, 0, word_tag(first_offset), word_tag(second_offset), SLOTS[gap],
+                word_tag(0x2000) ^ word_tag(0x2800)):
+            faults.append(f"{label}: sequence, work or tags")
+        if not 0 < total < 1024:
+            faults.append(f"{label}: outer Count bracket")
+        if (gap and (not ages[0] or not ages[2] or sum(ages) != total
+                     or not slots // 2 <= ages[1] <= slots // 2 + 16)
+                or not gap and (returned or request)):
+            faults.append(f"{label}: inner Count brackets")
+        if not ri0 & ENABLE or not ri1 & ENABLE or (ri0 ^ ri1) & ~BANK:
+            faults.append(f"{label}: refresh state")
+        rows[visit, gap, page, hot] = dict(
+            visit=visit, sequence=sequence, refresh="on", page=PAGES[page],
+            slots=slots, observer="inner" if gap else "outer_only",
+            first_hot=bool(hot & 1), next_hot=bool(hot & 2), failure=failure,
+            addresses=[BASE + first_offset, BASE + second_offset], words=[first, second], prime=seed,
+            count=[start, returned, request, stop] if gap else [start, stop],
+            ticks=total, first_return=ages[0] if gap else None, return_to_request=ages[1] if gap else None,
+            next_return=ages[2] if gap else None, refresh_words=[ri0, ri1])
+    return code, rows
+
+
+def spacing_comparisons(rows):
+    if len(rows) != 2 * len(SPACING_CASES):
+        return
+    for visit, gap in product(range(2), range(len(SLOTS))):
+        field = "next_return" if gap else "ticks"
+        pages = []
+        for page in range(len(PAGES)):
+            both_cold, first_hot, next_hot, both_hot = [rows[visit, gap, page, hot] for hot in range(4)]
+            continued = both_cold[field] - next_hot[field]
+            control = first_hot[field] - both_hot[field]
+            pages.append(dict(
+                layout=PAGES[page], addresses=both_cold["addresses"],
+                return_to_request=[s["return_to_request"] for s in (both_cold, first_hot, next_hot, both_hot)],
+                first_return=[s["first_return"] for s in (both_cold, first_hot, next_hot, both_hot)],
+                next_absolute=[s[field] for s in (both_cold, first_hot, next_hot, both_hot)],
+                next_cold_minus_hot_after_cold=continued, next_cold_minus_hot_after_hot=control,
+                cold_primary_interaction=continued - control))
+        yield dict(visit=visit, slots=SLOTS[gap], refresh="on",
+                   window="next_load" if gap else "both_loads", pages=pages,
+                   cross_minus_same=pages[1]["next_cold_minus_hot_after_cold"] -
+                   pages[0]["next_cold_minus_hot_after_cold"],
+                   cross_minus_same_destination=pages[1]["next_cold_minus_hot_after_cold"] -
+                   pages[2]["next_cold_minus_hot_after_cold"])
+
+
 def decode(raw):
     count = 2 * len(CASES)
-    if len(raw) != HEADER.size + count * ROW.size or raw[:4] != b"RFS1":
+    stream_end = HEADER.size + count * ROW.size
+    spacing_bytes = SPACING_HEADER.size + 2 * len(SPACING_CASES) * SPACING_ROW.size
+    if len(raw) not in (stream_end, stream_end + spacing_bytes) or raw[:4] != b"RFS1":
         raise ValueError("Unexpected refill stream packet size or magic")
     _, version, ready, failed, complete, tv, mem, base, code, low, high, prime, *devices = HEADER.unpack_from(raw)
     before, after = (dict(zip(DEVICES, devices[i:i + len(DEVICES)], strict=True)) for i in (0, len(DEVICES)))
     faults = []
     if (version, ready, failed & FUNCTIONAL_FLAGS, complete, tv, mem, base, code, low, high, prime) != (
-            1, 1, 0, count, 1, 0x800000, BASE, CODE, 0, 0, PRIME):
+            1 if len(raw) == stream_end else 2, 1, 0, count, 1, 0x800000, BASE, CODE, 0, 0, PRIME):
         faults.append(f"Guest verdict {failed:#x}, {complete}/{count} arms, setup or guards")
     if not quiet(before) or not quiet(after) or any(before[k] != after[k] for k in ("dp_start", "dp_end", "dp_current")):
         faults.append("Device state")
     rows = {}
-    for i, w in enumerate(ROW.iter_unpack(raw[HEADER.size:])):
+    for i, w in enumerate(ROW.iter_unpack(raw[HEADER.size:stream_end])):
         visit, index = divmod(i, len(CASES))
         shape, pause, hot, spaced = CASES[index]
         sequence = index + 1 if visit == 0 else 2 * len(CASES) - index
@@ -103,7 +179,9 @@ def decode(raw):
             lines=lines, address=base, last_address=address, signature=digest, last_word=last, prime=seed,
             count=[start, stop], ticks=duration, gate=[opened, closed], gate_ticks=scope, recovery=recovered,
             refresh_words=[ri0, ri1, ri2])
-    return dict(sha256=sha256(raw).hexdigest(), rows=rows, before=before, after=after, faults=faults,
+    spacing_code, spacing = decode_spacing(raw[stream_end:], faults) if len(raw) > stream_end else (None, {})
+    return dict(sha256=sha256(raw).hexdigest(), rows=rows, spacing=spacing, spacing_code=spacing_code,
+                before=before, after=after, faults=faults,
                 memory=mem, region=tv, base=BASE, code=CODE, guards=[low, high], verdict=failed,
                 timing_failures=[label for bit, label in TIMING_FLAGS.items() if failed & bit])
 
@@ -142,6 +220,10 @@ def main():
         report = decode(args.packet.read_bytes())
         rows = report.pop("rows")
         report["rows"] = list(rows.values())
+        spacing = report.pop("spacing")
+        if spacing:
+            report["spacing"] = list(spacing.values())
+            report["spacing_contrasts"] = list(spacing_comparisons(spacing))
         if len(rows) == 2 * len(CASES):
             report["contrasts"] = list(comparisons(rows))
             report["references"] = []
@@ -152,6 +234,12 @@ def main():
                     raise ValueError(f"Incomplete reference {path}")
                 report["references"].append(dict(sha256=reference["sha256"],
                     signed=[dict(key=key, count=r["ticks"] - other[key]["ticks"]) for key, r in rows.items()]))
+                if spacing and reference["spacing"].keys() == spacing.keys():
+                    fields = ("ticks", "first_return", "return_to_request", "next_return")
+                    comparison = report["references"][-1]
+                    comparison["spacing_signed"] = [dict(key=key, **{
+                        field: r[field] - reference["spacing"][key][field] for field in fields if r[field] is not None
+                    }) for key, r in spacing.items()]
         print(json.dumps(report, indent=2))
         if report["faults"]:
             parser.exit(1, "\n".join(report["faults"][:12]) + "\n")

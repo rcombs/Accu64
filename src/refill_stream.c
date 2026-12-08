@@ -18,7 +18,7 @@ enum {
     CASES = LONG_CASES + (SHAPES - 1) * SHORT_CASES,
     BAD_DEVICE = 1, BAD_DATA = 2, BAD_REFRESH = 4, BAD_CODE = 8, BAD_GUARD = 16,
     BAD_RESIDENT_TIME = 32, BAD_LONG_TIME = 64, BAD_SHORT_TIME = 128,
-    BAD_REFRESH_TIME = 256, BAD_PAGE_TIME = 512,
+    BAD_REFRESH_TIME = 256, BAD_PAGE_TIME = 512, BAD_SPACING_TIME = 1024,
     RI_BANK = 0x10000,
 };
 #define PRIME UINT32_C(0x731acb92)
@@ -46,16 +46,54 @@ struct row {
     uint32_t sequence, shape, pause, hot, spaced, address, footprint, lines, recovered, failed;
     struct sample sample;
 };
+enum { SAME_PAGE, CROSS_PAGE, SAME_DESTINATION, SPACING_PAGES };
+enum { FIRST_HOT = 1, NEXT_HOT = 2, SPACING_STATES = 4 };
+static const unsigned spacing_lines[SPACING_PAGES][2] = {
+    [SAME_PAGE] = {0x7e0, 0x7f0},
+    [CROSS_PAGE] = {0x7f0, 0x800},
+    [SAME_DESTINATION] = {0x810, 0x800},
+};
+/* Index zero uses the direct continuation and has no inner Count reads. */
+static const uint16_t spacing_slots[] = {0, 0, 24, 56, 104, 120, 128, 136, 184, SPACING_MAX_SLOTS};
+enum {
+    SPACING_GAPS = sizeof spacing_slots / sizeof *spacing_slots,
+    SPACING_CASES = SPACING_GAPS * SPACING_PAGES * SPACING_STATES,
+};
+struct spacing_plan {
+    const uint32_t *first, *next;
+    uint32_t hot;
+    const uint32_t *jump;
+};
+struct spacing_sample {
+    uint32_t start, returned, request, stop, first, next, work, prime;
+};
+struct spacing_row {
+    uint32_t sequence, failed, ri_before, ri_after;
+    struct spacing_sample sample;
+};
 struct stream_report {
     uint32_t magic, version, ready, failed, completed, tv, memory, base, code, low_guard, high_guard, prime;
     struct devices before, after;
     struct row rows[VISITS][CASES];
 };
-static struct stream_report packet ACCU_TRACE_STORAGE;
+struct spacing_report {
+    uint32_t completed, code;
+    struct spacing_row rows[VISITS][SPACING_CASES];
+};
+struct refill_report {
+    struct stream_report stream;
+    struct spacing_report spacing;
+};
+static struct stream_report stream ACCU_TRACE_STORAGE;
 
 extern const uint32_t accu_refill_stream_immediate[], accu_refill_stream_immediate_end[];
 extern const uint32_t accu_refill_stream_spaced[], accu_refill_stream_spaced_end[];
 extern void accu_refill_stream_run(const uint32_t *, const struct plan *, volatile struct sample *, const void *);
+
+extern const uint32_t accu_refill_spacing_code[], accu_refill_spacing_timed[];
+extern const uint32_t accu_refill_spacing_next[];
+extern void accu_refill_spacing_run(const struct spacing_plan *, volatile struct spacing_sample *,
+                                    const void *, const void *);
 
 static const struct {
     unsigned offset, lines, interleave, remote;
@@ -70,8 +108,16 @@ static const struct {
 
 _Static_assert(sizeof(struct sample) == SAMPLE_BYTES && offsetof(struct sample, ri_after) == SAMPLE_RI_AFTER &&
                sizeof(struct plan) == PLAN_BYTES && offsetof(struct plan, prime) == PLAN_PRIME, "Assembly layout");
-_Static_assert(sizeof(struct row) == 88 && sizeof(struct stream_report) == 7912, "Stream capture layout");
+_Static_assert(sizeof(struct row) == 88 && sizeof(struct stream_report) == 7912,
+               "Stream capture layout");
+_Static_assert(sizeof(struct spacing_sample) == SPACING_SAMPLE_BYTES &&
+               offsetof(struct spacing_sample, prime) == SPACING_PRIME &&
+               sizeof(struct spacing_plan) == SPACING_PLAN_BYTES &&
+               offsetof(struct spacing_plan, jump) == SPACING_JUMP, "Spacing assembly layout");
+_Static_assert(sizeof(struct spacing_row) == 48 && sizeof(struct refill_report) == 19440, "Spacing capture layout");
 ACCU_SCRATCH_CHECK(refill_code, STREAM_CODE_BYTES, 32);
+ACCU_SCRATCH_BEFORE(refill_code, probe_packet);
+_Static_assert(sizeof(struct refill_report) <= ACCU_probe_packet_BYTES, "Refill packet fits shared export");
 
 static void fence(void)
 {
@@ -203,7 +249,62 @@ static unsigned measure(volatile struct row *r, const uint32_t *arena, unsigned 
     return intact_code(code, body, words) ? 0 : BAD_CODE;
 }
 
-static void run(volatile struct stream_report *p, const uint32_t *base)
+static unsigned measure_spacing(volatile struct spacing_row *r, const uint32_t *base,
+                                unsigned gap, unsigned page, unsigned hot)
+{
+    const unsigned first = spacing_lines[page][0] / 4, next = spacing_lines[page][1] / 4;
+    const unsigned slots = spacing_slots[gap];
+    const struct spacing_plan plan = {
+        base + first, base + next, hot,
+        accu_refill_spacing_next - slots,
+    };
+    const uint32_t *const entry = gap ? accu_refill_spacing_timed : accu_refill_spacing_code;
+    const void *const prime = UncachedAddr(base + 0x2000 / 4);
+    r->ri_before = *ri;
+    if (!(r->ri_before & STREAM_RI_ENABLE))
+        return BAD_REFRESH;
+    accu_refill_spacing_run(&plan, &r->sample, entry, prime);
+    fence();
+    r->ri_after = *ri;
+
+    if (!(r->ri_after & STREAM_RI_ENABLE) || ((r->ri_before ^ r->ri_after) & ~RI_BANK))
+        return BAD_REFRESH;
+    const volatile struct spacing_sample *const sample = &r->sample;
+    if (sample->first != tag(first) || sample->next != tag(next) ||
+            sample->prime != (tag(0x2000 / 4) ^ tag(0x2800 / 4)) || sample->work != slots)
+        return BAD_DATA;
+
+    const uint32_t total = sample->stop - sample->start;
+    if (!total || total >= 1024)
+        return BAD_DATA;
+    if (!gap)
+        return sample->returned || sample->request ? BAD_DATA : 0;
+    const uint32_t after_first = sample->returned - sample->start;
+    const uint32_t after_second = sample->stop - sample->request;
+    const uint32_t spacing = sample->request - sample->returned;
+    return after_first && after_second && after_first + spacing + after_second == total &&
+           spacing >= slots / 2 && spacing <= slots / 2 + 16 ? 0 : BAD_DATA;
+}
+
+static __attribute__((noinline)) void run_spacing(volatile struct stream_report *p,
+                                                 volatile struct spacing_report *spacing, const uint32_t *base)
+{
+    spacing->code = PhysicalAddr(accu_refill_spacing_code);
+    for (unsigned visit = 0; visit < VISITS && !p->failed; ++visit)
+        for (unsigned step = 0; step < SPACING_CASES && !p->failed; ++step) {
+            const unsigned arm = visit ? SPACING_CASES - 1 - step : step;
+            const unsigned gap = arm / (SPACING_PAGES * SPACING_STATES);
+            const unsigned page = arm / SPACING_STATES % SPACING_PAGES, hot = arm % SPACING_STATES;
+            volatile struct spacing_row *const r = &spacing->rows[visit][arm];
+            r->sequence = visit * SPACING_CASES + step + 1;
+            r->failed = measure_spacing(r, base, gap, page, hot);
+            p->failed |= r->failed;
+            spacing->completed += !r->failed;
+        }
+}
+
+static void run(volatile struct stream_report *p, volatile struct spacing_report *spacing,
+                const uint32_t *base)
 {
     volatile uint32_t *const ram = UncachedAddr(base);
     volatile uint32_t *const prime = ram - PRIME_DISTANCE / 4;
@@ -229,6 +330,8 @@ static void run(volatile struct stream_report *p, const uint32_t *base)
             p->failed |= r->failed;
             p->completed += !r->failed;
         }
+    if (!p->failed)
+        run_spacing(p, spacing, base);
     for (unsigned i = 0; i < BYTES / 4; ++i)
         if (ram[i] != tag(i))
             p->failed |= BAD_GUARD;
@@ -305,6 +408,56 @@ static unsigned score(const volatile struct stream_report *p)
     return bad;
 }
 
+static int32_t next_count(const volatile struct spacing_row *row)
+{
+    return row->sample.stop - row->sample.request;
+}
+
+static __attribute__((noinline)) unsigned score_spacing(const volatile struct spacing_report *spacing)
+{
+    enum { BIAS = 1024 };
+    /* Score the short, near-64 and longer ages independently. Visits can
+       hit refresh during a cold demand, so retain every value and grade
+       the median of each measured age group. */
+    static const uint8_t groups[] = {1, 4, 8, SPACING_GAPS};
+    for (unsigned visit = 0; visit < VISITS; ++visit)
+        for (unsigned gap = 0; gap < SPACING_GAPS; ++gap)
+            for (unsigned page = 0; page < SPACING_PAGES; ++page) {
+                const unsigned arm = (gap * SPACING_PAGES + page) * SPACING_STATES;
+                const volatile struct spacing_row *const r = &spacing->rows[visit][arm];
+                if (!gap) {
+                    const volatile struct spacing_sample *const hot = &r[FIRST_HOT | NEXT_HOT].sample;
+                    if (!in_band(hot->stop - hot->start, (struct band){3, 4}))
+                        return BAD_SPACING_TIME;
+                } else {
+                    for (unsigned hot = 0; hot < SPACING_STATES; ++hot) {
+                        const volatile struct spacing_sample *const sample = &r[hot].sample;
+                        const int32_t age = sample->request - sample->returned - spacing_slots[gap] / 2;
+                        if (!in_band(age, (struct band){1, 2}) ||
+                                ((hot & FIRST_HOT) && sample->returned - sample->start != 2) ||
+                                ((hot & NEXT_HOT) && next_count(&r[hot]) != 2))
+                            return BAD_SPACING_TIME;
+                    }
+                }
+            }
+
+    for (unsigned group = 0; group + 1 < sizeof groups / sizeof *groups; ++group) {
+        uint32_t crossing[VISITS * SPACING_GAPS], primary[VISITS * SPACING_GAPS];
+        unsigned count = 0;
+        for (unsigned visit = 0; visit < VISITS; ++visit)
+            for (unsigned gap = groups[group]; gap < groups[group + 1]; ++gap) {
+                const volatile struct spacing_row *const r = &spacing->rows[visit][gap * SPACING_PAGES * SPACING_STATES];
+                const volatile struct spacing_row *const same = r + SAME_DESTINATION * SPACING_STATES;
+                crossing[count] = BIAS + next_count(r + CROSS_PAGE * SPACING_STATES) - next_count(same);
+                primary[count++] = BIAS + next_count(same) - next_count(same + FIRST_HOT);
+            }
+        if (!in_band(accu_twice_median(crossing, count) - 2 * BIAS, (struct band){4, 12}) ||
+                !in_band(accu_twice_median(primary, count) - 2 * BIAS, (struct band){-12, -4}))
+            return BAD_SPACING_TIME;
+    }
+    return 0;
+}
+
 static void test(struct accu_result *result)
 {
     const uint32_t *const reserved = accu_expansion_workspace(BASE - PRIME_DISTANCE,
@@ -318,11 +471,15 @@ static void test(struct accu_result *result)
     C0_WRITE_STATUS(C0_STATUS() & ~1u);
     previous_handler = register_exception_handler(on_fault);
     accu_on_cleanup(restore_devices);
-    memset(&packet, 0, sizeof packet);
-    data_cache_hit_writeback_invalidate(&packet, sizeof packet);
-    volatile struct stream_report *const p = UncachedAddr(&packet);
+    struct refill_report *const packet = (void *)ACCU_SCRATCH(probe_packet);
+    memset(packet, 0, sizeof *packet);
+    data_cache_hit_writeback_invalidate(packet, sizeof *packet);
+    volatile struct refill_report *const capture = UncachedAddr(packet);
+    memset(&stream, 0, sizeof stream);
+    data_cache_hit_writeback_invalidate(&stream, sizeof stream);
+    volatile struct stream_report *const p = UncachedAddr(&stream);
     p->magic = MAGIC;
-    p->version = 1;
+    p->version = 2;
     p->tv = get_tv_type();
     p->memory = get_memory_size();
     p->base = BASE;
@@ -330,7 +487,7 @@ static void test(struct accu_result *result)
     const bool parked = accu_probe_quiet_ntsc_video() && accu_ai_finish_empty();
     p->before = snapshot();
     if (parked && quiet(&p->before))
-        run(p, reserved + PRIME_DISTANCE / 4);
+        run(p, &capture->spacing, reserved + PRIME_DISTANCE / 4);
     else
         p->failed = BAD_DEVICE;
     p->after = snapshot();
@@ -338,10 +495,12 @@ static void test(struct accu_result *result)
             p->before.dp_current != p->after.dp_current)
         p->failed |= BAD_DEVICE;
     if (!p->failed)
-        p->failed = score(p);
-    p->ready = 1;
+        p->failed = score(p) | score_spacing(&capture->spacing);
+    memcpy((void *)&capture->stream, (const void *)p, sizeof stream);
     fence();
-    accu_probe_capture(ID, &packet, sizeof packet);
+    capture->stream.ready = 1;
+    fence();
+    accu_probe_capture(ID, packet, sizeof *packet);
     accu_exact(result, p->failed, 0);
 }
 

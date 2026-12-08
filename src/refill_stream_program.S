@@ -174,3 +174,108 @@ accu_refill_stream_run:
 
     body accu_refill_stream_immediate,0
     body accu_refill_stream_spaced,1
+
+    .section .text.accu_refill_spacing_run,"ax",@progbits
+    .balign 32
+    .globl accu_refill_spacing_run
+    .ent accu_refill_spacing_run
+accu_refill_spacing_run:
+    /* a0 = plan, a1 = uncached sample, a2 = entry, a3 = uncached prime. */
+    addiu   $sp,$sp,-32
+    sd      $ra,0($sp)
+    sd      $s0,8($sp)
+    move    $s0,$a1
+    move    $t9,$a2
+    move    $t6,$a3
+    lw      $t2,SPACING_HOT($a0)
+    lw      $a3,SPACING_JUMP($a0)
+    lw      $a1,SPACING_NEXT($a0)
+    lw      $a0,SPACING_FIRST($a0)
+
+    cache   0x15,0($a0)
+    cache   0x15,0($a1)
+    sync
+    andi    $t0,$t2,1
+    beqz    $t0,1f
+     andi   $t0,$t2,2
+    lw      $t1,0($a0)
+1:  beqz    $t0,2f
+     nop
+    lw      $t1,0($a1)
+2:  la      $t0,.Lspacing_launch
+    la      $t1,.Lspacing_run_end
+3:  cache   0x14,0($t0)
+    addiu   $t0,$t0,32
+    bne     $t0,$t1,3b
+     nop
+    la      $t0,accu_refill_spacing_code
+    la      $t1,accu_refill_spacing_code_end
+4:  cache   0x14,0($t0)
+    addiu   $t0,$t0,32
+    bne     $t0,$t1,4b
+     nop
+    sync
+    b       .Lspacing_launch
+     nop
+
+    .balign 32
+.Lspacing_launch:
+    /* Use the same uncached precondition after warming the controls. */
+    lw      $t0,0($t6)
+    lw      $t8,0x800($t6)
+    xor     $t8,$t8,$t0
+    move    $v1,$zero
+    move    $t3,$zero
+    jalr    $t9
+     move   $t2,$zero
+    sw      $v0,SPACING_START($s0)
+    sw      $v1,SPACING_RETURN($s0)
+    sw      $t3,SPACING_REQUEST($s0)
+    sw      $t4,SPACING_STOP($s0)
+    sw      $t7,SPACING_FIRST_WORD($s0)
+    sw      $t5,SPACING_NEXT_WORD($s0)
+    sw      $t2,SPACING_WORK($s0)
+    sw      $t8,SPACING_PRIME($s0)
+    ld      $ra,0($sp)
+    ld      $s0,8($sp)
+    jr      $ra
+     addiu  $sp,$sp,32
+    .balign 32
+.Lspacing_run_end:
+    .end accu_refill_spacing_run
+
+    .balign 32
+    .globl accu_refill_spacing_code,accu_refill_spacing_timed
+    .globl accu_refill_spacing_next
+accu_refill_spacing_code:
+    /* Direct continuation without the two inner timestamp reads. */
+    mfc0    $v0,$9
+    lw      $t7,0($a0)
+    xor     $t7,$t7,$zero
+    lw      $t5,0($a1)
+    xor     $t5,$t5,$zero
+    mfc0    $t4,$9
+    jr      $ra
+     nop
+    .balign 32
+accu_refill_spacing_timed:
+    mfc0    $v0,$9
+    lw      $t7,0($a0)
+    xor     $t7,$t7,$zero
+    mfc0    $v1,$9
+    jr      $a3
+     nop
+    /* Enter from the tail. Both LW instructions and every timestamp
+       keep their PC as the amount of register-only work changes. */
+    .rept SPACING_MAX_SLOTS
+    addiu   $t2,$t2,1
+    .endr
+accu_refill_spacing_next:
+    mfc0    $t3,$9
+    lw      $t5,0($a1)
+    xor     $t5,$t5,$zero
+    mfc0    $t4,$9
+    jr      $ra
+     nop
+    .balign 32
+accu_refill_spacing_code_end:
