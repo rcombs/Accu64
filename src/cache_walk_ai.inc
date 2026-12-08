@@ -1,6 +1,12 @@
+#define FIXTURE_BUFFER(name) ACCU_PROBE_BUFFER(name)
+#define FIXTURE_CLEAR(name) ACCU_PROBE_CLEAR_BUFFERS(name)
+
+#include "probe_devices.h"
+#include "probe_capture.h"
+#include "rdram_fixtures.h"
+
 #include <libdragon.h>
 #include <stdint.h>
-#include <usb.h>
 
 enum {
     MAGIC = 0x43574131, RECORDS = 128, STEPS = 4096, CACHE_BYTES = 8192,
@@ -19,8 +25,8 @@ enum { BAD_REGION = 1, BAD_DEVICE = 2, BAD_AI = 4, BAD_PHASE = 8,
 static volatile uint32_t *const vi = (void *)0xa4400000u, *const ai = (void *)0xa4500000u;
 static volatile const uint32_t *const mi = (void *)0xa4300008u;
 
-static _Alignas(CACHE_BYTES) uint32_t arena[ARENA_BYTES / 4];
-static _Alignas(CACHE_BYTES) uint32_t pcm[PCM_BYTES / 4 + 32];
+static _Alignas(CACHE_BYTES) uint32_t arena[ARENA_BYTES / 4] FIXTURE_BUFFER(PROBE_WORKSPACE);
+static _Alignas(CACHE_BYTES) uint32_t pcm[PCM_BYTES / 4 + 32] FIXTURE_BUFFER(PROBE_WORKSPACE);
 
 struct reading { uint32_t lo, value, hi; };
 struct edge { uint32_t lo, hi, previous, current; };
@@ -43,7 +49,8 @@ struct packet {
     struct trial trials[VISITS][STRIDES][PLACEMENTS][ORDERS][MODES];
 };
 _Static_assert(sizeof(struct packet) == 9384, "USB layout");
-static _Alignas(16) struct packet storage;
+#define storage (*(struct packet *)ACCU_SCRATCH(probe_packet))
+_Static_assert(sizeof storage <= ACCU_probe_packet_BYTES, "Probe packet scratch capacity");
 extern void accu_cpu_weighted_walk(uint32_t *, volatile struct walk *);
 
 static void sync_bus(void)
@@ -276,8 +283,16 @@ static void sweep(volatile struct packet *r)
         r->failed |= BAD_DEVICE;
 }
 
-int main(void)
+static void test(struct accu_result *result)
 {
+    if (get_tv_type() != TV_NTSC) {
+        accu_skip(result, ACCU_SKIP_TARGETED);
+        return;
+    }
+    if (!accu_probe_claim_ai_video(result))
+        return;
+    FIXTURE_CLEAR(PROBE_WORKSPACE);
+    memset(&storage, 0, sizeof storage);
     data_cache_hit_writeback_invalidate(&storage, sizeof storage);
     volatile struct packet *const r = UncachedAddr(&storage);
     r->magic = MAGIC;
@@ -291,7 +306,7 @@ int main(void)
     if (r->tv != TV_NTSC) {
         r->failed = BAD_REGION;
     } else {
-        disable_interrupts();
+        C0_WRITE_STATUS(C0_STATUS() & ~1u);
         uint32_t saved_vi[VI_REGS];
         for (unsigned i = 0; i < VI_REGS; ++i)
             saved_vi[i] = vi[i];
@@ -328,11 +343,9 @@ int main(void)
             vi[0] = saved_vi[0];
             sync_bus();
         }
-        enable_interrupts();
     }
     r->ready = 1;
     sync_bus();
-    if (usb_initialize())
-        usb_write(DATATYPE_RAWBINARY, &storage, sizeof storage);
-    for (;;) {}
+    accu_probe_capture(PROBE_ID, &storage, sizeof storage);
+    accu_exact(result, r->failed, 0);
 }

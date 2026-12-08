@@ -1,0 +1,2 @@
+#define accu_cpu_weighted_walk accu_cache_walk_ai_accu_cpu_weighted_walk
+#include "cache_walk_ai_work.inc"
