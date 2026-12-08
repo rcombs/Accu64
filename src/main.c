@@ -50,7 +50,7 @@
 
 enum { BOOT_REGISTER_ROWS = 17, ARENA_VARIANT_ROWS = 3, SHADE_CARRYOVER_ROWS = 1, GRAPHICS_RESUME_ROWS = 1, RETIRE_VI_ROWS = 2 };
 enum { CPU_INTEGER_ROWS = 17, SI_IRQ_WAIT_ROWS = 2, FROZEN_RDP_ROWS = 1 };
-enum { PROBE_ROWS = FROZEN_RDP_ROWS + 3 };
+enum { PROBE_ROWS = FROZEN_RDP_ROWS + 4 };
 #define MAX_TESTS (764 + PROBE_ROWS + ERET_TESTS + BOOT_REGISTER_ROWS + ARENA_VARIANT_ROWS + \
                    SHADE_CARRYOVER_ROWS + GRAPHICS_RESUME_ROWS + RETIRE_VI_ROWS + CPU_INTEGER_ROWS + \
                    SI_IRQ_WAIT_ROWS + RSP_STORE_ALIAS_INCLUDED + IFETCH_DEMAND_INCLUDED + MAP_END - MAP_FIRST + \
@@ -1045,6 +1045,7 @@ static bool usb_command(void)
 int main(void)
 {
     accu_boot_capture_runtime();
+    accu_boot_probe_capture();
     accu_guard_init();
     /* Main owns these rows until reset. Keep the table outside scratch
      * and the heap used to reserve physical DMA addresses. */

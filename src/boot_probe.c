@@ -25,6 +25,11 @@ void accu_boot_probe_unavailable(unsigned id)
     failures[id - ACCU_BOOT_PROBE_FIRST] = CAPTURE_MISSING;
 }
 
+void accu_boot_probe_capture(void)
+{
+    accu_boot_count_capture();
+}
+
 static void result(struct accu_result *out, unsigned id)
 {
     unsigned slot = id - ACCU_BOOT_PROBE_FIRST;
@@ -45,5 +50,6 @@ ACCU_TEST_TABLE(accu_boot_probe_tests) = {
     {ACCU_BOOT_DPC_START, "boot.dpc-start", dpc_start},
     {ACCU_BOOT_DPC_ALIAS, "boot.dpc-start.alias", dpc_alias},
     {ACCU_BOOT_DPC_NOP, "boot.dpc-start.nop", dpc_nop},
+    {ACCU_BOOT_COUNT, "cpu.count-write-and-deadline", accu_boot_count_test},
     {0},
 };
