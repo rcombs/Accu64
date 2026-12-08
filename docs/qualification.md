@@ -12134,6 +12134,77 @@ with the selected machine objects.
 The exact ROMs, raw captures, signed per-visit ranges and native
 median deviations are archived by the scored ROM SHA-256.
 
+
+### Sustained four-word clean refills
+
+ID 1505 ROM
+`ec1d0910ee05d43de2dd820ed554111f4ce7c3a33a65a964b432858b173d78e3`
+ran on direct SummerCart64 NTSC with Expansion Pak and four neutral
+ports. The timed body was copied to cached `801A6C00`. Its four
+LW offsets are `44`, `60`, `7C` and `98` in either template.
+Both consumer templates read the same words in each layout. The 65,536-line cold stream starts at physical
+`500000`. The resident arm repeats 256 warmed lines for the same
+loop length. The full loop timing includes dependent arithmetic.
+
+| Observation | CPU Count |
+| --- | ---: |
+| 65,536 lines, resident, immediate | 1,474,561 |
+| 65,536 lines, resident, spaced | 1,343,489 |
+| 65,536 lines, cold minus resident, immediate | 1,094,425…1,094,457 |
+| 65,536 lines, cold minus resident, spaced | 1,127,939…1,127,980 |
+| 65,536 lines, immediate minus spaced refill excess | −33,550…−33,483 |
+| 256 lines, off minus on refill excess, immediate | −63…−46 |
+| 256 lines, off minus on refill excess, spaced | −70…−36 |
+| 64 adjacent lines, paused interleaved minus ordered, immediate | 232…234 |
+| 64 adjacent lines, paused interleaved minus ordered, spaced | 186…187 |
+| 64 nonadjacent lines, paused interleaved minus ordered, immediate | 232…236 |
+| 64 nonadjacent lines, paused interleaved minus ordered, spaced | 184…189 |
+
+The 256-line and 64-line cases capture the refresh pause separately.
+Each hardware pause stays within 1,455–10,141 Count and is followed by
+at least 45 ms of recovery. The paused adjacent and nonadjacent
+interleaves retain an added refill cost with either consumer schedule.
+The distinct cold-minus-resident difference for page order is
+scored with refresh paused. The enabled cases score the ordered
+and interleaved costs independently and export their signed
+difference. A calibration boot of the first scored version measured
+261 Count with refresh enabled against its provisional 260 limit.
+The two contributing refill intervals passed their bands. This
+comparison used independently sampled refresh phase. The archive
+retains the failing capture and raw phases.
+
+Both pinned emulators ran the same scored ROM through the standard
+controller menu. They passed all 88 functional arms and report
+timing bits `0x3C0`. The resident periods match physical hardware
+exactly. With the immediate consumer, Ares reports 1,507,328 Count
+of cold-minus-resident excess and Mupen reports 1,540,096. The
+spaced consumer gives 1,540,096 in both. The signed immediate-minus-
+spaced refill interaction is −32,768 in Ares and zero in Mupen.
+Both report zero refresh and page-order contrasts. The measured
+durations and exact component identities are in the native receipts
+under lock `a49d2fc7bd84`.
+
+Four independent cold starts and two clean targeted reruns pass all
+88 arms. Each of the four full cold suites matches all 1,046 shared
+outcomes on unchanged main `ce19f50`. The original #798 and #799
+instruction bodies have identical machine code. A fresh seed-9
+shuffle also scores #1505 successfully before the LoadTile tests.
+
+The two ALL runs and three documented warm shuffles reproduce the
+same existing outcomes on main and the candidate. #1412 fails with
+bit `0x4` on the first warm ALL, followed by busy-device failures
+and skips. The affected runs report DPC `0C0` and #1505 rejects
+the setup with bit `0x1`, with zero timed arms. In the fresh seed-9
+shuffle #1413 encounters the matching legal-back failure. A
+separate targeted #1413 launch on unchanged main reproduces bit
+`0x4`. Those failures and skips remain in the transcripts.
+
+The ROMs, ELFs, raw and decoded packets, source, build pins and console
+transcripts are in
+`Accu64Validation/runs/ec1d0910ee05d43de2dd820ed554111f4ce7c3a33a65a964b432858b173d78e3/`.
+[Fixture and decoder](cpu.md#sustained-four-word-clean-refills)
+
+
 ## COP1 packing single-edge holdouts
 
 ROM SHA-256 `82e7e2176e69d8a54ee1222434bec8eb76ed2dc57b638bdf6296cfb55fb733b3`,
