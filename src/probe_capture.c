@@ -12,7 +12,7 @@ enum cache_short_profile accu_cache_short_profile;
 bool accu_frozen_queue_latches;
 bool accu_index_writeback_paired;
 bool accu_index_writeback_rsp;
-bool accu_dcache_zero_scale;
+uint8_t accu_dcache_zero_profile;
 
 static struct raw_capture last, boot[ACCU_BOOT_PROBE_ROWS];
 uint32_t accu_load_pipe_plan = 224;

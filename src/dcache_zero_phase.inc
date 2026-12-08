@@ -173,12 +173,21 @@ struct dcache_zero_phase_report {
 #define storage (*(struct dcache_zero_phase_report *)ACCU_SCRATCH(probe_packet))
 #ifdef ZERO_FIRST_STORE
 enum {
-    SCALE_MAGIC = 0x5a585331, SCALE_MODES = 2, SCALES = 2, SCALE_STATES = STATES + 1,
-    SCALE_LOAD = STATES, SCALE_PREP_LINE = HALF_LINE - 4, SCALE_CONSUME_XOR = 0x5e37,
+    SCALE_MAGIC = 0x5a585331, RING_MAGIC = 0x5a585231,
+    SCALE_MODES = 2, SCALES = 2, SCALE_LOAD = STATES, SCALE_STATES = STATES + 1,
+    RING_LOAD = SCALE_STATES, RING_SHAM, RING_STATES,
+    SCALE_PREP_LINE = HALF_LINE - 4, SCALE_CONSUME_XOR = 0x5e37,
 };
 static const unsigned advances[SCALES] = {0x100, 0x1c0};
 static const unsigned scale_delays[] = {152, 192, 232, 1312, 1632, 2272};
-enum { SCALE_PHASES = sizeof scale_delays / sizeof scale_delays[0] };
+static const unsigned ring_delays[] = {192, 232, 1632};
+enum {
+    SCALE_PHASES = sizeof scale_delays / sizeof scale_delays[0],
+    RING_PHASES = sizeof ring_delays / sizeof ring_delays[0],
+    SCALE_TRIALS = VISITS * SCALE_MODES * SCALES * SCALE_STATES * SCALE_PHASES,
+    RING_TRIALS = VISITS * SCALE_MODES * SCALES * RING_STATES * RING_PHASES,
+    RING_NODES = WINDOW_BYTES / LINE_BYTES,
+};
 struct scale_details {
     uint32_t sequence, requested, x_before, x_after, origin_before, origin_after,
         width_before, width_after, vertical_after, prep_lo, prep_beam, prep_hi;
@@ -188,16 +197,22 @@ struct scale_trial {
     struct row row;
     struct scale_details scale;
 };
-typedef struct scale_trial scale_rows_t[VISITS][SCALE_MODES][SCALES][SCALE_STATES][SCALE_PHASES];
-#define scale_rows (*(volatile scale_rows_t *)UncachedAddr( \
+#define scale_rows ((volatile struct scale_trial *)UncachedAddr( \
     ACCU_SCRATCH(probe_packet) + offsetof(typeof(storage), rows)))
-_Static_assert(offsetof(typeof(storage), rows) + sizeof(scale_rows_t) <= ACCU_probe_packet_BYTES,
+_Static_assert(RING_TRIALS <= SCALE_TRIALS &&
+               offsetof(typeof(storage), rows) + SCALE_TRIALS * sizeof(struct scale_trial) <= ACCU_probe_packet_BYTES,
                "Scale capture storage");
 _Static_assert(sizeof(struct scale_trial) == 244, "Scale wire format");
 /* The 640 output dots traverse at most 280 of 320 backed source
  * pixels. Both X offsets are zero and keep room for filter taps. */
 _Static_assert(640 * 0x1c0 / 1024 + 8 < 320, "Horizontal sample coverage fits in a row");
 extern unsigned accu_dcache_zero_scale_load(uint32_t *, uint32_t *, volatile struct sample *);
+extern unsigned accu_dcache_zero_scale_ring(uint32_t *, uint32_t *, volatile struct sample *, bool);
+
+static uint32_t ring_pointer(const volatile uint32_t *base, unsigned node)
+{
+    return (uintptr_t)base + (node % RING_NODES) * LINE_BYTES;
+}
 #endif
 _Static_assert(sizeof storage <= ACCU_probe_packet_BYTES, "Probe packet scratch capacity");
 
@@ -269,6 +284,12 @@ static unsigned measure(volatile struct row *r, unsigned mode, unsigned state, u
         target[i] = OLD_FILL;
         alias[i] = OLD_VICTIM;
     }
+#ifdef ZERO_FIRST_STORE
+    const bool ring = scale && state >= RING_LOAD;
+    if (ring)
+        for (unsigned node = 0; node < RING_NODES; ++node)
+            target[node * LINE_BYTES / 4] = ring_pointer(target, node + 1);
+#endif
     for (unsigned i = 0; i < GUARDS; ++i) {
         before[i] = 0x523d6ac0u + i;
         after[i] = 0x4105f8b0u + i;
@@ -320,7 +341,7 @@ static unsigned measure(volatile struct row *r, unsigned mode, unsigned state, u
         return BAD_DEVICE;
 
 #ifdef ZERO_FIRST_STORE
-    const bool uncached = scale && state == SCALE_LOAD;
+    const bool single_load = scale && state == SCALE_LOAD;
     if (scale) {
         scale->before = prior;
         scale->x_before = vi[12];
@@ -357,8 +378,10 @@ static unsigned measure(volatile struct row *r, unsigned mode, unsigned state, u
         return BAD_REFRESH;
 #else
 #ifdef ZERO_FIRST_STORE
-    const unsigned work_failed = uncached ? accu_dcache_zero_scale_load(destination, victim_lines, &r->timing)
-                                         : zero_phase_work(destination, victim_lines, &r->timing, state);
+    const unsigned work_failed = ring
+        ? accu_dcache_zero_scale_ring(destination, victim_lines, &r->timing, state == RING_SHAM)
+        : single_load ? accu_dcache_zero_scale_load(destination, victim_lines, &r->timing)
+                      : zero_phase_work(destination, victim_lines, &r->timing, state);
     if (work_failed)
 #else
     if (zero_phase_work(destination, victim_lines, &r->timing, state))
@@ -400,14 +423,19 @@ static unsigned measure(volatile struct row *r, unsigned mode, unsigned state, u
      * instructions but leaves the untargeted alias entirely untouched. */
     unsigned fill_errors = 0, alias_errors = 0, guards = 0;
 #ifdef ZERO_FIRST_STORE
-    const uint32_t final_fill = uncached ? OLD_FILL : 0;
-    const bool alias_prepared = state && !uncached;
+    const uint32_t final_fill = single_load || ring ? OLD_FILL : 0;
+    const bool alias_prepared = state && !single_load && !ring;
 #else
     const uint32_t final_fill = 0;
     const bool alias_prepared = state;
 #endif
     for (unsigned i = 0; i < WINDOW_BYTES / 4; ++i) {
-        fill_errors += target[i] != final_fill;
+        uint32_t expected_fill = final_fill;
+#ifdef ZERO_FIRST_STORE
+        if (ring && i % (LINE_BYTES / 4) == 0)
+            expected_fill = ring_pointer(target, i / (LINE_BYTES / 4) + 1);
+#endif
+        fill_errors += target[i] != expected_fill;
         const uint32_t expected = alias_prepared && i % (LINE_BYTES / 4) == 0 ? VICTIM_TAG : OLD_VICTIM;
         alias_errors += alias[i] != expected;
     }
@@ -422,7 +450,13 @@ static unsigned measure(volatile struct row *r, unsigned mode, unsigned state, u
     r->alias_errors = alias_errors;
     r->guard_errors = guards;
 #ifdef ZERO_FIRST_STORE
-    if (uncached) {
+    if (ring)
+        return fill_errors || alias_errors || guards ||
+               r->timing.alias_start != ring_pointer(target, 1) ||
+               r->timing.alias_end != ring_pointer(target, PREFIX_LINES) ||
+               r->timing.target_start != ring_pointer(target, RING_NODES) ||
+               r->timing.target_end != ring_pointer(target, 0) ? BAD_DATA : 0;
+    if (single_load) {
         r->timing.target_start = target[0];
         r->timing.target_end = target[(WINDOW_BYTES - LINE_BYTES) / 4];
         return fill_errors || alias_errors || guards || r->timing.alias_start != OLD_FILL ||
@@ -457,23 +491,25 @@ static void measure_crossings(volatile typeof(storage) *r)
 #endif
 
 #ifdef ZERO_FIRST_STORE
-static void measure_scales(volatile typeof(storage) *r)
+static void measure_scales(volatile typeof(storage) *r, bool ring)
 {
     unsigned sequence = 0;
-    const unsigned phases = SCALE_PHASES;
-    const unsigned count = SCALE_MODES * SCALES * SCALE_STATES * phases;
+    const unsigned *const phase_delays = ring ? ring_delays : scale_delays;
+    const unsigned phases = ring ? RING_PHASES : SCALE_PHASES;
+    const unsigned states = ring ? RING_STATES : SCALE_STATES;
+    const unsigned count = SCALE_MODES * SCALES * states * phases;
     for (unsigned visit = 0; visit < VISITS; ++visit)
         for (unsigned step = 0; step < count; ++step) {
             const unsigned arm = visit ? count - 1 - step : step;
             const unsigned phase = arm % phases;
-            const unsigned state = arm / phases % SCALE_STATES;
-            const unsigned rate = arm / (phases * SCALE_STATES) % SCALES;
-            const unsigned mode = arm / (phases * SCALE_STATES * SCALES);
-            volatile struct scale_trial *const trial = &scale_rows[visit][mode][rate][state][phase];
+            const unsigned state = arm / phases % states;
+            const unsigned rate = arm / (phases * states) % SCALES;
+            const unsigned mode = arm / (phases * states * SCALES);
+            volatile struct scale_trial *const trial = &scale_rows[visit * count + arm];
             trial->scale.sequence = ++sequence;
             trial->scale.requested = advances[rate];
             /* Gate slot 2 is the unshifted visible window. */
-            trial->row.failure = measure(&trial->row, mode * 2, state, scale_delays[phase], &trial->scale);
+            trial->row.failure = measure(&trial->row, mode * 2, state, phase_delays[phase], &trial->scale);
             r->failures |= trial->row.failure;
             r->complete += !trial->row.failure;
         }
@@ -499,16 +535,18 @@ static void test(struct accu_result *result)
 #endif
     size_t capture_bytes = sizeof storage;
 #ifdef ZERO_FIRST_STORE
-    if (accu_dcache_zero_scale)
-        capture_bytes = offsetof(typeof(storage), rows) + sizeof(scale_rows_t);
+    const bool ring = accu_dcache_zero_profile == ACCU_ZERO_RING;
+    if (accu_dcache_zero_profile)
+        capture_bytes = offsetof(typeof(storage), rows) +
+                        (ring ? RING_TRIALS : SCALE_TRIALS) * sizeof(struct scale_trial);
 #endif
     memset(&storage, 0, capture_bytes);
     data_cache_hit_writeback_invalidate(&storage, capture_bytes);
     volatile typeof(storage) *const r = UncachedAddr(&storage);
     r->magic = MAGIC;
 #ifdef ZERO_FIRST_STORE
-    if (accu_dcache_zero_scale)
-        r->magic = SCALE_MAGIC;
+    if (accu_dcache_zero_profile)
+        r->magic = ring ? RING_MAGIC : SCALE_MAGIC;
 #endif
     r->version = 1;
     r->tv = get_tv_type();
@@ -553,8 +591,8 @@ static void test(struct accu_result *result)
             measure_crossings(r);
 #else
 #ifdef ZERO_FIRST_STORE
-        if (accu_dcache_zero_scale)
-            measure_scales(r);
+        if (accu_dcache_zero_profile)
+            measure_scales(r, ring);
         else
 #endif
 #ifdef ZERO_ORIGIN

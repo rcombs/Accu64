@@ -121,7 +121,8 @@ enum cache_short_profile { CACHE_SHORT_DEFAULT, CACHE_SHORT_REGIONS, CACHE_SHORT
 extern bool accu_frozen_queue_latches;
 extern bool accu_index_writeback_paired;
 extern bool accu_index_writeback_rsp;
-extern bool accu_dcache_zero_scale;
+enum { ACCU_ZERO_DEFAULT, ACCU_ZERO_SCALE, ACCU_ZERO_RING };
+extern uint8_t accu_dcache_zero_profile;
 extern enum cache_short_profile accu_cache_short_profile;
 
 void accu_probe_clear(void);
