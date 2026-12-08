@@ -397,6 +397,25 @@ python3 -B tools/check_cached_word_pair.py report.bin --check-timing --json deco
 
 [Console qualification](qualification.md#cached-word-pair-issue)
 
+### Same-word load pairs
+
+The extended packet adds a separate same-word `LW→LW` scope.
+One arm names the same base register in both instructions.
+The other copies the base into a second register before Count.
+Both loads write distinct destination registers and read the
+same cached word at `80027480`. A same-word `NOP→LW` control
+keeps the second load and instruction count fixed. Each arm
+has adjacent and spaced variants with the same four visits
+as the original matrix.
+
+The v2 packet retains both loaded values and the cached word,
+neighbor and backing guards. Older packets retain the original
+matrix. Use `--scope same-word` to grade the added cases or
+`--scope original` to grade the original matrix. Both selections
+still check all data and device witnesses in the packet.
+
+[Same-word console qualification](qualification.md#same-word-load-pairs)
+
 ## Cached zero-fill across a VI H_START write
 
 The standalone probe fills 256 KiB through KSEG0 with an original
