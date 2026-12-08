@@ -115,6 +115,7 @@ static void load_tile(void)
 
 static void prepare(void)
 {
+    used = 0;
     volatile uint32_t *const f = UncachedAddr(color);
     for (unsigned i = 0; i < sizeof color / sizeof *color; ++i)
         f[i] = (i < 16 || i >= 16 + WIDTH * HEIGHT / 2) ? guard : sentinel;
