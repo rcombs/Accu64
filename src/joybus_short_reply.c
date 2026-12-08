@@ -12,7 +12,10 @@ enum {
     ROWS = 6,
 };
 
-enum outcome { COMPLETE, NOT_NTSC, SI_OWNED, EXCHANGE_FAILED, NEED_FOUR_PADS, BAD_INFO };
+enum outcome {
+    COMPLETE, NOT_NTSC, SI_OWNED, EXCHANGE_FAILED, NEED_FOUR_PADS, BAD_INFO,
+    NEED_SHORT_REPLAY, BAD_READBACK, BAD_TIMING,
+};
 
 struct transfer {
     uint32_t address, issue_lo, issue_hi, busy_lo, busy_hi, irq_lo, irq_hi;
@@ -54,6 +57,80 @@ static void stage_packet(volatile uint32_t *packet, unsigned command)
     for (unsigned i = 9; i < WORDS - 1; ++i)
         packet[i] = 0;
     packet[WORDS - 1] = 1;
+}
+
+static bool check_info(void)
+{
+    uint32_t expected[WORDS];
+    stage_packet(expected, 0);
+    if (memcmp(report.rows[0].packet, expected, sizeof expected))
+        return false;
+    const uint32_t *info = report.rows[1].packet;
+    for (unsigned port = 0; port < PORTS; ++port) {
+        if (report.connected & (1u << port))
+            expected[2 * port + 1] = (info[2 * port + 1] & 0xffffff00u) | 0xff;
+        else
+            expected[2 * port] |= 0x8000;
+    }
+    expected[WORDS - 1] = 0;
+    return !memcmp(info, expected, sizeof expected);
+}
+
+static enum outcome check_reads(void)
+{
+    static const uint32_t replies[][PORTS] = {
+        {0x00000321, 0x00000732, 0x00000b43, 0x00000f54},
+        {0x00001231, 0x00001742, 0x00001b53, 0x00001f64},
+        {0x000021a1, 0x000026b2, 0x00002bc3, 0x00002ed4},
+    };
+    static const unsigned masks[][3] = {{0, 4, 7}, {0, 4, 15}, {0, 4, 15}, {0, 12, 15}};
+    /* Direct SC64 reference Count bands for the measured short READ. */
+    static const unsigned timing[][2] = {{63624, 63680}, {66143, 66215}, {58498, 58558}, {61041, 61118}};
+    uint32_t command[WORDS];
+    stage_packet(command, 1);
+    if (memcmp(report.rows[2].packet, command, sizeof command))
+        return BAD_READBACK;
+
+    bool short_reply = false;
+    for (unsigned visit = 0; visit < 3; ++visit) {
+        const uint32_t *actual = report.rows[3 + visit].packet;
+        for (unsigned port = 0; port < PORTS; ++port) {
+            const uint32_t frame = actual[2 * port];
+            if (frame != command[2 * port] && frame != (command[2 * port] | 0x4000))
+                return BAD_READBACK;
+            short_reply |= (frame & 0x4000) != 0;
+        }
+        if (memcmp(actual + 2 * PORTS, command + 2 * PORTS, (WORDS - 2 * PORTS - 1) * 4) ||
+            actual[WORDS - 1])
+            return BAD_READBACK;
+    }
+    if (!short_reply)
+        return NEED_SHORT_REPLAY;
+
+    for (unsigned arm = 0; arm < sizeof masks / sizeof *masks; ++arm) {
+        uint32_t expected[WORDS];
+        memcpy(expected, command, sizeof expected);
+        expected[WORDS - 1] = 0;
+        bool match = true;
+        for (unsigned visit = 0; visit < 3 && match; ++visit) {
+            for (unsigned port = 0; port < PORTS; ++port) {
+                const bool short_port = masks[arm][visit] & (1u << port);
+                uint32_t reply = replies[visit][port];
+                if (arm >= 2 && visit == 1 && port == 3)
+                    reply = 0x00001f54;
+                expected[2 * port] = command[2 * port] | (short_port ? 0x4000 : 0);
+                expected[2 * port + 1] = short_port
+                    ? (reply & 0xffffff00u) | (expected[2 * port + 1] & 0xff) : reply;
+            }
+            match = !memcmp(expected, report.rows[3 + visit].packet, sizeof expected);
+        }
+        if (match) {
+            const struct transfer *measured = &report.rows[arm >= 2 ? 4 : 5];
+            return measured->irq_hi >= timing[arm][0] &&
+                   measured->irq_lo <= timing[arm][1] + measured->issue_hi ? COMPLETE : BAD_TIMING;
+        }
+    }
+    return BAD_READBACK;
 }
 
 static __attribute__((noinline)) bool transfer(unsigned op, volatile uint32_t *packet)
@@ -135,6 +212,8 @@ static enum outcome run(volatile uint32_t *packet)
         if (channel[4] != 0x05 || channel[5] != 0)
             report.unsupported |= 1u << p;
     }
+    if (!check_info())
+        return BAD_INFO;
     if (report.connected != 15 || report.unsupported)
         return NEED_FOUR_PADS;
 
@@ -149,7 +228,7 @@ static enum outcome run(volatile uint32_t *packet)
     for (unsigned visit = 0; visit < 3; ++visit)
         if (!transfer(RD64B, packet))
             return EXCHANGE_FAILED;
-    return COMPLETE;
+    return check_reads();
 }
 
 static void restore_si(void)
@@ -190,13 +269,16 @@ static void test(struct accu_result *result)
     for (unsigned i = 0; i < report.operations; ++i) {
         const struct transfer *row = &report.rows[i];
         const uint32_t checked_status = SI_BUSY | SI_ERROR | SI_IRQ;
-        failed |= row->bad_guards || row->cursor != row->address + 56 ||
+        failed |= row->bad_guards || (row->address & 63) || row->cursor != row->address + 56 ||
+                  row->issue_lo || !row->issue_hi || row->issue_hi >= 1000 ||
+                  !row->busy_hi || row->busy_lo > row->busy_hi || row->busy_hi >= 141000 ||
+                  !row->irq_hi || row->irq_lo > row->irq_hi || row->irq_hi >= 141000 || (row->pre_mi & MI_SI) ||
                   (row->pre_status & checked_status) != inherited_error ||
                   (row->final_status & checked_status) != (SI_IRQ | inherited_error) ||
                   !(row->final_mi & MI_SI) || (row->ack_mi & MI_SI) ||
                   (row->ack_status & checked_status) != inherited_error;
     }
-    if (!failed && outcome == NEED_FOUR_PADS)
+    if (!failed && (outcome == NEED_FOUR_PADS || outcome == NEED_SHORT_REPLAY))
         accu_skip(result, ACCU_SKIP_TARGETED);
     else
         accu_exact(result, outcome | (failed << 8), COMPLETE);

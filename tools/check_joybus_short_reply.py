@@ -22,6 +22,8 @@ MIXED_WORDS = (WORDS[0], (*WORDS[1][:3], (WORDS[1][3] & ~0xff) | P4_SEED_BYTE), 
 MIXED_MASKS = (4, 12)
 LEGACY_MASKS = (7, 15)
 NEED_FOUR_PADS = 4
+NEED_SHORT_REPLAY = 6
+BAD_TIMING = 8
 # Direct SC64, two independent boots per width with the supplied tape.
 MI_SI_BANDS = {4: [58498, 58558], 7: [63624, 63680], 12: [61041, 61118], 15: [66143, 66215]}
 
@@ -149,9 +151,12 @@ def check(report, mask=None):
         if mask is not None:
             errors.append("The programmed four-port replay needs four detected standard controllers")
         return "controllers", errors
-    if (report["outcome"] != 0 or tuple(rows) != OPERATIONS or report["connected"] != 15
+    if (report["outcome"] not in (0, NEED_SHORT_REPLAY, BAD_TIMING)
+            or tuple(rows) != OPERATIONS or report["connected"] != 15
             or report["unsupported"]):
         return "incomplete", errors + ["Incomplete four-port probe"]
+    if report["outcome"] == NEED_SHORT_REPLAY and mask is not None:
+        errors.append("The ROM did not detect the programmed short replies")
     base = command_packet(1)
     if bytes.fromhex(rows["read_write"]["pif"]) != base:
         errors.append("READ command buffer changed on WR64B")
