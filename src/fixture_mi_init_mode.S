@@ -1,0 +1,3 @@
+#define mi_init_probe accu_mi_init_mode_mi_init_probe
+#define mi_init_probe_end accu_mi_init_mode_mi_init_probe_end
+#include "mi_init_mode_work.inc"

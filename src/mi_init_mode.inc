@@ -1,6 +1,9 @@
+#include "probe_devices.h"
+#include "probe_capture.h"
+#include "rdram_fixtures.h"
+
 #include <libdragon.h>
 #include <stdint.h>
-#include <usb.h>
 
 enum {
     MAGIC = 0x4d494d31, VISITS = 4, ARMS = 8, LENGTH = 15,
@@ -32,12 +35,14 @@ struct row {
     struct sample sample;
     uint32_t mi_intr, dpc_current, dpc_status, sp_status, scratch_errors;
 };
-static _Alignas(16) struct {
+struct mi_init_mode_report {
     uint32_t magic, version, ready, failed, tv, ram, complete, incoming_mode, setup_mode;
     struct quiet before, after;
     uint32_t list, dp_pending, dp_acked, code_words, code_errors;
     struct row row[VISITS][ARMS];
-} report;
+};
+#define report (*(struct mi_init_mode_report *)ACCU_SCRATCH(probe_packet))
+_Static_assert(sizeof report <= ACCU_probe_packet_BYTES, "Probe packet scratch capacity");
 _Static_assert(sizeof report == 1984, "MI INIT readback packet layout");
 _Static_assert(sizeof(struct sample) == 28, "IMEM kernel stores seven words");
 
@@ -125,9 +130,16 @@ static uint32_t close_mode(void)
     return mode;
 }
 
-int main(void)
+static void test(struct accu_result *result)
 {
-    disable_interrupts();
+    if (get_tv_type() != TV_NTSC) {
+        accu_skip(result, ACCU_SKIP_TARGETED);
+        return;
+    }
+    if (!accu_probe_claim_rdp_sp_video(result))
+        return;
+    memset(&report, 0, sizeof report);
+    C0_WRITE_STATUS(C0_STATUS() & ~1u);
     const uint32_t incoming = mi[0];
     const uint32_t prepared = close_mode();
     report.magic = MAGIC;
@@ -161,11 +173,10 @@ int main(void)
     report.after = state();
     if (!idle(report.after) || report.after.mode != LENGTH)
         report.failed |= BAD_RESTORE;
-    enable_interrupts();
     data_cache_hit_writeback(&report, sizeof report);
     report.ready = 1;
     data_cache_hit_writeback(&report, 16);
-    if (usb_initialize())
-        usb_write(DATATYPE_RAWBINARY, &report, sizeof report);
-    for (;;) {}
+    data_cache_hit_writeback(&report, sizeof report);
+    accu_probe_capture(PROBE_ID, &report, sizeof report);
+    accu_exact(result, report.failed, 0);
 }
