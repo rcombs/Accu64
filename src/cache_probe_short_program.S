@@ -14,7 +14,7 @@
     sw      $t5,\offset($a0)
     .endm
 
-    .macro short_work name, extra
+    .macro short_work name, extra, retouch
     .balign 32
     .globl \name, \name\()_end
     .ent \name
@@ -52,6 +52,29 @@
     sync
     mfc0    $t5,$9
     sw      $t5,SHORT_PRIME_END($a0)
+
+    .if \retouch
+    /* Complete diagnostic writes before the selected uncached read.
+       Retain its value and times in registers through both timed loads.
+       The extra block is 64 bytes to preserve their cache-line offsets. */
+    lw      $v0,SHORT_RETOUCH_ADDRESS($a0)
+    lw      $v1,SHORT_RETOUCH_TARGET($a0)
+    sync
+5:
+    mfc0    $t5,$9
+    subu    $t6,$t5,$v1
+    bltz    $t6,5b
+     nop
+    mfc0    $t5,$9
+    lw      $t0,0($v0)
+    or      $t0,$t0,$zero
+    mfc0    $t6,$9
+    mthi    $t5
+    mtlo    $t6
+    nop
+    nop
+    nop
+    .endif
 
 3:
     mfc0    $t5,$9
@@ -98,6 +121,13 @@
     sw      $t8,SHORT_DEMAND_RETURN($a0)
     sw      $v0,SHORT_PRIMARY_VALUE($a0)
     sw      $v1,SHORT_DEMAND_VALUE($a0)
+    .if \retouch
+    mfhi    $t5
+    mflo    $t6
+    sw      $t5,SHORT_RETOUCH_LO($a0)
+    sw      $t6,SHORT_RETOUCH_HI($a0)
+    sw      $t0,SHORT_RETOUCH_VALUE($a0)
+    .endif
     sample_tag $t1,SHORT_PRIMARY_TAG_AFTER
     sample_tag $t2,SHORT_DEMAND_TAG_AFTER
     lw      $t5,8($t9)
@@ -111,5 +141,7 @@
     .end \name
     .endm
 
-    short_work accu_cache_short_work,0
-    short_work accu_cache_short_delay,1
+    short_work accu_cache_short_work,0,0
+    short_work accu_cache_short_delay,1,0
+    short_work accu_cache_retouch_work,0,1
+    short_work accu_cache_retouch_delay,1,1

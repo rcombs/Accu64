@@ -117,7 +117,8 @@ enum {
     ACCU_ROM_PROBE_END = ACCU_SP_DMA_CACHE_VICTIM + 1,
 };
 
-extern bool accu_cache_short_regions;
+enum cache_short_profile { CACHE_SHORT_DEFAULT, CACHE_SHORT_REGIONS, CACHE_SHORT_RETOUCH };
+extern enum cache_short_profile accu_cache_short_profile;
 
 void accu_probe_clear(void);
 void accu_probe_capture_boot(unsigned id, const void *data, size_t bytes);

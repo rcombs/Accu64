@@ -1040,8 +1040,14 @@ static bool usb_command(void)
             id = id * 10 + (unsigned)(*digits - '0');
         unsigned index = !*digits || (run && *digits == ' ') ? find_test(id) : row_count;
         if (index < row_count) {
-            const bool cache_regions = run && id == CACHE_VICTIM_SHORT && !strcmp(digits, " regions");
-            if (*digits && !cache_regions) {
+            enum cache_short_profile cache_profile = CACHE_SHORT_DEFAULT;
+            if (run && id == CACHE_VICTIM_SHORT) {
+                if (!strcmp(digits, " regions"))
+                    cache_profile = CACHE_SHORT_REGIONS;
+                else if (!strcmp(digits, " retouch"))
+                    cache_profile = CACHE_SHORT_RETOUCH;
+            }
+            if (*digits && cache_profile == CACHE_SHORT_DEFAULT) {
                 const char *address = digits + 1;
                 if (!strncmp(address, "0x", 2))
                     address += 2;
@@ -1060,9 +1066,9 @@ static bool usb_command(void)
             rotating = false;
             show_summary = false;
             if (run) {
-                accu_cache_short_regions = cache_regions;
+                accu_cache_short_profile = cache_profile;
                 rerun(index);
-                accu_cache_short_regions = false;
+                accu_cache_short_profile = CACHE_SHORT_DEFAULT;
                 accu_memory_map_select(id, 0);
                 if (id == ACCU_RDP_LOAD_PIPE_STATUS)
                     accu_load_pipe_select_plan(0);

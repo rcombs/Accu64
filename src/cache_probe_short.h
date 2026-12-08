@@ -24,4 +24,12 @@
 #define SHORT_BACKING_AFTER 76
 #define SHORT_TIMED_BYTES 80
 
+/* Version 6 appends the retouch record after the original trial. All
+ * offsets in this group are relative to the timed part of the trial. */
+#define SHORT_RETOUCH_ADDRESS 116
+#define SHORT_RETOUCH_TARGET 120
+#define SHORT_RETOUCH_LO 124
+#define SHORT_RETOUCH_HI 128
+#define SHORT_RETOUCH_VALUE 132
+
 #endif
