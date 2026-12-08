@@ -1,0 +1,3 @@
+#define producer_code accu_rdp_rsp_offers_producer_code
+#define producer_code_end accu_rdp_rsp_offers_producer_code_end
+#include "rdp_rsp_offers_work.inc"

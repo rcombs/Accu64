@@ -1,8 +1,14 @@
-#include "producer.h"
+#define FIXTURE_BUFFER(name) ACCU_PROBE_BUFFER(name)
+#define FIXTURE_CLEAR(name) ACCU_PROBE_CLEAR_BUFFERS(name)
+
+#include "probe_devices.h"
+#include "probe_capture.h"
+#include "rdram_fixtures.h"
+
+#include "../tests/rdp_rsp_offers/producer.h"
 
 #include <libdragon.h>
 #include <stdint.h>
-#include <usb.h>
 
 enum {
     MAGIC = 0x524f4631, VISITS = 3, PHASES = 2, BINARY = 2,
@@ -35,7 +41,7 @@ static _Alignas(2048) struct {
     _Alignas(2048) uint16_t color[WIDTH * HEIGHT + 2 * GUARDS];
     _Alignas(2048) uint16_t depth[WIDTH * HEIGHT + 2 * GUARDS];
     _Alignas(2048) uint32_t scan[SCAN_WIDTH * SCAN_HEIGHT / 2];
-} arena;
+} arena FIXTURE_BUFFER(PROBE_WORKSPACE);
 
 struct bracket { uint32_t lo, hi; };
 struct state { struct bracket count; uint32_t beam, start, end, current, status, sp, mi; };
@@ -50,12 +56,14 @@ struct trial {
     struct state pre, cuts[CUTS], settled;
     struct event offer[OFFER_COUNT], event[EVENTS];
 };
-static _Alignas(16) struct {
+struct rdp_rsp_offers_report {
     uint32_t magic, version, ready, setup, tv, ram, completed, stride;
     uint32_t upper, lower, old_bytes, next_bytes, color, depth, scan, text_words;
     uint32_t vi[VI_REGS], initial[DEVICES], final[DEVICES];
     struct trial rows[VISITS][PHASES][BINARY][BINARY][BINARY];
-} report;
+};
+#define report (*(struct rdp_rsp_offers_report *)ACCU_SCRATCH(probe_packet))
+_Static_assert(sizeof report <= ACCU_probe_packet_BYTES, "Probe packet scratch capacity");
 _Static_assert(sizeof(struct trial) == 944 && sizeof report == 45496, "USB packet layout");
 
 static void fence(void)
@@ -151,8 +159,10 @@ static bool align(struct trial *r)
         const uint32_t lo = TICKS_READ();
         const uint32_t line = vi[4];
         if ((old & 0x3fe) == r->phase - 2 && (line & 0x3fe) == r->phase) {
-            r->epoch = TICKS_READ();
-            r->line = (struct bracket){previous, r->epoch};
+            uint32_t epoch;
+            __asm__ volatile("mfc0 %0,$9; nop; nop" : "=r"(epoch) :: "memory");
+            r->epoch = epoch;
+            r->line = (struct bracket){previous, epoch};
             r->previous_line = old;
             r->new_line = line;
             return true;
@@ -385,9 +395,17 @@ static void trial(struct trial *r, unsigned phase, bool visible, bool wrap, bool
     surfaces(r);
 }
 
-int main(void)
+static void test(struct accu_result *result)
 {
-    disable_interrupts();
+    if (get_tv_type() != TV_NTSC) {
+        accu_skip(result, ACCU_SKIP_TARGETED);
+        return;
+    }
+    if (!accu_probe_claim_rdp_sp_video(result))
+        return;
+    FIXTURE_CLEAR(PROBE_WORKSPACE);
+    memset(&report, 0, sizeof report);
+    C0_WRITE_STATUS(C0_STATUS() & ~1u);
     report.magic = MAGIC;
     report.version = 1;
     report.tv = get_tv_type();
@@ -456,7 +474,7 @@ finish:
     program_video(saved);
     report.ready = 1;
     data_cache_hit_writeback(&report, sizeof report);
-    if (usb_initialize())
-        usb_write(DATATYPE_RAWBINARY, &report, sizeof report);
-    for (;;) {}
+    data_cache_hit_writeback(&report, sizeof report);
+    accu_probe_capture(PROBE_ID, &report, sizeof report);
+    accu_exact(result, report.setup, 0);
 }

@@ -1,4 +1,4 @@
-#include "producer.h"
+#include "../tests/rdp_rsp_offers/producer.h"
 
     .section .rodata.rdp_rsp_producer,"a",@progbits
     .set noreorder
