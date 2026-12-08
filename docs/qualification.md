@@ -1,5 +1,74 @@
 # Console qualification
 
+## Pending-wrap polling placement
+
+On an original NTSC N64, #1431's first live-linear visit reached the
+successor at 1,303,326–1,303,608 Count after release on the cold batch
+and 1,303,245–1,303,518 on warm `ALL`. Both runs still passed because
+the other visits overlapped the reference. The compiled poll repeatedly
+read the report's IRQ witness at `802610D0` and wrote a stack snapshot
+at `807F90D0`. The two addresses share data-cache index `10D0`.
+
+Moving the trial stack down by `0x120` bytes on the same ROM brought
+all eight live-linear visits into 1,233,793–1,234,447 Count. All 1,048
+verdicts matched by ID on both cold and warm batches. A separate
+observer that stopped reading the report on every poll eliminated the
+large outlier but moved four modes outside their calibrated timing
+bands. The placement fix keeps the original observer and puts the live
+trial outside its stack's data-cache indices.
+
+The original and displaced-stack ROMs used direct SummerCart64 launch,
+an Expansion Pak, four neutral controllers and libdragon `e356bf3f56f7`.
+The validation archive for the stack control
+`77a5671801648f3ade974c25dd3045366a0ed07abec9201524110483bbb61371`
+retains the two-instruction frame change and the raw packets. A fresh
+cold replay of `ffd68a8` also showed the slow live-linear visit and
+reported `MATCH`. Its previously archived `DIFFERENT 2` did
+not reproduce.
+
+With the placement fix applied to `fccd429`, all 40 arms from the
+cold and warm diagnostic packets passed the existing schedule, cursor,
+data and timing checks. The eight live-linear visits all reached the
+successor in 1,233,791–1,234,259 Count. Both full batches matched
+the `fccd429` baseline on all 1,047 verdicts. The raw export changed
+two instructions after the measurements. The uninstrumented ROM
+`3b231caebaf91c75d79872e235f0930e92c77ef542cf6ce2e968da5ea5019218`
+also matched every baseline verdict on an independent cold boot and
+warm `ALL`. The archive for ROM
+`cb54dacc7d3eb90dcd733e3e9a8c00d12e5c8230689bb4dba59e454d3d32df45`
+retains both ROMs, the full transcripts, the raw packets and the
+per-ID comparisons.
+
+### Rebasing and landing
+
+Separate direct SummerCart64 cold boots of main at `759f87d` and
+the rebased fix at `856af82` used the original NTSC N64 with Expansion
+Pak, four neutral controller responders and libdragon `e356bf3f56f7`.
+Each run completed the default startup suite, USB selections #24 and
+#524, and warm `ALL` without a reset.
+
+| ROM | SHA-256 |
+| --- | --- |
+| Main | `39cd423b8f9873613e99a9ead5bd9324e2da6012d0aa58ef91b584215d2ed2d3` |
+| Candidate | `f82745cc15b6415e6d1449d572c3d7e50584a6a20a5741a57cf950b817b90865` |
+
+On main, #1431 returned `DIFFERENT 2` in both full batches. The
+candidate matched #1431 in both batches. The other 1,047 verdicts
+matched by ID. Each candidate batch had 413 exact matches, 145
+timings within bounds, 280 observations, one expected fault and 209
+expected skips. The OBS capture helper exited before producing the
+first screenshot. The existing screenshots remain.
+
+A separate cold boot of the main ROM with post-measurement USB
+export captured the first live-linear visit at
+1,303,360–1,303,649 Count after release. That replay returned
+`MATCH`, so the raw packet does not identify the two checks
+behind the baseline's `DIFFERENT 2` verdict.
+
+The validation archive under the candidate ROM hash retains the ROMs,
+complete USB transcripts, the baseline diagnostic and the per-ID
+comparison.
+
 ## Frozen END cursor retry
 
 Independent cold boots of main at `2765f1b` and the rebased candidate
