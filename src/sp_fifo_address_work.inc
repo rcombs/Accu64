@@ -1,4 +1,4 @@
-#include "layout.h"
+#include "../tests/sp_fifo_address/layout.h"
 
     .section .rodata
     .set noreorder

@@ -1,8 +1,14 @@
+#define FIXTURE_BUFFER(name) ACCU_PROBE_BUFFER(name)
+#define FIXTURE_CLEAR(name) ACCU_PROBE_CLEAR_BUFFERS(name)
+
+#include "probe_devices.h"
+#include "probe_capture.h"
+#include "rdram_fixtures.h"
+
 #include <libdragon.h>
 #include <stdint.h>
-#include <usb.h>
 
-#include "layout.h"
+#include "../tests/sp_fifo_address/layout.h"
 
 enum {
     MAGIC = 0x53464131, VISITS = 2, BANKS = 2, MODES = 4, DESTS = 2, WORDS = 8,
@@ -21,10 +27,10 @@ static volatile uint32_t *const ai = (void *)0xa4500000u;
 static volatile uint32_t *const pi = (void *)0xa4600010u, *const si = (void *)0xa4800018u;
 extern const uint32_t producer[], producer_end[];
 
-static _Alignas(2048) uint32_t primary[PRIMARY_BYTES / 4];
+static _Alignas(2048) uint32_t primary[PRIMARY_BYTES / 4] FIXTURE_BUFFER(PROBE_WORKSPACE);
 /* Private space for the primary's work extent even if an implementation
  * incorrectly redirects the active DRAM cursor. */
-static _Alignas(2048) uint32_t dest[DESTS][PRIMARY_BYTES / 4];
+static _Alignas(2048) uint32_t dest[DESTS][PRIMARY_BYTES / 4] FIXTURE_BUFFER(PROBE_WORKSPACE);
 static const uint32_t tags[4][2] = {
     {0xd0234567, 0xd089abcd}, /* DMEM 0000 */
     {0xdf234567, 0xdf89abcd}, /* DMEM 0ff8 */
@@ -50,12 +56,14 @@ struct trial {
 };
 _Static_assert(sizeof(struct owner) == 20 && sizeof(struct trial) == 280, "Sample layout");
 
-static _Alignas(16) struct {
+struct sp_fifo_address_report {
     uint32_t magic, version, ready, failed, tv, completed, primary_addr, dest_addr[DESTS],
              initial_sp, initial_dp, initial_ai_status, initial_ai_len, initial_pi,
              initial_si, spare;
     struct trial trials[VISITS][BANKS][MODES];
-} report;
+};
+#define report (*(struct sp_fifo_address_report *)ACCU_SCRATCH(probe_packet))
+_Static_assert(sizeof report <= ACCU_probe_packet_BYTES, "Probe packet scratch capacity");
 _Static_assert(sizeof report == 4544, "USB layout");
 
 static void sync_bus(void)
@@ -197,8 +205,16 @@ static void measure(struct trial *t, unsigned bank, unsigned mode)
     t->ack = *mi;
 }
 
-int main(void)
+static void test(struct accu_result *result)
 {
+    if (get_tv_type() != TV_NTSC) {
+        accu_skip(result, ACCU_SKIP_TARGETED);
+        return;
+    }
+    if (!accu_probe_claim_sp_video(result))
+        return;
+    FIXTURE_CLEAR(PROBE_WORKSPACE);
+    memset(&report, 0, sizeof report);
     report.magic = MAGIC;
     report.version = 1;
     report.tv = get_tv_type();
@@ -206,7 +222,7 @@ int main(void)
     for (unsigned j = 0; j < DESTS; ++j)
         report.dest_addr[j] = PhysicalAddr(dest[j] + TARGET_WORD);
 
-    disable_interrupts();
+    C0_WRITE_STATUS(C0_STATUS() & ~1u);
     const uint32_t saved_vi = vi[0];
     vi[0] = 0;
     sync_bus();
@@ -242,11 +258,10 @@ int main(void)
     }
     vi[0] = saved_vi;
     sync_bus();
-    enable_interrupts();
     data_cache_hit_writeback(&report, sizeof report);
     report.ready = 1;
     data_cache_hit_writeback(&report, 16);
-    if (usb_initialize())
-        usb_write(DATATYPE_RAWBINARY, &report, sizeof report);
-    for (;;) {}
+    data_cache_hit_writeback(&report, sizeof report);
+    accu_probe_capture(PROBE_ID, &report, sizeof report);
+    accu_exact(result, report.failed, 0);
 }
