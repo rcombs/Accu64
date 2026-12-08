@@ -1,12 +1,12 @@
 #include "refill_stream_layout.h"
 
     .set noreorder
-    .section .text.accu_refill_stream_run,"ax",@progbits
+    .section .rodata.refill_stream_runner,"a",@progbits
     .balign 32
-    .globl accu_refill_stream_run
-    .ent accu_refill_stream_run
-accu_refill_stream_run:
-    /* a0 = data, a1 = plan, a2 = uncached sample, a3 = cached entry. */
+    .globl accu_refill_stream_runner
+accu_refill_stream_runner:
+    /* a0 = data, a1 = plan, a2 = uncached sample, a3 = cached loop.
+       Execute the copy immediately after the loop's scratch slot. */
     addiu   $sp,$sp,-80
     sd      $ra,0($sp)
     sd      $s0,8($sp)
@@ -49,8 +49,8 @@ accu_refill_stream_run:
     lw      $t2,0($t1)
     bne     $t0,$a2,2b
      addiu  $t0,$t0,1
-3:  la      $t0,.Lgate
-    la      $t1,.Lrun_end
+3:  addiu   $t0,$s1,STREAM_CODE_BYTES + (.Lgate - accu_refill_stream_runner)
+    addiu   $t1,$s1,STREAM_CODE_BYTES + (.Lrun_end - accu_refill_stream_runner)
 4:  cache   0x14,0($t0)
     addiu   $t0,$t0,32
     bne     $t0,$t1,4b
@@ -120,7 +120,7 @@ accu_refill_stream_run:
      addiu  $sp,$sp,80
     .balign 32
 .Lrun_end:
-    .end accu_refill_stream_run
+    .org accu_refill_stream_runner + STREAM_RUNNER_BYTES
 
     .section .rodata.refill_stream_code,"a",@progbits
     .macro word off, spaced
@@ -170,6 +170,9 @@ accu_refill_stream_run:
     jr      $ra
      nop
 \name\()_end:
+    .if (\name\()_end - \name) > STREAM_CODE_BYTES
+    .error "Refill loop exceeds its scratch slot"
+    .endif
     .endm
 
     body accu_refill_stream_immediate,0

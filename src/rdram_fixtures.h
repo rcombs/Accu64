@@ -181,6 +181,7 @@ enum {
     ACCU_pi_scratch_OFFSET = 0x06940, ACCU_pi_scratch_BYTES = 0x200,
     ACCU_rdp_wrap_pixel_OFFSET = 0x06b80, ACCU_rdp_wrap_pixel_BYTES = 0x10,
     ACCU_refill_code_OFFSET = 0x06c00, ACCU_refill_code_BYTES = 0x200,
+    ACCU_refill_runner_OFFSET = 0x06e00, ACCU_refill_runner_BYTES = 0x200,
     ACCU_reuse_ram_OFFSET = 0x1e000, ACCU_reuse_ram_BYTES = 0x12130,
     ACCU_dcache_scratch_OFFSET = 0x1a000, ACCU_dcache_scratch_BYTES = 0x2000,
 };

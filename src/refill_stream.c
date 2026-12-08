@@ -20,6 +20,7 @@ enum {
     BAD_RESIDENT_TIME = 32, BAD_LONG_TIME = 64, BAD_SHORT_TIME = 128,
     BAD_REFRESH_TIME = 256, BAD_PAGE_TIME = 512, BAD_SPACING_TIME = 1024,
     RI_BANK = 0x10000,
+    ICACHE_BYTES = 0x4000, ICACHE_LINE_BYTES = 32,
 };
 #define PRIME UINT32_C(0x731acb92)
 #define CODE_GUARD UINT32_C(0xa583f2c1)
@@ -88,7 +89,8 @@ static struct stream_report stream ACCU_TRACE_STORAGE;
 
 extern const uint32_t accu_refill_stream_immediate[], accu_refill_stream_immediate_end[];
 extern const uint32_t accu_refill_stream_spaced[], accu_refill_stream_spaced_end[];
-extern void accu_refill_stream_run(const uint32_t *, const struct plan *, volatile struct sample *, const void *);
+extern const uint32_t accu_refill_stream_runner[STREAM_RUNNER_BYTES / sizeof(uint32_t)];
+typedef void refill_runner(const uint32_t *, const struct plan *, volatile struct sample *, const void *);
 
 extern const uint32_t accu_refill_spacing_code[], accu_refill_spacing_timed[];
 extern const uint32_t accu_refill_spacing_next[];
@@ -115,9 +117,15 @@ _Static_assert(sizeof(struct spacing_sample) == SPACING_SAMPLE_BYTES &&
                sizeof(struct spacing_plan) == SPACING_PLAN_BYTES &&
                offsetof(struct spacing_plan, jump) == SPACING_JUMP, "Spacing assembly layout");
 _Static_assert(sizeof(struct spacing_row) == 48 && sizeof(struct refill_report) == 19440, "Spacing capture layout");
-ACCU_SCRATCH_CHECK(refill_code, STREAM_CODE_BYTES, 32);
-ACCU_SCRATCH_BEFORE(refill_code, probe_packet);
 _Static_assert(sizeof(struct refill_report) <= ACCU_probe_packet_BYTES, "Refill packet fits shared export");
+ACCU_SCRATCH_CHECK(refill_code, STREAM_CODE_BYTES, ICACHE_LINE_BYTES);
+ACCU_SCRATCH_CHECK(refill_runner, STREAM_RUNNER_BYTES, ICACHE_LINE_BYTES);
+ACCU_SCRATCH_BEFORE(refill_runner, probe_packet);
+_Static_assert(ACCU_refill_runner_OFFSET == ACCU_refill_code_OFFSET + STREAM_CODE_BYTES,
+               "Refill runner must follow the loop in scratch RAM");
+_Static_assert((ACCU_SCRATCH_BASE + ACCU_refill_code_OFFSET) % ICACHE_BYTES +
+               STREAM_CODE_BYTES + STREAM_RUNNER_BYTES <= ICACHE_BYTES,
+               "Refill loop and runner must occupy disjoint instruction-cache indices");
 
 static void fence(void)
 {
@@ -226,7 +234,8 @@ static unsigned measure(volatile struct row *r, const uint32_t *arena, unsigned 
     fence();
     inst_cache_hit_invalidate(entry, ACCU_refill_code_BYTES);
 
-    accu_refill_stream_run(arena + start, &plan, &r->sample, entry);
+    refill_runner *const runner = (void *)ACCU_SCRATCH(refill_runner);
+    runner(arena + start, &plan, &r->sample, entry);
     restore_refresh();
     const uint32_t recovery = TICKS_READ();
     if (pause) {
@@ -306,6 +315,14 @@ static __attribute__((noinline)) void run_spacing(volatile struct stream_report 
 static void run(volatile struct stream_report *p, volatile struct spacing_report *spacing,
                 const uint32_t *base)
 {
+    void *const runner = ACCU_SCRATCH(refill_runner);
+    volatile uint32_t *const code = UncachedAddr(runner);
+    data_cache_hit_writeback_invalidate(runner, STREAM_RUNNER_BYTES);
+    for (unsigned i = 0; i < STREAM_RUNNER_BYTES / sizeof *code; ++i)
+        code[i] = accu_refill_stream_runner[i];
+    fence();
+    inst_cache_hit_invalidate(runner, STREAM_RUNNER_BYTES);
+
     volatile uint32_t *const ram = UncachedAddr(base);
     volatile uint32_t *const prime = ram - PRIME_DISTANCE / 4;
     data_cache_hit_writeback_invalidate((void *)(base - PRIME_DISTANCE / 4),
