@@ -25,7 +25,10 @@ typedef void work_fn(volatile uint32_t *, uint32_t, volatile struct measurement 
     case(sw_lw_split,   STAMP, OTHER_LINE, STAMP,      OTHER_LINE) \
     case(sw_lw_line,    STAMP, SAME_LINE,  STAMP,      OTHER_LINE) \
     case(sw_lw_word,    STAMP, ALTERNATE,  ALTERNATE,  OTHER_LINE) \
-    case(sw_sw_split,   STAMP, STAMP,      STAMP,      STAMP)
+    case(sw_sw_split,   STAMP, STAMP,      STAMP,      STAMP) \
+    case(nop_lw_word,   STAMP, ARENA + 32, ARENA + 32, OTHER_LINE) \
+    case(lw_lw_word,    ARENA + 32, ARENA + 32, ARENA + 32, OTHER_LINE) \
+    case(lw_lw_word_bases, ARENA + 32, ARENA + 32, ARENA + 32, OTHER_LINE)
 
 #define DECLARE(name, ...) extern work_fn name##_adjacent, name##_spaced;
 CASES(DECLARE)
@@ -62,7 +65,7 @@ static _Alignas(16) struct report {
     struct devices before, after;
     struct row rows[VISITS][KINDS][SPACING];
 } storage;
-_Static_assert(sizeof storage == 4376, "Word-pair packet layout");
+_Static_assert(sizeof storage == 5432, "Word-pair packet layout");
 
 static void run_row(const struct test *test, unsigned spacing, volatile struct row *row)
 {
@@ -98,7 +101,7 @@ int main(void)
     data_cache_hit_writeback_invalidate(&storage, sizeof storage);
     volatile struct report *const report = UncachedAddr(&storage);
     report->magic = 0x43575031;
-    report->version = 1;
+    report->version = 2;
     report->region = get_tv_type();
     report->addresses[0] = (uintptr_t)&arena[0];
     report->addresses[1] = (uintptr_t)&arena[1];

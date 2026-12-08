@@ -29,7 +29,12 @@ CASES = (
     ("sw_lw_word", True, STAMP, ALTERNATE, ALTERNATE, OTHER_LINE),
     ("sw_sw_split", True, STAMP, STAMP, STAMP, STAMP),
 )
-ROWS = tuple(product(VISITS, CASES, SPACING))
+SAME_WORD_CASES = (
+    ("nop_lw_word", False, STAMP, BASE + 32, BASE + 32, OTHER_LINE),
+    ("lw_lw_word", False, BASE + 32, BASE + 32, BASE + 32, OTHER_LINE),
+    ("lw_lw_word_bases", False, BASE + 32, BASE + 32, BASE + 32, OTHER_LINE),
+)
+ALL_CASES = CASES + SAME_WORD_CASES
 DEVICE_FIELDS = ("sp", "dpc", "start", "end", "current", "clock", "busy", "pipe",
                  "ai_len", "ai_status", "pi", "si", "mi")
 
@@ -43,11 +48,17 @@ def devices(words):
 
 
 def decode(raw):
-    if len(raw) != HEADER.size + len(ROWS) * ROW.size:
+    if len(raw) < HEADER.size:
         raise ValueError(f"Unexpected packet size {len(raw)}")
     magic, version, ready, failures, region, first, adjacent, second, completed, *rest = HEADER.unpack_from(raw)
-    if (magic, version, ready, failures, region, completed) != (0x43575031, 1, 1, 0, 1, len(ROWS)):
-        raise ValueError(f"Invalid setup {failures:#x}, {completed}/{len(ROWS)} rows")
+    if magic != 0x43575031 or version not in (1, 2):
+        raise ValueError("Unrecognized cached word-pair packet")
+    cases = CASES if version == 1 else ALL_CASES
+    rows_expected = len(VISITS) * len(cases) * len(SPACING)
+    if len(raw) != HEADER.size + rows_expected * ROW.size:
+        raise ValueError(f"Unexpected packet size {len(raw)}")
+    if (ready, failures, region, completed) != (1, 0, 1, rows_expected):
+        raise ValueError(f"Invalid setup {failures:#x}, {completed}/{rows_expected} rows")
     video = rest[:3]
     if (first, adjacent, second) != (BASE, BASE + 4, BASE + 32) or video != [0, 0, 0x03ff0000]:
         raise ValueError("Cache placement or blank VI setup")
@@ -56,7 +67,7 @@ def decode(raw):
         raise ValueError("DPC command range changed")
 
     rows = {}
-    for (visit, case, spacing), words in zip(ROWS, ROW.iter_unpack(raw[HEADER.size:]), strict=True):
+    for (visit, case, spacing), words in zip(product(VISITS, cases, SPACING), ROW.iter_unpack(raw[HEADER.size:]), strict=True):
         name, _, first_load, second_load, first_word, second_word = case
         start, end, load_a, load_b, write_a, unchanged, write_b, guard_a, guard_b, cached, backing = words
         if ((load_a, load_b, write_a, unchanged, write_b, guard_a, guard_b, cached, backing) !=
@@ -69,19 +80,26 @@ def decode(raw):
                                          words=[write_a, unchanged, write_b], neighbors=[guard_a, guard_b])
 
     pairs = {}
-    for name, *_ in CASES:
+    for name, *_ in cases:
         pairs[name] = []
         for visit in VISITS:
             a, b = (rows[visit, name, mode] for mode in SPACING)
             pairs[name].append(dict(visit=visit, adjacent=a, spaced=b,
                                     adjacent_minus_spaced=a["count"] - b["count"]))
-    return dict(sha256=sha256(raw).hexdigest(), addresses=[first, adjacent, second],
+    return dict(sha256=sha256(raw).hexdigest(), version=version, completed=completed,
+                addresses=[first, adjacent, second],
                 video=video, before=before, after=after, pairs=pairs)
 
 
-def timing_issues(data):
+def timing_issues(data, scope="all"):
+    if scope == "same-word":
+        cases = SAME_WORD_CASES
+        if data["version"] == 1:
+            raise ValueError("This packet predates the same-word load-pair scope")
+    else:
+        cases = ALL_CASES if scope == "all" and data["version"] == 2 else CASES
     issues = []
-    for name, stall, *_ in CASES:
+    for name, stall, *_ in cases:
         for row in data["pairs"][name]:
             shift = 32 if stall else 0
             a, b = (row[mode]["count"] for mode in SPACING)
@@ -96,26 +114,30 @@ def compare(data, reference):
                         spaced=a["spaced"]["count"] - b["spaced"]["count"],
                         contrast=a["adjacent_minus_spaced"] - b["adjacent_minus_spaced"])
                    for a, b in zip(rows, reference["pairs"][name], strict=True)]
-            for name, rows in data["pairs"].items()}
+            for name, rows in data["pairs"].items() if name in reference["pairs"]}
 
 
 def main():
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument("packet", type=Path)
     cli.add_argument("--against", type=Path, action="append", default=[])
+    cli.add_argument("--scope", choices=("all", "original", "same-word"), default="all",
+                     help="choose the timing cases to grade")
     cli.add_argument("--check-timing", action="store_true", help="require the qualified N64 Count bands")
     cli.add_argument("--json", type=Path)
     args = cli.parse_args()
     try:
         report = decode(args.packet.read_bytes())
-        report["timing_issues"] = timing_issues(report)
+        report["timing_scope"] = args.scope
+        report["timing_issues"] = timing_issues(report, args.scope)
         report["against"] = {}
         for path in args.against:
             reference = decode(path.read_bytes())
             report["against"][reference["sha256"]] = compare(report, reference)
         if args.json:
             args.json.write_text(json.dumps(report, indent=2) + "\n")
-        print(f"{len(ROWS)} functional arms, {len(report['timing_issues'])} timing mismatches")
+        print(f"{report['completed']} functional arms, {len(report['timing_issues'])} "
+              f"timing mismatches ({args.scope})")
         if args.check_timing and report["timing_issues"]:
             raise ValueError(str(report["timing_issues"]))
     except (OSError, ValueError) as exc:

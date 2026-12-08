@@ -14,7 +14,7 @@
     .endm
 
     /* a0: cached arena, a1/a3: store tags, a2: uncached result. */
-    .macro body name, spaced, first, second, next_first, next_second
+    .macro body name, spaced, first, second, next_first, next_second, mirror_base=0
     .balign 32
     .globl \name
     .ent \name
@@ -25,7 +25,11 @@
     cache   0x14,0($t3)
     addiu   $t3,$t3,32
     bne     $t3,$t4,1b
+    .if \mirror_base
+     move   $t9,$a0
+    .else
      nop
+    .endif
     .balign 32
 .Lwarm\@:
     lw      $t2,0($a0)
@@ -69,3 +73,9 @@
     constant sw_lw_line,        "sw $a1,0($a0)",    "lw $v1,4($a0)"
     matrix   sw_lw_word,        "sw $a1,0($a0)",    "lw $v1,0($a0)", "sw $a3,0($a0)", "lw $v1,0($a0)"
     constant sw_sw_split,       "sw $a1,0($a0)",    "sw $a1,32($a0)"
+
+    /* Both loads have independent destinations and equal effective addresses. */
+    constant nop_lw_word, "nop",           "lw $v1,0($a0)"
+    constant lw_lw_word,  "lw $t2,0($a0)", "lw $v1,0($a0)"
+    body lw_lw_word_bases_adjacent,0,"lw $t2,0($a0)","lw $v1,0($t9)","lw $t2,0($a0)","lw $v1,0($t9)",1
+    body lw_lw_word_bases_spaced,1,"lw $t2,0($a0)","lw $v1,0($t9)","lw $t2,0($a0)","lw $v1,0($t9)",1
