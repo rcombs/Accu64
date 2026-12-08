@@ -1,10 +1,13 @@
+#include "probe_devices.h"
+#include "probe_capture.h"
+#include "rdram_fixtures.h"
+
 #include <libdragon.h>
 #include <stddef.h>
 #include <stdint.h>
-#include <usb.h>
 
 enum {
-    MAGIC = 0x49464531, TARGET = 0x80380020, SLOT = 4, ORIGIN = 0x340000,
+    MAGIC = 0x49464531, TARGET = 0x80240020, SLOT = 4, ORIGIN = 0x200000,
     PCM = 0x480000, PCM_BYTES = 64, DAC_RATE = 0x05f0, VI_REGS = 14,
     CONTROL = 0x13016, LINE_COUNT = 2978, FIRST_PHASE = -168, STEP = 12,
     PHASES = 29, LINES = 3, SWEEPS = 2, ARMS = 2, MODES = 2,
@@ -27,12 +30,14 @@ struct trace {
     uint32_t before[DEVICES], after[DEVICES];
     struct sample rows[SWEEPS][LINES][PHASES][ARMS];
 };
-static _Alignas(16) struct {
+struct ifetch_empty_report {
     uint32_t magic, version, ready, failed, tv, completed, target, caller, line_count,
              lines, phases, sweeps, entry_ai, prime_len, prime_begin, prime_end;
     uint32_t vi[VI_REGS];
     struct trace traces[MODES];
-} report;
+};
+#define report (*(struct ifetch_empty_report *)ACCU_SCRATCH(probe_packet))
+_Static_assert(sizeof report <= ACCU_probe_packet_BYTES, "Probe packet scratch capacity");
 _Static_assert(sizeof report == 33720, "USB packet layout");
 
 extern void accu_ifetch_empty_measure(uint32_t *, uint32_t *, unsigned, struct sample *);
@@ -148,8 +153,19 @@ static uint32_t measure(unsigned history)
     return 0;
 }
 
-int main(void)
+static void test(struct accu_result *result)
 {
+    if (get_tv_type() != TV_NTSC) {
+        accu_skip(result, ACCU_SKIP_TARGETED);
+        return;
+    }
+    if (get_memory_size() != 0x800000u) {
+        accu_skip(result, ACCU_SKIP_EXPANSION);
+        return;
+    }
+    if (!accu_probe_claim_ai_video(result))
+        return;
+    memset(&report, 0, sizeof report);
     report.magic = MAGIC;
     report.version = 1;
     report.tv = get_tv_type();
@@ -166,7 +182,7 @@ int main(void)
              !independent_indices((uintptr_t)accu_ifetch_empty_measure, (uintptr_t)accu_ifetch_empty_end))
         report.failed = BAD_LAYOUT;
     else {
-        disable_interrupts();
+        C0_WRITE_STATUS(C0_STATUS() & ~1u);
         uint32_t saved_vi[VI_REGS];
         for (unsigned i = 0; i < VI_REGS; ++i)
             saved_vi[i] = vi[i];
@@ -197,12 +213,15 @@ int main(void)
                 vi[i] = saved_vi[i];
         vi[0] = saved_vi[0];
         __asm__ volatile("sync" ::: "memory");
-        enable_interrupts();
     }
     data_cache_hit_writeback(&report, sizeof report);
     report.ready = 1;
     data_cache_hit_writeback(&report, 16);
-    if (usb_initialize())
-        usb_write(DATATYPE_RAWBINARY, &report, sizeof report);
-    for (;;) {}
+    accu_probe_capture(ACCU_IFETCH_EMPTY, &report, sizeof report);
+    accu_exact(result, report.failed, 0);
 }
+
+ACCU_TEST_TABLE(accu_ifetch_empty_tests) = {
+    ACCU_ON_DEMAND(ACCU_IFETCH_EMPTY, "cpu.ifetch-empty", test),
+    {0},
+};

@@ -58,13 +58,14 @@ def decode(raw):
      lines, phases, sweeps, entry_ai, prime_len, prime_begin, prime_end) = struct.unpack_from(">16I", raw)
     if (magic, version, ready, failed, tv, completed) != (MAGIC, 1, 1, 0, 1, 2):
         raise ValueError(f"Invalid or incomplete guest header (setup error {failed:#x}, completed {completed})")
-    if ((target, line_count, lines, phases, sweeps)
-            != (0x80380020, LINE_COUNT, len(LINES), len(PHASES), 2)
+    if (target not in (0x80380020, 0x80240020)
+            or (line_count, lines, phases, sweeps) != (LINE_COUNT, len(LINES), len(PHASES), 2)
             or not 0 < prime_len <= 64 or prime_len & 7
             or not 0 < delta(prime_end, prime_begin) < 0x200000 or caller & 31):
         raise ValueError("Invalid layout or AI history")
     vi = struct.unpack_from(">14I", raw, 64)
-    if vi[:4] != VI_MODE[:4] or vi[5:] != VI_MODE[5:]:
+    origin = 0x340000 if target == 0x80380020 else 0x200000
+    if vi[:4] != (VI_MODE[0], origin, *VI_MODE[2:4]) or vi[5:] != VI_MODE[5:]:
         raise ValueError(f"Unexpected VI geometry: {vi}")
 
     traces = {}
