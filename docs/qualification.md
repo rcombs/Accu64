@@ -394,6 +394,60 @@ startup transcripts are retained in
 `Accu64Validation/runs/d4e1022ed34aafff9abf57737d9dda2886fea030466fa25785038e135881d2ad/`.
 [Fixture and decoder](rdp.md#conditional-second-graphics-yield-under-visible-scanout)
 
+### Fixed-END drain during the first audio slot
+
+The extended `rdp-second-yield.z64` ROM
+`7de0f6a4a044de4984bfc2f4c0318a727a9a7ec586e0c63e257d41d803c682cf`
+passed all 14 arms on each of two cold direct NTSC SummerCart64
+boots with libdragon `e356bf3f56f7`, Expansion Pak and four neutral
+controllers. It retains the original long wrap, long linear and
+short-wrap controls. The four added arms hold the accepted
+8,640-byte upper prefix from the first yielded SP observation to
+the sample before graphics resumes. During that interval both
+pending latches are clear, raw DP stays clear, and the RSP ledger
+contains only the first END offer. START/END is `02D000/02F1C0`
+at both samples. The draw arms move CURRENT from `02D140` to
+`02D230` with STATUS `160` or `168`.
+
+| Prefix and first slot | Sample-to-sample Count | Unread at yield | CURRENT advance | Unread before resume |
+| --- | ---: | ---: | ---: | ---: |
+| Draw, audio body | 69,013–69,490 | 8,320 | 240 | 8,080 |
+| Draw, halted sham | 67,807–69,126 | 8,320 | 240 | 8,080 |
+| NOP, audio body | 69,278–69,740 | 0–128 | 0–128 | 0 |
+| NOP, halted sham | 68,726–69,734 | 0–128 | 0–128 | 0 |
+
+The active body reached its raw SP edge 51,706–52,485 Count
+after release. The clock from the first slot write to graphics
+resume was 65,361–65,633 Count across the four arms. Draw
+audio-minus-sham cursor advance and pre-resume depth differences
+were both zero. Draw-minus-NOP pre-resume unread distance was
++8,080 bytes with either slot. The drawn depth word changed
+from `FFFC` to `3800` in every visit. The NOP prefix retained
+`FFFC` through resume. Both prefixes still reached identical
+completed color and depth hashes through the shared suffix.
+The reference check uses the reciprocal console packets for
+signed and absolute observations, with the SP, DP, ledger and
+render checks reported separately.
+
+Ares `3b2b44684681` under lock `5e19a1ab18a1` begins the
+draw aperture with the same 8,320 bytes unread, advances 480
+bytes, and still reads `FFFC` before resume. Mupen `3911fe1f1f69`
+has reached the first END at the yielded SP sample and reads
+the prefix's final depth `1900` at both cuts. Both pass the
+functional and final-render verification on the extended ROM.
+These results describe the authored shaded-Z and NOP prefixes.
+The q116 title probe motivates the placement and interval.
+
+Cold default runs at `e316095` and `b82736d` match all 873
+outcomes by ID. The default load images differ only in the
+displayed revision. The updated decoder also verified both
+cold packets of the earlier conditional-yield ROM.
+
+Exact cartridges, raw console and native packets, signed bands,
+and the prior conditional-yield references are archived under
+`Accu64Validation/runs/7de0f6a4a044de4984bfc2f4c0318a727a9a7ec586e0c63e257d41d803c682cf/`.
+[Fixture and decoder](rdp.md#conditional-second-graphics-yield-under-visible-scanout)
+
 ## Incremental RSP END offers under scanout
 
 ROM `3cac29fb560c0ab1652d23c78470accf036c24a1813fc3972d21ce84bc74300b`
