@@ -2387,7 +2387,7 @@ footprint using shade/texture/Z opcode 0F. Both opcode
 streams have the same group size, command addresses and
 END offsets. The 0F coefficients replace padding and the Z
 values remain descending. A fixed eight-texel RGBA16 tile
-at physical `17F000` is loaded before the priming FullSync.
+at physical `57F000` is loaded before the priming FullSync.
 The 0F draw samples the first texel. Texture contents, list
 hashes, final color and depth, guards and interrupt ACKs
 are checked. The Z-write-off arm keeps Z compare enabled.
@@ -2412,6 +2412,38 @@ python3 -B tools/check_rdp_second_yield.py report.bin --json decoded.json
 ```
 
 [Console qualification](qualification.md#textured-draw-placement-at-matched-current)
+
+#### Textured draw Z-mode comparison
+
+`RUN 1477 z-mode` repeats the Z-write-enabled 0F matrix
+with three low Other Modes words and the same high word,
+`EF882C3F`. The reciprocal visits hold the display lists,
+texture, Z inputs, END deadlines and surface addresses fixed
+for each layout. The register words are `00552078` (opaque),
+`00552478` (only Z mode changes to interpenetrating) and
+`00442478` (complete comparison mode). Z compare and update
+are enabled in all three. Each mode covers both scanout origins,
+visible and closed H_START, and all four color/depth placements.
+
+At START+640 the CPU samples uncached color alongside depth
+at rows 10, 22 and 59 of the first lobe and checks the neighboring
+guard. The same aperture brackets CURRENT and raw MI.DP on both
+sides of the reads. START+800 retains the depth-only sample.
+These reads show data visible to the CPU at the sampled cut.
+RSP offers, accepted END, successor promotion, terminal CURRENT,
+raw DP and ACK retain their own brackets.
+
+```sh
+# USB commands on accu64.z64: RUN 1477 z-mode, then RAW 1477
+python3 -B tools/check_rdp_second_yield.py report.bin --json decoded.json
+```
+
+The v6 decoder reports signed mode, visibility, origin and
+shared-minus-split contrasts for eligible apertures, including
+the interval between +640 and +800. Passing `--reference` a v6
+console packet adds the same-mode signed residuals and transient
+surface comparisons. See the [cold console results](qualification.md#textured-draw-z-modes-at-matched-current).
+
 
 ### Incremental RSP END offers under scanout
 
