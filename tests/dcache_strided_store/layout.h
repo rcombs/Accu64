@@ -1,0 +1,35 @@
+#ifndef DCACHE_STRIDED_STORE_LAYOUT_H
+#define DCACHE_STRIDED_STORE_LAYOUT_H
+
+#define HALF_LINE 384
+#define LINE_BYTES 16
+#define RECORDS 256
+#define RECORD_BYTES 24
+#define VICTIM_TAG 0x69ac7295
+#define ORDER_XOR 0x531b
+
+#define DELAY 0
+#define LINES 4
+#define STATE 8
+#define KERNEL 12
+#define TAIL 16
+#define TARGET_OFFSET 20
+#define EDGE_LO 24
+#define EDGE_HI 28
+#define PREVIOUS 32
+#define CURRENT 36
+#define ISSUE_START 40
+#define ISSUE_END 44
+#define TAIL_START 48
+#define TAIL_END 52
+#define ORDER_VALUE 56
+#define END_BEAM_LO 60
+#define END_BEAM 64
+#define END_BEAM_HI 68
+#define ALIAS_FIRST_BEFORE 72
+#define ALIAS_LAST_BEFORE 76
+#define ALIAS_FIRST_AFTER 80
+#define ALIAS_LAST_AFTER 84
+#define CLOCK_BYTES 88
+
+#endif
