@@ -1390,8 +1390,10 @@ The assembly holds its value and two Count stamps in registers until
 both timed loads have returned.
 
 The retouch target is +736 Count from the same observed halfline-116
-edge. The final demand still targets +1040 and uses the original
-wait templates. The reciprocal traversal includes the short window
+edge. The final demand still targets +1040. The short retouch
+wait uses a shorter NOP sled so the final Count/LW sequence and
+its following fetches have the original addresses in the code
+arena. The reciprocal traversal includes the short window
 around the measured 34- and 37-Count starts and the 192-Count aged
 control. The legacy version 4 and version 5 commands remain available
 with the unchanged timed instruction bodies.
