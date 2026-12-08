@@ -42,6 +42,18 @@ bool accu_probe_quiet_video(void)
     return true;
 }
 
+bool accu_probe_quiet_ntsc_video(void)
+{
+    /* The preceding test may have left VI stopped without usable sync geometry. */
+    vi[0] = 0;
+    vi[5] = 0x03e52239;
+    vi[6] = 525;
+    vi[7] = 3093;
+    vi[8] = 0x0c150c15;
+    __asm__ volatile("sync" ::: "memory");
+    return accu_probe_quiet_video();
+}
+
 static void restore_ai_video(void)
 {
     accu_overlap_ai_restore();
