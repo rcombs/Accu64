@@ -88,10 +88,9 @@ word. [Memory measurement units and groups](memory.md)
 
 A skipped row with reason `0x00010000` was excluded from the full batch by
 `ACCU64_SKIP_TESTS`. An explicit single-row run can replace that result.
-Reason `0x00020000` marks a long-buffer audio observation (412–415) or
-extended combined-contention row (824–835) omitted by fast mode.
-`FAST` selects fast batches; `ALL` selects full batches.
-Start repeats the selected mode. Reason `0x00040000` marks a manual
+Earlier ROMs used reason `0x00020000` for long-buffer audio (412–415)
+and extended combined contention (824–835) omitted by FAST. Current ROMs
+run the same short checks in both modes. Start repeats the selected mode. Reason `0x00040000` marks a manual
 [RDP test](rdp.md#manual-rdp-tests) or [memory-map probe](memory-map.md).
 Any of these rows can be run individually.
 
@@ -220,7 +219,7 @@ For bidirectional cartridge USB, send these UNFLoader text commands.
 | --- | --- |
 | `LIST` | List test IDs and names. |
 | `REPORT` | Send the current report again. |
-| `ALL` / `FAST` | Rerun the batch in full or [fast mode](contention.md#full-and-fast-modes). |
+| `ALL` / `FAST` | Rerun the automatic batch with the selected [mode label](contention.md#full-and-fast-modes). |
 | `SHUFFLE <seed>` | Rerun the full batch in a reproducible shuffled order. |
 | `SHUFFLE OVERLAYS <seed>` | Shuffle the overlays and the tests within each overlay. Run each overlay as a block. |
 | `SHOW <id>` | Open the detail view for a test. |

@@ -1,7 +1,7 @@
 # Concurrent peripheral memory access
 
-IDs 800–853 measure uncached CPU loads while several RCP bus masters are
-active. They complement the [single-peripheral probes](memory.md). The
+IDs 800–853 and 860–889 measure uncached CPU loads while several RCP bus
+masters are active. They complement the [single-peripheral probes](memory.md). The
 combinations model devices expected to coexist during rendering, audio,
 controller polling and cartridge streaming. The command lists and DMA bursts
 are synthetic; their sizes are not a claim about a particular game's traffic
@@ -17,14 +17,25 @@ VI scanout is enabled in **both** arms of every group: progressive NTSC,
 | 806 | VI | VI + AI | 16 line/delay coordinates |
 | 812 | VI + RDP | VI + RDP + AI | 16 line/delay coordinates |
 | 818 | VI + RDP + AI | VI + RDP + AI + SP read DMA | 16 line/delay coordinates |
-| 824 | VI + RDP + AI | VI + RDP + AI + PI read DMA | 128 coordinates; extended |
-| 830 | VI + RDP + AI | VI + RDP + AI + SI read DMA | 128 coordinates; extended, long window |
-| 836 | VI + RDP | VI + RDP + AI | 32 coordinates, both arms refresh-anchored |
-| 842 | VI + RDP + AI | VI + RDP + AI + SP read DMA | 32 coordinates, both arms refresh-anchored |
+| 824 | VI + RDP + AI | VI + RDP + AI + PI read DMA | 128 coordinates, on demand |
+| 830 | VI + RDP + AI | VI + RDP + AI + SI read DMA | 128 coordinates, on demand, long window |
+| 836 | VI + RDP | VI + RDP + AI | 32 coordinates, refresh-anchored, on demand |
+| 842 | VI + RDP + AI | VI + RDP + AI + SP read DMA | 32 coordinates, refresh-anchored, on demand |
+
+The default batch uses the four 16-coordinate groups and the short versions
+below. Each short version selects eight coordinates from its corresponding
+full sweep and keeps both arm orders and all overlap and data checks.
+
+| Short base ID | Full base ID | Selected coordinate indices |
+|---|---|---|
+| 860 | 824 | 0, 1, 18, 37, 64, 91, 110, 127 |
+| 866 | 830 | 0, 17, 34, 51, 76, 93, 110, 127 |
+| 872 | 836 | 0, 3, 6, 9, 18, 23, 28, 31 |
+| 878 | 842 | 0, 3, 6, 9, 18, 23, 28, 31 |
 
 Six rows per group report control min/max, treatment min/max, then paired
-treatment-minus-control min/max. Each full batch measures one cohort and
-shares it across its result rows. Every coordinate is measured in **both
+treatment-minus-control min/max. Each automatic batch measures one cohort
+per enabled group and shares it across its result rows. Every coordinate is measured in **both
 orders**, controlling drift from always running the same arm first.
 An explicit `RUN <id>` always measures a fresh cohort.
 
@@ -57,11 +68,12 @@ their costs cannot simply be summed to predict these results.
 
 The original full and fast USB batches took about 42.6 and 25.5 seconds respectively,
 before fast mode also omitted long-buffer audio observations (see [AI](ai.md)).
-The extended streaming cohorts therefore justify a separate fast mode.
+Current builds select the shorter streaming cohorts in both batch modes.
 
 IDs 848–850 report the maximum edge-detection width, minimum starting-phase
 lower bound and maximum starting-phase upper bound for group 836. IDs
-851–853 report the same for group 842. Both arms contribute to these bounds.
+851–853 report the same for group 842. IDs 884–886 and 887–889 report
+the corresponding bounds from groups 872 and 878. Both arms contribute.
 All values are CP0 Count ticks; one nominal tick is about 21.33 ns. Paired
 differences are signed two's-complement words. Timings remain observations,
 with no assumed universal pass/fail bands.
@@ -144,20 +156,13 @@ edge and requested delay do not promise identical instantaneous bus phase.
 
 ## Full and fast modes
 
-Full mode includes all groups. USB `FAST` runs a fresh fast batch and skips
-824–835 and the long-buffer audio observations 412–415 with reserved reason
-`0x00020000`. It keeps all core combinations
-and both refresh-anchored groups. The skipped rows remain visible and an
-explicit `RUN <id>` or controller A executes them. USB `ALL` selects full
-mode again; Start repeats the selected mode.
+Both `ALL` and `FAST` run the short groups and skip 824–853 with on-demand
+reason `0x00100000`. Use `RUN <id>` or controller A to measure a full cohort
+for a selected row. The short rows have their own IDs and extrema.
 
-Build with `ACCU64_FAST=1` to start in fast mode. Its summary says **FAST**,
-and intentional extended skips do not inflate the missing-observation
-counter. Use `tools/check_text.py capture.txt --allow-fast-mode` when
-validating such a transcript; this permits only those specific IDs and that
-reserved reason. Genuine setup skips still fail validation.
-
-![Earlier fast mode on the qualified N64, before the four audio exclusions](screenshots/console-fast.png)
+`ACCU64_FAST=1` selects the FAST display label at startup. The text checker
+also accepts the historical fast-mode skip reason for older ROMs when
+invoked with `--allow-fast-mode`.
 
 ## Failure word
 

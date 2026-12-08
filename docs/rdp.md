@@ -2465,7 +2465,10 @@ the same 5,728-byte successor used by the contiguous END-only
 control. A measured sample before the release target records
 START, END, CURRENT, STATUS, raw MI, SP_STATUS and VI_CURRENT.
 SP is parked during the measured tail. VI crosses an empty
-field before being stopped.
+field before being stopped. The CPU keeps the snapshots before
+the old END, successor END and release in registers until after
+each scheduled write so recording those snapshots cannot delay
+the offers.
 
 The unheld wrap and linear cases use the same absolute program
 schedule and command bytes. The held cases assert FREEZE before

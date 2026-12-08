@@ -137,7 +137,7 @@ until it has been run under those conditions.
 | 1449 | [Cached byte stores under AA scanout](memory.md#cached-byte-stores-under-aa-scanout) | Four-slot byte loop, dense and 96-NOP word loops, clean/dirty aliases, fixed beam, separate RDRAM devices and signed AA0/AA1 contrasts |
 | 764–780 | `reference-fpu-issue-n64-01/02` | Matched NOP, independent and dependent single-precision issue timing with register and FCSR checks |
 | 781–795 | [`reference-cache-refill-n64-01`](cpu.md#lw-refill-history-and-load-use-timing) | Isolated and streamed integer LW refills, shuffled same-address stream, and adjacent load-use timing at fixed instruction addresses |
-| 800–853 | [Concurrent gameplay peripherals](contention.md) | VI with RDP/audio/SP/PI/SI combinations, marginal-cost controls, scanline and CPU phase sweeps, refresh-anchored variants and per-device overlap/data witnesses. Dense PI/SI cohorts can be skipped in fast mode |
+| 800–853, 860–889 | [Concurrent gameplay peripherals](contention.md) | VI with RDP/audio/SP/PI/SI combinations, marginal-cost controls, scanline and CPU phase sweeps, refresh-anchored variants and per-device overlap/data witnesses. Eight-coordinate PI, SI and refresh-anchored cohorts run by default. Full sweeps run on demand |
 | 900–998 | [Memory access timing](memory.md) | Sixteen paired cache/load/store/fetch/address-locality and SP/VI/RDP/AI/PI/SI contention probes; fine/coarse phase sweeps, refresh-bank synchronization with measured polling uncertainty, data and overlap controls |
 | 1240–1300 | [CPU and DMA memory-map probes](memory-map.md) | Read-only stores, RDRAM register apertures and broadcast, unpopulated RAM and DMA destinations, PI open bus and routing, RCP mirroring, access widths, TLB segments, posted writes, ROM access, and separate canonical IMEM and DMEM load-stall probes |
 | 1457–1459 | [Uncached RDRAM opcode timing within a VI line](memory-map.md#uncached-rdram-opcode-timing-within-a-vi-line) | Tight loop, branch, warm and Count controls, inner and cached outer stamps at lines 114/192, reciprocal VI_ORIGIN shifts, separate refresh and vertical-window crossings |
@@ -234,7 +234,7 @@ The source of that interval difference remains open.
 | Accu64 IDs | Independent control |
 |---|---|
 | [400–411](ai.md#descriptor-admission-final-beat-and-interrupt-delivery) | Verify AI admission, promotion, stable BUSY/LEN, the last beat and drain with private silent DMA descriptors. |
-| [412–417](ai.md#dacrate-and-sample-clock) | Measure AI sample cadence with long and replenished descriptors and controlled DACRATE. |
+| [412–417, 421](ai.md#dacrate-and-sample-clock) | Measure AI sample cadence with sustained and replenished descriptors. The default divider check times LEN edges. Long-buffer observations and the full divider check run on demand. |
 | [1024](si.md#sp-dma-progress-and-normal-completion-with-an-ai-fifo) | Launch a synthetic RSP producer and DMA with graphics drained, compare idle and active AI, and verify the separate Joybus command and normal SP completion. SI issue is fixed at +1,024 Count. |
 | [1026](si.md#audio-fifo-prior-graphics-and-si-ordering) | Match the FIFO and PIF command across drained and outstanding graphics controls. Bracket SI issue, raw MI.SI and software service independently, with SP halted. |
 | [1032](rsp.md#prior-rdp-completion-at-sp-release) | Acknowledged versus aged outstanding legal draw at matched SP release, raw DP and BREAK brackets plus separate ACKs |

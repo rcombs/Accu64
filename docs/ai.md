@@ -211,21 +211,10 @@ observations.
 
 ## DACRATE and sample clock
 
-Fast batches omit the four long-buffer observations 412–415 with skip
-reason `0x00020000`. They retain all descriptor/interrupt tests 400–411,
-the replenished-stream observation 416 and the four-rate divider check
-417 at their full measurement lengths. The divider check still exercises
-all four DACRATE values. This saves the long descriptors' drain time
-without reducing the window needed to distinguish adjacent dividers.
-`ALL` runs the complete audio suite; `RUN 412` through `RUN 415` (or
-controller A) run the omitted observations even in fast mode.
-
-Hardware validation measured a fast batch at 17.242 seconds, down from
-25.498 seconds before these exclusions. All retained audio checks passed;
-an explicit `RUN 412` and subsequent `ALL` restored the omitted results.
-This was measured before integrating the newer CPU/RSP tests. See the
-[historical record](memory-qualification.md#fast-audio-update) and
-[current qualification](qualification.md).
+Both automatic batch modes run the descriptor/interrupt checks 400–411,
+the replenished-stream observation 416, and the short four-rate divider
+check 421. The long-buffer observations 412–415 and the full divider
+check 417 run on demand through `RUN <id>` or controller A.
 
 IDs 412–415 use DACRATE 1519, 1520, 1521 and 1522 with one 262,136-byte
 descriptor. ID 416 runs DACRATE 1520 with two continuously replenished
@@ -275,10 +264,18 @@ frame. The 8-byte beat quantizes each progress sample to two stereo
 frames. The window is long enough to distinguish a one-tick divider
 change from that quantization.
 
+ID 421 checks the same four rates and the same divider relationships. It
+brackets the CPU Count at two AI_LEN transitions 8,192 bytes apart
+(2,048 stereo frames). Each bracket may span at most 256 Count. The
+midpoints give a period estimate with at most 0.125 Count per frame of
+timestamp-bracket uncertainty. The descriptor leaves room to verify LEN
+alignment through another 32 bytes after the second edge and then drains
+before the next rate is installed.
+
 For IDs 412–416, failed-check bits 0–3 mean invalid starting sample,
 FIFO underrun, invalid ending or follow-up sample or insufficient progress,
 and out-of-range Q16 period, respectively. When bit 1 is set, bits 31:16
-count observed underruns, saturated at 65,535. For ID 417, bits 0–3 mark
+count observed underruns, saturated at 65,535. For IDs 417 and 421, bits 0–3 mark
 the four divider arms in register order, bit 4 marks the equal-pair check
 and bits 5–6 mark the lower and upper step controls. The expected failure
 word is zero. Cleanup drains the last silent descriptor before releasing
