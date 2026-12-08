@@ -62,17 +62,31 @@
     lw      $v0,0($t1)
     or      $v0,$v0,$zero
     mfc0    $t7,$9
-    .rept \extra
+    .if \extra
+    /* With the shorter absolute deadlines, the Count polling loop can
+       skip certain primary-to-demand separations. Jump into warmed NOPs
+       using the last return stamp. Each step adds two CPU issue slots. */
+    subu    $t5,$t4,$t7
+    addiu   $t5,$t5,-2
+    sltiu   $t6,$t5,32
+    subu    $t6,$zero,$t6
+    and     $t5,$t5,$t6
+    sll     $t5,$t5,3
+    subu    $t5,$a1,$t5
+    jr      $t5
+     nop
+    .rept 64
     nop
     .endr
+    .globl \name\()_delay_end
+\name\()_delay_end:
+    .else
 4:
     mfc0    $t5,$9
     subu    $t6,$t5,$t4
-    .if \extra
-    nop
-    .endif
     bltz    $t6,4b
      nop
+    .endif
     mfc0    $t4,$9
     lw      $v1,0($t2)
     or      $v1,$v1,$zero
@@ -98,5 +112,4 @@
     .endm
 
     short_work accu_cache_short_work,0
-    short_work accu_cache_short_wait_one,1
-    short_work accu_cache_short_wait_two,2
+    short_work accu_cache_short_delay,1

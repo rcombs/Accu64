@@ -5,7 +5,7 @@
 #include <string.h>
 
 enum {
-    MAGIC = 0x43565331, VERSION = 3,
+    MAGIC = 0x43565331, VERSION = 4,
     LINE = 116, AUDIO_LINE = 104, DEMAND_AGE = 1040,
     VI_REGS = 14, VI_MODE = 0x13016, H_VISIBLE = 0x006c02ec,
     PCM_BYTES = 512, PCM_GUARD = 16, DACRATE = 1520,
@@ -28,8 +28,7 @@ static const struct schedule {
     unsigned gap, cadence;
 } schedules[] = {
     {24, 0}, {25, 0}, {26, 0}, {27, 0}, {28, 0}, {36, 0}, {37, 0}, {52, 0}, {192, 0},
-    {33, 1}, {34, 1}, {35, 1}, {36, 1}, {37, 1},
-    {33, 2}, {34, 2}, {36, 2}, {37, 2},
+    {31, 1}, {32, 1}, {33, 1}, {34, 1}, {35, 1}, {36, 1}, {37, 1}, {38, 1}, {39, 1},
 };
 enum { GAPS = sizeof schedules / sizeof *schedules,
        CELLS = REGIONS * PLACEMENTS * VICTIMS * TEMPERATURES * GAPS };
@@ -40,20 +39,17 @@ static volatile uint32_t *const ai = (void *)0xa4500000u;
 static volatile const uint32_t *const mi = (void *)0xa4300008u;
 
 extern const uint8_t accu_cache_short_work[], accu_cache_short_work_end[];
-extern const uint8_t accu_cache_short_wait_one[], accu_cache_short_wait_one_end[];
-extern const uint8_t accu_cache_short_wait_two[], accu_cache_short_wait_two_end[];
+extern const uint8_t accu_cache_short_delay[], accu_cache_short_delay_end[];
+extern const uint8_t accu_cache_short_delay_delay_end[];
 
-static size_t load_work(unsigned cadence)
+static size_t load_work(bool delay)
 {
-    static const struct { const uint8_t *start, *end; } work[] = {
-        {accu_cache_short_work, accu_cache_short_work_end},
-        {accu_cache_short_wait_one, accu_cache_short_wait_one_end},
-        {accu_cache_short_wait_two, accu_cache_short_wait_two_end},
-    };
-    const size_t length = (uintptr_t)work[cadence].end - (uintptr_t)work[cadence].start;
+    const uint8_t *start = delay ? accu_cache_short_delay : accu_cache_short_work;
+    const uint8_t *end = delay ? accu_cache_short_delay_end : accu_cache_short_work_end;
+    const size_t length = (uintptr_t)end - (uintptr_t)start;
     if (length > sizeof executable)
         return 0;
-    memcpy(executable, work[cadence].start, length);
+    memcpy(executable, start, length);
     data_cache_hit_writeback(executable, length);
     inst_cache_hit_invalidate(executable, length);
     return length;
@@ -133,7 +129,7 @@ static bool matches_audio(volatile const struct trial *t)
 }
 
 static unsigned measure(volatile struct trial *t, unsigned region, unsigned placement,
-                        bool dirty, bool hot, unsigned gap, uint32_t pcm_address, size_t length)
+                        bool dirty, bool hot, struct schedule plan, uint32_t pcm_address, size_t length)
 {
     uint8_t *const local = accu_expansion_workspace(bases[region], 0x5000);
     uint8_t *const demand_base = placement == PLACEMENTS - 1
@@ -172,9 +168,11 @@ static unsigned measure(volatile struct trial *t, unsigned region, unsigned plac
         failed |= BAD_VIDEO;
     } else {
         timed->deadline = t->anchor.count.hi + DEMAND_AGE;
-        timed->trigger = timed->deadline - gap;
+        timed->trigger = timed->deadline - plan.gap;
         t->before = sample();
-        ((void (*)(volatile struct timing *))(uintptr_t)executable)(timed);
+        const uint8_t *delay_end = plan.cadence ? executable +
+            ((uintptr_t)accu_cache_short_delay_delay_end - (uintptr_t)accu_cache_short_delay) : NULL;
+        ((void (*)(volatile struct timing *, const uint8_t *))(uintptr_t)executable)(timed, delay_end);
         t->after = sample();
         devices(t->devices_after);
         if (!quiet(t->devices_after) || vi[9])
@@ -270,7 +268,7 @@ void accu_cache_short(struct accu_result *result)
             const unsigned placement = pair % PLACEMENTS;
             const unsigned region = pair / PLACEMENTS;
             volatile struct trial *const t = &r->trials[visit][region][placement][dirty][hot][gap];
-            t->failed = measure(t, region, placement, dirty, hot, plan.gap, r->pcm, length);
+            t->failed = measure(t, region, placement, dirty, hot, plan, r->pcm, length);
             r->failed |= t->failed;
             r->completed++;
         }
