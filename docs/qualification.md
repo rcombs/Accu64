@@ -340,6 +340,60 @@ instruction-cache lines as its timed loop. Inlining that wait restored
 #1153 on the final ROM. #1157 passed the strict host timing checker on both
 cold runs and on the candidate's targeted rerun with the existing bounds.
 
+## Conditional second graphics yield under visible scanout
+
+Two independent direct SummerCart64 NTSC cold boots of
+`d4e1022ed34aafff9abf57737d9dda2886fea030466fa25785038e135881d2ad`
+used an Expansion Pak, four neutral controllers and libdragon
+`e356bf3f56f7`. Each boot passed six reciprocal trials. The long
+wrap and linear arms gave yield/yield/final. The short wrap gave
+yield/final and skipped the third graphics release. It still ran
+both audio slots. Their actual release brackets span
++9,082…+9,384 and +58,524…+58,859 Count from the beam anchor,
+across all arms. All command hashes, color/depth, guards and
+separate SP and DP acknowledgments match.
+
+In every live wrap, RSP logged the lower START and first lower END
+before request two. At yield two, CURRENT still had 3,136 upper
+bytes unread and both valid bits were set. At the third release,
+2,896 upper bytes remained with both bits set. The first lower
+END was superseded by final END before a lower acceptance was
+sampled. The linear control observed all four accepted END values
+with the same commands. The CPU did not sample equality with the
+upper END on these visits. Its first successor sample still saw
+PIPE_BUSY and the upper depth witness at `2B00`. The completed
+upper depth is `2A00`. These are separate fetch and render
+observations.
+
+| Arm | Second yield minus request 2 | Final SP minus request 2 | First lower END offer to successor CURRENT | Terminal CURRENT to raw DP |
+| --- | ---: | ---: | ---: | ---: |
+| Live wrap | +12,353…+12,944 | +35,161…+36,785 | +649,741…+652,189 | +24,378…+26,303 |
+| Live linear | +12,323…+13,103 | +35,218…+37,028 | +649,750…+651,882 | +24,381…+25,920 |
+| Short wrap | — | −9,273…−8,373 | +649,026…+651,350 | +24,759…+27,501 |
+
+All intervals are Count brackets. Under lock `f48b11acb7a1`,
+Mupen `553ad084afc6` completes both long arms before request 2
+and has admitted the lower range by that request in the wrap arm.
+Ares `3b2b44684681` makes both long yields and retains the lower
+latches at the third release. Its matched live-wrap successor
+interval is −275,620…−272,629 Count versus hardware, and its
+terminal CURRENT to raw DP interval is −12,634…−9,245 Count.
+Both engines match the command and render checks.
+
+The repeated default baseline at `99602c2` and candidate at
+`a25e80f` match all 873 cold outcomes by ID. The initial unchanged
+baseline had the previously observed #1137 first-extension miss,
+`270058/1E8`. The exact-ROM repeat passes. The archive includes
+both baseline transcripts. The default loadable images differ
+only in the displayed revision.
+
+The q116 title probe motivates the checkpoints. The recorded
+deadlines, surfaces and console bands come from this independent
+fixture. The exact ROM, signed comparisons, raw packets and default
+startup transcripts are retained in
+`Accu64Validation/runs/d4e1022ed34aafff9abf57737d9dda2886fea030466fa25785038e135881d2ad/`.
+[Fixture and decoder](rdp.md#conditional-second-graphics-yield-under-visible-scanout)
+
 ## Incremental RSP END offers under scanout
 
 ROM `3cac29fb560c0ab1652d23c78470accf036c24a1813fc3972d21ce84bc74300b`
