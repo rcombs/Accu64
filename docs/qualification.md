@@ -4642,6 +4642,62 @@ engine packets and research hashes are in
 `Accu64Validation/runs/9a6386ec4fdc4bcccde8d4a04adde5ffad69342d7ca28e95f3a75e7e0f611bba/`.
 [Fixture and decoder](memory.md#first-cached-store-under-shifted-vi-h_start)
 
+### Fixed-aperture VI source advance
+
+ROM `d2970d53d3e67223f3a5560576d9461a078ee76076ca1ed4d2410d1e081e1768`
+passed all 192 arms on each of two independent direct SummerCart64
+NTSC cold boots with Expansion Pak and four neutral controllers.
+The fixed physical target, alias and scanout origin were `1A2000`,
+`1A4000` and `1A4400`. All 288 signed comparisons per boot have
+intersecting launch brackets. At the +192 and +1,632 programmed
+delays, the pooled openings were +195…+230 and +1,635…+1,670
+Count from the measured 382→384 transition. The dependent loads
+all ended on halfline 384. The longer store windows retain a
+separate ending beam sample.
+
+The table subtracts `0100` from `01C0`, then subtracts that
+same difference with H_START zero. All values are CPU Count.
+
+| Programmed delay | CPU work | First SW | First eight lines | Full store body | Dependent LW |
+| ---: | --- | ---: | ---: | ---: | ---: |
+| +192 | Clean alias | −1…0 | −1…0 | +72…+94 | |
+| +192 | Dirty alias | 0…+1 | 0…+1 | +178…+184 | |
+| +192 | KSEG1 load | | | | −2…0 |
+| +1,632 | Clean alias | −1…0 | +42…+49 | +128…+136 | |
+| +1,632 | Dirty alias | −1…0 | +35…+36 | +178…+207 | |
+| +1,632 | KSEG1 load | | | | 0…+1 |
+
+The warm first SW takes exactly one Count throughout and the warm
+64-line store body takes 257. The clean and dirty first stores take
+23–24 Count across the six launch delays. KSEG1 load plus dependent
+consume takes 21–22 Count across both gates and X settings. The
+clean eight-line result establishes a source-advance effect with
+clean victims. The sampled single accesses leave the individual
+VI read grants unresolved.
+
+The scoped native ROM uses the same probe with the startup dispatch
+changed to select the scale mode. Both pinned engines complete
+192 arms with lock `a49d2fc7` and produce near-zero scale contrasts.
+At +1,632, the clean eight-line interaction is 0 Count on ares
+`cf2d580e` and −1 Count on Mupen core `3385d37e`. Their KSEG1
+load brackets are 17–18 and 1–2 Count, respectively. Each native
+packet retains same-opening signed residuals against both cold
+captures.
+
+The default startup comparison covers 1,015 IDs per boot. The
+unchanged main baseline reports the existing optional #1362 skip
+and a #1464 LoadBlock timing difference. Both candidate runs retain
+the skip and match #1464. All other outcomes agree. A second
+unchanged-main cold launch also matches both default candidate
+batches by ID. The legacy `RUN 1473` command verifies all 408 arms
+on the candidate and both unchanged-main repeats. The current
+physical layout gives 23–24 Count for closed first stores in all
+three packets, one Count below the original standalone band.
+The verifier records that pre-existing difference with the
+original bounds. Exact ROMs, raw packets, beam and Count data,
+source diff and native identities are in `Accu64Validation/runs/d2970d53d3e67223f3a5560576d9461a078ee76076ca1ed4d2410d1e081e1768/`.
+[Fixture and decoder](memory.md#fixed-aperture-vi-source-advance)
+
 ### Cached-store crossing with H_START closed
 
 Standalone ROM
