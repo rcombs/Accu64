@@ -48,7 +48,7 @@ jobs:
 
       - name: Build ROM
         run: |
-          make -j"$(nproc)"
+          make -j"$(nproc)" LIBDRAGON_CHECKOUT="$RUNNER_TEMP/libdragon"
           test -s accu64.z64
           test -s build/accu64.elf
           python3 tools/rom_crc.py --check accu64.z64

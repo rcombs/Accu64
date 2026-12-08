@@ -15,6 +15,7 @@ N64_ROM_TITLE := "Accu64"
 N64_ROM_CATEGORY := D
 N64_ROM_REGIONFREE := true
 N64_ROM_CONTROLLER1 := n64
+N64_ROM_HEADER ?= build/accu64-ipl3.z64
 N64_TOOLFLAGS += --size 2M
 
 # Keep half a MiB for the SDK stack, framebuffers and runtime allocations.
@@ -35,6 +36,7 @@ ACCU64_CPU_TRAVERSAL ?= 0
 ACCU64_RDP_FROZEN_QUEUE ?= 0
 ACCU64_RDP_LATE_SP ?= 0
 ACCU64_RDP_TERMINAL_OWNER ?= 0
+LIBDRAGON_CHECKOUT ?= $(N64_INST)
 ifneq ($(ACCU64_RDP_TERMINAL_OWNER),0)
 ifneq ($(ACCU64_RDP_TERMINAL_OWNER),1)
 $(error ACCU64_RDP_TERMINAL_OWNER must be 0 or 1)
@@ -97,7 +99,7 @@ all: accu64.z64
 accu64.z64: LDFLAGS += -e accu64_boot_entry
 # Package with the SDK tools, then fill the legacy CIC-6102 header CRCs.
 # The SDK's default ROM recipe leaves these unused by libdragon IPL3.
-accu64.z64: build/accu64.elf build/test_overlays.bin tools/rom_crc.py Makefile
+accu64.z64: build/accu64.elf build/test_overlays.bin tools/rom_crc.py Makefile $(N64_ROM_HEADER)
 	$(N64_OBJCOPY) $(foreach name,$(overlay_names),--remove-section=.accu64_overlay_$(name)) $< $<.resident
 	$(N64_SYM) $<.resident $<.sym
 	$(N64_STRIP) -s -o $<.stripped $<.resident
@@ -118,6 +120,13 @@ build/test_registry.o: build/test_registry.S
 # Recheck table membership even when a subsystem source file was removed.
 build/test_registry.S: tools/build_test_registry.py $(c_objects) force-test-registry
 	python3 $< --symbol-prefix accu_catalog_ $@ $(c_objects)
+
+build/accu64-ipl3.z64: tools/prepare_boot_probe.py src/boot_ipl3.h tests/boot_rdram/boot_capture.inc tests/boot_rdram/packet.h Makefile
+	@test -f "$(LIBDRAGON_CHECKOUT)/boot/ipl3.c" || { echo "Set LIBDRAGON_CHECKOUT to the pinned libdragon source checkout" >&2; exit 1; }
+	@mkdir -p $(@D)
+	rm -rf build/ipl3-source
+	+python3 -B $< prepare-suite "$(LIBDRAGON_CHECKOUT)" build/ipl3-source --n64-inst "$(N64_INST)" --make "$(MAKE)" > build/ipl3.json
+	cp build/ipl3-source/boot/bin/ipl3_dev.z64 $@
 
 build/rdram_fixtures.ld: linker/rdram_fixtures.ld.S src/rdram_fixtures.h src/test_overlay.h
 	@mkdir -p $(@D)
