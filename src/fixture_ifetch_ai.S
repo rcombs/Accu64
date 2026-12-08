@@ -1,4 +1,4 @@
-#include "../../src/ifetch_demand.inc"
+#include "ifetch_demand.inc"
 
     .section .text.accu_ifetch_ai_at,"ax",@progbits
     .set noreorder

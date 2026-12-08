@@ -76,9 +76,14 @@ def decode(packet):
         raise ValueError(f"Expected {SIZE} bytes, received {len(packet)}")
     (magic, version, ready, failed, tv, completed, target, caller, pcm, length, dac, beat,
      visits, phases, first_guard, last_guard, drained, entry_ai, pcm_or, _) = HEADER.unpack_from(packet)
-    if (magic, version, ready, failed, tv, completed, target, pcm, length, dac, beat, visits, phases,
+    placements = {0x80380020: (0x340000, 0x480000), 0x80240020: (0x200000, 0x480000),
+                  0x80580020: (0x540000, 0x680000)}
+    if target not in placements or pcm != placements[target][1]:
+        raise ValueError("Unexpected instruction-fetch target")
+    origin = placements[target][0]
+    if (magic, version, ready, failed, tv, completed, length, dac, beat, visits, phases,
         first_guard, last_guard, drained, pcm_or) != (
-            0x49464132, 1, 1, 0, 1, 2 * VISITS, 0x80380020, 0x480000, PCM_BYTES, 0x5f0, BEAT, VISITS, len(PHASES),
+            0x49464132, 1, 1, 0, 1, 2 * VISITS, PCM_BYTES, 0x5f0, BEAT, VISITS, len(PHASES),
             0x4e1a1309, 0xa09752e3, (1 << VISITS) - 1, 0
     ) or OFFSETS.unpack_from(packet, HEADER.size) != PHASES:
         raise ValueError(f"Incomplete or incompatible fixture: flags={failed:#x}, completed={completed}, drained={drained:#x}")
@@ -94,7 +99,7 @@ def decode(packet):
             state = STATE.unpack_from(packet, offset)
             offset += STATE.size
             before, after, video = state[:12], state[12:24], state[24:]
-            expected_vi = (0x13016, 0x340000, 320, 2, 0, 0x03e52239, 525, 3093, 0x0c150c15,
+            expected_vi = (0x13016, origin, 320, 2, 0, 0x03e52239, 525, 3093, 0x0c150c15,
                            0, 0x002501ff, 0x000e0204, 512, 1024)
             if video[:4] + (0,) + video[5:] != expected_vi or before[:7] != after[:7]:
                 raise ValueError(f"VI geometry or another observed device changed in visit {visit}, {mode}")
