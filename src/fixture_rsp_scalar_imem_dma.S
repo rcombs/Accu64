@@ -1,0 +1,6 @@
+#define producer accu_rsp_scalar_imem_dma_producer
+#define scalar_load accu_rsp_scalar_imem_dma_scalar_load
+#define terminal_loop accu_rsp_scalar_imem_dma_terminal_loop
+#define stopped accu_rsp_scalar_imem_dma_stopped
+#define producer_end accu_rsp_scalar_imem_dma_producer_end
+#include "rsp_scalar_imem_dma_work.inc"

@@ -1,8 +1,14 @@
+#define FIXTURE_BUFFER(name) ACCU_PROBE_BUFFER(name)
+#define FIXTURE_CLEAR(name) ACCU_PROBE_CLEAR_BUFFERS(name)
+
+#include "probe_devices.h"
+#include "probe_capture.h"
+#include "rdram_fixtures.h"
+
 #include <libdragon.h>
 #include <stdint.h>
-#include <usb.h>
 
-#include "layout.h"
+#include "../tests/rsp_scalar_imem_dma/layout.h"
 
 enum {
     MAGIC = 0x53494431, VISITS = 2, LOADS = 4, OBSERVERS = 3,
@@ -25,7 +31,7 @@ static volatile const uint32_t *const dp = (void *)0xa410000cu, *const ai = (voi
 static volatile const uint32_t *const pi = (void *)0xa4600010u, *const si = (void *)0xa4800018u;
 static volatile uint32_t *const vi = (void *)0xa4400000u;
 extern const uint32_t producer[], scalar_load[], stopped[], producer_end[];
-static _Alignas(SLOT_BYTES) uint32_t source[SLOTS][SLOT_BYTES / 4];
+static _Alignas(SLOT_BYTES) uint32_t source[SLOTS][SLOT_BYTES / 4] FIXTURE_BUFFER(PROBE_WORKSPACE);
 static volatile uint32_t dummy[] = {
     0xf17e0001, 0xf17e0002, 0xf17e0003, 0xf17e0004, 0xf17e0005, 0xf17e0006,
 };
@@ -41,11 +47,13 @@ struct row {
     uint32_t imem_errors, dmem_errors, source_errors;
     struct sample time[CUTS], last;
 };
-static _Alignas(16) struct {
+struct rsp_scalar_imem_dma_report {
     uint32_t magic, version, ready, setup, tv, completed, base, stop_pc;
     uint32_t pattern, tail, initial_sp, video, ai, dp, pi, si;
     struct row rows[VISITS * LOADS * OBSERVERS];
-} report;
+};
+#define report (*(struct rsp_scalar_imem_dma_report *)ACCU_SCRATCH(probe_packet))
+_Static_assert(sizeof report <= ACCU_probe_packet_BYTES, "Probe packet scratch capacity");
 _Static_assert(sizeof(struct sample) == 36 && sizeof(struct row) == 420 &&
                sizeof report == 10144, "USB format");
 _Static_assert(RESIDENT_WORDS + DMA_WORDS == DMEM_WORDS, "IMEM geometry");
@@ -204,8 +212,16 @@ static bool trial(struct row *r)
     return true;
 }
 
-int main(void)
+static void test(struct accu_result *result)
 {
+    if (get_tv_type() != TV_NTSC) {
+        accu_skip(result, ACCU_SKIP_TARGETED);
+        return;
+    }
+    if (!accu_probe_claim_sp_video(result))
+        return;
+    FIXTURE_CLEAR(PROBE_WORKSPACE);
+    memset(&report, 0, sizeof report);
     report.magic = MAGIC;
     report.version = 3;
     report.tv = get_tv_type();
@@ -214,7 +230,7 @@ int main(void)
     report.base = PhysicalAddr(source);
     report.stop_pc = (stopped - producer) * 4;
 
-    disable_interrupts();
+    C0_WRITE_STATUS(C0_STATUS() & ~1u);
     vi[0] = 0;
     vi[9] = 0;   /* VI_H_START */
     fence();
@@ -253,7 +269,7 @@ int main(void)
     fence();
     report.ready = 1;
     data_cache_hit_writeback(&report, sizeof report);
-    if (usb_initialize())
-        usb_write(DATATYPE_RAWBINARY, &report, sizeof report);
-    for (;;) {}
+    data_cache_hit_writeback(&report, sizeof report);
+    accu_probe_capture(PROBE_ID, &report, sizeof report);
+    accu_exact(result, report.setup, 0);
 }

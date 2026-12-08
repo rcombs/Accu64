@@ -1,4 +1,4 @@
-#include "layout.h"
+#include "../tests/rsp_scalar_imem_dma/layout.h"
 
     .section .rodata.rsp_scalar_imem_dma,"a",@progbits
     .balign 8
