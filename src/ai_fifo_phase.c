@@ -1,6 +1,9 @@
+#include "probe_devices.h"
+#include "probe_capture.h"
+#include "rdram_fixtures.h"
+
 #include <libdragon.h>
 #include <stdint.h>
-#include <usb.h>
 
 enum {
     MAGIC = 0x41465031, VISITS = 2, ORDERS = 2, MODES = 2,
@@ -27,7 +30,9 @@ static volatile const uint32_t *const mi = (void *)0xa4300008u;
 static const unsigned lengths[DESCRIPTORS] = {2112, 2176, 2240};
 /* Each descriptor starts on a separate 8 KiB boundary. The first guard
  * leaves that alignment intact, and the tail guard follows its own LEN. */
-static _Alignas(PCM_STRIDE) uint32_t pcm[DESCRIPTORS + 1][PCM_STRIDE / 4];
+#define pcm (*(uint32_t (*)[DESCRIPTORS + 1][PCM_STRIDE / 4])ACCU_SCRATCH(ai_pcm))
+_Static_assert((ACCU_SCRATCH_BASE + ACCU_ai_pcm_OFFSET) % PCM_STRIDE == 0, "AI descriptor alignment");
+_Static_assert(sizeof pcm <= ACCU_ai_pcm_BYTES, "AI descriptor capacity");
 
 struct bracket { uint32_t lo, hi; };
 struct reading {
@@ -63,13 +68,15 @@ struct trial {
 };
 _Static_assert(sizeof(struct trial) == 796, "Trial packet layout");
 
-static _Alignas(16) struct {
+struct ai_fifo_report {
     uint32_t magic, version, ready, failed, tv, attempted, complete, dacrate, precision,
              phase_gap, replenish_delay, guard_errors;
     struct reading inherited, final;
     uint32_t vi[VI_REGS], sources[DESCRIPTORS];
     struct trial trials[VISITS][ORDERS][MODES];
-} report;
+};
+#define report (*(struct ai_fifo_report *)ACCU_SCRATCH(probe_packet))
+_Static_assert(sizeof report <= ACCU_probe_packet_BYTES, "Probe packet scratch capacity");
 _Static_assert(sizeof report == 6540, "USB packet layout");
 
 static void sync_bus(void)
@@ -181,6 +188,7 @@ static bool wait_anchor(struct bracket *edge)
 
 static void prepare_pcm(void)
 {
+    memset(pcm, 0, sizeof pcm);
     for (unsigned i = 0; i < DESCRIPTORS; ++i) {
         pcm[i][PCM_STRIDE / 4 - 1] = GUARD;
         pcm[i + 1][lengths[i] / 4] = GUARD;
@@ -318,8 +326,15 @@ static unsigned measure(struct trial *t, bool reverse, bool late)
     return failure | (quiet(t->after) ? 0 : BAD_DEVICE);
 }
 
-int main(void)
+static void fifo_phase(struct accu_result *result)
 {
+    if (get_tv_type() != TV_NTSC) {
+        accu_skip(result, ACCU_SKIP_TARGETED);
+        return;
+    }
+    if (!accu_probe_claim_ai_video(result))
+        return;
+    memset(&report, 0, sizeof report);
     report.magic = MAGIC;
     report.version = 1;
     report.tv = get_tv_type();
@@ -327,16 +342,12 @@ int main(void)
     report.precision = PRECISION;
     report.phase_gap = PHASE_GAP;
     report.replenish_delay = REPLENISH_DELAY;
-    disable_interrupts();
+    C0_WRITE_STATUS(C0_STATUS() & ~1u);
     report.inherited = sample(0);
-    uint32_t saved_vi[VI_REGS], state[DEVICES];
-    for (unsigned i = 0; i < VI_REGS; ++i)
-        saved_vi[i] = vi[i];
+    uint32_t state[DEVICES];
     devices(state);
 
-    if (report.tv != TV_NTSC) {
-        report.failed = BAD_REGION;
-    } else if (!quiet(state) || report.inherited.length ||
+    if (!quiet(state) || report.inherited.length ||
                (report.inherited.status | report.inherited.confirmed) & FULL) {
         report.failed = BAD_DEVICE;
     } else {
@@ -369,18 +380,15 @@ int main(void)
             report.failed |= BAD_AUDIO;
         ai[AI_CONTROL] = 0;
         (void)ack(&ai[AI_STATUS], 0);
-        vi[VI_CONTROL] = 0;
-        for (unsigned i = 1; i < VI_REGS; ++i)
-            vi[i] = i == VI_CURRENT ? 0 : saved_vi[i];
-        vi[VI_CONTROL] = saved_vi[VI_CONTROL];
-        sync_bus();
     }
     report.final = sample(0);
-    enable_interrupts();
-    data_cache_hit_writeback(&report, sizeof report);
     report.ready = 1;
-    data_cache_hit_writeback(&report, 16);
-    if (usb_initialize())
-        usb_write(DATATYPE_RAWBINARY, &report, sizeof report);
-    for (;;) {}
+    data_cache_hit_writeback(&report, sizeof report);
+    accu_probe_capture(ACCU_AI_FIFO_PHASE, &report, sizeof report);
+    accu_exact(result, report.failed, 0);
 }
+
+ACCU_TEST_TABLE(accu_ai_fifo_phase_tests) = {
+    ACCU_ON_DEMAND(ACCU_AI_FIFO_PHASE, "ai.fifo-retrace-phase", fifo_phase),
+    {0},
+};
