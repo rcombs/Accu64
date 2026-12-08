@@ -1,6 +1,9 @@
+#include "probe_devices.h"
+#include "probe_capture.h"
+#include "rdram_fixtures.h"
+
 #include <libdragon.h>
 #include <stdint.h>
-#include <usb.h>
 
 enum {
     MAGIC = 0x53434931, VISITS = 4, OPS = 3, SIZES = 2, ISSUERS = 3, TARGETS = 2,
@@ -44,14 +47,16 @@ struct trial {
     struct bus_state before, after;
     uint32_t data_before, data_after, code_errors, data_guards;
 };
-static _Alignas(BANK_BYTES) uint32_t image[BANK_BYTES / sizeof(uint32_t)];
-static _Alignas(16) uint32_t warm_data[MAX_STEPS];
-static _Alignas(16) struct {
+#define image (*(uint32_t (*)[BANK_BYTES / sizeof(uint32_t)])accu_scratch)
+#define warm_data (*(uint32_t (*)[MAX_STEPS])(accu_scratch + 0x10000))
+struct sp_cpu_issuer_report {
     uint32_t magic, version, ready, failed, tv, code_phys, visits, complete;
     struct quiet_state startup, terminal;
     struct bus_state startup_bus, terminal_bus;
     struct trial trials[VISITS][OPS][SIZES][ISSUERS][TARGETS];
-} report;
+};
+#define report (*(struct sp_cpu_issuer_report *)ACCU_SCRATCH(probe_packet))
+_Static_assert(sizeof report <= ACCU_probe_packet_BYTES, "Probe packet scratch capacity");
 _Static_assert(sizeof report == 15136, "SP issuer USB layout");
 
 static void sync_bus(void)
@@ -174,14 +179,25 @@ static void measure(void)
     }
 }
 
-int main(void)
+static void test(struct accu_result *result)
 {
+    if (get_tv_type() != TV_NTSC) {
+        accu_skip(result, ACCU_SKIP_TARGETED);
+        return;
+    }
+    if (!accu_probe_claim_sp_video(result))
+        return;
+    if (!accu_probe_quiet_video()) {
+        accu_exact(result, 1, 0);
+        return;
+    }
+    memset(&report, 0, sizeof report);
     report.magic = MAGIC;
     report.version = 1;
     report.tv = get_tv_type();
     report.code_phys = PhysicalAddr(image) + CODE;
     report.visits = VISITS;
-    disable_interrupts();
+    C0_WRITE_STATUS(C0_STATUS() & ~1u);
     report.startup = quiet_state();
     report.startup_bus = bus_state();
     if (report.tv != TV_NTSC)
@@ -196,10 +212,13 @@ int main(void)
     report.terminal_bus = bus_state();
     if (!quiet(report.terminal) || !bus_idle(report.terminal_bus))
         report.failed |= BAD_DEVICE;
-    enable_interrupts();
     report.ready = 1;
     data_cache_hit_writeback(&report, sizeof report);
-    if (usb_initialize())
-        usb_write(DATATYPE_RAWBINARY, &report, sizeof report);
-    for (;;) {}
+    accu_probe_capture(ACCU_SP_CPU_ISSUER, &report, sizeof report);
+    accu_exact(result, report.failed, 0);
 }
+
+ACCU_TEST_TABLE(accu_sp_cpu_issuer_tests) = {
+    ACCU_ON_DEMAND(ACCU_SP_CPU_ISSUER, "sp.cpu-issuer", test),
+    {0},
+};

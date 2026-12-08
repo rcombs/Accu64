@@ -1,6 +1,9 @@
+#include "probe_devices.h"
+#include "probe_capture.h"
+#include "rdram_fixtures.h"
+
 #include <libdragon.h>
 #include <stdint.h>
-#include <usb.h>
 
 enum {
     VISITS = 4, GROUPS = 120,
@@ -9,7 +12,7 @@ enum {
 #else
     MAGIC = 0x53414c31, ARMS = 2,
 #endif
-    CODE = 0xa00, CANARY = 0x3b0804, ABSENT = CANARY + 0x800000,
+    CODE = 0xa00, CANARY = 0x3e0804, ABSENT = CANARY + 0x800000,
     REFRESH_ENABLE = 1 << 17, BAD_SETUP = 1, BAD_STATE = 2, BAD_DATA = 4,
     ZERO_REGISTER = 0x00005021,
 };
@@ -19,7 +22,7 @@ extern const uint32_t absent_start[], absent_end[], absent_load_slot[];
 #ifdef ABSENT_SPACING
 extern const uint32_t absent_spaced[];
 #endif
-extern char __bss_end[];
+
 static volatile uint32_t *const dmem = (void *)0xa4000000;
 static volatile uint32_t *const installed = (void *)(0xa0000000u | CANARY);
 static volatile const uint32_t *const sp = (void *)0xa4040000, *const pc = (void *)0xa4080000;
@@ -43,10 +46,12 @@ struct trial {
     struct state before, after;
     uint32_t canary_before[3], canary_after[3], code_errors;
 };
-static _Alignas(16) struct {
+struct sp_rdram_absent_report {
     uint32_t magic, version, ready, failed, tv, ram, completed, mi_version, installed, absent, words, slots;
     struct trial trial[VISITS][ARMS];
-} report;
+};
+#define report (*(struct sp_rdram_absent_report *)ACCU_SCRATCH(probe_packet))
+_Static_assert(sizeof report <= ACCU_probe_packet_BYTES, "Probe packet scratch capacity");
 #ifdef ABSENT_SPACING
 _Static_assert(sizeof report == 2032, "Absent CPU load spacing report");
 #else
@@ -111,8 +116,26 @@ static void measure(struct trial *t, const uint32_t *body, bool load)
     ++report.completed;
 }
 
-int main(void)
+_Static_assert(CANARY - 4 >= ACCU_EXPANSION_FIXTURE_BASE &&
+               CANARY + 8 < ACCU_BASE_RAM_BYTES - 0x10000, "Canary is outside the heap and stack");
+
+static void test(struct accu_result *result)
 {
+    if (get_tv_type() != TV_NTSC) {
+        accu_skip(result, ACCU_SKIP_TARGETED);
+        return;
+    }
+    if (get_memory_size() != 0x800000u) {
+        accu_skip(result, ACCU_SKIP_EXPANSION);
+        return;
+    }
+    if (!accu_probe_claim_sp_video(result))
+        return;
+    if (!accu_probe_quiet_video()) {
+        accu_exact(result, 1, 0);
+        return;
+    }
+    memset(&report, 0, sizeof report);
     report.magic = MAGIC;
     report.version = 1;
     report.tv = get_tv_type();
@@ -122,9 +145,9 @@ int main(void)
     report.absent = ABSENT;
     report.words = absent_end - absent_start;
     report.slots = absent_load_slot - absent_start;
-    disable_interrupts();
+    C0_WRITE_STATUS(C0_STATUS() & ~1u);
     if (report.tv != TV_NTSC || report.ram != 8 * 1024 * 1024 || report.mi_version != 0x02020102u ||
-        PhysicalAddr(__bss_end) >= CANARY - 16 || (vi[0] & 3) || (ai[2] & 1) || ai[1] ||
+        (vi[0] & 3) || (ai[2] & 1) || ai[1] ||
         (ai[3] & 0x80000000u) || ((*pi | *si) & 3) || !idle(state())) {
         report.failed = BAD_SETUP;
     } else {
@@ -151,11 +174,9 @@ int main(void)
             installed[(int)i - 1] = saved[i];
         fence();
     }
-    enable_interrupts();
     data_cache_hit_writeback(&report, sizeof report);
     report.ready = 1;
     data_cache_hit_writeback(&report, 16);
-    if (usb_initialize())
-        usb_write(DATATYPE_RAWBINARY, &report, sizeof report);
-    for (;;) {}
+    accu_probe_capture(PROBE_ID, &report, sizeof report);
+    accu_exact(result, report.failed, 0);
 }

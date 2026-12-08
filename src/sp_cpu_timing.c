@@ -1,6 +1,9 @@
+#include "probe_devices.h"
+#include "probe_capture.h"
+#include "rdram_fixtures.h"
+
 #include <libdragon.h>
 #include <stdint.h>
-#include <usb.h>
 
 enum {
     MAGIC = 0x53435431, VISITS = 8, KINDS = 3, SIZES = 2, LOCATIONS = 4, BANKS = 3,
@@ -29,13 +32,15 @@ struct trial {
     struct observation measure;
     struct rsp_state before, after;
 };
-static _Alignas(BANK_BYTES) uint32_t image[BANK_BYTES / sizeof(uint32_t)];
-static _Alignas(16) struct {
+#define image (*(uint32_t (*)[BANK_BYTES / sizeof(uint32_t)])accu_scratch)
+struct sp_cpu_timing_report {
     uint32_t magic, version, ready, failed, tv, rdram, visits, complete;
     struct devices startup, terminal;
     uint32_t prepared[BANKS], final[BANKS];
     struct trial trials[VISITS][KINDS][SIZES][LOCATIONS];
-} report;
+};
+#define report (*(struct sp_cpu_timing_report *)ACCU_SCRATCH(probe_packet))
+_Static_assert(sizeof report <= ACCU_probe_packet_BYTES, "Probe packet scratch capacity");
 _Static_assert(sizeof report == 10104, "SP CPU timing USB layout");
 
 static void sync_bus(void)
@@ -139,8 +144,19 @@ static void measure(const uintptr_t locations[LOCATIONS])
     }
 }
 
-int main(void)
+static void test(struct accu_result *result)
 {
+    if (get_tv_type() != TV_NTSC) {
+        accu_skip(result, ACCU_SKIP_TARGETED);
+        return;
+    }
+    if (!accu_probe_claim_sp_video(result))
+        return;
+    if (!accu_probe_quiet_video()) {
+        accu_exact(result, 1, 0);
+        return;
+    }
+    memset(&report, 0, sizeof report);
     const uintptr_t locations[LOCATIONS] = {
         (uintptr_t)image, (uintptr_t)UncachedAddr(image), 0xa4000000u, 0xa4001000u,
     };
@@ -152,7 +168,7 @@ int main(void)
     report.tv = get_tv_type();
     report.visits = VISITS;
     report.rdram = PhysicalAddr(image);
-    disable_interrupts();
+    C0_WRITE_STATUS(C0_STATUS() & ~1u);
     report.startup = devices();
     if (report.tv != TV_NTSC)
         report.failed = BAD_REGION;
@@ -171,10 +187,13 @@ int main(void)
     report.terminal = devices();
     if (!idle(report.terminal))
         report.failed |= BAD_DEVICE;
-    enable_interrupts();
     report.ready = 1;
     data_cache_hit_writeback(&report, sizeof report);
-    if (usb_initialize())
-        usb_write(DATATYPE_RAWBINARY, &report, sizeof report);
-    for (;;) {}
+    accu_probe_capture(ACCU_SP_CPU_TIMING, &report, sizeof report);
+    accu_exact(result, report.failed, 0);
 }
+
+ACCU_TEST_TABLE(accu_sp_cpu_timing_tests) = {
+    ACCU_ON_DEMAND(ACCU_SP_CPU_TIMING, "sp.cpu-timing", test),
+    {0},
+};

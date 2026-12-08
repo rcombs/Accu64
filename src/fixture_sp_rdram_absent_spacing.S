@@ -3,7 +3,7 @@
 
     .section .rodata.sp_absent_spacing,"a",@progbits
     .balign 32
-    .globl absent_start, absent_spaced, absent_load_slot, absent_end
+    .globl accu_sp_rdram_absent_spacing_start, accu_sp_rdram_absent_spacing_spaced, accu_sp_rdram_absent_spacing_load_slot, accu_sp_rdram_absent_spacing_end
 
     /* The same eight issue slots and LW PC in both loops. Only three
        independent slots move across the zero check and its delay slot. */
@@ -11,7 +11,7 @@
     ori   $v0,$zero,0x749
 1:
     .if !\spaced
-absent_load_slot:
+accu_sp_rdram_absent_spacing_load_slot:
     .endif
     lw    $t2,0($a1)
     .if \spaced
@@ -35,9 +35,9 @@ absent_load_slot:
      lui  $v0,0xffff
     .endm
 
-absent_start:
+accu_sp_rdram_absent_spacing_start:
     body 0
-absent_end:
+accu_sp_rdram_absent_spacing_end:
     .balign 32
-absent_spaced:
+accu_sp_rdram_absent_spacing_spaced:
     body 1

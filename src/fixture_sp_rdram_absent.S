@@ -3,11 +3,11 @@
 
     .section .rodata.sp_absent_load,"a",@progbits
     .balign 32
-    .globl absent_start, absent_load_slot, absent_end
-absent_start:
+    .globl accu_sp_rdram_absent_start, accu_sp_rdram_absent_load_slot, accu_sp_rdram_absent_end
+accu_sp_rdram_absent_start:
     ori   $v0,$zero,0x749
 1:
-absent_load_slot:
+accu_sp_rdram_absent_load_slot:
     lw    $t2,0($a1)
     bne   $t2,$zero,2f
      addu $v0,$v0,$t2
@@ -20,4 +20,4 @@ absent_load_slot:
 2:
     jr    $ra
      lui  $v0,0xffff
-absent_end:
+accu_sp_rdram_absent_end:
