@@ -101,7 +101,8 @@ def decode(raw):
     expected = body + GEOMETRY.size * len(names) if size else body
     if len(raw) != expected:
         raise ValueError(f"Expected {expected} bytes, got {len(raw)}")
-    if (h[0] not in (0x4c505631, 0x4c505032, 0x4c505a31) or h[1] not in (1, 2) or h[2] != 1
+    versions = (1, 2) if pair else (1, 2, 3)
+    if (h[0] not in (0x4c505631, 0x4c505032, 0x4c505a31) or h[1] not in versions or h[2] != 1
             or h[10:15] != (STEP, 3 * STEP + 32768 if pair else SYNC_TARGET,
                             len(names), len(ARMS), PASSES)):
         raise ValueError("Invalid paced LoadBlock/PipeSync header")

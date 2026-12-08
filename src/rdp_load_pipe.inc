@@ -343,6 +343,45 @@ static void record_edge(struct bracket *event, bool seen, struct bracket tick)
     }
 }
 
+#ifndef LOAD_PIPE_PAIR
+enum { COMPLETION_POLL = 32, CONTEXT_GAP = 96, CUT_LEAD = 64 };
+
+/* MI.DP stays pending until ACK. The fixed cuts and pre-FullSync sample
+ * catch an early interrupt without adding context reads to every poll. */
+static __attribute__((noinline)) void sample_data_completion(uint32_t epoch, uint32_t final_target,
+                                                                uint32_t limit, unsigned fine_begin,
+                                                                struct sample cuts[CUTS],
+                                                                struct bracket *edge, uint32_t *failed)
+{
+    for (unsigned cut = 0; cut <= 1; ++cut) {
+        record_edge(edge, cuts[cut].current == report.data_end, cuts[cut].tick);
+        if (cuts[cut].mi & MI_DP)
+            *failed |= BAD_DP;
+    }
+    for (unsigned cut = 2; cut <= CUTS; ++cut) {
+        unsigned target = final_target + cut_offsets[cut - 1] + CONTEXT_GAP;
+        const unsigned stop = cut == CUTS ? limit : final_target + cut_offsets[cut] - CUT_LEAD;
+        for (; !edge->hi && target < stop; target += target < fine_begin ? POLL : COMPLETION_POLL) {
+            wait_until(epoch, target);
+            const uint32_t lo = TICKS_READ() - epoch;
+            if (lo >= stop)
+                break;
+            const uint32_t current = dp[CURRENT];
+            const uint32_t hi = TICKS_READ() - epoch;
+            record_edge(edge, current == report.data_end, (struct bracket){lo, hi});
+        }
+        if (cut == CUTS)
+            break;
+        wait_until(epoch, final_target + cut_offsets[cut]);
+        const struct sample observation = observe_window(epoch, true);
+        cuts[cut] = observation;
+        record_edge(edge, observation.current == report.data_end, observation.tick);
+        if (observation.mi & MI_DP)
+            *failed |= BAD_DP;
+    }
+}
+#endif
+
 #ifdef LOAD_PIPE_STATUS
 #include "../tests/rdp_load_pipe/status_probe.h"
 #else
@@ -372,9 +411,13 @@ static bool paced(struct trial *r)
         wait_until(epoch, target);
         const struct bracket write = extend(epoch, end);
         if (i == OFFERS - 1) {
-            /* Sample the closest cut before writing the final offer record. */
+            /* Take the opening cursor samples before writing the final offer record. */
             wait_until(epoch, final_target + cut_offsets[0]);
             cuts[0] = observe_window(epoch, true);
+#ifndef LOAD_PIPE_PAIR
+            wait_until(epoch, final_target + cut_offsets[1]);
+            cuts[1] = observe_window(epoch, true);
+#endif
         }
         o->before = before;
         o->write = write;
@@ -390,6 +433,12 @@ static bool paced(struct trial *r)
 #ifdef LOAD_PIPE_PAIR
     struct sample pending = {0}, done = {0};
 #endif
+#ifndef LOAD_PIPE_PAIR
+    const unsigned offset = r->arm & REPEATED ? (r->profile ? 9216 : 4096) : 384;
+    sample_data_completion(epoch, final_target, sync_target - POLL, final_target + offset, cuts,
+                           &data_current, &r->failed);
+    cut = CUTS;
+#else
     for (uint32_t target = final_target + POLL; target < sync_target - POLL; target += POLL) {
         const bool first = target == final_target + cut_offsets[0];
         const uint32_t next_cut = cut < CUTS ? final_target + cut_offsets[cut] : 0;
@@ -420,6 +469,7 @@ static bool paced(struct trial *r)
         if (cut == CUTS && data_current.hi)
             break;
     }
+#endif
 #ifndef LOAD_PIPE_SIZE
     for (unsigned i = 0; i < cut; ++i) {
 #ifdef LOAD_PIPE_PAIR
@@ -576,8 +626,8 @@ static const struct signed_window unread[PROFILES][2][CUTS] = {
      {{2544, 2544}, {2544, 2544}, {2544, 2544}, {2320, 2320}}},
 };
 static const struct signed_window latency[PROFILES][2] = {
-    {{4810, 5303}, {5307, 5939}},
-    {{10315, 10937}, {10696, 11310}},
+    {{4700, 5150}, {4990, 5310}},
+    {{9900, 10350}, {10500, 10900}},
 };
 #endif
 
@@ -709,8 +759,10 @@ static void test(struct accu_result *result)
     report.magic = MAGIC;
 #ifdef LOAD_PIPE_STATUS
     report.version = 1;
-#else
+#elif defined(LOAD_PIPE_PAIR)
     report.version = 2; /* Data cuts bracket CURRENT alone. */
+#else
+    report.version = 3; /* Separate cursor cuts and completion polling. */
 #endif
     report.tv = get_tv_type();
     report.base = PhysicalAddr(commands);

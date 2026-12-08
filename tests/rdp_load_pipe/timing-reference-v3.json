@@ -1,0 +1,26 @@
+{
+  "2048_dxt256": {
+    "contrasts": {
+      "repeated_minus_single": {
+        "post_final_unread": [[1760, 1840], [1760, 1760], [1536, 1776], [1296, 1296]],
+        "data_end_to_current": [4700, 5150]
+      },
+      "repeated_minus_single_with_pipe": {
+        "post_final_unread": [[1760, 2064], [1760, 1760], [1760, 1776], [1456, 1536]],
+        "data_end_to_current": [4990, 5310]
+      }
+    }
+  },
+  "3200_dxt103": {
+    "contrasts": {
+      "repeated_minus_single": {
+        "post_final_unread": [[2544, 2544], [2544, 2544], [2304, 2544], [2320, 2320]],
+        "data_end_to_current": [9900, 10350]
+      },
+      "repeated_minus_single_with_pipe": {
+        "post_final_unread": [[2544, 2544], [2544, 2544], [2544, 2544], [2320, 2320]],
+        "data_end_to_current": [10500, 10900]
+      }
+    }
+  }
+}
