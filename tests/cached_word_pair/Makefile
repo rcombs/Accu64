@@ -12,13 +12,17 @@ include $(N64_INST)/include/n64.mk
 endif
 
 N64_TOOLFLAGS += --size 2M
-N64_LDFLAGS := -Tplacements.ld $(N64_LDFLAGS)
+cached-word-pair.z64: N64_LDFLAGS := -Tplacements.ld $(N64_LDFLAGS)
+cached-word-pair-mixed.z64: N64_LDFLAGS := -Tmixed-placements.ld $(N64_LDFLAGS)
+cached-word-pair-mixed.z64: N64_ROM_TITLE := "Accu64 Mixed Load Pairs"
 
 .PHONY: all clean
 all: cached-word-pair.z64
 build/cached-word-pair.elf: build/guest.o build/work.o placements.ld
 
+build/cached-word-pair-mixed.elf: build/mixed.o build/mixed-work.o mixed-placements.ld
+
 clean:
-	rm -rf build cached-word-pair.z64
+	rm -rf build cached-word-pair.z64 cached-word-pair-mixed.z64
 
 -include build/*.d
