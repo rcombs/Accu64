@@ -6313,8 +6313,8 @@ The packet and decoder retain unmatched phase cells and both absolute
 service times. The 1 MiB regions are physical address groupings.
 
 Default cold startup still reproduces the earlier branch-local #381
-regression. It passes on the archived exact main baseline. This
-placement extension remains on the topic branch. The archive contains
+regression. It passes on the archived exact main baseline. That
+older build stayed on its topic branch. The archive contains
 both default transcripts, exact ROM and ELF, raw and decoded packets,
 and fully matched timing witnesses at
 `Accu64Validation/runs/4b89fb3a384d14b005930aa914e40702866384a346623b26d95361dfbff05552/`.
