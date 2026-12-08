@@ -10,6 +10,7 @@ enum {
     MI_ACK_DP = 0x800, MI_SET_RDRAM = 0x2000, MI_CLEAR_RDRAM = 0x1000,
     MI_CLEAR_INIT = 0x80, MI_UNSAFE = 0x280,
     BAD_SETUP = 1, BAD_DP = 2, BAD_KERNEL = 4, BAD_PREARM = 8, BAD_RESTORE = 16,
+    BAD_READBACK = 32, BAD_DEVICE_STATE = 64,
 };
 #define CANARY UINT32_C(0x8ddc615a)
 
@@ -116,6 +117,11 @@ static void measure(struct row *r, unsigned arm)
         report.failed |= BAD_RESTORE;
     if (r->scratch_errors)
         report.failed |= BAD_KERNEL;
+    if (r->sample.observed != (r->command & MI_SET_RDRAM ? 0x20f : LENGTH))
+        report.failed |= BAD_READBACK;
+    if ((r->mi_intr & 0x21) || r->dpc_current != report.list + sizeof fullsync ||
+        (r->dpc_status & 0x742) || (r->sp_status & 0xd) != 1)
+        report.failed |= BAD_DEVICE_STATE;
     ++report.complete;
 }
 
@@ -171,7 +177,7 @@ static void test(struct accu_result *result)
         check_code();
     }
     report.after = state();
-    if (!idle(report.after) || report.after.mode != LENGTH)
+    if (!idle(report.after) || report.after.mode != LENGTH || report.after.sp_pc != report.before.sp_pc)
         report.failed |= BAD_RESTORE;
     data_cache_hit_writeback(&report, sizeof report);
     report.ready = 1;
