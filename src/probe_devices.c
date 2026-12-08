@@ -35,7 +35,8 @@ void accu_probe_restore_video(void)
 
 bool accu_probe_quiet_video(void)
 {
-    if ((vi[0] & 3) && !accu_vi_start_scanout(vi[0], 0, 0x03ff0000))
+    const uint32_t control = vi[0];
+    if (!accu_vi_start_scanout((control & 3) ? control : 0x13016, 0, 0x03ff0000))
         return false;
     accu_vi_stop_scanout();
     return true;

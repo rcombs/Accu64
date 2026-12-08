@@ -1,14 +1,21 @@
+/* Keep the qualified CPU schedule for the SP resume and IRQ commands. */
+#pragma GCC optimize("O2")
+
+#include "probe_devices.h"
+#include "probe_capture.h"
+#include "rdram_fixtures.h"
+
 /* A running SP interrupt followed by BREAK or quiet HALT during two incoming DMAs. */
 #include <libdragon.h>
 #include <cop0.h>
 #include <string.h>
-#include <usb.h>
 
 enum {
     ROWS = 256, ROW_BYTES = 4096, STRIDE = ROW_BYTES + 4088, SOURCE_PHASE = 0x598,
     PRIMARY_LOCAL = 0x13f0, PRIMARY_LEN = 0xff8fffff,
     NEXT_LOCAL = 0xf00, NEXT_WORDS = 16, NEXT_BYTES = 4 * NEXT_WORDS,
-    ENTRY_PC = 0x780, BREAK_PC = 0x7f4, QUIET_PC = 0x800, CODE_WORDS = (QUIET_PC - ENTRY_PC) / 4,
+    ENTRY_PC = 0x780, BREAK_PC = 0x7f4, QUIET_PC = 0x800,
+    CODE_WORDS = (QUIET_PC - ENTRY_PC) / 4 + 2,
     BREAK_WORD = 0x0183018d, SENTINEL = 0xdeadface, GUARD = 0x63af5c21, OWNER_ACTIVE = 1,
     CONSUMER_WAIT = 4096, LIMIT = 2000000, SP_MI = 1, DP_MI = 0x20,
     SP_BUSY = SP_STATUS_DMA_BUSY, SP_FULL = SP_STATUS_DMA_FULL, SP_DMA = SP_BUSY | SP_FULL,
@@ -30,8 +37,17 @@ static volatile uint32_t *const dmem = (void *)0xa4000000;
 static volatile const uint32_t *const mi = (void *)0xa4300008;
 static volatile uint32_t *const mi_mask = (void *)0xa430000c;
 
-static _Alignas(2048) uint32_t primary[(SOURCE_PHASE + (ROWS - 1) * STRIDE + ROW_BYTES) / 4];
-static _Alignas(64) uint32_t secondary[NEXT_WORDS];
+/* Keep the original source phases and gap within an RDRAM device. */
+#ifdef SP_QUEUE_DEFERRED
+enum { PRIMARY_BASE = 0x420800, SECONDARY_BASE = 0x420140 };
+#else
+enum { PRIMARY_BASE = 0x41f800, SECONDARY_BASE = 0x41f580 };
+#endif
+#define primary_buffer (*(uint32_t (*)[(SOURCE_PHASE + (ROWS - 1) * STRIDE + ROW_BYTES) / 4]) \
+    (uintptr_t)(0x80000000u | PRIMARY_BASE))
+_Static_assert(PRIMARY_BASE + sizeof primary_buffer < ACCU_EXPANSION_FIXTURE_END, "Queued transfer fits in expansion RAM");
+#define secondary_buffer (*(uint32_t (*)[NEXT_WORDS])(uintptr_t)(0x80000000u | SECONDARY_BASE))
+_Static_assert(SECONDARY_BASE + sizeof secondary_buffer <= PRIMARY_BASE, "Queued sources must not overlap");
 static volatile uint32_t owner;
 
 struct interval {
@@ -46,7 +62,7 @@ struct arm {
     struct sample point[SAMPLES];
     uint32_t imem_errors, guards[2], payload[NEXT_WORDS];
 };
-static _Alignas(16) struct {
+struct sp_queued_irq_break_report {
     uint32_t magic, version, ready, started;
     uint32_t vi_control, dpc_status, ai_len, mi_mask;
     struct arm arm[ARMS];
@@ -59,7 +75,9 @@ static _Alignas(16) struct {
         } steps[4];
     } queues[ARMS];
 #endif
-} report;
+};
+#define report (*(struct sp_queued_irq_break_report *)ACCU_SCRATCH(probe_packet))
+_Static_assert(sizeof report <= ACCU_probe_packet_BYTES, "Probe packet scratch capacity");
 
 #ifdef SP_QUEUE_DEFERRED
 _Static_assert(sizeof report == 1976, "Deferred SP queue IRQ USB packet layout");
@@ -98,8 +116,8 @@ static void stage(struct arm *r, unsigned mode, uint32_t program[CODE_WORDS])
         [(0x7f8 - ENTRY_PC) / 4] = 0x34010002,
         [(0x7fc - ENTRY_PC) / 4] = 0x40812000,        /* matched quiet HALT */
     };
-    r->primary = phys(primary + SOURCE_PHASE / 4);
-    r->secondary = phys(secondary);
+    r->primary = phys(primary_buffer + SOURCE_PHASE / 4);
+    r->secondary = phys(secondary_buffer);
     instructions[2] |= r->primary >> 16;
     instructions[3] |= r->primary & 0xffff;
     instructions[10] |= r->secondary >> 16;
@@ -107,24 +125,24 @@ static void stage(struct arm *r, unsigned mode, uint32_t program[CODE_WORDS])
     memcpy(program, instructions, sizeof instructions);
 
     /* The incoming rows preserve this private program while they overwrite IMEM. */
-    memset(primary, 0, sizeof primary);
+    memset(primary_buffer, 0, sizeof primary_buffer);
     for (unsigned row = 0; row < ROWS; ++row) {
-        uint32_t *copy = primary + (SOURCE_PHASE + row * STRIDE) / 4;
+        uint32_t *copy = primary_buffer + (SOURCE_PHASE + row * STRIDE) / 4;
         for (unsigned i = 0; i < CODE_WORDS; ++i) {
             unsigned offset = (ENTRY_PC + 4 * i - PRIMARY_LOCAL) & 0xfff;
             copy[offset / 4] = program[i];
         }
     }
-    data_cache_hit_writeback(primary, sizeof primary);
+    data_cache_hit_writeback(primary_buffer, sizeof primary_buffer);
     for (unsigned i = 0; i < CODE_WORDS; ++i)
         imem[ENTRY_PC / 4 + i] = program[i];
     volatile uint32_t *const local = dmem + NEXT_LOCAL / 4;
     local[-1] = local[NEXT_WORDS] = GUARD;
     for (unsigned i = 0; i < NEXT_WORDS; ++i) {
-        secondary[i] = payload_word(i);
+        secondary_buffer[i] = payload_word(i);
         local[i] = SENTINEL;
     }
-    data_cache_hit_writeback(secondary, sizeof secondary);
+    data_cache_hit_writeback(secondary_buffer, sizeof secondary_buffer);
     owner = OWNER_ACTIVE;
     fence();
     r->opcode = imem[BREAK_PC / 4];
@@ -305,9 +323,24 @@ recover:
     return false;
 }
 
-int main(void)
+static void test(struct accu_result *result)
 {
-    disable_interrupts();
+    if (get_tv_type() != TV_NTSC) {
+        accu_skip(result, ACCU_SKIP_TARGETED);
+        return;
+    }
+    if (get_memory_size() != 0x800000u) {
+        accu_skip(result, ACCU_SKIP_EXPANSION);
+        return;
+    }
+    if (!accu_probe_claim_sp_video(result))
+        return;
+    if (!accu_probe_quiet_video()) {
+        accu_exact(result, SETUP_FAILURE, 0);
+        return;
+    }
+    memset(&report, 0, sizeof report);
+    C0_WRITE_STATUS(C0_STATUS() & ~1u);
     report.magic = 0x51535032;
 #ifdef SP_QUEUE_DEFERRED
     report.version = 2;
@@ -343,7 +376,15 @@ int main(void)
     data_cache_hit_writeback(&report, sizeof report);
     report.ready = 1;
     data_cache_hit_writeback(&report, 16);
-    if (usb_initialize())
-        usb_write(DATATYPE_RAWBINARY, &report, sizeof report);
-    for (;;) {}
+    data_cache_hit_writeback(&report, sizeof report);
+    accu_probe_capture(PROBE_ID, &report, sizeof report);
+    uint32_t failed = report.started != ARMS ? SETUP_FAILURE : 0;
+    for (unsigned i = 0; i < report.started; ++i) {
+        const struct arm *arm = &report.arm[i];
+        failed |= arm->failed | arm->imem_errors;
+        failed |= arm->guards[0] != GUARD || arm->guards[1] != GUARD;
+        for (unsigned word = 0; word < NEXT_WORDS; ++word)
+            failed |= arm->payload[word] != payload_word(word);
+    }
+    accu_exact(result, failed, 0);
 }
