@@ -3567,8 +3567,9 @@ remains a separate observation in the original trace.
 #### Command custody and pending address writes under FREEZE
 
 Send `RUN 1109 latches` before the stalled control and then `RAW 1109`.
-This separate packet uses the same healthy mapped primary with FREEZE
-set before START and END. A pending successor spans three guarded
+This separate packet uses an 8 KiB mapped primary with two fill
+markers and FREEZE set before START and END. It uses the original
+#1109 address arena and independent SP program. A pending successor spans three guarded
 marker blocks. Each possible START begins at an independent setup.
 Each arm places one FullSync at its selected short or long
 endpoint. The sham and overwrite lists share the same successor

@@ -8,7 +8,7 @@ enum {
 enum {
     LATCH_MAGIC = 0x46524c31, LATCH_REPEATS = 2, MARK_WORDS = 4,
     NEW_FIRST = 0x3a173a17, NEW_LAST = 0x07c107c1, SURFACE_GUARD = 0x7a017a01,
-    LATCH_WORDS = 14
+    LATCH_WORDS = 14, LATE_FILL_OFFSET = 0x100, FILL_COLOR_WORD = 9
 };
 static const uint32_t latch_colors[] = {0x32953295, QUEUE_MARK, 0x6b5d6b5d};
 
@@ -56,6 +56,27 @@ static void latch_sample(struct latch_trial *r, unsigned edge, uint32_t epoch)
     r->valid |= 1u << edge;
 }
 
+static void build_latch_fill(uint32_t *commands, uint32_t *target, uint32_t x,
+                             uint32_t color, bool full_sync)
+{
+    const uint32_t block[LATCH_WORDS] = {
+        0xe7000000, 0, 0xff180003, bus(target), 0xed000000, 0x00010004,
+        0xef300000, 0, 0xf7000000, color, 0xf6000000 | x, x,
+        full_sync ? 0xe9000000 : 0, 0,
+    };
+    memcpy(commands, block, sizeof block);
+}
+
+static void build_latch_primary(struct latch_trial *r)
+{
+    memset(frozen_primary, 0, sizeof frozen_primary);
+    build_latch_fill(frozen_primary, marks, 0, FIRST_MARK, false);
+    build_latch_fill(frozen_primary + LATE_FILL_OFFSET / 4, marks, 0x8000, LAST_MARK, false);
+    data_cache_hit_writeback(frozen_primary, sizeof frozen_primary);
+    r->early_offset = FILL_COLOR_WORD * 4;
+    r->late_offset = LATE_FILL_OFFSET + FILL_COLOR_WORD * 4;
+}
+
 static void build_latch_successor(struct latch_trial *r)
 {
     const unsigned sync_block = r->mode == LATCH_REPLACE ? 1 : 2;
@@ -67,12 +88,7 @@ static void build_latch_successor(struct latch_trial *r)
         }
         /* The first marker identifies S1. The next two identify the short and
          * long endpoints. Both possible STARTs begin at a complete setup. */
-        const uint32_t block[LATCH_WORDS] = {
-            0xe7000000, 0, 0xff180003, bus(s->pixel), 0xed000000, 0x00010004,
-            0xef300000, 0, 0xf7000000, latch_colors[i], 0xf6000000, 0,
-            i == sync_block ? 0xe9000000 : 0, 0,
-        };
-        memcpy(latch_storage.commands[i], block, sizeof block);
+        build_latch_fill(latch_storage.commands[i], s->pixel, 0, latch_colors[i], i == sync_block);
     }
     data_cache_hit_writeback_invalidate(latch_storage.surface, sizeof latch_storage.surface);
     data_cache_hit_writeback(latch_storage.commands, sizeof latch_storage.commands);
@@ -151,19 +167,7 @@ static void run_latch_trial(struct latch_trial *r, unsigned mode)
     r->base = old.base;
     r->limit = old.end;
     build_latch_successor(r);
-    /* Select the operands by their authored tags in the same primary as #1109. */
-    for (unsigned i = 1; i < QUEUE_WORDS; i += 2) {
-        if (frozen_primary[i - 1] != 0xf7000000)
-            continue;
-        if (frozen_primary[i] == FIRST_MARK)
-            r->early_offset = i * 4;
-        if (frozen_primary[i] == LAST_MARK)
-            r->late_offset = i * 4;
-    }
-    if (!r->early_offset || r->early_offset >= HEALTHY_CURRENT || r->late_offset <= HEALTHY_CURRENT) {
-        r->failed |= BAD_PRIME;
-        return;
-    }
+    build_latch_primary(r);
 
     dpc[DPC_STATUS] = FREEZE_SET_CMD;
     queue_issue(r->base, r->limit);
