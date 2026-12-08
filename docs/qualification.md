@@ -4744,6 +4744,63 @@ split control are archived under
 `Accu64Validation/runs/fc7dba00a04c35affd23e18b4e21eb46bd7daafbffacc5321542aae15fe49db1/`.
 [Fixture and decoder](memory.md#phase-matched-early-and-late-cache-victim-windows)
 
+#### Fixed-admission cache history
+
+Two direct NTSC SummerCart64 cold boots of
+`ec5253b761230ebc7e2a208fd0644a5b67346ab5acbfe3d0f75e68e6fc87ded1`
+passed all 128 arms. Both used libdragon `e356bf3f56f7`, an
+Expansion Pak and four neutral controllers. The prior `f0ba4bac`
+diagnostic also reverified 64 arms from each cold capture. Its timed
+assembly matches the maintained observer. The new cartridge adds
+the reciprocal demand address with the same prepared cache indexes.
+
+All 32 dirty/cold cohorts and all 16 placement cohorts per boot
+had intersecting demand-opening brackets. The queued cohorts had
+common submission-relative Count windows and AI_LEN 448 at both
+outer samples. Every hot demand took two Count. Near the incoming
+primary (`052300`), clean cold demand took 18–19 Count, recent
+dirty cold demand 29–32, and aged dirty cold demand 24. Near
+the old victim (`050300`), the respective ranges were 22–23,
+24–27 and 19. Both aged placements observed 168 Count from
+the dirty primary return to the timed demand.
+
+Each signed interaction is dirty-minus-clean cold service
+minus dirty-minus-clean hot service. The final column is the
+near-victim interaction minus the near-primary interaction.
+
+| AI | Requested gap, Count | Near primary | Near victim | Placement contrast |
+| --- | ---: | ---: | ---: | ---: |
+| Empty | 28 | +10…+13 | +2…+4 | −11…−6 |
+| Empty | 36 | +5…+6 | −5…−2 | −10…−7 |
+| Empty | 48 | +5 | −4…−3 | −9…−8 |
+| Empty | 192 | +5…+6 | −4…−3 | −10…−8 |
+| Queued | 28 | +11…+14 | +4…+5 | −9…−7 |
+| Queued | 36 | +5…+6 | −5…−3 | −11…−8 |
+| Queued | 48 | +5…+6 | −4…−3 | −10…−8 |
+| Queued | 192 | +5 | −4 | −9 |
+
+The aged sign reversal follows changing the demand address
+with the same measured dirty age and deadline. It establishes
+placement dependence for this arena and schedule. The absolute
+stamps and tags do not identify a specific internal RDRAM grant.
+
+Under lock `5e19a1ab18a1`, selected Mupen `3911fe1f1f69`
+and ares `3b2b44684681` pass the functional checks. Both give
+zero aged dirty/cold interaction at both addresses. Ares
+intersects all physical beam and audio openings. Mupen
+intersects the empty-AI openings and samples AI_LEN 456
+with a descriptor active. Its queued timing differences remain
+same-schedule observations.
+
+Cold default runs at `b2f2056` and `fb7df1d` match all 873
+outcomes by ID. All four earlier walker cartridges retain
+byte-identical ELF load images.
+
+The exact cartridge, both cold wires, original diagnostic
+provenance, and native comparisons are in
+`Accu64Validation/runs/ec5253b761230ebc7e2a208fd0644a5b67346ab5acbfe3d0f75e68e6fc87ded1/`.
+[Fixture and decoder](memory.md#fixed-admission-cache-history)
+
 ## VI startup before Stage 1 and at ELF entry
 
 The optional Stage 1 diagnostic build uses libdragon
