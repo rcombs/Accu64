@@ -91,14 +91,17 @@
        using the last return stamp. Each step adds two CPU issue slots. */
     subu    $t5,$t4,$t7
     addiu   $t5,$t5,-2
-    sltiu   $t6,$t5,32
+    /* Retouch's shorter schedules need at most 24 Count of this sled.
+       Place the final Count/LW and its following fetches at the original
+       offsets despite the 64-byte retouch prologue. */
+    sltiu   $t6,$t5,32 - 8 * \retouch
     subu    $t6,$zero,$t6
     and     $t5,$t5,$t6
     sll     $t5,$t5,3
     subu    $t5,$a1,$t5
     jr      $t5
      nop
-    .rept 64
+    .rept 64 - 16 * \retouch
     nop
     .endr
     .globl \name\()_delay_end
