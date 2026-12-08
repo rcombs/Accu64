@@ -9,6 +9,7 @@ struct raw_capture {
     size_t bytes;
 };
 enum cache_short_profile accu_cache_short_profile;
+bool accu_frozen_queue_latches;
 
 static struct raw_capture last, boot[ACCU_BOOT_PROBE_ROWS];
 uint32_t accu_load_pipe_plan = 224;

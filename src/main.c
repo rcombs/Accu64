@@ -1047,7 +1047,8 @@ static bool usb_command(void)
                 else if (!strcmp(digits, " retouch"))
                     cache_profile = CACHE_SHORT_RETOUCH;
             }
-            if (*digits && cache_profile == CACHE_SHORT_DEFAULT) {
+            const bool frozen_latches = run && id == RDP_FROZEN_QUEUE_ID && !strcmp(digits, " latches");
+            if (*digits && cache_profile == CACHE_SHORT_DEFAULT && !frozen_latches) {
                 const char *address = digits + 1;
                 if (!strncmp(address, "0x", 2))
                     address += 2;
@@ -1067,7 +1068,9 @@ static bool usb_command(void)
             show_summary = false;
             if (run) {
                 accu_cache_short_profile = cache_profile;
+                accu_frozen_queue_latches = frozen_latches;
                 rerun(index);
+                accu_frozen_queue_latches = false;
                 accu_cache_short_profile = CACHE_SHORT_DEFAULT;
                 accu_memory_map_select(id, 0);
                 if (id == ACCU_RDP_LOAD_PIPE_STATUS)

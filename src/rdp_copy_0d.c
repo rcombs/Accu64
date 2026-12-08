@@ -676,7 +676,11 @@ enum {
     QUEUE_MI_SP = 1, MI_SP_DP = QUEUE_MI_SP | MI_DP, PENDING = START_VALID | END_VALID,
     QUEUE_WORDS = 2048, HOLD_COUNT = 4096, QUEUE_MARK = 0x689b689b,
 };
-enum { BAD_PRIME = 1, BAD_OFFER = 2, BAD_SP = 4, BAD_HOLD = 8, BAD_RELEASE = 16, BAD_MARK = 32 };
+enum {
+    BAD_PRIME = 1, BAD_OFFER = 2, BAD_SP = 4, BAD_HOLD = 8, BAD_RELEASE = 16, BAD_MARK = 32,
+    BAD_CURRENT = 64, BAD_FROZEN_MARK = 128,
+};
+enum { HEALTHY_CURRENT = 0xf0, STALLED_CURRENT = 0x1e0 };
 
 struct queue_sample {
     uint32_t tick, start, end, current, status, mi, sp, pc, before, after, next;
@@ -690,10 +694,9 @@ static uint32_t frozen_successor[16] LATE_BSS(frozen_successor);
 static struct frozen_run frozen_runs[QUEUE_ARMS] LATE_BSS(frozen_runs);
 static volatile uint32_t *const queue_pc = (void *)0xa4080000;
 
-static void queue_sample(struct frozen_run *r, unsigned index, uint32_t epoch)
+static void read_queue_sample(struct queue_sample *s, uint32_t epoch)
 {
     const volatile uint32_t *marker = UncachedAddr(marks);
-    struct queue_sample *s = &r->edge[index];
     s->tick = TICKS_READ() - epoch;
     s->start = dpc[DPC_START];
     s->end = dpc[DPC_END];
@@ -705,6 +708,11 @@ static void queue_sample(struct frozen_run *r, unsigned index, uint32_t epoch)
     s->before = marker[0];
     s->after = marker[2];
     s->next = marker[3];
+}
+
+static void queue_sample(struct frozen_run *r, unsigned index, uint32_t epoch)
+{
+    read_queue_sample(&r->edge[index], epoch);
     r->valid |= 1u << index;
 }
 
@@ -877,6 +885,23 @@ static void queue_trial(struct frozen_run *r, unsigned arm)
         r->failed |= BAD_RELEASE;
 }
 
+static void score_frozen_current(struct frozen_run *r, bool stalled)
+{
+    const uint32_t current = r->base + (stalled ? STALLED_CURRENT : HEALTHY_CURRENT);
+    const uint32_t before = stalled ? FIRST_MARK : PREFILL;
+    for (unsigned i = ACTIVE; i <= HELD; ++i) {
+        if (!(r->valid & (1u << i)))
+            continue;
+        const struct queue_sample *s = &r->edge[i];
+        if (s->current != current)
+            r->failed |= BAD_CURRENT;
+        if (s->before != before || s->after != PREFILL || s->next != PREFILL)
+            r->failed |= BAD_FROZEN_MARK;
+    }
+}
+
+#include "rdp_frozen_latches.inc"
+
 void accu_rdp_frozen_queue(struct accu_result *result)
 {
     memset(frozen_runs, 0, sizeof frozen_runs);
@@ -886,15 +911,22 @@ void accu_rdp_frozen_queue(struct accu_result *result)
         accu_exact(result, BAD_SP, 0);
         return;
     }
+    if (accu_frozen_queue_latches) {
+        run_frozen_latches(result);
+        return;
+    }
 
-    uint32_t failed = 0;
     for (unsigned arm = 0; arm < QUEUE_ARMS; ++arm) {
         struct frozen_run *r = &frozen_runs[arm];
         queue_trial(r, arm);
-        failed |= r->failed << (arm * 8);
         if (r->failed & (BAD_PRIME | BAD_RELEASE))
             break;
     }
+    score_frozen_current(&frozen_runs[QUEUE_FROZEN], false);
+    score_frozen_current(&frozen_runs[QUEUE_STALLED], true);
+    uint32_t failed = 0;
+    for (unsigned arm = 0; arm < QUEUE_ARMS; ++arm)
+        failed |= frozen_runs[arm].failed << (arm * 8);
     data_cache_hit_writeback(frozen_runs, sizeof frozen_runs);
     accu_exact(result, failed, 0);
 }
