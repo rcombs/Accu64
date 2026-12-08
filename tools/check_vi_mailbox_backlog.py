@@ -61,19 +61,29 @@ def timing(row):
     events, ss = row["events"], row["states"]
     receive = ss["receive"]["tick"]
     second = row["fields"][1]["post"]
-    dp = row["irq"]["dp"]["raw"]
-    issued = row["offers"][-1]["issue"]
+    dp, dp_ack = (row["irq"]["dp"][key] for key in ("raw", "ack"))
+    final_sp = row["irq"]["final_sp"]["raw"]
+    final_offer = row["offers"][-1]
+    issued, acceptance = (final_offer[key] for key in ("issue", "acceptance"))
     fetch = [row["last_nonterminal"][0], ss["terminal"]["tick"][1]]
     if ss["pre_dp"]["current"] == ss["terminal"]["current"] and fetch[1]:
         fetch[1] = min(fetch[1], ss["pre_dp"]["tick"][1])
     return dict(release_to_yield=relative(row["irq"]["yield"]["raw"], events["release"]),
                 resume_to_final_issue=relative(issued, events["resume"]),
                 issue_minus_second_post=relative(issued, second),
-                acceptance_minus_second_post=relative(row["offers"][-1]["acceptance"], second),
-                final_sp_minus_receive=relative(row["irq"]["final_sp"]["raw"], receive),
+                acceptance_minus_second_post=relative(acceptance, second),
+                issue_to_acceptance=relative(acceptance, issued),
+                final_sp_minus_acceptance=relative(final_sp, acceptance),
+                acceptance_to_receive_entry=relative(receive, acceptance),
+                acceptance_to_terminal=relative(fetch, acceptance),
+                acceptance_to_raw_dp=relative(dp, acceptance),
+                acceptance_to_dp_ack=relative(dp_ack, acceptance),
+                acceptance_to_graphics_post=relative(events["post"], acceptance),
+                acceptance_to_receive_return=relative(events["take"], acceptance),
+                final_sp_minus_receive=relative(final_sp, receive),
                 fetch_minus_receive=relative(fetch, receive), raw_dp_minus_receive=relative(dp, receive),
-                terminal_to_dp=relative(dp, fetch), raw_to_ack=relative(row["irq"]["dp"]["ack"], dp),
-                dp_ack_to_post=relative(events["post"], row["irq"]["dp"]["ack"]),
+                terminal_to_dp=relative(dp, fetch), raw_to_ack=relative(dp_ack, dp),
+                raw_dp_to_post=relative(events["post"], dp), dp_ack_to_post=relative(events["post"], dp_ack),
                 graphics_wait=relative(events["take"], receive),
                 first_take_minus_second_post=relative(events["first_take"], second))
 
