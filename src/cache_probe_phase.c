@@ -13,4 +13,4 @@
 #define window_second_return_end phase_window_second_return_end
 #define CACHE_TEST accu_cache_phase
 #define CACHE_TEST_ID (CACHE_VICTIM_FIRST + 3)
-#include "../tests/cache_victim_walk/suite_guest.inc"
+#include "../tests/cache_victim_walk/guest.c"

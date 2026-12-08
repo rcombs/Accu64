@@ -1,12 +1,14 @@
 #include <assert.h>
 #include <libdragon.h>
 #include <stdint.h>
-#include <usb.h>
+#include "../../src/cache_victim.h"
 
 enum {
 #ifdef ACCU64_WALK_PHASE
     MAGIC = 0x43565733, APERTURES = 7, PHASES = 3, DEMANDS = 2,
-    SAMPLE_LEAD = 832, BAD_DEADLINE = 256,
+    BAD_DEADLINE = 256,
+    /* Enter the timed walker early enough to prime from the suite's stack. */
+    SAMPLE_LEAD = 1024,
 #elif defined(ACCU64_WALK_WINDOW)
     MAGIC = 0x43565732, APERTURES = 4,
 #else
@@ -31,15 +33,10 @@ static volatile uint32_t *const vi = (void *)0xa4400000u;
 static volatile uint32_t *const ai = (void *)0xa4500000u;
 static volatile const uint32_t *const mi = (void *)0xa4300008u;
 
-#ifdef ACCU64_WALK_DEPENDENCY
-#define PLACEMENT(name) __attribute__((section(".walk_" #name)))
-#else
-#define PLACEMENT(name)
-#endif
-
-static _Alignas(2 * CACHE_BYTES) uint32_t arena[ARENA_BYTES / 4] PLACEMENT(arena);
-static _Alignas(CACHE_BYTES) uint32_t pcm[PCM_BYTES / 4 + 2 * PCM_GUARD] PLACEMENT(pcm);
-static _Alignas(64) uint16_t scan[320 * 240] PLACEMENT(scan);
+#define arena_buffer ACCU_SCRATCH_ARRAY(cache_probe_arena, uint32_t)
+#define pcm_buffer ACCU_SCRATCH_ARRAY(cache_probe_pcm, uint32_t)
+#define scan_buffer ACCU_SCRATCH_ARRAY(cache_probe_scan, uint16_t)
+#define executable ACCU_SCRATCH_ARRAY(cache_probe_code, uint8_t)
 static const uint32_t tags[STATES] = {0x113, 0x529, 0x9e1, 0xb43};
 
 struct bracket { uint32_t lo, hi; };
@@ -80,7 +77,6 @@ extern const uint8_t window_first_demand[], window_first_demand_end[];
 extern const uint8_t window_second_demand[], window_second_demand_end[];
 extern const uint8_t window_second_return[], window_second_return_end[];
 #endif
-static _Alignas(32) uint8_t executable[1024] PLACEMENT(code);
 #define walk_victims ((void (*)(const struct plan *, volatile struct walk *))(uintptr_t)executable)
 #else
 extern void walk_victims(const struct plan *, volatile struct walk *);
@@ -119,10 +115,12 @@ _Static_assert(sizeof(struct packet) == 27784, "Split USB layout");
 _Static_assert(sizeof(struct packet) == 26248, "USB layout");
 #endif
 #if defined(ACCU64_WALK_DEPENDENCY) && !defined(ACCU64_WALK_WINDOW)
-static _Alignas(16) struct packet storage[2];
+typedef struct packet capture[2];
 #else
-static _Alignas(16) struct packet storage;
+typedef struct packet capture;
 #endif
+#define storage (*(capture *)ACCU_SCRATCH(probe_packet))
+_Static_assert(sizeof(capture) <= ACCU_probe_packet_BYTES, "Cache walk capture capacity");
 
 static void sync_bus(void)
 {
@@ -160,24 +158,24 @@ static void install_schedule(bool independent)
 
 static uint32_t *primary(unsigned state)
 {
-    return arena + (PRIMARY + (state & 1) * CACHE_BYTES + (state / 2) * 4) / 4;
+    return arena_buffer + (PRIMARY + (state & 1) * CACHE_BYTES + (state / 2) * 4) / 4;
 }
 
 static uint32_t *walker(unsigned which, unsigned state, unsigned misses)
 {
     const unsigned stride = misses > which ? CACHE_BYTES : 16;
-    return arena + (0x300 + which * 0x200 + state * stride) / 4;
+    return arena_buffer + (0x300 + which * 0x200 + state * stride) / 4;
 }
 
 static uint32_t *shadow(unsigned slot)
 {
-    return arena + (PRIMARY + (slot ? SHADOW_LATE : SHADOW_EARLY)) / 4;
+    return arena_buffer + (PRIMARY + (slot ? SHADOW_LATE : SHADOW_EARLY)) / 4;
 }
 
 static void prepare(struct plan *p, unsigned misses, bool dirty, bool late, bool grouped)
 {
     static const unsigned next[ORDERS][STATES] = {{1, 2, 3, 0}, {2, 3, 1, 0}};
-    data_cache_hit_writeback_invalidate(arena, sizeof arena);
+    data_cache_hit_writeback_invalidate(arena_buffer, sizeof arena_buffer);
     for (unsigned bank = 0; bank < 2; ++bank) {
         volatile uint32_t *const w = UncachedAddr(primary(bank));
         w[2] = w[3] = GUARD;
@@ -230,7 +228,7 @@ static unsigned verify(const struct plan *p, volatile struct trial *t, unsigned 
     for (unsigned i = 0; i < 2; ++i)
         failures += t->measurement.before_flush[i] != stamps[i];
 
-    data_cache_hit_writeback_invalidate(arena, sizeof arena);
+    data_cache_hit_writeback_invalidate(arena_buffer, sizeof arena_buffer);
     sync_bus();
     for (unsigned i = 0; i < STATES; ++i) {
         const volatile uint32_t *const a = UncachedAddr(walker(0, i, misses));
@@ -292,6 +290,20 @@ static unsigned measure(volatile struct trial *t, bool active, unsigned misses, 
     t->submit.hi = TICKS_READ();
 
     unsigned failed = 0;
+#ifdef ACCU64_WALK_PHASE
+    /* Keep uncached packet stores off the path from the edge to the gate. */
+    struct edge anchor;
+    if (!beam_edge(&anchor, LINE))
+        failed = BAD_VIDEO;
+    else {
+        plan.deadline = anchor.count.hi + age;
+        while ((int32_t)(TICKS_READ() - (plan.deadline - SAMPLE_LEAD)) < 0) {}
+        const struct sound before = sample();
+        walk_victims(&plan, &t->measurement);
+        t->after = sample();
+        t->anchor = anchor;
+        t->before = before;
+#else
     if (!beam_edge(&t->anchor, LINE))
         failed = BAD_VIDEO;
     else {
@@ -302,6 +314,7 @@ static unsigned measure(volatile struct trial *t, bool active, unsigned misses, 
         t->before = sample();
         walk_victims(&plan, &t->measurement);
         t->after = sample();
+#endif
 #ifdef ACCU64_WALK_PHASE
         if (t->measurement.start - plan.deadline > 8)
             failed |= BAD_DEADLINE;
@@ -422,8 +435,15 @@ static void sweep(volatile struct packet *r)
         r->failed |= BAD_DEVICE;
 }
 
-int main(void)
+void CACHE_TEST(struct accu_result *result)
 {
+    if (get_tv_type() != TV_NTSC) {
+        accu_skip(result, 1);
+        return;
+    }
+    if (!accu_cache_probe_claim(result))
+        return;
+    memset(&storage, 0, sizeof storage);
     data_cache_hit_writeback_invalidate(&storage, sizeof storage);
     volatile struct packet *const r = UncachedAddr(&storage);
     r->magic = MAGIC;
@@ -431,24 +451,20 @@ int main(void)
     r->tv = get_tv_type();
     r->steps = STEPS;
     r->code = (uintptr_t)walk_victims;
-    r->arena = (uintptr_t)arena;
-    r->pcm = PhysicalAddr(pcm + PCM_GUARD);
-    r->scan = PhysicalAddr(scan);
+    r->arena = (uintptr_t)arena_buffer;
+    r->pcm = PhysicalAddr(pcm_buffer + PCM_GUARD);
+    r->scan = PhysicalAddr(scan_buffer);
     if (r->tv != TV_NTSC)
         r->failed = BAD_REGION;
     else if (ai[AI_LEN] || (ai[AI_STATUS] & FULL))
         r->failed = BAD_AUDIO;
     else {
-        disable_interrupts();
-        uint32_t saved[VI_REGS];
-        for (unsigned i = 0; i < VI_REGS; ++i)
-            saved[i] = vi[i];
-        for (unsigned i = 0; i < sizeof scan / sizeof scan[0]; ++i)
-            scan[i] = i / 320 & 16 ? 0x4a53 : 0x294b;
-        for (unsigned i = 0; i < sizeof pcm / sizeof pcm[0]; ++i)
-            pcm[i] = i >= PCM_GUARD && i < PCM_GUARD + PCM_BYTES / 4 ? 0 : GUARD;
-        data_cache_hit_writeback(scan, sizeof scan);
-        data_cache_hit_writeback(pcm, sizeof pcm);
+        for (unsigned i = 0; i < sizeof scan_buffer / sizeof scan_buffer[0]; ++i)
+            scan_buffer[i] = i / 320 & 16 ? 0x4a53 : 0x294b;
+        for (unsigned i = 0; i < sizeof pcm_buffer / sizeof pcm_buffer[0]; ++i)
+            pcm_buffer[i] = i >= PCM_GUARD && i < PCM_GUARD + PCM_BYTES / 4 ? 0 : GUARD;
+        data_cache_hit_writeback(scan_buffer, sizeof scan_buffer);
+        data_cache_hit_writeback(pcm_buffer, sizeof pcm_buffer);
         ai[AI_RATE] = DACRATE;
         ai[AI_BITRATE] = 15;
         ai[AI_CONTROL] = 1;
@@ -460,8 +476,8 @@ int main(void)
             ai[AI_STATUS] = 0;
             sync_bus();
             sweep(r);
-            const volatile uint32_t *const audio = UncachedAddr(pcm);
-            for (unsigned i = 0; i < sizeof pcm / sizeof pcm[0]; ++i) {
+            const volatile uint32_t *const audio = UncachedAddr(pcm_buffer);
+            for (unsigned i = 0; i < sizeof pcm_buffer / sizeof pcm_buffer[0]; ++i) {
                 const uint32_t expected = i >= PCM_GUARD && i < PCM_GUARD + PCM_BYTES / 4 ? 0 : GUARD;
                 r->pcm_errors += audio[i] != expected;
             }
@@ -470,16 +486,6 @@ int main(void)
         }
         if (!drain_audio())
             r->failed |= BAD_AUDIO;
-        ai[AI_CONTROL] = 0;
-        ai[AI_STATUS] = 0;
-        if ((vi[0] & 3) && vi[9])
-            (void)wait_line(2);
-        vi[0] = 0;
-        for (unsigned i = 1; i < VI_REGS; ++i)
-            vi[i] = i == 4 ? 0 : saved[i];
-        vi[0] = saved[0];
-        sync_bus();
-        enable_interrupts();
     }
 #if defined(ACCU64_WALK_DEPENDENCY) && !defined(ACCU64_WALK_WINDOW)
     r[1].pcm_errors = r->pcm_errors;
@@ -490,7 +496,6 @@ int main(void)
 #endif
     r->ready = 1;
     sync_bus();
-    if (usb_initialize())
-        usb_write(DATATYPE_RAWBINARY, &storage, sizeof storage);
-    for (;;) {}
+    accu_probe_capture(CACHE_TEST_ID, &storage, sizeof storage);
+    accu_exact(result, r->failed, 0);
 }
