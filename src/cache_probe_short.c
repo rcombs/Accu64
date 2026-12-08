@@ -5,12 +5,11 @@
 #include <string.h>
 
 enum {
-    MAGIC = 0x43565331, VERSION = 1,
+    MAGIC = 0x43565331, VERSION = 2,
     LINE = 116, AUDIO_LINE = 104, DEMAND_AGE = 1040,
     VI_REGS = 14, VI_MODE = 0x13016, H_VISIBLE = 0x006c02ec,
     PCM_BYTES = 512, PCM_GUARD = 16, DACRATE = 1520,
-    VISITS = 2, REGIONS = 2, PLACEMENTS = 4, VICTIMS = 2, TEMPERATURES = 2, GAPS = 4,
-    CELLS = REGIONS * PLACEMENTS * VICTIMS * TEMPERATURES * GAPS,
+    VISITS = 2, REGIONS = 2, PLACEMENTS = 4, VICTIMS = 2, TEMPERATURES = 2,
     BAD_VIDEO = 1, BAD_AUDIO = 2, BAD_DEVICE = 4, BAD_DATA = 8, BAD_TIMING = 16,
 };
 enum { AI_ADDR, AI_LEN, AI_CONTROL, AI_STATUS, AI_RATE, AI_BITRATE };
@@ -24,7 +23,11 @@ enum { SP, DP, PI, SI, DEVICES };
 #define scan_buffer ACCU_SCRATCH_ARRAY(cache_probe_scan, uint16_t)
 #define executable ACCU_SCRATCH_ARRAY(cache_probe_code, uint8_t)
 
-static const unsigned gaps[GAPS] = {26, 36, 52, 192};
+/* Sample both sides of each native cluster. Actual start separation
+ * includes the primary return and quantization of the cached Count gates. */
+static const unsigned gaps[] = {24, 25, 26, 27, 28, 32, 33, 34, 35, 36, 37, 38, 52, 192};
+enum { GAPS = sizeof gaps / sizeof *gaps,
+       CELLS = REGIONS * PLACEMENTS * VICTIMS * TEMPERATURES * GAPS };
 static const unsigned bases[REGIONS] = {0x430000, 0x530000};
 static const unsigned demand_offsets[PLACEMENTS] = {0x2300, 0x0300, 0x4300, 0x4300};
 static volatile uint32_t *const vi = (void *)0xa4400000u;
