@@ -14,18 +14,7 @@ endif
 N64_TOOLFLAGS += --size 2M
 
 .PHONY: all clean
-all: cache-victim-window.z64
-
-cache-victim-window.z64: N64_LDFLAGS := -Tplacements.ld $(N64_LDFLAGS)
-build/cache-victim-window.elf: build/window_guest.o build/window_walk.o placements.ld
-
-build/window_guest.o: guest.c
-	@mkdir -p $(@D)
-	$(CC) -c $(CFLAGS) -DACCU64_WALK_DEPENDENCY -DACCU64_WALK_WINDOW -MMD -MP -o $@ $<
-
-build/window_walk.o: paired_walk.S
-	@mkdir -p $(@D)
-	$(CC) -c $(ASFLAGS) -DACCU64_WALK_WINDOW -MMD -MP -o $@ $<
+all: cache-victim-phase.z64
 
 cache-victim-phase.z64: N64_ROM_TITLE := "Accu64 Victim Phase"
 cache-victim-phase.z64: N64_LDFLAGS := -Tplacements.ld $(N64_LDFLAGS)
@@ -56,6 +45,6 @@ build/history_work.o: admission_work.S
 	$(CC) -c $(ASFLAGS) -DACCU64_ADMISSION_HISTORY -MMD -MP -o $@ $<
 
 clean:
-	rm -rf build cache-victim-window.z64 cache-victim-phase.z64 cache-victim-admission.z64 cache-victim-history.z64
+	rm -rf build cache-victim-phase.z64 cache-victim-admission.z64 cache-victim-history.z64
 
 -include build/*.d

@@ -36,5 +36,6 @@ bool accu_cache_probe_claim(struct accu_result *result)
 ACCU_TEST_TABLE(accu_cache_victim_tests) = {
     ACCU_ON_DEMAND(CACHE_VICTIM_FIRST, "cpu.dcache-victim-walk", accu_cache_walk),
     ACCU_ON_DEMAND(CACHE_VICTIM_FIRST + 1, "cpu.dcache-victim-dependency", accu_cache_dependency),
+    ACCU_ON_DEMAND(CACHE_VICTIM_FIRST + 2, "cpu.dcache-victim-window", accu_cache_window),
     {0},
 };

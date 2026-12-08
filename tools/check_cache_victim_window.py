@@ -7,7 +7,7 @@ import json
 from pathlib import Path
 import struct
 
-from check_cache_victim_walk import HEADER, VI_NAMES, count_delta, functional as walk_checks, read_trial, span
+from check_cache_victim_walk import HEADER, PLACEMENTS, VI_NAMES, count_delta, functional as walk_checks, read_trial, span
 
 APERTURES = ("full", "first_demand", "second_demand", "second_return")
 VIDEOS = ("closed", "visible")
@@ -18,7 +18,6 @@ AXES = (VISITS, VIDEOS, range(3), VICTIMS, STORES, APERTURES)
 ROWS = tuple(product(*AXES))
 ROW = struct.Struct(">36I")
 SIZE = HEADER.size + len(ROWS) * ROW.size
-PLACEMENT = (0x80058000, 0x80050000, 0x4c040, 0x26800)
 
 
 def beam_offset(stamp, edge):
@@ -51,7 +50,7 @@ def decode(raw):
 
 def functional(data):
     errors = []
-    if (data["code"], data["arena"], data["pcm"], data["scan"]) != PLACEMENT:
+    if (data["code"], data["arena"], data["pcm"], data["scan"]) not in PLACEMENTS:
         errors.append("Unexpected preloaded fixture placement")
     if data["completed"] != len(ROWS):
         errors.append(f"Only {data['completed']}/{len(ROWS)} split-window trials completed")
