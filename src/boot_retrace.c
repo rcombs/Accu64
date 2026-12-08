@@ -80,7 +80,38 @@ struct observer {
     struct sample last;
     struct si_event *si;
     bool registered;
+    bool sdk_vi;
 };
+
+enum { PHASE_MAGIC = 0x42504831, PHASE_SHORT_FIELDS = 8, PHASE_FULL_FIELDS = 4352, PHASE_ANCHORS = 12 };
+enum { PHASE_SHORT_VERSION = 3, PHASE_FULL_VERSION = 4 };
+static const unsigned poll_fields[PHASE_ANCHORS] = {0, 0, 3, 4, 5, 7, 64, 256, 1024, 2048, 4096, 4336};
+struct phase_anchor { uint32_t field; struct read transfer; };
+static struct phase_report {
+    uint32_t magic, version, ready, failed, tv, fields, anchors, irq_line;
+    struct entry elf;
+    uint32_t epoch;
+    struct sample before_enable, after_enable, line_before, line_after, wrap_before, wrap_after;
+    struct bracket first_vi, tail_wrap;
+    uint32_t first_vi_mi;
+    struct phase_anchor anchor[PHASE_ANCHORS];
+    uint32_t callbacks[PHASE_FULL_FIELDS];
+} phase ACCU_BOOT_PACKET;
+_Static_assert(sizeof phase == 19840, "Integrated VI phase USB layout");
+static _Alignas(16) uint8_t short_phase[offsetof(struct phase_report, callbacks) +
+                                       PHASE_SHORT_FIELDS * sizeof(uint32_t)] ACCU_BOOT_PACKET;
+static volatile unsigned callbacks;
+static unsigned callback_limit;
+static bool cadence_registered;
+
+static void phase_callback(void)
+{
+    unsigned count = callbacks;
+    if (count < callback_limit) {
+        phase.callbacks[count] = TICKS_READ() - phase.epoch;
+        callbacks = count + 1;
+    }
+}
 
 static void sync_bus(void)
 {
@@ -159,10 +190,12 @@ static void observe(struct observer *o)
         t->wrap_before = o->last;
         t->wrap_after = s;
     }
-    if (s.mi & MI_VI)
-        service_vi(o, s);
-    else
-        o->last_vi_clear = s.count.lo;
+    if (!o->sdk_vi) {
+        if (s.mi & MI_VI)
+            service_vi(o, s);
+        else
+            o->last_vi_clear = s.count.lo;
+    }
     if (s.mi & MI_SI) {
         if (o->si)
             service_si(o, s);
@@ -246,7 +279,87 @@ static bool quiet(void)
            !(ai[3] & 0x80000000u) && !(si[6] & 3) && !(*pi & 3);
 }
 
-static void run(struct trial *t, unsigned arm)
+static bool wait_field(unsigned field)
+{
+    uint32_t progress = TICKS_READ();
+    unsigned seen = callbacks;
+    while (seen < field) {
+        const unsigned count = callbacks;
+        if (count != seen) {
+            seen = count;
+            progress = TICKS_READ();
+        } else if (TICKS_READ() - progress >= LIMIT) {
+            return false;
+        }
+    }
+    return true;
+}
+
+static void stop_cadence(void)
+{
+    C0_WRITE_STATUS(C0_STATUS() & ~C0_STATUS_IE);
+    if (cadence_registered) {
+        set_VI_interrupt(0, VI_LINE);
+        unregister_VI_handler(phase_callback);
+        cadence_registered = false;
+    }
+}
+
+static void capture_cadence(struct observer *o, unsigned goal)
+{
+    const struct trial *const t = o->trial;
+    phase.epoch = t->epoch;
+    phase.before_enable = t->before_enable;
+    phase.after_enable = t->after_enable;
+    phase.line_before = t->line_before;
+    phase.line_after = t->line_after;
+    phase.wrap_before = t->wrap_before;
+    phase.wrap_after = t->wrap_after;
+    phase.first_vi = t->fields[0].raw;
+    phase.first_vi_mi = t->fields[0].mi;
+    phase.anchor[0].transfer = t->reads[0];
+    phase.anchor[1].transfer = t->reads[1];
+    phase.anchors = 2;
+
+    /* Keep this arm's VI running while the SDK handles subsequent edges. */
+    o->sdk_vi = true;
+    callbacks = 0;
+    callback_limit = goal;
+    set_SI_interrupt(0);
+    cadence_registered = true;
+    register_VI_handler(phase_callback);
+    set_VI_interrupt(1, VI_LINE);
+    C0_WRITE_STATUS(C0_STATUS() | C0_STATUS_IE);
+    for (unsigned i = 2; i < PHASE_ANCHORS && poll_fields[i] < goal; ++i) {
+        struct phase_anchor *const anchor = &phase.anchor[i];
+        anchor->field = poll_fields[i];
+        if (!wait_field(anchor->field) || !read_controllers(o, &anchor->transfer)) {
+            phase.failed = BAD_SI;
+            break;
+        }
+        ++phase.anchors;
+    }
+    if (!phase.failed) {
+        if (wait_field(goal)) {
+            struct sample previous = snapshot(o);
+            const uint32_t start = previous.count.lo;
+            while (now(o) - start < LIMIT) {
+                const struct sample current = snapshot(o);
+                if ((previous.beam & 0x3fe) >= 516 && (current.beam & 0x3fe) <= 4) {
+                    phase.tail_wrap = (struct bracket){previous.count.lo, current.count.hi};
+                    break;
+                }
+                previous = current;
+            }
+        }
+        if (!phase.tail_wrap.hi)
+            phase.failed = BAD_PHASE;
+    }
+    stop_cadence();
+    phase.fields = callbacks;
+}
+
+static void run(struct trial *t, unsigned arm, unsigned cadence_fields)
 {
     struct observer o = {.trial = t};
     t->epoch = TICKS_READ();
@@ -300,6 +413,8 @@ static void run(struct trial *t, unsigned arm)
     }
     if (!t->line_after.count.hi || !t->wrap_after.count.hi)
         t->failed = BAD_PHASE;
+    if (cadence_fields && !t->failed)
+        capture_cadence(&o, cadence_fields);
 }
 
 struct retrace_devices {
@@ -317,6 +432,7 @@ static void save_devices(struct retrace_devices *state)
 
 static void restore_devices(const struct retrace_devices *state)
 {
+    stop_cadence();
     mi[1] = 0x44;  /* Mask VI and SI while their programmed state is restored. */
     vi[CURRENT] = 0;
     si[6] = 0;
@@ -333,6 +449,41 @@ static void restore_devices(const struct retrace_devices *state)
     C0_WRITE_STATUS(state->cpu);
 }
 
+static void prepare_phase(unsigned version)
+{
+    phase.magic = PHASE_MAGIC;
+    phase.version = version;
+    phase.tv = get_tv_type();
+    phase.elf = report.elf;
+    phase.irq_line = VI_LINE;
+}
+
+static struct retrace_devices full_saved;
+
+static void restore_full(void)
+{
+    restore_devices(&full_saved);
+}
+
+void accu_vi_cadence_full(struct accu_result *result)
+{
+    if (get_tv_type() != TV_NTSC) {
+        accu_skip(result, ACCU_SKIP_BOOT_FIXTURE);
+        return;
+    }
+    save_devices(&full_saved);
+    accu_on_cleanup(restore_full);
+    memset(&phase, 0, sizeof phase);
+    prepare_phase(PHASE_FULL_VERSION);
+    struct trial trial = {0};
+    run(&trial, 0, PHASE_FULL_FIELDS);
+    phase.failed |= trial.failed;
+    phase.ready = 1;
+    data_cache_hit_writeback(&phase, sizeof phase);
+    accu_probe_capture(ACCU_VI_CADENCE_FULL, &phase, sizeof phase);
+    accu_exact(result, phase.failed, 0);
+}
+
 void accu_boot_retrace_capture(void)
 {
     report.magic = MAGIC;
@@ -340,8 +491,10 @@ void accu_boot_retrace_capture(void)
     report.elf = capture_elf();
     if (get_tv_type() != TV_NTSC) {
         accu_boot_probe_skip(ACCU_BOOT_RETRACE_SI);
+        accu_boot_probe_skip(ACCU_BOOT_PHASE);
         return;
     }
+    prepare_phase(PHASE_SHORT_VERSION);
     struct retrace_devices inherited;
     save_devices(&inherited);
     report.tv = get_tv_type();
@@ -358,7 +511,7 @@ void accu_boot_retrace_capture(void)
                 const uint32_t start = TICKS_READ();
                 while (TICKS_READ() - start < 94000) {}
             }
-            run(&report.trials[arm], arm);
+            run(&report.trials[arm], arm, arm ? 0 : PHASE_SHORT_FIELDS);
             report.failed |= report.trials[arm].failed;
             report.complete += !report.trials[arm].failed;
         }
@@ -369,4 +522,9 @@ void accu_boot_retrace_capture(void)
     report.ready = 1;
     data_cache_hit_writeback(&report, sizeof report);
     accu_boot_probe_record(ACCU_BOOT_RETRACE_SI, report.failed, &report, sizeof report);
+    phase.failed |= report.trials[0].failed;
+    phase.ready = 1;
+    memcpy(short_phase, &phase, sizeof short_phase);
+    data_cache_hit_writeback(short_phase, sizeof short_phase);
+    accu_boot_probe_record(ACCU_BOOT_PHASE, phase.failed, short_phase, sizeof short_phase);
 }

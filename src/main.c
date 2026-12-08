@@ -50,7 +50,7 @@
 
 enum { BOOT_REGISTER_ROWS = 17, ARENA_VARIANT_ROWS = 3, SHADE_CARRYOVER_ROWS = 1, GRAPHICS_RESUME_ROWS = 1, RETIRE_VI_ROWS = 2 };
 enum { CPU_INTEGER_ROWS = 17, SI_IRQ_WAIT_ROWS = 2, FROZEN_RDP_ROWS = 1 };
-enum { PROBE_ROWS = FROZEN_RDP_ROWS + 5 };
+enum { PROBE_ROWS = FROZEN_RDP_ROWS + 7 };
 #define MAX_TESTS (764 + PROBE_ROWS + ERET_TESTS + BOOT_REGISTER_ROWS + ARENA_VARIANT_ROWS + \
                    SHADE_CARRYOVER_ROWS + GRAPHICS_RESUME_ROWS + RETIRE_VI_ROWS + CPU_INTEGER_ROWS + \
                    SI_IRQ_WAIT_ROWS + RSP_STORE_ALIAS_INCLUDED + IFETCH_DEMAND_INCLUDED + MAP_END - MAP_FIRST + \
@@ -158,9 +158,20 @@ static bool relock_x7(void)
     return true;
 }
 
+static void init_display(void)
+{
+    unsigned framebuffers = get_memory_size() <= ACCU_BASE_RAM_BYTES ? 1 : 2;
+    display_init(RESOLUTION_320x240, DEPTH_16_BPP, framebuffers, GAMMA_NONE, FILTERS_RESAMPLE);
+}
+
 static void run_range(unsigned first, unsigned last, bool batch, const uint16_t *order)
 {
     accu_probe_clear();
+    const bool reopen_display = pads_running && !batch && first + 1 == last &&
+                                rows[first].test->id == ACCU_VI_CADENCE_FULL && get_tv_type() == TV_NTSC;
+    /* The SDK display callback owns VI_ORIGIN on each interrupt. */
+    if (reopen_display)
+        display_close();
     volatile uint32_t *const vi = (void *)0xa4400000;
     volatile uint32_t *const mi_mask = (void *)0xa430000c;
     uint32_t saved_control = vi[0];
@@ -231,6 +242,7 @@ static void run_range(unsigned first, unsigned last, bool batch, const uint16_t 
                          id == SP_IMEM_RETIRE_BLANK_ID || id == SP_IMEM_RETIRE_SCANOUT_ID ||
                          id == DMEM_BW_MAX_ID || id == DMEM_BW_BANK_ID || id == DMEM_BW_MATCH_ID ||
                          id == DMEM_BW_ORIGINAL_CPU_ID || id == RDP_OPAQUE_CROSS_PLACEMENT_ID || id == RDP_SHADE_CARRYOVER_ID ||
+                         id == ACCU_VI_CADENCE_FULL ||
                          (id >= DMEM_BW_FIRST && id <= DMEM_BW_LAST);
         /* Drain SDK Joybus before the first batch case, whichever test the
          * schedule selects. Individual runs drain only for bus-sensitive cases. */
@@ -263,6 +275,8 @@ static void run_range(unsigned first, unsigned last, bool batch, const uint16_t 
         dma_barrier();
     }
     *mi_mask = saved_vi_mask ? 0x80 : 0x40;
+    if (reopen_display)
+        init_display();
     if (si_prepared && pads_running)
         joypad_init();
 }
@@ -1079,8 +1093,7 @@ int main(void)
         accu_observe(flashcart_result, accu_boot_flashcart);
     isviewer_available = debug_init_emulog();
     publish();
-    unsigned framebuffers = get_memory_size() <= ACCU_BASE_RAM_BYTES ? 1 : 2;
-    display_init(RESOLUTION_320x240, DEPTH_16_BPP, framebuffers, GAMMA_NONE, FILTERS_RESAMPLE);
+    init_display();
     joypad_init();
     pads_running = true;
     last_page_change = TICKS_READ();

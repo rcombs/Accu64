@@ -45,6 +45,7 @@ static void result(struct accu_result *out, unsigned id)
 BOOT_RESULT(dpc_start, ACCU_BOOT_DPC_START)
 BOOT_RESULT(dpc_alias, ACCU_BOOT_DPC_ALIAS)
 BOOT_RESULT(dpc_nop, ACCU_BOOT_DPC_NOP)
+BOOT_RESULT(phase, ACCU_BOOT_PHASE)
 BOOT_RESULT(retrace, ACCU_BOOT_RETRACE_SI)
 #undef BOOT_RESULT
 
@@ -52,7 +53,9 @@ ACCU_TEST_TABLE(accu_boot_probe_tests) = {
     {ACCU_BOOT_DPC_START, "boot.dpc-start", dpc_start},
     {ACCU_BOOT_DPC_ALIAS, "boot.dpc-start.alias", dpc_alias},
     {ACCU_BOOT_DPC_NOP, "boot.dpc-start.nop", dpc_nop},
+    {ACCU_BOOT_PHASE, "boot.phase-drift", phase},
     {ACCU_BOOT_RETRACE_SI, "boot.first-retrace-si", retrace},
     {ACCU_BOOT_COUNT, "cpu.count-write-and-deadline", accu_boot_count_test},
+    ACCU_ON_DEMAND(ACCU_VI_CADENCE_FULL, "vi.cadence-full", accu_vi_cadence_full),
     {0},
 };
