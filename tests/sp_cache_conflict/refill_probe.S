@@ -1,9 +1,41 @@
     .set noreorder
     .text
+    .macro sample_slot slot
+    addiu   $s1,$a2,-\slot
+    bnez    $s1,.Lskip\@
+     nop
+    bnez    $a3,.Lread\@
+     mfc0  $v0,$9
+    b       .Lchecked\@
+     move  $v1,$zero
+.Lread\@:
+    lw      $v1,0($a3)
+    nop
+.Lchecked\@:
+    or      $v1,$v1,$zero
+    mfc0    $s7,$9
+.Lskip\@:
+    .endm
+
+    .macro aperture_slot slot, deadline
+    addiu   $s1,$a2,-\slot
+    bnez    $s1,.Ldone\@
+     nop
+.Lwait\@:
+    mfc0    $s1,$9
+    subu    $s1,$s1,$t9
+    sltiu   $s1,$s1,\deadline
+    bnez    $s1,.Lwait\@
+     nop
+    sample_slot \slot
+.Ldone\@:
+    .endm
+
+    .macro refill_body name, aperture
     .balign 32
-    .globl stage_refill_evictions
-    .ent stage_refill_evictions
-stage_refill_evictions:
+    .globl \name
+    .ent \name
+\name:
     /* a0 selects six adjacent cache indices, a1 is the output record. */
     addiu   $sp,$sp,-32
     sw      $s0,0($sp)
@@ -22,8 +54,8 @@ stage_refill_evictions:
     sync
     mfc0    $t9,$9
 
-    /* Same launch and CPU load sequence in every arm. No data stores
-       or peripheral reads until both Count stamps of the last LW. */
+    /* No data stores through the timed burst. The companion may add
+       one relaxed peripheral read, or its register-only control. */
 1:
     mfc0    $t0,$9
     subu    $t0,$t0,$t9
@@ -31,18 +63,33 @@ stage_refill_evictions:
     bnez    $t0,1b
      nop
 
-    .macro staged_load offset, before, after
+    .if \aperture
+    sample_slot 0
+    .endif
+    .macro staged_load offset, before, after, slot
     mfc0    \before,$9
     lw      $s1,\offset($a0)
     xor     $s0,$s0,$s1
     mfc0    \after,$9
+    .if \aperture
+    sample_slot \slot
+    .endif
     .endm
-    staged_load 0, $t0, $t1
-    staged_load 16, $t2, $t3
-    staged_load 32, $t4, $t5
-    staged_load 48, $t6, $t7
-    staged_load 64, $s2, $s3
-    staged_load 80, $s4, $s5
+    staged_load 0, $t0, $t1, 1
+    staged_load 16, $t2, $t3, 2
+    staged_load 32, $t4, $t5, 3
+    staged_load 48, $t6, $t7, 4
+    staged_load 64, $s2, $s3, 5
+    staged_load 80, $s4, $s5, 6
+    .purgem staged_load
+
+    .if \aperture
+    aperture_slot 7, 464
+    aperture_slot 8, 544
+    sw      $v0,60($a1)
+    sw      $s7,64($a1)
+    sw      $v1,68($a1)
+    .endif
 
     sw      $t8,0($a1)
     sw      $t9,4($a1)
@@ -69,7 +116,13 @@ stage_refill_evictions:
     lw      $s7,28($sp)
     jr      $ra
      addiu  $sp,$sp,32
-    .end stage_refill_evictions
+    .end \name
+    .endm
+
+    refill_body stage_refill_evictions, 0
+#ifdef ACCU64_REFILL_APERTURE
+    refill_body stage_refill_aperture, 1
+#endif
 
     .section .rodata.rsp_refill,"a",@progbits
     .balign 8

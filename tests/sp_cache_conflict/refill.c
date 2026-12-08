@@ -18,7 +18,15 @@ static const unsigned phases[] = {
     0, 16, 32, 40, 48, 56, 64, 72, 80, 88, 96, 112, 128, 160, 192, 256,
 };
 enum { PHASES = sizeof phases / sizeof *phases };
+#ifdef ACCU64_REFILL_APERTURE
+enum { FIRST_PHASE = 7, APERTURE_PHASES = 5, SLOTS = 9 };
+enum { NO_READ, REGISTER_SHAM, READ_STATUS, READ_DRAM, READ_LEN, READ_KINDS };
+enum { ARMS_PER_PHASE = MODES + SLOTS * (READ_KINDS - 1) * 2 };
+enum { APERTURE_TRIALS = VISITS * APERTURE_PHASES * ARMS_PER_PHASE };
+static _Alignas(INDEX_PERIOD) uint32_t arena[3 * INDEX_PERIOD / 4] __attribute__((section(".refill_arena")));
+#else
 static _Alignas(INDEX_PERIOD) uint32_t arena[3 * INDEX_PERIOD / 4];
+#endif
 static volatile uint32_t *const dmem = (void *)0xa4000000u, *const imem = (void *)0xa4001000u;
 static volatile uint32_t *const sp = (void *)0xa4040000u, *const pc = (void *)0xa4080000u;
 static volatile uint32_t *const vi = (void *)0xa4400000u;
@@ -31,6 +39,10 @@ struct bracket { uint32_t lo, hi; };
 struct cpu_burst {
     struct bracket release, load[STAGES];
     uint32_t loaded;
+#ifdef ACCU64_REFILL_APERTURE
+    struct bracket sample;
+    uint32_t value;
+#endif
 };
 struct trial {
     uint32_t visit, phase, delay, mode, errors;
@@ -40,15 +52,29 @@ struct trial {
     uint32_t busy_first, busy_count, rsp_mem, rsp_dram, rsp_len;
     uint32_t cpu_mem, cpu_dram, cpu_len, guard_errors;
     uint32_t backing_before[WORDS], backing_after[WORDS], copied[WORDS];
+#ifdef ACCU64_REFILL_APERTURE
+    uint32_t slot, read_kind;
+#endif
 };
 static _Alignas(16) struct packet {
     uint32_t magic, version, ready, errors, complete, source, conflict, control;
     uint32_t local, stages, phases, visits, modes, words, break_pc, tv;
+#ifdef ACCU64_REFILL_APERTURE
+    struct trial rows[APERTURE_TRIALS];
+#else
     struct trial rows[VISITS][PHASES][MODES];
+#endif
 } packet;
+#ifdef ACCU64_REFILL_APERTURE
+_Static_assert(offsetof(struct cpu_burst, sample) == 60 && sizeof(struct cpu_burst) == 72, "Aperture CPU trace");
+_Static_assert(sizeof(struct trial) == 1148 && sizeof packet == 861064, "Aperture USB packet layout");
+extern void stage_refill_aperture(volatile uint32_t *loads, volatile struct cpu_burst *cpu,
+                                  unsigned slot, volatile const uint32_t *reg);
+#else
 _Static_assert(sizeof(struct cpu_burst) == 60, "Assembly CPU trace");
 _Static_assert(sizeof(struct trial) == 1128, "Trial layout");
 _Static_assert(sizeof packet == 108352, "USB packet layout");
+#endif
 
 extern void stage_refill_evictions(volatile uint32_t *loads, volatile struct cpu_burst *cpu);
 
@@ -143,7 +169,16 @@ static void run_trial(volatile uint32_t *source, volatile struct trial *row)
     fence();
 
     const unsigned offset = INDEX_PERIOD + (mode == OVERLAP ? 0 : CONTROL_OFFSET);
-    stage_refill_evictions(source + offset / 4, &row->cpu);
+#ifdef ACCU64_REFILL_APERTURE
+    if (row->read_kind) {
+        volatile const uint32_t *const regs[] = {
+            [REGISTER_SHAM] = NULL, [READ_STATUS] = sp + STATUS_REG,
+            [READ_DRAM] = sp + DRAM_REG, [READ_LEN] = sp + RD_LEN_REG,
+        };
+        stage_refill_aperture(source + offset / 4, &row->cpu, row->slot, regs[row->read_kind]);
+    } else
+#endif
+        stage_refill_evictions(source + offset / 4, &row->cpu);
     if (!observe(row)) {
         row->errors = 2;
         return;
@@ -181,13 +216,21 @@ int main(void)
     data_cache_hit_writeback_invalidate(&packet, sizeof packet);
     volatile struct packet *const out = UncachedAddr(&packet);
     out->magic = 0x53524631;
+#ifdef ACCU64_REFILL_APERTURE
+    out->version = 2;
+#else
     out->version = 1;
+#endif
     out->source = PhysicalAddr(source);
     out->conflict = out->source + INDEX_PERIOD;
     out->control = out->conflict + CONTROL_OFFSET;
     out->local = LOCAL;
     out->stages = STAGES;
+#ifdef ACCU64_REFILL_APERTURE
+    out->phases = APERTURE_PHASES;
+#else
     out->phases = PHASES;
+#endif
     out->visits = VISITS;
     out->modes = MODES;
     out->words = WORDS;
@@ -204,6 +247,31 @@ int main(void)
         fence();
         for (unsigned i = 0; i < refill_program_end - refill_program; ++i)
             imem[i] = refill_program[i];
+#ifdef ACCU64_REFILL_APERTURE
+        unsigned next = 0;
+        for (unsigned visit = 0; visit < VISITS && !out->errors; ++visit)
+            for (unsigned p = 0; p < APERTURE_PHASES && !out->errors; ++p) {
+                const unsigned phase = FIRST_PHASE + (visit ? APERTURE_PHASES - 1 - p : p);
+                for (unsigned step = 0; step < ARMS_PER_PHASE && !out->errors; ++step) {
+                    const unsigned arm = visit ? ARMS_PER_PHASE - 1 - step : step;
+                    volatile struct trial *const row = &out->rows[next++];
+                    row->visit = visit;
+                    row->phase = phase;
+                    row->delay = phases[phase];
+                    if (arm < MODES) {
+                        row->mode = arm;
+                    } else {
+                        const unsigned aperture = arm - MODES;
+                        row->slot = aperture / ((READ_KINDS - 1) * 2);
+                        row->read_kind = REGISTER_SHAM + (aperture / 2) % (READ_KINDS - 1);
+                        row->mode = aperture % 2;
+                    }
+                    run_trial(source, row);
+                    out->errors |= row->errors;
+                    out->complete += !row->errors;
+                }
+            }
+#else
         for (unsigned visit = 0; visit < VISITS && !out->errors; ++visit)
             for (unsigned p = 0; p < PHASES && !out->errors; ++p)
                 for (unsigned m = 0; m < MODES && !out->errors; ++m) {
@@ -218,6 +286,7 @@ int main(void)
                     out->errors |= row->errors;
                     out->complete += !row->errors;
                 }
+#endif
         data_cache_hit_writeback_invalidate(arena, sizeof arena);
         vi[9] = saved_h;
         vi[0] = saved_control;
