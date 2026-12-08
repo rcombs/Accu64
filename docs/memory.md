@@ -891,6 +891,40 @@ read bounds the first observation by this CPU path. Visibility to a
 different bus client needs its own observation.
 [Console qualification](qualification.md#indexed-d-cache-writeback-placement-and-ordered-reads)
 
+### Paired 16-line writeback under blank video
+
+Use the targeted `paired` mode of ID 1468 to compare all clean, 16
+leading dirty indices and 16 dirty indices spaced 32 indices apart.
+Every run uses the same 512-index instruction loop. The 96 arms visit
+physical `058000` and `180000` in reciprocal order, with one or four
+cached stores per dirty line and identical final cached data. They
+start immediately after observing the 190-to-192 VI_CURRENT transition
+or wait another 256 CP0 Count. H_START stays zero. AI, PI, SI, DPC
+and SP DMA remain idle.
+
+Once the lines are resident, the marked arm changes an untouched
+backing word through KSEG1. The sham makes an otherwise identical
+write of the existing value. The post-SYNC word distinguishes a
+whole-line writeback from publication of only the stored word. The
+guest also checks all backing words, guards and cache invalidation.
+It saves and restores the requested backing ranges, including their
+guards, while interrupts are masked. Before borrowing either range,
+it checks that the entire window lies in a read-only data section
+or in the completed boot probe image.
+
+```sh
+# USB commands on accu64.z64: RUN 1468 paired, then RAW 1468
+python3 -B tools/check_dcache_index_pair.py report.bin --check
+```
+
+The decoder reports absolute issue and SYNC Count, the prior and
+current beam samples, the edge-to-issue bracket and each signed
+contrast. For same-phase comparisons it also reports the intersection
+of the measured opening brackets. The neighbor witness provides a
+post-SYNC observation. Local issue and SYNC timing are separate from
+visibility to a second bus client.
+[Console qualification](qualification.md#paired-16-line-indexed-d-cache-writeback)
+
 Use ID 1469 for the version 2 locality
 and dwell control. Every arm sweeps the same indices with either
 all clean lines or one dirty final line. The first ordered access is

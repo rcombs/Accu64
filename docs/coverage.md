@@ -13,7 +13,7 @@ until it has been run under those conditions.
 | 16–18 | [COP1 conversion exceptions](cpu.md#cop1-conversion-exceptions) | Signed word conversion bounds, NaN and infinity conversions, and masked and enabled Inexact behavior |
 | 20–31 | `count-read-cost-n64-01` | Six warm cached CPU Count producer/consumer arms, two extremes per arm |
 | 32–35 | [D-cache index writeback and invalidate](cpu.md#d-cache-index-writeback-and-invalidate-timing) | All 512 indices resident with four dirty populations, signed timing, exact writeback/refill checks and RCP activity witnesses |
-| 1468–1469 | [Indexed D-cache writeback placement and ordered reads](memory.md#indexed-d-cache-writeback-placement-and-ordered-reads) | Matched dirty-line placement, VI phase and first KSEG1 backing/distinct read versus SYNC |
+| 1468–1469 | [Indexed D-cache writeback placement and ordered reads](memory.md#indexed-d-cache-writeback-placement-and-ordered-reads) | Matched dirty-line placement, VI phase, store-count and backing-base contrasts, first KSEG1 read versus SYNC |
 | 40–56 | [Wide integer and control flow](cpu.md#wide-integer-and-control-flow-checks) | Exact 64-bit ALU, compare, shift, multiply and divide results, paired byte walks, and delay-slot and tail-jump controls |
 | 100–199 | [Boot measurements](boot.md) | ELF entry and first C statement, boot metadata, runtime init and raw CP0/RCP state. Early open-IPL3 capture is optional |
 | 1356 | [RDRAM before the Stage 1 clear](boot.md#rdram-before-the-stage-1-clear) | Cold pre-clear base-memory and Expansion Pak contents, loaded-image and initialized-data controls, and SDK clear |
