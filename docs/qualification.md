@@ -3356,6 +3356,60 @@ and 61 delay-slot cuts. Mupen core `5156cb4d0d40` observed
 and passed both synchronous controls. Mupen misses the
 asynchronous delay-slot coverage check for this schedule.
 
+## Cached word-pair issue
+
+Two independent cold SummerCart64 direct NTSC boots of
+`8a2ca80eb7d4e08973911ea4973432c037c14c48fa0f7062fd81753426e4148e`
+passed all 96 data and timing arms. Both used libdragon
+`e356bf3f56f7`, an Expansion Pak and four neutral controllers.
+The exact linked arena is `80027480`, one D-cache index period
+above the research cartridge's arena. The paired code uses
+the same alignment and runs 64 two-operation, two-NOP groups.
+
+| Adjacent pair, 64 repetitions | Absolute Count | Adjacent minus spaced |
+| --- | ---: | ---: |
+| Integer control | 128 | 0 |
+| Independent LW→LW, separate lines | 129 | 0…+1 |
+| Independent LW→LW, same line | 128–129 | −1…+1 |
+| Independent LW→SW, separate lines | 129 | 0…+1 |
+| Independent LW→SW, same line | 128–129 | 0…+1 |
+| Independent LW→SW, same word | 128–129 | 0 |
+| Dependent-address LW→LW | 160–161 | +31…+32 |
+| Dependent-data LW→SW | 160–161 | +31…+33 |
+| SW→LW, separate lines, same line or same word | 160–161 | +31…+33 |
+| SW→SW, separate lines | 160–161 | +31…+33 |
+
+All spaced intervals fall within 128–129 Count. The checker
+uses the pooled absolute bands and allows one Count of
+endpoint phase rounding on the signed contrast. Loaded tags,
+both potentially written words, same-line neighbors and all
+backing words matched.
+
+Under lock `5e19a1ab18a1`, Mupen build `3911fe1f1f69`
+and ares `3b2b44684681` both pass all functional checks.
+Mupen misses 20 timing pairs across the five independent
+load-first cases, and ares misses 12 across the three
+independent load/store placements. Their affected adjacent
+intervals are +31…+33 Count slow by corresponding visit.
+The archived Mupen topic `08a22e0d5db7`, core
+`b51c6fa25491` in build `c7d4514564e8`, passes all 96
+absolute intervals and all 48 signed contrasts on this ROM.
+
+The supplied research cartridges `bcbc9104` and `048bf653`
+retain their own two cold packets per ROM. The integrated
+matrix reproduces the extended cartridge's pooled timing
+bands and uses distinct store tags to verify same-word
+read-before-write and write-before-read.
+
+Cold default runs at `43ae39a` and `177b5fd` match all 873
+outcomes by ID. The default load images differ only in the
+displayed Git revision.
+
+The exact ROM, linked instruction checks, USB wires, native
+build pins and signed comparisons are archived under
+`Accu64Validation/runs/8a2ca80eb7d4e08973911ea4973432c037c14c48fa0f7062fd81753426e4148e/`.
+[Fixture and decoder](memory.md#cached-word-pair-issue)
+
 ## Cached zero-fill across a VI H_START write
 
 Standalone ROM
