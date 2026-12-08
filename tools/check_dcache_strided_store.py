@@ -111,13 +111,37 @@ def contrasts(report):
             yield dict(contrast=name, conditions=dict(zip(fixed, values, strict=True)), pairs=pairs)
 
 
+def reference_errors(report, refs):
+    controls = {}
+    for ref in refs:
+        if any(report[k] != ref[k] for k in ("target", "victim", "framebuffer", "ordered_word")):
+            raise ValueError("Reference placement must match the measured packet")
+        for row in ref["rows"]:
+            controls.setdefault(tuple(row[k] for k in KEYS), []).append(row)
+    for row in report["rows"]:
+        key = tuple(row[k] for k in KEYS)
+        eligible = [r for r in controls[key] if intersects(row["opening"], r["opening"])]
+        signed = {}
+        for metric in METRICS:
+            if eligible:
+                observed = [r[metric] for r in eligible]
+                signed[metric] = [row[metric] - max(observed), row[metric] - min(observed)]
+        yield dict(sequence=row["sequence"], references=len(eligible), signed=signed)
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("packet", type=Path)
+    p.add_argument("--reference", type=Path, action="append", default=[])
     args = p.parse_args()
     try:
         report = decode(args.packet.read_bytes())
         report["contrasts"] = list(contrasts(report))
+        if args.reference:
+            refs = [decode(path.read_bytes()) for path in args.reference]
+            if len({r["sha256"] for r in refs}) != len(refs):
+                raise ValueError("Use distinct cold console reference packets")
+            report["reference_errors"] = list(reference_errors(report, refs))
     except (OSError, ValueError) as exc:
         p.exit(1, str(exc) + "\n")
     print(json.dumps(report, indent=2))

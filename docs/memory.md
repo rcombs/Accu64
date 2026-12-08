@@ -724,6 +724,44 @@ python3 -B tools/check_dcache_zero_phase.py report.bin \
 [Console qualification](qualification.md#cached-zero-fill-within-one-vi-line)
 
 
+### Strided cached stores at a fixed VI aperture
+
+ID 1506 writes three words at offsets 0, 8, and 16 in each of
+256 consecutive 24-byte records. A packed-word control uses the same
+768 stores, touched cache lines, pointer advances, and branch cadence.
+Within each line its stores use neighboring words wherever the
+endpoint permits. Origins 0 and 8 modulo 16 touch 384 and 385 lines,
+respectively, in either shape. Both shapes use the same scratch
+locations and one warmed, aligned assembly runner.
+
+Reciprocal visits cross a warm target, a clean same-index alias, and
+a dirty same-index alias. Both H_START settings use the same NTSC
+framebuffer and open at nominal +192 or +1,632 Count after halfline
+384. AI, PI, SI, SP and DPC are quiet. The packet retains the measured
+beam-edge and launch brackets, the beam after the first ordered
+operation, and the device state before and after.
+
+The store issue bracket ends at the first Count read after the final
+loop branch. A separate tail interval measures either a SYNC or an
+ordered KSEG1 load with a dependent operation. The target cache flush
+runs after those clocks. Every touched word, untouched target word,
+alias tag, and exterior guard is checked. The raw packet shows first
+and last alias backing before and after the work. SYNC elapsed time
+does not measure the publication of the new resident target lines.
+
+Send `RUN 1506`, then `RAW 1506`.
+
+```sh
+python3 -B tools/check_dcache_strided_store.py report.bin \
+    --reference cold-a.bin --reference cold-b.bin
+```
+
+The decoder reports raw Count, signed paired contrasts and optional
+signed errors against reference rows with intersecting opening
+brackets. Timing data remain observations.
+[Console qualification](qualification.md#strided-cached-stores-at-a-fixed-vi-aperture)
+
+
 ### First cached store under shifted VI H_START
 
 ID 1473 adds a Count read
