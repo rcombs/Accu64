@@ -6320,6 +6320,58 @@ and fully matched timing witnesses at
 `Accu64Validation/runs/4b89fb3a384d14b005930aa914e40702866384a346623b26d95361dfbff05552/`.
 [Fixture and decoder](memory.md#short-spacing-third-row-refill)
 
+
+##### Uncached row retouch before the refill pair
+
+Two independent cold direct SummerCart64 boots of
+`858698da35a2e3ff7d45c68f0018de64dc5309c95a36b5ded86dd7bbd99fa75f`
+passed all 1,056 version 6 arms each. The original NTSC board used
+Expansion Pak, four neutral responders and 5.030 seconds off. The
+first cold boot also passed the original 1,152-arm sweep and the
+576-arm three-region control. The final warm demand took 2 Count
+in every visit. AI_LEN read 448 on both sides of the timed pair.
+The measured retouch return led the primary issue by 88–261 Count.
+The two legacy instruction bodies match the version 5 archive
+byte for byte.
+
+The table pools available phase-matched cold-demand comparisons at
+actual 34- or 37-Count start separation across both reciprocal address
+orders. Signs are split minus same predecessor region.
+
+| Last uncached touch | Clean primary, Count | Dirty primary, Count | Final demand, Count |
+| --- | ---: | ---: | ---: |
+| Old line | −6…−4 | −4…−2 | −1…+1 |
+| Incoming line | −1…+1 | −1…+1 | −1…+1 |
+| Unrelated line | −6…−4 | −4…−3 | −1…+1 |
+
+The absolute cold final demand was 18–19 Count at these starts.
+At 192 Count, the matched clean primary retains a −5 Count placement
+difference with the old or unrelated touch. The matched incoming
+touch gives 0 Count for clean and dirty. The final demand differences
+remain within one Count. Some dirty combinations lack same-start
+matches. The raw rows and the independent primary-return-age matches
+retain those apertures and both absolute service times.
+
+The pinned Mupen literal capture opens at AI_LEN 456. Its separate
+504-byte PCM and +40 Count submission control opens at 448 and
+provides matches at 37 Count. Across the available dirty comparisons
+against both physical boots, the primary residual is +2…+7 Count
+and the final-demand residual is +6…+8. The phase-control packet
+has no matched dirty comparisons at actual 34 Count. The physical
+effect varies with the selected uncached access at these addresses.
+The measured 1 MiB groups describe placement.
+
+A pilot moved the final Count/LW sequence by 64 bytes and inflated
+even the warm demand to 27–30 Count in the short straight-line wait.
+The final ROM keeps those instructions and their following fetches
+at the legacy addresses. All 1,014 existing full default startup
+outcomes match current main `9f74074` in both corrected cold captures.
+The sole added startup row is the optional #1362 selection.
+The exact base and candidate ROMs, cold transcripts, raw captures,
+native component pins and signed comparisons are in
+`Accu64Validation/runs/858698da35a2e3ff7d45c68f0018de64dc5309c95a36b5ded86dd7bbd99fa75f/`.
+[Fixture and decoder](memory.md#final-uncached-row-touch)
+
 ### Paced END trace cache index
 
 #1153's reverse paced visit repeatedly spent about 13,000 Count
