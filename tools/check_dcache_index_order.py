@@ -43,9 +43,11 @@ def decode(raw):
         raise ValueError(f"Invalid CACHE 0x01 placement report size {len(raw)}")
     h = HEADER.unpack_from(raw)
     locality = len(raw) == ROW_SIZE
-    version, high = (2, 0x080000) if locality else (1, 0x380000)
+    version = 2 if locality else 1
+    address_pairs = ((0x180000, 0x080000), (0x1e0000, 0x0e0000)) if locality else (
+        (0x180000, 0x380000), (0x1e0000, 0x3e0000))
     cases = ROW_CASES if locality else CASES
-    if (h[:3], h[6], h[7:9]) != ((0x44494f31, version, 1), TRIAL.size, (0x180000, high)):
+    if (h[:3], h[6]) != ((0x44494f31, version, 1), TRIAL.size) or h[7:9] not in address_pairs:
         raise ValueError("Invalid CACHE 0x01 placement report header")
     rows = []
     axes = product(range(VISITS), VIDEO, range(len(PHASES)), cases, (False, True))

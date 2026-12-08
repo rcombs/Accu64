@@ -1,9 +1,12 @@
+#include "probe_devices.h"
+#include "probe_capture.h"
+#include "rdram_fixtures.h"
+
 #include <libdragon.h>
 #include <stdint.h>
 #include <stddef.h>
-#include <usb.h>
 
-#include "layout.h"
+#include "../tests/dcache_index_order/layout.h"
 
 enum {
     MAGIC = 0x44494f31, VIDEO_MODES = 3, PHASES = 3, LAYOUTS = 4, POPULATIONS = 3,
@@ -17,10 +20,10 @@ enum { SYNC, BACKING, DISTINCT };
 enum { AI_LEN = 1, AI_CONTROL, AI_STATUS, AI_RATE };
 #define GUARD UINT32_C(0x8f61124d)
 #ifdef ACCU64_INDEX_ROWS
-enum { VERSION = 2, PLAN_COUNT = 5, HIGH_BANK = 0x080000, REPORT_BYTES = 26020 };
+enum { VERSION = 2, PLAN_COUNT = 5, HIGH_BANK = 0x0e0000, REPORT_BYTES = 26020 };
 enum { SAME_ROW = 2, SAME_BANK, OTHER_BANK, ROW_NEIGHBOR = INDICES - 1 - 128 };
 #else
-enum { VERSION = 1, PLAN_COUNT = LAYOUTS * POPULATIONS * 3, HIGH_BANK = 0x380000,
+enum { VERSION = 1, PLAN_COUNT = LAYOUTS * POPULATIONS * 3, HIGH_BANK = 0x3e0000,
        REPORT_BYTES = 186724 };
 enum { ORDERS = 3 };
 #endif
@@ -43,10 +46,25 @@ struct bank {
     uint32_t padding[CACHE_BYTES / 4 - GUARDS], before[GUARDS];
     uint32_t line[INDICES][4], after[GUARDS], distinct;
 };
-static _Alignas(CACHE_BYTES) struct bank bank_low __attribute__((section(".index_low")));
-static _Alignas(CACHE_BYTES) struct bank bank_high __attribute__((section(".index_high")));
+enum { LOW_BANK = 0x1e0000 };
+#define bank_low (*(struct bank *)(uintptr_t)(0x80000000u | (LOW_BANK - CACHE_BYTES)))
+#define bank_high (*(struct bank *)(uintptr_t)(0x80000000u | (HIGH_BANK - CACHE_BYTES)))
+#define screen (*(uint16_t (*)[320 * 240])accu_scratch)
 _Static_assert(offsetof(struct bank, line) == CACHE_BYTES, "Cache index alignment");
-static _Alignas(64) uint16_t screen[320 * 240];
+_Static_assert(LOW_BANK - CACHE_BYTES >= (ACCU_SCRATCH_BASE & 0x1fffffffu) + sizeof screen &&
+               LOW_BANK - CACHE_BYTES + sizeof(struct bank) <
+                   (ACCU_SCRATCH_BASE & 0x1fffffffu) + ACCU_PROBE_PACKET_OFFSET,
+               "Local bank fits between scanout and RAW");
+#ifdef ACCU64_INDEX_ROWS
+_Static_assert(HIGH_BANK - CACHE_BYTES >= (ACCU_ORIGINAL_OPAQUE_BASE & 0x1fffffffu) &&
+               HIGH_BANK - CACHE_BYTES + sizeof(struct bank) <=
+                   (ACCU_ORIGINAL_OPAQUE_BASE & 0x1fffffffu) + ACCU_ORIGINAL_OPAQUE_BYTES,
+               "Row comparison aliases the on-demand opaque arena");
+#else
+_Static_assert(HIGH_BANK - CACHE_BYTES >= ACCU_EXPANSION_FIXTURE_BASE &&
+               HIGH_BANK - CACHE_BYTES + sizeof(struct bank) <= ACCU_BASE_RAM_BYTES - 0x10000,
+               "Remote bank fits beyond the heap and below the base-RAM stack");
+#endif
 static uint32_t plan[INDICES];
 
 struct trace {
@@ -73,11 +91,13 @@ struct trial {
     struct devices before, after;
     uint32_t sequence, failed, dirty, guard_errors, read_address, expected_read;
 };
-static _Alignas(16) struct {
-    uint32_t magic, version, ready, failed, tv, complete, stride, low, high, distinct, screen;
+struct dcache_index_order_report {
+    uint32_t magic, version, ready, failed, tv, complete, stride, low, high, distinct, screen_bus;
     uint32_t vi[VI_REGS];
     struct trial trials[VISITS][VIDEO_MODES][PHASES][PLAN_COUNT][VARIANTS];
-} report;
+};
+#define report (*(struct dcache_index_order_report *)ACCU_SCRATCH(probe_packet))
+_Static_assert(sizeof report <= ACCU_probe_packet_BYTES, "Probe packet scratch capacity");
 _Static_assert(sizeof(struct trial) == 144 && sizeof report == REPORT_BYTES, "USB report layout");
 
 extern unsigned index_order_work(volatile uint32_t *, volatile struct trace *,
@@ -263,8 +283,15 @@ static unsigned measure(volatile struct trial *r, unsigned video, unsigned phase
           r->trace.invalid_errors || r->guard_errors) ? BAD_DATA : 0);
 }
 
-int main(void)
+static void test(struct accu_result *result)
 {
+    if (get_tv_type() != TV_NTSC) {
+        accu_skip(result, ACCU_SKIP_TARGETED);
+        return;
+    }
+    if (!accu_probe_claim_ai_video(result))
+        return;
+    memset(&report, 0, sizeof report);
     data_cache_hit_writeback_invalidate(&report, sizeof report);
     volatile typeof(report) *const r = UncachedAddr(&report);
     r->magic = MAGIC;
@@ -274,9 +301,9 @@ int main(void)
     r->low = PhysicalAddr(bank_low.line);
     r->high = PhysicalAddr(bank_high.line);
     r->distinct = PhysicalAddr(&bank_high.distinct);
-    r->screen = PhysicalAddr(screen);
-    disable_interrupts();
-    if (r->tv != TV_NTSC || r->low != 0x180000 || r->high != HIGH_BANK || !drain_empty_ai()) {
+    r->screen_bus = PhysicalAddr(screen);
+    C0_WRITE_STATUS(C0_STATUS() & ~1u);
+    if (r->tv != TV_NTSC || r->low != LOW_BANK || r->high != HIGH_BANK || !drain_empty_ai()) {
         r->failed = BAD_DEVICE;
     } else {
         volatile uint16_t *const scan = UncachedAddr(screen);
@@ -316,7 +343,6 @@ int main(void)
     vi[0] = 0;
     r->ready = 1;
     sync_bus();
-    if (usb_initialize())
-        usb_write(DATATYPE_RAWBINARY, &report, sizeof report);
-    for (;;) {}
+    accu_probe_capture(PROBE_ID, &report, sizeof report);
+    accu_exact(result, r->failed, 0);
 }

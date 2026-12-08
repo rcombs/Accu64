@@ -1,4 +1,4 @@
-#include "layout.h"
+#include "../tests/dcache_index_order/layout.h"
 
     .set noreorder
     .text
