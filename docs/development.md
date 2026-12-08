@@ -170,6 +170,13 @@ verdict varies, check the starting state and timing phase. Follow the
 widening a timing bound. Verify repeated and shuffled batches using the
 [console run procedure](#check-a-console-run).
 
+For every timing test, control the hardware and software state at the
+start of the measurement as fully as possible. Account for timing phase
+and the state of other components that can affect the result, such as VI
+scanout and RDRAM refresh. Aim for the narrowest timing range that
+repeated measurements on original hardware support for the behavior
+under test.
+
 Bound polling loops and put timed instruction sequences in assembly.
 Include a control when ordinary CPU phase, a stale latch, or a competing
 bus master could explain the result.
