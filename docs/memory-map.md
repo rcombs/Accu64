@@ -317,6 +317,41 @@ The origin grade is independent of the within-line and crossing
 grades. Version 1 captures still decode against their original
 references. [Origin qualification](qualification.md#reciprocal-vi-origin-during-uncached-rdram-fetch)
 
+### Exact 48-byte row 13 at matched launch phase
+
+`ifetch-uncached-row13.z64` reuses the authored one-repeat
+48-byte loop at `A0764000`. The 19-word generated function
+includes the original inner MFC0 instructions and both
+following uncached NOPs. The caller times the full call
+from prewarmed cached code. Separate Count reads bracket
+VI_CURRENT through the 112-to-114 transition and after
+the call. The VI origin is `0038FA80` with NTSC 320-wide
+RGBA16 AA0. Both modes keep that geometry and differ in
+H_START. SP, DPC, AI, PI and SI stay idle.
+
+A cached NOP sled places the outer opening in each of six
+CPU-cycle phases. The 3/5-cycle opening and 3/3-cycle closing
+Count stamps recover the actual cached Count halves and an
+outer CPU-cycle duration. Two reciprocal visits sweep short
+grids around the +596 and +666.5 Count targets. The decoder
+keeps the requested schedule, actual VI edge bracket and
+raw inner and outer stamps separate. An age match uses the
+reported inner opening and the observed edge bracket. The
+measured halves belong to the cached caller. The two halves
+at the same local CPU-cycle residue modulo three share the
+same relative CPU/RCP issue phase within a boot.
+
+```sh
+gmake -C tests/ifetch_uncached N64_INST=/path/to/pinned/libdragon ifetch-uncached-row13.z64
+python3 -B tools/check_ifetch_row13.py report.bin --check-phase --json decoded.json
+```
+
+The decoder reports signed half, age and visibility contrasts
+for the unchanged body. It grades the phase coverage separately
+from the duration observations. The four-repeat, 16-byte loop
+and the original row 13 timing tolerance remain independent.
+[Console qualification](qualification.md#exact-48-byte-row-13-at-matched-launch-phase)
+
 ## MI INIT_MODE command readback
 
 The standalone `mi-init-mode.z64` records the post-loader mode,
