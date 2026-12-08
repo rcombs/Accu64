@@ -5036,6 +5036,72 @@ scope patch, emulator identity and signed comparisons are in
 `Accu64Validation/runs/ff1f73a9d1fe2935f9ccf6b1d972400f2187236da7641ebc21b2403e41fcdb77/`.
 [Fixture and decoder](memory.md#paired-16-line-writeback-under-blank-video)
 
+## RSP visibility of indexed writeback
+
+ROM `1b2398f503022b4980adaee0e32fadb28f0f89479083e13f36a8cbdb6e3314b7`
+passed all 420 arms in each of two direct SummerCart64 NTSC cold
+boots with Expansion Pak and four neutral controllers. The off
+intervals were 5.030 and 5.021 s. Both boots use the private #1468
+arena at `1E0000`. All 280 CPU DMA/sham comparisons match at
+intersecting actual openings. Their CPU issue brackets span
++260…+362 Count from the measured 190→192 VI transition, with
+H_START and AI_LEN both zero.
+
+Each row in the table pools four visits across the two boots.
+The independently programmed delay is in RSP loop iterations.
+All visits agree at every sampled delay. The CPU difference
+column is the signed DMA-minus-sham issue interval.
+
+| Dirty layout | Sampled index | Latest old delay | Earliest new delay | CPU difference (Count) |
+| --- | ---: | ---: | ---: | ---: |
+| 1 leading | 0 | 80 | 84 | −1…+1 |
+| 2 leading | 0 | 80 | 84 | −1…+1 |
+| 2 leading | 1 | 88 | 92 | −1…+1 |
+| 16 leading | 0 | 80 | 84 | −4…+9 |
+| 16 leading | 15 | 128 | 140 | −4…+9 |
+| 16 spaced | 0 | 80 | 84 | −1…+1 |
+| 16 spaced | 480 | 880 | 896 | −1…+1 |
+
+The immediate SYNC takes the same Count in every matched pair.
+The RSP sees BUSY in all 280 active samples. At the immediately
+following cursor sample, DRAM_ADDR is at the source in 68 visits
+and at source+8 in 212. At the RD_LEN sample, 59 visits still
+return zero and 221 return `FF8`. The terminal cursors, terminal
+`FF8`, untouched neighbor, guards, BREAK and ACK all verify.
+Every no-DMA counterpart retains its DMEM sentinel. At delay
+1400, the post-SYNC sample still sees SIG0 clear in every visit.
+
+The clocking visits bracket the RSP signals independently. The
+offer-signal brackets around the first transition can overlap
+CPU issue, and neighboring delay brackets can overlap. The
+copied tags establish an ordered change across the programmed
+schedule. Each clocking bracket applies to its own visit. The CPU
+phase and cost are separate measured
+outcomes. ID 1469 retains its separate KSEG1 locality and dwell
+comparison, and the paired 96-arm #1468 controls also pass.
+
+Both locked native engines complete 420 functional arms in the
+scoped probe under lock `a49d2fc7`. Neither observes BUSY in the
+RSP's first poll. Pinned ares still reads the old tag at index
+15 through delay 184. The N64 reads the new tag starting at 140,
+with overlapping clocking brackets for all four delays from 140
+through 184. Pinned Mupen also returns the old tag at index 480 in
+both delay-1400 visits. Its separately measured RSP issue-signal
+interval is earlier in the CPU sweep than the corresponding
+physical interval. The archive retains the clocking and overlap
+trials so the native timing differences remain distinguishable
+from payload or acknowledgment errors.
+
+A third cold boot with rebased ROM
+`9cf43feaafaa5d0cc1f1e9233a83a2d78abae2f06ffddded57e0087f871a590e`
+also passes all 420 arms, repeats every old/new decision and
+keeps all signed issue differences within the table above.
+The default cold comparison against main `bbd05e3` matches
+all 1,015 outcomes by ID. Exact ROMs, raw console and native
+packets, matched signed comparisons and startup reports are in
+`Accu64Validation/runs/1b2398f503022b4980adaee0e32fadb28f0f89479083e13f36a8cbdb6e3314b7/`.
+[Fixture and decoder](memory.md#rsp-visibility-of-indexed-writeback)
+
 ## Serialized domain-1 PI timing under VI
 
 Standalone ROM
