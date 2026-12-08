@@ -81,6 +81,7 @@ enum {
     ACCU_paced_scanout_OFFSET = 0x0ed80, ACCU_paced_scanout_BYTES = 0x25800,
     ACCU_paced_pixels_OFFSET = 0x34580, ACCU_paced_pixels_BYTES = 0x25800,
     ACCU_paced_commands_OFFSET = 0x59d80, ACCU_paced_commands_BYTES = 0xe8,
+    ACCU_paced_yield_work_OFFSET = 0x5b290, ACCU_paced_yield_work_BYTES = 0xcf0,
     ACCU_frame_commands_OFFSET = 0x5c9d0, ACCU_frame_commands_BYTES = 0x848,
     ACCU_bandwidth_reads_OFFSET = 0x05840, ACCU_bandwidth_reads_BYTES = 0x1000,
     ACCU_max_cpu_words_OFFSET = 0xf5840, ACCU_max_cpu_words_BYTES = 0x100,
@@ -116,7 +117,8 @@ ACCU_SCRATCH_BEFORE(rsp_beam_scanout, rsp_progress_source);
 ACCU_SCRATCH_BEFORE(bandwidth_reads, paced_scanout);
 ACCU_SCRATCH_BEFORE(paced_scanout, paced_pixels);
 ACCU_SCRATCH_BEFORE(paced_pixels, paced_commands);
-ACCU_SCRATCH_BEFORE(paced_commands, frame_commands);
+ACCU_SCRATCH_BEFORE(paced_commands, paced_yield_work);
+ACCU_SCRATCH_BEFORE(paced_yield_work, frame_commands);
 ACCU_SCRATCH_BEFORE(frame_commands, ai_pcm);
 
 ACCU_SCRATCH_BEFORE(si_visibility, si_scratch);

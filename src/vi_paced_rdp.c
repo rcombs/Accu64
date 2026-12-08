@@ -1230,6 +1230,17 @@ struct yield_poll {
     struct rdp_vi_bracket *work;
 };
 
+struct yield_workspace {
+    struct yield_run runs[YIELD_REPEATS][YIELD_ARMS];
+    _Alignas(16) struct yield_poll poll;
+};
+
+#define yield_work (*(struct yield_workspace *)ACCU_SCRATCH(paced_yield_work))
+ACCU_SCRATCH_CHECK(paced_yield_work, sizeof yield_work, 16);
+/* Keep the live traces and poll state on distinct VR4300 data cache indices. */
+_Static_assert(((ACCU_SCRATCH_BASE + ACCU_paced_yield_work_OFFSET) & 0x1fff) + sizeof yield_work <= 0x2000,
+               "Graphics yield workspace crosses a data cache span");
+
 static inline __attribute__((always_inline)) void yield_read_snapshot(struct yield_edge *e, uint32_t mi)
 {
     e->mi = mi;
@@ -1348,9 +1359,10 @@ static inline __attribute__((always_inline)) uint32_t wait_final_mi(uint32_t sta
 
 static bool yield_trial(struct yield_run *r, unsigned count, uint32_t start_bus)
 {
-    struct yield_poll poll = {.out = r};
+    struct yield_poll *const poll = &yield_work.poll;
+    *poll = (struct yield_poll){.out = r};
     const uint32_t limit = TICKS_FROM_MS(30);
-    if (!begin_yield(&poll, start_bus, true))
+    if (!begin_yield(poll, start_bus, true))
         return false;
     for (unsigned i = 0; i <= 2 * count; ++i) {
         const bool audio = i & 1, final = i == 2 * count;
@@ -1361,35 +1373,35 @@ static bool yield_trial(struct yield_run *r, unsigned count, uint32_t start_bus)
             r->failed |= 32;
             return false;
         }
-        r->release[i].lo = TICKS_READ() - poll.start;
+        r->release[i].lo = TICKS_READ() - poll->start;
         const unsigned entry = audio ? RSP_AUDIO_ENTRY : i ? RSP_GFX_RESUME : RSP_GFX_ENTRY;
         accu_rsp_yield_start(entry, !audio && !final);
-        r->release[i].hi = TICKS_READ() - poll.start;
+        r->release[i].hi = TICKS_READ() - poll->start;
         struct yield_edge *e = &r->sp[i];
         bool observed;
         if (final) {
-            poll.last_end_clear = r->release[i].lo;
-            poll.last_current_short = r->release[i].lo;
+            poll->last_end_clear = r->release[i].lo;
+            poll->last_current_short = r->release[i].lo;
             e->tick.lo = r->release[i].lo;
-            const uint32_t mi = wait_final_mi(poll.start, limit, &e->tick);
-            poll.last_dp_clear = e->tick.lo;
+            const uint32_t mi = wait_final_mi(poll->start, limit, &e->tick);
+            poll->last_dp_clear = e->tick.lo;
             if (mi & MI_DP) {
                 const uint32_t last_clear = e->tick.lo;
                 e->tick = (struct rdp_vi_bracket){0};
-                observed = wait_yield(&poll, e, last_clear, limit);
+                observed = wait_yield(poll, e, last_clear, limit);
             } else {
                 observed = (mi & MI_SP) != 0;
                 if (observed) {
                     yield_read_snapshot(e, mi);
-                    e->service_lo = TICKS_READ() - poll.start;
+                    e->service_lo = TICKS_READ() - poll->start;
                     *sp_status = 8;
                     dma_barrier();
-                    e->ack = TICKS_READ() - poll.start;
+                    e->ack = TICKS_READ() - poll->start;
                     e->after_ack = *mi_interrupt;
                 }
             }
         } else {
-            observed = wait_yield(&poll, e, r->release[i].lo, limit);
+            observed = wait_yield(poll, e, r->release[i].lo, limit);
         }
         if (!observed) {
             r->failed |= 2;
@@ -1409,7 +1421,7 @@ static bool yield_trial(struct yield_run *r, unsigned count, uint32_t start_bus)
     }
     r->ai_final = paced_ai[2];
     r->segments = accu_rsp_yield_segments();
-    if (!wait_yield(&poll, NULL, 0, limit)) {
+    if (!wait_yield(poll, NULL, 0, limit)) {
         r->failed |= 8;
         return false;
     }
@@ -1486,13 +1498,20 @@ __attribute__((cold)) static bool setup_yield(struct accu_result *result, uint32
     return true;
 }
 
+static void retain_yield_runs(struct accu_result *result)
+{
+    (void)result;
+    memcpy(yields, yield_work.runs, sizeof yields);
+}
+
 __attribute__((cold)) static void yield_case(struct accu_result *result)
 {
     yield_count = 0;
-    memset(yields, 0, sizeof yields);
     const uint32_t base = (uintptr_t)paced_commands & 0x1fffffffu;
     if (!setup_yield(result, base, GRAPHICS_YIELD))
         return;
+    memset(yield_work.runs, 0, sizeof yield_work.runs);
+    accu_after_cleanup(retain_yield_runs);
     paced_vi[10] = YIELD_V_START;
     dma_barrier();
     /* Cross a field boundary before the first launch to clear inherited
@@ -1503,7 +1522,7 @@ __attribute__((cold)) static void yield_case(struct accu_result *result)
         return;
     }
     /* Exercise the same code, list and AI path before scoring the first arm. */
-    struct yield_run *warmup = &yields[0][0];
+    struct yield_run *warmup = &yield_work.runs[0][0];
     if (!yield_trial(warmup, 0, base)) {
         yield_count = 1;
         accu_exact(result, 1, 0);
@@ -1519,7 +1538,7 @@ __attribute__((cold)) static void yield_case(struct accu_result *result)
         yield_count = rep + 1;
         for (unsigned i = 0; i < YIELD_ARMS; ++i) {
             unsigned arm = (i + rep) % YIELD_ARMS;
-            struct yield_run *run = &yields[rep][arm];
+            struct yield_run *run = &yield_work.runs[rep][arm];
             if (!yield_trial(run, arm, base)) {
                 failed |= 1u << arm;
                 if (paced_inflight || !run->dp.tick.hi)
