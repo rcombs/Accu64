@@ -4771,6 +4771,62 @@ original bounds. Exact ROMs, raw packets, beam and Count data,
 source diff and native identities are in `Accu64Validation/runs/d2970d53d3e67223f3a5560576d9461a078ee76076ca1ed4d2410d1e081e1768/`.
 [Fixture and decoder](memory.md#fixed-aperture-vi-source-advance)
 
+
+#### Repeated uncached ring at the fixed aperture
+
+ROM `fd410363dee165fb20b03fb28a56e12fda6cdd15cd4cf807b51b8deb367959a1`
+passed all 144 arms on each of two cold direct SummerCart64 NTSC boots
+with Expansion Pak and four neutral ports. Both used approximately
+five seconds off. The target, alias and framebuffer stayed at
+`1A2000`, `1A4000` and `1A4400`. All ring openings and endings
+observed halfline 384 after the 382→384 edge. The three measured
+ring openings span +196…+230, +236…+270 and +1,636…+1,670 Count.
+Every signed comparison has a shared opening bracket within its
+physical capture.
+
+For each cut, subtract the matched register sham from the ring,
+take the `01C0` minus `0100` difference, then subtract the same
+difference with H_START zero. The ranges pool both reciprocal
+visits on each boot.
+
+| Programmed phase | First load | Eight loads | 64 loads |
+| ---: | ---: | ---: | ---: |
+| +192 | 0…+3 | +1…+3 | +91…+92 |
+| +232 | −1…+1 | 0 | +86…+87 |
+| +1,632 | −2…+1 | +27…+29 | +116…+117 |
+
+The first raw ring cut took 21–22 Count. Full ring durations were
+1,064–1,065 Count closed, 1,130–1,154 visible at `0100` and
+1,216–1,270 visible at `01C0`. The full register sham took 35
+Count throughout. The retained single KSEG1 load and dependent
+consume has at most one Count of scale interaction at +1,632.
+The same packet repeats the cache-allocating controls. At +1,632
+their clean eight-line and dirty full-store interactions are
++40…+41 and +175…+203 Count. Repeated requests observe the
+scale interaction without allocating D-cache lines.
+
+Scoped ROM `d27d036d56d85c5dfe673be78bdd85120ff1c443ac8ca4e1c5fb1a4051eb1ae5`
+passed all 144 functional arms on pinned ares executable
+`cf2d580e02a5` and Mupen core `3385d37e4a95` under lock
+`a49d2fc7bd84`. At +1,632, ares gives a full sham-subtracted
+interaction of 0…+1 Count and Mupen gives zero. Their matched
+native-minus-hardware residuals there are −116…−115 and
+−117…−116 Count. Their absolute full-ring times are 1,060–1,061
+and 35 Count, respectively. The raw Count and beam endpoints
+remain separate from the data and device guards.
+
+Both candidate default cold suites match all 1,046 outcomes
+on unchanged main `c939c9d`. Both original #1473 profiles also
+complete on unchanged main and the candidate. The 408-arm original
+first-store packets both give 23–24 Count for closed cold stores
+against the original 24–25 band. The additional unchanged-main
+control boot skipped #524 with flag `0x402`. The first baseline
+and both candidate boots all observed #524.
+ROMs, ELFs, raw and decoded packets, signed comparisons and
+component pins are archived under
+`Accu64Validation/runs/fd410363dee165fb20b03fb28a56e12fda6cdd15cd4cf807b51b8deb367959a1/`.
+[Fixture and decoder](memory.md#repeated-uncached-ring-at-the-fixed-aperture)
+
 ### Cached-store crossing with H_START closed
 
 Standalone ROM
