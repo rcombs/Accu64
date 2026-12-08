@@ -114,10 +114,11 @@ python3 tools/check_rdp_late_fullsync.py report.bin --summary --json measurement
   --timing-reference tests/rdp_late_fullsync/timing-reference-v2.json
 ```
 
-The drained STATUS check scores FullSync `080` both at the
-first raw IRQ and at 80 ms, and TileSync `0A8` at 80 ms.
-The IRQ timing check compares the FullSync bracket to the cold
-console ranges separately for each list. JSON includes both
+The drained STATUS check scores FullSync `080` and TileSync `0A8`
+at 80 ms. The first raw IRQ poll reads STATUS before MI. It can
+straddle publication and retain the earlier STATUS value.
+The IRQ timing check compares the median FullSync bracket to the cold
+console range separately for each list. JSON includes both
 grades, signed END-to-IRQ deviations and the terminal
 CURRENT-to-IRQ interval. For version 1 packets, the original
 `timing-reference.json` applies and FullSync's settled sample
@@ -1122,6 +1123,9 @@ background colors in both cases. A PipeSync and a FullSync or
 equal-width NOP precede the force-only draws. The CPU extends END
 on the same command range. Both predecessor readbacks, CURRENT,
 raw DP, ACK and the surrounding pixel guards are checked separately.
+The ROM also checks RGB landmarks and the high coverage bits on both draws.
+Each draw must exhibit the red-control transition across reciprocal visits.
+An individual visit can yield the unchanged RGB landmark on one draw.
 
 ```sh
 # USB commands on accu64.z64: RUN 1407, then RAW 1407
@@ -1188,6 +1192,9 @@ Use `--report-only` to retain all observations from a failing engine.
 Ownership, signed timing and functional discrepancies are reported
 separately. Version 1 packets from the original three-workload ROM
 still decode against their original references.
+The ROM scores the median visible-minus-blank interval for each
+workload and layout. It checks ownership and render witnesses on
+every visit.
 [Opcode qualification](qualification.md#shade-and-texture-across-a-pending-rdp-wrap) ·
 [Original qualification](qualification.md#vi-scanout-across-a-pending-rdp-wrap)
 
@@ -1988,7 +1995,8 @@ terminal CURRENT, and the first raw MI.DP. It retains the first
 48 register-state changes, settled STATUS and counters, and
 independent framebuffer readbacks. The green burst mark and blue
 tail mark verify draw retirement. The yellow mark verifies the
-fresh range. The probe checks command progression and guards.
+fresh range. The ROM checks those markers together with command
+progression, the fresh IRQ sequence and guards.
 Texture fetch contents are outside this fixture.
 
 ```sh
@@ -2028,9 +2036,10 @@ unobserved.
 python3 tools/check_rdp_loadtile_tmem.py report.bin --summary --check
 ```
 
-The guest emits one raw packet on completion or bounded timeout.
-Omit `--summary` for the full TMEM surfaces. Use
-`--check-completion` to score the DPC ranges, raw interrupts,
+The ROM result scores both ranges and compares every read-back halfword
+with the qualified footprint. Request the raw packet for diagnostics
+after completion or bounded timeout. Omit `--summary` for the full TMEM
+surfaces. Use `--check-completion` to score the DPC ranges, raw interrupts,
 ACKs and RDRAM guards alone. The full check also compares every
 halfword with the tagged, silicon-qualified footprint. The preceding
 [4-bit LoadTile draw-burst probe](#4-bit-loadtile-around-a-draw-burst)
@@ -2049,7 +2058,7 @@ surface and a legal fill suffix. An equal-width NOP uses the
 same setup and suffix. The third list uses a legal 4×4 RGBA16
 load in the same command slot.
 
-The decoder checks all marker pixels and guards, then checks
+The ROM checks all marker pixels and guards, then checks
 all 2,048 TMEM halfwords in a fresh COPY range. Each range has
 its own terminal CURRENT, raw MI.DP and ACK. A stalled COPY
 leaves TMEM contents unobserved even when the first range
@@ -2440,7 +2449,9 @@ python3 -B tools/check_rdp_rsp_offers.py report.bin \
 ```
 
 Use captures of the exact same ROM. Add `--report-only` to collect
-timing from an engine that misses the physical bands.
+per-visit timing from an engine that misses the physical bands.
+The ROM checks the median of each set of reciprocal Count brackets
+and checks ownership, backlog and data on every trial.
 [Console qualification](qualification.md#incremental-rsp-end-offers-under-scanout)
 
 ### Matched post-yield DPC wrap checkpoint
@@ -2480,7 +2491,8 @@ its earliest sampled staging difference. A matched cut grades
 the first negative-to-positive brackets for latch clearing,
 successor CURRENT, terminal CURRENT and raw MI.DP independently.
 The timing reference spans the reciprocal hardware visits for
-that mode and visible checkpoint.
+that mode and visible checkpoint. The ROM compares the median
+of its visits with that range.
 An event already true at the cut retains its raw positive
 observation with no fabricated lower bound. The signed
 successor-to-terminal and terminal-to-DP intervals are separate.
@@ -3050,14 +3062,23 @@ of uniquely tagged texels, the source, and the framebuffer guards.
 ```sh
 # USB commands on accu64.z64: RUN 1464, then RAW 1464
 python3 tools/check_rdp_load_pipe.py report.bin --summary --json measurements.json \
-  --timing-reference tests/rdp_load_pipe/timing-reference.json
+  --timing-reference tests/rdp_load_pipe/timing-reference-v2.json
 ```
 
 Reciprocal passes keep signed repeated-minus-single and
 PipeSync-minus-NOP contrasts. The timing reference checks the
 repeated-minus-single unread bytes at four cuts and final-data
-END-to-CURRENT delay, with and without PipeSync. The reference
-compares whole Count brackets. The PipeSync-only contrasts and
+END-to-CURRENT delay, with and without PipeSync. It checks the
+median across reciprocal visits. The timed observer saves each END
+and the first cursor cut before writing the capture to RAM. The
+version 2 data-cut bracket encloses CURRENT itself. END, STATUS, MI
+and TMEM are then read for context. The old observer could move the
+first CURRENT read past a scheduled cut while storing its capture.
+Version 2 uses original-console cursor values from the corrected
+observer and keeps the original END-to-CURRENT Count bands. Use
+`timing-reference.json` for version 1 captures.
+The fixture retries a missed CPU aperture only after the RDP
+and data checks complete. The PipeSync-only contrasts and
 the separate FullSync interval remain observations. The existing
 #1135 draw/bulk/NOP comparison provides an independent paced
 workload with FullSync.
@@ -3242,7 +3263,7 @@ Omit `--summary` to include the raw arrays.
 
 ### Paced END-only LoadBlock redirect
 
-This standalone timing holdout uses the same tagged banks,
+This timing test uses the same tagged banks,
 COPY readback, and 96-byte command extent as the functional
 redirect fixture. It runs one bulk SetTile-only control,
 then 12 paired END-only append arms. The first END publishes
@@ -3250,13 +3271,17 @@ six qwords through the first width-one LoadBlock. The CPU
 appends the other six qwords and FullSync with one more END
 write. START receives only its original write.
 
-At four planned delays (0, 96, 192, and 384 Count), the
+At four planned delays (0, 96, 288, and 384 Count), the
 suffix either rewrites the active load tile, changes only
 SetTextureImage, or rewrites a separate preconfigured tile.
 The guest verifies both seeds and all guards, uncached
 sources, terminal CURRENT, and the acknowledged raw IRQ.
-The checker verifies indexed pixels across both banks and
-reports the exact split, the measured END-to-END gap, the
+The guest also scores the indexed pixels across both banks.
+The early active-tile rewrites must produce a shared split,
+and both late rewrites must leave the first upload intact.
+The older 192-Count target crossed the redirect transition
+on a cold batch, so the first late arm uses 288 Count.
+The exported packet records the exact split, the measured END-to-END gap, the
 pre-append CURRENT/STATUS/MI sample, and separate terminal
 CURRENT and raw DP brackets. The measured gaps include the
 observer's MMIO reads and may overlap at nearby targets.

@@ -439,10 +439,10 @@ python3 -B tools/check_rdram_mode_auto.py report.bin \
     --reference cold-a/report.bin --reference cold-b/report.bin --check-readback
 ```
 
-Send `RAW 1357` after boot to retrieve the sweep packet.
-The readback check finds seeds with two consistently non-echoed
-samples in both references. It flags a seed when every observed
-pair echoes it. The distributions and raw words retain room for
+The ROM scores the qualified non-echo seeds 27–36. For each seed,
+at least one read in the sweep must differ from the submitted seed.
+Send `RAW 1357` after boot to retrieve the sweep packet. The decoder
+can derive the qualified seeds from independent captures and report
 individual matches, history and rare readings.
 [Console qualification](qualification.md#automatic-rdram-mode-readback)
 
@@ -457,12 +457,12 @@ and an MI gate set/clear with no MODE read. Both predecessor seeds
 (28 and 34) run in reciprocal order on each device. The report retains
 the actual gates and read apertures, including their signed overlap.
 
-The version 2 decoder exports the raw word, six response bits as one
-decoded code, bit 28 separately, and all other MODE bits. With two
-cold references, `--check-readback` checks the compact post-read code
-band and stable bit 28 separately for each exact selector. First-read
-and gate-only variation remain in the output as measurements. The
-version 1 sweep and manual cold calibration remain independent.
+The ROM scores the write and gate schedule, Count brackets, output-enable
+bit, and restored device and scratch state. The automatic current code
+can change between consecutive reads. The decoder keeps the raw codes,
+bit 28, and comparisons with the delayed control as diagnostics. With
+`--reference`, it reports differences from archived captures without
+adding them to the verdict.
 [Console qualification](qualification.md#rdram-mode-first-access-and-elapsed-settling)
 
 Send `RAW 1359` for the version 3 access control.
@@ -476,10 +476,9 @@ For each matched selector, visit and predecessor, `against_late_first`
 reports the signed code and Count difference from the delayed first
 read. A Count interval that contains zero marks overlapping apertures.
 The `late_predecessor_pairs` output gives the independent signed
-34-minus-28 contrasts for each selector and visit. With two cold
-reference packets from the same ROM and setup, the version 3
-alternate-read check uses the exact observed non-echo code set for
-each selector. Sparse sets preserve measured residuals.
+34-minus-28 contrasts for each selector and visit. The ROM checks that
+the ordinary uncached load returns its sentinel. The late MODE codes
+after each alternate access remain available for diagnostic comparison.
 [Access control qualification](qualification.md#rdram-mode-read-address-control)
 
 

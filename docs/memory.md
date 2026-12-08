@@ -321,6 +321,10 @@ or H_START zero and uses both halfline 4 and 114 as beam
 anchors. The timing selector begins at least 2,048 Count later.
 It targets the two observed Count halves in each of the three
 Count residues and records the actual opening Count and half.
+The selector can reach a neighboring opening phase before the
+timed body starts. The score requires all six measured opening
+phases for each scanout aperture, body and dirty mask, and checks
+each Count against its actual opening half.
 The relative CPU/RCP phase uses the opening CPU-cycle index
 modulo three. A post-body beam read brackets where the work
 landed. SP stays halted, the DPC range stays idle and automatic

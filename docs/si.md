@@ -825,6 +825,23 @@ Arm the fixture after startup INFO, during the guest's two-second
 pause. The tape generator and the archived RX2 capture script
 record the report order and actual widths.
 
+The ROM accepts the following input words, in controller port order.
+Each word is the four bytes of an ordinary controller report before
+the replay board applies the short-reply mask.
+
+| READ | P1 | P2 | P3 | P4 |
+| --- | --- | --- | --- | --- |
+| Seed | `00000321` | `00000732` | `00000B43` | `00000F54` |
+| Middle | `00001231` | `00001742` | `00001B53` | `00001F64` |
+| Final | `000021A1` | `000026B2` | `00002BC3` | `00002ED4` |
+
+The short-reply masks for the three reads are `0/4/7` or `0/4/F`.
+The mixed controls use middle P4 word `00001F54` and masks
+`0/4/F` or `0/C/F`. A mask bit selects a three-byte reply on
+that port. The ROM checks the detected input, receive flags,
+PIF framing, retained fourth bytes, and raw MI.SI timing against
+the original-console reference for the detected schedule.
+
 An omitted byte must retain the preceding PIF value. In particular,
 P4 changes from flag `04` and fourth byte `D4` to flag `44`
 and fourth byte `64`. The checker verifies all 64 PIF bytes and
@@ -852,7 +869,7 @@ the qualified NTSC direct-boot setup and authored tape.
 
 ### Mixed widths with a common final four-short READ
 
-The same standalone ROM also accepts a paired RX2 schedule of
+The main ROM also accepts a paired RX2 schedule of
 `0/0x4/0xF` and `0/0xC/0xF`. The timed READ is the middle
 exchange, with all four ports present. P3 returns three bytes in
 both arms. P4 returns four in the control and three in the `0xC`

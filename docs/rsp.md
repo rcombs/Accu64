@@ -147,8 +147,9 @@ The CPU records both completed address pairs, both LEN aliases,
 HALT/BROKE, BUSY/FULL, raw MI.SP and the RSP's BREAK PC. The source
 tags change between reads, so the DMEM snapshots distinguish a fresh
 copy at the staged destination from one at the advanced address or
-the decoy. Leading and trailing DMEM guards, untouched qwords, the
-source and IMEM are checked for all arms. IDs 200–201 and 240–259
+the decoy. The ROM result checks those snapshots, the cursors,
+leading and trailing DMEM guards, untouched qwords, the source and
+IMEM for all arms. IDs 200–201 and 240–259
 cover stride. The FIFO address fixture covers writes while another
 descriptor owns the transfer.
 
@@ -1730,7 +1731,9 @@ It keeps both DRAM reads around each local cursor, both LEN aliases,
 and separate Count brackets for the offers, observations, FULL clear,
 and drain. It verifies the queued words, two DMEM guards and the
 copied IMEM code after drain so the data reads do not stall the
-active transfer. The game scheduler is outside the fixture.
+active transfer. BREAK leaves PC at `0x7F8`. The quiet HALT can
+stop after either trailing NOP with PC `0x804` or `0x808`.
+The test requires PC to remain stable through DMA drain.
 
 ```sh
 # USB commands on accu64.z64: RUN 1462, then RAW 1462

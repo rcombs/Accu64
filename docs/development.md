@@ -15,6 +15,14 @@ Add new hardware tests to the main Accu64 ROM. A separate ROM or a new
 build-time configuration setting requires explicit approval from a human
 maintainer.
 
+Score hardware behavior in the ROM whenever the console can observe it.
+Report the verdict in the test's result row so the suite can score the
+test without a host decoder. Export raw packets for diagnostics. Use
+host-side assertions for observations outside the console's view, such
+as the bytes actually sent by an external controller fixture.
+For controller tests, document the expected input and have the ROM
+verify that it detected that input before scoring the behavior under test.
+
 ## Build locally
 
 Build and install [libdragon](https://github.com/DragonMinded/libdragon) and
@@ -76,8 +84,8 @@ flags for timing-sensitive routines.
 
 ### Test overlays
 
-The default catalog has 910 tests across thirteen ROM overlays. The ELF entry
-and early `main` still capture launch state before the first overlay load.
+The catalog has 1,014 default and on-demand rows across 38 ROM overlays.
+The ELF entry and early `main` capture launch state before the first overlay load.
 The boot overlay evaluates those snapshots. The overlays share a 256 KiB
 window at cached addresses `0x80080000–0x800BFFFF`.
 The linker places the window between the initialized startup image and

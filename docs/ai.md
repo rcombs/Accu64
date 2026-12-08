@@ -181,6 +181,8 @@ STATUS/LEN/STATUS, raw MI and VI_CURRENT. When both sources are
 pending in one poll, the guest samples the retrace first and
 retains the overlapping raw edge brackets. The final quiet
 sample, cleared interrupts and PCM guards verify completion.
+The ROM scores FIFO state at each retrace, IRQ and ACK ordering,
+and the qualified admission-to-first-promotion interval.
 
 ```sh
 # USB commands on accu64.z64: RUN 1402, then RAW 1402
