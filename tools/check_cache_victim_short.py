@@ -22,11 +22,17 @@ BASES = (0x430000, 0x530000)
 PLACES = {"incoming_page": 0x2300, "victim_page": 0x0300,
           "third_page": 0x4300, "third_page_other_region": 0x4300}
 GAPS = (26, 36, 52, 192)
-GAP_PROGRAMS = {1: GAPS, 2: (24, 25, 26, 27, 28, 32, 33, 34, 35, 36, 37, 38, 52, 192)}
+GAP_PROGRAMS = {
+    1: tuple((gap, 0) for gap in GAPS),
+    2: tuple((gap, 0) for gap in (24, 25, 26, 27, 28, 32, 33, 34, 35, 36, 37, 38, 52, 192)),
+    3: ((24, 0), (25, 0), (26, 0), (27, 0), (28, 0), (36, 0), (37, 0), (52, 0), (192, 0),
+        (33, 1), (34, 1), (35, 1), (36, 1), (37, 1),
+        (33, 2), (34, 2), (36, 2), (37, 2)),
+}
 ANCHORS = (26, 27, 34, 37)
 THIRD_PAGES = ("third_page", "third_page_other_region")
 VISITS, FLAGS = range(2), (False, True)
-KEY_NAMES = ("visit", "region", "placement", "dirty", "hot", "gap")
+KEY_NAMES = ("visit", "region", "placement", "dirty", "hot", "gap", "cadence")
 TIMINGS = ("primary_count", "demand_count", "start_separation", "after_primary_return",
            "demand_lateness")
 GUARD, MARKER, OLD_WORD = 0x2784B6D1, 0xAC1D611E, 0x76438BE0
@@ -37,7 +43,7 @@ def tag(address):
 
 
 def read_row(words, key):
-    _, region, placement, dirty, hot, gap = key
+    _, region, placement, dirty, hot, gap, _ = key
     failed = words[0]
     launch, anchor = edge(words[1:5]), edge(words[5:9])
     submit = list(words[9:11])
@@ -102,7 +108,8 @@ def decode(raw):
     if [vi[k] for k in ("control", "origin", "width", "h_start", "v_start", "v_sync", "h_sync", "leap")] != [
             0x13016, scan, 320, 0, 0x002501FF, 525, 3093, 0x0C150C15]:
         raise ValueError("Unexpected #1362 video setup")
-    keys = list(product(VISITS, BASES, PLACES, FLAGS, FLAGS, GAP_PROGRAMS[version]))
+    keys = [(*prefix, *plan) for *prefix, plan in product(
+        VISITS, BASES, PLACES, FLAGS, FLAGS, GAP_PROGRAMS[version])]
     if len(raw) != HEADER.size + ROW.size * len(keys):
         raise ValueError(f"Unexpected #1362 packet size {len(raw)}")
     rows = {key: read_row(words, key) for key, words in
@@ -125,39 +132,40 @@ def compare(terms, *, gap_change=False):
 
 def contrasts(rows):
     for key, row in rows.items():
-        visit, region, place, dirty, hot, gap = key
+        visit, region, place, dirty, hot, gap, cadence = key
         label = dict(zip(KEY_NAMES, key, strict=True))
         if dirty:
-            clean = rows[visit, region, place, False, hot, gap]
+            clean = rows[visit, region, place, False, hot, gap, cadence]
             yield dict(kind="dirty_minus_clean", **label, **compare([(row, 1), (clean, -1)]))
         if not hot:
-            warm = rows[visit, region, place, dirty, True, gap]
+            warm = rows[visit, region, place, dirty, True, gap, cadence]
             yield dict(kind="cold_minus_hot", **label, **compare([(row, 1), (warm, -1)]))
             if dirty:
-                clean = rows[visit, region, place, False, False, gap]
-                clean_warm = rows[visit, region, place, False, True, gap]
+                clean = rows[visit, region, place, False, False, gap, cadence]
+                clean_warm = rows[visit, region, place, False, True, gap, cadence]
                 yield dict(kind="dirty_by_cold", **label,
                            **compare([(row, 1), (clean, -1), (warm, -1), (clean_warm, 1)]))
         control = {"victim_page": "incoming_page", "third_page": "incoming_page",
                    "third_page_other_region": "third_page"}.get(place)
         if control:
-            base = rows[visit, region, control, dirty, hot, gap]
+            base = rows[visit, region, control, dirty, hot, gap, cadence]
             yield dict(kind="placement_minus_" + control, **label, **compare([(row, 1), (base, -1)]))
         if gap != GAPS[-1]:
-            aged = rows[visit, region, place, dirty, hot, GAPS[-1]]
+            aged = rows[visit, region, place, dirty, hot, GAPS[-1], 0]
             yield dict(kind="short_minus_aged", **label, **compare([(row, 1), (aged, -1)], gap_change=True))
 
 
 def exact_anchors(rows):
     """Cross both cold-demand placements and both predecessors at a realized separation."""
-    for region, separation in product(BASES, ANCHORS):
+    cadences = sorted({row["cadence"] for row in rows.values()})
+    for region, separation, cadence in product(BASES, ANCHORS, cadences):
         cells = {}
         for dirty, placement in product(FLAGS, THIRD_PAGES):
             cells[dirty, placement] = [
                 row for row in rows.values()
                 if row["valid"] and not row["hot"] and row["dirty"] == dirty
                 and row["placement"] == placement and row["region"] == region
-                and row["start_separation"] == separation
+                and row["start_separation"] == separation and row["cadence"] == cadence
             ]
         witnesses = {}
         matched_count = 0
@@ -181,7 +189,7 @@ def exact_anchors(rows):
                 dirty_minus_clean_local=d0 - c0, dirty_minus_clean_remote=d1 - c1,
                 remote_minus_local_clean=c1 - c0, remote_minus_local_dirty=d1 - d0,
                 placement_by_dirty=(d1 - d0) - (c1 - c0))
-        yield dict(region=region, start_separation=separation,
+        yield dict(region=region, start_separation=separation, cadence=cadence,
                    sample_counts=[dict(dirty=dirty, placement=place, count=len(samples))
                                   for (dirty, place), samples in cells.items()],
                    matched_count=matched_count, witnesses=list(witnesses.values()))

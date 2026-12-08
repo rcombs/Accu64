@@ -1327,9 +1327,10 @@ offset. The second sweep reverses the full visit order.
 
 A silent 512-byte descriptor starts at halfline 104. The two load
 deadlines share the observed halfline-116 edge, with the demand
-scheduled at +1040 Count. The expanded packet sweeps 24–28 and
-32–38 Count before that deadline, with the original 52- and
-192-Count controls. The guest records actual issue and dependent
+scheduled at +1040 Count. The expanded packet sweeps 24–28 Count
+before that deadline and samples the longer cluster with alternate
+cached wait cadences. It retains the original 52- and 192-Count
+controls. The guest records actual issue and dependent
 consume for each LW. A predecessor that overruns the next deadline
 shifts the actual demand, which remains in the report. Both FIFO,
 beam and device observations are exported. The packet identifies
@@ -1343,7 +1344,8 @@ opening AI_LEN for each comparison. The final-load phase matches
 across gaps while the predecessor is intentionally moved. The
 `exact_anchors` results cross both predecessor states and both
 third-page placements at realized 26, 27, 34 and 37 Count. Each
-four-arm comparison requires the same predecessor region, intersecting
+four-arm comparison requires the same predecessor region and wait
+cadence, intersecting
 issue and PCM-age brackets, and equal opening AI_LEN. The decoder lists
 missing cells and keeps a witness for every distinct matched outcome.
 The 1 MiB groups describe address placement. The original four-gap
