@@ -35,7 +35,6 @@ ACCU64_AI_SETUP_DIAGNOSTIC ?= 0
 ACCU64_CPU_TRAVERSAL ?= 0
 ACCU64_RDP_LATE_SP ?= 0
 ACCU64_RDP_TERMINAL_OWNER ?= 0
-LIBDRAGON_CHECKOUT ?= $(N64_INST)
 ifneq ($(ACCU64_RDP_TERMINAL_OWNER),0)
 ifneq ($(ACCU64_RDP_TERMINAL_OWNER),1)
 $(error ACCU64_RDP_TERMINAL_OWNER must be 0 or 1)
@@ -87,7 +86,7 @@ overlay_files := $(addprefix build/,$(addsuffix .overlay,$(overlay_names)))
 # n64tool offsets are relative to the end of the 4 KiB cartridge header.
 overlay_rom_offset := 1048576
 
-.PHONY: all clean host-test force-batch-config force-build-id force-test-registry
+.PHONY: all clean host-test force-batch-config force-build-id force-libdragon-revision force-test-registry
 all: accu64.z64
 
 accu64.z64: LDFLAGS += -e accu64_boot_entry
@@ -123,12 +122,39 @@ build/test_registry.o: build/test_registry.S
 build/test_registry.S: tools/build_test_registry.py $(c_objects) force-test-registry
 	python3 $< --symbol-prefix accu_catalog_ $@ $(c_objects)
 
-build/accu64-ipl3.z64: tools/prepare_boot_probe.py src/boot_ipl3.h tests/boot_rdram/boot_capture.inc tests/boot_rdram/packet.h Makefile
-	@test -f "$(LIBDRAGON_CHECKOUT)/boot/ipl3.c" || { echo "Set LIBDRAGON_CHECKOUT to the pinned libdragon source checkout" >&2; exit 1; }
+ipl3_source := build/ipl3-source
+ipl3_boot := $(ipl3_source)/boot
+ipl3_image := $(ipl3_boot)/bin/ipl3_dev.z64
+
+# Track gitlink changes even if the patch and other build inputs are unchanged.
+build/libdragon-revision: force-libdragon-revision
 	@mkdir -p $(@D)
-	rm -rf build/ipl3-source
-	+python3 -B $< "$(LIBDRAGON_CHECKOUT)" build/ipl3-source --n64-inst "$(N64_INST)" --make "$(MAKE)" > build/ipl3.json
-	cp build/ipl3-source/boot/bin/ipl3_dev.z64 $@
+	@revision=$$(git ls-files --stage -- libdragon | awk '$$1 == 160000 && $$3 == 0 { print $$2 }'); \
+	    if [ -z "$$revision" ] || [ ! -e libdragon/.git ] || \
+	       [ "$$(git -C libdragon rev-parse HEAD)" != "$$revision" ]; then \
+	        echo "Check out the pinned libdragon revision with git submodule update --init --checkout libdragon" >&2; \
+	        exit 1; \
+	    fi; \
+	    printf '%s\n' "$$revision" > $@.tmp
+	@cmp -s $@.tmp $@ || mv $@.tmp $@
+	@rm -f $@.tmp
+
+build/accu64-ipl3.z64: patches/libdragon-ipl3.patch src/boot_ipl3.h tests/boot_rdram/boot_capture.inc tests/boot_rdram/packet.h Makefile build/libdragon-revision
+	rm -rf $(ipl3_source)
+	mkdir -p $(ipl3_source)
+	git -C libdragon archive --output="$(abspath $(ipl3_source)/boot.tar)" "$$(cat build/libdragon-revision)" boot
+	tar -xf $(ipl3_source)/boot.tar -C $(ipl3_source)
+	rm $(ipl3_source)/boot.tar
+	patch -f -F 0 -p1 -d $(ipl3_source) < $<
+	cp tests/boot_rdram/boot_capture.inc $(ipl3_boot)/
+	cp tests/boot_rdram/packet.h $(ipl3_boot)/boot_rdram_packet.h
+	cp src/boot_ipl3.h $(ipl3_boot)/accu64_boot_ipl3.h
+	dd if=$(ipl3_image) of=$(ipl3_source)/trampoline.bin bs=64 skip=1 count=63 2>/dev/null
+	rm $(ipl3_image)
+	$(MAKE) -C $(ipl3_boot) N64_INST="$(abspath $(N64_INST))" PROD=0 COMPAT=0
+	@dd if=$(ipl3_image) bs=64 skip=1 count=63 2>/dev/null | cmp -s $(ipl3_source)/trampoline.bin - \
+	    || { echo "IPL3 does not contain the original signed libdragon trampoline" >&2; exit 1; }
+	cp $(ipl3_image) $@
 
 build/rdram_fixtures.ld: linker/rdram_fixtures.ld.S linker/probe_workspaces.def src/rdram_fixtures.h src/test_overlay.h
 	@mkdir -p $(@D)

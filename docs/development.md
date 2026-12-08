@@ -25,18 +25,27 @@ verify that it detected that input before scoring the behavior under test.
 
 ## Build locally
 
-Build and install [libdragon](https://github.com/DragonMinded/libdragon) and
-its tools, then set `N64_INST` to the installed SDK prefix. The reference
-SDK revision is `e356bf3f56f7afbf7e5246329562f145965cfdfc`. Its toolchain
-recipe uses GCC 16.2.0, binutils 2.45, and Newlib 4.4.0.20231231.
-Set `LIBDRAGON_CHECKOUT` to a source checkout at that revision. Accu64 builds its instrumented IPL3 into `build/accu64-ipl3.z64`.
+Initialize the pinned [libdragon](https://github.com/DragonMinded/libdragon)
+submodule after cloning Accu64 and update it after the recorded commit changes.
 
 ```sh
-N64_INST=/path/to/libdragon-sdk LIBDRAGON_CHECKOUT=/path/to/libdragon-source make -j
+git submodule update --init libdragon
+```
+
+Build and install the SDK and tools from `libdragon/` and set `N64_INST` to
+the installed SDK prefix. The toolchain recipe uses GCC 16.2.0, binutils 2.45,
+and Newlib 4.4.0.20231231. Accu64 exports the submodule's pinned boot sources
+into the build directory, applies the
+[IPL3 instrumentation patch](../patches/libdragon-ipl3.patch), and builds
+`build/accu64-ipl3.z64`.
+
+```sh
+N64_INST=/path/to/libdragon-sdk make -j
 make host-test
 ```
 
-The build uses GNU Make 4.3 or later (`gmake` on macOS). It produces
+The build uses GNU Make 4.3 or later (`gmake` on macOS) and GNU sed
+(`gsed` on macOS). It produces
 `accu64.z64` and the matching symbols in `build/accu64.elf`.
 
 The build fills the legacy CIC-6102 CRC1/CRC2 header fields for flashcarts

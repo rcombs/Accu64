@@ -14,9 +14,10 @@ jobs:
     timeout-minutes: 30
     env:
       N64_INST: /opt/libdragon
-      LIBDRAGON_REVISION: e356bf3f56f7afbf7e5246329562f145965cfdfc
     steps:
       - uses: actions/checkout@v4
+        with:
+          submodules: true
 
       - name: Install optical test dependencies
         run: |
@@ -38,17 +39,13 @@ jobs:
 
       - name: Build and install libdragon SDK
         run: |
-          sdk_dir="$RUNNER_TEMP/libdragon"
-          git init "$sdk_dir"
-          git -C "$sdk_dir" fetch --depth=1 https://github.com/DragonMinded/libdragon.git "$LIBDRAGON_REVISION"
-          git -C "$sdk_dir" checkout --detach FETCH_HEAD
-          make -C "$sdk_dir" install-mk
-          make -C "$sdk_dir" -j"$(nproc)" libdragon tools
-          make -C "$sdk_dir" install tools-install
+          make -C libdragon install-mk
+          make -C libdragon -j"$(nproc)" libdragon tools
+          make -C libdragon install tools-install
 
       - name: Build ROM
         run: |
-          make -j"$(nproc)" LIBDRAGON_CHECKOUT="$RUNNER_TEMP/libdragon"
+          make -j"$(nproc)"
           test -s accu64.z64
           test -s build/accu64.elf
           python3 tools/rom_crc.py --check accu64.z64
