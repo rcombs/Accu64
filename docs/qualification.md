@@ -3409,6 +3409,172 @@ Independent default-suite cold boots of baseline `90f7488` and candidate
 loaded payloads differed only in the seven bytes of the displayed revision.
 
 
+## Manual RDRAM current and bit survival
+
+On-demand #1504 passed 252/252 arms on each of two independent
+direct SummerCart64 NTSC cold boots with an Expansion Pak, four
+neutral ports and 5.026/5.030 seconds off. The qualified ROM is
+`b012c8d2e48b430a305ce36891e7650590d7d3ef62ce126c19a0a89063e59d5a`.
+Both boots reported DEVICE_TYPE `B4190010` and restored selector 2
+with the recorded boot command `C640C0C0`. The tested CPU addresses
+are `A0501080` and `A0501880`, with shared anchor `A0501040`.
+Automatic refresh was active during the entire sweep.
+
+| Manual code | Immediate surviving set bits in preseeded pair | Immediate surviving set bits in pair written under manual current |
+| --- | ---: | ---: |
+| 0–8 | 0 | 0 |
+| 9 | 0–3 | 0–3 |
+| 10 | 1–6 | 1–7 |
+| 11 | 20–30 | 20–30 |
+| 12 | 31–47 | 31–46 |
+| 13–18, 24 | All expected bits | All expected bits |
+
+The three authored pairs contain 32, 32 and 48 set bits. At code 12,
+complete pairs occurred in 10/24 preseeded readings and 11/24 readings
+of words written under manual current. All pairs were exact at code 13
+and the higher sampled points. The same was true in all twelve AUTO
+control arms per boot. All 504 delayed visits recovered both patterns
+exactly, including at code 0. This is evidence for temporary read masking
+in this aperture. The stock pre-refresh routine has its own timing and
+data patterns.
+
+The preseeded read bracket was +878…+1,106 CP0 Count from the manual
+write. The delayed preseeded read was +4,227…+4,455 from restoration.
+The whole command-to-restore exposure was 1,908–1,953 Count. All 126
+placement pairs per boot had overlapping immediate preseeded-read
+brackets. Far minus near varied from −3 to +3 surviving bits across
+the immediate data reads and was zero after restoration. Both early
+restored MODE reads occasionally returned zero, including one trial in
+the first scout where both did while the delayed data were already
+correct. The settled MODE sample confirmed output enable in every
+qualified visit. Raw MODE, MI/RI and scratch values are retained.
+
+On the scoped same-source ROM
+`213aaa3515a26436eb0d2aac55cc1babcb0ab82c4794cd292ebdfb3b9e0b6733`,
+ares executable `cf2d580e02a5` and Mupen core `3385d37e4a95`
+under lock `a49d2fc7bd84` pass all functional checks and recover both
+patterns exactly. Ares first returns set bits at code 10 and is exact
+in every visit from 17. Mupen is exact in every visit from 1.
+Bit masks and timing remain observations in the decoder.
+
+On the original candidate, both startup batches matched all existing
+outcomes except #381. On two exact unchanged-main `c939c9d` runs, its
+first one-yield drain bracket was 266,244–266,288 Count. On the original
+candidate it was 383,197–383,282 and 383,266–383,350. The earlier
+map-overlay build also failed #381. Keeping the quiet SP helper in its
+original overlay restored the resident timing-code addresses but left
+the failure observable. That comparison blocked the original build.
+
+The ROMs, ELFs, raw USB packets, decoded arms, default comparisons,
+native manifests and capture inputs are archived at
+`Accu64Validation/runs/b012c8d2e48b430a305ce36891e7650590d7d3ef62ce126c19a0a89063e59d5a/`.
+[Fixture and decoder](memory-map.md#manual-rdram-current-and-bit-survival)
+
+### Rebase after the #381 workspace fix
+
+The exact landed `0912773` ROM passed all 1,047 rows by ID on cold boot
+and warm `ALL`. The first manual-MODE rebase shared the SP overlay with
+#1505. Two independent cold boots stopped after the startup marker and
+produced no suite report. This layout put #1505's runner at `8008EC60`,
+overlapping the instruction-cache indices of the loop at `801A6C00`.
+The startup captures did not identify the test at the stall.
+
+As a layout control, a separate #1504 overlay moved the #1505 runner
+out of those indices. Both cold boots completed, #1504 matched all 252
+arms after each warm rerun, and #381 and #1505 matched in every report.
+The first warm report recorded the documented #541 port-2 reset
+response `0x2`. The next warm `ALL` and three shuffled reports were
+clean. The second boot also had clean cold and warm reports.
+
+The shared-overlay failure and separate-overlay control are archived
+under `Accu64Validation/runs/` at ROM hashes
+`67793e0b3cfcb0505f5643b40977cd994b1c780dd9fb352575f5df8ee130fc8e` and
+`a3a51f6f85d7216dc8851660345e8af1f99886d14ae4f368dcfd80c49d098672`.
+
+### Fixed refill-stream instruction placement
+
+#1505 now copies its loop and runner to `801A6C00–801A6DFF` and
+`801A6E00–801A6FFF`, respectively. The assembler bounds both code
+images. Compile-time checks enforce alignment, adjacency and distinct
+indices in the VR4300's 16 KiB instruction cache. The runner refers to
+the prefetched code through scratch-relative offsets. The resident
+sections and the SP overlay bytes preceding #1505's entry match the
+separate-overlay control after normalizing the displayed revision.
+
+The first fixed-runner cold report, second warm `ALL` and all three
+shuffles matched `0912773` on all 1,047 existing IDs with no unexpected
+skips. The first warm `ALL` hit the documented #1144 mixed sample
+`270318/270310/062` and failed. The held sample settled at `270318`.
+#381 matched with all nine traces throughout.
+
+On another independent boot, #378, #379, #854, #856, #1022, #1035 and
+#1156 failed at cold startup and on warm `ALL`. The #378 and #379 timing
+contrasts between visible and blanked VI nearly vanished before #1505
+had run. This resembles the earlier failures on unchanged code.
+[Visible-VI history failures](refresh.md)
+
+An independent matched repeat passed cold and warm on `0912773` and
+found no visible-VI failures on the unchanged candidate ROM. The
+candidate repeat differed at #1431 with result `0x2` on both batches.
+The earlier `ffd68a8` main control recorded the same result. The
+seven-row failure did not reproduce in either repeat and its trigger
+remains unconfirmed. The archive retains all failing reports.
+
+Each of the three fixed-runner boots retained passing targeted #1504
+packets with 252 arms and warm #1505 packets with 88 arms. #1505 passed
+its original timing bounds, with maximum refresh-off brackets of
+10,141, 10,138 and 10,141 Count. #1504 restored selector 2 with the
+boot command `C640C0C0` on the first two boots and `C6800040` on the
+matched repeat. The exact candidate ROM and the complete results are
+archived at
+`Accu64Validation/runs/312f1646be82e13b29698aa0303229fac3f09f8504d6f3cdaff686fda2433d7b/`.
+
+### ROM verdict for manual MODE Count brackets
+
+The v3 packet records the ROM's verdict for bracket order, settling and
+recovery intervals, and the restoration deadline. On the same original
+NTSC setup, `RUN 1504` reported `MATCH` after all 252 arms. The cold
+batch and both warm `ALL` batches matched all 1,047 existing outcomes
+from `0912773`. #1504 reported its expected on-demand skip in those
+batches. #381 matched throughout, and the warm #1505 packet passed all
+88 arms within their existing bounds.
+
+The ELF comparison found changes only in #1504's overlay. The ROM,
+transcript, and Count boundary checks are retained at
+`Accu64Validation/runs/00a78daa71602001db38542c73efd9e1da92b98cdfeac60a51132cc9c80572a5/`.
+
+### Rebase with refill spacing and the frozen END retry
+
+The initial rebase onto `2765f1b` combined the upstream #1505 spacing
+sweep with the fixed placement of the refill runner and loop. Its cold,
+two warm and three shuffled reports all failed the same
+#393 trial with bits `0x50`. The third non-interrupt trial drained in
+141,523–142,406 Count against the 134,000 Count ceiling. The matched
+`2765f1b` control passed. The live trace had moved from `80126720` to
+`80126778`. The fixed workspace at `801A6720` retains the control's
+data-cache indices. The test copies the trace for reporting after device
+cleanup. The original bounds remain in force.
+
+The initial failing ROM and matched control are archived at
+`Accu64Validation/runs/355cccc60cd9180177ed7d5c300addecc17b9b35af259413a950b7d10c96c75e/`.
+
+The repaired branch was rebased onto `fccd429` and tested on the original
+NTSC N64 with Expansion Pak, four neutral controller responders, direct
+SummerCart64 USB and the pinned libdragon SDK. The rebuilt `fccd429`
+control matched the independently captured cold and warm ROM apart
+from the Git label and header checksums. The candidate's cold startup,
+two warm runs, three shuffles, targeted #1504 run and a final warm
+`ALL` matched every one of the 1,047 existing outcomes. #1504 skipped
+as intended in the default batches and reported `MATCH` on request.
+
+All eight reports retained nine passing #381 traces and six passing
+#393 arms. The #393 drain brackets were 129,263–130,397 Count. The v3
+#1504 packet passed all 252 arms. The #1505 packet passed all 88 refill
+and 240 spacing arms within the existing bounds. The exact candidate
+ROM, transcripts, and per-ID comparison are archived at
+`Accu64Validation/runs/fe8a7e7cf9862e8ba11fa33e8f31d2ad81f09c8dca7048c43e7e98e9a3bf034c/`.
+
+
 ## Untouched Expansion Pak windows
 
 Version 4 of the pre-clear probe used ROM
