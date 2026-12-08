@@ -4,7 +4,10 @@
 #include <usb.h>
 
 enum {
-#ifdef ACCU64_WALK_WINDOW
+#ifdef ACCU64_WALK_PHASE
+    MAGIC = 0x43565733, APERTURES = 7, PHASES = 3, DEMANDS = 2,
+    SAMPLE_LEAD = 832, BAD_DEADLINE = 256,
+#elif defined(ACCU64_WALK_WINDOW)
     MAGIC = 0x43565732, APERTURES = 4,
 #else
     MAGIC = 0x43565731,
@@ -52,6 +55,9 @@ struct plan {
     uint32_t first, second, early_mask, early_offset, late_mask, late_offset, prime[10];
 #ifdef ACCU64_WALK_DEPENDENCY
     uint32_t addresses[STATES][3];
+#ifdef ACCU64_WALK_PHASE
+    uint32_t deadline, cut_remaining;
+#endif
 #endif
 };
 _Static_assert(offsetof(struct plan, prime) == 24 && offsetof(struct walk, before_flush) == 16,
@@ -63,6 +69,11 @@ _Static_assert(sizeof(struct walk) == 24, "Full Count layout");
 #endif
 #ifdef ACCU64_WALK_DEPENDENCY
 _Static_assert(offsetof(struct plan, addresses) == 64, "Assembly preload table");
+#ifdef ACCU64_WALK_PHASE
+_Static_assert(offsetof(struct plan, deadline) == 112 && offsetof(struct plan, cut_remaining) == 116,
+               "Assembly phase plan");
+static const uint32_t launch_ages[PHASES] = {1008, 1344, 1760};
+#endif
 extern const uint8_t paired_dependent[], paired_dependent_end[], paired_preloaded[], paired_preloaded_end[];
 #ifdef ACCU64_WALK_WINDOW
 extern const uint8_t window_first_demand[], window_first_demand_end[];
@@ -92,13 +103,17 @@ _Static_assert(sizeof(struct trial) == 136, "Trial packet layout");
 struct packet {
     uint32_t magic, version, ready, failed, tv, completed, steps, code, arena, pcm, scan, pcm_errors;
     uint32_t vi[VI_REGS], before[DEVICES], after[DEVICES];
-#ifdef ACCU64_WALK_WINDOW
+#ifdef ACCU64_WALK_PHASE
+    struct trial trials[VISITS][SCANS][AUDIO][DEMANDS][DIRTY][SLOTS][PHASES][APERTURES];
+#elif defined(ACCU64_WALK_WINDOW)
     struct trial trials[VISITS][SCANS][MISSES][DIRTY][SLOTS][APERTURES];
 #else
     struct trial trials[VISITS][SCANS][AUDIO][MISSES][DIRTY][SLOTS][ORDERS];
 #endif
 };
-#ifdef ACCU64_WALK_WINDOW
+#ifdef ACCU64_WALK_PHASE
+_Static_assert(sizeof(struct packet) == 193672, "Phase sweep USB layout");
+#elif defined(ACCU64_WALK_WINDOW)
 _Static_assert(sizeof(struct packet) == 27784, "Split USB layout");
 #else
 _Static_assert(sizeof(struct packet) == 26248, "USB layout");
@@ -118,7 +133,7 @@ static void sync_bus(void)
 #ifdef ACCU64_WALK_WINDOW
 static void install_schedule(unsigned aperture)
 {
-    static const uint8_t *const templates[APERTURES][2] = {
+    static const uint8_t *const templates[][2] = {
         {paired_preloaded, paired_preloaded_end},
         {window_first_demand, window_first_demand_end},
         {window_second_demand, window_second_demand_end},
@@ -345,11 +360,20 @@ static bool valid_sound(const volatile struct trial *t, bool active)
 }
 
 static unsigned measure(volatile struct trial *t, bool active, unsigned misses, bool dirty,
-                        bool late, bool grouped, uint32_t pcm_address)
+                        bool late, bool grouped, uint32_t pcm_address
+#ifdef ACCU64_WALK_PHASE
+                        , unsigned age, unsigned aperture
+#endif
+)
 {
     struct plan plan;
     struct walk warm;
     prepare(&plan, misses, dirty, late, grouped);
+#ifdef ACCU64_WALK_PHASE
+    /* The same split template opens after four or 504 completed steps. */
+    plan.cut_remaining = aperture > 3 ? 8 : STEPS - STATES;
+    plan.deadline = TICKS_READ();
+#endif
     walk_victims(&plan, &warm);
     prepare(&plan, misses, dirty, late, grouped);
 
@@ -367,9 +391,17 @@ static unsigned measure(volatile struct trial *t, bool active, unsigned misses, 
     if (!beam_edge(&t->anchor, LINE))
         failed = BAD_VIDEO;
     else {
+#ifdef ACCU64_WALK_PHASE
+        plan.deadline = t->anchor.count.hi + age;
+        while ((int32_t)(TICKS_READ() - (plan.deadline - SAMPLE_LEAD)) < 0) {}
+#endif
         t->before = sample();
         walk_victims(&plan, &t->measurement);
         t->after = sample();
+#ifdef ACCU64_WALK_PHASE
+        if (t->measurement.start - plan.deadline > 8)
+            failed |= BAD_DEADLINE;
+#endif
         if (!valid_sound(t, active))
             failed |= BAD_SIGNAL;
         const uint32_t count = t->measurement.end - t->measurement.start;
@@ -395,7 +427,32 @@ static void sweep(volatile struct packet *r)
         r->failed = BAD_DEVICE;
         return;
     }
-#ifdef ACCU64_WALK_WINDOW
+#ifdef ACCU64_WALK_PHASE
+    for (unsigned visit = 0; visit < VISITS && !r->failed; ++visit)
+        for (unsigned scan_step = 0; scan_step < SCANS && !r->failed; ++scan_step) {
+            const unsigned mode = scan_step ^ visit;
+            if (!video_aperture(mode)) {
+                r->failed = BAD_VIDEO;
+                break;
+            }
+            const unsigned trials = AUDIO * DEMANDS * DIRTY * SLOTS * PHASES * APERTURES;
+            for (unsigned step = 0; step < trials && !r->failed; ++step) {
+                unsigned arm = visit ? trials - 1 - step : step;
+                const unsigned aperture = arm % APERTURES;
+                const unsigned phase = (arm /= APERTURES) % PHASES;
+                const unsigned slot = (arm /= PHASES) % SLOTS;
+                const unsigned dirty = (arm /= SLOTS) % DIRTY;
+                const unsigned demands = (arm /= DIRTY) % DEMANDS;
+                const unsigned active = arm / DEMANDS;
+                install_schedule(aperture ? (aperture - 1) % 3 + 1 : 0);
+                volatile struct trial *const t = &r->trials[visit][mode][active][demands][dirty][slot][phase][aperture];
+                t->failed = measure(t, active, demands + 1, dirty, slot, false, r->pcm,
+                                    launch_ages[phase], aperture);
+                r->failed = t->failed;
+                r->completed += !t->failed;
+            }
+        }
+#elif defined(ACCU64_WALK_WINDOW)
     for (unsigned v = 0; v < VISITS && !r->failed; ++v)
         for (unsigned s = 0; s < SCANS && !r->failed; ++s) {
             const unsigned scan_mode = s ^ v;

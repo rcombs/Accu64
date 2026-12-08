@@ -96,13 +96,29 @@
     bne     $t2, $t3, 1b
      nop
 
+#ifdef ACCU64_WALK_PHASE
+    lw      $k1, 112($a0)
+    .if \window
+    lw      $k0, 116($a0)
+    .endif
+#endif
     lw      $a0, 108($a0)
     lw      $t0, 0($s0)
     addiu   $t6, $zero, 512
     move    $s7, $zero
+#ifdef ACCU64_WALK_PHASE
+    /* Prime code and data before waiting. The measured loop starts
+       immediately after the register-only phase gate. */
+11:
+    mfc0    $t2, $9
+    subu    $t2, $t2, $k1
+    bltz    $t2, 11b
+     nop
+#else
     .if \window
     addiu   $k0, $zero, 508
     .endif
+#endif
     mfc0    $t7, $9
 2:
     .if \independent
