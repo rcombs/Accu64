@@ -120,6 +120,7 @@ enum {
 enum cache_short_profile { CACHE_SHORT_DEFAULT, CACHE_SHORT_REGIONS, CACHE_SHORT_RETOUCH };
 extern bool accu_frozen_queue_latches;
 extern bool accu_index_writeback_paired;
+extern bool accu_dcache_zero_scale;
 extern enum cache_short_profile accu_cache_short_profile;
 
 void accu_probe_clear(void);

@@ -1049,7 +1049,8 @@ static bool usb_command(void)
             }
             const bool frozen_latches = run && id == RDP_FROZEN_QUEUE_ID && !strcmp(digits, " latches");
             const bool index_paired = run && id == ACCU_DCACHE_INDEX_ORDER_WRITEBACK && !strcmp(digits, " paired");
-            if (*digits && cache_profile == CACHE_SHORT_DEFAULT && !frozen_latches && !index_paired) {
+            const bool zero_scale = run && id == ACCU_DCACHE_ZERO_FIRST_STORE && !strcmp(digits, " scale");
+            if (*digits && cache_profile == CACHE_SHORT_DEFAULT && !frozen_latches && !index_paired && !zero_scale) {
                 const char *address = digits + 1;
                 if (!strncmp(address, "0x", 2))
                     address += 2;
@@ -1071,7 +1072,9 @@ static bool usb_command(void)
                 accu_cache_short_profile = cache_profile;
                 accu_frozen_queue_latches = frozen_latches;
                 accu_index_writeback_paired = index_paired;
+                accu_dcache_zero_scale = zero_scale;
                 rerun(index);
+                accu_dcache_zero_scale = false;
                 accu_index_writeback_paired = false;
                 accu_frozen_queue_latches = false;
                 accu_cache_short_profile = CACHE_SHORT_DEFAULT;
