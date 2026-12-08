@@ -1,14 +1,14 @@
-#include "producer.h"
+#define FIXTURE_BUFFER(name) ACCU_PROBE_BUFFER(name)
+#define FIXTURE_CLEAR(name) ACCU_PROBE_CLEAR_BUFFERS(name)
+
+#include "probe_devices.h"
+#include "probe_capture.h"
+#include "rdram_fixtures.h"
+
+#include "../tests/rdp_second_yield/producer.h"
 
 #include <libdragon.h>
 #include <stdint.h>
-#include <usb.h>
-
-#ifdef ACCU64_VI_ORIGIN
-#define ORIGIN_STORAGE(name) __attribute__((section(".origin_" #name)))
-#else
-#define ORIGIN_STORAGE(name)
-#endif
 
 enum {
     MAGIC = 0x47593231, VISITS = 2, ORIGINAL_ARMS = 7, PUBLICATION_MODES = 16, OFFERS = 4,
@@ -49,27 +49,39 @@ static volatile const uint32_t *const pi = (void *)0xa4600010, *const si = (void
 extern const uint32_t producer[], producer_end[], audio_entry[], audio_return[];
 extern const uint32_t yield_first[], yield_second[], graphics_return[];
 
-static _Alignas(2048) struct {
+struct yield_arena {
     _Alignas(2048) uint32_t lower[NEXT_WORDS];
     _Alignas(2048) uint32_t upper[DRAIN_WORDS + NEXT_WORDS];
     _Alignas(64) uint32_t prime[64];
     _Alignas(2048) uint16_t color[WIDTH * HEIGHT + 2 * GUARDS];
     _Alignas(2048) uint16_t depth[WIDTH * HEIGHT + 2 * GUARDS];
     _Alignas(2048) uint32_t scan[SCAN_WIDTH * SCAN_HEIGHT / 2];
-} arena ORIGIN_STORAGE(arena);
+};
 #ifdef ACCU64_VI_ORIGIN
-static _Alignas(2048) uint32_t reciprocal_scan[SCAN_WIDTH * SCAN_HEIGHT / 2] ORIGIN_STORAGE(scan);
-#endif
+enum { ARENA_BASE = 0x448000, BANK_BASE = 0x580000 };
+#define reciprocal_scan (*(uint32_t (*)[SCAN_WIDTH * SCAN_HEIGHT / 2])0x8066d800u)
 #ifdef ACCU64_TEXTURED_PLACEMENT
-static _Alignas(16) uint32_t texels[4] ORIGIN_STORAGE(texture);
+#define texels (*(uint32_t (*)[4])0x8057f000u)
 #endif
-
+#else
+enum { ARENA_BASE = 0x1d9000, BANK_BASE = 0x1b8000 };
+#endif
+#define arena (*(struct yield_arena *)(uintptr_t)(0x80000000u | ARENA_BASE))
 struct surfaces_bank {
     _Alignas(2048) uint16_t color[WIDTH * HEIGHT + 2 * GUARDS];
     _Alignas(2048) uint16_t depth[WIDTH * HEIGHT + 2 * GUARDS];
 };
-static struct surfaces_bank low_bank __attribute__((section(".publish_low")));
-static struct surfaces_bank high_bank __attribute__((section(".publish_high")));
+#define low_bank (*(struct surfaces_bank *)(uintptr_t)(0x80000000u | BANK_BASE))
+#define high_bank (*(struct surfaces_bank *)(uintptr_t)(0x80200000u + BANK_BASE))
+_Static_assert(sizeof arena == 0x4b000, "Yield arena geometry");
+#ifndef ACCU64_VI_ORIGIN
+_Static_assert(BANK_BASE + sizeof low_bank <= ARENA_BASE &&
+               ARENA_BASE + sizeof arena <= (ACCU_SCRATCH_BASE & 0x1fffffffu) + ACCU_PROBE_PACKET_OFFSET,
+               "Yield buffers fit in scratch RAM");
+_Static_assert(BANK_BASE + 0x200000 >= ACCU_EXPANSION_FIXTURE_BASE &&
+               BANK_BASE + 0x200000 + sizeof high_bank <= ACCU_BASE_RAM_BYTES - 0x10000,
+               "Remote surfaces fit between the heap and stack");
+#endif
 
 struct bracket { uint32_t lo, hi; };
 struct state {
@@ -108,15 +120,22 @@ struct trial {
     uint32_t texture_hash;
 #endif
 };
-static _Alignas(16) struct {
+struct rdp_second_yield_report {
     uint32_t magic, version, ready, setup, tv, completed, stride;
     uint32_t upper, lower, old_bytes, next_bytes, color, depth, scan;
     uint32_t yield_pc[2], final_pc, audio_pc;
     struct trial rows[VISITS * ARMS];
-} report ORIGIN_STORAGE(report);
+};
+#ifdef ACCU64_VI_ORIGIN
+#define report (*(struct rdp_second_yield_report *)accu_scratch)
+_Static_assert(sizeof report <= ACCU_SCRATCH_BYTES, "Yield packet fits in scratch RAM");
+#else
+#define report (*(struct rdp_second_yield_report *)ACCU_SCRATCH(probe_packet))
+_Static_assert(sizeof report <= ACCU_probe_packet_BYTES, "Yield packet fits in RAW scratch");
+#endif
 #ifdef ACCU64_VI_ORIGIN
 #ifdef ACCU64_TEXTURED_PLACEMENT
-static _Alignas(64) struct trial observation ORIGIN_STORAGE(observation);
+#define observation (*(struct trial *)0x804d5c80u)
 _Static_assert(sizeof(struct trial) == 3452 && sizeof report == 490256, "Textured placement trace layout");
 #else
 static _Alignas(64) struct trial observation;
@@ -654,8 +673,23 @@ static void prepare(void)
     fence();
 }
 
-int main(void)
+static void test(struct accu_result *result)
 {
+    if (get_tv_type() != TV_NTSC) {
+        accu_skip(result, ACCU_SKIP_TARGETED);
+        return;
+    }
+#ifdef ACCU64_VI_ORIGIN
+    if (get_memory_size() != 0x800000u) {
+        accu_skip(result, ACCU_SKIP_EXPANSION);
+        return;
+    }
+#endif
+    if (!accu_probe_claim_rdp_sp_video(result))
+        return;
+    FIXTURE_CLEAR(PROBE_WORKSPACE);
+    accu_probe_clear_buffers(&arena, sizeof arena);
+    memset(&report, 0, sizeof report);
     report.magic = MAGIC;
     report.version = VERSION;
     report.tv = get_tv_type();
@@ -671,7 +705,7 @@ int main(void)
     report.yield_pc[1] = (yield_second - producer) * 4;
     report.final_pc = (graphics_return - producer) * 4;
     report.audio_pc = (audio_return - producer) * 4;
-    disable_interrupts();
+    C0_WRITE_STATUS(C0_STATUS() & ~1u);
     if (report.tv != TV_NTSC || get_memory_size() < 4 * 1024 * 1024 || !quiet())
         report.setup = BAD_SETUP;
     else {
@@ -743,7 +777,7 @@ int main(void)
     fence();
     report.ready = 1;
     data_cache_hit_writeback(&report, sizeof report);
-    if (usb_initialize())
-        usb_write(DATATYPE_RAWBINARY, &report, sizeof report);
-    for (;;) {}
+    data_cache_hit_writeback(&report, sizeof report);
+    accu_probe_capture(PROBE_ID, &report, sizeof report);
+    accu_exact(result, report.setup, 0);
 }

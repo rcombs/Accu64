@@ -189,7 +189,8 @@ def verify(data):
     upper, lower, width, next_bytes = (data[k] for k in ("upper", "lower", "old_bytes", "next_bytes"))
     if (width, next_bytes) != (3456, 3464) or lower >= upper or (lower | upper | data["scan"]) & 2047:
         issues["setup"].append("Unexpected linear/wrapped layout")
-    if origin and (lower, upper, data["scan"]) != (0x48000, 0x49000, 0x6d800):
+    if origin and (lower, upper, data["scan"]) not in (
+            (0x48000, 0x49000, 0x6d800), (0x448000, 0x449000, 0x46d800)):
         issues["setup"].append("Original RDRAM command or scanout address moved")
     for index, r in enumerate(data["rows"]):
         visit, seq = divmod(index, arm_count)
@@ -281,8 +282,9 @@ def verify(data):
         if arm >= PUBLICATION:
             mode = (arm - PUBLICATION) % PUBLICATION_MODES
             z_write = int(not mode & 8)
-            desired = dict(color=0x180020 + (mode & 1) * 0x200000,
-                           depth=0x190820 + ((mode >> 1) & 1) * 0x200000,
+            bank = {0x448000: 0x580000, 0x1d9000: 0x1b8000}.get(lower, 0x180000)
+            desired = dict(color=bank + 0x20 + (mode & 1) * 0x200000,
+                           depth=bank + 0x10820 + ((mode >> 1) & 1) * 0x200000,
                            h_start=0x006c02ec if mode & 4 else 0, z_write=z_write)
             if r["layout"] != desired:
                 issues["setup"].append(f"{label}: color/depth placement, VI or Z mode")

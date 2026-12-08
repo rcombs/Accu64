@@ -1,4 +1,4 @@
-#include "producer.h"
+#include "../tests/rdp_second_yield/producer.h"
 
     .section .rodata.rdp_second_yield,"a",@progbits
     .set noreorder

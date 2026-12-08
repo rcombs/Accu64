@@ -1,0 +1,8 @@
+#define producer accu_rdp_second_yield_ordinary_producer
+#define producer_end accu_rdp_second_yield_ordinary_producer_end
+#define audio_entry accu_rdp_second_yield_ordinary_audio_entry
+#define audio_return accu_rdp_second_yield_ordinary_audio_return
+#define yield_first accu_rdp_second_yield_ordinary_yield_first
+#define yield_second accu_rdp_second_yield_ordinary_yield_second
+#define graphics_return accu_rdp_second_yield_ordinary_graphics_return
+#include "rdp_second_yield_work.inc"
