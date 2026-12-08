@@ -11,17 +11,15 @@ ifneq ($(MAKECMDGOALS),clean)
 include $(N64_INST)/include/n64.mk
 endif
 
-ROMS := dpc-start.z64 dpc-start-alias.z64
+ROMS := dpc-start-alias.z64
 N64_TOOLFLAGS += --size 2M
 
 .PHONY: all clean
 all: $(ROMS)
 
 $(ROMS): LDFLAGS += -e dpc_start_entry
-build/dpc-start.elf: build/guest.o build/entry-start.o
 build/dpc-start-alias.elf: build/guest.o build/entry-alias.o
 
-build/entry-start.o: DPC_OPCODE = 0x40814000
 build/entry-alias.o: DPC_OPCODE = 0x44814000
 
 build/entry-%.o: entry.S packet.h Makefile

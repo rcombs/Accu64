@@ -36,10 +36,12 @@ static void result(struct accu_result *out, unsigned id)
 
 #define BOOT_RESULT(fn, id) \
     static void fn(struct accu_result *out) { result(out, id); }
+BOOT_RESULT(dpc_start, ACCU_BOOT_DPC_START)
 BOOT_RESULT(dpc_nop, ACCU_BOOT_DPC_NOP)
 #undef BOOT_RESULT
 
 ACCU_TEST_TABLE(accu_boot_probe_tests) = {
+    {ACCU_BOOT_DPC_START, "boot.dpc-start", dpc_start},
     {ACCU_BOOT_DPC_NOP, "boot.dpc-start.nop", dpc_nop},
     {0},
 };
