@@ -406,6 +406,6 @@ static void test(struct accu_result *result)
 }
 
 ACCU_TEST_TABLE(accu_rdp_late_fullsync_tests) = {
-    ACCU_ON_DEMAND(ACCU_RDP_LATE_FULLSYNC, "rdp.late-fullsync", test),
+    {ACCU_RDP_LATE_FULLSYNC, "rdp.late-fullsync", test},
     {0},
 };

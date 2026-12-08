@@ -201,6 +201,6 @@ static void test(struct accu_result *result)
 }
 
 ACCU_TEST_TABLE(accu_rdp_tmem_append_tests) = {
-    ACCU_ON_DEMAND(ACCU_RDP_TMEM_APPEND, "rdp.tmem-append", test),
+    {ACCU_RDP_TMEM_APPEND, "rdp.tmem-append", test},
     {0},
 };

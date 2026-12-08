@@ -216,6 +216,6 @@ static void test(struct accu_result *result)
 }
 
 ACCU_TEST_TABLE(accu_rdp_tmem_upload_order_tests) = {
-    ACCU_ON_DEMAND(ACCU_RDP_TMEM_UPLOAD_ORDER, "rdp.tmem-upload-order", test),
+    {ACCU_RDP_TMEM_UPLOAD_ORDER, "rdp.tmem-upload-order", test},
     {0},
 };

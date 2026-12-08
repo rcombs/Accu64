@@ -309,6 +309,6 @@ static void test(struct accu_result *result)
 }
 
 ACCU_TEST_TABLE(accu_sp_dma_rows_tests) = {
-    ACCU_ON_DEMAND(ACCU_SP_DMA_ROWS, "sp.dma-row-geometry", test),
+    {ACCU_SP_DMA_ROWS, "sp.dma-row-geometry", test},
     {0},
 };

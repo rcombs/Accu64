@@ -445,6 +445,6 @@ static void fifo_phase(struct accu_result *result)
 }
 
 ACCU_TEST_TABLE(accu_ai_fifo_phase_tests) = {
-    ACCU_ON_DEMAND(ACCU_AI_FIFO_PHASE, "ai.fifo-retrace-phase", fifo_phase),
+    {ACCU_AI_FIFO_PHASE, "ai.fifo-retrace-phase", fifo_phase},
     {0},
 };

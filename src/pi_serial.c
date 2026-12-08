@@ -472,6 +472,6 @@ static void test(struct accu_result *result)
 }
 
 ACCU_TEST_TABLE(accu_pi_serial_tests) = {
-    ACCU_ON_DEMAND(ACCU_PI_SERIAL, "pi.serial-dma", test),
+    {ACCU_PI_SERIAL, "pi.serial-dma", test},
     {0},
 };

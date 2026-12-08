@@ -12,6 +12,6 @@
 #include "sp_cpu_queue.inc"
 
 ACCU_TEST_TABLE(accu_sp_cpu_queue_normal_tests) = {
-    ACCU_ON_DEMAND(ACCU_SP_CPU_QUEUE, "sp.cpu-queue", test),
+    {ACCU_SP_CPU_QUEUE, "sp.cpu-queue", test},
     {0},
 };

@@ -185,6 +185,6 @@ static void test(struct accu_result *result)
 }
 
 ACCU_TEST_TABLE(accu_cached_word_pair_tests) = {
-    ACCU_ON_DEMAND(ACCU_CACHED_WORD_PAIR, "cpu.cached-word-pair", test),
+    {ACCU_CACHED_WORD_PAIR, "cpu.cached-word-pair", test},
     {0},
 };

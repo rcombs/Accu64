@@ -4,6 +4,6 @@
 #include "rdp_loadtile_width.inc"
 
 ACCU_TEST_TABLE(accu_rdp_loadtile_width_four_front_tests) = {
-    ACCU_ON_DEMAND(ACCU_RDP_LOADTILE_FOUR_FRONT, "rdp.loadtile-four-front", test),
+    {ACCU_RDP_LOADTILE_FOUR_FRONT, "rdp.loadtile-four-front", test},
     {0},
 };

@@ -5,6 +5,6 @@
 #include "sp_fifo_address.inc"
 
 ACCU_TEST_TABLE(accu_sp_fifo_address_tests) = {
-    ACCU_ON_DEMAND(ACCU_SP_FIFO_ADDRESS, "sp.fifo-address", test),
+    {ACCU_SP_FIFO_ADDRESS, "sp.fifo-address", test},
     {0},
 };

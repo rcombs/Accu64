@@ -13,6 +13,6 @@
 #include "sp_cpu_queue.inc"
 
 ACCU_TEST_TABLE(accu_sp_cpu_queue_full_tests) = {
-    ACCU_ON_DEMAND(ACCU_SP_INCOMING_FULL, "sp.incoming-full", test),
+    {ACCU_SP_INCOMING_FULL, "sp.incoming-full", test},
     {0},
 };

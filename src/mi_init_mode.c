@@ -5,6 +5,6 @@
 #include "mi_init_mode.inc"
 
 ACCU_TEST_TABLE(accu_mi_init_mode_tests) = {
-    ACCU_ON_DEMAND(ACCU_MI_INIT_MODE, "mi.init-mode", test),
+    {ACCU_MI_INIT_MODE, "mi.init-mode", test},
     {0},
 };
