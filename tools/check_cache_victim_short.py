@@ -22,9 +22,11 @@ BASES = (0x430000, 0x530000)
 PLACES = {"incoming_page": 0x2300, "victim_page": 0x0300,
           "third_page": 0x4300, "third_page_other_region": 0x4300}
 GAPS = (26, 36, 52, 192)
+GAP_PROGRAMS = {1: GAPS, 2: (24, 25, 26, 27, 28, 32, 33, 34, 35, 36, 37, 38, 52, 192)}
+ANCHORS = (26, 27, 34, 37)
+THIRD_PAGES = ("third_page", "third_page_other_region")
 VISITS, FLAGS = range(2), (False, True)
 KEY_NAMES = ("visit", "region", "placement", "dirty", "hot", "gap")
-KEYS = list(product(VISITS, BASES, PLACES, FLAGS, FLAGS, GAPS))
 TIMINGS = ("primary_count", "demand_count", "start_separation", "after_primary_return",
            "demand_lateness")
 GUARD, MARKER, OLD_WORD = 0x2784B6D1, 0xAC1D611E, 0x76438BE0
@@ -90,19 +92,22 @@ def read_row(words, key):
 
 
 def decode(raw):
-    if len(raw) != HEADER.size + ROW.size * len(KEYS):
-        raise ValueError(f"Unexpected #1362 packet size {len(raw)}")
+    if len(raw) < HEADER.size:
+        raise ValueError("Truncated #1362 packet header")
     magic, version, ready, failed, tv, count, code, pcm, scan, pcm_errors, *registers = HEADER.unpack_from(raw)
-    if (magic, version, ready, tv, code, pcm, scan) != (
-            MAGIC, 1, 1, 1, 0x801D8000, 0x1CC040, 0x1A6800):
+    if version not in GAP_PROGRAMS or (magic, ready, tv, code, pcm, scan) != (
+            MAGIC, 1, 1, 0x801D8000, 0x1CC040, 0x1A6800):
         raise ValueError("Unexpected #1362 header or fixture layout")
     vi = dict(zip(VI_NAMES, registers, strict=True))
     if [vi[k] for k in ("control", "origin", "width", "h_start", "v_start", "v_sync", "h_sync", "leap")] != [
             0x13016, scan, 320, 0, 0x002501FF, 525, 3093, 0x0C150C15]:
         raise ValueError("Unexpected #1362 video setup")
+    keys = list(product(VISITS, BASES, PLACES, FLAGS, FLAGS, GAP_PROGRAMS[version]))
+    if len(raw) != HEADER.size + ROW.size * len(keys):
+        raise ValueError(f"Unexpected #1362 packet size {len(raw)}")
     rows = {key: read_row(words, key) for key, words in
-            zip(KEYS, ROW.iter_unpack(raw[HEADER.size:]), strict=True)}
-    return dict(sha256=sha256(raw).hexdigest(), completed=count, failures=failed,
+            zip(keys, ROW.iter_unpack(raw[HEADER.size:]), strict=True)}
+    return dict(sha256=sha256(raw).hexdigest(), version=version, completed=count, failures=failed,
                 pcm_errors=pcm_errors, vi=vi, rows=rows)
 
 
@@ -143,6 +148,45 @@ def contrasts(rows):
             yield dict(kind="short_minus_aged", **label, **compare([(row, 1), (aged, -1)], gap_change=True))
 
 
+def exact_anchors(rows):
+    """Cross both cold-demand placements and both predecessors at a realized separation."""
+    for region, separation in product(BASES, ANCHORS):
+        cells = {}
+        for dirty, placement in product(FLAGS, THIRD_PAGES):
+            cells[dirty, placement] = [
+                row for row in rows.values()
+                if row["valid"] and not row["hot"] and row["dirty"] == dirty
+                and row["placement"] == placement and row["region"] == region
+                and row["start_separation"] == separation
+            ]
+        witnesses = {}
+        matched_count = 0
+        for clean_local, clean_remote, dirty_local, dirty_remote in product(*cells.values()):
+            cohort = (clean_local, clean_remote, dirty_local, dirty_remote)
+            interaction = compare(list(zip(cohort, (1, -1, -1, 1), strict=True)))
+            if not interaction["matched"]:
+                continue
+            c0, c1, d0, d1 = [row["demand_count"] for row in cohort]
+            matched_count += 1
+            key = (c0, c1, d0, d1)
+            if key in witnesses:
+                continue
+            witnesses[key] = dict(
+                keys=[{k: row[k] for k in KEY_NAMES} for row in cohort],
+                primary_phase=interaction["phases"]["primary_phase"],
+                demand_phase=interaction["phases"]["demand_phase"],
+                pcm_age=interaction["phases"]["pcm_age"],
+                ai_length=interaction["lengths"][0],
+                final_count=dict(clean_local=c0, clean_remote=c1, dirty_local=d0, dirty_remote=d1),
+                dirty_minus_clean_local=d0 - c0, dirty_minus_clean_remote=d1 - c1,
+                remote_minus_local_clean=c1 - c0, remote_minus_local_dirty=d1 - d0,
+                placement_by_dirty=(d1 - d0) - (c1 - c0))
+        yield dict(region=region, start_separation=separation,
+                   sample_counts=[dict(dirty=dirty, placement=place, count=len(samples))
+                                  for (dirty, place), samples in cells.items()],
+                   matched_count=matched_count, witnesses=list(witnesses.values()))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("packet", type=Path)
@@ -152,17 +196,18 @@ def main():
     rows = report.pop("rows")
     report["samples"] = list(rows.values())
     report["contrasts"] = list(contrasts(rows))
+    report["exact_anchors"] = list(exact_anchors(rows))
     report["references"] = []
     for path in args.reference:
         reference = decode(path.read_bytes())
         other = reference["rows"]
-        if reference["failures"] or not all(r["valid"] for r in other.values()):
+        if reference["failures"] or reference["completed"] != len(other) or not all(r["valid"] for r in other.values()):
             raise ValueError(f"{path}: invalid reference")
         report["references"].append(dict(sha256=reference["sha256"], pairs=[
             dict(zip(KEY_NAMES, key, strict=True), **compare([(row, 1), (other[key], -1)]))
-            for key, row in rows.items()]))
+            for key, row in rows.items() if key in other]))
     print(json.dumps(report, indent=2))
-    return int(bool(report["failures"] or report["pcm_errors"] or report["completed"] != len(KEYS)
+    return int(bool(report["failures"] or report["pcm_errors"] or report["completed"] != len(rows)
                     or not all(r["valid"] for r in rows.values())))
 
 
