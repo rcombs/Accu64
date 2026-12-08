@@ -653,6 +653,83 @@ ELF segments and its two archived packets decode identically.
 [Fixture and decoder](../rsp.md#incoming-sp-dma-addresses-while-full)
 
 
+## Incoming SP DMA response without cache work
+
+ROM `b2e80e548da54d01fd35b4c842d7c8b13fd2aee78e487c8f233b36d06ed903c1`
+passed 672 response arms on each of two cold direct SummerCart64 NTSC
+boots with Expansion Pak and four neutral ports. Each boot used
+5.030 seconds powered off. Both boots also passed the 420-arm original
+`RUN 1468 rsp` indexed-writeback profile.
+
+The producer offers a single incoming row at RSP PC `018`, with
+physical RDRAM `1E0000` and local `0380`. At gap zero, BUSY is
+set and the independent observers still read the drained primer's
+`0448/1E0088/FF8`. At gaps one through three the cursors read the
+staged addresses and RD_LEN reports `000/008/028` for the 8-, 16-
+and 48-byte requests. All 96 active BUSY samples from zero through
+12 intervening instructions return one. The no-DMA visits keep
+the primer cursor, length and destination guard.
+
+Terminal cursor and LEN values first appear at gap four. Individual
+later visits still read staged values, including RD_LEN `008` at
+gap six for the 16-byte row and local `0380` at gap 32 for the
+48-byte row. The independent data reads retain the guard through
+gap 12 and see the first copied word at gap 16. The observer
+alternatives preserve separate samples and terminal payloads.
+
+With the RSP halted, CPU-offered 8- and 48-byte rows report BUSY on
+the immediate visit and clear on the 32-slot visit. The outer
+offer-to-BUSY-read intervals span 1–17 and 17–31 Count. Cursor,
+LEN, copied data and raw MI.SP are separate observations.
+
+The response packet SHA-256s are
+`58a2c99d77e0ed5f0662036c9d9145e336740e19c434eddab7988bd0a5295064` and
+`9a10d54f5a46681e1c710345cee3aeb73468714f15999e0f47980f472eae6e65`.
+Raw packets, prior calibration visits, exact ROM and ELF and
+signed CPU brackets are in
+`Accu64Validation/runs/b2e80e548da54d01fd35b4c842d7c8b13fd2aee78e487c8f233b36d06ed903c1/`.
+
+The separately rebuilt exact-main ROM from `2765f1b` matches the
+archived cold baseline bit for bit. The candidate cold suite, both
+warm `ALL` batches and the first two shuffles agree with all 1,047
+baseline outcomes. The final repeated shuffle reports #1144 mask
+`0800`. In that trial the immediate post-END sample retained old
+CURRENT `270310` with DMA_BUSY clear. The held sample reached
+`270318` and raw MI.DP asserted after thaw. This snapshot shape
+also appears in earlier qualification. A targeted exact-main
+boot and 19 same-boot reruns pass #1144. That ROM left the full
+repeatability gate open.
+
+The candidate rebased onto `c76ac31` with a numeric response
+selector in the memory-map parser stalled after the startup
+banner. A control restored the parser and resident
+code addresses from `c76ac31`. It matched all 1,049 cold and warm verdicts and
+passed all 672 response arms. The response probe now runs as
+on-demand ID 1508 in a dedicated overlay. Its DMA source and
+primer use fixed scratch addresses, and the ROM scores the
+offer and sample Count brackets.
+
+On original NTSC hardware with an Expansion Pak, direct
+SummerCart64 boot, four neutral ports and 5.030 seconds powered
+off, ROM
+`6beba25f96f50a5b6d82196bd57fcb850f3ef8821c62564860c1edfb5f6deeb0`
+matched all 1,049 existing outcomes on cold startup, two warm
+`ALL` batches, and `SHUFFLE 1`, `SHUFFLE 3735928559`, and
+`SHUFFLE 1`. A final warm `ALL` after targeted runs matched
+again. All seven full reports carried the expected on-demand
+skip for #1508 and all nine #381 yield-tail observations, with
+zero unexpected skips.
+
+`RUN 1508` passed all 672 arms. Its RAW packet SHA-256 is
+`cebece708a775382b40155999ebf8ebd7f39d1d12597d69641e35ff974ba9eb5`.
+The existing #1468 `rsp`, `paired` and plain selections passed
+420, 96 and 1,296 arms, respectively. #1506 passed 192 arms.
+The raw packets, complete transcripts, exact ROMs and
+per-generation comparisons are in
+`Accu64Validation/runs/6beba25f96f50a5b6d82196bd57fcb850f3ef8821c62564860c1edfb5f6deeb0/`.
+
+[Fixture and decoder](../rsp.md#incoming-sp-dma-response-without-cache-work)
+
 ## Queued SP DMA address rewrites
 
 Two independent cold NTSC N64 boots with an Expansion Pak and

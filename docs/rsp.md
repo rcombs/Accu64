@@ -2398,3 +2398,5 @@ samples retain their raw variation. Each early observer uses a fresh visit, so t
 observations identify the tested slot without joining them into one
 simultaneous snapshot. The existing `RUN 1468 rsp` profile measures
 writeback visibility under concurrent CACHE work.
+
+[Qualification](qualification/rsp-dma.md#incoming-sp-dma-response-without-cache-work)

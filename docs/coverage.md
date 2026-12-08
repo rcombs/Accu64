@@ -153,6 +153,7 @@ until it has been run under those conditions.
 | 1505 | [Sustained four-word clean refills](cpu.md#sustained-four-word-clean-refills) | Fixed-PC immediate/spaced word consumers across 65,536 lines, resident control, bounded refresh pauses, paired near/remote page order and a two-line return-to-demand spacing sweep |
 | 1506 (on demand) | [Strided cached stores at a fixed VI aperture](memory.md#strided-cached-stores-at-a-fixed-vi-aperture) | Matched 768-store/line-footprint controls, two origins and beam ages, warm/clean/dirty preparations, SYNC and ordered-read tails, and untouched-word guards |
 | 1507 | [Mapped NOP fetch during a single SP read](rdp.md#mapped-nop-fetch-during-a-single-sp-read) | Phase-relative END, single/repeated/parked SP, separate CURRENT, cursor, LEN and DMEM tags, with raw DP and SP ACK controls |
+| 1508 (on demand) | [Incoming SP DMA response without cache work](rsp.md#incoming-sp-dma-response-without-cache-work) | Single RSP BUSY, cursor, RD_LEN or DMEM samples at fixed instruction gaps, no-DMA and no-read shams and halted-RSP CPU offers |
 
 The research regression registry covers many additional behaviors. Its cases
 include exact-engine launchers, raw archive validation, destructive or

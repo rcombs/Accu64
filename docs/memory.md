@@ -1032,6 +1032,9 @@ visibility to a second bus client.
 
 ### RSP visibility of indexed writeback
 
+The [independent response test](rsp.md#incoming-sp-dma-response-without-cache-work)
+samples one SP register or destination word per visit.
+
 `RUN 1468 rsp` uses the original 512-index CACHE loop, with
 1, 2 or 16 leading dirty indices and 16 spaced dirty indices.
 The test uses the reserved #1468 arena at physical `1E0000`.
