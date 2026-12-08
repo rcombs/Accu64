@@ -266,6 +266,11 @@ def settling_summary(report):
                     original_apertures=early["since_write"],
                     original_first_code_after_34_minus_28=separate,
                     late_codes=late_codes, late_apertures=late_counts,
+                    against_late_first={
+                        arm: dict(code=late_codes[arm] - late_codes["late_first"],
+                                  count=bracket_difference(aperture, late_counts["late_first"]))
+                        for arm, aperture in late_counts.items() if arm != "late_first"
+                    },
                     early_read_minus_late_first_codes=late_codes["early_read"] - late_codes["late_first"],
                     early_gate_minus_late_first_codes=late_codes["early_gate"] - late_codes["late_first"],
                     early_read_minus_late_first_count=bracket_difference(late_counts["early_read"],
@@ -284,6 +289,24 @@ def settling_summary(report):
                                                                       late_counts["early_read"]),
                         )
                 pairs.append(pair)
+    return pairs
+
+
+def late_predecessor_pairs(cells):
+    by_arm = {(row["selector"], row["visit"], row["predecessor"]): row for row in cells}
+    pairs = []
+    for lower in cells:
+        if lower["predecessor"] != 28:
+            continue
+        selector, visit = lower["selector"], lower["visit"]
+        higher = by_arm[selector, visit, 34]
+        arms = {
+            arm: dict(code=higher["late_codes"][arm] - code,
+                      count=bracket_difference(higher["late_apertures"][arm],
+                                               lower["late_apertures"][arm]))
+            for arm, code in lower["late_codes"].items()
+        }
+        pairs.append(dict(selector=selector, visit=visit, after_34_minus_after_28=arms))
     return pairs
 
 
@@ -323,7 +346,9 @@ def compare_settling(report, references):
             for control in APERTURES[-2:]:
                 field = "after_" + control
                 codes = sorted({code for boot in silicon for code in boot[selector][field]})
-                band = codes if codes[-1] - codes[0] <= 1 and 31 not in codes else None
+                # Keep the exact per-selector outcomes, including sparse residuals.
+                # The alternate reads can leave 25 or 27 on the same selector.
+                band = codes if 31 not in codes else None
                 if not band or any(code not in band for code in found[field]):
                     issues.append(dict(selector=selector, field="response_" + field))
                 match["hardware_alternate_reads"][control] = band
@@ -352,6 +377,8 @@ def main():
         if not errors:
             settling = report.get("version", 1) >= 2
             result["summary"] = settling_summary(report) if settling else summary(report)
+            if settling:
+                result["late_predecessor_pairs"] = late_predecessor_pairs(result["summary"])
             if references:
                 compare_readback = compare_settling if settling else compare
                 result["comparison"] = compare_readback(report, references)
