@@ -1807,7 +1807,14 @@ python3 -B tools/check_vi_mailbox_backlog.py report.bin \
 The checker keeps timing separate from functional render and event
 checks. The optional reference check uses the measured reciprocal
 phase envelopes and retains the signed differences for each matched
-visit and for the paired deferred-minus-accepted contrast. The
+visit and for the paired deferred-minus-accepted contrast. It also
+exports signed intervals from the final END acceptance bracket to
+graphics receive entry and return, terminal CURRENT, raw DP, DP ACK,
+and the graphics mailbox post. The raw DP-to-post interval measures
+publication separately. In the deferred arm, the receive can start
+before acceptance, giving a negative acceptance-to-entry interval.
+The bracket spans the last pre-offer observation to the first CPU
+sample confirming accepted END with clear range latches. The
 late-tutorial game timings motivate the apertures. The expectations
 come from the authored workload.
 [Console qualification](qualification.md#accepted-graphics-backlog-at-the-second-vi)
