@@ -1,5 +1,27 @@
 # Console qualification
 
+## Fixed graphics-yield workspace
+
+ID 381 keeps its live traces at cached address `801FB290` and its polling
+state at `801FBF60`. The report copies the traces after device cleanup.
+The original NTSC N64 with Expansion Pak, pinned libdragon `e356bf3f56f7`,
+direct SummerCart64 USB launch and four neutral controllers ran the
+candidate based on `561c782`. Its ROM SHA-256 was
+`5297f0898dd6293d4e6bf7942b180829596d5fde2008bfa2c5a2e113dd43dcc7`.
+All nine #381 traces were present in the cold batch, two warm `ALL`
+batches and three shuffles. The drain tail remained within the original
+band. Both warm batches and one shuffle captured the documented #1144
+mixed immediate sample. The exact-ROM repeat matched all 1,047 verdicts
+from cold startup to warm `ALL`, with zero unexpected results in either
+batch and no regressions against `561c782`.
+
+Separate direct cold boots ran #381 before the suite on two manual MODE
+ROMs based on the same revision. The original layout failed all three
+invocations, with the one-yield drain reaching 383,500 Count. The fixed
+layout passed all three within the original band. The validation archive
+under the candidate ROM hash retains the full batch comparison and the
+isolated MODE controls.
+
 ## LoadTile width reruns
 
 The unchanged `ffd68a8` build passed #1412–1415 at cold startup. Its
