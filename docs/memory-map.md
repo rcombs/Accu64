@@ -352,6 +352,34 @@ from the duration observations. The four-repeat, 16-byte loop
 and the original row 13 timing tolerance remain independent.
 [Console qualification](qualification.md#exact-48-byte-row-13-at-matched-launch-phase)
 
+### Exact four-repeat row 48 at matched launch phase
+
+`ifetch-uncached-row48.z64` uses the row 13 caller and VI edge bracket with
+the original four-repeat 16-byte loop from row 48. Its eleven-word routine
+includes both uncached MFC0 Count reads and their following NOPs. The
+instruction address is `A0764000`. Visible NTSC RGBA16 AA0 scanout starts
+at the same halfline 114 transition and origin `0038FA80` as the closed
+H_START control. Each mode sweeps the six combinations of cached launch
+Count half and CPU/RCP residue around +674.25 and +704.25 Count after
+the observed line transition. The two visits reverse the sweep.
+
+```sh
+make -C tests/ifetch_uncached N64_INST=/path/to/libdragon-sdk ifetch-uncached-row48.z64
+python3 tools/check_ifetch_row13.py --row48 --check-phase report.bin --json decoded.json
+python3 tools/check_ifetch_row13.py --row48 native.bin --reference report.bin --json compared.json
+```
+
+The decoder keeps the unchanged inner Count result, cached outer Count
+and half-resolved outer CPU cycles. It matches by visit, visibility,
+launch half and residue, and by actual opening brackets containing the
+requested age. The signed comparison also records the subset using the
+same scheduled delay. Setup checks authenticate the execution, VI and
+idle devices, with guards around the copied opcodes and the framebuffer.
+The row 13 cartridge, 168-arm phase sweep, origin controls and legacy row
+48 limits retain their own qualification.
+
+[Console qualification](qualification.md#exact-four-repeat-row-48-at-matched-launch-phase)
+
 ## MI INIT_MODE command readback
 
 The standalone `mi-init-mode.z64` records the post-loader mode,
