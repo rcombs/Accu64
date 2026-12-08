@@ -1,6 +1,8 @@
-#include "tmem_upload.h"
-/* Preserve the source coordinates in the qualified ROM symbol table. */
-#line 157 "guest.c"
+#include "probe_devices.h"
+#include "probe_capture.h"
+#include "rdram_fixtures.h"
+
+#include "../tests/rdp_tmem_upload_order/tmem_upload.h"
 /* This diagnostic reuses the original submit and COPY geometry. The seed and
  * upload under test retire in separate submissions before the timed COPY. */
 #include <string.h>
@@ -25,10 +27,12 @@ struct probe {
     uint16_t texels[PIXELS * PIXELS];
 };
 
-static _Alignas(16) struct {
+struct rdp_tmem_upload_order_report {
     uint32_t magic, version, ready, failed, completed, physical[STAMP_COUNT];
     struct probe probes[PROBES];
-} report;
+};
+#define report (*(struct rdp_tmem_upload_order_report *)ACCU_SCRATCH(probe_packet))
+_Static_assert(sizeof report <= ACCU_probe_packet_BYTES, "Probe packet scratch capacity");
 
 _Static_assert(sizeof(struct probe) == 616, "Priming arm layout");
 _Static_assert(sizeof report == 4344, "Priming USB packet layout");
@@ -147,14 +151,21 @@ static unsigned probe(unsigned arm, struct probe *r)
     return 0;
 }
 
-int main(void)
+static void test(struct accu_result *result)
 {
+    if (get_tv_type() != TV_NTSC) {
+        accu_skip(result, ACCU_SKIP_TARGETED);
+        return;
+    }
+    if (!accu_probe_claim_rdp_video(result))
+        return;
+    memset(&report, 0, sizeof report);
     report.magic = PRIMING_MAGIC;
     report.version = 1;
     report.physical[0] = PhysicalAddr(source[0]);
     report.physical[1] = PhysicalAddr(source[1]);
     report.physical[2] = PhysicalAddr(sentinel);
-    disable_interrupts();
+    C0_WRITE_STATUS(C0_STATUS() & ~1u);
     if (get_tv_type() != TV_NTSC || (*sp & 0xd) != 1 || (*mi & (MI_SP | MI_DP)) ||
         (dpc[STATUS] & 0x742) || (*pi & 3) || (*si & 3) || ai[1] || (ai[3] & 0x80000000u)) {
         report.failed = BAD_ENTRY;
@@ -182,8 +193,11 @@ int main(void)
     data_cache_hit_writeback(&report, sizeof report);
     report.ready = 1;
     data_cache_hit_writeback(&report, 16);
-    enable_interrupts();
-    if (usb_initialize())
-        usb_write(DATATYPE_RAWBINARY, &report, sizeof report);
-    for (;;) {}
+    accu_probe_capture(ACCU_RDP_TMEM_UPLOAD_ORDER, &report, sizeof report);
+    accu_exact(result, report.failed, 0);
 }
+
+ACCU_TEST_TABLE(accu_rdp_tmem_upload_order_tests) = {
+    ACCU_ON_DEMAND(ACCU_RDP_TMEM_UPLOAD_ORDER, "rdp.tmem-upload-order", test),
+    {0},
+};

@@ -1,6 +1,7 @@
 #include "probe_devices.h"
 #include "device_overlap.h"
 #include "fault.h"
+#include "rdp_test.h"
 #include "rdp_vi.h"
 
 static volatile uint32_t *const vi = (void *)0xa4400000u;
@@ -35,5 +36,20 @@ bool accu_probe_claim_ai_video(struct accu_result *result)
         return false;
     accu_probe_save_video();
     accu_on_cleanup(restore_ai_video);
+    return true;
+}
+
+static void restore_rdp_video(void)
+{
+    accu_rdp_restore();
+    accu_probe_restore_video();
+}
+
+bool accu_probe_claim_rdp_video(struct accu_result *result)
+{
+    if (!accu_rdp_claim(result))
+        return false;
+    accu_probe_save_video();
+    accu_on_cleanup(restore_rdp_video);
     return true;
 }
