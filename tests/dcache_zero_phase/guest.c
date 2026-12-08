@@ -2,6 +2,9 @@
 #include <libdragon.h>
 #include <stddef.h>
 #include <usb.h>
+#ifdef ZERO_CROSSING
+#include <exception.h>
+#endif
 
 enum {
     VISITS = 2, STATES = 3, GUARDS = 4,
@@ -16,6 +19,9 @@ enum {
     LOW_REGION = 0x200000,
 #elif defined(ZERO_FIRST_STORE)
     MAGIC = 0x5a465331, MODES = 4, PHASES = 17,
+#elif defined(ZERO_CROSSING)
+    MAGIC = 0x5a435631, MODES = 2, PHASES = 2, REFRESH_MODES = 2, OBSERVERS = 2,
+    PAUSE_MAX = 6000, V_EMPTY = 0x03ff0000, V_PASS = 0x002501ff, BAD_REFRESH = 32,
 #else
     MAGIC = 0x5a505632, MODES = 4, PHASES = 5,
 #endif
@@ -32,6 +38,10 @@ static const uint32_t gate[MODES] = {0, 0x002c02ac, 0x006c02ec, 0x00ac032c};
 static const uint32_t delays[PHASES] = {
     152, 192, 232, 272, 312, 352, 392, 432, 472, 512, 592, 672, 832, 992, 1312, 1632, 2272,
 };
+#elif defined(ZERO_CROSSING)
+static const uint32_t gate[MODES] = {0, 0};
+static const uint32_t vertical[MODES] = {V_EMPTY, V_PASS};
+static const uint32_t delays[PHASES] = {512, 1824};
 #else
 /* The visible windows all span 640 VI dots and share VI_ORIGIN. */
 static const uint32_t gate[MODES] = {0, 0x006c02ec, 0x002c02ac, 0x00ac032c};
@@ -69,6 +79,30 @@ struct devices {
 };
 #include "../dcache_zero_vi/quiet-vi.inc"
 
+#ifdef ZERO_CROSSING
+static volatile uint32_t *const ri_refresh = (void *)0xa4700010u;
+/* The assembly arms and clears this word via KSEG1. */
+uint32_t zero_cross_saved_refresh;
+static exception_handler_t previous_handler;
+
+static void restore_refresh(void)
+{
+    volatile uint32_t *const saved = UncachedAddr(&zero_cross_saved_refresh);
+    if (*saved) {
+        *ri_refresh = *saved;
+        fence();
+        *saved = 0;
+    }
+}
+
+static void crossing_fault(exception_t *exception)
+{
+    restore_refresh();
+    if (previous_handler)
+        previous_handler(exception);
+}
+#endif
+
 struct sample {
     uint32_t delay, edge_lo, edge_hi, previous, current, start, first_eight,
         end, end_beam, end_beam_count, alias_start, alias_end, target_start, target_end;
@@ -76,6 +110,9 @@ struct sample {
     uint32_t first_line;
 #elif defined(ZERO_FIRST_STORE)
     uint32_t first_store;
+#elif defined(ZERO_CROSSING)
+    uint32_t pause_requested, beam_probe, refresh_before, refresh_during, refresh_after;
+    uint32_t pause_start, pause_stop, open_lo, open_line, open_hi, mid_line, mid_hi, recovery;
 #endif
 };
 struct row {
@@ -92,6 +129,8 @@ static _Alignas(16) struct {
     struct row rows[REGION_PAIRS][VISITS][PAIRS][MODES][STATES][PHASES];
 #elif defined(ZERO_ORIGIN)
     struct row rows[VISITS][PAIRS][MODES][STATES][PHASES];
+#elif defined(ZERO_CROSSING)
+    struct row rows[VISITS][REFRESH_MODES][MODES][OBSERVERS][STATES][PHASES];
 #else
     struct row rows[VISITS][MODES][STATES][PHASES];
 #endif
@@ -111,6 +150,14 @@ _Static_assert(offsetof(typeof(memory), data) == CACHE_BYTES, "Cache index geome
 #ifdef ZERO_FIRST_STORE
 _Static_assert(sizeof storage == 37632, "First-store packet layout");
 _Static_assert(offsetof(struct sample, first_store) == FIRST_STORE, "First-store timing offset");
+#elif defined(ZERO_CROSSING)
+_Static_assert(sizeof storage == 13536, "Crossing packet layout");
+_Static_assert(offsetof(struct sample, pause_requested) == PAUSE_REQUEST &&
+               offsetof(struct sample, refresh_before) == REFRESH_BEFORE &&
+               offsetof(struct sample, refresh_during) == REFRESH_DURING &&
+               offsetof(struct sample, pause_stop) == PAUSE_STOP &&
+               offsetof(struct sample, open_lo) == OPEN_LO &&
+               offsetof(struct sample, mid_hi) == MID_HI, "Crossing assembly offsets");
 #else
 _Static_assert(sizeof storage == 10656, "VI phase packet layout");
 #endif
@@ -127,6 +174,8 @@ static unsigned measure(volatile struct row *r, unsigned mode, unsigned state, u
 #ifdef ZERO_VICTIM
                         , unsigned victim_range
 #endif
+#elif defined(ZERO_CROSSING)
+                        , bool pause, bool probe
 #endif
 )
 {
@@ -169,6 +218,8 @@ static unsigned measure(volatile struct row *r, unsigned mode, unsigned state, u
     const uint32_t h = gate[mode];
 #ifdef ZERO_ORIGIN
     vi[1] = origin;
+#elif defined(ZERO_CROSSING)
+    vi[10] = vertical[mode];
 #endif
     vi[9] = h;
     fence();
@@ -182,11 +233,15 @@ static unsigned measure(volatile struct row *r, unsigned mode, unsigned state, u
     r->victim = PhysicalAddr(victim_lines);
     if (r->origin != origin)
         return BAD_VIDEO;
-#elif defined(ZERO_FIRST_STORE)
+#elif defined(ZERO_FIRST_STORE) || defined(ZERO_CROSSING)
     if (vi[1] != PhysicalAddr(framebuffer))
         return BAD_VIDEO;
 #endif
+#ifdef ZERO_CROSSING
+    if (r->h_start != h || r->window != vertical[mode])
+#else
     if (r->h_start != h || r->window != 0x002501ff)
+#endif
         return BAD_VIDEO;
     struct devices prior, later;
     sample_devices(&prior);
@@ -194,8 +249,30 @@ static unsigned measure(volatile struct row *r, unsigned mode, unsigned state, u
         return BAD_DEVICE;
 
     r->timing.delay = delay;
+#ifdef ZERO_CROSSING
+    r->timing.pause_requested = pause;
+    r->timing.beam_probe = probe;
+    r->timing.refresh_before = *ri_refresh;
+    if (!(r->timing.refresh_before & REFRESH_BIT))
+        return BAD_REFRESH;
+    const unsigned work_failed = zero_phase_work(destination, victim_lines, &r->timing, state);
+    restore_refresh();
+    r->timing.refresh_after = *ri_refresh;
+    if (pause) {
+        const uint32_t begin = TICKS_READ();
+        while (TICKS_READ() - begin < TICKS_FROM_MS(45)) {}
+        r->timing.recovery = TICKS_READ() - begin;
+    }
+    if (work_failed)
+        return BAD_EDGE;
+    if (!!(r->timing.refresh_during & REFRESH_BIT) == pause ||
+            !(r->timing.refresh_after & REFRESH_BIT) ||
+            r->timing.pause_stop - r->timing.pause_start >= PAUSE_MAX)
+        return BAD_REFRESH;
+#else
     if (zero_phase_work(destination, victim_lines, &r->timing, state))
         return BAD_EDGE;
+#endif
     sample_devices(&later);
     r->h_end = vi[9];
     if (!quiet(&later) || prior.start != later.start || prior.end != later.end ||
@@ -203,6 +280,9 @@ static unsigned measure(volatile struct row *r, unsigned mode, unsigned state, u
         return BAD_DEVICE;
 #ifdef ZERO_ORIGIN
     if (vi[1] != origin)
+        return BAD_VIDEO;
+#elif defined(ZERO_CROSSING)
+    if (vi[1] != PhysicalAddr(framebuffer) || vi[10] != vertical[mode])
         return BAD_VIDEO;
 #elif defined(ZERO_FIRST_STORE)
     if (vi[1] != PhysicalAddr(framebuffer))
@@ -237,6 +317,26 @@ static unsigned measure(volatile struct row *r, unsigned mode, unsigned state, u
         r->timing.target_start != initial_target || r->timing.target_end != initial_target ? BAD_DATA : 0;
 }
 
+#ifdef ZERO_CROSSING
+static void measure_crossings(volatile typeof(storage) *r)
+{
+    for (unsigned visit = 0; visit < VISITS; ++visit)
+        for (unsigned step = 0; step < REFRESH_MODES * MODES * OBSERVERS * STATES * PHASES; ++step) {
+            const unsigned total = REFRESH_MODES * MODES * OBSERVERS * STATES * PHASES;
+            const unsigned arm = visit ? total - 1 - step : step;
+            const unsigned phase = arm % PHASES;
+            const unsigned state = arm / PHASES % STATES;
+            const unsigned probe = arm / (PHASES * STATES) % OBSERVERS;
+            const unsigned mode = arm / (PHASES * STATES * OBSERVERS) % MODES;
+            const unsigned pause = arm / (PHASES * STATES * OBSERVERS * MODES);
+            volatile struct row *const row = &r->rows[visit][pause][mode][probe][state][phase];
+            row->failure = measure(row, mode, state, delays[phase], pause, probe);
+            r->failures |= row->failure;
+            r->complete += !row->failure;
+        }
+}
+#endif
+
 int main(void)
 {
     data_cache_hit_writeback_invalidate(&storage, sizeof storage);
@@ -257,6 +357,9 @@ int main(void)
     r->line = HALF_LINE;
     if (r->tv == TV_NTSC && placement_ok) {
         disable_interrupts();
+#ifdef ZERO_CROSSING
+        previous_handler = register_exception_handler(crossing_fault);
+#endif
         uint32_t saved[VI_REGS];
         for (unsigned i = 0; i < VI_REGS; ++i)
             saved[i] = vi[i];
@@ -277,6 +380,9 @@ int main(void)
         else if (!configure_vi(r->vi))
             r->failures = BAD_VIDEO;
         else
+#if defined(ZERO_CROSSING)
+            measure_crossings(r);
+#else
 #ifdef ZERO_ORIGIN
             for (unsigned step = 0; step < REGION_PAIRS * VISITS * PAIRS; ++step)
 #else
@@ -316,6 +422,7 @@ int main(void)
                             r->failures |= row->failure;
                             r->complete += !row->failure;
                         }
+#endif
         if ((vi[0] & 3) && vi[9])
             (void)wait_line(2);
         vi[0] = 0;
@@ -324,6 +431,10 @@ int main(void)
                 vi[i] = saved[i];
         vi[0] = saved[0];
         fence();
+#ifdef ZERO_CROSSING
+        restore_refresh();
+        register_exception_handler(previous_handler);
+#endif
         enable_interrupts();
     } else {
         r->failures = BAD_REGION;

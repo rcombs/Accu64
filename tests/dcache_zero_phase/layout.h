@@ -31,6 +31,24 @@
 #elif defined(ZERO_FIRST_STORE)
 #define FIRST_STORE 56
 #define SAMPLE_BYTES 60
+#elif defined(ZERO_CROSSING)
+#define PAUSE_REQUEST 56
+#define BEAM_PROBE 60
+#define REFRESH_BEFORE 64
+#define REFRESH_DURING 68
+#define PAUSE_START 76
+#define PAUSE_STOP 80
+#define OPEN_LO 84
+#define OPEN_LINE 88
+#define OPEN_HI 92
+#define MID_LINE 96
+#define MID_HI 100
+#define SAMPLE_BYTES 108
+/* The existing uncached crossing protocol allows at most 6000 Count.
+ * Settle for at least two microseconds before the gate readback. */
+#define REFRESH_BIT 0x20000
+#define REFRESH_SETTLE 94
+#define REFRESH_LEAD 256
 #else
 #define SAMPLE_BYTES 56
 #endif

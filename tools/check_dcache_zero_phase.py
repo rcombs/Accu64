@@ -49,7 +49,7 @@ def decode(raw):
     return dict(sha256=sha256(raw).hexdigest(), target=target, alias=alias, origin=origin, vi=vi, gates=gates, rows=rows)
 
 
-def decode_row(words, visit, mode, state, delay, gate):
+def decode_row(words, visit, mode, state, delay, gate, vertical=VI_WINDOW):
     (err, h_start, v_start, fill_errors, alias_errors, guards, h_end, _, deadline, edge_lo, edge_hi,
      previous, current, start, first, end, beam_end, beam_count, alias_first, alias_last,
      target_first, target_last) = words
@@ -58,7 +58,7 @@ def decode_row(words, visit, mode, state, delay, gate):
     opening = [elapsed(start, edge_hi), elapsed(start, edge_lo)]
     prefix, total = elapsed(first, start), elapsed(end, start)
     if ((err, h_start, v_start, fill_errors, alias_errors, guards, h_end, deadline)
-            != (0, gate, VI_WINDOW, 0, 0, 0, gate, delay)
+            != (0, gate, vertical, 0, 0, 0, gate, delay)
             or (alias_first, alias_last, target_first, target_last)
             != (initial_alias, initial_alias, initial_target, initial_target)
             or (previous & 0x3fe, current & 0x3fe) != (382, 384)

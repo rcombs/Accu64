@@ -42,7 +42,16 @@ build/first-store-work.o: work.S
 	mkdir -p $(@D)
 	$(CC) -c $(ASFLAGS) -DZERO_FIRST_STORE -o $@ $<
 
+dcache-zero-crossing.z64: N64_ROM_TITLE := "Accu64 Store Cross"
+build/dcache-zero-crossing.elf: build/crossing.o build/crossing-work.o
+build/crossing.o: guest.c
+	mkdir -p $(@D)
+	$(CC) -c $(CFLAGS) -DZERO_CROSSING -o $@ $<
+build/crossing-work.o: work.S
+	mkdir -p $(@D)
+	$(CC) -c $(ASFLAGS) -DZERO_CROSSING -o $@ $<
+
 clean:
-	rm -rf build dcache-zero-phase.z64 dcache-zero-origin.z64 dcache-zero-victim.z64 dcache-zero-first-store.z64
+	rm -rf build dcache-zero-phase.z64 dcache-zero-origin.z64 dcache-zero-victim.z64 dcache-zero-first-store.z64 dcache-zero-crossing.z64
 
 -include build/*.d

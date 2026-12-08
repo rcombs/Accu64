@@ -7,7 +7,13 @@
     .ent zero_phase_work
 zero_phase_work:
     /* Target, alias, uncached sample, initial state: warm/clean/dirty. */
+#ifdef ZERO_CROSSING
+    addiu   $sp,$sp,-64
+    sd      $s6,48($sp)
+    sd      $s7,56($sp)
+#else
     addiu   $sp,$sp,-48
+#endif
     sd      $s0,0($sp)
     sd      $s1,8($sp)
     sd      $s2,16($sp)
@@ -67,6 +73,17 @@ zero_phase_work:
     sw      $t1,ALIAS_START($s1)
     sw      $t2,ALIAS_END($s1)
 
+#ifdef ZERO_CROSSING
+    lui     $s6,0xa470
+    la      $s7,zero_cross_saved_refresh
+    lui     $t0,0x2000
+    or      $s7,$s7,$t0
+    lw      $t0,BEAM_PROBE($s1)
+    la      $a3,.Lbulk
+    beqz    $t0,.Llaunch
+     nop
+    la      $a3,.Lprobe
+#endif
     .balign 32
 .Llaunch:
     mfc0    $t0,$9
@@ -98,6 +115,36 @@ zero_phase_work:
     sw      $s5,PREVIOUS($s1)
     sw      $v1,CURRENT($s1)
     addu    $t5,$t5,$s3
+#ifdef ZERO_CROSSING
+    /* Arm the exception recovery word before touching the gate.
+     * As in the opcode crossing test, settle and sample RI before
+     * the timed body and restore it before backing reads. */
+    lw      $t6,REFRESH_BEFORE($s1)
+    lw      $t7,PAUSE_REQUEST($s1)
+    addiu   $t8,$t5,-REFRESH_LEAD
+.Lgate_wait:
+    mfc0    $t4,$9
+    subu    $t4,$t4,$t8
+    bltz    $t4,.Lgate_wait
+     nop
+    mfc0    $t8,$9
+    beqz    $t7,.Lsettle
+     lui    $t9,REFRESH_BIT >> 16
+    sw      $t6,0($s7)
+    xor     $t6,$t6,$t9
+    sw      $t6,16($s6)
+    sync
+.Lsettle:
+    addiu   $t9,$t8,REFRESH_SETTLE
+.Lsettle_wait:
+    mfc0    $t4,$9
+    subu    $t4,$t4,$t9
+    bltz    $t4,.Lsettle_wait
+     nop
+    lw      $t6,16($s6)
+    sw      $t6,REFRESH_DURING($s1)
+    sw      $t8,PAUSE_START($s1)
+#endif
 .Lawait:
     mfc0    $t4,$9
     subu    $t4,$t4,$t5
@@ -117,6 +164,32 @@ zero_phase_work:
     .endr
     .endm
 
+#ifdef ZERO_CROSSING
+    mfc0    $s4,$9
+    lw      $s5,16($s2)
+    mfc0    $t8,$9
+    move    $v1,$zero
+    jr      $a3
+     move   $a2,$zero
+
+.Lbulk:
+    mfc0    $t0,$9
+    stores  PREFIX_LINES
+    mfc0    $t1,$9
+    stores  WINDOW_BYTES/LINE_BYTES-PREFIX_LINES
+    mfc0    $t2,$9
+    b       .Lbody_done
+     nop
+.Lprobe:
+    mfc0    $t0,$9
+    stores  PREFIX_LINES
+    mfc0    $t1,$9
+    lw      $v1,16($s2)
+    mfc0    $a2,$9
+    stores  WINDOW_BYTES/LINE_BYTES-PREFIX_LINES
+    mfc0    $t2,$9
+.Lbody_done:
+#else
     mfc0    $t0,$9
 #ifdef ZERO_FIRST_STORE
     /* Observe the first allocating store before any other store issues. */
@@ -137,8 +210,25 @@ zero_phase_work:
     mfc0    $t1,$9
     stores  WINDOW_BYTES/LINE_BYTES-PREFIX_LINES
     mfc0    $t2,$9
+#endif
     lw      $t3,16($s2)
     mfc0    $t4,$9
+#ifdef ZERO_CROSSING
+    lw      $t6,0($s7)
+    beqz    $t6,.Lrestored
+     nop
+    sw      $t6,16($s6)
+    sync
+    sw      $zero,0($s7)
+.Lrestored:
+    mfc0    $t6,$9
+    sw      $t6,PAUSE_STOP($s1)
+    sw      $s4,OPEN_LO($s1)
+    sw      $s5,OPEN_LINE($s1)
+    sw      $t8,OPEN_HI($s1)
+    sw      $v1,MID_LINE($s1)
+    sw      $a2,MID_HI($s1)
+#endif
     sw      $t0,STORE_START($s1)
     sw      $t1,FIRST_EIGHT($s1)
     sw      $t2,STORE_END($s1)
@@ -173,8 +263,15 @@ zero_phase_work:
     ld      $s3,24($sp)
     ld      $s4,32($sp)
     ld      $s5,40($sp)
+#ifdef ZERO_CROSSING
+    ld      $s6,48($sp)
+    ld      $s7,56($sp)
+    jr      $ra
+     addiu  $sp,$sp,64
+#else
     jr      $ra
      addiu  $sp,$sp,48
+#endif
     .balign 32
 .Lwarm_end:
     .end zero_phase_work
