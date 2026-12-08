@@ -500,6 +500,39 @@ bit 1 indicates DMA completion, and bits 2 and 3 indicate guard changes.
 A failed installed-memory DMA
 control is a difference.
 
+
+## Topology-qualified RDRAM TYPE
+
+Select the `tas-mini-sc64-nec-expansion` profile for the measured
+TAS-Mini NTSC SummerCart64 direct setup with 8 MiB and NEC
+manufacturer word `00000500`, or for an emulator replay of that
+setup. The exact TYPE expectation on this profile is `B4190010`.
+Other boards need their own measurements and qualification.
+
+The host checker uses the defined unicast read in #1244, the
+before/after unicast controls around the broadcast store in #1278,
+the broadcast read with its unicast control in #1279, and the cached
+read with its uncached control in #1281. It checks all seven raw
+words even if the paired values agree with each other. It verifies
+the #160 memory size and #1244 device ID and manufacturer as
+separate topology witnesses.
+
+The same checker accepts a version-3 RAM1 packet from the gated
+MODE companion. It checks all four reciprocal TYPE samples per
+selector on the four-selector profile after validating the existing
+schedule, MI mode and scratch restoration controls. #1295 separately
+checks REF_ROW reads and writes.
+
+```sh
+python3 -B tools/check_rdram_type.py console.txt --profile tas-mini-sc64-nec-expansion
+python3 -B tools/check_rdram_type.py report.bin --profile tas-mini-sc64-nec-expansion
+```
+
+The JSON includes each exact word and its XOR against the measured
+value. The command exits with status 1 for a TYPE mismatch and status
+2 for an unsupported or incomplete capture.
+[Console qualification](qualification.md#topology-qualified-rdram-type)
+
 ## Original-console observations
 
 One cold NTSC N64 boot with an Expansion Pak and EverDrive X7 returned
