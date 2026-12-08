@@ -1191,6 +1191,56 @@ SC64 frames, native packets and default-suite comparison are in
 `Accu64Validation/runs/9ca8ef1b7d266756d2e7be5c7a4173bef26755bd68eb8f0320c18ad72eb8ca28/`.
 [Fixture and decoder](rsp.md#staged-addresses-on-a-drained-rd_len-reload)
 
+## Scalar RSP loads before IMEM DMA
+
+Standalone ROM
+`130fc356de6eb04a8f6c894d51053366641ff2857ebfeab29d882922b93c9400`
+uses libdragon `e356bf3f56f7`. The console setup is a direct
+SummerCart64 NTSC boot with an Expansion Pak and four neutral controllers.
+The fixture offers one `F80`-byte row at local `1080`.
+These are the results for the authored DMEM pattern.
+
+| Scalar load | Saved word | Staged DRAM | Final DRAM |
+| --- | ---: | ---: | ---: |
+| LH at `032` | `FFFF83B4` | `02D000` | `02DF80` |
+| LW at `032` | `83B42656` | `024000` | `024F80` |
+| LW at `030` | `51C283B4` | `028000` | `028F80` |
+| LW at `032`, supplied source | `83B42656` | `024000` | `024F80` |
+
+Both independent cold boots passed all 24 arms. The final MEM and
+two LEN aliases are `1000/FF8/FF8` in each arm. The CPU's late-only,
+warmed sham and cursor-poll visits agree on those values, the
+expected IMEM and DMEM, both bank guards, and raw MI.SP. The live
+terminal STATUS is `040`, with MI.SP clear before and after the
+subsequent RSP self-HALT.
+
+Both boots saw BUSY in all eight polling visits. The first BUSY
+sample apertures span +135…265 Count on cold A and +134…265 on
+cold B. The first drained samples span +528…809 and +528…801,
+respectively. The supplied-source minus derived-LW completion
+brackets overlap zero in all four reciprocal pairs. The polled
+register bundle takes +69…78 Count more than its warmed sham
+on cold A and +69…77 on cold B. Timing is retained separately from
+the functional results and depends on the observation aperture.
+
+Three replays each on ares executable `1488bc69c437` and Mupen
+core `8e78078066b8` under reference lock `f48b11acb7a1` match
+the functional results and memory hashes. For unaligned LW, the
+matched first-drained sample is −314…−132 Count in ares minus
+hardware and −620…−438 in Mupen minus hardware. The ares visits
+show BUSY. The Mupen visits already show the drained tuple at the
+first sample. These are signed observation intervals with the
+same polling schedule.
+
+The two default cold runs on baseline `7b72003` and candidate
+`8c56682` matched all 873 outcomes by ID. Their loadable payloads
+differ only in the displayed revision. The exact ROMs, raw SC64
+frames, reference identities, and per-visit signed comparisons
+are in
+`Accu64Validation/runs/130fc356de6eb04a8f6c894d51053366641ff2857ebfeab29d882922b93c9400/`.
+
+[Fixture and decoder](rsp.md#scalar-lh-and-lw-before-an-imem-read)
+
 ## Late FullSync after an acknowledged list
 
 Two cold direct SummerCart64 NTSC boots of standalone ROM
