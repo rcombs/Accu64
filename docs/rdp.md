@@ -3570,8 +3570,10 @@ Send `RUN 1109 latches` before the stalled control and then `RAW 1109`.
 This separate packet uses the same healthy mapped primary with FREEZE
 set before START and END. A pending successor spans three guarded
 marker blocks. Each possible START begins at an independent setup.
-Both the short and long endpoints contain a FullSync. The RSP BREAK
-and raw MI.SP ACK occur while the first successor pair is held.
+Each arm places one FullSync at its selected short or long
+endpoint. The sham and overwrite lists share the same successor
+bytes. The RSP BREAK and raw MI.SP ACK occur while the first
+successor pair is held.
 
 The overwrite visit makes two uncached stores while frozen. One
 changes the original fill-color operand inside the observed CURRENT

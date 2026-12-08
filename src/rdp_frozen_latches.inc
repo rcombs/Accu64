@@ -58,6 +58,7 @@ static void latch_sample(struct latch_trial *r, unsigned edge, uint32_t epoch)
 
 static void build_latch_successor(struct latch_trial *r)
 {
+    const unsigned sync_block = r->mode == LATCH_REPLACE ? 1 : 2;
     for (unsigned i = 0; i < 3; ++i) {
         struct latch_surface *const s = &latch_storage.surface[i];
         for (unsigned word = 0; word < MARK_WORDS; ++word) {
@@ -69,7 +70,7 @@ static void build_latch_successor(struct latch_trial *r)
         const uint32_t block[LATCH_WORDS] = {
             0xe7000000, 0, 0xff180003, bus(s->pixel), 0xed000000, 0x00010004,
             0xef300000, 0, 0xf7000000, latch_colors[i], 0xf6000000, 0,
-            i ? 0xe9000000 : 0, 0,
+            i == sync_block ? 0xe9000000 : 0, 0,
         };
         memcpy(latch_storage.commands[i], block, sizeof block);
     }
@@ -213,8 +214,7 @@ static void run_latch_trial(struct latch_trial *r, unsigned mode)
     const struct latch_edge *const end = &r->edge[LATCH_DRAINED];
     const struct latch_edge *const done = &r->edge[LATCH_DONE];
     if (!r->irq_hi || !(r->edge[LATCH_DP_RAW].queue.mi & MI_DP) ||
-        (r->edge[LATCH_DP_ACK].queue.mi & (mode == LATCH_REPLACE ? MI_SP_DP : QUEUE_MI_SP)) ||
-        (done->queue.mi & MI_SP_DP) ||
+        (r->edge[LATCH_DP_ACK].queue.mi & MI_SP_DP) || (done->queue.mi & MI_SP_DP) ||
         (end->queue.status & (DPC_BUSY | PIPE_BUSY | FREEZE_BIT)) ||
         end->queue.current != (mode == LATCH_REPLACE ? r->end2 : r->end1))
         r->failed |= BAD_RELEASE;
