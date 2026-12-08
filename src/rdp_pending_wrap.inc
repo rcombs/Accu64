@@ -1,6 +1,12 @@
+#define FIXTURE_BUFFER(name) ACCU_PROBE_BUFFER(name)
+#define FIXTURE_CLEAR(name) ACCU_PROBE_CLEAR_BUFFERS(name)
+
+#include "probe_devices.h"
+#include "probe_capture.h"
+#include "rdram_fixtures.h"
+
 #include <libdragon.h>
 #include <stdint.h>
-#include <usb.h>
 
 enum {
     MAGIC = 0x52505731, VISITS = 4, MODES = 5,
@@ -32,7 +38,7 @@ static _Alignas(2048) struct {
     _Alignas(2048) uint32_t prime[64];
     _Alignas(64) uint16_t color[WIDTH * HEIGHT + GUARDS * 2];
     _Alignas(64) uint16_t depth[WIDTH * HEIGHT + GUARDS * 2];
-} arena;
+} arena FIXTURE_BUFFER(PROBE_WORKSPACE);
 
 struct bracket { uint32_t lo, hi; };
 struct offer { struct bracket count; uint32_t address, value; };
@@ -46,12 +52,14 @@ struct trial {
     struct state state[POINTS];
     struct event event[EVENTS];
 };
-static _Alignas(16) struct {
+struct rdp_pending_wrap_report {
     uint32_t magic, version, ready, setup, tv, attempts, visits, modes;
     uint32_t old_start, lower, old_bytes, next_bytes, frame, depth, cleared_old, cleared_next;
     uint32_t entry_sp, entry_dp, entry_mi, entry_ai, entry_ai_len, entry_pi, entry_si, entry_vi;
     struct trial trial[VISITS][MODES];
-} report;
+};
+#define report (*(struct rdp_pending_wrap_report *)ACCU_SCRATCH(probe_packet))
+_Static_assert(sizeof report <= ACCU_probe_packet_BYTES, "Probe packet scratch capacity");
 _Static_assert(sizeof(struct state) == 36 && sizeof(struct trial) == 848, "USB trial layout");
 _Static_assert(sizeof report == 17056, "USB packet layout");
 
@@ -321,8 +329,16 @@ static bool quiet(void)
     return wraps == 2;
 }
 
-int main(void)
+static void test(struct accu_result *result)
 {
+    if (get_tv_type() != TV_NTSC) {
+        accu_skip(result, ACCU_SKIP_TARGETED);
+        return;
+    }
+    if (!accu_probe_claim_rdp_sp_video(result))
+        return;
+    FIXTURE_CLEAR(PROBE_WORKSPACE);
+    memset(&report, 0, sizeof report);
     report.magic = MAGIC;
     report.version = 1;
     report.tv = get_tv_type();
@@ -334,7 +350,7 @@ int main(void)
     report.next_bytes = NEXT_WORDS * 4;
     report.frame = bus(arena.color + GUARDS);
     report.depth = bus(arena.depth + GUARDS);
-    disable_interrupts();
+    C0_WRITE_STATUS(C0_STATUS() & ~1u);
     uint32_t saved[VI_REGS];
     for (unsigned i = 0; i < VI_REGS; ++i)
         saved[i] = vi[i];
@@ -377,10 +393,9 @@ int main(void)
           SP_WSTATUS_CLEAR_BROKE | SP_WSTATUS_CLEAR_SIG1 | SP_WSTATUS_CLEAR_SIG2;
     *mi_mode = 0x800;
     sync_bus();
-    enable_interrupts();
     report.ready = 1;
     data_cache_hit_writeback(&report, sizeof report);
-    if (usb_initialize())
-        usb_write(DATATYPE_RAWBINARY, &report, sizeof report);
-    for (;;) {}
+    data_cache_hit_writeback(&report, sizeof report);
+    accu_probe_capture(PROBE_ID, &report, sizeof report);
+    accu_exact(result, report.setup, 0);
 }
