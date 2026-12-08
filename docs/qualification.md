@@ -2600,6 +2600,67 @@ The second boot's #1144 immediate snapshot shows
 `270318/270310/062`, followed by a held `270318/270318/062` and
 successful FullSync.
 
+### Exact 48-byte row 13 at matched launch phase
+
+Standalone ROM
+`35f56397ee2fde1a93e9b5b752124b9d41465aefc585e3601fe32037ea9e86a6`
+ran 336 arms per boot on two direct SummerCart64 cold starts
+with NTSC, Expansion Pak and four neutral ports. Both passed the
+device, geometry, code and guard checks. Both visited each phase
+and Count half at every matched opening age in each reciprocal visit.
+The opening-age brackets covered the requested age in 160 and 158
+trials respectively. The DPC stayed at `A8` with CURRENT zero.
+
+The uncached 19-word body and its original inner Count sequence match
+the earlier physical X7 and direct SC64 cartridges, which reported
+264 and 270 inner Count at halfline 114. Their subline opening ages
+and Count halves were unobserved. The prior 5% comparison and the
+independent four-repeat 16-byte phase ROM retain their original scope.
+The earlier Accu64 `66b82ba1` ROM rebuild is byte-identical to its archive.
+
+| Opening age (Count) | H_START | N64 inner Count | N64 cached outer Count | N64 outer CPU cycles |
+| ---: | --- | ---: | ---: | ---: |
+| +596 | Zero | 231 | 315–322 | 630–643 |
+| +596 | Visible | 264–279 | 349–386 | 697–772 |
+| +666.5 | Zero | 231 | 315–321 | 630–643 |
+| +666.5 | Visible | 264–295 | 365–393 | 729–787 |
+
+The inner measurements are architectural Count readings. The cached
+outer bracket encloses the call and return. Its half-resolved duration
+is reconstructed from the opening and closing cached Count stamps.
+The launch half describes the cached caller. The separate VI_CURRENT
+bracket bounds the opening age and the CPU-cycle phase is matched
+within each boot. The two ages refer to overlapping observed bounds
+at +596 and +666.5 Count.
+
+Both cold runs resolve positive visible-minus-closed timing in the
+inner and cached outer brackets. The pooled signed intervals are
++33…+48 inner and +31…+71 outer Count near +596, and +33…+64
+inner and +47…+78 outer near +666.5. The visible cached-half
+contrasts span both signs in each boot. The delay also appears
+in the half-resolved outer CPU-cycle count, establishing elapsed
+scanout delay beyond one-Count reporting quantization.
+
+The sealed ares executable `be161b0a` and the quiet-SP-only
+relink `bea25664`, under lock `610540fd`, cover both ages and
+give the same absolute timing ranges. Each records 231 inner and
+315–316 outer Count with H_START zero and 250–251 inner and
+341–342 outer Count with H_START visible. The visible shortfall
+also appears in the cached outer bracket. The selected Mupen core
+`909f7225` passed the functional checks. Its actual opening-age
+brackets missed both requested ages on this grid, so its
+231 inner and 315 outer Count are retained as unmatched samples.
+
+The ROM-hash archive retains the two cold packets and USB wire,
+the separate scout, the original X7 and SC64 receipts, all three
+native packets with build identities, the raw Count and VI
+brackets, and signed comparisons by age, visit and phase.
+The default cold startup gate from `45db286` to `4427bf3`
+matched all 873 outcomes on the same console. The default
+loaded payload differs only in the displayed revision.
+
+[Fixture and decoder](memory-map.md#exact-48-byte-row-13-at-matched-launch-phase).
+
 ## MI INIT_MODE command readback
 
 Standalone ROM
