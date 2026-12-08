@@ -959,6 +959,40 @@ python3 tools/check_cache_victim_window.py report.bin --check
 
 [Console qualification](qualification.md#split-cache-victim-demand-and-return-windows)
 
+#### Phase-matched early and late cache-victim windows
+
+The standalone `cache-victim-phase.z64` keeps the fixed code address,
+arena, preloaded one- and two-miss schedules, silent PCM buffer and
+both store slots. Two reciprocal visits cross closed and visible
+H_START, enabled-empty and active AI, and clean and dirty initial
+victims. The warmed assembly starts at requested Count ages +1008,
++1344 and +1760 from the high end of the halfline 116 edge bracket.
+
+The bulk arm has no internal Count reads. The other arms use the
+same three split templates as each other at either the fifth or
+505th step, after four or 504 ordinary steps. One closing stamp
+per launch is before walker 1, before walker 2, or after walker 2
+returns. The JSON retains absolute clean and dirty Count values
+for the full walk, the prelude and each split. Subtraction of
+separate matched closing cuts gives the walker service estimates.
+
+Signed contrasts include clean two-minus-one, dirty-minus-clean
+at each miss count, and the change in dirty-minus-clean from one
+to two misses. A match requires intersecting beam-relative outer
+start brackets. Active AI also requires the same pre-walk AI_LEN
+and intersecting audio-relative sample and start brackets. Those
+samples bracket outer DMA progress. The inner Count stamps do not
+sample AI or VI during the walk. The JSON retains unmatched rows
+and flags their alignment in reference comparisons.
+
+```sh
+gmake -C tests/cache_victim_walk N64_INST=/path/to/libdragon cache-victim-phase.z64
+python3 -B tools/check_cache_victim_phase.py report.bin \
+  --against cold-a/report.bin --against cold-b/report.bin --json decoded.json
+```
+
+[Console qualification](qualification.md#phase-matched-early-and-late-cache-victim-windows)
+
 ## CPU parser and weighted pointer traversal
 
 Build with `gmake ACCU64_CPU_TRAVERSAL=1` and select ID 1018
