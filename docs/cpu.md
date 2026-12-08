@@ -913,6 +913,56 @@ rejection or timeout can leave zero measured Count intervals.
 [AI startup qualification](qualification.md#quiet-refill-ai-startup)
 [Console qualification](qualification.md#clean-refills-across-2-kib-rdram-pages)
 
+
+### Sustained four-word clean refills
+
+ID 1505 runs in the main ROM on NTSC with an Expansion Pak. It times
+four integer loads and four dependent signature updates per line.
+The immediate and three-slot-spaced templates execute at the same
+cached address. The load, branch and Count instruction PCs are
+identical. The instruction stream is primed and the timed body has
+no MMIO, stack accesses or data stores.
+
+The long cold arm reads 65,536 contiguous 16-byte lines at physical
+`500000` with refresh enabled. The resident control executes the
+same 65,536 iterations over 256 primed lines. A 256-line crossing
+and four 64-line layouts run with refresh on and with a bounded
+refresh pause. The small ordered and interleaved visits use the
+same addresses, rotating between two 32-line halves. The partner
+starts at `500800` for the adjacent layout and `502800` for the
+nonadjacent layout, preserving cache indices and low row offsets.
+
+Before measuring, the guest crosses a field with the vertical
+aperture empty and stops VI. It checks idle DMA and an empty AI
+queue. Every arm starts with invalidated D-cache indices, primes
+the resident footprint when applicable, and reads a fixed uncached
+word in a separate page before starting Count. The short refresh
+pause is bounded to 24,000 Count, checked by register readback, and
+followed by at least 45 ms of recovery. Cleanup restores refresh and
+device state on faults.
+
+The guest checks the result signature, final word and address,
+iteration count, full backing pattern, guards and copied code.
+The ROM scores resident duration, the cold-minus-resident excess,
+the long consumer contrast, the short refresh contrast and the
+interleaving penalty with refresh paused. With refresh enabled the
+ordered and interleaved refill costs are scored individually. Their
+signed difference retains the observed refresh-phase spread.
+The result bits `0x20` through `0x200`
+identify resident, long, short, refresh and page-order timing failures.
+Capture `RAW 1505` after the startup batch or immediately after
+`RUN 1505`.
+
+```sh
+python3 -B tools/check_refill_stream.py report.bin > decoded.json
+```
+
+The packet retains opening and terminal Count, the raw refresh
+words and gate interval, and the absolute timings. The decoder
+reports cold-minus-resident, immediate-minus-spaced, refresh
+off-minus-on and interleaved-minus-ordered signed differences.
+[Console qualification](qualification.md#sustained-four-word-clean-refills)
+
 ## D-cache index writeback and invalidate timing
 
 IDs 32–35 cover 0, 16, 128 and 512 dirty lines. The guest primes
