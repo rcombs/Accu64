@@ -532,6 +532,43 @@ static bool first_extension_prefix(const struct sample *s, uint32_t prologue)
            !(s->current & 7u) && s->status == 0x1e8;
 }
 
+static bool first_extension_pair(const struct sample *s, uint32_t base, uint32_t write)
+{
+    return s->current == base + 0x78 && s->status == 0x1e8 && s->ticks.hi - write <= 128;
+}
+
+static bool first_extension_later_pair(const struct sample *s, uint32_t base, uint32_t write)
+{
+    return s->current == base + 0x118 && (s->status & ~(START_GCLK | TMEM_BUSY)) == 0x160 &&
+           s->ticks.hi - write <= 192;
+}
+
+static void offer_first_extension(struct offer *o, struct sample *retry, uint32_t start,
+                                  uint32_t base, uint32_t prologue)
+{
+    const uint32_t target = o->target, end = o->end;
+    wait_until(start, target - PRE_OFFER);
+    o->before = observe(start);
+    wait_until(start, target);
+    const uint32_t write = TICKS_READ() - start;
+    dpc[DPC_END] = end;
+    dma_barrier();
+    const uint32_t issued = TICKS_READ() - start;
+    const struct sample after = observe(start);
+    if (first_extension_prefix(&after, prologue)) {
+        /* Watch through the prefix before publishing the offer to the trace. */
+        struct sample next;
+        do {
+            next = observe(start);
+        } while (next.ticks.hi - write < 192 && next.end == end && !(next.mi & MI_DP) &&
+                 next.current <= base + 0x118 && !first_extension_pair(&next, base, write) &&
+                 !first_extension_later_pair(&next, base, write));
+        *retry = next;
+    }
+    o->write = (struct bracket){write, issued};
+    o->after = after;
+}
+
 static bool measure_first(struct first_trial *t, bool freeze)
 {
     struct trial *r = &t->stream;
@@ -565,12 +602,7 @@ static bool measure_first(struct first_trial *t, bool freeze)
     const uint32_t start = TICKS_READ();
     offer_end(&r->offers[0], start);
     struct offer *first = &r->offers[1];
-    offer_end(first, start);
-    /* The first CURRENT read may see only a prefix of the new fetch.
-     * Save that sample and require a calibrated state on the retry. */
-    const bool prefix = first_extension_prefix(&first->after, ends[0]);
-    if (prefix)
-        t->first_retry = observe(start);
+    offer_first_extension(first, &t->first_retry, start, r->from, ends[0]);
     write_status(&t->hold, start, HOLD_AT, freeze ? SET_FREEZE : 0);
     offer_end(&r->offers[2], start);
     wait_until(start, HELD_AT);
@@ -606,12 +638,9 @@ static bool measure_first(struct first_trial *t, bool freeze)
     /* A prefix followed by the calibrated later state can bracket
      * the 10-qword state without observing it directly. */
     const struct sample *pair = t->first_retry.ticks.hi ? &t->first_retry : &first->after;
-    const bool first_pair = pair->current == r->from + 0x78 && pair->status == 0x1e8 &&
-                            pair->ticks.hi - first->write.lo <= 128;
-    /* START_GCLK and TMEM_BUSY can vary in the later retry sample. */
-    const bool skipped_pair = t->first_retry.ticks.hi && prefix &&
-                              pair->current == r->from + 0x118 && (pair->status & ~(START_GCLK | TMEM_BUSY)) == 0x160 &&
-                              pair->ticks.hi - first->write.lo <= 192;
+    const bool first_pair = first_extension_pair(pair, r->from, first->write.lo);
+    const bool skipped_pair = t->first_retry.ticks.hi &&
+                              first_extension_later_pair(pair, r->from, first->write.lo);
     if ((!first_pair && !skipped_pair) || pair->end != first->end || (pair->mi & MI_DP))
         r->failed |= FIRST_PAIR;
     if (!(successor->after.status & COMMAND_BUSY) ||
