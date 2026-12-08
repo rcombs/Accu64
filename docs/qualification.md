@@ -1,5 +1,51 @@
 # Console qualification
 
+## Topology-qualified RDRAM TYPE
+
+The opt-in [TYPE checker](memory-map.md#topology-qualified-rdram-type)
+checked both independent direct NTSC SummerCart64 cold boots
+retained under `7ca8326d640f27e22596c5391b5643c11908fdd33b9272b0e00e7cbb7f261822`.
+Each reported 8 MiB, first device ID `00000000` and manufacturer
+`00000500`. All seven TYPE observations across #1244, #1278,
+#1279 and #1281 returned `B4190010`. The tagged #1278 broadcast
+store preserves that word on both sides of the write.
+
+The two independent JP post-copy packets were checked again for
+CRC-32 and MI read-mode restoration. Both reported `B4190010`
+and manufacturer `00000500` at all four views, spaced by `0x800`.
+One inherited refresh during calibration and the other suspended
+it. Both have refresh enabled at the sample. The device ID
+readbacks repeat in pairs.
+
+The gated-unicast ROM rebuilt to
+`8f085b649da7bdaa734d88a5a5e0310fba1e94872997808415a92cde422eba6b`.
+Its version-3 MODE packet retains four reciprocal visits per
+selector and passes the existing MI, MODE schedule and scratch
+restoration checks on two cold direct SC64 boots and both native replays.
+
+| Gated read source | TYPE in all 16 reads | XOR against N64 |
+| --- | --- | --- |
+| Both direct SC64 cold boots | `B4190010` | `00000000` |
+| Selected ares executable `1488bc69c437` | `B4190010` | `00000000` |
+| Selected Mupen core `8e78078066b8` | `B5190010` | `01000000` |
+
+The native packets use lock `f48b11acb7a1`. The 6102 loader's
+size mask ignores bit 24. Its later TYPE/manufacturer branch
+uses the raw words for the per-device RAS interval decision.
+This qualification measures TYPE independently of #1295's
+separately gated REF_ROW operation. It applies to the measured
+TAS-Mini setup.
+
+The archive `Accu64Validation/runs/rdram-type-8f085b64/` keeps
+the verified transcript and packet identities, loaded native
+components, independently rechecked JP receipts and TYPE results.
+
+The current baseline `0f28780` and candidate `b3c44d7` each
+passed the seven TYPE checks and matched all 873 default outcomes
+by ID on separate cold boots. Their loadable ROM data differ only
+in the seven displayed revision bytes.
+
+
 ## Preposted graphics at the second VI deadline
 
 The [preposted graphics companion](rdp.md#preposted-graphics-at-the-second-vi-deadline)
