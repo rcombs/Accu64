@@ -197,6 +197,15 @@ Save the complete USB transcript and run
 difference, use `--allow-everdrive-boot ID` with that specific boot row.
 See [console qualification](qualification.md) for recorded hardware runs.
 
+Treat unexpected skips as failures in regression and repeatability checks.
+Report an unexpected skip that occurs in both the baseline and candidate as a
+pre-existing failure. Report passing test rows separately from the verdict for
+the batch.
+
+Before landing, the rebased candidate must pass a warm `ALL` rerun of the
+full default suite on original hardware. Run it after the cold startup batch
+without resetting the console or changing the test selection.
+
 To check repeatability, capture the startup report, send `ALL` at least
 twice, then send `SHUFFLE 1`, `SHUFFLE 3735928559` and `SHUFFLE 1`, waiting
 for each batch to finish. Save those full batches in one transcript and run
