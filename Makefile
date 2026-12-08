@@ -15,7 +15,7 @@ N64_ROM_TITLE := "Accu64"
 N64_ROM_CATEGORY := D
 N64_ROM_REGIONFREE := true
 N64_ROM_CONTROLLER1 := n64
-N64_ROM_HEADER ?= build/accu64-ipl3.z64
+override N64_ROM_HEADER := build/accu64-ipl3.z64
 N64_TOOLFLAGS += --size 2M
 
 # Keep half a MiB for the SDK stack, framebuffers and runtime allocations.
@@ -119,7 +119,7 @@ build/accu64-ipl3.z64: tools/prepare_boot_probe.py src/boot_ipl3.h tests/boot_rd
 	@test -f "$(LIBDRAGON_CHECKOUT)/boot/ipl3.c" || { echo "Set LIBDRAGON_CHECKOUT to the pinned libdragon source checkout" >&2; exit 1; }
 	@mkdir -p $(@D)
 	rm -rf build/ipl3-source
-	+python3 -B $< prepare-suite "$(LIBDRAGON_CHECKOUT)" build/ipl3-source --n64-inst "$(N64_INST)" --make "$(MAKE)" > build/ipl3.json
+	+python3 -B $< "$(LIBDRAGON_CHECKOUT)" build/ipl3-source --n64-inst "$(N64_INST)" --make "$(MAKE)" > build/ipl3.json
 	cp build/ipl3-source/boot/bin/ipl3_dev.z64 $@
 
 build/rdram_fixtures.ld: linker/rdram_fixtures.ld.S src/rdram_fixtures.h src/test_overlay.h
