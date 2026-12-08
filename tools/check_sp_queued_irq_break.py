@@ -170,7 +170,8 @@ def check(report):
             require(points[label]["status"] & (SIG12 | HALT_BROKE | INTR_BREAK) == want,
                     "break", f"unexpected SIG1/SIG2, INTR_BREAK or HALT/BROKE at {label}")
         before, first, second, final = (points[k] for k in ("before", "first", "second", "after_drain"))
-        require(before["pc"] == 0x780 and final["pc"] == (0x7f8 if breaking else 0x804),
+        stopped = (0x7f8,) if breaking else (0x804, 0x808)
+        require(before["pc"] == 0x780 and second["pc"] == final["pc"] and final["pc"] in stopped,
                 "break", "unexpected SP PC at release or after drain")
         require(not before["status"] & DMA_FLAGS and not final["status"] & DMA_FLAGS, "dma",
                 "DMA was active before release or after drain")

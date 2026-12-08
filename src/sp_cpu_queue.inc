@@ -14,6 +14,7 @@ enum {
     MAGIC = 0x53435131, VISITS = 2, BINARY = 2,
     PRIMARY_WORDS = 512, WATCHED = 0x7f8, RESULT_WORDS = 16,
     LIMIT = 5000000, MI_SP = 1, IP2 = 0x400, SETUP = 1, BREAK_TIMEOUT = 2,
+    BAD_RESULT = 8,
     LOCAL_GUARD = 1, PRIMARY_DATA = 2, NEXT_DATA = 4, NEXT_SOURCE = 8,
 };
 #ifdef ACCU64_INCOMING_FULL
@@ -262,6 +263,50 @@ static void measure(struct trial *t, unsigned shape, bool load, arm_t arm)
 #endif
 }
 
+static bool drained(const struct owner *o, unsigned mem, uint32_t dram, unsigned len)
+{
+    return o->mem == mem && o->dram == dram && o->rd == len && o->wr == len && !(o->busy | o->full);
+}
+
+static bool fifo(const struct owner *o, bool full)
+{
+    return (o->status & FIFO) == (SP_STATUS_DMA_BUSY | (full ? SP_STATUS_DMA_FULL : 0)) &&
+           o->busy == 1 && o->full == (unsigned)full;
+}
+
+static bool valid_trial(const struct trial *t, bool load, arm_t arm)
+{
+    const struct owner *before = &t->rsp[0];
+    if (!fifo(before, false) || ((before->mem | before->dram) & 7) ||
+        before->mem < 0x1000 || before->mem >= 0x1800 || before->dram < report.source ||
+        before->dram >= report.source + 2048 || (before->rd | before->wr) >> 20 ||
+        t->guards || (t->terminal.status & (FIFO | 3)) != 3 || t->pc != report.retired_pc ||
+        t->done != DONE_TAG || !(t->raw_mi & MI_SP) || !(t->cause & IP2) ||
+        (t->ack & MI_SP) || (t->ack_cause & IP2) || t->value != (load ? report.expected : 0))
+        return false;
+#ifdef ACCU64_INCOMING_FULL
+    (void)arm;
+    if (!fifo(&t->rsp[1], true) || !fifo(&t->rewritten, true) ||
+        !drained(&t->terminal, DMEM_TARGET + 64, report.successor + 64, 0xff8) ||
+        !drained(&t->reused, DMEM_TARGET + 8, report.successor + 8, 0xff8) ||
+        !t->reuse.hi || (t->reuse_mi & MI_SP) || t->reuse_guards)
+        return false;
+    for (unsigned i = 0; i < RESULT_WORDS; ++i)
+        if (t->queued_data[0][i] != next_tag(i) || t->queued_data[1][i] != GUARD ||
+            t->reused_data[0][i] != next_tag(i < 2 ? i + 64 : i) || t->reused_data[1][i] != GUARD)
+            return false;
+    return true;
+#else
+    return fifo(&t->rsp[1], arm) &&
+           drained(&t->terminal, arm ? DMEM_TARGET + 64 : 0x1800,
+                   arm ? report.successor + 80 : report.source + 2048, arm ? 0x01000ff8 : 0xff8) &&
+           t->issue.hi <= t->release.lo && t->release.lo <= t->release.hi &&
+           t->release.hi <= t->irq.hi && t->irq.lo <= t->irq.hi &&
+           (load ? t->release.hi <= t->load.lo && t->load.lo <= t->load.hi &&
+                   t->load.hi <= t->irq.hi : !t->load.lo && !t->load.hi);
+#endif
+}
+
 static void test(struct accu_result *result)
 {
     if (get_tv_type() != TV_NTSC) {
@@ -343,5 +388,13 @@ static void test(struct accu_result *result)
     data_cache_hit_writeback(&report, 16);
     data_cache_hit_writeback(&report, sizeof report);
     accu_probe_capture(PROBE_ID, &report, sizeof report);
-    accu_exact(result, report.failed, 0);
+    unsigned failed = report.failed;
+    if (!failed)
+        for (unsigned visit = 0; visit < VISITS; ++visit)
+            for (unsigned shape = 0; shape < SHAPES; ++shape)
+                for (unsigned load = 0; load < BINARY; ++load)
+                    for (unsigned arm = 0; arm < ARMS; ++arm)
+                        if (!valid_trial(&report.trials[visit][shape][load][arm], load, arm))
+                            failed = BAD_RESULT;
+    accu_exact(result, failed, 0);
 }

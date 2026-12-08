@@ -212,6 +212,38 @@ static bool trial(struct row *r)
     return true;
 }
 
+static bool valid_trial(const struct row *r)
+{
+    static const uint32_t scalar[] = {0xffff83b4, 0x83b42656, 0x51c283b4, 0x83b42656};
+    const unsigned slot = r->load == SUPPLIED ? SUPPLIED_SLOT : (r->scalar ^ (r->scalar >> 16)) & (SLOTS - 1);
+    const uint32_t start = report.base + slot * SLOT_BYTES;
+    if (r->scalar != scalar[r->load] || r->staged_local != IMEM_START || r->staged_dram != start ||
+        r->staged_len != DMA_LENGTH || r->done != 0x5ac9 || r->stop_pc != report.stop_pc + 4 ||
+        (r->stop_status & 0xef) != 0xc1 || (r->last.status_lo & 0xef) != 0x40 ||
+        (r->last.status_hi & 0xef) != 0x40 || (r->last.raw_mi | r->raw_mi_after_stop) & 1 ||
+        r->last.local != 0x1000 || r->last.dram != start + DMA_LENGTH + 1 ||
+        r->last.rd_len != 0xff8 || r->last.wr_len != 0xff8 ||
+        r->imem_errors || r->dmem_errors || r->source_errors)
+        return false;
+    for (unsigned i = 0; i < CUTS; ++i) {
+        const struct sample *s = &r->time[i];
+        if (r->observer == POLL) {
+            if ((s->status_lo | s->status_hi) & SP_STATUS_DMA_FULL || (s->raw_mi & 1))
+                return false;
+            if ((s->status_lo & s->status_hi & SP_STATUS_DMA_BUSY) &&
+                (((s->local | s->dram) & 7) || s->local < IMEM_START || s->local >= 0x2000 ||
+                 s->dram < start || s->dram >= start + DMA_LENGTH + 1))
+                return false;
+        } else if (r->observer == SHAM &&
+                   (s->status_lo != dummy[4] || s->status_hi != dummy[4] || s->local != dummy[0] ||
+                    s->dram != dummy[1] || s->rd_len != dummy[2] || s->wr_len != dummy[3] ||
+                    s->raw_mi != dummy[5])) {
+            return false;
+        }
+    }
+    return true;
+}
+
 static void test(struct accu_result *result)
 {
     if (get_tv_type() != TV_NTSC) {
@@ -271,5 +303,9 @@ static void test(struct accu_result *result)
     data_cache_hit_writeback(&report, sizeof report);
     data_cache_hit_writeback(&report, sizeof report);
     accu_probe_capture(PROBE_ID, &report, sizeof report);
-    accu_exact(result, report.setup, 0);
+    unsigned failed = report.setup;
+    for (unsigned i = 0; i < report.completed; ++i)
+        if (!valid_trial(&report.rows[i]))
+            failed |= 4;
+    accu_exact(result, failed, 0);
 }

@@ -28,7 +28,10 @@ enum {
 enum { ARM_QUIET, ARM_BREAK };
 enum { BEFORE, FIRST, FIRST_ACK, CONSUMER, SECOND, SECOND_ACK, AFTER_DRAIN, SAMPLES };
 enum { RELEASE, FIRST_EDGE, ACK_FIRST, CLEAR_OWNER, RESUME, SECOND_EDGE, ACK_SECOND, PROMOTION, DRAIN, EDGES };
-enum { SETUP_FAILURE = 1, FIRST_TIMEOUT = 2, SECOND_TIMEOUT = 4, DRAIN_TIMEOUT = 8 };
+enum {
+    SETUP_FAILURE = 1, FIRST_TIMEOUT = 2, SECOND_TIMEOUT = 4, DRAIN_TIMEOUT = 8,
+    BAD_IRQ = 16, BAD_PC = 32, BAD_OWNER = 64, BAD_DMA = 128, BAD_PAYLOAD = 256,
+};
 
 static volatile uint32_t *const sp_regs = (void *)0xa4040000;
 static volatile uint32_t *const sp_pc = (void *)0xa4080000;
@@ -323,6 +326,106 @@ recover:
     return false;
 }
 
+static bool primary_cursor(uint32_t address, uint32_t base)
+{
+    const uint32_t offset = address - base;
+    return offset / STRIDE < ROWS && offset % STRIDE < ROW_BYTES;
+}
+
+#ifdef SP_QUEUE_DEFERRED
+static bool valid_queue(const struct arm *r, const struct queue_trace *trace, bool breaks, bool defer)
+{
+    const uint32_t post_first[] = {POST, 1, 1, 1, 1, 0, 1};
+    const uint32_t post_second[] = {POST, 2, defer, defer, defer, defer, 1 + defer};
+    const uint32_t get_first[] = {RECEIVE, 1, 1, 1, 0, 1 + (defer && breaks), defer && breaks};
+    const uint32_t get_second[] = {RECEIVE, 2, defer, 0, 0, 1, 0};
+    const uint32_t *const expected[] = {
+        post_first, defer && breaks ? post_second : get_first,
+        defer ? get_first : post_second, get_second
+    };
+    if (trace->count != (breaks ? 4u : 2u))
+        return false;
+    uint32_t previous = 0;
+    for (unsigned i = 0; i < trace->count; ++i) {
+        const struct queue_step *step = &trace->steps[i];
+        if (memcmp(&step->action, expected[i], sizeof post_first) ||
+            previous > step->tick.lo || step->tick.lo > step->tick.hi || !step->tick.hi)
+            return false;
+        previous = step->tick.hi;
+        if (step->action == POST) {
+            const unsigned point = step->event == 1 ? FIRST : SECOND;
+            const unsigned edge = step->event == 1 ? FIRST_EDGE : SECOND_EDGE;
+            if (r->edge[edge].hi > r->point[point].lo ||
+                r->point[point].hi > r->edge[edge + 1].lo ||
+                r->edge[edge + 1].hi > r->point[point + 1].lo ||
+                r->point[point + 1].hi > step->tick.lo)
+                return false;
+        } else if (step->event == 1) {
+            if (step->tick.lo > r->edge[CLEAR_OWNER].lo ||
+                r->edge[CLEAR_OWNER].hi > step->tick.hi ||
+                (defer ? step->tick.lo < r->point[SECOND_ACK].hi : step->tick.hi > r->point[CONSUMER].lo))
+                return false;
+        }
+    }
+    return previous <= r->edge[PROMOTION].hi;
+}
+#endif
+
+static unsigned score(const struct arm *r, bool breaks, bool defer)
+{
+    if (r->failed)
+        return r->failed;
+    unsigned failed = 0;
+    const struct sample *before = &r->point[BEFORE], *done = &r->point[AFTER_DRAIN];
+    for (unsigned i = 0; i < EDGES; ++i)
+        if (!r->edge[i].hi || r->edge[i].lo > r->edge[i].hi)
+            failed |= SETUP_FAILURE;
+    for (unsigned i = 0; i < SAMPLES; ++i) {
+        const struct sample *s = &r->point[i];
+        if (!s->hi || s->lo > s->hi)
+            failed |= SETUP_FAILURE;
+        const bool raised = i == FIRST || (i == SECOND && breaks);
+        if (!!(s->mi & SP_MI) != raised || !!(s->cause & 0x400) != raised)
+            failed |= BAD_IRQ;
+        if (s->owner != (defer ? i != AFTER_DRAIN : i <= FIRST_ACK))
+            failed |= BAD_OWNER;
+        if (i != BEFORE) {
+            const unsigned halt = i < SECOND ? 0 : breaks ? 3 : 1;
+            if ((s->status & 0x343) != (0x340 | halt))
+                failed |= BAD_PC;
+        }
+        if (i > BEFORE && i < AFTER_DRAIN &&
+            ((s->status & SP_DMA) != SP_DMA || !(s->local & 0x1000) ||
+             !primary_cursor(s->dram_lo, r->primary) || !primary_cursor(s->dram_hi, r->primary) ||
+             s->dram_lo > s->dram_hi))
+            failed |= BAD_DMA;
+    }
+    if (r->edge[ACK_FIRST].hi + CONSUMER_WAIT > r->edge[defer ? RESUME : CLEAR_OWNER].lo ||
+        r->edge[RESUME].lo > r->edge[SECOND_EDGE].hi ||
+        (defer ? r->edge[ACK_SECOND].hi > r->edge[CLEAR_OWNER].lo ||
+                 r->edge[SECOND_EDGE].hi > r->edge[ACK_SECOND].lo
+               : r->edge[CLEAR_OWNER].hi > r->edge[RESUME].lo))
+        failed |= BAD_OWNER;
+    /* Quiet HALT reaches either end of its two known NOP slots while IMEM
+       DMA is active. BREAK has a precise retirement PC. */
+    const bool stopped = breaks ? done->pc == BREAK_PC + 4 :
+                         done->pc == QUIET_PC + 4 || done->pc == QUIET_PC + 8;
+    if (r->opcode != (breaks ? BREAK_WORD : 0) || before->pc != ENTRY_PC ||
+        !stopped || r->point[SECOND].pc != done->pc)
+        failed |= BAD_PC;
+    if (((before->status | done->status) & SP_DMA) ||
+        r->point[FIRST].dram_hi >= r->point[SECOND].dram_lo ||
+        done->dram_lo != r->secondary + NEXT_BYTES || done->dram_hi != done->dram_lo ||
+        done->local != NEXT_LOCAL + NEXT_BYTES || done->read_len != 0xff8 || done->write_len != 0xff8)
+        failed |= BAD_DMA;
+    if (r->imem_errors || r->guards[0] != GUARD || r->guards[1] != GUARD)
+        failed |= BAD_PAYLOAD;
+    for (unsigned word = 0; word < NEXT_WORDS; ++word)
+        if (r->payload[word] != payload_word(word))
+            failed |= BAD_PAYLOAD;
+    return failed;
+}
+
 static void test(struct accu_result *result)
 {
     if (get_tv_type() != TV_NTSC) {
@@ -381,10 +484,14 @@ static void test(struct accu_result *result)
     uint32_t failed = report.started != ARMS ? SETUP_FAILURE : 0;
     for (unsigned i = 0; i < report.started; ++i) {
         const struct arm *arm = &report.arm[i];
-        failed |= arm->failed | arm->imem_errors;
-        failed |= arm->guards[0] != GUARD || arm->guards[1] != GUARD;
-        for (unsigned word = 0; word < NEXT_WORDS; ++word)
-            failed |= arm->payload[word] != payload_word(word);
+#ifdef SP_QUEUE_DEFERRED
+        const bool breaks = i < ARMS - 1, defer = i != 0;
+        if (!arm->failed && !valid_queue(arm, &report.queues[i], breaks, defer))
+            failed |= BAD_OWNER;
+#else
+        const bool breaks = i == 0, defer = false;
+#endif
+        failed |= score(arm, breaks, defer);
     }
     accu_exact(result, failed, 0);
 }

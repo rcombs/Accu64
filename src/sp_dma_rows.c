@@ -31,6 +31,7 @@ static volatile uint32_t *const sp = (void *)0xa4040000u, *const pc = (void *)0x
 static volatile uint32_t *const dmem = (void *)0xa4000000u, *const imem = (void *)0xa4001000u;
 static volatile uint32_t *const mi = (void *)0xa4300008u;
 static volatile uint32_t *const dpc = (void *)0xa410000cu;
+static volatile uint32_t *const vi = (void *)0xa4400000u;
 static volatile uint32_t *const ai = (void *)0xa4500000u;
 static volatile uint32_t *const pi = (void *)0xa4600010u, *const si = (void *)0xa4800018u;
 extern const uint32_t producer[], producer_end[], offer_mem[], offer_dram[], offer_len[], after_break[];
@@ -241,6 +242,14 @@ static void test(struct accu_result *result)
 
     C0_WRITE_STATUS(C0_STATUS() & ~1u);
     const uint32_t saved_mask = mi[1];
+    /* A cold batch can leave VI stopped without usable sync geometry.
+       The claim restores these registers after the test. */
+    vi[0] = 0;
+    vi[5] = 0x03e52239;
+    vi[6] = 525;
+    vi[7] = 3093;
+    vi[8] = 0x0c150c15;
+    sync_bus();
     const bool quiet = accu_probe_quiet_video();
     report.initial_sp = sp[4];
     report.initial_dp = *dpc;

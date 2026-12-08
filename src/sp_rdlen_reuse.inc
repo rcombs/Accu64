@@ -17,6 +17,7 @@ enum {
     WRITE_MEM = 1, WRITE_DRAM = 2, WRITE_BOTH = WRITE_MEM | WRITE_DRAM,
     FIRST_LENGTH = 15, RELOAD_LENGTH = 7, STAGE_ONLY = -1, WAIT_LIMIT = 250000,
     MEM = 0, DRAM = 1, RD_LEN = 2, WR_LEN = 3, STATUS = 4,
+    BAD_SETUP = 1, BAD_TIMEOUT = 2, BAD_STATE = 4, BAD_CURSOR = 8, BAD_DATA = 16,
 };
 
 static volatile uint32_t *const sp = (void *)0xa4040000u;
@@ -168,11 +169,52 @@ static bool run_trial(struct trial *t)
     return true;
 }
 
+static bool registers_match(const struct registers *r, bool rsp)
+{
+    return (r->status & 0x6f) == (SP_STATUS_HALTED | (rsp ? SP_STATUS_BROKE : 0)) &&
+           !(r->mi & 1) && (!rsp || r->pc == report.break_pc);
+}
+
+static unsigned check_trial(const struct trial *t, const struct registers *previous)
+{
+    const unsigned mem = t->override & WRITE_MEM ? OVERRIDE : ORIGINAL;
+    const unsigned dram = t->override & WRITE_DRAM ? OVERRIDE : ORIGINAL;
+    unsigned failed = 0;
+    if (!registers_match(&t->staged, t->second_rsp) ||
+        !registers_match(&t->first, t->first_rsp) ||
+        !registers_match(&t->second, t->second_rsp) ||
+        t->first.rd_len != 0xff8 || t->first.wr_len != 0xff8 ||
+        t->second.rd_len != 0xff8 || t->second.wr_len != 0xff8)
+        failed |= BAD_STATE;
+
+    if ((previous && (t->staged.mem != previous->mem || t->staged.dram != previous->dram ||
+                      t->staged.rd_len != previous->rd_len || t->staged.wr_len != previous->wr_len)) ||
+        t->first.mem != local[ORIGINAL] + FIRST_LENGTH + 1 ||
+        t->first.dram != report.dram[ORIGINAL] + FIRST_LENGTH + 1 ||
+        t->second.mem != local[mem] + RELOAD_LENGTH + 1 ||
+        t->second.dram != report.dram[dram] + RELOAD_LENGTH + 1)
+        failed |= BAD_CURSOR;
+
+    for (unsigned b = 0; b < BLOCKS; ++b)
+        for (unsigned w = 0; w < WORDS; ++w) {
+            const uint32_t before = b == ORIGINAL && w >= LEADING_WORDS && w < LEADING_WORDS + 4
+                                    ? tag(1, b, w) : guard(b, w);
+            const uint32_t after = b == mem && w >= LEADING_WORDS && w < LEADING_WORDS + 2
+                                   ? tag(2, dram, w) : before;
+            if (t->before[b][w] != before || t->after[b][w] != after)
+                failed |= BAD_DATA;
+        }
+    if (t->source_errors || t->code_errors)
+        failed |= BAD_DATA;
+    return failed;
+}
+
 static void run(void)
 {
     for (unsigned i = 0; i < producer_end - producer; ++i)
         imem[ENTRY / 4 + i] = producer[i];
     barrier();
+    const struct registers *previous = NULL;
     for (unsigned visit = 0; visit < VISITS; ++visit)
         for (unsigned slot = 0; slot < ORIGINS * MODES; ++slot) {
             const unsigned index = visit & 1 ? ORIGINS * MODES - 1 - slot : slot;
@@ -183,9 +225,11 @@ static void run(void)
             t->second_rsp = origins & 1;
             t->override = mode;
             if (!run_trial(t)) {
-                report.failed = 2;
+                report.failed |= BAD_TIMEOUT;
                 return;
             }
+            report.failed |= check_trial(t, previous);
+            previous = &t->second;
             ++report.completed;
         }
 }
@@ -217,7 +261,7 @@ static void test(struct accu_result *result)
         SP_STATUS_HALTED)
         run();
     else
-        report.failed = 1;
+        report.failed = BAD_SETUP;
     sp[STATUS] = prepare;
     barrier();
 

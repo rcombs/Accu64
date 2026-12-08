@@ -13,7 +13,7 @@
 enum {
     MAGIC = 0x53464131, VISITS = 2, BANKS = 2, MODES = 4, DESTS = 2, WORDS = 8,
     DMEM_LOCAL = 0, IMEM_LOCAL = 0x1ff8, TARGET_WORD = 2, LIMIT = 5000000,
-    MI_SP = 1, BAD_SETUP = 1, BAD_DMA_TIMEOUT = 2, BAD_BREAK_TIMEOUT = 4,
+    MI_SP = 1, BAD_SETUP = 1, BAD_DMA_TIMEOUT = 2, BAD_BREAK_TIMEOUT = 4, BAD_RESULT = 8,
 };
 #define SENTINEL UINT32_C(0x371ec488)
 #define LOCAL_GUARD UINT32_C(0x92d5bb07)
@@ -205,6 +205,48 @@ static void measure(struct trial *t, unsigned bank, unsigned mode)
     t->ack = *mi;
 }
 
+static bool valid_trial(const struct trial *t, unsigned bank)
+{
+    for (unsigned i = 0; i < 3; ++i) {
+        const struct owner *o = &t->rsp[i];
+        if ((o->status & FIFO_STATE) != (i ? FIFO_STATE : SP_STATUS_DMA_BUSY) ||
+            ((o->mem | o->dram) & 7) || o->mem < 0x1000 || o->mem >= 0x1000 + PRIMARY_BYTES ||
+            o->dram < report.primary_addr || o->dram >= report.primary_addr + PRIMARY_BYTES)
+            return false;
+    }
+    const bool pending = (t->pending.owner.status & t->pending.after & FIFO_STATE) == FIFO_STATE &&
+                         t->pending.hi;
+    for (unsigned side = 0; side < DESTS; ++side) {
+        for (unsigned i = 0; i < WORDS; ++i) {
+            const bool written = side == 0 && (i == TARGET_WORD || i == TARGET_WORD + 1);
+            const uint32_t expected = written ? tags[bank ? 3 : 0][i - TARGET_WORD] : seed(side, i);
+            if (t->words[side][i] != expected)
+                return false;
+        }
+        if (pending && (t->pending_words[side][0] != seed(side, TARGET_WORD) ||
+                        t->pending_words[side][1] != seed(side, TARGET_WORD + 1)))
+            return false;
+    }
+    const unsigned mask = 0x1cf;
+    const unsigned drained = 0x40 | SP_STATUS_SIG1; /* INTR_BREAK and SIG1 */
+    const unsigned broke = drained | SP_STATUS_SIG0 | SP_STATUS_HALTED | SP_STATUS_BROKE;
+    const unsigned end = bank ? 0x1000 : 8;
+    const struct sample *const points[] = {&t->drained, &t->broke};
+    for (unsigned i = 0; i < 2; ++i) {
+        const struct sample *s = points[i];
+        if ((s->owner.status & mask) != (i ? broke : drained) ||
+            (s->after & mask) != (i ? broke : drained) || !!(s->mi & MI_SP) != !!i ||
+            s->owner.mem != end || s->owner.dram != report.dest_addr[0] + 8 ||
+            s->owner.rd_len != 0xff8 || s->owner.wr_len != 0xff8)
+            return false;
+    }
+    return !(pending && (t->pending.mi & MI_SP)) && !(t->ack & MI_SP) &&
+           t->done == DONE_TAG && t->retired_pc == 0x910 &&
+           !t->tail_errors && !t->imem_errors && !t->local_errors &&
+           t->release && t->release <= t->drained.lo && t->drained.lo < t->drained.hi &&
+           t->drained.hi <= t->broke.lo && t->broke.lo < t->broke.hi;
+}
+
 static void test(struct accu_result *result)
 {
     if (get_tv_type() != TV_NTSC) {
@@ -263,5 +305,12 @@ static void test(struct accu_result *result)
     data_cache_hit_writeback(&report, 16);
     data_cache_hit_writeback(&report, sizeof report);
     accu_probe_capture(PROBE_ID, &report, sizeof report);
-    accu_exact(result, report.failed, 0);
+    unsigned failed = report.failed;
+    if (!failed)
+        for (unsigned visit = 0; visit < VISITS; ++visit)
+            for (unsigned bank = 0; bank < BANKS; ++bank)
+                for (unsigned mode = 0; mode < MODES; ++mode)
+                    if (!valid_trial(&report.trials[visit][bank][mode], bank))
+                        failed = BAD_RESULT;
+    accu_exact(result, failed, 0);
 }
