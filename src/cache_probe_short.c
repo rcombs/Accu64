@@ -5,11 +5,11 @@
 #include <string.h>
 
 enum {
-    MAGIC = 0x43565331, VERSION = 4,
+    MAGIC = 0x43565331, VERSION = 4, REGION_VERSION = 5,
     LINE = 116, AUDIO_LINE = 104, DEMAND_AGE = 1040,
     VI_REGS = 14, VI_MODE = 0x13016, H_VISIBLE = 0x006c02ec,
     PCM_BYTES = 512, PCM_GUARD = 16, DACRATE = 1520,
-    VISITS = 2, REGIONS = 2, PLACEMENTS = 4, VICTIMS = 2, TEMPERATURES = 2,
+    VISITS = 2, REGIONS = 2, PLACEMENTS = 4, REGION_PLACEMENTS = 2, VICTIMS = 2, TEMPERATURES = 2,
     BAD_VIDEO = 1, BAD_AUDIO = 2, BAD_DEVICE = 4, BAD_DATA = 8, BAD_TIMING = 16,
 };
 enum { AI_ADDR, AI_LEN, AI_CONTROL, AI_STATUS, AI_RATE, AI_BITRATE };
@@ -75,10 +75,11 @@ struct trial {
 struct packet {
     uint32_t magic, version, ready, failed, tv, completed, code, pcm, scan, pcm_errors;
     uint32_t vi[VI_REGS];
-    struct trial trials[VISITS][REGIONS][PLACEMENTS][VICTIMS][TEMPERATURES][GAPS];
+    struct trial trials[];
 };
 #define storage (*(struct packet *)ACCU_SCRATCH(probe_packet))
-_Static_assert(sizeof(struct packet) <= ACCU_probe_packet_BYTES, "Capture capacity");
+_Static_assert(sizeof(struct packet) + VISITS * CELLS * sizeof(struct trial) <= ACCU_probe_packet_BYTES,
+               "Capture capacity");
 _Static_assert(offsetof(struct timing, backing_after) == SHORT_BACKING_AFTER &&
                offsetof(struct timing, issued) == SHORT_PRIMARY_START &&
                sizeof(struct timing) == SHORT_TIMED_BYTES && sizeof(struct trial) == 216,
@@ -128,17 +129,30 @@ static bool matches_audio(volatile const struct trial *t)
            t->after.len && t->after.len <= t->before.len && t->before.len <= PCM_BYTES;
 }
 
-static unsigned measure(volatile struct trial *t, unsigned region, unsigned placement,
+struct addresses { uint32_t old, incoming, demand; };
+
+static struct addresses addresses_for(unsigned region, unsigned placement, bool split_profile)
+{
+    if (split_profile) {
+        static const struct addresses placements[REGIONS][REGION_PLACEMENTS] = {
+            {{0x606af0, 0x5baaf0, 0x4aac80}, {0x506af0, 0x5baaf0, 0x4aac80}},
+            {{0x5baaf0, 0x606af0, 0x4aac80}, {0x6baaf0, 0x606af0, 0x4aac80}},
+        };
+        return placements[region][placement];
+    }
+    const uint32_t local = bases[region];
+    const uint32_t target = placement == PLACEMENTS - 1 ? bases[region ^ 1] : local;
+    return (struct addresses){local + 0x180, local + 0x2180, target + demand_offsets[placement]};
+}
+
+static unsigned measure(volatile struct trial *t, struct addresses addresses,
                         bool dirty, bool hot, struct schedule plan, uint32_t pcm_address, size_t length)
 {
-    uint8_t *const local = accu_expansion_workspace(bases[region], 0x5000);
-    uint8_t *const demand_base = placement == PLACEMENTS - 1
-                                 ? accu_expansion_workspace(bases[region ^ 1], 0x5000) : local;
-    if (!local || !demand_base)
+    uint32_t *const old = accu_expansion_workspace(addresses.old, 16);
+    uint32_t *const incoming = accu_expansion_workspace(addresses.incoming, 16);
+    uint32_t *const demand = accu_expansion_workspace(addresses.demand, 16);
+    if (!old || !incoming || !demand)
         return BAD_DEVICE;
-    uint32_t *const old = (void *)(local + 0x180);
-    uint32_t *const incoming = (void *)(local + 0x2180);
-    uint32_t *const demand = (void *)(demand_base + demand_offsets[placement]);
     seed(old, true);
     seed(incoming, false);
     seed(demand, false);
@@ -216,11 +230,15 @@ void accu_cache_short(struct accu_result *result)
     if (!accu_cache_probe_claim(result))
         return;
 
-    memset(&storage, 0, sizeof storage);
-    data_cache_hit_writeback_invalidate(&storage, sizeof storage);
+    const bool split_profile = accu_cache_short_regions;
+    const unsigned placements = split_profile ? REGION_PLACEMENTS : PLACEMENTS;
+    const unsigned cells = REGIONS * placements * VICTIMS * TEMPERATURES * GAPS;
+    const size_t bytes = sizeof storage + VISITS * cells * sizeof(struct trial);
+    memset(&storage, 0, bytes);
+    data_cache_hit_writeback_invalidate(&storage, bytes);
     volatile struct packet *const r = UncachedAddr(&storage);
     r->magic = MAGIC;
-    r->version = VERSION;
+    r->version = split_profile ? REGION_VERSION : VERSION;
     r->tv = get_tv_type();
     r->code = (uintptr_t)executable;
     r->pcm = PhysicalAddr(pcm_buffer + PCM_GUARD);
@@ -248,8 +266,8 @@ void accu_cache_short(struct accu_result *result)
     unsigned cadence = (unsigned)-1;
     size_t length = 0;
     for (unsigned visit = 0; visit < VISITS; ++visit)
-        for (unsigned step = 0; step < CELLS; ++step) {
-            unsigned arm = visit ? CELLS - 1 - step : step;
+        for (unsigned step = 0; step < cells; ++step) {
+            unsigned arm = visit ? cells - 1 - step : step;
             const unsigned gap = arm % GAPS;
             const struct schedule plan = schedules[gap];
             if (plan.cadence != cadence) {
@@ -265,10 +283,11 @@ void accu_cache_short(struct accu_result *result)
             pair /= TEMPERATURES;
             const bool dirty = pair % VICTIMS;
             pair /= VICTIMS;
-            const unsigned placement = pair % PLACEMENTS;
-            const unsigned region = pair / PLACEMENTS;
-            volatile struct trial *const t = &r->trials[visit][region][placement][dirty][hot][gap];
-            t->failed = measure(t, region, placement, dirty, hot, plan, r->pcm, length);
+            const unsigned placement = pair % placements;
+            const unsigned region = pair / placements;
+            volatile struct trial *const t = &r->trials[visit * cells + arm];
+            t->failed = measure(t, addresses_for(region, placement, split_profile),
+                                dirty, hot, plan, r->pcm, length);
             r->failed |= t->failed;
             r->completed++;
         }
@@ -283,6 +302,6 @@ done:
     sync_bus();
     r->ready = 1;
     sync_bus();
-    accu_probe_capture(CACHE_VICTIM_SHORT, &storage, sizeof storage);
+    accu_probe_capture(CACHE_VICTIM_SHORT, &storage, bytes);
     accu_exact(result, r->failed, 0);
 }
