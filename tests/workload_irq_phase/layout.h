@@ -1,0 +1,22 @@
+#ifndef ACCU64_WORKLOAD_IRQ_LAYOUT_H
+#define ACCU64_WORKLOAD_IRQ_LAYOUT_H
+
+#define LOADS_PER_SLICE 64
+#define PEER_ROUNDS 1024
+#define SP_ROUNDS 2048
+
+#define IRQ_ENTRY 0
+#define IRQ_STATUS 4
+#define IRQ_CAUSE 8
+#define IRQ_EPC 12
+#define IRQ_MI_LO 16
+#define IRQ_MI 20
+#define IRQ_MI_HI 24
+#define IRQ_BEAM 28
+#define IRQ_SP 32
+#define IRQ_ACKED_MI 36
+#define IRQ_BEFORE_ERET 40
+#define IRQ_AFTER_ERET 44
+#define IRQ_EXIT_STATUS 48
+
+#endif
