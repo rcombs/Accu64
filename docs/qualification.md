@@ -1,5 +1,35 @@
 # Console qualification
 
+## Standalone fixture migration
+
+Independent cold boots of `main` at `b1e16be` and the rebased candidate
+at `05789d0` used libdragon `e356bf3f56f7`, the same original NTSC N64
+with Expansion Pak, direct SummerCart64 USB launch and four neutral
+controller responders. Both ROMs ran the full default batch.
+
+| ROM | SHA-256 | Rows | Exact matches | Timings in bounds | Observations | Expected fault | Skips | Complete USB report |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Main | `3ce0b7a27613a3c5a520f13ba0f59796e1108d137273a88e7f034fc18dfade32` | 910 | 383 | 145 | 284 | 1 | 97 | 107.617 s |
+| Candidate | `1e61860b7e559f49bb654ba28fd220cead322cfdacf05c95d2bf7d9243a536c7` | 1,014 | 412 | 145 | 284 | 1 | 172 | 115.088 s |
+
+All 910 existing outcomes matched by ID. All 29 added default checks
+matched, and the 75 added on-demand rows skipped as intended. Timings
+are measured from power-on. In a separate on-demand timing batch, the
+eleven checks selected for the final promotion each reached their USB
+report within 1.7 seconds. The longer #1407, #1418, #1433 and #1437
+sweeps matched in the same batch and remain on demand.
+
+The initial candidate and an instrumented repeat both failed #1405,
+#1462 and #1463 cold. At #1405, the original 192-Count target redirected
+the last eight texels on the cold repeat. The revised 288-Count arm
+checks the same complete-upload outcome at a later append. The SP
+tests now establish a blank NTSC field before starting their DMA.
+All three checks passed in the final default batch and in USB reruns.
+
+The validation archive under the candidate SHA-256 retains both full
+transcripts, the ROMs, the row comparison and the diagnostic captures
+in `migration-landing/`. OBS did not respond to the screenshot preflight.
+
 ## Single-ROM landing and screenshots
 
 Independent cold boots of `main` at `dd5c328` and the rebased candidate
