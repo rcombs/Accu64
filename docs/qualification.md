@@ -5287,6 +5287,162 @@ took 46–106 Count, and the post to foreground receipt took
 The original title measurements bracket a different endpoint
 at kernel handling.
 
+### Phase-matched PI publication at offset 192
+
+ROM `1e05d0b90e93d38a5d95e4c6a451845292a36b5511445cc8339ce72470954ce3`
+passed 144/144 functional arms on each of two independent cold direct
+SummerCart64 boots. The console was NTSC with Expansion Pak and four
+neutral ports. Both boots used a 5.030-second off interval. Every
+planned within-boot comparison had overlapping actual issue-phase
+brackets. The priming transfer led the matched +192 transfer by
+95,061–95,163 Count. The device snapshots show zero AI_LEN and idle AI
+in all tested arms.
+
+These are the pooled +192 issue-to-raw MI.PI intervals from the no-read
+sham, with processor delivery held.
+
+| Launch halfline | Scanout | First transfer, Count | Prior transfer completed, Count |
+| ---: | :--- | ---: | ---: |
+| 208 | H_START zero | 36,541–36,657 | 36,527–36,613 |
+| 208 | Visible | 36,644–36,724 | 36,642–36,757 |
+| 288 | H_START zero | 36,542–36,644 | 36,536–36,631 |
+| 288 | Visible | 36,623–36,753 | 36,628–36,755 |
+
+The last-word tap observed the final value in 11 of 16 +192 visits
+per boot. The other visits retain the last sentinel with no positive
+sample in the aperture. In those 22 observed transitions, the
+last-word-to-raw interval spans −62…+197 Count. No positive tap
+stayed MI.PI-clear on the following read. The tap and sham each
+preserve their actual raw brackets so read perturbation can be
+estimated independently.
+
+When delivery was enabled at issue, the +192 exception-entry Count
+preceded the callback by 288–738 Count and callback preceded foreground
+return by 159–238. Those measures include the vector observations
+and SDK service. All original payload, final cursors, callback count,
+ACK and guard checks passed in both the phase matrix and the version 1
+control.
+
+Scoped pinned ares and Mupen captures passed all 144 functional arms.
+Ares was +12…+355 Count later than the console in all 32 matched
++192 no-read comparisons. Mupen's signed range was −207…+141 Count,
+with 23 overlaps, five early and four late. Component identities,
+native and physical ROMs, signed observer comparisons and the original
+packets are in
+`Accu64Validation/runs/1e05d0b90e93d38a5d95e4c6a451845292a36b5511445cc8339ce72470954ce3/`.
+
+The original version 1 bands still accept all three archived
+standalone captures. In each new full-ROM cold repeat, three
+version 1 first-block +2 blank witnesses put their upper edge
+4–17 Count outside the published band. Both of those archived startup repeats also
+report a #398 difference.
+[Fixture and decoder](memory.md#phase-matched-4-kib-pi-publication-and-delivery)
+
+### Offset-192 PI with a short predecessor and queued PCM
+
+ROM `01fcd3f3420a11fdf35f5f11530c4403d94c4a4495c1bd9fcbbe667b3d8eef0b`
+passed all 96 arms on each of two direct SummerCart64 NTSC cold
+boots with Expansion Pak, four neutral controllers and 5.030 s
+relay off. The leading and measured WR_LEN brackets were separated
+by 38,184–38,295 Count. The measured launch apertures span +533…+651
+Count after the observed edge at halfline 208 or 288. BUSY and FULL
+were set at the queued checkpoints. AI_LEN went from
+1,008 at the early checkpoint to 904 before the measured transfer
+and 696–704 at the final checkpoint. The actual age since the
+second PCM offer was 38,812–39,026 Count at the measured PI offer.
+
+These signed intervals pool reciprocal visits with intersecting
+PI openings. The raw column uses the masked no-read sham.
+
+| Paired contrast | H_START | Issue to raw MI.PI, Count | Issue to normal pre-ACK entry, Count |
+| --- | --- | ---: | ---: |
+| Queued AI minus idle | Zero | −110…+177 | −25…+55 |
+| Queued AI minus idle | Visible | −171…+154 | −33…+79 |
+| Short pair minus isolated | Zero | −190…+105 | −48…+27 |
+| Short pair minus isolated | Visible | −170…+124 | −99…+29 |
+| Visible minus zero | | −38…+287 | +63…+176 |
+
+The raw AI and short-history differences bracket zero in all
+matched shams. Normal delivery has a positive visible-minus-zero
+difference in all 32 matched pairs. At overlapping PI and PCM
+ages, the queued short-history shams span −110…+90 Count with
+H_START zero and −170…+122 visible. The raw data retain each
+specific halfline, observer, age bracket, and AI_LEN.
+
+The final-word tap observed a positive sample in 23/32 and 21/32
+visits. Its publication-to-raw bracket spans −49…+199 Count.
+Every positive tap overlaps its raw MI.PI bracket, and the following
+MI read sees PI pending. The ordinary pre-ACK vector-to-callback interval is 801–937
+Count and callback-to-foreground receipt is 238–367. These
+include the fixture's observer and SDK service. Both buffers
+pass payload, terminal cursor, last word and guards. Every
+measured transfer produces one acknowledged completion.
+
+Both scoped native targets under lock `a49d2fc7` pass all 96
+functional arms. Mupen core `3385d37e` sees zero positive tap
+visits. For the phase-matched normally delivered arms, native
+minus N64 is +5…+95 Count with H_START zero and −115…−5 visible.
+Pinned ares `cf2d580e` is +206…+292 and +77…+195 respectively.
+Its tap sees 6/32 positives. All signed native residuals remain
+available separately from the hardware timings.
+
+The first cold boot also passes the 144-arm long-gap phase
+mode and all 108 published version 1 transfer checks. On that
+boot, the idle short-minus-long raw sham is −109…+99 Count with
+H_START zero and −103…+186 visible at matched issue phases. Each
+history uses its own priming destination and observation schedule.
+Cold B matches all 1,015 default result IDs on unchanged main.
+Cold A differs only in #1464's `BAD_REFERENCE` timing verdict.
+An earlier main capture recorded the same #1464 signature.
+Both contemporary default baseline boots and the additional
+current-main cold boot and four targeted reruns pass #1464.
+The PI topic remains separate pending resolution of the
+default-suite timing difference.
+Exact ROMs, console transcripts, raw packets, source patch,
+component identities and matched comparisons are in
+`Accu64Validation/runs/01fcd3f3420a11fdf35f5f11530c4403d94c4a4495c1bd9fcbbe667b3d8eef0b/`.
+[Fixture and decoder](memory.md#offset-192-pi-with-a-short-predecessor-and-queued-pcm)
+
+### PI-only Cause.IP2 near the final word
+
+ROM `4974a5bb04d0228c4131d686da7e5304ccae70d368329ccb19c98638cc103e51`
+passed all 192 Cause arms on each of two independent NTSC N64 cold
+boots with an Expansion Pak, direct SummerCart64 launch, four
+neutral ports and 5.030 seconds powered off. The same ROM passed
+the original 108 transfers and their published timing checks,
+the 144-arm long-gap phase matrix and the 96-arm PCM matrix.
+
+| Cause observer | Last-clear to first-set IP2, Count | Word or sham aperture, Count |
+| --- | ---: | ---: |
+| Register-only sham | 4–8 | 1–2 |
+| One uncached final-word load | 7–31 | 17–34 |
+
+Of 192 word visits, 109 returned the final word. Twenty-four word
+apertures overlapped the observed IP2 bracket and all 24 returned
+the final word. The packet keeps both brackets and the sampled
+Cause before and after the read. MI and PI were checked outside
+the aperture, and CPU delivery stayed disabled until the final
+pending-state sample.
+
+With AI idle, all 48 phase-matched no-word pairs have a positive
+visible-minus-blank IP2 difference, spanning +67…+254 Count. The
+queued equivalent is positive in 46/48 pairs and spans −76…+272.
+The visible delay is therefore already measurable at IP2 with
+CPU delivery held. The same-ROM ordinary pre-ACK control remains
+separate. The matched tap-minus-sham contrasts contain both signs
+and include the actual tap and PCM-age brackets.
+
+The full cold and warm comparisons against unchanged `5fe8b58`
+preserve all 1,047 result IDs. The exact-ROM repeat completes both
+`ALL` runs and all three documented shuffles with zero unexpected
+results. The first attempt completed cold and both warm batches,
+then stopped after the #1285 save-window marker during its first
+shuffle. The archive keeps that transcript and the earlier
+occurrence of the same marker before the PI Cause change.
+The completed comparison and raw Cause, PCM, phase and default
+packets are retained under the measured ROM hash.
+[Fixture and decoder](memory.md#pi-only-causeip2-near-the-final-word)
+
 ## Fixed-cadence retained mapped DPC work
 
 Standalone ROM
