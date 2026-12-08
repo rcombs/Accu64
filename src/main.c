@@ -66,6 +66,7 @@ enum {
 #define GRID_PITCH 3
 #define SUMMARY_MS 4000
 #define PAGE_MS 3000
+#define STARTUP_SECONDS 5
 #define TEXT_CHUNK_BYTES 2048
 #define COMPLETE_MAGIC 0x41433634
 #define LIST_NAME_COLUMNS 20
@@ -161,6 +162,15 @@ static bool relock_x7(void)
         return false;
     io_write(0x1f808004u, 0);
     return true;
+}
+
+static void clear_idle_pi_interrupt(void)
+{
+    volatile uint32_t *const status = (void *)0xa4600010u;
+    if ((*status & 0xf) == 8) {
+        *status = 2;
+        dma_barrier();
+    }
 }
 
 static void init_display(void)
@@ -262,13 +272,9 @@ static void run_range(unsigned first, unsigned last, bool batch, const uint16_t 
             if (id >= ACCU_ROM_PROBE_FIRST && id < ACCU_ROM_PROBE_END) {
                 /* A completed flashcart transfer can leave raw MI.PI set
                  * between USB commands. The runner owns that idle PI. */
-                volatile uint32_t *const pi_status = (void *)0xa4600010u;
-                if ((*pi_status & 0xf) == 8) {
-                    *pi_status = 2;
-                    dma_barrier();
-                }
+                clear_idle_pi_interrupt();
             }
-            bool relocked = !batch && id == MAP_CART_ROM_WRITE &&
+            bool relocked = id == MAP_CART_ROM_WRITE &&
                             usb_available && relock_x7();
             if (relocked)
                 usb_available = false;
@@ -346,7 +352,8 @@ static void text_line(struct text_chunk *chunk, const char *format, ...)
 
 void accu_memory_map_progress(unsigned id, uint32_t address)
 {
-    if (!usb_available && !isviewer_available)
+    /* Keep debug DMA out of the cold batch. Menu runs can emit progress. */
+    if (!pads_running || (!usb_available && !isviewer_available))
         return;
     struct text_chunk chunk = {0};
     text_line(&chunk, "ACCU64/1 MEMMAPTRY %u %08" PRIx32 "\n", id, address);
@@ -356,7 +363,7 @@ void accu_memory_map_progress(unsigned id, uint32_t address)
 void accu_memory_map_sp_load_armed(unsigned id, uint32_t address, uint32_t pc,
                                    uint32_t opcode, uint32_t status, uint32_t word, uint64_t ram)
 {
-    if (!usb_available && !isviewer_available)
+    if (!pads_running || (!usb_available && !isviewer_available))
         return;
     struct text_chunk chunk = {0};
     text_line(&chunk, "ACCU64/1 MEMMAPARM %u %08" PRIx32 " %08" PRIx32 " %08" PRIx32
@@ -366,7 +373,7 @@ void accu_memory_map_sp_load_armed(unsigned id, uint32_t address, uint32_t pc,
     flush_text(&chunk);
 }
 
-static void publish(void)
+static void publish_pages(void)
 {
     accu_export.ready = 0;
     data_cache_hit_writeback(&accu_export, 16);
@@ -381,7 +388,11 @@ static void publish(void)
     data_cache_hit_writeback(&accu_export, sizeof accu_export);
     accu_export.ready = COMPLETE_MAGIC;
     data_cache_hit_writeback(&accu_export, 16);
+}
 
+static void publish(void)
+{
+    publish_pages();
     if (!usb_available && !isviewer_available)
         return;
     struct text_chunk chunk = {0};
@@ -655,6 +666,32 @@ struct screen_style {
     uint32_t background, label, value, button, warning;
 };
 
+static struct screen_style screen_style(void)
+{
+    return (struct screen_style){
+        .background = graphics_make_color(9, 20, 32, 255),
+        .label = graphics_make_color(169, 196, 224, 255),
+        .value = graphics_make_color(246, 250, 255, 255),
+        .button = graphics_make_color(255, 217, 122, 255),
+        .warning = graphics_make_color(255, 140, 118, 255),
+    };
+}
+
+static const char *version_kind(void)
+{
+    return ACCU64_GIT_HASH[0] ? "Git" : "CRC";
+}
+
+static const char *version_id(void)
+{
+    if (ACCU64_GIT_HASH[0])
+        return ACCU64_GIT_HASH;
+    static char crc[9];
+    if (!crc[0])
+        snprintf(crc, sizeof crc, "%08" PRIX32, io_read(0x10000010));
+    return crc;
+}
+
 static void draw_text(surface_t *screen, const struct screen_style *style,
                       int x, int y, uint32_t color, const char *text)
 {
@@ -667,6 +704,24 @@ static void draw_button(surface_t *screen, const struct screen_style *style,
 {
     draw_text(screen, style, x, y, style->button, button);
     draw_text(screen, style, x + 8 * (strlen(button) + 1), y, style->label, action);
+}
+
+static void draw_splash(surface_t *screen, unsigned seconds)
+{
+    const struct screen_style style = screen_style();
+    char text[40];
+    graphics_fill_screen(screen, style.background);
+    draw_text(screen, &style, 16, 34, style.value, "Accu64");
+    snprintf(text, sizeof text, "%s %s", version_kind(), version_id());
+    draw_text(screen, &style, 16, 50, style.label, text);
+    snprintf(text, sizeof text, "%s starts in %u second%s.",
+             fast_mode ? "FAST suite" : "Default suite", seconds, seconds == 1 ? "" : "s");
+    draw_text(screen, &style, 16, 89, style.value, text);
+    draw_text(screen, &style, 16, 108, style.warning, "Video and audio output will be");
+    draw_text(screen, &style, 16, 120, style.warning, "disabled during testing.");
+    draw_button(screen, &style, 16, 160, "START", "Run now");
+    draw_button(screen, &style, 16, 180, "B", "Skip to main menu");
+    display_show(screen);
 }
 
 static void draw_field(surface_t *screen, const struct screen_style *style,
@@ -808,15 +863,9 @@ static __attribute__((noinline)) void draw_summary(surface_t *screen, const stru
     draw_count(screen, style, 104, 29, summary.total, false);
     if (overlay_failed) {
         draw_text(screen, style, 146, 29, style->warning, "Overlay load error");
-    } else if (ACCU64_GIT_HASH[0]) {
-        draw_text(screen, style, 146, 29, style->label, "Git");
-        draw_text(screen, style, 232, 29, style->value, ACCU64_GIT_HASH);
     } else {
-        static char crc[9];
-        if (!crc[0])
-            snprintf(crc, sizeof crc, "%08" PRIX32, io_read(0x10000010));
-        draw_text(screen, style, 146, 29, style->label, "CRC");
-        draw_text(screen, style, 232, 29, style->value, crc);
+        draw_text(screen, style, 146, 29, style->label, version_kind());
+        draw_text(screen, style, 232, 29, style->value, version_id());
     }
     const struct {
         const char *label;
@@ -854,13 +903,7 @@ static __attribute__((noinline)) void draw_summary(surface_t *screen, const stru
 static void render(surface_t *screen)
 {
     unsigned page = selected / ACCU_PAGE_SIZE;
-    const struct screen_style style = {
-        .background = graphics_make_color(9, 20, 32, 255),
-        .label = graphics_make_color(169, 196, 224, 255),
-        .value = graphics_make_color(246, 250, 255, 255),
-        .button = graphics_make_color(255, 217, 122, 255),
-        .warning = graphics_make_color(255, 140, 118, 255),
-    };
+    const struct screen_style style = screen_style();
     graphics_fill_screen(screen, style.background);
     char text[48];
     draw_text(screen, &style, 210, 10, style.label, "Batch");
@@ -1093,6 +1136,78 @@ static bool usb_command(void)
     return false;
 }
 
+static bool startup_countdown(void)
+{
+    unsigned drawn = 0;
+    const uint32_t start = TICKS_READ();
+    struct text_chunk chunk = {0};
+    text_line(&chunk, "ACCU64/1 STARTUP Accu64 %s %s\n", version_kind(), version_id());
+    flush_text(&chunk);
+
+    for (;;) {
+        /* Leave the received packet for the menu command handler. */
+        if (usb_available && usb_poll())
+            return false;
+        joypad_poll();
+        joypad_buttons_t buttons = joypad_get_buttons_pressed(JOYPAD_PORT_1);
+        if (buttons.b)
+            return false;
+        unsigned elapsed = (uint32_t)(TICKS_READ() - start) / TICKS_FROM_MS(1000);
+        if (buttons.start || elapsed >= STARTUP_SECONDS)
+            return true;
+        unsigned seconds = STARTUP_SECONDS - elapsed;
+        if (seconds != drawn) {
+            surface_t *screen = display_try_get();
+            if (screen) {
+                draw_splash(screen, seconds);
+                drawn = seconds;
+            }
+        }
+        wait_ms(12);
+    }
+}
+
+static __attribute__((noinline)) bool startup(void)
+{
+    enum { CONTROL = 0, CURRENT = 4, VI_REGS = 14 };
+    volatile uint32_t *const vi = (void *)0xa4400000;
+    volatile uint32_t *const mi_mask = (void *)0xa430000c;
+    volatile const uint32_t *const pi_status = (void *)0xa4600010u;
+    uint32_t inherited_vi[VI_REGS];
+    for (unsigned i = 0; i < VI_REGS; ++i)
+        inherited_vi[i] = vi[i];
+    bool inherited_vi_mask = (*mi_mask & 8u) != 0;
+    const bool inherited_pi_pending = (*pi_status & 8u) != 0;
+
+    usb_available = usb_initialize();
+    accu_boot_flashcart = (unsigned char)usb_getcart();
+    isviewer_available = debug_init_emulog();
+    init_display();
+    joypad_init();
+    pads_running = true;
+    if (!startup_countdown())
+        return false;
+
+    /* Drain display fetches and restore the inherited VI setup before
+     * entering the cold batch. */
+    joypad_close();
+    pads_running = false;
+    (void)accu_vi_start_scanout(vi[CONTROL], 0, 0x03ff0000);
+    display_close();
+    accu_vi_stop_scanout();
+    for (unsigned i = 1; i < VI_REGS; ++i)
+        if (i != CURRENT)
+            vi[i] = inherited_vi[i];
+    vi[CONTROL] = inherited_vi[CONTROL];
+    *mi_mask = inherited_vi_mask ? 0x80 : 0x40;
+    dma_barrier();
+    /* The startup message uses PI DMA. Leave the cold batch's raw MI.PI
+     * in its inherited state when the transport has finished. */
+    if (!inherited_pi_pending)
+        clear_idle_pi_interrupt();
+    return true;
+}
+
 int main(void)
 {
     accu_boot_capture_runtime();
@@ -1113,26 +1228,19 @@ int main(void)
     for (unsigned i = 1; i < sizeof(batch_skip_ids) / sizeof(*batch_skip_ids); ++i)
         assertf(find_test(batch_skip_ids[i]) < row_count,
                 "Unknown ACCU64_SKIP_TESTS ID %u", batch_skip_ids[i]);
-
-
-
-    generation = 1;
     accu_rdp_capture_boot_tmem();
     accu_boot_dpc_capture();
-    run_all(NULL);
-    /* Publish to RAM before probing optional I/O. An emulator test runner can
-     * stop here even when its display or cartridge debug path is incomplete. */
-    publish();
-    usb_available = usb_initialize();
-    accu_boot_flashcart = (unsigned char)usb_getcart();
-    struct accu_result *flashcart_result = &rows[find_test(ACCU_BOOT_FLASHCART_ID)].result;
-    if (flashcart_result->kind == ACCU_OBSERVED)
-        accu_observe(flashcart_result, accu_boot_flashcart);
-    isviewer_available = debug_init_emulog();
-    publish();
-    init_display();
-    joypad_init();
-    pads_running = true;
+    if (startup()) {
+        run_all(NULL);
+        generation++;
+        publish();
+        init_display();
+        joypad_init();
+        pads_running = true;
+    } else {
+        /* Populate the menu's optical pages even before any test has run. */
+        publish_pages();
+    }
     last_page_change = TICKS_READ();
     bool redraw = true;
 
