@@ -497,6 +497,44 @@ python3 -B tools/check_cached_word_pair_mixed.py report.bin \
 
 [Mixed-hit console qualification](qualification.md#mixed-hit-load-pairs)
 
+### Cached byte-pair issue
+
+The independent `cached-byte-pair.z64` cartridge brackets
+64 four-slot pairs with warmed instruction and data cache
+lines. The signed LB cases place two independent destinations
+at the same byte, at distinct bytes of one word, at distinct
+words of one line and on separate lines. A matched translated
+independent and dependent pair read the same two physical bytes.
+The first signed LB result serves directly as the second
+instruction's base in the dependent case. A borrowed cached
+4 KiB TLB entry preserves all D-cache index bits and is restored
+after the sweep. The integer, LW→LW and SW→LW controls link
+the existing word-pair instruction bodies.
+
+The repeated warm SB→LW arms use each byte lane and a separate
+hot stack-word line. Single-pair arms time one store and one LW
+after each cache prime. They use the same store and hot stack
+addresses with a warm destination, a clean same-index victim or
+a dirty same-index victim. The placed assembly body warms its
+own instruction lines before Count and brackets the dependent
+consumer independently. Three opening and closing stamps recover
+the Count halves. Cache tags, victim backing, both operand
+results and every unaffected word are checked.
+
+Both families reverse arm order on alternate visits. One NOP
+moves between the two instructions in the spaced arms. VI is
+settled and stopped and SP, DPC, AI, PI and SI stay idle. The
+decoder keeps signed spacing, dependency, residency and victim
+contrasts separately from the functional checks. It accepts
+independent raw captures as comparison inputs.
+
+```sh
+gmake -C tests/cached_word_pair N64_INST=/path/to/pinned/libdragon cached-byte-pair.z64
+python3 -B tools/check_cached_byte_pair.py report.bin   --against cold-a/report.bin --against cold-b/report.bin --json decoded.json
+```
+
+[Console qualification](qualification.md#cached-byte-pair-issue)
+
 ## Cached zero-fill across a VI H_START write
 
 The standalone probe fills 256 KiB through KSEG0 with an original
