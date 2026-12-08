@@ -228,8 +228,13 @@ def main():
         references = [decode(path.read_bytes(), magic=magic) for path in args.reference]
         if any(functional(reference, first8=first8) for reference in references):
             raise ValueError("Reference packets must pass the functional checks")
-        if any(reference[k] != data[k] for reference in references for k in ("target", "victim", "screen")):
-            raise ValueError("Reference and measured packets need matching RDRAM placement")
+        # The suite can move the full fixture by an integral 2 MiB RDRAM
+        # device while preserving all three relative and device offsets.
+        placement = ("target", "victim", "screen")
+        for reference in references:
+            offset = data["target"] - reference["target"]
+            if offset % 0x200000 or any(data[k] - reference[k] != offset for k in placement):
+                raise SystemExit("Reference and measured packets need matching RDRAM placement")
     except (OSError, ValueError) as exc:
         parser.exit(1, f"{exc}\n")
     problems = functional(data, first8=first8)

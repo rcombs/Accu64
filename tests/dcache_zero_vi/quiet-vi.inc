@@ -48,10 +48,11 @@ static bool wait_line(unsigned line)
     return false;
 }
 
-static bool configure_vi(volatile uint32_t trace[VI_REGS])
+#define configure_vi(trace) configure_vi_at(trace, PhysicalAddr(framebuffer))
+static bool configure_vi_at(volatile uint32_t trace[VI_REGS], uint32_t origin)
 {
     const uint32_t registers[] = {
-        VI_CONTROL, PhysicalAddr(framebuffer), 320, 1023, 0, 0x03e52239,
+        VI_CONTROL, origin, 320, 1023, 0, 0x03e52239,
         525, 3093, 0x0c150c15, 0, 0x03ff0000, 0x000e0204, 512, 1024,
     };
     if ((vi[0] & 3) && vi[9] && !wait_line(2))

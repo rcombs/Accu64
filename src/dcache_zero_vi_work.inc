@@ -1,4 +1,4 @@
-#include "layout.h"
+#include "../tests/dcache_zero_vi/layout.h"
 
     .set noreorder
     .section .text.zero_vi,"ax",@progbits
