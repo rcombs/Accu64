@@ -259,6 +259,15 @@ static void run_range(unsigned first, unsigned last, bool batch, const uint16_t 
             available = quiesce_joybus();
         }
         if (!quiet_bus || available) {
+            if (id >= ACCU_ROM_PROBE_FIRST && id < ACCU_ROM_PROBE_END) {
+                /* A completed flashcart transfer can leave raw MI.PI set
+                 * between USB commands. The runner owns that idle PI. */
+                volatile uint32_t *const pi_status = (void *)0xa4600010u;
+                if ((*pi_status & 0xf) == 8) {
+                    *pi_status = 2;
+                    dma_barrier();
+                }
+            }
             bool relocked = !batch && id == MAP_CART_ROM_WRITE &&
                             usb_available && relock_x7();
             if (relocked)
