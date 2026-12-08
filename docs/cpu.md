@@ -963,6 +963,35 @@ reports cold-minus-resident, immediate-minus-spaced, refresh
 off-minus-on and interleaved-minus-ordered signed differences.
 [Console qualification](qualification.md#sustained-four-word-clean-refills)
 
+#### Clean refill spacing
+
+The same test also runs a short two-line sequence with a direct
+load/consume continuation and instrumented register-only gaps. The
+instrumented body keeps both load PCs and all four Count PCs fixed.
+The first return stamp follows a dependent use and the next request
+stamp precedes its load by one issue slot. The closing stamp follows
+the second dependent use. These are CPU observations around the
+loads. The direct continuation carries only the two outer stamps.
+
+The ascending same-page and crossing pairs use physical
+`5007E0→5007F0` and `5007F0→500800`. The `500810→500800`
+pair shares the second demand with the crossing arm. Each pair
+varies independently whether the first and second lines are
+resident. Before the timed body, each arm warms the code and
+reads the same two uncached words from other pages. Visit order
+reverses. This sweep keeps refresh enabled and uses the
+original fixture's quiet video and idle-device checks.
+
+The spacing rows retain the four hardware timestamps, both loaded
+words, execution length and refresh readback. Timing bit `0x400` reports spacing failures. The guest scores the
+resident intervals and the matched-destination median contrasts
+separately for short, near-64 and long measured gaps. The decoder
+reports each load interval, measured return-to-request gap,
+cold-minus-hot demands, the interaction with primary residency,
+and crossing-minus-same-page differences for both comparisons.
+It can still read the original stream-only packets.
+
+
 ## D-cache index writeback and invalidate timing
 
 IDs 32–35 cover 0, 16, 128 and 512 dirty lines. The guest primes
