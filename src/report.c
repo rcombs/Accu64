@@ -83,6 +83,7 @@ static enum accu_skip_class classify_skip(const struct accu_row *row)
     case ACCU_SKIP_FAST_MODE:
     case ACCU_SKIP_COLD_RESTART:
     case ACCU_SKIP_TARGETED:
+    case ACCU_SKIP_BOOT_FIXTURE:
         return ACCU_SKIP_EXPECTED;
     case ACCU_SKIP_ON_DEMAND:
         return row->test->on_demand ? ACCU_SKIP_EXPECTED : ACCU_SKIP_UNEXPECTED;

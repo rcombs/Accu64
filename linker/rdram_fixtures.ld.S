@@ -11,6 +11,11 @@ SECTIONS {
     .accu64_resident ALIGN(0x2000) (NOLOAD) : {
         *(.bss .bss.* .gnu.linkonce.b.* COMMON)
     } :main
+    .accu64_boot_probe ALIGN(64) (NOLOAD) : {
+        *(.accu64_boot_probe)
+    } :main
+    ASSERT(ADDR(.accu64_boot_probe) + SIZEOF(.accu64_boot_probe) <= ACCU_SCRATCH_BASE,
+           "Accu64 boot probe packet overlaps the shared scratch arena")
     .accu64_scratch ACCU_SCRATCH_BASE (NOLOAD) : {
         accu_scratch = .;
         . += ACCU_SCRATCH_BYTES;

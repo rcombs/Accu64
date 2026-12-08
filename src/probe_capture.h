@@ -1,0 +1,18 @@
+#ifndef ACCU64_PROBE_CAPTURE_H
+#define ACCU64_PROBE_CAPTURE_H
+
+#include <stddef.h>
+#include <stdbool.h>
+
+enum {
+    FILL4_SCISSOR_FIRST = 1320, FILL4_SCISSOR_LAST = 1330,
+    FILL4_TRIANGLE_FIRST = 1331, FILL4_TRIANGLE_LAST = 1338,
+    CACHE_VICTIM_FIRST = 1340, CACHE_VICTIM_LAST = 1345,
+};
+
+void accu_probe_clear(void);
+void accu_probe_capture_boot(unsigned id, const void *data, size_t bytes);
+void accu_probe_capture(unsigned id, const void *data, size_t bytes);
+bool accu_probe_write(unsigned id);
+
+#endif

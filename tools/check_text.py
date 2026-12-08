@@ -77,6 +77,8 @@ def issues(rows, allowed_boot=(), allow_fast=False):
             continue  # Targeted free-running Count rollover can take a full lap.
         if id in ON_DEMAND_IDS and kind == "SKIPPED" and values == (0x100000, 0, 0):
             continue
+        if id in (1353, 1354, 1356, 1357, 1358, 1359, 1360) and kind == "SKIPPED" and values == (0x1000000, 0, 0):
+            continue  # The selected loader or video region cannot supply this boot fixture.
         if base_ram and id in EXPANSION_IDS and kind == "SKIPPED" and values == (0x200000, 0, 0):
             continue
         if allow_fast and (412 <= id <= 415 or 824 <= id <= 835) and kind == "SKIPPED" and values[0] == 0x20000:
@@ -84,7 +86,8 @@ def issues(rows, allowed_boot=(), allow_fast=False):
         if kind in ("DIFFERENT", "PENDING", "SKIPPED", "FAULT") or kind == "TIMING" and values[-1]:
             bad.append((id, kind, values, name))
     # Archived ROMs reported the cleanup witness separately as ID 2.
-    if rows.get(1, ("",))[0] != "EXPECTED" or (2 in rows and rows[2][0] != "MATCH"):
+    boot_probe = len(rows) == 1 and 1350 <= next(iter(rows)) <= 1359
+    if not boot_probe and (rows.get(1, ("",))[0] != "EXPECTED" or (2 in rows and rows[2][0] != "MATCH")):
         bad.append((1, "RECOVERY CONTROL INCOMPLETE", (), "Expected BREAK and cleanup"))
     return bad
 

@@ -52,6 +52,7 @@ enum {
     ACCU_SKIP_EXPANSION = 0x200000u,
     ACCU_SKIP_OVERLAY = 0x400000u,
     ACCU_SKIP_OVERLAY_ABORT = 0x800000u,
+    ACCU_SKIP_BOOT_FIXTURE = 0x1000000u,
 };
 
 /* Exact comparisons and observations have unsigned 32-bit values. Timing

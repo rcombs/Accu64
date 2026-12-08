@@ -315,6 +315,22 @@ class ReportTest(unittest.TestCase):
             rows[test_id] = ("SKIPPED", (1, 0, 0), "DPC unavailable")
         self.assertEqual([r[0] for r in check_text.issues(rows)], list(cases))
 
+    def test_cold_probe_report_checks_the_selected_row_without_recovery_control(self):
+        rows = {1350: ("MATCH", (0, 0, 0), "boot.dpc-start")}
+        self.assertEqual(check_text.issues(rows), [])
+        rows[1350] = ("DIFFERENT", (4, 0, 0), "boot.dpc-start")
+        self.assertEqual([r[0] for r in check_text.issues(rows)], [1350])
+        rows[1340] = ("MATCH", (0, 0, 0), "cpu.dcache-victim")
+        self.assertEqual([r[0] for r in check_text.issues(rows)], [1350, 1])
+
+    def test_boot_fixture_skip_leaves_overlay_errors_visible(self):
+        rows = {
+            1: ("EXPECTED", (0x24, 0, 0), "BREAK"),
+            1357: ("SKIPPED", (0x1000000, 0, 0), "memory.rdram-mode-auto"),
+            1358: ("SKIPPED", (0x400000, 0, 0), "memory.rdram-mode-settle"),
+        }
+        self.assertEqual([r[0] for r in check_text.issues(rows)], [1358])
+
     def test_memory_map_batch_exclusion_is_limited_to_manual_cases(self):
         rows = {
             1: ("EXPECTED", (0x24, 0, 0), "BREAK"),

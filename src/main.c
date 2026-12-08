@@ -1,6 +1,7 @@
 #include "accu64.h"
 #include "ai_setup.h"
 #include "badvaddr.h"
+#include "boot_probe.h"
 #include "cop1_pack.h"
 #include "cop1_convert.h"
 #include "contention.h"
@@ -20,6 +21,7 @@
 #include "imem_short_write.h"
 #include "ifetch_demand.h"
 #include "report.h"
+#include "probe_capture.h"
 #include "rdp_vi.h"
 #include "rdp_test.h"
 #include "rdp_startup.h"
@@ -154,6 +156,7 @@ static bool relock_x7(void)
 
 static void run_range(unsigned first, unsigned last, bool batch, const uint16_t *order)
 {
+    accu_probe_clear();
     volatile uint32_t *const vi = (void *)0xa4400000;
     volatile uint32_t *const mi_mask = (void *)0xa430000c;
     uint32_t saved_control = vi[0];
@@ -723,6 +726,10 @@ static void draw_detail(surface_t *screen, const struct screen_style *style)
         draw_field(screen, style, 73, "Batch stopped", "Overlay load error");
         return;
     }
+    if (r->kind == ACCU_SKIPPED && r->value == ACCU_SKIP_BOOT_FIXTURE) {
+        draw_field(screen, style, 73, "Unavailable", "Boot fixture");
+        return;
+    }
     if (r->kind == ACCU_TIMING) {
         draw_numeric_field(screen, style, 73, "Measured", "%" PRId64, (int32_t)r->value);
         draw_numeric_field(screen, style, 87, "Range minimum", "%" PRId64, (int32_t)r->lower);
@@ -980,6 +987,16 @@ static bool usb_command(void)
         return true;
     } else if (!strcmp(command, "REPORT")) {
         publish();
+    } else if (!strncmp(command, "RAW ", 4)) {
+        const char *digits = command + 4;
+        if (*digits >= '0' && *digits <= '9') {
+            char *end;
+            const unsigned long id = strtoul(digits, &end, 10);
+            if (!*end && id <= UINT16_MAX && accu_probe_write((unsigned)id))
+                return false;
+        }
+        static const char error[] = "ACCU64/1 ERROR no raw capture for ID\n";
+        usb_write(DATATYPE_TEXT, error, sizeof error - 1);
     } else if (!strncmp(command, "RUN ", 4) || !strncmp(command, "SHOW ", 5)) {
         bool run = command[0] == 'R';
         const char *digits = command + (run ? 4 : 5);
@@ -1015,7 +1032,7 @@ static bool usb_command(void)
         static const char error[] = "ACCU64/1 ERROR unknown test\n";
         usb_write(DATATYPE_TEXT, error, sizeof error - 1);
     } else {
-        static const char error[] = "ACCU64/1 ERROR expected LIST, REPORT, ALL, FAST, SHUFFLE [OVERLAYS] seed, SHOW id or RUN id [address]\n";
+        static const char error[] = "ACCU64/1 ERROR expected LIST, REPORT, ALL, FAST, SHUFFLE [OVERLAYS] seed, SHOW id, RAW id or RUN id [address]\n";
         usb_write(DATATYPE_TEXT, error, sizeof error - 1);
     }
     return false;
