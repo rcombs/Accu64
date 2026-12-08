@@ -983,13 +983,16 @@ reverses. This sweep keeps refresh enabled and uses the
 original fixture's quiet video and idle-device checks.
 
 The spacing rows retain the four hardware timestamps, both loaded
-words, execution length and refresh readback. Timing bit `0x400` reports spacing failures. The guest scores the
+words, execution length and refresh readback. The trace uses the fixed shared
+probe buffer and is available through the usual last-test RAW command.
+Timing bit `0x400` reports spacing failures. The guest scores the
 resident intervals and the matched-destination median contrasts
 separately for short, near-64 and long measured gaps. The decoder
 reports each load interval, measured return-to-request gap,
 cold-minus-hot demands, the interaction with primary residency,
 and crossing-minus-same-page differences for both comparisons.
 It can still read the original stream-only packets.
+[Spacing qualification](qualification.md#four-word-refill-spacing-follow-up)
 
 
 ## D-cache index writeback and invalidate timing

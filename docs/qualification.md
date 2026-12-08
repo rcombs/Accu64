@@ -19259,3 +19259,60 @@ contrasts were +64 to +64.5 Count, and clean-conflict LW and LWC1 measured
 3,267 and 3,266.5 Count. All four independent arithmetic costs agreed
 with the N64 ranges. Each dependency contrast was zero, a signed
 deviation of −960 Count.
+
+### Four-word refill spacing follow-up
+
+ID 1505 ROM
+`d7d3b4e215cdaa1c58748ab104000871c8ed879cb709d6260584dca50bed2fa8`
+adds 240 paired observations to the existing 88 stream arms. The
+library is pinned at `e356bf3f56f7`. The cartridge measures a direct
+continuation and nine instrumented gaps, with refresh enabled and VI
+stopped after an empty field. Visits reverse in the same test.
+
+The issued second load uses physical `500800` after either
+`5007F0` across the 2 KiB boundary or `500810` on the same page.
+The return-to-request age starts at the Count following the dependent
+consumer of the primary load. The direct continuation stamps only
+the outer bounds.
+
+Three independent cold boots on direct SummerCart64 NTSC with an
+Expansion Pak and four neutral ports passed all 240 spacing observations
+and the original 88 stream arms. One used cold USB selection and two
+ran the default batch. The cold boots measured these intervals
+at the matched second address.
+
+| Return-to-request age | Same page after a refill | Crossing after a refill | Paired crossing minus same |
+| ---: | ---: | ---: | ---: |
+| 1–2 Count | 19 | 22–23 | +3…+4 |
+| 13–14 Count | 19 | 22–44 | +3…+25 |
+| 61–62 Count | 19 | 22–23 | +3…+4 |
+| 65–66 Count | 18–19 | 22–23 | +3…+5 |
+| 125–126 Count | 18–19 | 22–23 | +3…+5 |
+
+The direct continuation takes 41 Count for the same-page pair
+and 44–45 for the crossing pair over both loads. On the longest measured
+age the same-page cold-primary interaction is −4…−3 Count against the
+resident-primary controls. The resident demand itself takes 2 Count.
+The physical page advantage persists through the largest tested age.
+The guest scores measured gap and resident controls plus the signed
+matched-destination medians in three age groups. The packet retains
+each visit and the independently phased ascending same-page pair.
+The 43- and 44-Count crossing observations remain in their raw cohorts.
+
+Selected ares executable `cf2d580e02a5` and Mupen core `3385d37e4a95`
+under lock `a49d2fc7bd84` complete the data and register guards on this
+ROM. Their cold second loads take 25 and 25–26 Count respectively.
+The matched-destination placement contrast is zero in ares and within
+one Count of zero in Mupen. Both report the spacing timing bit `0x400`.
+The archive binds the working ares and Mupen frontend/plugin identities
+and raw packets to this ROM.
+
+The fixed probe buffer preserves the heap boundary at `80329568`.
+The unchanged `0912773` baseline and the final fixed-buffer cold and
+warm repeat agree on all 1,047 verdicts. A separate run completed
+both `ALL` and all three documented shuffles. #1505 matched on
+each run, including a targeted rerun. The repeatability transcript
+retains the documented #558 cold controller outlier and #1144
+warm cursor outlier. Both match earlier unchanged-code observations.
+Earlier candidate timeouts and their baseline comparisons are archived
+separately from the passing fixed-buffer qualification.
