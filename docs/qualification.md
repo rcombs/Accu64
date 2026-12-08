@@ -4417,6 +4417,60 @@ Pinned Mupen core `5156cb4d0d40` and ares executable
 contrast and every cross-AA fetch contrast. The separate
 731-offer game probe motivated the comparison.
 
+### Intermediate CURRENT with AA0 and AA1
+
+Two cold direct NTSC SummerCart64 boots of
+`6c8290673ce123c339357fd47fc5c841a1c606714ba88484b99c3c8e9e33f12d`
+passed all 64 measured arms and two warmups each. The boots
+used an Expansion Pak, four neutral ports and libdragon
+`e356bf3f56f7`. The command hash remains `C29D9EA7`. The same
+96 0F draws and texture loads use the original 256-pixel color
+and depth stride, separate 320-wide scanout, and fixed RDRAM
+addresses. Every arm keeps the 26 END deadlines and verifies
+rendered data, guards and raw DP acknowledgement. The actual
+final-END AA0-minus-AA1 issue brackets span −34 to +7 Count
+at the same aperture and observer.
+
+The following signed Count bands pool four reciprocal visits
+per beam phase on each boot. The first two landmarks are
+confirmed under raw MI.DP clear in all four AA/visibility arms.
+The bounds use the corresponding actual final END bracket
+and retain the last lower CURRENT observation.
+
+| Launch halfline | Observation | AA0 visible minus blank | AA1 visible minus blank | AA0 penalty minus AA1 |
+| ---: | --- | ---: | ---: | ---: |
+| 192 | CURRENT START+6,016 | +33,260 to +33,815 | +9,964 to +10,772 | +22,490 to +23,845 |
+| 416 | CURRENT START+6,016 | +22,252 to +23,316 | +6,383 to +7,442 | +14,810 to +16,679 |
+| 192 | CURRENT START+14,976 | +77,803 to +79,122 | +23,277 to +24,594 | +53,467 to +55,342 |
+| 416 | CURRENT START+14,976 | +78,045 to +79,123 | +23,274 to +24,341 | +53,727 to +55,847 |
+| 192 | Terminal CURRENT | +96,239 to +97,811 | +28,908 to +30,483 | +66,011 to +68,132 |
+| 416 | Terminal CURRENT | +96,493 to +97,814 | +28,907 to +30,227 | +66,524 to +68,902 |
+| 192 | Raw MI.DP | +98,803 to +100,110 | +29,684 to +30,988 | +67,815 to +69,658 |
+| 416 | Raw MI.DP | +98,801 to +100,109 | +29,682 to +30,988 | +68,070 to +70,424 |
+
+The cross-AA contrast in the terminal-CURRENT-to-DP tail is
++213 to +3,114 Count across both phases. The MI-only observer
+also reproduces the raw DP contrast. Both boots captured six
+common intermediate offsets at every visit. The verifier uses
+the first common offset in each of the two windows and grades
+their signed directions. The original terminal bands pass on
+both boots.
+
+Exact ares `07f7bfc` (executable `be161b0ad9d9`) first reads
+START+6,784, past the early window. It captures the three later
+offsets with the AA contrast spanning −548 to +803 Count.
+Mupen core `909f72251692` first reads terminal CURRENT in all
+arms. Both pass the endpoint and interrupt checks. The native
+captures use lock `610540fd6873`. Raw hardware and native
+packets with per-visit Count, STATUS, MI and beam evidence are
+under
+`Accu64Validation/runs/6c8290673ce123c339357fd47fc5c841a1c606714ba88484b99c3c8e9e33f12d/`.
+The original AA terminal cartridge rebuilds with the same ELF
+load segments. Cold default batches at `883c0ca` and `4e8e176`
+agree on all 873 stable IDs, with only the displayed revision
+changing in the default load image.
+[Fixture and decoder](rdp.md#intermediate-current-with-aa0-and-aa1)
+
 ## Visible graphics yield with mapped work unread
 
 ID 1158 matched on two independent cold SummerCart64 direct NTSC
