@@ -183,14 +183,45 @@ static struct state sample(uint32_t epoch)
 static void offer(struct trial *r, uint32_t epoch, unsigned slot, volatile uint32_t *reg, uint32_t value)
 {
     wait(epoch, deadlines[slot]);
-    struct offer *const w = &r->writes[slot];
-    w->address = (uintptr_t)reg;
-    w->value = value;
-    w->count.lo = TICKS_READ() - epoch;
+    const uint32_t lower = TICKS_READ() - epoch;
     if (reg)
         *reg = value;
     sync_bus();
-    w->count.hi = TICKS_READ() - epoch;
+    const uint32_t upper = TICKS_READ() - epoch;
+    /* Record the offer after both timestamps so a trace store cannot
+     * delay the scheduled write or extend its measured aperture. */
+    __asm__ volatile("" ::: "memory");
+    r->writes[slot] = (struct offer){{lower, upper}, (uintptr_t)reg, value};
+}
+
+/* Keep closely spaced samples in registers until the following offer.
+ * Returning a struct from sample() writes it to the caller's stack. */
+static __attribute__((noinline)) void sample_before_offer(struct trial *r, uint32_t epoch,
+                                                          unsigned point, unsigned slot,
+                                                          volatile uint32_t *reg, uint32_t value)
+{
+    const unsigned deadline = deadlines[slot];
+    if (point == CUT)
+        wait(epoch, deadline - 128);
+    __asm__ volatile("" : : "r"(reg), "r"(value), "r"(deadline) : "memory");
+    const uint32_t lower = TICKS_READ() - epoch;
+    const uint32_t current = dp[CURRENT];
+    const uint32_t status = dp[STATUS];
+    const uint32_t start = dp[START];
+    const uint32_t end = dp[END];
+    const uint32_t pending = *mi;
+    const uint32_t sp_status = *sp;
+    const uint32_t beam = vi[4];
+    const uint32_t upper = TICKS_READ() - epoch;
+    wait(epoch, deadline);
+    const uint32_t offer_lower = TICKS_READ() - epoch;
+    *reg = value;
+    sync_bus();
+    const uint32_t offer_upper = TICKS_READ() - epoch;
+    __asm__ volatile("" ::: "memory");
+
+    r->state[point] = (struct state){{lower, upper}, start, end, current, status, pending, sp_status, beam};
+    r->writes[slot] = (struct offer){{offer_lower, offer_upper}, (uintptr_t)reg, value};
 }
 
 static bool sp_break(struct trial *r)
@@ -290,8 +321,7 @@ static void run(struct trial *r, unsigned mode)
     r->state[ENTRY] = sample(epoch);
     offer(r, epoch, W_FREEZE, dp + STATUS, held ? 8 : 0);
     offer(r, epoch, W_OLD_START, dp + START, report.old_start);
-    r->state[PRE_OLD] = sample(epoch);
-    offer(r, epoch, W_OLD_END, dp + END, r->old_end);
+    sample_before_offer(r, epoch, PRE_OLD, W_OLD_END, dp + END, r->old_end);
     r->state[POST_OLD] = sample(epoch);
     offer(r, epoch, W_YIELD, sp, SP_WSTATUS_CLEAR_HALT);
     sp_break(r);
@@ -300,12 +330,9 @@ static void run(struct trial *r, unsigned mode)
     sp_break(r);
     r->state[RESUMED] = sample(epoch);
     offer(r, epoch, W_NEXT_START, linear ? NULL : dp + START, linear ? 0 : r->next_start);
-    r->state[POST_START] = sample(epoch);
-    offer(r, epoch, W_NEXT_END, dp + END, r->next_end);
+    sample_before_offer(r, epoch, POST_START, W_NEXT_END, dp + END, r->next_end);
     r->state[POST_END] = sample(epoch);
-    wait(epoch, deadlines[W_THAW] - 128);
-    r->state[CUT] = sample(epoch);
-    offer(r, epoch, W_THAW, dp + STATUS, held ? 4 : 0);
+    sample_before_offer(r, epoch, CUT, W_THAW, dp + STATUS, held ? 4 : 0);
     r->completed = watch(r, epoch, linear);
     surfaces(r);
 }
