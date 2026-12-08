@@ -55,7 +55,7 @@ static bool is_copy_0d_test(unsigned id)
  * binary layout. */
 bool accu_rdp_manual_case(unsigned id)
 {
-    return (id >= FILL4_SCISSOR_FIRST && id <= FILL4_SCISSOR_LAST) ||
+    return (id >= FILL4_SCISSOR_FIRST && id <= FILL4_TRIANGLE_LAST) ||
            id == RDP_FROZEN_QUEUE_ID || id == RDP_DEFERRED_SYNC_ID || id == RDP_TMEM_LINE_ID || id == RDP_PARTIAL_FREEZE_ID ||
            id == RDP_TLUT_FORWARD_ID || id == RDP_TLUT_REVERSED_ID ||
            (id >= RDP_LOADBLOCK_FIRST && id <= RDP_LOADBLOCK_LAST) ||

@@ -71,7 +71,7 @@ def issues(rows, allowed_boot=(), allow_fast=False):
                   or id in (1107, 1110, 1111, 1126, 1127, 1258, 1259)
                   or id in (1251, 1294, 1295) or 1298 <= id <= 1300
                   or 1268 <= id <= 1275 or 1289 <= id <= 1290
-                  or 1320 <= id <= 1330 or id == 1109)
+                  or 1320 <= id <= 1338 or id == 1109)
         if manual and kind == "SKIPPED" and values == (0x40000, 0, 0):
             continue
         if id == 1235 and kind == "SKIPPED" and values == (0x80000, 0, 0):
