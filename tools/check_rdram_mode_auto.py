@@ -360,12 +360,14 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("packet", type=Path)
     parser.add_argument("--reference", type=Path, action="append", default=[])
-    parser.add_argument("--check-readback", action="store_true")
+    parser.add_argument("--check-readback", action="store_true",
+                        help="require the qualified non-echo seeds for the version 1 sweep")
     args = parser.parse_args()
     if args.check_readback and len(args.reference) < 2:
         parser.error("--check-readback needs at least two independent console packets")
     try:
         report = decode(args.packet.read_bytes())
+        settling = report.get("version", 1) >= 2
         errors = functional(report)
         result = dict(**report, functional_issues=errors)
         references = [decode(p.read_bytes()) for p in args.reference]
@@ -375,7 +377,6 @@ def main():
         if args.check_readback and len({ref["sha256"] for ref in references}) < 2:
             raise ValueError("Reference packet captures must be distinct")
         if not errors:
-            settling = report.get("version", 1) >= 2
             result["summary"] = settling_summary(report) if settling else summary(report)
             if settling:
                 result["late_predecessor_pairs"] = late_predecessor_pairs(result["summary"])
@@ -385,11 +386,9 @@ def main():
     except (ValueError, OSError) as exc:
         parser.exit(1, f"{exc}\n")
     print(json.dumps(result, indent=2))
-    if errors or not args.check_readback:
+    if errors or settling or not args.check_readback:
         return bool(errors)
     comparison = result["comparison"]
-    if settling:
-        return bool(comparison["readback_issues"])
     return bool(comparison["echo_only"] or not comparison["qualified_non_echo_seeds"])
 
 

@@ -6,6 +6,7 @@ enum {
     SLOTS = 4, WORDS = 32, STRIDE = 0x800,
     MODE_BASE = 0xa3f0000cu, AUTO_MODE = 0xc6000000u, CURRENT = 0x00c0c0c0u,
     BAD_BOOT = 1, BAD_DEVICE = 2, BAD_MODE = 4, BAD_SCRATCH = 8, BAD_KERNEL = 16,
+    BAD_READBACK = 32,
 };
 
 #ifdef ACCU64_AUTO_SETTLE
@@ -77,8 +78,11 @@ static void observe(uint32_t address, const struct row *plan, unsigned rows, str
     sync_bus();
     typedef void (*kernel)(uint32_t, volatile struct row *, unsigned, uint32_t);
     ((kernel)(uintptr_t)imem)(address, local, rows, report.before.mi_mode & 0x7f);
-    for (unsigned i = 0; i < rows; ++i)
+    for (unsigned i = 0; i < rows; ++i) {
         result[i] = local[i];
+        if (result[i].command != plan[i].command || result[i].aperture != plan[i].aperture)
+            report.failed |= BAD_READBACK;
+    }
 }
 
 static uint32_t command(uint32_t original, unsigned seed)
@@ -136,6 +140,80 @@ static volatile uint32_t *scratch(unsigned slot)
 static uint32_t pattern(unsigned slot, unsigned word)
 {
     return 0x83bdd47bu ^ (slot + 1) * 0x12bda885u ^ (word + 1) * 0x6bc93853u;
+}
+
+static bool empty(struct sample s)
+{
+    return !s.count.lo && !s.count.hi && !s.raw;
+}
+
+static bool valid_readback(const struct row *r, bool installed, unsigned slot)
+{
+    const struct sample *s = r->samples;
+    const unsigned aperture = r->aperture;
+    if (r->write.hi - r->write.lo >= 20000)
+        return false;
+    uint32_t previous = r->write.hi;
+    const unsigned first = aperture == 2 ? 1 : 0;
+    const unsigned end = aperture == 1 ? 3 : 2;
+    for (unsigned i = first; i < end; ++i) {
+        if (s[i].count.lo - previous >= 20000 || s[i].count.hi - s[i].count.lo >= 20000)
+            return false;
+        const bool mode = i || aperture <= 3;
+        if (mode && installed && !(s[i].raw & 0x02000000u))
+            return false;
+        previous = s[i].count.hi;
+    }
+    if (aperture <= 1) {
+        if (s[0].count.lo - r->write.hi < 512)
+            return false;
+        return aperture ? s[2].count.lo - s[1].count.hi >= 4096 : empty(s[2]);
+    }
+    if ((aperture == 2 && !empty(s[0])) ||
+        (aperture != 2 && s[0].count.lo - r->write.hi < 512) ||
+        (aperture == 4 && s[0].raw) || (aperture == 6 && s[0].raw != pattern(slot, 0)))
+        return false;
+    const uint32_t latest = s[1].count.lo - r->write.hi;
+    return empty(s[2]) && latest >= 1024 && latest < 20000;
+}
+
+#ifndef ACCU64_AUTO_SETTLE
+static unsigned current_code(uint32_t mode)
+{
+    return ((mode >> 6) & 1) | ((mode >> 13) & 2) | ((mode >> 20) & 4) |
+           ((mode >> 4) & 8) | ((mode >> 11) & 16) | ((mode >> 18) & 32);
+}
+
+static bool sweep_has_non_echo(void)
+{
+    /* Seeds 27 through 36 each produced a non-echoed pair on the cold references. */
+    uint32_t non_echo = 0;
+    for (unsigned slot = 0; slot < report.tested; ++slot)
+        for (unsigned visit = 0; visit < 2; ++visit)
+            for (unsigned k = 0; k < 11; ++k) {
+                const struct row *r = &report.chips[slot].rows[1 + visit * 12 + k];
+                const unsigned seed = current_code(r->command) ^ 63;
+                if (seed < 26 || seed > 36)
+                    return false;
+                if (current_code(r->samples[0].raw) != seed || current_code(r->samples[1].raw) != seed)
+                    non_echo |= 1u << (seed - 26);
+            }
+    return (non_echo & 0x7fe) == 0x7fe;
+}
+#endif
+
+static void score_readbacks(void)
+{
+    if (!valid_readback(&report.absent, false, 0))
+        report.failed |= BAD_READBACK;
+    for (unsigned i = 0; i < report.tested; ++i)
+        for (unsigned j = 0; j < ROWS; ++j)
+            if (!valid_readback(&report.chips[i].rows[j], true, i))
+                report.failed |= BAD_READBACK;
+#ifndef ACCU64_AUTO_SETTLE
+    if (!report.failed && !sweep_has_non_echo())
+        report.failed |= BAD_READBACK;
+#endif
 }
 
 static uint32_t hash(volatile const uint32_t *page)
@@ -248,8 +326,11 @@ void ACCU_MODE_CAPTURE(void)
         }
     }
     report.after = state();
-    if (!quiet(report.after) || report.before.mi_mode != report.after.mi_mode)
+    if (!quiet(report.after) || report.before.mi_mode != report.after.mi_mode ||
+        ((report.before.refresh ^ report.after.refresh) & ~0x10000u))
         report.failed |= BAD_DEVICE;
+    if (!report.failed)
+        score_readbacks();
     enable_interrupts();
     report.ready = 1;
     data_cache_hit_writeback(&report, sizeof report);
