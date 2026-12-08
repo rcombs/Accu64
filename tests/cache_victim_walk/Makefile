@@ -49,7 +49,11 @@ build/phase_walk.o: paired_walk.S
 	@mkdir -p $(@D)
 	$(CC) -c $(ASFLAGS) -DACCU64_WALK_WINDOW -DACCU64_WALK_PHASE -MMD -MP -o $@ $<
 
+cache-victim-admission.z64: N64_ROM_TITLE := "Accu64 Victim Admit"
+cache-victim-admission.z64: N64_LDFLAGS := -Tplacements.ld $(N64_LDFLAGS)
+build/cache-victim-admission.elf: build/admission.o build/admission_work.o placements.ld
+
 clean:
-	rm -rf build cache-victim-walk.z64 cache-victim-dependency.z64 cache-victim-window.z64 cache-victim-phase.z64
+	rm -rf build cache-victim-walk.z64 cache-victim-dependency.z64 cache-victim-window.z64 cache-victim-phase.z64 cache-victim-admission.z64
 
 -include build/*.d
