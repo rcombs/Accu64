@@ -1,6 +1,12 @@
+#define FIXTURE_BUFFER(name) ACCU_PROBE_BUFFER(name)
+#define FIXTURE_CLEAR(name) ACCU_PROBE_CLEAR_BUFFERS(name)
+
+#include "probe_devices.h"
+#include "probe_capture.h"
+#include "rdram_fixtures.h"
+
 #include <libdragon.h>
 #include <stdint.h>
-#include <usb.h>
 
 enum { FULL = 2048, PAGE = 2048, GUARD_WORDS = 16, PASSES = 4, ARMS = 2, REPEATS = 16,
        LIMIT = 3750000, FRAME_WORDS = 72 * 68, OLD = 0, NEW = 1 };
@@ -20,9 +26,9 @@ static volatile const uint32_t *const mi = (void *)0xa4300008u, *const sp = (voi
 static volatile const uint32_t *const pi = (void *)0xa4600010u, *const si = (void *)0xa4800018u;
 static volatile uint32_t *const vi = (void *)0xa4400000u, *const ai = (void *)0xa4500000u;
 
-static _Alignas(PAGE) uint16_t sources[(PAGE + MAX_SHIFT) / 2 + FULL + GUARD_WORDS];
-static _Alignas(64) uint16_t seed[FULL], frame[FRAME_WORDS];
-static _Alignas(64) uint32_t commands[96];
+static _Alignas(PAGE) uint16_t sources[(PAGE + MAX_SHIFT) / 2 + FULL + GUARD_WORDS] FIXTURE_BUFFER(PROBE_WORKSPACE);
+static _Alignas(64) uint16_t seed[FULL], frame[FRAME_WORDS] FIXTURE_BUFFER(PROBE_WORKSPACE);
+static _Alignas(64) uint32_t commands[96] FIXTURE_BUFFER(PROBE_WORKSPACE);
 
 static const uint16_t guard = 0x13ce;
 #ifdef ACCU64_LOADBLOCK_SHORT
@@ -69,12 +75,14 @@ struct trial {
 #endif
 };
 
-static _Alignas(16) struct {
+struct rdp_loadblock_4k_report {
     uint32_t magic, version, ready, failed, completed, tv, passes, repeats, source_base,
              command_base, seed_base, frame_base, limit, entry_sp, entry_dp, entry_mi,
              entry_pi, entry_si, entry_ai, entry_ai_len;
     struct trial trials[PASSES][PROFILES][PLACEMENTS][ARMS];
-} report;
+};
+#define report (*(struct rdp_loadblock_4k_report *)ACCU_SCRATCH(probe_packet))
+_Static_assert(sizeof report <= ACCU_probe_packet_BYTES, "Probe packet scratch capacity");
 _Static_assert(sizeof(struct phase) == 104, "Phase layout");
 #ifdef ACCU64_LOADBLOCK_SHORT
 _Static_assert(sizeof(struct sample) == 44 && sizeof(struct trial) == 664, "Short trial layout");
@@ -411,8 +419,16 @@ static void sweep(void)
         }
 }
 
-int main(void)
+static void test(struct accu_result *result)
 {
+    if (get_tv_type() != TV_NTSC) {
+        accu_skip(result, ACCU_SKIP_TARGETED);
+        return;
+    }
+    if (!accu_probe_claim_rdp_video(result))
+        return;
+    FIXTURE_CLEAR(PROBE_WORKSPACE);
+    memset(&report, 0, sizeof report);
     report.magic = MAGIC;
     report.version = 1;
     report.tv = get_tv_type();
@@ -436,7 +452,7 @@ int main(void)
         report.entry_ai_len || (report.entry_ai & 0x80000000u)) {
         report.failed = BAD_SETUP;
     } else {
-        disable_interrupts();
+        C0_WRITE_STATUS(C0_STATUS() & ~1u);
         const uint32_t hstart = vi[9];
         if (!quiet_ai()) {
             report.failed = BAD_SETUP;
@@ -448,12 +464,10 @@ int main(void)
         }
         vi[9] = hstart;
         sync_bus();
-        enable_interrupts();
-    }
+        }
     data_cache_hit_writeback(&report, sizeof report);
     report.ready = 1;
     data_cache_hit_writeback(&report, 16);
-    if (usb_initialize())
-        usb_write(DATATYPE_RAWBINARY, &report, sizeof report);
-    for (;;) {}
+    accu_probe_capture(PROBE_ID, &report, sizeof report);
+    accu_exact(result, report.failed, 0);
 }
