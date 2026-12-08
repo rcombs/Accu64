@@ -1376,6 +1376,38 @@ scores the signed scanout effects and their cross-AA
 contrasts. Omit `--summary` to inspect each visit.
 [Console qualification](qualification.md#retained-mapped-dpc-work-with-aa0-and-aa1)
 
+#### Intermediate CURRENT with AA0 and AA1
+
+`rdp-vi-retained-aa-cursor.z64` reuses the same 26-offer
+textured list, four draw footprints, generated textures and
+RDRAM placements. It keeps both observers and the reciprocal
+AA0, AA1, visible and H_START-zero visits at halflines 192
+and 416. Only the CURRENT observer adds readouts.
+
+After final END, the observer retains changed CURRENT samples
+in two 512-byte windows starting at the group 8 and group 20
+boundaries. Each record keeps the last lower CURRENT sample,
+the first observation of the new address, STATUS, the beam,
+a confirming CURRENT read and raw MI on both sides. The
+decoder reports matched Count intervals only where all four
+arms confirm the same address with raw MI.DP clear. It retains
+the actual END write, terminal CURRENT and raw DP brackets
+alongside the signed intermediate contrasts. The MI-only arm
+uses the same MI polling deadlines.
+
+```sh
+gmake -C tests/rdp_vi_fetch N64_INST=/path/to/pinned/libdragon rdp-vi-retained-aa-cursor.z64
+python3 tools/check_rdp_vi_retained_aa.py report.bin --check-timing --summary
+```
+
+The 138,488-byte packet uses the same decoder as the terminal
+comparison. The timing check also requires confirmed visits to
+START+6,016 and START+14,976 and checks the directions of both
+visibility penalties and their AA contrast. The full report
+keeps every observed address and signed Count bracket available
+for further comparisons.
+[Console qualification](qualification.md#intermediate-current-with-aa0-and-aa1)
+
 #### Long mapped RDP tail after final SP
 
 The standalone `rdp-vi-post-sp.z64` uses the same VI settle,
