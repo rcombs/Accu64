@@ -63,7 +63,7 @@ def valid_physical_tags(addresses):
     return [((address & 0x1ffff000) >> 4) | 0x80 for address in addresses]
 
 
-def decode_row(words, key):
+def decode_row(words, key, addresses=ADDRESSES):
     mode, _, state, _, _ = key
     failed = words[0]
     beam_count, beam_values = list(words[1:3]), list(words[3:5])
@@ -72,15 +72,15 @@ def decode_row(words, key):
     deadline, start, end, consumed, first, second, combined = words[21:28]
     tags_before, tags_after = list(words[28:30]), list(words[30:32])
     backing_before, backing_after, errors = list(words[32:34]), list(words[34:36]), words[36]
-    if failed or errors or (first, second, combined) != (BASE + 32, OTHER_LINE, (BASE + 32) ^ OTHER_LINE):
+    if failed or errors or (first, second, combined) != (addresses[1], OTHER_LINE, addresses[1] ^ OTHER_LINE):
         raise ValueError(f"{key}: loaded values, scratch guards or backing checks ({failed:#x}, {errors})")
 
-    expected_before = list(ADDRESSES[:2])
+    expected_before = list(addresses[:2])
     expected_after = [GUARD ^ 0x800, GUARD ^ 0x808]
     expected_backing = expected_after.copy()
     if state != "both_hit":
         index = int(state.startswith("second"))
-        expected_before[index] = ADDRESSES[2 + index]
+        expected_before[index] = addresses[2 + index]
         expected_after[index] = UPDATED
         if state.endswith("clean"):
             expected_backing[index] = UPDATED
@@ -88,7 +88,7 @@ def decode_row(words, key):
     # The valid bit and physical tag establish residency. The uncached
     # words establish dirty state and publication without a tag-state model.
     if ([t & 0xffffff80 for t in tags_before] != valid_physical_tags(expected_before) or
-            [t & 0xffffff80 for t in tags_after] != valid_physical_tags(ADDRESSES[:2]) or
+            [t & 0xffffff80 for t in tags_after] != valid_physical_tags(addresses[:2]) or
             backing_before != expected_backing or backing_after != expected_after):
         raise ValueError(f"{key}: cache tag, victim preparation or writeback witness")
 
@@ -158,14 +158,15 @@ def decode(raw):
     header = HEADER.unpack_from(raw)
     if header[:7] != (0x4357504d, 1, 1, 0, 1, len(keys), 0):
         raise ValueError(f"Invalid mixed load-pair setup {header[3]:#x}, {header[5]}/{len(keys)} arms, PCM errors {header[6]}")
-    if header[7:13] != ADDRESSES or header[13:19] != (0, 0, 0x03ff0000, 0x13016, 0, 0x002501ff):
+    addresses = header[7:13]
+    if addresses not in (ADDRESSES, tuple(a + 0x180000 for a in ADDRESSES)) or header[13:19] != (0, 0, 0x03ff0000, 0x13016, 0, 0x002501ff):
         raise ValueError("Cache placement or VI setup")
     before, after = devices(header[19:32]), devices(header[32:45])
     if any(before[k] != after[k] for k in ("start", "end", "current")):
         raise ValueError("DPC command range changed")
-    rows = {key: decode_row(words, key)
+    rows = {key: decode_row(words, key, addresses)
             for key, words in zip(keys, ROW.iter_unpack(raw[HEADER.size:]), strict=True)}
-    return dict(sha256=sha256(raw).hexdigest(), completed=len(rows), addresses=ADDRESSES,
+    return dict(sha256=sha256(raw).hexdigest(), completed=len(rows), addresses=addresses,
                 video=header[13:19], before=before, after=after, rows=rows, contrasts=contrasts(rows))
 
 

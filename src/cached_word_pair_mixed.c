@@ -1,5 +1,8 @@
+#include "probe_devices.h"
+#include "probe_capture.h"
+#include "rdram_fixtures.h"
+
 #include <libdragon.h>
-#include <usb.h>
 
 enum {
     VISITS = 8, MODES = 2, RESIDENCIES = 5, SCHEDULES = 4, VI_REGS = 14,
@@ -9,8 +12,8 @@ enum {
     QUIET_DELAY = 1024, QUEUED_DELAY = 1024,
 };
 enum { BOTH_HIT, FIRST_CLEAN, FIRST_DIRTY, SECOND_CLEAN, SECOND_DIRTY };
-#define ARENA 0x80027480u
-#define CODE 0x8002a000u
+#define ARENA 0x801a7480u
+#define CODE 0x801aa000u
 #define GUARD(i) (0x70bce625u ^ (i))
 #define DATA 0x274c153eu
 #define DIRTY 0x37a8bf40u
@@ -24,12 +27,12 @@ static volatile uint32_t *const vi = (void *)0xa4400000u, *const ai = (void *)0x
 static volatile uint32_t *const dp = (void *)0xa4100000u;
 static volatile const uint32_t *const sp = (void *)0xa4040010u, *const mi = (void *)0xa4300008u;
 static volatile const uint32_t *const pi = (void *)0xa4600010u, *const si = (void *)0xa4800018u;
-static _Alignas(64) uint16_t framebuffer[320 * 240];
-#include "../dcache_zero_vi/quiet-vi.inc"
+#define framebuffer (*(uint16_t (*)[320 * 240])(accu_scratch + 0x40000))
+#include "../tests/dcache_zero_vi/quiet-vi.inc"
 
-static _Alignas(64) uint32_t arena[ALIAS + WORDS] __attribute__((section(".pair_data")));
-static _Alignas(64) uint8_t code[128] __attribute__((section(".pair_code")));
-static _Alignas(64) uint32_t pcm[PCM_BYTES / 4 + 2 * PCM_GUARD_WORDS] __attribute__((section(".pair_pcm")));
+#define arena (*(uint32_t (*)[ALIAS + WORDS])(uintptr_t)ARENA)
+#define code (*(uint8_t (*)[128])(uintptr_t)CODE)
+#define pcm (*(uint32_t (*)[PCM_BYTES / 4 + 2 * PCM_GUARD_WORDS])0x801b0000u)
 
 struct bracket { uint32_t lo, hi; };
 struct beam_edge { struct bracket count; uint32_t previous, current; };
@@ -44,13 +47,14 @@ struct row {
     struct measurement timed;
     uint32_t tags_before[2], tags_after[2], backing_before[2], backing_after[2], data_errors;
 };
-static _Alignas(16) struct report {
+struct report {
     uint32_t magic, version, ready, failures, region, completed, pcm_errors;
-    uint32_t loads[2], aliases[2], code, pcm;
+    uint32_t loads[2], aliases[2], code_bus, pcm_bus;
     uint32_t video[MODES][3];
     struct devices before, after;
     struct row rows[MODES][VISITS][RESIDENCIES][SCHEDULES];
-} storage;
+};
+#define storage (*(struct report *)ACCU_SCRATCH(probe_packet))
 _Static_assert(sizeof(struct row) == 148 && sizeof(storage) == 47540, "Mixed load-pair packet layout");
 
 #define DECLARE(name) extern const uint8_t name[], name##_end[];
@@ -240,9 +244,16 @@ static void sweep(volatile struct report *r, unsigned mode)
         }
 }
 
-int main(void)
+static void test(struct accu_result *result)
 {
-    disable_interrupts();
+    if (get_tv_type() != TV_NTSC) {
+        accu_skip(result, ACCU_SKIP_TARGETED);
+        return;
+    }
+    if (!accu_probe_claim_ai_video(result))
+        return;
+    memset(&storage, 0, sizeof storage);
+    C0_WRITE_STATUS(C0_STATUS() & ~1u);
     data_cache_hit_writeback_invalidate(&storage, sizeof storage);
     volatile struct report *const r = UncachedAddr(&storage);
     r->magic = 0x4357504d;
@@ -252,13 +263,13 @@ int main(void)
     r->loads[1] = (uintptr_t)(arena + SECOND);
     r->aliases[0] = (uintptr_t)(arena + ALIAS);
     r->aliases[1] = (uintptr_t)(arena + ALIAS + SECOND);
-    r->code = (uintptr_t)code;
-    r->pcm = PhysicalAddr(pcm + PCM_GUARD_WORDS);
+    r->code_bus = (uintptr_t)code;
+    r->pcm_bus = PhysicalAddr(pcm + PCM_GUARD_WORDS);
     uint32_t saved[VI_REGS], trace[VI_REGS];
     for (unsigned i = 0; i < VI_REGS; ++i)
         saved[i] = vi[i];
     const uint32_t audio_enabled = ai[2], audio_rate = ai[4], audio_bits = ai[5];
-    if (r->region != TV_NTSC || r->loads[0] != ARENA || r->code != CODE ||
+    if (r->region != TV_NTSC || r->loads[0] != ARENA || r->code_bus != CODE ||
         !drain_empty_ai() || !configure_vi(trace)) {
         r->failures = 16;
     } else {
@@ -309,8 +320,11 @@ int main(void)
     ai[2] = audio_enabled;
     r->ready = 1;
     fence();
-    enable_interrupts();
-    if (usb_initialize())
-        usb_write(DATATYPE_RAWBINARY, &storage, sizeof storage);
-    for (;;) {}
+    accu_probe_capture(ACCU_CACHED_WORD_PAIR_MIXED, &storage, sizeof storage);
+    accu_exact(result, r->failures | r->pcm_errors, 0);
 }
+
+ACCU_TEST_TABLE(accu_cached_word_pair_mixed_tests) = {
+    ACCU_ON_DEMAND(ACCU_CACHED_WORD_PAIR_MIXED, "cpu.cached-word-pair-mixed", test),
+    {0},
+};

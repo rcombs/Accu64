@@ -1,8 +1,11 @@
+#include "probe_devices.h"
+#include "probe_capture.h"
+#include "rdram_fixtures.h"
+
 #include <libdragon.h>
-#include <usb.h>
 
 enum { VISITS = 4, SPACING = 2, WORDS = 16, VI_REGS = 14, VI_CONTROL = 0x13016 };
-#define ARENA 0x80027480u
+#define ARENA 0x801a7480u
 #define STAMP 0xa9517bcfu
 #define ALTERNATE 0xc4382596u
 #define SAME_LINE 0x35bc7021u
@@ -44,8 +47,8 @@ static const struct test {
 };
 enum { KINDS = sizeof tests / sizeof tests[0] };
 
-static _Alignas(64) volatile uint32_t arena[WORDS] __attribute__((section(".pair_data")));
-static _Alignas(64) uint16_t framebuffer[320 * 240];
+#define arena (*(volatile uint32_t (*)[WORDS])(uintptr_t)ARENA)
+#define framebuffer (*(uint16_t (*)[320 * 240])(accu_scratch + 0x40000))
 static volatile uint32_t *const vi = (void *)0xa4400000u, *const ai = (void *)0xa4500000u;
 static volatile uint32_t *const dp = (void *)0xa4100000u;
 static volatile const uint32_t *const sp = (void *)0xa4040010u, *const mi = (void *)0xa4300008u;
@@ -53,18 +56,19 @@ static volatile const uint32_t *const pi = (void *)0xa4600010u, *const si = (voi
 struct devices {
     uint32_t sp, dpc, start, end, current, clock, busy, pipe, ai_len, ai_status, pi, si, mi;
 };
-#include "../dcache_zero_vi/quiet-vi.inc"
+#include "../tests/dcache_zero_vi/quiet-vi.inc"
 
 struct row {
     struct measurement timed;
     uint32_t words[3], neighbors[2], cached_errors, backing_errors;
 };
-static _Alignas(16) struct report {
+struct report {
     uint32_t magic, version, ready, failures, region, addresses[3], completed;
     uint32_t video[3];
     struct devices before, after;
     struct row rows[VISITS][KINDS][SPACING];
-} storage;
+};
+#define storage (*(struct report *)ACCU_SCRATCH(probe_packet))
 _Static_assert(sizeof storage == 5432, "Word-pair packet layout");
 
 static void run_row(const struct test *test, unsigned spacing, volatile struct row *row)
@@ -96,8 +100,15 @@ static void run_row(const struct test *test, unsigned spacing, volatile struct r
                          (row->neighbors[1] != GUARD(9));
 }
 
-int main(void)
+static void test(struct accu_result *result)
 {
+    if (get_tv_type() != TV_NTSC) {
+        accu_skip(result, ACCU_SKIP_TARGETED);
+        return;
+    }
+    if (!accu_probe_claim_ai_video(result))
+        return;
+    memset(&storage, 0, sizeof storage);
     data_cache_hit_writeback_invalidate(&storage, sizeof storage);
     volatile struct report *const report = UncachedAddr(&storage);
     report->magic = 0x43575031;
@@ -106,7 +117,7 @@ int main(void)
     report->addresses[0] = (uintptr_t)&arena[0];
     report->addresses[1] = (uintptr_t)&arena[1];
     report->addresses[2] = (uintptr_t)&arena[8];
-    disable_interrupts();
+    C0_WRITE_STATUS(C0_STATUS() & ~1u);
     uint32_t saved[VI_REGS], blank[VI_REGS];
     for (unsigned i = 0; i < VI_REGS; ++i)
         saved[i] = vi[i];
@@ -152,8 +163,11 @@ int main(void)
     ai[2] = audio_enabled;
     report->ready = 1;
     fence();
-    enable_interrupts();
-    if (usb_initialize())
-        usb_write(DATATYPE_RAWBINARY, &storage, sizeof storage);
-    for (;;) {}
+    accu_probe_capture(ACCU_CACHED_WORD_PAIR, &storage, sizeof storage);
+    accu_exact(result, report->failures, 0);
 }
+
+ACCU_TEST_TABLE(accu_cached_word_pair_tests) = {
+    ACCU_ON_DEMAND(ACCU_CACHED_WORD_PAIR, "cpu.cached-word-pair", test),
+    {0},
+};

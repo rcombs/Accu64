@@ -59,7 +59,7 @@ def repeat_rows(raw):
     return rows
 
 
-def single_row(values, visit, state, lane, mode):
+def single_row(values, visit, state, lane, mode, base):
     seq, *stamps, loaded, consumed = values[:9]
     tags_before, tags_after = list(values[9:11]), list(values[11:13])
     old, published, destination, stack, errors = values[13:]
@@ -71,7 +71,7 @@ def single_row(values, visit, state, lane, mode):
              LANE_WORDS[lane], STACK_TAG, 0)):
         raise ValueError(f"{label}: store lanes, victim, loaded word or guards {values}")
     # Physical tag plus valid bit verifies that the stack operand was hot.
-    opening, closing = valid_physical_tags([BASE if state == "warm" else ALIAS, STACK]), valid_physical_tags([BASE, STACK])
+    opening, closing = valid_physical_tags([base if state == "warm" else base + 0x2000, base + 32]), valid_physical_tags([base, base + 32])
     if ([t & 0xffffff80 for t in tags_before] != opening or
             [t & 0xffffff80 for t in tags_after] != closing):
         raise ValueError(f"{label}: D-cache residency before/after {tags_before}, {tags_after}")
@@ -96,11 +96,11 @@ def diff(a, b, fields):
 SINGLE_TIMES = ("count", "through_consume", "issue_cycles")
 
 
-def single_rows(raw):
+def single_rows(raw, base):
     rows = {state: [[{} for _ in SINGLE_VISITS] for _ in LANE_WORDS] for state in STATES}
     axes = product(SINGLE_VISITS, STATES, range(len(LANE_WORDS)), SPACING)
     for (visit, state, lane, mode), values in zip(axes, SINGLE.iter_unpack(raw), strict=True):
-        rows[state][lane][visit][mode] = single_row(values, visit, state, lane, mode)
+        rows[state][lane][visit][mode] = single_row(values, visit, state, lane, mode, base)
     for state, lanes in rows.items():
         for lane, visits in enumerate(lanes):
             for visit, pair in enumerate(visits):
@@ -123,10 +123,12 @@ def decode(raw):
     magic, version, ready, error, tv, memory, repeat, single, *layout = h[:16]
     if (magic, version, ready, error, tv, memory, repeat, single) != (MAGIC, 1, 1, 0, 1, 0x800000, N_REPEAT, N_SINGLE):
         raise ValueError(f"Setup, cache data or completion error {h[:8]}")
-    if layout != [BASE, STACK, ALIAS, TRANSLATED, CODE, 0, 0, 0x03ff0000]:
+    base = layout[0]
+    code = CODE + base - BASE
+    if base not in (BASE, 0x801b7480) or layout != [base, base + 32, base + 0x2000, TRANSLATED, code, 0, 0, 0x03ff0000]:
         raise ValueError(f"Changed addresses or quiet video state {layout}")
     entry_hi, mask, even, odd = h[16:20]
-    if (entry_hi & ~0xff, mask, even, odd) != (0x4000, 0, 0, ((BASE & 0x1ffff000) >> 6) | 26):
+    if (entry_hi & ~0xff, mask, even, odd) != (0x4000, 0, 0, ((base & 0x1ffff000) >> 6) | 26):
         raise ValueError(f"Unequal translated cache geometry {h[16:20]}")
     before, after = devices(h[20:33]), devices(h[33:46])
     if any(before[k] != after[k] for k in ("start", "end", "current")) or (before["mi"] | after["mi"]) & 0x37:
@@ -144,7 +146,7 @@ def decode(raw):
     ) for visit in VISITS]
     return dict(sha256=sha256(raw).hexdigest(), addresses=layout[:5], video=layout[5:],
                 tlb=list(h[16:20]), before=before, after=after, repeated=repeated,
-                dependent=dependent, single=single_rows(raw[split:]))
+                dependent=dependent, single=single_rows(raw[split:], base))
 
 
 def compare(data, reference):

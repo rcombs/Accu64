@@ -60,7 +60,7 @@ def decode(raw):
     if (ready, failures, region, completed) != (1, 0, 1, rows_expected):
         raise ValueError(f"Invalid setup {failures:#x}, {completed}/{rows_expected} rows")
     video = rest[:3]
-    if (first, adjacent, second) != (BASE, BASE + 4, BASE + 32) or video != [0, 0, 0x03ff0000]:
+    if first not in (BASE, 0x801a7480) or (adjacent, second) != (first + 4, first + 32) or video != [0, 0, 0x03ff0000]:
         raise ValueError("Cache placement or blank VI setup")
     before, after = devices(rest[3:16]), devices(rest[16:])
     if any(before[k] != after[k] for k in ("start", "end", "current")):
@@ -68,7 +68,8 @@ def decode(raw):
 
     rows = {}
     for (visit, case, spacing), words in zip(product(VISITS, cases, SPACING), ROW.iter_unpack(raw[HEADER.size:]), strict=True):
-        name, _, first_load, second_load, first_word, second_word = case
+        name, _, *expected = case
+        first_load, second_load, first_word, second_word = (second if v == BASE + 32 else v for v in expected)
         start, end, load_a, load_b, write_a, unchanged, write_b, guard_a, guard_b, cached, backing = words
         if ((load_a, load_b, write_a, unchanged, write_b, guard_a, guard_b, cached, backing) !=
                 (first_load, second_load, first_word, SAME_LINE, second_word, GUARD ^ 2, GUARD ^ 9, 0, 0)):

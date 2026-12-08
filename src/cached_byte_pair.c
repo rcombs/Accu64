@@ -1,6 +1,11 @@
+#include "device_overlap.h"
+#include "fault.h"
+#include "probe_devices.h"
+#include "probe_capture.h"
+#include "rdram_fixtures.h"
+
 #include <libdragon.h>
-#include <usb.h>
-#include "byte-layout.h"
+#include "../tests/cached_word_pair/byte-layout.h"
 
 enum {
     VISITS = 4, SINGLE_VISITS = 8, SPACING = 2, LANES = 4,
@@ -62,9 +67,9 @@ static const struct repeat_case {
 #undef REPEAT
 enum { REPEATS = sizeof repeats / sizeof *repeats, BYTE_STORES = 9 };
 
-static _Alignas(64) volatile uint32_t arena[ALIAS + WORDS] __attribute__((section(".byte_data")));
-static _Alignas(64) uint8_t code[160] __attribute__((section(".byte_code")));
-static _Alignas(64) uint16_t framebuffer[320 * 240];
+#define arena (*(volatile uint32_t (*)[ALIAS + WORDS])(uintptr_t)BYTE_ARENA)
+#define code (*(uint8_t (*)[160])(uintptr_t)BYTE_CODE)
+#define framebuffer (*(uint16_t (*)[320 * 240])(accu_scratch + 0x40000))
 static volatile uint32_t *const vi = (void *)0xa4400000u, *const ai = (void *)0xa4500000u;
 static volatile uint32_t *const dp = (void *)0xa4100000u;
 static volatile const uint32_t *const sp = (void *)0xa4040010u, *const mi = (void *)0xa4300008u;
@@ -72,7 +77,7 @@ static volatile const uint32_t *const pi = (void *)0xa4600010u, *const si = (voi
 struct devices {
     uint32_t sp, dpc, start, end, current, clock, busy, pipe, ai_len, ai_status, pi, si, mi;
 };
-#include "../dcache_zero_vi/quiet-vi.inc"
+#include "../tests/dcache_zero_vi/quiet-vi.inc"
 
 struct repeat_row {
     uint32_t sequence;
@@ -85,13 +90,14 @@ struct single_row {
     uint32_t tags_before[2], tags_after[2];
     uint32_t old_victim, published_victim, destination, stack, data_errors;
 };
-static _Alignas(16) struct packet {
+struct packet {
     uint32_t magic, version, ready, failures, tv, memory, complete_repeat, complete_single;
-    uint32_t arena, stack, alias, translated, code, video[3], tlb[4];
+    uint32_t arena_bus, stack, alias, translated, code_bus, video[3], tlb[4];
     struct devices before, after;
     struct repeat_row repeat[VISITS][REPEATS][SPACING];
     struct single_row single[SINGLE_VISITS][RESIDENCIES][LANES][SPACING];
-} storage;
+};
+#define storage (*(struct packet *)ACCU_SCRATCH(probe_packet))
 _Static_assert(sizeof(struct repeat_row) == 32 && sizeof(struct single_row) == 72, "Byte pair row layout");
 _Static_assert(sizeof storage == 17336, "Byte pair packet layout");
 
@@ -115,6 +121,21 @@ static void tlb_write(struct tlb_state s)
     C0_WRITE_PAGEMASK(s.mask);
     C0_WRITE_ENTRYLO0(s.even);
     C0_WRITE_ENTRYLO1(s.odd);
+}
+
+static struct tlb_state saved_tlb, saved_slot;
+static bool alias_installed;
+
+static void restore(void)
+{
+    if (alias_installed) {
+        tlb_write(saved_slot);
+        C0_TLBWI();
+        alias_installed = false;
+    }
+    tlb_write(saved_tlb);
+    accu_overlap_ai_restore();
+    accu_probe_restore_video();
 }
 
 static bool install_alias(volatile struct packet *r, struct tlb_state caller, struct tlb_state *old)
@@ -256,27 +277,34 @@ static void sweep(volatile struct packet *r)
         }
 }
 
-int main(void)
+static void test(struct accu_result *result)
 {
+    if (get_tv_type() != TV_NTSC) {
+        accu_skip(result, ACCU_SKIP_TARGETED);
+        return;
+    }
+    if (get_memory_size() != 0x800000u) {
+        accu_skip(result, ACCU_SKIP_EXPANSION);
+        return;
+    }
+    if (!accu_probe_claim_ai_video(result))
+        return;
+    memset(&storage, 0, sizeof storage);
     data_cache_hit_writeback_invalidate(&storage, sizeof storage);
     volatile struct packet *const r = UncachedAddr(&storage);
     r->magic = 0x43425031;
     r->version = 1;
     r->tv = get_tv_type();
     r->memory = get_memory_size();
-    r->arena = (uintptr_t)arena;
+    r->arena_bus = (uintptr_t)arena;
     r->stack = (uintptr_t)(arena + STACK_WORD);
     r->alias = (uintptr_t)(arena + ALIAS);
     r->translated = BYTE_TLB_DATA;
-    r->code = (uintptr_t)code;
-    disable_interrupts();
-    uint32_t saved[VI_REGS], blank[VI_REGS];
-    for (unsigned i = 0; i < VI_REGS; ++i)
-        saved[i] = vi[i];
-    const uint32_t audio_enabled = ai[2], audio_rate = ai[4];
-    const struct tlb_state caller = tlb_read();
-    struct tlb_state old;
-    bool mapped = false;
+    r->code_bus = (uintptr_t)code;
+    C0_WRITE_STATUS(C0_STATUS() & ~1u);
+    uint32_t blank[VI_REGS];
+    saved_tlb = tlb_read();
+    accu_on_cleanup(restore);
     if (r->tv != TV_NTSC || r->memory != 0x800000 || !drain_empty_ai() || !configure_vi(blank)) {
         r->failures = 1;
     } else {
@@ -291,8 +319,9 @@ int main(void)
             r->video[1] = vi[9];
             r->video[2] = vi[10];
             sample_devices(&r->before);
-            mapped = quiet(&r->before) && install_alias(r, caller, &old);
-            if (mapped)
+            if (quiet(&r->before))
+                alias_installed = install_alias(r, saved_tlb, &saved_slot);
+            if (alias_installed)
                 sweep(r);
             else
                 r->failures = 2;
@@ -302,22 +331,13 @@ int main(void)
         }
     }
 
-    if (mapped) {
-        tlb_write(old);
-        C0_TLBWI();
-    }
-    tlb_write(caller);
-    vi[0] = 0;
-    for (unsigned i = 1; i < VI_REGS; ++i)
-        if (i != 4)
-            vi[i] = saved[i];
-    vi[0] = saved[0];
-    ai[4] = audio_rate;
-    ai[2] = audio_enabled;
     r->ready = 1;
     fence();
-    enable_interrupts();
-    if (usb_initialize())
-        usb_write(DATATYPE_RAWBINARY, &storage, sizeof storage);
-    for (;;) {}
+    accu_probe_capture(ACCU_CACHED_BYTE_PAIR, &storage, sizeof storage);
+    accu_exact(result, r->failures, 0);
 }
+
+ACCU_TEST_TABLE(accu_cached_byte_pair_tests) = {
+    ACCU_ON_DEMAND(ACCU_CACHED_BYTE_PAIR, "cpu.cached-byte-pair", test),
+    {0},
+};

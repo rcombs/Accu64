@@ -1,4 +1,4 @@
-#include "byte-layout.h"
+#include "../tests/cached_word_pair/byte-layout.h"
 
     .set noreorder
     .equ byte_dependent_offset, BYTE_DEPENDENT_OFFSET
