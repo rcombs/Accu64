@@ -448,6 +448,71 @@ and the prior conditional-yield references are archived under
 `Accu64Validation/runs/7de0f6a4a044de4984bfc2f4c0318a727a9a7ec586e0c63e257d41d803c682cf/`.
 [Fixture and decoder](rdp.md#conditional-second-graphics-yield-under-visible-scanout)
 
+### Transient depth at matched CURRENT
+
+Extended `rdp-second-yield.z64` ROM
+`4f59c6756d9723702b81af8c7b05c0033a63bb2daa927d5241c932085a8f157f`
+passed all 46 arms on each of two direct SummerCart64 NTSC cold
+boots. Both used an Expansion Pak, four neutral ports and libdragon
+`e356bf3f56f7`. Each boot captured all 64 exact CURRENT apertures
+with raw MI.DP clear. The addresses are +560 and +800 bytes from
+START, or +240 and +480 from the sampled first-yield cursor in all
+physical publication arms.
+
+| Z mode and cursor advance | Early / middle / late depth | Count from beam anchor |
+| --- | --- | ---: |
+| Writes enabled, +240 B | `3900/3900/3900` in 27 of 32, `3800/3900/3900` in 5 | 34,460–49,909 |
+| Writes enabled, +480 B | `3800/3800/3800` in all 32 | 66,589–96,323 |
+| Writes disabled, +240 B | `FFFC/FFFC/FFFC` in all 32 | 29,253–38,652 |
+| Writes disabled, +480 B | `FFFC/FFFC/FFFC` in all 32 | 55,266–73,469 |
+
+The early-row transition at the +240 cut occurs with upper color
+and lower depth. Both VI modes and both address regions are
+represented in the matrix. The untouched guard always reads
+`38E7`. Final color, depth, list and ACK checks passed. The original
+short, linear and audio/sham arms remain part of the cartridge.
+
+Selected ares `07f7bfc` (executable `be161b0ad9d9`) captured
+both exact CURRENT values and read `FFFC` at every transient
+sample. Its packet is byte-identical to the replay on the earlier
+`3b2b44684681` build. Selected Mupen `3911fe1f1f69` already
+reached the held END at the sampled yield. Its depth reads are
+retained as unmatched CURRENT observations. Both engines passed
+the final render and interrupt checks. The old `7de0f6a4` captures
+and the separate retirement-fence receipt retain their own
+sampling schedules.
+
+Exact packets, pins and signed reference comparisons are in
+`Accu64Validation/runs/4f59c6756d9723702b81af8c7b05c0033a63bb2daa927d5241c932085a8f157f/`.
+[Fixture and decoder](rdp.md#transient-depth-at-matched-current)
+
+## Cached halfword publication across a conflict
+
+Two direct SummerCart64 NTSC cold boots of
+`124870ec740bc8746ffa3d4991d054d1c2fc5225c4bfbd4ba7b10ea413b3053b`
+passed eight reciprocal arms each. Both used an Expansion Pak,
+four neutral controllers and libdragon `e356bf3f56f7`. The cached
+SH changed `719435B2` to `71946A1D`. Uncached backing and the first
+RSP DMA both retained `719435B2`. After the same-index load, both
+the backing and the second DMA had `71946A1D`. After the
+different-index load they retained `719435B2`.
+
+The RD64B issue-to-raw-MI.SI brackets span 26,220–26,435 Count.
+The first raw SP is 28,675–28,987 Count after RD64B issue. The
+CPU records its readback after the raw BREAK edge and ACKs each
+completion separately. Source and destination guards, terminal
+PC and DMA cursors passed. Both selected native engines matched
+the data and event checks. The test retains signed timings and
+separate SI and SP brackets from each run.
+
+The exact ROM and packets are in
+`Accu64Validation/runs/124870ec740bc8746ffa3d4991d054d1c2fc5225c4bfbd4ba7b10ea413b3053b/`.
+[Fixture and decoder](rsp.md#cached-halfword-publication-across-a-conflict)
+
+The cold default runs at `e860b48` and `c11eabd` match all 873
+outcomes by ID. The default load images differ only in the displayed
+revision.
+
 ## Incremental RSP END offers under scanout
 
 ROM `3cac29fb560c0ab1652d23c78470accf036c24a1813fc3972d21ce84bc74300b`
