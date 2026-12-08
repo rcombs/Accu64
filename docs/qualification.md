@@ -708,6 +708,68 @@ at `f9281b5` and `7c5dd22` agree on all 873 stable IDs.
 The default load images differ only in the displayed revision.
 [Fixture and decoder](rsp.md#one-320-byte-refill-across-staged-cache-evictions)
 
+### Single-read SP refill apertures
+
+Two independent cold direct NTSC SummerCart64 boots of
+`66c439c442e5a1a60add852ca69c36574e00f8c71316d8c9d693d6c70f0a4db8`
+passed all 750 repetitions each with an Expansion Pak,
+four neutral ports and libdragon `e356bf3f56f7`.
+The donor at `03E000`, six cache indices, RSP program and
+uninstrumented CPU load body carry over from `50d4b9ee`.
+The companion repeats phases 7–11 in both orders and keeps the
+old, overlap and fully published uninstrumented payload controls.
+The qualified parent rebuild has identical ELF load segments.
+
+The table pools phase 9 with the conflicting CPU loads.
+Count is relative to SP release. Each issue or drain window
+uses two separate STATUS repetitions in the same visit.
+The cursor/LEN rows are independent single-read repetitions.
+Each active cursor offset is relative to the donor.
+
+| Observation | Direct SC64, two boots | Detached Mupen, 16-byte publication |
+| --- | ---: | ---: |
+| Issue witness | +208 to +319 Count | +180 to +223 Count |
+| First sampled interior DRAM cursor | +128 or +256 bytes at +279 to +332 Count | +64 bytes at +243 to +258 Count |
+| Drain witness | +324 to +402 Count | +243 to +294 Count |
+| Sixth CPU load close stamp, no timed read | +405 to +449 Count | +383 to +385 Count |
+| New DMA bytes, no timed read | 16 or 48 | 96 |
+
+At the slot after the third CPU load, the physical RD_LEN
+reads returned `0B8` at +278 to +300 or `038` at +279
+to +320 Count. The interior DRAM values across the tested
+phases were `03E080` and `03E100`. These are observed readback
+steps at the measured apertures. At phase 9 the single STATUS
+read after the third load moves the sixth CPU close stamp by
+−6 to +37 Count versus the register sham. The no-read arms
+provide the independent load timing and payload comparisons.
+
+The phase-9 no-conflict sixth load closes at +318 to +319 on
+SC64. The conflicting-minus-no-conflict close contrast is
++86 to +131 Count without a timed read. The corresponding
+cross-repetition drain contrast allows −161 to +80 Count.
+The detached trial is early on both the drain and the sixth
+load relative to the console. The console brackets leave
+the isolated SP service change under conflicting loads open.
+
+Pinned ares `be161b0ad9d9` captures a phase-9 overlap cursor
+at +128 bytes and +280 to +302 Count on its first visit.
+The selected Mupen core `909f72251692` has no interior
+cursor samples. The detached core and RSP hashes
+`53b3f03c8489` and `1201b9e95f1b` match the earlier
+publication trial. With its options off, the aperture
+packet matches the selected Mupen packet byte for byte.
+The archived reports include raw per-read Count, all
+signed CPU comparisons and the exact build pins at
+`Accu64Validation/runs/66c439c442e5a1a60add852ca69c36574e00f8c71316d8c9d693d6c70f0a4db8/`.
+The first default candidate boot reproduced the documented
+`#1160` four-row list-placement timing outlier. Its reverse
+CURRENT contrast was −79 to +1 Count against the −700 to −50
+band. The exact candidate repeat at `94f0294` agrees with
+main `958ef2b` on all 873 stable IDs. The default load images
+differ only in the displayed revision. The archive retains
+the first transcript and both accepted complete startup batches.
+[Fixture and decoder](rsp.md#single-read-refill-apertures)
+
 ## Incremental RSP END offers under scanout
 
 ROM `3cac29fb560c0ab1652d23c78470accf036c24a1813fc3972d21ce84bc74300b`
