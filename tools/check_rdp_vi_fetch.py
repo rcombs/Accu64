@@ -100,7 +100,10 @@ def quiet(state):
             and not (state["pi_status"] | state["si_status"]) & 3)
 
 
-def functional(data, expected=16, *, allow_missing_cursor=False, measured_control=NTSC_RGBA16):
+def functional(data, expected=16, *, allow_missing_cursor=False, measured_control=NTSC_RGBA16,
+               mode_windows=None):
+    if mode_windows is None:
+        mode_windows = {"blank": 0, "visible": VISIBLE_H}
     failures = []
     if (data["failed"], data["tv"], data["attempted"], data["complete"], data["warm_complete"]) != (
             0, 1, expected, expected, 2):
@@ -114,12 +117,12 @@ def functional(data, expected=16, *, allow_missing_cursor=False, measured_contro
     ends = [start + 40] + [start + 40 + n * 744 for n in range(1, 25)] + [end]
     if ends[-2] + 8 != end:
         failures.append("command range size")
-    frame = data["warmup"]["blank"]
+    frame = data["warmup"][next(iter(mode_windows))]
     groups = [(192, "warmup", data["warmup"])]
     groups += [(line, number, pair) for line, visits in data["phases"].items()
                for number, pair in enumerate(visits, 1)]
     for line, visit, pair in groups:
-        for mode in MODES:
+        for mode, horizontal in mode_windows.items():
             row = pair[mode]
             label = f"VI {line} visit {visit} {mode}"
             if row["failed"] or row["guard_errors"] or row["pixels"] != PIXELS or any(
@@ -127,7 +130,7 @@ def functional(data, expected=16, *, allow_missing_cursor=False, measured_contro
             ):
                 failures.append(f"{label} result {row['failed']:#x} or surfaces")
             control = NTSC_RGBA16 if visit == "warmup" else measured_control
-            if (row["control"] != control or row["h_start"] != (VISIBLE_H if mode == "visible" else 0)
+            if (row["control"] != control or row["h_start"] != horizontal
                     or row["mode_write_beam"] & 0x3fe != 522 or row["line"] != line
                     or [x & 0x3fe for x in row["beam_edge_lines"]] != [line - 2, line]
                     or not quiet(row["devices_before"]) or not quiet(row["devices_after"])):

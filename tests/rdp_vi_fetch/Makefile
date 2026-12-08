@@ -50,6 +50,14 @@ build/retained_aa_cursor_guest.o: guest.c
 	@echo "    [CC] $< (retained work, AA0/AA1 cursor landmarks)"
 	$(CC) -c $(CFLAGS) -DACCU64_RDP_RETAINED -DACCU64_RDP_RETAINED_AA -DACCU64_RDP_AA_CURSOR -o $@ $<
 
+rdp-vi-upload-cuts.z64: N64_LDFLAGS := -Tplacements.ld $(N64_LDFLAGS)
+build/rdp-vi-upload-cuts.elf: build/upload_cut_guest.o placements.ld
+
+build/upload_cut_guest.o: guest.c
+	@mkdir -p $(@D)
+	@echo "    [CC] $< (repeated texture upload cuts)"
+	$(CC) -c $(CFLAGS) -DACCU64_RDP_RETAINED -DACCU64_RDP_UPLOAD_CUTS -o $@ $<
+
 rdp-vi-post-sp.z64: N64_LDFLAGS := -Tplacements.ld $(N64_LDFLAGS)
 build/rdp-vi-post-sp.elf: build/post_sp_guest.o build/post_sp_rsp.o placements.ld
 
@@ -75,6 +83,6 @@ build/pre_yield_guest.o: guest.c
 	$(CC) -c $(CFLAGS) -DACCU64_RDP_POST_SP -DACCU64_RDP_PRE_YIELD -o $@ $<
 
 clean:
-	rm -rf build rdp-vi-fetch.z64 rdp-vi-visits.z64 rdp-vi-retained.z64 rdp-vi-retained-aa.z64 rdp-vi-retained-aa-cursor.z64 rdp-vi-post-sp.z64 rdp-vi-post-sp-depth.z64 rdp-vi-pre-yield.z64
+	rm -rf build rdp-vi-fetch.z64 rdp-vi-visits.z64 rdp-vi-retained.z64 rdp-vi-retained-aa.z64 rdp-vi-retained-aa-cursor.z64 rdp-vi-upload-cuts.z64 rdp-vi-post-sp.z64 rdp-vi-post-sp-depth.z64 rdp-vi-pre-yield.z64
 
 -include build/*.d

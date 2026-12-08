@@ -27,7 +27,7 @@ enum {
     BAD_REGION = 1, BAD_DEVICE = 2, BAD_BEAM = 4, BAD_PRIME = 8,
     BAD_DP = 16, BAD_SURFACE = 32, BAD_SCHEDULE = 64, BAD_RANGE = 128,
 };
-enum { START, END, CURRENT, STATUS };
+enum { START, END, CURRENT, STATUS, TMEM = 7 };
 enum { AI_ADDR, AI_LEN, AI_CONTROL, AI_STATUS, AI_RATE, AI_BITRATE };
 enum { SP_STATE, AI_LENGTH, AI_STATE, PI_STATE, SI_STATE, DEVICE_WORDS };
 #define CLEAR_COLOR UINT32_C(0x294b294b)
@@ -124,6 +124,17 @@ struct observer {
 };
 _Static_assert(sizeof(struct landmark) == 120, "Landmark layout");
 #endif
+#ifdef ACCU64_RDP_UPLOAD_CUTS
+/* Sample before these zero-based END writes, including the original final cut. */
+static const unsigned upload_offers[] = {2, 4, 8, 12, 16, OFFERS - 1};
+enum { UPLOAD_CUTS = sizeof upload_offers / sizeof *upload_offers, REPEATED_UPLOADS = GROUPS / 2 };
+enum { LOADBLOCK = 0xf3000000u, LOADBLOCK_TILE7 = (7u << 24) | (63u << 12) | 256 };
+struct upload_cut {
+    struct snapshot state;
+    struct bracket counter;
+    uint32_t tmem_or_start;
+};
+#endif
 struct trial {
     uint32_t failed, halfline, control, horizontal, mode_write_beam;
     uint32_t epoch, edge_lo, previous_line, launch_line;
@@ -159,6 +170,11 @@ struct trial {
 #elif defined(ACCU64_RDP_RETAINED)
     uint32_t readout, raw_mi, polls, max_late;
     struct cursor_read first, last_nonterminal, first_terminal;
+#ifdef ACCU64_RDP_UPLOAD_CUTS
+    uint32_t keep_uploads, observe_uploads, command_hash, texture_hash, tmem_start, tmem_end;
+    struct bracket tmem_start_count;
+    struct upload_cut upload_cuts[UPLOAD_CUTS];
+#endif
 #ifdef ACCU64_RDP_AA_CURSOR
     struct aa_sample aa_samples[AA_WINDOWS][AA_SAMPLES];
 #endif
@@ -175,6 +191,8 @@ _Static_assert(sizeof(struct trial) == 492, "Pre-yield trial layout");
 _Static_assert(sizeof(struct trial) == 352, "Post-SP trial layout");
 #elif defined(ACCU64_RDP_AA_CURSOR)
 _Static_assert(sizeof(struct trial) == 2096, "Retained AA cursor trial layout");
+#elif defined(ACCU64_RDP_UPLOAD_CUTS)
+_Static_assert(sizeof(struct trial) == 832, "Upload cuts trial layout");
 #elif defined(ACCU64_RDP_RETAINED)
 _Static_assert(sizeof(struct trial) == 560, "Retained trial layout");
 #else
@@ -218,6 +236,8 @@ _Static_assert(sizeof report == 6488, "Post-SP USB layout");
 _Static_assert(sizeof report == 138488, "Retained AA cursor USB layout");
 #elif defined(ACCU64_RDP_RETAINED_AA)
 _Static_assert(sizeof report == 37112, "Retained AA USB layout");
+#elif defined(ACCU64_RDP_UPLOAD_CUTS)
+_Static_assert(sizeof report == 28440, "Upload cuts USB layout");
 #elif defined(ACCU64_RDP_RETAINED)
 _Static_assert(sizeof report == 19192, "Retained USB layout");
 #else
@@ -416,6 +436,21 @@ static void prepare(void)
     sync_bus();
 }
 
+#ifdef ACCU64_RDP_UPLOAD_CUTS
+static void select_uploads(struct trial *r)
+{
+    for (unsigned g = 0; g < REPEATED_UPLOADS; ++g) {
+        /* The fifth qword is the only changed slot in each first-half group. */
+        uint32_t *const upload = arena.list + (ends[g] - report.base) / 4 + 8;
+        upload[0] = r->keep_uploads ? LOADBLOCK : 0;
+        upload[1] = r->keep_uploads ? LOADBLOCK_TILE7 : 0;
+    }
+    data_cache_hit_writeback(arena.list, report.end - report.base);
+    sync_bus();
+    r->command_hash = hash_words(UncachedAddr(arena.list), (report.end - report.base) / 4);
+}
+#endif
+
 static bool prime(uint32_t depth_clear)
 {
     const uint32_t extent = ((WIDTH - 1) * 4 << 12) | (HEIGHT - 1) * 4;
@@ -431,6 +466,15 @@ static bool prime(uint32_t depth_clear)
     command(&p, 0xff100000 | (WIDTH - 1), report.color);
     command(&p, 0xf7000000, CLEAR_COLOR);
     command(&p, 0xf6000000 | extent, 0);
+#ifdef ACCU64_RDP_UPLOAD_CUTS
+    /* Both timed lists start with the same first-half texture resident. */
+    command(&p, 0xe7000000, 0);
+    command(&p, 0xef882c3f, 0x00552078);
+    command(&p, 0xfd10001f, bus(arena.texture[0]));
+    command(&p, 0xf5100000, 7u << 24);
+    command(&p, 0xe6000000, 0);
+    command(&p, LOADBLOCK, LOADBLOCK_TILE7);
+#endif
     command(&p, 0xe9000000, 0);
     data_cache_hit_writeback(arena.prime, (p - arena.prime) * 4);
     volatile uint32_t *const color = UncachedAddr(arena.color);
@@ -454,11 +498,19 @@ static bool prime(uint32_t depth_clear)
     return false;
 }
 
+#ifdef ACCU64_RDP_UPLOAD_CUTS
+static struct snapshot sample_at(uint32_t epoch, unsigned cursor)
+#else
 static struct snapshot sample(uint32_t epoch)
+#endif
 {
     struct snapshot s;
     s.count.lo = TICKS_READ() - epoch;
+#ifdef ACCU64_RDP_UPLOAD_CUTS
+    s.current = dp[cursor];
+#else
     s.current = dp[CURRENT];
+#endif
     s.end = dp[END];
     s.status = dp[STATUS];
     s.mi = *mi;
@@ -466,6 +518,27 @@ static struct snapshot sample(uint32_t epoch)
     s.count.hi = TICKS_READ() - epoch;
     return s;
 }
+
+#ifdef ACCU64_RDP_UPLOAD_CUTS
+static struct snapshot sample(uint32_t epoch)
+{
+    return sample_at(epoch, CURRENT);
+}
+
+static void sample_upload(struct trial *r, unsigned cut)
+{
+    struct upload_cut *const mark = &r->upload_cuts[cut];
+    const bool final = cut == UPLOAD_CUTS - 1;
+    /* Retain the original final CURRENT in both observers. Earlier
+     * dummy apertures replace CURRENT and TMEM with reads of DPC START. */
+    mark->state = sample_at(r->epoch, final || r->observe_uploads ? CURRENT : START);
+    mark->counter.lo = TICKS_READ() - r->epoch;
+    mark->tmem_or_start = dp[r->observe_uploads ? TMEM : START];
+    mark->counter.hi = TICKS_READ() - r->epoch;
+    if (final)
+        r->pre_final = mark->state;
+}
+#endif
 
 static void wait_until(uint32_t epoch, uint32_t ticks)
 {
@@ -898,6 +971,9 @@ static bool measure(struct trial *r, unsigned phase, bool visible)
 #else
     const uint32_t depth_clear = CLEAR_DEPTH;
 #endif
+#ifdef ACCU64_RDP_UPLOAD_CUTS
+    select_uploads(r);
+#endif
     if (!prime(depth_clear)) {
         r->failed = BAD_PRIME;
         return false;
@@ -915,6 +991,11 @@ static bool measure(struct trial *r, unsigned phase, bool visible)
         return false;
     }
     stage_rsp();
+#endif
+#ifdef ACCU64_RDP_UPLOAD_CUTS
+    r->tmem_start_count.lo = TICKS_READ();
+    r->tmem_start = dp[TMEM];
+    r->tmem_start_count.hi = TICKS_READ();
 #endif
     if (!align_launch(r, r->halfline)) {
         r->failed = BAD_BEAM;
@@ -971,8 +1052,17 @@ static bool measure(struct trial *r, unsigned phase, bool visible)
         r->failed |= BAD_DEVICE;
 #else
     const unsigned last = OFFERS - 1;
+#ifdef ACCU64_RDP_UPLOAD_CUTS
+    unsigned cut = 0;
+#endif
     for (unsigned i = 0; i < OFFERS; ++i) {
         const uint32_t target = FIRST + STEP * i;
+#ifdef ACCU64_RDP_UPLOAD_CUTS
+        if (cut < UPLOAD_CUTS && i == upload_offers[cut]) {
+            wait_until(r->epoch, target - PRE_FINAL);
+            sample_upload(r, cut++);
+        }
+#else
         if (i == last) {
             wait_until(r->epoch, target - PRE_FINAL);
             r->pre_final = sample(r->epoch);
@@ -983,6 +1073,7 @@ static bool measure(struct trial *r, unsigned phase, bool visible)
             }
 #endif
         }
+#endif
         struct offer *const o = &r->offers[i];
         wait_until(r->epoch, target);
         o->count.lo = TICKS_READ() - r->epoch;
@@ -1018,6 +1109,10 @@ static bool measure(struct trial *r, unsigned phase, bool visible)
             r->failed |= BAD_RANGE;
     }
 #endif
+#ifdef ACCU64_RDP_UPLOAD_CUTS
+    r->tmem_end = dp[TMEM];
+    r->texture_hash = hash_words(UncachedAddr(arena.texture), sizeof arena.texture / sizeof(uint32_t));
+#endif
     device_state(r->after);
     if (!quiet(r->after))
         r->failed |= BAD_DEVICE;
@@ -1039,7 +1134,9 @@ int main(void)
 #elif defined(ACCU64_RDP_POST_SP)
     report.version = 5;
 #elif defined(ACCU64_RDP_RETAINED)
-#ifdef ACCU64_RDP_AA_CURSOR
+#ifdef ACCU64_RDP_UPLOAD_CUTS
+    report.version = 9;
+#elif defined(ACCU64_RDP_AA_CURSOR)
     report.version = 8;
 #elif defined(ACCU64_RDP_RETAINED_AA)
     report.version = 4;
@@ -1099,7 +1196,11 @@ int main(void)
 #ifdef ACCU64_RDP_RETAINED_AA
                         report.warm[arm].control = CONTROL;
 #endif
-#ifdef ACCU64_RDP_POST_SP_DEPTH
+#ifdef ACCU64_RDP_UPLOAD_CUTS
+                        report.warm[arm].keep_uploads = arm;
+                        report.warm[arm].readout = MI_AND_CURRENT;
+                        if (measure(&report.warm[arm], 0, false))
+#elif defined(ACCU64_RDP_POST_SP_DEPTH)
                         report.warm[arm].depth_clear = arm ? 0 : CLEAR_DEPTH;
                         if (measure(&report.warm[arm], 0, false))
 #else
@@ -1168,9 +1269,19 @@ int main(void)
                                     const unsigned readout = k ^ (visit & 1);
                                     const unsigned arm = i ^ ((visit + phase) & 1);
                                     struct trial *const r = &report.trials[phase][visit][readout][arm];
+#ifdef ACCU64_RDP_UPLOAD_CUTS
+                                    r->readout = MI_AND_CURRENT;
+                                    r->keep_uploads = arm;
+                                    r->observe_uploads = readout;
+#else
                                     r->readout = readout;
+#endif
                                     ++report.attempted;
+#ifdef ACCU64_RDP_UPLOAD_CUTS
+                                    if (measure(r, phase, false))
+#else
                                     if (measure(r, phase, arm))
+#endif
                                         ++report.complete;
                                     report.failed |= r->failed;
                                 }
