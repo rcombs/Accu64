@@ -1,6 +1,8 @@
-#include "../rdp_tmem_upload_order/tmem_upload.h"
-/* Preserve the source coordinates in the qualified ROM symbol table. */
-#line 157 "guest.c"
+#include "probe_devices.h"
+#include "probe_capture.h"
+#include "rdram_fixtures.h"
+
+#include "../tests/rdp_tmem_upload_order/tmem_upload.h"
 /* Observe both TMEM destination banks before and after one changed command
  * slot. Each bank's seed LoadTile retires before the next seed submission. */
 #include <string.h>
@@ -25,16 +27,18 @@ struct split_probe {
     uint16_t bank[2][TEXELS];
 };
 
-static _Alignas(16) struct {
+struct rdp_tmem_bank_redirect_report {
     uint32_t magic, version, ready, failed, completed, physical[4], reserved;
     struct split_probe probes[PROBES];
-} report;
+};
+#define report (*(struct rdp_tmem_bank_redirect_report *)ACCU_SCRATCH(probe_packet))
+_Static_assert(sizeof report <= ACCU_probe_packet_BYTES, "Probe packet scratch capacity");
 
 _Static_assert(sizeof(struct split_probe) == 1108, "Split arm wire format");
 _Static_assert(sizeof report == 8904, "Split packet wire format");
 
 #define TMEM_BANK_READBACK_LINE 189
-#include "tmem_bank_readback.h"
+#include "../tests/rdp_tmem_bank_redirect/tmem_bank_readback.h"
 #line 255 "guest.c"
 static void select_upload(unsigned arm)
 {
@@ -92,15 +96,22 @@ static unsigned run_probe(unsigned arm, struct split_probe *p)
     return 0;
 }
 
-int main(void)
+static void test(struct accu_result *result)
 {
+    if (get_tv_type() != TV_NTSC) {
+        accu_skip(result, ACCU_SKIP_TARGETED);
+        return;
+    }
+    if (!accu_probe_claim_rdp_video(result))
+        return;
+    memset(&report, 0, sizeof report);
     report.magic = SPLIT_MAGIC;
     report.version = 1;
     for (unsigned bank = 0; bank < 2; ++bank) {
         report.physical[bank] = PhysicalAddr(source[bank]);
         report.physical[bank + 2] = PhysicalAddr(sentinel[bank]);
     }
-    disable_interrupts();
+    C0_WRITE_STATUS(C0_STATUS() & ~1u);
     if (get_tv_type() != TV_NTSC || (*sp & 0xd) != 1 || (*mi & (MI_SP | MI_DP)) ||
         (dpc[STATUS] & 0x742) || (*pi & 3) || (*si & 3) || ai[1] || (ai[3] & 0x80000000u)) {
         report.failed = BAD_ENTRY;
@@ -128,8 +139,11 @@ int main(void)
     data_cache_hit_writeback(&report, sizeof report);
     report.ready = 1;
     data_cache_hit_writeback(&report, 16);
-    enable_interrupts();
-    if (usb_initialize())
-        usb_write(DATATYPE_RAWBINARY, &report, sizeof report);
-    for (;;) {}
+    accu_probe_capture(ACCU_RDP_TMEM_BANK_REDIRECT, &report, sizeof report);
+    accu_exact(result, report.failed, 0);
 }
+
+ACCU_TEST_TABLE(accu_rdp_tmem_bank_redirect_tests) = {
+    ACCU_ON_DEMAND(ACCU_RDP_TMEM_BANK_REDIRECT, "rdp.tmem-bank-redirect", test),
+    {0},
+};
