@@ -1769,6 +1769,49 @@ reference check compares the observed physical spread at each release and
 command arm. It exports signed size and draw contrasts within each visit.
 [Console qualification](qualification.md#active-dpc-at-the-vi-mailbox-deadline)
 
+### Accepted graphics backlog versus an unissued END at the second VI
+
+The standalone `vi-mailbox-rsp-backlog.z64` combines the incremental
+mapped END and SIG0/BREAK yield from the graphics resume tests with
+the one-slot VI mailbox. It uses a private 33,096-byte linear list
+with 32 fills, a NoOp span, a separate marker and one terminal
+FullSync. Visible NTSC scanout uses a separate framebuffer. The
+producer starts from the same beam and field anchor in each arm of a
+phase pair. The waiting CPU performs genuine yield acknowledgement and
+resumes the same RSP PC and graphics owner.
+
+After the resume, both arms have offered the same prefix. One opens the
+final END gate before the graphics receive. The other keeps the
+producer waiting on SIG3 until after the second VI post. The latter
+represents commands still held by the producer. Both arms keep a
+monotone END and use the same START throughout. They offer identical
+final bytes and check the complete rendered image and guards.
+
+The report brackets the RSP END instructions with DMEM progress
+markers, then independently records the first accepted DPC sample
+for each END. The pre-resume, graphics-receive and second-VI
+snapshots retain START, END, CURRENT, STATUS, SP state and raw MI
+on both sides. Terminal CURRENT, raw and acknowledged DP, graphics
+publication and consumption, and each VI post attempt and receive
+have separate Count intervals. The CPU services raw events in the
+guest with interrupt delivery masked. A dropped post leaves token 1
+in the mailbox and token 3 supplies the second receive.
+
+```sh
+gmake -C tests/vi_mailbox_deadline N64_INST=/path/to/libdragon vi-mailbox-rsp-backlog.z64
+python3 -B tools/check_vi_mailbox_backlog.py report.bin \
+  --reference cold-a/report.bin --reference cold-b/report.bin \
+  --reference cold-c/report.bin --check-reference --json decoded.json
+```
+
+The checker keeps timing separate from functional render and event
+checks. The optional reference check uses the measured reciprocal
+phase envelopes and retains the signed differences for each matched
+visit and for the paired deferred-minus-accepted contrast. The
+late-tutorial game timings motivate the apertures. The expectations
+come from the authored workload.
+[Console qualification](qualification.md#accepted-graphics-backlog-at-the-second-vi)
+
 
 ## Graphics RSP yield and RDP drain
 
