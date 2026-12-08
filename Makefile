@@ -33,7 +33,6 @@ ACCU64_SKIP_TESTS ?=
 ACCU64_FAST ?= 0
 ACCU64_AI_SETUP_DIAGNOSTIC ?= 0
 ACCU64_CPU_TRAVERSAL ?= 0
-ACCU64_RDP_FROZEN_QUEUE ?= 0
 ACCU64_RDP_LATE_SP ?= 0
 ACCU64_RDP_TERMINAL_OWNER ?= 0
 LIBDRAGON_CHECKOUT ?= $(N64_INST)
@@ -47,11 +46,6 @@ ifneq ($(ACCU64_RDP_LATE_SP),1)
 ifneq ($(ACCU64_RDP_LATE_SP),2)
 $(error ACCU64_RDP_LATE_SP must be 0, 1 or 2)
 endif
-endif
-endif
-ifneq ($(ACCU64_RDP_FROZEN_QUEUE),0)
-ifneq ($(ACCU64_RDP_FROZEN_QUEUE),1)
-$(error ACCU64_RDP_FROZEN_QUEUE must be 0 or 1)
 endif
 endif
 ifneq ($(ACCU64_CPU_TRAVERSAL),0)
@@ -157,8 +151,8 @@ build/cop1_pack_program.o build/cop1_edge_program.o: src/cop1_pack_words.inc
 build/main.o: build/batch_config.inc
 build/main.o: build/mode_config.inc
 build/main.o: build/build_id.inc
-build/ai.o build/ai_setup.o build/vr4300_reuse.o build/rdp.o build/rdp_copy_0d.o build/memory_map.o build/rsp.o build/rsp_store_alias.o: build/mode_config.inc
-build/ai.o build/ai_setup.o build/vr4300_reuse.o build/rdp.o build/rdp_copy_0d.o build/memory_map.o build/rsp.o build/rsp_store_alias.o: CFLAGS += -Ibuild
+build/ai.o build/ai_setup.o build/vr4300_reuse.o build/rdp.o build/memory_map.o build/rsp.o build/rsp_store_alias.o: build/mode_config.inc
+build/ai.o build/ai_setup.o build/vr4300_reuse.o build/rdp.o build/memory_map.o build/rsp.o build/rsp_store_alias.o: CFLAGS += -Ibuild
 build/ifetch_demand.o build/rdp_end_extensions.o: build/mode_config.inc
 build/ifetch_demand.o: CFLAGS += -Ibuild
 # Rebuild the C objects when the shared compile flags change.
@@ -186,7 +180,6 @@ build/mode_config.inc: force-batch-config
 	@printf '%s\n' '#define ACCU64_START_FAST $(ACCU64_FAST)' \
 	    '#define ACCU64_AI_SETUP_DIAGNOSTIC $(ACCU64_AI_SETUP_DIAGNOSTIC)' \
 	    '#define ACCU64_CPU_TRAVERSAL $(ACCU64_CPU_TRAVERSAL)' \
-	    '#define ACCU64_RDP_FROZEN_QUEUE $(ACCU64_RDP_FROZEN_QUEUE)' \
 	    '#define ACCU64_RDP_LATE_SP $(ACCU64_RDP_LATE_SP)' \
 	    '#define ACCU64_RDP_TERMINAL_OWNER $(ACCU64_RDP_TERMINAL_OWNER)' > $@.tmp
 	@cmp -s $@.tmp $@ || mv $@.tmp $@

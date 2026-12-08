@@ -421,9 +421,7 @@ __attribute__((cold)) void accu_rdp_wrap_emit(unsigned id, struct text_chunk *ch
         accu_rdp_end_extensions_emit(id, chunk, emit);
         accu_rdp_triangle_visibility_emit(id, chunk, emit);
         accu_rdp_disjoint_triangle_emit(id, chunk, emit);
-#if ACCU64_RDP_FROZEN_QUEUE
         accu_rdp_frozen_queue_emit(id, chunk, emit);
-#endif
         return;
     }
     for (unsigned arm = 0; arm < 2; ++arm) {
@@ -556,9 +554,7 @@ ACCU_TEST_TABLE(accu_rdp_tests) = {
     {RDP_TMEM_LINE_ID, "rdp.copy16-0d-tmem-render-line-3", accu_copy_tmem_line},
     ACCU_EXPANSION_TEST(RSP_IMEM_HALT_ID, "rsp.imem-halt-queued-drain", accu_imem_halt_drained),
     ACCU_EXPANSION_TEST(RSP_IMEM_HALT_BLOCKED_ID, "rsp.imem-halt-blocked-dpc", accu_imem_halt_blocked),
-#if ACCU64_RDP_FROZEN_QUEUE
     {RDP_FROZEN_QUEUE_ID, "rdp.copy16-frozen-pending-range", accu_rdp_frozen_queue},
-#endif
 #define PAIR_CASE(id, initial, command) {id, "DPC CPU " #initial "/" #command, cpu_##id},
 #include "rdp_pairs.inc"
 #undef PAIR_CASE

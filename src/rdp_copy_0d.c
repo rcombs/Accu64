@@ -1,11 +1,8 @@
 #include "rdp_test.h"
 #include "rdram_fixtures.h"
 #include "fault.h"
-#include "mode_config.inc"
 
-#if ACCU64_RDP_FROZEN_QUEUE
 #include "device_overlap.h"
-#endif
 
 #include <libdragon.h>
 
@@ -57,11 +54,7 @@ static bool is_copy_0d_test(unsigned id)
  * binary layout. */
 bool accu_rdp_manual_case(unsigned id)
 {
-#if ACCU64_RDP_FROZEN_QUEUE
-    if (id == RDP_FROZEN_QUEUE_ID)
-        return true;
-#endif
-    return id == RDP_DEFERRED_SYNC_ID || id == RDP_TMEM_LINE_ID || id == RDP_PARTIAL_FREEZE_ID ||
+    return id == RDP_FROZEN_QUEUE_ID || id == RDP_DEFERRED_SYNC_ID || id == RDP_TMEM_LINE_ID || id == RDP_PARTIAL_FREEZE_ID ||
            id == RDP_TLUT_FORWARD_ID || id == RDP_TLUT_REVERSED_ID ||
            (id >= RDP_LOADBLOCK_FIRST && id <= RDP_LOADBLOCK_LAST) ||
            (id >= RDP_LOADBLOCK_SPAN_FIRST && id <= RDP_LOADBLOCK_SPAN_LAST) ||
@@ -671,7 +664,6 @@ void accu_copy_0d_emit(unsigned id, struct text_chunk *chunk, rdp_text_line emit
     }
 }
 
-#if ACCU64_RDP_FROZEN_QUEUE
 enum { QUEUE_OPEN, QUEUE_FROZEN, QUEUE_STALLED, QUEUE_ARMS };
 enum {
     OLD_DP, OLD_ACK, ACTIVE, FREEZE_SET, START_OFFER, END_OFFER,
@@ -925,4 +917,3 @@ void accu_rdp_frozen_queue_emit(unsigned id, struct text_chunk *chunk, rdp_text_
         }
     }
 }
-#endif
