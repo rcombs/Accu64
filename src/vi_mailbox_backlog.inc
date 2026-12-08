@@ -1,6 +1,12 @@
+#define FIXTURE_BUFFER(name) ACCU_PROBE_BUFFER(name)
+#define FIXTURE_CLEAR(name) ACCU_PROBE_CLEAR_BUFFERS(name)
+
+#include "probe_devices.h"
+#include "probe_capture.h"
+#include "rdram_fixtures.h"
+
 #include <libdragon.h>
 #include <stdint.h>
-#include <usb.h>
 
 enum {
     MAGIC = 0x564d5231, VISITS = 2, PHASES = 2, ARMS = 2, OFFERS = 3, FIELDS = 3,
@@ -27,9 +33,9 @@ static volatile const uint32_t *const mi = (void *)0xa4300008, *const pi = (void
 static volatile const uint32_t *const si = (void *)0xa4800018;
 extern const uint32_t tutorial_producer[], tutorial_producer_end[], tutorial_yield_pc[], tutorial_done_pc[];
 
-static _Alignas(2048) uint64_t commands[LIST_WORDS];
-static _Alignas(2048) uint16_t image[WIDTH * HEIGHT + 2 * GUARDS];
-static _Alignas(2048) uint16_t scan[WIDTH * SCAN_HEIGHT];
+static _Alignas(2048) uint64_t commands[LIST_WORDS] FIXTURE_BUFFER(PROBE_WORKSPACE);
+static _Alignas(2048) uint16_t image[WIDTH * HEIGHT + 2 * GUARDS] FIXTURE_BUFFER(PROBE_WORKSPACE);
+static _Alignas(2048) uint16_t scan[WIDTH * SCAN_HEIGHT] FIXTURE_BUFFER(PROBE_WORKSPACE);
 
 struct bracket { uint32_t lo, hi; };
 struct state {
@@ -57,11 +63,13 @@ struct row {
     struct field field[FIELDS];
     struct offer offer[OFFERS];
 };
-static _Alignas(16) struct {
+struct vi_mailbox_backlog_report {
     uint32_t magic, version, ready, error, tv, count, start, ends[OFFERS], list_hash;
     uint32_t yield_pc, done_pc, color, scan;
     struct row rows[VISITS * PHASES * ARMS];
-} report;
+};
+#define report (*(struct vi_mailbox_backlog_report *)ACCU_SCRATCH(probe_packet))
+_Static_assert(sizeof report <= ACCU_probe_packet_BYTES, "Probe packet scratch capacity");
 _Static_assert(sizeof(struct row) == 896 && sizeof report == 7228, "USB backlog report layout");
 
 struct observer {
@@ -370,8 +378,16 @@ static bool trial(struct row *r)
     return false;
 }
 
-int main(void)
+static void test(struct accu_result *result)
 {
+    if (get_tv_type() != TV_NTSC) {
+        accu_skip(result, ACCU_SKIP_TARGETED);
+        return;
+    }
+    if (!accu_probe_claim_rdp_sp_video(result))
+        return;
+    FIXTURE_CLEAR(PROBE_WORKSPACE);
+    memset(&report, 0, sizeof report);
     const uint32_t mode[] = {
         0x13016, 0, WIDTH, 2, 0, 0x03e52239, 525, 3093, 0x0c150c15, 0x006c02ec,
         0x002501ff, 0x000e0204, 0x200, 0x400,
@@ -379,7 +395,7 @@ int main(void)
     report.magic = MAGIC;
     report.version = 1;
     report.tv = get_tv_type();
-    disable_interrupts();
+    C0_WRITE_STATUS(C0_STATUS() & ~1u);
     if (report.tv != TV_NTSC || !quiet())
         report.error = BAD_SETUP;
     else {
@@ -419,7 +435,7 @@ int main(void)
     fence();
     report.ready = 1;
     data_cache_hit_writeback(&report, sizeof report);
-    if (usb_initialize())
-        usb_write(DATATYPE_RAWBINARY, &report, sizeof report);
-    for (;;) {}
+    data_cache_hit_writeback(&report, sizeof report);
+    accu_probe_capture(PROBE_ID, &report, sizeof report);
+    accu_exact(result, report.error, 0);
 }

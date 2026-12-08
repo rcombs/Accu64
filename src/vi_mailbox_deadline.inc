@@ -1,6 +1,12 @@
+#define FIXTURE_BUFFER(name) ACCU_PROBE_BUFFER(name)
+#define FIXTURE_CLEAR(name) ACCU_PROBE_CLEAR_BUFFERS(name)
+
+#include "probe_devices.h"
+#include "probe_capture.h"
+#include "rdram_fixtures.h"
+
 #include <libdragon.h>
 #include <stdint.h>
-#include <usb.h>
 
 enum {
     VISITS = 3, SLOTS = 3, FIELDS = 3,
@@ -52,12 +58,12 @@ static volatile uint32_t *const sp = (void *)0xa4040010u, *const pc = (void *)0x
 static volatile uint32_t *const dmem = (void *)0xa4000000u, *const imem = (void *)0xa4001000u;
 extern const uint32_t mailbox_producer[], mailbox_producer_end[];
 
-static _Alignas(8192) uint32_t walk[WALK_LINES][4];
-static _Alignas(64) uint32_t image[WIDTH * ROWS / 2 + 16];
+static _Alignas(8192) uint32_t walk[WALK_LINES][4] FIXTURE_BUFFER(PROBE_WORKSPACE);
+static _Alignas(64) uint32_t image[WIDTH * ROWS / 2 + 16] FIXTURE_BUFFER(PROBE_WORKSPACE);
 #ifdef ACCU64_VI_DPC_PROGRESS
-static _Alignas(2048) uint64_t commands[LIST_SETUP + DRAW_SLOTS + LONG_PAD + LIST_TAIL];
+static _Alignas(2048) uint64_t commands[LIST_SETUP + DRAW_SLOTS + LONG_PAD + LIST_TAIL] FIXTURE_BUFFER(PROBE_WORKSPACE);
 #else
-static _Alignas(16) uint32_t commands[14];
+static _Alignas(16) uint32_t commands[14] FIXTURE_BUFFER(PROBE_WORKSPACE);
 #endif
 
 struct bracket { uint32_t lo, hi; };
@@ -100,7 +106,7 @@ struct trial {
     uint32_t launch_previous, second_steps;
 #endif
 };
-static _Alignas(16) struct {
+struct vi_mailbox_deadline_report {
     uint32_t magic, version, ready, failed, tv, complete;
     uint32_t walk, start, end, checksum, steps, visits, width, rows;
     uint32_t work_offsets[SLOTS], gfx_offsets[SLOTS];
@@ -108,7 +114,9 @@ static _Alignas(16) struct {
     uint32_t post_offsets[SLOTS];
 #endif
     struct trial trials[VISITS][SLOTS][GRAPHICS_ARMS];
-} report;
+};
+#define report (*(struct vi_mailbox_deadline_report *)ACCU_SCRATCH(probe_packet))
+_Static_assert(sizeof report <= ACCU_probe_packet_BYTES, "Probe packet scratch capacity");
 #ifdef ACCU64_VI_DPC_PROGRESS
 _Static_assert(sizeof(struct trial) == 432 && sizeof report == 15632, "USB DPC progress report layout");
 #elif defined(ACCU64_VI_PREPOSTED)
@@ -538,8 +546,16 @@ static bool trial(struct trial *r)
     return true;
 }
 
-int main(void)
+static void test(struct accu_result *result)
 {
+    if (get_tv_type() != TV_NTSC) {
+        accu_skip(result, ACCU_SKIP_TARGETED);
+        return;
+    }
+    if (!accu_probe_claim_rdp_sp_video(result))
+        return;
+    FIXTURE_CLEAR(PROBE_WORKSPACE);
+    memset(&report, 0, sizeof report);
     static const uint32_t mode[] = {
         VI_CONTROL, 0, WIDTH, 2, 0, 0x03e52239, 525, 3093, 0x0c150c15, 0, 0x002501ff, 0x000e0204, 0x200, 0x400,
     };
@@ -555,7 +571,7 @@ int main(void)
 #ifdef ACCU64_VI_PREPOSTED
     memcpy(report.post_offsets, post_offsets, sizeof post_offsets);
 #endif
-    disable_interrupts();
+    C0_WRITE_STATUS(C0_STATUS() & ~1u);
     if (report.tv != TV_NTSC || !quiet()) {
         report.failed = BAD_SETUP;
     } else {
@@ -591,11 +607,10 @@ int main(void)
     *sp = SP_WSTATUS_SET_HALT | SP_WSTATUS_CLEAR_INTR | SP_WSTATUS_CLEAR_INTR_BREAK;
     *mi_mode = 0x800;
     barrier();
-    enable_interrupts();
     data_cache_hit_writeback(&report, sizeof report);
     report.ready = 1;
     data_cache_hit_writeback(&report, 16);
-    if (usb_initialize())
-        usb_write(DATATYPE_RAWBINARY, &report, sizeof report);
-    for (;;) {}
+    data_cache_hit_writeback(&report, sizeof report);
+    accu_probe_capture(PROBE_ID, &report, sizeof report);
+    accu_exact(result, report.failed, 0);
 }

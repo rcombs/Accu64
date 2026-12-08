@@ -10,9 +10,11 @@
 static volatile uint32_t *const vi = (void *)0xa4400000u;
 static volatile uint32_t *const sp = (void *)0xa4040000u;
 static volatile uint32_t *const sp_memory = (void *)0xa4000000u;
+static volatile uint32_t *const mi_mask = (void *)0xa430000cu;
 static uint32_t saved_vi[14];
 static uint32_t saved_sp_memory[2048] ACCU_TRACE_STORAGE;
 static uint32_t saved_sp_status, saved_mem_addr, saved_dram_addr;
+static uint32_t saved_mi_mask;
 
 void accu_probe_save_video(void)
 {
@@ -106,10 +108,15 @@ static void restore_rdp_sp_video(void)
 {
     accu_rdp_restore();
     restore_sp_video();
+    uint32_t mask = 0;
+    for (unsigned i = 0; i < 6; ++i)
+        mask |= (saved_mi_mask & (1u << i) ? 2u : 1u) << (2 * i);
+    *mi_mask = mask;
 }
 
 bool accu_probe_claim_rdp_sp_video(struct accu_result *result)
 {
+    saved_mi_mask = *mi_mask;
     if (!accu_probe_claim_rdp_video(result) || !accu_probe_claim_sp_video(result))
         return false;
     accu_on_cleanup(restore_rdp_sp_video);

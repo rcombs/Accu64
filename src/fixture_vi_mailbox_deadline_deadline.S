@@ -1,0 +1,3 @@
+#define mailbox_producer accu_vi_mailbox_deadline_deadline_mailbox_producer
+#define mailbox_producer_end accu_vi_mailbox_deadline_deadline_mailbox_producer_end
+#include "vi_mailbox_deadline_work.inc"
