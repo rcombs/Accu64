@@ -12,12 +12,11 @@ from check_rdp_tmem_bank_redirect import (
 )
 
 MAGIC = 0x54504131
-DELAYS = (0, 96, 192, 384)
+DELAYS = {1: (0, 96, 192, 384), 2: (0, 96, 288, 384)}
 TARGETS = ("same_tile", "texture_image", "other_tile")
-ARMS = (("bulk", None),) + tuple((target, delay) for delay in DELAYS for target in TARGETS)
 APPEND = struct.Struct(">12I")
 ROW = WITNESSES.size + UPLOAD.size + APPEND.size + 2 * PIXELS.size
-SIZE = HEADER.size + len(ARMS) * ROW
+SIZE = HEADER.size + (1 + len(DELAYS[2]) * len(TARGETS)) * ROW
 
 
 def delta(later, earlier):
@@ -42,9 +41,10 @@ def decode(raw):
     if len(raw) != SIZE:
         raise ValueError(f"Expected {SIZE} packet bytes, got {len(raw)}")
     magic, version, ready, failed, done, *addresses, reserved = HEADER.unpack_from(raw)
-    if (magic, version, ready, reserved) != (MAGIC, 1, 1, 0):
+    if (magic, ready, reserved) != (MAGIC, 1, 0) or version not in DELAYS:
         raise ValueError("Missing a complete END-only TMEM packet")
-    if failed or done != len(ARMS):
+    schedule = (("bulk", None),) + tuple((target, delay) for delay in DELAYS[version] for target in TARGETS)
+    if failed or done != len(schedule):
         raise ValueError(f"Guest stopped with {failed:#x} after {done} arms")
     first, second, seed0, seed1 = addresses
     if (any(address & 63 or not 0 < address <= 0x800000 - PIXELS.size for address in addresses)
@@ -53,7 +53,7 @@ def decode(raw):
         raise ValueError(f"Unexpected or overlapping RDRAM sources {addresses}")
 
     arms = []
-    for n, (case, delay) in enumerate(ARMS):
+    for n, (case, delay) in enumerate(schedule):
         offset = HEADER.size + n * ROW
         stage, *checks = WITNESSES.unpack_from(raw, offset)
         if stage != 7 or any(value > TEXELS for value in checks[:10]) or any(value > 224 for value in checks[10:]):
@@ -93,7 +93,7 @@ def check(data):
         tag = f"{case} at target {delay}" if delay is not None else case
         if any(arm["checks"]):
             raise ValueError(f"{tag}: source, seed or framebuffer guard mismatch")
-        redirect = case == "bulk" or (case == "same_tile" and delay in DELAYS[:2])
+        redirect = case == "bulk" or (case == "same_tile" and delay in (0, 96))
         if redirect:
             split = arm["first_source_prefix"]
             if not 0 < split < TEXELS:

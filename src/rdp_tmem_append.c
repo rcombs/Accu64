@@ -45,7 +45,9 @@ _Static_assert(sizeof report == 15068, "Split packet wire format");
 #line 258 "guest.c"
 /* Leave the first width-one block as the last command of the first END.
  * Later publish just the SetTile/SetTextureImage suffix and FullSync. */
-static const unsigned spacing[] = {0, 96, 192, 384};
+/* An append planned at 192 Count can still redirect the last eight texels
+ * on a cold batch. Place the first late arm clear of that transition. */
+static const unsigned spacing[] = {0, 96, 288, 384};
 
 static void select_upload(unsigned arm)
 {
@@ -161,7 +163,7 @@ static void test(struct accu_result *result)
         return;
     memset(&report, 0, sizeof report);
     report.magic = SPLIT_MAGIC;
-    report.version = 1;
+    report.version = 2;
     for (unsigned bank = 0; bank < 2; ++bank) {
         report.physical[bank] = PhysicalAddr(source[bank]);
         report.physical[bank + 2] = PhysicalAddr(sentinel[bank]);
