@@ -2505,6 +2505,11 @@ the old END, successor END and release in registers until after
 each scheduled write so recording those snapshots cannot delay
 the offers.
 
+Live trial data sits in the opposite half of the data cache from the
+polling stack. If the report and a dirty polling stack line share an
+index, repeated evictions compete with the RDP for RDRAM during the
+measured tail. The test copies each completed trial into the USB packet.
+
 The unheld wrap and linear cases use the same absolute program
 schedule and command bytes. The held cases assert FREEZE before
 the old offer and clear it at the release target. The empty-old
