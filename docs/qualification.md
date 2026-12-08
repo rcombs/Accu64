@@ -1,5 +1,30 @@
 # Console qualification
 
+## Frozen END cursor retry
+
+Independent cold boots of main at `2765f1b` and the rebased candidate
+at `49aeb26` used libdragon `e356bf3f56f7`, the original NTSC N64 with
+Expansion Pak, direct SummerCart64 USB launch and four neutral controller
+responders. Each boot followed about 5.03 seconds powered off. Both ROMs
+completed the default startup batch, USB selections #24 and #524, and a
+warm `ALL` without a reset.
+
+| ROM | SHA-256 |
+| --- | --- |
+| Main | `a4233b577aa72c353b86e63367192bed1080216d362e64eb2cbae91aa3ae6273` |
+| Candidate | `652e269f587f708a57b60098271828df8cc4a2d0cb8ee58d885588930c2f35ab` |
+
+All 1,047 verdicts matched by ID in each cold and warm comparison. Each
+batch recorded 413 exact matches, 145 timings in bounds, 280 observations,
+one expected fault and 208 expected skips. #1144 passed in all four
+batches. The six earlier instrumented console misses were replayed
+through the candidate scorer. Each passed with the new CURRENT on
+retry and failed when the replay kept the old CURRENT.
+
+The validation archive under the candidate hash retains both ROMs, the
+complete USB transcripts, and the per-ID comparison. The OBS capture
+helper exited before producing the first screenshot.
+
 ## Fixed graphics-yield workspace
 
 ID 381 keeps its live traces at cached address `801FB290` and its polling
