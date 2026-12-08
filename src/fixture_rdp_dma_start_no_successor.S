@@ -1,0 +1,7 @@
+#define bootstrap accu_rdp_dma_start_no_successor_bootstrap
+#define bootstrap_end accu_rdp_dma_start_no_successor_bootstrap_end
+#define producer accu_rdp_dma_start_no_successor_producer
+#define producer_end accu_rdp_dma_start_no_successor_producer_end
+#define RDP_START_RELOCATED
+#define RDP_START_NO_SUCCESSOR
+#include "rdp_dma_start_work.inc"

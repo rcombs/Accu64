@@ -1,0 +1,5 @@
+#define bootstrap accu_rdp_dma_start_original_bootstrap
+#define bootstrap_end accu_rdp_dma_start_original_bootstrap_end
+#define producer accu_rdp_dma_start_original_producer
+#define producer_end accu_rdp_dma_start_original_producer_end
+#include "rdp_dma_start_work.inc"

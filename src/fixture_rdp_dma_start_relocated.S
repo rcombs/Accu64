@@ -1,0 +1,6 @@
+#define bootstrap accu_rdp_dma_start_relocated_bootstrap
+#define bootstrap_end accu_rdp_dma_start_relocated_bootstrap_end
+#define producer accu_rdp_dma_start_relocated_producer
+#define producer_end accu_rdp_dma_start_relocated_producer_end
+#define RDP_START_RELOCATED
+#include "rdp_dma_start_work.inc"

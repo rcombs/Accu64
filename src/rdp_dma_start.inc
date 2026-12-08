@@ -1,8 +1,14 @@
+#define FIXTURE_BUFFER(name) ACCU_PROBE_BUFFER(name)
+#define FIXTURE_CLEAR(name) ACCU_PROBE_CLEAR_BUFFERS(name)
+
+#include "probe_devices.h"
+#include "probe_capture.h"
+#include "rdram_fixtures.h"
+
 #include <libdragon.h>
 #include <stdint.h>
-#include <usb.h>
 
-#include "layout.h"
+#include "../tests/rdp_dma_start/layout.h"
 
 enum { MAGIC = 0x44535431, VI_CONTROL = 0x13016, ANCHOR = 118, PRIOR_LEAD = 3,
        RELEASE_DELAY = 800, EARLY_COUNT = 6200, EARLY_SAMPLES = 96, REPEATS = 3, ARMS = 4, LIMIT = 0x200000,
@@ -34,23 +40,25 @@ static struct {
     _Alignas(4096) uint32_t dmem_source[DMEM_BYTES / 4], imem_source[IMEM_LONG / 4];
     _Alignas(64) uint32_t prior[12], commands[144 / 4];
     _Alignas(64) uint32_t frame[WIDTH * HEIGHT / 2 + 32];
-} relocated;
+} relocated FIXTURE_BUFFER(PROBE_WORKSPACE);
 #define dmem_source relocated.dmem_source
 #define imem_source relocated.imem_source
 #define prior relocated.prior
 #define commands relocated.commands
 #define frame relocated.frame
 #else
-static _Alignas(4096) uint32_t dmem_source[DMEM_BYTES / 4], imem_source[IMEM_LONG / 4];
-static _Alignas(64) uint32_t prior[12], commands[144 / 4];
-static _Alignas(64) uint32_t frame[WIDTH * HEIGHT / 2 + 32];
+static _Alignas(4096) uint32_t dmem_source[DMEM_BYTES / 4] FIXTURE_BUFFER(PROBE_WORKSPACE);
+static _Alignas(4096) uint32_t imem_source[IMEM_LONG / 4] FIXTURE_BUFFER(PROBE_WORKSPACE);
+static _Alignas(64) uint32_t prior[12] FIXTURE_BUFFER(PROBE_WORKSPACE);
+static _Alignas(64) uint32_t commands[144 / 4] FIXTURE_BUFFER(PROBE_WORKSPACE);
+static _Alignas(64) uint32_t frame[WIDTH * HEIGHT / 2 + 32] FIXTURE_BUFFER(PROBE_WORKSPACE);
 #endif
 
 struct state {
     uint32_t lo, hi, sp_before, sp_after, mem, dram, len, start, end, current, dp, mi;
 };
 
-static struct state early[EARLY_SAMPLES];
+static struct state early[EARLY_SAMPLES] FIXTURE_BUFFER(PROBE_WORKSPACE);
 
 struct event {
     uint32_t previous;
@@ -64,12 +72,14 @@ struct trial {
     struct event event[EVENTS];
 };
 
-static _Alignas(16) struct {
+struct rdp_dma_start_report {
     uint32_t magic, version, ready, failed, completed, tv, dmem_bus, imem_bus, old_bus, new_bus,
              entry_ai, entry_sp, entry_dp, entry_mi, entry_pi, entry_si;
     uint32_t vi[VI_REGS];
     struct trial trial[REPEATS][ARMS];
-} report;
+};
+#define report (*(struct rdp_dma_start_report *)ACCU_SCRATCH(probe_packet))
+_Static_assert(sizeof report <= ACCU_probe_packet_BYTES, "Probe packet scratch capacity");
 _Static_assert(sizeof(struct state) == 48 && sizeof(struct trial) == 1128, "Trace layout");
 _Static_assert(sizeof report == 13656, "USB report layout");
 
@@ -452,8 +462,16 @@ static void measure(struct trial *r, unsigned mode)
     verify_data(r);
 }
 
-int main(void)
+static void test(struct accu_result *result)
 {
+    if (get_tv_type() != TV_NTSC) {
+        accu_skip(result, ACCU_SKIP_TARGETED);
+        return;
+    }
+    if (!accu_probe_claim_rdp_sp_video(result))
+        return;
+    FIXTURE_CLEAR(PROBE_WORKSPACE);
+    memset(&report, 0, sizeof report);
     report.magic = MAGIC;
 #ifdef RDP_START_NO_SUCCESSOR
     report.version = 2;
@@ -478,7 +496,7 @@ int main(void)
         ai[1] || (report.entry_ai & 0x80000000u)) {
         report.failed = BAD_CLAIM;
     } else {
-        disable_interrupts();
+        C0_WRITE_STATUS(C0_STATUS() & ~1u);
         uint32_t saved[VI_REGS];
         for (unsigned i = 0; i < VI_REGS; ++i)
             saved[i] = vi[i];
@@ -514,12 +532,11 @@ restore:
                 vi[i] = saved[i];
         vi[0] = saved[0];
         sync_bus();
-        enable_interrupts();
     }
     data_cache_hit_writeback(&report, sizeof report);
     report.ready = 1;
     data_cache_hit_writeback(&report, 16);
-    if (usb_initialize())
-        usb_write(DATATYPE_RAWBINARY, &report, sizeof report);
-    for (;;) {}
+    data_cache_hit_writeback(&report, sizeof report);
+    accu_probe_capture(PROBE_ID, &report, sizeof report);
+    accu_exact(result, report.failed, 0);
 }

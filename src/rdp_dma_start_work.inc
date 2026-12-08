@@ -1,4 +1,4 @@
-#include "layout.h"
+#include "../tests/rdp_dma_start/layout.h"
 
     .section .rodata
     .set noreorder
