@@ -13,5 +13,6 @@ void accu_cache_window(struct accu_result *);
 void accu_cache_phase(struct accu_result *);
 void accu_cache_admission(struct accu_result *);
 void accu_cache_history(struct accu_result *);
+void accu_cache_short(struct accu_result *);
 
 #endif

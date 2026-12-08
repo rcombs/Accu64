@@ -1,0 +1,261 @@
+#include "cache_probe_short.h"
+#include "cache_victim.h"
+
+#include <libdragon.h>
+#include <string.h>
+
+enum {
+    MAGIC = 0x43565331, VERSION = 1,
+    LINE = 116, AUDIO_LINE = 104, DEMAND_AGE = 1040,
+    VI_REGS = 14, VI_MODE = 0x13016, H_VISIBLE = 0x006c02ec,
+    PCM_BYTES = 512, PCM_GUARD = 16, DACRATE = 1520,
+    VISITS = 2, REGIONS = 2, PLACEMENTS = 4, VICTIMS = 2, TEMPERATURES = 2, GAPS = 4,
+    CELLS = REGIONS * PLACEMENTS * VICTIMS * TEMPERATURES * GAPS,
+    BAD_VIDEO = 1, BAD_AUDIO = 2, BAD_DEVICE = 4, BAD_DATA = 8, BAD_TIMING = 16,
+};
+enum { AI_ADDR, AI_LEN, AI_CONTROL, AI_STATUS, AI_RATE, AI_BITRATE };
+enum { SP, DP, PI, SI, DEVICES };
+#define BUSY UINT32_C(0x40000000)
+#define FULL UINT32_C(0x80000000)
+#define MI_AI UINT32_C(4)
+#define GUARD UINT32_C(0x2784b6d1)
+#define OLD_WORD UINT32_C(0x76438be0)
+#define pcm_buffer ACCU_SCRATCH_ARRAY(cache_probe_pcm, uint32_t)
+#define scan_buffer ACCU_SCRATCH_ARRAY(cache_probe_scan, uint16_t)
+#define executable ACCU_SCRATCH_ARRAY(cache_probe_code, uint8_t)
+
+static const unsigned gaps[GAPS] = {26, 36, 52, 192};
+static const unsigned bases[REGIONS] = {0x430000, 0x530000};
+static const unsigned demand_offsets[PLACEMENTS] = {0x2300, 0x0300, 0x4300, 0x4300};
+static volatile uint32_t *const vi = (void *)0xa4400000u;
+static volatile uint32_t *const ai = (void *)0xa4500000u;
+static volatile const uint32_t *const mi = (void *)0xa4300008u;
+
+extern const uint8_t accu_cache_short_work[], accu_cache_short_work_end[];
+
+struct bracket { uint32_t lo, hi; };
+struct edge { struct bracket count; uint32_t previous, current; };
+struct sound { struct bracket count; uint32_t status, len, confirmed, beam, mi; };
+struct timing {
+    uint32_t old, incoming, demand, trigger, deadline, dirty, hot;
+    uint32_t prime_end, issued, primary_return, demand_start, demand_return;
+    uint32_t incoming_data, demand_data, primary_before, demand_before, primary_after, demand_after;
+    uint32_t backing_before, backing_after;
+};
+struct trial {
+    uint32_t failed;
+    struct edge launch, anchor;
+    struct bracket submit;
+    struct sound before, after;
+    struct timing timed;
+    uint32_t devices_before[DEVICES], devices_after[DEVICES], byte_errors;
+};
+struct packet {
+    uint32_t magic, version, ready, failed, tv, completed, code, pcm, scan, pcm_errors;
+    uint32_t vi[VI_REGS];
+    struct trial trials[VISITS][REGIONS][PLACEMENTS][VICTIMS][TEMPERATURES][GAPS];
+};
+#define storage (*(struct packet *)ACCU_SCRATCH(probe_packet))
+_Static_assert(sizeof(struct packet) <= ACCU_probe_packet_BYTES, "Capture capacity");
+_Static_assert(offsetof(struct timing, backing_after) == SHORT_BACKING_AFTER &&
+               offsetof(struct timing, issued) == SHORT_PRIMARY_START &&
+               sizeof(struct timing) == SHORT_TIMED_BYTES && sizeof(struct trial) == 216,
+               "Short refill packet layout");
+
+static void sync_bus(void)
+{
+    __asm__ volatile("sync" ::: "memory");
+}
+
+#include "../tests/cache_victim_walk/platform.inc"
+
+static uint32_t payload(uintptr_t address, unsigned word)
+{
+    return GUARD ^ (address & 0x1fffffffu) ^ (word * 0x01010101u);
+}
+
+static void seed(uint32_t *line, bool old)
+{
+    data_cache_hit_writeback_invalidate(line, 16);
+    volatile uint32_t *const ram = UncachedAddr(line);
+    for (unsigned word = 0; word < 4; ++word)
+        ram[word] = old && word == 2 ? OLD_WORD : payload((uintptr_t)line, word);
+}
+
+static unsigned verify_words(uint32_t *line, bool old)
+{
+    unsigned errors = 0;
+    volatile const uint32_t *const ram = UncachedAddr(line);
+    for (unsigned word = 0; word < 4; ++word)
+        errors += ram[word] != (old && word == 2 ? SHORT_MARKER : payload((uintptr_t)line, word));
+    return errors;
+}
+
+static uint32_t valid_tag(uint32_t address)
+{
+    return ((address & 0x1ffff000u) >> 4) | 0x80;
+}
+
+static bool matches_audio(volatile const struct trial *t)
+{
+    return (t->before.status & (BUSY | FULL)) == BUSY &&
+           (t->after.status & (BUSY | FULL)) == BUSY &&
+           (t->before.confirmed & (BUSY | FULL)) == BUSY &&
+           (t->after.confirmed & (BUSY | FULL)) == BUSY &&
+           (t->before.mi & MI_AI) && (t->after.mi & MI_AI) &&
+           t->after.len && t->after.len <= t->before.len && t->before.len <= PCM_BYTES;
+}
+
+static unsigned measure(volatile struct trial *t, unsigned region, unsigned placement,
+                        bool dirty, bool hot, unsigned gap, uint32_t pcm_address, size_t length)
+{
+    uint8_t *const local = accu_expansion_workspace(bases[region], 0x5000);
+    uint8_t *const demand_base = placement == PLACEMENTS - 1
+                                 ? accu_expansion_workspace(bases[region ^ 1], 0x5000) : local;
+    if (!local || !demand_base)
+        return BAD_DEVICE;
+    uint32_t *const old = (void *)(local + 0x180);
+    uint32_t *const incoming = (void *)(local + 0x2180);
+    uint32_t *const demand = (void *)(demand_base + demand_offsets[placement]);
+    seed(old, true);
+    seed(incoming, false);
+    seed(demand, false);
+    devices(t->devices_before);
+    if (!quiet(t->devices_before))
+        return BAD_DEVICE;
+
+    volatile struct timing *const timed = &t->timed;
+    timed->old = (uintptr_t)old;
+    timed->incoming = (uintptr_t)incoming;
+    timed->demand = (uintptr_t)demand;
+    timed->dirty = dirty;
+    timed->hot = hot;
+    for (size_t offset = 0; offset < length; offset += 32)
+        __asm__ volatile("cache 0x14,0(%0)" :: "r"(executable + offset) : "memory");
+
+    if (!beam_edge(&t->launch, AUDIO_LINE))
+        return BAD_VIDEO;
+    t->submit.lo = TICKS_READ();
+    ai[AI_ADDR] = pcm_address;
+    ai[AI_LEN] = PCM_BYTES;
+    sync_bus();
+    t->submit.hi = TICKS_READ();
+
+    unsigned failed = 0;
+    if (!beam_edge(&t->anchor, LINE)) {
+        failed |= BAD_VIDEO;
+    } else {
+        timed->deadline = t->anchor.count.hi + DEMAND_AGE;
+        timed->trigger = timed->deadline - gap;
+        t->before = sample();
+        ((void (*)(volatile struct timing *))(uintptr_t)executable)(timed);
+        t->after = sample();
+        devices(t->devices_after);
+        if (!quiet(t->devices_after) || vi[9])
+            failed |= BAD_DEVICE;
+        if (!matches_audio(t))
+            failed |= BAD_AUDIO;
+        if ((t->before.beam & 0x3fe) != LINE || (t->after.beam & 0x3fe) != LINE)
+            failed |= BAD_VIDEO;
+        if (timed->trigger - timed->prime_end >= DEMAND_AGE ||
+            timed->issued - timed->trigger >= 16 || timed->primary_return - timed->issued >= 128 ||
+            timed->demand_start - timed->deadline >= 128 ||
+            timed->demand_start - timed->primary_return >= 256 ||
+            timed->demand_return - timed->demand_start >= 128)
+            failed |= BAD_TIMING;
+
+        t->byte_errors = verify_words(old, true) + verify_words(incoming, false) + verify_words(demand, false);
+        if (timed->incoming_data != payload((uintptr_t)incoming, 0) ||
+            timed->demand_data != payload((uintptr_t)demand, 0) ||
+            (timed->primary_before & 0xffffff80u) != valid_tag((uintptr_t)old) ||
+            (hot ? (timed->demand_before & 0xffffff80u) != valid_tag((uintptr_t)demand)
+                 : (timed->demand_before & 0x80u) != 0) ||
+            (timed->primary_after & 0xffffff80u) != valid_tag((uintptr_t)incoming) ||
+            (timed->demand_after & 0xffffff80u) != valid_tag((uintptr_t)demand) ||
+            timed->backing_before != (dirty ? OLD_WORD : SHORT_MARKER) ||
+            timed->backing_after != SHORT_MARKER || t->byte_errors)
+            failed |= BAD_DATA;
+    }
+    if (!drain_audio())
+        failed |= BAD_AUDIO;
+    ai[AI_STATUS] = 0;
+    sync_bus();
+    return failed;
+}
+
+void accu_cache_short(struct accu_result *result)
+{
+    if (get_tv_type() != TV_NTSC || get_memory_size() <= ACCU_BASE_RAM_BYTES) {
+        accu_skip(result, 1);
+        return;
+    }
+    if (!accu_cache_probe_claim(result))
+        return;
+
+    memset(&storage, 0, sizeof storage);
+    data_cache_hit_writeback_invalidate(&storage, sizeof storage);
+    volatile struct packet *const r = UncachedAddr(&storage);
+    r->magic = MAGIC;
+    r->version = VERSION;
+    r->tv = get_tv_type();
+    r->code = (uintptr_t)executable;
+    r->pcm = PhysicalAddr(pcm_buffer + PCM_GUARD);
+    r->scan = PhysicalAddr(scan_buffer);
+
+    const size_t length = (uintptr_t)accu_cache_short_work_end - (uintptr_t)accu_cache_short_work;
+    if (length > sizeof executable) {
+        r->failed = BAD_DEVICE;
+        goto done;
+    }
+    memcpy(executable, accu_cache_short_work, length);
+    data_cache_hit_writeback(executable, length);
+    inst_cache_hit_invalidate(executable, length);
+    for (unsigned i = 0; i < sizeof scan_buffer / sizeof *scan_buffer; ++i)
+        scan_buffer[i] = 0x294b;
+    for (unsigned i = 0; i < sizeof pcm_buffer / sizeof *pcm_buffer; ++i)
+        pcm_buffer[i] = i >= PCM_GUARD && i < PCM_GUARD + PCM_BYTES / 4 ? 0 : GUARD;
+    data_cache_hit_writeback(scan_buffer, sizeof scan_buffer);
+    data_cache_hit_writeback(pcm_buffer, sizeof pcm_buffer);
+
+    ai[AI_RATE] = DACRATE;
+    ai[AI_BITRATE] = 15;
+    ai[AI_CONTROL] = 1;
+    if (!drain_audio()) {
+        r->failed = BAD_AUDIO;
+        goto done;
+    }
+    ai[AI_STATUS] = 0;
+    if (!configure_video(r) || !video_aperture(false)) {
+        r->failed = BAD_VIDEO;
+        goto done;
+    }
+    for (unsigned visit = 0; visit < VISITS; ++visit)
+        for (unsigned step = 0; step < CELLS; ++step) {
+            unsigned arm = visit ? CELLS - 1 - step : step;
+            const unsigned gap = arm % GAPS;
+            unsigned pair = arm / GAPS;
+            const bool hot = pair % TEMPERATURES;
+            pair /= TEMPERATURES;
+            const bool dirty = pair % VICTIMS;
+            pair /= VICTIMS;
+            const unsigned placement = pair % PLACEMENTS;
+            const unsigned region = pair / PLACEMENTS;
+            volatile struct trial *const t = &r->trials[visit][region][placement][dirty][hot][gap];
+            t->failed = measure(t, region, placement, dirty, hot, gaps[gap], r->pcm, length);
+            r->failed |= t->failed;
+            r->completed++;
+        }
+
+    volatile const uint32_t *const pcm = UncachedAddr(pcm_buffer);
+    for (unsigned i = 0; i < sizeof pcm_buffer / sizeof *pcm_buffer; ++i)
+        r->pcm_errors += pcm[i] != (i >= PCM_GUARD && i < PCM_GUARD + PCM_BYTES / 4 ? 0 : GUARD);
+    if (r->pcm_errors)
+        r->failed |= BAD_DATA;
+
+done:
+    sync_bus();
+    r->ready = 1;
+    sync_bus();
+    accu_probe_capture(CACHE_VICTIM_SHORT, &storage, sizeof storage);
+    accu_exact(result, r->failed, 0);
+}

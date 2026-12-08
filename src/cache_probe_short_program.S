@@ -1,0 +1,90 @@
+#include "cache_probe_short.h"
+
+    .set noreorder
+    .set noat
+    .text
+    .balign 32
+    .globl accu_cache_short_work, accu_cache_short_work_end
+    .ent accu_cache_short_work
+
+    .macro sample_tag address, offset
+    cache   0x05,0(\address)
+    nop
+    nop
+    nop
+    mfc0    $t5,$28
+    nop
+    sw      $t5,\offset($a0)
+    .endm
+
+accu_cache_short_work:
+    /* The plan and capture are uncached. No stack accesses between
+       setting the cache tags and checking the replacement. */
+    lw      $t0,SHORT_OLD($a0)
+    lw      $t1,SHORT_INCOMING($a0)
+    lw      $t2,SHORT_DEMAND($a0)
+    lw      $t3,SHORT_TRIGGER($a0)
+    lw      $t4,SHORT_DEADLINE($a0)
+    lw      $t5,SHORT_DIRTY($a0)
+    lw      $t6,SHORT_HOT($a0)
+    mfc0    $a2,$28
+    mfc0    $a3,$29
+    cache   0x01,0($t0)
+    cache   0x01,0($t2)
+    sync
+    li      $t7,SHORT_MARKER
+    sw      $t7,8($t0)
+    bnez    $t5,1f
+     nop
+    cache   0x19,0($t0)
+1:
+    sync
+    beqz    $t6,2f
+     lui    $t7,0x2000
+    lw      $t8,0($t2)
+2:
+    or      $t9,$t0,$t7
+    lw      $t7,8($t9)
+    sw      $t7,SHORT_BACKING_BEFORE($a0)
+    sample_tag $t0,SHORT_PRIMARY_TAG_BEFORE
+    sample_tag $t2,SHORT_DEMAND_TAG_BEFORE
+    sync
+    mfc0    $t5,$9
+    sw      $t5,SHORT_PRIME_END($a0)
+
+3:
+    mfc0    $t5,$9
+    subu    $t6,$t5,$t3
+    bltz    $t6,3b
+     nop
+    mfc0    $t3,$9
+    lw      $v0,0($t1)
+    or      $v0,$v0,$zero
+    mfc0    $t7,$9
+4:
+    mfc0    $t5,$9
+    subu    $t6,$t5,$t4
+    bltz    $t6,4b
+     nop
+    mfc0    $t4,$9
+    lw      $v1,0($t2)
+    or      $v1,$v1,$zero
+    mfc0    $t8,$9
+
+    sw      $t3,SHORT_PRIMARY_START($a0)
+    sw      $t7,SHORT_PRIMARY_RETURN($a0)
+    sw      $t4,SHORT_DEMAND_START($a0)
+    sw      $t8,SHORT_DEMAND_RETURN($a0)
+    sw      $v0,SHORT_PRIMARY_VALUE($a0)
+    sw      $v1,SHORT_DEMAND_VALUE($a0)
+    sample_tag $t1,SHORT_PRIMARY_TAG_AFTER
+    sample_tag $t2,SHORT_DEMAND_TAG_AFTER
+    lw      $t5,8($t9)
+    sw      $t5,SHORT_BACKING_AFTER($a0)
+    mtc0    $a2,$28
+    mtc0    $a3,$29
+    nop
+    jr      $ra
+     nop
+accu_cache_short_work_end:
+    .end accu_cache_short_work

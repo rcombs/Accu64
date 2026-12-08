@@ -40,5 +40,6 @@ ACCU_TEST_TABLE(accu_cache_victim_tests) = {
     ACCU_ON_DEMAND(CACHE_VICTIM_FIRST + 3, "cpu.dcache-victim-phase", accu_cache_phase),
     ACCU_ON_DEMAND(CACHE_VICTIM_FIRST + 4, "cpu.dcache-victim-admission", accu_cache_admission),
     ACCU_ON_DEMAND(CACHE_VICTIM_FIRST + 5, "cpu.dcache-victim-history", accu_cache_history),
+    {CACHE_VICTIM_SHORT, "cpu.dcache-short-refill-history", accu_cache_short, .on_demand = true, .expansion = true},
     {0},
 };
