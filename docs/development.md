@@ -176,6 +176,12 @@ buffer addresses and cache indices in the two builds. If placement explains
 the regression, put the affected buffers in fixed scratch views and verify
 the original timing bounds on hardware.
 
+When a test preloads the instruction cache, keep the preloading routine,
+timed code and any code that must remain resident in disjoint cache indices
+while they are live together. Use fixed scratch placement and build-time
+checks for code size, alignment and cache indices, or enforce the same
+constraints at link time.
+
 For every timing test, control the hardware and software state at the
 start of the measurement as fully as possible. Account for timing phase
 and the state of other components that can affect the result, such as VI
