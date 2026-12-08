@@ -2123,6 +2123,48 @@ list, independently of the motivating SM64 trace.
 decodes the raw samples and checks the reported ordering.
 [Raw report format](results.md#text)
 
+### Conditional second graphics yield under visible scanout
+
+The standalone `rdp-second-yield.z64` uses the shaded-Z draw lobes
+from the incremental-offer fixture. It starts at NTSC halfline
+192 with visible scanout and draws into separate guarded color and
+depth surfaces. Both audio slots run the same bounded no-DMA RSP
+program at fixed CPU Count deadlines. Each slot reports raw SP
+and has its own ACK.
+
+The CPU requests SIG0 twice at fixed deadlines. The first real
+yield follows the first END. After resume, graphics extends the
+upper range, writes the lower START in the wrap arms, and offers
+the first successor END. It then tests SIG0 after a scalar loop.
+The long wrap and long linear arms reach this check after the
+second request and can yield before issuing final END. The short
+wrap reaches it sooner and can issue final END and BREAK before
+that request. The third graphics slot records its SP and DPC state
+even when final SP has already arrived. All three use the same
+command sequence and render witnesses.
+
+The RSP logs the values it actually writes. A CPU sample counts
+as an accepted END when the reported value matches and both range
+latches are clear. A recorded lower END can remain pending or be
+superseded before an accepted sample is available. The decoder
+preserves both cases. The second yield and third slot record
+CURRENT's position relative to the upper END, pipe status, an
+uncached upper-depth witness and raw MI on both sides of the
+sample. Successor CURRENT, terminal CURRENT, raw DP, and its
+separate acknowledgment are bracketed independently.
+
+```sh
+gmake -C tests/rdp_second_yield N64_INST=/path/to/libdragon
+python3 -B tools/check_rdp_second_yield.py report.bin \
+  --reference cold-a/report.bin --reference cold-b/report.bin \
+  --check-reference --json decoded.json
+```
+
+The optional hardware check uses reciprocal cold samples of the
+same cartridge. Signed residuals and arm contrasts remain separate
+from the structural, render and IRQ checks.
+[Console qualification](qualification.md#conditional-second-graphics-yield-under-visible-scanout)
+
 ### Incremental RSP END offers under scanout
 
 The standalone `rdp-rsp-offers.z64` runs a synthetic RSP producer
