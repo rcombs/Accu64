@@ -37,6 +37,7 @@ SHAM = (4, 6)
 NOP = (5, 6)
 PREFIX_BYTES, LARGE_BYTES = 8640, 10368
 BUSY, PENDING, PIPE, SP, DP = 0x740, 0x600, 0x20, 1, 0x20
+START_GCLK = 0x08
 SURFACE = (0x6a08d715, 0xf162b2b5, 0xf001, 0x067f, 0x2a00, 0x2a00)
 LIST_HASHES = (0xa088ab05, 0x89a7fd8d)
 DRAIN_SURFACE = (0x6a08d715, 0x6b6b46b5, 0xf001, 0x067f, 0x1500, 0x2a00)
@@ -350,6 +351,56 @@ def publication_differences(row, reference):
     return result
 
 
+def gclk_observations(data):
+    observations = {}
+    for row in data["rows"]:
+        if row["arm"] < PUBLICATION:
+            continue
+        layout = dict(row["layout"], scan_origin=row.get("scan_origin", [data["scan"]])[0])
+        first = row["irq"]["yield1"]["seen"]
+        resume = row["cut"]["release2"]["before"]
+        beam = dict(launch_count=row["beam"], epoch=row["epoch"],
+                    launch_lines=[row["previous_line"], row["new_line"]],
+                    first_yield=dict(count=first["count"], line=first["beam"]),
+                    before_resume=dict(count=resume["count"], line=resume["beam"]))
+        for sample in row["publication"]:
+            key = row["visit"], row["arm"], sample["target_offset"]
+            observations[key] = dict(layout=layout, eligible=sample["eligible"], beam=beam,
+                                     count=sample["count"], previous_count=sample["previous_count"],
+                                     previous_current=sample["previous_current"],
+                                     current=[sample["current_before"], sample["current_after"]],
+                                     mi=[sample["mi_before"], sample["mi_after"]], status=sample["status"],
+                                     start_gclk=bool(sample["status"] & START_GCLK))
+    return observations
+
+
+def compare_start_gclk(data, refs):
+    """Score the bit against eligible console states from the same visit and layout."""
+    peers = [(ref["packet_sha256"], gclk_observations(ref)) for ref in refs]
+    samples = []
+    for (visit, arm, offset), candidate in gclk_observations(data).items():
+        references = []
+        physical_states = set()
+        for packet, observations in peers:
+            ref = observations.get((visit, arm, offset))
+            if ref is None:
+                continue
+            comparable = ref["eligible"] and candidate["layout"] == ref["layout"]
+            matched = candidate["eligible"] and comparable
+            delta = difference(candidate["count"], ref["count"]) if matched else None
+            if comparable:
+                physical_states.add(ref["start_gclk"])
+            references.append(dict(ref, packet_sha256=packet, matched_current=matched, signed_count=delta,
+                                   count_overlaps=delta[0] <= 0 <= delta[1] if delta else None))
+        agrees = candidate["start_gclk"] in physical_states if candidate["eligible"] and physical_states else None
+        samples.append(dict(visit=visit, arm=arm, target_offset=offset, candidate=candidate, references=references,
+                            console_states=sorted(physical_states), agrees=agrees))
+    return dict(eligible=sum(s["candidate"]["eligible"] for s in samples),
+                set=sum(s["candidate"]["eligible"] and s["candidate"]["start_gclk"] for s in samples),
+                matched=sum(s["agrees"] is not None for s in samples),
+                differences=sum(s["agrees"] is False for s in samples), samples=samples)
+
+
 def origin_observations(row):
     cuts = {str(s["target_offset"]): s["count"] if s["eligible"] else None for s in row["publication"]}
     a, b = (cuts[str(offset)] for offset in DEPTH_OFFSETS)
@@ -466,9 +517,11 @@ def main():
     cli.add_argument("--json", type=Path)
     cli.add_argument("--reference", type=Path, action="append", default=[])
     cli.add_argument("--check-reference", action="store_true")
+    cli.add_argument("--check-start-gclk", action="store_true",
+                     help="require the observed START_GCLK states at matched CURRENT cuts")
     args = cli.parse_args()
-    if args.check_reference and not args.reference:
-        cli.error("--check-reference requires a cold --reference")
+    if (args.check_reference or args.check_start_gclk) and not args.reference:
+        cli.error("--check-reference and --check-start-gclk require a cold --reference")
     report = decode(args.packet.read_bytes())
     report["issues"] = verify(report)
     if report["completed"] == 2 * report["arm_count"]:
@@ -480,6 +533,8 @@ def main():
             report["first_yield_contrasts"] = drain_contrasts(report)
         refs = [decode(path.read_bytes()) for path in args.reference]
         report["reference"], report["reference_issues"] = comparisons(report, refs)
+        if report["version"] >= 3:
+            report["start_gclk"] = compare_start_gclk(report, refs)
     if args.json:
         args.json.write_text(json.dumps(report, indent=2) + "\n")
     for key, issues in report["issues"].items():
@@ -489,6 +544,16 @@ def main():
         print(f"reference: {issue}")
     count = sum(map(len, report["issues"].values()))
     print(f"{report['completed']}/{2 * report['arm_count']} arms, {count} functional differences")
+    gclk = report.get("start_gclk")
+    if gclk:
+        print(f"START_GCLK set at {gclk['set']}/{gclk['eligible']} eligible cuts, "
+              f"{gclk['differences']}/{gclk['matched']} different from matched console states")
+    if args.check_start_gclk:
+        if not gclk or not gclk["matched"]:
+            print("START_GCLK: no eligible matching console cuts")
+            return True
+        if gclk["differences"]:
+            return True
     return bool(count or (args.check_reference and report.get("reference_issues")))
 
 
