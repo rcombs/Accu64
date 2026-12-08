@@ -1,5 +1,186 @@
 # Console qualification
 
+## Single-ROM landing and screenshots
+
+Independent cold boots of `main` at `dd5c328` and the rebased candidate
+at `cc5d34d` used the pinned libdragon SDK, the same original NTSC N64
+with Expansion Pak, direct SummerCart64 USB launch and four neutral
+controller responders. Both ROMs ran the full default batch.
+
+| ROM | SHA-256 | Rows | Exact matches | Timings in bounds | Observations | Expected fault | Skips |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Main | `9f1ad1a54069e7e8b6f44a3315aed93ea801ba3a2d0c7171954997514a2d136f` | 873 | 373 | 145 | 284 | 1 | 70 |
+| Candidate | `54c0f7bec31580509d9944f7a41d2f877553c62cf61049395e72fd01f2008df1` | 910 | 383 | 145 | 284 | 1 | 97 |
+
+All 873 existing outcomes matched by ID. The ten added default checks
+matched, and 27 added rows skipped as intended. Both ROMs passed #541.
+The candidate also completed USB reruns of #24 and #524. The checked-in
+screenshots show the candidate startup summary, results page 1 of 91 and
+the timing detail for #24. All three optical packets matched their USB
+generations, including the summary counts and the values of each visible
+result. The validation archive under the candidate SHA-256 retains both
+complete transcripts, the ROMs, and the optical verification.
+
+## Single-ROM startup build
+
+The root build now packages the full suite with its instrumented IPL3.
+The executable sections, overlays and IPL3 bytes match the preceding
+default ROM. Only debug symbol data and the header checksums differ.
+
+On the same NTSC Expansion Pak console with direct SummerCart64 and
+four neutral controllers, the preceding ROM completed the full report
+in 107.876 seconds from power-on. The rebuilt ROM completed its repeat
+in 107.629 seconds. All 910 outcomes matched by ID, including the 873
+pre-branch outcomes. The initial rebuilt run recorded the previously
+observed port 2 reset-response result `0x2` at #541. The previous ROM and
+the rebuilt repeat both passed #541 with the existing timing bounds.
+
+All eleven startup and cadence packets passed their host checkers.
+`RUN 1360` matched on demand and left the short #1353 packet byte-identical.
+The rebuilt ROM SHA-256 is
+`8fb58fd74dfdff50d894b5ddc12fb509dd7f2f2e21dc75999e0d1a50bef9f3d5`.
+
+## Consolidated ROM build
+
+The root build replaced seven standalone fixture builds. The default
+ROM ran cold through direct SummerCart64 on the same NTSC Expansion Pak
+console with four neutral controllers. It reached the first report marker
+103.603 seconds after power-on and completed the report at 107.611 seconds.
+All 910 outcomes matched the preceding default by ID, including all 873
+pre-branch outcomes. The resident loadable ELF segments were byte-identical
+to the preceding default. The only overlay differences were three source
+line numbers on a cache-probe assertion path.
+
+Eight standalone cold controls from the earlier build passed their packet
+checks on the same console. Each DPC arm differed in one loaded RSP opcode.
+The Count reset and retain ROMs differed in one IPL3 instruction and the
+header CRCs.
+Production and reset waited for the deadline. Retain inherited a Count
+above the deadline and proceeded immediately. The cold VI cadence packet
+covered 4,352 callbacks and twelve Joybus anchors.
+
+The consolidated default ROM SHA-256 is
+`cfd9e4df782eaedf5a6649ad8ed12a51f10dde365aea01265c2e0e66b6689c4a`.
+
+## Default suite timing with SDK compression
+
+The default build uses libdragon's normal ELF compression level 1.
+Packaging with compression preserved the exact linked ELF from the
+short-cadence qualification. One cold direct SummerCart64 boot of each
+ROM on the same NTSC Expansion Pak console used four neutral controllers.
+Times start at the power-on relay command and end at receipt of the
+specified USB result marker. They exclude upload and the power-off wait.
+
+| ROM | Catalog rows | Non-skipped | First result marker | Complete report |
+| --- | ---: | ---: | ---: | ---: |
+| Pre-branch `25004ef` | 873 | 803 | 103.485 s | 107.509 s |
+| Current default | 910 | 813 | 103.841 s | 107.849 s |
+
+All 873 existing outcomes matched by ID. Ten new rows ran by default.
+Twenty manual RDP rows, six cache-victim rows and the full cadence row
+were available on demand. The decoder checks also passed for the short
+VI cadence, first-retrace SI, Count, pre-clear RDRAM, and all three MODE
+packets from the compressed ROM. Its SHA-256 is
+`b8298bc926cc3a6e7d0ee836a92181f23e76e1936b0bc6975b1f95558f5a7146`.
+
+## Short startup VI cadence and optional full trace
+
+With the final 910-row ROM, the default batch recorded eight VI callbacks
+and six Joybus anchors on the original NTSC console. From VI enable through
+the final wrap, the capture took 0.1672 seconds. Its first two SI transfers
+matched the first-retrace mailbox packet. The default batch skipped #1360
+and matched all 909 previous outcomes by ID against a fresh cold baseline.
+
+`RUN 1360` reported a match and recorded 4,352 callbacks and twelve anchors
+over 72.7780 seconds from VI enable through the final wrap. The startup
+packet for #1353 was byte-for-byte identical when retrieved again.
+A subsequent `RUN 1353` published the saved result and retained all
+909 baseline outcomes. Both phase packets passed the host decoder.
+
+The 910-row build also reached the ParaLLEl N64 results screen with its
+documented batch exclusions. The short cadence and mailbox rows matched,
+and #1360 was skipped. An independent build reproduced the final ROM,
+SHA-256 `0b2be503070fc9befcb631c268c03c16b7b2e45aa5ed2fce12053d2ef4cedbd6`.
+
+## Startup tests in one default ROM
+
+The final 909-row ROM ran cold on the NTSC Expansion Pak console through
+direct SummerCart64 with four neutral controllers. All ten startup and
+Count rows matched, their raw packets passed the independent checkers,
+and all 899 existing outcomes matched by ID against a fresh cold baseline.
+The preceding image also matched all 899 outcomes on a cold boot and
+a shuffled rerun. The final image assigns a separate report code to
+startup fixtures unavailable on the selected launch path.
+
+The NOP, canonical START and alias all began with START, END and CURRENT
+at `0x1A0000`. The phase and mailbox packets shared both initial controller
+reads and their SI brackets. The phase packet contained 4,352 VI callbacks
+and 12 Joybus anchors. Its late 256-field spans gave 783,525.512–783,525.543
+Count per field. In the regular Count test, the write-zero arm released at
+4,098 Count after waiting at the 4,096 deadline, and the retain arm passed
+the guard at 8,215 Count without waiting. The pre-clear packet passed its
+image, mapping and clear controls. All three MODE schedules passed their
+functional checks across four selectors.
+
+ParaLLEl N64 `ea21ee2` with the documented batch exclusions ran the combined
+startup through the results screen. The phase, mailbox, Count and pre-clear
+rows matched. The three DPC arms timed out polling for RSP BREAK, even
+though the PC had reached the instruction after BREAK between arms.
+RI_SELECT was already `0x14` at Stage 1 entry, so the MODE rows reported
+that a fresh calibration record was unavailable.
+
+An independent build at the same Git revision reproduced the final ROM
+byte for byte. Its SHA-256 is
+`007519354d26b65c68184aa0e255bbe03e0f1bbbfdf20aa79b28da26f3e42e72`.
+
+## Integrated startup, Fill4 and cache-victim probes
+
+The default ROM built with libdragon `e356bf3f56f7` reported
+899 rows on a cold direct SummerCart64 boot and on a shuffled
+rerun. The same NTSC console, Expansion Pak and four neutral
+controllers ran a fresh 873-row baseline. All 873 existing
+outcomes matched by ID in both comparisons. The added rows
+were the 20 manual RDP cases and six on-demand cache cases.
+
+The first cache phase integration missed its 8-Count launch
+limit. An early preparation change alone still left a visible
+arm late. Moving the uncached packet writes beyond the timed
+launch let all 1,344 arms complete. The observed launch offsets
+were 2–4 Count after the target.
+
+An intermediate cold build returned bit 7 in #1137. Its prefix
+retry closed 214 Count after END and saw CURRENT `270118` with
+STATUS `1E8`. The corrected observer takes its retry samples
+before writing the offer to the report. The existing 128- and
+192-Count limits and register checks apply. The row passed a
+scoped cold boot and eight targeted reruns, then matched in
+the final cold and shuffled full-suite runs.
+
+All 19 Fill4 variants matched their standalone functional
+references, and the manual #1109 case matched on its own cold
+boot. All six cache rows passed their packet checks. The ten
+startup profiles passed their functional checks, with production,
+development reset and development retain controls for boot Count.
+The boot phase and first-Joybus packets matched byte for byte
+when retrieved again after a result-row rerun.
+
+The first integrated MODE settling boot started the early-read
+case around 8.63 million Count after IPL3's reset. An exact
+standalone repeat started at 6.66 million and returned code 25
+after the early MODE read on all four selectors. A matched
+standalone wait control shifted the case from 6.68 to
+8.70 million Count. Both arms observed code 26. An exact repeat
+of the standalone access ROM also returned code 26 outside its
+historical reference. The integrated settling and access
+profiles produced code 26 with per-read Count apertures that
+matched the earlier measurements. For each integrated profile,
+the third cold boot passed the readback comparison against its
+first two cold boots. The historical reference packets and
+checks were retained.
+
+The final default ROM SHA-256 is
+`cc367f288949c8c32b100b739e8375b6c16e338eb4de8066b63e8f8caf9ffebb`.
+
 ## Topology-qualified RDRAM TYPE
 
 The opt-in [TYPE checker](memory-map.md#topology-qualified-rdram-type)
@@ -312,7 +493,7 @@ tested ROMs byte for byte using the original build labels.
 All 19 new rows matched. All 853 existing verdicts and skip reasons
 matched by test ID. The linked BREAK in ID 1 moved with the code and
 reported the expected exception and cleanup on both boots. USB reruns
-of IDs 24 and 524 also returned on both boots. The screenshots show the
+of IDs 24 and 524 also returned on both boots. That run's screenshots showed the
 startup summary, results page 1 of 88 and the timing detail for ID 24.
 All three optical packets matched the corresponding USB records.
 [CPU fixtures](cpu.md#wide-integer-and-control-flow-checks) · [SI fixture](si.md#si-completion-during-cpu-polling)
@@ -1403,7 +1584,7 @@ The original bounds and all transcripts are retained.
 The exact three cartridges, cold and pinned native packets, header
 manifest, signed intervals and startup transcripts are in
 `Accu64Validation/runs/8ed90d7c1897dbfef073eff165a6cc2a1b5cd98d365a813b73ff27f7c2a67804/`.
-[Fixture and decoder](boot.md#ntsc-boot-count-and-the-half-second-guard)
+[Count test in the suite](boot.md#cp0-count-writes-and-deadlines)
 
 
 ## Paced LoadBlock and PipeSync
