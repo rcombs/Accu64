@@ -14,11 +14,7 @@ endif
 N64_TOOLFLAGS += --size 2M
 
 .PHONY: all clean
-all: cache-victim-admission.z64
-
-cache-victim-admission.z64: N64_ROM_TITLE := "Accu64 Victim Admit"
-cache-victim-admission.z64: N64_LDFLAGS := -Tplacements.ld $(N64_LDFLAGS)
-build/cache-victim-admission.elf: build/admission.o build/admission_work.o placements.ld
+all: cache-victim-history.z64
 
 cache-victim-history.z64: N64_ROM_TITLE := "Accu64 Victim History"
 cache-victim-history.z64: N64_LDFLAGS := -Tplacements.ld $(N64_LDFLAGS)
@@ -33,6 +29,6 @@ build/history_work.o: admission_work.S
 	$(CC) -c $(ASFLAGS) -DACCU64_ADMISSION_HISTORY -MMD -MP -o $@ $<
 
 clean:
-	rm -rf build cache-victim-admission.z64 cache-victim-history.z64
+	rm -rf build cache-victim-history.z64
 
 -include build/*.d

@@ -9,9 +9,9 @@ from pathlib import Path
 import struct
 
 if __package__:
-    from .check_cache_victim_walk import HEADER, VI_NAMES, count_delta, edge, quiet, sound
+    from .check_cache_victim_walk import HEADER, PLACEMENTS as BUFFER_PLACEMENTS, VI_NAMES, count_delta, edge, quiet, sound
 else:
-    from check_cache_victim_walk import HEADER, VI_NAMES, count_delta, edge, quiet, sound
+    from check_cache_victim_walk import HEADER, PLACEMENTS as BUFFER_PLACEMENTS, VI_NAMES, count_delta, edge, quiet, sound
 
 ROW = struct.Struct(">37I")
 HISTORY_ROW = struct.Struct(">42I")
@@ -21,10 +21,8 @@ GAPS = (28, 36, 48, 192)
 HISTORIES = ("hot_intervening", "cold_intervening")
 HISTORY_PLACEMENTS = (*PLACEMENTS, "third_row")
 KEYS = ("visit", "placement", "audio", "victim", "demand", "gap")
-ARENA, PCM, SCAN, CODE = 0x80050000, 0x4c040, 0x26800, 0x80058000
 HISTORY_KEYS = (KEYS[0], "history", *KEYS[1:])
-ADDRESSES = {"near_primary": ARENA + 0x2300, "near_victim": ARENA + 0x300, "third_row": ARENA + 0x4300}
-REFILL_ADDRESS = ARENA + 0x4200
+DEMAND_OFFSETS = {"near_primary": 0x2300, "near_victim": 0x300, "third_row": 0x4300}
 GUARD, UPDATED = 0x2784b6d1, 0xac1d611e
 FIFO, BUSY, MI_AI = 0xc0000000, 0x40000000, 4
 
@@ -61,7 +59,7 @@ def valid_audio(before, after, queued):
             and not (start | end) & 7 and (0 < end <= start <= 512 if queued else start == end == 0))
 
 
-def read_row(words, key, version):
+def read_row(words, key, version, arena):
     placement, audio, victim, _, gap = key[-5:]
     failed, *rest = words
     launch, anchor = edge(rest[:4]), edge(rest[4:8])
@@ -70,7 +68,7 @@ def read_row(words, key, version):
     incoming, demand, trigger, deadline, issue, returned, start, end, value, observed = rest[24:34]
     backing_before, backing_after = rest[-2:]
     age, primary_count, demand_count = count_delta(start, returned), count_delta(returned, issue), count_delta(end, start)
-    if (failed or (incoming, demand) != (ARENA + 0x2180, ADDRESSES[placement]) or
+    if (failed or (incoming, demand) != (arena + 0x2180, arena + DEMAND_OFFSETS[placement]) or
             (value, observed, backing_after) != (GUARD, GUARD, UPDATED) or
             not (backing_before == UPDATED or victim == "dirty" and backing_before == GUARD)):
         raise ValueError(f"{key}: address, data, guard or backing witness ({failed:#x})")
@@ -97,7 +95,7 @@ def read_row(words, key, version):
     if version == 2:
         address, target, first, last, loaded = rest[34:39]
         service = count_delta(last, first)
-        if (address != REFILL_ADDRESS or loaded != UPDATED or count_delta(deadline, target) != 96
+        if (address != arena + 0x4200 or loaded != UPDATED or count_delta(deadline, target) != 96
                 or not 0 <= count_delta(first, target) < 256 or count_delta(first, returned) < 0
                 or not 0 < service < 256 or count_delta(start, last) < 0):
             raise ValueError(f"{key}: intervening load chronology or data")
@@ -119,19 +117,20 @@ def decode(raw):
     count, remainder = divmod(len(raw) - HEADER.size, layout.size)
     if remainder or count not in ((96,) if version == 2 else (64, 128)):
         raise ValueError(f"Unexpected fixed-admission packet size {len(raw)}")
-    if (header[:5] != (0x43564144, version, 1, 0, 1)
-            or header[5:12] != (count, 1, CODE, ARENA, PCM, SCAN, 0)):
+    if (header[:5] != (0x43564144, version, 1, 0, 1) or header[5:7] != (count, 1)
+            or header[7:11] not in BUFFER_PLACEMENTS or header[11]):
         raise ValueError(f"Setup {header[3]:#x}, {header[5]}/{count} arms")
+    _, arena, _, scan = header[7:11]
     vi = dict(zip(VI_NAMES, header[12:26], strict=True))
     if ([vi[k] for k in ("control", "origin", "width", "h_start", "v_start", "v_sync", "h_sync", "leap")] !=
-            [0x13016, SCAN, 320, 0, 0x002501ff, 525, 3093, 0x0c150c15]
+            [0x13016, scan, 320, 0, 0x002501ff, 525, 3093, 0x0c150c15]
             or not quiet(header[26:30]) or not quiet(header[30:])):
         raise ValueError("VI geometry or parked device guard")
     placements = HISTORY_PLACEMENTS if version == 2 else PLACEMENTS[:count // 64]
     histories = (HISTORIES,) if version == 2 else ()
     gaps = (192,) if version == 2 else GAPS
     keys = product(VISITS, *histories, placements, AUDIO, VICTIMS, DEMANDS, gaps)
-    rows = {key: read_row(words, key, version)
+    rows = {key: read_row(words, key, version, arena)
             for key, words in zip(keys, layout.iter_unpack(raw[HEADER.size:]), strict=True)}
     return dict(sha256=sha256(raw).hexdigest(), vi=vi, device_status=list(header[26:]),
                 version=version, placements=placements, gaps=gaps, rows=rows)
