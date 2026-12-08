@@ -98,7 +98,7 @@ bool accu_probe_claim_rdp_ai_video(struct accu_result *result)
     return true;
 }
 
-static void restore_sp_video(void)
+void accu_probe_restore_sp_video(void)
 {
     sp[4] = SP_WSTATUS_SET_HALT;
     const uint32_t start = TICKS_READ();
@@ -127,14 +127,14 @@ bool accu_probe_claim_sp_video(struct accu_result *result)
     saved_dram_addr = sp[1];
     for (unsigned i = 0; i < sizeof saved_sp_memory / sizeof *saved_sp_memory; ++i)
         saved_sp_memory[i] = sp_memory[i];
-    accu_on_cleanup(restore_sp_video);
+    accu_on_cleanup(accu_probe_restore_sp_video);
     return true;
 }
 
 static void restore_rdp_sp_video(void)
 {
     accu_rdp_restore();
-    restore_sp_video();
+    accu_probe_restore_sp_video();
     uint32_t mask = 0;
     for (unsigned i = 0; i < 6; ++i)
         mask |= (saved_mi_mask & (1u << i) ? 2u : 1u) << (2 * i);
