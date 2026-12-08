@@ -1,10 +1,20 @@
+#define fetch_program accu_imem_first_fetch_fetch_program
+#define fetch_break_end accu_imem_first_fetch_fetch_break_end
+#define PROBE_ID ACCU_IMEM_FIRST_FETCH
+#define PROBE_WORKSPACE imem_first_fetch
+#define FIXTURE_BUFFER(name) ACCU_PROBE_BUFFER(name)
+#define FIXTURE_CLEAR(name) ACCU_PROBE_CLEAR_BUFFERS(name)
+
+#include "probe_devices.h"
+#include "probe_capture.h"
+#include "rdram_fixtures.h"
+
 /* The CPU polls CP0 while the RSP makes its first measured call into IMEM. */
 #include <libdragon.h>
 #include <cop0.h>
 #include <string.h>
-#include <usb.h>
 
-#include "layout.h"
+#include "../tests/imem_first_fetch/layout.h"
 
 enum {
     ROWS = 256, ROW_BYTES = 4096, STRIDE = ROW_BYTES + 4088, SOURCE_PHASE = 0x690,
@@ -27,8 +37,12 @@ static volatile const uint32_t *const mi = (void *)0xa4300008;
 static volatile uint32_t *const mi_mask = (void *)0xa430000c;
 static volatile uint32_t *const vi = (void *)0xa4400000;
 
-static _Alignas(2048) uint32_t source[(SOURCE_PHASE + SPAN) / 4];
-static _Alignas(64) uint16_t scanout[320 * 240];
+/* Preserve the qualified 2 KiB phase and its position in a 2 MiB device. */
+#define SOURCE_BASE 0x44d000u
+#define source_buffer (*(uint32_t (*)[(SOURCE_PHASE + SPAN) / 4])(uintptr_t)(0x80000000u | SOURCE_BASE))
+_Static_assert(SOURCE_BASE + sizeof source_buffer < ACCU_EXPANSION_FIXTURE_END, "Wrapped IMEM source fits in expansion RAM");
+#define scanout (*(uint16_t (*)[320 * 240])0x804273c0u)
+_Static_assert(0x4273c0 + sizeof scanout <= SOURCE_BASE, "Scanout ends before the qualified DMA source");
 
 struct interval {
     uint32_t lo, hi;
@@ -46,12 +60,14 @@ struct trial {
     struct rsp_point rsp[2];
     uint32_t operands[2], final_status, final_local, final_dram, final_len;
 };
-static _Alignas(16) struct {
+struct imem_first_fetch_report {
     uint32_t magic, version, ready, attempted;
     uint32_t source, span, program_hash, vi_control, h_sync, h_start, v_start, vi_origin;
     uint32_t driver_pc, call_pc, split_pc, same_pc;
     struct trial runs[REPEATS * LANES * ARMS];
-} report;
+};
+#define report (*(struct imem_first_fetch_report *)ACCU_SCRATCH(probe_packet))
+_Static_assert(sizeof report <= ACCU_probe_packet_BYTES, "Probe packet scratch capacity");
 
 _Static_assert(sizeof(struct trial) == 192 && sizeof report == 29248, "USB packet layout");
 
@@ -67,7 +83,7 @@ static uint32_t phys(const void *p)
 
 static void stage_source(void)
 {
-    uint32_t *const first = source + SOURCE_PHASE / 4;
+    uint32_t *const first = source_buffer + SOURCE_PHASE / 4;
     for (unsigned row = 0; row < ROWS; ++row) {
         uint32_t *const dst = first + row * STRIDE / 4;
         memcpy(dst, fetch_program, IMEM_BYTES);
@@ -77,7 +93,7 @@ static void stage_source(void)
         dst[SAME_PC / 4] += 1u << 6;
         dst[SAME_PC / 4 + 1] += 1u << 6;
     }
-    data_cache_hit_writeback(source, sizeof source);
+    data_cache_hit_writeback(source_buffer, sizeof source_buffer);
     report.source = phys(first);
     report.span = SPAN;
     report.program_hash = 2166136261u;
@@ -220,7 +236,7 @@ static bool trial(struct trial *r, unsigned lane, unsigned mode, unsigned paddin
     r->operands[1] = mailbox[15];
 
     /* Read local memory only after drain. Active apertures came from the RSP. */
-    const uint32_t *const copied = source + SOURCE_PHASE / 4 + (ROWS - 1) * STRIDE / 4;
+    const uint32_t *const copied = source_buffer + SOURCE_PHASE / 4 + (ROWS - 1) * STRIDE / 4;
     const uint32_t *const final = mode == RESIDENT ? fetch_program : copied;
     for (unsigned i = 0; i < IMEM_BYTES / 4; ++i)
         r->imem_errors += imem[i] != final[i];
@@ -232,9 +248,21 @@ recover:
     return false;
 }
 
-int main(void)
+static void test(struct accu_result *result)
 {
-    disable_interrupts();
+    if (get_tv_type() != TV_NTSC) {
+        accu_skip(result, ACCU_SKIP_TARGETED);
+        return;
+    }
+    if (get_memory_size() != 0x800000u) {
+        accu_skip(result, ACCU_SKIP_EXPANSION);
+        return;
+    }
+    if (!accu_probe_claim_rdp_sp_video(result))
+        return;
+    accu_probe_clear_buffers(scanout, sizeof scanout);
+    memset(&report, 0, sizeof report);
+    C0_WRITE_STATUS(C0_STATUS() & ~1u);
     report.magic = 0x49535048;
     report.version = 1;
     report.driver_pc = DRIVER_PC;
@@ -276,7 +304,15 @@ publish:
     data_cache_hit_writeback(&report, sizeof report);
     report.ready = 1;
     data_cache_hit_writeback(&report, 16);
-    if (usb_initialize())
-        usb_write(DATATYPE_RAWBINARY, &report, sizeof report);
-    for (;;) {}
+    data_cache_hit_writeback(&report, sizeof report);
+    accu_probe_capture(PROBE_ID, &report, sizeof report);
+    uint32_t failed = report.attempted == REPEATS * LANES * ARMS ? 0 : BAD_STATE;
+    for (unsigned i = 0; i < report.attempted; ++i)
+        failed |= report.runs[i].failed | report.runs[i].imem_errors;
+    accu_exact(result, failed, 0);
 }
+
+ACCU_TEST_TABLE(accu_imem_first_fetch_tests) = {
+    ACCU_ON_DEMAND(ACCU_IMEM_FIRST_FETCH, "rsp.imem-first-fetch", test),
+    {0},
+};

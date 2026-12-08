@@ -89,8 +89,9 @@ def expected_pairs(mode, lane, nops):
 def check(report):
     failures = {"setup": [], "operands": [], "dma": []}
     vi = report["vi"]
-    if (report["source"] != 0x4d690 or report["span"] != SPAN or report["program_hash"] != 0x91d111b2
-            or vi != dict(control=0x13016, h_sync=0xc15, h_start=0, v_start=0x2501ff, origin=0x273c0)
+    origins = {0x4d690: 0x273c0, 0x44d690: 0x4273c0}
+    if (report["source"] not in origins or report["span"] != SPAN or report["program_hash"] != 0x91d111b2
+            or vi != dict(control=0x13016, h_sync=0xc15, h_start=0, v_start=0x2501ff, origin=origins.get(report["source"]))
             or report["layout"] != dict(driver=0x520, call=0xf40, split=0x7fc, same_qword=0x7e8)):
         failures["setup"].append("Unexpected VI geometry, DMA source or IMEM layout")
     expected = []

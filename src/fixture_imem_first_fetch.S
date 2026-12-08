@@ -1,4 +1,6 @@
-#include "layout.h"
+#define fetch_program accu_imem_first_fetch_fetch_program
+#define fetch_break_end accu_imem_first_fetch_fetch_break_end
+#include "../tests/imem_first_fetch/layout.h"
 
     .section .rodata.imem_first_fetch,"a",@progbits
     .set push
