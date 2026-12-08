@@ -652,6 +652,62 @@ The cold default runs at `e860b48` and `c11eabd` match all 873
 outcomes by ID. The default load images differ only in the displayed
 revision.
 
+## One 320-byte refill across staged cache evictions
+
+Two independent cold direct NTSC SummerCart64 boots of
+`50d4b9ee533d9ef27d7aee989bc3ff4ef7aab17e3fbfc6b437df9f8ec1eabd88`
+completed all 96 arms each with an Expansion Pak, four
+neutral ports and libdragon `e356bf3f56f7`. Each boot swept
+the same 16 RSP delays in both orders. The no-conflict DMA
+always returned old backing. The fully published DMA always
+returned new data. In the overlap arm the final backing
+contained the six evicted lines followed by 14 old lines.
+Both boots passed terminal cursors, tags, guards, BREAK and
+raw MI.SP acknowledgement.
+
+The overlap arms yielded 23 mixed outcomes across both boots.
+Each mixed result had a whole-line new prefix followed by
+old words. No observed line split at a word boundary. These
+are the new byte counts, pooled over four visits per delay.
+
+| RSP delay iterations | New bytes in the 320-byte DMA |
+| ---: | ---: |
+| 0 through 56 | 0 |
+| 64 | 16 |
+| 72 | 0 or 16 |
+| 80 | 16 or 32 |
+| 88 | 48 |
+| 96 | 32 or 48 |
+| 112 | 64 or 80 |
+| 128 through 256 | 96 |
+
+At delay 88, all four transfers copied 48 new and 272 old
+bytes. The fourth cached LW was bracketed at +275 to +326
+Count from release and the RSP loop recorded 13 to 20 BUSY
+reads. CPU polling starts after the six loads. At this delay,
+issue, clear and raw SP were already visible on the first
+poll, so their Count intervals overlap. At delay 256, the
+issue strobe lies at +711 to +853 and the drain strobe at
++794 to +951 Count. The CPU load brackets and complete
+per-arm signal, IRQ and payload records are retained.
+
+On the same ROM, pinned ares `be161b0ad9d9` (source
+`07f7bfc`) passes the coarse sweep and begins reading new
+data by delay 56. At delay 88 its two visits read 48 and
+64 new bytes. Mupen core `909f72251692` passes the data
+guards and returns old data in all 32 overlap arms. Its
+RSP BUSY loop takes zero iterations throughout the sweep.
+The native runs use lock `610540fd6873`. The console
+qualifies this synthetic schedule and its measured variance.
+
+Raw reports, exact component pins and signed intervals are in
+`Accu64Validation/runs/50d4b9ee533d9ef27d7aee989bc3ff4ef7aab17e3fbfc6b437df9f8ec1eabd88/`.
+The shorter `sp-cache-conflict.z64` rebuilds byte for byte
+as the qualified `124870ec` cartridge. Cold default batches
+at `f9281b5` and `7c5dd22` agree on all 873 stable IDs.
+The default load images differ only in the displayed revision.
+[Fixture and decoder](rsp.md#one-320-byte-refill-across-staged-cache-evictions)
+
 ## Incremental RSP END offers under scanout
 
 ROM `3cac29fb560c0ab1652d23c78470accf036c24a1813fc3972d21ce84bc74300b`
