@@ -12,6 +12,10 @@ admission_observer:
     lw      $t1,4($a0)
     lw      $t2,8($a0)
     lw      $t3,12($a0)
+#ifdef ACCU64_ADMISSION_HISTORY
+    lw      $a1,40($a0)
+    lw      $a2,44($a0)
+#endif
 1:
     mfc0    $t4,$9
     subu    $t5,$t4,$t2
@@ -21,6 +25,17 @@ admission_observer:
     lw      $v0,0($t0)
     or      $v0,$v0,$zero
     mfc0    $t6,$9
+#ifdef ACCU64_ADMISSION_HISTORY
+3:
+    mfc0    $t4,$9
+    subu    $t7,$t4,$a2
+    bltz    $t7,3b
+     nop
+    mfc0    $a2,$9
+    lw      $a1,0($a1)
+    or      $a1,$a1,$zero
+    mfc0    $a3,$9
+#endif
 2:
     mfc0    $t4,$9
     subu    $t7,$t4,$t3
@@ -35,6 +50,11 @@ admission_observer:
     sw      $t7,24($a0)
     sw      $t8,28($a0)
     sw      $v0,32($a0)
+#ifdef ACCU64_ADMISSION_HISTORY
+    sw      $a2,48($a0)
+    sw      $a3,52($a0)
+    sw      $a1,56($a0)
+#endif
     jr      $ra
      sw     $v1,36($a0)
 admission_observer_end:
