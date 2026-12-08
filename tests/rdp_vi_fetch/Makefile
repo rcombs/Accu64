@@ -42,6 +42,14 @@ build/retained_aa_guest.o: guest.c
 	@echo "    [CC] $< (retained work, AA0 and AA1)"
 	$(CC) -c $(CFLAGS) -DACCU64_RDP_RETAINED -DACCU64_RDP_RETAINED_AA -o $@ $<
 
+rdp-vi-retained-aa-cursor.z64: N64_LDFLAGS := -Tplacements.ld $(N64_LDFLAGS)
+build/rdp-vi-retained-aa-cursor.elf: build/retained_aa_cursor_guest.o placements.ld
+
+build/retained_aa_cursor_guest.o: guest.c
+	@mkdir -p $(@D)
+	@echo "    [CC] $< (retained work, AA0/AA1 cursor landmarks)"
+	$(CC) -c $(CFLAGS) -DACCU64_RDP_RETAINED -DACCU64_RDP_RETAINED_AA -DACCU64_RDP_AA_CURSOR -o $@ $<
+
 rdp-vi-post-sp.z64: N64_LDFLAGS := -Tplacements.ld $(N64_LDFLAGS)
 build/rdp-vi-post-sp.elf: build/post_sp_guest.o build/post_sp_rsp.o placements.ld
 
@@ -67,6 +75,6 @@ build/pre_yield_guest.o: guest.c
 	$(CC) -c $(CFLAGS) -DACCU64_RDP_POST_SP -DACCU64_RDP_PRE_YIELD -o $@ $<
 
 clean:
-	rm -rf build rdp-vi-fetch.z64 rdp-vi-visits.z64 rdp-vi-retained.z64 rdp-vi-retained-aa.z64 rdp-vi-post-sp.z64 rdp-vi-post-sp-depth.z64 rdp-vi-pre-yield.z64
+	rm -rf build rdp-vi-fetch.z64 rdp-vi-visits.z64 rdp-vi-retained.z64 rdp-vi-retained-aa.z64 rdp-vi-retained-aa-cursor.z64 rdp-vi-post-sp.z64 rdp-vi-post-sp-depth.z64 rdp-vi-pre-yield.z64
 
 -include build/*.d

@@ -101,6 +101,16 @@ struct cursor_read {
     uint32_t current;
 };
 #endif
+#ifdef ACCU64_RDP_AA_CURSOR
+enum { AA_WINDOWS = 2, AA_WINDOW_BYTES = 512, AA_SAMPLES = 16 };
+/* Begin at the ends of groups 8 and 20 in the unchanged command list. */
+static const unsigned aa_offsets[AA_WINDOWS] = {5992, 14920};
+struct aa_sample {
+    struct cursor_read below, first;
+    uint32_t status, beam, confirm, mi_before, mi_after, checked_at;
+};
+_Static_assert(sizeof(struct aa_sample) == 48, "AA cursor sample layout");
+#endif
 #ifdef ACCU64_RDP_VISITS
 struct landmark {
     struct cursor_read below, first;
@@ -149,6 +159,9 @@ struct trial {
 #elif defined(ACCU64_RDP_RETAINED)
     uint32_t readout, raw_mi, polls, max_late;
     struct cursor_read first, last_nonterminal, first_terminal;
+#ifdef ACCU64_RDP_AA_CURSOR
+    struct aa_sample aa_samples[AA_WINDOWS][AA_SAMPLES];
+#endif
 #endif
 };
 _Static_assert(sizeof(struct snapshot) == 28, "Snapshot layout");
@@ -160,6 +173,8 @@ _Static_assert(sizeof(struct trial) == 364, "Post-SP depth trial layout");
 _Static_assert(sizeof(struct trial) == 492, "Pre-yield trial layout");
 #elif defined(ACCU64_RDP_POST_SP)
 _Static_assert(sizeof(struct trial) == 352, "Post-SP trial layout");
+#elif defined(ACCU64_RDP_AA_CURSOR)
+_Static_assert(sizeof(struct trial) == 2096, "Retained AA cursor trial layout");
 #elif defined(ACCU64_RDP_RETAINED)
 _Static_assert(sizeof(struct trial) == 560, "Retained trial layout");
 #else
@@ -199,6 +214,8 @@ _Static_assert(sizeof report == 12528, "Post-SP depth USB layout");
 _Static_assert(sizeof report == 9008, "Pre-yield USB layout");
 #elif defined(ACCU64_RDP_POST_SP)
 _Static_assert(sizeof report == 6488, "Post-SP USB layout");
+#elif defined(ACCU64_RDP_AA_CURSOR)
+_Static_assert(sizeof report == 138488, "Retained AA cursor USB layout");
 #elif defined(ACCU64_RDP_RETAINED_AA)
 _Static_assert(sizeof report == 37112, "Retained AA USB layout");
 #elif defined(ACCU64_RDP_RETAINED)
@@ -736,10 +753,36 @@ static void observe_post_sp(struct trial *r)
     complete_final(r);
 }
 #elif defined(ACCU64_RDP_RETAINED)
+#ifdef ACCU64_RDP_AA_CURSOR
+static void observe_aa_cursor(struct trial *r, const struct cursor_read *cursor, uint32_t raw,
+                              unsigned counts[AA_WINDOWS])
+{
+    if (cursor->current == r->last_nonterminal.current)
+        return;
+    for (unsigned i = 0; i < AA_WINDOWS; ++i) {
+        const uint32_t start = report.base + aa_offsets[i];
+        if (cursor->current < start || cursor->current >= start + AA_WINDOW_BYTES || counts[i] == AA_SAMPLES)
+            continue;
+        struct aa_sample *const s = &r->aa_samples[i][counts[i]++];
+        s->below = r->last_nonterminal;
+        s->first = *cursor;
+        s->mi_before = raw;
+        s->status = dp[STATUS];
+        s->beam = vi[4];
+        s->confirm = dp[CURRENT];
+        s->mi_after = *mi;
+        s->checked_at = TICKS_READ() - r->epoch;
+        break;
+    }
+}
+#endif
 static void after_final(struct trial *r)
 {
     const unsigned last_offer = FIRST + (OFFERS - 1) * STEP;
     const bool read_current = r->readout == MI_AND_CURRENT;
+#ifdef ACCU64_RDP_AA_CURSOR
+    unsigned mark_counts[AA_WINDOWS] = {0};
+#endif
     r->irq.lo = r->offers[OFFERS - 1].count.lo;
     if (read_current) {
         r->last_nonterminal = (struct cursor_read){r->pre_final.count, r->pre_final.current};
@@ -764,6 +807,9 @@ static void after_final(struct trial *r)
         }
         if (read_current && !r->first_terminal.count.hi) {
             const struct cursor_read cursor = read_cursor(r->epoch);
+#ifdef ACCU64_RDP_AA_CURSOR
+            observe_aa_cursor(r, &cursor, raw, mark_counts);
+#endif
             if (!r->first.count.hi)
                 r->first = cursor;
             if (cursor.current == report.end)
@@ -993,7 +1039,9 @@ int main(void)
 #elif defined(ACCU64_RDP_POST_SP)
     report.version = 5;
 #elif defined(ACCU64_RDP_RETAINED)
-#ifdef ACCU64_RDP_RETAINED_AA
+#ifdef ACCU64_RDP_AA_CURSOR
+    report.version = 8;
+#elif defined(ACCU64_RDP_RETAINED_AA)
     report.version = 4;
 #else
     report.version = 3;
