@@ -1,0 +1,480 @@
+#include "producer.h"
+
+#include <libdragon.h>
+#include <stdint.h>
+#include <usb.h>
+
+enum {
+    MAGIC = 0x47593231, VISITS = 2, ARMS = 3, OFFERS = 4,
+    WIDTH = 256, HEIGHT = 128, GUARDS = 16, SCAN_WIDTH = 320, SCAN_HEIGHT = 240,
+    HALF_GROUPS = 8, GROUPS = 2 * HALF_GROUPS, GROUP_WORDS = 54,
+    OLD_WORDS = GROUPS * GROUP_WORDS, NEXT_WORDS = OLD_WORDS + 2,
+    BG = 0x296b, Z_CLEAR = 0xfffc, GUARD = 0x38e7,
+    MI_SP = 1, MI_DP = 0x20, PENDING = 0x600, BUSY = 0x740, FREEZE = 2,
+    H_VISIBLE = 0x006c02ec, LIMIT = 1800000, STEP = 384, LINE = 192,
+    BAD_SETUP = 1, BAD_TIME = 2,
+};
+enum { START, END, CURRENT, STATUS };
+enum { LIVE_WRAP, LIVE_LINEAR, SHORT_WRAP };
+enum { RELEASE1, REQUEST1, AUDIO1, RELEASE2, REQUEST2, AUDIO2, RELEASE3, CUTS };
+enum { YIELD1, AUDIO_END1, YIELD2, AUDIO_END2, FINAL_SP, DP_EDGE, IRQS };
+enum { OLD_TAIL, SUCCESSOR, TERMINAL, MILESTONES };
+
+static const unsigned due[CUTS] = {640, 2200, 8500, 14000, 29000, 58000, 65000};
+static volatile uint32_t *const dp = (void *)0xa4100000, *const vi = (void *)0xa4400000;
+static volatile uint32_t *const mi_mode = (void *)0xa4300000, *const ai = (void *)0xa4500000;
+static volatile uint32_t *const sp = (void *)0xa4040010, *const pc = (void *)0xa4080000;
+static volatile uint32_t *const dmem = (void *)0xa4000000, *const imem = (void *)0xa4001000;
+static volatile const uint32_t *const mi = (void *)0xa4300008;
+static volatile const uint32_t *const pi = (void *)0xa4600010, *const si = (void *)0xa4800018;
+extern const uint32_t producer[], producer_end[], audio_entry[], audio_return[];
+extern const uint32_t yield_first[], yield_second[], graphics_return[];
+
+static _Alignas(2048) struct {
+    _Alignas(2048) uint32_t lower[NEXT_WORDS];
+    _Alignas(2048) uint32_t upper[OLD_WORDS + NEXT_WORDS];
+    _Alignas(64) uint32_t prime[64];
+    _Alignas(2048) uint16_t color[WIDTH * HEIGHT + 2 * GUARDS];
+    _Alignas(2048) uint16_t depth[WIDTH * HEIGHT + 2 * GUARDS];
+    _Alignas(2048) uint32_t scan[SCAN_WIDTH * SCAN_HEIGHT / 2];
+} arena;
+
+struct bracket { uint32_t lo, hi; };
+struct state {
+    struct bracket count;
+    uint32_t start, end, current, status, sp, mi_before, mi_after, beam, old_z;
+    uint32_t starts[2], offered[OFFERS];
+};
+struct event {
+    struct bracket count;
+    struct state before, seen;
+};
+struct interrupt {
+    struct bracket raw, ack;
+    struct state seen;
+    uint32_t pc, after_ack;
+};
+struct trial {
+    uint32_t visit, arm, sequence, errors, epoch, previous_line, new_line;
+    uint32_t successor, want[OFFERS], color_hash, depth_hash, guard_errors;
+    uint32_t old_pixel, next_pixel, old_z, next_z, upper_hash, lower_hash;
+    struct bracket beam;
+    struct event cut[CUTS], offer[OFFERS], accepted[OFFERS], milestone[MILESTONES];
+    struct interrupt irq[IRQS];
+    struct state final;
+};
+static _Alignas(16) struct {
+    uint32_t magic, version, ready, setup, tv, completed, stride;
+    uint32_t upper, lower, old_bytes, next_bytes, color, depth, scan;
+    uint32_t yield_pc[2], final_pc, audio_pc;
+    struct trial rows[VISITS * ARMS];
+} report;
+_Static_assert(sizeof(struct trial) == 3304 && sizeof report == 19896, "USB trace layout");
+
+static void fence(void)
+{
+    __asm__ volatile("sync" ::: "memory");
+}
+
+static uint32_t bus(const void *address)
+{
+    return PhysicalAddr(address);
+}
+
+static bool wait_line(unsigned line)
+{
+    const uint32_t start = TICKS_READ();
+    do {
+        if ((vi[4] & 0x3fe) == line)
+            return true;
+    } while (TICKS_READ() - start < TICKS_FROM_MS(40));
+    return false;
+}
+
+static bool quiet(void)
+{
+    if ((*sp & 0xf) != 1 || dp[STATUS] & (BUSY | FREEZE) || ((*pi | *si) & 3) ||
+        ai[1] || (ai[3] & 0x80000000))
+        return false;
+    ai[4] = 1520;
+    ai[2] = 1;
+    const uint32_t start = TICKS_READ();
+    while (ai[3] & 0xc0000000) {
+        if (TICKS_READ() - start >= TICKS_FROM_MS(10)) {
+            ai[2] = 0;
+            return false;
+        }
+    }
+    ai[2] = 0;
+    ai[3] = 0;
+    return true;
+}
+
+static bool align(struct trial *r)
+{
+    uint32_t old = vi[4];
+    const uint32_t start = TICKS_READ();
+    uint32_t previous = start;
+    do {
+        const uint32_t lo = TICKS_READ();
+        const uint32_t line = vi[4];
+        if ((old & 0x3fe) == LINE - 2 && (line & 0x3fe) == LINE) {
+            r->epoch = TICKS_READ();
+            r->beam = (struct bracket){previous, r->epoch};
+            r->previous_line = old;
+            r->new_line = line;
+            return true;
+        }
+        old = line;
+        previous = lo;
+    } while (TICKS_READ() - start < TICKS_FROM_MS(40));
+    return false;
+}
+
+static uint32_t hash(const volatile uint32_t *p, unsigned words)
+{
+    uint32_t h = 2166136261u;
+    for (unsigned i = 0; i < words; ++i)
+        h = (h ^ p[i]) * 16777619u;
+    return h;
+}
+
+/* Use the private shaded-Z lobes from rdp_rsp_offers for all three schedules. */
+static void draw_lobe(uint32_t *list, bool successor)
+{
+    const unsigned x = successor ? 64 : 16;
+    const unsigned y = successor ? 71 : 9;
+    const unsigned width = successor ? 144 : 208;
+    const unsigned height = successor ? 39 : 52;
+    const unsigned bottom = (y + height) * 4;
+    for (unsigned i = 0; i < GROUPS; ++i) {
+        const uint32_t commands[] = {
+            [0] = 0xe7000000,
+            [2] = 0x0d800000 | bottom, [3] = (bottom << 16) | (y << 2),
+            [4] = (x + width) << 16, [6] = x << 16, [8] = (x + width) << 16,
+            [10] = successor ? 0x000000c8 : 0x00f00000,
+            [11] = successor ? 0x00ff00ff : 0x000000ff,
+            [26] = (0x5900 - i * 0x100) << 16,
+        };
+        memcpy(list + i * GROUP_WORDS, commands, sizeof commands);
+    }
+}
+
+static bool prime(void)
+{
+    const uint32_t extent = (((WIDTH - 1) * 4) << 12) | (HEIGHT - 1) * 4;
+    const uint64_t shade = RDPQ_COMBINER_SHADE;
+    const uint32_t list[] = {
+        0xe7000000, 0, 0xed000000, (WIDTH * 4 << 12) | HEIGHT * 4,
+        0xef300000, 0, 0xff100000 | (WIDTH - 1), report.depth,
+        0xf7000000, (Z_CLEAR << 16) | Z_CLEAR, 0xf6000000 | extent, 0,
+        0xe7000000, 0, 0xff100000 | (WIDTH - 1), report.color,
+        0xf7000000, (BG << 16) | BG, 0xf6000000 | extent, 0,
+        0xe7000000, 0, 0xfe000000, report.depth, 0xef882c3f, 0x00552078,
+        0xfc000000 | ((shade >> 32) & 0xffffff), (uint32_t)shade, 0xe9000000, 0,
+    };
+    volatile uint16_t *const c = UncachedAddr(arena.color);
+    volatile uint16_t *const z = UncachedAddr(arena.depth);
+    for (unsigned i = 0; i < GUARDS; ++i) {
+        const unsigned tail = GUARDS + WIDTH * HEIGHT + i;
+        c[i] = c[tail] = z[i] = z[tail] = GUARD;
+    }
+    memcpy(arena.prime, list, sizeof list);
+    data_cache_hit_writeback(arena.prime, sizeof list);
+    fence();
+    const uint32_t end = bus(arena.prime) + sizeof list;
+    dp[START] = bus(arena.prime);
+    dp[END] = end;
+    fence();
+    const uint32_t start = TICKS_READ();
+    do {
+        if (*mi & MI_DP) {
+            *mi_mode = 0x800;
+            fence();
+            return dp[CURRENT] == end && !(*mi & MI_DP) && !(dp[STATUS] & (BUSY | FREEZE));
+        }
+    } while (TICKS_READ() - start < LIMIT);
+    return false;
+}
+
+static void setup_producer(struct trial *r)
+{
+    r->successor = r->arm == LIVE_LINEAR ? report.upper + report.old_bytes : report.lower;
+    r->want[0] = report.upper + report.old_bytes / 2;
+    r->want[1] = report.upper + report.old_bytes;
+    r->want[2] = r->successor + report.old_bytes / 2;
+    r->want[3] = r->successor + report.next_bytes;
+    dmem[START_ADDRESS / 4] = report.upper;
+    dmem[WRAP_ADDRESS / 4] = r->arm == LIVE_LINEAR ? 0 : r->successor;
+    dmem[POST_OFFER_ROUNDS / 4] = r->arm == SHORT_WRAP ? 1024 : 8192;
+    for (unsigned i = 0; i < OFFERS; ++i) {
+        dmem[END_ADDRESSES / 4 + i] = r->want[i];
+        dmem[END_LOG / 4 + i] = 0;
+    }
+    dmem[START_LOG / 4] = dmem[START_LOG / 4 + 1] = 0;
+    *sp = SP_WSTATUS_SET_HALT | SP_WSTATUS_CLEAR_BROKE | SP_WSTATUS_CLEAR_INTR |
+          SP_WSTATUS_SET_INTR_BREAK | SP_WSTATUS_CLEAR_SSTEP | SP_WSTATUS_CLEAR_SIG0 |
+          SP_WSTATUS_CLEAR_SIG1 | SP_WSTATUS_CLEAR_SIG2;
+    *pc = 0;
+    fence();
+}
+
+static uint32_t now(const struct trial *r)
+{
+    return TICKS_READ() - r->epoch;
+}
+
+static struct state sample(const struct trial *r)
+{
+    struct state s;
+    s.count.lo = now(r);
+    s.mi_before = *mi;
+    s.start = dp[START];
+    s.end = dp[END];
+    s.current = dp[CURRENT];
+    s.status = dp[STATUS];
+    s.sp = *sp;
+    s.beam = vi[4];
+    const volatile uint16_t *const z = UncachedAddr(arena.depth);
+    s.old_z = z[GUARDS + 22 * WIDTH + 40];
+    for (unsigned i = 0; i < OFFERS; ++i)
+        s.offered[i] = dmem[END_LOG / 4 + i];
+    s.starts[0] = dmem[START_LOG / 4];
+    s.starts[1] = dmem[START_LOG / 4 + 1];
+    s.mi_after = *mi;
+    s.count.hi = now(r);
+    return s;
+}
+
+static void observed(struct event *event, bool condition, const struct state *before, const struct state *s)
+{
+    if (condition && !event->count.hi)
+        *event = (struct event){{before->count.lo, s->count.hi}, *before, *s};
+}
+
+static void progress(struct trial *r, const struct state *before, const struct state *s)
+{
+    for (unsigned i = 0; i < OFFERS; ++i) {
+        observed(&r->offer[i], s->offered[i] == r->want[i], before, s);
+        observed(&r->accepted[i], s->end == r->want[i] && !(s->status & PENDING), before, s);
+    }
+    const uint32_t old_end = r->want[1], final = r->want[3];
+    observed(&r->milestone[OLD_TAIL], s->current == old_end && s->offered[1] == old_end, before, s);
+    const uint32_t first = r->successor + (r->arm == LIVE_LINEAR ? 8 : 0);
+    observed(&r->milestone[SUCCESSOR], s->current >= first && s->current <= final &&
+             !(s->status & PENDING), before, s);
+    observed(&r->milestone[TERMINAL], s->current == final && s->end == final, before, s);
+}
+
+static void write_sp(struct trial *r, unsigned which, unsigned command, bool set_pc, uint32_t target)
+{
+    struct event *const cut = &r->cut[which];
+    cut->before = sample(r);
+    if (set_pc)
+        *pc = target;
+    cut->count.lo = now(r);
+    *sp = command;
+    fence();
+    cut->count.hi = now(r);
+    cut->seen = sample(r);
+}
+
+static void acknowledge(struct trial *r, unsigned which, const struct state *before, const struct state *s)
+{
+    struct interrupt *const irq = &r->irq[which];
+    irq->raw = (struct bracket){before->count.lo, s->count.hi};
+    irq->seen = *s;
+    if (which != DP_EDGE)
+        irq->pc = *pc;
+    irq->ack.lo = now(r);
+    if (which == DP_EDGE)
+        *mi_mode = 0x800;
+    else
+        *sp = SP_WSTATUS_CLEAR_INTR;
+    fence();
+    irq->after_ack = *mi;
+    irq->ack.hi = now(r);
+}
+
+static bool schedule(struct trial *r)
+{
+    const unsigned release = SP_WSTATUS_CLEAR_HALT | SP_WSTATUS_CLEAR_BROKE |
+                             SP_WSTATUS_CLEAR_SIG0 | SP_WSTATUS_CLEAR_SIG1 | SP_WSTATUS_CLEAR_SIG2;
+    const unsigned audio = (audio_entry - producer) * 4;
+    unsigned window = RELEASE1;
+    int running_audio = -1;
+    struct state previous = sample(r);
+    for (unsigned next = due[RELEASE1]; next < LIMIT; next += STEP) {
+        while (now(r) < next) {}
+        const struct state s = sample(r);
+        const unsigned pending = s.mi_before | s.mi_after;
+        progress(r, &previous, &s);
+        if (pending & MI_SP) {
+            /* MI can rise after the SP_STATUS read in the first aperture. */
+            const struct state halted = sample(r);
+            const unsigned which = running_audio >= 0 ? (unsigned)running_audio :
+                                   (halted.sp & SP_STATUS_SIG1) ?
+                                   (r->irq[YIELD1].raw.hi ? YIELD2 : YIELD1) : FINAL_SP;
+            if (!r->irq[which].raw.hi) {
+                acknowledge(r, which, &previous, &s);
+                r->irq[which].seen = halted;
+                running_audio = -1;
+            }
+        }
+        if (pending & MI_DP && !r->irq[DP_EDGE].raw.hi)
+            acknowledge(r, DP_EDGE, &previous, &s);
+
+        if (window < CUTS && now(r) >= due[window]) {
+            switch (window) {
+            case RELEASE1:
+                write_sp(r, window, release, true, 0);
+                break;
+            case REQUEST1:
+            case REQUEST2:
+                write_sp(r, window, SP_WSTATUS_SET_SIG0, false, 0);
+                break;
+            case AUDIO1:
+                if (!r->irq[YIELD1].ack.hi)
+                    return false;
+                running_audio = AUDIO_END1;
+                write_sp(r, window, release, true, audio);
+                break;
+            case RELEASE2:
+                if (!r->irq[AUDIO_END1].ack.hi)
+                    return false;
+                write_sp(r, window, release, true, r->irq[YIELD1].pc);
+                break;
+            case AUDIO2:
+                if (!r->irq[YIELD2].ack.hi && !r->irq[FINAL_SP].ack.hi)
+                    return false;
+                running_audio = AUDIO_END2;
+                write_sp(r, window, release, true, audio);
+                break;
+            case RELEASE3:
+                if (!r->irq[AUDIO_END2].ack.hi)
+                    return false;
+                if (r->irq[YIELD2].ack.hi)
+                    write_sp(r, window, release, true, r->irq[YIELD2].pc);
+                else {
+                    /* Record the common slot even when graphics has finished. */
+                    r->cut[RELEASE3].before = s;
+                    r->cut[RELEASE3].seen = sample(r);
+                }
+                break;
+            }
+            ++window;
+        }
+        if (window == CUTS && r->irq[FINAL_SP].ack.hi && r->irq[DP_EDGE].ack.hi &&
+            s.current == r->want[3] && !(s.status & BUSY)) {
+            r->final = sample(r);
+            return true;
+        }
+        previous = s;
+    }
+    r->final = previous;
+    return false;
+}
+
+static void surfaces(struct trial *r)
+{
+    const volatile uint16_t *const c = UncachedAddr(arena.color);
+    const volatile uint16_t *const z = UncachedAddr(arena.depth);
+    const unsigned old = GUARDS + 22 * WIDTH + 40;
+    const unsigned next = GUARDS + 86 * WIDTH + 102;
+    r->old_pixel = c[old];
+    r->next_pixel = c[next];
+    r->old_z = z[old];
+    r->next_z = z[next];
+    r->color_hash = hash(UncachedAddr(arena.color), sizeof arena.color / 4);
+    r->depth_hash = hash(UncachedAddr(arena.depth), sizeof arena.depth / 4);
+    r->upper_hash = hash(UncachedAddr(arena.upper), OLD_WORDS);
+    const uint32_t *const lower = r->arm == LIVE_LINEAR ? arena.upper + OLD_WORDS : arena.lower;
+    r->lower_hash = hash(UncachedAddr(lower), NEXT_WORDS);
+    for (unsigned i = 0; i < GUARDS; ++i) {
+        const unsigned tail = GUARDS + WIDTH * HEIGHT + i;
+        r->guard_errors += (c[i] != GUARD) + (z[i] != GUARD) + (c[tail] != GUARD) + (z[tail] != GUARD);
+    }
+}
+
+static void prepare(void)
+{
+    draw_lobe(arena.upper, false);
+    draw_lobe(arena.lower, true);
+    arena.lower[NEXT_WORDS - 2] = 0xe9000000;
+    memcpy(arena.upper + OLD_WORDS, arena.lower, sizeof arena.lower);
+    data_cache_hit_writeback(arena.upper, sizeof arena.upper);
+    data_cache_hit_writeback(arena.lower, sizeof arena.lower);
+    uint32_t *const scan = UncachedAddr(arena.scan);
+    for (unsigned i = 0; i < sizeof arena.scan / sizeof arena.scan[0]; ++i)
+        scan[i] = (i / (SCAN_WIDTH / 2) & 16) ? 0x6329294bu : 0x20d93defu;
+    for (unsigned i = 0; i < producer_end - producer; ++i)
+        imem[i] = producer[i];
+
+    const uint32_t mode[] = {
+        0x13016, report.scan, SCAN_WIDTH, 1023, 0, 0x03e52239,
+        525, 3093, 0x0c150c15, H_VISIBLE, 0x002501ff, 0x000e0204, 512, 1024,
+    };
+    vi[0] = 0;
+    for (unsigned i = 1; i < sizeof mode / sizeof *mode; ++i)
+        if (i != 4)
+            vi[i] = mode[i];
+    vi[0] = mode[0];
+    dp[STATUS] = 0x15;
+    fence();
+}
+
+int main(void)
+{
+    report.magic = MAGIC;
+    report.version = 1;
+    report.tv = get_tv_type();
+    report.stride = sizeof(struct trial);
+    report.upper = bus(arena.upper);
+    report.lower = bus(arena.lower);
+    report.old_bytes = OLD_WORDS * 4;
+    report.next_bytes = NEXT_WORDS * 4;
+    report.color = bus(arena.color + GUARDS);
+    report.depth = bus(arena.depth + GUARDS);
+    report.scan = bus(arena.scan);
+    report.yield_pc[0] = (yield_first - producer) * 4;
+    report.yield_pc[1] = (yield_second - producer) * 4;
+    report.final_pc = (graphics_return - producer) * 4;
+    report.audio_pc = (audio_return - producer) * 4;
+    disable_interrupts();
+    if (report.tv != TV_NTSC || !quiet())
+        report.setup = BAD_SETUP;
+    else {
+        prepare();
+        if (!wait_line(0) || !wait_line(522) || vi[9] != H_VISIBLE)
+            report.setup = BAD_SETUP;
+        for (unsigned v = 0; v < VISITS && !report.setup; ++v)
+            for (unsigned s = 0; s < ARMS; ++s) {
+                struct trial *const r = &report.rows[v * ARMS + s];
+                r->visit = v;
+                r->arm = v ? ARMS - 1 - s : s;
+                r->sequence = s;
+                if (!prime() || !align(r))
+                    r->errors = BAD_SETUP;
+                else {
+                    setup_producer(r);
+                    if (schedule(r))
+                        surfaces(r);
+                    else
+                        r->errors = BAD_TIME;
+                }
+                if (r->errors) {
+                    report.setup = r->errors;
+                    break;
+                }
+                ++report.completed;
+            }
+    }
+    *sp = SP_WSTATUS_SET_HALT | SP_WSTATUS_CLEAR_INTR | SP_WSTATUS_CLEAR_INTR_BREAK;
+    *mi_mode = 0x800;
+    fence();
+    report.ready = 1;
+    data_cache_hit_writeback(&report, sizeof report);
+    if (usb_initialize())
+        usb_write(DATATYPE_RAWBINARY, &report, sizeof report);
+    for (;;) {}
+}
