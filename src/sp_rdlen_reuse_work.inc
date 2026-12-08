@@ -1,7 +1,7 @@
 .set noreorder
 .set noat
 
-#include "layout.h"
+#include "../tests/sp_rdlen_reuse/layout.h"
 
 .section .rodata
 .balign 8

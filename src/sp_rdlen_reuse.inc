@@ -1,8 +1,14 @@
+#define FIXTURE_BUFFER(name) ACCU_PROBE_BUFFER(name)
+#define FIXTURE_CLEAR(name) ACCU_PROBE_CLEAR_BUFFERS(name)
+
+#include "probe_devices.h"
+#include "probe_capture.h"
+#include "rdram_fixtures.h"
+
 #include <libdragon.h>
 #include <stdint.h>
-#include <usb.h>
 
-#include "layout.h"
+#include "../tests/sp_rdlen_reuse/layout.h"
 
 enum {
     MAGIC = 0x53525231, VISITS = 2, ORIGINS = 4, MODES = 4,
@@ -21,7 +27,7 @@ static volatile const uint32_t *const mi = (void *)0xa4300008u;
 extern const uint32_t producer[], producer_end[];
 
 static const uint32_t local[BLOCKS] = {0x380, 0x5c0, 0x900};
-static _Alignas(64) uint32_t source[BLOCKS][SOURCE_WORDS];
+static _Alignas(64) uint32_t source[BLOCKS][SOURCE_WORDS] FIXTURE_BUFFER(PROBE_WORKSPACE);
 
 struct registers {
     uint32_t status, mem, dram, rd_len, wr_len, pc, mi;
@@ -34,11 +40,13 @@ struct trial {
     uint32_t source_errors, code_errors;
 };
 
-static _Alignas(16) struct {
+struct sp_rdlen_reuse_report {
     uint32_t magic, version, ready, failed, tv, completed, initial_sp, break_pc;
     uint32_t local[BLOCKS], dram[BLOCKS], visits, rows_per_visit;
     struct trial trials[VISITS][ORIGINS][MODES];
-} report;
+};
+#define report (*(struct sp_rdlen_reuse_report *)ACCU_SCRATCH(probe_packet))
+_Static_assert(sizeof report <= ACCU_probe_packet_BYTES, "Probe packet scratch capacity");
 _Static_assert(sizeof(struct trial) == 352 && sizeof report == 11328, "USB layout");
 
 static void barrier(void)
@@ -182,8 +190,16 @@ static void run(void)
         }
 }
 
-int main(void)
+static void test(struct accu_result *result)
 {
+    if (get_tv_type() != TV_NTSC) {
+        accu_skip(result, ACCU_SKIP_TARGETED);
+        return;
+    }
+    if (!accu_probe_claim_sp_video(result))
+        return;
+    FIXTURE_CLEAR(PROBE_WORKSPACE);
+    memset(&report, 0, sizeof report);
     report.magic = MAGIC;
     report.version = 1;
     report.tv = get_tv_type();
@@ -195,7 +211,7 @@ int main(void)
         report.dram[b] = PhysicalAddr(source[b] + LEADING_WORDS);
     }
 
-    disable_interrupts();
+    C0_WRITE_STATUS(C0_STATUS() & ~1u);
     report.initial_sp = sp[STATUS];
     if ((report.initial_sp & (SP_STATUS_HALTED | SP_STATUS_DMA_FULL | SP_STATUS_DMA_BUSY)) ==
         SP_STATUS_HALTED)
@@ -204,11 +220,10 @@ int main(void)
         report.failed = 1;
     sp[STATUS] = prepare;
     barrier();
-    enable_interrupts();
 
     report.ready = 1;
     data_cache_hit_writeback(&report, sizeof report);
-    if (usb_initialize())
-        usb_write(DATATYPE_RAWBINARY, &report, sizeof report);
-    for (;;) {}
+    data_cache_hit_writeback(&report, sizeof report);
+    accu_probe_capture(PROBE_ID, &report, sizeof report);
+    accu_exact(result, report.failed, 0);
 }

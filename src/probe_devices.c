@@ -3,11 +3,16 @@
 #include "fault.h"
 #include "rdp_test.h"
 #include "rdp_vi.h"
+#include "rdram_fixtures.h"
 
 #include <libdragon.h>
 
 static volatile uint32_t *const vi = (void *)0xa4400000u;
+static volatile uint32_t *const sp = (void *)0xa4040000u;
+static volatile uint32_t *const sp_memory = (void *)0xa4000000u;
 static uint32_t saved_vi[14];
+static uint32_t saved_sp_memory[2048] ACCU_TRACE_STORAGE;
+static uint32_t saved_sp_status, saved_mem_addr, saved_dram_addr;
 
 void accu_probe_save_video(void)
 {
@@ -53,6 +58,53 @@ bool accu_probe_claim_rdp_video(struct accu_result *result)
         return false;
     accu_probe_save_video();
     accu_on_cleanup(restore_rdp_video);
+    return true;
+}
+
+static void restore_sp_video(void)
+{
+    sp[4] = SP_WSTATUS_SET_HALT;
+    const uint32_t start = TICKS_READ();
+    while ((sp[5] | sp[6]) && TICKS_READ() - start < TICKS_FROM_MS(20)) {}
+    if (!(sp[5] | sp[6])) {
+        for (unsigned i = 0; i < sizeof saved_sp_memory / sizeof *saved_sp_memory; ++i)
+            sp_memory[i] = saved_sp_memory[i];
+        sp[0] = saved_mem_addr;
+        sp[1] = saved_dram_addr;
+    }
+    uint32_t signals = 0;
+    for (unsigned i = 0; i < 8; ++i)
+        signals |= (SP_WSTATUS_CLEAR_SIG0 << (2 * i)) << !!(saved_sp_status & (SP_STATUS_SIG0 << i));
+    sp[4] = signals;
+    accu_overlap_sp_restore();
+    accu_probe_restore_video();
+}
+
+bool accu_probe_claim_sp_video(struct accu_result *result)
+{
+    if (!accu_overlap_sp_claim(result))
+        return false;
+    accu_probe_save_video();
+    saved_sp_status = sp[4];
+    saved_mem_addr = sp[0];
+    saved_dram_addr = sp[1];
+    for (unsigned i = 0; i < sizeof saved_sp_memory / sizeof *saved_sp_memory; ++i)
+        saved_sp_memory[i] = sp_memory[i];
+    accu_on_cleanup(restore_sp_video);
+    return true;
+}
+
+static void restore_rdp_sp_video(void)
+{
+    accu_rdp_restore();
+    restore_sp_video();
+}
+
+bool accu_probe_claim_rdp_sp_video(struct accu_result *result)
+{
+    if (!accu_probe_claim_rdp_video(result) || !accu_probe_claim_sp_video(result))
+        return false;
+    accu_on_cleanup(restore_rdp_sp_video);
     return true;
 }
 
