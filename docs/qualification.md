@@ -4902,6 +4902,53 @@ provenance, and native comparisons are in
 `Accu64Validation/runs/ec5253b761230ebc7e2a208fd0644a5b67346ab5acbfe3d0f75e68e6fc87ded1/`.
 [Fixture and decoder](memory.md#fixed-admission-cache-history)
 
+##### Fixed-admission third-row refill
+
+Two direct NTSC SummerCart64 cold boots of
+`312b171f30dcd46ecaac41f683e4f983a013be7ef36db7b2c27e5fca9e19bdae`
+passed all 96 arms each with an Expansion Pak, four neutral
+controllers and libdragon `e356bf3f56f7`. All 24 placement
+contrasts and all 12 history contrasts per boot had intersecting
+openings. Both queued-AI samples read AI_LEN 448 during the
+timed interval. The primary return preceded the final demand
+by 166–171 Count. The intervening load took 2 Count hot and
+22–24 Count cold. Its cold return preceded the final demand by
+70–75 Count. All hot final demands took 2 Count.
+
+The bands below pool the reciprocal visits in both boots and
+both AI modes. Each interaction is dirty-minus-clean cold
+service minus dirty-minus-clean hot service.
+
+| Intervening access at 054200 | Near primary 052300 | Near victim 050300 | Third row 054300 | Near victim minus near primary |
+| --- | ---: | ---: | ---: | ---: |
+| Hot load | +5…+6 | −5…−4 | +1…+2 | −11…−9 |
+| Cold refill | −1…+1 | −1…0 | −1…0 | −1…+1 |
+
+With the hot intervening access, cold final demand at `054300`
+took 22–23 Count with a clean victim and 24 with a dirty victim.
+After the cold refill at `054200`, it took 18–19 Count with
+either victim state. After that refill, cold final demand at
+either original placement took 22–23 Count. The control shows
+that identical intervening service can remove the aged placement
+effect in this schedule. The capture identifies neither the
+physical bank decode nor the internal RDRAM grant.
+
+Selected ares executable `be161b0ad9d9` and Mupen core
+`b51c6fa25491`, under lock `1bddc81c646a`, pass the data and
+device checks. Ares gives zero placement contrast in both
+schedules. Mupen gives near-victim minus near-primary −1…0 with
+the hot intervening load and zero with the refill. Its queued AI
+openings differ from the physical AI_LEN. Both engines take
+25–26 Count for cold final demands across all placements.
+
+Cold default runs at `0df27b6` and `f22f3e0` match all 873 outcomes
+by ID. The default load images differ only in the displayed revision.
+The prior reciprocal cartridge retains byte-identical ELF load
+segments. The raw wires, native packets, signed comparisons and
+exact layout are archived under
+`Accu64Validation/runs/312b171f30dcd46ecaac41f683e4f983a013be7ef36db7b2c27e5fca9e19bdae/`.
+[Fixture and decoder](memory.md#fixed-admission-third-row-refill)
+
 ## VI startup before Stage 1 and at ELF entry
 
 The optional Stage 1 diagnostic build uses libdragon
