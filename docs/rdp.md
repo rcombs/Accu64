@@ -1442,6 +1442,46 @@ signed terminal and raw DP intervals. Use `--summary` to
 pool intervals by launch phase and observer.
 [Console qualification](qualification.md#repeated-texture-uploads-at-pre-end-cuts)
 
+#### Triangle-2 depth visibility at the first upload cut
+
+`rdp-vi-upload-visibility.z64` uses the same two command streams,
+triangle geometry, texture bytes, list placement and 26 offer
+deadlines as the upload-cut cartridge. Each reciprocal visit
+crosses the two original surface addresses with copies two MiB
+higher. Color and depth move independently, so the matrix includes
+both shared regions and both orientations of the split.
+
+Every arm keeps the original pre-offer CURRENT, STATUS, TMEM, MI
+and beam snapshots. The cursor-only control adds no surface read.
+At the pre-offer-2 cut, six other arms each issue one bracketed
+uncached LW immediately after the first CURRENT read. The three
+watched words are
+a triangle-1 reference at (20,12), early triangle 2 at (144,16),
+and late triangle 2 at (138,49). Each read has its own sham at a
+word outside the draws in the same depth scanline and RDRAM row.
+A second CURRENT and raw MI read bound cursor movement and DP
+state through the LW. The next END still uses the original deadline.
+Terminal CURRENT, raw DP, ACK, full hashes and guards are retained.
+
+Untimed copies of the original command prefixes calibrate the
+depth words after priming, triangle 1, triangle 2 and triangle 4.
+The original packed clear value and the triangle-specific Z
+values identify each halfword, including a partial update. These
+witnesses report when a value is CPU-visible. An unchanged word
+leaves the issue time open. A triangle-2 value surrounded by the
+same CURRENT establishes publication without cursor advancement
+over that observation window.
+
+```sh
+gmake -C tests/rdp_vi_fetch N64_INST=/path/to/pinned/libdragon rdp-vi-upload-visibility.z64
+python3 -B tools/check_rdp_vi_upload_visibility.py report.bin --json decoded.json
+```
+
+The decoder records the raw values, calibration prefixes, individual
+Count and cursor brackets, plus signed read-minus-sham and
+read-minus-cursor-only differences by placement, stream and visit.
+[Console qualification](qualification.md#triangle-2-depth-visibility-at-the-first-upload-cut)
+
 #### Long mapped RDP tail after final SP
 
 The standalone `rdp-vi-post-sp.z64` uses the same VI settle,
