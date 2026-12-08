@@ -12,7 +12,9 @@
 
 enum {
     MAGIC = 0x47593231, VISITS = 2, ORIGINAL_ARMS = 7, PUBLICATION_MODES = 16, OFFERS = 4,
-#ifdef ACCU64_TEXTURED_PLACEMENT
+#ifdef ACCU64_TEXTURED_Z_MODE
+    VERSION = 6, ARMS = 3 * PUBLICATION_MODES,
+#elif defined(ACCU64_TEXTURED_PLACEMENT)
     VERSION = 5, ARMS = ORIGINAL_ARMS + 4 * PUBLICATION_MODES,
 #elif defined(ACCU64_VI_ORIGIN)
     VERSION = 4, ARMS = ORIGINAL_ARMS + 2 * PUBLICATION_MODES,
@@ -120,11 +122,24 @@ struct trial {
     uint32_t texture_hash;
 #endif
 };
+#ifdef ACCU64_TEXTURED_Z_MODE
+static const uint32_t z_mode_words[] = {0x00552078, 0x00552478, 0x00442478};
+struct color_sample { uint32_t early, original, late, guard; };
+struct z_mode_trial {
+    struct trial trace;
+    uint32_t modes_lo;
+    struct color_sample color;
+};
+#endif
 struct rdp_second_yield_report {
     uint32_t magic, version, ready, setup, tv, completed, stride;
     uint32_t upper, lower, old_bytes, next_bytes, color, depth, scan;
     uint32_t yield_pc[2], final_pc, audio_pc;
+#ifdef ACCU64_TEXTURED_Z_MODE
+    struct z_mode_trial rows[VISITS * ARMS];
+#else
     struct trial rows[VISITS * ARMS];
+#endif
 };
 #ifdef ACCU64_VI_ORIGIN
 #define report (*(struct rdp_second_yield_report *)accu_scratch)
@@ -136,7 +151,13 @@ _Static_assert(sizeof report <= ACCU_probe_packet_BYTES, "Yield packet fits in R
 #ifdef ACCU64_VI_ORIGIN
 #ifdef ACCU64_TEXTURED_PLACEMENT
 #define observation (*(struct trial *)0x804d5c80u)
+#ifdef ACCU64_TEXTURED_Z_MODE
+#define early_color (*(struct color_sample *)(0x804d5c80u + sizeof(struct trial)))
+_Static_assert(sizeof(struct trial) == 3452 && sizeof(struct z_mode_trial) == 3472,
+               "Textured Z-mode trace layout");
+#else
 _Static_assert(sizeof(struct trial) == 3452 && sizeof report == 490256, "Textured placement trace layout");
+#endif
 #else
 static _Alignas(64) struct trial observation;
 _Static_assert(sizeof(struct trial) == 3448 && sizeof report == 269016, "VI origin trace layout");
@@ -354,7 +375,11 @@ static void prepare_lists(unsigned arm)
     fence();
 }
 
+#ifdef ACCU64_TEXTURED_Z_MODE
+static bool prime(const struct trial *r, uint32_t modes_lo)
+#else
 static bool prime(const struct trial *r)
+#endif
 {
     const uint32_t extent = (((WIDTH - 1) * 4) << 12) | (HEIGHT - 1) * 4;
     const uint64_t shade = textured_arm(r->arm) ? RDPQ_COMBINER_TEX_SHADE : RDPQ_COMBINER_SHADE;
@@ -364,7 +389,12 @@ static bool prime(const struct trial *r)
         0xf7000000, (Z_CLEAR << 16) | Z_CLEAR, 0xf6000000 | extent, 0,
         0xe7000000, 0, 0xff100000 | (WIDTH - 1), r->color,
         0xf7000000, (BG << 16) | BG, 0xf6000000 | extent, 0,
-        0xe7000000, 0, 0xfe000000, r->depth, 0xef882c3f, r->z_write ? 0x00552078 : 0x00552058,
+        0xe7000000, 0, 0xfe000000, r->depth, 0xef882c3f,
+#ifdef ACCU64_TEXTURED_Z_MODE
+        modes_lo,
+#else
+        r->z_write ? 0x00552078 : 0x00552058,
+#endif
 #ifdef ACCU64_TEXTURED_PLACEMENT
         /* Both opcode paths start with the same resident tile. */
         0xfd100007, bus(texels), 0xf5100000, 0x07000000,
@@ -519,6 +549,15 @@ static void observe_depth(struct trial *r, const struct state *before, const str
         sample->original = depth[GUARDS + 22 * WIDTH + 40];
         sample->late = depth[GUARDS + 59 * WIDTH + 40];
         sample->guard = depth[GUARDS - 1];
+#ifdef ACCU64_TEXTURED_Z_MODE
+        if (i == 0) {
+            const volatile uint16_t *const color = surface(r->color);
+            early_color.early = color[GUARDS + 10 * WIDTH + 40];
+            early_color.original = color[GUARDS + 22 * WIDTH + 40];
+            early_color.late = color[GUARDS + 59 * WIDTH + 40];
+            early_color.guard = color[GUARDS - 1];
+        }
+#endif
         sample->current_after = dp[CURRENT];
         sample->mi_after = *mi;
         sample->count.hi = now(r);
@@ -693,7 +732,7 @@ static void test(struct accu_result *result)
     report.magic = MAGIC;
     report.version = VERSION;
     report.tv = get_tv_type();
-    report.stride = sizeof(struct trial);
+    report.stride = sizeof report.rows[0];
     report.upper = bus(arena.upper);
     report.lower = bus(arena.lower);
     report.old_bytes = OLD_WORDS * 4;
@@ -725,7 +764,16 @@ static void test(struct accu_result *result)
                 struct trial *const r = &report.rows[v * ARMS + s];
 #endif
                 r->visit = v;
+#ifdef ACCU64_TEXTURED_Z_MODE
+                const unsigned arm = v ? ARMS - 1 - s : s;
+                const unsigned layout = arm % PUBLICATION_MODES;
+                const uint32_t modes_lo = z_mode_words[arm / PUBLICATION_MODES];
+                /* Select the 0F, Z-enabled half of each scan-origin block. */
+                r->arm = ORIGINAL_ARMS + 2 * PUBLICATION_MODES + (layout & 7) + 2 * (layout & 8);
+                early_color = (struct color_sample){0};
+#else
                 r->arm = v ? ARMS - 1 - s : s;
+#endif
                 r->sequence = s;
                 select_surfaces(r);
                 prepare_lists(r->arm);
@@ -734,7 +782,11 @@ static void test(struct accu_result *result)
 #else
                 const bool settled = video(r->h_start);
 #endif
+#ifdef ACCU64_TEXTURED_Z_MODE
+                if (!settled || !prime(r, modes_lo) || !align(r))
+#else
                 if (!settled || !prime(r) || !align(r))
+#endif
                     r->errors = BAD_SETUP;
                 else {
                     setup_producer(r);
@@ -751,7 +803,11 @@ static void test(struct accu_result *result)
                 }
 #ifdef ACCU64_VI_ORIGIN
                 if (step >= 0)
+#ifdef ACCU64_TEXTURED_Z_MODE
+                    report.rows[v * ARMS + s] = (struct z_mode_trial){*r, modes_lo, early_color};
+#else
                     report.rows[v * ARMS + s] = *r;
+#endif
 #endif
                 if (r->errors) {
                     report.setup = r->errors;

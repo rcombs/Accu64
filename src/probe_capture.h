@@ -126,6 +126,7 @@ enum { ACCU_ZERO_DEFAULT, ACCU_ZERO_SCALE, ACCU_ZERO_RING };
 extern uint8_t accu_dcache_zero_profile;
 enum pi_serial_profile { PI_SERIAL_DEFAULT, PI_SERIAL_PHASE, PI_SERIAL_AUDIO, PI_SERIAL_CAUSE };
 extern enum pi_serial_profile accu_pi_serial_profile;
+extern bool accu_rdp_textured_z_modes;
 extern enum cache_short_profile accu_cache_short_profile;
 
 void accu_probe_clear(void);

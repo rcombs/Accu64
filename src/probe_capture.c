@@ -14,6 +14,7 @@ bool accu_index_writeback_paired;
 bool accu_index_writeback_rsp;
 uint8_t accu_dcache_zero_profile;
 enum pi_serial_profile accu_pi_serial_profile;
+bool accu_rdp_textured_z_modes;
 
 static struct raw_capture last, boot[ACCU_BOOT_PROBE_ROWS];
 uint32_t accu_load_pipe_plan = 224;

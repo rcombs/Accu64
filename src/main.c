@@ -1086,6 +1086,7 @@ static bool usb_command(void)
                 else if (!strcmp(digits, " retouch"))
                     cache_profile = CACHE_SHORT_RETOUCH;
             }
+            const bool rdp_textured_z_modes = run && id == ACCU_RDP_SECOND_YIELD_TEXTURED && !strcmp(digits, " z-mode");
             const bool frozen_latches = run && id == RDP_FROZEN_QUEUE_ID && !strcmp(digits, " latches");
             const bool index_paired = run && id == ACCU_DCACHE_INDEX_ORDER_WRITEBACK && !strcmp(digits, " paired");
             const bool index_rsp = run && id == ACCU_DCACHE_INDEX_ORDER_WRITEBACK && !strcmp(digits, " rsp");
@@ -1105,7 +1106,7 @@ static bool usb_command(void)
                 else if (!strcmp(digits, " cause"))
                     pi_profile = PI_SERIAL_CAUSE;
             }
-            if (*digits && cache_profile == CACHE_SHORT_DEFAULT && !frozen_latches &&
+            if (*digits && cache_profile == CACHE_SHORT_DEFAULT && !frozen_latches && !rdp_textured_z_modes &&
                     !index_paired && !index_rsp && zero_profile == ACCU_ZERO_DEFAULT &&
                     pi_profile == PI_SERIAL_DEFAULT) {
                 const char *address = digits + 1;
@@ -1132,7 +1133,9 @@ static bool usb_command(void)
                 accu_index_writeback_rsp = index_rsp;
                 accu_dcache_zero_profile = zero_profile;
                 accu_pi_serial_profile = pi_profile;
+                accu_rdp_textured_z_modes = rdp_textured_z_modes;
                 rerun(index);
+                accu_rdp_textured_z_modes = false;
                 accu_pi_serial_profile = PI_SERIAL_DEFAULT;
                 accu_dcache_zero_profile = ACCU_ZERO_DEFAULT;
                 accu_index_writeback_paired = false;

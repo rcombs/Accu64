@@ -18,7 +18,8 @@ ROW = struct.Struct(">826I")
 PUBLICATION_ROW = struct.Struct(">860I")
 ORIGIN_ROW = struct.Struct(">862I")
 TEXTURED_ROW = struct.Struct(">863I")
-ROW_BY_VERSION = (ROW, ROW, PUBLICATION_ROW, ORIGIN_ROW, TEXTURED_ROW)
+Z_MODE_ROW = struct.Struct(">868I")
+ROW_BY_VERSION = (ROW, ROW, PUBLICATION_ROW, ORIGIN_ROW, TEXTURED_ROW, Z_MODE_ROW)
 CUTS = ("release1", "request1", "audio1", "release2", "request2", "audio2", "release3")
 DEADLINES = (640, 2200, 8500, 14000, 29000, 58000, 65000)
 DRAIN_DEADLINES = (640, 2200, 8500, 74000, 89000, 118000, 125000)
@@ -33,7 +34,12 @@ PUBLICATION_MODES = len(ARMS) - PUBLICATION
 ORIGIN_ARMS = ARMS + tuple(f"{name}_reciprocal_scan" for name in ARMS[PUBLICATION:])
 TEXTURED = len(ORIGIN_ARMS)
 TEXTURED_ARMS = ORIGIN_ARMS + tuple(f"0f_{name}" for name in ORIGIN_ARMS[PUBLICATION:])
-ARMS_BY_VERSION = (ORIGINAL_ARMS[:3], ORIGINAL_ARMS, ARMS, ORIGIN_ARMS, TEXTURED_ARMS)
+Z_MODE_WORDS = (0x00552078, 0x00552478, 0x00442478)
+Z_MODE_LAYOUTS = tuple(TEXTURED + origin * PUBLICATION_MODES + layout
+                      for origin, layout in product(range(2), range(8)))
+Z_MODE_ARMS = tuple(f"{word:08x}_{TEXTURED_ARMS[arm]}"
+                    for word, arm in product(Z_MODE_WORDS, Z_MODE_LAYOUTS))
+ARMS_BY_VERSION = (ORIGINAL_ARMS[:3], ORIGINAL_ARMS, ARMS, ORIGIN_ARMS, TEXTURED_ARMS, Z_MODE_ARMS)
 ORIGIN_STRIDE = 0x200000
 DEPTH_OFFSETS = (560, 800)
 TEXTURED_OFFSETS = (640, 800)
@@ -113,7 +119,7 @@ def decode(raw):
     if len(raw) < HEADER.size:
         raise ValueError(f"Incorrect report size {len(raw)}")
     h = HEADER.unpack_from(raw)
-    if h[0] != 0x47593231 or h[1] not in (1, 2, 3, 4, 5) or h[2] != 1:
+    if h[0] != 0x47593231 or not 1 <= h[1] <= len(ROW_BY_VERSION) or h[2] != 1:
         raise ValueError("Missing completed conditional-yield report")
     arm_count = len(ARMS_BY_VERSION[h[1] - 1])
     row_struct = ROW_BY_VERSION[h[1] - 1]
@@ -141,9 +147,12 @@ def decode(raw):
                                 for i in (830, 845)]
         if h[1] >= 4:
             r["scan_origin"] = list(w[860:862])
-        if h[1] == 5:
+        if h[1] >= 5:
             r["opcode"] = 0x0f if r["arm"] >= TEXTURED else 0x0d
             r["texture_hash"] = w[862]
+        if h[1] == 6:
+            r["modes_lo"] = w[863]
+            r["first_lobe_color"] = named(w[864:868], "early original late guard")
         r["timing"] = timing(r)
         r["upper"] = out["upper"]
         r["first_yield_drain"] = first_yield_drain(r)
@@ -196,6 +205,11 @@ def verify(data):
         visit, seq = divmod(index, arm_count)
         arm = arm_count - 1 - seq if visit else seq
         label = f"visit {visit + 1}, {names[arm]}"
+        if data["version"] == 6:
+            mode, layout = divmod(arm, len(Z_MODE_LAYOUTS))
+            if r["modes_lo"] != Z_MODE_WORDS[mode]:
+                issues["setup"].append(f"{label}: other modes")
+            arm = Z_MODE_LAYOUTS[layout]
         linear = arm == 1
         successor = upper + width if linear else lower
         first_bytes, old_bytes = (PREFIX_BYTES, LARGE_BYTES) if arm >= 3 else (width // 2, width)
@@ -303,7 +317,17 @@ def verify(data):
                 surface = (surface[0], DEPTH_CLEAR_HASH, *surface[2:4], 0xfffc, 0xfffc)
         upper_hash = DRAIN_HASHES[arm in NOP] if arm >= 3 else LIST_HASHES[0]
         upper_hash, lower_hash = TEXTURED_HASHES if arm >= TEXTURED else (upper_hash, LIST_HASHES[1])
-        if data["version"] == 5 and r["texture_hash"] != TEXTURE_HASH:
+        if data["version"] == 6:
+            third = c["release3"]["before"]
+            promoted = r["milestone"]["successor"]["seen"]
+            if (not two_yields or not upper <= third["current"] < want[1]
+                    or (third["start"], third["end"]) != (lower, want[2])
+                    or third["status"] & PENDING != PENDING or promoted["status"] & PENDING
+                    or (third["mi_before"] | third["mi_after"] | promoted["mi_before"] | promoted["mi_after"]) & DP):
+                issues["offers"].append(f"{label}: lower range pending over an unread upper range before promotion")
+            if r["first_lobe_color"]["guard"] != 0x38e7:
+                issues["render"].append(f"{label}: first-lobe color guard")
+        if data["version"] >= 5 and r["texture_hash"] != TEXTURE_HASH:
             issues["render"].append(f"{label}: texture source contents changed")
         if (tuple(r[k] for k in ("color_hash", "depth_hash", "old_pixel", "next_pixel", "old_z", "next_z"))
                 != surface or r["guard_errors"] or (r["upper_hash"], r["lower_hash"]) != (upper_hash, lower_hash)):
@@ -384,8 +408,10 @@ def gclk_observations(data):
                     launch_lines=[row["previous_line"], row["new_line"]],
                     first_yield=dict(count=first["count"], line=first["beam"]),
                     before_resume=dict(count=resume["count"], line=resume["beam"]))
+        if "modes_lo" in row:
+            layout["modes_lo"] = row["modes_lo"]
         for sample in row["publication"]:
-            key = row["visit"], row["arm"], sample["target_offset"]
+            key = row["visit"], row.get("modes_lo", 0), row["arm"], sample["target_offset"]
             observations[key] = dict(layout=layout, eligible=sample["eligible"], beam=beam,
                                      count=sample["count"], previous_count=sample["previous_count"],
                                      previous_current=sample["previous_current"],
@@ -399,11 +425,11 @@ def compare_start_gclk(data, refs):
     """Score the bit against eligible console states from the same visit and layout."""
     peers = [(ref["packet_sha256"], gclk_observations(ref)) for ref in refs]
     samples = []
-    for (visit, arm, offset), candidate in gclk_observations(data).items():
+    for (visit, mode, arm, offset), candidate in gclk_observations(data).items():
         references = []
         physical_states = set()
         for packet, observations in peers:
-            ref = observations.get((visit, arm, offset))
+            ref = observations.get((visit, mode, arm, offset))
             if ref is None:
                 continue
             comparable = ref["eligible"] and candidate["layout"] == ref["layout"]
@@ -416,6 +442,8 @@ def compare_start_gclk(data, refs):
         agrees = candidate["start_gclk"] in physical_states if candidate["eligible"] and physical_states else None
         samples.append(dict(visit=visit, arm=arm, target_offset=offset, candidate=candidate, references=references,
                             console_states=sorted(physical_states), agrees=agrees))
+        if mode:
+            samples[-1]["modes_lo"] = mode
     return dict(eligible=sum(s["candidate"]["eligible"] for s in samples),
                 set=sum(s["candidate"]["eligible"] and s["candidate"]["start_gclk"] for s in samples),
                 matched=sum(s["agrees"] is not None for s in samples),
@@ -477,6 +505,78 @@ def placement_contrasts(data):
                            shared_minus_split_visible=visible,
                            placement_by_visibility=subtract_cuts(visible, blank)))
     return result
+
+
+def z_mode_timing(r):
+    """Anchor cursor samples to the observed first END offer from the same run."""
+    start = r["offer"][0]["count"]
+    durations = dict(r["timing"])
+    cuts = []
+    for offset, sample in zip(TEXTURED_OFFSETS, r["publication"], strict=True):
+        cut = sample["count"] if sample["eligible"] and sample["target_offset"] == offset else None
+        cuts.append(cut)
+        durations[f"beam_edge_to_current_{offset}"] = cut
+        durations[f"first_offer_to_current_{offset}"] = difference(cut, start) if cut and start[1] else None
+    early, late = cuts
+    durations["current_640_to_current_800"] = difference(late, early) if early and late else None
+    return durations
+
+
+def z_mode_contrasts(data):
+    rows = {(r["visit"], r["modes_lo"], r["arm"]): r for r in data["rows"]}
+    result = []
+    for (visit, mode, arm), row in rows.items():
+        layout = (arm - TEXTURED) % PUBLICATION_MODES
+        color, depth = layout & 1, (layout >> 1) & 1
+        controls = {}
+        if mode != Z_MODE_WORDS[0]:
+            controls["mode_minus_opaque"] = (Z_MODE_WORDS[0], arm)
+        if mode == Z_MODE_WORDS[2]:
+            controls["full_minus_z_mode_only"] = (Z_MODE_WORDS[1], arm)
+        if layout & 4:
+            controls["visible_minus_blank"] = (mode, arm - 4)
+        if arm >= TEXTURED + PUBLICATION_MODES:
+            controls["high_minus_low_origin"] = (mode, arm - PUBLICATION_MODES)
+        if color == depth:
+            controls["shared_minus_split"] = (mode, arm + (2 if depth == 0 else -2))
+        for name, (b_mode, b_arm) in controls.items():
+            control = rows[visit, b_mode, b_arm]
+            result.append(dict(visit=visit, modes_lo=mode, arm=arm, contrast=name,
+                               control_mode=b_mode, control_arm=b_arm,
+                               signed=subtract_cuts(z_mode_timing(row), z_mode_timing(control))))
+    return result
+
+
+def z_mode_comparisons(data, refs):
+    comparisons, issues = {}, []
+    for other in refs:
+        if other["version"] != 6 or any(verify(other).values()):
+            raise ValueError("Reference failed the Z-mode functional checker")
+        comparisons[other["packet_sha256"]] = pairs = []
+        for r, ref in zip(data["rows"], other["rows"], strict=True):
+            identity = ("visit", "arm", "modes_lo", "layout", "scan_origin", "want")
+            if any(r[k] != ref[k] for k in identity):
+                raise ValueError("Reference and candidate use different Z-mode cohort layouts")
+            publication = publication_differences(r, ref)
+            matched = publication[0]["matched_current"]
+            color = {k: r["first_lobe_color"][k] - ref["first_lobe_color"][k] for k in DEPTH_WORDS}
+            pairs.append(dict(visit=r["visit"], arm=r["arm"], modes_lo=r["modes_lo"],
+                              signed=subtract_cuts(z_mode_timing(r), z_mode_timing(ref)),
+                              publication=publication, first_lobe_color_signed=color if matched else None))
+    for index, r in enumerate(data["rows"]):
+        peers = [ref["rows"][index] for ref in refs]
+        for slot, sample in enumerate(r["publication"]):
+            observed = [p for p in peers if p["publication"][slot]["eligible"]]
+            if not observed:
+                continue
+            label = f"visit {r['visit'] + 1}, mode {r['modes_lo']:08x}, arm {r['arm']}, START+{sample['target_offset']}"
+            words = tuple(sample[k] for k in DEPTH_WORDS)
+            if not sample["eligible"]:
+                issues.append(f"{label}: no matching MI-clear CURRENT aperture")
+            elif not any(words == tuple(p["publication"][slot][k] for k in DEPTH_WORDS)
+                         and (slot != 0 or r["first_lobe_color"] == p["first_lobe_color"]) for p in observed):
+                issues.append(f"{label}: surface witness outside console observations")
+    return comparisons, issues
 
 
 def comparisons(data, refs):
@@ -569,16 +669,22 @@ def main():
     report = decode(args.packet.read_bytes())
     report["issues"] = verify(report)
     if report["completed"] == 2 * report["arm_count"]:
-        report["contrasts"] = contrasts(report)
         report["checkpoints"] = [checkpoints(r) for r in report["rows"]]
-        if report["version"] >= 4:
-            report["origin_contrasts"] = origin_contrasts(report)
-        if report["version"] == 5:
-            report["placement_contrasts"] = placement_contrasts(report)
-        if report["version"] >= 2:
-            report["first_yield_contrasts"] = drain_contrasts(report)
         refs = [decode(path.read_bytes()) for path in args.reference]
-        report["reference"], report["reference_issues"] = comparisons(report, refs)
+        if report["version"] == 6:
+            for row in report["rows"]:
+                row["z_mode_timing"] = z_mode_timing(row)
+            report["z_mode_contrasts"] = z_mode_contrasts(report)
+            report["reference"], report["reference_issues"] = z_mode_comparisons(report, refs)
+        else:
+            report["contrasts"] = contrasts(report)
+            if report["version"] >= 4:
+                report["origin_contrasts"] = origin_contrasts(report)
+            if report["version"] == 5:
+                report["placement_contrasts"] = placement_contrasts(report)
+            if report["version"] >= 2:
+                report["first_yield_contrasts"] = drain_contrasts(report)
+            report["reference"], report["reference_issues"] = comparisons(report, refs)
         if report["version"] >= 3:
             report["start_gclk"] = compare_start_gclk(report, refs)
     if args.json:
