@@ -1026,6 +1026,41 @@ python3 -B tools/check_cache_victim_phase.py report.bin \
 
 [Console qualification](qualification.md#phase-matched-early-and-late-cache-victim-windows)
 
+#### Fixed-admission cache history
+
+The companion `cache-victim-admission.z64` uses the split walker's
+arena, cached code address and silent PCM setup. One primary
+`LW` from physical `052180` evicts `050180`. An independent
+demand reads `052300` or `050300` at a shared Count deadline
+after the observed halfline 116 transition. The two demand
+addresses have the same D-cache index. H_START remains zero.
+
+Two reciprocal visits cross both placements, empty and queued
+AI, clean and dirty victims, cold and hot demands, and four
+requested gaps of 28, 36, 48 and 192 Count. The old line contains
+the same cached payload in both states. Early writeback makes it
+clean in the control. Both return stamps follow dependent uses
+of the loaded values. The decoder retains the measured age from
+primary return to demand, the absolute issue and return stamps,
+and backing, data, PCM and idle-device witnesses.
+
+The four-arm signed interaction subtracts the dirty-minus-clean
+hot cost from the dirty-minus-clean cold cost. Timing comparisons
+retain the opening beam bracket and, for queued AI, the elapsed
+Count from PCM submission and the measured AI_LEN. A placement
+contrast requires a common opening for all eight arms. The decoder
+keeps the underlying observations even when an opening fails
+to intersect. Optional timing checks use two raw cold packets of
+the same cartridge.
+
+```sh
+gmake -C tests/cache_victim_walk N64_INST=/path/to/libdragon cache-victim-admission.z64
+python3 -B tools/check_cache_victim_admission.py report.bin \
+  --reference cold-a/report.bin --reference cold-b/report.bin --check-reference --json decoded.json
+```
+
+[Console qualification](qualification.md#fixed-admission-cache-history)
+
 ## CPU parser and weighted pointer traversal
 
 Build with `gmake ACCU64_CPU_TRAVERSAL=1` and select ID 1018
