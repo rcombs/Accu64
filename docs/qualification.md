@@ -6034,6 +6034,39 @@ and full startup transcripts are in the `762d8f7d…` validation
 archive.
 [Fixture and decoder](memory.md#short-spacing-third-row-refill)
 
+
+###### Exact refill-start separations
+
+ROM `370f65f8d4a8c42d4d146b1eb48d558e4079fd3f14721eee5f181967d44d7777`
+passed all 1,152 #1362 arms on each of two direct cold SummerCart64
+boots. A bounded straight-line delay after the predecessor return
+supplied separations skipped by the Count polling loop. Exact
+comparisons use the actual start stamps and cross both predecessor
+states and third-page placements at one predecessor base and cadence.
+The issue brackets, PCM age and 448-byte opening AI_LEN match.
+
+| Actual separation, Count | Local clean | Other region clean | Local dirty | Other region dirty | Boots with a complete match |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 26 | 23 | 19 | 32 | 27 | 2 |
+| 27 | 22–23 | 18–19 | 30 | 25 | 2 |
+| 34 | 22–23 | 19 | 24 | 18–19 | 2 |
+| 37 | 23 | 19 | 23–24 | 18 | 1 |
+
+The timing columns are CP0 Count for the final cold LW. At 34 Count,
+dirty-minus-clean is +1…+2 locally and −1…0 across regions. The
+37-Count capture has +0…+1 locally and −1 across regions. The decoder
+retains the individual 37-Count traces from the second boot, where
+the four cells did not form a matched comparison. The region groups
+are defined by physical address bits.
+
+The pinned Mupen capture under lock `a49d2fc7…` passes all 1,152
+functional arms of the same code in a scoped main ROM. It reports
+456 bytes at opening and has no strict cross-machine match to the
+448-byte physical captures. The raw exact-start comparisons, prior
+polling scouts and full startup transcripts are in the `370f65f8…`
+archive. Both candidate startup batches reproduce the #381 failure
+against the same current main baseline, so landing remains blocked.
+
 ## VI startup before Stage 1 and at ELF entry
 
 The optional Stage 1 diagnostic build uses libdragon
