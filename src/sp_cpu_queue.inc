@@ -1,8 +1,14 @@
+#define FIXTURE_BUFFER(name) ACCU_PROBE_BUFFER(name)
+#define FIXTURE_CLEAR(name) ACCU_PROBE_CLEAR_BUFFERS(name)
+
+#include "probe_devices.h"
+#include "probe_capture.h"
+#include "rdram_fixtures.h"
+
 #include <libdragon.h>
 #include <stdint.h>
-#include <usb.h>
 
-#include "layout.h"
+#include "../tests/sp_cpu_queue/layout.h"
 
 enum {
     MAGIC = 0x53435131, VISITS = 2, BINARY = 2,
@@ -35,11 +41,11 @@ static const uint32_t lengths[SHAPES] = {
     0x0001f038, 0x000031f8, 0x000007f8,
 #endif
 };
-static _Alignas(2048) uint32_t source[PRIMARY_WORDS];
-static _Alignas(64) uint32_t successor[NEXT_WORDS];
+static _Alignas(2048) uint32_t source[PRIMARY_WORDS] FIXTURE_BUFFER(PROBE_WORKSPACE);
+static _Alignas(64) uint32_t successor[NEXT_WORDS] FIXTURE_BUFFER(PROBE_WORKSPACE);
 #ifdef ACCU64_INCOMING_FULL
 extern const uint32_t rewrite_mem[], rewrite_dram[], third_len[];
-static _Alignas(64) uint32_t alternate[NEXT_WORDS];
+static _Alignas(64) uint32_t alternate[NEXT_WORDS] FIXTURE_BUFFER(PROBE_WORKSPACE);
 #endif
 
 struct bracket { uint32_t lo, hi; };
@@ -56,14 +62,16 @@ struct trial {
     uint32_t queued_data[2][RESULT_WORDS], reused_data[2][RESULT_WORDS];
 #endif
 };
-static _Alignas(16) struct {
+struct sp_cpu_queue_report {
     uint32_t magic, version, ready, tv, failed, completed, source, successor,
              retired_pc, watched, expected, initial[5], lengths[SHAPES];
 #ifdef ACCU64_INCOMING_FULL
     uint32_t alternate;
 #endif
     struct trial trials[VISITS][SHAPES][BINARY][ARMS];
-} report;
+};
+#define report (*(struct sp_cpu_queue_report *)ACCU_SCRATCH(probe_packet))
+_Static_assert(sizeof report <= ACCU_probe_packet_BYTES, "Probe packet scratch capacity");
 _Static_assert(sizeof(struct owner) == 28 && sizeof(struct trial) == TRIAL_BYTES, "Owner and row layout");
 _Static_assert(sizeof report == PACKET_BYTES, "USB layout");
 
@@ -254,8 +262,16 @@ static void measure(struct trial *t, unsigned shape, bool load, arm_t arm)
 #endif
 }
 
-int main(void)
+static void test(struct accu_result *result)
 {
+    if (get_tv_type() != TV_NTSC) {
+        accu_skip(result, ACCU_SKIP_TARGETED);
+        return;
+    }
+    if (!accu_probe_claim_sp_video(result))
+        return;
+    FIXTURE_CLEAR(PROBE_WORKSPACE);
+    memset(&report, 0, sizeof report);
     report.magic = MAGIC;
     report.version = VERSION;
     report.tv = get_tv_type();
@@ -268,7 +284,7 @@ int main(void)
     report.watched = WATCHED;
     report.expected = tag(WATCHED / 4);
     memcpy(report.lengths, lengths, sizeof lengths);
-    disable_interrupts();
+    C0_WRITE_STATUS(C0_STATUS() & ~1u);
     const uint32_t saved_vi = vi[0], saved_mask = mi[1];
     vi[0] = 0;
     fence();
@@ -322,11 +338,10 @@ int main(void)
     }
     vi[0] = saved_vi;
     fence();
-    enable_interrupts();
     data_cache_hit_writeback(&report, sizeof report);
     report.ready = 1;
     data_cache_hit_writeback(&report, 16);
-    if (usb_initialize())
-        usb_write(DATATYPE_RAWBINARY, &report, sizeof report);
-    for (;;) {}
+    data_cache_hit_writeback(&report, sizeof report);
+    accu_probe_capture(PROBE_ID, &report, sizeof report);
+    accu_exact(result, report.failed, 0);
 }

@@ -1,4 +1,4 @@
-#include "layout.h"
+#include "../tests/sp_cpu_queue/layout.h"
 
     .section .rodata
     .set noreorder
