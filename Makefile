@@ -80,6 +80,7 @@ late_test_objects += build/eret_probe.o build/eret_program.o
 late_test_objects += build/cpu_integer.o build/cpu_integer_program.o
 late_test_objects += build/si_irq_wait.o build/si_irq_wait_program.o
 late_test_objects += build/cache_probe_short.o build/cache_probe_short_program.o
+late_test_objects += build/refill_stream.o build/refill_stream_program.o
 objects := $(filter-out $(late_test_objects),$(objects)) $(late_test_objects)
 
 overlay_names := $(shell awk '!/^[[:space:]]*#/ && NF { print $$1 }' linker/test_overlays.def)

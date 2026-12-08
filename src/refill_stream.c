@@ -1,0 +1,351 @@
+#include "ai_setup.h"
+#include "device_overlap.h"
+#include "fault.h"
+#include "probe_capture.h"
+#include "probe_devices.h"
+#include "rdram_fixtures.h"
+#include "refill_stream_layout.h"
+
+#include <exception.h>
+#include <libdragon.h>
+
+enum { LONG, SHORT, ADJACENT, ADJACENT_INTERLEAVED, REMOTE, REMOTE_INTERLEAVED, SHAPES };
+
+enum {
+    ID = ACCU_REFILL_STREAM, MAGIC = 0x52465331, BASE = 0x500000, LINE = 16,
+    BYTES = STREAM_LINES * LINE, PRIME_DISTANCE = 0x800, GUARD_WORDS = 4,
+    VISITS = 2, SHORT_CASES = 8, LONG_CASES = 4,
+    CASES = LONG_CASES + (SHAPES - 1) * SHORT_CASES,
+    BAD_DEVICE = 1, BAD_DATA = 2, BAD_REFRESH = 4, BAD_CODE = 8, BAD_GUARD = 16,
+    BAD_RESIDENT_TIME = 32, BAD_LONG_TIME = 64, BAD_SHORT_TIME = 128,
+    BAD_REFRESH_TIME = 256, BAD_PAGE_TIME = 512,
+    RI_BANK = 0x10000,
+};
+#define PRIME UINT32_C(0x731acb92)
+#define CODE_GUARD UINT32_C(0xa583f2c1)
+
+static volatile const uint32_t *const vi = (void *)0xa4400000, *const ai = (void *)0xa4500000;
+static volatile const uint32_t *const sp = (void *)0xa4040010, *const dp = (void *)0xa4100000;
+static volatile const uint32_t *const mi = (void *)0xa4300008, *const pi = (void *)0xa4600010;
+static volatile const uint32_t *const si = (void *)0xa4800018;
+static volatile uint32_t *const ri = (void *)0xa4700010;
+uint32_t accu_refill_stream_armed;
+static exception_handler_t previous_handler;
+
+struct plan {
+    uint32_t lines, mask, interleave, remote, hot, pause, prime;
+};
+struct sample {
+    uint32_t start, stop, hash, last, address, work, prime, gate_start, gate_end, ri_before, ri_during, ri_after;
+};
+struct devices {
+    uint32_t control, h_start, v_start, h_sync, leap;
+    uint32_t sp, dp, dp_start, dp_end, dp_current, ai_len, ai_status, pi, si, mi;
+};
+struct row {
+    uint32_t sequence, shape, pause, hot, spaced, address, footprint, lines, recovered, failed;
+    struct sample sample;
+};
+struct stream_report {
+    uint32_t magic, version, ready, failed, completed, tv, memory, base, code, low_guard, high_guard, prime;
+    struct devices before, after;
+    struct row rows[VISITS][CASES];
+};
+static struct stream_report packet ACCU_TRACE_STORAGE;
+
+extern const uint32_t accu_refill_stream_immediate[], accu_refill_stream_immediate_end[];
+extern const uint32_t accu_refill_stream_spaced[], accu_refill_stream_spaced_end[];
+extern void accu_refill_stream_run(const uint32_t *, const struct plan *, volatile struct sample *, const void *);
+
+static const struct {
+    unsigned offset, lines, interleave, remote;
+} shapes[] = {
+    [LONG] = {0, STREAM_LINES, 0, 0},
+    [SHORT] = {0x400, STREAM_SHORT_LINES, 0, 0},
+    [ADJACENT] = {0x600, STREAM_PAIR_LINES, 0, 0},
+    [ADJACENT_INTERLEAVED] = {0x600, STREAM_PAIR_LINES, 1, 0},
+    [REMOTE] = {0x600, STREAM_PAIR_LINES, 0, 32},
+    [REMOTE_INTERLEAVED] = {0x600, STREAM_PAIR_LINES, 1, 32},
+};
+
+_Static_assert(sizeof(struct sample) == SAMPLE_BYTES && offsetof(struct sample, ri_after) == SAMPLE_RI_AFTER &&
+               sizeof(struct plan) == PLAN_BYTES && offsetof(struct plan, prime) == PLAN_PRIME, "Assembly layout");
+_Static_assert(sizeof(struct row) == 88 && sizeof(struct stream_report) == 7912, "Stream capture layout");
+ACCU_SCRATCH_CHECK(refill_code, STREAM_CODE_BYTES, 32);
+
+static void fence(void)
+{
+    __asm__ volatile("sync" ::: "memory");
+}
+
+static void restore_refresh(void)
+{
+    volatile uint32_t *const armed = UncachedAddr(&accu_refill_stream_armed);
+    if (*armed) {
+        *ri = *armed;
+        fence();
+        *armed = 0;
+    }
+}
+
+static void on_fault(exception_t *exception)
+{
+    restore_refresh();
+    previous_handler(exception);
+}
+
+static void restore_devices(void)
+{
+    restore_refresh();
+    register_exception_handler(previous_handler);
+    accu_overlap_ai_restore();
+    accu_probe_restore_video();
+}
+
+static struct devices snapshot(void)
+{
+    return (struct devices){vi[0], vi[9], vi[10], vi[7], vi[8], *sp, dp[3], dp[0], dp[1], dp[2],
+                            ai[1], ai[3], *pi, *si, *mi};
+}
+
+static bool quiet(const volatile struct devices *d)
+{
+    return !d->control && !d->h_start && d->v_start == 0x03ff0000 &&
+           d->h_sync == 3093 && d->leap == 0x0c150c15 &&
+           (d->sp & 0xd) == 1 && !(d->dp & 0x742) &&
+           !d->ai_len && !(d->ai_status & 0xc0000000u) && !((d->pi | d->si) & 3);
+}
+
+static uint32_t tag(unsigned word)
+{
+    return 0xec53af27u ^ (word * 0x9e3779b9u);
+}
+
+static uint32_t guard(unsigned word)
+{
+    return 0x3c921df0u ^ (word * 0xa949d017u);
+}
+
+static unsigned word_offset(const struct plan *plan, unsigned index)
+{
+    index &= plan->mask;
+    index = (index >> plan->interleave) | ((index & plan->interleave) << 5);
+    return (index + ((index & plan->remote) << 4)) * (LINE / 4);
+}
+
+static bool intact_code(volatile const uint32_t *code, const uint32_t *body, unsigned words)
+{
+    for (unsigned i = 0; i < ACCU_refill_code_BYTES / 4; ++i)
+        if (code[i] != (i < words ? body[i] : CODE_GUARD))
+            return false;
+    return true;
+}
+
+static unsigned measure(volatile struct row *r, const uint32_t *arena, unsigned shape, unsigned controls)
+{
+    const bool pause = controls & 4, hot = controls & 2, spaced = controls & 1;
+    const unsigned start = shapes[shape].offset / 4;
+    const unsigned lines = shapes[shape].lines;
+    const unsigned footprint = shape == LONG && hot ? STREAM_WARM_LINES : lines;
+    const struct plan plan = {lines, footprint - 1, shapes[shape].interleave, shapes[shape].remote, hot, pause,
+                             (uintptr_t)UncachedAddr(arena) - PRIME_DISTANCE};
+    uint32_t hash = 0x811c9dc5, last = 0;
+    for (unsigned i = 0; i < lines; ++i) {
+        const unsigned index = start + word_offset(&plan, i);
+        for (unsigned word = 0; word < LINE / 4; ++word) {
+            last = tag(index + word);
+            hash = (hash * 33) ^ last;
+        }
+    }
+    r->shape = shape;
+    r->pause = pause;
+    r->hot = hot;
+    r->spaced = spaced;
+    r->address = PhysicalAddr(arena + start);
+    r->footprint = footprint;
+    r->lines = lines;
+    if (!(*ri & STREAM_RI_ENABLE))
+        return BAD_REFRESH;
+
+    const uint32_t *const body = spaced ? accu_refill_stream_spaced : accu_refill_stream_immediate;
+    const uint32_t *const end = spaced ? accu_refill_stream_spaced_end : accu_refill_stream_immediate_end;
+    const unsigned words = end - body;
+    if (words > ACCU_refill_code_BYTES / 4)
+        return BAD_CODE;
+    void *const entry = ACCU_SCRATCH(refill_code);
+    volatile uint32_t *const code = UncachedAddr(entry);
+    data_cache_hit_writeback_invalidate(entry, ACCU_refill_code_BYTES);
+    for (unsigned i = 0; i < ACCU_refill_code_BYTES / 4; ++i)
+        code[i] = i < words ? body[i] : CODE_GUARD;
+    fence();
+    inst_cache_hit_invalidate(entry, ACCU_refill_code_BYTES);
+
+    accu_refill_stream_run(arena + start, &plan, &r->sample, entry);
+    restore_refresh();
+    const uint32_t recovery = TICKS_READ();
+    if (pause) {
+        while (TICKS_READ() - recovery < TICKS_FROM_MS(45)) {}
+        r->recovered = TICKS_READ() - recovery;
+    }
+
+    const volatile struct sample *const s = &r->sample;
+    if (!(s->ri_before & STREAM_RI_ENABLE) || !(s->ri_after & STREAM_RI_ENABLE) ||
+            !!(s->ri_during & STREAM_RI_ENABLE) == pause ||
+            ((s->ri_before ^ s->ri_after) & ~RI_BANK) ||
+            ((s->ri_before ^ s->ri_during) & ~(RI_BANK | STREAM_RI_ENABLE)) ||
+            (pause && s->gate_end - s->gate_start >= STREAM_OFF_MAX))
+        return BAD_REFRESH;
+    const unsigned terminal = PhysicalAddr(arena + start + word_offset(&plan, lines - 1));
+    if (s->work != lines || s->hash != hash || s->last != last || PhysicalAddr((void *)s->address) != terminal ||
+            s->prime != PRIME || !(s->stop - s->start) || s->stop - s->start >= 8000000 ||
+            s->start - s->gate_start < STREAM_SETTLE || s->gate_end - s->stop >= 1024)
+        return BAD_DATA;
+    return intact_code(code, body, words) ? 0 : BAD_CODE;
+}
+
+static void run(volatile struct stream_report *p, const uint32_t *base)
+{
+    volatile uint32_t *const ram = UncachedAddr(base);
+    volatile uint32_t *const prime = ram - PRIME_DISTANCE / 4;
+    data_cache_hit_writeback_invalidate((void *)(base - PRIME_DISTANCE / 4),
+                                        PRIME_DISTANCE + BYTES + GUARD_WORDS * 4);
+    for (unsigned i = 0; i < BYTES / 4; ++i)
+        ram[i] = tag(i);
+    *prime = PRIME;
+    for (unsigned i = 0; i < GUARD_WORDS; ++i) {
+        ram[(int)i - GUARD_WORDS] = guard(i);
+        ram[BYTES / 4 + i] = guard(i + GUARD_WORDS);
+    }
+    fence();
+
+    for (unsigned visit = 0; visit < VISITS && !p->failed; ++visit)
+        for (unsigned step = 0; step < CASES && !p->failed; ++step) {
+            const unsigned arm = visit ? CASES - 1 - step : step;
+            const unsigned shape = arm < LONG_CASES ? LONG : 1 + (arm - LONG_CASES) / SHORT_CASES;
+            const unsigned controls = arm < LONG_CASES ? arm : (arm - LONG_CASES) % SHORT_CASES;
+            volatile struct row *const r = &p->rows[visit][arm];
+            r->sequence = visit * CASES + step + 1;
+            r->failed = measure(r, base, shape, controls);
+            p->failed |= r->failed;
+            p->completed += !r->failed;
+        }
+    for (unsigned i = 0; i < BYTES / 4; ++i)
+        if (ram[i] != tag(i))
+            p->failed |= BAD_GUARD;
+    for (unsigned i = 0; i < GUARD_WORDS; ++i) {
+        if (ram[(int)i - GUARD_WORDS] != guard(i))
+            p->low_guard |= 1u << i;
+        if (ram[BYTES / 4 + i] != guard(i + GUARD_WORDS))
+            p->high_guard |= 1u << i;
+    }
+    p->prime = *prime;
+    if (p->low_guard || p->high_guard || p->prime != PRIME)
+        p->failed |= BAD_GUARD;
+}
+
+struct band { int32_t lo, hi; };
+
+static bool in_band(int32_t value, struct band band)
+{
+    return band.lo <= value && value <= band.hi;
+}
+
+static int32_t duration(const volatile struct row *r)
+{
+    return r->sample.stop - r->sample.start;
+}
+
+static unsigned score(const volatile struct stream_report *p)
+{
+    /* Absolute cold-minus-resident intervals from reciprocal NTSC cold
+     * calibration. Keep independent bands for the two consumer placements. */
+    static const struct band long_refill[2] = {{1094250, 1094650}, {1127750, 1128150}};
+    static const struct band short_refill[SHAPES - 1][2][2] = {
+        [SHORT - 1] = {{{4240, 4330}, {4370, 4450}}, {{4220, 4250}, {4345, 4375}}},
+        [ADJACENT - 1] = {{{1055, 1125}, {1080, 1145}}, {{1055, 1075}, {1085, 1105}}},
+        [ADJACENT_INTERLEAVED - 1] = {{{1280, 1360}, {1280, 1340}}, {{1287, 1308}, {1270, 1290}}},
+        [REMOTE - 1] = {{{1050, 1125}, {1070, 1135}}, {{1055, 1075}, {1085, 1105}}},
+        [REMOTE_INTERLEAVED - 1] = {{{1280, 1360}, {1265, 1325}}, {{1287, 1308}, {1270, 1290}}},
+    };
+    /* The enabled arms have individually scored refill costs. Their
+     * difference also includes the independently sampled refresh phase. */
+    static const struct band page_order_paused[2] = {{224, 241}, {176, 195}};
+    unsigned bad = 0;
+    for (unsigned visit = 0; visit < VISITS; ++visit) {
+        int32_t refill[SHAPES][2][2];
+        for (unsigned shape = 0; shape < SHAPES; ++shape)
+            for (unsigned pause = 0; pause <= (shape != LONG); ++pause)
+                for (unsigned spaced = 0; spaced < 2; ++spaced) {
+                    const unsigned arm = shape == LONG ? spaced :
+                        LONG_CASES + (shape - 1) * SHORT_CASES + 4 * pause + spaced;
+                    const volatile struct row *const cold = &p->rows[visit][arm];
+                    const volatile struct row *const hot = &p->rows[visit][arm + 2];
+                    const int32_t hit = duration(hot);
+                    const int32_t nominal = (spaced ? 41 : 45) * (int32_t)hot->lines / 2 + 1;
+                    if (!in_band(hit, (struct band){nominal - 1, nominal + 1}))
+                        bad |= BAD_RESIDENT_TIME;
+                    const int32_t excess = duration(cold) - hit;
+                    refill[shape][pause][spaced] = excess;
+                    const struct band band = shape == LONG ? long_refill[spaced] :
+                        short_refill[shape - 1][pause][spaced];
+                    if (!in_band(excess, band))
+                        bad |= shape == LONG ? BAD_LONG_TIME : BAD_SHORT_TIME;
+                }
+        if (!in_band(refill[LONG][0][0] - refill[LONG][0][1], (struct band){-33720, -33280}))
+            bad |= BAD_LONG_TIME;
+        for (unsigned spaced = 0; spaced < 2; ++spaced) {
+            if (!in_band(refill[SHORT][1][spaced] - refill[SHORT][0][spaced], (struct band){-90, -16}))
+                bad |= BAD_REFRESH_TIME;
+            for (unsigned shape = ADJACENT; shape <= REMOTE; shape += 2)
+                if (!in_band(refill[shape + 1][1][spaced] - refill[shape][1][spaced],
+                             page_order_paused[spaced]))
+                    bad |= BAD_PAGE_TIME;
+        }
+    }
+    return bad;
+}
+
+static void test(struct accu_result *result)
+{
+    const uint32_t *const reserved = accu_expansion_workspace(BASE - PRIME_DISTANCE,
+                                                               PRIME_DISTANCE + BYTES + GUARD_WORDS * 4);
+    if (!reserved || get_tv_type() != TV_NTSC) {
+        accu_skip(result, !reserved ? ACCU_SKIP_EXPANSION : ACCU_SKIP_TARGETED);
+        return;
+    }
+    if (!accu_probe_claim_ai_video(result))
+        return;
+    C0_WRITE_STATUS(C0_STATUS() & ~1u);
+    previous_handler = register_exception_handler(on_fault);
+    accu_on_cleanup(restore_devices);
+    memset(&packet, 0, sizeof packet);
+    data_cache_hit_writeback_invalidate(&packet, sizeof packet);
+    volatile struct stream_report *const p = UncachedAddr(&packet);
+    p->magic = MAGIC;
+    p->version = 1;
+    p->tv = get_tv_type();
+    p->memory = get_memory_size();
+    p->base = BASE;
+    p->code = PhysicalAddr(ACCU_SCRATCH(refill_code));
+    const bool parked = accu_probe_quiet_ntsc_video() && accu_ai_finish_empty();
+    p->before = snapshot();
+    if (parked && quiet(&p->before))
+        run(p, reserved + PRIME_DISTANCE / 4);
+    else
+        p->failed = BAD_DEVICE;
+    p->after = snapshot();
+    if (!quiet(&p->after) || p->before.dp_start != p->after.dp_start || p->before.dp_end != p->after.dp_end ||
+            p->before.dp_current != p->after.dp_current)
+        p->failed |= BAD_DEVICE;
+    if (!p->failed)
+        p->failed = score(p);
+    p->ready = 1;
+    fence();
+    accu_probe_capture(ID, &packet, sizeof packet);
+    accu_exact(result, p->failed, 0);
+}
+
+ACCU_TEST_TABLE(accu_refill_stream_tests) = {
+    ACCU_EXPANSION_TEST(ID, "cpu.refill-stream", test),
+    {0},
+};
