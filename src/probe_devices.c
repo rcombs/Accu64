@@ -4,6 +4,8 @@
 #include "rdp_test.h"
 #include "rdp_vi.h"
 
+#include <libdragon.h>
+
 static volatile uint32_t *const vi = (void *)0xa4400000u;
 static uint32_t saved_vi[14];
 
@@ -52,4 +54,10 @@ bool accu_probe_claim_rdp_video(struct accu_result *result)
     accu_probe_save_video();
     accu_on_cleanup(restore_rdp_video);
     return true;
+}
+
+void accu_probe_clear_buffers(void *buffer, size_t bytes)
+{
+    memset(buffer, 0, bytes);
+    data_cache_hit_writeback_invalidate(buffer, bytes);
 }

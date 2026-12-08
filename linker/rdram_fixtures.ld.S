@@ -16,6 +16,17 @@ SECTIONS {
     } :main
     ASSERT(ADDR(.accu64_boot_probe) + SIZEOF(.accu64_boot_probe) <= ACCU_SCRATCH_BASE,
            "Accu64 boot probe packet overlaps the shared scratch arena")
+    /* Probe workspaces alias the scratch arena and must not consume RAM
+     * from another load segment. */
+#define PROBE_WORKSPACE(name) \
+    .accu64_probe_##name ACCU_SCRATCH_BASE (INFO) : { \
+        accu_probe_##name##_start = .; \
+        *(.accu64_probe_##name) \
+        accu_probe_##name##_end = .; \
+    } :NONE \
+    ASSERT(SIZEOF(.accu64_probe_##name) <= ACCU_PROBE_PACKET_OFFSET, "probe buffers overlap the RAW packet")
+#include "probe_workspaces.def"
+#undef PROBE_WORKSPACE
     .accu64_scratch ACCU_SCRATCH_BASE (NOLOAD) : {
         accu_scratch = .;
         . += ACCU_SCRATCH_BYTES;

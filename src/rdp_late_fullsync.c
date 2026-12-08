@@ -1,6 +1,9 @@
+#include "probe_devices.h"
+#include "probe_capture.h"
+#include "rdram_fixtures.h"
+
 #include <libdragon.h>
 #include <stdint.h>
-#include <usb.h>
 
 enum {
     MAGIC = 0x4c445031, VISITS = 4, PROFILES = 2, TAILS = 2,
@@ -19,10 +22,11 @@ static volatile uint32_t *const vi = (void *)0xa4400000u, *const ai = (void *)0x
 static volatile const uint32_t *const pi = (void *)0xa4600010u, *const si = (void *)0xa4800018u;
 
 enum { START, END, CURRENT, STATUS, CLOCK, BUF_BUSY, PIPE_BUSY, TMEM };
-static _Alignas(64) const uint32_t primer[2] = {0xe9000000, 0};
-static _Alignas(64) uint32_t commands[2 * (LONG_QWORDS + 1)];
-static _Alignas(2048) uint16_t texture[TEXELS];
-static _Alignas(64) uint16_t frame[FRAME_W * FRAME_H];
+/* Preserve the original layout within the next 2 MiB device. */
+#define primer_list (*(uint32_t (*)[2])0x8021f4c0u)
+#define commands (*(uint32_t (*)[2 * (LONG_QWORDS + 1)])0x80226800u)
+#define texture_words (*(uint16_t (*)[TEXELS])0x80226000u)
+#define frame_pixels (*(uint16_t (*)[FRAME_W * FRAME_H])0x80220a40u)
 
 struct bracket { uint32_t lo, hi; };
 struct snapshot {
@@ -35,11 +39,13 @@ struct trial {
     struct bracket offer, fetched, irq;
     struct snapshot prior, opening, first_terminal, first_dp, settled, recovery;
 };
-static _Alignas(16) struct {
+struct rdp_late_fullsync_report {
     uint32_t magic, version, ready, failed, tv, complete, primer, start, texture, frame;
     uint32_t hold, visits, profiles, tails, sp_initial, unused;
     struct trial trials[VISITS][PROFILES][TAILS];
-} report;
+};
+#define report (*(struct rdp_late_fullsync_report *)ACCU_SCRATCH(probe_packet))
+_Static_assert(sizeof report <= ACCU_probe_packet_BYTES, "Probe packet scratch capacity");
 _Static_assert(sizeof(struct trial) == 264 && sizeof report == 4288, "USB report layout");
 
 static void sync_bus(void)
@@ -197,8 +203,8 @@ static void build(struct trial *t)
 
 static void verify_data(struct trial *t)
 {
-    volatile const uint16_t *const pixels = UncachedAddr(frame);
-    volatile const uint16_t *const src = UncachedAddr(texture);
+    volatile const uint16_t *const pixels = UncachedAddr(frame_pixels);
+    volatile const uint16_t *const src = UncachedAddr(texture_words);
     const unsigned groups = t->profile ? LONG_GROUPS : 1;
     for (unsigned y = 0; y < FRAME_H; ++y)
         for (unsigned x = 0; x < FRAME_W; ++x) {
@@ -244,7 +250,7 @@ static void measure(struct trial *t, uint32_t origin, uint32_t end)
 
 static bool run_trial(struct trial *t)
 {
-    volatile uint16_t *const pixels = UncachedAddr(frame);
+    volatile uint16_t *const pixels = UncachedAddr(frame_pixels);
     for (unsigned i = 0; i < FRAME_W * FRAME_H; ++i)
         pixels[i] = GUARD;
     build(t);
@@ -299,7 +305,7 @@ static bool run_trial(struct trial *t)
 
 static void sweep(void)
 {
-    volatile uint16_t *const src = UncachedAddr(texture);
+    volatile uint16_t *const src = UncachedAddr(texture_words);
     for (unsigned i = 0; i < TEXELS; ++i)
         src[i] = texel(i);
     for (unsigned visit = 0; visit < VISITS; ++visit)
@@ -317,21 +323,31 @@ static void sweep(void)
         }
 }
 
-int main(void)
+static void test(struct accu_result *result)
 {
+    if (get_tv_type() != TV_NTSC) {
+        accu_skip(result, ACCU_SKIP_TARGETED);
+        return;
+    }
+    if (!accu_probe_claim_rdp_video(result))
+        return;
+    accu_probe_clear_buffers(primer_list, 0x226800 + sizeof commands - 0x21f4c0);
+    primer_list[0] = 0xe9000000;
+    data_cache_hit_writeback(primer_list, sizeof primer_list);
+    memset(&report, 0, sizeof report);
     report.magic = MAGIC;
     report.version = 2;
     report.tv = get_tv_type();
-    report.primer = PhysicalAddr(primer);
+    report.primer = PhysicalAddr(primer_list);
     report.start = PhysicalAddr(commands);
-    report.texture = PhysicalAddr(texture);
-    report.frame = PhysicalAddr(frame);
+    report.texture = PhysicalAddr(texture_words);
+    report.frame = PhysicalAddr(frame_pixels);
     report.hold = TICKS_FROM_MS(80);
     report.visits = VISITS;
     report.profiles = PROFILES;
     report.tails = TAILS;
 
-    disable_interrupts();
+    C0_WRITE_STATUS(C0_STATUS() & ~1u);
     report.sp_initial = *sp;
     uint32_t saved_vi[VI_WORDS];
     for (unsigned i = 0; i < VI_WORDS; ++i)
@@ -349,11 +365,14 @@ int main(void)
     vi[4] = 0;
     vi[0] = saved_vi[0];
     sync_bus();
-    enable_interrupts();
 
     report.ready = 1;
     data_cache_hit_writeback(&report, sizeof report);
-    if (usb_initialize())
-        usb_write(DATATYPE_RAWBINARY, &report, sizeof report);
-    for (;;) {}
+    accu_probe_capture(ACCU_RDP_LATE_FULLSYNC, &report, sizeof report);
+    accu_exact(result, report.failed, 0);
 }
+
+ACCU_TEST_TABLE(accu_rdp_late_fullsync_tests) = {
+    ACCU_ON_DEMAND(ACCU_RDP_LATE_FULLSYNC, "rdp.late-fullsync", test),
+    {0},
+};

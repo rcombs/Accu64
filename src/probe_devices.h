@@ -7,5 +7,15 @@ void accu_probe_save_video(void);
 void accu_probe_restore_video(void);
 bool accu_probe_claim_ai_video(struct accu_result *);
 bool accu_probe_claim_rdp_video(struct accu_result *);
+void accu_probe_clear_buffers(void *, size_t);
+
+/* A probe's zero-initialized buffers can share the scratch arena with
+ * other probes, up to the separately reserved RAW packet. */
+#define ACCU_PROBE_BUFFER(name) __attribute__((section(".accu64_probe_" #name)))
+#define ACCU_PROBE_CLEAR_BUFFERS(name) do { \
+    extern uint8_t accu_probe_##name##_start[], accu_probe_##name##_end[]; \
+    accu_probe_clear_buffers(accu_probe_##name##_start, \
+        (uintptr_t)accu_probe_##name##_end - (uintptr_t)accu_probe_##name##_start); \
+} while (0)
 
 #endif

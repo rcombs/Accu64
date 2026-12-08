@@ -7,6 +7,7 @@
 #define ACCU_ORIGINAL_OPAQUE_BYTES 0x2e000
 #define ACCU_EXPANSION_CPU_PAGE 0x335000
 #define ACCU_EXPANSION_FIXTURE_BASE 0x3b6000
+#define ACCU_PROBE_PACKET_OFFSET 0xc0000
 
 #ifndef __ASSEMBLER__
 #include <stddef.h>
@@ -33,7 +34,7 @@ extern _Alignas(0x800) uint8_t accu_original_opaque[ACCU_ORIGINAL_OPAQUE_BYTES];
                    #first " overlaps " #second)
 
 enum {
-    ACCU_probe_packet_OFFSET = 0xc0000, ACCU_probe_packet_BYTES = 0x40000,
+    ACCU_probe_packet_OFFSET = ACCU_PROBE_PACKET_OFFSET, ACCU_probe_packet_BYTES = 0x40000,
     ACCU_cache_probe_scan_OFFSET = 0x06800, ACCU_cache_probe_scan_BYTES = 0x25800,
     ACCU_cache_probe_pcm_OFFSET = 0x2c000, ACCU_cache_probe_pcm_BYTES = 640,
     ACCU_cache_probe_arena_OFFSET = 0x30000, ACCU_cache_probe_arena_BYTES = 0x8000,

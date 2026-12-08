@@ -122,7 +122,7 @@ build/accu64-ipl3.z64: tools/prepare_boot_probe.py src/boot_ipl3.h tests/boot_rd
 	+python3 -B $< "$(LIBDRAGON_CHECKOUT)" build/ipl3-source --n64-inst "$(N64_INST)" --make "$(MAKE)" > build/ipl3.json
 	cp build/ipl3-source/boot/bin/ipl3_dev.z64 $@
 
-build/rdram_fixtures.ld: linker/rdram_fixtures.ld.S src/rdram_fixtures.h src/test_overlay.h
+build/rdram_fixtures.ld: linker/rdram_fixtures.ld.S linker/probe_workspaces.def src/rdram_fixtures.h src/test_overlay.h
 	@mkdir -p $(@D)
 	$(N64_CC) -E -P -x assembler-with-cpp -Ibuild -Isrc -o $@ $<
 
