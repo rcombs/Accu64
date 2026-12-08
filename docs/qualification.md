@@ -548,6 +548,50 @@ Exact packets, pins and signed contrasts are archived under
 `Accu64Validation/runs/1af335e0d1160fcd7cb860c150f59caab50ba9b1ee6cf5d79fe2b41c142fa71c/`.
 [Fixture and decoder](rdp.md#reciprocal-scanout-origin-at-matched-current)
 
+#### Textured draw placement at matched CURRENT
+
+Two cold direct NTSC SummerCart64 boots of
+`5a8634f9419af2e5b754a7e552517fdd3080a19633aa7ab9d5898af2d45edee9`
+passed all 142 arms each with an Expansion Pak, four neutral ports
+and libdragon `e356bf3f56f7`. Each boot captured 128 exact 0F and
+128 exact 0D apertures with MI.DP clear. The 0F cuts START+640 and
++800 are 240 and 400 bytes past the first-yield cursor. A cold scout
+targeting START+560 had already reached +640 at that sample in all
+64 textured arms. The reciprocal 0D corners retain START+560 and
++800. Both opcodes keep the 208×52 old-lobe footprint and identical
+group sizes and END offsets. The eight-texel source, command hashes,
+color, depth, guards and ACKs passed for both boots.
+
+At START+800, these signed CPU Count bounds pool both boots and
+visits. The shared-minus-split contrast holds color fixed and moves
+depth. The visibility contrasts hold both surfaces fixed.
+
+| Z writes | Shared minus split, blank | Shared minus split, visible | Visible minus blank, lower origin | Visible minus blank, upper origin |
+| --- | ---: | ---: | ---: | ---: |
+| On | +16,999…+17,995 | +16,926…+18,863 | +10,813…+12,935 | +9,084…+10,819 |
+| Off | +4,043…+5,184 | +5,261…+6,803 | +7,712…+9,913 | +6,761…+8,977 |
+
+For Z writes on, moving VI_ORIGIN up by 2 MiB reduces the visible
+penalty by 686–3,851 Count at START+800. The same reciprocal
+contrast with writes off is −2,363…+67 Count. Both layouts still
+show a positive visibility penalty at both origins. Z compare
+stays enabled in both Z modes. The measured progress intervals
+apply to this footprint, list and scanout setup.
+
+Exact ares `07f7bfc` (executable `be161b0ad9d9`) captures both
+0F cuts in every arm. At START+800 its shared-minus-split spans
+−130…+128 Count and its visibility contrast spans −67…+307 Count
+across Z settings. Both emulators pass final data and guards.
+Mupen core `909f72251692` skips the exact cuts on this ROM. Native
+captures use lock `610540fd6873`. Raw Count, accepted END,
+CURRENT, STATUS, depth and interrupt records are retained with the
+signed comparisons in
+`Accu64Validation/runs/5a8634f9419af2e5b754a7e552517fdd3080a19633aa7ab9d5898af2d45edee9/`.
+Rebuilt `4f59c675` and `1af335e0` ELF load segments match the archived
+cartridges. Cold default batches at `13084f6` and `0de45c4` agree on
+all 873 stable IDs. The loaded default images differ only in the
+displayed revision. [Fixture and decoder](rdp.md#textured-draw-placement-at-matched-current)
+
 #### START_GCLK at matched CURRENT
 
 The host decoder rechecked the archived cold `4f59c675`
