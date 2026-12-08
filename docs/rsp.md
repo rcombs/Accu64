@@ -1262,6 +1262,32 @@ This confirms the CPU cache held the new word while the N64's backing
 RAM held the old one. The synthetic test measures the DMA payload
 separately with its own transfer. [Console qualification](qualification.md)
 
+### Cached halfword publication across a conflict
+
+The standalone `sp-cache-conflict.z64` pairs a same-index
+cached load with an equal-content load at the neighboring
+index. Both use a cached `SH` to change the low halfword of
+the same word. The CPU brackets the store, verifies that the
+cached word changed while the uncached backing is old, and
+reads the line through RSP-issued DMA on both sides of the
+controlled load. The assembly keeps unrelated cached data
+accesses outside that sequence.
+
+The RSP waits for the 16-byte DMA to drain and executes BREAK
+with interrupt-on-BREAK enabled in both phases. The CPU records
+raw MI.SP, the subsequent payload and cursor observations, then
+acknowledges it. A real Joybus INFO transaction precedes the
+store. Its WR64B and RD64B issue, raw MI.SI and ACK brackets
+are independent of the SP chronology. The fixture can run
+with or without a responding controller.
+
+```sh
+gmake -C tests/sp_cache_conflict N64_INST=/path/to/libdragon
+python3 -B tools/check_sp_cache_conflict.py report.bin --json decoded.json
+```
+
+[Console qualification](qualification.md#cached-halfword-publication-across-a-conflict)
+
 ### D-cache Hit Writeback tag
 
 ID 289 repeats the cached-store arm and samples TagLo with Index Load

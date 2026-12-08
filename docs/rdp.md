@@ -2188,6 +2188,27 @@ same cartridge. Signed residuals and arm contrasts remain separate
 from the structural, render and IRQ checks.
 [Console qualification](qualification.md#conditional-second-graphics-yield-under-visible-scanout)
 
+#### Transient depth at matched CURRENT
+
+The publication arms keep the first accepted END fixed and give
+the old upper range until the delayed graphics resume to reach
+both cursor cuts. The cuts are START+560 and START+800 bytes.
+They are +240 and +480 from the original first-yield cursor.
+The recorder retains an overshoot as an unmatched observation.
+A matched sample requires CURRENT at the target on both sides of
+the uncached reads and raw MI.DP clear at both ends.
+
+Three depth words come from early, middle and late rows of the
+same draw. An adjacent out-of-surface guard is also checked.
+The matrix crosses color and depth placement independently in
+two 2 MiB RDRAM regions, visible and blank H_START, and Z writes
+enabled or disabled. Both final surface hashes and the original
+yield, successor and interrupt controls remain in the packet.
+The decoder reports signed timing and depth differences at
+matched offsets as separate fields.
+
+[Console qualification](qualification.md#transient-depth-at-matched-current)
+
 ### Incremental RSP END offers under scanout
 
 The standalone `rdp-rsp-offers.z64` runs a synthetic RSP producer
