@@ -38,7 +38,10 @@ build/preposted.o: guest.c
 	@mkdir -p $(@D)
 	$(CC) -c $(CFLAGS) -DACCU64_VI_PREPOSTED -o $@ $<
 
+vi-mailbox-rsp-backlog.z64: N64_ROM_TITLE := "VI RSP Backlog"
+build/vi-mailbox-rsp-backlog.elf: build/tutorial_backlog.o build/tutorial_producer.o
+
 clean:
-	rm -rf build vi-mailbox-deadline.z64 vi-mailbox-publication.z64 vi-mailbox-dpc-progress.z64 vi-mailbox-preposted.z64
+	rm -rf build vi-mailbox-deadline.z64 vi-mailbox-publication.z64 vi-mailbox-dpc-progress.z64 vi-mailbox-preposted.z64 vi-mailbox-rsp-backlog.z64
 
 -include build/*.d
