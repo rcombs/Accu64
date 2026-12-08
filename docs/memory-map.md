@@ -482,6 +482,42 @@ after each alternate access remain available for diagnostic comparison.
 [Access control qualification](qualification.md#rdram-mode-read-address-control)
 
 
+## Manual RDRAM current and bit survival
+
+#1504 is a separate on-demand, post-loader probe for NTSC Expansion Pak
+systems with a recorded automatic restore command for selector 2.
+Send `RUN 1504`, then `RAW 1504` before running another probe. The clocked
+CPU code runs in halted SP IMEM and stores its plan and observations in
+SP DMEM. Video and other DMA are parked, and RI refresh stays enabled.
+
+The probe sweeps manual current codes 0–18 and 24, and repeats the
+recorded automatic command as a control. Three distinct two-word patterns
+are tested at physical `501080` and `501880` in reciprocal order, with a
+common read anchor at `501040`. The two placements use the same offset in
+adjacent 2 KiB address intervals on the selected device. Each visit
+reads words seeded at normal current, writes an independent copy of the
+pattern under the selected current and reads it immediately. After
+restoring the recorded automatic command, it waits at least 4,096 Count
+and reads both pairs again. A gated MODE read after that wait checks
+restoration. The earlier MODE reads remain timing observations. The ROM
+scores the Count bracket order, minimum settling and recovery intervals,
+and maximum time before restoration. It also checks the automatic
+control and restores and verifies the original scratch and device state.
+
+```sh
+python3 -B tools/check_rdram_mode_manual.py report.bin
+```
+
+The decoder retains raw MODE and bit 28, MI and RI state, the raw word
+and per-word survival masks, and Count brackets for the MODE writes,
+samples, and scratch stores. It reports signed far-minus-near bit counts
+and whether the compared sample apertures overlap. For v3 packets it
+reports the ROM's functional verdict. Weak readback, retained data after
+restoration and placement contrasts are observations for the measured
+device. The stock pre-refresh calibration uses a different aperture.
+[Console qualification](qualification.md#manual-rdram-current-and-bit-survival)
+
+
 ## Interpret the report
 
 `ACCU64/1 MEMMAP` lines contain the decimal test ID, then four

@@ -42,6 +42,10 @@ over 256-field spans. Send `RAW 1360` before running another test. The saved
 already calibrated, IPL3 has no new MODE command to record, so #1357–1359
 skip.
 
+The [#1504 manual current probe](memory-map.md#manual-rdram-current-and-bit-survival)
+uses the retained restore command during a separate on-demand measurement
+with RI refresh running after normal boot.
+
 ## Read the boot rows
 
 The first instruction of the ELF observer reads CP0 Count. The observer uses the reserved kernel scratch registers and saves its words to the uncached alias of its own initialized data. After the Count bracket and register snapshot, it reads the entire linker-defined BSS through its uncached alias and records the bitwise OR of the original words. If any word was nonzero, it clears that range before tail-jumping to libdragon's `_start` without a stack frame. `_start` imports the loader flags from SP DMEM and calls the constructors. The second observer runs at the beginning of `main`, before Accu64 initializes its USB or display paths. Its Count includes the BSS scan and any repair. [Pinned ELF loader](https://github.com/n64brew/libdragon/blob/e356bf3f56f7afbf7e5246329562f145965cfdfc/boot/loader.c) · [Pinned runtime entry](https://github.com/n64brew/libdragon/blob/e356bf3f56f7afbf7e5246329562f145965cfdfc/src/entrypoint.S)
