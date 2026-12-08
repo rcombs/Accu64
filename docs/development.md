@@ -60,14 +60,15 @@ the arena. Static report storage follows it at `0x2A0000`, and the SDK heap
 starts at the end of BSS. The menu uses one 320×240 SDK framebuffer with
 the Jumper Pak and two with the Expansion Pak.
 
-Define timing-sensitive views in [rdram_fixtures.h](../src/rdram_fixtures.h)
-and check their sizes and alignments with `ACCU_SCRATCH_CHECK`. Views can
-overlap across tests. Keep simultaneously used views disjoint, including
-buffers accessed by DMA or VI. Initialize the bytes a test uses and drain
-device access in guarded cleanup. Keep results, trace exports and saved
-device state outside the arena. Use `ACCU_TRACE_STORAGE` for report buffers
-that must survive later tests. Preserve bank and page geometry where
-tests compare specific RDRAM placements.
+Give timing-sensitive buffers fixed addresses in the scratch arena. Use
+[rdram_fixtures.h](../src/rdram_fixtures.h) for their views and check their
+sizes and alignments with `ACCU_SCRATCH_CHECK`. Account for cache indices as
+well as RDRAM bank and page geometry. This applies to CPU polling state and
+live trace writes as well as buffers accessed by DMA or VI. Views can overlap
+across tests. Keep views used together disjoint, initialize the bytes each
+test uses, and drain device access in guarded cleanup. Copy live traces out
+after measurement. Keep retained results and saved device state outside the
+arena. Use `ACCU_TRACE_STORAGE` for report buffers that must survive later tests.
 
 Register workloads that require more than 1 MiB with
 `ACCU_EXPANSION_TEST`. They report `SKIPPED` with reason `0x00200000`
@@ -169,6 +170,11 @@ verdict varies, check the starting state and timing phase. Follow the
 [calibration rules](../AGENTS.md#original-console-calibration) before
 widening a timing bound. Verify repeated and shuffled batches using the
 [console run procedure](#check-a-console-run).
+
+When a timing regression follows a build layout change, compare the actual
+buffer addresses and cache indices in the two builds. If placement explains
+the regression, put the affected buffers in fixed scratch views and verify
+the original timing bounds on hardware.
 
 For every timing test, control the hardware and software state at the
 start of the measurement as fully as possible. Account for timing phase
