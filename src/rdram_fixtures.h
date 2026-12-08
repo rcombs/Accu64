@@ -91,6 +91,7 @@ enum {
     ACCU_si_scratch_OFFSET = 0x6eba0, ACCU_si_scratch_BYTES = 0x180,
     ACCU_rsp_active_source_OFFSET = 0x03800, ACCU_rsp_active_source_BYTES = 0x1678,
     ACCU_rsp_imem_queue_work_OFFSET = 0x06720, ACCU_rsp_imem_queue_work_BYTES = 0x828,
+    ACCU_sp_dma_response_source_OFFSET = 0x40000, ACCU_sp_dma_response_source_BYTES = 0x88,
     ACCU_rsp_progress_source_OFFSET = 0x6f000, ACCU_rsp_progress_source_BYTES = 0x7eef0,
     ACCU_rsp_dma_scratch_OFFSET = 0x6e460, ACCU_rsp_dma_scratch_BYTES = 0x80,
     ACCU_rsp_beam_load_OFFSET = 0x86e40, ACCU_rsp_beam_load_BYTES = 0x1000,

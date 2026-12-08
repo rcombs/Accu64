@@ -2363,3 +2363,38 @@ image. An emulator's untouched mailbox or stale cursor fails
 independently of its reported halt. The older #1108 same-bank
 arm starts the successor at `1FFD` before alignment.
 [Qualification](qualification/rsp-dma.md#same-start-imem-queue)
+
+### Incoming SP DMA response without cache work
+
+ID 1508 measures incoming-DMA response. Each visit
+starts with the same drained primer and offers one aligned RDRAM-to-DMEM
+row at a fixed RSP PC. A single MFC0 of BUSY, MEM_ADDR, DRAM_ADDR or
+RD_LEN replaces one NOP at the selected gap. Other visits use a
+single DMEM read of the first destination word or keep the slot a NOP.
+The no-DMA control replaces the offer with a NOP and still executes
+the sampled instruction. The instruction runway and BREAK stay fixed.
+Reciprocal visits cover 0–64 intervening instructions, with 16- and
+48-byte controls beside the main 8-byte transfer.
+
+The CPU stays out of SP MMIO until the RSP runway has completed.
+An independent CPU-offer control leaves the RSP halted and puts
+Count brackets around its one early or spaced read. Its preloader and
+timed body occupy distinct instruction-cache lines in one fixed-size
+assembly section. The DMA source and primer use a fixed scratch view.
+The RSP rows record a CPU release bracket and the actual instruction slot.
+The separate observations retain the raw register values, sampled
+word, terminal cursors, all twelve destination words, guards and
+terminal MI.SP acknowledge. VI is parked after a field with an empty
+vertical window and the other DMA engines are idle.
+
+```sh
+# On accu64.z64, send RUN 1508 followed by RAW 1508
+python3 -B tools/check_sp_dma_response.py report.bin > decoded.json
+```
+
+The guest scores the Count apertures, BUSY residency, cursor and length
+readback, local data publication and final data separately. Late RSP BUSY
+samples retain their raw variation. Each early observer uses a fresh visit, so the
+observations identify the tested slot without joining them into one
+simultaneous snapshot. The existing `RUN 1468 rsp` profile measures
+writeback visibility under concurrent CACHE work.
