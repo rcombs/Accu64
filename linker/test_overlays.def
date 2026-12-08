@@ -11,3 +11,4 @@ overlap accu_overlap_tests accu_si_sp_halted_tests
 memory accu_ram_tests accu_memory_tests accu_contention_tests accu_refresh_contention_tests accu_refresh_bank_tests accu_dmem_bw_tests
 map accu_pi_tests accu_memory_map_tests
 boot accu_boot_tests accu_boot_probe_tests
+fill4 accu_fill4_scissor_tests

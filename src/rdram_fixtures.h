@@ -32,6 +32,13 @@ extern _Alignas(0x800) uint8_t accu_original_opaque[ACCU_ORIGINAL_OPAQUE_BYTES];
     _Static_assert(ACCU_##first##_OFFSET + ACCU_##first##_BYTES <= ACCU_##second##_OFFSET, \
                    #first " overlaps " #second)
 
+enum {
+    ACCU_probe_packet_OFFSET = 0xc0000, ACCU_probe_packet_BYTES = 0x40000,
+    ACCU_fill4_OFFSET = 0, ACCU_fill4_BYTES = 0x9b000,
+};
+ACCU_SCRATCH_CHECK(probe_packet, 0x40000, 16);
+ACCU_SCRATCH_BEFORE(fill4, probe_packet);
+
 /* Contention profiles. */
 enum {
     ACCU_contention_pixels_OFFSET = 0x76480, ACCU_contention_pixels_BYTES = 0x80000,
