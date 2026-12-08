@@ -1,5 +1,41 @@
 # Console qualification
 
+## Startup splash and 32-Count LoadBlock observer
+
+Independent cold boots of `main` at `67cd83d` and two cold boots of the
+candidate at `c2a569b` used libdragon `e356bf3f56f7`, the same original
+NTSC N64 with Expansion Pak, direct SummerCart64 USB launch, and four
+neutral controller responders. Both uninstrumented candidate runs
+matched all 1,015 baseline outcomes by ID.
+
+| ROM | SHA-256 | Exact matches | Timings in bounds | Observations | Expected fault | Skips |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Main | `c562467142279bb8ca4aaa13b0217968d2fda3b82f7a49de33f7830f0265a1db` | 412 | 145 | 284 | 1 | 173 |
+| Candidate, both boots | `febcee18330bc908d388a3e40ddeaa5abdfc0e24e9b32568e8700d5fa7f817de` | 412 | 145 | 284 | 1 | 173 |
+
+Two separate cold full-suite calibration boots captured the version 3
+#1464 packet after the test's measurements. Both packets passed the
+schedule, cursor and data checks. The four version 3 terminal bands
+are narrower than the version 2 bands for their respective observers.
+
+| Repeated minus single | Calibration A, Count | Calibration B, Count | Version 3 band, Count |
+| --- | ---: | ---: | ---: |
+| 2,048 bytes, NOP | 4,596–4,764 | 4,593–4,763 | 4,700–5,150 |
+| 2,048 bytes, PipeSync | 5,069–5,234 | 5,041–5,234 | 4,990–5,310 |
+| 3,200 bytes, NOP | 10,062–10,196 | 10,032–10,132 | 9,900–10,350 |
+| 3,200 bytes, PipeSync | 10,607–10,735 | 10,606–10,736 | 10,500–10,900 |
+
+The ROM scores whether the median bracket overlaps each band. An early
+uninstrumented build missed the #1137 schedule while raw MI.PI was set.
+The splash now acknowledges a completed startup transfer when PI was
+clear on entry. #1137 passed on both uninstrumented holdouts with MI.PI
+clear. The first instrumented calibration boot reported a #1144 miss.
+The second calibration and both uninstrumented holdouts passed #1144.
+
+The validation archive under the uninstrumented candidate SHA-256 retains
+the ROMs, full USB transcripts, raw calibration packets and comparison
+in `startup-splash-observer-landing/`.
+
 ## Standalone fixture migration
 
 Independent cold boots of `main` at `b1e16be` and the rebased candidate
