@@ -1,6 +1,12 @@
+#define FIXTURE_BUFFER(name) ACCU_PROBE_BUFFER(name)
+#define FIXTURE_CLEAR(name) ACCU_PROBE_CLEAR_BUFFERS(name)
+
+#include "probe_devices.h"
+#include "probe_capture.h"
+#include "rdram_fixtures.h"
+
 #include <libdragon.h>
 #include <stdint.h>
-#include <usb.h>
 
 enum {
     MAGIC = 0x4c543431, WIDTH = 128, HEIGHT = 64, BURST = 48, HISTORY = 48,
@@ -19,8 +25,8 @@ static volatile const uint32_t *const pi = (void *)0xa4600010u, *const si = (voi
 
 static const uint32_t guard = 0xb4e83c61, sentinel = 0x18c718c7;
 static const uint32_t red = 0xf801f801, green = 0x07c107c1, blue = 0x003f003f, yellow = 0xffc1ffc1;
-static _Alignas(64) uint32_t color[WIDTH * HEIGHT / 2 + 32];
-static _Alignas(64) uint32_t texture[144], commands[256], successor[16];
+static _Alignas(64) uint32_t color[WIDTH * HEIGHT / 2 + 32] FIXTURE_BUFFER(PROBE_WORKSPACE);
+static _Alignas(64) uint32_t texture[144], commands[256], successor[16] FIXTURE_BUFFER(PROBE_WORKSPACE);
 static unsigned used;
 
 struct sample {
@@ -42,7 +48,7 @@ struct pixels {
     uint32_t prefix, burst, tail, successor, outside, guards;
 };
 
-static _Alignas(16) struct {
+struct rdp_loadtile_width_report {
     uint32_t magic, version, ready, failed, test_case, tv, completed, origin,
              list, prefix_end, load, burst_end, list_end, next, next_end, tex, framebuffer,
              entry_sp, entry_dp, entry_mi, entry_ai_status, entry_ai_len, entry_pi, entry_si,
@@ -50,7 +56,9 @@ static _Alignas(16) struct {
     struct sample before;
     struct pixels pixels[WINDOWS];
     struct window window[WINDOWS];
-} report;
+};
+#define report (*(struct rdp_loadtile_width_report *)ACCU_SCRATCH(probe_packet))
+_Static_assert(sizeof report <= ACCU_probe_packet_BYTES, "Probe packet scratch capacity");
 _Static_assert(sizeof(struct sample) == 44 && sizeof(struct window) == 2456, "Sample layout");
 _Static_assert(sizeof report == 7604, "Packet layout");
 
@@ -261,8 +269,16 @@ static bool quiet_ai(void)
     return true;
 }
 
-int main(void)
+static void test(struct accu_result *result)
 {
+    if (get_tv_type() != TV_NTSC) {
+        accu_skip(result, ACCU_SKIP_TARGETED);
+        return;
+    }
+    if (!accu_probe_claim_rdp_video(result))
+        return;
+    FIXTURE_CLEAR(PROBE_WORKSPACE);
+    memset(&report, 0, sizeof report);
     report.magic = MAGIC;
     report.version = 1;
     report.test_case = PROBE_CASE;
@@ -287,7 +303,7 @@ int main(void)
         (report.entry_pi & 3) || (report.entry_si & 3)) {
         report.failed = 1;
     } else {
-        disable_interrupts();
+        C0_WRITE_STATUS(C0_STATUS() & ~1u);
         const uint32_t old_vi_control = vi[0];
         if (!quiet_ai()) {
             report.failed = 2;
@@ -317,12 +333,10 @@ int main(void)
         }
         vi[0] = old_vi_control;
         sync_bus();
-        enable_interrupts();
-    }
+        }
     data_cache_hit_writeback(&report, sizeof report);
     report.ready = 1;
     data_cache_hit_writeback(&report, 16);
-    if (usb_initialize())
-        usb_write(DATATYPE_RAWBINARY, &report, sizeof report);
-    for (;;) {}
+    accu_probe_capture(PROBE_ID, &report, sizeof report);
+    accu_exact(result, report.failed, 0);
 }
