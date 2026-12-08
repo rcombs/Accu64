@@ -1,10 +1,15 @@
+#include "device_overlap.h"
+#include "fault.h"
+#include "probe_devices.h"
+#include "probe_capture.h"
+#include "rdram_fixtures.h"
+
 #include <exception.h>
 #include <libdragon.h>
 #include <stddef.h>
 #include <stdint.h>
-#include <usb.h>
 
-enum { MAGIC = 0x49524631, TARGET = 0x80380020, SLOT = 4, ORIGIN = 0x340000,
+enum { MAGIC = 0x49524631, TARGET = 0x80240020, SLOT = 4, ORIGIN = 0x200000,
        CONTROL = 0x13016, PASS_WINDOW = 0x002501ff, CLOSED_WINDOW = 0x03ff0000,
        LINE = 116, LINE_COUNT = 2978, PRE_READ_LEAD = 38, OFF_MAX = 6000,
        MODES = 4, PASSES = 2, PHASES = 13, AI_PHASES = 12, ARMS = 2,
@@ -19,7 +24,7 @@ static volatile uint32_t armed_refresh;
 static exception_handler_t previous_handler;
 static const int32_t phases[PHASES] = {-168,-72,-60,-48,-36,-24,-12,0,12,24,36,60,168};
 static const int32_t ai_phases[AI_PHASES] = {-96,-64,-48,-40,-32,-24,-16,-8,0,8,16,32};
-static _Alignas(64) uint32_t pcm[PCM_BYTES / 4 + 32];
+#define pcm (*(uint32_t (*)[PCM_BYTES / 4 + 32])(accu_scratch + 0x82000))
 
 struct reading {
     uint32_t lo, value, hi;
@@ -34,14 +39,16 @@ struct sample {
     uint32_t prior_lo, prior_hi, prior_len;
 };
 
-static _Alignas(16) struct {
+struct ifetch_refresh_report {
     uint32_t magic, version, ready, failed, tv, completed, ai_completed, target, caller,
              initial_ri, final_ri, pcmbus, off_max, config[14], initial_ai, pcm_errors,
              quiet_begin, quiet_end, recovery_count;
     int32_t phases[PHASES], ai_phases[AI_PHASES];
     struct sample rows[PASSES][MODES][PHASES][ARMS];
     struct sample audio[PASSES][AI_PHASES][ARMS];
-} report;
+};
+#define report (*(struct ifetch_refresh_report *)ACCU_SCRATCH(probe_packet))
+_Static_assert(sizeof report <= ACCU_probe_packet_BYTES, "Probe packet scratch capacity");
 _Static_assert(sizeof(struct sample) == 120 && offsetof(struct sample, ai_before) == 64,
                "Assembly sample layout");
 _Static_assert(sizeof report == 30948, "USB packet layout");
@@ -73,6 +80,14 @@ static void fault(exception_t *exception)
     resume_refresh();
     if (previous_handler)
         previous_handler(exception);
+}
+
+static void restore(void)
+{
+    resume_refresh();
+    register_exception_handler(previous_handler);
+    accu_overlap_ai_restore();
+    accu_probe_restore_video();
 }
 
 static unsigned devices(void)
@@ -314,8 +329,15 @@ static unsigned audio_sweep(unsigned pass)
     return failed;
 }
 
-int main(void)
+static void test(struct accu_result *result)
 {
+    if (get_tv_type() != TV_NTSC) {
+        accu_skip(result, ACCU_SKIP_TARGETED);
+        return;
+    }
+    if (!accu_probe_claim_ai_video(result))
+        return;
+    memset(&report, 0, sizeof report);
     report.magic = MAGIC;
     report.version = 1;
     report.tv = get_tv_type();
@@ -327,18 +349,16 @@ int main(void)
     report.initial_ai = ai[3];
     memcpy(report.phases, phases, sizeof phases);
     memcpy(report.ai_phases, ai_phases, sizeof ai_phases);
-    if (report.tv != TV_NTSC || get_memory_size() < 0x380060 ||
+    if (report.tv != TV_NTSC || get_memory_size() < 0x240060 ||
         !independent_indices(report.caller, (uintptr_t)accu_ifetch_measure_end) ||
         !independent_indices((uintptr_t)accu_ifetch_refresh_at, (uintptr_t)accu_ifetch_refresh_end)) {
         report.failed = BAD_GEOMETRY;
     } else if (!(report.initial_ri & ENABLE) || ai[1] || (report.initial_ai & 0x80000000u)) {
         report.failed = BAD_DEVICE;
     } else {
-        disable_interrupts();
+        C0_WRITE_STATUS(C0_STATUS() & ~1u);
         previous_handler = register_exception_handler(fault);
-        uint32_t saved_vi[14];
-        for (unsigned i = 0; i < 14; ++i)
-            saved_vi[i] = vi[i];
+        accu_on_cleanup(restore);
         ai[3] = 0;
         ai[4] = DAC_RATE;
         ai[5] = 15;
@@ -368,20 +388,17 @@ int main(void)
         resume_refresh();
         ai[2] = 0;
         ai[3] = 0;
-        vi[0] = 0;
-        for (unsigned i = 1; i < 14; ++i)
-            if (i != 4)
-                vi[i] = saved_vi[i];
-        vi[0] = saved_vi[0];
         sync_bus();
-        register_exception_handler(previous_handler);
-        enable_interrupts();
     }
     report.final_ri = *ri;
     data_cache_hit_writeback(&report, sizeof report);
     report.ready = 1;
     data_cache_hit_writeback(&report, 16);
-    if (usb_initialize())
-        usb_write(DATATYPE_RAWBINARY, &report, sizeof report);
-    for (;;) {}
+    accu_probe_capture(ACCU_IFETCH_REFRESH, &report, sizeof report);
+    accu_exact(result, report.failed, 0);
 }
+
+ACCU_TEST_TABLE(accu_ifetch_refresh_tests) = {
+    ACCU_ON_DEMAND(ACCU_IFETCH_REFRESH, "cpu.ifetch-refresh", test),
+    {0},
+};

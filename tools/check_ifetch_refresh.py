@@ -106,7 +106,8 @@ def check(data):
     if data["failed"] or (data["completed"], data["active_completed"]) != (208, 48):
         raise ValueError(f"Guest setup {data['failed']:#x}, "
                          f"{data['completed']} empty and {data['active_completed']} active samples")
-    if (data["tv"] != 1 or data["target"] != 0x80380020 or data["off_max"] != 6000 or
+    origin_by_target = {0x80380020: 0x340000, 0x80240020: 0x200000}
+    if (data["vi"][1] != origin_by_target.get(data["target"]) or data["tv"] != 1 or data["target"] not in (0x80380020, 0x80240020) or data["off_max"] != 6000 or
             (data["vi"][0], data["vi"][7], data["vi"][9], data["vi"][10]) != (0x13016, 3093, 0, 0x002501ff)
             or data["recoveries"] != 104 or data["pcm_errors"] or any(data["quiet"])
             or data["final_ri"] & ENABLE == 0 or data["initial_ri"] & ENABLE == 0):
