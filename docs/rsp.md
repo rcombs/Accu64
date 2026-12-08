@@ -51,6 +51,39 @@ fixed code region for those diagnostics.
 [Raw report format](results.md#text) ·
 [Console qualification](qualification.md#rsp-scalar-store-aliases)
 
+## Scalar LH and LW before an IMEM read
+
+The standalone `rsp-scalar-imem-dma.z64` runs a signed LH and an
+unaligned LW at DMEM `032` and an aligned LW at `030`. The eight input
+bytes are `51 C2 83 B4 26 56 E8 19`. The RSP saves the scalar result
+before using it to select one of sixteen tagged RDRAM pages. It programs
+one `F80`-byte incoming row at local `1080`. A supplied-source control
+executes the unaligned LW and uses the same page as the qualified
+unaligned result through independently supplied address input.
+
+Two reciprocal visits per arm compare a Count-only CPU observer, the
+same read instructions against warmed cached dummy words, and reads of
+SP registers and raw MI. All three use one common late sample. The RSP
+runs an interrupt-on-BREAK-enabled loop without a BREAK. Only after the
+last observation does the CPU signal the RSP to halt itself. A pending
+MI.SP survives both snapshots even if the source of the interrupt is
+unknown.
+
+The checker scores the raw scalar, staged DMA geometry, final
+architectural cursors, both SP memory banks and raw MI.SP separately.
+The JSON includes Count-bracketed BUSY, both address and LEN cursors,
+per-bank guard hashes, and signed observer contrasts. A last-BUSY to
+first-drained bracket requires an observed live transfer. The late-only
+arms supply an upper observation on completion. These apertures leave
+the exact acceptance and retirement edges unresolved.
+
+```sh
+make -C tests/rsp_scalar_imem_dma N64_INST=/path/to/libdragon
+python3 tools/check_rsp_scalar_imem_dma.py report.bin --json decoded.json
+```
+
+[Console qualification](qualification.md#scalar-rsp-loads-before-imem-dma)
+
 ## DMA source above installed RAM
 
 IDs 275–276 exercise the read that libdragon's IPL3 uses to seed its RDRAM
