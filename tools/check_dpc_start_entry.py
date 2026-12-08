@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Decode the stackless ELF-entry DPC START-only probe."""
+"""Decode the startup DPC START-only probe."""
 
 import argparse
 import json
@@ -75,28 +75,14 @@ def check(report):
             raise ValueError(f"{name}: missing isolated RSP BREAK")
 
 
-def check_sc64_direct(report):
-    check(report)
-    if (report["tv_type"], report["reset_type"], report["vi_control"]) != (1, 0, 0):
-        raise ValueError("Expected a cold NTSC ELF-entry profile")
-    wanted = 0x0a8 if report["mode"] == "sham" else 0x4a8
-    statuses = [sample["status"] for sample in report["snapshots"].values()]
-    if statuses != [0x0a8, wanted, wanted]:
-        raise ValueError(f"Direct SummerCart64 status profile differs: {[f'{s:03x}' for s in statuses]}")
-
-
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("packet", type=Path)
     parser.add_argument("--check", action="store_true", help="check START_VALID, unchanged cursor/IRQs and BREAK")
-    parser.add_argument("--check-sc64-direct", action="store_true",
-                        help="also check the measured status profile from a cold NTSC direct SummerCart64 boot")
     args = parser.parse_args()
     try:
         report = decode(args.packet.read_bytes())
-        if args.check_sc64_direct:
-            check_sc64_direct(report)
-        elif args.check:
+        if args.check:
             check(report)
     except (OSError, ValueError) as exc:
         parser.exit(1, f"{exc}\n")

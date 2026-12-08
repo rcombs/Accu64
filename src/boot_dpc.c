@@ -81,8 +81,8 @@ static void restore_rsp(const uint32_t code[3], uint32_t saved_pc, uint32_t save
 
 void accu_boot_dpc_capture(void)
 {
-    static const uint32_t opcodes[] = {0, 0x40814000};
-    static const unsigned ids[] = {ACCU_BOOT_DPC_NOP, ACCU_BOOT_DPC_START};
+    static const uint32_t opcodes[] = {0, 0x40814000, 0x44814000};
+    static const unsigned ids[] = {ACCU_BOOT_DPC_NOP, ACCU_BOOT_DPC_START, ACCU_BOOT_DPC_ALIAS};
     if ((*sp_status & 0xd) != 1 || dpc[DPC_STATUS] & DPC_ACTIVE) {
         for (unsigned i = 0; i < sizeof ids / sizeof *ids; ++i)
             accu_boot_probe_unavailable(ids[i]);
