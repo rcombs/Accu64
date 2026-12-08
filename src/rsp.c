@@ -3562,6 +3562,11 @@ struct imem_queue_run {
 
 static struct imem_queue_run imem_queue_runs[OVERLAP_REPEATS][2]
     __attribute__((section(".gnu.linkonce.b.accu64_imem_queue")));
+#define imem_queue_work (*(typeof(imem_queue_runs) *)ACCU_SCRATCH(rsp_imem_queue_work))
+ACCU_SCRATCH_CHECK(rsp_imem_queue_work, sizeof imem_queue_work, 16);
+/* Keep the live CPU samples at the qualified data-cache indices. */
+_Static_assert(((ACCU_SCRATCH_BASE + ACCU_rsp_imem_queue_work_OFFSET) & 0x1fff) == 0x720,
+               "IMEM queue workspace cache placement");
 
 enum { IQ_CONTROL, IQ_POLL, IQ_WAIT, IQ_ARMS, IQ_WAIT_COUNT = 12000 };
 #ifdef ACCU64_CURSOR_STUDY
@@ -4091,6 +4096,12 @@ __attribute__((cold, noinline)) static void imem_cursor_trial(struct imem_queue_
     imem_queue_run(r, true, words, probe);
 }
 
+static void restore_imem_queue(void)
+{
+    accu_wrapping_imem_restore();
+    memcpy(imem_queue_runs, imem_queue_work, sizeof imem_queue_runs);
+}
+
 __attribute__((cold)) void accu_rsp_imem_queue(struct accu_result *result)
 {
     memset(imem_queue_runs, 0, sizeof imem_queue_runs);
@@ -4100,7 +4111,8 @@ __attribute__((cold)) void accu_rsp_imem_queue(struct accu_result *result)
         accu_skip(result, 2);
         return;
     }
-    accu_on_cleanup(accu_wrapping_imem_restore);
+    memset(imem_queue_work, 0, sizeof imem_queue_work);
+    accu_on_cleanup(restore_imem_queue);
     const unsigned regs[] = {8, 9, 10};
     const unsigned words = accu_imem_queue_end - accu_imem_queue_begin;
     if (!save_wrapping_imem(regs, sizeof regs / sizeof *regs, words, 0x100, 4)) {
@@ -4113,7 +4125,7 @@ __attribute__((cold)) void accu_rsp_imem_queue(struct accu_result *result)
     for (unsigned n = 0; n < OVERLAP_REPEATS; ++n) {
         for (unsigned i = 0; i < 2; ++i) {
             const unsigned arm = (n + i) & 1;
-            struct imem_queue_run *r = &imem_queue_runs[n][arm];
+            struct imem_queue_run *r = &imem_queue_work[n][arm];
             write_program(accu_imem_queue_begin, words);
             imem_queue_trial(r, arm, words);
             failed |= r->failed;
