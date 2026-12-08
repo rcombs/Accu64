@@ -1,6 +1,10 @@
+#include "accu64.h"
+#include "boot_probe.h"
+#include "probe_capture.h"
+#include "rdp_vi.h"
+
 #include <libdragon.h>
 #include <stdint.h>
-#include <usb.h>
 
 enum {
     MAGIC = 0x42565231, TRIALS = 3, VI_EVENTS = 4, FIELDS = 14,
@@ -43,15 +47,31 @@ struct trial {
     struct vi_event fields[VI_EVENTS];
 };
 
-extern const struct entry boot_phase_elf;
-static _Alignas(64) uint32_t framebuffer[320 * 240 / 2];
-static _Alignas(64) uint8_t pif_page[64];
+static struct entry capture_elf(void)
+{
+    enum {
+#define BOOT_WORD(slot, name, operation, address) entry_##name = slot,
+#include "boot_fields.inc"
+#undef BOOT_WORD
+    };
+    extern volatile uint32_t accu_boot_entry_words[];
+    const volatile uint32_t *const w = UncachedAddr(accu_boot_entry_words);
+    return (struct entry){
+        .lo = w[entry_count_begin], .hi = w[entry_count_end],
+        .current = w[entry_vi_current], .control = w[entry_vi_control], .intr = w[entry_vi_intr],
+        .vsync = w[entry_vi_v_sync], .hsync = w[entry_vi_h_sync], .burst = w[entry_vi_burst],
+        .leap = w[entry_vi_leap], .mi = w[entry_mi_intr], .cp0_status = w[entry_cp0_status],
+        .metadata = w[entry_flags_metadata],
+    };
+}
+static _Alignas(64) uint32_t framebuffer[320 * 240 / 2] ACCU_BOOT_PACKET;
+static _Alignas(64) uint8_t pif_page[64] ACCU_BOOT_PACKET;
 static _Alignas(16) struct {
     uint32_t magic, version, ready, failed, tv, complete;
     struct entry elf;
     uint32_t config[FIELDS];
     struct trial trials[TRIALS];
-} report;
+} report ACCU_BOOT_PACKET;
 _Static_assert(sizeof(struct trial) == 852 && sizeof report == 2684, "Retrace USB layout");
 
 struct observer {
@@ -200,6 +220,12 @@ static bool read_controllers(struct observer *o, struct read *r)
     for (unsigned port = 0; port < 4; ++port)
         if (!(r->packet[7 * port + 1] & 0xc0))
             r->connected |= 1 << port;
+    if ((r->wr.status & 0x1003) != 0x1000 || (r->rd.status & 0x1003) != 0x1000 ||
+        r->packet[28] != 0xfe)
+        return false;
+    for (unsigned i = 0; i < 28; i += 7)
+        if (r->packet[i] != 1 || (r->packet[i + 1] & 0x3f) != 4 || r->packet[i + 2] != 1)
+            return false;
     return true;
 }
 
@@ -276,18 +302,54 @@ static void run(struct trial *t, unsigned arm)
         t->failed = BAD_PHASE;
 }
 
-int main(void)
+struct retrace_devices {
+    uint32_t vi[FIELDS], mask, cpu;
+};
+
+static void save_devices(struct retrace_devices *state)
+{
+    state->cpu = C0_STATUS();
+    C0_WRITE_STATUS(state->cpu & ~C0_STATUS_IE);
+    for (unsigned i = 0; i < FIELDS; ++i)
+        state->vi[i] = vi[i];
+    state->mask = mi[1];
+}
+
+static void restore_devices(const struct retrace_devices *state)
+{
+    mi[1] = 0x44;  /* Mask VI and SI while their programmed state is restored. */
+    vi[CURRENT] = 0;
+    si[6] = 0;
+    sync_bus();
+    accu_vi_stop_scanout();
+    for (unsigned i = 1; i < FIELDS; ++i)
+        vi[i] = i == CURRENT ? 0 : state->vi[i];
+    vi[CONTROL] = state->vi[CONTROL];
+    uint32_t restore_mask = 0;
+    for (unsigned i = 0; i < 6; ++i)
+        restore_mask |= (state->mask & (1u << i) ? 2u : 1u) << (2 * i);
+    mi[1] = restore_mask;
+    sync_bus();
+    C0_WRITE_STATUS(state->cpu);
+}
+
+void accu_boot_retrace_capture(void)
 {
     report.magic = MAGIC;
     report.version = 1;
-    report.elf = *(const struct entry *)UncachedAddr(&boot_phase_elf);
+    report.elf = capture_elf();
+    if (get_tv_type() != TV_NTSC) {
+        accu_boot_probe_skip(ACCU_BOOT_RETRACE_SI);
+        return;
+    }
+    struct retrace_devices inherited;
+    save_devices(&inherited);
     report.tv = get_tv_type();
     const uint32_t mode[FIELDS] = {
         VI_MODE, PhysicalAddr(framebuffer), 320, VI_LINE, 0, 0x03e52239,
         525, 3093, 0x0c150c15, 0x006c02ec, 0x002501ff, 0x000e0204, 0x200, 0x400,
     };
     memcpy(report.config, mode, sizeof mode);
-    disable_interrupts();
     if (report.tv == TV_NTSC) {
         for (unsigned arm = 0; arm < TRIALS; ++arm) {
             if (arm) {
@@ -303,14 +365,8 @@ int main(void)
     } else {
         report.failed = BAD_REGION;
     }
-    vi[CURRENT] = 0;
-    si[6] = 0;
-    mi[1] = 0x44;  /* Mask VI and SI before restoring CPU delivery. */
-    sync_bus();
-    enable_interrupts();
+    restore_devices(&inherited);
     report.ready = 1;
     data_cache_hit_writeback(&report, sizeof report);
-    if (usb_initialize())
-        usb_write(DATATYPE_RAWBINARY, &report, sizeof report);
-    for (;;) {}
+    accu_boot_probe_record(ACCU_BOOT_RETRACE_SI, report.failed, &report, sizeof report);
 }

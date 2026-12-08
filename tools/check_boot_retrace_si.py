@@ -18,6 +18,24 @@ SCHEDULES = {"cold": (1024, 260000), "early_read": (1024, 2048),
              "late_registration": (24000, 260000)}
 SIZE = HEADER.size + len(SCHEDULES) * TRIAL.size
 MI_VI, MI_SI = 8, 2
+READ = struct.Struct(">29I64s")
+
+
+def decode_read(raw):
+    *words, packet = READ.unpack(raw)
+
+    def sample(at):
+        lo, hi, beam, mi, token = words[at:at + 5]
+        return dict(count=[lo, hi], beam=beam, mi=mi, token=token)
+
+    def event(at):
+        lo, hi, raw_lo, raw_hi, ack_lo, ack_hi, mi, status, after_ack = words[at:at + 9]
+        return dict(issue=[lo, hi], raw=[raw_lo, raw_hi], ack=[ack_lo, ack_hi],
+                    mi=mi, status=status, after_ack=after_ack)
+
+    ports = [dict(rx=packet[i + 1], reply=packet[i + 3:i + 7].hex()) for i in range(0, 28, 7)]
+    return dict(request=sample(0), complete=sample(5), wr=event(10), rd=event(19),
+                connected=words[28], packet=packet.hex(), ports=ports)
 
 
 def decode_trial(raw):
@@ -38,17 +56,10 @@ def decode_trial(raw):
     def sample():
         return dict(count=bounds(), **values("beam mi token"))
 
-    def si_event():
-        return dict(issue=bounds(), raw=bounds(), ack=bounds(), **values("mi status after_ack"))
-
     def read():
         nonlocal at
-        result = dict(request=sample(), complete=sample(), wr=si_event(), rd=si_event(), connected=take(1)[0])
-        packet = raw[at:at + 64]
-        at += len(packet)
-        result["packet"] = packet.hex()
-        result["ports"] = [dict(rx=packet[i + 1], reply=packet[i + 3:i + 7].hex())
-                           for i in range(0, 28, 7)]
+        result = decode_read(raw[at:at + READ.size])
+        at += READ.size
         return result
 
     t = values("failed epoch register_at request_at mask events")
@@ -79,6 +90,29 @@ def decode(raw):
 
 def ordered(a, b):
     return 0 < a[0] <= a[1] <= b[0] <= b[1]
+
+
+def read_issues(rd):
+    errors = []
+    wr, inbound = rd["wr"], rd["rd"]
+    if (not ordered(rd["request"]["count"], wr["issue"])
+            or not ordered(wr["ack"], inbound["issue"])
+            or not ordered(inbound["ack"], rd["complete"]["count"])):
+        errors.append('issue/return order')
+    for event in (wr, inbound):
+        if (not event["mi"] & MI_SI or event["after_ack"] & MI_SI
+                or event["status"] & 0x1003 != 0x1000
+                or not ordered(event["raw"], event["ack"])
+                or not event["issue"][0] <= event["raw"][0]
+                or not event["issue"][1] <= event["raw"][1]):
+            errors.append('raw SI or ACK')
+    packet = bytes.fromhex(rd["packet"])
+    connected = sum(1 << port for port, r in enumerate(rd["ports"]) if not r["rx"] & 0xc0)
+    if (connected != rd["connected"] or packet[28] != 0xfe
+            or any(packet[i] != 1 or packet[i + 1] & 0x3f != 4 or packet[i + 2] != 1
+                   for i in range(0, 28, 7))):
+        errors.append('PIF frame or connected mask')
+    return errors
 
 
 def functional(report):
@@ -112,24 +146,7 @@ def functional(report):
         if t["wrap_before"]["beam"] & 0x3fe < 516 or t["wrap_after"]["beam"] & 0x3fe > 4:
             errors.append(f"{name}: wrap beam positions")
         for i, rd in enumerate(t["reads"]):
-            wr, inbound = rd["wr"], rd["rd"]
-            if (not ordered(rd["request"]["count"], wr["issue"])
-                    or not ordered(wr["ack"], inbound["issue"])
-                    or not ordered(inbound["ack"], rd["complete"]["count"])):
-                errors.append(f"{name}: READ {i} issue/return order")
-            for event in (wr, inbound):
-                if (not event["mi"] & MI_SI or event["after_ack"] & MI_SI
-                        or event["status"] & 0x1003 != 0x1000
-                        or not ordered(event["raw"], event["ack"])
-                        or not event["issue"][0] <= event["raw"][0]
-                        or not event["issue"][1] <= event["raw"][1]):
-                    errors.append(f"{name}: READ {i} raw SI or ACK")
-            packet = bytes.fromhex(rd["packet"])
-            connected = sum(1 << port for port, r in enumerate(rd["ports"]) if not r["rx"] & 0xc0)
-            if (connected != rd["connected"] or packet[28] != 0xfe
-                    or any(packet[i] != 1 or packet[i + 1] & 0x3f != 4 or packet[i + 2] != 1
-                           for i in range(0, 28, 7))):
-                errors.append(f"{name}: READ {i} PIF frame or connected mask")
+            errors.extend(f"{name}: READ {i} {issue}" for issue in read_issues(rd))
         if (not ordered(q0["complete"]["count"], first["enter"]["count"])
                 or not ordered(first["exit"]["count"], second["enter"]["count"])
                 or not ordered(second["exit"]["count"], q1["request"]["count"])):
