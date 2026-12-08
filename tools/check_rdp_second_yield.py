@@ -3,6 +3,7 @@
 
 import argparse
 from hashlib import sha256
+from itertools import product
 import json
 from pathlib import Path
 import struct
@@ -14,12 +15,19 @@ else:
 
 HEADER = struct.Struct(">18I")
 ROW = struct.Struct(">826I")
+PUBLICATION_ROW = struct.Struct(">860I")
 CUTS = ("release1", "request1", "audio1", "release2", "request2", "audio2", "release3")
 DEADLINES = (640, 2200, 8500, 14000, 29000, 58000, 65000)
 DRAIN_DEADLINES = (640, 2200, 8500, 74000, 89000, 118000, 125000)
+PUBLICATION_DEADLINES = (640, 2200, 8500, 220000, 235000, 264000, 271000)
 IRQS = ("yield1", "audio_end1", "yield2", "audio_end2", "final_sp", "dp")
 MILESTONES = ("old_tail", "successor", "terminal")
-ARMS = ("live_wrap", "live_linear", "short_wrap", "draw_audio", "draw_sham", "nop_audio", "nop_sham")
+ORIGINAL_ARMS = ("live_wrap", "live_linear", "short_wrap", "draw_audio", "draw_sham", "nop_audio", "nop_sham")
+PUBLICATION = len(ORIGINAL_ARMS)
+ARMS = ORIGINAL_ARMS + tuple(f"{video}_{mode}_color{c}_z{z}"
+    for mode, video, z, c in product(("z_on", "z_off"), ("blank", "visible"), range(2), range(2)))
+DEPTH_OFFSETS = (560, 800)
+DEPTH_WORDS = ("early", "original", "late")
 SHAM = (4, 6)
 NOP = (5, 6)
 PREFIX_BYTES, LARGE_BYTES = 8640, 10368
@@ -28,6 +36,7 @@ SURFACE = (0x6a08d715, 0xf162b2b5, 0xf001, 0x067f, 0x2a00, 0x2a00)
 LIST_HASHES = (0xa088ab05, 0x89a7fd8d)
 DRAIN_SURFACE = (0x6a08d715, 0x6b6b46b5, 0xf001, 0x067f, 0x1500, 0x2a00)
 DRAIN_HASHES = (0x924f4385, 0x5deebfe5)
+DEPTH_CLEAR_HASH = 0xf2fe5bd5
 DRAIN_VALUES = ("bytes_drained", "unread_at_yield", "unread_before_resume",
                 "z_at_yield", "z_before_resume", "z_delta")
 DRAIN_PAIRS = ((3, 4), (5, 6), (3, 5), (4, 6))
@@ -75,21 +84,33 @@ def timing(r):
         dp_to_ack=interval(i["dp"]["ack"], i["dp"]["raw"]))
 
 
+def depth_sample(words, upper, first_yield):
+    lo, hi, *rest = words
+    result = dict(count=[lo, hi], **named(rest, "target previous_current previous_count current_before "
+                             "current_after end status mi_before mi_after early original late guard"))
+    result["target_offset"] = result["target"] - upper
+    result["advance_from_yield"] = result["target"] - first_yield["current"]
+    result["eligible"] = bool(hi and result["current_before"] == result["target"] == result["current_after"]
+                              and not (result["mi_before"] | result["mi_after"]) & DP)
+    return result
+
+
 def decode(raw):
     if len(raw) < HEADER.size:
         raise ValueError(f"Incorrect report size {len(raw)}")
     h = HEADER.unpack_from(raw)
-    if h[0] != 0x47593231 or h[1] not in (1, 2) or h[2] != 1:
+    if h[0] != 0x47593231 or h[1] not in (1, 2, 3) or h[2] != 1:
         raise ValueError("Missing completed conditional-yield report")
-    arm_count = len(ARMS) if h[1] == 2 else 3
-    if len(raw) != HEADER.size + 2 * arm_count * ROW.size:
+    arm_count = (3, PUBLICATION, len(ARMS))[h[1] - 1]
+    row_struct = PUBLICATION_ROW if h[1] == 3 else ROW
+    if len(raw) != HEADER.size + 2 * arm_count * row_struct.size:
         raise ValueError(f"Incorrect report size {len(raw)}")
     out = named(h[3:], "setup tv completed stride upper lower old_bytes next_bytes color depth scan "
                       "yield_pc1 yield_pc2 final_pc audio_pc")
     out["packet_sha256"] = sha256(raw).hexdigest()
     out.update(version=h[1], arm_count=arm_count)
     out["rows"] = []
-    for w in ROW.iter_unpack(raw[HEADER.size:]):
+    for w in row_struct.iter_unpack(raw[HEADER.size:]):
         r = named(w[:8], "visit arm sequence errors epoch previous_line new_line successor")
         r.update(want=list(w[8:12]), **named(w[12:21],
                  "color_hash depth_hash guard_errors old_pixel next_pixel old_z next_z upper_hash lower_hash"),
@@ -99,7 +120,11 @@ def decode(raw):
         r["offer"], r["accepted"] = events[7:11], events[11:15]
         r["milestone"] = dict(zip(MILESTONES, events[15:], strict=True))
         r["irq"] = {name: irq(w[671+23*i:694+23*i]) for i, name in enumerate(IRQS)}
-        r["final"] = state(w[809:])
+        r["final"] = state(w[809:826])
+        if h[1] == 3:
+            r["layout"] = named(w[826:830], "color depth h_start z_write")
+            r["publication"] = [depth_sample(w[i:i+15], out["upper"], r["irq"]["yield1"]["seen"])
+                                for i in (830, 845)]
         r["timing"] = timing(r)
         r["upper"] = out["upper"]
         r["first_yield_drain"] = first_yield_drain(r)
@@ -136,7 +161,8 @@ def first_yield_drain(r):
 def verify(data):
     issues = {"setup": [], "sp": [], "offers": [], "dp": [], "render": []}
     arm_count = data["arm_count"]
-    if (data["setup"], data["tv"], data["completed"], data["stride"]) != (0, 1, 2 * arm_count, ROW.size):
+    row_size = PUBLICATION_ROW.size if data["version"] == 3 else ROW.size
+    if (data["setup"], data["tv"], data["completed"], data["stride"]) != (0, 1, 2 * arm_count, row_size):
         issues["setup"].append(f"Setup {data['setup']:#x}, {data['completed']}/{2 * arm_count} complete")
         return issues
     upper, lower, width, next_bytes = (data[k] for k in ("upper", "lower", "old_bytes", "next_bytes"))
@@ -155,7 +181,8 @@ def verify(data):
         if ((r["visit"], r["sequence"], r["arm"]) != (visit, seq, arm) or
                 (r["previous_line"] & 0x3fe, r["new_line"] & 0x3fe) != (190, 192) or r["errors"]):
             issues["setup"].append(f"{label}: beam, errors or reciprocal order")
-        for cut, due in zip(c.values(), DRAIN_DEADLINES if arm >= 3 else DEADLINES, strict=True):
+        deadlines = PUBLICATION_DEADLINES if arm >= PUBLICATION else DRAIN_DEADLINES if arm >= 3 else DEADLINES
+        for cut, due in zip(c.values(), deadlines, strict=True):
             if cut is c["release3"] and not two_yields:
                 if cut["count"] != [0, 0] or cut["seen"]["count"][0] < due:
                     issues["sp"].append(f"{label}: skipped third release or its sample")
@@ -221,6 +248,25 @@ def verify(data):
                 or not r["milestone"]["successor"]["count"][1] or not r["milestone"]["terminal"]["count"][1]):
             issues["dp"].append(f"{label}: successor, terminal fetch or idle endpoint")
         surface = DRAIN_SURFACE if arm >= 3 else SURFACE
+        if arm >= PUBLICATION:
+            mode = arm - PUBLICATION
+            z_write = int(not mode & 8)
+            desired = dict(color=0x180020 + (mode & 1) * 0x200000,
+                           depth=0x190820 + ((mode >> 1) & 1) * 0x200000,
+                           h_start=0x006c02ec if mode & 4 else 0, z_write=z_write)
+            if r["layout"] != desired:
+                issues["setup"].append(f"{label}: color/depth placement, VI or Z mode")
+            for offset, sample in zip(DEPTH_OFFSETS, r["publication"], strict=True):
+                if (not well_bracketed(sample["count"]) or sample["target_offset"] != offset
+                        or sample["end"] != want[0] or sample["current_before"] < sample["target"]
+                        or sample["current_after"] < sample["current_before"]
+                        or (sample["mi_before"] | sample["mi_after"]) & DP
+                        or sample["guard"] != 0x38e7):
+                    issues["dp"].append(f"{label}: invalid publication aperture at START+{offset}")
+                if not z_write and any(sample[k] != 0xfffc for k in DEPTH_WORDS):
+                    issues["render"].append(f"{label}: Z-write-off changed a transient depth word")
+            if not z_write:
+                surface = (DRAIN_SURFACE[0], DEPTH_CLEAR_HASH, *DRAIN_SURFACE[2:4], 0xfffc, 0xfffc)
         upper_hash = DRAIN_HASHES[arm in NOP] if arm >= 3 else LIST_HASHES[0]
         if (tuple(r[k] for k in ("color_hash", "depth_hash", "old_pixel", "next_pixel", "old_z", "next_z"))
                 != surface or r["guard_errors"] or (r["upper_hash"], r["lower_hash"]) != (upper_hash, LIST_HASHES[1])):
@@ -250,7 +296,7 @@ def checkpoints(r):
 
 def contrasts(data):
     pairs = {(row["visit"], row["arm"]): row for row in data["rows"]}
-    arms = ((0, 1), (2, 0), *DRAIN_PAIRS) if data["version"] == 2 else ((0, 1), (2, 0))
+    arms = ((0, 1), (2, 0), *DRAIN_PAIRS) if data["version"] >= 2 else ((0, 1), (2, 0))
     return {str(visit): {
         f"{ARMS[arm]}_minus_{ARMS[control]}": {
             k: difference(span, pairs[visit, control]["timing"][k])
@@ -277,6 +323,16 @@ def overlaps(window, peers):
                 and window[1] >= min(p[0] for p in peers))
 
 
+def publication_differences(row, reference):
+    result = []
+    for candidate, physical in zip(row.get("publication", ()), reference.get("publication", ()), strict=True):
+        matched = candidate["eligible"] and physical["eligible"]
+        result.append(dict(offset=candidate["target_offset"], matched_current=matched,
+                           count=difference(candidate["count"], physical["count"]) if matched else None,
+                           depth={k: candidate[k] - physical[k] for k in DEPTH_WORDS} if matched else None))
+    return result
+
+
 def comparisons(data, refs):
     """Keep exact paired signed observations, with separate aperture and event grades."""
     if not refs:
@@ -292,6 +348,7 @@ def comparisons(data, refs):
                 raise ValueError("Reference and candidate use different command addresses")
             pairs.append(dict(visit=r["visit"], arm=r["arm"], candidate=checkpoints(r), physical=checkpoints(ref),
                               first_yield_drain_signed=signed_drain(r["first_yield_drain"], ref["first_yield_drain"]),
+                              publication_signed=publication_differences(r, ref) if r["arm"] >= PUBLICATION else [],
                               signed={k: difference(span, ref["timing"][k])
                                       for k, span in r["timing"].items() if span and ref["timing"][k]}))
         result[other["packet_sha256"]] = pairs
@@ -299,6 +356,16 @@ def comparisons(data, refs):
     for r in data["rows"]:
         label = f"{r['visit'] + 1}/{ARMS[r['arm']]}"
         peers = [p for other in refs for p in other["rows"] if p["arm"] == r["arm"]]
+        if r["arm"] >= PUBLICATION:
+            for index, sample in enumerate(r["publication"]):
+                physical = [p["publication"][index] for p in peers if p["publication"][index]["eligible"]]
+                if not physical:
+                    continue
+                if not sample["eligible"]:
+                    issues.append(f"{label}: no matching CURRENT at START+{sample['target_offset']}")
+                elif any(sample[field] not in {p[field] for p in physical} for field in DEPTH_WORDS):
+                    issues.append(f"{label}: transient Z at START+{sample['target_offset']} outside console observations")
+            continue
         expected_yields = r["arm"] != 2
         if bool(r["irq"]["yield2"]["raw"][1]) != expected_yields:
             issues.append(f"{label}: second SIG0 deadline disposition")
@@ -326,7 +393,7 @@ def comparisons(data, refs):
             physical = [p["timing"][key] for p in peers if p["timing"][key]]
             if not overlaps(r["timing"][key], physical):
                 issues.append(f"{label}: {key} outside reciprocal console envelope")
-    if data["version"] == 2:
+    if data["version"] >= 2:
         physical = [drain_contrasts(ref) for ref in refs]
         for pair, visits in drain_contrasts(data).items():
             peers = [visit for ref in physical for visit in ref[pair]]
@@ -355,7 +422,7 @@ def main():
     if report["completed"] == 2 * report["arm_count"]:
         report["contrasts"] = contrasts(report)
         report["checkpoints"] = [checkpoints(r) for r in report["rows"]]
-        if report["version"] == 2:
+        if report["version"] >= 2:
             report["first_yield_contrasts"] = drain_contrasts(report)
         refs = [decode(path.read_bytes()) for path in args.reference]
         report["reference"], report["reference_issues"] = comparisons(report, refs)

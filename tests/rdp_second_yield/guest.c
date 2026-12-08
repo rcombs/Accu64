@@ -5,7 +5,7 @@
 #include <usb.h>
 
 enum {
-    MAGIC = 0x47593231, VISITS = 2, ARMS = 7, OFFERS = 4,
+    MAGIC = 0x47593231, VISITS = 2, ORIGINAL_ARMS = 7, ARMS = ORIGINAL_ARMS + 16, OFFERS = 4,
     WIDTH = 256, HEIGHT = 128, GUARDS = 16, SCAN_WIDTH = 320, SCAN_HEIGHT = 240,
     HALF_GROUPS = 8, GROUPS = 2 * HALF_GROUPS, GROUP_WORDS = 54,
     OLD_WORDS = GROUPS * GROUP_WORDS, NEXT_WORDS = OLD_WORDS + 2,
@@ -24,6 +24,9 @@ enum { OLD_TAIL, SUCCESSOR, TERMINAL, MILESTONES };
 
 static const unsigned due[CUTS] = {640, 2200, 8500, 14000, 29000, 58000, 65000};
 static const unsigned drain_due[CUTS] = {640, 2200, 8500, 74000, 89000, 118000, 125000};
+static const unsigned publish_due[CUTS] = {640, 2200, 8500, 220000, 235000, 264000, 271000};
+/* The original drawn arm first saw CURRENT at START + 320. */
+static const unsigned depth_offsets[] = {320 + 240, 320 + 480};
 static volatile uint32_t *const dp = (void *)0xa4100000, *const vi = (void *)0xa4400000;
 static volatile uint32_t *const mi_mode = (void *)0xa4300000, *const ai = (void *)0xa4500000;
 static volatile uint32_t *const sp = (void *)0xa4040010, *const pc = (void *)0xa4080000;
@@ -42,6 +45,13 @@ static _Alignas(2048) struct {
     _Alignas(2048) uint32_t scan[SCAN_WIDTH * SCAN_HEIGHT / 2];
 } arena;
 
+struct surfaces_bank {
+    _Alignas(2048) uint16_t color[WIDTH * HEIGHT + 2 * GUARDS];
+    _Alignas(2048) uint16_t depth[WIDTH * HEIGHT + 2 * GUARDS];
+};
+static struct surfaces_bank low_bank __attribute__((section(".publish_low")));
+static struct surfaces_bank high_bank __attribute__((section(".publish_high")));
+
 struct bracket { uint32_t lo, hi; };
 struct state {
     struct bracket count;
@@ -57,6 +67,11 @@ struct interrupt {
     struct state seen;
     uint32_t pc, after_ack;
 };
+struct depth_sample {
+    struct bracket count;
+    uint32_t target, previous_current, previous_count, current_before, current_after;
+    uint32_t end, status, mi_before, mi_after, early, original, late, guard;
+};
 struct trial {
     uint32_t visit, arm, sequence, errors, epoch, previous_line, new_line;
     uint32_t successor, want[OFFERS], color_hash, depth_hash, guard_errors;
@@ -65,6 +80,8 @@ struct trial {
     struct event cut[CUTS], offer[OFFERS], accepted[OFFERS], milestone[MILESTONES];
     struct interrupt irq[IRQS];
     struct state final;
+    uint32_t color, depth, h_start, z_write;
+    struct depth_sample depth_samples[2];
 };
 static _Alignas(16) struct {
     uint32_t magic, version, ready, setup, tv, completed, stride;
@@ -72,7 +89,12 @@ static _Alignas(16) struct {
     uint32_t yield_pc[2], final_pc, audio_pc;
     struct trial rows[VISITS * ARMS];
 } report;
-_Static_assert(sizeof(struct trial) == 3304 && sizeof report == 46328, "USB trace layout");
+_Static_assert(sizeof(struct trial) == 3440 && sizeof report == 158312, "USB trace layout");
+
+static bool publication_arm(unsigned arm)
+{
+    return arm >= ORIGINAL_ARMS;
+}
 
 static bool drain_arm(unsigned arm)
 {
@@ -126,6 +148,39 @@ static bool quiet(void)
     ai[2] = 0;
     ai[3] = 0;
     return true;
+}
+
+static bool video(unsigned h_start)
+{
+    if (vi[9] == h_start)
+        return true;
+    if (!wait_line(522))
+        return false;
+    vi[9] = h_start;
+    fence();
+    return wait_line(0) && wait_line(522) && vi[9] == h_start;
+}
+
+static void select_surfaces(struct trial *r)
+{
+    r->color = report.color;
+    r->depth = report.depth;
+    r->h_start = H_VISIBLE;
+    r->z_write = 1;
+    if (publication_arm(r->arm)) {
+        const unsigned mode = r->arm - ORIGINAL_ARMS;
+        const struct surfaces_bank *color = mode & 1 ? &high_bank : &low_bank;
+        const struct surfaces_bank *depth = mode & 2 ? &high_bank : &low_bank;
+        r->color = bus(color->color + GUARDS);
+        r->depth = bus(depth->depth + GUARDS);
+        r->h_start = mode & 4 ? H_VISIBLE : 0;
+        r->z_write = !(mode & 8);
+    }
+}
+
+static volatile uint16_t *surface(uint32_t physical)
+{
+    return (void *)(uintptr_t)(0xa0000000u | (physical - GUARDS * 2));
 }
 
 static bool align(struct trial *r)
@@ -192,21 +247,21 @@ static void prepare_lists(unsigned arm)
     fence();
 }
 
-static bool prime(void)
+static bool prime(const struct trial *r)
 {
     const uint32_t extent = (((WIDTH - 1) * 4) << 12) | (HEIGHT - 1) * 4;
     const uint64_t shade = RDPQ_COMBINER_SHADE;
     const uint32_t list[] = {
         0xe7000000, 0, 0xed000000, (WIDTH * 4 << 12) | HEIGHT * 4,
-        0xef300000, 0, 0xff100000 | (WIDTH - 1), report.depth,
+        0xef300000, 0, 0xff100000 | (WIDTH - 1), r->depth,
         0xf7000000, (Z_CLEAR << 16) | Z_CLEAR, 0xf6000000 | extent, 0,
-        0xe7000000, 0, 0xff100000 | (WIDTH - 1), report.color,
+        0xe7000000, 0, 0xff100000 | (WIDTH - 1), r->color,
         0xf7000000, (BG << 16) | BG, 0xf6000000 | extent, 0,
-        0xe7000000, 0, 0xfe000000, report.depth, 0xef882c3f, 0x00552078,
+        0xe7000000, 0, 0xfe000000, r->depth, 0xef882c3f, r->z_write ? 0x00552078 : 0x00552058,
         0xfc000000 | ((shade >> 32) & 0xffffff), (uint32_t)shade, 0xe9000000, 0,
     };
-    volatile uint16_t *const c = UncachedAddr(arena.color);
-    volatile uint16_t *const z = UncachedAddr(arena.depth);
+    volatile uint16_t *const c = surface(r->color);
+    volatile uint16_t *const z = surface(r->depth);
     for (unsigned i = 0; i < GUARDS; ++i) {
         const unsigned tail = GUARDS + WIDTH * HEIGHT + i;
         c[i] = c[tail] = z[i] = z[tail] = GUARD;
@@ -268,7 +323,7 @@ static struct state sample(const struct trial *r)
     s.status = dp[STATUS];
     s.sp = *sp;
     s.beam = vi[4];
-    const volatile uint16_t *const z = UncachedAddr(arena.depth);
+    const volatile uint16_t *const z = surface(r->depth);
     s.old_z = z[GUARDS + 22 * WIDTH + 40];
     for (unsigned i = 0; i < OFFERS; ++i)
         s.offered[i] = dmem[END_LOG / 4 + i];
@@ -329,12 +384,39 @@ static void acknowledge(struct trial *r, unsigned which, const struct state *bef
     irq->ack.hi = now(r);
 }
 
+static void observe_depth(struct trial *r, const struct state *before, const struct state *seen)
+{
+    const volatile uint16_t *const depth = surface(r->depth);
+    for (unsigned i = 0; i < sizeof depth_offsets / sizeof *depth_offsets; ++i) {
+        struct depth_sample *const sample = &r->depth_samples[i];
+        const uint32_t target = report.upper + depth_offsets[i];
+        if (sample->count.hi || seen->current < target)
+            continue;
+        sample->target = target;
+        sample->previous_current = before->current;
+        sample->previous_count = before->count.lo;
+        sample->count.lo = now(r);
+        sample->mi_before = *mi;
+        sample->current_before = dp[CURRENT];
+        sample->end = dp[END];
+        sample->status = dp[STATUS];
+        sample->early = depth[GUARDS + 10 * WIDTH + 40];
+        sample->original = depth[GUARDS + 22 * WIDTH + 40];
+        sample->late = depth[GUARDS + 59 * WIDTH + 40];
+        sample->guard = depth[GUARDS - 1];
+        sample->current_after = dp[CURRENT];
+        sample->mi_after = *mi;
+        sample->count.hi = now(r);
+    }
+}
+
 static bool schedule(struct trial *r)
 {
     const unsigned release = SP_WSTATUS_CLEAR_HALT | SP_WSTATUS_CLEAR_BROKE |
                              SP_WSTATUS_CLEAR_SIG0 | SP_WSTATUS_CLEAR_SIG1 | SP_WSTATUS_CLEAR_SIG2;
     const unsigned audio = (audio_entry - producer) * 4;
-    const unsigned *const deadlines = drain_arm(r->arm) ? drain_due : due;
+    const bool publication = publication_arm(r->arm);
+    const unsigned *const deadlines = publication ? publish_due : drain_arm(r->arm) ? drain_due : due;
     unsigned window = RELEASE1;
     int running_audio = -1;
     struct state previous = sample(r);
@@ -357,6 +439,9 @@ static bool schedule(struct trial *r)
         }
         if (pending & MI_DP && !r->irq[DP_EDGE].raw.hi)
             acknowledge(r, DP_EDGE, &previous, &s);
+
+        if (publication && window <= RELEASE2 && r->irq[YIELD1].ack.hi)
+            observe_depth(r, &previous, &s);
 
         if (window < CUTS && now(r) >= deadlines[window]) {
             switch (window) {
@@ -416,16 +501,16 @@ static bool schedule(struct trial *r)
 
 static void surfaces(struct trial *r)
 {
-    const volatile uint16_t *const c = UncachedAddr(arena.color);
-    const volatile uint16_t *const z = UncachedAddr(arena.depth);
+    const volatile uint16_t *const c = surface(r->color);
+    const volatile uint16_t *const z = surface(r->depth);
     const unsigned old = GUARDS + 22 * WIDTH + 40;
     const unsigned next = GUARDS + 86 * WIDTH + 102;
     r->old_pixel = c[old];
     r->next_pixel = c[next];
     r->old_z = z[old];
     r->next_z = z[next];
-    r->color_hash = hash(UncachedAddr(arena.color), sizeof arena.color / 4);
-    r->depth_hash = hash(UncachedAddr(arena.depth), sizeof arena.depth / 4);
+    r->color_hash = hash((volatile uint32_t *)c, sizeof arena.color / 4);
+    r->depth_hash = hash((volatile uint32_t *)z, sizeof arena.depth / 4);
     r->upper_hash = hash(UncachedAddr(arena.upper), old_words(r->arm));
     const uint32_t *const lower = r->arm == LIVE_LINEAR ? arena.upper + OLD_WORDS : arena.lower;
     r->lower_hash = hash(UncachedAddr(lower), NEXT_WORDS);
@@ -462,7 +547,7 @@ static void prepare(void)
 int main(void)
 {
     report.magic = MAGIC;
-    report.version = 2;
+    report.version = 3;
     report.tv = get_tv_type();
     report.stride = sizeof(struct trial);
     report.upper = bus(arena.upper);
@@ -477,7 +562,7 @@ int main(void)
     report.final_pc = (graphics_return - producer) * 4;
     report.audio_pc = (audio_return - producer) * 4;
     disable_interrupts();
-    if (report.tv != TV_NTSC || !quiet())
+    if (report.tv != TV_NTSC || get_memory_size() < 4 * 1024 * 1024 || !quiet())
         report.setup = BAD_SETUP;
     else {
         prepare();
@@ -489,8 +574,9 @@ int main(void)
                 r->visit = v;
                 r->arm = v ? ARMS - 1 - s : s;
                 r->sequence = s;
+                select_surfaces(r);
                 prepare_lists(r->arm);
-                if (!prime() || !align(r))
+                if (!video(r->h_start) || !prime(r) || !align(r))
                     r->errors = BAD_SETUP;
                 else {
                     setup_producer(r);

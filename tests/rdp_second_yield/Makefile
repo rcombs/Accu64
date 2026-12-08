@@ -12,11 +12,12 @@ include $(N64_INST)/include/n64.mk
 endif
 
 N64_TOOLFLAGS += --size 2M
+N64_LDFLAGS := -Tplacements.ld $(N64_LDFLAGS)
 
 .PHONY: all clean
 all: rdp-second-yield.z64
 
-build/rdp-second-yield.elf: build/guest.o build/producer.o
+build/rdp-second-yield.elf: build/guest.o build/producer.o placements.ld
 
 clean:
 	rm -rf build rdp-second-yield.z64
