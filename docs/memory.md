@@ -1305,6 +1305,46 @@ python3 -B tools/check_cache_victim_admission.py report.bin \
 
 [Console qualification](qualification.md#fixed-admission-third-row-refill)
 
+
+##### Short-spacing third-row refill
+
+`RUN 1362` measures two cached LW returns under closed H_START on
+NTSC with the Expansion Pak. The code is warmed and neither read
+shares a D-cache index with the other. The first LW replaces a valid
+clean or dirty line. The second LW fills an invalid index or reads a
+warmed line through the same instruction template. Four Index Load
+Tag observations bracket residency and both backing reads witness
+the dirty eviction. Both loaded words, the other words in each line,
+and the PCM guards are checked.
+
+The predecessor swaps between physical bases `0x430000` and
+`0x530000`. Its old and incoming lines use offsets `0x180` and
+`0x2180`, which share an index and occupy different 2 KiB pages.
+The final demand uses offset `0x2300` beside the incoming line,
+`0x300` beside the old line, or `0x4300` in a third page. The
+third-page case also visits the other 1 MiB region at the same
+offset. The second sweep reverses the full visit order.
+
+A silent 512-byte descriptor starts at halfline 104. The two load
+deadlines share the observed halfline-116 edge, with the demand
+scheduled at +1040 Count and the predecessor scheduled 26, 36, 52
+or 192 Count earlier. The guest records actual issue and dependent
+consume for each LW. A predecessor that overruns the next deadline
+shifts the actual demand, which remains in the report. Both FIFO,
+beam and device observations are exported. The packet identifies
+which realized issue gaps are within 64 Count. The original aged
+intervening-load case remains available as #1345.
+
+Send `RAW 1362` after `RUN 1362`. The decoder compares signed
+dirty, warm, placement and short-minus-aged effects. It records
+measured issue phases, PCM submission-age intersections and
+opening AI_LEN for each comparison. The final-load phase matches
+across gaps while the predecessor is intentionally moved.
+
+```sh
+python3 tools/check_cache_victim_short.py report.bin --reference cold-a.bin --reference cold-b.bin
+```
+
 ## CPU parser and weighted pointer traversal
 
 Build with `gmake ACCU64_CPU_TRAVERSAL=1` and select ID 1018
