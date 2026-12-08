@@ -1,8 +1,14 @@
-#include "layout.h"
+#define FIXTURE_BUFFER(name) ACCU_PROBE_BUFFER(name)
+#define FIXTURE_CLEAR(name) ACCU_PROBE_CLEAR_BUFFERS(name)
+
+#include "probe_devices.h"
+#include "probe_capture.h"
+#include "rdram_fixtures.h"
+
+#include "../tests/dcache_index_vi/layout.h"
 #include <libdragon.h>
 #include <stddef.h>
 #include <stdint.h>
-#include <usb.h>
 
 enum {
     MAGIC = 0x44495631, VISITS = 4, APERTURES = 2, ARMS = 5, GUARDS = 4,
@@ -17,11 +23,13 @@ static volatile const uint32_t *const mi = (void *)0xa4300008u, *const pi = (voi
 static volatile const uint32_t *const si = (void *)0xa4800018u;
 static const int dirty[ARMS] = {-1, 0, 16, 128, INDICES};
 
-static _Alignas(CACHE_BYTES) struct {
+struct index_memory {
     uint32_t padding[CACHE_BYTES / 4 - GUARDS];
     uint32_t before[GUARDS], data[STORE_BYTES / 4], after[GUARDS];
-} memory;
-static _Alignas(64) uint16_t framebuffer[320 * 240];
+};
+#define memory (*(struct index_memory *)(accu_scratch + 0xa8000))
+#define framebuffer (*(uint16_t (*)[320 * 240])(accu_scratch + 0x82240))
+_Static_assert(0xa8000 + sizeof memory <= ACCU_PROBE_PACKET_OFFSET, "Index store fits before RAW");
 _Static_assert(offsetof(typeof(memory), data) == CACHE_BYTES, "Aligned cached store area");
 
 struct edge { uint32_t lo, hi, previous, current; };
@@ -51,11 +59,13 @@ struct trial {
     struct devices before, after;
     struct work work;
 };
-static _Alignas(16) struct {
+struct dcache_index_vi_report {
     uint32_t magic, version, ready, failed, tv, complete, store_bytes, indices, data, screen;
     uint32_t vi[VI_REGS];
     struct trial rows[VISITS][APERTURES][ARMS];
-} storage;
+};
+#define storage (*(struct dcache_index_vi_report *)ACCU_SCRATCH(probe_packet))
+_Static_assert(sizeof storage <= ACCU_probe_packet_BYTES, "Probe packet scratch capacity");
 _Static_assert(sizeof(struct trial) == 208 && sizeof storage == 8416, "USB packet layout");
 
 extern unsigned index_vi_work(uint32_t *, volatile uint32_t *, int, volatile struct work *);
@@ -186,8 +196,17 @@ static unsigned measure(volatile struct trial *r, bool visible, int count)
     return failed;
 }
 
-int main(void)
+static void test(struct accu_result *result)
 {
+    if (get_tv_type() != TV_NTSC) {
+        accu_skip(result, ACCU_SKIP_TARGETED);
+        return;
+    }
+    if (!accu_probe_claim_ai_video(result))
+        return;
+    /* Both buffers keep their calibrated spacing and offsets in the next 2 MiB device. */
+    accu_probe_clear_buffers(&memory, sizeof memory);
+    memset(&storage, 0, sizeof storage);
     data_cache_hit_writeback_invalidate(&storage, sizeof storage);
     volatile typeof(storage) *const r = UncachedAddr(&storage);
     r->magic = MAGIC;
@@ -200,7 +219,7 @@ int main(void)
     if (r->tv != TV_NTSC)
         r->failed = BAD_REGION;
     else {
-        disable_interrupts();
+        C0_WRITE_STATUS(C0_STATUS() & ~1u);
         uint32_t saved[VI_REGS];
         for (unsigned i = 0; i < VI_REGS; ++i)
             saved[i] = vi[i];
@@ -232,11 +251,9 @@ int main(void)
                 vi[i] = saved[i];
         vi[0] = saved[0];
         sync_bus();
-        enable_interrupts();
     }
     r->ready = 1;
     sync_bus();
-    if (usb_initialize())
-        usb_write(DATATYPE_RAWBINARY, &storage, sizeof storage);
-    for (;;) {}
+    accu_probe_capture(PROBE_ID, &storage, sizeof storage);
+    accu_exact(result, r->failed, 0);
 }
