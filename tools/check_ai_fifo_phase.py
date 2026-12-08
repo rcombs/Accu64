@@ -54,6 +54,31 @@ def retrace(words):
     return dict(edge=list(words[:2]), sample=sample(words[2:9]), ack=list(words[9:11]), mi_after=words[11])
 
 
+def opening_length(offered, irqs):
+    if not offered:
+        return None
+
+    first = offered[0]
+
+    def aperture(state, descriptor, irq):
+        return dict(state, descriptor_bytes=descriptor["length"],
+                    length_minus_descriptor_bytes=state["length"] - descriptor["length"],
+                    read_span_count=state["count"][1] - state["count"][0],
+                    from_len_write=relative(state["count"], descriptor["count"]),
+                    from_first_len_write=relative(state["count"], first["count"]),
+                    from_raw_edge=relative(state["count"], irq["edge"]) if irq else None)
+
+    admission = irqs[0] if irqs else None
+    post = aperture(first["after"], first, admission)
+    service = aperture(admission["service"], first, admission) if admission else None
+    promotion = irqs[1] if len(irqs) > 1 and len(offered) > 1 else None
+    return dict(first_post_write=post, first_irq_service=service,
+                first_promotion_service=aperture(promotion["service"], offered[1], promotion) if promotion else None,
+                post_write_minus_first_service_bytes=post["length"] - service["length"] if service else None,
+                first_service_from_post_write=relative(service["count"], post["count"]) if service else None,
+                first_len_write_to_raw_promotion=promotion["from_first_len_write"] if promotion else None)
+
+
 def read_trial(words):
     offered = [offer(words[i:i + 19]) for i in (25, 44, 63)]
     irqs = [interrupt(words[i:i + 19]) for i in (82, 101, 120)]
@@ -77,7 +102,8 @@ def read_trial(words):
     return dict(failed=words[0], offered=words[1], irq_count=words[2], retrace_count=words[3],
                 epoch=words[4], anchor=[list(words[5:7]), list(words[7:9])], field_estimate=words[9],
                 devices_before=list(words[10:14]), devices_after=list(words[14:18]),
-                drain=sample(words[18:25]), offers=offered, ai_irqs=irqs, retraces=fields)
+                drain=sample(words[18:25]), offers=offered, ai_irqs=irqs, retraces=fields,
+                opening_length=opening_length(offered[:words[1]], irqs[:words[2]]))
 
 
 def comparison(early, late):
@@ -228,6 +254,7 @@ def summarize(data):
                 continue
             row[mode] = dict(
                 len_write_from_retrace=[bounds(r["offers"][i]["from_retrace"] for r in records) for i in range(3)],
+                opening_length=[r["opening_length"] for r in records],
                 ai_edge_intervals=[bounds(r["ai_irqs"][i]["observed_edges_apart"] for r in records)
                                    for i in range(1, 3)],
                 prior_len=[span(r["ai_irqs"][i]["prior"]["length"] for r in records) for i in range(3)],
