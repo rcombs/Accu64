@@ -1,8 +1,19 @@
+#define wait_program accu_imem_wait_overwrite_wait_program
+#define wait_break_end accu_imem_wait_overwrite_wait_break_end
+#define wait_copied_word accu_imem_wait_overwrite_wait_copied_word
+#define PROBE_ID ACCU_IMEM_WAIT_OVERWRITE
+#define PROBE_WORKSPACE imem_wait_overwrite
+#define FIXTURE_BUFFER(name) ACCU_PROBE_BUFFER(name)
+#define FIXTURE_CLEAR(name) ACCU_PROBE_CLEAR_BUFFERS(name)
+
+#include "probe_devices.h"
+#include "probe_capture.h"
+#include "rdram_fixtures.h"
+
 #include <cop0.h>
 #include <libdragon.h>
-#include <usb.h>
 
-#include "layout.h"
+#include "../tests/imem_wait_overwrite/layout.h"
 
 enum {
     ROWS = 256, ROW_BYTES = 4096, STRIDE = ROW_BYTES + 4088,
@@ -31,9 +42,13 @@ static volatile const uint32_t *const mi = (void *)0xa4300008;
 static volatile uint32_t *const mi_mode = (void *)0xa4300000, *const mi_mask = (void *)0xa430000c;
 static volatile uint32_t *const dp = (void *)0xa4100000, *const vi = (void *)0xa4400000;
 static volatile const uint32_t *const ai_len = (void *)0xa4500004;
-static _Alignas(2048) uint32_t source[(SOURCE_PHASE + SPAN) / 4];
-static _Alignas(64) uint16_t scanout[320 * 240];
-static _Alignas(64) uint32_t paint[PAINT_WORDS + 16], list[(DRAWS + 7) * 2];
+/* Preserve the qualified 2 KiB phase and its position in a 2 MiB device. */
+#define SOURCE_BASE 0x458800u
+#define source_buffer (*(uint32_t (*)[(SOURCE_PHASE + SPAN) / 4])(uintptr_t)(0x80000000u | SOURCE_BASE))
+_Static_assert(SOURCE_BASE + sizeof source_buffer < ACCU_EXPANSION_FIXTURE_END, "Wrapped IMEM source fits in expansion RAM");
+static _Alignas(64) uint16_t scanout[320 * 240] FIXTURE_BUFFER(PROBE_WORKSPACE);
+static _Alignas(64) uint32_t paint[PAINT_WORDS + 16] FIXTURE_BUFFER(PROBE_WORKSPACE);
+static _Alignas(64) uint32_t list[(DRAWS + 7) * 2] FIXTURE_BUFFER(PROBE_WORKSPACE);
 
 struct bracket { uint32_t lo, hi; };
 struct cpu_point {
@@ -48,12 +63,14 @@ struct trial {
     uint32_t resident[CAPTURE_WORDS], copied[CAPTURE_WORDS];
     uint32_t final_status, final_local, final_dram, final_rd_len, final_wr_len;
 };
-static _Alignas(16) struct {
+struct imem_wait_overwrite_report {
     uint32_t magic, version, ready, attempted;
     uint32_t source, raw_source, span, raw_local, slot_offset, program_hash;
     uint32_t driver, slot, loop, vi_control, list_start, list_end;
     struct trial runs[REPEATS * 2 * ARMS];
-} report;
+};
+#define report (*(struct imem_wait_overwrite_report *)ACCU_SCRATCH(probe_packet))
+_Static_assert(sizeof report <= ACCU_probe_packet_BYTES, "Probe packet scratch capacity");
 
 _Static_assert(sizeof(struct trial) == 312 && sizeof report == 40000, "USB packet layout");
 
@@ -69,7 +86,7 @@ static uint32_t phys(const void *p)
 
 static void stage_source(void)
 {
-    uint32_t *const first = source + SOURCE_PHASE / 4;
+    uint32_t *const first = source_buffer + SOURCE_PHASE / 4;
     const unsigned start = (RAW_LOCAL & 0xff8) / 4;
     for (unsigned row = 0; row < ROWS; ++row) {
         uint32_t *const dst = first + row * STRIDE / 4;
@@ -77,7 +94,7 @@ static void stage_source(void)
             dst[word] = wait_program[(word + start) % (IMEM_BYTES / 4)];
         dst[TARGET_OFFSET / 4] = wait_copied_word[0];
     }
-    data_cache_hit_writeback(source, sizeof source);
+    data_cache_hit_writeback(source_buffer, sizeof source_buffer);
     report.source = phys(first);
     report.raw_source = report.source | 5;
     report.span = SPAN;
@@ -295,9 +312,21 @@ static bool trial(struct trial *r)
     return finish(r);
 }
 
-int main(void)
+static void test(struct accu_result *result)
 {
-    disable_interrupts();
+    if (get_tv_type() != TV_NTSC) {
+        accu_skip(result, ACCU_SKIP_TARGETED);
+        return;
+    }
+    if (get_memory_size() != 0x800000u) {
+        accu_skip(result, ACCU_SKIP_EXPANSION);
+        return;
+    }
+    if (!accu_probe_claim_rdp_sp_video(result))
+        return;
+    FIXTURE_CLEAR(PROBE_WORKSPACE);
+    memset(&report, 0, sizeof report);
+    C0_WRITE_STATUS(C0_STATUS() & ~1u);
     report.magic = 0x49535731;
     report.version = 1;
     report.raw_local = RAW_LOCAL;
@@ -334,7 +363,15 @@ publish:
     data_cache_hit_writeback(&report, sizeof report);
     report.ready = 1;
     data_cache_hit_writeback(&report, 16);
-    if (usb_initialize())
-        usb_write(DATATYPE_RAWBINARY, &report, sizeof report);
-    for (;;) {}
+    data_cache_hit_writeback(&report, sizeof report);
+    accu_probe_capture(PROBE_ID, &report, sizeof report);
+    uint32_t failed = report.attempted == REPEATS * 2 * ARMS ? 0 : BAD_SETUP;
+    for (unsigned i = 0; i < report.attempted; ++i)
+        failed |= report.runs[i].failed;
+    accu_exact(result, failed, 0);
 }
+
+ACCU_TEST_TABLE(accu_imem_wait_overwrite_tests) = {
+    ACCU_ON_DEMAND(ACCU_IMEM_WAIT_OVERWRITE, "rsp.imem-wait-overwrite", test),
+    {0},
+};

@@ -1,4 +1,7 @@
-#include "layout.h"
+#define wait_program accu_imem_wait_overwrite_wait_program
+#define wait_break_end accu_imem_wait_overwrite_wait_break_end
+#define wait_copied_word accu_imem_wait_overwrite_wait_copied_word
+#include "../tests/imem_wait_overwrite/layout.h"
 
     .section .rodata.imem_wait_overwrite,"a",@progbits
     .set push
