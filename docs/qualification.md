@@ -3529,6 +3529,58 @@ probe. They leave the individual VI fetch slots unobserved.
 
 [Fixture and decoder](memory.md#cached-zero-fill-within-one-vi-line)
 
+### First cached store under shifted VI H_START
+
+Standalone ROM
+`9a6386ec4fdc4bcccde8d4a04adde5ffad69342d7ca28e95f3a75e7e0f611bba`
+used libdragon `e356bf3f56f7`. Both direct SummerCart64 NTSC
+cold boots with Expansion Pak and four neutral controllers
+verified all 408 arms. The fixed physical target, alias and
+scanout origin were `02C000`, `02E000` and `02E400`.
+The cache, device, backing and guard checks passed before the
+first-store distribution was scored.
+
+| Cache state and H_START | Cold A | Cold B |
+| --- | ---: | ---: |
+| Warm, all gates | 1 | 1 |
+| Clean or dirty, closed | 24–25 | 24–25 |
+| Clean, earlier | 23–32 | 23–32 |
+| Dirty, earlier | 23–32 | 23–43 |
+| Clean, nominal | 23–36 | 23–36 |
+| Dirty, nominal | 23–36 | 23–36 |
+| Clean, later | 23–39 | 23–38 |
+| Dirty, later | 23–34 | 23–52 |
+
+Counts are from the opening Count read to the read immediately
+after the first SW. Every visible miss group has ordinary
+samples and samples above the closed maximum. Each group has a
+delayed sample paired to an overlapping closed opening. The
+signed visible-minus-closed range across all groups is −2…+14
+on cold A and −2…+27 on cold B. At requested Count +472,
+the later-minus-nominal clean contrast is 0…+12 on cold A
+and 0…+1 on cold B. The check grades the distribution and
+uses both boots for the envelope. Individual phase differences
+remain signed observations.
+
+Under lock `f48b11acb7a1`, Mupen `553ad084afc6` reads 24–25
+Count in every miss arm. Ares `3b2b44684681` reads 20–21 and
+25–26 in the closed clean and dirty controls, and 23 and 30
+respectively with all three visible gates. Both pass the
+device, data and aperture checks. Their timing differences
+match the separate research ROM `4c583faa39d6`. The archived
+first-store evidence measures CPU progress. The independent
+stream probes retain the later eight- and 64-line evidence.
+
+The full default cold runs at `9baebac` and `22a76bf` match
+all 873 outcomes by ID. The existing phase, origin and victim
+cartridges have byte-identical loaded ELF segments. The
+default-suite load images differ only in the displayed revision.
+
+The exact ROM, both cold wires, signed phase pairs, reference
+engine packets and research hashes are in
+`Accu64Validation/runs/9a6386ec4fdc4bcccde8d4a04adde5ffad69342d7ca28e95f3a75e7e0f611bba/`.
+[Fixture and decoder](memory.md#first-cached-store-under-shifted-vi-h_start)
+
 
 ## Reciprocal VI origin and CPU cache placement
 
