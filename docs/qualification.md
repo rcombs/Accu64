@@ -1,5 +1,26 @@
 # Console qualification
 
+## LoadTile width reruns
+
+The unchanged `ffd68a8` build passed #1412–1415 at cold startup. Its
+first warm `ALL` failed #1412 and skipped #1413–1415. Resetting the
+command cursor before each list build restored all four LoadTile checks.
+#381 also matched in every patched batch.
+
+Both ROMs ran on the same NTSC N64 with Expansion Pak, direct
+SummerCart64 USB launch, four neutral controller responders and pinned
+libdragon `e356bf3f56f7`. The patched ROM's SHA-256 was
+`c3c9957393ce110780bf485491d2dff4be3cfc0fc3f08fdcae4a60cb04413828`.
+The cold startup and all three shuffled batches had zero unexpected
+results. Both initial warm `ALL` batches hit the documented #1144 mixed
+immediate sample (`270318/270310/062`). The exact-ROM repeat matched
+all 1,047 verdicts from cold startup to warm `ALL`, with zero unexpected
+results in either batch. The unchanged baseline also recorded cold
+differences in #558 and #1431.
+
+The archive under the patched ROM hash retains both ROMs, the source
+revisions, full USB transcripts and the per-ID comparison.
+
 ## Short default contention and audio checks
 
 Independent cold boots of `main` at `58e0fea` and the rebased candidate
