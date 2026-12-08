@@ -251,6 +251,50 @@ phase index in bits 22:16 and pair order in bit 24:
 | 6 | Refresh-bank 0→1 transition was not observed within the polling bound |
 | 7 | RDP/AI/PI/SI failed to complete within its bound |
 
+## Phased cached workload across VI and SP delivery
+
+The standalone `workload-irq-phase.z64` uses a guarded, cached
+pointer walk and one authored RSP task. The worker visits a
+4 KiB ring in 64 slices and verifies the pointer, sum and
+backing data. Identical code runs with warm or invalidated
+data. The preceding milestone is a bracketed transition to
+VI halfline 112 with H_START closed. Three worker deadlines
+and two independent SP release deadlines put the same work
+on either side of a VI line interrupt at halfline 118 and a
+tagged RSP BREAK. Two visits reverse the matrix.
+
+Every arm observes raw MI through the same polling code.
+Immediate delivery admits real IP2 interrupts at checkpoints
+between worker slices. A companion runs a short peer after
+ERET and before dispatching the original worker. The
+deferred arm leaves CPU delivery masked until the worker has
+finished. It retains both raw edge apertures. Simultaneous
+pending sources can share one exception entry and preserve
+their separate raw observations and ACK state.
+
+The custom exception vector reads Count in its jump delay
+slot. A second bracket spans ERET and its first landing
+instruction. The landing checks that EXL and ERL are clear.
+The resumed worker's first instruction reads Count again.
+The report ties that stamp to the same worker entry PC and
+saved next pointer. Service before the worker starts or
+after it finishes has no continuation stamp. Worker wall
+time, time inside slices, and peer work outside EXL have
+separate fields.
+
+The decoder retains signed intervals from raw assertion to
+service and from EXL exit to actual worker continuation.
+It also retains actual launch beam, release skew, Cause,
+EPC and both raw event orders. These are CPU sampling
+apertures for the authored checkpoint schedule.
+
+```sh
+gmake -C tests/workload_irq_phase N64_INST=/path/to/pinned/libdragon
+python3 -B tools/check_workload_irq_phase.py report.bin --json decoded.json
+```
+
+[Console qualification](qualification.md#phased-cached-workload-across-vi-and-sp-delivery)
+
 ## Hit Writeback Invalidate D, SYNC and uncached stores
 
 The standalone `dcache-hit-vi.z64` prepares two private
