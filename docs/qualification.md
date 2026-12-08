@@ -3565,6 +3565,65 @@ Exact pins, captures, the linked instruction comparison and the older receipt ar
 `Accu64Validation/runs/d012ba14f729830a3e5fc4b53fe86c28a05d2e2cfbb354ba8e69b358681851c9/`.
 [Fixture and decoder](memory.md#same-word-load-pairs)
 
+### Mixed-hit load pairs
+
+Two direct NTSC SummerCart64 cold boots of
+`4c0bb5d96740156cbd2243308134526606bd559c9dcceab598f4b5849fa093f2`
+passed all 320 arms each. Both used the Expansion Pak, four
+neutral controllers and libdragon `e356bf3f56f7`. Every timed
+opening was 3–5 Count after its deadline. Data, resident tags,
+dirty backing publication and guards passed. The dependent XOR
+closing stamp followed the pair's closing stamp by 1 Count
+in every physical arm.
+
+The table pools both boots. It gives independent
+adjacent-minus-spaced Count, with the queued column limited to
+intersecting beam and PCM age brackets. Both queued samples
+read AI_LEN 448 during the timed window.
+
+| Residency | Quiet signed Count | Queued signed Count |
+| --- | ---: | ---: |
+| Both hit | −1…+1 | −1…+1 |
+| Miss→hit, clean victim | +1…+2 | 0…+2 |
+| Miss→hit, dirty victim | −36…+2 | 0…+2 |
+| Hit→miss, clean victim | −38…0 | −1…+1 |
+| Hit→miss, dirty victim | 0…+1 | 0 |
+
+Quiet independent adjacent pairs took 2–3 Count with both
+hits, 25 Count with a first miss and 23 Count with a second
+miss. The three spaced tails in the quiet column were 51
+and 61 Count for the first-dirty cell at visit 3 in the two
+boots and 61 Count for the second-clean cell at visit 4 in
+the second boot. The other quiet independent spaced
+pairs took 2–3 Count with both hits or 22–24 Count with
+one miss. The raw
+tails remain part of the bands. Their cause is open.
+
+The dependent-address comparison retains the same addresses
+and instruction count. With queued AI the matched dependent
+minus independent differences were −1…+1 for first-miss
+pairs and 0…+2 for second-miss pairs. Across all schedules,
+71/80 and 67/80 queued adjacency contrasts and 64/80 and
+72/80 queued dependency contrasts had overlapping measured
+openings in the two boots.
+
+Under lock `1bddc81c646a`, selected ares executable
+`be161b0ad9d9` and Mupen core `b51c6fa25491` pass all
+functional checks. Both take 26–27 Count on all quiet
+mixed-hit pairs and do not reproduce the three spaced tails.
+Ares has matching queued openings for most individual
+pairs, with independent second-miss times +3…+4 Count late
+in those comparisons. Mupen reads AI_LEN 456, so its
+queued timings are same-schedule observations.
+
+Cold default runs at `25004ef` and `f1cd56a` match all 873
+outcomes by ID. The default load images differ only in the
+displayed revision. The existing same-word ROM rebuilds byte
+for byte. The exact cartridge, raw SC64 captures, native packets, earlier
+setup scout and signed timings are archived under
+`Accu64Validation/runs/4c0bb5d96740156cbd2243308134526606bd559c9dcceab598f4b5849fa093f2/`.
+[Fixture and decoder](memory.md#mixed-hit-load-pairs)
+
 ## Cached zero-fill across a VI H_START write
 
 Standalone ROM
