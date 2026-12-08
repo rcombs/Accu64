@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Decode the standalone warm AI register read timing probe."""
+"""Decode the warm AI register read timing probe from RAW 1401."""
 
 import argparse
 from collections import Counter

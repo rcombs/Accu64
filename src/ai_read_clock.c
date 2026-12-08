@@ -1,7 +1,10 @@
+#include "device_overlap.h"
+#include "probe_capture.h"
+#include "rdram_fixtures.h"
+
 #include <libdragon.h>
 #include <stddef.h>
 #include <stdint.h>
-#include <usb.h>
 
 enum {
     MAGIC = 0x41495231, SEED = 0x54d3, REPEATS = 32, VISITS = 2,
@@ -23,7 +26,9 @@ static const uint32_t addresses[ARMS] = {0, 0xa4500004u, 0xa450000cu};
 
 /* Eight KiB alignment avoids the address carry quirk. Guards are outside
  * the descriptor and checked through the uncached alias after drain. */
-static _Alignas(8192) uint32_t pcm[PCM_BYTES / 4 + 16];
+#define pcm (*(uint32_t (*)[PCM_BYTES / 4 + 16])ACCU_SCRATCH(ai_pcm))
+_Static_assert((ACCU_SCRATCH_BASE + ACCU_ai_pcm_OFFSET) % 8192 == 0, "PCM alignment");
+_Static_assert(sizeof pcm <= ACCU_ai_pcm_BYTES, "PCM capacity");
 
 struct sample {
     uint32_t start, after_read, after_use, word, consumed;
@@ -38,12 +43,14 @@ struct sweep {
     struct sample samples[REPEATS][ARMS];
 };
 
-static _Alignas(16) struct {
+struct ai_read_report {
     uint32_t magic, version, ready, failed, tv, completed, seed, rate,
              initial_len, initial_status, final_len, final_status, final_mi,
              pcm_errors, pcm_address, reserved;
     struct sweep sweeps[VISITS][MODES];
-} report;
+};
+#define report (*(struct ai_read_report *)ACCU_SCRATCH(probe_packet))
+_Static_assert(sizeof report <= ACCU_probe_packet_BYTES, "Probe packet scratch capacity");
 _Static_assert(sizeof report == 11968, "USB packet layout");
 
 static uint32_t reg(uint32_t address)
@@ -196,38 +203,35 @@ static void sweep_all(void)
         report.failed |= BAD_READBACK;
 }
 
-int main(void)
+static void read_clock(struct accu_result *result)
 {
+    memset(&report, 0, sizeof report);
     report.magic = MAGIC;
     report.version = 1;
     report.tv = get_tv_type();
     report.seed = SEED;
     report.rate = DACRATE;
     report.pcm_address = PhysicalAddr(pcm);
-    disable_interrupts();
     report.initial_status = ai[AI_STATUS];
     report.initial_len = ai[AI_LEN];
-    if ((report.initial_status & FULL) || report.initial_len) {
-        report.failed = BAD_DEVICE;
-    } else {
-        const uint32_t saved_vi = vi[0];
-        vi[0] = 0;
-        sync_bus();
-        sweep_all();
-        ai[AI_CONTROL] = 0;
-        ai[AI_STATUS] = 0;
-        vi[0] = saved_vi;
-        sync_bus();
-    }
+    if (!accu_overlap_ai_claim(result))
+        return;
+
+    C0_WRITE_STATUS(C0_STATUS() & ~1u);
+    sweep_all();
+    ai[AI_CONTROL] = 0;
+    ai[AI_STATUS] = 0;
+    sync_bus();
     report.final_status = ai[AI_STATUS];
     report.final_len = ai[AI_LEN];
     report.final_mi = reg(0xa4300008u);
-    enable_interrupts();
-
-    data_cache_hit_writeback(&report, sizeof report);
     report.ready = 1;
-    data_cache_hit_writeback(&report, 16);
-    if (usb_initialize())
-        usb_write(DATATYPE_RAWBINARY, &report, sizeof report);
-    for (;;) {}
+    data_cache_hit_writeback(&report, sizeof report);
+    accu_probe_capture(ACCU_AI_READ_CLOCK, &report, sizeof report);
+    accu_exact(result, report.failed, 0);
 }
+
+ACCU_TEST_TABLE(accu_ai_read_clock_tests) = {
+    ACCU_ON_DEMAND(ACCU_AI_READ_CLOCK, "ai.mmio-read-clock", read_clock),
+    {0},
+};
