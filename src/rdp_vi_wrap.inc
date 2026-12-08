@@ -1,6 +1,12 @@
+#define FIXTURE_BUFFER(name) ACCU_PROBE_BUFFER(name)
+#define FIXTURE_CLEAR(name) ACCU_PROBE_CLEAR_BUFFERS(name)
+
+#include "probe_devices.h"
+#include "probe_capture.h"
+#include "rdram_fixtures.h"
+
 #include <libdragon.h>
 #include <stdint.h>
-#include <usb.h>
 
 enum {
     MAGIC = 0x56575231, VISITS = 4, LAYOUTS = 2, VIDEOS = 2,
@@ -36,7 +42,7 @@ static _Alignas(2048) struct {
     _Alignas(2048) uint16_t depth[WIDTH * HEIGHT + 2 * GUARDS];
     _Alignas(2048) uint16_t scan[SCAN_WIDTH * SCAN_HEIGHT];
     _Alignas(64) uint32_t prime[64];
-} arena;
+} arena FIXTURE_BUFFER(PROBE_WORKSPACE);
 
 struct bracket { uint32_t lo, hi; };
 struct state {
@@ -53,12 +59,14 @@ struct trial {
     struct event event[EVENTS];
 };
 
-static _Alignas(16) struct {
+struct rdp_vi_wrap_report {
     uint32_t magic, version, ready, setup, tv, attempted, visits, trial_bytes;
     uint32_t upper, lower, upper_bytes, lower_bytes, framebuffer, depth, texture, scan;
     uint32_t vi[VI_REGS];
     struct trial trials[VISITS][WORKLOADS][LAYOUTS][VIDEOS];
-} report;
+};
+#define report (*(struct rdp_vi_wrap_report *)ACCU_SCRATCH(probe_packet))
+_Static_assert(sizeof report <= ACCU_probe_packet_BYTES, "Probe packet scratch capacity");
 _Static_assert(sizeof(struct trial) == 508, "Trial packet layout");
 
 static void sync_bus(void)
@@ -390,9 +398,17 @@ static void trial(struct trial *r, unsigned workload, bool wrap, bool visible)
     surfaces(r);
 }
 
-int main(void)
+static void test(struct accu_result *result)
 {
-    disable_interrupts();
+    if (get_tv_type() != TV_NTSC) {
+        accu_skip(result, ACCU_SKIP_TARGETED);
+        return;
+    }
+    if (!accu_probe_claim_rdp_video(result))
+        return;
+    FIXTURE_CLEAR(PROBE_WORKSPACE);
+    memset(&report, 0, sizeof report);
+    C0_WRITE_STATUS(C0_STATUS() & ~1u);
     report.magic = MAGIC;
     report.version = 2;
     report.tv = get_tv_type();
@@ -440,8 +456,7 @@ int main(void)
     }
 export:
     report.ready = 1;
-    usb_initialize();
     data_cache_hit_writeback(&report, sizeof report);
-    usb_write(DATATYPE_RAWBINARY, &report, sizeof report);
-    for (;;) {}
+    accu_probe_capture(PROBE_ID, &report, sizeof report);
+    accu_exact(result, report.setup, 0);
 }
