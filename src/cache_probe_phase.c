@@ -1,0 +1,16 @@
+#define ACCU64_WALK_DEPENDENCY
+#define ACCU64_WALK_WINDOW
+#define ACCU64_WALK_PHASE
+#define paired_dependent phase_paired_dependent
+#define paired_preloaded phase_paired_preloaded
+#define window_first_demand phase_window_first_demand
+#define window_second_demand phase_window_second_demand
+#define window_second_return phase_window_second_return
+#define paired_dependent_end phase_paired_dependent_end
+#define paired_preloaded_end phase_paired_preloaded_end
+#define window_first_demand_end phase_window_first_demand_end
+#define window_second_demand_end phase_window_second_demand_end
+#define window_second_return_end phase_window_second_return_end
+#define CACHE_TEST accu_cache_phase
+#define CACHE_TEST_ID (CACHE_VICTIM_FIRST + 3)
+#include "../tests/cache_victim_walk/suite_guest.inc"

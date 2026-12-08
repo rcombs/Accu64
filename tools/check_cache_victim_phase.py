@@ -6,8 +6,8 @@ from itertools import product
 import json
 from pathlib import Path
 
-from check_cache_victim_walk import HEADER, VI_NAMES, count_delta, functional as walk_checks, read_trial, span
-from check_cache_victim_window import PLACEMENT, ROW, STORES, VIDEOS, VICTIMS, VISITS, beam_offset
+from check_cache_victim_walk import HEADER, PLACEMENTS, VI_NAMES, count_delta, functional as walk_checks, read_trial, span
+from check_cache_victim_window import ROW, STORES, VIDEOS, VICTIMS, VISITS, beam_offset
 
 AUDIO = ("empty", "active")
 MISSES = (1, 2)
@@ -51,7 +51,7 @@ def decode(raw):
 
 
 def functional(data):
-    if (data["code"], data["arena"], data["pcm"], data["scan"]) != PLACEMENT:
+    if (data["code"], data["arena"], data["pcm"], data["scan"]) not in PLACEMENTS:
         return ["Unexpected preloaded fixture placement"]
     if data["failed"] or data["completed"] != len(ROWS):
         failures = [(key, row["failed"], row["start_minus_beam"]) for key, row in data["rows"].items()
