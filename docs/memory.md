@@ -535,6 +535,45 @@ python3 -B tools/check_cached_byte_pair.py report.bin   --against cold-a/report.
 
 [Console qualification](qualification.md#cached-byte-pair-issue)
 
+### Cacheable TLB byte copies
+
+`tlb-byte-copy.z64` times an authored seven-slot
+LBU, independent pointer increments, SB and countdown loop.
+The same source bytes are used through KSEG0 or a cached
+C=3 TLB mapping with 64 KiB pages. The KSEG0 destination
+stays at physical `070404`. Source offsets `1004` and
+`0404` in the same physical source page select disjoint
+or identical D-cache indices. The mapped view preserves
+all index bits. The temporary TLB entry is read back
+and restored.
+
+The 12-byte leg fits inside one 16-byte line. The 1,020-
+and 2,044-byte legs cover 64 and 128 lines. Each placement
+has warm-source, cold-source and dirty-victim arms at the
+source indices. With disjoint indices the destination
+always starts resident. With identical indices only the
+chosen source, destination or victim can start resident.
+Index-load tags count residency before and after the copy.
+The test verifies the pointers, final byte, copied payload,
+untouched tail, backing publication and buffer guards.
+
+Two reciprocal visits launch 512 Count after the observed
+transition to halfline 114 or 192, with both visible RGBA16
+scanout and H_START zero. The complete copy loop, following
+SYNC and explicit destination writeback/invalidate each
+have a separate Count interval. The guest samples the
+post-copy beam and makes no controller requests. The decoder
+retains common launch bounds, signed view and preparation
+contrasts, and per-arm native differences against raw
+reference packets.
+
+```sh
+gmake -C tests/tlb_byte_copy N64_INST=/path/to/pinned/libdragon
+python3 -B tools/check_tlb_byte_copy.py report.bin --against cold-a/report.bin --json decoded.json
+```
+
+[Console qualification](qualification.md#cacheable-tlb-byte-copies)
+
 ## Cached zero-fill across a VI H_START write
 
 The standalone probe fills 256 KiB through KSEG0 with an original
