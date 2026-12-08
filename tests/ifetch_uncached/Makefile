@@ -19,7 +19,10 @@ all: ifetch-uncached.z64
 
 build/ifetch-uncached.elf: build/guest.o build/timing.o address.ld
 
+ifetch-uncached-row13.z64: N64_ROM_TITLE := "Accu64 Opcode Row 13"
+build/ifetch-uncached-row13.elf: build/row13.o build/row13_timing.o address.ld
+
 clean:
-	rm -rf build ifetch-uncached.z64
+	rm -rf build ifetch-uncached.z64 ifetch-uncached-row13.z64
 
 -include build/*.d

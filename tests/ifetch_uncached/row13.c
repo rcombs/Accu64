@@ -1,0 +1,244 @@
+#include "row13.h"
+
+#include <libdragon.h>
+#include <stddef.h>
+#include <usb.h>
+
+enum {
+    MAGIC = 0x55494633, ORIGIN = 0x38fa80, TARGET = 0xa0764000, LINE = 114,
+    WIDTH = 320, HEIGHT = 240, REGS = 14, DEVICES = 8,
+    CONTROL = 0x13016, H_VISIBLE = 0x006c02ec, V_PASS = 0x002501ff,
+    GUARD = 0x146ad597, PIXEL_PAIR = 0x00010001, RI_ENABLE = 0x20000,
+    VISITS = 2, MODES = 2, AGES = 2, SEEDS = 7, PHASES = 6, WORDS = 19,
+    BAD_SETUP = 1, BAD_DEVICE = 2, BAD_EDGE = 4, BAD_EXECUTION = 8, BAD_GUARD = 16,
+};
+enum { SP, DPC, AI_LEN, AI_STATUS, PI, SI, MI, DPC_CURRENT };
+static volatile uint32_t *const vi = (void *)0xa4400000u;
+static volatile const uint32_t *const ri = (void *)0xa4700010u;
+static volatile uint32_t *const ai = (void *)0xa4500000u;
+static volatile uint32_t *const pixels = (void *)(0xa0000000u | ORIGIN);
+static volatile uint32_t *const code = (void *)TARGET;
+
+struct reading { uint32_t lo, line, hi; };
+struct timing {
+    uint32_t deadline, target_cycle, open[3], close[3], inner_start, inner_elapsed, counter;
+};
+struct row {
+    struct timing time;
+    struct reading before_edge, after_edge, post;
+    uint32_t h_start, sequence;
+};
+static _Alignas(16) struct {
+    uint32_t magic, version, ready, failed, completed, ram, tv, target, origin;
+    uint32_t words, ri_before, ri_after, guard_errors, pixel_errors;
+    uint32_t video[REGS], before[DEVICES], after[DEVICES], code[WORDS];
+    struct row rows[VISITS][MODES][AGES][SEEDS][PHASES];
+} report;
+_Static_assert(sizeof(struct row) == 88 && offsetof(struct timing, inner_start) == INNER_START, "Assembly record");
+_Static_assert(sizeof report == 29820, "Wire layout");
+
+extern void measure_row13(volatile uint32_t *entry, struct timing *time);
+extern const uint32_t opcode_row13[], opcode_row13_end[];
+extern const char row13_hot[], row13_hot_end[];
+
+static void fence(void)
+{
+    __asm__ volatile("sync" ::: "memory");
+}
+
+static void devices(uint32_t snapshot[DEVICES])
+{
+    static volatile const uint32_t *const regs[DEVICES] = {
+        (void *)0xa4040010u, (void *)0xa410000cu, (void *)0xa4500004u, (void *)0xa450000cu,
+        (void *)0xa4600010u, (void *)0xa4800018u, (void *)0xa4300008u, (void *)0xa4100008u,
+    };
+    for (unsigned i = 0; i < DEVICES; ++i)
+        snapshot[i] = *regs[i];
+}
+
+static bool quiet(const uint32_t *s)
+{
+    return (s[SP] & 0xd) == 1 && !(s[DPC] & 0x742) && !s[AI_LEN] &&
+           !(s[AI_STATUS] & 0xc0000000) && !((s[PI] | s[SI]) & 3) && !(s[MI] & 0x37);
+}
+
+static bool drain_empty_audio(void)
+{
+    if (ai[1] || (ai[3] & 0x80000000))
+        return false;
+    ai[4] = 1520;
+    ai[2] = 1;
+    const uint32_t start = TICKS_READ();
+    do {
+        if (!ai[1] && !(ai[3] & 0xc0000000)) {
+            ai[2] = 0;
+            ai[3] = 0;
+            fence();
+            return true;
+        }
+    } while (TICKS_READ() - start < TICKS_FROM_MS(10));
+    ai[2] = 0;
+    return false;
+}
+
+static void program_video(const uint32_t mode[REGS])
+{
+    vi[0] = 0;
+    for (unsigned i = 1; i < REGS; ++i)
+        if (i != 4)
+            vi[i] = mode[i];
+    vi[0] = mode[0];
+    fence();
+}
+
+static struct reading read_line(void)
+{
+    struct reading r;
+    r.lo = TICKS_READ();
+    r.line = vi[4];
+    r.hi = TICKS_READ();
+    return r;
+}
+
+static unsigned halfline(uint32_t field)
+{
+    return field & 0x3fe;
+}
+
+static bool select_window(unsigned h)
+{
+    const uint32_t start = TICKS_READ();
+    do {
+        if (halfline(vi[4]) == 522) {
+            vi[9] = h;
+            fence();
+            const uint32_t changed = TICKS_READ();
+            while (TICKS_READ() - changed < TICKS_FROM_MS(18)) {}
+            return vi[9] == h;
+        }
+    } while (TICKS_READ() - start < TICKS_FROM_MS(40));
+    return false;
+}
+
+static bool anchor(struct row *r)
+{
+    struct reading previous = read_line();
+    const uint32_t first = previous.lo;
+    do {
+        const struct reading current = read_line();
+        if (halfline(previous.line) == LINE - 2 && halfline(current.line) == LINE) {
+            r->before_edge = previous;
+            r->after_edge = current;
+            return true;
+        }
+        previous = current;
+    } while (TICKS_READ() - first < TICKS_FROM_MS(40));
+    return false;
+}
+
+static unsigned measure(struct row *r, unsigned delay, unsigned phase)
+{
+    r->h_start = vi[9];
+    for (const char *pc = row13_hot; pc < row13_hot_end; pc += 32)
+        __asm__ volatile("cache 0x14,0(%0)" :: "r"(pc) : "memory");
+    fence();
+    if (!anchor(r))
+        return BAD_EDGE;
+    const uint32_t bound = r->after_edge.hi + delay;
+    const uint32_t deadline = bound + (phase / 2 + 3 - bound % 3) % 3;
+    r->time.deadline = deadline;
+    r->time.target_cycle = 2 * deadline + (phase & 1);
+    measure_row13(code, &r->time);
+    r->post = read_line();
+    if (halfline(r->post.line) != LINE || r->time.counter || !r->time.inner_elapsed ||
+            r->time.close[0] - r->time.open[2] >= 2000)
+        return BAD_EXECUTION;
+    return 0;
+}
+
+static void sweep(void)
+{
+    for (unsigned visit = 0; visit < VISITS && !report.failed; ++visit)
+        for (unsigned m = 0; m < MODES && !report.failed; ++m) {
+            const unsigned visible = m ^ visit;
+            if (!select_window(visible ? H_VISIBLE : 0)) {
+                report.failed = BAD_EDGE;
+                break;
+            }
+            struct row warmup;
+            report.failed = measure(&warmup, 506, 0);
+            for (unsigned a = 0; a < AGES && !report.failed; ++a)
+                for (unsigned s = 0; s < SEEDS && !report.failed; ++s)
+                    for (unsigned p = 0; p < PHASES && !report.failed; ++p) {
+                        const unsigned age = a ^ visit;
+                        const unsigned seed = visit ? SEEDS - 1 - s : s;
+                        const unsigned phase = visit ? PHASES - 1 - p : p;
+                        struct row *const r = &report.rows[visit][visible][age][seed][phase];
+                        report.failed = measure(r, 506 + 70 * age + 10 * seed, phase);
+                        if (!report.failed)
+                            r->sequence = ++report.completed;
+                    }
+        }
+}
+
+int main(void)
+{
+    report.magic = MAGIC;
+    report.version = 1;
+    report.ram = get_memory_size();
+    report.tv = get_tv_type();
+    report.origin = ORIGIN;
+    report.target = TARGET;
+    report.words = opcode_row13_end - opcode_row13;
+    report.ri_before = *ri;
+    if (report.ram != 0x800000 || report.tv != TV_NTSC || report.words != WORDS || !(report.ri_before & RI_ENABLE)) {
+        report.failed = BAD_SETUP;
+    } else {
+        disable_interrupts();
+        uint32_t saved[REGS];
+        for (unsigned i = 0; i < REGS; ++i)
+            saved[i] = vi[i];
+        const uint32_t mode[REGS] = {
+            CONTROL, ORIGIN, WIDTH, 1023, 0, 0x03e52239, 525, 3093, 0x0c150c15,
+            0, V_PASS, 0x000e0204, 512, 1024,
+        };
+        vi[0] = 0;
+        for (unsigned i = 0; i < WIDTH * HEIGHT / 2; ++i)
+            pixels[i] = PIXEL_PAIR;
+        code[-1] = code[WORDS] = GUARD;
+        for (unsigned i = 0; i < WORDS; ++i)
+            code[i] = opcode_row13[i];
+        fence();
+        inst_cache_hit_invalidate(CachedAddr(code), WORDS * sizeof *code);
+        const bool audio_ok = drain_empty_audio();
+        devices(report.before);
+        if (!audio_ok || !quiet(report.before)) {
+            report.failed = BAD_DEVICE;
+        } else {
+            program_video(mode);
+            for (unsigned i = 0; i < REGS; ++i)
+                report.video[i] = vi[i];
+            sweep();
+            devices(report.after);
+            if (!quiet(report.after) || report.before[DPC_CURRENT] != report.after[DPC_CURRENT])
+                report.failed |= BAD_DEVICE;
+        }
+        for (unsigned i = 0; i < WORDS; ++i) {
+            report.code[i] = code[i];
+            report.guard_errors += report.code[i] != opcode_row13[i];
+        }
+        report.guard_errors += (code[-1] != GUARD) + (code[WORDS] != GUARD);
+        for (unsigned i = 0; i < WIDTH * HEIGHT / 2; ++i)
+            report.pixel_errors += pixels[i] != PIXEL_PAIR;
+        if (report.guard_errors || report.pixel_errors)
+            report.failed |= BAD_GUARD;
+        program_video(saved);
+        enable_interrupts();
+    }
+    report.ri_after = *ri;
+    report.ready = 1;
+    data_cache_hit_writeback(&report, sizeof report);
+    if (usb_initialize())
+        usb_write(DATATYPE_RAWBINARY, &report, sizeof report);
+    for (;;) {}
+}
