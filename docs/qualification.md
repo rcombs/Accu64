@@ -1,5 +1,42 @@
 # Console qualification
 
+## Short default contention and audio checks
+
+Independent cold boots of `main` at `58e0fea` and the rebased candidate
+at `d672fa9` used libdragon `e356bf3f56f7`, the original NTSC N64 with an
+Expansion Pak, direct SummerCart64 USB launch, and four neutral controller
+responders. Each boot followed about 5.03 seconds powered off.
+
+| ROM | SHA-256 | Rows | Exact matches | Timings in bounds | Observations | Expected fault | Skips | Complete USB report |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Main | `24031f9d19430e78aaed63a6e9a5302ba4e40023f7f00de647784d272ef58e7c` | 1,015 | 412 | 145 | 284 | 1 | 173 | 120.913 s |
+| Candidate | `dd85f6fd7292807bd8680f035014af202f289a93aebadb382509dedd9bb32cb7` | 1,046 | 412 | 145 | 280 | 1 | 208 | 90.263 s |
+
+Times start at power-on and include the startup countdown. All 31 new
+default rows completed. The 35 replaced rows reported intentional
+on-demand skips. All other verdicts matched by ID. Targeted USB runs
+of #24, #524, #1431, and #421 also completed on the rebased ROM.
+
+The #1431 fix keeps snapshots in registers across the closely spaced
+scheduled writes. Before rebasing, two cold batches and five targeted
+reruns matched. The five raw rerun packets contain 100 arm traces with
+scheduled writes bracketed 3–8 Count after the targets, inside the
+existing 96-Count window. The original full DAC and contention workloads
+also completed through targeted USB selection.
+
+During the comparison against the earlier main revision `bbd05e3`,
+the first candidate boot reported port 2's reset-reply bitmap `0x2` in
+#544. The same bitmap is recorded for the earlier baseline `d0a6d3a`
+in the earlier graphics acceptance qualification.
+The identical-ROM repeat matched all unrelated outcomes and passed three
+explicit #544 reruns. Its archive retains the initial failure and the
+passing comparison separately.
+
+The validation archive under the rebased candidate hash retains both
+ROMs, revision metadata, full USB transcripts, and the per-ID comparison
+in `short-default-landing/`. OBS did not respond to the screenshot
+preflight on the first rebase, and the existing screenshots remain.
+
 ## Startup splash and 32-Count LoadBlock observer
 
 Independent cold boots of `main` at `67cd83d` and two cold boots of the
