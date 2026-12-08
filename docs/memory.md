@@ -416,6 +416,43 @@ still check all data and device witnesses in the packet.
 
 [Same-word console qualification](qualification.md#same-word-load-pairs)
 
+### Mixed-hit load pairs
+
+The `cached-word-pair-mixed.z64` companion times one pair
+after each cache prime so the timed miss occurs exactly once.
+It keeps the original split-word addresses `80027480` and
+`800274A0`. A same-index alias 8 KiB higher supplies the
+clean or dirty victim at either index. The both-hit control
+uses the same word values. Tag reads record residency, and
+uncached backing reads identify the dirty prime and verify
+writeback. Final data, both loaded registers, their XOR and
+neighbor words are checked.
+
+Each pair executes four fixed slots between Count reads.
+One NOP moves between operations in the spaced arm. The
+dependent arm uses the first result as the second load's base,
+with the same effective address. All four bodies execute at
+the same warmed address, and a second closing Count records
+the result after a dependent XOR. Eight visits reverse the case
+order on alternate passes.
+
+The quiet run settles a field with the vertical window closed,
+then stops VI and AI. The queued run uses closed H_START and
+silent PCM submitted at halfline 104. It schedules the pair
+from the halfline 116 transition and brackets it with real
+VI_CURRENT and AI_LEN samples. Comparisons retain the actual
+submission age, beam interval and AI_LEN. The decoder marks
+disjoint openings and retains their raw times. Signed Count
+contrasts and functional checks are separate.
+
+```sh
+gmake -C tests/cached_word_pair N64_INST=/path/to/pinned/libdragon cached-word-pair-mixed.z64
+python3 -B tools/check_cached_word_pair_mixed.py report.bin \
+  --reference cold-a/report.bin --reference cold-b/report.bin --check-reference --json decoded.json
+```
+
+[Mixed-hit console qualification](qualification.md#mixed-hit-load-pairs)
+
 ## Cached zero-fill across a VI H_START write
 
 The standalone probe fills 256 KiB through KSEG0 with an original
