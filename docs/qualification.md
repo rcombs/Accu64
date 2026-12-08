@@ -19824,3 +19824,28 @@ The exact ROMs, raw packets, transcripts, build pins and signed
 comparisons are in
 `Accu64Validation/runs/a62c10df67da744c7f89947cdfc4c086312d4f9b565ad535a77ea259b1eaeddd/`.
 [Fixture and decoder](memory.md#strided-cached-stores-at-a-fixed-vi-aperture)
+
+The `759f87d` cold startup, two warm `ALL` batches and three shuffled
+batches matched all 1,048 existing outcomes. The new ID reported its
+expected on-demand skip. The rebase onto `163eb31` retained identical
+timed instruction addresses and bytes. Two more cold direct boots
+passed all 192 arms each on exact ROM
+`739713d5b548d85141649f424a04d365ce1adb52317630baed54bf2214dd09a9`.
+The measured opening ranges and dirty visible-minus-closed bounds
+repeated. The dirty strided-minus-packed range was −10…+11 Count.
+The same native packets preserve the signed issue ranges when
+compared with these visible offset-8 dirty arms.
+
+The final pair powered off for 5.024 and 5.025 seconds.
+Packet SHA-256 values were
+`af220ebf566e3328f16958dfdd090ea29fb20a8e4eb8feeec9e0149ec65cfcf8`
+and `82f4449643e631ab3de38f8a78fe7fdd1e5d59a523ca8ad36e05f91482e86991`.
+That ROM's archive retains the raw data, selected-build comparisons,
+and exact current main baseline.
+
+The `163eb31` landing comparison matched all 1,048 existing IDs in
+cold startup, two warm `ALL` batches, and `SHUFFLE 1`,
+`SHUFFLE 3735928559`, and `SHUFFLE 1` on the same console setup.
+Each candidate batch returned 413 exact matches, 145 timings within
+bounds, 280 observations, one expected fault, and 210 expected skips.
+ID 1506 reported its on-demand skip in all six default batches.
