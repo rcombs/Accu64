@@ -1800,7 +1800,8 @@ struct depth_sample {
 
 struct drained_trial {
     struct short_trial stream;
-    struct bracket old_fetch;
+    struct bracket old_fetch, successor_retry;
+    uint32_t retry_current;
     struct sample old_end, held;
     struct status_write freeze, thaw;
     struct depth_sample before_depth, held_depth;
@@ -1907,6 +1908,12 @@ __attribute__((cold)) static bool measure_drained_freeze(struct drained_trial *t
     struct offer *successor = &r->offers[2];
     *successor = (struct offer){.target = t->freeze.ticks.hi + FROZEN_OFFER_DELAY, .end = r->end};
     offer_end(successor, start);
+    /* CURRENT can be read before the fetch completes and STATUS after it. */
+    if (successor->after.current == ends[1] && !(successor->after.status & DMA_BUSY)) {
+        t->successor_retry.lo = TICKS_READ() - start;
+        t->retry_current = dpc[DPC_CURRENT];
+        t->successor_retry.hi = TICKS_READ() - start;
+    }
     r->count = FIRST_OFFERS;
     wait_until(start, successor->write.hi + FROZEN_HOLD / 2);
     t->held = observe(start);
@@ -1922,10 +1929,10 @@ __attribute__((cold)) static bool measure_drained_freeze(struct drained_trial *t
     const struct sample *const hold[] = {&successor->after, &t->held, &t->thaw.before};
     for (unsigned i = 0; i < sizeof hold / sizeof *hold; ++i) {
         const struct sample *s = hold[i];
-        /* The immediate sequential read can catch the old cursor with
-         * DMA busy. The held and pre-thaw reads must prove the fetch. */
-        const bool fetching = i == 0 && s->current == ends[1] && (s->status & DMA_BUSY);
-        if (s->end != r->end || (s->current != r->end && !fetching) ||
+        /* The held and pre-thaw reads must show the new cursor. */
+        const bool initial_fetch = i == 0 && s->current == ends[1] &&
+                                   ((s->status & DMA_BUSY) || t->retry_current == r->end);
+        if (s->end != r->end || (s->current != r->end && !initial_fetch) ||
             !(s->status & FREEZE) || (s->mi & MI_DP))
             r->failed |= SUCCESSOR_STATE;
     }
@@ -1986,6 +1993,9 @@ __attribute__((cold)) static void emit_drained_freeze(struct text_chunk *chunk, 
         emit(chunk, "ACCU64/1 RDPDRAINOLD %u %u %u\n", i, t->old_fetch.lo, t->old_fetch.hi);
         if (t->old_end.ticks.hi)
             emit_sample(chunk, emit, "RDPDRAIN", i, 1, 6, &t->old_end);
+        if (t->successor_retry.hi)
+            emit(chunk, "ACCU64/1 RDPDRAINRETRY %u %lu %lu %06lx\n",
+                 i, t->successor_retry.lo, t->successor_retry.hi, t->retry_current);
         const struct status_write *const writes[] = {&t->freeze, &t->thaw};
         for (unsigned j = 0; j < sizeof writes / sizeof *writes; ++j) {
             const struct status_write *w = writes[j];
