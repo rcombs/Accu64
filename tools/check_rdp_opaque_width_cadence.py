@@ -12,9 +12,10 @@ GEOMETRY = ((24, 16), (48, 8), (48, 16))
 MASKS = (0, 0x40, 0x30, 0x70)
 GROUPS, GAPS, CUT_DELAY = 12, (8192, 16384), 512
 CUTS = tuple(range(0, GROUPS, 3))
-PRIMED = 0x320000 + 22 * 8
-ENDS = tuple(PRIMED + (i + 1) * (8 + 4 * 44 * 4) + 8 * (i == GROUPS - 1)
-             for i in range(GROUPS))
+COMMAND_BASES = (0x320000, 0x200000)
+PRIMING_BYTES = 22 * 8
+END_OFFSETS = tuple((i + 1) * (8 + 4 * 44 * 4) + 8 * (i == GROUPS - 1)
+                    for i in range(GROUPS))
 ARMS = tuple((gap, width, height, near, mask) for gap in GAPS for width, height in GEOMETRY
              for near in (False, True) for mask in MASKS)
 ORDER = tuple(range(len(ARMS))) + tuple(reversed(range(len(ARMS))))
@@ -36,8 +37,9 @@ def groups(words, size):
     return [words[i:i + size] for i in range(0, len(words), size)]
 
 
-def decode_arm(words, arm, gap):
-    if words[:3] != (arm, PRIMED, PRIMED) or words[3] & 0x20:
+def decode_arm(words, arm, gap, primed):
+    ends = tuple(primed + offset for offset in END_OFFSETS)
+    if words[:3] != (arm, primed, primed) or words[3] & 0x20:
         raise ValueError(f"Priming commands missed their cut in arm {arm}: {words[:4]}")
     end_words = 4 + 2 * GROUPS
     offers = groups(words[4:end_words], 2)
@@ -46,11 +48,11 @@ def decode_arm(words, arm, gap):
         raise ValueError(f"END deadlines diverged in arm {arm}: {offers}")
     for i, (lo, hi, cursor, end, mi) in zip(CUTS, cuts, strict=True):
         due = i * gap + CUT_DELAY
-        if not (due <= lo <= hi <= due + 192 and end == ENDS[i]
-                and PRIMED <= cursor <= end and cursor % 8 == 0 and not mi & 0x20):
+        if not (due <= lo <= hi <= due + 192 and end == ends[i]
+                and primed <= cursor <= end and cursor % 8 == 0 and not mi & 0x20):
             raise ValueError(f"Invalid scheduled cursor cut in arm {arm}: {i}, {lo, hi, cursor, end, mi}")
     (c_lo, c_hi, d_lo, d_hi, current, end, status, mi, sp, *_) = words[-16:]
-    if (current != ENDS[-1] or end != current or status != 0x80 or not mi & 0x20 or sp & 0xf != 1
+    if (current != ends[-1] or end != current or status != 0x80 or not mi & 0x20 or sp & 0xf != 1
             or not offers[-1][1] <= c_lo <= c_hi <= d_hi < 2000000
             or not offers[-1][1] <= d_lo <= d_hi):
         raise ValueError(f"Terminal CURRENT and raw MI did not retire in arm {arm}: {words[-16:-7]}")
@@ -64,13 +66,21 @@ def decode_arm(words, arm, gap):
                      current_to_dp=rises, current=current, end=end, status=status, mi=mi, sp=sp,
                      images=list(words[-7:]))
 
+def packet_primed(raw):
+    primed, = struct.unpack_from(">I", raw, 20)
+    if primed - PRIMING_BYTES not in COMMAND_BASES:
+        raise ValueError("Unexpected command buffer address")
+    return primed
+
+
 def decode(raw):
     if len(raw) != SIZE or struct.unpack_from(">4I", raw) != (MAGIC, 1, len(ORDER), ROW.size // 4):
         raise ValueError(f"Incomplete cadence packet {raw[:16].hex()}")
+    primed = packet_primed(raw)
     rows = []
     for arm, words in zip(ORDER, ROW.iter_unpack(raw[16:]), strict=True):
         gap, width, height, near, mask = ARMS[arm]
-        row = decode_arm(words, arm, gap)
+        row = decode_arm(words, arm, gap, primed)
         clear_z = 0 if near else FAR
         z_enabled = not mask & 0x30
         rejected = near and z_enabled
@@ -169,13 +179,14 @@ def analyze_alignment(raw):
     if (len(raw) != 16 + len(ALIGNMENT_ORDER) * ALIGNMENT_ROW.size
             or struct.unpack_from(">4I", raw) != (ALIGNMENT_MAGIC, 1, len(ALIGNMENT_ORDER), ALIGNMENT_ROW.size // 4)):
         raise ValueError(f"Incomplete word-alignment packet {raw[:16].hex()}")
+    primed = packet_primed(raw)
     rows = []
     gap = GAPS[1]
     hashes = {x: alignment_color_hash(x) for x in (8, 10)}
     for index, (arm, words) in enumerate(zip(ALIGNMENT_ORDER, ALIGNMENT_ROW.iter_unpack(raw[16:]), strict=True)):
         x, read = ALIGNMENT_ARMS[arm]
         origin, vi_control, beam, coverage_a, coverage_b, left_a, left_b = words[-7:]
-        trial = decode_arm(words[:-7], arm, gap)
+        trial = decode_arm(words[:-7], arm, gap, primed)
         expected = [hashes[x], 0x19349dc5, GREEN_PAIR, FAR, CLEAR_COLOR, CLEAR_COLOR, FAR]
         if (trial["images"] != expected or (coverage_a, coverage_b) != (384, 384)
                 or (left_a, left_b) != (CLEAR_COLOR, CLEAR_COLOR)):

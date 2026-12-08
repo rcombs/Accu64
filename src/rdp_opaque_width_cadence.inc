@@ -1,5 +1,8 @@
+#include "probe_devices.h"
+#include "probe_capture.h"
+#include "rdram_fixtures.h"
+
 #include <libdragon.h>
-#include <usb.h>
 
 #ifdef OPAQUE_WORD_ALIGNMENT
 enum { EXTRA_WORDS = 7, ALIGNMENT_ARMS = 4, ALIGNMENT_VISITS = 8 };
@@ -8,8 +11,10 @@ enum { EXTRA_WORDS = 0 };
 #endif
 
 enum {
-    RESULT = 0x100000, COMMANDS = 0x320000, TEXTURE = 0x350000,
-    COLOR = 0x360000, DEPTH = 0x380000,
+    /* A shared base-RAM arena keeps all four buffers on the same RDRAM
+     * device with their original spacing and page offsets. */
+    RESULT = 0x1a0000, COMMANDS = 0x200000, TEXTURE = 0x230000,
+    COLOR = 0x240000, DEPTH = 0x260000,
     STRIDE = 256, HEIGHT = 112, X = 8, Y_A = 16, Y_B = 80,
     GEOMETRIES = 3, CASES_PER_CADENCE = GEOMETRIES * 8,
     CASES = 2 * CASES_PER_CADENCE,
@@ -257,10 +262,21 @@ static bool trial(volatile uint32_t *row, unsigned arm)
     return valid;
 }
 
-int main(void)
+_Static_assert(RESULT == (ACCU_SCRATCH_BASE & 0x1fffffffu), "Opaque scratch base");
+_Static_assert(DEPTH + STRIDE * HEIGHT * 2 <= RESULT + ACCU_SCRATCH_BYTES, "Opaque scratch limit");
+
+static void test(struct accu_result *result)
 {
-    disable_interrupts();
+    if (!accu_probe_claim_rdp_sp_video(result))
+        return;
+    if (!accu_probe_quiet_video()) {
+        accu_exact(result, 1, 0);
+        return;
+    }
+    C0_WRITE_STATUS(C0_STATUS() & ~1u);
     volatile uint32_t *out = ram(RESULT);
+    const size_t bytes = (4 + TRIALS * ROW_WORDS) * sizeof(*out);
+    data_cache_hit_writeback_invalidate((void *)CachedAddr(out), bytes);
     out[0] = 0;
     out[1] = 1;
     out[2] = 0;
@@ -271,6 +287,7 @@ int main(void)
     dpc[3] = 0x15;
     for (unsigned i = 0; i < 4; ++i)
         ram(TEXTURE)[i] = 0x07c107c1;
+    bool complete = false;
     for (unsigned i = 0; i < TRIALS; ++i) {
 #ifdef OPAQUE_WORD_ALIGNMENT
         const unsigned slot = i % ALIGNMENT_ARMS;
@@ -278,7 +295,7 @@ int main(void)
 #else
         const unsigned arm = i < CASES ? i : TRIALS - 1 - i;
 #endif
-        const bool complete = trial(out + 4 + i * ROW_WORDS, arm);
+        complete = trial(out + 4 + i * ROW_WORDS, arm);
         out[2] = i + 1;
         if (!complete)
             break;
@@ -288,9 +305,6 @@ int main(void)
     barrier();
     /* Keep cart activity downstream of the last timed arm. Native runners
      * also read the completed packet directly from uncached RDRAM. */
-    enable_interrupts();
-    if (usb_initialize())
-        usb_write(DATATYPE_RAWBINARY, (const void *)out,
-                  (4 + TRIALS * ROW_WORDS) * sizeof(*out));
-    for (;;) {}
+    accu_probe_capture(PROBE_ID, (const void *)CachedAddr(out), bytes);
+    accu_exact(result, complete, 1);
 }
