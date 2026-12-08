@@ -17,7 +17,10 @@ N64_TOOLFLAGS += --size 2M
 all: sp-cache-conflict.z64
 build/sp-cache-conflict.elf: build/guest.o build/probe.o
 
+sp-cache-refill.z64: N64_ROM_TITLE := "Accu64 SP Refill"
+build/sp-cache-refill.elf: build/refill.o build/refill_probe.o
+
 clean:
-	rm -rf build sp-cache-conflict.z64
+	rm -rf build sp-cache-conflict.z64 sp-cache-refill.z64
 
 -include build/*.d
