@@ -93,15 +93,23 @@ all: accu64.z64
 accu64.z64: LDFLAGS += -e accu64_boot_entry
 # Package with the SDK tools, then fill the legacy CIC-6102 header CRCs.
 # The SDK's default ROM recipe leaves these unused by libdragon IPL3.
-accu64.z64: build/accu64.elf build/test_overlays.bin tools/rom_crc.py Makefile $(N64_ROM_HEADER)
+accu64.z64: build/accu64.elf build/test_overlays.bin build/pi_serial.dfs tools/rom_crc.py Makefile $(N64_ROM_HEADER)
 	$(N64_OBJCOPY) $(foreach name,$(overlay_names),--remove-section=.accu64_overlay_$(name)) $< $<.resident
 	$(N64_SYM) $<.resident $<.sym
 	$(N64_STRIP) -s -o $<.stripped $<.resident
 	$(N64_ELFCOMPRESS) -o $(dir $<) -c $(N64_ROM_ELFCOMPRESS) $<.stripped
 	$(N64_TOOL) $(N64_TOOLFLAGS) --toc --output $@ --align 256 $<.stripped --align 8 $<.sym \
+	    --align 16 build/pi_serial.dfs \
 	    --offset $(overlay_rom_offset) build/test_overlays.bin
 	$(N64_ED64ROMCONFIG) $(N64_ED64ROMCONFIGFLAGS) $@
 	python3 tools/rom_crc.py $@
+
+build/pi_serial.dfs: N64_MKDFS_ROOT := build/pi_serial_assets
+build/pi_serial.dfs: build/pi_serial_assets/payload.bin
+
+build/pi_serial_assets/payload.bin: Makefile
+	@mkdir -p $(@D)
+	python3 -c 'import struct, sys; sys.stdout.buffer.write(struct.pack(">8192H", *((i * 0x9e37 ^ i >> 3 ^ 0x4567) & 0xffff for i in range(8192))))' > $@
 
 .DELETE_ON_ERROR:
 

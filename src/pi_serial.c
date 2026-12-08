@@ -1,5 +1,14 @@
+#define PROBE_ID ACCU_PI_SERIAL
+#define PROBE_WORKSPACE pi_serial
+#define FIXTURE_BUFFER(name) ACCU_PROBE_BUFFER(name)
+#define FIXTURE_CLEAR(name) ACCU_PROBE_CLEAR_BUFFERS(name)
+
+#include "probe_devices.h"
+#include "probe_capture.h"
+#include "rdram_fixtures.h"
+#include "fault.h"
+
 #include <libdragon.h>
-#include <usb.h>
 
 enum {
     MAGIC = 0x50495331, REPEATS = 3, ALIGNMENTS = 3, VIDEO_MODES = 2, OBSERVERS = 2,
@@ -29,8 +38,8 @@ static volatile const uint32_t *const sp_status = (void *)0xa4040010u;
 static volatile const uint32_t *const dp_status = (void *)0xa410000cu;
 static volatile const uint32_t *const si_status = (void *)0xa4800018u;
 
-static _Alignas(512) uint16_t destination[DEST_WORDS + 2 * GUARD_WORDS];
-static _Alignas(128) uint16_t scanout[WIDTH * HEIGHT];
+static _Alignas(512) uint16_t destination[DEST_WORDS + 2 * GUARD_WORDS] FIXTURE_BUFFER(PROBE_WORKSPACE);
+static _Alignas(128) uint16_t scanout[WIDTH * HEIGHT] FIXTURE_BUFFER(PROBE_WORKSPACE);
 
 struct bracket { uint32_t lo, hi; };
 struct transfer {
@@ -46,11 +55,13 @@ struct trial {
     uint32_t timing[4], sp, ai_len, ai_status, dp, si;
     struct transfer blocks[BLOCKS];
 };
-static _Alignas(16) struct {
+struct pi_serial_report {
     uint32_t magic, version, ready, failed, tv, completed, unexpected, source, source_base, dest, scanout;
     uint32_t launch_line, first, step, vi[VI_REGS];
     struct trial trials[REPEATS][VIDEO_MODES][ALIGNMENTS][OBSERVERS];
-} report;
+};
+#define report (*(struct pi_serial_report *)ACCU_SCRATCH(probe_packet))
+_Static_assert(sizeof report <= ACCU_probe_packet_BYTES, "Probe packet scratch capacity");
 
 _Static_assert(sizeof(struct transfer) == 120, "Transfer wire layout");
 _Static_assert(sizeof(struct trial) == 420, "Trial wire layout");
@@ -60,6 +71,10 @@ static uint32_t masked_sr;
 static uint32_t epoch;
 static volatile struct transfer *volatile active;
 static volatile uint32_t unexpected;
+static struct {
+    uint32_t mask, domain[4], ai_rate, ai_control, dram, cart;
+    bool registered;
+} saved;
 
 static uint32_t cpu_status(void)
 {
@@ -150,6 +165,31 @@ static bool quiet_ai(void)
     ai[2] = 0;
     sync_bus();
     return !ai[1] && !(ai[3] & 0xc0000000u);
+}
+
+static void restore(void)
+{
+    set_cpu_status(masked_sr);
+    active = NULL;
+    if (saved.registered) {
+        unregister_PI_handler(on_pi);
+        saved.registered = false;
+        if (!wait_pi_idle())
+            pi[REG_STATUS] = 1; /* Abort only this fixture's DMA on timeout. */
+        pi[REG_STATUS] = PI_ACK;
+        pi[REG_DRAM] = saved.dram;
+        pi[REG_CART] = saved.cart;
+    }
+    for (unsigned i = 0; i < 4; ++i)
+        pi[DOM1_LAT + i] = saved.domain[i];
+    ai[4] = saved.ai_rate;
+    ai[2] = saved.ai_control;
+    accu_probe_restore_video();
+    uint32_t mask = 0;
+    for (unsigned i = 0; i < 6; ++i)
+        mask |= (saved.mask & (1u << i) ? 2u : 1u) << (2 * i);
+    *mi_mask = mask;
+    sync_bus();
 }
 
 static bool configure_video(void)
@@ -328,10 +368,23 @@ static bool measure(struct trial *t, unsigned visible, unsigned align, unsigned 
 
 static void run(void)
 {
-    if (dfs_init(DFS_DEFAULT_LOCATION) == DFS_ESUCCESS)
-        report.source = dfs_rom_addr("/payload.bin") & 0x1fffffffu;
-    if (report.tv != TV_NTSC || !report.source || (report.source & 1) ||
-        dfs_rom_size("/payload.bin") != ASSET_BYTES || !wait_pi_idle() || (pi[REG_STATUS] & PI_ERROR)) {
+    static uint32_t source;
+    if (!wait_pi_idle() || (pi[REG_STATUS] & (PI_ERROR | PI_IRQ)) || (*mi & MI_PI)) {
+        report.failed = BAD_SETUP;
+        return;
+    }
+    if (!source) {
+        if (dfs_init(DFS_DEFAULT_LOCATION) == DFS_ESUCCESS && dfs_rom_size("/payload.bin") == ASSET_BYTES)
+            source = dfs_rom_addr("/payload.bin") & 0x1fffffffu;
+        /* The filesystem lookup used our idle PI. Leave its DMA IRQ clear
+         * before starting the independently observed transfers. */
+        if (wait_pi_idle() && pi[REG_STATUS] & PI_IRQ) {
+            pi[REG_STATUS] = PI_ACK;
+            sync_bus();
+        }
+    }
+    report.source = source;
+    if (!source || (source & 1) || (pi[REG_STATUS] & (DMA_BUSY | IO_BUSY | PI_ERROR | PI_IRQ)) || (*mi & MI_PI)) {
         report.failed = BAD_SETUP;
         return;
     }
@@ -345,20 +398,26 @@ static void run(void)
     const uint32_t saved_sr = cpu_status();
     masked_sr = (saved_sr & ~0xff01u) | CAUSE_IP2;
     set_cpu_status(masked_sr);
-    const uint32_t saved_mask = *mi_mask;
-    uint32_t saved_domain[4], saved_vi[VI_REGS], saved_ai_rate = ai[4], saved_ai_control = ai[2];
-    for (unsigned i = 0; i < VI_REGS; ++i)
-        saved_vi[i] = vi[i];
+    saved.mask = *mi_mask;
+    saved.ai_rate = ai[4];
+    saved.ai_control = ai[2];
+    saved.dram = pi[REG_DRAM];
+    saved.cart = pi[REG_CART];
     for (unsigned i = 0; i < 4; ++i)
-        saved_domain[i] = pi[DOM1_LAT + i];
-    if (!quiet_ai())
-        goto restore;
+        saved.domain[i] = pi[DOM1_LAT + i];
+    accu_probe_save_video();
+    accu_on_cleanup(restore);
+    if (!quiet_ai()) {
+        report.failed = BAD_SETUP;
+        return;
+    }
 
     *mi_mask = 0x555;
     pi[REG_STATUS] = PI_ACK;
     for (unsigned i = 0; i < 4; ++i)
         pi[DOM1_LAT + i] = domain[i];
     register_PI_handler(on_pi);
+    saved.registered = true;
     set_PI_interrupt(1);
     sync_bus();
     if (configure_video()) {
@@ -386,33 +445,19 @@ static void run(void)
     report.unexpected = unexpected;
     if (unexpected || (*mi & MI_PI))
         report.failed |= BAD_LATE_IRQ;
-    unregister_PI_handler(on_pi);
-
-restore:
-    if ((vi[0] & 3) && vi[9])
-        (void)wait_line(2);
-    vi[0] = 0;
-    for (unsigned i = 1; i < VI_REGS; ++i)
-        if (i != 4)
-            vi[i] = saved_vi[i];
-    vi[0] = saved_vi[0];
-    ai[4] = saved_ai_rate;
-    ai[2] = saved_ai_control;
-    for (unsigned i = 0; i < 4; ++i)
-        pi[DOM1_LAT + i] = saved_domain[i];
-    *mi_mask = 0x555;
-    uint32_t restore_mask = 0;
-    for (unsigned i = 0; i < 6; ++i)
-        restore_mask |= ((saved_mask >> i) & 1) << (2 * i + 1);
-    *mi_mask = restore_mask;
-    sync_bus();
-    set_cpu_status(saved_sr);
     if (report.completed != REPEATS * VIDEO_MODES * ALIGNMENTS * OBSERVERS)
         report.failed |= BAD_SETUP;
 }
 
-int main(void)
+static void test(struct accu_result *result)
 {
+    if (get_tv_type() != TV_NTSC) {
+        accu_skip(result, ACCU_SKIP_TARGETED);
+        return;
+    }
+    unexpected = 0;
+    FIXTURE_CLEAR(PROBE_WORKSPACE);
+    memset(&report, 0, sizeof report);
     report.magic = MAGIC;
     report.version = 1;
     report.tv = get_tv_type();
@@ -420,10 +465,13 @@ int main(void)
     report.first = FIRST;
     report.step = STEP;
     run();
-    data_cache_hit_writeback(&report, sizeof report);
     report.ready = 1;
-    data_cache_hit_writeback(&report, 16);
-    if (usb_initialize())
-        usb_write(DATATYPE_RAWBINARY, &report, sizeof report);
-    for (;;) {}
+    data_cache_hit_writeback(&report, sizeof report);
+    accu_probe_capture(PROBE_ID, &report, sizeof report);
+    accu_exact(result, report.failed, 0);
 }
+
+ACCU_TEST_TABLE(accu_pi_serial_tests) = {
+    ACCU_ON_DEMAND(ACCU_PI_SERIAL, "pi.serial-dma", test),
+    {0},
+};
