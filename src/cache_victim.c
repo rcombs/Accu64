@@ -1,0 +1,39 @@
+#include "cache_victim.h"
+#include "device_overlap.h"
+#include "rdp_vi.h"
+
+#include <libdragon.h>
+
+static volatile uint32_t *const vi = (void *)0xa4400000u;
+static volatile const uint32_t *const mi = (void *)0xa4300008u;
+static uint32_t saved_vi[14];
+
+static void restore(void)
+{
+    accu_vi_stop_scanout();
+    accu_overlap_ai_restore();
+    for (unsigned i = 1; i < 14; ++i)
+        vi[i] = i == 4 ? 0 : saved_vi[i];
+    vi[0] = saved_vi[0];
+    __asm__ volatile("sync" ::: "memory");
+}
+
+bool accu_cache_probe_claim(struct accu_result *result)
+{
+    if (*mi & 4) {
+        accu_skip(result, 1);
+        return false;
+    }
+    if (!accu_overlap_ai_claim(result))
+        return false;
+    for (unsigned i = 0; i < 14; ++i)
+        saved_vi[i] = vi[i];
+    accu_on_cleanup(restore);
+    C0_WRITE_STATUS(C0_STATUS() & ~1u);
+    return true;
+}
+
+ACCU_TEST_TABLE(accu_cache_victim_tests) = {
+    ACCU_ON_DEMAND(CACHE_VICTIM_FIRST, "cpu.dcache-victim-walk", accu_cache_walk),
+    {0},
+};

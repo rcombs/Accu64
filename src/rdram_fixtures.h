@@ -34,9 +34,21 @@ extern _Alignas(0x800) uint8_t accu_original_opaque[ACCU_ORIGINAL_OPAQUE_BYTES];
 
 enum {
     ACCU_probe_packet_OFFSET = 0xc0000, ACCU_probe_packet_BYTES = 0x40000,
+    ACCU_cache_probe_scan_OFFSET = 0x06800, ACCU_cache_probe_scan_BYTES = 0x25800,
+    ACCU_cache_probe_pcm_OFFSET = 0x2c000, ACCU_cache_probe_pcm_BYTES = 640,
+    ACCU_cache_probe_arena_OFFSET = 0x30000, ACCU_cache_probe_arena_BYTES = 0x8000,
+    ACCU_cache_probe_code_OFFSET = 0x38000, ACCU_cache_probe_code_BYTES = 0x400,
     ACCU_fill4_OFFSET = 0, ACCU_fill4_BYTES = 0x9b000,
 };
+ACCU_SCRATCH_CHECK(cache_probe_scan, 320 * 240 * sizeof(uint16_t), 64);
+ACCU_SCRATCH_CHECK(cache_probe_pcm, 640, 0x2000);
+ACCU_SCRATCH_CHECK(cache_probe_arena, 0x8000, 0x4000);
+ACCU_SCRATCH_CHECK(cache_probe_code, 0x400, 32);
 ACCU_SCRATCH_CHECK(probe_packet, 0x40000, 16);
+ACCU_SCRATCH_BEFORE(cache_probe_scan, cache_probe_pcm);
+ACCU_SCRATCH_BEFORE(cache_probe_pcm, cache_probe_arena);
+ACCU_SCRATCH_BEFORE(cache_probe_arena, cache_probe_code);
+ACCU_SCRATCH_BEFORE(cache_probe_code, probe_packet);
 ACCU_SCRATCH_BEFORE(fill4, probe_packet);
 
 /* Contention profiles. */

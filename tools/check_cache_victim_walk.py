@@ -14,6 +14,9 @@ AXES = (range(2), ("closed", "visible"), ("empty", "active"), range(3),
         ("clean", "dirty"), ("early", "late"), ("alternating", "grouped"))
 ROWS = tuple(product(*AXES))
 SIZE = HEADER.size + len(ROWS) * TRIAL.size
+STANDALONE_PLACEMENT = (0x80058000, 0x80050000, 0x4c040, 0x26800)
+SUITE_PLACEMENT = tuple(address + 0x180000 for address in STANDALONE_PLACEMENT)
+PLACEMENTS = (STANDALONE_PLACEMENT, SUITE_PLACEMENT)
 VI_NAMES = ("control", "origin", "width", "intr", "current", "burst", "v_sync",
             "h_sync", "leap", "h_start", "v_start", "v_burst", "x_scale", "y_scale")
 GUARD = 0x2784b6d1
@@ -85,8 +88,7 @@ def read_packets(path):
         raise ValueError(f"Expected {SIZE} or {2 * SIZE} bytes, got {len(raw)}")
     cases = {"dependent": decode(raw[:SIZE]), "preloaded": decode(raw[SIZE:])}
     for arm, data in cases.items():
-        if (data["code"], data["arena"], data["pcm"], data["scan"]) != (
-                0x80058000, 0x80050000, 0x4c040, 0x26800):
+        if (data["code"], data["arena"], data["pcm"], data["scan"]) not in PLACEMENTS:
             raise ValueError(f"{arm}: unexpected code or RDRAM placement")
     return cases
 

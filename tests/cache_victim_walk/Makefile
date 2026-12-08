@@ -14,9 +14,7 @@ endif
 N64_TOOLFLAGS += --size 2M
 
 .PHONY: all clean
-all: cache-victim-walk.z64
-
-build/cache-victim-walk.elf: build/guest.o build/walk.o
+all: cache-victim-dependency.z64
 
 cache-victim-dependency.z64: N64_LDFLAGS := -Tplacements.ld $(N64_LDFLAGS)
 build/cache-victim-dependency.elf: build/dependency_guest.o build/paired_walk.o placements.ld
@@ -66,6 +64,6 @@ build/history_work.o: admission_work.S
 	$(CC) -c $(ASFLAGS) -DACCU64_ADMISSION_HISTORY -MMD -MP -o $@ $<
 
 clean:
-	rm -rf build cache-victim-walk.z64 cache-victim-dependency.z64 cache-victim-window.z64 cache-victim-phase.z64 cache-victim-admission.z64 cache-victim-history.z64
+	rm -rf build cache-victim-dependency.z64 cache-victim-window.z64 cache-victim-phase.z64 cache-victim-admission.z64 cache-victim-history.z64
 
 -include build/*.d
