@@ -1,6 +1,9 @@
+#include "probe_capture.h"
+#include "probe_devices.h"
+#include "rdram_fixtures.h"
+
 #include <libdragon.h>
 #include <stdint.h>
-#include <usb.h>
 
 enum {
     MAGIC = 0x52564631, PHASES = 2, MODES = 2, VISITS = 4, CUTS = 3,
@@ -55,32 +58,33 @@ static const struct footprint footprints[] = {
 };
 
 #ifdef ACCU64_RDP_VISITS
-#define FETCH_ARENA __attribute__((section(".fetch_arena")))
 enum { OBS_VISITS = 2, READOUTS = 3, LANDMARKS = 5 };
 enum { SPARSE, CURSOR_ONLY, COLOR_DEPTH };
 /* Group 8, first cyan triangle, first cyan group, group 20, terminal END. */
 static const uint32_t offsets[LANDMARKS] = {5992, 9184, 9712, 14920, 17904};
 #elif defined(ACCU64_RDP_POST_SP)
-#define FETCH_ARENA __attribute__((section(".fetch_arena")))
 #elif defined(ACCU64_RDP_RETAINED)
-#define FETCH_ARENA __attribute__((section(".fetch_arena")))
 enum { READOUTS = 2, FIRST_POLL = 256, POLL_STEP = 256 };
 enum { MI_ONLY, MI_AND_CURRENT };
 #ifdef ACCU64_RDP_RETAINED_AA
 enum { AA_MODES = 2, AA_CONTROL_STEP = 1 << 8 };
 #endif
 #else
-#define FETCH_ARENA
 #endif
 
-static _Alignas(2048) struct {
+struct fetch_arena {
     _Alignas(2048) uint32_t list[LIST_WORDS];
     _Alignas(2048) uint32_t texture[2][TEX_WORDS];
     _Alignas(2048) uint32_t color[FRAME_WORDS + 2 * GUARD_COUNT];
     _Alignas(2048) uint32_t depth[FRAME_WORDS + 2 * GUARD_COUNT];
     _Alignas(2048) uint16_t scan[SCAN_WIDTH * SCAN_HEIGHT];
     _Alignas(64) uint32_t prime[64];
-} arena FETCH_ARENA;
+};
+enum { ARENA_PHYSICAL = 0x1b3000, ORIGINAL_PHYSICAL = 0x23000 };
+#define arena (*(struct fetch_arena *)(uintptr_t)(0x80000000u | ARENA_PHYSICAL))
+_Static_assert(ARENA_PHYSICAL >= (ACCU_SCRATCH_BASE & 0x1fffffffu) &&
+               ARENA_PHYSICAL + sizeof arena <= (ACCU_SCRATCH_BASE & 0x1fffffffu) + ACCU_PROBE_PACKET_OFFSET,
+               "Fetch fixture fits below RAW storage");
 static uint32_t ends[OFFERS];
 
 #ifdef ACCU64_RDP_UPLOAD_VISIBILITY
@@ -92,10 +96,16 @@ enum { PREFILL, AFTER_ONE, AFTER_TWO, AFTER_FOUR, TAG_STATES };
 static const struct { unsigned y, x, dummy_x; } watches[WATCHES] = {
     {12, 20, 4}, {16, 144, 0}, {49, 138, 10},
 };
-static _Alignas(2048) uint32_t high_color[FRAME_WORDS + 2 * GUARD_COUNT]
-    __attribute__((section(".fetch_color_high")));
-static _Alignas(2048) uint32_t high_depth[FRAME_WORDS + 2 * GUARD_COUNT]
-    __attribute__((section(".fetch_depth_high")));
+enum { HIGH_COLOR = 0x3bb800, HIGH_DEPTH = 0x3cc000 };
+#define high_color (*(uint32_t (*)[FRAME_WORDS + 2 * GUARD_COUNT])(uintptr_t)(0x80000000u | HIGH_COLOR))
+#define high_depth (*(uint32_t (*)[FRAME_WORDS + 2 * GUARD_COUNT])(uintptr_t)(0x80000000u | HIGH_DEPTH))
+_Static_assert(HIGH_COLOR >= ACCU_EXPANSION_FIXTURE_BASE &&
+               HIGH_COLOR + sizeof high_color <= HIGH_DEPTH &&
+               HIGH_DEPTH + sizeof high_depth <= ACCU_BASE_RAM_BYTES - 0x10000,
+               "Upper surfaces fit between the heap and base-RAM stack");
+_Static_assert(ARENA_PHYSICAL + offsetof(struct fetch_arena, color) + 0x200000 == HIGH_COLOR &&
+               ARENA_PHYSICAL + offsetof(struct fetch_arena, depth) + 0x200000 == HIGH_DEPTH,
+               "Reciprocal surface placement");
 static _Alignas(64) uint32_t prefix[20 + TRI_WORDS * DRAWS + 2];
 #endif
 
@@ -230,7 +240,7 @@ _Static_assert(sizeof(struct trial) == 560, "Retained trial layout");
 _Static_assert(sizeof(struct trial) == 600, "Trial layout");
 #endif
 
-static _Alignas(16) struct {
+struct rdp_vi_fetch_report {
     uint32_t magic, version, ready, failed, tv, attempted, complete, warm_complete,
              base, end, texture, color, depth, scan, group_count, step, first, offered,
 #ifdef ACCU64_RDP_RETAINED
@@ -257,7 +267,9 @@ static _Alignas(16) struct {
 #else
     struct trial trials[PHASES][VISITS][MODES];
 #endif
-} report;
+};
+#define report (*(struct rdp_vi_fetch_report *)ACCU_SCRATCH(probe_packet))
+_Static_assert(sizeof report <= ACCU_probe_packet_BYTES, "Probe packet scratch capacity");
 #ifdef ACCU64_RDP_VISITS
 _Static_assert(sizeof report == 31476, "Visit USB layout");
 #elif defined(ACCU64_RDP_POST_SP_DEPTH)
@@ -455,6 +467,20 @@ static uint32_t hash_words(const volatile uint32_t *data, unsigned words)
     return hash;
 }
 
+static uint32_t stream_hash(const volatile uint32_t *data, unsigned words)
+{
+    enum { FIRST_TEXTURE_ADDRESS = 13, GROUP_WORDS = 10 + TRI_WORDS * DRAWS };
+    uint32_t hash = 2166136261u;
+    for (unsigned i = 0; i < words; ++i) {
+        uint32_t word = data[i];
+        /* Keep the archived command fingerprint address-normalized. */
+        if (i >= FIRST_TEXTURE_ADDRESS && (i - FIRST_TEXTURE_ADDRESS) % GROUP_WORDS == 0)
+            word -= ARENA_PHYSICAL - ORIGINAL_PHYSICAL;
+        hash = (hash ^ word) * 16777619u;
+    }
+    return hash;
+}
+
 static void prepare(void)
 {
     for (unsigned i = 0; i < sizeof arena.scan / sizeof *arena.scan; ++i)
@@ -484,7 +510,7 @@ static void prepare(void)
     }
     command(&p, 0xe9000000, 0);
     ends[OFFERS - 1] = report.end = bus(p);
-    report.checksum = hash_words(arena.list, p - arena.list);
+    report.checksum = stream_hash(arena.list, p - arena.list);
     data_cache_hit_writeback(arena.list, (p - arena.list) * 4);
     data_cache_hit_writeback(arena.texture, sizeof arena.texture);
     data_cache_hit_writeback(arena.scan, sizeof arena.scan);
@@ -502,7 +528,7 @@ static void select_uploads(struct trial *r)
     }
     data_cache_hit_writeback(arena.list, report.end - report.base);
     sync_bus();
-    r->command_hash = hash_words(UncachedAddr(arena.list), (report.end - report.base) / 4);
+    r->command_hash = stream_hash(UncachedAddr(arena.list), (report.end - report.base) / 4);
 }
 #endif
 
@@ -1270,8 +1296,16 @@ static bool measure(struct trial *r, unsigned phase, bool visible)
     return !(r->failed & BAD_DP);
 }
 
-int main(void)
+static void test(struct accu_result *result)
 {
+    if (get_tv_type() != TV_NTSC) {
+        accu_skip(result, ACCU_SKIP_TARGETED);
+        return;
+    }
+    if (!accu_probe_claim_rdp_sp_video(result))
+        return;
+    accu_probe_clear_buffers(&arena, sizeof arena);
+    memset(&report, 0, sizeof report);
     report.magic = MAGIC;
 #ifdef ACCU64_RDP_VISITS
     report.version = 2;
@@ -1334,7 +1368,7 @@ int main(void)
     ) {
         report.failed = BAD_REGION;
     } else {
-        disable_interrupts();
+        C0_WRITE_STATUS(C0_STATUS() & ~1u);
         uint32_t saved_vi[VI_REGS], state[DEVICE_WORDS];
         for (unsigned i = 0; i < VI_REGS; ++i)
             saved_vi[i] = vi[i];
@@ -1497,12 +1531,10 @@ int main(void)
                 vi[i] = saved_vi[i];
         vi[0] = saved_vi[0];
         sync_bus();
-        enable_interrupts();
     }
     data_cache_hit_writeback(&report, sizeof report);
     report.ready = 1;
     data_cache_hit_writeback(&report, 16);
-    if (usb_initialize())
-        usb_write(DATATYPE_RAWBINARY, &report, sizeof report);
-    for (;;) {}
+    accu_probe_capture(PROBE_ID, &report, sizeof report);
+    accu_exact(result, report.failed, 0);
 }

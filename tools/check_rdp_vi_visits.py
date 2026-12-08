@@ -110,7 +110,7 @@ def verify(data):
     if (data["attempted"], data["complete"]) != (expected, expected):
         problems.append(f"{data['complete']}/{expected} completed")
     layout = tuple(data[k] for k in ("start", "end", "texture", "color", "depth", "scanout", "command_hash"))
-    if layout != (0x23000, 0x275f0, 0x2b000, 0x2b820, 0x3c020, 0x4c800, 0xc29d9ea7):
+    if layout[:6] not in fetch.FETCH_LAYOUTS or layout[6] != 0xc29d9ea7:
         problems.append("Original command range, buffers or command hash changed")
     for readout in READOUTS:
         problems.extend(f"{readout}: {failure}" for failure in fetch.functional(cohort(data, readout), ROWS))

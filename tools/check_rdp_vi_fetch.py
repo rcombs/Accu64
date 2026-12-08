@@ -24,6 +24,11 @@ VI_NAMES = ("control", "origin", "width", "intr", "current", "burst", "v_sync",
             "h_sync", "leap", "h_start", "v_start", "v_burst", "x_scale", "y_scale")
 SIZE = HEADER.size + (len(LINES) * VISITS + 1) * len(MODES) * TRIAL.size
 
+FETCH_LAYOUTS = (
+    (0x23000, 0x275f0, 0x2b000, 0x2b820, 0x3c020, 0x4c800),
+    (0x1b3000, 0x1b75f0, 0x1bb000, 0x1bb820, 0x1cc020, 0x1dc800),
+)
+
 
 def sample(words):
     lo, hi, end, current, status, mi, beam = words

@@ -8,7 +8,7 @@ from pathlib import Path
 import struct
 
 from check_rdp_vi_fetch import (
-    FIRST, HEADER, LINES, MI_DP, MODES, NTSC_RGBA16, OFFER_COUNT, STEP, VI_NAMES, subtract, union,
+    FETCH_LAYOUTS, FIRST, HEADER, LINES, MI_DP, MODES, NTSC_RGBA16, OFFER_COUNT, STEP, VI_NAMES, subtract, union,
 )
 from check_rdp_vi_retained import (
     EVENTS, FIRST_POLL, INTERVALS, POLL_STEP, READOUTS, TRIAL, VISITS,
@@ -164,9 +164,7 @@ def functional_issues(data):
 
 def cursor_issues(data):
     problems = []
-    if [data[k] for k in ("start", "end", "texture", "color", "depth", "scanout")] != [
-        0x23000, 0x275f0, 0x2b000, 0x2b820, 0x3c020, 0x4c800,
-    ]:
+    if tuple(data[k] for k in ("start", "end", "texture", "color", "depth", "scanout")) not in FETCH_LAYOUTS:
         problems.append("Changed physical placement")
     for aa, line, index, observer, mode in product(AA_CONTROLS, LINES, range(VISITS), READOUTS, MODES):
         row = data["aa_phases"][aa][line][index][observer][mode]

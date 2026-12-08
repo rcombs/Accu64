@@ -8,7 +8,7 @@ from pathlib import Path
 import struct
 
 from check_rdp_vi_fetch import (
-    FIRST, FREEZE, HEADER, LINES, MI_DP, OFFER_COUNT, STEP, VI_NAMES, functional, subtract, union,
+    FETCH_LAYOUTS, FIRST, FREEZE, HEADER, LINES, MI_DP, OFFER_COUNT, STEP, VI_NAMES, functional, subtract, union,
 )
 from check_rdp_vi_retained import FIRST_POLL, INTERVALS, POLL_STEP
 from check_rdp_vi_upload_cuts import COMMAND_HASHES, ROW, STREAMS, check_row, decode_trial
@@ -90,11 +90,11 @@ def decode(raw):
     return header, references, trials
 
 
-def references_issues(refs):
+def references_issues(refs, color=0x2b820, depth=0x3c020):
     problems = []
     baseline = refs["both_low"]["tags"]["nops"]
     for i, (placement, ref) in enumerate(refs.items()):
-        expected = 0x2b820 + (0x200000 if i & 2 else 0), 0x3c020 + (0x200000 if i & 1 else 0)
+        expected = color + (0x200000 if i & 2 else 0), depth + (0x200000 if i & 1 else 0)
         if (ref["color"], ref["depth"]) != expected:
             problems.append(f"{placement}: reciprocal address")
         for stream, codes in ref["tags"].items():
@@ -124,14 +124,13 @@ def check(header, refs, trials):
               for line in LINES}
     problems = functional(dict(header, phases=phases), len(ARMS), mode_windows=dict.fromkeys(STREAMS, 0))
     start, end = header["start"], header["end"]
-    if (start, end, header["texture"], header["color"], header["depth"], header["scanout"],
-            header["command_hash"]) != (0x23000, 0x275f0, 0x2b000, 0x2b820, 0x3c020, 0x4c800,
-                                        COMMAND_HASHES["uploads"]):
+    layout = (start, end, header["texture"], header["color"], header["depth"], header["scanout"])
+    if layout not in FETCH_LAYOUTS or header["command_hash"] != COMMAND_HASHES["uploads"]:
         problems.append("Changed parent command layout")
     warm = header["warmup"]["nops"]
     if (warm["color_hash"], warm["depth_hash"]) != (0x3f4095f7, 0x63a6b4a5):
         problems.append("Changed final frame hashes")
-    problems += references_issues(refs)
+    problems += references_issues(refs, header["color"], header["depth"])
     for stream, row in header["warmup"].items():
         problems += check_row(row, f"warmup {stream}", stream, "tmem", start, end)
         if row["sequence"] or row["depth_read"] is not None:

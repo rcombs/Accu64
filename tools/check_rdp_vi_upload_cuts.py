@@ -7,7 +7,7 @@ from pathlib import Path
 import struct
 
 from check_rdp_vi_fetch import (
-    FIRST, FREEZE, HEADER, LINES, MI_DP, OFFER_COUNT, STEP, VI_NAMES, functional, sample, subtract, union,
+    FETCH_LAYOUTS, FIRST, FREEZE, HEADER, LINES, MI_DP, OFFER_COUNT, STEP, VI_NAMES, functional, sample, subtract, union,
 )
 from check_rdp_vi_retained import FIRST_POLL, INTERVALS, POLL_STEP, TRIAL, VISITS, trial
 
@@ -122,9 +122,8 @@ def check(data):
               for line, visits in data["phases"].items()}
     problems = functional(dict(data, phases=phases), ARM_COUNT, mode_windows=dict.fromkeys(STREAMS, 0))
     start, end = data["start"], data["end"]
-    if (start, end, data["texture"], data["color"], data["depth"], data["scanout"], data["command_hash"]) != (
-        0x23000, 0x275f0, 0x2b000, 0x2b820, 0x3c020, 0x4c800, COMMAND_HASHES["uploads"]
-    ):
+    layout = (start, end, data["texture"], data["color"], data["depth"], data["scanout"])
+    if layout not in FETCH_LAYOUTS or data["command_hash"] != COMMAND_HASHES["uploads"]:
         problems.append("Changed addresses or original command hash")
     if (data["warmup"]["nops"]["color_hash"], data["warmup"]["nops"]["depth_hash"]) != (0x3f4095f7, 0x63a6b4a5):
         problems.append("Changed final frame hashes")

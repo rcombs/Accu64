@@ -1,8 +1,8 @@
-    .section .rodata.post_sp_rsp,"a",@progbits
+    .section .rodata.rdp_vi_pre_yield_rsp,"a",@progbits
     .set noreorder
     .balign 8
-    .globl post_sp_rsp, post_sp_rsp_end, pre_yield_resume
-post_sp_rsp:
+    .globl rdp_vi_pre_yield_rsp, rdp_vi_pre_yield_rsp_end, rdp_vi_pre_yield_resume
+rdp_vi_pre_yield_rsp:
     lw      $8, 4($0)       /* First mapped burst. */
     mtc0    $8, $9
 1:
@@ -20,11 +20,11 @@ post_sp_rsp:
     ori     $8, $0, 0x5000  /* Set SIG1 and SIG2 for a yielded BREAK. */
     mtc0    $8, $4
     break   0
-pre_yield_resume:
+rdp_vi_pre_yield_resume:
     lw      $8, 0($0)       /* Resume with the final mapped burst and FullSync. */
     mtc0    $8, $9
     ori     $8, $0, 0x4000  /* Set SIG2 for final completion. */
     mtc0    $8, $4
     break   0
     nop
-post_sp_rsp_end:
+rdp_vi_pre_yield_rsp_end:
