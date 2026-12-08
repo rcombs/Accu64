@@ -6,6 +6,30 @@ static uint16_t value(unsigned image, unsigned texel)
     return tags[image] | (texel << 1);
 }
 
+static bool check_banks(const struct split_probe *p, bool redirect, unsigned bank1_before,
+                        unsigned bank1_after)
+{
+    for (unsigned i = 0; i < 4; ++i)
+        if (p->source_before[i] || p->source_after[i])
+            return false;
+    if (p->output_guards[0] || p->output_guards[1])
+        return false;
+
+    unsigned split = TEXELS;
+    if (redirect) {
+        split = 0;
+        while (split < TEXELS && p->bank[0][split] == value(0, split))
+            ++split;
+        if (!split || split == TEXELS)
+            return false;
+    }
+    for (unsigned i = 0; i < TEXELS; ++i)
+        if (p->bank[0][i] != value(i < split ? 0 : 2, i) ||
+            p->bank[1][i] != value(i < split ? bank1_before : bank1_after, i))
+            return false;
+    return true;
+}
+
 static void inspect_sources(uint32_t errors[4])
 {
     for (unsigned i = 0; i < TEXELS; ++i)

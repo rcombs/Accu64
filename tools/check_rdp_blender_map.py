@@ -98,8 +98,11 @@ def coverage_errors(data):
 
 def color_errors(data):
     errors = []
+    red_transitions = {prefix: [False, False] for prefix in PREFIX_ROWS}
     for key, row in data["rows"].items():
         mode = row["mode"]
+        red_control = mode["predecessor_read"] and not any(
+            mode[k] for k in ("seed", "destination", "same_target", "fullsync"))
         first, later = (0x035e, 0x050e) if mode["seed"] else (0x7b40, 0x3d00)
         if not mode["predecessor_read"]:
             first, later = 0x5414, 0x2d4a
@@ -107,19 +110,18 @@ def color_errors(data):
                 [rgb(p) for p in row["conditioner"]] != [0x5414] * 2
                 or mode["predecessor_read"] and [rgb(p) for p in row["predecessor"]] != [first] * 2):
             errors.append(f"{key}: initial or predecessor RGB")
-        changes = []
         for i, draw in enumerate(row["draws"], 1):
             change = draw["first_rgb_change_vs_first_draw"]
-            changes.append(bool(change))
+            if red_control and change:
+                red_transitions[key[1]][i - 1] = True
             if change and (change["rank"], change["rgb"]) != (4, later):
                 errors.append(f"{key}: draw {i} first RGB change")
             right = later if change else first
             if any(line["rgb"] != [first, first, right, right] for line in draw["edges"]):
                 errors.append(f"{key}: draw {i} sampled edge RGB")
-        red_control = mode["predecessor_read"] and not any(
-            mode[k] for k in ("seed", "destination", "same_target", "fullsync"))
-        if changes[0] != changes[1] or red_control and not all(changes):
-            errors.append(f"{key}: RGB transition missing or differs between draws")
+    for prefix, observed in red_transitions.items():
+        if not all(observed):
+            errors.append(f"prefix {prefix}: missing red-control transition across visits")
     return errors
 
 

@@ -20,7 +20,10 @@ enum { VERSION = 1, MODES = 7, PHASES = 2, UPLOAD_WORDS = 24,
        TRIAL_BYTES = 4264, PACKET_BYTES = 59776 };
 #endif
 enum { DPC_START, DPC_END, DPC_CURRENT, DPC_STATUS, DPC_CLOCK, DPC_BUFBUSY, DPC_PIPEBUSY, DPC_TMEM };
-enum { BAD_START = 1, BAD_UPLOAD = 2, BAD_READBACK = 4, BAD_RDRAM = 8, BAD_MARKER = 16, BAD_PRIME = 32 };
+enum {
+    BAD_START = 1, BAD_UPLOAD = 2, BAD_READBACK = 4, BAD_RDRAM = 8,
+    BAD_MARKER = 16, BAD_PRIME = 32, BAD_TMEM = 64,
+};
 static const uint32_t pending = 0x740u, mi_dp = 0x20u, mi_sp = 1u;
 static const uint16_t prefill = 0x17de, guard = 0xdffe;
 
@@ -276,8 +279,35 @@ static bool submit(struct phase *p, const uint32_t *list, unsigned words)
     sync_bus();
     p->acknowledge = *mi;
     return p->fetch_hi && p->dp_hi && p->settled.start == start && p->settled.end == end &&
-           p->settled.current == end && !(p->settled.status & pending) &&
+           p->settled.current == end && !(p->settled.status & (pending | 2u)) &&
            (p->settled.mi & mi_dp) && !(p->acknowledge & mi_dp);
+}
+
+static uint16_t expected_pixel(const struct trial *r, unsigned i)
+{
+#ifdef ACCU64_LOADTILE_REVERSED_T
+    if (r->bits == 4)
+        return tag(r->seed, i); /* The reversed-T load leaves the primer intact. */
+#endif
+    const unsigned relative = i - 4 * r->tmem;
+    if (r->bits && relative < 16) {
+        const unsigned t = r->t + relative / 4;
+        const unsigned stride = r->bits == 16 ? 64 : 32;
+        return source_word(t * stride + ((relative % 4) ^ (2 * (t & 1))));
+    }
+#ifndef ACCU64_LOADTILE_REVERSED_T
+    if (r->bits == 4 && relative >= 16 && relative < 28) {
+        /* Three extra qwords rotate the last nominal qword by 1, 2 and 3 bytes. */
+        const unsigned t = r->t + 3, swap = 2 * (t & 1);
+        const unsigned byte = (2 * (relative % 4) + relative / 4 - 3) % 8;
+        const uint16_t first = source_word(t * 32 + ((byte / 2) ^ swap));
+        if (!(byte & 1))
+            return first;
+        const uint16_t next = source_word(t * 32 + ((((byte + 1) % 8) / 2) ^ swap));
+        return (uint16_t)((first << 8) | (next >> 8));
+    }
+#endif
+    return tag(r->seed, i);
 }
 
 static void read_pixels(struct trial *r)
@@ -295,6 +325,21 @@ static void read_pixels(struct trial *r)
         r->source_mismatches += s[GUARDS + i] != source_word(i);
     if (r->output_guards || r->source_mismatches)
         r->failure |= BAD_RDRAM;
+}
+
+static void score_pixels(void)
+{
+    for (unsigned index = 0; index < report.completed; ++index) {
+        struct trial *const r = &report.trial[index / SEEDS][index % SEEDS];
+        if (r->failure & (BAD_PRIME | BAD_UPLOAD | BAD_READBACK))
+            continue;
+        for (unsigned i = 0; i < TEXELS; ++i)
+            if (r->pixels[i] != expected_pixel(r, i)) {
+                r->failure |= BAD_TMEM;
+                report.failed |= BAD_TMEM;
+                break;
+            }
+    }
 }
 
 static bool quiet_ai(void)
@@ -392,6 +437,7 @@ static void test(struct accu_result *result)
         vi[0] = saved_vi;
         sync_bus();
         }
+    score_pixels();
     data_cache_hit_writeback(&report, sizeof report);
     report.ready = 1;
     data_cache_hit_writeback(&report, 16);

@@ -93,7 +93,10 @@ static unsigned run_probe(unsigned arm, struct split_probe *p)
         p->stage++;
     }
     inspect_sources(p->source_after);
-    return 0;
+    const bool redirect = arm == TILE_ONLY || arm == DOUBLE_NOP;
+    const unsigned bank1_before = arm <= TILE_ONLY ? 3 : arm == SECOND_ONLY ? 0 : 1;
+    const unsigned bank1_after = arm == TILE_ONLY ? 0 : bank1_before;
+    return check_banks(p, redirect, bank1_before, bank1_after) ? 0 : BAD_PIXELS;
 }
 
 static void test(struct accu_result *result)

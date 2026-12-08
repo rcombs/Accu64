@@ -269,6 +269,27 @@ static bool quiet_ai(void)
     return true;
 }
 
+static bool valid_width_witnesses(void)
+{
+    const struct window *prefix = &report.window[BEGIN], *main = &report.window[MAIN];
+    if (report.completed != WINDOWS || prefix->event[RAW_DP].sample.hi ||
+        !prefix->event[TERMINAL].sample.hi || !main->event[AFTER_LOAD].sample.hi ||
+        !main->event[AFTER_BURST].sample.hi)
+        return false;
+    for (unsigned i = MAIN; i < WINDOWS; ++i) {
+        const struct window *w = &report.window[i];
+        const uint32_t start = i == MAIN ? report.list : report.next;
+        const uint32_t end = i == MAIN ? report.list_end : report.next_end;
+        if (!w->event[ACCEPTED_END].sample.hi || !w->event[TERMINAL].sample.hi ||
+            !w->event[RAW_DP].sample.hi || w->last.start != start || w->last.end != end ||
+            w->last.current != end || (w->last.status & 0x742) || !(w->last.mi & 0x20))
+            return false;
+    }
+    const struct pixels *p = &report.pixels[MAIN];
+    return p->prefix == red && p->burst == green && p->tail == blue &&
+           p->successor == sentinel && report.pixels[SUCCESSOR].successor == yellow;
+}
+
 static void test(struct accu_result *result)
 {
     if (get_tv_type() != TV_NTSC) {
@@ -333,7 +354,9 @@ static void test(struct accu_result *result)
         }
         vi[0] = old_vi_control;
         sync_bus();
-        }
+    }
+    if (!report.failed && !valid_width_witnesses())
+        report.failed = 16;
     data_cache_hit_writeback(&report, sizeof report);
     report.ready = 1;
     data_cache_hit_writeback(&report, 16);

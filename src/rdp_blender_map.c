@@ -12,7 +12,7 @@ enum {
     DRAW_Y = 66, SECOND_Y = 80,
     SEED_X = 32, CONDITION_X = 8, SEED_Y = 92, SEED_W = 16, SEED_H = 4, SEED_BAND = 88,
     BLUE = 1, NEW_DEST = 2, IMAGE_READ = 4, SAME_TARGET = 8, FULLSYNC = 16,
-    ERR_SETUP = 1, ERR_MID = 2, ERR_FINAL = 4, ERR_PREDECESSOR = 8, ERR_GUARD = 16,
+    ERR_SETUP = 1, ERR_MID = 2, ERR_FINAL = 4, ERR_PREDECESSOR = 8, ERR_GUARD = 16, ERR_RGB = 32,
     LIMIT = 3000000, MI_DP = 0x20, DPC_BUSY = 0x742,
     GUARD = 0xe6bb, CONDITION_FILL = 0xa9a9,
 };
@@ -276,6 +276,36 @@ static void witnesses(struct trial *r, unsigned prefix, unsigned mode)
         r->failed |= ERR_GUARD;
 }
 
+static bool color_matches(const struct trial *r, unsigned mode)
+{
+    const bool read = mode & IMAGE_READ, blue = mode & BLUE;
+    const uint16_t first = read ? (blue ? 0x035e : 0x7b40) : 0x5414;
+    const uint16_t later = read ? (blue ? 0x050e : 0x3d00) : 0x2d4a;
+    for (unsigned i = 0; i < 2; ++i)
+        if ((r->first[i] & 0xfffe) != first || (r->conditioner[i] & 0xfffe) != 0x5414 ||
+            (read && (r->predecessor[i] & 0xfffe) != first))
+            return false;
+    for (unsigned draw = 0; draw < 2; ++draw) {
+        const bool change = r->first_change[draw] != UINT32_MAX;
+        if (!r->rgb_hash[draw] || r->coverage_high_clear[draw] ||
+            (change && (r->first_change[draw] != 4 || (r->change[draw] & 0xfffe) != later)))
+            return false;
+        for (unsigned row = 0; row < ROWS; ++row)
+            for (unsigned i = 0; i < SAMPLES; ++i)
+                if ((r->pixels[draw][row][i] & 0xfffe) != (change && i >= 2 ? later : first))
+                    return false;
+    }
+    return true;
+}
+
+static bool red_transition_observed(unsigned prefix, unsigned draw)
+{
+    for (unsigned visit = 0; visit < VISITS; ++visit)
+        if (report.runs[visit][prefix][IMAGE_READ].first_change[draw] != UINT32_MAX)
+            return true;
+    return false;
+}
+
 static bool run_trial(struct trial *r, unsigned prefix, unsigned mode)
 {
     const bool middle_irq = mode & FULLSYNC;
@@ -368,6 +398,19 @@ static void test(struct accu_result *result)
             report.failed |= ERR_SETUP;
         vi[0] = saved_vi;
         sync_bus();
+    }
+    if (!report.failed) {
+        for (unsigned visit = 0; visit < VISITS; ++visit)
+            for (unsigned prefix = 0; prefix < PREFIXES; ++prefix)
+                for (unsigned mode = 0; mode < MODES; ++mode)
+                    if (!color_matches(&report.runs[visit][prefix][mode], mode))
+                        report.failed |= ERR_RGB;
+        /* A red control can miss the transition on one draw in one visit.
+           Each draw must exhibit it across the reciprocal visits. */
+        for (unsigned prefix = 0; prefix < PREFIXES; ++prefix)
+            for (unsigned draw = 0; draw < 2; ++draw)
+                if (!red_transition_observed(prefix, draw))
+                    report.failed |= ERR_RGB;
     }
     data_cache_hit_writeback(&report, sizeof report);
     report.ready = 1;

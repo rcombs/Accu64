@@ -147,7 +147,8 @@ static unsigned run_probe(unsigned arm, struct split_probe *p)
         p->stage++;
     }
     inspect_sources(p->source_after);
-    return 0;
+    const bool redirect = !arm || (arm <= 6 && (arm - 1) % 3 == 0);
+    return check_banks(p, redirect, 3, 0) ? 0 : BAD_PIXELS;
 }
 
 static void test(struct accu_result *result)

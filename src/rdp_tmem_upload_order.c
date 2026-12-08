@@ -148,6 +148,24 @@ static unsigned probe(unsigned arm, struct probe *r)
             r->guard_errors += actual != guard;
     }
     inspect_sources(r->source_after);
+    for (unsigned i = 0; i < STAMP_COUNT; ++i)
+        if (r->source_before[i] || r->source_after[i])
+            return BAD_PIXELS;
+    if (r->guard_errors)
+        return BAD_PIXELS;
+    if (arm == COLD_DOUBLE)
+        return 0; /* Unseeded TMEM is an observation. */
+    unsigned prefix = arm == SENTINEL_ONLY ? 0 : PIXELS * PIXELS;
+    if (arm == SEEDED_DOUBLE || arm == PADDED_DOUBLE) {
+        prefix = 0;
+        while (prefix < PIXELS * PIXELS && r->texels[prefix] == before)
+            ++prefix;
+        if (!prefix || prefix == PIXELS * PIXELS)
+            return BAD_PIXELS;
+    }
+    for (unsigned i = 0; i < PIXELS * PIXELS; ++i)
+        if (r->texels[i] != (i < prefix ? before : sentinel_texel(i)))
+            return BAD_PIXELS;
     return 0;
 }
 
