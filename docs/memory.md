@@ -364,6 +364,39 @@ grade uses the store and sweep intervals separately. IDs 32–35
 remain the refresh-free quiet reference.
 [Console qualification](qualification.md#indexed-d-cache-writeback-and-invalidate-under-vi)
 
+## Cached word-pair issue
+
+The standalone `cached-word-pair.z64` times 64 unrolled pairs
+of cached word operations with CP0 Count. Each body executes
+256 instructions between the Count reads. The spaced control
+moves one of the two NOPs per pair between the operations and
+keeps the first operation in the same slot. Each assembly entry
+primes its own I-cache lines and both data lines before Count.
+Four visits reverse both the matrix and adjacency order.
+
+The matrix includes independent `LW→LW` on distinct words,
+independent `LW→SW` at three placements, dependent load address
+and store data, all three `SW→LW` placements, separate-line
+`SW→SW`, and an integer control. The data addresses are
+`80027480`, `80027484` and `800274A0`. The two same-word
+load/store directions alternate distinct store tags. The final
+loaded register identifies the previous tag in the load-first
+case and the latest tag in the store-first case.
+
+The checker verifies loaded registers, cached words, untouched
+neighbors and the backing arena after writeback. The guest
+blanks and stops VI and checks SP, DP, AI, PI and SI before
+and after the sweep. The JSON retains absolute Count stamps
+and signed adjacent-minus-spaced values. Timing checks can
+be enabled separately from the data checks.
+
+```sh
+gmake -C tests/cached_word_pair N64_INST=/path/to/pinned/libdragon
+python3 -B tools/check_cached_word_pair.py report.bin --check-timing --json decoded.json
+```
+
+[Console qualification](qualification.md#cached-word-pair-issue)
+
 ## Cached zero-fill across a VI H_START write
 
 The standalone probe fills 256 KiB through KSEG0 with an original

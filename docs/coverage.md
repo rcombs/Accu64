@@ -122,6 +122,7 @@ until it has been run under those conditions.
 | 600 | IPL3 compressed-loading prerequisite | PI RDRAM address readback during a cartridge DMA launched with a KSEG0 destination |
 | 699 | [Paired FR modes for COP1 packing](cpu.md#paired-fr-modes-for-cop1-packing) | Identical hot packing kernels under FR=0 and FR=1, signed dependency and operand contrasts, packed words and COP1 state restoration |
 | 700–763 | `reference-cache-cop1-n64-01/02` | Integer and COP1 memory timing with invalid, hot, clean-conflict and dirty-conflict lines, plus load, store and dirty-victim checks |
+| Standalone | [Cached word-pair issue](memory.md#cached-word-pair-issue) | Matched adjacent and spaced LW/SW pairs, address and data dependencies, same-word ordering, and backing guards |
 | Standalone | [Cached zero-fill across a VI H_START write](memory.md#cached-zero-fill-across-a-vi-h_start-write) | Matched blank, visible and closing arms, resident clean/dirty victims, fixed-size store cuts, closure cursor and separate cache drain |
 | Standalone | [First-pass cache timing under VI scanout](memory.md#first-pass-cache-timing-under-vi-scanout) | 0/16/48 independent issue slots per line, 8/16/24 KiB Count cuts and signed scanout/victim contrasts |
 | Standalone | [Cached-store crossing with H_START closed](memory.md#cached-store-crossing-with-h_start-closed) | Independent refresh and vertical-window controls, Count and beam cuts |
