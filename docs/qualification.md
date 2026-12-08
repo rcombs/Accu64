@@ -6022,9 +6022,14 @@ demands take 25–26 Count, with pre-demand AI_LEN 456 bytes. The
 strict paired comparison keeps this FIFO difference visible and
 excludes those samples from phase-matched residuals.
 
-The full default startup comparison records the existing #381
-graphics-yield failure on both candidates. This blocks the landing
-gate. Exact ROM and build pins, raw captures, signed comparisons
+A fresh cold build of main at `b1e16be` passes all 910 startup
+rows as expected. All 96 aged #1345 apertures on each candidate boot
+overlap the corresponding main apertures. Their final LW differences
+span −1…+1 Count. The existing #381 graphics-yield check passes on
+main and fails on both candidate startups. Its first two-yield arm
+takes 266,155–266,199 Count on main and 357,865–358,076 across the
+candidates. All other existing row outcomes agree. This blocks the
+landing gate. Exact ROM and build pins, raw captures, signed comparisons
 and full startup transcripts are in the `762d8f7d…` validation
 archive.
 [Fixture and decoder](memory.md#short-spacing-third-row-refill)
