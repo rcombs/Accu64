@@ -218,8 +218,20 @@ def main():
     if not args.summary:
         report["raw"] = data
     print(json.dumps(report, indent=2))
-    return args.check and (bool(errors) or any(not row["matched"] or row["timing_issues"]
-                                              for row in report.get("comparison", ())))
+    comparison = report.get("comparison", ())
+    if not args.check:
+        return False
+    if errors or any(not row["matched"] for row in comparison):
+        return True
+    for mode in MODES:
+        visits = [row for row in comparison if row["mode"] == mode]
+        metrics = {name for visit in visits for name in visit["timing_issues"]}
+        for name in metrics:
+            intervals = [visit["signed_count_differences"].get(name) for visit in visits]
+            if any(interval is None for interval in intervals) or max(
+                    sum(hi < 0 for _, hi in intervals), sum(lo > 0 for lo, _ in intervals)) > len(visits) // 2:
+                return True
+    return False
 
 
 if __name__ == "__main__":

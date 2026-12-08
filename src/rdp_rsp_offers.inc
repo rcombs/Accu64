@@ -3,6 +3,7 @@
 
 #include "probe_devices.h"
 #include "probe_capture.h"
+#include "probe_timing.h"
 #include "rdram_fixtures.h"
 
 #include "../tests/rdp_rsp_offers/producer.h"
@@ -35,6 +36,8 @@ static volatile const uint32_t *const pi = (void *)0xa4600010, *const si = (void
 extern const uint32_t producer_code[], producer_code_end[];
 
 static _Alignas(2048) struct {
+    /* Relocate the whole standalone layout by 0x180000 within device 0. */
+    uint8_t pad[0xc000];
     _Alignas(2048) uint32_t lower[NEXT_WORDS];
     _Alignas(2048) uint32_t upper[OLD_WORDS + NEXT_WORDS];
     _Alignas(64) uint32_t prime[64];
@@ -395,6 +398,147 @@ static void trial(struct trial *r, unsigned phase, bool visible, bool wrap, bool
     surfaces(r);
 }
 
+enum { CONSUMER_METRICS = 5, PRODUCER_METRICS = OFFER_COUNT + 1, METRICS = PRODUCER_METRICS + CONSUMER_METRICS };
+/* Signed Count envelopes from the two direct-console RSP offer captures. */
+static const struct signed_window absolute[PHASES][BINARY][BINARY][BINARY][METRICS] = {
+    [0][0][0][0] = {{-153, 571}, {2819, 3309}, {6147, 6633}, {9219, 9708}, {12035, 12522}},
+    [0][0][0][1] = {{-189, 551}, {2819, 3345}, {6147, 6673}, {9219, 9745}, {12035, 12558}},
+    [0][0][1][0] = {{-153, 472}, {2820, 3309}, {6147, 6636}, {9220, 9707}, {12036, 12520}},
+    [0][0][1][1] = {{-190, 553}, {2819, 3346}, {6147, 6674}, {9219, 9746}, {12035, 12559}},
+    [0][1][0][0] = {{-154, 491}, {2819, 3307}, {6147, 6638}, {9219, 9708}, {12036, 12526}, {927665, 930124}, {949169, 951627}, {924845, 927307}, {946351, 948811}, {20401, 22604}},
+    [0][1][0][1] = {{-190, 579}, {2819, 3346}, {6147, 6671}, {9219, 9745}, {12035, 12561}, {1044402, 1072464}, {1068977, 1097040}, {1041585, 1069615}, {1066160, 1094191}, {22448, 25678}},
+    [0][1][1][0] = {{-153, 490}, {2820, 3306}, {6147, 6637}, {9219, 9708}, {12035, 12528}, {927665, 942414}, {949170, 963916}, {924850, 939597}, {946356, 961099}, {20400, 22606}},
+    [0][1][1][1] = {{-190, 916}, {2703, 3586}, {5959, 6670}, {8999, 9743}, {12015, 12718}, {1044402, 1100579}, {1068976, 1125931}, {1041587, 1097571}, {1066162, 1122759}, {22450, 26702}},
+    [1][0][0][0] = {{-153, 472}, {2819, 3309}, {6147, 6634}, {9219, 9708}, {12035, 12522}},
+    [1][0][0][1] = {{-189, 552}, {2819, 3345}, {6148, 6673}, {9219, 9745}, {12035, 12558}},
+    [1][0][1][0] = {{-154, 473}, {2819, 3310}, {6147, 6637}, {9220, 9708}, {12035, 12521}},
+    [1][0][1][1] = {{-190, 552}, {2819, 3345}, {6147, 6674}, {9219, 9745}, {12035, 12558}},
+    [1][1][0][0] = {{-153, 490}, {2820, 3308}, {6147, 6639}, {9219, 9711}, {12035, 12525}, {928686, 930132}, {950190, 951628}, {925873, 927316}, {947376, 948813}, {20397, 22606}},
+    [1][1][0][1] = {{-190, 579}, {2819, 3343}, {6147, 6673}, {9219, 9744}, {12035, 12561}, {1044402, 1049936}, {1068978, 1074509}, {1041582, 1047120}, {1066158, 1071693}, {23472, 25677}},
+    [1][1][1][0] = {{-153, 490}, {2820, 3514}, {5982, 6635}, {9219, 9710}, {12035, 12524}, {927667, 960843}, {949173, 982349}, {924847, 958026}, {946353, 979532}, {20403, 23625}},
+    [1][1][1][1] = {{-190, 579}, {2819, 3346}, {6147, 6670}, {9219, 9744}, {12035, 12562}, {1044402, 1059149}, {1068977, 1083725}, {1041586, 1056332}, {1066161, 1080908}, {23471, 25677}},
+};
+static const struct signed_window scanout[PHASES][BINARY][CONSUMER_METRICS] = {
+    [0][0] = {{115299, 144799}, {117350, 147869}, {115300, 144770}, {117350, 147840}, {-155, 5276}},
+    [0][1] = {{101989, 172912}, {105062, 176760}, {101990, 172721}, {105063, 176403}, {-154, 6299}},
+    [1][0] = {{114277, 121245}, {117351, 124315}, {114275, 121247}, {117349, 124315}, {866, 5279}},
+    [1][1] = {{83559, 130457}, {86628, 133529}, {83560, 130461}, {86629, 133533}, {-150, 5274}},
+};
+
+static struct signed_window interval(const struct event *e, unsigned release)
+{
+    const unsigned lo = e->previous.count.lo > release ? e->previous.count.lo : release;
+    return (struct signed_window){lo, e->first.count.hi};
+}
+
+static struct signed_window difference(struct signed_window a, struct signed_window b)
+{
+    if (!a.hi || !b.hi)
+        return (struct signed_window){0, 0};
+    return (struct signed_window){a.lo - b.hi, a.hi - b.lo};
+}
+
+static void intervals(const struct trial *r, struct signed_window out[METRICS])
+{
+    const struct signed_window release = {r->release.lo, r->release.hi};
+    const struct signed_window final = interval(&r->offer[OFFER_COUNT - 1], release.lo);
+    const struct signed_window breaks = interval(&r->event[BREAK_EDGE], release.lo);
+    const struct signed_window terminal = interval(&r->event[TERMINAL], release.lo);
+    const struct signed_window irq = interval(&r->event[DP_EDGE], release.lo);
+    for (unsigned i = 0; i < OFFER_COUNT; ++i)
+        out[i] = difference(interval(&r->offer[i], release.lo), release);
+    out[OFFER_COUNT] = difference(breaks, release);
+    out[PRODUCER_METRICS] = difference(terminal, final);
+    out[PRODUCER_METRICS + 1] = difference(irq, final);
+    out[PRODUCER_METRICS + 2] = difference(terminal, breaks);
+    out[PRODUCER_METRICS + 3] = difference(irq, breaks);
+    out[PRODUCER_METRICS + 4] = difference(irq, terminal);
+}
+
+static bool valid_backlog(const struct trial *r)
+{
+    const uint32_t old_end = report.upper + report.old_bytes;
+    const uint32_t successor = r->wrap ? report.lower : old_end;
+    const uint32_t end = r->expected[OFFER_COUNT - 1];
+    bool pending = false;
+    for (unsigned i = 2; i < OFFER_COUNT; ++i) {
+        const struct state *s = &r->offer[i].first;
+        pending |= (s->status & PENDING) == PENDING && s->current >= report.upper && s->current < old_end;
+    }
+    if (r->wrap && !pending)
+        return false;
+    for (unsigned i = 0; i < CUTS; ++i) {
+        const struct state *s = &r->cuts[i];
+        const bool within = r->wrap
+            ? (s->current >= report.upper && s->current <= old_end) || (s->current >= successor && s->current < end)
+            : s->current >= report.upper && s->current < end;
+        if (!within || s->end != end || (s->mi & MI_DP))
+            return false;
+    }
+    return true;
+}
+
+static bool valid_timing(unsigned line, unsigned draw, unsigned wrap)
+{
+    struct signed_window timed[BINARY][METRICS][VISITS], contrast[CONSUMER_METRICS][VISITS];
+    for (unsigned v = 0; v < VISITS; ++v) {
+        const struct trial *pair = report.rows[v][line][draw][wrap];
+        struct signed_window a[METRICS], b[METRICS];
+        if (draw && (!valid_backlog(&pair[0]) || !valid_backlog(&pair[1])))
+            return false;
+        intervals(&pair[0], a);
+        intervals(&pair[1], b);
+        for (unsigned i = 0; i < METRICS; ++i) {
+            if ((draw || i < PRODUCER_METRICS) &&
+                ((!a[i].lo && !a[i].hi) || (!b[i].lo && !b[i].hi)))
+                return false;
+            timed[0][i][v] = a[i];
+            timed[1][i][v] = b[i];
+        }
+        for (unsigned i = 0; i < CONSUMER_METRICS; ++i)
+            contrast[i][v] = difference(b[PRODUCER_METRICS + i], a[PRODUCER_METRICS + i]);
+    }
+    for (unsigned i = 0; i < (draw ? METRICS : PRODUCER_METRICS); ++i)
+        for (unsigned visible = 0; visible < BINARY; ++visible)
+            if (!accu_probe_median_overlaps(timed[visible][i], VISITS, absolute[line][draw][wrap][visible][i]))
+                return false;
+    if (draw)
+        for (unsigned i = 0; i < CONSUMER_METRICS; ++i)
+            if (!accu_probe_median_overlaps(contrast[i], VISITS, scanout[line][wrap][i]))
+                return false;
+    return true;
+}
+
+static unsigned score(const struct trial *r, const struct trial *reference)
+{
+    unsigned failed = r->errors;
+    if ((r->previous_line & 0x3fe) != r->phase - 2 || (r->new_line & 0x3fe) != r->phase ||
+        r->line.hi != r->epoch || r->line.hi == r->line.lo || r->line.hi - r->line.lo >= 256 ||
+        r->h_start != (r->visible ? H_VISIBLE : 0))
+        failed |= BAD_BEAM;
+    if (r->release.lo < RELEASE || r->release.hi < r->release.lo || r->release.hi > 896 ||
+        (r->pre.mi & (MI_SP | MI_DP)) || (r->pre.sp & 0xd) != 1 || (r->pre.status & (BUSY | 3)) ||
+        r->settled.start != (r->wrap ? report.lower : report.upper) ||
+        (r->settled.mi & (MI_SP | MI_DP)) != (MI_SP | MI_DP) || (r->settled.status & (BUSY | 3)))
+        failed |= BAD_TIME;
+    for (unsigned i = 0; i < EVENTS; ++i)
+        if (!r->event[i].first.count.hi)
+            failed |= BAD_TIME;
+    for (unsigned i = 0; i < CUTS; ++i) {
+        const struct bracket count = r->cuts[i].count;
+        const unsigned slack = i == CUTS - 1 ? 1280 : 768;
+        if (count.lo < checkpoints[i] || count.hi < count.lo || count.hi > checkpoints[i] + slack)
+            failed |= BAD_TIME;
+    }
+    if (r->background != BG || r->background_z != Z_CLEAR || r->guards ||
+        r->upper_hash != reference->upper_hash || r->lower_hash != reference->lower_hash ||
+        r->color_hash != reference->color_hash || r->depth_hash != reference->depth_hash ||
+        r->old_color != reference->old_color || r->next_color != reference->next_color ||
+        r->old_z != reference->old_z || r->next_z != reference->next_z)
+        failed |= BAD_DATA;
+    return failed;
+}
+
 static void test(struct accu_result *result)
 {
     if (get_tv_type() != TV_NTSC) {
@@ -476,5 +620,21 @@ finish:
     data_cache_hit_writeback(&report, sizeof report);
     data_cache_hit_writeback(&report, sizeof report);
     accu_probe_capture(PROBE_ID, &report, sizeof report);
-    accu_exact(result, report.setup, 0);
+    unsigned failed = report.setup;
+    if (!failed) {
+        for (unsigned visit = 0; visit < VISITS; ++visit)
+            for (unsigned line = 0; line < PHASES; ++line)
+                for (unsigned draw = 0; draw < BINARY; ++draw)
+                    for (unsigned wrap = 0; wrap < BINARY; ++wrap)
+                        for (unsigned visible = 0; visible < BINARY; ++visible)
+                            failed |= score(&report.rows[visit][line][draw][wrap][visible],
+                                            &report.rows[0][0][draw][0][0]);
+        if (!failed)
+            for (unsigned line = 0; line < PHASES; ++line)
+                for (unsigned draw = 0; draw < BINARY; ++draw)
+                    for (unsigned wrap = 0; wrap < BINARY; ++wrap)
+                        if (!valid_timing(line, draw, wrap))
+                            failed |= BAD_TIME;
+    }
+    accu_exact(result, failed, 0);
 }

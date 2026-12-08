@@ -1,5 +1,6 @@
 #include "probe_devices.h"
 #include "probe_capture.h"
+#include "probe_timing.h"
 #include "rdram_fixtures.h"
 
 #include <libdragon.h>
@@ -12,6 +13,7 @@ enum {
     MI_DP = 0x20, MI_SP = 1, DPC_QUEUE = 0x742, SP_IDLE = 1, SP_STATE = 0xd,
     POLL_GAP = 72, LIMIT = 524288, GUARD = 0x091d,
     BAD_SETUP = 1, BAD_PRIMER = 2, BAD_IRQ = 4, BAD_CURSOR = 8, BAD_ACK = 16,
+    BAD_RESULT = 32, BAD_TIMING = 64,
 };
 
 static volatile uint32_t *const dp = (void *)0xa4100000u;
@@ -323,6 +325,35 @@ static void sweep(void)
         }
 }
 
+static unsigned score(void)
+{
+    /* NTSC bands from tests/rdp_late_fullsync/timing-reference-v2.json. */
+    static const struct signed_window bands[PROFILES] = {{53, 791}, {21354, 21601}};
+    struct signed_window timing[PROFILES][VISITS];
+    unsigned failed = 0;
+    for (unsigned visit = 0; visit < VISITS; ++visit)
+        for (unsigned profile = 0; profile < PROFILES; ++profile) {
+            const struct trial *full = &report.trials[visit][profile][0];
+            const struct trial *tile = &report.trials[visit][profile][1];
+            if (full->prefix_hash != tile->prefix_hash)
+                failed |= BAD_RESULT;
+            for (unsigned i = 0; i < TAILS; ++i) {
+                const struct trial *t = &report.trials[visit][profile][i];
+                /* STATUS is sampled before MI in the poll. Only the held
+                   snapshot is guaranteed to read STATUS after publication. */
+                if (t->pixel_errors || t->source_errors || t->settled.status != (i ? 0xa8 : 0x80) ||
+                    !!(t->settled.mi & MI_DP) == !!i)
+                    failed |= BAD_RESULT;
+            }
+            timing[profile][visit] = (struct signed_window){(int32_t)full->irq.lo - (int32_t)full->offer.hi,
+                                                           (int32_t)full->irq.hi - (int32_t)full->offer.lo};
+        }
+    for (unsigned profile = 0; profile < PROFILES; ++profile)
+        if (!accu_probe_median_overlaps(timing[profile], VISITS, bands[profile]))
+            failed |= BAD_TIMING;
+    return failed;
+}
+
 static void test(struct accu_result *result)
 {
     if (get_tv_type() != TV_NTSC) {
@@ -366,6 +397,8 @@ static void test(struct accu_result *result)
     vi[0] = saved_vi[0];
     sync_bus();
 
+    if (!report.failed)
+        report.failed |= score();
     report.ready = 1;
     data_cache_hit_writeback(&report, sizeof report);
     accu_probe_capture(ACCU_RDP_LATE_FULLSYNC, &report, sizeof report);

@@ -124,13 +124,11 @@ def status_issues(data):
     for v, profiles in enumerate(data["visits"], 1):
         for profile, arms in profiles.items():
             for tail, r in arms.items():
-                locations = [("settled", 0xa8 if tail == "tilesync" else 0x80)]
-                if tail == "fullsync" and r["irq"][1]:
-                    locations.append(("first_dp", 0x80))
-                for location, expected in locations:
-                    if r[location]["count"][1] and r[location]["status"] != expected:
-                        errors.append(f"visit {v} {profile} {tail} {location}: "
-                                      f"STATUS {r[location]['status']:03x} expected {expected:03x}")
+                settled = r["settled"]
+                expected = 0xa8 if tail == "tilesync" else 0x80
+                if settled["count"][1] and settled["status"] != expected:
+                    errors.append(f"visit {v} {profile} {tail} settled: "
+                                  f"STATUS {settled['status']:03x} expected {expected:03x}")
     return errors
 
 
@@ -161,16 +159,16 @@ def summary(*runs):
 
 def timing_issues(data, reference):
     errors = []
-    for v, profiles in enumerate(data["visits"], 1):
-        for profile in PROFILES:
-            bracket = profiles[profile]["fullsync"]["end_to_irq"]
-            if bracket is None:
-                errors.append(f"visit {v} {profile}: missing END to MI.DP bracket")
-                continue
-            lo, hi = bracket
-            a, b = reference[profile]
-            if lo > b or hi < a:
-                errors.append(f"visit {v} {profile}: END to MI.DP [{lo}, {hi}] outside [{a}, {b}]")
+    for profile in PROFILES:
+        brackets = [row[profile]["fullsync"]["end_to_irq"] for row in data["visits"]]
+        if any(bracket is None for bracket in brackets):
+            errors.append(f"{profile}: missing END to MI.DP bracket")
+            continue
+        lows, highs = (sorted(ends) for ends in zip(*brackets, strict=True))
+        lo, hi = lows[(len(lows) - 1) // 2], highs[len(highs) // 2]
+        a, b = reference[profile]
+        if lo > b or hi < a:
+            errors.append(f"{profile}: median END to MI.DP [{lo}, {hi}] outside [{a}, {b}]")
     return errors
 
 

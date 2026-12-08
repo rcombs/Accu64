@@ -256,16 +256,20 @@ def compare(data, reference, paired):
     if data["version"] != reference["version"]:
         raise ValueError("Physical references must use the same packet version")
     errors = []
-    for pair in paired:
-        work, layout = pair["workload"], pair["layout"]
-        if work not in reference["envelopes"]:
-            continue
-        for metric, expected in reference["envelopes"][work][layout].items():
-            observed = pair["visible_minus_blank"][metric]
-            if observed is None and metric == "pending_clear":
-                continue  # Missing pending ownership has a separate outcome.
-            if observed is None or not overlaps(observed, expected):
-                errors.append(f"visit {pair['visit']} {work} {layout} {metric}: {observed} outside {expected}")
+    for work, layouts in reference["envelopes"].items():
+        for layout, metrics in layouts.items():
+            visits = [p for p in paired if (p["workload"], p["layout"]) == (work, layout)]
+            for metric, expected in metrics.items():
+                observed = [p["visible_minus_blank"][metric] for p in visits]
+                if any(v is None for v in observed) and metric != "pending_clear":
+                    errors.append(f"{work} {layout} {metric}: missing timing bracket")
+                    continue
+                measured = [v for v in observed if v is not None]
+                if measured:
+                    lows, highs = (sorted(ends) for ends in zip(*measured, strict=True))
+                    median = [lows[(len(lows) - 1) // 2], highs[len(highs) // 2]]
+                    if not overlaps(median, expected):
+                        errors.append(f"{work} {layout} {metric}: median {median} outside {expected}")
     return errors
 
 

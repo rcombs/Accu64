@@ -3,6 +3,7 @@
 
 #include "probe_devices.h"
 #include "probe_capture.h"
+#include "probe_timing.h"
 #include "rdram_fixtures.h"
 
 #include <libdragon.h>
@@ -26,7 +27,7 @@ enum {
     END_TARGET = FIRST + GROUPS * STEP, SYNC_TARGET = END_TARGET + HOLD,
     LIMIT = 524288, PI_BUSY = 3, MI_DP = 0x20, DPC_UNSETTLED = 0x742,
     PAGE = 2048, GUARD_WORDS = 16, FRAME_WIDTH = 96, FRAME_HEIGHT = 6, VI_WORDS = 14,
-    GUARD = 0x13ce, BAD_SETUP = 1, BAD_DP = 2, BAD_DATA = 4, BAD_PACE = 8,
+    GUARD = 0x13ce, BAD_SETUP = 1, BAD_DP = 2, BAD_DATA = 4, BAD_PACE = 8, BAD_REFERENCE = 16,
     REPEATED = 1, PIPE_SYNC = 2,
 };
 enum { START, END, CURRENT, STATUS, CLOCK, BUF_BUSY, PIPE_BUSY, TMEM };
@@ -47,8 +48,9 @@ enum { AUXILIARY = 0x230b00, COMMANDS = 0x230b80, FRAME = 0x230dc0,
 enum { AUXILIARY = 0x223040, COMMANDS = 0x2230c0, FRAME = 0x223300,
        SEED = 0x223780, SOURCE = 0x224000 };
 #else
-enum { AUXILIARY = 0x226f40, COMMANDS = 0x226fc0, FRAME = 0x228000,
-       SEED = 0x228480, SOURCE = 0x228800 };
+/* Keep the 16-upload sweep on the original RDRAM device. */
+enum { AUXILIARY = 0x1a6f40, COMMANDS = 0x1a6fc0, FRAME = 0x1a8000,
+       SEED = 0x1a8480, SOURCE = 0x1a8800 };
 #endif
 #define auxiliary (*(uint32_t (*)[32])(accu_scratch + (AUXILIARY - (ACCU_SCRATCH_BASE & 0x1fffffffu))))
 #define commands (*(uint32_t (*)[2 * (DATA_QWORDS + 1)])(accu_scratch + (COMMANDS - (ACCU_SCRATCH_BASE & 0x1fffffffu))))
@@ -300,17 +302,25 @@ static void build_list(struct trial *r)
     data_cache_hit_writeback(commands, sizeof commands);
 }
 
-static inline __attribute__((always_inline)) struct sample observe(uint32_t epoch)
+static inline __attribute__((always_inline)) struct sample observe_window(uint32_t epoch, bool cursor_cut)
 {
     struct sample s;
     s.tick.lo = TICKS_READ() - epoch;
     s.current = dp[CURRENT];
+    if (cursor_cut)
+        s.tick.hi = TICKS_READ() - epoch;
     s.end = dp[END];
     s.status = dp[STATUS];
     s.mi = *mi;
     s.tmem = dp[TMEM];
-    s.tick.hi = TICKS_READ() - epoch;
+    if (!cursor_cut)
+        s.tick.hi = TICKS_READ() - epoch;
     return s;
+}
+
+static inline __attribute__((always_inline)) struct sample observe(uint32_t epoch)
+{
+    return observe_window(epoch, false);
 }
 
 static inline __attribute__((always_inline)) struct bracket extend(uint32_t epoch, uint32_t end)
@@ -348,6 +358,7 @@ static bool paced(struct trial *r)
     dp[START] = report.base;
     barrier();
     const uint32_t epoch = TICKS_READ();
+    struct sample cuts[CUTS];
     for (unsigned i = 0; i < OFFERS; ++i) {
         struct offer *const o = &r->offers[i];
         uint32_t target = FIRST + i * STEP;
@@ -355,44 +366,87 @@ static bool paced(struct trial *r)
         if (i == OFFERS - 1)
             target = final_target;
 #endif
-        o->end = report.base + 8 * (HEAD + i * GROUP_QWORDS);
+        const uint32_t end = report.base + 8 * (HEAD + i * GROUP_QWORDS);
         wait_until(epoch, target - LEAD);
-        o->before = observe(epoch);
+        const struct sample before = observe(epoch);
         wait_until(epoch, target);
-        o->write = extend(epoch, o->end);
-        if (o->write.hi > target + POLL || (o->before.mi & MI_DP))
+        const struct bracket write = extend(epoch, end);
+        if (i == OFFERS - 1) {
+            /* Sample the closest cut before writing the final offer record. */
+            wait_until(epoch, final_target + cut_offsets[0]);
+            cuts[0] = observe_window(epoch, true);
+        }
+        o->before = before;
+        o->write = write;
+        o->end = end;
+        if (write.hi > target + POLL)
             r->failed |= BAD_PACE;
+        if (before.mi & MI_DP)
+            r->failed |= BAD_DP;
     }
 
-    unsigned cut = 0;
-    r->data_current.lo = r->offers[OFFERS - 1].write.lo;
-    for (uint32_t target = final_target + POLL; target < sync_target - POLL; target += POLL) {
-        wait_until(epoch, target);
-        const struct sample s = observe(epoch);
+    unsigned cut = 1;
+    struct bracket data_current = {r->offers[OFFERS - 1].write.lo, 0};
 #ifdef LOAD_PIPE_PAIR
-        if (!r->data_current.hi) {
+    struct sample pending = {0}, done = {0};
+#endif
+    for (uint32_t target = final_target + POLL; target < sync_target - POLL; target += POLL) {
+        const bool first = target == final_target + cut_offsets[0];
+        const uint32_t next_cut = cut < CUTS ? final_target + cut_offsets[cut] : 0;
+        /* A full MMIO sample can run into the next slot. Reserve the slot
+           before each fixed cursor checkpoint for the checkpoint itself. */
+        if (target + POLL == next_cut)
+            continue;
+        struct sample s;
+        if (first) {
+            s = cuts[0];
+        } else {
+            wait_until(epoch, target);
+            s = observe_window(epoch, true);
+        }
+#ifdef LOAD_PIPE_PAIR
+        if (!data_current.hi) {
             if (s.current == report.data_end)
-                r->first_data_done = s;
+                done = s;
             else
-                r->last_data_pending = s;
+                pending = s;
         }
 #endif
-        record_edge(&r->data_current, s.current == report.data_end, s.tick);
+        record_edge(&data_current, s.current == report.data_end, s.tick);
         if (s.mi & MI_DP)
             r->failed |= BAD_DP;
-        if (cut < CUTS && target == final_target + cut_offsets[cut])
-            r->cuts[cut++] = s;
-        if (cut == CUTS && r->data_current.hi)
+        if (target == next_cut)
+            cuts[cut++] = s;
+        if (cut == CUTS && data_current.hi)
             break;
     }
+#ifndef LOAD_PIPE_SIZE
+    for (unsigned i = 0; i < cut; ++i) {
+#ifdef LOAD_PIPE_PAIR
+        const unsigned latest = cuts[i].tick.lo;
+#else
+        const unsigned latest = cuts[i].tick.hi;
+#endif
+        if (latest > final_target + cut_offsets[i] + POLL)
+            r->failed |= BAD_PACE;
+    }
+#endif
+    r->data_current = data_current;
+    memcpy(r->cuts, cuts, cut * sizeof cuts[0]);
+#ifdef LOAD_PIPE_PAIR
+    r->last_data_pending = pending;
+    r->first_data_done = done;
+#endif
     wait_until(epoch, sync_target - LEAD);
-    r->before_sync = observe(epoch);
-    if (!r->data_current.hi || r->before_sync.current != report.data_end ||
-        r->before_sync.end != report.data_end || (r->before_sync.mi & MI_DP))
+    const struct sample before_sync = observe(epoch);
+    if (!r->data_current.hi || before_sync.current != report.data_end ||
+        before_sync.end != report.data_end || (before_sync.mi & MI_DP))
         return false;
 
     wait_until(epoch, sync_target);
-    r->sync_offer = extend(epoch, report.sync_end);
+    const struct bracket sync_offer = extend(epoch, report.sync_end);
+    r->before_sync = before_sync;
+    r->sync_offer = sync_offer;
     if (r->sync_offer.hi > sync_target + POLL)
         r->failed |= BAD_PACE;
     r->sync_current.lo = r->raw_dp.lo = r->sync_offer.lo;
@@ -490,14 +544,157 @@ static void sweep(void)
             const unsigned index = p & 1 ? PROFILES * ARMS - 1 - slot : slot;
             const unsigned profile = index / ARMS, arm = index % ARMS;
             struct trial *const r = &report.trials[p][profile][arm];
-            r->sequence = 1 + p * PROFILES * ARMS + slot;
-            r->profile = profile;
-            r->arm = arm;
-            if (trial(r))
-                ++report.complete;
+            /* Retry an invalid CPU schedule only after a clean RDP drain,
+               readback and ACK. A device or payload failure is scored. */
+            for (unsigned attempt = 0; attempt < 4; ++attempt) {
+                memset(r, 0, sizeof *r);
+                r->sequence = 1 + p * PROFILES * ARMS + slot;
+                r->profile = profile;
+                r->arm = arm;
+                const bool complete = trial(r);
+                if (complete && r->failed == BAD_PACE && attempt != 3)
+                    continue;
+                report.complete += complete;
+                break;
+            }
             report.failed |= r->failed;
         }
 }
+
+#if !defined(LOAD_PIPE_STATUS) && !defined(LOAD_PIPE_SIZE)
+/* Original-console bands from tests/rdp_load_pipe. */
+#ifdef LOAD_PIPE_PAIR
+static const struct signed_window latency[PROFILES][2] = {
+    {{73, 564}, {67, 568}},
+    {{-309, 196}, {-311, 191}},
+};
+#else
+static const struct signed_window unread[PROFILES][2][CUTS] = {
+    {{{1760, 1840}, {1760, 1760}, {1536, 1776}, {1296, 1296}},
+     {{1760, 2064}, {1760, 1760}, {1760, 1776}, {1456, 1536}}},
+    {{{2544, 2544}, {2544, 2544}, {2304, 2544}, {2320, 2320}},
+     {{2544, 2544}, {2544, 2544}, {2544, 2544}, {2320, 2320}}},
+};
+static const struct signed_window latency[PROFILES][2] = {
+    {{4810, 5303}, {5307, 5939}},
+    {{10315, 10937}, {10696, 11310}},
+};
+#endif
+
+static bool valid_schedule(const struct trial *r, unsigned final_target)
+{
+    uint32_t previous = report.base;
+    for (unsigned i = 0; i < OFFERS; ++i) {
+        const struct offer *o = &r->offers[i];
+        const unsigned target = i == OFFERS - 1 ? final_target : FIRST + i * STEP;
+        if (o->before.tick.lo < target - LEAD || o->before.tick.hi < o->before.tick.lo ||
+            o->write.lo < target || o->write.lo < o->before.tick.hi || o->write.hi < o->write.lo ||
+            o->write.hi > target + POLL || (o->before.mi & MI_DP) || (o->before.status & 2))
+            return false;
+        if (i) {
+            if (o->before.end != r->offers[i - 1].end || o->before.current < previous ||
+                o->before.current > o->before.end || (o->before.current & 7))
+                return false;
+            previous = o->before.current;
+        }
+    }
+    uint32_t prior_count = r->offers[OFFERS - 1].write.hi;
+    for (unsigned i = 0; i < CUTS; ++i) {
+        const struct sample *s = &r->cuts[i];
+        const unsigned target = final_target + cut_offsets[i];
+#ifdef LOAD_PIPE_PAIR
+        const unsigned latest = s->tick.lo;
+#else
+        const unsigned latest = s->tick.hi;
+#endif
+        if (s->end != report.data_end || (s->mi & MI_DP) || (s->status & 2) ||
+            s->current < previous || s->current > s->end || (s->current & 7) ||
+            s->tick.lo < target || s->tick.lo < prior_count || s->tick.hi < s->tick.lo ||
+            latest > target + POLL)
+            return false;
+        previous = s->current;
+        prior_count = s->tick.hi;
+    }
+    const struct sample *before = &r->before_sync, *done = &r->terminal;
+    if (before->tick.lo < prior_count || r->data_current.lo < r->offers[OFFERS - 1].write.lo ||
+        r->data_current.hi < r->data_current.lo || r->data_current.hi > before->tick.hi ||
+        r->sync_offer.lo < before->tick.hi || r->sync_offer.lo < final_target + HOLD ||
+        r->sync_offer.hi < r->sync_offer.lo || r->sync_offer.hi > final_target + HOLD + POLL ||
+        r->sync_current.lo < r->sync_offer.lo || r->sync_current.hi < r->sync_current.lo ||
+        r->sync_current.hi > done->tick.hi || r->raw_dp.lo < r->sync_offer.lo ||
+        r->raw_dp.hi < r->raw_dp.lo || r->raw_dp.hi > done->tick.hi)
+        return false;
+#ifdef LOAD_PIPE_PAIR
+    const struct sample *pending = &r->last_data_pending, *fetched = &r->first_data_done;
+    if (fetched->end != report.data_end || fetched->current != report.data_end ||
+        (fetched->mi & MI_DP) || (fetched->status & 2) ||
+        fetched->tick.hi != r->data_current.hi || fetched->tick.lo > fetched->tick.hi ||
+        fetched->tick.lo < r->offers[OFFERS - 1].write.hi ||
+        (pending->tick.hi && (pending->end != report.data_end ||
+         pending->current < report.base || pending->current >= pending->end || (pending->current & 7) ||
+         (pending->mi & MI_DP) || (pending->status & 2) || pending->tick.lo != r->data_current.lo ||
+         pending->tick.lo < r->offers[OFFERS - 1].write.hi || pending->tick.hi > fetched->tick.lo)))
+        return false;
+#endif
+    return true;
+}
+
+static bool within_reference(unsigned profile, unsigned pipe)
+{
+    struct signed_window delay[PASSES];
+#ifndef LOAD_PIPE_PAIR
+    struct signed_window backlog[CUTS][PASSES];
+#endif
+    for (unsigned p = 0; p < PASSES; ++p) {
+        const struct trial *const single = &report.trials[p][profile][2 * pipe], *const repeat = single + 1;
+        const struct offer *a = &single->offers[OFFERS - 1], *b = &repeat->offers[OFFERS - 1];
+#ifdef LOAD_PIPE_PAIR
+        const int32_t delta = (int32_t)a->before.current - (int32_t)b->before.current;
+        if (delta != (profile ? 0 : 16))
+            return false;
+#else
+        for (unsigned i = 0; i < CUTS; ++i) {
+            const int32_t delta = (int32_t)single->cuts[i].current - (int32_t)repeat->cuts[i].current;
+            backlog[i][p] = (struct signed_window){delta, delta};
+        }
+#endif
+        const int32_t lo = ((int32_t)repeat->data_current.lo - (int32_t)b->write.hi) -
+                           ((int32_t)single->data_current.hi - (int32_t)a->write.lo);
+        const int32_t hi = ((int32_t)repeat->data_current.hi - (int32_t)b->write.lo) -
+                           ((int32_t)single->data_current.lo - (int32_t)a->write.hi);
+        delay[p] = (struct signed_window){lo, hi};
+    }
+#ifndef LOAD_PIPE_PAIR
+    for (unsigned i = 0; i < CUTS; ++i)
+        if (!accu_probe_median_overlaps(backlog[i], PASSES, unread[profile][pipe][i]))
+            return false;
+#endif
+    return accu_probe_median_overlaps(delay, PASSES, latency[profile][pipe]);
+}
+
+static unsigned score(void)
+{
+    unsigned failed = 0;
+    for (unsigned p = 0; p < PASSES; ++p)
+        for (unsigned profile = 0; profile < PROFILES; ++profile) {
+            const struct trial *arms = report.trials[p][profile];
+#ifdef LOAD_PIPE_PAIR
+            const unsigned final_target = FIRST + STEP + second_gap[profile];
+#else
+            const unsigned final_target = END_TARGET;
+#endif
+            for (unsigned arm = 0; arm < ARMS; ++arm)
+                if (!valid_schedule(&arms[arm], final_target))
+                    failed |= BAD_PACE;
+        }
+    if (!failed)
+        for (unsigned profile = 0; profile < PROFILES; ++profile)
+            for (unsigned pipe = 0; pipe < 2; ++pipe)
+                if (!within_reference(profile, pipe))
+                    failed |= BAD_REFERENCE;
+    return failed;
+}
+#endif
 
 static void test(struct accu_result *result)
 {
@@ -510,7 +707,11 @@ static void test(struct accu_result *result)
     accu_probe_clear_buffers(auxiliary, SOURCE + sizeof source_page - AUXILIARY);
     memset(&report, 0, sizeof report);
     report.magic = MAGIC;
+#ifdef LOAD_PIPE_STATUS
     report.version = 1;
+#else
+    report.version = 2; /* Data cuts bracket CURRENT alone. */
+#endif
     report.tv = get_tv_type();
     report.base = PhysicalAddr(commands);
     report.data_end = report.base + DATA_QWORDS * 8;
@@ -551,5 +752,10 @@ static void test(struct accu_result *result)
     data_cache_hit_writeback(&report, 16);
     data_cache_hit_writeback(&report, sizeof report);
     accu_probe_capture(PROBE_ID, &report, sizeof report);
-    accu_exact(result, report.failed, 0);
+    unsigned failed = report.failed;
+#if !defined(LOAD_PIPE_STATUS) && !defined(LOAD_PIPE_SIZE)
+    if (!failed)
+        failed = report.complete == PASSES * PROFILES * ARMS ? score() : BAD_SETUP;
+#endif
+    accu_exact(result, failed, 0);
 }

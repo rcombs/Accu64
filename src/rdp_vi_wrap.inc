@@ -3,6 +3,7 @@
 
 #include "probe_devices.h"
 #include "probe_capture.h"
+#include "probe_timing.h"
 #include "rdram_fixtures.h"
 
 #include <libdragon.h>
@@ -35,6 +36,8 @@ static volatile const uint32_t *const mi = (void *)0xa4300008, *const sp = (void
 static volatile const uint32_t *const si = (void *)0xa4800018, *const pi = (void *)0xa4600010;
 
 static _Alignas(2048) struct {
+    /* Relocate the whole standalone layout by 0x180000 within device 0. */
+    uint8_t pad[0x12000];
     _Alignas(2048) uint32_t lower[LOWER_WORDS];
     _Alignas(2048) uint32_t upper[UPPER_WORDS + LOWER_WORDS];
     _Alignas(2048) uint16_t texture[2][TILE_TEXELS];
@@ -398,6 +401,140 @@ static void trial(struct trial *r, unsigned workload, bool wrap, bool visible)
     surfaces(r);
 }
 
+enum { METRICS = EVENTS + 2 };
+/* Visible minus blank Count envelopes from the two version 2 console captures. */
+static const struct signed_window scanout[WORKLOADS][LAYOUTS][METRICS] = {
+    [DRAW][LINEAR] = {{0, 0}, {22202, 37705}, {47290, 75336}, {49340, 75847}, {24180, 38276}, {-132, 2697}},
+    [DRAW][WRAP] = {{22421, 23640}, {22421, 23640}, {47264, 48716}, {49561, 51015}, {23935, 25743}, {1403, 2953}},
+    [TEX_WIDE][LINEAR] = {{0, 0}, {12726, 21321}, {25015, 41285}, {26041, 42568}, {11637, 20618}, {119, 2435}},
+    [TEX_WIDE][WRAP] = {{12691, 13642}, {12691, 13642}, {24979, 25933}, {25758, 26953}, {11385, 13186}, {120, 1930}},
+    [TEX_SHORT][LINEAR] = {{0, 0}, {8377, 9803}, {17075, 18250}, {17851, 18760}, {7795, 9354}, {-139, 1418}},
+    [TEX_SHORT][WRAP] = {{5526, 9548}, {5526, 9548}, {10643, 18249}, {11162, 19017}, {4468, 9349}, {-135, 1419}},
+    [TEX_Z_WIDE][LINEAR] = {{0, 0}, {11701, 13132}, {24504, 25926}, {25274, 26949}, {11893, 13706}, {121, 1669}},
+    [TEX_Z_WIDE][WRAP] = {{11677, 13134}, {11677, 13134}, {24740, 25929}, {25764, 26951}, {11892, 13960}, {123, 1928}},
+    [TEX_Z_SHORT][LINEAR] = {{0, 0}, {8121, 9291}, {17077, 18250}, {17593, 19014}, {8306, 9862}, {-137, 1418}},
+    [TEX_Z_SHORT][WRAP] = {{4264, 9034}, {4520, 9034}, {9626, 18251}, {10151, 18763}, {4216, 9869}, {-137, 1414}},
+    [FILL_WIDE][LINEAR] = {{0, 0}, {7608, 13130}, {14520, 24909}, {15034, 25414}, {6264, 12423}, {-398, 1414}},
+    [FILL_WIDE][WRAP] = {{7573, 8265}, {7573, 8265}, {14741, 15693}, {15002, 15941}, {6516, 8082}, {-398, 908}},
+    [FILL_SHORT][LINEAR] = {{0, 0}, {4277, 4945}, {8884, 9802}, {9400, 10056}, {3949, 5514}, {-390, 1163}},
+    [FILL_SHORT][WRAP] = {{2711, 4939}, {2441, 4940}, {5524, 9802}, {5527, 10058}, {2168, 5513}, {-643, 1153}},
+};
+
+static struct signed_window difference(struct signed_window a, struct signed_window b)
+{
+    if ((!a.lo && !a.hi) || (!b.lo && !b.hi))
+        return (struct signed_window){0, 0};
+    return (struct signed_window){a.lo - b.hi, a.hi - b.lo};
+}
+
+static void intervals(const struct trial *r, unsigned work, bool wrap, struct signed_window out[METRICS])
+{
+    const uint32_t old_end = report.upper + (work == SHORT ? 8 : report.upper_bytes);
+    const uint32_t successor = wrap ? report.lower : old_end;
+    const uint32_t end = successor + (work == SHORT ? 8 : report.lower_bytes);
+    const struct signed_window first_offer = {r->write[OLD_END].lo, r->write[OLD_END].hi};
+    struct signed_window edge[EVENTS];
+    for (unsigned i = 0; i < EVENTS; ++i) {
+        const struct state *prev = &r->event[i].before;
+        const bool already[] = {
+            !(prev->status & PENDING),
+            prev->current >= successor + (wrap ? 0 : 8) && prev->current <= end,
+            prev->current == end,
+            prev->raw_mi & MI_DP,
+        };
+        const unsigned lo = prev->time.lo > r->write[NEW_END].lo ? prev->time.lo : r->write[NEW_END].lo;
+        edge[i] = already[i] || !r->event[i].after.time.hi ? (struct signed_window){0, 0}
+            : (struct signed_window){lo, r->event[i].after.time.hi};
+        out[i] = difference(edge[i], first_offer);
+    }
+    out[EVENTS] = difference(edge[TERMINAL], edge[ENTER]);
+    out[EVENTS + 1] = difference(edge[RAW_DP], edge[TERMINAL]);
+}
+
+static bool valid_timing(unsigned work, unsigned layout)
+{
+    if (work == SHORT || work == NOP)
+        return true;
+    struct signed_window deltas[METRICS][VISITS];
+    for (unsigned v = 0; v < VISITS; ++v) {
+        const struct trial *pair = report.trials[v][work][layout];
+        struct signed_window blank[METRICS], visible[METRICS];
+        intervals(&pair[0], work, layout == WRAP, blank);
+        intervals(&pair[1], work, layout == WRAP, visible);
+        for (unsigned i = 0; i < METRICS; ++i)
+            deltas[i][v] = difference(visible[i], blank[i]);
+    }
+    for (unsigned i = 0; i < METRICS; ++i) {
+        const struct signed_window band = scanout[work][layout][i];
+        if (!band.lo && !band.hi)
+            continue;
+        unsigned count = 0;
+        for (unsigned v = 0; v < VISITS; ++v) {
+            const struct signed_window delta = deltas[i][v];
+            if (delta.lo || delta.hi)
+                deltas[i][count++] = delta;
+            else if (i != CLEAR)
+                return false;
+        }
+        if (count && !accu_probe_median_overlaps(deltas[i], count, band))
+            return false;
+    }
+    return true;
+}
+
+static bool valid_trial(const struct trial *r, unsigned work, bool wrap, bool visible)
+{
+    const uint32_t old_end = report.upper + (work == SHORT ? 8 : report.upper_bytes);
+    const uint32_t successor = wrap ? report.lower : old_end;
+    const uint32_t end = successor + (work == SHORT ? 8 : report.lower_bytes);
+    const struct state *before = &r->state[BEFORE_NEXT], *start = &r->state[AFTER_START];
+    const struct state *cut = &r->state[AFTER_NEXT], *done = &r->state[SETTLED];
+    const uint32_t launch = r->epoch - r->align_lo;
+    if (r->errors || !launch || launch > 256 || r->h_start != (visible ? H_VISIBLE : 0) ||
+        (r->mode_line & 0x3fe) != 522 || (r->line_before & 0x3fe) != LINE - 2 ||
+        (r->line_after & 0x3fe) != LINE || before->end != old_end || before->start != report.upper ||
+        cut->end != end || done->start != (wrap ? successor : report.upper) ||
+        done->end != end || done->current != end || (done->status & (BUSY | FREEZE)) ||
+        ((before->raw_mi | start->raw_mi | done->raw_mi | r->ack) & (MI_DP | 1)) ||
+        ((before->status | start->status | cut->status) & FREEZE) ||
+        (r->sp_before & 0xd) != 1 || (r->sp_after & 0xd) != 1 ||
+        (work == SHORT && (before->current != old_end || (cut->status & PENDING))))
+        return false;
+    for (unsigned i = 0; i < WRITES; ++i)
+        if (r->write[i].lo < deadlines[i] || r->write[i].hi < r->write[i].lo ||
+            r->write[i].hi > deadlines[i] + 256)
+            return false;
+    for (unsigned i = 0; i < EVENTS; ++i)
+        if (!r->event[i].after.time.hi)
+            return false;
+    if (wrap && work >= DRAW &&
+        ((start->status & PENDING) != 0x400 || (cut->status & PENDING) != PENDING ||
+         cut->start != successor || (cut->raw_mi & MI_DP) ||
+         cut->current < report.upper || cut->current >= old_end))
+        return false;
+    if (r->guards || r->background != BG || r->background_z != FAR_Z)
+        return false;
+    if (work == SHORT || work == NOP) {
+        if (r->old_color != BG || r->next_color != BG)
+            return false;
+    } else if (r->old_color == BG || r->next_color == BG || r->old_color == r->next_color) {
+        return false;
+    }
+    if (work == DRAW) {
+        if (r->old_z == FAR_Z || r->next_z == FAR_Z)
+            return false;
+    } else if (r->old_z != FAR_Z || r->next_z != FAR_Z ||
+               r->depth_hash != report.trials[0][NOP][LINEAR][0].depth_hash) {
+        return false;
+    }
+    const struct trial *reference = &report.trials[0][work][LINEAR][0];
+    return r->upper_hash == reference->upper_hash && r->lower_hash == reference->lower_hash &&
+           r->texture_hash == reference->texture_hash && r->color_hash == reference->color_hash &&
+           r->depth_hash == reference->depth_hash && r->old_color == reference->old_color &&
+           r->next_color == reference->next_color && r->old_z == reference->old_z &&
+           r->next_z == reference->next_z;
+}
+
 static void test(struct accu_result *result)
 {
     if (get_tv_type() != TV_NTSC) {
@@ -458,5 +595,26 @@ export:
     report.ready = 1;
     data_cache_hit_writeback(&report, sizeof report);
     accu_probe_capture(PROBE_ID, &report, sizeof report);
-    accu_exact(result, report.setup, 0);
+    unsigned failed = report.setup;
+    if (!failed) {
+        for (unsigned p = 0; p < VISITS; ++p)
+            for (unsigned work = 0; work < WORKLOADS; ++work)
+                for (unsigned layout = 0; layout < LAYOUTS; ++layout)
+                    for (unsigned visible = 0; visible < VIDEOS; ++visible)
+                        if (!valid_trial(&report.trials[p][work][layout][visible], work, layout, visible))
+                            ++failed;
+        if (!failed)
+            for (unsigned work = 0; work < WORKLOADS; ++work)
+                for (unsigned layout = 0; layout < LAYOUTS; ++layout)
+                    if (!valid_timing(work, layout))
+                        ++failed;
+        for (unsigned shape = 0; shape < 2; ++shape) {
+            const struct trial *a = &report.trials[0][TEX_WIDE + shape][LINEAR][0];
+            const struct trial *b = &report.trials[0][TEX_Z_WIDE + shape][LINEAR][0];
+            failed += a->color_hash != b->color_hash || a->depth_hash != b->depth_hash ||
+                      a->old_color != b->old_color || a->next_color != b->next_color ||
+                      a->old_z != b->old_z || a->next_z != b->next_z;
+        }
+    }
+    accu_exact(result, failed, 0);
 }

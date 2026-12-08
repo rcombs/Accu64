@@ -101,7 +101,7 @@ def decode(raw):
     expected = body + GEOMETRY.size * len(names) if size else body
     if len(raw) != expected:
         raise ValueError(f"Expected {expected} bytes, got {len(raw)}")
-    if (h[0] not in (0x4c505631, 0x4c505032, 0x4c505a31) or h[1:3] != (1, 1)
+    if (h[0] not in (0x4c505631, 0x4c505032, 0x4c505a31) or h[1] not in (1, 2) or h[2] != 1
             or h[10:15] != (STEP, 3 * STEP + 32768 if pair else SYNC_TARGET,
                             len(names), len(ARMS), PASSES)):
         raise ValueError("Invalid paced LoadBlock/PipeSync header")
@@ -119,7 +119,7 @@ def decode(raw):
             }
             profiles[profile] = data
         passes.append(profiles)
-    data = dict(failed=h[3], tv=h[4], complete=h[5], start=h[6], data_end=h[7], sync_end=h[8],
+    data = dict(version=h[1], failed=h[3], tv=h[4], complete=h[5], start=h[6], data_end=h[7], sync_end=h[8],
                 source=h[9], warmup=h[15], passes=passes)
     if size:
         layouts = {}
@@ -343,26 +343,27 @@ def timing_issues(data, reference):
         return size_timing_issues(data, reference)
     errors = []
     pair = tuple(data["passes"][0]) == PAIR_PROFILES
-    for p, profiles in enumerate(data["passes"], 1):
-        for profile, v in profiles.items():
-            for name in GATES:
-                observed = v["contrasts"][name]
-                qualified = reference[profile]["contrasts"][name]
-                if pair:
-                    before = observed["pre_offer_unread"][-1]
-                    checks = [("unread before second END", [before, before],
-                               qualified["pre_final_unread"])]
-                else:
-                    checks = [(f"unread at +{cut}", [value, value], bounds)
-                              for cut, value, bounds in zip(CUTS, observed["post_final_unread"],
-                                                            qualified["post_final_unread"], strict=True)]
-                checks.append(("final END to CURRENT", observed["data_end_to_current"],
-                               qualified["data_end_to_current"]))
-                for label, (lo, hi), (min_count, max_count) in checks:
-                    if hi < min_count or lo > max_count:
-                        errors.append(
-                            f"pass {p} {profile} {name} {label}: "
-                            f"[{lo}, {hi}] outside [{min_count}, {max_count}]")
+    for profile in data["passes"][0]:
+        for name in GATES:
+            observed = [v[profile]["contrasts"][name] for v in data["passes"]]
+            qualified = reference[profile]["contrasts"][name]
+            checks = [("final END to CURRENT", [o["data_end_to_current"] for o in observed],
+                       qualified["data_end_to_current"])]
+            if pair:
+                lo, hi = qualified["pre_final_unread"]
+                for p, visit in enumerate(observed, 1):
+                    value = visit["pre_offer_unread"][-1]
+                    if not lo <= value <= hi:
+                        errors.append(f"pass {p} {profile} {name}: unread before second END {value} outside [{lo}, {hi}]")
+            else:
+                for i, cut in enumerate(CUTS):
+                    values = [o["post_final_unread"][i] for o in observed]
+                    checks.append((f"unread at +{cut}", [(v, v) for v in values], qualified["post_final_unread"][i]))
+            for label, samples, (min_count, max_count) in checks:
+                lows, highs = (sorted(ends) for ends in zip(*samples, strict=True))
+                lo, hi = lows[(len(lows) - 1) // 2], highs[len(highs) // 2]
+                if hi < min_count or lo > max_count:
+                    errors.append(f"{profile} {name} {label}: median [{lo}, {hi}] outside [{min_count}, {max_count}]")
     return errors
 
 

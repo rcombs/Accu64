@@ -3,6 +3,7 @@
 
 #include "probe_devices.h"
 #include "probe_capture.h"
+#include "probe_timing.h"
 #include "rdram_fixtures.h"
 
 #include <libdragon.h>
@@ -33,6 +34,8 @@ static volatile const uint32_t *const mi = (void *)0xa4300008u, *const ai = (voi
 static volatile const uint32_t *const pi = (void *)0xa4600010u, *const si = (void *)0xa4800018u;
 
 static _Alignas(2048) struct {
+    /* Relocate the whole standalone layout by 0x180000 within device 0. */
+    uint8_t pad[0x4800];
     _Alignas(2048) uint32_t lower[NEXT_WORDS];
     _Alignas(2048) uint32_t upper[OLD_WORDS + NEXT_WORDS];
     _Alignas(2048) uint32_t prime[64];
@@ -329,6 +332,87 @@ static bool quiet(void)
     return wraps == 2;
 }
 
+/* Two direct-console captures in the post-yield wrap qualification.
+   Bounds cover the release-to-event intervals and the two retirement gaps. */
+static const struct signed_window reference[MODES][EVENTS + 2] = {
+    [HELD_WRAP] = {{1238585, 1239246}, {1238777, 1239246}, {1283512, 1283981},
+                   {1294266, 1294924}, {44385, 45197}, {10481, 11215}},
+    [HELD_LINEAR] = {{0, 0}, {1236856, 1237324}, {1281592, 1282062},
+                     {1292536, 1293002}, {44463, 45198}, {10479, 11215}},
+    [DRAINED_WRAP] = {{0, 0}, {0, 0}, {44728, 48846},
+                      {55672, 60553}, {0, 0}, {10668, 11981}},
+    [LIVE_WRAP] = {{1235502, 1236162}, {1235502, 1236162}, {1280421, 1281089},
+                   {1291367, 1291842}, {44465, 45203}, {10475, 11215}},
+    [LIVE_LINEAR] = {{0, 0}, {1233769, 1234242}, {1278505, 1279164},
+                     {1289448, 1289919}, {44462, 45197}, {10479, 11214}},
+};
+
+static struct signed_window difference(struct bracket later, struct bracket earlier)
+{
+    return (struct signed_window){(int32_t)later.lo - (int32_t)earlier.hi,
+                                  (int32_t)later.hi - (int32_t)earlier.lo};
+}
+
+static bool valid_cut(const struct trial *r)
+{
+    static const uint32_t status[MODES] = {0x762, 0x162, 0x162, 0x760, 0x160};
+    const bool drained = r->mode == DRAINED_WRAP;
+    const bool linear = r->mode == HELD_LINEAR || r->mode == LIVE_LINEAR;
+    const struct state *cut = &r->state[CUT];
+    const unsigned prefetch = r->mode >= LIVE_WRAP ? 320 : 240;
+    return cut->start == (linear ? report.old_start : report.lower) &&
+           cut->current == (drained ? report.lower : report.old_start) + prefetch &&
+           (cut->status & ~8u) == status[r->mode] && !(cut->mi & (MI_SP | MI_DP)) &&
+           !((cut->mi ^ r->state[ENTRY].mi) & ~(MI_SP | MI_DP)) && cut->sp == 0x343 && !cut->beam;
+}
+
+static bool valid_timing(unsigned mode)
+{
+    struct signed_window observed[EVENTS + 2][VISITS];
+    for (unsigned v = 0; v < VISITS; ++v) {
+        const struct trial *r = &report.trial[v][mode];
+        struct bracket edge[EVENTS];
+        for (unsigned i = 0; i < EVENTS; ++i) {
+            edge[i] = (struct bracket){r->event[i].last.count.lo, r->event[i].first.count.hi};
+            observed[i][v] = difference(edge[i], r->writes[W_THAW].count);
+        }
+        observed[EVENTS][v] = difference(edge[FETCHED], edge[ENTERED]);
+        observed[EVENTS + 1][v] = difference(edge[IRQ], edge[FETCHED]);
+    }
+    for (unsigned i = 0; i < EVENTS + 2; ++i) {
+        const struct signed_window band = reference[mode][i];
+        if (band.hi && !accu_probe_median_overlaps(observed[i], VISITS, band))
+            return false;
+    }
+    return true;
+}
+
+static bool valid_trial(const struct trial *r)
+{
+    const bool drained = r->mode == DRAINED_WRAP;
+    if (!r->completed || r->sp_edges != 2 || r->sp_ack || (r->dp_ack & MI_DP) ||
+        r->color_errors || r->guards || r->old_pixel != (drained ? GREY : RED) ||
+        r->next_pixel != BLUE || r->background != GREY ||
+        (r->state[YIELDED].sp & 0x34f) != 0x143 ||
+        (r->state[RESUMED].sp & 0x34f) != 0x343 ||
+        r->state[CUT].end != r->next_end ||
+        r->state[CUT].count.hi > r->writes[W_THAW].count.hi ||
+        r->state[SETTLED].current != r->next_end ||
+        !(r->state[SETTLED].mi & MI_DP) || (r->state[SETTLED].status & (PENDING | FREEZE)) ||
+        r->old_hash != (drained ? 2166136261u : report.cleared_old) ||
+        r->next_hash != report.cleared_next)
+        return false;
+    for (unsigned i = 0; i < WRITES; ++i) {
+        const struct bracket count = r->writes[i].count;
+        if (count.lo < deadlines[i] || count.hi < count.lo || count.hi > deadlines[i] + 96)
+            return false;
+    }
+    for (unsigned i = 0; i < EVENTS; ++i)
+        if (!r->event[i].first.count.hi)
+            return false;
+    return valid_cut(r);
+}
+
 static void test(struct accu_result *result)
 {
     if (get_tv_type() != TV_NTSC) {
@@ -397,5 +481,16 @@ static void test(struct accu_result *result)
     data_cache_hit_writeback(&report, sizeof report);
     data_cache_hit_writeback(&report, sizeof report);
     accu_probe_capture(PROBE_ID, &report, sizeof report);
-    accu_exact(result, report.setup, 0);
+    unsigned failed = report.setup;
+    if (!failed) {
+        for (unsigned p = 0; p < VISITS; ++p)
+            for (unsigned mode = 0; mode < MODES; ++mode)
+                if (!valid_trial(&report.trial[p][mode]))
+                    ++failed;
+        if (!failed)
+            for (unsigned mode = 0; mode < MODES; ++mode)
+                if (!valid_timing(mode))
+                    ++failed;
+    }
+    accu_exact(result, failed, 0);
 }

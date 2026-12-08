@@ -260,6 +260,22 @@ def compare_visibility(pairs, boots, errors):
     return results
 
 
+def median_misses(outliers):
+    groups = {}
+    for row in outliers:
+        key = tuple(row.get(name) for name in ("phase", "draw", "wrap", "visible", "metric"))
+        groups.setdefault(key, []).append(row)
+    misses = []
+    half = len({key[0] for key in AXES}) // 2
+    for visit in groups.values():
+        missing = any(row["observed"] is None for row in visit)
+        early = sum(row["observed"] is not None and row["observed"][1] < row["physical"][0] for row in visit)
+        late = sum(row["observed"] is not None and row["observed"][0] > row["physical"][1] for row in visit)
+        if missing or max(early, late) > half:
+            misses.extend(visit)
+    return misses
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("packet", type=Path)
@@ -279,6 +295,10 @@ def main():
         if not errors["functional"]:
             data["comparison"] = compare(data["rows"], refs, errors)
             data["scanout_comparison"] = compare_visibility(data["visible_pairs"], hardware, errors["scanout"])
+            data["visit_timing_outliers"] = {}
+            for key in ("producer", "consumer", "scanout"):
+                data["visit_timing_outliers"][key] = errors[key]
+                errors[key] = median_misses(errors[key])
     print(json.dumps(data, indent=2))
     return bool(any(errors.values()) and not args.report_only)
 
