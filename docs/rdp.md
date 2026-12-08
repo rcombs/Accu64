@@ -1408,6 +1408,40 @@ keeps every observed address and signed Count bracket available
 for further comparisons.
 [Console qualification](qualification.md#intermediate-current-with-aa0-and-aa1)
 
+#### Repeated texture uploads at pre-END cuts
+
+`rdp-vi-upload-cuts.z64` reuses the 17,904-byte textured list,
+26 END targets, buffer addresses and frame checks from the
+retained AA comparison. It runs blank scanout at halflines
+192 and 416. An acknowledged priming list loads the same
+128-byte first-half RGBA16 source into TMEM in every arm.
+The original stream repeats that upload in each of its first
+12 groups. The resident-tile arm replaces those 12 LoadBlock
+qwords with NoOps. LoadSync, the other setup commands, both
+sets of draws and the second-half uploads stay in their
+original slots.
+
+At 512 Count before END indices 2, 4, 8, 12, 16 and 25, the
+observer brackets CURRENT, END, STATUS, MI and beam, followed
+by a separate bracket for the DPC_TMEM counter. The dummy
+observer reads DPC_START in place of CURRENT and DPC_TMEM
+at the first five cuts, using the same MMIO read count. Both
+observers retain the original pre-final CURRENT sample.
+The packet records the counter baseline before launch and
+the counter after completion. Both observers use the same
+post-END polling deadlines for terminal CURRENT and raw MI.DP.
+
+```sh
+gmake -C tests/rdp_vi_fetch N64_INST=/path/to/pinned/libdragon rdp-vi-upload-cuts.z64
+python3 -B tools/check_rdp_vi_upload_cuts.py report.bin --json decoded.json
+```
+
+The 28,440-byte packet keeps the paired CURRENT differences,
+TMEM count and busy witnesses, exact END issue brackets and
+signed terminal and raw DP intervals. Use `--summary` to
+pool intervals by launch phase and observer.
+[Console qualification](qualification.md#repeated-texture-uploads-at-pre-end-cuts)
+
 #### Long mapped RDP tail after final SP
 
 The standalone `rdp-vi-post-sp.z64` uses the same VI settle,
