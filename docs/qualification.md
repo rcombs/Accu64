@@ -5984,6 +5984,51 @@ exact layout are archived under
 `Accu64Validation/runs/312b171f30dcd46ecaac41f683e4f983a013be7ef36db7b2c27e5fca9e19bdae/`.
 [Fixture and decoder](memory.md#fixed-admission-third-row-refill)
 
+
+##### Short-spacing third-row refill
+
+ROM `762d8f7d84ebf39091710f318acb922c39dca269bb41aa2f4cca0c8938539783`
+passed all 256 #1362 arms in each of two direct cold SummerCart64 NTSC
+boots with the Expansion Pak and four neutral ports. All 384 visits
+scheduled at the three short settings had observed issue separations
+within 64 Count. Opening AI_LEN was 448 bytes. Warm demands took
+exactly 2 Count. The existing #1345 also passed all 96 functional arms
+on each candidate boot.
+
+| Scheduled separation | Actual separation | Local third page, clean / dirty | Other-region third page, clean / dirty |
+| --- | ---: | ---: | ---: |
+| 26 | 25–28 | 22–23 / 30–33 | 18–19 / 25–27 |
+| 36 | 34–38 | 22–23 / 23–24 | 18–19 / 18–19 |
+| 52 | 50–54 | 22–23 / 23–24 | 18–19 / 18–19 |
+| 192 | 190–194 | 22–23 / 24 | 19 / 18–19 |
+
+Final cold service and issue separation are in CP0 Count. At the
+shortest setting the demand starts 3–6 Count after the predecessor
+return. Dirty-minus-clean adds +7…+10 Count locally and +6…+8 in the
+other region across the eight matched pairs for each placement.
+Moving the demand alone to the other 1 MiB region changes the
+shortest clean contrast by −5…−3 Count and the dirty contrast by
+−8…−3. With a dirty predecessor, short-minus-aged adds +6…+9 Count
+at either third-page placement. The same-page and warm arms retain
+their own absolute timings and signed results.
+
+Both selected engines under lock `a49d2fc7…` passed 256 functional
+arms on scoped ROM
+`5330f0536e99c53b32c8c661b2b7a70ec20c3d7c65b73d3584b060d002b1adc6`.
+Ares matches 255/256 opening apertures per physical boot and its
+phase-matched cold-demand signed residual is 0…+9 Count. Its aged
+cold demands take 25 Count at each placement. Mupen's aged cold
+demands take 25–26 Count, with pre-demand AI_LEN 456 bytes. The
+strict paired comparison keeps this FIFO difference visible and
+excludes those samples from phase-matched residuals.
+
+The full default startup comparison records the existing #381
+graphics-yield failure on both candidates. This blocks the landing
+gate. Exact ROM and build pins, raw captures, signed comparisons
+and full startup transcripts are in the `762d8f7d…` validation
+archive.
+[Fixture and decoder](memory.md#short-spacing-third-row-refill)
+
 ## VI startup before Stage 1 and at ELF entry
 
 The optional Stage 1 diagnostic build uses libdragon
