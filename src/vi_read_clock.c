@@ -1,12 +1,15 @@
+#include "fault.h"
+#include "probe_capture.h"
+#include "rdram_fixtures.h"
+
 #include <libdragon.h>
 #include <stddef.h>
 #include <stdint.h>
-#include <usb.h>
 
 enum {
     MAGIC = 0x56495231, SEED = 0x45a9, ACTIVE_CONTROL = 0x301e,
     MODES = 2, SOURCES = 3, SCHEDULES = 2, MASKS = 4, REPEATS = 32, VI_REGS = 14,
-    BAD_REGION = 1, BAD_DEVICE = 2, BAD_BEAM = 4, BAD_READBACK = 8, BAD_COUNT = 16,
+    BAD_DEVICE = 2, BAD_BEAM = 4, BAD_READBACK = 8, BAD_COUNT = 16,
 };
 enum { READ_CURRENT, READ_WIDTH, READ_MI_VERSION };
 enum { SP, DPC, DPC_START, DPC_END, DPC_CURRENT, AI, AI_LEN, PI, SI, DEVICES };
@@ -42,11 +45,13 @@ struct mode_trace {
     struct sample samples[REPEATS][SOURCES][SCHEDULES][MASKS];
 };
 
-static _Alignas(16) struct {
+struct vi_read_report {
     uint32_t magic, version, ready, failed, tv, completed, repeats, modes,
              sources, schedules, masks, seed, addresses[SOURCES], reserved;
     struct mode_trace mode[MODES];
-} report;
+};
+#define report (*(struct vi_read_report *)ACCU_SCRATCH(probe_packet))
+_Static_assert(sizeof report <= ACCU_probe_packet_BYTES, "VI read packet scratch capacity");
 _Static_assert(sizeof report == 37256, "USB packet layout");
 
 static uint32_t reg(uint32_t address)
@@ -155,8 +160,25 @@ static uint32_t measure(unsigned mode)
     return failure;
 }
 
-int main(void)
+static uint32_t saved[VI_REGS];
+
+static void restore_video(void)
 {
+    vi[0] = 0;
+    for (unsigned i = 1; i < VI_REGS; ++i)
+        if (i != 4)
+            vi[i] = saved[i];
+    vi[0] = saved[0];
+    __asm__ volatile("sync" ::: "memory");
+}
+
+static void read_clock(struct accu_result *result)
+{
+    if (get_tv_type() != TV_NTSC) {
+        accu_skip(result, ACCU_SKIP_TARGETED);
+        return;
+    }
+    memset(&report, 0, sizeof report);
     report.magic = MAGIC;
     report.version = 1;
     report.tv = get_tv_type();
@@ -169,31 +191,23 @@ int main(void)
     for (unsigned i = 0; i < SOURCES; ++i)
         report.addresses[i] = addresses[i];
 
-    if (report.tv != TV_NTSC)
-        report.failed = BAD_REGION;
-    else {
-        disable_interrupts();
-        uint32_t saved[VI_REGS];
-        for (unsigned i = 0; i < VI_REGS; ++i)
-            saved[i] = vi[i];
-        for (unsigned mode = 0; mode < MODES; ++mode) {
-            report.failed = measure(mode);
-            if (report.failed)
-                break;
-            ++report.completed;
-        }
-        vi[0] = 0;
-        for (unsigned i = 1; i < VI_REGS; ++i)
-            if (i != 4)
-                vi[i] = saved[i];
-        vi[0] = saved[0];
-        __asm__ volatile("sync" ::: "memory");
-        enable_interrupts();
+    C0_WRITE_STATUS(C0_STATUS() & ~1u);
+    for (unsigned i = 0; i < VI_REGS; ++i)
+        saved[i] = vi[i];
+    accu_on_cleanup(restore_video);
+    for (unsigned mode = 0; mode < MODES; ++mode) {
+        report.failed = measure(mode);
+        if (report.failed)
+            break;
+        ++report.completed;
     }
-    data_cache_hit_writeback(&report, sizeof report);
     report.ready = 1;
-    data_cache_hit_writeback(&report, 16);
-    if (usb_initialize())
-        usb_write(DATATYPE_RAWBINARY, &report, sizeof report);
-    for (;;) {}
+    data_cache_hit_writeback(&report, sizeof report);
+    accu_probe_capture(ACCU_VI_READ_CLOCK, &report, sizeof report);
+    accu_exact(result, report.failed, 0);
 }
+
+ACCU_TEST_TABLE(accu_vi_read_clock_tests) = {
+    ACCU_ON_DEMAND(ACCU_VI_READ_CLOCK, "vi.mmio-read-clock", read_clock),
+    {0},
+};

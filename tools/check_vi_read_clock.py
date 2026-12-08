@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Decode the standalone warm VI and MI register read timing probe."""
+"""Decode the warm VI and MI register read timing probe from RAW 1400."""
 
 import argparse
 import json

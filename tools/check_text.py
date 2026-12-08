@@ -11,6 +11,7 @@ BEGIN = re.compile(r"ACCU64/1 BEGIN (\d+) (\d+)")
 END = re.compile(r"ACCU64/1 END (\d+)")
 ROW = re.compile(r"ACCU64/1 (\d+) (MATCH|DIFFERENT|PENDING|OBSERVED|SKIPPED|FAULT|EXPECTED|TIMING) (.+)")
 ON_DEMAND_IDS = frozenset({37, 38, 39, 233, 559, 1050, 1360}) | frozenset(range(514, 519)) | frozenset(range(570, 578)) | frozenset(range(580, 586)) | frozenset(range(1340, 1346))
+ROM_PROBE_IDS = range(1400, 1401)
 EXPANSION_IDS = frozenset({387, 389, 390, 391, 858, 1035, 1036, 1037, 1044, 1045, 1047, 1048, 1049, 1050, 1106, 1107, 1108, 1112}) | frozenset(range(393, 400))
 
 
@@ -76,7 +77,9 @@ def issues(rows, allowed_boot=(), allow_fast=False):
             continue
         if id == 1235 and kind == "SKIPPED" and values == (0x80000, 0, 0):
             continue  # Targeted free-running Count rollover can take a full lap.
-        if id in ON_DEMAND_IDS and kind == "SKIPPED" and values == (0x100000, 0, 0):
+        if (id in ON_DEMAND_IDS or id in ROM_PROBE_IDS) and kind == "SKIPPED" and values == (0x100000, 0, 0):
+            continue
+        if id in ROM_PROBE_IDS and kind == "SKIPPED" and values == (0x80000, 0, 0):
             continue
         if id in (1353, 1354, 1356, 1357, 1358, 1359, 1360) and kind == "SKIPPED" and values == (0x1000000, 0, 0):
             continue  # The selected loader or video region cannot supply this boot fixture.

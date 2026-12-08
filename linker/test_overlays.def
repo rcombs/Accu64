@@ -13,3 +13,4 @@ map accu_pi_tests accu_memory_map_tests
 boot accu_boot_tests accu_boot_probe_tests
 fill4 accu_fill4_scissor_tests accu_fill4_triangle_tests
 cache_victim accu_cache_victim_tests
+vi_reads accu_vi_read_clock_tests
