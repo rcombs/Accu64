@@ -814,7 +814,7 @@ once across the repeats. Absolute Count values remain observations.
 
 ## Short Joybus READ replies
 
-The standalone probe detects standard controllers with INFO before
+The probe detects standard controllers with INFO before
 running the four-port sequence. It uploads one normal four-byte
 READ command per port, then reads the same parsed command list
 three times. The first exchange seeds four distinct fourth bytes.
@@ -833,14 +833,14 @@ WR64B, RD64B busy clear and first raw MI.SI have separate Count
 brackets. The probe runs without game or save data.
 
 A normal controller layout needs no shortened-reply stimulus for
-the default Accu64 batch. The standalone probe reports the actual
+the default Accu64 batch. The probe reports the actual
 detected mask and stops after INFO when four standard controllers
 are unavailable. With four unmodified replies it reports missing
 width stimulus. Requiring a particular replay makes either
 condition a setup failure for that replay.
 
 ```sh
-gmake -C tests/joybus_short_reply N64_INST=/path/to/libdragon
+# USB commands on accu64.z64: RUN 1439, then RAW 1439
 python3 tools/check_joybus_short_reply.py four-short.bin --mask 15 --pair three-short.bin --check-timing
 ```
 

@@ -36,10 +36,19 @@ cropped or scaled screenshot, use `--x`, `--y`, `--dx`, and `--dy` to
 describe the grid. For video, use the [video decoder](#video-decoding).
 For a debugger dump, see the [RDRAM export layout](#rdram-export).
 
-After `RUN <id>` for a Fill4, cache-victim or full VI cadence probe, send `RAW <id>`
-over USB to retrieve its binary packet for the family-specific checker.
-Run another test after retrieving the packet. Startup rows keep
-their packets available by ID until reset.
+Send `LIST` over USB to find the test ID and its `ONDEMAND` marker.
+For a probe with a binary capture, send `RUN <id>` followed by
+`RAW <id>` and save the reply for the family-specific checker. Retrieve
+each packet before starting another run. Startup packets are available
+by ID until reset.
+
+IDs 1400–1503 are on-demand. Each uses the same main ROM and can run
+in sequence on one boot. Some require NTSC, 8 MiB of RDRAM, or programmed
+controller replies. The original standalone layouts of IDs 1460–1463,
+1476–1477 and 1499 could fit in 4 MiB. In the main ROM those cases use
+Expansion Pak RAM to keep their full DMA spans or reciprocal video
+placements clear of live suite state. Base-RAM SP DMA cases remain
+available on a Jumper Pak.
 
 ## Binary pages and screen grid
 

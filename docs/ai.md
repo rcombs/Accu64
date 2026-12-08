@@ -9,7 +9,7 @@ frames at the slowest DACRATE used by these fixtures.
 
 ## CPU timing of AI register reads
 
-The standalone cartridge uses explicitly warmed straight-line assembly
+The fixture uses explicitly warmed straight-line assembly
 with `MFC0 Count`, one producer slot, another `MFC0 Count`, a dependent
 `ADDU`, and a final `MFC0 Count`. The producer is either an ALU
 instruction or a KSEG1 `LW` of AI_LEN or AI_STATUS. It records all
@@ -25,7 +25,7 @@ AI_STATUS and raw MI. The active sweeps verify declining AI_LEN,
 and cleanup checks drain, ACK and uncached PCM guards.
 
 ```sh
-gmake -C tests/ai_read_clock N64_INST="$HOME/Library/Developer/Accu64SDK/e356bf3f56f7"
+# USB commands on accu64.z64: RUN 1401, then RAW 1401
 python3 tools/check_ai_read_clock.py report.bin --summary --check-timing
 ```
 
@@ -183,7 +183,7 @@ retains the overlapping raw edge brackets. The final quiet
 sample, cleared interrupts and PCM guards verify completion.
 
 ```sh
-gmake -C tests/ai_fifo_phase N64_INST="$HOME/Library/Developer/Accu64SDK/e356bf3f56f7"
+# USB commands on accu64.z64: RUN 1402, then RAW 1402
 python3 tools/check_ai_fifo_phase.py report.bin --check-phase --summary
 ```
 

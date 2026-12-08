@@ -53,7 +53,7 @@ fixed code region for those diagnostics.
 
 ## Scalar LH and LW before an IMEM read
 
-The standalone `rsp-scalar-imem-dma.z64` runs a signed LH and an
+ID 1427 runs a signed LH and an
 unaligned LW at DMEM `032` and an aligned LW at `030`. The eight input
 bytes are `51 C2 83 B4 26 56 E8 19`. The RSP saves the scalar result
 before using it to select one of sixteen tagged RDRAM pages. It programs
@@ -78,7 +78,7 @@ arms supply an upper observation on completion. These apertures leave
 the exact acceptance and retirement edges unresolved.
 
 ```sh
-make -C tests/rsp_scalar_imem_dma N64_INST=/path/to/libdragon
+# USB commands on accu64.z64: RUN 1427, then RAW 1427
 python3 tools/check_rsp_scalar_imem_dma.py report.bin --json decoded.json
 ```
 
@@ -129,7 +129,7 @@ settings.
 
 ## Staged addresses on a drained RD_LEN reload
 
-The standalone `sp-rdlen-reuse.z64` runs a 16-byte read followed by
+ID 1425 runs a 16-byte read followed by
 an 8-byte read. The first descriptor writes both address registers.
 The second is issued after the first has fully drained, with neither,
 just MEM_ADDR, just DRAM_ADDR, or both rewritten. Every rewrite mode
@@ -153,7 +153,7 @@ cover stride. The FIFO address fixture covers writes while another
 descriptor owns the transfer.
 
 ```sh
-gmake -C tests/sp_rdlen_reuse N64_INST=/path/to/pinned/libdragon
+# USB commands on accu64.z64: RUN 1425, then RAW 1425
 python3 tools/check_sp_rdlen_reuse.py report.bin --json measurements.json
 ```
 
@@ -472,7 +472,7 @@ The acceptance ranges apply to the tested observer and workloads.
 
 ### DMA-idle RSP loop and straight-line pacing
 
-The standalone `rsp-scalar-pacing.z64` complements #1025 and
+ID 1428 complements #1025 and
 #1030 with a straight-line comparison. For 32, 128 or 256
 iterations, it times three dynamically equal instruction bodies.
 Each triplet decrements a counter, executes BNE or a register-only
@@ -490,7 +490,7 @@ The decoder retains per-visit signed timing and length slopes
 independently of the functional checks.
 
 ```sh
-gmake -C tests/rsp_scalar_pacing N64_INST=/path/to/pinned/libdragon
+# USB commands on accu64.z64: RUN 1428, then RAW 1428
 python3 -B tools/check_rsp_scalar_pacing.py report.bin \
     --reference cold-a.bin --reference cold-b.bin --check-timing
 ```
@@ -790,7 +790,7 @@ and display allocations leave too little contiguous memory.
 
 ### Address writes while an outgoing DMA waits in the FIFO
 
-This standalone cartridge runs a resident RSP program in upper IMEM.
+The fixture runs a resident RSP program in upper IMEM.
 It starts a 256-row incoming DMA with eight contiguous bytes per
 row into lower IMEM. The RSP waits for FULL to clear, then sets
 the source and destination. It confirms BUSY set and FULL clear
@@ -814,7 +814,7 @@ can verify the exact IMEM payload, guard words, terminal cursors
 and raw MI.SP before asking for BREAK. It then verifies BREAK and ACK.
 
 ```sh
-gmake -C tests/sp_fifo_address N64_INST="$HOME/Library/Developer/Accu64SDK/e356bf3f56f7"
+# USB commands on accu64.z64: RUN 1426, then RAW 1426
 python3 tools/check_sp_fifo_address.py report.bin --check --summary
 ```
 
@@ -826,7 +826,7 @@ and terminal cursors. Count brackets are telemetry.
 
 ### Fixed-address timing across incoming IMEM row geometries
 
-The standalone fixture sends the same 2 KiB from RDRAM `022000`
+The fixture sends the same 2 KiB from RDRAM `022000`
 to IMEM `1000` as 256×8, 32×64, 4×512, or one 2,048-byte row.
 Skip is zero. The queued arm uses the address-rewrite cartridge's
 eight-byte DMEM source at `0000` and destination at `021008`.
@@ -848,7 +848,7 @@ ACK, both LENs and cursors, all incoming words, and both
 guarded destination windows.
 
 ```sh
-gmake -C tests/sp_dma_rows N64_INST="$HOME/Library/Developer/Accu64SDK/e356bf3f56f7"
+# USB commands on accu64.z64: RUN 1440, then RAW 1440
 python3 tools/check_sp_dma_rows.py report.bin --check --check-timing --summary
 ```
 
@@ -862,7 +862,7 @@ with the single-row case. BUSY and IP2 are sampled separately.
 
 ### CPU-owned IMEM primary with an incoming DMEM successor
 
-The standalone `sp-cpu-queue.z64` starts the same 2 KiB aligned
+ID 1429 starts the same 2 KiB aligned
 IMEM transfer from the CPU in four row geometries. The released
 RSP offers two 32-byte DMEM rows with a 16-byte source gap.
 The gap gives the successor a distinct terminal LEN from the
@@ -882,7 +882,7 @@ Count measurements and paired differences remain independent
 of functional scoring.
 
 ```sh
-gmake -C tests/sp_cpu_queue N64_INST=/path/to/pinned/libdragon
+# USB commands on accu64.z64: RUN 1429, then RAW 1429
 python3 tools/check_sp_cpu_queue.py report.bin --check \
     --reference cold-a/report.bin --reference cold-b/report.bin
 ```
@@ -892,7 +892,7 @@ python3 tools/check_sp_cpu_queue.py report.bin --check \
 
 ### Incoming SP DMA addresses while FULL
 
-The standalone `sp-incoming-full.z64` uses the CPU-issued 256×8
+ID 1430 uses the CPU-issued 256×8
 IMEM primary and the two observers from the CPU-owned queue
 fixture. The RSP queues one 64-byte incoming DMEM transfer,
 then makes no writes, rewrites both addresses, or rewrites both
@@ -911,7 +911,7 @@ have independent checks. The release, read and reload Count
 samples and signed contrasts are telemetry.
 
 ```sh
-gmake -C tests/sp_cpu_queue N64_INST=/path/to/pinned/libdragon sp-incoming-full.z64
+# USB commands on accu64.z64: RUN 1430, then RAW 1430
 python3 tools/check_sp_incoming_full.py report.bin --check
 ```
 
@@ -1128,7 +1128,7 @@ pending.
 
 ### Fixed-layout first-fetch phase sweep
 
-The standalone phase sweep keeps the release code, producer call site,
+The phase sweep keeps the release code, producer call site,
 incoming image and transfer descriptor fixed. The RSP varies when it
 enters the common call site by jumping into a shared NOP sled. It reads
 the two tagged operands from either the adjacent `7FC/800` slots or the
@@ -1145,7 +1145,7 @@ ID 397's existing acceptance is unchanged.
 Build and check a captured binary report with
 
 ```sh
-gmake -C tests/imem_first_fetch N64_INST=/path/to/libdragon
+# USB commands on accu64.z64: RUN 1460, then RAW 1460
 python3 tools/check_imem_first_fetch.py report.bin --check
 ```
 
@@ -1153,7 +1153,7 @@ python3 tools/check_imem_first_fetch.py report.bin --check
 
 ### Self-overwriting IMEM wait loop
 
-This standalone probe calls the same IMEM word repeatedly while a
+The probe calls the same IMEM word repeatedly while a
 wrapping incoming DMA replaces it. The resident instruction reads
 `SP_DMA_BUSY`. Its replacement returns a fixed scalar tag. A common
 caller records the visit number and register samples immediately before
@@ -1172,7 +1172,7 @@ preserves the observed execution distribution at each delay.
 Build and check a captured binary report with
 
 ```sh
-gmake -C tests/imem_wait_overwrite N64_INST=/path/to/libdragon
+# USB commands on accu64.z64: RUN 1461, then RAW 1461
 python3 tools/check_imem_wait_overwrite.py report.bin --check
 ```
 
@@ -1264,7 +1264,7 @@ separately with its own transfer. [Console qualification](qualification.md)
 
 ### Cached halfword publication across a conflict
 
-The standalone `sp-cache-conflict.z64` pairs a same-index
+ID 1495 pairs a same-index
 cached load with an equal-content load at the neighboring
 index. Both use a cached `SH` to change the low halfword of
 the same word. The CPU brackets the store, verifies that the
@@ -1282,7 +1282,7 @@ are independent of the SP chronology. The fixture can run
 with or without a responding controller.
 
 ```sh
-gmake -C tests/sp_cache_conflict N64_INST=/path/to/libdragon
+# USB commands on accu64.z64: RUN 1495, then RAW 1495
 python3 -B tools/check_sp_cache_conflict.py report.bin --json decoded.json
 ```
 
@@ -1290,7 +1290,7 @@ python3 -B tools/check_sp_cache_conflict.py report.bin --json decoded.json
 
 #### One 320-byte refill across staged cache evictions
 
-The optional `sp-cache-refill.z64` uses one RSP-issued,
+ID 1496 uses one RSP-issued,
 single-row 320-byte read into DMEM `0380`. The CPU prepares
 20 dirty 16-byte lines with older words still in backing
 RDRAM. Six unrolled cached LWs to addresses 8 KiB away
@@ -1320,7 +1320,7 @@ data, mixed staged lines and late publication without fixing
 each interior delay to a single pattern.
 
 ```sh
-gmake -C tests/sp_cache_conflict N64_INST=/path/to/libdragon sp-cache-refill.z64
+# USB commands on accu64.z64: RUN 1496, then RAW 1496
 python3 -B tools/check_sp_cache_refill.py report.bin --check-sweep --json decoded.json
 ```
 
@@ -1328,7 +1328,7 @@ python3 -B tools/check_sp_cache_refill.py report.bin --check-sweep --json decode
 
 ##### Single-read refill apertures
 
-The optional `sp-cache-refill-aperture.z64` repeats phase
+ID 1497 repeats phase
 indices 7–11 (72, 80, 88, 96 and 112 RSP delay iterations).
 It keeps the donor, cache indices, RSP program and uninstrumented
 no-conflict, overlap and fully published payload controls. It
@@ -1358,7 +1358,7 @@ and without the CPU conflicts. The packet keeps the copied
 words and backing checks for every repetition.
 
 ```sh
-gmake -C tests/sp_cache_conflict N64_INST=/path/to/libdragon sp-cache-refill-aperture.z64
+# USB commands on accu64.z64: RUN 1497, then RAW 1497
 python3 -B tools/check_sp_cache_refill_aperture.py report.bin --json decoded.json
 ```
 
@@ -1366,7 +1366,7 @@ python3 -B tools/check_sp_cache_refill_aperture.py report.bin --json decoded.jso
 
 ##### Staged refill with clean and dirty victim placement
 
-`sp-cache-refill-victims.z64` keeps the 320-byte descriptor,
+ID 1498 keeps the 320-byte descriptor,
 physical donor `03E000`, DMEM destination `0380` and 88-iteration
 RSP delay fixed. The CPU varies its start deadline relative to
 SP release across 19 phases. It always executes the same six
@@ -1398,7 +1398,7 @@ independent of the functional checks and the earlier single-read
 apertures.
 
 ```sh
-gmake -C tests/sp_cache_conflict N64_INST=/path/to/libdragon sp-cache-refill-victims.z64
+# USB commands on accu64.z64: RUN 1498, then RAW 1498
 python3 -B tools/check_sp_cache_refill_victims.py report.bin --json decoded.json
 ```
 
@@ -1518,7 +1518,7 @@ pages and records the resulting absolute addresses.
 
 ## Live RSP cursors during wrapping IMEM DMA
 
-The standalone `rsp-wrapped-cursor.z64` extends IDs 282–284 with a
+ID 1499 extends IDs 282–284 with a
 256-row RSP-issued read and a one-row comparison. Both start at local
 `1658` and use 4,096-byte rows and a 4,088-byte RDRAM skip. Each
 private source row is rotated to put identical microcode at the
@@ -1544,7 +1544,7 @@ ACK. The report also retains the post-callback SP status and the
 later BREAK's aperture when bounded.
 
 ```sh
-gmake -C tests/rsp_wrapped_cursor N64_INST=/path/to/pinned/libdragon
+# USB commands on accu64.z64: RUN 1499, then RAW 1499
 python3 tools/check_rsp_wrapped_cursor.py candidate.bin \
     --reference cold-a/report.bin --reference cold-b/report.bin
 ```
@@ -1733,11 +1733,11 @@ copied IMEM code after drain so the data reads do not stall the
 active transfer. The game scheduler is outside the fixture.
 
 ```sh
-gmake -C tests/sp_queued_irq_break N64_INST=/path/to/pinned/libdragon
+# USB commands on accu64.z64: RUN 1462, then RAW 1462
 python3 tools/check_sp_queued_irq_break.py report.bin --check
 ```
 
-The ROM is `tests/sp_queued_irq_break/sp-queued-irq-break.z64`.
+Use ID 1463 for the deferred-owner control.
 The recorded Count intervals include CPU polling and MMIO access.
 [Console qualification](qualification.md#running-sp-interrupt-and-break-during-queued-dma)
 
@@ -1996,7 +1996,7 @@ trial bitmap still checks DP delivery, terminal state and payload.
 
 ### Sustained wrapping DMEM DMA under CPU and VI load
 
-The standalone `sp-dma-sustained.z64` follows #1035's Count-based
+ID 1500 follows #1035's Count-based
 CPU/VI matrix in a private fixed-address arena. The RSP issues
 `RD_LEN=FFFFFFFE` from physical `1D40E8` to DMEM `0380`. There are
 256 rows of 4 KiB and 4,088 source skip bytes. The CPU reads 64
@@ -2017,7 +2017,7 @@ a service rate only between two coherent live samples. Final
 DMEM tags, canaries, BREAK, MI.SP and ACK have separate checks.
 
 ```sh
-gmake -C tests/sp_dma_sustained N64_INST=/path/to/pinned/libdragon
+# USB commands on accu64.z64: RUN 1500, then RAW 1500
 python3 -B tools/check_sp_dma_sustained.py report.bin \
     --reference cold-a/report.bin --reference cold-b/report.bin --check-timing
 ```
@@ -2033,7 +2033,7 @@ first terminal observation.
 
 ### Sustained DMEM DMA CPU ring placement
 
-The companion `sp-dma-crossing.z64` keeps the source, RSP
+ID 1501 keeps the source, RSP
 program, NTSC mode and CPU loop from the sustained matrix.
 It visits `335840` and `2B5840`, both equally aligned
 source skip holes in the same 2 MiB region. Each placement
@@ -2055,7 +2055,7 @@ paired relocation at +96k blank and +123k visible against
 two independent cold captures.
 
 ```sh
-gmake -C tests/sp_dma_sustained N64_INST=/path/to/pinned/libdragon sp-dma-crossing.z64
+# USB commands on accu64.z64: RUN 1501, then RAW 1501
 python3 -B tools/check_sp_dma_sustained.py report.bin \
     --reference cold-a/report.bin --reference cold-b/report.bin --check-timing
 ```
@@ -2065,7 +2065,7 @@ python3 -B tools/check_sp_dma_sustained.py report.bin \
 
 ### Clean D-cache refills during wrapping DMEM DMA
 
-The standalone `sp-dma-cache-refill.z64` shares the sustained
+ID 1502 shares the sustained
 fixture's RSP program, wrapped transfer, drained DPC check, and
 visible or H_START-zero launch at NTSC halfline 192. At
 +16,384 or +106,496 Count, the CPU primes the same 48 clean
@@ -2086,7 +2086,7 @@ paired payload estimate. Region labels describe which 1 MiB
 address ranges the CPU and DMA touched in the observed aperture.
 
 ```sh
-gmake -C tests/sp_dma_sustained N64_INST=/path/to/pinned/libdragon sp-dma-cache-refill.z64
+# USB commands on accu64.z64: RUN 1502, then RAW 1502
 python3 -B tools/check_sp_dma_cache_refill.py report.bin \
     --reference cold-a/report.bin --reference cold-b/report.bin --check-timing
 ```
@@ -2102,7 +2102,7 @@ captures. The two visit orders retain their own payload bands.
 
 ### Dirty D-cache victims during wrapping DMEM DMA
 
-The standalone `sp-dma-cache-victim.z64` shares the sustained
+ID 1503 shares the sustained
 wrapping read from `1D40E8` to DMEM `0380`. Each arm reads the
 first word of 48 cached lines at `335840` with the same code.
 The resident control primes the target lines. The two replacement
@@ -2130,7 +2130,7 @@ or unmatched pair remains unmeasured. Per-burst rates and CPU
 Count are retained as observations.
 
 ```sh
-gmake -C tests/sp_dma_sustained N64_INST=/path/to/pinned/libdragon sp-dma-cache-victim.z64
+# USB commands on accu64.z64: RUN 1503, then RAW 1503
 python3 -B tools/check_sp_dma_cache_victim.py report.bin \
     --reference cold-a.bin --reference cold-b.bin --check-timing
 ```

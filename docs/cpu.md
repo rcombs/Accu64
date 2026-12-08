@@ -35,7 +35,7 @@ To debug, run ID 1 on its own. **DIFFERENT** with expected value `1` means BREAK
 
 ## MI interrupt recognition in a cached branch loop
 
-The standalone `mi-branch-exl.z64` warms a single I-cache
+ID 1441 warms a single I-cache
 line containing a self-branch and NOP delay slot. It enters
 that loop with sixteen real VI interrupt compare lines
 (102 through 132) crossed with eight lengths of a cached
@@ -62,7 +62,7 @@ by RI retain their original roles. The asynchronous sweep
 uses its own code, addresses and schedule.
 
 ```sh
-gmake -C tests/mi_branch_exl N64_INST=/path/to/pinned/libdragon
+# USB commands on accu64.z64: RUN 1441, then RAW 1441
 python3 tools/check_mi_branch_exl.py report.bin --check-phases --summary
 ```
 
@@ -212,7 +212,7 @@ flag the VI setup, device state, address layout, and sample integrity.
 
 ### Branch demand during NTSC scanout
 
-The standalone phase sweep uses the same Count/JALR body as ID 39.
+The phase sweep uses the same Count/JALR body as ID 39.
 It puts the synthetic instructions at physical `00380020` and the
 320×240 RGBA16 surface at `00340000`. The three modes retain the same NTSC
 timings and surface. They switch only VI_CONTROL and H_START between
@@ -229,7 +229,7 @@ from a local Count read because the beam is stopped. Arm order
 alternates and the second line visits the delays in reverse.
 
 ```sh
-gmake -C tests/ifetch_scanout N64_INST="$HOME/Library/Developer/Accu64SDK/e356bf3f56f7"
+# USB commands on accu64.z64: RUN 1453, then RAW 1453
 python3 tools/check_ifetch_scanout.py report.bin --summary
 ```
 
@@ -264,7 +264,7 @@ signed endpoints relative to the first and last demand stamp.
 The predicted interval and raw BUSY/FULL are separate fields.
 
 ```sh
-gmake -C tests/ifetch_ai N64_INST="$HOME/Library/Developer/Accu64SDK/e356bf3f56f7"
+# USB commands on accu64.z64: RUN 1454, then RAW 1454
 python3 tools/check_ifetch_ai.py report.bin --summary
 ```
 
@@ -294,7 +294,7 @@ and cold-minus-warm and cold-minus-flank differences. Projected offsets use
 the anchor bracket plus the nominal scanline period.
 
 ```sh
-gmake -C tests/ifetch_empty N64_INST="$HOME/Library/Developer/Accu64SDK/e356bf3f56f7"
+# USB commands on accu64.z64: RUN 1455, then RAW 1455
 python3 tools/check_ifetch_empty.py report.bin --summary
 ```
 
@@ -307,7 +307,7 @@ in each sweep direction and playback history.
 
 ### Branch demand with matched refresh and VI windows
 
-This standalone cartridge keeps NTSC beam timing, VI_CONTROL `13016`,
+The fixture keeps NTSC beam timing, VI_CONTROL `13016`,
 H_START zero and AI enabled with an empty queue. It crosses automatic
 RI refresh enabled or paused with two VI vertical windows: a passing
 window and an inverted window that closes vertical scanout. Both visits
@@ -325,7 +325,7 @@ reads around demand, and the directly observed preceding VI edge.
 An eight-byte LEN step is an observation of descriptor progress.
 
 ```sh
-gmake -C tests/ifetch_refresh N64_INST="$HOME/Library/Developer/Accu64SDK/e356bf3f56f7"
+# USB commands on accu64.z64: RUN 1456, then RAW 1456
 python3 tools/check_ifetch_refresh.py report.bin --check-contrasts --summary
 ```
 
@@ -390,7 +390,7 @@ PI and SI around each sweep. The timed body performs no VI line
 alignment or polling.
 
 ```sh
-gmake -C tests/vi_read_clock N64_INST="$HOME/Library/Developer/Accu64SDK/e356bf3f56f7"
+# USB commands on accu64.z64: RUN 1400, then RAW 1400
 python3 tools/check_vi_read_clock.py report.bin --summary
 ```
 

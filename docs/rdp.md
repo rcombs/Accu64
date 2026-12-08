@@ -86,7 +86,7 @@ match has a zero word.
 
 ### Late FullSync after an acknowledged list
 
-The standalone `rdp-late-fullsync.z64` drains and acknowledges
+ID 1406 drains and acknowledges
 a one-qword FullSync primer before each measured mapped range.
 The short range draws one fill rectangle. The longer range
 combines 24 patterned 2 KiB RGBA16 LoadBlocks, fill rectangles,
@@ -109,7 +109,7 @@ is idle, and scanout is stopped during measurement. The fixture
 uses its own command and data buffers.
 
 ```sh
-gmake -C tests/rdp_late_fullsync N64_INST=/path/to/pinned/libdragon
+# USB commands on accu64.z64: RUN 1406, then RAW 1406
 python3 tools/check_rdp_late_fullsync.py report.bin --summary --json measurements.json \
   --timing-reference tests/rdp_late_fullsync/timing-reference-v2.json
 ```
@@ -431,7 +431,7 @@ values and compare full surface hashes between schedules.
 
 ### Opaque RGBA16 width and END cadence
 
-The standalone cartridge crosses `24×16`, `48×8` and `48×16`
+The fixture crosses `24×16`, `48×8` and `48×16`
 footprints with near and far depth clears and four image-read and Z
 mode combinations. The first two geometries hold pixel count fixed.
 The first and third hold span count fixed. Scanout is disabled and
@@ -455,7 +455,7 @@ resolved hardware directions and the matched slow-cadence cursor
 control.
 
 ```sh
-gmake -C tests/rdp_opaque_width_cadence N64_INST=/path/to/libdragon
+# USB commands on accu64.z64: RUN 1451, then RAW 1451
 python3 -B tools/check_rdp_opaque_width_cadence.py report.bin --check-timing
 ```
 
@@ -483,7 +483,7 @@ check uses the observed positive translation in both modes at CURRENT
 and MI.DP.
 
 ```sh
-gmake -C tests/rdp_opaque_width_cadence N64_INST=/path/to/libdragon alignment.z64
+# USB commands on accu64.z64: RUN 1452, then RAW 1452
 python3 -B tools/check_rdp_opaque_width_cadence.py report.bin --check-timing
 ```
 
@@ -1124,11 +1124,11 @@ on the same command range. Both predecessor readbacks, CURRENT,
 raw DP, ACK and the surrounding pixel guards are checked separately.
 
 ```sh
-make -C tests/rdp_blender_map N64_INST=/path/to/libdragon
+# USB commands on accu64.z64: RUN 1407, then RAW 1407
 python3 tools/check_rdp_blender_map.py report.bin --check-rgb --summary
 ```
 
-The standalone guest emits a 47,176-byte raw USB packet.
+The fixture emits a 47,176-byte raw USB packet.
 The decoder retains each RGBA16 sample, its RGB bits and its stored
 high coverage bit separately. Omit `--summary` for the row maps and
 matched seed, background, predecessor, target, sync and prefix
@@ -1138,7 +1138,7 @@ coverage bit. `--check-rgb` adds the qualified RGB landmarks.
 
 ## VI scanout across a pending RDP wrap
 
-The standalone `rdp-vi-wrap.z64` compares blank and visible NTSC RGBA16
+ID 1437 compares blank and visible NTSC RGBA16
 at the same half-line 240 transition. It settles the horizontal aperture
 before each run and keeps VI geometry, its private scanout buffer,
 the CPU offer schedule, and the RDP inputs fixed. The RSP stays halted,
@@ -1178,7 +1178,7 @@ cleared control. The decoder also reports signed wide-minus-short and
 scanout penalties.
 
 ```sh
-gmake -C tests/rdp_vi_wrap N64_INST=/path/to/pinned/libdragon
+# USB commands on accu64.z64: RUN 1437, then RAW 1437
 python3 tools/check_rdp_vi_wrap.py candidate.bin \
     --reference cold-a/report.bin --reference cold-b/report.bin
 ```
@@ -1247,7 +1247,7 @@ bounds. See the [refresh audit](refresh.md).
 
 ### VI scanout and the post-END fetch cursor
 
-The standalone `rdp-vi-fetch.z64` extends the paced FullSync setup
+ID 1478 extends the paced FullSync setup
 with a mixed workload and direct post-END cursor observations. The
 original list contains 96 textured shade+Z triangles and 24 LoadBlocks
 over two synthetic RGBA16 textures. The list, texture, color, depth and
@@ -1265,8 +1265,8 @@ The polling after the last cut separately brackets CURRENT reaching END
 and the first raw MI.DP assertion. The guest acknowledges DP and checks
 color, depth and untouched memory guards.
 
-Build with `gmake -C tests/rdp_vi_fetch N64_INST=/path/to/pinned/libdragon`.
-The standalone guest sends a 10,952-byte raw USB packet.
+On the main ROM, send `RUN 1478`, then `RAW 1478` over USB.
+The fixture sends a 10,952-byte raw USB packet.
 `python3 tools/check_rdp_vi_fetch.py report.bin --check` verifies completion,
 output and matched setup. The JSON includes each offer and snapshot,
 signed visible-minus-blank unread bytes, terminal fetch and IRQ latency
@@ -1278,7 +1278,7 @@ terminal CURRENT and raw DP. It scores the direction of each contrast.
 
 #### First sampled cursor visits and in-flight surfaces
 
-The optional `rdp-vi-visits.z64` holds the original command bytes, physical
+ID 1479 holds the original command bytes, physical
 buffer addresses, END schedule and two launch halflines fixed. It runs
 two reciprocal visits per phase with three CPU sampling schedules.
 Sparse sampling retains the original cuts. Cursor-only sampling reads
@@ -1298,7 +1298,7 @@ brackets CURRENT, END, STATUS, raw MI and the beam. Yellow and cyan words
 witness completed texture use. The sampled depth words also track changes
 from later overlapping draws to the same footprints.
 
-Build with `gmake -C tests/rdp_vi_fetch N64_INST=/path/to/pinned/libdragon rdp-vi-visits.z64`.
+On the main ROM, send `RUN 1479`, then `RAW 1479` over USB.
 Run `python3 tools/check_rdp_vi_visits.py report.bin --check` on its
 31,476-byte packet. The decoder verifies matched setup, final colors,
 depth, guards, DP acknowledgment and the cursor brackets. It reports
@@ -1312,7 +1312,7 @@ progression match the console.
 
 #### Retained mapped work with a fixed MI polling schedule
 
-The standalone `rdp-vi-retained.z64` uses the same authored
+ID 1480 uses the same authored
 17,904-byte list, mapped addresses and 26 END offers as the
 cursor visits fixture. Both scanout modes preserve the NTSC
 RGBA16 geometry and start at the same VI halfline. The RSP
@@ -1338,7 +1338,7 @@ from terminal CURRENT to raw DP and how adding CURRENT
 polling moves raw DP for each scanout mode.
 
 ```sh
-gmake -C tests/rdp_vi_fetch N64_INST=/path/to/pinned/libdragon rdp-vi-retained.z64
+# USB commands on accu64.z64: RUN 1480, then RAW 1480
 python3 tools/check_rdp_vi_retained.py report.bin --check-timing --summary
 ```
 
@@ -1354,7 +1354,7 @@ for each visit's actual END, CURRENT and raw MI.DP brackets.
 
 #### Retained mapped work with AA0 and AA1
 
-The companion `rdp-vi-retained-aa.z64` runs the same
+ID 1481 runs the same
 17,904-byte generated list at the same mapped addresses,
 26 END targets and NTSC geometry. Each four-arm visit
 crosses VI_CONTROL AA0 (`0x13016`) and AA1 (`0x13116`)
@@ -1373,7 +1373,7 @@ CURRENT to raw DP is available from the cursor observer.
 The MI-only arm retains the matched polling control.
 
 ```sh
-gmake -C tests/rdp_vi_fetch N64_INST=/path/to/pinned/libdragon rdp-vi-retained-aa.z64
+# USB commands on accu64.z64: RUN 1481, then RAW 1481
 python3 tools/check_rdp_vi_retained_aa.py report.bin --check-timing --summary
 ```
 
@@ -1385,7 +1385,7 @@ contrasts. Omit `--summary` to inspect each visit.
 
 #### Intermediate CURRENT with AA0 and AA1
 
-`rdp-vi-retained-aa-cursor.z64` reuses the same 26-offer
+ID 1482 reuses the same 26-offer
 textured list, four draw footprints, generated textures and
 RDRAM placements. It keeps both observers and the reciprocal
 AA0, AA1, visible and H_START-zero visits at halflines 192
@@ -1403,7 +1403,7 @@ alongside the signed intermediate contrasts. The MI-only arm
 uses the same MI polling deadlines.
 
 ```sh
-gmake -C tests/rdp_vi_fetch N64_INST=/path/to/pinned/libdragon rdp-vi-retained-aa-cursor.z64
+# USB commands on accu64.z64: RUN 1482, then RAW 1482
 python3 tools/check_rdp_vi_retained_aa.py report.bin --check-timing --summary
 ```
 
@@ -1417,7 +1417,7 @@ for further comparisons.
 
 #### Repeated texture uploads at pre-END cuts
 
-`rdp-vi-upload-cuts.z64` reuses the 17,904-byte textured list,
+ID 1483 reuses the 17,904-byte textured list,
 26 END targets, buffer addresses and frame checks from the
 retained AA comparison. It runs blank scanout at halflines
 192 and 416. An acknowledged priming list loads the same
@@ -1439,7 +1439,7 @@ the counter after completion. Both observers use the same
 post-END polling deadlines for terminal CURRENT and raw MI.DP.
 
 ```sh
-gmake -C tests/rdp_vi_fetch N64_INST=/path/to/pinned/libdragon rdp-vi-upload-cuts.z64
+# USB commands on accu64.z64: RUN 1483, then RAW 1483
 python3 -B tools/check_rdp_vi_upload_cuts.py report.bin --json decoded.json
 ```
 
@@ -1451,7 +1451,7 @@ pool intervals by launch phase and observer.
 
 #### Triangle-2 depth visibility at the first upload cut
 
-`rdp-vi-upload-visibility.z64` uses the same two command streams,
+ID 1484 uses the same two command streams,
 triangle geometry, texture bytes, list placement and 26 offer
 deadlines as the upload-cut cartridge. Each reciprocal visit
 crosses the two original surface addresses with copies two MiB
@@ -1480,7 +1480,7 @@ same CURRENT establishes publication without cursor advancement
 over that observation window.
 
 ```sh
-gmake -C tests/rdp_vi_fetch N64_INST=/path/to/pinned/libdragon rdp-vi-upload-visibility.z64
+# USB commands on accu64.z64: RUN 1484, then RAW 1484
 python3 -B tools/check_rdp_vi_upload_visibility.py report.bin --json decoded.json
 ```
 
@@ -1491,7 +1491,7 @@ read-minus-cursor-only differences by placement, stream and visit.
 
 #### Long mapped RDP tail after final SP
 
-The standalone `rdp-vi-post-sp.z64` uses the same VI settle,
+ID 1485 uses the same VI settle,
 synthetic textures, color and Z witnesses and guards as the
 post-END fetch fixtures. It expands the authored workload to
 320 textured, shaded, Z-enabled triangles in 80 groups with one
@@ -1511,7 +1511,7 @@ schedule brackets terminal CURRENT and raw MI.DP separately.
 The packet also checks the final surfaces, guards and DP ACK.
 
 ```sh
-gmake -C tests/rdp_vi_fetch N64_INST=/path/to/libdragon rdp-vi-post-sp.z64
+# USB commands on accu64.z64: RUN 1485, then RAW 1485
 python3 -B tools/check_rdp_post_sp.py report.bin --check-timing --summary
 ```
 
@@ -1526,7 +1526,7 @@ is covered separately by #380.
 
 #### Mapped RDP backlog before the first graphics yield
 
-The standalone `rdp-vi-pre-yield.z64` keeps the long-tail list,
+ID 1487 keeps the long-tail list,
 framebuffer, texture and depth checks, and two launch halflines.
 A synthetic RSP producer offers 28 groups at release, offers the
 next 28 on a CPU signal, then waits for the yield request. The CPU
@@ -1543,7 +1543,7 @@ order. The 64 KiB mapped arena has room for the full list and uses
 one contiguous range. IDs 1145 and 1151 supply actual wrap controls.
 
 ```sh
-gmake -C tests/rdp_vi_fetch N64_INST=/path/to/libdragon rdp-vi-pre-yield.z64
+# USB commands on accu64.z64: RUN 1487, then RAW 1487
 python3 -B tools/check_rdp_pre_yield.py report.bin --check-timing \
   --reference cold-a.bin --reference cold-b.bin --summary
 ```
@@ -1559,7 +1559,7 @@ selecting reference packets.
 
 #### Long post-SP tail with far and near depth clears
 
-The companion `rdp-vi-post-sp-depth.z64` uses the same 59,568-byte
+ID 1486 uses the same 59,568-byte
 mapped command stream, 80 texture uploads, physical buffer layout,
 RSP END/BREAK program and fixed cursor cuts. The priming fill sets
 depth to `FFFCFFFC` for the far clear or zero for the near clear.
@@ -1575,7 +1575,7 @@ beam for the next trial. Both controls use four reciprocal
 far/near pairs at each of halflines 192 and 416 with AI idle.
 
 ```sh
-gmake -C tests/rdp_vi_fetch N64_INST=/path/to/libdragon rdp-vi-post-sp-depth.z64
+# USB commands on accu64.z64: RUN 1486, then RAW 1486
 python3 -B tools/check_rdp_post_sp_depth.py report.bin --check-timing --summary
 ```
 
@@ -1736,7 +1736,7 @@ arms. [Raw report format](results.md#text)
 
 ### CPU and graphics deadlines at a one-slot VI mailbox
 
-The standalone `vi-mailbox-deadline.z64` begins on a matched
+ID 1444 begins on a matched
 NTSC halfline 192 with H_START zero. After the first raw MI.VI
 posts token 1, it crosses three CPU start deadlines with three
 graphics release deadlines. Every arm walks the same 32 KiB
@@ -1754,7 +1754,7 @@ raw SP and DP, the graphics receive wait, and signed CPU, raw DP,
 and first-receive margins relative to the second VI post.
 
 ```sh
-gmake -C tests/vi_mailbox_deadline N64_INST=/path/to/libdragon
+# USB commands on accu64.z64: RUN 1444, then RAW 1444
 python3 -B tools/check_vi_mailbox_deadline.py report.bin --check-timing \
   --reference cold-a.bin --reference cold-b.bin --summary
 ```
@@ -1772,7 +1772,7 @@ and its signed drain timing.
 
 ### Preposted graphics at the second VI deadline
 
-The standalone `vi-mailbox-preposted.z64` runs the same mapped
+ID 1447 runs the same mapped
 RSP producer, guarded fill and fixed cached walk as the deadline
 fixture. It releases the RSP at +240,000 Count from the first
 observed raw VI. In every arm the CPU sees and acknowledges
@@ -1800,7 +1800,7 @@ residuals separately. The optional comparison scores the spread
 from at least two distinct cold console packets of the same layout.
 
 ```sh
-gmake -C tests/vi_mailbox_deadline N64_INST=/path/to/pinned/libdragon vi-mailbox-preposted.z64
+# USB commands on accu64.z64: RUN 1447, then RAW 1447
 python3 -B tools/check_vi_mailbox_preposted.py report.bin     --reference cold-a/report.bin --reference cold-b/report.bin --check-reference
 ```
 
@@ -1808,7 +1808,7 @@ python3 -B tools/check_vi_mailbox_preposted.py report.bin     --reference cold-a
 
 ### Raw DP and graphics publication at the VI mailbox deadline
 
-The optional `vi-mailbox-publication.z64` companion uses the same
+ID 1445 companion uses the same
 authored CPU walk, RSP producer and fill as the deadline fixture.
 The consumer enters graphics receive before the second VI, with
 token 1 queued. An owner stays live from RSP release until the
@@ -1834,7 +1834,7 @@ arm and after it in the late-DP control. The early-post control
 consumes token 1 in time for token 2.
 
 ```sh
-gmake -C tests/vi_mailbox_deadline N64_INST=/path/to/libdragon vi-mailbox-publication.z64
+# USB commands on accu64.z64: RUN 1445, then RAW 1445
 python3 -B tools/check_vi_mailbox_publication.py report.bin \
     --reference cold-a/report.bin --reference cold-b/report.bin
 ```
@@ -1848,7 +1848,7 @@ the direct SC64 captures.
 
 ### Active DPC at the VI mailbox deadline
 
-The optional `vi-mailbox-dpc-progress.z64` companion posts graphics completion
+ID 1446 companion posts graphics completion
 immediately after acknowledging natural FullSync. It keeps the fixed CPU walk,
 the one-slot mailbox, and the mapped RSP START/END producer from the deadline
 fixture. CPU IRQ delivery is masked during the trial. The guest polls raw MI,
@@ -1872,7 +1872,7 @@ post and token 3 to supply the second receive. Sparse CURRENT reads separately
 bound terminal fetch; the raw DP and software receive brackets remain distinct.
 
 ```sh
-gmake -C tests/vi_mailbox_deadline N64_INST=/path/to/libdragon vi-mailbox-dpc-progress.z64
+# USB commands on accu64.z64: RUN 1446, then RAW 1446
 python3 -B tools/check_vi_mailbox_dpc.py report.bin \
     --reference cold-a/report.bin --reference cold-b/report.bin --check-reference
 ```
@@ -1884,7 +1884,7 @@ command arm. It exports signed size and draw contrasts within each visit.
 
 ### Accepted graphics backlog versus an unissued END at the second VI
 
-The standalone `vi-mailbox-rsp-backlog.z64` combines the incremental
+ID 1448 combines the incremental
 mapped END and SIG0/BREAK yield from the graphics resume tests with
 the one-slot VI mailbox. It uses a private 33,096-byte linear list
 with 32 fills, a NoOp span, a separate marker and one terminal
@@ -1911,7 +1911,7 @@ guest with interrupt delivery masked. A dropped post leaves token 1
 in the mailbox and token 3 supplies the second receive.
 
 ```sh
-gmake -C tests/vi_mailbox_deadline N64_INST=/path/to/libdragon vi-mailbox-rsp-backlog.z64
+# USB commands on accu64.z64: RUN 1448, then RAW 1448
 python3 -B tools/check_vi_mailbox_backlog.py report.bin \
   --reference cold-a/report.bin --reference cold-b/report.bin \
   --reference cold-c/report.bin --check-reference --json decoded.json
@@ -1973,7 +1973,7 @@ segments and list are original to Accu64.
 
 ## 4-bit LoadTile around a draw burst
 
-The standalone probe crosses a 4-bit LoadTile source/tile size with
+The probe crosses a 4-bit LoadTile source/tile size with
 legal RGBA16, each before and after the same 48-draw burst. Both
 sizes use a 64-texel-wide image, aligned private source, one TMEM
 qword per tile row, and a 4×4 LoadTile. A short first END exposes
@@ -1992,7 +1992,7 @@ fresh range. The probe checks command progression and guards.
 Texture fetch contents are outside this fixture.
 
 ```sh
-gmake -C tests/rdp_loadtile_width N64_INST="$HOME/Library/Developer/Accu64SDK/e356bf3f56f7" VARIANT=four-front
+# USB commands on accu64.z64: RUN 1414, then RAW 1414
 python3 tools/check_rdp_loadtile_width.py report.bin --summary --check
 ```
 
@@ -2006,7 +2006,7 @@ timing as measurement.
 
 ### Tagged TMEM readback after 4-bit LoadTile
 
-This standalone companion uses two independent full-TMEM seed
+The companion uses two independent full-TMEM seed
 patterns. Each of seven modes reuploads the seed, then submits the
 same aligned 64-texel-wide source with a 4×4, line-one LoadTile.
 The seed-only control replaces the narrow upload with NOPs. The
@@ -2024,7 +2024,7 @@ checked independently. A missing readback leaves contents
 unobserved.
 
 ```sh
-gmake -C tests/rdp_loadtile_tmem N64_INST="$HOME/Library/Developer/Accu64SDK/e356bf3f56f7"
+# USB commands on accu64.z64: RUN 1410, then RAW 1410
 python3 tools/check_rdp_loadtile_tmem.py report.bin --summary --check
 ```
 
@@ -2039,7 +2039,7 @@ has the separate FIFO, marker and successor control-flow coverage.
 
 ### YUV4 LoadTile with reversed T
 
-Build `loadtile-reversed-t.z64` in the same directory for an
+Use ID 1411 for an
 isolated reversed-T control. It primes all TMEM with either of the
 two tagged patterns and acknowledges that list. The next list
 submits the exact LoadTile words `34353637 38394142` with a YUV4
@@ -2103,7 +2103,7 @@ overlap between END and CURRENT apertures.
 
 ### Graphics startup after serial DMEM and IMEM DMA
 
-The standalone companion to #1146 boots from the first 128 bytes of
+The companion to #1146 boots from the first 128 bytes of
 IMEM. It issues one 0x800-byte RDRAM-to-DMEM read and waits for an RSP
 BUSY read of zero. After a fixed 64-iteration gap it issues a single
 incoming row to `0x1080` and waits again before jumping into the
@@ -2133,7 +2133,7 @@ CPU witness stays unobserved. Keep overlapping signed intervals
 and the raw SP, DPC and MI fields when comparing event order.
 
 ```sh
-gmake -C tests/rdp_dma_start N64_INST="$HOME/Library/Developer/Accu64SDK/e356bf3f56f7"
+# USB commands on accu64.z64: RUN 1434, then RAW 1434
 python3 tools/check_rdp_dma_start.py report.bin --summary --check
 ```
 
@@ -2146,8 +2146,8 @@ timing independently for each milestone.
 The active predecessor check requires separate CURRENT +8 and +48
 samples with raw MI.DP clear, followed by CMD_BUSY set at old raw
 DP. GCLK, PIPE_BUSY, and Count remain raw observations. Build with
-`VARIANT=relocated` to move both source buffers and both RDP lists.
-Build with `VARIANT=no-successor` to run the same relocated producer
+`RUN 1435` to move both source buffers and both RDP lists.
+Use `RUN 1436` for the same relocated producer
 with START and END writes replaced by NOPs. That control requires
 the old completion with CMD_BUSY clear and a separate SP BREAK.
 [Console qualification](qualification.md#graphics-startup-after-serial-dmem-and-imem-dma)
@@ -2245,7 +2245,7 @@ decodes the raw samples and checks the reported ordering.
 
 ### Conditional second graphics yield under visible scanout
 
-The standalone `rdp-second-yield.z64` uses the shaded-Z draw lobes
+ID 1475 uses the shaded-Z draw lobes
 from the incremental-offer fixture. It starts at NTSC halfline
 192 with visible scanout and draws into separate guarded color and
 depth surfaces. The original three arms run the same bounded no-DMA
@@ -2290,7 +2290,7 @@ Signed comparisons pair audio with sham and draw with NOP.
 The archived earlier packet format remains readable.
 
 ```sh
-gmake -C tests/rdp_second_yield N64_INST=/path/to/libdragon
+# USB commands on accu64.z64: RUN 1475, then RAW 1475
 python3 -B tools/check_rdp_second_yield.py report.bin \
   --reference cold-a/report.bin --reference cold-b/report.bin \
   --check-reference --json decoded.json
@@ -2338,10 +2338,10 @@ eligible comparisons. The normal functional result and
 
 #### Reciprocal scanout origin at matched CURRENT
 
-Build `rdp-second-yield-origin.z64` for the VI_ORIGIN contrast.
-It repeats the full publication matrix at physical `06D800` and
-`26D800` with identical scanout pixels. Command buffers stay
-at `048000` and `049000`. The four original color/depth
+Use ID 1476 for the VI_ORIGIN contrast.
+It repeats the full publication matrix with identical scanout pixels at
+physical `46D800` and `66D800`. The command buffers at `448000` and
+`449000` retain their original offsets within the RDRAM device. The four original color/depth
 placements, Z-write-off arms, fixed END, and Count schedule
 carry over. One fixed observation buffer serves all timed
 runs. The original command lists, render hashes and guards
@@ -2364,7 +2364,7 @@ clear. The same signed comparisons are available for the
 interval between the two cuts.
 
 ```sh
-gmake -C tests/rdp_second_yield N64_INST=/path/to/pinned/libdragon rdp-second-yield-origin.z64
+# USB commands on accu64.z64: RUN 1476, then RAW 1476
 python3 -B tools/check_rdp_second_yield.py report.bin --json decoded.json
 ```
 
@@ -2372,7 +2372,7 @@ python3 -B tools/check_rdp_second_yield.py report.bin --json decoded.json
 
 #### Textured draw placement at matched CURRENT
 
-The `rdp-second-yield-textured.z64` companion repeats the
+ID 1477 companion repeats the
 reciprocal-origin matrix with the same 208×52 old-lobe
 footprint using shade/texture/Z opcode 0F. Both opcode
 streams have the same group size, command addresses and
@@ -2398,7 +2398,7 @@ contrasts. The actual Count brackets remain available for
 each exact cut and the interval between cuts.
 
 ```sh
-gmake -C tests/rdp_second_yield N64_INST=/path/to/pinned/libdragon rdp-second-yield-textured.z64
+# USB commands on accu64.z64: RUN 1477, then RAW 1477
 python3 -B tools/check_rdp_second_yield.py report.bin --json decoded.json
 ```
 
@@ -2406,7 +2406,7 @@ python3 -B tools/check_rdp_second_yield.py report.bin --json decoded.json
 
 ### Incremental RSP END offers under scanout
 
-The standalone `rdp-rsp-offers.z64` runs a synthetic RSP producer
+ID 1433 runs a synthetic RSP producer
 at NTSC halflines 114 and 242 with visible RGBA16 AA0 and H_START zero.
 It writes two successive ENDs in the upper range, then two more ENDs
 after a lower START or at the next linear address. The authored
@@ -2434,7 +2434,7 @@ intervals, and scanout contrasts. Both images, guard lines and
 independent SP/DP acknowledgments are checked.
 
 ```sh
-gmake -C tests/rdp_rsp_offers N64_INST=/path/to/pinned/libdragon
+# USB commands on accu64.z64: RUN 1433, then RAW 1433
 python3 -B tools/check_rdp_rsp_offers.py report.bin \
   --reference cold-a/report.bin cold-b/report.bin
 ```
@@ -2445,7 +2445,7 @@ timing from an engine that misses the physical bands.
 
 ### Matched post-yield DPC wrap checkpoint
 
-`rdp-pending-wrap.z64` uses a fixed Count schedule to replay the
+ID 1431 uses a fixed Count schedule to replay the
 graphics offers on the CPU. A separate RSP body raises yielded
 and final SP completions without writing DPC. The first END
 offers 13,728 bytes of original shaded-Z commands and padding.
@@ -2466,7 +2466,7 @@ DP acknowledgement. The trailing pad precedes the last draw
 so terminal CURRENT and raw DP can be observed separately.
 
 ```sh
-gmake -C tests/rdp_pending_wrap N64_INST=/path/to/pinned/libdragon
+# USB commands on accu64.z64: RUN 1431, then RAW 1431
 python3 tools/check_rdp_pending_wrap.py report.bin --check \
   --reference cold-a.bin --reference cold-b.bin --summary
 ```
@@ -2496,7 +2496,7 @@ service independently observable.
 
 ### RSP range handoff after upper fetch with paint outstanding
 
-This standalone fixture uses a leading PipeSync, one large opaque
+The fixture uses a leading PipeSync, one large opaque
 opcode 0F primitive and eight trailing NOP qwords in an upper list.
 The CPU first observes CURRENT at the upper END. It then starts
 a short RSP program that offers a disjoint lower START and END with
@@ -2520,7 +2520,7 @@ new range actually ran. The report preserves the CPU sampling
 apertures and checks final pixels, guards and ACKs.
 
 ```sh
-gmake -C tests/rdp_paint_tail N64_INST="$HOME/Library/Developer/Accu64SDK/e356bf3f56f7"
+# USB commands on accu64.z64: RUN 1432, then RAW 1432
 python3 tools/check_rdp_paint_tail.py report.bin --check-handoff --summary
 ```
 
@@ -2975,7 +2975,7 @@ upper half. The LoadSync/NOP arms verify the original tags across
 the whole surface. All arms check source words and framebuffer guards.
 
 ```sh
-gmake -C tests/rdp_loadblock_4k N64_INST="$HOME/Library/Developer/Accu64SDK/e356bf3f56f7"
+# USB commands on accu64.z64: RUN 1408, then RAW 1408
 python3 tools/check_rdp_loadblock_4k.py report.bin --summary --check
 ```
 
@@ -2987,7 +2987,7 @@ contrasts to overlap the broad physical bands for each size.
 
 ### Short width-one RGBA16 LoadBlock
 
-The companion `loadblock-short.z64` times 16 repetitions
+ID 1409 times 16 repetitions
 of each short upload. Both geometries use SetTextureImage
 width one, RGBA16 load tile 7, S=T=0, line zero and TMEM
 base zero. The 128-byte load uses DXT 1024 for 8 texels
@@ -3016,7 +3016,7 @@ primer's tags. Source and destination guards are verified.
 The timed list's TMEM counter is retained separately.
 
 ```sh
-gmake -C tests/rdp_loadblock_4k N64_INST=/path/to/pinned/libdragon loadblock-short.z64
+# USB commands on accu64.z64: RUN 1409, then RAW 1409
 python3 tools/check_rdp_loadblock_short.py report.bin --summary --check-timing
 ```
 
@@ -3031,7 +3031,7 @@ sample.
 
 ### Paced LoadBlock and PipeSync
 
-The standalone `load-pipe.z64` compares one upload in the final
+ID 1464 compares one upload in the final
 group with an upload in each of 16 groups. Each of those arms runs
 with and without a PipeSync after the LoadBlock slot. All four use
 the same prologue, LoadSync slots, qword counts and 384-Count END
@@ -3048,7 +3048,7 @@ separately and checks the ACK. A subsequent COPY verifies two rows
 of uniquely tagged texels, the source, and the framebuffer guards.
 
 ```sh
-gmake -C tests/rdp_load_pipe N64_INST=/path/to/pinned/libdragon
+# USB commands on accu64.z64: RUN 1464, then RAW 1464
 python3 tools/check_rdp_load_pipe.py report.bin --summary --json measurements.json \
   --timing-reference tests/rdp_load_pipe/timing-reference.json
 ```
@@ -3065,7 +3065,7 @@ workload with FullSync.
 
 #### Two-upload END spacing
 
-The companion `load-pipe-pair.z64` offers the same prologue and
+ID 1465 offers the same prologue and
 two 32-qword groups in every arm. Both groups have LoadSync. The
 second always uploads the same 2 KiB RGBA16 source at DXT 256.
 The first upload slot holds the identical LoadBlock or a NOP, and
@@ -3083,7 +3083,7 @@ FullSync for a separate interrupt and ACK check. The same tagged
 COPY and guard checks verify the transfer.
 
 ```sh
-gmake -C tests/rdp_load_pipe N64_INST=/path/to/pinned/libdragon load-pipe-pair.z64
+# USB commands on accu64.z64: RUN 1465, then RAW 1465
 python3 tools/check_rdp_load_pipe.py report.bin --summary --json measurements.json \
   --timing-reference tests/rdp_load_pipe/pair-reference.json
 ```
@@ -3095,7 +3095,7 @@ CURRENT bracket in each gap and PipeSync condition.
 
 #### Transfer size before the second END
 
-`load-pipe-size.z64` uses the two-upload schedule for width-one RGBA16
+ID 1466 uses the two-upload schedule for width-one RGBA16
 LoadBlock at 2,048 bytes/DXT `0x100` and 3,200 bytes/DXT `0x067`.
 Both have a 2 KiB-aligned source control. The 2,048-byte profiles
 also visit page offsets `0x0C8` and `0x3C8`; the 3,200-byte profiles
@@ -3116,7 +3116,7 @@ starting more than 128 Count late is flagged with its actual
 bracket. The cursor, status and IRQ checks still apply to that cut.
 
 ```sh
-gmake -C tests/rdp_load_pipe N64_INST=/path/to/pinned/libdragon load-pipe-size.z64
+# USB commands on accu64.z64: RUN 1466, then RAW 1466
 python3 tools/check_rdp_load_pipe.py report.bin --summary --json measurements.json \
   --timing-reference tests/rdp_load_pipe/size-reference.json
 ```
@@ -3125,32 +3125,31 @@ python3 tools/check_rdp_load_pipe.py report.bin --summary --json measurements.js
 
 #### TMEM_BUSY and GCLK around the two END offers
 
-The `load-pipe-status-*.z64` variants reuse the two-upload command
-lists, physical buffer addresses, 384/1,024 Count END schedule,
+ID 1467 reuses the two-upload command lists, buffer spacing,
+384/1,024 Count END schedule,
 tagged COPY and source/pixel guards. Each trial takes one live
 sample between the first and second data ENDs or after the second.
-The cold-boot selector fixes the cut and read order for all four
-reciprocal passes. The original `load-pipe-pair.z64` is the
-separate joint-observer control.
+The runtime selector fixes the cut and read order for all four
+reciprocal passes. ID 1465 is the joint-observer control.
 
-STATUS-only boots sample +224, +240, +256, +272, +288 and +320
+STATUS-only runs sample +224, +240, +256, +272, +288 and +320
 Count relative to the first data END deadline, or +736 through
 +1,024 in 32-Count steps relative to the second. At +272 and +896,
-separate boots exchange the STATUS and CURRENT reads between END
-and raw MI.DP. Further boots sample DPC_CLOCK and DPC_TMEM in their
+separate runs exchange the STATUS and CURRENT reads between END
+and raw MI.DP. Further runs sample DPC_CLOCK and DPC_TMEM in their
 own Count bracket. The reports retain each actual END write, the
 cut's actual Count bracket and its signed interval relative to the
 corresponding write. The same delayed FullSync independently checks
 raw MI.DP and ACK after the data range drains.
 
-Use `STATUS_PLAN = delay + phase * 65536 + mode * 16777216`.
+Encode the optional argument to `RUN 1467` as eight hexadecimal digits.
+The argument is `delay + phase * 65536 + mode * 16777216`.
 Phase 0 is after the first data END and phase 1 is after the
 second. Modes 0 through 3 select STATUS only, STATUS before
 CURRENT, CURRENT before STATUS, and CLOCK/TMEM respectively.
 
 ```sh
-gmake -C tests/rdp_load_pipe N64_INST=/path/to/pinned/libdragon \
-  STATUS_PLAN=224 load-pipe-status-224.z64
+# USB commands on accu64.z64: RUN 1467 000000e0, then RAW 1467
 python3 tools/check_rdp_load_status.py report.bin --json measurements.json
 ```
 
@@ -3194,7 +3193,7 @@ the signed prefix changes are reported observations.
 The unseeded arm's last texels remain observational.
 
 ```sh
-gmake -C tests/rdp_tmem_upload_order N64_INST=/path/to/pinned/libdragon
+# USB commands on accu64.z64: RUN 1403, then RAW 1403
 python3 tools/check_rdp_tmem_upload_order.py report.bin --check --summary
 ```
 
@@ -3233,11 +3232,11 @@ The report retains upload Count brackets, exact tagged ranges
 and the two raw 256-texel arrays.
 
 ```sh
-gmake -C tests/rdp_tmem_bank_redirect N64_INST=/path/to/pinned/libdragon
+# USB commands on accu64.z64: RUN 1404, then RAW 1404
 python3 tools/check_rdp_tmem_bank_redirect.py report.bin --check --summary
 ```
 
-The ROM is `tests/rdp_tmem_bank_redirect/tmem-dependency.z64`.
+The packet is available with `RAW 1404`.
 Omit `--summary` to include the raw arrays.
 [Console qualification](qualification.md#in-flight-loadblock-destination-redirect)
 
@@ -3263,11 +3262,11 @@ CURRENT and raw DP brackets. The measured gaps include the
 observer's MMIO reads and may overlap at nearby targets.
 
 ```sh
-gmake -C tests/rdp_tmem_append N64_INST=/path/to/pinned/libdragon
+# USB commands on accu64.z64: RUN 1405, then RAW 1405
 python3 tools/check_rdp_tmem_append.py report.bin --check --summary
 ```
 
-The ROM is `tests/rdp_tmem_append/tmem-dependency.z64`.
+The packet is available with `RAW 1405`.
 Omit `--summary` to include both raw pixel arrays per arm.
 [Console qualification](qualification.md#paced-end-only-loadblock-redirect)
 

@@ -124,7 +124,7 @@ aligned canonical KSEG1 address with the RSP halted and DMA idle.
 
 ## CPU opcode fetches and dependent loads in idle SP memory
 
-The standalone `sp-cpu-timing.z64` runs after the libdragon loader
+ID 1491 runs after the libdragon loader
 handoff on a cold NTSC boot. The RSP remains halted and its DMA stays
 idle. The fixture checks the inherited VI, AI, DPC, PI and SI states
 and records SP status, PC, DMA BUSY/FULL and raw MI around each call.
@@ -147,7 +147,7 @@ hashes the authored code, data chain and guards in all three banks
 before and after execution. Eight visits alternate measurement order.
 
 ```sh
-gmake -C tests/sp_cpu_timing N64_INST=/path/to/pinned/libdragon
+# USB commands on accu64.z64: RUN 1491, then RAW 1491
 python3 -B tools/check_sp_cpu_timing.py report.bin \
     --reference cold-a/report.bin --reference cold-b/report.bin
 ```
@@ -162,7 +162,7 @@ have separate timing boundaries.
 
 ## Dependent SP-local CPU accesses by instruction issuer
 
-The companion `sp-cpu-issuer.z64` runs the same VR4300 body
+ID 1492 runs the same VR4300 body
 from warm cached RDRAM, canonical KSEG1 DMEM and canonical KSEG1
 IMEM. Each code location uses the same offsets and identical
 instruction words. The data address independently selects DMEM
@@ -187,7 +187,7 @@ aperture, access minus sham, and the difference of that matched
 contrast between issuers.
 
 ```sh
-gmake -C tests/sp_cpu_timing N64_INST=/path/to/pinned/libdragon sp-cpu-issuer.z64
+# USB commands on accu64.z64: RUN 1492, then RAW 1492
 python3 -B tools/check_sp_cpu_issuer.py report.bin \
     --reference cold-a/report.bin --reference cold-b/report.bin --check-timing
 ```
@@ -202,7 +202,7 @@ is retained.
 
 ## Absent RDRAM loads from halted SP DMEM
 
-The standalone `sp-rdram-absent.z64` places an authored CPU
+ID 1493 places an authored CPU
 body at `A4000A00`. It runs 120 groups with the same branch
 decisions and instruction count in both arms. At one fixed
 opcode slot, the LW reads `A0BB0804`, or the sham writes zero
@@ -219,7 +219,7 @@ The absent address is read-only. The cached wrapper retains
 separate raw Count samples for entry, return and post-SYNC.
 
 ```sh
-gmake -C tests/sp_cpu_timing N64_INST=/path/to/pinned/libdragon sp-rdram-absent.z64
+# USB commands on accu64.z64: RUN 1493, then RAW 1493
 python3 -B tools/check_sp_absent_load.py report.bin \
     --reference cold-a/report.bin --reference cold-b/report.bin --check-timing
 ```
@@ -245,8 +245,7 @@ schedule and LW/sham order. Each arm exports raw
 idle and installed canary context. Access to absent memory
 remains read-only.
 
-Build the `sp-rdram-absent-spacing.z64` target of
-`tests/sp_cpu_timing`. Use `tools/check_sp_absent_load.py`
+Use ID 1494. Use `tools/check_sp_absent_load.py`
 with two cold packets from the spacing cartridge for its
 own paired and signed timing comparison.
 
@@ -255,7 +254,7 @@ own paired and signed timing comparison.
 
 ## Uncached RDRAM opcode timing within a VI line
 
-The standalone NTSC `ifetch-uncached.z64` executes a generated
+ID 1457 executes a generated
 four-iteration, four-instruction loop from one Expansion Pak RDRAM
 page. The inner MFC0 Count instructions and three taken backedges
 have the same instruction spacing in every launch. The controls use
@@ -284,7 +283,7 @@ actual gate words and pause length. The 6,000-Count maximum and 45 ms
 recovery match the previously qualified refresh pause protocol.
 
 ```sh
-gmake -C tests/ifetch_uncached N64_INST=/path/to/pinned/libdragon
+# USB commands on accu64.z64: RUN 1457, then RAW 1457
 python3 -B tools/check_ifetch_uncached.py report.bin \
     --reference cold-a/report.bin cold-b/report.bin
 ```
@@ -319,7 +318,7 @@ references. [Origin qualification](qualification.md#reciprocal-vi-origin-during-
 
 ### Exact 48-byte row 13 at matched launch phase
 
-`ifetch-uncached-row13.z64` reuses the authored one-repeat
+ID 1458 reuses the authored one-repeat
 48-byte loop at `A0764000`. The 19-word generated function
 includes the original inner MFC0 instructions and both
 following uncached NOPs. The caller times the full call
@@ -342,7 +341,7 @@ at the same local CPU-cycle residue modulo three share the
 same relative CPU/RCP issue phase within a boot.
 
 ```sh
-gmake -C tests/ifetch_uncached N64_INST=/path/to/pinned/libdragon ifetch-uncached-row13.z64
+# USB commands on accu64.z64: RUN 1458, then RAW 1458
 python3 -B tools/check_ifetch_row13.py report.bin --check-phase --json decoded.json
 ```
 
@@ -354,7 +353,7 @@ and the original row 13 timing tolerance remain independent.
 
 ### Exact four-repeat row 48 at matched launch phase
 
-`ifetch-uncached-row48.z64` uses the row 13 caller and VI edge bracket with
+ID 1459 uses the row 13 caller and VI edge bracket with
 the original four-repeat 16-byte loop from row 48. Its eleven-word routine
 includes both uncached MFC0 Count reads and their following NOPs. The
 instruction address is `A0764000`. Visible NTSC RGBA16 AA0 scanout starts
@@ -364,7 +363,7 @@ Count half and CPU/RCP residue around +674.25 and +704.25 Count after
 the observed line transition. The two visits reverse the sweep.
 
 ```sh
-make -C tests/ifetch_uncached N64_INST=/path/to/libdragon-sdk ifetch-uncached-row48.z64
+# USB commands on accu64.z64: RUN 1459, then RAW 1459
 python3 tools/check_ifetch_row13.py --row48 --check-phase report.bin --json decoded.json
 python3 tools/check_ifetch_row13.py --row48 native.bin --reference report.bin --json compared.json
 ```
@@ -382,7 +381,7 @@ The row 13 cartridge, 168-arm phase sweep, origin controls and legacy row
 
 ## MI INIT_MODE command readback
 
-The standalone `mi-init-mode.z64` records the post-loader mode,
+ID 1438 records the post-loader mode,
 checks that SP and the bus clients are parked, and drains and ACKs
 one mapped DPC FullSync. Each arm primes low length 15 with the explicit INIT-clear
 command `008F` and records the readback. The deselect arm first
@@ -399,7 +398,7 @@ states, the command's Count bracket, and readbacks of MI and the
 drained DPC across the matrix.
 
 ```sh
-gmake -C tests/mi_init_mode N64_INST=/path/to/pinned/libdragon
+# USB commands on accu64.z64: RUN 1438, then RAW 1438
 python3 -B tools/check_mi_init_mode.py report.bin --check
 ```
 

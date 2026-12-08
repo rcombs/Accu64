@@ -253,7 +253,7 @@ phase index in bits 22:16 and pair order in bit 24:
 
 ## Phased cached workload across VI and SP delivery
 
-The standalone `workload-irq-phase.z64` uses a guarded, cached
+ID 1442 uses a guarded, cached
 pointer walk and one authored RSP task. The worker visits a
 4 KiB ring in 64 slices and verifies the pointer, sum and
 backing data. Identical code runs with warm or invalidated
@@ -289,7 +289,7 @@ EPC and both raw event orders. These are CPU sampling
 apertures for the authored checkpoint schedule.
 
 ```sh
-gmake -C tests/workload_irq_phase N64_INST=/path/to/pinned/libdragon
+# USB commands on accu64.z64: RUN 1442, then RAW 1442
 python3 -B tools/check_workload_irq_phase.py report.bin --json decoded.json
 ```
 
@@ -297,7 +297,7 @@ python3 -B tools/check_workload_irq_phase.py report.bin --json decoded.json
 
 ## Hit Writeback Invalidate D, SYNC and uncached stores
 
-The standalone `dcache-hit-vi.z64` prepares two private
+ID 1418 prepares two private
 16-byte lines at distinct D-cache indices. It tests both
 clean, dirty left, dirty right and both dirty, then repeats
 with both addresses shifted by 16 bytes. An uncached tail
@@ -327,7 +327,7 @@ landed. SP stays halted, the DPC range stays idle and automatic
 refresh stays enabled. AI is drained and PI/SI stay idle.
 
 ```sh
-gmake -C tests/dcache_hit_vi N64_INST=/path/to/pinned/libdragon
+# USB commands on accu64.z64: RUN 1418, then RAW 1418
 python3 tools/check_dcache_hit_vi.py report.bin --check-timing --summary
 ```
 
@@ -341,11 +341,10 @@ data witnesses independently of the timing check. Omit
 
 ### Same-layout short-body controls
 
-Use `VARIANT=empty` to replace the two CACHE slots and SYNC
-with NOPs. Use `VARIANT=cache-pair` to keep the two CACHE
-operations and replace only SYNC. The selected variant writes
-`dcache-hit-vi.z64`. The default `VARIANT=cache-sync` retains
-the original cartridge byte for byte.
+Use ID 1419 to replace the two CACHE slots and SYNC
+with NOPs. Use ID 1420 to keep the two CACHE
+operations and replace only SYNC. ID 1418 runs the original
+CACHE/CACHE/SYNC instruction sequence.
 
 Each control uses the original Count read addresses, full
 timed body, cache-line placement and phase sweep. After the
@@ -356,7 +355,7 @@ protocol. The original cartridge independently checks
 publication by its timed CACHE sequence.
 
 ```sh
-gmake -C tests/dcache_hit_vi N64_INST=/path/to/pinned/libdragon VARIANT=cache-pair
+# USB commands on accu64.z64: RUN 1420, then RAW 1420
 python3 tools/check_dcache_hit_vi.py report.bin --short-body cache-pair --check-timing --summary
 ```
 
@@ -369,7 +368,7 @@ build to another variant.
 
 ## Indexed D-cache writeback and invalidate under VI
 
-The standalone `dcache-index-vi.z64` pairs 320×240 NTSC
+ID 1416 pairs 320×240 NTSC
 RGBA16 scanout with H_START zero. Both modes keep refresh
 enabled, use the same private framebuffer and geometry, and
 settle after a vblank mode write. The cached-store pass and
@@ -397,7 +396,7 @@ earlier zeroed region, the other words in each final line,
 and the adjacent guards.
 
 ```sh
-gmake -C tests/dcache_index_vi N64_INST=/path/to/pinned/libdragon
+# USB commands on accu64.z64: RUN 1416, then RAW 1416
 python3 tools/check_dcache_index_vi.py report.bin --check-timing --summary
 ```
 
@@ -410,7 +409,7 @@ remain the refresh-free quiet reference.
 
 ## Cached word-pair issue
 
-The standalone `cached-word-pair.z64` times 64 unrolled pairs
+ID 1488 times 64 unrolled pairs
 of cached word operations with CP0 Count. Each body executes
 256 instructions between the Count reads. The spaced control
 moves one of the two NOPs per pair between the operations and
@@ -435,7 +434,7 @@ and signed adjacent-minus-spaced values. Timing checks can
 be enabled separately from the data checks.
 
 ```sh
-gmake -C tests/cached_word_pair N64_INST=/path/to/pinned/libdragon
+# USB commands on accu64.z64: RUN 1488, then RAW 1488
 python3 -B tools/check_cached_word_pair.py report.bin --check-timing --json decoded.json
 ```
 
@@ -462,7 +461,7 @@ still check all data and device witnesses in the packet.
 
 ### Mixed-hit load pairs
 
-The `cached-word-pair-mixed.z64` companion times one pair
+ID 1489 companion times one pair
 after each cache prime so the timed miss occurs exactly once.
 It keeps the original split-word addresses `80027480` and
 `800274A0`. A same-index alias 8 KiB higher supplies the
@@ -490,7 +489,7 @@ disjoint openings and retains their raw times. Signed Count
 contrasts and functional checks are separate.
 
 ```sh
-gmake -C tests/cached_word_pair N64_INST=/path/to/pinned/libdragon cached-word-pair-mixed.z64
+# USB commands on accu64.z64: RUN 1489, then RAW 1489
 python3 -B tools/check_cached_word_pair_mixed.py report.bin \
   --reference cold-a/report.bin --reference cold-b/report.bin --check-reference --json decoded.json
 ```
@@ -499,7 +498,7 @@ python3 -B tools/check_cached_word_pair_mixed.py report.bin \
 
 ### Cached byte-pair issue
 
-The independent `cached-byte-pair.z64` cartridge brackets
+The independent ID 1490 cartridge brackets
 64 four-slot pairs with warmed instruction and data cache
 lines. The signed LB cases place two independent destinations
 at the same byte, at distinct bytes of one word, at distinct
@@ -529,7 +528,7 @@ contrasts separately from the functional checks. It accepts
 independent raw captures as comparison inputs.
 
 ```sh
-gmake -C tests/cached_word_pair N64_INST=/path/to/pinned/libdragon cached-byte-pair.z64
+# USB commands on accu64.z64: RUN 1490, then RAW 1490
 python3 -B tools/check_cached_byte_pair.py report.bin   --against cold-a/report.bin --against cold-b/report.bin --json decoded.json
 ```
 
@@ -537,7 +536,7 @@ python3 -B tools/check_cached_byte_pair.py report.bin   --against cold-a/report.
 
 ### Cacheable TLB byte copies
 
-`tlb-byte-copy.z64` times an authored seven-slot
+ID 1450 times an authored seven-slot
 LBU, independent pointer increments, SB and countdown loop.
 The same source bytes are used through KSEG0 or a cached
 C=3 TLB mapping with 64 KiB pages. The KSEG0 destination
@@ -568,7 +567,7 @@ contrasts, and per-arm native differences against raw
 reference packets.
 
 ```sh
-gmake -C tests/tlb_byte_copy N64_INST=/path/to/pinned/libdragon
+# USB commands on accu64.z64: RUN 1450, then RAW 1450
 python3 -B tools/check_tlb_byte_copy.py report.bin --against cold-a/report.bin --json decoded.json
 ```
 
@@ -576,7 +575,7 @@ python3 -B tools/check_tlb_byte_copy.py report.bin --against cold-a/report.bin -
 
 ## Cached zero-fill across a VI H_START write
 
-The standalone probe fills 256 KiB through KSEG0 with an original
+The probe fills 256 KiB through KSEG0 with an original
 eight-store assembly loop. It starts at the transition into NTSC
 halfline 384. A shared observer reads the beam every 256 bytes and
 issues one H_START write on the first sample of halfline 4. The
@@ -600,9 +599,14 @@ drain and its SYNC have their own timestamps. IRQ delivery is masked
 and the peripheral witnesses qualify the idle non-VI buses.
 
 ```sh
-gmake -C tests/dcache_zero_vi N64_INST=/path/to/pinned/libdragon
+# USB commands on accu64.z64: RUN 1421, then RAW 1421
 python3 tools/check_dcache_zero_vi.py report.bin --reference cold-a.bin --reference cold-b.bin --check-timing
 ```
+
+Expansion Pak runs preserve the archived scanout, fill and victim
+offsets within an RDRAM device. Jumper Pak runs use the same
+relative spacing in the shared scratch arena. The timing reference
+comparison requires matching offsets within the device.
 
 The decoder gives signed visible-minus-blank, closing-minus-visible
 and dirty-minus-clean measurements and signed differences against
@@ -614,7 +618,7 @@ observation because both physical ranges recur.
 
 ### First-pass cache timing under VI scanout
 
-Build the same standalone probe with `FIRST8_GAP=0`, `16`, or `48`
+Use IDs 1422, 1423 or 1424
 to take Count stamps at 8, 16 and 24 KiB. In the first 8 KiB every
 index replaces its prepared clean or dirty alias. In the second and
 third 8 KiB windows both arms replace destination lines dirtied by
@@ -622,18 +626,18 @@ the earlier stores. All three cuts finish before the H_START write.
 
 Each 16-byte line has four stores followed by a branch and delay
 slot. The branch enters a prewarmed block with 0, 16, or 48 extra
-NOP slots. Both branches, the stores, and the observers stay at the
-same addresses across builds. The scanout modes keep the same
+NOP slots. Within each timed body, the branches, stores and observers
+keep their original instruction offsets. The scanout modes keep the same
 launch beam, placement, and VI_CURRENT sampling every 256 bytes.
 The full fill, post-store SYNC, index drain, and data checks still run.
 
-The ROM keeps the same filename for each build. Save each copy
+Use IDs 1422, 1423, and 1424 for the three spacings. Save each packet
 before switching spacing. The packet identifies the first-pass
 variant. Pair reference captures using the matching ROM hash and
 supply its spacing to the decoder.
 
 ```sh
-gmake -C tests/dcache_zero_vi N64_INST=/path/to/pinned/libdragon FIRST8_GAP=16
+# USB commands on accu64.z64: RUN 1423, then RAW 1423
 python3 tools/check_dcache_zero_vi.py report.bin --first8-gap 16 \
   --reference cold-a.bin --reference cold-b.bin --check-timing
 ```
@@ -651,7 +655,7 @@ cache checks and record the actual endpoint read count.
 
 ## Cached byte stores under AA scanout
 
-The standalone NTSC cartridge measures the first 8 KiB of a cached
+The NTSC fixture measures the first 8 KiB of a cached
 zero fill at a fixed beam. Each 16-byte destination line replaces a
 resident line exactly 8 KiB away. Both victim states install the same
 tags. The clean arm writes those tags back with Hit Writeback D before
@@ -677,7 +681,7 @@ kernel and victim visits run in reciprocal orders. SP is halted and
 the RDP, AI, PI and SI are idle at both endpoints.
 
 ```sh
-gmake -C tests/dcache_byte_vi N64_INST=/path/to/pinned/libdragon
+# USB commands on accu64.z64: RUN 1449, then RAW 1449
 python3 tools/check_dcache_byte_vi.py report.bin \
   --reference cold-a.bin cold-b.bin
 ```
@@ -692,7 +696,7 @@ bands describe this fixed layout and phase.
 
 ### Cached zero-fill within one VI line
 
-The standalone `dcache-zero-phase.z64` keeps VI_ORIGIN, NTSC
+ID 1470 keeps VI_ORIGIN, NTSC
 geometry and the timed store instructions fixed. It measures
 warm target, clean alias and dirty alias cache preparation.
 The 382→384 VI_CURRENT bracket anchors five launch ages.
@@ -708,7 +712,7 @@ pairs intersecting opening bounds. It accepts original two-gate
 packets separately from the four-gate version.
 
 ```sh
-gmake -C tests/dcache_zero_phase N64_INST=/path/to/pinned/libdragon
+# USB commands on accu64.z64: RUN 1470, then RAW 1470
 python3 -B tools/check_dcache_zero_phase.py report.bin \
     --reference cold-a.bin --reference cold-b.bin --check-timing
 ```
@@ -718,7 +722,7 @@ python3 -B tools/check_dcache_zero_phase.py report.bin \
 
 ### First cached store under shifted VI H_START
 
-The standalone `dcache-zero-first-store.z64` adds a Count read
+ID 1473 adds a Count read
 immediately after the first aligned cached SW in the zero-fill
 body. The opening Count, SW, and closing Count are consecutive
 instructions. The warmed hit, clean alias and dirty alias use the
@@ -742,7 +746,7 @@ The first-store stamp measures CPU progress through the store.
 The backing checks run later in the sequence.
 
 ```sh
-gmake -C tests/dcache_zero_phase N64_INST=/path/to/libdragon dcache-zero-first-store.z64
+# USB commands on accu64.z64: RUN 1473, then RAW 1473
 python3 -B tools/check_dcache_first_store.py report.bin \
   --reference cold-a/report.bin --reference cold-b/report.bin \
   --check-timing --json decoded.json
@@ -752,7 +756,7 @@ python3 -B tools/check_dcache_first_store.py report.bin \
 
 ### Cached-store crossing with H_START closed
 
-The standalone `dcache-zero-crossing.z64` varies automatic RI refresh
+ID 1474 varies automatic RI refresh
 and the VI vertical window independently while H_START stays zero.
 Two reciprocal visits run warm, clean-alias and dirty-alias stores
 at two launch ages after the same observed halfline 382→384 edge.
@@ -769,7 +773,7 @@ and signed comparisons, pairing matched-launch arms only when
 their opening brackets overlap and their crossing state agrees.
 
 ```sh
-gmake -C tests/dcache_zero_phase N64_INST=/path/to/libdragon dcache-zero-crossing.z64
+# USB commands on accu64.z64: RUN 1474, then RAW 1474
 python3 -B tools/check_dcache_zero_crossing.py report.bin \
     --reference cold-a/report.bin --reference cold-b/report.bin --json decoded.json
 ```
@@ -778,7 +782,7 @@ python3 -B tools/check_dcache_zero_crossing.py report.bin \
 
 ### Reciprocal VI origin and CPU cache placement
 
-The standalone `dcache-zero-origin.z64` uses the same timed
+ID 1471 uses the same timed
 store body as the H_START translation fixture. It fixes the
 VI windows and sweeps VI origin and the CPU target/victim
 pair independently across physical regions `200000` and
@@ -797,7 +801,7 @@ It reports each origin and CPU move and the sum of the two
 cross-region durations minus the two same-region durations.
 
 ```sh
-gmake -C tests/dcache_zero_phase N64_INST=/path/to/pinned/libdragon dcache-zero-origin.z64
+# USB commands on accu64.z64: RUN 1471, then RAW 1471
 python3 -B tools/check_dcache_zero_origin.py report.bin \
     --reference cold-a.bin --reference cold-b.bin --check-timing
 ```
@@ -810,7 +814,7 @@ and timing results. [Console qualification](qualification.md#reciprocal-vi-origi
 
 ### Independent write-allocate and victim placement
 
-The standalone `dcache-zero-victim.z64` gives the write-allocate
+ID 1472 gives the write-allocate
 destination and the resident victim separate region selectors.
 VI origin has a third selector. Each role independently uses
 one of two regions within a test pair. The primary regions
@@ -838,7 +842,7 @@ The warm, clean, visible and later-phase measurements stay available
 in the same output.
 
 ```sh
-gmake -C tests/dcache_zero_phase N64_INST=/path/to/pinned/libdragon dcache-zero-victim.z64
+# USB commands on accu64.z64: RUN 1472, then RAW 1472
 python3 -B tools/check_dcache_zero_victim.py report.bin     --reference cold-a.bin --reference cold-b.bin --check-timing
 ```
 
@@ -847,7 +851,7 @@ python3 -B tools/check_dcache_zero_victim.py report.bin     --reference cold-a.b
 
 ## Indexed D-cache writeback placement and ordered reads
 
-The standalone `dcache-index-order.z64` sweeps all 512 resident
+ID 1468 sweeps all 512 resident
 D-cache indices through one warmed `CACHE 0x01` body at a fixed
 code location. Each dirty trial has its own all-clean control with
 the same physical tags and read target. It tries 1, 2 and 16 dirty
@@ -871,7 +875,7 @@ post-sweep writebacks, invalidation through a changed backing tag,
 and the remaining words and guards in both banks.
 
 ```sh
-gmake -C tests/dcache_index_order N64_INST=/path/to/pinned/libdragon
+# USB commands on accu64.z64: RUN 1468, then RAW 1468
 python3 tools/check_dcache_index_order.py candidate.bin \
     --reference cold-a/report.bin --reference cold-b/report.bin
 ```
@@ -883,7 +887,7 @@ read bounds the first observation by this CPU path. Visibility to a
 different bus client needs its own observation.
 [Console qualification](qualification.md#indexed-d-cache-writeback-placement-and-ordered-reads)
 
-Build `dcache-index-order-rows.z64` for the version 2 locality
+Use ID 1469 for the version 2 locality
 and dwell control. Every arm sweeps the same indices with either
 all clean lines or one dirty final line. The first ordered access is
 SYNC or an uncached read of one of these physical words:
@@ -945,7 +949,7 @@ apply to issue-to-raw MI.PI. Callback and receive timing
 remain separate measurements.
 
 ```sh
-gmake -C tests/pi_serial N64_INST=/path/to/pinned/libdragon
+# USB commands on accu64.z64: RUN 1443, then RAW 1443
 python3 tools/check_pi_serial.py report.bin --check-timing --summary
 ```
 
@@ -1326,7 +1330,7 @@ and signed paired difference for four rotations through the arms.
 
 ### Weighted walk with a closed horizontal aperture and silent AI
 
-This standalone companion uses #1018's timed 4,096-link kernel with
+The companion uses #1018's timed 4,096-link kernel with
 private rings and independently generated weights and tags. Records
 start 16 or 32 bytes apart in each bank. Both orders visit every record
 equally often and return to the same first record. The grouped order
@@ -1351,7 +1355,7 @@ separately. Every shot verifies both checksums and endpoints plus
 the entire backing ring, spare words, and guards.
 
 ```sh
-gmake -C tests/cache_walk_ai N64_INST="$HOME/Library/Developer/Accu64SDK/e356bf3f56f7"
+# USB commands on accu64.z64: RUN 1417, then RAW 1417
 python3 tools/check_cache_walk_ai.py report.bin --check --check-locality --check-audio-timing --summary
 ```
 
