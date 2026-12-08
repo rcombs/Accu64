@@ -9,6 +9,17 @@ struct raw_capture {
     size_t bytes;
 };
 static struct raw_capture last, boot[ACCU_BOOT_PROBE_ROWS];
+uint32_t accu_load_pipe_plan = 224;
+
+bool accu_load_pipe_select_plan(uint32_t plan)
+{
+    const unsigned delay = plan & 0xffff;
+    const unsigned limit = plan & 0x10000 ? 16384 : 384;
+    if (plan && (!delay || delay >= limit || (plan & 0x00fe0000) || plan >> 24 > 3))
+        return false;
+    accu_load_pipe_plan = plan ? plan : 224;
+    return true;
+}
 
 void accu_probe_clear(void)
 {

@@ -3,6 +3,7 @@
 
 #include <stddef.h>
 #include <stdbool.h>
+#include <stdint.h>
 
 enum {
     FILL4_SCISSOR_FIRST = 1320, FILL4_SCISSOR_LAST = 1330,
@@ -73,12 +74,18 @@ enum {
     ACCU_IMEM_WAIT_OVERWRITE = 1461,
     ACCU_SP_QUEUE_IRQ_BREAK = 1462,
     ACCU_SP_QUEUE_IRQ_DEFERRED = 1463,
-    ACCU_ROM_PROBE_END = ACCU_SP_QUEUE_IRQ_DEFERRED + 1,
+    ACCU_RDP_LOAD_PIPE = 1464,
+    ACCU_RDP_LOAD_PIPE_PAIR = 1465,
+    ACCU_RDP_LOAD_PIPE_SIZE = 1466,
+    ACCU_RDP_LOAD_PIPE_STATUS = 1467,
+    ACCU_ROM_PROBE_END = ACCU_RDP_LOAD_PIPE_STATUS + 1,
 };
 
 void accu_probe_clear(void);
 void accu_probe_capture_boot(unsigned id, const void *data, size_t bytes);
 void accu_probe_capture(unsigned id, const void *data, size_t bytes);
 bool accu_probe_write(unsigned id);
+extern uint32_t accu_load_pipe_plan;
+bool accu_load_pipe_select_plan(uint32_t);
 
 #endif

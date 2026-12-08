@@ -57,8 +57,9 @@ def functional(d):
     if (d["failed"], d["tv"], d["complete"], d["warmup"]) != (0, 1, 32, 1):
         errors.append(f"setup {d['failed']:#x}, {d['complete']}/32 completed")
     base, data_end, sync_end = (d[n] for n in ("base", "data_end", "sync_end"))
-    if (base, d["source"], d["frame"], d["auxiliary"], d["seed"]) != (
-            0x230c0, 0x24800, 0x23300, 0x23040, 0x23780):
+    if (base, d["source"], d["frame"], d["auxiliary"], d["seed"]) not in (
+            (0x230c0, 0x24800, 0x23300, 0x23040, 0x23780),
+            (0x1a30c0, 0x1a4800, 0x1a3300, 0x1a3040, 0x1a3780)):
         errors.append("qualified list or buffer placement")
     if data_end != base + 544 or sync_end != data_end + 8:
         errors.append("range size")

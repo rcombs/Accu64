@@ -1,6 +1,12 @@
+#define FIXTURE_BUFFER(name) ACCU_PROBE_BUFFER(name)
+#define FIXTURE_CLEAR(name) ACCU_PROBE_CLEAR_BUFFERS(name)
+
+#include "probe_devices.h"
+#include "probe_capture.h"
+#include "rdram_fixtures.h"
+
 #include <libdragon.h>
 #include <stdint.h>
-#include <usb.h>
 
 enum {
 #if defined(LOAD_PIPE_SIZE)
@@ -30,22 +36,31 @@ static volatile const uint32_t *const mi = (void *)0xa4300008u, *const sp = (voi
 static volatile const uint32_t *const pi = (void *)0xa4600010u, *const si = (void *)0xa4800018u;
 static volatile uint32_t *const vi = (void *)0xa4400000u, *const ai = (void *)0xa4500000u;
 
-#ifdef LOAD_PIPE_STATUS
-#define FIXED_BUFFER(name) __attribute__((section(".load_pipe." #name)))
-static _Alignas(PAGE) uint16_t FIXED_BUFFER(source) source_page[PAGE / 2 + 2048 + GUARD_WORDS];
-static _Alignas(64) uint16_t FIXED_BUFFER(frame) frame[FRAME_WIDTH * FRAME_HEIGHT];
-static _Alignas(64) uint16_t FIXED_BUFFER(seed) seed[160];
-static _Alignas(64) uint32_t FIXED_BUFFER(commands) commands[2 * (DATA_QWORDS + 1)];
-static _Alignas(64) uint32_t FIXED_BUFFER(auxiliary) auxiliary[32];
+/* Keep the qualified strides, page phases and relative address placement. */
+#if defined(LOAD_PIPE_STATUS)
+enum { AUXILIARY = 0x1a3040, COMMANDS = 0x1a30c0, FRAME = 0x1a3300,
+       SEED = 0x1a3780, SOURCE = 0x1a4000 };
+#elif defined(LOAD_PIPE_SIZE)
+enum { AUXILIARY = 0x230b00, COMMANDS = 0x230b80, FRAME = 0x230dc0,
+       SEED = 0x231240, SOURCE = 0x231800 };
+#elif defined(LOAD_PIPE_PAIR)
+enum { AUXILIARY = 0x223040, COMMANDS = 0x2230c0, FRAME = 0x223300,
+       SEED = 0x223780, SOURCE = 0x224000 };
 #else
+enum { AUXILIARY = 0x226f40, COMMANDS = 0x226fc0, FRAME = 0x228000,
+       SEED = 0x228480, SOURCE = 0x228800 };
+#endif
+#define auxiliary (*(uint32_t (*)[32])(accu_scratch + (AUXILIARY - (ACCU_SCRATCH_BASE & 0x1fffffffu))))
+#define commands (*(uint32_t (*)[2 * (DATA_QWORDS + 1)])(accu_scratch + (COMMANDS - (ACCU_SCRATCH_BASE & 0x1fffffffu))))
+#define frame (*(uint16_t (*)[FRAME_WIDTH * FRAME_HEIGHT])(accu_scratch + (FRAME - (ACCU_SCRATCH_BASE & 0x1fffffffu))))
+#define seed (*(uint16_t (*)[160])(accu_scratch + (SEED - (ACCU_SCRATCH_BASE & 0x1fffffffu))))
 #ifdef LOAD_PIPE_SIZE
-static _Alignas(PAGE) uint16_t source_page[PAGE + 2048 + GUARD_WORDS];
+#define source_page (*(uint16_t (*)[PAGE + 2048 + GUARD_WORDS])(accu_scratch + (SOURCE - (ACCU_SCRATCH_BASE & 0x1fffffffu))))
 #else
-static _Alignas(PAGE) uint16_t source_page[PAGE / 2 + 2048 + GUARD_WORDS];
+#define source_page (*(uint16_t (*)[PAGE / 2 + 2048 + GUARD_WORDS])(accu_scratch + (SOURCE - (ACCU_SCRATCH_BASE & 0x1fffffffu))))
 #endif
-static _Alignas(64) uint16_t seed[160], frame[FRAME_WIDTH * FRAME_HEIGHT];
-static _Alignas(64) uint32_t commands[2 * (DATA_QWORDS + 1)], auxiliary[32];
-#endif
+_Static_assert(SOURCE + sizeof source_page <= (ACCU_SCRATCH_BASE & 0x1fffffffu) + ACCU_PROBE_PACKET_OFFSET,
+               "Load pipe buffers fit before RAW");
 #if defined(LOAD_PIPE_SIZE)
 // Each texture layout is visited at both END spacings.
 static const unsigned texels[PROFILES] = {1024, 1024, 1024, 1024, 1024, 1024, 1600, 1600, 1600, 1600};
@@ -75,7 +90,7 @@ struct sample {
 #ifdef LOAD_PIPE_STATUS
 enum { STATUS_ONLY, STATUS_FIRST, CURRENT_FIRST, COUNTERS };
 enum { AFTER_SECOND = 1 << 16 };
-static const volatile uint32_t probe_plan = LOAD_PIPE_STATUS;
+
 struct probe {
     struct bracket tick;
     uint32_t status, current, end, mi, clock, tmem;
@@ -104,17 +119,19 @@ struct trial {
     struct sample last_data_pending, first_data_done;
 #endif
 };
-static _Alignas(16) struct {
+struct rdp_load_pipe_report {
     uint32_t magic, version, ready, failed, tv, complete, base, data_end, sync_end;
     uint32_t source, step, append_target, profiles, arms, passes, warmup;
 #ifdef LOAD_PIPE_STATUS
-    uint32_t plan, frame, auxiliary, seed;
+    uint32_t plan, frame_bus, auxiliary_bus, seed_bus;
 #endif
     struct trial trials[PASSES][PROFILES][ARMS];
 #ifdef LOAD_PIPE_SIZE
     uint32_t geometry[PROFILES][5];
 #endif
-} report;
+};
+#define report (*(struct rdp_load_pipe_report *)ACCU_SCRATCH(probe_packet))
+_Static_assert(sizeof report <= ACCU_probe_packet_BYTES, "Probe packet scratch capacity");
 #if defined(LOAD_PIPE_STATUS)
 _Static_assert(sizeof(struct trial) == 216 && sizeof report == 6992, "Status USB layout");
 #elif defined(LOAD_PIPE_SIZE)
@@ -130,7 +147,7 @@ static void barrier(void)
     __asm__ volatile("sync" ::: "memory");
 }
 
-static void wait_until(uint32_t epoch, uint32_t deadline)
+static inline __attribute__((always_inline)) void wait_until(uint32_t epoch, uint32_t deadline)
 {
     while (TICKS_READ() - epoch < deadline) {}
 }
@@ -283,7 +300,7 @@ static void build_list(struct trial *r)
     data_cache_hit_writeback(commands, sizeof commands);
 }
 
-static struct sample observe(uint32_t epoch)
+static inline __attribute__((always_inline)) struct sample observe(uint32_t epoch)
 {
     struct sample s;
     s.tick.lo = TICKS_READ() - epoch;
@@ -296,7 +313,7 @@ static struct sample observe(uint32_t epoch)
     return s;
 }
 
-static struct bracket extend(uint32_t epoch, uint32_t end)
+static inline __attribute__((always_inline)) struct bracket extend(uint32_t epoch, uint32_t end)
 {
     struct bracket t;
     t.lo = TICKS_READ() - epoch;
@@ -317,7 +334,7 @@ static void record_edge(struct bracket *event, bool seen, struct bracket tick)
 }
 
 #ifdef LOAD_PIPE_STATUS
-#include "status_probe.h"
+#include "../tests/rdp_load_pipe/status_probe.h"
 #else
 static bool paced(struct trial *r)
 {
@@ -453,11 +470,20 @@ static bool trial(struct trial *r)
 
 static void sweep(void)
 {
-    struct trial warm = {0};
-    if (!trial(&warm) || warm.failed) {
-        report.failed = warm.failed;
-        return;
+    struct trial *const warm = &report.trials[0][0][0];
+    if (!trial(warm) || warm->failed) {
+        /* A cold instruction-cache fill can miss the first unscored
+         * deadline. Retry only after the terminated, acknowledged trial. */
+        if (warm->failed == BAD_PACE) {
+            memset(warm, 0, sizeof *warm);
+            trial(warm);
+        }
+        if (warm->failed) {
+            report.failed = warm->failed;
+            return;
+        }
     }
+    memset(warm, 0, sizeof *warm);
     report.warmup = 1;
     for (unsigned p = 0; p < PASSES && !report.failed; ++p)
         for (unsigned slot = 0; slot < PROFILES * ARMS && !report.failed; ++slot) {
@@ -473,8 +499,16 @@ static void sweep(void)
         }
 }
 
-int main(void)
+static void test(struct accu_result *result)
 {
+    if (get_tv_type() != TV_NTSC) {
+        accu_skip(result, ACCU_SKIP_TARGETED);
+        return;
+    }
+    if (!accu_probe_claim_rdp_ai_video(result))
+        return;
+    accu_probe_clear_buffers(auxiliary, SOURCE + sizeof source_page - AUXILIARY);
+    memset(&report, 0, sizeof report);
     report.magic = MAGIC;
     report.version = 1;
     report.tv = get_tv_type();
@@ -488,13 +522,13 @@ int main(void)
     report.arms = ARMS;
     report.passes = PASSES;
 #ifdef LOAD_PIPE_STATUS
-    report.plan = probe_plan;
-    report.frame = PhysicalAddr(frame);
-    report.auxiliary = PhysicalAddr(auxiliary);
-    report.seed = PhysicalAddr(seed);
+    report.plan = accu_load_pipe_plan;
+    report.frame_bus = PhysicalAddr(frame);
+    report.auxiliary_bus = PhysicalAddr(auxiliary);
+    report.seed_bus = PhysicalAddr(seed);
 #endif
 
-    disable_interrupts();
+    C0_WRITE_STATUS(C0_STATUS() & ~1u);
     uint32_t saved_vi[VI_WORDS];
     for (unsigned i = 0; i < VI_WORDS; ++i)
         saved_vi[i] = vi[i];
@@ -511,12 +545,11 @@ int main(void)
     vi[4] = 0;
     vi[0] = saved_vi[0];
     barrier();
-    enable_interrupts();
 
     data_cache_hit_writeback(&report, sizeof report);
     report.ready = 1;
     data_cache_hit_writeback(&report, 16);
-    if (usb_initialize())
-        usb_write(DATATYPE_RAWBINARY, &report, sizeof report);
-    for (;;) {}
+    data_cache_hit_writeback(&report, sizeof report);
+    accu_probe_capture(PROBE_ID, &report, sizeof report);
+    accu_exact(result, report.failed, 0);
 }

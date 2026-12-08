@@ -72,6 +72,20 @@ bool accu_probe_claim_rdp_video(struct accu_result *result)
     return true;
 }
 
+static void restore_rdp_ai_video(void)
+{
+    accu_rdp_restore();
+    restore_ai_video();
+}
+
+bool accu_probe_claim_rdp_ai_video(struct accu_result *result)
+{
+    if (!accu_rdp_claim(result) || !accu_probe_claim_ai_video(result))
+        return false;
+    accu_on_cleanup(restore_rdp_ai_video);
+    return true;
+}
+
 static void restore_sp_video(void)
 {
     sp[4] = SP_WSTATUS_SET_HALT;

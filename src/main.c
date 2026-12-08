@@ -1046,8 +1046,10 @@ static bool usb_command(void)
                     address += 2;
                 uint32_t target = strspn(address, "0123456789abcdefABCDEF") == 8 && !address[8]
                     ? strtoul(address, NULL, 16) : 0;
-                if (!target || !accu_memory_map_select(id, target)) {
-                    static const char error[] = "ACCU64/1 ERROR invalid memory probe address\n";
+                bool valid = target && (id == ACCU_RDP_LOAD_PIPE_STATUS
+                    ? accu_load_pipe_select_plan(target) : accu_memory_map_select(id, target));
+                if (!valid) {
+                    static const char error[] = "ACCU64/1 ERROR invalid RUN parameter\n";
                     usb_write(DATATYPE_TEXT, error, sizeof error - 1);
                     return false;
                 }
@@ -1059,13 +1061,15 @@ static bool usb_command(void)
             if (run) {
                 rerun(index);
                 accu_memory_map_select(id, 0);
+                if (id == ACCU_RDP_LOAD_PIPE_STATUS)
+                    accu_load_pipe_select_plan(0);
             }
             return true;
         }
         static const char error[] = "ACCU64/1 ERROR unknown test\n";
         usb_write(DATATYPE_TEXT, error, sizeof error - 1);
     } else {
-        static const char error[] = "ACCU64/1 ERROR expected LIST, REPORT, ALL, FAST, SHUFFLE [OVERLAYS] seed, SHOW id, RAW id or RUN id [address]\n";
+        static const char error[] = "ACCU64/1 ERROR expected LIST, REPORT, ALL, FAST, SHUFFLE [OVERLAYS] seed, SHOW id, RAW id or RUN id [hex parameter]\n";
         usb_write(DATATYPE_TEXT, error, sizeof error - 1);
     }
     return false;
