@@ -904,9 +904,12 @@ One arm asserts FREEZE after the first proof and a depth read.
 The other waits another 16,384 Count after the proof. Both then
 extend END alone through one FullSync qword at `270318`. The
 snapshots read END, CURRENT, STATUS and raw MI in the same
-order as #1137. The guest requires both cursors to reach the
-new END while held, with MI.DP clear, then a FullSync interrupt
-after thaw and a clear MI.DP after ACK.
+order as #1137. If the first snapshot reads the old CURRENT
+and DMA_BUSY clear, one extra CURRENT read must reach the new
+END. The USB report retains the original snapshot and the retry.
+The held and pre-thaw snapshots require both END and CURRENT at
+the new address with MI.DP clear. The guest checks for a
+FullSync interrupt after thaw and a clear MI.DP after ACK.
 
 The two waits retain different held READY states. A late
 depth word is sampled before FREEZE and during the hold. It
