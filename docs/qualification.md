@@ -2296,6 +2296,46 @@ independent holdout.
 [Fixture](memory-map.md#first-access-versus-elapsed-settling)
 
 
+### Reciprocal TYPE and same-chip DRAM holdout
+
+The exact independent reconstruction
+`8f085b649da7bdaa734d88a5a5e0310fba1e94872997808415a92cde422eba6b`
+passed the schedule, MI and scratch restoration checks in two direct
+SC64 NTSC cold boots. Both cover four selectors with two reciprocal
+visits per predecessor. After writing seed 31, each of the four
+early-operation controls overlaps the late-first Count bracket in
+all 32 matched cells across the boots.
+
+| Early operation | Cold A 34-minus-28 code differences | Cold B 34-minus-28 code differences | Late aperture minus late-first, Count |
+| --- | --- | --- | ---: |
+| None | +2 in seven pairs, +4 in one | +2 in seven, zero in one | |
+| MI gate only | +2 in six, +4 in one, zero in one | +2 in all eight | −193…+80 |
+| Gated MODE | Zero in all eight | Zero in all eight | −148…+128 |
+| Gated DEVICE_TYPE | +1 and −1, zero in six | +1 in one, zero in seven | −163…+129 |
+| Gated same-chip uncached LW | +2 in one, zero in seven | Zero in all eight | −178…+129 |
+
+Every late MODE response after early MODE was 25. TYPE led to 25
+in 14/16 cells on cold A and 15/16 on cold B. The same-chip LW led
+to 25 in 15/16 on A and all 16 on B. The residual DRAM pair at
+`A3F0080C` includes code 27, so the checker retains the measured
+selector's sparse set `{25, 27}`. At the matched apertures, both
+accesses through the MI gate reduce the preceding history even when
+the early access addresses TYPE or ordinary RAM. Bit 28 remains a
+separate raw MODE check.
+
+On the exact ROM, selected ares executable `1488bc69c437` and
+Mupen core `8e78078066b8` under lock `f48b11acb7a1` return 31
+in every late arm and pass the restoration and sentinel checks.
+Both older version 2 and version 3 hardware pairs pass the updated
+decoder. The archive `Accu64Validation/runs/rdram-first-access-8f085b64/`
+retains both cold wires and packets, the raw engine replays, and
+the signed code and Count comparisons for every cell.
+
+Independent default-suite cold boots of baseline `90f7488` and candidate
+`44e8bc7` each completed all 873 tests with identical outcomes by ID. The
+loaded payloads differed only in the seven bytes of the displayed revision.
+
+
 ## Untouched Expansion Pak windows
 
 Version 4 of the pre-clear probe used ROM
