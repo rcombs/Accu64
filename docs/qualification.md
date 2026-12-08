@@ -3464,6 +3464,42 @@ build pins and signed comparisons are archived under
 `Accu64Validation/runs/8a2ca80eb7d4e08973911ea4973432c037c14c48fa0f7062fd81753426e4148e/`.
 [Fixture and decoder](memory.md#cached-word-pair-issue)
 
+### Same-word load pairs
+
+Both direct SummerCart64 NTSC cold boots of extended ROM
+`d012ba14f729830a3e5fc4b53fe86c28a05d2e2cfbb354ba8e69b358681851c9`
+passed all 120 arms. Each used libdragon `e356bf3f56f7`, an
+Expansion Pak and four neutral controllers. The original
+24 timed functions retain identical addresses and instruction
+bytes. The 24 added arms share the same physical arena and
+keep separate loaded registers and backing checks.
+
+| New case, 64 pairs | Adjacent Count | Spaced Count | Adjacent minus spaced |
+| --- | ---: | ---: | ---: |
+| NOP→LW, same-word control | 128–129 | 128–129 | −1…0 |
+| LW→LW, shared base register | 128–129 | 128–129 | −1…0 |
+| LW→LW, two equal base registers | 128–129 | 128–129 | −1…+1 |
+
+Selected ares `3b2b44684681` passed the added scope. Selected
+Mupen `3911fe1f1f69` and the archived `08a22e0d5db7` topic
+both take 160–161 Count in the adjacent LW→LW arms and miss
+all eight added LW→LW timing pairs. Both match the new NOP and
+spaced controls. The topic still passes the original 96
+intervals and 48 signed contrasts.
+
+The independent `e3e7ce1b` receipt measures 2,305 Count for
+the older 512-iteration same-word loop on hardware and 2,561
+for both Mupen builds. The added scope uses its own measured
+64-pair bands.
+
+Cold default runs at `dcb2c59` and `987ecd9` match all 873
+outcomes by ID. The default load images differ only in the
+displayed revision.
+
+Exact pins, captures, the linked instruction comparison and the older receipt are in
+`Accu64Validation/runs/d012ba14f729830a3e5fc4b53fe86c28a05d2e2cfbb354ba8e69b358681851c9/`.
+[Fixture and decoder](memory.md#same-word-load-pairs)
+
 ## Cached zero-fill across a VI H_START write
 
 Standalone ROM
