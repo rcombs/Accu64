@@ -1080,6 +1080,37 @@ python3 -B tools/check_cache_victim_admission.py report.bin \
 
 [Console qualification](qualification.md#fixed-admission-cache-history)
 
+##### Fixed-admission third-row refill
+
+The `cache-victim-history.z64` companion keeps the aged 192 Count
+request gap and adds a demand at physical `054300`. All three final
+demand addresses select the same D-cache index. Each visit runs the
+same intervening `LW` at `054200`, a different cache index in the
+same 2 KiB address span as `054300`. Its request is scheduled
+96 Count before the final demand. Cache preparation makes this
+load a hit or a refill. The same observer and deadline instructions
+run in both arms.
+
+The matrix retains the reciprocal order, empty and queued AI,
+clean and dirty victims, and hot and cold final demands. The
+decoder records the three actual request/return brackets, primary
+return-to-demand age and intervening return-to-demand age. It
+reports the absolute demand times, signed dirty/cold interactions
+and placement contrasts, and the change in each interaction after
+the intervening refill. A matched contrast requires common sampled
+beam brackets for both openings and, with queued AI, overlapping
+PCM ages and a common AI_LEN. The physical address choice tests
+a modeled row relationship. The decoder makes no assumption about
+hardware bank mapping.
+
+```sh
+gmake -C tests/cache_victim_walk N64_INST=/path/to/libdragon cache-victim-history.z64
+python3 -B tools/check_cache_victim_admission.py report.bin \
+  --reference cold-a/report.bin --reference cold-b/report.bin --check-reference --json decoded.json
+```
+
+[Console qualification](qualification.md#fixed-admission-third-row-refill)
+
 ## CPU parser and weighted pointer traversal
 
 Build with `gmake ACCU64_CPU_TRAVERSAL=1` and select ID 1018
