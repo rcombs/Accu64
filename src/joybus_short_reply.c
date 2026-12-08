@@ -1,9 +1,12 @@
+#include "probe_capture.h"
+#include "rdram_fixtures.h"
+#include "fault.h"
+
 #include <libdragon.h>
-#include <usb.h>
 
 enum {
     DRAM_ADDR = 0, RD64B = 1, WR64B = 4, STATUS = 6,
-    SI_BUSY = 3, SI_IRQ = 0x1000, MI_SI = 2,
+    SI_BUSY = 3, SI_ERROR = 8, SI_IRQ = 0x1000, MI_SI = 2,
     PIF_DMA = 0x1fc007c0u, WINDOW = 140000,
     WORDS = 16, PORTS = 4, SLOT = 8,
     ROWS = 6,
@@ -17,15 +20,19 @@ struct transfer {
     uint32_t packet[WORDS];
 };
 
-static _Alignas(16) struct {
+struct joybus_short_reply_report {
     uint32_t magic, version, ready, outcome, connected, unsupported, operations, tv;
     struct transfer rows[ROWS];
-} report;
+};
+#define report (*(struct joybus_short_reply_report *)ACCU_SCRATCH(probe_packet))
+_Static_assert(sizeof report <= ACCU_probe_packet_BYTES, "Probe packet scratch capacity");
 
 _Static_assert(sizeof report == 776, "USB packet size");
 static volatile uint32_t *const si = (void *)0xa4800000;
 static volatile const uint32_t *const mi = (void *)0xa4300008;
-static _Alignas(64) uint32_t arena[3 * WORDS];
+static uint32_t saved_dram;
+#define arena (*(uint32_t (*)[3 * WORDS])ACCU_SCRATCH(vi_setup_scanout))
+_Static_assert(sizeof arena <= ACCU_vi_setup_scanout_BYTES, "SI scratch capacity");
 
 static void fence(void)
 {
@@ -145,17 +152,57 @@ static enum outcome run(volatile uint32_t *packet)
     return COMPLETE;
 }
 
-int main(void)
+static void restore_si(void)
 {
-    disable_interrupts();
+    const uint32_t begin = TICKS_READ();
+    while ((si[STATUS] & SI_BUSY) && TICKS_READ() - begin < WINDOW) {}
+    if (!(si[STATUS] & SI_BUSY)) {
+        si[STATUS] = 0;
+        si[DRAM_ADDR] = saved_dram;
+        fence();
+    }
+}
+
+static void test(struct accu_result *result)
+{
+    if (get_tv_type() != TV_NTSC) {
+        accu_skip(result, ACCU_SKIP_TARGETED);
+        return;
+    }
+    if ((si[STATUS] & (SI_BUSY | SI_IRQ)) || (*mi & MI_SI)) {
+        accu_exact(result, SI_OWNED, COMPLETE);
+        return;
+    }
+    saved_dram = si[DRAM_ADDR];
+    accu_on_cleanup(restore_si);
+    C0_WRITE_STATUS(C0_STATUS() & ~1u);
+
+    memset(&report, 0, sizeof report);
     report.magic = 0x4a535231;
     report.version = 1;
     report.tv = get_tv_type();
-    report.outcome = run(UncachedAddr(arena + WORDS));
-    data_cache_hit_writeback(&report, sizeof report);
+    const uint32_t inherited_error = si[STATUS] & SI_ERROR;
+    const unsigned outcome = run(UncachedAddr(arena + WORDS));
+    report.outcome = outcome;
     report.ready = 1;
-    data_cache_hit_writeback(&report, 16);
-    if (usb_initialize())
-        usb_write(DATATYPE_RAWBINARY, &report, sizeof report);
-    for (;;) {}
+    accu_probe_capture(ACCU_JOYBUS_SHORT_REPLY, &report, sizeof report);
+    unsigned failed = 0;
+    for (unsigned i = 0; i < report.operations; ++i) {
+        const struct transfer *row = &report.rows[i];
+        const uint32_t checked_status = SI_BUSY | SI_ERROR | SI_IRQ;
+        failed |= row->bad_guards || row->cursor != row->address + 56 ||
+                  (row->pre_status & checked_status) != inherited_error ||
+                  (row->final_status & checked_status) != (SI_IRQ | inherited_error) ||
+                  !(row->final_mi & MI_SI) || (row->ack_mi & MI_SI) ||
+                  (row->ack_status & checked_status) != inherited_error;
+    }
+    if (!failed && outcome == NEED_FOUR_PADS)
+        accu_skip(result, ACCU_SKIP_TARGETED);
+    else
+        accu_exact(result, outcome | (failed << 8), COMPLETE);
 }
+
+ACCU_TEST_TABLE(accu_joybus_short_reply_tests) = {
+    ACCU_ON_DEMAND(ACCU_JOYBUS_SHORT_REPLY, "si.joybus-short-reply", test),
+    {0},
+};

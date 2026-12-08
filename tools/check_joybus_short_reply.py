@@ -130,15 +130,16 @@ def info_matches(report, row):
 def check(report, mask=None):
     errors = []
     rows = report["operations"]
+    inherited_error = rows.get("info_write", {}).get("pre_status", 0) & 8
     for name, row in rows.items():
         if (not 0 < row["issue"][1] < 1000 or row["issue"][0] != 0
                 or not 0 <= row["busy_samples"][0] <= row["busy_samples"][1] < 141000
                 or not 0 <= row["mi_samples"][0] <= row["mi_samples"][1] < 141000
                 or not row["busy_samples"][1] or not row["mi_samples"][1]
                 or row["address"] & 63 or row["cursor"] != row["address"] + 56
-                or row["bad_guards"] or row["pre_status"] & 0x1003 or row["pre_mi"] & 2
-                or row["final_status"] & 0x100b != 0x1000 or not row["final_mi"] & 2
-                or row["ack_status"] & 0x100b or row["ack_mi"] & 2):
+                or row["bad_guards"] or row["pre_status"] & 0x100b != inherited_error or row["pre_mi"] & 2
+                or row["final_status"] & 0x100b != 0x1000 | inherited_error or not row["final_mi"] & 2
+                or row["ack_status"] & 0x100b != inherited_error or row["ack_mi"] & 2):
             errors.append(f"{name}: SI issue, completion, ACK, cursor or guards")
     if "info_write" in rows and bytes.fromhex(rows["info_write"]["pif"]) != command_packet(0):
         errors.append("INFO command buffer changed on WR64B")
