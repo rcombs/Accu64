@@ -30,7 +30,8 @@ DEVICES = ("sp", "dpc", "ai_len", "ai_status", "pi", "si", "mi", "dpc_current")
 VI_SETUP = {0: 0x13016, 1: 0x38fa80, 2: 320, 3: 1023, 6: 525, 7: 3093, 8: 0x0c150c15,
             9: 0, 10: 0x002501ff, 12: 512, 13: 1024}
 V_PASS, V_EMPTY = 0x002501ff, 0x03ff0000
-H_VISIBLE, ORIGIN = 0x006c02ec, 0x38fa80
+H_VISIBLE = 0x006c02ec
+ORIGINS = (0x38fa80, 0x20fa80)
 ORIGIN_SHIFT = {114: 0x180, 192: -0x180}
 RI_ENABLE = 0x20000
 DURATIONS = ("inner", "outer")
@@ -114,9 +115,10 @@ def functional(data):
     if data["failed"] or (data["completed"], data["cross_completed"]) != (len(SAME_AXES), len(CROSS_AXES)):
         return [f"Setup {data['failed']:#x}, {data['completed']} within-line and {data['cross_completed']} crossing arms"]
     errors = []
-    if ((data["tv"], data["ram"], data["origin"], data["target"]) != (1, 0x800000, 0x38fa80, 0x80764000)
+    if (data["origin"] not in ORIGINS or (data["tv"], data["ram"], data["target"]) != (1, 0x800000, 0x80764000)
             or any((data["vi"][i] & (~0x10000 if i == 0 else 0xffffffff)) !=
-                   (v & (~0x10000 if i == 0 else 0xffffffff)) for i, v in VI_SETUP.items())):
+                   (v & (~0x10000 if i == 0 else 0xffffffff))
+                   for i, v in (VI_SETUP | {1: data["origin"]}).items())):
         errors.append("NTSC geometry or instruction placement")
     if (not idle(data["before"]) or not idle(data["after"]) or
             data["before"]["dpc_current"] != data["after"]["dpc_current"] or data["guard_errors"]):
@@ -151,7 +153,7 @@ def functional(data):
                 errors.append(f"{label}: signature, branch counter or VI window")
             if data["version"] == 2 and not 0 <= elapsed(r["outer_start"], r["phase_count"]) <= 1:
                 errors.append(f"{label}: cached Count phase stamp")
-            if "vi_origin" in r and r["vi_origin"] != ORIGIN + (ORIGIN_SHIFT[line] if r["shifted"] else 0):
+            if "vi_origin" in r and r["vi_origin"] != data["origin"] + (ORIGIN_SHIFT[line] if r["shifted"] else 0):
                 errors.append(f"{label}: VI_ORIGIN readback")
             if r["kind"] == "cross" and (
                     not r["ri_before"] & r["ri_after"] & RI_ENABLE or

@@ -1,4 +1,4 @@
-#include "row13.h"
+#include "../tests/ifetch_uncached/row13.h"
 
     .set noreorder
     .text

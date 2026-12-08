@@ -1,11 +1,16 @@
-#include "row13.h"
+#include "device_overlap.h"
+#include "fault.h"
+#include "probe_devices.h"
+#include "probe_capture.h"
+#include "rdram_fixtures.h"
+
+#include "../tests/ifetch_uncached/row13.h"
 
 #include <libdragon.h>
 #include <stddef.h>
-#include <usb.h>
 
 enum {
-    ORIGIN = 0x38fa80, TARGET = 0xa0764000, LINE = 114,
+    ORIGIN = 0x20fa80, TARGET = 0xa0764000, LINE = 114,
     WIDTH = 320, HEIGHT = 240, REGS = 14, DEVICES = 8,
     CONTROL = 0x13016, H_VISIBLE = 0x006c02ec, V_PASS = 0x002501ff,
     GUARD = 0x146ad597, PIXEL_PAIR = 0x00010001, RI_ENABLE = 0x20000,
@@ -28,12 +33,14 @@ struct row {
     struct reading before_edge, after_edge, post;
     uint32_t h_start, sequence;
 };
-static _Alignas(16) struct {
+struct ifetch_opcode_row_report {
     uint32_t magic, version, ready, failed, completed, ram, tv, target, origin;
     uint32_t words, ri_before, ri_after, guard_errors, pixel_errors;
     uint32_t video[REGS], before[DEVICES], after[DEVICES], code[WORDS];
     struct row rows[VISITS][MODES][AGES][SEEDS][PHASES];
-} report;
+};
+#define report (*(struct ifetch_opcode_row_report *)ACCU_SCRATCH(probe_packet))
+_Static_assert(sizeof report <= ACCU_probe_packet_BYTES, "Probe packet scratch capacity");
 _Static_assert(sizeof(struct row) == 88 && offsetof(struct timing, inner_start) == INNER_START, "Assembly record");
 _Static_assert(sizeof report == PHASE_PACKET_SIZE, "Wire layout");
 
@@ -181,8 +188,19 @@ static void sweep(void)
         }
 }
 
-int main(void)
+static void test(struct accu_result *result)
 {
+    if (get_tv_type() != TV_NTSC) {
+        accu_skip(result, ACCU_SKIP_TARGETED);
+        return;
+    }
+    if (get_memory_size() != 0x800000u) {
+        accu_skip(result, ACCU_SKIP_EXPANSION);
+        return;
+    }
+    if (!accu_probe_claim_ai_video(result))
+        return;
+    memset(&report, 0, sizeof report);
     report.magic = PHASE_MAGIC;
     report.version = 1;
     report.ram = get_memory_size();
@@ -194,7 +212,7 @@ int main(void)
     if (report.ram != 0x800000 || report.tv != TV_NTSC || report.words != WORDS || !(report.ri_before & RI_ENABLE)) {
         report.failed = BAD_SETUP;
     } else {
-        disable_interrupts();
+        C0_WRITE_STATUS(C0_STATUS() & ~1u);
         uint32_t saved[REGS];
         for (unsigned i = 0; i < REGS; ++i)
             saved[i] = vi[i];
@@ -233,12 +251,10 @@ int main(void)
         if (report.guard_errors || report.pixel_errors)
             report.failed |= BAD_GUARD;
         program_video(saved);
-        enable_interrupts();
     }
     report.ri_after = *ri;
     report.ready = 1;
     data_cache_hit_writeback(&report, sizeof report);
-    if (usb_initialize())
-        usb_write(DATATYPE_RAWBINARY, &report, sizeof report);
-    for (;;) {}
+    accu_probe_capture(PROBE_ID, &report, sizeof report);
+    accu_exact(result, report.failed, 0);
 }

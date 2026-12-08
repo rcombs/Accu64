@@ -1,4 +1,4 @@
-#include "layout.h"
+#include "../tests/ifetch_uncached/layout.h"
 
     .set noreorder
     .text

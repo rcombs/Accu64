@@ -8,7 +8,7 @@ import json
 from pathlib import Path
 import struct
 
-from check_ifetch_uncached import DEVICES, H_VISIBLE, RI_ENABLE, VI_SETUP, elapsed, idle, overlaps
+from check_ifetch_uncached import DEVICES, H_VISIBLE, ORIGINS, RI_ENABLE, VI_SETUP, elapsed, idle, overlaps
 
 HEADER, ROW = struct.Struct(">63I"), struct.Struct(">22I")
 AGES_X2 = (1192, 1333)
@@ -117,12 +117,12 @@ def check(data, probe=ROW13):
     if data["failed"] or data["complete"] != total:
         out.append(f"Setup {data['failed']:#x}, {data['complete']}/{total} completed")
         return out
-    if ((data["tv"], data["ram"], data["target"], data["origin"], data["words"])
-            != (1, 0x800000, 0xa0764000, 0x38fa80, len(probe.words))
+    if (data["origin"] not in ORIGINS or (data["tv"], data["ram"], data["target"], data["words"])
+            != (1, 0x800000, 0xa0764000, len(probe.words))
             or data["code"] != probe.words or data["guard_errors"] or data["pixel_errors"]):
         out.append("Changed opcode body, arena, or guards")
     if any((data["vi"][i] & (~0x10000 if i == 0 else 0xffffffff))
-           != (v & (~0x10000 if i == 0 else 0xffffffff)) for i, v in VI_SETUP.items()):
+           != (v & (~0x10000 if i == 0 else 0xffffffff)) for i, v in (VI_SETUP | {1: data["origin"]}).items()):
         out.append("Changed VI geometry")
     if (not idle(data["before"]) or not idle(data["after"])
             or any(data["before"][k] != data["after"][k] for k in ("dpc", "dpc_current"))

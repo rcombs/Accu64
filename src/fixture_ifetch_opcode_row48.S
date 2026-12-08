@@ -1,0 +1,7 @@
+#define IFETCH_ROW48
+#define measure_row13 accu_ifetch_row48_measure_row13
+#define row13_hot accu_ifetch_row48_row13_hot
+#define row13_hot_end accu_ifetch_row48_row13_hot_end
+#define opcode_row13 accu_ifetch_row48_opcode_row13
+#define opcode_row13_end accu_ifetch_row48_opcode_row13_end
+#include "ifetch_opcode_row_work.inc"

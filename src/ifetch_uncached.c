@@ -1,12 +1,18 @@
-#include "layout.h"
+#define PROBE_ID ACCU_IFETCH_UNCACHED
+#include "device_overlap.h"
+#include "fault.h"
+#include "probe_devices.h"
+#include "probe_capture.h"
+#include "rdram_fixtures.h"
+
+#include "../tests/ifetch_uncached/layout.h"
 
 #include <exception.h>
 #include <libdragon.h>
 #include <stddef.h>
-#include <usb.h>
 
 enum {
-    MAGIC = 0x55494631, ORIGIN = 0x38fa80, TARGET = 0x80764000,
+    MAGIC = 0x55494631, ORIGIN = 0x20fa80, TARGET = 0x80764000,
     WIDTH = 320, HEIGHT = 240, REGS = 14, DEVICES = 8,
     ORIGIN_SHIFT = 0x180, PIXEL_PAIR = 0x00010001,
     VI_CONTROL = 0x13016, H_VISIBLE = 0x006c02ec, V_PASS = 0x002501ff, V_EMPTY = 0x03ff0000,
@@ -50,14 +56,16 @@ struct origin_trial {
 _Static_assert(sizeof(struct sample) == 84 && offsetof(struct sample, open) == OPEN_LO &&
                offsetof(struct sample, remaining) == RETURN_COUNTER &&
                offsetof(struct sample, phase_count) == PHASE_COUNT, "assembly record layout");
-static _Alignas(16) struct {
+struct ifetch_uncached_report {
     uint32_t magic, version, ready, failed, tv, ram, completed, cross_completed;
     uint32_t ri_initial, ri_final, origin, target, recovery, guard_errors;
     uint32_t vi[REGS], before[DEVICES], after[DEVICES], origin_completed, pixel_errors;
     struct sample rows[VISITS][MODES][LINES][AGES][BODIES];
     struct crossing cross[CROSS_VISITS][MODES][MODES][LINES][MODES];
     struct origin_trial origin_rows[ORIGIN_VISITS][MODES][LINES][ORIGIN_AGES][MODES];
-} report;
+};
+#define report (*(struct ifetch_uncached_report *)ACCU_SCRATCH(probe_packet))
+_Static_assert(sizeof report <= ACCU_probe_packet_BYTES, "Probe packet scratch capacity");
 _Static_assert(sizeof report == 63544, "wire layout");
 
 extern void measure_fetch(uint32_t *, uint32_t, struct sample *);
@@ -102,6 +110,15 @@ static void fault(exception_t *exception)
     if (previous_handler)
         previous_handler(exception);
 }
+
+static void restore(void)
+{
+    restore_refresh();
+    register_exception_handler(previous_handler);
+    accu_overlap_ai_restore();
+    accu_probe_restore_video();
+}
+
 
 static void devices(uint32_t snapshot[DEVICES])
 {
@@ -383,8 +400,19 @@ static unsigned origin_sweep(unsigned visit)
     return 0;
 }
 
-int main(void)
+static void test(struct accu_result *result)
 {
+    if (get_tv_type() != TV_NTSC) {
+        accu_skip(result, ACCU_SKIP_TARGETED);
+        return;
+    }
+    if (get_memory_size() != 0x800000u) {
+        accu_skip(result, ACCU_SKIP_EXPANSION);
+        return;
+    }
+    if (!accu_probe_claim_ai_video(result))
+        return;
+    memset(&report, 0, sizeof report);
     report.magic = MAGIC;
     report.version = 2;
     report.tv = get_tv_type();
@@ -395,8 +423,9 @@ int main(void)
     if (report.tv != TV_NTSC || report.ram != 0x800000 || !(report.ri_initial & RI_ENABLE)) {
         report.failed = BAD_SETUP;
     } else {
-        disable_interrupts();
+        C0_WRITE_STATUS(C0_STATUS() & ~1u);
         previous_handler = register_exception_handler(fault);
+        accu_on_cleanup(restore);
         uint32_t saved[REGS];
         for (unsigned i = 0; i < REGS; ++i)
             saved[i] = vi[i];
@@ -435,13 +464,15 @@ int main(void)
         }
         restore_refresh();
         program_video(saved);
-        register_exception_handler(previous_handler);
-        enable_interrupts();
     }
     report.ri_final = *ri;
     report.ready = 1;
     data_cache_hit_writeback(&report, sizeof report);
-    if (usb_initialize())
-        usb_write(DATATYPE_RAWBINARY, &report, sizeof report);
-    for (;;) {}
+    accu_probe_capture(PROBE_ID, &report, sizeof report);
+    accu_exact(result, report.failed, 0);
 }
+
+ACCU_TEST_TABLE(accu_ifetch_uncached_tests) = {
+    ACCU_ON_DEMAND(ACCU_IFETCH_UNCACHED, "cpu.ifetch-uncached", test),
+    {0},
+};
