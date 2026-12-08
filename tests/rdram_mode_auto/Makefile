@@ -16,18 +16,7 @@ N64_TOOLFLAGS += --size 2M
 BOOT_TOOLS := ../../tools
 
 .PHONY: all clean
-all: rdram-mode-auto-settle.z64
-
-rdram-mode-auto-settle.z64: build/rdram-mode-auto-settle.elf $(N64_ROM_HEADER)
-build/rdram-mode-auto-settle.elf: build/settle_guest.o build/settle_observe.o
-
-build/settle_guest.o: guest.c
-	@mkdir -p $(@D)
-	$(CC) -c $(CFLAGS) -DACCU64_AUTO_SETTLE -o $@ $<
-
-build/settle_observe.o: observe.S
-	@mkdir -p $(@D)
-	$(CC) -c $(ASFLAGS) -DACCU64_AUTO_SETTLE -o $@ $<
+all: rdram-mode-auto-access.z64
 
 rdram-mode-auto-access.z64: build/rdram-mode-auto-access.elf $(N64_ROM_HEADER)
 build/rdram-mode-auto-access.elf: build/access_guest.o build/access_observe.o
@@ -48,7 +37,7 @@ $(N64_ROM_HEADER): $(BOOT_TOOLS)/prepare_boot_probe.py Makefile
 		build/loader --n64-inst "$(N64_INST)" --make "$(MAKE)" > build/boot-preparation.json
 
 clean:
-	rm -rf build rdram-mode-auto-settle.z64 rdram-mode-auto-access.z64
+	rm -rf build rdram-mode-auto-access.z64
 
 .DELETE_ON_ERROR:
 -include build/*.d

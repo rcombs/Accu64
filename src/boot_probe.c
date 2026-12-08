@@ -36,8 +36,10 @@ void accu_boot_probe_capture(void)
 
     if (mode->magic == ACCU_IPL3_MODE_MAGIC && get_tv_type() == TV_NTSC) {
         accu_boot_mode_auto_capture();
+        accu_boot_mode_settle_capture();
     } else {
-        accu_boot_probe_skip(ACCU_BOOT_MODE_AUTO);
+        for (unsigned id = ACCU_BOOT_MODE_AUTO; id <= ACCU_BOOT_MODE_SETTLE; ++id)
+            accu_boot_probe_skip(id);
     }
     accu_boot_retrace_capture();
 }
@@ -60,6 +62,7 @@ BOOT_RESULT(phase, ACCU_BOOT_PHASE)
 BOOT_RESULT(retrace, ACCU_BOOT_RETRACE_SI)
 BOOT_RESULT(rdram, ACCU_BOOT_RDRAM)
 BOOT_RESULT(mode_auto, ACCU_BOOT_MODE_AUTO)
+BOOT_RESULT(mode_settle, ACCU_BOOT_MODE_SETTLE)
 #undef BOOT_RESULT
 
 ACCU_TEST_TABLE(accu_boot_probe_tests) = {
@@ -71,6 +74,7 @@ ACCU_TEST_TABLE(accu_boot_probe_tests) = {
     {ACCU_BOOT_COUNT, "cpu.count-write-and-deadline", accu_boot_count_test},
     {ACCU_BOOT_RDRAM, "boot.preclear-rdram", rdram},
     {ACCU_BOOT_MODE_AUTO, "memory.rdram-mode-auto", mode_auto},
+    {ACCU_BOOT_MODE_SETTLE, "memory.rdram-mode-settle", mode_settle},
     ACCU_ON_DEMAND(ACCU_VI_CADENCE_FULL, "vi.cadence-full", accu_vi_cadence_full),
     {0},
 };
