@@ -16,6 +16,8 @@ else:
 HEADER = struct.Struct(">18I")
 ROW = struct.Struct(">826I")
 PUBLICATION_ROW = struct.Struct(">860I")
+ORIGIN_ROW = struct.Struct(">862I")
+ROW_BY_VERSION = (ROW, ROW, PUBLICATION_ROW, ORIGIN_ROW)
 CUTS = ("release1", "request1", "audio1", "release2", "request2", "audio2", "release3")
 DEADLINES = (640, 2200, 8500, 14000, 29000, 58000, 65000)
 DRAIN_DEADLINES = (640, 2200, 8500, 74000, 89000, 118000, 125000)
@@ -26,6 +28,9 @@ ORIGINAL_ARMS = ("live_wrap", "live_linear", "short_wrap", "draw_audio", "draw_s
 PUBLICATION = len(ORIGINAL_ARMS)
 ARMS = ORIGINAL_ARMS + tuple(f"{video}_{mode}_color{c}_z{z}"
     for mode, video, z, c in product(("z_on", "z_off"), ("blank", "visible"), range(2), range(2)))
+PUBLICATION_MODES = len(ARMS) - PUBLICATION
+ORIGIN_ARMS = ARMS + tuple(f"{name}_reciprocal_scan" for name in ARMS[PUBLICATION:])
+ORIGIN_STRIDE = 0x200000
 DEPTH_OFFSETS = (560, 800)
 DEPTH_WORDS = ("early", "original", "late")
 SHAM = (4, 6)
@@ -99,10 +104,10 @@ def decode(raw):
     if len(raw) < HEADER.size:
         raise ValueError(f"Incorrect report size {len(raw)}")
     h = HEADER.unpack_from(raw)
-    if h[0] != 0x47593231 or h[1] not in (1, 2, 3) or h[2] != 1:
+    if h[0] != 0x47593231 or h[1] not in (1, 2, 3, 4) or h[2] != 1:
         raise ValueError("Missing completed conditional-yield report")
-    arm_count = (3, PUBLICATION, len(ARMS))[h[1] - 1]
-    row_struct = PUBLICATION_ROW if h[1] == 3 else ROW
+    arm_count = (3, PUBLICATION, len(ARMS), len(ORIGIN_ARMS))[h[1] - 1]
+    row_struct = ROW_BY_VERSION[h[1] - 1]
     if len(raw) != HEADER.size + 2 * arm_count * row_struct.size:
         raise ValueError(f"Incorrect report size {len(raw)}")
     out = named(h[3:], "setup tv completed stride upper lower old_bytes next_bytes color depth scan "
@@ -121,10 +126,12 @@ def decode(raw):
         r["milestone"] = dict(zip(MILESTONES, events[15:], strict=True))
         r["irq"] = {name: irq(w[671+23*i:694+23*i]) for i, name in enumerate(IRQS)}
         r["final"] = state(w[809:826])
-        if h[1] == 3:
+        if h[1] >= 3:
             r["layout"] = named(w[826:830], "color depth h_start z_write")
             r["publication"] = [depth_sample(w[i:i+15], out["upper"], r["irq"]["yield1"]["seen"])
                                 for i in (830, 845)]
+        if h[1] == 4:
+            r["scan_origin"] = list(w[860:862])
         r["timing"] = timing(r)
         r["upper"] = out["upper"]
         r["first_yield_drain"] = first_yield_drain(r)
@@ -161,17 +168,21 @@ def first_yield_drain(r):
 def verify(data):
     issues = {"setup": [], "sp": [], "offers": [], "dp": [], "render": []}
     arm_count = data["arm_count"]
-    row_size = PUBLICATION_ROW.size if data["version"] == 3 else ROW.size
+    origin = data["version"] == 4
+    row_size = ROW_BY_VERSION[data["version"] - 1].size
+    names = ORIGIN_ARMS if origin else ARMS
     if (data["setup"], data["tv"], data["completed"], data["stride"]) != (0, 1, 2 * arm_count, row_size):
         issues["setup"].append(f"Setup {data['setup']:#x}, {data['completed']}/{2 * arm_count} complete")
         return issues
     upper, lower, width, next_bytes = (data[k] for k in ("upper", "lower", "old_bytes", "next_bytes"))
     if (width, next_bytes) != (3456, 3464) or lower >= upper or (lower | upper | data["scan"]) & 2047:
         issues["setup"].append("Unexpected linear/wrapped layout")
+    if origin and (lower, upper, data["scan"]) != (0x48000, 0x49000, 0x6d800):
+        issues["setup"].append("Original RDRAM command or scanout address moved")
     for index, r in enumerate(data["rows"]):
         visit, seq = divmod(index, arm_count)
         arm = arm_count - 1 - seq if visit else seq
-        label = f"visit {visit + 1}, {ARMS[arm]}"
+        label = f"visit {visit + 1}, {names[arm]}"
         linear = arm == 1
         successor = upper + width if linear else lower
         first_bytes, old_bytes = (PREFIX_BYTES, LARGE_BYTES) if arm >= 3 else (width // 2, width)
@@ -248,8 +259,14 @@ def verify(data):
                 or not r["milestone"]["successor"]["count"][1] or not r["milestone"]["terminal"]["count"][1]):
             issues["dp"].append(f"{label}: successor, terminal fetch or idle endpoint")
         surface = DRAIN_SURFACE if arm >= 3 else SURFACE
+        if origin:
+            if r["beam"][1] != r["epoch"] or not 0 < (r["beam"][1] - r["beam"][0]) & 0xffffffff < 1024:
+                issues["setup"].append(f"{label}: unbracketed VI launch edge")
+            expected_origin = data["scan"] + (ORIGIN_STRIDE if arm >= len(ARMS) else 0)
+            if r["scan_origin"] != [expected_origin, expected_origin]:
+                issues["setup"].append(f"{label}: VI_ORIGIN changed or failed readback")
         if arm >= PUBLICATION:
-            mode = arm - PUBLICATION
+            mode = (arm - PUBLICATION) % PUBLICATION_MODES
             z_write = int(not mode & 8)
             desired = dict(color=0x180020 + (mode & 1) * 0x200000,
                            depth=0x190820 + ((mode >> 1) & 1) * 0x200000,
@@ -333,6 +350,40 @@ def publication_differences(row, reference):
     return result
 
 
+def origin_observations(row):
+    cuts = {str(s["target_offset"]): s["count"] if s["eligible"] else None for s in row["publication"]}
+    a, b = (cuts[str(offset)] for offset in DEPTH_OFFSETS)
+    cuts["between"] = difference(b, a) if a and b else None
+    return cuts
+
+
+def subtract_cuts(treatment, control):
+    return {k: difference(a, control[k]) if a and control[k] else None for k, a in treatment.items()}
+
+
+def origin_contrasts(data):
+    """Compare visibility within each origin and subtract the two penalties."""
+    if data["version"] != 4:
+        return []
+    rows = {(r["visit"], r["arm"]): r for r in data["rows"]}
+    result = []
+    for visit, z_write, color, depth in product(range(2), (1, 0), range(2), range(2)):
+        base = PUBLICATION + (1 - z_write) * 8 + color + depth * 2
+        arms = (base, base + 4, base + PUBLICATION_MODES, base + PUBLICATION_MODES + 4)
+        low_blank, low_visible, high_blank, high_visible = [origin_observations(rows[visit, a]) for a in arms]
+
+        low_penalty = subtract_cuts(low_visible, low_blank)
+        high_penalty = subtract_cuts(high_visible, high_blank)
+        result.append(dict(visit=visit, z_write=z_write, color_region=color, depth_region=depth,
+                           scan_origins=[data["scan"], data["scan"] + ORIGIN_STRIDE],
+                           low_blank=low_blank, low_visible=low_visible, high_blank=high_blank, high_visible=high_visible,
+                           visible_minus_blank_low=low_penalty, visible_minus_blank_high=high_penalty,
+                           high_minus_low_blank=subtract_cuts(high_blank, low_blank),
+                           high_minus_low_visible=subtract_cuts(high_visible, low_visible),
+                           origin_by_visibility=subtract_cuts(high_penalty, low_penalty)))
+    return result
+
+
 def comparisons(data, refs):
     """Keep exact paired signed observations, with separate aperture and event grades."""
     if not refs:
@@ -353,8 +404,9 @@ def comparisons(data, refs):
                                       for k, span in r["timing"].items() if span and ref["timing"][k]}))
         result[other["packet_sha256"]] = pairs
 
+    names = ORIGIN_ARMS if data["version"] == 4 else ARMS
     for r in data["rows"]:
-        label = f"{r['visit'] + 1}/{ARMS[r['arm']]}"
+        label = f"{r['visit'] + 1}/{names[r['arm']]}"
         peers = [p for other in refs for p in other["rows"] if p["arm"] == r["arm"]]
         if r["arm"] >= PUBLICATION:
             for index, sample in enumerate(r["publication"]):
@@ -422,6 +474,8 @@ def main():
     if report["completed"] == 2 * report["arm_count"]:
         report["contrasts"] = contrasts(report)
         report["checkpoints"] = [checkpoints(r) for r in report["rows"]]
+        if report["version"] == 4:
+            report["origin_contrasts"] = origin_contrasts(report)
         if report["version"] >= 2:
             report["first_yield_contrasts"] = drain_contrasts(report)
         refs = [decode(path.read_bytes()) for path in args.reference]

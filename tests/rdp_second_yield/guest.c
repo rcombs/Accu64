@@ -4,8 +4,19 @@
 #include <stdint.h>
 #include <usb.h>
 
+#ifdef ACCU64_VI_ORIGIN
+#define ORIGIN_STORAGE(name) __attribute__((section(".origin_" #name)))
+#else
+#define ORIGIN_STORAGE(name)
+#endif
+
 enum {
-    MAGIC = 0x47593231, VISITS = 2, ORIGINAL_ARMS = 7, ARMS = ORIGINAL_ARMS + 16, OFFERS = 4,
+    MAGIC = 0x47593231, VISITS = 2, ORIGINAL_ARMS = 7, PUBLICATION_MODES = 16, OFFERS = 4,
+#ifdef ACCU64_VI_ORIGIN
+    VERSION = 4, ARMS = ORIGINAL_ARMS + 2 * PUBLICATION_MODES,
+#else
+    VERSION = 3, ARMS = ORIGINAL_ARMS + PUBLICATION_MODES,
+#endif
     WIDTH = 256, HEIGHT = 128, GUARDS = 16, SCAN_WIDTH = 320, SCAN_HEIGHT = 240,
     HALF_GROUPS = 8, GROUPS = 2 * HALF_GROUPS, GROUP_WORDS = 54,
     OLD_WORDS = GROUPS * GROUP_WORDS, NEXT_WORDS = OLD_WORDS + 2,
@@ -43,7 +54,10 @@ static _Alignas(2048) struct {
     _Alignas(2048) uint16_t color[WIDTH * HEIGHT + 2 * GUARDS];
     _Alignas(2048) uint16_t depth[WIDTH * HEIGHT + 2 * GUARDS];
     _Alignas(2048) uint32_t scan[SCAN_WIDTH * SCAN_HEIGHT / 2];
-} arena;
+} arena ORIGIN_STORAGE(arena);
+#ifdef ACCU64_VI_ORIGIN
+static _Alignas(2048) uint32_t reciprocal_scan[SCAN_WIDTH * SCAN_HEIGHT / 2] ORIGIN_STORAGE(scan);
+#endif
 
 struct surfaces_bank {
     _Alignas(2048) uint16_t color[WIDTH * HEIGHT + 2 * GUARDS];
@@ -82,14 +96,22 @@ struct trial {
     struct state final;
     uint32_t color, depth, h_start, z_write;
     struct depth_sample depth_samples[2];
+#ifdef ACCU64_VI_ORIGIN
+    uint32_t origin_before, origin_after;
+#endif
 };
 static _Alignas(16) struct {
     uint32_t magic, version, ready, setup, tv, completed, stride;
     uint32_t upper, lower, old_bytes, next_bytes, color, depth, scan;
     uint32_t yield_pc[2], final_pc, audio_pc;
     struct trial rows[VISITS * ARMS];
-} report;
+} report ORIGIN_STORAGE(report);
+#ifdef ACCU64_VI_ORIGIN
+static _Alignas(64) struct trial observation;
+_Static_assert(sizeof(struct trial) == 3448 && sizeof report == 269016, "VI origin trace layout");
+#else
 _Static_assert(sizeof(struct trial) == 3440 && sizeof report == 158312, "USB trace layout");
+#endif
 
 static bool publication_arm(unsigned arm)
 {
@@ -150,6 +172,23 @@ static bool quiet(void)
     return true;
 }
 
+#ifdef ACCU64_VI_ORIGIN
+static bool video(struct trial *r)
+{
+    const bool reciprocal = r->arm >= ORIGINAL_ARMS + PUBLICATION_MODES;
+    const uint32_t origin = reciprocal ? bus(reciprocal_scan) : report.scan;
+    /* Use the same field-boundary stores and one settled field on every visit. */
+    if (!wait_line(522))
+        return false;
+    vi[1] = origin;
+    vi[9] = r->h_start;
+    fence();
+    if (!wait_line(0) || !wait_line(522))
+        return false;
+    r->origin_before = vi[1];
+    return r->origin_before == origin && vi[9] == r->h_start;
+}
+#else
 static bool video(unsigned h_start)
 {
     if (vi[9] == h_start)
@@ -161,6 +200,8 @@ static bool video(unsigned h_start)
     return wait_line(0) && wait_line(522) && vi[9] == h_start;
 }
 
+#endif
+
 static void select_surfaces(struct trial *r)
 {
     r->color = report.color;
@@ -168,7 +209,7 @@ static void select_surfaces(struct trial *r)
     r->h_start = H_VISIBLE;
     r->z_write = 1;
     if (publication_arm(r->arm)) {
-        const unsigned mode = r->arm - ORIGINAL_ARMS;
+        const unsigned mode = (r->arm - ORIGINAL_ARMS) % PUBLICATION_MODES;
         const struct surfaces_bank *color = mode & 1 ? &high_bank : &low_bank;
         const struct surfaces_bank *depth = mode & 2 ? &high_bank : &low_bank;
         r->color = bus(color->color + GUARDS);
@@ -528,6 +569,11 @@ static void prepare(void)
     uint32_t *const scan = UncachedAddr(arena.scan);
     for (unsigned i = 0; i < sizeof arena.scan / sizeof arena.scan[0]; ++i)
         scan[i] = (i / (SCAN_WIDTH / 2) & 16) ? 0x6329294bu : 0x20d93defu;
+#ifdef ACCU64_VI_ORIGIN
+    volatile uint32_t *const reciprocal = UncachedAddr(reciprocal_scan);
+    for (unsigned i = 0; i < sizeof reciprocal_scan / sizeof reciprocal_scan[0]; ++i)
+        reciprocal[i] = scan[i];
+#endif
     for (unsigned i = 0; i < producer_end - producer; ++i)
         imem[i] = producer[i];
 
@@ -547,7 +593,7 @@ static void prepare(void)
 int main(void)
 {
     report.magic = MAGIC;
-    report.version = 3;
+    report.version = VERSION;
     report.tv = get_tv_type();
     report.stride = sizeof(struct trial);
     report.upper = bus(arena.upper);
@@ -569,29 +615,65 @@ int main(void)
         if (!wait_line(0) || !wait_line(522) || vi[9] != H_VISIBLE)
             report.setup = BAD_SETUP;
         for (unsigned v = 0; v < VISITS && !report.setup; ++v)
+#ifdef ACCU64_VI_ORIGIN
+            /* Warm the observer before the first scored SIG0 deadline. */
+            for (int step = v ? 0 : -1; step < ARMS; ++step) {
+                const unsigned s = step < 0 ? 0 : (unsigned)step;
+                /* Keep the observer's memory traffic at the same addresses. */
+                struct trial *const r = &observation;
+                memset(r, 0, sizeof *r);
+#else
             for (unsigned s = 0; s < ARMS; ++s) {
                 struct trial *const r = &report.rows[v * ARMS + s];
+#endif
                 r->visit = v;
                 r->arm = v ? ARMS - 1 - s : s;
                 r->sequence = s;
                 select_surfaces(r);
                 prepare_lists(r->arm);
-                if (!video(r->h_start) || !prime(r) || !align(r))
+#ifdef ACCU64_VI_ORIGIN
+                const bool settled = video(r);
+#else
+                const bool settled = video(r->h_start);
+#endif
+                if (!settled || !prime(r) || !align(r))
                     r->errors = BAD_SETUP;
                 else {
                     setup_producer(r);
-                    if (schedule(r))
+                    if (schedule(r)) {
                         surfaces(r);
-                    else
+#ifdef ACCU64_VI_ORIGIN
+                        r->origin_after = vi[1];
+                        if (r->origin_after != r->origin_before || vi[9] != r->h_start)
+                            r->errors = BAD_SETUP;
+#endif
+                    } else {
                         r->errors = BAD_TIME;
+                    }
                 }
+#ifdef ACCU64_VI_ORIGIN
+                if (step >= 0)
+                    report.rows[v * ARMS + s] = *r;
+#endif
                 if (r->errors) {
                     report.setup = r->errors;
                     break;
                 }
+#ifdef ACCU64_VI_ORIGIN
+                if (step < 0)
+                    continue;
+#endif
                 ++report.completed;
             }
     }
+#ifdef ACCU64_VI_ORIGIN
+    if (!report.setup) {
+        const unsigned words = sizeof reciprocal_scan / sizeof reciprocal_scan[0];
+        const uint32_t original = hash(UncachedAddr(arena.scan), words);
+        if (original != hash(UncachedAddr(reciprocal_scan), words))
+            report.setup = BAD_SETUP;
+    }
+#endif
     *sp = SP_WSTATUS_SET_HALT | SP_WSTATUS_CLEAR_INTR | SP_WSTATUS_CLEAR_INTR_BREAK;
     *mi_mode = 0x800;
     fence();

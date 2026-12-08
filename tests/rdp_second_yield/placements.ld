@@ -2,6 +2,7 @@
 SECTIONS
 {
     .publish_low  0x80180000 (NOLOAD) : { *(.publish_low) }
+    .origin_scan  0x8026D800 (NOLOAD) : { *(.origin_scan) }
     .publish_high 0x80380000 (NOLOAD) : { *(.publish_high) }
 }
 INSERT AFTER .bss;
