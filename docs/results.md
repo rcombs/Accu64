@@ -63,7 +63,7 @@ header and records.
 | 1 | Number of result records |
 | 2 | Zero-based page index |
 | 2 | Total page count |
-| 4 | Batch generation, beginning at 1 |
+| 4 | Batch generation, with 0 before the first run |
 | 15 × count | Result records |
 | 4 | CRC-32 |
 | Remainder to byte 200 | Padding, outside the checksum |
@@ -207,8 +207,14 @@ running. The pages start 16 bytes into the object and use a 200-byte stride.
 ## Text
 
 Libdragon sends the report through supported cartridge USB transports and
-detected ISViewer-compatible debug outputs. For bidirectional cartridge USB, send
-these UNFLoader text commands.
+detected ISViewer-compatible debug outputs. The splash screen emits
+`ACCU64/1 STARTUP Accu64 Git <hash>` or `ACCU64/1 STARTUP Accu64 CRC <crc>`.
+Any USB input packet during the five-second countdown cancels the automatic
+batch. You can send a command immediately, including `RUN <id>` to begin
+with one test. The first run publishes generation 1. A `REPORT` requested
+before any test runs returns pending results at generation 0.
+
+For bidirectional cartridge USB, send these UNFLoader text commands.
 
 | Command | Action |
 | --- | --- |

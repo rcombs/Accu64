@@ -4,11 +4,9 @@ Accu64 captures the application's ELF entry, then captures the beginning of `mai
 
 ID 182 (`boot.flashcart`) records the family reported by libdragon's USB
 cart detector. Values are 0 for no supported cart detected, 1 for
-64drive, 2 for EverDrive, and 3 for SummerCart64. The first RAM export,
-which is available before optional USB initialization, reports
-`FFFFFFFF` until detection runs. The next export and subsequent
-reruns report the detected value. The detector can miss a cartridge
-whose USB interface is unavailable. [Pinned libdragon USB detection](https://github.com/DragonMinded/libdragon/blob/e356bf3f56f7afbf7e5246329562f145965cfdfc/src/usb.c#L509-L549)
+64drive, 2 for EverDrive, and 3 for SummerCart64. Detection runs after
+the boot captures and before the splash countdown. The detector can
+miss a cartridge whose USB interface is unavailable. [Pinned libdragon USB detection](https://github.com/DragonMinded/libdragon/blob/e356bf3f56f7afbf7e5246329562f145965cfdfc/src/usb.c#L509-L549)
 
 On a cold NTSC EverDrive X7 boot, 182 reported 2 in the 762-row startup
 batch and after `RUN 182`. The cartridge ROM write check still ran

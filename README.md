@@ -1,8 +1,9 @@
 # Accu64
 
 Accu64 is a standalone Nintendo 64 test ROM for checking hardware behavior
-and emulator accuracy. It runs automatically at boot and reports exact
-results, timings measured against original hardware, and raw observations.
+and emulator accuracy. Its default suite starts after a five-second
+countdown and reports exact results, timings measured against original
+hardware, and raw observations.
 It uses original C and assembly, runs with 4 MiB of RAM, and needs no
 controller input, save file, or game assets.
 
@@ -10,9 +11,11 @@ controller input, save file, or game assets.
 
 ## Run Accu64
 
-Extract `accu64.z64` and boot it from a flashcart or in an emulator. The
-summary appears when the tests finish, followed by rotating result pages.
-Follow the on-screen controls to browse, inspect, or rerun tests.
+Extract `accu64.z64` and boot it from a flashcart or in an emulator. At the
+splash screen, press Start to run the default suite immediately or B to
+open the menu and select individual tests. Video and audio go off during
+the suite. When it finishes, a summary appears, followed by rotating
+result pages. Follow the on-screen controls to browse, inspect, or rerun tests.
 
 Controller tests requiring neutral input or a special responder run on demand.
 [Optional SI test details](docs/si-fixtures.md)
