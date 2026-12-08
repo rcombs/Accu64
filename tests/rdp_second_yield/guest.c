@@ -12,7 +12,9 @@
 
 enum {
     MAGIC = 0x47593231, VISITS = 2, ORIGINAL_ARMS = 7, PUBLICATION_MODES = 16, OFFERS = 4,
-#ifdef ACCU64_VI_ORIGIN
+#ifdef ACCU64_TEXTURED_PLACEMENT
+    VERSION = 5, ARMS = ORIGINAL_ARMS + 4 * PUBLICATION_MODES,
+#elif defined(ACCU64_VI_ORIGIN)
     VERSION = 4, ARMS = ORIGINAL_ARMS + 2 * PUBLICATION_MODES,
 #else
     VERSION = 3, ARMS = ORIGINAL_ARMS + PUBLICATION_MODES,
@@ -58,6 +60,9 @@ static _Alignas(2048) struct {
 #ifdef ACCU64_VI_ORIGIN
 static _Alignas(2048) uint32_t reciprocal_scan[SCAN_WIDTH * SCAN_HEIGHT / 2] ORIGIN_STORAGE(scan);
 #endif
+#ifdef ACCU64_TEXTURED_PLACEMENT
+static _Alignas(16) uint32_t texels[4] ORIGIN_STORAGE(texture);
+#endif
 
 struct surfaces_bank {
     _Alignas(2048) uint16_t color[WIDTH * HEIGHT + 2 * GUARDS];
@@ -99,6 +104,9 @@ struct trial {
 #ifdef ACCU64_VI_ORIGIN
     uint32_t origin_before, origin_after;
 #endif
+#ifdef ACCU64_TEXTURED_PLACEMENT
+    uint32_t texture_hash;
+#endif
 };
 static _Alignas(16) struct {
     uint32_t magic, version, ready, setup, tv, completed, stride;
@@ -107,8 +115,13 @@ static _Alignas(16) struct {
     struct trial rows[VISITS * ARMS];
 } report ORIGIN_STORAGE(report);
 #ifdef ACCU64_VI_ORIGIN
+#ifdef ACCU64_TEXTURED_PLACEMENT
+static _Alignas(64) struct trial observation ORIGIN_STORAGE(observation);
+_Static_assert(sizeof(struct trial) == 3452 && sizeof report == 490256, "Textured placement trace layout");
+#else
 static _Alignas(64) struct trial observation;
 _Static_assert(sizeof(struct trial) == 3448 && sizeof report == 269016, "VI origin trace layout");
+#endif
 #else
 _Static_assert(sizeof(struct trial) == 3440 && sizeof report == 158312, "USB trace layout");
 #endif
@@ -116,6 +129,16 @@ _Static_assert(sizeof(struct trial) == 3440 && sizeof report == 158312, "USB tra
 static bool publication_arm(unsigned arm)
 {
     return arm >= ORIGINAL_ARMS;
+}
+
+static bool textured_arm(unsigned arm)
+{
+#ifdef ACCU64_TEXTURED_PLACEMENT
+    return arm >= ORIGINAL_ARMS + 2 * PUBLICATION_MODES;
+#else
+    (void)arm;
+    return false;
+#endif
 }
 
 static bool drain_arm(unsigned arm)
@@ -175,7 +198,12 @@ static bool quiet(void)
 #ifdef ACCU64_VI_ORIGIN
 static bool video(struct trial *r)
 {
+#ifdef ACCU64_TEXTURED_PLACEMENT
+    const bool reciprocal = r->arm >= ORIGINAL_ARMS &&
+                            ((r->arm - ORIGINAL_ARMS) / PUBLICATION_MODES) & 1;
+#else
     const bool reciprocal = r->arm >= ORIGINAL_ARMS + PUBLICATION_MODES;
+#endif
     const uint32_t origin = reciprocal ? bus(reciprocal_scan) : report.scan;
     /* Use the same field-boundary stores and one settled field on every visit. */
     if (!wait_line(522))
@@ -254,15 +282,22 @@ static uint32_t hash(const volatile uint32_t *p, unsigned words)
 }
 
 /* Authored shaded-Z lobes shared with the incremental-offer fixture. */
-static void draw_lobe(uint32_t *list, bool successor, unsigned first, unsigned end)
+static void draw_lobe(uint32_t *list, bool successor, unsigned first, unsigned end, bool textured)
 {
+#ifndef ACCU64_TEXTURED_PLACEMENT
+    (void)textured;
+#endif
     const unsigned x = successor ? 64 : 16;
     const unsigned y = successor ? 71 : 9;
     const unsigned width = successor ? 144 : 208;
     const unsigned height = successor ? 39 : 52;
     const unsigned bottom = (y + height) * 4;
     for (unsigned i = first; i < end; ++i) {
+#ifdef ACCU64_TEXTURED_PLACEMENT
+        uint32_t commands[GROUP_WORDS] = {
+#else
         const uint32_t commands[] = {
+#endif
             [0] = 0xe7000000,
             [2] = 0x0d800000 | bottom, [3] = (bottom << 16) | (y << 2),
             [4] = (x + width) << 16, [6] = x << 16, [8] = (x + width) << 16,
@@ -270,6 +305,14 @@ static void draw_lobe(uint32_t *list, bool successor, unsigned first, unsigned e
             [11] = successor ? 0x00ff00ff : 0x000000ff,
             [26] = (0x5900 - i * 0x100) << 16,
         };
+#ifdef ACCU64_TEXTURED_PLACEMENT
+        if (textured) {
+            commands[2] = 0x0f800000 | bottom;
+            commands[42] = commands[26];
+            commands[26] = 0; /* S=T=0 with constant W. */
+            commands[27] = 0x40000000;
+        }
+#endif
         memcpy(list + i * GROUP_WORDS, commands, sizeof commands);
     }
 }
@@ -282,7 +325,11 @@ static void prepare_lists(unsigned arm)
         first = DRAIN_PREFIX;
         memset(arena.upper, 0, first * GROUP_WORDS * sizeof(*arena.upper));
     }
-    draw_lobe(arena.upper, false, first, groups);
+    draw_lobe(arena.upper, false, first, groups, textured_arm(arm));
+#ifdef ACCU64_TEXTURED_PLACEMENT
+    draw_lobe(arena.lower, true, 0, GROUPS, textured_arm(arm));
+    data_cache_hit_writeback(arena.lower, sizeof arena.lower);
+#endif
     memcpy(arena.upper + old_words(arm), arena.lower, sizeof arena.lower);
     data_cache_hit_writeback(arena.upper, (old_words(arm) + NEXT_WORDS) * sizeof(*arena.upper));
     fence();
@@ -291,7 +338,7 @@ static void prepare_lists(unsigned arm)
 static bool prime(const struct trial *r)
 {
     const uint32_t extent = (((WIDTH - 1) * 4) << 12) | (HEIGHT - 1) * 4;
-    const uint64_t shade = RDPQ_COMBINER_SHADE;
+    const uint64_t shade = textured_arm(r->arm) ? RDPQ_COMBINER_TEX_SHADE : RDPQ_COMBINER_SHADE;
     const uint32_t list[] = {
         0xe7000000, 0, 0xed000000, (WIDTH * 4 << 12) | HEIGHT * 4,
         0xef300000, 0, 0xff100000 | (WIDTH - 1), r->depth,
@@ -299,6 +346,12 @@ static bool prime(const struct trial *r)
         0xe7000000, 0, 0xff100000 | (WIDTH - 1), r->color,
         0xf7000000, (BG << 16) | BG, 0xf6000000 | extent, 0,
         0xe7000000, 0, 0xfe000000, r->depth, 0xef882c3f, r->z_write ? 0x00552078 : 0x00552058,
+#ifdef ACCU64_TEXTURED_PLACEMENT
+        /* Both opcode paths start with the same resident tile. */
+        0xfd100007, bus(texels), 0xf5100000, 0x07000000,
+        0xe6000000, 0, 0xf3000000, 0x07007000, 0xe7000000, 0,
+        0xf5100400, 0x00080200, 0xf2000000, 0x0001c000,
+#endif
         0xfc000000 | ((shade >> 32) & 0xffffff), (uint32_t)shade, 0xe9000000, 0,
     };
     volatile uint16_t *const c = surface(r->color);
@@ -430,7 +483,9 @@ static void observe_depth(struct trial *r, const struct state *before, const str
     const volatile uint16_t *const depth = surface(r->depth);
     for (unsigned i = 0; i < sizeof depth_offsets / sizeof *depth_offsets; ++i) {
         struct depth_sample *const sample = &r->depth_samples[i];
-        const uint32_t target = report.upper + depth_offsets[i];
+        /* The wider 0F packet advances to +640 at the first held cut. */
+        const unsigned offset = textured_arm(r->arm) && i == 0 ? 640 : depth_offsets[i];
+        const uint32_t target = report.upper + offset;
         if (sample->count.hi || seen->current < target)
             continue;
         sample->target = target;
@@ -555,6 +610,9 @@ static void surfaces(struct trial *r)
     r->upper_hash = hash(UncachedAddr(arena.upper), old_words(r->arm));
     const uint32_t *const lower = r->arm == LIVE_LINEAR ? arena.upper + OLD_WORDS : arena.lower;
     r->lower_hash = hash(UncachedAddr(lower), NEXT_WORDS);
+#ifdef ACCU64_TEXTURED_PLACEMENT
+    r->texture_hash = hash(UncachedAddr(texels), sizeof texels / sizeof *texels);
+#endif
     for (unsigned i = 0; i < GUARDS; ++i) {
         const unsigned tail = GUARDS + WIDTH * HEIGHT + i;
         r->guard_errors += (c[i] != GUARD) + (z[i] != GUARD) + (c[tail] != GUARD) + (z[tail] != GUARD);
@@ -563,7 +621,7 @@ static void surfaces(struct trial *r)
 
 static void prepare(void)
 {
-    draw_lobe(arena.lower, true, 0, GROUPS);
+    draw_lobe(arena.lower, true, 0, GROUPS, false);
     arena.lower[NEXT_WORDS - 2] = 0xe9000000;
     data_cache_hit_writeback(arena.lower, sizeof arena.lower);
     uint32_t *const scan = UncachedAddr(arena.scan);
@@ -573,6 +631,12 @@ static void prepare(void)
     volatile uint32_t *const reciprocal = UncachedAddr(reciprocal_scan);
     for (unsigned i = 0; i < sizeof reciprocal_scan / sizeof reciprocal_scan[0]; ++i)
         reciprocal[i] = scan[i];
+#endif
+#ifdef ACCU64_TEXTURED_PLACEMENT
+    /* Sample the first texel; distinct neighbors make the tile contents auditable. */
+    const uint32_t tile[] = {0xc63f2953, 0xf0595617, 0x0c7f7ba9, 0xe1b1855d};
+    memcpy(texels, tile, sizeof tile);
+    data_cache_hit_writeback(texels, sizeof texels);
 #endif
     for (unsigned i = 0; i < producer_end - producer; ++i)
         imem[i] = producer[i];

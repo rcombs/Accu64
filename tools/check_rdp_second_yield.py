@@ -17,7 +17,8 @@ HEADER = struct.Struct(">18I")
 ROW = struct.Struct(">826I")
 PUBLICATION_ROW = struct.Struct(">860I")
 ORIGIN_ROW = struct.Struct(">862I")
-ROW_BY_VERSION = (ROW, ROW, PUBLICATION_ROW, ORIGIN_ROW)
+TEXTURED_ROW = struct.Struct(">863I")
+ROW_BY_VERSION = (ROW, ROW, PUBLICATION_ROW, ORIGIN_ROW, TEXTURED_ROW)
 CUTS = ("release1", "request1", "audio1", "release2", "request2", "audio2", "release3")
 DEADLINES = (640, 2200, 8500, 14000, 29000, 58000, 65000)
 DRAIN_DEADLINES = (640, 2200, 8500, 74000, 89000, 118000, 125000)
@@ -30,8 +31,12 @@ ARMS = ORIGINAL_ARMS + tuple(f"{video}_{mode}_color{c}_z{z}"
     for mode, video, z, c in product(("z_on", "z_off"), ("blank", "visible"), range(2), range(2)))
 PUBLICATION_MODES = len(ARMS) - PUBLICATION
 ORIGIN_ARMS = ARMS + tuple(f"{name}_reciprocal_scan" for name in ARMS[PUBLICATION:])
+TEXTURED = len(ORIGIN_ARMS)
+TEXTURED_ARMS = ORIGIN_ARMS + tuple(f"0f_{name}" for name in ORIGIN_ARMS[PUBLICATION:])
+ARMS_BY_VERSION = (ORIGINAL_ARMS[:3], ORIGINAL_ARMS, ARMS, ORIGIN_ARMS, TEXTURED_ARMS)
 ORIGIN_STRIDE = 0x200000
 DEPTH_OFFSETS = (560, 800)
+TEXTURED_OFFSETS = (640, 800)
 DEPTH_WORDS = ("early", "original", "late")
 SHAM = (4, 6)
 NOP = (5, 6)
@@ -43,6 +48,9 @@ LIST_HASHES = (0xa088ab05, 0x89a7fd8d)
 DRAIN_SURFACE = (0x6a08d715, 0x6b6b46b5, 0xf001, 0x067f, 0x1500, 0x2a00)
 DRAIN_HASHES = (0x924f4385, 0x5deebfe5)
 DEPTH_CLEAR_HASH = 0xf2fe5bd5
+TEXTURED_SURFACE = (0x5ce14b15, 0x6b6b46b5, 0xb801, 0x053f, 0x1500, 0x2a00)
+TEXTURED_HASHES = (0x424f4385, 0xf3a7fd8d)
+TEXTURE_HASH = 0xef692c3d
 DRAIN_VALUES = ("bytes_drained", "unread_at_yield", "unread_before_resume",
                 "z_at_yield", "z_before_resume", "z_delta")
 DRAIN_PAIRS = ((3, 4), (5, 6), (3, 5), (4, 6))
@@ -105,9 +113,9 @@ def decode(raw):
     if len(raw) < HEADER.size:
         raise ValueError(f"Incorrect report size {len(raw)}")
     h = HEADER.unpack_from(raw)
-    if h[0] != 0x47593231 or h[1] not in (1, 2, 3, 4) or h[2] != 1:
+    if h[0] != 0x47593231 or h[1] not in (1, 2, 3, 4, 5) or h[2] != 1:
         raise ValueError("Missing completed conditional-yield report")
-    arm_count = (3, PUBLICATION, len(ARMS), len(ORIGIN_ARMS))[h[1] - 1]
+    arm_count = len(ARMS_BY_VERSION[h[1] - 1])
     row_struct = ROW_BY_VERSION[h[1] - 1]
     if len(raw) != HEADER.size + 2 * arm_count * row_struct.size:
         raise ValueError(f"Incorrect report size {len(raw)}")
@@ -131,8 +139,11 @@ def decode(raw):
             r["layout"] = named(w[826:830], "color depth h_start z_write")
             r["publication"] = [depth_sample(w[i:i+15], out["upper"], r["irq"]["yield1"]["seen"])
                                 for i in (830, 845)]
-        if h[1] == 4:
+        if h[1] >= 4:
             r["scan_origin"] = list(w[860:862])
+        if h[1] == 5:
+            r["opcode"] = 0x0f if r["arm"] >= TEXTURED else 0x0d
+            r["texture_hash"] = w[862]
         r["timing"] = timing(r)
         r["upper"] = out["upper"]
         r["first_yield_drain"] = first_yield_drain(r)
@@ -169,9 +180,9 @@ def first_yield_drain(r):
 def verify(data):
     issues = {"setup": [], "sp": [], "offers": [], "dp": [], "render": []}
     arm_count = data["arm_count"]
-    origin = data["version"] == 4
+    origin = data["version"] >= 4
     row_size = ROW_BY_VERSION[data["version"] - 1].size
-    names = ORIGIN_ARMS if origin else ARMS
+    names = ARMS_BY_VERSION[data["version"] - 1]
     if (data["setup"], data["tv"], data["completed"], data["stride"]) != (0, 1, 2 * arm_count, row_size):
         issues["setup"].append(f"Setup {data['setup']:#x}, {data['completed']}/{2 * arm_count} complete")
         return issues
@@ -263,7 +274,8 @@ def verify(data):
         if origin:
             if r["beam"][1] != r["epoch"] or not 0 < (r["beam"][1] - r["beam"][0]) & 0xffffffff < 1024:
                 issues["setup"].append(f"{label}: unbracketed VI launch edge")
-            expected_origin = data["scan"] + (ORIGIN_STRIDE if arm >= len(ARMS) else 0)
+            scan_high = arm >= PUBLICATION and ((arm - PUBLICATION) // PUBLICATION_MODES) & 1
+            expected_origin = data["scan"] + ORIGIN_STRIDE * scan_high
             if r["scan_origin"] != [expected_origin, expected_origin]:
                 issues["setup"].append(f"{label}: VI_ORIGIN changed or failed readback")
         if arm >= PUBLICATION:
@@ -274,7 +286,8 @@ def verify(data):
                            h_start=0x006c02ec if mode & 4 else 0, z_write=z_write)
             if r["layout"] != desired:
                 issues["setup"].append(f"{label}: color/depth placement, VI or Z mode")
-            for offset, sample in zip(DEPTH_OFFSETS, r["publication"], strict=True):
+            offsets = TEXTURED_OFFSETS if arm >= TEXTURED else DEPTH_OFFSETS
+            for offset, sample in zip(offsets, r["publication"], strict=True):
                 if (not well_bracketed(sample["count"]) or sample["target_offset"] != offset
                         or sample["end"] != want[0] or sample["current_before"] < sample["target"]
                         or sample["current_after"] < sample["current_before"]
@@ -283,11 +296,15 @@ def verify(data):
                     issues["dp"].append(f"{label}: invalid publication aperture at START+{offset}")
                 if not z_write and any(sample[k] != 0xfffc for k in DEPTH_WORDS):
                     issues["render"].append(f"{label}: Z-write-off changed a transient depth word")
+            surface = TEXTURED_SURFACE if arm >= TEXTURED else DRAIN_SURFACE
             if not z_write:
-                surface = (DRAIN_SURFACE[0], DEPTH_CLEAR_HASH, *DRAIN_SURFACE[2:4], 0xfffc, 0xfffc)
+                surface = (surface[0], DEPTH_CLEAR_HASH, *surface[2:4], 0xfffc, 0xfffc)
         upper_hash = DRAIN_HASHES[arm in NOP] if arm >= 3 else LIST_HASHES[0]
+        upper_hash, lower_hash = TEXTURED_HASHES if arm >= TEXTURED else (upper_hash, LIST_HASHES[1])
+        if data["version"] == 5 and r["texture_hash"] != TEXTURE_HASH:
+            issues["render"].append(f"{label}: texture source contents changed")
         if (tuple(r[k] for k in ("color_hash", "depth_hash", "old_pixel", "next_pixel", "old_z", "next_z"))
-                != surface or r["guard_errors"] or (r["upper_hash"], r["lower_hash"]) != (upper_hash, LIST_HASHES[1])):
+                != surface or r["guard_errors"] or (r["upper_hash"], r["lower_hash"]) != (upper_hash, lower_hash)):
             issues["render"].append(f"{label}: complete color/depth, guard or list witness")
     return issues
 
@@ -357,6 +374,8 @@ def gclk_observations(data):
         if row["arm"] < PUBLICATION:
             continue
         layout = dict(row["layout"], scan_origin=row.get("scan_origin", [data["scan"]])[0])
+        if "opcode" in row:
+            layout["opcode"] = row["opcode"]
         first = row["irq"]["yield1"]["seen"]
         resume = row["cut"]["release2"]["before"]
         beam = dict(launch_count=row["beam"], epoch=row["epoch"],
@@ -403,7 +422,7 @@ def compare_start_gclk(data, refs):
 
 def origin_observations(row):
     cuts = {str(s["target_offset"]): s["count"] if s["eligible"] else None for s in row["publication"]}
-    a, b = (cuts[str(offset)] for offset in DEPTH_OFFSETS)
+    a, b = cuts.values()
     cuts["between"] = difference(b, a) if a and b else None
     return cuts
 
@@ -414,12 +433,13 @@ def subtract_cuts(treatment, control):
 
 def origin_contrasts(data):
     """Compare visibility within each origin and subtract the two penalties."""
-    if data["version"] != 4:
+    if data["version"] < 4:
         return []
     rows = {(r["visit"], r["arm"]): r for r in data["rows"]}
     result = []
-    for visit, z_write, color, depth in product(range(2), (1, 0), range(2), range(2)):
-        base = PUBLICATION + (1 - z_write) * 8 + color + depth * 2
+    opcodes = (0x0d, 0x0f) if data["version"] == 5 else (0x0d,)
+    for visit, opcode, z_write, color, depth in product(range(2), opcodes, (1, 0), range(2), range(2)):
+        base = (TEXTURED if opcode == 0x0f else PUBLICATION) + (1 - z_write) * 8 + color + depth * 2
         arms = (base, base + 4, base + PUBLICATION_MODES, base + PUBLICATION_MODES + 4)
         low_blank, low_visible, high_blank, high_visible = [origin_observations(rows[visit, a]) for a in arms]
 
@@ -432,6 +452,28 @@ def origin_contrasts(data):
                            high_minus_low_blank=subtract_cuts(high_blank, low_blank),
                            high_minus_low_visible=subtract_cuts(high_visible, low_visible),
                            origin_by_visibility=subtract_cuts(high_penalty, low_penalty)))
+        if data["version"] == 5:
+            result[-1]["opcode"] = opcode
+    return result
+
+
+def placement_contrasts(data):
+    """Move depth alone, comparing shared versus split at each visibility."""
+    if data["version"] != 5:
+        return []
+    rows = {(r["visit"], r["arm"]): r for r in data["rows"]}
+    result = []
+    for visit, opcode, origin, z_write, color in product(range(2), (0x0d, 0x0f), range(2), (1, 0), range(2)):
+        base = (TEXTURED if opcode == 0x0f else PUBLICATION) + origin * PUBLICATION_MODES + (1 - z_write) * 8 + color
+        shared, split = base + color * 2, base + (1 - color) * 2
+        shared_blank, split_blank, shared_visible, split_visible = [
+            origin_observations(rows[visit, arm]) for arm in (shared, split, shared + 4, split + 4)]
+        blank = subtract_cuts(shared_blank, split_blank)
+        visible = subtract_cuts(shared_visible, split_visible)
+        result.append(dict(visit=visit, opcode=opcode, scan_origin=data["scan"] + origin * ORIGIN_STRIDE,
+                           z_write=z_write, color_region=color, shared_minus_split_blank=blank,
+                           shared_minus_split_visible=visible,
+                           placement_by_visibility=subtract_cuts(visible, blank)))
     return result
 
 
@@ -455,7 +497,7 @@ def comparisons(data, refs):
                                       for k, span in r["timing"].items() if span and ref["timing"][k]}))
         result[other["packet_sha256"]] = pairs
 
-    names = ORIGIN_ARMS if data["version"] == 4 else ARMS
+    names = ARMS_BY_VERSION[data["version"] - 1]
     for r in data["rows"]:
         label = f"{r['visit'] + 1}/{names[r['arm']]}"
         peers = [p for other in refs for p in other["rows"] if p["arm"] == r["arm"]]
@@ -527,8 +569,10 @@ def main():
     if report["completed"] == 2 * report["arm_count"]:
         report["contrasts"] = contrasts(report)
         report["checkpoints"] = [checkpoints(r) for r in report["rows"]]
-        if report["version"] == 4:
+        if report["version"] >= 4:
             report["origin_contrasts"] = origin_contrasts(report)
+        if report["version"] == 5:
+            report["placement_contrasts"] = placement_contrasts(report)
         if report["version"] >= 2:
             report["first_yield_contrasts"] = drain_contrasts(report)
         refs = [decode(path.read_bytes()) for path in args.reference]
