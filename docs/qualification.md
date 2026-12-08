@@ -4894,6 +4894,56 @@ archive and covers both standalone follow-ups.
 [Fixture](memory.md#indexed-d-cache-writeback-placement-and-ordered-reads)
 
 
+## Paired 16-line indexed D-cache writeback
+
+ROM `ff1f73a9d1fe2935f9ccf6b1d972400f2187236da7641ebc21b2403e41fcdb77`
+passed all 96 paired arms on each of two cold NTSC direct
+SummerCart64 boots with Expansion Pak and four neutral controllers.
+The relay off intervals were 5.030 s and 5.021 s. Each opening
+straddled VI_CURRENT 190 to 192 and each post-SYNC sample still
+read 192. The table pools the two visits per boot, both backing
+bases and both store counts. Each dirty surcharge uses its
+own overlapping all-clean opening.
+
+| Launch | Measured edge-to-issue bracket hull (Count) | Leading 16 minus clean (Count) | Spaced 16 minus clean (Count) |
+| --- | ---: | ---: | ---: |
+| Early | +2…+97 | +102…+103 | +31…+33 |
+| Late | +261…+317 | +71…+73 | +31…+33 |
+
+The early brackets usually end at +35…+37. The first visit on
+each boot reaches +97. Most late brackets begin at +261 and end
+at +294…+296, with one later aperture per boot. The raw packets retain
+each bound and every comparison's actual overlap. Absolute issue
+durations are 2,561–2,562 Count clean, 2,633–2,664 leading and
+2,593–2,594 spaced. The post-issue SYNC bracket takes one Count
+in every arm.
+
+Late minus early lowers the leading dirty surcharge by 30–32 Count.
+Spaced changes by −2…+2. Changing either the backing base or the
+cached store count changes matched surcharges by −2…+2. In the
+marked visits, the untouched cached neighbor replaces the
+uncached backing marker on every dirty witness line. The marker
+survives on every clean witness line. The marked-minus-sham
+surcharge is −2…+1. This establishes whole-line writeback by
+the post-SYNC readback. The exact publication interval for a
+separate bus client is still unmeasured. The leading late arm
+repeats the earlier +71…+72 result within variance. The paired
+matrix recovers about 31 Count of the historical 65–67 Count gap.
+
+The scoped ares replay uses the same diagnostic body with only
+the paired test selected at startup. Under lock `a49d2fc7`, all
+96 functional arms pass. Ares adds +319…+321 Count for either
+dirty layout. Compared with the intersecting console openings,
+the surcharge is +216…+250 Count high for leading and +286…+290
+for spaced. The ares clean issue baseline is 1,025–1,026 Count.
+The two historical placement and trailing ordered-read controls
+remain available and passed on the candidate. Both default cold
+runs match all 1,015 result outcomes by ID. Their common optional
+#1362 skip is visible in the transcripts. Exact ROMs, raw packets,
+scope patch, emulator identity and signed comparisons are in
+`Accu64Validation/runs/ff1f73a9d1fe2935f9ccf6b1d972400f2187236da7641ebc21b2403e41fcdb77/`.
+[Fixture and decoder](memory.md#paired-16-line-writeback-under-blank-video)
+
 ## Serialized domain-1 PI timing under VI
 
 Standalone ROM
