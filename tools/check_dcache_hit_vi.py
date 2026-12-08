@@ -166,13 +166,18 @@ def phase_map(data):
     return {k: sorted(v) for k, v in sorted(phases.items())}
 
 
-def phase_issues(data, phases):
+def phase_issues(data, _phases):
     problems = []
     misses = sum(r["target"] != r["selector_tag"] for r in data["rows"])
     if misses:
         problems.append(f"{misses} selector requests exhausted the retry budget")
-    if sorted(p for values in phases.values() for p in values) != list(PHASES) or len(phases) != len(PHASES):
-        problems.append(f"Opening phase coverage is not one-to-one: {phases}")
+    coverage = defaultdict(set)
+    for row in data["rows"]:
+        if row["opening_phase"] is not None and row["target"] == row["selector_tag"]:
+            coverage[row["mode"], row["body"], row["mask"]].add(row["opening_phase"])
+    for key, phases in coverage.items():
+        if phases != set(PHASES):
+            problems.append(f"{key}: measured opening phases {sorted(phases)}")
     return problems
 
 

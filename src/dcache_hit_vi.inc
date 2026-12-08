@@ -16,7 +16,7 @@ enum {
     CACHE_BYTES = 8192, LEFT_OFFSET = 0x4caf0, RIGHT_OFFSET = 0x0bf0, SHIFT = 16,
     VI_CONTROL = 0x13016, H_VISIBLE = 0x006c02ec, BEAM_DELAY = 2048,
     BAD_REGION = 1, BAD_DEVICE = 2, BAD_VIDEO = 4, BAD_EDGE = 8,
-    BAD_DATA = 16, BAD_CODE = 32,
+    BAD_DATA = 16, BAD_CODE = 32, BAD_TIMING = 64,
     AI_LEN = 1, AI_CONTROL = 2, AI_STATUS = 3, AI_RATE = 4,
 };
 
@@ -287,6 +287,36 @@ static void sweep(volatile typeof(storage) *r)
         }
 }
 
+static bool timing_matches(const volatile typeof(storage) *r)
+{
+    unsigned coverage[APERTURES][BODIES][MASKS] = {0};
+    for (unsigned v = 0; v < VISITS; ++v)
+        for (unsigned a = 0; a < APERTURES; ++a)
+            for (unsigned w = 0; w < WINDOWS; ++w)
+                for (unsigned s = 0; s < SHIFTS; ++s)
+                    for (unsigned b = 0; b < BODIES; ++b)
+                        for (unsigned p = 0; p < PHASES; ++p)
+                            for (unsigned m = 0; m < MASKS; ++m) {
+                                const volatile struct work *t = &r->trials[v][a][w][s][b][p][m].work;
+                                if (t->target != t->selector_tag || t->half > 1)
+                                    return false;
+                                coverage[a][b][m] |= 1u << (2 * (t->open % 3) + t->half);
+                                const unsigned dirty = !!(m & 1) + !!(m & 2);
+                                const unsigned base = DCACHE_HIT_SHORT_BODY == HIT_SHORT_EMPTY ? 4 : 10 + 2 * dirty;
+                                const unsigned expected = b ? 11 + 2 * dirty : base - t->half;
+                                if (t->close - t->open != expected)
+                                    return false;
+                            }
+    /* The selector samples before entering the timed body. Opening Count can
+       land on a neighboring phase. Require coverage of the measured phases. */
+    for (unsigned a = 0; a < APERTURES; ++a)
+        for (unsigned b = 0; b < BODIES; ++b)
+            for (unsigned m = 0; m < MASKS; ++m)
+                if (coverage[a][b][m] != (1u << PHASES) - 1)
+                    return false;
+    return true;
+}
+
 static void test(struct accu_result *result)
 {
     if (get_tv_type() != TV_NTSC) {
@@ -347,6 +377,8 @@ static void test(struct accu_result *result)
         vi[0] = saved[0];
         sync_bus();
     }
+    if (!r->failed && !timing_matches(r))
+        r->failed |= BAD_TIMING;
     r->ready = 1;
     sync_bus();
     accu_probe_capture(PROBE_ID, &storage, sizeof storage);

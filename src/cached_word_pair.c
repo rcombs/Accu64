@@ -17,21 +17,21 @@ typedef void work_fn(volatile uint32_t *, uint32_t, volatile struct measurement 
 
 /* Each row specifies the final registers and the two potentially written words. */
 #define CASES(case) \
-    case(integer,       STAMP, STAMP,      ARENA + 32, OTHER_LINE) \
-    case(lw_lw_split,   ARENA + 32, OTHER_LINE, ARENA + 32, OTHER_LINE) \
-    case(lw_lw_line,    ARENA + 32, SAME_LINE,  ARENA + 32, OTHER_LINE) \
-    case(lw_lw_address, ARENA + 32, OTHER_LINE, ARENA + 32, OTHER_LINE) \
-    case(lw_sw_split,   STAMP, OTHER_LINE, STAMP,      OTHER_LINE) \
-    case(lw_sw_line,    STAMP, SAME_LINE,  STAMP,      OTHER_LINE) \
-    case(lw_sw_word,    STAMP, STAMP,      ALTERNATE,  OTHER_LINE) \
-    case(lw_sw_data,    STAMP, OTHER_LINE, OTHER_LINE, OTHER_LINE) \
-    case(sw_lw_split,   STAMP, OTHER_LINE, STAMP,      OTHER_LINE) \
-    case(sw_lw_line,    STAMP, SAME_LINE,  STAMP,      OTHER_LINE) \
-    case(sw_lw_word,    STAMP, ALTERNATE,  ALTERNATE,  OTHER_LINE) \
-    case(sw_sw_split,   STAMP, STAMP,      STAMP,      STAMP) \
-    case(nop_lw_word,   STAMP, ARENA + 32, ARENA + 32, OTHER_LINE) \
-    case(lw_lw_word,    ARENA + 32, ARENA + 32, ARENA + 32, OTHER_LINE) \
-    case(lw_lw_word_bases, ARENA + 32, ARENA + 32, ARENA + 32, OTHER_LINE)
+    case(integer        , false, STAMP, STAMP,      ARENA + 32, OTHER_LINE) \
+    case(lw_lw_split    , false, ARENA + 32, OTHER_LINE, ARENA + 32, OTHER_LINE) \
+    case(lw_lw_line     , false, ARENA + 32, SAME_LINE,  ARENA + 32, OTHER_LINE) \
+    case(lw_lw_address  , true , ARENA + 32, OTHER_LINE, ARENA + 32, OTHER_LINE) \
+    case(lw_sw_split    , false, STAMP, OTHER_LINE, STAMP,      OTHER_LINE) \
+    case(lw_sw_line     , false, STAMP, SAME_LINE,  STAMP,      OTHER_LINE) \
+    case(lw_sw_word     , false, STAMP, STAMP,      ALTERNATE,  OTHER_LINE) \
+    case(lw_sw_data     , true , STAMP, OTHER_LINE, OTHER_LINE, OTHER_LINE) \
+    case(sw_lw_split    , true , STAMP, OTHER_LINE, STAMP,      OTHER_LINE) \
+    case(sw_lw_line     , true , STAMP, SAME_LINE,  STAMP,      OTHER_LINE) \
+    case(sw_lw_word     , true , STAMP, ALTERNATE,  ALTERNATE,  OTHER_LINE) \
+    case(sw_sw_split    , true , STAMP, STAMP,      STAMP,      STAMP) \
+    case(nop_lw_word    , false, STAMP, ARENA + 32, ARENA + 32, OTHER_LINE) \
+    case(lw_lw_word     , false, ARENA + 32, ARENA + 32, ARENA + 32, OTHER_LINE) \
+    case(lw_lw_word_bases, false, ARENA + 32, ARENA + 32, ARENA + 32, OTHER_LINE)
 
 #define DECLARE(name, ...) extern work_fn name##_adjacent, name##_spaced;
 CASES(DECLARE)
@@ -39,9 +39,10 @@ CASES(DECLARE)
 
 static const struct test {
     work_fn *work[SPACING];
+    bool stalls;
     uint32_t first_load, second_load, first_word, second_word;
 } tests[] = {
-#define TEST(name, a, b, c, d) {{name##_adjacent, name##_spaced}, a, b, c, d},
+#define TEST(name, stalls, a, b, c, d) {{name##_adjacent, name##_spaced}, stalls, a, b, c, d},
     CASES(TEST)
 #undef TEST
 };
@@ -98,6 +99,20 @@ static void run_row(const struct test *test, unsigned spacing, volatile struct r
                          (row->words[0] != test->first_word) + (row->words[1] != SAME_LINE) +
                          (row->words[2] != test->second_word) + (row->neighbors[0] != GUARD(2)) +
                          (row->neighbors[1] != GUARD(9));
+}
+
+static bool timing_matches(const volatile struct report *report)
+{
+    for (unsigned visit = 0; visit < VISITS; ++visit)
+        for (unsigned kind = 0; kind < KINDS; ++kind) {
+            const volatile struct row *rows = report->rows[visit][kind];
+            const unsigned adjacent = rows[0].timed.end - rows[0].timed.start;
+            const unsigned spaced = rows[1].timed.end - rows[1].timed.start;
+            const unsigned shift = tests[kind].stalls ? 32 : 0;
+            if (adjacent < 128 + shift || adjacent > 129 + shift || spaced < 128 || spaced > 129)
+                return false;
+        }
+    return true;
 }
 
 static void test(struct accu_result *result)
@@ -161,6 +176,8 @@ static void test(struct accu_result *result)
     vi[0] = saved[0];
     ai[4] = audio_rate;
     ai[2] = audio_enabled;
+    if (!report->failures && !timing_matches(report))
+        report->failures |= 8;
     report->ready = 1;
     fence();
     accu_probe_capture(ACCU_CACHED_WORD_PAIR, &storage, sizeof storage);
