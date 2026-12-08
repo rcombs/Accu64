@@ -1356,6 +1356,27 @@ packet is still supported.
 python3 tools/check_cache_victim_short.py report.bin --reference cold-a.bin --reference cold-b.bin
 ```
 
+Send `RUN 1362 regions` for the version 5 placement follow-up and
+then `RAW 1362`. It keeps the same LW code, cache residency checks,
+silent PCM, deadlines and wait templates. The physical line addresses
+are ordered as the old victim, incoming primary and final demand.
+
+| Predecessor order | Three separate regions | Same predecessor region control |
+| --- | --- | --- |
+| Incoming at `0x5BAAF0` | `0x606AF0 / 0x5BAAF0 / 0x4AAC80` | `0x506AF0 / 0x5BAAF0 / 0x4AAC80` |
+| Incoming at `0x606AF0` | `0x5BAAF0 / 0x606AF0 / 0x4AAC80` | `0x6BAAF0 / 0x606AF0 / 0x4AAC80` |
+
+Each control changes only the old line's physical region within a
+predecessor order. Its D-cache index and low address bits stay fixed.
+The decoder's `region_matches` retains absolute service and signed
+comparisons at the same measured refill-start separation and separately
+at the same elapsed Count from primary return. It requires intersecting
+demand and PCM phase with the same opening AI length, and also matches
+the primary phase in the start-to-start comparison. It reports the
+matching witness keys so the 26/27 and 34/37 Count samples can be traced
+to their individual visit, phase, absolute stamps and backing data.
+
+
 ## CPU parser and weighted pointer traversal
 
 Build with `gmake ACCU64_CPU_TRAVERSAL=1` and select ID 1018

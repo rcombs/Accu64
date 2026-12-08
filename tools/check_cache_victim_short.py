@@ -31,6 +31,12 @@ GAP_PROGRAMS = {
     4: ((24, 0), (25, 0), (26, 0), (27, 0), (28, 0), (36, 0), (37, 0), (52, 0), (192, 0),
         (31, 1), (32, 1), (33, 1), (34, 1), (35, 1), (36, 1), (37, 1), (38, 1), (39, 1)),
 }
+GAP_PROGRAMS[5] = GAP_PROGRAMS[4]
+REGION_PLACES = ("split_predecessor", "same_predecessor_region")
+REGION_TUPLES = {
+    0x5BAAF0: ((0x606AF0, 0x5BAAF0, 0x4AAC80), (0x506AF0, 0x5BAAF0, 0x4AAC80)),
+    0x606AF0: ((0x5BAAF0, 0x606AF0, 0x4AAC80), (0x6BAAF0, 0x606AF0, 0x4AAC80)),
+}
 ANCHORS = (26, 27, 34, 37)
 THIRD_PAGES = ("third_page", "third_page_other_region")
 VISITS, FLAGS = range(2), (False, True)
@@ -59,8 +65,12 @@ def read_row(words, key):
     separation = count_delta(start, primary)
     age = count_delta(start, returned)
     lateness = count_delta(start, deadline)
-    destination = (region ^ 0x100000 if placement == "third_page_other_region" else region)
-    expected = tuple(0x80000000 | a for a in (region + 0x180, region + 0x2180, destination + PLACES[placement]))
+    if placement in REGION_PLACES:
+        addresses = REGION_TUPLES[region][REGION_PLACES.index(placement)]
+    else:
+        destination = region ^ 0x100000 if placement == "third_page_other_region" else region
+        addresses = (region + 0x180, region + 0x2180, destination + PLACES[placement])
+    expected = tuple(0x80000000 | a for a in addresses)
     errors = []
     if (old, incoming, demand) != expected or (observed_dirty, observed_hot) != (dirty, hot):
         errors.append("geometry")
@@ -110,8 +120,10 @@ def decode(raw):
     if [vi[k] for k in ("control", "origin", "width", "h_start", "v_start", "v_sync", "h_sync", "leap")] != [
             0x13016, scan, 320, 0, 0x002501FF, 525, 3093, 0x0C150C15]:
         raise ValueError("Unexpected #1362 video setup")
+    regions = REGION_TUPLES if version == 5 else BASES
+    places = REGION_PLACES if version == 5 else PLACES
     keys = [(*prefix, *plan) for *prefix, plan in product(
-        VISITS, BASES, PLACES, FLAGS, FLAGS, GAP_PROGRAMS[version])]
+        VISITS, regions, places, FLAGS, FLAGS, GAP_PROGRAMS[version])]
     if len(raw) != HEADER.size + ROW.size * len(keys):
         raise ValueError(f"Unexpected #1362 packet size {len(raw)}")
     rows = {key: read_row(words, key) for key, words in
@@ -148,7 +160,8 @@ def contrasts(rows):
                 yield dict(kind="dirty_by_cold", **label,
                            **compare([(row, 1), (clean, -1), (warm, -1), (clean_warm, 1)]))
         control = {"victim_page": "incoming_page", "third_page": "incoming_page",
-                   "third_page_other_region": "third_page"}.get(place)
+                   "third_page_other_region": "third_page",
+                   "split_predecessor": "same_predecessor_region"}.get(place)
         if control:
             base = rows[visit, region, control, dirty, hot, gap, cadence]
             yield dict(kind="placement_minus_" + control, **label, **compare([(row, 1), (base, -1)]))
@@ -197,6 +210,41 @@ def exact_anchors(rows):
                    matched_count=matched_count, witnesses=list(witnesses.values()))
 
 
+
+def region_matches(rows):
+    """Compare placements at a common start separation or primary-return age."""
+    for incoming, field in product(REGION_TUPLES, ("start_separation", "after_primary_return")):
+        eligible = [r for r in rows.values() if r["valid"] and r["region"] == incoming]
+        for anchor in sorted({r[field] for r in eligible}):
+            if field == "start_separation" and anchor not in (*ANCHORS, 192):
+                continue
+            current = [r for r in eligible if r[field] == anchor]
+            for hot, cadence in product(FLAGS, sorted({r["cadence"] for r in current})):
+                cells = {(dirty, place): [r for r in current if r["hot"] == hot and r["cadence"] == cadence
+                                           and r["dirty"] == dirty and r["placement"] == place]
+                         for dirty, place in product(FLAGS, REGION_PLACES)}
+                terms = {
+                    "split_minus_same_clean": (((False, REGION_PLACES[0]), 1), ((False, REGION_PLACES[1]), -1)),
+                    "split_minus_same_dirty": (((True, REGION_PLACES[0]), 1), ((True, REGION_PLACES[1]), -1)),
+                    "dirty_minus_clean_split": (((True, REGION_PLACES[0]), 1), ((False, REGION_PLACES[0]), -1)),
+                    "dirty_minus_clean_same": (((True, REGION_PLACES[1]), 1), ((False, REGION_PLACES[1]), -1)),
+                    "placement_by_dirty": tuple(zip(cells, (-1, 1, 1, -1), strict=True)),
+                }
+                for kind, plan in terms.items():
+                    selected = [cells[key] for key, _ in plan]
+                    witnesses = {}
+                    for pair in product(*selected):
+                        contrast = compare([(row, sign) for row, (_, sign) in zip(pair, plan, strict=True)],
+                                           gap_change=field == "after_primary_return")
+                        if contrast["matched"]:
+                            key = tuple(contrast["signed"].values())
+                            witnesses.setdefault(key, dict(contrast,
+                                keys=[{k: row[k] for k in KEY_NAMES} for row in pair],
+                                final_count=[r["demand_count"] for r in pair]))
+                    if witnesses:
+                        yield dict(kind=kind, incoming=incoming, field=field, anchor=anchor, cadence=cadence,
+                                   hot=hot, witnesses=list(witnesses.values()))
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("packet", type=Path)
@@ -206,7 +254,10 @@ def main():
     rows = report.pop("rows")
     report["samples"] = list(rows.values())
     report["contrasts"] = list(contrasts(rows))
-    report["exact_anchors"] = list(exact_anchors(rows))
+    if report["version"] == 5:
+        report["region_matches"] = list(region_matches(rows))
+    else:
+        report["exact_anchors"] = list(exact_anchors(rows))
     report["references"] = []
     for path in args.reference:
         reference = decode(path.read_bytes())
