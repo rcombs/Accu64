@@ -1099,6 +1099,124 @@ The standalone sends a 15,232-byte raw USB packet. Omit
 software timestamp.
 [Console qualification](qualification.md#serialized-domain-1-pi-timing-under-vi)
 
+#### Phase-matched 4 KiB PI publication and delivery
+
+`RUN 1443 phase` adds the 192-byte start offset and retains
+offsets 0 and 2. The same 4,096 bytes per transfer, destination
+layout, generated source, and domain-1 `40/12/07/03` are used
+throughout. The original `RUN 1443 000000c0` spelling also
+selects this matrix. The visible and closed H_START arms bracket the
+actual transition to halfline 208 or 288. They schedule issue
+at +512 Count after the first observation of that line and
+retain both beam reads, the VI edge aperture and the actual
+PI_WR_LEN store bracket. The prior-completed arms verify an
+earlier 4 KiB transfer and ACK in the same field. The first
+arms wait through the corresponding phase without a priming
+transfer. AI is idle and the packet retains its LEN/STATUS
+and the PI cursor and status at setup, raw IRQ and drain.
+
+Two reciprocal visits use a last-word tap, a register-only
+sham at the same sparse tap deadlines while CPU delivery is
+held, or normal CPU delivery without polling raw MI.PI. The
+tap keeps the actual uncached read bracket and MI on both
+sides. A last-sentinel plus first-new pair bounds last-word
+publication. A missing positive tap is retained with its
+last observed sentinel. Both gated visits record raw MI.PI
+before enabling delivery. A traced exception vector records
+Count at entry and snapshots raw MI and PI status before
+chaining to the normal libdragon interrupt path. The SDK
+acknowledges PI, calls the callback, and returns the software
+token to the foreground. The packet keeps all three clocks
+and checks the original data guards. Cleanup restores device
+state and the original vector.
+
+```sh
+# USB commands on accu64.z64: RUN 1443 phase, then RAW 1443
+python3 tools/check_pi_serial.py report.bin --check --summary
+python3 tools/check_pi_serial.py emulator.bin --check --summary --reference report.bin
+```
+
+The version 2 decoder retains signed contrasts from paired
+visits with intersecting actual issue-phase intervals. It
+can compare either cold reference separately.
+[Console qualification](qualification.md#phase-matched-pi-publication-at-offset-192)
+
+The version 1
+timing bands remain available with plain `RUN 1443` and
+`--check-timing`.
+
+
+#### Offset-192 PI with a short predecessor and queued PCM
+
+`RUN 1443 audio` crosses an isolated 4 KiB transfer and the second
+of two 4 KiB transfers with idle AI or an active two-entry silent
+PCM queue. Each cell runs twice in reciprocal order with visible
+and zero H_START at the same measured halfline 208 or 288. All
+PI descriptors start at page offset 192 and use domain 1
+`40/12/07/03`. The measured transfer retains the original
+destination. The leading transfer uses a second aligned, guarded
+destination so both complete payloads can be verified after the
+timed window. The preceding DMA completes and is ACKed with
+CPU delivery held, before the final offer roughly 38,250 Count later.
+
+The guest submits 1,024 and 1,088 silent bytes at DACRATE `05F0`.
+The packet keeps both actual LEN write brackets and three
+Count-bracketed STATUS/LEN/STATUS snapshots from the early phase
+through final completion. BUSY and FULL plus strictly decreasing
+AI_LEN witness an active first descriptor and a queued second.
+The idle controls take the same FIFO samples at their matched
+beam phases. AI delivery stays masked, and cleanup drains and
+acknowledges the test-owned queue before restoring the devices.
+
+The last-word tap, masked MI-only sham and normally delivered
+pre-ACK exception entry use separate visits. Version 3 preserves
+the original PI payload, cursor, guard and IRQ checks and reports
+signed audio, history, scanout and observer contrasts for
+intersecting issue brackets. It also retains both offers' absolute
+brackets, PCM age, the observed publication window and the
+callback and foreground receipt clocks.
+
+```sh
+# USB commands on accu64.z64: RUN 1443 audio, then RAW 1443
+python3 tools/check_pi_serial.py report.bin --check --summary
+python3 tools/check_pi_serial.py emulator.bin --check --summary --reference report.bin
+```
+
+#### PI-only Cause.IP2 near the final word
+
+`RUN 1443 cause` adds a separate version 4 packet to the offset-192
+short-history and PCM fixture. It keeps the two beam anchors, visible
+and closed H_START, and reciprocal idle/queued and isolated/paired
+visits. The PCM arms explicitly program DACRATE `05F0` and bitrate
+15, then verify the original descriptor lengths, admission stamps
+and LEN progress.
+
+During each aperture MI_MASK enables only PI and CP0 Status.IE
+is clear. The warmed assembly polls Count and Cause only. It
+keeps the last clear and first set IP2 brackets. At each of three
+deadlines, +36,542, +36,582 or +36,676 Count from the upper WR_LEN
+stamp, the paired visit executes one uncached 32-bit final-word
+load or a register-only sham. Count brackets the actual load and a
+dependent consume. Cause is sampled immediately around that sequence.
+
+The guest checks MI mask, CP0 Status and PI/MI state outside the
+aperture. It verifies visible PI at close, terminal cursors, payload
+and guards, and exactly one exception and ACK after unmasking. The
+sham's IP2 bracket must fit within 16 Count. The word arm retains the
+wider bracket if the load straddles IP2. The decoder reports signed
+intervals and their overlaps.
+
+The `audio` profile provides the independent raw MI sham and the
+normal pre-ACK entry controls. Compare it with `cause` at intersecting
+actual beam openings. The output retains PCM-age intersections for
+queued cells and reports Cause visibility, the word aperture, and
+ordinary IRQ entry separately.
+
+```sh
+# USB commands on accu64.z64: RUN 1443 cause, then RAW 1443
+python3 tools/check_pi_serial.py cause.bin --check --summary --reference audio.bin
+```
+
 ## Remaining scope
 
 These probes cover CPU access costs and interference from each RCP bus
