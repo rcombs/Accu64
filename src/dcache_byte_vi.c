@@ -1,8 +1,11 @@
-#include "layout.h"
+#include "probe_capture.h"
+#include "probe_devices.h"
+#include "rdram_fixtures.h"
+
+#include "../tests/dcache_byte_vi/layout.h"
 
 #include <libdragon.h>
 #include <stddef.h>
-#include <usb.h>
 
 enum {
     MAGIC = 0x42564931, VISITS = 4, MODES = 4, KERNELS = 3, STATES = 2,
@@ -17,10 +20,12 @@ static volatile const uint32_t *const sp = (void *)0xa4040010u, *const dp = (voi
 static volatile const uint32_t *const pi = (void *)0xa4600010u, *const si = (void *)0xa4800018u;
 static volatile const uint32_t *const mi = (void *)0xa4300008u;
 
-static struct {
+struct cache_memory {
     uint32_t before[4], target[CACHE_BYTES / 4], victim[CACHE_BYTES / 4], after[4];
-} memory __attribute__((section(".byte_stream"), aligned(16)));
-static uint16_t framebuffer[320 * 240] __attribute__((section(".byte_scanout"), aligned(64)));
+};
+#define memory (*(struct cache_memory *)(accu_scratch + 0x9fff0))
+#define framebuffer (*(uint16_t (*)[320 * 240])accu_expansion_workspace(0x640000, 320 * 240 * 2))
+_Static_assert(0x9fff0 + sizeof memory <= ACCU_PROBE_PACKET_OFFSET, "Byte stream fits before the raw packet");
 
 struct clocks {
     uint32_t edge_lo, edge_hi, previous, current;
@@ -36,12 +41,14 @@ struct trial {
     struct devices before, after;
     uint32_t target_errors, victim_errors, guard_errors;
 };
-static _Alignas(16) struct {
+struct dcache_byte_vi_report {
     uint32_t magic, version, ready, failed, memory_bytes, tv, complete, visits;
     uint32_t addresses[3], setup_vi[VI_REGS];
     struct devices initial;
     struct trial rows[VISITS][MODES][KERNELS][STATES];
-} packet;
+};
+#define packet (*(struct dcache_byte_vi_report *)ACCU_SCRATCH(probe_packet))
+_Static_assert(sizeof packet <= ACCU_probe_packet_BYTES, "Probe packet scratch capacity");
 _Static_assert(sizeof(struct trial) == 128 && sizeof packet == 12416, "wire format");
 
 extern int stream_measure(uint32_t *, uint32_t *, unsigned, volatile struct clocks *);
@@ -169,8 +176,19 @@ static unsigned measure(volatile struct trial *out, unsigned mode, unsigned kern
     return failed;
 }
 
-int main(void)
+static void test(struct accu_result *result)
 {
+    if (get_tv_type() != TV_NTSC) {
+        accu_skip(result, ACCU_SKIP_TARGETED);
+        return;
+    }
+    if (get_memory_size() != 0x800000u) {
+        accu_skip(result, ACCU_SKIP_EXPANSION);
+        return;
+    }
+    if (!accu_probe_claim_ai_video(result))
+        return;
+    memset(&packet, 0, sizeof packet);
     data_cache_hit_writeback_invalidate(&packet, sizeof packet);
     volatile typeof(packet) *const out = UncachedAddr(&packet);
     out->magic = MAGIC;
@@ -181,7 +199,7 @@ int main(void)
     out->addresses[0] = PhysicalAddr(memory.target);
     out->addresses[1] = PhysicalAddr(memory.victim);
     out->addresses[2] = PhysicalAddr(framebuffer);
-    disable_interrupts();
+    C0_WRITE_STATUS(C0_STATUS() & ~1u);
     sample(&out->initial);
     if (out->memory_bytes != 0x800000 || out->tv != TV_NTSC) {
         out->failed = BAD_SETUP;
@@ -226,10 +244,13 @@ int main(void)
             (void)line(2);
         configure_vi(saved);
     }
-    enable_interrupts();
     out->ready = 1;
     fence();
-    if (usb_initialize())
-        usb_write(DATATYPE_RAWBINARY, &packet, sizeof packet);
-    for (;;) {}
+    accu_probe_capture(ACCU_DCACHE_BYTE_VI, &packet, sizeof packet);
+    accu_exact(result, out->failed, 0);
 }
+
+ACCU_TEST_TABLE(accu_dcache_byte_vi_tests) = {
+    ACCU_ON_DEMAND(ACCU_DCACHE_BYTE_VI, "cpu.dcache-byte-vi", test),
+    {0},
+};
