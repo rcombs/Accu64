@@ -486,6 +486,68 @@ Exact packets, pins and signed reference comparisons are in
 `Accu64Validation/runs/4f59c6756d9723702b81af8c7b05c0033a63bb2daa927d5241c932085a8f157f/`.
 [Fixture and decoder](rdp.md#transient-depth-at-matched-current)
 
+#### Reciprocal scanout origin at matched CURRENT
+
+Two cold direct NTSC SummerCart64 boots of
+`1af335e0d1160fcd7cb860c150f59caab50ba9b1ee6cf5d79fe2b41c142fa71c`
+passed all 78 arms each. Both used an Expansion Pak, four
+neutral ports and libdragon `e356bf3f56f7`. Both captured all
+128 exact CURRENT samples per boot with raw MI.DP clear.
+START+560 and +800 were +240 and +480 from the sampled
+first-yield cursor in every publication arm. The list
+addresses, surface addresses, guards, final hashes and
+interrupt ACKs passed. VI_ORIGIN read back as physical
+`06D800` or `26D800` before and after the recorded work.
+
+These bands pool both visits and boots across all four
+color/depth placements. Each origin interaction is the
+high-origin visible-minus-blank interval minus the equivalent
+low-origin interval at the same layout and Z mode.
+
+| Z writes | Cut | Lower visible minus blank | Upper visible minus blank | Origin interaction |
+| --- | --- | ---: | ---: | ---: |
+| On | START+560 | +3,963…+5,736 | +3,819…+5,731 | −917…+891 |
+| On | START+800 | +8,574…+10,655 | +8,196…+10,645 | −910…+920 |
+| Off | START+560 | +2,935…+4,078 | +2,733…+3,989 | −1,196…+1,054 |
+| Off | START+800 | +6,294…+7,577 | +5,931…+7,153 | −1,625…+823 |
+
+All Z-on origin interactions include zero. At START+800,
+three of sixteen Z-off intervals are wholly negative.
+Both second visits with upper color and depth repeat the
+negative sign (pooled −1,239…−330 Count). Every origin
+interaction measured from START+560 to START+800 includes
+zero in both Z modes. The bulk visible penalty survives
+swapping the origin in all surface placements. The fixed
+command region leaves command-fetch contention and shared
+bus service possible contributors.
+
+With Z enabled, eight START+560 samples see `3800` in the
+early row followed by `3900/3900`. The others see
+`3900/3900/3900`. At START+800, 63 of 64 enabled samples
+read `3800/3800/3800`. One upper-origin visible sample with
+lower color and upper depth reads `3700/3800/3800`.
+All disabled samples stay `FFFC`, and the guard stays
+`38E7` throughout.
+
+Selected ares `07f7bfc` (executable `be161b0ad9d9`) captures
+all 128 exact apertures and reads `FFFC` at each. At START+800
+its visibility penalty spans +265…+514 Count with Z writes
+and −281…+338 without, across both origins. Mupen core
+`909f72251692` passes the endpoint checks and skips both
+exact cursor cuts. The comparison uses lock `610540fd6873`.
+
+The two startup scout packets retain a first-visit control
+SIG0 request that arrived 106 Count outside its original
+upper aperture. The finalized ROM warms the observer
+before scoring, with the same deadline check. The original
+`4f59c675` fixture retains identical ELF load segments.
+Cold default runs at `ab2a53b` and `b37653c` agree on all 873
+outcomes by ID. Their default load images differ only in the
+displayed revision.
+Exact packets, pins and signed contrasts are archived under
+`Accu64Validation/runs/1af335e0d1160fcd7cb860c150f59caab50ba9b1ee6cf5d79fe2b41c142fa71c/`.
+[Fixture and decoder](rdp.md#reciprocal-scanout-origin-at-matched-current)
+
 ## Cached halfword publication across a conflict
 
 Two direct SummerCart64 NTSC cold boots of
