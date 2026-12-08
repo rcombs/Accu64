@@ -506,6 +506,40 @@ python3 -B tools/check_dcache_zero_phase.py report.bin \
 [Console qualification](qualification.md#cached-zero-fill-within-one-vi-line)
 
 
+### First cached store under shifted VI H_START
+
+The standalone `dcache-zero-first-store.z64` adds a Count read
+immediately after the first aligned cached SW in the zero-fill
+body. The opening Count, SW, and closing Count are consecutive
+instructions. The warmed hit, clean alias and dirty alias use the
+same body. The subsequent eight- and 64-line cuts and the backing
+and guard checks still run.
+
+All four H_START arms keep VI_ORIGIN and the vertical window
+fixed. The three visible arms shift the same 640-dot window
+by −64, 0 or +64 dots. The fourth closes H_START. Two visits
+sweep 17 launch delays after the observed halfline 382→384
+transition, reversing gate, delay and cache-state order.
+
+The timing check requires a one-Count warm hit and 24–25 Count
+in the closed miss controls. Each visible clean or dirty group
+must show ordinary and delayed samples, including a sample above
+the closed maximum with an overlapping closed launch bracket.
+The reference comparison uses the range pooled across the two
+supplied cold packets. Signed gate translation and dirty-minus-clean
+comparisons retain their phase, visit and opening brackets.
+The first-store stamp measures CPU progress through the store.
+The backing checks run later in the sequence.
+
+```sh
+gmake -C tests/dcache_zero_phase N64_INST=/path/to/libdragon dcache-zero-first-store.z64
+python3 -B tools/check_dcache_first_store.py report.bin \
+  --reference cold-a/report.bin --reference cold-b/report.bin \
+  --check-timing --json decoded.json
+```
+
+[Console qualification](qualification.md#first-cached-store-under-shifted-vi-h_start)
+
 ### Reciprocal VI origin and CPU cache placement
 
 The standalone `dcache-zero-origin.z64` uses the same timed
