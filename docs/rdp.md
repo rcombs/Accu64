@@ -2257,6 +2257,40 @@ python3 -B tools/check_rdp_second_yield.py report.bin --json decoded.json
 
 [Console qualification](qualification.md#reciprocal-scanout-origin-at-matched-current)
 
+#### Textured draw placement at matched CURRENT
+
+The `rdp-second-yield-textured.z64` companion repeats the
+reciprocal-origin matrix with the same 208×52 old-lobe
+footprint using shade/texture/Z opcode 0F. Both opcode
+streams have the same group size, command addresses and
+END offsets. The 0F coefficients replace padding and the Z
+values remain descending. A fixed eight-texel RGBA16 tile
+at physical `17F000` is loaded before the priming FullSync.
+The 0F draw samples the first texel. Texture contents, list
+hashes, final color and depth, guards and interrupt ACKs
+are checked. The Z-write-off arm keeps Z compare enabled.
+
+The 0D cuts remain START+560 and +800. For 0F the first
+exact cut is START+640, confirmed by the cold scout. Its
+second cut remains START+800. Each eligible aperture has
+the same CURRENT on both sides and raw MI.DP clear. The
+producer deadlines, active observation address, commanded
+surface placements and both scanout origins carry over.
+
+The decoder groups each opcode separately. Shared-minus-split
+holds the color address fixed and moves depth to the other
+2 MiB region. It reports both blank and visible intervals
+alongside the visible-minus-blank and reciprocal-origin
+contrasts. The actual Count brackets remain available for
+each exact cut and the interval between cuts.
+
+```sh
+gmake -C tests/rdp_second_yield N64_INST=/path/to/pinned/libdragon rdp-second-yield-textured.z64
+python3 -B tools/check_rdp_second_yield.py report.bin --json decoded.json
+```
+
+[Console qualification](qualification.md#textured-draw-placement-at-matched-current)
+
 ### Incremental RSP END offers under scanout
 
 The standalone `rdp-rsp-offers.z64` runs a synthetic RSP producer
