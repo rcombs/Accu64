@@ -2207,6 +2207,20 @@ yield, successor and interrupt controls remain in the packet.
 The decoder reports signed timing and depth differences at
 matched offsets as separate fields.
 
+The decoder also reports `START_GCLK` from raw DPC_STATUS
+at each exact CURRENT cut. With cold `--reference` packets,
+it compares the observed bit against eligible samples with
+the same cursor, visit, color/depth layout, Z mode, H_START
+and VI_ORIGIN. Each comparison retains the Count aperture,
+the preceding CURRENT sample, the launch beam bracket and
+the logged first-yield and pre-resume VI_CURRENT snapshots.
+It reports signed Count differences and overlap separately
+from bit agreement. Unmatched cuts remain in the output.
+
+Use `--check-start-gclk` to require agreement for the
+eligible comparisons. The normal functional result and
+`--check-reference` depth and timing checks are independent.
+
 [Console qualification](qualification.md#transient-depth-at-matched-current)
 
 #### Reciprocal scanout origin at matched CURRENT
