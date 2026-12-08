@@ -3541,7 +3541,7 @@ MI.DP.
 | Arm | Primary and offer schedule | Witness |
 | --- | --- | --- |
 | Open | Healthy primary drains with FREEZE clear | SP is ACKed before the successor END. The successor paints and raises DP. |
-| Frozen | Healthy primary offered with FREEZE set before fetching | The old cursor stops inside the triangle. Both successor latches stay pending through SP delivery and ACK. Clearing FREEZE releases the list and the successor. |
+| Frozen | Healthy primary offered with FREEZE already set | CURRENT reaches START+0xF0. Both successor latches stay pending through SP delivery and ACK. Clearing FREEZE releases the list and the successor. |
 | Stalled | Covered steep Z-off triangle stalls before FREEZE is set | Both successor latches stay pending through SP delivery and ACK. Clearing FREEZE preserves the old cursor and the covered-triangle stall. The successor stays unpainted and MI.DP stays clear. |
 
 The guest preserves the raw START/END/CURRENT/STATUS tuple at each
@@ -3556,6 +3556,45 @@ sets and clears FREEZE explicitly with synthetic commands.
 The research receipt is `upper-q3903-y79-cursor-r29-r2-metadata-n64-02.json`
 (SHA-256 `44c9cfb9e6415b06d590acb1fcf0bbc458afd1b1b257dd5210bb00c0950baa9f`).
 [Console qualification](qualification.md#frozen-and-blocked-copy16-ranges)
+
+The held cursor is scored at all seven samples from ACTIVE through
+HELD. Healthy CURRENT stays at primary START+0xF0 and all three
+marker words retain their prefill. The blocked COPY control stays
+at START+0x1E0 with the first marker already painted. Cursor and
+held-marker failures have their own verdict bits. Thaw-to-DP Count
+remains a separate observation in the original trace.
+
+#### Command custody and pending address writes under FREEZE
+
+Send `RUN 1109 latches` before the stalled control and then `RAW 1109`.
+This separate packet uses the same healthy mapped primary with FREEZE
+set before START and END. A pending successor spans three guarded
+marker blocks. Each possible START begins at an independent setup.
+Both the short and long endpoints contain a FullSync. The RSP BREAK
+and raw MI.SP ACK occur while the first successor pair is held.
+
+The overwrite visit makes two uncached stores while frozen. One
+changes the original fill-color operand inside the observed CURRENT
+and the other changes an operand beyond it. The matched sham writes
+back the original words. Target prefill is checked during the hold
+and the two output colors identify which command effects survived
+thaw. The observations separate command-byte custody from visible
+renderer writes. Silent parser activity has no independent signal
+in this fixture.
+
+Another visit uses the sham data and writes a duplicate START at the
+second marker block, then substitutes the shorter END. It captures
+START/END/CURRENT/STATUS and raw MI after each write with FREEZE
+still set. The original START's first marker, the short endpoint's
+marker and the unpainted long extension identify the admitted
+successor after thaw. The packet separately retains raw DP, ACK
+and terminal CURRENT, with the write and thaw Count brackets.
+
+```sh
+python3 tools/check_rdp_frozen_queue.py console.txt --legacy --check
+python3 tools/check_rdp_frozen_queue.py latch-packet.bin --check
+```
+
 
 ## RGBA4 FILL triangle writeback and fetch backpressure
 
