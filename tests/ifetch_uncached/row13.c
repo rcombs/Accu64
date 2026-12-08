@@ -5,11 +5,11 @@
 #include <usb.h>
 
 enum {
-    MAGIC = 0x55494633, ORIGIN = 0x38fa80, TARGET = 0xa0764000, LINE = 114,
+    ORIGIN = 0x38fa80, TARGET = 0xa0764000, LINE = 114,
     WIDTH = 320, HEIGHT = 240, REGS = 14, DEVICES = 8,
     CONTROL = 0x13016, H_VISIBLE = 0x006c02ec, V_PASS = 0x002501ff,
     GUARD = 0x146ad597, PIXEL_PAIR = 0x00010001, RI_ENABLE = 0x20000,
-    VISITS = 2, MODES = 2, AGES = 2, SEEDS = 7, PHASES = 6, WORDS = 19,
+    VISITS = 2, MODES = 2, AGES = 2, SEEDS = PHASE_SEEDS, PHASES = 6, WORDS = OPCODE_WORDS,
     BAD_SETUP = 1, BAD_DEVICE = 2, BAD_EDGE = 4, BAD_EXECUTION = 8, BAD_GUARD = 16,
 };
 enum { SP, DPC, AI_LEN, AI_STATUS, PI, SI, MI, DPC_CURRENT };
@@ -35,7 +35,7 @@ static _Alignas(16) struct {
     struct row rows[VISITS][MODES][AGES][SEEDS][PHASES];
 } report;
 _Static_assert(sizeof(struct row) == 88 && offsetof(struct timing, inner_start) == INNER_START, "Assembly record");
-_Static_assert(sizeof report == 29820, "Wire layout");
+_Static_assert(sizeof report == PHASE_PACKET_SIZE, "Wire layout");
 
 extern void measure_row13(volatile uint32_t *entry, struct timing *time);
 extern const uint32_t opcode_row13[], opcode_row13_end[];
@@ -166,7 +166,7 @@ static void sweep(void)
                 break;
             }
             struct row warmup;
-            report.failed = measure(&warmup, 506, 0);
+            report.failed = measure(&warmup, FIRST_DELAY, 0);
             for (unsigned a = 0; a < AGES && !report.failed; ++a)
                 for (unsigned s = 0; s < SEEDS && !report.failed; ++s)
                     for (unsigned p = 0; p < PHASES && !report.failed; ++p) {
@@ -174,7 +174,7 @@ static void sweep(void)
                         const unsigned seed = visit ? SEEDS - 1 - s : s;
                         const unsigned phase = visit ? PHASES - 1 - p : p;
                         struct row *const r = &report.rows[visit][visible][age][seed][phase];
-                        report.failed = measure(r, 506 + 70 * age + 10 * seed, phase);
+                        report.failed = measure(r, FIRST_DELAY + AGE_SPACING * age + SEED_SPACING * seed, phase);
                         if (!report.failed)
                             r->sequence = ++report.completed;
                     }
@@ -183,7 +183,7 @@ static void sweep(void)
 
 int main(void)
 {
-    report.magic = MAGIC;
+    report.magic = PHASE_MAGIC;
     report.version = 1;
     report.ram = get_memory_size();
     report.tv = get_tv_type();

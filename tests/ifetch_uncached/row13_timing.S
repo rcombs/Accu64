@@ -67,7 +67,7 @@ row13_hot:
     nop
     mfc0    $s5,$9
     jalr    $s0
-     ori    $a0,$zero,1
+     ori    $a0,$zero,LOOP_REPEATS
     mfc0    $t2,$9
     nop
     nop
@@ -105,9 +105,13 @@ opcode_row13:
     mfc0    $t0,$9
      nop
 1:
+#ifdef IFETCH_ROW48
+    nop
+#else
     .rept 9
     nop
     .endr
+#endif
     addiu   $a0,$a0,-1
     bnez    $a0,1b
      nop
