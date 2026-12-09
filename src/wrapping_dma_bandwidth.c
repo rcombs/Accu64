@@ -1265,9 +1265,14 @@ __attribute__((cold)) static uint32_t measure_admission(const struct bw_trace *t
             const bool running = arm != READ_IDLE;
             for (unsigned j = 0; j < 2; ++j) {
                 const uint32_t current = e[j]->current;
-                const bool pending = current >= v->start && current < v->end && !(current & 7u);
-                if (!(running ? pending : current == v->end) ||
-                    !!(e[j]->dpc & DMA_BUSY) != running || (e[j]->mi & MI_DP))
+                const uint32_t status = e[j]->dpc;
+                const bool fetching = current >= v->start && current < v->end &&
+                                      !(current & 7u) && (status & DMA_BUSY);
+                const bool fetched = current == v->end && !(status & DMA_BUSY);
+                /* Raster work can remain active after the last command is fetched. */
+                const bool rendering = fetched && (status & (COMMAND_BUSY | 0x20)) &&
+                                       !(status & (START_VALID | END_VALID));
+                if (!(running ? fetching || rendering : fetched) || (e[j]->mi & MI_DP))
                     failed |= running ? ADMIT_ACTIVE : ADMIT_IDLE;
             }
         }
