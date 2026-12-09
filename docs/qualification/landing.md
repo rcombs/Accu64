@@ -2,6 +2,68 @@
 
 [Qualification overview](../qualification.md) · [Test documentation](../development.md)
 
+## SM64 batch landing on the mapped SP baseline
+
+The batch at `adbfe47` was rebased on main at `f06610b` after the
+mapped SP progress change. Both builds used the pinned libdragon
+`e356bf3f56f7` and `LC_ALL=en_US.UTF-8` for the qualified overlay order.
+Original-console runs used the same NTSC N64 with an
+Expansion Pak, SummerCart64 v2.20.2 in direct boot mode, four neutral
+Teensy controller responders with the 900-cycle INFO wait, and the same
+isolated 4 Kbit EEPROM image
+`7ab9236af4a722898e5c23fee7acc9069681d0c138798a54fafc15a2295c7b8c`.
+
+| ROM | SHA-256 |
+| --- | --- |
+| Current main rebuild | `70c0aacdb854540457d1e46f9ae19a9dc18b2d05194ac933f8135d481e0e317c` |
+| Archived main capture | `69346d6f61a50f97d74fe6b0ee914425821cb0579bd8ddd4cf525a670df5bfda` |
+| Rebased batch and framebuffer capture | `d33f78ca81d27c45364156e79c634bd97e8eb84a65002f4b3da656c631a3a8d3` |
+
+The archived main ROM differs from the main rebuild only in the displayed
+revision and cartridge checksums. The candidate's cold startup, two warm
+`ALL` batches, and the first two shuffles matched all 1,068 shared outcomes
+by test ID. These batches had 413 matches, 145 timings in bounds, 293
+observations, one expected fault, and 218 expected skips. The two added
+default rows, #1346 and #1512, are on-demand. There were no unexpected
+skips.
+
+The final `SHUFFLE 1` failed #1137 with schedule bit `0x2`. On the
+candidate's second boot, the first seed-1 shuffle and the second of
+two targeted `RUN 1137` commands returned the same verdict. Their
+first-extension observers closed at 104, 104, and 103 Count from the
+start of the END write bracket against a 96-Count limit. All three
+captured CURRENT/STATUS `270078/1E8` and matching pixel hashes.
+
+The [earlier exact main `010f528`](rdp-commands.md#fixed-early-and-late-polling)
+returned the same bit in both seed-1 shuffles, with the observer
+closing at 101 Count. Exact main `2765f1b` returned it on a warm
+`ALL` at 112 Count. In these traces the observer starts late after
+the write barrier. The register reads themselves take 42–43 Count.
+The first-extension timing instructions and their addresses match on
+`f06610b` and `adbfe47`. The archive retains the original failures.
+
+A separate boot of the exact `f06610b` rebuild matched #1137 in all
+ten batches. This included two targeted reruns and two additional
+shuffles, `149248` and `318824`, that retained the candidate's seed-1
+predecessors #507 and #949. The #1137 failure is recorded as a
+pre-existing scheduling outlier based on the matching earlier main
+traces. The current-main first seed-1 shuffle also recorded one
+#541 port-2 reset reply failure with bitmap `0x2`. All other current-main
+batches and both candidate boots passed #541.
+
+The original-console scoped checks matched for all six recovered probes
+and their original profiles, as well as for the newly rebased #1507
+control with 988 visits. `RUN 524` returned its USB observation.
+The native 320×240 framebuffer summary and results matched the
+generation 1 USB report, and the generation 7 timing detail matched
+`RUN 24` at 130 Count within 129–130. The checked-in PNGs use 2×
+nearest-neighbor scaling.
+
+All eight rebased commits built with the pinned SDK. The host suite ran
+99 cases with three skips. The archive under the candidate SHA-256
+retains both ROMs, full transcripts, per-ID comparisons, scoped packets,
+and native and scaled framebuffer images with verification metadata.
+
 ## Recovered SM64 test probes
 
 The rebased candidate at `6c5662a` and main at `061abbd` used the
