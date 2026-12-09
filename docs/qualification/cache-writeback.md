@@ -60,6 +60,42 @@ per-ID comparison, #1361 packets and #1431 diagnostic packets.
 
 [Fixture and decoder](../memory.md#short-indexed-writeback-admission-spacing)
 
+### Current-main replay
+
+The follow-up preserved #1361's fixed runner and reproduced a short-gap
+bound miss on the original NTSC console. With visible scanout and 16
+dirty lines, the eight-clock sweep issued in 179 Count and the zero-gap
+sweep in 184 Count. Their VI phase brackets overlapped. ROM `dbafa0f9` measured this in
+the full qualification and in three of twelve targeted runs. The earlier exact `5a37b47f` ROM
+with the original score also measured it. The two issue durations had
+already appeared separately in its calibration records.
+
+The ROM now accepts −5…+6 for this one comparison. All five captures of
+the −5 miss pass the updated score. A replay that changes the same raw
+sample to −6 still fails. The earlier ROM also captured a separate
++3-Count ordered-read suffix outlier in a two-dirty visit, outside that
+check's +2 maximum. The archive retains that capture and the scorer
+still reports its failure.
+
+The rebased candidate used the original NTSC hardware and the archived
+six full [current-main validation batches](landing.md#rom-verdicts-and-timing-placement-on-current-main)
+for `ad67912`. The recorded main ROM and the `ad67912` build have the
+same loadable code, with separate displayed revisions and cartridge
+checksums.
+
+All 1,066 shared outcomes matched by ID in the cold startup, warm
+`ALL`, and shuffles `1`, `3735928559`, and `1`. The candidate also
+matched in a final warm `ALL` after targeted runs. #1431 and #1025
+matched throughout. Both targeted #1431 and both targeted #1511 runs
+passed. Four targeted #1361 runs completed 160 arms each and passed.
+The three targeted #544 runs were in bounds. No unexpected skips or
+failures occurred in any candidate result table.
+
+The archive for ROM
+`0df1130543d11f0cabf38a912eccee421c43e095134cd55f445fc176bf3173db`
+retains the exact candidate and main images, complete USB transcripts,
+per-ID comparisons, raw packets, and the old-bound replays.
+
 ## Indexed D-cache writeback placement and ordered reads
 
 ROM `70e9981b58b3ee8a27bdcd1f7d2cf103bec372d41e13a86d25e5e62155f2962d`

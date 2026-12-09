@@ -148,6 +148,10 @@ The archive under the last SHA-256 retains the ROMs, both calibration
 boots, the exact full transcripts and per-ID comparisons, and the
 raw targeted packets.
 
+The [rebased full-suite comparison](cache-writeback.md#current-main-replay)
+at `ad67912` repeated both pending-wrap observers and #1025 alongside
+the calibrated #1361 test. Both observers passed again.
+
 ## Frozen END cursor retry
 
 Independent cold boots of main at `2765f1b` and the rebased candidate
