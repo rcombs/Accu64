@@ -6,6 +6,7 @@
 #include "rdram_fixtures.h"
 
 bool accu_cache_probe_claim(struct accu_result *);
+bool accu_cache_probe_claim_vi_irq(struct accu_result *);
 
 void accu_cache_walk(struct accu_result *);
 void accu_cache_dependency(struct accu_result *);

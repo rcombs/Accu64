@@ -7,6 +7,9 @@
 static volatile uint32_t *const vi = (void *)0xa4400000u;
 static volatile const uint32_t *const mi = (void *)0xa4300008u;
 static uint32_t saved_vi[14];
+static volatile uint32_t *const mi_mask = (void *)0xa430000cu;
+static bool selected_vi_irq;
+static uint32_t saved_mi_mask;
 
 static void restore(void)
 {
@@ -14,6 +17,13 @@ static void restore(void)
     accu_overlap_ai_restore();
     for (unsigned i = 1; i < 14; ++i)
         vi[i] = i == 4 ? 0 : saved_vi[i];
+    if (selected_vi_irq) {
+        unsigned command = 0;
+        for (unsigned i = 0; i < 6; ++i)
+            command |= ((saved_mi_mask & (1u << i)) ? 2u : 1u) << (2 * i);
+        *mi_mask = command;
+        selected_vi_irq = false;
+    }
     vi[0] = saved_vi[0];
     __asm__ volatile("sync" ::: "memory");
 }
@@ -30,6 +40,17 @@ bool accu_cache_probe_claim(struct accu_result *result)
         saved_vi[i] = vi[i];
     accu_on_cleanup(restore);
     C0_WRITE_STATUS(C0_STATUS() & ~1u);
+    return true;
+}
+
+bool accu_cache_probe_claim_vi_irq(struct accu_result *result)
+{
+    if (!accu_cache_probe_claim(result))
+        return false;
+    saved_mi_mask = *mi_mask;
+    selected_vi_irq = true;
+    *mi_mask = 0x595; /* Select VI as the only source on CPU IP2. */
+    __asm__ volatile("sync" ::: "memory");
     return true;
 }
 

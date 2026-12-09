@@ -9,6 +9,7 @@ accu_index_spacing_runner:
     /* a0 cache lines, a1 uncached trace, a2 warmed generated body.
        a3 packs the dirty count and the ordered-read flag.
        Use registers only until invalidation is checked. */
+    li      $v1,INDEX_SPACING_BEAM_DELAY
     andi    $t6,$a3,0xff
     andi    $a3,$a3,INDEX_SPACING_READ_FLAG
     beqz    $a3,select_order
@@ -62,40 +63,58 @@ check_prime:
 
     li      $t0,ACCU_SCRATCH_BASE+ACCU_INDEX_SPACING_RUNNER_OFFSET
     addiu   $t1,$t0,timed_end-accu_index_spacing_runner
-    addiu   $t0,$t0,issue_gate-accu_index_spacing_runner
+    addiu   $t0,$t0,cause_edge-accu_index_spacing_runner
 2:  cache   0x14,0($t0)
     bne     $t0,$t1,2b
      addiu  $t0,$t0,INDEX_SPACING_I_LINE
-    lui     $t0,0xa440
-    mfc0    $t3,$9
-    lw      $t1,16($t0)
-    li      $t7,2000000
-    move    $t2,$t3
-edge:
-    mfc0    $v0,$9
+    b       cause_edge
+     lui    $t0,0xa440
+
+    /* Keep the calibrated IRQ observer at its fixed cache indices. */
+    .org accu_index_spacing_runner + 0x160
+cause_edge:
+    /* Read the beam and acknowledge the old VI IRQ before timing the
+       next marker. The Cause poll and timed gates use only registers. */
     lw      $t4,16($t0)
-    mfc0    $t5,$9
-    andi    $t8,$t4,0x3fe
-    bne     $t8,INDEX_SPACING_BEAM,next_edge
-     andi   $t8,$t1,0x3fe
-    beq     $t8,INDEX_SPACING_BEAM-2,edge_found
+    sw      $t4,IX_LINE_AT_ARM($a1)
+    sw      $zero,16($t0)
+    sync
+    mfc0    $t3,$9
+    li      $t7,2000000
+    /* The VI ACK takes time to propagate through MI to Cause. */
+cause_wait_clear:
+    mfc0    $t9,$9
+    mfc0    $t4,$13
+    andi    $t4,$t4,INDEX_SPACING_CAUSE_IP2
+    beqz    $t4,cause_poll
+     subu   $t4,$t9,$t3
+    sltiu   $t4,$t4,128
+    bnez    $t4,cause_wait_clear
      nop
-next_edge:
-    subu    $t8,$t5,$t3
-    sltu    $t8,$t8,$t7
-    move    $t1,$t4
-    bnez    $t8,edge
-     move   $t2,$v0
+    b       cause_timeout
+     nop
+cause_poll:
+    mfc0    $t2,$9
+    mfc0    $t4,$13
+    andi    $t4,$t4,INDEX_SPACING_CAUSE_IP2
+    bnez    $t4,cause_found
+     subu   $t4,$t2,$t3
+    sltu    $t4,$t4,$t7
+    bnez    $t4,cause_poll
+     move   $t9,$t2
+cause_timeout:
     jr      $ra
      li     $v0,1
-edge_found:
-    /* The lower timestamp is taken before the last old-line read. */
-    sw      $t2,IX_EDGE_BEFORE($a1)
-    sw      $t5,IX_EDGE_AFTER($a1)
-    sw      $t1,IX_LINE_BEFORE($a1)
-    sw      $t4,IX_LINE_AFTER($a1)
-    sync
-    b       issue_gate
+cause_found:
+    mfc0    $v0,$9
+    addu    $t5,$v0,$v1
+    addiu   $t5,$t5,-INDEX_SPACING_ISSUE_AGE
+    move    $t0,$v1
+    /* A later phase may move the common gate's epoch into the future. */
+cause_epoch:
+    mfc0    $t2,$9
+    subu    $t2,$t2,$t5
+    bltz    $t2,cause_epoch
      nop
 
     .balign INDEX_SPACING_I_LINE
@@ -136,6 +155,13 @@ order_sync:
 finish:
     sync
     mfc0    $t3,$9
+    nop
+    lui     $t0,0xa440
+    sw      $t9,IX_EDGE_BEFORE($a1)
+    sw      $v0,IX_EDGE_AFTER($a1)
+    lw      $t5,16($t0)
+    sw      $t5,IX_LINE_AFTER_ORDER($a1)
+    /* Leave the IRQ pending for the C-side witness. */
     lw      $t5,16($t0)
     sw      $t7,IX_ISSUE_BEGIN($a1)
     sw      $t8,IX_ISSUE_END($a1)

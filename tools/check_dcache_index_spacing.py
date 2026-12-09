@@ -29,7 +29,7 @@ def decode(path):
     if len(packet) != HEADER.size + ROWS * ROW.size:
         raise ValueError(f"{path}: incorrect transcript size")
     magic, version, count, failures, target, distinct, code, origin = HEADER.unpack_from(packet)
-    if magic != 0x49585331 or version not in (1, 2) or count > ROWS:
+    if magic != 0x49585331 or version not in (1, 2, 3) or count > ROWS:
         raise ValueError(f"{path}: invalid header")
     samples = []
     for i in range(count):
@@ -37,6 +37,9 @@ def decode(path):
         sequence, visible, spacing, burst, read, dirty, errors = fields[:7]
         visit = i // (ROWS // 2)
         t = dict(zip(TIMES, fields[7:21]))
+        if version == 3:
+            t["line_at_arm"] = t.pop("line_before")
+            t["line_after_order"] = t.pop("line_after")
         before = dict(zip(DEVICES, fields[21:30]))
         after = dict(zip(DEVICES, fields[30:]))
         issue_age = [diff(t["issue_begin"], t[k]) for k in ("edge_after", "edge_before")]

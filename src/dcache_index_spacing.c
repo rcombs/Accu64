@@ -13,7 +13,7 @@ enum {
     BODY_WORDS = INDEX_SPACING_BODY_WORDS, ARMS_PER_MODE = GAPS * BURSTS * SUFFIXES * VARIANTS,
     ARMS = VISITS * MODES * ARMS_PER_MODE,
     BEFORE = DATA_WORD - 1, AFTER = DATA_WORD + (INDEX_SPACING_LINES + 1) * LINE_WORDS,
-    VI_MODE = 0x13016, H_VISIBLE = 0x006c02ec,
+    VI_MODE = 0x13016, H_VISIBLE = 0x006c02ec, MI_VI = 8,
     BAD_DEVICE = 1, BAD_VIDEO = 2, BAD_EDGE = 4, BAD_ISSUE_PHASE = 8, BAD_DATA = 16, BAD_ORDER_PHASE = 32,
     BAD_COUNTS = 64, BAD_PAIR_PHASE = 128, BAD_TIMING = 256, BAD_COMPLETE = 512,
     BODY_I_INDEX = (ACCU_SCRATCH_BASE + ACCU_dcache_scratch_OFFSET + INDEX_SPACING_CODE_OFFSET) %
@@ -26,7 +26,7 @@ static const unsigned clocks[GAPS] = {0, 2, 4, 8, INDEX_SPACING_MAX_GAP};
  * configurations have different stalls during a dense dirty burst. */
 static const struct issue_bounds { int16_t min, max; } dirty_gap_delta[MODES][GAPS] = {
     {{0, 0}, {-1, 1}, {-1, 1}, {-1, 2}, {57, 62}},
-    {{0, 0}, {-6, 6}, {-5, 5}, {-5, 6}, {26, 40}},
+    {{0, 0}, {-6, 6}, {-5, 5}, {-3, 3}, {26, 40}},
 };
 static const unsigned populations[BURSTS] = {2, INDEX_SPACING_LINES};
 static volatile uint32_t *const vi = (void *)0xa4400000u;
@@ -48,7 +48,7 @@ ACCU_SCRATCH_CHECK(beam_counter_scanout, 320 * 240 * sizeof(uint16_t), 64);
 _Static_assert(CODE_WORD + BODY_WORDS + 2 < DISTINCT_WORD && AFTER < CODE_WORD, "Disjoint working sets");
 
 struct timing {
-    uint32_t edge_before, edge_after, line_before, line_after;
+    uint32_t edge_before, edge_after, line_at_arm, line_after_order;
     uint32_t issue_begin, issue_end, order_begin, order_end, sync_end, value, line_end;
     uint32_t prime_errors, writeback_errors, invalid_errors;
 };
@@ -114,7 +114,7 @@ static bool setup_video(bool visible)
 {
     accu_vi_stop_scanout();
     const uint32_t geometry[] = {
-        0, PhysicalAddr(SCANOUT), 320, 1023, 0, 0x03e52239,
+        0, PhysicalAddr(SCANOUT), 320, INDEX_SPACING_BEAM, 0, 0x03e52239,
         525, 3093, 0x0c150c15, 0, 0x03ff0000, 0x000e0204, 512, 1024,
     };
     for (unsigned i = 1; i < sizeof geometry / sizeof *geometry; ++i)
@@ -251,7 +251,7 @@ static void measure(volatile struct sample *s)
     spacing_runner *const run = (void *)ACCU_SCRATCH(index_spacing_runner);
     const unsigned args = (s->dirty ? s->burst : 0) | (s->read ? INDEX_SPACING_READ_FLAG : 0);
     s->before = devices();
-    if (!quiet(s->before, s->visible)) {
+    if (!quiet(s->before, s->visible) || reg(0xa430000cu) != MI_VI) {
         s->errors = BAD_DEVICE;
         return;
     }
@@ -263,17 +263,18 @@ static void measure(volatile struct sample *s)
     if (!quiet(s->after, s->visible))
         s->errors |= BAD_DEVICE;
     volatile const struct timing *t = &s->time;
-    if ((t->line_before & 0x3fe) != INDEX_SPACING_BEAM - 2 ||
-        (t->line_after & 0x3fe) != INDEX_SPACING_BEAM || (t->line_end & 0x3fe) != INDEX_SPACING_BEAM)
+    if (!(s->after.mi & MI_VI) || (t->line_after_order & 0x3fe) != INDEX_SPACING_BEAM ||
+        (t->line_end & 0x3fe) != INDEX_SPACING_BEAM)
         s->errors |= BAD_VIDEO;
     const uint32_t edge_width = t->edge_after - t->edge_before;
-    if (!edge_width || edge_width >= 128 || !ordered_counts(t))
+    if (!edge_width || edge_width > 10 || !ordered_counts(t))
         s->errors |= BAD_COUNTS;
-    if (t->issue_begin - t->edge_after < INDEX_SPACING_ISSUE_AGE ||
-        t->issue_begin - t->edge_after > INDEX_SPACING_ISSUE_AGE + 16)
+    /* Keep visits in the original-console apertures for the +324 Count launch. */
+    const uint32_t issue_age = t->issue_begin - t->edge_after;
+    const uint32_t order_age = t->order_begin - t->edge_after;
+    if (issue_age < 327 || issue_age > 328)
         s->errors |= BAD_ISSUE_PHASE;
-    if (t->order_begin - t->edge_after < INDEX_SPACING_ORDER_AGE ||
-        t->order_begin - t->edge_after > INDEX_SPACING_ORDER_AGE + 16)
+    if (order_age < 838 || order_age > 844)
         s->errors |= BAD_ORDER_PHASE;
     volatile const uint32_t *ram = UncachedAddr(accu_dcache_scratch);
     if (t->prime_errors || t->writeback_errors || t->invalid_errors ||
@@ -292,7 +293,7 @@ static void accu_index_spacing(struct accu_result *result)
         accu_skip(result, 1);
         return;
     }
-    if (!accu_cache_probe_claim(result))
+    if (!accu_cache_probe_claim_vi_irq(result))
         return;
     void *const runner = ACCU_SCRATCH(index_spacing_runner);
     data_cache_hit_writeback_invalidate(runner, INDEX_SPACING_RUNNER_BYTES);
@@ -307,7 +308,7 @@ static void accu_index_spacing(struct accu_result *result)
     data_cache_hit_writeback_invalidate(report, sizeof *report);
     volatile struct spacing_report *p = UncachedAddr(report);
     p->magic = 0x49585331;
-    p->version = 2;
+    p->version = 3;
     p->target = PhysicalAddr(accu_dcache_scratch + DATA_WORD);
     p->distinct = PhysicalAddr(accu_dcache_scratch + DISTINCT_WORD);
     p->code = PhysicalAddr(accu_dcache_scratch + CODE_WORD);
