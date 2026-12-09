@@ -2608,37 +2608,48 @@ the old END, successor END and release in registers until after
 each scheduled write so recording those snapshots cannot delay
 the offers.
 
-Live trial data sits in the opposite half of the data cache from the
-polling stack. If the report and a dirty polling stack line share an
-index, repeated evictions compete with the RDP for RDRAM during the
-measured tail. The test copies each completed trial into the USB packet.
+The timed observer runs from a fixed instruction-cache view. Its
+trial, snapshots, and saved registers use fixed, disjoint data-cache
+indices. Every poll reads CURRENT, STATUS, START, END, raw MI,
+SP_STATUS, and VI_CURRENT in that order and copies the snapshot
+with explicit word operations. Ordinary polls use 192-Count slots.
+The first snapshot and any transition record reserve a further four
+slots before polling resumes. The ROM checks the first actual
+poll and greatest lateness against the programmed Count schedule.
+Each phase appears once in forward order and once in reverse order.
+The test copies each completed trial into the USB packet.
+
+ID 1511 repeats the command schedule with a late observer. It starts
+polling at 1,179,648 Count after the trial epoch, while the RDP still
+has old commands to serve in the four slow-render modes. The empty-old
+control polls at 32,768 Count to catch its earlier completion. Both
+observers use the same pair of phase offsets and retain independent
+timing references.
 
 The unheld wrap and linear cases use the same absolute program
 schedule and command bytes. The held cases assert FREEZE before
 the old offer and clear it at the release target. The empty-old
 control offers the same successor with the first range empty.
 Both layouts verify distinct old and new RGBA16 footprints,
-the untouched background, depth hash, guards, and each SP and
-DP acknowledgement. The trailing pad precedes the last draw
-so terminal CURRENT and raw DP can be observed separately.
+the untouched background, buffer guards, and each SP and DP
+acknowledgement. The packet also records color and depth hashes.
+The trailing pad precedes the last draw so terminal CURRENT and
+raw DP can be observed separately.
 
 ```sh
-# USB commands on accu64.z64: RUN 1431, then RAW 1431
-python3 tools/check_rdp_pending_wrap.py report.bin --check \
-  --reference cold-a.bin --reference cold-b.bin --summary
+# Early observer: RUN 1431, then RAW 1431
+# Late observer: RUN 1511, then RAW 1511
+python3 tools/check_rdp_pending_wrap.py report.bin --summary
 ```
 
-The score separates comparison eligibility from timing. The
-layout, command hashes, offered registers and values, and the
-starting state must agree. The timed write apertures must
-also fit the fixed schedule. GCLK is retained and exact raw
-matches are counted separately. An unmatched state reports
-its earliest sampled staging difference. A matched cut grades
-the first negative-to-positive brackets for latch clearing,
-successor CURRENT, terminal CURRENT and raw MI.DP independently.
-The timing reference spans the reciprocal hardware visits for
-that mode and visible checkpoint. The ROM compares the median
-of its visits with that range.
+The ROM checks the command addresses and hashes, offered register
+values and Count apertures, and the matching pre-release state.
+Both GCLK readbacks are eligible at the cut. The ROM checks each
+visit independently against the timing reference for its observer
+and mode. The release-to-edge brackets for latch clearing,
+successor CURRENT, terminal CURRENT, and raw MI.DP are independent.
+The result row carries the verdict and the packet preserves the
+raw states and brackets for diagnosis.
 An event already true at the cut retains its raw positive
 observation with no fabricated lower bound. The signed
 successor-to-terminal and terminal-to-DP intervals are separate.

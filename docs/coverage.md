@@ -118,7 +118,7 @@ until it has been run under those conditions.
 | 1421 | [Cached zero-fill across a VI H_START write](memory.md#cached-zero-fill-across-a-vi-h_start-write) | Matched blank, visible and closing arms, resident clean/dirty victims, fixed-size store cuts, closure cursor and separate cache drain |
 | 1422–1424 | [First-pass cache timing under VI scanout](memory.md#first-pass-cache-timing-under-vi-scanout) | 0/16/48 independent issue slots per line, 8/16/24 KiB Count cuts and signed scanout/victim contrasts |
 | 1425 | [Staged addresses on a drained RD_LEN reload](rsp.md#staged-addresses-on-a-drained-rd_len-reload) | All four CPU/RSP initiator pairs, independent address rewrites, decoy stage, architectural cursors and exact DMEM payload |
-| 1431 | [Matched post-yield DPC wrap checkpoint](rdp.md#matched-post-yield-dpc-wrap-checkpoint) | Fixed CPU offers, independent SP yield/resume, matched old cursor and pending successor, separate admission, terminal CURRENT and raw DP |
+| 1431 | [Matched post-yield DPC wrap checkpoint](rdp.md#matched-post-yield-dpc-wrap-checkpoint) | Fixed CPU offers and early CPU polling, independent SP yield/resume, matched successor entry, terminal CURRENT and raw DP |
 | 1433 | [Incremental RSP END offers under scanout](rdp.md#incremental-rsp-end-offers-under-scanout) | Authored RSP-owned linear and wrap offers, local work log, fixed-phase unread cuts, signed last END/BREAK to raw DP and independent render controls |
 | 1437 | [VI scanout across a pending RDP wrap](rdp.md#vi-scanout-across-a-pending-rdp-wrap) | Identical mapped draw backlog, linear and wrapped successors, wide/half-width `0E` paired with `0F` and FillRect, signed admission, terminal CURRENT and raw DP |
 | 1438 | [MI INIT_MODE command readback](memory-map.md#mi-init_mode-command-readback) | Bare and length-carrying zero, DP ACK, selector set and prearmed selector clear, with independent INIT/selector restoration |
@@ -159,6 +159,7 @@ until it has been run under those conditions.
 | 1508 (on demand) | [Incoming SP DMA response without cache work](rsp.md#incoming-sp-dma-response-without-cache-work) | Single RSP BUSY, cursor, RD_LEN or DMEM samples at fixed instruction gaps, no-DMA and no-read shams and halted-RSP CPU offers |
 | 1509 (on demand) | [Equal-dwell VI origin and vertical window](memory.md#equal-dwell-vi-origin-and-vertical-window) | Same-page prime and matched single KSEG1 LW, ring and sham cuts across two VI origins and vertical windows |
 | 1510 (on demand) | [Final-row publication after second yield](rdp.md#final-row-publication-after-a-live-second-yield-handoff) | Distinct MI, CURRENT, color and depth visits across wrapped and linear RDP lists |
+| 1511 (on demand) | [Late post-yield DPC wrap observer](rdp.md#matched-post-yield-dpc-wrap-checkpoint) | Same held, live, and empty-old command schedule with polling deferred to the successor or completion window |
 
 The research regression registry covers many additional behaviors. Its cases
 include exact-engine launchers, raw archive validation, destructive or
