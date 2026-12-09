@@ -1254,11 +1254,14 @@ static __attribute__((noinline)) bool startup(void)
     if (!startup_countdown())
         return false;
 
-    /* Drain display fetches and restore the inherited VI setup before
-     * entering the cold batch. */
+    /* Mask the SDK callback and finish the visible field before changing
+     * the scanout window. Drain fetches before restoring the inherited VI. */
     joypad_close();
     pads_running = false;
-    (void)accu_vi_start_scanout(vi[CONTROL], 0, 0x03ff0000);
+    const uint32_t display_control = vi[CONTROL];
+    *mi_mask = 0x40;
+    accu_vi_stop_scanout();
+    (void)accu_vi_start_scanout(display_control, 0, 0x03ff0000);
     display_close();
     accu_vi_stop_scanout();
     for (unsigned i = 1; i < VI_REGS; ++i)
