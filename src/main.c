@@ -1390,6 +1390,13 @@ static bool usb_command(void)
             }
             const bool rdp_textured_z_modes = run && id == ACCU_RDP_SECOND_YIELD_TEXTURED && !strcmp(digits, " z-mode");
             const bool mapped_sp_parcels = run && id == ACCU_RDP_MAPPED_SP_PHASE && !strcmp(digits, " parcels");
+            enum pending_wrap_profile wrap_profile = PENDING_WRAP_DEFAULT;
+            if (run && id == ACCU_RDP_PENDING_WRAP) {
+                if (!strcmp(digits, " conflict"))
+                    wrap_profile = PENDING_WRAP_COLLIDE;
+                else if (!strcmp(digits, " disjoint"))
+                    wrap_profile = PENDING_WRAP_DISJOINT;
+            }
             const bool frozen_latches = run && id == RDP_FROZEN_QUEUE_ID && !strcmp(digits, " latches");
             const bool index_paired = run && id == ACCU_DCACHE_INDEX_ORDER_WRITEBACK && !strcmp(digits, " paired");
             const bool index_rsp = run && id == ACCU_DCACHE_INDEX_ORDER_WRITEBACK && !strcmp(digits, " rsp");
@@ -1411,7 +1418,7 @@ static bool usb_command(void)
             }
             if (*digits && cache_profile == CACHE_SHORT_DEFAULT && !frozen_latches && !rdp_textured_z_modes &&
                     !index_paired && !index_rsp && !mapped_sp_parcels && zero_profile == ACCU_ZERO_DEFAULT &&
-                    pi_profile == PI_SERIAL_DEFAULT) {
+                    pi_profile == PI_SERIAL_DEFAULT && wrap_profile == PENDING_WRAP_DEFAULT) {
                 const char *address = digits + 1;
                 if (!strncmp(address, "0x", 2))
                     address += 2;
@@ -1439,7 +1446,9 @@ static bool usb_command(void)
                 accu_pi_serial_profile = pi_profile;
                 accu_rdp_textured_z_modes = rdp_textured_z_modes;
                 accu_mapped_sp_parcels = mapped_sp_parcels;
+                accu_pending_wrap_profile = wrap_profile;
                 rerun(index);
+                accu_pending_wrap_profile = PENDING_WRAP_DEFAULT;
                 accu_rdp_textured_z_modes = false;
                 accu_mapped_sp_parcels = false;
                 accu_pi_serial_profile = PI_SERIAL_DEFAULT;

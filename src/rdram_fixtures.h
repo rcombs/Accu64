@@ -9,6 +9,7 @@
 #define ACCU_EXPANSION_FIXTURE_BASE 0x3b6000
 #define ACCU_PROBE_PACKET_OFFSET 0xc0000
 #define ACCU_PENDING_WRAP_CODE_OFFSET (ACCU_PROBE_PACKET_OFFSET + 0x5800)
+#define ACCU_PENDING_WRAP_SOURCE_OFFSET (ACCU_PROBE_PACKET_OFFSET + 0x90d0)
 #define ACCU_INDEX_SPACING_RUNNER_OFFSET 0x1c000
 
 #ifndef __ASSEMBLER__
@@ -42,6 +43,8 @@ enum {
     ACCU_pending_wrap_trial_OFFSET = ACCU_PROBE_PACKET_OFFSET + 0x4800, ACCU_pending_wrap_trial_BYTES = 0x350,
     ACCU_pending_wrap_poll_OFFSET = ACCU_PROBE_PACKET_OFFSET + 0x52a0, ACCU_pending_wrap_poll_BYTES = 0xc0,
     ACCU_pending_wrap_code_OFFSET = ACCU_PENDING_WRAP_CODE_OFFSET, ACCU_pending_wrap_code_BYTES = 0x800,
+    ACCU_pending_wrap_source_OFFSET = ACCU_PENDING_WRAP_SOURCE_OFFSET, ACCU_pending_wrap_source_BYTES = 16,
+    ACCU_pending_wrap_snapshot_OFFSET = ACCU_PROBE_PACKET_OFFSET + 0x70d0, ACCU_pending_wrap_snapshot_BYTES = 32,
     ACCU_redirect_body_OFFSET = 0x200, ACCU_redirect_body_BYTES = 0x4a0,
     ACCU_redirect_helper_OFFSET = 0x4240, ACCU_redirect_helper_BYTES = 0x1a0,
     ACCU_redirect_relocated_OFFSET = 0x5240, ACCU_redirect_relocated_BYTES = 0x1a0,

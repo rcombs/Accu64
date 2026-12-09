@@ -2,6 +2,7 @@
 #define ACCU64_RDP_PENDING_WRAP_POLL_H
 
 #define RPW_STEP        192
+#define RPW_LAYOUT_STEP 256
 #define RPW_RECORD_PAUSE (4 * RPW_STEP)
 #define RPW_LIMIT       2400000
 #define RPW_WARM_COUNTS 3072
@@ -18,6 +19,10 @@
 #define RPW_THRESHOLD   64
 #define RPW_LAG         68
 #define RPW_POLLS       72
+#define RPW_SNAPSHOT    76
+#define RPW_SAVED_FP    80
+#define RPW_SNAPSHOT_MI 88
+#define RPW_STACK       92
 #define RPW_PREVIOUS    96
 #define RPW_CURRENT     144
 #define RPW_POLL_BYTES  192

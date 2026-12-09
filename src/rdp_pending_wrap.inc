@@ -61,7 +61,9 @@ struct trial {
 struct poll_witness { uint32_t first, max_lag, samples; };
 struct poll_work {
     uint64_t saved[8];
-    uint32_t successor, max_lag, samples;
+    uint32_t successor, max_lag, samples, snapshot;
+    uint64_t saved_fp;
+    uint32_t snapshot_mi, stack;
     _Alignas(32) struct state previous;
     _Alignas(16) struct state current;
 };
@@ -74,18 +76,40 @@ struct rdp_pending_wrap_report {
     struct poll_witness poll[VISITS][MODES];
     struct trial warmup;
 };
-#define report (*(struct rdp_pending_wrap_report *)ACCU_SCRATCH(probe_packet))
+struct cache_sample { uint32_t mi, snapshot, stack; };
+struct cache_layout {
+    uint32_t profile, source, snapshot, tag, errors, entry_ai_control, ri_refresh_before, ri_refresh_after;
+    struct cache_sample sample[1 + VISITS * MODES];
+};
+struct extended_report {
+    struct rdp_pending_wrap_report base;
+    struct cache_layout layout;
+};
+#define packet (*(struct extended_report *)ACCU_SCRATCH(probe_packet))
+#define report packet.base
+
+enum pending_wrap_profile accu_pending_wrap_profile;
+
 ACCU_SCRATCH_CHECK(pending_wrap_trial, sizeof(struct trial), 16);
 ACCU_SCRATCH_CHECK(pending_wrap_poll, sizeof(struct poll_work), 32);
 ACCU_SCRATCH_CHECK(pending_wrap_code, RPW_CODE_BYTES, RPW_ICACHE_LINE);
+ACCU_SCRATCH_CHECK(pending_wrap_source, 16, 16);
+ACCU_SCRATCH_CHECK(pending_wrap_snapshot, 32, 16);
+ACCU_SCRATCH_BEFORE(pending_wrap_code, pending_wrap_snapshot);
+ACCU_SCRATCH_BEFORE(pending_wrap_snapshot, pending_wrap_source);
 ACCU_SCRATCH_BEFORE(pending_wrap_trial, pending_wrap_poll);
 ACCU_SCRATCH_BEFORE(pending_wrap_poll, pending_wrap_code);
 _Static_assert(sizeof arena <= ACCU_probe_packet_OFFSET &&
-               sizeof report <= ACCU_pending_wrap_trial_OFFSET - ACCU_probe_packet_OFFSET &&
+               sizeof packet <= ACCU_pending_wrap_trial_OFFSET - ACCU_probe_packet_OFFSET &&
                ACCU_pending_wrap_code_OFFSET + ACCU_pending_wrap_code_BYTES <=
                    ACCU_probe_packet_OFFSET + ACCU_probe_packet_BYTES,
                "Pending wrap arena, packet and observer must be disjoint");
 enum { DCACHE_BYTES = 0x2000, ICACHE_BYTES = 0x4000 };
+_Static_assert(ACCU_pending_wrap_source_OFFSET % DCACHE_BYTES == 0x10d0 &&
+               ACCU_pending_wrap_snapshot_OFFSET % DCACHE_BYTES == 0x10d0 &&
+               ACCU_pending_wrap_snapshot_OFFSET / 0x800 ==
+                   (ACCU_pending_wrap_snapshot_OFFSET + ACCU_pending_wrap_snapshot_BYTES - 1) / 0x800,
+               "Colliding index and same-page disjoint control");
 _Static_assert((ACCU_probe_packet_OFFSET + offsetof(struct rdp_pending_wrap_report, warmup)) %
                    DCACHE_BYTES + sizeof(struct trial) <= ACCU_pending_wrap_trial_OFFSET % DCACHE_BYTES,
                "Warmup export must stay outside the live trial and poll cache indices");
@@ -103,14 +127,19 @@ _Static_assert(sizeof(struct state) == RPW_STATE_BYTES && offsetof(struct trial,
                offsetof(struct trial, event[IRQ]) == RPW_IRQ, "Observer trial offsets");
 _Static_assert(offsetof(struct poll_work, successor) == RPW_THRESHOLD &&
                offsetof(struct poll_work, max_lag) == RPW_LAG && offsetof(struct poll_work, samples) == RPW_POLLS &&
+               offsetof(struct poll_work, snapshot) == RPW_SNAPSHOT &&
+               offsetof(struct poll_work, saved_fp) == RPW_SAVED_FP &&
+               offsetof(struct poll_work, snapshot_mi) == RPW_SNAPSHOT_MI &&
+               offsetof(struct poll_work, stack) == RPW_STACK &&
                offsetof(struct poll_work, previous) == RPW_PREVIOUS &&
                offsetof(struct poll_work, current) == RPW_CURRENT && sizeof(struct poll_work) == RPW_POLL_BYTES,
                "Observer work offsets");
 _Static_assert(offsetof(struct rdp_pending_wrap_report, late) == 17056 &&
                offsetof(struct rdp_pending_wrap_report, warmup) == 17300 &&
-               sizeof report == 18148, "USB packet layout");
+               sizeof report == 18148 && sizeof packet == 18432, "USB packet layout");
 
 extern const uint32_t accu_rdp_pending_wrap_poll[RPW_CODE_BYTES / 4];
+extern const uint32_t accu_rdp_pending_wrap_layout[RPW_CODE_BYTES / 4];
 typedef unsigned poll_runner(struct trial *, uint32_t epoch, unsigned first, struct poll_work *);
 
 static void sync_bus(void)
@@ -288,11 +317,13 @@ static bool sp_break(struct trial *r)
 
 static void install_observer(void)
 {
+    const uint32_t *const template = accu_pending_wrap_profile
+        ? accu_rdp_pending_wrap_layout : accu_rdp_pending_wrap_poll;
     void *const code = ACCU_SCRATCH(pending_wrap_code);
     volatile uint32_t *words = UncachedAddr(code);
     data_cache_hit_writeback_invalidate(code, RPW_CODE_BYTES);
     for (unsigned i = 0; i < RPW_CODE_BYTES / 4; ++i)
-        words[i] = accu_rdp_pending_wrap_poll[i];
+        words[i] = template[i];
     sync_bus();
     inst_cache_hit_invalidate(code, RPW_CODE_BYTES);
 }
@@ -474,13 +505,27 @@ static bool valid_timing(const struct trial *r, const struct signed_window bands
     return true;
 }
 
+static bool valid_layout_edges(const struct trial *r)
+{
+    if (r->mode != LIVE_LINEAR)
+        return true;
+    const struct state *before_entry = &r->event[ENTERED].last;
+    const struct state *before_end = &r->event[FETCHED].last;
+    const struct state *before_irq = &r->event[IRQ].last;
+    return before_entry->current < r->next_start + 8 &&
+           before_end->current != r->next_end && !(before_irq->mi & MI_DP) &&
+           before_entry->count.lo >= r->state[OPEN].count.lo &&
+           before_end->count.lo >= r->state[OPEN].count.lo &&
+           before_irq->count.lo >= r->state[OPEN].count.lo;
+}
+
 static unsigned first_poll(bool late, unsigned mode, unsigned visit)
 {
     const unsigned first = late ? (mode == DRAINED_WRAP ? DRAINED_LATE_FIRST : LATE_FIRST) : EARLY_FIRST;
     return first + (visit == 1 || visit == 2 ? POLL_PHASE_STEP : 0);
 }
 
-static bool valid_trial(const struct trial *r, const struct poll_witness *witness, unsigned first)
+static bool valid_trial(const struct trial *r, const struct poll_witness *witness, unsigned first, bool layout)
 {
     const bool drained = r->mode == DRAINED_WRAP;
     const bool linear = r->mode == HELD_LINEAR || r->mode == LIVE_LINEAR;
@@ -490,7 +535,7 @@ static bool valid_trial(const struct trial *r, const struct poll_witness *witnes
     const uint32_t next_end = next_start + report.next_bytes;
     const struct state *open = &r->state[OPEN];
     if (r->old_end != old_end || r->next_start != next_start || r->next_end != next_end ||
-        witness->first != first || !witness->samples || witness->max_lag >= RPW_STEP ||
+        witness->first != first || !witness->samples || witness->max_lag >= (layout ? RPW_LAYOUT_STEP : RPW_STEP) ||
         open->count.lo < first || open->count.lo - first > witness->max_lag ||
         open->count.hi - open->count.lo >= RPW_STEP || (open->mi & MI_DP) || open->current == next_end ||
         (report.late && !drained && !(open->status & PENDING) &&
@@ -519,7 +564,7 @@ static bool valid_trial(const struct trial *r, const struct poll_witness *witnes
         const struct offer *w = &r->writes[i];
         const uint32_t addr = linear && i == W_NEXT_START ? 0 : registers[i];
         if (w->address != addr || w->value != values[i] || w->count.lo < deadlines[i] ||
-            w->count.hi < w->count.lo || w->count.hi > deadlines[i] + 96)
+            w->count.hi < w->count.lo || w->count.hi > deadlines[i] + (layout && i == W_OLD_END ? 128 : 96))
             return false;
     }
     for (unsigned i = 0; i < EVENTS; ++i)
@@ -539,6 +584,66 @@ static void retain_warmup(const struct trial *work)
         memset(&report.warmup, 0, sizeof report.warmup);
 }
 
+enum { LAYOUT_TAG = 0x1431cace, LAYOUT_GUARD = 0x650d716d };
+
+__attribute__((noinline, section(".text.accu64.after_timing.pending_wrap")))
+static void setup_layout(void)
+{
+    struct cache_layout *const layout = &packet.layout;
+    memset(layout, 0, sizeof *layout);
+    layout->profile = accu_pending_wrap_profile;
+    layout->source = (uint32_t)ACCU_SCRATCH(pending_wrap_source);
+    layout->snapshot = (uint32_t)ACCU_SCRATCH(pending_wrap_snapshot) +
+        (accu_pending_wrap_profile == PENDING_WRAP_DISJOINT ? 16 : 0);
+    layout->tag = LAYOUT_TAG;
+    layout->entry_ai_control = ai[2];
+    layout->ri_refresh_before = *(volatile uint32_t *)0xa4700010u;
+}
+
+__attribute__((noinline, section(".text.accu64.after_timing.pending_wrap")))
+static void prepare_layout_sample(void)
+{
+    struct poll_work *const poll = (void *)ACCU_SCRATCH(pending_wrap_poll);
+    uint32_t *const source = (void *)ACCU_SCRATCH(pending_wrap_source);
+    uint32_t *const snapshot = (void *)ACCU_SCRATCH(pending_wrap_snapshot);
+    data_cache_hit_writeback_invalidate(source, ACCU_pending_wrap_source_BYTES);
+    data_cache_hit_writeback_invalidate(snapshot, ACCU_pending_wrap_snapshot_BYTES);
+    volatile uint32_t *const uncached_source = UncachedAddr(source);
+    volatile uint32_t *const uncached_snapshot = UncachedAddr(snapshot);
+    for (unsigned i = 0; i < ACCU_pending_wrap_source_BYTES / 4; ++i)
+        uncached_source[i] = i ? LAYOUT_GUARD : LAYOUT_TAG;
+    for (unsigned i = 0; i < ACCU_pending_wrap_snapshot_BYTES / 4; ++i)
+        uncached_snapshot[i] = LAYOUT_GUARD;
+    sync_bus();
+    poll->snapshot = packet.layout.snapshot;
+    poll->snapshot_mi = 0xffffffffu;
+    poll->stack = 0;
+}
+
+__attribute__((noinline, section(".text.accu64.after_timing.pending_wrap")))
+static void retain_layout_sample(unsigned sequence)
+{
+    struct cache_layout *const layout = &packet.layout;
+    const struct poll_work *const poll = (void *)ACCU_SCRATCH(pending_wrap_poll);
+    const uint32_t *const source = (void *)ACCU_SCRATCH(pending_wrap_source);
+    uint32_t *const snapshot = (void *)ACCU_SCRATCH(pending_wrap_snapshot);
+    data_cache_hit_writeback(snapshot, ACCU_pending_wrap_snapshot_BYTES);
+    sync_bus();
+    const volatile uint32_t *const uncached_source = UncachedAddr(source);
+    const volatile uint32_t *const uncached_snapshot = UncachedAddr(snapshot);
+    const unsigned word = (layout->snapshot - (uint32_t)snapshot) / 4;
+    const struct cache_sample sample = {poll->snapshot_mi, uncached_snapshot[word], poll->stack};
+    layout->sample[sequence] = sample;
+    bool good = sample.snapshot == (LAYOUT_TAG ^ sample.mi) && sample.mi != 0xffffffffu &&
+        sample.stack == layout->sample[0].stack && sample.stack >= 0x80000000u &&
+        sample.stack < 0x80800000u && !(sample.stack & 7u);
+    for (unsigned i = 0; i < ACCU_pending_wrap_source_BYTES / 4; ++i)
+        good &= uncached_source[i] == (i ? LAYOUT_GUARD : LAYOUT_TAG);
+    for (unsigned i = 0; i < ACCU_pending_wrap_snapshot_BYTES / 4; ++i)
+        good &= uncached_snapshot[i] == (i == word ? sample.snapshot : LAYOUT_GUARD);
+    layout->errors += !good;
+}
+
 static void test(struct accu_result *result, bool late)
 {
     if (get_tv_type() != TV_NTSC) {
@@ -547,10 +652,11 @@ static void test(struct accu_result *result, bool late)
     }
     if (!accu_probe_claim_rdp_sp_video(result))
         return;
+    const bool layout = !late && accu_pending_wrap_profile != PENDING_WRAP_DEFAULT;
     FIXTURE_CLEAR(PROBE_WORKSPACE);
     memset(&report, 0, offsetof(struct rdp_pending_wrap_report, warmup));
     report.magic = MAGIC;
-    report.version = 3;
+    report.version = layout ? 4 : 3;
     report.late = late;
     report.tv = get_tv_type();
     report.visits = VISITS;
@@ -573,6 +679,8 @@ static void test(struct accu_result *result, bool late)
     report.entry_ai_len = ai[1];
     report.entry_pi = *pi;
     report.entry_si = *si;
+    if (layout)
+        setup_layout();
     if (report.tv != TV_NTSC || (report.entry_sp & 0xd) != 1 || report.entry_dp & (BUSY | FREEZE) ||
         report.entry_ai_len || report.entry_ai & 0x80000000u || (report.entry_pi | report.entry_si) & 3) {
         report.setup = 1;
@@ -585,7 +693,11 @@ static void test(struct accu_result *result, bool late)
         install_observer();
         struct trial *const work = (void *)ACCU_SCRATCH(pending_wrap_trial);
         memset(work, 0, sizeof *work);
+        if (layout)
+            prepare_layout_sample();
         run(work, DRAINED_WRAP, first_poll(late, DRAINED_WRAP, 0), NULL);
+        if (layout)
+            retain_layout_sample(0);
         if (!work->completed)
             report.setup = 3;
         retain_warmup(work);
@@ -594,7 +706,11 @@ static void test(struct accu_result *result, bool late)
                 const unsigned mode = p & 1 ? MODES - i - 1 : i;
                 memset(work, 0, sizeof *work);
                 work->sequence = ++report.attempts;
+                if (layout)
+                    prepare_layout_sample();
                 run(work, mode, first_poll(late, mode, p), &report.poll[p][mode]);
+                if (layout)
+                    retain_layout_sample(work->sequence);
                 report.trial[p][mode] = *work;
             }
     }
@@ -611,17 +727,22 @@ static void test(struct accu_result *result, bool late)
     if (report.setup == 1 || report.setup == 2)
         retain_warmup(NULL);
     report.ready = 1;
-    data_cache_hit_writeback(&report, sizeof report);
-    accu_probe_capture(late ? ACCU_RDP_PENDING_WRAP_LATE : ACCU_RDP_PENDING_WRAP, &report, sizeof report);
+    if (layout)
+        packet.layout.ri_refresh_after = *(volatile uint32_t *)0xa4700010u;
+    const size_t bytes = layout ? sizeof packet : sizeof report;
+    data_cache_hit_writeback(&packet, bytes);
+    accu_probe_capture(late ? ACCU_RDP_PENDING_WRAP_LATE : ACCU_RDP_PENDING_WRAP, &packet, bytes);
     unsigned failed = report.setup;
     if (!failed) {
         for (unsigned p = 0; p < VISITS; ++p)
             for (unsigned mode = 0; mode < MODES; ++mode) {
                 const struct trial *r = &report.trial[p][mode];
-                if (!valid_trial(r, &report.poll[p][mode], first_poll(late, mode, p)) ||
-                    !valid_timing(r, reference[late][mode]))
+                if (!valid_trial(r, &report.poll[p][mode], first_poll(late, mode, p), layout) ||
+                    !valid_timing(r, layout ? (const struct signed_window[EVENTS + 2]){0}
+                                           : reference[late][mode]) ||
+                    (layout && !valid_layout_edges(r)))
                     ++failed;
             }
     }
-    accu_exact(result, failed, 0);
+    accu_exact(result, failed + (layout ? packet.layout.errors : 0), 0);
 }

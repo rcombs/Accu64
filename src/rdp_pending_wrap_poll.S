@@ -5,8 +5,6 @@
     .set noat
     .section .rodata.rdp_pending_wrap_poll,"a",@progbits
     .balign RPW_ICACHE_LINE
-    .globl accu_rdp_pending_wrap_poll
-    .type accu_rdp_pending_wrap_poll,@object
 
     /* Fixed word traffic for a state snapshot. Only t0 is clobbered. */
     .macro copy_state source,dest,offset
@@ -25,7 +23,10 @@
 1:
     .endm
 
-accu_rdp_pending_wrap_poll:
+    .macro observer name,layout,step
+    .globl \name
+    .type \name,@object
+\name:
     /* a0 trial, a1 epoch, a2 first Count, a3 poll workspace.
        The timed path has no calls or accesses to the C stack. */
     sd      $s0,0($a3)
@@ -49,6 +50,11 @@ accu_rdp_pending_wrap_poll:
     copy_state $a0,$s3,RPW_PREVIOUS
     addiu   $a0,$s3,RPW_PREVIOUS
     addiu   $a1,$s3,RPW_CURRENT
+    .if \layout
+    sd      $fp,RPW_SAVED_FP($s3)
+    lw      $fp,RPW_SNAPSHOT($s3)
+    sw      $sp,RPW_STACK($s3)
+    .endif
 
     /* Wait in a register-only loop during the late interval. Prime the
        fixed runner just before the first timed slot. */
@@ -66,11 +72,11 @@ accu_rdp_pending_wrap_poll:
     bne     $t0,$t1,1b
      nop
 
-poll:
+.Lpoll\@:
     mfc0    $t0,$9
     subu    $t0,$t0,$s1
     sltu    $v0,$t0,$s2
-    bnez    $v0,poll
+    bnez    $v0,.Lpoll\@
      nop
 
     /* Match the original RCP read order. Do not add unrelated reads to
@@ -147,33 +153,46 @@ poll:
     record_event 8,RPW_IRQ
 
     andi    $v0,$s6,8
-    beqz    $v0,advance
+    beqz    $v0,.Ladvance\@
      andi   $v0,$v1,4
-    beqz    $v0,advance
+    beqz    $v0,.Ladvance\@
      andi   $v0,$t2,0x740
-    beqz    $v0,complete
+    beqz    $v0,.Lcomplete\@
      nop
-advance:
+.Ladvance\@:
     /* Keep the snapshot-copy workload explicit on every pending poll. */
     copy_state $a1,$a0,0
+    .if \layout
+    /* Model the old cached IRQ-witness load and previous-MI store at
+       controlled addresses. The sampled MI word still reaches the ordinary
+       previous state above. This tagged duplicate proves the pair ran. */
+    lui     $t9,%hi(ACCU_SCRATCH_BASE + ACCU_PENDING_WRAP_SOURCE_OFFSET)
+    lw      $v0,%lo(ACCU_SCRATCH_BASE + ACCU_PENDING_WRAP_SOURCE_OFFSET)($t9)
+    xor     $v0,$v0,$t5
+    sw      $v0,0($fp)
+    sw      $t5,RPW_SNAPSHOT_MI($s3)
+    .endif
     /* Reserve fixed time for the first snapshot and any event records.
        Resume at the next planned slot instead of doing catch-up polls. */
     or      $t9,$a2,$a3
     beqz    $t9,3f
-     addiu  $s2,$s2,RPW_STEP
+     addiu  $s2,$s2,\step
     addiu   $s2,$s2,RPW_RECORD_PAUSE
 3:  li      $v0,RPW_LIMIT
     sltu    $v0,$s2,$v0
-    bnez    $v0,poll
+    bnez    $v0,.Lpoll\@
      nop
     move    $v0,$zero
-    b       finish
+    b       .Lfinish\@
      nop
-complete:
+.Lcomplete\@:
     li      $v0,1
-finish:
+.Lfinish\@:
     copy_state $a1,$s0,RPW_SETTLED
     sw      $s7,RPW_LAG($s3)
+    .if \layout
+    ld      $fp,RPW_SAVED_FP($s3)
+    .endif
     ld      $s0,0($s3)
     ld      $s1,8($s3)
     ld      $s2,16($s3)
@@ -184,5 +203,9 @@ finish:
     jr      $ra
      ld     $s3,24($s3)
 
-    .org accu_rdp_pending_wrap_poll + RPW_CODE_BYTES
-    .size accu_rdp_pending_wrap_poll,.-accu_rdp_pending_wrap_poll
+    .org \name + RPW_CODE_BYTES
+    .size \name,.-\name
+    .endm
+
+    observer accu_rdp_pending_wrap_poll,0,RPW_STEP
+    observer accu_rdp_pending_wrap_layout,1,RPW_LAYOUT_STEP

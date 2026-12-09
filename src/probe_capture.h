@@ -138,6 +138,8 @@ enum pi_serial_profile { PI_SERIAL_DEFAULT, PI_SERIAL_PHASE, PI_SERIAL_AUDIO, PI
 extern enum pi_serial_profile accu_pi_serial_profile;
 extern bool accu_rdp_textured_z_modes;
 extern bool accu_mapped_sp_parcels;
+enum pending_wrap_profile { PENDING_WRAP_DEFAULT, PENDING_WRAP_COLLIDE, PENDING_WRAP_DISJOINT };
+extern enum pending_wrap_profile accu_pending_wrap_profile;
 extern enum cache_short_profile accu_cache_short_profile;
 
 void accu_probe_clear(void);

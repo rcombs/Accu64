@@ -22,7 +22,11 @@ SIZE = HEADER.size + VISITS * len(MODES) * ROW.size
 POLL = struct.Struct(">3I")
 SCORED_SIZE = SIZE + 4 + VISITS * len(MODES) * POLL.size
 WARMUP_SIZE = SCORED_SIZE + ROW.size
+LAYOUT_HEADER = struct.Struct(">8I")
+LAYOUT_SAMPLE = struct.Struct(">3I")
+LAYOUT_SIZE = WARMUP_SIZE + LAYOUT_HEADER.size + (1 + VISITS * len(MODES)) * LAYOUT_SAMPLE.size
 POLL_STEP = 192
+LAYOUT_POLL_STEP = 256
 
 
 def diff(later, earlier):
@@ -72,7 +76,7 @@ def read_trial(r, old_start):
 
 
 def decode(raw):
-    sizes = {1: SIZE, 2: SCORED_SIZE, 3: WARMUP_SIZE}
+    sizes = {1: SIZE, 2: SCORED_SIZE, 3: WARMUP_SIZE, 4: LAYOUT_SIZE}
     if len(raw) not in sizes.values():
         raise ValueError(f"Invalid post-yield wrap packet size ({len(raw)} bytes)")
     h = HEADER.unpack_from(raw)
@@ -104,7 +108,7 @@ def decode(raw):
                   old_bytes=h[10], next_bytes=h[11], frame=h[12], depth=h[13], old_hash=h[14], next_hash=h[15],
                   device_entry=dict(zip(("sp", "dp", "mi", "ai", "ai_len", "pi", "si", "vi"),
                                         h[16:24], strict=True)), trials=runs)
-    if h[1] == 3:
+    if h[1] >= 3:
         warmup = ROW.unpack_from(raw, SCORED_SIZE)
         if h[3] in (1, 2):
             if any(warmup):
@@ -114,6 +118,19 @@ def decode(raw):
             result["warmup"] = read_trial(warmup, h[8])
         else:
             raise ValueError("Invalid drained-wrap warmup record")
+    if h[1] == 4:
+        profile, source, snapshot, tag, errors, ai_control, ri_before, ri_after = LAYOUT_HEADER.unpack_from(
+            raw, WARMUP_SIZE)
+        if profile not in (1, 2) or late or snapshot != 0x802670d0 + (profile - 1) * 16 or source != 0x802690d0:
+            raise ValueError("Invalid cache observer placement")
+        samples = [dict(zip(("mi", "snapshot_word", "stack"), sample, strict=True)) for sample in
+                   LAYOUT_SAMPLE.iter_unpack(raw[WARMUP_SIZE + LAYOUT_HEADER.size:])]
+        for row in runs:
+            row["cache_sample"] = samples[row["sequence"]]
+        result["cache_layout"] = dict(profile=("conflict" if profile == 1 else "disjoint"), source=source,
+                                      snapshot=snapshot, source_index=source & 0x1ff0,
+                                      snapshot_index=snapshot & 0x1ff0, tag=tag, errors=errors,
+                                      ai_control=ai_control, ri_refresh=[ri_before, ri_after], warmup=samples[0])
     return result
 
 
@@ -121,6 +138,10 @@ def functional(data):
     if (data["setup"], data["tv"], data["attempts"]) != (0, 1, VISITS * len(MODES)):
         return [f"Fixture setup {data['setup']} or incomplete sweep ({data['attempts']})"]
     errors = []
+    layout = data.get("cache_layout")
+    step = LAYOUT_POLL_STEP if layout else POLL_STEP
+    if layout and layout["errors"]:
+        errors.append(f'{layout["errors"]} snapshot tag, cache guard or stack checks failed')
     base, low = data["old_start"], data["lower"]
     for row in data["trials"]:
         mode, visit = row["mode"], row["visit"]
@@ -144,13 +165,14 @@ def functional(data):
             errors.append(f"{prefix}: visit order, addresses or command hashes")
         for (name, w), (reg, word) in zip(row["writes"].items(), expected, strict=True):
             lo, hi = w["count"]
+            limit = 128 if layout and name == "old_end" else 96
             if (w["address"], w["value"]) != (reg, word) or not (
-                    DEADLINES[name] <= lo <= hi <= DEADLINES[name] + 96):
+                    DEADLINES[name] <= lo <= hi <= DEADLINES[name] + limit):
                 errors.append(f"{prefix}: {name} write or issue aperture")
         s = row["states"]
         if "poll" in row:
             first, lag, samples = (row["poll"][key] for key in ("first", "max_lag", "samples"))
-            if not samples or not 0 <= s["open"]["count"][0] - first <= lag < POLL_STEP:
+            if not samples or not 0 <= s["open"]["count"][0] - first <= lag < step:
                 errors.append(f"{prefix}: observer missed a poll slot")
         if (row["completed"], row["sp_edges"], row["sp_ack"], row["dp_ack"] & MI_DP,
                 row["color_errors"], row["guards"], row["old_pixel"], row["next_pixel"],
@@ -246,12 +268,65 @@ def compare(data, references):
     return comparison
 
 
+def compare_cache_layout(data, reference):
+    if functional(data) or functional(reference):
+        raise ValueError("Both cache profiles must pass their fixture checks")
+    profiles = {item["cache_layout"]["profile"]: item for item in (data, reference)}
+    conflict, disjoint = profiles["conflict"], profiles["disjoint"]
+    first, second = conflict["cache_layout"], disjoint["cache_layout"]
+    def idle_device_state(report):
+        ready = dict(report["device_entry"])
+        # The primer reinitializes DPC. Compare the post-primer ENTRY per arm.
+        del ready["dp"]
+        # AI_STATUS's unused bits vary even at AI_LEN=0.
+        ready["ai"] &= 0xc0000000
+        return ready
+
+    matching_device_entry = idle_device_state(conflict) == idle_device_state(disjoint)
+    matching_stack = first["warmup"]["stack"] == second["warmup"]["stack"]
+    same_ai_control = first["ai_control"] == second["ai_control"]
+    matching_refresh = all((a ^ b) & ~(1 << 16) == 0
+                           for a, b in zip(first["ri_refresh"], second["ri_refresh"], strict=True))
+    indexed = {(r["visit"], r["mode"]): r for r in disjoint["trials"]}
+    output = []
+    for row in conflict["trials"]:
+        control = indexed[row["visit"], row["mode"]]
+        c, d = row["states"]["cut"], control["states"]["cut"]
+        writes = {key: [r["writes"][key]["count"] for r in (row, control)]
+                  for key in ("release", "old_end", "next_end", "resume")}
+        openings = {key: [max(a[0], b[0]), min(a[1], b[1])] for key, (a, b) in writes.items()}
+        launch = openings["release"]
+        matching_state = (projection(c) == projection(d) and
+                          projection(row["states"]["entry"]) == projection(control["states"]["entry"]))
+        matching_commands = all(row[k] == control[k] for k in (
+            "old_end", "next_start", "next_end", "old_hash", "next_hash", "color_hash", "depth_hash"))
+        eligible = (matching_device_entry and matching_stack and same_ai_control and matching_refresh and
+                    matching_state and matching_commands and launch[0] <= launch[1])
+        observed, baseline = timing(row), timing(control)
+        output.append(dict(visit=row["visit"], mode=row["mode"], eligible=eligible,
+                           exact_cut=projection(c, exact=True) == projection(d, exact=True),
+                           matching_state=matching_state, matching_commands=matching_commands,
+                           write_apertures={key: dict(zip(("conflict", "disjoint"), cut, strict=True))
+                                            for key, cut in writes.items()},
+                           write_intersections={key: [lo, hi] if lo <= hi else None
+                                                for key, (lo, hi) in openings.items()},
+                           conflict=observed, disjoint=baseline,
+                           signed_conflict_minus_disjoint={
+                               name: diff(bounds, baseline[name])
+                               for name, bounds in observed.items() if eligible and bounds and baseline[name]}))
+    return dict(matching_device_entry=matching_device_entry,
+                exact_device_entry=conflict["device_entry"] == disjoint["device_entry"],
+                matching_stack=matching_stack,
+                same_ai_control=same_ai_control, matching_refresh=matching_refresh, arms=output)
+
+
 def main():
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument("packet", type=Path)
     cli.add_argument("--summary", action="store_true")
     cli.add_argument("--check", action="store_true", help="score historical version 1 packets")
     cli.add_argument("--reference", type=Path, action="append", default=[])
+    cli.add_argument("--cache-control", type=Path, help="pair with the reciprocal version 4 profile")
     args = cli.parse_args()
     data = decode(args.packet.read_bytes())
     if args.check and data["version"] != 1:
@@ -263,6 +338,14 @@ def main():
                       warmup=data["warmup"])
     if args.reference and not errors:
         report["comparison"] = compare(data, [decode(r.read_bytes()) for r in args.reference])
+    if args.cache_control:
+        other = decode(args.cache_control.read_bytes())
+        if (not data.get("cache_layout") or not other.get("cache_layout") or
+                data["cache_layout"]["profile"] == other["cache_layout"]["profile"]):
+            cli.error("Pair one conflict and one disjoint version 4 packet")
+        report["cache_comparison"] = compare_cache_layout(data, other)
+    if "cache_layout" in data:
+        report["cache_layout"] = data["cache_layout"]
     if not args.summary:
         report["raw"] = data
     print(json.dumps(report, indent=2))
