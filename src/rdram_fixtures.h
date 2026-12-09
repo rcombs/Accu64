@@ -93,7 +93,7 @@ enum {
  * tests use only the leading descriptors of the full PCM view. */
 enum {
     ACCU_paced_scanout_OFFSET = 0x0ed80, ACCU_paced_scanout_BYTES = 0x25800,
-    ACCU_mapped_sp_packet_OFFSET = 0x40000, ACCU_mapped_sp_packet_BYTES = 0x32000,
+    ACCU_mapped_sp_packet_OFFSET = 0x40000, ACCU_mapped_sp_packet_BYTES = 0x32400,
     ACCU_matched_fetch_work_OFFSET = 0x35ac0, ACCU_matched_fetch_work_BYTES = 0xb000,
     ACCU_matched_fetch_release_OFFSET = 0x40ac0, ACCU_matched_fetch_release_BYTES = 0x400,
     ACCU_paced_pixels_OFFSET = 0x34580, ACCU_paced_pixels_BYTES = 0x25800,
@@ -141,7 +141,7 @@ ACCU_SCRATCH_BEFORE(rsp_beam_scanout, rsp_beam_load);
 ACCU_SCRATCH_BEFORE(rsp_beam_scanout, rsp_progress_source);
 ACCU_SCRATCH_BEFORE(bandwidth_reads, paced_scanout);
 ACCU_SCRATCH_BEFORE(paced_scanout, paced_pixels);
-ACCU_SCRATCH_CHECK(mapped_sp_packet, 0x32000, 16);
+ACCU_SCRATCH_CHECK(mapped_sp_packet, 0x32400, 16);
 ACCU_SCRATCH_BEFORE(paced_scanout, mapped_sp_packet);
 ACCU_SCRATCH_CHECK(matched_fetch_work, 0xb000, 64);
 ACCU_SCRATCH_CHECK(matched_fetch_release, 0x400, 64);

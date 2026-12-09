@@ -16,11 +16,14 @@ enum {
     WORDS = RDP_MAPPED_READ_BYTES / 4, REPEATS = 64, PRIME_OFFSET = 0x200,
 };
 enum traffic { PARKED, SINGLE, REPEATED, TRAFFIC };
-enum observer { CURRENT, DRAM, LEN, STATUS, TAG128, TAG256, TAG320, OBSERVERS };
-enum visit_kind { FETCH, MILESTONE, KINDS };
+enum observer { CURRENT, DRAM, LEN, STATUS, TAG128, TAG256, TAG320, ROUNDS, OBSERVERS };
+enum visit_kind { FETCH, MILESTONE, REPEAT_PROGRESS };
 enum { VISITS = 2, MODES = 2, PHASES = 4, CUTS = 3, FETCH_OBSERVERS = 3, MILESTONES = 18,
        FETCH_ARMS = TRAFFIC * PHASES * CUTS * FETCH_OBSERVERS,
-       ARMS = FETCH_ARMS + MILESTONES * OBSERVERS,
+       MILESTONE_ARMS = MILESTONES * ROUNDS,
+       REPEAT_END_PHASE = 192, REPEAT_FETCH_AGE = 512,
+       REPEAT_ARMS = OBSERVERS + (OBSERVERS - FETCH_OBSERVERS),
+       ARMS = FETCH_ARMS + MILESTONE_ARMS + REPEAT_ARMS,
        ROWS = VISITS * MODES * ARMS };
 enum { BAD_SETUP = 1, BAD_BEAM = 2, BAD_CLOCK = 4, BAD_PREFIX = 8, BAD_DP = 16,
        BAD_SP = 32, BAD_SOURCE = 64, BAD_PAYLOAD = 128, BAD_COMMANDS = 256, BAD_FETCH_PHASE = 512, BAD_SP_PHASE = 1024 };
@@ -181,6 +184,7 @@ static volatile uint32_t *observer_address(enum observer which)
     case TAG128: return local_words + 128 / 4 - 1;
     case TAG256: return local_words + 256 / 4 - 1;
     case TAG320: return local_words + 320 / 4 - 1;
+    case ROUNDS: return dmem + RSP_STARTUP_SUM / 4;
     default: __builtin_unreachable();
     }
 }
@@ -297,11 +301,13 @@ static unsigned measure(struct trial *r, const struct report *p,
     if (r->observer == CURRENT &&
             (r->tap.value < p->start || r->tap.value > p->prefix_end || (r->tap.value & 7)))
         failed |= BAD_PREFIX;
-    if (r->observer >= TAG128) {
+    if (r->observer >= TAG128 && r->observer <= TAG320) {
         const unsigned index = (r->observer == TAG128 ? 128 : r->observer == TAG256 ? 256 : 320) / 4 - 1;
         if (r->tap.value != ~tag(index) && (r->mode == PARKED || r->tap.value != tag(index)))
             failed |= BAD_PAYLOAD;
     }
+    if (r->observer == ROUNDS && r->tap.value > rounds)
+        failed |= BAD_PAYLOAD;
     for (unsigned i = 0; i < WORDS; ++i) {
         r->source_errors += ram[i] != tag(i);
         r->payload_errors += local_words[i] != (r->mode == PARKED ? ~tag(i) : tag(i));
@@ -329,13 +335,25 @@ static void select_arm(struct trial *r, unsigned step)
         r->end_phase = end_phases[step % PHASES];
         r->tap_phase = r->end_phase + fetch_cuts[cut];
         r->mode = step / PHASES;
-    } else {
+    } else if (step < FETCH_ARMS + MILESTONE_ARMS) {
         step -= FETCH_ARMS;
         r->kind = MILESTONE;
         r->mode = SINGLE;
-        r->observer = step % OBSERVERS;
+        r->observer = step % ROUNDS;
         r->end_phase = -96;
-        r->tap_phase = milestone_cuts[step / OBSERVERS];
+        r->tap_phase = milestone_cuts[step / ROUNDS];
+    } else {
+        step -= FETCH_ARMS + MILESTONE_ARMS;
+        r->kind = REPEAT_PROGRESS;
+        r->mode = REPEATED;
+        r->end_phase = REPEAT_END_PHASE;
+        r->tap_phase = REPEAT_END_PHASE;
+        r->observer = step;
+        /* At the later cut FETCH already samples CURRENT, DRAM and LEN. */
+        if (step >= OBSERVERS) {
+            r->tap_phase += REPEAT_FETCH_AGE;
+            r->observer = step - OBSERVERS + FETCH_OBSERVERS;
+        }
     }
 }
 
@@ -437,7 +455,7 @@ static void test(struct accu_result *result)
     struct dmem_bw_video video;
     accu_dmem_bw_video(&video, true, false);
     p->magic = MAGIC;
-    p->version = 2;
+    p->version = 3;
     p->source = PhysicalAddr(source);
     p->start = PhysicalAddr(list);
     p->prefix_end = p->start + END_BYTES;

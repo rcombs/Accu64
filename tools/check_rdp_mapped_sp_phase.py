@@ -13,16 +13,22 @@ ROW = struct.Struct(">7I2i43I")
 END_PHASES = (-208, -96, 64, 192)
 FETCH_CUTS = (128, 256, 512)
 MILESTONE_CUTS = (-48, 0, 16, 20, 24, 28, 32, 36, 40, 44, 48, 52, 64, 72, 96, 144, 288, 512)
-OBSERVERS = ("current", "dram", "rd_len", "status", "tag128", "tag256", "tag320")
+MILESTONE_OBSERVERS = ("current", "dram", "rd_len", "status", "tag128", "tag256", "tag320")
+OBSERVERS = MILESTONE_OBSERVERS + ("rounds",)
 TRAFFIC = ("parked", "single", "repeated")
 GATES = {"blank": 0, "visible": 0x006c02ec}
 FETCH = [
     ("fetch", mode, tap, phase, phase + age)
     for mode, phase, age, tap in product(TRAFFIC, END_PHASES, FETCH_CUTS, OBSERVERS[:3])
 ]
-MILESTONE = [("milestone", "single", tap, -96, age) for age, tap in product(MILESTONE_CUTS, OBSERVERS)]
+MILESTONE = [("milestone", "single", tap, -96, age) for age, tap in product(MILESTONE_CUTS, MILESTONE_OBSERVERS)]
 ARMS = FETCH + MILESTONE
-ROWS = 4 * len(ARMS)
+REPEAT_PROGRESS = [
+    ("repeat_progress", "repeated", observer, 192, age)
+    for age, observers in ((192, OBSERVERS), (704, OBSERVERS[3:]))
+    for observer in observers
+]
+VISIT_KINDS = ("fetch", "milestone", "repeat_progress")
 
 
 def diff(a, b):
@@ -42,13 +48,19 @@ def word(offset):
 
 
 def decode(raw):
-    if len(raw) != HEADER.size + ROWS * ROW.size or raw[:4] != b"MSP2":
+    if len(raw) < HEADER.size or raw[:4] != b"MSP2":
         raise ValueError(f"Invalid mapped SP packet size or magic ({len(raw)} bytes)")
     (_, version, ready, failed, complete, count, source, start, prefix, end,
      origin, control, vertical, line, launch, followup) = HEADER.unpack_from(raw)
+    if version not in (2, 3):
+        raise ValueError(f"Unsupported mapped SP packet version {version}")
+    visits = ARMS + REPEAT_PROGRESS if version == 3 else ARMS
+    expected_rows = 4 * len(visits)
+    if len(raw) != HEADER.size + expected_rows * ROW.size:
+        raise ValueError(f"Invalid mapped SP packet size ({len(raw)} bytes)")
     words = list(ROW.iter_unpack(raw[HEADER.size:]))
     timing_score = failed & (2 | 4 | 0x200 | 0x400)
-    if (version, ready, failed & ~timing_score, complete, count) != (2, 1, 0, ROWS, ROWS):
+    if (ready, failed & ~timing_score, complete, count) != (1, 0, expected_rows, expected_rows):
         failures = [(r[0], hex(r[1])) for r in words if r[1]]
         raise ValueError(f"Guest failure {failed:#x}, {complete}/{count} complete: {failures[:12]}")
     if ((source, start, origin, control, vertical, line, launch, followup)
@@ -56,14 +68,14 @@ def decode(raw):
             or prefix != start + 1544 or end != prefix + 8):
         raise ValueError("Unexpected workload addresses, VI geometry or deadlines")
     schedule = []
-    for visit, gates, arms in ((0, GATES, ARMS), (1, reversed(GATES), reversed(ARMS))):
+    for visit, gates, arms in ((0, GATES, visits), (1, reversed(GATES), reversed(visits))):
         arms = tuple(arms)
         schedule.extend((visit, gate, *arm) for gate, arm in product(gates, arms))
 
     rows = []
     for sequence, (w, key) in enumerate(zip(words, schedule, strict=True), 1):
         visit, gate, kind, mode, observer, skew, tap_phase = key
-        if w[:9] != (sequence, 0, visit, kind == "milestone", GATES[gate],
+        if w[:9] != (sequence, 0, visit, VISIT_KINDS.index(kind), GATES[gate],
                      TRAFFIC.index(mode), OBSERVERS.index(observer), skew, tap_phase):
             raise ValueError(f"Visit {sequence}: unexpected arm metadata {w[:9]}")
         samples = {}
@@ -116,14 +128,23 @@ def decode(raw):
             row["cursor_progress"] = value - source if source <= value <= source + 320 else None
         elif observer == "status":
             row["sp_dma_busy"] = bool(value & 4)
+        elif observer == "rounds":
+            if value > 64:
+                raise ValueError(f"Visit {sequence}: invalid remaining-round count")
+            row["completed_rounds"] = 64 - value
         elif observer.startswith("tag"):
             expected = word(int(observer[3:]))
             if value not in (expected, expected ^ 0xffffffff):
                 raise ValueError(f"Visit {sequence}: corrupt intermediate DMEM tag")
             row["tag_received"] = value == expected
         rows.append(row)
-    return dict(sha256=sha256(raw).hexdigest(), source=source, start=start, prefix_end=prefix, final_end=end,
-                vi_origin=origin, timing_score=timing_score, rows=rows)
+    return dict(sha256=sha256(raw).hexdigest(), version=version, source=source, start=start,
+                prefix_end=prefix, final_end=end, vi_origin=origin, timing_score=timing_score, rows=rows)
+
+
+def matched_apertures(a, b):
+    return all(overlap(a[key], b[key]) for key in
+               ("end_after_edge", "end_after_release", "tap_after_edge", "tap_after_end"))
 
 
 def contrasts(rows):
@@ -134,8 +155,7 @@ def contrasts(rows):
             continue
         for mode in ("single", "repeated"):
             active = index[key[:-1] + (mode,)]
-            matched = all(overlap(active[x], parked[x]) for x in
-                          ("end_after_edge", "end_after_release", "tap_after_edge", "tap_after_end"))
+            matched = matched_apertures(active, parked)
             yield dict(visit=key[0], scanout=key[1], planned_end_minus_release=key[2],
                        planned_tap_minus_end=key[3], traffic=mode, matched=matched,
                        sequences=[active["sequence"], parked["sequence"]],
@@ -169,6 +189,28 @@ def milestones(rows):
                            next_current=after[0]["sequence"] if after else None)
 
 
+def repeated_progress(rows):
+    groups = {}
+    for row in rows:
+        age = row["planned_tap_minus_end"]
+        if (row["traffic"] == "repeated" and row["planned_end_minus_release"] == 192
+                and age in (0, 512)):
+            key = row["visit"], row["scanout"], age
+            groups.setdefault(key, {})[row["observer"]] = row
+    for (visit, gate, age), observers in groups.items():
+        current = observers["current"]
+        yield dict(visit=visit, scanout=gate, planned_tap_minus_end=age,
+                   fetched_bytes=current["fetched_bytes"],
+                   observations={
+                       name: dict(sequence=row["sequence"], raw=row["samples"]["tap"]["value"],
+                                  tap_after_end=row["tap_after_end"],
+                                  tap_after_release=row["tap_after_release"],
+                                  intersects_current=matched_apertures(row, current)
+                                  and overlap(row["tap_after_release"], current["tap_after_release"]))
+                       for name, row in observers.items()
+                   })
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("packets", type=Path, nargs="+")
@@ -182,6 +224,8 @@ def main():
         report["file"] = str(path)
         report["signed_current"] = list(contrasts(report["rows"]))
         report["milestones"] = list(milestones(report["rows"]))
+        if report["version"] >= 3:
+            report["repeated_progress"] = list(repeated_progress(report["rows"]))
         output.append(report)
     print(json.dumps(output, indent=2))
 
