@@ -92,6 +92,13 @@ struct onset_trial {
 };
 static struct onset_trial onset[OVERLAP_REPEATS][2];
 static unsigned onset_count;
+/* Preserve the qualified D-cache indices of the live SP/AI records. */
+#define onset_work (*(__typeof__(onset) *)ACCU_SCRATCH(overlap_onset_work))
+#define audio_work (*(__typeof__(audio_samples) *)ACCU_SCRATCH(overlap_audio_work))
+#define poll_work (*(__typeof__(audio_overlap) *)ACCU_SCRATCH(overlap_poll_work))
+ACCU_SCRATCH_CHECK(overlap_onset_work, sizeof onset_work, 8);
+ACCU_SCRATCH_CHECK(overlap_audio_work, sizeof audio_work, 8);
+ACCU_SCRATCH_CHECK(overlap_poll_work, sizeof poll_work, 8);
 static uint32_t saved_vi[14];
 static bool owned_si, owned_dp, owned_sp, owned_vi, owned_ai, dp_inflight;
 
@@ -506,7 +513,7 @@ __attribute__((cold, noinline)) static uint32_t run_onset(const struct overlap_s
         onset_count = n + 1;
         for (unsigned i = 0; i < 2; ++i) {
             unsigned arm = i ^ (n & 1);
-            struct onset_trial *t = &onset[n][arm];
+            struct onset_trial *t = &onset_work[n][arm];
             accu_overlap_sp_delay(onset_loops[arm]);
             for (unsigned mode = 0; mode < 2; ++mode) {
                 const bool quiet = mode ^ (n & 1);
@@ -541,8 +548,8 @@ __attribute__((cold, noinline)) static uint32_t run_onset(const struct overlap_s
             }
             failed |= t->failed << (24 + 3 * arm);
         }
-        const struct onset_edge *short_busy = &onset[n][0].busy;
-        const struct onset_edge *long_busy = &onset[n][1].busy;
+        const struct onset_edge *short_busy = &onset_work[n][0].busy;
+        const struct onset_edge *long_busy = &onset_work[n][1].busy;
         if ((int32_t)(long_busy->lo - short_busy->hi) < 5700 ||
             (int32_t)(long_busy->hi - short_busy->lo) > 6600)
             failed |= 1u << 30;
@@ -655,8 +662,8 @@ static void run_overlap(struct accu_result *result, struct overlap_trace *trace,
     }
     if (audio) {
         onset_count = 0;
-        memset(onset, 0, sizeof onset);
-        memset(audio_samples, 0, sizeof audio_samples);
+        memset(onset_work, 0, sizeof onset_work);
+        memset(audio_work, 0, sizeof audio_work);
     }
     if (*ai || (ai[2] & 0xc0000000u)) {
         accu_skip(result, 1);
@@ -713,7 +720,7 @@ static void run_overlap(struct accu_result *result, struct overlap_trace *trace,
                 continue;
             }
             struct overlap_trial *t = &trace->trials[repeat][arm];
-            trial(trace, t, !audio && arm, audio ? &audio_samples[repeat][arm] : NULL, arm);
+            trial(trace, t, !audio && arm, audio ? &audio_work[repeat][arm] : NULL, arm);
             trace->count = repeat + 1;
             failed |= t->failed << (arm * 12);
             if (!t->events[EVENT_SP].hi || !t->events[EVENT_SI].hi || dp_inflight) {
@@ -741,9 +748,18 @@ static void overlap_case(struct accu_result *result)
     run_overlap(result, &overlap, SP_PRIOR_DP);
 }
 
+static void retain_audio(struct accu_result *result)
+{
+    (void)result;
+    audio_overlap = poll_work;
+    memcpy(audio_samples, audio_work, sizeof audio_samples);
+    memcpy(onset, onset_work, sizeof onset);
+}
+
 static void audio_case(struct accu_result *result)
 {
-    run_overlap(result, &audio_overlap, SP_AI_FIFO);
+    accu_after_cleanup(retain_audio);
+    run_overlap(result, &poll_work, SP_AI_FIFO);
 }
 
 static void audio_order_case(struct accu_result *result)

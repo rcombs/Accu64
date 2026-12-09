@@ -820,6 +820,16 @@ static const unsigned receive_offsets[RECEIVE_ARMS] = {0, 9000, 2750};
 static struct receive_queue_trace receive_queues[RETRACE_REPEATS][RECEIVE_ARMS]
     __attribute__((section(".gnu.linkonce.b.accu64_receive_queues")));
 
+/* Preserve the qualified cache indices during the retrace and receive polls. */
+#define frames_work (*(__typeof__(frames) *)ACCU_SCRATCH(retrace_frames_work))
+#define queues_work (*(__typeof__(queues) *)ACCU_SCRATCH(retrace_queues_work))
+#define receive_work (*(__typeof__(receive_queues) *)ACCU_SCRATCH(retrace_receive_work))
+#define title_trace_work (*(__typeof__(accu_retrace_title_queues) *)ACCU_SCRATCH(retrace_title_work))
+ACCU_SCRATCH_CHECK(retrace_frames_work, sizeof frames_work, 8);
+ACCU_SCRATCH_CHECK(retrace_queues_work, sizeof queues_work, 8);
+ACCU_SCRATCH_CHECK(retrace_receive_work, sizeof receive_work, 8);
+ACCU_SCRATCH_CHECK(retrace_title_work, sizeof title_trace_work, 8);
+
 __attribute__((cold, noinline)) static void service_receive_queue(struct frame_poll *poll,
                                                                  struct notification_slots *slots,
                                                                  struct receive_queue_trace *t)
@@ -1051,6 +1061,15 @@ static void restore_retrace(void)
     *(volatile uint32_t *)0xa430000c = saved_vi_mask & MI_VI ? 0x80 : 0x40;
 }
 
+static void retain_retrace(struct accu_result *result)
+{
+    (void)result;
+    memcpy(frames, frames_work, sizeof frames);
+    memcpy(queues, queues_work, sizeof queues);
+    memcpy(receive_queues, receive_work, sizeof receive_queues);
+    memcpy(accu_retrace_title_queues, title_trace_work, sizeof accu_retrace_title_queues);
+}
+
 static void retrace_case(struct accu_result *result)
 {
     static const uint32_t mode[14] = {
@@ -1059,10 +1078,11 @@ static void retrace_case(struct accu_result *result)
     };
     static volatile uint32_t *const mask = (void *)0xa430000c;
     frame_count = queue_count = 0;
-    memset(queues, 0, sizeof queues);
-    memset(receive_queues, 0, sizeof receive_queues);
-    memset(accu_retrace_title_queues, 0, sizeof accu_retrace_title_queues);
-    memset(frames, 0, sizeof frames);
+    memset(queues_work, 0, sizeof queues_work);
+    memset(receive_work, 0, sizeof receive_work);
+    memset(title_trace_work, 0, sizeof title_trace_work);
+    memset(frames_work, 0, sizeof frames_work);
+    accu_after_cleanup(retain_retrace);
     __asm__ volatile("mfc0 %0,$12" : "=r"(paced_saved_sr));
     __asm__ volatile("mtc0 %0,$12; nop; nop; nop" :: "r"(paced_saved_sr & ~1u) : "memory");
     if (!accu_ai_retrace_ready(result, *sp_status))
@@ -1098,7 +1118,7 @@ static void retrace_case(struct accu_result *result)
         for (unsigned mode_id = 0; mode_id < RETRACE_MODES; ++mode_id) {
             for (unsigned i = 0; i < 2; ++i) {
                 bool late = i ^ (n & 1);
-                struct retrace_run *r = &frames[n][mode_id][late];
+                struct retrace_run *r = &frames_work[n][mode_id][late];
                 retrace_trial(r, mode_id, late);
                 if (r->failed) {
                     failed |= 1u << (2 * mode_id + late);
@@ -1112,7 +1132,7 @@ static void retrace_case(struct accu_result *result)
         queue_count = n + 1;
         for (unsigned i = 0; i < 2; ++i) {
             const bool drained = i ^ (n & 1);
-            struct retrace_queue_trace *q = &queues[n][drained];
+            struct retrace_queue_trace *q = &queues_work[n][drained];
             queue_trial(q, drained);
             if (q->failed) {
                 failed |= 1u << (6 + drained);
@@ -1124,7 +1144,7 @@ static void retrace_case(struct accu_result *result)
     for (unsigned n = 0; n < RETRACE_REPEATS; ++n)
         for (unsigned i = 0; i < RECEIVE_ARMS; ++i) {
             const unsigned arm = (n + i) % RECEIVE_ARMS;
-            struct receive_queue_trace *t = &receive_queues[n][arm];
+            struct receive_queue_trace *t = &receive_work[n][arm];
             receive_queue_trial(t, arm, NULL);
             if (t->failed) {
                 failed |= 1u << (8 + arm);
@@ -1136,7 +1156,7 @@ static void retrace_case(struct accu_result *result)
     for (unsigned n = 0; n < RETRACE_REPEATS; ++n)
         for (unsigned i = 0; i < TITLE_ARMS; ++i) {
             const unsigned arm = (n + i) % TITLE_ARMS;
-            struct title_queue_trace *t = &accu_retrace_title_queues[n][arm];
+            struct title_queue_trace *t = &title_trace_work[n][arm];
             receive_queue_trial(&t->queue, arm, t);
             if (t->queue.failed) {
                 failed |= 1u << (8 + RECEIVE_ARMS + arm);

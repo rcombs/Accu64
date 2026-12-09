@@ -14,7 +14,11 @@ enum {
     MI_SP = 1, MI_VI = 8, MI_DP = 0x20, VI_CONTROL = 0x13016,
 };
 enum { START, END, CURRENT, STATUS };
-enum { BAD_SETUP = 1, BAD_TIMEOUT = 2, BAD_WORK = 4, BAD_DRAW = 8 };
+enum {
+    BAD_SETUP = 1, BAD_TIMEOUT = 2, BAD_WORK = 4, BAD_DRAW = 8,
+    BAD_MAILBOX = 16, BAD_PUBLICATION = 32, BAD_CURSOR = 64, BAD_IRQ = 128,
+    BAD_TIMING = 256,
+};
 #define GUARD UINT32_C(0xa75819de)
 #define COLOR UINT32_C(0x6be16be1)
 
@@ -546,6 +550,118 @@ static bool trial(struct trial *r)
     return true;
 }
 
+static bool ordered(struct bracket a, struct bracket b)
+{
+    return a.lo && a.lo <= a.hi && a.hi <= b.lo && b.lo <= b.hi;
+}
+
+__attribute__((cold, noinline)) static unsigned score_trial(const struct trial *r)
+{
+    unsigned failed = 0;
+    const struct field *const first = &r->fields[0], *const second = &r->fields[1];
+#ifdef ACCU64_HELD_GRAPHICS
+    const struct bracket post = r->graphics_post;
+#else
+    const struct bracket post = r->dp.handler;
+#endif
+#ifdef ACCU64_VI_DPC_PROGRESS
+    const uint32_t end = r->offer_end, release_at = gfx_offsets[r->cpu_slot];
+#else
+    const uint32_t end = report.end, release_at = gfx_offsets[r->gfx_slot];
+#endif
+    const uint32_t work_at = work_offsets[r->cpu_slot];
+    if ((r->launch_beam & 0x3fe) != 192 || r->anchor != first->raw.hi)
+        failed |= BAD_SETUP;
+    if (r->work.lo - r->anchor < work_at || r->work.lo - r->anchor > work_at + 4096 ||
+        r->release.lo - r->anchor < release_at || r->release.lo - r->anchor > release_at + 4096 ||
+        !r->work_ticks || r->work_ticks > r->work.hi - r->work.lo)
+        failed |= BAD_TIMING;
+    if (!(r->sp.mi & MI_SP) || !(r->dp.mi & MI_DP) || r->sp.end != end ||
+        !ordered(r->sp.raw, r->sp.handler) || !ordered(r->dp.raw, r->dp.handler))
+        failed |= BAD_IRQ;
+    if (r->graphics_ready != (post.hi <= r->enter.lo) ||
+        !ordered(r->work, r->enter) || !ordered(r->enter, r->received_dp) ||
+        !ordered(post, r->received_dp) || !ordered(r->received_dp, r->first) ||
+        !ordered(r->first, r->second))
+        failed |= BAD_PUBLICATION;
+
+    const bool late = second->handler.hi && second->handler.hi <= r->first.lo;
+    for (unsigned i = 0; i < FIELDS; ++i) {
+        const struct field *const f = &r->fields[i];
+        const unsigned before = i == 1 && late ? 1 : 0;
+        const unsigned posted = before || (i == 2 && !late) ? 0 : i + 1;
+        if (f->before != before || f->posted != posted || f->after != (before ? before : posted) ||
+            f->dropped != (before ? i + 1 : 0) || (!posted && !before && f->raw.hi))
+            failed |= BAD_MAILBOX;
+        if ((posted || before) && (!(f->mi & MI_VI) || (f->after_ack & MI_VI) || !ordered(f->raw, f->handler)))
+            failed |= BAD_IRQ;
+        if (i && f->raw.hi &&
+            (f->raw.lo - r->fields[i - 1].raw.hi < 777000 || f->raw.hi - r->fields[i - 1].raw.lo > 790000))
+            failed |= BAD_TIMING;
+    }
+    const unsigned token = late ? 3 : 2;
+    if (r->taken[0] != 1 || r->taken[1] != token || !ordered(first->handler, r->first) ||
+        !ordered(r->fields[token - 1].handler, r->second) || (!late && !ordered(r->first, second->handler)))
+        failed |= BAD_MAILBOX;
+
+#ifdef ACCU64_VI_PUBLICATION
+    const unsigned arm = r->gfx_slot;
+    if (!ordered(r->dp.handler, post) || !ordered(r->sp.handler, post) ||
+        !ordered(r->release, second->raw) || r->second_graphics_depth || r->second_dp_acked != (arm < 2))
+        failed |= BAD_PUBLICATION;
+    if (!arm) {
+        if (late || r->second_waiting || r->second_owner || !ordered(r->first, second->raw))
+            failed |= BAD_PUBLICATION;
+    } else {
+        if (!late || !r->second_waiting || !r->second_owner || !ordered(r->enter, second->handler) ||
+            !ordered(second->handler, post))
+            failed |= BAD_PUBLICATION;
+        if (arm == EARLY_HELD) {
+            const uint32_t target = held_post_offsets[r->cpu_slot];
+            if (!ordered(r->dp.raw, second->raw) || !ordered(r->dp.handler, second->handler) ||
+                (second->mi & MI_DP) || post.lo - r->anchor < target || post.lo - r->anchor > target + 1024)
+                failed |= BAD_PUBLICATION;
+        } else if (!ordered(second->handler, r->dp.raw)) {
+            failed |= BAD_PUBLICATION;
+        }
+    }
+#elif defined(ACCU64_VI_PREPOSTED)
+    if ((r->launch_previous & 0x3fe) != 190 || r->launch.lo > r->launch.hi || r->launch.hi >= first->raw.lo)
+        failed |= BAD_TIMING;
+    for (unsigned i = 0; i < FIELDS; ++i) {
+        const struct field *const f = &r->fields[i];
+        const struct bracket vi_post = r->vi_post[i];
+        if (f->raw.hi ? vi_post.lo < f->handler.lo || vi_post.hi < vi_post.lo || vi_post.hi > f->handler.hi
+                      : vi_post.lo || vi_post.hi)
+            failed |= BAD_PUBLICATION;
+    }
+    const bool published = ordered(post, second->handler);
+    const bool consumed = ordered(r->received_dp, second->handler);
+    const bool waiting = ordered(r->enter, second->handler) && !published;
+    if (!ordered(r->dp.handler, r->work) || !ordered(r->dp.handler, post) || !ordered(r->sp.handler, post) ||
+        post.lo - r->anchor < post_offsets[r->gfx_slot] || (second->mi & MI_DP) ||
+        r->second_owner != !published || r->second_graphics_depth != (published && !consumed) ||
+        r->second_waiting != waiting || !r->second_dp_acked || r->second_steps > STEPS ||
+        r->second_steps % CHUNK || (r->second_steps == STEPS) != ordered(r->work, second->handler))
+        failed |= BAD_PUBLICATION;
+    if (!r->gfx_slot ? !r->graphics_ready || !ordered(post, r->work) :
+        r->gfx_slot == 1 ? !ordered(post, r->vi_post[1]) : !ordered(r->vi_post[1], post))
+        failed |= BAD_PUBLICATION;
+#elif defined(ACCU64_VI_DPC_PROGRESS)
+    const struct dpc_observation *const before = &r->before_release, *const cut = &r->second_vi_dpc;
+    if ((r->mi_mask & (MI_DP | MI_VI)) != (MI_DP | MI_VI) || !ordered(before->count, r->release) ||
+        (before->status & 0x702) || ((before->mi_before | before->mi_after) & MI_DP) ||
+        !ordered(second->raw, cut->count) || !ordered(cut->count, second->handler) ||
+        !(cut->mi_before & MI_VI) || !(cut->mi_after & MI_VI) ||
+        ((cut->mi_before & MI_DP) && !(cut->mi_after & MI_DP)) ||
+        r->terminal.current != r->offer_end ||
+        !ordered(r->sp.raw, r->terminal.count) ||
+        (r->last_unfetched.count.hi && !ordered(r->last_unfetched.count, r->terminal.count)))
+        failed |= BAD_CURSOR;
+#endif
+    return failed;
+}
+
 static void test(struct accu_result *result)
 {
     if (get_tv_type() != TV_NTSC) {
@@ -607,6 +723,20 @@ static void test(struct accu_result *result)
     *sp = SP_WSTATUS_SET_HALT | SP_WSTATUS_CLEAR_INTR | SP_WSTATUS_CLEAR_INTR_BREAK;
     *mi_mode = 0x800;
     barrier();
+    if (!report.failed)
+        for (unsigned v = 0; v < VISITS; ++v) {
+            for (unsigned cpu = 0; cpu < SLOTS; ++cpu)
+                for (unsigned gfx = 0; gfx < GRAPHICS_ARMS; ++gfx) {
+                    struct trial *const r = &report.trials[v][cpu][gfx];
+                    r->failed |= score_trial(r);
+                    report.failed |= r->failed;
+                }
+#ifdef ACCU64_VI_PREPOSTED
+            if (report.trials[v][0][0].taken[1] != 2 || report.trials[v][SLOTS - 1][0].taken[1] != 3 ||
+                report.trials[v][0][1].taken[1] != 2 || report.trials[v][0][2].taken[1] != 3)
+                report.failed |= BAD_PUBLICATION;
+#endif
+        }
     data_cache_hit_writeback(&report, sizeof report);
     report.ready = 1;
     data_cache_hit_writeback(&report, 16);

@@ -21,7 +21,10 @@ enum { START, END, CURRENT, STATUS };
 enum { BEFORE_RELEASE, BEFORE_RESUME, RECEIVE, SECOND_VI, TERMINAL, SETTLED, STATES };
 enum { RELEASE, REQUEST, RESUME, FINAL_GATE, GFX_POST, GFX_TAKE, FIRST_TAKE, SECOND_TAKE, EVENTS };
 enum { RAW_YIELD, RAW_FINAL_SP, RAW_DP, IRQS };
-enum { BAD_SETUP = 1, BAD_TIMEOUT = 2, BAD_RENDER = 4 };
+enum {
+    BAD_SETUP = 1, BAD_TIMEOUT = 2, BAD_RENDER = 4,
+    BAD_SP = 8, BAD_OFFER = 16, BAD_DP = 32, BAD_QUEUE = 64,
+};
 
 static const unsigned releases[PHASES] = {445000, 620000};
 static volatile uint32_t *const dp = (void *)0xa4100000, *const vi = (void *)0xa4400000;
@@ -378,6 +381,79 @@ static bool trial(struct row *r)
     return false;
 }
 
+static bool ordered(struct bracket a, struct bracket b)
+{
+    return a.lo && a.lo <= a.hi && a.hi <= b.lo && b.lo <= b.hi;
+}
+
+__attribute__((cold, noinline)) static unsigned score_row(const struct row *r)
+{
+    const struct bracket *const e = r->event;
+    const struct state *const s = r->state;
+    const struct field *const fields = r->field;
+    const uint32_t end = report.ends[OFFERS - 1];
+    const uint32_t cut_end = r->deferred ? report.ends[1] : end;
+    unsigned failed = 0;
+    if (r->pixel_errors || r->guard_errors)
+        failed |= BAD_RENDER;
+    if ((r->launch_beam & 0x3fe) != 192 || (r->mi_mask & (MI_SP | MI_VI | MI_DP)) != (MI_SP | MI_VI | MI_DP) ||
+        e[RELEASE].lo - r->anchor < releases[r->phase] || s[RECEIVE].tick.lo - r->anchor < RECEIVE_AT ||
+        (s[BEFORE_RELEASE].status & DPC_ACTIVE))
+        failed |= BAD_SETUP;
+
+    const struct irq *const yield = &r->irq[RAW_YIELD], *const done = &r->irq[RAW_FINAL_SP];
+    if (!(yield->mi & MI_SP) || (yield->after_ack & MI_SP) || yield->pc != report.yield_pc ||
+        (yield->status & 0x34f) != 0x143 || yield->raw.hi < e[REQUEST].lo ||
+        !ordered(yield->raw, yield->ack) || !ordered(yield->ack, e[RESUME]) ||
+        !(done->mi & MI_SP) || (done->after_ack & MI_SP) || done->pc != report.done_pc ||
+        (done->status & 0x34f) != 0x243 || done->raw.hi < e[FINAL_GATE].lo ||
+        !ordered(done->raw, done->ack) || !ordered(done->ack, e[GFX_POST]) ||
+        !ordered(e[RELEASE], e[REQUEST]) || !ordered(e[RESUME], e[FINAL_GATE]))
+        failed |= BAD_SP;
+    for (unsigned i = 0; i < OFFERS; ++i) {
+        const struct offer *const o = &r->offer[i];
+        const struct state *const a = &o->accepted;
+        if (!ordered(o->before, o->issued) || !a->tick.hi || a->start != report.start ||
+            a->end != report.ends[i] || (a->status & PENDING) || a->issued < 2 * i + 1)
+            failed |= BAD_OFFER;
+    }
+    if (s[BEFORE_RESUME].start != report.start || s[BEFORE_RESUME].end != report.ends[0] ||
+        (s[BEFORE_RESUME].status & PENDING) ||
+        (r->deferred ? !ordered(fields[1].post, e[FINAL_GATE]) : !ordered(e[FINAL_GATE], s[RECEIVE].tick)))
+        failed |= BAD_OFFER;
+    const unsigned cuts[] = {RECEIVE, SECOND_VI};
+    for (unsigned i = 0; i < sizeof cuts / sizeof *cuts; ++i) {
+        const struct state *const cut = &s[cuts[i]];
+        if (cut->start != report.start || cut->end != cut_end || (cut->status & PENDING) ||
+            cut->issued != (r->deferred ? 4 : 6))
+            failed |= BAD_OFFER;
+    }
+
+    const struct irq *const dp_irq = &r->irq[RAW_DP];
+    if (!(dp_irq->mi & MI_DP) || (dp_irq->after_ack & MI_DP) ||
+        !ordered(dp_irq->raw, dp_irq->ack) || !ordered(dp_irq->ack, e[GFX_POST]) ||
+        s[TERMINAL].current != end || r->pre_dp.current != end || s[SETTLED].current != end ||
+        (s[SETTLED].raw_after & (MI_DP | MI_SP)) || (s[SETTLED].status & DPC_ACTIVE))
+        failed |= BAD_DP;
+    if (!ordered(e[GFX_POST], e[GFX_TAKE]) || !ordered(s[RECEIVE].tick, e[GFX_TAKE]) ||
+        !ordered(e[GFX_TAKE], e[FIRST_TAKE]) || !ordered(e[FIRST_TAKE], e[SECOND_TAKE]))
+        failed |= BAD_QUEUE;
+    for (unsigned i = 0; i < FIELDS; ++i) {
+        const struct field *const f = fields + i;
+        const unsigned token = f->before ? 0 : i + 1;
+        if (!(f->mi & MI_VI) || (f->after_ack & MI_VI) || !ordered(f->raw, f->ack) ||
+            !ordered(f->ack, f->post) || f->offered != token || f->after != (f->before ? f->before : token))
+            failed |= BAD_QUEUE;
+    }
+    const struct field *const second = fields + 1;
+    if (r->first_token != 1 || (r->second_token != 2 && r->second_token != 3) ||
+        second->before != (r->second_token == 3 ? 1 : 0) ||
+        second->offered != (r->second_token == 3 ? 0 : 2) ||
+        (second->waiting && (!second->owner || second->graphics_depth)))
+        failed |= BAD_QUEUE;
+    return failed;
+}
+
 static void test(struct accu_result *result)
 {
     if (get_tv_type() != TV_NTSC) {
@@ -423,8 +499,6 @@ static void test(struct accu_result *result)
                     report.error |= r->error;
                     break;
                 }
-                if (r->pixel_errors || r->guard_errors)
-                    r->error |= BAD_RENDER;
                 ++report.count;
             }
     }
@@ -433,6 +507,11 @@ static void test(struct accu_result *result)
     *mi_mode = 0x800;
     *mi_mask = 0x441;
     fence();
+    for (unsigned i = 0; i < report.count; ++i) {
+        struct row *const r = &report.rows[i];
+        r->error |= score_row(r);
+        report.error |= r->error;
+    }
     report.ready = 1;
     data_cache_hit_writeback(&report, sizeof report);
     data_cache_hit_writeback(&report, sizeof report);
