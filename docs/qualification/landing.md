@@ -2,6 +2,38 @@
 
 [Qualification overview](../qualification.md) · [Test documentation](../development.md)
 
+## Indexed writeback spacing and pending-wrap observers
+
+Current main at `ad67912` and the full candidate stack at `6816354`
+used the pinned libdragon `e356bf3f56f7`, original NTSC N64 with
+Expansion Pak, direct SummerCart64 launch, four neutral controller
+responders, and the same isolated EEPROM image. The byte comparisons located every rebuild difference in the
+displayed Git revision and derived cartridge checksum for both
+the archived main image and the candidate that qualified #1361.
+
+| ROM | SHA-256 |
+| --- | --- |
+| Current-main hardware baseline | `17a927189258fadad7d8056d66856cbf9738bc2280c75b83db9f0c63ead3da44` |
+| Current-main rebuild | `0772b001aa15f06fb74f10b10baf4f9ab71c31559ea46bfa1ba41726f205d56b` |
+| Landing candidate | `4c1c284deb5c9f320cf8b468f1971afc556ee7b054e1efbc6c6ecff9bb4287d6` |
+
+The landing ROM matched all 1,066 shared test IDs in both the cold
+startup and warm `ALL` batches. Each candidate batch recorded 413
+matches, 145 timings in bounds, 293 observations, one expected fault,
+and 216 expected skips. The two additional rows are the on-demand
+#1361 indexed writeback test and #1511 late-poll observer. Both passed
+their targeted runs with complete raw packets. #381, #1025, and the
+reworked #1431 matched on both full runs. USB selection also completed
+for #24 and #524.
+
+OBS returned a 1×1 placeholder on the screenshot attempt. The README
+continues to use the existing verified captures. The landing archive
+under the candidate SHA-256 retains the ROMs, full USB transcripts,
+per-ID comparisons, and scoped raw packets.
+
+[Indexed writeback phase qualification](cache-writeback.md#fixed-vi-interrupt-phase)
+· [Pending-wrap observer qualification](rdp-commands.md#fixed-early-and-late-polling)
+
 ## ROM verdicts and timing placement on current main
 
 Unchanged `main` at `010f528` and the rebased candidate used libdragon
