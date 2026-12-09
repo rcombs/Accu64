@@ -2440,6 +2440,8 @@ existing IDs.
 python3 -B tools/check_rdp_second_yield.py report.bin --json decoded.json
 ```
 
+[Console qualification](qualification/graphics-scheduling.md#final-row-publication-after-a-live-second-yield-handoff)
+
 #### Reciprocal scanout origin at matched CURRENT
 
 Use ID 1476 for the VI_ORIGIN contrast.

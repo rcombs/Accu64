@@ -386,6 +386,65 @@ batches and the three prescribed shuffles.
 
 [Fixture and decoder](../rdp.md#textured-draw-z-mode-comparison)
 
+#### Final-row publication after a live second-yield handoff
+
+The original terminal-publication prototype passed all 32 arms in
+each of two cold direct SummerCart64 boots. Its archived version 6
+packets used test ID 1504. The port uses on-demand #1510 and version
+7 so the textured Z-mode version 6 packet retains its existing
+format. It keeps the MI-only, CURRENT, color and depth observers
+in separate reciprocal visits.
+
+An early port stopped after seven arms. In the large linear depth
+visit, the first positive word and raw MI.DP were both observed
+between Count 4,942,987 and 4,943,018. The MI reads bracketed the
+load and the transition. The ROM now rejects a sentinel load that
+is definitely after observed MI.DP and retains both brackets when
+the transition and changed value share a sample. The separate
+CURRENT visit requires non-overlapping terminal and DP brackets.
+
+The revised ROM from `7a030b3`, SHA-256
+`117c113f78e90851f2b3b9ebbefe8715e53f9be2a236626666fa8c14b460d706`,
+passed standalone `RUN 1510` with all 32 arms. It used direct
+SummerCart64 boot on the original NTSC N64, an Expansion Pak, four
+neutral controllers and the same isolated 4 Kbit EEPROM image as
+the control. The control ROM was `55c43ec`, SHA-256
+`034bed9f41cbb759a0c4c27d2967b5e907babbd86b5786803ca0d8314e6afcad`.
+
+The cold batch and both warm `ALL` batches matched all 1,065
+existing outcomes. Both `SHUFFLE 1` runs also matched. The
+`SHUFFLE 3735928559` batch reported an unexpected #590 EEPROM
+quick-writeback I/O failure (`DIFFERENT 1`) while the new test had
+its planned on-demand skip. Every batch retained nine #381
+yield-tail observations.
+
+The targeted run after all default batches passed all 32 #1510 arms
+with ROM failure mask zero. The final-SP-to-DP brackets were
+separated by at least 2,930,234 Count between the large and short
+lists, and by at least 30,581 Count between a surface observer
+and MI alone. `RUN 1475` matched on all 46 arms and
+`RUN 1477 z-mode` on all 96. Full USB text and the three raw
+packets are retained under the tested ROM hash. The #1510 raw
+packet SHA-256 is
+`eb466ee3414574138611c84de9b44125871480ef4af85676a49fffdd59923cf8`.
+
+Stock `main` passed the full shuffle sequence and 20 targeted #590
+runs. The same seed puts #590 at position 868 on stock `main` and
+position 48 with the new registry. A matched-order control built from
+`main` used a skipped dummy #1510 entry and contained no terminal
+publication implementation. Its resident instructions and SI overlay
+were byte-identical to the candidate's. The only changed legacy overlay
+contained the on-demand second-yield probes, which did not run in
+these batches.
+
+The matched-order control ROM
+`75187386b561e96f5e558ee66a81da6e21e81844600c91524b37797c78d1e813`
+reproduced #590 `DIFFERENT 1` at the same seed. All verdicts matched
+the candidate by ID through that shuffle. The failure remains in both
+transcripts. The exact failed EEPROM exchange was not captured.
+
+[Fixture and decoder](../rdp.md#final-row-publication-after-a-live-second-yield-handoff)
+
 #### START_GCLK at matched CURRENT
 
 The host decoder rechecked the archived cold `4f59c675`
