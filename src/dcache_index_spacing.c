@@ -7,7 +7,7 @@
 #include <string.h>
 
 enum {
-    VISITS = 2, MODES = 2, GAPS = 5, BURSTS = 2, SUFFIXES = 2, VARIANTS = 2,
+    VISITS = 2, MODES = 2, GAPS = 5, BURSTS = 5, SUFFIXES = 2, VARIANTS = 2,
     LINE_WORDS = INDEX_SPACING_LINE_BYTES / 4, DATA_WORD = INDEX_SPACING_DATA_OFFSET / 4,
     CODE_WORD = INDEX_SPACING_CODE_OFFSET / 4, DISTINCT_WORD = INDEX_SPACING_READ_OFFSET / 4,
     BODY_WORDS = INDEX_SPACING_BODY_WORDS, ARMS_PER_MODE = GAPS * BURSTS * SUFFIXES * VARIANTS,
@@ -28,7 +28,9 @@ static const struct issue_bounds { int16_t min, max; } dirty_gap_delta[MODES][GA
     {{0, 0}, {-1, 1}, {-1, 1}, {-1, 2}, {57, 62}},
     {{0, 0}, {-6, 6}, {-5, 5}, {-3, 3}, {26, 40}},
 };
-static const unsigned populations[BURSTS] = {2, INDEX_SPACING_LINES};
+/* Keep the original small-data object so timing-sensitive resident state
+ * in other overlays stays at the same cache indices. */
+static const unsigned populations[] = {2, INDEX_SPACING_LINES};
 static volatile uint32_t *const vi = (void *)0xa4400000u;
 #define SCANOUT ACCU_SCRATCH_ARRAY(beam_counter_scanout, uint16_t)
 #define DISTINCT_TAG UINT32_C(0x4b852c3d)
@@ -135,7 +137,7 @@ static uint32_t neighbor(unsigned index, unsigned word)
     return GUARD_TAG ^ (index << 8) ^ word;
 }
 
-static void prepare_data(void)
+static void prepare_data(unsigned burst, bool dirty)
 {
     data_cache_hit_writeback_invalidate(accu_dcache_scratch + BEFORE,
                                         (AFTER - BEFORE + 1) * sizeof(uint32_t));
@@ -145,7 +147,8 @@ static void prepare_data(void)
     ram[AFTER] = ~GUARD_TAG;
     ram[DISTINCT_WORD] = DISTINCT_TAG;
     for (unsigned i = 0; i <= INDEX_SPACING_LINES; ++i) {
-        ram[DATA_WORD + i * LINE_WORDS] = INDEX_SPACING_INITIAL | i;
+        const bool matched_clean = !dirty && i >= INDEX_SPACING_LINES - burst && i < INDEX_SPACING_LINES;
+        ram[DATA_WORD + i * LINE_WORDS] = (matched_clean ? INDEX_SPACING_DIRTY : INDEX_SPACING_INITIAL) | i;
         for (unsigned w = 1; w < LINE_WORDS; ++w)
             ram[DATA_WORD + i * LINE_WORDS + w] = neighbor(i, w);
     }
@@ -194,6 +197,24 @@ static int32_t issue_delta(volatile const struct timing *base, volatile const st
            (int32_t)(base->issue_end - base->issue_begin);
 }
 
+static bool admission_in_bounds(volatile const struct sample *sample, int32_t issue)
+{
+    switch (sample->burst) {
+    case 1: return issue >= 1 && issue <= 3;
+    case 2: return issue >= 3 && issue <= 5;
+    case 3: return issue >= 4 && issue <= 8;
+    case 4:
+        if (sample->spacing == 0)
+            return issue >= 8 && issue <= 12;
+        if (sample->visible && sample->spacing == 4)
+            return issue >= 19 && issue <= 23;
+        return issue >= 6 && issue <= 10;
+    default:
+        return sample->visible || sample->spacing != INDEX_SPACING_MAX_GAP ||
+               (issue >= 31 && issue <= 33);
+    }
+}
+
 static uint32_t score_pair(volatile const struct sample *first, volatile const struct sample *second)
 {
     volatile const struct timing *clean = first->dirty ? &second->time : &first->time;
@@ -203,14 +224,12 @@ static uint32_t score_pair(volatile const struct sample *first, volatile const s
         return BAD_PAIR_PHASE;
 
     const int32_t issue = issue_delta(clean, dirty);
-    const bool small_burst = first->burst == populations[0];
-    const bool blank_recovery = !first->visible && first->spacing == INDEX_SPACING_MAX_GAP;
+    const bool legacy_suffix = first->burst == 2 || first->burst == INDEX_SPACING_LINES;
     const int32_t ordered = (int32_t)(dirty->order_end - dirty->order_begin) -
                             (int32_t)(clean->order_end - clean->order_begin);
     const bool same_final_sync = dirty->sync_end - dirty->order_end == clean->sync_end - clean->order_end;
-    return (small_burst && (issue < 3 || issue > 5)) ||
-           (!small_burst && blank_recovery && (issue < 31 || issue > 33)) ||
-           ordered < -1 || ordered > 2 || !same_final_sync ? BAD_TIMING : 0;
+    return !admission_in_bounds(first, issue) ||
+           (legacy_suffix && (ordered < -1 || ordered > 2)) || !same_final_sync ? BAD_TIMING : 0;
 }
 
 static uint32_t score_spacing(volatile const struct sample *zero, volatile const struct sample *sample,
@@ -233,7 +252,7 @@ static uint32_t score_spacing_group(volatile struct sample *group, bool reverse)
     const unsigned per_gap = BURSTS * SUFFIXES * VARIANTS;
     uint32_t failures = 0;
     for (unsigned gap = 1; gap < GAPS; ++gap)
-        for (unsigned arm = per_gap / BURSTS; arm < per_gap; ++arm) {
+        for (unsigned arm = per_gap - SUFFIXES * VARIANTS; arm < per_gap; ++arm) {
             const unsigned spaced_arm = gap * per_gap + arm;
             volatile const struct sample *zero = &group[reverse ? ARMS_PER_MODE - 1 - arm : arm];
             volatile struct sample *s = &group[reverse ? ARMS_PER_MODE - 1 - spaced_arm : spaced_arm];
@@ -246,10 +265,11 @@ static uint32_t score_spacing_group(volatile struct sample *group, bool reverse)
 
 static void measure(volatile struct sample *s)
 {
-    prepare_data();
+    prepare_data(s->burst, s->dirty);
     const uint32_t *entry = prepare_code(s->spacing);
     spacing_runner *const run = (void *)ACCU_SCRATCH(index_spacing_runner);
-    const unsigned args = (s->dirty ? s->burst : 0) | (s->read ? INDEX_SPACING_READ_FLAG : 0);
+    const unsigned args = s->burst | (s->dirty ? INDEX_SPACING_DIRTY_FLAG : 0) |
+                          (s->read ? INDEX_SPACING_READ_FLAG : 0);
     s->before = devices();
     if (!quiet(s->before, s->visible) || reg(0xa430000cu) != MI_VI) {
         s->errors = BAD_DEVICE;
@@ -308,7 +328,7 @@ static void accu_index_spacing(struct accu_result *result)
     data_cache_hit_writeback_invalidate(report, sizeof *report);
     volatile struct spacing_report *p = UncachedAddr(report);
     p->magic = 0x49585331;
-    p->version = 3;
+    p->version = 4;
     p->target = PhysicalAddr(accu_dcache_scratch + DATA_WORD);
     p->distinct = PhysicalAddr(accu_dcache_scratch + DISTINCT_WORD);
     p->code = PhysicalAddr(accu_dcache_scratch + CODE_WORD);
@@ -336,7 +356,8 @@ static void accu_index_spacing(struct accu_result *result)
                 s->visible = visible;
                 s->dirty = arm % VARIANTS;
                 s->read = arm / VARIANTS % SUFFIXES;
-                s->burst = populations[population];
+                s->burst = population == 1 || population == BURSTS - 1 ?
+                           populations[population == BURSTS - 1] : population + 1;
                 s->spacing = clocks[gap];
                 measure(s);
                 if ((n & 1) && !s->errors && !s[-1].errors)

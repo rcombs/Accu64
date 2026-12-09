@@ -7,10 +7,11 @@
     .type accu_index_spacing_runner,@object
 accu_index_spacing_runner:
     /* a0 cache lines, a1 uncached trace, a2 warmed generated body.
-       a3 packs the dirty count and the ordered-read flag.
+       a3 packs the selected line count, dirty flag and ordered-read flag.
        Use registers only until invalidation is checked. */
     li      $v1,INDEX_SPACING_BEAM_DELAY
     andi    $t6,$a3,0xff
+    andi    $t4,$a3,INDEX_SPACING_DIRTY_FLAG
     andi    $a3,$a3,INDEX_SPACING_READ_FLAG
     beqz    $a3,select_order
      lui    $t0,0x2000
@@ -36,23 +37,28 @@ prime:
     sync
     lw      $t2,0($t0)
     ori     $t3,$t1,INDEX_SPACING_INITIAL
+    sltiu   $t5,$t1,INDEX_SPACING_LINES
+    beqz    $t5,prime_backing
+     move   $t7,$t3
+    sltu    $t5,$t1,$t6
+    bnez    $t5,prime_backing
+     nop
+    ori     $t7,$t1,INDEX_SPACING_DIRTY
+    bnez    $t4,prime_backing
+     nop
+    move    $t3,$t7
+prime_backing:
     xor     $t2,$t2,$t3
     or      $t9,$t9,$t2
-    sltiu   $t2,$t1,INDEX_SPACING_LINES
-    beqz    $t2,check_prime
+    beq     $t3,$t7,check_prime
      nop
-    sltu    $t2,$t1,$t6
-    bnez    $t2,check_prime
-     nop
-    ori     $t3,$t1,INDEX_SPACING_DIRTY
-    sw      $t3,0($t0)
+    sw      $t7,0($t0)
 check_prime:
     lw      $t2,0($t0)
-    xor     $t2,$t2,$t3
+    xor     $t2,$t2,$t7
     or      $t9,$t9,$t2
-    or      $t3,$t0,$t8
-    lw      $t2,0($t3)
-    ori     $t3,$t1,INDEX_SPACING_INITIAL
+    or      $t5,$t0,$t8
+    lw      $t2,0($t5)
     xor     $t2,$t2,$t3
     or      $t9,$t9,$t2
     addiu   $t1,$t1,1

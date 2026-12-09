@@ -8,7 +8,7 @@ import struct
 
 HEADER = struct.Struct(">8I")
 ROW = struct.Struct(">39I")
-ROWS = 160
+ROWS = {1: 160, 2: 160, 3: 160, 4: 400}
 TIMING_FAILURE = 0x100
 PAIR_PHASE_FAILURE = 0x80
 TIMES = (
@@ -26,18 +26,21 @@ def diff(after, before):
 
 def decode(path):
     packet = path.read_bytes()
-    if len(packet) != HEADER.size + ROWS * ROW.size:
+    if len(packet) < HEADER.size:
         raise ValueError(f"{path}: incorrect transcript size")
     magic, version, count, failures, target, distinct, code, origin = HEADER.unpack_from(packet)
-    if magic != 0x49585331 or version not in (1, 2, 3) or count > ROWS:
+    if magic != 0x49585331 or version not in ROWS or count > ROWS[version]:
         raise ValueError(f"{path}: invalid header")
+    rows = ROWS[version]
+    if len(packet) != HEADER.size + rows * ROW.size:
+        raise ValueError(f"{path}: incorrect transcript size")
     samples = []
     for i in range(count):
         fields = ROW.unpack_from(packet, HEADER.size + i * ROW.size)
         sequence, visible, spacing, burst, read, dirty, errors = fields[:7]
-        visit = i // (ROWS // 2)
+        visit = i // (rows // 2)
         t = dict(zip(TIMES, fields[7:21]))
-        if version == 3:
+        if version >= 3:
             t["line_at_arm"] = t.pop("line_before")
             t["line_after_order"] = t.pop("line_after")
         before = dict(zip(DEVICES, fields[21:30]))
@@ -61,7 +64,7 @@ def decode(path):
                             issue_age=issue_age, order_age=order_age, raw=t, before=before, after=after,
                             timing=timing, valid=issue_valid and order_valid,
                             issue_valid=issue_valid, order_valid=order_valid))
-    return dict(path=str(path), version=version, failures=failures, complete=count == ROWS,
+    return dict(path=str(path), version=version, failures=failures, complete=count == rows,
                 addresses=dict(target=target, distinct=distinct, code=code, origin=origin),
                 samples=samples)
 
@@ -86,7 +89,7 @@ def contrast(terms):
 def comparisons(samples):
     index = {(s["visit"], s["visible"], s["burst_lines"], s["ordered_read"],
               s["spacing_clocks"], s["dirty"]): s for s in samples}
-    pairs, spacing, read_vs_sync = [], [], []
+    pairs, spacing, read_vs_sync, extra_line = [], [], [], []
     for key, dirty in index.items():
         visit, visible, burst, read, gap, is_dirty = key
         fields = dict(visit=visit, visible=visible, burst_lines=burst,
@@ -96,13 +99,17 @@ def comparisons(samples):
         clean = index[(*key[:-1], False)]
         terms = [(dirty, 1), (clean, -1)]
         pairs.append(fields | contrast(terms))
+        previous = (visit, visible, burst - 1, read, gap)
+        if burst <= 4 and (*previous, True) in index and (*previous, False) in index:
+            extra_line.append(fields | contrast(terms + [(index[(*previous, True)], -1), (index[(*previous, False)], 1)]))
         zero = (visit, visible, burst, read, 0)
         if gap and (*zero, True) in index and (*zero, False) in index:
             spacing.append(fields | contrast(terms + [(index[(*zero, True)], -1), (index[(*zero, False)], 1)]))
         sync = (visit, visible, burst, False, gap)
         if read and (*sync, True) in index and (*sync, False) in index:
             read_vs_sync.append(fields | contrast(terms + [(index[(*sync, True)], -1), (index[(*sync, False)], 1)]))
-    return dict(dirty_minus_clean=pairs, spacing_minus_zero=spacing, distinct_read_minus_sync=read_vs_sync)
+    return dict(dirty_minus_clean=pairs, extra_dirty_line=extra_line, spacing_minus_zero=spacing,
+                distinct_read_minus_sync=read_vs_sync)
 
 
 def reference_errors(candidates, references):
