@@ -499,6 +499,52 @@ candidate SHA-256 retains the exact ROMs, full USB transcripts, both
 sets of raw packets, live catalogs, order evidence and the host
 suite. The host suite ran 96 cases, with three skips and no failures.
 
+##### Fixed END schedule table and ROM scoring
+
+The updated candidate `cc1349d`, ROM SHA-256
+`38682d1974159b050ea93e53361d918ebcc34d09d2909d7d8e1efa8924dfbbe3`,
+used the same original N64, Expansion Pak, direct SummerCart64 boot,
+four neutral ports and isolated EEPROM image as the archived main
+`e06dfdc` runs above. The SDK and default build settings matched.
+
+All 1,065 shared outcomes matched main in the cold batch, both
+warm `ALL` batches and all three shuffled batches. The live
+registry reproduced all 1,066 positions of the original
+`SHUFFLE 3735928559` order. #590 completed its writeback and #1153
+matched with its cached schedule at `80277000` in every batch.
+
+| Targeted run on exact candidate | ROM result | Arms |
+| --- | --- | ---: |
+| `RUN 1475` | `MATCH` | 46 |
+| `RUN 1476` | `MATCH` | 78 |
+| `RUN 1477` | `MATCH` | 142 |
+| `RUN 1477 z-mode` | `MATCH` | 96 |
+| `RUN 1510` | `MATCH` | 32 |
+
+The #1475–#1477 packets identify ROM scoring with bit 1 in the ready
+word. Their hardware verdicts agreed with the earlier packet
+checks on every captured arm. The decoder still reads the older
+captures and retains the cross-run research comparisons.
+
+The shifted-stack diagnostic, ROM SHA-256
+`e974b9ecf03704dc0e939eb0d47f2f7cbbc43dcae68fbc62304e6619a87932da`,
+increased the runner's frame by the original 1,048 bytes. Its
+explicit replay matched all 1,066 archived positions and every
+shared outcome. #1153 still used `80277000` and matched. #590
+completed its writeback at 78,182 Count.
+
+On the same diagnostic ROM, a separate `RUN 1477 z-mode` flipped
+one bit in the first-lobe color guard after measurement. The ROM
+completed all 96 arms and recorded `DIFFERENT 0x20`. The raw packet
+retains the mutated guard, the arm's error bit and the same result
+mask. The host decoder exported the evidence with no local
+functional verdict.
+
+The validation archive under the candidate SHA-256 retains both
+ROMs, full USB transcripts, packet summaries, the original and
+replayed order, stack-frame evidence, host tests and source
+patches. The host suite ran 96 cases, with three skips and no failures.
+
 #### START_GCLK at matched CURRENT
 
 The host decoder rechecked the archived cold `4f59c675`
