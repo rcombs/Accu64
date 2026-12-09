@@ -1,4 +1,5 @@
 #include "memory_map.h"
+#include "dcache_index_spacing.h"
 #include "probe_capture.h"
 #include "rdram_fixtures.h"
 #include "rdp_test.h"
@@ -112,6 +113,7 @@ uint32_t accu_memory_map_argument(void)
 bool accu_memory_map_select(unsigned id, uint32_t address)
 {
     if (!address ||
+        (id == ACCU_INDEX_SPACING_ID && address == ACCU_INDEX_SPACING_PHASE_MODE) ||
         (id == ACCU_DCACHE_ZERO_FIRST_STORE && address == ACCU_KSEG1_DWELL_MODE) ||
         (id == ACCU_SP_CPU_ISSUER && address == ACCU_SP_READ_PHASE_MODE) ||
         (id == ACCU_RDRAM_MODE_MANUAL && address == ACCU_RDRAM_MODE_ROUTE) ||

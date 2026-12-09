@@ -42,6 +42,6 @@
 #define IX_TIMING_BYTES 56
 
 #ifndef __ASSEMBLER__
-enum { ACCU_INDEX_SPACING_ID = 1361 };
+enum { ACCU_INDEX_SPACING_ID = 1361, ACCU_INDEX_SPACING_PHASE_MODE = 1 };
 #endif
 #endif

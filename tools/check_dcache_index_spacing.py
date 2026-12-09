@@ -8,7 +8,10 @@ import struct
 
 HEADER = struct.Struct(">8I")
 ROW = struct.Struct(">39I")
-ROWS = {1: 160, 2: 160, 3: 160, 4: 400}
+PHASE_OFFSETS = (-24, -12, 0, 12, 24)
+PHASE_ROWS_PER_OFFSET = 16
+PHASE_ROWS = 4 * len(PHASE_OFFSETS) * PHASE_ROWS_PER_OFFSET
+ROWS = {1: 160, 2: 160, 3: 160, 4: 400, 5: PHASE_ROWS}
 TIMING_FAILURE = 0x100
 PAIR_PHASE_FAILURE = 0x80
 TIMES = (
@@ -39,6 +42,10 @@ def decode(path):
         fields = ROW.unpack_from(packet, HEADER.size + i * ROW.size)
         sequence, visible, spacing, burst, read, dirty, errors = fields[:7]
         visit = i // (rows // 2)
+        phase = 0
+        if version == 5:
+            order = i % (PHASE_ROWS // 2) // PHASE_ROWS_PER_OFFSET % len(PHASE_OFFSETS)
+            phase = PHASE_OFFSETS[order if visit == 0 else len(PHASE_OFFSETS) - 1 - order]
         t = dict(zip(TIMES, fields[7:21]))
         if version >= 3:
             t["line_at_arm"] = t.pop("line_before")
@@ -61,7 +68,9 @@ def decode(path):
         order_valid = measured and not errors & (PAIR_PHASE_FAILURE | 0x20)
         samples.append(dict(sequence=sequence, visit=visit, visible=bool(visible), spacing_clocks=spacing,
                             burst_lines=burst, ordered_read=bool(read), dirty=bool(dirty), errors=errors,
-                            issue_age=issue_age, order_age=order_age, raw=t, before=before, after=after,
+                            phase_offset=phase, issue_age=issue_age, order_age=order_age,
+                            ip2_edge=[t["edge_before"], t["edge_after"]] if version >= 3 else None,
+                            raw=t, before=before, after=after,
                             timing=timing, valid=issue_valid and order_valid,
                             issue_valid=issue_valid, order_valid=order_valid))
     return dict(path=str(path), version=version, failures=failures, complete=count == rows,
@@ -87,34 +96,58 @@ def contrast(terms):
 
 
 def comparisons(samples):
-    index = {(s["visit"], s["visible"], s["burst_lines"], s["ordered_read"],
+    index = {(s["visit"], s["phase_offset"], s["visible"], s["burst_lines"], s["ordered_read"],
               s["spacing_clocks"], s["dirty"]): s for s in samples}
     pairs, spacing, read_vs_sync, extra_line = [], [], [], []
     for key, dirty in index.items():
-        visit, visible, burst, read, gap, is_dirty = key
-        fields = dict(visit=visit, visible=visible, burst_lines=burst,
+        visit, phase, visible, burst, read, gap, is_dirty = key
+        fields = dict(visit=visit, phase_offset=phase, visible=visible, burst_lines=burst,
                       ordered_read=read, spacing_clocks=gap)
         if not is_dirty or (*key[:-1], False) not in index:
             continue
         clean = index[(*key[:-1], False)]
         terms = [(dirty, 1), (clean, -1)]
         pairs.append(fields | contrast(terms))
-        previous = (visit, visible, burst - 1, read, gap)
+        previous = (visit, phase, visible, burst - 1, read, gap)
         if burst <= 4 and (*previous, True) in index and (*previous, False) in index:
             extra_line.append(fields | contrast(terms + [(index[(*previous, True)], -1), (index[(*previous, False)], 1)]))
-        zero = (visit, visible, burst, read, 0)
+        zero = (visit, phase, visible, burst, read, 0)
         if gap and (*zero, True) in index and (*zero, False) in index:
             spacing.append(fields | contrast(terms + [(index[(*zero, True)], -1), (index[(*zero, False)], 1)]))
-        sync = (visit, visible, burst, False, gap)
+        sync = (visit, phase, visible, burst, False, gap)
         if read and (*sync, True) in index and (*sync, False) in index:
             read_vs_sync.append(fields | contrast(terms + [(index[(*sync, True)], -1), (index[(*sync, False)], 1)]))
     return dict(dirty_minus_clean=pairs, extra_dirty_line=extra_line, spacing_minus_zero=spacing,
                 distinct_read_minus_sync=read_vs_sync)
 
 
+def phase_comparisons(pairs):
+    dimensions = ("visit", "burst_lines", "ordered_read", "spacing_clocks")
+    index = {(tuple(p[k] for k in dimensions), p["phase_offset"], p["visible"]): p for p in pairs}
+
+    def delta(pair, control):
+        return dict(sequences=pair["sequences"], control_sequences=control["sequences"],
+                    issue_age=pair["issue_age"], control_issue_age=control["issue_age"],
+                    order_age=pair["order_age"], control_order_age=control["order_age"],
+                    signed={m: pair["signed"][m] - control["signed"][m] for m in METRICS})
+
+    phase_minus_nominal, visible_minus_blank = [], []
+    for (key, phase, visible), pair in index.items():
+        fields = dict(zip(dimensions, key, strict=True)) | dict(phase_offset=phase, visible=visible)
+        if phase and (control := index.get((key, 0, visible))):
+            phase_minus_nominal.append(fields | delta(pair, control) |
+                                       dict(matched=pair["matched"] and control["matched"]))
+        if visible and (control := index.get((key, phase, False))):
+            visible_minus_blank.append(fields | delta(pair, control) |
+                                       dict(matched=pair["matched"] and control["matched"] and
+                                            intersection([pair, control], "issue_age") is not None and
+                                            intersection([pair, control], "order_age") is not None))
+    return dict(phase_minus_nominal=phase_minus_nominal, visible_minus_blank=visible_minus_blank)
+
+
 def reference_errors(candidates, references):
     """Compare to every valid physical interval that overlaps both timing anchors."""
-    dimensions = ("visible", "burst_lines", "ordered_read", "spacing_clocks")
+    dimensions = ("phase_offset", "visible", "burst_lines", "ordered_read", "spacing_clocks")
     matches = []
     for candidate in candidates:
         key = tuple(candidate[d] for d in dimensions)
@@ -138,6 +171,8 @@ def main():
     args = parser.parse_args()
     out = decode(args.packet)
     out.update(comparisons(out["samples"]))
+    if out["version"] == 5:
+        out.update(phase_comparisons(out["dirty_minus_clean"]))
     if args.reference:
         references = []
         for p in args.reference:
