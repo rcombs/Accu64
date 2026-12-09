@@ -30,9 +30,13 @@ address-bus transaction.
 
 ## Sample screenshots
 
+Captured from an original N64 over SummerCart64 USB and enlarged 2×
+with nearest-neighbor scaling.
+[Capture your own screenshots](docs/results.md#capture-the-framebuffer-over-usb)
+
 ![Accu64 summary on an original N64](docs/screenshots/console-summary.png)
 
-![Accu64 results on an original N64, page 1 of 91](docs/screenshots/console-results.png)
+![Accu64 results on an original N64, page 1](docs/screenshots/console-results.png)
 
 ## What it tests
 

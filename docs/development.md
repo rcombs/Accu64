@@ -167,6 +167,7 @@ apply until reset. Send the configuration commands before starting a batch.
 | `CONFIG CPU_TRAVERSAL 1` | Add CPU traversal diagnostic 1018. |
 | `CONFIG RDP_LATE_SP 1` | Replace test 1157 with the late-SP retirement diagnostic 1162. Use `2` to add its Z-update control. |
 | `CONFIG RDP_TERMINAL_OWNER 1` | Add terminal ownership diagnostic 1163. |
+| `SCREENSHOT` | Send the current menu or results framebuffer as a [USB screenshot](results.md#capture-the-framebuffer-over-usb). |
 
 Set a diagnostic to `0` to restore its default coverage. `LIST` shows the
 active catalog. Use `ALL` or `FAST` to run a batch with the current settings.

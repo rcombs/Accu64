@@ -19,6 +19,31 @@ result pages. Startup observations retain the original boot snapshot on reruns.
 
 ![Timing detail on an original N64](screenshots/console-timing.png)
 
+## Capture the framebuffer over USB
+
+Connect the SummerCart64 to your computer over USB and open its debug
+console from the directory where you want to save screenshots.
+[SummerCart64 deployer setup](https://github.com/Polprzewodnikowy/SummerCart64/blob/v2.20.2/docs/00_quick_startup_guide.md#developer-mode-uploading-roms-from-the-pc-and-more)
+
+```sh
+sc64deployer debug --no-writeback
+```
+
+Once the summary or menu appears, type `SCREENSHOT` and press Enter.
+The deployer saves a 320×240 PNG in the current directory and prints its
+filename. The PNG contains Accu64's framebuffer pixels before video
+filtering and works without OBS or a capture card. The command is
+serviced while the menu and results screens are active, between test runs.
+If you cannot see the display, keep the debug console open during a run
+and wait for the `ACCU64/1 END` line before requesting a screenshot.
+
+During automatic paging, send `SCREENSHOT` while the desired page is
+visible. Use the D-pad to stop paging and select a results page. To
+capture the detail screen for a specific test, send `SHOW <id>` followed
+by `SCREENSHOT`, waiting for the PNG before sending further commands.
+`SHOW` selects an existing result, and `RUN <id>` measures it again.
+The native PNG can be passed directly to `tools/decode.py`.
+
 ## Export and decode
 
 The screen, cartridge USB text, and RDRAM export use the same batch
