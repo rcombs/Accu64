@@ -2685,6 +2685,16 @@ raw DP can be observed separately.
 python3 tools/check_rdp_pending_wrap.py report.bin --summary
 ```
 
+Version 3 appends the existing unscored empty-old wrap warmup
+to the numbered trials in both profiles. Sequence zero retains the
+yielded and resumed SP snapshots, the DPC tuples and raw MI at
+CUT and SETTLED, and the raw DP event when observed. On a poll
+timeout, SETTLED records the final poll even when completion and
+raw DP are still absent. Setup 3 keeps the warmup with zero
+numbered trials. Setup 1 or 2 reports the entry state and a null
+warmup. The decoder still reads the historical version 1 and 2
+packets.
+
 The ROM checks the command addresses and hashes, offered register
 values and Count apertures, and the matching pre-release state.
 Both GCLK readbacks are eligible at the cut. The ROM checks each
