@@ -1776,27 +1776,31 @@ __attribute__((cold)) static bool wrap_trial(struct live_wrap_run *out, bool wra
                              next + 4 * (PACED_COMMAND_WORDS - WRAP_HEAD_WORDS)};
     yield_end = ends[2];
     accu_rsp_yield_paced_offers(starts, ends);
-    struct yield_run r = {0};
-    struct yield_poll p = {.out = &r};
-    if (!begin_yield(&p, wrap_base - 8, true)) {
+    /* Reuse the fixed yield workspace for the producer and interrupt
+     * observer until the renderer drain has finished. */
+    struct yield_run *const r = &yield_work.runs[0][0];
+    struct yield_poll *const p = &yield_work.poll;
+    memset(r, 0, sizeof *r);
+    *p = (struct yield_poll){.out = r};
+    if (!begin_yield(p, wrap_base - 8, true)) {
         out->failed |= WRAP_SETUP;
         return false;
     }
-    out->beam = r.beam;
-    out->ai[0] = r.ai_launch;
+    out->beam = r->beam;
+    out->ai[0] = r->ai_launch;
     for (unsigned i = 0; i < YIELD_EVENTS; ++i) {
         const bool audio = i & 1, final = i == YIELD_EVENTS - 1;
-        preempt_at(&p, schedule[i]);
-        preempt_release(&p, i, entry[i], !audio && !final);
+        preempt_at(p, schedule[i]);
+        preempt_release(p, i, entry[i], !audio && !final);
         const uint32_t limit = final ? TICKS_FROM_MS(30) : schedule[i + 1] - 400;
-        if (!preempt_sp(&p, i, limit)) {
-            out->sp[i].release = r.release[i];
+        if (!preempt_sp(p, i, limit)) {
+            out->sp[i].release = r->release[i];
             out->failed |= WRAP_SP;
             return false;
         }
-        const struct yield_edge *e = &r.sp[i];
-        out->sp[i] = (struct wrap_sp){r.release[i], e->tick, e->pc, e->status, e->mi, e->after_ack};
-        out->edge[i] = wrap_snapshot(p.start);
+        const struct yield_edge *e = &r->sp[i];
+        out->sp[i] = (struct wrap_sp){r->release[i], e->tick, e->pc, e->status, e->mi, e->after_ack};
+        out->edge[i] = wrap_snapshot(p->start);
         if (!preempt_edge(e, audio ? 0x043 : final ? 0x243 : 0x3c3,
                           audio ? RSP_AUDIO_HALT : final ? RSP_GFX_PACED_HALT : RSP_GFX_PACED_RESUME))
             out->failed |= WRAP_SP;
@@ -1821,13 +1825,13 @@ __attribute__((cold)) static bool wrap_trial(struct live_wrap_run *out, bool wra
             (!wrapped && (s->start != wrap_base || (s->status & START_VALID))))
             out->failed |= WRAP_PENDING;
     }
-    if (r.dp.tick.hi) {
-        out->dp = r.dp.tick;
-        out->ack = (struct rdp_vi_bracket){r.dp.service_lo, r.dp.ack};
-        out->after_ack = r.dp.after_ack;
+    if (r->dp.tick.hi) {
+        out->dp = r->dp.tick;
+        out->ack = (struct rdp_vi_bracket){r->dp.service_lo, r->dp.ack};
+        out->after_ack = r->dp.after_ack;
         out->failed |= WRAP_DP;
     } else {
-        wrap_drain(out, &p, next, ends[2]);
+        wrap_drain(out, p, next, ends[2]);
     }
     if (!out->handoff.tick.hi || out->handoff.start != (wrapped ? next : wrap_base))
         out->failed |= WRAP_HANDOFF;
