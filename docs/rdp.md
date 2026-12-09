@@ -682,6 +682,19 @@ into halfline 192, and the first beam read after the timed sequence.
 Visible and H_START-zero visits use #1157's 320-wide RGBA16 NTSC mode.
 The second visit reverses the order.
 
+In repeated mode, the END offer scheduled for release +192 Count
+also has one-read visits for CURRENT, SP_DRAM_ADDR, SP_RD_LEN,
+SP_STATUS, all three DMEM tags, and the RSP's remaining-round counter.
+The read follows the END write
+and shares its nominal deadline. At +512 Count after that planned
+END, separate STATUS, tag, and counter visits accompany the existing
+CURRENT, DRAM_ADDR, and RD_LEN visits. The RSP overwrites the same DMEM
+addresses with the same data on every iteration. A new tag confirms
+publication by its read aperture. The RSP already updates the
+remaining-round counter immediately after polling each DMA to idle.
+It records completed loop iterations, and the SP register brackets
+show progress through the current descriptor independently.
+
 The cursor and DMEM tag samples are collected in separate executions.
 A tag records the word returned to the CPU during that read's aperture.
 The test extends END with a separate FullSync and checks raw MI.DP and
@@ -698,8 +711,10 @@ observations keep their own Count brackets.
 
 [The decoder](../tools/check_rdp_mapped_sp_phase.py) retains absolute
 Count and signed intervals relative to the actual END, SP release,
-and VI edge brackets. It groups register and tag observations with
-the nearest or intersecting CURRENT samples. Use `--check-timing`
+and VI edge brackets. It reports which repeated-mode samples intersect
+the corresponding CURRENT aperture and retains the unmatched reads.
+It also accepts version 2 packets from the original single-read
+milestone sweep. Use `--check-timing`
 to require the ROM's timing score as well as its functional checks.
 [Console qualification](qualification/rdp-commands.md#mapped-nop-fetch-during-a-single-sp-read)
 
