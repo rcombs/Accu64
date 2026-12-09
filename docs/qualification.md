@@ -6195,6 +6195,80 @@ The archive indexed by the qualified ROM SHA-256 retains
 the exact ROM, raw wire, decoded intervals and emulator
 component receipts.
 
+## Mapped NOP fetch during a single SP read
+
+The two scoped cold boots of ROM
+`54a977dc8670642d9fd7aab5966d4ebe3681d7922d6a0c28162486cf5145b9bd`
+passed all 936 visits each. The setup was the original NTSC N64 with an
+Expansion Pak, direct SummerCart64 USB launch, four neutral controller
+responders and libdragon `e356bf3f56f7`. Both boots measured 5.030 s
+with the relay off. Each pre-FullSync raw MI.DP sample was clear.
+The separate FullSync published DP, the guest acknowledged DP and
+each active SP BREAK independently, and the command, source, DMEM
+and guard checks passed.
+
+The single-read milestone sweep used a first END nominally 96 Count
+before SP release. The table pools the actual release-relative read
+brackets where each cursor value was returned. The +320 row includes
+the early apertures through the nominal +52 visit.
+
+| SP_DRAM_ADDR relative to source | H_START zero | Visible H_START |
+| --- | ---: | ---: |
+| +128 bytes | +15…+42 Count | +12…+37 Count |
+| +256 bytes | +30…+57 Count | +27…+51 Count |
+| +320 bytes | +42…+64 Count | +40…+67 Count |
+
+The separately sampled RD_LEN returned `0B8`, `038` and finally
+`FF8`. At the nominal +16 cut, STATUS showed BUSY and the independent
+tag loads started as early as +12 Count. They returned all three new
+tags with closing bounds up to +82 Count. The wider CPU DMEM reads
+include the DMA drain. Separate CURRENT reads at the nominal +32,
++48 and +64 cuts still saw +480 bytes with H_START zero and +400
+bytes with H_START visible. By the nominal +96 cut they reached
++560…+632 and +448…+456 bytes, respectively.
+
+| Matched CURRENT pair | H_START zero | Visible H_START |
+| --- | ---: | ---: |
+| N64 single, END −96 and sample +256 after END | −160 bytes | −160 bytes |
+| N64 single, END −96 and sample +512 after END | 0 bytes | 0 bytes |
+| N64 repeated, END +192 and sample +512 after END | −904 bytes | −984 bytes |
+| Selected ares and Mupen, corresponding pairs | 0 bytes | 0 bytes |
+| Detached ares grant trial, single | −152…−144 bytes | −144…−64 bytes |
+| Detached ares grant trial, repeated | −584 bytes | −584…−568 bytes |
+
+Each difference is active minus parked across intersecting apertures.
+The scored single pair offered END −98…−92 Count from actual release
+and sampled at +254…+272 Count from END. The scored repeated pair
+offered END +190…+196 Count from release and sampled at
++510…+527 Count from END. The probe retains each write and read
+bracket and the separate raw SP, DP and ACK controls. The selected ares build exposed live SP
+progress but failed the DPC timing score. Selected Mupen also
+missed live SP progress. Both references passed all 936 functional
+visits. The opt-in grant trial restores part of the early lag and
+still misses the repeated margin.
+
+The archive is indexed by the scoped ROM hash. It contains the USB
+transcripts, packet verifier, initial coarser scout, and pinned
+native packets. The native startup selects #1507 directly. The
+archive records that ROM and the separate launch-only change.
+
+| Direct cold boot | RAW 1507 SHA-256 |
+| --- | --- |
+| A | `4e342f6c29a4149030f8ed311ad2382c3fd92a4c710d9b3063fa59ded45cf20d` |
+| B | `79660a716a79c1b1fa75c991ac81f4863d75d4879c5f8741667ab66a966b9f40` |
+
+The landing check compared the cold default ROM from main
+`c76ac31` with ROM
+`d4059032db15f0e1d0baad7064209669345b57697357a74022b40b6ea6ca6db0`.
+The candidate matched all 1,049 existing verdicts by ID on cold
+startup, two warm `ALL` runs, and `SHUFFLE 1`, `SHUFFLE 3735928559`
+and `SHUFFLE 1`. In each batch, #1507 reported its expected on-demand
+skip. The landing archive retains both full transcripts and the
+comparison by ID. The scoped and default candidate images agree in
+all allocated bytes apart from the displayed Git revision.
+
+[Fixture and decoder](rdp.md#mapped-nop-fetch-during-a-single-sp-read)
+
 ## VR4300 ERET with software-set EXL and ERL
 
 Two independent cold NTSC N64 boots used SummerCart64 direct boot,
