@@ -695,6 +695,15 @@ remaining-round counter immediately after polling each DMA to idle.
 It records completed loop iterations, and the SP register brackets
 show progress through the current descriptor independently.
 
+With the same release +192 END offer, five independent reads sample
+CURRENT, SP_DRAM_ADDR, SP_RD_LEN, SP_STATUS, and the remaining-round
+counter at +128, +256, and +384 Count after the planned END. The
++128 and +256 visits reuse the fetch sweep's existing cursor and
+length reads. The +384 visits include a parked CURRENT control.
+The later counter can close after a register read at the same
+nominal deadline. Each reading retains its own aperture and the
+decoder checks whether the readings intersect.
+
 The cursor and DMEM tag samples are collected in separate executions.
 A tag records the word returned to the CPU during that read's aperture.
 The test extends END with a separate FullSync and checks raw MI.DP and
@@ -706,15 +715,16 @@ Use `RUN 1507` and `RAW 1507`.
 The ROM scores both the early single-read lag and the later repeated
 lag against parked controls with intersecting Count apertures. It also
 checks single-read catch-up and independently observes live BUSY,
-intermediate DRAM_ADDR, and nonterminal RD_LEN. The DMEM tag
-observations keep their own Count brackets.
+intermediate DRAM_ADDR, and nonterminal RD_LEN. The intermediate
+sweep independently scores the matched completion counts and +384
+CURRENT lag. The DMEM tags keep their own Count brackets.
 
 [The decoder](../tools/check_rdp_mapped_sp_phase.py) retains absolute
 Count and signed intervals relative to the actual END, SP release,
 and VI edge brackets. It reports which repeated-mode samples intersect
 the corresponding CURRENT aperture and retains the unmatched reads.
-It also accepts version 2 packets from the original single-read
-milestone sweep. Use `--check-timing`
+It accepts versions 2 and 3 from the earlier milestone and
+repeated progress sweeps. Use `--check-timing`
 to require the ROM's timing score as well as its functional checks.
 [Console qualification](qualification/rdp-commands.md#mapped-nop-fetch-during-a-single-sp-read)
 
