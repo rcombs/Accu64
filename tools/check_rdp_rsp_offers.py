@@ -54,7 +54,7 @@ def decode(raw):
         raise ValueError(f"Unexpected RSP offer packet length {len(raw)}")
     hdr = HEADER.unpack_from(raw)
     version = hdr[1]
-    if hdr[0] != 0x524f4631 or version not in (1, 2, 3, 4) or hdr[2] != 1 or hdr[7] != TRIAL.size:
+    if hdr[0] != 0x524f4631 or version not in range(1, 8) or hdr[2] != 1 or hdr[7] != TRIAL.size:
         raise ValueError("RSP offer packet header")
     data = dict(zip(("setup", "tv", "ram", "complete", "stride", "upper", "lower", "old_bytes",
                      "next_bytes", "color", "depth", "scan", "text_words"), hdr[3:16], strict=True))
@@ -294,20 +294,75 @@ def shaded_contrasts(rows):
         yield dict(visit=visit, phase=phase, wrap=wrap, effects=effects)
 
 
+def matched_profiles(data, baseline):
+    pair = frozenset((data["version"], baseline["version"]))
+    clear_pair = pair in ({4, 5}, {6, 7})
+    placement_pair = pair in ({4, 6}, {5, 7})
+    if not (clear_pair or placement_pair):
+        raise ValueError("A matched profile pair must vary only depth clear or placement")
+    if any(p["complete"] != len(AXES) for p in (data, baseline)):
+        raise ValueError("Both profiles must contain all visits")
+    fixed = ("upper", "lower", "old_bytes", "next_bytes", "color", "scan", "text_words", "tv", "ram")
+    if (any(data[key] != baseline[key] for key in fixed)
+            or any(data["vi"][i] != baseline["vi"][i] for i in range(14) if i != 4)):
+        raise ValueError("Producer layout, surfaces or VI programming changed")
+    depth_delta = data["depth"] - baseline["depth"]
+    if (clear_pair and depth_delta != 0) or (placement_pair and abs(depth_delta) != 0x400000):
+        raise ValueError("Unexpected depth relocation")
+
+    def release_age(row):
+        return [row["release"][0], row["release"][1] + row["line"][1] - row["line"][0]]
+
+    matched = []
+    cohorts = {}
+    for row, ref in zip(data["rows"], baseline["rows"], strict=True):
+        identity = ("key", "visit", "phase", "expected", "upper_hash", "lower_hash")
+        if any(row[key] != ref[key] for key in identity):
+            raise ValueError("Visits, beam phase, END values or display commands changed")
+        opening = release_age(row), release_age(ref)
+        timing = {key: interval_minus(value, ref["timing"][key]) for key, value in row["timing"].items()}
+        matched.append(dict(visit=row["visit"], key=row["key"], release_age=opening,
+                            overlapping_release=overlaps(*opening), timing=timing))
+        cohort = row["visit"], row["phase"], row["wrap"]
+        cohorts.setdefault(cohort, []).extend(opening)
+
+    effects = []
+    for row, ref in zip(shaded_contrasts(data["rows"]), shaded_contrasts(baseline["rows"]), strict=True):
+        cohort = row["visit"], row["phase"], row["wrap"]
+        opening = cohorts[cohort]
+        overlap = max(age[0] for age in opening) <= min(age[1] for age in opening)
+        delta = {metric: {effect: interval_minus(value, ref["effects"][metric][effect])
+                          for effect, value in values.items()}
+                 for metric, values in row["effects"].items()}
+        effects.append(dict(visit=cohort[0], phase=cohort[1], wrap=cohort[2],
+                            overlapping_release=overlap, effects=delta))
+    return dict(baseline_version=baseline["version"], baseline_depth=baseline["depth"],
+                clear_pair=clear_pair, placement_pair=placement_pair, arms=matched, contrasts=effects)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("packet", type=Path)
     parser.add_argument("--reference", type=Path, nargs=2, metavar=("COLD_A", "COLD_B"))
+    parser.add_argument("--matched-profile", type=Path, metavar="BASELINE",
+                        help="report signed differences against a matched narrow-long depth profile")
     parser.add_argument("--report-only", action="store_true")
     args = parser.parse_args()
     data = decode(args.packet.read_bytes())
     if data["version"] != 1:
-        data["geometry"] = ("wide", "narrow", "longer_span")[data["version"] - 2]
+        version = data["version"]
+        data["geometry"] = ("wide", "narrow", "longer_span")[min(version, 4) - 2]
+        data["depth_clear"] = 0 if version in (5, 7) else 0xfffc
+        data["split_depth"] = version in (6, 7)
+        if args.matched_profile:
+            data["matched_profile"] = matched_profiles(data, decode(args.matched_profile.read_bytes()))
         data["shaded_contrasts"] = list(shaded_contrasts(data["rows"])) if data["complete"] == len(AXES) else []
         for row in data["rows"]:
             row.update(z=bool(row["draw"]), image_read=bool(row["visible"]))
         print(json.dumps(data, indent=2))
         return bool(data["setup"] and not args.report_only)
+    if args.matched_profile:
+        parser.error("--matched-profile requires a narrow-long depth profile")
     errors = dict(functional=functional(data), producer=[], backlog=[], consumer=[], scanout=[])
     data["errors"] = errors
     data["visible_pairs"] = contrasts(data["rows"])

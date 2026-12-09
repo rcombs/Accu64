@@ -73,6 +73,9 @@ enum {
     ACCU_RDP_OFFERS_WIDE = 2,
     ACCU_RDP_OFFERS_NARROW = 3,
     ACCU_RDP_OFFERS_LONG = 4,
+    ACCU_RDP_OFFERS_LONG_NEAR = 5,
+    ACCU_RDP_OFFERS_LONG_SPLIT = 6,
+    ACCU_RDP_OFFERS_LONG_SPLIT_NEAR = 7,
 };
 void accu_memory_map_begin(unsigned id);
 void accu_memory_map_progress(unsigned id, uint32_t address);

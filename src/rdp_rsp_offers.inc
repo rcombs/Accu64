@@ -19,7 +19,7 @@ enum {
     HALF_GROUPS = 8, LOBE_GROUPS = 2 * HALF_GROUPS, GROUP_WORDS = 54,
     OLD_WORDS = LOBE_GROUPS * GROUP_WORDS, NEXT_WORDS = LOBE_GROUPS * GROUP_WORDS + 2,
     BASE_MODE = 0x00552078, IMAGE_READ = 0x40, Z_COMPARE_UPDATE = 0x30,
-    BG = 0x296b, Z_CLEAR = 0xfffc, GUARD = 0x38e7,
+    BG = 0x296b, Z_CLEAR = 0xfffc, Z_NEAR = 0, GUARD = 0x38e7, DEPTH_OFFSET = 0x400000,
     MI_SP = 1, MI_DP = 0x20, PENDING = 0x600, BUSY = 0x740, FREEZE = 2,
     LIMIT = 1500000, STEP = 256, LATE_STEP = 1024, CUTS = 4, RELEASE = 640,
     BAD_SETUP = 1, BAD_BEAM = 2, BAD_TIME = 4, BAD_LOG = 8, BAD_ACK = 16, BAD_DATA = 32,
@@ -186,10 +186,16 @@ static uint32_t hash(const volatile uint32_t *p, unsigned words)
     return h;
 }
 
+static uint16_t depth_clear(void)
+{
+    return report.version == ACCU_RDP_OFFERS_LONG_NEAR || report.version == ACCU_RDP_OFFERS_LONG_SPLIT_NEAR
+        ? Z_NEAR : Z_CLEAR;
+}
+
 static void draw_lobe(uint32_t *list, bool successor, unsigned version)
 {
     const bool narrow = version >= ACCU_RDP_OFFERS_NARROW;
-    const bool longer = version == ACCU_RDP_OFFERS_LONG;
+    const bool longer = version >= ACCU_RDP_OFFERS_LONG;
     const unsigned x = successor ? (narrow ? 94 : 64) : (narrow ? 34 : 16);
     const unsigned y = successor ? 71 : 9;
     const unsigned width = successor ? (narrow ? 20 : 144) : (longer ? 14 : narrow ? 28 : 208);
@@ -225,21 +231,21 @@ static void lists(struct trial *r, bool draw)
     r->lower_hash = hash(UncachedAddr(r->wrap ? arena.lower : arena.upper + OLD_WORDS), NEXT_WORDS);
 }
 
-static bool prime(uint32_t mode)
+static bool prime(uint32_t mode, volatile uint16_t *z)
 {
     const uint32_t extent = (((WIDTH - 1) * 4) << 12) | (HEIGHT - 1) * 4;
     const uint64_t shade = RDPQ_COMBINER_SHADE;
+    const uint32_t clear = depth_clear();
     const uint32_t list[] = {
         0xe7000000, 0, 0xed000000, (WIDTH * 4 << 12) | HEIGHT * 4,
         0xef300000, 0, 0xff100000 | (WIDTH - 1), report.depth,
-        0xf7000000, (Z_CLEAR << 16) | Z_CLEAR, 0xf6000000 | extent, 0,
+        0xf7000000, (clear << 16) | clear, 0xf6000000 | extent, 0,
         0xe7000000, 0, 0xff100000 | (WIDTH - 1), report.color,
         0xf7000000, (BG << 16) | BG, 0xf6000000 | extent, 0,
         0xe7000000, 0, 0xfe000000, report.depth, 0xef882c3f, mode,
         0xfc000000 | ((shade >> 32) & 0xffffff), (uint32_t)shade, 0xe9000000, 0,
     };
     volatile uint16_t *const c = UncachedAddr(arena.color);
-    volatile uint16_t *const z = UncachedAddr(arena.depth);
     for (unsigned i = 0; i < GUARDS; ++i) {
         const unsigned tail = GUARDS + WIDTH * HEIGHT + i;
         c[i] = c[tail] = z[i] = z[tail] = GUARD;
@@ -304,7 +310,9 @@ static void observed(struct event *e, bool predicate, const struct state *before
         *e = (struct event){*before, *now};
 }
 
-static bool observe_work(struct trial *r, uint32_t successor)
+/* Keep the polling loop's register and stack layout independent of list
+ * priming, surface placement and readback. */
+__attribute__((noinline)) static bool observe_work(struct trial *r, uint32_t successor)
 {
     const uint32_t end = r->expected[OFFER_COUNT - 1];
     struct state previous = r->pre;
@@ -335,10 +343,9 @@ static bool observe_work(struct trial *r, uint32_t successor)
     return false;
 }
 
-static void surfaces(struct trial *r)
+static void surfaces(struct trial *r, const volatile uint16_t *z)
 {
     const volatile uint16_t *const c = UncachedAddr(arena.color);
-    const volatile uint16_t *const z = UncachedAddr(arena.depth);
     const unsigned old = GUARDS + 22 * WIDTH + 40;
     const unsigned next = GUARDS + 86 * WIDTH + 102;
     r->old_color = c[old];
@@ -348,16 +355,16 @@ static void surfaces(struct trial *r)
     r->next_z = z[next];
     r->background_z = z[GUARDS];
     r->color_hash = hash(UncachedAddr(arena.color), sizeof arena.color / 4);
-    r->depth_hash = hash(UncachedAddr(arena.depth), sizeof arena.depth / 4);
+    r->depth_hash = hash((const volatile uint32_t *)z, sizeof arena.depth / 4);
     for (unsigned i = 0; i < GUARDS; ++i) {
         const unsigned tail = GUARDS + WIDTH * HEIGHT + i;
         r->guards += (c[i] != GUARD) + (z[i] != GUARD) + (c[tail] != GUARD) + (z[tail] != GUARD);
     }
-    if (r->guards || r->background != BG || r->background_z != Z_CLEAR)
+    if (r->guards || r->background != BG || r->background_z != depth_clear())
         r->errors |= BAD_DATA;
 }
 
-static void trial(struct trial *r, unsigned phase, bool visible, bool wrap, bool draw)
+static void trial(struct trial *r, unsigned phase, bool visible, bool wrap, bool draw, volatile uint16_t *depth)
 {
     r->phase = phase;
     r->visible = visible;
@@ -370,7 +377,7 @@ static void trial(struct trial *r, unsigned phase, bool visible, bool wrap, bool
         ? BASE_MODE & ~((visible ? 0 : IMAGE_READ) | (draw ? 0 : Z_COMPARE_UPDATE))
         : BASE_MODE;
     lists(r, shaded || draw);
-    if (!video(r, !shaded && visible) || !prime(mode)) {
+    if (!video(r, !shaded && visible) || !prime(mode, depth)) {
         r->errors |= BAD_SETUP;
         return;
     }
@@ -404,7 +411,7 @@ static void trial(struct trial *r, unsigned phase, bool visible, bool wrap, bool
     r->dp_ack = *mi;
     if ((r->sp_ack & (MI_SP | MI_DP)) != MI_DP || (r->dp_ack & (MI_SP | MI_DP)))
         r->errors |= BAD_ACK;
-    surfaces(r);
+    surfaces(r, depth);
 }
 
 enum { CONSUMER_METRICS = 5, PRODUCER_METRICS = OFFER_COUNT + 1, METRICS = PRODUCER_METRICS + CONSUMER_METRICS };
@@ -595,13 +602,17 @@ static unsigned score(const struct trial *r, const struct trial *reference)
             {0xfee0ab05, 0xc15ffd8d, 0x22c1283d, 0xc0efe53d},
             {0x1307a705, 0xc15ffd8d, 0x7668cc9d, 0xdd1b015d},
         };
-        const unsigned shape = report.version - ACCU_RDP_OFFERS_WIDE;
+        const unsigned geometry = report.version >= ACCU_RDP_OFFERS_LONG ? ACCU_RDP_OFFERS_LONG : report.version;
+        const unsigned shape = geometry - ACCU_RDP_OFFERS_WIDE;
+        const bool near = depth_clear() == Z_NEAR;
+        /* Whole-surface hashes include the guard bands. */
+        const uint32_t color = near && r->draw ? 0x5bd59bd5 : expected[shape].color;
         const uint32_t depth = r->draw ? expected[shape].depth : 0xf2fe5bd5;
         if (r->upper_hash != expected[shape].upper || r->lower_hash != expected[shape].lower ||
-            r->color_hash != expected[shape].color || r->depth_hash != depth)
+            r->color_hash != color || r->depth_hash != (near ? 0x7dbb5bd5 : depth))
             failed |= BAD_DATA;
     }
-    if (r->background != BG || r->background_z != Z_CLEAR || r->guards ||
+    if (r->background != BG || r->background_z != depth_clear() || r->guards ||
         r->upper_hash != reference->upper_hash || r->lower_hash != reference->lower_hash ||
         r->color_hash != reference->color_hash || r->depth_hash != reference->depth_hash ||
         r->old_color != reference->old_color || r->next_color != reference->next_color ||
@@ -616,13 +627,22 @@ static void test(struct accu_result *result)
         accu_skip(result, ACCU_SKIP_TARGETED);
         return;
     }
+    const unsigned profile = accu_memory_map_argument();
+    void *depth = arena.depth;
+    if (profile >= ACCU_RDP_OFFERS_LONG_SPLIT) {
+        depth = accu_expansion_workspace(bus(arena.depth) + DEPTH_OFFSET, sizeof arena.depth);
+        if (!depth) {
+            accu_skip(result, ACCU_SKIP_EXPANSION);
+            return;
+        }
+    }
     if (!accu_probe_claim_rdp_sp_video(result))
         return;
+    volatile uint16_t *const depth_words = UncachedAddr(depth);
     FIXTURE_CLEAR(PROBE_WORKSPACE);
     memset(&report, 0, sizeof report);
     C0_WRITE_STATUS(C0_STATUS() & ~1u);
     report.magic = MAGIC;
-    const unsigned profile = accu_memory_map_argument();
     report.version = profile ? profile : 1;
     report.tv = get_tv_type();
     report.ram = get_memory_size();
@@ -632,7 +652,7 @@ static void test(struct accu_result *result)
     report.old_bytes = OLD_WORDS * sizeof(uint32_t);
     report.next_bytes = NEXT_WORDS * sizeof(uint32_t);
     report.color = bus(arena.color + GUARDS);
-    report.depth = bus(arena.depth + GUARDS);
+    report.depth = bus((uint16_t *)depth + GUARDS);
     report.scan = bus(arena.scan);
     report.text_words = producer_code_end - producer_code;
     uint32_t saved[VI_REGS];
@@ -669,7 +689,7 @@ static void test(struct accu_result *result)
                 const unsigned wrap = (index >> 1) & 1, visible = index & 1;
                 struct trial *const r = &report.rows[visit][line][draw][wrap][visible];
                 r->sequence = report.completed + 1;
-                trial(r, phases[line], visible, wrap, draw);
+                trial(r, phases[line], visible, wrap, draw, depth_words);
                 if (r->errors) {
                     report.setup = r->errors;
                     goto finish;

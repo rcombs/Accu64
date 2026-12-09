@@ -115,7 +115,7 @@ bool accu_memory_map_select(unsigned id, uint32_t address)
         (id == ACCU_DCACHE_ZERO_FIRST_STORE && address == ACCU_KSEG1_DWELL_MODE) ||
         (id == ACCU_SP_CPU_ISSUER && address == ACCU_SP_READ_PHASE_MODE) ||
         (id == ACCU_RDRAM_MODE_MANUAL && address == ACCU_RDRAM_MODE_ROUTE) ||
-        (id == ACCU_RDP_RSP_OFFERS && address >= ACCU_RDP_OFFERS_WIDE && address <= ACCU_RDP_OFFERS_LONG)) {
+        (id == ACCU_RDP_RSP_OFFERS && address >= ACCU_RDP_OFFERS_WIDE && address <= ACCU_RDP_OFFERS_LONG_SPLIT_NEAR)) {
         selected_address = address;
         return true;
     }

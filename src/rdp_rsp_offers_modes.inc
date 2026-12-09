@@ -1,14 +1,17 @@
-/* Two original-console cold captures per geometry. Pool Count brackets
+/* Two original-console cold captures per profile. Pool Count brackets
  * across the two halflines, keeping the two offer layouts separate.
  * Producer metrics are END 1–4 and BREAK from release. Consumer metrics
  * are terminal CURRENT and raw MI.DP from final END, then raw DP from CURRENT. */
-enum { SHADED_GEOMETRIES = 3, SHADED_ARMS = 4, SHADED_CONSUMER = 3, SHADED_EFFECTS = 5 };
+enum {
+    SHADED_PROFILES = ACCU_RDP_OFFERS_LONG_SPLIT_NEAR - ACCU_RDP_OFFERS_WIDE + 1,
+    SHADED_ARMS = 4, SHADED_CONSUMER = 3, SHADED_EFFECTS = 5,
+};
 struct shaded_timing {
     struct signed_window producer[PRODUCER_METRICS];
     struct signed_window consumer[BINARY][SHADED_ARMS][SHADED_CONSUMER];
     struct signed_window effects[BINARY][SHADED_EFFECTS][SHADED_CONSUMER];
 };
-static const struct shaded_timing shaded_timing[SHADED_GEOMETRIES] = {
+static const struct shaded_timing shaded_timing[SHADED_PROFILES] = {
     { /* Wide */
         .producer = {{-137, 743}, {2819, 3454}, {5893, 6622}, {9003, 9695}, {12035, 12680}},
         .consumer = {
@@ -105,6 +108,105 @@ static const struct shaded_timing shaded_timing[SHADED_GEOMETRIES] = {
                 {{123484, 140190}, {127326, 143002}, {1379, 5282}}, /* Z, image read off */
                 {{142944, 164461}, {146019, 168553}, {-155, 6298}}, /* Z, image read on */
                 {{2758, 40976}, {3020, 40966}, {-5435, 4917}}, /* Interaction */
+            },
+        },
+    },
+    { /* Near clear */
+        .producer = {{-26, 571}, {2762, 3545}, {5777, 6522}, {8906, 9700}, {11937, 12739}},
+        .consumer = {
+            { /* Linear offers */
+                {{44293, 45198}, {45631, 46483}, {806, 1691}}, /* Neither */
+                {{114062, 115498}, {116108, 117542}, {943, 3149}}, /* Image read */
+                {{87778, 92051}, {89315, 94111}, {1201, 3170}}, /* Z */
+                {{175358, 190600}, {179454, 193671}, {1969, 5200}}, /* Image read and Z */
+            },
+            { /* Wrapped offers */
+                {{44681, 45350}, {45831, 46470}, {806, 1465}}, /* Neither */
+                {{112932, 115373}, {115913, 117426}, {943, 4173}}, /* Image read */
+                {{87934, 90213}, {89437, 92013}, {946, 2637}}, /* Z */
+                {{175425, 182089}, {179522, 185967}, {1971, 5200}}, /* Image read and Z */
+            },
+        },
+        .effects = {
+            { /* Linear offers */
+                {{68865, 71205}, {69644, 71911}, {-747, 2341}}, /* Image read, Z off */
+                {{83997, 102819}, {85440, 104356}, {-667, 3999}}, /* Image read, Z on */
+                {{42586, 47519}, {42998, 48479}, {-490, 2194}}, /* Z, image read off */
+                {{59877, 76521}, {61932, 77543}, {-1180, 4257}}, /* Z, image read on */
+                {{12987, 33935}, {13529, 34545}, {-3000, 4741}}, /* Interaction */
+            },
+            { /* Wrapped offers */
+                {{67585, 70673}, {69446, 71595}, {-516, 3367}}, /* Image read, Z off */
+                {{85218, 93933}, {87514, 96493}, {-407, 3995}}, /* Image read, Z on */
+                {{42586, 45519}, {42979, 46170}, {-519, 1829}}, /* Z, image read off */
+                {{60052, 69151}, {62101, 69962}, {-2202, 4252}}, /* Z, image read on */
+                {{15552, 26348}, {15931, 26958}, {-3769, 4509}}, /* Interaction */
+            },
+        },
+    },
+    { /* Far clear, relocated depth */
+        .producer = {{-26, 557}, {2714, 3452}, {5767, 6521}, {8921, 9715}, {11901, 12770}},
+        .consumer = {
+            { /* Linear offers */
+                {{44293, 45195}, {45639, 46493}, {806, 1691}}, /* Neither */
+                {{114060, 115498}, {116108, 117542}, {943, 3149}}, /* Image read */
+                {{144707, 151475}, {148803, 155568}, {1968, 5197}}, /* Z */
+                {{210141, 230739}, {214237, 235617}, {2992, 6220}}, /* Image read and Z */
+            },
+            { /* Wrapped offers */
+                {{44681, 45349}, {45832, 46470}, {806, 1465}}, /* Neither */
+                {{112934, 115379}, {115913, 117441}, {943, 4173}}, /* Image read */
+                {{144666, 150748}, {148435, 153819}, {1964, 5196}}, /* Z */
+                {{210275, 226021}, {214371, 230114}, {2993, 6220}}, /* Image read and Z */
+            },
+        },
+        .effects = {
+            { /* Linear offers */
+                {{68884, 71178}, {69631, 71901}, {-748, 2342}}, /* Image read, Z off */
+                {{58671, 81273}, {58674, 82290}, {-2201, 3230}}, /* Image read, Z on */
+                {{99512, 106981}, {102486, 109925}, {508, 4391}}, /* Z, image read off */
+                {{94644, 116650}, {96695, 119481}, {-157, 5276}}, /* Z, image read on */
+                {{-12333, 12371}, {-13225, 12468}, {-4542, 3971}}, /* Interaction */
+            },
+            { /* Wrapped offers */
+                {{67585, 70686}, {69443, 71594}, {-518, 3367}}, /* Image read, Z off */
+                {{59540, 80658}, {60564, 81679}, {-2201, 4251}}, /* Image read, Z on */
+                {{99317, 106046}, {101973, 107969}, {499, 4390}}, /* Z, image read off */
+                {{94901, 113080}, {96954, 114107}, {-1176, 4255}}, /* Z, image read on */
+                {{-11137, 13058}, {-11010, 12130}, {-4542, 3748}}, /* Interaction */
+            },
+        },
+    },
+    { /* Near clear, relocated depth */
+        .producer = {{-26, 538}, {2679, 3448}, {5840, 6556}, {8870, 9677}, {12000, 12733}},
+        .consumer = {
+            { /* Linear offers */
+                {{44293, 45198}, {45634, 46480}, {806, 1691}}, /* Neither */
+                {{114063, 115500}, {116112, 117542}, {943, 3149}}, /* Image read */
+                {{87535, 91962}, {89069, 94665}, {952, 3143}}, /* Z */
+                {{149845, 162809}, {152918, 165881}, {1969, 4174}}, /* Image read and Z */
+            },
+            { /* Wrapped offers */
+                {{44682, 45350}, {45831, 46470}, {806, 1465}}, /* Neither */
+                {{112932, 115379}, {115901, 117440}, {947, 4173}}, /* Image read */
+                {{87712, 90074}, {89246, 91869}, {1202, 2637}}, /* Z */
+                {{149852, 162733}, {152925, 165801}, {1967, 4173}}, /* Image read and Z */
+            },
+        },
+        .effects = {
+            { /* Linear offers */
+                {{68865, 71205}, {69655, 71906}, {-748, 2343}}, /* Image read, Z off */
+                {{58518, 72310}, {59895, 73845}, {-1171, 3217}}, /* Image read, Z on */
+                {{42382, 47417}, {42774, 48974}, {-731, 2330}}, /* Z, image read off */
+                {{34363, 48720}, {35393, 49746}, {-1180, 3230}}, /* Z, image read on */
+                {{-12492, 3171}, {-12010, 4014}, {-3503, 3956}}, /* Interaction */
+            },
+            { /* Wrapped offers */
+                {{67586, 70683}, {69434, 71596}, {-516, 3366}}, /* Image read, Z off */
+                {{59785, 74808}, {61063, 76342}, {-669, 2970}}, /* Image read, Z on */
+                {{42367, 45379}, {42779, 46023}, {-261, 1831}}, /* Z, image read off */
+                {{34483, 49799}, {35507, 49794}, {-2205, 3225}}, /* Z, image read on */
+                {{-10892, 7205}, {-10512, 6791}, {-4032, 3479}}, /* Interaction */
             },
         },
     },
