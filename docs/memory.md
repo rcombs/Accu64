@@ -1145,8 +1145,11 @@ source and destination and the PI domain-1 LAT/PWD/PGS/RLS
 readbacks. Each trial uses `40/12/07/03` in hexadecimal.
 
 The issue schedule starts from VI halfline 192. The three
-Count targets are +24,000, +144,000 and +264,000, with the
-write apertures and actual beam reads retained. The visible
+Count targets are +24,000, +144,000 and +264,000. The integrated
+test waits 24 more Count before sampling VI and writing PI_WR_LEN
+to preserve the qualified launch phase. It keeps the schedule inputs
+in registers and saves the write apertures and actual beam reads
+after the write. The visible
 and H_START-zero runs use the same NTSC 320×240 RGBA16 mode
 and a separate scanout buffer. Each arm has three visits.
 SP, AI, DP and SI are quiet.
@@ -1166,8 +1169,8 @@ Each transfer verifies the complete payload, neighboring
 guards, final cursors, drained state and the ACK. The guest
 also checks for an extra completion after the sequence.
 The decoder reports signed visible-minus-blank and
-unaligned-minus-aligned contrasts. The console timing bands
-apply to issue-to-raw MI.PI. Callback and receive timing
+unaligned-minus-aligned contrasts. The ROM scores issue-to-raw MI.PI
+against the qualified bands. Callback and receive timing
 remain separate measurements.
 
 ```sh

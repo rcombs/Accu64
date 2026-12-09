@@ -214,9 +214,12 @@ flag the VI setup, device state, address layout, and sample integrity.
 
 ### Branch demand during NTSC scanout
 
-The phase sweep uses the same Count/JALR body as ID 39.
-It puts the synthetic instructions at physical `00380020` and the
-320×240 RGBA16 surface at `00340000`. The three modes retain the same NTSC
+The phase sweep uses the same Count/JALR instructions as ID 39.
+For #1453–1456 each wrapper contains its own copy. Its section
+alignment and assembled size keep the wrapper, Count body and return
+path outside the three target-line indices after relinking.
+The #1453 synthetic instructions are at physical `00240020` and the
+320×240 RGBA16 surface is at `00200000`. The three modes retain the same NTSC
 timings and surface. They switch only VI_CONTROL and H_START between
 format off, an enabled format with a closed horizontal window, and
 visible AA0 scanout.

@@ -19,7 +19,7 @@ DMA leaves its working cursor and residual length visible.
 
 ## Scalar store opcode aliases
 
-ID 233 is an on-demand observation selected with `RUN 233`. It
+ID 233 is an on-demand test selected with `RUN 233`. It
 compares NOP, SB, SH, SW and major opcodes `2A`, `2C`, `2D`, `2E`
 and `2F` with the same source register, base register and
 displacement. SW and `2F` also run at `253` and `FFF`, alongside
@@ -28,10 +28,10 @@ nonzero words around the target. The CPU snapshots both sides
 of the target, including both ends of DMEM in the wrapping arms.
 [Microcode programmer's guide](https://bukosek.si/hardware/collection/sgi-o2/n64-rsp-programmers-guide.pdf)
 
-The host checker applies the earlier N64 store matrix to #233
-USB output. It derives each opcode's store width from the
-archived four-word footprints at `3A0`–`3A3` and `FFF`,
-then checks the live fixture's guarded words and BREAK/ACK.
+The ROM scores all 13 arms using the store widths common to the
+archived four-word footprints at `3A0`–`3A3` and `FFF`. The
+host checker reconstructs those widths and can independently replay
+the USB evidence.
 [Archived hardware rows](../tests/fixtures/rsp-scalar-store-n64.txt)
 
 ```sh
@@ -39,11 +39,10 @@ python3 tools/check_rsp_store_alias.py console.txt
 ```
 
 A standard SW after the candidate writes a separate tag.
-The observation bitmap reports which arms reached that tag and
-the following tagged BREAK, with terminal PC, HALT/BROKE and
-raw MI.SP agreeing. Each arm also reports the post-ACK MI word
-and the actual DMEM data. The legal aligned controls verify the
-sampling setup. The alias and unaligned outcomes are observations.
+Each result bit identifies an arm with a wrong footprint, tag,
+terminal PC, SP status, or raw MI.SP assertion or ACK. The
+per-arm reports retain the actual DMEM words and interrupt state.
+The legal aligned controls verify the sampling setup.
 
 The fixture saves and restores borrowed SP state. It is available
 in the standard build and when up to two optional diagnostic
@@ -855,12 +854,15 @@ guarded destination windows.
 python3 tools/check_sp_dma_rows.py report.bin --check --check-timing --summary
 ```
 
-Capture USB through the shared console queue. Omit `--summary`
-for every raw bracket and status word. The summary retains
-signed differences by row shape, queue mode and CPU observer.
-`--check` verifies FIFO and data. The separate `--check-timing`
-scores the 256×8 completion interval and its matched contrast
-with the single-row case. BUSY and IP2 are sampled separately.
+The ROM scores FIFO ownership, BREAK and ACK, terminal addresses
+and LEN, incoming data, the queued write and guards. It also scores
+the 256×8 completion interval and its matched contrast with the
+single-row case. BUSY and IP2 are sampled separately. The independent
+decoder can replay the checks and report every bracket and status word.
+Version 2 samples Cause at the same 64-Count cadence in both observers.
+The STATUS observer reads BUSY and FULL before the scheduled Cause
+sample. The Cause-only arm supplies the matched control for that MMIO
+traffic.
 [Console qualification](qualification/rsp-dma.md#fixed-address-sp-dma-row-geometry)
 
 ### CPU-owned IMEM primary with an incoming DMEM successor

@@ -451,12 +451,12 @@ start 512 Count after offers 0, 3, 6 and 9. The guest keeps the
 actual END-write apertures, four CURRENT/END/raw MI samples, and
 separate terminal CURRENT and raw MI.DP read brackets.
 
-The decoder checks the full color and depth hashes and three
-outside guard words. It also reports signed interval differences
+The ROM checks the full color and depth hashes and three
+outside guard words. The decoder reports signed interval differences
 for image-read on versus off, with and without Z, plus their
 interaction and the slow width contrast. It retains final END to
 terminal CURRENT, final END to raw MI.DP, and the CURRENT to DP
-tail as independent measurements. The timing check uses the
+tail as independent measurements. The ROM timing check uses the
 resolved hardware directions and the matched slow-cadence cursor
 control.
 
@@ -481,9 +481,9 @@ and 16,384-Count END cadence are shared.
 Each boot records eight reciprocal visits to the four arms. Scanout
 stays disabled, and every first offer uses the same CP0 Count phase
 modulo 16,384. The packet keeps the actual END apertures, VI state,
-terminal CURRENT, raw MI.DP and their tail. The decoder checks both
+terminal CURRENT, raw MI.DP and their tail. The ROM checks both
 384-pixel footprints, the full translated color hash, clear depth,
-and the left, right and below guard words. It reports the signed
+and the left, right and below guard words. The decoder reports the signed
 translation in each image-read mode and their difference. The timing
 check uses the observed positive translation in both modes at CURRENT
 and MI.DP.
@@ -656,9 +656,11 @@ brackets. The decoder also reports the signed
 CURRENT-to-DP tail and the difference between the draw and
 NOP contention contrasts. These observations distinguish
 the command stream from work left after final fetch.
-The host decoder's `--check-timing` verifies the paired
+The ROM verifies the paired
 opening cursor gaps, terminal fetch, raw DP and post-fetch
-tail against independent hardware-derived allowances.
+tail against hardware-derived allowances. It keeps the live
+trials and learned schedule in fixed scratch before copying out
+the report. The decoder can independently replay the timing checks.
 [Report decoder](../tools/check_rdp_sp_fetch.py) ·
 [Console qualification](qualification/rdp-commands.md#command-fetch-and-raster-work-under-matched-end-sp-dma)
 
@@ -712,7 +714,7 @@ raw MI again. The active write clears HALT when DP is clear.
 The sham writes just the HALT-set mask. Both arms report the
 actual write aperture and the raw bits on either side.
 
-The verifier scores a draw pair when MI.DP is clear around
+The ROM scores a draw pair when MI.DP is clear around
 both writes, the active arm shows row progress at its
 post-DP sample, and the command hashes, payload, render
 surfaces, guards and acknowledgments pass. A pair with an
@@ -734,7 +736,7 @@ to restore #1157.
 python3 tools/check_rdp_late_sp.py console.txt --check-timing
 ```
 
-The host check applies the post-fetch tail bands to eligible draw pairs
+The ROM result applies the post-fetch tail bands to eligible draw pairs
 and verifies the zero-spanning NOP tails.
 [Console qualification](qualification/rdp-commands.md#draw-retirement-with-sp-dma-released-after-terminal-current)
 
@@ -1397,10 +1399,9 @@ polling moves raw DP for each scanout mode.
 python3 tools/check_rdp_vi_retained.py report.bin --check-timing --summary
 ```
 
-The 19,192-byte packet carries independent output and guard
-checks. `--check` verifies those checks, the polling schedule
-and raw observations. `--check-timing` also scores the four
-signed visible-minus-blank intervals. The summary keeps
+The ROM scores output, guards, the polling schedule and the four
+signed visible-minus-blank intervals. The 19,192-byte packet carries
+the measured evidence for replay. The summary keeps
 the absolute intervals by launch halfline, scanout mode and
 observer. In the MI-only arm, fetch and post-fetch intervals
 are null because it does not sample CURRENT. Omit `--summary`
@@ -1432,10 +1433,9 @@ The MI-only arm retains the matched polling control.
 python3 tools/check_rdp_vi_retained_aa.py report.bin --check-timing --summary
 ```
 
-`--check` verifies the device state, schedule, surfaces,
-guards and IRQ acknowledgement. `--check-timing` also
-scores the signed scanout effects and their cross-AA
-contrasts. Omit `--summary` to inspect each visit.
+The ROM scores the device state, schedule, surfaces,
+guards, IRQ acknowledgement, and the signed scanout effects
+and their cross-AA contrasts. Omit `--summary` to inspect each visit.
 [Console qualification](qualification/graphics-scheduling.md#retained-mapped-dpc-work-with-aa0-and-aa1)
 
 #### Intermediate CURRENT with AA0 and AA1
@@ -1463,7 +1463,7 @@ python3 tools/check_rdp_vi_retained_aa.py report.bin --check-timing --summary
 ```
 
 The 138,488-byte packet uses the same decoder as the terminal
-comparison. The timing check also requires confirmed visits to
+comparison. The ROM timing check also requires confirmed visits to
 START+6,016 and START+14,976 and checks the directions of both
 visibility penalties and their AA contrast. The full report
 keeps every observed address and signed Count bracket available
@@ -1572,7 +1572,7 @@ python3 -B tools/check_rdp_post_sp.py report.bin --check-timing --summary
 
 The 6,488-byte packet retains each raw aperture and the signed
 final-SP-to-CURRENT, final-SP-to-DP and CURRENT-to-DP intervals.
-The timing check also requires at least 48 KiB unread near SP,
+The ROM timing check also requires at least 48 KiB unread near SP,
 at least 32 KiB with raw DP clear at the last cut, and a positive
 visible-minus-blank shift at terminal CURRENT and raw DP. These
 checks use the standalone workload. The one-entry VI mailbox
@@ -1638,7 +1638,7 @@ The 12,528-byte packet retains final SP, all fixed cursor and
 raw MI cuts, terminal CURRENT, raw DP and the CURRENT-to-DP
 tail. Each cursor interval records transferred bytes, its
 actual Count bracket and whether both arms were still fetching.
-The timing check scores earlier near-clear completion and extra
+The ROM timing check scores earlier near-clear completion and extra
 near-clear progress at the two later in-flight intervals. The
 summary also reports signed changes from stopping VI at each
 depth setting.
@@ -1884,7 +1884,7 @@ waiting, whether the task is still owned, graphics queue depth and
 whether DP was already acknowledged. The two late-receive controls
 must drop token 2 and retain token 1 while the graphics slot is
 empty. After the consumer takes token 1, the third VI posts token 3.
-The timing checks keep raw DP before the failed VI post in the held
+The ROM scores raw DP before the failed VI post in the held
 arm and after it in the late-DP control. The early-post control
 consumes token 1 in time for token 2.
 
@@ -1972,8 +1972,8 @@ python3 -B tools/check_vi_mailbox_backlog.py report.bin \
   --reference cold-c/report.bin --check-reference --json decoded.json
 ```
 
-The checker keeps timing separate from functional render and event
-checks. The optional reference check uses the measured reciprocal
+The ROM scores the render, interrupt order, END acceptance and
+mailbox outcomes. The optional reference check uses the measured reciprocal
 phase envelopes and retains the signed differences for each matched
 visit and for the paired deferred-minus-accepted contrast. It also
 exports signed intervals from the final END acceptance bracket to

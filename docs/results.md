@@ -2408,6 +2408,10 @@ and after each offer for a visit and workload (0 draw, 1 NOP).
 `DELTA` gives signed lower and upper Count bounds for
 final END to terminal CURRENT, final END to raw MI.DP and
 terminal CURRENT to raw MI.DP, in that order.
+The #1157 result adds bits 8–13 for paired setup, opening samples,
+final draw cursor, terminal CURRENT, raw MI.DP and the post-fetch tail.
+The optional #1162 build also uses bit 14 for release eligibility and
+bit 15 for the Z-update interaction.
 [Decoder](../tools/check_rdp_sp_fetch.py)
 
 ### DPC ownership before the old FullSync IRQ

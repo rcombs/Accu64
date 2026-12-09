@@ -147,6 +147,9 @@ the load-minus-arithmetic bracket and its slope independently of
 the opcode samples. Both arms check the endpoint. The fixture also
 hashes the authored code, data chain and guards in all three banks
 before and after execution. Eight visits alternate measurement order.
+The ROM checks the execution signature on each visit. For each region
+it grades whether the observed long-minus-short contrast ranges overlap
+the calibrated bands.
 
 ```sh
 # USB commands on accu64.z64: RUN 1491, then RAW 1491
@@ -155,8 +158,9 @@ python3 -B tools/check_sp_cpu_timing.py report.bin \
 ```
 
 The reference comparison retains signed Count differences and
-observed spread. Add `--check-timing` to require overlapping
-ranges. This fixture measures the idle CPU apertures. The retail
+observed spread. Add `--check-timing` to require overlapping ranges
+between the supplied captures. This fixture measures the idle CPU
+apertures. The retail
 IPL3 calibration pass and any active RSP or DMA arbitration
 have separate timing boundaries.
 [Console qualification](qualification/memory-map.md#cpu-opcode-fetches-and-dependent-loads-in-idle-sp-memory)
@@ -180,13 +184,18 @@ the target. All arms check the final offset signature, the full
 data window, its untouched tail, and the code replicas and guards.
 Four visits alternate order.
 
-A warm cached wrapper reads Count before the call, immediately
-after its return, and after SYNC. The packet retains raw SP
+A cached wrapper fills the RDRAM issuer's instruction lines after
+the setup reads and before Count. The wrapper and its return path
+use different cache indices from the filled body. It reads Count
+before the call, immediately after its return, and after SYNC. The packet retains raw SP
 status, PC, BUSY/FULL, MI and DPC registers on both sides, including
 the inherited quiet DPC status. VI format and AI are off. Timing
 results retain absolute elapsed Count, the post-return SYNC
 aperture, access minus sham, and the difference of that matched
 contrast between issuers.
+The ROM grades access minus sham for each issuer and bank. It checks
+whether the range of matched visits overlaps the calibrated band for
+that access and for the SP-minus-cached issuer contrast.
 
 ```sh
 # USB commands on accu64.z64: RUN 1492, then RAW 1492
@@ -265,8 +274,11 @@ cached alias, and a Count-only body at the same address. Each returns
 a signature and the final iteration count. The instruction page and
 its guard words are checked after execution.
 
-The cached caller reads Count around the full call. It also brackets
-VI_CURRENT immediately before and after the call. The packet preserves
+The cached caller fills the warm tight body just before the cached
+wait and reads Count around the full call. Assembler bounds keep the
+preloader, wait and return instructions in cache indices disjoint
+from the warm body. The caller also brackets VI_CURRENT immediately
+before and after the call. The packet preserves
 both raw Count pairs and the observed previous/new VI line reads.
 Blank and visible AA0 use the same 320-wide RGBA16 geometry and beam
 at lines 114 and 192. Reciprocal visits sweep requested ages. The

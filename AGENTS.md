@@ -1,3 +1,15 @@
+# Hardware test changes
+
+Read [Adding hardware tests](docs/development.md#adding-hardware-tests)
+and [Add a test](docs/development.md#add-a-test) before writing or changing
+a test. Score console-visible behavior in the ROM's result row. A test
+whose advertised check can fail only in a host decoder is incomplete.
+Keep capture comparisons and external fixture checks on the host.
+
+Give live timing state and preloaded code verifiable placement. Check
+the complete measurement path, including polling state, any learned
+schedule, and code executed before returning from a warmed target.
+
 # Accu64 commit structure
 
 Order commits in a group as follows, omitting categories with no changes.

@@ -19,9 +19,18 @@ maintainer.
 
 Score hardware behavior in the ROM whenever the console can observe it.
 Report the verdict in the test's result row so the suite can score the
-test without a host decoder. Export raw packets for diagnostics. Use
-host-side assertions for observations outside the console's view, such
-as the bytes actually sent by an external controller fixture.
+test without a host decoder. Carry failed arm checks into the reported
+verdict even when the arm completed. Include the qualified timing,
+ordering, payload, and control checks that define the test's outcome.
+Put the scoring after measurement when it uses retained samples.
+
+Export raw packets for diagnostics and comparisons between independent
+captures. When migrating or changing a fixture, review any existing
+`--check` and `--check-timing` modes for checks the ROM can perform.
+Replay relevant captures and qualify the integrated measurement on
+original hardware before adopting standalone timing bands. Use host-side
+assertions for observations outside the console's view, such as the
+bytes actually sent by an external controller fixture.
 For controller tests, document the expected input and have the ROM
 verify that it detected that input before scoring the behavior under test.
 
@@ -193,15 +202,27 @@ widening a timing bound. Verify repeated and shuffled batches using the
 [console run procedure](#check-a-console-run).
 
 When a timing regression follows a build layout change, compare the actual
-buffer addresses and cache indices in the two builds. If placement explains
-the regression, put the affected buffers in fixed scratch views and verify
-the original timing bounds on hardware.
+buffer addresses, observer instructions and cache indices in the two
+builds. Put placement-sensitive buffers in fixed scratch views and verify
+the original timing bounds on hardware. Where a timed loop can use
+registers for its inputs, load them before the loop and store the
+captured values after the timed operation. Check the actual launch phase
+when removing instructions or memory accesses from the aperture.
+An overlay callback that runs
+only after measurement can use a `.text.accu64.after_timing.*` section
+to keep its size changes from moving the timed code.
+An aligned wrapper can use `.text.accu64.aligned_tail.*` to place its
+padding after the other probes in the overlay.
 
 When a test preloads the instruction cache, keep the preloading routine,
 timed code and any code that must remain resident in disjoint cache indices
 while they are live together. Use fixed scratch placement and build-time
 checks for code size, alignment and cache indices, or enforce the same
-constraints at link time.
+constraints at link time. Include the return path from generated or copied
+code. A runtime check that rejects a relocated fixture is useful for
+diagnosis. The build must also guarantee the tested cache arrangement.
+For layout-sensitive changes, compare the linked ranges or relink with
+different placement of surrounding code to check the guarantee.
 
 For every timing test, control the hardware and software state at the
 start of the measurement as fully as possible. Account for timing phase
