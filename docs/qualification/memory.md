@@ -805,6 +805,87 @@ component pins are archived under
 `Accu64Validation/runs/fd410363dee165fb20b03fb28a56e12fda6cdd15cd4cf807b51b8deb367959a1/`.
 [Fixture and decoder](../memory.md#repeated-uncached-ring-at-the-fixed-aperture)
 
+#### Equal-dwell VI origin and vertical window
+
+Two independent cold direct SummerCart64 boots ran #1509 on an NTSC
+N64 with Expansion Pak and four neutral controller responders.
+ROM SHA-256 was
+`86374b07f1801e22227237d369bdbacfa3512a517cf09254d1fc34b253560e78`.
+The relay measured 5.030 s off on both boots. Both boots completed 72/72
+visits and all 18 four-cell cohorts had intersecting prime openings,
+demand openings and return-to-demand dwell. Their common dwell
+brackets collectively spanned 783,507…783,526 Count. The pooled
+matched demand openings for the three launch ages were +196…+230,
++236…+269 and +1,636…+1,669 Count after halfline 384. The original
+`ring` profile passed all 144 visits in its subsequent run on each
+boot. At matched closed apertures, its first-load measurements
+differed from the archived ring controls by at most one Count.
+The SDK was libdragon `e356bf3f56f7`.
+
+The CPU read `1A2000` one field after the same-page prime at
+`1A240C`. H_START stayed zero, the progressive beam continued and
+RI refresh stayed enabled. The two equal-content origins were
+`1A4400` and `4A4400`. The latter uses the Expansion Pak and keeps
+the same low 20 address bits. The terms same and other refer
+to 1 MiB address regions.
+
+| Origin and V_START | Single LW | Ring first | Ring first eight | Ring full |
+| --- | ---: | ---: | ---: | ---: |
+| Same, passing | 21–22 | 21–22 | 138–140 | 1,064–1,065 |
+| Same, empty | 17–18 | 17–18 | 134–136 | 1,060–1,061 |
+| Other, passing | 17–18 | 17–18 | 134–136 | 1,060–1,061 |
+| Other, empty | 18 | 17–18 | 134–136 | 1,060–1,061 |
+
+The table gives absolute CP0 Count. Same-minus-other added
++3…+5 Count to the first load of both workloads with V_START passing.
+The empty-window differences were −1…+1 for the single LW and
+−1…0 for the ring. The paired difference between those origin
+contrasts was +3…+6 single and +2…+5 ring. The continuation from
+the first through the eighth cut and from the eighth through
+the final cut stayed within one Count of zero for either
+same-minus-other comparison. Their four-cell interactions stayed
+within two Count of zero. The register-only ring took 35 Count
+throughout. The ROM scores the first-read effect and the two
+continuation controls with a Count allowance around the measured
+contrast, and checks the full sham independently.
+
+Native startup ROM `cc71964534f1` directly selects #1509.
+Selected ares `b7bf04d69d31` and Mupen core `3385d37e4a95`
+use lock `2f3fe7c4e7d4`. Each passed the data and device guards.
+Ares matched all 18 cohorts but missed the first-load contrast.
+Selected Mupen matched five cohorts and its first reads took 1–2 Count.
+The exact detached Mupen core `25d4005d876b` matched all apertures
+with the page hypothesis off and on. Its first-load interaction was
+−2…+2 with the option off across both workloads. With the option
+on it was +3…+4 for the single LW and +4…+6 for the first ring
+load, and the packet passed all ROM scores. These measurements
+localize the physical contrast to first-load service under the
+tested address and VI conditions.
+
+| Cold boot | RAW 1509 SHA-256 |
+| --- | --- |
+| A | `0ac73efb98db1769646466d00567811d23449c17388f2b8fbf9e724e5b81913b` |
+| B | `5d89cf6c2b74c17824ce060df55af30979f55cb4c586587abc621b7d5906d016` |
+
+The validation archive indexed by the scored ROM hash retains the
+exact ROMs, USB transcripts, native component receipts and raw prime,
+beam, device and read brackets. The earlier
+`6bb1c20cc49db9f895e546d66ec7da489dbd0899885c003a12f844bf0ba40370`
+archive holds the cold pilots and the command-parser build. Its first
+warm `ALL` timed out after all cold verdicts matched. ID 1509 reuses
+the #1473 bodies and preserves all existing resident function
+addresses. Its first default qualification matched main in cold
+startup, both warm `ALL` runs and the first shuffle. In
+`SHUFFLE 3735928559`, #546 detected no response on port 1 INFO
+(`83313A43`) and subsequently received the normal READ reply
+(`FF010401`), scoring `0xDC0`. This attempt stopped before the
+last shuffle. A cold retry of the same ROM matched main on startup
+and stopped on its first warm `ALL` when #551 reported an unsupported
+controller on port 2 (`SKIPPED 0x402`). The archive retains both
+failed suite transcripts. The scoped #1509 and #1473 captures
+completed their own guard and timing checks on both boots.
+[Fixture and decoder](../memory.md#equal-dwell-vi-origin-and-vertical-window)
+
 ### Cached-store crossing with H_START closed
 
 Standalone ROM
