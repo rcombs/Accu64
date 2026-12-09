@@ -70,7 +70,7 @@ the full qualification and in three of twelve targeted runs. The earlier exact `
 with the original score also measured it. The two issue durations had
 already appeared separately in its calibration records.
 
-The ROM now accepts −5…+6 for this one comparison. All five captures of
+That calibration accepted −5…+6 for this one comparison. All five captures of
 the −5 miss pass the updated score. A replay that changes the same raw
 sample to −6 still fails. The earlier ROM also captured a separate
 +3-Count ordered-read suffix outlier in a two-dirty visit, outside that
@@ -95,6 +95,39 @@ The archive for ROM
 `0df1130543d11f0cabf38a912eccee421c43e095134cd55f445fc176bf3173db`
 retains the exact candidate and main images, complete USB transcripts,
 per-ID comparisons, raw packets, and the old-bound replays.
+
+### Fixed VI interrupt phase
+
+A diagnostic ROM alternated the original VI_CURRENT observer with a
+cached CP0 Cause.IP2 observer at halfline 192. On original NTSC N64
+hardware with Expansion Pak and direct SummerCart64 launch, the IRQ
+bracket was 8 Count across the sweep and holdout. The VI_CURRENT
+controls recorded brackets of 28–31 Count.
+
+At the selected nominal offset of +324 Count, the upper-edge-to-issue
+timestamps were 327 or 328 Count in all 3,520 trials. The dominant
+phase-sensitive case was the visible 16-dirty eight-clock gap.
+Across the sweep and a separate cold holdout, all 88 comparisons were
+within −1…+2 Count and all 22 complete test runs passed. In the
+neighboring +326 Count control the comparison again reached −5 Count.
+At +356 Count it reached −27 Count. These offsets use the same scanout
+geometry with normal automatic refresh. The apertures are relative
+to CPU visibility of the VI interrupt.
+
+An intermediate build moved the timed loop by 128 bytes and exposed
+a separate ordered-read timing miss. The integrated runner pins the
+70 words from IRQ arming through the final Count timestamp to the
+same scratch offsets as the sweep. It uses +324 Count, checks the
+measured launch window, and scores the visible 16-dirty eight-clock
+contrast at −3…+3 Count.
+The exact ROM `6a1126262ee4918d778419e39712de44ead3ffe5785aa0e70edc741e855d9e4e`
+passed twelve targeted runs, with 160 completed arms in each. The
+48 visible 16-dirty eight-clock comparisons fell within −1…+1 Count.
+The cold batch and both warm batches matched all 1,068 shared verdicts
+against the earlier qualified branch ROM
+`0df1130543d11f0cabf38a912eccee421c43e095134cd55f445fc176bf3173db`.
+The archive under the integrated ROM hash retains the diagnostic
+sweep, independent holdout, raw packets, and per-ID comparison.
 
 ## Indexed D-cache writeback placement and ordered reads
 

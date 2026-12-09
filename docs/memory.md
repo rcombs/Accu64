@@ -1005,13 +1005,17 @@ control with identical instructions and addresses. The generated body
 starts at the first CACHE of each case and ends at the same CACHE
 instruction for every gap. Two visits reverse the arm order.
 
-The fixture schedules the burst and the first ordered access separately
-from the NTSC halfline 190-to-192 transition. A SYNC or a dependent
-KSEG1 load of a fixed word in a different 2 KiB row provides the ordered
-access. The VI runs the same RGBA16 geometry with H_START zero or visible.
-The test controls and restores VI and AI state. It checks writeback,
-invalidation, a clean guard line, neighboring words, the ordered-read
-value, and device idleness.
+The fixture programs a VI interrupt at NTSC halfline 192. VI is
+the sole MI source on CPU IP2 during the trial, with CPU exception
+delivery masked. The warmed assembly brackets assertion of IP2 using
+CP0 Cause and Count and schedules the burst and first ordered access
+from the upper timestamp, with nominal offsets of 324 and 836 Count.
+A SYNC or a dependent KSEG1 load of a fixed word in a different 2 KiB
+row provides the ordered access. The VI runs the same RGBA16 geometry
+with H_START zero or visible and automatic refresh enabled. The test
+restores the MI mask, VI and AI state. It checks writeback, invalidation,
+a clean guard line, neighboring words, the ordered-read value, and device
+idleness.
 
 The data, generated code and distinct word start at physical
 `1BA080`, `1BA400` and `1BB000`. The runner is copied to `1BC000`.
@@ -1020,8 +1024,10 @@ The runner fills the generated body in the instruction cache before
 waiting for the beam edge. The timed path stays in the runner and body
 and keeps its working state in registers.
 
-The ROM checks the beam and Count apertures, requires overlapping
-issue and ordered-access brackets for each clean/dirty pair, and
+The ROM checks the IRQ witness and an issue launch 327–328 Count
+after the upper IP2 timestamp. It also checks the closing halfline,
+requires overlapping issue and ordered-access brackets for each
+clean/dirty pair, and
 scores the two-dirty issue cost, the blank 16-clock recovery control,
 and the first ordered access and final SYNC. For the 16-line cases,
 it also compares each gap to its zero-gap control at a shared issue
@@ -1031,6 +1037,8 @@ a smaller amount at 16 clocks. Send `RUN 1361` for the verdict
 and `RAW 1361` for the individual timestamps, apertures and witnesses.
 The decoder reports signed comparisons across the tested gap and
 ordered-access cases and can compare against independent captures.
+Version 3 records the beam at arming and after the ordered access.
+The decoder also reads the earlier VI_CURRENT polling packets.
 
 ```sh
 python3 -B tools/check_dcache_index_spacing.py capture.bin --reference reference.bin
