@@ -9,7 +9,7 @@ enum {
     MAGIC = 0x53505231, VISITS = 4, PHASES = 6, CASES = 10,
     TABLE = 0x100, STEPS = 32, FULL = 5, BUSY = 6,
     BAD_SETUP = 1, BAD_DATA = 2, BAD_PHASE = 4, BAD_DEVICE = 8, BAD_TIMING = 16,
-    RESIDUES = 3, HALVES = 2, FIRST_TRAIN = 8,
+    RESIDUES = 3, HALVES = 2, DMA_BUSY_ARM = 1, PAIR_SHAM = 4, TRAIN_SHAM = 7, FIRST_TRAIN = 8,
 };
 
 #define DMEM_WORD UINT32_C(0x13572468)
@@ -145,9 +145,38 @@ static void measure(void)
     }
 }
 
+static unsigned opening_residue(const struct stamps *s, unsigned half)
+{
+    return (2u * (s->open % RESIDUES) + half) % RESIDUES;
+}
+
+static unsigned elapsed_cpu(const struct stamps *s, unsigned half)
+{
+    return 2 * (s->close - s->open) + (s->tail - s->close) - half;
+}
+
+static unsigned slow_residue(void)
+{
+    /* CP0 Count can be reset or written independently of the RCP.
+     * Anchor the residue to the idle DMA_BUSY control on this boot. */
+    for (unsigned i = 0; i < report.complete; ++i) {
+        const struct row *const r = &report.rows[i];
+        if (r->arm != DMA_BUSY_ARM)
+            continue;
+        const struct stamps *const s = &r->sample;
+        const unsigned half = 3 - (s->open - s->early);
+        if (elapsed_cpu(s, half) == 27)
+            return opening_residue(s, half);
+    }
+    return RESIDUES;
+}
+
 __attribute__((cold, noinline)) static bool timing_matches(void)
 {
     static const uint16_t short_cycles[CASES] = {26, 26, 32, 32, 8, 62, 62, 98, 962, 962};
+    const unsigned slow = slow_residue();
+    if (slow == RESIDUES)
+        return false;
     uint16_t minimum[CASES][HALVES][RESIDUES] = {0};
     for (unsigned visit = 0; visit < VISITS; ++visit) {
         uint8_t seen[CASES] = {0};
@@ -155,10 +184,11 @@ __attribute__((cold, noinline)) static bool timing_matches(void)
             const struct row *const r = &report.rows[visit * CASES * PHASES + i];
             const struct stamps *const s = &r->sample;
             const unsigned half = 3 - (s->open - s->early);
-            const unsigned residue = (2u * (s->open % RESIDUES) + half) % RESIDUES;
+            const unsigned residue = opening_residue(s, half);
             const unsigned bit = 1u << (half * RESIDUES + residue);
-            const unsigned expected = short_cycles[r->arm] + (residue == 2 && r->arm != 4 && r->arm != 7);
-            const unsigned clocks = 2 * (s->close - s->open) + (s->tail - s->close) - half;
+            const bool variable = r->arm != PAIR_SHAM && r->arm != TRAIN_SHAM;
+            const unsigned expected = short_cycles[r->arm] + (residue == slow && variable);
+            const unsigned clocks = elapsed_cpu(s, half);
             if ((seen[r->arm] & bit) || clocks < expected ||
                 clocks > expected + (r->arm >= FIRST_TRAIN ? 3 : 0))
                 return false;
@@ -171,7 +201,7 @@ __attribute__((cold, noinline)) static bool timing_matches(void)
     for (unsigned arm = FIRST_TRAIN; arm < CASES; ++arm)
         for (unsigned half = 0; half < HALVES; ++half)
             for (unsigned residue = 0; residue < RESIDUES; ++residue)
-                if (minimum[arm][half][residue] != short_cycles[arm] + (residue == 2))
+                if (minimum[arm][half][residue] != short_cycles[arm] + (residue == slow))
                     return false;
     return true;
 }
