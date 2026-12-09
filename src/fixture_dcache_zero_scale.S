@@ -1,5 +1,6 @@
 #define ZERO_FIRST_STORE
 #include "../tests/dcache_zero_phase/layout.h"
+#include "kseg1_load.inc"
 
     .set noreorder
     .text
@@ -36,10 +37,7 @@ accu_dcache_zero_scale_load:
      nop
 
     /* No cached target or victim access is required for this witness. */
-    mfc0    $t0,$9
-    lw      $t1,0($a0)
-    xori    $t2,$t1,0x5e37
-    mfc0    $v1,$9
+    kseg1_dependent_load
     lw      $t3,16($s2)
     mfc0    $t4,$9
     sw      $t0,STORE_START($s1)

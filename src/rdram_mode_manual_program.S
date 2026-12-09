@@ -90,3 +90,28 @@ manual_recover:
     jr   $ra
      nop
 manual_observer_end:
+
+    .balign 32
+    .globl manual_route_observer,manual_route_end
+manual_route_observer:
+    /* All parameters, samples and instructions live in SP memory. */
+    lui  $t0,0xa430
+    ori  $t1,$a3,0x2000
+    ori  $t2,$a3,0x1000
+    program_mode MANUAL_COMMAND, ROUTE_OFFER
+    after $t6,MANUAL_SETTLE
+
+    .set route_slot,0
+    .rept ROUTE_WINDOWS
+    lw   $a2,ROUTE_ADDRESSES+4*route_slot($a1)
+    read_pair 8, ROUTE_PAIRS+16*route_slot
+    .set route_slot,route_slot+1
+    .endr
+    sample ROUTE_WEAK_MODE,(ROUTE_WEAK_MODE+4),(ROUTE_WEAK_MODE+8)
+
+    program_mode MANUAL_RESTORE, ROUTE_RESTORE
+    after $t6,MANUAL_RECOVERY
+    sample ROUTE_LATE_MODE,(ROUTE_LATE_MODE+4),(ROUTE_LATE_MODE+8)
+    jr   $ra
+     nop
+manual_route_end:

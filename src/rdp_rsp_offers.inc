@@ -1,6 +1,7 @@
 #define FIXTURE_BUFFER(name) ACCU_PROBE_BUFFER(name)
 #define FIXTURE_CLEAR(name) ACCU_PROBE_CLEAR_BUFFERS(name)
 
+#include "memory_map.h"
 #include "probe_devices.h"
 #include "probe_capture.h"
 #include "probe_timing.h"
@@ -17,6 +18,7 @@ enum {
     VI_REGS = 14, DEVICES = 8, CONTROL = 0x13016, H_VISIBLE = 0x006c02ec,
     HALF_GROUPS = 8, LOBE_GROUPS = 2 * HALF_GROUPS, GROUP_WORDS = 54,
     OLD_WORDS = LOBE_GROUPS * GROUP_WORDS, NEXT_WORDS = LOBE_GROUPS * GROUP_WORDS + 2,
+    BASE_MODE = 0x00552078, IMAGE_READ = 0x40, Z_COMPARE_UPDATE = 0x30,
     BG = 0x296b, Z_CLEAR = 0xfffc, GUARD = 0x38e7,
     MI_SP = 1, MI_DP = 0x20, PENDING = 0x600, BUSY = 0x740, FREEZE = 2,
     LIMIT = 1500000, STEP = 256, LATE_STEP = 1024, CUTS = 4, RELEASE = 640,
@@ -184,12 +186,14 @@ static uint32_t hash(const volatile uint32_t *p, unsigned words)
     return h;
 }
 
-static void draw_lobe(uint32_t *list, bool successor)
+static void draw_lobe(uint32_t *list, bool successor, unsigned version)
 {
-    const unsigned x = successor ? 64 : 16;
+    const bool narrow = version >= ACCU_RDP_OFFERS_NARROW;
+    const bool longer = version == ACCU_RDP_OFFERS_LONG;
+    const unsigned x = successor ? (narrow ? 94 : 64) : (narrow ? 34 : 16);
     const unsigned y = successor ? 71 : 9;
-    const unsigned width = successor ? 144 : 208;
-    const unsigned height = successor ? 39 : 52;
+    const unsigned width = successor ? (narrow ? 20 : 144) : (longer ? 14 : narrow ? 28 : 208);
+    const unsigned height = successor ? 39 : (longer ? 104 : 52);
     const unsigned bottom = (y + height) * 4;
     for (unsigned i = 0; i < LOBE_GROUPS; ++i) {
         const uint32_t commands[] = {
@@ -209,8 +213,8 @@ static void lists(struct trial *r, bool draw)
     memset(arena.upper, 0, sizeof arena.upper);
     memset(arena.lower, 0, sizeof arena.lower);
     if (draw) {
-        draw_lobe(arena.upper, false);
-        draw_lobe(arena.lower, true);
+        draw_lobe(arena.upper, false, report.version);
+        draw_lobe(arena.lower, true, report.version);
     }
     arena.lower[NEXT_WORDS - 2] = 0xe9000000;
     memcpy(arena.upper + OLD_WORDS, arena.lower, sizeof arena.lower);
@@ -221,7 +225,7 @@ static void lists(struct trial *r, bool draw)
     r->lower_hash = hash(UncachedAddr(r->wrap ? arena.lower : arena.upper + OLD_WORDS), NEXT_WORDS);
 }
 
-static bool prime(void)
+static bool prime(uint32_t mode)
 {
     const uint32_t extent = (((WIDTH - 1) * 4) << 12) | (HEIGHT - 1) * 4;
     const uint64_t shade = RDPQ_COMBINER_SHADE;
@@ -231,7 +235,7 @@ static bool prime(void)
         0xf7000000, (Z_CLEAR << 16) | Z_CLEAR, 0xf6000000 | extent, 0,
         0xe7000000, 0, 0xff100000 | (WIDTH - 1), report.color,
         0xf7000000, (BG << 16) | BG, 0xf6000000 | extent, 0,
-        0xe7000000, 0, 0xfe000000, report.depth, 0xef882c3f, 0x00552078,
+        0xe7000000, 0, 0xfe000000, report.depth, 0xef882c3f, mode,
         0xfc000000 | ((shade >> 32) & 0xffffff), (uint32_t)shade, 0xe9000000, 0,
     };
     volatile uint16_t *const c = UncachedAddr(arena.color);
@@ -360,8 +364,13 @@ static void trial(struct trial *r, unsigned phase, bool visible, bool wrap, bool
     r->wrap = wrap;
     r->draw = draw;
     const uint32_t successor = wrap ? report.lower : report.upper + report.old_bytes;
-    lists(r, draw);
-    if (!video(r, visible) || !prime()) {
+    const bool shaded = report.version != 1;
+    /* The packet's draw and visible axes encode Z and image-read in these modes. */
+    const uint32_t mode = shaded
+        ? BASE_MODE & ~((visible ? 0 : IMAGE_READ) | (draw ? 0 : Z_COMPARE_UPDATE))
+        : BASE_MODE;
+    lists(r, shaded || draw);
+    if (!video(r, !shaded && visible) || !prime(mode)) {
         r->errors |= BAD_SETUP;
         return;
     }
@@ -509,12 +518,62 @@ static bool valid_timing(unsigned line, unsigned draw, unsigned wrap)
     return true;
 }
 
+#include "rdp_rsp_offers_modes.inc"
+
+__attribute__((cold, noinline)) static bool valid_shaded_timing(unsigned line, unsigned wrap)
+{
+    static const unsigned consumer_metrics[SHADED_CONSUMER] = {
+        PRODUCER_METRICS, PRODUCER_METRICS + 1, PRODUCER_METRICS + 4,
+    };
+    const struct shaded_timing *const reference = &shaded_timing[report.version - ACCU_RDP_OFFERS_WIDE];
+    struct signed_window arm[SHADED_ARMS][METRICS][VISITS];
+    for (unsigned visit = 0; visit < VISITS; ++visit) {
+        for (unsigned mode = 0; mode < SHADED_ARMS; ++mode) {
+            const struct trial *const r = &report.rows[visit][line][mode / BINARY][wrap][mode % BINARY];
+            struct signed_window timed[METRICS];
+            intervals(r, timed);
+            for (unsigned i = 0; i < METRICS; ++i) {
+                if (!timed[i].lo && !timed[i].hi)
+                    return false;
+                arm[mode][i][visit] = timed[i];
+            }
+        }
+    }
+    for (unsigned mode = 0; mode < SHADED_ARMS; ++mode) {
+        for (unsigned i = 0; i < PRODUCER_METRICS; ++i)
+            if (!accu_probe_median_overlaps(arm[mode][i], VISITS, reference->producer[i]))
+                return false;
+        for (unsigned i = 0; i < SHADED_CONSUMER; ++i)
+            if (!accu_probe_median_overlaps(arm[mode][consumer_metrics[i]], VISITS,
+                                            reference->consumer[wrap][mode][i]))
+                return false;
+    }
+    for (unsigned i = 0; i < SHADED_CONSUMER; ++i) {
+        struct signed_window effects[SHADED_EFFECTS][VISITS];
+        const unsigned metric = consumer_metrics[i];
+        for (unsigned v = 0; v < VISITS; ++v) {
+            const struct signed_window off = arm[0][metric][v], read = arm[1][metric][v];
+            const struct signed_window z = arm[2][metric][v], both = arm[3][metric][v];
+            const struct signed_window read_off = difference(read, off), read_on = difference(both, z);
+            effects[0][v] = read_off;
+            effects[1][v] = read_on;
+            effects[2][v] = difference(z, off);
+            effects[3][v] = difference(both, read);
+            effects[4][v] = (struct signed_window){read_on.lo - read_off.hi, read_on.hi - read_off.lo};
+        }
+        for (unsigned effect = 0; effect < SHADED_EFFECTS; ++effect)
+            if (!accu_probe_median_overlaps(effects[effect], VISITS, reference->effects[wrap][effect][i]))
+                return false;
+    }
+    return true;
+}
+
 static unsigned score(const struct trial *r, const struct trial *reference)
 {
     unsigned failed = r->errors;
     if ((r->previous_line & 0x3fe) != r->phase - 2 || (r->new_line & 0x3fe) != r->phase ||
         r->line.hi != r->epoch || r->line.hi == r->line.lo || r->line.hi - r->line.lo >= 256 ||
-        r->h_start != (r->visible ? H_VISIBLE : 0))
+        r->h_start != (report.version == 1 && r->visible ? H_VISIBLE : 0))
         failed |= BAD_BEAM;
     if (r->release.lo < RELEASE || r->release.hi < r->release.lo || r->release.hi > 896 ||
         (r->pre.mi & (MI_SP | MI_DP)) || (r->pre.sp & 0xd) != 1 || (r->pre.status & (BUSY | 3)) ||
@@ -529,6 +588,18 @@ static unsigned score(const struct trial *r, const struct trial *reference)
         const unsigned slack = i == CUTS - 1 ? 1280 : 768;
         if (count.lo < checkpoints[i] || count.hi < count.lo || count.hi > checkpoints[i] + slack)
             failed |= BAD_TIME;
+    }
+    if (report.version != 1) {
+        static const struct { uint32_t upper, lower, color, depth; } expected[] = {
+            {0xa088ab05, 0x89a7fd8d, 0x6a08d715, 0xf162b2b5},
+            {0xfee0ab05, 0xc15ffd8d, 0x22c1283d, 0xc0efe53d},
+            {0x1307a705, 0xc15ffd8d, 0x7668cc9d, 0xdd1b015d},
+        };
+        const unsigned shape = report.version - ACCU_RDP_OFFERS_WIDE;
+        const uint32_t depth = r->draw ? expected[shape].depth : 0xf2fe5bd5;
+        if (r->upper_hash != expected[shape].upper || r->lower_hash != expected[shape].lower ||
+            r->color_hash != expected[shape].color || r->depth_hash != depth)
+            failed |= BAD_DATA;
     }
     if (r->background != BG || r->background_z != Z_CLEAR || r->guards ||
         r->upper_hash != reference->upper_hash || r->lower_hash != reference->lower_hash ||
@@ -551,7 +622,8 @@ static void test(struct accu_result *result)
     memset(&report, 0, sizeof report);
     C0_WRITE_STATUS(C0_STATUS() & ~1u);
     report.magic = MAGIC;
-    report.version = 1;
+    const unsigned profile = accu_memory_map_argument();
+    report.version = profile ? profile : 1;
     report.tv = get_tv_type();
     report.ram = get_memory_size();
     report.stride = sizeof(struct trial);
@@ -616,10 +688,6 @@ finish:
         fence();
     }
     program_video(saved);
-    report.ready = 1;
-    data_cache_hit_writeback(&report, sizeof report);
-    data_cache_hit_writeback(&report, sizeof report);
-    accu_probe_capture(PROBE_ID, &report, sizeof report);
     unsigned failed = report.setup;
     if (!failed) {
         for (unsigned visit = 0; visit < VISITS; ++visit)
@@ -631,10 +699,20 @@ finish:
                                             &report.rows[0][0][draw][0][0]);
         if (!failed)
             for (unsigned line = 0; line < PHASES; ++line)
-                for (unsigned draw = 0; draw < BINARY; ++draw)
-                    for (unsigned wrap = 0; wrap < BINARY; ++wrap)
-                        if (!valid_timing(line, draw, wrap))
-                            failed |= BAD_TIME;
+                for (unsigned wrap = 0; wrap < BINARY; ++wrap) {
+                    if (report.version == 1) {
+                        for (unsigned draw = 0; draw < BINARY; ++draw)
+                            if (!valid_timing(line, draw, wrap))
+                                failed |= BAD_TIME;
+                    } else if (!valid_shaded_timing(line, wrap)) {
+                        failed |= BAD_TIME;
+                    }
+                }
     }
+    if (report.version != 1)
+        report.setup = failed;
+    report.ready = 1;
+    data_cache_hit_writeback(&report, sizeof report);
+    accu_probe_capture(PROBE_ID, &report, sizeof report);
     accu_exact(result, failed, 0);
 }

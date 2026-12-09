@@ -301,3 +301,16 @@ void accu_refresh_cleanup(struct accu_result *r)
     if (!(refresh_read(RI_REFRESH) & ENABLE)) fail(0, ENABLE);
     report(r);
 }
+
+bool accu_refresh_dwell_window(struct accu_result *r, bool automatic)
+{
+    /* A continuously enabled dwell has already refreshed each bank.
+     * Use the regular edge, settling and recovery path for the short gate. */
+    epoch = refresh_count();
+    return accu_refresh_window(r, automatic, NULL);
+}
+
+uint32_t accu_refresh_window_start(void)
+{
+    return pause_start;
+}

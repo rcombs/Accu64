@@ -8,7 +8,10 @@ import json
 from pathlib import Path
 import struct
 
-from check_rdram_mode_auto import AUTO, CURRENT, code, command, distance
+if __package__:
+    from .check_rdram_mode_auto import AUTO, CURRENT, code, command, distance
+else:
+    from check_rdram_mode_auto import AUTO, CURRENT, code, command, distance
 
 CODES = (*range(19), 24, 64)
 PATTERNS = ((0xaaaa5555, 0x5555aaaa), (0xf0f00f0f, 0x0f0ff0f0), (0xffffffff, 0x33cc33cc))
@@ -39,6 +42,62 @@ def aperture(event, base):
     return [distance(event[0], base[1]), distance(event[1], base[0])]
 
 
+def decode_row(w, key, expected_seq, address, active_mi, restore, faults, legacy=False):
+    visit, placement, pattern, seed = key
+    seq, actual_seed, actual_row, actual_pattern, bus, failure, mi0, mi1, ri0, ri1 = w[:10]
+    if not seq:
+        return None
+    written, restoration, *expected = w[10:14]
+    cut = {name: list(w[j:j + 2]) for name, j in (
+        ("mode_write", 14), ("anchor", 16), ("weak_preseed", 19), ("data_write", 23), ("weak_written", 25),
+        ("weak_mode", 29), ("restore_write", 32), ("restore_first", 34), ("restore_second", 37),
+        ("restored_preseed", 40), ("restored_written", 44), ("restore_late", 48))}
+    mode = {name: dict(raw=w[j], reported_code=code(w[j]), bit_28=bool(w[j] & (1 << 28)))
+            for name, j in (("weak", 31), ("first", 36), ("second", 39), ("late", 50))}
+    data = {name: span_pair(list(w[j:j + 2]), expected) for name, j in (
+        ("weak_preseed", 21), ("weak_written", 27), ("restored_preseed", 42), ("restored_written", 46))}
+    guards, peer_before, peer_after, peer_restored = (list(w[51:55]), list(w[55:63]),
+                                                      list(w[63:71]), list(w[71:79]))
+    original, restored = list(w[79:87]), list(w[87:95])
+    anchor_original, anchor_restored, anchor_after = w[95:98]
+    if (seq, actual_seed, actual_row, actual_pattern, bus, tuple(expected)) != (
+            expected_seq, seed, placement, pattern, address, PATTERNS[pattern]):
+        faults.append(f"{key}: packet row identity")
+    if failure:
+        faults.append(f"{key}: guest failure {failure:#x}")
+    since_weak = aperture(cut["weak_preseed"], cut["mode_write"])
+    since_restore = aperture(cut["restored_preseed"], cut["restore_write"])
+    if legacy:
+        should_write = restore if seed == 64 else command(restore, seed) & ~0x80000000
+        if (written, restoration) != (should_write, restore):
+            faults.append(f"{key}: staged MODE command")
+        if ((mi0, mi1) != (active_mi, active_mi) or (ri0 ^ ri1) & ~REFRESH_BANK or not ri1 & 0x20000 or
+                not mode["late"]["raw"] & 0x02000000):
+            faults.append(f"{key}: MODE, MI or RI restoration")
+        if (tuple(guards) != GUARDS or peer_before != peer_after or peer_before != peer_restored or
+                original != restored or anchor_after != ANCHOR or anchor_original != anchor_restored):
+            faults.append(f"{key}: scratch and peer guards")
+        start = cut["mode_write"][0]
+        timeline = [distance(t, start) for sample in cut.values() for t in sample]
+        if (timeline != sorted(timeline) or timeline[-1] >= 25000 or not 512 <= since_weak[0] or
+                not 4096 <= since_restore[0] or distance(cut["restore_write"][1], start) >= 5000):
+            faults.append(f"{key}: Count apertures")
+        if seed == 64 and (w[18] != ANCHOR or any(v["raw"] != expected for v in data.values())):
+            faults.append(f"{key}: restored AUTO control")
+    old = [~v & MASK for v in expected]
+    classes = [
+        "new" if value == wanted else "previous" if value == prev else "partial"
+        for value, wanted, prev in zip(data["restored_written"]["raw"], expected, old, strict=True)
+    ]
+    return dict(
+        sequence=seq, visit=visit, placement=placement, address=bus, seed=seed if seed != 64 else "auto",
+        pattern=expected, command=written, restore=restoration, mi=[mi0, mi1], ri_refresh=[ri0, ri1],
+        count=cut, since_write=since_weak, since_restore=since_restore,
+        anchor_raw=w[18], mode=mode, data=data, stored_after_restore=classes,
+        guards=guards, peer=[peer_before, peer_after, peer_restored], scratch=[original, restored],
+        anchor=[anchor_original, anchor_after, anchor_restored])
+
+
 def decode(raw):
     if len(raw) != HEADER.size + len(CASES) * ROW.size or raw[:4] != b"RMM2":
         raise ValueError(f"Invalid manual MODE packet size or magic ({len(raw)} bytes)")
@@ -59,60 +118,10 @@ def decode(raw):
         faults.append("Device selection or quiet-state restoration")
     rows = {}
     for i, (key, w) in enumerate(zip(CASES, ROW.iter_unpack(raw[HEADER.size:]), strict=True)):
-        visit, placement, pattern, seed = key
-        seq, actual_seed, actual_row, actual_pattern, bus, failure, mi0, mi1, ri0, ri1 = w[:10]
-        if not seq:
-            continue
-        expected_seq = i + 1 if not visit else len(CASES) * 3 // 2 - i
-        written, restoration, *expected = w[10:14]
-        cut = {name: list(w[j:j + 2]) for name, j in (
-            ("mode_write", 14), ("anchor", 16), ("weak_preseed", 19), ("data_write", 23), ("weak_written", 25),
-            ("weak_mode", 29), ("restore_write", 32), ("restore_first", 34), ("restore_second", 37),
-            ("restored_preseed", 40), ("restored_written", 44), ("restore_late", 48))}
-        mode = {name: dict(raw=w[j], reported_code=code(w[j]), bit_28=bool(w[j] & (1 << 28)))
-                for name, j in (("weak", 31), ("first", 36), ("second", 39), ("late", 50))}
-        data = {name: span_pair(list(w[j:j + 2]), expected) for name, j in (
-            ("weak_preseed", 21), ("weak_written", 27), ("restored_preseed", 42), ("restored_written", 46))}
-        guards, peer_before, peer_after, peer_restored = (list(w[51:55]), list(w[55:63]),
-                                                          list(w[63:71]), list(w[71:79]))
-        original, restored = list(w[79:87]), list(w[87:95])
-        anchor_original, anchor_restored, anchor_after = w[95:98]
-        if (seq, actual_seed, actual_row, actual_pattern, bus, tuple(expected)) != (
-                expected_seq, seed, placement, pattern, ADDRESSES[placement], PATTERNS[pattern]):
-            faults.append(f"{key}: packet row identity")
-        if failure:
-            faults.append(f"{key}: guest failure {failure:#x}")
-        since_weak = aperture(cut["weak_preseed"], cut["mode_write"])
-        since_restore = aperture(cut["restored_preseed"], cut["restore_write"])
-        if legacy:
-            should_write = restore if seed == 64 else command(restore, seed) & ~0x80000000
-            if (written, restoration) != (should_write, restore):
-                faults.append(f"{key}: staged MODE command")
-            if ((mi0, mi1) != (active_mi, active_mi) or (ri0 ^ ri1) & ~REFRESH_BANK or not ri1 & 0x20000 or
-                    not mode["late"]["raw"] & 0x02000000):
-                faults.append(f"{key}: MODE, MI or RI restoration")
-            if (tuple(guards) != GUARDS or peer_before != peer_after or peer_before != peer_restored or
-                    original != restored or anchor_after != ANCHOR or anchor_original != anchor_restored):
-                faults.append(f"{key}: scratch and peer guards")
-            start = cut["mode_write"][0]
-            timeline = [distance(t, start) for sample in cut.values() for t in sample]
-            if (timeline != sorted(timeline) or timeline[-1] >= 25000 or not 512 <= since_weak[0] or
-                    not 4096 <= since_restore[0] or distance(cut["restore_write"][1], start) >= 5000):
-                faults.append(f"{key}: Count apertures")
-            if seed == 64 and (w[18] != ANCHOR or any(v["raw"] != expected for v in data.values())):
-                faults.append(f"{key}: restored AUTO control")
-        old = [~v & MASK for v in expected]
-        classes = [
-            "new" if value == wanted else "previous" if value == prev else "partial"
-            for value, wanted, prev in zip(data["restored_written"]["raw"], expected, old, strict=True)
-        ]
-        rows[key] = dict(
-            sequence=seq, visit=visit, placement=placement, address=bus, seed=seed if seed != 64 else "auto",
-            pattern=expected, command=written, restore=restoration, mi=[mi0, mi1], ri_refresh=[ri0, ri1],
-            count=cut, since_write=since_weak, since_restore=since_restore,
-            anchor_raw=w[18], mode=mode, data=data, stored_after_restore=classes,
-            guards=guards, peer=[peer_before, peer_after, peer_restored], scratch=[original, restored],
-            anchor=[anchor_original, anchor_after, anchor_restored])
+        visit, placement, _, _ = key
+        expected = i + 1 if not visit else len(CASES) * 3 // 2 - i
+        if (row := decode_row(w, key, expected, ADDRESSES[placement], active_mi, restore, faults, legacy)) is not None:
+            rows[key] = row
     if not faults and len(rows) != completed:
         faults.append(f"Packet contains {len(rows)}/{completed} completed arms")
     return dict(sha256=sha256(raw).hexdigest(), complete=completed, slot=slot, device_type=device_type,

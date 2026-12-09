@@ -2771,6 +2771,30 @@ void accu_overlap_sp_restore(void)
     restore_rsp();
 }
 
+bool accu_sp_resume_prepare(void)
+{
+    const unsigned registers[] = {8};
+    const uint32_t code[] = {
+        ACTIVE_ORI(8, 0, SP_WSTATUS_SET_SIG2 | SP_SET_IRQ | SP_STOP),
+        ACTIVE_MTC0(8, STATUS),
+        0,
+    };
+    if (!save_registers(registers, 1, sizeof code / sizeof *code))
+        return false;
+    restore.restore_signals |= SP_WSTATUS_CLEAR_SIG2 << !!(restore.state.status & SP_STATUS_SIG2);
+    write_program(code, sizeof code / sizeof *code);
+    accu_sp_resume_park();
+    return true;
+}
+
+void accu_sp_resume_park(void)
+{
+    sp_registers[STATUS] = SP_STOP | SP_CLEAR_BROKE | SP_ACK_IRQ |
+                           SP_CLEAR_BREAK_IRQ | SP_CLEAR_STEP | SP_WSTATUS_CLEAR_SIG2;
+    *sp_pc = PROGRAM_OFFSET;
+    sync_access();
+}
+
 __attribute__((cold)) uint32_t accu_prior_dp_rsp_prepare(void)
 {
     const unsigned registers[] = {8, 9};

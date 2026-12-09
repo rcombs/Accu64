@@ -53,7 +53,8 @@ def decode(raw):
     if len(raw) != HEADER.size + len(AXES) * TRIAL.size:
         raise ValueError(f"Unexpected RSP offer packet length {len(raw)}")
     hdr = HEADER.unpack_from(raw)
-    if hdr[:3] != (0x524f4631, 1, 1) or hdr[7] != TRIAL.size:
+    version = hdr[1]
+    if hdr[0] != 0x524f4631 or version not in (1, 2, 3, 4) or hdr[2] != 1 or hdr[7] != TRIAL.size:
         raise ValueError("RSP offer packet header")
     data = dict(zip(("setup", "tv", "ram", "complete", "stride", "upper", "lower", "old_bytes",
                      "next_bytes", "color", "depth", "scan", "text_words"), hdr[3:16], strict=True))
@@ -110,7 +111,7 @@ def decode(raw):
             for e in row["offers"][2:]
         ) if wrap else None
         rows.append(row)
-    return dict(**data, rows=rows)
+    return dict(**data, version=version, rows=rows)
 
 
 def witnesses(row):
@@ -276,6 +277,23 @@ def median_misses(outliers):
     return misses
 
 
+def shaded_contrasts(rows):
+    groups = {}
+    for row in rows:
+        key = row["visit"], row["phase"], row["wrap"]
+        groups.setdefault(key, {})[row["draw"], row["visible"]] = row["timing"]
+    for (visit, phase, wrap), by_mode in groups.items():
+        effects = {}
+        for metric in CONSUMER:
+            off, read, z, both = (by_mode[key][metric] for key in ((0, 0), (0, 1), (1, 0), (1, 1)))
+            read_without_z = interval_minus(read, off)
+            read_with_z = interval_minus(both, z)
+            effects[metric] = dict(read_without_z=read_without_z, read_with_z=read_with_z,
+                                   z_without_read=interval_minus(z, off), z_with_read=interval_minus(both, read),
+                                   interaction=interval_minus(read_with_z, read_without_z))
+        yield dict(visit=visit, phase=phase, wrap=wrap, effects=effects)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("packet", type=Path)
@@ -283,6 +301,13 @@ def main():
     parser.add_argument("--report-only", action="store_true")
     args = parser.parse_args()
     data = decode(args.packet.read_bytes())
+    if data["version"] != 1:
+        data["geometry"] = ("wide", "narrow", "longer_span")[data["version"] - 2]
+        data["shaded_contrasts"] = list(shaded_contrasts(data["rows"])) if data["complete"] == len(AXES) else []
+        for row in data["rows"]:
+            row.update(z=bool(row["draw"]), image_read=bool(row["visible"]))
+        print(json.dumps(data, indent=2))
+        return bool(data["setup"] and not args.report_only)
     errors = dict(functional=functional(data), producer=[], backlog=[], consumer=[], scanout=[])
     data["errors"] = errors
     data["visible_pairs"] = contrasts(data["rows"])

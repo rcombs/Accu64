@@ -226,6 +226,8 @@ enum {
     ACCU_rdp_wrap_pixel_OFFSET = 0x06b80, ACCU_rdp_wrap_pixel_BYTES = 0x10,
     ACCU_refill_code_OFFSET = 0x06c00, ACCU_refill_code_BYTES = 0x200,
     ACCU_refill_runner_OFFSET = 0x06e00, ACCU_refill_runner_BYTES = 0x200,
+    ACCU_manual_mode_recovery_OFFSET = 0x36c00, ACCU_manual_mode_recovery_BYTES = 0x58,
+    ACCU_manual_route_recovery_OFFSET = 0x36c80, ACCU_manual_route_recovery_BYTES = 0x8c,
     ACCU_reuse_ram_OFFSET = 0x1e000, ACCU_reuse_ram_BYTES = 0x12130,
     ACCU_dcache_scratch_OFFSET = 0x1a000, ACCU_dcache_scratch_BYTES = 0x2000,
     ACCU_index_spacing_runner_OFFSET = ACCU_INDEX_SPACING_RUNNER_OFFSET, ACCU_index_spacing_runner_BYTES = 0x400,

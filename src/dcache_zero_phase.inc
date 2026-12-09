@@ -10,6 +10,10 @@
 #include "../tests/dcache_zero_phase/layout.h"
 #include <libdragon.h>
 #include <stddef.h>
+#ifdef ZERO_FIRST_STORE
+#include "kseg1_dwell.h"
+#include "memory_map.h"
+#endif
 #ifdef ZERO_CROSSING
 #include <exception.h>
 #endif
@@ -525,6 +529,14 @@ static void test(struct accu_result *result)
 #ifdef ZERO_VICTIM
     if (get_memory_size() != 0x800000u) {
         accu_skip(result, ACCU_SKIP_EXPANSION);
+        return;
+    }
+#endif
+#ifdef ZERO_FIRST_STORE
+    if (accu_memory_map_argument() == ACCU_KSEG1_DWELL_MODE) {
+        /* The other prime is in the reserved pad one 2 KiB page below. */
+        accu_kseg1_dwell(result, &memory.data[0], &memory.data[16],
+                         &memory.pad[(CACHE_BYTES - 0x800 + 64) / 4]);
         return;
     }
 #endif

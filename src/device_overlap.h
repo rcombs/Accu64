@@ -28,6 +28,8 @@ uint32_t accu_overlap_si_reply(unsigned connected, uint32_t *reply);
 void accu_overlap_si_restore(void);
 
 bool accu_overlap_sp_claim(struct accu_result *);
+bool accu_sp_resume_prepare(void);
+void accu_sp_resume_park(void);
 enum { PRIOR_SP_ITERATIONS = 8192 };
 uint32_t accu_prior_dp_rsp_prepare(void);
 void accu_prior_dp_rsp_reset(void);

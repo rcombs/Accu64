@@ -21,3 +21,13 @@
 #define MANUAL_TRACE_BYTES 164
 
 #define MANUAL_ANCHOR_ADDR 0xa0501040
+
+/* Alternate stackless observer in SP IMEM. */
+#define ROUTE_WINDOWS 4
+#define ROUTE_ADDRESSES 8
+#define ROUTE_OFFER 24
+#define ROUTE_PAIRS 32
+#define ROUTE_WEAK_MODE 96
+#define ROUTE_RESTORE 108
+#define ROUTE_LATE_MODE 116
+#define ROUTE_TRACE_BYTES 128

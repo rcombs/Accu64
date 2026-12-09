@@ -1,5 +1,6 @@
 #include "boot_probe.h"
 #include "fault.h"
+#include "memory_map.h"
 #include "probe_capture.h"
 #include "probe_devices.h"
 #include "rdram_fixtures.h"
@@ -81,11 +82,13 @@ _Static_assert(ANCHOR >= ACCU_EXPANSION_FIXTURE_BASE && FAR + WORDS * 4 < ACCU_E
 
 /* Kept in base RAM. The selected Expansion Pak device can be weak during
  * the exception path, so retain everything needed to recover here. */
-static struct {
+struct manual_recovery {
     uint32_t saved_mi, restore, original[WORDS], peer_original[WORDS], anchor;
     volatile uint32_t *scratch, *peer;
     bool owns_mi, weak;
-} saved;
+};
+#define saved (*(struct manual_recovery *)ACCU_SCRATCH(manual_mode_recovery))
+ACCU_SCRATCH_CHECK(manual_mode_recovery, sizeof(struct manual_recovery), 4);
 
 static void fence(void)
 {
@@ -115,13 +118,18 @@ static uint32_t manual_command(uint32_t automatic, unsigned code)
            (c & 8) << 4 | (c & 16) << 11 | (c & 32) << 18;
 }
 
+static void restore_current(uint32_t mode, uint32_t automatic)
+{
+    typedef void (*recovery)(uint32_t, uint32_t, uint32_t);
+    const uintptr_t address = (uintptr_t)imem + (manual_recover - manual_observer) * 4;
+    ((recovery)address)(mode, automatic, saved.saved_mi & 0x7f);
+}
+
 static void recover_mode(void)
 {
     if (!saved.weak)
         return;
-    typedef void (*recovery)(uint32_t, uint32_t, uint32_t);
-    const uintptr_t address = (uintptr_t)imem + (manual_recover - manual_observer) * 4;
-    ((recovery)address)(MODE_ADDR, saved.restore, saved.saved_mi & 0x7f);
+    restore_current(MODE_ADDR, saved.restore);
     saved.weak = false;
 }
 
@@ -293,8 +301,14 @@ static void sweep(volatile struct manual_packet *p)
         }
 }
 
+#include "rdram_mode_route.inc"
+
 static void test(struct accu_result *result)
 {
+    if (accu_memory_map_argument() == ACCU_RDRAM_MODE_ROUTE) {
+        test_routing(result);
+        return;
+    }
     const uint32_t automatic = accu_boot_mode_restore(SLOT);
     void *const area = accu_expansion_workspace(ANCHOR, FAR + WORDS * 4 - ANCHOR);
     if (!area || !automatic || get_tv_type() != TV_NTSC) {

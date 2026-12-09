@@ -62,8 +62,18 @@ enum {
 
 extern const struct accu_test accu_memory_map_tests[];
 bool accu_memory_map_manual(unsigned id);
-/* Limit a probe to one address in its declared set. Zero clears it. */
+/* Select an address or profile for this targeted run. Zero clears it. */
 bool accu_memory_map_select(unsigned id, uint32_t address);
+uint32_t accu_memory_map_argument(void);
+
+enum {
+    ACCU_KSEG1_DWELL_MODE = 1,
+    ACCU_SP_READ_PHASE_MODE = 1,
+    ACCU_RDRAM_MODE_ROUTE = 4,
+    ACCU_RDP_OFFERS_WIDE = 2,
+    ACCU_RDP_OFFERS_NARROW = 3,
+    ACCU_RDP_OFFERS_LONG = 4,
+};
 void accu_memory_map_begin(unsigned id);
 void accu_memory_map_progress(unsigned id, uint32_t address);
 void accu_memory_map_sp_load_armed(unsigned id, uint32_t address, uint32_t pc,

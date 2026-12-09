@@ -1,5 +1,6 @@
 #include "probe_devices.h"
 #include "probe_capture.h"
+#include "memory_map.h"
 #include "probe_timing.h"
 #include "rdram_fixtures.h"
 
@@ -251,8 +252,14 @@ __attribute__((cold, noinline)) static bool timing_matches(void)
     return true;
 }
 
+void accu_sp_read_phase(struct accu_result *);
+
 static void test(struct accu_result *result)
 {
+    if (accu_memory_map_argument() == ACCU_SP_READ_PHASE_MODE) {
+        accu_sp_read_phase(result);
+        return;
+    }
     if (get_tv_type() != TV_NTSC) {
         accu_skip(result, ACCU_SKIP_TARGETED);
         return;
