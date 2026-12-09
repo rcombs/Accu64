@@ -206,6 +206,62 @@ the frontend receipt.
 | ares, posted-SI option off | `8cdfe27e1dd5c0278bb9b982b32ee7d787f1e17fb43807d734ee02bce565d236` |
 | ares, posted-SI option on | `def553702e860657d2710ae3ef1ce133406822d90a6769cd53478dace1924af4` |
 
+#### Full-batch primer and isolated timing
+
+On the exact `be924ef2…` ROM under lock `46208f04…`, selected
+Mupen64Plus with Angrylion reaches setup 3 after the default
+batch. Selected ares first reports setup 1 with SI `19B9`.
+The detached posted-SI completion option gives ares SI `08`
+and reaches setup 3, with zero numbered attempts in both
+setup-3 captures.
+
+The ares ledger records a crash latch from the earlier aligned
+RGBA4 LoadTile at `001A1140`. It uses RGBA4 for the source and
+tile, a 64-texel source width, a 4×4 window at S=0/T=0, tile
+line one, and TMEM offset zero. During the later primer,
+START/END read `1AB000/1AB078`, CURRENT holds at `1AB000`,
+STATUS reads `0A0`, and raw MI.DP stays clear. The qualified
+[TMEM transfer in #1410](../rdp.md#tagged-tmem-readback-after-4-bit-loadtile)
+covers this upload, and the [#1414 draw-burst control](../rdp.md#4-bit-loadtile-around-a-draw-burst)
+checks forward progress and the fresh successor interrupt.
+The transfer trials let both stacks reach setup 0 and run all 20
+trials after the default batch. The ares replay also uses the
+posted-SI option.
+
+On an independent boot, the B shortcut bypasses the default
+batch. Scoped `RUN 1431` then completes the warmup and all 20
+trials on both selected stacks, with both SP edges and clean
+color and guards. The isolated ares packet is byte-identical
+with and without the posted-SI trial. Both stacks still miss
+the isolated timing verdict.
+
+| #1431 drained warmup | CURRENT / STATUS before thaw | Terminal CURRENT after thaw, Count | Raw MI.DP after thaw, Count |
+| --- | --- | ---: | ---: |
+| Two direct SummerCart64 NTSC boots | `1A48F0 / 162` | 44,991–45,453 | 55,935–56,205 |
+| Selected ares | `1A4800 / 1A2` | 27,711–27,984 | 34,432–34,702 |
+| Ares detached frozen-fetch trial | `1A48F0 / 162` | 28,670–28,943 | 35,581–35,853 |
+| Selected Mupen64Plus | `1A4800 / 162` | −128…+4,115 | −128…+4,115 |
+
+The Mupen64Plus bracket straddles thaw. The detached ares
+frozen-fetch trial reproduces all 24 exact frozen CUT
+CURRENT/STATUS pairs across #1431 and #1511. Its drained
+warmup DP still arrives early, as does DP in both selected
+stacks. The full-batch primer, frozen CUT, terminal CURRENT,
+and raw DP remain independent observations.
+
+The SM64 research report `reports/accu64-1431-primer.md` indexes
+the console archive and exact native receipts for the following
+captures.
+
+| Receipt | SHA-256 |
+| --- | --- |
+| Ares prior upload and primer trace | `230370d3900f784ba1a4376a64fc86a4704ce7d8839dd12616334222e57e4d10` |
+| Ares full batch with transfer and posted-SI controls | `3099fdeb38278f69deba101548571c243f865a320d8bc48bf7ad9226c6059e3d` |
+| Mupen64Plus full batch with transfer control | `cddbbc7a9e08abd95bc0e507e886b6160ff9c18fb20637e890a30719c8cc949f` |
+| Ares isolated #1431 | `cb5e396dfc5b219c844ebd5959bf920192028c5e2313bb1303f2faff283b53df` |
+| Mupen64Plus isolated #1431 | `1e3218e00f3c2d6c5055691889a34572e5984ec63346d9dd2021323fa7292cc6` |
+| Ares frozen-fetch #1431 and #1511 | `6d2fbd7de07c9b095f493fe2cb98a6903c8ea31c595b6d171cbfeed34484c6a5` |
+
 [Fixture and decoder](../rdp.md#matched-post-yield-dpc-wrap-checkpoint)
 
 ## Frozen END cursor retry

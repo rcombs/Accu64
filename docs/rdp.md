@@ -2788,6 +2788,17 @@ numbered trials. Setup 1 or 2 reports the entry state and a null
 warmup. The decoder still reads the historical version 1 and 2
 packets.
 
+Use a fresh boot and the B shortcut before `RUN 1431` or
+`RUN 1511` for isolated timing. The full default batch is a
+separate reproducibility path. In the reference-engine
+comparison, an earlier RGBA4 LoadTile could leave the renderer
+crash latch set when the primer begins. The
+[#1410 TMEM transfer](#tagged-tmem-readback-after-4-bit-loadtile)
+and [#1414 successor control](#4-bit-loadtile-around-a-draw-burst)
+cover that dependency. The
+[entry comparison and timing](qualification/rdp-commands.md#full-batch-primer-and-isolated-timing)
+record primer progress independently of the numbered trials.
+
 The ROM checks the command addresses and hashes, offered register
 values and Count apertures, and the matching pre-release state.
 Both GCLK readbacks are eligible at the cut. The ROM checks each
