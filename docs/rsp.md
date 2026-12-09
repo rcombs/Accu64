@@ -1931,10 +1931,11 @@ setup mismatch. [Console qualification](qualification/rsp-dma.md#reciprocal-cpu-
 
 ### DPC command admission during the bandwidth window
 
-In ID 1023 both edges of each SP-active arm require CURRENT
-within the submitted range and below END, with DPC DMA_BUSY
-set and raw MI.DP clear. The fetch cursor may still be at START
-or may have advanced through part of the range.
+In ID 1023 both edges of each SP-active arm require raw MI.DP
+clear. During fetch, aligned CURRENT lies between START and END
+exclusive of END, and DPC DMA_BUSY is set. At terminal CURRENT,
+DMA_BUSY and the pending range bits are clear, while command or
+pipe busy still indicates rendering.
 With the SP idle, the same list must reach END with DMA_BUSY
 clear and raw MI.DP still clear at both edges. The existing
 status, transfer arithmetic, FullSync and framebuffer checks
