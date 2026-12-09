@@ -111,6 +111,7 @@ enum {
     ACCU_sp_dma_response_source_OFFSET = 0x40000, ACCU_sp_dma_response_source_BYTES = 0x88,
     ACCU_rsp_progress_source_OFFSET = 0x6f000, ACCU_rsp_progress_source_BYTES = 0x7eef0,
     ACCU_rsp_dma_scratch_OFFSET = 0x6e460, ACCU_rsp_dma_scratch_BYTES = 0x80,
+    ACCU_rsp_branch_trials_OFFSET = 0x010e8, ACCU_rsp_branch_trials_BYTES = 0x600,
     ACCU_rsp_beam_load_OFFSET = 0x86e40, ACCU_rsp_beam_load_BYTES = 0x1000,
     ACCU_rsp_beam_scanout_OFFSET = 0x07e40, ACCU_rsp_beam_scanout_BYTES = 0x25800,
     ACCU_rsp_cpu_words_OFFSET = 0x03680, ACCU_rsp_cpu_words_BYTES = 0x20,
@@ -135,6 +136,7 @@ ACCU_SCRATCH_BEFORE(memory_scanout, memory_pool);
 ACCU_SCRATCH_BEFORE(memory_pool, memory_dma);
 ACCU_SCRATCH_BEFORE(memory_dma, memory_fill);
 ACCU_SCRATCH_BEFORE(rsp_cpu_words, rsp_active_source);
+ACCU_SCRATCH_BEFORE(rsp_branch_trials, rsp_beam_scanout);
 ACCU_SCRATCH_BEFORE(rsp_beam_scanout, rsp_beam_load);
 ACCU_SCRATCH_BEFORE(rsp_beam_scanout, rsp_progress_source);
 ACCU_SCRATCH_BEFORE(bandwidth_reads, paced_scanout);

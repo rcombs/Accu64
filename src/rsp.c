@@ -1856,6 +1856,10 @@ struct branch_sample {
 static struct branch_sample branch_samples[BRANCH_CASES][BRANCH_REPEATS][BRANCH_ARMS]
     __attribute__((section(".gnu.linkonce.b.accu64_branch_samples")));
 static bool branch_ready;
+ACCU_SCRATCH_CHECK(rsp_branch_trials, sizeof branch_samples, 8);
+/* Preserve the calibrated data-cache indices used by the tight polls. */
+_Static_assert((ACCU_SCRATCH_BASE + ACCU_rsp_branch_trials_OFFSET) % 0x2000 == 0x10e8,
+               "RSP branch trial data-cache placement");
 
 static inline __attribute__((always_inline)) void stage_branch_program(unsigned kind, unsigned arm)
 {
@@ -1944,8 +1948,9 @@ __attribute__((cold)) static void scalar_branch(struct accu_result *result)
     }
     configure_branch_beam(restore_beam);
 
-    memset(branch_samples, 0, sizeof branch_samples);
-    branch_ready = true;
+    struct branch_sample (*const trials)[BRANCH_REPEATS][BRANCH_ARMS] =
+        (void *)ACCU_SCRATCH(rsp_branch_trials);
+    memset(trials, 0, sizeof branch_samples);
     uint32_t failed = 0;
     for (unsigned k = 0; k < BRANCH_CASES; ++k) {
         const uint32_t center = (k & 1) ? 19976 : 18440;
@@ -1954,21 +1959,19 @@ __attribute__((cold)) static void scalar_branch(struct accu_result *result)
             const uint32_t margin = spaced ? 224 : 128, contrast = spaced ? 224 : 96;
             for (unsigned i = 0; i < BRANCH_ARMS; ++i) {
                 unsigned arm = (i + rep) % BRANCH_ARMS;
-                struct branch_sample *t = &branch_samples[k][rep][arm];
+                struct branch_sample *t = &trials[k][rep][arm];
                 branch_trial(t, k, arm, spaced);
                 if (!t->hi || !t->release || t->release > 128 || t->beam != BRANCH_PHASE || t->dma_seen ||
                     (t->status & 0xfu) != (SP_HALT | SP_BROKE) ||
                     t->pc != PROGRAM_OFFSET + BRANCH_WORDS * 4 ||
                     t->checksum != BRANCH_ITERS * ((k & 1) ? 5 : 3))
                     failed |= 1u << (2 * k);
-                if (!t->hi) {
-                    accu_exact(result, failed, 0);
-                    return;
-                }
+                if (!t->hi)
+                    goto scored;
                 if (t->lo < center - margin || t->hi > center + margin)
                     failed |= 2u << (2 * k);
             }
-            const struct branch_sample *samples = branch_samples[k][rep];
+            const struct branch_sample *samples = trials[k][rep];
             for (unsigned arm = 0; arm < 2; ++arm) {
                 if (samples[arm].lo + contrast < samples[2].hi ||
                     samples[arm].hi > samples[2].lo + contrast)
@@ -1979,13 +1982,16 @@ __attribute__((cold)) static void scalar_branch(struct accu_result *result)
     for (unsigned k = 0; k < BRANCH_CASES; k += 2) {
         for (unsigned rep = 0; rep < BRANCH_REPEATS; ++rep) {
             for (unsigned arm = 0; arm < BRANCH_ARMS; ++arm) {
-                const struct branch_sample *a = &branch_samples[k][rep][arm];
-                const struct branch_sample *b = &branch_samples[k + 1][rep][arm];
+                const struct branch_sample *a = &trials[k][rep][arm];
+                const struct branch_sample *b = &trials[k + 1][rep][arm];
                 if (b->lo < a->hi + 1280 || b->hi > a->lo + 1792)
                     failed |= 2u << (2 * (k + 1));
             }
         }
     }
+scored:
+    memcpy(branch_samples, trials, sizeof branch_samples);
+    branch_ready = true;
     accu_exact(result, failed, 0);
 }
 
