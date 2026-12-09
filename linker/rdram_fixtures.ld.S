@@ -40,6 +40,9 @@ SECTIONS {
     PROVIDE(accu_writeback_boot_end = ADDR(.accu64_boot_probe) + SIZEOF(.accu64_boot_probe));
     ASSERT(ADDR(.sbss) + SIZEOF(.sbss) <= ACCU_OVERLAY_BASE,
            "Accu64 startup image overlaps the test overlay window")
+    /* The SP continuation preloads its own worker before the interrupt. */
+    ASSERT(SIZEOF(.accu64_overlay_sp_resume_probes) <= 0x4000,
+           "SP continuation overlay must fit in distinct I-cache indices")
     ASSERT(ACCU_OVERLAY_BASE + ACCU_OVERLAY_BYTES <= accu_original_opaque,
            "Accu64 test overlay window overlaps the original opaque fixture")
     ASSERT(ADDR(.accu64_resident) + SIZEOF(.accu64_resident) <= ADDR(.accu64_scratch),

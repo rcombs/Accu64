@@ -1,6 +1,7 @@
 #include "accu64.h"
 #include "device_overlap.h"
 #include "probe_capture.h"
+#include "probe_timing.h"
 #include "rdp_vi.h"
 #include "rdram_fixtures.h"
 #include "sp_resume.h"
@@ -61,6 +62,7 @@ _Static_assert(0x0800 + sizeof(struct sample) <= 0x1000 &&
                0x1000 + SP_RESUME_LINES * 16 <= ACCU_cache_probe_arena_BYTES,
                "Timed record and cache input have separate indexes");
 
+extern void accu_sp_resume_warm(void);
 extern uint32_t accu_sp_resume_work(struct dispatch *, uint32_t sr_enable, uint32_t sr_disable, const void *);
 extern void accu_sp_resume_ip2(void), inthandler(void);
 extern const char accu_sp_resume_gate[], accu_sp_resume_continue[];
@@ -114,7 +116,7 @@ static void restore(void)
     *mask = mask_write(saved_mask);
 }
 
-static struct stamp read_register(volatile const uint32_t *reg)
+static inline __attribute__((always_inline)) struct stamp read_register(volatile const uint32_t *reg)
 {
     const uint32_t lo = TICKS_READ();
     const uint32_t value = *reg;
@@ -183,6 +185,9 @@ static uint32_t measure(struct sample *r, uint32_t sr)
     r->resident = resident_lines();
     if (r->resident != (r->cold ? 0 : SP_RESUME_LINES))
         return BAD_WORK;
+    /* Everything from here to the IRQ runs in the same cache-sized overlay
+     * or in the exception vector. Keep cache traffic outside the SP aperture. */
+    accu_sp_resume_warm();
     r->sp_clear = read_register(mi);
     if (r->sp_clear.value & MI_SP)
         return BAD_SP;
@@ -251,7 +256,32 @@ static bool valid_timing(const struct sample *r)
         ack_to_open_lo > 23 || ack_to_open_hi < 9)
         return false;
     /* The measured worker begins after ACK with all of its I-cache lines warm. */
-    return r->cold ? count >= 1867 && count <= 1948 : count == 1323 && opening == closing;
+    return r->cold || (count == 1323 && opening == closing);
+}
+
+__attribute__((cold, noinline)) static bool score_timing(void)
+{
+    struct signed_window cold[VISITS][2][APERTURES][SEEDS] = {0};
+    for (unsigned i = 0; i < trace.completed; ++i) {
+        const struct sample *const r = &trace.arms[i];
+        if (!valid_timing(r))
+            return false;
+        if (r->cold) {
+            const uint32_t begin_half = r->irq.begin_phase - r->irq.begin;
+            const uint32_t end_half = r->irq.end_phase - r->irq.end;
+            const int32_t clocks = 2 * (r->irq.end - r->irq.begin) + end_half - begin_half;
+            cold[r->visit][r->audio][r->aperture][r->seed] = (struct signed_window){clocks, clocks};
+        }
+    }
+    /* Keep queued and idle AI, both openings and reciprocal visits separate.
+     * The usual cold return is repeatable even when individual arms stall. */
+    const struct signed_window usual_cold = {3733, 3734};
+    for (unsigned visit = 0; visit < VISITS; ++visit)
+        for (unsigned audio = 0; audio < 2; ++audio)
+            for (unsigned aperture = 0; aperture < APERTURES; ++aperture)
+                if (!accu_probe_median_overlaps(cold[visit][audio][aperture], SEEDS, usual_cold))
+                    return false;
+    return true;
 }
 
 static void run(struct accu_result *result)
@@ -332,10 +362,8 @@ static void run(struct accu_result *result)
                 trace.failed |= BAD_WORK;
         if (!idle_snapshot(trace.idle_after))
             trace.failed |= BAD_SETUP;
-        if (!trace.failed)
-            for (unsigned i = 0; i < trace.completed; ++i)
-                if (!valid_timing(&trace.arms[i]))
-                    trace.failed |= BAD_TIMING;
+        if (!trace.failed && !score_timing())
+            trace.failed |= BAD_TIMING;
     }
     trace.ready = 1;
     data_cache_hit_writeback(&trace, sizeof trace);

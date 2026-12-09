@@ -3,13 +3,12 @@
     .set noreorder
     .text
     .balign 1024
-    .globl accu_sp_resume_work, accu_sp_resume_gate, accu_sp_resume_continue, accu_sp_resume_work_end
-    .ent accu_sp_resume_work
-accu_sp_resume_work:
-    /* Fill the worker and handler from inside the timed code block. The
-     * vector's 0x180 index cannot collide with any line in this block. */
-    lui     $t0,%hi(accu_sp_resume_work)
-    addiu   $t0,$t0,%lo(accu_sp_resume_work)
+    .globl accu_sp_resume_warm, accu_sp_resume_work, accu_sp_resume_gate, accu_sp_resume_continue
+    .ent accu_sp_resume_warm
+accu_sp_resume_warm:
+    /* Warm the worker, the handler and its vector before raising MI.SP. */
+    lui     $t0,%hi(accu_sp_resume_warm)
+    addiu   $t0,$t0,%lo(accu_sp_resume_warm)
     lui     $t1,%hi(accu_sp_resume_work_end)
     addiu   $t1,$t1,%lo(accu_sp_resume_work_end)
 0:
@@ -20,7 +19,12 @@ accu_sp_resume_work:
     lui     $t0,0x8000
     cache   0x14,0x180($t0)
     sync
+    jr      $ra
+     nop
+    .end accu_sp_resume_warm
 
+    .ent accu_sp_resume_work
+accu_sp_resume_work:
     mfc0    $t0,$9
     ori     $t1,$zero,4096
     sw      $t0,SP_RESUME_ENABLE($a0)
@@ -121,4 +125,4 @@ accu_sp_resume_ip2:
     .balign 32
 accu_sp_resume_work_end:
     /* An oversized worker would overlap the exception vector's cache line. */
-    .org accu_sp_resume_work + 0x180
+    .org accu_sp_resume_warm + 0x180

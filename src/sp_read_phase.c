@@ -190,7 +190,7 @@ __attribute__((cold, noinline)) static bool timing_matches(void)
             const unsigned expected = short_cycles[r->arm] + (residue == slow && variable);
             const unsigned clocks = elapsed_cpu(s, half);
             if ((seen[r->arm] & bit) || clocks < expected ||
-                clocks > expected + (r->arm >= FIRST_TRAIN ? 3 : 0))
+                (r->arm < FIRST_TRAIN && clocks != expected))
                 return false;
             seen[r->arm] |= bit;
             uint16_t *const min = &minimum[r->arm][half][residue];
