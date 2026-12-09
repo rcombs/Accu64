@@ -153,7 +153,7 @@ manually specified grid position, scale, or perspective correction.
 
 Host optical tests check the C encoder against ZXing-C++, including arbitrary
 binary payloads, rotation, synthetic perspective, blur and localized damage.
-The [console qualification](qualification.md#data-matrix-photo-mode) also
+The [console qualification](qualification/landing.md#data-matrix-photo-mode) also
 checks real N64 capture frames against the USB transcript. Camera photographs
 of physical displays have not yet been qualified.
 

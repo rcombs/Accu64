@@ -1,5 +1,7 @@
 # IMEM cursor observer controls
 
+[RSP execution qualification](qualification/rsp-execution.md)
+
 Case 396 samples the RSP cursor immediately before a queued WR_LEN. Its old
 C polling loop mixed device reads with cached checkpoint writes, heap
 placement changed the source's physical offset, and blanking H_START alone

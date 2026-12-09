@@ -317,7 +317,8 @@ void accu_rdp_texture_load_emit(unsigned id, struct text_chunk *chunk, rdp_text_
 
 enum { DXT_VALUES = 2, DXT_OPS = 2 };
 /* The scored long DXT=512 no-draw pair is separated from the other
- * timing reports. See the cold console brackets in docs/qualification.md. */
+ * timing reports. See Nonzero-DXT texture-load timing in
+ * docs/qualification/rdp-texture.md. */
 enum { DXT_LOAD_MIN = 9900, DXT_LOAD_MAX = 11200 };
 static const unsigned dx_steps[DXT_VALUES] = {256, 512};
 struct dxt_trial {
@@ -532,8 +533,9 @@ enum {
     READ_X = 4, READ_Y = 2, READ_WIDTH = 40, READ_HEIGHT = 36,
     BAD_READBACK = 32, BAD_COMMANDS = 64,
 };
-/* Width-one raw DP midpoint. See the measured bounds in
- * docs/qualification.md. The paired width skew remains visible separately. */
+/* Width-one raw DP midpoint. See SetTextureImage width during LoadBlock
+ * in docs/qualification/rdp-texture.md for the measured bounds.
+ * The paired width skew remains visible separately. */
 enum { WIDTH_DP_MIN = 10500, WIDTH_DP_MAX = 11400 };
 static const unsigned image_widths[WIDTH_ARMS] = {32, 1};
 

@@ -1,5 +1,7 @@
 # RSP and SP DMA
 
+[RSP DMA qualification](qualification/rsp-dma.md) · [RSP execution qualification](qualification/rsp-execution.md)
+
 The [RSP tests](../src/rsp.c) run synthetic instruction streams and transfer
 tagged scratch data. They sample the SP's working addresses, local memory,
 status and interrupt line after each operation.
@@ -49,7 +51,7 @@ groups are enabled. The combined three-group build uses the
 fixed code region for those diagnostics.
 
 [Raw report format](results.md#text) ·
-[Console qualification](qualification.md#rsp-scalar-store-aliases)
+[Console qualification](qualification/rsp-execution.md#rsp-scalar-store-aliases)
 
 ## Scalar LH and LW before an IMEM read
 
@@ -82,7 +84,7 @@ the exact acceptance and retirement edges unresolved.
 python3 tools/check_rsp_scalar_imem_dma.py report.bin --json decoded.json
 ```
 
-[Console qualification](qualification.md#scalar-rsp-loads-before-imem-dma)
+[Console qualification](qualification/rsp-execution.md#scalar-rsp-loads-before-imem-dma)
 
 ## DMA source above installed RAM
 
@@ -94,7 +96,7 @@ words to match. ID 276 sets bit 23 on the same source address and reports
 `0` for zeroes, `1` for the low-RAM pattern, `2` for unchanged IMEM, or
 `3` for other data. The tested NTSC N64 with an Expansion Pak returned
 zeroes in both words. A DMA timeout is a difference in either test.
-[Console qualification](qualification.md)
+[Console qualification](qualification/rsp-dma.md)
 
 ## CPU- and RSP-issued DMA stride
 
@@ -158,7 +160,7 @@ descriptor owns the transfer.
 python3 tools/check_sp_rdlen_reuse.py report.bin --json measurements.json
 ```
 
-[Console qualification](qualification.md#staged-addresses-on-a-drained-rd_len-reload)
+[Console qualification](qualification/rsp-dma.md#staged-addresses-on-a-drained-rd_len-reload)
 
 ## BREAK and interrupt-on-BREAK visibility
 
@@ -270,7 +272,7 @@ word at DMEM `0xff8` near launch. Its scalar registers retain the word
 and its surrounding SP_STATUS values for readback after the terminal
 payload check. The terminal row supplies a unique tag at that offset.
 The IMEM arm exercises cursors and final data while keeping its post-launch
-instruction sequence short. [Raw report fields](results.md#text) · [Console qualification](qualification.md)
+instruction sequence short. [Raw report fields](results.md#text) · [Console qualification](qualification/rsp-dma.md#long-rsp-dma)
 
 | Failure bit | Meaning |
 | --- | --- |
@@ -396,7 +398,7 @@ its old DP and ACK before launch. Both verify the paint, RSP
 checksum and terminal PC. Raw IRQ brackets and CPU ACK brackets
 are separate. The score uses the measured ordering and device
 state. Release-relative timing stays in the trace.
-[Console qualification](qualification.md#prior-rdp-completion-at-sp-release)
+[Console qualification](qualification/rsp-execution.md#prior-rdp-completion-at-sp-release)
 [Raw result format](results.md#text)
 
 ### Serial DMA before a wrapping DMEM read
@@ -449,7 +451,7 @@ sample near BREAK may overlap the matched Cause bracket.
 The score checks the absolute Cause bracket, the signed spread from
 offset zero, and the HALT sample order around the independently
 measured Cause bracket. The #1025 timing and contrast checks retain
-their original bands. [Console qualification](qualification.md#dma-idle-rsp-release-phase)
+their original bands. [Console qualification](qualification/rsp-execution.md#dma-idle-rsp-release-phase)
 [Raw result format](results.md#text)
 
 ### DMA-idle BREAK and branch loop length
@@ -468,7 +470,7 @@ differences between consecutive loop lengths at each common offset.
 These three workloads distinguish a common release-to-interrupt
 component from the timing accumulated in this particular branch loop.
 The acceptance ranges apply to the tested observer and workloads.
-[Console qualification](qualification.md#dma-idle-break-and-branch-loop-length)
+[Console qualification](qualification/rsp-execution.md#dma-idle-break-and-branch-loop-length)
 [Raw result format](results.md#text)
 
 ### DMA-idle RSP loop and straight-line pacing
@@ -496,7 +498,7 @@ python3 -B tools/check_rsp_scalar_pacing.py report.bin \
     --reference cold-a.bin --reference cold-b.bin --check-timing
 ```
 
-[Console qualification](qualification.md#dma-idle-rsp-loop-and-straight-line-pacing)
+[Console qualification](qualification/rsp-execution.md#dma-idle-rsp-loop-and-straight-line-pacing)
 
 ### Ordinary DMA prefix to BREAK
 
@@ -543,7 +545,7 @@ with the ACK result. The guest checks every source, destination
 and DMEM word and the adjoining guards. The seven arms run in
 both orders.
 
-[Console qualification](qualification.md#serial-512-byte-sp-dma-rounds)
+[Console qualification](qualification/rsp-dma.md#serial-512-byte-sp-dma-rounds)
 
 ### RSP-side 512-byte DMA visibility
 
@@ -575,7 +577,7 @@ wait counts, the late clear anchor, and the one-way BUSY
 transition separately from the CPU BREAK intervals. The
 trace retains each intermediate pair and wait count.
 
-[Console qualification](qualification.md#rsp-side-512-byte-dma-visibility)
+[Console qualification](qualification/rsp-dma.md#rsp-side-512-byte-dma-visibility)
 
 ### CPU DMEM read during queued RSP DMA
 
@@ -607,7 +609,7 @@ The paired visits reverse
 both checkpoint and arm order. Scanout, AI and the DPC are idle.
 
 [Raw report format](results.md#text) ·
-[Console qualification](qualification.md#cpu-dmem-read-during-queued-rsp-dma)
+[Console qualification](qualification/rsp-dma.md#cpu-dmem-read-during-queued-rsp-dma)
 
 ### CPU DMEM read at DMA ownership rollover
 
@@ -647,7 +649,7 @@ launch cannot identify the granting owner in another launch.
 The sustained successor-chain probe remains ID 1040.
 
 [Raw report format](results.md#text) ·
-[Console qualification](qualification.md#cpu-dmem-read-at-dma-ownership-rollover)
+[Console qualification](qualification/rsp-dma.md#cpu-dmem-read-at-dma-ownership-rollover)
 
 ### Single-row DMA page splits
 
@@ -676,9 +678,9 @@ and both page-split contrasts at 32 repeats. It retains the signed
 one-read differences, where the 256-byte split can overlap the
 observer bracket. The timing bounds describe this schedule and tested
 addresses. The fixture keeps other bus traffic idle.
-[Console qualification](qualification.md#single-row-rsp-dma-page-splits)
+[Console qualification](qualification/rsp-dma.md#single-row-rsp-dma-page-splits)
 [Raw result format](results.md#text)
-[Qualification](qualification.md#ordinary-rsp-dma-prefix)
+[Qualification](qualification/rsp-execution.md#ordinary-rsp-dma-prefix)
 
 ### Single-row DMA page seam
 
@@ -704,7 +706,7 @@ the same in-page workload. The snapshots score intermediate
 progress and cursor consistency across the serial reads. The
 raw observations retain the sampled status and residuals, even
 when the sample spans completion. All arms check the payload,
-guards, BREAK and ACK. [Console qualification](qualification.md#single-row-rsp-dma-page-seam)
+guards, BREAK and ACK. [Console qualification](qualification/rsp-dma.md#single-row-rsp-dma-page-seam)
 [Raw result format](results.md#text)
 
 ### Scheduler timing with scratch data at DMEM FC0
@@ -787,7 +789,7 @@ A targeted run can report a setup skip if earlier retained traces
 and display allocations leave too little contiguous memory.
 
 [Raw report format](results.md#text) ·
-[Console qualification](qualification.md#eight-byte-dmem-write-behind-a-maximal-imem-read)
+[Console qualification](qualification/rsp-dma.md#eight-byte-dmem-write-behind-a-maximal-imem-read)
 
 ### Address writes while an outgoing DMA waits in the FIFO
 
@@ -823,7 +825,7 @@ Capture the USB packet through the shared console queue. Omit
 `--summary` for every RSP and CPU snapshot, both output windows,
 and separate mismatch fields for queue state, source, destination
 and terminal cursors. Count brackets are telemetry.
-[Console qualification](qualification.md#queued-sp-dma-address-rewrites)
+[Console qualification](qualification/rsp-dma.md#queued-sp-dma-address-rewrites)
 
 ### Fixed-address timing across incoming IMEM row geometries
 
@@ -859,7 +861,7 @@ signed differences by row shape, queue mode and CPU observer.
 `--check` verifies FIFO and data. The separate `--check-timing`
 scores the 256×8 completion interval and its matched contrast
 with the single-row case. BUSY and IP2 are sampled separately.
-[Console qualification](qualification.md#fixed-address-sp-dma-row-geometry)
+[Console qualification](qualification/rsp-dma.md#fixed-address-sp-dma-row-geometry)
 
 ### CPU-owned IMEM primary with an incoming DMEM successor
 
@@ -888,7 +890,7 @@ python3 tools/check_sp_cpu_queue.py report.bin --check \
     --reference cold-a/report.bin --reference cold-b/report.bin
 ```
 
-[Console qualification](qualification.md#cpu-primary-imem-dma-with-an-incoming-dmem-successor)
+[Console qualification](qualification/rsp-dma.md#cpu-primary-imem-dma-with-an-incoming-dmem-successor)
 
 
 ### Incoming SP DMA addresses while FULL
@@ -916,7 +918,7 @@ samples and signed contrasts are telemetry.
 python3 tools/check_sp_incoming_full.py report.bin --check
 ```
 
-[Console qualification](qualification.md#incoming-sp-dma-address-staging-while-full) ·
+[Console qualification](qualification/rsp-dma.md#incoming-sp-dma-address-staging-while-full) ·
 [Outgoing address rewrites](#address-writes-while-an-outgoing-dma-waits-in-the-fifo)
 
 
@@ -945,7 +947,7 @@ and event witnesses. Signed phase contrasts are diagnostic.
 #393 remains the separate queued 2 KiB IMEM-source write.
 
 [Raw report format](results.md#text) ·
-[Console qualification](qualification.md#wrapping-imem-dma-at-paired-refresh-phases)
+[Console qualification](qualification/rsp-dma.md#wrapping-imem-dma-at-paired-refresh-phases)
 
 ### RSP cursor at the queued write offer
 
@@ -1150,7 +1152,7 @@ Build and check a captured binary report with
 python3 tools/check_imem_first_fetch.py report.bin --check
 ```
 
-[Physical qualification and emulator controls](qualification.md#fixed-layout-first-fetch-phase-sweep)
+[Physical qualification and emulator controls](qualification/rsp-execution.md#fixed-layout-first-fetch-phase-sweep)
 
 ### Self-overwriting IMEM wait loop
 
@@ -1177,7 +1179,7 @@ Build and check a captured binary report with
 python3 tools/check_imem_wait_overwrite.py report.bin --check
 ```
 
-[Physical qualification and emulator controls](qualification.md#self-overwriting-imem-wait-loop)
+[Physical qualification and emulator controls](qualification/rsp-execution.md#self-overwriting-imem-wait-loop)
 
 ## CPU I/O and SP_STATUS.IO_FULL
 
@@ -1218,7 +1220,7 @@ store. The three later reads must be clear. The first read
 must also be clear in the idle, register-only, read-only,
 DMEM and IMEM-then-PC controls. Delayed first reads
 after IMEM writes retain their observed variation.
-[Result format](results.md#text) · [Console qualification](qualification.md#sp-status-io_full-from-cpu-imem-stores)
+[Result format](results.md#text) · [Console qualification](qualification/rsp-execution.md#sp-status-io_full-from-cpu-imem-stores)
 
 ## CPU-to-RSP cache publication
 
@@ -1261,7 +1263,7 @@ The stock-game diagnostic read the same word after
 returned `400c0000` on all three reads with the same ROM and movie.
 This confirms the CPU cache held the new word while the N64's backing
 RAM held the old one. The synthetic test measures the DMA payload
-separately with its own transfer. [Console qualification](qualification.md)
+separately with its own transfer. [Console qualification](qualification/rsp-dma.md#cpu-to-rsp-cache-publication)
 
 ### Cached halfword publication across a conflict
 
@@ -1287,7 +1289,7 @@ with or without a responding controller.
 python3 -B tools/check_sp_cache_conflict.py report.bin --json decoded.json
 ```
 
-[Console qualification](qualification.md#cached-halfword-publication-across-a-conflict)
+[Console qualification](qualification/rsp-dma.md#cached-halfword-publication-across-a-conflict)
 
 #### One 320-byte refill across staged cache evictions
 
@@ -1325,7 +1327,7 @@ each interior delay to a single pattern.
 python3 -B tools/check_sp_cache_refill.py report.bin --check-sweep --json decoded.json
 ```
 
-[Console qualification](qualification.md#one-320-byte-refill-across-staged-cache-evictions)
+[Console qualification](qualification/rsp-dma.md#one-320-byte-refill-across-staged-cache-evictions)
 
 ##### Single-read refill apertures
 
@@ -1363,7 +1365,7 @@ words and backing checks for every repetition.
 python3 -B tools/check_sp_cache_refill_aperture.py report.bin --json decoded.json
 ```
 
-[Console qualification](qualification.md#single-read-sp-refill-apertures)
+[Console qualification](qualification/rsp-dma.md#single-read-sp-refill-apertures)
 
 ##### Staged refill with clean and dirty victim placement
 
@@ -1403,7 +1405,7 @@ apertures.
 python3 -B tools/check_sp_cache_refill_victims.py report.bin --json decoded.json
 ```
 
-[Console qualification](qualification.md#staged-refill-with-clean-and-dirty-victim-placement)
+[Console qualification](qualification/rsp-dma.md#staged-refill-with-clean-and-dirty-victim-placement)
 
 ### D-cache Hit Writeback tag
 
@@ -1442,7 +1444,7 @@ SHA-256 was
 `e45ac63156a06eb9e93329aa74cb55a14325d888e554946e44ddf1c78eeb1eda`
 and its raw packet SHA-256 was
 `f4e84cbff9c2972ae741e8e51bb487a090c21238b09541086030e50a7e07fa6c`.
-[Console qualification](qualification.md)
+[Console qualification](qualification/rsp-dma.md#d-cache-hit-writeback-tag-control)
 
 ## RSP-side MEM_ADDR during IMEM DMA
 
@@ -1515,7 +1517,7 @@ and the N64 packet SHA-256 was
 `d791cbd704ec09b142d4017036ae54fbb77db858e25f4402883874fd4df75bbd`.
 Accu64 uses private source memory with the same offsets within the RDRAM
 pages and records the resulting absolute addresses.
-[Console qualification](qualification.md)
+[Console qualification](qualification/rsp-dma.md#corrected-active-imem-dma-cursor-tests)
 
 ## Live RSP cursors during wrapping IMEM DMA
 
@@ -1554,7 +1556,7 @@ Use captures from the same ROM. The decoder scores the terminal
 witnesses, live cursor structure and signed timing separately.
 The timing comparison covers each arm and the paired wrapped-minus-one
 callback interval. `--report-only` retains a failing engine's full
-packet analysis. [Console qualification](qualification.md#live-rsp-cursors-during-wrapping-imem-dma)
+packet analysis. [Console qualification](qualification/rsp-dma.md#live-rsp-cursors-during-wrapping-imem-dma)
 
 ## IMEM DMA address alignment
 
@@ -1587,7 +1589,7 @@ address, shifting an instruction by one word in the trace.
 | 9 | Drained RD_LEN, terminal PC or pending SP interrupt differed |
 | 10 | Scalar-register restore failed |
 
-[Console qualification](qualification.md)
+[Console qualification](qualification/rsp-dma.md#rsp-issued-imem-dma-alignment)
 
 ## SP interrupts during RSP DMA
 
@@ -1631,7 +1633,7 @@ physical issuing words are unknown. Accu64 tests explicit RSP status
 writes with its own DMA and ACK schedule. The game capture receipt
 SHA-256 was
 `bb01153efd86ac35db4d7cae4ae078b0e37eac7703288f1e9b537c80309aab3f`.
-[Console qualification](qualification.md)
+[Console qualification](qualification/rsp-dma.md#sp-interrupt-and-dma-qualification)
 
 ### DP FullSync with two SP interrupts
 
@@ -1676,7 +1678,7 @@ The physical game instructions that asserted SP or submitted DP
 remain unobserved. This test uses an explicit FullSync and controlled
 CPU masks. The N64 journal SHA-256 was
 `7d77d85ad60ea720e97e46ac3baa4bae0dd99d9df088ce85e7ee7ad533f9aec1`.
-[Console qualification](qualification.md)
+[Console qualification](qualification/rsp-execution.md#dp-fullsync-and-sp-interrupt-delivery)
 
 ### Rolling-DMA replay follow-up
 
@@ -1742,7 +1744,7 @@ python3 tools/check_sp_queued_irq_break.py report.bin --check
 
 Use ID 1463 for the deferred-owner control.
 The recorded Count intervals include CPU polling and MMIO access.
-[Console qualification](qualification.md#running-sp-interrupt-and-break-during-queued-dma)
+[Console qualification](qualification/rsp-dma.md#running-sp-interrupt-and-break-during-queued-dma)
 
 ### Deferred consumer ordering
 
@@ -1766,7 +1768,7 @@ ACKs and FIFO order independently of DMA residency and terminal
 data. It also retains the signed interval from terminal ACK to
 the owner's clear. The original ROM and packet remain supported
 by the same decoder.
-[Console qualification](qualification.md#two-sp-messages-before-owner-clear)
+[Console qualification](qualification/rsp-dma.md#two-sp-messages-before-owner-clear)
 
 ## CPU timing with a resident RSP or SP DMA
 
@@ -1816,7 +1818,7 @@ on sealed Mupen v23. Both started the same upper audio task geometry.
 That interval includes game work and is context for the controlled
 guest measurements. The paired profiler receipt SHA-256 was
 `a45ae36b0c071e8f24e5eabc3afab63eb71b586b4972446a8b107706776c44ae`.
-[Console qualification](qualification.md)
+[Console qualification](qualification/rsp-execution.md#cpu-timing-during-rsp-execution-and-dma)
 
 
 ## Uncached CPU loads at a fixed VI line during IMEM DMA
@@ -1858,7 +1860,7 @@ The intervals pad the measured load envelope by four loads and use
 1,800-byte DMA margins. NTSC visible-load medians span 353–359 across
 link layouts and launch phases; the reference includes that envelope. The independent standalone holdout
 used its own loop and sampling schedule.
-[N64 calibration and qualification](qualification.md#uncached-loads-at-fixed-vi-lines)
+[N64 calibration and qualification](qualification/rsp-dma.md#uncached-loads-at-fixed-vi-lines)
 
 The test installs the same NTSC VI register geometry on both console regions.
 This does not equalize the physical VI clocks: NTSC uses approximately
@@ -1923,7 +1925,7 @@ CPU budget is 12,000 Count. Bit 25 in the result bitmap indicates
 the CPU contrast is outside its range, and bit 26 indicates the
 SP contrast is outside its range. Bits 0–23 contain the three
 arms’ structural checks in eight-bit groups. Bit 24 records a VI
-setup mismatch. [Console qualification](qualification.md#reciprocal-cpu-and-wrapping-dmem-dma-bandwidth)
+setup mismatch. [Console qualification](qualification/rsp-dma.md#reciprocal-cpu-and-wrapping-dmem-dma-bandwidth)
 
 ### DPC command admission during the bandwidth window
 
@@ -1955,7 +1957,7 @@ transitions within one sample. Bit 29 identifies a probe setup,
 terminal DMA, drawing or ACK failure. The separate #1035
 pre-release sampler retains its own lead-in and can observe a
 list that was already fetched before the SP is released.
-[Console qualification](qualification.md#dpc-command-admission-during-the-bandwidth-window)
+[Console qualification](qualification/rdp-commands.md#dpc-command-admission-during-the-bandwidth-window)
 
 ### Maximal DMEM DMA under concurrent CPU, DP and VI work
 
@@ -1995,7 +1997,7 @@ the CPU load-count differences remain observations. The original
 trial bitmap still checks DP delivery, terminal state and payload.
 
 [Raw report format](results.md#text) ·
-[Console qualification](qualification.md#phase-matched-maximal-dmem-dma-and-rdram-placement)
+[Console qualification](qualification/rsp-dma.md#phase-matched-maximal-dmem-dma-and-rdram-placement)
 
 ### Sustained wrapping DMEM DMA under CPU and VI load
 
@@ -2031,7 +2033,7 @@ The decoder preserves signed cursor and CPU-load effects for
 the other arms and the signed native residuals. The Count
 bounds for drain span the last observed active cut and the
 first terminal observation.
-[Console qualification](qualification.md#sustained-wrapping-dmem-dma-under-cpu-and-vi-load)
+[Console qualification](qualification/rsp-dma.md#sustained-wrapping-dmem-dma-under-cpu-and-vi-load)
 
 
 ### Sustained DMEM DMA CPU ring placement
@@ -2063,7 +2065,7 @@ python3 -B tools/check_sp_dma_sustained.py report.bin \
     --reference cold-a/report.bin --reference cold-b/report.bin --check-timing
 ```
 
-[Console qualification](qualification.md#sustained-dmem-dma-cpu-ring-placement)
+[Console qualification](qualification/rsp-dma.md#sustained-dmem-dma-cpu-ring-placement)
 
 
 ### Clean D-cache refills during wrapping DMEM DMA
@@ -2100,7 +2102,7 @@ comparison separately reports paired CPU Count, DMA residency
 and the first common-cut payload against independent cold
 captures. The two visit orders retain their own payload bands.
 
-[Console qualification](qualification.md#clean-d-cache-refills-during-wrapping-dmem-dma)
+[Console qualification](qualification/rsp-dma.md#clean-d-cache-refills-during-wrapping-dmem-dma)
 
 
 ### Dirty D-cache victims during wrapping DMEM DMA
@@ -2138,7 +2140,7 @@ python3 -B tools/check_sp_dma_cache_victim.py report.bin \
     --reference cold-a.bin --reference cold-b.bin --check-timing
 ```
 
-[Console qualification](qualification.md#dirty-d-cache-victims-during-wrapping-dmem-dma)
+[Console qualification](qualification/rsp-dma.md#dirty-d-cache-victims-during-wrapping-dmem-dma)
 
 ### Maximal DMEM DMA across the 4 MiB boundary
 
@@ -2162,7 +2164,7 @@ The fixture requires an Expansion Pak. Accu64 keeps the DMA ranges
 and the fixed CPU-read page outside the heap so the same physical
 addresses are available on cold and targeted runs.
 
-[Console qualification](qualification.md#phase-matched-maximal-dmem-dma-and-rdram-placement)
+[Console qualification](qualification/rsp-dma.md#phase-matched-maximal-dmem-dma-and-rdram-placement)
 
 ### Matched DMEM descriptor length and source placement
 
@@ -2200,7 +2202,7 @@ buffers are initialized before DMA at addresses kept outside the heap
 on Expansion Pak runs.
 
 [Raw report format](results.md#text) ·
-[Console qualification](qualification.md#matched-wrapping-dmem-rows-and-source)
+[Console qualification](qualification/rsp-dma.md#matched-wrapping-dmem-rows-and-source)
 
 ## Scalar ADDIU to branch issue timing
 
@@ -2230,7 +2232,7 @@ uncertainty. These bounds apply to the tested operands and body.
 For each case, the low bit of its two-bit section scores setup,
 terminal state and the path checksum. The high bit scores absolute
 and paired timing. Sections follow the case order in the raw report.
-[Console qualification](qualification.md#rsp-scalar-addiu-to-branch-issue-timing)
+[Console qualification](qualification/rsp-execution.md#rsp-scalar-addiu-to-branch-issue-timing)
 
 The CPU uses back-to-back status reads for repeats 0–1. For repeats
 2–3 it waits at least 96 Count between read starts, using the same
@@ -2360,4 +2362,4 @@ markers, the final cursor and the complete primary and successor
 image. An emulator's untouched mailbox or stale cursor fails
 independently of its reported halt. The older #1108 same-bank
 arm starts the successor at `1FFD` before alignment.
-[Qualification](qualification.md#same-start-imem-queue)
+[Qualification](qualification/rsp-dma.md#same-start-imem-queue)

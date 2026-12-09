@@ -1,5 +1,7 @@
 # RDRAM refresh and timing
 
+[VI, refresh, and timing-state qualification](qualification/timing-state.md)
+
 Cache-index timing (32–35), cache costs (700–763), refill costs
 (781–795), and baseline CPU memory observations (900–947) use the
 [bounded refresh guard](cpu.md#refresh-free-memory-baselines). Each scored

@@ -1,5 +1,7 @@
 # Memory access timing
 
+[Memory timing qualification](qualification/memory.md) · [Indexed cache writeback qualification](qualification/cache-writeback.md)
+
 ## Installed RAM
 
 The ordinary build fits within base 4 MiB RAM. A linker assertion leaves at
@@ -76,7 +78,7 @@ The earlier [single-master reference extracts](memory-reference.txt) and
 ROM's identity. The contention references also predate landing integration.
 The integrated `docs/landing-reference.txt` also predates refresh suppression
 in 900–947. Those baseline values describe a different measurement contract.
-Its [qualification record](qualification.md) identifies the historical ROM;
+Its [qualification record](qualification/contention.md#integrated-memory-and-contention-suite) identifies the historical ROM;
 collect a fresh reference from the current ROM for comparisons.
 Do not treat a different ROM's address-dependent observations as universal
 timing bands.
@@ -130,7 +132,7 @@ unsigned Count intervals and signed alias, size and video deltas.
 The paired loop check expects the uncached arm to cost 1,024 to
 3,072 Count more than the cached arm. Bit `0x100` identifies
 this timing difference independently from the data witnesses.
-[Console qualification](qualification.md#cached-ld-to-cached-or-uncached-sd)
+[Console qualification](qualification/memory.md#cached-ld-to-cached-or-uncached-sd)
 
 ## Clock phase and cache controls
 
@@ -293,7 +295,7 @@ apertures for the authored checkpoint schedule.
 python3 -B tools/check_workload_irq_phase.py report.bin --json decoded.json
 ```
 
-[Console qualification](qualification.md#phased-cached-workload-across-vi-and-sp-delivery)
+[Console qualification](qualification/memory.md#phased-cached-workload-across-vi-and-sp-delivery)
 
 ## Hit Writeback Invalidate D, SYNC and uncached stores
 
@@ -341,7 +343,7 @@ contrasts. It also retains signed deviations from the console
 counts by opening half. `--check` verifies the geometry and
 data witnesses independently of the timing check. Omit
 `--summary` for the raw Count and per-line cache observations.
-[Console qualification](qualification.md#hit-writeback-invalidate-d-sync-and-uncached-stores)
+[Console qualification](qualification/memory.md#hit-writeback-invalidate-d-sync-and-uncached-stores)
 
 ### Same-layout short-body controls
 
@@ -368,7 +370,7 @@ uses the selected short-body Count reference and the shared
 full-body reference, with the original signed deviation and
 phase checks. Save each ROM or capture before switching the
 build to another variant.
-[Console qualification](qualification.md#cache-only-and-nop-timing-controls)
+[Console qualification](qualification/memory.md#cache-only-and-nop-timing-controls)
 
 ## Indexed D-cache writeback and invalidate under VI
 
@@ -409,7 +411,7 @@ absolute issue and SYNC intervals, signed visible-minus-blank
 pairs and differences from the all-clean case. The timing
 grade uses the store and sweep intervals separately. IDs 32–35
 remain the refresh-free quiet reference.
-[Console qualification](qualification.md#indexed-d-cache-writeback-and-invalidate-under-vi)
+[Console qualification](qualification/memory.md#indexed-d-cache-writeback-and-invalidate-under-vi)
 
 ## Cached word-pair issue
 
@@ -442,7 +444,7 @@ be enabled separately from the data checks.
 python3 -B tools/check_cached_word_pair.py report.bin --check-timing --json decoded.json
 ```
 
-[Console qualification](qualification.md#cached-word-pair-issue)
+[Console qualification](qualification/memory.md#cached-word-pair-issue)
 
 ### Same-word load pairs
 
@@ -461,7 +463,7 @@ matrix. Use `--scope same-word` to grade the added cases or
 `--scope original` to grade the original matrix. Both selections
 still check all data and device witnesses in the packet.
 
-[Same-word console qualification](qualification.md#same-word-load-pairs)
+[Same-word console qualification](qualification/memory.md#same-word-load-pairs)
 
 ### Mixed-hit load pairs
 
@@ -498,7 +500,7 @@ python3 -B tools/check_cached_word_pair_mixed.py report.bin \
   --reference cold-a/report.bin --reference cold-b/report.bin --check-reference --json decoded.json
 ```
 
-[Mixed-hit console qualification](qualification.md#mixed-hit-load-pairs)
+[Mixed-hit console qualification](qualification/memory.md#mixed-hit-load-pairs)
 
 ### Cached byte-pair issue
 
@@ -536,7 +538,7 @@ independent raw captures as comparison inputs.
 python3 -B tools/check_cached_byte_pair.py report.bin   --against cold-a/report.bin --against cold-b/report.bin --json decoded.json
 ```
 
-[Console qualification](qualification.md#cached-byte-pair-issue)
+[Console qualification](qualification/memory.md#cached-byte-pair-issue)
 
 ### Cacheable TLB byte copies
 
@@ -575,7 +577,7 @@ reference packets.
 python3 -B tools/check_tlb_byte_copy.py report.bin --against cold-a/report.bin --json decoded.json
 ```
 
-[Console qualification](qualification.md#cacheable-tlb-byte-copies)
+[Console qualification](qualification/memory.md#cacheable-tlb-byte-copies)
 
 ## Cached zero-fill across a VI H_START write
 
@@ -618,7 +620,7 @@ the reference packets. Optional timing checks add 512 Count for the
 store windows, 128 Count for the drain and one group for the byte
 cursor. The clean closing arm's post-write timing remains an
 observation because both physical ranges recur.
-[Console qualification](qualification.md#cached-zero-fill-across-a-vi-h_start-write)
+[Console qualification](qualification/memory.md#cached-zero-fill-across-a-vi-h_start-write)
 
 ### First-pass cache timing under VI scanout
 
@@ -650,9 +652,9 @@ The optional timing grade checks first-pass visible-minus-blank
 and dirty-minus-clean ranges against the matched console reference
 envelope with 64 Count of slack. Absolute timings, the later cuts,
 and the full fill and drain remain separately available in the JSON.
-[Console qualification](qualification.md#first-pass-cache-timing-under-vi-scanout)
+[Console qualification](qualification/memory.md#first-pass-cache-timing-under-vi-scanout)
 
-The [gap-zero observer control](qualification.md#first-pass-vi-read-control)
+The [gap-zero observer control](qualification/memory.md#first-pass-vi-read-control)
 also measures the first 8 KiB with only the endpoint VI_CURRENT
 read. Its matched ROMs preserve the original launch bracket and
 cache checks and record the actual endpoint read count.
@@ -696,7 +698,7 @@ and AA0 minus AA1 independently for each kernel and victim state. The
 JSON also retains both halves, the SYNC interval, absolute timing errors,
 AA1 minus blank, dither-filter and dirty-minus-clean contrasts. The
 bands describe this fixed layout and phase.
-[Console qualification](qualification.md#cached-byte-stores-under-aa-scanout)
+[Console qualification](qualification/memory.md#cached-byte-stores-under-aa-scanout)
 
 ### Cached zero-fill within one VI line
 
@@ -721,7 +723,7 @@ python3 -B tools/check_dcache_zero_phase.py report.bin \
     --reference cold-a.bin --reference cold-b.bin --check-timing
 ```
 
-[Console qualification](qualification.md#cached-zero-fill-within-one-vi-line)
+[Console qualification](qualification/memory.md#cached-zero-fill-within-one-vi-line)
 
 
 ### Strided cached stores at a fixed VI aperture
@@ -759,7 +761,7 @@ python3 -B tools/check_dcache_strided_store.py report.bin \
 The decoder reports raw Count, signed paired contrasts and optional
 signed errors against reference rows with intersecting opening
 brackets. Timing data remain observations.
-[Console qualification](qualification.md#strided-cached-stores-at-a-fixed-vi-aperture)
+[Console qualification](qualification/memory.md#strided-cached-stores-at-a-fixed-vi-aperture)
 
 
 ### First cached store under shifted VI H_START
@@ -794,7 +796,7 @@ python3 -B tools/check_dcache_first_store.py report.bin \
   --check-timing --json decoded.json
 ```
 
-[Console qualification](qualification.md#first-cached-store-under-shifted-vi-h_start)
+[Console qualification](qualification/memory.md#first-cached-store-under-shifted-vi-h_start)
 
 ### Fixed-aperture VI source advance
 
@@ -828,7 +830,7 @@ slower-advance contrast. The four-arm interaction subtracts the
 closed contrast from the visible one. Use only comparisons whose
 opening bounds intersect. The original 1470 and 1473 packets and
 scoring still use their own geometry.
-[Console qualification](qualification.md#fixed-aperture-vi-source-advance)
+[Console qualification](qualification/memory.md#fixed-aperture-vi-source-advance)
 
 
 #### Repeated uncached ring at the fixed aperture
@@ -859,7 +861,7 @@ interaction before and after subtracting the sham. The decoder
 reports the common launch bracket for each comparison. The signed
 timing values remain observations. The original `scale` and plain
 `RUN 1473` packets retain their formats.
-[Console qualification](qualification.md#repeated-uncached-ring-at-the-fixed-aperture)
+[Console qualification](qualification/memory.md#repeated-uncached-ring-at-the-fixed-aperture)
 
 ### Cached-store crossing with H_START closed
 
@@ -885,7 +887,7 @@ python3 -B tools/check_dcache_zero_crossing.py report.bin \
     --reference cold-a/report.bin --reference cold-b/report.bin --json decoded.json
 ```
 
-[Console qualification](qualification.md#cached-store-crossing-with-h_start-closed)
+[Console qualification](qualification/memory.md#cached-store-crossing-with-h_start-closed)
 
 ### Reciprocal VI origin and CPU cache placement
 
@@ -916,7 +918,7 @@ python3 -B tools/check_dcache_zero_origin.py report.bin \
 The optional timing check compares the visible contrasts and
 the warm and small closed-window controls against separate
 cold packets. The H_START translation keeps its own cartridge
-and timing results. [Console qualification](qualification.md#reciprocal-vi-origin-and-cpu-cache-placement)
+and timing results. [Console qualification](qualification/memory.md#reciprocal-vi-origin-and-cpu-cache-placement)
 
 
 ### Independent write-allocate and victim placement
@@ -953,7 +955,7 @@ in the same output.
 python3 -B tools/check_dcache_zero_victim.py report.bin     --reference cold-a.bin --reference cold-b.bin --check-timing
 ```
 
-[Console qualification](qualification.md#independent-write-allocate-and-victim-placement)
+[Console qualification](qualification/memory.md#independent-write-allocate-and-victim-placement)
 
 
 ## Indexed D-cache writeback placement and ordered reads
@@ -992,7 +994,7 @@ each arm's absolute Count and keeps signed dirty-minus-clean,
 placement, video, phase and read-target contrasts. The ordered
 read bounds the first observation by this CPU path. Visibility to a
 different bus client needs its own observation.
-[Console qualification](qualification.md#indexed-d-cache-writeback-placement-and-ordered-reads)
+[Console qualification](qualification/cache-writeback.md#indexed-d-cache-writeback-placement-and-ordered-reads)
 
 ### Paired 16-line writeback under blank video
 
@@ -1026,7 +1028,7 @@ contrast. For same-phase comparisons it also reports the intersection
 of the measured opening brackets. The neighbor witness provides a
 post-SYNC observation. Local issue and SYNC timing are separate from
 visibility to a second bus client.
-[Console qualification](qualification.md#paired-16-line-indexed-d-cache-writeback)
+[Console qualification](qualification/cache-writeback.md#paired-16-line-indexed-d-cache-writeback)
 
 ### RSP visibility of indexed writeback
 
@@ -1064,7 +1066,7 @@ The decoder retains signed active-minus-sham CPU issue and SYNC
 differences alongside the opening intersection and raw per-arm
 observations. The early and late controls authenticate the old
 and new tags. The intermediate visits retain either outcome.
-[Console qualification](qualification.md#rsp-visibility-of-indexed-writeback)
+[Console qualification](qualification/memory.md#rsp-visibility-of-indexed-writeback)
 
 Use ID 1469 for the version 2 locality
 and dwell control. Every arm sweeps the same indices with either
@@ -1089,7 +1091,7 @@ SYNC measurements. Through-order minus issue exposes the signed
 contribution of the suffix, independently of data and guard checks.
 The dwell anchor is an instruction-issue timestamp. Publication to
 other bus clients remains a separate observation.
-[Locality control qualification](qualification.md#indexed-d-cache-ordered-read-locality-and-dwell)
+[Locality control qualification](qualification/cache-writeback.md#indexed-d-cache-ordered-read-locality-and-dwell)
 
 ## Serialized domain-1 PI DMA under VI scanout
 
@@ -1135,7 +1137,7 @@ python3 tools/check_pi_serial.py report.bin --check-timing --summary
 The standalone sends a 15,232-byte raw USB packet. Omit
 `--summary` for each issue and MI.PI bracket and every
 software timestamp.
-[Console qualification](qualification.md#serialized-domain-1-pi-timing-under-vi)
+[Console qualification](qualification/contention.md#serialized-domain-1-pi-timing-under-vi)
 
 #### Phase-matched 4 KiB PI publication and delivery
 
@@ -1177,7 +1179,7 @@ python3 tools/check_pi_serial.py emulator.bin --check --summary --reference repo
 The version 2 decoder retains signed contrasts from paired
 visits with intersecting actual issue-phase intervals. It
 can compare either cold reference separately.
-[Console qualification](qualification.md#phase-matched-pi-publication-at-offset-192)
+[Console qualification](qualification/contention.md#phase-matched-pi-publication-at-offset-192)
 
 The version 1
 timing bands remain available with plain `RUN 1443` and
@@ -1370,7 +1372,7 @@ reads the final stack stamp and the penultimate stamp for the other
 line. The flush makes the final stamp visible in both. With the stack
 index shifted, both backing words retain their initial values through
 the pre-flush sample. The clean arms keep both initial words.
-[Console qualification](qualification.md#repeated-dependent-d-cache-conflicts)
+[Console qualification](qualification/memory.md#repeated-dependent-d-cache-conflicts)
 
 
 ### Dirty victims with two intervening walker loads
@@ -1422,7 +1424,7 @@ timing, and matched spacing, audio and aperture contrasts.
 packet from the same layout. `--check-timing` checks the grouping
 direction and the change in alternating dirty-minus-clean cost
 from one to two walker misses, using separate closed and visible
-bands. [Console qualification](qualification.md#dirty-victims-with-two-intervening-walker-loads)
+bands. [Console qualification](qualification/memory.md#dirty-victims-with-two-intervening-walker-loads)
 
 #### Preloaded walker address control
 
@@ -1460,7 +1462,7 @@ each schedule and subtracts matched dependent results from the
 preloaded results. It scores the same qualified changes in
 alternating dirty cost and the grouping direction on both.
 The original build target and raw packet format remain available.
-[Console qualification](qualification.md#preloaded-cache-walker-addresses)
+[Console qualification](qualification/memory.md#preloaded-cache-walker-addresses)
 
 #### Split demand and return windows
 
@@ -1493,7 +1495,7 @@ Send `RUN 1342` and then `RAW 1342` to retrieve the packet.
 python3 tools/check_cache_victim_window.py report.bin --check
 ```
 
-[Console qualification](qualification.md#split-cache-victim-demand-and-return-windows)
+[Console qualification](qualification/memory.md#split-cache-victim-demand-and-return-windows)
 
 #### Phase-matched early and late cache-victim windows
 
@@ -1528,7 +1530,7 @@ python3 -B tools/check_cache_victim_phase.py report.bin \
   --against cold-a/report.bin --against cold-b/report.bin --json decoded.json
 ```
 
-[Console qualification](qualification.md#phase-matched-early-and-late-cache-victim-windows)
+[Console qualification](qualification/memory.md#phase-matched-early-and-late-cache-victim-windows)
 
 #### Fixed-admission cache history
 
@@ -1564,7 +1566,7 @@ python3 -B tools/check_cache_victim_admission.py report.bin \
   --reference cold-a/report.bin --reference cold-b/report.bin --check-reference --json decoded.json
 ```
 
-[Console qualification](qualification.md#fixed-admission-cache-history)
+[Console qualification](qualification/memory.md#fixed-admission-cache-history)
 
 ##### Fixed-admission third-row refill
 
@@ -1596,7 +1598,7 @@ python3 -B tools/check_cache_victim_admission.py report.bin \
   --reference cold-a/report.bin --reference cold-b/report.bin --check-reference --json decoded.json
 ```
 
-[Console qualification](qualification.md#fixed-admission-third-row-refill)
+[Console qualification](qualification/memory.md#fixed-admission-third-row-refill)
 
 
 ##### Short-spacing third-row refill
@@ -1763,4 +1765,4 @@ Capture USB through the shared console queue. Omit `--summary`
 for the individual brackets. The two optional timing checks score
 the grouping benefit and the active-minus-empty contrast separately.
 The decoder retains the signed stride and placement differences.
-[Console qualification](qualification.md#closed-aperture-d-cache-traversal-with-silent-ai)
+[Console qualification](qualification/memory.md#closed-aperture-d-cache-traversal-with-silent-ai)

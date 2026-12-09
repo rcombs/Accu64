@@ -1,5 +1,7 @@
 # CPU and DMA memory-map probes
 
+[Memory-map qualification](qualification/memory-map.md)
+
 The CPU probes use aligned 32-bit accesses through the uncached KSEG1
 alias. Rows 1240, 1241, and 1254–1257 score preservation of documented
 read-only registers. The other probes cover addresses
@@ -109,7 +111,7 @@ test ID, target address, CPU access PC, instruction, SP_STATUS, IMEM
 LW result and the two RDRAM LD halves in that order. A qualified
 stalled arm has both markers and no completion or guarded fault
 report for the eight-second host observation. This claim covers the
-canonical IMEM word pair and the observed idle state. [Console qualification](qualification.md#canonical-sp-imem-doubleword-load)
+canonical IMEM word pair and the observed idle state. [Console qualification](qualification/memory-map.md#canonical-sp-imem-doubleword-load)
 
 ### Canonical SP DMEM doubleword load
 
@@ -120,7 +122,7 @@ the shared CPU slot. For this row the word in `MEMMAPARM` is the
 returning DMEM LW. A return or recoverable exception from the
 DMEM LD is a difference. The eight-second observation covers the
 aligned canonical KSEG1 address with the RSP halted and DMA idle.
-[Console qualification](qualification.md#canonical-sp-dmem-doubleword-load)
+[Console qualification](qualification/memory-map.md#canonical-sp-dmem-doubleword-load)
 
 ## CPU opcode fetches and dependent loads in idle SP memory
 
@@ -157,7 +159,7 @@ observed spread. Add `--check-timing` to require overlapping
 ranges. This fixture measures the idle CPU apertures. The retail
 IPL3 calibration pass and any active RSP or DMA arbitration
 have separate timing boundaries.
-[Console qualification](qualification.md#cpu-opcode-fetches-and-dependent-loads-in-idle-sp-memory)
+[Console qualification](qualification/memory-map.md#cpu-opcode-fetches-and-dependent-loads-in-idle-sp-memory)
 
 
 ## Dependent SP-local CPU accesses by instruction issuer
@@ -197,7 +199,7 @@ ranges to the supplied console captures. Absolute opcode and SYNC
 apertures remain available as independent observations. The
 [original opcode and cached-issuer load test](#cpu-opcode-fetches-and-dependent-loads-in-idle-sp-memory)
 is retained.
-[Console qualification](qualification.md#dependent-sp-local-cpu-accesses-by-instruction-issuer)
+[Console qualification](qualification/memory-map.md#dependent-sp-local-cpu-accesses-by-instruction-issuer)
 
 
 ## Absent RDRAM loads from halted SP DMEM
@@ -228,7 +230,7 @@ The optional timing check keeps the paired LW-minus-sham
 Count by visit order and compares it with distinct console
 captures. The opcode and SP-local data controls retain their
 own cartridges.
-[Console qualification](qualification.md#absent-rdram-loads-from-halted-sp-dmem)
+[Console qualification](qualification/memory-map.md#absent-rdram-loads-from-halted-sp-dmem)
 
 
 ## Absent RDRAM load-use spacing from SP DMEM
@@ -249,7 +251,7 @@ Use ID 1494. Use `tools/check_sp_absent_load.py`
 with two cold packets from the spacing cartridge for its
 own paired and signed timing comparison.
 
-[Console qualification](qualification.md#absent-rdram-load-use-spacing-from-sp-dmem)
+[Console qualification](qualification/memory-map.md#absent-rdram-load-use-spacing-from-sp-dmem)
 
 
 ## Uncached RDRAM opcode timing within a VI line
@@ -291,7 +293,7 @@ python3 -B tools/check_ifetch_uncached.py report.bin \
 Use two independent cold console packets from the exact same ROM.
 The decoder reports within-line and crossing timing outcomes
 separately. Add `--report-only` when collecting measurements from a
-failing engine. [Console qualification](qualification.md#uncached-rdram-opcode-timing-within-a-vi-line)
+failing engine. [Console qualification](qualification/memory-map.md#uncached-rdram-opcode-timing-within-a-vi-line)
 
 ### Reciprocal VI_ORIGIN controls
 
@@ -314,7 +316,7 @@ references, stay within the spread of phase-matched same-origin
 repeats. The signed measurements and pair indices are retained.
 The origin grade is independent of the within-line and crossing
 grades. Version 1 captures still decode against their original
-references. [Origin qualification](qualification.md#reciprocal-vi-origin-during-uncached-rdram-fetch)
+references. [Origin qualification](qualification/memory-map.md#reciprocal-vi-origin-during-uncached-rdram-fetch)
 
 ### Exact 48-byte row 13 at matched launch phase
 
@@ -349,7 +351,7 @@ The decoder reports signed half, age and visibility contrasts
 for the unchanged body. It grades the phase coverage separately
 from the duration observations. The four-repeat, 16-byte loop
 and the original row 13 timing tolerance remain independent.
-[Console qualification](qualification.md#exact-48-byte-row-13-at-matched-launch-phase)
+[Console qualification](qualification/memory-map.md#exact-48-byte-row-13-at-matched-launch-phase)
 
 ### Exact four-repeat row 48 at matched launch phase
 
@@ -377,7 +379,7 @@ idle devices, with guards around the copied opcodes and the framebuffer.
 The row 13 cartridge, 168-arm phase sweep, origin controls and legacy row
 48 limits retain their own qualification.
 
-[Console qualification](qualification.md#exact-four-repeat-row-48-at-matched-launch-phase)
+[Console qualification](qualification/memory-map.md#exact-four-repeat-row-48-at-matched-launch-phase)
 
 ## MI INIT_MODE command readback
 
@@ -407,7 +409,7 @@ selected. IPL3 INIT consumption and RDRAM calibration use
 different apertures. The optional score compares raw readbacks
 to the qualified cold matrix separately from parked-state checks.
 Supply two `--reference` packets to compare a new console matrix.
-[Console qualification](qualification.md#mi-init_mode-command-readback)
+[Console qualification](qualification/memory-map.md#mi-init_mode-command-readback)
 
 
 ## Automatic RDRAM MODE readback
@@ -444,7 +446,7 @@ at least one read in the sweep must differ from the submitted seed.
 Send `RAW 1357` after boot to retrieve the sweep packet. The decoder
 can derive the qualified seeds from independent captures and report
 individual matches, history and rare readings.
-[Console qualification](qualification.md#automatic-rdram-mode-readback)
+[Console qualification](qualification/memory-map.md#automatic-rdram-mode-readback)
 
 ### First access versus elapsed settling
 
@@ -463,7 +465,7 @@ can change between consecutive reads. The decoder keeps the raw codes,
 bit 28, and comparisons with the delayed control as diagnostics. With
 `--reference`, it reports differences from archived captures without
 adding them to the verdict.
-[Console qualification](qualification.md#rdram-mode-first-access-and-elapsed-settling)
+[Console qualification](qualification/memory-map.md#rdram-mode-first-access-and-elapsed-settling)
 
 Send `RAW 1359` for the version 3 access control.
 Two more arms use the same early gated load, with its address selected
@@ -479,7 +481,7 @@ The `late_predecessor_pairs` output gives the independent signed
 34-minus-28 contrasts for each selector and visit. The ROM checks that
 the ordinary uncached load returns its sentinel. The late MODE codes
 after each alternate access remain available for diagnostic comparison.
-[Access control qualification](qualification.md#rdram-mode-read-address-control)
+[Access control qualification](qualification/memory-map.md#rdram-mode-read-address-control)
 
 
 ## Manual RDRAM current and bit survival
@@ -515,7 +517,7 @@ and whether the compared sample apertures overlap. For v3 packets it
 reports the ROM's functional verdict. Weak readback, retained data after
 restoration and placement contrasts are observations for the measured
 device. The stock pre-refresh calibration uses a different aperture.
-[Console qualification](qualification.md#manual-rdram-current-and-bit-survival)
+[Console qualification](qualification/memory-map.md#manual-rdram-current-and-bit-survival)
 
 
 ## Interpret the report
@@ -635,7 +637,7 @@ python3 -B tools/check_rdram_type.py report.bin --profile tas-mini-sc64-nec-expa
 The JSON includes each exact word and its XOR against the measured
 value. The command exits with status 1 for a TYPE mismatch and status
 2 for an unsupported or incomplete capture.
-[Console qualification](qualification.md#topology-qualified-rdram-type)
+[Console qualification](qualification/memory-map.md#topology-qualified-rdram-type)
 
 ## Original-console observations
 
@@ -673,7 +675,7 @@ and returned ten samples each from 1242 and 1244. The ten manual rows
 were skipped. All open-bus samples and reserved-write change masks were
 zero. The hardware ROM SHA-256 was
 `b90c56e7abceaceb45efc95d147217d9f1128aef8029b89549b7c6fa3337ddd7`.
-[D-cache timing observed during this boot](qualification.md#d-cache-index-timing-during-memory-map-validation)
+[D-cache timing observed during this boot](qualification/memory-map.md#d-cache-index-timing-during-memory-map-validation)
 
 On a cold NTSC boot using the EverDrive X7 with no 64DD, row 1259
 observed `05080508`, `05400540`, `00040004`, and `01240124` in

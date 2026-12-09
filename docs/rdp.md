@@ -1,5 +1,10 @@
 # RDP command interface
 
+[Texture and TMEM qualification](qualification/rdp-texture.md) ·
+[Raster and framebuffer qualification](qualification/rdp-raster.md) ·
+[Command fetch and completion qualification](qualification/rdp-commands.md) ·
+[Graphics scheduling qualification](qualification/graphics-scheduling.md)
+
 The [RDP tests](../src/rdp.c) use empty ranges and synthetic commands to
 check the Display Processor Command (DPC) registers and interrupt line.
 Per-pixel coverage and command FIFO timing require other tests.
@@ -55,8 +60,8 @@ each stalling case last on a fresh boot and power-cycle before running
 more graphics tests. Clearing `FREEZE` and pulsing `DPC_FLUSH` each
 failed to recover the 1104 stall in hardware trials. Reset-button
 recovery remains untested.
-[FREEZE trial](qualification.md#frozen-and-blocked-copy16-ranges) ·
-[FLUSH trial](qualification.md#dpc-flush-after-a-copy16-stall)
+[FREEZE trial](qualification/rdp-commands.md#frozen-and-blocked-copy16-ranges) ·
+[FLUSH trial](qualification/rdp-commands.md#dpc-flush-after-a-copy16-stall)
 
 ## START, END and FullSync
 
@@ -123,7 +128,7 @@ grades, signed END-to-IRQ deviations and the terminal
 CURRENT-to-IRQ interval. For version 1 packets, the original
 `timing-reference.json` applies and FullSync's settled sample
 is taken at completion.
-[Console qualification](qualification.md#late-fullsync-after-an-acknowledged-list)
+[Console qualification](qualification/rdp-commands.md#late-fullsync-after-an-acknowledged-list)
 
 ### I4 FillRect and vertical scissor bounds
 
@@ -154,7 +159,7 @@ and `unsupported`. The checker scores target raw MI.DP, successor raw MI.DP
 and successor marker pixel errors as separate fields. It also checks
 terminal state and framebuffer witnesses. Count brackets remain
 observations.
-[Console qualification](qualification.md#i4-fillrect-and-vertical-scissor-bounds)
+[Console qualification](qualification/rdp-raster.md#i4-fillrect-and-vertical-scissor-bounds)
 
 #### Horizontal clipping and one covered row
 
@@ -172,7 +177,7 @@ depth, successor color and guards after the hold and after the
 successor stage. Hashes use big-endian framebuffer bytes. The same
 checker recognizes both packet formats and scores against the
 matching variant.
-[Console qualification](qualification.md#i4-fillrect-horizontal-clip-and-single-row)
+[Console qualification](qualification/rdp-raster.md#i4-fillrect-horizontal-clip-and-single-row)
 
 #### Two covered rows
 
@@ -186,7 +191,7 @@ Both cartridges keep the authored rectangle, I4 image-read mode
 `0x40`, the 80 ms hold, independent IRQs and the marker, depth
 and guard checks. Build with the same `VARIANT` selector and
 verify against the existing scissor reference file.
-[Console qualification](qualification.md#i4-fillrect-two-row-width-controls)
+[Console qualification](qualification/rdp-raster.md#i4-fillrect-two-row-width-controls)
 
 ### Wrapped low-RDRAM FullSync
 
@@ -268,7 +273,7 @@ the surrounding framebuffer and guards. The covered COPY case samples
 at 100 ms and one second. Run these cases explicitly after a cold boot,
 with #1114 last if running both. The covered COPY arm leaves the RDP
 stalled on the original console.
-[Qualification](qualification.md#rgba32-copy-triangle-coverage)
+[Qualification](qualification/rdp-raster.md#rgba32-copy-triangle-coverage)
 
 ### Standalone COPY32 rectangle and fresh START
 
@@ -361,7 +366,7 @@ is observational. In #309 the SP reached HALT by an acknowledged
 BREAK, and the test uses an authored FullSync and matched NOP.
 CURRENT, the low fill marker and the raw DP/ACK samples provide
 the command-progress and delivery witnesses for the synthetic range.
-[Qualification](qualification.md#queued-start-and-end-behind-a-wrapped-range)
+[Qualification](qualification/rdp-commands.md#queued-start-and-end-behind-a-wrapped-range)
 
 ## Paired status commands
 
@@ -428,7 +433,7 @@ guards. The draw arms also check known interior color and depth
 values and compare full surface hashes between schedules.
 
 [Raw report format](results.md#text) ·
-[Console qualification](qualification.md#rdp-fetch-backlog-across-paced-end-extensions)
+[Console qualification](qualification/rdp-commands.md#rdp-fetch-backlog-across-paced-end-extensions)
 
 ### Opaque RGBA16 width and END cadence
 
@@ -462,7 +467,7 @@ python3 -B tools/check_rdp_opaque_width_cadence.py report.bin --check-timing
 
 The binary USB report is 24,592 bytes and is also available at
 physical `100000` after the `OWC1` header appears.
-[Console qualification](qualification.md#opaque-rgba16-width-and-end-cadence)
+[Console qualification](qualification/rdp-raster.md#opaque-rgba16-width-and-end-cadence)
 
 #### Framebuffer word alignment companion
 
@@ -490,7 +495,7 @@ python3 -B tools/check_rdp_opaque_width_cadence.py report.bin --check-timing
 
 The 9,104-byte report is available by USB or at physical `100000`
 after the `OWA2` header appears.
-[Console qualification](qualification.md#opaque-rgba16-framebuffer-word-alignment)
+[Console qualification](qualification/rdp-raster.md#opaque-rgba16-framebuffer-word-alignment)
 
 ### CPU work at paced END deadlines
 
@@ -540,8 +545,8 @@ sampling on RDP work. The active trial occupies a fixed scratch
 address to avoid evicting the loop's stack counter on each slot.
 The guest copies the completed trace to retained storage.
 [Raw report format](results.md#text) ·
-[Console qualification](qualification.md#cpu-work-at-paced-end-deadlines) ·
-[Trace placement control](qualification.md#paced-end-trace-cache-index)
+[Console qualification](qualification/graphics-scheduling.md#cpu-work-at-paced-end-deadlines) ·
+[Trace placement control](qualification/rdp-raster.md#paced-end-trace-cache-index)
 
 ### Short SP DMA at matched END deadlines
 
@@ -573,7 +578,7 @@ a 128-Count lateness budget against its learned target. The
 signed CURRENT and DP ranges have independent timing checks.
 
 [Raw report format](results.md#text) ·
-[Console qualification](qualification.md#short-sp-dma-at-matched-end-deadlines)
+[Console qualification](qualification/rdp-commands.md#short-sp-dma-at-matched-end-deadlines)
 
 ### Short single-row SP DMA at matched END deadlines
 
@@ -609,7 +614,7 @@ The score checks the final post-write cursor difference
 and both signed Count intervals independently.
 
 [Raw report format](results.md#text) ·
-[Console qualification](qualification.md#short-single-row-sp-dma-at-matched-end-deadlines)
+[Console qualification](qualification/rdp-commands.md#short-single-row-sp-dma-at-matched-end-deadlines)
 
 ### Command fetch and raster work under the same SP DMA
 
@@ -653,7 +658,7 @@ The host decoder's `--check-timing` verifies the paired
 opening cursor gaps, terminal fetch, raw DP and post-fetch
 tail against independent hardware-derived allowances.
 [Report decoder](../tools/check_rdp_sp_fetch.py) ·
-[Console qualification](qualification.md#command-fetch-and-raster-work-under-matched-end-sp-dma)
+[Console qualification](qualification/rdp-commands.md#command-fetch-and-raster-work-under-matched-end-sp-dma)
 
 ### Mapped NOP fetch during a single SP read
 
@@ -692,7 +697,7 @@ Count and signed intervals relative to the actual END, SP release,
 and VI edge brackets. It groups register and tag observations with
 the nearest or intersecting CURRENT samples. Use `--check-timing`
 to require the ROM's timing score as well as its functional checks.
-
+[Console qualification](qualification/rdp-commands.md#mapped-nop-fetch-during-a-single-sp-read)
 
 ### Draw retirement with SP DMA released after terminal CURRENT
 
@@ -731,7 +736,7 @@ python3 tools/check_rdp_late_sp.py console.txt --generation 2 --check-timing
 Use `RUN 1162` for the targeted transcript. The host check
 applies the post-fetch tail bands to eligible draw pairs
 and verifies the zero-spanning NOP tails.
-[Console qualification](qualification.md#draw-retirement-with-sp-dma-released-after-terminal-current)
+[Console qualification](qualification/rdp-commands.md#draw-retirement-with-sp-dma-released-after-terminal-current)
 
 #### Optional Z-update control
 
@@ -750,7 +755,7 @@ pairs with identical CURRENT at the sampled END offers within
 each active/sham pair. Both depth modes must separately qualify
 the post-fetch HALT write and SP progress window. The decoder
 retains visible intervals and the cross-mode cursor differences.
-[Console qualification](qualification.md#z-update-control-for-post-fetch-sp-dma)
+[Console qualification](qualification/rdp-commands.md#z-update-control-for-post-fetch-sp-dma)
 
 ### START/END ownership before the old FullSync IRQ
 
@@ -794,7 +799,7 @@ from ownership and data. `--check-chronology` checks the
 pre-IRQ fetch, post-ACK apertures, and completed control
 along with ownership, data and both IRQs. Use `--check-fetch`
 to check archived captures that predate the post-ACK sampler.
-[Console qualification](qualification.md#startend-ownership-before-the-old-fullsync-irq)
+[Console qualification](qualification/rdp-commands.md#startend-ownership-before-the-old-fullsync-irq)
 
 ### Draw-side texture use at fixed END offsets
 
@@ -816,7 +821,7 @@ terminal cursors and DP acknowledgement. CURRENT reaching END
 and first raw MI.DP have separate Count brackets. The signed
 texture contrasts are reported as observations. ID 1135 retains
 the fetch backlog check.
-[Console qualification](qualification.md#rdp-draw-side-texture-use-at-fixed-end-offsets)
+[Console qualification](qualification/rdp-texture.md#rdp-draw-side-texture-use-at-fixed-end-offsets)
 
 ### Penultimate 0D padding placement
 
@@ -835,7 +840,7 @@ triangle packet, CURRENT reaching final END, and first raw MI.DP.
 It reports each event's signed difference from zero moved
 NOPs within the same submission schedule and sweep direction.
 The timing brackets are measurements of this list and schedule.
-[Console qualification](qualification.md#penultimate-0d-padding-placement)
+[Console qualification](qualification/rdp-raster.md#penultimate-0d-padding-placement)
 
 ### Opaque triangle opcodes and foreground Z
 
@@ -867,7 +872,7 @@ has separate gates of 240,000 to 249,000 Count for passing
 draws, 130,000 to 139,000 for rejected draws, and 2,400 to 3,700
 for padded NOPs. The signed contrast bounds include both Count
 brackets and apply to this geometry and command layout.
-[Console qualification](qualification.md#opaque-triangle-opcodes-and-foreground-z)
+[Console qualification](qualification/rdp-raster.md#opaque-triangle-opcodes-and-foreground-z)
 
 ### FullSync interrupt publication to CPU Cause
 
@@ -927,7 +932,7 @@ same Count target the sham has drained and asserted MI.DP.
 Both arms verify the final cursor, FullSync acknowledgement,
 rendered color, depth and untouched guards. The three paired
 repetitions alternate which arm runs first.
-[Console qualification](qualification.md#leading-pipesync-and-the-first-end-extension)
+[Console qualification](qualification/rdp-commands.md#leading-pipesync-and-the-first-end-extension)
 
 ### Frozen END-only extension after CURRENT reaches END
 
@@ -956,7 +961,7 @@ distinguishes partial and final writes at that pixel. Final
 surface hashes, the untouched footprint and guards match
 the #1137 workload. The companion keeps the backlogged
 control available under #1137.
-[Console qualification](qualification.md#frozen-end-only-extension-after-current-reaches-end)
+[Console qualification](qualification/rdp-commands.md#frozen-end-only-extension-after-current-reaches-end)
 
 ## Triangle color visibility before FullSync
 
@@ -991,7 +996,7 @@ The test verifies both old triangle rows and the successor marker
 after FullSync, checks its acknowledgement, and checks an
 untouched guard on the same framebuffer page. The raw record
 keeps publication and command/IRQ state separate.
-[Console qualification](qualification.md#triangle-color-visibility-before-fullsync)
+[Console qualification](qualification/rdp-raster.md#triangle-color-visibility-before-fullsync)
 
 ## Drained whole-command ring restart
 
@@ -1019,7 +1024,7 @@ interval. Terminal CURRENT remains a functional check with
 its own timing bracket. The raw trace also gives the signed
 CURRENT-to-DP interval for each reciprocal trial.
 
-[Console qualification](qualification.md#drained-whole-command-ring-restart)
+[Console qualification](qualification/rdp-commands.md#drained-whole-command-ring-restart)
 
 ## Partial triangle across disjoint RDP ranges
 
@@ -1044,7 +1049,7 @@ asserts raw MI.DP and acknowledges cleanly. It checks both
 covered rows and the untouched guard. The Count brackets and
 transient STATUS are recorded for comparison.
 
-[Console qualification](qualification.md#partial-triangle-across-disjoint-rdp-ranges)
+[Console qualification](qualification/rdp-commands.md#partial-triangle-across-disjoint-rdp-ranges)
 
 ## Compare-only Z blending and RDP fetch backpressure
 
@@ -1076,7 +1081,7 @@ plus 480 bytes, with command and DMA busy and raw DP clear. At
 Terminal CURRENT and raw IRQ each have their own timing window.
 The score also checks output, untouched depth and guards.
 
-[Console qualification](qualification.md#compare-only-z-blending-and-rdp-fetch-backpressure)
+[Console qualification](qualification/rdp-raster.md#compare-only-z-blending-and-rdp-fetch-backpressure)
 
 ### Shade-only framebuffer read and force-blend timing
 
@@ -1105,8 +1110,8 @@ both color pairs and the full surface hash. Every arm checks the
 depth fill and both guards.
 The reciprocal pass reports signed differences for each mode bit
 with the other held fixed, and covered minus zero width.
-[Original console qualification](qualification.md#shade-only-framebuffer-read-and-force-blend-timing) ·
-[Conditioned force-blend qualification](qualification.md#force-blend-memory-color-and-first-extension-follow-up)
+[Original console qualification](qualification/rdp-raster.md#shade-only-framebuffer-read-and-force-blend-timing) ·
+[Conditioned force-blend qualification](qualification/rdp-raster.md#force-blend-memory-color-and-first-extension-follow-up)
 
 #### 96-pixel covered holdout
 
@@ -1131,7 +1136,7 @@ from repeated cold direct boots. The other modes have one tuple each.
 Both depth words, the depth hash and both guards are scored.
 The reciprocal signed DP contrasts give the image-read and
 force-blend effects with the other bit held fixed.
-[Console qualification](qualification.md#shade-only-blend-at-a-second-width)
+[Console qualification](qualification/rdp-raster.md#shade-only-blend-at-a-second-width)
 
 #### Memory color carried into force-blend
 
@@ -1144,7 +1149,7 @@ enabled. The test scores the exact upper color pair for each seed,
 along with depth, guards, timing and completion. It records the
 lower pair and full color hash, which varied on hardware. The four
 trials seed red, blue, blue and red in that order.
-[Console qualification](qualification.md#force-blend-memory-color-and-first-extension-follow-up)
+[Console qualification](qualification/rdp-raster.md#force-blend-memory-color-and-first-extension-follow-up)
 
 ##### Standalone RGB carry map
 
@@ -1180,7 +1185,7 @@ high coverage bit separately. Omit `--summary` for the row maps and
 matched seed, background, predecessor, target, sync and prefix
 comparisons. `--check` verifies completion, guards and the stored
 coverage bit. `--check-rgb` adds the qualified RGB landmarks.
-[Console qualification](qualification.md#force-only-blender-memory-rgb-map)
+[Console qualification](qualification/rdp-raster.md#force-only-blender-memory-rgb-map)
 
 ## VI scanout across a pending RDP wrap
 
@@ -1237,8 +1242,8 @@ still decode against their original references.
 The ROM scores the median visible-minus-blank interval for each
 workload and layout. It checks ownership and render witnesses on
 every visit.
-[Opcode qualification](qualification.md#shade-and-texture-across-a-pending-rdp-wrap) ·
-[Original qualification](qualification.md#vi-scanout-across-a-pending-rdp-wrap)
+[Opcode qualification](qualification/rdp-raster.md#shade-and-texture-across-a-pending-rdp-wrap) ·
+[Original qualification](qualification/graphics-scheduling.md#vi-scanout-across-a-pending-rdp-wrap)
 
 ## VI scanout and paced FullSync
 
@@ -1288,7 +1293,7 @@ The distinct parked graphics-list experiment measured
 a positive contrast on N64, and the live game observer found
 prior graphics still busy at the next audio launch. The live
 ordering depends on the launch and bus history as well as the
-renderer. [Console qualification](qualification.md#vi-scanout-and-paced-rdp-fullsync)
+renderer. [Console qualification](qualification/rdp-commands.md#vi-scanout-and-paced-rdp-fullsync)
 
 Earlier cold runs changed the scanout and fill buffer placement across
 physical RDRAM banks. Those observations retain their original setup and
@@ -1323,7 +1328,7 @@ brackets and the CURRENT-to-IRQ tail. `--summary` pools the observed ranges
 by launch phase. `--check-scanout` requires raw DP clear at both delayed
 cuts, more unread bytes in the visible arm at each cut, and later
 terminal CURRENT and raw DP. It scores the direction of each contrast.
-[Console qualification](qualification.md#vi-scanout-and-the-post-end-fetch-cursor)
+[Console qualification](qualification/rdp-commands.md#vi-scanout-and-the-post-end-fetch-cursor)
 
 #### First sampled cursor visits and in-flight surfaces
 
@@ -1357,7 +1362,7 @@ Use `--summary` to pool the ranges. `--check-visits` additionally checks
 that visible scanout delays each landmark and raw DP, that raw DP stays
 clear through every readout, and that the in-flight colors and depth
 progression match the console.
-[Console qualification](qualification.md#paced-dpc-cursor-visits-and-in-flight-surfaces)
+[Console qualification](qualification/rdp-commands.md#paced-dpc-cursor-visits-and-in-flight-surfaces)
 
 #### Retained mapped work with a fixed MI polling schedule
 
@@ -1399,7 +1404,7 @@ the absolute intervals by launch halfline, scanout mode and
 observer. In the MI-only arm, fetch and post-fetch intervals
 are null because it does not sample CURRENT. Omit `--summary`
 for each visit's actual END, CURRENT and raw MI.DP brackets.
-[Console qualification](qualification.md#fixed-cadence-retained-mapped-dpc-work)
+[Console qualification](qualification/graphics-scheduling.md#fixed-cadence-retained-mapped-dpc-work)
 
 #### Retained mapped work with AA0 and AA1
 
@@ -1430,7 +1435,7 @@ python3 tools/check_rdp_vi_retained_aa.py report.bin --check-timing --summary
 guards and IRQ acknowledgement. `--check-timing` also
 scores the signed scanout effects and their cross-AA
 contrasts. Omit `--summary` to inspect each visit.
-[Console qualification](qualification.md#retained-mapped-dpc-work-with-aa0-and-aa1)
+[Console qualification](qualification/graphics-scheduling.md#retained-mapped-dpc-work-with-aa0-and-aa1)
 
 #### Intermediate CURRENT with AA0 and AA1
 
@@ -1462,7 +1467,7 @@ START+6,016 and START+14,976 and checks the directions of both
 visibility penalties and their AA contrast. The full report
 keeps every observed address and signed Count bracket available
 for further comparisons.
-[Console qualification](qualification.md#intermediate-current-with-aa0-and-aa1)
+[Console qualification](qualification/graphics-scheduling.md#intermediate-current-with-aa0-and-aa1)
 
 #### Repeated texture uploads at pre-END cuts
 
@@ -1496,7 +1501,7 @@ The 28,440-byte packet keeps the paired CURRENT differences,
 TMEM count and busy witnesses, exact END issue brackets and
 signed terminal and raw DP intervals. Use `--summary` to
 pool intervals by launch phase and observer.
-[Console qualification](qualification.md#repeated-texture-uploads-at-pre-end-cuts)
+[Console qualification](qualification/graphics-scheduling.md#repeated-texture-uploads-at-pre-end-cuts)
 
 #### Triangle-2 depth visibility at the first upload cut
 
@@ -1536,7 +1541,7 @@ python3 -B tools/check_rdp_vi_upload_visibility.py report.bin --json decoded.jso
 The decoder records the raw values, calibration prefixes, individual
 Count and cursor brackets, plus signed read-minus-sham and
 read-minus-cursor-only differences by placement, stream and visit.
-[Console qualification](qualification.md#triangle-2-depth-visibility-at-the-first-upload-cut)
+[Console qualification](qualification/graphics-scheduling.md#triangle-2-depth-visibility-at-the-first-upload-cut)
 
 #### Long mapped RDP tail after final SP
 
@@ -1571,7 +1576,7 @@ at least 32 KiB with raw DP clear at the last cut, and a positive
 visible-minus-blank shift at terminal CURRENT and raw DP. These
 checks use the standalone workload. The one-entry VI mailbox
 is covered separately by #380.
-[Console qualification](qualification.md#long-mapped-rdp-tail-after-final-sp)
+[Console qualification](qualification/graphics-scheduling.md#long-mapped-rdp-tail-after-final-sp)
 
 #### Mapped RDP backlog before the first graphics yield
 
@@ -1604,7 +1609,7 @@ uses final SP to terminal CURRENT, final SP to raw DP, and terminal
 CURRENT to raw DP. Signed differences and raw samples are available
 independently. Match the standalone ROM and physical layout when
 selecting reference packets.
-[Console qualification](qualification.md#mapped-rdp-backlog-before-the-first-graphics-yield)
+[Console qualification](qualification/graphics-scheduling.md#mapped-rdp-backlog-before-the-first-graphics-yield)
 
 #### Long post-SP tail with far and near depth clears
 
@@ -1636,7 +1641,7 @@ The timing check scores earlier near-clear completion and extra
 near-clear progress at the two later in-flight intervals. The
 summary also reports signed changes from stopping VI at each
 depth setting.
-[Console qualification](qualification.md#long-post-sp-tail-with-far-and-near-depth-clears)
+[Console qualification](qualification/graphics-scheduling.md#long-post-sp-tail-with-far-and-near-depth-clears)
 
 ## Second retrace deadline with a graphics handoff
 
@@ -1678,7 +1683,7 @@ The acceptance windows are +490,000 to +510,000 Count from launch
 to the first edge, 780,000–787,000 Count between consecutive edges,
 4,000–8,000 Count for construction, 8,000–12,000 Count from prior END to
 raw MI.DP and 8,500–11,600 Count from next END to raw MI.DP.
-[Console qualification](qualification.md#second-retrace-deadline-with-a-graphics-handoff)
+[Console qualification](qualification/graphics-scheduling.md#second-retrace-deadline-with-a-graphics-handoff)
 
 A differing result marks the failing arms in bit order. Bits 0
 through 5 are outstanding early and late, drained early and late,
@@ -1817,7 +1822,7 @@ for unread command backlog and the long renderer tail.
 Use `RUN 1145` and `RUN 1151` for the complementary
 [SP-owned ring wrap](#graphics-rsp-yields-with-a-live-list-wrap)
 and its signed drain timing.
-[Console qualification](qualification.md#cpu-and-graphics-deadlines-at-a-one-slot-vi-mailbox)
+[Console qualification](qualification/graphics-scheduling.md#cpu-and-graphics-deadlines-at-a-one-slot-vi-mailbox)
 
 ### Preposted graphics at the second VI deadline
 
@@ -1853,7 +1858,7 @@ from at least two distinct cold console packets of the same layout.
 python3 -B tools/check_vi_mailbox_preposted.py report.bin     --reference cold-a/report.bin --reference cold-b/report.bin --check-reference
 ```
 
-[Console qualification](qualification.md#preposted-graphics-at-the-second-vi-deadline)
+[Console qualification](qualification/graphics-scheduling.md#preposted-graphics-at-the-second-vi-deadline)
 
 ### Raw DP and graphics publication at the VI mailbox deadline
 
@@ -1892,7 +1897,7 @@ These are intentional synthetic publication schedules. The guest
 classifies raw device completion and software publication
 separately, and the decoder retains signed Count brackets against
 the direct SC64 captures.
-[Console qualification](qualification.md#raw-dp-and-graphics-publication-at-the-vi-mailbox-deadline)
+[Console qualification](qualification/graphics-scheduling.md#raw-dp-and-graphics-publication-at-the-vi-mailbox-deadline)
 
 
 ### Active DPC at the VI mailbox deadline
@@ -1929,7 +1934,7 @@ python3 -B tools/check_vi_mailbox_dpc.py report.bin \
 The decoder reports progress, mailbox results and timing separately. Its
 reference check compares the observed physical spread at each release and
 command arm. It exports signed size and draw contrasts within each visit.
-[Console qualification](qualification.md#active-dpc-at-the-vi-mailbox-deadline)
+[Console qualification](qualification/graphics-scheduling.md#active-dpc-at-the-vi-mailbox-deadline)
 
 ### Accepted graphics backlog versus an unissued END at the second VI
 
@@ -1979,7 +1984,7 @@ The bracket spans the last pre-offer observation to the first CPU
 sample confirming accepted END with clear range latches. The
 late-tutorial game timings motivate the apertures. The expectations
 come from the authored workload.
-[Console qualification](qualification.md#accepted-graphics-backlog-at-the-second-vi)
+[Console qualification](qualification/graphics-scheduling.md#accepted-graphics-backlog-at-the-second-vi)
 
 
 ## Graphics RSP yield and RDP drain
@@ -2052,7 +2057,7 @@ shared queue lease per cartridge. Omit `--summary` for raw stamps,
 DPC states and color readbacks. The decoder checks the console-
 qualified completion and fresh-IRQ sequence and retains signed
 timing as measurement.
-[Console qualification](qualification.md#4-bit-loadtile-around-a-draw-burst)
+[Console qualification](qualification/rdp-texture.md#4-bit-loadtile-around-a-draw-burst)
 
 ### Tagged TMEM readback after 4-bit LoadTile
 
@@ -2086,7 +2091,7 @@ ACKs and RDRAM guards alone. The full check also compares every
 halfword with the tagged, silicon-qualified footprint. The preceding
 [4-bit LoadTile draw-burst probe](#4-bit-loadtile-around-a-draw-burst)
 has the separate FIFO, marker and successor control-flow coverage.
-[Console qualification](qualification.md#tagged-tmem-readback-after-4-bit-loadtile)
+[Console qualification](qualification/rdp-texture.md#tagged-tmem-readback-after-4-bit-loadtile)
 
 ### YUV4 LoadTile with reversed T
 
@@ -2106,7 +2111,7 @@ its own terminal CURRENT, raw MI.DP and ACK. A stalled COPY
 leaves TMEM contents unobserved even when the first range
 painted its marker and posted DP. Use the same decoder with
 `--check` for all three ranges, marker and tag checks.
-[Console qualification](qualification.md#yuv4-loadtile-with-reversed-t)
+[Console qualification](qualification/rdp-texture.md#yuv4-loadtile-with-reversed-t)
 
 
 ## Graphics RSP startup and short END offers
@@ -2150,7 +2155,7 @@ pre-launch RDRAM refresh phase and shifted the DMA aperture by
 over 30 Count without changing that sequence. The guest retains each
 bracket and the signed DMA-minus-control interval. Fetch intervals track
 overlap between END and CURRENT apertures.
-[Raw report format](results.md#text) · [Console qualification](qualification.md#separate-graphics-rsp-release-to-start-score)
+[Raw report format](results.md#text) · [Console qualification](qualification/graphics-scheduling.md#separate-graphics-rsp-release-to-start-score)
 
 ### Graphics startup after serial DMEM and IMEM DMA
 
@@ -2201,7 +2206,7 @@ DP. GCLK, PIPE_BUSY, and Count remain raw observations. Build with
 Use `RUN 1436` for the same relocated producer
 with START and END writes replaced by NOPs. That control requires
 the old completion with CMD_BUSY clear and a separate SP BREAK.
-[Console qualification](qualification.md#graphics-startup-after-serial-dmem-and-imem-dma)
+[Console qualification](qualification/graphics-scheduling.md#graphics-startup-after-serial-dmem-and-imem-dma)
 
 ## Graphics RSP yields with a live list wrap
 
@@ -2250,9 +2255,9 @@ possible finish for its lower bound and uses the opposite endpoints
 for its upper bound. The raw DP-minus-final-SP interval is also
 reported. #1145 retains its separate ownership result and raw trace.
 [Raw report format](results.md#text) ·
-[Console qualification](qualification.md#graphics-renderer-tail-timing)
+[Console qualification](qualification/graphics-scheduling.md#graphics-renderer-tail-timing)
 
-The [direct SummerCart64 q117 comparison](qualification.md#sp-owned-wrap-and-the-opening-vi-deadline)
+The [direct SummerCart64 q117 comparison](qualification/graphics-scheduling.md#sp-owned-wrap-and-the-opening-vi-deadline)
 cross-references both controls with the independent one-slot VI
 mailbox test.
 
@@ -2350,7 +2355,7 @@ python3 -B tools/check_rdp_second_yield.py report.bin \
 The optional hardware check uses reciprocal cold samples of the
 same cartridge. Signed residuals and arm contrasts remain separate
 from the structural, render and IRQ checks.
-[Console qualification](qualification.md#conditional-second-graphics-yield-under-visible-scanout)
+[Console qualification](qualification/graphics-scheduling.md#conditional-second-graphics-yield-under-visible-scanout)
 
 #### Transient depth at matched CURRENT
 
@@ -2385,7 +2390,7 @@ Use `--check-start-gclk` to require agreement for the
 eligible comparisons. The normal functional result and
 `--check-reference` depth and timing checks are independent.
 
-[Console qualification](qualification.md#transient-depth-at-matched-current)
+[Console qualification](qualification/graphics-scheduling.md#transient-depth-at-matched-current)
 
 #### Reciprocal scanout origin at matched CURRENT
 
@@ -2419,7 +2424,7 @@ interval between the two cuts.
 python3 -B tools/check_rdp_second_yield.py report.bin --json decoded.json
 ```
 
-[Console qualification](qualification.md#reciprocal-scanout-origin-at-matched-current)
+[Console qualification](qualification/graphics-scheduling.md#reciprocal-scanout-origin-at-matched-current)
 
 #### Textured draw placement at matched CURRENT
 
@@ -2453,7 +2458,7 @@ each exact cut and the interval between cuts.
 python3 -B tools/check_rdp_second_yield.py report.bin --json decoded.json
 ```
 
-[Console qualification](qualification.md#textured-draw-placement-at-matched-current)
+[Console qualification](qualification/graphics-scheduling.md#textured-draw-placement-at-matched-current)
 
 #### Textured draw Z-mode comparison
 
@@ -2484,7 +2489,7 @@ The v6 decoder reports signed mode, visibility, origin and
 shared-minus-split contrasts for eligible apertures, including
 the interval between +640 and +800. Passing `--reference` a v6
 console packet adds the same-mode signed residuals and transient
-surface comparisons. See the [cold console results](qualification.md#textured-draw-z-modes-at-matched-current).
+surface comparisons. See the [cold console results](qualification/graphics-scheduling.md#textured-draw-z-modes-at-matched-current).
 
 
 ### Incremental RSP END offers under scanout
@@ -2526,7 +2531,7 @@ Use captures of the exact same ROM. Add `--report-only` to collect
 per-visit timing from an engine that misses the physical bands.
 The ROM checks the median of each set of reciprocal Count brackets
 and checks ownership, backlog and data on every trial.
-[Console qualification](qualification.md#incremental-rsp-end-offers-under-scanout)
+[Console qualification](qualification/graphics-scheduling.md#incremental-rsp-end-offers-under-scanout)
 
 ### Matched post-yield DPC wrap checkpoint
 
@@ -2586,7 +2591,7 @@ scanout. The new checkpoint lets the offer schedule remain fixed
 while measuring mapped RDP service. The [paced LoadBlock
 control](#transfer-size-before-the-second-end) keeps texture
 service independently observable.
-[Console qualification](qualification.md#matched-post-yield-dpc-wrap-checkpoint)
+[Console qualification](qualification/graphics-scheduling.md#matched-post-yield-dpc-wrap-checkpoint)
 
 ### RSP range handoff after upper fetch with paint outstanding
 
@@ -2625,7 +2630,7 @@ cursor at END before the offer and successor admission while the
 old last-row pixel is still clear. START_VALID is visible following
 the wrapped START write. The post-END RSP sample shows both
 valid bits clear. `--check` verifies completion and surfaces
-independently of this ordering. [Console qualification](qualification.md#rdp-range-handoff-after-upper-fetch)
+independently of this ordering. [Console qualification](qualification/rdp-commands.md#rdp-range-handoff-after-upper-fetch)
 
 ## Fixed-request graphics preemption
 
@@ -2823,7 +2828,7 @@ python3 -B tools/check_dma_pair_admission.py console.txt --generation 2 \
 ```
 
 [Raw report format](results.md#text) ·
-[Console qualification](qualification.md#autonomous-second-read-in-the-wrapping-dma-pair)
+[Console qualification](qualification/rdp-commands.md#autonomous-second-read-in-the-wrapping-dma-pair)
 
 
 ## RDP rectangle fill completion cost
@@ -2880,7 +2885,7 @@ depth hashes, footprint hashes and interior pixel pairs. It
 scores absolute Count brackets for CURRENT reaching END and
 raw DP at each height. The signed interleaved-minus-grouped
 brackets are reported separately.
-[Console qualification](qualification.md#repeated-opaque-triangles)
+[Console qualification](qualification/rdp-raster.md#repeated-opaque-triangles)
 
 ### Framebuffer reads and Z traffic
 
@@ -2902,7 +2907,7 @@ from the same END write. Image-read-on minus read-off is scored
 for both edges at both heights, with and without Z. The two
 Z-enabled minus Z-disabled contrasts also appear as signed
 observations.
-[Console qualification](qualification.md#framebuffer-reads-and-z-traffic)
+[Console qualification](qualification/rdp-raster.md#framebuffer-reads-and-z-traffic)
 
 ### RDRAM placement isolation
 
@@ -2934,7 +2939,7 @@ height and mode. The default mode scores signed CURRENT-at-END
 and raw DP differences. The signed change in the tail from
 CURRENT-at-END to raw DP and the mode-control contrasts are
 reported separately.
-[Console qualification](qualification.md#rdram-placement-isolation)
+[Console qualification](qualification/rdp-raster.md#rdram-placement-isolation)
 
 ### RDRAM device placement holdouts
 
@@ -2959,7 +2964,7 @@ witnesses and outside guards. Timing records retain absolute
 CURRENT and raw DP brackets and signed differences from the
 same-mode all-lower arm, including the time from CURRENT
 reaching END to raw DP.
-[Console qualification](qualification.md#rdp-device-placement-holdouts)
+[Console qualification](qualification/rdp-raster.md#rdp-device-placement-holdouts)
 
 ### Texture-load completion
 
@@ -3020,7 +3025,7 @@ END and after the raw IRQ. Each matched pair reports signed
 LoadBlock-minus-LoadSync brackets for all three edges. The
 result row scores the 16 × 2,048-byte no-draw contrast at DXT
 512. ID 1100 remains the DXT=0 linear control.
-[Console qualification](qualification.md#nonzero-dxt-texture-load-timing)
+[Console qualification](qualification/rdp-texture.md#nonzero-dxt-texture-load-timing)
 
 ### SetTextureImage width during LoadBlock
 
@@ -3043,7 +3048,7 @@ CURRENT reaching END and raw MI.DP. It records the TMEM
 counter before END and after raw DP and publishes width 1
 minus width 32 brackets for each edge. The result row scores
 the mean midpoint of width 1's absolute raw DP brackets.
-[Console qualification](qualification.md#settextureimage-width-during-loadblock)
+[Console qualification](qualification/rdp-texture.md#settextureimage-width-during-loadblock)
 
 ### Width-one 4 KiB LoadBlock holdout
 
@@ -3077,7 +3082,7 @@ Use the shared console queue to collect the raw packet. Omit
 `--summary` for each arm's raw Count and DPC registers.
 `--check-timing` also requires the matched CURRENT and raw-DP
 contrasts to overlap the broad physical bands for each size.
-[Console qualification](qualification.md#width-one-4-kib-loadblock-holdout)
+[Console qualification](qualification/rdp-texture.md#width-one-4-kib-loadblock-holdout)
 
 ### Short width-one RGBA16 LoadBlock
 
@@ -3121,7 +3126,7 @@ check scores raw DP for both sizes and terminal CURRENT
 for the 512-byte arm. Placement contrasts are observations.
 Omit `--summary` for each Count aperture and raw register
 sample.
-[Console qualification](qualification.md#short-width-one-rgba16-loadblock)
+[Console qualification](qualification/rdp-texture.md#short-width-one-rgba16-loadblock)
 
 ### Paced LoadBlock and PipeSync
 
@@ -3165,7 +3170,7 @@ and data checks complete. The PipeSync-only contrasts and
 the separate FullSync interval remain observations. The existing
 #1135 draw/bulk/NOP comparison provides an independent paced
 workload with FullSync.
-[Console qualification](qualification.md#paced-loadblock-and-pipesync)
+[Console qualification](qualification/rdp-texture.md#paced-loadblock-and-pipesync)
 
 #### Two-upload END spacing
 
@@ -3195,7 +3200,7 @@ python3 tools/check_rdp_load_pipe.py report.bin --summary --json measurements.js
 The paired timing reference checks the two-upload-minus-one
 unread bytes before the second offer and the signed terminal
 CURRENT bracket in each gap and PipeSync condition.
-[Console qualification](qualification.md#two-upload-end-spacing)
+[Console qualification](qualification/rdp-texture.md#two-upload-end-spacing)
 
 #### Transfer size before the second END
 
@@ -3225,7 +3230,7 @@ python3 tools/check_rdp_load_pipe.py report.bin --summary --json measurements.js
   --timing-reference tests/rdp_load_pipe/size-reference.json
 ```
 
-[Console qualification](qualification.md#two-upload-transfer-size)
+[Console qualification](qualification/rdp-texture.md#two-upload-transfer-size)
 
 #### TMEM_BUSY and GCLK around the two END offers
 
@@ -3260,7 +3265,7 @@ python3 tools/check_rdp_load_status.py report.bin --json measurements.json
 The decoder verifies the isolated cut, schedule, data, guards,
 FullSync and ACK. It groups TMEM_BUSY and GCLK independently and
 keeps the observer orders and counter reads in separate packets.
-[Console qualification](qualification.md#two-upload-status-and-counter-transitions)
+[Console qualification](qualification/rdp-texture.md#two-upload-status-and-counter-transitions)
 
 ### Two RGBA16 uploads before COPY readback
 
@@ -3302,7 +3307,7 @@ python3 tools/check_rdp_tmem_upload_order.py report.bin --check --summary
 ```
 
 Omit `--summary` to include all 256 raw pixels per arm.
-[Console qualification](qualification.md#two-rgba16-uploads-before-copy-readback)
+[Console qualification](qualification/rdp-texture.md#two-rgba16-uploads-before-copy-readback)
 
 ### In-flight LoadBlock destination redirect
 
@@ -3342,7 +3347,7 @@ python3 tools/check_rdp_tmem_bank_redirect.py report.bin --check --summary
 
 The packet is available with `RAW 1404`.
 Omit `--summary` to include the raw arrays.
-[Console qualification](qualification.md#in-flight-loadblock-destination-redirect)
+[Console qualification](qualification/rdp-texture.md#in-flight-loadblock-destination-redirect)
 
 ### Paced END-only LoadBlock redirect
 
@@ -3376,7 +3381,7 @@ python3 tools/check_rdp_tmem_append.py report.bin --check --summary
 
 The packet is available with `RAW 1405`.
 Omit `--summary` to include both raw pixel arrays per arm.
-[Console qualification](qualification.md#paced-end-only-loadblock-redirect)
+[Console qualification](qualification/rdp-texture.md#paced-end-only-loadblock-redirect)
 
 ### Multi-row LoadTLUT and FullSync
 
@@ -3404,7 +3409,7 @@ and the automatic batch skips both. Run #1120 before #1119 when
 testing both on a physical boot. Cold-restart after #1119. The
 bounds describe these synthetic lists and texture setup. The Y79
 LoadTile predecessor investigation uses a different failure boundary.
-[Console qualification](qualification.md#forward-and-reversed-s-multi-row-loadtlut)
+[Console qualification](qualification/rdp-texture.md#forward-and-reversed-s-multi-row-loadtlut)
 [Raw result format](results.md#text)
 
 ### LoadBlock history before LoadTile
@@ -3436,7 +3441,7 @@ The tests score the END cursor, status, raw interrupt, SP halt,
 ACK and unchanged source words separately. The automatic batch skips all
 three rows. Select each ID after a fresh boot and cold-restart
 afterward. Even the before-marker arm can leave the texture stage
-blocked for a successor. [Console qualification](qualification.md#loadblock-history-before-loadtile)
+blocked for a successor. [Console qualification](qualification/rdp-texture.md#loadblock-history-before-loadtile)
 [Raw result format](results.md#text)
 
 IDs 1148–1150 hold the RGBA16 width-one prime, source alignment, tile,
@@ -3450,7 +3455,7 @@ runs one arm. Select it after an independent cold boot, and power
 cycle before another arm after either stall. The trace separates
 fetch, IRQ, settled state, ACK and the source-data check. These
 three outcomes apply to the tested command history and coordinates.
-[Span qualification](qualification.md#signed-loadblock-span-holdout)
+[Span qualification](qualification/rdp-texture.md#signed-loadblock-span-holdout)
 
 ### Deferred FullSync with an unread FIFO tail
 
@@ -3477,7 +3482,7 @@ DMA_BUSY, CMD_BUSY and PIPE_BUSY separately from pixel
 publication. An acknowledged, private recovery FullSync
 verifies that the pending range can subsequently finish.
 The automatic batch skips this case. Select #1124 in the menu
-or use `RUN 1124` over USB. [Console qualification](qualification.md#deferred-fullsync-with-an-unread-fifo-tail)
+or use `RUN 1124` over USB. [Console qualification](qualification/rdp-commands.md#deferred-fullsync-with-an-unread-fifo-tail)
 [Raw result format](results.md#text)
 
 ### Mapped triangle fetch during FREEZE
@@ -3505,7 +3510,7 @@ The automatic batch skips this test. Select #1127 or send `RUN 1127`
 after a fresh boot. The `RDPPARTIAL` trace includes the RSP witness
 and Count brackets for the raw IRQs. `RDPPARTIALEDGE` preserves
 the DPC registers, MI and both pixels at each CPU checkpoint.
-[Console qualification](qualification.md#mapped-triangle-fetch-during-freeze)
+[Console qualification](qualification/rdp-commands.md#mapped-triangle-fetch-during-freeze)
 
 ### COPY16 opcode 0D and edge step
 
@@ -3555,7 +3560,7 @@ pixels must match source indices 1730, 1731, 1728, 1621, 1832,
 also records STATUS, interrupt and markers.
 
 Choose one seed after a cold boot and run it last. The covered
-triangle stalls the RDP. [Qualification](qualification.md#tagged-tmem-copy16-holdout)
+triangle stalls the RDP. [Qualification](qualification/rdp-texture.md#tagged-tmem-copy16-holdout)
 
 ### Tagged COPY16 render line pitch
 
@@ -3573,7 +3578,7 @@ the 32-texel seed tile's odd-row bank swap to recover TMEM
 halfword addresses. It reports the four signed differences from
 pixels 0–3 to their corresponding lanes at pixels 4–7. The
 LINE=3 addresses and deltas are telemetry.
-[Console qualification](qualification.md#tagged-copy16-render-line-pitch)
+[Console qualification](qualification/rdp-texture.md#tagged-copy16-render-line-pitch)
 
 ### Startup TMEM readback
 
@@ -3583,7 +3588,7 @@ no texture upload. The result records an FNV-1a fingerprint, and
 the text report contains all 2,048 halfwords in the same linear
 order as the tagged tests. The menu and `RUN 1125` report the retained
 capture. Power-cycle to obtain another sample.
-[Cold-boot study](qualification.md#startup-tmem-across-x7-cold-boots)
+[Cold-boot study](qualification/rdp-texture.md#startup-tmem-across-x7-cold-boots)
 
 ### COPY16 opcode 0D decoder controls
 
@@ -3605,7 +3610,7 @@ texture load between the earlier draw and opcode 0D. They check the
 earlier draw's output and both guards in the primer and again in the
 timed replay. All arms retain the eight raw RGBA16 pixels and the two
 stall checkpoints. The score checks the setup, guards and stall.
-[Qualification](qualification.md#copy16-opcode-0d-decoder-controls)
+[Qualification](qualification/rdp-raster.md#copy16-opcode-0d-decoder-controls)
 
 ### Frozen and blocked COPY16 ranges with pending START and END
 
@@ -3638,7 +3643,7 @@ FREEZE and the original write order remain unobserved. The guest
 sets and clears FREEZE explicitly with synthetic commands.
 The research receipt is `upper-q3903-y79-cursor-r29-r2-metadata-n64-02.json`
 (SHA-256 `44c9cfb9e6415b06d590acb1fcf0bbc458afd1b1b257dd5210bb00c0950baa9f`).
-[Console qualification](qualification.md#frozen-and-blocked-copy16-ranges)
+[Console qualification](qualification/rdp-commands.md#frozen-and-blocked-copy16-ranges)
 
 The held cursor is scored at all seven samples from ACTIVE through
 HELD. Healthy CURRENT stays at primary START+0xF0 and all three
@@ -3717,7 +3722,7 @@ python3 tools/check_rdp_fill4_triangle.py report.bin --json measurements.json \
 
 Count brackets record the sampling aperture. Exact Count values and
 individual early busy-bit transitions are telemetry.
-[Console qualification](qualification.md#rgba4-fill-triangle-writeback-and-fetch-backpressure)
+[Console qualification](qualification/rdp-raster.md#rgba4-fill-triangle-writeback-and-fetch-backpressure)
 
 ### Single-triangle raster controls
 
@@ -3745,4 +3750,4 @@ python3 -B tools/check_rdp_fill4_triangle.py report.bin \
     --reference tests/rdp_fill4_triangle/reference.json
 ```
 
-[Console qualification](qualification.md#single-triangle-rgba4-raster-controls)
+[Console qualification](qualification/rdp-raster.md#single-triangle-rgba4-raster-controls)

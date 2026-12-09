@@ -1,5 +1,7 @@
 # Exception recovery
 
+[Original-console recovery and memory checks](qualification/landing.md#independent-recovery-and-reserved-test-memory)
+
 ID 1 deliberately executes a CPU BREAK in normal kernel code. Accu64
 records CP0 Cause, EPC and BadVAddr, returns through libdragon's exception
 epilogue and ERET, then restores the runner stack and jumps back to the

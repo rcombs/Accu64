@@ -1,0 +1,943 @@
+# Memory-map qualification
+
+[Qualification overview](../qualification.md) · [Test documentation](../memory-map.md)
+
+## Topology-qualified RDRAM TYPE
+
+The opt-in [TYPE checker](../memory-map.md#topology-qualified-rdram-type)
+checked both independent direct NTSC SummerCart64 cold boots
+retained under `7ca8326d640f27e22596c5391b5643c11908fdd33b9272b0e00e7cbb7f261822`.
+Each reported 8 MiB, first device ID `00000000` and manufacturer
+`00000500`. All seven TYPE observations across #1244, #1278,
+#1279 and #1281 returned `B4190010`. The tagged #1278 broadcast
+store preserves that word on both sides of the write.
+
+The two independent JP post-copy packets were checked again for
+CRC-32 and MI read-mode restoration. Both reported `B4190010`
+and manufacturer `00000500` at all four views, spaced by `0x800`.
+One inherited refresh during calibration and the other suspended
+it. Both have refresh enabled at the sample. The device ID
+readbacks repeat in pairs.
+
+The gated-unicast ROM rebuilt to
+`8f085b649da7bdaa734d88a5a5e0310fba1e94872997808415a92cde422eba6b`.
+Its version-3 MODE packet retains four reciprocal visits per
+selector and passes the existing MI, MODE schedule and scratch
+restoration checks on two cold direct SC64 boots and both native replays.
+
+| Gated read source | TYPE in all 16 reads | XOR against N64 |
+| --- | --- | --- |
+| Both direct SC64 cold boots | `B4190010` | `00000000` |
+| Selected ares executable `1488bc69c437` | `B4190010` | `00000000` |
+| Selected Mupen core `8e78078066b8` | `B5190010` | `01000000` |
+
+The native packets use lock `f48b11acb7a1`. The 6102 loader's
+size mask ignores bit 24. Its later TYPE/manufacturer branch
+uses the raw words for the per-device RAS interval decision.
+This qualification measures TYPE independently of #1295's
+separately gated REF_ROW operation. It applies to the measured
+TAS-Mini setup.
+
+The archive `Accu64Validation/runs/rdram-type-8f085b64/` keeps
+the verified transcript and packet identities, loaded native
+components, independently rechecked JP receipts and TYPE results.
+
+The current baseline `0f28780` and candidate `b3c44d7` each
+passed the seven TYPE checks and matched all 873 default outcomes
+by ID on separate cold boots. Their loadable ROM data differ only
+in the seven displayed revision bytes.
+
+
+## Canonical SP IMEM doubleword load
+
+The full Accu64 ROM
+`783d3102ba1113eab039ef7f6aa37111a0ed340da3f0b1ffb0286f11529dcd85`
+was built with libdragon `e356bf3f56f7` and cold booted in direct
+SummerCart64 NTSC mode with an Expansion Pak and four neutral pads.
+After the complete default batch, `RUN 1299` and `RUN 1298`
+used the same CPU instruction slot at `8013DB20`.
+
+Both arms sampled SP_STATUS `00000001` with the RSP halted and
+DMA idle. At the patched slot, the uncached IMEM LW returned
+`91A2B3C4` from `A4001240`, and the distinct uncached RDRAM LD
+returned `2E3D4C5BA4B3C2D1`. The syscall arm completed with
+Cause `00000020`, EPC `8013DB20`, and BD clear. The canonical
+IMEM LD then published its armed record. The host received neither
+the normal result nor a guarded general exception record during
+the 8.010-second observation.
+
+The earlier independent idle cartridge with its own exception vector
+and three wrapping-IMEM arms also had armed-only terminal records.
+On those independent fixtures, selected Mupen `5f70473` returned
+the pair of IMEM words. Selected ares held the wrapping-fixture
+requests, including idle IMEM. The pure-interpreter Mupen correction
+held the reads and passed the 55-group native qualification. Those
+receipts have separate ROM provenance. This Accu64 qualification
+covers the aligned canonical IMEM request in the observed idle
+state. DMEM, mirrors, reset and IRQ delivery remain open.
+
+The archive under
+`Accu64Validation/runs/783d3102ba1113eab039ef7f6aa37111a0ed340da3f0b1ffb0286f11529dcd85/`
+contains the exact ROM, full baseline and candidate captures,
+original USB wire, bounded observation receipt and the previous
+independent evidence.
+
+[Fixture and result fields](../memory-map.md#canonical-sp-imem-doubleword-load)
+
+## Canonical SP DMEM doubleword load
+
+The exact candidate ROM
+`a7aa3c0c0c1b7e3c4618f866a4a02f7e8c339920c236f76f23082a8f7ff54614`
+used libdragon `e356bf3f56f7` on a cold direct SummerCart64 NTSC boot
+with an Expansion Pak and four neutral controllers. The companion
+syscall reported Cause `00000020` and EPC `8013DD20`, with BD clear.
+
+Manual ID 1300 used that CPU instruction slot. Its uncached DMEM LW
+returned `91A2B3C4` from `A4000240`, and the uncached RDRAM LD
+returned `2E3D4C5BA4B3C2D1`. The DMEM LD armed at the same slot
+with SP_STATUS `00000001` and produced no normal or general
+exception result over the 8.010-second host observation.
+
+A separate cold boot of the same ROM rechecked ID 1298 after
+sharing the implementation. The IMEM LD had the same tested CPU
+slot and SP_STATUS and remained armed throughout its 8.000-second
+observation. The syscall control passed in both boots. All 852
+existing default outcomes matched by ID. ID 1300 adds one manual
+skip to the default batch.
+
+The independent DMEM cartridge used a different seed and returned
+`30410203` for LW in 184 Count. Its LD arm also published only the
+armed record in the reported eight-second window. On that earlier
+ROM, selected Mupen `5f70473` returned `3041020340511213`. The
+combined candidate `795c577a` held the load at the issued PC while
+Count advanced by 3,134,084. The 184-Count result belongs to the
+independent diagnostic. The Accu64 score covers the aligned
+canonical address with the RSP halted and DMA idle.
+
+The archive under
+`Accu64Validation/runs/a7aa3c0c0c1b7e3c4618f866a4a02f7e8c339920c236f76f23082a8f7ff54614/`
+contains the full default comparison, exact ROM, raw USB frames,
+bounded observation receipts and independent physical and native
+DMEM evidence.
+
+[Fixture and result fields](../memory-map.md#canonical-sp-dmem-doubleword-load)
+
+## CPU opcode fetches and dependent loads in idle SP memory
+
+Standalone ROM
+`60eb02658da73a953d36193ab8f839713cc0b0a520e33d9f828f58931cd50b0e`
+completed all 192 timed arms on each of two independent cold direct
+SummerCart64 boots with an Expansion Pak and pinned libdragon
+`e356bf3f56f7`. Each timed call has halted SP and no DMA BUSY or FULL
+on both sides. PC, returned values and the authored code, data and
+guard hashes agree across both boots. The VI format is off, AI is
+disabled with length zero, and PI and SI are idle.
+
+| Location | 128 extra opcodes, N64 Count | ares | Mupen | 64 extra dependent LW minus ALU, N64 Count | ares | Mupen |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Cached RDRAM | 64 | 64 | 64 | 31–33 | 32 | 32–33 |
+| Uncached RDRAM | 2,107–2,186 | 2,111–2,112 | 2,112 | 1,033–1,079 | 1,039–1,041 | 0 |
+| SP DMEM | 1,917–1,922 | 1,342–1,344 | 64 | 895–898 | 640 | 928 |
+| SP IMEM | 1,918–1,922 | 1,344 | 64 | 894–897 | 640 | 928 |
+
+Silicon measures about 15 Count per additional opcode in either SP
+bank. The long-minus-short SP fetch intervals are shorter by
+573–580 Count in pinned ares `841f2315` and 1,853–1,858 Count in
+pinned Mupen `7752523d`. The dependent word-load contrast adds about
+14 Count per load after subtracting the arithmetic control. Its
+signed offsets across the two banks are −258…−254 Count in
+ares and +30…+34 in Mupen over 64 extra loads. Both native engines
+pass the execution and idle-device checks. The raw Count markers,
+per-placement aperture variation, and separate opcode and data
+contrasts remain in the packet-backed report.
+
+This qualification uses an idle post-loader guest. The separately
+observed retail cold-calibration join and native absent-chip
+instruction census motivate the aperture. The full IPL3 pass and
+active RSP or DMA traffic retain their separate measurement scope.
+
+Both cold default startup batches matched all 853 outcomes by ID
+between main `bd317d3` and candidate `a673393`. Both reproduced
+the known #1157 strict −808-byte opening. The default ELFs differ
+only in the displayed revision.
+
+The exact cartridge, two raw console wires, both pinned native
+packets, signed comparisons and default startup batches are in
+`Accu64Validation/runs/60eb02658da73a953d36193ab8f839713cc0b0a520e33d9f828f58931cd50b0e/`.
+[Fixture and decoder](../memory-map.md#cpu-opcode-fetches-and-dependent-loads-in-idle-sp-memory)
+
+
+## Dependent SP-local CPU accesses by instruction issuer
+
+Standalone ROM
+`a42fd11716992eec5c4cf065f12c344cfeeeec3735cabf628332d9402f1c9aa7`
+passed all 144 independent data and device checks on each of two
+direct SummerCart64 NTSC cold boots with Expansion Pak and four
+neutral controllers. The power-off intervals were 5.030 and 5.029
+seconds. SP remained halted with BUSY/FULL and raw MI.SP clear.
+DPC START, END and CURRENT were stable through each arm with raw
+MI.DP clear. Both boots inherited DPC STATUS `0A8`. The two
+original prototype captures stopped at setup because the first
+guard excluded that inherited state. Both prototype wires and
+the final packet's raw entry status are retained.
+
+All table values are signed CPU Count. The SP issuer column spans
+the independent DMEM- and IMEM-resident bodies. The last column
+subtracts the cached-issuer contrast from the SP-issuer contrast
+within each visit and data bank.
+
+| Access, steps, data bank | Cached issuer minus sham | SP issuer minus sham | SP minus cached contrast |
+| --- | ---: | ---: | ---: |
+| LW, 32, DMEM | +432 | +423…+434 | −9…+2 |
+| LW, 32, IMEM | +432…+433 | +430…+434 | −2…+2 |
+| LW, 96, DMEM | +1,296…+1,297 | +1,294…+1,298 | −3…+2 |
+| LW, 96, IMEM | +1,296…+1,299 | +1,293…+1,298 | −4…+2 |
+| SW, 32, DMEM | +98 | +37…+47 | −61…−51 |
+| SW, 32, IMEM | +98…+99 | +138…+142 | +40…+43 |
+| SW, 96, DMEM | +338…+340 | +141…+145 | −197…−193 |
+| SW, 96, IMEM | +338…+339 | +426…+430 | +87…+92 |
+
+The store contrast changes sign with the data bank on both boots.
+The LW issuer interaction spans zero. The 192 extra SP-issued sham
+opcodes take +2,870…+2,883 Count on N64, +2,008…+2,016 on ares and
++2,879…+2,881 on Mupen. The post-return SYNC bracket is two Count
+throughout.
+
+Both selected engines match all functional checks. Ares executable
+`e6ce4fd2…` gives +960 Count over 96 loads from all issuers, so its
+issuer contrast overlaps hardware while its access increment is
+early. Mupen core `9be5ccb4…` gives +1,392 Count with cached
+instructions and −1…+1 with SP instructions. Both engines' store
+increments stay near zero and miss all 20 store access and issuer
+contrasts. These results cover an idle post-loader aperture.
+Absent-device data and RDRAM MODE are measured separately.
+
+| Raw packet | SHA-256 |
+| --- | --- |
+| N64 A | `3f68fda2eb7fab1503cc4aedba5b005968de12efaf3fc5e15c9a4b50c37fd12a` |
+| N64 B | `e151dc484bd7f3b609a6ecfc0379bc69f950a61d5cb134852f92ca3554d0fa35` |
+| ares | `0890c2e8c14e40580dff9013bc13a219cba745244bd323552a0404c8998e1b9c` |
+| Mupen64Plus | `f7094b4c1d72508686cc9f246df7685d5ab28a47b52380d440c75cfd95a97883` |
+
+The original `60eb0265…` opcode cartridge rebuilds byte for byte.
+All 872 default outcomes match by ID on main `99326e6` and final
+candidate `aa3d8ff` cold startup batches. Their default ROM bytes differ only
+in the displayed revision and header checksum.
+
+The validation archive indexed by ROM SHA-256 contains the exact
+ELF and ROM, raw wires, per-visit Count and signed comparisons, the
+reference lock `2dd52e38…`, all loaded component pins, and both full
+startup transcripts.
+[Fixture and decoder](../memory-map.md#dependent-sp-local-cpu-accesses-by-instruction-issuer)
+
+
+## Absent RDRAM loads from halted SP DMEM
+
+ROM `11401fd9176d4ed78e7502e2d4627ff255a0057fd6905b0a859813e1f050efbd`
+passed each of eight arms on two direct SummerCart64 NTSC cold
+boots with Expansion Pak and four neutral ports. Each boot
+held power off for 5.030 seconds. All LW arms returned the
+zero-path checksum and preserved the installed canaries,
+code and guards. SP stayed halted with DMA idle. The packet
+retains the MI_VERSION gate and raw RI state.
+
+| Engine or visit order | LW minus register-only sham, Count | Native minus hardware, Count |
+| --- | ---: | ---: |
+| N64, sham first | +2,116…+2,176 | |
+| N64, LW first | +2,073…+2,186 | |
+| Selected ares | −21…0 | −2,207…−2,073 |
+| Selected Mupen64Plus | −22…+1 | −2,208…−2,072 |
+
+Both selected engines passed every functional arm. The small
+first-call effects remain visible in the raw return and SYNC
+brackets. Both visit orders retain the timing gap. The game-lab
++1,850 Count sample used a different body. The authored timing
+bands come from the two cold packets.
+
+| Raw packet | SHA-256 |
+| --- | --- |
+| N64 A | `3065ac9a12df62ca7dd420a542e3599342ac29f12f08018746510d2793d714ec` |
+| N64 B | `ad23b450eff70b47460cf93d09a2739c037e8df493fbbc59fa1bcf47271d10e7` |
+| ares | `8a931e54e79da1d1d203cd3244eefb99c31085c5db857a8b54797ba52213b4aa` |
+| Mupen64Plus | `03595456498cc0a3916d4c364b69a349b872999c52a3d7a80c86625f6e88a79c` |
+
+The ROM-indexed validation archive holds both cold wires and
+exact native receipts. The two earlier SP CPU timing cartridges
+rebuild byte for byte.
+[Fixture and decoder](../memory-map.md#absent-rdram-loads-from-halted-sp-dmem)
+
+
+## Absent RDRAM load-use spacing from SP DMEM
+
+ROM `6351ec7a0516415ff2c12b61c2898fd224caf92752cbc47ca52c6c1fc4d69609`
+completed all 16 arms on each of two direct SummerCart64 NTSC
+cold boots with Expansion Pak and four neutral controllers.
+The copied LW remained at `A4000A04`. The two matched
+schedules used the same eight-slot cadence. The parent
+seven-slot loop retains its own captured timings.
+
+| Engine | Immediate LW minus sham | Spaced LW minus sham | Spaced contrast minus immediate contrast |
+| --- | ---: | ---: | ---: |
+| N64 | +1,991…+2,044 | +1,885…+1,952 | −155…−63 |
+| Selected ares | −22…0 | 0 | 0…+22 |
+| Selected Mupen64Plus | −22…+1 | −1…0 | −2…+21 |
+
+Values are CPU Count per 120 loads. Physical immediate LW
+took 16,454…16,492 Count and spaced LW 16,333…16,399. The
+shams took 14,446…14,468 and 14,446…14,449 respectively.
+Spacing resolves part of the hardware load cost. Its remaining
+cost and the distinct private loop's cost have separate bounds.
+Hardware read `MI_INIT_MODE=00F`, ares `000`, and Mupen
+`080` before and after each arm. Raw `MI_INTR` was zero
+throughout. All guards and result signatures passed.
+
+| Raw packet | SHA-256 |
+| --- | --- |
+| N64 A | `f2706221e1d3e3cdd94602b1aaa4342a5e85af199200d275b03a55d374d5d59b` |
+| N64 B | `79e4ee8c76315eb334a489349b75f285bbee926465e66223859a292a5aaccb7e` |
+| ares | `0772b95d152bf39199dd8490b2092b2b9b332e33654f83f69dfd7cceb6aa4283` |
+| Mupen64Plus | `7624ddd83f99e0183cffd151dff336f388ead5341f9881bb07da668a517b77f5` |
+
+[Fixture and decoder](../memory-map.md#absent-rdram-load-use-spacing-from-sp-dmem)
+
+
+## Uncached RDRAM opcode timing within a VI line
+
+Two independent direct SummerCart64 cold boots ran ROM
+`9e472b44779608ead3ef7962a05a46aab1b449f769d504a8cb67f0a7474a5b25`
+from `1ab43d0` with libdragon `e356bf3f56f7`, NTSC, Expansion Pak,
+four neutral ports and 5.030 seconds off. Each completed 544
+within-line trials and 48 independent crossing trials. Device
+idle state, executed results, code guards and refresh restoration
+passed throughout. Each section primes its setup and call path
+before its first measured opening deadline.
+
+| Tight loop with actual inner opening intersecting +550…+850 Count | N64 cold A inner / outer | N64 cold B inner / outer | Selected and opt-in ares inner / outer |
+| --- | ---: | ---: | ---: |
+| Visible line 114 | 331–363 / 432–465 | 330–359 / 432–466 | 323–324 / 414–416 |
+| Visible line 192 | 315–330 / 408–424 | 315–330 / 408–425 | 323–324 / 414–416 |
+| Closed H_START, both lines | 297 / 381–388 | 297 / 381–387 | 297 / 381–382 |
+
+At line 114, overlapping openings put ares 6–40 Count early in the
+inner bracket and 16–52 early in the cached outer bracket. The
+line 192 envelopes overlap. Selected Mupen returns 297 inner and
+381 outer Count throughout the tight sweep, and misses both visible
+lines. The warm tight loop takes 9 inner and 13 outer Count on N64.
+The equal-slot untaken control takes 297 inner Count with H_START
+closed, and also varies with visible phase. The Count-only control
+takes 33 inner Count closed and 33–57 visible at line 114.
+
+The independent 64-NOP arms keep H_START closed. All early arms
+stay within the selected line. All late arms cross one transition.
+The two hardware boots record these inner Count ranges:
+
+| Late crossing | Vertical window | Line 114 | Line 192 |
+| --- | --- | ---: | ---: |
+| Refresh paused | Closed | 1,072–1,076 | 1,072–1,074 |
+| Refresh enabled | Closed | 1,106–1,112 | 1,105–1,111 |
+| Refresh paused | Passing | 1,088–1,095 | 1,092–1,098 |
+| Refresh enabled | Passing | 1,125–1,133 | 1,129–1,136 |
+
+For same-visit pairs with intersecting actual openings, enabling
+refresh adds 31–38 Count with the vertical window closed and 30–43
+with it passing. Passing the vertical window with refresh paused
+adds 16–25 Count. All early signed counterparts are −1…+1 Count.
+Hardware pause brackets are 1,512–3,554 Count. Both ares builds
+and selected Mupen miss the late gate-dependent delays. Mupen
+also lacks a shared opening bracket in several early cases.
+The decoder keeps missing phase overlap separate from signed
+measured timing and keeps the crossing grade separate from
+the visible within-line grade.
+
+The native comparison used lock `99bc6cf13fac`, selected ares
+`e6ce4fd2593f`, opt-in ares `4f6ef2354084` and Mupen core
+`e99136f6a711`. The ranges qualify the authored instruction schedule and measured
+video apertures.
+
+[Fixture and decoder](../memory-map.md#uncached-rdram-opcode-timing-within-a-vi-line).
+The validation archive under this ROM hash retains the raw console
+and native packets, loaded component pins, complete splits and
+beam brackets, and default startup transcripts.
+
+Full cold startup used main `5d007c0` and candidate `1ab43d0`.
+All 872 outcomes match between the exact main repeat and candidate.
+The first main boot captured the previously documented #1144
+sampling transient in immediate arm 4. The immediate sequential
+read returned END/CURRENT/STATUS `270318/270310/0E2`.
+The held read reached `270318/270318/062` and FullSync completed.
+The archive retains both main captures and the candidate capture.
+
+## Reciprocal VI origin during uncached RDRAM fetch
+
+Two independent direct SummerCart64 cold boots ran ROM
+`66b82ba18c4aefdcc0f95cdcb971991bf817b1c5aacfc7a0391ed9b79a395898`
+from `f201ed4`, with libdragon `e356bf3f56f7`, NTSC, Expansion Pak,
+four neutral ports and 5.030 seconds off. Each completed all 144
+origin trials and the existing 544 within-line and 48 separate
+crossing trials. Origin readback, code and framebuffer checks pass.
+
+Every signed pair below comes from the same boot, line, requested
+delay, and cached Count phase, with intersecting actual inner
+opening brackets. The two visits may differ. Multiple matches
+can share one trial, and all trial indices and brackets are retained.
+
+| Shifted minus baseline | Matched pairs | Inner Count | Cached outer Count |
+| --- | ---: | ---: | ---: |
+| Visible line 114, `+180` hex | 61 | −51…−15 | −48…−16 |
+| Visible line 192, `−180` hex | 66 | +16…+53 | +8…+45 |
+| H_START zero, line 114 | 89 | 0 | −6…+6 |
+| H_START zero, line 192 | 75 | 0 | 0 |
+
+The six-Count closed outer excursions at line 114 are in the
+outer-start to inner-start span. Phase-matched repeats at the
+same origin independently reproduce the six-Count spread.
+Line 192 has zero same-origin spread. The scorer requires a
+zero closed inner result and uses the repeat spread for the
+closed outer control. Visible scores use the sign of each bracket.
+The offset-to-scanout-row relationship is inferred from the
+programmed geometry. The guest observes VI_ORIGIN and CPU timing.
+
+Exact ares `e6ce4fd2593f` and Mupen core `e99136f6a711` under lock
+`99bc6cf13fac` completed all controls. Both pass the closed-origin
+grade and miss both visible directional contrasts. Ares gives
+zero in both brackets at 114 and −1…+1 inner and 0…+1 outer at
+192. Mupen gives zero for both brackets at both lines. The
+within-line and refresh/vertical crossing grades remain separate.
+
+[Fixture and decoder](../memory-map.md#reciprocal-vi_origin-controls).
+The exact ROM archive contains both raw N64 and native packets,
+component identities, decoded Count brackets and signed pairs,
+and default startup comparisons.
+
+The complete cold startup gate used `a9fddd7` and `f201ed4`.
+Their default ROM payloads match byte for byte after normalizing the
+displayed revision and ROM header checksum. All 872 outcomes match
+by ID between the third main boot and the candidate. The earlier
+main boots record the documented #541 P2 reset response and #1144
+mixed-sample transients. Both transcripts remain in the archive.
+The second boot's #1144 immediate snapshot shows
+`270318/270310/062`, followed by a held `270318/270318/062` and
+successful FullSync.
+
+### Exact 48-byte row 13 at matched launch phase
+
+Standalone ROM
+`35f56397ee2fde1a93e9b5b752124b9d41465aefc585e3601fe32037ea9e86a6`
+ran 336 arms per boot on two direct SummerCart64 cold starts
+with NTSC, Expansion Pak and four neutral ports. Both passed the
+device, geometry, code and guard checks. Both visited each phase
+and Count half at every matched opening age in each reciprocal visit.
+The opening-age brackets covered the requested age in 160 and 158
+trials respectively. The DPC stayed at `A8` with CURRENT zero.
+
+The uncached 19-word body and its original inner Count sequence match
+the earlier physical X7 and direct SC64 cartridges, which reported
+264 and 270 inner Count at halfline 114. Their subline opening ages
+and Count halves were unobserved. The prior 5% comparison and the
+independent four-repeat 16-byte phase ROM retain their original scope.
+The earlier Accu64 `66b82ba1` ROM rebuild is byte-identical to its archive.
+
+| Opening age (Count) | H_START | N64 inner Count | N64 cached outer Count | N64 outer CPU cycles |
+| ---: | --- | ---: | ---: | ---: |
+| +596 | Zero | 231 | 315–322 | 630–643 |
+| +596 | Visible | 264–279 | 349–386 | 697–772 |
+| +666.5 | Zero | 231 | 315–321 | 630–643 |
+| +666.5 | Visible | 264–295 | 365–393 | 729–787 |
+
+The inner measurements are architectural Count readings. The cached
+outer bracket encloses the call and return. Its half-resolved duration
+is reconstructed from the opening and closing cached Count stamps.
+The launch half describes the cached caller. The separate VI_CURRENT
+bracket bounds the opening age and the CPU-cycle phase is matched
+within each boot. The two ages refer to overlapping observed bounds
+at +596 and +666.5 Count.
+
+Both cold runs resolve positive visible-minus-closed timing in the
+inner and cached outer brackets. The pooled signed intervals are
++33…+48 inner and +31…+71 outer Count near +596, and +33…+64
+inner and +47…+78 outer near +666.5. The visible cached-half
+contrasts span both signs in each boot. The delay also appears
+in the half-resolved outer CPU-cycle count, establishing elapsed
+scanout delay beyond one-Count reporting quantization.
+
+The sealed ares executable `be161b0a` and the quiet-SP-only
+relink `bea25664`, under lock `610540fd`, cover both ages and
+give the same absolute timing ranges. Each records 231 inner and
+315–316 outer Count with H_START zero and 250–251 inner and
+341–342 outer Count with H_START visible. The visible shortfall
+also appears in the cached outer bracket. The selected Mupen core
+`909f7225` passed the functional checks. Its actual opening-age
+brackets missed both requested ages on this grid, so its
+231 inner and 315 outer Count are retained as unmatched samples.
+
+The ROM-hash archive retains the two cold packets and USB wire,
+the separate scout, the original X7 and SC64 receipts, all three
+native packets with build identities, the raw Count and VI
+brackets, and signed comparisons by age, visit and phase.
+The default cold startup gate from `45db286` to `4427bf3`
+matched all 873 outcomes on the same console. The default
+loaded payload differs only in the displayed revision.
+
+[Fixture and decoder](../memory-map.md#exact-48-byte-row-13-at-matched-launch-phase).
+
+### Exact four-repeat row 48 at matched launch phase
+
+Standalone ROM
+`01abb1b5b62430c3d6e550af606886e23dc7c75b1974478c25ab34d046ad2f3f`
+ran 624 arms on each of two cold direct SummerCart64 NTSC boots with
+an Expansion Pak. All opcodes, guards, device checks and VI apertures
+passed. The DPC stayed at `A8` with CURRENT zero. There were 226 and 221
+samples whose observed uncached opening brackets contained the target age.
+Both visits on both boots covered all three cached launch residues and
+both Count halves in each VI mode at each age.
+
+| Opening age (Count) | H_START | N64 inner Count | N64 cached outer Count | N64 outer CPU cycles |
+| ---: | --- | ---: | ---: | ---: |
+| +674.25 | Zero | 297 | 381–387 | 762–775 |
+| +674.25 | Visible | 330–369 | 447–471 | 894–942 |
+| +704.25 | Zero | 297 | 381–387 | 762–774 |
+| +704.25 | Visible | 330–368 | 431–469 | 863–938 |
+
+Selected ares `be161b0a` and the detached warm-byte executable
+`cf2d580e` produced byte-identical packets. At both visible openings
+they measured 323–324 inner Count, 414–416 outer Count and 828–832
+outer CPU cycles. Native and physical intervals intersect at the
+requested age in all 48 cells per boot when matched by visibility,
+visit, launch half and CPU/RCP residue. The VI read bracket bounds
+the physical opening age. The half and residue refer to the cached
+launch stamps.
+
+| Visible opening (Count) | ares minus N64 inner Count | ares minus N64 cached outer Count | ares minus N64 outer CPU cycles |
+| ---: | ---: | ---: | ---: |
+| +674.25 | −46…−6 | −56…−31 | −111…−63 |
+| +704.25 | −45…−6 | −54…−16 | −108…−33 |
+
+Requiring the same scheduled delay as well gives 4 and 5 of 12 visible
+cells at +674.25 on the two boots, and 12 and 10 at +704.25. In those
+subsets the inner differences are −39…−6 and −44…−22 Count,
+respectively, and the outer differences are −50…−31 and −44…−16.
+With H_START zero both ares packets match the 297 inner Count result
+at both ages. Selected Mupen `909f7225` also measures 297 with either
+H_START mode. It has all 48 actual-opening cells per boot using
+different scheduled delays. The selected lock is `610540fd`.
+
+The retained legacy passive trace has 647 CPU cycles between the
+two MFC0 instructions in both ares builds and an even opening sample.
+At +674.25 the two following uncached NOP fetches take 35 and 36 CPU
+cycles. At +704.25 they take 36 and 35. Accounting for the ages of
+the two forwarded values gives
+`floor((647 + 36)/2) - floor(35/2) = 324` and
+`floor((647 + 35)/2) - floor(36/2) = 323`. This explains the legacy
+one-Count change. The independent outer-cycle deficit in the new
+fixture measures a larger visible fetch-service difference. The
+original X7 and direct SC64 row 48 each measured 360 inner Count.
+
+The first current-main startup batch recorded a #1160 outlier in the
+16-row color-placement raw DP contrast. It measured −614…−571 Count
+against the −600…+125 band. The exact baseline repeat at `078d0dd`
+and the candidate at `8cd685f` matched all 873 outcomes by ID.
+Their default loadable images differ only in the displayed revision.
+
+The ROM-hash archive retains both USB wires, the three native packets,
+exact build and guest identities, the raw legacy forwarding trace,
+the signed per-cell comparisons and all three default transcripts in
+`Accu64Validation/runs/01abb1b5b62430c3d6e550af606886e23dc7c75b1974478c25ab34d046ad2f3f/`.
+The row 13 cartridge rebuilt byte-identically and its cold packet
+decodes identically with the shared checker.
+
+[Fixture and decoder](../memory-map.md#exact-four-repeat-row-48-at-matched-launch-phase).
+
+## MI INIT_MODE command readback
+
+Standalone ROM
+`a5e1ff1d620d9870fae9678ed93c75b9bac15c75e1792dbdf946c5b94aa46367`
+completed all 32 arms on each of two direct SummerCart64 NTSC
+cold boots with Expansion Pak and four neutral ports. Both
+incoming post-loader readbacks were `00F`. Selected ares
+read `000` and selected Mupen64Plus read `080` before the
+explicit clear. All three then observed `00F` at every
+`008F` prime and `20F` when prearming deselect with `200F`.
+
+| Command | Bare write | N64 bare readback | Selected ares and Mupen bare readback | Length-carrying write | Readback on all three |
+| --- | --- | --- | --- | --- | --- |
+| Zero | `0000` | `00F` | `000` | `000F` | `00F` |
+| DP ACK | `0800` | `00F` | `000` | `080F` | `00F` |
+| Select | `2000` | `20F` | `200` | `200F` | `20F` |
+| Deselect | `1000` | `00F` | `000` | `100F` | `00F` |
+
+All visits read `00F` on the first `108F` restoration.
+The real preceding FullSync asserted and cleared raw MI.DP.
+CURRENT stayed at END through the matrix, and raw MI.DP and
+MI.SP stayed clear. Both selected engines pass the
+length-carrying controls and the restoration checks. The
+tested command-only writes preserve length 15 on the N64.
+The stock IPL3 INIT-consuming transaction remains a separate
+observation.
+
+The initial build stalled at a compiler-generated uncached
+64-bit DMEM read while exporting the snapshot. The qualified
+build reads each snapshot word explicitly. Its disassembly,
+raw Count brackets and exact captures are in the ROM-indexed
+validation archive.
+
+| Capture | Raw packet SHA-256 |
+| --- | --- |
+| N64 A | `646bd719624f95147976d6e8d13c562debc205dfe352c3e14096d1d9cac2b4cf` |
+| N64 B | `5287868c339869764a5d038612b4f2e8dc73ebe2268568ffc57bc0f93a4f2600` |
+| Selected ares | `63ccb79231f8deb8ef104964159529cd08b2a78731249838c4bcda413f4fc388` |
+| Selected Mupen64Plus | `406b914e4bef49e4cf0c0cf7bc47a0c36e4f07c02007b13697f3adccffde147e` |
+
+The reference lock is `2f1c1470…`. Main `21f5ed6` and
+candidate `ae642cb` matched all 873 default cold outcomes.
+The standalone source and decoder updates affect only the
+displayed revision and CIC checksum of the default ROM.
+[Fixture and decoder](../memory-map.md#mi-init_mode-command-readback)
+
+
+## Automatic RDRAM MODE readback
+
+Standalone ROM
+`54bea05f193b5450d45a3e106b27b8f83850450d86bf5a1b9c7cd2ae3cf736af`
+completed on two independent cold direct SummerCart64 boots with
+8 MiB, NTSC, four neutral ports and libdragon `e356bf3f56f7`.
+Both runs tested four installed devices. All device sentinels
+and all 128 saved scratch words verified after restoring the
+boot's original automatic commands. RI automatic refresh stayed
+enabled. The first absent selector was read without a MODE write.
+
+| Submitted seed | Ascending raw pair decoded on N64 | Descending raw pair decoded on N64 |
+| --- | --- | --- |
+| 30 | 23→24 or 24→24 | 25→24 |
+| 31 | 24→25 | 25→25 |
+| 32 | 25→25 | 25→25 or 26→25 |
+
+Neither cold boot had a pair echo among its 88 sweep writes.
+The first and second decoded readings differed in 56 and 50 pairs,
+respectively. Across both boots, seeds 27–36 differed from both
+readbacks on every sweep. The first gated read spans 708–867 Count
+after the completed write bracket. At seed 31 approached from 28,
+the first code spans 22–25. At seed 31 approached from 34 it spans
+25–27. The delayed samples span 24–25 with either predecessor.
+The raw words and both read apertures remain in the packet.
+
+Pinned ares `841f2315` and Mupen `7752523d` each echo all 88
+sweep pairs and pass the restoration, scratch and idle-state
+checks. Mupen enters with MI repeat set. The guest parks it for
+the single-write interval, then reads back the original latch.
+The decoder qualifies repeatable non-echo seeds from the two
+cold references. Individual offsets, read-pair differences and
+rare readbacks remain observations.
+
+The fixture measures a quiet post-loader device. The archived
+stock 6102 pass and its rare raw second-read outlier are separate
+evidence, as is the manual data bit-survival curve.
+
+All 853 default startup outcomes matched by ID between main
+`42fd135` and candidate `ee4698b` on cold direct SC64. The
+candidate reproduced the known #1157 strict −808-byte opening
+from an archived pre-change boot. Both default ELFs differ only
+in the displayed revision. The #1157 bounds stay in effect.
+
+The exact ROM, two raw USB captures, pinned emulator packets,
+boot command ledger source and startup transcripts are archived at
+`Accu64Validation/runs/54bea05f193b5450d45a3e106b27b8f83850450d86bf5a1b9c7cd2ae3cf736af/`.
+[Fixture and decoder](../memory-map.md#automatic-rdram-mode-readback)
+
+
+## RDRAM MODE first access and elapsed settling
+
+Standalone ROM
+`7ca8326d640f27e22596c5391b5643c11908fdd33b9272b0e00e7cbb7f261822`
+passed the sampler, quiet-state, restoration, and RAM guards on two
+independent cold direct SC64 NTSC boots with four neutral controllers
+and an Expansion Pak. Each boot has 64 seed-31 arms across four
+selectors. The development loader bytes and the rebuilt original
+standalone's loadable ELF image match the original qualification.
+
+| Earlier operation | Late aperture from write completion, CP0 Count | Late code after 28 | Late code after 34 |
+| --- | ---: | ---: | ---: |
+| None | +1,218…+1,357 | 22–25 | 24–27 |
+| Gated MODE read | +1,207…+1,344 | 24–25 | 24–25 |
+| MI gate only | +1,162…+1,317 | 22–25 | 24–27 |
+
+All 32 matched late-first/early-read comparisons overlap in Count.
+The signed difference of their aperture endpoints is bounded by
+−149…+126 Count. The gate-only comparisons also overlap throughout.
+The original schedule's first aperture covers +648…+785 Count and
+repeats the positive 34-minus-28 predecessor effect on every matched
+visit. Its third aperture, at +5,247…+5,420, returns 24–25 in both
+approaches. The late-first and gate-only schedules retain
+predecessor-sensitive response codes at the matched late aperture.
+The earlier gated read yields 24–25 on every selector. The Count
+brackets encompass the gate and read sequence, so the result
+distinguishes the measured schedules without setting an exact
+response timestamp or a general rule for later first reads.
+
+Raw bit 28 stays clear at selectors `A3F0000C` and `A3F0080C` and
+set at `A3F0100C` and `A3F0180C`. It is independent of the six code
+bits. Both pinned engines return seed 31 on every sampled seed-31
+read and leave bit 28 clear on all four selectors. All other guest
+functional checks pass on the pinned ares `d8fd6432` and Mupen
+source `399d537a` captures.
+
+The ROM-indexed archive contains the exact inputs, SC64 wire and
+packet data, per-selector and per-visit comparisons, SDK loader
+identity, and native component receipts. These results cover
+post-loader automatic readback. The stock cold manual calibration
+and the original automatic sweep remain separate controls.
+The default cold main `87193f8` and candidate `dbd4697` batches
+matched all 872 outcomes by ID. Both reproduced the existing #1144
+mixed immediate sample with bit `0x08` in the result. The default ROM
+bytes differ only in the display revision and header checksum.
+[Fixture and decoder](../memory-map.md#first-access-versus-elapsed-settling)
+
+
+## RDRAM MODE read address control
+
+Version 3 ROM
+`32c04d456cb2d6b302156cf26e18ebb5e16a14b069b04a12a05e40cedd116260`
+passed 96 seed-31 arms per boot on two independent direct SC64 NTSC
+cold boots with Expansion Pak and four neutral ports. The rebuilt
+version 1 and 2 fixtures retain their exact loadable images.
+
+| Early operation | Late MODE aperture (Count) | Late MODE code | Outside 24–25 |
+| --- | ---: | ---: | ---: |
+| None | +1,218…+1,392 | 23–27 | 12/32 |
+| MI gate only | +1,162…+1,302 | 22–27 | 18/32 |
+| Gated MODE read | +1,207…+1,344 | 25 | 0/32 |
+| Gated DEVICE_TYPE read | +1,177…+1,347 | 25 | 0/32 |
+| Gated ordinary uncached RDRAM read | +1,207…+1,347 | 25–26 | 2/32 |
+
+Every matched alternate-read bracket intersects the early-MODE
+arm's bracket. The DEVICE_TYPE loads returned `B4190010` and the
+ordinary loads returned their per-device sentinels. The data show
+convergence with a different addressed register and comparable
+behavior after a gated ordinary RDRAM transaction. The exact
+transaction phase and the effect of ungated ordinary reads remain
+open. Bit 28 of the MODE response keeps the same per-selector split
+as version 2. Selected ares and Mupen echo seed 31 throughout and
+pass the ordinary data checks. The archive under this ROM hash
+retains raw command and response words, timing brackets, and exact
+native receipts. The original cold manual calibration remains an
+independent holdout.
+[Fixture](../memory-map.md#first-access-versus-elapsed-settling)
+
+
+### Reciprocal TYPE and same-chip DRAM holdout
+
+The exact independent reconstruction
+`8f085b649da7bdaa734d88a5a5e0310fba1e94872997808415a92cde422eba6b`
+passed the schedule, MI and scratch restoration checks in two direct
+SC64 NTSC cold boots. Both cover four selectors with two reciprocal
+visits per predecessor. After writing seed 31, each of the four
+early-operation controls overlaps the late-first Count bracket in
+all 32 matched cells across the boots.
+
+| Early operation | Cold A 34-minus-28 code differences | Cold B 34-minus-28 code differences | Late aperture minus late-first, Count |
+| --- | --- | --- | ---: |
+| None | +2 in seven pairs, +4 in one | +2 in seven, zero in one | |
+| MI gate only | +2 in six, +4 in one, zero in one | +2 in all eight | −193…+80 |
+| Gated MODE | Zero in all eight | Zero in all eight | −148…+128 |
+| Gated DEVICE_TYPE | +1 and −1, zero in six | +1 in one, zero in seven | −163…+129 |
+| Gated same-chip uncached LW | +2 in one, zero in seven | Zero in all eight | −178…+129 |
+
+Every late MODE response after early MODE was 25. TYPE led to 25
+in 14/16 cells on cold A and 15/16 on cold B. The same-chip LW led
+to 25 in 15/16 on A and all 16 on B. The residual DRAM pair at
+`A3F0080C` includes code 27, so the checker retains the measured
+selector's sparse set `{25, 27}`. At the matched apertures, both
+accesses through the MI gate reduce the preceding history even when
+the early access addresses TYPE or ordinary RAM. Bit 28 remains a
+separate raw MODE check.
+
+On the exact ROM, selected ares executable `1488bc69c437` and
+Mupen core `8e78078066b8` under lock `f48b11acb7a1` return 31
+in every late arm and pass the restoration and sentinel checks.
+Both older version 2 and version 3 hardware pairs pass the updated
+decoder. The archive `Accu64Validation/runs/rdram-first-access-8f085b64/`
+retains both cold wires and packets, the raw engine replays, and
+the signed code and Count comparisons for every cell.
+
+Independent default-suite cold boots of baseline `90f7488` and candidate
+`44e8bc7` each completed all 873 tests with identical outcomes by ID. The
+loaded payloads differed only in the seven bytes of the displayed revision.
+
+
+## Manual RDRAM current and bit survival
+
+On-demand #1504 passed 252/252 arms on each of two independent
+direct SummerCart64 NTSC cold boots with an Expansion Pak, four
+neutral ports and 5.026/5.030 seconds off. The qualified ROM is
+`b012c8d2e48b430a305ce36891e7650590d7d3ef62ce126c19a0a89063e59d5a`.
+Both boots reported DEVICE_TYPE `B4190010` and restored selector 2
+with the recorded boot command `C640C0C0`. The tested CPU addresses
+are `A0501080` and `A0501880`, with shared anchor `A0501040`.
+Automatic refresh was active during the entire sweep.
+
+| Manual code | Immediate surviving set bits in preseeded pair | Immediate surviving set bits in pair written under manual current |
+| --- | ---: | ---: |
+| 0–8 | 0 | 0 |
+| 9 | 0–3 | 0–3 |
+| 10 | 1–6 | 1–7 |
+| 11 | 20–30 | 20–30 |
+| 12 | 31–47 | 31–46 |
+| 13–18, 24 | All expected bits | All expected bits |
+
+The three authored pairs contain 32, 32 and 48 set bits. At code 12,
+complete pairs occurred in 10/24 preseeded readings and 11/24 readings
+of words written under manual current. All pairs were exact at code 13
+and the higher sampled points. The same was true in all twelve AUTO
+control arms per boot. All 504 delayed visits recovered both patterns
+exactly, including at code 0. This is evidence for temporary read masking
+in this aperture. The stock pre-refresh routine has its own timing and
+data patterns.
+
+The preseeded read bracket was +878…+1,106 CP0 Count from the manual
+write. The delayed preseeded read was +4,227…+4,455 from restoration.
+The whole command-to-restore exposure was 1,908–1,953 Count. All 126
+placement pairs per boot had overlapping immediate preseeded-read
+brackets. Far minus near varied from −3 to +3 surviving bits across
+the immediate data reads and was zero after restoration. Both early
+restored MODE reads occasionally returned zero, including one trial in
+the first scout where both did while the delayed data were already
+correct. The settled MODE sample confirmed output enable in every
+qualified visit. Raw MODE, MI/RI and scratch values are retained.
+
+On the scoped same-source ROM
+`213aaa3515a26436eb0d2aac55cc1babcb0ab82c4794cd292ebdfb3b9e0b6733`,
+ares executable `cf2d580e02a5` and Mupen core `3385d37e4a95`
+under lock `a49d2fc7bd84` pass all functional checks and recover both
+patterns exactly. Ares first returns set bits at code 10 and is exact
+in every visit from 17. Mupen is exact in every visit from 1.
+Bit masks and timing remain observations in the decoder.
+
+On the original candidate, both startup batches matched all existing
+outcomes except #381. On two exact unchanged-main `c939c9d` runs, its
+first one-yield drain bracket was 266,244–266,288 Count. On the original
+candidate it was 383,197–383,282 and 383,266–383,350. The earlier
+map-overlay build also failed #381. Keeping the quiet SP helper in its
+original overlay restored the resident timing-code addresses but left
+the failure observable. That comparison blocked the original build.
+
+The ROMs, ELFs, raw USB packets, decoded arms, default comparisons,
+native manifests and capture inputs are archived at
+`Accu64Validation/runs/b012c8d2e48b430a305ce36891e7650590d7d3ef62ce126c19a0a89063e59d5a/`.
+[Fixture and decoder](../memory-map.md#manual-rdram-current-and-bit-survival)
+
+### Rebase after the #381 workspace fix
+
+The exact landed `0912773` ROM passed all 1,047 rows by ID on cold boot
+and warm `ALL`. The first manual-MODE rebase shared the SP overlay with
+#1505. Two independent cold boots stopped after the startup marker and
+produced no suite report. This layout put #1505's runner at `8008EC60`,
+overlapping the instruction-cache indices of the loop at `801A6C00`.
+The startup captures did not identify the test at the stall.
+
+As a layout control, a separate #1504 overlay moved the #1505 runner
+out of those indices. Both cold boots completed, #1504 matched all 252
+arms after each warm rerun, and #381 and #1505 matched in every report.
+The first warm report recorded the documented #541 port-2 reset
+response `0x2`. The next warm `ALL` and three shuffled reports were
+clean. The second boot also had clean cold and warm reports.
+
+The shared-overlay failure and separate-overlay control are archived
+under `Accu64Validation/runs/` at ROM hashes
+`67793e0b3cfcb0505f5643b40977cd994b1c780dd9fb352575f5df8ee130fc8e` and
+`a3a51f6f85d7216dc8851660345e8af1f99886d14ae4f368dcfd80c49d098672`.
+
+### Fixed refill-stream instruction placement
+
+#1505 now copies its loop and runner to `801A6C00–801A6DFF` and
+`801A6E00–801A6FFF`, respectively. The assembler bounds both code
+images. Compile-time checks enforce alignment, adjacency and distinct
+indices in the VR4300's 16 KiB instruction cache. The runner refers to
+the prefetched code through scratch-relative offsets. The resident
+sections and the SP overlay bytes preceding #1505's entry match the
+separate-overlay control after normalizing the displayed revision.
+
+The first fixed-runner cold report, second warm `ALL` and all three
+shuffles matched `0912773` on all 1,047 existing IDs with no unexpected
+skips. The first warm `ALL` hit the documented #1144 mixed sample
+`270318/270310/062` and failed. The held sample settled at `270318`.
+#381 matched with all nine traces throughout.
+
+On another independent boot, #378, #379, #854, #856, #1022, #1035 and
+#1156 failed at cold startup and on warm `ALL`. The #378 and #379 timing
+contrasts between visible and blanked VI nearly vanished before #1505
+had run. This resembles the earlier failures on unchanged code.
+[Visible-VI history failures](../refresh.md)
+
+An independent matched repeat passed cold and warm on `0912773` and
+found no visible-VI failures on the unchanged candidate ROM. The
+candidate repeat differed at #1431 with result `0x2` on both batches.
+The earlier `ffd68a8` main control recorded the same result. The
+seven-row failure did not reproduce in either repeat and its trigger
+remains unconfirmed. The archive retains all failing reports.
+
+Each of the three fixed-runner boots retained passing targeted #1504
+packets with 252 arms and warm #1505 packets with 88 arms. #1505 passed
+its original timing bounds, with maximum refresh-off brackets of
+10,141, 10,138 and 10,141 Count. #1504 restored selector 2 with the
+boot command `C640C0C0` on the first two boots and `C6800040` on the
+matched repeat. The exact candidate ROM and the complete results are
+archived at
+`Accu64Validation/runs/312f1646be82e13b29698aa0303229fac3f09f8504d6f3cdaff686fda2433d7b/`.
+
+### ROM verdict for manual MODE Count brackets
+
+The v3 packet records the ROM's verdict for bracket order, settling and
+recovery intervals, and the restoration deadline. On the same original
+NTSC setup, `RUN 1504` reported `MATCH` after all 252 arms. The cold
+batch and both warm `ALL` batches matched all 1,047 existing outcomes
+from `0912773`. #1504 reported its expected on-demand skip in those
+batches. #381 matched throughout, and the warm #1505 packet passed all
+88 arms within their existing bounds.
+
+The ELF comparison found changes only in #1504's overlay. The ROM,
+transcript, and Count boundary checks are retained at
+`Accu64Validation/runs/00a78daa71602001db38542c73efd9e1da92b98cdfeac60a51132cc9c80572a5/`.
+
+### Rebase with refill spacing and the frozen END retry
+
+The initial rebase onto `2765f1b` combined the upstream #1505 spacing
+sweep with the fixed placement of the refill runner and loop. Its cold,
+two warm and three shuffled reports all failed the same
+#393 trial with bits `0x50`. The third non-interrupt trial drained in
+141,523–142,406 Count against the 134,000 Count ceiling. The matched
+`2765f1b` control passed. The live trace had moved from `80126720` to
+`80126778`. The fixed workspace at `801A6720` retains the control's
+data-cache indices. The test copies the trace for reporting after device
+cleanup. The original bounds remain in force.
+
+The initial failing ROM and matched control are archived at
+`Accu64Validation/runs/355cccc60cd9180177ed7d5c300addecc17b9b35af259413a950b7d10c96c75e/`.
+
+The repaired branch was rebased onto `fccd429` and tested on the original
+NTSC N64 with Expansion Pak, four neutral controller responders, direct
+SummerCart64 USB and the pinned libdragon SDK. The rebuilt `fccd429`
+control matched the independently captured cold and warm ROM apart
+from the Git label and header checksums. The candidate's cold startup,
+two warm runs, three shuffles, targeted #1504 run and a final warm
+`ALL` matched every one of the 1,047 existing outcomes. #1504 skipped
+as intended in the default batches and reported `MATCH` on request.
+
+All eight reports retained nine passing #381 traces and six passing
+#393 arms. The #393 drain brackets were 129,263–130,397 Count. The v3
+#1504 packet passed all 252 arms. The #1505 packet passed all 88 refill
+and 240 spacing arms within the existing bounds. The exact candidate
+ROM, transcripts, and per-ID comparison are archived at
+`Accu64Validation/runs/fe8a7e7cf9862e8ba11fa33e8f31d2ad81f09c8dca7048c43e7e98e9a3bf034c/`.
+
+
+## D-cache index timing during memory-map validation
+
+The cold NTSC Expansion Pak boot of ROM
+`b90c56e7abceaceb45efc95d147217d9f1128aef8029b89549b7c6fa3337ddd7`
+measured ID 33 at 2,639, 2,636, 2,636, and 2,636 Count. The previous
+memory-map build measured 2,636 in all four samples on the same console.
+Both captures used the 16-dirty-line setup with refresh paused after
+the bank transition and the refresh readback confirmed. All cache data
+checks passed. SP was halted, DPC STATUS was `080` with stationary
+cursors, and AI, PI, SI, and VI were inactive at the sample brackets.
+The first sample exceeded the previous upper bound by 2 Count. The
+bound now includes 2,639 Count. [Memory-map observations](../memory-map.md#original-console-observations)

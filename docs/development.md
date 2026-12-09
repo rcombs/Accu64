@@ -1,5 +1,7 @@
 # Build and develop Accu64
 
+[Integrated ROM qualification](qualification/landing.md)
+
 ## CI builds
 
 The [Build ROM workflow](https://github.com/rcombs/Accu64/actions/workflows/build-rom.yml)
@@ -114,7 +116,7 @@ the original opaque fixture. All addresses below are cached aliases.
 RDP is the largest overlay. The SDK's contiguous heap starts after
 the traces, so using the gap below
 scratch for allocation requires a separate extent.
-[Heap capacity control](qualification.md#lower-heap-extent-control)
+[Heap capacity control](qualification/landing.md#lower-heap-extent-control)
 
 Declare groups in `linker/test_overlays.def`. The build reads the
 compiled test tables and generates the resident catalog of IDs, names,

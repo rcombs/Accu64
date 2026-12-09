@@ -1,5 +1,7 @@
 # Concurrent peripheral memory access
 
+[Peripheral contention qualification](qualification/contention.md)
+
 IDs 800–853 and 860–889 measure uncached CPU loads while several RCP bus
 masters are active. They complement the [single-peripheral probes](memory.md). The
 combinations model devices expected to coexist during rendering, audio,
@@ -44,7 +46,7 @@ An explicit `RUN <id>` always measures a fresh cohort.
 The pre-integration [reference data](contention-reference.txt) and
 [capture provenance](contention-reference.json) cover full, fast and
 full-runtime cohorts on the earlier qualified ROM. The integrated landing
-ROM has a separate [qualification record](qualification.md) and
+ROM has a separate [qualification record](qualification/contention.md#integrated-memory-and-contention-suite) and
 [reference data](landing-reference.txt). Paired added-time envelopes in the
 earlier captures were:
 

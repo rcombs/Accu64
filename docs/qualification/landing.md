@@ -1,0 +1,946 @@
+# Integrated ROM qualification
+
+[Qualification overview](../qualification.md) · [Test documentation](../development.md)
+
+## Startup splash and 32-Count LoadBlock observer
+
+Independent cold boots of `main` at `67cd83d` and two cold boots of the
+candidate at `c2a569b` used libdragon `e356bf3f56f7`, the same original
+NTSC N64 with Expansion Pak, direct SummerCart64 USB launch, and four
+neutral controller responders. Both uninstrumented candidate runs
+matched all 1,015 baseline outcomes by ID.
+
+| ROM | SHA-256 | Exact matches | Timings in bounds | Observations | Expected fault | Skips |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Main | `c562467142279bb8ca4aaa13b0217968d2fda3b82f7a49de33f7830f0265a1db` | 412 | 145 | 284 | 1 | 173 |
+| Candidate, both boots | `febcee18330bc908d388a3e40ddeaa5abdfc0e24e9b32568e8700d5fa7f817de` | 412 | 145 | 284 | 1 | 173 |
+
+Two separate cold full-suite calibration boots captured the version 3
+#1464 packet after the test's measurements. Both packets passed the
+schedule, cursor and data checks. The four version 3 terminal bands
+are narrower than the version 2 bands for their respective observers.
+
+| Repeated minus single | Calibration A, Count | Calibration B, Count | Version 3 band, Count |
+| --- | ---: | ---: | ---: |
+| 2,048 bytes, NOP | 4,596–4,764 | 4,593–4,763 | 4,700–5,150 |
+| 2,048 bytes, PipeSync | 5,069–5,234 | 5,041–5,234 | 4,990–5,310 |
+| 3,200 bytes, NOP | 10,062–10,196 | 10,032–10,132 | 9,900–10,350 |
+| 3,200 bytes, PipeSync | 10,607–10,735 | 10,606–10,736 | 10,500–10,900 |
+
+The ROM scores whether the median bracket overlaps each band. An early
+uninstrumented build missed the #1137 schedule while raw MI.PI was set.
+The splash now acknowledges a completed startup transfer when PI was
+clear on entry. #1137 passed on both uninstrumented holdouts with MI.PI
+clear. The first instrumented calibration boot reported a #1144 miss.
+The second calibration and both uninstrumented holdouts passed #1144.
+
+The validation archive under the uninstrumented candidate SHA-256 retains
+the ROMs, full USB transcripts, raw calibration packets and comparison
+in `startup-splash-observer-landing/`.
+
+## Standalone fixture migration
+
+Independent cold boots of `main` at `b1e16be` and the rebased candidate
+at `05789d0` used libdragon `e356bf3f56f7`, the same original NTSC N64
+with Expansion Pak, direct SummerCart64 USB launch and four neutral
+controller responders. Both ROMs ran the full default batch.
+
+| ROM | SHA-256 | Rows | Exact matches | Timings in bounds | Observations | Expected fault | Skips | Complete USB report |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Main | `3ce0b7a27613a3c5a520f13ba0f59796e1108d137273a88e7f034fc18dfade32` | 910 | 383 | 145 | 284 | 1 | 97 | 107.617 s |
+| Candidate | `1e61860b7e559f49bb654ba28fd220cead322cfdacf05c95d2bf7d9243a536c7` | 1,014 | 412 | 145 | 284 | 1 | 172 | 115.088 s |
+
+All 910 existing outcomes matched by ID. All 29 added default checks
+matched, and the 75 added on-demand rows skipped as intended. Timings
+are measured from power-on. In a separate on-demand timing batch, the
+eleven checks selected for the final promotion each reached their USB
+report within 1.7 seconds. The longer #1407, #1418, #1433 and #1437
+sweeps matched in the same batch and remain on demand.
+
+The initial candidate and an instrumented repeat both failed #1405,
+#1462 and #1463 cold. At #1405, the original 192-Count target redirected
+the last eight texels on the cold repeat. The revised 288-Count arm
+checks the same complete-upload outcome at a later append. The SP
+tests now establish a blank NTSC field before starting their DMA.
+All three checks passed in the final default batch and in USB reruns.
+
+The validation archive under the candidate SHA-256 retains both full
+transcripts, the ROMs, the row comparison and the diagnostic captures
+in `migration-landing/`. OBS did not respond to the screenshot preflight.
+
+## Single-ROM landing and screenshots
+
+Independent cold boots of `main` at `dd5c328` and the rebased candidate
+at `cc5d34d` used the pinned libdragon SDK, the same original NTSC N64
+with Expansion Pak, direct SummerCart64 USB launch and four neutral
+controller responders. Both ROMs ran the full default batch.
+
+| ROM | SHA-256 | Rows | Exact matches | Timings in bounds | Observations | Expected fault | Skips |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Main | `9f1ad1a54069e7e8b6f44a3315aed93ea801ba3a2d0c7171954997514a2d136f` | 873 | 373 | 145 | 284 | 1 | 70 |
+| Candidate | `54c0f7bec31580509d9944f7a41d2f877553c62cf61049395e72fd01f2008df1` | 910 | 383 | 145 | 284 | 1 | 97 |
+
+All 873 existing outcomes matched by ID. The ten added default checks
+matched, and 27 added rows skipped as intended. Both ROMs passed #541.
+The candidate also completed USB reruns of #24 and #524. The checked-in
+screenshots show the candidate startup summary, results page 1 of 91 and
+the timing detail for #24. All three optical packets matched their USB
+generations, including the summary counts and the values of each visible
+result. The validation archive under the candidate SHA-256 retains both
+complete transcripts, the ROMs, and the optical verification.
+
+## Single-ROM startup build
+
+The root build now packages the full suite with its instrumented IPL3.
+The executable sections, overlays and IPL3 bytes match the preceding
+default ROM. Only debug symbol data and the header checksums differ.
+
+On the same NTSC Expansion Pak console with direct SummerCart64 and
+four neutral controllers, the preceding ROM completed the full report
+in 107.876 seconds from power-on. The rebuilt ROM completed its repeat
+in 107.629 seconds. All 910 outcomes matched by ID, including the 873
+pre-branch outcomes. The initial rebuilt run recorded the previously
+observed port 2 reset-response result `0x2` at #541. The previous ROM and
+the rebuilt repeat both passed #541 with the existing timing bounds.
+
+All eleven startup and cadence packets passed their host checkers.
+`RUN 1360` matched on demand and left the short #1353 packet byte-identical.
+The rebuilt ROM SHA-256 is
+`8fb58fd74dfdff50d894b5ddc12fb509dd7f2f2e21dc75999e0d1a50bef9f3d5`.
+
+## Consolidated ROM build
+
+The root build replaced seven standalone fixture builds. The default
+ROM ran cold through direct SummerCart64 on the same NTSC Expansion Pak
+console with four neutral controllers. It reached the first report marker
+103.603 seconds after power-on and completed the report at 107.611 seconds.
+All 910 outcomes matched the preceding default by ID, including all 873
+pre-branch outcomes. The resident loadable ELF segments were byte-identical
+to the preceding default. The only overlay differences were three source
+line numbers on a cache-probe assertion path.
+
+Eight standalone cold controls from the earlier build passed their packet
+checks on the same console. Each DPC arm differed in one loaded RSP opcode.
+The Count reset and retain ROMs differed in one IPL3 instruction and the
+header CRCs.
+Production and reset waited for the deadline. Retain inherited a Count
+above the deadline and proceeded immediately. The cold VI cadence packet
+covered 4,352 callbacks and twelve Joybus anchors.
+
+The consolidated default ROM SHA-256 is
+`cfd9e4df782eaedf5a6649ad8ed12a51f10dde365aea01265c2e0e66b6689c4a`.
+
+## Default suite timing with SDK compression
+
+The default build uses libdragon's normal ELF compression level 1.
+Packaging with compression preserved the exact linked ELF from the
+short-cadence qualification. One cold direct SummerCart64 boot of each
+ROM on the same NTSC Expansion Pak console used four neutral controllers.
+Times start at the power-on relay command and end at receipt of the
+specified USB result marker. They exclude upload and the power-off wait.
+
+| ROM | Catalog rows | Non-skipped | First result marker | Complete report |
+| --- | ---: | ---: | ---: | ---: |
+| Pre-branch `25004ef` | 873 | 803 | 103.485 s | 107.509 s |
+| Current default | 910 | 813 | 103.841 s | 107.849 s |
+
+All 873 existing outcomes matched by ID. Ten new rows ran by default.
+Twenty manual RDP rows, six cache-victim rows and the full cadence row
+were available on demand. The decoder checks also passed for the short
+VI cadence, first-retrace SI, Count, pre-clear RDRAM, and all three MODE
+packets from the compressed ROM. Its SHA-256 is
+`b8298bc926cc3a6e7d0ee836a92181f23e76e1936b0bc6975b1f95558f5a7146`.
+
+## Startup tests in one default ROM
+
+The final 909-row ROM ran cold on the NTSC Expansion Pak console through
+direct SummerCart64 with four neutral controllers. All ten startup and
+Count rows matched, their raw packets passed the independent checkers,
+and all 899 existing outcomes matched by ID against a fresh cold baseline.
+The preceding image also matched all 899 outcomes on a cold boot and
+a shuffled rerun. The final image assigns a separate report code to
+startup fixtures unavailable on the selected launch path.
+
+The NOP, canonical START and alias all began with START, END and CURRENT
+at `0x1A0000`. The phase and mailbox packets shared both initial controller
+reads and their SI brackets. The phase packet contained 4,352 VI callbacks
+and 12 Joybus anchors. Its late 256-field spans gave 783,525.512–783,525.543
+Count per field. In the regular Count test, the write-zero arm released at
+4,098 Count after waiting at the 4,096 deadline, and the retain arm passed
+the guard at 8,215 Count without waiting. The pre-clear packet passed its
+image, mapping and clear controls. All three MODE schedules passed their
+functional checks across four selectors.
+
+ParaLLEl N64 `ea21ee2` with the documented batch exclusions ran the combined
+startup through the results screen. The phase, mailbox, Count and pre-clear
+rows matched. The three DPC arms timed out polling for RSP BREAK, even
+though the PC had reached the instruction after BREAK between arms.
+RI_SELECT was already `0x14` at Stage 1 entry, so the MODE rows reported
+that a fresh calibration record was unavailable.
+
+An independent build at the same Git revision reproduced the final ROM
+byte for byte. Its SHA-256 is
+`007519354d26b65c68184aa0e255bbe03e0f1bbbfdf20aa79b28da26f3e42e72`.
+
+## Integrated startup, Fill4 and cache-victim probes
+
+The default ROM built with libdragon `e356bf3f56f7` reported
+899 rows on a cold direct SummerCart64 boot and on a shuffled
+rerun. The same NTSC console, Expansion Pak and four neutral
+controllers ran a fresh 873-row baseline. All 873 existing
+outcomes matched by ID in both comparisons. The added rows
+were the 20 manual RDP cases and six on-demand cache cases.
+
+The first cache phase integration missed its 8-Count launch
+limit. An early preparation change alone still left a visible
+arm late. Moving the uncached packet writes beyond the timed
+launch let all 1,344 arms complete. The observed launch offsets
+were 2–4 Count after the target.
+
+An intermediate cold build returned bit 7 in #1137. Its prefix
+retry closed 214 Count after END and saw CURRENT `270118` with
+STATUS `1E8`. The corrected observer takes its retry samples
+before writing the offer to the report. The existing 128- and
+192-Count limits and register checks apply. The row passed a
+scoped cold boot and eight targeted reruns, then matched in
+the final cold and shuffled full-suite runs.
+
+All 19 Fill4 variants matched their standalone functional
+references, and the manual #1109 case matched on its own cold
+boot. All six cache rows passed their packet checks. The ten
+startup profiles passed their functional checks, with production,
+development reset and development retain controls for boot Count.
+The boot phase and first-Joybus packets matched byte for byte
+when retrieved again after a result-row rerun.
+
+The first integrated MODE settling boot started the early-read
+case around 8.63 million Count after IPL3's reset. An exact
+standalone repeat started at 6.66 million and returned code 25
+after the early MODE read on all four selectors. A matched
+standalone wait control shifted the case from 6.68 to
+8.70 million Count. Both arms observed code 26. An exact repeat
+of the standalone access ROM also returned code 26 outside its
+historical reference. The integrated settling and access
+profiles produced code 26 with per-read Count apertures that
+matched the earlier measurements. For each integrated profile,
+the third cold boot passed the readback comparison against its
+first two cold boots. The historical reference packets and
+checks were retained.
+
+The final default ROM SHA-256 is
+`cc367f288949c8c32b100b739e8375b6c16e338eb4de8066b63e8f8caf9ffebb`.
+
+## Wide integer, control flow and SI polling
+
+Independent cold boots used the pinned SDK, an NTSC N64 with Expansion
+Pak, four neutral controllers, and SummerCart64 direct boot. Both ROMs
+ran the full default batch. The candidate at `3322dba` was based on
+`main` at `5bfe641`. Builds after rebasing onto `d015b41` reproduced both
+tested ROMs byte for byte using the original build labels.
+
+| ROM | SHA-256 | Rows | Exact matches | Timings in bounds | Observations | Expected fault | Skips |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Main | `7cf1e5f50abb619dcd74b9a924faebcd944f783bbd8cb74ebadb4380fba4e9ad` | 853 | 354 | 145 | 284 | 1 | 69 |
+| Candidate | `6634881b171fbd3036e270c006fa68dcf1bbd2b74e32eee54ecce8c01389a32e` | 872 | 373 | 145 | 284 | 1 | 69 |
+
+All 19 new rows matched. All 853 existing verdicts and skip reasons
+matched by test ID. The linked BREAK in ID 1 moved with the code and
+reported the expected exception and cleanup on both boots. USB reruns
+of IDs 24 and 524 also returned on both boots. That run's screenshots showed the
+startup summary, results page 1 of 88 and the timing detail for ID 24.
+All three optical packets matched the corresponding USB records.
+[CPU fixtures](../cpu.md#wide-integer-and-control-flow-checks) · [SI fixture](../si.md#si-completion-during-cpu-polling)
+
+## Numeric test order
+
+The numeric-order captures use ROM
+`bd9c6591d16b87173521438355b27592f27ecb73cd49797e95b79d11b708046f`
+(source `7640017`, libdragon `e356bf3f56f7`). An independent cold boot
+of `main` at `7eda99f` used ROM
+`3d951845cea8e8ee44b6651ccc4253ea39dcdcc6eb1fb1c6fc56345b2518a795`.
+Both used the same NTSC N64 with an Expansion Pak, four neutral
+controllers, and SummerCart64 direct boot. All 850 outcomes matched by
+ID: 354 exact matches, 145 timings in range, 284 observations, one
+expected fault, and 66 default skips. The candidate report lists IDs in
+ascending order. The results capture showed page 23 of 85 (IDs
+#312–321) with complete test titles. USB reruns of #24, #524 and #1157
+completed with expected results. All three optical packets matched
+their USB reports.
+
+On the candidate's cold run, #15 matched with incoming BadVAddr
+`FFFFFFFF` and used its own seed `A0123457` for the guarded exceptions.
+An intermediate build placed #1153's wait code on the same
+instruction-cache lines as its timed loop. Inlining that wait restored
+#1153 on the final ROM. #1157 passed the strict host timing checker on both
+cold runs and on the candidate's targeted rerun with the existing bounds.
+
+## Independent recovery and reserved test memory
+
+The captures use ROM
+`3d951845cea8e8ee44b6651ccc4253ea39dcdcc6eb1fb1c6fc56345b2518a795`
+(`bbff91f`, libdragon `e356bf3f56f7`) on an NTSC N64 with an Expansion
+Pak, four neutral controllers and SummerCart64 direct boot. The 850-row
+cold batch recorded 354 exact matches, 145 timings in range, 284
+observations, one expected fault and 66 default skips. The results image
+shows page 13 of 85 (IDs #710–719). USB reruns of #24, #524 and #1157
+completed with expected results. All three optical packets matched their
+USB reports.
+
+A separate cold boot under the same setup used `main` at `c727ff2` with
+ROM `3680297309307b606947307244479ce6aaad6d35315c70cbfe222c93f5e2c696`.
+The comparison covered all 851 baseline IDs. The candidate retired #2,
+and #1 reported the expected breakpoint at its new instruction address.
+On this boot, `main` recorded #1155's second-arm END-to-DP bracket at
+149–231 Count against its 88–224 band. The candidate recorded 124–150
+Count for that arm and matched all other retained result outcomes.
+
+The landing ROM's two cold captures and two targeted #1157 reruns matched
+the launch phase, scanout origin and SP DMA source across each visible NOP
+pair. The largest final END-to-CURRENT active-minus-idle bracket was
+707–865 Count. The host ceiling for that bracket is now 875 Count.
+The guest's END schedule and the other host timing bands keep their
+existing limits. The cold captures and targeted reruns all pass the host
+checker with that calibration.
+
+## Overlays with the numeric test registry
+
+Main at `0982dfd` and the rebased overlays each completed an independent
+cold startup on the same NTSC N64 with an Expansion Pak, four neutral
+controllers, SummerCart64 direct boot, and libdragon `e356bf3f56f7`.
+Both reported all 853 rows in ascending ID order with zero unexpected
+results. The per-ID comparison found only the expected #1 BREAK address
+relocation from `80014DCC` to `800812A0`. #1144 matched on both boots.
+#1157 passed the strict host timing check on both boots.
+
+| ROM | SHA-256 |
+| --- | --- |
+| Main | `e335c1faef1bee5011bcd5b3c7556418cedda48acd7db81fc80d605910f74a62` |
+| Rebased overlays | `cce8f8ec56c2e6c04e41590ddc2133a39a34f99e284759e3119990cb201d6556` |
+
+After rebasing onto `13e2b94`, both rebuilt default ROMs had byte-identical
+loadable segments after substituting the displayed Git revision. The
+packaged overlay bytes also matched the tested ROM.
+
+## Overlays rebased onto heap-free main
+
+The all-resident control rebuilt byte for byte as
+`3d951845cea8e8ee44b6651ccc4253ea39dcdcc6eb1fb1c6fc56345b2518a795`.
+The default ROM sources were the same at `03a80e8` and `f734e21`.
+Both overlay builds completed all 850 rows on an NTSC N64 with an
+Expansion Pak, four neutral controllers and SummerCart64 direct boot.
+The cold outcomes matched the all-resident control, with the expected
+BREAK instruction moving from `80014DCC` to `800812D0`. Both warm grouped
+shuffles matched their respective cold outcomes.
+
+The rebased build includes main's #1024 fix, which polls only MI.SP once
+SI is acknowledged and the fixed checkpoints are complete. The SP
+completion brackets on both arms were within the original limits. #1160
+matched in both batches and on an individual rerun before the alignment
+change. Its earlier cold excursion did not recur.
+
+#1040's four-instruction observer linked at `800939F0` before the change
+and at `80093A00` afterward. Starting in the first half of a 32-byte
+instruction-cache line reduced the first idle aperture from 37 Count
+to 15 cold and 16 warm. The two cold samples both started at +199
+Count, and DMA BUSY and FULL were clear around the read. The previous
+overlay build based on `9f9c516` had placed the same probe at `80093FF0`
+and recorded 41 Count. The #1040 limits stay at their qualified values.
+
+The initial alignment moved #1157's observer code by 32 bytes. Its first
+matched END offers moved from +2,145–2,147 to +2,175 Count, with the same
+VI line, origin, SP source and relative opening sample apertures. The first
+blank draw opening showed −808 bytes of cursor progress difference in both
+batches, eight bytes beyond the original lower bound. Both pre-change
+batches passed the original bound.
+
+Handling an incomplete #1040 trial before entering its scoring path let
+the aligned probe fit without moving #1157. The final probe starts at
+`800939E0`, and the RDP overlay bytes from #1157's observer at `80094060`
+onward match the pre-change ROM. On cold boot, grouped shuffle and
+`RUN 1157`, the learned END returned to +2,141 Count and the blank-draw
+opening returned to −728 bytes. All three passed the original #1157
+bounds, and #1040's first idle aperture was 16 Count.
+
+The final cold batch had one #1144 mismatch. In a settled trial, the
+immediate END sample caught the old CURRENT with DMA_BUSY clear. The
+held sample reached the new END and FullSync completed. The same
+mixed sample occurred in an all-resident shuffle in the immediate arm.
+#1144 ran before the changed #1040 code in the cold batch, and its
+instruction bytes match the pre-change overlay. The grouped batch
+matched #1144 and had zero unexpected guest results.
+
+| ROM | SHA-256 |
+| --- | --- |
+| Rebased control | `eb5b221e81d3070b4879e3293ff9272203e47d78335214e808238ef3bde12a90` |
+| Initial alignment with the #1157 timing miss | `916a0b03b73b8874db6dd23602eeb55dfb12e720badf36ff6d59f66e955e0139` |
+| Alignment preserving the #1157 layout | `35f2f85088fef67bf89625cc62446157c3ccf3c98392a86f32da3324191f9385` |
+
+## Overlays rebased onto the summary skip labels
+
+The build based on `9f9c516` reported 849 rows on a cold SummerCart64
+direct boot and a warm `SHUFFLE OVERLAYS 1`. All three ERET cases ran
+from the CPU overlay and matched. The two on-demand cases were run
+individually over USB.
+
+The cold and grouped batches both flagged #1024 and #1040. In #1024
+the SP completion bracket in the idle-AI arm ended at 79,127 and
+79,163 Count, above the 76,000 limit. The all-resident summary capture
+`5ba1fff45167adef92b1331b27c98fa79fc623084ee9239298cc7b319ae470ed`
+also flagged #1024, in the active-AI arm. In #1040 the first no-DMA
+DMEM read took 41 Count in both overlay batches against a 40 Count
+limit. #1160 missed its four-row list-placement CURRENT band on the
+cold run by six Count and matched in the grouped run. The all-resident
+capture matched #1040 and #1160.
+
+The invalid-directory ROM displayed `Overlay load error` in the summary
+header and counted 783 unexpected skips and 66 default skips. USB
+reported one load error and distinguished it from 782 aborted rows.
+
+| ROM | SHA-256 |
+| --- | --- |
+| Rebased overlays | `95af5d49641b5d2933f58121978dd34120d99c4c4b9d202d01c2f5da44a97060` |
+| Invalid overlay directory | `ba85a43887666ce777981c0f8ffe43993232b77500dd78479a27a02ed3f439f9` |
+
+## Boot overlay and load errors
+
+The eleven-overlay ROM ran all 844 catalog rows in an ordered cold boot and
+a warm `SHUFFLE OVERLAYS 1` on the NTSC N64 with an Expansion Pak and
+SummerCart64 direct boot. Both batches had zero unexpected results. The
+entry and `main` snapshot markers matched, and ID 182 identified the cart.
+
+A diagnostic ROM with one byte changed in the overlay-directory magic
+displayed `Overlay load error` in the summary. The USB report identified
+test 100 and overlay group 11. It recorded one load error, 779 rows
+skipped because the batch stopped, and 64 normal skips. A targeted
+`RUN 24` reported its own load error.
+
+| ROM | SHA-256 |
+| --- | --- |
+| Ordered cold and grouped shuffle | `4ca8c9a535663a7c5520d2bef0de20bfd3df64a21f0878973d9673752ae8ca0d` |
+| Invalid overlay directory | `2387b586496408e5bad23054af90f624ebebb33ae4bba17013afb403949dd330` |
+
+## Ten fixed-address test overlays
+
+The 763 overlay-backed rows preserve the default 844-row catalog,
+including its order and labels. On an NTSC N64 with SummerCart64
+direct boot, the ordered cold batch and warm seed-1 shuffle had
+zero unexpected results. After switching groups, targeted runs
+reproduced the CPU BREAK at `8008126C`, its cleanup sentinel,
+the Count timing result, and the RAM observation. Both cold
+reports before and after the migration exported the same 406
+trace record families.
+
+| Boot | ROM SHA-256 |
+| --- | --- |
+| Ordered cold, warm shuffle and targeted reruns | `dd75b7b2c95ce15dde2cf7519c4acc0ae869ea05b8e83f1ce0caee2f8d126544` |
+| 4 MiB cap and targeted reruns | `701152d08f30f7de246ba9a138b904142bb8502f3a37b5d4357c9975304eb706` |
+
+The 4 MiB ROM capped the SDK and stack at base RDRAM with the
+Expansion Pak installed. It had zero unexpected results and 21
+documented Expansion Pak skips. All 79 host tests passed.
+[Overlay and RDRAM layout](../development.md#test-overlays)
+
+### Lower heap extent control
+
+Two focused 4 MiB-cap ROMs held 16 KiB allocations until malloc
+returned no space, checked both ends of each block, then freed
+them. The second ROM added a heap extent at
+`0x8013E000–0x8019FFFF` before using the SDK's existing extent
+above scratch. Both ROMs leave the scratch arena in place.
+
+| Heap layout | Cold blocks (lower + upper) | Warm blocks (lower + upper) |
+| --- | ---: | ---: |
+| SDK extent | 0 + 82 | 0 + 72 |
+| Lower and SDK extents | 24 + 83 | 13 + 83 |
+
+The 392 KiB lower extent held 384 KiB of allocation payload
+on the cold run. Total payload capacity increased by 400 KiB
+cold and 384 KiB warm in this control. The production ROM
+continues to use the existing heap layout.
+
+The control and two-extent ROM SHA-256 values are
+`780a5b33a87b4145064607aa220c9c042555ea633b872445caa302a257b58245`
+and `d6970c5cb6ad21411cc5dc0e96a4a8d500241a0ee08a5636537297ce4f1d0a80`.
+The ROMs, source, and USB reports are archived by ROM SHA-256
+under `Accu64Validation/runs`.
+
+## Fixed-address CPU and RAM overlays
+
+On an NTSC N64 with SummerCart64 direct boot, the overlay ROM
+`898de787810211b3917f27d777fcebfce271af3c9194b6c635f4509df7b302a1`
+reported all 844 rows without unexpected results in the ordered
+cold boot and warm seed-1 shuffle. Targeted runs switched between
+#1130 and #24 in both directions. The CPU BREAK issued at
+`80180458` inside the overlay, and the cleanup sentinel matched.
+The 4 MiB-cap ROM
+`7d585a66a784e60a45ba3f004dbe69c228866e72e11a29df36bcb836ac4f5d24`
+also matched with the 21 documented Expansion Pak skips. An
+invalid overlay entry in a diagnostic ROM reported a load error
+and the next CPU test reloaded successfully.
+[Overlay layout](../development.md#test-overlays)
+
+## Shared arena console capture
+
+The shared-arena validation used an NTSC N64 with an Expansion Pak,
+four neutral controllers, and SummerCart64 USB direct boot. The
+console was off for 5.030 seconds before booting source revision
+`8d6b7da` with libdragon `e356bf3f56f7`. The captured ROM SHA-256
+is `f25e3b4c8d73567f99f3b07ecca84e19a5f26c9b0973195755bffd8b9d775d8d`.
+
+The summary shows 352 exact matches, 145 timings in range,
+282 observations, one expected fault, and 64 documented skips.
+The two missing observations shown on screen are the manual
+SI ROM-DMA probes #1289 and #1290.
+
+The 844-row cold batch, two warm `ALL` batches, and warm
+`SHUFFLE 1`, `SHUFFLE 3735928559`, and `SHUFFLE 1` batches
+had zero unexpected results and identical scored outcomes.
+The targeted `RUN 24` and `RUN 524` USB round trips also matched.
+The corrected cold summary and results, ID 24 timing detail, and
+warm results page decoded to the corresponding USB packets.
+All 79 host tests passed. The USB transcript SHA-256 is
+`700cffbd5ba6c854f14c6002740dc23c96452bee039768fea962c89d0b0b33c0`.
+The ROM and capture evidence are archived by ROM SHA-256 under
+`Accu64Validation/runs`.
+
+## Reserved RDRAM across batch orders
+
+The arena changes based on `c7f7ae4` ran on an NTSC N64 with an
+Expansion Pak, four neutral controllers, and SummerCart64 USB
+direct boot. Each batch reported 843 rows.
+
+| Boot and batch | Unexpected heap-fixture failures | Other unexpected results |
+| --- | ---: | --- |
+| Ordered cold | 0 | #1137 |
+| Ordered warm `ALL` | 0 | #1137 |
+| Seed-1 cold shuffle | 0 | #1147 |
+| Seed-1 warm shuffle | 0 | None |
+
+All 19 rows affected by heap layout in the earlier warm runs
+passed in each batch. The four IMEM acquisition failures from the
+earlier cold shuffle completed. #1035 used physical `0x400000`
+throughout and passed both CPU and VI contention checks. A placement
+control at `0x3C0000` with the same arena CPU buffer measured a
+CPU contrast outside the calibration for that source address.
+
+Both ordered #1137 traces captured CURRENT at `0x270050` with
+STATUS `0x1E8` during the first extension. The check expected
+`0x270078` at that observation. Pixels, guards and final completion
+passed. In the cold shuffle, one #1147 force-only arm differed in
+the color surface while its depth and guards matched.
+
+The ordered and seed-1 shuffle ROMs were archived under SHA-256
+`471b9c821a2fe170e9446bee9127b807dd7fef39e6a4dc7b458c1eec851ec68a`
+and `ff04d8ad0f012a0e85e9d9a5387bf12c8c4297a6b546a6d7a52aef22ab09583d`,
+respectively. All 79 host tests passed.
+
+The 4 MiB-cap ROM
+`cd56bf0998f0745580c55cbb008da677777ed86b1ef11f4f9ab3d4cd8dc825cf`
+used the same console with the Expansion Pak installed. The entry
+shim limited the SDK to base RDRAM and moved its stack there. The
+843-row cold batch recorded 21 expected Expansion Pak skips.
+The compact beam cases #854–857 and 64-row IMEM case #1046 passed.
+#1137 was the sole unexpected result.
+
+## Shared scratch arena and fixed Expansion Pak workspace
+
+The linker reserves 1 MiB at physical `0x1A0000–0x29FFFF` and
+ends BSS at `0x802A0000`. Compared with the preceding shared-buffer
+layout at `0x8036FEA0`, this gives the Jumper Pak heap about another
+832 KiB. With the Expansion Pak installed, the heap excludes
+`0x3B6000–0x7EFFFF` and the CPU read page at `0x335000–0x335FFF`.
+The top 64 KiB remains available to the SDK stack.
+
+The 4 MiB qualification ROM
+`77f7dbc71b0aac5a588771b84dd39621fa314357a75c33772424e71e4f726c99`
+ran on the NTSC N64 with the X7 and four neutral controllers. An
+entry shim capped the SDK memory flag and moved the stack to the
+corresponding base-RDRAM address. IDs 107 and 160 both recorded
+`0x00400000`, and the entry stack pointer was `0x803FFFF0`.
+The 823-row cold run, warm `ALL`, and targeted reruns of #1046
+and #387 completed. The only differences were the known X7 boot
+VI-format result #139 and, after boot, the cartridge-write result
+#1292. The menu handled the warm and targeted USB commands.
+
+#1046 retained the same early and late instruction tags as #387
+and drained exactly 64 full-width rows from the arena. #387
+reported the Expansion Pak skip. The beam tests #854–857 used 40
+rows at the calibrated addresses and stayed inside their existing
+bands. #378–380 returned to their existing bands when their color
+surface crossed the 2 MiB boundary at the corresponding offsets
+within each MiB.
+
+The new #1133 placement keeps the upper surface at `0x260000`
+and allows the lower depth surface to cross 2 MiB. Two visits in
+each of the cold and warm batches gave color-only CURRENT
+contrasts of −709 to −531 Count for four rows and −1,479 to
+−1,267 for 16 rows. The respective raw DP contrasts were −302
+to −206 and −303 to −152. The Z-only and all-upper controls
+stayed within their established bands. For #1023, the relocated CPU
+read buffer produced −117 to −114 loads and −25,992 to −24,496
+payload bytes per paired window. The CPU band is specific to that
+layout. The DMA band remains at its calibrated endpoints.
+
+The initial full Expansion Pak ROM
+`3c31cb4660acca4de9dd3313c57737159b711d933aba3ce65ab7f2d75a4e0566`
+completed both the cold and warm 823-row batches. The large DMA fixtures
+ran from fixed addresses in both batches. Targeted runs of #1036 and
+#1037 also passed, preserving the paired CPU read addresses at
+`0x335840` and `0x535840`.
+
+That run showed that the RAM coverage probe could no longer reach the
+Expansion Pak through the heap. #1130 now checks the entire 4,032 KiB
+of reserved Expansion Pak RAM with complementary address patterns.
+Focused cold, warm and targeted checks recorded `0xF0` with 8 MiB and
+zero with the 4 MiB cap. The same runs verified the early arm of #380
+at half-line 516 and retained the original completion bounds.
+
+The final Expansion Pak ROM
+`2682b3020b8dea351eb9dbb13ef9940766ad27579622da88ace0572eaef3f701`
+completed the 823-row cold run and targeted reruns of #1044 and #1045.
+The short-write observer now brackets the payload reads in the same
+poll that identifies the DMA row. All six #1044 trials and eight #1045
+trials recorded valid samples at rows 4, 128 and 250, with the original
+terminal and IRQ checks. #1130 recorded `0xF0`. The only difference
+was the known X7 boot VI-format result #139.
+
+## Shared RSP and refresh contention workspace
+
+The refresh contention buffer uses physical `0x2B6000–0x2C6000`
+inside the RSP progress source. Its former slot began at `0x356000`.
+Both placements are in the upper base-RDRAM device and have the same
+low 17 address bits. The other 42 fixed fixture addresses were identical
+in the linker maps. The end of the static image moved from `0x8037FFA0`
+to `0x8036FEA0`, making 64.25 KiB available to the heap.
+
+The default control and candidate started from source `b2ad033` and used
+libdragon `e356bf3f56f7`. The NTSC N64 had an Expansion Pak, an EverDrive-64
+X7 running over volatile USB, and four neutral controllers. Each report had
+822 rows. The candidate completed a cold boot, `ALL`, `SHUFFLE 1` and
+`SHUFFLE 3735928559`. The control completed the same first three runs.
+All five refresh groups (1200–1229) reported 64 samples per group.
+The USB samples independently reproduced the reported extrema.
+The CPU pointer chase, both SP DMA cursors and RDP command cursor matched
+their respective placements. In the three matched runs, the only change
+in verdict was ID 1140, which passed in the candidate after a failure in
+the cold and `ALL` control runs. Both ROMs reproduced the X7 startup
+format difference at ID 139 and warm-run fixture failures and resource skips.
+
+| Default ROM | SHA-256 |
+| --- | --- |
+| Control | `38091413a864395f01cc3bc19642030ab183d65764893f53b6173220635ffe2e` |
+| Shared buffer | `90e9116b5f74aa96d92de146379f0f167c2363353ef45ed13242f0071523588a` |
+
+Matched diagnostic ROMs capped libdragon at 4 MiB before runtime startup
+with the Expansion Pak still installed. Each cold report showed
+`0x400000` bytes, an entry stack pointer of `0x803FFFF0`, and no expansion
+region allocations. All five refresh groups completed on both ROMs.
+Both diagnostic ROMs used two menu framebuffers and stopped answering USB
+commands after the cold report. The control skipped ID 1043 for lack of
+allocation space, and the shared-buffer candidate passed it.
+
+| 4 MiB cap, two menu framebuffers | SHA-256 |
+| --- | --- |
+| Control | `c82c0029f94660b5d02a0bbe0b92b69d7d3b21c37d5c14c9f82685400fa82a12` |
+| Shared buffer | `c23688cb295a7fc7c39bbae9c75b0e84a4d5b095d8a5a1909e564faaabd6092d` |
+
+The capped trial with one heap-allocated framebuffer also timed out after
+its cold report. A startup probe reached display initialization with the
+heap break at `0x803E2000` and its limit at `0x803F0000`, leaving 56 KiB
+above the break. The probe stopped before display initialization returned.
+The final 4 MiB path borrows the memory-test scanout at `0x19ED80` for its
+150 KiB menu framebuffer. The runner parks VI before the memory tests use
+that buffer.
+
+With the borrowed scanout, the 4 MiB-capped candidate completed a cold
+boot, `ALL`, and both shuffled orders. Each run published all 822 rows,
+completed all five refresh groups, and reported 14 or 15 resource skips.
+ID 139 recorded the X7 startup format difference. Warm runs reproduced
+the X7 ROM-write difference at ID 1292. The RAM cap exercised the suite's
+base-RAM allocation and stack behavior with the Expansion Pak installed.
+
+The final default ROM also completed a cold boot, `ALL` and `SHUFFLE 1`.
+All 15 refresh cohorts passed the USB replay. Against the matching
+default control, ID 1140 passed in the cold and `ALL` runs, and the
+other verdicts matched in all three runs.
+
+A capped video diagnostic sampled 16-bit VI scanout at `0x19ED80` with
+the horizontal and vertical windows enabled. The summary and the detail
+page after `RUN 24` decoded from that framebuffer and matched the USB
+results. OBS returned a 1×1 placeholder, so the video check used the live
+framebuffer and VI registers.
+
+| Final ROM | SHA-256 |
+| --- | --- |
+| Default | `2fa6891a5302abaa7dcc8223073c94df688a3a92f4f028d42254ef3d70902800` |
+| 4 MiB cap | `ad6c4739bc5b799a9ed3e6dbe70c24193e636ca61ae0d6e09ec0d3284c1b982b` |
+
+## Seeded COPY16 and startup TMEM landing
+
+ROM SHA-256 `6626490534c0e30773daa1ee51166795222911c7a28c85ecae8a5f0bca9b8a33`, source `b208203`,
+ran on six NTSC N64 cold boots with Expansion Pak, EverDrive-64 X7
+and four neutral controllers. Each 675-row boot batch had
+246 exact matches, 143 timings in range, 263 observations,
+one expected fault, the known EverDrive #139 difference and
+21 planned skips. #1125 captured all 2,048 halfwords with intact
+guards each time. Its USB rerun reproduced the retained bytes and
+fingerprint. #1110 and #1111 verified all eight COPY16 output pixels
+at both checkpoints. #1102, #1103, #1105 and #1107 passed on
+individual cold boots. The straight arms of #1102 and #1103 both
+returned seed-A tag 107 at the first pixel, outside the short upload.
+
+The three checked-in optical screenshots came from the first boot.
+Their packets matched USB generations 1, 1 and 2. The #24 round
+trip measured 130 Count and #524 reported all four controllers.
+
+### D-cache index timing
+
+Before calibration, ROM `e0c2417f557c9c9358e53afc1262fb0f209ab0e1ed1fe69ab1004cb3edfc7dde`
+measured #33 at 2,636–2,637 Count across two cold boots and a
+targeted rerun. All cache data and quiet-device checks passed.
+DPC STATUS settled at `080` with stationary cursors after the
+startup copy. The two earlier current-main controls had STATUS
+`0A8` and measured 2,635–2,636 Count. The timed sweep and scratch
+addresses matched between ROMs. The upper bound now includes
+2,637 Count for the 16-dirty-line case.
+
+| Targeted tests after boot | Startup TMEM fingerprint | USB wire SHA-256 |
+| --- | --- | --- |
+| #24, #524, #1125, #1110 | `C7BEDDD2` | `b3eb2d43f623db1547e839e45465bd91843bb227f94e39569b008fa66d2b52e3` |
+| #1102 | `6D4C941C` | `a181c804434365c61faa23b6fea624c661fa76f79cdf9497972cc046b8bf4278` |
+| #1103 | `C88987E5` | `047eb0b143211b3fa0ee93c13ed311359540801e55ddd40356729b7064689509` |
+| #1105 | `FAFC2E79` | `fc5753b6e66d25e4eba0cd7e60ddcc084ab638d5f447abc348be6342e8b8237d` |
+| #1107 | `FABC668F` | `ef83f052ec4de1efa7e22c9079bd116d04cd095be31964b6eb99e055c6dbf5b3` |
+| #1111 | `294B55E0` | `f1dad31630267161b4a0db7948b16a8a0cb572300ec7d28f6b17694542f4240e` |
+
+The tested source, exact ROM, optical captures, USB packets and
+the two pre-calibration captures are archived by the tested ROM
+SHA-256. The landing ELF matches the tested loadable segments
+apart from the displayed source revision.
+[Fixture](../rdp.md#startup-tmem-readback)
+
+## Fidelity holdout console runs
+
+Source `0816171` and the pinned libdragon SDK produced ROM SHA-256
+`a86bd3bdc9eff787405785b5ec0075758a8594478a43447c06f48c09a26aed19`.
+Three independent cold boots used the NTSC N64, Expansion Pak,
+EverDrive-64 X7 and four neutral controllers. Each 648-row boot batch
+had 231 exact matches, 143 timings in range, 262 observations, one
+expected fault, the known EverDrive exception at #139 and ten planned
+skips. Each boot then ran #1231 and #1112 over USB and selected one
+COPY16 arm last.
+
+| Last test | USB wire SHA-256 |
+| --- | --- |
+| #1110, seed A | `62fbbe44401970c9692303e7de8d90484b789411e110447b6d9b7bbf9fd9627d` |
+| #1111, seed B | `fd5aedaef2f42910f97898c4906d30ef2c09424df6891019cc97ffc9a1a0d14b` |
+| #1104, unseeded | `62f48911f967442702b6b01c8f34d496e7769b55967bdf6343570e581e4608f2` |
+
+The unseeded run produced the tracked summary, first results page and
+#24 timing detail. The three optical packets matched USB generations
+1, 1 and 2. The #24 round trip measured 130 Count and #524 reported all
+four controllers. Captures, the exact ROM and verification scripts
+are archived under the ROM hash on the Accu64 validation drive.
+
+## Fixed RDRAM fixtures and size-optimized C
+
+Source `82eecc2` was built with the pinned SDK and checked on the NTSC N64
+with an Expansion Pak, EverDrive-64 X7 and four neutral controllers. ROM
+SHA-256 `6434f9b77b3b20c8e3c647689a50c5ccb5e40c7fa6a53740551297dd21ba7ccb`.
+The ROM shares the contention RDP target with the silent PCM fixture,
+retains the other fixture addresses from main, and compiles all Accu64 C
+sources with `-Os`. The heap starts at `0x8037b640`.
+
+The cold batch, two `ALL` reruns and three shuffled orders completed 643
+rows each with identical verdicts. Each batch recorded 228 exact matches,
+143 in-range timings, 262 observations, one expected breakpoint and eight
+planned manual skips. The known X7 boot-format difference at ID 139 was the
+only exception. USB `RUN 24` measured 129 Count in its 129–130 band and
+`RUN 524` observed all four controllers. Independent checks reconstructed
+30 refresh cohorts, 54 IMEM cursor samples and 54 graphics-yield drain
+brackets. The drain brackets spanned 266,073–266,273 Count.
+
+The main ROM and the initial fixed-fixture ROM both produced black video
+for the entire 32-second observation after `ALL`. The RSP IMEM retire
+(398) and branch (399) probes left the VI pointing to their scratch
+framebuffer with its interrupt line set to 1023, beyond the end of the
+menu field. With VI
+cleanup restored, OBS decoded the corresponding menu batch on the first
+or second sample after every warm report. After the first `ALL`, 72
+samples over 33 seconds showed the summary and ten successive results
+pages without a blank sample.
+
+The summary, first results page and ID 24 timing detail were captured in
+OBS during a separate run of this ROM. Their optical packets matched the
+USB results for generations 1, 1 and 2. ID 24 measured 130 Count in the
+screenshot run.
+
+The pre-correction ROM measured 9,008 cycles at dirty LD test 711 during
+the second `ALL`. Earlier phased holdouts also measured 9,008. The fixture
+restores the previously qualified upper bound of 9,009 cycles and adjusts
+the paired LDC1–LD bound to match the absolute endpoints. The same assembly
+and operand, writeback and timestamp checks run in both ROMs.
+
+Final USB text SHA-256
+`2c5416e4f3324e09e4bd80a2514e8be00e3b1de99a9f45a50ca5a4a254bc7fa9`.
+Final raw USB SHA-256
+`e47e9c76c16eb8ebf19728dac52524a7d2221564e0d8e0ef60dff8d2b6226370`.
+
+## Repeated and shuffled batches
+
+Source `c131981`, based on `a9d15cd`, was checked on the NTSC N64 with
+an Expansion Pak, EverDrive-64 X7 and four neutral controllers using the
+pinned SDK. The ROM SHA-256 is
+`fe8060407649a40e1c0e32281053667aafc36c4f317602dbda5d59822bf2fe48`.
+
+The cold batch, two ordered reruns, and three shuffles finished with 643
+rows each. The USB sequence after startup was `RUN 24`, `RUN 524`,
+`SHUFFLE 1`, `ALL`, `ALL`, `SHUFFLE 3735928559`, and `SHUFFLE 1`.
+All six full batches had 228 exact matches, 143 timings in range, 262
+observations, one expected breakpoint and eight intentional manual skips.
+The established X7 boot-format difference at 139 remained. All six full
+batches agreed by test ID. Individual timing and observation samples varied.
+
+The tracked summary, first results page and ID 24 detail passed visual
+inspection. Their optical packets matched USB generations 1, 1 and 2.
+ID 24 measured 129 Count in its 129–130
+band and the targeted ID 524 run observed all four controllers. The raw
+receipts independently verified 30 refresh cohorts and
+54 IMEM cursor samples. The 54 graphics-yield
+drain brackets spanned 266,042–266,211 Count.
+
+An initial rebase still reproduced missing visible VI fetch after a warm
+run. Stopping active scanout during vertical blank and restoring menu
+scanout through a blank field preserved fetch in later batches. The
+menu now keeps processing USB while it waits for a free framebuffer.
+Warm paired case 753 reached 4,189 cycles and SW dirty case 719 reached
+9,007 cycles in landing controls. The bounds include these measurements.
+The failed controls and optical retry are retained with the qualification.
+
+Final USB text SHA-256
+`759e680a3c37e213c913552dcd063083d6f6e8ca193b8bbae9a125deb4ea963c`.
+Final raw USB SHA-256
+`0b065dfd7e53c72f4ac88bcd1d3a28d49c33ebdea750560af0cd41274365ec84`.
+
+### Pre-rebase controls
+
+This audit used the NTSC N64 with an Expansion Pak, EverDrive-64 X7 and
+four neutral controllers. The unchanged ROM `92ee0eff3dd48e2a20471f66dfafebd5301457bfec8b268427ed23d69a60a21f`
+reported 378 and 379 as timing tests at startup and as unscored observations
+on both `ALL` reruns. An initial `SHUFFLE 1` also reproduced the loss of
+visible-VI throughput at 854, 856 and 1022 and a P1 reset result that differed
+from the detected controller presence.
+
+Suspending menu scanout and switching H_VIDEO during vertical blank gave
+the paced FullSync fixture a consistent contrast. ROM
+`72043c7cf21470eb8e9e1b0ce4bcb129327a11d60a0925b98db4c05aa687d40c`
+kept both paced rows in range through the cold run, two `ALL` commands,
+and shuffles with seeds `1`, `3735928559`, and `1` again. The measured
+contrasts were 175,589–175,775 and 124,995–125,056 in quarter-Count
+units. The P1 reset case at 540 and controller-dependent overlap case
+at 389 still differed in shuffled runs. [Retained FullSync brackets](../../tests/fixtures/paced-blanking.json)
+
+The additional INFO preflight resolved both controller cases in the six
+batches of the more heavily conditioned ROM
+`c45b67ca2a8a0dd0a79f7ee63e9a6a0a8516d3aaa52b1e2c97a4f2d99d2bba84`.
+That ROM also tested a longer cache sample set and explicit per-fixture
+VI field setup. Its SW dirty timing reached 9,013 cycles and its paired
+contrast reached 3,619 cycles. Both failures are retained in the audit
+transcript (`d88e1d34ff58d225f0933eb4679a0b3c0d69c31c4a7f698657043711e4c97cec`).
+A holdout with the earlier cache and VI setup and the new INFO preflight
+still lost visible VI fetch in the second shuffled order. The fixture now
+starts from a full field with vertical fetch disabled. The SW dirty bound
+includes the observed 9,013 cycles and the two associated contrast bounds
+cover the new endpoint. The eight-sample dirty cohorts and their matched
+controls score the same instruction sequences.
+
+The final ROM `a4eda9d72f9d3b2c3591d518ef778a7e4dfa256dba0d080a113bd151b43ad13a`
+completed 643 rows in each of six batches with zero changed outcomes.
+The sequence was a cold startup, two `ALL` commands, then `SHUFFLE 1`,
+`SHUFFLE 3735928559` and `SHUFFLE 1`. Each batch had 228 exact matches,
+143 in-range timings, 262 observations, one expected BREAK and eight
+manual-test skips. The known X7 boot-format difference at 139 remained.
+Individual timing and observation values varied. The six SW dirty medians
+were all 9,012 cycles, and the paced FullSync medians independently
+reconstructed from the USB brackets. The console powered off and the
+neutral controller fixture was restored after the audit.
+
+Final USB text SHA-256
+`d270e46a1816704a0a3c7152dfbf533215e414407712181abd9ba6d48d0b68ea`.
+Final raw USB SHA-256
+`2d1712226f620285a81d72ca91fbcd3a9401be52709d3256b80378ffd3ed414c`.
+
+## Legacy ROM CRC compatibility
+
+The CRC and video decoder commits (`d39e524`, `27c618a`) were checked on
+the NTSC N64 with Expansion Pak, EverDrive-64 X7 and four neutral controllers.
+ROM SHA-256 `0bcd0fa50775f78f65a1fb9e199be20588e757760c81c2a8f279dd4b2c78f3e1`;
+CRC1/CRC2 `6E523B9C` / `3B945EF2`. Clearing those eight header bytes
+reproduces the preceding qualification ROM, `4fdf7e75…99d725`, exactly.
+
+After 5.025 seconds powered off, the full batch completed 561 tests:
+197 exact matches, 130 timings in range, 231 observations, and one expected
+breakpoint. Only the established X7 boot-format difference (139) and early
+controller-fixture INFO timing (539) remained. There were no skips, missing
+observations, unexpected faults or pending rows. USB reruns of 24 and 524
+completed, and all three refreshed screenshot packets matched their USB
+generations. The report transferred in 0.289 seconds. The successful capture
+used a 125-second report window; the initial 35-second attempt
+received no report. The console was powered off and the neutral fixture
+restored after each attempt. This verifies X7 boot compatibility; the older
+EverDrive's CRC warning still needs confirmation on that device.
+
+## Data Matrix photo mode
+
+Photo mode was integrated on top of `b2da612` using the
+[pinned libdragon SDK](../development.md#build-locally), with full startup batches and no
+excluded test IDs. ROM SHA-256
+`92309c083472bb32adbe17f2a3cc1686b607e245f34b64fc4940174a2d1ba6e7`.
+
+An NTSC N64 with an Expansion Pak and EverDrive-64 X7 cold-booted this ROM
+from volatile USB after 5.030 seconds powered off. The Teensy fixture
+provided neutral input on all four ports. The full batch completed **553
+rows**: 197 exact matches, 122 timings in range, 231 observations and the
+expected breakpoint. The X7 VI-format difference at ID 139 and the replay
+board's early port 2 INFO timing at ID 539 were the only exceptions.
+ID 539 measured 77,415 Count against its unchanged 77,570–77,826 range.
+There were no skips, pending rows, unexpected faults or missing observations.
+
+### Controls and screenshots
+
+Controller movies exercised C-right on the summary, right twice to enter
+and advance result pages, C-right to restore the regular view, and left to
+return to the first result page. Photo mode held each page while paused.
+The regular list and timing views put the guides at y=145, 156 and 167,
+below the last result row and above the binary grid. All six corrected
+640×480 captures were visually inspected, including the guide spacing.
+
+The ordinary summary, results page 1 and CPU 24 detail packets decoded with
+the existing optical-grid reader. The photo summary and result pages 1–2
+decoded with ZXing-C++ from both the raw OBS frames and the corrected images.
+Every decoded generation, summary count and result field matched USB.
+The summary and result screenshots show generation 1; the timing detail
+shows generation 2. USB reruns of CPU 24 and SI 524 both completed and
+published complete 553-row reports.
+
+The cold USB report contained 50,674 text bytes and transferred in
+0.256 seconds. `tools/check_text.py --rows 553
+--allow-everdrive-boot 139` reports only the previously documented ID 539
+fixture timing on all three generations. The saved verifier independently
+requires that exact exception set and checks every screenshot packet.
+No test expectations were relaxed. The queue completed normally after
+powering off and restoring `ed-neutral.m64`.
+
+### Retained evidence
+
+[Provenance and decoded packets](../photo-mode-validation.json) record the ROM
+and screenshot hashes, source and SDK revisions, batch counts, fixture
+exceptions, USB round trips and the durable archive location. The archive
+under `~/Library/Developer/Accu64Validation/runs/92309c083472bb32adbe17f2a3cc1686b607e245f34b64fc4940174a2d1ba6e7/`
+contains the ROM, ELF, raw USB text and wire stream, original and corrected
+captures, controller movies, capture runner and verifier.
+
+All 16 host tests pass, including independent C-encoder/ZXing round trips,
+synthetic rotation, perspective, blur, localized damage and CRC rejection.
+This qualification covers console video capture frames; camera photographs
+of physical displays and emulator comparisons were not qualified here.

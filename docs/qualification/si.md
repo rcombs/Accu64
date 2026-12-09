@@ -1,0 +1,1045 @@
+# Serial Interface qualification
+
+[Qualification overview](../qualification.md) · [Test documentation](../si.md)
+
+## Four-port short Joybus replies
+
+The authored standalone ROM SHA-256 is
+`1027afaffcd1bad896dce08c68487141faf7069b0678025f0d58b5002a884a88`.
+Four independent NTSC boots used direct SummerCart64 and an RX2
+controller fixture with all four standard pads detected. The two
+sequences used the same ROM, command list and literal reports. Each
+started with a full seed and a shared P3-short exchange. The final
+exchange shortened P1 through P3 and optionally P4. A separate
+one-pad cold boot detected mask `01` and stopped after INFO.
+
+The table gives conservative Count brackets from the RD64B write
+to the target's first raw MI.SI. Deltas subtract interval endpoints.
+
+| Capture | Three short | Four short | Four minus three |
+| --- | ---: | ---: | ---: |
+| N64 pair A | 63,624–63,674 | 66,166–66,215 | +2,492…+2,591 |
+| N64 pair B | 63,631–63,680 | 66,143–66,194 | +2,463…+2,563 |
+| Mupen64Plus, selected objects | 64,002–64,019 | 2,293–2,310 | −61,726…−61,692 |
+| ares, selected objects with host width admission | 63,988–64,045 | 56,383–56,440 | −7,662…−7,548 |
+
+Against the union of both hardware boots for each arm, the signed
+MI.SI errors for Mupen are +322…+395 and −63,922…−63,833 Count.
+For ares they are +308…+421 and −9,832…−9,703. The target BUSY
+clear is retained independently. Its hardware envelopes were
+63,624–63,680 and 66,166–66,225 Count, respectively.
+
+The four-port replays all matched the complete PIF packets.
+The first three ports retained fourth bytes `31/42/43`. In the
+matched full-P4 arm, P4 received `D4` with flag `04`. In the
+four-short arm, P4 retained `64` with flag `44`. The guarded RDRAM
+buffers and SI acknowledgements passed. The board's width counters
+and literal report receipts were verified separately from the
+guest readback. The native manifests are `65cc6ff2` (Mupen64Plus)
+and `07cf6be8` (ares). The ares four-short replay changes only
+host admission of the width schedule.
+
+The external same-ROM fixture measured 64,398–64,434 Count with
+three short replies and 66,973–67,009 with four, for +2,539…+2,611.
+An additional published four-short packet measured 67,039–67,075.
+Those packets use a different input tape and timing observer.
+Their native four-short brackets were 2,288–2,307 for Mupen
+and 56,393–56,433 for ares. The tests observe SI and PIF directly.
+Stock audio and graphics scheduling remains unobserved here.
+
+The archive under
+`Accu64Validation/runs/1027afaffcd1bad896dce08c68487141faf7069b0678025f0d58b5002a884a88/`
+preserves the authored ROM, raw hardware and emulator records,
+the external evidence, and absolute and signed timing results.
+
+[Fixture and decoder](../si.md#short-joybus-read-replies)
+
+### Mixed-width Joybus READ with a common final packet
+
+The existing short-reply ROM `1027afaf…` ran the new tape in
+four independent cold direct SummerCart64 NTSC boots, with two
+reciprocal pairs. Each boot detected four standard controllers
+and independently verified the RX2 counters and literal reports.
+The compared middle READs are 4/4/3/4 and 4/4/3/3. The final
+READ is 3/3/3/3 in both arms and produced the same 64 PIF bytes
+in every capture. P4 retained the seed's fourth byte `54` in
+mask `0xC`. The two middle packets differed only in its receive
+flag, `04` or `44`.
+
+| Capture | Mask `0x4`, raw MI.SI Count | Mask `0xC`, raw MI.SI Count | `0xC` minus `0x4` |
+| --- | ---: | ---: | ---: |
+| N64 pair A | 58,498–58,548 | 61,066–61,118 | +2,518…+2,620 |
+| N64 pair B | 58,509–58,558 | 61,041–61,090 | +2,483…+2,581 |
+| Mupen `4ed92d59` | 58,953–58,970 | 2,293–2,309 | −56,677…−56,644 |
+| ares `7e095cd1`, host width admission | 58,926–58,985 | 56,391–56,450 | −2,594…−2,476 |
+
+The checker uses the union of the direct-console brackets for
+each mask and also scores their signed contrast. BUSY clear is
+recorded independently. Both native pairs matched all PIF,
+guard and ACK checks and missed the mixed-width timing grade.
+An ordinary four-pad boot completed all six SI operations and
+reported a shortened-width skip. The archived one-pad control
+still passes its INFO checks and reports its detected mask.
+
+The independent SC64 probe measured 59,334–59,370 Count for
+mask `0x4` and 61,829–61,867 for `0xC`. It uses its own tape
+and observer. The Accu64 archive supplement at
+`Accu64Validation/runs/1027afaffcd1bad896dce08c68487141faf7069b0678025f0d58b5002a884a88/mixed-0c/`
+preserves both sources of evidence, the raw RX2 and USB captures,
+and the exact native comparison.
+[Mixed-width fixture and decoder](../si.md#mixed-widths-with-a-common-final-four-short-read)
+
+## EEPROM reply gap and packet shape
+
+The updated #585 passed two independent full cold NTSC N64 boots
+using an Expansion Pak, four neutral controllers, EverDrive-64 X7
+and libdragon `e356bf3f56f7`. The exact EEPROM-enabled ROM SHA-256
+is `a7dc3dae54d3b6cf1dc7f8dd12b96f857df59849d19d32866e222fc2a5b40485`.
+[Fixture](../si.md#cartridge-eeprom-write-timing)
+
+Each cold boot ran twelve single writes and the eight paced writes
+after explicit `RUN 585` selection. The forward and reverse matrix
+crosses three RD64B issue gaps with the original FE-trailer and
+zero-padded reply-slot FE packets. The same scratch block and
+replacement word were used throughout and the original word was
+restored between visits. All 40 timed writes returned raw `00`.
+
+| Requested gap, Count | Measured WR IRQ to RD issue | WR IRQ to RD IRQ | RD issue to RD IRQ | Padded minus trailer, RD issue to IRQ |
+| ---: | ---: | ---: | ---: | ---: |
+| 0 | 59 to 85 | 40,800 to 40,854 | 40,736 to 40,774 | −38 to +26 |
+| 8,192 | 8,221 to 8,247 | 40,802 to 40,855 | 32,576 to 32,613 | −37 to +26 |
+| 49,152 | 49,180 to 49,209 | 77,475 to 77,525 | 28,287 to 28,325 | −30 to +33 |
+
+The +8,192 Count delay changed the subsequent RD64B interval by
+−8,198 to −8,123 Count. The paired WR IRQ to RD IRQ change was
+−52 to +55 Count. The long wait still left about 28,300 Count between
+RD64B issue and raw MI.SI. All three packet-shape contrasts overlap
+zero at the sampling resolution. The measurements bracket the X7
+transaction without identifying a programming-completion edge.
+
+All 24 single writes received ready status on their first status
+probe. The observed first-ready upper bounds were
+33,856 to 33,906 Count from the write RD64B IRQ. The unpadded
+status RD64B bracket was 29,804 to 29,962 Count. The paced
+series from the first WR64B issue through the final guest delay
+took 4,851,730 to 4,851,784 Count. Retail EEPROM remains
+unmeasured.
+
+The full 512 bytes of the dedicated save matched after reboot in both
+full runs and in the focused run. The mismatched-marker run skipped
+#585 and retained the full save. Every check used the appropriate
+named save and verified whole-image restoration without repair.
+Both full boots reproduced all 819 other results. All eight
+diagnostic configurations compiled. The host suite ran 75 tests
+with three skips and no failures.
+
+| Evidence | SHA-256 |
+| --- | --- |
+| First full raw USB | `e745d8835948e890198584d67878021dcb0f913266843974c6f98fd694a13040` |
+| Second full raw USB | `697fcedecae86f7bf021b174ac7f6f56643e3d659c06af39f7729922378dc0e5` |
+| Focused ROM | `305c9a29851e36bc1a44daf26d15605130334b3789bf4d542aba08b268db313f` |
+| Focused raw USB | `435c58ed399545fcede7c34e1bc7257c6ef57906b0face3eae2a74799cdf0793` |
+| Mismatched-marker raw USB | `bef4c8714b7d3d1dc2aefcf758fe25b7dee2c2adf8de32b25d806c46c4aec4ba` |
+
+The full and focused ROMs, raw brackets, signed contrasts and save
+verification are archived by full ROM SHA-256 under
+`Accu64Validation/runs`.
+
+### Direct SummerCart64 4K EEPROM control
+
+Two direct SummerCart64 cold boots of the exact X7-focused #585 ROM
+`305c9a29851e36bc1a44daf26d15605130334b3789bf4d542aba08b268db313f`
+passed the twelve single writes and the eight-write series. The
+NTSC N64 used an Expansion Pak and four neutral controller ports.
+The measured relay-off intervals were 5.030 and 5.025 s. Each run
+uploaded the dedicated 4K test seed by USB and independently read
+back all 512 bytes before boot and after the test. Both copies
+matched without repair.
+
+| Requested gap, Count | SC64 WR IRQ → RD issue | SC64 WR IRQ → RD IRQ | SC64 RD issue → IRQ | Same-ROM X7 RD issue → IRQ |
+| ---: | ---: | ---: | ---: | ---: |
+| 0 | 59…85 | 41,040…41,094 | 40,976…41,014 | 40,736…40,774 |
+| 8,192 | 8,221…8,247 | 41,042…41,131 | 32,816…32,889 | 32,568…32,614 |
+| 49,152 | 49,180…49,209 | 77,715…77,806 | 28,527…28,606 | 28,292…28,317 |
+
+The +8,192 gap shortened the SC64 RD interval by 8,099–8,197
+Count across both shapes. The paired WR IRQ to RD IRQ change
+spanned −51…+79 Count. Padded-minus-trailer differences included
+zero at all three gaps. All writes returned `00`, and all first
+status replies were ready `00 80 00` with no busy sample. The
+ready upper bounds were +34,091…+34,150 Count from raw write RD
+IRQ, compared with +33,856…+33,906 on the same-ROM X7 control.
+The eight-write SC64 series ran +4,291,337…+4,291,420 Count
+from first WR issue to last raw write IRQ, compared with
++4,289,217…+4,289,243 on X7. Through the final status IRQ it
+took +4,887,160…+4,887,338 versus +4,884,800…+4,884,825.
+
+A separate two-boot SC64 control used ROM
+`4f896e196e0b225386e33447f27ea2a669fccafbf970d5a2a6ad164f025eb661`.
+It sends the libultra-style `00000000ff010300fffffffffe` status prefix
+and reply-slot FE on the paced writes. Single-write gaps still cross
+both packet shapes. All writes and whole-save restoration passed.
+The status WR IRQ→RD issue bracket was 59…171 Count and WR
+IRQ→RD IRQ was 30,720…30,810. The RD issue→IRQ bracket was
+30,572…30,730 versus 30,044…30,261 on the unpadded SC64 control.
+The upper readiness bounds were +34,618…+34,680 Count. The paced
+series took +4,291,323…+4,291,360 through the final write IRQ and
++4,888,155…+4,888,240 through the final status IRQ.
+
+These flashcart observations bracket SI service and the latest
+observed ready reply. The EEPROM programming-completion edge and
+retail EEPROM timing remain open. Both ROMs, the four SC64 wire
+captures, the same-ROM X7 evidence, and signed comparisons are
+archived under the focused ROM SHA-256 in `Accu64Validation/runs`.
+
+## Cartridge EEPROM write timing
+
+ID 585 passed on three independent cold NTSC N64 boots with an
+Expansion Pak, EverDrive-64 X7, four neutral controllers and libdragon
+`e356bf3f56f7`. The exact EEPROM-enabled ROM SHA-256 is
+`a16b67af95a1a84e89e3d99641e6d2bfee5cdbd92913cf68f2eb40c00090ffcb`.
+[Fixture](../si.md#cartridge-eeprom-write-timing)
+
+Each boot accepted three single 8-byte writes and an eight-block series.
+All 33 timed writes returned raw `00`. The first status reply after
+all nine single writes was `00 80 00` (4K, ready). The guest issued
+that status command +757 to +808 Count after the raw write
+RD64B IRQ. The first ready reply supplies upper bounds of
++33,854 to +33,904 Count from that IRQ. No reply showed busy.
+The probe leaves readiness before the first sample unresolved.
+
+| Interval | Physical bracket, CP0 Count |
+| --- | ---: |
+| Write WR64B issue to raw MI.SI | +2,300 to +2,938 |
+| Write RD64B issue to raw MI.SI | +40,716 to +40,821 |
+| Status WR64B issue to raw MI.SI | +2,317 to +3,129 |
+| Status RD64B issue to raw MI.SI | +29,852 to +29,938 |
+| Paced series first WR64B to last raw write IRQ | +4,289,197 to +4,289,234 |
+| Paced series through final 12 ms delay | +4,851,864 to +4,851,878 |
+| Paced series through final status IRQ | +4,884,882 to +4,884,931 |
+
+All eight scratch blocks and both guards matched after restoration.
+The host independently verified all 512 bytes of the named X7 save
+before and after each cold boot, with no repair. A separate cold
+control with a mismatched trailing marker skipped the write and kept
+the full save unchanged. The regular batch skipped #585 and each
+explicit `RUN 585` returned MATCH. Boots one and three preserved
+all 818 prior outcomes. The second
+cold batch also recorded a #1147 force-only color discrepancy
+before any EEPROM writes. The returned word was `03810381`. The
+qualified word is `0B830381`. That visit passed the RDP timing,
+depth and guard checks. #1147 matched on a cold comparison boot
+of the prior ROM and on its targeted rerun. All eight build
+configurations compiled. The host suite ran 75 tests with three
+skips and no failures.
+
+These results characterize the X7 EEPROM backend. A retail EEPROM
+cartridge was unavailable for qualification. The one-field SM64
+save-path difference remains separate from these device measurements.
+
+| Evidence | SHA-256 |
+| --- | --- |
+| First cold raw USB | `25b7a012346e3459d4ede6fed029e2416fc7f9ccfdfb68b67df58de766abb15c` |
+| Second cold raw USB | `5f62dfd3a0efabb21828004a6bab1dc10beff6f4e7021b565086c4b9550c8200` |
+| Third cold raw USB | `848d64536179bb5e7bc20b02bd2099b5db2cf0134ec55122153a00eea3ffb502` |
+| Prior ROM #1147 cold comparison and rerun | `aab6c115c32c32ad1b063f5fde761c283bf5a7a4b3bf44461de258d5303857d5` |
+| Mismatched-marker raw USB | `3704c9f349476bc68958cd26e1718274f7fbd1fbca111a30c29c33cc50c64464` |
+| 512-byte seed and restored save | `7ab9236af4a722898e5c23fee7acc9069681d0c138798a54fafc15a2295c7b8c` |
+
+The exact ROM, raw captures and verification scripts are archived
+by ROM SHA-256 under `Accu64Validation/runs`.
+
+## SI publication after RSP BREAK
+
+ID 1042 matched all 48 trials on two independent cold NTSC N64
+boots and their targeted USB reruns. The console used an
+Expansion Pak, an EverDrive-64 X7 and libdragon `e356bf3f56f7`.
+One boot detected four neutral controllers and the other detected
+none. The exact ROM SHA-256 is
+`d0d63d73ee463837e4abcbcc03e18d990f1ee5c4696703ea360dff9fe60dc944`.
+[Fixture](../si.md#si-publication-after-rsp-break)
+
+The halted arm asserted raw MI.SP with HALT, BROKE and DMA_BUSY set.
+Early SI publication and raw MI.SI then occurred while those three
+SP status bits were still set. Both modes copied the exact new
+packet, including marker `34026282` and P1 word `00000000` for
+four neutral controllers or `FFFFFFFF` for the no-wire packet.
+Late SI publication updated backing RAM after DMA drain. Both
+modes retained marker `34023141` and P1 sentinel `6C334812` in
+IMEM. The disjoint control retained the old packet in both places.
+Final IMEM, SI guards, terminal PC and raw interrupt ACK matched.
+
+The signed intervals include the CPU observation aperture. The
+fixture samples SP_STATUS during the transfer and reads IMEM and
+SP_PC after drain.
+
+| Controllers | RSP | SI schedule | DMA drain minus raw MI.SP, Count | New backing word minus DMA drain, Count |
+| --- | --- | --- | ---: | ---: |
+| Four | Running | early | −144 to +144 | −35,060 to −34,721 |
+| Four | Running | after-drain | −155 to +155 | +87,319 to +87,710 |
+| Four | Halted | early | +69,972 to +70,282 | −35,791 to −35,398 |
+| Four | Halted | after-drain | +68,545 to +68,850 | +87,325 to +87,707 |
+| None | Running | early | −145 to +145 | −34,165 to −33,654 |
+| None | Running | after-drain | −143 to +143 | +38,546 to +38,891 |
+| None | Halted | early | +70,134 to +70,430 | −34,631 to −34,253 |
+| None | Halted | after-drain | +68,535 to +68,881 | +38,549 to +38,891 |
+
+The cold and targeted batches retained #1041 and the prior
+815 test outcomes for the corresponding controller profiles.
+The calibration build placed #1042's trace allocation before the
+fixed RDRAM reservation for #1036. The final build allocates the
+trace after those reservations. An intermediate cold boot exposed
+a #394 initial FULL reading that the confirming SP_STATUS read did
+not reproduce. The observer now continues until both reads agree.
+A #1137 later retry sampled CURRENT `270118` and STATUS `170`.
+Its retry check admits the observed TMEM_BUSY bit and preserves the
+exact fast-pair check. Both earlier rows matched on the final ROM.
+
+All eight diagnostic build combinations compiled. The host suite
+ran 75 tests with three skips and no failures. Qualification used
+raw USB.
+
+| Evidence | SHA-256 |
+| --- | --- |
+| Four-controller raw USB | `ef0901eccc36221aeff127a643ad7747d7db9c4f0928c554d1d637c1516cc4e7` |
+| No-controller raw USB | `de1a9923f76ba0947ace98439ea6d2595cbf2e8fd86f37da0f62a463a29ff4cc` |
+| Offline progressive Mupen game receipt | `f89f9c6fcfbaf600661cd6a531bb3d8ebb3c40148f2a7909fcf8361b6238978c` |
+
+The exact ROM, captures and all signed intervals are archived by ROM
+SHA-256 under `Accu64Validation/runs`.
+
+## SI publication at a later SP source row
+
+ID 1041 matched all 48 trials on two independent cold
+NTSC N64 boots and their targeted USB reruns. One boot
+detected four neutral controllers. The other detected
+none and issued real SI writes and reads with a no-wire
+PIF packet. The exact ROM SHA-256 is
+`efb0469de3c3846c97d5a9950252fe0f9912a9e9f3c7112bb1c2017c18a3dc8a`.
+The console used libdragon `e356bf3f56f7`, Expansion Pak
+and EverDrive-64 X7. The independent #388 control also
+matched in all cold and targeted runs. An intermediate
+cartridge captured 72 more passing #1041 trials on three
+cold boots and their reruns. Its loadable segments differ
+only in the revision label and one #1155 scoring immediate.
+The table combines all these passing #1041 trials.
+[Fixture](../si.md#si-publication-at-a-later-sp-source-row)
+
+The guest schedules fresh WR64B upload and RD64B read
+as one transaction. An intermediate no-controller build
+staged WR64B before the intended late schedule. The new
+backing word appeared 4,012–7,051 Count before the intended
+crossing despite a later RD64B. The final guest records
+the fresh upload and both completion observations.
+
+The selected 64-byte packet occupies row 64 of an authored
+120-row wrapping read. The CPU separately brackets the
+first new marker in backing RAM, raw MI.SI and the SP
+cursor moving past the marker parcel. All three SP samples
+show DMA busy and matching source/local progress. The
+signed intervals include the CPU observation apertures.
+
+| Controllers | Bank | SI schedule | New word minus crossing, Count | Raw MI.SI minus crossing, Count | SP row at publication |
+| --- | --- | --- | ---: | ---: | ---: |
+| Four | DMEM | disjoint | −27,908 to −27,101 | −27,772 to −26,875 | 14 |
+| Four | DMEM | early | −18,610 to −17,826 | −18,475 to −17,614 | 31 |
+| Four | DMEM | late | +14,617 to +15,294 | +14,735 to +15,525 | 91 |
+| Four | IMEM | disjoint | −27,938 to −27,084 | −27,810 to −26,882 | 14 |
+| Four | IMEM | early | −18,474 to −17,592 | −18,345 to −17,362 | 31 |
+| Four | IMEM | late | +12,385 to +15,357 | +12,576 to +15,558 | 85 to 91 |
+| None | DMEM | disjoint | −27,924 to −27,078 | −27,794 to −26,823 | 13 to 14 |
+| None | DMEM | early | −18,487 to −17,726 | −18,357 to −17,516 | 31 |
+| None | DMEM | late | +15,269 to +15,988 | +15,396 to +16,192 | 92 |
+| None | IMEM | disjoint | −27,798 to −27,043 | −27,669 to −26,840 | 14 |
+| None | IMEM | early | −18,397 to −17,709 | −18,270 to −17,512 | 31 |
+| None | IMEM | late | +13,424 to +16,182 | +13,609 to +16,372 | 87 to 93 |
+
+The DMEM resident word was `34021947`. The early DMEM
+runs read the published marker `34026282` and the exact P1 word
+from that packet. P1 returned `00000000` with four neutral
+controllers and `FFFFFFFF` in the no-wire packet. Late
+and disjoint arms read `34023141` and the original sentinel
+`6C334812`. On the instruction path the same resident,
+new and old instructions yielded `1947`, `6282` and `3141`
+when executed. The terminal-bank checks account for the
+DMEM witness stores. Banks, cursors, packet guards and
+acknowledgements all passed.
+
+The initial calibration read the row marker close to
+the cursor crossing. It could still observe the preceding
+row. The scored fixture samples after another 1,024 bytes
+of cursor advance and brackets the read or call before the
+corresponding slot in the next row. Timing uses the authored
+transfer and measured SI schedule. The separate Mupen v27
+game receipt motivates the two orders.
+
+On the intermediate ROM, #1155 observed two otherwise
+valid successor raw-DP brackets at +169 to +196 and
++162 to +207 Count. The final ROM admits +88 to +224
+Count. #1155 matched in both cold batches and the
+dedicated no-controller rerun. The four-controller third
+USB selection timed out during transcript export. The
+#1041 and #388 selections had already completed.
+
+The four-controller batch reproduced all prior outcomes. The
+no-controller batch used the established absent-port timing ranges
+and skips, with the known X7 #139 difference in both.
+All eight diagnostic build combinations compiled.
+The host suite ran 75 tests with three skips and no
+failures. Qualification used raw USB.
+
+| Evidence | SHA-256 |
+| --- | --- |
+| Four-controller boot A and USB selections | `50ffff8afb0b0ee69f749239d23f2df5d5f6f3407afbe5196bf912a76cd2cea9` |
+| No-controller boot and USB selections | `14386cfee18dc5e92a9987dc2ef33737110c1d474765d173ec3d9e8fb585275a` |
+| Prior-equivalent four-controller boot A | `f29de4898ee919f88a5132eb402c4060c0ea65c84fa7ee4e66f3fe580dd07f79` |
+| Prior-equivalent four-controller boot B | `13ba5831974720f16ccdbf3af9d706bd7ea8be7f027314aa99df01509f6f3305` |
+| Prior-equivalent no-controller boot | `44fb459fc9400cbfba7c7360987792fe8780db20a07053b7af251e96e5b0ffeb` |
+| Initial calibration, including preceding-row captures | `d5a25e716290c48e624ed7269a512406fcb638eeefdf0af3a7a5cdff71f54ffa` |
+| No-controller staged-upload calibration | `d595cbb95ba1721baee26214b8b4f1f63db7ce502863f7ee8173db635b22a292` |
+| Exact offline Mupen game receipt | `e162f0748a30004676e27f279650d070c3c6d5bdbcd15cc9c3bf498d68ecb105` |
+
+The exact ROM, raw captures and verified signed brackets
+are archived by ROM SHA-256 under `Accu64Validation/runs`.
+
+## SI completion ownership
+
+ID 559 passed all 12 direct-store and restore trials in targeted
+USB selections after two independent cold NTSC N64 boots. The
+scored ROM SHA-256 is `099a774b8ea0107fb1e5c925f3c2fab83f5d82d9c6bb544808f9a4a22508a482`.
+The console used libdragon `e356bf3f56f7`, Expansion Pak, EverDrive
+X7 and four neutral controllers. The on-demand sequence stays
+outside the cold batch. [Fixture](../si.md#direct-pif-write-completion-ownership)
+
+The adjacent write preserved `5AC2B83D` in word one, like the
+single-store control. The separated store wrote `A53D47C2`.
+Both immediate busy rejection and later ownership have separate
+checks. All arms observed the hardware WR64B raw IRQ and restored
+all 16 words. There were zero extra IRQs in the 131,072-Count
+masked window after final ACK.
+
+The signed brackets below use each WR64B write as origin. Each
+difference pairs two arms in the same reciprocal order.
+
+| Arm | WR64B idle | First raw MI.SI | Idle minus single | IRQ minus single |
+| --- | ---: | ---: | ---: | ---: |
+| Single | +2,645 to +2,907 | +2,645 to +2,907 | Reference | Reference |
+| Adjacent | +2,735 to +2,844 | +2,735 to +2,844 | −149 to +177 | −149 to +177 |
+| Idle and ACK | +2,758 to +2,907 | +2,758 to +2,907 | −149 to +199 | −149 to +199 |
+
+The motivating Mupen v27 receipt uses `8C0C36C4…`. Its
+instrumented base path accepted overlapping direct writes,
+then retired a later restore and delivered a stale IRQ with
+Joybus idle. The busy-rejection trial rejected the later
+`A53D47C2` store and finished without the late-handler crash.
+The new #559 qualification uses its own ROM and timings.
+
+## Rapid controller polling and optional SI fixtures
+
+The new SI cases passed original-console holdouts on three NTSC cold boots
+with an Expansion Pak, EverDrive-64 X7 and four Teensy responders. The
+scored ROM is
+`5ee840f80a15b2e545d0d705cde4e973d5bdbe6c7d1e8a9e44a5d261fb018c71`,
+build label `648da52`, using libdragon `e356bf3f56f7` on main `d52861a`.
+The default image remains equivalent apart from the displayed Git label.
+[Cases, calibrated bounds and complete qualification](../si-fixtures.md#landing-on-current-main)
+
+All five rapid-polling cases passed startup, two ordered reruns and three
+shuffled batches with nonneutral sticks. Settled INFO preflights also
+removed the #529 transient-absence mismatch seen in the earlier shuffle
+controls. The on-demand checks passed both unchanged short-cell profiles,
+all 15 2.3 µs presence masks, partial-population 3 µs requests, individual
+ports, neutral data, CRC32 replies, RX bounds and missing-fixture controls.
+There are 59 complete 794-row reports; two incomplete USB reports were
+excluded and their checks replayed with the corrected local capture helper.
+
+The whole suite is not clean: #139 and #544 remain non-passing at startup;
+warm runs add resource skips #396/#1036, a #1292 cart-write difference and,
+in the two ordered reruns, #1137's first-extension pair failure. These
+issues remain visible to the checker and are not accepted as passes.
+OBS was unavailable. Standard Teensy firmware was restored after each job.
+All 75 host tests and each commit-boundary build pass, including individual
+AI-setup, CPU-traversal and frozen-RDP diagnostic builds. All fixed RDRAM
+fixture addresses are preserved. Firmware and hardware tools stay local.
+
+## SI, prior DP and the second VI notification
+
+ROM SHA-256 `b60ca1cb8ecca733224c02ed2e328e188c3fce7effa5d3be103499f71cce655e`,
+source `57909f3`, ran on two NTSC N64 cold boots with Expansion Pak,
+EverDrive-64 X7 and four neutral controllers. Both 678-row cold
+batches had 248 exact matches, 143 timings in range, 263 observations,
+one expected fault, the known EverDrive #139 difference and 22
+planned skips. #380, #1026 and #1033 matched. Both targeted #1033
+reruns matched. The optical report from boot A agreed with USB.
+The #24 rerun measured 129 Count and #524 detected four controllers.
+[Fixture](../si.md#si-prior-dp-and-the-second-vi-notification)
+
+A separate unscored console boot established the order before it
+was added to the guest assertion. The matched workload predicts
+VI 2 from the first raw VI and the immediately measured field
+period. It schedules raw SI about 1,300 or 24,000 Count before
+that edge using an independent SI latency measurement. The
+outstanding and drained schedules submit the same RDP END about
+1,850 or 32,000 Count before the predicted edge, respectively.
+The scored boots measured periods of 783,520–783,524 Count and
+SI read-to-raw-IRQ brackets of 55,958–56,086. The traces retain the actual per-arm SI write, END, raw VI
+and scheduled targets.
+
+| N64 arm | Raw MI.SI relative to VI 2, Count | Raw MI.DP relative to VI 2, Count | Second token |
+| --- | ---: | ---: | ---: |
+| Near SI, outstanding DP | −1,379 to −1,182 | +854 to +1,041 | 3 |
+| Near SI, drained DP | −1,363 to −1,195 | −29,277 to −29,163 | 2 |
+| Early SI, outstanding DP | −24,090 to −23,925 | +853 to +1,063 | 3 |
+| Early SI, drained DP | −24,102 to −23,875 | −29,308 to −29,174 | 2 |
+
+In all 48 scored trials SI was acknowledged before VI 2.
+In the outstanding arms, DPC_STATUS was `0E0` or `0E8` at
+that edge. The VI service found token 1 still in the mailbox,
+dropped token 2 and later posted token 3. The first take
+followed the DP ACK and initiated the wait that received token 3.
+In the drained controls DPC_STATUS was `080`. Both acknowledgements
+preceded the first take and the mailbox accepted token 2.
+All trials verified the controller reply guards, painted corners,
+terminal CURRENT and individual acknowledgements.
+
+Pinned ares matched. Its outstanding DP bracket was +1,533
+to +1,673 Count across the two SI phases, +470 to +820 Count
+against the physical envelope. Sealed Mupen64Plus v27 scored
+`0x00200020`. It raised DP at −1,833 to −1,765 Count in the
+outstanding arms, a signed difference of −2,896 to −2,618
+against the console. Its near SI completion stayed at −1,330
+to −1,242 Count in the outstanding arm. The mailbox accepted
+token 2 in all four arms. This is the ordering of the authored
+workload and its software consumer.
+
+| Source | Raw SHA-256 |
+| --- | --- |
+| Unscored N64 calibration USB | `799a5780b9e1b754a5017a4d83dd716566a210217708506293d6edf402aca95b` |
+| Scored N64 boot A USB | `678e249773851270cb3eeba9156fa11d048d628d95a59e6c34e231acb0987224` |
+| Scored N64 boot B USB | `094bebbb17a153c0eb25e49873b3e805be2fbf08b5b6233f876d6a518284790c` |
+| Pinned ares trace | `2bcd35af9091ed10c63c2494d56ead4390c9c90bd6c66b373c164e2c0461dd9d` |
+| Sealed Mupen64Plus v27 trace | `d8b4d0d39e726d29828b45580dbeabafb9224b1fce1b9a20cd30b6ed1ce91732` |
+
+The exact ROMs, original unscored source patch, raw packets,
+pinned component hashes and signed brackets are archived by ROM
+SHA-256.
+
+## Multi-port SI burst timeline
+
+ROM SHA-256 `9dcf335b0ab8cb9a8ca58f5d3b92f437dd0a10c6e9fab6048489b761f442a013`, source `15b8a93`,
+ran on two NTSC N64 cold boots with Expansion Pak, EverDrive-64 X7
+and four neutral controllers. Each 662-row boot had 239 exact matches,
+143 in-range timings, 262 observations, one expected fault,
+the known EverDrive #139 difference and 16 planned skips.
+IDs 552–558 matched in both cold batches and in targeted USB runs.
+Boot A supplied the tracked screenshots. Their optical packets were
+verified against USB generations 1, 1 and 2. USB #24 measured 129 Count
+and #524 reported all four ports.
+
+The four-pad runs detected mask `F` in every arm. The commanded masks
+were `0/1/3/7/F/1/F` in test order. The final READ replies were neutral,
+the reset replies carried the standard controller ID, and
+168 of 168 trials witnessed the ordered first-new/last-old split.
+Both endpoint and full-scan traces retain Count brackets, sampled
+BUSY and READ_PENDING, and the cursor and raw MI.SI through ACK.
+[Fixture](../si.md#si-read-burst-timeline)
+
+
+With two pads connected, #554 also matched and recorded
+a first-to-IRQ endpoint bracket of 1,068–1,480 Count. #555,
+#556 and #558 skipped for insufficient ports.
+
+With three pads connected, #555 matched and recorded a
+first-to-IRQ endpoint bracket of 1,077–1,625 Count. The four-port
+cases skipped for insufficient ports.
+
+The endpoint-observer bounds below combine the two four-pad boots and
+targeted runs. Times are CP0 Count from RD64B, with signed differences
+formed within each trial. The full-scan observer and individual
+samples are retained in the archive.
+
+| ID | Command | First data | Last data | Raw MI.SI | First data to IRQ | Last data to IRQ |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| #552 | No wire | 29,657–29,977 | 30,961–31,483 | 30,859–31,365 | +1,070 to +1,648 | -547 to +344 |
+| #553 | READ 1 | 41,817–42,148 | 42,920–43,726 | 42,979–43,554 | +1,052 to +1,623 | -555 to +347 |
+| #554 | READ 2 | 53,957–54,262 | 55,264–55,835 | 55,315–55,728 | +1,079 to +1,659 | -520 to +344 |
+| #555 | READ 3 | 66,061–66,417 | 67,389–67,973 | 67,218–67,869 | +1,044 to +1,627 | -572 to +320 |
+| #556 | READ 4 | 78,251–78,575 | 79,558–80,130 | 79,411–80,023 | +1,069 to +1,636 | -573 to +347 |
+| #557 | Reset 1 | 40,940–41,301 | 42,272–42,814 | 42,101–42,645 | +1,046 to +1,459 | -533 to +279 |
+| #558 | Reset 4 | 74,778–75,094 | 76,079–76,701 | 76,130–76,596 | +1,055 to +1,645 | -516 to +344 |
+
+Each added READ moved first publication later by
++11,799 to +12,514 Count and raw MI.SI by
++11,490 to +12,805 Count. These are conservative
+differences between endpoint bracket ranges. The first-to-IRQ ranges overlap
+for all seven cases. Last-data and IRQ brackets overlap, which limits the
+ordering claim at the final burst. The observers measure the CPU-visible
+budget from RD64B and do not timestamp the Joybus wire edges.
+
+The selected emulator replays used the same ROM and four neutral ports.
+Both the guest results and the two observer modes are preserved. The
+signed differences below use full-scan brackets, which continue sampling MI
+before first publication. Negative values are earlier than hardware.
+
+| Engine | ID | First data minus N64 | Last data minus N64 | Raw IRQ minus N64 |
+| --- | --- | ---: | ---: | ---: |
+| ares | #552 | -786 to +488 | -2,250 to -925 | -2,371 to -850 |
+| ares | #553 | -922 to +816 | -1,873 to -337 | -1,896 to -180 |
+| ares | #554 | -135 to +912 | -1,380 to -404 | -1,441 to -357 |
+| ares | #555 | +279 to +1,478 | -1,175 to -96 | -1,057 to +143 |
+| ares | #556 | +733 to +1,810 | -764 to +395 | -690 to +387 |
+| ares | #557 | -906 to +398 | -2,016 to -1,059 | -2,045 to -1,022 |
+| ares | #558 | -765 to +453 | -2,122 to -820 | -2,009 to -826 |
+| Mupen64Plus | #552 | -538 to +530 | -2,021 to -637 | -2,110 to -711 |
+| Mupen64Plus | #553 | -589 to +964 | -1,554 to +46 | -2,119 to -423 |
+| Mupen64Plus | #554 | +158 to +1,240 | -1,192 to -73 | -1,348 to -233 |
+| Mupen64Plus | #555 | +532 to +1,619 | -963 to +69 | -847 to +276 |
+| Mupen64Plus | #556 | +904 to +1,857 | -411 to +549 | -433 to +688 |
+| Mupen64Plus | #557 | -39,441 to -38,102 | -40,558 to -39,700 | -40,589 to -39,698 |
+| Mupen64Plus | #558 | -73,284 to -71,976 | -74,620 to -73,451 | -74,565 to -73,534 |
+
+ares returned `0xC0` for each burst case. The guest did not observe an ordered split or a busy intermediate cursor.
+
+Mupen64Plus returned `0xC0` for each burst case. The guest did not observe an ordered split or a busy intermediate cursor.
+
+| Source | Raw trace SHA-256 |
+| --- | --- |
+| N64 four-a USB | `605d3170829f3a5d1596e7fb95bff3a13699f9f0b8919c241f6cb48740fcc083` |
+| N64 four-b USB | `7d4dedae287fe12d6fd049f5bd72b34d6a8f17a18f26bd719e9b3f38c7beb9d4` |
+| N64 two USB | `07e0e5055a65cf66f42a23832a96a36022a331d70992acba41a16f47cd6477c7` |
+| N64 three USB | `1c12391f49c7633fcd468c9493b9f185581ef2add9c06b4cf4f8b346b4c028f4` |
+| ares RAM | `2c153ff25185b4cb8536752acb819cf7e1a265e139cee91b5842aff5a05742e7` |
+| mupen RAM | `194d20967ffcd71df4ad9396fa623750155a4d1dd48a670b72b8f828540dab5a` |
+
+The exact ROM, raw packets, timing brackets and verifiers are archived by ROM SHA-256.
+
+## SI read burst timeline
+
+ROM SHA-256 `b85d48f5d49cadfcda4be4881769067b7d46d98f9d6886af83340d9d718065d8`, source `ac9b1df`
+ran on two NTSC cold boots with Expansion Pak, EverDrive-64 X7 and
+four neutral controllers. Both 656-row startup batches completed
+with 233 exact matches, 143 timings in range, 262 observations, one
+expected fault, the known EverDrive #139 difference and 16 planned
+skips. Both targeted #552/#553 USB runs matched. The first boot
+supplied the tracked screenshots. Their optical packets matched USB
+generations 1, 1 and 2. USB #24 measured 129 Count and #524 reported
+all four controller ports.
+
+In 64 of 64 trials, including startup and targeted runs,
+the CPU read burst 0 as new before reading burst 7 still at its
+sentinel. With either command the cursor observations spanned
+every eight-byte offset from +0 to +56 across repeats. Intermediate
+offsets were visible with DMA_BUSY set and MI.SI clear. READ_PENDING
+stayed clear in the sampled intervals. The endpoints sampled after
+MI.SI matched the completed payload. Drain and ACK kept the terminal
+cursor at +56. [Fixture](../si.md#si-read-burst-timeline)
+
+The brackets give signed CP0 Count differences from the source
+observation to the destination observation. They include the guest's
+uncached reads and MMIO. The last data and IRQ brackets overlap, so
+the observed split after the first burst provides the stronger
+ordering witness.
+
+| Test | Observer | First change to last change | First change to MI.SI | Last change to MI.SI |
+| --- | --- | ---: | ---: | ---: |
+| #552 | Endpoints | +1,070 to +1,742 | +1,068 to +1,682 | -548 to +391 |
+| #552 | Full scan | +664 to +1,849 | +626 to +1,855 | -774 to +550 |
+| #553 | Endpoints | +1,020 to +1,719 | +1,063 to +1,628 | -565 to +347 |
+| #553 | Full scan | +327 to +2,028 | +396 to +1,944 | -898 to +734 |
+
+Both locked emulator builds ran the same ROM with four neutral ports.
+Each #552/#553 result was `0xC0` across eight trials, for the absent
+ordered split and intermediate cursor. The sampled cursor moved
+from +0 to +56. Their first post-IRQ endpoint reads returned the
+completed payload. The full sweeps also retained old data samples
+taken before the first MI.SI read. The separate post-IRQ reads order
+the two endpoints relative to that observation. #545/#546 returned
+`0x2000` on both locked builds.
+
+| Source | Raw trace SHA-256 |
+| --- | --- |
+| N64 boot A USB | `091b974a161575bdb15306d730886363e93036f49015a05b21e8beca9d7a328f` |
+| N64 boot B USB | `0c14111ccab76df16bed2c2a848762bebefe343887c51a4068ede0547c479254` |
+| Locked ares RAM | `fb6e1a2576e939adc8f0307d9a5cbebf5810ee95a63dc18de66fd3bb01995a3d` |
+| Locked mupen RAM | `418d2edb90e658fb7b63eab14d0e9f3d3ecb187a26efacf91458abdecebc9aa3` |
+
+The exact ROM, USB wires and emulator packets are archived by ROM SHA-256.
+
+
+## AI FIFO, prior DP and SI ordering
+
+Tests 1025 and 1026 were built from a source archive with the pinned
+libdragon SDK. ROM SHA-256 `d271a8a2d4587a7a52b11147cb36dcaa7793783262d22b57e445005ed853d87f`.
+The NTSC N64, Expansion Pak and EverDrive-64 X7 booted the same ROM
+with four neutral controllers and with all controllers absent. Both
+rows passed the full batches and targeted reruns. The 579-row
+four-controller batch retained the known X7 and controller-fixture
+exceptions at 139 and 539. All three corrected optical packets
+from the four-controller retry matched USB. A separate build measured the
+test 380 successor FullSync at 10,997–11,179 Count. Its upper
+acceptance limit is 11,500 Count to cover that observed spread.
+
+Both arms used the same AI queue and SI packet. Prior MI.DP was
+visible and separately ACKed before SI issue in the outstanding
+arm. The drained arms had no DP edge in the measurement window.
+The table retains launch-relative CP0 Count across three pairs
+from each cold batch and each targeted rerun.
+[Test schedule](../si.md#audio-fifo-prior-graphics-and-si-ordering)
+
+| Controllers | Prior DP | Raw DP | SI issue | Raw MI.SI | SI software service | Issue to raw MI.SI |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Four | Drained | — | 8,232–8,267 | 64,220–64,288 | 64,293–67,105 | 55,975–56,056 |
+| Four | Outstanding | 2,716–2,794 | 8,238–8,294 | 64,241–64,342 | 64,273–66,697 | 55,992–56,073 |
+| None | Drained | — | 8,232–8,265 | 55,206–55,254 | 55,284–58,398 | 46,949–47,014 |
+| None | Outstanding | 2,729–2,797 | 8,237–8,291 | 55,219–55,327 | 55,251–57,936 | 46,966–47,064 |
+
+Outstanding-minus-drained SI latency was −64 to +98
+Count with four controllers and −48 to +98 with none.
+Pinned Mupen v23 on the same ROM observed the outstanding DP edge
+at 0–132 Count and failed the qualified DP interval.
+The raw reports retain MI bits, both ACKs and the service brackets.
+
+Selected ares v15 reached all three pairs on the exact ROM after
+extending the host packet reader's frame limit. Its machine objects
+were the sealed versions. The raw outstanding DP bracket was
++3,436 to +3,472 Count, or **+642 to +756 Count** against the
+four-pad N64 envelope. The corresponding Mupen deviation was
+−2,794 to −2,584 Count. These signed bounds subtract the
+hardware upper edge from the emulator lower edge and the hardware
+lower edge from the emulator upper edge. Ares passed the guest
+assertion, and its paired SI latency difference (−58 to +58 Count)
+was within the hardware spread. The receipt SHA-256 is
+`a25610fc008d23bfba0d8fb77f1d9909cf01202318831639380f022098b37416`.
+
+### Y79 game observer controls
+
+The Y79 game observer on selected ares v15 and N64 used the same
+diagnostic ROM, controller movie and EEPROM seed. Both selected the
+lower audio list at `0x1d0500` with length `0x9e8`. At StartGo the
+N64 had prior graphics outstanding (DPC_STATUS `0x168`) and serviced
+DP at +19,953 Count. Ares started with DPC idle (`0x080`) and
+recorded no DP service through the sixth-VI freeze.
+
+| First PIF read | N64 | ares v15 |
+| --- | ---: | ---: |
+| Issue bracket from StartGo, Count | +91,173 to +91,174 | +61,472 to +61,473 |
+| SI callback from StartGo, Count | +155,559 | +125,775 |
+| Issue to callback, Count | 64,385–64,386 | 64,302–64,303 |
+| RSP PC at callback | `0xe8c` | `0x008` |
+| Kernel SP / DP deliveries through freeze | 4 / 2 | 2 / 0 |
+
+The decoded trigger bytes matched. The ares read issued about 29,701
+Count earlier, with only 83 Count between the midpoints of the two
+issue-to-callback intervals. The selected Mupen v23 comparison also
+showed DPC idle at StartGo and earlier SI issue, with a different
+audio bank. The hardware used an EverDrive warm launch and ares used
+a cold frontend boot. The matched bank and size leave the synthesized
+audio bytes and the earlier game execution open.
+
+These comparisons motivate both #1026 arms even when the audio bank,
+list length and decoded controller bytes match. The standalone guest
+fixes the AI FIFO, SI packet and SI issue schedule, and varies prior
+graphics state. Its acceptance
+windows use standalone N64 measurements. Game receipt SHA-256 values
+are `16a65b91f078befe6afbe62ddb7c08d4e03f5119052a8e98b50f3babf77c52cc`
+for ares v15 and
+`6288f2996386941b4fd59cd7416be692a374ea933a15a069203d75d1f1c240e4`
+for Mupen v23.
+
+## SP DMA progress and normal completion with an AI FIFO
+
+Test 1024 was integrated on top of `8b1294e` using the pinned libdragon
+SDK. The source archive build used the CRC1 identifier.
+ROM SHA-256 `d1bb19849ffec578e6be02b76519758f30e4548392eec046d62756abdd152b62`.
+
+The NTSC N64 with an Expansion Pak and EverDrive-64 X7 loaded the same
+ROM over volatile USB after 5.030 seconds off with four neutral
+controllers and 5.021 seconds off with none. The cold batch and
+targeted USB rerun contributed three pairs each per configuration.
+Rows 277–278 and 1020–1024 passed in both configurations.
+The four-controller batch completed 576 rows with 202 exact matches,
+140 timings in range, 231 observations and one expected breakpoint.
+The X7 format difference at 139 and early controller-fixture timing at
+539 were the four-controller exceptions. Only the X7 format difference
+remained in the no-controller batch. All three corrected optical packets
+matched USB.
+
+Both arms launched at VI halfline 192 with DPC drained. AI_LEN at
+launch was zero in the idle arms and `0x1f0` with
+the active FIFO. The FIFO remained busy and full at the fixed
+checkpoints. At MI.SI both SP status reads showed BUSY and the SP
+cursors matched progress inside the first descriptor. MI.SP came
+later with terminal status `0x301` and both payloads verified.
+Count brackets below include the polling interval. Payload progress
+is from the earlier source cursor in each bracket.
+[Test schedule](../si.md#sp-dma-progress-and-normal-completion-with-an-ai-fifo)
+
+| Controllers | AI | MI.SI | MI.SP | MI.SP minus MI.SI | DMEM bytes at MI.SI |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Four | idle | 57,026–57,227 | 73,491–73,925 | +16,362 to +16,758 | 381,440–382,616 |
+| Four | FIFO | 57,012–57,124 | 73,709–73,824 | +16,618 to +16,812 | 380,320–380,928 |
+| None | idle | 48,013–48,134 | 73,783–74,190 | +25,649 to +26,131 | 304,256–305,200 |
+| None | FIFO | 47,975–48,119 | 73,973–74,069 | +25,877 to +26,090 | 303,232–304,000 |
+
+| Controllers | AI | Bytes at +16,384 | Bytes at +32,768 | Bytes at +45,056 |
+| --- | --- | ---: | ---: | ---: |
+| Four | idle | 35,904–36,160 | 175,152–176,048 | 280,160–280,544 |
+| Four | FIFO | 35,776 | 174,896–175,280 | 279,552–279,680 |
+| None | idle | 35,904–36,160 | 175,152–176,048 | 280,160–280,544 |
+| None | FIFO | 35,776 | 174,896–175,280 | 279,552–279,680 |
+
+Paired FIFO-minus-idle shifts use the midpoint of each Count
+bracket. The SP completion shifts include both signs.
+
+| Controllers | MI.SI Count | MI.SP Count | MI.SP−MI.SI Count | DMEM bytes at MI.SI |
+| --- | ---: | ---: | ---: | ---: |
+| Four | −155.5 to +38.5 | −154 to +262 | +1.5 to +277 | −2,168 to −512 |
+| None | −67 to +0.5 | −132 to +224 | −132.5 to +291 | −1,712 to −560 |
+
+The pinned Mupen64Plus v23 binary set ran the same ROM in the
+packet harness with four neutral controllers. Launch AI_LEN was zero
+with AI idle and `0x1f8` with the FIFO active. Both AI arms reached
+the expected final payload and addresses. MI.SP preceded MI.SI.
+The halted SP was already at the second descriptor's terminal cursor
+at every fixed checkpoint and MI.SI. The signed deviation columns
+subtract the corresponding four-controller hardware brackets.
+
+| AI | Mupen MI.SI | SI deviation | Mupen MI.SP | SP deviation | SP−SI deviation |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| idle | 57,435–57,523 | +208 to +497 | 2,967–3,136 | −70,958 to −70,355 | −71,297 to −70,700 |
+| FIFO | 57,413–57,485 | +289 to +473 | 2,991–3,044 | −70,833 to −70,665 | −71,304 to −70,987 |
+
+Mupen manifest SHA-256 `a92e1843a9af1ded5c3de3e2a88e9b77343243e8000b2d2f361a9c8559400881`.
+Guest packet SHA-256 `09b9bff1c163b14edbb7539e89c9478d04fa1d4091818a8a167e296b1b4076be`.
+Four-controller raw USB SHA-256 `83d2c7c0d991ecfd91e3a1d0bfdfaec79da2f4d83a17fa514af0101fb5400150`.
+No-controller raw USB SHA-256 `5cae6b5367b39661a07df834f7014cf7d903e9bd7747f25acf17fdeca4db1291`.
+
+The stock-game event order motivated this controlled fixture. The
+b7-calibrated Mupen replay supplied two 17 ms SI approach holds at
+q2619 and q2623. The physical boot and the default Mupen replay used
+neither hold. The default replay preserved SP-before-SI ordering with
+the same ROM, movie, save, upper buffer, sampled VI position and idle
+DPC. All times below are launch-relative CP0 Count.
+
+| Stock-game run | Audio list bytes | Launch AI_LEN | First normal SP | First SI callback | SP at SI callback |
+| --- | ---: | ---: | ---: | ---: | --- |
+| N64 | `0xA28` | `0x120` | +252,721 | +142,873 | Running, DMA busy |
+| Mupen v23 default | `0xA58` | `0x128` | +15,173 | +130,356 | Halted |
+| Mupen v23 with progressive DMEM | `0xA58` | `0x128` | +138,365 | +124,252 | Running, DMA busy |
+| ares v15 default | `0xA58` | `0x120` | +187,890 | +125,168 | DMA busy |
+
+The progressive-DMEM trial used the same no-hold ROM, movie, save and
+StartGo snapshot as sealed Mupen. With the opt-in core change, the RSP's
+`RD_LEN=0xFFFFFFFF` was admitted at +14,316 Count from an idle DMA state
+as 256 rows of 4 KiB with `0xFF8` source skip. Progressive service was
+sufficient to move the normal SP event after the busy SI sample. The
+first normal SP was still −114,356 Count relative to N64, and the
+launch list size and absolute DMA progress differed.
+
+Default ares used no programmed approach holds or provisional paint
+deadline. It reproduced SI-before-SP ordering and the N64 launch AI_LEN
+with a different CPU-generated audio list. Ares used the lower buffer
+at `0x1D0500`, with its first malformed command at offset `0xD8`. The
+N64 used the upper buffer at `0x1D3700` with offset `0x1B8`. Both
+observed the operand `0x03103F7D`. Ares issued the 256-row wrapping read
+from `0x1D0F58` at +40,850 Count.
+
+The game intervals reflect different input lists and cannot calibrate a
+DMA rate. Matching AI_LEN alone leaves the audio task phase open. The
+opening retrace differences recur in the title and menu timing work,
+where their cause remains open. In both AI arms, test 1024 requires
+BUSY and matching source/local progress inside the first RSP-issued
+descriptor at MI.SI, followed by a separately acknowledged normal MI.SP
+after the short successor drains. Its signed timing ranges come from
+the standalone console captures.
+
+Observer receipt SHA-256 values
+
+- N64 `dc87da5d0200160d96420c6533d9beddcacbc3e3d29d007b3f30e312b48bcacd`
+- Mupen v23 b7-calibrated `1d46b231ac97abfec56ff1d9643c72a4daf43e3ded3649ab9f3b295ba9eedaad`
+- Mupen v23 default `fc0e448236affd03119f2ee633aebd132c69f4b346decf9e3905c9414a15600b`
+- Mupen v23 with progressive DMEM `8642663e334d4dd024b531d2e9aa7f671089efb7cfb7ea6c25f33784651e7af8`
+- ares v15 default `335920dead3e2c83920239252bb00c2c536c88016c13fb1d9c0c988d09162f6c`
+  with build ID `7c46c4f4d7287bce9ec8e1be819fec120ec5a2fcdf08d2b500cc743aa856bae0`
+
+## SP DMA progress at SI completion with prior RDP work
+
+Test 1020 was integrated on top of `961dfb7` using the pinned
+libdragon SDK. The source archive build used the CRC1 identifier.
+ROM SHA-256 `2ca572bf3794ccca66eb118edc6adfff76a9ac7a1bfeffa2b3544cb73c538134`.
+
+The same ROM cold-booted on the NTSC N64 with the Expansion Pak and
+EverDrive-64 X7 after 5.024 seconds powered off
+with four neutral controllers and 5.026 seconds
+with no controllers. Both full batches and targeted reruns passed
+1020. The four-pad run completed 572 rows with 198
+exact matches, 140 timings in range, 231
+observations and the expected breakpoint. The existing X7 boot-format
+difference (139) and early controller-fixture timing (539) were its
+only exceptions. The no-pad run had all 141 timings in range.
+Each boot’s three corrected optical packets matched USB.
+
+Each arm has six measurements per controller fixture, three during
+the cold batch and three in its targeted rerun. Event brackets are
+relative to SP release and include MI polling traffic. The RSP startup
+loop gives the old list time to finish while the ordinary SI transaction
+is underway. Both arms saw active first-descriptor progress at MI.SI
+and a later BREAK at the terminal second-descriptor cursor. The raw
+running SP PC varied on hardware. The halted BREAK PC, DMEM payload,
+RDP payload and controller guards agreed.
+[Test schedule](../si.md#sp-dma-progress-at-si-completion-with-prior-rdp-work)
+
+| Controllers | Prior list | SI trigger | MI.DP | MI.SI | SP BREAK | First SP payload bytes at MI.SI |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Four neutral pads | Drained | 1,027–1,098 | — | 57,041–57,160 | 74,762–75,062 | 382,744–383,384 |
+| Four neutral pads | Outstanding | 1,029–1,038 | 2,683–2,760 | 57,031–57,124 | 74,787–74,871 | 382,616–383,128 |
+| No pads | Drained | 1,027–1,098 | — | 48,014–48,116 | 75,043–75,345 | 305,456–305,968 |
+| No pads | Outstanding | 1,028–1,038 | 2,682–2,760 | 47,976–48,135 | 75,048–75,120 | 305,200–306,096 |
+
+| Controllers | Outstanding minus drained SI latency, Count | Outstanding minus drained first SP payload, bytes |
+| --- | ---: | ---: |
+| Four neutral pads | −55.5 to +44.5 | −768 to +384 |
+| No pads | −43.5 to +82.5 | −640 to +640 |
+
+Selected Mupen v23 ran the same synthetic ROM with four full-width
+neutral replies and passed the controller and payload controls.
+In the outstanding arm DPC was already at terminal CURRENT with
+STATUS `0x80` and MI.DP set at launch. It observed BREAK at
+2,980–3,256 Count and SI at 57,428–57,544 Count.
+Its SI snapshot had SP_STATUS `0x43` and SP_DRAM_ADDR
+`0x245fe0`, the terminal second-descriptor address.
+
+The separate game observer paired the exact diagnostic ROM
+`7c7521c3feb32afb22f064eebc0896159bf3b1cc0777aae9cbdfe5acb8b55e96`.
+On N64, old DP was delivered at +14,970 Count, SI at +154,546
+with the first SP transfer in progress at `0x316780` and PC
+`0x484`, and an
+unregistered SP BREAK at +255,655. The v23 replay began with
+DPC already drained and saw the second transfer's terminal address
+`0x5355a0` and PC `0x334` at its earlier SI callback (+129,225).
+Both endpoints
+were poll 3906 on all four controllers. The stock BREAK instruction
+and the sources of its device timing divergence remain open.
+Receipt SHA-256 values are
+`52b616a0008e904cbd3cf6c8b02db124b6996f9642e02e64f9c23dd402ed7e43`
+(N64) and `5c110d521dd3989e668604e18d753ecb07fe2716cc2806032e94f8673468a09a`
+(Mupen v23).
+
+The four-pad and no-pad USB wire captures have SHA-256
+`a1c47897c04c50c41788585a2e54323547701034d8ee9d6aa1ade42ac15807f6` and
+`34080652f9c04501b48eea0acfa1ec9e28fe582aca725285ff88fe8da3e555f9`.
+The v23 RAM export has SHA-256 `5d9ae04955cac637c7afb714ab1c96ce05cdc8e6b91c296a419b77276617760a`.
+
+## SI destination visibility
+
+Tests 545 and 546 were integrated on top of `5eec26e` using the
+[pinned libdragon SDK](../development.md#build-locally).
+ROM SHA-256 `f21b3d7385a61df0edb3b62f0a5e627f04fdab87a71db62355101a4e216c08a7`.
+
+### N64
+
+An NTSC N64 with an Expansion Pak and EverDrive-64 X7 cold-booted the
+same ROM from volatile USB with the neutral four-pad fixture and
+with all controller ports disconnected by the fixture. The
+power-off intervals were 5.030 and 5.024 seconds.
+Both SI rows passed at boot and on targeted USB reruns in each
+configuration. The four-pad full batch completed 551 rows with
+195 exact matches, 122 timings in range, 231 observations,
+and the expected breakpoint. The documented X7 boot difference
+occurred at ID 139. The port 2 INFO fixture was early at ID 539.
+
+The uncached word was `0x8ba7dce1` on both sides of the trigger.
+The first changed word was `0x00ffffff` with no wire request,
+`0xff010401` with P1 present, and `0xff018401` with P1 absent.
+All three changes were observed at SI_STATUS `0x159` with MI.SI clear.
+The IRQ sample read SI_STATUS `0x1008` and MI.SI set. After ACK,
+the word held and both pending flags cleared. All values include the
+inherited sticky error bit. The cached first response word remained
+`0x313a434c` in both P1 transactions. Invalidation exposed the neutral
+response on the connected fixture. [Test schedule](../si.md#si-read-destination-visibility)
+
+### Count brackets
+
+The brackets include the guest's sampling traffic and use the Count
+read immediately before the trigger as zero. The N64 ranges combine
+cold and targeted samples. The first changed word preceded MI.SI by
+the following bounded intervals in Count: no-wire 1,256–1,439, P1 present 1,281–1,400, P1 absent 1,284–1,428.
+
+The signed midpoint difference is Mupen minus the N64 range
+midpoint. The signed gap is the nearest-edge deviation for disjoint
+brackets, or zero for overlapping brackets.
+
+| Transaction | Event | N64 Count | Sealed v22 Count | Midpoint difference | Signed gap |
+| --- | --- | ---: | ---: | ---: | ---: |
+| no-wire | change | 29,644–29,820 | 29,681–29,696 | -43.5 | +0 |
+| no-wire | MI.SI | 31,023–31,160 | 29,684–29,699 | -1,400 | -1,324 |
+| P1 present | change | 41,925–42,113 | 42,356–42,371 | +344.5 | +243 |
+| P1 present | MI.SI | 43,269–43,450 | 42,359–42,374 | -993 | -895 |
+| P1 absent | change | 39,678–39,881 | — | — | — |
+| P1 absent | MI.SI | 41,026–41,246 | — | — | — |
+
+Sealed Mupen v22 used the same ROM and returned the same neutral P1
+response in this comparison. It also retained the immediate sentinel.
+Its first changed sample already had MI.SI set and SI idle in both
+arms. On the connected transaction its KSEG0 alias had changed by
+ACK. Its completed write cursor stayed at the starting address, while
+the N64 advanced it by 56 bytes.
+
+### Mupen v23 cache-storage candidate
+
+The candidate ran the same Accu64 ROM and neutral fixture as v22.
+Its connected P1 arm retained the cached command response word
+`0x313a434c` through ACK and returned `0x00000000` after
+invalidation. The sentinel and both visibility and MI.SI brackets
+matched v22 exactly in both arms. The first changed sample still
+had MI.SI set and SI idle, and the write DMA cursor still failed
+to advance. Both rows returned `0x00002002` for those two checks.
+
+The independent stock-game replay restored the physical backing-word
+witness with unchanged trigger and callback times.
+[Paired replay provenance](../si.md#si-read-destination-visibility)
+
+### USB and optical verification
+
+The four-pad cold report sent 46,978 bytes in 0.228 seconds.
+USB round trips for IDs 24, 524, 545, and 546 completed with both
+fixtures. Both raw USB reports passed verification. The four-pad
+run's three corrected 640×480 optical packets matched its USB
+reports. The no-controller capture produced blank video frames.
+
+## Four-port controller timing
+
+Controller timing checks were integrated on top of `30b1481` and built
+with the [pinned libdragon SDK](../development.md#build-locally).
+ROM SHA-256 `539706d2ea79629b342b770bcd0e03763fe915a40054be7047aa3d49328eab77`.
+
+### N64
+
+An NTSC N64 with an Expansion Pak and EverDrive-64 X7 booted the ROM
+from volatile USB after a 5.023-second power-off interval.
+The standard capture used neutral Teensy replay on all four ports. All
+390 rows completed with 187 exact matches, 122 timings in range, one
+timing outside its range, 78 observations, and the expected breakpoint.
+ID 139 recorded the usual EverDrive `VI_CONTROL = 0x00013002` difference.
+
+The four-port INFO check (ID 539) caught the known fast port 2 timing
+from the replay board. Its early brackets spanned 77,396–77,427
+Count ticks, below the 77,570–77,826 reference. The same test recorded
+an in-range bracket of 77,636–77,655 ticks. A separate cold boot with
+only port 1 active passed all 123 timing checks, including all 15
+controller timing rows. That control used the preceding integrated ROM
+with SHA-256 `ec07b69004d9a39953355eec7dc0081043f6c69b19877680860df824fc9e18a4`.
+[Controller timing bounds and fixture](../si.md#controller-detection-and-pif-replies)
+
+The DIV.S issue checks (IDs 769 and 778) matched their existing
+references after moving warmup into the assembly probe. The combined
+ROM had exposed an instruction-cache conflict between the probe and
+the caller used between warmup and measurement.
+
+### USB and optical verification
+
+The cold four-port report sent 31,409 bytes in 0.158 seconds. USB reruns
+of IDs 24 and 524 returned complete batches. ID 24 measured 129 Count
+within its 129–130 range, and ID 524 recorded all four controllers.
+All three corrected 640×480 screenshots decoded and matched their
+corresponding USB batches.

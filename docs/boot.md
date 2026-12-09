@@ -1,5 +1,7 @@
 # Boot and runtime checks
 
+[Boot and startup qualification](qualification/boot.md)
+
 Accu64 captures the application's ELF entry, then captures the beginning of `main`. The first point shows the state that the cartridge loader hands to the application. The second shows the state after libdragon's startup code and constructors have run. Both records describe the original boot when a test is rerun from the results screen. [Entry observer](../src/boot_entry.S) · [Runtime checks](../src/boot.c)
 
 ID 182 (`boot.flashcart`) records the family reported by libdragon's USB
@@ -85,7 +87,7 @@ raw interrupt bits remain steady. The NOP checks the same interval without
 a START write. The suite drains the pending START after sampling each arm.
 Retrieve the packets with `RAW 1350`, `RAW 1351`, or `RAW 1352` and pass the
 files to `python3 tools/check_dpc_start_entry.py report.bin --check`.
-[Earlier isolated cold measurements](qualification.md#cold-dpc-start-without-end)
+[Earlier isolated cold measurements](qualification/boot.md#cold-dpc-start-without-end)
 
 ## Cold boot phase and drift
 
@@ -99,7 +101,7 @@ and the controller reply.
 Joybus anchors through field 4,336. The full packet supports cadence
 measurements over 256-field spans. Decode either packet with
 `python3 tools/check_boot_phase.py report.bin --summary`.
-[Earlier phase measurements](qualification.md#cold-boot-phase-and-drift)
+[Earlier phase measurements](qualification/boot.md#cold-boot-phase-and-drift)
 
 ### Timing from the relay command through IPL3
 
@@ -108,7 +110,7 @@ samples to bracket the relay-to-boot interval. The recorded intervals
 include relay actuation, pre-marker boot code, and USB transport. The
 experiment compared measurements with a matched libdragon development
 header and applies to that launch setup.
-[Historical relay-to-IPL3 measurements](qualification.md#cold-boot-relay-to-ipl3)
+[Historical relay-to-IPL3 measurements](qualification/boot.md#cold-boot-relay-to-ipl3)
 
 ## Cold VI mailbox and first Joybus reads
 
@@ -141,7 +143,7 @@ from the reference queue-order checks.
 Retrieve the packet with `RAW 1354` and pass it to
 `python3 tools/check_boot_retrace_si.py report.bin`. For a timing comparison,
 use reference packets with the same VI setup.
-[Earlier cold-retrace measurements](qualification.md#cold-vi-mailbox-and-first-joybus-reads)
+[Earlier cold-retrace measurements](qualification/boot.md#cold-vi-mailbox-and-first-joybus-reads)
 
 ## CP0 Count writes and deadlines
 
@@ -151,7 +153,7 @@ arm must observe the seeded Count above the deadline and continue without
 waiting. The packet also records independent Count observations from IPL3
 and ELF entry. Retrieve it with `RAW 1355` and decode it with
 `python3 tools/check_boot_count.py report.bin`.
-[Earlier half-second guard measurements](qualification.md#ntsc-boot-count-and-the-half-second-guard)
+[Earlier half-second guard measurements](qualification/boot.md#ntsc-boot-count-and-the-half-second-guard)
 
 ## Investigate a mismatch
 
@@ -184,7 +186,7 @@ the development trampoline and before libdragon Stage 1 initialization.
 It preserved the snapshot in SP DMEM and compared it with the ordinary
 ELF-entry observations from the same boot. Stage 1 resets Count, so each
 snapshot has its own Count bracket.
-[Console measurements](qualification.md#vi-startup-before-stage-1-and-at-elf-entry) · [Historical native packets](boot-stage1-ares-smoke.json)
+[Console measurements](qualification/boot.md#vi-startup-before-stage-1-and-at-elf-entry) · [Historical native packets](boot-stage1-ares-smoke.json)
 
 ## RDRAM before the Stage 1 clear
 
@@ -258,9 +260,9 @@ The measurement follows the development trampoline and whichever
 RDRAM setup runs on that launch path. An independent retail IPL3
 handoff can leave different memory contents. The console receipt
 includes flashcart, launch mode and measured power-off interval.
-[Expansion Pak qualification](qualification.md#untouched-expansion-pak-windows)
+[Expansion Pak qualification](qualification/boot.md#untouched-expansion-pak-windows)
 
-[Console qualification](qualification.md#cold-rdram-before-the-stage-1-clear)
+[Console qualification](qualification/boot.md#cold-rdram-before-the-stage-1-clear)
 
 ## Check PI readback used by compressed loading
 

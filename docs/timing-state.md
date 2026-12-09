@@ -1,5 +1,7 @@
 # Controlling timing state
 
+[VI, refresh, and timing-state qualification](qualification/timing-state.md)
+
 Additional NTSC N64 / Expansion Pak controls tested whether the remaining
 refresh-free timing spread can be reduced by preparing more state. The
 cache/refill/index scored instruction words stayed unchanged. Their target
@@ -155,4 +157,4 @@ cache/refill buffers moved 3 MiB into Expansion Pak RAM and a run with the
 SDK allocator and stack constrained to 4 MiB. The scored instruction words
 remain unchanged. Fresh PAL qualification is still required.
 [Integration receipts](../tests/fixtures/precise-timing.json) ·
-[Console qualification](qualification.md)
+[Console qualification](qualification/timing-state.md#integrated-refresh-calibration-and-base-ram-operation)

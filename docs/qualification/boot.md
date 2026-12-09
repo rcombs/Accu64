@@ -1,0 +1,652 @@
+# Boot and startup qualification
+
+[Qualification overview](../qualification.md) · [Test documentation](../boot.md)
+
+## Short startup VI cadence and optional full trace
+
+With the final 910-row ROM, the default batch recorded eight VI callbacks
+and six Joybus anchors on the original NTSC console. From VI enable through
+the final wrap, the capture took 0.1672 seconds. Its first two SI transfers
+matched the first-retrace mailbox packet. The default batch skipped #1360
+and matched all 909 previous outcomes by ID against a fresh cold baseline.
+
+`RUN 1360` reported a match and recorded 4,352 callbacks and twelve anchors
+over 72.7780 seconds from VI enable through the final wrap. The startup
+packet for #1353 was byte-for-byte identical when retrieved again.
+A subsequent `RUN 1353` published the saved result and retained all
+909 baseline outcomes. Both phase packets passed the host decoder.
+
+The 910-row build also reached the ParaLLEl N64 results screen with its
+documented batch exclusions. The short cadence and mailbox rows matched,
+and #1360 was skipped. An independent build reproduced the final ROM,
+SHA-256 `0b2be503070fc9befcb631c268c03c16b7b2e45aa5ed2fce12053d2ef4cedbd6`.
+
+## Cold boot phase and drift
+
+Six original NTSC N64 runs used direct SummerCart64, Expansion Pak,
+four neutral Teensy responders and a private port-1 packet. The
+guest was built with libdragon `e356bf3f56f7`. All runs used ROM
+`40875fcbead0d4912435d09bb8db98360e92cfa6eec62b6e749d9163a8e07ecb`.
+Each lease used an approximately three-second powered predecessor
+before the measured off/on sequence. The Teensy clock observer
+was armed on four boots and disarmed on two using the same firmware.
+The prior receiver image and its feature readback were restored
+after every lease.
+
+| Boot | Board off interval (s) | First ELF Count | VI enable to first wrap (Count) | Steady GPIO from relay command (ms) | Earlier GPIO callbacks |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `cold-5a` | 5.029888 | 4,659,002 | 783,527…783,611 | 1,429.180 | 0 |
+| `cold-30a` | 30.029828 | 4,700,767 | 783,519…783,604 | 2,109.549 | 4 |
+| `cold-5b` | 5.029963 | 4,704,338 | 783,536…783,620 | 1,418.657 | 0 |
+| `cold-30b` | 30.029845 | 4,704,305 | 783,524…783,608 | 2,094.271 | 1 |
+| `sham-5` | 5.030129 | 4,695,355 | 783,526…783,612 | — | — |
+| `sham-30` | 30.024879 | 4,718,423 | 783,527…783,611 | — | — |
+
+The earliest guest checkpoint already differs at the first Count
+read. ELF CONTROL/CURRENT/V_SYNC/H_SYNC/BURST agree at
+`0/0/0/7FF/1` on all six boots. Count at ELF follows the loader's
+Count restart. Once the guest enabled VI, the first CURRENT step
+was +2,979…+3,070 Count, raw MI.VI
++11,909…+11,997, and the first software
+callback +12,984…+13,109.
+The callback follows the deliberate opening of CPU interrupt
+delivery. The first P1 `0xFF` issue was
++784,590…+784,689 Count from VI
+enable and the first READ
++1,579,871…+1,579,925. The packet includes
+both SI DMA brackets and ACKs for each transaction. All six boots
+complete 4,352 callbacks and 12 successful SI exchanges.
+
+The median of the late 256-field spans is
+783,525.7441…783,526.2832 guest Count
+per field and 16,714.820335…16,714.820602 µs per
+field on the nominal 600 MHz Teensy clock. The independent
+CPU-to-board ratio is
+0.0781268522…0.0781269015 CPU Count per
+Teensy cycle. Matched Joybus dispatches place the first sustained
+GPIO cadence within a broad
++767,346…+789,617
+Count interval from the guest enable, overlapping the wrap
+brackets. That alignment uses the dispatch contained inside the
+guest's SI issue/completion window. Its uncertainty is much wider
+than the guest beam polls.
+
+The nonperiodic GPIO prefix on `cold-30a` (4), `cold-30b` (1) occurs before the
+sustained cadence. Every armed boot has 4,352 steady detections.
+The first valid Joybus transaction rebases the board's legacy field
+counter. The DWT timestamp stream stays continuous across that reset.
+The legacy board reply counter and the guest both span 4,333
+fields from the first to the last READ on armed and sham boots.
+Each measured in-run detection count fits an arbitrary starting
+phase and the measured late period. The early prefix does not fit
+that same periodic train. The two off-time groups retain their
+individual samples.
+
+Late consecutive GPIO-service spacings span
+16,714.793…16,714.848 µs. The recorded part of the edge
+callback took 22…28 Teensy ticks. Joybus dispatch
+windows span 135.25…168.34 µs and share the GPIO IRQ.
+The timestamp is ISR service, with electrical input and relay
+latency outside the measured bounds. The separate stock f7
+receipt has 4,224–4,231 detections where phase and its own later
+period predict 4,224–4,225. This probe reproduces neither that
+in-run excess nor the original workload. The original source of
+the surplus remains open.
+
+Both full default startup batches match all 853 test
+outcomes by ID. The separate #1157 baseline check records the
+known −808-byte opening. The candidate passes the strict check.
+The raw USB packets and wire, individual board timestamp logs,
+firmware images and verified comparisons are in
+`Accu64Validation/runs/40875fcbead0d4912435d09bb8db98360e92cfa6eec62b6e749d9163a8e07ecb/`.
+[Fixture and decoder](../boot.md#cold-boot-phase-and-drift)
+
+## Cold VI mailbox and first Joybus reads
+
+Standalone ROM
+`2f3afb5cf913653a70ee54fd14e6ddd6cb10041e5684d900ec2624ad8142cdf0`
+completed on two independent cold NTSC direct SummerCart64 boots
+with an Expansion Pak, four neutral controllers, and libdragon
+`e356bf3f56f7`. All three arms verify both READ packets and consume
+two VI tokens. The long-running boot-phase ROM retains the same
+loaded ELF segments as its qualified cartridge.
+
+| Schedule | Beam and token at first READ | Received tokens | Successful posts after first request | First to second READ request |
+| --- | --- | --- | ---: | ---: |
+| Cold entry | 174, token 1 | 1, 2 | 1 | 526,619–526,690 Count |
+| Earlier request | 0, empty | 1, 2 | 2 | 784,625–784,666 Count |
+| Later registration | 174, empty | 2, 3 | 2 | 1,310,176–1,310,240 Count |
+
+The cold arm registers its mailbox at +1,037–1,089 Count relative
+to VI enable. The first raw VI bracket is +2,955–3,046 at half-line
+2. The first software post follows raw MI.VI by +305–422 Count in
+this polling dispatcher. The next post occurs +526,543–526,601
+Count after the first request. After the first READ completes, the
+first receive takes 159–253 Count and the second takes
+438,416–438,544. The first wrap is +783,496–783,627 from enable.
+
+The earlier request starts before the first raw VI. That first edge
+arrives during SI and still supplies token 1. In the later-registration
+arm the dispatcher observes and ACKs that edge about 21k Count before
+registration. With no first post, the request interval grows by
+783,497–783,611 Count relative to the cold arm within each boot.
+
+Pinned ares `841f2315` and Mupen `7752523d` both match the three
+token orders, raw/ACK checks and half-lines at the first READ with
+the same programmed startup and four neutral ports. Their cold
+second-receive waits are 2,144–2,320 and 2,321–2,456 Count longer
+than the console brackets, respectively. The raw SI intervals and
+the post and consume brackets remain separate in the archive.
+At ELF entry SC64 and Mupen both read H_SYNC/BURST as `7FF/1`.
+Ares reads `0/0`. The guest then programs both registers.
+
+The stock q0 to q1 opening motivated this control. The standalone
+guest uses its own VI programming, software dispatcher and PIF data.
+Mupen retains the first token with this programmed startup. The
+upstream cause of the stock split remains open.
+
+All 853 default outcomes matched by ID between current main
+`316ff37` and candidate `9333ffa` on cold direct SC64. The
+separate #1157 decoder reports the known −808-byte opening with
+the same CURRENT and offer-relative Count brackets in both runs.
+The default ELFs differ only in the displayed revision.
+
+The exact ROM, raw independent console and native packets, signed
+Count comparisons and full startup transcripts are in
+`Accu64Validation/runs/2f3afb5cf913653a70ee54fd14e6ddd6cb10041e5684d900ec2624ad8142cdf0/`.
+[Fixture and decoder](../boot.md#cold-vi-mailbox-and-first-joybus-reads)
+
+
+## Cold boot relay to IPL3
+
+Four reciprocal cold NTSC boots on the same N64 used the development
+IPL3 timing ROM
+`92336da6fcaa74d8e5f0c67d88045c716dfbbcad018353a3058d427061afe893`.
+SummerCart64 was in ROM-direct mode with an Expansion Pak and the same
+four neutral controller responders. The immediate powered predecessor
+lasted approximately three seconds. The board measured off intervals
+of 5.020549 and 5.027848 s, and 30.021540 and 30.021271 s.
+
+| Boot | Relay command to first IPL3 USB arrival (ms) | First marker to post-RDRAM USB arrival (ms) | First marker to ELF (ms) | ELF to VI enable (Count) |
+| --- | ---: | ---: | ---: | ---: |
+| `marker-5a` | 1305.984…1306.217 | 101.221…101.690 | 141.430…142.408 | 43,697…43,726 |
+| `marker-30a` | 1981.776…1982.001 | 101.549…101.987 | 141.655…142.626 | 43,642…43,671 |
+| `marker-30b` | 1977.240…1977.505 | 104.570…105.116 | 141.239…142.251 | 43,663…43,692 |
+| `marker-5b` | 1299.732…1300.055 | 101.930…102.604 | 139.268…140.337 | 43,717…43,746 |
+
+The 30-second-minus-5-second differences in relay-to-marker were
++675.559…+676.017 and +677.184…+677.773 ms. The difference through to
+steady video GPIO service was +676.008 and +679.420 ms. The first
+resolved off-time difference is therefore present before the
+pre-RDRAM USB marker.
+
+At the first C entry, the raw Count reads were 7,771,794, 7,771,786,
+7,771,807 and 7,771,786 in test order. The first print Count was a
+further 8,546…8,548 later. The loader explicitly wrote zero to Count;
+its following sampled value was 15 on all four boots. Combining the
+two Count intervals, with the small gap across the reset omitted,
+puts Stage 1 entry to ELF at 6,724,472…6,782,635 Count across all
+boots. The two paired changes were +11,048…+11,564 and
++51,695…+52,211 Count. The phase guest's first field wrap and
+subsequent Joybus exchanges retained their normal cadence.
+
+The relay and video stamps are Teensy DWT reads. The USB arrival
+uses a host bridge to the same clock. The four first-marker clock
+translation widths are 0.224…0.324 ms. The Teensy clock-probe round trips
+and first Joybus issue-to-IRQ bounds remain in the capture. This
+measurement includes cartridge transport to the host. The
+pre-marker interval also includes relay actuation, power and
+reset behavior, earlier boot code, and the signed trampoline.
+The result applies to that combined interval.
+
+The standalone timing experiment uses the same ELF in all arms.
+Both configurations of the development header differ by the
+selector at ROM offset `2C08`, with identical signed trampoline bytes.
+The normal-message control ROM
+`e3e344cfcebfc61e45c9b543f2af7f7fab53be880d313038ef814fcce8922a4f`
+adds +676.097…+676.724 ms to the relay-to-marker interval and
+−1.096…+1.023 ms from the first marker to ELF. The original
+production-header phase ROM reproduces a +674.021 ms shift in
+relay-to-steady-video service with an ELF-to-VI-enable difference
+of −44…+12 Count. Across the nine captures, including the stock
+development pilot, VI enable to first wrap spans 783,508…783,621
+Count. Every capture completes 4,352 steady fields and 12 valid
+Joybus exchanges. The extra early GPIO callback in `marker-30b`
+is retained with its original DWT stamp.
+
+The independent default cold startup batches agree on all 853
+outcomes by ID. The strict #1157 checker records the same
+−808-byte opening in both. The exact ROMs, firmware, per-boot USB
+and Teensy logs, Count measurements, full batches and rerunnable
+verifier are in
+`Accu64Validation/runs/92336da6fcaa74d8e5f0c67d88045c716dfbbcad018353a3058d427061afe893/`.
+[Fixture and decoder](../boot.md#timing-from-the-relay-command-through-ipl3)
+
+## NTSC boot Count and the half-second guard
+
+Six independent cold NTSC direct SummerCart64 boots on the same
+Expansion Pak console measure the production, development-reset
+and development-retain headers twice each. The measured off time
+was 5.0234–5.0301 s. The three ROMs use the same libdragon
+`e356bf3f56f7` guest ELF and verify all 32 PI copies, raw PI IRQs,
+acknowledgements, CPU checksum and destination guards. The two
+development cartridges differ by one instruction at ROM offset
+`10F8`. The signed trampoline is identical.
+
+| Direct SC64 header | First unsigned payload Count | ELF entry bracket | Count at guard | Margin from 23,437,500 | Guard |
+| --- | ---: | ---: | ---: | ---: | --- |
+| Development retain | 7,771,639–7,771,745 | 14,395,078–14,413,385 | 30,362,538–30,380,491 | +6,925,038…+6,942,991 | Continue |
+| Development reset | 7,771,654–7,771,658 | 6,559,232–6,579,370 | 22,526,496–22,546,531 | −911,004…−890,969 | Wait |
+| Production | — | 4,660,772–4,734,177 | 20,579,055–20,652,366 | −2,858,445…−2,785,134 | Wait |
+
+The first payload sample follows the signed trampoline and precedes
+RDRAM setup. Compare at that point varied across the cold boots
+and the raw values are retained. At ELF entry and through the
+guard, Compare, VI_CONTROL and VI_CURRENT were all zero. The reset
+samples preserve the epoch boundary. The two after-reset reads
+are both 29 Count. The retained profile measures
++22,590,793…+22,608,852 Count from the first payload sample to the
+guard. Across all profiles, the fixed scalar work takes
+8,388,921–8,389,226 Count and the length-write-to-raw-MI.PI
+brackets are 145,805–145,987 Count per block.
+
+On the retained cartridge, pinned ares `841f2315` reaches the
+first payload instruction at 5,160,352 Count and pinned Mupen
+`7752523d` at 129,873. Their signed differences from the two
+direct SC64 boots are −2,611,393…−2,611,287 and
+−7,641,872…−7,641,766 Count respectively, before the guest
+work. Ares continues at the guard and Mupen waits
+6,249,731–6,249,739 Count. The scalar workload brackets overlap
+silicon on both. Mupen's complete PI loop is about 2.347M Count
+shorter even though its raw IRQ bracket is slightly later.
+The archive retains each IRQ-to-verified-data interval so that
+CPU readback remains distinct from PI service.
+
+These measurements qualify the clean libdragon direct-SC64 path.
+The archived US diagnostic receipts use the retail IPL3 and are a
+separate comparison. The retained guest preserves Count at the
+development loader's reset slot. Earlier Count origins and the
+first cause of the retail startup split remain open.
+
+All 853 default outcomes matched by ID between both cold main
+`5a47a04` boots and the exact cold candidate `64b8471` rerun.
+The first candidate run had a #1160 four-row list-placement
+CURRENT interval of −89…−8 Count against the −700…−50 bound.
+The archived pre-change cart `95af5d49…` records the same check
+and result bit at −125…−44 Count. The first candidate also saw
+the documented #1157 −808-byte opening. The exact candidate
+rerun and both main runs pass the strict #1157 decoder.
+The default ELFs differ only in the displayed revision.
+The original bounds and all transcripts are retained.
+
+The exact three cartridges, cold and pinned native packets, header
+manifest, signed intervals and startup transcripts are in
+`Accu64Validation/runs/8ed90d7c1897dbfef073eff165a6cc2a1b5cd98d365a813b73ff27f7c2a67804/`.
+[Count test in the suite](../boot.md#cp0-count-writes-and-deadlines)
+
+
+## Cold DPC START without END
+
+Four cold direct SummerCart64 NTSC boots with libdragon
+`e356bf3f56f7` measured the first DPC offer before any END:
+two canonical runs, one alias and one matched NOP. The
+canonical ROM SHA-256 is
+`53198d9e0093f2d6c72190d6806b041383a1db2fe4ae79193bcdac3c3fb1f7ad`.
+The archive preserves each exact image and capture.
+
+| Boot and instruction | Entry STATUS | At BREAK | After the wait |
+| --- | ---: | ---: | ---: |
+| Direct SC64 canonical START (two boots) | `0A8` | `4A8` | `4A8` |
+| Direct SC64 alias START | `0A8` | `4A8` | `4A8` |
+| Direct SC64 NOP | `0A8` | `0A8` | `0A8` |
+| Mupen64Plus canonical and alias | `008` | `408` | `408` |
+| ares canonical and alias | `080` | `480` | `480` |
+
+On hardware, the two instructions latched START `C80000`
+and left END `F3FFF8`, CURRENT `000000`, and raw MI clear.
+START at entry varied between `DF8DA8` and `DF8DB8`.
+The NOP preserved its entry tuple. All arms reached
+HALT/BROKE at SP PC `00C` with MI.SP clear. The raw
+Count apertures and CLOCK samples remain in the packet.
+
+Both pinned emulators passed the relative latch, cursor,
+and IRQ checks, including their own unchanged NOP controls.
+Their inherited status accounts for the observed difference
+after START. The exact physical status check is scoped to
+the measured direct SC64 libdragon ELF launch. The earlier
+warm FullSync and NOP controls remain separate.
+
+[Fixture and decoder](../boot.md#cold-dpc-start-without-end)
+
+## Untouched Expansion Pak windows
+
+Version 4 of the pre-clear probe used ROM
+`766b11b0aa49d68a7fc53f373c14187b6c4e252bbf4108cf887bda801136db5e`
+and libdragon `e356bf3f56f7`. Four independent boots used an NTSC N64
+with an Expansion Pak, four neutral controller ports, and SummerCart64
+over USB. All four reported PIF reset type zero and RI_SELECT `00` at
+Stage 1 entry and `14` at capture. The uncached reads follow the SDK
+calibration and precede its first bulk memory clear. They sample the
+same two windows on each boot without writing to either window.
+
+| Launch | Relay off (s) | Nonzero bytes at `5345A0` / `5355A0` | Same-offset differing bits out of 32,768 |
+| --- | ---: | ---: | ---: |
+| Direct A | 5.030 | 2,148 / 2,123 | 32,369 |
+| Direct B | 5.030 | 0 / 0 | 0 |
+| Direct, long off | 30.030 | 238 / 219 | 572 |
+| Bootloader → ROM | 5.030 | 0 / 0 | 0 |
+
+Direct A and B differed by 16,376 and 16,351 bits between the
+corresponding windows, respectively. Direct A and the long-off boot
+differed by 16,088 and 16,067 bits. The exact ROM on selected Mupen64Plus
+`8c7e8fc7` and ares `214dd02e` returned zero throughout both windows.
+All six packets passed the loaded-image, initialized-data and
+post-clear controls. The pre-clear data remain observations.
+
+The separate US retail-IPL3 first-entry diagnostic
+`bfe8b76f9e85a793748f2ab81781dc74fb4ccbc5fa60fbebcba10fafe854cb30`
+read these windows before game BSS or gameplay on two direct SC64
+boots. Each window differed by one bit between those two boots.
+The adjacent windows differed by 32,569 and 32,567 bits at matching
+offsets. The selected engines returned zeros on that same diagnostic.
+Earlier EverDrive X7 captures through its menu and a clean chainloader
+also had zeros in both windows, on a different first-entry ROM. The
+three boot profiles are retained separately. These observations leave
+the raw power-on contents and the effects of a retail mask-ROM cart open.
+
+[Fixture and decoder](../boot.md#rdram-before-the-stage-1-clear)
+
+## Cold RDRAM before the Stage 1 clear
+
+Five cold boots on an NTSC N64 with an Expansion Pak used
+SummerCart64 and libdragon `e356bf3f56f7`. The standalone ROM
+SHA-256 was
+`7758d52282ba9bc3041d34f57e4ae6b115545e92e344ee4cdbab9c56e5b2c27f`.
+All five entered Stage 1 with RI_SELECT `00` and sampled at `14`,
+after the SDK's mapping and calibration and before its bulk clear.
+The loaded DMEM and ELF witnesses, disjoint initialized-word
+readback and subsequent zero checks passed in every run.
+[Fixture and decoder](../boot.md#rdram-before-the-stage-1-clear)
+
+The table lists two observed words and the nonzero halfword count
+out of 2,048 in each page. Off intervals are measured from the
+controller fixture's console-off command to its power-on command.
+
+| SummerCart64 launch | Off (s) | Word at `36AD74` | Word at `36CD34` | `181000` | `367000` | `36A000` | `36C000` |
+| --- | ---: | --- | --- | ---: | ---: | ---: | ---: |
+| Direct A | 5.023 | `00000000` | `00000000` | 0 | 0 | 0 | 0 |
+| Direct B | 5.025 | `00000000` | `00000000` | 0 | 0 | 0 | 0 |
+| Direct, long A | 30.010 | `00200000` | `00040080` | 1,040 | 514 | 957 | 1,266 |
+| Direct, long B | 30.010 | `00210000` | `00040080` | 672 | 654 | 1,184 | 1,182 |
+| Bootloader → ROM | 5.025 | `00000000` | `00000000` | 0 | 0 | 0 | 0 |
+
+Both long-off runs had nonzero data on all four pages. The page
+hashes differed between the two runs. Each cold packet includes
+the actual bytes, Count brackets and halfword counts. On the
+console each sequential ROM-resident page copy took
+1,016,215–1,027,231 Count. Stage 1 restarts Count between
+its entry snapshot and the page copies.
+
+Selected ares v21 `214dd02e` and Mupen64Plus v29 `171dd570`
+ran the exact standalone cartridge and passed the transport
+controls. All four pages were zero on both. The uninitialized
+words remain observational because they vary across physical
+boots and launch conditions.
+
+The separate early SM64 witness ROM `e570c720…` executes
+after retail IPL3 and before game setup. Two earlier direct
+SC64 boots observed `00FD0089` and `00FD009F` at `36AD74`.
+Two later direct boots of the same ROM sampled `36CD34`.
+
+| Retail-IPL3 entry receipt | Off (s) | Word at `36CD34` | Packet SHA-256 |
+| --- | ---: | --- | --- |
+| Row 27 A | 5.030 | `007F00CD` | `d9364fa703f56bfd412f12100bfb5b646edb753249553e67554fa13d512f19a2` |
+| Row 27 B | 5.023 | `007F00CD` | `85a787600b1b39619ff93d89b00c4eb651a56e4626c2478d9bcb4785aabab0a6` |
+
+The two pinned native runs of the retail-IPL3 ROM reported
+an entirely zero page at `36C000`. The Stage 1 and retail-IPL3
+observations describe different handoffs. The pre-IPL3 origin
+of the bytes and physical retail-cartridge behavior remain open.
+
+Two live PC `468` failures contained `007F00CD` at the DMA
+donor. A detached replay produced BREAK with that donor word
+and retained paired zero controls. The live instruction fetch
+still needs its own observation. All boot words remain
+observational.
+
+| Raw packet | SHA-256 |
+| --- | --- |
+| Direct A | `8fa19f0fd220df1e35687d04c173a88764b4868cfff6600cbdf2b3580ddcaaff` |
+| Direct B | `84c98b18b5688becedda9cb1f03e50d33e818e9e50c09cc81778c965fae1ef2d` |
+| Direct, long A | `0e94df89bb7ad41922d11167a9056a16aab060d0a1ff69320e90e86cfbb9b8db` |
+| Direct, long B | `fcdc2a3d65f6c678620ad465b260cacffedc2ff679398b40fe91abe8be8ef2da` |
+| Bootloader → ROM | `24060b929f9d96ea4b34971cb0a250d523d9a169235376e44e73d9bcf3a02be5` |
+| ares v21 | `52fc64bb30ca3b5eb1d039e9cfe940ffc5020b02c57bf92563772e1cdb623623` |
+| Mupen64Plus v29 | `f445f024620b5e99e3da297128fbe95e2be049f0bb8049b7bfe56aa8ec7f77e9` |
+
+The archive indexed by the standalone ROM hash retains the raw
+wire captures, measured off intervals, exact native component
+receipts and separate retail-IPL3 witness receipts.
+
+
+### Compact pre-clear donor words
+
+The version 2 Stage 1 ROM
+`06fe4acda9cdff660e08c22fa83f7c76f0dee1d7442b8a7c8ac8714d897ee13f`
+adds three uncached word reads before its existing page copies.
+The same NTSC N64, Expansion Pak, SummerCart64 and pinned
+libdragon SDK qualified the three independent cold boots below.
+All entered Stage 1 with RI_SELECT `00` and sampled at `14`,
+after SDK mapping and calibration and before the bulk clear.
+The Count bracket covers all three compact reads. The four
+page checks, image and initialized controls passed, and every
+donor read returned zero after the clear.
+
+| SummerCart64 launch | Off (s) | `3675F4` | `3695EC` | `36B5E4` | Page word `36CD34` | Donor Count span |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Direct | 5.030 | `7FBFE791` | `00000000` | `FF73FFAB` | `00070081` | 1,291 |
+| Direct, long | 30.020 | `40004281` | `00000000` | `00000000` | `00040080` | 1,291 |
+| Bootloader → ROM | 5.030 | `00000000` | `00000000` | `00000000` | `00000000` | 1,290 |
+
+The later page copy agreed with the compact `3675F4` read in
+all three boots. In the original version 1 packets, `3675F4`
+was zero in the short-off direct and bootloader launches and
+`00000081` and `40000081` in the two long-off direct launches.
+The other donor addresses were outside those page windows.
+Selected Mupen64Plus core `5156cb4d` and ares executable
+`c2f77240` both passed the new ROM's controls and returned
+zero at all three addresses. Pre-clear values stay observational.
+
+Two additional SC64 receipts for the separate retail-IPL3 entry
+ROM `e570c720…`, with measured 5.030 s off each, sampled the
+three donors directly after IPL3 and before game setup. All
+three were zero on both boots. In the same packets `36CD34`
+was `00000000` and `00000080`. The corresponding native
+retail-IPL3 entry receipts also read zero at all three donors.
+The four earlier compact entry receipts above omitted these
+word samples.
+
+The separate terminal f7 game receipt uses ROM `b3f5c4b2…`
+and a 5.029 s direct launch. It preserves the stock CPU vectors
+and SP PC `D10`. The successive DRAM and RD_LEN reads place
+the active row 27 cursor at byte offsets `840` and `940`
+under the independently trapped descriptor. The `D0C` word
+lies at `91C`, with its parcel ending at `920`. The later IMEM
+read occurred after transfer retirement. The exact terminal packet
+confirmed `014D014D` at the earlier row 24, 25 and 26 donor
+addresses. The actual fetched opcode and the earlier contents
+of those words on that same boot remain open.
+
+| Stage 1 capture | Packet SHA-256 |
+| --- | --- |
+| Direct | `f913254b925761e817e1ee54628dbf33faa8a61dc34e9ecb8a2a9045aa623913` |
+| Direct, long | `99df8c658ceac785f9e1fce9c11204fa6cecad191aba9ab1171b95ef8ac6a167` |
+| Bootloader → ROM | `efe2815a8282d9a64f8d0833c1ff0cc2ffcf326829ce13d6a0cb59896bc9ba54` |
+| Selected Mupen64Plus | `44fab5c0330374c153837faa294f072c68603657c6dfdd970f9f09fec406bae7` |
+| Selected ares | `a2cd71c3bed656538412def2b7ae0b486120e54420c0b7be53abde797b931c88` |
+
+The new ROM-indexed archive retains the Stage 1 wire packets,
+the compact retail-IPL3 receipts, and the three terminal words
+with source packet and receipt hashes. The terminal memory
+dump remains in its original research archive.
+
+### Pre-clear pages at `362E40` and `376D74`
+
+Version 3 of the standalone probe used ROM SHA-256
+`9b13a9f5573ca21beafa369caef4efc0154df9d9e845a35220f0aaa1768bbd5c`.
+Five independent cold boots used the NTSC N64 with Expansion Pak,
+four neutral controller ports, SummerCart64 and libdragon
+`e356bf3f56f7`. The relay-off intervals in the table are measured
+between the fixture's off and on commands. RI_SELECT was `00` at
+Stage 1 entry and `14` at all physical captures. The measurements
+follow SDK mapping and calibration and precede its bulk clear.
+
+The new pages are sampled after the original four page copies.
+Each new sample retains the requested word and the number of
+nonzero halfwords across its 4 KiB page, out of 2,048. Each raw
+packet records the actual Count brackets. The loaded DMEM/ELF,
+initialized words and post-clear checks all passed.
+
+| SummerCart64 launch | Off (s) | `362E40` | Nonzero in `362000` | `376D74` | Nonzero in `376000` |
+| --- | ---: | --- | ---: | --- | ---: |
+| Direct A | 5.030 | `0000090D` | 450 | `00FD008D` | 1,569 |
+| Direct B | 5.030 | `00000000` | 0 | `00000000` | 0 |
+| Direct, long A | 30.020 | `00600008` | 1,473 | `00A90089` | 1,536 |
+| Direct, long B | 30.020 | `00400000` | 1,323 | `00210000` | 1,282 |
+| Bootloader → ROM | 5.030 | `00000000` | 0 | `00000000` | 0 |
+
+The measured physical ranges across these five boots are
+0–1,473 nonzero halfwords for `362000` and 0–1,569 for
+`376000`. Both selected native runs of the standalone ROM show
+zero at both words and entirely zero pages.
+The short direct pair shows boot-to-boot variation at the same
+reported off interval. The pre-clear values and counts are
+observations for this setup. The score covers the capture and
+clear controls.
+
+The separate post-retail-IPL3, pre-BSS entry ROM `e570c720…`
+on a direct SC64 boot measured 5.029 s off. It read
+`007F00EF` at `362E40` and `00FD008D` at `376D74`, with
+1,539 and 1,579 nonzero halfwords in their respective pages.
+Pinned Mupen `4c5b7f3f` and ares `214dd02e` read zero throughout
+both pages of that same entry probe.
+
+Two separate terminal SC64 game captures at SP PC `4D0`
+contain `00000B0D` at `362E40` and `00FD008D` at `376D74`.
+The compact evidence records the terminal page counts, boot
+durations and source hashes. The opcode actually fetched by the RSP,
+the words before IPL3, and a cart-independent power-on pattern
+remain open.
+
+| Stage 1 capture | Packet SHA-256 |
+| --- | --- |
+| Direct A | `3e8d1440b735dac91d885fdb49c6b27db37fecab6b6195de5d45a69e9ae84dc7` |
+| Direct B | `a5f4e6d96ac8f4e2edb3ef532e0f528358cba44c74fe511039ab3c2fd826e3c6` |
+| Direct, long A | `8e87c13964f32373a42a88119c13dd62803fede482b42aec62c4899163ffa2e6` |
+| Direct, long B | `c96fba896d4e82df7e32ac288cd7d55874a7a03f82c65da1e571c6676976ef8f` |
+| Bootloader → ROM | `7e0a9e90f2bea41e94597dc70232de0b9aba4cf2533c4157417936389643568a` |
+| Selected Mupen64Plus | `5f8fd4fd95f2e1b92a0190f25583ba6ae8de6d510a83d911a3ce3ecb32fdf02e` |
+| Selected ares | `b231df154cf56069a845385eb996d101dd1e74720f8a24a5a939bb5b48c3aff9` |
+
+The ROM-indexed archive retains the raw Stage 1 packets, exact
+boot and emulator receipts, and the compact retail-IPL3 and
+terminal game witnesses. The full terminal memory packets
+remain in their original SM64 archives.
+
+## VI startup before Stage 1 and at ELF entry
+
+The optional Stage 1 diagnostic build uses libdragon
+`e356bf3f56f7` and the original signed development trampoline.
+Two independent cold NTSC N64 boots used SummerCart64 direct boot.
+A third cold boot used the SummerCart64 bootloader with the same ROM.
+The qualified ROM SHA-256 is
+`2e103193d813735c35b459014ca2dc16dc8e3bf929c112975bb6a61bca661e80`.
+The diagnostic used the FAST startup batch with 859 rows.
+[Fixture and decoder](../boot.md#observe-the-beginning-of-ipl3)
+
+Each cell gives pre-Stage-1 / ELF-entry values from one boot.
+The pre-Stage-1 values are from the development payload after
+the trampoline loaded it. The ELF values are from the ordinary
+Accu64 reader before runtime startup.
+
+| Launch | H_SYNC | BURST | CONTROL | CURRENT | BadVAddr |
+| --- | --- | --- | --- | --- | --- |
+| SummerCart64 direct A | `000007FF` / `000007FF` | `00000001` / `00000001` | `00000000` / `00000000` | `00000000` / `00000000` | `FFFFFFFF` / `FFFFFFFF` |
+| SummerCart64 direct B | `000007FF` / `000007FF` | `00000001` / `00000001` | `00000000` / `00000000` | `00000000` / `00000000` | `FFFFFFFF` / `FFFFFFFF` |
+| SummerCart64 bootloader | `000007FF` / `000007FF` | `00000001` / `00000001` | `00000000` / `00000000` | `00000000` / `00000000` | `FFFFFFFF` / `FFFFFFFF` |
+| Selected Mupen64Plus v29 | `00000000` / `00000000` | `00000000` / `00000000` | `00000000` / `00000000` | `00000000` / `00000000` | `FFFFFFFF` / `FFFFFFFF` |
+| Selected ares v21 | `00000000` / `00000000` | `00000000` / `00000000` | `00000000` / `00000000` | `00000000` / `00000000` | `00000000` / `00000000` |
+
+Both direct boots and the separate bootloader control already
+had H_SYNC `7FF` and BURST `1` before Stage 1 setup. All three
+retained them through ELF entry. ELF V_SYNC and LEAP were zero,
+and ID 184 passed. The earliest sample follows the preceding
+boot code and development trampoline.
+
+| Launch | Pre-Stage-1 Count bracket (span) | ELF-entry Count bracket (span) |
+| --- | --- | --- |
+| SummerCart64 direct A | `0076962A–00769932` (776) | `009A0712–009A0C06` (1,268) |
+| SummerCart64 direct B | `00769609–00769911` (776) | `0099A622–0099AAED` (1,227) |
+| SummerCart64 bootloader | `00091E55–0009215D` (776) | `0099EA58–0099EF23` (1,227) |
+| Selected Mupen64Plus v29 | `00038ED7–00038EED` (22) | `00534C02–00534E1D` (539) |
+| Selected ares v21 | `004EBDAA–004EBFD5` (555) | `0082311F–00823506` (999) |
+
+The Count brackets have independent origins. Stage 1 restarts
+Count before the ELF reader. The archive retains the raw
+startup flags, CPU and device words, separate launch receipts,
+and exact component identities. The native comparisons use
+the same optional ROM under cold NTSC PIF boot.
+
+| Capture | Transcript or native Stage 1 packet SHA-256 |
+| --- | --- |
+| SummerCart64 direct A | `94de972b169a5222fcf9b3da6dd91264968a093ba20b67db7415719809e32404` |
+| SummerCart64 direct B | `ece7d50e4fcc2e3032a1b44e9b8b65ea9f319ddb83d40c10298a72489a28bad3` |
+| SummerCart64 bootloader | `efa8bec33e7c8628f03aa224ffe36fa3bd3dd56b5b2d6eb5df41ba8031ad7969` |
+| Selected Mupen64Plus v29 | `df6a8df33792d8ed8c616512011ccf91fd992d9126000103340953f671a6b585` |
+| Selected ares v21 | `e3e1e3656bbb7eb7f39af54a1a876801911c278781c97707042f2ce4fc508fb5` |
+
+Native ELF-entry packets are archived separately from the retained
+Stage 1 packet. The archive is indexed by the diagnostic ROM hash.
+
+## SummerCart64 direct-boot reference
+
+An NTSC N64 with an Expansion Pak and four neutral controllers ran
+commit `122bbef` with libdragon `e356bf3f56f7`. SummerCart64 loaded
+the ROM over USB in direct mode after 5.030 seconds powered off.
+The qualified ROM SHA-256 is
+`2b8d6ba1e38faa0ceba85b96807410dd071ee5c7f0edefea9b7f6116315174c5`.
+
+| Result | Cold | Warm ALL |
+| --- | ---: | ---: |
+| Exact match | 348 | 330 |
+| Exact difference | 0 | 3 |
+| Timing in range | 145 | 144 |
+| Timing outside range | 0 | 0 |
+| Observations | 282 | 282 |
+| Expected faults | 1 | 1 |
+| Documented skips | 64 | 64 |
+| Unexpected skips | 0 | 16 |
+
+The 19 warm failures occur during memory-fixture setup. IDs 390,
+391 and 1035 returned their setup failure codes. IDs 387, 389,
+393–399, 858, 1036, 1044, 1045, 1106, 1108 and 1112 skipped.
+
+The cold ELF snapshot recorded VI_V_SYNC and VI_LEAP as zero and
+VI_H_SYNC as `0x7ff`. All entry assertions matched, including
+on the warm run. The cache reuse, serial SP DMA, and refresh-row
+fixtures establish the VI clock settings they require.
+[Boot checks](../boot.md#read-the-boot-rows)
+
+An initial #1040 cold capture placed the second Count read in the
+next instruction-cache line. The early DMA-idle control's read
+bracket spanned 68 Count. With the full probe in one cache line,
+the corresponding aperture was 15 Count. #1040 and the #1155
+ring restart matched in the cold and warm qualification batches.
+[DMEM read fixture](../rsp.md#cpu-dmem-read-during-queued-rsp-dma) ·
+[Ring restart fixture](../rdp.md#drained-whole-command-ring-restart)
+
+The USB `RUN 24`, `RUN 524` and `ALL` round trips completed.
+The cold summary and results, timing detail and warm summary
+decoded to their USB reports. All 78 host tests passed.
+The USB transcript SHA-256 is
+`65dafbb3e4bcdb0f2bfa66751b9df56ac1635f3440a7fffdfa2eddd9a3100ecb`.

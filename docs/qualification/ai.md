@@ -1,0 +1,435 @@
+# Audio Interface qualification
+
+[Qualification overview](../qualification.md) · [Test documentation](../ai.md)
+
+## Transient AI FIFO phase across VI retraces
+
+Two independent cold NTSC N64 boots through an EverDrive-64 X7
+ran standalone ROM
+`6feb10fe479704574c4d5f370cc325ccaa0dca15d3b2f75a5a3cafb926654373`
+with libdragon `e356bf3f56f7`. All 16 arms passed. Each arm used
+the same three private silent PCM descriptors at DACRATE 1520.
+Five retraces retained STATUS/LEN/STATUS, raw MI, VI_CURRENT and
+the Count aperture. [Fixture and decoder](../ai.md#transient-fifo-phase-across-vi-retraces)
+
+Measured first LEN writes were −65,358 to −64,880 Count
+from the first retrace in the early arms and
++65,712 to +65,800 in the late arms. The third write was
++180,396 to +180,542 Count from retrace 1. All write brackets
+closed within 535 Count of their target. The actual writes and
+read apertures are in the archived packets.
+
+Across both orders, the early arms saw BUSY+FULL at retrace 0,
+BUSY alone at retraces 1 and 2, and idle at 3 and 4. The late
+arms saw idle at 0, BUSY+FULL at 1 and 2, BUSY at 3, and idle
+at 4. Raw admission and promotion assertions, foreground
+service and ACK preceded their paired retrace samples in all
+early arms and followed them in all late arms. The signed ACK
+apertures relative to those samples span −81,313 to −20,742
+Count in the early arms and +48,960 to +110,366 in the late arms.
+
+| Descriptor order | Retrace 0 | Retrace 1 | Retrace 2 | Retrace 3 | Retrace 4 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Forward | −1,920 | −1,824 | −1,888 to −1,880 | +280 | 0 |
+| Reverse | −2,048 | −1,824 to −1,816 | −1,752 | +280 | 0 |
+
+The table reports signed late-minus-early AI_LEN in bytes.
+The compared LEN registers can describe different active
+descriptors. The paired FIFO flags are kept alongside them.
+The N64 service samples at both promotions saw the full new
+length, with 8 bytes in the preceding sampler aperture.
+
+| Engine | Admission to first promotion, forward | Admission to first promotion, reverse | First to second promotion |
+| --- | ---: | ---: | ---: |
+| N64 | 766,467 to 768,180 | 813,275 to 814,487 | 797,192 to 797,283 |
+| ares v21 | 767,132 to 768,095 | 813,330 to 815,016 | 797,151 to 797,303 |
+| Mupen64Plus v29 | 773,599 to 774,282 | 820,574 to 820,940 | 797,207 to 797,273 |
+
+The timing table uses raw MI.AI edge brackets in Count. The
+scored first-promotion windows are 765,000–770,000 Count forward
+and 812,000–816,500 in reverse. Later promotion timing, the
+residue values and signed magnitudes remain observations.
+
+Selected ares `214dd02e` and Mupen64Plus `171dd570` both pass the
+queue, retrace ordering, drain and guard checks. ares overlaps
+the physical first-promotion ranges and passes the phase check.
+Mupen misses that interval in all eight arms. Relative to the
+physical envelopes, it is +5,419 to +7,815 Count later in forward
+order and +6,087 to +7,665 later in reverse. Its later promotion
+spacing overlaps hardware. At both promotion service samples,
+Mupen reads the new length minus eight, while ares and N64
+read the full new length.
+
+| Raw packet | SHA-256 |
+| --- | --- |
+| N64 A | `be7b19ac7c63b38465506eff9c491aaabd6d921822226c8bf2fbdeedbed938cb` |
+| N64 B | `d21a5c10027481ad5dbbe2ab76b3eecb6fbdcbede803826b6311c44bd6a7bf89` |
+| ares v21 | `daf884433e53a45531c1a6fb00d15cd0cba5e8466d6ec42d57ea668759331e75` |
+| Mupen64Plus v29 | `71497e1638df7fc621bfc069d7449b3951a2ed525623b7d154ceb117f978173b` |
+
+The validation archive is indexed by the standalone ROM SHA-256.
+
+### Opening length and first promotion
+
+Re-decoding the same two X7 packets finds a stable BUSY-only state
+with a nonzero LEN in all 16 first post-write samples. Relative to
+the first LEN write, the post-write tuples span +2…+194 Count and
+the first IRQ-service tuples span +195…+611. On each boot the signed
+post-write-minus-service difference is 0 bytes once, +8 bytes six
+times and +16 bytes once. First service reads the active descriptor
+length minus 16 bytes. First promotion service reads all 2,176 bytes
+of the next descriptor. These brackets capture a change in exposed
+length between observations.
+
+The archived ares, selected Mupen and detached Mupen packets have
+zero post-write-minus-service difference in all eight arms per build.
+The combined detached prefill and rounding trial passes the existing
+phase bands and matches the first service and first promotion lengths.
+Its first post-write length is up to 16 bytes below hardware and raw
+first promotion remains +164…+1,452 Count late relative to the first
+LEN write. At first promotion the corresponding service apertures
+from the first LEN write are disjoint. The signed comparison retains
+their beam and Count brackets alongside the lengths.
+
+The original fixture is the independent FIFO baseline. The re-decoded
+observations and exact native receipt pins are in
+`Accu64Validation/runs/6feb10fe479704574c4d5f370cc325ccaa0dca15d3b2f75a5a3cafb926654373-length-apertures/`.
+
+## CPU timing of AI register reads
+
+Two independent cold NTSC N64 boots with an Expansion Pak and
+EverDrive-64 X7 ran standalone ROM
+`5450a8925be46bf644575ddfc0a90c01627d5aefa6d908dd26a433833b7797c7`
+built with libdragon `e356bf3f56f7`. Both passed all 576
+instruction and readback trials per boot plus device, PCM guard,
+drain and ACK checks. Active sweeps captured a 24–32 byte LEN
+decrement. VI format and CPU interrupt delivery stayed disabled
+for each measured sweep. [Fixture and decoder](../ai.md#cpu-timing-of-ai-register-reads)
+
+Values are CP0 Count ticks to the first stamp after the producer.
+The signed columns subtract the ALU from the corresponding read
+within a trial. Each boot and state contributes 64 paired samples.
+
+| Engine and AI state | ALU | AI_LEN | AI_STATUS | AI_LEN minus ALU | AI_STATUS minus ALU |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| N64 disabled-empty | 1 | 11–12 | 11–12 | +10 to +11 | +10 to +11 |
+| N64 enabled-empty | 1 | 11–14 | 11–12 | +10 to +13 | +10 to +11 |
+| N64 enabled-active | 1 | 11–12 | 11–12 | +10 to +11 | +10 to +11 |
+| ares, all three | 1 | 11 | 11 | +10 | +10 |
+| Mupen64Plus v28, all three | 1 | 1 | 1 | +0 | +0 |
+
+One of 128 enabled-empty AI_LEN reads took 14 Count. All
+others took 11–12 Count. The dependent-consumer stamp added
+one Count in every arm on both boots and both emulators.
+
+Selected ares `61d2149d` and Mupen64Plus `6a72aebb` both pass
+the device and instruction checks. ares passes the per-visit
+median timing check at the low edge of the physical band.
+Mupen64Plus misses the paired +10 to +11 Count band for both
+registers in all states.
+
+The separate qualified RI/VI matrix ROM
+`f38331a5344e43b105be409c7a4870bbd1dda40d9b0039dee02c6233836be7e6`
+provides an archived cross-check. Before branch demand, 394 of
+416 N64 enabled-empty AI_LEN brackets took 11–12 Count.
+Twenty-one took 13 and one took 14. All 96 enabled-active
+brackets took 11–12 Count. Selected ares took 11 and selected
+Mupen64Plus took 1 in every pre-demand bracket. The archived
+extraction uses the Count stamps surrounding the AI_LEN load
+before the branch, separately from the branch refill interval.
+
+| Raw packet | SHA-256 |
+| --- | --- |
+| N64 A | `b431f8b5f12e742f3b8fb8b475f1ee5d58dc83d3f3724cf1554b8ef3e7b384bc` |
+| N64 B | `f12f833355ec15a868c356bfa9230f37ab489d2dcf6c2feb1d1d21efc97070d0` |
+| ares | `1ebb5ac3b3abd926d5fa391b3e5374b15454eaec5b28376a693c63c296dc0972` |
+| Mupen64Plus | `f4db5833f9e1b5d4366f36104dba96e8cb51c6b87a5aed93af5e827e46eb5624` |
+
+The validation archive is indexed by the standalone ROM SHA-256.
+It includes the extraction from the earlier cartridge.
+
+## AI DMA continuity with CPU interrupts masked
+
+ID 420 passed all 24 trials from two independent cold NTSC N64
+boots and their targeted reruns. The boots used an Expansion Pak,
+EverDrive-64 X7, and four neutral controllers. OBS was unavailable.
+USB reports and wire captures were retained. Both 715-row batches
+had 280 exact matches, 265 observations, 145 timings in range,
+one expected BREAK, the known X7 #139 difference, and 23 planned
+skips. All 714 earlier outcomes matched. The expected BREAK moved
+from `0x800142B0` to `0x80014FE4` with the code layout. The
+archived ELF disassembly verifies both locations.
+[Fixture and controls](../ai.md#dma-continuity-with-cpu-interrupt-delivery-masked)
+
+The scored ROM SHA-256 is
+`29214bb66b5a249dac1fe2754d46397f0e7f484f6f0e15ea3c3c5682206458fa`,
+built from `4463b67` with libdragon `e356bf3f56f7`.
+
+Each arm offered 1,024 and 1,536 aligned bytes at DACRATE 1520.
+Only AI was enabled in MI, and CPU Status.IE remained clear.
+Both descriptors were present at admission and the initial raw
+bit cleared on the first ACK. FULL cleared and the second
+descriptor was advancing at the +540,000 cutoff. After promotion,
+raw MI.AI remained pending through DMA drain and cleared on the
+final ACK. The CPU-work arm kept the same endpoints and ran
+cached arithmetic across the +260,000 to +540,000 gap. The
+rollover arm crossed Count zero during that gap with the same
+FIFO transition.
+
+| Checkpoint (Count) | Observed AI_LEN (bytes) | Signed from nominal (bytes) | CPU minus quiet (bytes) | Rollover minus quiet (bytes) |
+| ---: | ---: | ---: | ---: | ---: |
+| +20,000 | 952 to 960 | −16 to −8 | −8 to +8 | −8 to +8 |
+| +140,000 | 624 to 632 | −16 to −8 | −8 to +8 | −8 to +8 |
+| +260,000 | 296 to 304 | −16 to −8 | 0 to +8 | −8 to +8 |
+| +540,000 | 1,072 | −16 | 0 | 0 |
+| +720,000 | 576 to 584 | −16 to −8 | 0 to +8 | −8 to +8 |
+| +880,000 | 144 | −16 | 0 | 0 |
+| +1,060,000 | 0 | 0 | 0 | 0 |
+
+The sampling aperture was 41 to 43 Count. The initial LEN was
+1,008 to 1,016 bytes. CPU-work trials performed 497,344 to 497,472
+dependent additions in the gap. The first post-wrap sampling
+aperture opened 15,720 to 15,721 Count after zero.
+
+The gate permits a 48-byte difference from the nominal sample
+clock for active checkpoints. The signed values above retain the
+physical spread separately. Both locked emulators, Mupen v27 and
+ares v20, passed all six arms on the exact ROM. The native packets
+and component identities are retained.
+
+An initial calibration boot rejected a conflicting MI command
+at setup. The next two cold boots had the correct mask and passed
+the progression and drain checks. Their first LEN read could
+already be 1,008 bytes, so the final fixture accepts up to two
+eight-byte beats of early progress. The calibration ROMs and
+captures are retained separately from the final scored trials.
+IDs 418 and 419 remain in the optional diagnostic build.
+All eight combinations of the three diagnostic build flags fit
+the original RAM budget.
+
+Exact ROM, wire captures, native packets, and signed brackets
+are indexed under
+`Accu64Validation/runs/29214bb66b5a249dac1fe2754d46397f0e7f484f6f0e15ea3c3c5682206458fa/`.
+The earlier-outcome baseline is
+`Accu64Validation/runs/32123168487d6d9251bba8a0c4b050156d29234fd959ac3522285a6f39382fa0/boot-a/console.txt`.
+
+## Quiet refill AI startup
+
+On the exact previously qualified #798/#799 ROM
+`acdc7ed897f98b27ad71e03f667e837fab5fdbb013fabf385e8ee82fe354a5f6`,
+three physical X7 boots reported AI_LEN `00000000` and
+AI_STATUS `01180000` at application entry. Both AI FIFO flags
+and MI.AI were clear. #380 reached its already-idle path without
+enabling AI. #799 completed all 128 timing samples. The console
+observations begin at the application handoff. Earlier writes
+are visible in the native observer and exercised separately in
+the authored #419 sequence.
+
+A passive AI MMIO log with selected ares v20 machine objects
+reproduced the full 4,132,480-byte result export exactly,
+SHA-256 `48760f7a445f50c6e55ca9c7b5c483ef2daa4819575e2a94de2d450cd8e450cf`.
+These are the logged states immediately after each write.
+AI_CONTROL is write-only. DMA enable and FIFO occupancy in
+the table come from the native device model.
+
+| Native instruction | AI write | DMA enabled | FIFO entries | Raw MI pending |
+| --- | --- | ---: | ---: | --- |
+| PIF at `BFC00074` | DRAM_ADDR = 0 | 0 | 0 | `26` |
+| PIF at `BFC0007C` | LEN = 0 | 0 | 1, zero bytes | `26` |
+| Loader at `807FFA78` | STATUS = 0, ACK | 0 | 1, zero bytes | `20` |
+
+MI.AI was already set during the PIF writes. The loader ACK
+cleared it. Ares retained one disabled zero-byte descriptor
+through #799. Both setup reads had AI_LEN `00000000`,
+AI_STATUS `41100000` (BUSY set, FULL clear), raw MI pending
+`00` and mask `02`. The outer page guard filters bit 3 when
+LEN is zero and FULL is clear. The shared quiet guard rechecks
+raw BUSY/FULL, so #798 completes and #799 reports setup bit 3
+with zero samples.
+
+The #418 diagnostic checks disabled zero-length admission
+and the bounded drain before acknowledging the descriptor.
+#419 adds the cold PIF address/length offer followed by the
+loader-style ACK. It explicitly keeps DMA disabled and observes
+the FIFO after ACK. The 512-byte control checks that ACK does
+not retire occupied work.
+[Diagnostic fixture](../ai.md#disabled-pif-zero-offer-and-later-ack)
+
+The diagnostic ROM SHA-256 is
+`6ae4402fc79e6fced94c9ceb3f9026aa8e25688b18cfa376d9fc847363e73384`,
+source `17bb33e`. Two independent NTSC N64 cold boots with
+Expansion Pak, X7 and four neutral controllers each completed
+691 rows with only the known X7 #139 difference. Both #418
+and #419 matched at boot and on targeted reruns. #799 completed
+128 samples at boot and on both reruns. The standard and
+diagnostic ROMs were verified over USB. OBS was unavailable
+for a fresh optical capture.
+
+| #419 arm | N64 BUSY/FULL before offer → before ACK → after ACK → settled | N64 AI_LEN before offer → after offer and through settle |
+| --- | --- | --- |
+| Zero, prompt ACK | `00 → 00 → 00 → 00` | `00000000 → 00000000` |
+| Zero, delayed ACK | `00 → 00 → 00 → 00` | `00000000 → 00000000` |
+| 512 bytes, ACK | `00 → 10 → 10 → 10` | `00000000 → 00000200` |
+
+MI.AI followed `0 → 1 → 0 → 0` in all physical arms.
+The prompt pre-ACK sample was at 132–138 Count. The delayed
+pre-ACK sample was at 5,685,256 Count in all four runs. Both
+are measured from immediately before the offer. They are
+observations.
+The standard witness ROM
+`18ff3376af1cc27e0558e5ca3f7aeed691d24f46156ddc116213ed4e6280265c`
+also passed the full 689-row batch with the known X7 #139
+difference and completed #799 on targeted rerun.
+
+On the diagnostic ROM, selected ares v20 passed #418 and
+scored `0x0210` on #419. Both disabled zero offers stayed BUSY
+through the settled sample, while MI.AI, FULL and LEN matched.
+Selected Mupen v27 scored `0x2042`. Its zero offers lacked MI.AI
+and its disabled occupied LEN advanced from `01F8` to `01F0`.
+Both engines had zero #799 samples. Ares reported the inherited
+AI setup rejection, and Mupen reported `RI_EDGE_TIMEOUT`.
+
+An isolated native experiment on the original ROM retired
+only the sole zero-byte descriptor at the PIF LEN write.
+It preserved MI.AI and the subsequent ACK. The #799 result
+moved from AI setup bit 3 to `RI_EDGE_TIMEOUT` at 9,391 Count
+against a 9,375-Count limit, with zero refill samples. The
+hardware result supports correcting disabled zero-length
+admission in ares and retaining the shared quiet guard.
+Accu64 keeps the optional guarded drain for #380. No emulator
+build or refill timing threshold changed.
+
+| Capture | USB wire SHA-256 |
+| --- | --- |
+| Diagnostic boot C | `6bd332fd68b6413250106a2c47d0fd4cb5e40558848056b52aa0c9f52d71e0ae` |
+| Diagnostic boot D | `6bd0579a664e57590db86507a9d0fbb67c2c74cc3e963f0b643473122d78eff1` |
+| Standard boot | `34bf72bb06aa7be831a4212f6d2231dcede8c0d4ca06f8b6a8d589b850b8fe9c` |
+
+The exact ROMs, captured packets, host observer attestation
+and verifier are archived by the #419 diagnostic ROM SHA-256.
+
+## AI setup for the retrace deadline
+
+The standard #380 ROM built from `759ec98` with the pinned SDK
+has SHA-256 `08248852cff94214884e8908c2c5554fbc3e70225e32666a686a929055f05e14`.
+Two NTSC N64 cold boots with Expansion Pak, EverDrive-64 X7 and
+four neutral controllers passed #380 in the 612-row startup batch
+and on targeted reruns. Both raw AI_STATUS samples at the #380
+gate were idle with AI_LEN zero. The gate performed no drain on
+those runs. All 3 corrected optical packets matched
+their USB generations. Boot 2 had a USB-verified result and its
+summary image yielded no optical grid. The standard ROM retains
+the calibrated paced-scanout and DMA buffer addresses. [Setup procedure](../ai.md#disabled-descriptor-setup-for-380)
+
+The separate ID 418 diagnostic ROM SHA-256 is
+`405c620330e745ae68056ab062f95851c6521c0add2d69aaf048e3c3a6b617b3`.
+Its cold and targeted runs both verified the clean control,
+disabled raw LEN writes 0 and 7, and a disabled 512-byte buffer.
+The N64 posted MI.AI for both zero writes and already reported
+BUSY/FULL clear at the first sample. With no bytes left to play,
+the diagnostic exercised the shared bounded enable/drain/disable
+and retained the pending MI.AI. The nonzero control stayed BUSY
+with LEN `00000200` and its interrupt pending through the gate.
+Fixture cleanup drained that private buffer afterward.
+
+| Diagnostic arm | BUSY/FULL at first sample | AI_LEN at first sample | Gate outcome | Empty drain Count |
+| --- | --- | --- | --- | ---: |
+| Clean | `00` | `00000000` | Idle | — |
+| Raw LEN 0 | `00` | `00000000` | Idle, drain exercised | 47,177–47,241 |
+| Raw LEN 7 | `00` | `00000000` | Idle, drain exercised | 47,098–47,102 |
+| 512-byte descriptor | `10` | `00000200` | Occupied and preserved | — |
+
+The diagnostic build moves the paced-scanout buffers and is used
+for the setup controls. The standard ROM qualifies the VI/DP
+ordering. The qualified #380 receive-order measurements remain
+the hardware reference for those schedules.
+
+The original selected ares v17 guard receipt for the earlier
+`4f76afe4…` qualifying ROM observed SP_STATUS `00000001`,
+AI_LEN `00000000` and AI_STATUS `41100000` with the CPU guard
+returning skip 1. Raw status identifies BUSY with FULL clear.
+The host reported DMA enable clear. The N64 diagnostic
+witnesses a cleared BUSY by its CPU sample and exercises the bounded
+empty drain. The older ares BUSY-zero state is a startup observation.
+`accu64-380-ares-v17-guard-01.json` SHA-256
+`08ebcf0fad310bbbf65b60fbaddf2b11a9898d326b075d0d67d1ec98f780cf79`.
+
+After console validation, the same standard ROM on pinned ares v17
+recorded SP_STATUS `00000001`, AI_STATUS
+`41100000` / `41100000` around AI_LEN
+`00000000`. Gate disposition 3, #380 result
+`DIFFERENT 00003001`. The passive host
+reader exported 12 title-style receive traces, with second tokens
+3, 3, 3 in the two-long arm.
+The old AI guard no longer hides the VI queue behavior. The two
+single-long arms drop token 2 on ares and keep it on N64. The
+combined result also flags the original active-prior early arm.
+
+| Title work, passes before/after | N64 raw VI minus consume, Count | ares raw VI minus consume, Count | ares minus N64, Count |
+| --- | ---: | ---: | ---: |
+| 2/2 | +40,338 to +41,365 | +34,184 to +35,192 | -7,181 to -5,146 |
+| 10/2 | +16,949 to +18,124 | -3,368 to -326 | -21,492 to -17,275 |
+| 2/10 | +16,437 to +18,031 | -3,345 to -325 | -21,376 to -16,762 |
+| 10/10 | -8,017 to -5,562 | -40,127 to -36,680 | -34,565 to -28,663 |
+
+- ares result packet SHA-256 `80be43045856c3a025237057934e8cd810fda5c2df34ecd468d47ab7d59c98af`.
+- ares setup and title trace SHA-256 `3f56153bf87627af431a07fd53a42c750a4b95d8e55b1c45fc2e8bad234f5fe4`.
+- Standard boot 1 USB wire SHA-256 `b98cae6ada84acfd5041fe96fb445344b34a1b7894f6244f7360a566f2297908`. Text SHA-256 `ce3482ffce58c8cbb390652607e894de8379fbb97baf86dd36dd78a6931078a7`.
+- Standard boot 2 USB wire SHA-256 `2c4a0370da25a50ec1ce4d20bb92c799253d7426b4769598dc8f1a504714063d`. Text SHA-256 `f5f3a8e870f134e5d0ed2ebd6d27d643fb3585dd3d61d245750e1d569f776938`.
+- Diagnostic USB wire SHA-256 `0b343427fbcf22bd0ac0e048cb3c327ae7cf98e59fd1fc1f198f42457dd774dc`. Text SHA-256 `9d315dcb2a0dd3c31c4e45ea1951dc8f71a7e524c54f305bc6a52565dbd7ad86`.
+
+## Fixed audio dispatch across a graphics yield deadline
+
+Test 382 was built from source revision `d8c8076` with the pinned
+libdragon SDK. ROM SHA-256
+`053fa206a864dedceab4856f06c94bfceb2650fa75e31b85f5d056a42f086238`.
+An NTSC N64 with Expansion Pak and EverDrive-64 X7 cold-booted the ROM
+over volatile USB after 5.030 seconds powered off with four neutral
+controllers. The 581-row batch had 207 exact matches, 141 timings in
+range, 231 observations and one expected breakpoint. The known X7
+format difference at 139 was the only exception. Test 382 passed
+the cold batch and targeted rerun. All three checked-in optical
+packets matched USB generations 1, 1 and 2.
+
+The table covers three repeats per arm from each of those two runs.
+Absolute brackets are CP0 Count from launch. The signed column is
+computed from the release and raw SP brackets within each trial.
+[Standalone schedule](../rdp.md#fixed-request-graphics-preemption)
+
+| Graphics work | Second request check | SET_SIG0 write | Second audio release | Raw final graphics SP | Audio release minus final SP |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Short | 20,003–20,146 | — | 36,010–36,054 | 18,662–19,041 | +16,995 to +17,383 |
+| Long | 20,064–20,212 | 20,136–20,197 | 36,009–36,021 | 46,638–46,721 | −10,712 to −10,619 |
+
+The long arm's second graphics yield was visible at 30,937–31,022
+Count. The short arm had already submitted its list when the CPU
+checked the second request. DPC_STATUS was `0x060` or `0x068` with
+both range-valid bits clear. In the long arm the cursor was still
+at the empty range and STATUS was `0x0a8`. The independent END
+acceptance brackets were 18,646–18,792 Count (short) and
+46,646–46,751 (long). Raw MI.DP arrived at 287,143–287,407 and
+314,920–315,084 Count respectively.
+
+Pinned Mupen v23 on the exact ROM dispatched both audio tasks,
+with its second release at 36,008–36,045 Count. The short arm's
+signed interval was +22,453 to +22,538 Count. The long arm's CPU
+read back SIG0 after writing it. Graphics reached its final PC
+with SP_STATUS `0x2c3` and no second yield. The second audio release
+followed final SP by +14,375 to +14,512 Count. Both arms failed the signed
+timing check. The Castle Grounds observer separately showed the
+second audio task dispatching on both selected emulators after
+graphics final SP, while it preceded final graphics SP on N64.
+The fixture uses original work and independently measured
+acceptance windows.
+
+Two integration builds with the unaligned overlap sampler passed
+382 but reported about 303 kB at the first SI milestone in 1024
+and failed its SP timing and progress checks. Aligning the overlap
+sampler to a 32-byte instruction-cache line restored about 381 kB
+and passed 1024 with its existing windows. The paced-list and DMA
+buffer addresses also match the earlier qualified layout.
+
+USB wire SHA-256 `cbb6b95c163d471d69bf4452f96b6f773637d35d35396362f9da5e040951a8e5`.
+USB text SHA-256 `e53e28740c9775ea7edbdb3f0e9b6fbc389fe6e6603e7c9925f1b42f501250d1`.
+Mupen RAM packet SHA-256
+`a7b8a2804fac3229042025faf7235fe530a1a469cd8b83fcb0fafe556689e96b`.

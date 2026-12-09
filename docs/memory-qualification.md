@@ -2,7 +2,8 @@
 
 This report preserves measurements from before integration with the newer
 CPU/RSP tests on main. Its `mem.*` IDs 700–798 now map to 900–998.
-See [current qualification](qualification.md) for the integrated ROM.
+See [integrated memory and contention qualification](qualification/contention.md#integrated-memory-and-contention-suite)
+for the integrated ROM.
 
 ## Fast audio update
 

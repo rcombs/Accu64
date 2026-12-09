@@ -1,0 +1,225 @@
+# Indexed cache writeback qualification
+
+[Qualification overview](../qualification.md) · [Test documentation](../memory.md)
+
+## Indexed D-cache writeback placement and ordered reads
+
+ROM `70e9981b58b3ee8a27bdcd1f7d2cf103bec372d41e13a86d25e5e62155f2962d`
+uses libdragon `e356bf3f56f7`. Two independent cold NTSC boots with
+direct SummerCart64, an Expansion Pak and four neutral ports each
+completed 1,296 arms. Every arm passed the resident and backing
+checks, writeback, invalidation, read result, idle devices and guards.
+The preceding large-population sweep has its own ROM and
+qualification.
+
+| 16 dirty, sweep issue with SYNC suffix | VI off | H_START zero | Visible RGBA16 |
+| --- | ---: | ---: | ---: |
+| Leading | +72…+111 | +71…+72 | +84…+108 |
+| Trailing | +67…+109 | +67…+69 | +74…+112 |
+| Spaced | +31…+33 | +31…+33 | +31…+33 |
+| Leading indices across two physical regions | +71…+74 | +71…+73 | +84…+107 |
+
+All entries are same-visit dirty minus clean in CPU Count. One and
+two dirty lines give +1…+3 and +3…+5 Count across the SYNC layouts.
+In phases 192/+256, 192/+768 and 416/+1216, visible leading 16
+costs +92…+94, +84…+85 and +105…+108 Count respectively. The
+split leading arm follows those ranges closely. The sparse arm
+keeps a smaller penalty across all phases. The raw packets preserve
+the slower VI-off visits and the separate trailing phase results.
+
+The measured SYNC suffix gives −1…+1 Count dirty minus clean.
+Every first KSEG1 observation returned the expected word before
+the common final SYNC. For visible 16-line arms, the first-read
+dirty-minus-clean spread is −5…+40 Count for the backing target and
+−1…+40 Count for the distinct target. Subtracting the distinct
+read's paired change from the backing read's paired change gives
+−21…+22 Count. This keeps the occasional longer reads visible and
+leaves both signs possible for a same-target penalty under this
+schedule. It gives a CPU observation after the sweep.
+
+The ares comparison retains all 20 machine objects of pinned
+cursor executable `86513b667841…`. The capture-only host relink
+raises the frame limit from 1,100 to 6,600. All functional checks
+pass. Its 16-line issue contrast with the SYNC suffix stays at
++319…+321 Count across placements and modes. All 648 paired issue
+contrasts fall outside their corresponding physical envelopes.
+The visible ordered-read contrasts for 16 lines stay within one
+Count of zero on ares. The separately archived 6/11 trial used
+the previous large-population ROM.
+
+Both independent full default startup batches match all 853
+outcomes by ID. The strict #1157 checker records the same
+−808-byte opening on both. The exact ROM, raw packets, signed
+per-visit results and full startup comparisons are in
+`Accu64Validation/runs/70e9981b58b3ee8a27bdcd1f7d2cf103bec372d41e13a86d25e5e62155f2962d/`.
+[Fixture and decoder](../memory.md#indexed-d-cache-writeback-placement-and-ordered-reads)
+
+## Indexed D-cache ordered read locality and dwell
+
+Version 2 ROM
+`a0d9995eed6d93606e1ef714ee9acfcc5ab3e0f0e6416d299ca28d4a804935c2`
+passed all 180 functional arms on each of two cold direct SC64 NTSC
+boots with Expansion Pak and four neutral ports. The original
+placement fixture's loadable image matches its qualification.
+The backing, cached reload, and neighboring guard checks passed
+on both native engines as well.
+
+Actual issue-end to ordered-access dwell was 5, 68, or 1,028 Count.
+Every clean/dirty ordered-access phase bracket overlaps with
+H_START zero or visible. Clean blank same-row reads take 18 Count.
+The two different-row targets both take 22. Blank dirty-minus-clean
+ordered reads of the same-bank different row add one Count at the
+first two dwells and zero or one at the longest. The different-bank
+target gives −1…0 at all three. Visible scanout produces separate
+positive tails. With the same-bank different-row target, the
+ordered-read contribution beyond issue is +1…+24 Count even at
+1,028 Count dwell. The matching SYNC arm is 0…+1. These are signed
+paired observations at the measured phase and do not assign a
+writeback deadline.
+
+Pinned Mupen still reads in 1–2 Count and misses 81 of 90 signed
+through-order bands. Pinned ares reads in 18–21 Count and misses
+70 of 90. Both keep all final SYNC contrast bands. The ROM-hash
+archive retains all absolute brackets, raw data, exact components,
+and signed address/dwell comparisons.
+The full default cold comparison of main `d223821` and candidate
+`02631d5` matched all 872 outcomes by ID with zero unexpected
+results. Their default ROMs differ only in the displayed revision
+and ROM header checksum. The transcript pair is in the locality
+archive and covers both standalone follow-ups.
+[Fixture](../memory.md#indexed-d-cache-writeback-placement-and-ordered-reads)
+
+
+## Paired 16-line indexed D-cache writeback
+
+ROM `ff1f73a9d1fe2935f9ccf6b1d972400f2187236da7641ebc21b2403e41fcdb77`
+passed all 96 paired arms on each of two cold NTSC direct
+SummerCart64 boots with Expansion Pak and four neutral controllers.
+The relay off intervals were 5.030 s and 5.021 s. Each opening
+straddled VI_CURRENT 190 to 192 and each post-SYNC sample still
+read 192. The table pools the two visits per boot, both backing
+bases and both store counts. Each dirty surcharge uses its
+own overlapping all-clean opening.
+
+| Launch | Measured edge-to-issue bracket hull (Count) | Leading 16 minus clean (Count) | Spaced 16 minus clean (Count) |
+| --- | ---: | ---: | ---: |
+| Early | +2…+97 | +102…+103 | +31…+33 |
+| Late | +261…+317 | +71…+73 | +31…+33 |
+
+The early brackets usually end at +35…+37. The first visit on
+each boot reaches +97. Most late brackets begin at +261 and end
+at +294…+296, with one later aperture per boot. The raw packets retain
+each bound and every comparison's actual overlap. Absolute issue
+durations are 2,561–2,562 Count clean, 2,633–2,664 leading and
+2,593–2,594 spaced. The post-issue SYNC bracket takes one Count
+in every arm.
+
+Late minus early lowers the leading dirty surcharge by 30–32 Count.
+Spaced changes by −2…+2. Changing either the backing base or the
+cached store count changes matched surcharges by −2…+2. In the
+marked visits, the untouched cached neighbor replaces the
+uncached backing marker on every dirty witness line. The marker
+survives on every clean witness line. The marked-minus-sham
+surcharge is −2…+1. This establishes whole-line writeback by
+the post-SYNC readback. The exact publication interval for a
+separate bus client is still unmeasured. The leading late arm
+repeats the earlier +71…+72 result within variance. The paired
+matrix recovers about 31 Count of the historical 65–67 Count gap.
+
+The scoped ares replay uses the same diagnostic body with only
+the paired test selected at startup. Under lock `a49d2fc7`, all
+96 functional arms pass. Ares adds +319…+321 Count for either
+dirty layout. Compared with the intersecting console openings,
+the surcharge is +216…+250 Count high for leading and +286…+290
+for spaced. The ares clean issue baseline is 1,025–1,026 Count.
+The two historical placement and trailing ordered-read controls
+remain available and passed on the candidate. Both default cold
+runs match all 1,015 result outcomes by ID. Their common optional
+#1362 skip is visible in the transcripts. Exact ROMs, raw packets,
+scope patch, emulator identity and signed comparisons are in
+`Accu64Validation/runs/ff1f73a9d1fe2935f9ccf6b1d972400f2187236da7641ebc21b2403e41fcdb77/`.
+[Fixture and decoder](../memory.md#paired-16-line-writeback-under-blank-video)
+
+## D-cache index writeback and invalidate
+
+Tests 32–35 were integrated on top of `13d5e94` using the
+[pinned libdragon SDK](../development.md#build-locally).
+ROM SHA-256 `3d2868063cc7c7c97508580bd710e65f79c88aff7d89ee62527a2d32a1a4703d`.
+
+### N64
+
+An NTSC N64 with an Expansion Pak and EverDrive-64 X7 cold-booted
+the final ROM from volatile USB after a 5.030-second power-off interval.
+The Teensy supplied neutral input on all four ports. The full batch
+completed 557 rows and recorded 197 exact matches, 126 timings in range,
+231 observations, and the expected breakpoint. The documented
+X7 difference (139) and fast port 2 INFO fixture timing (539)
+were the only exceptions.
+
+For each population, the table records eight sweeps from the
+integrated ROM's cold boot and targeted rerun. Two earlier boots
+contributed 16 calibration sweeps per population. The timed
+instruction words match across those ROMs. One calibration rerun at
+16 dirty lines took 2,672 Count. The upper bound was set to 2,688
+to include that sample with margin. Every cached
+value, old backing word, writeback and invalidation check passed.
+The signed differences use the integrated ROM's N64 medians as
+references.
+[Test schedule](../cpu.md#d-cache-index-writeback-and-invalidate-timing)
+
+| Dirty lines | Integrated N64 Count | Calibration Count | Accepted interval | N64 median minus clean | v23 Count | v23 median minus N64 |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 0 | 2,561–2,562 | 2,561–2,562 | 2,561–2,562 | 0 | 1,025–1,026 | -1,536 |
+| 16 | 2,635–2,636 | 2,635–2,672 | 2,630–2,688 | +74 | 1,025–1,026 | -1,610 |
+| 128 | 3,251–3,294 | 3,251–3,291 | 3,240–3,310 | +707.5 | 1,025–1,026 | -2,243.5 |
+| 512 | 5,419–5,458 | 5,415–5,459 | 5,400–5,480 | +2,891.5 | 1,025–1,026 | -4,428.5 |
+
+### Activity witnesses and emulator comparison
+
+Each N64 sweep kept SP halted, PI and SI idle, AI disabled with
+zero length, and VI control zero. The sampled DPC status values were
+`0x80`, `0xa8`. No command, DMA or scheduled-range bits were set.
+DPC START, END and CURRENT were stationary. PIPEBUSY deltas were 0–7,650 in the 24-bit counter. The independent standalone
+activity holdout showed the same distinction between the latched
+status and actual range activity.
+
+Sealed Mupen v23 ran the same Accu64 ROM and passed the data
+and invalidation checks. The timings remained near 1,026 Count
+at all four dirty populations.
+
+### Standalone activity holdout
+
+The standalone holdout ROM SHA-256 was
+`6602c9122d5967352113942b6e3c7c3970673588c4171922165c366923c9167d`.
+It retained the original timed instructions and added peripheral
+snapshots before and after the sweep. All 16 sweeps passed their
+data and invalidation checks on the N64 and both selected emulators.
+
+On N64, DPC_STATUS stayed at `0xa8`. START, END and CURRENT stayed
+at `0xdfcda8`, `0xf3fff8` and `0x000000`. AI_LEN stayed zero.
+Both DPC_CLOCK and DPC_PIPEBUSY advanced, with deltas of 3,567–7,457
+in each counter across the sweeps. In Accu64, DPC command busy,
+DMA busy, and queued range flags are checked separately from cursor
+movement. The counter deltas and PIPE_BUSY alone are diagnostic.
+
+| Dirty lines | N64 Count | Mupen v23 Count | v23 median minus N64 | ares v15 Count | v15 median minus N64 |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 0 | 2,561–2,562 | 1,026 | -1,535.5 | 1,025–1,026 | -1,536.5 |
+| 16 | 2,634–2,635 | 1,026 | -1,608.5 | 1,346 | -1,288.5 |
+| 128 | 3,250–3,287 | 1,026 | -2,242.5 | 3,585–3,586 | +317 |
+| 512 | 5,450–5,459 | 1,026 | -4,426.5 | 11,265–11,266 | +5,813 |
+
+Selected ares v15 kept the DPC cursors and AI_LEN at zero with AI
+DMA disabled. The standalone raw packet SHA-256 values were
+`6289add3490432b1433a0dc05f5db181bca5200d7ec5a11feecdf4c0e8149238`
+(N64), `b83bc7267924dfdee52b776f065953b415396b578809a347ebbaa8cc1a7888e5`
+(Mupen), and `cf6ea5d5f53b15542b5bd9ac1b13595e217f2eef30822e25c86372955f715cef`
+(ares).
+
+### USB and optical verification
+
+The final cold report sent 56,652 bytes in 0.280 seconds.
+USB round trips for IDs 24, 524 and 32–35 completed on all three boots.
+Raw timing and device snapshots were checked against the result
+rows. The three corrected 640×480 optical packets from the final
+boot matched its USB reports.

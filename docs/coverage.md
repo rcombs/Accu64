@@ -218,7 +218,7 @@ separate traversal phase is tracked in the
 The [integrated fetch capture](landing-reference.txt#L58) recorded
 131 Count warm and 822–864 cold, with paired differences of
 +691 to +733 Count on that ROM. The
-[dependent-conflict qualification](qualification.md#repeated-dependent-d-cache-conflicts)
+[dependent-conflict qualification](qualification/memory.md#repeated-dependent-d-cache-conflicts)
 retains the separate data geometry and timing ranges. ID 1018
 retains the paired fetch and data-pressure effects in the same
 parser body, alongside the weighted traversal results.

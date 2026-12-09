@@ -1,5 +1,7 @@
 # Serial Interface
 
+[Serial Interface qualification](qualification/si.md)
+
 The [SI tests](../src/si.c) use two guarded RDRAM destinations and a 64-byte
 PIF packet whose first byte is the `0xfe` terminator. The PIF sees no
 Joybus channel commands. The core SI cases run with no controller or EEPROM.
@@ -516,7 +518,7 @@ The v23 receipt SHA-256 was
 `89c0b03c6d8da4bff59098e6e1e0c5c6eb0bb881336f6146cae52548363bf293`,
 with candidate manifest SHA-256
 `a92e1843a9af1ded5c3de3e2a88e9b77343243e8000b2d2f361a9c8559400881`.
-[Console qualification](qualification.md)
+[Console qualification](qualification/si.md#si-destination-visibility)
 
 ## SP DMA progress at SI completion with prior RDP work
 
@@ -563,7 +565,7 @@ The next 12 bits describe the outstanding arm.
 
 The bit-3 value in raw SI_STATUS remains visible in the trace.
 The SI completion check uses interrupt, busy, controller and
-cursor witnesses. [Console qualification](qualification.md#sp-dma-progress-at-si-completion-with-prior-rdp-work)
+cursor witnesses. [Console qualification](qualification/si.md#sp-dma-progress-at-si-completion-with-prior-rdp-work)
 
 ## SI publication at a later SP source row
 
@@ -603,7 +605,7 @@ Both verify the complete final DMA bank, SI packet and
 guards, terminal SP cursors, and raw SI and SP ACK.
 
 [Raw report format](results.md#text) ·
-[Console qualification](qualification.md#si-publication-at-a-later-sp-source-row)
+[Console qualification](qualification/si.md#si-publication-at-a-later-sp-source-row)
 
 ## SI publication after RSP BREAK
 
@@ -636,7 +638,7 @@ aperture retained. The independent #1041 case measures publication
 against a live source-row crossing.
 
 [Raw report format](results.md#text) ·
-[Console qualification](qualification.md#si-publication-after-rsp-break)
+[Console qualification](qualification/si.md#si-publication-after-rsp-break)
 
 ## SP DMA progress and normal completion with an AI FIFO
 
@@ -740,7 +742,7 @@ The bottom two bytes of a differing result contain the drained
 and outstanding arm checks. Bits 0–2 identify setup failures.
 Bits 3–5 cover launch phase or AI state, prior DP, and SI respectively.
 Bit 16 covers the paired SI latency. [Raw report format](results.md#text)
-[Console qualification and Y79 controls](qualification.md#ai-fifo-prior-dp-and-si-ordering)
+[Console qualification and Y79 controls](qualification/si.md#ai-fifo-prior-dp-and-si-ordering)
 
 ## SI, prior DP and the second VI notification
 
@@ -766,7 +768,7 @@ Joybus reply validation runs after both takes. The framebuffer corners,
 DP terminal cursor and raw ACK states are checked. The score
 requires the console-qualified DP and VI order and the delivered
 token. Signed Count brackets are retained with the raw events.
-[Console qualification](qualification.md#si-prior-dp-and-the-second-vi-notification)
+[Console qualification](qualification/si.md#si-prior-dp-and-the-second-vi-notification)
 [Raw report format](results.md#text)
 
 ## SI read burst timeline
@@ -805,8 +807,8 @@ for sampled cursor, DMA_BUSY, READ_PENDING and IRQ changes, with
 separate drain and ACK records. The two endpoints are sampled
 again after the first observed raw IRQ. A state record brackets
 three sequential MMIO reads. [Raw report format](results.md#text)
-[Multi-port qualification](qualification.md#multi-port-si-burst-timeline)
-[Original qualification](qualification.md#si-read-burst-timeline)
+[Multi-port qualification](qualification/si.md#multi-port-si-burst-timeline)
+[Original qualification](qualification/si.md#si-read-burst-timeline)
 
 The score requires an ordered split and an intermediate eight-byte
 cursor step sampled with DMA_BUSY set and MI.SI clear, each at least
@@ -865,7 +867,7 @@ The decoder reports signed errors for absolute MI.SI and the
 four-minus-three contrast. Its optional timing check applies to
 the qualified NTSC direct-boot setup and authored tape.
 
-[Physical qualification and emulator comparisons](qualification.md#four-port-short-joybus-replies)
+[Physical qualification and emulator comparisons](qualification/si.md#four-port-short-joybus-replies)
 
 ### Mixed widths with a common final four-short READ
 
@@ -888,7 +890,7 @@ from BUSY clear and the shared final READ. With automatic width
 selection, detected controller or replay limitations skip the
 shortened-width timing comparison after the ordinary SI and PIF
 checks. `--mask` requires the specified stimulus for a qualified
-replay. [Mixed-width qualification](qualification.md#mixed-width-joybus-read-with-a-common-final-packet)
+replay. [Mixed-width qualification](qualification/si.md#mixed-width-joybus-read-with-a-common-final-packet)
 
 ## Direct PIF write completion ownership
 
@@ -910,7 +912,7 @@ complete restored packet and requires the WR64B drain and IRQ
 brackets to fall within 2,300 to 3,350 Count from its own offer.
 SI stays masked through the final ACK and a 131,072-Count
 window that checks and acknowledges any duplicate completion.
-[Console qualification](qualification.md#si-completion-ownership)
+[Console qualification](qualification/si.md#si-completion-ownership)
 
 ## SI completion during CPU polling
 
@@ -976,4 +978,4 @@ restoration, with timing spans retained for the identified
 backend.
 
 [Raw report format](results.md#text) ·
-[Console qualification](qualification.md#eeprom-reply-gap-and-packet-shape)
+[Console qualification](qualification/si.md#eeprom-reply-gap-and-packet-shape)

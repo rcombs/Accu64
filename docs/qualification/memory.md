@@ -1,0 +1,1876 @@
+# Memory timing qualification
+
+[Qualification overview](../qualification.md) · [Test documentation](../memory.md)
+
+## Independent write-allocate and victim placement
+
+The [standalone victim placement cartridge](../memory.md#independent-write-allocate-and-victim-placement)
+was built with libdragon `e356bf3f56f7`. Two NTSC SummerCart64 direct
+cold boots with Expansion Pak and four neutral controllers completed
+576/576 arms each. The console was off for 5.026–5.030 seconds.
+Every comparison retained 16 reciprocal cohorts per boot, each with
+four intersecting launch brackets and the third address held fixed.
+
+| H_START closed, dirty victim | First line | Eight lines | 64 lines |
+| --- | ---: | ---: | ---: |
+| `200000/300000` at +192 | −5…−1 | −128…−124 | −1,136…−1,132 |
+| `200000/300000` at +512 | −4…−3 | −127…−124 | −1,135…−1,132 |
+| `400000/500000` at +192 | −4…−2 | −127…−124 | −1,135…−1,132 |
+| `400000/500000` at +512 | −5…−2 | −128…−124 | −1,136…−1,132 |
+
+The table gives the two separated durations minus the two matched
+durations in CPU Count. Across these four conditions the absolute
+eight-line dirty times are 273–274 matched and 210–211 separated.
+The 64-line times are 2,247–2,248 matched and 1,680–1,681 separated.
+At +192, the warm 64-line arms take 257–258 Count and the clean
+arms take 1,442–1,446 Count. With visible H_START at +512, the clean
+VI-origin-by-target contrast is −194…−155 for the base pair and
+−195…−156 for the Expansion Pak pair. Each comparison holds the victim address fixed. The result holds for these address pairs.
+
+Selected ares `3b2b44684681` and Mupen `553ad084afc6` under lock
+`f48b11acb7a1` pass all functional checks and yield the closed dirty
+placement contrast within two Count. Both placements take 2,296–2,297
+Count over 64 lines on ares and 2,264–2,265 on Mupen at the early
+phases. All 48 scored absolute comparisons miss on both engines.
+Ares misses 22 of the 24 signed comparisons and Mupen misses all 24.
+
+ROM `ae895f9c25f2d6e2c20b529c52396e5085d2538d5b085f35ebfa83b3101221a0`
+indexes the validation archive. It retains the original and integrated
+packet identities, all Count and address observations, direct console
+USB frames, and both reference emulator receipts. The full default
+cold batches from baseline `52ec983` and candidate `c5e9873` matched
+all 873 outcomes by ID. Both existing phase and origin fixtures
+retained byte-identical loadable ELF segments.
+
+
+## Cached byte stores under AA scanout
+
+ROM `329d9c000f34c5b2fd358ae229d8fa1d4b50ccd6d469f6ebf66938449b4c91d0`
+was built at `0b88bca` with libdragon `e356bf3f56f7`. Two independent
+NTSC SummerCart64 direct cold boots used an Expansion Pak, four neutral
+controllers and 5.025–5.029 seconds off. Both completed 96 arms. Target,
+victim and guard checks passed, including both backing tags sampled
+after victim preparation. The hardware retained every requested VI
+control bit. The sampled edge was 198→200 in all arms.
+
+| Dirty byte stores | N64 Count | Selected Mupen | Selected ares |
+| --- | ---: | ---: | ---: |
+| H_START zero | 28,800–28,802 | 28,420 | 28,932 |
+| Visible AA0 | 31,100–31,111 | 28,420 | 31,236 |
+| Visible AA1 | 28,802–28,815 | 28,420 | 28,932 |
+| Visible AA0, dither filter off | 31,110–31,111 | 28,420 | 31,236 |
+
+| Same-visit AA0 minus H_START zero | N64 Count | Selected Mupen | Selected ares |
+| --- | ---: | ---: | ---: |
+| Clean bytes | +2,723…+2,770 | 0 | +1,280 |
+| Dirty bytes | +2,298…+2,311 | 0 | +2,304 |
+| Dirty dense words | +2,001…+2,014 | +7,154…+7,155 | +2,048…+2,049 |
+| Dirty words, 96 NOPs | +100…+114 | 0 | +2,304 |
+
+Dirty byte AA0 minus AA1 is +2,285…+2,308 Count. Clearing the dither
+filter in visible AA0 changes that kernel by −1…+10 Count. The physical
+dirty AA0 first and second 4 KiB cuts take 15,541–15,553 and
+15,558–15,560 Count. The separate SYNC bracket is 2 Count in all arms.
+These intervals apply to the measured issue schedules and VI phase.
+
+Selected native components use lock `58c3e0c7bccb`, Mupen identity
+`c14e7f67ba99` (core `051204956e66`) and ares identity `d8fd64327938`
+(executable `e6ce4fd2593f`). Both pass setup and data checks and miss
+timing contrasts. The opt-in Mupen core `8e73ab0dae99` (manifest
+`cb91e82115cf`) takes 31,225 Count on the dirty visible AA0 byte arms,
+including with the dither filter off. Its other 88 totals move by at
+most 1 Count from selected Mupen. The trial improves the visible
+absolute time and leaves the dirty-byte AA0-minus-blank contrast
+494–507 Count above the physical interval.
+
+[Fixture and decoder](../memory.md#cached-byte-stores-under-aa-scanout).
+The validation archive under the ROM hash retains the ELF, both raw
+SC64 USB packets, three native packets and component receipts, signed
+per-visit measurements and the complete default startup transcripts.
+
+The full default startup gate compared `6209a65` (ROM
+`51e09f88c117bddf5edf7d3a15de1f1d77491df93e2cbab1b68effb1a805230a`)
+and `0b88bca` (ROM
+`115ba43b7bd28de587b2983f3f0f8f2d10a6a18ae88178d0259fe941bc4f580f`)
+on independent cold boots with the same setup. All 872 outcomes match
+by ID. Both transcripts have 373 expected values, 145 timings in range,
+284 observations, 69 documented skips and one expected BREAK.
+
+## Hit Writeback Invalidate D, SYNC and uncached stores
+
+Standalone ROM
+`4855aa6c644f1532d3034fdedef813a658fcca3590bf64f0fa7b62a2c9497080`
+passed all 2,304 data arms across three independent cold direct
+SummerCart64 NTSC boots with an Expansion Pak, four neutral
+controllers and libdragon `e356bf3f56f7`. The cached bodies
+share address `8003B240`. The unshifted lines are at physical
+`0AEAF0` and `062BF0`, which use distinct cache indices. The
+separate placement adds 16 to both addresses.
+[Fixture and decoder](../memory.md#hit-writeback-invalidate-d-sync-and-uncached-stores)
+
+The opening Count sample followed the beam anchor's upper
+timestamp by 2,083–2,202 Count. The post-body
+beam read still saw halfline 4 or 114 as requested. Both
+windows ran visible and H_START zero. Every selector request
+matched, and the Count and half stamps give a 20-CPU-cycle
+selector-to-opening advance. All six opening phases occurred
+in every cohort.
+
+The first two cold boots gave the following exact Count
+table. The independent third boot repeated it in every arm.
+
+| Resident lines | Short, half 0 | Short, half 1 | Full, either half | Dirty minus clean |
+| --- | ---: | ---: | ---: | ---: |
+| Both clean | 10 | 9 | 11 | +0 |
+| Dirty left | 12 | 11 | 13 | +2 |
+| Dirty right | 12 | 11 | 13 | +2 |
+| Both dirty | 14 | 13 | 15 | +4 |
+
+The full-minus-short contrast was +1 Count at opening half 0
+and +2 at half 1. The phase-matched visible-minus-blank and
+shifted-minus-unshifted contrasts were zero in this schedule.
+The Count bracket covers the instruction sequence. Separate
+backing reads verified both dirty writebacks, the full-arm
+store values, and the unchanged clean tails. Reloads and guards
+passed independently. The packet also retains DPC cursors and
+raw device state.
+
+The exact-ROM ares executable `c2f77240a7e0` and Mupen core
+`6844ca45ae9e` both passed the data checks and missed all
+768 Count results. Ares shows +20 Count for either single
+dirty line and +40 for both, relative to clean. Its signed
+deviations from silicon are −6, +12 and +30 Count for zero,
+one and two dirty lines. Mupen shows zero dirty-minus-clean
+throughout and deviations of −6, −8 and −10 Count. Mupen
+also had one selector-to-opening transition that differed
+from its other visits.
+
+The original warmup-to-stage setup-clock reports are
+separate observations. Their blank dirty-minus-clean
+difference was +7 to +8 Count on X7 and SC64 and +19 to
++20 on the two ares builds. The visible comparison gave
+−50 to +68 on hardware and +19 to +22 on ares. The
+ROM-indexed archive retains these receipt identities
+alongside the new raw packets, beam and phase brackets,
+data witnesses and native comparisons.
+
+### CACHE-only and NOP timing controls
+
+The two standalone controls reproduced the original
+qualification's cache and instruction addresses. Each
+completed all 768 functional, Count and phase checks in
+an independent cold direct SummerCart64 capture. The
+rebuilds matched the captured ROMs byte for byte.
+
+| Resident lines | NOP, halves 0 / 1 | CACHE pair, halves 0 / 1 | CACHE pair minus NOP, either half |
+| --- | ---: | ---: | ---: |
+| Both clean | 4 / 3 | 10 / 9 | +6 |
+| Dirty left | 4 / 3 | 12 / 11 | +8 |
+| Dirty right | 4 / 3 | 12 / 11 | +8 |
+| Both dirty | 4 / 3 | 14 / 13 | +10 |
+
+The original short CACHE/CACHE/SYNC bracket and the CACHE
+pair had the same Count in every matched phase and geometry.
+The unchanged full timed body reproduced its original
+11 / 13 / 15 Count bands in both control captures.
+The controls check backing data and invalidation after the
+untimed CACHE/CACHE/SYNC protocol.
+
+The NOP ROM is
+`30b378fe226555421f96996b4e22341b3bb3a6dcdf84cfa2b23067febbfc8117`
+and the CACHE-pair ROM is
+`6df6a190a9349c861356761652d6d24ae0cf68a94026849cd4a820e923fce122`.
+Their binary USB records contain the raw Count, phase and
+backing words. Separately, scoped ares and Mupen research
+trials matched all 768 Count results on the original
+cartridge. The Mupen trial retained its separate phase
+selector alias.
+
+[Fixture and decoder](../memory.md#same-layout-short-body-controls)
+
+## Cached word-pair issue
+
+Two independent cold SummerCart64 direct NTSC boots of
+`8a2ca80eb7d4e08973911ea4973432c037c14c48fa0f7062fd81753426e4148e`
+passed all 96 data and timing arms. Both used libdragon
+`e356bf3f56f7`, an Expansion Pak and four neutral controllers.
+The exact linked arena is `80027480`, one D-cache index period
+above the research cartridge's arena. The paired code uses
+the same alignment and runs 64 two-operation, two-NOP groups.
+
+| Adjacent pair, 64 repetitions | Absolute Count | Adjacent minus spaced |
+| --- | ---: | ---: |
+| Integer control | 128 | 0 |
+| Independent LW→LW, separate lines | 129 | 0…+1 |
+| Independent LW→LW, same line | 128–129 | −1…+1 |
+| Independent LW→SW, separate lines | 129 | 0…+1 |
+| Independent LW→SW, same line | 128–129 | 0…+1 |
+| Independent LW→SW, same word | 128–129 | 0 |
+| Dependent-address LW→LW | 160–161 | +31…+32 |
+| Dependent-data LW→SW | 160–161 | +31…+33 |
+| SW→LW, separate lines, same line or same word | 160–161 | +31…+33 |
+| SW→SW, separate lines | 160–161 | +31…+33 |
+
+All spaced intervals fall within 128–129 Count. The checker
+uses the pooled absolute bands and allows one Count of
+endpoint phase rounding on the signed contrast. Loaded tags,
+both potentially written words, same-line neighbors and all
+backing words matched.
+
+Under lock `5e19a1ab18a1`, Mupen build `3911fe1f1f69`
+and ares `3b2b44684681` both pass all functional checks.
+Mupen misses 20 timing pairs across the five independent
+load-first cases, and ares misses 12 across the three
+independent load/store placements. Their affected adjacent
+intervals are +31…+33 Count slow by corresponding visit.
+The archived Mupen topic `08a22e0d5db7`, core
+`b51c6fa25491` in build `c7d4514564e8`, passes all 96
+absolute intervals and all 48 signed contrasts on this ROM.
+
+The supplied research cartridges `bcbc9104` and `048bf653`
+retain their own two cold packets per ROM. The integrated
+matrix reproduces the extended cartridge's pooled timing
+bands and uses distinct store tags to verify same-word
+read-before-write and write-before-read.
+
+Cold default runs at `43ae39a` and `177b5fd` match all 873
+outcomes by ID. The default load images differ only in the
+displayed Git revision.
+
+The exact ROM, linked instruction checks, USB wires, native
+build pins and signed comparisons are archived under
+`Accu64Validation/runs/8a2ca80eb7d4e08973911ea4973432c037c14c48fa0f7062fd81753426e4148e/`.
+[Fixture and decoder](../memory.md#cached-word-pair-issue)
+
+### Same-word load pairs
+
+Both direct SummerCart64 NTSC cold boots of extended ROM
+`d012ba14f729830a3e5fc4b53fe86c28a05d2e2cfbb354ba8e69b358681851c9`
+passed all 120 arms. Each used libdragon `e356bf3f56f7`, an
+Expansion Pak and four neutral controllers. The original
+24 timed functions retain identical addresses and instruction
+bytes. The 24 added arms share the same physical arena and
+keep separate loaded registers and backing checks.
+
+| New case, 64 pairs | Adjacent Count | Spaced Count | Adjacent minus spaced |
+| --- | ---: | ---: | ---: |
+| NOP→LW, same-word control | 128–129 | 128–129 | −1…0 |
+| LW→LW, shared base register | 128–129 | 128–129 | −1…0 |
+| LW→LW, two equal base registers | 128–129 | 128–129 | −1…+1 |
+
+Selected ares `3b2b44684681` passed the added scope. Selected
+Mupen `3911fe1f1f69` and the archived `08a22e0d5db7` topic
+both take 160–161 Count in the adjacent LW→LW arms and miss
+all eight added LW→LW timing pairs. Both match the new NOP and
+spaced controls. The topic still passes the original 96
+intervals and 48 signed contrasts.
+
+The independent `e3e7ce1b` receipt measures 2,305 Count for
+the older 512-iteration same-word loop on hardware and 2,561
+for both Mupen builds. The added scope uses its own measured
+64-pair bands.
+
+Cold default runs at `dcb2c59` and `987ecd9` match all 873
+outcomes by ID. The default load images differ only in the
+displayed revision.
+
+Exact pins, captures, the linked instruction comparison and the older receipt are in
+`Accu64Validation/runs/d012ba14f729830a3e5fc4b53fe86c28a05d2e2cfbb354ba8e69b358681851c9/`.
+[Fixture and decoder](../memory.md#same-word-load-pairs)
+
+### Mixed-hit load pairs
+
+Two direct NTSC SummerCart64 cold boots of
+`4c0bb5d96740156cbd2243308134526606bd559c9dcceab598f4b5849fa093f2`
+passed all 320 arms each. Both used the Expansion Pak, four
+neutral controllers and libdragon `e356bf3f56f7`. Every timed
+opening was 3–5 Count after its deadline. Data, resident tags,
+dirty backing publication and guards passed. The dependent XOR
+closing stamp followed the pair's closing stamp by 1 Count
+in every physical arm.
+
+The table pools both boots. It gives independent
+adjacent-minus-spaced Count, with the queued column limited to
+intersecting beam and PCM age brackets. Both queued samples
+read AI_LEN 448 during the timed window.
+
+| Residency | Quiet signed Count | Queued signed Count |
+| --- | ---: | ---: |
+| Both hit | −1…+1 | −1…+1 |
+| Miss→hit, clean victim | +1…+2 | 0…+2 |
+| Miss→hit, dirty victim | −36…+2 | 0…+2 |
+| Hit→miss, clean victim | −38…0 | −1…+1 |
+| Hit→miss, dirty victim | 0…+1 | 0 |
+
+Quiet independent adjacent pairs took 2–3 Count with both
+hits, 25 Count with a first miss and 23 Count with a second
+miss. The three spaced tails in the quiet column were 51
+and 61 Count for the first-dirty cell at visit 3 in the two
+boots and 61 Count for the second-clean cell at visit 4 in
+the second boot. The other quiet independent spaced
+pairs took 2–3 Count with both hits or 22–24 Count with
+one miss. The raw
+tails remain part of the bands. Their cause is open.
+
+The dependent-address comparison retains the same addresses
+and instruction count. With queued AI the matched dependent
+minus independent differences were −1…+1 for first-miss
+pairs and 0…+2 for second-miss pairs. Across all schedules,
+71/80 and 67/80 queued adjacency contrasts and 64/80 and
+72/80 queued dependency contrasts had overlapping measured
+openings in the two boots.
+
+Under lock `1bddc81c646a`, selected ares executable
+`be161b0ad9d9` and Mupen core `b51c6fa25491` pass all
+functional checks. Both take 26–27 Count on all quiet
+mixed-hit pairs and do not reproduce the three spaced tails.
+Ares has matching queued openings for most individual
+pairs, with independent second-miss times +3…+4 Count late
+in those comparisons. Mupen reads AI_LEN 456, so its
+queued timings are same-schedule observations.
+
+Cold default runs at `25004ef` and `f1cd56a` match all 873
+outcomes by ID. The default load images differ only in the
+displayed revision. The existing same-word ROM rebuilds byte
+for byte. The exact cartridge, raw SC64 captures, native packets, earlier
+setup scout and signed timings are archived under
+`Accu64Validation/runs/4c0bb5d96740156cbd2243308134526606bd559c9dcceab598f4b5849fa093f2/`.
+[Fixture and decoder](../memory.md#mixed-hit-load-pairs)
+
+### Cached byte-pair issue
+
+The independent ROM
+`92be4c1980f92ac8833184751e58454397ff1586fb46c33dd8155f95d32d672a`
+passes all 104 repeated and 192 single-pair arms on each of two
+cold direct NTSC SummerCart64 boots. Both boots used libdragon
+`e356bf3f56f7`, an Expansion Pak and four neutral ports. The data
+checks verify the signed LB results, each big-endian store lane,
+the hot stack-word result, D-cache tags, victim writeback and
+untouched backing. VI was settled and stopped, with other devices
+idle. The word-pair and mixed-hit cartridges rebuild byte for byte.
+
+The table pools both direct captures over each 64-pair body.
+The three linked integer and word-pair controls agree with
+their qualified absolute timing. The timed instruction
+words match the parent controls.
+
+| Repeated pair | Adjacent Count | Spaced Count | Adjacent minus spaced |
+| --- | ---: | ---: | ---: |
+| Independent signed LB→LB, all four direct placements | 128–129 | 128–129 | −1 to +1 |
+| Independent signed LB→LB, cached alias | 128–129 | 128–129 | −1 to +1 |
+| Dependent-address LB→LB, same alias | 160–161 | 128–129 | +31 to +33 |
+| Warm SB→LW, all four byte lanes | 160–161 | 128–129 | +31 to +33 |
+
+At the cached alias, dependency adds 31–33 Count to the
+adjacent schedule and −1 to +1 Count to the spaced schedule.
+
+The single-pair closing brackets cover the first pair and the
+separate consuming XOR. Both opening Count halves occur in
+each residency and spacing group. The table gives the normal
+measurements from both boots. Each of the listed CPU-cycle
+durations is exact over the other 383 single-pair observations.
+
+| Store destination | Adjacent Count / CPU cycles | Spaced Count / CPU cycles |
+| --- | ---: | ---: |
+| Warm | 3 / 6 | 2–3 / 5 |
+| Cold with a clean victim | 25–26 / 51 | 25 / 50 |
+| Cold with a dirty victim | 25–26 / 51 | 25 / 50 |
+
+One dirty spaced arm in cold boot B (visit 1, byte lane 3,
+zero-based) takes 60 Count, or 120 CPU cycles. The signed
+adjacent-minus-spaced contrast for that pair is −34 Count.
+The opening and closing triples reconstruct cleanly, and
+the victim publication and all data checks pass. The extra
+70 cycles are within the timed pair bracket. This observation
+is retained alongside the other 63 dirty spaced visits.
+
+Under lock `610540fd6873`, both selected engines pass the data
+checks and overcharge the four direct independent LB forms.
+Against corresponding hardware visits, ares `be161b0ad9d9`
+is +31 to +33 Count and Mupen core `909f72251692` is
++32 to +33 Count. Ares also overcharges the translated
+independent pair by +31 to +33 Count and matches the
+dependent pair within one Count. Mupen matches the
+translated independent pair within one Count and runs the
+dependent pair 31–32 Count early.
+
+Both engines reproduce the warm SB→LW results. For the
+regular cold single-pair observations, ares measures 52 CPU
+cycles in both schedules, +1 adjacent and +2 spaced.
+Mupen measures 53 adjacent and 52 spaced, +2 in either
+schedule. Both replay the 120-cycle spaced hardware arm
+at 52 cycles.
+
+Raw Count, signed comparisons against both boots, exact emulator
+pins and linked instruction bytes are in
+`Accu64Validation/runs/92be4c1980f92ac8833184751e58454397ff1586fb46c33dd8155f95d32d672a/`.
+The cold default batches for `5917925` and `0e50f72` match
+all 873 stable IDs. Their loaded images differ only in the
+displayed revision.
+
+[Fixture and decoder](../memory.md#cached-byte-pair-issue).
+
+### Cacheable TLB byte copies
+
+Standalone ROM
+`358ce855873bab39731dd18a9c02f338a24d85d2b230ff8bef2199d0f932f059`
+completed 288 arms per boot on two independent direct NTSC
+SummerCart64 cold boots with an Expansion Pak and libdragon
+`e356bf3f56f7`. The guest makes no controller requests.
+All 144 direct/translated pairs per boot have intersecting
+beam-relative opening brackets. Every source/target index
+and TLB tag, copied byte, pointer, dirty victim backing value
+and guard passed.
+
+The closed-scanout 2,044-byte disjoint-index arm gives the
+following raw Count intervals pooled across both visits,
+halflines and cold boots. The last column is a signed
+per-visit difference.
+
+| Source preparation | KSEG0 loop | TLB loop | TLB minus KSEG0 |
+| --- | ---: | ---: | ---: |
+| Warm | 7,154–7,155 | 7,154–7,155 | −1 to +1 |
+| Cold | 9,481–9,503 | 9,482–9,500 | −3 to +2 |
+| Dirty alias victim | 10,026–10,041 | 10,024–10,041 | −17 to +1 |
+
+For the 12-byte warm disjoint-index arm both views take
+42–43 Count across both display apertures. At 2,044 bytes,
+a cold source adds 2,326–2,348 Count with H_START zero
+and 2,428–2,444 with visible scanout. A dirty alias adds
+another 524–560 and 819–928 respectively. SYNC takes one
+Count in every loop. Explicit destination writeback and
+invalidation is bracketed separately. For the long closed
+disjoint-index cold arm it takes 1,405–1,408 Count.
+For the same-index cold holdout, KSEG0 and TLB each take
+about 114.4k Count with H_START zero. Their paired
+translation contrast is −30 to +7 Count.
+
+The exact selected ares executable `be161b0ad9d9`
+(source `07f7bfc`) and Mupen build `a4e2fd6` (core
+`909f72251692`) pass every data and residency witness
+under lock `610540fd6873`. With closed scanout and a
+2,044-byte cold source at disjoint indices, the eight
+matched TLB samples give ares +659 to +677 Count
+(+0.322 to +0.331 per byte) and Mupen −2,346 to
+−2,327 (−1.148 to −1.138 per byte) against N64.
+Mupen's TLB cold copy takes 7,154–7,155 Count, within
+its warm range. Its signed same-index cold view difference
+is −116,186 to −116,185 Count. The archive retains all
+visible phases, writeback intervals and signed native
+comparisons independently of the game traces.
+
+Exact CPU and cart pins, raw packets and the prior
+title evidence digest are in
+`Accu64Validation/runs/358ce855873bab39731dd18a9c02f338a24d85d2b230ff8bef2199d0f932f059/`.
+The complete cold batches for `0441da8` and `38a317d`
+match all 873 test IDs, with only the displayed revision
+changing in their loaded images.
+
+[Fixture and decoder](../memory.md#cacheable-tlb-byte-copies).
+
+## Cached zero-fill across a VI H_START write
+
+Standalone ROM
+`0c6b4bbeb69906d1d39130138c96ec86d9e28874ae0ae7ff8cae069cf88ac2ec`
+passed all 72 arms on three independent cold direct SummerCart64
+NTSC boots with libdragon `e356bf3f56f7`, an Expansion Pak and four
+neutral ports. All backing, victim, and guard checks passed. Every
+H_START write sampled raw VI_CURRENT `4` after `2`. The cursor
+records issued cached stores, with final backing visibility verified
+separately.
+
+| H_START arm | Initial victims | Bytes at halfline-4 write | Store issue, Count | Final index drain, Count |
+| --- | --- | ---: | ---: | ---: |
+| Zero throughout | Clean | 97,024 | 599,104–599,176 | 5,464–5,528 |
+| Zero throughout | Dirty | 94,208 | 605,312–605,344 | 5,531–5,538 |
+| Visible throughout | Clean | 87,808 | 664,626–665,125 | 6,581–6,654 |
+| Visible throughout | Dirty | 84,992 | 671,445–672,185 | 6,709–6,751 |
+| Visible → zero | Clean | 87,808 | 620,251–620,474 or 676,156–676,459 | 5,532–5,533 or 6,798–6,913 |
+| Visible → zero | Dirty | 84,992 | 626,638–626,876 | 5,525–5,530 |
+
+With dirty victims, closing shortened the full store interval by
+44,807–45,431 Count versus the matched visible arm. The third
+64 KiB took 151,429–151,442 Count with closure and
+151,434–151,439 with the aperture already closed. The clean closing
+arm had two samples around 620k and ten around 676k Count, all
+with H_START read back as zero and the same issue cursor. In those
+two groups the third 64 KiB took 151,451–151,481 and
+175,258–175,664 Count respectively. The raw per-visit packets
+preserve both groups. The optional timing grade covers the first
+64 KiB and closure cursor for this arm and leaves the later portion
+observational. The first two boots set the stable references and the
+third passed the timing check. Immediate SYNC after store issue
+took one Count in every hardware run.
+
+Selected Mupen `5f70473` and the combined `795c577a` bundle
+returned identical packets and passed the functional checks. At
+the closure write they had issued 10,240 fewer bytes with clean
+victims and 11,008 fewer with dirty victims. The dirty closing run
+took +9,844…+10,083 Count overall versus hardware even though its
+third 64 KiB was −5,520…−5,507 Count early. In the always-visible
+arms its store issue was +104,975…+105,475 Count with clean victims
+and +108,651…+109,392 with dirty victims. Its index drain took
+1,024–1,025 Count. The decoder retains the signed issue, cursor and
+drain deviations separately.
+
+The earlier title capture observes a different zero-fill loop and
+an asynchronous H_START write. Its packets are retained as
+motivation. The ROM-indexed archive under
+`Accu64Validation/runs/0c6b4bbeb69906d1d39130138c96ec86d9e28874ae0ae7ff8cae069cf88ac2ec/`
+contains the authored ROM, raw captures, signed decoder output and
+matched default-suite comparison.
+
+[Fixture and decoder](../memory.md#cached-zero-fill-across-a-vi-h_start-write)
+
+## First-pass cache timing under VI scanout
+
+The three standalone ROMs use libdragon `e356bf3f56f7`. Their
+loaded code differs only at the two branch displacements selecting
+the extra issue slots per 16-byte line. The target, victim and
+scanout buffers have the same physical addresses in all three.
+The original 64 KiB-cut build reproduced its qualified ROM exactly.
+
+| Extra issue slots | ROM SHA-256 | Direct SC64 cold boots |
+| ---: | --- | ---: |
+| 0 | `0cf1e6974b1cbce9947521680c6f5d3f328c86f774276e6fe684fdd152adaf04` | 4 |
+| 16 | `3c904a946d8bdb2e1e5c288e323bf72037204d0fe6bae7725fcc2bdb73c88a5d` | 3 |
+| 48 | `474adf833a98b7efd9bd2230f0a5177016758d96e03226f0e8ec28cd2300ded3` | 3 |
+
+All 240 console arms passed the data, device and beam checks.
+The runs used NTSC, an Expansion Pak, four neutral ports, and at
+least five seconds powered off. The timing grade uses paired
+first-pass Count contrasts. The first gap-zero holdout widened the
+visible dirty-minus-clean range to +6,515 Count. A further cold
+boot passed the updated reference, as did the independent holdouts
+at gaps 16 and 48 against their respective earlier captures.
+
+| Extra slots | First-pass contrast | N64 | Mupen `4ed92d59` | ares `7e095cd1` |
+| ---: | --- | ---: | ---: | ---: |
+| 0 | Clean, visible minus blank | +1,641…+1,828 | −1…+1 | +1,279…+1,281 |
+| 16 | Clean, visible minus blank | +1,958…+2,100 | −1…+1 | +1,279…+1,280 |
+| 48 | Clean, visible minus blank | +2,269…+2,676 | −1…+1 | +1,280…+1,281 |
+| 0 | Blank, dirty minus clean | +5,740…+5,842 | +3,264…+3,265 | +5,916…+5,917 |
+| 16 | Blank, dirty minus clean | +2,338…+2,434 | 0…+1 | +2,559…+2,561 |
+| 48 | Blank, dirty minus clean | +2,671…+2,800 | −1…+1 | +2,560 |
+| 0 | Visible, dirty minus clean | +6,316…+6,515 | +10,340…+10,341 | +6,685…+6,686 |
+| 16 | Visible, dirty minus clean | +2,289…+2,402 | +6,252…+6,253 | +3,583…+3,585 |
+| 48 | Visible, dirty minus clean | +2,904…+3,201 | 0…+1 | +3,583…+3,584 |
+
+Both pinned engines passed all 72 functional arms and missed the
+timing grade at each spacing. The later cuts keep the scanout
+effect measurable after both arms begin replacing destination
+lines dirtied by the loop. The second and third windows retain
+their own signed observations. Spacing also changes the phase of
+memory requests, so the comparison leaves the individual refill
+and writeback service times open.
+
+The ROM-indexed archive under
+`Accu64Validation/runs/0cf1e6974b1cbce9947521680c6f5d3f328c86f774276e6fe684fdd152adaf04/`
+contains the raw console wire captures, all intervals, exact
+emulator packets and a verifier. The matched direct SC64 default
+batches had identical outcomes across all 853 IDs.
+[Fixture and decoder](../memory.md#first-pass-cache-timing-under-vi-scanout)
+
+### First-pass VI read control
+
+Two companion gap-zero ROMs use equal-length warmed instruction
+paths at each 256-byte beam sample. One reads VI_CURRENT at all
+32 samples in the first 8 KiB. The other substitutes the last
+beam value for the first 31 reads. Both measure the real 8 KiB
+endpoint beam and keep the usual reads for all later samples.
+The cartridge payloads differ only in the selector immediate at
+`0x111B8`. The extended report moves the framebuffer 384 bytes
+relative to the original gap-zero ROM, equally in both controls.
+
+One cold direct NTSC SummerCart64 boot per ROM completed all 24
+arms with four neutral controllers. All data and guard checks
+passed. The endpoint brackets confirmed the 32-versus-1 read
+counts and launch within the measured aperture. The paired
+first-pass ranges are in CP0 Count.
+
+| First-pass contrast | N64, reads | N64, skips | Mupen, reads / skips | ares, reads / skips |
+| --- | ---: | ---: | ---: | ---: |
+| Clean visible minus blank | +1,971…+2,058 | +1,787…+1,894 | 0 / 0 | +1,280 / +1,280 |
+| Visible dirty minus clean | +6,074…+6,097 | +6,082…+6,180 | +10,201 / +10,201 | +6,623…+6,624 / +6,608 |
+
+The clean scanout penalty persists with the sparse observer.
+The skip-minus-read interval for that contrast is −271…−77
+Count across the two physical boots. Removing the reads also
+changes the phase of subsequent memory requests. The original
+first-pass timing grade still uses the full-observer packets.
+
+The read ROM is `2d6f2a4836b646a6e5c6c08f56a5b4aa2b8357b6aabe221ef67274ee821dcdc7`.
+The skip ROM is `a33ef9bf1b9ff49727ca8c53ef5cab3205e78bb041bf7ee1d3a790c9d41d3c4b`.
+The archive under `Accu64Validation/runs/2d6f2a4836b646a6e5c6c08f56a5b4aa2b8357b6aabe221ef67274ee821dcdc7/`
+keeps both ROMs, raw USB captures, endpoint brackets and
+byte-identical replays on Mupen `4ed92d59` and ares `7e095cd1`.
+
+## Cached zero-fill within one VI line
+
+The original `bc56e4b44114337e886f66061fdd1b83b69ceee7391fb4a44b85afba965b948f`
+packets reverify all 60 arms in both direct cold captures.
+The reciprocal H_START cartridge
+`3e795536687277c73038968b98785df07d58c38bb18b5de01d90e13d91a7b352`
+passed all 120 arms per direct SummerCart64 NTSC cold boot,
+with Expansion Pak and four neutral controllers. Its latest
+eight-line cutoff was within +2,632 Count of the observed
+beam edge. The warm 64-line store body took 257 Count in
+every hardware and native arm.
+
+| First eight lines | Original hardware | Four-gate hardware |
+| --- | ---: | ---: |
+| Visible minus closed, clean +192 | −1…+1 | −1…+1 |
+| Visible minus closed, clean +992 | +18…+32 | +26…+32 |
+| Visible minus closed, dirty +192 | +7…+8 | +7…+9 |
+| Visible minus closed, dirty +1632 | +44…+56 | +50…+56 |
+| Later minus earlier H_START, clean +192 | | +7…+20 |
+| Later minus earlier H_START, dirty +1632 | | −22…−10 |
+
+The two reciprocal translation effects recur with the same
+sign on each boot. Selected ares and Mupen report within
+one Count of zero on both translated contrasts. The
+measurements establish aperture-dependent service in this
+probe. They leave the individual VI fetch slots unobserved.
+
+| Raw packet | SHA-256 |
+| --- | --- |
+| N64 A | `099f98c9fde8f6276acd35b758c835deb1f59dda1e8627ba3430e816a3c0b758` |
+| N64 B | `8fd891565e13f4e1e18f02c70b70d6ec52039ccf3a8ec8f9fd3368ee647f68a1` |
+| ares | `022a794e29f6f793e594427c361fad63b82823e1956be78c9ca09e02be286f6a` |
+| Mupen64Plus | `542683d07cb725896561629ba88defbbfb13a74497bd1e3d7e8b8b5d2586bb6d` |
+
+[Fixture and decoder](../memory.md#cached-zero-fill-within-one-vi-line)
+
+### First cached store under shifted VI H_START
+
+Standalone ROM
+`9a6386ec4fdc4bcccde8d4a04adde5ffad69342d7ca28e95f3a75e7e0f611bba`
+used libdragon `e356bf3f56f7`. Both direct SummerCart64 NTSC
+cold boots with Expansion Pak and four neutral controllers
+verified all 408 arms. The fixed physical target, alias and
+scanout origin were `02C000`, `02E000` and `02E400`.
+The cache, device, backing and guard checks passed before the
+first-store distribution was scored.
+
+| Cache state and H_START | Cold A | Cold B |
+| --- | ---: | ---: |
+| Warm, all gates | 1 | 1 |
+| Clean or dirty, closed | 24–25 | 24–25 |
+| Clean, earlier | 23–32 | 23–32 |
+| Dirty, earlier | 23–32 | 23–43 |
+| Clean, nominal | 23–36 | 23–36 |
+| Dirty, nominal | 23–36 | 23–36 |
+| Clean, later | 23–39 | 23–38 |
+| Dirty, later | 23–34 | 23–52 |
+
+Counts are from the opening Count read to the read immediately
+after the first SW. Every visible miss group has ordinary
+samples and samples above the closed maximum. Each group has a
+delayed sample paired to an overlapping closed opening. The
+signed visible-minus-closed range across all groups is −2…+14
+on cold A and −2…+27 on cold B. At requested Count +472,
+the later-minus-nominal clean contrast is 0…+12 on cold A
+and 0…+1 on cold B. The check grades the distribution and
+uses both boots for the envelope. Individual phase differences
+remain signed observations.
+
+Under lock `f48b11acb7a1`, Mupen `553ad084afc6` reads 24–25
+Count in every miss arm. Ares `3b2b44684681` reads 20–21 and
+25–26 in the closed clean and dirty controls, and 23 and 30
+respectively with all three visible gates. Both pass the
+device, data and aperture checks. Their timing differences
+match the separate research ROM `4c583faa39d6`. The archived
+first-store evidence measures CPU progress. The independent
+stream probes retain the later eight- and 64-line evidence.
+
+The full default cold runs at `9baebac` and `22a76bf` match
+all 873 outcomes by ID. The existing phase, origin and victim
+cartridges have byte-identical loaded ELF segments. The
+default-suite load images differ only in the displayed revision.
+
+The exact ROM, both cold wires, signed phase pairs, reference
+engine packets and research hashes are in
+`Accu64Validation/runs/9a6386ec4fdc4bcccde8d4a04adde5ffad69342d7ca28e95f3a75e7e0f611bba/`.
+[Fixture and decoder](../memory.md#first-cached-store-under-shifted-vi-h_start)
+
+### Fixed-aperture VI source advance
+
+ROM `d2970d53d3e67223f3a5560576d9461a078ee76076ca1ed4d2410d1e081e1768`
+passed all 192 arms on each of two independent direct SummerCart64
+NTSC cold boots with Expansion Pak and four neutral controllers.
+The fixed physical target, alias and scanout origin were `1A2000`,
+`1A4000` and `1A4400`. All 288 signed comparisons per boot have
+intersecting launch brackets. At the +192 and +1,632 programmed
+delays, the pooled openings were +195…+230 and +1,635…+1,670
+Count from the measured 382→384 transition. The dependent loads
+all ended on halfline 384. The longer store windows retain a
+separate ending beam sample.
+
+The table subtracts `0100` from `01C0`, then subtracts that
+same difference with H_START zero. All values are CPU Count.
+
+| Programmed delay | CPU work | First SW | First eight lines | Full store body | Dependent LW |
+| ---: | --- | ---: | ---: | ---: | ---: |
+| +192 | Clean alias | −1…0 | −1…0 | +72…+94 | |
+| +192 | Dirty alias | 0…+1 | 0…+1 | +178…+184 | |
+| +192 | KSEG1 load | | | | −2…0 |
+| +1,632 | Clean alias | −1…0 | +42…+49 | +128…+136 | |
+| +1,632 | Dirty alias | −1…0 | +35…+36 | +178…+207 | |
+| +1,632 | KSEG1 load | | | | 0…+1 |
+
+The warm first SW takes exactly one Count throughout and the warm
+64-line store body takes 257. The clean and dirty first stores take
+23–24 Count across the six launch delays. KSEG1 load plus dependent
+consume takes 21–22 Count across both gates and X settings. The
+clean eight-line result establishes a source-advance effect with
+clean victims. The sampled single accesses leave the individual
+VI read grants unresolved.
+
+The scoped native ROM uses the same probe with the startup dispatch
+changed to select the scale mode. Both pinned engines complete
+192 arms with lock `a49d2fc7` and produce near-zero scale contrasts.
+At +1,632, the clean eight-line interaction is 0 Count on ares
+`cf2d580e` and −1 Count on Mupen core `3385d37e`. Their KSEG1
+load brackets are 17–18 and 1–2 Count, respectively. Each native
+packet retains same-opening signed residuals against both cold
+captures.
+
+The default startup comparison covers 1,015 IDs per boot. The
+unchanged main baseline reports the existing optional #1362 skip
+and a #1464 LoadBlock timing difference. Both candidate runs retain
+the skip and match #1464. All other outcomes agree. A second
+unchanged-main cold launch also matches both default candidate
+batches by ID. The legacy `RUN 1473` command verifies all 408 arms
+on the candidate and both unchanged-main repeats. The current
+physical layout gives 23–24 Count for closed first stores in all
+three packets, one Count below the original standalone band.
+The verifier records that pre-existing difference with the
+original bounds. Exact ROMs, raw packets, beam and Count data,
+source diff and native identities are in `Accu64Validation/runs/d2970d53d3e67223f3a5560576d9461a078ee76076ca1ed4d2410d1e081e1768/`.
+[Fixture and decoder](../memory.md#fixed-aperture-vi-source-advance)
+
+
+#### Repeated uncached ring at the fixed aperture
+
+ROM `fd410363dee165fb20b03fb28a56e12fda6cdd15cd4cf807b51b8deb367959a1`
+passed all 144 arms on each of two cold direct SummerCart64 NTSC boots
+with Expansion Pak and four neutral ports. Both used approximately
+five seconds off. The target, alias and framebuffer stayed at
+`1A2000`, `1A4000` and `1A4400`. All ring openings and endings
+observed halfline 384 after the 382→384 edge. The three measured
+ring openings span +196…+230, +236…+270 and +1,636…+1,670 Count.
+Every signed comparison has a shared opening bracket within its
+physical capture.
+
+For each cut, subtract the matched register sham from the ring,
+take the `01C0` minus `0100` difference, then subtract the same
+difference with H_START zero. The ranges pool both reciprocal
+visits on each boot.
+
+| Programmed phase | First load | Eight loads | 64 loads |
+| ---: | ---: | ---: | ---: |
+| +192 | 0…+3 | +1…+3 | +91…+92 |
+| +232 | −1…+1 | 0 | +86…+87 |
+| +1,632 | −2…+1 | +27…+29 | +116…+117 |
+
+The first raw ring cut took 21–22 Count. Full ring durations were
+1,064–1,065 Count closed, 1,130–1,154 visible at `0100` and
+1,216–1,270 visible at `01C0`. The full register sham took 35
+Count throughout. The retained single KSEG1 load and dependent
+consume has at most one Count of scale interaction at +1,632.
+The same packet repeats the cache-allocating controls. At +1,632
+their clean eight-line and dirty full-store interactions are
++40…+41 and +175…+203 Count. Repeated requests observe the
+scale interaction without allocating D-cache lines.
+
+Scoped ROM `d27d036d56d85c5dfe673be78bdd85120ff1c443ac8ca4e1c5fb1a4051eb1ae5`
+passed all 144 functional arms on pinned ares executable
+`cf2d580e02a5` and Mupen core `3385d37e4a95` under lock
+`a49d2fc7bd84`. At +1,632, ares gives a full sham-subtracted
+interaction of 0…+1 Count and Mupen gives zero. Their matched
+native-minus-hardware residuals there are −116…−115 and
+−117…−116 Count. Their absolute full-ring times are 1,060–1,061
+and 35 Count, respectively. The raw Count and beam endpoints
+remain separate from the data and device guards.
+
+Both candidate default cold suites match all 1,046 outcomes
+on unchanged main `c939c9d`. Both original #1473 profiles also
+complete on unchanged main and the candidate. The 408-arm original
+first-store packets both give 23–24 Count for closed cold stores
+against the original 24–25 band. The additional unchanged-main
+control boot skipped #524 with flag `0x402`. The first baseline
+and both candidate boots all observed #524.
+ROMs, ELFs, raw and decoded packets, signed comparisons and
+component pins are archived under
+`Accu64Validation/runs/fd410363dee165fb20b03fb28a56e12fda6cdd15cd4cf807b51b8deb367959a1/`.
+[Fixture and decoder](../memory.md#repeated-uncached-ring-at-the-fixed-aperture)
+
+### Cached-store crossing with H_START closed
+
+Standalone ROM
+`ec397f902fe5f95e75a15c03615103d077d36f1c000d06c7cd38a6c169acaac9`
+used libdragon `e356bf3f56f7`. Two cold SummerCart64 direct NTSC
+boots with Expansion Pak and four neutral controllers each verified
+96 arms. Both boots used about five seconds off. The physical
+target, alias and VI origin were `028000`, `02A000` and `02A400`.
+The refresh control was restored on every visit, with the pause
+brackets spanning 562–2,594 Count and at least 45 ms of recovery.
+
+The bulk clean interval is measured from the eight-line Count to
+the 64-line Count. Both early launches stayed in halfline 384.
+The later clean and dirty launches crossed to 386. The midpoint
+beam control confirmed the eight-line cut was still in 384.
+All differences are signed, in Count, pooled across reciprocal
+visits and both boots.
+
+| Refresh | VI vertical window | Clean, within 384 | Clean, crossing to 386 | Clean, late minus early | Dirty, late minus early |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Enabled | Passing | 1,260–1,261 | 1,318–1,320 | +57…+59 | +60…+66 |
+| Enabled | Empty | 1,261 | 1,291–1,292 | +30…+31 | +38…+39 |
+| Paused | Passing | 1,260–1,261 | 1,281 | +20…+21 | +22…+23 |
+| Paused | Empty | 1,260 | 1,260–1,261 | 0…+1 | +1 |
+
+For phase-matched late clean bulk launches, enabling refresh adds
++37…+39 Count with the vertical window passing and +30…+32 with
+it empty. Opening the vertical window adds +26…+29 with refresh
+enabled and +20…+21 with it paused. The four-way interaction is
++5…+9 Count in the late clean arms with a common opening bracket.
+These differences apply to this phase and store cadence. The midpoint
+observer also retains the effect, with +61…+64 Count in the
+clean suffix when both gates are enabled and −1…+1 with both
+closed. The beam read itself cost 11–19 Count. Bulk warm
+controls were 224–225 Count and stayed within halfline 384.
+
+Under lock `f48b11acb7a1`, ares `3b2b44684681` and Mupen64Plus
+`553ad084afc6` both pass the 96 functional and aperture checks.
+Their clean bulk late-minus-early differences stay within −1…+1 Count across
+the four gate combinations. For the clean, refresh-enabled,
+passing-window pair, phase-matched ares is +27…+28 Count
+within the line and −32…−29 crossing it. Mupen's launch
+brackets do not intersect the physical brackets. Its absolute
+clean bulk intervals are 1,540–1,541 Count at both launch ages.
+The decoder retains timing contrasts separately from guard results.
+
+The full default cold runs at `1dccaaf` and `f113e11` match all
+873 outcomes by ID. The phase, origin, victim and first-store
+cartridges have byte-identical ELF load segments. The default
+load images differ only in the displayed Git revision.
+
+The exact ROM, both cold wires, native packets, timing brackets
+and full-suite receipts are in
+`Accu64Validation/runs/ec397f902fe5f95e75a15c03615103d077d36f1c000d06c7cd38a6c169acaac9/`.
+[Fixture and decoder](../memory.md#cached-store-crossing-with-h_start-closed)
+
+
+## Reciprocal VI origin and CPU cache placement
+
+The original `9d9a488d9c1d85c55fc4e0df0a149baea91c3c88f453b74510eba2b6844a6cf4`
+ROM reverified both 144-arm cold packets. The integrated
+`fa70702a2535fc815cc451cdc632602e31a913c8f8db1f096379fbe3777d5f65`
+ROM passed 144 arms on each of two direct SummerCart64 NTSC
+cold boots with Expansion Pak and four neutral controllers.
+Every condition retained 16 four-arm comparisons per boot
+with intersecting measured opening brackets.
+
+| Full 64-line signed contrast, Count | Original hardware | Integrated hardware |
+| --- | ---: | ---: |
+| Visible clean +512, higher VI origin with lower CPU region | −97…−87 | −98…−78 |
+| Visible clean +512, higher VI origin with higher CPU region | +77…+98 | +76…+98 |
+| Visible clean +512, cross minus same | −185…−164 | −196…−163 |
+| Visible clean +1632, cross minus same | −78…−49 | −76…−49 |
+| Visible dirty +512, cross minus same | −73…−42 | −70…−31 |
+| Visible dirty +1632, cross minus same | −159…−141 | −163…−138 |
+| Closed clean +1632, cross minus same | −8…−6 | −15…−6 |
+
+Warm full windows held at 257 Count in every placement.
+Individual closed-window origin effects ranged from −11
+to +9 Count on the integrated ROM, compared with at most
+five Count in the original captures. The visible clean +192
+first-eight interaction spans −1…+1 on the integrated ROM.
+These controls retain the separate short and full-window
+observations.
+
+Both exact selected engines complete all functional arms
+and report individual origin-move contrasts within one Count
+of zero. Both miss the six scored visible comparisons and
+the small closed interaction. Lock `f48b11ac…` pins ares
+executable `1488bc69…`, Mupen core `8e780780…`, paraLLEl-RSP
+`670dede0…` and Angrylion `9aa40550…`. The original and
+integrated raw packets stay separately identified in the
+ROM-indexed archive.
+
+| Raw integrated packet | SHA-256 |
+| --- | --- |
+| N64 A | `4d2a344af38616f294009a9f07757bca8529cba2897b6a1d208918ca99ffe214` |
+| N64 B | `bb48a6618404ea57e4f06317be0029c030f640c45f028ce8010e6e85bc924c3f` |
+| ares | `e7ed10e48fd8c05053f9850d391fd0d09234f95c7e4ffec1b700987d5937da49` |
+| Mupen64Plus | `e7b7731df6b5fdeec572f93df3ef6c3694125184c3ccffe78a74ded60523dc71` |
+
+Both unchanged-main default cold boots ran all 873 IDs.
+The first flagged #1137 when the retry observed the expected
+later cursor `270118/1E8` with MI.DP clear in a +168…+213 Count
+bracket against a +192 limit. The repeat flagged #1160 when
+the four-row list-placement CURRENT contrast was −86…−6
+against a −700…−50 bound. The candidate passed both checks
+and all other default outcomes matched each baseline by ID.
+The archive retains both baseline outliers and the candidate
+transcript. These ROMs differ only in the displayed revision
+and header checksum.
+
+[Fixture and decoder](../memory.md#reciprocal-vi-origin-and-cpu-cache-placement)
+
+
+## Indexed D-cache writeback and invalidate under VI
+
+Standalone ROM
+`50aa6e01047fcb6c1de7a3662fec4338d1850f05bac8fb40de2339fd03706adc`
+passed all 120 arms on three independent cold direct
+SummerCart64 NTSC boots with an Expansion Pak, four neutral
+controller ports and libdragon `e356bf3f56f7`.
+The writeback, invalidation and guard checks all passed.
+Both measured loops start on separate transitions into VI
+halfline 192. VI geometry stays fixed and automatic
+RDRAM refresh remains on. DPC START, END and CURRENT were
+stable. The packet retains latched DPC status and counters
+without treating PIPE_BUSY as command transfer activity.
+[Fixture and decoder](../memory.md#indexed-d-cache-writeback-and-invalidate-under-vi)
+
+The 64 KiB cached zeroing loop took 141,189–141,235 Count
+with H_START zero and 160,633–160,745 visible. Its paired
+visible-minus-blank range was +19,399 to +19,531 Count. The
+following table reports the separately timed 512-index sweep.
+
+| Cache state | H_START zero | Visible | Visible minus blank |
+| --- | ---: | ---: | ---: |
+| All invalid | 2,049–2,050 | 2,049–2,050 | −1 to +1 |
+| All valid and clean | 2,561–2,562 | 2,561–2,562 | −1 to +1 |
+| 16 dirty | 2,699–2,700 | 2,694–2,705 | −6 to +6 |
+| 128 dirty | 3,316–3,322 | 3,512–3,529 | +190 to +213 |
+| 512 dirty | 5,503–5,505 | 6,586–6,634 | +1,081 to +1,130 |
+
+The 512-dirty sweep cost +2,942 to +2,944 Count over the
+paired all-clean sweep in blank and +4,024 to +4,073 visible.
+The separate timestamps around SYNC differ by one Count
+after either loop in every physical arm.
+
+The first two boots set absolute and paired timing bands.
+The store bands allow 256 Count slack per side rounded outward
+to 64. The sweep bands allow 64 Count per side rounded outward
+to 16. The third boot passed all bands as a holdout.
+The ROM-indexed archive retains raw USB, per-arm Count and
+beam brackets, signed results and exact emulator receipts.
+
+Pinned ares executable `c2f77240a7e0` and Mupen core
+`5156cb4d0d40` pass the data and device checks on the same ROM.
+Their paired visible-minus-blank sweep intervals stay within
+one Count in the 512-dirty arm. The absolute sweep there takes
+11,265–11,266 Count on ares and 1,026 on Mupen.
+They miss 84 and 108 of 120 timing checks respectively.
+The title clear and sweep timings include their own surrounding
+software and motivate the standalone test.
+
+## RSP visibility of indexed writeback
+
+ROM `1b2398f503022b4980adaee0e32fadb28f0f89479083e13f36a8cbdb6e3314b7`
+passed all 420 arms in each of two direct SummerCart64 NTSC cold
+boots with Expansion Pak and four neutral controllers. The off
+intervals were 5.030 and 5.021 s. Both boots use the private #1468
+arena at `1E0000`. All 280 CPU DMA/sham comparisons match at
+intersecting actual openings. Their CPU issue brackets span
++260…+362 Count from the measured 190→192 VI transition, with
+H_START and AI_LEN both zero.
+
+Each row in the table pools four visits across the two boots.
+The independently programmed delay is in RSP loop iterations.
+All visits agree at every sampled delay. The CPU difference
+column is the signed DMA-minus-sham issue interval.
+
+| Dirty layout | Sampled index | Latest old delay | Earliest new delay | CPU difference (Count) |
+| --- | ---: | ---: | ---: | ---: |
+| 1 leading | 0 | 80 | 84 | −1…+1 |
+| 2 leading | 0 | 80 | 84 | −1…+1 |
+| 2 leading | 1 | 88 | 92 | −1…+1 |
+| 16 leading | 0 | 80 | 84 | −4…+9 |
+| 16 leading | 15 | 128 | 140 | −4…+9 |
+| 16 spaced | 0 | 80 | 84 | −1…+1 |
+| 16 spaced | 480 | 880 | 896 | −1…+1 |
+
+The immediate SYNC takes the same Count in every matched pair.
+The RSP sees BUSY in all 280 active samples. At the immediately
+following cursor sample, DRAM_ADDR is at the source in 68 visits
+and at source+8 in 212. At the RD_LEN sample, 59 visits still
+return zero and 221 return `FF8`. The terminal cursors, terminal
+`FF8`, untouched neighbor, guards, BREAK and ACK all verify.
+Every no-DMA counterpart retains its DMEM sentinel. At delay
+1400, the post-SYNC sample still sees SIG0 clear in every visit.
+
+The clocking visits bracket the RSP signals independently. The
+offer-signal brackets around the first transition can overlap
+CPU issue, and neighboring delay brackets can overlap. The
+copied tags establish an ordered change across the programmed
+schedule. Each clocking bracket applies to its own visit. The CPU
+phase and cost are separate measured
+outcomes. ID 1469 retains its separate KSEG1 locality and dwell
+comparison, and the paired 96-arm #1468 controls also pass.
+
+Both locked native engines complete 420 functional arms in the
+scoped probe under lock `a49d2fc7`. Neither observes BUSY in the
+RSP's first poll. Pinned ares still reads the old tag at index
+15 through delay 184. The N64 reads the new tag starting at 140,
+with overlapping clocking brackets for all four delays from 140
+through 184. Pinned Mupen also returns the old tag at index 480 in
+both delay-1400 visits. Its separately measured RSP issue-signal
+interval is earlier in the CPU sweep than the corresponding
+physical interval. The archive retains the clocking and overlap
+trials so the native timing differences remain distinguishable
+from payload or acknowledgment errors.
+
+A third cold boot with rebased ROM
+`9cf43feaafaa5d0cc1f1e9233a83a2d78abae2f06ffddded57e0087f871a590e`
+also passes all 420 arms, repeats every old/new decision and
+keeps all signed issue differences within the table above.
+The default cold comparison against main `bbd05e3` matches
+all 1,015 outcomes by ID. Exact ROMs, raw console and native
+packets, matched signed comparisons and startup reports are in
+`Accu64Validation/runs/1b2398f503022b4980adaee0e32fadb28f0f89479083e13f36a8cbdb6e3314b7/`.
+[Fixture and decoder](../memory.md#rsp-visibility-of-indexed-writeback)
+
+## Preloaded cache walker addresses
+
+Two independent cold NTSC N64 boots used SummerCart64 direct boot
+and libdragon `e356bf3f56f7`. All 768 arms passed on ROM
+`e0f9ab668fa72cb40e13453a2f1d4cdea8ed8ab7f471b3bec31118eade1cac2c`.
+The walk arena is still at physical `050000`, the PCM source
+at `04C040`, and scanout at `026800`, as in `3bb53c5d…`.
+The paired four-state loop runs at `80058000` in both schedules.
+The templates differ only in the base-register fields of 16 timed
+LW instructions. Checksums, endpoints, backing stamps and guards
+passed. [Fixture and decoder](../memory.md#preloaded-walker-address-control)
+
+The table shows the paired change in dirty-minus-clean Count
+from one to two misses in the alternating order. It pools both
+store slots and reciprocal visits. The last column subtracts the
+dependent contrast from the matched preloaded contrast.
+
+| Aperture | Audio | Dependent | Preloaded | Preloaded minus dependent |
+| --- | --- | ---: | ---: | ---: |
+| Closed | empty | −439 to −401 | −440 to −403 | −38 to +33 |
+| Closed | active | −381 to −323 | −356 to −307 | −9 to +61 |
+| Visible | empty | +673 to +836 | +585 to +806 | −213 to +104 |
+| Visible | active | +594 to +899 | +527 to +815 | −358 to +119 |
+
+The sign reversal persists in the preloaded schedule. The audio
+descriptor advanced 24–112 bytes with the aperture closed and
+24–128 bytes with it visible across the outer AI reads in both
+schedules. Every empty arm read zero. The guest retains the beam
+and AI read apertures alongside the exact inner CPU interval.
+
+| Aperture | Dirty grouped minus alternating, dependent | Dirty grouped minus alternating, preloaded |
+| --- | ---: | ---: |
+| Closed | −7,908 to −7,587 | −7,908 to −7,784 |
+| Visible | −9,151 to −8,722 | −9,152 to −8,795 |
+
+| Aperture | Dependent absolute Count | Preloaded absolute Count | Paired preloaded minus dependent |
+| --- | ---: | ---: | ---: |
+| Closed | 8,824–40,786 | 8,624–40,789 | −372 to +109 |
+| Visible | 10,414–46,525 | 10,170–46,455 | −247 to +592 |
+
+The signed timing check applies the existing closed and visible
+bands to each schedule. Both selected engines, ares v21 `214dd02e`
+and Mupen64Plus v29 `171dd570`, pass the functional checks and
+keep the one-to-two-miss change within −1 to +1 Count in both
+schedules. The raw comparisons retain their signed deviations
+against each cold boot. The earlier single-step loop remains
+available as the default build target.
+
+| Raw packet | SHA-256 |
+| --- | --- |
+| N64 A | `28f764f86a317f7a9f294b59557b534da5b8c0fa61c2e0207f6e7c8f2fdd0560` |
+| N64 B | `6f0a30084c63f580ae5f4e155a28599d28fe8c40e55f968415861b94390551c1` |
+| ares v21 | `e7d1d895a5998ab4ffb3a29ee88f98055072fcabc9f20b3d8b4714cbd4a30199` |
+| Mupen64Plus v29 | `2e266803b96a2be934b0ca443567d75077051255a907877a90e657af058efd8b` |
+
+The validation archive is indexed by the paired ROM SHA-256.
+
+### Split cache victim demand and return windows
+
+Two independent cold NTSC SummerCart64 direct boots passed all 192
+arms each on ROM
+`c572310d12a2f603b4f0240e7164042d3e876d2e5615ae7504966cbcb3d964df`.
+The test uses libdragon `e356bf3f56f7`, an Expansion Pak and four
+neutral controllers. The original `e0f9ab66` packets pass their
+existing checks. The full arm uses that cartridge's exact preloaded
+assembly template at `80058000`. The three split templates differ
+from each other only in the slot that reads the closing Count.
+
+The table pools the two store slots and two reciprocal visits per
+boot. Each value is the change in dirty-minus-clean Count when
+going from one to two walker misses. The service estimates
+subtract the adjoining apertures from separate matched trials.
+
+| Aperture | N64 closed | N64 visible | Mupen closed | Mupen visible |
+| --- | ---: | ---: | ---: | ---: |
+| Full 512-step template | -349…-279 | +555…+813 | 0 | 0 |
+| Primary to first demand | -1…+1 | -6…+5 | 0 | 0 |
+| Primary to second demand | -1…+1 | +3…+5 | 0 | +0…+1 |
+| Primary through second return | -1…+1 | +7…+19 | -1 | -1 |
+| First walker service estimate | -2…+1 | +0…+10 | 0 | +0…+1 |
+| Second walker service estimate | -2…+2 | +2…+15 | -1 | -2…-1 |
+
+In the sampled group with visible video, the effect measures
++3…+5 Count before the second demand and adds
++2…+15 across its service aperture. Closed video has
+a local second-service estimate of -2…+2. This early
+sample leaves the source of the accumulated negative full-window
+contrast open.
+
+The hardware one- and two-miss openings lie +989…+1,329 Count
+after the observed halfline 116 edge. Their closing samples lie
++1,063…+1,469 Count after it. The outer samples observe
+40–128 bytes of AI progress during the whole walk.
+The raw Count, beam, FIFO, payload, and backing observations retain
+the actual phase and each store slot. They support timing comparisons
+within the sampled group and the independent full-window holdout.
+
+Selected Mupen `a87f5782` (manifest `f853b720`) passes the
+structural checks on the exact ROM. The archived rows preserve
+its signed differences against each hardware visit. Timing remains
+observational in the companion decoder. The rebuilt legacy ELF
+differs from the qualified image only in the failure-path assertion
+line number. The original hardware image remains in the archive.
+
+All 853 default-suite outcomes match by ID against `f9473ac`.
+Both runs pass the separate strict #1157 host check.
+The first candidate capture stopped at the transport startup line.
+The fresh cold replay of the same ROM provided the full batch.
+The ROMs, exact templates, signed rows and USB wire captures
+are in
+`Accu64Validation/runs/c572310d12a2f603b4f0240e7164042d3e876d2e5615ae7504966cbcb3d964df/`.
+[Fixture and decoder](../memory.md#split-demand-and-return-windows)
+
+#### Phase-matched early and late cache-victim windows
+
+ROM `fc7dba00a04c35affd23e18b4e21eb46bd7daafbffacc5321542aae15fe49db1`
+uses libdragon `e356bf3f56f7`. Both direct SummerCart64 NTSC
+cold boots used an Expansion Pak and four neutral controllers.
+All 1,344 arms per boot passed the device, backing, guard, data
+and Count checks. All 624 within-boot contrast groups met the
+beam and, where active, audio opening criteria. The preloaded
+one- and two-miss schedules retain the original arena and code
+addresses. The zero-walker and original split measurements
+remain in the earlier cartridges.
+
+Each table cell is in Count, pooled across both store slots,
+three scheduled phases, two orders and two cold boots. The
+interaction is the dirty-minus-clean difference for two demands
+minus the same difference for one. The late prelude ends just
+before the primary load in the group sampled after 504 steps.
+
+| H_START / AI | Full clean, one demand | Full clean, two demands | Full interaction | Late prelude interaction |
+| --- | ---: | ---: | ---: | ---: |
+| Closed / empty | 25,008–25,026 | 34,861–34,906 | −485…−384 | −433…−373 |
+| Closed / active | 25,013–25,194 | 34,898–34,952 | −424…−254 | −373…−259 |
+| Visible / empty | 28,195–28,358 | 38,929–39,164 | +559…+877 | +519…+878 |
+| Visible / active | 28,285–28,470 | 39,074–39,294 | +555…+888 | +507…+855 |
+
+In the closed active-AI arms the early prelude interaction was
+−11…+6 Count. The absolute full dirty intervals were
+31,274–31,388 and 40,804–40,865 Count for one and two demands.
+The late prelude captures most of the signed full-walk effect.
+Later local cuts are at the same instruction slots, with their
+own elapsed Count from the beam anchor. The outer brackets
+do not pin the local bus phase at those cuts.
+
+The selected Mupen core `fa9779bae878`, build `3911fe1f1f69`
+under lock `5e19a1ab18a1`, passed all 1,344 functional arms.
+Its clean full intervals were 28,928–28,929 and
+40,960–40,961 Count in all four device settings, and its
+full interactions were −1…+1. In the phase-matched closed
+enabled-empty control, its clean absolute error across both boots
+was +3,903…+3,921 and +6,054…+6,099 Count. The closed active
+AI arms had pre-walk AI_LEN 456 in Mupen and 448 on hardware.
+These have the same programmed schedule and a different
+measured audio opening, so they are retained as unmatched.
+The selected ares packet runner stops at 1,100 fields, before
+this longer sweep publishes its packet.
+
+Both archived `c572310d` console packets were decoded again.
+On that cartridge the selected Mupen closed active-AI absolute
+clean excess is +2,001…+2,031, +3,807…+3,855 and +6,072…+6,091
+Count for zero, one and two demands. The one-demand dirty
+excess is +894…+942. Those are same-schedule comparisons from
+the original apertures.
+
+Cold default runs at `ca6a2be` and `42004fb` match all
+873 outcomes by ID. The original walk has an identical load
+image, and the paired cartridges differ by one assertion
+line-number byte each. The originally qualified ROMs remain
+in their existing archives.
+
+The exact ROMs, raw wires, native build pins, signed reference
+comparisons and re-decoded absolute results for the original
+split control are archived under
+`Accu64Validation/runs/fc7dba00a04c35affd23e18b4e21eb46bd7daafbffacc5321542aae15fe49db1/`.
+[Fixture and decoder](../memory.md#phase-matched-early-and-late-cache-victim-windows)
+
+#### Fixed-admission cache history
+
+Two direct NTSC SummerCart64 cold boots of
+`ec5253b761230ebc7e2a208fd0644a5b67346ab5acbfe3d0f75e68e6fc87ded1`
+passed all 128 arms. Both used libdragon `e356bf3f56f7`, an
+Expansion Pak and four neutral controllers. The prior `f0ba4bac`
+diagnostic also reverified 64 arms from each cold capture. Its timed
+assembly matches the maintained observer. The new cartridge adds
+the reciprocal demand address with the same prepared cache indexes.
+
+All 32 dirty/cold cohorts and all 16 placement cohorts per boot
+had intersecting demand-opening brackets. The queued cohorts had
+common submission-relative Count windows and AI_LEN 448 at both
+outer samples. Every hot demand took two Count. Near the incoming
+primary (`052300`), clean cold demand took 18–19 Count, recent
+dirty cold demand 29–32, and aged dirty cold demand 24. Near
+the old victim (`050300`), the respective ranges were 22–23,
+24–27 and 19. Both aged placements observed 168 Count from
+the dirty primary return to the timed demand.
+
+Each signed interaction is dirty-minus-clean cold service
+minus dirty-minus-clean hot service. The final column is the
+near-victim interaction minus the near-primary interaction.
+
+| AI | Requested gap, Count | Near primary | Near victim | Placement contrast |
+| --- | ---: | ---: | ---: | ---: |
+| Empty | 28 | +10…+13 | +2…+4 | −11…−6 |
+| Empty | 36 | +5…+6 | −5…−2 | −10…−7 |
+| Empty | 48 | +5 | −4…−3 | −9…−8 |
+| Empty | 192 | +5…+6 | −4…−3 | −10…−8 |
+| Queued | 28 | +11…+14 | +4…+5 | −9…−7 |
+| Queued | 36 | +5…+6 | −5…−3 | −11…−8 |
+| Queued | 48 | +5…+6 | −4…−3 | −10…−8 |
+| Queued | 192 | +5 | −4 | −9 |
+
+The aged sign reversal follows changing the demand address
+with the same measured dirty age and deadline. It establishes
+placement dependence for this arena and schedule. The absolute
+stamps and tags do not identify a specific internal RDRAM grant.
+
+Under lock `5e19a1ab18a1`, selected Mupen `3911fe1f1f69`
+and ares `3b2b44684681` pass the functional checks. Both give
+zero aged dirty/cold interaction at both addresses. Ares
+intersects all physical beam and audio openings. Mupen
+intersects the empty-AI openings and samples AI_LEN 456
+with a descriptor active. Its queued timing differences remain
+same-schedule observations.
+
+Cold default runs at `b2f2056` and `fb7df1d` match all 873
+outcomes by ID. All four earlier walker cartridges retain
+byte-identical ELF load images.
+
+The exact cartridge, both cold wires, original diagnostic
+provenance, and native comparisons are in
+`Accu64Validation/runs/ec5253b761230ebc7e2a208fd0644a5b67346ab5acbfe3d0f75e68e6fc87ded1/`.
+[Fixture and decoder](../memory.md#fixed-admission-cache-history)
+
+##### Fixed-admission third-row refill
+
+Two direct NTSC SummerCart64 cold boots of
+`312b171f30dcd46ecaac41f683e4f983a013be7ef36db7b2c27e5fca9e19bdae`
+passed all 96 arms each with an Expansion Pak, four neutral
+controllers and libdragon `e356bf3f56f7`. All 24 placement
+contrasts and all 12 history contrasts per boot had intersecting
+openings. Both queued-AI samples read AI_LEN 448 during the
+timed interval. The primary return preceded the final demand
+by 166–171 Count. The intervening load took 2 Count hot and
+22–24 Count cold. Its cold return preceded the final demand by
+70–75 Count. All hot final demands took 2 Count.
+
+The bands below pool the reciprocal visits in both boots and
+both AI modes. Each interaction is dirty-minus-clean cold
+service minus dirty-minus-clean hot service.
+
+| Intervening access at 054200 | Near primary 052300 | Near victim 050300 | Third row 054300 | Near victim minus near primary |
+| --- | ---: | ---: | ---: | ---: |
+| Hot load | +5…+6 | −5…−4 | +1…+2 | −11…−9 |
+| Cold refill | −1…+1 | −1…0 | −1…0 | −1…+1 |
+
+With the hot intervening access, cold final demand at `054300`
+took 22–23 Count with a clean victim and 24 with a dirty victim.
+After the cold refill at `054200`, it took 18–19 Count with
+either victim state. After that refill, cold final demand at
+either original placement took 22–23 Count. The control shows
+that identical intervening service can remove the aged placement
+effect in this schedule. The capture identifies neither the
+physical bank decode nor the internal RDRAM grant.
+
+Selected ares executable `be161b0ad9d9` and Mupen core
+`b51c6fa25491`, under lock `1bddc81c646a`, pass the data and
+device checks. Ares gives zero placement contrast in both
+schedules. Mupen gives near-victim minus near-primary −1…0 with
+the hot intervening load and zero with the refill. Its queued AI
+openings differ from the physical AI_LEN. Both engines take
+25–26 Count for cold final demands across all placements.
+
+Cold default runs at `0df27b6` and `f22f3e0` match all 873 outcomes
+by ID. The default load images differ only in the displayed revision.
+The prior reciprocal cartridge retains byte-identical ELF load
+segments. The raw wires, native packets, signed comparisons and
+exact layout are archived under
+`Accu64Validation/runs/312b171f30dcd46ecaac41f683e4f983a013be7ef36db7b2c27e5fca9e19bdae/`.
+[Fixture and decoder](../memory.md#fixed-admission-third-row-refill)
+
+
+##### Short-spacing third-row refill
+
+ROM `762d8f7d84ebf39091710f318acb922c39dca269bb41aa2f4cca0c8938539783`
+passed all 256 #1362 arms in each of two direct cold SummerCart64 NTSC
+boots with the Expansion Pak and four neutral ports. All 384 visits
+scheduled at the three short settings had observed issue separations
+within 64 Count. Opening AI_LEN was 448 bytes. Warm demands took
+exactly 2 Count. The existing #1345 also passed all 96 functional arms
+on each candidate boot.
+
+| Scheduled separation | Actual separation | Local third page, clean / dirty | Other-region third page, clean / dirty |
+| --- | ---: | ---: | ---: |
+| 26 | 25–28 | 22–23 / 30–33 | 18–19 / 25–27 |
+| 36 | 34–38 | 22–23 / 23–24 | 18–19 / 18–19 |
+| 52 | 50–54 | 22–23 / 23–24 | 18–19 / 18–19 |
+| 192 | 190–194 | 22–23 / 24 | 19 / 18–19 |
+
+Final cold service and issue separation are in CP0 Count. At the
+shortest setting the demand starts 3–6 Count after the predecessor
+return. Dirty-minus-clean adds +7…+10 Count locally and +6…+8 in the
+other region across the eight matched pairs for each placement.
+Moving the demand alone to the other 1 MiB region changes the
+shortest clean contrast by −5…−3 Count and the dirty contrast by
+−8…−3. With a dirty predecessor, short-minus-aged adds +6…+9 Count
+at either third-page placement. The same-page and warm arms retain
+their own absolute timings and signed results.
+
+Both selected engines under lock `a49d2fc7…` passed 256 functional
+arms on scoped ROM
+`5330f0536e99c53b32c8c661b2b7a70ec20c3d7c65b73d3584b060d002b1adc6`.
+Ares matches 255/256 opening apertures per physical boot and its
+phase-matched cold-demand signed residual is 0…+9 Count. Its aged
+cold demands take 25 Count at each placement. Mupen's aged cold
+demands take 25–26 Count, with pre-demand AI_LEN 456 bytes. The
+strict paired comparison keeps this FIFO difference visible and
+excludes those samples from phase-matched residuals.
+
+A fresh cold build of main at `b1e16be` passes all 910 startup
+rows as expected. All 96 aged #1345 apertures on each candidate boot
+overlap the corresponding main apertures. Their final LW differences
+span −1…+1 Count. The existing #381 graphics-yield check passes on
+main and fails on both candidate startups. Its first two-yield arm
+takes 266,155–266,199 Count on main and 357,865–358,076 across the
+candidates. All other existing row outcomes agree. This blocks the
+landing gate. Exact ROM and build pins, raw captures, signed comparisons
+and full startup transcripts are in the `762d8f7d…` validation
+archive.
+[Fixture and decoder](../memory.md#short-spacing-third-row-refill)
+
+
+###### Exact refill-start separations
+
+ROM `370f65f8d4a8c42d4d146b1eb48d558e4079fd3f14721eee5f181967d44d7777`
+passed all 1,152 #1362 arms on each of two direct cold SummerCart64
+boots. A bounded straight-line delay after the predecessor return
+supplied separations skipped by the Count polling loop. Exact
+comparisons use the actual start stamps and cross both predecessor
+states and third-page placements at one predecessor base and cadence.
+The issue brackets, PCM age and 448-byte opening AI_LEN match.
+
+| Actual separation, Count | Local clean | Other region clean | Local dirty | Other region dirty | Boots with a complete match |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 26 | 23 | 19 | 32 | 27 | 2 |
+| 27 | 22–23 | 18–19 | 30 | 25 | 2 |
+| 34 | 22–23 | 19 | 24 | 18–19 | 2 |
+| 37 | 23 | 19 | 23–24 | 18 | 1 |
+
+The timing columns are CP0 Count for the final cold LW. At 34 Count,
+dirty-minus-clean is +1…+2 locally and −1…0 across regions. The
+37-Count capture has +0…+1 locally and −1 across regions. The decoder
+retains the individual 37-Count traces from the second boot, where
+the four cells did not form a matched comparison. The region groups
+are defined by physical address bits.
+
+The pinned Mupen capture under lock `a49d2fc7…` passes all 1,152
+functional arms of the same code in a scoped main ROM. It reports
+456 bytes at opening and has no strict cross-machine match to the
+448-byte physical captures. The raw exact-start comparisons, prior
+polling scouts and full startup transcripts are in the `370f65f8…`
+archive. Both candidate startup batches reproduce the #381 failure
+against the same current main baseline, so landing remains blocked.
+
+## Dirty victims with two intervening walker loads
+
+Two independent cold NTSC N64 boots through an EverDrive-64 X7
+ran standalone ROM
+`3bb53c5d5392368028f6024523a611f0dffd0cfde8775d2047a2c26f744e306e`
+with libdragon `e356bf3f56f7`. All 384 arms passed. They used
+the same 512-iteration loop at `80000480` with fixed load and
+store PCs. Checksums, endpoints, eviction stamps, and final
+backing guards passed in all clean and dirty placements.
+[Fixture and decoder](../memory.md#dirty-victims-with-two-intervening-walker-loads)
+
+The table pools both store slots and reciprocal visits.
+The first three timing columns are signed dirty-minus-clean
+Count for the alternating order. The last column subtracts
+the one-miss dirty cost from the two-miss dirty cost within
+each paired visit and store slot.
+
+| Aperture | Audio | Zero misses | One miss | Two misses | Change from one to two |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Closed | empty | +1,550 to +1,574 | +6,270 to +6,274 | +5,834 to +5,838 | −440 to −432 |
+| Closed | active | +1,563 to +1,610 | +6,179 to +6,254 | +5,871 to +5,959 | −353 to −261 |
+| Visible | empty | +3,169 to +3,200 | +6,247 to +6,405 | +7,100 to +7,246 | +698 to +853 |
+| Visible | active | +3,182 to +3,236 | +6,350 to +6,579 | +7,071 to +7,324 | +555 to +871 |
+
+Dirty grouped-minus-alternating timing was −7,923 to −7,588
+Count closed and −9,161 to −8,795 Count visible. Across all
+arms, absolute CPU time was 8,825–40,797 Count closed and
+10,415–46,456 Count visible. The signed store-spacing and
+audio contrasts stay available by placement. The timing check
+requires negative grouping contrasts and an alternating change
+in dirty cost within −600 to −150 Count closed and +500 to
++1,100 Count visible.
+
+The active descriptor advanced 24–112 bytes closed and
+24–128 bytes visible across the bracketing AI_LEN reads.
+The empty arms read zero throughout. On hardware the outer
+Count bracket began 395–515 Count before the CPU start and
+ended 141–214 Count after the CPU end. The two STATUS reads,
+AI_LEN, beam, raw MI and absolute Count values are retained.
+AI progress is measured across that aperture. Active-minus-empty
+CPU differences span −17 to +164 Count closed and −156 to
++439 Count visible.
+
+Selected Mupen64Plus v29 `171dd570` and ares v21 `214dd02e`
+passed the functional and grouping checks. Both give −1 to
++1 Count for the change in alternating dirty cost from one
+to two misses, including the visible arms. The archive retains
+signed absolute and contrast differences against each independent
+console packet. These are measurements of the synthetic workload.
+
+| Raw packet | SHA-256 |
+| --- | --- |
+| N64 A | `342df031f00eaf6032ed21929223ca96b91d3f0bf48a6d21c4ab711e71710a85` |
+| N64 B | `f33efa01a7bb6db82e45d73baeed6d16780ff56368d4388cb42eaca874c152ba` |
+| ares v21 | `7b601cf2d0428b4429ea221806032779f764aaf87bb81d1cab2bbc177f241441` |
+| Mupen64Plus v29 | `3f89dd0f1c5e7341a68bd5f38bbb078ff3b227e71b34c3e67b061bf0d695e247` |
+
+The validation archive is indexed by the standalone ROM SHA-256.
+
+## Closed-aperture D-cache traversal with silent AI
+
+Two independent cold NTSC N64 boots with an Expansion Pak and
+EverDrive-64 X7 ran standalone ROM
+`18a552d11870f8848f7ffd074b4a54b4b2b0f1ada8803f4bda4aefec2cd33d9e`
+built with libdragon `e356bf3f56f7`. Both passed all 64 arms,
+their warmup walks, endpoint and checksum checks, and complete
+uncached readback and guard checks. Each active descriptor
+drained before the next trial. [Fixture and decoder](../memory.md#weighted-walk-with-a-closed-horizontal-aperture-and-silent-ai)
+
+The companion and #1018 have identical instruction words from
+the first through the last Count read in the weighted kernel.
+The new Count anchor store is after both reads. The quiet #1018
+diagnostic's loadable segments compare equal to the previous
+build apart from the revision label.
+
+The table pools both cold boots. Grouped minus alternating
+uses matched visit, spacing, AI state and bank placement. Warm
+walks took 28,673–28,674 Count at either spacing in every
+audio and visit order, with paired differences from −1 to +1.
+
+| Spacing | AI | Conflicting alternating | Conflicting grouped | Grouped minus alternating |
+| ---: | --- | ---: | ---: | ---: |
+| 16 bytes | Empty | 118,663–118,680 | 106,395–106,429 | −12,285 to −12,234 |
+| 16 bytes | Active | 118,792–118,827 | 106,751–106,802 | −12,071 to −11,990 |
+| 32 bytes | Empty | 118,660–118,680 | 106,395–106,429 | −12,285 to −12,234 |
+| 32 bytes | Active | 118,801–118,822 | 106,706–106,763 | −12,095 to −12,056 |
+
+| Spacing | Active minus empty, alternating | Active minus empty, grouped |
+| ---: | ---: | ---: |
+| 16 bytes | +112 to +159 | +326 to +407 |
+| 32 bytes | +131 to +162 | +308 to +346 |
+
+The second table covers conflicting banks only. In matched
+active grouped visits, 32-byte minus 16-byte spacing ranges
+from −82 to −4 Count. The other conflicting stride contrasts
+overlap zero and remain telemetry.
+
+The timed repeat began on VI_CURRENT 116 or 168, 158–416
+Count after the sampled transition in empty arms and 163–208
+in active arms. All 64 active brackets recorded a LEN decrease.
+Warm arms showed 72–80 bytes, while conflicting arms showed
+288–328. The active LEN brackets open 39–40 Count before
+the measured start and close 48–53 after the measured end.
+They witness descriptor progress within that aperture.
+No individual RDRAM grant is timestamped.
+
+Selected ares `61d2149d` and Mupen64Plus `171dd570` pass
+the data, phase and AI state checks. Both miss the conflicting
+grouping and active-minus-empty timing checks. ares reports
+zero for both contrasts. Mupen64Plus reports −1 to +1 Count
+for each across the matrix. Native receipts pin the exact
+components used for this standalone ROM.
+
+| Raw packet | SHA-256 |
+| --- | --- |
+| N64 A | `c408292390acd6aef43d4e8d507c1aa7861581840f3103c2d062330a57c2c4d3` |
+| N64 B | `9bbec2a5c4a2ce995ec03b0ba7fb4ee7d5820614492ddb3fa674d9a3b236beea` |
+| ares | `d7328cf383578a71692bde8f61bec22e7ba8b824f2fe64cf34e150cf1ae6701d` |
+| Mupen64Plus | `a3155a2905ae37794b86d490d95c14dfb8bb2dbe8836e64d55864f39b9346b79` |
+
+The validation archive is indexed by the standalone ROM SHA-256.
+
+## Cached LD to cached or uncached SD
+
+ID 858 matched on two cold NTSC N64 boots and both targeted USB
+reruns using an Expansion Pak, EverDrive-64 X7 and four neutral
+controllers. All 160 samples completed with the expected last
+word, full readback, unchanged source and guards. Both 777-row
+cold batches preserved the earlier outcomes apart from #1137,
+which changed from the preceding ROM's timing difference to a
+match. OBS was unavailable during calibration. The captures retain
+the raw USB packets and separate Count and VI observations.
+[Fixture](../memory.md#cached-ld-to-cached-or-uncached-sd)
+
+The two cold boots used ROM SHA-256
+`ee118bd97128d4c770282b3e4e3d000ba3a790a80c5af74fc594e70a099d8da0`
+with libdragon `e356bf3f56f7`. Cached source `500000` and
+destination `502A00` were common to every arm. The cold and USB
+paths both used the fixture stack at `80503E78` during sampling.
+When the destination was cached, the timed uncached read returned
+the old sentinel and all backing words retained it until the
+explicit line writeback. For the uncached destination, the timed
+read returned the new last doubleword. Both arms checked the
+remaining payload and the guards through KSEG1.
+
+| VI | Doublewords | Cached pre-SYNC loop | Uncached pre-SYNC loop | Uncached minus cached | Uncached post-SYNC read |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Stopped | 301 | 903–904 | 2,680–2,721 | +1,776 to +1,818 | 54–91 |
+| Stopped | 309 | 927–928 | 2,788–2,794 | +1,861 to +1,867 | 54–55 |
+| Visible, line 192 | 301 | 903–904 | 3,235–3,253 | +2,332 to +2,349 | 54–55 |
+| Visible, line 192 | 309 | 927–928 | 3,308–3,325 | +2,380 to +2,398 | 77–81 |
+
+All intervals are CP0 Count ticks. The loop columns end at the
+Count read immediately after the last iteration and before
+SYNC. The elapsed time from that sample through the post-SYNC
+Count read was one tick in every copy arm. The dependent
+backing read took 18–19 ticks in the cached arm. Empty-copy
+controls measured
+23–24 ticks for the stopped-VI read and 43–53 with visible VI.
+The read interval includes the read and the next Count sample.
+The paired uncached loop cost rose by +517 to +573 Count with
+scanout, while the cached loop deltas stayed within one tick.
+Adding eight doublewords cost +69 to +114 Count on the quiet
+uncached path and +63 to +88 Count with scanout.
+
+The motivating S64A game capture starts at the preceding stock
+synthesis-end timestamp. The observer reads its end Count
+immediately after the final iteration. It then stores the
+timestamp, executes SYNC and publishes the record. The game
+interval includes copy-entry bookkeeping. The fixture starts
+Count at loop entry and reports the post-SYNC sample separately.
+
+Calibration identified a fixture-induced cache conflict. In the
+menu path the original copy destination shared data-cache indices
+with the active stack and cached stores published five or ten
+words before the explicit writeback, depending on placement
+and count. The corrected fixture isolates the sampler stack and
+avoids a cached SDK console-type read during the measured sequence.
+The initial calibration and the recorded menu stack are retained.
+
+Sealed Mupen v27 on the same two-boot ROM passed the cache,
+backing, and guard checks and returned timing-only `0x100`.
+Across the matched aliases its loop difference stayed within
+one Count. The reference lock was
+`8a70385c82ce767efcf23fbbeb0c489ba28b6224e25add3dea47a4c47533b30d`.
+The loop gate uses the broad +1,024 to +3,072 Count interval
+on the paired alias difference. Absolute timings, VI and
+copy-size comparisons remain separate measurements.
+
+| Capture | Raw SHA-256 |
+| --- | --- |
+| First cold N64 boot and USB rerun | `6c53907f80ea6e7e0fc41137ead469dc074771c6319a640db6c760dc45ff1387` |
+| Second cold N64 boot and USB rerun | `deb600e5fce7aeb62c0f6f45e15f6ef66789bff3898fb9e617523e2832945cb7` |
+| Sealed Mupen trace | `4c814c32a658bdadd7531bec334fc478d600908a5898b3aa5f1013f4284b5cc2` |
+
+The ROM, ELF, calibration captures, exact reference components,
+raw snapshots and verifier are archived under
+`Accu64Validation/runs/ee118bd97128d4c770282b3e4e3d000ba3a790a80c5af74fc594e70a099d8da0/`.
+
+The combined ROM with the landed SI suite used SHA-256
+`6049566e71f64614255ca4d92807d5c893d91eaf9f9304d4e2bccb60174c0438`.
+Its 795-row cold batch and targeted rerun passed all 80 samples.
+It reproduced the paired loop costs at +1,813 to +1,863 Count
+with VI stopped and +2,332 to +2,398 Count with visible VI.
+The cold report retained the X7 #139 difference. #544 measured
+76,672 Count, inside its existing band on this boot. Every other
+prior outcome agreed with the 794-row SI baseline.
+
+Sealed Mupen v27 on this exact combined ROM passed the data
+controls and also returned timing-only `0x100`. Its uncached
+loops took 903–904 Count for 301 words and 927–928 for 309 in
+both scanout states. Against the combined hardware ranges that
+is −1,818 to −1,813 Count and −1,864 to −1,860 Count with VI
+stopped, and −2,350 to −2,332 and −2,398 to −2,379 Count with
+visible VI. Its uncached read interval took 1–2 Count.
+
+The landed default ELF differs from the combined capture only
+in its displayed revision label and the source line passed to
+an SP I/O assertion. The linker places a CPU-only DMEM backup
+in an existing alignment gap. Combined optional diagnostic
+builds allocate their SP I/O results on the heap, preserving
+the fixed hardware fixture addresses. All eight build modes
+and the 75 host tests were checked. The integrated USB and
+sealed trace SHA-256 values are
+`79724d8e51556f380e8024015075343947a296274bcab16926270abd2231dde4`
+and `7f70667dd9a7aea2c1345f339198c0eaf6e89d10135b860fdf51f482ea25e53b`.
+The integration archive is
+`Accu64Validation/runs/6049566e71f64614255ca4d92807d5c893d91eaf9f9304d4e2bccb60174c0438/`.
+
+## CPU parser and weighted pointer traversal
+
+ID 1018 was built from the test sources in `142ed31` with the
+pinned SDK and `ACCU64_CPU_TRAVERSAL=1`. The measured ROM
+has SHA-256 `ec1cc1176390e208b413040e5f5f73a745f3f778ad4ab310243f65fb7f066d31`.
+Two NTSC N64 cold boots with Expansion Pak, EverDrive-64 X7 and
+four neutral controllers passed ID 1018 in the startup batch
+and on `RUN 1018`. Independent checks decoded the USB framing
+and verified bank placement, every checksum and endpoint, and
+all signed pair calculations. The six diagnostic optical packets
+match their USB reports. The ranges include the startup and
+targeted generations of all four trial pairs from each boot.
+[Fixture and build option](../memory.md#cpu-parser-and-weighted-pointer-traversal)
+
+| Workload and preparation | N64 Count | ares v17 − N64 Count | Mupen v24 − N64 Count |
+| --- | ---: | ---: | ---: |
+| Parser, shifted, warm | 466 | 0 | +64 |
+| Parser, same-index, warm | 3,307 to 3,355 | +119 to +167 | +183 to +231 |
+| Parser, shifted, cold | 788 to 820 | −29 to +4 | +40 to +72 |
+| Parser, same-index, cold | 3,628 to 3,666 | +132 to +171 | +202 to +240 |
+| Walk, shifted, alternating | 28,673 to 28,674 | 0 to +1 | +2,047 to +2,049 |
+| Walk, same-index, alternating | 117,879 to 117,923 | +7,007 to +7,051 | +9,054 to +9,099 |
+| Walk, shifted, grouped | 28,673 to 28,674 | 0 to +1 | +2,047 to +2,049 |
+| Walk, same-index, grouped | 105,970 to 106,121 | +18,809 to +18,960 | +20,856 to +21,008 |
+
+| Signed contrast | N64 Count | ares v17 Count | Mupen v24 Count |
+| --- | ---: | ---: | ---: |
+| Parser same-index − shifted, warm | +2,841 to +2,889 | +3,008 | +3,008 |
+| Parser same-index − shifted, cold | +2,815 to +2,877 | +3,007 | +3,008 |
+| Parser cold − warm, shifted | +322 to +354 | +325 to +326 | +330 |
+| Parser cold − warm, same-index | +285 to +359 | +324 to +325 | +330 |
+| Walk same-index − shifted, alternating | +89,205 to +89,250 | +96,256 | +96,256 to +96,257 |
+| Walk same-index − shifted, grouped | +77,296 to +77,448 | +96,256 | +96,255 to +96,257 |
+| Walk grouped − alternating, shifted | −1 to +1 | 0 | −1 to +1 |
+| Walk grouped − alternating, same-index | −11,946 to −11,794 | 0 | −1 to 0 |
+
+Signed differences against N64 use native minima minus console
+maxima and native maxima minus console minima. The console
+spread and the broader guest bounds apply to the authored
+schedule. Both selected emulators return the expected
+checksums and endpoints with a timing-only bitmap of
+`0000B000`. The failed contrasts are both walk placement
+penalties and the bank-grouping benefit at the same index.
+[Head-load stage comparison](../coverage.md#early-head-load-retrace-deadline)
+
+The optional build changes the RDRAM layout used by the older
+#378 and #393 fixtures, which differ in its startup report.
+The separate 612-row standard build from `98316ae` passes all
+three USB generations with the established #139 EverDrive exception.
+All three standard optical packets match those USB results.
+The updated standard screenshots use that capture.
+
+- Diagnostic boot 1 USB wire SHA-256 `b6bdc159de24352f68e01974f06daf2d42033568637467e2bb4b2ba53a8dfec7`.
+- Diagnostic boot 2 USB wire SHA-256 `ffb9b08c811a7d22abc9b7ed8fe97aec64328f854a6a2ccd83a8b0cc198be584`.
+- Mupen v24 same-ROM machine packet SHA-256 `74cf37ed443d1a5f70f47915b04e917f46486d08f5a5a2f6b6b67e79b23f809f`.
+- ares v17 same-ROM machine packet SHA-256 `f64f6c30926cc7521f7ad7572a9a4112fd81857562ca5ba0d0a6172be648a0ef`.
+- Standard ROM SHA-256 `620aae1a2f93f6f88ab61901c4753f91f25130b6bdc898adfcdc3c11945a7d93`. USB wire SHA-256 `fa861d22445159e0d1960080881df4486201da3897f687b315e0e56b8b1b220f`.
+
+## Phased cached workload across VI and SP delivery
+
+Two direct NTSC SummerCart64 cold boots of
+`5473373d25f14ca4a038b47dc0dda9673302f767f4d3a2569b9d49b3038006a5`
+passed all 72 arms each. Both used an Expansion Pak, four neutral
+controllers and libdragon `e356bf3f56f7`. Each boot has 36 disjoint
+SP-first brackets, 32 disjoint VI-first brackets and four
+overlapping pairs. The early/late SP release times and the three
+worker launches stay separate in the report. Worker checksum,
+saved successor pointer, SP tag, backing guards and restoration
+of the exception vector and interrupt mask all passed.
+
+Each boot has 28 in-work continuations with immediate delivery
+and 28 with the post-ERET peer. The deferred arms see both raw
+levels during or before the work and service them after the
+last slice, with no worker resumption pending. Count is sampled
+at the exception vector, around ERET, and by the first
+instruction of the original worker's next slice.
+
+| Delivery | Service entry to EXL exit | EXL exit to original worker |
+| --- | ---: | ---: |
+| Immediate | 121–262 Count | 267–704 Count |
+| Immediate with peer | 121–131 Count | 1,848–1,961 Count |
+| Deferred | 126–192 Count | No worker continuation |
+
+The peer itself took 1,537–1,563 Count with EXL clear and CPU
+delivery masked. For paired visits with both worker continuations
+observed, the peer-minus-immediate exit-to-resume interval was
++1,236…+1,649 Count at SP and +1,565…+1,687 at VI. The raw
+assertion-to-service bounds in deferred mode were
+8,467–22,085 Count at SP and 9,740–20,064 at VI. Cold slices
+sum to 11,196–11,272 Count and warm slices to 6,173–6,178.
+Worker wall time includes the scheduler checkpoints and any
+peer work between slices.
+
+Selected ares `07f7bfc` (executable `be161b0ad9d9`) records
+56 continuations and both disjoint event orders. Mupen core
+`909f72251692` records 32 continuations. Its SP completes
+first in all 72 arms and the live SP completions precede
+the worker. Both pass the data and ordering checks for their
+observed schedules under lock `610540fd6873`. These are
+comparisons of the authored checkpoint schedule. The first
+parser's retail thread residence remains separate evidence.
+
+Cold default runs at `bebabdf` and `048e13b` match all 873
+outcomes by ID. The default load images differ only in the
+displayed revision.
+
+The exact cartridge, linked marker instructions, cold USB
+wires, native packets and signed intervals are in
+`Accu64Validation/runs/5473373d25f14ca4a038b47dc0dda9673302f767f4d3a2569b9d49b3038006a5/`.
+[Fixture and decoder](../memory.md#phased-cached-workload-across-vi-and-sp-delivery)
+
+## Repeated dependent D-cache conflicts
+
+Tests 1010–1017 were integrated on top of `7cd2d39` with the
+[pinned libdragon SDK](../development.md#build-locally). The source archive build used
+the CRC1 build identifier. ROM SHA-256 `fe96c7aba4f7373962395951a0b48aadb3a84cf245b220ddd8562f5938376140`.
+
+An NTSC N64 with an Expansion Pak and an EverDrive-64 X7 cold-booted
+from volatile USB after 5.021 seconds powered off.
+The Teensy supplied neutral input on four ports. All eight new rows
+passed at startup and in targeted reruns. The full batch completed
+571 rows with 197 exact matches, 140
+timings in range, 231 observations and one expected
+breakpoint. The documented X7 boot-format difference (139) and early
+controller fixture timing (539) were the only exceptions.
+
+Each boot measured eight paired samples per row across the cold
+batch and targeted reruns. The calibration and qualification boots
+used the same RAM placement. The calibrated backing witness was the
+penultimate stamp for the second line of the dirty conflict arm.
+The final ROM checks that stamp independently from the eventual
+writeback. All pointer and flush checks passed.
+[Test schedule](../memory.md#repeated-dependent-d-cache-conflicts)
+
+| ID | N64 control Count | N64 treatment Count | N64 paired range | Calibration paired range | N64 median | Mupen v23 median | v23 minus N64 median |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1010 | 20,525–20,531 | 192,529–192,567 | +172,004 to +172,038 | +171,989 to +172,038 | +172,036 | +192,465 | +20,429 |
+| 1011 | 198,667–198,732 | 341,530–341,572 | +142,840 to +142,869 | +142,796 to +142,864 | +142,863 | +192,465 | +49,602 |
+| 1012 | 198,675–198,743 | 372,592–372,604 | +173,861 to +173,925 | +173,846 to +173,919 | +173,886 | +192,465 | +18,579 |
+| 1013 | 22,575–22,580 | 260,987–261,033 | +238,412 to +238,458 | +238,401 to +238,450 | +238,443 | +264,127 | +25,684 |
+| 1014 | 198,757–198,808 | 478,491–478,543 | +279,724 to +279,756 | +279,726 to +279,756 | +279,739 | +272,327 | −7,412 |
+| 1015 | 198,763–198,795 | 478,492–478,558 | +279,719 to +279,763 | +279,699 to +279,759 | +279,731 | +272,327 | −7,404 |
+| 1016 | 341,538–341,570 | 372,591–372,612 | +31,021 to +31,073 | +31,011 to +31,062 | +31,041.5 | +0 | −31,041.5 |
+| 1017 | 478,505–478,550 | 478,516–478,551 | −8 to +31 | −31 to +30 | +2 | +0 | −2 |
+
+For IDs 1010–1015, the control shifts the synthetic stack index.
+For IDs 1016–1017, the control uses nearby intervening lines. Selected
+Mupen v23 matched the backing and pointer controls and missed seven
+timing bands on the exact same ROM. On hardware the clean conflict
+cost was sensitive to intervening-line placement. The dirty
+distant-minus-nearby contrast remained near zero at this placement.
+
+The external two-line and three-line N64 packets use independent
+geometry. Their raw SHA-256 hashes are
+`ab41a9629df1be43504744aa464c030ccf3b2baa3b4633f2e9b34bb66be1698c`
+and `9e5d9d93fd3f93e95fd7de0b7479c4b6889a93fec944879676033df38b256adb`.
+The title stack-shift anchor measured 20,911,197 and 13,489,656 Count
+over its 20 joint groups.
+
+The separate stack-preserving level-script observer measured
+63,700,389 Count and 81 fields on N64, 64,415,393 and 82 in Mupen,
+and 64,702,310 and 82 in ares. Graphics was already queued and the
+first two retrace waits crossed zero and one field in all three
+runs. Stock title wire timing was 82 fields on N64 and 83 in both
+reference arms. A historical worker took 91 fields on the unchanged
+early-stick intro. The raw receipts are pinned by SHA-256
+`6112c70cb256444c642e5f1934ad79fa9203370537c47869317870c40eae403a`
+(N64) and `6f6f7cfa72f429163f1747105590fb7fcb334d7697fb0bbfc7be879b69e12fe5`
+(native comparison). The instruction-level cause remains open.
+
+USB round trips completed for IDs 24, 524 and 1010–1017.
+All three corrected optical packets matched the USB reports.
+Qualification wire SHA-256 `d25153246054017c638bb37c8c3f433bd133787d38a626b9b97713a1d12e8488`.
+The v23 RAM export SHA-256 was `346746aa92c897c75266e42cdc4a727748a0b5732bafc8d03daefa6cb9c8f5a1`.
+Calibration ROM SHA-256 `42e215a4e30351e9fe534405906a2168d322485cc42c2226366b2de76ff69c9f`.
+
+## Strided cached stores at a fixed VI aperture
+
+Two independent 5.030-second-off SummerCart64 direct NTSC boots with the
+Expansion Pak and four neutral controllers passed all 192 #1506 arms.
+The ROM SHA-256 was
+`a62c10df67da744c7f89947cdfc4c086312d4f9b565ad535a77ea259b1eaeddd`.
+Physical packet SHA-256 values were
+`92862d47c20ca85b24d3d55cda8e0ac28e53b6d0f3adfb7fbc227b921296252c`
+and `4b356738188ef0a81c0e0b23320eaa1f1daec29425cac4ea1c1e779d1fd1a0a6`.
+
+Measured opening brackets span +196…231 and +1,636…1,671 CP0 Count
+from halfline 384. All 208 contrast groups in each packet retained
+intersecting openings. The warmed issue body took 959 Count throughout.
+Across the dirty arms, strided minus packed issue was −11…+10 Count,
+and moving origin from 0 to 8 added +23…+45 Count. Visible scanout added
++1,884…+1,910 Count for dirty victims, +1,077…+1,171 for clean victims,
+and zero for warm targets.
+
+These are the absolute issue brackets for the strided, offset-8,
+dirty-victim arms, pooling the two independently measured tails.
+
+| Nominal age | H_START | N64 | Ares | Mupen64Plus |
+| --- | --- | ---: | ---: | ---: |
+| +192 | Zero | 13,769–13,770 | 13,851–13,852 | 13,659 |
+| +192 | Visible | 15,668–15,679 | 15,392 | 19,035 |
+| +1,632 | Zero | 13,822–13,823 | 13,851 | 13,659 |
+| +1,632 | Visible | 15,707–15,717 | 15,392 | 19,035 |
+
+The pinned ares executable `b7bf04d69d31` and Mupen core
+`3385d37e4a95` under lock `2f3fe7c4e7d4` passed all 192 functional
+checks on shared startup-scoped ROM `8950b7882340`. The reference
+decoder found a measured opening match for every native arm.
+In the table's visible arms, ares was −325…−276 Count and Mupen was
++3,318…+3,367 Count relative to the matched console issue brackets.
+
+The SYNC arm in those rows took one Count across the console and both
+engines. The separate ordered-read arm took 30 Count on the console,
+18 with H_START zero and 20–21 visible in ares, and 1–2 in Mupen. The
+guest read back the ordered word and verified the evicted alias tags and
+untouched target words. The final target flush occurred after the clocks.
+The exact ROMs, raw packets, transcripts, build pins and signed
+comparisons are in
+`Accu64Validation/runs/a62c10df67da744c7f89947cdfc4c086312d4f9b565ad535a77ea259b1eaeddd/`.
+[Fixture and decoder](../memory.md#strided-cached-stores-at-a-fixed-vi-aperture)
+
+The `759f87d` cold startup, two warm `ALL` batches and three shuffled
+batches matched all 1,048 existing outcomes. The new ID reported its
+expected on-demand skip. The rebase onto `163eb31` retained identical
+timed instruction addresses and bytes. Two more cold direct boots
+passed all 192 arms each on exact ROM
+`739713d5b548d85141649f424a04d365ce1adb52317630baed54bf2214dd09a9`.
+The measured opening ranges and dirty visible-minus-closed bounds
+repeated. The dirty strided-minus-packed range was −10…+11 Count.
+The same native packets preserve the signed issue ranges when
+compared with these visible offset-8 dirty arms.
+
+The final pair powered off for 5.024 and 5.025 seconds.
+Packet SHA-256 values were
+`af220ebf566e3328f16958dfdd090ea29fb20a8e4eb8feeec9e0149ec65cfcf8`
+and `82f4449643e631ab3de38f8a78fe7fdd1e5d59a523ca8ad36e05f91482e86991`.
+That ROM's archive retains the raw data, selected-build comparisons,
+and exact current main baseline.
+
+The `163eb31` landing comparison matched all 1,048 existing IDs in
+cold startup, two warm `ALL` batches, and `SHUFFLE 1`,
+`SHUFFLE 3735928559`, and `SHUFFLE 1` on the same console setup.
+Each candidate batch returned 413 exact matches, 145 timings within
+bounds, 280 observations, one expected fault, and 210 expected skips.
+ID 1506 reported its on-demand skip in all six default batches.

@@ -1,0 +1,682 @@
+# VI, refresh, and timing-state qualification
+
+[Qualification overview](../qualification.md) · [Test documentation](../timing-state.md)
+
+## VI register read timing
+
+Two independent cold NTSC N64 boots used the same standalone ROM
+with libdragon `e356bf3f56f7`, the Expansion Pak, and the EverDrive-64
+X7 volatile upload. The ROM SHA-256 is `fb8d20f761ba2faa080231d0b275009cdc056c87ee4d213da96073427c84b004`.
+All 1,536 arms on each boot passed the geometry, readback, sum,
+and device-idle checks. The enabled beam advanced with H_START zero,
+and the format-off arm kept scanout disabled.
+[Fixture and decoder](../cpu.md#vi-register-read-timing)
+
+Each table entry below is a signed CP0 Count contrast from the two
+N64 boots. Read-minus-ALU subtracts the otherwise matched arm in the
+same visit. The marginal column measures the two-read arm minus
+each corresponding one-read arm. The last column moves the
+two-read ADDU to the immediate consumer position.
+
+| VI state | Register | First read minus ALU | Second read minus ALU | Two reads minus ALU | Marginal read | Adjacent minus spaced |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| format-off | VI_CURRENT | +11 to +13 | +10 to +12 | +21 to +22 | +9 to +12 | +0 to +1 |
+| format-off | VI_WIDTH | +10 to +11 | +10 to +12 | +21 to +22 | +10 to +12 | +0 to +1 |
+| format-off | MI_VERSION | +5 to +6 | +5 to +6 | +11 to +12 | +5 to +7 | +0 to +1 |
+| aperture-closed | VI_CURRENT | +10 to +11 | +10 to +13 | +21 to +22 | +9 to +12 | +0 to +1 |
+| aperture-closed | VI_WIDTH | +10 to +11 | +10 to +12 | +21 to +24 | +10 to +13 | +0 to +2 |
+| aperture-closed | MI_VERSION | +5 to +6 | +5 to +6 | +11 to +12 | +5 to +7 | +0 to +1 |
+
+These VI_CURRENT spans are absolute Count from the first stamp.
+Each cell reports the middle / final interval. The spaced schedule
+takes the middle stamp before its dependent ADDU. The adjacent
+schedule takes it after the ADDU. Both schedules take the final
+stamp after the dependent consumer.
+
+| Engine | VI state | ALU, spaced | One read in second slot, spaced | Two reads, spaced | Two reads, adjacent |
+| --- | --- | ---: | ---: | ---: | ---: |
+| N64 | format-off | 3/5 | 13 to 14/15 to 16 | 24 to 25/26 to 27 | 25/27 |
+| N64 | aperture-closed | 3/5 | 13 to 14/15 to 16 | 24 to 25/26 to 27 | 25/27 |
+| ares | format-off | 3/5 | 13/15 | 23/25 | 23/25 |
+| ares | aperture-closed | 3/5 | 13/15 | 23/25 | 23/25 |
+| Mupen | format-off | 3/5 | 3/5 | 3/5 | 3/5 |
+| Mupen | aperture-closed | 3/5 | 3/5 | 3/5 | 3/5 |
+
+Selected ares `61d2149d` adds +10 Count for one read and +20 for
+two, on all three registers and both VI states. Selected Mupen
+`6a72aebb` adds zero for these contrasts. Both use the identical
+standalone ROM and pass the functional controls.
+
+The optional host timing check scores median read-minus-ALU
+at both Count stamps. The two N64 boots establish +10 to +12
+for one VI read and +21 to +22 for two, and +5 to +6 for one
+MI_VERSION read and +11 to +12 for two. Both pinned engines
+miss this timing check. The signed sample ranges above retain
+every visit, including the individual longer reads.
+
+The earlier scanout phase ROM `510511eb` retains its own observer
+bracket. At its VI_CURRENT LW site `8000F034`, the usual bracket
+covers two reads and 11 issue slots. Its physical interval was
+26 to 29 Count, compared with 25 to 26 on ares and 5 to 6 on Mupen.
+The matched register probe measures warm CPU MMIO service with
+scanout quiet. The existing phase fixture continues to measure
+the beam aperture and active scanout contention separately.
+
+| Packet | SHA-256 |
+| --- | --- |
+| N64 A | `d14faf21596cc93cab221c19c764143381f072c55e2d2bd71e3062ae16082b08` |
+| N64 B | `3747e62d2ecc0973c12c70912ff9da995971883b93b322e43701f8e5682d4388` |
+| ares | `dbedb0ff9125d77ae21950b9a560391beda54bae0c21ddd70ee0d88388082d6b` |
+| Mupen | `0f5f60a0b52ea39b78d938998e4b00fc1869411ad106d14d6fe2c49eead6a7cf` |
+
+The validation archive is indexed by the read-clock ROM SHA-256.
+
+## AI promotion and VI with CPU delivery enabled
+
+The extended #1235 passed on two cold NTSC N64 boots using an
+EverDrive-64 X7, Expansion Pak and four neutral controllers.
+The cold report kept all 716 outcomes from the prior ROM.
+The two targeted runs retained the original natural-wrap
+witnesses and completed all eight promotion trials. Each boot
+also took the expected BREAK after the fixture restored the
+original vector word. OBS was unavailable. Raw USB and signed
+brackets are retained.
+[Fixture and controls](../cpu.md#ai-promotion-and-the-first-cpu-interrupt)
+
+The scored ROM SHA-256 is
+`1e233dc37685e560adfb0c83032c929f146e777cb2b69b920a06072c575dcf19`,
+built from `364339b` with libdragon `e356bf3f56f7`.
+
+Each phase used the same two 4,096-byte PCM descriptors, running
+RSP loop and even-field launch. Only AI was enabled in the MI
+mask. The two policies wrote CPU Status at the same Count
+checkpoint. The enabled arm took its first handler while the
+AI promotion bit was pending. The masked arm kept CPU Status.IE
+clear across promotion. The handler captured Cause, EPC,
+CURRENT, Count and raw MI, then cleared Status.IE on return.
+The foreground observed both pending bits and ACKed AI first.
+MI.VI stayed pending until its own ACK. The next VI line
+asserted with the opposite raw parity in every arm. AI LEN
+and the RSP work counter progressed after the paired assertions.
+
+| CPU delivery | Status write to raw AI (Count) | VI minus AI (Count) | Next VI period (Count) | Handler entries |
+| --- | ---: | ---: | ---: | ---: |
+| Masked | 3,460 to 4,776 | +4,830 to +6,385 | 781,921 to 782,189 | 0 in 4 trials |
+| Enabled | 3,293 to 4,474 | +5,236 to +6,440 | 781,931 to 782,138 | 4 in 4 trials |
+
+The handler timestamp was bracketed at −210 to +206 Count
+relative to the independently sampled AI edge. A negative lower
+bound reflects overlap in the foreground polling aperture.
+Across matched enabled-minus-masked arms the raw AI offset differed
+by −800 to +937 Count and the raw VI offset differed by
+−101 to +164 Count. The next VI period differed by
+−250 to +217 Count.
+
+In a counted calibration with the MI mask cleared on handler
+exit, both enabled trials took a second CPU entry while the
+raw AI and VI checks passed. The scored handler instead
+clears CPU Status.IE before ERET. The calibration and the
+scored raw results remain available separately. The original
+SDK vector word was restored on both scored boots, and the
+subsequent BREAK used the SDK handler.
+
+The native CHECK-order trial receipts are indexed with the
+archive as motivation. The guest scores the observable
+device edges and first CPU exception on N64. Exact ROM, wire
+reports, signed brackets and verifiers are retained under
+`Accu64Validation/runs/1e233dc37685e560adfb0c83032c929f146e777cb2b69b920a06072c575dcf19/`.
+The prior full-suite reference is
+`Accu64Validation/runs/eb9c82877e9a77a0c721dbeb7efb8888cef211e3e83e876b508e6bd50d4c8ad6/d/console.txt`.
+
+## VI cadence across natural Count rollover
+
+ID 1235 passed the targeted run on two independent cold NTSC
+N64 boots with an Expansion Pak, EverDrive-64 X7 and four
+neutral controllers. Both 716-row batches retained all 715
+earlier outcomes and reported the planned targeted-only skip. Both boots also passed a targeted
+#1137 replay with its existing sampling window. The first-extension
+read bracket ended at 50 Count after the opening END timestamp.
+The expected CPU BREAK EPC follows the link layout and matches
+the instruction in the scored ELF. The console supplied the raw
+USB text and wire reports. OBS was unavailable.
+[Fixture and controls](../cpu.md#vi-field-and-line-irq-cadence-across-count-rollover)
+
+The scored ROM SHA-256 is
+`eb9c82877e9a77a0c721dbeb7efb8888cef211e3e83e876b508e6bd50d4c8ad6`,
+built from `99ca966` with libdragon `e356bf3f56f7`.
+
+Every arm had three field transitions with alternating raw
+CURRENT parity, and four line interrupts. The active arm
+observed line IRQs both before and after the free-running
+32-bit Count crossed zero. The two idle controls used the same
+beam-relative launch, audio FIFO, sampling and ACK schedule.
+The two PCM descriptors advanced and promoted in every arm.
+The active RSP's DMEM counter continued decreasing throughout.
+
+Only VI was enabled in MI and CPU Status.IE was clear. The beam
+advanced while raw MI.VI remained pending for at least 12,000 Count.
+The guest then cleared MI.VI by writing CURRENT and observed its
+subsequent assertions separately from the field transitions.
+
+| RSP arm | Field period (Count) | Line IRQ period (Count) | Field to line IRQ (Count) |
+| --- | ---: | ---: | ---: |
+| Idle before | 780,452 to 783,618 | 781,905 to 782,175 | 189,108 to 190,785 |
+| Running across wrap | 780,466 to 783,630 | 781,898 to 782,173 | 189,029 to 190,761 |
+| Idle after | 780,498 to 783,595 | 781,907 to 782,143 | 189,067 to 190,747 |
+
+| Parity-matched signed comparison | Field period (Count) | Line IRQ period (Count) |
+| --- | ---: | ---: |
+| Running minus idle before | −201 to +216 | −234 to +246 |
+| Running minus idle after | −223 to +242 | −216 to +221 |
+
+The Count-wrap samples spanned −89 to +24 Count relative to zero.
+Each signed interval includes the polling apertures. The archive
+retains both raw CURRENT reads and MI for every edge.
+
+The preliminary V_TOTAL 525 capture kept CURRENT parity fixed
+while the workload, Count wrap and line interrupts remained
+observable. It is archived separately. The scored V_TOTAL 524
+mode used serration and empty fetch windows. The broad guest
+continuity windows require the field and line IRQ periods to
+remain between 760,000 and 805,000 Count and preserve the signed
+measurements at the polling resolution.
+
+Two intermediate boots of the earlier report layout passed
+#1235 but recorded a #1137 scheduling result of `0x0202`.
+The sampled CURRENT/STATUS pair in #1137 was unchanged and the
+polling bracket exceeded its 96-Count window. The final report
+dispatch uses the common skip path. The earlier test's source
+and thresholds stayed intact. The calibration USB records
+retain the original observations.
+
+The exact ROM, traces, signed brackets and earlier-outcome
+verification are indexed under
+`Accu64Validation/runs/eb9c82877e9a77a0c721dbeb7efb8888cef211e3e83e876b508e6bd50d4c8ad6/`.
+The earlier-outcome baseline is
+`Accu64Validation/runs/29214bb66b5a249dac1fe2754d46397f0e7f484f6f0e15ea3c3c5682206458fa/boot-d/console.txt`.
+
+## VI CURRENT publication holdout
+
+ROM SHA-256 `55fc8ab0f0fe959cf7eee01a496f1be594f2665a5c674df3662ab80ab88546f1`, source `b8eb683`,
+ran on two NTSC N64 cold boots with Expansion Pak, EverDrive-64 X7
+and four neutral controllers. Both 665-row reports had 242
+exact matches, 143 timings in range, 262 observations,
+one expected fault, the known EverDrive #139 difference and
+16 planned skips. IDs 309 and 1232–1234 matched in both
+cold batches and targeted runs. Boot A supplied the screenshots.
+Their optical packets agreed with USB generations 1, 1 and 2.
+USB #24 measured 129 Count and #524 reported four ports.
+
+ID 1234 uses a different starting line and horizontal timing from
+#1233. Both window modes start at raw CURRENT 56 under V_TOTAL 525,
+H_TOTAL 2047 and LEAP `07FF07FF`. All 288 of 288 immediate
+post-disable reads retained 56 on hardware. Both modes reached a
+fresh first field wrap in every trial. Raw hardware parity was even.
+[Fixture](../cpu.md#vi-current-publication-holdout)
+
+The brackets below use signed CP0 Count relative to the relevant
+CONTROL write. Parentheses count observed old-to-zero edges among
+16 trials. A dash denotes an edge the CPU did not sample. Signed
+bounds spanning enable can include publication before that write.
+
+| Windows | Requested hold | Measured hold | Zero while disabled | Zero around enable | First wrap after enable |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Empty | 0 | 29–218 | — | +0 to +297 (4) | 518,624–518,712 |
+| Empty | 64 | 67–156 | — | +0 to +55 (2) | 518,624–518,697 |
+| Empty | 112 | 115–156 | — | +0 to +104 (16) | 518,616–518,697 |
+| Empty | 144 | 143–155 | — | +0 to +104 (16) | 518,616–518,695 |
+| Empty | 256 | 257–269 | — | +0 to +129 (16) | 518,616–518,696 |
+| Empty | 1024 | 1,025–1,039 | — | +0 to +114 (16) | 518,616–518,696 |
+| Empty | 1824 | 1,825–1,837 | — | +0 to +104 (16) | 518,616–518,696 |
+| Empty | 2304 | 2,310–2,322 | +1,854 to +1,901 (16) | — | 518,624–518,697 |
+| Empty | 4096 | 4,095–4,107 | +1,854 to +1,901 (16) | — | 518,624–518,697 |
+| Visible | 0 | 29–45 | — | — | 518,616–518,691 |
+| Visible | 64 | 86–101 | — | +0 to +106 (16) | 518,617–518,696 |
+| Visible | 112 | 115–130 | — | +0 to +106 (16) | 518,616–518,690 |
+| Visible | 144 | 143–158 | — | +0 to +106 (16) | 518,616–518,696 |
+| Visible | 256 | 257–272 | — | +0 to +106 (16) | 518,616–518,690 |
+| Visible | 1024 | 1,027–1,042 | — | +0 to +106 (16) | 518,616–518,690 |
+| Visible | 1824 | 1,825–1,840 | — | -34 to +104 (16) | 518,616–518,690 |
+| Visible | 2304 | 2,308–2,323 | +1,826 to +1,876 (16) | — | 518,617–518,696 |
+| Visible | 4096 | 4,095–4,124 | +1,819 to +1,876 (16) | — | 518,616–518,696 |
+
+Selected Mupen64Plus v25 returned zero on all 72 immediate
+post-disable reads and scored `0x40`. Selected ares v19 retained
+the old value with odd parity, resumed at the next old-field line
+after the short holds, and scored `0x04`. Their wrap results separate
+the readable register from beam restart. Both provisional latch
+overlays scored MATCH while retaining a timing discrepancy.
+
+| Native run | Windows | Short first wrap minus N64 | Disabled zero at 2304–4096 minus N64 |
+| --- | --- | ---: | ---: |
+| Selected Mupen64Plus | Empty | -99 to +58 | -1,974 to -1,847 |
+| Selected Mupen64Plus | Visible | -83 to +34 | -1,970 to -1,812 |
+| Mupen latch trial | Empty | -105 to +36 | +62 to +134 |
+| Mupen latch trial | Visible | -82 to +39 | +82 to +169 |
+| Selected ares | Empty | -55,324 to -55,163 | -50 to +70 |
+| Selected ares | Visible | -55,295 to -55,158 | -59 to +66 |
+| ares latch trial | Empty | -124 to +64 | +34 to +126 |
+| ares latch trial | Visible | -93 to +44 | +54 to +193 |
+
+At the visible-window 64-Count request, N64 observed zero around
+enable in 16/16 trials with bracket
++0 to +106. The Mupen overlay observed it in
+0/4. At the visible-window 112-Count request, N64
+observed zero in 16/16 at
++0 to +106. The ares overlay observed it in
+4/4 at +1,925 to +1,976. The exact raw parity,
+initial changes, per-arm signed differences and observed hold lengths
+are retained with the ROM. Both provisional overlays used their
+recorded patch and selected engine inputs. The Mupen core hash
+matched its earlier trial. The ares overlay was relinked from source
+and reproduced its original #1233 trace byte for byte.
+
+### Wrapped DP cross-reference
+
+The #309 cold and targeted runs captured raw old DP, its ACK,
+the wrapped fetch cursor and a fresh DP with SP halted at PC
+`770` and STATUS `043`. The FullSync arms asserted raw MI.DP at
+119–190 Count from unfreeze with START+END and 147–170
+with START only. The START-only arm held `000380/000340/000140/540`
+through the raw IRQ, ACK and terminal sample. The matched NOP
+reported no raw DP in the observation window.
+[Existing case](../rdp.md#queued-start-and-end-behind-a-wrapped-range)
+
+The Y79 receipt `us-r8-y79-r22-lwu-0100-six-vi-01/result.json`
+has SHA-256 `3c39199b102526627f9b7b74de067552e015f1abec7841d6da39fabfb76ac06d`. Its second kernel DP at +477,568
+Count had audio active, the graphics pointer zero and post-ACK
+SP_STATUS `4C41`. The freeze tuple was `7D0000/000030/0006E0/540`.
+This is an observational link to the synthetic halted-SP arm.
+
+| Source | Raw trace SHA-256 |
+| --- | --- |
+| N64 boot A USB | `d7847c22a7a3725d7321574eb98daf3e63ba4be644767404b6063b733ce95700` |
+| N64 boot B USB | `8c821d2969c2b72bf32ad36e4185c7b668dc1b849f60bf89b886ab596f99a52e` |
+| Selected Mupen64Plus RAM | `5903bda36051b13d74736c79d7e9cafe50aaaa1022e198af574cdab3dddb09ba` |
+| Mupen latch trial RAM | `9772a629e221c1842ae9d7f78504fd53e30f867a990e2e803aa9a17c37287a8d` |
+| Selected ares RAM | `6f2d0d3d2abaab4ae347909137df6b82e3c0825d7b17bea5c23283ff41ce6939` |
+| ares latch trial RAM | `a80b7e83298f7bbbe01fbafca9fc76cef4c55051c501612d88f5be761cf2d8ff` |
+
+The exact ROM, packets, overlay receipts and signed comparison are archived by ROM SHA-256.
+
+## VI short restart
+
+ROM SHA-256 `3e07c5e7f92e83621811f39212b9418b368f2ba3b72a9304bbd603adb115ae0d`, source `2cf8335`,
+ran on two NTSC N64 cold boots with Expansion Pak, EverDrive-64 X7
+and four neutral controllers. Both 663-row batches recorded
+240 exact matches, 143 timings in range, 262 observations,
+one expected fault, the known EverDrive #139 difference and
+16 planned skips. Both #1232 and #1233 matched in targeted
+USB reruns. Boot A supplied the screenshots, whose optical packets
+matched USB generations 1, 1 and 2. USB #24 measured 130 Count
+and #524 reported all four controllers.
+
+Each of the 112 N64 trials entered CURRENT 128 from 126 in the
+same programmed NTSC mode with empty scanout windows. The first
+post-disable reads returned 128. In 94 of 96 short-hold
+trials, the first post-enable read still returned 128. The following
+changes began a new field. The 4096-Count hold returned 0 on the
+first post-enable read. All arms wrapped 524 → 0 on the
+new field's schedule. The score normalizes field parity and
+retains the raw reads and Count brackets.
+
+The hold bounds include the two CONTROL write brackets. Edge and wrap
+bounds are measured from the enable write. All values are CP0 Count
+except raw CURRENT, which is decimal. [Fixture](../cpu.md#vi-short-restart)
+
+| Requested hold | Measured hold | CURRENT after disable | CURRENT after enable | First two changes | First edge | Second edge | First wrap |
+| ---: | ---: | ---: | ---: | ---: | --- | ---: | ---: | ---: |
+| 0 | 19–120 | 128 | 0/128 | 0 → 2 → 4 / 128 → 2 → 4 | 2,913–3,086 | 5,898–6,063 | 783,485–783,632 |
+| 64 | 64–74 | 128 | 128 | 128 → 2 → 4 | 2,970–3,086 | 5,947–6,063 | 783,500–783,630 |
+| 256 | 256–266 | 128 | 128 | 128 → 0 → 2 | 0–53 | 2,963–3,101 | 783,507–783,630 |
+| 768 | 767–778 | 128 | 128 | 128 → 0 → 2 | 0–53 | 2,963–3,101 | 783,507–783,630 |
+| 1,536 | 1,535–1,546 | 128 | 128 | 128 → 0 → 2 | 0–108 | 2,962–3,101 | 783,499–783,630 |
+| 2,752 | 2,752–2,762 | 128 | 128 | 128 → 0 → 2 | 0–53 | 2,934–3,100 | 783,507–783,630 |
+| 4,096 | 4,096–4,106 | 128 | 0 | 0 → 2 → 4 | 2,934–3,085 | 5,933–6,062 | 783,499–783,630 |
+
+The selected ares build, the exact v17 control and the active-beam
+RI trial retained normalized CURRENT 128 across every short hold.
+All three then proceeded from 128 to 130 and 132, and
+their field wraps came about 190,600 Count earlier than N64. All
+three started at normalized zero after the 4096-Count hold. The
+active-beam trial returned even raw values while both unpatched
+runs returned odd values. Every native replay reported `0x04` for
+the initial line changes in #1233. The trial
+still matched #1231, while #1230 remained `0x202`.
+
+The signed first-wrap deltas below subtract the N64 bounds from each
+matched native bracket. The brackets combine all three native replays.
+Negative counts are earlier than N64.
+
+| Requested hold | ares first wrap | ares minus N64 |
+| ---: | ---: | ---: |
+| 0 | 592,802–592,888 | -190,830 to -190,597 |
+| 64 | 592,844–592,888 | -190,786 to -190,612 |
+| 256 | 592,844–592,888 | -190,786 to -190,619 |
+| 768 | 592,844–592,888 | -190,786 to -190,619 |
+| 1,536 | 592,839–592,888 | -190,791 to -190,611 |
+| 2,752 | 592,844–592,888 | -190,786 to -190,619 |
+| 4,096 | 783,514–783,559 | -116 to +60 |
+
+| Source | Raw trace SHA-256 |
+| --- | --- |
+| N64 boot A USB | `14f0aacf47c01e60eba5ec77e77f06affd5f86a148ef08260f106e66f5ec90ff` |
+| N64 boot B USB | `b0acbeeaba30a820ea0f3e5e48a438738681622c82298ba41adfca13d9f30b0a` |
+| Locked ares RAM | `532a59e90ed051616c91a37283e0247b0d1c0ee9fd4f916caba2725089406e81` |
+| v17 control RAM | `3940b0a3e348f095d024f8735d0b22234b252d66962987e85c1fc6714e46caa4` |
+| Active-beam RI trial RAM | `3dc7e23e8048a975cefb8a3615e07b389b6bed4a60c2cce257429c6ac0b53390` |
+
+The two calibration boots on ROM `decc9dd69361bc74692545aa4e79e6a331a701605c30390ac450363fe970a402`
+supplied the initial latch and edge measurements. The calibration used
+an immediate-zero assertion, which those boots disproved. Two targeted
+runs on ROM `7bfeda68886cbab81c787bda96ed93fbabdf2381f5c7a825e7933a091a8c27c5` each caught immediate zero in the minimum-delay
+arm and still observed a new field. The scored fixture accepts both
+immediate values for short holds and checks the changes that follow.
+
+The exact ROMs, console and native traces, and verifiers are archived by ROM SHA-256.
+
+## VI setup and beam witness
+
+ROM SHA-256 `6eb820df74d0ff2ae1125074022de77ee1f2201c568e87ad762f942703c27684`, source `f24e78c`,
+ran on two NTSC N64 cold boots with an Expansion Pak, EverDrive-64 X7
+and four neutral controllers. Both 657-row startup batches had
+234 exact matches, 143 timings in range, 262 observations, one
+expected fault, the known EverDrive #139 difference and 16 planned
+skips. Both targeted #1232 USB runs matched. Boot A supplied the
+tracked screenshots, with optical packets verified against USB
+generations 1, 1 and 2. USB #24 measured 129 Count and #524 reported
+all four controllers.
+
+The hardware inherited V_TOTAL 525, H_TOTAL 3093 and LEAP
+`0C150C15` both before the harness parked VI and at case entry.
+That cold tuple matches the EverDrive X7 menu launch profile.
+That tuple also appeared during the targeted SDK-display reruns.
+All three native runs returned zero for the three inherited
+registers, both before park and at entry.
+
+Every run read back the programmed V_TOTAL 525. The visible
+and empty-window arms on N64 and the active-beam RI trial both
+advanced from CURRENT 0 through 20 by two and recorded a 524 → 0
+wrap. The two unpatched ares runs advanced from 1 through 21 by
+two and recorded a 525 → 1 wrap. With VI_CONTROL zero and both
+windows empty, N64 and the trial held at 0 and unpatched ares held
+at 1. The witness scores progression and
+restoration. The raw parity and Count data remain observations.
+[Fixture](../cpu.md#vi-setup-and-beam-witness)
+
+| Source | First visible wrap, Count | First empty-window wrap, Count | Disabled CURRENT |
+| --- | ---: | ---: | ---: |
+| N64 | 783,526–783,565 | 783,529–783,564 | 0 |
+| Locked ares | 783,515–783,546 | 780,538–780,569 | 1 |
+| v17 control | 783,515–783,546 | 780,538–780,569 | 1 |
+| Active-beam RI trial | 783,515–783,546 | 780,538–780,569 | 0 |
+
+The v17 trial used the same active-beam overlay and host executables
+as the earlier #1231 comparison. Its #1231 result on this ROM was
+`MATCH 0x0`.
+All three native #1230 results returned `0x202`.
+
+| Source | Raw trace SHA-256 |
+| --- | --- |
+| N64 boot A USB | `29fcf163b345b15924c2df15f69285993e2c58a20d810784c84b6305880426ff` |
+| N64 boot B USB | `dabb54e1d1fc6eb700a41f2b8b7fc26490ac51ee61b1ba890f9eef1355ec0008` |
+| Locked ares RAM | `48cce8bab927657ad4aa95e13605d3cbbc9a937f71906801b17f44c21b8dbed0` |
+| v17 control RAM | `48cce8bab927657ad4aa95e13605d3cbbc9a937f71906801b17f44c21b8dbed0` |
+| Active-beam RI trial RAM | `ffd94102261fb4bf424c237bce7a16063a46b22abeb2449050da44470b89fd78` |
+
+The exact ROM, raw USB and native packets, and verifiers are archived by ROM SHA-256.
+
+## RI BANK and REF_ROW phase
+
+All three boots completed #1231. Each boot recorded 336 samples
+at H_SYNC 1023 with empty VI scanout windows and a running beam.
+Each OPT setting ran at both minimum sampling intervals, 193 and
+769 Count. BANK and addressed REF_ROW were stationary throughout
+each disabled sample window, with the enable writes separated by
+22,003–22,027 Count. Both resumed changing after re-enable. The
+769-Count arms saw 21 adjacent BANK changes in each enabled phase.
+The 193-Count arms saw 4–6. An individual RI/REF_ROW/VI bracket
+took 64–113 Count.
+
+Across the 1,008 samples, 17 had different RI BANK values at the
+two ends of the bracket. In the other 991, RI BANK agreed with
+REF_ROW BankField[3] before disable, while held, and after
+re-enable, with either OPT value. The NEC register definition
+places that field in bit 19 of the big-endian REF_ROW read.
+These samples constrain the paired visibility in this setup.
+The test leaves the phase relation and the interval between
+individual refresh events as observations.
+[NEC RDRAM register definition](https://manuals.plus/m/e69c82bd3633eeea30546165471b27ff13caa83820abf8a215b38070d8b779a0)
+[Fixture](../cpu.md#ri-bank-beam-and-addressed-ref_row)
+
+On the same ROM, sealed ares v17 returned `0xF`, a timeout at the
+initial BANK edge in all four arms. The retained packet also
+contains the selected machine-object hashes. RAM packet SHA-256
+`2f6ddc478c92b1dc91436db05ad10618d1b4f4e9427b59c1e19f704049e119b5`.
+
+## RI refresh BANK period
+
+Source `4f7c421` was built with the pinned SDK. Two NTSC N64
+cold boots with Expansion Pak, EverDrive-64 X7 and four neutral
+controllers ran the 644-row suite and targeted `RUN 1230` and
+`RUN 1104`. ROM SHA-256 `56dd5954dfa55b79fd09acbbf3deb9d48d2d225544f2f4ea9b9ad940fa8d3441`. Both boot reports passed with
+the usual ID 139 EverDrive exception and manual RDP skips. The
+late link keeps the #1025 sample address at `0x8036B738` and
+preserves its passing batch outcome. [Fixture](../cpu.md#ri-refresh-bank-period-with-scanout-off)
+
+A separate synchronized run of this ROM produced the tracked summary,
+first results page and ID 24 timing detail. Their optical packets
+matched USB generations 1, 1 and 2. The timing detail measured
+129 Count. Optical-run USB wire SHA-256
+`e5f24cb605c1568981adcda17e7ce9bcc0d7865ab47793e2eecfb520cad75312`.
+
+Each setting captured nine BANK edges per enabled phase.
+The table includes startup and targeted results on both boots.
+Some observed intervals span several scanline periods.
+
+| H_SYNC | Phase | Individual signed interval brackets, Count | Eight-interval span, Count |
+| ---: | --- | ---: | ---: |
+| 1023 | Enabled | +949 to +2,010 | 9,830 to 11,863 |
+| 1023 | Re-enabled | +949 to +2,011 | 8,835 to 10,870 |
+| 2047 | Enabled | +1,924 to +7,920 | 15,738 to 23,687 |
+| 2047 | Re-enabled | +1,924 to +5,949 | 17,707 to 19,761 |
+
+The signed 2047-minus-1023 span was +4,870 to +13,857 Count
+before the disable and +8,809 to +10,926 after re-enable. Individual
+brackets overlapped across settings. Every disabled hold had
+zero transitions across 16,397 to 16,412 Count. The raw report retains
+each edge, the enable-write brackets and the disabled readbacks.
+The guest keeps SP and RDP idle throughout.
+
+Both selected emulators held RI_REFRESH at `007E3634` with zero
+observed edges at both horizontal settings. Both reported
+`DIFFERENT 00000202` and reached the enabled-phase timeout without
+an aligned edge for the disable control.
+
+- Final N64 boot 1 USB wire SHA-256 `f120707620c1c4b59de8aa8fc13feb07bf52f4fb3cea72bf96fbcb225b9e809c`.
+- Final N64 boot 2 USB wire SHA-256 `29e363e1a121dccf34dde369fb2d2fa0626d698431f38fb141d1b6e047b76e95`.
+- Selected Mupen v24 exact-ROM RAM packet SHA-256 `f1e8336aa6d4e0d5bdef94b40247b80ecae1078c755d632290d11a10bf462e7c`.
+- Selected ares v17 exact-ROM RAM packet SHA-256 `53d4b49ac6620db123ac3be5f0e8b3cc669796a0c87a44ad0c9d82b5c980caa1`.
+
+## Integrated refresh calibration and base-RAM operation
+
+Source `13dcb0d`, based on main `799e882`, was checked on the NTSC N64,
+EverDrive-64 X7 and four neutral controllers with the pinned SDK.
+
+| Build | ROM SHA-256 |
+| --- | --- |
+| Normal | `361991f97dc83867cc4e3fba311af649986e1f4af296eec2253d97095ea6419b` |
+| SDK heap/stack capped at 4 MiB | `e815e12699afc69145266acad930520c1d0af8b241ddf8bf6d3c9a5fbba8529f` |
+
+Both completed 643 rows cold and warm, all 83 cache/index/refill timings
+in range, plus the standard 24/524 USB checks and 14 additional reruns.
+Refresh receipts independently
+reconstructed 15 cohorts per build. IDs 1200–1229 avoid upstream's RDP IDs;
+older archived refresh receipts retain their original 1100-series IDs.
+The normal cold summary reports 228 matches, 143 timings in range,
+262 observations, one expected breakpoint and eight planned manual-test
+skips. Only the established X7 format difference at 139 remains in either
+normal full run. All four normal optical packets matched USB, including
+the cold summary, first results page and timing detail.
+
+The capped run preserved heap/stack bounds and all 32 upper-memory canaries
+at every publication. ID 1130 reported `00`, versus `F0` in the normal run.
+Thirteen large-DMA fixtures report resource skips when their private source
+buffers cannot fit. Test 389 now distinguishes that allocation failure
+(`SKIPPED 2`) from invalid fixture state, preserving its exact-failure path.
+Two cold capped packets and its warm summary matched USB; the first capture
+had no decodable grid. All decoded final captures were visually inspected.
+Static storage ends at `80379340`, leaving about 539 KiB of base RAM.
+An Expansion Pak was physically installed throughout: physical Jumper Pak
+and fresh PAL qualification remain outstanding.
+
+Matched unchanged-main and placement controls caught integration bugs before
+landing. New refresh scratch initially moved a paced framebuffer across a
+1 MiB boundary and broke 379/380/1023; late scratch placement restores those
+signals. Valid cursor progress in 396 also exceeded its prior calibration,
+including a paired-bound failure on unchanged main. Its new bounds retain
+the measured heap/table placements with separate data, beam and DMA-state
+witnesses. The unchanged-main warm control also reproduced the older visible-VI
+history and bandwidth-calibration bugs; neither final normal run reproduced
+them. Earlier failed captures and integrations remain archived as failures.
+[Retained integration receipts](../../tests/fixtures/integration-timing.json)
+
+All 61 host tests pass, and every commit boundary built and passed its
+applicable host tests. The scored assembly words remain unchanged. Sources,
+ELFs, raw USB and images are retained by ROM SHA-256 in the local validation
+archive, including the unchanged-main helper's documented generation mismatch.
+
+## Quiet timing windows before current-main integration
+
+Cache/refill preparation now blanks vertical fetch state, aligns after a
+long-HSYNC line edge and stops VI before scoring. Checked six-read Count
+stamps resolve CPU cycles in both groups. Relative to the preceding
+conditioned calibration, 52 cache bands and seven refill bands narrow;
+two refill bands gain one cycle to retain observed phases and margin.
+The scored instruction words remain unchanged. Dirty conflicts retain
+small envelopes, including the valid full-suite LD result of 9003 cycles.
+[Method and controls](../access-state.md) ·
+[Calibration and holdout receipts](../../tests/fixtures/quiet-timing.json)
+
+The NTSC N64 / X7 / four-neutral-controller checks used:
+
+| Build | ROM SHA-256 |
+| --- | --- |
+| Normal ROM | `bede5c0de3422710491922986b9e486da5630e8733af9471e2d83ca0263f9fac` |
+| SDK heap/stack capped at 4 MiB | `c35a1d40b0d34ed74b1befbe5c09cf90b043e19e7248db454caa720c64f56685` |
+
+Both completed 594 rows cold and warm, with all 83 cache/index/refill timings
+in range, plus targeted USB reruns. Eight hot cache costs stayed exactly
+517 CPU cycles and their four paired contrasts zero. Refresh-contention
+receipts independently reconstructed all ten cohorts in each run.
+The normal cold summary had 197 matches, 132 timings in range,
+262 observations and one expected breakpoint. The known X7 boot-format
+bug (139), controller-fixture timing (539) and warm PI skip (600) remain.
+
+Normal static storage ends at `8032B8D8`, leaving about 850 KiB of base RAM;
+the default linker budget reserves at least 512 KiB for runtime storage.
+The capped diagnostic sets RAM size and stack before constructors, checks
+heap/stack bounds and verifies 32 upper-memory canaries at every publication.
+ID 1130 returned `00` at 4 MiB and `F0` with normal 8 MiB detection throughout.
+A separate full opcode matrix placed buffers in Expansion Pak RAM. An
+Expansion Pak was physically installed in every run; physical Jumper Pak
+and fresh PAL qualification remain outstanding.
+
+All four normal optical packets and three capped-run packets matched USB
+and were visually inspected. The capped warm-summary capture was black and
+could not be decoded. The older visible-VI history fixture failure remains
+unresolved, though neither final run reproduced its 854/856 outliers.
+All 58 host tests pass, including raw timestamp reconstruction, bad-control
+rejection, guard recovery modeling, and replay against production bands.
+The clean build reproduces the normal ROM hash and its header CRCs verify.
+Sources, ELF files, raw receipts and failed controls are retained by ROM hash
+in the local validation archive. Earlier two-read integration receipts retain
+[their original preparation and bands](../../tests/fixtures/precise-timing.json).
+
+## Explicit refresh contention and timing audit
+
+The NTSC N64 with Expansion Pak, EverDrive-64 X7 and four neutral controllers
+ran production ROM
+`15281329ad02a245b46f31aba503693e57620b27d476fbbf80a1f4b6ef39242d`.
+New observations 1100–1129 cover cached/uncached loads, SP reads/writes,
+and RDP fills with matched refresh-disabled/enabled windows. All five groups
+passed their data and device witnesses in cold, targeted and full warm runs:
+15 cohorts, 960 samples. All 83 cache/refill baseline timings also passed.
+USB checks included 24, 524, 35, 785, 791 and each new workload.
+[Method and subsystem audit](../refresh.md) ·
+[Raw receipts and calibration holdouts](../../tests/fixtures/refresh-contention.json)
+
+Additional valid console measurements corrected calibration at 35 (one Count
+above its prior ceiling), 785 (half a Count, plus its derived contrasts),
+854 (353–359 NTSC visible loads, retaining four-load padding), and 378
+(cold contrast up to −41,382 in four-times-Count units). PAL's separately
+measured 854 reference is unchanged. These measurements came from several
+link layouts and launch phases; they do not isolate refresh from physical
+bank placement and other arbitration effects.
+
+The cold batch completed all 593 rows with 197 exact matches, 132 timings in
+range, 261 observations and one expected breakpoint. The established X7
+format difference (139) and early controller-fixture timing (539) remained;
+warm USB batches additionally retained the known pending-PI fixture skip
+at 600. The final warm run also reproduced the older VI-history failure:
+854 returned 780 and 856 returned 100,032, close to their blanking results.
+The unchanged pre-refresh control ROM
+`7b19782320c87448459056a99cf270d537914cd57996bf5cd3eeba2efabbb49b`
+had reproduced 780 / 99,904. These remain unqualified fixture results,
+excluded explicitly from valid visible-mode calibration. Full warm VI
+qualification still needs that fixture fix. These are bugs, not passing
+exceptions. Two decoded optical packets
+from results/timing captures matched their USB generations. The 43 host
+tests passed, including refresh-guard modeling and independent reconstruction
+of the new cohorts' ordering, witnesses and extrema. Fresh PAL qualification
+of the refresh-disabled implementation is still needed.
+
+A separate 1025 native/accelerated-refresh control passed 384 trials without
+changing its RSP program or CPU polling. An added-RI-read device control
+reproduced payload/completion failures; the final probes keep RI reads
+outside active DMA. Both controls and failed calibration runs are retained
+under their ROM hashes in the local validation archive.
+
+## Refresh-free baseline timing
+
+The NTSC N64 with Expansion Pak, EverDrive-64 X7 and four neutral controllers
+qualified refresh suppression for timing IDs 32–35, 700–763 and 781–795,
+and for baseline observations 900–947. Matched normal-refresh,
+accelerated-refresh and refresh-disabled controls covered 1,092 visits;
+a 48-visit index follow-up corrected an overly short wrapper budget.
+The scored assembly words were unchanged. Both diagnostic builds passed
+exception/restoration controls. The calibration narrows 63 of 83 timing
+bands and retains the other 20.
+[Method and controls](../cpu.md#refresh-free-memory-baselines) ·
+[Retained measurements and input hashes](../../tests/fixtures/refresh-free-timing.json)
+
+| Verification | ROM SHA-256 |
+| --- | --- |
+| Final production, cold and full USB rerun | `a99235479878542fb3cc090c45f96f7434c03aa36e40583c7d81f618dc60509a` |
+| Baseline buffers moved 3 MiB into Expansion Pak RAM | `e9e82b502d3a2990fb33748ebf90f95bbde2b1383eada7c4916dc1fbc7e58f7b` |
+
+All 83 baseline timings passed cold, warm and targeted USB checks, including
+the relocated buffers. Baseline reruns covered 35, 700, 703, 730, 781, 795
+and observation 942; USB 24 and 524 also completed. Each boot followed at
+least five seconds powered off. Full warm runs took about 53 seconds.
+
+The final cold run completed 563 rows with 197 exact matches, 132 timings
+in range, 231 observations and one expected breakpoint. The established
+X7 format difference (139) and early controller-fixture timing (539)
+remained. Warm USB batches additionally leave PI test 600 unqualified:
+PI_STATUS's interrupt bit and MI.PI are already pending. The pre-change
+PI fixture reproduced that skip with values `00000008` and `00000010`.
+These remain fixture/launcher issues, not passing results.
+
+A full pre-change control also reproduced warm visible-VI outliers at
+854 and 856. The memory-contention fixture changed `VI_H_VIDEO` during
+active scanout, which can wedge VI fetching. Moving those changes to
+vertical blank removed the outliers and striped display in the final
+cold/warm verification, without relaxing the VI timing bands.
+
+All four final optical packets matched their USB generations and the
+corrected captures were inspected. The 38 host tests cover the retained
+calibration/holdout values and a refresh-guard model including retention,
+Count wrap, stalled refresh, pause overruns and exception cleanup. PAL
+needs a fresh capture of the refresh-disabled implementation; the earlier
+PAL cache measurements used a different refresh contract.

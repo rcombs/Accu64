@@ -1,0 +1,2642 @@
+# RSP DMA qualification
+
+[Qualification overview](../qualification.md) · [Test documentation](../rsp.md)
+
+## Cached halfword publication across a conflict
+
+Two direct SummerCart64 NTSC cold boots of
+`124870ec740bc8746ffa3d4991d054d1c2fc5225c4bfbd4ba7b10ea413b3053b`
+passed eight reciprocal arms each. Both used an Expansion Pak,
+four neutral controllers and libdragon `e356bf3f56f7`. The cached
+SH changed `719435B2` to `71946A1D`. Uncached backing and the first
+RSP DMA both retained `719435B2`. After the same-index load, both
+the backing and the second DMA had `71946A1D`. After the
+different-index load they retained `719435B2`.
+
+The RD64B issue-to-raw-MI.SI brackets span 26,220–26,435 Count.
+The first raw SP is 28,675–28,987 Count after RD64B issue. The
+CPU records its readback after the raw BREAK edge and ACKs each
+completion separately. Source and destination guards, terminal
+PC and DMA cursors passed. Both selected native engines matched
+the data and event checks. The test retains signed timings and
+separate SI and SP brackets from each run.
+
+The exact ROM and packets are in
+`Accu64Validation/runs/124870ec740bc8746ffa3d4991d054d1c2fc5225c4bfbd4ba7b10ea413b3053b/`.
+[Fixture and decoder](../rsp.md#cached-halfword-publication-across-a-conflict)
+
+The cold default runs at `e860b48` and `c11eabd` match all 873
+outcomes by ID. The default load images differ only in the displayed
+revision.
+
+## One 320-byte refill across staged cache evictions
+
+Two independent cold direct NTSC SummerCart64 boots of
+`50d4b9ee533d9ef27d7aee989bc3ff4ef7aab17e3fbfc6b437df9f8ec1eabd88`
+completed all 96 arms each with an Expansion Pak, four
+neutral ports and libdragon `e356bf3f56f7`. Each boot swept
+the same 16 RSP delays in both orders. The no-conflict DMA
+always returned old backing. The fully published DMA always
+returned new data. In the overlap arm the final backing
+contained the six evicted lines followed by 14 old lines.
+Both boots passed terminal cursors, tags, guards, BREAK and
+raw MI.SP acknowledgement.
+
+The overlap arms yielded 23 mixed outcomes across both boots.
+Each mixed result had a whole-line new prefix followed by
+old words. No observed line split at a word boundary. These
+are the new byte counts, pooled over four visits per delay.
+
+| RSP delay iterations | New bytes in the 320-byte DMA |
+| ---: | ---: |
+| 0 through 56 | 0 |
+| 64 | 16 |
+| 72 | 0 or 16 |
+| 80 | 16 or 32 |
+| 88 | 48 |
+| 96 | 32 or 48 |
+| 112 | 64 or 80 |
+| 128 through 256 | 96 |
+
+At delay 88, all four transfers copied 48 new and 272 old
+bytes. The fourth cached LW was bracketed at +275 to +326
+Count from release and the RSP loop recorded 13 to 20 BUSY
+reads. CPU polling starts after the six loads. At this delay,
+issue, clear and raw SP were already visible on the first
+poll, so their Count intervals overlap. At delay 256, the
+issue strobe lies at +711 to +853 and the drain strobe at
++794 to +951 Count. The CPU load brackets and complete
+per-arm signal, IRQ and payload records are retained.
+
+On the same ROM, pinned ares `be161b0ad9d9` (source
+`07f7bfc`) passes the coarse sweep and begins reading new
+data by delay 56. At delay 88 its two visits read 48 and
+64 new bytes. Mupen core `909f72251692` passes the data
+guards and returns old data in all 32 overlap arms. Its
+RSP BUSY loop takes zero iterations throughout the sweep.
+The native runs use lock `610540fd6873`. The console
+qualifies this synthetic schedule and its measured variance.
+
+Raw reports, exact component pins and signed intervals are in
+`Accu64Validation/runs/50d4b9ee533d9ef27d7aee989bc3ff4ef7aab17e3fbfc6b437df9f8ec1eabd88/`.
+The shorter `sp-cache-conflict.z64` rebuilds byte for byte
+as the qualified `124870ec` cartridge. Cold default batches
+at `f9281b5` and `7c5dd22` agree on all 873 stable IDs.
+The default load images differ only in the displayed revision.
+[Fixture and decoder](../rsp.md#one-320-byte-refill-across-staged-cache-evictions)
+
+### Single-read SP refill apertures
+
+Two independent cold direct NTSC SummerCart64 boots of
+`66c439c442e5a1a60add852ca69c36574e00f8c71316d8c9d693d6c70f0a4db8`
+passed all 750 repetitions each with an Expansion Pak,
+four neutral ports and libdragon `e356bf3f56f7`.
+The donor at `03E000`, six cache indices, RSP program and
+uninstrumented CPU load body carry over from `50d4b9ee`.
+The companion repeats phases 7–11 in both orders and keeps the
+old, overlap and fully published uninstrumented payload controls.
+The qualified parent rebuild has identical ELF load segments.
+
+The table pools phase 9 with the conflicting CPU loads.
+Count is relative to SP release. Each issue or drain window
+uses two separate STATUS repetitions in the same visit.
+The cursor/LEN rows are independent single-read repetitions.
+Each active cursor offset is relative to the donor.
+
+| Observation | Direct SC64, two boots | Detached Mupen, 16-byte publication |
+| --- | ---: | ---: |
+| Issue witness | +208 to +319 Count | +180 to +223 Count |
+| First sampled interior DRAM cursor | +128 or +256 bytes at +279 to +332 Count | +64 bytes at +243 to +258 Count |
+| Drain witness | +324 to +402 Count | +243 to +294 Count |
+| Sixth CPU load close stamp, no timed read | +405 to +449 Count | +383 to +385 Count |
+| New DMA bytes, no timed read | 16 or 48 | 96 |
+
+At the slot after the third CPU load, the physical RD_LEN
+reads returned `0B8` at +278 to +300 or `038` at +279
+to +320 Count. The interior DRAM values across the tested
+phases were `03E080` and `03E100`. These are observed readback
+steps at the measured apertures. At phase 9 the single STATUS
+read after the third load moves the sixth CPU close stamp by
+−6 to +37 Count versus the register sham. The no-read arms
+provide the independent load timing and payload comparisons.
+
+The phase-9 no-conflict sixth load closes at +318 to +319 on
+SC64. The conflicting-minus-no-conflict close contrast is
++86 to +131 Count without a timed read. The corresponding
+cross-repetition drain contrast allows −161 to +80 Count.
+The detached trial is early on both the drain and the sixth
+load relative to the console. The console brackets leave
+the isolated SP service change under conflicting loads open.
+
+Pinned ares `be161b0ad9d9` captures a phase-9 overlap cursor
+at +128 bytes and +280 to +302 Count on its first visit.
+The selected Mupen core `909f72251692` has no interior
+cursor samples. The detached core and RSP hashes
+`53b3f03c8489` and `1201b9e95f1b` match the earlier
+publication trial. With its options off, the aperture
+packet matches the selected Mupen packet byte for byte.
+The archived reports include raw per-read Count, all
+signed CPU comparisons and the exact build pins at
+`Accu64Validation/runs/66c439c442e5a1a60add852ca69c36574e00f8c71316d8c9d693d6c70f0a4db8/`.
+The first default candidate boot reproduced the documented
+`#1160` four-row list-placement timing outlier. Its reverse
+CURRENT contrast was −79 to +1 Count against the −700 to −50
+band. The exact candidate repeat at `94f0294` agrees with
+main `958ef2b` on all 873 stable IDs. The default load images
+differ only in the displayed revision. The archive retains
+the first transcript and both accepted complete startup batches.
+[Fixture and decoder](../rsp.md#single-read-refill-apertures)
+
+### Staged refill with clean and dirty victim placement
+
+Standalone ROM
+`12bd01f40639a816e93eb7e1d6e5dd0c1e41f4b7c817dd08e49e4fc70bcbadb7`
+completed all 304 arms on each of two direct NTSC SummerCart64
+cold boots with an Expansion Pak, four neutral ports and libdragon
+`e356bf3f56f7`. Both reciprocal visits keep the 320-byte source
+at `03E000`, destination at DMEM `0380` and 88-iteration RSP
+delay. The CPU always demands the same six lines at `040000`.
+The two possible victim rows are `03E000` and `042000`.
+
+The CPU holds all six Count brackets in registers and issues only
+cached instructions until +1,024 Count after the release stamp.
+Every first SP_STATUS read after that wait saw the RSP signaled
+and halted. All tag, guard, cursor, raw IRQ and ACK checks passed.
+Both dirty placements write back the same six indices. The
+DMA-off shams leave DMEM intact. DMA-on with clean victims or
+dirty victims at `042000` returns all 320 old source bytes.
+
+The table uses fixed RSP work and moves only the CPU launch
+deadline. Each selected deadline gives the same longest load
+in both dirty DMA-on placements, both visits and both boots.
+The signed columns use the separately timed DMA-off arm at
+the same phase, visit and victim placement.
+
+| CPU deadline (Count) | Longest LW | Donor dirty, DMA minus off (Count) | Other row dirty, DMA minus off (Count) | New bytes from dirty donor |
+| ---: | ---: | ---: | ---: | ---: |
+| +120 | 6 | +19 to +20 | +22 to +23 | 64 |
+| +152 | 5 | +21 to +22 | +22 to +23 | 48 |
+| +200 | 4 | +19 to +21 | +22 to +23 | 32 |
+| +232 | 3 | +19 to +20 | +22 to +45 | 16 |
+
+Across the full sweep the dirty donor returns 0–96 new bytes.
+The disjoint dirty controls retain the phase-dependent
+slowdown with an entirely old DMA payload. The clean controls
+also have a smaller slowdown. At +200, loads 5 and 6 add
+11–13 Count across both clean victim placements. The
+decoder keeps the per-load clean/dirty and DMA/sham differences
+and their signed interactions separate from the copied words.
+
+Selected ares `be161b0ad9d9`, selected Mupen core
+`909f72251692`, and the detached 16-byte Mupen worker
+(`53b3f03c8489` core, `1201b9e95f1b` RSP) pass all
+functional checks under lock `610540fd6873`. They all give
+35 Count for dirty loads 2–6 across the sweep and have no
+moving timing penalty in the two dirty placements. Of the
+26 phase/visit pairs with a mixed donor payload on at least
+one cold boot, ares matches four exact 320-byte payloads.
+Both Mupen modes match zero. The detached worker's disabled
+packet equals the selected Mupen packet byte for byte.
+
+The post-burst CPU signals are retained with their full observation
+slack. The six load brackets and completed payload are the timing
+and publication evidence. The separately qualified single-register
+aperture ROM remains an independent control and rebuilds with
+identical load segments. The archive also keeps the initial scout,
+whose trace stores follow its final LW immediately.
+
+Raw packets, wire frames and signed per-load contrasts are in
+`Accu64Validation/runs/12bd01f40639a816e93eb7e1d6e5dd0c1e41f4b7c817dd08e49e4fc70bcbadb7/`.
+The cold default batches for `e6ed350` and `89e78ec` match
+all 873 stable IDs. The default load images differ only in the
+displayed revision.
+
+[Fixture and decoder](../rsp.md#staged-refill-with-clean-and-dirty-victim-placement).
+
+## Live RSP cursors during wrapping IMEM DMA
+
+Two direct SummerCart64 NTSC cold boots of ROM
+`edb49846e8893030b014d4b11d74f0954078ebcad8a312bb2a84831499d40000`
+used libdragon `e356bf3f56f7`, an Expansion Pak and four neutral
+controllers. Four reciprocal visits per boot exercised one and
+256 incoming rows at the same source `0276A8` and local `1658`.
+Each row is 4,096 bytes, separated by a 4,088-byte source skip.
+All arms reached BREAK at `604`. CPU and RSP agree on final
+MEM `1658` and DRAM `0286A8` or `225EB0`. All guard checks
+and the complete final IMEM image pass independently.
+
+Every physical live bracket is coherent. The one-row arm has
+9–13 BUSY samples. All 176 samples are BUSY in each 256-row arm,
+which reaches row 21 with 86,528–88,576 payload bytes observed.
+There are 32–40 stable, progressed brackets per wrapped run.
+At callback return, the wrapped arm still has SP DMA BUSY.
+
+| Release to SP callback | N64 Count | Pinned ares Count | Pinned Mupen Count |
+| --- | ---: | ---: | ---: |
+| One row | 3,132…3,749 | 2,779…3,418 | 280…965 |
+| Wrapped 256 rows | 10,499…11,510 | 12,643…13,118 | 117…570 |
+| Wrapped minus one, paired | +7,118…+8,116 | +9,545…+10,027 | −456…+1 |
+
+Both engines use the same Accu64 ROM. The earlier selection is pinned
+by lock `72b89fab2784484eca2be9198b6dbe4222f4c237e0093684880a03948a7104ec`.
+It preserves final data and guards. Pinned Mupen exposes zero BUSY
+samples in either arm. Pinned ares reports 148 off-grid brackets
+in each wrapped run. The promoted ares projection, pinned by
+`aca4e6835e0dbbbc1dc7ccc2d1ec5f37b935ff17a5612c3a795fe52760d8baa5`,
+clears those wrapped cursor errors. Only sampled address words
+differ in the two ares packets. The wrapped callback remains
++1,133…+2,619 Count late relative to the physical envelope.
+Both ares builds expose BUSY with a stationary submitted
+address in the one-row control.
+
+The fixed loop and RAM placement are original Accu64 code and
+data. Timing is qualified on this ROM. The earlier physical
+comparison used a different loop and supplied the test motivation.
+
+The initial main startup batch saw the documented #558 transient
+with a port-2 no-response on the last four-port reset trial.
+The unchanged main ROM passed #558 on a new cold boot and
+matched all 853 outcomes from the candidate. The strict #1157
+checker found the known −808-byte opening on the repeat main
+boot and passed on the candidate. All three runs are retained.
+The exact ROM, both physical USB wires, pinned and projected
+native packets and signed comparisons are in
+`Accu64Validation/runs/edb49846e8893030b014d4b11d74f0954078ebcad8a312bb2a84831499d40000/`.
+[Fixture and decoder](../rsp.md#live-rsp-cursors-during-wrapping-imem-dma)
+
+## Staged addresses on a drained RD_LEN reload
+
+Two cold direct SummerCart64 NTSC boots of standalone ROM
+`9ca8ef1b7d266756d2e7be5c7a4173bef26755bd68eb8f0320c18ad72eb8ca28`
+with libdragon `e356bf3f56f7` passed all 32 arms. The original
+16-byte read retired at MEM `390`, DRAM `021C58`. The replacement
+pair was `5C0/021C88`, and the decoy was `900/021CC8`.
+The address-only stage preserved the architectural readback.
+
+| Reload address writes | Final MEM_ADDR | Final DRAM_ADDR |
+| --- | ---: | ---: |
+| Neither | `388` | `021C50` |
+| MEM only | `5C8` | `021C50` |
+| DRAM only | `388` | `021C90` |
+| Both | `5C8` | `021C90` |
+
+All four CPU/RSP initiator pairs produced those same endpoints.
+Both LEN aliases ended at `FF8`. The second qword came from the
+selected staged source with the new tags. Untouched DMEM, the
+source, the RSP program, and raw MI.SP checks all passed.
+
+Pinned ares `7e095cd1` matched both physical packets byte for byte.
+Pinned Mupen64Plus `4ed92d59` completed all arms and selected the
+wrong qword in 18 of 32. With neither address rewritten, CPU-issued
+reloads used the advanced cursors, ending at `398/021C60`.
+CPU→RSP used the intentionally distinct earlier RSP pair and
+ended at `908/021CD0`. RSP→RSP and the reloads that wrote both
+addresses transferred the expected payload. The independent
+address-only readback check also distinguishes CPU writes which
+change Mupen's reported cursor immediately.
+
+Both default cold batches matched all 853 outcomes by ID. The
+pre-change `33b2675` run reproduced the known #1157 opening
+sample of −808 bytes. The candidate passed the separate strict
+#1157 host check, and its default loadable segments differ
+from the pre-change ROM only in the displayed revision.
+
+The separate research fixture's N64 packet
+`cf5df7cd51ee5fbf1c4253fe3a9e87e717807eaef0a1eeb3724c60d12b351e5e`
+is retained as provenance. The Accu64 fixture has its own tags,
+memory placement and reciprocal matrix. The exact ROMs, raw
+SC64 frames, native packets and default-suite comparison are in
+`Accu64Validation/runs/9ca8ef1b7d266756d2e7be5c7a4173bef26755bd68eb8f0320c18ad72eb8ca28/`.
+[Fixture and decoder](../rsp.md#staged-addresses-on-a-drained-rd_len-reload)
+
+## Running SP interrupt and BREAK during queued DMA
+
+Two independent cold direct SummerCart64 NTSC boots of the
+standalone ROM
+`388426aa67c69bda928d7d19ebf8eaf4c78f4a1815d5d48bd64867b0d72b67c3`
+with libdragon `e356bf3f56f7` passed both arms. The fixture uses
+private source arrays with the original 2 KiB address phase.
+It does not depend on the original game's RDRAM addresses.
+
+Both measured first IRQs retained BUSY/FULL, SIG1/SIG2 and
+INTR_BREAK while HALT and BROKE were clear. STATUS remained
+`4FCC` at first ACK. The CPU-owned marker changed from 1 to 0
+after ACK and before the RSP release. The next sample was
+`4FCF` with MI.SP and IP2 set on BREAK, or `4FCD` with both
+clear on quiet HALT. The second ACK left both raw lines
+clear. Both descriptors remained live through that sample.
+
+| CPU Count bracket | BREAK arm | Quiet HALT |
+| --- | ---: | ---: |
+| Release to first raw IRQ | −26…+144 | +16…+56 |
+| First ACK to owner clear | +4,185…+4,232 | +4,100…+4,107 |
+| RSP release to terminal observation | −62…+243 | −4…+61 |
+| Terminal observation to DMA drain | +119,010…+119,416 | +119,209…+119,353 |
+
+The carryover at the terminal observation is an in-flight
+cursor in the primary source, with the IMEM bank selected.
+The two DRAM reads bracketed 41,912–42,168 primary payload
+bytes in the BREAK arm and 38,832–39,088 in the quiet arm.
+After drain, the local cursor was `F40`, DRAM was the secondary
+source plus 64, and both LEN aliases were `FF8`. The 16 queued
+words, both guards and resident instructions verified. The
+signed intervals include the sampling aperture and are
+retained separately from the structural pass conditions.
+
+Pinned ares passed all groups on the exact ROM. Pinned
+Mupen64Plus delivered and cleared both IRQs as expected and
+passed the owner, opcode and payload checks. It reached
+the queued transfer's terminal cursor before the first IRQ
+sample, with STATUS `4FC0` at that sample. It failed the
+separate DMA residency and cursor checks in both arms.
+
+[Fixture and decoder](../rsp.md#running-sp-interrupt-and-break-during-queued-dma)
+
+### Two SP messages before owner clear
+
+Two independent cold direct SummerCart64 NTSC boots passed all
+three arms of `sp-queued-irq-deferred.z64`, using libdragon
+`e356bf3f56f7`, an Expansion Pak and four neutral controllers.
+The ROM SHA-256 is
+`f4c36d5dd84e4c54884a8e3ede6791300d8dfbd2f246fecf34e98167f3b4a5ee`.
+
+| Arm | First → terminal STATUS | Owner at the two pre-ACK samples | FIFO depth after each operation | Terminal ACK → owner clear |
+| --- | --- | --- | --- | ---: |
+| Interleaved BREAK | `4FCC → 4FCF` | 1, 0 | 1 → 0 → 1 → 0 | −1,245…−1,189 Count |
+| Deferred BREAK | `4FCC → 4FCF` | 1, 1 | 1 → 2 → 1 → 0 | +398…+405 Count |
+| Deferred quiet HALT | `4FCC → 4FCD` | 1, 1 | 1 → 0 | +423…+434 Count |
+
+Both BREAK arms see MI.SP and Cause.IP2 high at each pre-ACK
+sample and clear after each ACK. In deferred BREAK, the second
+message has stored owner 1 when it reaches the consumer after
+the first message cleared the live owner to 0. The quiet
+terminal sample has MI.SP and IP2 clear and produces no second
+message. Its terminal ACK is the same control write with the
+line already clear.
+
+BUSY/FULL stays set through the terminal samples and ACKs.
+The deferred BREAK's terminal DRAM reads bracket 38,192–38,448
+bytes of primary IMEM progress. The CPU drains its FIFO before
+polling for DMA promotion and drain. All arms verify the
+queued DMEM words, both guards, copied IMEM and terminal cursors.
+The original two-arm loadable image and its packet checks
+remain supported. The Count brackets include the sampling
+aperture. The supplied game traces motivate the owner ordering
+and are archived as separate receipts.
+
+Pinned ares passes all groups. Pinned Mupen passes raw IRQ,
+ACK, FIFO and owner order, HALT/BROKE and terminal payload.
+It has already drained both requests at the first IRQ,
+failing DMA residency independently.
+
+All 853 default-suite results match by ID against `6eba3b5`.
+The separate #1157 decoder reproduces the documented −808-byte
+opening on both default ROMs. Its score and timing limits are
+unchanged.
+
+The raw console packets, exact ROMs, signed Count brackets and
+pinned native packets are in
+`Accu64Validation/runs/f4c36d5dd84e4c54884a8e3ede6791300d8dfbd2f246fecf34e98167f3b4a5ee/`.
+[Fixture and decoder](../rsp.md#deferred-consumer-ordering)
+
+## Full and compact DMA geometry and RDRAM timing contrasts
+
+#854–857 use 64 rows in Expansion Pak mode, with the CPU read buffer
+at `0x626E40`, VI scanout at `0x627E40`, and DMA source at
+`0x64F000`. This translates every original fixture address by 4 MiB.
+The four NTSC timing scores stayed within the original bands. All
+16 trials drained at `0x6CDE08` with the expected final IMEM payload.
+The 4 MiB cap uses the original addresses and 40 rows, with a terminal
+cursor of `0x29DEC8`. It retains the same 12,000-Count measurement window.
+
+| Beam score, twice the median | Original 64-row layout | Expansion Pak layout |
+| --- | ---: | ---: |
+| #854, visible CPU loads | 716 | 715 |
+| #855, blanking CPU loads | 780 | 778 |
+| #856, visible DMA bytes | 78,608 | 79,120 |
+| #857, blanking DMA bytes | 100,544 | 100,800 |
+
+In a matched Expansion Pak boot, #1023 and #1047 used the same SP
+source, RDP list and beam phase. Changing the CPU read address from
+`0x1A5840` to `0x335840` changed the loaded-minus-idle CPU result
+from −115 to −113 reads to −220 to −219 reads across four pairs. The
+original fixture recorded −218 to −216. The paired DMA byte differences
+remained inside the same band. Changing the CPU address alone is enough
+to recover the original CPU contrast despite the other fixtures moving.
+
+#1133 restores the original lower opaque layout at `0x0D6800` and
+its original bands. #1160 holds the upper layout and trial matrix fixed
+and moves the lower layout up one MiB. With 16 rows, moving only the
+color surface to the upper layout changed CURRENT-at-END by −18,616 to
+−18,519 Count in #1133 and −1,509 to −1,394 Count in #1160 on the same
+boot. In #1160 the lower Z surface spans 2 MiB. Earlier controls with
+lower bases `0x1A6800` and `0x1C6800`, where Z stays below 2 MiB,
+produced roughly −35,000 Count for the same contrast. In the matched
+boot, disabling Z compare and update reduced the color-only contrast
+to −465 through −345 Count across the two layouts with image reads
+still enabled. With image reads disabled and Z enabled, the difference
+between layouts remained about 11,000 Count. The individual RDRAM bank
+contributions remain undetermined.
+
+The #380 early arm still starts at half-line 516. In the earlier
+relocated-layout run at 518, a slower first DP completion left the
+slot occupied 371–448 Count into the second retrace. Advancing the
+offer by one line restores the early-arm ordering. The inside and
+boundary arms retain their original scheduling.
+
+The Expansion Pak holdout ROM
+`31aa7631925875b5dba5d66a87602fa3331e6d3fa605d9adda7bd7622852668a`
+completed the 825-row cold batch on the original NTSC N64. Only the
+known EverDrive boot VI-format result #139 differed. For #1155, storing
+the trace after polling recovered the clear sample on the fast successor
+list. The successor END-to-DP brackets were +130 to +156 Count inside the
+existing +88 to +224 bounds. Both #1155 and #1039 passed USB reruns.
+
+The 4 MiB-capped holdout showed a later next-list FullSync in #380.
+Across its twelve rendering trials, next END to raw MI.DP was +11,345 to
++11,529 Count. The Expansion Pak holdout recorded +9,389 to +9,583.
+The capped samples preserved the expected retrace selection, DP and VI
+ordering, ACK and pixel values. The timing ceiling rises from 11,500 to
+11,600 Count to include the capped observation. Comparing the boot-loaded
+ELF segments before and after the update found only the changed immediate
+in that timing check, at `0x8003E364`.
+
+The final 4 MiB-capped ROM
+`8da5829e382d6e025c869b25831e950dcbbf005209cbb479d60cf9ae545a542c`
+completed the full cold batch and the #380 USB reruns with #139 as the
+only difference. The cap used the original NTSC board with an Expansion
+Pak installed. The corresponding default ROM is
+`08ad40900f8302ced3edda0ad4831104f565704f9508d8164ecf760dca6606fd`.
+
+### Matched Expansion Pak contention and retrace placements
+
+The focused NTSC probe ROM
+`621e881ae5b725f253c9a8dbd0755f4c5573247089265cae17468893614ec52e`
+compared #1047 at the original physical layout and with each address
+raised by 4 MiB. The CPU read buffer moved from `0x335840` to
+`0x735840`, the SP source from `0x24F0E8` to `0x64F0E8`, the
+RDP list from `0x319D80` to `0x719D80`, and its color surface from
+`0x2F4580` to `0x6F4580`. Both placements recorded −218 CPU reads
+in all four paired windows, with median DMA contrasts of −24,944 and
+−25,116 bytes respectively. The original timing checks passed in both.
+
+On the same ROM, the #380 early arm passed at half-line 518 at the
+original and current layouts and with either layout raised by 4 MiB.
+The arm's END-to-FullSync bracket was +8,850 to +8,983 Count across
+those visits. Moving only the color image to `0x2F4580` while keeping
+the list at `0x21C9D0` did affect a different part of #380. In the
+active-prior trials, prior END to DP increased from +9,592–11,191 to
++11,642–12,030 Count. The early receive arm still passed. This isolates
+a color-placement effect in the active-prior workload. The cause of
+the previously observed cold early-arm delay remains open.
+
+The two full-suite ROMs restoring 518 were built and their console
+jobs were withdrawn before boot. The focused traces, source snapshots,
+and pending holdout ROMs are archived under the probe ROM hash.
+
+## Fixed-address SP DMA row geometry
+
+Two independent cold NTSC N64 boots with an Expansion Pak and
+EverDrive-64 X7 ran standalone ROM
+`f7dbcab9cc7cf65dd8710dcb5f049c01f767cd284dc9d4604cbdfdb51e091199`
+built with libdragon `e356bf3f56f7`. Both passed all 64 functional
+and timing trials. The input and the 2 KiB-aligned source at
+`022000`, IMEM start `1000`, and queued DMEM `0000` → RDRAM
+`021008` match the address-rewrite fixture's DMEM control.
+[Fixture and decoder](../rsp.md#fixed-address-timing-across-incoming-imem-row-geometries)
+
+Intervals are release to sampled CP0 Cause.IP2, in Count, pooled
+over both boots. The RSP executes a common BREAK after BUSY clears.
+
+| Rows × bytes | Cause only, read | Cause only, queued | Status and Cause, read | Status and Cause, queued |
+| --- | ---: | ---: | ---: | ---: |
+| 256 × 8 | 2,343–2,507 | 2,385–2,413 | 2,504–2,665 | 2,465–2,585 |
+| 32 × 64 | 336–385 | 336–364 | 368–462 | 393–490 |
+| 4 × 512 | 273–301 | 287–344 | 310–541 | 328–412 |
+| 1 × 2,048 | 273–330 | 287–344 | 310–429 | 328–425 |
+
+Within matched visits, 256×8 minus 1×2,048 spans +2,013 to
++2,355 Count across queue and observer choices. The 32×64
+Cause-only contrasts span +6 to +110 Count. The 4×512 and
+1×2,048 differences overlap zero. The decoder applies the
+rounded timing bounds only to 256×8 and its contrast with
+1×2,048. These observations include RSP polling and completion
+publication.
+
+For 256×8, status polling minus Cause-only is +35 to +255
+Count for the read-only arm and +53 to +187 for the queued arm.
+Queued minus read-only overlaps zero with both samplers over
+the two boots. The CPU observed BUSY in all 64 status-polling
+trials and FULL in every queued trial. It bracketed BUSY clear
+before IP2 in 62 of those 64 trials, spanning +2,484 to +2,629
+Count for 256×8 read-only and +2,444 to +2,574 with the queued
+write. Both boots verify the RSP's BUSY/FULL and active primary
+cursors, exact terminal payload and cursors, BREAK and ACK.
+
+Selected ares `61d2149d` passes the functional checks and
+fails the timing gate. Its 256×8 release-to-IP2 range is
++368 to +453 Count, and the matched 256×8 minus 1×2,048 gap is
++120 to +270. Selected Mupen64Plus v28 `6a72aebb` matches
+terminal data, cursors and IRQ/ACK, while the RSP and CPU
+samples miss BUSY/FULL and the first Cause sample already
+sees IP2. The previous address-rewrite cartridge rebuilds
+byte-for-byte and retains its separate score.
+
+| Raw packet | SHA-256 |
+| --- | --- |
+| N64 A | `603ace30cccbd1533c47aad711d9348e2a3ace50a0b59fe9f27874bfbe23ad71` |
+| N64 B | `0e4d9466e13279ca515dde8bc45a984825ca4bc5e4f5802b72ee7e32cddb22fa` |
+| ares | `ac0ff8ac06bb1122cb9c956030accd4404b6e8f6932b99a3786f1bdb271bae10` |
+| Mupen64Plus | `27e989e3f436d7495030581b3f4eefe938866d55e85c160f56841adafe0dd0c1` |
+
+The validation archive is indexed by the standalone ROM SHA-256.
+
+## CPU-primary IMEM DMA with an incoming DMEM successor
+
+Standalone ROM
+`7bf42d4d12cc9e8ff6ebc0e9ac3cf649127d09feb3ff67877523cf66ecf185f1`
+passed all 32 functional arms on each of two direct SC64 NTSC cold
+boots with Expansion Pak and four neutral ports. Every queued arm
+observed BUSY before the offer and BUSY plus FULL after it. The
+queued DMEM payload and guards pass and both terminal LEN aliases
+read `01000FF8`; the primary-only controls read `00000FF8`.
+The two quickest loaded cases sampled the primary's endpoint in
+the later post-offer MFC0 fields on both cold boots, while the
+earlier status and flags still showed FULL and BUSY. The raw
+sequential observations retain that aperture.
+
+| CPU primary rows × bytes | N64 queued BREAK from release, Cause-only | N64 queued LW interval | ares queued LW interval | Mupen queued LW interval |
+| --- | ---: | ---: | ---: | ---: |
+| 256 × 8 | +2,359…+2,408 | 2,327–2,369 | 388–393 | 167–199 |
+| 32 × 64 | +299…+390 | 266–284 | 218–220 | 176–199 |
+| 4 × 512 | +235…+319 | 191–205 | 177–199 | 175–199 |
+| 1 × 2,048 | +235…+317 | 191–205 | 118–140 | 176–199 |
+
+Timings are CPU Count. The LW sampler records status separately
+after the read. A BREAK already pending at its first Cause sample
+has a wider aperture. Pinned ares `d8fd6432` passes the functional
+checks. Pinned Mupen source `399d537a` copies both payloads with
+the correct terminal cursors and BREAK/ACK. It misses FULL on
+every queued offer and retains the primary LEN aliases in all 16
+queued arms. Its pre-offer cursor is already at the primary
+endpoint while BUSY remains set. This result applies to the
+authored geometries, with the longer wrapping CPU and RSP primary
+fixtures remaining independent. The archive indexed by ROM hash
+retains matched and absolute timings, raw captures and loaded
+component pins.
+The exact repeat of candidate `3dd4b37` matches all 872 default
+outcomes on both current main `dcf9a6f` boots. The first candidate
+boot captured the documented #1144 mixed END/CURRENT/STATUS
+`270318/270310/062` at the immediate aperture. The held sample
+reached `270318/270318/062` and FullSync completed. All four
+transcripts remain in the archive. Default ROM bytes differ only
+in the displayed revision and header checksum.
+[Fixture and decoder](../rsp.md#cpu-owned-imem-primary-with-an-incoming-dmem-successor)
+
+
+## Incoming SP DMA address staging while FULL
+
+Standalone ROM
+`15db8fcefeab29701fd460cc291ded8bcf642075654e4e0a886d20b540852d98`
+passed all 12 arms on each of two direct SC64 NTSC cold boots
+with Expansion Pak and four neutral ports, after 5.029 and
+5.030 seconds off. All arms saw FULL/BUSY `1/1` both before and
+after the rewrite slots. The original 64-byte transfer finished at
+MEM/DRAM `03A0/021100` with both LEN aliases `00000FF8`. After BREAK
+and ACK, an eight-byte LEN-only read reused the original pair
+and finished at `0368/0210C8`. Both 64-byte windows were checked
+before and after reuse. The third window and all guards stayed
+unchanged. The observations allow either ignoring the address
+writes during FULL or restoring the original pair before reuse.
+
+| Selected engine | FIFO observation | Address-only and third-RD_LEN arms |
+| --- | --- | --- |
+| ares | FULL/BUSY `1/1` through both cuts | Redirects the accepted 64 bytes and the later eight-byte reload in all eight rewrite arms |
+| Mupen64Plus | Primary cursor already at its endpoint at the offer, with FULL clear | Reload uses the third pair in all eight rewrite arms. A third LEN write also copies its own eight bytes in all four third-LEN arms |
+
+The selected lock is
+`2dd52e38b8ea9ece7f3542ffbfdfdbd446ee41fd5442c9355602fd9557e17bcf`.
+The compact test confirms the original direct-SC64 lab witness
+(`52aea5f9…`) with a shorter CPU primary. The lab's detached
+Mupen forwarding trial preserves the original 64-byte transfer
+on the longer wrapping geometry. Its later staged reuse is a
+separate check. The detached replay of the compact case
+retains the selected Mupen failure pattern.
+
+Across the two compact console boots, the uncached LW aperture
+took 2,313–2,385 Count and Cause-only release-to-IP2 brackets
+span +2,353…+2,526. LEN-only reload brackets took 89–130 Count.
+These timings and the paired signed differences do not affect
+the functional score.
+
+| Raw packet | SHA-256 |
+| --- | --- |
+| N64 A | `3747bc3432fcea18a08656c5a1e39dc5838fde17e56fc51e6fad734c26701fc0` |
+| N64 B | `9ddb35ee095808d939c41b211d985fb065318097467671bf58d014468cd95351` |
+| ares | `a3ac5617d30c34c623084e941b04028c573de0e3a97d71f75a63be484fba9816` |
+| Mupen64Plus | `fbed59e76018cf71c109ea76261524b732e821fbb6556c41e236d19db447f596` |
+
+The validation archive indexed by ROM SHA-256 retains both
+cold wires, the original lab provenance, the native captures
+and exact component pins. Drained address staging and queued
+outgoing WR_LEN retain their independent tests.
+The full default cold suite matched all 872 outcomes on
+candidate `030be48` and the exact repeat of main `380d1c6`.
+Main's first boot hit the existing #1144 mixed-aperture result
+`270318/270310/062` for END/CURRENT/STATUS. The held sample
+reached `270318/270318/062` and FullSync completed. All three
+transcripts remain in the archive. The default ROMs differ
+only in the displayed revision and header checksum. The
+earlier standalone CPU-primary queue retains identical loadable
+ELF segments and its two archived packets decode identically.
+
+[Fixture and decoder](../rsp.md#incoming-sp-dma-addresses-while-full)
+
+
+## Queued SP DMA address rewrites
+
+Two independent cold NTSC N64 boots with an Expansion Pak and
+EverDrive-64 X7 ran standalone ROM
+`70394b1ef6e39bc86db5e354f3ca4d9e871b3eaca0d664a5e3066338fb7fc2e8`
+built with libdragon `e356bf3f56f7`. Each boot ran both bank
+directions and all four rewrite modes twice, with reciprocal
+visit order. [Fixture and decoder](../rsp.md#address-writes-while-an-outgoing-dma-waits-in-the-fifo)
+
+In all 32 trials, RSP BUSY/FULL was `10` before the outgoing
+`WR_LEN` offer, `11` after the offer, and `11` after the rewrites.
+The RSP continued to read the primary IMEM/DRAM cursors while
+the queued write waited. The CPU also caught BUSY/FULL across
+both unchanged destination pairs in every trial.
+
+| Rewrite after WR_LEN | N64 source | N64 destination | Selected ares source | Selected ares destination |
+| --- | --- | --- | --- | --- |
+| Neither | Offered | Offered | Offered | Offered |
+| MEM only | Offered | Offered | Rewritten | Offered |
+| DRAM only | Offered | Offered | Offered | Rewritten |
+| Both | Offered | Offered | Rewritten | Rewritten |
+
+The physical DMEM-source arms wrote `D0234567 D089ABCD` and the
+IMEM-source arms wrote `1F234567 1F89ABCD`. Both wrote at `021008`.
+The rewrite destination at `021808` retained its guards and
+sentinels. Post-drain local cursors were `0008` and `1000`
+respectively, DRAM was `021010`, and both LENs were `00000FF8`.
+Both boots verified the entire primary IMEM result and guard
+ranges. Raw MI.SP remained clear at drain and asserted only
+after the CPU released the separate BREAK gate. ACK cleared it.
+
+The CPU snapshots after the drain signal spanned +2,530 to +3,087
+Count from release across both boots. The aperture includes CPU
+polling and the sequential MMIO reads. No exact Count window is
+scored.
+
+Selected ares `61d2149d` has the same RSP FIFO state transitions
+in all 16 trials. Its four unchanged controls pass. The 12
+rewrite trials use the rewritten fields and fail the corresponding
+payload, destination or cursor checks. Selected Mupen64Plus v28
+`6a72aebb` matches the final words, addresses, guards, and BREAK
+in all 16 trials. Its RSP snapshots see BUSY/FULL clear throughout
+and the primary cursor already drained, so they give no queued
+address-rewrite witness. The cartridge qualifies one eight-byte
+RSP-issued successor behind the tested incoming IMEM geometry.
+
+| Raw packet | SHA-256 |
+| --- | --- |
+| N64 A | `fc8b662a35e6088bfa80f021fd9c9cd7520501ed89e59c0383f5848898789d96` |
+| N64 B | `ef1c5c69287a0ca359345196557ce10fbf52da1bbc02de0af1451572e2ae1b0f` |
+| ares | `a8c50a5ef80dedd775cda21640b9aed085013cedc8b4e097d5840352428dfe01` |
+| Mupen64Plus | `75c10faa6679921b18e8d2c76d47b4918198c5cc6ee6996a3e8d07420f8374eb` |
+
+The validation archive is indexed by the standalone ROM SHA-256.
+
+## Wrapping IMEM DMA at paired refresh phases
+
+ID 1045 passed sixteen trials in two independent cold NTSC N64
+boots with an Expansion Pak, EverDrive-64 X7, four neutral
+controllers and libdragon `e356bf3f56f7`. The exact ROM SHA-256 is
+`7d242035603dcf405be7fc433b5e5c3ab6dad078d9b7f28895f32871bf6bb2be`.
+[Fixture](../rsp.md#wrapping-imem-dma-at-paired-refresh-phases)
+
+Both phase arms preserved the original #1044 primary source
+`3BBFA0`, source span end `5BA7A8`, local address `13F0`
+and eight-byte successor at `3BD120`. The RSP binary matches
+the original cartridge byte-for-byte. Both arms use the same
+compiled CPU polling loop, including uncached reads of both
+destination words. The VI CONTROL, H_TOTAL, LEAP, H_START and
+V_START snapshots were stable across the phase visits.
+
+Release followed the observed RI BANK edge by
+262 to 325 Count in the early arm and
+1,542 to 1,584 in the late arm. Both BANK
+polarities were sampled in both visit orders. RI was read before
+release with the same settling wait in both arms. Native refresh
+remained enabled throughout.
+
+| CPU witness | Early | Late | Paired late minus early |
+| --- | −--: | −--: | −--: |
+| Row 4 sample, Count from release | 2,557 to 2,823 | 2,594 to 2,750 | −229 to +193 |
+| Row 128 sample, Count from release | 70,785 to 71,208 | 70,914 to 71,119 | −294 to +333 |
+| Row 250 sample, Count from release | 136,633 to 136,945 | 136,668 to 136,885 | −277 to +202 |
+| Row 4 to 128, bytes per Count | 7.401 to 7.460 | 7.409 to 7.459 | −0.051 to +0.058 |
+| Row 128 to 250, bytes per Count | 7.559 to 7.621 | 7.567 to 7.620 | −0.053 to +0.060 |
+| First outgoing word, Count from release | 139,567 to 140,069 | 139,616 to 139,892 | −397 to +323 |
+| Terminal DMA drain, Count from release | 139,635 to 140,166 | 139,672 to 139,972 | −494 to +257 |
+
+The comparison uses the raw cursor and Count brackets inside each
+row. Both phase-arm estimates retain the slower early segment,
+and the paired bounds for the two launch offsets overlap zero.
+These offsets sample launch phase at the native refresh interval.
+A change in refresh rate or an exact outgoing-write service time
+remains unmeasured.
+
+The incoming and outgoing payloads, guards, BUSY/FULL, terminal
+cursors and independent BREAK/ACK matched. #1044 and the separate
+#393 queued 2 KiB write matched on both cold batches. The second
+boot reproduced all 819 previous outcomes. The first differed
+only at #548, which flagged the reply and data guard on its
+first port-2 read (`0x00010022`). All eight build configurations
+compiled. The host suite ran 75 tests with three skips and no
+failures.
+
+| Evidence | SHA-256 |
+| --- | −-- |
+| First cold raw USB | `eebd63e5b7552ce8749d75c5ec14a5897299968364c10c70a9a1445556fb5cb6` |
+| Second cold raw USB | `28bd6adaea0a2ff1168e8dd22976af0ad0d8bf53490444a4303ba0fa8379995b` |
+| Sealed ares v20 on original #1044 | `8652b33880ffa11dbd7e52f46798abb17b1e037e15132485ce4e7a14b5390d47` |
+| Progressive Mupen worker on original #1044 | `d3b34e4e08f0e2675752ec2be1bedc573ddd724c672bdd3d84678b1fff994e9c` |
+
+The exact ROM and full Count/cursor records are archived by ROM
+SHA-256 under `Accu64Validation/runs`.
+
+## Eight-byte DMEM write behind a maximal IMEM read
+
+ID 1044 passed all 12 trials in two independent cold NTSC N64
+boots of the scored cartridge. The console used an Expansion Pak,
+EverDrive-64 X7 volatile USB upload, four neutral controllers and
+libdragon `e356bf3f56f7`. The exact ROM SHA-256 is
+`6a2a630ebff7f8ad5772ec44ef1270a0850a730c7f8f9e5397a35f5933bef675`.
+[Fixture](../rsp.md#eight-byte-dmem-write-behind-a-maximal-imem-read)
+
+The RSP's STATUS before WR_LEN showed BUSY with FULL clear. The
+post-store STATUS showed BUSY/FULL after the RSP wrote both DMEM
+words. In the mutation arm, the outgoing write returned `64A91F30`
+and `B5D2E077`. The unchanged-pattern arm returned `EA4B1D28`
+and `59398C00`. The CPU retained both RDRAM sentinels and observed
+matching primary IMEM/source cursors at rows 4, 128 and 250 while
+the successor waited. Terminal IMEM, destination guards, DMA
+addresses and LEN aliases matched.
+
+| Arm | First change after release, Count | BUSY clear after release, Count | First change minus BUSY clear, Count | Raw MI.SP minus BUSY clear, Count | Active short BUSY observed |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Original words | +139,122 to +139,526 | +139,122 to +139,526 | −212 to +212 | +901 to +2,401 | 0/6 |
+| Post-offer replacement | +139,036 to +139,462 | +139,036 to +139,462 | −238 to +238 | +902 to +1,230 | 0/6 |
+
+The CPU saw active successor BUSY in 0 trials. It saw
+both words changed in the first publication sample in 12 trials.
+The two sequential reads share one bracket, so a mixed sample
+bounds publication within that aperture. The CPU also sampled
+raw MI.SP clear at drain and before requesting the later BREAK.
+The requested BREAK set raw MI.SP and ACK cleared it.
+
+The focused calibration included a cold boot and a targeted rerun.
+Its 12 trials also preserved the original and replacement outcomes.
+The focused observer caught active successor BUSY in three trials
+and one changed word in the first publication sample in two trials.
+The scored cartridge runs #1044 with the maximal-DMA family to
+acquire the same contiguous arena. The late full-batch pilot
+reached the memory guard in both #1044 and the subsequent #393
+selection. Both final cold batches reproduced all 817 prior
+outcomes, including #393. All eight build configurations compiled.
+The host suite ran 75 tests with three skips and no failures.
+
+| Evidence | SHA-256 |
+| --- | --- |
+| First cold raw USB | `a23f078825077fee4b0028a38bc77c35c90895a289ca023fdef67d01f43f8c66` |
+| Second cold raw USB | `78c60de80cc3b5c679bb09f6bd71673449d759d47aa36a3a4e1e8d84a515d085` |
+| Supplied progressive emulator receipt | `7c612847e862cc6a99950767d8f4a131677aa4de6528fa74cd7623fc53f3b2ef` |
+
+The ROM, raw captures and exact signed ranges are archived by ROM
+SHA-256 under `Accu64Validation/runs`.
+
+## CPU DMEM read at DMA ownership rollover
+
+ID 1043 passed 336 load and no-load trials, plus eight promotion
+references, on two independently cold NTSC N64 boots and their
+targeted USB reruns. The console used an Expansion Pak, EverDrive-64
+X7, four neutral controllers, and libdragon `e356bf3f56f7`. The exact
+ROM SHA-256 is
+`2c39287ccbf6ec2656c9706c9d8fc4fbe1f85fce7204bc1e32236de40f94b57c`.
+[Fixture](../rsp.md#cpu-dmem-read-at-dma-ownership-rollover)
+
+The primary and successor sources begin at `279000` and `27A000`.
+Both start writing at DMEM `400`. The initial, primary and
+successor words are `67A92C51`, `18DB6E43` and `936CD280`.
+The 2 KiB terminal check and outside guards passed in every arm.
+The independent promotion apertures span +195 to +378 Count
+relative to HALT release across the cold and targeted launches.
+
+| CPU load | Early aperture, Count | Settled aperture, Count |
+| --- | ---: | ---: |
+| Idle | 16 to 19 | 16 to 16 |
+| Single owner | 123 to 224 | 15 to 16 |
+| Queued | 138 to 263 | 15 to 16 |
+
+The paired early queued-minus-idle difference was
++122 to +244 Count. The queued sweep observed
+the primary pattern with BUSY/FULL before the load and BUSY
+after it. On one launch the load bracket was 246 to 286
+Count and returned the primary word with SP_STATUS
+`04C` then `044`. Its separate no-load visit anchor
+bracketed promotion at 280 to 378 Count using the same
+launch-relative Count convention. The returned-word comparison and
+the independent promotion aperture leave the exact order of a
+CPU port grant and successor promotion unresolved in those overlaps.
+
+The sweep returned both words across repeats at phase offsets
+−72, −54, −36, −18, +0 Count from the no-load promotion midpoint. The exact
+returned word, phase, signed interval and matched cursor are kept
+in the raw records.
+
+Test #1040 matched in both cold and targeted runs with its source
+and thresholds intact. The same 816 prior outcomes were reproduced
+in both cold batches. All eight diagnostic build combinations
+compiled. The host suite ran 75 tests with three skips and no
+failures. Qualification used raw USB.
+
+| Evidence | SHA-256 |
+| --- | --- |
+| First cold boot and USB selections | `b3d9f978018ea88b29c85f6b42d724cb3928b80eecead85d6c3c74214593f12d` |
+| Second cold boot and USB selections | `bb13ae7287978f71117645d4db147865775211b6fea28dce415fb7e0ff8cd1bd` |
+| Supplied ares #1040 owner-boundary receipt | `4fb11d928170af692139f79f7b423320bb1450f59fd9701367e8a81172a8faeb` |
+
+The exact ROM, captures and signed intervals are archived by ROM
+SHA-256 under `Accu64Validation/runs`.
+
+## CPU DMEM read during queued RSP DMA
+
+ID 1040 passed all 96 trials on two cold NTSC N64 boots
+and their dedicated USB reruns. The ROM SHA-256 is
+`6a5346a7a68f7b803633f6bbc19690fe3082197eacf3be16c473adca30d48501`.
+The console used libdragon `e356bf3f56f7`, Expansion Pak,
+EverDrive-64 X7 and four neutral controllers. Test #1038
+also matched in the cold and targeted batches.
+[Fixture](../rsp.md#cpu-dmem-read-during-queued-rsp-dma)
+
+The Count aperture contains one uncached CPU DMEM load
+and one dependent integer instruction. STATUS samples
+precede and follow that bracket. The two status digits
+below are DMA_BUSY and DMA_FULL. The remaining word counts
+successors still to be offered by the RSP.
+
+| Checkpoint target | Arm | Load aperture, Count | BUSY/FULL before and after | Remaining offers |
+| --- | --- | ---: | --- | ---: |
+| +128 | No DMA | 15 to 16 | `00` → `00` | 0 |
+| +128 | Single | 132 to 133 | `10` → `00` | 0 |
+| +128 | Queued chain | 132 to 133 | `11` → `11` | 255 |
+| +2,048 | No DMA | 15 to 16 | `00` → `00` | 0 |
+| +2,048 | Single | 15 to 16 | `00` → `00` | 0 |
+| +2,048 | Queued chain | 41 to 82 | `11` → `11` | 223 |
+
+At the later checkpoint the chained load extends the
+no-DMA aperture by +25 to +67 Count and
+the single-transfer aperture by +25 to +67 Count.
+The later chained bracket spans +2,070 to +2,152 Count
+from the guest's launch origin. BREAK follows that read by
++19,080 to +19,132 Count.
+At the early checkpoint the signed chain-minus-single
+aperture was −1 to +1 Count.
+
+The score allows 8–32 Count when DMA is idle, 64–256 for
+the early active reads and 24–160 for the later chain.
+The single early probe witnesses BUSY before the load
+and clear afterward. The queued arm requires BUSY on
+both sides and FULL on at least one side. It returns
+before BREAK with successor offers still remaining.
+The payload, guards, terminal cursors and both LEN
+aliases passed, and the guest observed and acknowledged
+raw MI.SP in every arm.
+
+The prior opt-in Mupen v27 `#1038` comparison uses ROM
+`4B99E856…` and brackets the load together with follow-up
+register reads. Eight of its twelve active trials reached
+the end of the entire DMA loop before the checkpoint
+closed at +152,098 to +159,777 Count. The owner-wait trial
+closed all active checkpoints at +2,109 to +2,149 Count.
+The new #1040 results use an independent authored fixture.
+
+The earlier calibration builds exposed one #1156 nominal
+END write at +170 and +171 Count in the visible 176-byte
+write arm. Their idle replays followed the measured active
+offer by +5 and +4 Count. #1156 allows up to +256 Count
+against the nominal active schedule and keeps the 48-Count
+matched replay budget. Both cold batches and dedicated
+#1156 selections matched with this allowance.
+
+Both 814-row cold batches and their USB selections
+reproduced all prior outcomes, including the known X7
+#139 difference.
+All eight diagnostic build combinations compiled.
+The host suite ran 75 tests with three skips and no
+failures. Qualification used raw USB.
+
+| Evidence | SHA-256 |
+| --- | --- |
+| Cold boot A and USB selections | `39f358b86435a49a659275144b5fc0903236a85c8211a641af44c70134c0f2c1` |
+| Cold boot B and USB selections | `4d7000ee543df99649c41ab795326e7435905474ec6e91aeb839cb6cd5916851` |
+| Calibration boot and USB selections | `8be2f7fa7af38c8deb6e699e021543d8c2df59d48d34516ed1130e275c6dfde5` |
+| #1156 nominal-jitter calibration | `daab8bf5dbee3ee148233efa76df5ad148b2f3b5f2990bf8bbd3192e233301c9` |
+| Offline #1038 serial service comparison | `69078607afff439ce5e178df1becde6c0f3eaad937d239aacf2031fef026cfbe` |
+| Offline #1038 owner-wait comparison | `f7ec297ce8d47ffbda2549189b6c3db36b1fb2ea1551011a3f31a8c7b4f828f3` |
+
+The exact ROM, signed results and raw captures are
+archived by ROM SHA-256 under `Accu64Validation/runs`.
+
+## RSP-side 512-byte DMA visibility
+
+ID 1039 matched across 200 trials on two independent NTSC N64 cold
+boots and their USB reruns. The exact ROM SHA-256 is
+`9451553d9c6d5357b2144ce72153de5950cdef2ad89eef7425e090f72a71ff84`.
+The captures used libdragon `e356bf3f56f7`, Expansion Pak,
+EverDrive-64 X7 and four neutral controllers.
+The #1038 controls also matched.
+[Fixture](../rsp.md#rsp-side-512-byte-dma-visibility)
+
+| Arm | Asserted waits, delay 1 | Release to IP2, delay 1, Count | Fixed BUSY pair, delay 21 | Asserted waits, delay 21 |
+| --- | ---: | ---: | --- | ---: |
+| NOP | 0 | +29 to +38 | `00` | 0 |
+| In-page read | 13 | +93 to +102 | `10` | 0 |
+| In-page write | 12 | +85 to +94 | `00` | 0 |
+| Seam read | 15 | +101 to +110 | `11` | 2 |
+| Seam write | 13 | +89 to +98 | `10` | 0 |
+
+The fixed BUSY pair is `11` at delay 1 for every DMA arm. At
+delay 47 every arm reads `00` and has zero asserted waits.
+At delay 24, the seam read observed `10` or `11` and zero
+to two additional asserted waits.
+The signed seam-minus-in-page contrast at delay 1 is
++2 asserted reads for incoming DMA and
++1 for outgoing. The corresponding CPU brackets are
+−1 to +17 and
+−5 to +13 Count. These include the CPU polling aperture.
+
+CPU timing and RSP BUSY behavior have separate score bits.
+Calibration saw late in-page writes at +125 to +134 Count
+with seven asserted waits at delay 21 and +126 to +134
+with ten asserted waits at delay 17. The active timing band
+allows up to +152 Count before the final delay. The score
+checks early asserted wait counts, one-way BUSY progression,
+and the late clear anchor. The middle offsets retain exact
+pairs and asserted waits in the trace. All scored payload
+words, guards, active terminal cursors, LEN aliases and
+raw MI.SP/ACK checks passed.
+
+Later cold and warm shuffled boots captured seam-read IP2 brackets
+ending at +154 Count at delays 17 and 24. In both cases the RSP
+read BUSY twice and made further asserted reads (14 and 9,
+respectively). The complete payload, cursors, guards and interrupt
+acknowledgement passed. The earlier seam-read arm accepts an
+upper bracket of +154 Count when both BUSY samples are asserted
+and the loop recorded further waits.
+
+Both captures used the prior +152 Count bound and flagged its
+timing bit. The pre-change cold shuffle used ROM
+`ac49719129c63318d6cf28fd9ddb990ebe02a5f7b9c3ec2d6d58cfee1622bff4`.
+The all-resident warm shuffle used ROM
+`8ed2f15e70c1adcf125b86f74d0f4d128db1d7b633af206f55f4fc5578d068dc`.
+
+An additional exact-ROM cold boot and the targeted #1020
+rerun both matched. Boot B's initial #1020 probe detected
+mask `0xD` and flagged the P2 reply on all six subsequent
+reads. The independent cold boot and #1020 USB rerun each
+detected `0xF` and passed all reads. All other prior result
+rows reproduced their established outcomes, including the
+known X7 #139 difference.
+All eight diagnostic build combinations compiled. The host suite ran
+75 tests with three skips and no failures. Qualification used raw USB.
+
+| Evidence | SHA-256 |
+| --- | --- |
+| Cold boot A and USB selections | `a61ad449e07123fd756cfa7e1fff2d5e6eab6aa67efe1f580486ce323506b482` |
+| Cold boot B and USB selections | `a95997342c0bf7adf1e6f9ded658857920636e7f1bdc9416f151e6174cee328c` |
+| #1020 control boot and USB selection | `9dbcae5fba06bc1b5174cc98e78e8cc6c53b4e2ebd89ebacea3ba763614aed1d` |
+| Calibration cold boot B and USB selections | `d1628baa713e35f0f046fb86b413de398ad7011a97442cbcf3bc50df53e44571` |
+| Second calibration cold boot B and USB selections | `cb699329d5b53c6e5b4183460194b6703d564847807f094f6663789984aec895` |
+| Offline #1038 ares comparison | `357a827f29ab87c0a4683e26efbdd923f46c82ebb206fe7b1fb894d9732cc8cc` |
+| Offline #1038 quiet DMA trial | `d58cea18e5596876e366198907414a332716b109c657e7b8553555c715e95bff` |
+
+The raw captures, ROM and timing verifier are archived by ROM SHA-256
+under `Accu64Validation/runs`.
+
+## Serial 512-byte SP DMA rounds
+
+ID 1038 passed all 56 timed arms and their single-descriptor
+probes on two cold NTSC N64 boots and two targeted USB runs.
+Both requested controls use cartridge SHA-256
+`4b99e856eecbd9d8304990d8e4c4a02186d497e14fd765009ca663008fc7c2fc`.
+The captures used libdragon `e356bf3f56f7`, Expansion Pak,
+EverDrive-64 X7 and four neutral controllers.
+[Fixture](../rsp.md#serial-512-byte-sp-dma-rounds)
+
+| Geometry | Release to BREAK/IP2, CP0 Count | Completed rounds near +2,048 Count |
+| --- | ---: | ---: |
+| No DMA | +16,934 to +16,949 | 122–125 |
+| Read/read, in-page A | +163,165 to +163,235 | 12 |
+| Read/write, in-page A | +156,471 to +156,551 | 13 |
+| Read/read, in-page B | +163,217 to +163,262 | 12 |
+| Read/write, in-page B | +156,470 to +156,551 | 13 |
+| Read/read, page split | +167,186 to +167,227 | 12 |
+| Read/write, page split | +164,942 to +165,008 | 12 |
+
+Relative to in-page B, the signed split delays were +3,951 to
++3,992 Count for read/read and +8,395 to +8,513 for read/write.
+Read/write minus read/read in-page was −6,772 to −6,658 Count
+across the two in-page placements. The observed progress uses
+the actual Count bracket around the CPU's one checkpoint read.
+The separate single-descriptor observer bracketed BUSY within
++4 to +88 Count and clear within +88 to +184. These brackets
+include the CPU sampler aperture. All terminal cursors, both
+LEN readbacks, payload words, guards and raw SP acknowledgements
+passed. The linked RSP program is byte-identical to #1154's
+21 words. The test gates the per-arm BREAK ranges and checkpoint
+progress independently from the command and data checks.
+
+The motivating Mupen v27 receipt uses the previous #1154 ROM.
+Its early RSP progress is a separate overlap observation. The
+new fixture measures service with DPC, AI and scanout idle and
+preserves quiet CPU Cause polling after the one checkpoint.
+
+## Matched wrapping DMEM rows and source
+
+ID 1037 matched on 2 independent cold NTSC N64 boots
+and their targeted USB reruns, covering 64 trial arms and 192
+signed pairs. The scored ROM SHA-256 is
+`bb5c1727fb23295183a673faae458e0ec3fdd819e7d4710f32102c3822aed77a`.
+Every boot used the pinned libdragon SDK `e356bf3f56f7`,
+Expansion Pak, EverDrive-64 X7 and four neutral controllers.
+[Fixture](../rsp.md#matched-dmem-descriptor-length-and-source-placement)
+
+The two release-relative Count apertures were +4,073 to +4,572
+and +12,236 to +12,752, at VI_CURRENT 194 and 200.
+H_START was zero and the prior DP was drained and acknowledged.
+All observed DMEM DMA brackets had BUSY set on both sides and FULL
+clear, with the source cursors still in the starting RDRAM device.
+The terminal cursors, LEN aliases, full DMEM row and pre/post backing
+snapshot passed in every arm. Cumulative loads and both source
+cursor reads are preserved in the archive.
+
+| Changed variable | Fixed settings | SP bytes at +4,096 | CPU loads at +4,096 | SP bytes at +12,288 | CPU loads at +12,288 |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Upper CPU − lower CPU | `24F0E8`, 64 rows | −1,152 to +1,280 | +0 to +7 | −1,328 to +1,200 | −3 to +25 |
+| Upper CPU − lower CPU | `24F0E8`, 256 rows | −1,152 to +1,152 | +0 to +1 | −1,328 to +1,328 | +0 to +2 |
+| Upper CPU − lower CPU | `3C0000`, 64 rows | +8,720 to +10,976 | −22 to −21 | +26,800 to +29,240 | −63 to −62 |
+| Upper CPU − lower CPU | `3C0000`, 256 rows | +8,464 to +10,976 | −22 to −21 | +26,680 to +29,240 | −65 to −62 |
+| 256 rows − 64 rows | `24F0E8`, CPU `335840` | −1,152 to +1,280 | +0 to +7 | −944 to +1,584 | −1 to +25 |
+| 256 rows − 64 rows | `24F0E8`, CPU `535840` | −1,152 to +1,152 | +0 | −944 to +1,712 | +0 to +5 |
+| 256 rows − 64 rows | `3C0000`, CPU `335840` | −1,408 to +1,280 | +0 to +1 | −1,664 to +1,288 | −1 to +5 |
+| 256 rows − 64 rows | `3C0000`, CPU `535840` | −1,488 to +1,104 | +0 to +1 | −1,536 to +1,152 | −2 to +4 |
+| `3C0000` − `24F0E8` | 64 rows, CPU `335840` | −10,792 to −8,360 | +21 to +29 | −28,624 to −26,136 | +62 to +87 |
+| `3C0000` − `24F0E8` | 64 rows, CPU `535840` | −920 to +1,336 | +0 | −536 to +1,944 | −1 to +3 |
+| `3C0000` − `24F0E8` | 256 rows, CPU `335840` | −11,048 to −8,360 | +22 to +23 | −29,520 to −26,392 | +62 to +67 |
+| `3C0000` − `24F0E8` | 256 rows, CPU `535840` | −1,304 to +1,336 | +0 to +1 | −1,176 to +1,560 | −3 to +3 |
+
+The upper CPU buffer increased SP progress and reduced completed CPU
+loads with SP starting at `3C0000` at both tested lengths.
+At `24F0E8`, the SP-byte placement bounds overlap zero. Fixed-source
+length contrasts remain near zero, within the sampling spread of
+these runs. These measurements resolve the two tested placements
+at the early window with a single CPU schedule.
+
+The calibration ROM scored the complete cold matrix. Its targeted
+rerun returned allocation skip 3 while reserving a larger range for
+terminal tags. The qualified ROM reserves the upper CPU buffer and
+compares DMA output against read-only terminal snapshots.
+An intermediate targeted run measured a +24-load near-zero pair.
+The final scorer accepts ±32 loads for the near-zero term.
+The 803-row cold batches retained the known X7 #139 result.
+The existing row outcomes matched the preceding qualified ROM.
+All eight diagnostic configurations compiled. The host suite ran
+75 tests with three skips and no failures. Qualification used raw USB.
+
+| Capture | SHA-256 |
+| --- | --- |
+| N64 calibration boot and targeted setup result | `251ba67dd519041d2e6b9bb4ab84dd4b608caadec9f2aeb773099e3910571107` |
+| N64 intermediate cold boot and CPU-load outlier | `e2e977b418cd92e7e2f7a3cd4c713cabf95f2420014b55f50d2aff71a0731920` |
+| N64 scored boot 1 and USB rerun | `47221748904ce37af4b219c086c9317f5158f32e49d86beb6c2c2b1876f73f6f` |
+| N64 scored boot 2 and USB rerun | `23d77d57baae9c0ca5c7d26bf70a2f0ead6215ecf95978a8b9198fa17ac2b093` |
+
+The exact ROMs, ELFs, source patches, build logs, verification scripts
+and raw captures are archived under
+`Accu64Validation/runs/0fa93ccd419e5f1980b1f13bfe76046ac0a122882f3fb811e77a6a9bf83e7f88/`,
+`Accu64Validation/runs/d9646a3299fd1c82b06914955d8dd22e365297d124e960724d3f0acca8400471/`
+and `Accu64Validation/runs/bb5c1727fb23295183a673faae458e0ec3fdd819e7d4710f32102c3822aed77a/`.
+
+## Sustained wrapping DMEM DMA under CPU and VI load
+
+ROM `04eb4b5ad40e3db181d4ad75120286a98b5babba64365fe94247231c7d7596eb`
+passed all 16 arms on each of two direct SummerCart64 NTSC cold
+boots with Expansion Pak and four neutral ports, after 5.021
+and 5.030 seconds off. The test starts with AI idle and an
+acknowledged prior FullSync. Each arm checks unchanged DPC CURRENT
+and END, clear raw MI.DP, the full DMEM payload, and raw MI.SP and ACK.
+
+| CPU and VI arm | Common live rate, bytes per Count | Late live rate, bytes per Count |
+| --- | ---: | ---: |
+| Cached, blank | 8.407–8.523 | |
+| Uncached, blank | 6.024–6.104 | |
+| Cached, visible | 7.097–7.184 | |
+| Uncached, visible | 4.950–5.025 | 3.111–3.159 |
+
+The combined arm's late snapshots bracket +155,664…+156,045
+and +243,723…+244,058 Count, at beams 296 and 354. It completes
+2,600–2,609 CPU loads across that window and shows
+993,448–995,112 payload bytes at the later cut. The first
+observed drain follows within the aggregate bracket
++243,723…+256,752. The other three arms are drained at
+the later cut. This synthetic workload has its own measured
+rate, independent of the game's CPU and RCP activity.
+
+Both selected engines pass the functional checks and are
+already drained at the late cut, **+53,464…+55,128 payload
+bytes** relative to the console. Ares's common combined-arm
+rate is +0.204…+0.338 bytes per Count above silicon. Its drain
+bracket overlaps the hardware interval. Mupen is drained by
+its first cut, bounding its drain residual to
+−256,752…−210,725 Count. The missing live interval remains
+explicit.
+
+The exact detached components from the game comparison
+run the authored ROM at 8.460–8.537 bytes per Count in the
+common combined-arm window, **+3.435…+3.587** above N64.
+Their terminal cursor is visible by the +155,648 cut, with
+an observed drain residual of −150,248…−87,846 Count.
+The build on the newer selected Mupen base reproduces the
+same raw packet. These comparisons do not select either
+trial in the reference lock.
+
+| Raw packet | SHA-256 |
+| --- | --- |
+| N64 A | `71d3252b46ee24ad8f0c789ddb914cad64c888e6815828071c0f62dd3819687f` |
+| N64 B | `306c2271ce61adebd6f0fdc1702dcf24b6620450fe2fa3ae0a858292fd8b8d09` |
+| Selected ares | `d3542657ca8417e47ba62ebcc43a7f4d7324cf80ae52cb0823d76b80455b3009` |
+| Selected Mupen64Plus | `7156d6af71005cfcb54409f028886e652848680b2d4b289c619837eb23f3a884` |
+| Detached Mupen64Plus | `dede8ead5ecb073fb98db49279c7904d97b1bd57a2cf47b28ed7685f03ef4360` |
+
+The full original-console comparison matches all 873 outcomes
+on main `b211f28` and candidate `7e1a0a5`. Both new probes are
+standalone. The validation archives indexed by ROM SHA-256
+retain exact wires, comparisons and native component pins under
+selected lock `2f1c1470…` and the detached game lock `39496a0d…`.
+[Fixture and decoder](../rsp.md#sustained-wrapping-dmem-dma-under-cpu-and-vi-load)
+
+
+## Sustained DMEM DMA CPU ring placement
+
+ROM `f5f542ebc6f04e9c2688b528ef18586829268b3edd696a13a2535eab431f9386`
+passed 32 arms on each of two direct SummerCart64 NTSC cold
+boots with Expansion Pak and four neutral controllers.
+All BREAK, MI.SP, ACK, source/DMEM guards and DPC idle
+checks passed. Count is relative to the bracketed SP release.
+Payload and CPU comparisons are `2B5840` minus `335840`.
+
+| Uncached CPU arm | Source crosses `300000`, high ring | Source crosses `300000`, relocated ring | Payload at the scheduled cut | Completed CPU loads at the cut |
+| --- | ---: | ---: | ---: | ---: |
+| Blank, +96,000 | 96,006…96,441 | 141,008…145,469 | −196,736…−193,848 bytes | +446…+459 |
+| Visible, +123,000 | 119,006…123,499 | 174,006…178,499 | −182,344…−178,136 bytes | +709…+733 |
+
+At +32,768 Count, well before either source crossing,
+relocation already reduces uncached progress by 43,480…46,168
+bytes blank and 21,296…24,496 visible. Both cached-placement
+contrasts include zero at that cut. The early high-ring
+uncached rate slows by 0.168…3.769 bytes/Count blank and
+0.180…3.237 visible between the two sampled windows.
+The rate contrasts around the relocated crossings both
+include zero. The measured shift depends on CPU ring
+placement. These apertures do not identify the bus grant
+mechanism.
+
+Both selected engines pass the functional checks and miss
+all four signed relocation comparisons. Ares resolves
+only −904…+1,288 bytes blank and −1,032…+1,032 visible at
+the scored cuts. Mupen has already drained there and
+reports a zero byte contrast. Exact packets retain Count
+and beam apertures, raw cursor pairs and signed residuals.
+
+| Raw packet | SHA-256 |
+| --- | --- |
+| N64 A | `e7352613b5f88d33a05ae6a710a11b04c5f33d22e44d92a3bffb9a5abf5c98fa` |
+| N64 B | `2895d6302af900d7bc1660db378be721dc0a47d5b4a3cbbde4a9edca64337163` |
+| ares | `f6685414724ab5140cb15056ee4abee44f07166fa55fdb2d57b8c6d3a1b46099` |
+| Mupen64Plus | `b39c263ff130eab6815c606fc594cd54ad279d5e880247acb36907aabb001d07` |
+
+Both ROM-indexed archives retain the raw hardware and
+native packets under reference lock `2f1c1470…`.
+The full original-console comparison matched all 873 outcomes
+on baseline `7bc1118` and candidate `e0e9105`.
+The two parent standalone rebuilds differ only in SDK
+source-line metadata and retain identical stripped ELFs.
+[Fixture and decoder](../rsp.md#sustained-dmem-dma-cpu-ring-placement)
+
+
+## Clean D-cache refills during wrapping DMEM DMA
+
+ROM `cd0e68917e1475ce3d8a5dcc615534c94716629a1bb316667dde9b33c2c3ea8d`
+passed all 16 arms on each of three direct SummerCart64 NTSC
+cold boots with Expansion Pak and four neutral ports. All eight
+paired load bursts per boot had coherent live DMA cursors.
+The warm loop took 120–121 Count across all three. The first
+common cut was +32,768 Count for the early visits and +122,880
+for the late visits. Both arms’ first-cut Count apertures
+overlapped in all 24 pairs. The payload contrast subtracts the
+cold-minus-warm difference at the initial snapshot.
+
+| Aperture and display | Cold minus warm, CPU Count | Warm-first adjusted bytes | Cold-first adjusted bytes |
+| --- | ---: | ---: | ---: |
+| Early, blank | +1,700…+1,701 | +768…+4,952 | −5,512…−1,712 |
+| Early, visible | +1,732…+1,850 | −8,080…−4,240 | −7,312…−3,720 |
+| Late, blank | +1,353…+1,401 | −8,592…−4,872 | −8,336…−4,616 |
+| Late, visible | +1,393…+1,432 | −7,696…−4,936 | −7,824…−5,192 |
+
+The early blank signs recur in both reciprocal visits on each
+boot. Visit order is an observed association. The fixture
+does not isolate its cause. The later blank pairs drained by
+the second common cut. The early and late bursts put the SP
+cursor in different and same 1 MiB regions relative to the
+CPU lines, respectively. Aperture and source region vary
+together.
+
+The earlier supplied physical ROM `0fb7419b…` and packet
+`caaf3a15…` also verify with the decoder and reproduce both
+early blank directions. The timing comparison uses the three
+cold packets from the integrated ROM. Both selected engines
+pass the functional checks but produce only +1,127…+1,129
+CPU Count of paired refill cost. Ares has active bursts and
+every adjusted first-cut interval includes zero. Seven of those
+eight intervals miss the corresponding physical band. Mupen
+has drained before the first aperture, so no live payload pair
+is available. The archive retains the exact signed residuals,
+raw Count and cursor samples, and reference lock `d371ea65…`.
+
+| Raw packet | SHA-256 |
+| --- | --- |
+| N64 A | `498439c03225780ee847c46270d1cf4450fc02815cb507f45d3cd87e70feaffb` |
+| N64 B | `8f701fbdc0b047740053ffae990ca0a60ab404835d83d40b4ffa11480c5754be` |
+| N64 C | `941e425fa9789bb61bdd8f5d98ca085fa66b4fcb891e4ac53bad8eb5c9eb0386` |
+| ares | `8bf6beab40a2b769d0bca3bc6b7fc9e0118ec46dc4e65364b4ff90eb92073c75` |
+| Mupen64Plus | `3c030f168a81e5829e77b5a2a0a13acfeb571d2810cf30e884d66ed18522c755` |
+
+[Fixture and decoder](../rsp.md#clean-d-cache-refills-during-wrapping-dmem-dma)
+
+
+## Dirty D-cache victims during wrapping DMEM DMA
+
+ROM `e065df75784933e4bc313ed3b3b71616516bbe13be8ca206b838115f2cc86c27`
+passed all 12 arms on each of three direct SummerCart64 NTSC
+cold boots with Expansion Pak and four neutral controllers.
+Every burst stayed in the CPU buffers' 1 MiB region. The dirty
+arms verified 48 resident tags and 48 exact backing updates.
+Both common cuts retained a negative initial-adjusted payload
+contrast in every reciprocal visit.
+
+| Integrated hardware | Dirty minus clean CPU Count | Clean burst SP bytes per Count | Dirty minus clean SP bytes at +114,688 |
+| --- | ---: | ---: | ---: |
+| H_START zero | +1,255…+1,369 | 4.199…4.345 | −7,960…−2,168 |
+| Visible | +1,243…+1,375 | 3.057…3.157 | −6,984…−2,112 |
+
+The rates use each arm's own burst aperture. They remain
+observations because dirty changes the CPU burst duration.
+The signed payload compares both schedules at the same
+nominal deadline, subtracting their baseline payload
+difference and retaining the intersecting Count brackets.
+The physical result measures this exact contention workload.
+
+The original `0d247605…` ROM and `8b375430…` packet
+reverify independently. All exact native runs on the integrated
+ROM pass the resident, backing and terminal functional checks.
+Selected ares measures 7.207…7.462 bytes/Count in visible
+clean bursts, with all four first-cut contrasts including zero.
+Selected Mupen is drained before the burst and has no
+simultaneous payload measurement. The checker keeps this
+absence separate from a resolved signed difference.
+
+| Raw packet | SHA-256 |
+| --- | --- |
+| N64 A | `e01f2fdbce65debe5945c3909c428aadc48724523d73436e354429dd6b1235bb` |
+| N64 B | `5cdb374898be8ea59ffeea3a9d29712b9065f06051d6f1a8003fb2daf2828504` |
+| N64 C | `4658138ab91ae95654b3b30a0eff88b7e881c12f08ce9bd504f0bfdd4910dc9c` |
+| ares | `366a788641cdf9845fafeb97095b00da31734a99d8282782f705a9b5200b2c79` |
+| Mupen64Plus | `2fddb2dbc4e313c0ecc0ab08f9eb88f78e8b3a98089341d879c6c7a034db003b` |
+
+The ROM-indexed archive retains the raw frames and native
+component identities under reference lock `f48b11ac…`.
+[Fixture and decoder](../rsp.md#dirty-d-cache-victims-during-wrapping-dmem-dma)
+
+
+## Phase-matched maximal DMEM DMA and RDRAM placement
+
+The scored ROM passed 96 #1035 trials across three cold
+NTSC N64 boots and their targeted reruns. All three boots
+also passed 12 #1036 trials each. All runs used an EverDrive-64
+X7 volatile USB upload, Expansion Pak and four neutral
+controllers. Boots A and C matched all 711 prior outcomes.
+Each 712-row batch had 277 exact matches, 265 observations,
+145 timings in range, an expected BREAK, the known X7 #139
+difference and 23 planned skips. Supplemental boot B
+returned `0x22` on #529 before either DMA case ran. Boot C's
+targeted #529 rerun recorded all four read intervals. OBS
+was unavailable. The qualification uses the USB captures.
+[Fixtures and controls](../rsp.md#maximal-dmem-dma-under-concurrent-cpu-dp-and-vi-work)
+
+The scored ROM SHA-256 is
+`3e453edd5954fc241f05353b15e4bcca439a9d5ac3c434c5c306ad96bce4bff0`.
+Its loaded guest matches the fixture revision `448d3ba`
+apart from the captured build label `1cdd20e`. The separate
+primary-only ROM `558d7a6df0569f52e2f4cff4da4352922838c79d277f9c2af6c9d998d16c0621`
+also passed its cold #1035 batch and targeted rerun.
+
+At the +49,152 Count checkpoint, all 144 reported pairs on the
+scored N64 ROM had valid cursors, launch halfline 192 and
+checkpoint halfline 224. Each pair held the other two arm bits
+fixed. These are conservative active-minus-control byte
+intervals over both reciprocal orders and all three boots.
+
+| #1035 contender | N64 cold `3BA000` | N64 rerun `40E000` | ares v20 cold |
+| --- | ---: | ---: | ---: |
+| Uncached minus cached CPU | −180,320 to −175,448 | −99,136 to −89,256 | −103,232 to −94,776 |
+| Visible minus blank VI | −63,488 to −59,120 | −63,360 to −53,864 | +23,208 to +31,360 |
+| Outstanding minus drained DP | −1,536 to +2,952 | −1,152 to +2,824 | −1,096 to +896 |
+
+The lower-source CPU score accepts −215,000 to −155,000
+bytes from `3A0000` through `3C0000`. The upper-source CPU
+score accepts −112,000 to −83,000 for starts at or above
+4 MiB. Other lower allocations use −215,000 to −83,000.
+The VI score accepts −71,000 to −48,500 bytes. These ranges
+include the published `3AC000` cold source, the current
+cold source, and the calibrated upper-source reruns. They
+allow cursor and Count variation. DP cursor effects remain
+observations and the original delivery and terminal checks
+are scored separately.
+
+On the identical scored ROM, ares returned `00000180`, the
+CPU and VI contrast bits. Its original progression, DP and
+terminal checks passed. The published v20 receipt
+`a67149f26cba67a477403ac03283b6d27b7d8c06f320ffc298769f76e2695a88` had the same reversed
+VI effect on the earlier ROM. Mupen v27 returned `00000006`
+for the missing active progress and early DP. Both used
+reference lock `8a70385c82ce767efcf23fbbeb0c489ba28b6224e25add3dea47a4c47533b30d`.
+The passive ares host reader used the sealed machine objects.
+
+### Fixed-address 4 MiB sweep
+
+#1036 drained and acknowledged the RDP list before release,
+kept the VI horizontal window zero and swept the three
+SP addresses with both uncached CPU sources `335840` and
+`535840` on each cold boot. The early checkpoints verified
+each placement relative to 4 MiB. All final cursors and
+LEN aliases matched and all 1,024 words per final DMEM
+row passed. The timing entries are upper-minus-lower CPU
+placement at the same SP address, in signed payload bytes.
+
+| SP layout | N64 +12,288 Count | N64 +49,152 Count | ares +12,288 Count |
+| --- | ---: | ---: | ---: |
+| Below `3C0000` | +27,064 to +29,496 | +70,888 to +74,640 | −1,024 to +640 |
+| Crossing `3F0000` | +16,544 to +18,720 | +16,288 to +18,792 | −640 to +896 |
+| Above `404000` | −896 to +896 | −1,280 to +1,664 | −512 to +640 |
+
+Moving the CPU buffer speeds SP progress when the source
+starts below or crosses 4 MiB. Above 4 MiB the paired ranges
+overlap zero. This places the asymmetric effect within a
+single boot, with the same CPU code and SP descriptor.
+Ares passed #1036's functional checks and its timing
+intervals overlapped zero in all three layouts. Mupen
+returned `00000404` for the early cursor observations.
+The source placements, signed Count brackets, CPU loads,
+DP state and terminal data remain in the exact captures.
+
+| Capture | Raw SHA-256 |
+| --- | --- |
+| N64 primary-only calibration USB | `517964b5e452bd5fa93f8cdacb76d2168840436905f37ace4a15d199c9c0518f` |
+| N64 scored boot A USB | `3476190c0b3cea22ffb924134d51e48934a4ee545fdfa587b3e81c937663841c` |
+| N64 supplemental boot B USB | `33df97376d4ddafa69a035a31362077665898aa00bfd77106ef14aafd02008ed` |
+| N64 scored boot C USB | `9413f1a4cece472e689dfda6c36694a1c9a71797247b3a60aa2e74647349f6f6` |
+| Selected ares #1035 trace | `d04c36dcff9654cb6e714110477259e84cece6d8fff3df664652ccb44465b6f9` |
+| Selected ares #1036 trace | `e29ec1e15ba8a80d45eb952f334184ad1c9154d72cfa96b35460f6b74ee35ba3` |
+| Selected Mupen #1035 trace | `22397c559ea7311592ec55ddb9d2bea40c71e9e10c55e1b2c6d79f6574110f9e` |
+| Selected Mupen #1036 trace | `93a5e1f8d29fb333d674b118eafd2ef09cdd734830e648bd3f35680ce628b5ce` |
+
+The ROMs, ELF images, raw USB, passive native exports and
+verification tools are archived under the scored ROM SHA-256.
+
+### Matched 2, 4 and 6 MiB DMA crossings
+
+The boundary probe repeats the #1036 workload at 2, 4 and 6 MiB
+on the same NTSC N64 with an Expansion Pak. It translates both CPU
+buffers and the SP source by multiples of 2 MiB. For each boundary
+the SP starts at −256 KiB, −64 KiB or +16 KiB. The CPU buffers keep
+their offsets within the adjacent 2 MiB regions. All arms use uncached
+CPU reads, a zero VI horizontal window, a drained and acknowledged
+RDP list and release at half-line 192. The run reverses arm order
+on alternating repetitions.
+
+The two initial checkpoints were +4,096 and +12,288 Count. The
+crossing arm was below the boundary at the first checkpoint and
+above it at the second, with the DMA still active in both CPU
+placements. The second cold boot and its USB rerun also sampled the
+256-row crossing at +24,576 and +49,152 Count. Across the two cold
+boots and two targeted reruns, all 256 pairs matched the functional
+checks. Both ROMs also matched the original #1036 test.
+
+The table reports extra SP payload bytes with the CPU buffer in the
+higher region. Every matched comparison of the 2 or 6 MiB result
+against 4 MiB bracketed zero, including the later checkpoints.
+
+| Boundary | Below, +12,288 Count | Across, +12,288 Count | Above, +12,288 Count | Across, +49,152 Count |
+| --- | ---: | ---: | ---: | ---: |
+| 2 MiB | +25,776 to +28,856 | +15,904 to +18,208 | −1,152 to +1,280 | +16,160 to +18,472 |
+| 4 MiB | +26,416 to +29,240 | +15,392 to +18,208 | −1,280 to +1,536 | +15,136 to +18,336 |
+| 6 MiB | +26,544 to +29,880 | +15,776 to +19,104 | −1,792 to +1,152 | +15,392 to +18,848 |
+
+The below and above arms use 32 rows. The entries for the crossing
+use 256 rows. Both 24- and 32-row descriptors reproduced the early
+256-row result. The 4 MiB tagged holdout filled the DMA rows of a
+24-row descriptor from `0x3F0000` to terminal cursor `0x41EF48`.
+Its source fits in a 192 KiB page-rounded reservation, including
+64 KiB of base RDRAM. The two CPU read buffers use the existing
+fixed addresses `0x335840` and `0x535840`. The tagged arm measured
++15,520 to +18,720 bytes at +12,288 Count.
+
+These comparisons use incoming DMEM DMA. The early and long-window
+probe ROM SHA-256 hashes are
+`f14ea27008c4a6cca65239dfb86ee5a59c3a9bab0fd98cd6a1d54a0deb2b8fca`
+and `5cbb805591a3309217cef2f632c7eac2a84c7fd1db3046b2ccdea695de6cd5fa`.
+The ROMs, input snapshots, raw USB and replay scripts are archived
+under the long-window ROM hash.
+
+## Maximal DMEM DMA under concurrent CPU, DP and VI work
+
+ID 1035 passed two cold NTSC N64 boots and a targeted USB rerun
+after each boot. The console used an Expansion Pak, an EverDrive-64
+X7 volatile USB upload and four neutral controllers. The 702-row
+batches each recorded 267 exact matches, 265 observations, 145
+timings in range, one expected BREAK, the known X7 difference at
+#139 and 23 planned skips. All 701 existing outcomes matched the
+preceding qualification. OBS was unavailable and the raw USB
+packets were complete.
+
+ROM SHA-256
+`b28166270a3a28c508b2c770286316d02fa4d9494283f01c304bb866792b3110`.
+Fixture source `129f029`. The loaded guest matches that revision
+apart from the build label carried by the captured ROM.
+[Fixture and controls](../rsp.md#maximal-dmem-dma-under-concurrent-cpu-dp-and-vi-work)
+
+All 64 trials had matching advancing cursors at the first four
+checkpoints, no SP FIFO successor, a terminal MEM of zero, terminal
+DRAM equal to source plus `1FE808`, both LEN aliases `FF800FF8`
+and 1,024 correct final DMEM words. At beam 192 the outstanding arms
+had DPC status `60` or `68` and raw MI.DP clear. They were still
+command-busy at +110,592 Count. All drew both framebuffer endpoints
+and reached DPC END. The first outstanding DP notification was
+bracketed by the last sparse checkpoint and the later drain poll
+(+270,335 to +544,125 Count across the arms). The drained controls
+had already observed and acknowledged the same FullSync at launch.
+
+The DP comparisons below use matched arms. Summary ranges enclose
+the measured cursor and Count brackets across the two boots. The
+cold batches started at DRAM `3AC000`. Both targeted reruns
+allocated the same geometry at `401000`.
+
+| RDRAM placement | CPU reads | VI scanout | +4,096 to +49,152 bytes/Count | +49,152 to +110,592 bytes/Count |
+| --- | --- | --- | ---: | ---: |
+| Cold batch | Cached | Blank window | 8.315–8.514 | 8.379–8.525 |
+| Cold batch | Uncached | Blank window | 4.382–4.513 | 6.349–6.470 |
+| Cold batch | Cached | Visible | 7.078–7.268 | 7.138–7.273 |
+| Cold batch | Uncached | Visible | 3.250–3.357 | 5.165–5.277 |
+| Targeted rerun | Cached | Blank window | 8.317–8.527 | 8.375–8.528 |
+| Targeted rerun | Uncached | Blank window | 6.332–6.504 | 6.346–6.471 |
+| Targeted rerun | Cached | Visible | 7.071–7.278 | 7.135–7.271 |
+| Targeted rerun | Uncached | Visible | 5.245–5.396 | 5.253–5.374 |
+
+With all three contenders active, the cold batches copied
+633,936–638,168 bytes at +139,267–139,631 Count and
+938,240–941,992 bytes at +196,612–197,063. The rate between those
+observations was 5.246–5.369 bytes per Count. The early cold window
+in this arm ends just before the DMA crosses 4 MiB. The targeted
+reruns start above that boundary.
+
+At the +49,152 checkpoint, signed contender-minus-control intervals
+from otherwise matched cold trials were:
+
+| Contender | DMA bytes | Completed CPU loads |
+| --- | ---: | ---: |
+| Uncached versus cached CPU reads | −199,336 to −188,784 | −6,468 to −6,363 |
+| Outstanding versus drained DP | −2,440 to +2,176 | −41 to +97 |
+| Visible versus blank VI window | −64,640 to −53,960 | −54 to +89 |
+
+This ROM scored coherent progression, activity, final state and
+payload and kept the rates and signed contrasts as observations.
+[Later signed scoring and placement controls](#phase-matched-maximal-dmem-dma-and-rdram-placement). The Y79 trace supplied the
+long-descriptor and contention question. Its physical receipt
+SHA-256 is `12f248842a86cf091930dede6fb55e8aff00a1eb40628387fb8e79d0db2eeb91`.
+The Accu64 workload uses authored RSP instructions and synthetic data.
+
+Selected Mupen v27 ran the identical ROM with core
+`34b5b9c3b96d490bdcfaa7817b87348d9a0e48cb3da2893fe19e8c3d44caa4da`
+under lock `8a70385c82ce767efcf23fbbeb0c489ba28b6224e25add3dea47a4c47533b30d`.
+It reached the terminal DMA state before +4,096 Count in all 16
+trials. In all eight outstanding-DP arms, DPC was already idle
+and raw MI.DP was set before SP release. Final cursors, both LEN
+aliases and DMEM payload passed. Its aggregate was `00000006`.
+
+| Capture | Raw SHA-256 |
+| --- | --- |
+| N64 cold boot A and targeted rerun USB | `120dae1374687491e77cf21bce833ba52ec7afed7dcb8464bf9d7d717776d71a` |
+| N64 cold boot B and targeted rerun USB | `e1b8d3527c01227b5daa35356a8f8efd80f501992e6c3e4cfd26d27cb5427b63` |
+| Selected Mupen trace | `be6ccf91b3d7a0822bc7834f38d997bd58b9e706890f697b24937f6351317731` |
+
+The exact ROM, USB packets, selected-engine exports and verifier
+are archived under the ROM SHA-256.
+
+## Single-row RSP DMA page seam
+
+ROM SHA-256 `5bb895efe550600f6913e12b969f225044ae52b12dde85dd4e64a988bca02b94`,
+source `c527cea`, ran on two NTSC N64 cold boots with Expansion Pak,
+EverDrive-64 X7 and four neutral controllers. Both 674-row batches had
+246 exact matches, 143 timings in range, 262 observations, one expected
+fault, the known EverDrive #139 difference and 21 planned skips. #1028
+and #1031 matched in both batches and passed their targeted USB reruns.
+The optical packets from boot A agreed with USB. The #24 timing
+roundtrip gave 130 Count and #524 detected all four controllers.
+[Fixture](../rsp.md#single-row-dma-page-seam)
+
+| 32-iteration geometry | N64 quiet BREAK, Count | Signed difference from preceding arm, Count |
+| --- | ---: | ---: |
+| NOP | 327–334 | — |
+| 320 bytes in page | 1,867–1,874 | +1,533 to +1,547 |
+| 320 bytes split 256 + 64 | 2,103–2,110 | +229 to +243 |
+
+The ranges held at both page pairs and in both traversal orders.
+The scored quiet split band is +172 to +300 Count. The identical
+128 + 128 + 64 parcel sizes in both reads leave a positive
+completion contrast. #1028's split after 160 bytes remains
+an independent parcel-count control.
+
+On separate one-read launches, the first DRAM read began at
++15 and +21 Count in the two earliest arms and returned 128
+transferred bytes. The read beginning at +27 Count returned
+256 for both geometries. At +39 it returned 256 or 320, and at
++51 it always returned 320. STATUS remained `044` at the first
+four offsets. At the last offset it was `040` in-page and `040`
+or `044` for the split. The later MEM_ADDR and second DRAM reads
+saw all 320 bytes in each of these snapshots. Both LENs read
+`00000FF8`. These are ordered MMIO observations, with individual
+read brackets in the trace. The sample can span several cursor
+updates and can widen the independently recorded BREAK bracket.
+
+Selected ares v19 gave a quiet split contrast of −7 to +23 Count
+and selected Mupen64Plus v25 gave −7 to +7. The signed deviations
+from console were −250 to −206 and −250 to −222 Count, respectively.
+Both scored `0x68`, including the missing intermediate cursor
+witness and the quiet timing failures. The payload and ACK controls
+still completed.
+
+| Source | Raw SHA-256 |
+| --- | --- |
+| N64 boot A USB | `4355e6fe226e051df765b3ebe440f63ecf864d20bc09a67d78cf09a3c0625f59` |
+| N64 boot B USB | `d7575f04428028b3390811e9902071b2b798baadb3ac3af3ee3ce76633f34416` |
+| Selected ares seam trace | `114462cc5701f78b6f3eb7084026e8abd0e6c1e28bcbbb4ea4b45385dd8a1fd4` |
+| Selected Mupen64Plus seam trace | `e84eab23de6b00704e314a823b09eb4d59f0e8f9ce20ff7fedc6c8e684561adc` |
+
+The exact ROM, raw cursor sequences, signed comparisons and
+optical captures are archived by ROM SHA-256.
+
+## Single-row RSP DMA page splits
+
+ROM SHA-256 `3d5779104e0c7b2d1af3f856d1bd72e9ba9d85f54a1bcbb06fda19f520f784e0`, source `81f227c`,
+ran on two NTSC N64 cold boots with Expansion Pak, EverDrive-64 X7
+and four neutral controllers. Both 666-row batches had 243 exact
+matches, 143 timings in range, 262 observations, one expected fault,
+the known EverDrive #139 difference and 16 planned skips. #1027
+and #1028 passed during the batches and both targeted USB reruns.
+Boot A supplied the tracked screenshots. The USB and optical
+packets agreed on generations 1, 1 and 2. The #24 and #524 USB
+round trips measured 129 Count and detected four controllers.
+
+All 224 #1028 trials verified the payload, guards and common BREAK
+path. Every read reached its exact terminal source and local cursor
+with both LEN reads at `00000FF8`. In each trial MI.SP and CPU IP2
+set at BREAK and cleared on one ACK. All trials used VI line 192
+with H_VIDEO zero, AI_LEN zero and no DPC range outstanding. Within
+each 8 KiB arena, the two pairs sample boundaries 4 KiB apart.
+The synthetic source starts were `382100`/`382160` (within page)
+and `382700`/`382760` (crossing), then those four addresses plus
+`1000`. [Fixture](../rsp.md#single-row-dma-page-splits)
+
+| Arm | One iteration | 32 iterations | 32 minus NOP | 32 minus same alignment |
+| --- | ---: | ---: | ---: | ---: |
+| NOP | 23–30 | 327–334 | — | — |
+| 16 bytes | 43–50 | 811–818 | +477 to +491 | — |
+| 64 bytes | 47–54 | 955–962 | +621 to +635 | — |
+| 320 bytes within page, aligned | 75–82 | 1,867–1,874 | +1,533 to +1,547 | — |
+| 320 bytes within page, low bits `60` | 75–82 | 1,867–1,874 | +1,533 to +1,547 | — |
+| 320 bytes split at 256 | 79–86 | 2,103–2,110 | +1,769 to +1,783 | +229 to +243 |
+| 320 bytes split at 160 | 87–94 | 2,295–2,302 | +1,961 to +1,975 | +421 to +435 |
+
+The ranges are the extrema of Count brackets across both cold
+batches and both reruns. The one-iteration split contrasts were
+−3 to +11 and +5 to +19 Count. The scored build allows ±12 Count
+around the one-iteration absolute midpoints and ±64 around the
+32-iteration absolute and split midpoints. The latter within-page
+alignment comparison permits ±24 Count. Both validation boots fit
+the same raw extrema measured on the initial calibration ROM.
+
+Selected Mupen64Plus v25 and ares v19 passed all 56 payload,
+cursor, BREAK and ACK checks each. Mupen64Plus gave 3–10 Count
+for all arms and scored `0x60`. Ares scored `0xE0`. Its 32-read
+within-page alignment bracket varied between passes, and it gave
+−31 to +31 and −7 to +27 Count for the 256 and 160 split contrasts.
+The table retains native minus N64 for 32 iterations.
+
+| Arm | Mupen64Plus v25 minus N64 | ares v19 minus N64 |
+| --- | ---: | ---: |
+| NOP | −331 to −317 | −7 to +15 |
+| 16 bytes | −815 to −801 | −471 to −437 |
+| 64 bytes | −959 to −945 | −471 to −441 |
+| 320 bytes within page, aligned | −1,871 to −1,857 | −523 to −481 |
+| 320 bytes within page, low bits `60` | −1,871 to −1,857 | −523 to −493 |
+| 320 bytes split at 256 | −2,107 to −2,093 | −755 to −721 |
+| 320 bytes split at 160 | −2,299 to −2,285 | −943 to −917 |
+
+| Source | Raw SHA-256 |
+| --- | --- |
+| N64 boot A USB | `eaf743645521f3b201b83fa25a3c71e1ab5e00d9f612bb8041403bf92e0496e4` |
+| N64 boot B USB | `1bb1e8ffd9a59cc9c9a7e0c63ff687f97b97b022269c0511bf52f3dc8d530ccb` |
+| Selected Mupen64Plus trace | `c7c1a2646788557a1cfd007aa5bbb143aea8bb73b411ee67e7959b03bfb3fa79` |
+| Selected ares trace | `4495b6fccbe2c15104c229cdbdc786f98a9c35061ce9215fea7b9a1d5fc4128d` |
+
+The exact ROM, console and native receipts, signed intervals and
+trace verifiers are archived by ROM SHA-256.
+
+## Same-start IMEM queue
+
+The #1112 maximal read and 97-row incoming successor both start at
+`13F0`. The #1108 same-bank control starts its successor at
+`1FF8`. Before each of nine targeted #1112 repeats, the N64
+reported PC `180`, STATUS `041`, resident word `340C2547`
+and eight intact `FFFFFFFF` DMEM sentinels. The capture retains
+the raw initial cursors and LENs from both the first and subsequent
+repeats. Both RSP markers appeared each time, raw MI.SP appeared
+with BUSY and FULL, and the successor continued after BREAK. The
+complete image and guards matched, with terminal MEM `16F8`,
+DRAM `5E2018` and both LENs `43000FF8`. The union of the
+CPU-observed drain brackets was +124,047 to +124,514 Count.
+
+The same-ROM sealed ares v17 capture matched all three #1112 repeats.
+It retained the prelaunch sentinels, both markers and the terminal
+cursors. The intermittent stale-cursor report concerns the original
+standalone ROM
+`b9c6933d3c63c7052d6fded057c48095c37b95bc308c0e0bc44668e11e55c632`,
+whose second physical packet has SHA-256
+`97a7b29004f5dbb83ea6bdc72fbb8ac50e30c339e4ce407bbf0186a27ccca008`.
+[Fixture](../rsp.md#incoming-imem-queue-with-the-same-destination-start)
+
+
+## Mixed incoming IMEM and DMEM FIFO
+
+ID 1108 was built from `910f040` using the pinned SDK. ROM
+SHA-256 `f9edea4be4920b8fa37745a39c5df07a58ba73b383afb3500ee78fd10cb920ab`.
+Two NTSC N64 cold boots with Expansion Pak, EverDrive-64 X7 and
+four neutral controllers passed the 612-row batch and targeted
+`RUN 1108`. Each run exercised three repeats of the four arms.
+The opposite-direction #393 control passed in both batches and
+targeted reruns. ID 139 retained the usual X7 boot difference.
+Each batch recorded 228 matches, 143 timings in range, 231 observations,
+one expected breakpoint and 8 manual skips.
+All 6 corrected optical packets matched their USB
+reports. [Standalone schedule](../rsp.md#mixed-incoming-imem-and-dmem-fifo)
+
+IMEM `13F0` with `RD_LEN FFFFFFFE` owned the engine first, as
+witnessed by the primary's address range, local bank and LEN
+aliases. In the early mixed arm, RSP BUSY/FULL changed from
+`10` to `11` while both LEN aliases still described the IMEM
+read. HALT and raw MI.SP arrived while the IMEM read was active
+and FULL remained set. The successor later became active with
+FULL clear and the new local bank. In the after-drain arm the
+old terminal LEN was `FF800FF8`. BUSY/FULL changed from `00`
+to `10` as the DMEM read became active before BREAK. CPU
+polling can report the late successor, HALT and raw MI.SP
+in one bracket. Both placements retained the raw interrupt
+through drain and cleared it on ACK.
+
+The mixed successor copied all 776 bytes starting at DMEM
+`0070` from the aligned private source. Both guard qwords
+survived. The terminal local cursor was `0378`, and both
+LEN aliases read `43000FF8`. The same-bank successor applied
+the same geometry at IMEM `1FF8` and ended at `1300`.
+Both arms verified the complete expected IMEM image and the
+short payload tags `B1500000` and `B2600060`.
+
+| Targeted run from SP release | First HALT, Count | First raw MI.SP, Count | Successor active, Count | Drain, Count |
+| --- | ---: | ---: | ---: | ---: |
+| DMEM early | 0–1,010 | 0–1,010 | 122,956–123,510 | 124,089–124,550 |
+| DMEM after drain | 122,818–123,424 | 122,813–123,272 | 122,813–123,272 | 123,980–124,280 |
+| IMEM early | 0–452 | 0–452 | 122,970–123,307 | 124,133–124,430 |
+| IMEM after drain | 122,837–123,084 | 122,837–123,084 | 122,837–123,084 | 123,998–124,283 |
+
+The targeted early-minus-after-drain completion brackets were
+-179 to +548 Count for DMEM and
+-109 to +425 for IMEM. The startup
+DMEM-after-drain arm spanned 123,996–149,187 Count
+across both boots. Startup, targeted runs and native timing share
+the same DMA geometry, with launch and observer state retained
+in the raw brackets. Count is informational.
+
+Pinned Mupen v24 reported `0x1E1E1E1E` in #1108. It copied
+the correct payload and guards, with both transfers drained at
+the first BREAK observation. The early DMEM drain observation
+differed by -124,569 to -123,295 Count from the N64 startup band.
+Pinned ares v17 matched #1108. Its early DMEM drain differed
+by +1,394 to +2,152 Count. The sealed frontend reached its
+packet deadline, so this capture extends only the host reader's
+frame limit and retains the selected machine objects.
+
+- Boot 1 USB wire SHA-256 `c4ce4a773497745a92426127ae2c5f0af596475762a10d3fd521dadab38b2987`. Text SHA-256 `4ed660fe9b2a08a8b0f1f5d3875fe9cb6b725772cdcae1e5cae0710448aae97e`.
+- Boot 2 USB wire SHA-256 `d62afccf187c78c4ea0eb96a58e1519cc992c9db094fde9f007c47fa0896972d`. Text SHA-256 `ea87def62847b7a507126438dbc898e68302ea49702c43b82d9b48a42609cd6e`.
+- Selected Mupen RAM packet SHA-256 `7fa7334cb2cecc4db26e697e4ff912781b38c9cbcc71f8ab70796b2fd26c46ab`.
+- Selected ares RAM packet SHA-256 `9ef43c5b7d884d2713aff1326c3c90bad2017881411739fd18207d71ccad7ff7`.
+
+
+### Independent mixed FIFO cold boots
+
+The synthetic research ROM
+`c929a1a2c3455780370d769125d3390fb0579652fea6621ae3204ccc6ee8b809`
+passed both same-bank controls on two independent cold boots.
+In the early mixed arm, BUSY/FULL changed from `10` to `11`,
+and both LEN samples still matched their pre-offer values.
+Raw MI.SP appeared at PC `230` with STATUS `4F`, before
+the DMEM successor became active with STATUS `47`. In the
+after-drain arm, BUSY/FULL changed from `00` to `10`, and
+the successor was active when MI.SP appeared. Both arms ended
+at MEM `0378`, DRAM `3502A0`, and RD_LEN/WR_LEN `43000FF8`.
+All 194 DMEM words and both guards matched. ACK cleared MI.SP.
+
+| Research boot | Early MI.SP, Count | Early successor active, Count | Early drain, Count | After-drain arm drain, Count | Early minus after-drain, Count |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 01 | 608 | 248,146 | 250,764 | 247,527 | +3,237 |
+| 02 | 626 | 249,069 | 250,971 | 248,445 | +2,526 |
+
+These are release-relative sample times for the research ROM.
+It uses overlapping RDRAM sources and an uncached CPU observer.
+#1108 uses disjoint sources and cached observer code, and scores
+the active descriptor behind each LEN alias. The progression
+within that descriptor can change the raw LEN words between
+samples. The parked game capture leaves the accepted successor
+unidentified.
+
+- `mixed-bank-queue-n64-01.json` raw packet SHA-256 `2e44ad6555541fbf367b8d60bd76763bb27d7bf975293204ba9fb9a898825b89`.
+- `mixed-bank-queue-n64-02.json` raw packet SHA-256 `13a9561564e0925eadf11c7516c34e94f351bc396e6df86b63eceb92c5eb4bf9`.
+
+## Queued wrapping IMEM DMA across HALT
+
+IDs 1106–1107 were built from `392e599` with the pinned SDK. ROM
+SHA-256 `bc8687a5d8125f581cd0843dce5a44df656b78a856b6acee3f3615fce0dd33dd`. The NTSC N64 cold-booted
+twice with Expansion Pak, EverDrive-64 X7 volatile USB and four
+neutral controllers. #1106 passed in the 611-row batch and in a
+targeted run. #1107 passed when selected last on both boots. ID
+139 retained the usual X7 boot difference. Each batch recorded
+227 matches, 143 timings in range, 231 observations, one expected
+breakpoint and eight manual skips. All six corrected optical
+packets matched their USB reports. [Standalone schedule](../rsp.md#queued-wrapping-imem-dma-across-halt)
+
+The first FullSync was observed and acknowledged before each mode.
+#1106 held DPC STATUS `080`. #1107 held `0E0` with CURRENT at
+its private END and raw MI.DP clear. On both modes the RSP had BUSY
+and FULL set at HALT and the first SI reply. The primary read
+advanced while halted, and the tagged successor ran and drained to
+its own terminal addresses before the second SI reply. The
+terminal payload, guards and both SI replies matched.
+
+CPU HALT and the RSP status write left MI.SP clear. BREAK raised
+MI.SP with BROKE set. The ordinary-completion control set SIG2 and
+MI.SP with BROKE clear. Both interrupt arms cleared on ACK and
+stayed clear through drain. The resident instruction encoded
+`340B61A3` and the copied word encoded `340B72C5`. The resident
+register tag survived in the RSP HALT and ordinary-completion arms
+on these boots. CPU HALT and BREAK left zero. All scored arms
+executed the copied word and produced `72C5` in the controlled
+replay. The calibration boots captured normal completion at
+both `584` and `588`, and CPU HALT from `568` through `578`.
+The individual stopped PCs are retained in the report. The
+test scores PC stability through drain and the terminal PC of
+the controlled replay.
+
+| Checkpoint from SP release | #1106, Count | #1107, Count | Blocked minus drained, Count |
+| --- | ---: | ---: | ---: |
+| First HALT | 16,669–17,275 | 16,669–17,268 | -589 to +589 |
+| First raw MI.SI | 80,027–80,484 | 79,977–80,505 | -394 to +392 |
+| Successor active | 129,313–130,749 | 124,142–130,767 | -6,172 to +391 |
+| DMA drained | 129,644–130,989 | 124,502–131,016 | -6,045 to +275 |
+| Second raw MI.SI | 245,560–247,634 | 239,627–247,852 | -7,559 to +874 |
+
+The ranges span observed CPU polling brackets. Signed paired
+contrasts use the same writer and console boot. The suite scores
+ordering and state. These Count ranges describe the tested ROM.
+
+Pinned Mupen v24 reported `0x6A6A6A6A` in #1106 and
+`0xEA6A6A6A` in #1107 on the exact ROM. The transfers had already drained
+at the HALT request. The successor was never observed active, and
+both RSP status-write arms left the copied tag. The observed
+HALT/BROKE, raw SP IRQ and ACK matched. Its earliest sampled
+idle observation differed by -113,774 to -107,009 Count from
+hardware drain. Pinned ares v17 matched #1106 and reported
+`0x80000000` in #1107. All four RSP/SI arms passed
+with DPC already idle. The #1107 COPY16 setup failed, and the
+observed drain bracket differed by -7,674 to -876 Count
+from the hardware blocked mode. The native RAM receipts retain
+the signed observations separately from each guest result.
+
+The motivating same-ROM research snapshot was
+`33339e99fd7a16424538efbad796e4e4c5d80b025d533cf032b0e2676e557ae3`,
+recorded by `upper-q3903-y79-cursor-r29-r2-metadata-n64-01.json`.
+The replay ROM SHA-256 was
+`e36b111a9409b9675447c2c1037c33f7f483f7c53344c28982385bdef3210dfd`.
+The live HALT writer and its ordering relative to the RDP block
+were unobserved. The two authored status writes are explicit
+test inputs.
+
+- Boot 1 USB wire SHA-256 `b499d4eef6fb78f1b509ba5c5bec736d9e4195926cd7370594ab0e4f0bf9f0e1`. Text SHA-256 `c3ec207e41672dfa0a42099ed084b7f3757748888752594e9ef221a1d2b8bf8e`.
+- Boot 2 USB wire SHA-256 `1f751eb1601b8021de3fc66c2afc0e7bef8cad8b70744ba23fb6978476ce0c8a`. Text SHA-256 `9fff950afa93b8b764ac262afec0774b090a2fbb0cdfa4791353a3fb7c759a34`.
+- Mupen 1107 RAM packet SHA-256 `96fd33bc61e0d7d7f385ecf62aa45d0a33e20c5e94b1e5848aee97e404b7cc04`.
+- ares 1107 RAM packet SHA-256 `18a5e48cc976496da66247aa5e5a7a2e59606214dbe3fa45593d64ecf5e92585`.
+
+## RSP source cursor immediately before a queued write
+
+Test 396 was built from revision `cbb8980` with the pinned SDK.
+ROM SHA-256
+`671a26ebb475e04fe4ada88023ec56e45089173e3c3f965e2f63160fb7f16de0`.
+The NTSC N64 with Expansion Pak and EverDrive-64 X7 ran the ROM
+from volatile USB with four neutral controllers. Both cold boots
+produced 595-row batches with 220 exact matches, 142 timings in range,
+231 observations, and one expected breakpoint. ID 139 retained the
+known X7 boot difference. ID 393 and the new ID 396 passed in all four
+USB generations of each boot, including the targeted ID 396 reruns.
+All three corrected optical packets from the first boot matched their
+USB generations.
+[Standalone schedule](../rsp.md#rsp-cursor-at-the-queued-write-offer)
+
+The uninstrumented arm used the original ID 393 microcode, verified
+word for word. Each companion arm adds an RSP source-cursor read
+immediately before WR_LEN and a mailbox store after drain. All three
+arms used blanked NTSC geometry, VI_CONTROL `13016`, width 320,
+V_SYNC 525 and H_START 0. Every physical release sampled VI_CURRENT
+192 and occurred 61–62 Count after reaching that phase. The shared
+blanked geometry lets the companion align all arms to a live beam.
+The standalone ID 393 test retains its separate VI-off schedule.
+
+| Observation | N64 | Sealed ares v15 | Sealed Mupen v23 |
+| --- | ---: | ---: | ---: |
+| Pre-offer cursor, early SP polling (payload bytes) | 25,680–25,856 | 14,336 | 1,048,576 |
+| Pre-offer cursor, Count-only wait (payload bytes) | 25,808–25,984 | 14,336 | 1,048,576 |
+| Paired wait minus poll (payload bytes) | +128 | 0 | 0 |
+| Original arm, first CPU FULL bracket (Count) | 9,082–9,404 | 8,286–8,885 | Unobserved |
+| Instrumented polling arm, first CPU FULL bracket (Count) | 9,242–9,486 | 8,296–8,877 | Unobserved |
+| Wait arm, Count before its first resumed status read | 12,124–12,131 | 12,088–12,089 | Unobserved |
+
+Both N64 companion arms read row 6. Their offsets were 1,104–1,280
+bytes with early polling and 1,232–1,408 after waiting. The first
+status read after waiting saw BUSY and FULL together on hardware
+and ares. N64 drain-bracket upper edges across the three arms were
+130,331–130,451 Count. The CPU brackets track when the queued
+descriptor was observed. The RSP operand independently tracks
+source progress at the instruction just before the offer. The
+physical offer itself has no Count timestamp. The +128-byte contrast
+repeated in all 12 fresh pairs across the exact-ROM boots. A separate
+calibration ROM recorded +272 to +512 bytes before preserving the
+original CPU polling path for the standalone ID 393. The guest's
+acceptance band includes margin for differences in observation schedule.
+
+On the same ROM, ares read row 3 plus 2,048 bytes in both arms.
+That is −11,520 to −11,344 bytes versus physical early polling and
+−11,648 to −11,472 bytes versus the physical wait. Mupen read the
+terminal primary cursor in both arms and never observed FULL.
+Both selected builds differed at ID 396. The earlier passive ares
+trace of the standalone ID 393 ROM used a distinct launch geometry
+and observed the WR_LEN write directly. Its offer timing provides
+a separate comparison.
+
+USB wire SHA-256 `ee894f175bb87569b7ec4129a32ae9d04a9aca4a456283d57b1e60e3b06d5c0a`.
+USB text SHA-256 `24f63c2d320499747da3475cafac95385d1286fee3130e07887e6c82ecc566b0`.
+Holdout USB wire SHA-256 `d6f2021b0c07b242928dd4e561e9c137efedd200b1a2fac5f992b3b7b4259aa6`.
+Holdout USB text SHA-256 `954597558f22a0252d5152f8c6aef8bcb0d39a494b0192014bd56c61fe05d518`.
+ares RAM packet SHA-256 `5ad76ddec20e7c8cf63bcb0510cf313a8def4021b37cff2394d3f2ba8264dd2c`.
+Mupen RAM packet SHA-256 `0f1e3bcc6ab625a57b04454cf6396050bfdce0a1a836260962b5b481ff833c21`.
+
+## Queued write during a maximal IMEM read
+
+Test 393 was built from revision `b112b0b` with the pinned SDK.
+ROM SHA-256
+`3d6e9017416316981308e3fa0033eb72a8a2449957f38ea2e86138c723cd1f51`.
+The NTSC N64 with Expansion Pak and EverDrive-64 X7 booted the
+volatile USB upload after 5.030 seconds powered off
+with four neutral controllers. The 592-row batch and targeted
+`RUN 393` passed. There were 218 exact matches, 141 timings in range,
+231 observations and one expected breakpoint. The known X7 boot
+difference at 139 was the sole exception. The three refreshed
+optical packets matched USB generations 1, 1 and 2.
+[Standalone schedule](../rsp.md#queued-write-during-a-maximal-imem-read)
+
+The RSP reported FULL after offering the 2,048-byte write.
+The CPU saw BUSY+FULL at all three primary row checkpoints and
+read the original destination sentinel during the active transfer.
+The write consumed the final IMEM row data, and DPC CURRENT stayed
+constant. MI.SP was clear through both DMAs and the drained hold.
+BREAK halted in both arms and asserted raw MI.SP only with
+INTR_BREAK enabled. CPU ACK cleared it.
+
+The promotion bounds use the last sampled BUSY+FULL and the first
+BUSY successor bracket. The drain bounds use the last sampled BUSY
+and first terminal sample. An IRQ-disabled BREAK is timed by BROKE.
+
+| N64 arm | Promotion (Count) | Drain (Count) | Request to BREAK witness (Count) |
+| --- | ---: | ---: | ---: |
+| INTR_BREAK clear | 129,054–129,505 | 129,346–129,778 | 0–223 |
+| INTR_BREAK enabled | 129,036–129,408 | 129,348–129,682 | 15–163 |
+
+The active payload progressed at 8.47–8.58 bytes/Count between
+the first two queued-row samples. The earlier calibration ROM
+`9987bede23caaf6a4b00893decc3ef12b3eeadd9e0dae7d2da4886dbd152b367` also passed the batch and
+targeted rerun. A CPU SP-DMEM read in the pre-drain polling path
+had obscured active samples in earlier pilots. The qualified CPU
+poller samples registers and reads DMEM after the terminal witness.
+
+On the same ROM, sealed ares v15 reported FULL and copied and
+acknowledged correctly. Its early BUSY+FULL bracket was at row 8 in
+all six trials. The exact-ROM console captures saw row 6 within the
+qualified rows 4–6. Ares promotion
+at 129,031–129,285 Count overlapped the physical bounds and its
+active rate was 8.49–8.57 bytes/Count. Sealed Mupen v23 never exposed
+a queued or active successor bracket. Both cursors were terminal by
+10,257 Count, the upper bound of the first recorded sample in its
+slowest repeat. The guest's fallback observation after that point
+supplied no drain timing. Mupen still matched the final data and
+the separate BREAK/ACK control. Ares used sealed machine objects
+with the extended host packet reader.
+
+USB wire SHA-256 `bc6ba521ee07da51932172600d445b4c9227f5da5999a4eb5de2051a3da3514d`.
+USB text SHA-256 `1055c4a33a9075848222bd1709357cd5b8741496134c336fcd143eafdd68fb36`.
+ares RAM packet SHA-256 `da8be4dd21ca8170ab43e4143a70b3a53c9c349424e38d4491bed3e0de7814ce`.
+Mupen RAM packet SHA-256 `9b974226edafe84f2166c5516773f43e2b80d0e641dd78d13e0e1f0eece70d5b`.
+
+## Canonical RSP DRAM cursor during active IMEM DMA
+
+Tests 282–284 were built from revision `b61985b` with the pinned SDK.
+ROM SHA-256
+`ffc9031410f4c7d9be1e15fde05f6c70ff17a089e707cbc301489430abd22112`.
+The NTSC N64 with Expansion Pak and EverDrive-64 X7 cold booted the
+volatile USB upload after 5.023 seconds powered off,
+with four neutral controllers. The 587-row batch and targeted reruns
+of all three arms passed. The batch had 213 exact matches, 141 timings
+in range, 231 observations and one expected breakpoint. The known
+X7 display format difference at 139 was the sole exception.
+[Fixture and qualification rules](../rsp.md#rsp-side-mem_addr-during-imem-dma)
+
+The canonical RSP read after staging the new DRAM address returned
+the primed cursor `245808`. The first BUSY bracket then read the
+submitted base in each arm. The boundary arm advanced from
+`245ff8` to the page boundary `246000` in that first bracket
+and went on to the 128-byte parcel endpoints. The unaligned long
+arm began at `245d88` and reached `246b80` and `246c00` in the
+last BUSY bracket. The payload, guards and final CPU and RSP
+cursors passed independently.
+
+The elapsed Count includes the fixed 16,000-Count CPU quiet period.
+The bracket indices come from the fixed 13-instruction RSP sampling
+loop. The readback band describes the measurement schedule.
+
+| Arm | BUSY bracket indices | Submitted-base / interior / first-page reads | CPU readback Count |
+| --- | --- | --- | ---: |
+| 282 | 0 | 1 / 0 / 0 | 16,112 |
+| 283 | 0–6 | 1 / 13 / 0 | 16,092–16,112 |
+| 284 | 0–6 | 1 / 13 / 2 | 16,092–16,112 |
+
+The standalone N64 packet recorded the boundary stop at `33b000`
+after `33aff8`, then equal DRAM reads at `33b900` in samples 5
+and 6. The long arm read `33bb80` then `33bc00` in sample 6
+after submission at `33ad88`. Its delayed readback ranged from
+16,036 to 16,058 Count across the three arms. The standalone
+raw packet SHA-256 was
+`d791cbd704ec09b142d4017036ae54fbb77db858e25f4402883874fd4df75bbd`.
+
+On the exact Accu64 ROM, ares v15 exposed 23 BUSY brackets in each
+long arm, with both operands equal to the submitted base every
+time. The short arm exposed zero. Sealed Mupen v23 exposed zero
+BUSY brackets in all three arms. Both passed the final cursor
+and payload checks. The ares replay used sealed machine objects
+and the extended host packet reader.
+
+The first boot had a complete USB record and blank OBS captures.
+The second cold boot on the same ROM supplied the checked-in
+screenshots. All three optical packets matched USB generations
+1, 1 and 2 from that second boot.
+
+USB wire SHA-256 `9d5985724c58db238d47d26362dc2b23a71fe8bdad7aae53e10b1fd5094426c0`.
+USB text SHA-256 `3cef12920040d764b4019dc76b04fd7fb50556b17b9043ea7c6fc9c2db576d86`.
+ares RAM packet SHA-256 `696da63b385e4ee59b9801d54ee42ecd6c757bc959afa798736d36e05f3527d1`.
+Mupen RAM packet SHA-256 `1d36424acb7cec29bd3b3cf801e030d7c68971057fc8c8cb01693f5c47c19408`.
+
+## RSP DMA onset with matched startup loops
+
+Test 1024's onset runs were integrated on top of `ad07283` with the
+pinned libdragon SDK. The source archive build used the CRC1 identifier.
+ROM SHA-256 `e01afacd4ee6c399c5aec2660ba9165ace7c95a48e5356db03e96277b60e74f6`.
+
+The NTSC N64 with an Expansion Pak and EverDrive-64 X7 loaded the same
+ROM over volatile USB after 5.030 seconds off with four neutral
+controllers and 5.027 seconds off with none. Each cold batch and targeted
+USB rerun supplied three matched pairs. IDs 1020 and 1024 passed with both
+controller configurations. The four-controller batch had 202 exact
+matches, 140 timings in range, 231 observations and one expected breakpoint
+over 576 rows. The X7 format result at 139 and early controller-fixture
+timing at 539 were the four-controller exceptions. Only 139 remained in
+the no-controller batch. The three corrected optical packets matched USB.
+
+The numbers below are launch-relative CP0 Count. The cursor observation
+bracket reaches from the last unconfirmed observation to the end of the
+first matching busy source/local sample. The confirm sample column gives
+the actual time of that positive sample. Both include guest MMIO traffic.
+[Test schedule and acceptance ranges](../si.md#matched-dma-onset-runs)
+
+| Controllers | Loop iterations | CPU HALT release | HALT clear | First BUSY | First progress bracket | Confirm sample |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Four | 2,048 | 0–6 | 0–169 | 6,142–6,184 | 6,142–6,502 | 6,244–6,502 |
+| Four | 4,096 | 0–6 | 0–66 | 12,283–12,326 | 12,283–12,495 | 12,387–12,495 |
+| None | 2,048 | 0–6 | 0–169 | 6,142–6,183 | 6,142–6,502 | 6,244–6,502 |
+| None | 4,096 | 0–6 | 0–66 | 12,283–12,324 | 12,283–12,495 | 12,387–12,495 |
+
+| Controllers | Signed BUSY shift | Signed progress shift |
+| --- | ---: | ---: |
+| Four | +6,099 to +6,184 | +5,781 to +6,353 |
+| None | +6,100 to +6,182 | +5,781 to +6,353 |
+
+The signed shifts are the paired long-minus-short brackets. Doubling the
+startup loop shifts visible DMA onset by roughly 6,144 Count. RD_LEN
+retirement and the first RDRAM bus grant were outside the observer.
+Separate quiet launches retained the same phase and descriptor while
+omitting the early MMIO reads.
+
+| Controllers | Loop iterations | Bytes at +16,384 | Bytes at +32,768 | Bytes at +45,056 | First slope | Second slope |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Four | 2,048 | 88,152–88,280 | 227,656–227,912 | 332,928–333,176 | 8.515–8.531 | 8.566–8.569 |
+| Four | 4,096 | 35,520 | 175,280 | 280,544 | 8.531–8.532 | 8.565–8.565 |
+| None | 2,048 | 88,152–88,280 | 227,656–227,912 | 332,928–333,176 | 8.514–8.531 | 8.566–8.569 |
+| None | 4,096 | 35,520 | 175,280 | 280,544 | 8.531–8.532 | 8.565–8.565 |
+
+Slopes use the quiet sample time midpoints in payload bytes per Count.
+Pinned Mupen v23 ran the same ROM with four neutral controllers. It showed
+HALT clearing and completed the payload checks in both startup-loop arms.
+Both first-BUSY and active-cursor observations were missing, including at
+the quiet checkpoints.
+Guest packet SHA-256 `38f9d0dd45cf6702ae589127361bc87e48c7d2eb234b33de58b23bd5eaf2f44c`.
+Four-controller raw USB SHA-256 `1c4b2fe50b78aaff66ec6bfb9bc53b9492ffbc04f7ad41613bddb7609f5d5483`.
+No-controller raw USB SHA-256 `c3a021602be24e62194089dce660a7864907bbf4740c7a11247e3e90408d31ed`.
+
+The skip-8 progressive prototype on the earlier `d1bb1984` ROM reproduced
+SI-before-SP with DMA busy at SI. Sealed v23 gave SP before SI.
+The prototype still completed #1024 about +5,800 Count after SI.
+The earlier four-controller console ranges for #1024 were
++16,362–16,758 Count with AI idle and +16,618–16,812 Count with the
+FIFO active. The #1020 drained-DP arm measured +17,676–17,902 Count.
+The prototype passed that arm and began the outstanding-DP arm with
+DPC already idle. The checkpoint lead near 78 kB in #1024 motivated
+measuring onset separately from slope. The slope and signed FIFO
+comparisons use the #1024 samples.
+The holdout receipt `wrapping-dmem-accu64-overlap-01.json` has SHA-256
+`89a40cf2f51441d81aea046a94ff0e84e7ac2179714bd482a3b9a307ea7a8853`.
+
+## Reciprocal CPU and wrapping DMEM DMA bandwidth
+
+Tests 1021–1023 were integrated on top of `482ea2a` with the pinned
+libdragon SDK. The source archive build used the CRC1 identifier.
+ROM SHA-256 `d553e16ebf6f47dec891030bef1523e22523ec48f6ff9f9dc64c7da1d936fd15`.
+
+The NTSC N64 with an Expansion Pak and EverDrive-64 X7 cold-booted
+from volatile USB after 5.021 seconds off. The
+Teensy supplied four neutral controllers. All three new rows,
+progressive DMEM and IMEM rows 277–278, and the SI milestone row
+1020 passed. Targeted reruns passed all three new rows. The full
+batch completed 575 rows with 201 exact matches,
+140 timings in range, 231 observations
+and one expected breakpoint. The documented X7 format difference
+(139) and early controller-fixture timing (539) were the only exceptions.
+All three corrected optical packets matched USB.
+
+The four cold-batch and four rerun samples per context share the
+same 12,000-Count CPU budget and start at VI halfline 192. The
+earlier calibration used the same descriptor and sampler. The
+source layout was consolidated before qualification to retain the
+older paced-RDP framebuffer addresses. For each DMA window, the
+extrema include both endpoint cursor brackets and their sampling
+traffic. The delta table uses the midpoint of each paired byte
+difference. Tests 1021, 1022 and 1023 use quiet, VI-only and
+RDP-only bus conditions respectively.
+[Test schedule](../rsp.md#reciprocal-cpu-and-wrapping-dmem-dma-bandwidth)
+
+| ID | Parked DMA bytes | Reading DMA bytes | CPU reads with DMA | CPU reads with SP idle |
+| ---: | ---: | ---: | ---: | ---: |
+| 1021 | 103,912–107,136 | 79,288–80,952 | 322–323 | 542 |
+| 1022 | 84,544–86,632 | 60,944–62,056 | 309–312 | 488–489 |
+| 1023 | 103,912–106,624 | 79,416–80,952 | 322–323 | 540–541 |
+
+| ID | Loaded minus idle CPU reads | Reading minus parked SP bytes | CPU median | SP median |
+| ---: | ---: | ---: | ---: | ---: |
+| 1021 | −220 to −219 | −26,248 to −24,112 | −220 | −24,368 |
+| 1022 | −180 to −176 | −24,852 to −23,296 | −177.5 | −23,760 |
+| 1023 | −219 to −218 | −25,736 to −23,984 | −218.5 | −24,272 |
+
+| ID | Calibration CPU read difference | Calibration SP byte difference |
+| ---: | ---: | ---: |
+| 1021 | −220 to −218 | −25,672 to −24,560 |
+| 1022 | −185 to −176 | −24,884 to −23,296 |
+| 1023 | −218 to −217 | −25,736 to −24,560 |
+
+### Emulator comparison
+
+Selected Mupen v23 exposed terminal SP cursors in both DMA arms
+on the same ROM. The byte-for-byte rebuild of the published
+quiet-bus prototype passed #277 and preserved the selected
+results at #278 and #1020. It exposed valid in-flight cursors
+in the bandwidth fixture and completed 2,182 CPU reads in both
+read arms. Its SP progress barely changed with CPU traffic.
+The RDP-only context also exposed a completed FullSync at the
+opening edge on both emulator builds.
+
+| ID | Prototype parked DMA bytes | Prototype reading DMA bytes | Prototype SP byte difference |
+| ---: | ---: | ---: | ---: |
+| 1021 | 103,296–105,960 | 103,552–105,064 | −896 to +552 |
+| 1022 | 103,296–104,040 | 103,552–105,192 | +180 to +1,076 |
+| 1023 | 103,296–103,936 | 103,552–104,808 | +180 to +744 |
+
+The earlier same-build game comparison observed 966,656 bytes in
+the active first descriptor at the prototype's +129,225-Count SI
+callback. The N64 observed 662,432 bytes at +154,546. The first
+SI issue time and previous DP ordering differed as well. The
+synthetic timing bands come from the fixed-Count console trials.
+
+The prior Accu64 and game receipts have SHA-256
+`9e7743f25ffd38ee48946efc8b7f3db5a67c36ac33c6a386944f644c4a6cc4c1`
+and `a6300eadeb6712f0267a25bb074c3168220274538c35b83f1aa59cd0d40304fc`.
+The qualification raw USB SHA-256 is
+`8c0b68c04bf540d017cc7edbf7626be5dd1c2b458da30d924ed12dee37b6f2d9`.
+The exact-ROM Mupen reference and prototype RAM exports have SHA-256
+`340f375b536dc25bc65a6c4607134ff45895f10ca5aaa462196e276d9a245891`
+and `0ec6e40fe968dce67f6cfbf990f487f87428d76d8eea9bfbb5843f5251c8fda8`.
+
+## Uncached loads at fixed VI lines
+
+Tests 854–857 were integrated on top of `fa991ed` using the
+[pinned libdragon SDK](../development.md#build-locally). Qualification ROM SHA-256
+`4fdf7e7544ee3b4b41aceabd8e26b09f1418ea242fbdc36828288a3c5099d725`.
+
+An NTSC N64 with an Expansion Pak and EverDrive-64 X7 cold-booted
+from volatile USB after 5.021 seconds powered off. The Teensy supplied
+neutral input on all four ports. The suite completed 561 rows with
+197 exact matches, 130 timings in range, 231 observations and one
+expected breakpoint. The two documented exceptions were the X7
+VI-format difference at ID 139 and the early port 2 fixture timing at
+ID 539.
+
+Each of the two cold boots included 16 trials at each halfline, split
+between the full batch and individual test reruns. Both ROMs used
+byte-identical timed instructions. Every window began and ended at the
+expected beam positions, with DMA active at both edges. Checks for
+the load checksum, RSP store, final IMEM payload, final cursors and
+drain all passed. The timed loop ran for 12,003–12,028 Count at halfline
+142 and 12,002–12,027 Count at halfline 522 on the qualification boot.
+The DMA byte figures span the guest's two cursor reads.
+[Test schedule](../rsp.md#uncached-cpu-loads-at-a-fixed-vi-line-during-imem-dma)
+
+| VI bracket | Measure | N64 calibration range | N64 qualification range | N64 qualification median | Mupen v23 range | v23 median minus N64 |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| 142→150 | CPU loads | 357–360 | 357–360 | 359 | 2,182 | +1,823 |
+| 522→4 | CPU loads | 390–391 | 390–391 | 391 | 2,182 | +1,791 |
+| 142→150 | DMA bytes | 38,984–39,880 | 38,984–40,264 | 39,304 | 96,824–97,720 | +57,776 |
+| 522→4 | DMA bytes | 49,888–50,656 | 49,760–50,912 | 50,016 | 96,824–97,592 | +46,936 |
+
+Selected Mupen v23 ran the qualification ROM and matched both beam
+brackets and the functional controls. It exceeded all four timing bounds.
+Its DMA values are the model's reported cursor advances.
+
+The independent standalone cartridge, SHA-256
+`62badab857ceccdf154231a959a009f60ac61709984198fea19caa8f5ec91a98`,
+measured 301–303, 312–314 and 323 CPU loads on N64 at VI start lines
+142, 508 and 522. Its DMA results were 63,608–63,864, 70,280 and 77,712
+bytes. On the same cartridge, selected Mupen v23 matched the beam
+brackets and reported 2,400 loads and 96,184 projected DMA bytes
+at all three lines. The N64 and native packet SHA-256 values were
+`a5a0fb989507a8f2800e788b1a3bc31f89b726c7aed527a9e72a1d4a9d2ad578`
+and `46896d34944430804905baf8bb51d692f6669c84e9b76f8ce8eed998d5dd5394`.
+Its loop and cursor sampling schedule differ from the integrated
+test, which uses its own calibrated ranges.
+
+The cold USB report transferred 60,034 text bytes in 0.304 seconds.
+USB round trips for IDs 24, 524 and 854–857 completed on both boots.
+All three corrected 640×480 optical packets from the qualification
+boot matched their USB generations. Qualification USB wire SHA-256
+`28159d0fa0f27d14ed0cc69ae0245968940369660d256a6335310361e98d9be8`.
+Mupen v23 Accu64 RAM export SHA-256
+`450d34d9d0dcc371984b93f60d203aac2501b1950d5762a9bc94ff480ced80a1`.
+
+## SP interrupt and DMA qualification
+
+The SP interrupt and DMA controls were integrated on top of
+`7b65c3d` and built with the [pinned libdragon SDK](../development.md#build-locally).
+ROM SHA-256 `5c8f62e173b961a869f10ce7d4e14cf1d52e8ec4b3b5625eb766f6b4e3677ee9`.
+
+### N64
+
+An NTSC N64 with an Expansion Pak and EverDrive-64 X7 booted the ROM
+from volatile USB after a 5.023-second power-off interval.
+The Teensy fixture supplied neutral replay on all four ports. All
+393 rows completed with 190 exact matches, 122 timings in range, one
+timing outside its range, 78 observations, and the expected breakpoint.
+The documented X7 boot difference occurred at ID 139. The INFO check
+at ID 539 again flagged the known fast port 2 fixture timing
+(77,414 Count).
+
+The first combined build exposed cold instruction fetches during
+the existing COP1 D-cache timing windows. Prefilling the instruction
+lines before data-cache preparation removed that layout dependency.
+With prefill, the cold LWC1 row (ID 704) returned doubled medians of
+4,818 and 4,819 across the two qualification builds. The lower bound
+moved from 4,820 to 4,818 in doubled units. All other bounds are as
+previously qualified.
+
+IDs 292–294 passed at boot and on targeted USB reruns. The two
+assertion arms returned MI.SP 1, 0, 1, 0 across the two ACKs.
+The single-assertion control returned 1, 0, 0, 0 with the same
+SP_STATUS values. The first ACK bracket read `0x284` throughout.
+The second read `0x305`. Both had DMA BUSY set and BROKE clear.
+The drained status was `0x301`.
+
+The following Count brackets give the observed envelope across boot
+and targeted runs, relative to the synthetic DMA launcher. They are
+diagnostics for this guest schedule. [Test schedule](../rsp.md#sp-interrupts-during-rsp-dma)
+
+| ID | Before ACK 1 | After ACK 1 | Before ACK 2 | After ACK 2 | Drained |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 292 | 229–313 | 411–495 | 615–696 | 833–874 | 8,308–8,392 |
+| 293 | 549–568 | 613–697 | 715–853 | 785–1,037 | 8,026–8,244 |
+| 294 | 549–568 | 612–697 | 711–867 | 771–1,047 | 8,023–8,209 |
+
+### Emulator comparison
+
+Sealed Mupen v22 ran the same ROM. Both MI.SP assertions and both ACK
+clears matched in the two-assertion arms. The single-assertion control
+also matched its MI.SP sequence. DMA BUSY was clear at all ACK
+samples, setting failure bit 8 in each row.
+
+### USB and optical verification
+
+The cold report sent 32,644 bytes in 0.159 seconds.
+Reruns of IDs 24, 524, and 292–294 returned complete batches. ID 24
+measured 130 Count within its 129–130 range, and ID 524 recorded all four
+controllers. The three corrected 640×480 screenshots matched their
+corresponding USB reports.
+
+## D-cache tag and eviction controls
+
+The D-cache tag and eviction controls were integrated on top of
+`f6d687b` and built with the [pinned libdragon SDK](../development.md#build-locally).
+ROM SHA-256 `668addfc1eb7fd77c457a0feb28a8b653cdcf8cda510c3e5450052d4f035a273`.
+
+### N64
+
+An NTSC N64 with an Expansion Pak and EverDrive-64 X7 booted the ROM
+from volatile USB after a 5.022-second power-off interval. The controller
+fixture supplied neutral input on ports 1 through 4. The cold batch
+completed all 375 rows with 187 exact matches, 108 timings in range,
+78 recorded observations, and the expected breakpoint. ID 139 recorded
+the usual EverDrive `VI_CONTROL = 0x00013002` difference.
+
+IDs 289–291 passed at boot and on targeted USB reruns. TagLo was
+`0x00010cc0` after the fresh fill, after the cached store, and after
+Hit Writeback D. The post-writeback DMA returned `0x71946a1d`.
+An uncached store then set backing RAM to `0x821b92f0`, and the
+cached line still read `0x71946a1d`. The same-index replacement
+preserved `0x821b92f0`. The control omitted Hit Writeback D and
+eviction wrote `0x71946a1d` over the external word.
+[Test schedule and standalone packet](../rsp.md#d-cache-hit-writeback-tag)
+
+### Emulator comparison
+
+Sealed Mupen v22 ran the same ROM. All three TagLo reads were zero.
+Both conflict arms read the external store through KSEG0 and left it
+in backing RAM after the replacement. The control therefore lacked
+the dirty eviction writeback observed on N64.
+
+### USB and optical verification
+
+The cold report sent 27,385 bytes in 0.144 seconds.
+Reruns of IDs 24, 524, and 289–291 returned complete batches. ID 24
+measured 130 Count in its 129–130 range. ID 524 recorded all four
+controllers. The three corrected 640×480 screenshots were checked
+against the corresponding USB reports.
+
+## D-cache Hit Writeback tag control
+
+The D-cache Hit Writeback tag control was integrated on top of
+`581acfe` and built with the [pinned libdragon SDK](../development.md#build-locally).
+ROM SHA-256 `f8fed4fa1e23ef15d66f6a04d6575514c3ffa7317c386c2cd162911ab5435b22`.
+
+### N64
+
+An NTSC N64 with an Expansion Pak and EverDrive-64 X7 booted the ROM
+from volatile USB after a 5.029-second power-off interval. The controller
+fixture supplied neutral input on ports 1 through 4. The cold batch
+completed all 373 rows with 185 exact matches, 108 timings in range,
+78 recorded observations, and the expected breakpoint. ID 139 recorded
+the usual EverDrive `VI_CONTROL = 0x00013002` difference.
+
+ID 289 passed at boot and on its targeted USB rerun. Both backing
+reads and the RSP DMA independently returned `0x719435b2` before
+Hit Writeback D and `0x71946a1d` afterward. The cached read returned
+`0x71946a1d` in both phases. TagLo, read after each DMA, was
+`0x00010cc0` in both phases.
+[Test schedule and standalone packet](../rsp.md#d-cache-hit-writeback-tag)
+
+### Emulator comparison
+
+Sealed Mupen v22 ran the same ROM. It read TagLo as zero in both
+phases and returned the new word in both backing reads and DMA
+payloads before writeback. The provisional cache model in the
+standalone comparison reported the physical tag with clean-state
+bits after writeback.
+
+### USB and optical verification
+
+The cold report sent 26,827 bytes in 0.129 seconds. Reruns of IDs 24,
+524, and 289 returned complete batches. ID 24 measured
+129 Count in its 129–130 range. ID 524 recorded all four
+controllers. The three corrected 640×480 screenshots were checked
+against the corresponding USB reports.
+
+## RSP-issued IMEM DMA alignment
+
+The RSP-issued IMEM DMA alignment tests were integrated on top of
+`9143aa8` and built with the [pinned libdragon SDK](../development.md#build-locally).
+ROM SHA-256 `174758dff5a5ec8da07126f957f7075776b607fc8cabff6f474f161a1edbfea0`.
+
+### N64
+
+An NTSC N64 with an Expansion Pak and EverDrive-64 X7 booted the ROM
+from volatile USB after a 5.025-second power-off interval. The controller
+fixture supplied neutral input on ports 1 through 4. The cold batch
+completed all 372 rows with 184 exact matches, 108 timings in range,
+78 recorded observations, and the expected breakpoint. ID 139 recorded
+the usual EverDrive `VI_CONTROL = 0x00013002` difference.
+
+All four alignment arms matched at boot and on targeted USB reruns.
+The payload at IMEM `0x13f0–0x13ff`, the eight guard bytes on either
+side, both aligned terminal cursors and drain status matched in
+each arm. [Test schedule and controls](../rsp.md#imem-dma-address-alignment)
+
+### Emulator comparison
+
+Sealed Mupen v22 ran the same ROM and passed all four alignment arms.
+The game trace that motivated the test used a provisional cooperative
+Mupen path.
+
+### USB and optical verification
+
+The cold report sent 26,449 bytes in 0.136 seconds. Reruns of IDs 24,
+524, and 285–288 returned complete batches. ID 24 measured
+130 Count in its 129–130 range. ID 524 recorded all four
+controllers. The three corrected 640×480 screenshots were checked
+against the corresponding USB reports.
+
+## Bracketed CPU cache and RSP DMA visibility
+
+The bracketed CPU cache and RSP DMA tests were integrated on top of
+`c84113b` and built with the [pinned libdragon SDK](../development.md#build-locally).
+ROM SHA-256 `7f7f53b0eefcfc8398dc42a35da5b76ce19e7d99f1334d7856c16bc957ed8b76`.
+
+### N64
+
+An NTSC N64 with an Expansion Pak and EverDrive-64 X7 booted the ROM
+from volatile USB after a 5.025-second power-off interval. The controller
+fixture supplied neutral input on ports 1 through 4. The cold batch
+completed all 368 rows with 180 exact matches, 108 timings in range,
+78 recorded observations, and the expected breakpoint. ID 139 recorded
+the usual EverDrive `VI_CONTROL = 0x00013002` difference.
+
+Tests 279–281 matched at boot and on their targeted USB reruns.
+Before target writeback, the cached-store arm read
+`719435b2 / 71946a1d / 719435b2` in KSEG1, KSEG0, KSEG1 order and
+copied `719435b2` to DMEM. After writeback, all four reads returned
+`71946a1d`. The uncached-store and neighboring-line controls also
+matched their exact expectations. [Test schedule and controls](../rsp.md#cpu-to-rsp-cache-publication)
+
+### Emulator comparison
+
+Sealed Mupen v22 ran the same Accu64 ROM. It read `71946a1d` from
+both KSEG1 reads, KSEG0 and the RSP DMA before and after writeback in
+all three arms. Both backing readbacks and the actual DMA therefore
+showed premature visibility in the cached-store arm.
+
+The stock-game ROM SHA-256 was
+`9bf6acefd2f1b7d5800801aefc083f07d70f5d996bf8ed5ecafb4ae08d25d20f`.
+Both captures used movie SHA-256
+`fe3d987e30aba49bd92f33962f2cde8955eb595b915cc8995b9dc3d0dd4153da`.
+The N64's post-controller bracket returned
+`400c400c / 400c0000 / 400c400c` with SP DMA busy. Mupen v22
+returned `400c0000` for all three reads. The two receipt SHA-256
+values were
+`a09d1b465ea2ec81b3febf8a6e70de1be1145066f611a8e6cdde125e94e46ea8`
+and `045fd31f9d708196105dac33d22c304f721fb4f1021ff2ca823133a951b2787c`,
+respectively. The game sample establishes CPU cache and backing RAM
+visibility at that point. The synthetic DMA is a separate measurement.
+
+### USB and optical verification
+
+The cold report sent 26,183 bytes in 0.133 seconds. Reruns of IDs 24,
+524, 279, 280, and 281 returned complete batches. ID 24 measured
+130 Count in its 129–130 range. ID 524 recorded all four
+controllers. All raw cache readbacks and the three corrected 640×480
+screenshots were checked against the corresponding USB reports.
+
+## Corrected active-IMEM DMA cursor tests
+
+The corrected active-IMEM tests were integrated on top of `a99a08b` and
+built with the [pinned libdragon SDK](../development.md#build-locally). ROM SHA-256
+`0168a3fd5c192122ae975da14c4404ff06acdb55f3a0682701802235f39d1e80`.
+
+### N64
+
+An NTSC N64 with an Expansion Pak and EverDrive-64 X7 booted the
+ROM from volatile USB after a 5.021-second power-off interval. The
+controller fixture supplied neutral input on ports 1 through 4. The
+cold batch completed all 368 rows with 180 exact matches, 108 timings
+in range, 78 observations, and the expected breakpoint. ID 139
+recorded the usual X7 `VI_CONTROL = 0x00013002` difference.
+
+The CPU primed the separate DMEM transfer and started the sampler.
+The RSP wrote SP_RD_LEN to launch the measured IMEM transfer. Both
+final cursors, the full payload and the untouched IMEM guards passed
+for all three arms at boot and on USB reruns.
+
+| Arm | Busy brackets on boot / rerun | Qualifying brackets on boot / rerun | Result |
+| --- | ---: | ---: | --- |
+| 282 short | 1 / 1 | 0 / 0 | Unobserved |
+| 283 long | 7 / 7 | 0 / 0 | Unobserved |
+| 284 boundary | 7 / 7 | 1 / 1 | Both matched |
+
+The boundary arm recorded DRAM `0x08a880` on both sides of MEM
+`0x1478` at boot and on rerun. Both BUSY reads were set. These
+addresses are 0x88 bytes past the respective starts `0x08a7f8`
+and `0x13f0`. The standalone physical witness at DRAM `0x33b900`
+and MEM `0x1cf8` used the same RSP launch and bracket schedule.
+[Test schedule and standalone evidence](../rsp.md#rsp-side-mem_addr-during-imem-dma)
+
+### Emulator comparison
+
+Sealed Mupen v22 ran the same qualified ROM. It recorded zero busy
+brackets in all three arms and passed the final controls.
+
+The pinned ares v15 runner timed out in the existing DAC checks on the
+full ROM. The diagnostic build with
+`ACCU64_SKIP_TESTS='412 413 414 415 416 417'` completed with SHA-256
+`ac6070910c5fd446f8a8033eab6a9de7377d9ba5096d763b3f61d1fc85cb87ee`.
+It recorded 23 busy brackets each in the long and boundary arms, zero
+qualifying brackets, and matching final cursors. The short arm
+recorded zero busy brackets.
+
+### USB and optical verification
+
+The cold report sent 26,128 bytes in 0.131 seconds. Reruns of IDs 24,
+524, 282, 283, and 284 returned complete batches. ID 24 measured
+129 Count within its 129–130 range. ID 524 recorded all four
+controllers. The raw RSP brackets and three corrected 640×480
+screenshots were checked against the corresponding USB reports.
+
+## CPU-to-RSP cache publication
+
+The CPU-to-RSP cache publication tests were integrated on top of `e33dff4`
+and built with the [pinned libdragon SDK](../development.md#build-locally). ROM SHA-256
+`e000f914d2f5cf918a1c0d7c8df73ec19db1cbb40bb429dabc61c546f34687c4`.
+
+### N64
+
+An NTSC N64 with an Expansion Pak booted the ROM from volatile memory
+on an EverDrive-64 X7 after 5.023 seconds powered off. The controller
+fixture supplied neutral input on ports 1 through 4. The cold batch
+completed all 365 rows with 180 exact matches, 108 timing results in
+range, 75 observations, and the expected breakpoint. ID 139 recorded
+the known X7 `VI_CONTROL = 0x00013002` difference.
+
+IDs 279–281 matched on the cold boot and on their targeted USB reruns.
+For the cached store, KSEG0 read `71946a1d` immediately. KSEG1 and the
+RSP DMA both read `719435b2` before the target writeback and `71946a1d`
+after it. The uncached store was immediately visible to DMA and left
+the primed KSEG0 value stale until invalidate. Writing back the
+neighboring line left the target's backing value and DMA payload old.
+[Observed words and controls](../rsp.md#cpu-to-rsp-cache-publication)
+
+### Same-ROM Mupen comparison
+
+The sealed Mupen v22 bundle from the game comparison ran the same
+Accu64 ROM. Its manifest SHA-256 was
+`bd30bf0f629868a59061119a2a4086c32cb35e03a88a73c04cc690d7b56501a3`.
+It returned `71946a1d` in all three views before and after writeback
+in every arm. It also returned that value after invalidation, including
+the neighboring-line control. The transfer payload guards and final
+cursor, length, and PC checks all passed.
+
+The separate game result recorded the backing alias only. Its N64 and
+Mupen receipt SHA-256 values were
+`328761ec663216c85921d6eb0e47c45c961020687d77e71cf3a598ee3c44efac` and
+`0f1131d9a4486b439b8011023f43c24797b265e2f3bc5b61ed47eef5d5a049cd`.
+
+### USB and optical verification
+
+The cold USB report sent 25,098 bytes in 0.123 seconds. Reruns of IDs 24,
+524, 279, 280 and 281 each returned a complete batch. ID 24 measured
+129 Count in its 129–130 range. ID 524 recorded all four controllers.
+The three corrected 640×480 screenshots decoded to the corresponding
+USB records for the batch 1 summary and first results page and the
+batch 2 timing detail.
+
+## Long SP DMA and COP1 timing
+
+The long SP DMA ROM was built with the [pinned libdragon SDK](../development.md#build-locally)
+from the Accu64 timing changes based on `3ec0294`. A clean rebuild
+reproduced the compressed ROM byte for byte. ROM SHA-256
+`49c3824f213611aadf81ef9007732caf58353d5fa3289b19601cd51f66e60cd6`.
+
+### N64
+
+The ROM was uploaded to volatile memory on an EverDrive-64 X7 connected
+to an NTSC N64 with an Expansion Pak. Two cold boots used an off interval
+of 5.030 seconds. The controller fixture supplied neutral input on
+ports 1 through 4.
+
+| Cold-boot result | Count |
+| --- | ---: |
+| Exact matches | 177 |
+| Exact differences | 1 |
+| Timing in range | 93 |
+| Observations recorded | 75 |
+| Observations missing | 0 |
+| Expected faults | 1 |
+| Other faults, skipped, or pending | 0 |
+
+Both cold boots completed all 347 rows. The EverDrive boot check (ID 139)
+recorded the known `VI_CONTROL = 0x00013002` difference. The expected
+CPU breakpoint, recovery sentinel, controller checks, PI address check,
+short SP DMA and final stride controls all completed. The relocated
+SDC1 clean-conflict arm stayed within its recalibrated band.
+[Boot checks](../boot.md) · [COP1 timing](../cpu.md) · [RSP controls](../rsp.md)
+
+### Long RSP DMA
+
+Both progress rows matched on two cold boots and three targeted USB
+reruns per bank after each boot. The table covers all eight independent
+launches per bank. The Count columns span the earliest opening to the
+latest closing timestamp. The data columns span the two DRAM cursor
+reads in each bracket after removing stride gaps.
+
+| Checkpoint, Count | DMEM bracket, Count | DMEM payload bytes | IMEM bracket, Count | IMEM payload bytes |
+| ---: | ---: | ---: | ---: | ---: |
+| 1,024 | 1,090–1,194 | 8,704–9,216 | 1,063–1,181 | 8,448–9,344 |
+| 6,144 | 6,149–6,211 | 50,944–51,448 | 6,149–6,212 | 51,192–52,088 |
+| 14,336 | 14,341–14,406 | 120,832–121,344 | 14,341–14,403 | 120,832–121,728 |
+| 22,528 | 22,534–22,599 | 190,472–191,112 | 22,534–22,599 | 190,472–191,752 |
+| Drained | 31,049–31,162 | 262,144 | 30,930–31,194 | 262,144 |
+
+All active brackets recorded BUSY at both status reads. Across the five
+checkpoints the CPU's five register reads took 57–102 Count per bracket.
+The RSP's early DMEM load returned the guard `0xae814acd` with
+`SP_STATUS = 0x04` on both sides. Both banks reached the terminal DRAM
+cursor and returned the full tagged final row. A pilot probe that added a
+CPU payload read spanned +1,114 to +30,805 Count on its first DMEM sample
+because that read waited for the transfer to complete. The main results
+retain each actual Count and MMIO read in the USB report.
+[Test schedules and diagnostics](../rsp.md#progressive-long-reads)
+
+### Same-ROM Mupen comparison
+
+The exact COP1-cache Mupen movie bundle, manifest SHA-256
+`bd30bf0f629868a59061119a2a4086c32cb35e03a88a73c04cc690d7b56501a3`,
+ran the same Accu64 ROM. At +1,099 Count for DMEM and +1,055 Count for
+IMEM it already reported cleared BUSY and the terminal cursor. The early
+DMEM load returned the final tag `0x684d1fb7` with BUSY clear on both
+sides. The terminal payload and address checks passed. The complete
+failure bitmaps were `0x6c` for DMEM and `0x4c` for IMEM.
+
+### USB and optical verification
+
+The screenshot boot sent 23,523 bytes of text in 0.108 seconds from
+the first bytes to the end marker. USB reruns of IDs 24 and 524 returned
+complete batches. ID 24 measured 130 Count against its 129–130 range.
+ID 524 recorded all four controllers. The six progress reruns returned
+complete batches and updated the selected row's raw trace.
+
+The three corrected 640×480 captures show the cold-boot summary and
+first results page from batch 1, and the ID 24 timing detail from batch 2.
+All three optical grids agreed with the corresponding USB report.

@@ -1,0 +1,2034 @@
+# RDP command fetch and completion qualification
+
+[Qualification overview](../qualification.md) · [Test documentation](../rdp.md)
+
+## Pending-wrap polling placement
+
+On an original NTSC N64, #1431's first live-linear visit reached the
+successor at 1,303,326–1,303,608 Count after release on the cold batch
+and 1,303,245–1,303,518 on warm `ALL`. Both runs still passed because
+the other visits overlapped the reference. The compiled poll repeatedly
+read the report's IRQ witness at `802610D0` and wrote a stack snapshot
+at `807F90D0`. The two addresses share data-cache index `10D0`.
+
+Moving the trial stack down by `0x120` bytes on the same ROM brought
+all eight live-linear visits into 1,233,793–1,234,447 Count. All 1,048
+verdicts matched by ID on both cold and warm batches. A separate
+observer that stopped reading the report on every poll eliminated the
+large outlier but moved four modes outside their calibrated timing
+bands. The placement fix keeps the original observer and puts the live
+trial outside its stack's data-cache indices.
+
+The original and displaced-stack ROMs used direct SummerCart64 launch,
+an Expansion Pak, four neutral controllers and libdragon `e356bf3f56f7`.
+The validation archive for the stack control
+`77a5671801648f3ade974c25dd3045366a0ed07abec9201524110483bbb61371`
+retains the two-instruction frame change and the raw packets. A fresh
+cold replay of `ffd68a8` also showed the slow live-linear visit and
+reported `MATCH`. Its previously archived `DIFFERENT 2` did
+not reproduce.
+
+With the placement fix applied to `fccd429`, all 40 arms from the
+cold and warm diagnostic packets passed the existing schedule, cursor,
+data and timing checks. The eight live-linear visits all reached the
+successor in 1,233,791–1,234,259 Count. Both full batches matched
+the `fccd429` baseline on all 1,047 verdicts. The raw export changed
+two instructions after the measurements. The uninstrumented ROM
+`3b231caebaf91c75d79872e235f0930e92c77ef542cf6ce2e968da5ea5019218`
+also matched every baseline verdict on an independent cold boot and
+warm `ALL`. The archive for ROM
+`cb54dacc7d3eb90dcd733e3e9a8c00d12e5c8230689bb4dba59e454d3d32df45`
+retains both ROMs, the full transcripts, the raw packets and the
+per-ID comparisons.
+
+### Rebasing and landing
+
+Separate direct SummerCart64 cold boots of main at `759f87d` and
+the rebased fix at `856af82` used the original NTSC N64 with Expansion
+Pak, four neutral controller responders and libdragon `e356bf3f56f7`.
+Each run completed the default startup suite, USB selections #24 and
+#524, and warm `ALL` without a reset.
+
+| ROM | SHA-256 |
+| --- | --- |
+| Main | `39cd423b8f9873613e99a9ead5bd9324e2da6012d0aa58ef91b584215d2ed2d3` |
+| Candidate | `f82745cc15b6415e6d1449d572c3d7e50584a6a20a5741a57cf950b817b90865` |
+
+On main, #1431 returned `DIFFERENT 2` in both full batches. The
+candidate matched #1431 in both batches. The other 1,047 verdicts
+matched by ID. Each candidate batch had 413 exact matches, 145
+timings within bounds, 280 observations, one expected fault and 209
+expected skips. The OBS capture helper exited before producing the
+first screenshot. The existing screenshots remain.
+
+A separate cold boot of the main ROM with post-measurement USB
+export captured the first live-linear visit at
+1,303,360–1,303,649 Count after release. That replay returned
+`MATCH`, so the raw packet does not identify the two checks
+behind the baseline's `DIFFERENT 2` verdict.
+
+The validation archive under the candidate ROM hash retains the ROMs,
+complete USB transcripts, the baseline diagnostic and the per-ID
+comparison.
+
+## Frozen END cursor retry
+
+Independent cold boots of main at `2765f1b` and the rebased candidate
+at `49aeb26` used libdragon `e356bf3f56f7`, the original NTSC N64 with
+Expansion Pak, direct SummerCart64 USB launch and four neutral controller
+responders. Each boot followed about 5.03 seconds powered off. Both ROMs
+completed the default startup batch, USB selections #24 and #524, and a
+warm `ALL` without a reset.
+
+| ROM | SHA-256 |
+| --- | --- |
+| Main | `a4233b577aa72c353b86e63367192bed1080216d362e64eb2cbae91aa3ae6273` |
+| Candidate | `652e269f587f708a57b60098271828df8cc4a2d0cb8ee58d885588930c2f35ab` |
+
+All 1,047 verdicts matched by ID in each cold and warm comparison. Each
+batch recorded 413 exact matches, 145 timings in bounds, 280 observations,
+one expected fault and 208 expected skips. #1144 passed in all four
+batches. The six earlier instrumented console misses were replayed
+through the candidate scorer. Each passed with the new CURRENT on
+retry and failed when the replay kept the old CURRENT.
+
+The validation archive under the candidate hash retains both ROMs, the
+complete USB transcripts, and the per-ID comparison. The OBS capture
+helper exited before producing the first screenshot.
+
+## Late FullSync after an acknowledged list
+
+Two cold direct SummerCart64 NTSC boots of standalone ROM
+`518b92d10bb14b9115e0f3e6770e19c1d0bb52c155b69b7141250142e66e3532`
+with libdragon `e356bf3f56f7` passed all 16 arms. The two lists
+contain 9 and 414 qwords, respectively. Each pair's final qword
+changes FullSync to TileSync by toggling one opcode bit.
+Both versions reached the same terminal CURRENT. Every TileSync
+arm retained raw MI.DP clear across 3,750,000 Count (80 ms).
+Settled STATUS was `080` for FullSync and `0A8` for TileSync.
+SP remained halted, and the recovery IRQ, ACK and data checks passed.
+
+| List | N64 END → terminal CURRENT | N64 END → raw MI.DP | Mupen64Plus END → raw MI.DP | ares END → raw MI.DP |
+| --- | ---: | ---: | ---: | ---: |
+| Short | −25…+276 | +53…+793 | −2…+92 | +27…+759 |
+| Mixed | +20,145…+20,500 | +21,245…+21,585 | +722…+904 | +6,165…+6,404 |
+
+All values are Count brackets from the measured FullSync arms.
+The second boot's IRQ brackets overlap the first boot's ranges
+for both profiles. In the mixed pair, the early N64 CURRENT was
+16–24 bytes past START with STATUS `1E8`. Mupen and ares had read
+960 and 240 bytes respectively, both at `168`. On the console,
+raw MI.DP followed terminal CURRENT by +780…+1,341 Count. The
+mixed TileSync reached END in +20,329…+20,566 Count.
+
+Pinned Mupen bundle `79439f6b` and ares executable `7e095cd1`
+passed all functional arms. The signed mixed-list END-to-IRQ
+deviations from the console ranges were −20,863…−20,341 Count
+for Mupen and −15,420…−14,841 for ares. The short-list envelopes
+overlap, although three individual Mupen brackets fall before
+the hardware range. The complete apertures, including negative
+lower bounds due to sampling, are retained.
+
+All 853 default outcomes matched by ID against `b877464`.
+The candidate's strict #1157 checker recorded the known
+−808-byte opening sample. The archived `33b2675` pre-change
+boot recorded the same cursor difference and the same active
+and idle Count brackets. Its default ROM, current main, and
+the candidate have identical loadable bytes apart from the
+displayed revision. The #1157 bound is unchanged.
+
+The separate parked SM64 comparison motivates the fixture. It
+observes a supplied range after a previous ACK. The live accepted
+range remains unobserved. Accu64 supplies private texture and
+framebuffer data and measures its own command lists. Raw captures,
+native packets and the default-suite comparison are in
+`Accu64Validation/runs/518b92d10bb14b9115e0f3e6770e19c1d0bb52c155b69b7141250142e66e3532/`.
+[Fixture and decoder](../rdp.md#late-fullsync-after-an-acknowledged-list)
+
+### Drained STATUS at the IRQ and after 80 ms
+
+Version 2 ROM
+`eaeb159a4e6b6b1b0363565a502aa72d6cd1666f51f7590f10c3ccc7641133f8`
+keeps both original authored lists and holds off ACK until
+80 ms after END. Two direct SummerCart64 cold boots passed all
+16 arms each. Both profiles reported STATUS `080` at the
+FullSync IRQ and at 80 ms. Both TileSync controls reached END,
+reported `0A8` at 80 ms and kept MI.DP clear. The checker
+scores these STATUS observations separately from the functional
+checks and the IRQ timing. An offline change to `0E0` in
+both FullSync snapshots failed only the STATUS checks.
+
+| Profile | N64 END → terminal CURRENT | N64 END → raw MI.DP | Mupen END → raw MI.DP | ares END → raw MI.DP |
+| --- | ---: | ---: | ---: | ---: |
+| Short | −25…+279 | +53…+791 | −2…+92 | +27…+759 |
+| Mixed | +20,228…+20,623 | +21,354…+21,601 | +718…+898 | +6,165…+6,421 |
+
+Both native builds pass the authored STATUS and data checks.
+Mixed raw MI.DP was 20,456–20,883 Count early in Mupen
+`a87f5782` and 14,933–15,436 early in ares `e747e7d4`.
+The second console boot passes the first boot's timing ranges.
+Version 1 packets and the original timing reference remain
+supported.
+
+The independently supplied parked range has a different STATUS
+result on the same ares build. It reaches CURRENT `001688` and
+asserts raw MI.DP at +5,201…+5,473 Count with STATUS `0E0`,
+which persists at 80 ms. The N64 and promoted Mupen report
+`080` at both samples. Their parked IRQ brackets are
++35,149…+35,418 and +29,501…+29,762 Count respectively.
+All three parked TileSync runs finish at CURRENT `001688`,
+STATUS `0A8` with raw MI.DP clear. The archive preserves the four
+parked receipts separately from the version 2 packets.
+
+All 853 default outcomes matched by ID against `d2fa27f`.
+The separate strict #1157 checker reproduced the known
+−808-byte opening sample on both ROMs. Both captures and
+their signed timing apertures are in the same archive.
+
+`Accu64Validation/runs/eaeb159a4e6b6b1b0363565a502aa72d6cd1666f51f7590f10c3ccc7641133f8/`
+
+## START/END ownership before the old FullSync IRQ
+
+Optional test #1163 used ROM
+`3b23bace946f0782294c463605ee200790bd28e73a80333343bd5178c08ed953`
+with libdragon `e356bf3f56f7`. Two independent cold direct SummerCart64 NTSC
+boots used an Expansion Pak and four neutral controllers. Each startup
+batch and targeted rerun passed all eight arms. All 32 trials retained
+the old color/depth hashes, all 32 successor pixels and both guards,
+and delivered two independently acknowledged raw DP edges.
+
+The old range was `270000…271D70`. All 16 early arms reported accepted
+START/END `273000/273028`, CURRENT `273000`, STATUS `160` or `168`, and
+raw MI.DP clear across the offer and snapshot. All 16 completed arms
+reported CURRENT `273028`, STATUS `0A8`, and old raw MI.DP pending.
+The earlier independent `3cb11ffd` cartridge measured `0E8` in its
+completed controls. The gate uses the ownership, DMA_BUSY and
+pending-range bits and retains the complete statuses.
+
+| VI | Old terminal CURRENT to early START/END offer | First successor advance observed to old raw DP | Successor END observed to old raw DP |
+| --- | ---: | ---: | ---: |
+| Blank | +52…+206 | +3,825…+3,951 | +3,730…+3,951 |
+| Visible | +52…+261 | +4,198…+4,395 | +4,198…+4,395 |
+
+All ranges are signed CPU Count apertures. Both MI reads around each
+qualifying successor cursor were clear. In six blank arms the first
+advance sampled `273018`. In the other ten early arms it sampled
+`273028`. This locates the sampled progress relative to the old
+interrupt and retains the aperture of each cursor read. The early
+post-ACK marker still held the sentinel before the END-only extension.
+The completed controls had already painted it. The separate final
+FullSync produced raw DP +71…+183 Count after its offer in the early
+arms and +49…+136 Count in the completed arms.
+
+On the exact new ROM, each pinned emulator failed the four early
+snapshots and passed the completed controls, both interrupts and
+the render checks. Mupen had already published MI.DP and CURRENT
+`273028` at the early offer. Ares reported old CURRENT `271D70` with
+STATUS `768` and raw MI.DP clear, then later showed successor END
+before the old interrupt. The provenance index retains the earlier
+independent ownership and chronology captures separately.
+
+[Fixture and decoder](../rdp.md#startend-ownership-before-the-old-fullsync-irq)
+
+### Post-ACK successor paint
+
+ROM `cc4d2f714013201959f0f01bd1c71e3afbc429035c0588ac4c74f35b93774ca3`
+passed all 32 arms over two cold direct SummerCart64 boots
+and targeted reruns. The 16 early arms reached successor
+END with raw MI.DP clear on both sides of CURRENT. After
+the old ACK, CURRENT stayed at successor END with STATUS
+`0C0` and marker `11231123` in every sampled aperture.
+The 16 completed controls reported STATUS `0A8` and marker
+`913F913F` in their first post-ACK sample. Every arm passed
+the second DP, acknowledgements, pixels and guard checks.
+
+| VI | Successor END observation to old raw DP | First to last pending sample after ACK |
+| --- | ---: | ---: |
+| H_START zero | +3,746…+3,931 Count | +4,000…+4,162 Count |
+| Visible | +4,205…+4,334 Count | +3,975…+4,161 Count |
+
+The observer stops after the sample that crosses the
+4,096-Count window. These intervals include polling
+apertures. The last unchanged sample gives a lower
+bound on pending paint. The later END extension and
+FullSync verify final paint.
+
+The earlier independent chronology ROM `2ecb140b` also
+observed successor END before old raw DP and held paint
+after ACK in all four early arms. On the new exact ROM,
+selected Mupen reported `0A8` and `913F913F` immediately
+after ACK in all four early arms and missed the quiet
+successor END witness. Both DP acknowledgements, the
+completed controls and the final pixels and guards passed.
+
+## Draw retirement with SP DMA released after terminal CURRENT
+
+Opt-in test #1162 used ROM
+`d8711368d2de9fdc9fe13d4f02a897bf27630339e0db5c025157e9a610400c1e`
+with libdragon `e356bf3f56f7`. Two independent cold SummerCart64
+direct NTSC boots used an Expansion Pak and four neutral controllers.
+Each initial batch and targeted repeat passed the functional and host
+timing checks. All 16 draw pairs qualified, eight for each VI aperture.
+MI.DP was clear on either side of both SP_STATUS writes, with SP still
+parked at terminal CURRENT. Active SP advanced 261…263 rows in
+blank and 320…345 rows in visible by its post-DP sample.
+
+The intervals below are CPU Count ticks, including the sampled
+edge apertures. Signed rows are paired on the same learned END
+schedule and order. The decoder retains absolute Count for every
+bracket and all intermediate END/CURRENT/STATUS/MI samples.
+
+| Aperture | Arm or difference | Final END → terminal CURRENT | Final END → raw DP | Terminal CURRENT → raw DP |
+| --- | --- | ---: | ---: | ---: |
+| Blank | active | 59,133…59,323 | 76,357…76,619 | 17,192…17,350 |
+| Blank | sham | 59,281…59,382 | 66,925…67,039 | 7,611…7,699 |
+| Blank | active minus sham | -188…+42 | +9,383…+9,692 | +9,507…+9,736 |
+| Visible | active | 74,131…74,535 | 97,162…98,195 | 22,709…24,056 |
+| Visible | sham | 73,949…74,525 | 82,534…83,110 | 8,500…8,653 |
+| Visible | active minus sham | -392…+586 | +14,358…+15,532 | +14,075…+15,556 |
+
+The early-release NOP tails included zero in every pair, spanning
+-345…+335 Count blank and -118…+537 visible. All color, depth,
+SP payload, guards and ACKs passed. The timing check uses
+post-fetch draw envelopes of +9,250…+10,000 blank and
++13,750…+16,000 visible, allowing at least 256 Count per side.
+The NOP allowance is ±600 Count and requires the interval to span zero.
+
+The pinned ares capture on the exact ROM qualified all four startup
+draw pairs, including 156…157 real SP rows, but every draw tail
+contrast included zero (envelope -88…+88 Count). The pinned Mupen
+capture stopped at the shared learned arm's SP progress guard.
+Those raw captures are retained separately from the hardware bounds.
+The regular option-off build retains the original CPU instruction
+section byte for byte. Its separate cold boot passed #1157’s existing
+timing checks in both the initial batch and targeted run.
+
+[Fixture and decoder](../rdp.md#draw-retirement-with-sp-dma-released-after-terminal-current)
+
+### Z-update control for post-fetch SP DMA
+
+The optional `ACCU64_RDP_LATE_SP=2` build ran as #1162 on ROM
+`f01125e2823081bda4dab71d3081261ef4bae1eba98cbb729a0129e890b30876`.
+Two cold direct SummerCart64 NTSC boots and their targeted reruns
+used an Expansion Pak, four neutral controllers and libdragon
+`e356bf3f56f7`. Every visit passed the late-release, SP payload,
+depth and color surface, guard and ACK checks. All eight blank
+comparisons met the within-mode CURRENT match at the END offers.
+Visible timing is observational. Three of the eight visible
+comparisons met that cursor match in both depth modes.
+
+The late-SP penalty is the active-minus-sham terminal-CURRENT to
+raw-MI.DP interval. All values are signed CPU Count brackets.
+
+| VI | Z update on | Z update off | On minus off |
+| --- | ---: | ---: | ---: |
+| Blank | +9,445…+9,712 | +6,445…+6,708 | +2,737…+3,236 |
+| Visible | +13,513…+15,206 | +9,667…+10,678 | +2,835…+5,496 |
+
+The NOP tail overlapped zero in all visits, spanning −85…+69
+blank and −118…+84 visible. The extended build allows +13,250…+16,000
+for its primary visible draw tail. The extra timing check requires
+at least one eligible blank interval and checks each eligible
+interaction within +2,400…+3,500 Count. Mode 1 keeps its original
+bands. With Z update off, the blank sham CURRENT could be up to
+1,120 bytes ahead of the Z-update-on sham before release. The
+contrast therefore includes the render and fetch history leading
+to release. The packet preserves absolute Count brackets and
+the separate final-END-to-CURRENT and final-END-to-DP contrasts.
+
+Selected ares passed the functional gates on the same ROM. Both
+strict blank interactions included zero, with a combined envelope
+of −110…+165 Count. Selected Mupen returned 0x80 from the learned
+SP progress check and yielded no qualifying interaction. The earlier
+`5d115390` research ROM independently provided two strict blank
+intervals of +2,734…+2,960 and +2,714…+2,941 Count.
+
+[Fixture and decoder](../rdp.md#optional-z-update-control)
+
+## Command fetch and raster work under matched-END SP DMA
+
+ID 1157 passed on two independent cold SummerCart64 direct
+boots and a targeted USB run after each boot. The N64 used an
+Expansion Pak, four neutral controller ports and libdragon
+e356bf3f56f7. The exact scoped FAST ROM SHA-256 is
+b02d32fc2492aa811356c90f03d4da1bc24412d5cca4161b7742fc75126fedef.
+The existing batch-skip option limited unrelated telemetry.
+All 64 measured arms and 16 learning runs matched their
+surface, SP DMA and IRQ acknowledgment controls.
+[Fixture and decoder](../rdp.md#command-fetch-and-raster-work-under-the-same-sp-dma)
+
+All learned replays started their END writes 4–6 Count after
+the recorded deadlines. Active and idle pre-write timestamps
+were within two Count. Both VI modes started at half-line 192.
+Each stream occupied 7,536 bytes and made nine END offers.
+The in-page 320-byte SP read started at physical 279400.
+
+The table gives active minus idle. Opening bytes use the
++256 Count sample, and the final cursor bytes use the first
+read after final END. Terminal fetch and raw DP are measured
+from each run's actual final END bracket. The tail has its own
+CURRENT-to-DP comparison.
+
+| VI | Workload | Opening CURRENT, bytes | Final-offer CURRENT, bytes | Terminal CURRENT, Count | Raw MI.DP, Count | Post-fetch tail, Count |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Blank | NOP | −728 to −648 | 0 | +372 to +480 | +362 to +442 | −102 to +54 |
+| Blank | Draw | −704 to −648 | −1,488 | +146,614 to +147,597 | +156,687 to +157,564 | +9,876 to +10,209 |
+| Visible | NOP | −664 to −568 | 0 | +560 to +685 | +561 to +655 | −116 to +85 |
+| Visible | Draw | −744 to −568 | −1,648 | +217,197 to +221,258 | +231,034 to +236,102 | +13,745 to +15,788 |
+
+The +256 Count aperture caught each NOP arm partway through
+the shared burst. It spanned +256 to +318 Count relative to
+the first END write bracket. The second aperture spanned
++512 to +587 Count across all arms and retained a −1,144
+to −904 byte lag. At DP the active draw arms had completed
+4,389–4,410 SP rows in blank and 5,294–5,384 in visible.
+The NOP arms had completed 1,142–1,143 and 1,072–1,074,
+respectively. Draw and NOP finish with verified surface
+hashes and different color/depth outcomes.
+
+The console calibration cart first sampled CURRENT too soon
+to see advance in the opening burst. It also observed 144–145
+Count of nominal cold learning-write lateness. The qualified
+cart retains that first sample, adds the two later apertures,
+and uses #1156's 256-Count nominal learning allowance.
+Matched replay lateness is checked separately. The host
+timing check uses rounded allowances around the signed bands.
+
+On the exact qualified ROM, selected ares v21 214dd02e
+passes the guest's functional row. Its opening and final
+cursor contrasts are zero and its raw DP contrasts include
+zero. Selected Mupen64Plus 4c5b7f3f reports flag 80
+because the SP DMA loop has finished before the expected
+observation. Its cursor and raw DP contrasts also miss
+the hardware timing check. Native RDRAM captures retain
+the full paired timing and SP records. This independent
+workload has its own hardware expectations.
+
+| Console capture | Raw wire SHA-256 |
+| --- | --- |
+| Cold A and USB selection | 297fd0a24690b431fbb53359ff1ac77ec0b8e5e0045fbce1725e77dca753bd36 |
+| Cold B and USB selection | 9ddd63da91ac5b56f25940a1834a9d848e4b6a5a37a0c26be2baa9fc158a3b54 |
+
+The archive indexed by the qualified ROM SHA-256 retains
+the exact ROM, raw wire, decoded intervals and emulator
+component receipts.
+
+## Mapped NOP fetch during a single SP read
+
+The two scoped cold boots of ROM
+`54a977dc8670642d9fd7aab5966d4ebe3681d7922d6a0c28162486cf5145b9bd`
+passed all 936 visits each. The setup was the original NTSC N64 with an
+Expansion Pak, direct SummerCart64 USB launch, four neutral controller
+responders and libdragon `e356bf3f56f7`. Both boots measured 5.030 s
+with the relay off. Each pre-FullSync raw MI.DP sample was clear.
+The separate FullSync published DP, the guest acknowledged DP and
+each active SP BREAK independently, and the command, source, DMEM
+and guard checks passed.
+
+The single-read milestone sweep used a first END nominally 96 Count
+before SP release. The table pools the actual release-relative read
+brackets where each cursor value was returned. The +320 row includes
+the early apertures through the nominal +52 visit.
+
+| SP_DRAM_ADDR relative to source | H_START zero | Visible H_START |
+| --- | ---: | ---: |
+| +128 bytes | +15…+42 Count | +12…+37 Count |
+| +256 bytes | +30…+57 Count | +27…+51 Count |
+| +320 bytes | +42…+64 Count | +40…+67 Count |
+
+The separately sampled RD_LEN returned `0B8`, `038` and finally
+`FF8`. At the nominal +16 cut, STATUS showed BUSY and the independent
+tag loads started as early as +12 Count. They returned all three new
+tags with closing bounds up to +82 Count. The wider CPU DMEM reads
+include the DMA drain. Separate CURRENT reads at the nominal +32,
++48 and +64 cuts still saw +480 bytes with H_START zero and +400
+bytes with H_START visible. By the nominal +96 cut they reached
++560…+632 and +448…+456 bytes, respectively.
+
+| Matched CURRENT pair | H_START zero | Visible H_START |
+| --- | ---: | ---: |
+| N64 single, END −96 and sample +256 after END | −160 bytes | −160 bytes |
+| N64 single, END −96 and sample +512 after END | 0 bytes | 0 bytes |
+| N64 repeated, END +192 and sample +512 after END | −904 bytes | −984 bytes |
+| Selected ares and Mupen, corresponding pairs | 0 bytes | 0 bytes |
+| Detached ares grant trial, single | −152…−144 bytes | −144…−64 bytes |
+| Detached ares grant trial, repeated | −584 bytes | −584…−568 bytes |
+
+Each difference is active minus parked across intersecting apertures.
+The scored single pair offered END −98…−92 Count from actual release
+and sampled at +254…+272 Count from END. The scored repeated pair
+offered END +190…+196 Count from release and sampled at
++510…+527 Count from END. The probe retains each write and read
+bracket and the separate raw SP, DP and ACK controls. The selected ares build exposed live SP
+progress but failed the DPC timing score. Selected Mupen also
+missed live SP progress. Both references passed all 936 functional
+visits. The opt-in grant trial restores part of the early lag and
+still misses the repeated margin.
+
+The archive is indexed by the scoped ROM hash. It contains the USB
+transcripts, packet verifier, initial coarser scout, and pinned
+native packets. The native startup selects #1507 directly. The
+archive records that ROM and the separate launch-only change.
+
+| Direct cold boot | RAW 1507 SHA-256 |
+| --- | --- |
+| A | `4e342f6c29a4149030f8ed311ad2382c3fd92a4c710d9b3063fa59ded45cf20d` |
+| B | `79660a716a79c1b1fa75c991ac81f4863d75d4879c5f8741667ab66a966b9f40` |
+
+The landing check compared the cold default ROM from main
+`c76ac31` with ROM
+`d4059032db15f0e1d0baad7064209669345b57697357a74022b40b6ea6ca6db0`.
+The candidate matched all 1,049 existing verdicts by ID on cold
+startup, two warm `ALL` runs, and `SHUFFLE 1`, `SHUFFLE 3735928559`
+and `SHUFFLE 1`. In each batch, #1507 reported its expected on-demand
+skip. The landing archive retains both full transcripts and the
+comparison by ID. The scoped and default candidate images agree in
+all allocated bytes apart from the displayed Git revision.
+
+[Fixture and decoder](../rdp.md#mapped-nop-fetch-during-a-single-sp-read)
+
+## Paced DPC cursor visits and in-flight surfaces
+
+Two independent cold NTSC N64 boots used SummerCart64 direct boot,
+an Expansion Pak and libdragon `e356bf3f56f7`. ROM
+`4c9fa38574289127374e4793171ec30f3cc0210f6ef5c1b149d29d1bc6c4b929`
+completed 48 measured arms and four warmups. The command checksum
+`C29D9EA7`, physical buffer addresses, terminal color/depth hashes,
+guards and DP acknowledgment match the original paced fetch fixture.
+[Fixture and decoder](../rdp.md#first-sampled-cursor-visits-and-in-flight-surfaces)
+
+The table gives paired visible-minus-blank Count relative to actual
+final END in the color/depth readout arm. Both ends of each timing
+bracket contribute to the signed contrast.
+
+| Landmark | Halfline 192 | Halfline 416 |
+| --- | ---: | ---: |
+| Group 8 | +33,577 to +34,646 | +22,081 to +22,788 |
+| First cyan triangle | +53,983 to +54,912 | +42,642 to +43,455 |
+| First cyan group | +56,404 to +57,383 | +45,064 to +45,872 |
+| Group 20 | +78,444 to +80,046 | +78,195 to +78,986 |
+| Terminal CURRENT | +97,620 to +99,113 | +97,166 to +97,884 |
+| Raw MI.DP | +100,105 to +101,629 | +99,567 to +100,386 |
+
+The surface-read arm brackets the crossings within 96–103 Count.
+21 of 80 observations read CURRENT exactly at the landmark.
+The other observations keep the overshoot. Cursor-only brackets
+span 96–210 Count with 19 of 80 exact observations. The raw
+snapshots preserve STATUS, END and MI before and after each
+readout. For example, the group 8 sample first reads 24 bytes
+past the landmark, with STATUS `160` or `168` and raw DP clear.
+
+The group 8 reads saw two yellow and two clear footprints.
+At the first cyan triangle, just one of the two cyan footprints
+had changed. The other had changed by the first cyan group.
+Subsequent visits show depth changes while the colors stay fixed.
+At terminal CURRENT the colors have all been written and raw DP
+is still clear. From terminal CURRENT to raw DP, blank takes
++16,877 to +17,153 Count and visible takes +19,350 to +19,704
+in the surface-read arm.
+
+The eight surface reads occupy 211–352 Count. The cursor-only
+aperture occupies 4–37. At halfline 416, adding surface reads
+moves raw DP by +456 to +1,345 Count in blank and +163 to +1,073
+in visible. At halfline 192, the cursor-only control reproducibly
+spans a much wider range across reciprocal visits. The signed
+surface-minus-cursor raw DP bands there are −95,376 to +518 in
+blank and −110,601 to +549 in visible. The three sampling
+schedules keep their own timing ranges.
+
+On the exact ROM, selected ares v21 `214dd02e` and Mupen64Plus v29
+`171dd570` pass completion and surface guards. Both put zero inside
+the visible-minus-blank terminal CURRENT and raw DP bands.
+In ares, some landmark reads still see the clear color after
+the N64 has drawn, and the depth progression differs. Mupen
+already sees both cyan footprints at the first cyan landmark
+and reports raw DP pending by its terminal landmark read.
+Both miss the qualified landmark check.
+
+| Raw packet | SHA-256 |
+| --- | --- |
+| N64 A | `10933a46ec5563b2bc85328da7f5bc688be767b774058679c567f220286f9f1e` |
+| N64 B | `d84ddc87e9e2f7d0ed77bb03bff279680f6851e4b5a0dc73a395c7635fa20508` |
+| ares v21 | `a6973ef6eeba628ee1dd616792cf652b18316a7dd530e190f4f342283836c285` |
+| Mupen64Plus v29 | `cc1b44dddea2cf8c95a34d15440766a5e7f29363024bddcf0f1560512bb7028d` |
+
+The archive indexed by the ROM SHA-256 keeps the wire captures,
+decoded observations and component receipts.
+
+## VI scanout and the post-END fetch cursor
+
+Two independent cold NTSC N64 boots with an Expansion Pak and
+EverDrive-64 X7 ran standalone ROM
+`075228d8295d045db91e76368e4e138d89dbf1b8733daba499b9f7d8fd741ef6`
+with libdragon `e356bf3f56f7`. All 32 measured arms and four
+warmups passed. All four packets agreed on the color and depth
+hashes `3F4095F7` and `63A6B4A5`, the four sampled colors and
+depths, untouched guards, terminal CURRENT and DP acknowledgment.
+[Fixture and decoder](../rdp.md#vi-scanout-and-the-post-end-fetch-cursor)
+
+At all three post-END cuts on both boots, END was the offered
+address and raw MI.DP was clear. The table compares paired
+arms of an identical 17,904-byte list. Positive unread bytes
+mean CURRENT was behind in the visible arm.
+
+| Launch halfline | Cut after final END (Count) | Blank unread bytes | Visible unread bytes | Visible minus blank bytes |
+| ---: | --- | ---: | ---: | ---: |
+| 192 | Immediate | 12,928 | 13,568 | +640 |
+| 192 | +65,536 | 11,280 | 12,048 | +768 |
+| 192 | +147,456 | 9,472 | 10,400 | +928 |
+| 416 | Immediate | 12,928 | 13,328 | +400 |
+| 416 | +65,536 | 11,280 | 11,888 | +608 |
+| 416 | +147,456 | 9,472 | 10,240 | +768 |
+
+The paired visible-minus-blank offer brackets cover −63 to +67
+Count across all 26 writes. On the same clock relative to final
+END, the paired delayed read brackets differ by −65 to +67 Count.
+CURRENT, END, STATUS, MI and VI_CURRENT are sequential reads. The
+full packet preserves their surrounding Count reads and each
+individual END write.
+
+| Launch halfline | Final END to terminal CURRENT | Final END to raw DP | Terminal CURRENT to raw DP |
+| ---: | ---: | ---: | ---: |
+| 192 | +99,355 to +100,746 | +101,726 to +103,075 | +2,270 to +2,498 |
+| 416 | +99,941 to +101,017 | +102,413 to +103,265 | +2,203 to +2,523 |
+
+The timing table reports signed visible-minus-blank Count
+intervals bracketed by the CPU. The scanout check requires the
+delayed cuts to precede raw DP in both modes and retain more unread
+bytes with scanout. Final END to terminal CURRENT and final END
+to raw DP must both increase. The magnitudes remain measurements.
+
+Selected Mupen64Plus v29 `171dd570` shows CURRENT at END in all
+post-END cuts. Selected ares v21 `214dd02e` retains 11,120, 8,912
+and 6,624 unread bytes at the three cuts in both modes and at
+both launch phases. Both pass the functional check and miss
+the paired scanout checks.
+
+| Raw packet | SHA-256 |
+| --- | --- |
+| N64 A | `589d1a21549cd94830f496a5740054f61e9409b29c30b09de6da08efc87621f3` |
+| N64 B | `bf5760ac400be1733e96990c461fa8280762635571e3288e26a8beb636fc27df` |
+| Mupen64Plus | `0436318ea70649ccc4b0c60b326d769825d8b8706d34633c80a18334a677ca1d` |
+| ares | `59dd76ff2dbc1c3bf5d1c315c28afb626c222d98bd9e39c4eba0b7448281f2d0` |
+
+The validation archive is indexed by the standalone ROM SHA-256.
+
+## RDP range handoff after upper fetch
+
+Two independent cold NTSC N64 boots with an Expansion Pak and
+EverDrive-64 X7 ran standalone ROM
+`933b5480ba0cc5a01ef281dd121b93cafe5649ef5a717cd99e31e5a34a5edfdb`
+with libdragon `e356bf3f56f7`. All 24 trials passed the
+handoff, surface, guard and interrupt checks. The upper list
+runs one opaque 304×208 primitive after PipeSync and fetches
+eight trailing NOPs. The successor draws a separate 24×8
+marker before FullSync. [Fixture and decoder](../rdp.md#rsp-range-handoff-after-upper-fetch-with-paint-outstanding)
+
+Across the eight live-wrap trials, the RSP saw CURRENT at the
+upper END `0230F8` and STATUS `0E0` or `0E8` before the offer.
+After a lower START write, it still saw CURRENT and END
+`0230F8` with START_VALID set. After the END write, its snapshot
+was START/END/CURRENT `022800/0228B8/022800`, STATUS `1E0`
+or `1E8`, with both pending bits clear. The CPU first saw
+successor CURRENT at `022800` or `0228A0`, with the old first
+row red, its last-row marker still grey, the successor marker
+grey and raw MI.DP clear.
+
+The END-only arm also accepted fetch while the old last-row
+marker was grey and kept START unchanged. The drained control
+verified the old FullSync and ACK before the offer. Its
+post-START snapshot was `480` and its post-END snapshot `1A8`
+with CURRENT at the lower START. Both controls reached the
+same final color hash `5DBAE145`, red and blue markers,
+terminal CURRENT and fresh raw DP as the live wrap.
+
+| Arm | Offer to first successor CURRENT | Offer to old last-row pixel | Offer to successor pixel | Offer to raw MI.DP |
+| --- | ---: | ---: | ---: | ---: |
+| Live wrap | −501 to +501 | +264,033 to +265,540 | +265,181 to +266,652 | +265,354 to +266,880 |
+| Drained wrap | −459 to +218 | −1,524 to −579 | +655 to +1,428 | +671 to +1,659 |
+| Live END-only | −302 to +363 | +264,389 to +265,355 | +265,518 to +266,643 | +265,674 to +266,870 |
+
+Values are signed Count bounds from CPU sampling apertures.
+Intervals that straddle zero have overlapping offer and first
+cursor samples. The ordering check uses the RSP snapshots
+and requires an early observed successor cursor and old marker
+still grey in the live arms. Numeric timing remains telemetry.
+The #1151 wrap holds both pending bits while upper command
+bytes remain unread. This fixture starts its offer at upper END.
+[Related #1151 qualification](graphics-scheduling.md#graphics-renderer-tail-timing)
+
+Selected ares `214dd02e` and Mupen64Plus `171dd570` complete
+all 12 arms and match all terminal surfaces. ares live wrap
+keeps CURRENT at upper END with STATUS `7E8` after the END offer
+and admits the lower range +140,579 to +141,241 Count later.
+Selected Mupen64Plus admits it promptly and exposes both old
+markers as red before the offer.
+
+The exact opt-in retained core `461665ae` with Angrylion
+`5b1d4a41` first shows lower CURRENT `022800`. At cutoff,
+it republishes old CURRENT `0230F8`, STATUS `0A8`, with
+the lower marker grey and no raw DP. Controls after that arm
+are unobserved. A source-matched paint-owner rebuild
+`7f17e4ae` gives a byte-identical packet with its switch off.
+Switch on keeps the old CURRENT and both pending bits with
+STATUS `6A8`, then completes all 12 arms. Live wrap
+admission is +143,378 to +144,313 Count from offer and the
+old framebuffer was already published at offer in this build.
+The switch repairs eventual service and leaves the physical
+early-admission witness unmet.
+
+| Raw packet | SHA-256 |
+| --- | --- |
+| N64 A | `a3fa3944bb994df1f2714fbef65259903c2bd8dbf209a5436cb0d8541ce7bd0f` |
+| N64 B | `8f49abd2e5f1aa356c8738aa7d91a65643f50c5e56e40e4d690ad29d304ed564` |
+| ares | `de2644e6c0358d09c1031ad4c080ca1f19fa2f1a25133474037178da4bb5ff49` |
+| Mupen64Plus | `b9ab3c78be9fb090f59b778a74bdcdbb741f2d66ccd9785dfcd94436fc5fee32` |
+| Retained and source-matched switch-off | `7023e55a4ba796ec48b6ce0363d3928b9f4952004e49cebd5a0d6d0304b84890` |
+| Source-matched switch-on | `e3f0e23279fad6fbf048a52ddf4182c159489bfb479fc729970a13f6f72d40cf` |
+
+The validation archive is indexed by the standalone ROM SHA-256.
+
+## Short single-row SP DMA at matched END deadlines
+
+ID 1156 matched all 64 active/idle pairs on two independent
+cold NTSC N64 boots and their dedicated USB selections.
+The ROM SHA-256 is
+`9f714b322307220664f7edf04b369359a4fedc71174d803006efdef4d801805a`.
+The console used libdragon `e356bf3f56f7`, Expansion Pak,
+EverDrive-64 X7 and four neutral controllers. The existing
+#1154 control matched in the cold and targeted batches.
+[Fixture](../rdp.md#short-single-row-sp-dma-at-matched-end-deadlines)
+
+Every launch was at VI half-line 192 with AI idle. Blank
+and visible used the same RGBA16 mode and origin with
+H_START either zero or `006C02EC`. The idle END writes
+began 4 to 6
+Count after the paired active pre-write samples. At least
+455 SP rows remained immediately after DP ACK in every active
+arm. Each direction passed its payload, guard, final cursor,
+LEN and raw SP/ACK checks. Every draw reproduced the full
+color/depth hashes `438D4965/16F0EEC5` and both surface guards.
+
+Cursor differences are taken immediately after the last
+END write. Timing differences are active minus idle-SP
+and use each run's last END bracket as its clock origin.
+Rows count completed descriptors by the final offer.
+
+| DMA | VI | Final cursor, bytes | Terminal CURRENT, Count | First raw MI.DP, Count | Completed rows |
+| --- | --- | ---: | ---: | ---: | ---: |
+| 320-byte read | blank | −1,704 | +146,269 to +148,228 | +156,162 to +158,257 | 1,015 to 1,019 |
+| 320-byte read | visible | −1,464 | +226,995 to +232,435 | +241,448 to +247,713 | 902 to 906 |
+| 320-byte seam read | blank | −1,704 | +165,152 to +166,278 | +176,124 to +177,384 | 954 to 961 |
+| 320-byte seam read | visible | −1,864 to −1,624 | +245,055 to +248,160 | +260,587 to +264,189 | 847 to 854 |
+| 176-byte write | blank | −1,464 | +119,921 to +121,239 | +127,548 to +128,822 | 1,638 to 1,642 |
+| 176-byte write | visible | −1,464 | +188,785 to +191,630 | +201,031 to +203,909 | 1,470 to 1,482 |
+| 8-byte write | blank | −560 | +34,860 to +35,526 | +37,161 to +37,742 | 2,982 to 3,011 |
+| 8-byte write | visible | −800 to −560 | +48,525 to +49,863 | +51,653 to +52,991 | 2,598 to 2,622 |
+
+The extra raw DP delay with scanout enabled, after
+subtracting the corresponding blank active/idle contrast,
+was +83,914 to +89,521 Count for the in-page read,
++83,203 to +88,065 for the seam read, +72,568 to +75,536
+for the 176-byte write and +14,194 to +15,345 for the
+8-byte write. The signed reports retain the independently
+bracketed terminal CURRENT, raw DP and their tail.
+
+The fixture scores final post-write CURRENT within a
+480-byte allowance of the calibrated signed difference.
+It scores terminal CURRENT and raw DP against their own
+rounded centers with 10% allowance for this geometry.
+The earlier #1154 and q1701 emulator receipts motivate the
+short descriptors. They use separate cartridges and workloads.
+
+Both 813-row cold batches and their USB selections reproduced
+every prior outcome, including the known X7 #139 difference.
+All eight diagnostic build combinations compiled within the
+4 MiB budget. The host suite ran 75 tests with three skips
+and no failures. Qualification used raw USB.
+
+| Evidence | SHA-256 |
+| --- | --- |
+| Cold boot A and USB selections | `70c8b7ff9b6895e7c8f01be79ba41342dfafa9ca47298cbf090ee0f3148ae7ed` |
+| Cold boot B and USB selections | `268fdbd1f66342c8ca03059a97c98bffcfb7a8d1d78c840fae6a0d1436577a1d` |
+| Calibration boot and USB selections | `9c120fc91510a4fe8ff084675fc1bfb45825b0e9c8041b48306f56c9d36caf1b` |
+| q1701 ares SP descriptor census | `89bf0214e04d275821299e714bde3d6a8f7ab5c424374d9e2db0e1d60b4b1cda` |
+| #1154 ares composition comparison | `ba4ac69176dfc20cc7c28f68febd311a1044c27a95dbb0dc235acdd841ecd851` |
+
+The exact ROM, verified brackets and raw captures are
+archived by ROM SHA-256 under `Accu64Validation/runs`.
+
+## Raw DP timing after a drained ring restart
+
+The #1155 extension matched on two independent NTSC N64
+cold boots and their targeted USB reruns. All 16 restart
+trials passed the original latch, CURRENT, marker, guard
+and ACK checks and the new timing score. The ROM SHA-256
+is `73290fc060a177ed952131d1c8e61870e117607b709a6ea1f49e03cd0110c9bb`.
+The captures used libdragon `e356bf3f56f7`, Expansion Pak,
+EverDrive-64 X7 and four neutral controllers.
+[Fixture](../rdp.md#drained-whole-command-ring-restart)
+
+The successor's signed END-to-raw-DP bracket must fit
+inside +88 through +192 CPU Count. The range covers the
+original hardware observations and the wider reused-START
+aperture on this build. The prior list's completion remains
+a functional control. The trace preserves signed CURRENT-to-DP
+intervals for each reciprocal trial with the same observer.
+
+| Successor | END to CURRENT | END to raw MI.DP | CURRENT to raw MI.DP |
+| --- | ---: | ---: | ---: |
+| N64 reused START | −4 to +109 | +109 to +177 | +4 to +177 |
+| N64 lower START | −4 to +109 | +124 to +152 | +19 to +152 |
+| Mupen v27 posted SI, prior ROM | −4 to +57 | −4 to +62 | −57 to +62 |
+| Mupen v27 retained renderer, prior ROM | −4 to +57 | −4 to +62 | −57 to +62 |
+
+The two Mupen rows come from the pinned `4B99E856…`
+offline receipt. Both recorded MATCH on that ROM. The
+new timing comparison applied retrospectively flags all
+four successor samples in each variant and yields
+`0xF0` with the functional bits clear. The original
+intervals include the guest's polling aperture.
+
+Both 811-row cold batches reproduced prior outcomes,
+including the known X7 #139 difference. The host suite
+ran 75 tests with three skips and no failures. All eight
+build configurations compiled. Qualification used raw USB.
+
+| Evidence | SHA-256 |
+| --- | --- |
+| Cold boot A and USB selections | `089e96007fea35cdf6cf11764e0982a86fa573bdaa1912f40fd1ba70ddaa02c8` |
+| Cold boot B and USB selections | `9fa3c8023775c53e170485e5583caec93c971a45d00f92fbb61536c48a3cd2bc` |
+| Offline Mupen comparison | `24c6ffcecdc08de328c30cec0a944e8e575866a3932d7c5190f86598f6cdbde0` |
+
+The exact ROM, raw captures and timing verifier are
+archived by ROM SHA-256 under `Accu64Validation/runs`.
+
+## Drained whole-command ring restart
+
+ID 1155 passed all 16 reciprocal pairs across the same two
+cold boots and their USB reruns. The long primary consumed
+312 bytes from `270000` or `270800` and was acknowledged.
+The successor used `270000` to `270038` in both arms.
+The newly latched START initially coexisted with the old
+END and CURRENT. The post-END snapshot read CURRENT at
+`270038` and STATUS `0E8` with raw MI.DP clear in every
+successor. Each successor later raised and acknowledged
+its own raw MI.DP.
+[Fixture](../rdp.md#drained-whole-command-ring-restart)
+
+| Successor | END write to terminal CURRENT, Count | END write to raw MI.DP, Count |
+| --- | ---: | ---: |
+| Reused START | −4 to +109 | +109 to +159 |
+| Disjoint lower START | −4 to +109 | +124 to +152 |
+
+The CURRENT lower bracket can fall inside the END write
+aperture. The first range painted `07C107C1` and left the
+new marker `22232223`. The successor retained the first
+marker and painted `F801F801`. The surface guard stayed
+`716D9BC3`. The captured q6 renderer comparison motivated
+this new whole-command case and is archived separately
+from the independent hardware result.
+
+Both 811-row batches reproduced every prior outcome,
+including the known X7 #139 difference. The test catalog
+gained a report page. One map snapshot moved to the existing
+deferred allocation and the large SP I/O trace now allocates
+after earlier timing tests. The pilot with early allocation
+skipped #1036, and the intervening build affected #1153's
+cached shadow timing. One intervening cold boot also recorded
+`00010022` at #551. The final catalog passed #551, #1034,
+#1036, #1153 and #1154 on both cold boots and retained all
+780 SP I/O records. All eight build configurations and the
+75-test host suite passed, with three host skips. Qualification
+used raw USB.
+
+| Evidence | SHA-256 |
+| --- | --- |
+| Final cold boot A with USB selections | `e9cf26c2b404c2527fbf7f72c1437d3f76d6d4b19884695baf9285eaf87bad19` |
+| Final cold boot B with USB selections | `b6083d907c1ece2f7a5d92739a6e2202f0c866595760989326f132290c4fd516` |
+| Cached Cause calibration wire | `4dcb85eed1ffc4bff1ae10094481011e8b7be5b42d2f71c1ea2dd3ea7edbe68a` |
+| Motivating #1154 Mupen receipt | `dcbcac6afdd25ea4eda98e295669dc9989f588b3eefe3e505026df85b1778867` |
+| Motivating retained renderer receipt | `c5531187889f4c939a718b7ddecbfc0691974f8c2f312d115cc5b0d92ed12407` |
+
+The exact ROM, raw wire captures, pilot runs and signed
+verifier output are archived under the final ROM SHA-256
+in `Accu64Validation/runs`.
+
+## Short SP DMA at matched END deadlines
+
+ID 1154 matched all 32 trials on two independent cold NTSC N64
+boots and their targeted USB reruns. The ROM SHA-256 is
+`5baf7131931db13a07d92e90c19a86660a303b953a8d9917875c85ca8c52948f`.
+The capture used libdragon `e356bf3f56f7`, Expansion Pak,
+EverDrive-64 X7 and four neutral controllers.
+[Fixture](../rdp.md#short-sp-dma-at-matched-end-deadlines)
+
+The idle-SP replay reached each learned pre-write timestamp
+4–6 Count after the paired active arm. Active writes began
+4–43 Count after their nominal targets. The final-END write
+brackets gave active minus idle of −9 to −1 Count. The SP still
+had 630–632 read-only or 604–606 read/write rounds left at the
+final offer. Both DMA payloads, end cursors, raw MI acknowledgement
+and guards passed. The complete color/depth hashes were
+`438D4965/16F0EEC5` in every draw arm.
+
+The table gives signed active-minus-idle Count bounds. Each
+arm uses its own final END write bracket as the origin.
+
+| Draw order and SP traffic | Terminal CURRENT | First raw MI.DP |
+| --- | ---: | ---: |
+| Original, read-only | +112,783 to +112,999 | +112,851 to +112,999 |
+| Original, read/write | +111,522 to +111,966 | +111,559 to +111,900 |
+| Reversed, read/write | +111,836 to +112,166 | +111,858 to +112,114 |
+| Reversed, read-only | +112,324 to +112,683 | +112,377 to +112,616 |
+
+The extra time is already visible at terminal CURRENT. The
+separate timing gates allow +100,000 to +125,000 Count for
+each contrast. The USB records retain absolute brackets,
+launch-relative differences, and both endpoints of every
+END write. The motivating ares v20 receipt relates to the
+longer q2755 research workload on cartridge `D79FC192…`.
+Its matched raw DP difference was −817 to −748 Count
+against +105,337 to +106,183 Count on that workload's N64.
+Those figures were compared separately from this qualification.
+
+An intermediate build exposed a late first #1153 bulk snapshot
+with cold observer code. The final build caches Count and poll
+bookkeeping during the wait and schedules that first snapshot
+earlier. The END targets and checks are the same. #1153 and all
+prior batch outcomes repeated on both final boots. The known
+X7 #139 result was retained. All eight build configurations
+and the host suite passed, with 75 host tests and three skips.
+The calibration boot and both intermediate runs are archived
+with the final captures.
+
+| Evidence | SHA-256 |
+| --- | --- |
+| Cold boot A USB wire, including both selections | `b31d091738f9986d5e64f96ec1bcac9fb510cfd17cb334aa575279abde43c823` |
+| Cold boot B USB wire, including both selections | `9a94292e014f274c4c02eca6f8143b9c24a54cd90d3bc69aed3661eacfaee49f` |
+| Motivating ares v20 comparison | `f6ee7ac78d2ddc46a36525ee96280e98c0044e82070c7d07491d032a677e8058` |
+
+The ROM, raw captures and signed verifier output are archived by
+ROM SHA-256 under `Accu64Validation/runs`.
+
+## DPC command admission during the bandwidth window
+
+The extended #1023 passed two independent cold NTSC N64 boots
+and a targeted USB rerun after each boot. The exact scored ROM
+SHA-256 is `3c2da6c7572f0eb54de5a84f1bb4568e9855f24271dce89cfea2030534f07fb5`.
+The console used libdragon `e356bf3f56f7`, Expansion Pak,
+EverDrive-64 X7 and four neutral controllers. The four batches
+each ran the original 12 bandwidth trials and four additional
+observer trials. The existing CPU checksum, SP cursor and
+transfer arithmetic, final DMEM payload, framebuffer and DP
+acknowledgement checks passed.
+[Fixture](../rsp.md#dpc-command-admission-during-the-bandwidth-window)
+
+The archived `bb5c1727…` ROM observed CURRENT at START with
+STATUS `1A8` in all 32 SP-active edges and CURRENT at END with
+STATUS `068` in all 16 SP-idle edges across its two cold boots.
+Calibration of the new build observed a fetched prefix of
+`+0x50` or `+0xA0` while SP was busy. The scored build accepts
+an aligned cursor inside the submitted range with DMA_BUSY set
+and MI.DP clear for each active window edge. The idle control
+requires terminal CURRENT, clear DMA_BUSY and clear raw MI.DP
+at the same edges.
+
+| Scored arm | CURRENT minus START across all window edges |
+| --- | --- |
+| SP active, CPU parked | `+0xA0` (32) |
+| SP active, CPU reading | `+0xA0` (32) |
+| SP idle, CPU reading | `+0xE8` (32) |
+
+The separate paired observer retains these signed CP0 Count
+brackets relative to the DPC END offer. Both arms use launch
+halfline 192. All eight SP-active runs observed both BUSY edges,
+the incomplete cursor late in the window and its later advance.
+
+| Observed edge | SP active | SP idle |
+| --- | ---: | ---: |
+| SP BUSY rise | +2 to +243 | No edge |
+| SP BUSY drain | +30,957 to +35,020 | No edge |
+| first CURRENT advance | −28 to +243 | −6 to +83 |
+| CURRENT at END | +30,957 to +35,020 | +11 to +359 |
+| raw MI.DP | +300,101 to +326,729 | +269,274 to +269,673 |
+| resumed CURRENT | +30,752 to +35,020 | No edge |
+
+First CURRENT advance minus SP BUSY rise was −243 to +191 Count.
+The two sampling apertures overlap, leaving first fetch and
+DMA onset order unresolved. The last incomplete
+cursor with DMA_BUSY and SP BUSY set was sampled
++30,752 to +34,752 Count after the END offer.
+Resumed CURRENT advance minus SP BUSY drain was
+−391 to +391 Count. These brackets include observer traffic and
+sampling width. The timing data is separate from the admission gate.
+
+The analogous #1035 pre-release samples on the same cartridge
+read `319E68/060` (8), `319E68/068` (8), all with MI.DP clear.
+That fixture retains its own launch timing and witnesses ingress
+already finished before SP release.
+
+Both provisional ares v20 modes in the archived same-ROM audit
+reported END/`068` at every #1023 arm edge. Applying the current
+admission check to those captured registers yields `0x08000000`
+for each mode. The archive distinguishes this retrospective
+check on the pinned `bb5c1727…` packets from the new ROM's
+hardware qualification.
+
+The prior-row outcome changes were none on boot one and #1137 on boot two.
+One #1137 first-extension sample read `270058/1E8` inside
+the +8 to +50 Count aperture. The prior #1153 qualification
+captured another incomplete prefix in that aperture. The
+existing #1137 check is unchanged.
+The compact snapshot placement restored #1153's cold result
+and both dedicated USB reruns passed. The original #1153
+guest and scorer are unchanged.
+The known EverDrive #139 outcome was retained. All eight
+diagnostic combinations built and the host suite ran 75 tests
+with three skips and no failures. Qualification used raw USB.
+
+| Capture or receipt | SHA-256 |
+| --- | --- |
+| Calibration boot and USB rerun | `5da1eaf5c4487e3048988ca83d4665e6b9953d359de3fe5197e905262d55d3ea` |
+| Cold boot 1 and USB rerun | `578f722adb6e844d694c18d38df6bd151632de28dd01f375e04f60a1f76d33bc` |
+| Cold boot 2 and USB rerun | `0992cb28b7adbb27a57b95c46d860a53b8f8b006c8dd39123c931dada19cc09b` |
+| Prior N64 verification | `7df88b1aea2ae876b5385017e522ca997d91a6598e65ea0ad7680084255be51d` |
+| Provisional ares mode 4 receipt | `683eecbbfacfcc12922c3f3702c1747233baeadd6e83134a8c5d4611f2247fbb` |
+
+The exact ROM, raw captures, signed analysis and source provenance
+are archived by ROM SHA-256 under `Accu64Validation/runs`.
+
+## Frozen END-only extension after CURRENT reaches END
+
+ID 1144 offers #1137's prologue and first work group at the
+same addresses and first two Count targets. One START opens
+the list. When the guest proves CURRENT equals the accepted
+old END at `270310`, it either freezes at the first proof
+or waits 16,384 additional Count. The single FullSync
+successor extends only END to `270318`. The SP stays halted
+and the RDP runs after VI is parked and AI is idle.
+[Fixture](../rdp.md#frozen-end-only-extension-after-current-reaches-end)
+
+The scored ROM, SHA-256 `6608e88942b6413dbafbc14e52dda0924d482487041e8f4936c59d3462e83171`, passed #1137 and
+#1144 on two independent cold NTSC boots and targeted USB reruns
+with the Expansion Pak, EverDrive-64 X7 and four neutral controllers.
+The final integration ROM, SHA-256 `ca39f8c0567d235ba0faab60bb0ef3da51a99c504075c962366b623ae61db1a5`, passed
+the same checks on two more cold boots. Each cold batch contained
+796 rows. The six #1144 trials per sweep used reciprocal order.
+All 48 trials completed with the expected surfaces, guards and
+separately acknowledged raw DP. OBS was unavailable. The USB
+wire and decoded brackets preserve the qualification evidence.
+
+The first scored ROM also exposed a #1140 lower timing bracket
+that opened seven Count below the padded NoOp band. Its fixed
+CURRENT snapshot proved the range was still outstanding above
+the band's lower limit. The landing scorer uses that sample to
+tighten the bracket. #1140 matched on the final cold report and
+targeted rerun. One landing cold boot received a no-response
+packet on port 2 in the seventh trial of #558, the four-port reset test.
+The same ROM passed #558 on its next cold boot and targeted rerun.
+The known X7 #139 difference appeared in every cold batch.
+
+These snapshots read END, CURRENT, STATUS and MI in order.
+The table gives CURRENT / STATUS with the raw MI.DP bit clear.
+After the END-only write all three arms read END at `270318`.
+
+| Observation | #1137 backlogged | #1144 first observed old END | #1144 settled old END |
+| --- | --- | --- | --- |
+| Immediately before FREEZE | `2702A8 / 160` | `270310 / 0E0` or `0E8` | `270310 / 0A8` |
+| After frozen END-only offer | `2702A8 / 162` | `270318 / 062` | `270318 / 0E2` |
+| Held FREEZE | `2702A8 / 162` | `270318 / 062` | `270318 / 0E2` |
+
+The first-fetched arm read an intermediate late depth word
+`1F801F80` before and during FREEZE. The settled arm read the
+final value `1E801E80` at that pixel in both samples. Both
+reached the same final depth and color hashes after thaw.
+
+The timed ares v20 trial was passively captured on the exact
+scored ROM before the later SI portion of the batch. It matched
+the first-fetched `270318/062` held state. In the settled arm
+its held CURRENT was correct and STATUS was `0A2`, with
+CMD_BUSY clear. #1144 reported `0x0800` for that arm. Its late
+depth sample remained `FFFCFFFC` through the hold in both arms.
+The final surface hashes and guards agreed after FullSync.
+The two feature settings, with and without the held-retirement
+busy option, produced byte-identical packets on the first
+scored ROM. The integration ROM kept the same register, Count and
+result readings in both settings and had one differing late-depth
+sample. On that ROM one of the three settled held reads showed the
+final word and the other two still showed the clear word.
+
+On that same trial, #1137 still matched its scored conditions.
+Its CURRENT reached the old END by the frozen status sample
+and advanced to `270318/062` after the successor offer. This
+is the snapshot sequence that the N64 exhibits after reaching
+old END. The silicon #1137 sequence retains the original
+backlog and keeps CURRENT at `2702A8` throughout the hold.
+
+Signed intervals are CP0 Count ticks relative to the bracketed
+CLEAR_FREEZE write. Negative lower endpoints can result from
+the polling aperture.
+
+| Arm | N64 thaw to raw DP | Timed ares trial | Trial minus N64 |
+| --- | ---: | ---: | ---: |
+| #1137 backlogged | +8,046 to +8,158 | +6,027 to +6,081 | −2,131 to −1,965 |
+| #1144 first observed old END | +6,868 to +7,065 | +5,940 to +6,150 | −1,125 to −718 |
+| #1144 settled old END | +4 to +401 | −516 to +54 | −917 to +50 |
+
+The hardware old-END offer-to-proof bracket was +7,856 to +8,051 Count
+for first-fetched and +7,862 to +8,032 for settled. The lower edge of
+the FREEZE write was +319 to +546 Count after the first proof in
+the first-fetched arm and +16,555 to +16,593 in the settled arm.
+
+The captures used libdragon `e356bf3f56f7`. Timings, the exact ROM
+and ELF, the scored traces and the native component manifests are in
+the qualification archives. The final rebuilt ELF matches the
+console image's loadable sections apart from the Git revision label.
+All eight diagnostic build combinations and the 75 host tests
+were checked, with three host skips.
+
+| Capture | Raw SHA-256 |
+| --- | --- |
+| First scored cold boot and USB reruns | `8b31d1ce441154d7580be2128425b28f991bea2a0cc5bc7a5af18cf0dbe31e2b` |
+| Second scored cold boot and USB reruns | `c0ef1aa0ca80ea074afeabd398ca267cd07d9571b427595517e708bf3228a1d0` |
+| First landing cold boot and USB reruns | `4a0ed0ca0e8b18d2707c9ae1f000481a9946b8c6574f770d6642b7c59a0feee5` |
+| Second landing cold boot and USB reruns | `c33e59feaad7f40d0b98977e8b7b87605457e711e3f88346cbdaaf8b010cc9e5` |
+| Scored ROM, timed ares trial with either busy setting | `88f48dba45410e459891877c14580a3083c467e114349a3376010e86af5c0835` |
+| Landing ROM, timed ares trial | `c3d01635fbf23ee25acaa1f974da170d65f79736f2e682ed65f814dd7303a7ab` |
+| Landing ROM, timed ares trial with held-retirement busy | `38f676f3d6ceb04acc99413c3da90a9b22d86883e30965f3aae24e5d8d17e9a1` |
+
+`Accu64Validation/runs/6608e88942b6413dbafbc14e52dda0924d482487041e8f4936c59d3462e83171/` contains the scored and calibration evidence.
+`Accu64Validation/runs/ca39f8c0567d235ba0faab60bb0ef3da51a99c504075c962366b623ae61db1a5/` contains the final integration evidence.
+
+## FullSync interrupt publication to CPU Cause
+
+ID 1142 passed all 32 trials across two independent cold N64 boots
+and their targeted reruns. Both boots used the NTSC console,
+Expansion Pak, EverDrive-64 X7 and four neutral controllers.
+Both 714-row cold batches matched all 713 earlier outcomes.
+The batches had 279 exact matches, 265 observations, 145 timings
+in range, one expected BREAK, the known X7 #139 difference and
+23 planned skips. USB reports and wire captures were retained.
+OBS was unavailable.
+[Fixture and controls](../rdp.md#fullsync-interrupt-publication-to-cpu-cause)
+
+The ROM SHA-256 is
+`32123168487d6d9251bba8a0c4b050156d29234fd959ac3522285a6f39382fa0`,
+built from `210ae11` with libdragon `e356bf3f56f7`.
+
+CPU Status.IE stayed clear. The only enabled MI source was DP.
+Each draw and no-draw list ran with DP already enabled and with
+DP initially masked. The first bracket with raw DP high on both
+sides of Cause always found IP2 high when DP was enabled. The
+masked trials held raw DP pending and IP2 clear before the
+mask write. Both bits cleared on ACK. All trials matched terminal
+CURRENT, full color and depth hashes and the two guards.
+
+The raw DP sampling aperture was 14–15 Count. The interval
+bounds include the time between polls and the surrounding MMIO
+writes. Each signed publication interval is relative to raw DP
+if already enabled, or relative to the mask write otherwise.
+
+| List and MI policy | END to raw DP (Count) | Terminal CURRENT to raw DP (Count) | Signed IP2 publication (Count) |
+| --- | ---: | ---: | ---: |
+| FullSync only, enabled | −302 to +108 | −342 to +433 | −355 to +376 |
+| FullSync only, masked | +23 to +130 | −70 to +121 | −164 to +18 |
+| Opaque draw, enabled | +242,256 to +242,505 | +7,400 to +7,621 | −51 to +161 |
+| Opaque draw, masked | +242,618 to +242,775 | +7,428 to +7,582 | −144 to +37 |
+
+The wider first no-draw interval in each run begins at the
+pre-submission clear sample. In the enabled draw, the first
+IP2 bracket ended within 118 Count of the opening timestamp
+of the first raw DP sample. These measurements do not resolve
+the edge order within an overlapping bracket.
+
+Selected ares v20 matched all eight trials on the identical ROM.
+Selected Mupen v27 reported `0x4080` in #1142. DP asserted in
+both initially enabled draw trials and Cause.IP2 stayed clear
+through the settled sample. The one-command FullSync and
+mask-enable controls passed. The selected emulator's renderer
+hashes and ACK controls also passed. A separate Mupen build
+with the deferred-renderer trial enabled matched with IRQ
+publication enabled and reproduced `0x4080` with publication
+disabled. Both settings gave the same raw DP brackets on the
+initially enabled draw. Absolute RDP service time remains an
+independent measurement.
+
+Exact ROM, wire reports, native component receipts and signed
+brackets are indexed under
+`Accu64Validation/runs/32123168487d6d9251bba8a0c4b050156d29234fd959ac3522285a6f39382fa0/`.
+The earlier-outcome comparison uses
+`Accu64Validation/runs/91d513addbc3e418948972ce061188d137bfbdcd83be0115d352f301d04c4f3f/boot-a/console.txt`.
+
+## Partial triangle across disjoint RDP ranges
+
+ID 1139 passed 40 scored trials across two independent cold
+NTSC N64 boots and a targeted rerun on each boot. An earlier
+cold calibration and rerun passed all five arms in both orders.
+All runs used the EverDrive-64 X7, Expansion Pak and four
+neutral controllers. Both scored 707-row batches had 272 exact
+matches, 265 observations, 145 timings in range, one expected
+BREAK, the known X7 #139 difference and 23 planned skips. All
+706 prior outcomes matched the preceding qualification.
+[Fixture](../rdp.md#partial-triangle-across-disjoint-rdp-ranges)
+
+The scored ROM SHA-256 is
+`c53e0756c6b8722eb0c4982e61063a8c37bd848bf0fac0c6dbbe406d474a36b2`.
+Its loadable segments match fixture revision `372eb77` apart
+from the build label `f6d55e3`. Boot A supplied the corrected
+summary, results and timing screenshots. All three optical
+packets matched their USB generations.
+
+In the split arms the old prefix stopped at CURRENT and END
+`263020` with STATUS `0E8`, both pixels grey and raw MI.DP
+clear. A disjoint START latched with STATUS `4E8` while END
+and CURRENT stayed at `263020`. All four draw arms reached
+their new END, raised raw MI.DP, and returned `F801` for the
+first and last covered rows. ACK cleared MI.DP. The empty
+range accepted CURRENT `263E00` with STATUS `0A8` and
+stayed grey with raw MI.DP clear through the 1,024 Count
+hold. Extending END to `263E08` raised a fresh DP without
+changing the pixels. The `716D` guard survived every arm.
+
+These signed intervals combine both cold boots and their
+targeted reruns. They bound the differences from the final
+END write to fetch completion and raw IRQ, using the polling
+brackets and the early post-END snapshot. Overlapping
+brackets can give a small negative lower bound.
+
+| Arm | Terminal CURRENT | END to CURRENT (Count) | END to raw MI.DP (Count) |
+| --- | --- | ---: | ---: |
+| Lower START | `262058` | −3 to +223 | +27 to +258 |
+| Upper START | `263858` | −3 to +129 | +214 to +254 |
+| Contiguous END only | `263078` | −3 to +153 | +215 to +256 |
+| Bulk | `263078` | +4 to +153 | +245 to +301 |
+| Empty, then FullSync | `263E08` | −3 to +129 | −2 to +166 |
+
+Selected Mupen v27 passed the cursor, pixel, guard and IRQ
+checks on the identical ROM. It already had both red pixels
+and raw MI.DP set in every disjoint post-END snapshot. The
+N64's corresponding samples kept raw MI.DP clear. The upper
+START raw IRQ interval was −2 to +24 Count in Mupen.
+Selected ares v20 also passed the functional checks. Its
+upper START raw IRQ interval was +310 to +342 Count. Its
+host relink reads the final guest packet using sealed
+machine objects. Timing and early STATUS are recorded
+separately from the score. The reference lock SHA-256 is
+`8a70385c82ce767efcf23fbbeb0c489ba28b6224e25add3dea47a4c47533b30d`.
+
+The calibration ROM is
+`7cd1c45be81f383ee438fa8a6c0e8fb7abbcea436a7ad4c3848b81aa4ef98f79`.
+The motivating native-only retained-renderer comparison used
+another authored ROM and is indexed by receipt SHA-256
+`6596a98a24b16373e858a3b079b15449ee70a54ad5dab005295433d3b4585804`.
+
+| Capture | Raw SHA-256 |
+| --- | --- |
+| Calibration USB | `8e135c05fa79f22ff144ffc788d99389020735d7e49667ea7f497528c1298fca` |
+| Scored boot A USB | `f1aa0822610efe64eb2a1d0b5050a4b5e32956651bf7c880412ba377acb38449` |
+| Scored boot B USB | `598947a1f5bca8bb36534583b3669c3a6788fc991e4a9481d96a346629eca4fb` |
+| Selected Mupen scored trace | `cc8121ebff1b71c3fe1aa7d9fd499cd682e9268746b4995c615c5897c5c97ca1` |
+| Selected ares scored trace | `776edc4f0ef4fab55927266db9b7c50b44813eedf926cc7adbf375290b738dff` |
+
+The exact ROMs and ELFs, raw USB and corrected optical
+captures, signed timing ranges and verifier are archived
+under the scored ROM SHA-256.
+
+## Leading PipeSync and the first END extension
+
+ID 1137 first ran as an unscored calibration on one cold NTSC N64
+boot and a targeted rerun. Both arms reproduced the first-extension
+pair in all 12 trials. The scored ROM then passed 24 trials on two
+independent cold boots and their targeted reruns. These runs used
+the EverDrive-64 X7, Expansion Pak and four neutral controllers.
+The 705-row batches recorded 270 exact matches, 265 observations,
+145 timings in range, one expected BREAK, the known X7 #139
+difference and 23 planned skips. All 704 earlier outcomes held,
+including #1135 and #1136.
+
+The tested scored ROM SHA-256 is
+`3f6f0b85269a5dabe75f89ef346213f4622390a8757d1232e3afa5e6cd1f30ce`.
+Its loadable segments match fixture revision `46fca97` and the
+landed build apart from the base build label `6620817`. Scored
+boot A supplied the refreshed summary, results and #24 detail
+images, with all three optical packets verified against USB.
+[Fixture](../rdp.md#leading-pipesync-at-the-first-end-extension)
+
+All cases use #1135's five-qword prologue at `270000`, the
+first work group through `270310` and a single FullSync
+successor ending at `270318`. Both arms share the first two
+offers, before their sham or FREEZE status write. The brackets
+contain sequential END, CURRENT, STATUS and MI reads.
+
+| Observation | Scored N64 CURRENT / STATUS | Sealed ares v20 CURRENT / STATUS |
+| --- | --- | --- |
+| First prologue read | `270000/1A8` or `270028/0E8` | `270028/0A8` |
+| Before the first extension | `270028/0A8` | `270028/0A8` |
+| First extension to END `270310` | `270078/1E8` | `270118/168` |
+| After the sham successor offer | `270310/060`, `270310/068` or `270318/060` | `270310/1E8` |
+| After the frozen successor offer | `2702A8/162` | `270310/1EA` |
+| Held FREEZE sample | `2702A8/162` | `270310/1EA` |
+| First read after thaw | `2702A8/160` | `270310/1E8` |
+| Terminal | `270318/080` | `270318/080` |
+
+The first-extension END write fell within +8,195–8,201 Count
+from the post-START epoch on both. The following snapshot fell
+within +4 to +50 Count from the write on hardware and +4 to +52
+on ares. The physical pair
+advances ten qwords with READY set. Ares advances thirty with
+READY clear. The opening prologue is retained as an observation
+because the initial hardware cursor varies.
+
+The matched successors both report CMD_BUSY at their first
+post-offer reads, at +16,395–16,442 Count from the post-START
+epoch on hardware. At +24,581–24,624 Count, sham has drained
+and raw MI.DP is set. The frozen arm retains its successor
+cursor and raw MI.DP is clear. Thaw lets the frozen arm complete.
+The guest acknowledges FullSync in both arms. The upper color/depth words `07C107C1` and
+`1E801E80`, untouched lower footprint, surface hashes and both
+trailing guards agree across all calibration and scored trials.
+
+The same scored ROM on sealed ares v20 returned `00008080`.
+Only the first-extension gate failed in both arms. The
+successor state gate and render witnesses passed, and #1135
+and #1136 still matched. The host-only relink retains the
+sealed machine objects under reference lock
+`8a70385c82ce767efcf23fbbeb0c489ba28b6224e25add3dea47a4c47533b30d`.
+The motivating timed-PipeSync trial receipt SHA-256 is
+`c640e4a68b1ce0ba7e21b6d6dcade7fa757b04da5c869491e2b0305afde89d16`.
+
+| Capture | Raw SHA-256 |
+| --- | --- |
+| Calibration boot USB | `f029a26d202897f78c2d3bd13560e7608326429acbeae74f53a7a055b74d5149` |
+| Scored boot A USB | `2c9f1d24149203c3f6978c499729e78ff42d1c3350e509f50c79f2395a126546` |
+| Scored boot B USB | `129551176f2532b55d7db4f320e5f7e73bbbb28e974f7bc29ac98a6c7c179d3f` |
+| Selected ares scored trace | `61cf9c88bfa2b62b3438fc5f49d3d100b604be315d5f78299aa135c7bcd9c789` |
+
+The calibration ROM is
+`625921c2696d8db5e26c336685fc928ae08428b250ce0b254ee90f123746233d`.
+Both ROMs, the calibration source diff, all USB and optical data,
+the native captures and the joint-state verifier are archived
+under the scored ROM SHA-256.
+
+## RDP fetch backlog across paced END extensions
+
+ID 1135 passed two independent cold NTSC N64 boots and a targeted
+USB rerun on each boot. Both used an Expansion Pak, EverDrive-64 X7
+volatile USB upload and four neutral controllers. The 703-row
+batches each recorded 268 exact matches, 265 observations, 145
+timings in range, one expected BREAK, the known X7 difference at
+#139 and 23 planned skips. All 702 earlier outcomes matched the
+preceding qualification.
+
+The tested ROM SHA-256 is
+`c30d3bb2f8569ce676a5e29fa8aa70b22d8822f54b3129ce3175475a4d39a913`.
+The captured ROM carries base revision label `6a93769`.
+Its loadable segments match fixture revision `5bbc5fe` and the
+landed build apart from that label.
+[Fixture](../rdp.md#rdp-fetch-backlog-across-paced-end-extensions)
+
+Across eight paced triangle trials, 16 of the 17 pre-extension
+samples had unread commands. The first final-END observations had
+END `272EB0`, CURRENT `271A80`, STATUS `160` or `168`, and raw
+MI.DP clear. The cursor was eight bytes into a 176-byte triangle.
+Each trial still had 5,168 bytes unread. The paced NOP trials
+caught up before every extension and had no unread bytes in the
+first final-END sample.
+
+| Arm | Final END to CURRENT at END (Count) | Final END to raw MI.DP (Count) |
+| --- | ---: | ---: |
+| Paced triangles | +106,476 to +106,714 | +113,966 to +114,209 |
+| Bulk triangles | +238,747 to +238,990 | +246,237 to +246,458 |
+| Paced NOPs | −4 to +187 | −4 to +199 |
+
+The paced and NOP final END writes were bracketed at
++139,267–139,273 Count from the post-START epoch. From each arm's
+**first** END, raw DP arrived +6,384 to +7,051 Count later in paced
+triangles than in the paired bulk trial. From final END, the paced
+triangle tail was +113,818 to +114,212 Count longer than paced
+NOPs. Negative lower endpoints on an immediate observation reflect
+overlap with the write bracket.
+
+All 24 trials passed terminal cursor, interrupt ACK and surface
+guards. Both draw schedules yielded color hash `438D4965` and depth
+hash `16F0EEC5`, with the green and red interior words and the
+expected updated depth in each footprint. The guest scores fetch
+backlog and device and rendering controls. Its timing intervals
+remain measurements of the authored command stream.
+
+The exact same ROM on selected Mupen v27 scored `00000008`.
+Every paced pre-extension sample had already caught up. At the
+first final-END sample only the eight-byte FullSync remained.
+Paced raw DP was bracketed at −3 to +269 Count from final END,
+or −114,212 to −113,697 Count against the N64 interval. The
+bulk and NOP controls, draw hashes and guards matched the guest
+checks. The core SHA-256 was
+`34b5b9c3b96d490bdcfaa7817b87348d9a0e48cb3da2893fe19e8c3d44caa4da`
+under lock `8a70385c82ce767efcf23fbbeb0c489ba28b6224e25add3dea47a4c47533b30d`.
+
+Boot A produced complete USB round trips and two decoded optical
+frames. Its screenshot reader expected the selected row to be the
+first row of the timing page. Boot B used the actual first row
+and verified the summary, first result page and #24 timing detail
+against the USB generations. The refreshed screenshots are from
+boot B. The two console leases were separate and restored the
+neutral controller configuration before release.
+
+| Capture | Raw SHA-256 |
+| --- | --- |
+| N64 boot A USB | `fcd38ed9190b11bbeea1eafa0643ab5eb2e5e43a68662004bd71944dd4e63397` |
+| N64 boot B USB | `2f48903429835948d35ca592ea8c32bec56d602cd0d77d3e105f5081f30c6e25` |
+| Selected Mupen trace | `29579d92883f4216dc2752389956e2fe045d0190fd79a4d53c3bd40473406883` |
+
+The exact ROM, USB and optical data, selected-emulator packet and
+decoder are archived under the tested ROM SHA-256.
+
+## Mapped triangle fetch during FREEZE
+
+ROM SHA-256 `6ae3d49ab04bb946f0864e8fe446bace34e5b564932525d7b6d5c4e653f61088`,
+source `a808937`, ran on two NTSC N64 cold boots with Expansion Pak,
+EverDrive-64 X7 and four neutral controllers. Both 679-row cold
+batches had 248 exact matches, 143 timings in range, 263 observations,
+one expected fault, the known EverDrive #139 difference and 23 planned
+skips. The targeted #1127 reruns matched all 16 trials on each boot.
+Boot A supplied all three optical packets, which matched USB. The #24
+round trip measured 129 Count and #524 detected four controllers.
+[Fixture](../rdp.md#mapped-triangle-fetch-during-freeze)
+
+The five frozen arms at 42–50 NOP slots advanced CURRENT inside the
+triangle on each boot. At 46 slots the RSP sampled `3F1808 → 3F1828`
+and STATUS `1E2`. The CPU saw the original END at `3F1878/E2`, then
+the successor END and CURRENT at `3F3038/E2` while frozen. Both targets
+stayed grey and raw MI.DP stayed clear. Thaw produced the original
+marker, followed by raw MI.DP at STATUS `C0` while the successor was
+still grey. The CPU acknowledged DP and repeated only END. A fresh DP
+arrived with the successor marker and the settled state was
+`3F3038/80`. Both surface guards held. The original standalone
+END-only ROM `50e0dfd0…` recorded the same order. The isolated
+46-slot packets and the earlier duplicate-START control retain the
+intermediate CMD_BUSY witness.
+
+| Freeze-arm interval in CP0 Count | N64, two boots | Selected ares v20 | Selected Mupen64Plus v27 |
+| --- | ---: | ---: | ---: |
+| Thaw to first observed post-thaw DP | +207 to +284 | +250 to +322 | −75 to +110 |
+| END-only write to fresh DP | 0 to +204 | −253 to +209 | Unobserved |
+| First observed post-thaw DP to fresh DP | +342 to +612 | +169 to +623 | Unobserved |
+
+These are conservative bounds from CPU reads around the writes and
+polls. A negative lower bound can result from an overlapping bracket.
+At the matched 46-slot setting, ares differs from the N64 by +25 to +99
+Count for thaw to first DP. It preserves the draw and IRQ order, yet
+holds both range latches and does not fetch through the successor END
+during FREEZE. It scores `0x82`. Mupen draws and raises raw DP during
+FREEZE, then shows both markers with the first observed DP after thaw.
+The post-thaw bracket is −315 to −98 Count from the first N64 post-thaw
+bracket at 46 slots. Its event already includes the successor and it
+scores `0xBE`. Both engines finished all 16 arms and preserved the
+final cursors and guards.
+
+| Source | Raw SHA-256 |
+| --- | --- |
+| N64 boot A USB | `6826f77a39d0502675bdbd58b772630b5c11aa5b247ae91a22fe43d1f7cb0b69` |
+| N64 boot B USB | `dda34c49be398fa5c1c1efcb0760ee436e4fb9f35702ac46bbd6d8feb29979e0` |
+| Selected ares v20 trace | `de722bc894b159f1c2bf5bc77ea9d1d04def7bb48fad817cfb20cc438b58947c` |
+| Selected Mupen64Plus v27 trace | `8278c24f508ce96b2a32e60a01835d91063065c9a1fc3159d8727476369529b2` |
+
+The ROM, USB and optical captures, standalone reference packets, exact
+emulator component hashes, raw trials and signed per-slot comparisons
+are archived by ROM SHA-256.
+
+## Deferred FullSync with an unread FIFO tail
+
+ROM SHA-256 `b1fc2251c64ea99bab0a6bd6cc0484a6172d4ec1c90469df30be7142550bb23d`,
+source `9e1c45e`, ran on two NTSC N64 cold boots with Expansion Pak,
+EverDrive-64 X7 and four neutral controllers. Both 675-row cold batches had
+246 exact matches, 143 timings in range, 262 observations, one expected
+fault, the known EverDrive #139 difference and 22 planned skips. #1031
+matched in both batches. Both targeted #1124 runs matched all four arms.
+Boot A's three optical packets agreed with the USB packets. The #24
+roundtrip measured 129 Count and #524 detected all four controllers.
+[Fixture](../rdp.md#deferred-fullsync-with-an-unread-fifo-tail)
+
+Both deferred unread arms held CURRENT at list offset `0F0`
+through the equal END. The equal END left both pending flags
+set with STATUS `762` and raw MI.DP clear. After CLR_FREEZE,
+CURRENT advanced to `C00` and raw MI.DP rose. The settled status
+was `740` before and after DP ACK. That retains DMA_BUSY,
+CMD_BUSY and both valid flags with PIPE_BUSY clear. The old END
+stayed at `1800` relative to the old list. The fresh recovery range
+reached `1808` and posted its own acknowledged FullSync. All
+surfaces and guards matched, with SP halted throughout.
+
+| Arm | N64 first raw DP relative to release, Count | Settled CURRENT offset / STATUS |
+| --- | ---: | --- |
+| Empty tail | Clear through +4,276 | `008 / 0A8` |
+| Unread tail, NOP in the fill slot | 760–826 | `C00 / 740` |
+| Unread tail with fill | 1,867–1,930 | `C00 / 740` |
+| Direct fill, release at the END write | 1,923–1,992 | `C00 / 140` |
+
+The paired fill-minus-NOP change was +1,041 to +1,170 Count.
+Deferred fill minus direct fill was −124 to +7 Count across
+both boots. These intervals subtract both endpoints of the
+release bracket. The guest scores ordering, state and rendered
+data. The Count differences remain measurements. A shorter
+calibration list reached END and released the pending flags,
+while the retained post-FullSync NOPs in the final fixture
+keep the old fetch frontier inside the private range.
+
+Selected ares v19 raised raw DP in both deferred arms by the
+first post-release poll and settled at `700`. This specific
+legal list reproduces the missing CMD_BUSY with synthetic
+commands and no palette load. Its signed raw-DP difference
+was −831 to −551 Count for the NOP tail and −1,935 to −1,658
+for the fill tail. Selected Mupen64Plus v25 passed the direct
+fill and posted its recovery DP. STATUS remained `680`
+at the recovery cursor and the remaining arms were unobserved.
+The direct raw DP bracket was 702–761 Count, a signed
+difference of −1,290 to −1,162 Count from hardware.
+
+| Source | Raw SHA-256 |
+| --- | --- |
+| N64 boot A USB | `8b0281119a577f3df1921f6307caf57fc3f661f4b3b0c989da89df52a9c14826` |
+| N64 boot B USB | `7d1e6bc5bb747ad9e489111f28b0990eba44412bd7aefa001a094fafe4d564f1` |
+| Selected ares trace | `752949d445dc7cd9ca20a2a84d3b0bd90dfc138de5a064b0cc31843ba654becd` |
+| Selected Mupen64Plus trace | `cfeccbcb913ff41d803be97846ed25d9ed073587726bd4dcac701413888f5796` |
+
+The exact ROM, raw packets, signed intervals, optical captures
+and padded and short-list calibration packets are archived by
+ROM SHA-256.
+
+## DPC FLUSH after a COPY16 stall
+
+A diagnostic ROM based on `16aa1c3` ran on the NTSC N64 with the
+EverDrive-64 X7 and four neutral controllers. In one cold boot it ran
+the completing controls in 1102, then reproduced the stepped Z-off
+COPY16 stall in 1104. After each case, the guest set `DPC_FLUSH` with
+a `DPC_STATUS` write of `0x20`, held it for 1 ms, then cleared it with
+`0x10`. It acknowledged any pending DP interrupt and submitted a fresh
+START/END range containing a tagged fill and FullSync.
+
+| Case | DPC status before, during and after FLUSH | Fresh list cursor | Fill marker | Raw MI.DP |
+| --- | --- | --- | --- | --- |
+| 1102 control | `0x080 → 0x084 → 0x080` | Reached END | `0x6D27F5B3` | Asserted |
+| 1104 stall | `0x0E0 → 0x0E4 → 0x0E0` | Reached END | Stayed at `0x18631863` | Clear through the 100 ms timeout |
+
+The stalled pipeline remained busy through the timeout. The fresh list's
+cursor demonstrated fetch progress while the fill and FullSync witnesses
+showed that rendering had not recovered. The trial covered one FLUSH
+pulse on this stall. Power cycling remains the verified recovery.
+
+ROM SHA-256 `d3bf1e0e2f04a63e41d78da20f22498fe914de01ec5bc2175c1189bbc92942e3`.
+USB transcript SHA-256 `0b20a7bb697560afcd9eb244d137c05ef16224197071d4eac1827dca62406ddd`.
+Use the 1102 trace from report generation 2 and the 1104 trace from
+generation 3. The diagnostic also emitted the generation 3 trace under
+1102 when it reprinted that earlier result.
+
+## Frozen and blocked COPY16 ranges
+
+ID 1109 used the source in `102ffa8`, the pinned SDK, and
+`ACCU64_RDP_FROZEN_QUEUE=1`. ROM SHA-256
+`aa1106b3653aec97a6ea68a9aecabaf4addad52726b8d5af6737854686c6661d`.
+Two NTSC N64 cold boots with Expansion Pak, EverDrive-64 X7 and
+four neutral controllers passed all three arms on `RUN 1109`.
+Both startup batches included the planned manual skip. Each
+corrected optical packet matched its USB generation. The
+diagnostic layout moved the timing-sensitive #378 buffers and
+that row exceeded its standard timing band. Both build modes
+passed compilation and the standard build retained the established
+DMA arena address. [Fixture and cold-restart procedure](../rdp.md#frozen-and-blocked-copy16-ranges-with-pending-start-and-end)
+
+The open control painted both primary markers, completed SP,
+ACKed it, then offered the successor END. The successor painted
+and raised a fresh DP after the earlier primer ACK. The two
+frozen arms observed START_VALID first at `562`, then both
+pending bits at `762`. An ordinary SP completion at PC `634`
+and status `243` arrived against that same pending tuple. Its
+ACK cleared raw MI.SP and retained both pending DPC addresses.
+
+| Arm | Primary CURRENT minus primary START at first observation | STATUS just before clear | STATUS at endpoint | Raw DP observation |
+| --- | ---: | --- | --- | --- |
+| Open | `0x2000` | `0E8` at END sample, FREEZE already clear | `080` | Already asserted at the post-clear MMIO sample |
+| Healthy frozen | `0x0F0`, within the triangle packet | `762` | `080` | +2,467 to +2,488 Count from clear |
+| Stalled frozen | `0x1E0` | `762` | `760` | Clear through 16,377 Count from clear |
+
+Raw SP sample minus successor END sample was −547 to −537
+Count for the open arm, +3,537 to +3,552 for the healthy
+frozen arm and +3,496 to +3,499 for the stalled arm. The
+stalled arm retained its CURRENT through the hold and
+post-clear window. Its before-triangle marker was present,
+with the primary trailing and successor markers untouched.
+
+On the exact ROM, selected Mupen v24 and ares v17 passed the
+open arm. Their healthy frozen arms held the cursor at the
+primary START while the offers were pending, with STATUS
+`762` and `7A2` respectively. Both independently raised
+and acknowledged SP. After clear both painted the primary
+trailing marker and timed out with no successor marker and
+no raw DP. Mupen reached the primary END at `6A8`. Ares
+reported CURRENT zero at `0A8`. Both returned `00003000`.
+The healthy-arm failure stopped the sequence before the
+covered-triangle arm on both reference engines.
+
+- N64 boot 1 USB wire SHA-256 `bc47b8e260c6712b4baac972c674cd05fd6c3805abe174f751bde9c1dddecb66`.
+- N64 boot 2 USB wire SHA-256 `05ca8c1ed1b147b4950415a84e252e369e76f3f12757c44547c296616837363d`.
+- Mupen v24 exact-ROM RAM packet SHA-256 `9e35d170c3adfcfd287e0a73cb949621b95bfc5d0ca15c734a81e87347750a1f`.
+- ares v17 exact-ROM RAM packet SHA-256 `a57550c2d93c11dbee316bc579f18d12061d6cef83e5fa0d1004614f43236579`.
+
+
+### Scored frozen CURRENT and mapped command custody
+
+The exact ROM
+`66e3bd7fa184457af1fac8e4f4181954af60197e1a7e416f5689801daadc2eca`
+passed all three original #1109 arms and all six fill-only latch arms
+on each of two cold direct SummerCart64 boots. The console was NTSC with
+Expansion Pak and four neutral controllers. Each cold interval was
+5.030 seconds. Both full default suites matched all 1,015 outcomes
+from current main `707e10e` on the same console.
+
+The stricter original score confirms the healthy +0xF0 and blocked
++0x1E0 at all seven held samples, with healthy prefill intact and the
+blocked first marker painted. The existing X7 transcripts also pass
+the new cursor and marker checks. Their healthy thaw-to-DP bracket
+remains +2,467…+2,488 Count. The direct SC64 original arms measured
++2,375…+2,407 Count, and the unchanged main control measured
++2,386…+2,406. The older exact-ROM ares and Mupen packets under lock
+`a49d2fc7` fail all seven new healthy cursor checks with offset zero.
+
+The fill-only follow-up held CURRENT at `0x13F4B0` (+0xF0) throughout.
+The before-pending, START and END samples gave STATUS
+`162→562→762`. Both address latches survived the independent SP
+BREAK and MI.SP ACK. Markers remained prefill and raw MI.DP was
+clear during the hold.
+
+| Follow-up observation | Two cold SC64 boots |
+| --- | --- |
+| Source rewrite at primary +0x24 and +0x124 | RDRAM held both new color operands |
+| Primary draws after the rewrite | Original early color `4CB94CB9`, new late color `07C107C1` |
+| Duplicate START write `2615F8` | Visible START stayed `2615C0` |
+| Second END write `261630` | Replaced `261668` with CURRENT and STATUS unchanged |
+| Short successor after thaw | The first and second markers painted, the long extension stayed prefill |
+
+All visits retain the independent SP and DP assertions and ACKs
+and clean output guards. The controls witness command-byte custody
+and visible draw effects. Silent parser issue remains unobserved.
+Thaw-to-DP is recorded separately for the fill-only sham
+(+2,303…+2,459 Count), overwrite (+2,303…+2,387) and latch replacement
+(+2,263…+2,337).
+
+Both pinned native captures on the scoped fill-only ROM complete
+all six visits, retain the first START and replace the pending END.
+Both park CURRENT at START and draw both replacement colors. Ares
+reports held STATUS `7A2` and Mupen reports `762`. The native
+ROM, build manifests, both physical ROMs and transcripts, and raw
+and decoded observations are in
+`Accu64Validation/runs/66e3bd7fa184457af1fac8e4f4181954af60197e1a7e416f5689801daadc2eca/`.
+The archive also retains the COPY-based pilot separately. It twice
+stalled at +0x1E0 on the reverse-order overwrite visit after thaw.
+[Fixture and decoder](../rdp.md#command-custody-and-pending-address-writes-under-freeze)
+
+## Queued START and END behind a wrapped range
+
+ID 309 was built from revision `4dfd1c9` with the pinned SDK.
+ROM SHA-256
+`a5c9831bcdf3b54cd8e2e6d47c674fbaaaa20d0326f19746b1e560e8e433c24c`.
+The NTSC N64 with Expansion Pak and EverDrive-64 X7 cold-booted
+twice from volatile USB with four neutral controllers. Both
+603-row batches recorded 225 exact matches, 142 in-range timings,
+231 observations and one expected breakpoint. IDs 306–308 were
+intentionally skipped. ID 139 retained the EverDrive boot result.
+Both startup batches and the targeted `RUN 309` and `RUN 305`
+round trips matched. The three corrected optical packets matched USB on each boot.
+[Standalone schedule](../rdp.md#queued-start-and-end-behind-a-wrapped-range)
+
+The prior DP and SP BREAK each asserted and cleared independently
+before the wrapped list ran. SP reached PC `770` with STATUS
+`043` and kept that status across ACK. Frozen CURRENT was
+`0000F0` before and after the high START and END offers.
+START_VALID set first, followed by END_VALID in the two-write arms.
+The table combines both launches of each arm on each boot.
+The FullSync rows held the shown tuple through raw MI.DP, ACK
+and the terminal sample. The NOP row entered the queued range
+and painted its marker with raw MI.DP clear. Each arm verified
+the final marker, guard and a separate cleanup FullSync, then
+restored the low page.
+
+| Arm | Terminal START/END/CURRENT/STATUS | START to END, Count | Unfreeze to raw DP, Count | Mupen minus N64, Count |
+| --- | --- | ---: | ---: | ---: |
+| FullSync, START+END | `000380/0003C0/000140/740` | 139–148 | 119–190 | -190 to -24 |
+| NOP, START+END | `000380/0003C0/0003C0/0A8` | 95–104 | None | — |
+| FullSync, START only | `000380/000340/000140/540` | — | 143–170 | -170 to -95 |
+
+Selected Mupen v23 returned `DIFFERENT 0x040404` on the exact ROM.
+Its frozen CURRENT stayed at `FFFFF8` during the high offers in
+all three arms. After unfreeze the raw/ACK/terminal tuples, SP
+BREAK and marker checks matched. The raw DP brackets were 0–95
+Count with both writes and 0–48 with START only. The signed
+bounds above subtract the full measured console bracket from the
+emulator bracket. The raw captures retain all MI bits. The guest
+scores MI.SP and MI.DP independently of MI.VI.
+
+The cursor-r29-r2 six-VI witness motivated the paired queue
+offers. The standalone guest uses its own command words and
+bounded low-RAM ranges. The game receipt
+`upper-q3903-y79-cursor-r29-r2-six-vi-n64-02.json` has SHA-256
+`43f7e6901285b2bfd3f5081877e06843886fe2f9fad0f10f78158b984d998160`.
+
+First USB wire SHA-256 `2e7c748f0a17ea3483e2cc08bdf427602490ee67cf210db9e4ff7b143ec25055`.
+First USB text SHA-256 `2285897fb4af23be4310daa04a4ca0b9e408cf234aa3edceae1501d437f56bbe`.
+Holdout USB wire SHA-256 `3fc5ad5478532643f2538dda776fda55e5b1e8f52749129941dd66673338204a`.
+Holdout USB text SHA-256 `8bd4e18869461703575de7d1053340c705cd5b3b2a795cb5326ed5e56e3937e0`.
+Mupen RAM packet SHA-256 `2f9fb3ae7821ed269d78ae8bdd6fc92019704006f7d886f7eebd8bdb70f58b54`.
+
+## Second FullSync across the 24-bit RDP wrap
+
+ID 305 was built from revision `68137d0` with the pinned SDK.
+ROM SHA-256
+`b11cec891f3cdfa9da5deeb07f229235dbdec9c7a57e706e31839afb30ba28e1`.
+The NTSC N64 with Expansion Pak and EverDrive-64 X7 cold-booted
+from volatile USB with four neutral controllers. The 598-row
+batch had 223 exact matches, 142 in-range timings,
+231 observations and one expected breakpoint. ID 139 retained
+the known EverDrive boot difference. The targeted `RUN 305`
+passed on both cold boots. The first boot returned blank OBS
+frames. All three optical packets on the second boot matched
+their USB generations.
+[Standalone schedule](../rdp.md#wrapped-low-rdram-fullsync)
+
+The hardware observed the first DP and its explicit ACK in each
+arm. It advanced into the low range with FREEZE set and the raw
+DP bit clear. The pending START survived a duplicate offer and
+remained pending while CURRENT reached the bounded END `000240`.
+Both arms painted the same marker with the guard intact. Only the
+masked FullSync raised a second raw MI.DP. The RSP was running at
+that sample, with MI.SP and BROKE clear. The cleanup grant
+completed independently, and the guest verified all saved low-RAM
+words after restoring them.
+
+| Machine | Second DP after unfreeze, Count | FullSync terminal STATUS | NOP terminal STATUS | NOP pixel |
+| --- | ---: | ---: | ---: | ---: |
+| N64 | 256–270 | `480` | `4A8` | `9C679C67` |
+| Sealed Mupen v23 | 28–128 | `480` | `4A8` | `9C679C67` |
+| Sealed ares v15 | 38–150 | `480` | `4A8` | `12341234` |
+
+The Count brackets bound the CPU's observations. The NOP control
+kept MI.DP clear through its full observation window on all three
+machines. Mupen matched the test. At the frozen checkpoint Mupen
+read CURRENT `FFFFF8`, ares read zero, and hardware read a positive
+low cursor. Ares retained the initial pixel in the NOP arm and
+returned `DIFFERENT 0x1000`. Both reference runs reproduced the
+independent DP and pending START sequence on this synthetic schedule.
+
+An independent calibration cold boot reproduced both cursor
+endpoints, both fills and the IRQ only in the FullSync arm
+(281–318 Count). It exposed the running SP_PC readback
+of zero on hardware. The qualification build uses SP_STATUS and
+raw MI.SP to check that the RSP stays active, with SP_PC preserved
+in the trace. After the CPU halted the loop, the hardware read
+its loop PCs at `760` or `764`.
+
+Qualified USB wire SHA-256 `d1aa225f9e6513a28fdefe8dd800c7618c4fc76ae5316772821d7c0befbaf7aa`.
+Qualified USB text SHA-256 `0a98f59d1180fdde711373c9632ae4960ae73fe1dd5c8095e5918137166c62af`.
+Holdout USB wire SHA-256 `0f1f7f15d091457475ace45388dd0b5cdbf9b517ea3a8c16756024892d4268db`.
+Calibration ROM SHA-256 `79269b6aa729d665806526f7ea6e9043efed9f2c48c8c9a3a5be74f3124349d4`.
+Calibration USB wire SHA-256 `05c7fe328f0c625a349e82679d6c64cc4c169a20b4951bf75b4c905a6b753a5b`.
+ares RAM packet SHA-256 `a6eda456b112e49cb2cd496e9da37a562d3845d32942aed038f838a49efbb77b`.
+Mupen RAM packet SHA-256 `97e7bb3c33b5bddb2204c8ef28cb13730952ecb3efe6b45e6c23e7d4fd00c622`.
+
+## First queued DPC CURRENT and raw interrupt observations
+
+Test 394's new observation was qualified at revision `feb549a`
+with the pinned SDK. ROM SHA-256
+`e1a8cc4b6fadb03831bd89f9c7b3f719f966c8624abea2d4442596c10e171c78`.
+The NTSC N64 with Expansion Pak and EverDrive-64 X7 used four neutral
+controllers and a cold volatile USB upload. The 595-row batch had 220
+exact matches, 142 timings in range, 231 observations and one expected
+breakpoint. The known EverDrive difference at 139 was the sole
+exception. The targeted `RUN 394` also matched. All three corrected optical packets matched their USB generations.
+[Standalone schedule](../rsp.md#fetch-position-and-dpc-offer-before-a-queued-write)
+
+| Machine | Batch result for 394 | First queued CURRENT minus START | Raw MI.DP / MI.SP | First queued Count bracket |
+| --- | --- | ---: | --- | ---: |
+| N64, three boots | MATCH | +0 bytes | 0 / 0 | 6,458–6,902 |
+| Sealed ares v15 | MATCH | +16 bytes (END) | 1 / 0 | 6,512–6,752 |
+| Sealed Mupen v23 | DIFFERENT 0x0E | Unobserved | Unobserved | Unobserved |
+
+The physical span combines 12 samples on the qualified image
+(6,458–6,902 Count) and 24 on two independently booted layout pilots.
+The sampler and the new reporter were byte-identical in the two
+images. Raw queued MI was either `00` or `10`; the new record
+reports only DP and SP. All 36 physical samples retained the
+selected START while DP and SP were clear. The accepted END
+had already been read back by the RSP. The drained checkpoint
+still observed END and DP before the separately requested BREAK.
+
+The qualification-ROM ares capture reproduced END and raw DP in
+all six repeats with the same aggregate result as the N64. Earlier
+mapped-fetch trials on the original qualified 394 ROM restored
+the physical queued ordering in all six ares repeats with the
+same Count brackets and RSP offer/FULL observations. The composed
+Mupen trial on that original ROM also restored the ordering and
+matched the aggregate result. This check remains informational
+while the physical distribution is characterized.
+
+The layout-pilot ROM SHA-256 was
+`fe8dbf3fc36733c56ee08bae34b132ea72554b6f3b6867ce94be243541150293`.
+Moving the cached polling tables by 192 bytes in that build
+shifted ID 396's measured Count-only-minus-polling progress from
++128 bytes on the preceding qualified ROM to +1,280 bytes on both
+layout-pilot boots. The paired upper bound is now +1,536 bytes.
+The absolute cursor bounds and the lower paired bound still apply.
+
+Qualified USB wire SHA-256 `7ea57357a3e5c8a0b24577dfc392d0bcd1860b2fa183fab893156e95c9a3b49b`.
+Qualified USB text SHA-256 `c64b48136cc2108e663ccdf78b0c76461b1314220f65ffb594e97e93087388da`.
+First layout-pilot USB wire SHA-256 `4456da8edcc19af7215073fd30760061c33237c9eff7e5f09b7acc2392b77184`.
+Second layout-pilot USB wire SHA-256 `96153fcddc869bf1b20274ffa0889aa409300f521a2d312595ac6fddeac56a98`.
+ares RAM packet SHA-256 `41dacde8a7ab7616d9b5149822aaab195b8660a20a7c0b85e6d0a33ed1714491`.
+Mupen RAM packet SHA-256 `356c01115041e51583148e65d05f426f79a71ecfc74bc5756314c137e1d4eab6`.
+
+## Autonomous second READ in the wrapping DMA pair
+
+The exact on-demand ROM
+`7c8ce0967420dc1603131198f47ab57c39caf0b424e580c7ed03764e73fa364a`
+passed all six #1050 arms after each of two direct SummerCart64
+NTSC cold boots with Expansion Pak and four neutral controllers.
+Both descriptors move 1 MiB. The first ends at MEM/DRAM
+`0000/5FE808` in the handshake control. The wrapping IMEM read
+ends at `13F0/5FE810` with both LEN aliases `FF800FF8` in
+both arms. The copied words, raw BREAK and ACK agree. The
+original #390 and #395 RSP program bytes are unchanged.
+
+Values are CPU Count. Launch brackets are relative to the
+HALT clear. The service column subtracts the admission
+bracket from the separate drain bracket. The last row
+uses signed within-visit subtraction.
+
+| Arm | First visible second-read BUSY | Second-read drain | Second-read service |
+| --- | ---: | ---: | ---: |
+| CPU handshake | +122,862…+123,176 | +245,680…+246,038 | +122,744…+122,985 |
+| Autonomous | +122,770…+122,928 | +245,567…+245,640 | +122,666…+122,845 |
+| Autonomous minus handshaked | −406…+66 | −471…−40 | −230…+99 |
+
+On both boots, the independently sampled +250,000 Count
+checkpoint already sees the entire second transfer drained in
+this quiet synthetic fixture. The game Compare cut motivates
+the checkpoint. Timing bands come from the two synthetic cold
+runs.
+
+The separately built startup selector
+`b0200ef19efaeca9cd7c75f7629d3c2e1d59682b11d20ebb2bdbff86774342d5`
+runs the same #1050 program after #1. Its direct SC64 control
+also passes six of six. Against this exact selector ROM,
+selected ares `b6d16d02…` puts autonomous admission
++57,323…+57,516 Count later and service +12…+256 Count
+longer. Mupen core `9be5ccb4…` records SIG2, BREAK and the
+terminal payload in all six arms but exposes no second-read
+BUSY window. Its admission-to-drain interval stays unobserved.
+The first prototype only patched the resident SIG2 instruction.
+The qualified ROM also places it in the copied image, so
+immediate replacement of that instruction retains the witness.
+
+| On-demand ROM capture | Full transcript SHA-256 |
+| --- | --- |
+| Direct SC64 A | `124312bd39047c1839dcae5ba4ffce42f543b7982a1f0c7c3168b08c9ac099c8` |
+| Direct SC64 B | `62d66fd40dfafd3f63b2f672c56a79b3c5a6e83ecde85cab0da88b6a6e09243b` |
+
+The validation archive indexed by the on-demand ROM SHA-256
+retains the exact ROM and ELF, raw USB transcripts, signed
+differences, native trace exports and component lock
+`39496a0d96acc64473407334c99065e76b8053873d5698ee1b6a355e6ae433d9`.
+Candidate `b8f092a` and the exact cold repeat of main
+`531a5a7` matched all 872 prior default outcomes. The added
+default entry is the expected on-demand skip. Main also
+recorded the known #1144 mixed-aperture result in two other
+cold batches. Candidate cold boot B hit one #1137 first-pair
+miss, with CURRENT/STATUS `270030/1E8` then `270118/1E8`
+on its retry. The #1137 object and linked sampling and
+scoring instructions are identical. Another exact cold boot
+and six targeted reruns on each ROM all passed #1137. The
+archive retains the miss, both matched default batches and
+the repeated #1137 controls.
+
+[Fixture and decoder](../rdp.md#autonomous-second-read-timing)
+
+
+## Signed START-to-NOP timing for sequential wrapping DMA
+
+Test 395 was built from revision `81f80ee` with the pinned SDK.
+ROM SHA-256
+`54b5e1682351c8429ad61479a103f2934c34643f6ee34c1df592374c2bae9bb7`.
+The NTSC N64 with Expansion Pak and EverDrive-64 X7 ran the ROM
+from volatile USB with four neutral controllers. Both cold boots
+completed 594 rows with 219 exact matches, 142 timings in range,
+231 observations and one expected breakpoint. The known X7 boot
+difference at 139 was the sole exception. Both `RUN 390` and
+`RUN 395` passed. The second boot provided all three refreshed optical packets, which matched USB generations 1, 1 and 2.
+[Standalone schedule](../rdp.md#sequential-wrapping-dmem-and-imem-reads-before-dpc-admission)
+
+The ID 395 batch result is the median of the three signed midpoints
+from ID 390's immediate, zero-spacing START and NOP brackets. The
+raw USB trace reproduced that value on each boot. `RUN 395`
+measured a new cohort and preserved the preceding ID 390 trace.
+The two batches and two standalone timing reruns returned
+123,696, 122,924, 123,798, 128,066 Count, all inside the
+120,000–132,000 Count window. The spaced N64 brackets were
+122,558–128,520 Count.
+
+| Machine | ID 395 batch result | Immediate START to NOP | Drained START to NOP | First DMEM drain from launch |
+| --- | ---: | ---: | ---: | ---: |
+| N64 | 123,696 | 122,588–128,444 | 146–396 | 122,764–128,604 |
+| Sealed ares v15 | 306 | 146–630 | 149–281 | 180,257–180,356 |
+| Opt-in ares first-fetch hold | 122,780 | 122,606–123,008 | 149–281 | 180,257–180,356 |
+| Sealed Mupen v23 | 998 | 949–1,031 | 941–1,033 | 0–248 |
+
+All entries use CP0 Count. The N64 bracket ranges cover both cold
+USB batches and their targeted ID 390 reruns. The selected ares build
+and the opt-in first-fetch hold both pass ID 390. ID 395 now shows
+the selected build outside its lower limit by 119,694 Count and
+the opt-in inside the window. The drained bracket and the separate
+first-DMEM bracket coincide in the two ares captures. The opt-in
+comparison uses the same ROM, the existing experiment with a
+separately linked RDP object, and the extended host packet reader.
+The selected Mupen capture retains its ID 390 structural difference
+and supplies an independently observed START-to-NOP interval.
+
+Initial USB wire SHA-256 `fe444a11b0dbe629c71ec3a8b097119d4147f02f1c4173e7fb3c3e7d9a0889ef`.
+Initial USB text SHA-256 `4e65e2662d3d271e9f43c05a401fb25984cf64b86d978e2fc75458688c1e17fa`.
+Second USB wire SHA-256 `bb09f52f2ef104864e04440810f95adf65ee8ae6a33d3da9c04182ff820cf43a`.
+Second USB text SHA-256 `6bba06a5ec8546dc0fd09d5604e4cf2487268d4aa7cf6ef8974df7573570ab91`.
+ares RAM packet SHA-256 `2984b26fde2202e082e16d2291a379bef51f58b0916f40e0e712385053d9725b`.
+Opt-in ares RAM packet SHA-256 `167eec60b2ac8ad6682d8d4896f4f383997264b012f50551bfec1900c277dd9b`.
+Mupen RAM packet SHA-256 `0f8d05ad1f0d3c2efca0510042c2983251c9ac4a25afe2bbfe2b655f74e1a9b3`.
+
+## Sequential wrapping DMA and DPC admission
+
+Test 390 was built from revision `ed5cc0f` with the pinned SDK.
+ROM SHA-256
+`678960d86f5a88b99f899e9be57a65fc56e721b6763c6a1fa287bfedaba4e717`.
+The NTSC N64 with Expansion Pak and EverDrive-64 X7 booted the
+volatile USB upload after 5.025 seconds powered off,
+with four neutral controllers. The 589-row batch and targeted
+`RUN 390` passed. The batch had 215 exact matches, 141 timings in
+range, 231 observations and one expected breakpoint. The known
+X7 display format difference at 139 was the sole exception.
+All three optical packets matched USB generations 1, 1 and 2.
+[Standalone schedule](../rdp.md#sequential-wrapping-dmem-and-imem-reads-before-dpc-admission)
+
+The RSP latched DMEM words `3460fc00` and `3460ffff` after the
+first read. The immediate arms executed the resident gate with
+operand `08` at both spacings. The drained control executed the
+replacement with operand `18`. All final IMEM images contained
+the replacement instruction `34060018` at the gate. Both final
+banks matched their source views, including the shifted IMEM
+source. The START-only state left CURRENT and END at the prior
+range. The NOP prefix reached its own END before the FullSync
+extension. MI.SP and MI.DP were observed and acknowledged separately.
+
+The ranges below combine three repeats per arm in the batch and three
+in the targeted run. All values are CP0 Count. BUSY is relative to the
+CPU's release following the first drain. The other columns are relative
+to the original RSP launch. The ranges include guest polling overhead.
+
+| Gate schedule | Release to second BUSY sample | START offer | NOP prefix accepted | Raw MI.SP | Raw MI.DP |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Immediate, zero iterations | 82–278 | 124,063–129,187 | 247,899–257,181 | 248,084–257,402 | 248,120–257,644 |
+| Immediate, 2,048 iterations | 6,185–6,312 | 130,114–134,848 | 253,386–261,998 | 253,571–262,240 | 253,607–262,240 |
+| Drained, 2,048 iterations | 6,187–6,335 | 253,327–263,177 | 253,464–263,524 | 253,644–263,754 | 253,680–263,945 |
+
+On the same ROM, sealed ares v15 matched the three gate choices,
+the bounded DPC ranges and the final data. It still had DMA BUSY
+set at raw MI.SP in both immediate arms. The N64 had drained by
+that snapshot. In the zero-iteration arm, the ares START-to-prefix
+bracket was 103–723 Count, compared with 123,583–128,484 on N64
+(-128,381 to -122,860). The guest retains that timing
+difference in the trace. Ares used sealed machine objects and the
+extended host packet reader.
+
+Sealed Mupen v23 gave the replacement operand in all three arms
+and exposed no second BUSY sample. It completed both banks and
+the DPC sequence through the replacement range. The raw event
+brackets and gate outcomes come from this authored program. The
+parked Y79 trap and continue receipts use their own helper schedule.
+
+The independent N64 pilot used ROM SHA-256
+`203e4053038d451e0d6d84254271bd142e1e710c8cadd0bca5d1d94d07099530`.
+It reproduced the gate choices in the batch and targeted rerun.
+
+USB wire SHA-256 `5cdf28f01d9166394eebe4ad40b76b615510ffb6f9ff45b4994d777acf828101`.
+USB text SHA-256 `6e72fc21e552f8550afd4c48f7c81fbc7c21c7ec864679fc6bf5be63d798e3a5`.
+ares RAM packet SHA-256 `f7358e5bb221f46c504b628022697af85ce30c4845b3b3dae9eb454d9015c57f`.
+Mupen RAM packet SHA-256 `ce1f77f47e0e27e034674d44c4feaf356e47f57e25272fe159bbc52a741a79d5`.
+
+## VI scanout and paced RDP FullSync
+
+Tests 378–379 were integrated on top of `900affc` using the
+[pinned libdragon SDK](../development.md#build-locally). ROM SHA-256
+`34ff1928b32abb0d33d13a8c50cf14c4004f8f5f54cc57227286d147a7625d7c`.
+
+An NTSC N64 with an Expansion Pak and EverDrive-64 X7 cold-booted
+the ROM from volatile USB with all four controller ports supplied
+by the neutral Teensy fixture. The qualifying boot followed 5.025 seconds powered
+off. The full batch completed 563 rows with
+197 exact matches, 132 timings in range,
+231 observations and one expected breakpoint.
+The documented X7 boot-format difference (139) and early controller
+fixture timing (539) were the only exceptions. An earlier
+link layout produced a repeatable cold-batch outlier at LW timing
+ID 789. The isolated fixture layout passed ID 789 in the cold
+batch and targeted rerun without changing its timing band. The pacing rows
+apply their reference bands before display initialization. Later USB
+reruns preserve all raw timing and register samples as observations.
+
+Each arm used the same 16-bit VI mode, the same eight fill rectangles
+and the same four CPU END offers. The blank arm set H_START to zero.
+Each arm allowed a full field for VI to settle. Separate warmup draws
+in both modes removed a fast first blank draw from the scored windows.
+The qualifying USB reruns retained the cold-start contrast. An earlier
+boot produced near-zero contrasts in its post-display reruns.
+[Test schedule](../rdp.md#vi-scanout-and-paced-fullsync)
+
+| Launch halfline | N64 H_START=0 latency | N64 visible latency | N64 paired contrast | Calibration paired contrast | N64 median | Mupen v23 median | v23 minus N64 median |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 192 | 319,389–319,492 | 307,555–307,784 | −11,857 to −11,676 | −11,917 to −11,616 | −11,721 | +0 | +11,721 |
+| 416 | 302,206–302,683 | 293,885–294,046 | −8,797 to −8,163 | −8,662 to −8,160 | −8,335.25 | −0.25 | +8,335 |
+
+The bounds include uncertainty from bracketing the final END write
+and the first MI.DP assertion. DPC_CURRENT was 56 bytes short of the
+terminal address at the pre-END sample. After the write, END showed
+the terminal address while CURRENT was either 56 bytes short or
+already at END. At MI.DP, END
+and CURRENT both reached the terminal address, STATUS was `0x80`,
+and both framebuffer corner words had changed to their final color.
+ACK cleared MI.DP. The conservative paired final-END skew bounds over both phases were −7 to +8 Count.
+
+Selected Mupen v23 ran the same ROM. Its contrast medians were +0 and -0.25 Count at 192 and 416, and both medians exceeded the N64 bounds. MI.DP was visible
+by the first poll after the final END snapshot. The terminal cursor, framebuffer and ACK controls passed.
+
+The distinct parked-list comparison on N64 used 731 paced END offers
+and measured a positive visible-minus-blank contrast of 55,248–55,529
+Count at halfline 192 and 54,570–54,854 at halfline 416. The parked
+RSP and same-visible AI-only controls are retained with the receipts.
+The sealed ares and Mupen receipts for that list showed zero contrast.
+The live observer saw prior graphics busy at the next audio launch
+and dispatched DP before the first SI callback. The historical
+software worker had already finished the same list by that launch.
+These timings describe distinct schedules and workloads.
+
+The N64 parked-list comparison receipt hashes are
+`f8f6ca9387162a0ec151e929d4d0ea2c13c74eb4bd51075d40857ea64a1841ba`
+(halfline 192) and
+`9150c2078479add7554656f46e63aa98334a9e9f0d1b59de349ec892c9e0a1f8`
+(halfline 416). The phase-192 software receipt hashes are
+`92277f3f16268ba31badb7359f9efb50c85bdfa23c90077f3cee04ed5764c8b5`
+(ares) and
+`c8a28268a5f1fc6e54f9f196d3d168dafb50c135e11989c6bd79be16f00e4d27`
+(Mupen).
+
+USB round trips for IDs 24, 524, 378, 379 and 789 completed.
+All three corrected optical packets matched their USB generations.
+Qualification wire SHA-256
+`8acbbcd7d739d91a05b801e14d4f3be0bbc2d3dfb8c1180746d2feb3a874dae4`.
+The locked v23 RAM export SHA-256 was
+`cd5b29cd486f67cb43aaeb93f1a79be219a29558d2dfeca7fd5a39059feb865e`.
+The calibration ROM retained in the same run archive has SHA-256
+`ac17f11570c9f93fa080aede89079fd54823a87039b1b25577ef03fa1ce85366`.
+The calibration used the same relocated buffers and timing sequence.

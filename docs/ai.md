@@ -1,5 +1,7 @@
 # Audio Interface (AI)
 
+[Audio Interface qualification](qualification/ai.md)
+
 Cleanup requires BUSY and FULL to remain clear continuously for one
 millisecond before disabling AI. A single idle read can fall between queued
 descriptor retirement and promotion; stopping there can strand the next
@@ -34,7 +36,7 @@ all raw Count and device observations. The summary keeps the
 read and consumer intervals and signed differences from the matched
 ALU control. The optional timing check uses the read interval's
 per-visit median. There is no beam alignment or timed branch demand.
-[Console qualification](qualification.md#cpu-timing-of-ai-register-reads)
+[Console qualification](qualification/ai.md#cpu-timing-of-ai-register-reads)
 
 ## Descriptor admission, final beat, and interrupt delivery
 
@@ -117,7 +119,7 @@ the zero-length offers must have retired, while the occupied
 descriptor keeps its length and BUSY. The Count samples are
 observations. A bounded cleanup runs between arms if a zero
 offer stays BUSY, and drains the private nonzero buffer at
-the end. [Console qualification](qualification.md#quiet-refill-ai-startup)
+the end. [Console qualification](qualification/ai.md#quiet-refill-ai-startup)
 
 ## DMA continuity with CPU interrupt delivery masked
 
@@ -152,7 +154,7 @@ the nominal progress from #413's separately measured DAC period.
 The USB trace retains signed deviations from those anchors and
 from the corresponding quiet arm. The total number of arithmetic
 operations is a separate workload witness.
-[Console qualification](qualification.md#ai-dma-continuity-with-cpu-interrupts-masked)
+[Console qualification](qualification/ai.md#ai-dma-continuity-with-cpu-interrupts-masked)
 
 ## Transient FIFO phase across VI retraces
 
@@ -207,7 +209,7 @@ LEN write or the sampled raw IRQ edge. The raw first-promotion interval
 is also available independently of its service read. These are timing
 observations.
 
-[Console qualification](qualification.md#transient-ai-fifo-phase-across-vi-retraces)
+[Console qualification](qualification/ai.md#transient-ai-fifo-phase-across-vi-retraces)
 
 ## DACRATE and sample clock
 

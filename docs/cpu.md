@@ -1,5 +1,7 @@
 # CPU checks
 
+[CPU qualification](qualification/cpu.md)
+
 ID 1 exercises exception recovery. IDs 3–9 and 14 check WatchLo, and IDs 10–13 check instruction-cache
 visibility after SP DMA. IDs 20–31 measure a CP0 producer-to-consumer
 delay, and IDs 36–38 check ERET. ID 699 pairs FR=0 and FR=1 packing schedules. IDs 700–780 check COP1 data-cache and arithmetic timing. IDs 781–795 check integer LW refill history and the adjacent load-use delay. IDs 796–797 time mixed COP1 matrix packing and its individual dependencies. IDs 798–799 measure clean refills across 2 KiB RDRAM pages. Use the stable IDs when comparing the screen, USB text, or binary report. [Result formats](results.md) · [CPU tests](../src/cpu.c)
@@ -71,7 +73,7 @@ python3 tools/check_mi_branch_exl.py report.bin --check-phases --summary
 cuts over the sweep. The summary gives counts for both cuts
 by compare line. Omit `--summary` for each Count, MI, EPC and
 BD record. The per-arm phase and latency are observations.
-[Console qualification](qualification.md#mi-interrupt-recognition-and-nested-ri)
+[Console qualification](qualification/cpu.md#mi-interrupt-recognition-and-nested-ri)
 
 ## ERET return targets and cached reservations
 
@@ -100,7 +102,7 @@ menu or use `RUN 37` or `RUN 38` over USB to exercise ERL.
 Some emulator cores terminate when ERET sees ERL, so both
 ERL arms are on demand. The fixture covers software-set
 Status and ordinary MFC0/MTC0 with interrupts masked.
-[Instruction sequence](../src/eret_program.S) · [USB result format](results.md#eret-return-targets) · [NEC VR4300 manual, p. 434](https://datasheets.chipdb.org/NEC/Vr-Series/Vr43xx/U10504EJ7V0UMJ1.pdf#page=434) · [Console qualification](qualification.md#vr4300-eret-with-software-set-exl-and-erl)
+[Instruction sequence](../src/eret_program.S) · [USB result format](results.md#eret-return-targets) · [NEC VR4300 manual, p. 434](https://datasheets.chipdb.org/NEC/Vr-Series/Vr43xx/U10504EJ7V0UMJ1.pdf#page=434) · [Console qualification](qualification/cpu.md#vr4300-eret-with-software-set-exl-and-erl)
 
 ## BadVAddr startup and retention
 
@@ -208,7 +210,7 @@ the visit, word index, entry address, warm begin/end and signature, cold
 begin/end and signature, and signed cold-minus-warm CP0 Count. Bits 0–7
 of the result flag pairs outside +21 to +23 Count by word. Bits 8–11
 flag the VI setup, device state, address layout, and sample integrity.
-[Console qualification](qualification.md#instruction-cache-branch-demand)
+[Console qualification](qualification/cpu.md#instruction-cache-branch-demand)
 
 ### Branch demand during NTSC scanout
 
@@ -242,7 +244,7 @@ slot sweep with +8 Count or more of visible excess in both the absolute
 cold time and the cold-minus-warm penalty. It checks for a measurable
 tail anywhere in the sweep. Requested delays and measured brackets
 describe the CPU observer schedule.
-[Console qualification](qualification.md#instruction-cache-demand-during-scanout)
+[Console qualification](qualification/cpu.md#instruction-cache-demand-during-scanout)
 
 ### Branch demand with silent AI DMA
 
@@ -274,7 +276,7 @@ results. Omit `--summary` for each raw Count bracket. The optional
 `--check-edge-tail` asks for one decrement-positive cold trial with
 at least +8 Count of excess in both the absolute cold time and the
 cold-minus-warm penalty relative to its enabled-empty pair.
-[Console qualification](qualification.md#instruction-cache-demand-with-silent-ai)
+[Console qualification](qualification/cpu.md#instruction-cache-demand-with-silent-ai)
 
 ### Empty AI queue demand near a VI line transition
 
@@ -303,7 +305,7 @@ Collect the raw USB packet through the shared console queue. Omit
 `--check-tail` expects one cold demand from requested phases −60 through
 −12 to exceed both flank controls by at least 40 Count on each line,
 in each sweep direction and playback history.
-[Console qualification](qualification.md#empty-ai-queue-demand-near-a-vi-line-transition)
+[Console qualification](qualification/cpu.md#empty-ai-queue-demand-near-a-vi-line-transition)
 
 ### Branch demand with matched refresh and VI windows
 
@@ -335,7 +337,7 @@ the branch signature, device state and safety checks independently of
 timing. `--check-contrasts` also compares the −12 Count cold demand
 against each mode's flanks and the closed/paused arm, allowing a
 small flank-to-flank difference. Active-AI timing remains telemetry.
-[Console qualification](qualification.md#branch-demand-with-matched-refresh-and-vi-windows)
+[Console qualification](qualification/cpu.md#branch-demand-with-matched-refresh-and-vi-windows)
 
 ## Instruction cache after SP DMA
 
@@ -401,7 +403,7 @@ adjacent-minus-spaced timing. Omit `--summary` for the individual visits.
 Use `--check-timing` to compare the middle and final median read costs
 against the two cold NTSC boots' bands. The decoder still reports all
 sample ranges.
-[Console qualification](qualification.md#vi-register-read-timing)
+[Console qualification](qualification/timing-state.md#vi-register-read-timing)
 
 ## RI refresh BANK period with scanout off
 
@@ -420,7 +422,7 @@ that the two eight-interval spans separate in the expected direction.
 The output retains the signed interval brackets and raw RI words.
 This test polls RI with the bus idle and is independent of the
 contention groups 1200–1229. It measures BANK transitions.
-[Raw format](results.md#text) · [Console qualification](qualification.md#ri-refresh-bank-period)
+[Raw format](results.md#text) · [Console qualification](qualification/timing-state.md#ri-refresh-bank-period)
 
 ## RI BANK, beam and addressed REF_ROW
 
@@ -439,7 +441,7 @@ REF_ROW read. The MI RDRAM-register mode is used only for that
 read. The test scores gate readback, beam progression, stationary
 disabled BANK and REF_ROW, and restoration. The enabled phase
 relationship and spacing remain observations.
-[Qualification](qualification.md#ri-bank-and-ref_row-phase)
+[Qualification](qualification/timing-state.md#ri-bank-and-ref_row-phase)
 
 ## VI setup and beam witness
 
@@ -460,7 +462,7 @@ and sets VI_CONTROL to zero. The first two arms record a field wrap
 and successive CURRENT values. The disabled arm samples CURRENT
 after a short settle. All arms retain their Count brackets and the
 fixture restores the entry registers. [Raw result format](results.md#text)
-[Qualification](qualification.md#vi-setup-and-beam-witness)
+[Qualification](qualification/timing-state.md#vi-setup-and-beam-witness)
 
 ## VI short restart
 
@@ -481,7 +483,7 @@ hold, the first read is already at normalized line zero. The score covers the
 sampled latch, the two changes at the start of the field, the
 field wrap and mode restoration. Raw parity and elapsed Count
 remain observations. [Raw result format](results.md#text)
-[Qualification](qualification.md#vi-short-restart)
+[Qualification](qualification/timing-state.md#vi-short-restart)
 
 ## VI CURRENT publication holdout
 
@@ -504,7 +506,7 @@ The score requires at least one immediate old CURRENT sample per
 mode and checks the first changes into a fresh field, the wrap and
 mode restoration. The Count brackets measure the polling schedule.
 [Raw result format](results.md#text)
-[Qualification](qualification.md#vi-current-publication-holdout)
+[Qualification](qualification/timing-state.md#vi-current-publication-holdout)
 
 ## VI field and line IRQ cadence across Count rollover
 
@@ -533,7 +535,7 @@ phase and signed active-minus-idle period differences. The archive
 also pairs measured intervals by the starting field parity. The
 scoring bands check cadence continuity over a narrow fraction
 of one Count lap.
-[Qualification](qualification.md#vi-cadence-across-natural-count-rollover)
+[Qualification](qualification/timing-state.md#vi-cadence-across-natural-count-rollover)
 
 ### AI promotion and the first CPU interrupt
 
@@ -553,7 +555,7 @@ AI and VI separately. It observes the next VI line and checks
 the restored vector word. Signed offsets retain the timing of
 both device assertions and the first CPU handler.
 
-[Qualification](qualification.md#ai-promotion-and-vi-with-cpu-delivery-enabled)
+[Qualification](qualification/timing-state.md#ai-promotion-and-vi-with-cpu-delivery-enabled)
 
 ## Refresh-free memory baselines
 
@@ -683,7 +685,7 @@ The fixtures were `reference-cache-cop1-n64-01/02`, ROM SHA-256
 Their packet SHA-256 values are
 `a5ece8ee470bd0a5f473fa1f721144543be1672b10aa003b8605aa8bba9df7bf` and
 `1de77083f54bf974b85a7a5e17a30b9adabf3f7a416ddc938cbdf00411968345`.
-[Timing bounds](../src/cop1_cases.inc) · [Integrated qualification](qualification.md)
+[Timing bounds](../src/cop1_cases.inc) · [Integrated qualification](qualification/cpu.md#earlier-cop1-qualification)
 
 ## COP1 single-precision issue timing
 
@@ -750,7 +752,7 @@ The test scores the two hot Count anchors, tight-minus-spaced in
 all three cache states, and clean-minus-hot and dirty-minus-clean
 for both schedules. USB retains all raw samples and signed
 per-visit contrasts, including their spread.
-[Console qualification](qualification.md#mixed-cop1-matrix-packing)
+[Console qualification](qualification/cpu.md#mixed-cop1-matrix-packing)
 
 ### Single-edge packing holdouts
 
@@ -785,7 +787,7 @@ Refresh remains enabled while scanout and the other bus masters
 stay idle. The result scores the five hot dependency pairs and
 the two hot operand contrasts. USB retains signed gap, operand
 and cache contrasts for all states.
-[Console qualification](qualification.md#cop1-packing-single-edge-holdouts)
+[Console qualification](qualification/cpu.md#cop1-packing-single-edge-holdouts)
 
 ### Paired FR modes for COP1 packing
 
@@ -808,7 +810,7 @@ checked independently.
 
 USB gives absolute Count and signed FR=1 minus FR=0,
 adjacent minus one NOP and finite minus special-operand
-contrasts. [Console qualification](qualification.md#paired-fr-modes-for-cop1-packing)
+contrasts. [Console qualification](qualification/cpu.md#paired-fr-modes-for-cop1-packing)
 
 ## LW refill history and load-use timing
 
@@ -855,7 +857,7 @@ Ordered, interleaved and dependent cold bands are 6160–6163, 6917–6920 and
 6163–6166 CPU cycles respectively. These include a one-cycle margin around
 measurements from ordinary and upper-RAM buffer placement.
 [Quiet-window controls and remaining variance](access-state.md) ·
-[Physical calibration and holdout](qualification.md)
+[Physical calibration and holdout](qualification/cpu.md#lw-refill-calibration-and-holdout)
 
 These historical standalone measurements had refresh enabled:
 
@@ -910,8 +912,8 @@ and after entering or rejecting quiet setup. The outer guard
 allows zero AI_LEN with FULL clear. Quiet entry also requires
 raw BUSY and FULL clear before changing refresh. A setup
 rejection or timeout can leave zero measured Count intervals.
-[AI startup qualification](qualification.md#quiet-refill-ai-startup)
-[Console qualification](qualification.md#clean-refills-across-2-kib-rdram-pages)
+[AI startup qualification](qualification/ai.md#quiet-refill-ai-startup)
+[Console qualification](qualification/cpu.md#clean-refills-across-2-kib-rdram-pages)
 
 
 ### Sustained four-word clean refills
@@ -961,7 +963,8 @@ The packet retains opening and terminal Count, the raw refresh
 words and gate interval, and the absolute timings. The decoder
 reports cold-minus-resident, immediate-minus-spaced, refresh
 off-minus-on and interleaved-minus-ordered signed differences.
-[Console qualification](qualification.md#sustained-four-word-clean-refills)
+[Console qualification](qualification/cpu.md#sustained-four-word-clean-refills) ·
+[Refresh pause qualification](qualification/cpu.md#bank-synchronized-refill-stream-refresh-pauses)
 
 #### Clean refill spacing
 
@@ -992,7 +995,7 @@ reports each load interval, measured return-to-request gap,
 cold-minus-hot demands, the interaction with primary residency,
 and crossing-minus-same-page differences for both comparisons.
 It can still read the original stream-only packets.
-[Spacing qualification](qualification.md#four-word-refill-spacing-follow-up)
+[Spacing qualification](qualification/cpu.md#four-word-refill-spacing-follow-up)
 
 
 ## D-cache index writeback and invalidate timing
@@ -1020,7 +1023,7 @@ CLOCK and busy counters are retained in the report. A latched
 PIPE_BUSY bit by itself is allowed. The independent N64 holdout
 held DPC_STATUS at `0xa8` with stationary addresses while both
 CLOCK and PIPEBUSY advanced.
-[Standalone holdout timings](qualification.md#standalone-activity-holdout)
+[Standalone holdout timings](qualification/cache-writeback.md#standalone-activity-holdout)
 
 Each row checks four elapsed samples against its refresh-free reference. USB
 retains all four counts, data mismatch totals, both peripheral
@@ -1035,7 +1038,7 @@ The first N64 packet SHA-256 was
 `1e95f51b9d93f1bff2b0bafcab7d605b443a38f77307a0f89ef27f70915dd862`
 and the activity holdout packet SHA-256 was
 `6289add3490432b1433a0dc05f5db181bca5200d7ec5a11feecdf4c0e8149238`.
-[Console qualification](qualification.md)
+[Console qualification](qualification/timing-state.md#refresh-free-baseline-timing)
 
 [Further timing-state experiments](timing-state.md) compare row preparation,
 clock alignment, RI clock stopping and self-checked sub-Count timestamps.

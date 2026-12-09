@@ -27,7 +27,8 @@ struct opaque_trial {
 };
 
 /* Absolute timing bands for this base-RDRAM placement. Order deltas remain
-   observational. See the repeated console ranges in docs/qualification.md. */
+   observational. See Repeated opaque triangles in
+   docs/qualification/rdp-raster.md. */
 static const struct opaque_span current_limits[] = {{71500, 74500}, {189500, 194500}};
 static const struct opaque_span dp_limits[] = {{73000, 75900}, {194500, 200000}};
 #define accu_opaque_workspace ACCU_SCRATCH_ARRAY(opaque_workspace, uint8_t)
