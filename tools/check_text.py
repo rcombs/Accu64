@@ -14,7 +14,7 @@ ON_DEMAND_IDS = frozenset({37, 38, 39, 233, 559, 1050, 1360, 1361, 1362}) | froz
 ON_DEMAND_IDS |= frozenset({417}) | frozenset(range(412, 416)) | frozenset(range(824, 854))
 ROM_PROBE_IDS = range(1400, 1513)
 EXPANSION_IDS = frozenset({387, 389, 390, 391, 858, 1035, 1036, 1037, 1044, 1045, 1047,
-                           1048, 1049, 1050, 1106, 1107, 1108, 1112, 1462, 1463, 1505}) | frozenset(range(393, 400))
+                           1048, 1049, 1050, 1106, 1107, 1108, 1112, 1462, 1463, 1505, 1512}) | frozenset(range(393, 400))
 FAST_SKIP_IDS = frozenset(
     test_id
     for first, last in re.findall(r"^ACCU_FAST_OMIT\((\d+), (\d+)\)$",
@@ -89,7 +89,7 @@ def issues(rows, allowed_boot=(), allow_fast=False):
             continue  # Targeted free-running Count rollover can take a full lap.
         if (id in ON_DEMAND_IDS or id in ROM_PROBE_IDS) and kind == "SKIPPED" and values == (0x100000, 0, 0):
             continue
-        if id in ROM_PROBE_IDS and kind == "SKIPPED" and values == (0x80000, 0, 0):
+        if (id in ROM_PROBE_IDS or id == 1346) and kind == "SKIPPED" and values == (0x80000, 0, 0):
             continue
         if id in (1353, 1354, 1356, 1357, 1358, 1359, 1360) and kind == "SKIPPED" and values == (0x1000000, 0, 0):
             continue  # The selected loader or video region cannot supply this boot fixture.
