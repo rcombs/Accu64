@@ -863,6 +863,44 @@ timing values remain observations. The original `scale` and plain
 `RUN 1473` packets retain their formats.
 [Console qualification](qualification/memory.md#repeated-uncached-ring-at-the-fixed-aperture)
 
+#### Equal-dwell VI origin and vertical window
+
+ID 1509 extends the fixed-aperture profiles of #1473. It runs the
+existing single dependent LW
+body, 64-node uncached ring and register-only ring sham. The reads all
+use the ring at physical `1A2000`. At the same scheduled halfline-384
+opening in the preceding field, a dependent LW primes the final
+same-page guard at `1A240C`. The raw packet retains the prime's issue,
+return and beam brackets alongside the demand's first, eight and full
+cuts. Visits reverse the complete order and reuse the +192, +232 and
++1,632 Count launch ages.
+
+Both same-content RGBA16 planes have 64-byte-aligned origins with
+the same low 20 bits. The plane at `1A4400` shares the CPU target's
+1 MiB address region and occupies other 2 KiB pages. The plane at
+`4A4400` uses reserved Expansion Pak space. The address `2A4400`
+overlaps live report storage. The programmed width is 320 and X/Y
+scale is `0100/0400`. Each plane crosses V_START `002501FF` and
+`03FF0000` with H_START zero and the progressive beam running.
+The guest pins the origin and window in the preceding vblank and
+checks VI and RI readbacks, device idleness, ring pointers and data.
+
+```sh
+# Read the verdict from RUN 1509. Use RAW 1509 to collect diagnostics.
+python3 -B tools/check_dcache_zero_bank.py report.bin > decoded.json
+```
+
+The four-cell comparison requires intersecting real prime and demand
+openings and prime-to-demand dwell brackets. The decoder retains the
+signed same-minus-other origin contrast for each V_START setting,
+their interaction, and the continuation costs after the first read.
+The ROM checks the initial VI readback and the per-arm device, data
+and timing guards. It scores cohort overlap, first-read contrasts,
+continuation placement controls and the register-only sham in the
+`RUN 1509` result row. The decoder reports the ROM's failure mask with
+the raw observations and derived contrasts.
+[Console qualification](qualification/memory.md#equal-dwell-vi-origin-and-vertical-window)
+
 ### Cached-store crossing with H_START closed
 
 ID 1474 varies automatic RI refresh
