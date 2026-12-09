@@ -944,3 +944,25 @@ All 16 host tests pass, including independent C-encoder/ZXing round trips,
 synthetic rotation, perspective, blur, localized damage and CRC rejection.
 This qualification covers console video capture frames; camera photographs
 of physical displays and emulator comparisons were not qualified here.
+
+## Default cartridge observations and cartridge write probe
+
+Cold boots of main at `1c988d8` and the scoped candidate at
+`cab50a4` used libdragon `e356bf3f56f7` on the original NTSC
+N64 with an Expansion Pak, direct SummerCart64 launch, four neutral
+controllers, and the same isolated 4 Kbit EEPROM image.
+
+| ROM | SHA-256 | Results | Unexpected results |
+| --- | --- | ---: | ---: |
+| Main | `a5ba3407e1076a8b24ebcb95db98789064129d194ebc7c393c18b35869924bba` | 1,051 | 0 |
+| Candidate | `0ce28f2aa08d0ce24857db22e68dae51118af922169ff32075edc828e146689f` | 1,064 | 0 |
+
+All 1,051 shared outcomes matched by test ID. Test 1292 wrote
+its tag to the reserved ROM location at `0xB0100F00` and read back zero.
+The candidate observed 64 eight-byte EEPROM blocks. The single
+read took 42,642 Count and the verified writeback took
+78,200 Count. All ten cartridge header observations matched the
+packaged ROM bytes.
+
+The validation archive under the candidate SHA-256 contains both ROMs,
+the full USB transcripts, and the per-ID comparison.
