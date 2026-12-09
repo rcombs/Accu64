@@ -269,9 +269,11 @@ Send `RUN 1492 00000001` and then `RAW 1492`. The six openings
 cover both Count halves and all three RCP-clock residues. The ROM
 checks isolated reads of SP_STATUS, SP_DMA_BUSY, DMEM and IMEM,
 dependent two-load and 32-load sequences in both memory banks, and
-matched register-only shams. It checks one ordinary timing minimum
-per opening phase and retains occasional slower train returns in
-the raw packet.
+matched register-only shams. It anchors the slow residue to the
+27-clock DMA_BUSY return in the same run because writes to CP0
+Count can relabel the physical RCP phase. Both Count halves in
+each visit must agree on this residue. The ROM checks the timing
+minimum per phase and retains slower train returns in the packet.
 
 `tools/check_sp_read_phase.py` decodes the opening and closing
 witnesses, returned values and matched pairs. Plain `RUN 1492`
