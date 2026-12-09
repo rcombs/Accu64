@@ -19854,6 +19854,31 @@ warm cursor outlier. Both match earlier unchanged-code observations.
 Earlier candidate timeouts and their baseline comparisons are archived
 separately from the passing fixed-buffer qualification.
 
+### Bank-synchronized refill-stream refresh pauses
+
+ID 1505 now waits for a transition of the RI refresh bank bit and lets
+the in-flight refresh settle before clearing the enable bit. The gate
+samples RI again after settling. An edge timeout leaves refresh enabled
+and fails the pause arm.
+
+The `38c5d8e` baseline and `8e69c28` candidate ran on original NTSC
+hardware with an Expansion Pak, direct SummerCart64 boot, four neutral
+controller ports and 5.030 seconds powered off. Cold startup and warm
+`ALL` matched by ID on all 1,050 outcomes with zero unexpected skips
+or other regression flags. #1505 matched in all four reports.
+
+The candidate's warm #1505 packet passed the decoder checks across 88
+stream arms and 240 spacing arms. Its 40 refresh pauses spanned
+1,453–10,140 Count. The ELF comparison found identical section addresses
+and sizes, with changes confined to the refill runner and the displayed
+Git revision.
+
+The baseline ROM was
+`6ce45650293ed41ef804d0c00fda23981d6f4474c7b7420693fcfb01011a5b57`.
+The candidate ROM, both USB transcripts, refill packets and per-ID
+comparisons are archived in
+`Accu64Validation/runs/9c6a908490df34599d3cdce3a2824ebada7632f7844bcbf1c1aa44ceba78d352/`.
+
 ## Strided cached stores at a fixed VI aperture
 
 Two independent 5.030-second-off SummerCart64 direct NTSC boots with the
