@@ -2,6 +2,138 @@
 
 [Qualification overview](../qualification.md) · [Test documentation](../development.md)
 
+## ROM verdicts and timing placement on current main
+
+Unchanged `main` at `010f528` and the rebased candidate used libdragon
+`e356bf3f56f7`, an original NTSC console with Expansion Pak, direct
+SummerCart64 launch, four neutral controller responders, and matching
+isolated EEPROM images. Each ROM had its own console lease and used the
+full default test selection.
+
+| ROM | SHA-256 |
+| --- | --- |
+| Main | `bc0bcf73ff5478bfbce2b046bbf611cd00849e50ea4ee7fe471ec16840c70bc7` |
+| Qualified candidate | `17a927189258fadad7d8056d66856cbf9738bc2280c75b83db9f0c63ead3da44` |
+
+The candidate's cold startup, two warm `ALL` runs, and shuffles
+`1`, `3735928559`, and `1` matched all 1,066 baseline outcomes by
+ID. Each batch had 413 matches, 145 timings in bounds, 293
+observations, one expected fault, and 214 expected skips. A separate
+cold and warm run also matched the baseline.
+
+The scoped #1440, #1443, #1492, and #1157 reruns passed. All four
+#1443 packets passed the strict host replay with the original
+bounds. The #1440 and #1492 packets passed their timing decoders.
+#24 measured 130 Count in its 129–130 Count band, and #524 returned
+the expected observation.
+[PI launch-phase controls](contention.md#integrated-pi-launch-phase)
+
+The clean build at `9f29e7a` differs from the qualified ROM in the
+displayed revision and the derived cartridge CRC. The PI asset and all
+overlay bytes have the same placement and contents.
+
+OBS returned a 1×1 placeholder during the run, so qualification used
+the cartridge's USB reports and the checked-in screenshots were retained.
+
+The exact ROMs, ELFs, complete USB transcripts, raw packets and
+per-ID comparisons are indexed by the qualified ROM SHA-256 in
+`rom-verdicts-layout-landing/` on the validation drive.
+
+## SP row and CPU issuer observer controls
+
+ROM `b85e9b6e0737682c07f235ad94ef58b39dfdfd1dbff04350f53f70c1284fcc78`
+matched all 1,066 outcomes from `c3c8e2a` on cold startup and warm
+`ALL`. Both used the original NTSC console with Expansion Pak, direct
+SummerCart64 launch, and four neutral controller responders. The scoped
+#1440 and #1492 tests passed before and after warm `ALL`. The neighboring
+#1491, #1493 and #1494 passed their scoped runs.
+
+#1440's 256×8 STATUS brackets lay within 2,349–2,482 Count in both
+packets. Every bracket overlapped the integrated timing band and every
+256×8 minus one-row contrast passed. #1492 measured 148 Count for the
+cached 96-step sham with DMEM data in both packets. Its cached 96-step
+SW-minus-sham contrast was 338–339 Count across both data banks.
+[Row observer controls](rsp-dma.md#matched-status-sampling-cadence) ·
+[Cached issuer controls](memory-map.md#cached-issuer-residency-control)
+
+The ROM-hash archive contains the diagnostic and final images, the
+complete USB transcripts, raw packets and comparison in
+`sp-observer-controls/`.
+
+## ROM verdicts and timing placement
+
+The default comparison used `main` at `c3c8e2a`, libdragon
+`e356bf3f56f7`, the original NTSC console with Expansion Pak,
+direct SummerCart64 launch, four neutral controller responders,
+and identical isolated EEPROM images.
+
+| ROM | SHA-256 |
+| --- | --- |
+| Main | `1279cddca199d14ada0c4741762ea72f4b217cdfdaf0308be65ae5bdd056c3b1` |
+| Per-visit SP issuer control | `13ba17ce09731d874d29fac63809e892ae095751b696aabc8b45d5487fbc278c` |
+| Cold repeat before the SP CPU range replay | `7839144b21152da689c096cbf275f495606d9bd73633063cd45c1c6f48cf78e2` |
+| Final | `3dc3b7d73d0597c19ffdcf92f455ad1e71b247fad03748c7e4ef22580544b353` |
+
+The final ROM matched all 1,066 baseline outcomes by test ID on
+cold startup, warm `ALL`, and `SHUFFLE 3735928559`. Each batch had
+413 exact matches, 145 timings in bounds, 293 observations, one
+expected fault, and 214 expected skips. The targeted #1137, #1491,
+#1492 and #380 reruns passed. Both SP CPU packets passed the execution
+and timing replays, and #1157 passed the strict timing replay in all
+three full batches.
+
+The five warm and shuffled batches on the per-visit control matched all
+1,066 `main` outcomes. Its cold batch returned the documented #1160
+four-row list-placement result `0x100`. The CURRENT contrast was
+−74…+7 Count against the original −700…−50 band. Both warm `ALL`
+runs, all three shuffles, and the preceding candidate's cold batch
+passed #1160.
+
+The next cold repeat passed #1160 and reported #1137 result `0x2`.
+Its immediate observer bracket closed at +110 Count against the
+original +96 limit. #1137 matched on the warm `ALL` and shuffle. The
+warm and shuffled outcomes matched all 1,066 baseline IDs. The final
+build changes only the on-demand SP CPU opcode grader from this repeat.
+
+An earlier observer placement moved #1157 by 32 bytes. The NOP contrast
+lower bounds in one visible visit moved to 419–421 Count for terminal
+CURRENT and 416–417 Count for raw MI.DP, below the 425-Count lower
+limits. The rebuild aligns the observer to 128 bytes and links its
+report callback after timed code. #1157 passed its original strict
+bands in all six batches of the per-visit control and the scoped rerun.
+
+The prior snapshot returned the documented #1431 code `0x2` on one
+boot and the documented #541 port-2 reset result `0x2` in one shuffle.
+An independent boot of that identical ROM passed both tests cold and
+on two targeted reruns of each. Both #1431 raw packets passed the
+schedule, cursor, data and timing replay. The archive retains the
+outliers.
+
+The scratch relink displaced the I-cache wrappers and the #1157 and
+#380 observers. The linked #1453–1457 wrappers remained outside the
+target indices, including the code executed after the calls.
+The shifted ROM `5db294057f95…` matched all 1,066 baseline IDs on
+cold startup. Targeted #1453–1457, #1157, #380 and #1024 all reported
+`MATCH`. The #1157 decoder independently confirmed its signed timing
+bands. The linked #380 observers retain the same placement in the
+final build. The retention callback also runs if #380 skips during
+setup, so the next USB report contains no stale receive-queue traces.
+
+Both optional #1162 ROMs completed a cold default suite and a scoped
+rerun. Their only differences from the main baseline were the
+replacement of #1157 by #1162. Both reported `MATCH` and passed the
+strict host replay, including the Z-update interaction in mode 2.
+
+| Optional ROM | SHA-256 |
+| --- | --- |
+| Mode 1 | `0d2d7c9bca059b0b046dea82f695467b7cc31f192c25eb43b848b6e5be9e35ba` |
+| Mode 2 | `278b08d0e6a9055555e562568168fa58d7b4ec9dc2bf573f0f76f47c2ad80d16` |
+
+The final SHA-256 directory on the validation drive retains the ROM,
+ELF, complete USB transcript, raw packets and per-ID comparison in
+`rom-verdicts-and-layout/`. Its index links the baseline, shifted-link
+control, optional ROMs, and earlier measurements.
+
 ## Startup splash and 32-Count LoadBlock observer
 
 Independent cold boots of `main` at `67cd83d` and two cold boots of the

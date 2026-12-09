@@ -88,6 +88,29 @@ took 46–106 Count, and the post to foreground receipt took
 The original title measurements bracket a different endpoint
 at kernel handling.
 
+### Integrated PI launch phase
+
+Rebasing the ROM grader onto `010f528` moved the clock epoch to
+`8005EDD0`. It shared a D-cache index with the live fields near
+`80260DD0` for visit 0 of the visible +2 arm. In two scoped replays,
+its first WR_LEN bracket closed 150–151 Count after its target and
+its lower DMA duration bound fell below the qualified 36,720 Count
+minimum. Other visits to that arm and all other brackets passed.
+The same arm on unchanged `010f528` closed 47–51 Count after its
+target and passed with a duration bracket of 36,771–36,822 Count.
+Both ROMs read the same cartridge page into the same RDRAM destination.
+
+Holding the schedule in registers and storing witnesses after WR_LEN
+reduced the write bracket to two Count. This also advanced the issue
+phase. The same arm still fell below the band when the write closed
+16–19 Count after its target.
+
+With an explicit 24-Count delay, the visible +2 first-transfer brackets
+closed 40–43 Count after their target. Across three scoped replays the
+duration brackets for those nine visits lay within 36,777–36,814 Count.
+All 162 scored brackets passed with the original bounds.
+[Full-suite comparison](landing.md#rom-verdicts-and-timing-placement-on-current-main)
+
 ### Phase-matched PI publication at offset 192
 
 ROM `1e05d0b90e93d38a5d95e4c6a451845292a36b5511445cc8339ce72470954ce3`

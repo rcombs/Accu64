@@ -164,6 +164,13 @@ only in the displayed revision.
 The exact cartridge, two raw console wires, both pinned native
 packets, signed comparisons and default startup batches are in
 `Accu64Validation/runs/60eb02658da73a953d36193ab8f839713cc0b0a520e33d9f828f58931cd50b0e/`.
+
+The integrated ROM compares the range of matched visits to the
+reference band for each long-minus-short contrast. One integrated
+DMEM opcode visit measured 1,890 Count while other visits reached
+1,920 Count. The range overlapped the original console captures,
+while a per-visit check would have rejected that packet.
+
 [Fixture and decoder](../memory-map.md#cpu-opcode-fetches-and-dependent-loads-in-idle-sp-memory)
 
 
@@ -228,6 +235,42 @@ The validation archive indexed by ROM SHA-256 contains the exact
 ELF and ROM, raw wires, per-visit Count and signed comparisons, the
 reference lock `2dd52e38…`, all loaded component pins, and both full
 startup transcripts.
+
+#### Integrated ROM verdict
+
+The integrated test places the cached issuer at `1A0200`. A direct
+SummerCart64 replay of unchanged `c3c8e2a` measured 317–322 Count for
+cached-issuer SW minus sham at 96 steps, in both data banks. The archived
+standalone captures measured 338–340 Count at their `025200` issuer.
+The integrated SP issuer still measured 142–144 Count for DMEM and
+426–431 Count for IMEM. The resulting SP-minus-cached contrasts were
+−179…−174 Count and +105…+109 Count, respectively. The ROM uses ranges
+of matched visits. That integration used a 96-step cached SW band of
+310–355 Count and interaction bands of −220…−163 and +75…+121 Count.
+
+#### Cached issuer residency control
+
+The integrated driver executed a 36-byte `memcpy` while saving the
+device witness between guest warmup and measurement. In the linked
+ROM, `memcpy` at `8000824C` uses instruction-cache indices occupied by
+the guest body at `801A0200`. The resulting instruction refills added
+different costs to the sham and SW arms. The standalone binary had
+no overlapping call in that interval.
+
+Two sweeps in opposite order on one direct-boot console ROM reproduced
+the effect. At 96 steps with DMEM data, the original driver measured
+320–326 Count for the cached sham and 316–342 Count for SW minus sham.
+Keeping the body in place and filling its lines just before Count
+restored 148 Count for the sham and 338–340 Count for the contrast.
+Moving the body to `801A1200`, outside the copy routine's cache indices,
+also restored 148 and 338–340 Count without the explicit fill.
+
+The integrated wrapper now fills after capturing the setup witness.
+Assembler and C checks keep the wrapper and its return path outside
+the body's cache indices. The 96-step cached SW band returns to
+330–348 Count for DMEM and 330–347 for IMEM. The corresponding issuer
+interaction bands are −205…−185 and +79…+100 Count.
+
 [Fixture and decoder](../memory-map.md#dependent-sp-local-cpu-accesses-by-instruction-issuer)
 
 

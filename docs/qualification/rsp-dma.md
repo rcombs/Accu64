@@ -551,6 +551,40 @@ byte-for-byte and retains its separate score.
 
 The validation archive is indexed by the standalone ROM SHA-256.
 
+### Integrated #1440 timing band
+
+The integrated DMA row-geometry test uses a 2,380–2,700 Count
+overlap band for the 256×8 STATUS-and-Cause sampler. On unchanged
+`c3c8e2a`, two direct SummerCart64 cold boots with Expansion Pak
+reproduced a visit with a 2,385–2,417 Count bracket. Two additional
+targeted repeats on the second boot ended at 2,416 and 2,417 Count.
+Every repeat passed the FIFO, payload and ACK checks and the
+1,950–2,400 Count contrast against one 2,048-byte row. The standalone
+packet check retains its 2,425–2,700 Count band.
+
+### Matched STATUS sampling cadence
+
+A single direct-boot diagnostic ROM ran the integrated observer with
+the source at `222000` and `1A2000`, in different RDRAM devices at the
+same low 19 address bits. Both addresses reproduced a 256×8 STATUS
+arm that began its terminal IRQ bracket at 2,380 Count, with BUSY
+clear bracketed from 2,345 Count. The earlier IRQ could therefore
+track earlier DMA completion, and changing the device alone did not
+remove it.
+
+On the same ROM, giving both observers a fixed Cause sample schedule
+and placing the optional STATUS read ahead of that sample changed the
+completion timing. At `222000`, all fixed-cadence STATUS brackets
+lay in 2,413–2,482 Count across two sweeps, compared with 2,380–2,576
+Count with the original free-running loop. The RSP's BUSY poll
+counts also changed, providing an independent witness that the
+observer cadence affects the transfer. The exact contribution of
+the standalone launch and original buffer placement remains open.
+
+Version 2 uses the fixed cadence and retains the integrated overlap
+bands and the matched one-row contrast. The STATUS reads remain a
+separate active observer, with Cause-only as their control.
+
 ## CPU-primary IMEM DMA with an incoming DMEM successor
 
 Standalone ROM
