@@ -2,6 +2,45 @@
 
 [Qualification overview](../qualification.md) · [Test documentation](../development.md)
 
+## Intermediate repeated SP progress under mapped RDP fetch
+
+This landing compares main `4ef19cc` and candidate `f91abc4`
+with libdragon `e356bf3f56f7`, Expansion Pak, direct SummerCart64
+NTSC launch, four neutral controllers and an isolated 4 Kbit
+EEPROM. The fresh exact-main run authenticated the current
+900-cycle receiver setting.
+
+| ROM | SHA-256 |
+| --- | --- |
+| Rebuilt and replayed main | `60976b61a05f678cb81477f0fb32505cc167048b6c12898ddc995cca36ef3c88` |
+| Clean revision-equivalent main | `56329c4b2e218fe842b2cb36154f759179d2aaea53766fbc534d2a3509e51617` |
+| Gated #1507 ROM and archive | `fe3f5afbe0e472ca168ecdc0978248577e2306f5067f4f73c794bb85c3c07542` |
+| Separate #1152 repair trial | `d772744cd17c91b4335cc764a91a2be1636229030dd3b5b77e9fd45cac34c673` |
+
+All 1,071 outcomes in the final cold default, two warm ALL runs
+and three standard shuffles matched the clean main transcript.
+The clean archived main differs from the rebuild only in the
+displayed revision and cartridge CRC. The latest exact main cold
+and warm replay retained the previously documented #1431 failure
+with 16 failing arms. Both #541 and #1152 passed that replay.
+
+The first scoped #1507 qualification passed the target and
+returned the documented port-2 reset reply failure at #541 in
+its cold default batch. It also reproduced #1152's unseeded
+force-only whole-surface tuple `D44CA16D/73817381/03870381` from
+the archived `6876e2d2…` qualification. The
+independent #1152 trial recognized that exact tuple and preserved
+the existing depth, guard and timing checks. Its last seed-1 shuffle
+reproduced the previously documented #1137 schedule failure. The
+first-extension read returned `270078/1E8` and opened 71 Count
+after the END-write opening. It took 43 Count and closed at +114
+against the +96 gate. That repair remains separate from the
+#1507 landing. The SI overlay remained byte-identical to main.
+The archive retains the first cold run, clean #1507 gate, exact
+main replay and separate repair trial.
+
+[Scoped raw timing qualification](rdp-commands.md#intermediate-repeated-sp-and-dpc-apertures)
+
 ## Fixed I-cache redirect collision
 
 Main `aec273d` and candidate `41ee41e` were built separately with

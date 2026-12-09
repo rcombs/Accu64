@@ -617,6 +617,59 @@ retains both ROMs, full reports, and the raw hardware and native packets.
 | A | `10e179e7fc7e9f5394401d14c329d9984967fb1b2619af24b61869704ede2712` |
 | B | `178640ba7c8ff66f9a6e2419ff931ee0d487c6fd3fa8e7aae1457999cdd67d4a` |
 
+### Intermediate repeated SP and DPC apertures
+
+The version 4 packet adds 40 one-read visits to #1507, for 1,028
+visits on NTSC. The first paced END is still due 192 Count after
+SP release. The +128 and +256 Count cuts reuse the existing
+CURRENT, SP_DRAM_ADDR and SP_RD_LEN apertures, and add separate
+SP_STATUS and RSP completion-counter visits. The +384 cut has all
+five observations and a parked CURRENT control. Each packet also
+retains the simultaneous-deadline and +512 Count controls.
+
+| Planned Count after END | Completed reads, blank / visible | Fetched bytes, blank / visible |
+| --- | ---: | ---: |
+| +128 | 5 / 4–5 | 160 / 80–160 |
+| +256 | 7 / 6 | 320 / 160–240 |
+| +384 | 9 / 8 | 480 / 240–400 |
+
+These are sampled values across the cold console boots and both
+reciprocal visits. The two direct cold boots used off intervals
+of 30.638 and 30.523 seconds. At +384, the CURRENT apertures span
++382 to +399 Count after actual END. The completion-counter
+apertures span +382 to +440. DRAM_ADDR, RD_LEN and STATUS retain
+their own brackets. The two types of observer can close at
+different times because the counter is in DMEM. The ROM checks
+the three matched counter cuts (timing bit `0x800`) and
+at least 800 bytes of matched repeated-minus-parked lag at +384
+(timing bit `0x1000`). It retains the original timing bits.
+
+At +384 the selected ares build logs 13 reads in both video modes
+and the selected Mupen64Plus build logs 64. Both fetch all 1,544
+bytes, matching their own parked arms. They pass all 1,028
+functional checks and miss both new timing checks. On console,
+the blank and visible counter readings form distinct plateaus,
+and visible CURRENT varies even at the same completion count.
+
+The pinned comparison uses lock
+`2f3fe7c4e7d4fd6706ba795fa78b21730128079f3c9d1f643642d28c7d83ad96`.
+The ares packet frontend uses the existing capture-only 1,400
+field limit. It reproduces the earlier 988-visit native packet
+byte for byte. The archive retains the launch-only native change,
+both reference packets, console transcripts, decoded signed
+comparisons and the original score-free scouts.
+
+| ROM or raw packet | SHA-256 |
+| --- | --- |
+| Integrated ROM and archive | `fe3f5afbe0e472ca168ecdc0978248577e2306f5067f4f73c794bb85c3c07542` |
+| Console packet A | `22b5b98b4311b2ced5f6cdaa0742b5cb1c7d81f5835f31f966ec2120389700aa` |
+| Console packet B | `262f97d53265c99830053d69351756254c4299e8a9da93d633b6d3fc519c183d` |
+| Native capture ROM | `eb6dee301e25f9c147e82226bc908b5c660500150d8488abc7cda80d8bd70e9e` |
+| ares packet | `b35867ea395b24bfec869cefb43d5f0b3a1cbcc4b5fcf33ffc688b02a70f08c9` |
+| Mupen64Plus packet | `007ca2d415e7fe356ece7bd9b2b278b1e7e581eac2365dd464644e5bbb2a553c` |
+
+[Fixture and decoder](../rdp.md#mapped-nop-fetch-during-a-single-sp-read)
+
 ## Paced DPC cursor visits and in-flight surfaces
 
 Two independent cold NTSC N64 boots used SummerCart64 direct boot,
