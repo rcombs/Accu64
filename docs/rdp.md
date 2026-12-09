@@ -2799,6 +2799,35 @@ cover that dependency. The
 [entry comparison and timing](qualification/rdp-commands.md#full-batch-primer-and-isolated-timing)
 record primer progress independently of the numbered trials.
 
+For the on-demand cache control, boot directly with the same controller
+configuration and enter `RUN 1431 conflict` or `RUN 1431 disjoint`, then
+`RAW 1431`. Start with opposite profiles on independent cold boots and
+reverse their order after the first capture. Both profiles use the fixed
+observer, command list, and render checks. The on-demand pair uses
+256-Count poll slots with the same first sample and release targets. This
+gives the cache-conflicting observer enough time to finish a sample before
+the next slot.
+Each pending poll reads a tag at `0x802690D0` and copies tagged raw MI to
+either `0x802670D0` or the next 16-byte cache line at `0x802670E0`. This
+recreates the archived shared D-cache index `0x10D0` at two fixed scratch
+addresses. The assembly records the real stack pointer without moving it
+or accessing the C stack. Each trial resets the two synthetic cache lines
+before the draw, including the later visits.
+
+Version 4 adds both cache addresses, the real stack pointer for every
+trial, initial AI control, RI refresh at setup and cleanup, and the tag
+and backing guard results. The
+guest checks those guards, the ordinary functional conditions, the
+observer schedule and the live-linear event brackets. The historical
+stack timing is an external comparison. The decoder pairs visits by
+their measured offer apertures, DPC state, commands and surface hashes.
+It reports signed conflict-minus-disjoint intervals for successor entry,
+terminal CURRENT and raw MI.DP, including the terminal-to-interrupt tail.
+
+```sh
+python3 tools/check_rdp_pending_wrap.py conflict.bin --cache-control disjoint.bin --summary
+```
+
 The ROM checks the command addresses and hashes, offered register
 values and Count apertures, and the matching pre-release state.
 Both GCLK readbacks are eligible at the cut. The ROM checks each
