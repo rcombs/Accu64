@@ -550,6 +550,35 @@ trace to retained storage.
 [Console qualification](qualification/graphics-scheduling.md#cpu-work-at-paced-end-deadlines) ·
 [Trace placement control](qualification/rdp-raster.md#paced-end-trace-cache-index)
 
+### CPU posted stores at matched DPC phases
+
+Run `RUN 1514` and save the packet with `RAW 1514`. The NTSC
+Expansion Pak probe issues seven consecutive uncached word stores
+in the line at `A0520000`. The warmed assembly brackets issue and
+SYNC while a fixed 16 KiB NOP range is being fetched through the
+high DPC aperture. A zero-length range is the idle control.
+Both controls use the same START and END write sequence.
+
+The seeded visits execute one Count write in either of two adjacent
+slots. They use the same seed source, opening read, seven stores,
+SYNC and observation instructions. The no-write visit leaves both
+slots empty. Adjacent closing reads recover the Count half after
+issue and SYNC. Three quiet KSEG1 read-return anchors identify the
+opening CPU/RCP phase when the anchor combination resolves it.
+
+The score requires both opening halves, an equal-service idle pair,
+and an active pair with the same odd SYNC duration in CPU clocks.
+Matched visits use the same derived CPU/RCP phase, END-to-opening
+interval, DPC cursor and status before and after the stores, and
+intersecting clock apertures. The packet keeps absolute Count, the
+raw register brackets and the signed timing for each matched pair.
+Timing dispersion in the other visits is retained in the packet.
+
+The high range drains before an independent mapped FullSync gives
+a fresh MI.DP assertion and ACK. The test checks each stored word
+and the adjacent untouched words. Decode the packet with
+[`tools/check_rdp_posted_phase.py`](../tools/check_rdp_posted_phase.py).
+
 ### Short SP DMA at matched END deadlines
 
 ID 1154 submits 32 authored shaded, textured and Z-tested
