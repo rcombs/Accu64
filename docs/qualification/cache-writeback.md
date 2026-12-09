@@ -223,3 +223,39 @@ USB round trips for IDs 24, 524 and 32–35 completed on all three boots.
 Raw timing and device snapshots were checked against the result
 rows. The three corrected 640×480 optical packets from the final
 boot matched its USB reports.
+
+### Fixed snapshot placement landing
+
+Tests 32–35 now write each live measurement record to the reserved
+scratch address `A01BC778`. The record fits in one 2 KiB RDRAM page.
+The test copies it to the retained USB trace after refresh resumes.
+In the failing layout, `index_traces` moved 64 bytes and the last
+pre-Count store of #34's fourth sweep crossed into the next page.
+The paired diagnostic reproduced 3,257–3,260 Count with that crossing
+and 3,252 Count with the stores on one page. All data checks passed.
+
+The landing comparison used the original NTSC N64, Expansion Pak,
+four neutral controllers, direct SummerCart64 USB launch, and
+libdragon `e356bf3f56f7`. Both ROMs ran the default suite on independent
+cold boots and each ran a warm `ALL` without a reset.
+
+| ROM | Tested revision | SHA-256 |
+| --- | --- | --- |
+| Main code | `8e69c28` | `9c6a908490df34599d3cdce3a2824ebada7632f7844bcbf1c1aa44ceba78d352` |
+| Snapshot placement | `9ceaaa8` | `1147bf092ed09c00cfce2024f6b5abf0670e4d6e5b13423156b42b32308fd0df` |
+
+Rebuilding current main at `be8aa30` and the rebased fix at `ce26478`
+changed the displayed revisions, header checksums, and debug source-line
+entries for two comment edits. All executable instructions and test data
+matched the tested ROMs for their respective builds.
+
+All 1,050 verdicts matched by ID in both the cold and warm comparisons.
+Each candidate batch recorded 413 exact matches, 145 timings in bounds,
+280 observations, one expected fault and 211 expected skips. The eight
+#34 sweeps took 3,251–3,255 Count within the existing 3,249–3,255 band.
+USB reruns of #24 and #524 completed after the full batches. The OBS
+capture helper timed out before producing a screenshot.
+
+The validation archive under the tested candidate hash retains both
+transcripts, the ROMs, the per-ID comparison, and the build equivalence
+checks.

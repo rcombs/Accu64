@@ -1011,6 +1011,9 @@ The same stackless, four-instruction assembly loop executes 512
 `CACHE 0x01` operations in all arms. Both instruction lines are
 warmed before the Count reads. The surrounding preparation,
 peripheral reads, and final checks are outside the Count window.
+Each sweep records its snapshots in a fixed scratch slot within one
+RDRAM page. This keeps the last store before Count from crossing a
+page boundary when the retained report moves in the linked ROM.
 Afterward the test checks all backing words. It writes a new word
 to each physical line and verifies that the first KSEG0 load of
 every index sees that word, which checks invalidation independently
@@ -1031,6 +1034,7 @@ snapshots, and a signed twice-median offset so half ticks survive.
 The failure word uses bits 0–3 for the four data checks, bit 4 for
 peripheral state and bit 5 for DPC cursor movement.
 [Raw report format](results.md#text)
+[Snapshot placement qualification](qualification/cache-writeback.md#fixed-snapshot-placement-landing)
 
 The original standalone ROM SHA-256 was
 `39da47ad9ff33f4f31c119b45d3fc63e20d79c40fcbec73c51f3bb9a738b152f`.
