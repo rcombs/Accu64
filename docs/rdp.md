@@ -655,6 +655,45 @@ tail against independent hardware-derived allowances.
 [Report decoder](../tools/check_rdp_sp_fetch.py) ·
 [Console qualification](qualification.md#command-fetch-and-raster-work-under-matched-end-sp-dma)
 
+### Mapped NOP fetch during a single SP read
+
+ID 1507 reuses the #1157 leading PipeSync, 192 NOP qwords, and
+aligned 320-byte source at physical `0x279400`. The RSP uses the same
+single-row read loop. Its three controls execute one read, repeat
+the same read 64 times, or keep the RSP halted. A common drained
+8-byte primer gives the readback cursor a distinguishable initial value.
+
+The test schedules the first END at four offsets on either side of the
+planned SP release. Separate visits sample CURRENT, SP_DRAM_ADDR, and
+SP_RD_LEN at +128, +256 or +512 Count from the planned END. A denser
+single-read sweep adds SP_STATUS and independent DMEM word reads at
+the last words of the 128-, 256-, and 320-byte prefixes. Each visit
+records the actual write and read brackets, the observed VI transition
+into halfline 192, and the first beam read after the timed sequence.
+Visible and H_START-zero visits use #1157's 320-wide RGBA16 NTSC mode.
+The second visit reverses the order.
+
+The cursor and DMEM tag samples are collected in separate executions.
+A tag records the word returned to the CPU during that read's aperture.
+The test extends END with a separate FullSync and checks raw MI.DP and
+its ACK. It also checks terminal SP cursors and LEN, the independent SP
+BREAK interrupt and its ACK, and the entire source and DMEM payload
+with adjacent guards.
+
+Use `RUN 1507` and `RAW 1507`.
+The ROM scores both the early single-read lag and the later repeated
+lag against parked controls with intersecting Count apertures. It also
+checks single-read catch-up and independently observes live BUSY,
+intermediate DRAM_ADDR, and nonterminal RD_LEN. The DMEM tag
+observations keep their own Count brackets.
+
+[The decoder](../tools/check_rdp_mapped_sp_phase.py) retains absolute
+Count and signed intervals relative to the actual END, SP release,
+and VI edge brackets. It groups register and tag observations with
+the nearest or intersecting CURRENT samples. Use `--check-timing`
+to require the ROM's timing score as well as its functional checks.
+
+
 ### Draw retirement with SP DMA released after terminal CURRENT
 
 ID 1162 reuses #1157's generated scene, nine learned END
