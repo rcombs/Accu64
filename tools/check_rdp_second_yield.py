@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check fixed audio slots and a conditional second RSP yield during visible RDP work."""
+"""Decode second-yield research data and check captures from older ROMs."""
 
 import argparse
 from hashlib import sha256
@@ -53,6 +53,7 @@ NOP = (5, 6)
 PREFIX_BYTES, LARGE_BYTES = 8640, 10368
 BUSY, PENDING, PIPE, SP, DP = 0x740, 0x600, 0x20, 1, 0x20
 START_GCLK = 0x08
+REPORT_READY, REPORT_ROM_SCORED = 1, 2
 SURFACE = (0x6a08d715, 0xf162b2b5, 0xf001, 0x067f, 0x2a00, 0x2a00)
 LIST_HASHES = (0xa088ab05, 0x89a7fd8d)
 DRAIN_SURFACE = (0x6a08d715, 0x6b6b46b5, 0xf001, 0x067f, 0x1500, 0x2a00)
@@ -155,7 +156,8 @@ def decode(raw):
     if len(raw) < HEADER.size:
         raise ValueError(f"Incorrect report size {len(raw)}")
     h = HEADER.unpack_from(raw)
-    if h[0] != 0x47593231 or not 1 <= h[1] <= len(ROW_BY_VERSION) or h[2] != 1:
+    if (h[0] != 0x47593231 or not 1 <= h[1] <= len(ROW_BY_VERSION)
+            or h[2] not in (REPORT_READY, REPORT_READY | REPORT_ROM_SCORED)):
         raise ValueError("Missing completed conditional-yield report")
     # The original publication prototype used version 6 before the
     # textured Z-mode packet took that version on main.
@@ -168,10 +170,10 @@ def decode(raw):
     out = named(h[3:], "setup tv completed stride upper lower old_bytes next_bytes color depth scan "
                       "yield_pc1 yield_pc2 final_pc audio_pc")
     out["packet_sha256"] = sha256(raw).hexdigest()
-    out.update(version=h[1], arm_count=arm_count)
+    out.update(version=h[1], arm_count=arm_count, rom_scored=terminal or bool(h[2] & REPORT_ROM_SCORED))
+    if out["rom_scored"] and out["stride"] != row_struct.size:
+        raise ValueError("Incorrect ROM-scored row size")
     if terminal:
-        if out["stride"] != row_struct.size:
-            raise ValueError("Incorrect terminal publication row size")
         out["terminal"] = True
     out["rows"] = []
     for w in row_struct.iter_unpack(raw[HEADER.size:]):
@@ -597,7 +599,7 @@ def z_mode_contrasts(data):
 def z_mode_comparisons(data, refs):
     comparisons, issues = {}, []
     for other in refs:
-        if other["version"] != 6 or any(verify(other).values()):
+        if other["version"] != 6 or not valid_reference(other):
             raise ValueError("Reference failed the Z-mode functional checker")
         comparisons[other["packet_sha256"]] = pairs = []
         for r, ref in zip(data["rows"], other["rows"], strict=True):
@@ -626,6 +628,12 @@ def z_mode_comparisons(data, refs):
     return comparisons, issues
 
 
+def valid_reference(report):
+    if report["rom_scored"]:
+        return not report["setup"] and report["completed"] == 2 * report["arm_count"]
+    return not any(verify(report).values())
+
+
 def comparisons(data, refs):
     """Keep exact paired signed observations, with separate aperture and event grades."""
     if not refs:
@@ -633,7 +641,7 @@ def comparisons(data, refs):
     result = {}
     issues = []
     for other in refs:
-        if other["version"] != data["version"] or any(verify(other).values()):
+        if other["version"] != data["version"] or not valid_reference(other):
             raise ValueError("Reference failed the functional checker")
         pairs = []
         for r, ref in zip(data["rows"], other["rows"], strict=True):
@@ -776,8 +784,9 @@ def main():
             args.json.write_text(json.dumps(report, indent=2) + "\n")
         print(f"{report['completed']}/{2 * report['arm_count']} arms, ROM failure mask {report['setup']:#x}")
         return
-    report["issues"] = verify(report)
-    if report["completed"] == 2 * report["arm_count"]:
+    if not report["rom_scored"]:
+        report["issues"] = verify(report)
+    if report["completed"] == 2 * report["arm_count"] and (not report["rom_scored"] or not report["setup"]):
         report["checkpoints"] = [checkpoints(r) for r in report["rows"]]
         refs = [decode(path.read_bytes()) for path in args.reference]
         if report["version"] == 6:
@@ -798,13 +807,14 @@ def main():
             report["start_gclk"] = compare_start_gclk(report, refs)
     if args.json:
         args.json.write_text(json.dumps(report, indent=2) + "\n")
-    for key, issues in report["issues"].items():
+    for key, issues in report.get("issues", {}).items():
         for issue in issues:
             print(f"{key}: {issue}")
     for issue in report.get("reference_issues", []):
         print(f"reference: {issue}")
-    count = sum(map(len, report["issues"].values()))
-    print(f"{report['completed']}/{2 * report['arm_count']} arms, {count} functional differences")
+    count = sum(map(len, report.get("issues", {}).values()))
+    summary = f"ROM failure mask {report['setup']:#x}" if report["rom_scored"] else f"{count} functional differences"
+    print(f"{report['completed']}/{2 * report['arm_count']} arms, {summary}")
     gclk = report.get("start_gclk")
     if gclk:
         print(f"START_GCLK set at {gclk['set']}/{gclk['eligible']} eligible cuts, "

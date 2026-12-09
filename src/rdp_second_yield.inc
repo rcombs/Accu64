@@ -39,6 +39,10 @@ enum {
     FINAL_ROW = 123, FINAL_COLUMN = 102, TAIL_STEP = 384, TAIL_LIMIT = 18000000,
     CUT_SLOP = 5000,
     BAD_BACKLOG = 4, BAD_PUBLICATION = 8, BAD_ORDER = 16, BAD_SURFACE = 32,
+#else
+    CUT_SLOP = 5000,
+    BAD_SP = 4, BAD_OFFERS = 8, BAD_DP = 16, BAD_RENDER = 32,
+    REPORT_READY = 1, REPORT_ROM_SCORED = 2,
 #endif
 };
 enum { START, END, CURRENT, STATUS };
@@ -172,6 +176,13 @@ struct trial {
 };
 #ifdef ACCU64_TEXTURED_Z_MODE
 static const uint32_t z_mode_words[] = {0x00552078, 0x00552478, 0x00442478};
+static unsigned z_mode_arm(unsigned index)
+{
+    const unsigned layout = index % PUBLICATION_MODES;
+    /* Select the 0F, Z-enabled half of each scan-origin block. */
+    return ORIGINAL_ARMS + 2 * PUBLICATION_MODES + (layout & 7) + 2 * (layout & 8);
+}
+
 struct color_sample { uint32_t early, original, late, guard; };
 struct z_mode_trial {
     struct trial trace;
@@ -807,6 +818,10 @@ static void surfaces(struct trial *r)
     }
 }
 
+#ifndef ACCU64_TERMINAL_PUBLICATION
+#include "rdp_second_yield_score.inc"
+#endif
+
 static void prepare(void)
 {
     draw_lobe(LOWER, true, 0, LOWER_GROUPS, false);
@@ -896,10 +911,8 @@ static void test(struct accu_result *result)
                 r->visit = v;
 #ifdef ACCU64_TEXTURED_Z_MODE
                 const unsigned arm = v ? ARMS - 1 - s : s;
-                const unsigned layout = arm % PUBLICATION_MODES;
                 const uint32_t modes_lo = z_mode_words[arm / PUBLICATION_MODES];
-                /* Select the 0F, Z-enabled half of each scan-origin block. */
-                r->arm = ORIGINAL_ARMS + 2 * PUBLICATION_MODES + (layout & 7) + 2 * (layout & 8);
+                r->arm = z_mode_arm(arm);
                 early_color = (struct color_sample){0};
 #else
                 r->arm = v ? ARMS - 1 - s : s;
@@ -967,11 +980,18 @@ static void test(struct accu_result *result)
 #ifdef ACCU64_TERMINAL_PUBLICATION
     if (!report.setup)
         check_tail_pairs();
+#else
+    if (!report.setup)
+        check_second_yield_report();
 #endif
     *sp = SP_WSTATUS_SET_HALT | SP_WSTATUS_CLEAR_INTR | SP_WSTATUS_CLEAR_INTR_BREAK;
     *mi_mode = 0x800;
     fence();
+#ifdef ACCU64_TERMINAL_PUBLICATION
     report.ready = 1;
+#else
+    report.ready = REPORT_READY | REPORT_ROM_SCORED;
+#endif
     data_cache_hit_writeback(&report, sizeof report);
     accu_probe_capture(PROBE_ID, &report, sizeof report);
     accu_exact(result, report.setup, 0);
