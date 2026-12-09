@@ -1,6 +1,7 @@
 #include "accu64.h"
 #include "memory_map.h"
 #include "rdram_fixtures.h"
+#include "cart_rom.h"
 
 enum {
     PI_DRAM_ADDR = 0, PI_CART_ADDR = 1, PI_RD_LEN = 2, PI_WR_LEN = 3, PI_STATUS = 4,
@@ -423,7 +424,40 @@ void accu_pi_cart_rom_write(struct accu_result *r)
         accu_exact(r, readback, 0);
 }
 
+static void observe_header(struct accu_result *result, unsigned offset, unsigned bytes)
+{
+    uint8_t header[ACCU_CART_HEADER_BYTES] __attribute__((aligned(16)));
+    if (!accu_read_cart_header(header)) {
+        accu_skip(result, ACCU_SKIP_CART_HEADER);
+        return;
+    }
+    uint32_t value = 0;
+    for (unsigned i = 0; i < bytes; ++i)
+        value = (value << 8) | header[offset + i];
+    accu_observe(result, value);
+}
+
+#define CART_HEADER_TESTS(X) \
+    X(ACCU_CART_TITLE_FIRST,     title_0,  "title.0", ACCU_CART_TITLE_OFFSET,      4) \
+    X(ACCU_CART_TITLE_FIRST + 1, title_1,  "title.1", ACCU_CART_TITLE_OFFSET + 4,  4) \
+    X(ACCU_CART_TITLE_FIRST + 2, title_2,  "title.2", ACCU_CART_TITLE_OFFSET + 8,  4) \
+    X(ACCU_CART_TITLE_FIRST + 3, title_3,  "title.3", ACCU_CART_TITLE_OFFSET + 12, 4) \
+    X(ACCU_CART_TITLE_LAST,      title_4,  "title.4", ACCU_CART_TITLE_OFFSET + 16, 4) \
+    X(ACCU_CART_CODE_ID,         code,     "product-code", ACCU_CART_CODE_OFFSET, ACCU_CART_CODE_BYTES) \
+    X(ACCU_CART_REGION_ID,       region,   "region", ACCU_CART_REGION_OFFSET,     1) \
+    X(ACCU_CART_REVISION_ID,     revision, "revision", ACCU_CART_REVISION_OFFSET, 1) \
+    X(ACCU_CART_CRC1_ID,         crc1,     "crc1", ACCU_CART_CRC1_OFFSET,         4) \
+    X(ACCU_CART_CRC2_ID,         crc2,     "crc2", ACCU_CART_CRC2_OFFSET,         4)
+
+#define HEADER_OBSERVER(id, fn, label, offset, bytes) \
+    static void cart_##fn(struct accu_result *result) { observe_header(result, offset, bytes); }
+CART_HEADER_TESTS(HEADER_OBSERVER)
+#undef HEADER_OBSERVER
+
 ACCU_TEST_TABLE(accu_pi_tests) = {
     {600, "pi.dma.dram-addr-while-busy", dram_addr_while_busy},
+#define HEADER_ROW(id, fn, label, offset, bytes) ACCU_OBSERVATION(id, "pi.rom-header." label, cart_##fn),
+    CART_HEADER_TESTS(HEADER_ROW)
+#undef HEADER_ROW
     {0},
 };

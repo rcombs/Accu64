@@ -85,6 +85,8 @@ def issues(rows, allowed_boot=(), allow_fast=False):
             continue
         if id in (1353, 1354, 1356, 1357, 1358, 1359, 1360) and kind == "SKIPPED" and values == (0x1000000, 0, 0):
             continue  # The selected loader or video region cannot supply this boot fixture.
+        if id in (589, 590) and kind == "SKIPPED" and values == (0x2000000, 0, 0):
+            continue  # No recognized cartridge EEPROM.
         if base_ram and id in EXPANSION_IDS and kind == "SKIPPED" and values == (0x200000, 0, 0):
             continue
         if allow_fast and (412 <= id <= 415 or 824 <= id <= 835) and kind == "SKIPPED" and values[0] == 0x20000:

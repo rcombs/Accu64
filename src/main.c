@@ -16,6 +16,7 @@
 #include "device_overlap.h"
 #include "dmem_bandwidth.h"
 #include "eeprom_timing.h"
+#include "cart_rom.h"
 #include "eret_probe.h"
 #include "fault.h"
 #include "imem_short_write.h"
@@ -58,7 +59,8 @@ enum {
 };
 #define MAX_TESTS (764 + PROBE_ROWS + ERET_TESTS + BOOT_REGISTER_ROWS + ARENA_VARIANT_ROWS + \
                    SHADE_CARRYOVER_ROWS + GRAPHICS_RESUME_ROWS + RETIRE_VI_ROWS + CPU_INTEGER_ROWS + \
-                   SI_IRQ_WAIT_ROWS + ACCU_SHORT_CONTENTION_ROWS + ACCU_SHORT_DAC_ROWS + RSP_STORE_ALIAS_INCLUDED + IFETCH_DEMAND_INCLUDED + MAP_END - MAP_FIRST + \
+                   SI_IRQ_WAIT_ROWS + EEPROM_ADDED_ROWS + ACCU_CART_HEADER_ROWS + \
+                   ACCU_SHORT_CONTENTION_ROWS + ACCU_SHORT_DAC_ROWS + RSP_STORE_ALIAS_INCLUDED + IFETCH_DEMAND_INCLUDED + MAP_END - MAP_FIRST + \
                    2 * ACCU64_AI_SETUP_DIAGNOSTIC + ACCU64_CPU_TRAVERSAL + ACCU64_RDP_TERMINAL_OWNER)
 #define MAX_PAGES ((MAX_TESTS + ACCU_PAGE_SIZE - 1) / ACCU_PAGE_SIZE)
 #define GRID_X 10
@@ -695,6 +697,18 @@ static void draw_text(surface_t *screen, const struct screen_style *style,
     graphics_draw_text(screen, x, y, text);
 }
 
+static void cart_label(char *out, const uint8_t *bytes, unsigned length)
+{
+    unsigned i = 0;
+    while (i < length && bytes[i]) {
+        out[i] = bytes[i] >= 0x20 && bytes[i] <= 0x7e ? bytes[i] : '?';
+        ++i;
+    }
+    while (i && out[i - 1] == ' ')
+        --i;
+    out[i] = '\0';
+}
+
 static void draw_button(surface_t *screen, const struct screen_style *style,
                         int x, int y, const char *button, const char *action)
 {
@@ -812,6 +826,37 @@ static void draw_detail(surface_t *screen, const struct screen_style *style)
     }
     if (r->kind == ACCU_SKIPPED && r->value == ACCU_SKIP_BOOT_FIXTURE) {
         draw_field(screen, style, 73, "Unavailable", "Boot fixture");
+        return;
+    }
+    if (r->kind == ACCU_SKIPPED && r->value == ACCU_SKIP_NO_EEPROM) {
+        draw_field(screen, style, 73, "Unavailable", "Cartridge EEPROM");
+        return;
+    }
+    if (r->kind == ACCU_SKIPPED && r->value == ACCU_SKIP_CART_HEADER) {
+        draw_field(screen, style, 73, "Read error", "Cartridge ROM header");
+        return;
+    }
+    if (r->kind == ACCU_OBSERVED && row->test->id == EEPROM_IDENTITY_ID) {
+        draw_numeric_field(screen, style, 73, "8-byte blocks", "%" PRId64, r->value);
+        return;
+    }
+    if (r->kind == ACCU_OBSERVED && row->test->id >= EEPROM_READ_TIMING_ID &&
+        row->test->id <= EEPROM_QUICK_WRITE_ID) {
+        draw_numeric_field(screen, style, 73, "CP0 Count", "%" PRId64, r->value);
+        return;
+    }
+    if (r->kind == ACCU_OBSERVED && row->test->id >= ACCU_CART_TITLE_FIRST &&
+        row->test->id <= ACCU_CART_REGION_ID) {
+        const uint8_t bytes[] = {r->value >> 24, r->value >> 16, r->value >> 8, r->value};
+        const bool region = row->test->id == ACCU_CART_REGION_ID;
+        char label[sizeof bytes + 1];
+        cart_label(label, region ? bytes + 3 : bytes, region ? 1 : sizeof bytes);
+        draw_numeric_field(screen, style, 73, "Value", "%08" PRIx64, r->value);
+        draw_field(screen, style, 89, "Text", label[0] ? label : "(blank)");
+        return;
+    }
+    if (r->kind == ACCU_OBSERVED && row->test->id == ACCU_CART_REVISION_ID) {
+        draw_numeric_field(screen, style, 73, "Revision", "%" PRId64, r->value);
         return;
     }
     if (r->kind == ACCU_TIMING) {
@@ -1241,7 +1286,7 @@ int main(void)
     /* Account for the appended rows in the existing stack reservation
      * to preserve the timing fixtures' cache indices. */
     const size_t appended_rows = PROBE_ROWS + BOOT_REGISTER_ROWS + ARENA_VARIANT_ROWS + SHADE_CARRYOVER_ROWS + GRAPHICS_RESUME_ROWS + CPU_INTEGER_ROWS + SI_IRQ_WAIT_ROWS + ACCU_SHORT_CONTENTION_ROWS + ACCU_SHORT_DAC_ROWS + RSP_STORE_ALIAS_INCLUDED + IFETCH_DEMAND_INCLUDED
-                                 + (MAP_END - MAP_SP_IMEM_LD_STALL);
+                                 + EEPROM_ADDED_ROWS + ACCU_CART_HEADER_ROWS + (MAP_END - MAP_SP_IMEM_LD_STALL);
     const size_t old_row_bytes = (sizeof(result_rows) - appended_rows * sizeof(struct accu_row) + 7) & ~7u;
     const size_t row_bytes = (sizeof(result_rows) + 7) & ~7u;
     accu_imem_refresh_set_storage(__builtin_alloca(ACCU_IMEM_REFRESH_STACK_BYTES - (row_bytes - old_row_bytes)));

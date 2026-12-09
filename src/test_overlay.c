@@ -1,4 +1,5 @@
 #include "test_overlay.h"
+#include "cart_rom.h"
 
 #include <libdragon.h>
 
@@ -6,7 +7,6 @@ enum {
     DIRECTORY_MAGIC = 0x4136344f, /* A64O */
     ROM_ADDRESS = 0x10001000 + ACCU_OVERLAY_ROM_OFFSET,
     ROM_BYTES = 0x100000,
-    PI_BUSY = 3, PI_ERROR = 4, PI_INTERRUPT = 8, PI_ACK = 2,
 };
 
 struct overlay_rom_file { uint32_t offset, size; };
@@ -64,50 +64,10 @@ static bool valid_image(unsigned group, uint32_t size)
     return true;
 }
 
-static bool pi_idle(void)
-{
-    const uint32_t start = TICKS_READ();
-    do {
-        if (!(*PI_STATUS & PI_BUSY))
-            return true;
-    } while (TICKS_READ() - start < TICKS_FROM_MS(100));
-    return false;
-}
-
-static bool read_rom(void *destination, uint32_t source, uint32_t size)
-{
-    disable_interrupts();
-    if (!pi_idle() || (*PI_STATUS & PI_ERROR)) {
-        enable_interrupts();
-        return false;
-    }
-    const uint32_t saved_dram = *PI_DRAM_ADDR;
-    const uint32_t saved_cart = *PI_CART_ADDR;
-    const bool pending = (*PI_STATUS & PI_INTERRUPT) || (*(volatile uint32_t *)0xa4300008 & 0x10);
-
-    data_cache_hit_writeback_invalidate(destination, size);
-    *PI_DRAM_ADDR = (uintptr_t)destination & 0x1fffffffu;
-    *PI_CART_ADDR = source;
-    *PI_WR_LEN = size - 1;
-    __asm__ volatile("sync" ::: "memory");
-
-    const bool idle = pi_idle();
-    const bool success = idle && !(*PI_STATUS & PI_ERROR);
-    if (idle) {
-        if (!pending)
-            *PI_STATUS = PI_ACK;
-        *PI_DRAM_ADDR = saved_dram;
-        *PI_CART_ADDR = saved_cart;
-    }
-    __asm__ volatile("sync" ::: "memory");
-    enable_interrupts();
-    return success;
-}
-
 static bool load_overlay(unsigned group)
 {
     if (!directory_ready) {
-        if (!read_rom(&directory, ROM_ADDRESS, sizeof directory) ||
+        if (!accu_read_rom(&directory, ROM_ADDRESS, sizeof directory) ||
             directory.magic != DIRECTORY_MAGIC || directory.groups != ACCU_OVERLAY_GROUPS ||
             directory.size < sizeof directory || directory.size > ROM_BYTES)
             return false;
@@ -123,7 +83,7 @@ static bool load_overlay(unsigned group)
     /* The old code can no longer be dispatched once this DMA starts. */
     loaded_group = 0;
     void *const slot = (void *)ACCU_OVERLAY_BASE;
-    if (!read_rom(slot, ROM_ADDRESS + file->offset, file->size))
+    if (!accu_read_rom(slot, ROM_ADDRESS + file->offset, file->size))
         return false;
     inst_cache_hit_invalidate(slot, file->size);
     if (!valid_image(group, file->size))

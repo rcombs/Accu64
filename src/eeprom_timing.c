@@ -434,7 +434,90 @@ __attribute__((cold)) void accu_eeprom_timing_emit(struct text_chunk *chunk, rdp
     }
 }
 
+static bool probe_eeprom(struct accu_result *result, struct exchange *info)
+{
+    packet = accu_si_claim_eeprom(result);
+    if (!packet)
+        return false;
+
+    if (!exchange(EEPROM_STATUS, 0, 0, TICKS_READ(), info) ||
+        (info->flags != 3 && (info->flags & 0xc0u) != 0x80)) {
+        accu_exact(result, FAILED_IO, 0);
+        return false;
+    }
+    return true;
+}
+
+static void eeprom_identity(struct accu_result *result)
+{
+    struct exchange info = {0};
+    if (probe_eeprom(result, &info))
+        accu_observe(result, info.flags == 3 ? device_type(info.response) : 0);
+}
+
+static bool claim_ready_eeprom(struct accu_result *result)
+{
+    struct exchange info = {0};
+    if (!probe_eeprom(result, &info))
+        return false;
+    if (info.flags != 3 || !device_type(info.response)) {
+        accu_skip(result, ACCU_SKIP_NO_EEPROM);
+        return false;
+    }
+    if ((info.response & EEPROM_BUSY) && !wait_ready(TICKS_READ(), NULL)) {
+        accu_exact(result, FAILED_IO, 0);
+        return false;
+    }
+    return true;
+}
+
+static void eeprom_read_timing(struct accu_result *result)
+{
+    if (!claim_ready_eeprom(result))
+        return;
+    struct exchange read = {0};
+    const uint32_t origin = TICKS_READ();
+    if (!exchange(EEPROM_READ, 0, 0, origin, &read)) {
+        accu_exact(result, FAILED_IO, 0);
+        return;
+    }
+    accu_observe(result, read.rd.irq.hi - read.wr.issue.lo);
+}
+
+static void eeprom_quick_write(struct accu_result *result)
+{
+    if (!claim_ready_eeprom(result))
+        return;
+    uint64_t original, actual;
+    if (!read_block(FIRST_BLOCK, &original)) {
+        accu_exact(result, FAILED_IO, 0);
+        return;
+    }
+
+    struct exchange write = {0};
+    const uint32_t origin = TICKS_READ();
+    if (!write_block(FIRST_BLOCK, original, origin, &write)) {
+        accu_exact(result, FAILED_WRITE, 0);
+        return;
+    }
+    if (!wait_ready(origin, NULL)) {
+        accu_exact(result, FAILED_IO, 0);
+        return;
+    }
+    const uint32_t elapsed = TICKS_READ() - origin - write.wr.issue.lo;
+
+    if (!read_block(FIRST_BLOCK, &actual))
+        accu_exact(result, FAILED_IO, 0);
+    else if (actual != original)
+        accu_exact(result, FAILED_DATA, 0);
+    else
+        accu_observe(result, elapsed);
+}
+
 ACCU_TEST_TABLE(accu_eeprom_timing_tests) = {
     ACCU_ON_DEMAND(EEPROM_TIMING_ID, "si.eeprom.write-timing", eeprom_timing),
+    ACCU_OBSERVATION(EEPROM_IDENTITY_ID, "si.eeprom.identity", eeprom_identity),
+    ACCU_OBSERVATION(EEPROM_READ_TIMING_ID, "si.eeprom.read-timing", eeprom_read_timing),
+    ACCU_OBSERVATION(EEPROM_QUICK_WRITE_ID, "si.eeprom.quick-writeback", eeprom_quick_write),
     {0},
 };
