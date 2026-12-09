@@ -2408,10 +2408,17 @@ struct issue_trial {
 };
 static struct issue_trial *issue_trials;
 static unsigned issue_count;
-enum { ISSUE_ACTIVE = TEXTURE + 0x2000 };
+enum {
+    ISSUE_ACTIVE = TEXTURE + 0x2000, ISSUE_TABLE = ISSUE_ACTIVE + 0x1000,
+    ISSUE_TABLE_BYTES = (ISSUE_LAST + 1) * sizeof(struct issue_entry), ISSUE_CACHE_BYTES = 0x2000,
+};
 _Static_assert(ISSUE_ACTIVE >= TEXTURE + 2 * TEX_BANK_WORDS * sizeof(uint32_t) &&
-               ISSUE_ACTIVE + sizeof(struct issue_trial) <= DEPTH,
-               "The active END issue trace fits between texture data and depth");
+               ISSUE_ACTIVE + sizeof(struct issue_trial) <= ISSUE_TABLE &&
+               ISSUE_TABLE + ISSUE_TABLE_BYTES <= DEPTH,
+               "The END issue trace and schedule fit between texture data and depth");
+_Static_assert((ACCU_SCRATCH_BASE + ACCU_opaque_workspace_OFFSET + ISSUE_ACTIVE) % ISSUE_CACHE_BYTES == 0 &&
+               ISSUE_TABLE + ISSUE_TABLE_BYTES <= ISSUE_ACTIVE + ISSUE_CACHE_BYTES,
+               "The cached END issue trace and schedule use disjoint D-cache indices");
 
 static void note_issue_edge(struct bracket *edge, struct bracket sample, bool seen)
 {
@@ -2652,9 +2659,8 @@ __attribute__((cold)) static void end_issue(struct accu_result *result)
     if (!prepare(result))
         return;
 
-    _Alignas(16) struct issue_entry table[ISSUE_LAST + 1];
-    /* A heap-dependent cache index can evict the issue loop's stack
-     * variables on every deadline. Keep the active trace at one address. */
+    /* Keep the timed trace and cached schedule off the runner's stack. */
+    struct issue_entry *const table = (void *)area(ISSUE_TABLE);
     struct issue_trial *const active = (void *)area(ISSUE_ACTIVE);
     uint32_t failed = 0;
     for (unsigned i = 0; i < ISSUE_TRIALS; ++i) {
