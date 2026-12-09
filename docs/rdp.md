@@ -2635,6 +2635,38 @@ interaction effects. Terminal CURRENT, raw MI.DP, and the interval
 between them have separate bands. `tools/check_rdp_rsp_offers.py`
 exports the measured intervals and paired effects.
 
+#### Shaded 0D depth-rejection and placement controls
+
+The narrow-long list has four matched profiles. Select the profile with
+`RUN 1433` followed by the argument below and export it with `RAW 1433`.
+
+| Argument | Depth clear | Depth surface |
+| --- | --- | --- |
+| `00000004` | Far, all draws pass | Original |
+| `00000005` | Near, all Z-tested draws reject | Original |
+| `00000006` | Far, all draws pass | Original + 4 MiB |
+| `00000007` | Near, all Z-tested draws reject | Original + 4 MiB |
+
+The timed commands, RSP instructions, color and VI addresses, and blank
+video window stay fixed. The relocated depth surface preserves the low
+22 address bits and requires an Expansion Pak. Within each placement,
+the depth clear changes only the priming FillRect's fill color. With Z
+disabled, both clears render the same color image and leave the primed
+depth intact. With Z enabled, both marker footprints and the full color
+and depth buffers verify the pass or reject outcome. The guard bands
+and independent SP/DP acknowledgments apply to every arm.
+
+`--matched-profile` reports signed test-minus-baseline intervals per
+visit and the corresponding changes in the read and Z effects. It
+checks list hashes and addresses, and flags intersecting release-age
+brackets. Use packets from the same ROM and boot configuration. A pair
+may vary depth clear or placement. Terminal CURRENT and raw MI.DP
+remain separate outcomes.
+
+```sh
+python3 -B tools/check_rdp_rsp_offers.py near.bin --matched-profile far.bin
+```
+
 ### Matched post-yield DPC wrap checkpoint
 
 ID 1431 uses a fixed Count schedule to replay the
