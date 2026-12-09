@@ -72,6 +72,24 @@ The first instruction of the ELF observer reads CP0 Count. The observer uses the
 
 The register assertions use the captured ELF-entry words. Raw rows retain the complete status words, pending interrupts, PI cartridge timings and changing values such as the RI refresh bank bit. Compute elapsed Count with unsigned 32-bit subtraction. The device reads occur in sequence, so Count, VI_CURRENT, pending interrupts and DMA status can advance within a snapshot. [Field order and addresses](../src/boot_fields.inc) · [Result formats](results.md)
 
+## Cartridge ROM header observations
+
+The default suite reads the boot cartridge's ROM header over PI. The
+following rows are observations in the standard text and binary reports.
+Each row reads the field independently, including when run from the test menu.
+
+| Test ID | Value |
+| --- | --- |
+| 601–605 | The 20-byte title, in order, as five big-endian four-byte words |
+| 606 | The four-byte product code at offset `0x3B`, packed big-endian |
+| 607 | The raw region byte at offset `0x3E` |
+| 608 | The raw revision byte at offset `0x3F` |
+| 609–610 | The CRC1 and CRC2 words stored in the header |
+
+The title and product code retain their original padding bytes in the
+exports. The detail screen shows the text alongside the raw value.
+An unreadable header is reported as a skip with reason `0x04000000`.
+
 ## Cold DPC START without END
 
 ELF-entry rows 115–118 sample DPC START, END, CURRENT and STATUS before

@@ -54,7 +54,9 @@ until it has been run under those conditions.
 | 559 | [Direct PIF write completion ownership](si.md#direct-pif-write-completion-ownership) | Single, adjacent and idle-and-ACK stores, WR64B drain and raw IRQ, bounded late-IRQ check |
 | 585 | [Cartridge EEPROM write timing](si.md#cartridge-eeprom-write-timing) | Isolated EEPROM scratch, paired write-reply gaps and packet shapes, readiness bounds, 12 ms pacing, and verified restoration |
 | 586–587 | [SI completion during CPU polling](si.md#si-completion-during-cpu-polling) | Matched bounded waits for an SI callback, with a NOP or a Count read in the polling loop |
+| 588–590 | [Default cartridge EEPROM observations](si.md#default-cartridge-eeprom-observations) | EEPROM capacity, single-block read timing, and verified writeback of the original block |
 | 600 | IPL3 compressed-loading prerequisite | PI RDRAM address readback during a cartridge DMA launched with a KSEG0 destination |
+| 601–610 | [Cartridge ROM header](boot.md#cartridge-rom-header-observations) | Title, product code, region, revision, CRC1, and CRC2 from the boot cartridge |
 | 699 | [Paired FR modes for COP1 packing](cpu.md#paired-fr-modes-for-cop1-packing) | Identical hot packing kernels under FR=0 and FR=1, signed dependency and operand contrasts, packed words and COP1 state restoration |
 | 700–763 | `reference-cache-cop1-n64-01/02` | Integer and COP1 memory timing with invalid, hot, clean-conflict and dirty-conflict lines, plus load, store and dirty-victim checks |
 | 764–780 | `reference-fpu-issue-n64-01/02` | Matched NOP, independent and dependent single-precision issue timing with register and FCSR checks |

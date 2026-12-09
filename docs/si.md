@@ -928,6 +928,21 @@ once the callback has run. Any completion during cleanup comes after the
 scored sample. The tests use an empty PIF command and need no controller.
 [Test cases](../src/si_irq_wait.c) · [Polling loops](../src/si_irq_wait_program.S)
 
+## Default cartridge EEPROM observations
+
+The default suite reports the cartridge EEPROM capacity and timings in CP0
+Count. The timing observations apply when the cartridge identifies as
+4 Kbit or 16 Kbit EEPROM.
+
+| Test ID | Observation |
+| --- | --- |
+| 588 | EEPROM capacity in eight-byte blocks. A value of zero indicates no recognized EEPROM. |
+| 589 | One eight-byte read, from the write-DMA issue through the read-DMA interrupt. |
+| 590 | One eight-byte writeback of the original bytes, from write-DMA issue through the poll that sees ready. A readback verifies the original bytes afterward. |
+
+Without a recognized EEPROM, tests 589 and 590 skip with reason
+`0x02000000`.
+
 ## Cartridge EEPROM write timing
 
 ID 585 is an on-demand Joybus channel 4 test. It probes EEPROM
