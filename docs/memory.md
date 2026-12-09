@@ -1066,6 +1066,28 @@ python3 -B tools/check_dcache_index_spacing.py capture.bin --reference reference
 ```
 [Console qualification](qualification/cache-writeback.md#short-indexed-writeback-admission-spacing)
 
+### Four-line launch-phase sweep
+
+Use `RUN 1361 00000001` and `RAW 1361` for the version 5 packet.
+The sweep keeps four trailing dirty lines and matched clean controls
+at 0, 2, 4 and 8 NOPs. It runs with H_START visible and zero. The copied
+runner changes its launch immediate to move both gates by −24, −12,
+0, +12 or +24 Count. The timed instructions, cache indices, direction
+of traversal and VI geometry stay fixed. The zero-offset visits use
+the original #1361 score. Shifted visible peaks use signed differences
+from their phase-matched blank controls.
+
+The packet retains raw IP2 edge, issue, ordered-access and final SYNC
+timestamps. Both the SYNC and distinct-address read suffixes run at
+each phase. The decoder reports the actual issue and ordered-access
+phase brackets, dirty-minus-clean times, visible-minus-blank
+contrasts and each shifted pair's signed difference from its
+zero-offset control. A launch compares with the corresponding
+visibility and spacing control. Signed ordered-access observations
+remain separate from the issue score.
+
+[Console qualification](qualification/cache-writeback.md#four-line-launch-phase-sweep)
+
 ## Indexed D-cache writeback placement and ordered reads
 
 ID 1468 sweeps all 512 resident
