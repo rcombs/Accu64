@@ -637,6 +637,58 @@ functional witnesses and signed per-visit comparisons are in
 
 [Fixture and decoder](../rdp.md#shaded-0d-depth-rejection-and-placement-controls)
 
+### Reciprocal color and depth placement
+
+The narrow-long 0D test crosses color `1AF020` or `5AF020` with
+depth `1BF820` or `5BF820`. All four placements keep the original
+display list addresses and hashes, RSP work, blank H_START, and
+near/far and Z-off controls. The original NTSC N64 had an Expansion
+Pak, direct SummerCart64 boot, four neutral controllers, and a
+dedicated 4 Kbit EEPROM.
+
+Two independent direct boots calibrated the four new profiles in
+opposite order. The scored ROM completed all 384 visits with the
+same expected render witnesses, guards, END logs, and separate SP
+and DP acknowledgments. At halfline 114 in the linear image-read-on
+and Z-on arm, the scored capture gives these signed differences
+from both surfaces at the original addresses. All three visits
+entered each comparison with overlapping release-age and final-END
+brackets.
+
+| Placement | Clear | Final END to terminal CURRENT | Final END to raw MI.DP | Terminal CURRENT to raw MI.DP |
+| --- | --- | ---: | ---: | ---: |
+| Color raised | Far | −50,425…−45,683 | −51,454…−47,733 | −4,251…+1,174 |
+| Depth raised | Far | −49,905…−45,684 | −50,933…−46,715 | −4,251…+1,178 |
+| Both raised | Far | −2,331…+1,425 | −2,336…+1,421 | −2,211…+2,201 |
+| Color raised | Near | −31,727…−24,082 | −31,726…−25,110 | −3,226…+2,202 |
+| Depth raised | Near | −31,724…−24,088 | −31,725…−25,113 | −3,226…+2,201 |
+| Both raised | Near | −2,543…+1,434 | −2,439…+1,529 | −3,225…+3,224 |
+
+Raising either surface alone speeds terminal CURRENT in this arm.
+Raising both returns the signed intervals to overlap with zero.
+With Z off, the placement contrasts at this cut span zero. The
+near/far effect is smaller when exactly one surface is raised.
+These measurements describe the tested relative placement. The
+physical address decode remains open.
+
+Staged ares `e9253a6` under lock `46208f0456a3` completed all 384
+visits per variant on the exact scored ROM. The detached FullSync
+depth-retention trial gives a near-minus-far terminal interval of
+about −104,233…−99,949 Count at each placement. The placement
+intervals span zero with retention off and on. Both variants
+report BAD_TIME on all eight profiles.
+
+The validation archive
+`28ce9a4014fd121a1f5c3735ee9f6fe916915e295469f58b451e8878ec55cb9d`
+contains the ROMs, hardware and native packets, and paired comparisons.
+All 1,072 default verdicts were stable across scored cold startup,
+two warm runs, and three shuffles. The current main cold baseline
+reproduced the documented #1431 timing variance. An earlier #1433
+scout crossed the original far profile's timing band with matching
+cursor and render witnesses. The unchanged-main scoped replay and
+the scored post-batch replay passed that profile. The original
+#1433 timing bands are retained.
+
 ## Incremental RSP END offers under scanout
 
 ROM `3cac29fb560c0ab1652d23c78470accf036c24a1813fc3972d21ce84bc74300b`
