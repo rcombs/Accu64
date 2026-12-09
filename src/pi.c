@@ -390,9 +390,10 @@ void accu_pi_dma_mmio_write(struct accu_result *r) { pi_dma_mmio(r, true); }
 
 void accu_pi_cart_rom_write(struct accu_result *r)
 {
-    /* Scratch in padding of the packaged Accu64 image. Some carts expose
+    /* Dedicated scratch in the packaged Accu64 image. Some carts expose
        writable SDRAM here. Restore its original word if the store takes. */
-    const uint32_t address = 0xb01fff00u, tag = 0x13579be0u;
+    const uint32_t address = 0xb0001000u + ACCU_CART_WRITE_ROM_OFFSET;
+    const uint32_t tag = 0x13579be0u;
     volatile uint32_t *const target = (void *)(uintptr_t)address;
     volatile const uint32_t *rom = (void *)(uintptr_t)(0xa0000000u | CART_ROM);
     if (!prepare_pi(r))

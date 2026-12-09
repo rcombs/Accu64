@@ -87,6 +87,7 @@ objects := $(filter-out $(late_test_objects),$(objects)) $(late_test_objects)
 overlay_names := $(shell awk '!/^[[:space:]]*#/ && NF { print $$1 }' linker/test_overlays.def)
 overlay_files := $(addprefix build/,$(addsuffix .overlay,$(overlay_names)))
 # n64tool offsets are relative to the end of the 4 KiB cartridge header.
+cart_write_probe_offset := 1048320
 overlay_rom_offset := 1048576
 
 .PHONY: all clean host-test force-batch-config force-build-id force-libdragon-revision force-test-registry
@@ -95,16 +96,22 @@ all: accu64.z64
 accu64.z64: LDFLAGS += -e accu64_boot_entry
 # Package with the SDK tools, then fill the legacy CIC-6102 header CRCs.
 # The SDK's default ROM recipe leaves these unused by libdragon IPL3.
-accu64.z64: build/accu64.elf build/test_overlays.bin build/pi_serial.dfs tools/rom_crc.py Makefile $(N64_ROM_HEADER)
+accu64.z64: build/accu64.elf build/test_overlays.bin build/pi_serial.dfs build/pi_cart_probe.bin tools/rom_crc.py Makefile $(N64_ROM_HEADER)
 	$(N64_OBJCOPY) $(foreach name,$(overlay_names),--remove-section=.accu64_overlay_$(name)) $< $<.resident
 	$(N64_SYM) $<.resident $<.sym
 	$(N64_STRIP) -s -o $<.stripped $<.resident
 	$(N64_ELFCOMPRESS) -o $(dir $<) -c $(N64_ROM_ELFCOMPRESS) $<.stripped
 	$(N64_TOOL) $(N64_TOOLFLAGS) --toc --output $@ --align 256 $<.stripped --align 8 $<.sym \
 	    --align 16 build/pi_serial.dfs \
+	    --offset $(cart_write_probe_offset) build/pi_cart_probe.bin \
 	    --offset $(overlay_rom_offset) build/test_overlays.bin
 	$(N64_ED64ROMCONFIG) $(N64_ED64ROMCONFIGFLAGS) $@
 	python3 tools/rom_crc.py $@
+
+# Test 1292 and its adjacent guard use a dedicated zero-filled slot.
+build/pi_cart_probe.bin: Makefile
+	@mkdir -p $(@D)
+	python3 -c 'import sys; sys.stdout.buffer.write(bytes(8))' > $@
 
 build/pi_serial.dfs: N64_MKDFS_ROOT := build/pi_serial_assets
 build/pi_serial.dfs: build/pi_serial_assets/payload.bin
@@ -199,6 +206,7 @@ build/main.o: CFLAGS += -Ibuild
 build/main.o build/test_overlay.o: CFLAGS += -DACCU_OVERLAY_GROUPS=$(words $(overlay_names))
 build/main.o build/test_overlay.o: linker/test_overlays.def
 build/test_overlay.o: CFLAGS += -DACCU_OVERLAY_ROM_OFFSET=$(overlay_rom_offset)
+build/pi.o: CFLAGS += -DACCU_CART_WRITE_ROM_OFFSET=$(cart_write_probe_offset)
 build/rsp.o build/vi_paced_rdp.o build/wire_device_overlap.o build/wrapping_dma_bandwidth.o build/si.o: CFLAGS += -fno-inline-functions-called-once
 build/main.o build/report.o build/datamatrix.o build/boot.o: CFLAGS += -falign-functions=4
 build/vr4300_reuse.o: CFLAGS += -fno-inline-functions-called-once
