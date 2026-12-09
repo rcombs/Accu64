@@ -1,4 +1,5 @@
 #include "refresh.h"
+#include "memory_map.h"
 #include "rdram_fixtures.h"
 #include "refresh_hw.h"
 
@@ -100,6 +101,10 @@ static bool pause_bank_witness(struct bank_run *r, uint32_t epoch)
 static void bank_witness(struct accu_result *r)
 {
     memset(bank_runs, 0, sizeof bank_runs);
+    if (accu_memory_map_argument() == RI_BANK_PROGRESS_PROFILE) {
+        accu_refresh_progress(r);
+        return;
+    }
     uint32_t sr;
     __asm__ volatile("mfc0 %0,$12" : "=r"(sr));
     __asm__ volatile("mtc0 %0,$12; nop; nop; nop" :: "r"(sr & ~1u) : "memory");

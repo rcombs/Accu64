@@ -33,6 +33,8 @@ uint32_t accu_refresh_devices_busy(void);
 void accu_refresh_bank_fault(void);
 
 enum { RI_BANK_WITNESS = 1230, RI_ROW_WITNESS = 1231, VI_SETUP_WITNESS = 1232, VI_RESTART_WITNESS = 1233, VI_PUBLICATION_WITNESS = 1234, VI_ROLLOVER_WITNESS = 1235 };
+enum { RI_BANK_PROGRESS_PROFILE = 1 };
+void accu_refresh_progress(struct accu_result *);
 void accu_vi_rollover(struct accu_result *);
 extern const struct accu_test accu_refresh_bank_tests[];
 struct text_chunk;
