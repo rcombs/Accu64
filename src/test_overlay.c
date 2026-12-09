@@ -6,7 +6,7 @@
 enum {
     DIRECTORY_MAGIC = 0x4136344f, /* A64O */
     ROM_ADDRESS = 0x10001000 + ACCU_OVERLAY_ROM_OFFSET,
-    ROM_BYTES = 0x100000,
+    ROM_BYTES = ACCU_ROM_PAYLOAD_BYTES - ACCU_OVERLAY_ROM_OFFSET,
 };
 
 struct overlay_rom_file { uint32_t offset, size; };
@@ -21,6 +21,7 @@ struct overlay_image {
     struct overlay_table tables[];
 };
 
+_Static_assert(ACCU_OVERLAY_ROM_OFFSET < ACCU_ROM_PAYLOAD_BYTES, "Overlay directory fits in the ROM");
 _Static_assert(sizeof(struct accu_test) == 16, "Test descriptor must match the linker catalog");
 _Static_assert(sizeof(struct overlay_table) == 8, "Overlay table must match the linker layout");
 _Static_assert(offsetof(struct overlay_directory, files) == 16, "Overlay ROM directory layout");
