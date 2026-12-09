@@ -996,6 +996,47 @@ python3 -B tools/check_dcache_zero_victim.py report.bin     --reference cold-a.b
 [Console qualification](qualification/memory.md#independent-write-allocate-and-victim-placement)
 
 
+## Short indexed writeback admission spacing
+
+ID 1361 visits the same 16 resident D-cache indices in order, with
+0, 2, 4, 8, or 16 NOP clocks between adjacent CACHE 0x01 instructions.
+The last 2 or all 16 indices are dirty. Each case has an all-clean
+control with identical instructions and addresses. The generated body
+starts at the first CACHE of each case and ends at the same CACHE
+instruction for every gap. Two visits reverse the arm order.
+
+The fixture schedules the burst and the first ordered access separately
+from the NTSC halfline 190-to-192 transition. A SYNC or a dependent
+KSEG1 load of a fixed word in a different 2 KiB row provides the ordered
+access. The VI runs the same RGBA16 geometry with H_START zero or visible.
+The test controls and restores VI and AI state. It checks writeback,
+invalidation, a clean guard line, neighboring words, the ordered-read
+value, and device idleness.
+
+The data, generated code and distinct word start at physical
+`1BA080`, `1BA400` and `1BB000`. The runner is copied to `1BC000`.
+Its instruction-cache indices are disjoint from the generated body.
+The runner fills the generated body in the instruction cache before
+waiting for the beam edge. The timed path stays in the runner and body
+and keeps its working state in registers.
+
+The ROM checks the beam and Count apertures, requires overlapping
+issue and ordered-access brackets for each clean/dirty pair, and
+scores the two-dirty issue cost, the blank 16-clock recovery control,
+and the first ordered access and final SYNC. For the 16-line cases,
+it also compares each gap to its zero-gap control at a shared issue
+phase. The clean issue duration grows by the inserted NOP clocks.
+The dirty duration stays near a plateau at short gaps and grows by
+a smaller amount at 16 clocks. Send `RUN 1361` for the verdict
+and `RAW 1361` for the individual timestamps, apertures and witnesses.
+The decoder reports signed comparisons across the tested gap and
+ordered-access cases and can compare against independent captures.
+
+```sh
+python3 -B tools/check_dcache_index_spacing.py capture.bin --reference reference.bin
+```
+[Console qualification](qualification/cache-writeback.md#short-indexed-writeback-admission-spacing)
+
 ## Indexed D-cache writeback placement and ordered reads
 
 ID 1468 sweeps all 512 resident

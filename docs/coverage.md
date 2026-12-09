@@ -109,6 +109,7 @@ until it has been run under those conditions.
 | 1356 | [RDRAM before the Stage 1 clear](boot.md#rdram-before-the-stage-1-clear) | Cold pre-clear base-memory and Expansion Pak contents, loaded-image and initialized-data controls, and SDK clear |
 | 1357–1359 | [Automatic RDRAM MODE readback](memory-map.md#automatic-rdram-mode-readback) | Two raw MODE reads per automatic seed, reciprocal sweep and delayed history arms, quiet SP-local observer and RAM restoration |
 | 1360 (on demand) | [Full VI cadence](boot.md#startup-captures-in-the-default-rom) | Recreated VI startup, 4,352 callback timestamps and twelve Joybus anchors |
+| 1361 (on demand) | [Short indexed writeback admission spacing](memory.md#short-indexed-writeback-admission-spacing) | Phase-matched clean and dirty CACHE 0x01 bursts with instruction gaps and an independently timed read or SYNC |
 | 1362 (on demand) | [Short-spacing third-row refill](memory.md#short-spacing-third-row-refill) | Independent cached LW service after short and aged predecessors with reciprocal 1 MiB placement, selected uncached row touches, queued AI and tag witnesses |
 | 1403 | [Two RGBA16 uploads before COPY readback](rdp.md#two-rgba16-uploads-before-copy-readback) | Individually tagged TMEM suffix, matched NOP and PipeSync, single uploads, uncached source and framebuffer guards |
 | 1404 | [In-flight LoadBlock destination redirect](rdp.md#in-flight-loadblock-destination-redirect) | Indexed tags in both banks, SetTile versus SetTextureImage and distinct load tile, matched NOP and three sync controls |
