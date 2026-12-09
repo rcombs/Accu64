@@ -7,8 +7,10 @@
 #include <libdragon.h>
 
 #if RSP_STORE_ALIAS_INCLUDED
-enum { TAG_ADDRESS = 0x700, TAG = 0x5c39, MI_SP = 1, HALT_LIMIT = 10000 };
+enum { TAG_ADDRESS = 0x700, TAG = 0x5c39, SOURCE = 0xa1b2c3d4u, MI_SP = 1, HALT_LIMIT = 10000 };
 static const uint32_t sentinel[] = {0x13579bdf, 0x20468ace, 0xefcdab89, 0x76543210};
+/* Widths common to all five alignments in the archived N64 store matrix. */
+static const uint8_t store_width[] = {1, 2, 4, 4, 1, 2, 4, 4};
 static const struct {
     uint8_t major;
     uint16_t address;
@@ -34,6 +36,20 @@ static unsigned word_address(unsigned address, unsigned word)
     return ((address + word * 4 - 4) & 0xffc) / 4;
 }
 
+static bool footprint_matches(const struct store_sample *sample, unsigned address, unsigned width)
+{
+    const unsigned start = 4 + (address & 3);
+    for (unsigned byte = 0; byte < sizeof sentinel; ++byte) {
+        const unsigned shift = 8 * (3 - (byte & 3));
+        const uint8_t expected = byte >= start && byte < start + width
+            ? SOURCE >> (8 * (start + width - 1 - byte))
+            : sentinel[byte / 4] >> shift;
+        if ((uint8_t)(sample->words[byte / 4] >> shift) != expected)
+            return false;
+    }
+    return true;
+}
+
 __attribute__((cold)) void accu_rsp_store_alias(struct accu_result *result)
 {
     uint32_t program[] = {
@@ -55,7 +71,7 @@ __attribute__((cold)) void accu_rsp_store_alias(struct accu_result *result)
         return;
     }
 
-    uint32_t tagged_break = 0, failed = 0;
+    uint32_t failed = 0;
     for (unsigned i = 0; i < ARMS; ++i) {
         struct store_sample *const s = &samples[done];
         const unsigned address = arms[i].address;
@@ -86,22 +102,13 @@ __attribute__((cold)) void accu_rsp_store_alias(struct accu_result *result)
         for (unsigned w = 0; w < 4; ++w)
             s->words[w] = dmem[word_address(address, w)];
         ++done;
-        if ((s->status & 3u) == 3u && s->pc == RSP_STARTUP_IMEM + 7 * 4 &&
-            (s->mi & MI_SP) && s->tag == TAG)
-            tagged_break |= 1u << i;
-        if ((s->status & (SP_STATUS_DMA_BUSY | SP_STATUS_DMA_FULL)) || (s->ack & MI_SP))
+        const unsigned width = major ? store_width[major - 0x28] : 0;
+        if ((s->status & 0x4fu) != 0x43u || s->pc != RSP_STARTUP_IMEM + 7 * 4 ||
+            !(s->mi & MI_SP) || (s->ack & MI_SP) || s->tag != TAG ||
+            !footprint_matches(s, address, width))
             failed |= 1u << i;
-        if (i < 4) {
-            static const uint32_t expected[] = {0x20468ace, 0xd4468ace, 0xc3d48ace, 0xa1b2c3d4};
-            if (!(tagged_break & (1u << i)) || s->words[0] != sentinel[0] ||
-                s->words[1] != expected[i] || s->words[2] != sentinel[2] || s->words[3] != sentinel[3])
-                failed |= 1u << i;
-        }
     }
-    if (failed)
-        accu_exact(result, failed, 0);
-    else
-        accu_observe(result, tagged_break);
+    accu_exact(result, failed, 0);
 }
 
 __attribute__((cold)) static void emit_store_alias(struct text_chunk *chunk, rdp_text_line emit)

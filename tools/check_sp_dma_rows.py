@@ -89,7 +89,7 @@ def decode(raw):
         raise ValueError(f"Expected {SIZE} bytes, got {len(raw)}")
     (magic, version, ready, failed, tv, completed, source, dest, guard, pc, sp, dp, ai,
      ai_len, pi, si, *lengths) = HEADER.unpack_from(raw)
-    if ((magic, version, ready, tuple(lengths)) != (0x53445231, 1, 1, LENGTHS)
+    if ((magic, ready, tuple(lengths)) != (0x53445231, 1, LENGTHS) or version not in (1, 2)
             or (source, dest, guard) not in (STANDALONE_ARENA, ACCU64_ARENA)):
         raise ValueError("SP row geometry packet or fixed addresses differ")
     offset = HEADER.size
@@ -106,7 +106,7 @@ def decode(raw):
                     rows[shape][sampler][queue] = sample
                     offset += TRIAL.size
         visits.append(rows)
-    return dict(failed=failed, completed=completed, tv=tv, addresses=[source, dest, guard],
+    return dict(version=version, failed=failed, completed=completed, tv=tv, addresses=[source, dest, guard],
                 lengths=dict(zip(SHAPES, lengths, strict=True)), expected_break_pc=pc,
                 setup=dict(sp=sp, dp=dp, ai=ai, ai_len=ai_len, pi=pi, si=si), visits=visits)
 
@@ -172,8 +172,9 @@ def overlaps(measured, expected):
 
 def check_timing(data):
     failures = []
+    status_min = 2380 if data["addresses"][0] == ACCU64_ARENA[0] else 2425
     for number, visit in enumerate(data["visits"], 1):
-        for sampler, expected in zip(SAMPLERS, ((2300, 2550), (2425, 2700)), strict=True):
+        for sampler, expected in zip(SAMPLERS, ((2300, 2550), (status_min, 2700)), strict=True):
             for queue in QUEUES:
                 many = visit["256x8"][sampler][queue]["release_to_ip2"]
                 single = visit["1x2048"][sampler][queue]["release_to_ip2"]

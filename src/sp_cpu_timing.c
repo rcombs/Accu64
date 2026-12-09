@@ -1,5 +1,6 @@
 #include "probe_devices.h"
 #include "probe_capture.h"
+#include "probe_timing.h"
 #include "rdram_fixtures.h"
 
 #include <libdragon.h>
@@ -8,11 +9,12 @@
 enum {
     MAGIC = 0x53435431, VISITS = 8, KINDS = 3, SIZES = 2, LOCATIONS = 4, BANKS = 3,
     BANK_BYTES = 4096, LONG = 0x200, SHORT = 0x600, DATA = 0xa00,
-    FIRST = LONG - 16, LAST = DATA + 0x190, LONG_STEPS = 96, SEED = 0x5972,
+    FIRST = LONG - 16, LAST = DATA + 0x190, SHORT_STEPS = 32, LONG_STEPS = 96, SEED = 0x5972,
     FETCH = 0, LOAD = 1, ALU = 2,
-    BAD_REGION = 1, BAD_DEVICE = 2, BAD_LAYOUT = 4, BAD_MEMORY = 8,
+    BAD_REGION = 1, BAD_DEVICE = 2, BAD_LAYOUT = 4, BAD_MEMORY = 8, BAD_EXECUTION = 16, BAD_TIMING = 32,
 };
 #define GUARD UINT32_C(0x719dbba8)
+#define IMAGE_HASH UINT32_C(0xa555af55)
 
 static volatile const uint32_t *const sp = (void *)0xa4040000u, *const pc = (void *)0xa4080000u;
 static volatile const uint32_t *const vi = (void *)0xa4400000u, *const ai = (void *)0xa4500000u;
@@ -144,6 +146,60 @@ static void measure(const uintptr_t locations[LOCATIONS])
     }
 }
 
+__attribute__((cold, noinline)) static bool execution_matches(void)
+{
+    for (unsigned size = 0; size < SIZES; ++size) {
+        const unsigned steps = size ? LONG_STEPS : SHORT_STEPS;
+        uint32_t fetch = SEED;
+        for (unsigned i = 0; i < steps; ++i)
+            fetch = (fetch + 73) ^ 0x16ef;
+        for (unsigned visit = 0; visit < VISITS; ++visit)
+            for (unsigned kind = 0; kind < KINDS; ++kind) {
+                const uint32_t expected = kind == FETCH ? fetch ^ 0xb985 : (steps * 4) ^ 0xd25c;
+                for (unsigned loc = 0; loc < LOCATIONS; ++loc) {
+                    const struct observation *const m = &report.trials[visit][kind][size][loc].measure;
+                    const uint32_t elapsed = m->hi - m->lo;
+                    if (m->value != expected || !elapsed || elapsed >= 100000)
+                        return false;
+                }
+            }
+    }
+    return true;
+}
+
+__attribute__((cold, noinline)) static bool timing_matches(void)
+{
+    /* Added work in the 96-step body compared with the 32-step body.
+     * The uncached RDRAM visits span more refresh and page phases. */
+    static const struct signed_window fetch[LOCATIONS] = {
+        {63, 65}, {2050, 2250}, {1900, 1940}, {1900, 1940},
+    };
+    static const struct signed_window load[LOCATIONS] = {
+        {29, 35}, {1000, 1120}, {880, 915}, {880, 915},
+    };
+    for (unsigned loc = 0; loc < LOCATIONS; ++loc) {
+        struct signed_window fetched = {INT32_MAX, INT32_MIN}, dependent = fetched;
+        for (unsigned visit = 0; visit < VISITS; ++visit) {
+            int32_t extra[KINDS];
+            for (unsigned kind = 0; kind < KINDS; ++kind) {
+                const struct observation *const short_run = &report.trials[visit][kind][0][loc].measure;
+                const struct observation *const long_run = &report.trials[visit][kind][1][loc].measure;
+                extra[kind] = (int32_t)(long_run->hi - long_run->lo) -
+                              (int32_t)(short_run->hi - short_run->lo);
+            }
+            const int32_t lw = extra[LOAD] - extra[ALU];
+            fetched.lo = extra[FETCH] < fetched.lo ? extra[FETCH] : fetched.lo;
+            fetched.hi = extra[FETCH] > fetched.hi ? extra[FETCH] : fetched.hi;
+            dependent.lo = lw < dependent.lo ? lw : dependent.lo;
+            dependent.hi = lw > dependent.hi ? lw : dependent.hi;
+        }
+        if (fetched.hi < fetch[loc].lo || fetched.lo > fetch[loc].hi ||
+            dependent.hi < load[loc].lo || dependent.lo > load[loc].hi)
+            return false;
+    }
+    return true;
+}
+
 static void test(struct accu_result *result)
 {
     if (get_tv_type() != TV_NTSC) {
@@ -180,13 +236,19 @@ static void test(struct accu_result *result)
         measure(locations);
         for (unsigned bank = 0; bank < BANKS; ++bank) {
             report.final[bank] = checksum(banks[bank]);
-            if (report.final[bank] != report.prepared[bank] || report.prepared[bank] != report.prepared[0])
+            if (report.final[bank] != IMAGE_HASH || report.prepared[bank] != IMAGE_HASH)
                 report.failed |= BAD_MEMORY;
         }
     }
     report.terminal = devices();
     if (!idle(report.terminal))
         report.failed |= BAD_DEVICE;
+    if (!report.failed) {
+        if (!execution_matches())
+            report.failed |= BAD_EXECUTION;
+        else if (!timing_matches())
+            report.failed |= BAD_TIMING;
+    }
     report.ready = 1;
     data_cache_hit_writeback(&report, sizeof report);
     accu_probe_capture(ACCU_SP_CPU_TIMING, &report, sizeof report);

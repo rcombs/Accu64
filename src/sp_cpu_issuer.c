@@ -1,5 +1,6 @@
 #include "probe_devices.h"
 #include "probe_capture.h"
+#include "probe_timing.h"
 #include "rdram_fixtures.h"
 
 #include <libdragon.h>
@@ -10,10 +11,13 @@ enum {
     BANK_BYTES = 4096, CODE = 0x200, DATA = 0xa00, MAX_STEPS = 96,
     SHAM = 0, LOAD = 1, STORE = 2,
     BAD_REGION = 1, BAD_DEVICE = 2, BAD_LAYOUT = 4,
-    BAD_WARMUP = 8, BAD_CODE = 16, BAD_DATA_GUARD = 32,
+    BAD_CODE = 16, BAD_DATA_GUARD = 32, BAD_EXECUTION = 64, BAD_TIMING = 128,
 };
 #define GUARD UINT32_C(0xb19c724d)
 #define DATA_TAG UINT32_C(0x9d0130a7)
+_Static_assert((ACCU_SCRATCH_BASE + CODE) % 0x800 == 0x200 &&
+               CODE + (3 * MAX_STEPS + 3) * sizeof(uint32_t) <= 0x800,
+               "SP issuer code must fit outside the cache indices of its Count wrapper");
 
 static volatile const uint32_t *const sp = (void *)0xa4040000u, *const pc = (void *)0xa4080000u;
 static volatile const uint32_t *const mi = (void *)0xa4300008u, *const dp = (void *)0xa4100000u;
@@ -38,7 +42,7 @@ static const struct body bodies[OPS][SIZES] = {
 static const unsigned lengths[SIZES] = {32, MAX_STEPS};
 
 struct observation { uint32_t start, returned, synced, value; };
-extern void sp_cpu_measure_issuer(uintptr_t target, uint32_t seed, uintptr_t data, struct observation *out);
+extern void sp_cpu_measure_issuer_warm(uintptr_t target, unsigned bytes, uintptr_t data, struct observation *out);
 
 struct bus_state { uint32_t status, pc, full, busy, mi, start, end, current, dpc; };
 struct quiet_state { uint32_t vi_control, beam, ai_control, ai_len, ai_status, pi, si; };
@@ -48,7 +52,6 @@ struct trial {
     uint32_t data_before, data_after, code_errors, data_guards;
 };
 #define image (*(uint32_t (*)[BANK_BYTES / sizeof(uint32_t)])accu_scratch)
-#define warm_data (*(uint32_t (*)[MAX_STEPS])(accu_scratch + 0x10000))
 struct sp_cpu_issuer_report {
     uint32_t magic, version, ready, failed, tv, code_phys, visits, complete;
     struct quiet_state startup, terminal;
@@ -135,15 +138,6 @@ static void measure(void)
             for (unsigned bank = 0; bank < TARGETS; ++bank)
                 write_code(local[bank] + CODE / 4, body, words);
             sync_bus();
-            inst_cache_hit_invalidate(image + CODE / 4, words * 4);
-            for (unsigned j = 0; j < MAX_STEPS; ++j)
-                warm_data[j] = (j + 1) * 4;
-            struct observation warm;
-            sp_cpu_measure_issuer(entries[0], 0, (uintptr_t)warm_data, &warm);
-            if (warm.value != ((steps * 4) ^ 0x3c59)) {
-                report.failed |= BAD_WARMUP;
-                return;
-            }
             volatile uint32_t *const data = local[target] + DATA / 4;
             data[-1] = GUARD;
             data[MAX_STEPS] = GUARD;
@@ -158,7 +152,7 @@ static void measure(void)
                 report.failed |= BAD_DEVICE;
                 return;
             }
-            sp_cpu_measure_issuer(entries[issuer], 0, (uintptr_t)data, &t->time);
+            sp_cpu_measure_issuer_warm(entries[issuer], issuer ? 0 : words * 4, (uintptr_t)data, &t->time);
             t->after = bus_state();
             if (!bus_idle(t->after) || t->before.pc != t->after.pc) {
                 report.failed |= BAD_DEVICE;
@@ -177,6 +171,84 @@ static void measure(void)
             ++report.complete;
         }
     }
+}
+
+static uint32_t expected_data_hash(unsigned op, unsigned written)
+{
+    uint32_t hash = UINT32_C(2166136261);
+    for (unsigned i = 0; i < MAX_STEPS; ++i) {
+        const uint32_t word = op == STORE && i >= written ? DATA_TAG ^ i : (i + 1) * 4;
+        hash = (hash ^ word) * UINT32_C(16777619);
+    }
+    return hash;
+}
+
+__attribute__((cold, noinline)) static bool execution_matches(void)
+{
+    for (unsigned op = 0; op < OPS; ++op)
+        for (unsigned size = 0; size < SIZES; ++size) {
+            const unsigned steps = lengths[size];
+            const uint32_t before = expected_data_hash(op, 0), after = expected_data_hash(op, steps);
+            for (unsigned visit = 0; visit < VISITS; ++visit)
+                for (unsigned issuer = 0; issuer < ISSUERS; ++issuer)
+                    for (unsigned target = 0; target < TARGETS; ++target) {
+                        const struct trial *const t = &report.trials[visit][op][size][issuer][target];
+                        const uint32_t elapsed = t->time.returned - t->time.start;
+                        const uint32_t sync_tail = t->time.synced - t->time.returned;
+                        if (t->time.value != ((steps * 4) ^ 0x3c59) || t->data_before != before ||
+                            t->data_after != after || !elapsed || elapsed >= 100000 || !sync_tail ||
+                            sync_tail >= 100000 || t->before.start != t->after.start ||
+                            t->before.end != t->after.end || t->before.current != t->after.current)
+                            return false;
+                    }
+        }
+    return true;
+}
+
+static int32_t access_count(unsigned visit, unsigned op, unsigned size, unsigned issuer, unsigned target)
+{
+    const struct observation *const access = &report.trials[visit][op][size][issuer][target].time;
+    const struct observation *const sham = &report.trials[visit][SHAM][size][issuer][target].time;
+    return (int32_t)(access->returned - access->start) - (int32_t)(sham->returned - sham->start);
+}
+
+__attribute__((cold, noinline)) static bool timing_matches(void)
+{
+    /* The original cold console captures establish access minus sham for
+     * each bank. Cache fills happen before Count for the integrated issuer. */
+    struct reference { struct signed_window cached, sp, interaction; };
+    static const struct reference bounds[OPS - 1][SIZES][TARGETS] = {
+        { /* LW */
+            {{{426, 440}, {415, 442}, {-17, 10}}, {{426, 440}, {422, 442}, {-10, 10}}},
+            {{{1288, 1307}, {1286, 1306}, {-11, 10}}, {{1288, 1307}, {1285, 1306}, {-12, 10}}},
+        },
+        { /* SW */
+            {{{90, 106}, {29, 55}, {-69, -43}}, {{90, 107}, {130, 150}, {32, 51}}},
+            {{{330, 348}, {133, 153}, {-205, -185}}, {{330, 347}, {418, 438}, {79, 100}}},
+        },
+    };
+    for (unsigned op = LOAD; op <= STORE; ++op)
+        for (unsigned size = 0; size < SIZES; ++size)
+            for (unsigned target = 0; target < TARGETS; ++target) {
+                const struct reference *const band = &bounds[op - LOAD][size][target];
+                for (unsigned issuer = 0; issuer < ISSUERS; ++issuer) {
+                    struct signed_window access = {INT32_MAX, INT32_MIN};
+                    struct signed_window interaction = access;
+                    for (unsigned visit = 0; visit < VISITS; ++visit) {
+                        const int32_t count = access_count(visit, op, size, issuer, target);
+                        const int32_t delta = count - access_count(visit, op, size, 0, target);
+                        access.lo = count < access.lo ? count : access.lo;
+                        access.hi = count > access.hi ? count : access.hi;
+                        interaction.lo = delta < interaction.lo ? delta : interaction.lo;
+                        interaction.hi = delta > interaction.hi ? delta : interaction.hi;
+                    }
+                    const struct signed_window expected = issuer ? band->sp : band->cached;
+                    if (access.hi < expected.lo || access.lo > expected.hi ||
+                        (issuer && (interaction.hi < band->interaction.lo || interaction.lo > band->interaction.hi)))
+                        return false;
+                }
+            }
+    return true;
 }
 
 static void test(struct accu_result *result)
@@ -212,6 +284,12 @@ static void test(struct accu_result *result)
     report.terminal_bus = bus_state();
     if (!quiet(report.terminal) || !bus_idle(report.terminal_bus))
         report.failed |= BAD_DEVICE;
+    if (!report.failed) {
+        if (!execution_matches())
+            report.failed |= BAD_EXECUTION;
+        else if (!timing_matches())
+            report.failed |= BAD_TIMING;
+    }
     report.ready = 1;
     data_cache_hit_writeback(&report, sizeof report);
     accu_probe_capture(ACCU_SP_CPU_ISSUER, &report, sizeof report);

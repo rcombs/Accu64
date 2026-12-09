@@ -21,8 +21,10 @@
 enum {
     MAGIC = 0x53445231, VISITS = 4, SHAPES = 4, SAMPLERS = 2, QUEUE_MODES = 2,
     BYTES = 2048, WORDS = BYTES / 4, TARGET = 2, LIMIT = 5000000,
+    SAMPLE_STEP = 64, CAUSE_OFFSET = 44,
     MI_SP = 1, IP2 = 0x400, BAD_SETUP = 1, BAD_IRQ_TIMEOUT = 2,
     BAD_DRAIN_TIMEOUT = 4, BAD_INITIAL_IP2 = 8,
+    BAD_DELIVERY = 16, BAD_OWNER = 32, BAD_PAYLOAD = 64, BAD_TIMING = 128,
 };
 #define FIFO (SP_STATUS_DMA_BUSY | SP_STATUS_DMA_FULL)
 #define GUARD UINT32_C(0x92d5bb07)
@@ -135,22 +137,28 @@ static void retain_status(struct status_edges *edges, struct read_stamp current)
 static bool wait_for_ip2(struct trial *t, uint32_t origin, bool poll_status)
 {
     uint32_t last_lo = 0;
-    do {
+    for (unsigned slot = SAMPLE_STEP; slot < LIMIT; slot += SAMPLE_STEP) {
+        while (TICKS_READ() - origin < slot) {}
+        struct read_stamp status;
         if (poll_status) {
-            struct read_stamp status;
             status.lo = TICKS_READ() - origin;
             status.value = sp[4];
             status.hi = TICKS_READ() - origin;
-            retain_status(&t->edges, status);
         }
+        /* Both observers read Cause on the same schedule. Allow time
+         * for the optional STATUS read before sampling IP2. */
+        while (TICKS_READ() - origin < slot + CAUSE_OFFSET) {}
         const uint32_t before = TICKS_READ() - origin;
         const uint32_t cause = C0_CAUSE();
+        const uint32_t after = TICKS_READ() - origin;
+        if (poll_status)
+            retain_status(&t->edges, status);
         if (cause & IP2) {
-            t->ip2 = (struct read_stamp){last_lo, cause, TICKS_READ() - origin};
+            t->ip2 = (struct read_stamp){last_lo, cause, after};
             return true;
         }
         last_lo = before;
-    } while (last_lo < LIMIT);
+    }
     return false;
 }
 
@@ -189,6 +197,7 @@ static void verify_payload(struct trial *t, bool queued)
 static void measure(struct trial *t, unsigned shape, bool poll_status, bool queued)
 {
     stage(shape, queued);
+    t->edges = (struct status_edges){0};
     t->cause_initial = C0_CAUSE();
     if (t->cause_initial & IP2) {
         t->failed = BAD_INITIAL_IP2;
@@ -220,6 +229,47 @@ static void measure(struct trial *t, unsigned shape, bool poll_status, bool queu
     t->ack = mi[0];
 }
 
+__attribute__((cold, noinline)) static unsigned score_trials(void)
+{
+    unsigned failed = 0;
+    for (unsigned v = 0; v < VISITS; ++v)
+        for (unsigned p = 0; p < SAMPLERS; ++p)
+            for (unsigned q = 0; q < QUEUE_MODES; ++q) {
+                const struct trial *const many = &report.trials[v][0][p][q];
+                const struct trial *const single = &report.trials[v][SHAPES - 1][p][q];
+                const int32_t lo = many->ip2.lo > many->release ? many->ip2.lo - many->release : 0;
+                const int32_t single_lo = single->ip2.lo > single->release ? single->ip2.lo - single->release : 0;
+                const int32_t hi = many->ip2.hi;
+                if (hi < (p ? 2380 : 2300) || lo > (p ? 2700 : 2550) ||
+                    hi - single_lo < 1950 || lo - (int32_t)single->ip2.hi > 2400)
+                    failed |= BAD_TIMING;
+                for (unsigned s = 0; s < SHAPES; ++s) {
+                    const struct trial *const t = &report.trials[v][s][p][q];
+                    if (!(t->release && t->release < t->ip2.hi && t->ip2.lo < t->ip2.hi) ||
+                        !(t->ip2.value & IP2) || !(t->mi_post & MI_SP) || (t->ack & MI_SP) ||
+                        t->retired_pc != report.retired_pc || (t->at_irq.status & (FIFO | 3)) != 3 ||
+                        t->done != DONE_TAG || !!t->edges.first_busy.hi != !!p)
+                        failed |= BAD_DELIVERY;
+                    for (unsigned i = 0; i < 2; ++i) {
+                        const struct owner *const owner = &t->rsp[i];
+                        const uint32_t flags = i && q ? FIFO : SP_STATUS_DMA_BUSY;
+                        if ((owner->status & FIFO) != flags || owner->mem < 0x1000 || owner->mem >= 0x1800 ||
+                            owner->dram < report.source || owner->dram >= report.source + BYTES ||
+                            ((owner->mem | owner->dram) & 7))
+                            failed |= BAD_OWNER;
+                    }
+                    if ((t->terminal.status & FIFO) || t->terminal.mem != (q ? 8 : 0x1800) ||
+                        t->terminal.dram != (q ? report.destination[0] + 8 : report.source + BYTES) ||
+                        t->terminal.rd_len != 0xff8 || t->terminal.wr_len != 0xff8)
+                        failed |= BAD_OWNER;
+                    if (t->dest_errors || t->imem_errors || t->local_errors ||
+                        (q && (t->readback[0][0] != tag[0] || t->readback[0][1] != tag[1])))
+                        failed |= BAD_PAYLOAD;
+                }
+            }
+    return failed;
+}
+
 static void test(struct accu_result *result)
 {
     if (get_tv_type() != TV_NTSC) {
@@ -231,7 +281,7 @@ static void test(struct accu_result *result)
     accu_probe_clear_buffers(&arena, sizeof arena);
     memset(&report, 0, sizeof report);
     report.magic = MAGIC;
-    report.version = 1;
+    report.version = 2;
     report.tv = get_tv_type();
     report.source = PhysicalAddr(arena.source);
     for (unsigned i = 0; i < 2; ++i)
@@ -292,20 +342,14 @@ static void test(struct accu_result *result)
     }
     sync_bus();
 
+    if (!report.failed)
+        report.failed = score_trials();
     data_cache_hit_writeback(&report, sizeof report);
     report.ready = 1;
     data_cache_hit_writeback(&report, 16);
     data_cache_hit_writeback(&report, sizeof report);
     accu_probe_capture(PROBE_ID, &report, sizeof report);
-    unsigned failed = report.failed;
-    for (unsigned v = 0; v < VISITS; ++v)
-        for (unsigned s = 0; s < SHAPES; ++s)
-            for (unsigned p = 0; p < SAMPLERS; ++p)
-                for (unsigned q = 0; q < QUEUE_MODES; ++q) {
-                    const struct trial *trial = &report.trials[v][s][p][q];
-                    failed |= trial->dest_errors | trial->imem_errors | trial->local_errors;
-                }
-    accu_exact(result, failed, 0);
+    accu_exact(result, report.failed, 0);
 }
 
 ACCU_TEST_TABLE(accu_sp_dma_rows_tests) = {

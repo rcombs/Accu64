@@ -5807,7 +5807,7 @@ ACCU_TEST_TABLE(accu_rsp_tests) = {
     {CPU_RSP_VISIBLE_DMA, "rsp.cpu-overlap.vi-visible-dma", beam_visible_dma},
     {CPU_RSP_BLANK_DMA, "rsp.cpu-overlap.vi-blank-dma", beam_blank_dma},
 #if RSP_STORE_ALIAS_INCLUDED
-    {RSP_STORE_ALIAS_ID, "rsp.scalar.store-opcode-aliases", accu_rsp_store_alias, true, true},
+    ACCU_ON_DEMAND(RSP_STORE_ALIAS_ID, "rsp.scalar.store-opcode-aliases", accu_rsp_store_alias),
 #endif
     {0},
 };

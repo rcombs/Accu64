@@ -1,11 +1,7 @@
     .set noreorder
     .set nomacro
 
-    .section .text.sp_cpu_measure_issuer,"ax",@progbits
-    .balign 32
-    .globl sp_cpu_measure_issuer
-    .ent sp_cpu_measure_issuer
-sp_cpu_measure_issuer:
+    .macro measure_issuer
     addiu $sp,$sp,-16
     sw    $ra,12($sp)
     or    $t9,$a0,$zero
@@ -30,7 +26,37 @@ sp_cpu_measure_issuer:
     lw    $ra,12($sp)
     jr    $ra
      addiu $sp,$sp,16
+    .endm
+
+    .section .text.sp_cpu_measure_issuer,"ax",@progbits
+    .balign 32
+    .globl sp_cpu_measure_issuer
+    .ent sp_cpu_measure_issuer
+sp_cpu_measure_issuer:
+    measure_issuer
     .end sp_cpu_measure_issuer
+
+    /* The installed cached body occupies offsets 0x200–0x7ff in
+       its 2 KiB I-cache group. Keep the full wrapper below it. */
+    .section .text.accu64.aligned_tail.sp_cpu_measure_issuer_warm,"ax",@progbits
+    .balign 2048
+    .globl sp_cpu_measure_issuer_warm
+    .ent sp_cpu_measure_issuer_warm
+sp_cpu_measure_issuer_warm:
+    /* a1 is the cached body size, or zero for a KSEG1 issuer. */
+    beq   $a1,$zero,2f
+     or   $t0,$a0,$zero
+    addu  $t1,$a0,$a1
+1:  cache 0x14,0($t0)
+    addiu $t0,$t0,32
+    sltu  $t2,$t0,$t1
+    bne   $t2,$zero,1b
+     nop
+    sync
+2:  or    $a1,$zero,$zero
+    measure_issuer
+    .end sp_cpu_measure_issuer_warm
+    .org sp_cpu_measure_issuer_warm + 0x200
 
     # Each step derives the next address from v0. LW supplies the next
     # offset, while SW consumes the just-incremented offset as its data.
