@@ -469,7 +469,8 @@ __attribute__((noinline)) static unsigned score_phase(const struct trial *group,
 __attribute__((noinline, section(".text.accu64.after_timing.mapped_sp")))
 static unsigned score_repeated(const struct report *p)
 {
-    static const unsigned max_rounds[MODES][3] = {{5, 7, 9}, {5, 6, 8}};
+    static const unsigned min_rounds[MODES][3] = {{5, 7, 9}, {4, 6, 8}};
+    static const unsigned max_rounds[CUTS] = {5, 7, 9};
     unsigned failed = 0;
     for (unsigned base = 0; base < p->header.rows; base += ARMS) {
         const struct trial *const group = &p->row[base];
@@ -491,12 +492,12 @@ static unsigned score_repeated(const struct report *p)
             const unsigned index = cut < 2 ? INTERMEDIATE_FIRST + 2 * cut + 1 : ARMS - 1;
             const struct trial *const counter = arm_at(group, visit, index);
             const unsigned completed = REPEATS - counter->tap.value;
-            const unsigned max = max_rounds[visible][cut];
-            /* The early visible read straddles the fourth/fifth round. */
-            const unsigned min = max - (visible && cut == 0);
             if (!matched(counter, current))
                 failed |= BAD_CLOCK;
-            else if (completed < min || completed > max)
+            /* The one DMEM load can span a counter update. Direct boots
+             * saw both adjacent counts at each visible cut, including
+             * +256 on the unchanged main ROM. */
+            else if (completed < min_rounds[visible][cut] || completed > max_rounds[cut])
                 failed |= BAD_REPEAT_ROUNDS;
         }
     }
