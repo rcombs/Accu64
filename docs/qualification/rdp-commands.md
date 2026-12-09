@@ -41,6 +41,61 @@ warm `ALL`. The archive for ROM
 retains both ROMs, the full transcripts, the raw packets and the
 per-ID comparisons.
 
+### Fixed-address cache control
+
+The on-demand `RUN 1431 conflict` and `RUN 1431 disjoint` profiles
+completed all 20 visits in both orders on three direct SummerCart64
+cold boots. The original NTSC console had an Expansion Pak, four neutral
+controllers, and a dedicated 4 Kbit EEPROM. The relay-command off
+intervals were 30.701, 31.297, and 30.653 seconds. Every observer
+recorded stack pointer `807F9300`. The first scout used the default
+192-Count cadence and the conflict observer fell over 100,000 Count
+behind schedule. The qualified pair uses 256-Count slots. The
+maximum lateness across the six scoped packets is 12 Count.
+
+The conflict-first boot and the independent disjoint-first holdout
+intersected at release +4,101 through +4,102 Count from the trial
+epoch. Both retained the same live-linear command state and surface
+hashes. The first live-linear visit yielded these intervals in Count.
+
+| Milestone | Conflict | Disjoint | Signed difference |
+|---|---:|---:|---:|
+| Release to successor CURRENT | 1,307,133–1,307,470 | 1,232,382–1,232,720 | +74,413…+75,088 |
+| Release to terminal CURRENT | 1,355,007–1,355,344 | 1,276,925–1,277,265 | +77,742…+78,419 |
+| Release to raw MI.DP | 1,366,525–1,366,858 | 1,287,935–1,288,268 | +78,257…+78,923 |
+| Terminal CURRENT to raw MI.DP | 11,182–11,850 | 10,672–11,341 | −159…+1,178 |
+
+The other first-profile cold comparison missed the release
+intersection by one Count. Its absolute measurements remain in
+the archive. The live-linear delay persisted through the later
+matched visits. The shared-index intervention establishes that
+observer traffic can delay successor admission with an unmoved C
+stack. The original stack control's cold-only behavior remains a
+separate observation.
+
+The exact same ROM on staged ares `e9253a6` with detached posted-SI
+completion passed the functional checks and had a live-linear
+successor contrast of −334…+336 Count across four visits. Mupen with
+the staged `f03f483` renderer already had CURRENT `1A8E40` at the
+first live-linear cut, versus `1A6140` on the console. Both Mupen
+profiles completed 20 visits. Several arms finished before a
+pending poll could store the tagged snapshot, which precluded
+a paired timing score. Native component
+receipts are bound to reference lock `46208f0456a3`.
+
+The validation archive
+`a28fa292307c6599b3b27b79d17218074bb1e6b90295a98b2d0b6f013ce09949`
+contains both ROMs, raw console and native packets, per-visit
+Count and register brackets, and the timing comparison. The
+candidate had identical verdicts for all 1,072 IDs through
+the cold run, two warm runs and three shuffles, with zero
+failures or unexpected skips. Unchanged main `f253ef8`
+reproduced its existing #1431 timing miss in the cold batch and
+ordinary rerun. The raw rerun had matched release and cursor
+apertures, with the difference accruing before successor entry.
+An independent scoped boot of main passed #1431 and #1511.
+The candidate preserves the ordinary observer bytes and timing bounds.
+
 ### Rebasing and landing
 
 Separate direct SummerCart64 cold boots of main at `759f87d` and
