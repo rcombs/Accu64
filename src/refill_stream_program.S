@@ -70,7 +70,30 @@ accu_refill_stream_runner:
     lw      $s6,16($s3)
     mfc0    $s7,$9
     beqz    $s2,.Lsettle
-     lui    $t0,STREAM_RI_ENABLE >> 16
+     nop
+    /* Let the refresh triggered by the bank transition settle before pausing. */
+.Lbank_edge:
+    lw      $t3,16($s3)
+    xor     $t3,$t3,$s6
+    sll     $t3,$t3,15
+    bltz    $t3,.Lbefore_pause
+     mfc0   $t8,$9
+    subu    $t3,$t8,$s7
+    sltiu   $t3,$t3,STREAM_BANK_EDGE_TIMEOUT
+    bnez    $t3,.Lbank_edge
+     nop
+    /* Preserve automatic refresh if no edge was observed. */
+    b       .Lsettle
+     move   $s2,$zero
+.Lbefore_pause:
+    mfc0    $t3,$9
+    subu    $t3,$t3,$t8
+    sltiu   $t3,$t3,STREAM_SETTLE
+    bnez    $t3,.Lbefore_pause
+     nop
+    lw      $s6,16($s3)
+    mfc0    $s7,$9
+    lui     $t0,STREAM_RI_ENABLE >> 16
     sw      $s6,0($s4)
     nor     $t0,$zero,$t0
     and     $t0,$s6,$t0
