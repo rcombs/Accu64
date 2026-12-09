@@ -4,8 +4,15 @@
 
 #include <libdragon.h>
 
-enum { LINE_BYTES = 16, CACHE_BYTES = LINE_BYTES * DCACHE_INDICES, DPC_ACTIVE = 0x740 };
+enum {
+    LINE_BYTES = 16, CACHE_BYTES = LINE_BYTES * DCACHE_INDICES,
+    RDRAM_PAGE_BYTES = 0x800, DPC_ACTIVE = 0x740,
+};
 ACCU_SCRATCH_CHECK(dcache_scratch, (CACHE_BYTES / 4) * sizeof(uint32_t), CACHE_BYTES);
+ACCU_SCRATCH_CHECK(dcache_index_sample, sizeof(struct dcache_index_sample), 4);
+_Static_assert((ACCU_SCRATCH_BASE + ACCU_dcache_index_sample_OFFSET) % RDRAM_PAGE_BYTES +
+               sizeof(struct dcache_index_sample) <= RDRAM_PAGE_BYTES,
+               "Index sweep snapshots must stay within one RDRAM page");
 /* Keep reporting storage after the qualified RDRAM working sets. */
 static struct dcache_index_trace index_traces[DCACHE_INDEX_ARMS]
     __attribute__((aligned(16), section(".gnu.linkonce.b.accu64_index_traces")));
@@ -69,6 +76,8 @@ static void sweep_case(struct accu_result *result, unsigned arm)
 
     volatile struct dcache_index_trace *trace = UncachedAddr(&index_traces[arm]);
     volatile uint32_t *backing = UncachedAddr(accu_dcache_scratch);
+    /* A page crossing in the pre-Count device stores can delay writeback. */
+    volatile struct dcache_index_sample *sample = UncachedAddr(ACCU_SCRATCH(dcache_index_sample));
     data_cache_hit_writeback_invalidate(&index_traces[arm], sizeof *trace);
     trace->dirty = cases[arm].dirty;
     uint32_t counts[DCACHE_INDEX_REPEATS];
@@ -79,12 +88,13 @@ static void sweep_case(struct accu_result *result, unsigned arm)
             backing[word] = 0x11000000u | word;
         __asm__ volatile("sync" ::: "memory");
 
-        volatile struct dcache_index_sample *s = &trace->samples[i];
         if (!accu_refresh_pause(result))
             return;
-        accu_index_sweep(accu_dcache_scratch, backing, trace->dirty, s);
+        accu_index_sweep(accu_dcache_scratch, backing, trace->dirty, sample);
         if (!accu_refresh_resume(result))
             return;
+        volatile struct dcache_index_sample *s = &trace->samples[i];
+        *s = *sample;
         counts[i] = s->count;
         if (s->count < lower)
             lower = s->count;

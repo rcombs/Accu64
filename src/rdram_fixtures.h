@@ -188,8 +188,10 @@ enum {
     ACCU_refill_runner_OFFSET = 0x06e00, ACCU_refill_runner_BYTES = 0x200,
     ACCU_reuse_ram_OFFSET = 0x1e000, ACCU_reuse_ram_BYTES = 0x12130,
     ACCU_dcache_scratch_OFFSET = 0x1a000, ACCU_dcache_scratch_BYTES = 0x2000,
+    ACCU_dcache_index_sample_OFFSET = 0x1c778, ACCU_dcache_index_sample_BYTES = 0x84,
 };
 
+ACCU_SCRATCH_BEFORE(dcache_scratch, dcache_index_sample);
 ACCU_SCRATCH_BEFORE(mapped_sp_packet, opaque_workspace);
 ACCU_SCRATCH_BEFORE(opaque_low_workspace, opaque_workspace);
 ACCU_SCRATCH_BEFORE(opaque_cross_workspace, opaque_workspace);
