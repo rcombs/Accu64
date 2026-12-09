@@ -244,8 +244,9 @@ After booting the default ROM, send `RAW 1356` to retrieve the
 
 ```sh
 python3 -B tools/check_boot_rdram.py report.bin --check
-``` A debugger
-can also read it at physical `3E0000` once the ready word at
+```
+
+A debugger can also read it at physical `3E0000` once the ready word at
 `3E0008` is 1. The decoder checks mapping, image, initialization and
 post-clear controls. The raw packet contains all four original pages
 and both Expansion Pak windows when sampled. An
