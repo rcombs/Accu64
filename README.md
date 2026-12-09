@@ -15,7 +15,11 @@ Extract `accu64.z64` and boot it from a flashcart or in an emulator. At the
 splash screen, press Start to run the default suite immediately or B to
 open the menu and select individual tests. Video and audio go off during
 the suite. When it finishes, a summary appears, followed by rotating
-result pages. Follow the on-screen controls to browse, inspect, or rerun tests.
+result pages. Press C-left to open **Test sets**, choose Default or Fast with
+the D-pad, then press A to run it. Fast omits tests measured at half a second
+or longer on original hardware. Start repeats the last suite. In the test
+list, C-down toggles whether the selected test is excluded from batches.
+Press A on a test to run it individually.
 
 Controller tests requiring neutral input or a special responder run on demand.
 [Optional SI test details](docs/si-fixtures.md)

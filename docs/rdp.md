@@ -726,23 +726,21 @@ Blank and visible each run reciprocal pairs. The original
 NOP controls still run the DMA from launch against parked SP.
 Their CURRENT-to-DP contrast checks the command-only case.
 
-Build the companion with `ACCU64_RDP_LATE_SP=1`. This
-registers #1162 in the matched-END row. Use the regular
-build for #1157 and its original polling code.
+Send `CONFIG RDP_LATE_SP 1` over USB to replace #1157 with #1162.
+Send `RUN 1162` for the targeted transcript or set the mode to `0`
+to restore #1157.
 
 ```sh
-gmake N64_INST=/path/to/pinned/libdragon ACCU64_RDP_LATE_SP=1
-python3 tools/check_rdp_late_sp.py console.txt --generation 2 --check-timing
+python3 tools/check_rdp_late_sp.py console.txt --check-timing
 ```
 
-Use `RUN 1162` for the targeted transcript. The host check
-applies the post-fetch tail bands to eligible draw pairs
+The host check applies the post-fetch tail bands to eligible draw pairs
 and verifies the zero-spanning NOP tails.
 [Console qualification](qualification/rdp-commands.md#draw-retirement-with-sp-dma-released-after-terminal-current)
 
 #### Optional Z-update control
 
-Build with `ACCU64_RDP_LATE_SP=2` and select `RUN 1162`. Each
+Send `CONFIG RDP_LATE_SP 2`, then `RUN 1162`. Each
 reciprocal visit adds a second late-release pair with only
 `Z_UPDATE` cleared in the draw prologue. The same learned END
 schedule, Z comparison, commands after the prologue, and RSP
@@ -790,13 +788,14 @@ The fixture checks both assertions,
 both acknowledgements, the original color/depth hashes,
 and all 32 successor pixels and their guards.
 
+Send `CONFIG RDP_TERMINAL_OWNER 1` over USB to enable the test, then use
+`RUN 1163` for the targeted transcript.
+
 ```sh
-gmake N64_INST=/path/to/pinned/libdragon ACCU64_RDP_TERMINAL_OWNER=1
-python3 tools/check_rdp_terminal_owner.py console.txt --generation 2 --check-chronology
+python3 tools/check_rdp_terminal_owner.py console.txt --check-chronology
 ```
 
-Use `RUN 1163` for the targeted transcript. The decoder
-reports Count apertures and signed intervals separately
+The decoder reports Count apertures and signed intervals separately
 from ownership and data. `--check-chronology` checks the
 pre-IRQ fetch, post-ACK apertures, and completed control
 along with ownership, data and both IRQs. Use `--check-fetch`

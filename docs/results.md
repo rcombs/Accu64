@@ -13,8 +13,9 @@ result pages. Startup observations retain the original boot snapshot on reruns.
 - **Observed** records a value without comparing it with a reference. The
   summary excludes `default` and `conf` skips from the missing count.
 - **Skipped** shows `default` for built-in exclusions and missing fixtures,
-  `conf` for exclusions set through `ACCU64_SKIP_TESTS`, and `unexpected`
-  for other skips. Nonzero `conf` and `unexpected` counts appear in red.
+  `conf` for configured batch exclusions, and `unexpected` for other skips.
+  Nonzero `conf` and `unexpected` counts appear in red.
+  [Batch configuration](development.md#batch-configuration)
 
 ![Timing detail on an original N64](screenshots/console-timing.png)
 
@@ -86,11 +87,10 @@ word. [Memory measurement units and groups](memory.md)
 | 6 Fault | CP0 Cause | EPC | BadVAddr |
 | 7 Expected fault | CP0 Cause | EPC | BadVAddr |
 
-A skipped row with reason `0x00010000` was excluded from the full batch by
-`ACCU64_SKIP_TESTS`. An explicit single-row run can replace that result.
-Earlier ROMs used reason `0x00020000` for long-buffer audio (412–415)
-and extended combined contention (824–835) omitted by FAST. Current ROMs
-run the same short checks in both modes. Start repeats the selected mode. Reason `0x00040000` marks a manual
+A skipped row with reason `0x00010000` was excluded from the full batch through
+the runtime batch configuration. An explicit single-row run can replace that result.
+Reason `0x00020000` marks a test omitted by Fast. Start repeats
+the selected suite. Reason `0x00040000` marks a manual
 [RDP test](rdp.md#manual-rdp-tests) or [memory-map probe](memory-map.md).
 Any of these rows can be run individually.
 
@@ -101,7 +101,7 @@ separate `ACCU64/1 ONDEMAND <id>` line after the ordinary `TEST` line.
 The text checker accepts this reason only for the declared on-demand IDs;
 a missing fixture or another setup failure is still an issue. Intended
 on-demand skips do not warn in the screen summary or count as missing
-observations. Explicit build exclusions take precedence and retain reason
+observations. Configured batch exclusions take precedence and retain reason
 `0x00010000`.
 
 Reason `0x01000000` marks a startup fixture unavailable on the selected

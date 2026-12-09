@@ -158,13 +158,16 @@ edge and requested delay do not promise identical instantaneous bus phase.
 
 ## Full and fast modes
 
-Both `ALL` and `FAST` run the short groups and skip 824–853 with on-demand
-reason `0x00100000`. Use `RUN <id>` or controller A to measure a full cohort
-for a selected row. The short rows have their own IDs and extrema.
+Both suites leave 824–853 on demand with reason `0x00100000`. Fast also
+omits tests that took at least 500 ms in a cold Default run on an original
+NTSC console with an Expansion Pak. The measurement includes loading the
+test overlay and test cleanup. When several rows share a measurement, Fast
+skips the whole group so a later row cannot rerun that measurement. Select
+any of these rows with A or `RUN <id>` to measure it individually.
 
-`ACCU64_FAST=1` selects the FAST display label at startup. The text checker
-also accepts the historical fast-mode skip reason for older ROMs when
-invoked with `--allow-fast-mode`.
+Open **Test sets** with C-left to select Fast, or send `FAST` over USB.
+Fast omissions use reason `0x00020000`. The text checker accepts them with
+`--allow-fast-mode`.
 
 ## Failure word
 

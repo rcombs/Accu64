@@ -90,16 +90,15 @@ drain. It enables AI at DACRATE 1520, waits up to 10 ms for a
 stable idle interval, then disables AI. An MI.AI bit pending
 before the drain is preserved. AI_CONTROL is write-only.
 
-Build with `ACCU64_AI_SETUP_DIAGNOSTIC=1` for IDs 418 and 419.
-The diagnostic ROM checks clean setup, disabled raw LEN writes
+Send `CONFIG AI_SETUP 1` over USB to enable IDs 418 and 419.
+The diagnostic checks clean setup, disabled raw LEN writes
 of 0 and 7 (both effective length zero), and a disabled 512-byte
 descriptor with the same private silent source. The zero controls
 require MI.AI from admission. If zero has already retired by the
 status sample, they exercise the same bounded empty drain on the
 idle channel. The occupied control must return with the length,
 BUSY and AI interrupt still present. Test cleanup then drains its
-own silent buffer. The diagnostic ROM has different layout from
-the standard batch.
+own silent buffer.
 
 ## Disabled PIF zero offer and later ACK
 

@@ -139,12 +139,31 @@ resident image.
 
 ### Batch configuration
 
-Set `ACCU64_FAST=1` to start in [fast mode](contention.md#full-and-fast-modes).
-Set `ACCU64_SKIP_TESTS` to a space-separated list of test IDs to exclude
-from automatic batches. The list defaults to empty. Excluded rows appear
-as `SKIPPED` with reason `0x00010000` and can still be run individually.
-See [emulator compatibility](emulators.md) for tested combinations of
-emulator builds, test exclusions, and loading options.
+The countdown runs the Default suite. Press B at startup to open the menu,
+then C-left to choose Default or Fast. Use C-down on a test to toggle its batch
+exclusion. Start repeats the last suite.
+
+Build with `ACCU64_SKIP_TESTS='412 413'` to seed the batch exclusion list
+at boot. The controller and USB commands can change those defaults for
+the current session.
+
+Send these commands over a supported cartridge USB debug link. Settings
+apply until reset. Send the configuration commands before starting a batch.
+
+| Command | Effect |
+| --- | --- |
+| `CONFIG` | Show the current diagnostic settings and batch exclusions. |
+| `CONFIG SKIP 412 413` | Replace the batch exclusion list with the supplied test IDs. Send `CONFIG SKIP` to clear the list. |
+| `CONFIG AI_SETUP 1` | Add AI setup diagnostics 418 and 419. |
+| `CONFIG CPU_TRAVERSAL 1` | Add CPU traversal diagnostic 1018. |
+| `CONFIG RDP_LATE_SP 1` | Replace test 1157 with the late-SP retirement diagnostic 1162. Use `2` to add its Z-update control. |
+| `CONFIG RDP_TERMINAL_OWNER 1` | Add terminal ownership diagnostic 1163. |
+
+Set a diagnostic to `0` to restore its default coverage. `LIST` shows the
+active catalog. Use `ALL` or `FAST` to run a batch with the current settings.
+Excluded rows appear as `SKIPPED` with reason `0x00010000`. Use A or
+`RUN <id>` to run one individually. See [emulator compatibility](emulators.md)
+for tested combinations of emulator builds, test exclusions, and loading options.
 
 ## Add a test
 

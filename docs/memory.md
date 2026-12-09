@@ -1746,9 +1746,8 @@ available for independent analysis.
 
 ## CPU parser and weighted pointer traversal
 
-Build with `gmake ACCU64_CPU_TRAVERSAL=1` and select ID 1018
-or send `RUN 1018` over USB. This diagnostic build keeps the
-standard suite's timing-sensitive memory layout in its default build.
+Send `CONFIG CPU_TRAVERSAL 1` over USB to enable ID 1018.
+Select the test or send `RUN 1018`.
 
 Both timed bodies use 128 authored 16-byte records in two banks.
 Moving the second bank by one data-cache line gives each bank

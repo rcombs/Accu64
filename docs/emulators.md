@@ -1,16 +1,18 @@
 # Emulator compatibility
 
-These build settings reached the 844-row summary on Accu64 revision
+These test exclusions reached the 844-row summary on Accu64 revision
 `03436f8`. Each profile applies to the listed emulator build and plugins.
 Use the full ROM to check whether an emulator update still needs the
 profile.
 
-Pass the listed IDs as the space-separated value of
-[`ACCU64_SKIP_TESTS`](development.md#batch-configuration). Batch reports
-retain each excluded row as `SKIPPED` with reason `0x00010000`. Selecting
-that row or sending `RUN <id>` still executes it.
+Press B at the countdown to open the menu, then use C-down on each listed
+test to exclude it. To build a ROM with the exclusions already set, pass
+the space-separated IDs as `ACCU64_SKIP_TESTS`. With a cartridge USB debug
+link, send [`CONFIG SKIP <ids>`](development.md#batch-configuration) with
+the same list. Batch reports retain the exclusions as `SKIPPED` with
+reason `0x00010000`. Press A on a test or send `RUN <id>` to execute it.
 
-| Emulator configuration | `ACCU64_SKIP_TESTS` |
+| Emulator configuration | Batch exclusions |
 | --- | --- |
 | ares v148 | `1243 1265 1266 1282 1283` |
 | CEN64 `e0641c8` with the libdragon CIC patch | `699 796 797 798 799 1010 1011 1012 1013 1014 1015 1016 1017 1280` |
