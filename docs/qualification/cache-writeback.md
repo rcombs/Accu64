@@ -129,6 +129,85 @@ against the earlier qualified branch ROM
 The archive under the integrated ROM hash retains the diagnostic
 sweep, independent holdout, raw packets, and per-ID comparison.
 
+### Adjacent short dirty populations
+
+Version 4 measures 1, 2, 3, 4 and 16 trailing dirty lines in the
+same 16-index CACHE body. The clean controls hold the same resident
+words. The assembly from the fixed Cause.IP2 observer through
+publication and invalidation checks is byte-identical to version 3.
+The host reports each dirty-minus-clean issue duration and the change
+when a matched pair adds one line.
+
+The cold scout used direct SummerCart64 on the original NTSC N64
+with Expansion Pak, four neutral controllers and an isolated 4 Kbit
+EEPROM image. It completed all 400 arms, with every timing aperture,
+device and data check valid. The inherited ordered-read limit
+flagged one +3 Count observation in the new three-line group.
+Version 4 grades admission and final SYNC for the new populations
+and retains their raw ordered-read samples. The original ordered-read
+checks still apply to two and 16 dirty lines.
+
+Both independent cold boots of calibrated ROM
+`22dee7f67a70cf3027274a5c0f3b2ecdbabb307fe0783a38f948ee4ad81c3a39`
+passed all 400 arms. Their issue launches were 327–328 Count after
+the upper IP2 timestamp. The table gives dirty minus clean issue
+time in Count, with the two VI modes shown separately.
+
+| Dirty lines | 0 NOP blank | 0 NOP visible | 4 NOP blank | 4 NOP visible | 8 NOP blank | 8 NOP visible | 16 NOP blank | 16 NOP visible |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | +1…+3 | +1…+3 | +1…+3 | +1…+3 | +1…+3 | +1…+3 | +1…+3 | +1…+3 |
+| 2 | +3…+5 | +3…+5 | +3…+5 | +3…+5 | +3…+5 | +3…+5 | +3…+5 | +3…+5 |
+| 3 | +5…+7 | +5…+7 | +5…+7 | +5…+7 | +5…+6 | +5…+7 | +5…+7 | +5…+7 |
+| 4 | +9…+11 | +9…+11 | +7…+9 | +20…+22 | +7…+9 | +7…+9 | +7…+9 | +7…+9 |
+| 16 | +93…+95 | +114…+117 | +63…+65 | +84…+85 | +34…+35 | +54…+56 | +31…+33 | +31…+33 |
+
+In phase-matched cohorts, the fourth dirty line added +2…+6 Count
+at zero NOPs with visible scanout and +14…+16 at four NOPs.
+The corresponding four-NOP blank increment was 0…+4 Count.
+Each pair's final SYNC difference was zero. These measurements
+localize the admission cost to specific burst and spacing conditions.
+
+The detached Mupen core `0df8ed7355a402f97…` rebuilt to the archived
+hash under reference lock `2f3fe7c4…`. All 400 functional visits
+completed in each option. Its two-entry option gave +6 Count for
+three lines at zero spacing and +11 blank or +14 visible for four
+lines. At four NOPs with visible scanout, it gave +8 Count and its
+slower counterpart gave +9. The short-run measurements have their
+own Count brackets. Some native launches fall outside the ROM's
+physical aperture, including the four-line examples above.
+
+The first rebase onto `14c36fd` exposed a #1160 cold timing failure
+in the forward four-row list-placement control. Its CURRENT contrast
+was −120…−40 Count and raw DP was −92…−27. Growing the legacy
+population array moved it out of small data. The resulting section
+shift moved #1160's resident placement pointers from `8005F4D8` to
+`8005F4C8`, even though the timed instructions stayed at the same
+addresses. The final population selector retains the original
+small-data object. The linked #1160 pointers and every other overlay
+then matched main, with the existing #1160 scoring intact. The
+corrected cold run measured −416…−336 Count for CURRENT and
+−401…−335 for raw DP in that arm and passed #1160.
+
+The layout-preserving ROM
+`8a716d9671eca6e55db0d7c43c0542969790947dd2e3d0aecea8c1ae1dcf5a95`
+matched all 1,070 current-main outcomes in cold startup, two warm
+`ALL` batches and shuffles `1`, `3735928559` and `1`. A scoped
+`RUN 1361` after the shuffles passed all 400 arms. With visible
+scanout and four NOPs, the four-line surcharge across the three
+calibrated captures was +19…+22 Count. In those phase-matched
+cohorts the fourth line alone added +13…+16 Count after subtracting
+the three-line surcharge.
+
+| Capture | RAW 1361 SHA-256 |
+| --- | --- |
+| Calibrated cold A | `7a8475fc29c228e26ad76b26e438c90fcd7f34785fd1f3773d84ced2ea4d3775` |
+| Calibrated cold B | `a309382e1c71bde0eda7b850f9342c621f5aa22f97583f929350110f3f35a8f4` |
+| Layout-preserving cold | `46443da430a43a13a5a0e30f05104957a0c38e64e1d8fff0127173728db5b56f` |
+
+The ROM-hash archive retains the hardware and native packets,
+phase brackets, per-ID checks, and first rebase failure at
+`Accu64Validation/runs/8a716d9671eca6e55db0d7c43c0542969790947dd2e3d0aecea8c1ae1dcf5a95/`.
+
 ## Indexed D-cache writeback placement and ordered reads
 
 ROM `70e9981b58b3ee8a27bdcd1f7d2cf103bec372d41e13a86d25e5e62155f2962d`
