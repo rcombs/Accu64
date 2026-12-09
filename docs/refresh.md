@@ -118,3 +118,35 @@ register state. The same pattern occurred in the unchanged pre-refresh
 control. These are retained unqualified fixture measurements, excluded
 explicitly from valid visible-mode calibration. The new refresh cohorts
 and all 83 cache/refill baseline timings passed in that batch.
+
+## Long refresh-bank progress scope
+
+Send `RUN 1230 00000001` and then `RAW 1230` to capture RI.BANK
+progress at H_SYNC 1023. The scope crosses an empty VI field and
+parks the beam before each visit. It keeps automatic refresh enabled.
+Both observers launch at the same Count target after parking. The
+packet retains the realized park and line apertures for each pair.
+
+The bracketed observer uses the #1230 Count/RI/Count read order and
+per-poll bookkeeping. The post-only observer uses the #799 RI/Count
+read order. Both add the same three stores per observed transition.
+Their 32-edge and 512-edge visits run forward and in reverse order.
+The report retains every observed edge and exports the first and
+last 32, every 32nd checkpoint, and the number of observed edges by
+the #799 deadline of 656,250 Count. A 200 µs no-edge watchdog and a
+24 ms total bound preserve partial progress and the stop reason.
+
+The scope verifies the matched launch, alternating bank samples,
+and the physical early and late gaps. In the 512-edge visits it
+checks that the post-only observer reaches the target by the #799
+deadline and that the bracketed observer reaches it after that
+deadline. The addressed REF_ROW measurement is a separate #1231
+scope. Read the RIP1 packet with:
+
+```sh
+python3 -B tools/check_refresh_progress.py progress.bin
+```
+
+Add `--all-edges` for all raw Count brackets and RI words. Decoded gap
+lengths describe successive observed bank values. Inferring refresh
+work or counting missed toggles requires an independent witness.
