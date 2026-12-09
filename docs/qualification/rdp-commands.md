@@ -726,6 +726,75 @@ comparisons and the original score-free scouts.
 
 [Fixture and decoder](../rdp.md#mapped-nop-fetch-during-a-single-sp-read)
 
+### RSP-local parcel publication with mapped fetch
+
+The on-demand parcel profile passed 504 visits on each of two
+NTSC direct SummerCart64 boots with Expansion Pak and four neutral
+controllers. The off intervals were 30.724 and 30.686 seconds.
+Each visit scheduled the initial PipeSync/NOP END for 96 Count
+before SP release. The table combines both reciprocal orders and scanout
+modes. The spacings are programmed RSP instruction counts
+between RD_LEN and LW. The marker interval is the CP0 Count
+bracket for the SP signal following the first sampled new tag.
+
+| Destination tail | Greatest spacing still reading old | Least spacing reading new | Marker after release at the least new spacing |
+| --- | ---: | ---: | ---: |
+| 128 bytes | 25–34 | 28–37 | +47…+66 Count |
+| 256 bytes | 40–46 | 43–70 | +62…+96 Count |
+| 320 bytes | 46 | 70 | +87…+96 Count |
+
+The old and new ranges overlap for the first two tails across
+visits. One visit also returned the 128-byte old tag at spacing
+34 after reading the new tag at spacing 28 in a separate trial.
+The score requires an early old value, a late new value and a
+matched partial-publication observation. The intermediate
+samples and their ordering remain visible in the packet. All 336
+matched LW-minus-register-only marker brackets include zero
+and lie within −9 to +14 Count. All 72 visits with a single late
+CPU STATUS read agreed with the early-old and late-new controls.
+
+At planned release +48 and +52, all 16 console address taps
+returned source +320, all 16 length taps returned `FF8`, and
+all 16 separate STATUS taps returned `044`, with DMA_BUSY set.
+The actual register brackets span +45…+64 and +50…+67 Count
+respectively. The final DMEM tail could still read old at a
+later RSP-local cut whose signal bracket was +62…+71 or
++67…+76 Count. The register visits and the payload visits
+are independent, and the signal follows the RSP load.
+[Fixture and decoder](../rdp.md#rsp-local-dmem-parcel-publication)
+
+Both pinned native captures completed all 504 visits and missed
+the partial-publication score (`4000`). Ares `d0cab4d…` first
+returned all three new tags at spacing 34 in every group.
+Mupen64Plus returned all three new tags even at spacing zero.
+The capture-only hooks use sealed device components under lock
+`46208f0456a3a4ce4f5acbd484cc417cfb8845ff564e646f5a23d5a099673333`.
+
+The unchanged main ROM independently reported seven visible
+completed reads at END +256 with a +255…+306 Count bracket.
+A separate direct scout observed nine visible completed reads
+at END +384 with a +383…+429 bracket. That aperture overlaps
+the eight-read observations. The repeated score now admits
+6–7 and 8–9 at those two visible cuts, with the original
+matching brackets and cursor checks. Both final console runs
+also passed the complete 1,028-visit sweep.
+
+| ROM or raw packet | SHA-256 |
+| --- | --- |
+| Console and native ROM and archive | `c371755b465890f238ca8a287d2dd84921e1a43e3462d4c4ccb5b13274c2f022` |
+| Console parcel A | `8befa8d482dea7943bb87e2bbeee03611a937928bbf74d08876e836735d5366f` |
+| Console parcel B | `2d6a0b95d6a2dbfb545b76d5c01ed6da1c218a354e928413bb96d4d345b28caa` |
+| Selected ares parcel | `910edff088c1412d787442ddb04669ab6eb48c5883cd160a57bb585866ab91ed` |
+| Selected Mupen64Plus parcel | `2a61d923b7aae7857b7ae4e9dc0129aadd531ee4f3a14f33c1d3e7feced59b4e` |
+
+All 1,071 default outcomes matched the clean byte-identical main
+baseline in both cold runs, two warm ALL batches and three
+shuffled batches. The fresh replay of that main ROM also
+reproduced the documented #1152 force-only surface mismatch
+with the exact `D44CA16D/73817381/03870381` tuple. The archive
+retains both baseline and candidate receipts and the independent
+#1507 profile packets.
+
 ## Paced DPC cursor visits and in-flight surfaces
 
 Two independent cold NTSC N64 boots used SummerCart64 direct boot,
