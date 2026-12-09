@@ -2,6 +2,64 @@
 
 [Qualification overview](../qualification.md) · [Test documentation](../development.md)
 
+## Recovered SM64 test probes
+
+The rebased candidate at `6c5662a` and main at `061abbd` used the
+pinned libdragon `e356bf3f56f7`, an original NTSC N64 with Expansion
+Pak, direct SummerCart64 launch, four neutral controller responders,
+and the same isolated 4 Kbit EEPROM image. The captured main ROM and
+the landed image differ only in the displayed revision and derived
+cartridge checksums.
+
+| ROM | SHA-256 |
+| --- | --- |
+| Current main | `cf312c1785b97eda052ff77825ccaaec3ce4e913e7962151b45db67f47361f68` |
+| Current main as captured | `739ef34aff36eb5bd237f77bf078798051b6d4cde62a172457690bf6ecc14196` |
+| Combined candidate | `5e0a68621cdc4c424b6cc7af1d59fb3a21ec80b89e78b44a6703b715183c6f59` |
+
+The cold startup, two warm `ALL` batches and three standard shuffles
+matched all 1,068 existing outcomes by ID. Each candidate batch had
+413 matches, 145 timings in bounds, 293 observations, one expected
+fault and 218 expected skips. The two extra rows are on-demand #1346
+and #1512. USB reruns also completed for #24 and #524.
+
+| Targeted run | Completed arms |
+| --- | --- |
+| `RUN 1504 00000004` reciprocal current routing | 4 routing and 24 partial-current observations |
+| `RUN 1346` cached work after SP completion | 128 per run |
+| `RUN 1473 00000001` KSEG1 page dwell | 72 |
+| `RUN 1492 00000001` SP read phase | 240 per run |
+| `RUN 1512` Count-write phase and rollover | 2,016 across 168 cohorts |
+| `RUN 1433 00000002`, `00000003`, and `00000004` shaded profiles | 48 per geometry |
+
+The guest returned `MATCH` for each row and completed the original
+#1433, #1473, #1492 and #1504 profiles as controls. Both #1346 runs
+measured 2,646 CPU clocks for all primed arms. Every cold cohort’s
+median bracket intersected 3,733–3,734 CPU clocks. The initial #1492
+run used Count residue 1 for the long DMA_BUSY read. The repeat
+after #1512 and the shaded RDP runs used residue 2 and preserved the
+same phase-relative timing verdict. The page-dwell probe measured
+17–18 Count in the same-page arms and 21–22 Count in the adjacent-page
+arms.
+
+The separately built diagnostic ROM
+`cb01ca567466a8ed436195dad48998f6130146fe76af740b915cec4862584b02`
+replayed all 1,048 IDs in the earlier manual-routing order and all
+1,047 in the earlier page-dwell order before appending newer IDs.
+#539 was in bounds at 77,629 Count in its old order. #1026 and #1144
+matched in the page-dwell order.
+
+The diagnostic ROM also returned #1431 `DIFFERENT 0x10` in all five
+batches, the same 16-arm symptom documented for the framebuffer
+qualification below. Its second warm batch returned #544
+`DIFFERENT 0x2`, the same signature as the earlier page-dwell main
+control. Both rows matched in all six full batches on the combined
+candidate.
+
+The archive under the candidate SHA-256 retains both ROMs, the main
+equivalence receipt, full transcripts, scoped packets and per-ID
+comparisons. The host suite ran 99 cases with three skips.
+
 ## USB framebuffer screenshots
 
 Main at `9653070` and the framebuffer candidate used libdragon
