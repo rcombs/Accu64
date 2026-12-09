@@ -2698,20 +2698,23 @@ exports the measured intervals and paired effects.
 
 #### Shaded 0D depth-rejection and placement controls
 
-The narrow-long list has four matched profiles. Select the profile with
-`RUN 1433` followed by the argument below and export it with `RAW 1433`.
+The narrow-long list crosses four surface placements with two depth
+clears. Select a profile with `RUN 1433` followed by its argument and export
+it with `RAW 1433`. The far clear allows all draws to pass. The near clear
+rejects all Z-tested draws.
 
-| Argument | Depth clear | Depth surface |
-| --- | --- | --- |
-| `00000004` | Far, all draws pass | Original |
-| `00000005` | Near, all Z-tested draws reject | Original |
-| `00000006` | Far, all draws pass | Original + 4 MiB |
-| `00000007` | Near, all Z-tested draws reject | Original + 4 MiB |
+| Far argument | Near argument | Color surface | Depth surface |
+| --- | --- | --- | --- |
+| `00000004` | `00000005` | Original | Original |
+| `00000006` | `00000007` | Original | Original + 4 MiB |
+| `00000008` | `00000009` | Original + 4 MiB | Original |
+| `0000000a` | `0000000b` | Original + 4 MiB | Original + 4 MiB |
 
-The timed commands, RSP instructions, color and VI addresses, and blank
-video window stay fixed. The relocated depth surface preserves the low
-22 address bits and requires an Expansion Pak. Within each placement,
-the depth clear changes only the priming FillRect's fill color. With Z
+The timed commands, RSP instructions, command arena, VI address and blank
+video window stay fixed. Each relocated surface preserves its low 22
+address bits and requires an Expansion Pak. The placement changes the
+priming image commands. Within each placement, the depth clear changes
+only the priming FillRect's fill color. With Z
 disabled, both clears render the same color image and leave the primed
 depth intact. With Z enabled, both marker footprints and the full color
 and depth buffers verify the pass or reject outcome. The guard bands
@@ -2719,10 +2722,11 @@ and independent SP/DP acknowledgments apply to every arm.
 
 `--matched-profile` reports signed test-minus-baseline intervals per
 visit and the corresponding changes in the read and Z effects. It
-checks list hashes and addresses, and flags intersecting release-age
-brackets. Use packets from the same ROM and boot configuration. A pair
-may vary depth clear or placement. Terminal CURRENT and raw MI.DP
-remain separate outcomes.
+checks the exact surface shifts, unchanged list hashes and paired
+render witnesses. It records intersection at the measured release age
+and final END separately. Use packets from the same ROM and boot
+configuration. A pair may vary depth clear or placement. Terminal
+CURRENT and raw MI.DP remain separate outcomes.
 
 ```sh
 python3 -B tools/check_rdp_rsp_offers.py near.bin --matched-profile far.bin
