@@ -8,6 +8,7 @@
 #define ACCU_EXPANSION_CPU_PAGE 0x335000
 #define ACCU_EXPANSION_FIXTURE_BASE 0x3b6000
 #define ACCU_PROBE_PACKET_OFFSET 0xc0000
+#define ACCU_PENDING_WRAP_CODE_OFFSET (ACCU_PROBE_PACKET_OFFSET + 0x5800)
 #define ACCU_INDEX_SPACING_RUNNER_OFFSET 0x1c000
 
 #ifndef __ASSEMBLER__
@@ -36,6 +37,9 @@ extern _Alignas(0x800) uint8_t accu_original_opaque[ACCU_ORIGINAL_OPAQUE_BYTES];
 
 enum {
     ACCU_probe_packet_OFFSET = ACCU_PROBE_PACKET_OFFSET, ACCU_probe_packet_BYTES = 0x40000,
+    ACCU_pending_wrap_trial_OFFSET = ACCU_PROBE_PACKET_OFFSET + 0x4800, ACCU_pending_wrap_trial_BYTES = 0x350,
+    ACCU_pending_wrap_poll_OFFSET = ACCU_PROBE_PACKET_OFFSET + 0x52a0, ACCU_pending_wrap_poll_BYTES = 0xc0,
+    ACCU_pending_wrap_code_OFFSET = ACCU_PENDING_WRAP_CODE_OFFSET, ACCU_pending_wrap_code_BYTES = 0x800,
     ACCU_zero_bank_alias_OFFSET = 0, ACCU_zero_bank_alias_BYTES = 0x400,
     ACCU_zero_bank_target_OFFSET = 0x1ff0, ACCU_zero_bank_target_BYTES = 0x420,
     ACCU_zero_bank_scan_OFFSET = 0x4400, ACCU_zero_bank_scan_BYTES = 0x25800,

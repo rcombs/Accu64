@@ -19,6 +19,9 @@ EVENTS = ("latches_clear", "entered_successor", "terminal_current", "raw_dp")
 VISIBLE = ("start", "end", "current", "status", "mi", "sp", "beam")
 GCLK, PENDING, FREEZE, MI_DP = 8, 0x600, 2, 0x20
 SIZE = HEADER.size + VISITS * len(MODES) * ROW.size
+POLL = struct.Struct(">3I")
+SCORED_SIZE = SIZE + 4 + VISITS * len(MODES) * POLL.size
+POLL_STEP = 192
 
 
 def diff(later, earlier):
@@ -37,13 +40,18 @@ def event_predicates(s, trial, linear):
 
 
 def decode(raw):
-    if len(raw) != SIZE:
-        raise ValueError(f"Expected {SIZE} bytes, got {len(raw)}")
+    if len(raw) not in (SIZE, SCORED_SIZE):
+        raise ValueError(f"Expected {SIZE} or {SCORED_SIZE} bytes, got {len(raw)}")
     h = HEADER.unpack_from(raw)
-    if h[:3] != (0x52505731, 1, 1) or h[6:8] != (VISITS, len(MODES)):
+    if (h[0] != 0x52505731 or h[2] != 1 or h[6:8] != (VISITS, len(MODES)) or
+            (h[1], len(raw)) not in ((1, SIZE), (2, SCORED_SIZE))):
         raise ValueError("Invalid post-yield wrap packet header")
     runs = []
-    rows = iter(ROW.iter_unpack(raw[HEADER.size:]))
+    rows = iter(ROW.iter_unpack(raw[HEADER.size:SIZE]))
+    polls = POLL.iter_unpack(raw[SIZE + 4:]) if h[1] == 2 else None
+    late = struct.unpack_from(">I", raw, SIZE)[0] if polls is not None else None
+    if late not in (None, 0, 1):
+        raise ValueError("Invalid late-observer selector")
     for visit in range(VISITS):
         for i, mode in enumerate(MODES):
             r = next(rows)
@@ -75,8 +83,10 @@ def decode(raw):
             cut = trial["states"]["cut"]
             trial["unread_old_at_cut"] = trial["old_end"] - cut["current"] if (
                 live and h[8] <= cut["current"] <= trial["old_end"]) else None
+            if polls is not None:
+                trial["poll"] = dict(zip(("first", "max_lag", "samples"), next(polls), strict=True))
             runs.append(trial)
-    return dict(setup=h[3], tv=h[4], attempts=h[5], old_start=h[8], lower=h[9], old_bytes=h[10],
+    return dict(version=h[1], late=late, setup=h[3], tv=h[4], attempts=h[5], old_start=h[8], lower=h[9], old_bytes=h[10],
                 next_bytes=h[11], frame=h[12], depth=h[13], old_hash=h[14], next_hash=h[15],
                 device_entry=dict(zip(("sp", "dp", "mi", "ai", "ai_len", "pi", "si", "vi"),
                                       h[16:24], strict=True)), trials=runs)
@@ -113,6 +123,10 @@ def functional(data):
                     DEADLINES[name] <= lo <= hi <= DEADLINES[name] + 96):
                 errors.append(f"{prefix}: {name} write or issue aperture")
         s = row["states"]
+        if "poll" in row:
+            first, lag, samples = (row["poll"][key] for key in ("first", "max_lag", "samples"))
+            if not samples or not 0 <= s["open"]["count"][0] - first <= lag < POLL_STEP:
+                errors.append(f"{prefix}: observer missed a poll slot")
         if (row["completed"], row["sp_edges"], row["sp_ack"], row["dp_ack"] & MI_DP,
                 row["color_errors"], row["guards"], row["old_pixel"], row["next_pixel"],
                 row["background"]) != (1, 2, 0, 0, 0, 0, 0x2223 if drained else 0xf801, 0x003f, 0x2223):
@@ -156,6 +170,8 @@ def summary(data):
             release_timing={k: extent([r[k] for r in all_times if r[k]])
                             if any(r[k] for r in all_times) else None for k in keys},
         )
+        if data["version"] == 2:
+            out[mode]["polls"] = [dict(r["poll"], opening=r["states"]["open"]["count"]) for r in runs]
     return out
 
 
@@ -207,10 +223,12 @@ def main():
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument("packet", type=Path)
     cli.add_argument("--summary", action="store_true")
-    cli.add_argument("--check", action="store_true", help="require structural, cut and timing agreement")
+    cli.add_argument("--check", action="store_true", help="score historical version 1 packets")
     cli.add_argument("--reference", type=Path, action="append", default=[])
     args = cli.parse_args()
     data = decode(args.packet.read_bytes())
+    if args.check and data["version"] != 1:
+        cli.error("Use the ROM result row to score version 2 packets")
     errors = functional(data)
     report = dict(functional_issues=errors, summary=summary(data))
     if args.reference and not errors:

@@ -5,6 +5,7 @@
 #include "probe_capture.h"
 #include "probe_timing.h"
 #include "rdram_fixtures.h"
+#include "rdp_pending_wrap_poll.h"
 
 #include <libdragon.h>
 #include <stdint.h>
@@ -17,8 +18,10 @@ enum {
     OLD_GROUPS = 12, NEXT_GROUPS = 5, OLD_WORDS = OLD_GROUPS * GROUP_WORDS,
     NEXT_WORDS = NEXT_GROUPS * GROUP_WORDS + 2, GUARDS = 16,
     GREY = 0x2223, RED = 0xf801, BLUE = 0x003f, FAR = 0xfffc, GUARD = 0x716d,
-    MI_DP = 0x20, MI_SP = 1, PENDING = 0x600, DMA_BUSY = 0x100, BUSY = 0x740,
-    FREEZE = 2, LIMIT = 2400000, STEP = 192, VI_REGS = 14,
+    MI_DP = 0x20, MI_SP = 1, PENDING = 0x600, BUSY = 0x740,
+    FREEZE = 2, LIMIT = RPW_LIMIT, VI_REGS = 14,
+    EARLY_FIRST = 8192, LATE_FIRST = 0x120000, DRAINED_LATE_FIRST = 0x8000,
+    POLL_PHASE_STEP = RPW_STEP / 2,
 };
 enum { HELD_WRAP, HELD_LINEAR, DRAINED_WRAP, LIVE_WRAP, LIVE_LINEAR };
 enum { START, END, CURRENT, STATUS };
@@ -55,34 +58,55 @@ struct trial {
     struct state state[POINTS];
     struct event event[EVENTS];
 };
+struct poll_witness { uint32_t first, max_lag, samples; };
+struct poll_work {
+    uint64_t saved[8];
+    uint32_t successor, max_lag, samples;
+    _Alignas(32) struct state previous;
+    _Alignas(16) struct state current;
+};
 struct rdp_pending_wrap_report {
     uint32_t magic, version, ready, setup, tv, attempts, visits, modes;
     uint32_t old_start, lower, old_bytes, next_bytes, frame, depth, cleared_old, cleared_next;
     uint32_t entry_sp, entry_dp, entry_mi, entry_ai, entry_ai_len, entry_pi, entry_si, entry_vi;
     struct trial trial[VISITS][MODES];
+    uint32_t late;
+    struct poll_witness poll[VISITS][MODES];
 };
 #define report (*(struct rdp_pending_wrap_report *)ACCU_SCRATCH(probe_packet))
-_Static_assert(sizeof report <= ACCU_probe_packet_BYTES, "Probe packet scratch capacity");
-_Static_assert(sizeof(struct state) == 36 && sizeof(struct trial) == 848, "USB trial layout");
-_Static_assert(sizeof report == 17056, "USB packet layout");
+ACCU_SCRATCH_CHECK(pending_wrap_trial, sizeof(struct trial), 16);
+ACCU_SCRATCH_CHECK(pending_wrap_poll, sizeof(struct poll_work), 32);
+ACCU_SCRATCH_CHECK(pending_wrap_code, RPW_CODE_BYTES, RPW_ICACHE_LINE);
+ACCU_SCRATCH_BEFORE(pending_wrap_trial, pending_wrap_poll);
+ACCU_SCRATCH_BEFORE(pending_wrap_poll, pending_wrap_code);
+_Static_assert(sizeof arena <= ACCU_probe_packet_OFFSET &&
+               sizeof report <= ACCU_pending_wrap_trial_OFFSET - ACCU_probe_packet_OFFSET &&
+               ACCU_pending_wrap_code_OFFSET + ACCU_pending_wrap_code_BYTES <=
+                   ACCU_probe_packet_OFFSET + ACCU_probe_packet_BYTES,
+               "Pending wrap arena, packet and observer must be disjoint");
+enum { DCACHE_BYTES = 0x2000, ICACHE_BYTES = 0x4000 };
+_Static_assert(ACCU_pending_wrap_trial_OFFSET % DCACHE_BYTES + ACCU_pending_wrap_trial_BYTES <=
+                   ACCU_pending_wrap_poll_OFFSET % DCACHE_BYTES &&
+               ACCU_pending_wrap_poll_OFFSET % DCACHE_BYTES + ACCU_pending_wrap_poll_BYTES <= DCACHE_BYTES &&
+               ACCU_pending_wrap_code_OFFSET % ICACHE_BYTES + RPW_CODE_BYTES <= ICACHE_BYTES,
+               "Fixed observer must fit in disjoint cache indices");
+_Static_assert(sizeof(struct state) == RPW_STATE_BYTES && offsetof(struct trial, next_end) == RPW_NEXT_END &&
+               offsetof(struct trial, state[CUT]) == RPW_CUT && offsetof(struct trial, state[OPEN]) == RPW_OPEN &&
+               offsetof(struct trial, state[SETTLED]) == RPW_SETTLED &&
+               offsetof(struct trial, event[PENDING_CLEAR]) == RPW_EVENTS &&
+               offsetof(struct trial, event[ENTERED]) == RPW_ENTERED &&
+               offsetof(struct trial, event[FETCHED]) == RPW_FETCHED &&
+               offsetof(struct trial, event[IRQ]) == RPW_IRQ, "Observer trial offsets");
+_Static_assert(offsetof(struct poll_work, successor) == RPW_THRESHOLD &&
+               offsetof(struct poll_work, max_lag) == RPW_LAG && offsetof(struct poll_work, samples) == RPW_POLLS &&
+               offsetof(struct poll_work, previous) == RPW_PREVIOUS &&
+               offsetof(struct poll_work, current) == RPW_CURRENT && sizeof(struct poll_work) == RPW_POLL_BYTES,
+               "Observer work offsets");
+_Static_assert(offsetof(struct rdp_pending_wrap_report, late) == 17056 &&
+               sizeof report == 17300, "USB packet layout");
 
-enum { DCACHE_HALF = 0x1000, TRIAL_WORK_OFFSET = 0x4800 };
-_Static_assert(ACCU_PROBE_PACKET_OFFSET % (2 * DCACHE_HALF) == 0 &&
-               TRIAL_WORK_OFFSET % DCACHE_HALF == DCACHE_HALF / 2,
-               "Trial work areas must be centered in their cache halves");
-_Static_assert(sizeof report <= TRIAL_WORK_OFFSET &&
-               TRIAL_WORK_OFFSET + DCACHE_HALF + sizeof(struct trial) <= ACCU_probe_packet_BYTES &&
-               sizeof(struct trial) <= DCACHE_HALF / 4, "Trial work areas must fit after the packet");
-
-static inline struct trial *trial_work(void)
-{
-    uintptr_t stack;
-    __asm__ volatile("move %0,$sp" : "=r"(stack));
-    /* The poll and its callees use less than 1 KiB below this stack
-     * pointer. Use the middle of the opposite 4 KiB cache half. */
-    const unsigned offset = TRIAL_WORK_OFFSET + ((stack & DCACHE_HALF) ? 0 : DCACHE_HALF);
-    return (void *)(ACCU_SCRATCH(probe_packet) + offset);
-}
+extern const uint32_t accu_rdp_pending_wrap_poll[RPW_CODE_BYTES / 4];
+typedef unsigned poll_runner(struct trial *, uint32_t epoch, unsigned first, struct poll_work *);
 
 static void sync_bus(void)
 {
@@ -257,33 +281,15 @@ static bool sp_break(struct trial *r)
     return false;
 }
 
-static bool watch(struct trial *r, uint32_t epoch, bool linear)
+static void install_observer(void)
 {
-    struct state previous = r->state[CUT];
-    for (unsigned target = deadlines[W_THAW]; target < LIMIT; target += STEP) {
-        wait(epoch, target);
-        const struct state s = sample(epoch);
-        if (!r->state[OPEN].count.hi)
-            r->state[OPEN] = s;
-        const bool entered = !(s.status & PENDING) && s.end == r->next_end &&
-            s.current >= r->next_start + (linear ? 8 : 0) && s.current <= r->next_end;
-        const bool seen[EVENTS] = {
-            !(s.status & PENDING), entered, entered && s.current == r->next_end, !!(s.mi & MI_DP),
-        };
-        for (unsigned i = 0; i < EVENTS; ++i)
-            if (seen[i] && !r->event[i].first.count.hi)
-                r->event[i] = (struct event){previous, s};
-        if (r->event[IRQ].first.count.hi && entered && s.current == r->next_end && !(s.status & BUSY)) {
-            r->state[SETTLED] = s;
-            *mi_mode = 0x800;
-            sync_bus();
-            r->dp_ack = *mi;
-            return true;
-        }
-        previous = s;
-    }
-    r->state[SETTLED] = previous;
-    return false;
+    void *const code = ACCU_SCRATCH(pending_wrap_code);
+    volatile uint32_t *words = UncachedAddr(code);
+    data_cache_hit_writeback_invalidate(code, RPW_CODE_BYTES);
+    for (unsigned i = 0; i < RPW_CODE_BYTES / 4; ++i)
+        words[i] = accu_rdp_pending_wrap_poll[i];
+    sync_bus();
+    inst_cache_hit_invalidate(code, RPW_CODE_BYTES);
 }
 
 static void surfaces(struct trial *r)
@@ -309,7 +315,7 @@ static void surfaces(struct trial *r)
     r->background = c[GUARDS];
 }
 
-static void run(struct trial *r, unsigned mode)
+static void run(struct trial *r, unsigned mode, unsigned first, struct poll_witness *witness)
 {
     r->mode = mode;
     const bool linear = mode == HELD_LINEAR || mode == LIVE_LINEAR;
@@ -351,7 +357,17 @@ static void run(struct trial *r, unsigned mode)
     sample_before_offer(r, epoch, POST_START, W_NEXT_END, dp + END, r->next_end);
     r->state[POST_END] = sample(epoch);
     sample_before_offer(r, epoch, CUT, W_THAW, dp + STATUS, held ? 4 : 0);
-    r->completed = watch(r, epoch, linear);
+    struct poll_work *const work = (void *)ACCU_SCRATCH(pending_wrap_poll);
+    poll_runner *const poll = (void *)ACCU_SCRATCH(pending_wrap_code);
+    work->successor = r->next_start + (linear ? 8 : 0);
+    r->completed = poll(r, epoch, first, work);
+    if (r->completed) {
+        *mi_mode = 0x800;
+        sync_bus();
+        r->dp_ack = *mi;
+    }
+    if (witness)
+        *witness = (struct poll_witness){first, work->max_lag, work->samples};
     surfaces(r);
 }
 
@@ -377,19 +393,34 @@ static bool quiet(void)
     return wraps == 2;
 }
 
-/* Two direct-console captures in the post-yield wrap qualification.
-   Bounds cover the release-to-event intervals and the two retirement gaps. */
-static const struct signed_window reference[MODES][EVENTS + 2] = {
-    [HELD_WRAP] = {{1238585, 1239246}, {1238777, 1239246}, {1283512, 1283981},
-                   {1294266, 1294924}, {44385, 45197}, {10481, 11215}},
-    [HELD_LINEAR] = {{0, 0}, {1236856, 1237324}, {1281592, 1282062},
-                     {1292536, 1293002}, {44463, 45198}, {10479, 11215}},
-    [DRAINED_WRAP] = {{0, 0}, {0, 0}, {44728, 48846},
-                      {55672, 60553}, {0, 0}, {10668, 11981}},
-    [LIVE_WRAP] = {{1235502, 1236162}, {1235502, 1236162}, {1280421, 1281089},
-                   {1291367, 1291842}, {44465, 45203}, {10475, 11215}},
-    [LIVE_LINEAR] = {{0, 0}, {1233769, 1234242}, {1278505, 1279164},
-                     {1289448, 1289919}, {44462, 45197}, {10479, 11214}},
+/* Count brackets from two cold original-console boots with the fixed
+   observer. Each profile was measured twice per boot at both phases.
+   A zero band marks an event already true at the pre-release cut. */
+static const struct signed_window reference[2][MODES][EVENTS + 2] = {
+    [0] = { /* Early */
+        [HELD_WRAP] = {{1238847, 1239693}, {1238847, 1239693}, {1283774, 1284526},
+                       {1294526, 1295373}, {44462, 45198}, {10482, 11213}},
+        [HELD_LINEAR] = {{0, 0}, {1239038, 1239692}, {1283775, 1284525},
+                         {1294622, 1295370}, {44463, 45198}, {10479, 11212}},
+        [DRAINED_WRAP] = {{0, 0}, {0, 0}, {44991, 45458},
+                          {55839, 56301}, {0, 0}, {10477, 11213}},
+        [LIVE_WRAP] = {{1235776, 1236713}, {1235776, 1237388}, {1280703, 1281552},
+                       {1291455, 1292396}, {43699, 45201}, {10479, 11213}},
+        [LIVE_LINEAR] = {{0, 0}, {1235966, 1236717}, {1280703, 1281549},
+                         {1291645, 1292395}, {44463, 45197}, {10480, 11212}},
+    },
+    [1] = { /* Late */
+        [HELD_WRAP] = {{1229310, 1229964}, {1229310, 1229964}, {1274142, 1274705},
+                       {1284990, 1285644}, {44462, 45202}, {10478, 11212}},
+        [HELD_LINEAR] = {{0, 0}, {1229406, 1229967}, {1274142, 1274702},
+                         {1284989, 1285643}, {44464, 45198}, {10480, 11212}},
+        [DRAINED_WRAP] = {{0, 0}, {0, 0}, {44797, 45171},
+                          {55549, 56013}, {0, 0}, {10477, 11211}},
+        [LIVE_WRAP] = {{1226334, 1226801}, {1226334, 1227661}, {1271164, 1271726},
+                       {1282014, 1282476}, {43697, 45197}, {10479, 11212}},
+        [LIVE_LINEAR] = {{0, 0}, {1226240, 1226801}, {1271070, 1271535},
+                         {1281920, 1282476}, {44464, 45198}, {10481, 11212}},
+    },
 };
 
 static struct signed_window difference(struct bracket later, struct bracket earlier)
@@ -411,30 +442,55 @@ static bool valid_cut(const struct trial *r)
            !((cut->mi ^ r->state[ENTRY].mi) & ~(MI_SP | MI_DP)) && cut->sp == 0x343 && !cut->beam;
 }
 
-static bool valid_timing(unsigned mode)
+static bool valid_timing(const struct trial *r, const struct signed_window bands[EVENTS + 2])
 {
-    struct signed_window observed[EVENTS + 2][VISITS];
-    for (unsigned v = 0; v < VISITS; ++v) {
-        const struct trial *r = &report.trial[v][mode];
-        struct bracket edge[EVENTS];
-        for (unsigned i = 0; i < EVENTS; ++i) {
-            edge[i] = (struct bracket){r->event[i].last.count.lo, r->event[i].first.count.hi};
-            observed[i][v] = difference(edge[i], r->writes[W_THAW].count);
-        }
-        observed[EVENTS][v] = difference(edge[FETCHED], edge[ENTERED]);
-        observed[EVENTS + 1][v] = difference(edge[IRQ], edge[FETCHED]);
+    struct bracket edge[EVENTS];
+    struct signed_window observed[EVENTS + 2];
+    for (unsigned i = 0; i < EVENTS; ++i) {
+        const struct event *e = &r->event[i];
+        edge[i] = (struct bracket){e->last.count.lo, e->first.count.hi};
+        if (e->last.count.lo > e->last.count.hi || e->last.count.hi > e->first.count.lo ||
+            e->first.count.hi - e->first.count.lo >= RPW_STEP)
+            return false;
+        /* A scored edge must be bracketed by the observer. The last
+           negative and first positive can straddle one recording pause. */
+        if (bands[i].hi && (edge[i].lo < r->state[OPEN].count.lo ||
+                            edge[i].hi - edge[i].lo >= RPW_RECORD_PAUSE + 3 * RPW_STEP))
+            return false;
+        observed[i] = difference(edge[i], r->writes[W_THAW].count);
     }
+    observed[EVENTS] = difference(edge[FETCHED], edge[ENTERED]);
+    observed[EVENTS + 1] = difference(edge[IRQ], edge[FETCHED]);
     for (unsigned i = 0; i < EVENTS + 2; ++i) {
-        const struct signed_window band = reference[mode][i];
-        if (band.hi && !accu_probe_median_overlaps(observed[i], VISITS, band))
+        const struct signed_window band = bands[i];
+        if (band.hi && (observed[i].hi < band.lo || observed[i].lo > band.hi))
             return false;
     }
     return true;
 }
 
-static bool valid_trial(const struct trial *r)
+static unsigned first_poll(bool late, unsigned mode, unsigned visit)
+{
+    const unsigned first = late ? (mode == DRAINED_WRAP ? DRAINED_LATE_FIRST : LATE_FIRST) : EARLY_FIRST;
+    return first + (visit == 1 || visit == 2 ? POLL_PHASE_STEP : 0);
+}
+
+static bool valid_trial(const struct trial *r, const struct poll_witness *witness, unsigned first)
 {
     const bool drained = r->mode == DRAINED_WRAP;
+    const bool linear = r->mode == HELD_LINEAR || r->mode == LIVE_LINEAR;
+    const bool held = r->mode < LIVE_WRAP;
+    const uint32_t old_end = report.old_start + (drained ? 0 : report.old_bytes);
+    const uint32_t next_start = linear ? old_end : report.lower;
+    const uint32_t next_end = next_start + report.next_bytes;
+    const struct state *open = &r->state[OPEN];
+    if (r->old_end != old_end || r->next_start != next_start || r->next_end != next_end ||
+        witness->first != first || !witness->samples || witness->max_lag >= RPW_STEP ||
+        open->count.lo < first || open->count.lo - first > witness->max_lag ||
+        open->count.hi - open->count.lo >= RPW_STEP || (open->mi & MI_DP) || open->current == next_end ||
+        (report.late && !drained && !(open->status & PENDING) &&
+         open->current >= next_start + (linear ? 8 : 0) && open->current <= next_end))
+        return false;
     if (!r->completed || r->sp_edges != 2 || r->sp_ack || (r->dp_ack & MI_DP) ||
         r->color_errors || r->guards || r->old_pixel != (drained ? GREY : RED) ||
         r->next_pixel != BLUE || r->background != GREY ||
@@ -447,9 +503,18 @@ static bool valid_trial(const struct trial *r)
         r->old_hash != (drained ? 2166136261u : report.cleared_old) ||
         r->next_hash != report.cleared_next)
         return false;
+    static const uint32_t registers[WRITES] = {
+        0xa4040010, 0xa410000c, 0xa4100000, 0xa4100004, 0xa4040010, 0xa4100000, 0xa4100004, 0xa410000c,
+    };
+    const uint32_t values[WRITES] = {
+        SP_WSTATUS_CLEAR_HALT, held ? 8 : 0, report.old_start, old_end,
+        SP_WSTATUS_CLEAR_HALT | SP_WSTATUS_CLEAR_BROKE, linear ? 0 : next_start, next_end, held ? 4 : 0,
+    };
     for (unsigned i = 0; i < WRITES; ++i) {
-        const struct bracket count = r->writes[i].count;
-        if (count.lo < deadlines[i] || count.hi < count.lo || count.hi > deadlines[i] + 96)
+        const struct offer *w = &r->writes[i];
+        const uint32_t addr = linear && i == W_NEXT_START ? 0 : registers[i];
+        if (w->address != addr || w->value != values[i] || w->count.lo < deadlines[i] ||
+            w->count.hi < w->count.lo || w->count.hi > deadlines[i] + 96)
             return false;
     }
     for (unsigned i = 0; i < EVENTS; ++i)
@@ -458,7 +523,7 @@ static bool valid_trial(const struct trial *r)
     return valid_cut(r);
 }
 
-static void test(struct accu_result *result)
+static void test(struct accu_result *result, bool late)
 {
     if (get_tv_type() != TV_NTSC) {
         accu_skip(result, ACCU_SKIP_TARGETED);
@@ -469,7 +534,8 @@ static void test(struct accu_result *result)
     FIXTURE_CLEAR(PROBE_WORKSPACE);
     memset(&report, 0, sizeof report);
     report.magic = MAGIC;
-    report.version = 1;
+    report.version = 2;
+    report.late = late;
     report.tv = get_tv_type();
     report.visits = VISITS;
     report.modes = MODES;
@@ -500,9 +566,10 @@ static void test(struct accu_result *result)
         dp[STATUS] = 0x15;
         *mi_mode = 0x800;
         build();
-        struct trial *const work = trial_work();
+        install_observer();
+        struct trial *const work = (void *)ACCU_SCRATCH(pending_wrap_trial);
         memset(work, 0, sizeof *work);
-        run(work, DRAINED_WRAP);
+        run(work, DRAINED_WRAP, first_poll(late, DRAINED_WRAP, 0), NULL);
         if (!work->completed)
             report.setup = 3;
         for (unsigned p = 0; p < VISITS && !report.setup; ++p)
@@ -510,7 +577,7 @@ static void test(struct accu_result *result)
                 const unsigned mode = p & 1 ? MODES - i - 1 : i;
                 memset(work, 0, sizeof *work);
                 work->sequence = ++report.attempts;
-                run(work, mode);
+                run(work, mode, first_poll(late, mode, p), &report.poll[p][mode]);
                 report.trial[p][mode] = *work;
             }
     }
@@ -526,18 +593,16 @@ static void test(struct accu_result *result)
     sync_bus();
     report.ready = 1;
     data_cache_hit_writeback(&report, sizeof report);
-    data_cache_hit_writeback(&report, sizeof report);
-    accu_probe_capture(PROBE_ID, &report, sizeof report);
+    accu_probe_capture(late ? ACCU_RDP_PENDING_WRAP_LATE : ACCU_RDP_PENDING_WRAP, &report, sizeof report);
     unsigned failed = report.setup;
     if (!failed) {
         for (unsigned p = 0; p < VISITS; ++p)
-            for (unsigned mode = 0; mode < MODES; ++mode)
-                if (!valid_trial(&report.trial[p][mode]))
+            for (unsigned mode = 0; mode < MODES; ++mode) {
+                const struct trial *r = &report.trial[p][mode];
+                if (!valid_trial(r, &report.poll[p][mode], first_poll(late, mode, p)) ||
+                    !valid_timing(r, reference[late][mode]))
                     ++failed;
-        if (!failed)
-            for (unsigned mode = 0; mode < MODES; ++mode)
-                if (!valid_timing(mode))
-                    ++failed;
+            }
     }
     accu_exact(result, failed, 0);
 }
