@@ -21,6 +21,7 @@ GCLK, PENDING, FREEZE, MI_DP = 8, 0x600, 2, 0x20
 SIZE = HEADER.size + VISITS * len(MODES) * ROW.size
 POLL = struct.Struct(">3I")
 SCORED_SIZE = SIZE + 4 + VISITS * len(MODES) * POLL.size
+WARMUP_SIZE = SCORED_SIZE + ROW.size
 POLL_STEP = 192
 
 
@@ -39,57 +40,81 @@ def event_predicates(s, trial, linear):
             entered and s["current"] == trial["next_end"], bool(s["mi"] & MI_DP))
 
 
+def read_trial(r, old_start):
+    trial = dict(zip(("sequence", "completed", "sp_edges", "sp_ack", "dp_ack",
+                      "old_hash", "next_hash", "color_hash", "depth_hash", "color_errors",
+                      "guards", "old_end", "next_start", "next_end", "old_pixel",
+                      "next_pixel", "background"), r[1:18], strict=True))
+    mode = MODES[r[0]]
+    trial["mode"] = mode
+    interpreted = iter(r[18:])
+    trial["writes"] = {k: dict(count=[next(interpreted), next(interpreted)],
+                               address=next(interpreted), value=next(interpreted)) for k in WRITES}
+    trial["states"] = {k: read_state([next(interpreted) for _ in range(9)]) for k in STATES}
+    trial["events"] = {}
+    for index, name in enumerate(EVENTS):
+        last, first = (read_state([next(interpreted) for _ in range(9)]) for _ in range(2))
+        bounded = bool(first["count"][1]) and not event_predicates(last, trial, "linear" in mode)[index]
+        bounds = [last["count"][0], first["count"][1]] if bounded else None
+        trial["events"][name] = dict(last=last, first=first, bracket=bounds,
+                                      from_release=diff(bounds, trial["writes"]["release"]["count"])
+                                      if bounds else None)
+    end = trial["events"]["terminal_current"]["bracket"]
+    irq = trial["events"]["raw_dp"]["bracket"]
+    entered = trial["events"]["entered_successor"]["bracket"]
+    trial["terminal_to_dp"] = diff(irq, end) if irq and end else None
+    trial["successor_to_terminal"] = diff(end, entered) if end and entered else None
+    live = mode != "drained_wrap"
+    cut = trial["states"]["cut"]
+    trial["unread_old_at_cut"] = trial["old_end"] - cut["current"] if (
+        live and old_start <= cut["current"] <= trial["old_end"]) else None
+    return trial
+
+
 def decode(raw):
-    if len(raw) not in (SIZE, SCORED_SIZE):
-        raise ValueError(f"Expected {SIZE} or {SCORED_SIZE} bytes, got {len(raw)}")
+    sizes = {1: SIZE, 2: SCORED_SIZE, 3: WARMUP_SIZE}
+    if len(raw) not in sizes.values():
+        raise ValueError(f"Invalid post-yield wrap packet size ({len(raw)} bytes)")
     h = HEADER.unpack_from(raw)
     if (h[0] != 0x52505731 or h[2] != 1 or h[6:8] != (VISITS, len(MODES)) or
-            (h[1], len(raw)) not in ((1, SIZE), (2, SCORED_SIZE))):
+            sizes.get(h[1]) != len(raw)):
         raise ValueError("Invalid post-yield wrap packet header")
     runs = []
-    rows = iter(ROW.iter_unpack(raw[HEADER.size:SIZE]))
-    polls = POLL.iter_unpack(raw[SIZE + 4:]) if h[1] == 2 else None
+    rows = ROW.iter_unpack(raw[HEADER.size:SIZE])
+    polls = POLL.iter_unpack(raw[SIZE + 4:SCORED_SIZE]) if h[1] >= 2 else None
     late = struct.unpack_from(">I", raw, SIZE)[0] if polls is not None else None
     if late not in (None, 0, 1):
         raise ValueError("Invalid late-observer selector")
     for visit in range(VISITS):
         for i, mode in enumerate(MODES):
             r = next(rows)
+            poll = next(polls) if polls is not None else None
+            if not any(r):
+                continue
             if r[0] != i:
                 raise ValueError(f"Unexpected mode in visit {visit + 1}")
-            trial = dict(zip(("sequence", "completed", "sp_edges", "sp_ack", "dp_ack",
-                              "old_hash", "next_hash", "color_hash", "depth_hash", "color_errors",
-                              "guards", "old_end", "next_start", "next_end", "old_pixel",
-                              "next_pixel", "background"), r[1:18], strict=True))
-            trial.update(mode=mode, visit=visit + 1)
-            interpreted = iter(r[18:])
-            trial["writes"] = {k: dict(count=[next(interpreted), next(interpreted)],
-                                       address=next(interpreted), value=next(interpreted)) for k in WRITES}
-            trial["states"] = {k: read_state([next(interpreted) for _ in range(9)]) for k in STATES}
-            trial["events"] = {}
-            for index, name in enumerate(EVENTS):
-                last, first = (read_state([next(interpreted) for _ in range(9)]) for _ in range(2))
-                bounded = bool(first["count"][1]) and not event_predicates(last, trial, "linear" in mode)[index]
-                bounds = [last["count"][0], first["count"][1]] if bounded else None
-                trial["events"][name] = dict(last=last, first=first, bracket=bounds,
-                                              from_release=diff(bounds, trial["writes"]["release"]["count"])
-                                              if bounds else None)
-            end = trial["events"]["terminal_current"]["bracket"]
-            irq = trial["events"]["raw_dp"]["bracket"]
-            entered = trial["events"]["entered_successor"]["bracket"]
-            trial["terminal_to_dp"] = diff(irq, end) if irq and end else None
-            trial["successor_to_terminal"] = diff(end, entered) if end and entered else None
-            live = mode != "drained_wrap"
-            cut = trial["states"]["cut"]
-            trial["unread_old_at_cut"] = trial["old_end"] - cut["current"] if (
-                live and h[8] <= cut["current"] <= trial["old_end"]) else None
-            if polls is not None:
-                trial["poll"] = dict(zip(("first", "max_lag", "samples"), next(polls), strict=True))
+            trial = read_trial(r, h[8])
+            trial["visit"] = visit + 1
+            if poll is not None:
+                trial["poll"] = dict(zip(("first", "max_lag", "samples"), poll, strict=True))
             runs.append(trial)
-    return dict(version=h[1], late=late, setup=h[3], tv=h[4], attempts=h[5], old_start=h[8], lower=h[9], old_bytes=h[10],
-                next_bytes=h[11], frame=h[12], depth=h[13], old_hash=h[14], next_hash=h[15],
-                device_entry=dict(zip(("sp", "dp", "mi", "ai", "ai_len", "pi", "si", "vi"),
-                                      h[16:24], strict=True)), trials=runs)
+    if len(runs) != h[5]:
+        raise ValueError("Trial records do not match the numbered attempt count")
+    result = dict(version=h[1], late=late, setup=h[3], tv=h[4], attempts=h[5], old_start=h[8], lower=h[9],
+                  old_bytes=h[10], next_bytes=h[11], frame=h[12], depth=h[13], old_hash=h[14], next_hash=h[15],
+                  device_entry=dict(zip(("sp", "dp", "mi", "ai", "ai_len", "pi", "si", "vi"),
+                                        h[16:24], strict=True)), trials=runs)
+    if h[1] == 3:
+        warmup = ROW.unpack_from(raw, SCORED_SIZE)
+        if h[3] in (1, 2):
+            if any(warmup):
+                raise ValueError("Unexpected warmup record before initialization")
+            result["warmup"] = None
+        elif warmup[:2] == (MODES.index("drained_wrap"), 0):
+            result["warmup"] = read_trial(warmup, h[8])
+        else:
+            raise ValueError("Invalid drained-wrap warmup record")
+    return result
 
 
 def functional(data):
@@ -163,6 +188,8 @@ def summary(data):
     out = {}
     for mode in MODES:
         runs = [r for r in data["trials"] if r["mode"] == mode]
+        if not runs:
+            continue
         keys = tuple(timing(runs[0]))
         all_times = [timing(r) for r in runs]
         out[mode] = dict(
@@ -170,7 +197,7 @@ def summary(data):
             release_timing={k: extent([r[k] for r in all_times if r[k]])
                             if any(r[k] for r in all_times) else None for k in keys},
         )
-        if data["version"] == 2:
+        if data["version"] >= 2:
             out[mode]["polls"] = [dict(r["poll"], opening=r["states"]["open"]["count"]) for r in runs]
     return out
 
@@ -228,9 +255,12 @@ def main():
     args = cli.parse_args()
     data = decode(args.packet.read_bytes())
     if args.check and data["version"] != 1:
-        cli.error("Use the ROM result row to score version 2 packets")
+        cli.error("Use the ROM result row to score version 2 and later packets")
     errors = functional(data)
     report = dict(functional_issues=errors, summary=summary(data))
+    if args.summary and "warmup" in data:
+        report.update(setup=data["setup"], attempts=data["attempts"], device_entry=data["device_entry"],
+                      warmup=data["warmup"])
     if args.reference and not errors:
         report["comparison"] = compare(data, [decode(r.read_bytes()) for r in args.reference])
     if not args.summary:

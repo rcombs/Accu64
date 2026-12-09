@@ -72,6 +72,7 @@ struct rdp_pending_wrap_report {
     struct trial trial[VISITS][MODES];
     uint32_t late;
     struct poll_witness poll[VISITS][MODES];
+    struct trial warmup;
 };
 #define report (*(struct rdp_pending_wrap_report *)ACCU_SCRATCH(probe_packet))
 ACCU_SCRATCH_CHECK(pending_wrap_trial, sizeof(struct trial), 16);
@@ -85,6 +86,9 @@ _Static_assert(sizeof arena <= ACCU_probe_packet_OFFSET &&
                    ACCU_probe_packet_OFFSET + ACCU_probe_packet_BYTES,
                "Pending wrap arena, packet and observer must be disjoint");
 enum { DCACHE_BYTES = 0x2000, ICACHE_BYTES = 0x4000 };
+_Static_assert((ACCU_probe_packet_OFFSET + offsetof(struct rdp_pending_wrap_report, warmup)) %
+                   DCACHE_BYTES + sizeof(struct trial) <= ACCU_pending_wrap_trial_OFFSET % DCACHE_BYTES,
+               "Warmup export must stay outside the live trial and poll cache indices");
 _Static_assert(ACCU_pending_wrap_trial_OFFSET % DCACHE_BYTES + ACCU_pending_wrap_trial_BYTES <=
                    ACCU_pending_wrap_poll_OFFSET % DCACHE_BYTES &&
                ACCU_pending_wrap_poll_OFFSET % DCACHE_BYTES + ACCU_pending_wrap_poll_BYTES <= DCACHE_BYTES &&
@@ -103,7 +107,8 @@ _Static_assert(offsetof(struct poll_work, successor) == RPW_THRESHOLD &&
                offsetof(struct poll_work, current) == RPW_CURRENT && sizeof(struct poll_work) == RPW_POLL_BYTES,
                "Observer work offsets");
 _Static_assert(offsetof(struct rdp_pending_wrap_report, late) == 17056 &&
-               sizeof report == 17300, "USB packet layout");
+               offsetof(struct rdp_pending_wrap_report, warmup) == 17300 &&
+               sizeof report == 18148, "USB packet layout");
 
 extern const uint32_t accu_rdp_pending_wrap_poll[RPW_CODE_BYTES / 4];
 typedef unsigned poll_runner(struct trial *, uint32_t epoch, unsigned first, struct poll_work *);
@@ -523,6 +528,17 @@ static bool valid_trial(const struct trial *r, const struct poll_witness *witnes
     return valid_cut(r);
 }
 
+/* Copy only after the warmup's last observation and before reusing the
+ * fixed trial workspace. The numbered arms keep their original offsets. */
+__attribute__((noinline, section(".text.accu64.after_timing.pending_wrap")))
+static void retain_warmup(const struct trial *work)
+{
+    if (work)
+        report.warmup = *work;
+    else
+        memset(&report.warmup, 0, sizeof report.warmup);
+}
+
 static void test(struct accu_result *result, bool late)
 {
     if (get_tv_type() != TV_NTSC) {
@@ -532,9 +548,9 @@ static void test(struct accu_result *result, bool late)
     if (!accu_probe_claim_rdp_sp_video(result))
         return;
     FIXTURE_CLEAR(PROBE_WORKSPACE);
-    memset(&report, 0, sizeof report);
+    memset(&report, 0, offsetof(struct rdp_pending_wrap_report, warmup));
     report.magic = MAGIC;
-    report.version = 2;
+    report.version = 3;
     report.late = late;
     report.tv = get_tv_type();
     report.visits = VISITS;
@@ -572,6 +588,7 @@ static void test(struct accu_result *result, bool late)
         run(work, DRAINED_WRAP, first_poll(late, DRAINED_WRAP, 0), NULL);
         if (!work->completed)
             report.setup = 3;
+        retain_warmup(work);
         for (unsigned p = 0; p < VISITS && !report.setup; ++p)
             for (unsigned i = 0; i < MODES; ++i) {
                 const unsigned mode = p & 1 ? MODES - i - 1 : i;
@@ -591,6 +608,8 @@ static void test(struct accu_result *result, bool late)
           SP_WSTATUS_CLEAR_BROKE | SP_WSTATUS_CLEAR_SIG1 | SP_WSTATUS_CLEAR_SIG2;
     *mi_mode = 0x800;
     sync_bus();
+    if (report.setup == 1 || report.setup == 2)
+        retain_warmup(NULL);
     report.ready = 1;
     data_cache_hit_writeback(&report, sizeof report);
     accu_probe_capture(late ? ACCU_RDP_PENDING_WRAP_LATE : ACCU_RDP_PENDING_WRAP, &report, sizeof report);
