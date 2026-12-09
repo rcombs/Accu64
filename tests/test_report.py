@@ -373,11 +373,13 @@ class ReportTest(unittest.TestCase):
         }
         for test_id in check_text.ON_DEMAND_IDS:
             rows[test_id] = ("SKIPPED", (0x100000, 0, 0), "on demand")
+        rows[1361] = ("SKIPPED", (0x100000, 0, 0), "indexed writeback spacing")
         self.assertEqual(check_text.issues(rows), [])
+        rows[1361] = ("SKIPPED", (1, 0, 0), "setup failed")
         rows[547] = ("SKIPPED", (0x100000, 0, 0), "required rapid polling")
         rows[570] = ("SKIPPED", (0x801, 0, 0), "missing fixture")
         rows[575] = ("DIFFERENT", (1, 0, 0), "bad fixture data")
-        self.assertEqual({r[0] for r in check_text.issues(rows)}, {547, 570, 575})
+        self.assertEqual({r[0] for r in check_text.issues(rows)}, {547, 570, 575, 1361})
 
     def test_expansion_skips_require_base_ram_and_an_expansion_case(self):
         rows = {

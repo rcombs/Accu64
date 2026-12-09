@@ -10,7 +10,7 @@ import re
 BEGIN = re.compile(r"ACCU64/1 BEGIN (\d+) (\d+)")
 END = re.compile(r"ACCU64/1 END (\d+)")
 ROW = re.compile(r"ACCU64/1 (\d+) (MATCH|DIFFERENT|PENDING|OBSERVED|SKIPPED|FAULT|EXPECTED|TIMING) (.+)")
-ON_DEMAND_IDS = frozenset({37, 38, 39, 233, 559, 1050, 1360, 1362}) | frozenset(range(514, 519)) | frozenset(range(570, 578)) | frozenset(range(580, 586)) | frozenset(range(1340, 1346))
+ON_DEMAND_IDS = frozenset({37, 38, 39, 233, 559, 1050, 1360, 1361, 1362}) | frozenset(range(514, 519)) | frozenset(range(570, 578)) | frozenset(range(580, 586)) | frozenset(range(1340, 1346))
 ON_DEMAND_IDS |= frozenset({417}) | frozenset(range(412, 416)) | frozenset(range(824, 854))
 ROM_PROBE_IDS = range(1400, 1511)
 EXPANSION_IDS = frozenset({387, 389, 390, 391, 858, 1035, 1036, 1037, 1044, 1045, 1047,

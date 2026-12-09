@@ -8,6 +8,7 @@
 #define ACCU_EXPANSION_CPU_PAGE 0x335000
 #define ACCU_EXPANSION_FIXTURE_BASE 0x3b6000
 #define ACCU_PROBE_PACKET_OFFSET 0xc0000
+#define ACCU_INDEX_SPACING_RUNNER_OFFSET 0x1c000
 
 #ifndef __ASSEMBLER__
 #include <stddef.h>
@@ -221,6 +222,7 @@ enum {
     ACCU_refill_runner_OFFSET = 0x06e00, ACCU_refill_runner_BYTES = 0x200,
     ACCU_reuse_ram_OFFSET = 0x1e000, ACCU_reuse_ram_BYTES = 0x12130,
     ACCU_dcache_scratch_OFFSET = 0x1a000, ACCU_dcache_scratch_BYTES = 0x2000,
+    ACCU_index_spacing_runner_OFFSET = ACCU_INDEX_SPACING_RUNNER_OFFSET, ACCU_index_spacing_runner_BYTES = 0x400,
     ACCU_dcache_index_sample_OFFSET = 0x1c778, ACCU_dcache_index_sample_BYTES = 0x84,
 };
 
