@@ -1028,9 +1028,12 @@ launch windows. The worker, its IRQ handler and the exception
 vector occupy disjoint I-cache indices while the timing code runs.
 
 The ROM checks the raw interrupt, ACK, return PC, cache residency,
-payload, live AI control and work timing. `tools/check_sp_resume.py`
-reports the ACK-to-work delay and the phase-matched cold-minus-primed
-and queued-minus-idle measurements.
+payload and live AI control. Cache preloading precedes SP release.
+Each primed worker must take 2,646 CPU clocks. Each eight-seed
+cold cohort scores a median at 3,733–3,734 CPU clocks for the same
+visit, audio state and launch window. The raw packet retains
+individual stalls. `tools/check_sp_resume.py` reports ACK-to-work,
+cold-minus-primed and queued-minus-idle measurements.
 
 ## D-cache index writeback and invalidate timing
 
