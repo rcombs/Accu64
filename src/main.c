@@ -98,6 +98,8 @@ static bool usb_available, isviewer_available;
 static bool pads_running;
 static bool fast_mode;
 static bool choosing_set;
+static const surface_t *presented_screen;
+static bool screenshot_pending;
 enum test_set { TEST_SET_DEFAULT, TEST_SET_FAST, TEST_SET_COUNT };
 static enum test_set selected_set;
 static const char *const test_sets[TEST_SET_COUNT] = {
@@ -268,6 +270,7 @@ static void clear_idle_pi_interrupt(void)
 
 static void init_display(void)
 {
+    presented_screen = NULL;
     unsigned framebuffers = get_memory_size() <= ACCU_BASE_RAM_BYTES ? 1 : 2;
     display_init(RESOLUTION_320x240, DEPTH_16_BPP, framebuffers, GAMMA_NONE, FILTERS_RESAMPLE);
 }
@@ -1069,7 +1072,6 @@ static void render(surface_t *screen)
         draw_button(screen, &style, 10, 145, "A", "Run");
         draw_button(screen, &style, 74, 145, "B", "Back");
         draw_button(screen, &style, 10, 156, "D-pad", "Select");
-        display_show(screen);
         return;
     }
     char text[48];
@@ -1082,7 +1084,6 @@ static void render(surface_t *screen)
             draw_photo_packet(screen, page);
         else
             draw_summary(screen, &style);
-        display_show(screen);
         return;
     }
     draw_text(screen, &style, 10, 10, style.label, "Accu64   RESULTS");
@@ -1090,7 +1091,6 @@ static void render(surface_t *screen)
     draw_text(screen, &style, 146, 10, style.value, text);
     if (photo_mode) {
         draw_photo_packet(screen, page);
-        display_show(screen);
         return;
     }
     if (detail) {
@@ -1128,7 +1128,6 @@ static void render(surface_t *screen)
     draw_button(screen, &style, 10, 167, "C-right", "Photo mode");
     draw_button(screen, &style, 170, 167, "C-left", "Test sets");
     draw_packet(screen, accu_export.page[page]);
-    display_show(screen);
 }
 
 static void rerun(unsigned index)
@@ -1271,9 +1270,27 @@ static void shuffle_tests(uint32_t seed, bool by_overlay)
     assert(count == row_count);
 }
 
+static __attribute__((noinline)) void usb_screenshot(void)
+{
+    screenshot_pending = false;
+    const surface_t *screen = presented_screen;
+    if (!screen || surface_get_format(screen) != FMT_RGBA16 ||
+            screen->stride != screen->width * sizeof(uint16_t)) {
+        static const char error[] = "ACCU64/1 ERROR no packed RGBA16 framebuffer\n";
+        usb_write(DATATYPE_TEXT, error, sizeof error - 1);
+        return;
+    }
+
+    /* Standard USB screenshot metadata: datatype, bytes per pixel, width, height. */
+    const uint32_t header[] = {DATATYPE_SCREENSHOT, sizeof(uint16_t), screen->width, screen->height};
+    usb_write(DATATYPE_HEADER, header, sizeof header);
+    if (!usb_timedout())
+        usb_write(DATATYPE_SCREENSHOT, screen->buffer, screen->stride * screen->height);
+}
+
 static bool usb_command(void)
 {
-    if (!usb_available)
+    if (!usb_available || screenshot_pending)
         return false;
     unsigned long header = usb_poll();
     if (!header)
@@ -1342,6 +1359,8 @@ static bool usb_command(void)
         return true;
     } else if (!strcmp(command, "REPORT")) {
         publish();
+    } else if (!strcmp(command, "SCREENSHOT")) {
+        screenshot_pending = true;
     } else if (!strncmp(command, "RAW ", 4)) {
         const char *digits = command + 4;
         if (*digits >= '0' && *digits <= '9') {
@@ -1435,7 +1454,7 @@ static bool usb_command(void)
         static const char error[] = "ACCU64/1 ERROR unknown test\n";
         usb_write(DATATYPE_TEXT, error, sizeof error - 1);
     } else {
-        static const char error[] = "ACCU64/1 ERROR expected CONFIG, LIST, REPORT, ALL, FAST, SHUFFLE [OVERLAYS] seed, SHOW id, RAW id or RUN id [hex parameter]\n";
+        static const char error[] = "ACCU64/1 ERROR expected CONFIG, LIST, REPORT, SCREENSHOT, ALL, FAST, SHUFFLE [OVERLAYS] seed, SHOW id, RAW id or RUN id [hex parameter]\n";
         usb_write(DATATYPE_TEXT, error, sizeof error - 1);
     }
     return false;
@@ -1614,7 +1633,8 @@ int main(void)
         }
         uint32_t now = TICKS_READ();
         uint32_t page_ms = show_summary ? SUMMARY_MS : PAGE_MS;
-        if (rotating && !redraw && (uint32_t)(now - last_page_change) >= TICKS_FROM_MS(page_ms)) {
+        if (rotating && !redraw && !screenshot_pending &&
+                (uint32_t)(now - last_page_change) >= TICKS_FROM_MS(page_ms)) {
             if (show_summary)
                 show_summary = false;
             else
@@ -1628,8 +1648,14 @@ int main(void)
                 last_page_change = now;
                 redraw = false;
                 render(screen);
+                display_show(screen);
+                presented_screen = screen;
             }
         }
+        /* Finish a pending redraw before sending its pixels, including after
+         * a test that reopened the display or a USB SHOW command. */
+        if (screenshot_pending && !redraw)
+            usb_screenshot();
         /* Keep polling while the display has no free framebuffer. */
         wait_ms(12);
     }
