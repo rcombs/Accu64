@@ -795,6 +795,78 @@ with the exact `D44CA16D/73817381/03870381` tuple. The archive
 retains both baseline and candidate receipts and the independent
 #1507 profile packets.
 
+## CPU posted stores at matched DPC phases
+
+ID 1514 completed 216 visits on each of two direct SummerCart64
+NTSC boots with an Expansion Pak, four neutral controllers, and
+libdragon `e356bf3f56f7`. The measured power-off intervals were
+30.720 and 30.703 seconds. The high NOP range is
+`A70700→A74700` and the ordinary mapped FullSync starts at `274700`.
+Both console runs retained the writes, half-phase witnesses,
+cursor and status brackets, and final data and interrupt checks.
+[Fixture and decoder](../rdp.md#cpu-posted-stores-at-matched-dpc-phases)
+
+Pairs match the START and END apertures, the derived CPU/RCP
+phase and the END-relative opening, and the sampled before/after
+CURRENT and STATUS. These are device register observations.
+There were seven equal-service odd-SYNC pairs on boot A and
+15 on boot B. The table shows the common opening-cursor groups.
+
+| Capture | SYNC CPU clocks | Half 0 / half 1 Count | CURRENT before / after, relative to START | STATUS before / after |
+| --- | ---: | ---: | --- | --- |
+| N64 A and B | 91 | 45 / 46 | `+880 / +BC0` | `1A8 / 1A8` |
+| N64 A and B | 93 | 46 / 47 | `+880 / +BC0` | `1A8 / 1A8` |
+| Selected and staged ares | 83 | 41 / 42 | `+880 / +B80` | `1A8 / 1E8` |
+| Selected and staged ares | 89 | 44 / 45 | `+880 / +BD0` | `1A8 / 1E8` |
+
+The other console odd pairs took 85 and 87 CPU clocks from
+`+7E0` with STATUS `1E8` to `+B20` with STATUS `1A8`.
+The measured half-1 minus half-0 difference was +1 Count in
+every odd pair above. The earlier seed slot produces half 1
+on the console and half 0 on both native builds. The decoder
+retains the observed half and seed slot separately. The console
+common-cursor groups opened 1,210–1,211 clocks after the first
+Count read before END. The native common-cursor groups opened
+at 1,207 clocks. Their closing cursor and status differ from
+the physical groups. The console active sweep spans 31–85
+Count across all visits. The score uses the equal-service
+half-phase contrast and the raw packet retains the absolute
+timing and the unequal-service visits.
+
+Selected ares `d0cab4d…` under lock `46208f04…` and staged ares
+`629d3d4…` both completed 216 visits, with the same 82 matched
+odd pairs and the same cursor and timing groups in the table.
+The captures used the scoped command/export hook with sealed
+device objects. The historical `9a005c5f…` ROM remains a separate
+holdout. The 41/42 half-phase effect can be reproduced here
+without changing the boot path or the DPC offer within a pair.
+
+The first integration build moved a shared claim helper out of
+the LoadBlock overlay, shifting the #1464 completion sampler
+from `80084320` to `800842C0`. That build repeatedly missed the
+#1464 schedule check on console. The fixture now uses the
+separate existing claims, restoring the LoadBlock overlay's
+original membership and timed addresses. Both final boots
+passed #1464, and its targeted capture passed the independent
+packet checks.
+
+Rebuilt main `a69f5e8` passed its full cold batch and targeted
+#1431 and #1464 controls. Boot B of the candidate matched all
+1,071 existing outcomes through startup, two warm ALL batches
+and three shuffles. ID 1514 is one additional on-demand row.
+Boot A of the identical ROM reproduced #1431's documented
+16-arm failure. The copied #1431 observer remains byte-identical
+and linked at its original address. The archive retains both
+boot histories and the scoped #1431 pass from boot B.
+
+| ROM or raw packet | SHA-256 |
+| --- | --- |
+| Qualification ROM and archive | `b7f434c100f4a0d73b36262091066b327340067445bd1031199484a40d8f0ba5` |
+| Console packet A | `24d38b4641329632c0d6a65544861d85463723fcc2384ae5b686c27e0a531129` |
+| Console packet B | `e78c1d0e8c5c289b5ea4fddd1226ccf678e14c9df60ff894676d61066d75751e` |
+| Selected ares packet | `e9ec05a80c09e6f9d505b9dd362b741b7755858fce189944d6c1f0aa05296009` |
+| Staged ares packet | `d7c38de9b60724b57797c16c8d1ff2cd6512ff4dbddf613f5df82770d1306177` |
+
 ## Paced DPC cursor visits and in-flight surfaces
 
 Two independent cold NTSC N64 boots used SummerCart64 direct boot,
