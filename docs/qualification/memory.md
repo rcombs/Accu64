@@ -955,6 +955,38 @@ sequence with two `ALL` runs, then `SHUFFLE 1`,
 changed outcomes, zero failures and zero unexpected skips.
 #381 retained nine yield-tail observations in every report.
 
+##### ROM scoring after the cartridge rebase
+
+The ROM now rejects a mismatched initial VI register snapshot before
+measuring an arm, and checks the nominal phase and bracket ordering
+in the arm's Count and dwell guards. The packet decoder accepts
+captured failures for diagnosis and reports the ROM's failure mask.
+The ROM packager and overlay loader use the same 4 MiB size. The
+cartridge write probe at `0x100f00` and overlay directory at `0x101000`
+keep their file offsets. The initial 4 MiB pilot booted but skipped
+the suite when the directory exceeded the loader's old fixed 1 MiB
+limit. Its USB transcript is retained with the qualification.
+
+The original NTSC N64 used direct SummerCart64 boot, the Expansion
+Pak, the same isolated 4 Kbit EEPROM image, and four neutral
+controller responders. The clean cold and warm baseline was
+`977ee21`, ROM SHA-256
+`bfc1ad305a128e2d0bcbc43dd85423e4d9e29feea2b5b24167658134a34ee862`.
+The candidate at `0162393` used ROM SHA-256
+`5afa09a743599a5f51000f3f993f01b632b78a7dc192671ae627d27c63a63c96`.
+
+The candidate had 1,065 rows in each report. The cold startup, two
+warm `ALL` runs and the `1`, `3735928559`, `1` shuffles had identical
+verdicts and no failures or unexpected skips. All 1,064 shared
+verdicts matched the base. Test #1292 matched throughout and #381
+retained nine yield-tail records per batch.
+
+`RUN 1509` reported `MATCH` with 72 completed arms and 18 matched
+cohorts. The passing-window first-load contrast was +3 to +5 Count
+for the single load and +3 to +4 for the ring. `RUN 1473 ring` matched.
+The archive keyed by the candidate ROM hash contains the raw
+captures, packet decodes and comparisons.
+
 ### Cached-store crossing with H_START closed
 
 Standalone ROM
