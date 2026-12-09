@@ -62,9 +62,17 @@ prepares the PIF for raw access after boot. On a runtime rerun the runner
 suspends the VI Joypad producer before the same queue-drain transaction.
 Each test masks MI.SI, acknowledges its own transactions and restores
 the PIF RAM bytes, SI_DRAM_ADDR and interrupt mask when the device drains.
+SI cleanup also configures an empty Joybus channel list. A 64-byte SI
+read executes the currently configured channels even if the PIF command
+byte in RAM is zero. Cleanup configures an empty packet, then restores
+the saved bytes with the configure bit clear. The second upload also
+restores the last written word visible through unused SI offset
+`0x08`. SI contention cases such as ID 867 establish that idle
+configuration before performing their own reads.
 Joypad prepares its own packet when it resumes. A device stuck busy
 stays masked so a late raw-test interrupt cannot reach the SDK's idle
 handler.
+
 ## Controller detection and PIF replies
 
 The controller tests re-identify their selected ports each time they run.
@@ -940,8 +948,19 @@ Count. The timing observations apply when the cartridge identifies as
 | 589 | One eight-byte read, from the write-DMA issue through the read-DMA interrupt. |
 | 590 | One eight-byte writeback of the original bytes, from write-DMA issue through the poll that sees ready. A readback verifies the original bytes afterward. |
 
-Without a recognized EEPROM, tests 589 and 590 skip with reason
-`0x02000000`.
+Tests 589 and 590 skip with reason `0x02000000` when a completed
+STATUS exchange returns an unrecognized device type.
+
+The initial STATUS failure word includes the original PIF
+receive header in bits 8–15. Bits 16–17 identify an SI DMA failure
+(`0x10000`), a completed exchange with no reply (`0x20000`), or another
+receive-header error (`0x30000`). On a no-reply result, one read-only
+STATUS retry sets `0x40000` if a recognized EEPROM answers. The ROM still
+reports the first request as `DIFFERENT` and stops before attempting a
+write. For example, `0x68301` records an initial `0x83` header followed
+by a recognized reply. In #590, `0x101`, `0x201`, and `0x301` report
+failure reading the original block, polling readiness after the write,
+and reading the block back, respectively.
 
 ## Cartridge EEPROM write timing
 
