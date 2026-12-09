@@ -2,6 +2,64 @@
 
 [Qualification overview](../qualification.md) · [Test documentation](../memory.md)
 
+## Short indexed writeback admission spacing
+
+The archived #1361 prototype and an exact-ROM replay both showed the
+16-dirty zero-gap penalty at +90 to +91 Count with H_START zero.
+The first fixed-runner port measured +93 to +95 Count. Restoring the
+original fill order and timed instruction-cache indices did not restore
+the old value. Absolute issue timings remain available in the raw
+packet.
+
+The ROM scores the phase-matched response to inserted NOPs for the
+16-index clean and dirty cases. Clean issue grows from the zero-gap
+visit by the inserted clocks, rounded to Count with one Count of
+quantization. For 16 dirty lines, gaps through eight clocks stayed
+within six Count of the zero-gap duration. At the 16-clock gap, dirty
+issue grew by 57 to 62 Count with H_START zero and 26 to 40 Count with
+visible scanout. The ROM checks those changes with separate ranges per
+case. It also checks the two-dirty issue cost, the blank 16-clock
+recovery control and the ordered-access and final-SYNC contrasts.
+The first phase-matched ROM used a lower bound of 27 Count for the
+visible 16-clock response. Its second invocation reported 26 Count
+from issue durations of 184 and 210 Count at matching phases, which
+sets the lower bound. The updated scorer accepted all twelve prior
+original-console packets and rejected the timing in both archived
+emulator packets.
+
+ROM `5a37b47f368c1385c8f69ad8286d90b070ddd4b4a340fc0cfc86de8811e62ed0`
+used libdragon `e356bf3f56f7` on the original NTSC N64 with Expansion
+Pak, direct SummerCart64 USB and four neutral controller responders.
+It reported `MATCH` on four consecutive `RUN 1361` invocations.
+Each capture contains 160 completed arms and 80 phase-matched
+clean/dirty pairs.
+
+The gate compared main `c3c8e2a` and the port through startup, two warm
+`ALL` batches and `SHUFFLE 1`, `SHUFFLE 3735928559` and `SHUFFLE 1`.
+A final `ALL` followed the targeted runs on the port. #381 matched
+and produced all nine trace rows in every full batch. #1431 was the
+only changed existing verdict. It reported `DIFFERENT 2` on all seven
+full batches on the port. All six baseline batches matched #1431.
+
+Separate cold, warm and targeted replays of both exact ROMs reproduced
+the mismatch. Both #1431 packets from each ROM completed all 20 arms
+with clean setup, data and guards. The candidate's held-linear and
+live-linear successor openings were about 2,500 Count later than
+main. The following retirement intervals still matched.
+
+A three-instruction diagnostic restored the baseline stack cache
+indices in the candidate and recovered #1431 on startup, warm and
+both targeted runs. Moving the main ROM's #1431 stack by 24 bytes
+did not reproduce the timing shift. A separate candidate diagnostic
+that changed only the displayed revision and header checksum also
+passed #1431. These controls leave the trigger unresolved. The exact
+candidate's #1431 regression blocks the full-suite gate.
+
+The archive for `5a37b47f` retains the exact ROMs, full USB reports,
+per-ID comparison, #1361 packets and #1431 diagnostic packets.
+
+[Fixture and decoder](../memory.md#short-indexed-writeback-admission-spacing)
+
 ## Indexed D-cache writeback placement and ordered reads
 
 ROM `70e9981b58b3ee8a27bdcd1f7d2cf103bec372d41e13a86d25e5e62155f2962d`
