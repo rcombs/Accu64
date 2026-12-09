@@ -628,8 +628,13 @@ static bool measure_first(struct first_trial *t, bool freeze)
      * the 10-qword state without observing it directly. */
     const struct sample *pair = t->first_retry.ticks.hi ? &t->first_retry : &first->after;
     const bool first_pair = first_extension_pair(pair, r->from, first->write.lo);
+    /* The prefix retry can reach the later cursor with CBUF_READY and
+     * START_GCLK still set. Grade the bracket after measurement. */
+    const bool later_ready = pair->current == r->from + 0x118 && pair->status == 0x1e8 &&
+                             pair->ticks.lo - first->write.lo >= 128 &&
+                             pair->ticks.hi - first->write.lo <= 208;
     const bool skipped_pair = t->first_retry.ticks.hi &&
-                              first_extension_later_pair(pair, r->from, first->write.lo);
+                              (first_extension_later_pair(pair, r->from, first->write.lo) || later_ready);
     if ((!first_pair && !skipped_pair) || pair->end != first->end || (pair->mi & MI_DP))
         r->failed |= FIRST_PAIR;
     if (!(successor->after.status & COMMAND_BUSY) ||
