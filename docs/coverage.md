@@ -157,6 +157,7 @@ until it has been run under those conditions.
 | 1507 | [Mapped NOP fetch during a single SP read](rdp.md#mapped-nop-fetch-during-a-single-sp-read) | Phase-relative END, single/repeated/parked SP, separate CURRENT, cursor, LEN and DMEM tags, with raw DP and SP ACK controls |
 | 1508 (on demand) | [Incoming SP DMA response without cache work](rsp.md#incoming-sp-dma-response-without-cache-work) | Single RSP BUSY, cursor, RD_LEN or DMEM samples at fixed instruction gaps, no-DMA and no-read shams and halted-RSP CPU offers |
 | 1509 (on demand) | [Equal-dwell VI origin and vertical window](memory.md#equal-dwell-vi-origin-and-vertical-window) | Same-page prime and matched single KSEG1 LW, ring and sham cuts across two VI origins and vertical windows |
+| 1510 (on demand) | [Final-row publication after second yield](rdp.md#final-row-publication-after-a-live-second-yield-handoff) | Distinct MI, CURRENT, color and depth visits across wrapped and linear RDP lists |
 
 The research regression registry covers many additional behaviors. Its cases
 include exact-engine launchers, raw archive validation, destructive or

@@ -2392,6 +2392,54 @@ eligible comparisons. The normal functional result and
 
 [Console qualification](qualification/graphics-scheduling.md#transient-depth-at-matched-current)
 
+#### Final-row publication after a live second-yield handoff
+
+`RUN 1510` extends the #1475 producer and fixed SIG0/audio schedule.
+Two real graphics yields and two independent audio completions precede
+final SP. At that point the wrapped arm still reads upper CURRENT
+with both successor latches pending. The linear arm has extended
+the same command bytes monotonically. The upper range contains
+176 shaded-Z groups in the large arm or 32 in the shorter control.
+The two extents share the same 13,832-byte successor, including one
+terminal FullSync. The large arm requires 32–55 KiB of combined
+unread work at final SP. The list, shaded render results and
+guard hashes match across layouts within each extent.
+
+The launch is at halfline 192 in the original visible NTSC
+320×240 RGBA16 configuration, using the same scanout buffer as #1475
+and an idle AI DMA queue. The last successor triangle alone touches
+the observed color and depth at row 123, column 102. An acknowledged
+prime initializes both to sentinels. The CPU verifies the sentinel
+before the producer and reads the final value after completion.
+
+After final SP, reciprocal visits sample one of CURRENT, uncached color,
+uncached depth, or MI alone at the same requested cadence. Each observer
+retains the last negative and first positive sample and its raw MI values.
+The cursor visit also records the first observed successor aperture and
+status. All visits independently bracket the first raw MI.DP, a separate
+pre-ACK read and the ACK itself. The MI-only visit provides a control for
+the repeated reads. Surface publication is the visibility of the selected
+word at this CPU aperture.
+
+The ROM checks SP command windows, interrupt and ACK ordering, ownership,
+and the rendered marker and guards. The cursor visit requires terminal
+CURRENT before the raw MI.DP bracket. A surface visit fails if it still
+reads the sentinel after observing raw MI.DP. A surface change and MI.DP
+assertion within one sample leave their order unresolved. The ROM also
+requires the DP delay brackets to separate the large list from the short
+control and either surface observer from MI alone. Use the `RUN 1510`
+result row for the verdict.
+
+Send `RAW 1510` after the run. The version 7 decoder exports the raw
+traces, signed intervals from final SP, observer-versus-MI-only and
+wrapped-minus-linear contrasts, and absolute received values. The
+original small and early-depth visits remain available under their
+existing IDs.
+
+```sh
+python3 -B tools/check_rdp_second_yield.py report.bin --json decoded.json
+```
+
 #### Reciprocal scanout origin at matched CURRENT
 
 Use ID 1476 for the VI_ORIGIN contrast.
