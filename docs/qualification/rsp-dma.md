@@ -730,6 +730,28 @@ per-generation comparisons are in
 
 [Fixture and decoder](../rsp.md#incoming-sp-dma-response-without-cache-work)
 
+### Rebase onto `4e3e613`
+
+The `4e3e613` baseline and `1047eaa` candidate ran on an original NTSC
+N64 with an Expansion Pak, direct SummerCart64 boot, four neutral
+controller ports and 5.025 seconds powered off. A USB capture lost part
+of the first baseline cold report. The comparison uses a complete cold
+report from a separate boot of the same ROM and the complete warm
+report from the first boot.
+
+The candidate cold suite, warm `ALL`, and warm `ALL` after `RUN 1508`
+matched all 1,050 existing outcomes. Each default report logged the
+expected on-demand skip for #1508 and all nine #381 yield-tail records.
+There were zero unexpected skips or other regression flags. `RUN 1508`
+matched in the ROM, and the packet decoder verified all 672 arms with
+zero errors.
+
+The #1508 packet SHA-256 was
+`e7e0cdadb736541d22f16dc6812005768bd71c6327c4c3e778ca00a8634b292e`.
+The baseline and candidate ROMs, USB captures and per-ID comparisons
+are archived in
+`Accu64Validation/runs/508d661e09f454af860debfda9414575cf654f98d81535f5683114afd2076a11/`.
+
 ## Queued SP DMA address rewrites
 
 Two independent cold NTSC N64 boots with an Expansion Pak and
