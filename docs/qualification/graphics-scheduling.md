@@ -445,6 +445,60 @@ transcripts. The exact failed EEPROM exchange was not captured.
 
 [Fixture and decoder](../rdp.md#final-row-publication-after-a-live-second-yield-handoff)
 
+##### Requalification after SI isolation
+
+The rebased candidate `18829c6` and main `e06dfdc` used the pinned
+libdragon `e356bf3f56f7`, default build settings and an empty batch
+skip list. Independent cold boots used the original NTSC N64, an
+Expansion Pak, direct SummerCart64 launch, four neutral ports and the
+same isolated 4 Kbit EEPROM image.
+
+| ROM | SHA-256 |
+| --- | --- |
+| Main | `1c858d400939e187f5f5b443e4566419ad686dab909a156c8dd67471a4c33d3a` |
+| Candidate | `1fd641017435c5a253e500718c51977790e6349bcb0c34f9d75fe682049db25c` |
+| Explicit archived-order diagnostic with isolated stack | `d7532118f812d2e2ac3b1e0531418f73d93b0b8a9b457e1f2e9c3b169f3b684d` |
+
+All 1,065 existing outcomes matched main in the candidate's cold
+batch, both warm `ALL` batches and all three shuffled batches. Each
+batch retained nine #381 yield-tail observations. #1510 had its
+planned on-demand skip.
+
+The live `LIST` catalogs and the ROM's shuffle algorithm confirmed all
+1,066 positions of the candidate's `SHUFFLE 3735928559` against the
+archived failing order. The following are one-based positions.
+
+| Registry | #525 | #867 | #590 |
+| --- | ---: | ---: | ---: |
+| Current main | 634 | 1023 | 868 |
+| Candidate and archived order | 26 | 35 | 48 |
+
+#590 completed its writeback at 78,171 Count on the exact candidate
+both in the historical shuffle after the warm batches and when the
+same order was the first batch from the startup prompt. The explicit
+diagnostic replay resolved and logged each of the 1,066 archived IDs
+before dispatch and completed #590 at 78,183 Count. Both supplemental
+full batches matched all 1,065 existing outcomes. The
+[SI isolation fix](si.md#joybus-state-isolation-and-eeprom-first-miss-reporting)
+covers the #525 → #867 interaction responsible for the earlier failure.
+
+The first diagnostic, ROM `60da180b…`, reproduced #1153
+`DIFFERENT 0x29c0` from the startup prompt and the runtime menu.
+Its inlined order-validation buffer increased the runner's stack
+frame by 1,048 bytes and moved the #1153 schedule table from
+`807f84f0` to `807f80e0`. Moving that diagnostic helper out of
+line restored the table address and #1153 passed. The exact candidate
+passed #1153 in both historical-order runs. Stock main passed
+`RUN 1153` from the startup prompt. The original diagnostic
+failures remain in the archive.
+
+On both the post-suite visit and a separate cold boot, #1510 matched
+all 32 arms with failure mask zero, #1475 matched all 46 arms and
+#1477 Z-mode matched all 96 arms. The validation archive under the
+candidate SHA-256 retains the exact ROMs, full USB transcripts, both
+sets of raw packets, live catalogs, order evidence and the host
+suite. The host suite ran 96 cases, with three skips and no failures.
+
 #### START_GCLK at matched CURRENT
 
 The host decoder rechecked the archived cold `4f59c675`
