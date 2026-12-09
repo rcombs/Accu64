@@ -28,7 +28,14 @@ REPEAT_PROGRESS = [
     for age, observers in ((192, OBSERVERS), (704, OBSERVERS[3:]))
     for observer in observers
 ]
-VISIT_KINDS = ("fetch", "milestone", "repeat_progress")
+REPEAT_INTERMEDIATE = [
+    ("repeat_intermediate", "repeated", observer, 192, 192 + age)
+    for age, observer in product((128, 256), ("status", "rounds"))
+] + [("repeat_intermediate", "parked", "current", 192, 576)] + [
+    ("repeat_intermediate", "repeated", observer, 192, 576)
+    for observer in (*OBSERVERS[:4], "rounds")
+]
+VISIT_KINDS = ("fetch", "milestone", "repeat_progress", "repeat_intermediate")
 
 
 def diff(a, b):
@@ -52,14 +59,21 @@ def decode(raw):
         raise ValueError(f"Invalid mapped SP packet size or magic ({len(raw)} bytes)")
     (_, version, ready, failed, complete, count, source, start, prefix, end,
      origin, control, vertical, line, launch, followup) = HEADER.unpack_from(raw)
-    if version not in (2, 3):
+    if version not in (2, 3, 4):
         raise ValueError(f"Unsupported mapped SP packet version {version}")
-    visits = ARMS + REPEAT_PROGRESS if version == 3 else ARMS
+    visits = ARMS.copy()
+    if version >= 3:
+        visits.extend(REPEAT_PROGRESS)
+    if version >= 4:
+        visits.extend(REPEAT_INTERMEDIATE)
     expected_rows = 4 * len(visits)
     if len(raw) != HEADER.size + expected_rows * ROW.size:
         raise ValueError(f"Invalid mapped SP packet size ({len(raw)} bytes)")
     words = list(ROW.iter_unpack(raw[HEADER.size:]))
-    timing_score = failed & (2 | 4 | 0x200 | 0x400)
+    timing_bits = 2 | 4 | 0x200 | 0x400
+    if version >= 4:
+        timing_bits |= 0x800 | 0x1000
+    timing_score = failed & timing_bits
     if (ready, failed & ~timing_score, complete, count) != (1, 0, expected_rows, expected_rows):
         failures = [(r[0], hex(r[1])) for r in words if r[1]]
         raise ValueError(f"Guest failure {failed:#x}, {complete}/{count} complete: {failures[:12]}")
@@ -149,12 +163,14 @@ def matched_apertures(a, b):
 
 def contrasts(rows):
     index = {(r["visit"], r["scanout"], r["planned_end_minus_release"], r["planned_tap_minus_end"], r["traffic"]): r
-             for r in rows if r["kind"] == "fetch" and r["observer"] == "current"}
+             for r in rows if r["kind"] in ("fetch", "repeat_intermediate") and r["observer"] == "current"}
     for key, parked in index.items():
         if key[-1] != "parked":
             continue
         for mode in ("single", "repeated"):
-            active = index[key[:-1] + (mode,)]
+            active = index.get(key[:-1] + (mode,))
+            if active is None:
+                continue
             matched = matched_apertures(active, parked)
             yield dict(visit=key[0], scanout=key[1], planned_end_minus_release=key[2],
                        planned_tap_minus_end=key[3], traffic=mode, matched=matched,
@@ -193,11 +209,12 @@ def repeated_progress(rows):
     groups = {}
     for row in rows:
         age = row["planned_tap_minus_end"]
-        if (row["traffic"] == "repeated" and row["planned_end_minus_release"] == 192
-                and age in (0, 512)):
+        if row["traffic"] == "repeated" and row["planned_end_minus_release"] == 192:
             key = row["visit"], row["scanout"], age
             groups.setdefault(key, {})[row["observer"]] = row
     for (visit, gate, age), observers in groups.items():
+        if "rounds" not in observers:
+            continue
         current = observers["current"]
         yield dict(visit=visit, scanout=gate, planned_tap_minus_end=age,
                    fetched_bytes=current["fetched_bytes"],

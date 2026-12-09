@@ -17,16 +17,20 @@ enum {
 };
 enum traffic { PARKED, SINGLE, REPEATED, TRAFFIC };
 enum observer { CURRENT, DRAM, LEN, STATUS, TAG128, TAG256, TAG320, ROUNDS, OBSERVERS };
-enum visit_kind { FETCH, MILESTONE, REPEAT_PROGRESS };
+enum visit_kind { FETCH, MILESTONE, REPEAT_PROGRESS, REPEAT_INTERMEDIATE };
 enum { VISITS = 2, MODES = 2, PHASES = 4, CUTS = 3, FETCH_OBSERVERS = 3, MILESTONES = 18,
        FETCH_ARMS = TRAFFIC * PHASES * CUTS * FETCH_OBSERVERS,
        MILESTONE_ARMS = MILESTONES * ROUNDS,
        REPEAT_END_PHASE = 192, REPEAT_FETCH_AGE = 512,
        REPEAT_ARMS = OBSERVERS + (OBSERVERS - FETCH_OBSERVERS),
-       ARMS = FETCH_ARMS + MILESTONE_ARMS + REPEAT_ARMS,
+       EARLY_INTERMEDIATE_ARMS = 4, MID_FETCH_AGE = 384,
+       INTERMEDIATE_ARMS = EARLY_INTERMEDIATE_ARMS + 1 + FETCH_OBSERVERS + 2,
+       INTERMEDIATE_FIRST = FETCH_ARMS + MILESTONE_ARMS + REPEAT_ARMS,
+       ARMS = INTERMEDIATE_FIRST + INTERMEDIATE_ARMS,
        ROWS = VISITS * MODES * ARMS };
 enum { BAD_SETUP = 1, BAD_BEAM = 2, BAD_CLOCK = 4, BAD_PREFIX = 8, BAD_DP = 16,
-       BAD_SP = 32, BAD_SOURCE = 64, BAD_PAYLOAD = 128, BAD_COMMANDS = 256, BAD_FETCH_PHASE = 512, BAD_SP_PHASE = 1024 };
+       BAD_SP = 32, BAD_SOURCE = 64, BAD_PAYLOAD = 128, BAD_COMMANDS = 256,
+       BAD_FETCH_PHASE = 512, BAD_SP_PHASE = 1024, BAD_REPEAT_ROUNDS = 2048, BAD_REPEAT_FETCH = 4096 };
 enum { EVENT_RELEASE, EVENT_END, EVENT_TAP, EVENTS };
 enum { SP_INTERRUPTED = SP_STATUS_HALTED | SP_STATUS_BROKE,
        SP_PENDING = SP_STATUS_DMA_BUSY | SP_STATUS_DMA_FULL, SP_LOW = SP_INTERRUPTED | SP_PENDING };
@@ -342,7 +346,7 @@ static void select_arm(struct trial *r, unsigned step)
         r->observer = step % ROUNDS;
         r->end_phase = -96;
         r->tap_phase = milestone_cuts[step / ROUNDS];
-    } else {
+    } else if (step < INTERMEDIATE_FIRST) {
         step -= FETCH_ARMS + MILESTONE_ARMS;
         r->kind = REPEAT_PROGRESS;
         r->mode = REPEATED;
@@ -353,6 +357,27 @@ static void select_arm(struct trial *r, unsigned step)
         if (step >= OBSERVERS) {
             r->tap_phase += REPEAT_FETCH_AGE;
             r->observer = step - OBSERVERS + FETCH_OBSERVERS;
+        }
+    } else {
+        step -= INTERMEDIATE_FIRST;
+        r->kind = REPEAT_INTERMEDIATE;
+        r->end_phase = REPEAT_END_PHASE;
+        r->mode = REPEATED;
+        /* FETCH already supplies CURRENT, DRAM_ADDR and RD_LEN at +128
+         * and +256. Add single-read STATUS and loop counter visits. */
+        if (step < EARLY_INTERMEDIATE_ARMS) {
+            r->tap_phase = REPEAT_END_PHASE + fetch_cuts[step / 2];
+            r->observer = step & 1 ? ROUNDS : STATUS;
+        } else {
+            step -= EARLY_INTERMEDIATE_ARMS;
+            r->tap_phase = REPEAT_END_PHASE + MID_FETCH_AGE;
+            if (step == 0) {
+                r->mode = PARKED;
+                r->observer = CURRENT;
+            } else {
+                --step;
+                r->observer = step <= STATUS ? step : ROUNDS;
+            }
         }
     }
 }
@@ -373,11 +398,16 @@ static bool matched(const struct trial *a, const struct trial *b)
            intersect(a->tap.count, a->first_end.count, b->tap.count, b->first_end.count);
 }
 
+static const struct trial *arm_at(const struct trial *group, unsigned visit, unsigned index)
+{
+    return &group[visit ? ARMS - 1 - index : index];
+}
+
 static const struct trial *fetch_row(const struct trial *group, unsigned visit,
                                      unsigned mode, unsigned phase, unsigned cut)
 {
     const unsigned index = (((mode * PHASES + phase) * CUTS + cut) * FETCH_OBSERVERS) + CURRENT;
-    return &group[visit ? ARMS - 1 - index : index];
+    return arm_at(group, visit, index);
 }
 
 __attribute__((noinline)) static unsigned score_phase(const struct trial *group, unsigned visit,
@@ -418,6 +448,46 @@ __attribute__((noinline)) static unsigned score_phase(const struct trial *group,
     return failed;
 }
 
+/* The counter and CURRENT come from separately timed visits. Score
+ * each counter at its matched cut, and score fetch at +384 against a
+ * parked visit with the same END schedule. */
+__attribute__((noinline, section(".text.accu64.after_timing.mapped_sp")))
+static unsigned score_repeated(const struct report *p)
+{
+    static const unsigned max_rounds[MODES][3] = {{5, 7, 9}, {5, 6, 8}};
+    unsigned failed = 0;
+    for (unsigned base = 0; base < p->rows; base += ARMS) {
+        const struct trial *const group = &p->row[base];
+        const unsigned visit = group->visit;
+        const bool visible = group->horizontal != 0;
+        const unsigned parked_index = INTERMEDIATE_FIRST + EARLY_INTERMEDIATE_ARMS;
+        const struct trial *const parked = arm_at(group, visit, parked_index);
+        const struct trial *const active = arm_at(group, visit, parked_index + 1);
+        const int32_t lag = (int32_t)(active->tap.value - parked->tap.value);
+        if (!matched(active, parked))
+            failed |= BAD_CLOCK;
+        /* Cold captures put the +384 lag at -1040 blank and -936..-880
+         * visible. Allow one fetch step at the smaller visible margin. */
+        else if (lag > -800)
+            failed |= BAD_REPEAT_FETCH;
+
+        for (unsigned cut = 0; cut < 3; ++cut) {
+            const struct trial *const current = cut < 2 ? fetch_row(group, visit, REPEATED, 3, cut) : active;
+            const unsigned index = cut < 2 ? INTERMEDIATE_FIRST + 2 * cut + 1 : ARMS - 1;
+            const struct trial *const counter = arm_at(group, visit, index);
+            const unsigned completed = REPEATS - counter->tap.value;
+            const unsigned max = max_rounds[visible][cut];
+            /* The early visible read straddles the fourth/fifth round. */
+            const unsigned min = max - (visible && cut == 0);
+            if (!matched(counter, current))
+                failed |= BAD_CLOCK;
+            else if (completed < min || completed > max)
+                failed |= BAD_REPEAT_ROUNDS;
+        }
+    }
+    return failed;
+}
+
 static void test(struct accu_result *result)
 {
     if (get_tv_type() != TV_NTSC) {
@@ -455,7 +525,7 @@ static void test(struct accu_result *result)
     struct dmem_bw_video video;
     accu_dmem_bw_video(&video, true, false);
     p->magic = MAGIC;
-    p->version = 3;
+    p->version = 4;
     p->source = PhysicalAddr(source);
     p->start = PhysicalAddr(list);
     p->prefix_end = p->start + END_BYTES;
@@ -505,6 +575,8 @@ static void test(struct accu_result *result)
     }
 
 done:
+    if (p->complete == ROWS)
+        p->failed |= score_repeated(p);
     p->ready = 1;
     data_cache_hit_writeback(p, sizeof *p);
     accu_probe_capture(ACCU_RDP_MAPPED_SP_PHASE, p, sizeof *p);
