@@ -568,6 +568,55 @@ all allocated bytes apart from the displayed Git revision.
 
 [Fixture and decoder](../rdp.md#mapped-nop-fetch-during-a-single-sp-read)
 
+### Repeated SP progress at the two END cuts
+
+Two direct SummerCart64 cold boots of ROM
+`69346d6f61a50f97d74fe6b0ee914425821cb0579bd8ddd4cf525a670df5bfda`
+passed all 988 visits each. Both used an original NTSC N64 with an
+Expansion Pak, four neutral controllers, and the same isolated 4 Kbit
+EEPROM image as the `061abbd` baseline. The measured off intervals were
+30.702 and 30.689 seconds. Boot A measured #1507 after the repeatability
+batches, and boot B measured it after cold startup.
+
+At the END offer scheduled for release +192 Count, the CURRENT reads
+bracketed +5…+22 Count after the actual END and had fetched zero bytes.
+The separate DMEM counter reads closed 56 Count after END at most with
+H_START zero and 69 Count at most with visible scanout. All returned
+three completed SP reads. At the late cut, CURRENT bracketed
++510…+527 Count after END. The counter, cursor, LEN, STATUS and tag
+apertures all intersected the corresponding CURRENT aperture.
+
+| VI mode | Completed SP reads, early / late | Late CURRENT bytes fetched, boot A / B | Late SP_DRAM_ADDR offset, bytes | Late SP_RD_LEN |
+| --- | ---: | ---: | ---: | --- |
+| H_START zero | 3 / 11 | 640 / 640 | 256, 320 | `038`, `FF8` |
+| Visible | 3 / 10 | 320 / 560 | 0, 128, 256 | `038`, `138` |
+
+Late STATUS was `044` in both modes. All three tags were present at both
+cuts. The repeated-minus-parked CURRENT contrasts were −904 bytes with
+H_START zero and −1,224 or −984 bytes with visible scanout. Both visible
+visits agreed within each boot, while the completed-read counts agreed
+across the two boots. These were separate reads with finite brackets.
+The observations leave the cause of the visible cursor spread open.
+
+The two reference engines under lock `2f3fe7c4…` each passed all 988
+functional visits and fetched all 1,544 bytes by the late cut. Ares
+counted 3–4 and 16 completed reads at the two cuts. Its packet frontend
+limit was increased from 1,100 to 1,400 fields and the earlier 936-visit
+ROM replayed byte for byte as a control. Mupen counted all 64 completed
+reads at both cuts. The historical version 2 hardware packets still
+pass the strict decoder.
+
+Both candidate cold startup reports and boot A's two warm `ALL` and
+three shuffled batches matched all 1,068 default outcomes by ID against
+the original-console baseline. The archive at
+`Accu64Validation/runs/69346d6f61a50f97d74fe6b0ee914425821cb0579bd8ddd4cf525a670df5bfda/`
+retains both ROMs, full reports, and the raw hardware and native packets.
+
+| Direct cold boot | RAW 1507 SHA-256 |
+| --- | --- |
+| A | `10e179e7fc7e9f5394401d14c329d9984967fb1b2619af24b61869704ede2712` |
+| B | `178640ba7c8ff66f9a6e2419ff931ee0d487c6fd3fa8e7aae1457999cdd67d4a` |
+
 ## Paced DPC cursor visits and in-flight surfaces
 
 Two independent cold NTSC N64 boots used SummerCart64 direct boot,
