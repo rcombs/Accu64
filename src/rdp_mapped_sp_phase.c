@@ -1,0 +1,499 @@
+#include "device_overlap.h"
+#include "dmem_bandwidth.h"
+#include "fault.h"
+#include "probe_capture.h"
+#include "probe_devices.h"
+#include "rdp_mapped_prefix.h"
+#include "rdp_startup.h"
+#include "rdp_vi.h"
+
+#include <libdragon.h>
+
+enum {
+    MAGIC = 0x4d535032, HALF_LINE = 192, LAUNCH = 2048, FOLLOWUP = 1024,
+    VISIBLE_H = 0x006c02ec, VI_CONTROL = 0x13016, VI_V = 0x002501ff,
+    CLEAR_DP = 0x800, MI_SP = 1, END_BYTES = 8 + RDP_MAPPED_NOP_BYTES,
+    WORDS = RDP_MAPPED_READ_BYTES / 4, REPEATS = 64, PRIME_OFFSET = 0x200,
+};
+enum traffic { PARKED, SINGLE, REPEATED, TRAFFIC };
+enum observer { CURRENT, DRAM, LEN, STATUS, TAG128, TAG256, TAG320, OBSERVERS };
+enum visit_kind { FETCH, MILESTONE, KINDS };
+enum { VISITS = 2, MODES = 2, PHASES = 4, CUTS = 3, FETCH_OBSERVERS = 3, MILESTONES = 18,
+       FETCH_ARMS = TRAFFIC * PHASES * CUTS * FETCH_OBSERVERS,
+       ARMS = FETCH_ARMS + MILESTONES * OBSERVERS,
+       ROWS = VISITS * MODES * ARMS };
+enum { BAD_SETUP = 1, BAD_BEAM = 2, BAD_CLOCK = 4, BAD_PREFIX = 8, BAD_DP = 16,
+       BAD_SP = 32, BAD_SOURCE = 64, BAD_PAYLOAD = 128, BAD_COMMANDS = 256, BAD_FETCH_PHASE = 512, BAD_SP_PHASE = 1024 };
+enum { EVENT_RELEASE, EVENT_END, EVENT_TAP, EVENTS };
+enum { SP_INTERRUPTED = SP_STATUS_HALTED | SP_STATUS_BROKE,
+       SP_PENDING = SP_STATUS_DMA_BUSY | SP_STATUS_DMA_FULL, SP_LOW = SP_INTERRUPTED | SP_PENDING };
+#define BEFORE_GUARD 0x22232223u
+#define AFTER_GUARD 0xfffcfffcu
+
+/* The milestone sweep uses release-relative cuts; the fetch sweep uses
+ * offer-relative cuts. Count stamps retain any actual schedule slip. */
+static const int end_phases[PHASES] = {-208, -96, 64, 192};
+static const int fetch_cuts[CUTS] = {128, 256, 512};
+static const int milestone_cuts[MILESTONES] = {
+    -48, 0, 16, 20, 24, 28, 32, 36, 40, 44, 48, 52, 64, 72, 96, 144, 288, 512,
+};
+static volatile uint32_t *const vi = (void *)0xa4400000u, *const ai = (void *)0xa4500000u;
+static volatile const uint32_t *const pi = (void *)0xa4600010u, *const si = (void *)0xa4800018u;
+static volatile uint32_t *const sp = (void *)0xa4040000u, *const pc = (void *)0xa4080000u;
+static volatile uint32_t *const dmem = (void *)0xa4000000u;
+#define local_words (dmem + RSP_STARTUP_DATA / 4)
+
+struct stamp { uint32_t lo, hi; };
+struct sample { struct stamp count; uint32_t value; };
+struct event { uint32_t deadline; volatile uint32_t *address; uint32_t value; };
+struct trial {
+    uint32_t sequence, failed, visit, kind, horizontal, mode, observer;
+    int32_t end_phase, tap_phase;
+    struct sample previous, edge, release, first_end, tap, after_beam, append, dp;
+    uint32_t sp_pre[4], sp_terminal[5], mi_before_append, mi_before_sp_ack, mi_after_sp_ack;
+    uint32_t current_before_append, terminal_current, terminal_status, mi_after_dp_ack;
+    uint32_t source_errors, payload_errors, guard_errors;
+};
+struct report {
+    uint32_t magic, version, ready, failed, complete, rows, source, start, prefix_end, final_end,
+             origin, vi_control, v_start, half_line, launch, followup;
+    struct trial row[ROWS];
+};
+
+#define packet (*(struct report *)ACCU_SCRATCH(mapped_sp_packet))
+_Static_assert(sizeof(struct event) == 12 && sizeof(struct sample) == 12, "Timed assembly ABI");
+_Static_assert(sizeof(struct trial) == 208 && sizeof packet <= ACCU_mapped_sp_packet_BYTES,
+               "Mapped SP phase packet layout");
+_Static_assert((RDP_MAPPED_SOURCE & 7) == 0 &&
+               (RDP_MAPPED_SOURCE & 0x7ff) + RDP_MAPPED_READ_BYTES <= 2048,
+               "320-byte SP read fits an aligned in-page range");
+
+static bool inflight;
+static uint32_t final_end;
+
+extern void accu_mapped_sp_schedule(const struct event events[EVENTS], struct sample result[EVENTS + 1]);
+
+static uint32_t tag(unsigned word)
+{
+    return 0x716d9bc3u ^ (word * 0x10001u);
+}
+
+static bool wait_sp(bool halt)
+{
+    const uint32_t start = TICKS_READ();
+    do {
+        const uint32_t status = *sp_status;
+        if (!(status & SP_PENDING) && (!halt || (status & SP_STATUS_HALTED)))
+            return true;
+    } while (TICKS_READ() - start < TICKS_FROM_MS(20));
+    return false;
+}
+
+static void restore(void)
+{
+    if (inflight) {
+        dpc[DPC_END] = final_end;
+        dma_barrier();
+        (void)accu_rdp_wait_dp();
+        inflight = false;
+    }
+    accu_rdp_restore();
+    accu_overlap_sp_restore();
+    accu_probe_restore_video();
+}
+
+static bool video_mode(uint32_t origin, unsigned horizontal)
+{
+    const uint32_t mode[] = {
+        VI_CONTROL, origin, 320, 1023, 0, 0x03e52239, 0x20d, 0xc15, 0x0c150c15,
+        horizontal, VI_V, 0x000e0204, 0x200, 0x400,
+    };
+    accu_vi_stop_scanout();
+    for (unsigned i = 1; i < sizeof mode / sizeof *mode; ++i)
+        if (i != 4)
+            vi[i] = mode[i];
+    return accu_vi_start_scanout(mode[0], mode[9], mode[10]);
+}
+
+static struct sample sample(volatile const uint32_t *address)
+{
+    struct sample s;
+    s.count.lo = TICKS_READ();
+    s.value = *address;
+    s.count.hi = TICKS_READ();
+    return s;
+}
+
+static bool beam_edge(struct trial *r)
+{
+    const uint32_t start = TICKS_READ();
+    do {
+        const struct sample beam = sample(vi + 4);
+        if ((beam.value & 0x3feu) == HALF_LINE - 2)
+            r->previous = beam;
+        else if ((beam.value & 0x3feu) == HALF_LINE &&
+                 (r->previous.value & 0x3feu) == HALF_LINE - 2) {
+            r->edge = beam;
+            return true;
+        }
+    } while (TICKS_READ() - start < TICKS_FROM_MS(40));
+    return false;
+}
+
+static bool stage(struct trial *r, uint32_t source, unsigned rounds)
+{
+    for (unsigned i = 0; i < WORDS; ++i)
+        local_words[i] = ~tag(i);
+    local_words[-1] = BEFORE_GUARD;
+    local_words[WORDS] = AFTER_GUARD;
+
+    /* Distinguish the original readback from the tested DMA's terminal
+     * cursor even when the previous visit ran the same 320-byte descriptor. */
+    sp[0] = PRIME_OFFSET;
+    sp[1] = source + PRIME_OFFSET;
+    sp[2] = 7;
+    dma_barrier();
+    if (!wait_sp(true))
+        return false;
+    dmem[RSP_STARTUP_INPUT / 4] = source;
+    dmem[RSP_STARTUP_INPUT / 4 + 1] = RDP_MAPPED_READ_BYTES - 1;
+    dmem[RSP_STARTUP_SUM / 4] = rounds;
+    *pc = RSP_STARTUP_IMEM;
+    *sp_status = SP_WSTATUS_SET_HALT | SP_WSTATUS_CLEAR_INTR | SP_WSTATUS_CLEAR_BROKE |
+                 SP_WSTATUS_CLEAR_SSTEP | SP_WSTATUS_SET_INTR_BREAK;
+    dma_barrier();
+    r->sp_pre[0] = sp[0];
+    r->sp_pre[1] = sp[1];
+    r->sp_pre[2] = sp[2];
+    r->sp_pre[3] = *sp_status;
+    return (r->sp_pre[3] & SP_LOW) == SP_STATUS_HALTED &&
+           r->sp_pre[1] == source + PRIME_OFFSET + 8 && r->sp_pre[2] == 0xff8 &&
+           !(*mi_interrupt & (MI_SP | MI_DP));
+}
+
+static volatile uint32_t *observer_address(enum observer which)
+{
+    switch (which) {
+    case CURRENT: return dpc + DPC_CURRENT;
+    case DRAM: return sp + 1;
+    case LEN: return sp + 2;
+    case STATUS: return sp_status;
+    case TAG128: return local_words + 128 / 4 - 1;
+    case TAG256: return local_words + 256 / 4 - 1;
+    case TAG320: return local_words + 320 / 4 - 1;
+    default: __builtin_unreachable();
+    }
+}
+
+static void events(struct trial *r, uint32_t launch, uint32_t prefix_end)
+{
+    struct event plan[EVENTS] = {
+        {launch, sp_status, r->mode == PARKED ? SP_WSTATUS_SET_HALT : SP_WSTATUS_CLEAR_HALT},
+        {launch + r->end_phase, dpc + DPC_END, prefix_end},
+        {launch + r->tap_phase, observer_address(r->observer), 0},
+    };
+    unsigned order[EVENTS] = {EVENT_RELEASE, EVENT_END, EVENT_TAP};
+    for (unsigned i = 1; i < EVENTS; ++i) {
+        for (unsigned j = i; j && (int32_t)(plan[order[j]].deadline - plan[order[j - 1]].deadline) < 0; --j) {
+            const unsigned swap = order[j];
+            order[j] = order[j - 1];
+            order[j - 1] = swap;
+        }
+    }
+    const struct event ordered[EVENTS] = {plan[order[0]], plan[order[1]], plan[order[2]]};
+    struct sample observed[EVENTS + 1], selected[EVENTS];
+    accu_mapped_sp_schedule(ordered, observed);
+    for (unsigned i = 0; i < EVENTS; ++i)
+        selected[order[i]] = observed[i];
+    r->release = selected[EVENT_RELEASE];
+    r->first_end = selected[EVENT_END];
+    r->tap = selected[EVENT_TAP];
+    r->after_beam = observed[EVENTS];
+}
+
+static bool finish_dp(struct trial *r, uint32_t end)
+{
+    r->mi_before_append = *mi_interrupt;
+    r->current_before_append = dpc[DPC_CURRENT];
+    r->append.count.lo = TICKS_READ();
+    dpc[DPC_END] = end;
+    dma_barrier();
+    r->append.count.hi = TICKS_READ();
+    r->append.value = end;
+    r->dp.count.lo = r->append.count.lo;
+    do {
+        const struct sample mi = sample(mi_interrupt);
+        if (mi.value & MI_DP) {
+            r->dp.count.hi = mi.count.hi;
+            r->dp.value = mi.value;
+            r->terminal_current = dpc[DPC_CURRENT];
+            r->terminal_status = dpc[DPC_STATUS];
+            *mi_mode = CLEAR_DP;
+            dma_barrier();
+            r->mi_after_dp_ack = *mi_interrupt;
+            inflight = false;
+            return r->terminal_current == end && !(r->terminal_status & (DPC_BUSY | 2u)) &&
+                   !(r->mi_before_append & MI_DP) && !(r->mi_after_dp_ack & MI_DP);
+        }
+        r->dp.count.lo = mi.count.lo;
+    } while (TICKS_READ() - r->append.count.lo < TICKS_FROM_MS(10));
+    return false;
+}
+
+static bool finish_sp(struct trial *r, uint32_t source, unsigned rounds)
+{
+    if (!wait_sp(true))
+        return false;
+    r->sp_terminal[0] = sp[0];
+    r->sp_terminal[1] = sp[1];
+    r->sp_terminal[2] = sp[2];
+    r->sp_terminal[3] = *sp_status;
+    r->sp_terminal[4] = dmem[RSP_STARTUP_SUM / 4];
+    r->mi_before_sp_ack = *mi_interrupt;
+    *sp_status = SP_WSTATUS_CLEAR_INTR | SP_WSTATUS_CLEAR_BROKE;
+    dma_barrier();
+    r->mi_after_sp_ack = *mi_interrupt;
+    const bool ran = r->mode != PARKED;
+    return !(r->mi_after_sp_ack & MI_SP) && !!(r->mi_before_sp_ack & MI_SP) == ran &&
+           r->sp_terminal[4] == (ran ? 0 : rounds) &&
+           (r->sp_terminal[3] & SP_LOW) == (ran ? SP_INTERRUPTED : SP_STATUS_HALTED) &&
+           r->sp_terminal[0] == (ran ? RSP_STARTUP_DATA + RDP_MAPPED_READ_BYTES : r->sp_pre[0]) &&
+           r->sp_terminal[1] == (ran ? source + RDP_MAPPED_READ_BYTES : r->sp_pre[1]) &&
+           r->sp_terminal[2] == 0xff8;
+}
+
+static unsigned measure(struct trial *r, const struct report *p,
+                        volatile const uint32_t *commands, volatile const uint32_t *ram)
+{
+    const unsigned rounds = r->mode == REPEATED ? REPEATS : 1;
+    if (!stage(r, p->source, rounds) || ai[1] || (ai[3] & 0xc0000000u) ||
+            ((*pi | *si) & 3) || (*mi_interrupt & (MI_SP | MI_DP)) ||
+            (dpc[DPC_STATUS] & DPC_BUSY))
+        return BAD_SETUP;
+    dpc[DPC_START] = p->start;
+    dma_barrier();
+    inflight = true;
+    if (!beam_edge(r))
+        return BAD_BEAM;
+    const uint32_t launch = r->edge.count.hi + LAUNCH;
+    events(r, launch, p->prefix_end);
+    while ((int32_t)(TICKS_READ() - (launch + FOLLOWUP)) < 0) {}
+
+    unsigned failed = 0;
+    if (!finish_dp(r, p->final_end))
+        failed |= BAD_DP;
+    if (!finish_sp(r, p->source, rounds))
+        failed |= BAD_SP;
+    if ((r->after_beam.value & 0x3feu) != HALF_LINE || vi[9] != r->horizontal)
+        failed |= BAD_BEAM;
+    if ((int32_t)(r->release.count.lo - launch) < 0 ||
+            (int32_t)(r->first_end.count.lo - (launch + r->end_phase)) < 0 ||
+            (int32_t)(r->tap.count.lo - (launch + r->tap_phase)) < 0 ||
+            r->append.count.lo - r->edge.count.lo >= 4096)
+        failed |= BAD_CLOCK;
+    if (r->current_before_append < p->start || r->current_before_append > p->prefix_end ||
+            (r->current_before_append & 7))
+        failed |= BAD_PREFIX;
+    if (r->observer == CURRENT &&
+            (r->tap.value < p->start || r->tap.value > p->prefix_end || (r->tap.value & 7)))
+        failed |= BAD_PREFIX;
+    if (r->observer >= TAG128) {
+        const unsigned index = (r->observer == TAG128 ? 128 : r->observer == TAG256 ? 256 : 320) / 4 - 1;
+        if (r->tap.value != ~tag(index) && (r->mode == PARKED || r->tap.value != tag(index)))
+            failed |= BAD_PAYLOAD;
+    }
+    for (unsigned i = 0; i < WORDS; ++i) {
+        r->source_errors += ram[i] != tag(i);
+        r->payload_errors += local_words[i] != (r->mode == PARKED ? ~tag(i) : tag(i));
+    }
+    r->guard_errors = (ram[-1] != BEFORE_GUARD) + (ram[WORDS] != AFTER_GUARD) +
+                      (local_words[-1] != BEFORE_GUARD) + (local_words[WORDS] != AFTER_GUARD);
+    if (r->source_errors || r->guard_errors)
+        failed |= BAD_SOURCE;
+    if (r->payload_errors)
+        failed |= BAD_PAYLOAD;
+    for (unsigned i = 0; i < END_BYTES / 4 + 2; ++i)
+        if (commands[i] != (i == 0 ? 0xe7000000u : i == END_BYTES / 4 ? 0xe9000000u : 0))
+            failed |= BAD_COMMANDS;
+    return failed;
+}
+
+static void select_arm(struct trial *r, unsigned step)
+{
+    if (step < FETCH_ARMS) {
+        r->kind = FETCH;
+        r->observer = step % FETCH_OBSERVERS;
+        step /= FETCH_OBSERVERS;
+        const unsigned cut = step % CUTS;
+        step /= CUTS;
+        r->end_phase = end_phases[step % PHASES];
+        r->tap_phase = r->end_phase + fetch_cuts[cut];
+        r->mode = step / PHASES;
+    } else {
+        step -= FETCH_ARMS;
+        r->kind = MILESTONE;
+        r->mode = SINGLE;
+        r->observer = step % OBSERVERS;
+        r->end_phase = -96;
+        r->tap_phase = milestone_cuts[step / OBSERVERS];
+    }
+}
+
+static bool intersect(struct stamp a, struct stamp a_base, struct stamp b, struct stamp b_base)
+{
+    return (int32_t)(a.lo - a_base.hi) <= (int32_t)(b.hi - b_base.lo) &&
+           (int32_t)(b.lo - b_base.hi) <= (int32_t)(a.hi - a_base.lo);
+}
+
+static bool matched(const struct trial *a, const struct trial *b)
+{
+    const struct stamp a_edge = {a->previous.count.lo, a->edge.count.hi};
+    const struct stamp b_edge = {b->previous.count.lo, b->edge.count.hi};
+    return intersect(a->first_end.count, a_edge, b->first_end.count, b_edge) &&
+           intersect(a->first_end.count, a->release.count, b->first_end.count, b->release.count) &&
+           intersect(a->tap.count, a_edge, b->tap.count, b_edge) &&
+           intersect(a->tap.count, a->first_end.count, b->tap.count, b->first_end.count);
+}
+
+static const struct trial *fetch_row(const struct trial *group, unsigned visit,
+                                     unsigned mode, unsigned phase, unsigned cut)
+{
+    const unsigned index = (((mode * PHASES + phase) * CUTS + cut) * FETCH_OBSERVERS) + CURRENT;
+    return &group[visit ? ARMS - 1 - index : index];
+}
+
+__attribute__((noinline)) static unsigned score_phase(const struct trial *group, unsigned visit,
+                                                      const struct report *p)
+{
+    const struct trial *const early_park = fetch_row(group, visit, PARKED, 1, 1);
+    const struct trial *const early_single = fetch_row(group, visit, SINGLE, 1, 1);
+    const struct trial *const late_park = fetch_row(group, visit, PARKED, 3, 2);
+    const struct trial *const late_single = fetch_row(group, visit, SINGLE, 3, 2);
+    const struct trial *const late_repeat = fetch_row(group, visit, REPEATED, 3, 2);
+    const int32_t early = (int32_t)(early_single->tap.value - early_park->tap.value);
+    const int32_t sustained = (int32_t)(late_repeat->tap.value - late_park->tap.value);
+
+    /* Two cold pilots put the -96/+256 single-read pair at -160..-136
+     * bytes and the +192/+512 repeated pair at -984..-904. Keep the
+     * observed lag and catch-up distinct, with room for launch variance. */
+    unsigned failed = 0;
+    if (!matched(early_single, early_park) || !matched(late_repeat, late_park))
+        failed |= BAD_CLOCK;
+    else if (early > -96 || sustained > -800 || late_single->tap.value != p->prefix_end ||
+            late_park->tap.value != p->prefix_end)
+        failed |= BAD_FETCH_PHASE;
+
+    bool live_cursor = false, live_length = false, live_busy = false;
+    for (unsigned i = 0; i < ARMS; ++i) {
+        const struct trial *const r = &group[i];
+        if (r->kind != MILESTONE || r->tap_phase < 16 || r->tap_phase > 52)
+            continue;
+        if (r->observer == DRAM)
+            live_cursor |= r->tap.value > p->source && r->tap.value < p->source + RDP_MAPPED_READ_BYTES;
+        if (r->observer == LEN)
+            live_length |= r->tap.value != r->sp_pre[2];
+        if (r->observer == STATUS)
+            live_busy |= (r->tap.value & SP_STATUS_DMA_BUSY) != 0;
+    }
+    if (!live_cursor || !live_length || !live_busy)
+        failed |= BAD_SP_PHASE;
+    return failed;
+}
+
+static void test(struct accu_result *result)
+{
+    if (get_tv_type() != TV_NTSC) {
+        accu_skip(result, ACCU_SKIP_TARGETED);
+        return;
+    }
+    if (!accu_rdp_claim(result) || !accu_overlap_sp_claim(result))
+        return;
+    accu_probe_save_video();
+    accu_on_cleanup(restore);
+    if (!accu_rsp_dma_work_prepare(accu_short_row_begin, accu_short_row_end - accu_short_row_begin)) {
+        accu_exact(result, BAD_SETUP, 0);
+        return;
+    }
+    C0_WRITE_STATUS(C0_STATUS() & ~1u);
+
+    struct report *const p = &packet;
+    accu_probe_clear_buffers(p, sizeof *p);
+    uint8_t *const arena = ACCU_SCRATCH(opaque_workspace);
+    uint32_t *const list = (void *)(arena + RDP_MAPPED_COMMANDS);
+    uint32_t *const source = (void *)(arena + RDP_MAPPED_SOURCE);
+    accu_probe_clear_buffers(list, END_BYTES + 8);
+    accu_probe_clear_buffers(source - 4, PRIME_OFFSET + 24);
+    volatile uint32_t *const commands = UncachedAddr(list), *const ram = UncachedAddr(source);
+    commands[0] = 0xe7000000;
+    commands[END_BYTES / 4] = 0xe9000000;
+    for (unsigned i = 0; i < WORDS; ++i)
+        ram[i] = tag(i);
+    ram[-1] = BEFORE_GUARD;
+    ram[WORDS] = AFTER_GUARD;
+    ram[PRIME_OFFSET / 4] = BEFORE_GUARD;
+    ram[PRIME_OFFSET / 4 + 1] = AFTER_GUARD;
+    dma_barrier();
+
+    struct dmem_bw_video video;
+    accu_dmem_bw_video(&video, true, false);
+    p->magic = MAGIC;
+    p->version = 2;
+    p->source = PhysicalAddr(source);
+    p->start = PhysicalAddr(list);
+    p->prefix_end = p->start + END_BYTES;
+    p->final_end = final_end = p->prefix_end + 8;
+    p->origin = video.scanout;
+    p->vi_control = VI_CONTROL;
+    p->v_start = VI_V;
+    p->half_line = HALF_LINE;
+    p->launch = LAUNCH;
+    p->followup = FOLLOWUP;
+    dpc[DPC_START] = p->prefix_end;
+    dpc[DPC_END] = final_end;
+    dma_barrier();
+    inflight = true;
+    if (!accu_rdp_wait_dp()) {
+        p->failed = BAD_DP;
+        goto done;
+    }
+    *mi_mode = CLEAR_DP;
+    dma_barrier();
+    inflight = false;
+
+    for (unsigned visit = 0; visit < VISITS; ++visit) {
+        for (unsigned display_step = 0; display_step < MODES; ++display_step) {
+            const unsigned visible = visit ? MODES - 1 - display_step : display_step;
+            const unsigned horizontal = visible ? VISIBLE_H : 0;
+            if (!video_mode(p->origin, horizontal)) {
+                p->failed |= BAD_BEAM;
+                goto done;
+            }
+            const unsigned base = p->rows;
+            for (unsigned i = 0; i < ARMS; ++i) {
+                struct trial *const r = &p->row[p->rows++];
+                r->sequence = p->rows;
+                r->visit = visit;
+                r->horizontal = horizontal;
+                select_arm(r, visit ? ARMS - 1 - i : i);
+                r->failed = measure(r, p, commands, ram);
+                p->failed |= r->failed;
+                p->complete += !r->failed;
+                if (r->failed & (BAD_SETUP | BAD_DP | BAD_SP | BAD_BEAM))
+                    goto done;
+            }
+            if (p->complete == p->rows)
+                p->failed |= score_phase(&p->row[base], visit, p);
+        }
+    }
+
+done:
+    p->ready = 1;
+    data_cache_hit_writeback(p, sizeof *p);
+    accu_probe_capture(ACCU_RDP_MAPPED_SP_PHASE, p, sizeof *p);
+    accu_exact(result, p->failed, 0);
+}
+
+ACCU_TEST_TABLE(accu_rdp_mapped_sp_phase_tests) = {
+    ACCU_ON_DEMAND(ACCU_RDP_MAPPED_SP_PHASE, "rdp.mapped-sp-phase", test),
+    {0},
+};

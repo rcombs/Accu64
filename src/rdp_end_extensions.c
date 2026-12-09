@@ -3,6 +3,7 @@
 #include "dmem_bandwidth.h"
 #include "cpu_rsp_timing.h"
 #include "rdp_startup.h"
+#include "rdp_mapped_prefix.h"
 #include "rsp_prefix.h"
 #include "rdp_vi.h"
 #include "rdram_fixtures.h"
@@ -13,7 +14,7 @@
 #include <string.h>
 
 enum {
-    COLOR = 0, COMMANDS = 0x10000, TEXTURE = 0x14000, DEPTH = 0x20000,
+    COLOR = 0, COMMANDS = RDP_MAPPED_COMMANDS, TEXTURE = 0x14000, DEPTH = 0x20000,
     WIDTH = 256, HEIGHT = 104, SURFACE_WORDS = WIDTH * HEIGHT / 2,
     X = 8, Y_TOP = 16, Y_BOTTOM = 72, DRAW_WIDTH = 64, DRAW_ROWS = 24,
     GROUPS = 16, GROUP_DRAWS = 4, TRIANGLE_WORDS = 44, OFFERS = GROUPS + 2,
@@ -3559,7 +3560,7 @@ enum {
     ROW_PHASE = 192, ROW_VISIBLE_H = 0x006c02ec, ROW_VI_CONTROL = 0x13016,
     ROW_V_START = 0x002501ff, ROW_MATCH_SLACK = 48, ROW_ACTIVE_JITTER = SHORT_SP_STEP / 4,
 };
-static const unsigned row_bytes[ROW_ARMS] = {320, 320, 176, 8};
+static const unsigned row_bytes[ROW_ARMS] = {RDP_MAPPED_READ_BYTES, RDP_MAPPED_READ_BYTES, 176, 8};
 
 struct row_progress {
     struct bracket ticks;
@@ -4154,7 +4155,7 @@ enum {
 };
 enum { FETCH_FIRST, FETCH_MID, FETCH_LAST, FETCH_AT_DP, FETCH_DRAIN, FETCH_SP_SAMPLES };
 enum {
-    FETCH_BURST = 1536, FETCH_OFFERS = 1 + SHORT_SP_GROUPS, FETCH_STEP = 8192,
+    FETCH_BURST = RDP_MAPPED_NOP_BYTES, FETCH_OFFERS = 1 + SHORT_SP_GROUPS, FETCH_STEP = 8192,
     FETCH_MATCH_SLACK = 128, FETCH_OPENING_SAMPLES = 2,
     FETCH_OPENING_STEP = 256,
 };
@@ -4466,8 +4467,8 @@ static bool measure_fetch_dma(struct fetch_dma_run *run, const struct fetch_dma_
     run->command_hash = 2166136261u;
     for (const uint32_t *p = area(COMMANDS); bus(p) < r->end; ++p)
         run->command_hash = (run->command_hash ^ *p) * 16777619u;
-    volatile uint32_t *const ram = UncachedAddr(area(SHORT_SP_SOURCE + 0x400));
-    run->source = bus(area(SHORT_SP_SOURCE + 0x400));
+    volatile uint32_t *const ram = UncachedAddr(area(RDP_MAPPED_SOURCE));
+    run->source = bus(area(RDP_MAPPED_SOURCE));
     stage_short_row(ROW_READ, run->source, ram);
 
     r->sp = *sp_status;
