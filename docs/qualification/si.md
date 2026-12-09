@@ -1043,3 +1043,54 @@ of IDs 24 and 524 returned complete batches. ID 24 measured 129 Count
 within its 129–130 range, and ID 524 recorded all four controllers.
 All three corrected 640×480 screenshots decoded and matched their
 corresponding USB batches.
+
+## Joybus state isolation and EEPROM first-miss reporting
+
+Main `55c43ec` and candidate `38b87dd` ran on separate cold boots
+of the original NTSC N64 with an Expansion Pak, direct SummerCart64
+launch, four neutral Teensy controller ports, and the same isolated
+4 Kbit EEPROM image. Both builds used libdragon `e356bf3f56f7` and
+the default suite with an empty skip list.
+
+| ROM | SHA-256 |
+| --- | --- |
+| Main | `034bed9f41cbb759a0c4c27d2967b5e907babbd86b5786803ca0d8314e6afcad` |
+| Candidate | `e10246e398c1333a6366fa415ddf5175524a30756415d2e1a51f1dad4edaa71f` |
+
+All 1,065 outcomes matched main by test ID in the cold startup batch,
+the first warm `ALL`, and `SHUFFLE 3735928559`. Both candidate
+`SHUFFLE 1` batches also matched the candidate's cold outcomes.
+#525, #590 and #867 returned observations, and #1242 matched, in all
+six candidate batches.
+
+The second warm `ALL` returned `DIFFERENT 0x2` in #539. The
+bitmap marks a port 2 INFO reply or presence mismatch. This
+matches the [known P2 controller fixture symptom](rdp-texture.md#yuv4-loadtile-with-reversed-t).
+The three subsequent full batches all passed #539. A separate cold
+boot of the exact main ROM returned the same `DIFFERENT 0x2` once in
+64 targeted `RUN 539` visits, at visit 28. The other 63 visits passed.
+The strict repeatability comparison retains the failed second warm
+batch. The isolated, pre-existing Teensy P2 fixture result did not
+block qualification.
+
+The final diagnostic replay ran #525, #867, #590 and #1242 in that
+order. It switched the two SI isolation changes independently.
+
+| Shared SI cleanup | #867 PIF preparation | #590 | #1242 |
+| --- | --- | --- | --- |
+| Previous | Previous | `DIFFERENT 0x68301` | `MATCH` |
+| Updated | Previous | `OBSERVED` | `MATCH` |
+| Previous | Updated | `OBSERVED` | `MATCH` |
+| Updated | Updated | `OBSERVED` in both visits | `MATCH` in both visits |
+
+The #590 failure word preserves the first STATUS request's `0x83`
+receive header and indicates that the read-only retry recognized an
+EEPROM. A separate arm finished with the configure upload and reproduced
+`0xC0` in #1242. Both reads from `0xA4800008` then returned `1`.
+With the saved packet uploaded last, both reads returned zero and the
+original #1242 scoring held.
+
+The validation archive under the candidate SHA-256 retains the ROMs,
+full USB transcripts, strict per-ID comparisons, diagnostic source
+patches, and host tests. The host suite ran 96 cases with three skips
+and no failures.
