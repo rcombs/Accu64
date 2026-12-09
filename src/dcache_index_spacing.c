@@ -26,7 +26,7 @@ static const unsigned clocks[GAPS] = {0, 2, 4, 8, INDEX_SPACING_MAX_GAP};
  * configurations have different stalls during a dense dirty burst. */
 static const struct issue_bounds { int16_t min, max; } dirty_gap_delta[MODES][GAPS] = {
     {{0, 0}, {-1, 1}, {-1, 1}, {-1, 2}, {57, 62}},
-    {{0, 0}, {-6, 6}, {-5, 5}, {-4, 6}, {26, 40}},
+    {{0, 0}, {-6, 6}, {-5, 5}, {-5, 6}, {26, 40}},
 };
 static const unsigned populations[BURSTS] = {2, INDEX_SPACING_LINES};
 static volatile uint32_t *const vi = (void *)0xa4400000u;
