@@ -263,6 +263,20 @@ own paired and signed timing comparison.
 [Console qualification](qualification/memory-map.md#absent-rdram-load-use-spacing-from-sp-dmem)
 
 
+### SP word returns at six cached-issuer phases
+
+Send `RUN 1492 00000001` and then `RAW 1492`. The six openings
+cover both Count halves and all three RCP-clock residues. The ROM
+checks isolated reads of SP_STATUS, SP_DMA_BUSY, DMEM and IMEM,
+dependent two-load and 32-load sequences in both memory banks, and
+matched register-only shams. It checks one ordinary timing minimum
+per opening phase and retains occasional slower train returns in
+the raw packet.
+
+`tools/check_sp_read_phase.py` decodes the opening and closing
+witnesses, returned values and matched pairs. Plain `RUN 1492`
+continues to select the repeated LW and SW issuer test.
+
 ## Uncached RDRAM opcode timing within a VI line
 
 ID 1457 executes a generated
@@ -531,6 +545,22 @@ restoration and placement contrasts are observations for the measured
 device. The stock pre-refresh calibration uses a different aperture.
 [Console qualification](qualification/memory-map.md#manual-rdram-current-and-bit-survival)
 
+
+### Reciprocal manual-current routing
+
+Send `RUN 1504 00000004` and then `RAW 1504` on an NTSC Expansion
+Pak console with both expected RDRAM devices. The probe writes manual
+current code zero to each chip in turn and reads tagged pairs in both
+halves of both chips. The selected chip must return zero and the healthy
+peer must retain both tags. It repeats the sweep in reverse order and
+checks the peer's output enable and the restored data and MODE on each
+visit. Both observers run from fixed disjoint ranges in halted SP IMEM.
+The ROM checks the Count brackets and bounds the time spent at weak
+current.
+
+The same packet retains code 9 and 10 survival observations from the
+lower and upper halves of selector 2. Decode it with
+`python3 -B tools/check_rdram_mode_route.py report.bin`.
 
 ## Interpret the report
 

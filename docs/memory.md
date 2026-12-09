@@ -863,6 +863,21 @@ timing values remain observations. The original `scale` and plain
 `RUN 1473` packets retain their formats.
 [Console qualification](qualification/memory.md#repeated-uncached-ring-at-the-fixed-aperture)
 
+#### Uncached page history after a refresh-active dwell
+
+Send `RUN 1473 00000001` and then `RAW 1473`. The same dependent
+KSEG1 load always reads physical `1A2000`. One prime reads a word
+in the same 2 KiB page and the other reads a word in the preceding
+page. Each prime is followed by a register-only dwell, from 4,096
+to 800,000 requested Count. Each setup is repeated with refresh
+enabled at issue and with a short, guarded refresh pause after the
+dwell. VI is stopped after crossing an empty field.
+
+The ROM scores loaded tags, matching beam and Count brackets,
+refresh restoration, and the 17–18 Count same-page and 21–22 Count
+adjacent-page returns. `tools/check_kseg1_dwell.py` retains the
+realized dwell and opening-phase witness for matched comparisons.
+
 #### Equal-dwell VI origin and vertical window
 
 ID 1509 extends the fixed-aperture profiles of #1473. It runs the

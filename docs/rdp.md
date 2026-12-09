@@ -2607,6 +2607,24 @@ The ROM checks the median of each set of reciprocal Count brackets
 and checks ownership, backlog and data on every trial.
 [Console qualification](qualification/graphics-scheduling.md#incremental-rsp-end-offers-under-scanout)
 
+#### Shaded 0D image-read and Z service
+
+Use `RUN 1433 00000002` for the wide lobes, `RUN 1433 00000003`
+for the narrow lobes, or `RUN 1433 00000004` for the longer upper
+span. Capture each with `RAW 1433` before the next run. All three
+profiles use blank scanout and the original four END offers. Every
+arm draws both lobes and crosses the image-read and Z-compare/update
+bits with linear and wrapped submission. The narrow and longer-span
+profiles touch equal numbers of pixels and 8-byte words and distribute
+them across different numbers of scanlines.
+
+The ROM checks the command and surface hashes, guard words, offers
+and interrupt acknowledgments on every trial. It scores median
+producer and consumer brackets plus the paired image-read, Z, and
+interaction effects. Terminal CURRENT, raw MI.DP, and the interval
+between them have separate bands. `tools/check_rdp_rsp_offers.py`
+exports the measured intervals and paired effects.
+
 ### Matched post-yield DPC wrap checkpoint
 
 ID 1431 uses a fixed Count schedule to replay the

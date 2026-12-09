@@ -1001,6 +1001,37 @@ It can still read the original stream-only packets.
 [Spacing qualification](qualification/cpu.md#four-word-refill-spacing-follow-up)
 
 
+## Quiet RDRAM returns across CP0 Count writes
+
+On an NTSC Expansion Pak console, send `RUN 1512` and then
+`RAW 1512`. The assembly measures single uncached reads and two
+back-to-back reads of the same or next word at a fixed physical
+address. A matched NOP and three Count seeds hold the instruction
+path constant. The rollover controls start near `FFFFFFFF`, and
+the probe restores the running Count origin before returning from
+each visit.
+
+Two short quiet reads infer the pre-write phase independently of
+Count's numeric label. The ROM checks both Count halves and all
+three pre-write phases, the minimum return class of each cohort, and
+whether the rollover seeds span all three post-write residues.
+`tools/check_count_write_read.py` decodes the labels, phase
+witnesses and slower samples.
+
+## Cached CPU work after normal SP completion
+
+Send `RUN 1346` and then `RAW 1346`. A short RSP program raises
+MI.SP and halts. A temporary CPU handler acknowledges it and
+returns to a warmed assembly worker. Reciprocal visits cross primed
+and cold input lines, idle and queued audio, and two VI-relative
+launch windows. The worker, its IRQ handler and the exception
+vector occupy disjoint I-cache indices while the timing code runs.
+
+The ROM checks the raw interrupt, ACK, return PC, cache residency,
+payload, live AI control and work timing. `tools/check_sp_resume.py`
+reports the ACK-to-work delay and the phase-matched cold-minus-primed
+and queued-minus-idle measurements.
+
 ## D-cache index writeback and invalidate timing
 
 IDs 32–35 cover 0, 16, 128 and 512 dirty lines. The guest primes
