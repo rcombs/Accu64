@@ -19,7 +19,8 @@ PUBLICATION_ROW = struct.Struct(">860I")
 ORIGIN_ROW = struct.Struct(">862I")
 TEXTURED_ROW = struct.Struct(">863I")
 Z_MODE_ROW = struct.Struct(">868I")
-ROW_BY_VERSION = (ROW, ROW, PUBLICATION_ROW, ORIGIN_ROW, TEXTURED_ROW, Z_MODE_ROW)
+TERMINAL_ROW = struct.Struct(">891I")
+ROW_BY_VERSION = (ROW, ROW, PUBLICATION_ROW, ORIGIN_ROW, TEXTURED_ROW, Z_MODE_ROW, TERMINAL_ROW)
 CUTS = ("release1", "request1", "audio1", "release2", "request2", "audio2", "release3")
 DEADLINES = (640, 2200, 8500, 14000, 29000, 58000, 65000)
 DRAIN_DEADLINES = (640, 2200, 8500, 74000, 89000, 118000, 125000)
@@ -39,7 +40,10 @@ Z_MODE_LAYOUTS = tuple(TEXTURED + origin * PUBLICATION_MODES + layout
                       for origin, layout in product(range(2), range(8)))
 Z_MODE_ARMS = tuple(f"{word:08x}_{TEXTURED_ARMS[arm]}"
                     for word, arm in product(Z_MODE_WORDS, Z_MODE_LAYOUTS))
-ARMS_BY_VERSION = (ORIGINAL_ARMS[:3], ORIGINAL_ARMS, ARMS, ORIGIN_ARMS, TEXTURED_ARMS, Z_MODE_ARMS)
+TAIL_OBSERVERS = ("mi", "current", "color", "depth")
+TERMINAL_ARMS = tuple(f"{size}_{layout}_{observer}" for size, layout, observer in
+                      product(("large", "short"), ("wrap", "linear"), TAIL_OBSERVERS))
+ARMS_BY_VERSION = (ORIGINAL_ARMS[:3], ORIGINAL_ARMS, ARMS, ORIGIN_ARMS, TEXTURED_ARMS, Z_MODE_ARMS, TERMINAL_ARMS)
 ORIGIN_STRIDE = 0x200000
 DEPTH_OFFSETS = (560, 800)
 TEXTURED_OFFSETS = (640, 800)
@@ -115,20 +119,60 @@ def depth_sample(words, upper, first_yield):
     return result
 
 
+def terminal_tail(words):
+    result = named(words[:8], "observer long_list linear unread pre_color pre_depth final_color final_depth")
+    for name, offset in (("negative", 8), ("positive", 13), ("promotion", 18)):
+        result[name] = dict(count=list(words[offset:offset + 2]),
+                            **named(words[offset + 2:offset + 5], "value mi_before mi_after"))
+    result["promotion_status"] = words[23]
+    result["pre_ack"] = list(words[24:26])
+    result.update(named(words[26:], "pre_ack_mi ai_before ai_after vi_control vi_origin"))
+    return result
+
+
+def terminal_timing(row):
+    tail, irq = row["tail"], row["irq"]
+    final_sp, raw_dp = irq["final_sp"]["raw"], irq["dp"]["raw"]
+    seen = tail["positive"]["count"]
+    # Each load happens somewhere within its Count aperture. Use the
+    # start of the negative bracket and end of the positive bracket.
+    edge = [tail["negative"]["count"][0], seen[1]] if tail["negative"]["count"][1] and seen[1] else None
+    times = {}
+    if edge and final_sp[1] and 0 < tail["observer"] < len(TAIL_OBSERVERS):
+        name = ("unused", "terminal", "color", "depth")[tail["observer"]]
+        times[f"final_sp_to_{name}"] = difference(edge, final_sp)
+        if raw_dp[1]:
+            times[f"{name}_to_dp"] = difference(raw_dp, edge)
+    if raw_dp[1] and tail["pre_ack"][1]:
+        times["raw_dp_to_pre_ack"] = difference(tail["pre_ack"], raw_dp)
+        times["pre_ack_to_ack"] = difference(irq["dp"]["ack"], tail["pre_ack"])
+    if final_sp[1] and tail["promotion"]["count"][1]:
+        times["final_sp_to_first_successor_read"] = difference(tail["promotion"]["count"], final_sp)
+    return times
+
+
 def decode(raw):
     if len(raw) < HEADER.size:
         raise ValueError(f"Incorrect report size {len(raw)}")
     h = HEADER.unpack_from(raw)
     if h[0] != 0x47593231 or not 1 <= h[1] <= len(ROW_BY_VERSION) or h[2] != 1:
         raise ValueError("Missing completed conditional-yield report")
-    arm_count = len(ARMS_BY_VERSION[h[1] - 1])
-    row_struct = ROW_BY_VERSION[h[1] - 1]
+    # The original publication prototype used version 6 before the
+    # textured Z-mode packet took that version on main.
+    terminal = h[1] == 7 or (h[1] == 6 and h[6] == TERMINAL_ROW.size)
+    profile = 7 if terminal else h[1]
+    arm_count = len(ARMS_BY_VERSION[profile - 1])
+    row_struct = ROW_BY_VERSION[profile - 1]
     if len(raw) != HEADER.size + 2 * arm_count * row_struct.size:
         raise ValueError(f"Incorrect report size {len(raw)}")
     out = named(h[3:], "setup tv completed stride upper lower old_bytes next_bytes color depth scan "
                       "yield_pc1 yield_pc2 final_pc audio_pc")
     out["packet_sha256"] = sha256(raw).hexdigest()
     out.update(version=h[1], arm_count=arm_count)
+    if terminal:
+        if out["stride"] != row_struct.size:
+            raise ValueError("Incorrect terminal publication row size")
+        out["terminal"] = True
     out["rows"] = []
     for w in row_struct.iter_unpack(raw[HEADER.size:]):
         r = named(w[:8], "visit arm sequence errors epoch previous_line new_line successor")
@@ -145,15 +189,18 @@ def decode(raw):
             r["layout"] = named(w[826:830], "color depth h_start z_write")
             r["publication"] = [depth_sample(w[i:i+15], out["upper"], r["irq"]["yield1"]["seen"])
                                 for i in (830, 845)]
-        if h[1] >= 4:
+        if not terminal and h[1] >= 4:
             r["scan_origin"] = list(w[860:862])
-        if h[1] >= 5:
+        if not terminal and h[1] >= 5:
             r["opcode"] = 0x0f if r["arm"] >= TEXTURED else 0x0d
             r["texture_hash"] = w[862]
-        if h[1] == 6:
+        if not terminal and h[1] == 6:
             r["modes_lo"] = w[863]
             r["first_lobe_color"] = named(w[864:868], "early original late guard")
         r["timing"] = timing(r)
+        if terminal:
+            r["tail"] = terminal_tail(w[860:])
+            r["timing"].update(terminal_timing(r))
         r["upper"] = out["upper"]
         r["first_yield_drain"] = first_yield_drain(r)
         r["offer_to_accept"] = [
@@ -655,6 +702,58 @@ def comparisons(data, refs):
     return result, issues
 
 
+def terminal_contrasts(data):
+    rows = {(r["visit"], r["tail"]["long_list"], r["tail"]["linear"], r["tail"]["observer"]): r
+            for r in data["rows"]}
+    groups, layout = [], []
+    for visit, long_list, linear in product(range(2), (False, True), (False, True)):
+        mi_only = rows[visit, long_list, linear, 0]["timing"]["final_sp_to_dp"]
+        observations = {}
+        for observer, kind in enumerate(TAIL_OBSERVERS):
+            row = rows[visit, long_list, linear, observer]
+            span = row["timing"]["final_sp_to_dp"]
+            observations[kind] = dict(
+                timing=row["timing"], unread=row["tail"]["unread"],
+                dp_minus_mi_only=difference(span, mi_only) if span and mi_only else None,
+                publication=row["tail"]["positive"])
+        cursor = observations["current"]["timing"].get("final_sp_to_terminal")
+        publication_minus_current = {}
+        for kind in ("color", "depth"):
+            seen = observations[kind]["timing"].get(f"final_sp_to_{kind}")
+            publication_minus_current[kind] = difference(seen, cursor) if seen and cursor else None
+        groups.append(dict(visit=visit, long_list=long_list, linear=linear, observers=observations,
+                           publication_minus_current=publication_minus_current))
+    for visit, long_list, observer in product(range(2), (False, True), range(4)):
+        wrap = rows[visit, long_list, False, observer]["timing"]
+        linear = rows[visit, long_list, True, observer]["timing"]
+        layout.append(dict(visit=visit, long_list=long_list, observer=TAIL_OBSERVERS[observer],
+                           wrap_minus_linear={k: difference(span, linear[k]) for k, span in wrap.items()
+                                              if span and linear.get(k)}))
+    extent = []
+    for visit, linear, observer in product(range(2), (False, True), range(4)):
+        long_list = rows[visit, True, linear, observer]["timing"]
+        short = rows[visit, False, linear, observer]["timing"]
+        extent.append(dict(visit=visit, linear=linear, observer=TAIL_OBSERVERS[observer],
+                           large_minus_short={k: difference(span, short[k]) for k, span in long_list.items()
+                                              if span and short.get(k)}))
+    return dict(observers=groups, layout=layout, extent=extent)
+
+def terminal_references(data, refs):
+    result = {}
+    for ref in refs:
+        if not ref.get("terminal"):
+            raise ValueError("Reference is not a terminal publication packet")
+        pairs = []
+        for row, peer in zip(data["rows"], ref["rows"], strict=True):
+            if row["want"] != peer["want"] or row["errors"] or peer["errors"]:
+                continue
+            pairs.append(dict(visit=row["visit"], arm=row["arm"],
+                              signed={k: difference(span, peer["timing"][k]) for k, span in row["timing"].items()
+                                      if span and peer["timing"].get(k)}))
+        result[ref["packet_sha256"]] = pairs
+    return result
+
+
 def main():
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument("packet", type=Path)
@@ -667,6 +766,16 @@ def main():
     if (args.check_reference or args.check_start_gclk) and not args.reference:
         cli.error("--check-reference and --check-start-gclk require a cold --reference")
     report = decode(args.packet.read_bytes())
+    if report.get("terminal"):
+        if args.check_reference or args.check_start_gclk:
+            cli.error("Read the terminal publication verdict from RUN 1510")
+        if report["completed"] == 2 * report["arm_count"]:
+            report["contrasts"] = terminal_contrasts(report)
+            report["reference"] = terminal_references(report, [decode(path.read_bytes()) for path in args.reference])
+        if args.json:
+            args.json.write_text(json.dumps(report, indent=2) + "\n")
+        print(f"{report['completed']}/{2 * report['arm_count']} arms, ROM failure mask {report['setup']:#x}")
+        return
     report["issues"] = verify(report)
     if report["completed"] == 2 * report["arm_count"]:
         report["checkpoints"] = [checkpoints(r) for r in report["rows"]]

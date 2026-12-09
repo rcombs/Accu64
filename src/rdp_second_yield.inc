@@ -12,7 +12,9 @@
 
 enum {
     MAGIC = 0x47593231, VISITS = 2, ORIGINAL_ARMS = 7, PUBLICATION_MODES = 16, OFFERS = 4,
-#ifdef ACCU64_TEXTURED_Z_MODE
+#ifdef ACCU64_TERMINAL_PUBLICATION
+    VERSION = 7, ARMS = 16,
+#elif defined(ACCU64_TEXTURED_Z_MODE)
     VERSION = 6, ARMS = 3 * PUBLICATION_MODES,
 #elif defined(ACCU64_TEXTURED_PLACEMENT)
     VERSION = 5, ARMS = ORIGINAL_ARMS + 4 * PUBLICATION_MODES,
@@ -30,12 +32,23 @@ enum {
     MI_SP = 1, MI_DP = 0x20, PENDING = 0x600, BUSY = 0x740, FREEZE = 2,
     H_VISIBLE = 0x006c02ec, LIMIT = 4200000, STEP = 384, LINE = 192,
     BAD_SETUP = 1, BAD_TIME = 2,
+#ifdef ACCU64_TERMINAL_PUBLICATION
+    TITLE_GROUPS = 176, SHORT_GROUPS = 32, SUCCESSOR_GROUPS = 64,
+    TITLE_WORDS = TITLE_GROUPS * GROUP_WORDS,
+    SUCCESSOR_WORDS = SUCCESSOR_GROUPS * GROUP_WORDS + 2,
+    FINAL_ROW = 123, FINAL_COLUMN = 102, TAIL_STEP = 384, TAIL_LIMIT = 18000000,
+    CUT_SLOP = 5000,
+    BAD_BACKLOG = 4, BAD_PUBLICATION = 8, BAD_ORDER = 16, BAD_SURFACE = 32,
+#endif
 };
 enum { START, END, CURRENT, STATUS };
 enum { LIVE_WRAP, LIVE_LINEAR, SHORT_WRAP, DRAW_AUDIO, DRAW_SHAM, NOP_AUDIO, NOP_SHAM };
 enum { RELEASE1, REQUEST1, AUDIO1, RELEASE2, REQUEST2, AUDIO2, RELEASE3, CUTS };
 enum { YIELD1, AUDIO_END1, YIELD2, AUDIO_END2, FINAL_SP, DP_EDGE, IRQS };
 enum { OLD_TAIL, SUCCESSOR, TERMINAL, MILESTONES };
+#ifdef ACCU64_TERMINAL_PUBLICATION
+enum { MI_ONLY, CURSOR_ONLY, COLOR_ONLY, DEPTH_ONLY, OBSERVERS };
+#endif
 
 static const unsigned due[CUTS] = {640, 2200, 8500, 14000, 29000, 58000, 65000};
 static const unsigned drain_due[CUTS] = {640, 2200, 8500, 74000, 89000, 118000, 125000};
@@ -58,6 +71,10 @@ struct yield_arena {
     _Alignas(2048) uint16_t color[WIDTH * HEIGHT + 2 * GUARDS];
     _Alignas(2048) uint16_t depth[WIDTH * HEIGHT + 2 * GUARDS];
     _Alignas(2048) uint32_t scan[SCAN_WIDTH * SCAN_HEIGHT / 2];
+#ifdef ACCU64_TERMINAL_PUBLICATION
+    _Alignas(2048) uint32_t terminal_lower[SUCCESSOR_WORDS];
+    _Alignas(2048) uint32_t terminal_upper[TITLE_WORDS + SUCCESSOR_WORDS];
+#endif
 };
 #ifdef ACCU64_VI_ORIGIN
 enum { ARENA_BASE = 0x448000, BANK_BASE = 0x580000 };
@@ -75,7 +92,22 @@ struct surfaces_bank {
 };
 #define low_bank (*(struct surfaces_bank *)(uintptr_t)(0x80000000u | BANK_BASE))
 #define high_bank (*(struct surfaces_bank *)(uintptr_t)(0x80200000u + BANK_BASE))
+#ifdef ACCU64_TERMINAL_PUBLICATION
+#define UPPER arena.terminal_upper
+#define LOWER arena.terminal_lower
+#define HEAD_WORDS TITLE_WORDS
+#define TAIL_WORDS SUCCESSOR_WORDS
+#define LOWER_GROUPS SUCCESSOR_GROUPS
+_Static_assert(offsetof(struct yield_arena, terminal_lower) == 0x4b000, "Original video and surface geometry");
+_Static_assert(offsetof(struct yield_arena, terminal_upper) == 0x4e800, "Terminal command geometry");
+#else
+#define UPPER arena.upper
+#define LOWER arena.lower
+#define HEAD_WORDS OLD_WORDS
+#define TAIL_WORDS NEXT_WORDS
+#define LOWER_GROUPS GROUPS
 _Static_assert(sizeof arena == 0x4b000, "Yield arena geometry");
+#endif
 #ifndef ACCU64_VI_ORIGIN
 _Static_assert(BANK_BASE + sizeof low_bank <= ARENA_BASE &&
                ARENA_BASE + sizeof arena <= (ACCU_SCRATCH_BASE & 0x1fffffffu) + ACCU_PROBE_PACKET_OFFSET,
@@ -105,6 +137,19 @@ struct depth_sample {
     uint32_t target, previous_current, previous_count, current_before, current_after;
     uint32_t end, status, mi_before, mi_after, early, original, late, guard;
 };
+#ifdef ACCU64_TERMINAL_PUBLICATION
+struct tail_read {
+    struct bracket count;
+    uint32_t value, mi_before, mi_after;
+};
+struct publication_tail {
+    uint32_t observer, long_list, linear, unread, pre_color, pre_depth, final_color, final_depth;
+    struct tail_read negative, positive, promotion;
+    uint32_t promotion_status;
+    struct bracket pre_ack;
+    uint32_t pre_ack_mi, ai_before, ai_after, vi_control, vi_origin;
+};
+#endif
 struct trial {
     uint32_t visit, arm, sequence, errors, epoch, previous_line, new_line;
     uint32_t successor, want[OFFERS], color_hash, depth_hash, guard_errors;
@@ -115,6 +160,9 @@ struct trial {
     struct state final;
     uint32_t color, depth, h_start, z_write;
     struct depth_sample depth_samples[2];
+#ifdef ACCU64_TERMINAL_PUBLICATION
+    struct publication_tail tail;
+#endif
 #ifdef ACCU64_VI_ORIGIN
     uint32_t origin_before, origin_after;
 #endif
@@ -162,13 +210,21 @@ _Static_assert(sizeof(struct trial) == 3452 && sizeof report == 490256, "Texture
 static _Alignas(64) struct trial observation;
 _Static_assert(sizeof(struct trial) == 3448 && sizeof report == 269016, "VI origin trace layout");
 #endif
+#elif defined(ACCU64_TERMINAL_PUBLICATION)
+_Static_assert(sizeof(struct publication_tail) == 124 && sizeof(struct trial) == 3564 &&
+               sizeof report == 114120, "Terminal report layout");
 #else
 _Static_assert(sizeof(struct trial) == 3440 && sizeof report == 158312, "USB trace layout");
 #endif
 
 static bool publication_arm(unsigned arm)
 {
+#ifdef ACCU64_TERMINAL_PUBLICATION
+    (void)arm;
+    return false;
+#else
     return arm >= ORIGINAL_ARMS;
+#endif
 }
 
 static bool textured_arm(unsigned arm)
@@ -181,19 +237,42 @@ static bool textured_arm(unsigned arm)
 #endif
 }
 
+#ifdef ACCU64_TERMINAL_PUBLICATION
+static bool linear_arm(unsigned arm)
+{
+    return (arm / OBSERVERS) & 1;
+}
+#else
+#define linear_arm(arm) ((arm) == LIVE_LINEAR)
+#endif
+
 static bool drain_arm(unsigned arm)
 {
+#ifdef ACCU64_TERMINAL_PUBLICATION
+    (void)arm;
+    return false;
+#else
     return arm >= DRAW_AUDIO;
+#endif
 }
 
 static bool sham_arm(unsigned arm)
 {
+#ifdef ACCU64_TERMINAL_PUBLICATION
+    (void)arm;
+    return false;
+#else
     return arm == DRAW_SHAM || arm == NOP_SHAM;
+#endif
 }
 
 static unsigned old_words(unsigned arm)
 {
+#ifdef ACCU64_TERMINAL_PUBLICATION
+    return (arm < 2 * OBSERVERS ? TITLE_GROUPS : SHORT_GROUPS) * GROUP_WORDS;
+#else
     return drain_arm(arm) ? DRAIN_WORDS : OLD_WORDS;
+#endif
 }
 
 static void fence(void)
@@ -327,12 +406,23 @@ static void draw_lobe(uint32_t *list, bool successor, unsigned first, unsigned e
 #ifndef ACCU64_TEXTURED_PLACEMENT
     (void)textured;
 #endif
+#ifndef ACCU64_TERMINAL_PUBLICATION
     const unsigned x = successor ? 64 : 16;
     const unsigned y = successor ? 71 : 9;
     const unsigned width = successor ? 144 : 208;
     const unsigned height = successor ? 39 : 52;
     const unsigned bottom = (y + height) * 4;
+#endif
     for (unsigned i = first; i < end; ++i) {
+#ifdef ACCU64_TERMINAL_PUBLICATION
+        const bool marker = successor && i == SUCCESSOR_GROUPS - 1;
+        const unsigned x = successor ? 64 : 16;
+        const unsigned y = marker ? 111 : successor ? 71 : 9;
+        const unsigned width = successor ? 144 : 160;
+        const unsigned height = marker ? 13 : 32;
+        const unsigned depth = 0x5900 - i * 0x40;
+        const unsigned bottom = (y + height) * 4;
+#endif
 #ifdef ACCU64_TEXTURED_PLACEMENT
         uint32_t commands[GROUP_WORDS] = {
 #else
@@ -343,7 +433,11 @@ static void draw_lobe(uint32_t *list, bool successor, unsigned first, unsigned e
             [4] = (x + width) << 16, [6] = x << 16, [8] = (x + width) << 16,
             [10] = successor ? 0x000000c8 : 0x00f00000,
             [11] = successor ? 0x00ff00ff : 0x000000ff,
+#ifdef ACCU64_TERMINAL_PUBLICATION
+            [26] = depth << 16,
+#else
             [26] = (0x5900 - i * 0x100) << 16,
+#endif
         };
 #ifdef ACCU64_TEXTURED_PLACEMENT
         if (textured) {
@@ -359,19 +453,24 @@ static void draw_lobe(uint32_t *list, bool successor, unsigned first, unsigned e
 
 static void prepare_lists(unsigned arm)
 {
+#ifdef ACCU64_TERMINAL_PUBLICATION
+    const unsigned groups = old_words(arm) / GROUP_WORDS;
+    const unsigned first = 0;
+#else
     const unsigned groups = drain_arm(arm) ? DRAIN_GROUPS : GROUPS;
     unsigned first = 0;
     if (arm == NOP_AUDIO || arm == NOP_SHAM) {
         first = DRAIN_PREFIX;
-        memset(arena.upper, 0, first * GROUP_WORDS * sizeof(*arena.upper));
+        memset(UPPER, 0, first * GROUP_WORDS * sizeof(*UPPER));
     }
-    draw_lobe(arena.upper, false, first, groups, textured_arm(arm));
-#ifdef ACCU64_TEXTURED_PLACEMENT
-    draw_lobe(arena.lower, true, 0, GROUPS, textured_arm(arm));
-    data_cache_hit_writeback(arena.lower, sizeof arena.lower);
 #endif
-    memcpy(arena.upper + old_words(arm), arena.lower, sizeof arena.lower);
-    data_cache_hit_writeback(arena.upper, (old_words(arm) + NEXT_WORDS) * sizeof(*arena.upper));
+    draw_lobe(UPPER, false, first, groups, textured_arm(arm));
+#ifdef ACCU64_TEXTURED_PLACEMENT
+    draw_lobe(LOWER, true, 0, LOWER_GROUPS, textured_arm(arm));
+    data_cache_hit_writeback(LOWER, sizeof LOWER);
+#endif
+    memcpy(UPPER + old_words(arm), LOWER, sizeof LOWER);
+    data_cache_hit_writeback(UPPER, (old_words(arm) + TAIL_WORDS) * sizeof(*UPPER));
     fence();
 }
 
@@ -429,14 +528,26 @@ static bool prime(const struct trial *r)
 
 static void setup_producer(struct trial *r)
 {
-    r->successor = r->arm == LIVE_LINEAR ? report.upper + report.old_bytes : report.lower;
+#ifdef ACCU64_TERMINAL_PUBLICATION
+    const unsigned bytes = old_words(r->arm) * 4;
+    r->successor = linear_arm(r->arm) ? report.upper + bytes : report.lower;
+    r->want[0] = report.upper + bytes / 2;
+    r->want[1] = report.upper + bytes;
+    r->want[2] = r->successor + (SUCCESSOR_GROUPS / 2) * GROUP_WORDS * 4;
+#else
+    r->successor = linear_arm(r->arm) ? report.upper + report.old_bytes : report.lower;
     r->want[0] = report.upper + (drain_arm(r->arm) ? DRAIN_PREFIX * GROUP_WORDS * 4 : report.old_bytes / 2);
     r->want[1] = report.upper + old_words(r->arm) * 4;
     r->want[2] = r->successor + report.old_bytes / 2;
+#endif
     r->want[3] = r->successor + report.next_bytes;
     dmem[START_ADDRESS / 4] = report.upper;
-    dmem[WRAP_ADDRESS / 4] = r->arm == LIVE_LINEAR ? 0 : r->successor;
+    dmem[WRAP_ADDRESS / 4] = linear_arm(r->arm) ? 0 : r->successor;
+#ifdef ACCU64_TERMINAL_PUBLICATION
+    dmem[POST_OFFER_ROUNDS / 4] = 8192;
+#else
     dmem[POST_OFFER_ROUNDS / 4] = r->arm == SHORT_WRAP ? 1024 : 8192;
+#endif
     dmem[AUDIO_ROUNDS / 4] = drain_arm(r->arm) ? LONG_AUDIO : SHORT_AUDIO;
     for (unsigned i = 0; i < OFFERS; ++i) {
         dmem[END_ADDRESSES / 4 + i] = r->want[i];
@@ -491,7 +602,7 @@ static void progress(struct trial *r, const struct state *before, const struct s
     }
     const uint32_t old_end = r->want[1], final = r->want[3];
     observed(&r->milestone[OLD_TAIL], s->current == old_end && s->offered[1] == old_end, before, s);
-    const uint32_t first = r->successor + (r->arm == LIVE_LINEAR ? 8 : 0);
+    const uint32_t first = r->successor + (linear_arm(r->arm) ? 8 : 0);
     observed(&r->milestone[SUCCESSOR], s->current >= first && s->current <= final &&
              !(s->status & PENDING), before, s);
     observed(&r->milestone[TERMINAL], s->current == final && s->end == final, before, s);
@@ -517,6 +628,13 @@ static void acknowledge(struct trial *r, unsigned which, const struct state *bef
     irq->seen = *s;
     if (which != DP_EDGE)
         irq->pc = *pc;
+#ifdef ACCU64_TERMINAL_PUBLICATION
+    if (which == DP_EDGE) {
+        r->tail.pre_ack.lo = now(r);
+        r->tail.pre_ack_mi = *mi;
+        r->tail.pre_ack.hi = now(r);
+    }
+#endif
     irq->ack.lo = now(r);
     if (which == DP_EDGE)
         *mi_mode = 0x800;
@@ -563,6 +681,10 @@ static void observe_depth(struct trial *r, const struct state *before, const str
         sample->count.hi = now(r);
     }
 }
+
+#ifdef ACCU64_TERMINAL_PUBLICATION
+#include "rdp_second_yield_tail.inc"
+#endif
 
 static bool schedule(struct trial *r)
 {
@@ -642,6 +764,10 @@ static bool schedule(struct trial *r)
             }
             ++window;
         }
+#ifdef ACCU64_TERMINAL_PUBLICATION
+        if (window == CUTS && r->irq[FINAL_SP].ack.hi)
+            return observe_tail(r, &s);
+#endif
         if (window == CUTS && r->irq[FINAL_SP].ack.hi && r->irq[DP_EDGE].ack.hi &&
             s.current == r->want[3] && !(s.status & BUSY)) {
             r->final = sample(r);
@@ -665,9 +791,13 @@ static void surfaces(struct trial *r)
     r->next_z = z[next];
     r->color_hash = hash((volatile uint32_t *)c, sizeof arena.color / 4);
     r->depth_hash = hash((volatile uint32_t *)z, sizeof arena.depth / 4);
-    r->upper_hash = hash(UncachedAddr(arena.upper), old_words(r->arm));
-    const uint32_t *const lower = r->arm == LIVE_LINEAR ? arena.upper + OLD_WORDS : arena.lower;
-    r->lower_hash = hash(UncachedAddr(lower), NEXT_WORDS);
+    r->upper_hash = hash(UncachedAddr(UPPER), old_words(r->arm));
+    const uint32_t *const lower = linear_arm(r->arm) ? UPPER + old_words(r->arm) : LOWER;
+    r->lower_hash = hash(UncachedAddr(lower), TAIL_WORDS);
+#ifdef ACCU64_TERMINAL_PUBLICATION
+    r->tail.final_color = c[GUARDS + FINAL_ROW * WIDTH + FINAL_COLUMN];
+    r->tail.final_depth = z[GUARDS + FINAL_ROW * WIDTH + FINAL_COLUMN];
+#endif
 #ifdef ACCU64_TEXTURED_PLACEMENT
     r->texture_hash = hash(UncachedAddr(texels), sizeof texels / sizeof *texels);
 #endif
@@ -679,9 +809,9 @@ static void surfaces(struct trial *r)
 
 static void prepare(void)
 {
-    draw_lobe(arena.lower, true, 0, GROUPS, false);
-    arena.lower[NEXT_WORDS - 2] = 0xe9000000;
-    data_cache_hit_writeback(arena.lower, sizeof arena.lower);
+    draw_lobe(LOWER, true, 0, LOWER_GROUPS, false);
+    LOWER[TAIL_WORDS - 2] = 0xe9000000;
+    data_cache_hit_writeback(LOWER, sizeof LOWER);
     uint32_t *const scan = UncachedAddr(arena.scan);
     for (unsigned i = 0; i < sizeof arena.scan / sizeof arena.scan[0]; ++i)
         scan[i] = (i / (SCAN_WIDTH / 2) & 16) ? 0x6329294bu : 0x20d93defu;
@@ -733,10 +863,10 @@ static void test(struct accu_result *result)
     report.version = VERSION;
     report.tv = get_tv_type();
     report.stride = sizeof report.rows[0];
-    report.upper = bus(arena.upper);
-    report.lower = bus(arena.lower);
-    report.old_bytes = OLD_WORDS * 4;
-    report.next_bytes = NEXT_WORDS * 4;
+    report.upper = bus(UPPER);
+    report.lower = bus(LOWER);
+    report.old_bytes = HEAD_WORDS * 4;
+    report.next_bytes = TAIL_WORDS * 4;
     report.color = bus(arena.color + GUARDS);
     report.depth = bus(arena.depth + GUARDS);
     report.scan = bus(arena.scan);
@@ -789,9 +919,15 @@ static void test(struct accu_result *result)
 #endif
                     r->errors = BAD_SETUP;
                 else {
+#ifdef ACCU64_TERMINAL_PUBLICATION
+                    setup_tail(r);
+#endif
                     setup_producer(r);
                     if (schedule(r)) {
                         surfaces(r);
+#ifdef ACCU64_TERMINAL_PUBLICATION
+                        check_tail(r);
+#endif
 #ifdef ACCU64_VI_ORIGIN
                         r->origin_after = vi[1];
                         if (r->origin_after != r->origin_before || vi[9] != r->h_start)
@@ -828,11 +964,14 @@ static void test(struct accu_result *result)
             report.setup = BAD_SETUP;
     }
 #endif
+#ifdef ACCU64_TERMINAL_PUBLICATION
+    if (!report.setup)
+        check_tail_pairs();
+#endif
     *sp = SP_WSTATUS_SET_HALT | SP_WSTATUS_CLEAR_INTR | SP_WSTATUS_CLEAR_INTR_BREAK;
     *mi_mode = 0x800;
     fence();
     report.ready = 1;
-    data_cache_hit_writeback(&report, sizeof report);
     data_cache_hit_writeback(&report, sizeof report);
     accu_probe_capture(PROBE_ID, &report, sizeof report);
     accu_exact(result, report.setup, 0);
