@@ -96,6 +96,35 @@ static bool wait_completion(void)
     return false;
 }
 
+static bool write_packet(volatile const uint32_t *packet)
+{
+    start_dma(SI_WRITE, physical(packet), true);
+    if (!wait_completion())
+        return false;
+    acknowledge();
+    return !(*mi_irq & MI_SI);
+}
+
+bool accu_si_restore_idle_packet(volatile const uint32_t *snapshot)
+{
+    if (snapshot[WORDS - 1] & 0xffu)
+        return false;
+
+    volatile uint32_t *const packet = uncached_scratch()->packet;
+    /* Configure an empty channel list, then restore the original bytes.
+     * The PIF clears bit 0 in RAM, but SI can still expose the last word
+     * written through its unused register at offset 0x08. */
+    packet[0] = 0xfe000000u;
+    for (unsigned i = 1; i < WORDS - 1; ++i)
+        packet[i] = 0;
+    packet[WORDS - 1] = 1;
+    if (!write_packet(packet))
+        return false;
+    for (unsigned i = 0; i < WORDS; ++i)
+        packet[i] = snapshot[i];
+    return write_packet(packet);
+}
+
 static void release_si(void)
 {
     /* A wedged device must stay masked. Otherwise a late test IRQ could
@@ -103,12 +132,8 @@ static void release_si(void)
     if (!wait_idle())
         return;
     acknowledge();
-    if (changed_packet) {
-        start_dma(SI_WRITE, physical(uncached_scratch()->saved), true);
-        if (!wait_idle())
-            return;
-        acknowledge();
-    }
+    if (changed_packet && !accu_si_restore_idle_packet(uncached_scratch()->saved))
+        return;
     si[SI_DRAM] = saved_dram;
     fence();
     *mi_mask = saved_mask ? MI_MASK_SET_SI : MI_MASK_CLEAR_SI;
@@ -227,11 +252,7 @@ static uint32_t guard_word(unsigned bank, unsigned word)
 static bool upload_packet(void)
 {
     changed_packet = true;
-    start_dma(SI_WRITE, physical(uncached_scratch()->packet), true);
-    if (!wait_completion())
-        return false;
-    acknowledge();
-    return !(*mi_irq & MI_SI);
+    return write_packet(uncached_scratch()->packet);
 }
 
 static bool prepare(void)
@@ -1911,8 +1932,6 @@ __attribute__((cold)) static void owner_trial(struct owner_trial *r)
             r->wrong += pif_ram[i] != work->saved[i];
         if (r->wrong)
             r->failed |= OWNER_WR64B;
-        else
-            changed_packet = false;
     }
 }
 

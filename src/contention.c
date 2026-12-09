@@ -1,5 +1,6 @@
 #include "accu64.h"
 #include "contention.h"
+#include "device_overlap.h"
 #include "rdp_vi.h"
 #include "rdram_fixtures.h"
 
@@ -222,6 +223,12 @@ static bool claim(struct accu_result *r, const struct profile *p)
         data_cache_hit_writeback_invalidate(si_target, sizeof si_target);
         volatile const uint32_t *pif = (void *)0xbfc007c0;
         for (unsigned i = 0; i < 16; ++i) pif_words[i] = pif[i];
+        /* RD64B executes the configured channels before copying PIF RAM. */
+        if (!accu_si_restore_idle_packet(pif_words)) {
+            inflight |= SI;
+            accu_exact(r, 1u << 7, 0);
+            return false;
+        }
     }
     commands[0] = 0xe9000000; commands[1] = 0;
     data_cache_hit_writeback(commands, 8);

@@ -20,6 +20,8 @@ struct overlap_sp_geometry {
 };
 
 bool accu_overlap_si_claim(struct accu_result *, unsigned *connected);
+/* Caller owns idle SI with MI.SI masked. The saved command byte must be zero. */
+bool accu_si_restore_idle_packet(volatile const uint32_t *snapshot);
 bool accu_overlap_si_stage(void);
 uint32_t accu_overlap_si_finish(unsigned connected, uint32_t *reply);
 uint32_t accu_overlap_si_reply(unsigned connected, uint32_t *reply);

@@ -16,6 +16,10 @@ enum {
     PACKET_SHAPES = 2, REPLY_GAPS = 3, SINGLE = 2 * PACKET_SHAPES * REPLY_GAPS,
     TRANSACTION_MS = 8, READY_MS = 40,
     FAILED_IO = 1, FAILED_WRITE = 2, FAILED_DATA = 4, FAILED_RESTORE = 8,
+    FAILED_ORIGINAL_READ = 0x100, FAILED_READY_POLL = 0x200, FAILED_VERIFY_READ = 0x300,
+    FAILED_STATUS_DMA = 0x10000, FAILED_STATUS_NO_REPLY = 0x20000,
+    FAILED_STATUS_REPLY = 0x30000, STATUS_RETRY_ANSWERED = 0x40000,
+    STATUS_NO_REPLY = 0x83,
     FIRST_STATUS = 0, LAST_BUSY = 1, FIRST_READY = 2, STATUS_SAMPLES = 3,
 };
 static const uint16_t reply_gaps[REPLY_GAPS] = {0, 8192, 49152};
@@ -31,7 +35,7 @@ struct exchange {
     struct dma wr, rd;
     uint32_t response, flags;
     uint16_t gap;
-    bool padded;
+    bool padded, dma_complete;
 };
 struct status_poll {
     struct exchange transfer;
@@ -150,6 +154,7 @@ static bool exchange(unsigned opcode, unsigned block, uint64_t value, uint32_t o
         complete = run_dma(&out->rd, SI_RD64B, origin);
     }
     volatile const uint8_t *const work = packet;
+    out->dma_complete = complete;
     out->flags = work[PIF_CART + 1];
     switch (opcode) {
         case EEPROM_STATUS:
@@ -440,19 +445,30 @@ static bool probe_eeprom(struct accu_result *result, struct exchange *info)
     if (!packet)
         return false;
 
-    if (!exchange(EEPROM_STATUS, 0, 0, TICKS_READ(), info) ||
-        (info->flags != 3 && (info->flags & 0xc0u) != 0x80)) {
-        accu_exact(result, FAILED_IO, 0);
-        return false;
+    if (exchange(EEPROM_STATUS, 0, 0, TICKS_READ(), info))
+        return true;
+
+    uint32_t failure = FAILED_STATUS_DMA;
+    if (info->dma_complete) {
+        failure = FAILED_STATUS_REPLY;
+        if (info->flags == STATUS_NO_REPLY) {
+            failure = FAILED_STATUS_NO_REPLY;
+            /* A second read-only request can diagnose transient loss. The
+             * first miss remains a failure even if this request is answered. */
+            struct exchange retry = {0};
+            if (exchange(EEPROM_STATUS, 0, 0, TICKS_READ(), &retry) && device_type(retry.response))
+                failure |= STATUS_RETRY_ANSWERED;
+        }
     }
-    return true;
+    accu_exact(result, failure | (info->flags << 8) | FAILED_IO, 0);
+    return false;
 }
 
 static void eeprom_identity(struct accu_result *result)
 {
     struct exchange info = {0};
     if (probe_eeprom(result, &info))
-        accu_observe(result, info.flags == 3 ? device_type(info.response) : 0);
+        accu_observe(result, device_type(info.response));
 }
 
 static bool claim_ready_eeprom(struct accu_result *result)
@@ -460,7 +476,7 @@ static bool claim_ready_eeprom(struct accu_result *result)
     struct exchange info = {0};
     if (!probe_eeprom(result, &info))
         return false;
-    if (info.flags != 3 || !device_type(info.response)) {
+    if (!device_type(info.response)) {
         accu_skip(result, ACCU_SKIP_NO_EEPROM);
         return false;
     }
@@ -490,7 +506,7 @@ static void eeprom_quick_write(struct accu_result *result)
         return;
     uint64_t original, actual;
     if (!read_block(FIRST_BLOCK, &original)) {
-        accu_exact(result, FAILED_IO, 0);
+        accu_exact(result, FAILED_IO | FAILED_ORIGINAL_READ, 0);
         return;
     }
 
@@ -501,13 +517,13 @@ static void eeprom_quick_write(struct accu_result *result)
         return;
     }
     if (!wait_ready(origin, NULL)) {
-        accu_exact(result, FAILED_IO, 0);
+        accu_exact(result, FAILED_IO | FAILED_READY_POLL, 0);
         return;
     }
     const uint32_t elapsed = TICKS_READ() - origin - write.wr.issue.lo;
 
     if (!read_block(FIRST_BLOCK, &actual))
-        accu_exact(result, FAILED_IO, 0);
+        accu_exact(result, FAILED_IO | FAILED_VERIFY_READ, 0);
     else if (actual != original)
         accu_exact(result, FAILED_DATA, 0);
     else
