@@ -200,7 +200,10 @@ def generate(objects, groups):
         for obj, index in members[group]:
             if (obj, index) in table_sections:
                 linker.append(f"        KEEP({obj.path}({obj.names[index]}))")
-        for obj, index in members[group]:
+        # Keep post-measurement code and alignment padding after other probes.
+        ordered = sorted(members[group], key=lambda member: member[0].names[member[1]].startswith(
+            (".text.accu64.after_timing.", ".text.accu64.aligned_tail.")))
+        for obj, index in ordered:
             if (obj, index) not in table_sections:
                 linker.append(f"        {obj.path}({obj.names[index]})")
         linker += ["        . = ALIGN(16);", "    } :NONE",
