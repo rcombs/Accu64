@@ -208,6 +208,77 @@ The ROM-hash archive retains the hardware and native packets,
 phase brackets, per-ID checks, and first rebase failure at
 `Accu64Validation/runs/8a716d9671eca6e55db0d7c43c0542969790947dd2e3d0aecea8c1ae1dcf5a95/`.
 
+## Four-line launch-phase sweep
+
+Two reciprocal direct SummerCart64 NTSC cold boots of ROM
+`9f5a06dd16448c189396ed708785773f589b743b2fbc66821ee428c8a9377358`
+completed 320 arms per boot with Expansion Pak, neutral controllers
+and the original automatic refresh setting. The legacy 400-arm
+profile matched on both boots. The calibrated runner changes only
+the copied first instruction's launch immediate. It keeps the
+original Count and Cause.IP2 reads and the generated CACHE body.
+
+| Requested shift, Count | Issue opening | Ordered opening | Visible 0 NOP | Visible 2 NOP | Visible 4 NOP | Visible 8 NOP |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| −24 | 304 | 815…818 | +10…+11 | +7…+9 | +7…+9 | +14…+16 |
+| −12 | 316 | 827…829 | +10…+11 | +7…+9 | +7…+9 | +7…+9 |
+| 0 | 327…328 | 839…842 | +9…+11 | +7…+9 | +21…+23 | +7…+9 |
+| +12 | 340 | 851…853 | +10…+11 | +22…+25 | +7…+11 | +7…+9 |
+| +24 | 350 or 353 | 863…866 | +26…+30 | +11…+13 | +8 | +8 |
+
+Both openings are measured in Count from the upper IP2 timestamp.
+Issue costs are signed dirty-minus-clean Count. With blank H_START
+they are +9…+11 at zero NOPs and +7…+9 at the other spacings.
+At the four visible peaks, the launch shift plus the NOP time before
+the first dirty index totals +24 Count. The intersecting
+visible-minus-blank issue contrasts at these peaks are +5…+8,
++12…+14, +14…+17 and +15…+19 Count in increasing launch order.
+The corresponding ordered-access contrasts include zero. Every
+dirty-minus-clean final SYNC differential is zero.
+
+The +24 control reaches two openings because the wait for the shifted
+epoch changes the exit phase of the issue gate. Both are stored with
+their eight-Count IP2 brackets and overlap the matched comparison
+windows. The initial scout applied the ordinary relative opening check
+to this later epoch. All 64 +24 rows per boot showed the same aperture
+miss, with their data, phase ordering and device checks intact. The
+shifted profile grades the measured aperture separately. The original
+327–328 Count aperture and its issue bands remain in use at zero shift.
+
+The first per-cell score missed eight shifted pairs on a third cold
+boot despite matching phase and functional checks. The four peak
+contrasts in that boot were +5…+6, +11…+15, +13…+19 and +15…+18
+Count against blank. A later pilot measured +13 Count at the +24
+peak, below its provisional +14 minimum. The maintained score checks
+that the three shifted peak contrasts each exceed the combined
+two-Count quantization allowance of the four contributing durations.
+The original phase and blank controls retain the original paired
+issue checks. The packet keeps the complete signed variation.
+The −12 Count visible control applies the phase, data and final SYNC
+checks, with its issue cost exported as an observation. In the
+contrast pilot the nominal four-NOP score was still applied at −12
+and rejected four clean +8…+9 Count observations. The corrected
+scope applies that score only at the original phase.
+
+The exact main replay independently measured +24 Count for one
+visible four-NOP pair at the original phase, against the existing
++19…+23 band. The issue brackets intersect at +328…+335 Count. The
+ordered and final SYNC differences are zero and all data guards pass.
+The established score still reports that original-phase miss.
+
+On the scored ROM with lock `46208f0456a3`, both three-entry CPU
+trials complete all 320 arms with clean data and device checks.
+At the four physical peaks, ares and Mupen still measure +7…+9 Count
+of dirty-minus-clean issue cost. Mupen also misses the actual launch
+range in some visits. Native comparisons retain those raw samples and
+calculate phase-matched errors where both apertures intersect.
+
+The ROM, raw captures, build pins, layout comparison and signed
+results are in
+`Accu64Validation/runs/1af402c71a092e6beea8baa80ebef7b70e259637f68c7ce1e01ad7aef87db6c4/`.
+
+[Fixture and decoder](../memory.md#four-line-launch-phase-sweep)
+
 ## Indexed D-cache writeback placement and ordered reads
 
 ROM `70e9981b58b3ee8a27bdcd1f7d2cf103bec372d41e13a86d25e5e62155f2962d`

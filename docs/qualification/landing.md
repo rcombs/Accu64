@@ -2,6 +2,37 @@
 
 [Qualification overview](../qualification.md) · [Test documentation](../development.md)
 
+## Four-line indexed writeback launch phases
+
+Main `047fc4b` and candidate `29eb224` used the pinned
+libdragon `e356bf3f56f7`, direct SummerCart64 NTSC, Expansion Pak,
+four neutral ports with the verified 900-cycle receiver and the same
+isolated 4 Kbit EEPROM.
+
+| ROM | SHA-256 |
+| --- | --- |
+| Exact rebuilt main | `14c80e04b37e3fc8ae7da118635da51be40af409db5da304fe9690d1e0201d48` |
+| Main's clean full-suite archive | `c3ba746af2daa02782f0fd9b804e18389feb30fe53423a9f6cd3bc4d98cb7b0d` |
+| Reciprocal phase calibration | `9f5a06dd16448c189396ed708785773f589b743b2fbc66821ee428c8a9377358` |
+| Scored candidate and archive | `1af402c71a092e6beea8baa80ebef7b70e259637f68c7ce1e01ad7aef87db6c4` |
+
+All 1,071 outcomes matched by ID in the candidate's cold default,
+two warm ALL runs and three standard shuffles. The targeted legacy
+400-arm #1361 and the new 320-arm phase profile matched. The assembly
+runner object is byte-identical to main. The only changed overlays
+are #1361 and the USB argument selector. Host checks ran 101 cases
+with three skips.
+
+One calibration boot reproduced the documented #1431 16-arm
+failure. The second calibration and the scored cold startup
+passed #1431. The #1431 overlay is byte-identical to main. Exact main passed #1431 on startup
+and in its scoped replay. Its legacy #1361 rerun logged one +24
+Count original-phase issue result, one above the existing upper
+bound. The #1361 original scorer remains unchanged. The archive
+retains both first-score and final phase captures.
+
+[Phase sweep, exact packets and signed comparisons](cache-writeback.md#four-line-launch-phase-sweep)
+
 ## Shaded RSP offers with matched depth rejection and placement
 
 Main `8624764` and candidate `ea9d6d9` used libdragon
