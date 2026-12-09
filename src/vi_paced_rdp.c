@@ -1637,23 +1637,41 @@ struct live_wrap_run {
     uint32_t ai[2], beam, after_ack, failed, pixels[4];
 };
 
+/* Keep the live drain snapshot and renderer-tail trial at fixed cache indices. */
+struct wrap_workspace {
+    struct wrap_snapshot snapshot;
+    _Alignas(16) struct live_wrap_run trial;
+};
+#define wrap_work (*(struct wrap_workspace *)ACCU_SCRATCH(paced_wrap_work))
+ACCU_SCRATCH_CHECK(paced_wrap_work, sizeof wrap_work, 16);
+
 /* Uses the gap below the RI timing workspace. */
 static struct live_wrap_run live_wrap[YIELD_REPEATS][WRAP_ARMS]
     __attribute__((section(".gnu.linkonce.b.accu64_live_wrap")));
 static unsigned live_wrap_count;
 static uint32_t wrap_base, wrap_low;
 
+static inline __attribute__((always_inline)) void read_wrap_snapshot(struct wrap_snapshot *s, uint32_t start)
+{
+    s->tick.lo = TICKS_READ() - start;
+    s->start = dpc[DPC_START];
+    s->end = dpc[DPC_END];
+    s->current = dpc[DPC_CURRENT];
+    s->status = dpc[DPC_STATUS];
+    s->mi = *mi_interrupt;
+    s->tick.hi = TICKS_READ() - start;
+}
+
 __attribute__((cold)) static struct wrap_snapshot wrap_snapshot(uint32_t start)
 {
     struct wrap_snapshot s;
-    s.tick.lo = TICKS_READ() - start;
-    s.start = dpc[DPC_START];
-    s.end = dpc[DPC_END];
-    s.current = dpc[DPC_CURRENT];
-    s.status = dpc[DPC_STATUS];
-    s.mi = *mi_interrupt;
-    s.tick.hi = TICKS_READ() - start;
+    read_wrap_snapshot(&s, start);
     return s;
+}
+
+__attribute__((cold, noinline)) static void wrap_drain_snapshot(uint32_t start)
+{
+    read_wrap_snapshot(&wrap_work.snapshot, start);
 }
 
 __attribute__((cold)) static void wrap_commands(void)
@@ -1678,33 +1696,51 @@ __attribute__((cold)) static void wrap_commands(void)
 __attribute__((cold)) static void wrap_drain(struct live_wrap_run *out, struct yield_poll *p,
                                              uint32_t next, uint32_t end)
 {
+    /* Read the clock rate and poll epoch before entering the timed loop. */
+    const uint32_t limit = TICKS_FROM_MS(30);
+    const uint32_t start = p->start;
+    const struct wrap_snapshot *const s = &wrap_work.snapshot;
     uint32_t last_dp_clear = p->last_dp_clear, last_short = p->last_current_short;
     if (p->out->current.hi)
         out->current = p->out->current;
-    while (TICKS_READ() - p->start < TICKS_FROM_MS(30)) {
-        const struct wrap_snapshot s = wrap_snapshot(p->start);
-        if (!out->handoff.tick.hi && s.end == end &&
-            s.current >= next && s.current <= end && !(s.status & WRAP_FLAGS))
-            out->handoff = s;
+    while (TICKS_READ() - start < limit) {
+        if (out->handoff.tick.hi && out->current.hi) {
+            /* Once both DPC edges have been captured, poll only the DP
+             * interrupt so DPC reads do not contend with the renderer. */
+            const uint32_t before = TICKS_READ() - start;
+            if (!(*mi_interrupt & MI_DP)) {
+                last_dp_clear = before;
+                continue;
+            }
+            out->dp = (struct rdp_vi_bracket){last_dp_clear, TICKS_READ() - start};
+            wrap_drain_snapshot(start);
+            break;
+        }
+        wrap_drain_snapshot(start);
+        if (!out->handoff.tick.hi && s->end == end &&
+            s->current >= next && s->current <= end && !(s->status & WRAP_FLAGS))
+            out->handoff = *s;
         if (!out->current.hi) {
-            if (s.current == end)
-                out->current = (struct rdp_vi_bracket){last_short, s.tick.hi};
+            if (s->current == end)
+                out->current = (struct rdp_vi_bracket){last_short, s->tick.hi};
             else
-                last_short = s.tick.lo;
+                last_short = s->tick.lo;
         }
-        if (s.mi & MI_DP) {
-            out->dp = (struct rdp_vi_bracket){last_dp_clear, s.tick.hi};
-            out->terminal = s;
-            out->ack.lo = TICKS_READ() - p->start;
-            *mi_mode = 0x800;
-            dma_barrier();
-            out->ack.hi = TICKS_READ() - p->start;
-            out->after_ack = *mi_interrupt;
-            paced_inflight = false;
-            return;
+        if (s->mi & MI_DP) {
+            out->dp = (struct rdp_vi_bracket){last_dp_clear, s->tick.hi};
+            break;
         }
-        last_dp_clear = s.tick.lo;
+        last_dp_clear = s->tick.lo;
     }
+    if (!out->dp.hi)
+        return;
+    out->terminal = *s;
+    out->ack.lo = TICKS_READ() - start;
+    *mi_mode = 0x800;
+    dma_barrier();
+    out->ack.hi = TICKS_READ() - start;
+    out->after_ack = *mi_interrupt;
+    paced_inflight = false;
 }
 
 __attribute__((cold)) static bool wrap_trial(struct live_wrap_run *out, bool wrapped)
@@ -1889,16 +1925,17 @@ __attribute__((cold)) static void renderer_tail_case(struct accu_result *result)
     /* The original three cold boots and their reruns measured these
      * apertures in both layouts. Score each component independently. */
     uint32_t failed = 0;
+    struct live_wrap_run *const trial = &wrap_work.trial;
     for (unsigned i = 0; i < RENDERER_TAIL_TRIALS; ++i) {
         const unsigned arm = (i + i / WRAP_ARMS) & 1;
-        struct live_wrap_run trial = {0};
-        const bool complete = wrap_trial(&trial, arm);
+        memset(trial, 0, sizeof *trial);
+        const bool complete = wrap_trial(trial, arm);
         const struct renderer_tail_run r = {
-            .sp = trial.sp[YIELD_EVENTS - 1].irq, .successor = trial.handoff.tick,
-            .current = trial.current, .dp = trial.dp, .ownership = trial.failed,
+            .sp = trial->sp[YIELD_EVENTS - 1].irq, .successor = trial->handoff.tick,
+            .current = trial->current, .dp = trial->dp, .ownership = trial->failed,
         };
         renderer_tail[renderer_tail_count++] = r;
-        failed |= trial.failed << (8 * arm);
+        failed |= trial->failed << (8 * arm);
         const struct rdp_vi_bounds successor = renderer_interval(r.successor, r.sp);
         const struct rdp_vi_bounds drain = renderer_interval(r.dp, r.current);
         if (successor.lower < 74000 || successor.upper > 77500)
