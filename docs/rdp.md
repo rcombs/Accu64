@@ -541,9 +541,11 @@ The issue bracket excludes waiting for the deadline and
 includes SYNC and any END store. The signed CURRENT and DP
 contrasts use a shared launch origin in each arm. These
 device contrasts include the effects of CPU activity and
-sampling on RDP work. The active trial occupies a fixed scratch
-address to avoid evicting the loop's stack counter on each slot.
-The guest copies the completed trace to retained storage.
+sampling on RDP work. The active trial at `80276000` and the cached
+schedule table at `80277000` occupy disjoint VR4300 data-cache
+indices in the fixed test buffer. Moving the runner's stack leaves
+the schedule address unchanged. The guest copies the completed
+trace to retained storage.
 [Raw report format](results.md#text) ·
 [Console qualification](qualification/graphics-scheduling.md#cpu-work-at-paced-end-deadlines) ·
 [Trace placement control](qualification/rdp-raster.md#paced-end-trace-cache-index)
@@ -2345,16 +2347,24 @@ apertures, and separate audio release and raw SP intervals.
 Signed comparisons pair audio with sham and draw with NOP.
 The archived earlier packet format remains readable.
 
+Use the `RUN` row for the verdict in #1475, #1476 and both #1477
+modes. The ROM scores the captured schedule, interrupt and ACK
+order, END ledger, final cursor, layout, surface hashes and guards
+after the timed visits. The raw header's ready word has bit 1 set
+for these ROM-scored packets. The failure mask uses bits 0–5 for
+setup, schedule timeout, SP schedule or interrupts, RDP offers,
+DP completion or the publication aperture, and rendering or
+guards.
+
 ```sh
 # USB commands on accu64.z64: RUN 1475, then RAW 1475
-python3 -B tools/check_rdp_second_yield.py report.bin \
-  --reference cold-a/report.bin --reference cold-b/report.bin \
-  --check-reference --json decoded.json
+python3 -B tools/check_rdp_second_yield.py report.bin --json decoded.json
 ```
 
-The optional hardware check uses reciprocal cold samples of the
-same cartridge. Signed residuals and arm contrasts remain separate
-from the structural, render and IRQ checks.
+The decoder reports the ROM's verdict and timing contrasts for new
+captures. It still checks legacy captures without the ROM-scoring
+flag. Optional cold-reference comparisons use separately captured
+packets for research across runs.
 [Console qualification](qualification/graphics-scheduling.md#conditional-second-graphics-yield-under-visible-scanout)
 
 #### Transient depth at matched CURRENT
