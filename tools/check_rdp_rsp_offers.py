@@ -10,6 +10,8 @@ import struct
 HEADER = struct.Struct(">46I")
 TRIAL = struct.Struct(">236I")
 PHASES = (114, 242)
+LONG_PROFILES = range(4, 12)
+SURFACE_OFFSET = 0x400000
 CUTS = (16384, 49152, 98304, 750000)
 AXES = tuple(product(range(3), PHASES, (False, True), (False, True), (False, True)))
 MI_SP, MI_DP, PENDING, BUSY = 1, 0x20, 0x600, 0x740
@@ -54,7 +56,7 @@ def decode(raw):
         raise ValueError(f"Unexpected RSP offer packet length {len(raw)}")
     hdr = HEADER.unpack_from(raw)
     version = hdr[1]
-    if hdr[0] != 0x524f4631 or version not in range(1, 8) or hdr[2] != 1 or hdr[7] != TRIAL.size:
+    if hdr[0] != 0x524f4631 or version not in range(1, LONG_PROFILES.stop) or hdr[2] != 1 or hdr[7] != TRIAL.size:
         raise ValueError("RSP offer packet header")
     data = dict(zip(("setup", "tv", "ram", "complete", "stride", "upper", "lower", "old_bytes",
                      "next_bytes", "color", "depth", "scan", "text_words"), hdr[3:16], strict=True))
@@ -294,24 +296,34 @@ def shaded_contrasts(rows):
         yield dict(visit=visit, phase=phase, wrap=wrap, effects=effects)
 
 
+def long_profile(version):
+    bits = version - LONG_PROFILES.start
+    return bool(bits & 1), bool(bits & 4), bool(bits & 2)
+
+
 def matched_profiles(data, baseline):
-    pair = frozenset((data["version"], baseline["version"]))
-    clear_pair = pair in ({4, 5}, {6, 7})
-    placement_pair = pair in ({4, 6}, {5, 7})
+    version, baseline_version = data["version"], baseline["version"]
+    if not all(v in LONG_PROFILES for v in (version, baseline_version)):
+        raise ValueError("A matched profile pair needs two narrow-long profiles")
+    near, color_high, depth_high = long_profile(version)
+    ref_near, ref_color_high, ref_depth_high = long_profile(baseline_version)
+    clear_pair = near != ref_near and (color_high, depth_high) == (ref_color_high, ref_depth_high)
+    placement_pair = near == ref_near and version != baseline_version
     if not (clear_pair or placement_pair):
         raise ValueError("A matched profile pair must vary only depth clear or placement")
     if any(p["complete"] != len(AXES) for p in (data, baseline)):
         raise ValueError("Both profiles must contain all visits")
-    fixed = ("upper", "lower", "old_bytes", "next_bytes", "color", "scan", "text_words", "tv", "ram")
+    fixed = ("upper", "lower", "old_bytes", "next_bytes", "scan", "text_words", "tv", "ram")
     if (any(data[key] != baseline[key] for key in fixed)
             or any(data["vi"][i] != baseline["vi"][i] for i in range(14) if i != 4)):
         raise ValueError("Producer layout, surfaces or VI programming changed")
-    depth_delta = data["depth"] - baseline["depth"]
-    if (clear_pair and depth_delta != 0) or (placement_pair and abs(depth_delta) != 0x400000):
-        raise ValueError("Unexpected depth relocation")
+    shifts = dict(color=(color_high - ref_color_high) * SURFACE_OFFSET,
+                  depth=(depth_high - ref_depth_high) * SURFACE_OFFSET)
+    if any(data[surface] - baseline[surface] != delta for surface, delta in shifts.items()):
+        raise ValueError("Unexpected surface relocation")
 
     def release_age(row):
-        return [row["release"][0], row["release"][1] + row["line"][1] - row["line"][0]]
+        return [row["release"][0], row["release"][1] + ((row["line"][1] - row["line"][0]) & 0xffffffff)]
 
     matched = []
     cohorts = {}
@@ -319,10 +331,15 @@ def matched_profiles(data, baseline):
         identity = ("key", "visit", "phase", "expected", "upper_hash", "lower_hash")
         if any(row[key] != ref[key] for key in identity):
             raise ValueError("Visits, beam phase, END values or display commands changed")
+        if placement_pair and (witnesses(row) != witnesses(ref) or row["guards"] or ref["guards"]):
+            raise ValueError("Placement changed the render witnesses")
         opening = release_age(row), release_age(ref)
+        final_end = row["offers"][-1]["bracket"], ref["offers"][-1]["bracket"]
         timing = {key: interval_minus(value, ref["timing"][key]) for key, value in row["timing"].items()}
         matched.append(dict(visit=row["visit"], key=row["key"], release_age=opening,
-                            overlapping_release=overlaps(*opening), timing=timing))
+                            overlapping_release=overlaps(*opening), final_end=final_end,
+                            overlapping_final_end=all(value is not None for value in final_end)
+                            and overlaps(*final_end), timing=timing))
         cohort = row["visit"], row["phase"], row["wrap"]
         cohorts.setdefault(cohort, []).extend(opening)
 
@@ -336,8 +353,9 @@ def matched_profiles(data, baseline):
                  for metric, values in row["effects"].items()}
         effects.append(dict(visit=cohort[0], phase=cohort[1], wrap=cohort[2],
                             overlapping_release=overlap, effects=delta))
-    return dict(baseline_version=baseline["version"], baseline_depth=baseline["depth"],
-                clear_pair=clear_pair, placement_pair=placement_pair, arms=matched, contrasts=effects)
+    return dict(baseline_version=baseline_version, baseline_color=baseline["color"],
+                baseline_depth=baseline["depth"], shifts=shifts, clear_pair=clear_pair,
+                placement_pair=placement_pair, arms=matched, contrasts=effects)
 
 
 def main():
@@ -352,8 +370,11 @@ def main():
     if data["version"] != 1:
         version = data["version"]
         data["geometry"] = ("wide", "narrow", "longer_span")[min(version, 4) - 2]
-        data["depth_clear"] = 0 if version in (5, 7) else 0xfffc
-        data["split_depth"] = version in (6, 7)
+        near, color_high, depth_high = long_profile(version) if version in LONG_PROFILES else (False,) * 3
+        data["depth_clear"] = 0 if near else 0xfffc
+        data["relocated_color"] = color_high
+        data["relocated_depth"] = depth_high
+        data["split_depth"] = depth_high and not color_high
         if args.matched_profile:
             data["matched_profile"] = matched_profiles(data, decode(args.matched_profile.read_bytes()))
         data["shaded_contrasts"] = list(shaded_contrasts(data["rows"])) if data["complete"] == len(AXES) else []

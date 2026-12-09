@@ -19,7 +19,7 @@ enum {
     HALF_GROUPS = 8, LOBE_GROUPS = 2 * HALF_GROUPS, GROUP_WORDS = 54,
     OLD_WORDS = LOBE_GROUPS * GROUP_WORDS, NEXT_WORDS = LOBE_GROUPS * GROUP_WORDS + 2,
     BASE_MODE = 0x00552078, IMAGE_READ = 0x40, Z_COMPARE_UPDATE = 0x30,
-    BG = 0x296b, Z_CLEAR = 0xfffc, Z_NEAR = 0, GUARD = 0x38e7, DEPTH_OFFSET = 0x400000,
+    BG = 0x296b, Z_CLEAR = 0xfffc, Z_NEAR = 0, GUARD = 0x38e7, SURFACE_OFFSET = 0x400000,
     MI_SP = 1, MI_DP = 0x20, PENDING = 0x600, BUSY = 0x740, FREEZE = 2,
     LIMIT = 1500000, STEP = 256, LATE_STEP = 1024, CUTS = 4, RELEASE = 640,
     BAD_SETUP = 1, BAD_BEAM = 2, BAD_TIME = 4, BAD_LOG = 8, BAD_ACK = 16, BAD_DATA = 32,
@@ -188,8 +188,7 @@ static uint32_t hash(const volatile uint32_t *p, unsigned words)
 
 static uint16_t depth_clear(void)
 {
-    return report.version == ACCU_RDP_OFFERS_LONG_NEAR || report.version == ACCU_RDP_OFFERS_LONG_SPLIT_NEAR
-        ? Z_NEAR : Z_CLEAR;
+    return report.version >= ACCU_RDP_OFFERS_LONG && (report.version & 1) ? Z_NEAR : Z_CLEAR;
 }
 
 static void draw_lobe(uint32_t *list, bool successor, unsigned version)
@@ -231,6 +230,11 @@ static void lists(struct trial *r, bool draw)
     r->lower_hash = hash(UncachedAddr(r->wrap ? arena.lower : arena.upper + OLD_WORDS), NEXT_WORDS);
 }
 
+static volatile uint16_t *color_words(void)
+{
+    return (volatile uint16_t *)(uintptr_t)(0xa0000000u | report.color) - GUARDS;
+}
+
 static bool prime(uint32_t mode, volatile uint16_t *z)
 {
     const uint32_t extent = (((WIDTH - 1) * 4) << 12) | (HEIGHT - 1) * 4;
@@ -245,7 +249,7 @@ static bool prime(uint32_t mode, volatile uint16_t *z)
         0xe7000000, 0, 0xfe000000, report.depth, 0xef882c3f, mode,
         0xfc000000 | ((shade >> 32) & 0xffffff), (uint32_t)shade, 0xe9000000, 0,
     };
-    volatile uint16_t *const c = UncachedAddr(arena.color);
+    volatile uint16_t *const c = color_words();
     for (unsigned i = 0; i < GUARDS; ++i) {
         const unsigned tail = GUARDS + WIDTH * HEIGHT + i;
         c[i] = c[tail] = z[i] = z[tail] = GUARD;
@@ -345,7 +349,7 @@ __attribute__((noinline)) static bool observe_work(struct trial *r, uint32_t suc
 
 static void surfaces(struct trial *r, const volatile uint16_t *z)
 {
-    const volatile uint16_t *const c = UncachedAddr(arena.color);
+    const volatile uint16_t *const c = color_words();
     const unsigned old = GUARDS + 22 * WIDTH + 40;
     const unsigned next = GUARDS + 86 * WIDTH + 102;
     r->old_color = c[old];
@@ -354,7 +358,7 @@ static void surfaces(struct trial *r, const volatile uint16_t *z)
     r->old_z = z[old];
     r->next_z = z[next];
     r->background_z = z[GUARDS];
-    r->color_hash = hash(UncachedAddr(arena.color), sizeof arena.color / 4);
+    r->color_hash = hash((const volatile uint32_t *)c, sizeof arena.color / 4);
     r->depth_hash = hash((const volatile uint32_t *)z, sizeof arena.depth / 4);
     for (unsigned i = 0; i < GUARDS; ++i) {
         const unsigned tail = GUARDS + WIDTH * HEIGHT + i;
@@ -628,13 +632,16 @@ static void test(struct accu_result *result)
         return;
     }
     const unsigned profile = accu_memory_map_argument();
-    void *depth = arena.depth;
-    if (profile >= ACCU_RDP_OFFERS_LONG_SPLIT) {
-        depth = accu_expansion_workspace(bus(arena.depth) + DEPTH_OFFSET, sizeof arena.depth);
-        if (!depth) {
-            accu_skip(result, ACCU_SKIP_EXPANSION);
-            return;
-        }
+    uint16_t *color = arena.color;
+    uint16_t *depth = arena.depth;
+    if (profile >= ACCU_RDP_OFFERS_LONG_COLOR)
+        color = accu_expansion_workspace(bus(arena.color) + SURFACE_OFFSET, sizeof arena.color);
+    if ((profile >= ACCU_RDP_OFFERS_LONG_SPLIT && profile <= ACCU_RDP_OFFERS_LONG_SPLIT_NEAR) ||
+        profile >= ACCU_RDP_OFFERS_LONG_BOTH)
+        depth = accu_expansion_workspace(bus(arena.depth) + SURFACE_OFFSET, sizeof arena.depth);
+    if (!color || !depth) {
+        accu_skip(result, ACCU_SKIP_EXPANSION);
+        return;
     }
     if (!accu_probe_claim_rdp_sp_video(result))
         return;
@@ -651,8 +658,8 @@ static void test(struct accu_result *result)
     report.lower = bus(arena.lower);
     report.old_bytes = OLD_WORDS * sizeof(uint32_t);
     report.next_bytes = NEXT_WORDS * sizeof(uint32_t);
-    report.color = bus(arena.color + GUARDS);
-    report.depth = bus((uint16_t *)depth + GUARDS);
+    report.color = bus(color + GUARDS);
+    report.depth = bus(depth + GUARDS);
     report.scan = bus(arena.scan);
     report.text_words = producer_code_end - producer_code;
     uint32_t saved[VI_REGS];
