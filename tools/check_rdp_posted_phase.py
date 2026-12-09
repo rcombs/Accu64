@@ -105,9 +105,19 @@ def decode(raw, allow_failures=False):
                 raise ValueError(f"Lost active RDP aperture in {visit}")
         end_to_open = cycles(s["submit"], diff(s["submit_next"], s["submit"]),
                              s["pre"], diff(s["pre_next"], s["pre"])) + lead
+        windows = {
+            "end_write": [s["submit_next"], s["submitted"]],
+            "before_current": [s["current_lo"], s["status_lo"]],
+            "before_status": [s["status_lo"], s["status_hi"]],
+            "after_status": [s["sync_next"], s["post_status_hi"]],
+            "after_current": [s["post_status_hi"], s["post_current_hi"]],
+        }
+        if version >= 2:
+            windows["start_write"] = [s["start_lo"], s["start_hi"]]
         rows.append(dict(sequence=len(rows)+1, visit=visit[0], active=bool(active), slide=slide,
                          seed=SEEDS[mode], failed=failure, opening_half=count_half,
-                         rcp_phase=phase, anchors=anchors, samples=s, end_to_open_clocks=end_to_open,
+                         rcp_phase=phase, anchors=anchors, samples=s, windows=windows,
+                         end_to_open_clocks=end_to_open,
                          issue_count=diff(s["issue"], s["open"]), sync_count=diff(s["sync"], s["open"]),
                          issue_cycles=issue, sync_cycles=sync, before=before, accepted=accepted,
                          drained=drained, terminal=terminal, mi=mi, readback=w[-1]))

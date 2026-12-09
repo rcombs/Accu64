@@ -572,7 +572,9 @@ Matched visits use the same derived CPU/RCP phase, END-to-opening
 interval, DPC cursor and status before and after the stores, and
 intersecting clock apertures. The packet keeps absolute Count, the
 raw register brackets and the signed timing for each matched pair.
-Timing dispersion in the other visits is retained in the packet.
+The decoder labels the pre-seed and post-SYNC register windows
+separately. Timing dispersion in the other visits is retained in the
+packet.
 
 The high range drains before an independent mapped FullSync gives
 a fresh MI.DP assertion and ACK. The test checks each stored word
