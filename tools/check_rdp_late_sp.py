@@ -102,7 +102,7 @@ def evaluate(runs_by_cohort):
 
 def decode(text, generation=None):
     generation, score, records = parse(text, generation, test_id=ID, prefix="RDPLATESPFETCH")
-    if score[:2] != ("MATCH", (0, 0, 0)):
+    if score[0] not in ("MATCH", "DIFFERENT"):
         raise ValueError(f"Guest row {ID} did not match: {score[0]} {score[1]}")
     batch = text.split(f"ACCU64/1 BEGIN {generation} ", 1)[1].split(f"ACCU64/1 END {generation}\n", 1)[0]
     late = {}
@@ -130,7 +130,7 @@ def decode(text, generation=None):
             logged = records["DELTA"][i, w]
             if [pair[key] for key in EVENTS] != [bracket(logged, f"{k}_lo", f"{k}_hi") for k in ("fetch", "dp", "tail")]:
                 raise ValueError(f"Visit {i} signed timing record")
-    return dict(generation=generation, cohorts=cohorts)
+    return dict(generation=generation, rom_result=score, cohorts=cohorts)
 
 
 def timing_issues(cohorts):
@@ -187,7 +187,8 @@ def main():
     except (KeyError, OSError, ValueError) as exc:
         parser.exit(1, f"{exc}\n")
     print(json.dumps(decoded, indent=2))
+    return decoded["rom_result"][0] != "MATCH"
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

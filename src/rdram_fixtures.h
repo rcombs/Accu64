@@ -89,6 +89,8 @@ enum {
 enum {
     ACCU_paced_scanout_OFFSET = 0x0ed80, ACCU_paced_scanout_BYTES = 0x25800,
     ACCU_mapped_sp_packet_OFFSET = 0x40000, ACCU_mapped_sp_packet_BYTES = 0x32000,
+    ACCU_matched_fetch_work_OFFSET = 0x35ac0, ACCU_matched_fetch_work_BYTES = 0xb000,
+    ACCU_matched_fetch_release_OFFSET = 0x40ac0, ACCU_matched_fetch_release_BYTES = 0x400,
     ACCU_paced_pixels_OFFSET = 0x34580, ACCU_paced_pixels_BYTES = 0x25800,
     ACCU_paced_commands_OFFSET = 0x59d80, ACCU_paced_commands_BYTES = 0xe8,
     ACCU_paced_yield_work_OFFSET = 0x5b290, ACCU_paced_yield_work_BYTES = 0xcf0,
@@ -109,6 +111,9 @@ enum {
     ACCU_rsp_cpu_words_OFFSET = 0x03680, ACCU_rsp_cpu_words_BYTES = 0x20,
     ACCU_overlap_commands_OFFSET = 0xfb870, ACCU_overlap_commands_BYTES = 0x30,
     ACCU_overlap_draw_OFFSET = 0xfb8c0, ACCU_overlap_draw_BYTES = 0x3000,
+    ACCU_overlap_onset_work_OFFSET = 0x05b20, ACCU_overlap_onset_work_BYTES = 0x2b8,
+    ACCU_overlap_audio_work_OFFSET = 0x05dd8, ACCU_overlap_audio_work_BYTES = 0x3c0,
+    ACCU_overlap_poll_work_OFFSET = 0x06198, ACCU_overlap_poll_work_BYTES = 0x410,
 };
 
 ACCU_SCRATCH_BEFORE(contention_scanout, contention_sp);
@@ -131,6 +136,10 @@ ACCU_SCRATCH_BEFORE(bandwidth_reads, paced_scanout);
 ACCU_SCRATCH_BEFORE(paced_scanout, paced_pixels);
 ACCU_SCRATCH_CHECK(mapped_sp_packet, 0x32000, 16);
 ACCU_SCRATCH_BEFORE(paced_scanout, mapped_sp_packet);
+ACCU_SCRATCH_CHECK(matched_fetch_work, 0xb000, 64);
+ACCU_SCRATCH_CHECK(matched_fetch_release, 0x400, 64);
+ACCU_SCRATCH_BEFORE(paced_scanout, matched_fetch_work);
+ACCU_SCRATCH_BEFORE(matched_fetch_work, matched_fetch_release);
 ACCU_SCRATCH_BEFORE(paced_pixels, paced_commands);
 ACCU_SCRATCH_BEFORE(paced_commands, paced_yield_work);
 ACCU_SCRATCH_BEFORE(paced_yield_work, paced_wrap_work);
@@ -141,6 +150,10 @@ ACCU_SCRATCH_BEFORE(si_visibility, si_scratch);
 ACCU_SCRATCH_BEFORE(si_scratch, rsp_progress_source);
 ACCU_SCRATCH_BEFORE(rsp_progress_source, overlap_commands);
 ACCU_SCRATCH_BEFORE(overlap_commands, overlap_draw);
+ACCU_SCRATCH_BEFORE(rsp_active_source, overlap_onset_work);
+ACCU_SCRATCH_BEFORE(overlap_onset_work, overlap_audio_work);
+ACCU_SCRATCH_BEFORE(overlap_audio_work, overlap_poll_work);
+ACCU_SCRATCH_BEFORE(overlap_poll_work, rsp_imem_queue_work);
 
 /* CPU/RSP beam timings retain the qualified RAM offsets. */
 enum {
@@ -157,10 +170,18 @@ enum {
     ACCU_timed_pixels_OFFSET = 0x54580, ACCU_timed_pixels_BYTES = 0x25800,
     ACCU_timed_commands_OFFSET = 0x79d80, ACCU_timed_commands_BYTES = 0xe8,
     ACCU_retrace_commands_OFFSET = 0x7c9d0, ACCU_retrace_commands_BYTES = 0x848,
+    ACCU_retrace_frames_work_OFFSET = 0x081d0, ACCU_retrace_frames_work_BYTES = 0x1128,
+    ACCU_retrace_queues_work_OFFSET = 0x092f8, ACCU_retrace_queues_work_BYTES = 0x2a0,
+    ACCU_retrace_title_work_OFFSET = 0x095d0, ACCU_retrace_title_work_BYTES = 0xcc0,
+    ACCU_retrace_receive_work_OFFSET = 0x0ad18, ACCU_retrace_receive_work_BYTES = 0x804,
 };
 ACCU_SCRATCH_BEFORE(timed_scanout, timed_pixels);
 ACCU_SCRATCH_BEFORE(timed_pixels, timed_commands);
 ACCU_SCRATCH_BEFORE(timed_commands, retrace_commands);
+ACCU_SCRATCH_BEFORE(retrace_frames_work, retrace_queues_work);
+ACCU_SCRATCH_BEFORE(retrace_queues_work, retrace_title_work);
+ACCU_SCRATCH_BEFORE(retrace_title_work, retrace_receive_work);
+ACCU_SCRATCH_BEFORE(retrace_receive_work, timed_scanout);
 
 /* Opaque RDP placement and rendering. */
 enum {
@@ -205,6 +226,7 @@ enum {
 
 ACCU_SCRATCH_BEFORE(dcache_scratch, dcache_index_sample);
 ACCU_SCRATCH_BEFORE(mapped_sp_packet, opaque_workspace);
+ACCU_SCRATCH_BEFORE(matched_fetch_release, opaque_workspace);
 ACCU_SCRATCH_BEFORE(opaque_low_workspace, opaque_workspace);
 ACCU_SCRATCH_BEFORE(opaque_cross_workspace, opaque_workspace);
 ACCU_SCRATCH_BEFORE(refresh_memory, refresh_commands);

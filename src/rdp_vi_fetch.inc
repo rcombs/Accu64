@@ -1,5 +1,6 @@
 #include "probe_capture.h"
 #include "probe_devices.h"
+#include "probe_timing.h"
 #include "rdram_fixtures.h"
 
 #include <libdragon.h>
@@ -28,7 +29,7 @@ enum {
     FRAME_WORDS = WIDTH * HEIGHT / 2, TEX_WORDS = 32,
     GUARD_COUNT = 8, MI_DP = 0x20, FREEZE = 2, DPC_BUSY = 0x740,
     BAD_REGION = 1, BAD_DEVICE = 2, BAD_BEAM = 4, BAD_PRIME = 8,
-    BAD_DP = 16, BAD_SURFACE = 32, BAD_SCHEDULE = 64, BAD_RANGE = 128,
+    BAD_DP = 16, BAD_SURFACE = 32, BAD_SCHEDULE = 64, BAD_RANGE = 128, BAD_CONTRAST = 256,
 };
 enum { START, END, CURRENT, STATUS, TMEM = 7 };
 enum { AI_ADDR, AI_LEN, AI_CONTROL, AI_STATUS, AI_RATE, AI_BITRATE };
@@ -1296,6 +1297,162 @@ static bool measure(struct trial *r, unsigned phase, bool visible)
     return !(r->failed & BAD_DP);
 }
 
+#if (defined(ACCU64_RDP_RETAINED) && !defined(ACCU64_RDP_UPLOAD_CUTS)) || \
+    (defined(ACCU64_RDP_POST_SP) && !defined(ACCU64_RDP_PRE_YIELD))
+static struct signed_window elapsed(struct bracket to, struct bracket from)
+{
+    return (struct signed_window){(int32_t)(to.lo - from.hi), (int32_t)(to.hi - from.lo)};
+}
+
+static struct signed_window contrast(struct signed_window a, struct signed_window b)
+{
+    return (struct signed_window){a.lo - b.hi, a.hi - b.lo};
+}
+#endif
+
+#if defined(ACCU64_RDP_RETAINED) && !defined(ACCU64_RDP_UPLOAD_CUTS)
+enum { CONTRAST_FETCH, CONTRAST_MI, CONTRAST_JOINT, CONTRAST_TAIL, CONTRASTS };
+
+static struct bracket fetch_aperture(const struct trial *r)
+{
+    const uint32_t last_end = r->offers[OFFERS - 1].count.lo;
+    const uint32_t below = r->last_nonterminal.count.lo;
+    return (struct bracket){below > last_end ? below : last_end, r->first_terminal.count.hi};
+}
+
+static bool retained_contrasts(const struct trial trials[READOUTS][MODES], struct signed_window *out)
+{
+    struct signed_window dp_elapsed[READOUTS][MODES], fetched[MODES], tail[MODES];
+    for (unsigned arm = 0; arm < MODES; ++arm) {
+        const struct trial *const joint = &trials[MI_AND_CURRENT][arm], *const mi_only = &trials[MI_ONLY][arm];
+        const struct bracket edge = fetch_aperture(joint);
+        if (!joint->last_nonterminal.count.hi || !edge.hi || edge.lo > edge.hi)
+            return false;
+        fetched[arm] = elapsed(edge, joint->offers[OFFERS - 1].count);
+        tail[arm] = elapsed(joint->irq, edge);
+        dp_elapsed[MI_AND_CURRENT][arm] = elapsed(joint->irq, joint->offers[OFFERS - 1].count);
+        dp_elapsed[MI_ONLY][arm] = elapsed(mi_only->irq, mi_only->offers[OFFERS - 1].count);
+    }
+    out[CONTRAST_FETCH] = contrast(fetched[1], fetched[0]);
+    out[CONTRAST_MI] = contrast(dp_elapsed[MI_ONLY][1], dp_elapsed[MI_ONLY][0]);
+    out[CONTRAST_JOINT] = contrast(dp_elapsed[MI_AND_CURRENT][1], dp_elapsed[MI_AND_CURRENT][0]);
+    out[CONTRAST_TAIL] = contrast(tail[1], tail[0]);
+    return true;
+}
+
+static bool in_bands(const struct signed_window actual[CONTRASTS], const struct signed_window bounds[CONTRASTS])
+{
+    for (unsigned i = 0; i < CONTRASTS; ++i)
+        if (actual[i].lo < bounds[i].lo || actual[i].hi > bounds[i].hi || actual[i].lo > actual[i].hi)
+            return false;
+    return true;
+}
+
+#ifdef ACCU64_RDP_AA_CURSOR
+static bool matched_cursor(const struct trial *r, unsigned window, struct signed_window *out)
+{
+    static const unsigned offsets[AA_WINDOWS] = {6016, 14976};
+    const uint32_t cursor = report.base + offsets[window];
+    const struct bracket end = r->offers[OFFERS - 1].count;
+    for (unsigned i = AA_SAMPLES; i-- > 0;) {
+        const struct aa_sample *const s = &r->aa_samples[window][i];
+        if (s->first.current != cursor || s->confirm != cursor || ((s->mi_before | s->mi_after) & MI_DP))
+            continue;
+        const uint32_t lo = s->below.count.lo > end.lo ? s->below.count.lo : end.lo;
+        if (!s->below.count.hi || s->first.count.hi < lo)
+            return false;
+        *out = elapsed((struct bracket){lo, s->first.count.hi}, end);
+        return true;
+    }
+    return false;
+}
+#endif
+
+__attribute__((cold, noinline)) static bool contrasts_match(void)
+{
+#ifdef ACCU64_RDP_RETAINED_AA
+    static const struct signed_window bounds[3][CONTRASTS] = {
+        {{95000, 99000}, {97500, 101000}, {97500, 101500}, {0, 4500}},
+        {{28000, 31500}, {28500, 32500}, {28500, 32500}, {-1500, 3000}},
+        {{65500, 70000}, {66500, 71500}, {66500, 72000}, {-1000, 4500}},
+    };
+#else
+    static const struct signed_window bounds[CONTRASTS] = {
+        {95000, 99500}, {97500, 101500}, {97500, 102000}, {750, 4000},
+    };
+#endif
+    for (unsigned phase = 0; phase < PHASES; ++phase)
+        for (unsigned visit = 0; visit < VISITS; ++visit) {
+#ifdef ACCU64_RDP_RETAINED_AA
+            const struct trial (*const trials)[READOUTS][MODES] = report.trials[phase][visit];
+            struct signed_window aa[AA_MODES][CONTRASTS], diff[CONTRASTS];
+            for (unsigned a = 0; a < AA_MODES; ++a)
+                if (!retained_contrasts(trials[a], aa[a]) || !in_bands(aa[a], bounds[a]))
+                    return false;
+            for (unsigned i = 0; i < CONTRASTS; ++i)
+                diff[i] = contrast(aa[0][i], aa[1][i]);
+            if (!in_bands(diff, bounds[2]))
+                return false;
+#ifdef ACCU64_RDP_AA_CURSOR
+            for (unsigned i = 0; i < AA_WINDOWS; ++i) {
+                struct signed_window penalty[AA_MODES];
+                for (unsigned a = 0; a < AA_MODES; ++a) {
+                    const struct trial *const pair = trials[a][MI_AND_CURRENT];
+                    struct signed_window blank, visible;
+                    if (!matched_cursor(pair, i, &blank) || !matched_cursor(pair + 1, i, &visible))
+                        return false;
+                    penalty[a] = contrast(visible, blank);
+                }
+                if (penalty[0].lo <= 0 || penalty[1].lo <= 0 || contrast(penalty[0], penalty[1]).lo <= 0)
+                    return false;
+            }
+#endif
+#else
+            struct signed_window actual[CONTRASTS];
+            if (!retained_contrasts(report.trials[phase][visit], actual) || !in_bands(actual, bounds))
+                return false;
+#endif
+        }
+    return true;
+}
+#elif defined(ACCU64_RDP_POST_SP) && !defined(ACCU64_RDP_PRE_YIELD)
+__attribute__((cold, noinline)) static bool contrasts_match(void)
+{
+    for (unsigned phase = 0; phase < PHASES; ++phase)
+        for (unsigned visit = 0; visit < VISITS; ++visit) {
+#ifdef ACCU64_RDP_POST_SP_DEPTH
+            for (unsigned mode = 0; mode < VIDEO_MODES; ++mode) {
+                const struct trial *const far = &report.trials[phase][visit][mode][0], *const near = far + 1;
+                if (contrast(elapsed(near->fetched, near->final_sp), elapsed(far->fetched, far->final_sp)).hi >= 0 ||
+                    contrast(elapsed(near->irq, near->final_sp), elapsed(far->irq, far->final_sp)).hi >= 0)
+                    return false;
+                for (unsigned i = 1; i < CUTS; ++i) {
+                    const struct snapshot *const a = &near->cuts[i], *const b = &far->cuts[i];
+                    if (!a->count.hi || !b->count.hi || a->current >= a->end || b->current >= b->end ||
+                        ((a->mi | b->mi | a[-1].mi | b[-1].mi) & MI_DP) ||
+                        a->current - a[-1].current <= b->current - b[-1].current)
+                        return false;
+                }
+            }
+#else
+            const struct trial *const blank = report.trials[phase][visit], *const visible = blank + 1;
+            for (unsigned arm = 0; arm < MODES; ++arm) {
+                const struct trial *const r = blank + arm;
+                const struct snapshot *const last = &r->cuts[CUTS - 1];
+                if (r->at_sp.end - r->at_sp.current < 48 * 1024 ||
+                    last->end - last->current < 32 * 1024 || ((r->at_sp.mi | last->mi) & MI_DP) ||
+                    elapsed(r->irq, r->final_sp).lo <= 0)
+                    return false;
+            }
+            if (contrast(elapsed(visible->fetched, visible->final_sp), elapsed(blank->fetched, blank->final_sp)).lo <= 0 ||
+                contrast(elapsed(visible->irq, visible->final_sp), elapsed(blank->irq, blank->final_sp)).lo <= 0)
+                return false;
+#endif
+        }
+    return true;
+}
+#endif
+
 static void test(struct accu_result *result)
 {
     if (get_tv_type() != TV_NTSC) {
@@ -1532,6 +1689,11 @@ static void test(struct accu_result *result)
         vi[0] = saved_vi[0];
         sync_bus();
     }
+#if (defined(ACCU64_RDP_RETAINED) && !defined(ACCU64_RDP_UPLOAD_CUTS)) || \
+    (defined(ACCU64_RDP_POST_SP) && !defined(ACCU64_RDP_PRE_YIELD))
+    if (!report.failed && !contrasts_match())
+        report.failed |= BAD_CONTRAST;
+#endif
     data_cache_hit_writeback(&report, sizeof report);
     report.ready = 1;
     data_cache_hit_writeback(&report, 16);

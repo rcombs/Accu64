@@ -202,9 +202,9 @@ def decode(text, generation=None):
         contrast = {key: interval(paired["draw"][key], paired["nop"][key]) for key in EVENTS}
         cohorts.append(dict(visible=visible, reverse=bool(i & 1), runs=runs,
                             active_minus_idle=paired, draw_minus_nop_contrast=contrast))
-    if result[:2] != ("MATCH", (0, 0, 0)):
+    if result[0] not in ("MATCH", "DIFFERENT"):
         raise ValueError(f"Guest row {ID} did not match: {result[0]}")
-    return dict(generation=generation, cohorts=cohorts)
+    return dict(generation=generation, rom_result=result, cohorts=cohorts)
 
 
 def timing_issues(cohorts):
@@ -243,7 +243,8 @@ def main():
     except (KeyError, OSError, ValueError) as exc:
         parser.exit(1, f"{exc}\n")
     print(json.dumps(result, indent=2))
+    return result["rom_result"][0] != "MATCH"
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

@@ -1,5 +1,6 @@
 #include "probe_devices.h"
 #include "probe_capture.h"
+#include "probe_timing.h"
 #include "rdram_fixtures.h"
 
 #include <libdragon.h>
@@ -265,12 +266,143 @@ static bool trial(volatile uint32_t *row, unsigned arm)
 _Static_assert(RESULT == (ACCU_SCRATCH_BASE & 0x1fffffffu), "Opaque scratch base");
 _Static_assert(DEPTH + STRIDE * HEIGHT * 2 <= RESULT + ACCU_SCRATCH_BYTES, "Opaque scratch limit");
 
+enum {
+    BAD_SETUP = 1, BAD_DRAIN = 2, BAD_SCHEDULE = 4, BAD_IMAGE = 8, BAD_TIMING = 16,
+    OFFER_WORD = 4, CUT_WORD = OFFER_WORD + 2 * GROUPS, TERMINAL_WORD = CUT_WORD + 5 * CUTS,
+    GROUP_BYTES = 8 + DRAWS * 44 * 4,
+};
+
+static unsigned trial_arm(unsigned i)
+{
+#ifdef OPAQUE_WORD_ALIGNMENT
+    const unsigned slot = i % ALIGNMENT_ARMS;
+    return i / ALIGNMENT_ARMS & 1 ? ALIGNMENT_ARMS - 1 - slot : slot;
+#else
+    return i < CASES ? i : TRIALS - 1 - i;
+#endif
+}
+
+static unsigned score_trial(const volatile uint32_t *row, unsigned arm)
+{
+    static const uint32_t clear = 0x22232223, paint = 0x07c107c1, far = 0xfffcfffc;
+#ifdef OPAQUE_WORD_ALIGNMENT
+    const unsigned gap = 2 * FAST_GAP;
+    const uint32_t color_hash = arm < 2 ? 0x0a7169c5 : 0x642115c5;
+    const uint32_t depth_hash = 0x19349dc5, inside = paint, z = far, clear_z = far;
+#else
+    static const uint32_t color[] = {0x0a7169c5, 0x0991adc5, 0x01c6a5c5};
+    static const uint32_t depth[] = {0xf4267bc5, 0xac7febc5, 0xfa44f9c5};
+    const unsigned geometry = (arm % CASES_PER_CADENCE) / 8;
+    const unsigned gap = arm < CASES_PER_CADENCE ? FAST_GAP : 2 * FAST_GAP;
+    const bool near = arm & 4, update = !(arm & 2), rejected = near && update;
+    const uint32_t color_hash = rejected ? 0xc786f5c5 : color[geometry];
+    const uint32_t depth_hash = near ? 0x9b7ffdc5 : update ? depth[geometry] : 0x19349dc5;
+    const uint32_t clear_z = near ? 0 : far, z = update && !near ? 0x14801480 : clear_z;
+    const uint32_t inside = rejected ? clear : paint;
+#endif
+    const uint32_t primed = COMMANDS + 22 * 8;
+    unsigned failed = 0;
+    if (row[0] != arm || row[1] != primed || row[2] != primed || row[3] & MI_DP)
+        failed |= BAD_SETUP;
+    for (unsigned i = 0; i < GROUPS; ++i) {
+        const volatile uint32_t *const offer = row + OFFER_WORD + 2 * i;
+        if (offer[0] < i * gap || offer[1] < offer[0] || offer[1] > i * gap + 192)
+            failed |= BAD_SCHEDULE;
+    }
+    for (unsigned i = 0; i < CUTS; ++i) {
+        const unsigned group = 3 * i, deadline = group * gap + CUT_DELAY;
+        const uint32_t end = primed + (group + 1) * GROUP_BYTES;
+        const volatile uint32_t *const cut = row + CUT_WORD + 5 * i;
+        if (cut[0] < deadline || cut[1] < cut[0] || cut[1] > deadline + 192 ||
+            cut[3] != end || cut[2] < primed || cut[2] > end || (cut[2] & 7) || (cut[4] & MI_DP))
+            failed |= BAD_SCHEDULE;
+    }
+    const uint32_t last_offer = row[CUT_WORD - 1], end = primed + GROUPS * GROUP_BYTES + 8;
+    const volatile uint32_t *const terminal = row + TERMINAL_WORD;
+    if (terminal[4] != end || terminal[5] != end || terminal[6] != 0x80 ||
+        !(terminal[7] & MI_DP) || (terminal[8] & 15) != 1 ||
+        terminal[0] < last_offer || terminal[1] < terminal[0] || terminal[1] > terminal[3] ||
+        terminal[2] < last_offer || terminal[3] < terminal[2] || terminal[3] >= LIMIT)
+        failed |= BAD_DRAIN;
+    if (terminal[9] != color_hash || terminal[10] != depth_hash || terminal[11] != inside ||
+        terminal[12] != z || terminal[13] != clear || terminal[14] != clear || terminal[15] != clear_z)
+        failed |= BAD_IMAGE;
+#ifdef OPAQUE_WORD_ALIGNMENT
+    if ((terminal[16] & (gap - 1)) || terminal[17])
+        failed |= BAD_SETUP;
+    if (terminal[19] != 384 || terminal[20] != 384 || terminal[21] != clear || terminal[22] != clear)
+        failed |= BAD_IMAGE;
+#endif
+    return failed;
+}
+
+static struct signed_window elapsed(const volatile uint32_t *row, unsigned edge)
+{
+    return (struct signed_window){(int32_t)(row[TERMINAL_WORD + edge] - row[CUT_WORD - 1]),
+                                  (int32_t)(row[TERMINAL_WORD + edge + 1] - row[CUT_WORD - 2])};
+}
+
+static struct signed_window difference(struct signed_window a, struct signed_window b)
+{
+    return (struct signed_window){a.lo - b.hi, a.hi - b.lo};
+}
+
+__attribute__((cold, noinline)) static unsigned score_trials(const volatile uint32_t *rows)
+{
+    unsigned failed = 0;
+    for (unsigned i = 0; i < TRIALS; ++i)
+        failed |= score_trial(rows + i * ROW_WORDS, trial_arm(i));
+    if (failed)
+        return failed;
+#ifdef OPAQUE_WORD_ALIGNMENT
+    for (unsigned visit = 0; visit < ALIGNMENT_VISITS; ++visit) {
+        const volatile uint32_t *const base = rows + visit * ALIGNMENT_ARMS * ROW_WORDS;
+        for (unsigned read = 0; read < 2; ++read)
+            for (unsigned edge = 0; edge < 4; edge += 2) {
+                const unsigned left = visit & 1 ? 3 - read : read;
+                const unsigned right = left ^ 2;
+                if (difference(elapsed(base + right * ROW_WORDS, edge),
+                               elapsed(base + left * ROW_WORDS, edge)).lo <= 0)
+                    failed |= BAD_TIMING;
+            }
+    }
+#else
+    for (unsigned visit = 0; visit < 2; ++visit) {
+        const volatile uint32_t *const base = rows + (visit ? TRIALS - 1 : 0) * ROW_WORDS;
+        const int stride = visit ? -ROW_WORDS : ROW_WORDS;
+        for (unsigned cadence = 0; cadence < 2; ++cadence) {
+            const volatile uint32_t *const cuts = base + (int)(cadence * CASES_PER_CADENCE) * stride + CUT_WORD;
+            uint32_t previous = 0;
+            for (unsigned i = 0; i < CUTS; ++i) {
+                const uint32_t unread = cuts[5 * i + 3] - cuts[5 * i + 2];
+                if (cadence || !i ? unread != 312 : unread <= previous)
+                    failed |= BAD_TIMING;
+                previous = unread;
+            }
+        }
+        struct signed_window without_z[2];
+        for (unsigned wide = 0; wide < 2; ++wide) {
+            const volatile uint32_t *const slow =
+                base + (int)(CASES_PER_CADENCE + 16 * wide) * stride;
+            const struct signed_window with_z = difference(elapsed(slow, 2), elapsed(slow + stride, 2));
+            without_z[wide] = difference(elapsed(slow + 2 * stride, 2), elapsed(slow + 3 * stride, 2));
+            const struct signed_window interaction = difference(with_z, without_z[wide]);
+            if (wide ? interaction.hi >= 0 : interaction.lo <= 0)
+                failed |= BAD_TIMING;
+        }
+        if (difference(without_z[1], without_z[0]).lo <= 0)
+            failed |= BAD_TIMING;
+    }
+#endif
+    return failed;
+}
+
 static void test(struct accu_result *result)
 {
     if (!accu_probe_claim_rdp_sp_video(result))
         return;
     if (!accu_probe_quiet_video()) {
-        accu_exact(result, 1, 0);
+        accu_exact(result, BAD_SETUP, 0);
         return;
     }
     C0_WRITE_STATUS(C0_STATUS() & ~1u);
@@ -289,22 +421,17 @@ static void test(struct accu_result *result)
         ram(TEXTURE)[i] = 0x07c107c1;
     bool complete = false;
     for (unsigned i = 0; i < TRIALS; ++i) {
-#ifdef OPAQUE_WORD_ALIGNMENT
-        const unsigned slot = i % ALIGNMENT_ARMS;
-        const unsigned arm = i / ALIGNMENT_ARMS & 1 ? ALIGNMENT_ARMS - 1 - slot : slot;
-#else
-        const unsigned arm = i < CASES ? i : TRIALS - 1 - i;
-#endif
-        complete = trial(out + 4 + i * ROW_WORDS, arm);
+        complete = trial(out + 4 + i * ROW_WORDS, trial_arm(i));
         out[2] = i + 1;
         if (!complete)
             break;
     }
     barrier();
+    const unsigned failed = complete ? score_trials(out + 4) : BAD_DRAIN;
     out[0] = MAGIC;
     barrier();
     /* Keep cart activity downstream of the last timed arm. Native runners
      * also read the completed packet directly from uncached RDRAM. */
     accu_probe_capture(PROBE_ID, (const void *)CachedAddr(out), bytes);
-    accu_exact(result, complete, 1);
+    accu_exact(result, failed, 0);
 }
