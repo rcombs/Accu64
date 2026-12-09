@@ -57,7 +57,10 @@ late_test_objects += build/count_write_read.o build/count_write_read_program.o
 late_test_objects += build/kseg1_dwell.o build/kseg1_dwell_program.o
 late_test_objects += build/sp_read_phase.o build/fixture_sp_read_phase.o
 late_test_objects += build/sp_resume.o build/sp_resume_work.o
+late_test_objects += build/icache_redirect_collision.o build/icache_redirect_collision_program.o
 objects := $(filter-out $(late_test_objects),$(objects)) $(late_test_objects)
+
+build/fixture_sp_cpu_issuer.o build/icache_redirect_collision_program.o: src/sp_cpu_issuer_body.inc
 
 overlay_names := $(shell awk '!/^[[:space:]]*#/ && NF { print $$1 }' linker/test_overlays.def)
 overlay_files := $(addprefix build/,$(addsuffix .overlay,$(overlay_names)))

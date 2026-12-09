@@ -1,0 +1,183 @@
+#include "fault.h"
+#include "probe_capture.h"
+#include "probe_devices.h"
+#include "rdp_test.h"
+#include "rdram_fixtures.h"
+
+#include <libdragon.h>
+
+enum {
+    ID = ACCU_ICACHE_REDIRECT_COLLISION, MAGIC = 0x49435231,
+    COLLIDE = 0, REWARM, RELOCATE, MODES,
+    VISITS = 8, ICACHE_BYTES = 0x4000,
+    BAD_DEVICE = 1, BAD_CODE = 2, BAD_EXECUTION = 4, BAD_TIMING = 8,
+};
+
+#define ICACHE_INDEX(slot) ((ACCU_SCRATCH_BASE + ACCU_##slot##_OFFSET) % ICACHE_BYTES)
+_Static_assert(ICACHE_INDEX(redirect_runner) + ACCU_redirect_runner_BYTES <= ICACHE_INDEX(redirect_body),
+               "Runner and return path must stay outside the live target");
+_Static_assert(ICACHE_INDEX(redirect_helper) == ICACHE_INDEX(redirect_body) + 0x40 &&
+               ICACHE_INDEX(redirect_helper) + ACCU_redirect_helper_BYTES <=
+                   ICACHE_INDEX(redirect_body) + ACCU_redirect_body_BYTES &&
+               ACCU_redirect_helper_OFFSET != ACCU_redirect_body_OFFSET + 0x40,
+               "Helper and its sequential line must alias the specified body indices");
+_Static_assert(ICACHE_INDEX(redirect_relocated) >= ICACHE_INDEX(redirect_body) + ACCU_redirect_body_BYTES &&
+               ICACHE_INDEX(redirect_relocated) + ACCU_redirect_relocated_BYTES <= ICACHE_BYTES,
+               "Relocated helper and its sequential line use disjoint indices");
+
+extern const uint32_t icache_collision_body[], icache_collision_helper[], icache_collision_runner[];
+struct observation {
+    uint32_t start, returned, synced, value, helper_lines;
+};
+typedef void (*runner_fn)(uintptr_t, uintptr_t, unsigned, struct observation *);
+_Static_assert(sizeof(struct observation) == 20, "Collision runner ABI");
+
+struct device_state {
+    uint32_t vi_control, beam, h_start, v_start, ai_control, ai_len, ai_status;
+    uint32_t sp_status, sp_full, sp_busy, dpc_status, mi, pi, si, refresh;
+};
+
+struct collision_report {
+    uint32_t magic, version, ready, failed, completed, tv;
+    uint32_t body, helper, relocated, runner;
+    struct device_state before, after;
+    struct observation visits[VISITS][MODES];
+};
+#define report (*(struct collision_report *)ACCU_SCRATCH(probe_packet))
+_Static_assert(sizeof report == 640 && sizeof report <= ACCU_probe_packet_BYTES, "Collision packet layout");
+
+static struct device_state devices(void)
+{
+    volatile const uint32_t *const vi = (void *)0xa4400000u, *const ai = (void *)0xa4500000u;
+    volatile const uint32_t *const sp = (void *)0xa4040000u;
+    volatile const uint32_t *const pi = (void *)0xa4600010u, *const si = (void *)0xa4800018u;
+    volatile const uint32_t *const ri_refresh = (void *)0xa4700010u;
+    return (struct device_state){vi[0], vi[4], vi[9], vi[10], ai[2], ai[1], ai[3],
+                                 sp[4], sp[5], sp[6], dpc[DPC_STATUS], *mi_interrupt,
+                                 *pi, *si, *ri_refresh};
+}
+
+static bool quiet(struct device_state s)
+{
+    return !(s.vi_control & 3) && !s.h_start && s.v_start == 0x03ff0000 &&
+           !s.ai_control && !s.ai_len && !(s.ai_status & 0xc0000000) &&
+           (s.sp_status & 0xd) == 1 && !s.sp_full && !s.sp_busy &&
+           !(s.dpc_status & (DPC_BUSY | 7)) && !(s.mi & 0x37) &&
+           !((s.pi | s.si) & 3) && (s.refresh & 0xff);
+}
+
+struct program {
+    void *dest;
+    const uint32_t *words;
+    unsigned bytes, size;
+};
+
+static void install(const struct program *p)
+{
+    data_cache_hit_writeback_invalidate(p->dest, p->size);
+    volatile uint32_t *const code = UncachedAddr(p->dest);
+    for (unsigned i = 0; i < p->size / 4; ++i)
+        code[i] = i < p->bytes / 4 ? p->words[i] : 0;
+    __asm__ volatile("sync" ::: "memory");
+    inst_cache_hit_invalidate(p->dest, p->size);
+}
+
+static bool code_intact(const struct program *p)
+{
+    volatile const uint32_t *const code = UncachedAddr(p->dest);
+    for (unsigned i = 0; i < p->size / 4; ++i) {
+        const uint32_t expected = i < p->bytes / 4 ? p->words[i] : 0;
+        if (code[i] != expected)
+            return false;
+    }
+    return true;
+}
+
+static void score(void)
+{
+    for (unsigned visit = 0; visit < VISITS; ++visit)
+        for (unsigned mode = 0; mode < MODES; ++mode) {
+            const struct observation *const row = &report.visits[visit][mode];
+            const uint32_t duration = row->returned - row->start;
+            if (row->value != ((COLLISION_STEPS * 4) ^ 0x3c59) ||
+                row->helper_lines != 8 || row->synced - row->returned > 32)
+                report.failed |= BAD_EXECUTION;
+            if (mode == COLLIDE ? (duration < 320 || duration > 326) : duration != 148)
+                report.failed |= BAD_TIMING;
+        }
+}
+
+static void test(struct accu_result *result)
+{
+    if (get_tv_type() != TV_NTSC) {
+        accu_skip(result, ACCU_SKIP_TARGETED);
+        return;
+    }
+    if (!accu_probe_claim_sp_video(result))
+        return;
+    memset(&report, 0, sizeof report);
+    report.magic = MAGIC;
+    report.version = 1;
+    report.tv = get_tv_type();
+    report.body = (uintptr_t)ACCU_SCRATCH(redirect_body);
+    report.helper = (uintptr_t)ACCU_SCRATCH(redirect_helper);
+    report.relocated = (uintptr_t)ACCU_SCRATCH(redirect_relocated);
+    report.runner = (uintptr_t)ACCU_SCRATCH(redirect_runner);
+
+    if (!accu_probe_quiet_ntsc_video()) {
+        report.failed = BAD_DEVICE;
+        goto finish;
+    }
+    report.before = devices();
+    if (!quiet(report.before)) {
+        report.failed = BAD_DEVICE;
+        goto finish;
+    }
+
+    const struct program programs[] = {
+        {ACCU_SCRATCH(redirect_body), icache_collision_body, COLLISION_BODY_BYTES, ACCU_redirect_body_BYTES},
+        {ACCU_SCRATCH(redirect_helper), icache_collision_helper, COLLISION_HELPER_BYTES, ACCU_redirect_helper_BYTES},
+        {ACCU_SCRATCH(redirect_relocated), icache_collision_helper, COLLISION_HELPER_BYTES, ACCU_redirect_relocated_BYTES},
+        {ACCU_SCRATCH(redirect_runner), icache_collision_runner, COLLISION_RUNNER_BYTES, ACCU_redirect_runner_BYTES},
+    };
+    for (unsigned i = 0; i < sizeof programs / sizeof *programs; ++i)
+        install(&programs[i]);
+
+    const uint32_t status = C0_STATUS();
+    C0_WRITE_STATUS(status & ~1u);
+    const runner_fn run = (runner_fn)(uintptr_t)report.runner;
+    /* Exercise the return path and the colliding helper before the first
+     * scored call. The runner reinstalls all target tags on every call. */
+    struct observation prepared;
+    run(report.body, report.helper, true, &prepared);
+    if (prepared.value != ((COLLISION_STEPS * 4) ^ 0x3c59) || prepared.helper_lines != 8)
+        report.failed |= BAD_EXECUTION;
+    for (unsigned visit = 0; visit < VISITS; ++visit)
+        for (unsigned i = 0; i < MODES; ++i) {
+            const unsigned mode = visit & 1 ? MODES - 1 - i : i;
+            const uintptr_t helper = mode == RELOCATE ? report.relocated : report.helper;
+            run(report.body, helper, mode == REWARM, &report.visits[visit][mode]);
+            ++report.completed;
+        }
+    C0_WRITE_STATUS(status);
+
+    report.after = devices();
+    if (!quiet(report.after) || report.before.dpc_status != report.after.dpc_status ||
+        ((report.before.refresh ^ report.after.refresh) & ~0x10000u))
+        report.failed |= BAD_DEVICE;
+    for (unsigned i = 0; i < sizeof programs / sizeof *programs; ++i)
+        if (!code_intact(&programs[i]))
+            report.failed |= BAD_CODE;
+    score();
+
+finish:
+    report.ready = 1;
+    data_cache_hit_writeback(&report, sizeof report);
+    accu_probe_capture(ID, &report, sizeof report);
+    accu_exact(result, report.failed, 0);
+}
+
+ACCU_TEST_TABLE(accu_icache_redirect_collision_tests) = {
+    ACCU_ON_DEMAND(ID, "cpu.icache-redirect-collision", test),
+    {0},
+};

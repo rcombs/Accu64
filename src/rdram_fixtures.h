@@ -12,6 +12,8 @@
 #define ACCU_INDEX_SPACING_RUNNER_OFFSET 0x1c000
 
 #ifndef __ASSEMBLER__
+#include "icache_redirect_collision_layout.h"
+
 #include <stddef.h>
 #include <stdint.h>
 
@@ -40,6 +42,10 @@ enum {
     ACCU_pending_wrap_trial_OFFSET = ACCU_PROBE_PACKET_OFFSET + 0x4800, ACCU_pending_wrap_trial_BYTES = 0x350,
     ACCU_pending_wrap_poll_OFFSET = ACCU_PROBE_PACKET_OFFSET + 0x52a0, ACCU_pending_wrap_poll_BYTES = 0xc0,
     ACCU_pending_wrap_code_OFFSET = ACCU_PENDING_WRAP_CODE_OFFSET, ACCU_pending_wrap_code_BYTES = 0x800,
+    ACCU_redirect_body_OFFSET = 0x200, ACCU_redirect_body_BYTES = 0x4a0,
+    ACCU_redirect_helper_OFFSET = 0x4240, ACCU_redirect_helper_BYTES = 0x1a0,
+    ACCU_redirect_relocated_OFFSET = 0x5240, ACCU_redirect_relocated_BYTES = 0x1a0,
+    ACCU_redirect_runner_OFFSET = 0x8000, ACCU_redirect_runner_BYTES = 0x200,
     ACCU_zero_bank_alias_OFFSET = 0, ACCU_zero_bank_alias_BYTES = 0x400,
     ACCU_zero_bank_target_OFFSET = 0x1ff0, ACCU_zero_bank_target_BYTES = 0x420,
     ACCU_zero_bank_scan_OFFSET = 0x4400, ACCU_zero_bank_scan_BYTES = 0x25800,
@@ -49,6 +55,14 @@ enum {
     ACCU_cache_probe_code_OFFSET = 0x38000, ACCU_cache_probe_code_BYTES = 0x400,
     ACCU_fill4_OFFSET = 0, ACCU_fill4_BYTES = 0x9b000,
 };
+ACCU_SCRATCH_CHECK(redirect_body, (COLLISION_BODY_BYTES + 31) & ~31, 32);
+ACCU_SCRATCH_CHECK(redirect_helper, COLLISION_HELPER_BYTES + 32, 32);
+ACCU_SCRATCH_CHECK(redirect_relocated, COLLISION_HELPER_BYTES + 32, 32);
+ACCU_SCRATCH_CHECK(redirect_runner, COLLISION_RUNNER_BYTES, 32);
+ACCU_SCRATCH_BEFORE(redirect_body, redirect_helper);
+ACCU_SCRATCH_BEFORE(redirect_helper, redirect_relocated);
+ACCU_SCRATCH_BEFORE(redirect_relocated, redirect_runner);
+ACCU_SCRATCH_BEFORE(redirect_runner, probe_packet);
 ACCU_SCRATCH_CHECK(zero_bank_alias, 0x400, 8192);
 ACCU_SCRATCH_CHECK(zero_bank_target, 0x420, 16);
 ACCU_SCRATCH_CHECK(zero_bank_scan, 0x25800, 64);
