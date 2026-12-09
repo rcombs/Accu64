@@ -160,6 +160,7 @@ until it has been run under those conditions.
 | 1509 (on demand) | [Equal-dwell VI origin and vertical window](memory.md#equal-dwell-vi-origin-and-vertical-window) | Same-page prime and matched single KSEG1 LW, ring and sham cuts across two VI origins and vertical windows |
 | 1510 (on demand) | [Final-row publication after second yield](rdp.md#final-row-publication-after-a-live-second-yield-handoff) | Distinct MI, CURRENT, color and depth visits across wrapped and linear RDP lists |
 | 1511 (on demand) | [Late post-yield DPC wrap observer](rdp.md#matched-post-yield-dpc-wrap-checkpoint) | Same held, live, and empty-old command schedule with polling deferred to the successor or completion window |
+| 1513 (on demand) | [I-cache collision at a helper return](memory-map.md#i-cache-collision-at-a-helper-return) | Fixed tag collisions before warm execution, an in-line JR delay slot, relocation and explicit rewarming |
 
 The research regression registry covers many additional behaviors. Its cases
 include exact-engine launchers, raw archive validation, destructive or

@@ -211,6 +211,32 @@ is retained.
 [Console qualification](qualification/memory-map.md#dependent-sp-local-cpu-accesses-by-instruction-issuer)
 
 
+## I-cache collision at a helper return
+
+Run ID 1513 on NTSC with `RUN 1513`. The body uses the same 96
+register-only steps as #1492. A scratch-resident wrapper explicitly
+warms it before every visit and brackets the call with CP0 Count.
+An initial rewarm visit exercises the helper and the wrapper’s
+return path before scoring. The wrapper measures the return and the following SYNC separately.
+
+The helper visits eight lines whose I-cache indices overlap the
+body. It returns from word six of its last 32-byte line, and the
+NOP delay slot is word seven. The next sequential line has a
+different tag at the index of another warm body line. This tests
+whether the return incurs an extra body refill. A second arm
+rewarms after the colliding helper. A third runs identical helper
+bytes at disjoint indices. The wrapper and its return path use a
+separate group of indices. The ROM checks the helper path count,
+the body signature, installed instructions, quiet device state,
+and absolute elapsed Count in each arm.
+
+Use `RAW 1513` to save the raw start, return and SYNC Count values,
+addresses, signatures and device state. Decode with
+`python3 tools/check_icache_redirect_collision.py packet.bin`.
+Supply `--reference` for each console packet to compare absolute
+durations and signed collision-minus-control intervals.
+[Console qualification](qualification/memory-map.md#i-cache-collision-at-a-helper-return)
+
 ## Absent RDRAM loads from halted SP DMEM
 
 ID 1493 places an authored CPU
