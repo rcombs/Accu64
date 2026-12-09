@@ -14,13 +14,13 @@ enum {
     MAGIC = 0x50495331, REPEATS = 3, ALIGNMENTS = 3, VIDEO_MODES = 2, OBSERVERS = 2,
     BLOCKS = 3, MAX_BYTES = 4096, ASSET_BYTES = 16384, PAGE_BYTES = 512,
     DEST_WORDS = MAX_BYTES / 2, GUARD_WORDS = 256, SENTINEL = 0x2d7e,
-    LINE = 192, FIRST = 24000, STEP = 120000, LIMIT = 100000,
+    LINE = 192, FIRST = 24000, STEP = 120000, ISSUE_PHASE_DELAY = 24, LIMIT = 100000,
     WIDTH = 320, HEIGHT = 240, VI_REGS = 14,
     VI_CONTROL = 0x13016, VI_VISIBLE = 0x006c02ec,
     DMA_BUSY = 1, IO_BUSY = 2, PI_ERROR = 4, PI_IRQ = 8, PI_ACK = 2,
     MI_PI = 0x10, CAUSE_IP2 = 0x400,
     BAD_SETUP = 1, BAD_BEAM = 2, BAD_ISSUE = 4, BAD_IRQ = 8,
-    BAD_DELIVERY = 16, BAD_DATA = 32, BAD_LATE_IRQ = 64,
+    BAD_DELIVERY = 16, BAD_DATA = 32, BAD_LATE_IRQ = 64, BAD_RAW_TIMING = 128,
 };
 enum { REG_DRAM, REG_CART, REG_RD_LEN, REG_WR_LEN, REG_STATUS, DOM1_LAT, DOM1_PWD, DOM1_PGS, DOM1_RLS };
 enum { RAW_THEN_ENABLE, DELIVERY_ENABLED };
@@ -325,12 +325,23 @@ static bool transfer(struct transfer *block, bool gated)
     if (!gated)
         enable_delivery(block);
 
-    while (elapsed() < block->target) {}
-    block->beam = vi[4];
-    block->issue.lo = elapsed();
-    pi[REG_WR_LEN] = block->bytes - 1;
+    /* Keep the launch schedule in registers across the WR_LEN write so
+     * cache conflicts between the clock epoch and live packet cannot
+     * change the launch or the width of its timing bracket. */
+    const uint32_t start = epoch;
+    const uint32_t target = block->target;
+    const uint32_t length = block->bytes - 1;
+    /* Preserve the qualified launch phase after removing cache accesses
+     * from the timing bracket. */
+    const uint32_t launch = target + ISSUE_PHASE_DELAY;
+    while (TICKS_READ() - start < launch) {}
+    const uint32_t beam = vi[4];
+    const uint32_t lo = TICKS_READ() - start;
+    pi[REG_WR_LEN] = length;
     sync_bus();
-    block->issue.hi = elapsed();
+    const uint32_t hi = TICKS_READ() - start;
+    block->beam = beam;
+    block->issue = (struct bracket){lo, hi};
     block->busy_status = pi[REG_STATUS];
     if ((block->busy_status & 15) != DMA_BUSY || block->issue.hi > block->target + 256)
         block->failed |= BAD_ISSUE;
@@ -502,6 +513,35 @@ static void run(void)
         report.failed |= BAD_SETUP;
 }
 
+__attribute__((cold, noinline, section(".text.accu64.after_timing.score_raw_timing")))
+static void score_raw_timing(void)
+{
+    /* Bounds from the first two direct SC64 boots and their holdout. */
+    static const struct bracket bounds[VIDEO_MODES][ALIGNMENTS][BLOCKS] = {
+        {{{36460, 36700}, {36420, 36640}, {22460, 22700}},
+         {{36460, 36620}, {36460, 36660}, {22440, 22620}},
+         {{36460, 36720}, {36460, 36660}, {22520, 22760}}},
+        {{{36540, 36840}, {36540, 36760}, {22560, 22740}},
+         {{36720, 36920}, {36600, 36780}, {22560, 22760}},
+         {{36600, 36860}, {36600, 36800}, {22620, 22800}}},
+    };
+    for (unsigned n = 0; n < REPEATS; ++n)
+        for (unsigned v = 0; v < VIDEO_MODES; ++v)
+            for (unsigned a = 0; a < ALIGNMENTS; ++a) {
+                struct trial *const t = &report.trials[n][v][a][RAW_THEN_ENABLE];
+                for (unsigned i = 0; i < BLOCKS; ++i) {
+                    struct transfer *const b = &t->blocks[i];
+                    const struct bracket band = bounds[v][a][i];
+                    if (b->raw.lo < b->issue.hi || b->raw.lo - b->issue.hi < band.lo ||
+                        b->raw.hi - b->issue.lo > band.hi) {
+                        b->failed |= BAD_RAW_TIMING;
+                        t->failed |= BAD_RAW_TIMING;
+                        report.failed |= BAD_RAW_TIMING;
+                    }
+                }
+            }
+}
+
 static void test(struct accu_result *result)
 {
     if (get_tv_type() != TV_NTSC) {
@@ -521,6 +561,8 @@ static void test(struct accu_result *result)
     report.first = FIRST;
     report.step = STEP;
     run();
+    if (!report.failed && accu_pi_serial_profile == PI_SERIAL_DEFAULT)
+        score_raw_timing();
     report.ready = 1;
     data_cache_hit_writeback(&report, bytes);
     accu_probe_capture(PROBE_ID, &report, bytes);
