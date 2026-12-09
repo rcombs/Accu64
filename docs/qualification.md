@@ -14,11 +14,10 @@ complete USB transcripts, and comparison with the run record.
 [Console run checks](development.md#check-a-console-run) ·
 [Integrated ROM records](qualification/landing.md)
 
-The README screenshots show the candidate from the single-ROM landing
-run on an NTSC N64 with Expansion Pak, direct SummerCart64 launch, and
-four neutral controller responders. The optical packets matched the USB
-summary, results, and timing detail.
-[Screenshot ROM and verification](qualification/landing.md#single-rom-landing-and-screenshots) ·
+The README screenshots were captured from the framebuffer over
+SummerCart64 USB on an original NTSC N64. The summary, results, and
+timing detail packets matched the corresponding USB reports.
+[Screenshot ROM and verification](qualification/landing.md#usb-framebuffer-screenshots) ·
 [Photo-mode verification](qualification/landing.md#data-matrix-photo-mode)
 
 ## Calibration evidence

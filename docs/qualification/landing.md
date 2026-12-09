@@ -2,6 +2,64 @@
 
 [Qualification overview](../qualification.md) · [Test documentation](../development.md)
 
+## USB framebuffer screenshots
+
+Main at `9653070` and the framebuffer candidate used libdragon
+`e356bf3f56f7`, an original NTSC N64 with Expansion Pak, direct
+SummerCart64 launch, four neutral controller responders, and the same
+isolated 4 Kbit EEPROM image.
+
+| ROM | SHA-256 |
+| --- | --- |
+| Main | `2865b9a486f090e8a2e8cf370a365dc7b6eb1d708fb5e542530a19ea199cfe36` |
+| Framebuffer capture | `739ef34aff36eb5bd237f77bf078798051b6d4cde62a172457690bf6ecc14196` |
+
+The two cold default batches matched all 1,068 outcomes by test ID.
+Each recorded 413 exact matches, 145 timings in bounds, 293
+observations, one expected fault, and 216 expected skips.
+
+The first rebased build moved resident code and data. It failed #1151
+when the first accepted successor sample spanned +79,912 to +80,828 Count
+after the final SP interrupt. The main sample spanned +75,533 to
++76,479. Moving the live trace and poll state to `0x801FB290` and
+`0x801FBF60` in the fixed yield workspace restored the candidate to
++76,034 to +77,018, within the existing +74,000 to +77,500 Count band.
+#1145 matched throughout. An additional cold boot, targeted `RUN 1151`,
+warm `ALL`, and `SHUFFLE 1` kept the #1151 brackets between +76,017
+and +77,095 Count.
+
+The first repeatability boot followed an interrupted shared console
+session and reported #1431 `DIFFERENT 0x10` in its cold, warm, and shuffled
+batches. The cause of that miss remains undetermined. After the console
+fixture was authenticated, both ROMs passed their cold batches and the
+same targeted #1431 and #1511 sequence. Each produced four raw packets
+with 80 arms, a maximum poll lateness of 5 Count, and all scored
+observations within the existing bands.
+
+The final warm `ALL` and `SHUFFLE 1` matched all 1,068 main verdicts,
+including #1431. That repeat cold boot reproduced the earlier #1152
+force-only color mismatch `DIFFERENT 0x40` with the exact
+`D44CA16D/73817381/03870381` surface hash and pixel pairs. The same
+scoring code reported that tuple before the USB change, in generation 2
+of the archived `6876e2d2…` qualification. The warm and shuffled
+suites passed #1152.
+[Earlier narrow shade-blend result](memory.md#rebased-default-and-targeted-qualification)
+
+SummerCart64 deployer v2.20.2 saved the native 320×240 PNGs. The summary
+and first results page matched the generation 1 report. The timing
+detail matched generation 2 after `RUN 24`, which measured 129 Count
+in its 129–130 Count band. `SHOW 524` selected its detail screen
+without changing the generation, and `REPORT` returned the same
+generation 2 results after the captures. The checked-in images use
+2× nearest-neighbor scaling.
+
+The screenshot ROM displays `6d02568` and includes the polling-placement
+fix recorded in `90bed46`. The clean rebuild at `e5d43a4` changed only
+the displayed revision in the resident and overlay sections. The
+validation archive under the framebuffer ROM's SHA-256 retains both
+ROMs, complete transcripts, diagnostic packets, and the native and
+scaled captures in `usb-framebuffer-landing/`.
+
 ## Indexed writeback spacing and pending-wrap observers
 
 Current main at `ad67912` and the full candidate stack at `6816354`
@@ -27,7 +85,7 @@ reworked #1431 matched on both full runs. USB selection also completed
 for #24 and #524.
 
 OBS returned a 1×1 placeholder on the screenshot attempt. The README
-continues to use the existing verified captures. The landing archive
+kept its earlier verified captures for that landing. The landing archive
 under the candidate SHA-256 retains the ROMs, full USB transcripts,
 per-ID comparisons, and scoped raw packets.
 
@@ -246,7 +304,7 @@ controller responders. Both ROMs ran the full default batch.
 
 All 873 existing outcomes matched by ID. The ten added default checks
 matched, and 27 added rows skipped as intended. Both ROMs passed #541.
-The candidate also completed USB reruns of #24 and #524. The checked-in
+The candidate also completed USB reruns of #24 and #524. This run's
 screenshots show the candidate startup summary, results page 1 of 91 and
 the timing detail for #24. All three optical packets matched their USB
 generations, including the summary counts and the values of each visible
