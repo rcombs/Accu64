@@ -1015,9 +1015,11 @@ python3 -B tools/check_dcache_zero_victim.py report.bin     --reference cold-a.b
 
 ID 1361 visits the same 16 resident D-cache indices in order, with
 0, 2, 4, 8, or 16 NOP clocks between adjacent CACHE 0x01 instructions.
-The last 2 or all 16 indices are dirty. Each case has an all-clean
-control with identical instructions and addresses. The generated body
-starts at the first CACHE of each case and ends at the same CACHE
+The last 1, 2, 3, 4, or 16 indices are dirty. Each case has an all-clean
+control with identical resident words, instructions and addresses.
+The clean arm primes those words from RAM, and the dirty arm stores
+them through KSEG0 while its backing retains the earlier tags.
+The generated body starts at the first CACHE of each case and ends at the same CACHE
 instruction for every gap. Two visits reverse the arm order.
 
 The fixture programs a VI interrupt at NTSC halfline 192. VI is
@@ -1042,18 +1044,22 @@ and keeps its working state in registers.
 The ROM checks the IRQ witness and an issue launch 327–328 Count
 after the upper IP2 timestamp. It also checks the closing halfline,
 requires overlapping issue and ordered-access brackets for each
-clean/dirty pair, and
-scores the two-dirty issue cost, the blank 16-clock recovery control,
-and the first ordered access and final SYNC. For the 16-line cases,
+clean/dirty pair, and scores the short-burst issue costs and the
+blank 16-clock recovery control. The first ordered-access contrast
+keeps its qualified checks at two and 16 dirty lines. The other
+populations retain the signed ordered-access samples. All samples
+check the final SYNC contrast. For the 16-line cases,
 it also compares each gap to its zero-gap control at a shared issue
 phase. The clean issue duration grows by the inserted NOP clocks.
 The dirty duration stays near a plateau at short gaps and grows by
 a smaller amount at 16 clocks. Send `RUN 1361` for the verdict
 and `RAW 1361` for the individual timestamps, apertures and witnesses.
-The decoder reports signed comparisons across the tested gap and
-ordered-access cases and can compare against independent captures.
-Version 3 records the beam at arming and after the ordered access.
-The decoder also reads the earlier VI_CURRENT polling packets.
+The decoder reports signed comparisons across the tested gaps and
+ordered accesses. It also subtracts adjacent dirty-population
+contrasts at intersecting apertures to isolate the cost of adding one
+line after removing each population's clean control. Version 4 has
+400 arms and retains the beam readings at arming and after the
+ordered access. The decoder also accepts earlier packets.
 
 ```sh
 python3 -B tools/check_dcache_index_spacing.py capture.bin --reference reference.bin
