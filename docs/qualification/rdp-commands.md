@@ -71,6 +71,83 @@ The validation archive under the candidate ROM hash retains the ROMs,
 complete USB transcripts, the baseline diagnostic and the per-ID
 comparison.
 
+## Fixed early and late polling
+
+The #1431 observer runs at `0x80265800`. Its trial and poll work use
+separate data-cache indices at `0x80264800` and `0x802652A0`.
+The assembly uses no C stack or report accesses during polling. Both
+profiles preserve the timed CPU offers, SP yield/resume, RDP command
+bytes, and framebuffer checks. #1511 defers the observer until shortly
+before successor entry. In the empty-old control it begins earlier to
+catch terminal CURRENT and raw MI.DP.
+
+Two original NTSC N64 cold boots used direct SummerCart64 launch, an
+Expansion Pak, four neutral controller responders and libdragon
+`e356bf3f56f7`. Each boot measured two sweeps per profile, reversing
+selector order on the second boot. Across 160 calibration visits the
+first poll opened 3–5 Count after the scheduled slot and the greatest
+lateness anywhere in either observer was 5 Count. The largest recorded
+event bracket was 1,039 Count and straddled a scheduled recording pause.
+Command hashes, pixel and guard checks, and SP and DP acknowledgements
+matched on every visit.
+
+| Mode | Early release to successor | Late release to successor | Median early minus late |
+| --- | ---: | ---: | ---: |
+| Held wrap | 1,238,847…1,239,693 | 1,229,310…1,229,964 | 9,632 |
+| Held linear | 1,239,038…1,239,692 | 1,229,406…1,229,967 | 9,726 |
+| Live wrap | 1,235,776…1,237,388 | 1,226,334…1,227,661 | 9,727 |
+| Live linear | 1,235,966…1,236,717 | 1,226,240…1,226,801 | 9,824 |
+
+Values are CP0 Count. The first two columns are envelopes of the measured
+negative-to-positive brackets. The last column pairs their midpoints by
+boot and visit. The early observer is a defined CPU/RDP interaction with
+reproducible bus traffic. The late observer preserves the same command
+scenario with substantially less polling during old-list rendering.
+The ROM grades each visit against the reference for its profile and mode.
+
+The first full candidate reproduced #1025 `DIFFERENT 0x20` in each
+batch. Its RSP program and CPU poll routine matched main. The link
+moved the sample table from `0x801290E8` to `0x80129128`.
+On the cold run, one tight-poll BNE bracket grew from 33 to 101
+Count, putting the paired contrast at 115 Count against the existing
+96-Count limit. Moving the live table to `0x801A10E8` preserved the
+passing data-cache indices and restored the exact cold-main bracket
+of 18,432…18,465 Count. The report gets a copy after measurement.
+
+The full comparison used `010f528` and the candidate with the fixed
+#1025 trial table. Both ran the cold suite, two warm `ALL` batches,
+and shuffles `1`, `3735928559`, and `1`. The candidate ran a final
+warm `ALL` after the targeted tests. The 1,066 shared default verdicts
+matched by ID except for #1505 in one warm main batch and #1137 in
+both main seed-1 shuffles. The candidate matched both of those IDs
+and reported zero unexpected skips or failures in all seven full
+batches. #1431 and #381 matched throughout. Two targeted runs of
+each pending-wrap observer matched, with 80 raw arms and a maximum
+poll lateness of 5 Count.
+
+The earlier candidate recorded one #544 port-2 reset-reply error
+with the [documented fixture signature](contention.md). The corrected
+ROM passed #544 through all full batches and three explicit replays.
+The first miss remains in the archived comparison.
+
+The separate on-demand #1361 recorded one `DIFFERENT 0x100` result
+on the corrected ROM. In a visible-scanout, 16-dirty ordered-read
+visit, the eight-clock gap issued in 179 Count and the zero-gap
+control in 184 Count. The resulting −5 fell outside the existing
+−4…+6 band. Both phase checks and the data guards passed. The later
+#544 result tables carried the earlier #1361 verdict forward.
+
+| ROM | SHA-256 |
+| --- | --- |
+| Main | `bc0bcf73ff5478bfbce2b046bbf611cd00849e50ea4ee7fe471ec16840c70bc7` |
+| Calibration | `f10bd2745bfb2e397eb7431d665e0450a9a3e005969fa6a627c9a9b79f6d7abb` |
+| Early and late observer build | `520f285dd7c711e7c40f4c1bd72ea06fed4eb573a155323b938dd1cf5fcefa34` |
+| Candidate with fixed #1025 trial table | `dbafa0f93f88e6d7d18d805c4cce0f63f4955b80aaacfc6cacd509daf96fa615` |
+
+The archive under the last SHA-256 retains the ROMs, both calibration
+boots, the exact full transcripts and per-ID comparisons, and the
+raw targeted packets.
+
 ## Frozen END cursor retry
 
 Independent cold boots of main at `2765f1b` and the rebased candidate

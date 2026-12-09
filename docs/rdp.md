@@ -2661,7 +2661,7 @@ scanout. The new checkpoint lets the offer schedule remain fixed
 while measuring mapped RDP service. The [paced LoadBlock
 control](#transfer-size-before-the-second-end) keeps texture
 service independently observable.
-[Console qualification](qualification/graphics-scheduling.md#matched-post-yield-dpc-wrap-checkpoint)
+[Console qualification](qualification/rdp-commands.md#fixed-early-and-late-polling)
 
 ### RSP range handoff after upper fetch with paint outstanding
 
