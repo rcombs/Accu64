@@ -578,6 +578,65 @@ revision. The offline receipts and signed comparisons
 are in `Accu64Validation/runs/rdp-start-gclk-4f59c675-1af335e0/`.
 [Fixture and decoder](../rdp.md#transient-depth-at-matched-current)
 
+## Shaded offers with depth rejection and relocated depth
+
+The #1433 narrow-long profiles retain the same two 0D lobes, four RSP
+END values and scalar work. They cross the image-read and Z mode bits
+with two clear values at each placement. The original depth image is
+at `1BF820`. The alternate is at `5BF820`. Both use color at `1AF020`,
+blank H_START, and the original NTSC halflines 114 and 242.
+The visible #1433 and non-streaming #1132/#1160 cases remain independent.
+
+Both lobes publish color and depth after the far clear. With the near
+clear the Z-tested draws reject and both lobes retain the primed words.
+Without Z, both clears produce the same color and leave depth intact. The full surface hashes
+and the two lobe witnesses agree with those outcomes for both linear
+and wrapped offers. SP and DP acknowledgments have separate checks.
+
+Moving the depth setup into the initial inline build changed the CPU
+observer's early polling cadence. Exact main measured early
+terminal-adjacent poll openings as close as 252 Count, while the inline
+depth variant opened them 348 Count or more apart. Both builds used
+the same RSP producer and timed display list. The isolated polling
+function restores the original observation cadence. The old RSP offer
+profiles retain their original timing bounds.
+
+Two direct SummerCart64 NTSC cold boots of ROM
+`fe2292636584962d224dc8a97c767057e6f78d645c4b3eee3b0664cd9b8e1bc0`
+with Expansion Pak completed 48 visits per profile in reciprocal order.
+Every matched release-age bracket intersected. For the linear layout
+at halfline 114, relocating depth changes the signed image-read-on
+minus image-read-off penalty by the following amounts in Count.
+
+| Clear and Z state | Final END to terminal CURRENT | Final END to raw MI.DP | Terminal CURRENT to raw MI.DP |
+| --- | ---: | ---: | ---: |
+| Far, Z enabled | −26,986…−18,591 | −29,029…−20,650 | −7,477…+2,363 |
+| Near, Z enabled | −32,704…−23,065 | −33,471…−23,015 | −4,656…+3,639 |
+| Far, Z disabled | −2,311…+2,051 | −2,050…+2,026 | −2,852…+3,085 |
+| Near, Z disabled | −2,056…+2,311 | −2,028…+2,048 | −3,083…+2,851 |
+
+The clear alone shortens final END to raw MI.DP by 82,611–88,739
+Count in the original placement with Z enabled. Its change to the
+image-read penalty spans zero. The resolved placement dependence
+with Z enabled survives rejection and is visible at terminal CURRENT.
+The corresponding post-CURRENT interval overlaps zero.
+
+On the scored ROM under lock `46208f0456a3`, ares build
+`65ad8d4d9d1f` and Mupen build `dee96091d4db` each complete 192
+visits with matching surfaces, guards and ACKs. Both miss the timing
+score on all four profiles. For line 114 linear, ares measures
++51,004…+54,672 Count of image-read cost with Z and original far depth.
+Its Z-enabled placement effect spans zero in every visit. Mupen's
+image-read and placement contrasts span zero. Its RSP offer log
+retains all four values, while the CPU misses the first END in
+every visit and observes neither pending latch in the wrapped visits.
+
+The exact ROM, component pins, boot receipts, USB transcripts,
+functional witnesses and signed per-visit comparisons are in
+`Accu64Validation/runs/c3ba746af2daa02782f0fd9b804e18389feb30fe53423a9f6cd3bc4d98cb7b0d/`.
+
+[Fixture and decoder](../rdp.md#shaded-0d-depth-rejection-and-placement-controls)
+
 ## Incremental RSP END offers under scanout
 
 ROM `3cac29fb560c0ab1652d23c78470accf036c24a1813fc3972d21ce84bc74300b`

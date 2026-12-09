@@ -2,6 +2,36 @@
 
 [Qualification overview](../qualification.md) · [Test documentation](../development.md)
 
+## Shaded RSP offers with matched depth rejection and placement
+
+Main `8624764` and candidate `ea9d6d9` used libdragon
+`e356bf3f56f7`, direct SummerCart64 NTSC, Expansion Pak, and four
+neutral ports with a verified 900-cycle receiver. Both used the same
+isolated 4 Kbit EEPROM.
+
+| ROM | SHA-256 |
+| --- | --- |
+| Rebuilt and replayed main | `4ca07704cb3d0e4fca59aaa505a8e960d4d5e02dc694935107f94a227c34d523` |
+| Clean revision-equivalent main | `be924ef227a3f107d47ff222afe81a88750e648bbd5c643ee8b107430991abd3` |
+| Reciprocal #1433 calibration | `fe2292636584962d224dc8a97c767057e6f78d645c4b3eee3b0664cd9b8e1bc0` |
+| Scored candidate and archive | `c3ba746af2daa02782f0fd9b804e18389feb30fe53423a9f6cd3bc4d98cb7b0d` |
+
+The exact main replay passed all four prior #1433 profiles. Its default
+run found the #1137 prefix retry at `270118/1E8` with raw MI.DP clear
+on the frozen arm. The first observation was `270040/1E8`. The retry
+opened at +168 and closed at +208 Count from the first END write
+opening. The new bounded retry check retains this prefix-to-later
+transition and checks END and MI.DP as before.
+
+All 1,071 outcomes matched the clean baseline by ID in the scored
+candidate's cold default, two ALL runs and standard three shuffles.
+The targeted run passed every #1433 profile and #1137. Host checks ran
+101 tests with three skips. The archive retains raw timing packets,
+test binaries and build provenance, clock brackets, and the exact
+scoped native comparisons.
+
+[Shaded offer measurements](graphics-scheduling.md#shaded-offers-with-depth-rejection-and-relocated-depth)
+
 ## Pending-wrap warmup export
 
 Main `df452a3` and candidate `8184e58` used the pinned libdragon
