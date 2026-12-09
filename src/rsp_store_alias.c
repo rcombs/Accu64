@@ -3,7 +3,6 @@
 #include "cpu_rsp_timing.h"
 #include "device_overlap.h"
 #include "rdp_startup.h"
-#include "mode_config.inc"
 
 #include <libdragon.h>
 

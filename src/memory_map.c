@@ -1,7 +1,6 @@
 #include "memory_map.h"
 #include "rdram_fixtures.h"
 #include "rdp_test.h"
-#include "mode_config.inc"
 
 #include <inttypes.h>
 #include <libdragon.h>
@@ -27,8 +26,7 @@ enum {
 struct map_sample { uint32_t address, before, operand, after; };
 enum {
     TRACE_MAX = 32,
-    DIAGNOSTIC_EXPORT = ACCU64_AI_SETUP_DIAGNOSTIC || ACCU64_CPU_TRAVERSAL,
-    LATE_MAP_TRACE = DIAGNOSTIC_EXPORT ? MAP_END : MAP_RDRAM_BROADCAST,
+    LATE_MAP_TRACE = MAP_RDRAM_BROADCAST,
     DEFERRED_TRACES = LATE_MAP_TRACE - MAP_FIRST,
 };
 struct map_trace { unsigned count; struct map_sample sample[TRACE_MAX]; };
@@ -40,7 +38,7 @@ static struct map_trace *trace_for(unsigned id)
 {
     if (id < MAP_FIRST + DEFERRED_TRACES)
         return deferred_traces ? &deferred_traces[id - MAP_FIRST] : NULL;
-    return DIAGNOSTIC_EXPORT ? NULL : &late_traces[id - LATE_MAP_TRACE];
+    return &late_traces[id - LATE_MAP_TRACE];
 }
 
 struct register_range { unsigned id; uint32_t first, end; bool write; };

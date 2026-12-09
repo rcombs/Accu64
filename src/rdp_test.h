@@ -91,6 +91,8 @@ void accu_rdp_triangle_visibility(struct accu_result *);
 void accu_rdp_triangle_visibility_emit(unsigned id, struct text_chunk *, rdp_text_line);
 void accu_rdp_disjoint_triangle(struct accu_result *);
 void accu_rdp_disjoint_triangle_emit(unsigned id, struct text_chunk *, rdp_text_line);
+enum rdp_fetch_mode { RDP_FETCH_DEFAULT, RDP_FETCH_LATE_SP, RDP_FETCH_LATE_SP_Z };
+extern enum rdp_fetch_mode accu_rdp_fetch_mode;
 void accu_rdp_end_extensions_emit(unsigned id, struct text_chunk *, rdp_text_line emit);
 void accu_rdp_opaque_emit(unsigned id, struct text_chunk *, rdp_text_line emit);
 void accu_rdp_loadblock_controls(struct accu_result *);

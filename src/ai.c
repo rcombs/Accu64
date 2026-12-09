@@ -2,7 +2,6 @@
 #include "ai_setup.h"
 #include "rdram_fixtures.h"
 #include "rdp_test.h"
-#include "mode_config.inc"
 
 #include <libdragon.h>
 
@@ -116,7 +115,6 @@ static void prepare_silence(unsigned extent)
     data_cache_hit_writeback(accu_ai_pcm, extent);
 }
 
-#if ACCU64_AI_SETUP_DIAGNOSTIC
 void accu_ai_stage_setup_descriptor(unsigned length)
 {
     ai[AI_CONTROL] = 0;
@@ -132,7 +130,6 @@ void accu_ai_cleanup_setup_descriptor(void)
     ai[AI_CONTROL] = 0;
     ai[AI_STATUS] = 0;
 }
-#endif
 
 enum { OVERLAP_AI_BYTES = 512, OVERLAP_AI_NEXT = 8192 };
 _Static_assert(ACCU_ai_pcm_OFFSET + OVERLAP_AI_NEXT + OVERLAP_AI_BYTES <= ACCU_si_visibility_OFFSET,
@@ -765,10 +762,8 @@ ACCU_TEST_TABLE(accu_ai_tests) = {
     ACCU_OBSERVATION(416, "ai.dac.1520-queued-count", dac_416),
     ACCU_ON_DEMAND(417, "ai.dac.adjacent-divider", dac_pair_full),
     {421, "ai.dac.adjacent-divider-short", dac_pair_short},
-#if ACCU64_AI_SETUP_DIAGNOSTIC
     {AI_SETUP_ID, "ai.disabled-descriptor-setup", accu_ai_setup_case},
     {AI_BOOT_SETUP_ID, "AI disabled boot zero and ACK", accu_ai_boot_setup},
-#endif
 
     {AI_CONTINUITY_ID, "ai.dma-interrupt-masked-continuity", ai_continuity},
     {0},

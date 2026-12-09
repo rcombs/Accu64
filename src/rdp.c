@@ -1,5 +1,4 @@
 #include "rdp_test.h"
-#include "mode_config.inc"
 #include "rdram_fixtures.h"
 
 #include <libdragon.h>

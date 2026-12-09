@@ -280,24 +280,26 @@ class ReportTest(unittest.TestCase):
         self.assertEqual(list(check_text.timing_observations(
             {1100: ("OBSERVED", (1,0,0), "rdp.texture-load")})),[])
 
-    def test_fast_mode_only_accepts_reserved_extended_skips(self):
+    def test_fast_mode_only_accepts_declared_omissions(self):
         rows = {
             1: ("EXPECTED", (0x24, 0, 0), "BREAK"),
             2: ("MATCH", (1, 1, 1), "cleanup"),
+            378: ("SKIPPED", (0x20000, 0, 0), "long RDP run"),
             412: ("SKIPPED", (0x20000, 0, 0), "long audio"),
             415: ("SKIPPED", (0x20000, 0, 0), "long audio"),
             824: ("SKIPPED", (0x20000, 0, 0), "extended"),
             835: ("SKIPPED", (0x20000, 0, 0), "extended"),
         }
-        self.assertEqual(len(check_text.issues(rows)), 4)
+        self.assertEqual(len(check_text.issues(rows)), 5)
         self.assertEqual(check_text.issues(rows, allow_fast=True), [])
         rows[825] = ("SKIPPED", (1, 0, 0), "setup failed")
-        rows[800] = ("SKIPPED", (0x20000, 0, 0), "wrong group")
+        rows[801] = ("SKIPPED", (0x20000, 0, 0), "shared long cohort")
+        rows[872] = ("SKIPPED", (0x20000, 0, 0), "wrong group")
         rows[414] = ("SKIPPED", (1, 0, 0), "audio setup failed")
-        rows[416] = ("SKIPPED", (0x20000, 0, 0), "required queued audio")
+        rows[421] = ("SKIPPED", (0x20000, 0, 0), "short audio")
         rows[417] = ("SKIPPED", (0x20000, 0, 0), "required divider check")
         self.assertEqual({r[0] for r in check_text.issues(rows, allow_fast=True)},
-                         {414, 416, 417, 800, 825})
+                         {414, 417, 421, 825, 872})
 
     def test_short_default_replacements(self):
         rows = {

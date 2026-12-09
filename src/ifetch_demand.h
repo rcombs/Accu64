@@ -3,9 +3,6 @@
 
 #include "accu64.h"
 
-/* These diagnostic combinations use the available fixed-layout space. */
-#define IFETCH_DEMAND_INCLUDED (!(ACCU64_AI_SETUP_DIAGNOSTIC && ACCU64_CPU_TRAVERSAL))
-
 enum { IFETCH_DEMAND_ID = 39 };
 extern const struct accu_test accu_ifetch_demand_tests[];
 struct text_chunk;

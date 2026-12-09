@@ -1,5 +1,4 @@
 #include "vr4300_reuse.h"
-#include "mode_config.inc"
 #include "rdram_fixtures.h"
 #include "refresh_hw.h"
 
@@ -175,7 +174,6 @@ static void reuse_case(struct accu_result *result, unsigned index)
     }
 }
 
-#if ACCU64_CPU_TRAVERSAL
 enum { PARSE, WALK, WALK_PHASES, WALK_ARMS = 4 };
 struct walk_sample { uint32_t count, signature, end; };
 struct walk_trace {
@@ -309,16 +307,13 @@ static void emit_cpu_walk(struct text_chunk *chunk, reuse_text_line emit)
                  delta[0], delta[1], delta[2], delta[3]);
         }
 }
-#endif
 
 void accu_reuse_emit(unsigned id, struct text_chunk *chunk, reuse_text_line emit)
 {
-#if ACCU64_CPU_TRAVERSAL
     if (id == CPU_WALK_ID) {
         emit_cpu_walk(chunk, emit);
         return;
     }
-#endif
     if (id < REUSE_FIRST || id > REUSE_LAST)
         return;
     volatile const struct reuse_trace *const trace = UncachedAddr(&traces[id - REUSE_FIRST]);
@@ -355,8 +350,6 @@ ACCU_TEST_TABLE(accu_reuse_tests) = {
 #define REGISTER(n, name) {REUSE_FIRST + n, "dcache.reuse." name, reuse_##n},
     REUSE_CASES(REGISTER)
 #undef REGISTER
-#if ACCU64_CPU_TRAVERSAL
     {CPU_WALK_ID, "cpu.parser-and-weighted-traversal", walk_case},
-#endif
     {0},
 };

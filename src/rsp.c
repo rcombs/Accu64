@@ -12,7 +12,6 @@
 #include "rsp_prefix.h"
 #include "rsp_progress.h"
 #include "rsp_store_alias.h"
-#include "mode_config.inc"
 #include "rdp_test.h"
 #include "rdp_startup.h"
 #include "rdp_vi.h"

@@ -32,38 +32,6 @@ $(error ACCU64_REQUIRED_RAM must be 4 or 8)
 endif
 
 ACCU64_SKIP_TESTS ?=
-ACCU64_FAST ?= 0
-ACCU64_AI_SETUP_DIAGNOSTIC ?= 0
-ACCU64_CPU_TRAVERSAL ?= 0
-ACCU64_RDP_LATE_SP ?= 0
-ACCU64_RDP_TERMINAL_OWNER ?= 0
-ifneq ($(ACCU64_RDP_TERMINAL_OWNER),0)
-ifneq ($(ACCU64_RDP_TERMINAL_OWNER),1)
-$(error ACCU64_RDP_TERMINAL_OWNER must be 0 or 1)
-endif
-endif
-ifneq ($(ACCU64_RDP_LATE_SP),0)
-ifneq ($(ACCU64_RDP_LATE_SP),1)
-ifneq ($(ACCU64_RDP_LATE_SP),2)
-$(error ACCU64_RDP_LATE_SP must be 0, 1 or 2)
-endif
-endif
-endif
-ifneq ($(ACCU64_CPU_TRAVERSAL),0)
-ifneq ($(ACCU64_CPU_TRAVERSAL),1)
-$(error ACCU64_CPU_TRAVERSAL must be 0 or 1)
-endif
-endif
-ifneq ($(ACCU64_AI_SETUP_DIAGNOSTIC),0)
-ifneq ($(ACCU64_AI_SETUP_DIAGNOSTIC),1)
-$(error ACCU64_AI_SETUP_DIAGNOSTIC must be 0 or 1)
-endif
-endif
-ifneq ($(ACCU64_FAST),0)
-ifneq ($(ACCU64_FAST),1)
-$(error ACCU64_FAST must be 0 or 1)
-endif
-endif
 batch_skip_ids := $(foreach id,$(ACCU64_SKIP_TESTS),$(id),)
 shell_quote = '$(subst ','"'"',$(1))'
 
@@ -194,13 +162,7 @@ build/ram_budget.ld: force-batch-config
 
 build/cop1_pack_program.o build/cop1_edge_program.o: src/cop1_pack_words.inc
 
-build/main.o: build/batch_config.inc
-build/main.o: build/mode_config.inc
-build/main.o: build/build_id.inc
-build/ai.o build/ai_setup.o build/vr4300_reuse.o build/rdp.o build/memory_map.o build/rsp.o build/rsp_store_alias.o: build/mode_config.inc
-build/ai.o build/ai_setup.o build/vr4300_reuse.o build/rdp.o build/memory_map.o build/rsp.o build/rsp_store_alias.o: CFLAGS += -Ibuild
-build/ifetch_demand.o build/rdp_end_extensions.o: build/mode_config.inc
-build/ifetch_demand.o: CFLAGS += -Ibuild
+build/main.o: build/batch_config.inc build/build_id.inc
 # Rebuild the C objects when the shared compile flags change.
 $(c_objects): Makefile
 $(c_objects): CFLAGS += -Os
@@ -219,16 +181,6 @@ build/build_id.inc: tools/build_id.py force-build-id
 build/batch_config.inc: force-batch-config
 	@mkdir -p $(@D)
 	@printf '%s\n' $(call shell_quote,$(batch_skip_ids)) > $@.tmp
-	@cmp -s $@.tmp $@ || mv $@.tmp $@
-	@rm -f $@.tmp
-
-build/mode_config.inc: force-batch-config
-	@mkdir -p $(@D)
-	@printf '%s\n' '#define ACCU64_START_FAST $(ACCU64_FAST)' \
-	    '#define ACCU64_AI_SETUP_DIAGNOSTIC $(ACCU64_AI_SETUP_DIAGNOSTIC)' \
-	    '#define ACCU64_CPU_TRAVERSAL $(ACCU64_CPU_TRAVERSAL)' \
-	    '#define ACCU64_RDP_LATE_SP $(ACCU64_RDP_LATE_SP)' \
-	    '#define ACCU64_RDP_TERMINAL_OWNER $(ACCU64_RDP_TERMINAL_OWNER)' > $@.tmp
 	@cmp -s $@.tmp $@ || mv $@.tmp $@
 	@rm -f $@.tmp
 

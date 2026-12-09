@@ -15,6 +15,14 @@ ON_DEMAND_IDS |= frozenset({417}) | frozenset(range(412, 416)) | frozenset(range
 ROM_PROBE_IDS = range(1400, 1511)
 EXPANSION_IDS = frozenset({387, 389, 390, 391, 858, 1035, 1036, 1037, 1044, 1045, 1047,
                            1048, 1049, 1050, 1106, 1107, 1108, 1112, 1462, 1463, 1505}) | frozenset(range(393, 400))
+FAST_SKIP_IDS = frozenset(
+    test_id
+    for first, last in re.findall(r"^ACCU_FAST_OMIT\((\d+), (\d+)\)$",
+                                 (Path(__file__).resolve().parents[1] / "src/fast_tests.def").read_text(),
+                                 re.MULTILINE)
+    for test_id in range(int(first), int(last) + 1)
+)
+HISTORICAL_FAST_SKIP_IDS = frozenset(range(412, 416)) | frozenset(range(824, 836))
 
 
 def batches(text):
@@ -89,7 +97,8 @@ def issues(rows, allowed_boot=(), allow_fast=False):
             continue  # No recognized cartridge EEPROM.
         if base_ram and id in EXPANSION_IDS and kind == "SKIPPED" and values == (0x200000, 0, 0):
             continue
-        if allow_fast and (412 <= id <= 415 or 824 <= id <= 835) and kind == "SKIPPED" and values[0] == 0x20000:
+        if (allow_fast and (id in FAST_SKIP_IDS or id in HISTORICAL_FAST_SKIP_IDS)
+                and kind == "SKIPPED" and values == (0x20000, 0, 0)):
             continue
         if kind in ("DIFFERENT", "PENDING", "SKIPPED", "FAULT") or kind == "TIMING" and values[-1]:
             bad.append((id, kind, values, name))
@@ -195,7 +204,7 @@ def main():
     parser.add_argument("--allow-everdrive-boot", type=int, action="append", default=[],
                         help="Name one known EverDrive-only boot exception by ID")
     parser.add_argument("--allow-fast-mode", action="store_true",
-                        help="Accept historical FAST skips of long audio IDs 412–415 and extended contention IDs 824–835")
+                        help="Accept Fast suite omissions from current and historical ROMs")
     a = parser.parse_args()
     if any(not 100 <= id < 200 for id in a.allow_everdrive_boot):
         parser.error("Only explicit boot IDs 100–199 can be excepted")

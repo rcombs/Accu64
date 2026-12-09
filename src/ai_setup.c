@@ -1,7 +1,8 @@
 #include "accu64.h"
 #include "rdram_fixtures.h"
 #include "ai_setup.h"
-#include "mode_config.inc"
+
+#include <libdragon.h>
 
 enum { AI_LEN = 1, AI_STATUS = 3 };
 enum { AI_IDLE, AI_REJECTED, AI_TIMED_OUT, AI_DRAINED };
@@ -46,9 +47,6 @@ void accu_ai_setup_emit(struct text_chunk *chunk, rdp_vi_text_line emit)
 {
     emit(chunk, "ACCU64/1 RETRACEAI 380 %08x %08x %08x %08x %u\n", sp_entry, before, len, after, disposition);
 }
-
-#if ACCU64_AI_SETUP_DIAGNOSTIC
-#include <libdragon.h>
 
 enum { CLEAN, ZERO, ZERO_MASKED, NONZERO, SETUP_ARMS, SILENT_BYTES = 512, MI_AI = 4 };
 static const uint32_t lengths[SETUP_ARMS] = {0, 0, 7, SILENT_BYTES};
@@ -239,4 +237,3 @@ void accu_ai_boot_setup_emit(struct text_chunk *chunk, rdp_vi_text_line emit)
                  arm, phase, boot_lengths[arm], edge->count, s->status, s->length, s->confirmed, s->mi, s->mask);
         }
 }
-#endif

@@ -1,8 +1,6 @@
 #include "ifetch_demand.h"
-#include "mode_config.inc"
 #include "rdp_vi.h"
 
-#if IFETCH_DEMAND_INCLUDED
 #include <libdragon.h>
 #include <string.h>
 
@@ -163,4 +161,3 @@ __attribute__((cold)) void accu_ifetch_demand_emit(struct text_chunk *chunk, voi
         }
     }
 }
-#endif
