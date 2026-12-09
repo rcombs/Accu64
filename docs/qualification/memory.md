@@ -886,6 +886,75 @@ failed suite transcripts. The scoped #1509 and #1473 captures
 completed their own guard and timing checks on both boots.
 [Fixture and decoder](../memory.md#equal-dwell-vi-origin-and-vertical-window)
 
+##### Rebased default and targeted qualification
+
+The rebased ROM from `74b606a`
+(`6876e2d20a5f8dfa1eb99f399d7b6a4fb26498c751ac854002515e55e4c80c4a`)
+and its `1c988d8` base
+(`a5ba3407e1076a8b24ebcb95db98789064129d194ebc7c393c18b35869924bba`)
+ran on the original NTSC console using direct SummerCart64 boot, an
+Expansion Pak and four neutral controller responders.
+
+The rebased ROM failed #378, #379, #854, #856, #1022, #1035 and #1156
+on cold startup, both warm runs and `SHUFFLE 3735928559`. #1509 was
+skipped as scheduled in all four batches. The first warm run also
+failed #1152 once. The base passed those eight IDs. The base reproduced
+the historical #546 port-1 INFO failure `0xDC0` at the same shuffle
+seed, and #1431 reported `DIFFERENT 2` in its cold, warm and shuffled
+batches. Both ROMs passed #551 and #381. Each batch retained all nine
+#381 yield-tail observations.
+
+Targeted `RUN 1509` completed 72/72 visits with all 18 timing cohorts
+matched, then reported `DIFFERENT 0x20` because the passing-window
+same-minus-other first-load contrast was zero in every scored cohort.
+The earlier console captures measured +3 to +5 Count. The full-suite
+#378 trace also showed essentially equal RDP durations with the
+horizontal window blank and visible, despite the expected VI readback.
+The targeted #1473 ring profile passed on both ROMs.
+
+The exact ROMs, traces, raw packets and per-ID comparison are retained
+under the rebased ROM's validation archive. The #1509 packet SHA-256 is
+`38961993b29259d2bea2bde4215baa6d78fb6a3e54f3bfbd39a221d813646928`.
+
+The same failing ROM passed all 1,052 rows when USB sent `ALL` during
+the countdown, bypassing the normal startup display teardown. A
+subsequent `RUN 1509` passed all 18 cohorts. Conversely, a build of
+`1c988d8` with just one additional result slot
+(`d0befaf94598caf29353ab493d1d2073707b28432e99330c55918e4c34e255db`)
+reproduced the same seven failures in both cold and warm runs. The
+timing-sensitive transition was in the startup harness before #1509
+could run.
+
+The startup fix masks the SDK's VI callback and stops scanout in
+vertical blank before changing the window and draining fetches. The
+first fixed ROM passed the cold suite, warm `ALL` and targeted #1509,
+with a +3 to +4 Count passing-window contrast for both workloads.
+
+The committed fix `bd7f77c` and probe were tested at `b3002f3` with
+ROM SHA-256
+`2e36bb56d739174529d694fdc62bdd249a1577fa49363a8aab21d77a8d5a7822`.
+The cold batch, both warm `ALL` runs and `SHUFFLE 3735928559` each
+reported 1,052 rows with no failures or unexpected skips. The cold
+and warm outcomes for the existing IDs matched the clean runs of
+the identical base ROM. The fresh base cold run reproduced a
+separate #1137 `DIFFERENT 2` and its warm run was clean. The records
+retain both outcomes. #546, #551 and #1431 matched in all candidate
+batches. The matched #381 verdicts retained all nine yield-tail
+observations in each report.
+
+The final `RUN 1509` returned `MATCH` with 72 valid arms and 18
+matched cohorts. The passing-window same-minus-other first-load
+contrast was +3 to +4 Count for both workloads. `RUN 1473 ring`
+also returned `MATCH` and its full packet decoded against the base.
+The validation archive under the final ROM hash retains both raw
+packets, the complete USB reports and the per-ID comparison.
+
+A second cold boot of the committed ROM followed the guide's ordered
+sequence with two `ALL` runs, then `SHUFFLE 1`,
+`SHUFFLE 3735928559` and `SHUFFLE 1`. All six reports had zero
+changed outcomes, zero failures and zero unexpected skips.
+#381 retained nine yield-tail observations in every report.
+
 ### Cached-store crossing with H_START closed
 
 Standalone ROM
