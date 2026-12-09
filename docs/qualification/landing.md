@@ -2,6 +2,31 @@
 
 [Qualification overview](../qualification.md) · [Test documentation](../development.md)
 
+## Pending-wrap warmup export
+
+Main `df452a3` and candidate `8184e58` used the pinned libdragon
+`e356bf3f56f7`, direct SummerCart64 NTSC boot, Expansion Pak,
+four neutral controllers and the same isolated 4 Kbit EEPROM.
+Both candidate boots verified the controller receiver's 900-cycle
+setting.
+
+| ROM | SHA-256 |
+| --- | --- |
+| Rebuilt main | `f8143b83cb0872072a1aa3fba3b9b013175ac635d3bb51a2f03c4a39a5d584b8` |
+| Revision-equivalent main as captured | `fe3f5afbe0e472ca168ecdc0978248577e2306f5067f4f73c794bb85c3c07542` |
+| Candidate and validation archive | `be924ef227a3f107d47ff222afe81a88750e648bbd5c643ee8b107430991abd3` |
+
+The rebuilt main differs from the captured ROM only in the
+displayed revision and CIC header CRC. All 1,071 outcomes
+matched by ID across the candidate cold default, two warm ALL
+runs and three standard shuffles. Both cold boots exported
+the warmup for #1431 and #1511 and passed all 20 numbered arms
+in each profile. The host suite ran 101 tests with three skips.
+The archive retains the raw warmup packets, the pinned native
+comparison and the observer and stack layout check.
+
+[Warmup packet and native primer comparison](rdp-commands.md#drained-wrap-warmup-record)
+
 ## Intermediate repeated SP progress under mapped RDP fetch
 
 This landing compares main `4ef19cc` and candidate `f91abc4`

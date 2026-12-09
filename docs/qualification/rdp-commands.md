@@ -152,6 +152,62 @@ The [rebased full-suite comparison](cache-writeback.md#current-main-replay)
 at `ad67912` repeated both pending-wrap observers and #1025 alongside
 the calibrated #1361 test. Both observers passed again.
 
+### Drained-wrap warmup record
+
+The version 3 packet appends the existing 848-byte DRAINED_WRAP
+warmup and keeps it outside the 20 numbered trials. The first
+pass used the maintained observer and workspace on a cold
+direct SummerCart64 NTSC boot with Expansion Pak and neutral
+controllers. The #1431 and #1511 reruns both recorded setup 0,
+20 numbered attempts and a completed warmup with two SP edges.
+The console returned MI `08` and SI `08` at fixture entry.
+
+| #1431 warmup snapshot | Count from epoch, boot A | SP_STATUS | DPC START / END / CURRENT / STATUS | Raw MI |
+| --- | ---: | --- | --- | --- |
+| Yielded | 1,720–1,795 | `143` | `1A6000 / 1A6000 / 1A6000 / 0A2` | `08` |
+| Resumed | 2,528–2,604 | `343` | `1A6000 / 1A6000 / 1A6000 / 0A2` | `08` |
+| CUT | 3,971–4,047 | `343` | `1A4800 / 1A5E60 / 1A48F0 / 162` | `08` |
+| SETTLED | 60,228–60,303 | `343` | `1A4800 / 1A5E60 / 1A5E60 / 080` | `28` |
+
+The recorded raw MI.DP edge lay 55,935–56,204 Count after the
+release write, followed by a clear DP bit after ACK. Cold boot B
+returned the same CURRENT values and `0A8` at SETTLED, with raw
+DP at +55,935 to +56,205 Count. Both profiles again passed the
+20 numbered arms. The export copies the warmup after its last observation. The stack
+frame, timed run body, installed poll and active scratch
+addresses retain their main layout. The linker moved the
+deadline table used before the Count bracket by 32 bytes, and
+its contents are identical.
+
+A detached ares `d0cab4d` relink ran the same version 3 ROM under
+lock `46208f0456a3a4ce4f5acbd484cc417cfb8845ff564e646f5a23d5a099673333`.
+With the posted-SI completion option off, setup 1 returned MI
+`02`, SI `19B9` and no warmup. With the option enabled, setup 3
+returned MI `00`, SI `08` and a drained-wrap record with calculated
+command addresses and hashes. All of its Count brackets stayed
+zero and neither SP edge was recorded. The guest exits from the RDP primer before installing
+or releasing the timed SP program. The record bounds setup 3
+to that primer path.
+
+The exact version 1 hardware and native packets from the
+archived `0ea5acce…` and `77a56718…` stack-placement comparison
+decode under the new tool. The launch comparison also retains
+the native EEPROM observer fix and the opt-in SI change in
+the frontend receipt.
+
+| ROM or raw packet | SHA-256 |
+| --- | --- |
+| Cold boot A ROM | `179f66096cbead37281dacd09f17299e80bc16d0306e76d798403dad654593e1` |
+| Cold boot B and validation archive | `be924ef227a3f107d47ff222afe81a88750e648bbd5c643ee8b107430991abd3` |
+| #1431 cold A | `3a93ca52cec01575b67d8fead53a7fe87067083ecd9fae04affd9394b517840d` |
+| #1431 cold B | `eafc2960303ad05710a6d225e1bcdc83a42e6d7980d10cd94034d7d1cd3a9b5f` |
+| #1511 cold A | `576f0a4470faf04bbf02826c7e740e148ecef810231ac1e348d8e319943c7bd0` |
+| #1511 cold B | `c0e3b78b8dedb3701435048cad46cf853c316f1afdd57ca70d2f84ebd5e96093` |
+| ares, posted-SI option off | `8cdfe27e1dd5c0278bb9b982b32ee7d787f1e17fb43807d734ee02bce565d236` |
+| ares, posted-SI option on | `def553702e860657d2710ae3ef1ce133406822d90a6769cd53478dace1924af4` |
+
+[Fixture and decoder](../rdp.md#matched-post-yield-dpc-wrap-checkpoint)
+
 ## Frozen END cursor retry
 
 Independent cold boots of main at `2765f1b` and the rebased candidate

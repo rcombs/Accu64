@@ -86,7 +86,7 @@ def decode(raw):
     if late not in (None, 0, 1):
         raise ValueError("Invalid late-observer selector")
     for visit in range(VISITS):
-        for i, mode in enumerate(MODES):
+        for i in range(len(MODES)):
             r = next(rows)
             poll = next(polls) if polls is not None else None
             if not any(r):
