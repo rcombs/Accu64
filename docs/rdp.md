@@ -712,6 +712,36 @@ BREAK interrupt and its ACK, and the entire source and DMEM payload
 with adjacent guards.
 
 Use `RUN 1507` and `RAW 1507`.
+
+#### RSP-local DMEM parcel publication
+
+Use `RUN 1507 parcels` followed by `RAW 1507`. The parcel profile
+uses the same 320-byte read, halfline 192, and PipeSync/NOP prefix.
+The prefix END is due 96 Count before SP release in both H_START
+modes. Each visit starts with inverted tags in DMEM. The RSP reads
+one word at byte offset 124, 252, or 316 after programmable instruction
+spacing from RD_LEN. It signals MI.SP after consuming the load and
+stores the captured word to a separate DMEM slot after DMA drains.
+The CPU reads that slot only after HALT.
+
+A register-only RSP sham keeps the same instruction slots and marker
+path. A no-DMA arm verifies the old word. Three additional visits per
+tail defer the CPU's first SP_STATUS read to release +144 Count.
+For the timed marker the CPU brackets Cause.IP2 with Count while
+only MI.SP is enabled and CPU delivery is disabled. The bracket
+timestamps the marker after the RSP load. DMA progress and the time
+spent returning the load can both affect the result.
+
+Separate visits run the original RSP program and sample SP_DRAM_ADDR,
+SP_RD_LEN or SP_STATUS at the chosen release-relative cut using the
+existing warmed single-read schedule. The packet retains the actual
+brackets, tags, full stopped SP readback, pre-ACK and post-ACK MI,
+the DPC terminal cursor and the FullSync interrupt. The score requires
+old and fully published controls and observes partial publication in
+intersecting apertures. Interior cut values and marker delays remain
+in the packet. Decode with
+[`tools/check_rdp_mapped_sp_parcels.py`](../tools/check_rdp_mapped_sp_parcels.py).
+
 The ROM scores both the early single-read lag and the later repeated
 lag against parked controls with intersecting Count apertures. It also
 checks single-read catch-up and independently observes live BUSY,
