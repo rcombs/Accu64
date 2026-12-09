@@ -274,6 +274,63 @@ interaction bands are −205…−185 and +79…+100 Count.
 [Fixture and decoder](../memory-map.md#dependent-sp-local-cpu-accesses-by-instruction-issuer)
 
 
+## I-cache collision at a helper return
+
+#1513 uses the #1492 96-step sham at `801A0200`. The independent
+helper occupies eight overlapping lines starting at `801A4240`.
+Its final JR and delay-slot NOP are at `801A43B8` and `801A43BC`.
+The following helper line at `801A43C0` aliases body line
+`801A03C0`. The relocated arm installs identical helper words at
+`801A5240`. The separate rewarm arm reinstalls the body immediately
+after the colliding helper. There are eight alternating-order visits
+through the three arms.
+
+On the first scout, the unconditioned first collision measured 348
+Count and the other seven visits measured 324. Both controls were
+148. The maintained probe runs a preparatory rewarm call through
+the helper and wrapper return path before scoring. The ROM scores
+320–326 Count for collision and 148 for each control. The archive
+keeps the unconditioned raw packet and the original #1492 collision
+ROM `39bd502592c9aec8bf125ad6c9be726ad9ff85dd1d41961119cd13ed114d8f79`
+as separate controls.
+
+| Source | Collision | Rewarm | Relocated | Collision minus either control |
+| --- | ---: | ---: | ---: | ---: |
+| N64 A | 324 | 148 | 148 | +176 |
+| N64 B | 324 | 148 | 148 | +176 |
+| ares `44c67e6` | 320 | 148 | 148 | +172 |
+| Mupen64Plus `93e838dc` | 346 | 148 | 148 | +198 |
+
+The pinned native runs use lock
+`2f3fe7c4e7d4fd6706ba795fa78b21730128079f3c9d1f643642d28c7d83ad96`
+and a capture ROM that selects #1513 directly. All 24 native visits
+pass the function and device checks. Mupen64Plus fails collision
+timing by +22 Count with both warm controls exact. Ares is −4 Count
+relative to these two boots. The prior #1492 fetch ledger
+identifies its additional refill at `801A03C0`. The authored probe
+grades the matched service cost with fixed layout and a helper
+execution signature.
+
+Both console runs used an original NTSC N64 with Expansion Pak,
+direct SummerCart64 launch, four neutral controllers and the same
+isolated 4 Kbit EEPROM. Power was off for 30.730 and 30.892 seconds.
+The #1492 timed body and wrapper retain the same linked addresses
+and machine code as main. Both unchanged #1492 runs returned
+`MATCH` after #1513 and measured 148 Count for the long cached
+DMEM sham.
+
+| ROM or raw packet | SHA-256 |
+| --- | --- |
+| N64 A ROM | `3f63ccb05bc4339d382835d5b801f7714af1b2fef7e924a4522df8aac67a38a1` |
+| N64 B ROM and archive | `56329c4b2e218fe842b2cb36154f759179d2aaea53766fbc534d2a3509e51617` |
+| N64 A packet | `a046dbc0280b95888653eedda933ebc683a463a3578ad3e63fd480dc975a3c52` |
+| N64 B packet | `e5e4dfe33ed046fcbb132ca45180006af31385f77764f972dab26ea46ede7848` |
+| Native capture ROM | `c361918ebf803b2fbc4a7e2c173834a3cd627fd150289ad4018dd940ef564e8c` |
+| ares packet | `ad4b8ce7f1ae0ed185a4a567420a89edee16192ed2a7b1730364c4a3cf6d59c6` |
+| Mupen64Plus packet | `22cd060859392d38defce6c4ee8f541f6d81605a67b6d6c3822d316141ebcaff` |
+
+[Test and decoder](../memory-map.md#i-cache-collision-at-a-helper-return)
+
 ## Absent RDRAM loads from halted SP DMEM
 
 ROM `11401fd9176d4ed78e7502e2d4627ff255a0057fd6905b0a859813e1f050efbd`

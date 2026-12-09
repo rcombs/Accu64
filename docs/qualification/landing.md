@@ -2,6 +2,32 @@
 
 [Qualification overview](../qualification.md) · [Test documentation](../development.md)
 
+## Fixed I-cache redirect collision
+
+Main `aec273d` and candidate `41ee41e` were built separately with
+libdragon `e356bf3f56f7` and the default suite. The console used
+direct SummerCart64 NTSC boot, Expansion Pak, four neutral controllers
+and the same isolated 4 Kbit EEPROM.
+
+| ROM | SHA-256 |
+| --- | --- |
+| Rebuilt main | `1890505a1e8adc84c609162f1c8cb192af52ea6558213309aeb0ac9e98ffef14` |
+| Byte-equivalent main as captured | `8a716d9671eca6e55db0d7c43c0542969790947dd2e3d0aecea8c1ae1dcf5a95` |
+| Candidate and validation archive | `56329c4b2e218fe842b2cb36154f759179d2aaea53766fbc534d2a3509e51617` |
+
+The archived baseline differs from the rebuilt main only in the
+displayed Git revision and CIC header CRC. All 1,070 existing
+outcomes matched by ID across the candidate's cold default, two
+warm ALL batches and the three standard shuffles. Each candidate
+batch had 413 matches, 145 timings in bounds, 293 observations,
+one expected fault and 219 expected skips. #1513 is the added
+on-demand row. The two independent conditioned boots passed
+the collision, rewarm and relocated arms, followed by the
+original #1492 profile. The host suite ran 99 tests with three
+skips.
+
+[Targeted timings and raw packets](memory-map.md#i-cache-collision-at-a-helper-return)
+
 ## SM64 batch landing on the mapped SP baseline
 
 The batch at `adbfe47` was rebased on main at `f06610b` after the
