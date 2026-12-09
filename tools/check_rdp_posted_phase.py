@@ -153,12 +153,14 @@ def matched_pairs(rows, strict_windows):
                 continue
             issue = late["issue_cycles"] - early["issue_cycles"]
             sync = late["sync_cycles"] - early["sync_cycles"]
+            issue_count = late["issue_count"] - early["issue_count"]
+            sync_count = late["sync_count"] - early["sync_count"]
+            orientation = late["opening_half"] - early["opening_half"]
             pairs.append(dict(early=early["sequence"], late=late["sequence"], active=early["active"],
                               issue_cycles_late_minus_early=issue, sync_cycles_late_minus_early=sync,
-                              issue_count_late_minus_early=late["issue_count"]-early["issue_count"],
-                              sync_count_late_minus_early=late["sync_count"]-early["sync_count"],
-                              sync_count_half1_minus_half0=(late["sync_count"]-early["sync_count"]) *
-                              (late["opening_half"]-early["opening_half"]),
+                              issue_count_late_minus_early=issue_count, sync_count_late_minus_early=sync_count,
+                              issue_count_half1_minus_half0=issue_count * orientation,
+                              sync_count_half1_minus_half0=sync_count * orientation,
                               odd=early["active"] and issue == sync == 0 and bool(early["sync_cycles"] & 1)))
     return pairs
 
