@@ -3,11 +3,11 @@
     .section .text.accu_ifetch_empty_measure,"ax",@progbits
     .set noreorder
     .set noat
-    .balign 32
+    accu_ifetch_wrapper
     .globl accu_ifetch_empty_measure, accu_ifetch_empty_end
     .ent accu_ifetch_empty_measure
 accu_ifetch_empty_measure:
-    accu_ifetch_prime
+    accu_ifetch_prime accu_ifetch_empty_count
     lui   $t3,%hi(.Lseek)
     addiu $t3,$t3,%lo(.Lseek)
     cache 0x14,0($t3)
@@ -61,7 +61,7 @@ accu_ifetch_empty_measure:
      nop
     lw    $a2,16($t3)
     lw    $t5,4($v1)
-    j     accu_ifetch_count_start
+    j     accu_ifetch_empty_count
      nop
 .Lreturn:
     lw    $t7,4($v1)
@@ -80,3 +80,9 @@ accu_ifetch_empty_measure:
      nop
 accu_ifetch_empty_end:
     .end accu_ifetch_empty_measure
+
+    .balign IFETCH_LINE_BYTES
+    .globl accu_ifetch_empty_count
+accu_ifetch_empty_count:
+    accu_ifetch_count_body
+    accu_ifetch_wrapper_end

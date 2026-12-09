@@ -1,3 +1,4 @@
+#include "ifetch_layout.h"
 #include "probe_devices.h"
 #include "probe_capture.h"
 #include "rdram_fixtures.h"
@@ -8,11 +9,11 @@
 
 enum {
     MAGIC = 0x49465332, ORIGIN = 0x00200000, TARGET = 0x80240020,
-    WIDTH = 320, HEIGHT = 240, LINE_BYTES = 32, ICACHE_BYTES = 16384,
+    WIDTH = 320, HEIGHT = 240, LINE_BYTES = IFETCH_LINE_BYTES,
     ACTIVE_CONTROL = 0x301e, ACTIVE_HSTART = 0x006c02ec,
     PHASES = 64, FIRST_PHASE = 64, PHASE_STEP = 42,
     LINES = 2, SLOTS = 2, ARMS = 2, MODES = 3, REGS = 14, DEVICES = 10,
-    BAD_REGION = 1, BAD_LAYOUT = 2, BAD_DEVICE = 4, BAD_BEAM = 8, BAD_RETURN = 16,
+    BAD_REGION = 1, BAD_DEVICE = 4, BAD_BEAM = 8, BAD_RETURN = 16,
 };
 enum { FORMAT_OFF, APERTURE_CLOSED, VISIBLE };
 enum { WARM, COLD };
@@ -41,16 +42,9 @@ _Static_assert(sizeof report <= ACCU_probe_packet_BYTES, "Probe packet scratch c
 _Static_assert(sizeof report == 55768, "USB packet layout");
 
 extern void accu_ifetch_scan_measure(uint32_t *, uint32_t *, unsigned, struct sample *);
-extern const char accu_ifetch_scan_end[], accu_ifetch_count_start[], accu_ifetch_measure_end[];
-
-static bool independent_indices(uintptr_t begin, uintptr_t end)
-{
-    for (uintptr_t pc = begin; pc < end; pc += LINE_BYTES)
-        for (unsigned i = 0; i < 3; ++i)
-            if (!((pc ^ (TARGET - LINE_BYTES + i * LINE_BYTES)) & (ICACHE_BYTES - LINE_BYTES)))
-                return false;
-    return true;
-}
+extern const char accu_ifetch_scan_count[];
+_Static_assert(TARGET % IFETCH_CODE_ALIGN == IFETCH_LINE_BYTES,
+               "Target and neighbors occupy the reserved I-cache indices");
 
 static void snapshot(uint32_t *s)
 {
@@ -153,7 +147,7 @@ static void test(struct accu_result *result)
     report.magic = MAGIC;
     report.version = 1;
     report.target = TARGET;
-    report.caller = (uintptr_t)accu_ifetch_count_start;
+    report.caller = (uintptr_t)accu_ifetch_scan_count;
     report.origin = ORIGIN;
     report.tv = get_tv_type();
     report.phases = PHASES;
@@ -166,9 +160,6 @@ static void test(struct accu_result *result)
 
     if (report.tv != TV_NTSC)
         report.failed = BAD_REGION;
-    else if (!independent_indices(report.caller, (uintptr_t)accu_ifetch_measure_end) ||
-             !independent_indices((uintptr_t)accu_ifetch_scan_measure, (uintptr_t)accu_ifetch_scan_end))
-        report.failed = BAD_LAYOUT;
     else {
         C0_WRITE_STATUS(C0_STATUS() & ~1u);
         uint32_t saved[REGS];

@@ -3,11 +3,11 @@
     .section .text.accu_ifetch_scan_measure,"ax",@progbits
     .set noreorder
     .set noat
-    .balign 32
+    accu_ifetch_wrapper
     .globl accu_ifetch_scan_measure, accu_ifetch_scan_end
     .ent accu_ifetch_scan_measure
 accu_ifetch_scan_measure:
-    accu_ifetch_prime
+    accu_ifetch_prime accu_ifetch_scan_count
     lui   $t3,%hi(.Ldelay)
     addiu $t3,$t3,%lo(.Ldelay)
     cache 0x14,0($t3)
@@ -60,7 +60,7 @@ accu_ifetch_scan_measure:
     sltu  $t0,$t0,$t7
     bnez  $t0,.Lwait
      nop
-    j     accu_ifetch_count_start
+    j     accu_ifetch_scan_count
      nop
 .Lreturn:
     lw    $t0,0($t3)
@@ -72,3 +72,9 @@ accu_ifetch_scan_measure:
      nop
 accu_ifetch_scan_end:
     .end accu_ifetch_scan_measure
+
+    .balign IFETCH_LINE_BYTES
+    .globl accu_ifetch_scan_count
+accu_ifetch_scan_count:
+    accu_ifetch_count_body
+    accu_ifetch_wrapper_end

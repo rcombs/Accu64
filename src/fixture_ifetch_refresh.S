@@ -3,7 +3,7 @@
     .section .text.accu_ifetch_refresh_at,"ax",@progbits
     .set noreorder
     .set noat
-    .balign 32
+    accu_ifetch_wrapper
     .globl accu_ifetch_refresh_at, accu_ifetch_refresh_end
     .ent accu_ifetch_refresh_at
 accu_ifetch_refresh_at:
@@ -16,7 +16,7 @@ accu_ifetch_refresh_at:
     sd    $s5,40($sp)
     sd    $s6,48($sp)
     sd    $s7,56($sp)
-    accu_ifetch_prime
+    accu_ifetch_prime accu_ifetch_refresh_count
     lui   $t3,%hi(.Lwait)
     addiu $t3,$t3,%lo(.Lwait)
     cache 0x14,0($t3)
@@ -42,7 +42,7 @@ accu_ifetch_refresh_at:
     mfc0  $s5,$9
     lw    $s6,4($s1)
     mfc0  $s7,$9
-    j     accu_ifetch_count_start
+    j     accu_ifetch_refresh_count
      nop
 .Lreturn:
     mfc0  $t0,$9
@@ -78,3 +78,9 @@ accu_ifetch_refresh_at:
      addiu $sp,$sp,64
 accu_ifetch_refresh_end:
     .end accu_ifetch_refresh_at
+
+    .balign IFETCH_LINE_BYTES
+    .globl accu_ifetch_refresh_count
+accu_ifetch_refresh_count:
+    accu_ifetch_count_body
+    accu_ifetch_wrapper_end

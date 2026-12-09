@@ -4,6 +4,7 @@
 #include "probe_devices.h"
 #include "probe_capture.h"
 #include "rdram_fixtures.h"
+#include "ifetch_layout.h"
 
 #include "../tests/ifetch_uncached/layout.h"
 
@@ -21,6 +22,7 @@ enum {
     BAD_SETUP = 1, BAD_DEVICE = 2, BAD_EDGE = 4, BAD_SAMPLE = 8, BAD_REFRESH = 16, BAD_CODE = 32,
 };
 enum { TIGHT, UNTAKEN, WARM, COUNT_ONLY, CROSS };
+_Static_assert(TARGET % IFETCH_CODE_ALIGN == 0, "Warm body starts at the reserved I-cache indices");
 enum { SP, DPC, AI_LEN, AI_STATUS, PI, SI, MI, DPC_CURRENT };
 
 static const unsigned lines[LINES] = {114, 192};
@@ -223,14 +225,8 @@ static uint32_t *install(unsigned kind)
         code[i] = i < words ? body->begin[i] : GUARD;
     fence();
     inst_cache_hit_invalidate((void *)TARGET, WORDS * sizeof(uint32_t));
-    if (kind == WARM) {
-        for (unsigned offset = 0; offset < words * 4; offset += 32) {
-            const void *line = (void *)(TARGET + offset);
-            __asm__ volatile("cache 0x14,0(%0)" :: "r"(line) : "memory");
-        }
-        fence();
+    if (kind == WARM)
         return (void *)TARGET;
-    }
     return (void *)code;
 }
 

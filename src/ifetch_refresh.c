@@ -1,3 +1,4 @@
+#include "ifetch_layout.h"
 #include "device_overlap.h"
 #include "fault.h"
 #include "probe_devices.h"
@@ -15,7 +16,7 @@ enum { MAGIC = 0x49524631, TARGET = 0x80240020, SLOT = 4, ORIGIN = 0x200000,
        MODES = 4, PASSES = 2, PHASES = 13, AI_PHASES = 12, ARMS = 2,
        DAC_RATE = 0x05f0, AI_BEAT = 2931, PCM_BYTES = 4096,
        SEEK_LIMIT = 0x200000, AI_LIMIT = 6000000,
-       ENABLE = 0x20000, LINE_BYTES = 32, ICACHE_BYTES = 16384,
+       ENABLE = 0x20000, LINE_BYTES = IFETCH_LINE_BYTES,
        BAD_GEOMETRY = 1, BAD_DEVICE = 2, BAD_EDGE = 4,
        BAD_REFRESH = 8, BAD_DEMAND = 16, BAD_AI = 32 };
 static volatile uint32_t *const vi = (void *)0xa4400000u, *const ai = (void *)0xa4500000u;
@@ -54,7 +55,9 @@ _Static_assert(sizeof(struct sample) == 120 && offsetof(struct sample, ai_before
 _Static_assert(sizeof report == 30948, "USB packet layout");
 
 extern void accu_ifetch_refresh_at(uint32_t *, uint32_t *, unsigned, struct sample *);
-extern const char accu_ifetch_refresh_end[], accu_ifetch_count_start[], accu_ifetch_measure_end[];
+extern const char accu_ifetch_refresh_count[];
+_Static_assert(TARGET % IFETCH_CODE_ALIGN == IFETCH_LINE_BYTES,
+               "Target and neighbors occupy the reserved I-cache indices");
 
 static unsigned beam_line(uint32_t v)
 {
@@ -112,15 +115,6 @@ static void wait_count(uint32_t n)
 {
     const uint32_t start = TICKS_READ();
     while (TICKS_READ() - start < n) {}
-}
-
-static bool independent_indices(uintptr_t start, uintptr_t end)
-{
-    for (uintptr_t pc = start; pc < end; pc += LINE_BYTES)
-        for (unsigned i = 0; i < 3; ++i)
-            if (!((pc ^ (TARGET - LINE_BYTES + i * LINE_BYTES)) & (ICACHE_BYTES - LINE_BYTES)))
-                return false;
-    return true;
 }
 
 static void prepare(void)
@@ -342,16 +336,14 @@ static void test(struct accu_result *result)
     report.version = 1;
     report.tv = get_tv_type();
     report.target = TARGET;
-    report.caller = (uintptr_t)accu_ifetch_count_start;
+    report.caller = (uintptr_t)accu_ifetch_refresh_count;
     report.pcmbus = PhysicalAddr(pcm + 16);
     report.off_max = OFF_MAX;
     report.initial_ri = *ri;
     report.initial_ai = ai[3];
     memcpy(report.phases, phases, sizeof phases);
     memcpy(report.ai_phases, ai_phases, sizeof ai_phases);
-    if (report.tv != TV_NTSC || get_memory_size() < 0x240060 ||
-        !independent_indices(report.caller, (uintptr_t)accu_ifetch_measure_end) ||
-        !independent_indices((uintptr_t)accu_ifetch_refresh_at, (uintptr_t)accu_ifetch_refresh_end)) {
+    if (report.tv != TV_NTSC || get_memory_size() < 0x240060) {
         report.failed = BAD_GEOMETRY;
     } else if (!(report.initial_ri & ENABLE) || ai[1] || (report.initial_ai & 0x80000000u)) {
         report.failed = BAD_DEVICE;

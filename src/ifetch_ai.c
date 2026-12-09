@@ -1,3 +1,4 @@
+#include "ifetch_layout.h"
 #include "probe_devices.h"
 #include "probe_capture.h"
 #include "rdram_fixtures.h"
@@ -10,8 +11,8 @@ enum {
     MAGIC = 0x49464132, TARGET = 0x80580020, SLOT = 4, ORIGIN = 0x540000,
     PCM = 0x680000, PCM_BYTES = 4096, DAC_RATE = 0x05f0, BEAT_COUNT = 2931,
     CONTROL = 0x13016, VISITS = 4, PHASES = 24, MODES = 2, ARMS = 2, VI_REGS = 14,
-    PRE_READ_LEAD = 16, DRAIN_LIMIT = 10000000, LINE_BYTES = 32, ICACHE_BYTES = 16384,
-    BAD_REGION = 1, BAD_LAYOUT = 2, BAD_AI = 4, BAD_DEVICE = 8,
+    PRE_READ_LEAD = 16, DRAIN_LIMIT = 10000000, LINE_BYTES = IFETCH_LINE_BYTES,
+    BAD_REGION = 1, BAD_AI = 4, BAD_DEVICE = 8,
     NO_EDGE = 16, BAD_SAMPLE = 32, BAD_PCM = 64,
 };
 enum { EMPTY, ACTIVE };
@@ -49,16 +50,9 @@ _Static_assert(sizeof report <= ACCU_probe_packet_BYTES, "Probe packet scratch c
 _Static_assert(sizeof report == 27504, "USB packet layout");
 
 extern void accu_ifetch_ai_at(uint32_t *, uint32_t *, unsigned, struct sample *);
-extern const char accu_ifetch_ai_end[], accu_ifetch_count_start[], accu_ifetch_measure_end[];
-
-static bool independent_indices(uintptr_t begin, uintptr_t end)
-{
-    for (uintptr_t pc = begin; pc < end; pc += LINE_BYTES)
-        for (unsigned i = 0; i < 3; ++i)
-            if (!((pc ^ (TARGET - LINE_BYTES + i * LINE_BYTES)) & (ICACHE_BYTES - LINE_BYTES)))
-                return false;
-    return true;
-}
+extern const char accu_ifetch_ai_count[];
+_Static_assert(TARGET % IFETCH_CODE_ALIGN == IFETCH_LINE_BYTES,
+               "Target and neighbors occupy the reserved I-cache indices");
 
 static void snapshot(uint32_t *s)
 {
@@ -220,7 +214,7 @@ static void test(struct accu_result *result)
     report.version = 1;
     report.tv = get_tv_type();
     report.target = TARGET;
-    report.caller = (uintptr_t)accu_ifetch_count_start;
+    report.caller = (uintptr_t)accu_ifetch_ai_count;
     report.pcm = PCM;
     report.bytes = PCM_BYTES;
     report.dac_rate = DAC_RATE;
@@ -232,9 +226,6 @@ static void test(struct accu_result *result)
 
     if (report.tv != TV_NTSC || get_memory_size() < PCM + PCM_BYTES + 4)
         report.failed = BAD_REGION;
-    else if (!independent_indices(report.caller, (uintptr_t)accu_ifetch_measure_end) ||
-             !independent_indices((uintptr_t)accu_ifetch_ai_at, (uintptr_t)accu_ifetch_ai_end))
-        report.failed = BAD_LAYOUT;
     else {
         C0_WRITE_STATUS(C0_STATUS() & ~1u);
         uint32_t saved_vi[VI_REGS];

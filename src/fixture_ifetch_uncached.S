@@ -1,8 +1,9 @@
 #include "../tests/ifetch_uncached/layout.h"
+#include "ifetch_demand.inc"
 
     .set noreorder
     .text
-    .balign 32
+    accu_ifetch_wrapper
     .globl measure_fetch
     .ent measure_fetch
 measure_fetch:
@@ -21,6 +22,15 @@ measure_fetch:
     move    $s1,$a1
     move    $s2,$a2
     lui     $s3,0xa440
+    /* The cached alias is used only for the warm tight body. Fill it
+       here, after the C setup and before the first measured instruction. */
+    srl     $t0,$s0,29
+    li      $t1,4
+    bne     $t0,$t1,2f
+     nop
+    cache   0x14,0($s0)
+    cache   0x14,IFETCH_LINE_BYTES($s0)
+2:
     la      $t0,.Lhot
     la      $t1,.Lhot_end
 1:  cache   0x14,0($t0)
@@ -79,6 +89,7 @@ measure_fetch:
     .balign 32
 .Lhot_end:
     .end measure_fetch
+    accu_ifetch_wrapper_end
 
     /* Position independent, copied to the same RDRAM instruction page.
        The caller supplies four iterations and receives both raw Counts. */
@@ -106,6 +117,9 @@ measure_fetch:
     bnez    $a1,2b
      nop
     end_body fetch_tight,TIGHT_TAG
+    .if fetch_tight_end - fetch_tight > 2 * IFETCH_LINE_BYTES
+    .error "Warm target extends beyond its reserved I-cache indices"
+    .endif
 
     body fetch_untaken
     .rept   4

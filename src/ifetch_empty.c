@@ -1,3 +1,4 @@
+#include "ifetch_layout.h"
 #include "probe_devices.h"
 #include "probe_capture.h"
 #include "rdram_fixtures.h"
@@ -11,8 +12,8 @@ enum {
     PCM = 0x480000, PCM_BYTES = 64, DAC_RATE = 0x05f0, VI_REGS = 14,
     CONTROL = 0x13016, LINE_COUNT = 2978, FIRST_PHASE = -168, STEP = 12,
     PHASES = 29, LINES = 3, SWEEPS = 2, ARMS = 2, MODES = 2,
-    LIMIT = 0x200000, LINE_BYTES = 32, ICACHE_BYTES = 16384,
-    BAD_REGION = 1, BAD_LAYOUT = 2, BAD_AI = 4, BAD_DEVICE = 8, BAD_SAMPLE = 16,
+    LIMIT = 0x200000, LINE_BYTES = IFETCH_LINE_BYTES,
+    BAD_REGION = 1, BAD_AI = 4, BAD_DEVICE = 8, BAD_SAMPLE = 16,
 };
 enum { AI_ADDR, AI_LEN, AI_CONTROL, AI_STATUS, AI_DACRATE, AI_BITRATE };
 enum { STATE_SP, STATE_DP, STATE_DP_START, STATE_DP_END, STATE_DP_CURRENT, STATE_PI, STATE_SI, STATE_MI, STATE_AI_STAT, STATE_AI_LENGTH, STATE_VI_CTL, STATE_HSTART, DEVICES };
@@ -41,16 +42,9 @@ _Static_assert(sizeof report <= ACCU_probe_packet_BYTES, "Probe packet scratch c
 _Static_assert(sizeof report == 33720, "USB packet layout");
 
 extern void accu_ifetch_empty_measure(uint32_t *, uint32_t *, unsigned, struct sample *);
-extern const char accu_ifetch_empty_end[], accu_ifetch_count_start[], accu_ifetch_measure_end[];
-
-static bool independent_indices(uintptr_t begin, uintptr_t end)
-{
-    for (uintptr_t pc = begin; pc < end; pc += LINE_BYTES)
-        for (unsigned i = 0; i < 3; ++i)
-            if (!((pc ^ (TARGET - LINE_BYTES + i * LINE_BYTES)) & (ICACHE_BYTES - LINE_BYTES)))
-                return false;
-    return true;
-}
+extern const char accu_ifetch_empty_count[];
+_Static_assert(TARGET % IFETCH_CODE_ALIGN == IFETCH_LINE_BYTES,
+               "Target and neighbors occupy the reserved I-cache indices");
 
 static void snapshot(uint32_t *s)
 {
@@ -170,7 +164,7 @@ static void test(struct accu_result *result)
     report.version = 1;
     report.tv = get_tv_type();
     report.target = TARGET;
-    report.caller = (uintptr_t)accu_ifetch_count_start;
+    report.caller = (uintptr_t)accu_ifetch_empty_count;
     report.line_count = LINE_COUNT;
     report.lines = LINES;
     report.phases = PHASES;
@@ -178,9 +172,6 @@ static void test(struct accu_result *result)
 
     if (report.tv != TV_NTSC || get_memory_size() < PCM + PCM_BYTES)
         report.failed = BAD_REGION;
-    else if (!independent_indices(report.caller, (uintptr_t)accu_ifetch_measure_end) ||
-             !independent_indices((uintptr_t)accu_ifetch_empty_measure, (uintptr_t)accu_ifetch_empty_end))
-        report.failed = BAD_LAYOUT;
     else {
         C0_WRITE_STATUS(C0_STATUS() & ~1u);
         uint32_t saved_vi[VI_REGS];
