@@ -2,6 +2,47 @@
 
 [Qualification overview](../qualification.md) · [Test documentation](../development.md)
 
+## RI bank progress observer slots
+
+Main `b6dfe91` and the candidate used direct SummerCart64 on
+the same NTSC Expansion Pak console, four neutral controller
+ports, the 900-cycle receiver, the isolated 4 Kbit EEPROM and
+libdragon `e356bf3f56f7`.
+
+| ROM | SHA-256 |
+| --- | --- |
+| Exact main | `1a8d8a71094e59f32b966d456bb56edeaaecc921cf232b79ff6b79364d04c964` |
+| Scored candidate and archive | `3d649c5873339873573be2f43cb5921cfc825a00dcb90aa66696e8ea285dabf0` |
+
+The candidate repeat and exact main match all 1,073 verdicts in
+each of the cold startup, two warm ALL and three shuffled batches.
+The repeat's power-off interval was 30.779 seconds. The
+three post-suite #1230 selections passed, including the stock
+test, the eight-visit short/long progress scope and the ten-visit
+observer-slot scope. The original bracketed and post-only bodies
+are byte-identical to main. Host checks ran 103 tests with three
+skips.
+
+The first candidate sweep recorded a port-2 reset reply failure in
+#544 and a port-2 no-response flag in trial 7 of #558, in separate
+shuffles. In each batch the controller board decoded and sent one
+fewer reset for port 2 than for ports 3 and 4. The linked reset
+test bodies are identical in the candidate and main. The archive
+retains both failures, the #558 PIF readback, receiver counters,
+the exact main comparison and the unchanged-ROM repeat.
+
+An earlier selector implementation shifted parts of the resident
+SDK by 32 bytes. The original console #398 taken-branch arm showed
+15,000 payload bytes at the first active poll instead of main's
+26,672. Its next coherent checkpoints span 6.96–7.11 payload bytes
+per Count, versus 8.44–8.61 on main. The aligned selector restores
+the linked SDK layout and the original #398 code addresses and
+bytes. #398 passed all six batches in both aligned sweeps. The
+earlier failure and exact-main control are archived under ROM
+`10c42af5217d25af7f9d1cd5191d7cda70db6215aca9f22f721274c5ed159452`.
+
+[Independent cold and native comparisons](timing-state.md#per-poll-observer-slots)
+
 ## Short RSP DMA and indexed-writeback cuts
 
 Main `c21e287` and the candidate used direct SummerCart64 on the
