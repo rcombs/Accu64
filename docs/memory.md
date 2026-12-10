@@ -1987,6 +1987,52 @@ matching witness keys so the 26/27 and 34/37 Count samples can be traced
 to their individual visit, phase, absolute stamps and backing data.
 
 
+#### Sustained dirty-refill control
+
+Send `RUN 1362 00000001`, then `RAW 1362`, for the version 7
+packet. It uses the original same-index primary addresses at
+offsets `0x180` and `0x2180` from each of the two v4 bases. The
+cold successor stays at offset `0x4300`. H_START stays closed
+with the same halfline-104 PCM submission and halfline-116
+measurement anchor.
+
+Eight preceding LWs visit the eight neighboring cache indices
+in the old and incoming 2 KiB pages. They use the same
+instruction addresses and data across three histories. The
+hot sham starts with the incoming lines resident. The clean
+and dirty bursts instead start with eight matching victims.
+The measured ninth LW independently replaces a clean or dirty
+victim. Its requested issue remains +1,536 Count from the
+halfline-116 anchor. The burst starts earlier for the longer
+histories. Four opening offsets and a separately aged burst
+retain the actual age from the eighth return. The successor
+uses the 37- and 192-Count schedules.
+
+The assembly uses the same Count/LW/dependent-consume/Count
+template as the isolated fixture. It retains the first, eighth,
+primary and successor return stamps. The first ordered uncached
+load of the primary victim's backing word follows the successor
+before tag diagnostics or capture writes. Its separate stamps
+record when an ordered CPU read returns the published marker.
+The read can wait for outstanding service. Both backing states,
+every prefix line, the primary and successor tags, the PCM
+guards and idle device witnesses are checked.
+
+The ROM grades the fixed apertures, the hot prefix control, the
+growth from first to eighth dirty refill, and the total clean
+and dirty prefix ordering. The decoder keeps absolute timing
+and signed history and primary-dirty contrasts. It retains
+intersections for beam and PCM phase, the opening AI length,
+and each matched sample's actual prefix, demand and ordered-read
+ages. The existing isolated profiles keep their copied code
+addresses and original packets.
+
+```sh
+python3 tools/check_cache_refill_sustain.py report.bin --reference cold-a.bin --json decoded.json
+```
+
+[Console qualification](qualification/memory.md#sustained-dirty-refill-control)
+
 #### Final uncached row touch
 
 `RUN 1362 retouch` and `RAW 1362` select the version 6 follow-up.
