@@ -265,7 +265,8 @@ follow existing scopes when their linked instruction positions must stay fixed.
 Use the matching `.after_scopes.final.*` sections when the qualified code
 already occupies the tail sections. The `.after_scopes.final.1.*`
 sections follow code already placed in the unnumbered final sections. The matching
-`.after_scopes.final.2.*` sections follow those numbered sections.
+`.after_scopes.final.2.*` sections follow those numbered sections. The matching
+`.after_scopes.final.3.*` sections follow the final.2 sections.
 
 When a test preloads the instruction cache, keep the preloading routine,
 timed code and any code that must remain resident in disjoint cache indices

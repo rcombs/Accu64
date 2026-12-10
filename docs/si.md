@@ -843,6 +843,23 @@ Use `RAW 557` or `RAW 558` for the SIS1 packet. It includes the
 two issue, IRQ, drain and ACK brackets, backing packet, final cursors,
 guard verdict and burst timestamps relative to RD64B issue.
 
+`RUN 558 00000008` uses the same four addressed slots with standard
+controllers on P1–P3 and no responder on P4. The INFO preflight must
+see exactly that setup. All six waits retain reciprocal raw-IRQ and
+first/last burst visits using the original observers. The ROM checks
+the three replies, the P4 no-response flag and untouched reply bytes,
+packet and backing guards, cursors, drain, ACK, and the preparation
+contrast.
+
+Two extra visits in each direction sample P4's direct PIF header
+before and after RD64B at the 30,720 and 49,152 Count waits. The
+pre-read is scheduled 4,096 Count before the usual gate, and both
+read brackets and the actual RD64B issue are retained. Separate
+raw-IRQ and burst visits omit those reads. The 28-row SIS1 packet
+includes the header samples and final DMA bytes. Use
+`tools/check_si_startup.py` for signed comparisons, or select the
+scope with the [cold-run mailbox](development.md#cold-run-scope-mailbox).
+
 [Console qualification](qualification/si.md#startup-si-reset-and-read-only-eeprom)
 
 ## Short Joybus READ replies
