@@ -15,6 +15,7 @@ enum {
     ARMS = VISITS * MODES * ARMS_PER_MODE,
     PHASES = 5, PHASE_STEP = 12, PHASE_GAPS = 4, PHASE_ARMS_PER_OFFSET = PHASE_GAPS * SUFFIXES * VARIANTS,
     PHASE_ARMS = VISITS * MODES * PHASES * PHASE_ARMS_PER_OFFSET,
+    FOURTH_VIDEO_MODES = 4, FOURTH_ROWS_PER_POINT = SUFFIXES * VARIANTS,
     BEFORE = DATA_WORD - 1, AFTER = DATA_WORD + (INDEX_SPACING_LINES + 1) * LINE_WORDS,
     VI_MODE = 0x13016, H_VISIBLE = 0x006c02ec, MI_VI = 8,
     BAD_DEVICE = 1, BAD_VIDEO = 2, BAD_EDGE = 4, BAD_ISSUE_PHASE = 8, BAD_DATA = 16, BAD_ORDER_PHASE = 32,
@@ -25,6 +26,15 @@ enum {
 };
 
 static const unsigned clocks[GAPS] = {0, 2, 4, 8, INDEX_SPACING_MAX_GAP};
+/* The measured peak and its nearest coordinates from the original sweep. */
+static const struct fourth_point { int8_t spacing, offset; } fourth_points[] = {
+    {0, 12}, {0, 24}, {2, 0}, {2, 12}, {2, 24}, {4, -12}, {4, 0}, {4, 12}, {8, -24}, {8, -12},
+};
+enum {
+    FOURTH_POINTS = sizeof fourth_points / sizeof *fourth_points,
+    FOURTH_ARMS = VISITS * FOURTH_VIDEO_MODES * FOURTH_POINTS * FOURTH_ROWS_PER_POINT,
+};
+
 /* Same-population change from the zero-gap issue duration. The two VI
  * configurations have different stalls during a dense dirty burst. */
 static const struct issue_bounds { int16_t min, max; } dirty_gap_delta[MODES][GAPS] = {
@@ -50,6 +60,10 @@ _Static_assert(INDEX_SPACING_READ_FLAG > INDEX_SPACING_LINES, "Dirty count must 
 ACCU_SCRATCH_BEFORE(beam_counter_scanout, probe_packet);
 _Static_assert((DISTINCT_WORD + 1) * sizeof(uint32_t) <= ACCU_dcache_scratch_BYTES, "Index work area");
 ACCU_SCRATCH_CHECK(beam_counter_scanout, 320 * 240 * sizeof(uint16_t), 64);
+_Static_assert(INDEX_SPACING_ORIGIN_SHIFT % 64 == 0 &&
+               ACCU_beam_counter_scanout_OFFSET + ACCU_beam_counter_scanout_BYTES +
+               INDEX_SPACING_ORIGIN_SHIFT <= ACCU_beam_counter_source_OFFSET,
+               "The shifted scanout must fit in the gap before the next scratch view");
 _Static_assert(CODE_WORD + BODY_WORDS + 2 < DISTINCT_WORD && AFTER < CODE_WORD, "Disjoint working sets");
 
 struct timing {
@@ -72,11 +86,19 @@ struct spacing_report {
     uint32_t magic, version, count, failures, target, distinct, code, origin;
     struct sample samples[ARMS];
 };
-_Static_assert(PHASE_ARMS <= ARMS && sizeof(struct spacing_report) <= ACCU_probe_packet_BYTES, "Capture size");
+struct fourth_witness { uint32_t origin, tag; };
+struct fourth_capture {
+    struct spacing_report report;
+    struct fourth_witness witness[FOURTH_ARMS];
+};
+_Static_assert(PHASE_ARMS <= ARMS && (unsigned)FOURTH_ARMS <= ARMS &&
+               sizeof(struct fourth_capture) <= ACCU_probe_packet_BYTES, "Capture size");
+_Static_assert(sizeof(struct fourth_witness) == 8, "Fourth-line witness layout");
 _Static_assert(offsetof(struct timing, invalid_errors) == IX_INVALID_ERRORS &&
                sizeof(struct timing) == IX_TIMING_BYTES && sizeof(struct sample) == 156,
                "Capture layout");
 extern const uint32_t accu_index_spacing_runner[INDEX_SPACING_RUNNER_BYTES / sizeof(uint32_t)];
+extern const uint32_t accu_index_spacing_fourth_runner[INDEX_SPACING_RUNNER_BYTES / sizeof(uint32_t)];
 typedef unsigned spacing_runner(const uint32_t *, volatile struct timing *, const uint32_t *, unsigned);
 
 
@@ -115,11 +137,11 @@ static bool wait_line(unsigned line)
     return false;
 }
 
-static bool setup_video(bool visible)
+static bool setup_video(bool visible, unsigned origin_shift)
 {
     accu_vi_stop_scanout();
     const uint32_t geometry[] = {
-        0, PhysicalAddr(SCANOUT), 320, INDEX_SPACING_BEAM, 0, 0x03e52239,
+        0, PhysicalAddr(SCANOUT) + origin_shift, 320, INDEX_SPACING_BEAM, 0, 0x03e52239,
         525, 3093, 0x0c150c15, 0, 0x03ff0000, 0x000e0204, 512, 1024,
     };
     for (unsigned i = 1; i < sizeof geometry / sizeof *geometry; ++i)
@@ -268,19 +290,34 @@ static uint32_t score_spacing_group(volatile struct sample *group, bool reverse)
     return failures;
 }
 
-static void measure(volatile struct sample *s, int32_t phase_offset)
+static void measure(volatile struct sample *s, int32_t phase_offset, volatile struct fourth_witness *fourth)
 {
-    prepare_data(s->burst, s->dirty);
+    prepare_data(fourth ? 4 : s->burst, fourth || s->dirty);
+    if (fourth) {
+        volatile uint32_t *const ram = UncachedAddr(accu_dcache_scratch);
+        ram[DATA_WORD + (INDEX_SPACING_LINES - 1) * LINE_WORDS] = INDEX_SPACING_DIRTY | (INDEX_SPACING_LINES - 1);
+        barrier();
+    }
     const uint32_t *entry = prepare_code(s->spacing);
     spacing_runner *const run = (void *)ACCU_SCRATCH(index_spacing_runner);
-    const unsigned args = s->burst | (s->dirty ? INDEX_SPACING_DIRTY_FLAG : 0) |
+    const unsigned args = (fourth ? 4 : s->burst) | (s->dirty ? INDEX_SPACING_DIRTY_FLAG : 0) |
                           (s->read ? INDEX_SPACING_READ_FLAG : 0);
     s->before = devices();
     if (!quiet(s->before, s->visible) || reg(0xa430000cu) != MI_VI) {
         s->errors = BAD_DEVICE;
         return;
     }
-    if (run(accu_dcache_scratch + DATA_WORD, &s->time, entry, args)) {
+    uint32_t saved_tag = 0;
+    if (fourth)
+        __asm__ volatile("mfc0 %0,$28" : "=r"(saved_tag));
+    const unsigned result = run(accu_dcache_scratch + DATA_WORD, &s->time, entry, args);
+    if (fourth) {
+        uint32_t tag;
+        __asm__ volatile("mfc0 %0,$28" : "=r"(tag));
+        __asm__ volatile("mtc0 %0,$28; nop; nop; nop" :: "r"(saved_tag) : "memory");
+        fourth->tag = tag;
+    }
+    if (result) {
         s->errors = BAD_EDGE;
         return;
     }
@@ -309,6 +346,14 @@ static void measure(volatile struct sample *s, int32_t phase_offset)
         t->value != (s->read ? DISTINCT_TAG : 0) ||
         ram[BEFORE] != GUARD_TAG || ram[AFTER] != ~GUARD_TAG || ram[DISTINCT_WORD] != DISTINCT_TAG)
         s->errors |= BAD_DATA;
+    if (fourth) {
+        const uint32_t backing = PhysicalAddr(accu_dcache_scratch + DATA_WORD +
+                                             (INDEX_SPACING_LINES - 1) * LINE_WORDS);
+        /* Index Load Tag D reports valid for either writeback state. */
+        const uint32_t expected = ((backing & 0x1ffff000u) >> 4) | 0xc0u;
+        if ((fourth->tag & 0xffffffc0u) != expected)
+            s->errors |= BAD_DATA;
+    }
     for (unsigned i = 0; i <= INDEX_SPACING_LINES; ++i)
         for (unsigned w = 1; w < LINE_WORDS; ++w)
             if (ram[DATA_WORD + i * LINE_WORDS + w] != neighbor(i, w))
@@ -355,7 +400,7 @@ static void measure_phase_sweep(volatile struct spacing_report *p, volatile uint
     for (unsigned visit = 0; visit < VISITS; ++visit)
         for (unsigned order = 0; order < MODES; ++order) {
             const bool visible = order ^ visit;
-            if (!setup_video(visible)) {
+            if (!setup_video(visible, 0)) {
                 p->failures |= BAD_VIDEO;
                 return;
             }
@@ -375,7 +420,7 @@ static void measure_phase_sweep(volatile struct spacing_report *p, volatile uint
                     s->burst = 4;
                     const unsigned gap = arm / (VARIANTS * SUFFIXES);
                     s->spacing = clocks[gap];
-                    measure(s, offset);
+                    measure(s, offset, NULL);
                     if ((n & 1) && !s->errors && !s[-1].errors)
                         s->errors = score_pair(&s[-1], s, !visible || !offset);
                     p->failures |= s->errors;
@@ -393,6 +438,87 @@ static void measure_phase_sweep(volatile struct spacing_report *p, volatile uint
         }
 }
 
+__attribute__((section(".text.accu64.after_timing.index_spacing_fourth")))
+static uint32_t score_fourth_sweep(volatile struct spacing_report *p)
+{
+    enum { PER_MODE = FOURTH_POINTS * FOURTH_ROWS_PER_POINT, PER_VISIT = FOURTH_VIDEO_MODES * PER_MODE };
+    uint32_t failed = 0;
+    for (unsigned visit = 0; visit < VISITS; ++visit)
+        for (unsigned origin = 0; origin < FOURTH_VIDEO_MODES / MODES; ++origin)
+            for (unsigned point = 0; point < FOURTH_POINTS; ++point)
+                for (unsigned read = 0; read < SUFFIXES; ++read) {
+                    const unsigned base = origin * MODES * PER_MODE + point * FOURTH_ROWS_PER_POINT + read * VARIANTS;
+                    const unsigned start = visit * PER_VISIT + (visit ? PER_VISIT - 1 - base : base);
+                    volatile struct sample *const b3 = &p->samples[start];
+                    volatile struct sample *const b4 = b3 + (visit ? -1 : 1);
+                    volatile struct sample *const v3 = b3 + (visit ? -PER_MODE : PER_MODE);
+                    volatile struct sample *const v4 = v3 + (visit ? -1 : 1);
+                    if (!(b3->errors || b4->errors)) {
+                        const int32_t blank = issue_delta(&b3->time, &b4->time);
+                        if (b4->spacing == 0 ? blank < 3 || blank > 6 : blank < 0 || blank > 4)
+                            b4->errors |= BAD_TIMING;
+                    }
+                    const struct fourth_point *const phase = &fourth_points[point];
+                    if (!origin && phase->offset + 6 * phase->spacing == 24 &&
+                        !(b3->errors || b4->errors || v3->errors || v4->errors)) {
+                        volatile const struct timing *const blank[] = {&b3->time, &b4->time};
+                        volatile const struct timing *const visible[] = {&v3->time, &v4->time};
+                        for (unsigned i = 0; i < VARIANTS; ++i)
+                            for (unsigned j = 0; j < VARIANTS; ++j)
+                                if (!phases_overlap(blank[i], visible[j],
+                                                    blank[i]->issue_begin, visible[j]->issue_begin))
+                                    v4->errors |= BAD_PAIR_PHASE;
+                        /* Four intervals contribute Count rounding to the contrast. */
+                        if (!v4->errors && issue_delta(visible[0], visible[1]) -
+                                           issue_delta(blank[0], blank[1]) <= 2)
+                            v4->errors |= BAD_TIMING;
+                    }
+                    failed |= b4->errors | v4->errors;
+                }
+    return failed;
+}
+
+__attribute__((noinline, section(".text.accu64.after_timing.index_spacing_fourth")))
+static void measure_fourth_sweep(volatile struct fourth_capture *capture, volatile uint32_t *runner)
+{
+    volatile struct spacing_report *const p = &capture->report;
+    for (unsigned visit = 0; visit < VISITS; ++visit)
+        for (unsigned order = 0; order < FOURTH_VIDEO_MODES; ++order) {
+            const unsigned mode = visit ? FOURTH_VIDEO_MODES - 1 - order : order;
+            const bool visible = mode & 1;
+            const unsigned shift = mode & 2 ? INDEX_SPACING_ORIGIN_SHIFT : 0;
+            if (!setup_video(visible, shift)) {
+                p->failures |= BAD_VIDEO;
+                return;
+            }
+            for (unsigned point = 0; point < FOURTH_POINTS; ++point) {
+                const unsigned i = visit ? FOURTH_POINTS - 1 - point : point;
+                const int32_t offset = fourth_points[i].offset;
+                set_launch_phase(runner, offset);
+                for (unsigned n = 0; n < FOURTH_ROWS_PER_POINT; ++n) {
+                    const unsigned arm = visit ? FOURTH_ROWS_PER_POINT - 1 - n : n;
+                    const unsigned index = p->count;
+                    volatile struct sample *const s = &p->samples[index];
+                    s->sequence = index;
+                    s->visible = visible;
+                    s->spacing = fourth_points[i].spacing;
+                    s->dirty = arm % VARIANTS;
+                    s->burst = 3 + s->dirty;
+                    s->read = arm / VARIANTS;
+                    capture->witness[index].origin = vi[1];
+                    measure(s, offset, &capture->witness[index]);
+                    if (capture->witness[index].origin != p->origin + shift ||
+                        vi[1] != p->origin + shift || vi[2] != 320)
+                        s->errors |= BAD_VIDEO;
+                    if ((n & 1) && !s->errors && !s[-1].errors)
+                        s->errors = score_pair(&s[-1], s, false);
+                    p->failures |= s->errors;
+                    p->count = index + 1;
+                }
+            }
+        }
+}
+
 static void accu_index_spacing(struct accu_result *result)
 {
     if (get_tv_type() != TV_NTSC) {
@@ -401,31 +527,42 @@ static void accu_index_spacing(struct accu_result *result)
     }
     if (!accu_cache_probe_claim_vi_irq(result))
         return;
+    const unsigned profile = accu_memory_map_argument();
+    const bool fourth = profile == ACCU_INDEX_SPACING_FOURTH_MODE;
+    const bool phase_sweep = profile == ACCU_INDEX_SPACING_PHASE_MODE;
+    const uint32_t *const program = fourth ? accu_index_spacing_fourth_runner : accu_index_spacing_runner;
     void *const runner = ACCU_SCRATCH(index_spacing_runner);
     data_cache_hit_writeback_invalidate(runner, INDEX_SPACING_RUNNER_BYTES);
     volatile uint32_t *const runner_ram = UncachedAddr(runner);
     for (unsigned i = 0; i < INDEX_SPACING_RUNNER_BYTES / sizeof *runner_ram; ++i)
-        runner_ram[i] = accu_index_spacing_runner[i];
+        runner_ram[i] = program[i];
     barrier();
     inst_cache_hit_invalidate(runner, INDEX_SPACING_RUNNER_BYTES);
 
     struct spacing_report *report = (void *)ACCU_SCRATCH(probe_packet);
-    memset(report, 0, sizeof *report);
-    data_cache_hit_writeback_invalidate(report, sizeof *report);
+    const size_t bytes = fourth ? sizeof(struct fourth_capture) : sizeof *report;
+    memset(report, 0, bytes);
+    data_cache_hit_writeback_invalidate(report, bytes);
     volatile struct spacing_report *p = UncachedAddr(report);
     p->magic = 0x49585331;
-    const bool phase_sweep = accu_memory_map_argument() == ACCU_INDEX_SPACING_PHASE_MODE;
-    const unsigned count = phase_sweep ? PHASE_ARMS : ARMS;
-    p->version = phase_sweep ? 5 : 4;
+    const unsigned count = fourth ? FOURTH_ARMS : phase_sweep ? PHASE_ARMS : ARMS;
+    p->version = fourth ? 6 : phase_sweep ? 5 : 4;
     p->target = PhysicalAddr(accu_dcache_scratch + DATA_WORD);
     p->distinct = PhysicalAddr(accu_dcache_scratch + DISTINCT_WORD);
     p->code = PhysicalAddr(accu_dcache_scratch + CODE_WORD);
     p->origin = PhysicalAddr(SCANOUT);
-    data_cache_hit_writeback_invalidate(SCANOUT, sizeof SCANOUT);
+    const unsigned scanout_bytes = sizeof SCANOUT + (fourth ? INDEX_SPACING_ORIGIN_SHIFT : 0);
+    data_cache_hit_writeback_invalidate(SCANOUT, scanout_bytes);
     volatile uint16_t *pixels = UncachedAddr(SCANOUT);
-    for (unsigned i = 0; i < 320 * 240; ++i)
+    for (unsigned i = 0; i < scanout_bytes / sizeof *pixels; ++i)
         pixels[i] = 0x296b;
     barrier();
+    if (fourth) {
+        measure_fourth_sweep((volatile void *)p, runner_ram);
+        if (p->count == FOURTH_ARMS)
+            p->failures |= score_fourth_sweep(p);
+        goto done;
+    }
     if (phase_sweep) {
         measure_phase_sweep(p, runner_ram);
         goto done;
@@ -433,7 +570,7 @@ static void accu_index_spacing(struct accu_result *result)
     for (unsigned visit = 0; visit < VISITS; ++visit)
         for (unsigned order = 0; order < MODES; ++order) {
             unsigned visible = order ^ visit;
-            if (!setup_video(visible)) {
+            if (!setup_video(visible, 0)) {
                 p->failures |= BAD_VIDEO;
                 goto done;
             }
@@ -451,7 +588,7 @@ static void accu_index_spacing(struct accu_result *result)
                 s->burst = population == 1 || population == BURSTS - 1 ?
                            populations[population == BURSTS - 1] : population + 1;
                 s->spacing = clocks[gap];
-                measure(s, 0);
+                measure(s, 0, NULL);
                 if ((n & 1) && !s->errors && !s[-1].errors)
                     s->errors = score_pair(&s[-1], s, true);
                 p->failures |= s->errors;
@@ -463,7 +600,8 @@ done:
     if (p->count != count)
         p->failures |= BAD_COMPLETE;
     barrier();
-    accu_probe_capture(ACCU_INDEX_SPACING_ID, report, offsetof(struct spacing_report, samples) + count * sizeof(struct sample));
+    accu_probe_capture(ACCU_INDEX_SPACING_ID, report,
+                       fourth ? bytes : offsetof(struct spacing_report, samples) + count * sizeof(struct sample));
     accu_exact(result, p->failures, 0);
 }
 

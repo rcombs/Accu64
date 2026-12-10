@@ -11,7 +11,13 @@ ROW = struct.Struct(">39I")
 PHASE_OFFSETS = (-24, -12, 0, 12, 24)
 PHASE_ROWS_PER_OFFSET = 16
 PHASE_ROWS = 4 * len(PHASE_OFFSETS) * PHASE_ROWS_PER_OFFSET
-ROWS = {1: 160, 2: 160, 3: 160, 4: 400, 5: PHASE_ROWS}
+FOURTH_POINTS = ((0, 12), (0, 24), (2, 0), (2, 12), (2, 24), (4, -12), (4, 0), (4, 12), (8, -24), (8, -12))
+FOURTH_ROWS_PER_POINT = 4
+FOURTH_ROWS_PER_MODE = FOURTH_ROWS_PER_POINT * len(FOURTH_POINTS)
+FOURTH_ROWS = 8 * FOURTH_ROWS_PER_MODE
+FOURTH_WITNESS = struct.Struct(">2I")
+ORIGIN_SHIFT = 0x180
+ROWS = {1: 160, 2: 160, 3: 160, 4: 400, 5: PHASE_ROWS, 6: FOURTH_ROWS}
 TIMING_FAILURE = 0x100
 PAIR_PHASE_FAILURE = 0x80
 TIMES = (
@@ -35,7 +41,9 @@ def decode(path):
     if magic != 0x49585331 or version not in ROWS or count > ROWS[version]:
         raise ValueError(f"{path}: invalid header")
     rows = ROWS[version]
-    if len(packet) != HEADER.size + rows * ROW.size:
+    witness_start = HEADER.size + ROWS[4] * ROW.size
+    size = witness_start + rows * FOURTH_WITNESS.size if version == 6 else HEADER.size + rows * ROW.size
+    if len(packet) != size:
         raise ValueError(f"{path}: incorrect transcript size")
     samples = []
     for i in range(count):
@@ -46,6 +54,20 @@ def decode(path):
         if version == 5:
             order = i % (PHASE_ROWS // 2) // PHASE_ROWS_PER_OFFSET % len(PHASE_OFFSETS)
             phase = PHASE_OFFSETS[order if visit == 0 else len(PHASE_OFFSETS) - 1 - order]
+        witness = {}
+        if version == 6:
+            visit_row = i % (FOURTH_ROWS // 2)
+            mode, point_row = divmod(visit_row, FOURTH_ROWS_PER_MODE)
+            point, arm = divmod(point_row, FOURTH_ROWS_PER_POINT)
+            if visit:
+                mode, point, arm = 3 - mode, len(FOURTH_POINTS) - 1 - point, FOURTH_ROWS_PER_POINT - 1 - arm
+            expected_spacing, phase = FOURTH_POINTS[point]
+            if (sequence, visible, spacing, burst, read, dirty) != (i, mode & 1, expected_spacing,
+                                                                    3 + (arm & 1), arm // 2, arm & 1):
+                raise ValueError(f"{path}: row {i} has an inconsistent fourth-line schedule")
+            read_origin, tag = FOURTH_WITNESS.unpack_from(packet, witness_start + i * FOURTH_WITNESS.size)
+            witness = dict(origin=read_origin, origin_shift=ORIGIN_SHIFT if mode & 2 else 0,
+                           first_dirty_index=12, fourth_dirty=bool(dirty), fourth_tag_lo=tag)
         t = dict(zip(TIMES, fields[7:21]))
         if version >= 3:
             t["line_at_arm"] = t.pop("line_before")
@@ -72,7 +94,7 @@ def decode(path):
                             ip2_edge=[t["edge_before"], t["edge_after"]] if version >= 3 else None,
                             raw=t, before=before, after=after,
                             timing=timing, valid=issue_valid and order_valid,
-                            issue_valid=issue_valid, order_valid=order_valid))
+                            issue_valid=issue_valid, order_valid=order_valid, **witness))
     return dict(path=str(path), version=version, failures=failures, complete=count == rows,
                 addresses=dict(target=target, distinct=distinct, code=code, origin=origin),
                 samples=samples)
@@ -145,14 +167,42 @@ def phase_comparisons(pairs):
     return dict(phase_minus_nominal=phase_minus_nominal, visible_minus_blank=visible_minus_blank)
 
 
+def fourth_comparisons(samples):
+    dimensions = ("visit", "phase_offset", "ordered_read", "spacing_clocks")
+    indexed = {(tuple(s[k] for k in dimensions), s["origin_shift"], s["visible"], s["fourth_dirty"]): s
+               for s in samples}
+    pairs, scanout, origin_interaction = [], [], []
+
+    def terms(key, shift, visible):
+        three = indexed.get((key, shift, visible, False))
+        four = indexed.get((key, shift, visible, True))
+        return [(four, 1), (three, -1)] if three and four else []
+
+    for (key, shift, visible, dirty) in indexed:
+        if not dirty or not (pair := terms(key, shift, visible)):
+            continue
+        fields = dict(zip(dimensions, key, strict=True))
+        pairs.append(fields | dict(origin_shift=shift, visible=visible, burst_lines=4) | contrast(pair))
+        if not visible or not (blank := terms(key, shift, False)):
+            continue
+        scanout_terms = pair + [(s, -sign) for s, sign in blank]
+        scanout.append(fields | dict(origin_shift=shift) | contrast(scanout_terms))
+        if shift and (base_visible := terms(key, 0, True)) and (base_blank := terms(key, 0, False)):
+            origin_interaction.append(fields | contrast(scanout_terms + [(s, -sign) for s, sign in base_visible]
+                                                       + base_blank))
+    return dict(fourth_minus_third=pairs, fourth_scanout_interaction=scanout,
+                shifted_minus_base_scanout=origin_interaction)
+
+
 def reference_errors(candidates, references):
     """Compare to every valid physical interval that overlaps both timing anchors."""
     dimensions = ("phase_offset", "visible", "burst_lines", "ordered_read", "spacing_clocks")
     matches = []
     for candidate in candidates:
-        key = tuple(candidate[d] for d in dimensions)
+        fields = dimensions + (("origin_shift",) if "origin_shift" in candidate else ())
+        key = tuple(candidate[d] for d in fields)
         physical = [r for r in references if r["matched"] and candidate["matched"]
-                    and tuple(r[d] for d in dimensions) == key
+                    and tuple(r.get(d) for d in fields) == key
                     and intersection([candidate, r], "issue_age") and intersection([candidate, r], "order_age")]
         if physical:
             residual = {}
@@ -170,15 +220,19 @@ def main():
     parser.add_argument("--reference", type=Path, action="append", default=[])
     args = parser.parse_args()
     out = decode(args.packet)
-    out.update(comparisons(out["samples"]))
+    pair_key = "fourth_minus_third" if out["version"] == 6 else "dirty_minus_clean"
+    compare = fourth_comparisons if out["version"] == 6 else comparisons
+    out.update(compare(out["samples"]))
     if out["version"] == 5:
         out.update(phase_comparisons(out["dirty_minus_clean"]))
     if args.reference:
         references = []
         for p in args.reference:
             physical = decode(p)
-            references.extend(comparisons(physical["samples"])["dirty_minus_clean"])
-        out["signed_against_reference"] = reference_errors(out["dirty_minus_clean"], references)
+            if (physical["version"] == 6) != (out["version"] == 6):
+                parser.error("Fourth-line comparisons require a version 6 reference")
+            references.extend(compare(physical["samples"])[pair_key])
+        out["signed_against_reference"] = reference_errors(out[pair_key], references)
     print(json.dumps(out, indent=2))
 
 

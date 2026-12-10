@@ -3,9 +3,10 @@
     .set noreorder
     .section .rodata.accu_index_spacing_runner,"a",@progbits
     .balign INDEX_SPACING_I_LINE
-    .globl accu_index_spacing_runner
-    .type accu_index_spacing_runner,@object
-accu_index_spacing_runner:
+    .macro runner name,fourth
+    .globl \name
+    .type \name,@object
+\name:
     /* a0 cache lines, a1 uncached trace, a2 warmed generated body.
        a3 packs the selected line count, dirty flag and ordered-read flag.
        Use registers only until invalidation is checked. */
@@ -13,11 +14,11 @@ accu_index_spacing_runner:
     andi    $t6,$a3,0xff
     andi    $t4,$a3,INDEX_SPACING_DIRTY_FLAG
     andi    $a3,$a3,INDEX_SPACING_READ_FLAG
-    beqz    $a3,select_order
+    beqz    $a3,.Lselect_order\@
      lui    $t0,0x2000
     addiu   $a3,$a0,INDEX_SPACING_READ_OFFSET-INDEX_SPACING_DATA_OFFSET
     or      $a3,$a3,$t0
-select_order:
+.Lselect_order\@:
     /* Finish generated-code fills before priming the measured D-cache lines.
        The rest of the runner uses disjoint I-cache indices. */
     addiu   $t0,$a0,INDEX_SPACING_CODE_OFFSET-INDEX_SPACING_DATA_OFFSET
@@ -32,28 +33,55 @@ select_order:
     move    $t1,$zero
     move    $t9,$zero
     lui     $t8,0x2000
-prime:
+.Lprime\@:
     cache   0x01,0($t0)
     sync
     lw      $t2,0($t0)
     ori     $t3,$t1,INDEX_SPACING_INITIAL
     sltiu   $t5,$t1,INDEX_SPACING_LINES
-    beqz    $t5,prime_backing
+    beqz    $t5,.Lprime_backing\@
      move   $t7,$t3
     sltu    $t5,$t1,$t6
-    bnez    $t5,prime_backing
+    bnez    $t5,.Lprime_backing\@
      nop
     ori     $t7,$t1,INDEX_SPACING_DIRTY
-    bnez    $t4,prime_backing
+    .if \fourth
+    xori    $t5,$t1,INDEX_SPACING_LINES-1
+    bnez    $t5,.Lprime_backing\@
      nop
+    /* Both arms start with the same final word in backing RAM. */
+    .else
+    bnez    $t4,.Lprime_backing\@
+     nop
+    .endif
     move    $t3,$t7
-prime_backing:
+.Lprime_backing\@:
     xor     $t2,$t2,$t3
     or      $t9,$t9,$t2
-    beq     $t3,$t7,check_prime
+    beq     $t3,$t7,.Lcheck_prime\@
      nop
     sw      $t7,0($t0)
-check_prime:
+.Lcheck_prime\@:
+    .if \fourth
+    xori    $t5,$t1,INDEX_SPACING_LINES-1
+    bnez    $t5,.Lcheck_data\@
+     nop
+    /* A same-value store changes only the writeback state. Then seed
+       identical backing in both arms without replacing the cached data. */
+    beqz    $t4,.Lsample_fourth\@
+     nop
+    sw      $t7,0($t0)
+.Lsample_fourth\@:
+    ori     $t3,$t1,INDEX_SPACING_INITIAL
+    or      $t5,$t0,$t8
+    sw      $t3,0($t5)
+    sync
+    cache   0x05,0($t0)
+    nop
+    nop
+    nop
+.Lcheck_data\@:
+    .endif
     lw      $t2,0($t0)
     xor     $t2,$t2,$t7
     or      $t9,$t9,$t2
@@ -63,22 +91,25 @@ check_prime:
     or      $t9,$t9,$t2
     addiu   $t1,$t1,1
     sltiu   $t2,$t1,INDEX_SPACING_LINES+1
-    bnez    $t2,prime
+    bnez    $t2,.Lprime\@
      addiu  $t0,$t0,INDEX_SPACING_LINE_BYTES
     sw      $t9,IX_PRIME_ERRORS($a1)
+    .if \fourth
+    or      $t6,$t6,$t4           /* Keep the fourth-line state across the timed body. */
+    .endif
 
     li      $t0,ACCU_SCRATCH_BASE+ACCU_INDEX_SPACING_RUNNER_OFFSET
-    addiu   $t1,$t0,timed_end-accu_index_spacing_runner
-    addiu   $t0,$t0,cause_edge-accu_index_spacing_runner
+    addiu   $t1,$t0,.Ltimed_end\@-\name
+    addiu   $t0,$t0,.Lcause_edge\@-\name
 2:  cache   0x14,0($t0)
     bne     $t0,$t1,2b
      addiu  $t0,$t0,INDEX_SPACING_I_LINE
-    b       cause_edge
+    b       .Lcause_edge\@
      lui    $t0,0xa440
 
     /* Keep the calibrated IRQ observer at its fixed cache indices. */
-    .org accu_index_spacing_runner + 0x160
-cause_edge:
+    .org \name + 0x160
+.Lcause_edge\@:
     /* Read the beam and acknowledge the old VI IRQ before timing the
        next marker. The Cause poll and timed gates use only registers. */
     lw      $t4,16($t0)
@@ -88,47 +119,47 @@ cause_edge:
     mfc0    $t3,$9
     li      $t7,2000000
     /* The VI ACK takes time to propagate through MI to Cause. */
-cause_wait_clear:
+.Lcause_wait_clear\@:
     mfc0    $t9,$9
     mfc0    $t4,$13
     andi    $t4,$t4,INDEX_SPACING_CAUSE_IP2
-    beqz    $t4,cause_poll
+    beqz    $t4,.Lcause_poll\@
      subu   $t4,$t9,$t3
     sltiu   $t4,$t4,128
-    bnez    $t4,cause_wait_clear
+    bnez    $t4,.Lcause_wait_clear\@
      nop
-    b       cause_timeout
+    b       .Lcause_timeout\@
      nop
-cause_poll:
+.Lcause_poll\@:
     mfc0    $t2,$9
     mfc0    $t4,$13
     andi    $t4,$t4,INDEX_SPACING_CAUSE_IP2
-    bnez    $t4,cause_found
+    bnez    $t4,.Lcause_found\@
      subu   $t4,$t2,$t3
     sltu    $t4,$t4,$t7
-    bnez    $t4,cause_poll
+    bnez    $t4,.Lcause_poll\@
      move   $t9,$t2
-cause_timeout:
+.Lcause_timeout\@:
     jr      $ra
      li     $v0,1
-cause_found:
+.Lcause_found\@:
     mfc0    $v0,$9
     addu    $t5,$v0,$v1
     addiu   $t5,$t5,-INDEX_SPACING_ISSUE_AGE
     move    $t0,$v1
     /* A later phase may move the common gate's epoch into the future. */
-cause_epoch:
+.Lcause_epoch\@:
     mfc0    $t2,$9
     subu    $t2,$t2,$t5
-    bltz    $t2,cause_epoch
+    bltz    $t2,.Lcause_epoch\@
      nop
 
     .balign INDEX_SPACING_I_LINE
-issue_gate:
+.Lissue_gate\@:
     mfc0    $t1,$9
     subu    $t2,$t1,$t5
     sltiu   $t2,$t2,INDEX_SPACING_ISSUE_AGE
-    bnez    $t2,issue_gate
+    bnez    $t2,.Lissue_gate\@
      nop
     mfc0    $t7,$9
     jalr    $v1,$a2
@@ -137,28 +168,28 @@ issue_gate:
 
     /* Hold the ordered-access phase against the same VI edge, and
        record the actual dwell since the end of the CACHE burst. */
-order_gate:
+.Lorder_gate\@:
     mfc0    $t1,$9
     subu    $t2,$t1,$t5
     sltiu   $t2,$t2,INDEX_SPACING_ORDER_AGE
-    bnez    $t2,order_gate
+    bnez    $t2,.Lorder_gate\@
      nop
-    beqz    $a3,order_sync
+    beqz    $a3,.Lorder_sync\@
      nop
     mfc0    $t1,$9
     lw      $t4,0($a3)
     or      $t4,$t4,$zero
     mfc0    $t2,$9
-    b       finish
+    b       .Lfinish\@
      nop
-order_sync:
+.Lorder_sync\@:
     mfc0    $t1,$9
     sync
     or      $t4,$zero,$zero
     mfc0    $t2,$9
-    b       finish
+    b       .Lfinish\@
      nop
-finish:
+.Lfinish\@:
     sync
     mfc0    $t3,$9
     nop
@@ -177,7 +208,11 @@ finish:
     sw      $t4,IX_ORDER_VALUE($a1)
     sw      $t5,IX_LINE_END($a1)
     .balign INDEX_SPACING_I_LINE
-timed_end:
+.Ltimed_end\@:
+    .if \fourth
+    andi    $a2,$t6,INDEX_SPACING_DIRTY_FLAG
+    andi    $t6,$t6,0xff
+    .endif
     /* A clean guard line is also primed, but the timed code never
        visits it. Its retained value controls the invalidation check. */
     move    $t0,$a0
@@ -185,41 +220,55 @@ timed_end:
     move    $t1,$zero
     move    $t7,$zero
     move    $t9,$zero
-verify:
+.Lverify\@:
     or      $t3,$t0,$t8
     lw      $t2,0($t3)
     sltu    $t4,$t1,$t6
     sltiu   $t5,$t1,INDEX_SPACING_LINES
-    beqz    $t5,verify_initial
+    beqz    $t5,.Lverify_initial\@
      nop
-    beqz    $t4,verify_dirty
+    .if \fourth
+    bnez    $t4,.Lverify_initial\@
      nop
-verify_initial:
-    b       verify_backing
+    xori    $a3,$t1,INDEX_SPACING_LINES-1
+    bnez    $a3,.Lverify_dirty\@
+     nop
+    bnez    $a2,.Lverify_dirty\@
+     nop
+    .else
+    beqz    $t4,.Lverify_dirty\@
+     nop
+    .endif
+.Lverify_initial\@:
+    b       .Lverify_backing\@
      ori    $t4,$t1,INDEX_SPACING_INITIAL
-verify_dirty:
+.Lverify_dirty\@:
     ori     $t4,$t1,INDEX_SPACING_DIRTY
-verify_backing:
+.Lverify_backing\@:
     xor     $t2,$t2,$t4
     or      $t7,$t7,$t2
     ori     $t2,$t1,INDEX_SPACING_REFILL
     sw      $t2,0($t3)
     sync
     lw      $t4,0($t0)
-    bnez    $t5,verify_cache
+    bnez    $t5,.Lverify_cache\@
      nop
     ori     $t2,$t1,INDEX_SPACING_INITIAL
-verify_cache:
+.Lverify_cache\@:
     xor     $t4,$t4,$t2
     or      $t9,$t9,$t4
     addiu   $t1,$t1,1
     sltiu   $t2,$t1,INDEX_SPACING_LINES+1
-    bnez    $t2,verify
+    bnez    $t2,.Lverify\@
      addiu  $t0,$t0,INDEX_SPACING_LINE_BYTES
     sw      $t7,IX_WRITEBACK_ERRORS($a1)
     sw      $t9,IX_INVALID_ERRORS($a1)
     jr      $ra
      move   $v0,$zero
     /* .org fails if the position-independent program exceeds its view. */
-    .org accu_index_spacing_runner + INDEX_SPACING_RUNNER_BYTES
-    .size accu_index_spacing_runner,.-accu_index_spacing_runner
+    .org \name + INDEX_SPACING_RUNNER_BYTES
+    .size \name,.-\name
+    .endm
+
+    runner accu_index_spacing_runner,0
+    runner accu_index_spacing_fourth_runner,1
