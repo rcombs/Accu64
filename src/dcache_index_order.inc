@@ -1,6 +1,9 @@
 #include "probe_devices.h"
 #include "probe_capture.h"
 #include "rdram_fixtures.h"
+#ifndef ACCU64_INDEX_ROWS
+#include "memory_map.h"
+#endif
 
 #include <libdragon.h>
 #include <stdint.h>
@@ -102,6 +105,10 @@ _Static_assert(sizeof(struct trial) == 144 && sizeof report == REPORT_BYTES, "US
 
 extern unsigned index_order_work(volatile uint32_t *, volatile struct trace *,
                                  volatile struct config *);
+#ifndef ACCU64_INDEX_ROWS
+extern unsigned accu_dcache_index_order_phase_work(volatile uint32_t *, volatile struct trace *,
+                                                   volatile struct config *, unsigned);
+#endif
 
 static void sync_bus(void)
 {
@@ -225,7 +232,7 @@ static unsigned verify_bank(volatile struct bank *b, unsigned bank, unsigned lay
 }
 
 static unsigned measure(volatile struct trial *r, unsigned video, unsigned phase,
-                        unsigned layout, unsigned count, unsigned order, bool dirty)
+                        unsigned layout, unsigned count, unsigned order, bool dirty, int shift)
 {
     /* Clear the previous visit's cached refill lines before injecting new backing data. */
     data_cache_hit_writeback_invalidate(bank_low.line, CACHE_BYTES);
@@ -245,6 +252,7 @@ static unsigned measure(volatile struct trial *r, unsigned video, unsigned phase
     const uint32_t backing = (p[last] & ~1u) | 0x20000000;
     volatile struct config *const c = UncachedAddr(&config);
 #ifdef ACCU64_INDEX_ROWS
+    (void)shift;
     *c = (struct config){.base = (uintptr_t)bank_low.line, .delay = offsets[phase],
                          .line = video == OFF ? -1 : lines[phase]};
     c->age = ages[phase];
@@ -261,6 +269,8 @@ static unsigned measure(volatile struct trial *r, unsigned video, unsigned phase
     r->read_address = c->read;
 #else
     *c = (struct config){(uintptr_t)bank_low.line, 0, offsets[phase], video == OFF ? -1 : lines[phase]};
+    if (shift >= 0)
+        c->delay -= INDEX_ORDER_PHASE_RESERVE;
     if (order == BACKING)
         c->read = backing;
     else if (order == DISTINCT)
@@ -274,7 +284,12 @@ static unsigned measure(volatile struct trial *r, unsigned video, unsigned phase
     r->before = devices();
     if (!quiet(r->before, video))
         return BAD_DEVICE;
-    if (index_order_work(p, &r->trace, c))
+    const unsigned error =
+#ifndef ACCU64_INDEX_ROWS
+        shift >= 0 ? accu_dcache_index_order_phase_work(p, &r->trace, c, shift) :
+#endif
+        index_order_work(p, &r->trace, c);
+    if (error)
         return BAD_PHASE;
     r->after = devices();
     r->guard_errors = verify_bank(low, 0, layout, count) + verify_bank(high, 1, layout, count);
@@ -286,6 +301,7 @@ static unsigned measure(volatile struct trial *r, unsigned video, unsigned phase
 #ifndef ACCU64_INDEX_ROWS
 #include "dcache_index_pair.inc"
 #include "dcache_index_rsp.inc"
+#include "dcache_index_order_phase.inc"
 #endif
 
 static void test(struct accu_result *result)
@@ -297,6 +313,10 @@ static void test(struct accu_result *result)
     }
     if (accu_index_writeback_paired) {
         test_index_pair(result);
+        return;
+    }
+    if (accu_memory_map_argument() == ACCU_INDEX_ORDER_PHASE) {
+        test_index_order_phase(result);
         return;
     }
 #endif
@@ -347,7 +367,7 @@ static void test(struct accu_result *result)
                             const bool dirty = (a ^ (visit & 1));
                             volatile struct trial *const t = &r->trials[visit][video][phase][cell][dirty];
                             t->sequence = ++sequence;
-                            t->failed = measure(t, video, phase, layout, count, order, dirty);
+                            t->failed = measure(t, video, phase, layout, count, order, dirty, -1);
                             r->failed |= t->failed;
                             r->complete += !t->failed;
                         }

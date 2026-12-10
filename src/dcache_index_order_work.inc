@@ -5,7 +5,11 @@
 #endif
 
     .set noreorder
+#ifdef ACCU64_INDEX_ORDER_PHASE
+    .section .text.accu64.after_timing.index_order_phase,"ax",@progbits
+#else
     .text
+#endif
     .balign 32
     .globl index_order_work
     .ent index_order_work
@@ -13,6 +17,17 @@ index_order_work:
     /* a0 holds the uncached plan (KSEG0 line address plus dirty bit);
        a1 is the uncached trace. a2 holds uncached launch parameters.
        Keep stack and ordinary cached data out of this interval. */
+#ifdef ACCU64_INDEX_ORDER_PHASE
+    addiu   $sp,$sp,-64
+    sd      $s0,0($sp)
+    sd      $s1,8($sp)
+    sd      $s2,16($sp)
+    sd      $s3,24($sp)
+    sd      $s4,32($sp)
+    sd      $s5,40($sp)
+    sd      $s6,48($sp)
+    move    $s5,$a3
+#endif
     lw      $t0,CONF_BASE($a2)
     addiu   $t1,$t0,CACHE_BYTES
 1:  cache   0x01,0($t0)
@@ -70,11 +85,26 @@ index_order_work:
     beqz    $a3,4f
      nop
     la      $t7,order_read
-4:  la      $t2,measure
+4:
+#ifdef ACCU64_INDEX_ORDER_PHASE
+    la      $t2,.Lwarm_begin
+    la      $v0,.Lwarm_end
+.Lwarm:
+    cache   0x14,0($t2)
+    addiu   $t2,$t2,32
+    bne     $t2,$v0,.Lwarm
+     nop
+    b       .Lwarm_begin
+     nop
+    .balign 32
+.Lwarm_begin:
+#else
+    la      $t2,measure
     cache   0x14,0($t2)
     cache   0x14,32($t2)
     cache   0x14,64($t2)
     cache   0x14,96($t2)
+#endif
     lw      $a2,CONF_LINE($a2)
     move    $t3,$a2
     move    $t4,$a2
@@ -99,10 +129,17 @@ next_edge:
     move    $t3,$t4
     bnez    $v0,sample_edge
      move   $t5,$v1
+#ifdef ACCU64_INDEX_ORDER_PHASE
+    b       .Lphase_return
+#else
     jr      $ra
+#endif
      li     $v0,1
 edge_ready:
     mfc0    $t8,$9
+#ifdef ACCU64_INDEX_ORDER_PHASE
+    mfc0    $s0,$9
+#endif
 #ifdef ACCU64_INDEX_RSP
     lui     $v0,0xa404
     ori     $t9,$zero,INDEX_RSP_RELEASE
@@ -123,11 +160,90 @@ edge_ready:
     sltu    $v0,$v0,$t6
     bnez    $v0,5b
      nop
-    b       measure
+#ifdef ACCU64_INDEX_ORDER_PHASE
+    /* Coarse wait uses the original Count loop, slightly ahead of
+       launch. Resolve its overshoot in CPU clocks, then enter the
+       warmed NOP sled at the matching slot for the requested opening. */
+    mfc0    $v1,$9
+    mfc0    $v0,$9
+    lui     $s1,%hi(measure)
+    addiu   $s1,$s1,%lo(measure)
+    subu    $v0,$v0,$v1
+    subu    $v1,$v1,$t8
+    sll     $v1,$v1,1
+    subu    $s6,$s0,$t8
+    addu    $v1,$v1,$v0
+    subu    $v1,$v1,$s6
+    sll     $t6,$t6,1
+    addu    $t6,$t6,$s5
+    addiu   $t6,$t6,2*INDEX_ORDER_PHASE_RESERVE-20
+    subu    $t6,$t6,$v1
+    sltiu   $v0,$t6,65
+    beqz    $v0,.Lphase_bound
+     sll    $t6,$t6,2
+    subu    $s1,$s1,$t6
+    jr      $s1
      nop
 
     .balign 32
+    .rept 64
+    nop
+    .endr
+#else
+    b       measure
+     nop
+#endif
+
+    .balign 32
 measure:
+#ifdef ACCU64_INDEX_ORDER_PHASE
+    /* First old NOP is the adjacent opening-half witness. The 512
+       visits and closing stamp use the original issue instructions. */
+    mfc0    $t2,$9
+    mfc0    $s1,$9
+    nop
+.Lphase_sweep:
+    cache   0x01,0($t0)
+    addiu   $t0,$t0,LINE_BYTES
+    bne     $t0,$t1,.Lphase_sweep
+     nop
+    mfc0    $t3,$9
+    jr      $t7
+     mfc0   $s2,$9
+
+    /* The original branch and delay between order-end and SYNC
+       are two slots. Use those for a Count witness and a NOP. */
+    .macro phase_order name,read
+    .balign 32
+\name:
+    mfc0    $t4,$9
+    .if \read
+    lw      $t8,0($a3)
+    or      $t8,$t8,$zero
+    .else
+    sync
+    or      $t8,$zero,$zero
+    .endif
+    mfc0    $t5,$9
+    mfc0    $s3,$9
+    nop
+    sync
+    mfc0    $t6,$9
+    mfc0    $s4,$9
+    b       .Lphase_record
+     nop
+    .endm
+    phase_order order_read,1
+    phase_order order_sync,0
+    .balign 32
+.Lwarm_end:
+.Lphase_record:
+    sw      $s0,AT_PHASE_EDGE_NEXT($a1)
+    sw      $s1,AT_PHASE_ISSUE_NEXT($a1)
+    sw      $s2,AT_PHASE_ORDER_PREVIOUS($a1)
+    sw      $s3,AT_PHASE_ORDER_NEXT($a1)
+    sw      $s4,AT_PHASE_SYNC_NEXT($a1)
+#else
     index_issue_loop $t0,$t1,$t2,$t3
 #ifdef ACCU64_INDEX_RSP
     /* Keep the original sweep and immediate SYNC. The later KSEG1 guard
@@ -187,6 +303,7 @@ order_sync:
 after_order:
     sync
     mfc0    $t6,$9
+#endif
     sw      $t2,AT_ISSUE_START($a1)
     sw      $t3,AT_ISSUE_END($a1)
     sw      $t4,AT_ORDER_START($a1)
@@ -228,6 +345,23 @@ after_order:
      addiu  $t2,$t2,1
     sw      $t8,WRITEBACK_ERRORS($a1)
     sw      $t9,INVALID_ERRORS($a1)
+#ifdef ACCU64_INDEX_ORDER_PHASE
+    move    $v0,$zero
+.Lphase_return:
+    ld      $s0,0($sp)
+    ld      $s1,8($sp)
+    ld      $s2,16($sp)
+    ld      $s3,24($sp)
+    ld      $s4,32($sp)
+    ld      $s5,40($sp)
+    ld      $s6,48($sp)
+    jr      $ra
+     addiu  $sp,$sp,64
+.Lphase_bound:
+    b       .Lphase_return
+     li     $v0,1
+#else
     jr      $ra
      move   $v0,$zero
+#endif
     .end index_order_work

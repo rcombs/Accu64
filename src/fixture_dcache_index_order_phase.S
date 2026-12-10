@@ -1,0 +1,3 @@
+#define ACCU64_INDEX_ORDER_PHASE
+#define index_order_work accu_dcache_index_order_phase_work
+#include "dcache_index_order_work.inc"
