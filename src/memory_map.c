@@ -144,10 +144,10 @@ bool accu_memory_map_select(unsigned id, uint32_t address)
         (id == ACCU_DCACHE_ZERO_FIRST_STORE && address == ACCU_KSEG1_DWELL_MODE) ||
         (id == ACCU_SP_CPU_ISSUER && address == ACCU_SP_READ_PHASE_MODE) ||
         (id == ACCU_RDRAM_MODE_MANUAL && address == ACCU_RDRAM_MODE_ROUTE) ||
-        (id == ACCU_RDP_SECOND_YIELD_PUBLICATION && address == ACCU_RDP_PUBLICATION_CADENCE) ||
         (id == RI_BANK_WITNESS && address == RI_BANK_PROGRESS_PROFILE) ||
         (id == ACCU_REFILL_STREAM && address == ACCU_REFILL_REFRESH_SCOPE) ||
-        (id == ACCU_RDP_RSP_OFFERS && rdp_offers_profile(address))) {
+        (id == ACCU_RDP_RSP_OFFERS && rdp_offers_profile(address)) ||
+        (id == ACCU_RDP_SECOND_YIELD_PUBLICATION && address <= ACCU_RDP_PUBLICATION_RASTER)) {
         selected_address = address;
         return true;
     }
@@ -171,7 +171,7 @@ bool accu_memory_map_select(unsigned id, uint32_t address)
     }
     for (unsigned i = 0; i < sizeof register_ranges / sizeof *register_ranges; ++i) {
         const struct register_range *range = &register_ranges[i];
-        if (range->id == id && address >= range->first && address < range->end && !(address & 3)) {
+        if (range->id == id && address - range->first < range->end - range->first && !(address & 3)) {
             if (id == MAP_RDRAM_WIDE_WRITE && !rdram_reserved_slot(address))
                 return false;
             selected_address = address;

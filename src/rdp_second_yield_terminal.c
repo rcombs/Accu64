@@ -14,8 +14,9 @@
 #include "memory_map.h"
 
 void accu_rdp_second_yield_cadence(struct accu_result *);
-__attribute__((section(".text.accu64.after_timing.rdp_publication_select")))
-static void publication_profile(struct accu_result *result)
+void accu_rdp_publication_select(struct accu_result *);
+__attribute__((noinline, section(".text.accu64.after_timing.rdp_publication_select")))
+void accu_rdp_publication_legacy(struct accu_result *result)
 {
     if (accu_memory_map_argument() == ACCU_RDP_PUBLICATION_CADENCE)
         accu_rdp_second_yield_cadence(result);
@@ -24,6 +25,6 @@ static void publication_profile(struct accu_result *result)
 }
 
 ACCU_TEST_TABLE(accu_rdp_second_yield_terminal_tests) = {
-    ACCU_ON_DEMAND(ACCU_RDP_SECOND_YIELD_PUBLICATION, "rdp.second-yield-publication", publication_profile),
+    ACCU_ON_DEMAND(ACCU_RDP_SECOND_YIELD_PUBLICATION, "rdp.second-yield-publication", accu_rdp_publication_select),
     {0},
 };
