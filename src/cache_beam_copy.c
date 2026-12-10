@@ -358,15 +358,15 @@ done:
     accu_exact(result, r->failed, 0);
 }
 
-void accu_cache_beam_first(struct accu_result *);
+void accu_cache_beam_first_profile(struct accu_result *, unsigned);
 
 void accu_cache_sustain_timing(struct accu_result *);
 
 BEAM_LATE(dispatch) void accu_cache_sustain(struct accu_result *result)
 {
     const uint32_t scope = accu_memory_map_argument();
-    if (scope == ACCU_CACHE_BEAM_FIRST)
-        accu_cache_beam_first(result);
+    if (scope >= ACCU_CACHE_BEAM_FIRST)
+        accu_cache_beam_first_profile(result, scope);
     else if (scope == ACCU_CACHE_BEAM_COPY || scope == ACCU_CACHE_BEAM_STORES)
         accu_cache_beam_copy(result, scope == ACCU_CACHE_BEAM_STORES);
     else

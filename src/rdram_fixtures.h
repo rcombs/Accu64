@@ -75,6 +75,7 @@ enum {
     ACCU_beam_first_other_OFFSET = 0x3b600, ACCU_beam_first_other_BYTES = 16,
     ACCU_beam_copy_dest_OFFSET = 0x3a700, ACCU_beam_copy_dest_BYTES = 32,
     ACCU_beam_store_trial_OFFSET = 0x3a800, ACCU_beam_store_trial_BYTES = 0x100,
+    ACCU_beam_gates_guard_OFFSET = 0x3a900, ACCU_beam_gates_guard_BYTES = 16,
     ACCU_ic_index_code_OFFSET = IC_INDEX_CODE_OFFSET, ACCU_ic_index_code_BYTES = IC_INDEX_CODE_BYTES,
     ACCU_ic_index_target_OFFSET = IC_INDEX_TARGET_OFFSET, ACCU_ic_index_target_BYTES = IC_INDEX_LINE * IC_INDEX_LINES,
     ACCU_fill4_OFFSET = 0, ACCU_fill4_BYTES = 0x9b000,
@@ -104,6 +105,7 @@ ACCU_SCRATCH_CHECK(beam_copy_dest, 32, 32);
 ACCU_SCRATCH_CHECK(beam_first_same, 16, 16);
 ACCU_SCRATCH_CHECK(beam_first_other, 16, 16);
 ACCU_SCRATCH_CHECK(beam_store_trial, 0x100, 32);
+ACCU_SCRATCH_CHECK(beam_gates_guard, 16, 16);
 ACCU_SCRATCH_CHECK(probe_packet, 0x40000, 16);
 ACCU_SCRATCH_BEFORE(cache_probe_scan, cache_probe_pcm);
 ACCU_SCRATCH_BEFORE(cache_probe_pcm, cache_probe_arena);
@@ -116,7 +118,8 @@ ACCU_SCRATCH_BEFORE(beam_copy_code, beam_copy_source);
 ACCU_SCRATCH_BEFORE(beam_copy_source, beam_first_same);
 ACCU_SCRATCH_BEFORE(beam_first_same, beam_copy_dest);
 ACCU_SCRATCH_BEFORE(beam_copy_dest, beam_store_trial);
-ACCU_SCRATCH_BEFORE(beam_store_trial, beam_first_other);
+ACCU_SCRATCH_BEFORE(beam_store_trial, beam_gates_guard);
+ACCU_SCRATCH_BEFORE(beam_gates_guard, beam_first_other);
 ACCU_SCRATCH_BEFORE(beam_first_other, probe_packet);
 ACCU_SCRATCH_BEFORE(fill4, probe_packet);
 

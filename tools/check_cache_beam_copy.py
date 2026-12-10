@@ -24,6 +24,11 @@ FIRST_ROW = struct.Struct(">45I")
 PREDECESSORS = ("vi", "cause", "same-near", "other-near", "same-aged", "other-aged")
 FIRST_ARMS = tuple(product((3008, 3120), ("cold", "resident"), ("lw", "sw"), PREDECESSORS))
 FIRST_ROWS = 2 * len(FIRST_ARMS)
+GATE_ROW = struct.Struct(">63I")
+VERTICAL_WINDOWS = ("closed", "passing")
+GATE_ARMS = tuple(product(("enabled", "paused"), (2928, 2952, 2976, 3000, 3024),
+                          ("lw", "sw"), ("cause", "same", "other")))
+GATE_ROWS = 4 * len(GATE_ARMS)
 FIRST_DEVICES = ("sp", "dp", "pi", "si")
 STORE_ARMS = tuple(product(("idle", "active"), (0, 8), ("cold", "resident"),
                            ("none", "first", "group")))
@@ -37,19 +42,25 @@ def decode(raw):
     if len(raw) < HEADER.size:
         raise ValueError("Incomplete beam-copy packet")
     magic, version, ready, failed, tv, completed, code, pcm, scan, pcm_errors, *vi = HEADER.unpack_from(raw)
-    if (magic, ready) != (MAGIC, 1) or version not in (9, 10, 11):
+    if (magic, ready) != (MAGIC, 1) or version not in (9, 10, 11, 12):
         raise ValueError("Unexpected beam-copy packet header")
     report = dict(version=version, sha256=sha256(raw).hexdigest(), completed=completed, failed=failed,
                   tv=tv, code=code, pcm=pcm, scan=scan, pcm_errors=pcm_errors,
                   vi=dict(zip(VI_NAMES, vi, strict=True)))
-    if version == 11:
+    if version == 12:
+        payload = HEADER.size + 4 * FIRST_CALIBRATION.size
+        if len(raw) != payload + GATE_ROWS * GATE_ROW.size or completed > GATE_ROWS:
+            raise ValueError("Unexpected beam gate packet size")
+        report["calibration"] = [decode_calibration(cal)
+                                 for cal in FIRST_CALIBRATION.iter_unpack(raw[HEADER.size:payload])]
+        report["rows"] = decode_gates(raw[payload:], report["calibration"])
+    elif version == 11:
         payload = HEADER.size + FIRST_CALIBRATION.size
         if len(raw) != payload + FIRST_ROWS * FIRST_ROW.size or completed > FIRST_ROWS:
             raise ValueError("Unexpected beam first-access packet size")
         cal = FIRST_CALIBRATION.unpack_from(raw, HEADER.size)
-        period = list(cal[8:10])
-        report["calibration"] = dict(begin=edge(cal[:4]), end=edge(cal[4:8]), period=period)
-        report["rows"] = decode_first(raw[payload:], period)
+        report["calibration"] = decode_calibration(cal)
+        report["rows"] = decode_first(raw[payload:], report["calibration"]["period"])
     else:
         total, layout = (ROWS, ROW) if version == 9 else (STORE_ROWS, STORE_ROW)
         if len(raw) != HEADER.size + total * layout.size or completed > total:
@@ -59,6 +70,30 @@ def decode(raw):
     return report
 
 
+def decode_calibration(words):
+    return dict(begin=edge(words[:4]), end=edge(words[4:8]), period=list(words[8:10]))
+
+
+def first_access(w):
+    launch = edge(w[8:12])
+    pre, demand, end = list(w[12:14]), list(w[15:17]), list(w[18:20])
+    durations = dict(pre=count_delta(pre[1], pre[0]), demand=count_delta(demand[1], demand[0]),
+                     pre_to_demand=count_delta(demand[0], pre[1]),
+                     end=count_delta(end[1], end[0]))
+    return dict(address=w[0], predecessor_address=w[1], planned_phase=w[2], lead=w[3],
+                timeout=w[4], write_value=w[5], tags=list(w[6:8]), launch=launch,
+                pre=pre, pre_value=w[14], demand=demand, value=w[17], end=end,
+                end_vi=w[20], opening=sound(w[21:28]), closing=sound(w[28:35]),
+                devices_before=dict(zip(FIRST_DEVICES, w[35:39], strict=True)),
+                devices_after=dict(zip(FIRST_DEVICES, w[39:43], strict=True)),
+                errors=w[43], failed=w[44], durations=durations)
+
+
+def projected_age(stamp, anchor, period):
+    lo, hi = relative(stamp, anchor)
+    return [lo - period[1], hi - period[0]]
+
+
 def decode_first(raw, period):
     rows = []
     for i, w in enumerate(FIRST_ROW.iter_unpack(raw)):
@@ -66,22 +101,94 @@ def decode_first(raw, period):
             continue
         visit, arm = divmod(i, len(FIRST_ARMS))
         phase, source_state, access, predecessor = FIRST_ARMS[arm]
-        launch = edge(w[8:12])
-        pre, demand, end = list(w[12:14]), list(w[15:17]), list(w[18:20])
-        from_launch = relative(demand[0], launch["count"])
-        issue_phase = [from_launch[0] - period[1], from_launch[1] - period[0]]
-        durations = dict(pre=count_delta(pre[1], pre[0]), demand=count_delta(demand[1], demand[0]),
-                         pre_to_demand=count_delta(demand[0], pre[1]),
-                         end=count_delta(end[1], end[0]))
-        rows.append(dict(visit=visit, arm=arm, phase=phase, source_state=source_state, access=access,
-                         predecessor=predecessor, address=w[0], predecessor_address=w[1],
-                         planned_phase=w[2], lead=w[3], timeout=w[4], write_value=w[5], tags=list(w[6:8]),
-                         launch=launch, pre=pre, pre_value=w[14], demand=demand, value=w[17], end=end,
-                         end_vi=w[20], opening=sound(w[21:28]), closing=sound(w[28:35]),
-                         devices_before=dict(zip(FIRST_DEVICES, w[35:39], strict=True)),
-                         devices_after=dict(zip(FIRST_DEVICES, w[39:43], strict=True)),
-                         errors=w[43], failed=w[44], issue_phase=issue_phase, durations=durations))
+        row = first_access(w)
+        row.update(visit=visit, arm=arm, phase=phase, source_state=source_state, access=access,
+                   predecessor=predecessor,
+                   issue_phase=projected_age(row["demand"][0], row["launch"]["count"], period))
+        rows.append(row)
     return rows
+
+
+def gate_ages(stamp, launch, next_edge, period):
+    if not launch["current"] or not next_edge["current"]:
+        return None
+    prior = projected_age(stamp, launch["count"], period)
+    lo, hi = relative(stamp, next_edge["count"])
+    after = [lo + period[0], hi + period[1]]
+    return dict(from_prior=prior, from_next=after, overlap=intersection([prior, after]))
+
+
+def decode_gates(raw, calibrations):
+    rows = []
+    for i, w in enumerate(GATE_ROW.iter_unpack(raw)):
+        if not w[62]:
+            continue
+        cohort, arm = divmod(i, len(GATE_ARMS))
+        visit, vertical = divmod(cohort, len(VERTICAL_WINDOWS))
+        refresh, phase, access, predecessor = GATE_ARMS[arm]
+        next_edge = edge(w[49:53])
+        period = calibrations[cohort]["period"]
+        row = first_access(w)
+        timings = dict(pre_issue=row["pre"][0], pre_return=row["pre"][1],
+                       demand_issue=row["demand"][0], demand_return=row["demand"][1])
+        ages = {key: gate_ages(stamp, row["launch"], next_edge, period)
+                for key, stamp in timings.items()}
+        row.update(visit=visit, arm=vertical * len(GATE_ARMS) + arm, sequence=w[62],
+                   vertical=VERTICAL_WINDOWS[vertical], refresh=refresh, phase=phase, access=access,
+                   predecessor=predecessor, entry=edge(w[45:49]), next_edge=next_edge,
+                   gate=list(w[53:55]), ri=dict(zip(("before", "during", "leave", "after"), w[55:59])),
+                   H_START=w[59], V_START=w[60], VI_CONTROL=w[61], ages=ages)
+        rows.append(row)
+    return rows
+
+
+def gate_match(rows, field):
+    bounds = [r["ages"][field]["overlap"] if r["ages"][field] else None for r in rows]
+    if any(bound is None for bound in bounds) or any(r["failed"] for r in rows):
+        return None
+    return intersection(bounds)
+
+
+GATE_KEYS = ("visit", "vertical", "refresh", "phase", "access", "predecessor")
+
+
+def compare_gate(a, b):
+    return dict(arms=[a["arm"], b["arm"]],
+                keys=[[r[k] for k in GATE_KEYS] for r in (a, b)],
+                pre_issue=gate_match((a, b), "pre_issue"),
+                demand_issue=gate_match((a, b), "demand_issue"),
+                failed=[a["failed"], b["failed"]],
+                signed={k: v - b["durations"][k] for k, v in a["durations"].items()})
+
+
+def gate_controls(rows):
+    lookup = {tuple(row[k] for k in GATE_KEYS): row for row in rows}
+    controls = {}
+    pairs = (("passing_minus_closed", 1, "passing", "closed"),
+             ("enabled_minus_paused", 2, "enabled", "paused"),
+             ("same_minus_other", 5, "same", "other"))
+    for name, axis, left, right in pairs:
+        controls[name] = []
+        for key, row in lookup.items():
+            if key[axis] == left and (control := lookup.get(key[:axis] + (right,) + key[axis + 1:])):
+                controls[name].append(compare_gate(row, control))
+    four_way = []
+    for (visit, vertical, refresh, phase, access, pre), row in lookup.items():
+        if (vertical, refresh) != ("passing", "enabled"):
+            continue
+        a = lookup.get((visit, "passing", "paused", phase, access, pre))
+        b = lookup.get((visit, "closed", "enabled", phase, access, pre))
+        c = lookup.get((visit, "closed", "paused", phase, access, pre))
+        if a and b and c:
+            group = (row, a, b, c)
+            four_way.append(dict(visit=visit, phase=phase, access=access, predecessor=pre,
+                                 arms=[r["arm"] for r in group],
+                                 pre_issue=gate_match(group, "pre_issue"),
+                                 demand_issue=gate_match(group, "demand_issue"),
+                                 signed={k: v - a["durations"][k] - b["durations"][k] + c["durations"][k]
+                                         for k, v in row["durations"].items()}))
+    controls["refresh_by_vertical"] = four_way
+    return controls
 
 
 def compare_first(a, b):
@@ -244,7 +351,10 @@ def main():
     args = p.parse_args()
     report = decode(args.packet.read_bytes())
     version = report["version"]
-    if version == 11:
+    if version == 12:
+        rows, comparator = GATE_ROWS, compare_gate
+        report["gate_controls"] = gate_controls(report["rows"])
+    elif version == 11:
         rows, comparator = FIRST_ROWS, compare_first
         report["first_controls"] = first_controls(report["rows"])
     elif version == 10:

@@ -18,7 +18,7 @@ def main(objdump, elf):
              "accu_cache_beam_copy_work_end", "measure_stores",
              "accu_cache_beam_store_work", "accu_cache_beam_store_work_end",
              "accu_cache_beam_store_first", "accu_cache_beam_store_group",
-             "measure_first", "accu_cache_beam_first_work", "accu_cache_beam_first_work_end",
+             "measure_first", "measure_gate", "accu_cache_beam_first_work", "accu_cache_beam_first_work_end",
              "accu_cache_beam_first_pre_slot", "accu_cache_beam_first_demand_slot")
     symbols = {}
     table = subprocess.check_output([objdump, "-t", elf], text=True)
@@ -26,7 +26,7 @@ def main(objdump, elf):
         parts = line.split()
         if len(parts) >= 4 and parts[-1] in names and "*UND*" not in parts:
             # Skip the synthetic overlay symbol when the function has a size.
-            if parts[-1] in ("measure_stores", "measure_first") and int(parts[-2], 16) == 0:
+            if parts[-1] in ("measure_stores", "measure_first", "measure_gate") and int(parts[-2], 16) == 0:
                 continue
             if parts[-1] in symbols:
                 raise SystemExit(f"Ambiguous #1362 layout symbol {parts[-1]}")
@@ -62,9 +62,10 @@ def main(objdump, elf):
                    ("accu_cache_beam_first_pre_slot", "accu_cache_beam_first_demand_slot"))
     if not start < pre < demand < end or end - start > 1024:
         raise SystemExit("Invalid #1362 first-access timing body")
-    measure, size = symbols["measure_first"]
-    if not size or not icache_indices(destination, end - start).isdisjoint(icache_indices(measure, size)):
-        raise SystemExit("#1362 first-access body overlaps its C caller")
+    for caller in ("measure_first", "measure_gate"):
+        measure, size = symbols[caller]
+        if not size or not icache_indices(destination, end - start).isdisjoint(icache_indices(measure, size)):
+            raise SystemExit(f"#1362 first-access body overlaps {caller}")
 
     address = destination
     start, end = (symbols[name][0] for name in ("accu_cache_beam_copy_work", "accu_cache_beam_copy_work_end"))

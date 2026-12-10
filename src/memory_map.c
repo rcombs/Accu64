@@ -133,7 +133,7 @@ bool accu_memory_map_select(unsigned id, uint32_t address)
 {
     if (!address ||
         (id == ACCU_SP_DMA_RESPONSE && address <= RESPONSE_ADDRESS_SWEEP) ||
-        (id == CACHE_VICTIM_SHORT && address <= ACCU_CACHE_BEAM_FIRST) ||
+        (id == CACHE_VICTIM_SHORT && address <= ACCU_CACHE_BEAM_GATES) ||
         (id == ACCU_INDEX_SPACING_ID && address <= ACCU_INDEX_SPACING_PUBLICATION_MODE) ||
         (id == ACCU_DCACHE_ZERO_FIRST_STORE && address == ACCU_KSEG1_DWELL_MODE) ||
         (id == ACCU_SP_CPU_ISSUER && address == ACCU_SP_READ_PHASE_MODE) ||
