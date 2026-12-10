@@ -1900,3 +1900,61 @@ USB wire SHA-256 `ae1d72955b2f178e67ef449d7b9537afab3aaa1c14cd25d81ca92bed9858ca
 USB text SHA-256 `bb0a3a44024dd8ad3218db7bac103e708e8041d479009440e2d85ed31fea6a85`.
 Mupen RAM packet SHA-256 `400ba8b90ba6461e54c71274460ceee0bb13ffd33b226fb4e9591e1e878e39b0`.
 ares RAM packet SHA-256 `cea70369668f61940fca8301127ea00b14556e7d3c76e298a797b69f25b58a55`.
+
+## Fixed-phase shaded raster service
+
+The scoped #1510 profile compares 16 and 240 shaded-Z command groups
+at 160×32 and 208×52 pixels with H_START closed or open. Both qualified direct
+NTSC SummerCart64 boots use an Expansion Pak, four neutral controllers,
+the same isolated 4 Kbit EEPROM seed and a 30-second power-off interval.
+The comparison uses one RDRAM list, the same 256-stride color and depth
+addresses `1DD820/1EE020`, VI origin `1FE800`, and mode `00552078`.
+The RSP remains halted and surface reads follow both completion taps.
+
+The four repeated scenes hold their command and render hashes across
+scanout. The shaded footprints covered 5,120 and 10,816 surface pixels.
+The passive ares ledger records 32 spans and 1,312 visited words on
+the narrow draws and 52 spans and 2,756 words on the wide draws.
+It counts 2,048 triangles. Its guest packet exactly matches the
+full-cost trial without the ledger.
+
+The signed open-minus-closed differences below are CP0 Count at the matched launch
+on the 190→192 transition. Absolute END-relative measurements,
+signed comparisons and post-terminal bounds retain the full apertures.
+
+| Footprint | Burst | Terminal CURRENT | Raw MI.DP |
+| --- | --- | ---: | ---: |
+| 160×32 | short | +31,089…+32,271 | +33,398…+34,570 |
+| 160×32 | sustained | +452,723…+455,056 | +455,032…+456,970 |
+| 208×52 | short | +58,353…+59,535 | +62,966…+64,140 |
+| 208×52 | sustained | +966,895…+968,464 | +971,512…+972,682 |
+
+The base-only ares trial puts the narrow sustained open raw DP
+within roughly 20,000 Count of SC64. Its corresponding closed arm
+is about 437,000 Count late. The full scanout charge increases the
+narrow sustained open-minus-closed raw-DP contrast by about
+96,000–98,000 Count over hardware. The wide sustained excess is
+about 188,000–190,000 Count in these two scored boots. Both the terminal and raw-DP
+contrasts show the residual. Baseline ares resolves no open/closed
+contrast above its sample brackets.
+
+The pinned Mupen64Plus replay completes the render witnesses and
+reaches terminal CURRENT far earlier. Its measured opening Count
+intervals end before the hardware intervals despite the same
+half-line. The packet retains these apertures and the host comparison
+marks them disjoint.
+
+The ares and Mupen references use lock
+`682ee47bed2d9e463396de5225e210a048b33f9012a9aee3aeb55d68116d79d4`.
+The archive retains both exact physical packets, the reference build
+receipts, both trial settings and the complete command census.
+The two earlier calibration boots capture an additional wide sustained
+closed timing at about 9.11 million Count to terminal CURRENT. The
+ROM bounds retain that observation together with the 9.17-million
+interval in the scored boots.
+
+The exact scored ROM is `597295ca3f8ea1b72629734f80460a3c88bff70aeb04fa5aa3070c4de2028108`. The archived physical packets are
+`4e3bea8a1bb5217e9d4d7918df1fdc882ff6fc2f2f4a0db829f7f04aea22a067`,
+`203b1554c49c19f21646534b0e9fa2b48139b79e580f05f0aa2fc5acc6ff8234`.
+The validation archive is at `Accu64Validation/runs/597295ca3f8ea1b72629734f80460a3c88bff70aeb04fa5aa3070c4de2028108/`.
+[Scoped fixture and decoder](../rdp.md#raster-service-across-draw-footprints-and-bursts)

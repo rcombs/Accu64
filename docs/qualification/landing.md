@@ -2,6 +2,25 @@
 
 [Qualification overview](../qualification.md) · [Test documentation](../development.md)
 
+## Scoped raster service by footprint and burst
+
+ROM `597295ca3f8ea1b72629734f80460a3c88bff70aeb04fa5aa3070c4de2028108` displayed
+`3d60e3d`, with source `50c052c` based on `759027b`,
+libdragon `e356bf3f56f7` and the empty default exclusion list.
+Cold startup, warm ALL and SHUFFLE 1 matched all 1,074 existing
+verdicts. The two cold boots each passed all 16 raster-service
+arms. The full-suite boot also passed the original 32-arm #1510
+scope and the 64-arm halfword-cadence scope.
+
+The prior #1510 overlay measurement bytes and addresses match
+main. Outside the scoped overlay, its original-width selector
+and displayed Git revision are the only loaded byte differences.
+The archive holds the two calibration builds, exact scored ROM
+and ELF, full transcripts and pinned native packets. Host checks
+ran 103 tests with three skips.
+
+[Raster timing and signed comparisons](rdp-raster.md#fixed-phase-shaded-raster-service)
+
 ## Recorded observations in the pass total
 
 Candidate `2027773` was rebased onto `0c8b597` and built with libdragon
