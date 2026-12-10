@@ -79,7 +79,8 @@ all: accu64.z64
 accu64.z64: LDFLAGS += -e accu64_boot_entry
 # Package with the SDK tools, then fill the legacy CIC-6102 header CRCs.
 # The SDK's default ROM recipe leaves these unused by libdragon IPL3.
-accu64.z64: build/accu64.elf build/test_overlays.bin build/pi_serial.dfs build/pi_cart_probe.bin tools/rom_crc.py Makefile $(N64_ROM_HEADER)
+accu64.z64: build/accu64.elf build/test_overlays.bin build/pi_serial.dfs build/pi_cart_probe.bin tools/rom_crc.py tools/check_refill_spacing_layout.py Makefile $(N64_ROM_HEADER)
+	python3 tools/check_refill_spacing_layout.py $(N64_OBJDUMP) $<
 	$(N64_OBJCOPY) $(foreach name,$(overlay_names),--remove-section=.accu64_overlay_$(name)) $< $<.resident
 	$(N64_SYM) $<.resident $<.sym
 	$(N64_STRIP) -s -o $<.stripped $<.resident

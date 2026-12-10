@@ -119,14 +119,6 @@ uint32_t accu_memory_map_argument(void)
     return selected_address;
 }
 
-static inline bool index_spacing_profile(uint32_t address)
-{
-    uint32_t index = address - ACCU_INDEX_SPACING_PHASE_MODE;
-    /* Keep the original two-instruction range test and resident layout. */
-    __asm__ ("" : "+r"(index));
-    return index <= ACCU_INDEX_SPACING_PUBLICATION_MODE - ACCU_INDEX_SPACING_PHASE_MODE;
-}
-
 static inline bool rdp_offers_profile(uint32_t address)
 {
     uint32_t index = address - ACCU_RDP_OFFERS_WIDE;
@@ -139,8 +131,8 @@ bool accu_memory_map_select(unsigned id, uint32_t address)
 {
     if (!address ||
         (id == ACCU_SP_DMA_RESPONSE && address == RESPONSE_ADDRESS_SPACING) ||
-        (id == CACHE_VICTIM_SHORT && address == ACCU_CACHE_SUSTAIN_PROFILE) ||
-        (id == ACCU_INDEX_SPACING_ID && index_spacing_profile(address)) ||
+        (id == CACHE_VICTIM_SHORT && address <= ACCU_CACHE_SUSTAIN_SPACING) ||
+        (id == ACCU_INDEX_SPACING_ID && address <= ACCU_INDEX_SPACING_PUBLICATION_MODE) ||
         (id == ACCU_DCACHE_ZERO_FIRST_STORE && address == ACCU_KSEG1_DWELL_MODE) ||
         (id == ACCU_SP_CPU_ISSUER && address == ACCU_SP_READ_PHASE_MODE) ||
         (id == ACCU_RDRAM_MODE_MANUAL && address == ACCU_RDRAM_MODE_ROUTE) ||
@@ -160,15 +152,6 @@ bool accu_memory_map_select(unsigned id, uint32_t address)
         }
         return false;
     }
-    if (id == MAP_RDRAM_HIGH_READ || id == MAP_RDRAM_HIGH_WRITE) {
-        for (unsigned i = 0; i < sizeof rdram_high_bases / sizeof *rdram_high_bases; ++i) {
-            if (address == rdram_high_bases[i]) {
-                selected_address = address;
-                return true;
-            }
-        }
-        return false;
-    }
     for (unsigned i = 0; i < sizeof register_ranges / sizeof *register_ranges; ++i) {
         const struct register_range *range = &register_ranges[i];
         if (range->id == id && address - range->first < range->end - range->first && !(address & 3)) {
@@ -177,6 +160,15 @@ bool accu_memory_map_select(unsigned id, uint32_t address)
             selected_address = address;
             return true;
         }
+    }
+    if (id == MAP_RDRAM_HIGH_READ || id == MAP_RDRAM_HIGH_WRITE) {
+        for (unsigned i = 0; i < sizeof rdram_high_bases / sizeof *rdram_high_bases; ++i) {
+            if (address == rdram_high_bases[i]) {
+                selected_address = address;
+                return true;
+            }
+        }
+        return false;
     }
     return false;
 }

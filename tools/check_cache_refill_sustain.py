@@ -22,21 +22,30 @@ GAPS = (37, 192)
 PHASES = range(5)
 AGED_PHASE = 4
 VERSION = 7
+SPACING_VERSION = 8
 ROW = struct.Struct(">65I")
+SPACING_ROW = struct.Struct(">68I")
 ARMS = tuple(product(BASES, HISTORIES, (False, True), GAPS, PHASES))
+ITERATIONS = (1, 17)
+SPACING_ARMS = tuple(product(BASES, ITERATIONS, (False, True), GAPS, PHASES))
 TIMINGS = ("first", "last", "prefix", "primary", "demand", "ordered", "through_order")
 
 
 def decode(raw):
-    if len(raw) != HEADER.size + 2 * len(ARMS) * ROW.size:
-        raise ValueError("Unexpected sustained refill packet size")
+    if len(raw) < HEADER.size:
+        raise ValueError("Incomplete sustained refill packet header")
     magic, version, ready, failed, tv, completed, code, pcm, scan, pcm_errors, *vi = HEADER.unpack_from(raw)
-    if (magic, version, ready) != (MAGIC, VERSION, 1) or completed > 2 * len(ARMS):
+    if (magic, ready) != (MAGIC, 1) or version not in (VERSION, SPACING_VERSION):
         raise ValueError("Unexpected sustained refill packet header")
+    spacing = version == SPACING_VERSION
+    arms, row = (SPACING_ARMS, SPACING_ROW) if spacing else (ARMS, ROW)
+    if completed > 2 * len(arms) or len(raw) != HEADER.size + 2 * len(arms) * row.size:
+        raise ValueError("Unexpected sustained refill packet size")
     rows = []
-    for index, words in enumerate(ROW.iter_unpack(raw[HEADER.size:])):
-        visit, arm = divmod(index, len(ARMS))
-        region, history, dirty, gap, phase = ARMS[arm]
+    for index, words in enumerate(row.iter_unpack(raw[HEADER.size:])):
+        visit, arm = divmod(index, len(arms))
+        region, mode_key, dirty, gap, phase = arms[arm]
+        history = "dirty" if spacing else mode_key
         launch, anchor = edge(words[1:5]), edge(words[5:9])
         submit = list(words[9:11])
         before, after = sound(words[11:18]), sound(words[18:25])
@@ -44,7 +53,7 @@ def decode(raw):
             "old incoming demand trigger deadline dirty hot prime_end issued primary_return demand_start "
             "demand_return incoming_data demand_data primary_before demand_before primary_after demand_after "
             "backing_before backing_after".split(), words[25:45], strict=True))
-        mode, lead, nominal, target, first, first_done, last, last_done, checksum, ordered, ordered_done = words[54:]
+        mode, lead, nominal, target, first, first_done, last, last_done, checksum, ordered, ordered_done = words[54:65]
         if index < completed and (mode, nominal, timed["dirty"]) != (HISTORIES.index(history), gap, dirty):
             raise ValueError(f"Unexpected arm key at {index}")
         issued = timed["issued"]
@@ -61,6 +70,22 @@ def decode(raw):
                          pcm_age=relative(issued, submit), prefix_age=count_delta(timed["issued"], last_done),
                          demand_age=count_delta(timed["demand_start"], timed["primary_return"]),
                          ordered_age=count_delta(ordered, timed["primary_return"])))
+        if spacing:
+            iterations, penultimate, penultimate_done = words[65:]
+            if index < completed and iterations != mode_key:
+                raise ValueError(f"Unexpected pause at arm {index}")
+            durations.update(penultimate=count_delta(penultimate_done, penultimate),
+                             final_return_to_issue=count_delta(last, penultimate_done),
+                             final_issue_to_issue=count_delta(last, penultimate))
+            rows[-1].update(iterations=iterations, penultimate=[penultimate, penultimate_done],
+                            first_phase=relative(first, anchor["count"]),
+                            penultimate_phase=relative(penultimate, anchor["count"]),
+                            last_phase=relative(last, anchor["count"]),
+                            demand_phase=relative(timed["demand_start"], anchor["count"]),
+                            first_pcm_age=relative(first, submit),
+                            slips=dict(first=count_delta(first, target),
+                                       primary=count_delta(issued, timed["trigger"]),
+                                       demand=count_delta(timed["demand_start"], timed["deadline"])))
     return dict(version=version, sha256=sha256(raw).hexdigest(), failed=failed, completed=completed, tv=tv,
                 code=code, pcm=pcm, scan=scan, pcm_errors=pcm_errors, vi=dict(zip(VI_NAMES, vi, strict=True)), rows=rows)
 
@@ -81,6 +106,10 @@ def matches(*rows):
 
 
 def analysis(capture, refs):
+    if any(ref["version"] != capture["version"] for ref in refs):
+        raise ValueError("References must use the same sustained refill packet version")
+    if capture["version"] == SPACING_VERSION:
+        return spacing_analysis(capture, refs)
     rows = capture["rows"]
     pairs, primary_pairs, interactions, references = [], [], [], {}
     lookup = {(r["visit"], r["region"], r["history"], r["dirty"], r["gap"], r["phase"]): r for r in rows}
@@ -133,6 +162,41 @@ def analysis(capture, refs):
                 dirty_interactions=interactions, references=references)
 
 
+def spacing_analysis(capture, refs):
+    def compare(a, b):
+        fields = ("first_phase", "penultimate_phase", "last_phase", "primary_phase", "demand_phase",
+                  "pcm_age", "first_pcm_age")
+        apertures = {field: intersection([a[field], b[field]]) for field in fields}
+        return dict(visit=a["visit"], region=a["region"], primary_dirty=a["dirty"], gap=a["gap"],
+                    iterations=a["iterations"], arms=[a["arm"], b["arm"]],
+                    phases=[a["phase"], b["phase"]], apertures=apertures,
+                    device_match=not ((a["failed"] | b["failed"]) & 15) and
+                    a["before"]["length"] == b["before"]["length"],
+                    prefix_ages=[a["prefix_age"], b["prefix_age"]],
+                    demand_ages=[a["demand_age"], b["demand_age"]], slips=[a["slips"], b["slips"]],
+                    signed={key: value - b["durations"][key] for key, value in a["durations"].items()})
+
+    def cohort(row):
+        return row["visit"], row["region"], row["dirty"], row["gap"]
+
+    rows = capture["rows"]
+    lookup = {(cohort(row), row["phase"]): row for row in rows if row["iterations"] == ITERATIONS[0]}
+    pairs = [compare(lookup[(cohort(row), row["phase"])], row) for row in rows
+             if row["iterations"] == ITERATIONS[1] and (cohort(row), row["phase"]) in lookup]
+    references = {}
+    for ref in refs:
+        groups = {}
+        for other in ref["rows"]:
+            key = (cohort(other), other["iterations"], other["phase"] == AGED_PHASE)
+            groups.setdefault(key, []).append(other)
+        references[ref["sha256"]] = [
+            compare(row, other)
+            for row in rows
+            for other in groups.get((cohort(row), row["iterations"], row["phase"] == AGED_PHASE), [])
+        ]
+    return dict(short_minus_spaced=pairs, references=references)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("packet", type=Path)
@@ -143,8 +207,9 @@ def main():
     report.update(analysis(report, [decode(path.read_bytes()) for path in args.reference]))
     if args.json:
         args.json.write_text(json.dumps(report, indent=2)+"\n")
-    print(f"{report['completed']}/{2*len(ARMS)} arms, ROM failure mask {report['failed']:#x}")
-    return bool(report["failed"] or report["completed"] != 2*len(ARMS))
+    arms = SPACING_ARMS if report["version"] == SPACING_VERSION else ARMS
+    print(f"{report['completed']}/{2*len(arms)} arms, ROM failure mask {report['failed']:#x}")
+    return bool(report["failed"] or report["completed"] != 2 * len(arms))
 
 
 if __name__ == "__main__":

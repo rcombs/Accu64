@@ -4,12 +4,25 @@
 
     .set noreorder
     .set noat
-    .text
+
+    .macro sustain_pause
+    addiu   $v0,$v1,-1
+991: bnez  $v0,991b
+     addiu  $v0,$v0,-1
+    .endm
+
+    .macro sustain_work name, spaced
     .balign 32
-    .globl accu_cache_sustain_work, accu_cache_sustain_work_end
-    .ent accu_cache_sustain_work
-accu_cache_sustain_work:
+    .globl \name, \name\()_end
+    .ent \name
+\name:
+    .if \spaced
+    addiu   $sp,$sp,-80
+    sd      $fp,64($sp)
+    sd      $gp,72($sp)
+    .else
     addiu   $sp,$sp,-64
+    .endif
     sd      $s0,0($sp)
     sd      $s1,8($sp)
     sd      $s2,16($sp)
@@ -26,6 +39,9 @@ accu_cache_sustain_work:
     lw      $t4,SHORT_DEADLINE($a0)
     lw      $s5,SUSTAIN_PREFIX_TARGET($a0)
     lw      $s7,SUSTAIN_HISTORY($a0)
+    .if \spaced
+    lw      $v1,SUSTAIN_PAUSE_ITERATIONS($a0)
+    .endif
     mfc0    $a2,$28
     mfc0    $a3,$29
 
@@ -75,11 +91,24 @@ accu_cache_sustain_work:
      nop
     short_read $s0,$s4,$s1,-16*SUSTAIN_LINES,$t1
     .set idx,-16*(SUSTAIN_LINES-1)
+    .if \spaced
+    .rept SUSTAIN_LINES-3
+    sustain_pause
+    lw      $t8,idx($t1)
+    addu    $s4,$s4,$t8
+    .set idx,idx+16
+    .endr
+    sustain_pause
+    short_read $fp,$t8,$gp,-32,$t1
+    addu    $s4,$s4,$t8
+    sustain_pause
+    .else
     .rept SUSTAIN_LINES-2
     lw      $t8,idx($t1)
     addu    $s4,$s4,$t8
     .set idx,idx+16
     .endr
+    .endif
     short_read $s2,$t8,$s3,-16,$t1
     addu    $s4,$s4,$t8
 
@@ -111,6 +140,10 @@ accu_cache_sustain_work:
     sw      $s4,SUSTAIN_SUM($a0)
     sw      $t6,SUSTAIN_ORDER_START($a0)
     sw      $s6,SUSTAIN_ORDER_RETURN($a0)
+    .if \spaced
+    sw      $fp,SUSTAIN_PENULT_START($a0)
+    sw      $gp,SUSTAIN_PENULT_RETURN($a0)
+    .endif
     sample_tag $t1,SHORT_PRIMARY_TAG_AFTER
     sample_tag $t2,SHORT_DEMAND_TAG_AFTER
     mtc0    $a2,$28
@@ -124,7 +157,21 @@ accu_cache_sustain_work:
     ld      $s2,16($sp)
     ld      $s1,8($sp)
     ld      $s0,0($sp)
+    .if \spaced
+    ld      $fp,64($sp)
+    ld      $gp,72($sp)
+    jr      $ra
+     addiu  $sp,$sp,80
+    .else
     jr      $ra
      addiu  $sp,$sp,64
-accu_cache_sustain_work_end:
-    .end accu_cache_sustain_work
+    .endif
+\name\()_end:
+    .end \name
+    .endm
+
+    .text
+    sustain_work accu_cache_sustain_work, 0
+
+    .section .text.accu64.after_timing.cache_refill_spacing_program,"ax",@progbits
+    sustain_work accu_cache_sustain_spacing_work, 1

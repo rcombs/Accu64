@@ -1,17 +1,23 @@
 #include "cache_probe_short.h"
 #include "cache_probe_sustain.h"
 #include "cache_victim.h"
+#include "memory_map.h"
 
 #include <libdragon.h>
 #include <string.h>
 
+#define beam_edge sustain_beam_edge
 #include "cache_probe_short_shared.inc"
+#undef beam_edge
 
 enum {
-    SUSTAIN_VERSION = 7, PRIMARY_AGE = 1536, HISTORIES = 3, PHASES = 5, AGED_PHASE = PHASES - 1, DEMAND_GAPS = 2,
+    SUSTAIN_VERSION = 7, SPACING_VERSION = 8,
+    PRIMARY_AGE = 1536, HISTORIES = 3, PAUSES = 2, PHASES = 5, AGED_PHASE = PHASES - 1, DEMAND_GAPS = 2,
     OLD = 0x180, INCOMING = 0x2180, DEMAND = 0x4300,
     HISTORY_CELLS = VICTIMS * PHASES * DEMAND_GAPS,
     CELL_COUNT = REGIONS * HISTORIES * HISTORY_CELLS,
+    SPACING_CELLS = REGIONS * PAUSES * HISTORY_CELLS,
+    SPACING_LEAD = 448, SPACING_AGED_LEAD = 160,
 };
 /* Admit each prefix early enough to meet the common primary deadline.
  * The aged dirty arm opens ten Count later to match the measured ages. */
@@ -19,6 +25,8 @@ static const unsigned prefix_lead[HISTORIES] = {22, 165, 290};
 static const unsigned aged_lead[HISTORIES] = {160, 160, 150};
 static const unsigned gaps[DEMAND_GAPS] = {37, 192};
 extern const uint8_t accu_cache_sustain_work[], accu_cache_sustain_work_end[];
+extern const uint8_t accu_cache_sustain_spacing_work[], accu_cache_sustain_spacing_work_end[];
+#define spacing_code ACCU_SCRATCH_ARRAY(cache_spacing_code, uint8_t)
 
 struct sustain_trial {
     struct trial trial;
@@ -27,11 +35,23 @@ struct sustain_trial {
     struct bracket ordered;
 };
 
+struct spacing_trial {
+    struct sustain_trial burst;
+    uint32_t iterations;
+    struct bracket penultimate;
+};
+
 _Static_assert(offsetof(struct sustain_trial, history) - offsetof(struct trial, timed) == SUSTAIN_HISTORY &&
                offsetof(struct sustain_trial, ordered.hi) - offsetof(struct trial, timed) == SUSTAIN_ORDER_RETURN &&
                sizeof(struct sustain_trial) == 260 &&
                sizeof(struct packet) + VISITS * CELL_COUNT * sizeof(struct sustain_trial) <= ACCU_probe_packet_BYTES,
                "Sustained refill packet and assembly layout");
+_Static_assert(offsetof(struct spacing_trial, iterations) - offsetof(struct trial, timed) == SUSTAIN_PAUSE_ITERATIONS &&
+               offsetof(struct spacing_trial, penultimate.lo) - offsetof(struct trial, timed) == SUSTAIN_PENULT_START &&
+               offsetof(struct spacing_trial, penultimate.hi) - offsetof(struct trial, timed) == SUSTAIN_PENULT_RETURN &&
+               sizeof(struct spacing_trial) == 272 &&
+               sizeof(struct packet) + VISITS * SPACING_CELLS * sizeof(struct spacing_trial) <= ACCU_probe_packet_BYTES,
+               "Refill spacing packet and assembly layout");
 _Static_assert((OLD & 0x1fff) == (INCOMING & 0x1fff) && (INCOMING & 0x1fff) != (DEMAND & 0x1fff) &&
                (OLD & 0x7ff) >= SUSTAIN_LINES * 16 && (INCOMING & 0x7ff) >= SUSTAIN_LINES * 16,
                "Prefix stays on both primary pages at distinct cache indices");
@@ -42,7 +62,8 @@ static uint32_t *workspace(uint32_t region, unsigned address, size_t bytes)
 }
 
 static uint32_t measure_burst(volatile struct sustain_trial *s, uint32_t region,
-                              bool dirty, uint32_t pcm, size_t length)
+                              bool dirty, uint32_t pcm, uint8_t *code, size_t length,
+                              volatile const struct spacing_trial *spaced)
 {
     uint32_t *const old_prefix = workspace(region, OLD - 16 * SUSTAIN_LINES, 16 * (SUSTAIN_LINES + 1));
     uint32_t *const incoming_prefix = workspace(region, INCOMING - 16 * SUSTAIN_LINES, 16 * (SUSTAIN_LINES + 1));
@@ -67,9 +88,9 @@ static uint32_t measure_burst(volatile struct sustain_trial *s, uint32_t region,
     p->demand = (uintptr_t)demand;
     p->dirty = dirty;
     for (size_t offset = 0; offset < length; offset += 32)
-        __asm__ volatile("cache 0x14,0(%0)" :: "r"(executable + offset) : "memory");
+        __asm__ volatile("cache 0x14,0(%0)" :: "r"(code + offset) : "memory");
 
-    if (!beam_edge(&t->launch, AUDIO_LINE))
+    if (!sustain_beam_edge(&t->launch, AUDIO_LINE))
         return BAD_VIDEO;
     t->submit.lo = TICKS_READ();
     ai[AI_ADDR] = pcm;
@@ -78,14 +99,14 @@ static uint32_t measure_burst(volatile struct sustain_trial *s, uint32_t region,
     t->submit.hi = TICKS_READ();
 
     unsigned failed = 0;
-    if (!beam_edge(&t->anchor, LINE)) {
+    if (!sustain_beam_edge(&t->anchor, LINE)) {
         failed |= BAD_VIDEO;
     } else {
         p->trigger = t->anchor.count.hi + PRIMARY_AGE;
         p->deadline = p->trigger + s->gap;
         s->prefix_target = p->trigger - s->lead;
         t->before = sample();
-        ((void (*)(volatile struct timing *))(uintptr_t)executable)(p);
+        ((void (*)(volatile struct timing *))(uintptr_t)code)(p);
         t->after = sample();
         devices(t->devices_after);
         if (!quiet(t->devices_after) || vi[9])
@@ -95,20 +116,37 @@ static uint32_t measure_burst(volatile struct sustain_trial *s, uint32_t region,
         if ((t->before.beam & 0x3fe) != LINE || (t->after.beam & 0x3fe) != LINE)
             failed |= BAD_VIDEO;
         const uint32_t age = p->issued - s->last_return;
-        const bool aged = s->lead - prefix_lead[s->history] >= 128;
         if (s->prefix_target - p->prime_end >= PRIMARY_AGE ||
             s->first_issue - s->prefix_target >= 16 || s->first_return - s->first_issue >= 128 ||
             s->last_issue - s->first_return >= 512 || s->last_return - s->last_issue >= 128 ||
-            (aged ? age < 128 || age >= 224 : age >= 64) || p->issued - p->trigger >= 24 ||
+            p->issued - p->trigger >= 24 ||
             p->primary_return - p->issued >= 128 || p->demand_start - p->deadline >= 32 ||
             p->demand_start - p->primary_return >= 256 || p->demand_return - p->demand_start >= 128 ||
             s->ordered.lo - p->demand_return >= 12 || s->ordered.hi - s->ordered.lo >= 128)
             failed |= BAD_TIMING;
         const uint32_t first = s->first_return - s->first_issue;
         const uint32_t last = s->last_return - s->last_issue;
-        if ((s->history == SUSTAIN_HOT && (first > 4 || last > 4)) ||
-            (s->history == SUSTAIN_DIRTY && last <= first))
-            failed |= BAD_TIMING;
+        if (spaced) {
+            const uint32_t pause = s->last_issue - spaced->penultimate.hi;
+            const uint32_t seventh = spaced->penultimate.hi - spaced->penultimate.lo;
+            const bool short_pause = spaced->iterations == SUSTAIN_SHORT_ITERATIONS;
+            /* The final return is phase sensitive. The close-spaced arm has
+             * a persistent late-refill increase with the whole body warm. */
+            if (spaced->penultimate.lo - s->first_return >= 512 ||
+                first < 21 || first > 25 ||
+                (short_pause ? seventh < 31 || seventh > 37 : seventh < 21 || seventh > 28) ||
+                last < 21 || last > 48 ||
+                (short_pause && last < first + 4) ||
+                pause < spaced->iterations + 1 || pause > spaced->iterations + 2 ||
+                age >= s->lead)
+                failed |= BAD_TIMING;
+        } else {
+            const bool aged = s->lead - prefix_lead[s->history] >= 128;
+            if ((aged ? age < 128 || age >= 224 : age >= 64) ||
+                (s->history == SUSTAIN_HOT && (first > 4 || last > 4)) ||
+                (s->history == SUSTAIN_DIRTY && last <= first))
+                failed |= BAD_TIMING;
+        }
 
         uint32_t sum = 0;
         for (unsigned line = 0; line < SUSTAIN_LINES; ++line) {
@@ -150,24 +188,30 @@ void accu_cache_sustain(struct accu_result *result)
     if (!accu_cache_probe_claim(result))
         return;
 
-    const size_t bytes = sizeof storage + VISITS * CELL_COUNT * sizeof(struct sustain_trial);
+    const bool spacing = accu_memory_map_argument() == ACCU_CACHE_SUSTAIN_SPACING;
+    uint8_t *const code = spacing ? spacing_code : executable;
+    const unsigned cells = spacing ? SPACING_CELLS : CELL_COUNT;
+    const size_t stride = spacing ? sizeof(struct spacing_trial) : sizeof(struct sustain_trial);
+    const size_t bytes = sizeof storage + VISITS * cells * stride;
     memset(&storage, 0, bytes);
     data_cache_hit_writeback_invalidate(&storage, bytes);
     volatile struct packet *const r = UncachedAddr(&storage);
     r->magic = MAGIC;
-    r->version = SUSTAIN_VERSION;
+    r->version = spacing ? SPACING_VERSION : SUSTAIN_VERSION;
     r->tv = get_tv_type();
-    r->code = (uintptr_t)executable;
+    r->code = (uintptr_t)code;
     r->pcm = PhysicalAddr(pcm_buffer + PCM_GUARD);
     r->scan = PhysicalAddr(scan_buffer);
-    const size_t length = (uintptr_t)accu_cache_sustain_work_end - (uintptr_t)accu_cache_sustain_work;
-    if (length > sizeof executable) {
+    const uint8_t *const work = spacing ? accu_cache_sustain_spacing_work : accu_cache_sustain_work;
+    const uint8_t *const end = spacing ? accu_cache_sustain_spacing_work_end : accu_cache_sustain_work_end;
+    const size_t length = (uintptr_t)end - (uintptr_t)work;
+    if (length > (spacing ? sizeof spacing_code : sizeof executable)) {
         r->failed = BAD_DEVICE;
         goto done;
     }
-    memcpy(executable, accu_cache_sustain_work, length);
-    data_cache_hit_writeback(executable, length);
-    inst_cache_hit_invalidate(executable, length);
+    memcpy(code, work, length);
+    data_cache_hit_writeback(code, length);
+    inst_cache_hit_invalidate(code, length);
 
     for (unsigned i = 0; i < sizeof scan_buffer / sizeof *scan_buffer; ++i)
         scan_buffer[i] = 0x294b;
@@ -190,9 +234,10 @@ void accu_cache_sustain(struct accu_result *result)
     }
     volatile struct sustain_trial *const rows = (volatile void *)r->trials;
     for (unsigned visit = 0; visit < VISITS; ++visit)
-        for (unsigned step = 0; step < CELL_COUNT; ++step) {
-            unsigned arm = visit ? CELL_COUNT - 1 - step : step;
-            volatile struct sustain_trial *const trial = &rows[visit * CELL_COUNT + arm];
+        for (unsigned step = 0; step < cells; ++step) {
+            const unsigned arm = visit ? cells - 1 - step : step;
+            volatile void *const row = (volatile uint8_t *)rows + (visit * cells + arm) * stride;
+            volatile struct sustain_trial *const trial = row;
             unsigned key = arm;
             const unsigned phase = key % PHASES;
             key /= PHASES;
@@ -200,15 +245,25 @@ void accu_cache_sustain(struct accu_result *result)
             key /= DEMAND_GAPS;
             const bool dirty = key % VICTIMS;
             key /= VICTIMS;
-            trial->history = key % HISTORIES;
-            const unsigned history = trial->history;
-            trial->lead = prefix_lead[history] + (phase == AGED_PHASE ? aged_lead[history] : 8 * phase);
-            trial->trial.failed = measure_burst(trial, bases[key / HISTORIES], dirty, r->pcm, length);
+            volatile struct spacing_trial *const spaced = spacing ? row : NULL;
+            unsigned region;
+            if (spacing) {
+                trial->history = SUSTAIN_DIRTY;
+                spaced->iterations = key % PAUSES ? SUSTAIN_SPACED_ITERATIONS : SUSTAIN_SHORT_ITERATIONS;
+                trial->lead = SPACING_LEAD + (phase == AGED_PHASE ? SPACING_AGED_LEAD : 8 * phase);
+                region = key / PAUSES;
+            } else {
+                const unsigned history = key % HISTORIES;
+                trial->history = history;
+                trial->lead = prefix_lead[history] + (phase == AGED_PHASE ? aged_lead[history] : 8 * phase);
+                region = key / HISTORIES;
+            }
+            trial->trial.failed = measure_burst(trial, bases[region], dirty, r->pcm, code, length, spaced);
             r->failed |= trial->trial.failed;
             r->completed++;
         }
 
-    for (unsigned visit = 0; visit < VISITS; ++visit)
+    for (unsigned visit = 0; !spacing && visit < VISITS; ++visit)
         for (unsigned region = 0; region < REGIONS; ++region)
             for (unsigned cell = 0; cell < HISTORY_CELLS; ++cell) {
                 const unsigned base = visit * CELL_COUNT + region * HISTORIES * HISTORY_CELLS + cell;

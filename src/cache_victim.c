@@ -60,7 +60,7 @@ void accu_cache_sustain(struct accu_result *);
 __attribute__((section(".text.accu64.after_timing.cache_refill_dispatch")))
 static void cache_short_profile(struct accu_result *result)
 {
-    if (accu_memory_map_argument() == ACCU_CACHE_SUSTAIN_PROFILE)
+    if (accu_memory_map_argument())
         accu_cache_sustain(result);
     else
         accu_cache_short(result);
