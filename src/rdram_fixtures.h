@@ -47,6 +47,7 @@ enum {
     ACCU_pending_wrap_trial_OFFSET = ACCU_PROBE_PACKET_OFFSET + 0x4800, ACCU_pending_wrap_trial_BYTES = 0x350,
     ACCU_pending_wrap_poll_OFFSET = ACCU_PROBE_PACKET_OFFSET + 0x52a0, ACCU_pending_wrap_poll_BYTES = 0xc0,
     ACCU_pending_wrap_code_OFFSET = ACCU_PENDING_WRAP_CODE_OFFSET, ACCU_pending_wrap_code_BYTES = 0x800,
+    ACCU_pending_wrap_cadence_OFFSET = ACCU_PROBE_PACKET_OFFSET + 0x6000, ACCU_pending_wrap_cadence_BYTES = 0x1f8,
     ACCU_pending_wrap_source_OFFSET = ACCU_PENDING_WRAP_SOURCE_OFFSET, ACCU_pending_wrap_source_BYTES = 16,
     ACCU_pending_wrap_snapshot_OFFSET = ACCU_PROBE_PACKET_OFFSET + 0x70d0, ACCU_pending_wrap_snapshot_BYTES = 32,
     ACCU_redirect_body_OFFSET = 0x200, ACCU_redirect_body_BYTES = 0x4a0,

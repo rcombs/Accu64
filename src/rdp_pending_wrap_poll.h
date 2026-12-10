@@ -24,8 +24,11 @@
 #define RPW_SNAPSHOT_MI 88
 #define RPW_STACK       92
 #define RPW_PREVIOUS    96
+#define RPW_TARGET_MI   132
 #define RPW_CURRENT     144
 #define RPW_POLL_BYTES  192
+#define RPW_TARGET_BIT  0x20
+#define RPW_TARGET_XOR  0x30
 
 #define RPW_CODE_BYTES  0x800
 #define RPW_ICACHE_LINE 32

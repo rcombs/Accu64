@@ -23,7 +23,7 @@
 1:
     .endm
 
-    .macro observer name,layout,step
+    .macro observer name,layout,step,cadence=0
     .globl \name
     .type \name,@object
 \name:
@@ -170,7 +170,19 @@
     lw      $v0,%lo(ACCU_SCRATCH_BASE + ACCU_PENDING_WRAP_SOURCE_OFFSET)($t9)
     xor     $v0,$v0,$t5
     sw      $v0,0($fp)
+    .if \cadence
+    /* Keep one MI store per pending slot. Both target witnesses share
+       a cache line, so changing the selected target adds no traffic. */
+    andi    $t9,$fp,RPW_TARGET_BIT
+    srl     $t9,$t9,3
+    addu    $t9,$t9,$s3
+    sw      $t5,RPW_TARGET_MI($t9)
+    .globl accu_rdp_pending_wrap_cadence_toggle
+accu_rdp_pending_wrap_cadence_toggle:
+    xori    $fp,$fp,RPW_TARGET_XOR
+    .else
     sw      $t5,RPW_SNAPSHOT_MI($s3)
+    .endif
     .endif
     /* Reserve fixed time for the first snapshot and any event records.
        Resume at the next planned slot instead of doing catch-up polls. */
@@ -191,6 +203,9 @@
     copy_state $a1,$s0,RPW_SETTLED
     sw      $s7,RPW_LAG($s3)
     .if \layout
+    .if \cadence
+    sw      $fp,RPW_SNAPSHOT($s3)
+    .endif
     ld      $fp,RPW_SAVED_FP($s3)
     .endif
     ld      $s0,0($s3)
@@ -209,3 +224,4 @@
 
     observer accu_rdp_pending_wrap_poll,0,RPW_STEP
     observer accu_rdp_pending_wrap_layout,1,RPW_LAYOUT_STEP
+    observer accu_rdp_pending_wrap_cadence,1,RPW_LAYOUT_STEP,1

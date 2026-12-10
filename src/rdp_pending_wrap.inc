@@ -4,6 +4,7 @@
 #include "probe_devices.h"
 #include "probe_capture.h"
 #include "probe_timing.h"
+#include "memory_map.h"
 #include "rdram_fixtures.h"
 #include "rdp_pending_wrap_poll.h"
 
@@ -65,6 +66,7 @@ struct poll_work {
     uint64_t saved_fp;
     uint32_t snapshot_mi, stack;
     _Alignas(32) struct state previous;
+    uint32_t target_mi[2];
     _Alignas(16) struct state current;
 };
 struct rdp_pending_wrap_report {
@@ -85,17 +87,22 @@ struct extended_report {
     struct rdp_pending_wrap_report base;
     struct cache_layout layout;
 };
+struct cadence_sample { uint32_t mi[2], value[2], stores, next_target; };
 #define packet (*(struct extended_report *)ACCU_SCRATCH(probe_packet))
 #define report packet.base
+#define cadence_samples ACCU_SCRATCH_ARRAY(pending_wrap_cadence, struct cadence_sample)
 
 enum pending_wrap_profile accu_pending_wrap_profile;
 
 ACCU_SCRATCH_CHECK(pending_wrap_trial, sizeof(struct trial), 16);
 ACCU_SCRATCH_CHECK(pending_wrap_poll, sizeof(struct poll_work), 32);
 ACCU_SCRATCH_CHECK(pending_wrap_code, RPW_CODE_BYTES, RPW_ICACHE_LINE);
+ACCU_SCRATCH_CHECK(pending_wrap_cadence, (1 + VISITS * MODES) * sizeof(struct cadence_sample), 16);
 ACCU_SCRATCH_CHECK(pending_wrap_source, 16, 16);
 ACCU_SCRATCH_CHECK(pending_wrap_snapshot, 32, 16);
 ACCU_SCRATCH_BEFORE(pending_wrap_code, pending_wrap_snapshot);
+ACCU_SCRATCH_BEFORE(pending_wrap_code, pending_wrap_cadence);
+ACCU_SCRATCH_BEFORE(pending_wrap_cadence, pending_wrap_snapshot);
 ACCU_SCRATCH_BEFORE(pending_wrap_snapshot, pending_wrap_source);
 ACCU_SCRATCH_BEFORE(pending_wrap_trial, pending_wrap_poll);
 ACCU_SCRATCH_BEFORE(pending_wrap_poll, pending_wrap_code);
@@ -110,6 +117,14 @@ _Static_assert(ACCU_pending_wrap_source_OFFSET % DCACHE_BYTES == 0x10d0 &&
                ACCU_pending_wrap_snapshot_OFFSET / 0x800 ==
                    (ACCU_pending_wrap_snapshot_OFFSET + ACCU_pending_wrap_snapshot_BYTES - 1) / 0x800,
                "Colliding index and same-page disjoint control");
+_Static_assert(((ACCU_pending_wrap_snapshot_OFFSET ^ (ACCU_pending_wrap_snapshot_OFFSET + 16)) == RPW_TARGET_XOR) &&
+               !(ACCU_pending_wrap_snapshot_OFFSET & RPW_TARGET_BIT) &&
+               ((ACCU_pending_wrap_snapshot_OFFSET + 16) & RPW_TARGET_BIT),
+               "Cadence target selection and MI witness index");
+_Static_assert(ACCU_pending_wrap_cadence_OFFSET % DCACHE_BYTES + sizeof cadence_samples <=
+                   ACCU_pending_wrap_trial_OFFSET % DCACHE_BYTES &&
+               sizeof packet + sizeof cadence_samples <= ACCU_pending_wrap_poll_OFFSET - ACCU_probe_packet_OFFSET,
+               "Cadence records avoid live indices and reuse the retired trial at export");
 _Static_assert((ACCU_probe_packet_OFFSET + offsetof(struct rdp_pending_wrap_report, warmup)) %
                    DCACHE_BYTES + sizeof(struct trial) <= ACCU_pending_wrap_trial_OFFSET % DCACHE_BYTES,
                "Warmup export must stay outside the live trial and poll cache indices");
@@ -132,6 +147,7 @@ _Static_assert(offsetof(struct poll_work, successor) == RPW_THRESHOLD &&
                offsetof(struct poll_work, snapshot_mi) == RPW_SNAPSHOT_MI &&
                offsetof(struct poll_work, stack) == RPW_STACK &&
                offsetof(struct poll_work, previous) == RPW_PREVIOUS &&
+               offsetof(struct poll_work, target_mi) == RPW_TARGET_MI &&
                offsetof(struct poll_work, current) == RPW_CURRENT && sizeof(struct poll_work) == RPW_POLL_BYTES,
                "Observer work offsets");
 _Static_assert(offsetof(struct rdp_pending_wrap_report, late) == 17056 &&
@@ -140,6 +156,8 @@ _Static_assert(offsetof(struct rdp_pending_wrap_report, late) == 17056 &&
 
 extern const uint32_t accu_rdp_pending_wrap_poll[RPW_CODE_BYTES / 4];
 extern const uint32_t accu_rdp_pending_wrap_layout[RPW_CODE_BYTES / 4];
+extern const uint32_t accu_rdp_pending_wrap_cadence[RPW_CODE_BYTES / 4];
+extern const uint32_t accu_rdp_pending_wrap_cadence_toggle[];
 typedef unsigned poll_runner(struct trial *, uint32_t epoch, unsigned first, struct poll_work *);
 
 static void sync_bus(void)
@@ -317,13 +335,18 @@ static bool sp_break(struct trial *r)
 
 static void install_observer(void)
 {
-    const uint32_t *const template = accu_pending_wrap_profile
-        ? accu_rdp_pending_wrap_layout : accu_rdp_pending_wrap_poll;
+    const uint32_t *const template = report.version == 5 ? accu_rdp_pending_wrap_cadence :
+        accu_pending_wrap_profile ? accu_rdp_pending_wrap_layout : accu_rdp_pending_wrap_poll;
     void *const code = ACCU_SCRATCH(pending_wrap_code);
     volatile uint32_t *words = UncachedAddr(code);
     data_cache_hit_writeback_invalidate(code, RPW_CODE_BYTES);
     for (unsigned i = 0; i < RPW_CODE_BYTES / 4; ++i)
         words[i] = template[i];
+    if (report.version == 5 && packet.layout.profile <= 2) {
+        const unsigned toggle = ((uintptr_t)accu_rdp_pending_wrap_cadence_toggle -
+                                 (uintptr_t)accu_rdp_pending_wrap_cadence) / sizeof(uint32_t);
+        words[toggle] &= 0xffff0000u;
+    }
     sync_bus();
     inst_cache_hit_invalidate(code, RPW_CODE_BYTES);
 }
@@ -594,10 +617,13 @@ static void setup_layout(void)
 {
     struct cache_layout *const layout = &packet.layout;
     memset(layout, 0, sizeof *layout);
-    layout->profile = accu_pending_wrap_profile;
+    layout->profile = report.version == 5 ? 1 + (accu_memory_map_argument() - ACCU_WRAP_CADENCE_FIRST) / 4 :
+                       accu_pending_wrap_profile;
+    if (report.version == 5)
+        memset(cadence_samples, 0, sizeof cadence_samples);
     layout->source = (uint32_t)ACCU_SCRATCH(pending_wrap_source);
     layout->snapshot = (uint32_t)ACCU_SCRATCH(pending_wrap_snapshot) +
-        (accu_pending_wrap_profile == PENDING_WRAP_DISJOINT ? 16 : 0);
+        (((layout->profile - 1) & 1) * 16);
     layout->tag = LAYOUT_TAG;
     layout->entry_ai_control = ai[2];
     layout->ri_refresh_before = *(volatile uint32_t *)0xa4700010u;
@@ -621,11 +647,57 @@ static void prepare_layout_sample(void)
     poll->snapshot = packet.layout.snapshot;
     poll->snapshot_mi = 0xffffffffu;
     poll->stack = 0;
+    if (report.version == 5) {
+        poll->samples = 0;
+        poll->target_mi[0] = UINT32_MAX;
+        poll->target_mi[1] = UINT32_MAX;
+    }
+}
+
+__attribute__((noinline, section(".text.accu64.after_timing.pending_wrap")))
+static void retain_cadence_sample(unsigned sequence)
+{
+    struct cache_layout *const layout = &packet.layout;
+    const struct poll_work *const poll = (void *)ACCU_SCRATCH(pending_wrap_poll);
+    const struct trial *const work = (void *)ACCU_SCRATCH(pending_wrap_trial);
+    uint32_t *const snapshot = (void *)ACCU_SCRATCH(pending_wrap_snapshot);
+    const volatile uint32_t *const source = UncachedAddr(ACCU_SCRATCH(pending_wrap_source));
+    const volatile uint32_t *const observed = UncachedAddr(snapshot);
+    data_cache_hit_writeback(snapshot, ACCU_pending_wrap_snapshot_BYTES);
+    sync_bus();
+    const unsigned first = (layout->profile - 1) & 1;
+    const bool alternate = layout->profile >= 3;
+    const unsigned stores = poll->samples ? poll->samples - !!work->completed : 0;
+    const unsigned last = first ^ (alternate && stores && !(stores & 1));
+    const struct cadence_sample cadence = {
+        {poll->target_mi[0], poll->target_mi[1]}, {observed[0], observed[4]}, stores, poll->snapshot,
+    };
+    cadence_samples[sequence] = cadence;
+    const struct cache_sample sample = {cadence.mi[last], cadence.value[last], poll->stack};
+    layout->sample[sequence] = sample;
+    bool good = stores && cadence.next_target == (layout->snapshot ^ (alternate && (stores & 1) ? RPW_TARGET_XOR : 0)) &&
+                sample.stack == layout->sample[0].stack && sample.stack >= 0x80000000u &&
+                sample.stack < 0x80800000u && !(sample.stack & 7u);
+    for (unsigned target = 0; target < 2; ++target) {
+        const bool written = stores && (target == first || (alternate && stores > 1));
+        good &= written ? cadence.mi[target] != UINT32_MAX && cadence.value[target] == (LAYOUT_TAG ^ cadence.mi[target]) :
+                          cadence.mi[target] == UINT32_MAX && cadence.value[target] == LAYOUT_GUARD;
+    }
+    for (unsigned i = 0; i < ACCU_pending_wrap_source_BYTES / 4; ++i)
+        good &= source[i] == (i ? LAYOUT_GUARD : LAYOUT_TAG);
+    for (unsigned i = 0; i < ACCU_pending_wrap_snapshot_BYTES / 4; ++i)
+        if (i & 3)
+            good &= observed[i] == LAYOUT_GUARD;
+    layout->errors += !good;
 }
 
 __attribute__((noinline, section(".text.accu64.after_timing.pending_wrap")))
 static void retain_layout_sample(unsigned sequence)
 {
+    if (report.version == 5) {
+        retain_cadence_sample(sequence);
+        return;
+    }
     struct cache_layout *const layout = &packet.layout;
     const struct poll_work *const poll = (void *)ACCU_SCRATCH(pending_wrap_poll);
     const uint32_t *const source = (void *)ACCU_SCRATCH(pending_wrap_source);
@@ -655,11 +727,12 @@ static void test(struct accu_result *result, bool late)
     }
     if (!accu_probe_claim_rdp_sp_video(result))
         return;
-    const bool layout = !late && accu_pending_wrap_profile != PENDING_WRAP_DEFAULT;
+    const bool cadence = !late && accu_memory_map_argument() != 0;
+    const bool layout = !late && (cadence || accu_pending_wrap_profile != PENDING_WRAP_DEFAULT);
     FIXTURE_CLEAR(PROBE_WORKSPACE);
     memset(&report, 0, offsetof(struct rdp_pending_wrap_report, warmup));
     report.magic = MAGIC;
-    report.version = layout ? 4 : 3;
+    report.version = cadence ? 5 : layout ? 4 : 3;
     report.late = late;
     report.tv = get_tv_type();
     report.visits = VISITS;
@@ -732,7 +805,13 @@ static void test(struct accu_result *result, bool late)
     report.ready = 1;
     if (layout)
         packet.layout.ri_refresh_after = *(volatile uint32_t *)0xa4700010u;
-    const size_t bytes = layout ? sizeof packet : sizeof report;
+    size_t bytes = layout ? sizeof packet : sizeof report;
+    if (cadence) {
+        /* The fixed trial is dead after retain_warmup / the numbered
+         * copies. Reuse it as the contiguous USB extension only now. */
+        memcpy(ACCU_SCRATCH(probe_packet) + bytes, cadence_samples, sizeof cadence_samples);
+        bytes += sizeof cadence_samples;
+    }
     data_cache_hit_writeback(&packet, bytes);
     accu_probe_capture(late ? ACCU_RDP_PENDING_WRAP_LATE : ACCU_RDP_PENDING_WRAP, &packet, bytes);
     unsigned failed = report.setup;

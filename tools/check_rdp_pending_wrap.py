@@ -25,6 +25,10 @@ WARMUP_SIZE = SCORED_SIZE + ROW.size
 LAYOUT_HEADER = struct.Struct(">8I")
 LAYOUT_SAMPLE = struct.Struct(">3I")
 LAYOUT_SIZE = WARMUP_SIZE + LAYOUT_HEADER.size + (1 + VISITS * len(MODES)) * LAYOUT_SAMPLE.size
+CADENCE_SAMPLE = struct.Struct(">6I")
+CADENCE_SIZE = LAYOUT_SIZE + (1 + VISITS * len(MODES)) * CADENCE_SAMPLE.size
+CADENCE_PROFILES = ("fixed_conflict", "fixed_disjoint", "conflict_first", "disjoint_first")
+CADENCE_GUARD = 0x650d716d
 POLL_STEP = 192
 LAYOUT_POLL_STEP = 256
 
@@ -76,7 +80,7 @@ def read_trial(r, old_start):
 
 
 def decode(raw):
-    sizes = {1: SIZE, 2: SCORED_SIZE, 3: WARMUP_SIZE, 4: LAYOUT_SIZE}
+    sizes = {1: SIZE, 2: SCORED_SIZE, 3: WARMUP_SIZE, 4: LAYOUT_SIZE, 5: CADENCE_SIZE}
     if len(raw) not in sizes.values():
         raise ValueError(f"Invalid post-yield wrap packet size ({len(raw)} bytes)")
     h = HEADER.unpack_from(raw)
@@ -118,19 +122,33 @@ def decode(raw):
             result["warmup"] = read_trial(warmup, h[8])
         else:
             raise ValueError("Invalid drained-wrap warmup record")
-    if h[1] == 4:
+    if h[1] >= 4:
         profile, source, snapshot, tag, errors, ai_control, ri_before, ri_after = LAYOUT_HEADER.unpack_from(
             raw, WARMUP_SIZE)
-        if profile not in (1, 2) or late or snapshot != 0x802670d0 + (profile - 1) * 16 or source != 0x802690d0:
+        names = CADENCE_PROFILES if h[1] == 5 else ("conflict", "disjoint")
+        if (not 1 <= profile <= len(names) or late or snapshot != 0x802670d0 + ((profile - 1) & 1) * 16
+                or source != 0x802690d0):
             raise ValueError("Invalid cache observer placement")
         samples = [dict(zip(("mi", "snapshot_word", "stack"), sample, strict=True)) for sample in
-                   LAYOUT_SAMPLE.iter_unpack(raw[WARMUP_SIZE + LAYOUT_HEADER.size:])]
+                   LAYOUT_SAMPLE.iter_unpack(raw[WARMUP_SIZE + LAYOUT_HEADER.size:LAYOUT_SIZE])]
         for row in runs:
             row["cache_sample"] = samples[row["sequence"]]
-        result["cache_layout"] = dict(profile=("conflict" if profile == 1 else "disjoint"), source=source,
+        result["cache_layout"] = dict(profile=names[profile - 1], source=source,
                                       snapshot=snapshot, source_index=source & 0x1ff0,
                                       snapshot_index=snapshot & 0x1ff0, tag=tag, errors=errors,
                                       ai_control=ai_control, ri_refresh=[ri_before, ri_after], warmup=samples[0])
+        if h[1] == 5:
+            first, alternating = (profile - 1) & 1, profile >= 3
+            cadence = []
+            for mi_c, mi_d, word_c, word_d, stores, next_target in CADENCE_SAMPLE.iter_unpack(raw[LAYOUT_SIZE:]):
+                counts = [0, 0]
+                counts[first] = (stores + 1) // 2 if alternating else stores
+                counts[1 - first] = stores // 2 if alternating else 0
+                cadence.append(dict(mi=[mi_c, mi_d], words=[word_c, word_d], stores=stores,
+                                    stores_by_target=counts, next_target=next_target))
+            for row in runs:
+                row["cadence"] = cadence[row["sequence"]]
+            result["cache_layout"].update(alternating=alternating, cadence_warmup=cadence[0])
     return result
 
 
@@ -142,6 +160,20 @@ def functional(data):
     step = LAYOUT_POLL_STEP if layout else POLL_STEP
     if layout and layout["errors"]:
         errors.append(f'{layout["errors"]} snapshot tag, cache guard or stack checks failed')
+    if data["version"] == 5:
+        def check_sample(cadence, expected_stores):
+            writes = cadence["stores_by_target"]
+            expected_next = layout["snapshot"] ^ (0x30 if layout["alternating"] and expected_stores & 1 else 0)
+            return (cadence["stores"] == expected_stores and cadence["next_target"] == expected_next
+                    and all(word == (layout["tag"] ^ mi if n else CADENCE_GUARD)
+                            and (mi != 0xffffffff if n else mi == 0xffffffff)
+                            for word, mi, n in zip(cadence["words"], cadence["mi"], writes, strict=True)))
+
+        samples = [(f'visit {r["visit"]} {r["mode"]}', r["cadence"], r["poll"]["samples"] - 1)
+                   for r in data["trials"] if r["completed"]]
+        for label, cadence, stores in samples:
+            if not check_sample(cadence, stores):
+                errors.append(f"{label}: cadence store count, final target or both target tags")
     base, low = data["old_start"], data["lower"]
     for row in data["trials"]:
         mode, visit = row["mode"], row["visit"]
@@ -268,11 +300,9 @@ def compare(data, references):
     return comparison
 
 
-def compare_cache_layout(data, reference):
-    if functional(data) or functional(reference):
+def compare_cache_pair(conflict, disjoint, names=("conflict", "disjoint")):
+    if functional(conflict) or functional(disjoint):
         raise ValueError("Both cache profiles must pass their fixture checks")
-    profiles = {item["cache_layout"]["profile"]: item for item in (data, reference)}
-    conflict, disjoint = profiles["conflict"], profiles["disjoint"]
     first, second = conflict["cache_layout"], disjoint["cache_layout"]
     def idle_device_state(report):
         ready = dict(report["device_entry"])
@@ -303,21 +333,28 @@ def compare_cache_layout(data, reference):
         eligible = (matching_device_entry and matching_stack and same_ai_control and matching_refresh and
                     matching_state and matching_commands and launch[0] <= launch[1])
         observed, baseline = timing(row), timing(control)
+        signed = {name: diff(bounds, baseline[name])
+                  for name, bounds in observed.items() if eligible and bounds and baseline[name]}
         output.append(dict(visit=row["visit"], mode=row["mode"], eligible=eligible,
                            exact_cut=projection(c, exact=True) == projection(d, exact=True),
                            matching_state=matching_state, matching_commands=matching_commands,
-                           write_apertures={key: dict(zip(("conflict", "disjoint"), cut, strict=True))
+                           write_apertures={key: dict(zip(names, cut, strict=True))
                                             for key, cut in writes.items()},
                            write_intersections={key: [lo, hi] if lo <= hi else None
                                                 for key, (lo, hi) in openings.items()},
-                           conflict=observed, disjoint=baseline,
-                           signed_conflict_minus_disjoint={
-                               name: diff(bounds, baseline[name])
-                               for name, bounds in observed.items() if eligible and bounds and baseline[name]}))
+                           **dict(zip(names, (observed, baseline), strict=True)),
+                           **{f"signed_{names[0]}_minus_{names[1]}": signed}))
+        if conflict["version"] == 5:
+            output[-1]["cadence"] = dict(zip(names, (row["cadence"], control["cadence"]), strict=True))
     return dict(matching_device_entry=matching_device_entry,
                 exact_device_entry=conflict["device_entry"] == disjoint["device_entry"],
                 matching_stack=matching_stack,
                 same_ai_control=same_ai_control, matching_refresh=matching_refresh, arms=output)
+
+
+def compare_cache_layout(data, reference):
+    profiles = {item["cache_layout"]["profile"]: item for item in (data, reference)}
+    return compare_cache_pair(profiles["conflict"], profiles["disjoint"])
 
 
 def main():
@@ -327,6 +364,8 @@ def main():
     cli.add_argument("--check", action="store_true", help="score historical version 1 packets")
     cli.add_argument("--reference", type=Path, action="append", default=[])
     cli.add_argument("--cache-control", type=Path, help="pair with the reciprocal version 4 profile")
+    cli.add_argument("--cadence-control", action="append", type=Path, default=[],
+                     help="compare with a matching version 5 snapshot schedule")
     args = cli.parse_args()
     data = decode(args.packet.read_bytes())
     if args.check and data["version"] != 1:
@@ -340,10 +379,20 @@ def main():
         report["comparison"] = compare(data, [decode(r.read_bytes()) for r in args.reference])
     if args.cache_control:
         other = decode(args.cache_control.read_bytes())
-        if (not data.get("cache_layout") or not other.get("cache_layout") or
+        if (data["version"] != 4 or other["version"] != 4 or
                 data["cache_layout"]["profile"] == other["cache_layout"]["profile"]):
             cli.error("Pair one conflict and one disjoint version 4 packet")
         report["cache_comparison"] = compare_cache_layout(data, other)
+    if args.cadence_control:
+        report["cadence_comparisons"] = {}
+        for path in args.cadence_control:
+            other = decode(path.read_bytes())
+            if data["version"] != 5 or other["version"] != 5:
+                cli.error("Cadence comparisons require two version 5 packets")
+            names = data["cache_layout"]["profile"], other["cache_layout"]["profile"]
+            if names[0] == names[1]:
+                cli.error("Cadence comparison requires two different snapshot schedules")
+            report["cadence_comparisons"][names[1]] = compare_cache_pair(data, other, names)
     if "cache_layout" in data:
         report["cache_layout"] = data["cache_layout"]
     if not args.summary:
