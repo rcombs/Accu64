@@ -2,6 +2,27 @@
 
 [Qualification overview](../qualification.md) · [Test documentation](../development.md)
 
+## Intermediate SP DMA address spacing
+
+The qualified ROM displays `1371c5c` and has SHA-256
+`8a80507243a7797c28aad7b4705ead8f2ba18439c53396ab12ba8cd0bb48531f`.
+It uses libdragon `e356bf3f56f7` and an empty build-time exclusion
+list. The original NTSC console had an Expansion Pak, direct
+SummerCart64 boot, four neutral 900-cycle controller ports and a
+separate 4 Kbit EEPROM seed.
+
+The cold startup, two warm `ALL` rounds and three shuffled rounds
+matched all 1,074 default outcomes by ID. There were no failures or
+unexpected skips. The three post-suite #1508 scopes passed 672 legacy,
+152 endpoint and 280 intermediate arms. An independent cold scope
+passed all 280 intermediate arms. Its 152 endpoint values matched the
+original console packet for ROM `2f0ae360`. The linker and ELF
+comparison retain the legacy 3,760-byte response body, the spacing
+RSP image, the timed CPU release body and all 48 unrelated overlays.
+Host checks ran 103 tests with three skips.
+
+[Hardware and selected reference replays](rsp-dma.md#intermediate-address-write-spacing)
+
 ## Scoped raster service by footprint and burst
 
 ROM `597295ca3f8ea1b72629734f80460a3c88bff70aeb04fa5aa3070c4de2028108` displayed

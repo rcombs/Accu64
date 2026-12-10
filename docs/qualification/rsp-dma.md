@@ -836,6 +836,63 @@ layout checks are in
 
 [Fixture and decoder](../rsp.md#paired-address-write-spacing)
 
+## Intermediate address-write spacing
+
+The qualified ROM `8a80507243a7797c28aad7b4705ead8f2ba18439c53396ab12ba8cd0bb48531f`
+displays `1371c5c` and uses libdragon `e356bf3f56f7`. The NTSC N64
+used an Expansion Pak, direct SummerCart64 cold boot, a dedicated
+4 Kbit EEPROM seed and four neutral ports at the 900-cycle setting.
+
+Both cold scouts and the scored cold scope returned BUSY one at both
+RSP taps in each schedule and VI mode. The first DRAM_ADDR and RD_LEN
+taps returned `1E0000/000` for adjacent writes and `1E0088/FF8` with
+1, 2, 4 or 269 intervening instructions. The second tap returned
+`1E0000/000` throughout. Thus one inserted NOP reaches the prior-register
+outcome observed with the long gap, for this descriptor and launch.
+
+In the scored cold packet, all ten disabled-VI taps at slot 16 returned
+the copied word `76A92D10`. All ten live-blank taps at the same slot
+still returned the old word `A2DF90C4`. The live-blank words stayed old
+through slot 18 and all slot-24 reads returned the copied word. The two
+scouts had both values at disabled-VI slots 17 and 18 for the one-NOP
+arm. A stricter scout also had an old slot-18 word for the four-NOP arm
+with the final cursors, payload and guards intact. The ROM retains the
+observed transition at disabled-VI slots 17 and 18. Each tap comes from
+its own release, and the Count aperture does not resolve a common
+subcycle across those visits.
+
+Both qualification boots passed all 280 arms. Their only sampled-word
+difference was the disabled-VI slot-18 transition in the long-gap arm.
+The first release brackets
+span +162…+165 Count from the stopped-VI anchor and +162…+198 from the
+live-blank half-line bracket. All 224 adjacent-versus-spaced bracket
+pairs intersect. The original 1,376-byte RSP image and 96-byte CPU
+release body match `main`. The unchanged legacy #1508 code starts at
+`80080030`. The linker bounds the full overlay to a single 16 KiB CPU
+instruction-cache index span. Build and archive checks verify the offer,
+observer and BREAK PCs and the patchable NOPs.
+
+The exact lock
+`682ee47bed2d9e463396de5225e210a048b33f9012a9aee3aeb55d68116d79d4`
+selects ares `7953c7d` and Mupen64Plus `798753aa` with paraLLEl-RSP
+and Angrylion. Each passes 86/280. The detached ares prior-register
+and live-blank delay options pass 238/280. They return the staged
+registers on all eight first DRAM_ADDR and RD_LEN taps with one NOP.
+They match those registers with two and four NOPs and the long gap.
+The detached option publishes data early at slot 15 with VI disabled
+and at slots 17 and 18 with live blank VI. The one-NOP live-blank
+arm also publishes early at slot 16. All 280 release brackets
+intersect the scored cold reference for each emulator packet.
+
+The scoped cold and post-suite packet SHA-256 values are
+`370e3d3bd3d9337281f0ce427885d162a58c1b50eb70c72f72a9509d4ff2c7fa` and
+`690315c7ead5ea2fc2cb1de718b2fd2c708be17817b82e506b892002e3871deb`.
+The exact ROMs, independent packets, signed brackets, build identities
+and layout checks are in
+`Accu64Validation/runs/8a80507243a7797c28aad7b4705ead8f2ba18439c53396ab12ba8cd0bb48531f/`.
+
+[Fixture and decoder](../rsp.md#paired-address-write-spacing)
+
 ## Queued SP DMA address rewrites
 
 Two independent cold NTSC N64 boots with an Expansion Pak and
