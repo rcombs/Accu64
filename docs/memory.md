@@ -1316,6 +1316,11 @@ One observer leaves PI enabled in MI and holds CPU delivery
 while polling raw MI.PI. It brackets the PI_WR_LEN store and
 the first raw assertion, then records PI_STATUS, Cause,
 the CPU unmask request, and entry to the libdragon callback.
+The assembly poll keeps the MI.PI load and both Count reads in one
+32-byte-aligned instruction-cache line. A PI callback from the preceding
+transfer can evict the line before polling starts. The closing Count read
+executes before the loop branches, so fetching the exit line cannot delay the
+stamp. The assembler checks the loop size.
 The SDK acknowledges PI before this callback. The callback
 posts a single software token and the foreground takes it.
 The packet keeps the callback, post and receipt timestamps

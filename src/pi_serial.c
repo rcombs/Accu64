@@ -289,24 +289,25 @@ static void prepare_buffer(uint16_t *buffer)
     data_cache_hit_writeback_invalidate(buffer, sizeof destination);
 }
 
+extern uint32_t accu_pi_raw_irq(const volatile uint32_t *pending_reg, uint32_t last_clear,
+                                uint32_t last_count, struct bracket *stamp);
+
 static void watch_raw(struct transfer *block)
 {
-    uint32_t last_clear = block->issue.lo;
-    do {
-        const uint32_t before = elapsed();
-        const uint32_t pending = *mi;
-        if (pending & MI_PI) {
-            block->raw = (struct bracket){last_clear, elapsed()};
-            block->raw_mi = pending;
-            block->raw_status = pi[REG_STATUS];
-            block->raw_cause = cpu_cause();
-            if ((block->raw_status & 15) != PI_IRQ)
-                block->failed |= BAD_IRQ;
-            return;
-        }
-        last_clear = before;
-    } while (last_clear - block->issue.lo < LIMIT);
-    block->failed |= BAD_IRQ;
+    const uint32_t start = epoch;
+    const uint32_t issue = start + block->issue.lo;
+    struct bracket stamp;
+    const uint32_t pending = accu_pi_raw_irq(mi, issue, issue + LIMIT - 1, &stamp);
+    if (!pending) {
+        block->failed |= BAD_IRQ;
+        return;
+    }
+    block->raw = (struct bracket){stamp.lo - start, stamp.hi - start};
+    block->raw_mi = pending;
+    block->raw_status = pi[REG_STATUS];
+    block->raw_cause = cpu_cause();
+    if ((block->raw_status & 15) != PI_IRQ)
+        block->failed |= BAD_IRQ;
 }
 
 static bool transfer(struct transfer *block, bool gated)
