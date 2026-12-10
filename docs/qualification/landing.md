@@ -2,6 +2,34 @@
 
 [Qualification overview](../qualification.md) · [Test documentation](../development.md)
 
+## Posted-store prefixes at matched DPC openings
+
+Main `47eb35f` and the candidate used direct SummerCart64 on the
+same NTSC Expansion Pak console, four neutral controllers with the
+900-cycle receiver, the same isolated 4 Kbit EEPROM, and libdragon
+`e356bf3f56f7`. The candidate's full-suite power-off interval was
+30.681 seconds.
+
+| ROM | SHA-256 |
+| --- | --- |
+| Current main | `93404dbaae887839ad99f2aa4c2b3d1af8a9df30b2eb8bd9a638493840171d6e` |
+| Scored candidate and archive | `dedc407b112744a3b27041040521c920ffbe5e492a838d678a8c0982fcba728e` |
+
+The candidate passed the cold startup, two warm ALL runs, and
+three shuffles. All 1,073 outcomes in each batch match the
+archived byte-identical main ROM by ID. Both #1514 profiles
+pass after the shuffles, with 216 legacy and 648 prefix visits.
+The original warmed #1514 code and the PI overlay are
+byte-identical to main. Host checks ran 101 tests with three
+skips.
+
+| Post-suite packet | SHA-256 |
+| --- | --- |
+| Legacy #1514 | `1f748a7788ee0684238773f610a175d348a7e5ea74ad7772558ed1e2521262da` |
+| Prefix #1514 | `8e224ecbc8170b375fcbd2f93a6a2aa51467bd9def6265d06be7b75147dfbba9` |
+
+[Independent cold boots and pinned emulator comparisons](rdp-commands.md#store-count-prefixes-at-the-same-opening)
+
 ## Device-driven second graphics yield
 
 Main `86c24fd` and the candidate used the original NTSC Expansion
