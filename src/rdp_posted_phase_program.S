@@ -132,6 +132,8 @@ accu_rdp_posted_phase_open:
     .balign 32
     nop
 .Lseven:
+    .globl accu_rdp_posted_phase_body
+accu_rdp_posted_phase_body:
     sw      $s5,4($s3)
     sw      $s5,8($s3)
     sw      $s5,12($s3)
@@ -147,6 +149,11 @@ accu_rdp_posted_phase_open:
     lw      $12,12($s4)
     xor     $12,$12,$0
     mfc0    $13,$9
+    .globl accu_rdp_posted_phase_body_end
+accu_rdp_posted_phase_body_end:
+    .if (. - accu_rdp_posted_phase_body) != 15 * 4
+    .error "Expected fixed posted-store body slots"
+    .endif
     lw      $14,8($s4)
     xor     $14,$14,$0
     mfc0    $15,$9
@@ -190,3 +197,50 @@ accu_rdp_posted_phase_restore:
     .balign 32
 code_end:
     .org code_start+4096
+
+
+/* Copy one template into the same warmed slots before each visit. The
+ * first store and all pre-offer/Count instructions stay at fixed PCs.
+ * Observe only in dedicated visits, after the issue taps and before SYNC. */
+    .section .rodata.rdp_posted_prefix,"a",@progbits
+    .balign 4
+    .globl accu_rdp_posted_prefix_templates
+accu_rdp_posted_prefix_templates:
+    .macro prefix words, read=-1
+    .set dest,4
+    .rept \words
+    sw      $s5,dest($s3)
+    .set dest,dest+4
+    .endr
+    mfc0    $8,$9
+    mfc0    $9,$9
+    .if \read < 0
+    sync
+    mfc0    $10,$9
+    mfc0    $11,$9
+    .rept 7-\words
+    nop
+    .endr
+    lw      $12,12($s4)
+    xor     $12,$12,$0
+    mfc0    $13,$9
+    .else
+    lw      $12,\read($s3)
+    xor     $12,$12,$0
+    mfc0    $10,$9             /* First Count after the observed read. */
+    sync
+    mfc0    $11,$9             /* Paired post-SYNC Count reads. */
+    mfc0    $13,$9
+    .space  (7-\words)*4      /* Keep $12 and $13 across the old STATUS slots. */
+    .endif
+    .endm
+
+    prefix 1
+    prefix 2
+    prefix 4
+    prefix 7
+    prefix 4,16
+    prefix 4,64
+    .if (. - accu_rdp_posted_prefix_templates) != 6 * 15 * 4
+    .error "Posted prefix templates must fit the original body slots"
+    .endif

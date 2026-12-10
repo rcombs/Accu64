@@ -1,4 +1,6 @@
 #include "device_overlap.h"
+#include "memory_map.h"
+
 #include "probe_capture.h"
 #include "probe_devices.h"
 #include "rdp_mapped_prefix.h"
@@ -10,9 +12,11 @@ enum {
     ID = ACCU_RDP_POSTED_PHASE, MAGIC = 0x50535731, SOURCE = 0x520000,
     LIST_BYTES = 0x4000, PAGE_OFFSET = 0x700, HIGH_DPC = 0x800000, VISITS = 6, SLIDES = 6, SEEDS = 3, ARMS = 2 * SLIDES * SEEDS,
     NO_WRITE = 0, EARLY_WRITE = 1, LATE_WRITE = 2, ANCHORS = 3, UNKNOWN_PHASE = 3,
+    PREFIX_VISITS = 3, PREFIX_SHAPES = 6, PREFIX_PRIMARY = 4, BODY_WORDS = 15,
+    FULL_PREFIX = 3, BACKING_READ = 4, DISTINCT_READ = 5, LIVE_SAMPLE_OFFSET = 0x30000,
     TIMER_IRQ = 0x8000, MTC0_S6_COUNT = 0x40964800, MTC0_T0_COUNT = 0x40884800,
     READ_WORD = 0x917ba427, STORE_WORD = 0x835c26a9, SENTINEL = 0x26a99e17,
-    BAD_SETUP = 1, BAD_DP = 2, BAD_DATA = 4, BAD_DMA = 8, BAD_CLOCK = 16, BAD_PAIR = 32,
+    BAD_SETUP = 1, BAD_DP = 2, BAD_DATA = 4, BAD_DMA = 8, BAD_CLOCK = 16, BAD_PAIR = 32, BAD_PREFIX_TIMING = 64,
 };
 struct plan { uint32_t start, end, slide, restore_bias; };
 struct anchor {
@@ -36,14 +40,17 @@ struct row {
 struct packet {
     uint32_t magic, version, ready, failed, rows, start, prefix, final, prime_end, target;
     uint32_t pre_to_open, seed_pc, open_pc, pairs, odd_pairs, idle_pairs;
-    struct row rows_data[VISITS * ARMS];
+    struct row rows_data[PREFIX_VISITS * ARMS * PREFIX_SHAPES];
 };
 
 #define report (*(struct packet *)ACCU_SCRATCH(mapped_sp_packet))
+#define prefix_sample ((struct sample *)(ACCU_SCRATCH(mapped_sp_packet) + LIVE_SAMPLE_OFFSET))
+static const unsigned prefix_words[PREFIX_SHAPES] = {1, 2, 4, 7, 4, 4};
 _Static_assert(sizeof(struct plan) == 16 && sizeof(struct sample) == 156 && offsetof(struct sample, pre) == 92 &&
                offsetof(struct sample, open) == 104 && offsetof(struct sample, restored) == 144,
                "Posted-store assembly record layout");
-_Static_assert(sizeof(struct row) == 276 && sizeof report <= ACCU_mapped_sp_packet_BYTES &&
+_Static_assert(sizeof(struct row) == 276 && sizeof report <= LIVE_SAMPLE_OFFSET &&
+               LIVE_SAMPLE_OFFSET + sizeof(struct sample) <= ACCU_mapped_sp_packet_BYTES &&
                RDP_MAPPED_COMMANDS + PAGE_OFFSET + LIST_BYTES + 8 <= ACCU_opaque_workspace_BYTES,
                "Separate ordered packet, list, and prime");
 _Static_assert(SOURCE - 4 >= ACCU_EXPANSION_FIXTURE_BASE && SOURCE + 68 <= ACCU_EXPANSION_FIXTURE_END,
@@ -51,6 +58,8 @@ _Static_assert(SOURCE - 4 >= ACCU_EXPANSION_FIXTURE_BASE && SOURCE + 68 <= ACCU_
 
 extern uint32_t accu_rdp_posted_phase_seed[], accu_rdp_posted_phase_restore[];
 extern const uint32_t accu_rdp_posted_phase_pre[], accu_rdp_posted_phase_open[];
+extern uint32_t accu_rdp_posted_phase_body[], accu_rdp_posted_phase_body_end[];
+extern const uint32_t accu_rdp_posted_prefix_templates[PREFIX_SHAPES][BODY_WORDS];
 extern void accu_rdp_posted_phase_measure(struct sample *, const struct plan *);
 
 static volatile uint32_t *const target = (void *)(0xa0000000u | SOURCE);
@@ -71,6 +80,14 @@ static void patch_seed(unsigned mode)
     inst_cache_hit_invalidate(accu_rdp_posted_phase_restore, 4);
 }
 
+static void patch_body(unsigned shape)
+{
+    memcpy(accu_rdp_posted_phase_body, accu_rdp_posted_prefix_templates[shape],
+           sizeof accu_rdp_posted_prefix_templates[0]);
+    data_cache_hit_writeback(accu_rdp_posted_phase_body, BODY_WORDS * 4);
+    inst_cache_hit_invalidate(accu_rdp_posted_phase_body, BODY_WORDS * 4);
+}
+
 static bool wait_range(uint32_t end);
 
 static void cleanup(void)
@@ -83,6 +100,8 @@ static void cleanup(void)
         inflight = false;
     }
     patch_seed(NO_WRITE);
+    if (report.version == 4)
+        patch_body(FULL_PREFIX);
     if (!saved_timer && (C0_CAUSE() & TIMER_IRQ))
         C0_WRITE_COMPARE(saved_compare);
     C0_WRITE_STATUS(saved_status);
@@ -139,15 +158,18 @@ static unsigned opening_phase(const struct sample *s)
             report.pre_to_open) % 3;
 }
 
-static unsigned check_sample(struct row *r)
+static unsigned check_sample(struct row *r, unsigned shape)
 {
     const struct sample *const s = &r->sample;
     const unsigned half = opening_half(s->early, s->open);
-    const unsigned issue_half = s->issue_next - s->issue, sync_half = s->sync_next - s->sync;
+    const bool reader = shape >= PREFIX_PRIMARY;
+    const uint32_t sync = reader ? s->sync_next : s->sync;
+    const unsigned issue_half = s->issue_next - s->issue;
+    const unsigned sync_half = reader ? s->post_status_hi - sync : s->sync_next - sync;
     if (half > 1 || issue_half > 1 || sync_half > 1 || s->submit_next - s->submit > 1 ||
         s->pre_next - s->pre > 1 || s->pre - s->submit > 1000 ||
-        s->issue - s->open > 200 || s->sync - s->issue > 200 ||
-        s->post_current_hi - s->sync > 300 || s->start_hi - s->start_lo > 32 ||
+        s->issue - s->open > 200 || sync - s->issue > 200 ||
+        s->post_current_hi - sync > 300 || s->start_hi - s->start_lo > 32 ||
         s->submit - s->start_hi > 16 || s->submitted - s->submit > 32 ||
         s->status_lo - s->current_lo > 64 || s->status_hi - s->status_lo > 64 ||
         (r->seed == NO_WRITE &&
@@ -155,21 +177,31 @@ static unsigned check_sample(struct row *r)
         return BAD_CLOCK;
 
     r->issue_cycles = clocks(s->open, half, s->issue, issue_half);
-    r->sync_cycles = clocks(s->open, half, s->sync, sync_half);
+    r->sync_cycles = clocks(s->open, half, sync, sync_half);
+    if (reader && (s->post_status != (shape == BACKING_READ ? STORE_WORD : READ_WORD) ||
+                   s->sync - s->issue > 200 || sync - s->sync > 200))
+        return BAD_DATA;
+    const uint32_t post_status = reader ? r->offered.status : s->post_status;
     r->phase = opening_phase(s);
     const bool live = r->active;
     if (live) {
         if (s->current < report.start || s->current > s->post_current || s->post_current >= report.prefix ||
             ((s->current | s->post_current) & 7u) || !(s->status & DMA_BUSY) ||
-            !(s->post_status & DMA_BUSY))
+            !(post_status & DMA_BUSY))
             return BAD_DMA;
     } else if (s->current != report.prime_end || s->post_current != report.prime_end ||
-               ((s->status | s->post_status) & DPC_BUSY)) {
+               ((s->status | post_status) & DPC_BUSY)) {
         return BAD_DMA;
     }
     for (unsigned i = 0; i < ANCHORS; ++i)
         if (s->anchors[i].value != READ_WORD)
             return BAD_DATA;
+    if (report.version == 4 && !reader) {
+        const unsigned instruction_clocks = prefix_words[shape] + 1;
+        if (r->sync_cycles - r->issue_cycles != 3 ||
+            (shape == FULL_PREFIX ? r->issue_cycles <= instruction_clocks : r->issue_cycles != instruction_clocks))
+            return BAD_PREFIX_TIMING;
+    }
     return 0;
 }
 
@@ -195,7 +227,7 @@ static bool submit_prime(void)
     return quiet();
 }
 
-static unsigned measure(struct row *r, struct sample *sample)
+static unsigned measure(struct row *r, struct sample *sample, unsigned shape)
 {
     target[-1] = SENTINEL;
     for (unsigned i = 0; i < 8; ++i)
@@ -207,6 +239,8 @@ static unsigned measure(struct row *r, struct sample *sample)
         return BAD_SETUP;
 
     patch_seed(r->seed);
+    if (report.version == 4)
+        patch_body(shape);
     r->before = dpc_tuple();
     const struct plan plan = {
         r->active ? report.start : report.prime_end, r->active ? report.prefix : report.prime_end,
@@ -249,13 +283,13 @@ static unsigned measure(struct row *r, struct sample *sample)
         return BAD_DP;
 
     for (unsigned i = 0; i <= 8; ++i)
-        r->readback |= (target[i] == ((i == 0 || i == 8) ? SENTINEL : STORE_WORD)) << i;
+        r->readback |= (target[i] == ((i == 0 || i > prefix_words[shape]) ? SENTINEL : STORE_WORD)) << i;
     if (r->readback != 0x1ff || target[-1] != SENTINEL || target[16] != READ_WORD)
         return BAD_DATA;
     if (r->offered.start != (r->active ? report.start : report.prime_end) ||
         r->offered.end != (r->active ? report.prefix : report.prime_end))
         return BAD_DMA;
-    return check_sample(r);
+    return check_sample(r, shape);
 }
 
 static unsigned submit_to_open(const struct sample *s)
@@ -271,7 +305,7 @@ static bool stamp_matches(uint32_t a, uint32_t a_base, uint32_t b, uint32_t b_ba
     return difference >= -1 && difference <= 1;
 }
 
-static bool matched(const struct row *a, const struct row *b)
+static bool same_launch(const struct row *a, const struct row *b)
 {
     const struct sample *const x = &a->sample, *const y = &b->sample;
     return a->active == b->active && a->slide == b->slide &&
@@ -283,9 +317,15 @@ static bool matched(const struct row *a, const struct row *b)
            stamp_matches(x->current_lo, x->submit, y->current_lo, y->submit) &&
            stamp_matches(x->status_lo, x->submit, y->status_lo, y->submit) &&
            stamp_matches(x->status_hi, x->submit, y->status_hi, y->submit) &&
+           x->current == y->current && x->status == y->status;
+}
+
+static bool matched(const struct row *a, const struct row *b)
+{
+    const struct sample *const x = &a->sample, *const y = &b->sample;
+    return same_launch(a, b) &&
            stamp_matches(x->post_status_hi, x->open, y->post_status_hi, y->open) &&
            stamp_matches(x->post_current_hi, x->open, y->post_current_hi, y->open) &&
-           x->current == y->current && x->status == y->status &&
            x->post_current == y->post_current && x->post_status == y->post_status;
 }
 
@@ -323,6 +363,35 @@ static unsigned score_pairs(void)
                ? 0 : BAD_PAIR;
 }
 
+static unsigned prefix_shape(unsigned index)
+{
+    const unsigned total = ARMS * PREFIX_SHAPES;
+    const unsigned within = index % total;
+    return (index / total & 1 ? total - 1 - within : within) % PREFIX_SHAPES;
+}
+
+static unsigned score_prefix(void)
+{
+    for (unsigned i = 0; i < report.rows; ++i) {
+        const struct row *const one = &report.rows_data[i];
+        if ((one->failed & ~BAD_PREFIX_TIMING) || prefix_shape(i) != 0)
+            continue;
+        for (unsigned j = 0; j < report.rows; ++j) {
+            const struct row *const seven = &report.rows_data[j];
+            /* The closing DPC state is an outcome of the burst size. */
+            if ((seven->failed & ~BAD_PREFIX_TIMING) || prefix_shape(j) != FULL_PREFIX ||
+                !same_launch(one, seven) ||
+                opening_half(one->sample.early, one->sample.open) != opening_half(seven->sample.early, seven->sample.open))
+                continue;
+            if (one->active)
+                ++report.pairs;
+            else
+                ++report.idle_pairs;
+        }
+    }
+    return report.pairs && report.idle_pairs ? 0 : BAD_PAIR;
+}
+
 static void test(struct accu_result *result)
 {
     if (get_memory_size() != 0x800000 || get_tv_type() != TV_NTSC) {
@@ -339,11 +408,14 @@ static void test(struct accu_result *result)
     accu_on_cleanup(cleanup);
     C0_WRITE_STATUS(saved_status & ~1u);
 
+    const bool prefix = accu_memory_map_argument() == ACCU_POSTED_PREFIX;
     uint32_t *const list = (void *)(ACCU_SCRATCH(opaque_workspace) + RDP_MAPPED_COMMANDS + PAGE_OFFSET);
-    accu_probe_clear_buffers(&report, sizeof report);
+    const size_t capacity = prefix ? sizeof report :
+                            offsetof(struct packet, rows_data) + VISITS * ARMS * sizeof(struct row);
+    accu_probe_clear_buffers(&report, capacity);
     accu_probe_clear_buffers(list, LIST_BYTES + 8);
     report.magic = MAGIC;
-    report.version = 3;
+    report.version = prefix ? 4 : 3;
     report.target = (uintptr_t)target;
     /* The high-aperture control keeps the original command-fetch path.
      * The independent FullSync is offered in the mapped low range. */
@@ -359,28 +431,32 @@ static void test(struct accu_result *result)
     data_cache_hit_writeback(list, LIST_BYTES + 8);
     data_cache_hit_writeback_invalidate(CachedAddr(target - 1), 72);
     accu_overlap_ai_start(false);
-    if (!accu_probe_quiet_ntsc_video() || !quiet()) {
+    if ((uintptr_t)accu_rdp_posted_phase_body_end - (uintptr_t)accu_rdp_posted_phase_body != BODY_WORDS * 4 ||
+        !accu_probe_quiet_ntsc_video() || !quiet()) {
         report.failed = BAD_SETUP;
         goto done;
     }
 
     struct sample sample = {0};
     data_cache_hit_writeback(&sample, sizeof sample);
-    for (unsigned visit = 0; visit < VISITS; ++visit) {
-        for (unsigned i = 0; i < ARMS; ++i) {
-            const unsigned arm = visit & 1 ? ARMS - 1 - i : i;
+    const unsigned shapes = prefix ? PREFIX_SHAPES : 1, arms = ARMS * shapes;
+    for (unsigned visit = 0; visit < (prefix ? PREFIX_VISITS : VISITS); ++visit) {
+        for (unsigned i = 0; i < arms; ++i) {
+            const unsigned visit_arm = visit & 1 ? arms - 1 - i : i;
+            const unsigned shape = prefix ? visit_arm % shapes : FULL_PREFIX;
+            const unsigned arm = visit_arm / shapes;
             struct row *const r = &report.rows_data[report.rows++];
             r->visit = visit;
             r->seed = arm % SEEDS;
             r->slide = arm / SEEDS % SLIDES;
             r->active = arm / (SEEDS * SLIDES);
-            r->failed = measure(r, &sample);
+            r->failed = measure(r, prefix ? prefix_sample : &sample, shape);
             report.failed |= r->failed;
             if (r->failed & (BAD_SETUP | BAD_DP))
                 goto done;
         }
     }
-    report.failed |= score_pairs();
+    report.failed |= prefix ? score_prefix() : score_pairs();
 done:
     for (unsigned i = 0; i < LIST_BYTES / 4 + 2; ++i) {
         const uint32_t want = i == LIST_BYTES / 4 ? 0xe9000000 : 0;
