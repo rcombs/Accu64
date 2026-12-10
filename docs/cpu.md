@@ -1045,8 +1045,10 @@ windows at each phase on all regions. The NTSC score also checks quiet
 cold service and requires a matched late pair with extra aggregate and
 first-word Count at both later ages in each visit. PAL and MPAL retain
 the cold intervals for calibration. The raw record keeps each lane and
-every signed pair. Use the stream reader for the ordinary **A Trace**
-run and the refresh reader for **R Edge**.
+every signed pair. The refresh capture also records whether VI parked
+and AI emptied, and the raw RI refresh register before and after the
+experiment, including when a prerequisite fails. Use the stream reader
+for the ordinary **A Trace** run and the refresh reader for **R Edge**.
 
 ```sh
 python3 -B tools/check_refill_stream.py trace-1505-CRC.bin > stream.json

@@ -235,14 +235,26 @@ making decoding fail. All accepted pages must pass their embedded checksum.
 
 ### Manual calibration traces
 
-In the results list, highlight #420 or #1505 and press **A Trace** to run
-the test and open its raw optical export. On #1505, **R Edge** runs the
-matched refresh-edge profile from either the results list or trace view.
-Press **A Play** and record one full rotation, with all four grids visible. The longest trace
-takes just over eight seconds per rotation. **A Pause** holds the current
-screen, left and right move one screen at a time, and **B Back** returns to
-the result. The trace preserves samples even when the result reports a failure.
-Controller input and video capture are sufficient for this workflow.
+In the results list, highlight one of the following tests and press
+**A Trace** to run it and open its optical export.
+
+| Test | Measurements in the trace |
+| --- | --- |
+| #380 | Retrace and graphics completion brackets, queue/receive timings and failure flags |
+| #420 | Per-visit AI_LEN, Count brackets and status |
+| #1010–1017 | Each cache-reuse pair's counts, addresses and data checks |
+| #1035 | VI phase, SP cursors and device activity at each contention checkpoint |
+| #1038 | Release, DMA progress and IP2 completion brackets per visit and arm |
+| #1505 | Refill-stream and spacing measurements |
+| #1505, **R Edge** | Refresh-edge measurements and fixture state |
+
+**R Edge** is available from either the #1505 result or its trace view.
+Press **A Play** and record one full rotation with all four grids visible.
+The screen counter shows the number of pages. Each page lasts about a
+quarter second. **A Pause** holds the current screen, left and right
+move one screen at a time, and **B Back** returns to the result. The
+trace preserves available samples when the test reports a failure and
+provides a result record if the fixture exits before taking samples.
 
 ```sh
 python3 tools/decode_video.py capture.mp4 --trace-dir traces -o capture.json
@@ -251,11 +263,15 @@ python3 tools/decode_video.py capture.mp4 --trace-dir traces -o capture.json
 Trace mode samples at 20 FPS by default. To override automatic geometry,
 give `--grid` the position and pitch of the top grid, `10 22 3 3` at
 320×240. The decoder verifies each grid and the reassembled trace
-independently. The JSON lists missing chunks and the
-path of each complete `trace-<test-id>-<crc32>.bin`. The raw files use the
-same format as the corresponding USB captures. The [#420 reader](ai.md#dma-continuity-with-cpu-interrupt-delivery-masked)
-and [#1505 readers](cpu.md#four-word-spacing-across-an-ri-refresh-edge)
-turn them into the individual samples.
+independently. The JSON lists missing chunks and the path of each trace.
+The `.bin` files use the corresponding USB RAW formats and can be read
+with the [#420 reader](ai.md#dma-continuity-with-cpu-interrupt-delivery-masked)
+and [#1505 readers](cpu.md#four-word-spacing-across-an-ri-refresh-edge).
+The `.txt` files reuse the existing diagnostic lines from the text report.
+Their `ACCU64/1 TRACE` header contains the format version, test ID, boot
+TV type, verdict, three result words in hex, and a refresh-edge flag.
+If the capture buffer fills, the decoder saves the available text and
+reports the truncation.
 
 ## RDRAM export
 
