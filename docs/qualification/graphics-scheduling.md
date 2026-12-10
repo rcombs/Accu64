@@ -195,6 +195,71 @@ and the prior conditional-yield references are archived under
 `Accu64Validation/runs/7de0f6a4a044de4984bfc2f4c0318a727a9a7ec586e0c63e257d41d803c682cf/`.
 [Fixture and decoder](../rdp.md#conditional-second-graphics-yield-under-visible-scanout)
 
+### Audio slots driven by device events
+
+Two direct SummerCart64 NTSC cold boots of ROM
+`599818e6a1158af36ee3e1899cd55db786323303cd7f31091881f06d6218962f`
+used an Expansion Pak, libdragon `e356bf3f56f7`, and four
+neutral ports with the 900-cycle receiver. The relay-command
+off intervals were 30.770 and 30.743 seconds. Each boot passed
+all 12 reciprocal visits. The four authored END offers and
+the final color, depth and guard checks agreed across policies.
+The second raw VI spanned +24,748…+25,921 Count after the
+initial SP release.
+
+| Prefix and slot policy | Prefix DP minus second VI | Second SIG0 minus second VI | Second yield minus second VI | Second audio release minus second VI | Final SP minus eligibility |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Draw, VI | +336,557…+338,941 | +1,733…+2,743 | +10,617…+13,654 | +12,635…+14,976 | +13,756…+17,791 |
+| Draw, VI and DP | +335,643…+337,442 | Absent | Absent | +338,268…+339,593 | −326,721…−325,001 |
+| NOP, VI | −26,538…−23,797 | +1,727…+2,547 | +10,605…+12,108 | +12,642…+13,541 | +13,788…+16,638 |
+| NOP, VI and DP | −26,624…−23,811 | +1,675…+2,501 | +10,569…+12,717 | +12,644…+14,108 | +13,762…+17,074 |
+| NOP, short, VI | −26,540…−23,788 | Absent | Absent | +2,125…+3,013 | −11,530…−10,482 |
+| NOP, short, VI and DP | −26,628…−23,870 | Absent | Absent | +2,107…+3,051 | −11,521…−10,496 |
+
+The table combines Count brackets across four visits per arm.
+The signed rows in the archive retain the individual visits.
+In both policies the drawn prefix used the same-END continuation
+after its DP acknowledgment. The NOP prefix had already fetched
+its entire admitted prefix at that point. An earlier scout with
+no continuation stopped with unread commands past the first
+FullSync even with linear offers. The scored fixture exports the
+continuation and final raw DP as separate observations.
+
+Under lock `6515ba671133`, selected ares passes all arms and
+retains the two distinct dispatch paths with the drawn prefix.
+Its draw/VI final DP is +624,165…+625,434 Count after the
+second VI against +1,094,565…+1,098,330 on console. Selected
+Mupen completes final SP before eligibility in all arms and
+issues no second SIG0. Its earlier DP is already complete by
+the second VI in all arms.
+
+The detached Mupen trial uses cumulative 32-instruction slices
+and the previously calibrated taken-branch cost. It yields on
+the second slot in all eight long visits, including both
+draw/VI-and-DP visits where the console dispatches after final
+SP. The trial's drawn prefix asserts DP about 24–27 thousand
+Count before the second VI. In the draw/VI-and-DP arm that is
+−364,113…−360,240 Count relative to the matched console
+samples. The dispatch difference in that arm tracks earlier
+DP availability. The two short profiles still
+finish graphics before the second slot and issue no second
+SIG0. This replay uses the compiled scope observer and the
+same paraLLEl-RSP plugin SHA `78cba1525332…` as the title
+trial. Its SP workload and audio eligibility rule belong to
+this standalone fixture.
+
+| Raw packet | SHA-256 |
+| --- | --- |
+| Console cold A | `a29c2f9b33d700eba81dce0de7661c9a2b74c6a19dc497a956ea32a0782e186e` |
+| Console cold B | `9f5d0b2f0db878e2c335c97849ddd84ac45fbab4b1e2071542198ce8968085d2` |
+| Selected ares | `f6a3d018f18721726897af230837f6b0ea3bfd8d3435df3c93c55a3bc1ce6ce1` |
+| Selected Mupen | `1d99ef0150f503d1c4c687ae2f2ff68a7c8750f80d3025b0bd0308f682c32934` |
+| Mupen with cumulative slices and branch charge | `4bc514aec6a18e59487827ac845308d13d762eef0edcbce16f9cb25abd8c2246` |
+
+The archive under the ROM hash retains raw observations,
+the signed comparisons, and the complete native build pins.
+[Fixture and decoder](../rdp.md#audio-slots-driven-by-device-events)
+
 ### Transient depth at matched CURRENT
 
 Extended `rdp-second-yield.z64` ROM
