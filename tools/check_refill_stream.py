@@ -142,8 +142,10 @@ def decode(raw):
     _, version, ready, failed, complete, tv, mem, base, code, low, high, prime, *devices = HEADER.unpack_from(raw)
     before, after = (dict(zip(DEVICES, devices[i:i + len(DEVICES)], strict=True)) for i in (0, len(DEVICES)))
     faults = []
-    if (version, ready, failed & FUNCTIONAL_FLAGS, complete, tv, mem, base, code, low, high, prime) != (
-            1 if len(raw) == stream_end else 2, 1, 0, count, 1, 0x800000, BASE, CODE, 0, 0, PRIME):
+    if tv not in (0, 1, 2):
+        faults.append(f"Unknown TV type {tv}")
+    if (version, ready, failed & FUNCTIONAL_FLAGS, complete, mem, base, code, low, high, prime) != (
+            1 if len(raw) == stream_end else 2, 1, 0, count, 0x800000, BASE, CODE, 0, 0, PRIME):
         faults.append(f"Guest verdict {failed:#x}, {complete}/{count} arms, setup or guards")
     if not quiet(before) or not quiet(after) or any(before[k] != after[k] for k in ("dp_start", "dp_end", "dp_current")):
         faults.append("Device state")
@@ -183,6 +185,7 @@ def decode(raw):
     return dict(sha256=sha256(raw).hexdigest(), rows=rows, spacing=spacing, spacing_code=spacing_code,
                 before=before, after=after, faults=faults,
                 memory=mem, region=tv, base=BASE, code=CODE, guards=[low, high], verdict=failed,
+                refill_timing_reference="ntsc" if tv == 1 else None,
                 timing_failures=[label for bit, label in TIMING_FLAGS.items() if failed & bit])
 
 

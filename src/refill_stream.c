@@ -377,7 +377,7 @@ static int32_t duration(const volatile struct row *r)
     return r->sample.stop - r->sample.start;
 }
 
-static unsigned score(const volatile struct stream_report *p)
+static unsigned score(const volatile struct stream_report *p, bool calibrated)
 {
     /* Absolute cold-minus-resident intervals from reciprocal NTSC cold
      * calibration. Keep independent bands for the two consumer placements. */
@@ -410,9 +410,11 @@ static unsigned score(const volatile struct stream_report *p)
                     refill[shape][pause][spaced] = excess;
                     const struct band band = shape == LONG ? long_refill[spaced] :
                         short_refill[shape - 1][pause][spaced];
-                    if (!in_band(excess, band))
+                    if (calibrated && !in_band(excess, band))
                         bad |= shape == LONG ? BAD_LONG_TIME : BAD_SHORT_TIME;
                 }
+        if (!calibrated)
+            continue;
         if (!in_band(refill[LONG][0][0] - refill[LONG][0][1], (struct band){-33720, -33280}))
             bad |= BAD_LONG_TIME;
         for (unsigned spaced = 0; spaced < 2; ++spaced) {
@@ -432,7 +434,8 @@ static int32_t next_count(const volatile struct spacing_row *row)
     return row->sample.stop - row->sample.request;
 }
 
-static __attribute__((noinline)) unsigned score_spacing(const volatile struct spacing_report *spacing)
+static __attribute__((noinline)) unsigned score_spacing(const volatile struct spacing_report *spacing,
+                                                        bool calibrated)
 {
     enum { BIAS = 1024 };
     /* Score the short, near-64 and longer ages independently. Visits can
@@ -460,6 +463,8 @@ static __attribute__((noinline)) unsigned score_spacing(const volatile struct sp
                 }
             }
 
+    if (!calibrated)
+        return 0;
     for (unsigned group = 0; group + 1 < sizeof groups / sizeof *groups; ++group) {
         uint32_t crossing[VISITS * SPACING_GAPS], primary[VISITS * SPACING_GAPS];
         unsigned count = 0;
@@ -734,8 +739,13 @@ static void test(struct accu_result *result)
 {
     const uint32_t *const reserved = accu_expansion_workspace(BASE - PRIME_DISTANCE,
                                                                PRIME_DISTANCE + BYTES + GUARD_WORDS * 4);
-    if (!reserved || get_tv_type() != TV_NTSC) {
-        accu_skip(result, !reserved ? ACCU_SKIP_EXPANSION : ACCU_SKIP_TARGETED);
+    if (!reserved) {
+        accu_skip(result, ACCU_SKIP_EXPANSION);
+        return;
+    }
+    const bool edge_scope = accu_memory_map_argument() == ACCU_REFILL_REFRESH_SCOPE;
+    if (edge_scope && get_tv_type() != TV_NTSC) {
+        accu_skip(result, ACCU_SKIP_TARGETED);
         return;
     }
     if (!accu_probe_claim_ai_video(result))
@@ -743,7 +753,7 @@ static void test(struct accu_result *result)
     C0_WRITE_STATUS(C0_STATUS() & ~1u);
     previous_handler = register_exception_handler(on_fault);
     accu_on_cleanup(restore_devices);
-    if (accu_memory_map_argument() == ACCU_REFILL_REFRESH_SCOPE) {
+    if (edge_scope) {
         rr_scope(result, reserved + PRIME_DISTANCE / 4);
         return;
     }
@@ -770,14 +780,22 @@ static void test(struct accu_result *result)
     if (!quiet(&p->after) || p->before.dp_start != p->after.dp_start || p->before.dp_end != p->after.dp_end ||
             p->before.dp_current != p->after.dp_current)
         p->failed |= BAD_DEVICE;
+    const bool calibrated = p->tv == TV_NTSC;
     if (!p->failed)
-        p->failed = score(p) | score_spacing(&capture->spacing);
+        p->failed = score(p, calibrated) | score_spacing(&capture->spacing, calibrated);
     memcpy((void *)&capture->stream, (const void *)p, sizeof stream);
     fence();
     capture->stream.ready = 1;
     fence();
     accu_probe_capture(ID, packet, sizeof *packet);
-    accu_exact(result, p->failed, 0);
+    if (p->failed || calibrated) {
+        accu_exact(result, p->failed, 0);
+    } else {
+        /* Slot zero holds the long, cold, immediate stream in both visits. */
+        const uint32_t a = duration(&p->rows[0][0]);
+        const uint32_t b = duration(&p->rows[1][0]);
+        accu_observe_interval(result, a < b ? a : b, a < b ? b : a);
+    }
 }
 
 ACCU_TEST_TABLE(accu_refill_stream_tests) = {
