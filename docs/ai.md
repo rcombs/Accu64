@@ -148,21 +148,35 @@ only borrows Count with the CPU timer interrupt masked.
 Each STATUS/LEN/STATUS sample retains its raw Count bracket and
 relative timestamps. Stable FULL, BUSY, LEN and raw MI.AI show
 the active descriptor, FIFO promotion and the eventual drain.
-Active LEN must be eight-byte aligned and within 48 bytes of
-the nominal progress. The NTSC reference uses #413's DAC period of
-about 1,465.5 Count per stereo frame. The PAL model uses the
-1,437.06 Count per frame observed in #416 (word `0x059D0F79`) on build
-`a3defe1`. The console's faster PAL VI/AI clock predicts about
-1,436.74 Count per frame from the NTSC reference. Both estimates
-give the same nominal eight-byte LEN beats at these checkpoints.
-The PAL centers for the six active checkpoints are 968, 632, 304,
-1,056, 552 and 112 bytes. The existing 48-byte tolerance applies to
-each center. The PAL centers are modeled and await direct #420
-checkpoint captures on original hardware.
+Active LEN must be eight-byte aligned and within 24 bytes of
+nominal on NTSC or 48 bytes on PAL and MPAL. The NTSC reference
+uses #413's DAC period of about 1,465.5 Count per stereo frame.
+The console's faster PAL VI/AI clock predicts about 1,436.74
+Count per frame. Two original-console optical reports measured
+nearly the same #416 replenished-buffer period.
+
+| PAL recording | ROM CRC1 | #416 Q16 word | Count per stereo frame | #420 flags |
+| --- | --- | --- | ---: | --- |
+| 13:17 video | `38310178` | `059D0F79` | 1437.060440 | `0702` |
+| 14:00 video | `E9604407` | `059D0FA2` | 1437.061066 | `0702` |
+
+The modeled PAL centers for the six active checkpoints are 968,
+632, 304, 1,056, 552 and 112 bytes. The optical reports contain the
+old failure flags and clock observations. Direct PAL #420 LEN
+samples are still needed to tighten the absolute band.
 [Clock reference](https://github.com/meauxdal/N64-Refresh-Rate-Reference/blob/main/N64_Timing_Reference.md)
-The USB trace retains signed deviations from those anchors and
-from the corresponding quiet arm. The total number of arithmetic
-operations is a separate workload witness.
+
+On NTSC and PAL, the guest also scores progress between each pair
+of active checkpoints within the same descriptor. The opening and
+closing Count brackets bound the elapsed time, including across
+rollover. The calculation allows an unknown beat phase and uses
+2,930–2,932 Count per beat on NTSC and 2,872–2,876 on PAL. This
+tests the rate without the initial admission or promotion offset.
+Bit `0x80` identifies an out-of-range progress check. USB
+`AICONTPROGRESS` lines retain the visit, both checkpoint indices,
+the measured byte difference, and its endpoints. The other trace
+lines preserve deviations from nominal and the quiet arm. The
+arithmetic operation count is a separate workload witness.
 [Console qualification](qualification/ai.md#ai-dma-continuity-with-cpu-interrupts-masked)
 
 ## Transient FIFO phase across VI retraces
