@@ -620,9 +620,15 @@ static bool measure_first(struct first_trial *t, bool freeze)
         (freeze && ((r->offers[2].after.mi | t->held.mi | t->thaw.before.mi) & MI_DP)))
         r->failed |= REGISTER_STATE;
     const struct offer *successor = &r->offers[2];
+    /* A delayed observer entry can still capture the exact first pair.
+     * Bound its entry and read separately from the END write. */
+    const bool delayed_pair = first_extension_pair(&first->after, r->from, first->write.lo) &&
+                              first->after.ticks.lo - first->write.hi <= 72 &&
+                              first->after.ticks.hi - first->after.ticks.lo <= 44;
     if (t->hold.ticks.lo < HOLD_AT || t->hold.ticks.hi > HOLD_AT + 128 ||
         t->thaw.ticks.lo < THAW_AT || t->thaw.ticks.hi > THAW_AT + 128 ||
-        first->after.ticks.lo < first->write.hi || first->after.ticks.hi - first->write.lo > 96)
+        first->after.ticks.lo < first->write.hi ||
+        (first->after.ticks.hi - first->write.lo > 96 && !delayed_pair))
         r->failed |= SCHEDULE;
     /* A prefix followed by the calibrated later state can bracket
      * the 10-qword state without observing it directly. */
