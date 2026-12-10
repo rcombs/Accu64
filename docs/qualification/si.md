@@ -1378,3 +1378,63 @@ failure after the first scoped result.
 
 [Controller scope](../si.md#resetidentify-preparation-before-rd64b) ·
 [EEPROM scope and decoder](../si.md#staged-read-only-4-kbit-eeprom-pairs)
+
+### CPU IRQ delivery for read-only EEPROM
+
+Two independent 30-second-off direct SummerCart64 NTSC cold boots of
+ROM `7a221c2344a4a213312cac785247112a151618ba902e0c4d25884d0235cadb8b`
+passed all 240 delivery-scope visits each. The original #589 raw
+SIS1 and default observations and the #586/#587 wait controls also
+completed on both boots. The existing #589 timed routines retain
+their linked addresses and bytes. Both 512-byte before/after
+snapshots equal the isolated 4 Kbit seed. Cause and EPC authenticate
+the SI-only handler and the resumed foreground on each delivery arm.
+
+The deadline polling loop reached each SW launch gate within 0–2
+Count. Actual RD64B opening relative to the closing WR64B stamp was
+12,293–12,303 or 34,821–34,831 Count. A full warmup precedes the
+WR64B gate. The initial scout only budgeted 512 Count for that work
+and exposed a late gate, so its timings are retained separately.
+
+The following short-gap READ observations pool both hardware boots
+and both CPU loops. All intervals are in Count.
+
+| Observation | Hardware | Mupen64Plus | ares |
+| --- | ---: | ---: | ---: |
+| WR64B issue to raw MI.SI | 2,294–2,410 | 2,348–2,355 | 2,367–2,394 |
+| RD64B issue to raw MI.SI | 29,721–29,837 | 29,465–29,481 | 29,699–29,727 |
+| RD64B fast vector entry to foreground | 21–25 | 19–24 | 21–25 |
+| RD64B vector entry to foreground with ACK observer | 34–38 | 27–31 | 39–42 |
+| RD64B ACK store to clear in the observer arm | 0–20 | 0–14 | 0–25 |
+
+The last-negative to first-positive MI read bracket is 16 Count on
+both consoles, 5–6 on Mupen64Plus, and 25–26 on ares. The hardware
+first-instruction stamp follows the pre-ERET stamp by 2–3 Count.
+The resumed foreground checkpoint follows by 3–7 more Count.
+The raw IRQ and enabled entry arms come from separate transfers.
+Their signed differences can overlap zero, so the data provide no
+exact IRQ assertion-to-entry delay. The ACK store stamps bracket
+CPU issue and the ACK observer separately bounds when MI.SI clears.
+Cause.BD was set on 107 and 106 of the 384 enabled observations
+per console boot, compared with 28 on ares and zero on Mupen64Plus.
+The packet retains those EPC/BD pairs as phase observations.
+
+For the short-gap READ hot loop, the paired native-minus-hardware
+RD64B issue-to-entry residual is −344 to −259 Count on Mupen64Plus
+and −117 to −33 on ares. The local entry-to-foreground residual is
+−4 to +2 and −3 to +3, respectively. For the short-gap STATUS raw
+RD64B arm, paired differences are −425 to −293 on Mupen64Plus and
++393 to +545 on ares. These early differences occur in the SI
+transport aperture. The authored handler ends at a foreground
+checkpoint. Blocked game-thread dispatch remains a separate interval.
+
+The two native runs pass all 240 visits each. Their selected build IDs
+are Mupen64Plus `f1a315189bc092172ad49b5f38aec41b90567efd6f66db687482b58e4fc6e910`
+under lock `efd9be39a070c31b08378618f0babb5b096e963be5e94f91689be3a761ef4dcd`,
+and ares `adc1ba3ce2ccc9c22afeb32b636d65d6af4251ac941b519a19219caffd248d0c`
+under lock `3e8c38e6c24d219c4fd788312096b5cf1017a7c1ad43977580eb2807c61a0388`.
+The capture relinks the command hooks and leaves the SI devices and
+plugins unchanged. Exact linked identities and signed per-visit
+intervals are in the Accu64Validation archive named by the ROM hash.
+
+[Fixture and decoder](../si.md#cpu-interrupt-delivery-for-read-only-eeprom)

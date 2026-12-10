@@ -2,6 +2,25 @@
 
 [Qualification overview](../qualification.md) · [Test documentation](../development.md)
 
+## Read-only EEPROM CPU interrupt delivery
+
+The scored ROM displays `12c9e85` and has SHA-256
+`7a221c2344a4a213312cac785247112a151618ba902e0c4d25884d0235cadb8b`.
+It uses libdragon `e356bf3f56f7` and an empty build-time exclusion list.
+Direct SummerCart64 used an NTSC Expansion Pak, four neutral ports,
+and the isolated 4 Kbit EEPROM seed.
+
+Cold startup and warm `ALL` each reported 1,082 rows with zero
+failures, unexpected skips or changed verdicts. Two independent cold
+scope runs passed 240 SED1 visits and 144 SIS1 visits each, with
+unchanged EEPROM contents. Both boots also passed the #586/#587
+waits and completed the default #589 observation. The existing SI
+and EEPROM timed bodies retain their linked addresses and bytes.
+Host checks ran 108 tests with three skips.
+
+[Hardware and reference timing](si.md#cpu-irq-delivery-for-read-only-eeprom)
+
+
 ## First CPU STATUS after short-DMA BREAK
 
 The scored ROM displays `c6f3db1` and has SHA-256
