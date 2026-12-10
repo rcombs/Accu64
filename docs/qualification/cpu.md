@@ -2,6 +2,67 @@
 
 [Qualification overview](../qualification.md) · [Test documentation](../cpu.md)
 
+## CP0 Count visibility after MTC0
+
+Two independent direct SummerCart64 cold boots of ROM
+`5efd5f120b3f7d144e18c40183b805d7fd65879edc1d4fa64cc6057c523cf6c1`
+on the NTSC Expansion Pak console pass all 1,152 visits each.
+They use libdragon `e356bf3f56f7`, four neutral ports and the
+900-cycle controller receiver. The warmed profile starts at
+`80082000`. The MTC0 or NOP slot is at `800827B0` and the
+stable MFC0 pair starts at `800827DC`. The original #1512 warm
+program at `80081000` is byte-identical to main.
+
+| NOP slots after MTC0 | First MFC0 minus written | Following MFC0 minus written |
+| ---: | ---: | ---: |
+| 0 | 0 | 0 |
+| 1 | 0 | 0 |
+| 2 | 0 | 1 |
+| 3 | 1 | 1 |
+| 5 | 2 | 2 |
+| 8 | 3 | 4 |
+
+The fixed stable pair starts at written +4, half 1, for every
+seed and gap. With a NOP in the gate, its first stamp reads
+pre +8 and keeps the pre-gate half. Both old #1512 console
+packets also retain written +5, half 0, at the later read
+opening for all 1,728 seeded visits per packet.
+
+The quiet LW pairs resolve both endpoint phases for 1,013
+and 1,016 visits. Each gap covers all three pre-write device
+residues and both incoming Count halves with and without a
+write. The elapsed residue is 1 for all 513 qualified NOP
+visits and 2 for all 1,516 qualified write visits. The extra
+elapsed clock modulo three follows the write even though
+the first observable MFC0 already returns the new seed. This
+aperture measures a residue and cannot distinguish additional
+delays that differ by whole three-clock periods.
+
+Under reference lock `6515ba671133`, all four native replays
+complete the 1,152 visits with their device and data guards.
+Selected Mupen sees written +1 at the adjacent MFC0 and
+written +6 at the stable endpoint, with either half. It
+resolves no quiet-read phases. The detached independent
+phase option resolves every visit and gets residue 1 on
+both paths. Enabling its half-reset option gives half 0
+at the stable pair while keeping the same +1/+6 labels
+and phase residues. Selected ares also gives +1/+6, with
+stable half 0. Each ares path reports an equal split of
+elapsed residues 0, 1 and 2, including the NOP path.
+
+| Packet | SHA-256 |
+| --- | --- |
+| Cold SC64 A | `6abba369e5df384806e67afae1ab4a2a731da9f18777beb999529feaea89a997` |
+| Cold SC64 B | `4d5597e00858127347abee7a64633714aeda3b9ec78e071f4c0668e5ccaf66bd` |
+| Selected Mupen | `819313b9a81236bb69a9debdd61a3a0622e33b577fb5f872be480ee138a1e87e` |
+| Detached Mupen independent phase | `c2b37a0004342d210ffc2865cd0637ca727375c065a3f6608d80161baef56ad7` |
+| Detached Mupen independent phase and half reset | `0519e1bdfdaef30580d3801d82d375caa09081723f323284aec7c1a90fa2882b` |
+| Selected ares | `ddea89e5d8baffe2b5eee3fd79bc5fc13f4cac3acaf3c8e3d93efecaff54afdf` |
+
+The archive under the ROM hash keeps the early scoped packets,
+the raw phase witnesses and the exact native component receipts.
+[Fixture and decoder](../cpu.md#count-visibility-immediately-after-mtc0)
+
 ## MI interrupt recognition and nested RI
 
 Standalone ROM
