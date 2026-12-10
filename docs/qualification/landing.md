@@ -2,6 +2,26 @@
 
 [Qualification overview](../qualification.md) · [Test documentation](../development.md)
 
+## Sustained dirty-refill response
+
+The ROM displayed `f6fdeed` and included the sustained profile
+from `6bc87ea`, using pinned libdragon `e356bf3f56f7` and an
+empty build-time exclusion list. The exact scored ROM and archive
+SHA-256 is `9d68489b6b094716a86e1f412f25df726d619735bef8dbb8b53fc5c10bdad832`.
+
+The cold default, both warm `ALL` runs and three shuffles all
+matched 1,074 existing verdicts by ID. The post-suite and independent
+cold scopes each passed 1,152 isolated and 240 sustained #1362
+arms. The existing four copied timing bodies retain their bytes
+and addresses. Host checks ran 103 tests with three skips.
+
+An early scout let the eight dirty refills run past the planned
+primary deadline by 40–80 Count. Moving the burst earlier restored
+the common primary opening. The scout packet and the actual
+prefix-return ages from both qualified runs are retained.
+
+[Hardware and reference timing](memory.md#sustained-dirty-refill-control)
+
 ## Terminal raster read cadence and placement
 
 The candidate retained the 8,440 original #1510 overlay bytes from

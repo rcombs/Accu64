@@ -1648,6 +1648,70 @@ polling scouts and full startup transcripts are in the `370f65f8…`
 archive. Both candidate startup batches reproduce the #381 failure
 against the same current main baseline, so landing remains blocked.
 
+##### Sustained dirty-refill control
+
+The version 7 profile passed all 240 arms on two independent cold
+NTSC Expansion Pak boots using direct SummerCart64, four neutral
+ports and an isolated 4 Kbit EEPROM. Power-off intervals were
+31.274 and 30.699 seconds.
+Both boots also passed all 1,152 arms of the version 4 isolated
+control. The scored ROM and archive SHA-256 is
+`9d68489b6b094716a86e1f412f25df726d619735bef8dbb8b53fc5c10bdad832`.
+The sustained packets have SHA-256
+`5effb4f10d80ecf8250151d9eece12448529fe1a62f33cf7d365e39bf04f24f6`
+and `21e374f87fd0412788d9ade6c46ec65ef8238be9524ed6a772ebf5092cbd2460`.
+
+The physical primary tuples are `430180/432180/434300` and
+`530180/532180/534300`, ordered old, incoming and successor.
+The prefix uses the eight preceding cache indices on the same old
+and incoming 2 KiB pages. The 604-byte copied sampler stays at
+`801D8000` and has SHA-256
+`680ce457dbd3cb1d7a8709fe4d6fb4f4b33338db06221aa3bc6176639a3830fc`.
+The v4 and retouch assembly bodies match main byte for byte at
+their original addresses. The original two v4 captures and scoped
+ROM `2ebf9e17c701484db749c7f0608a279985d83b714b90fb15dc2238375228c31b`
+remain independent controls.
+
+Time is CP0 Count. This table combines both visits, both regions
+and both successor deadlines for a dirty primary. Prefix time
+runs from the first issue to the eighth dependent return. Recent
+and aged primary times use the measured age of that eighth return.
+
+| Prefix | First refill | Eighth refill | Eight-load span | Primary, recent | Primary, aged |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Hot | 2 | 2 | 13 to 14 | 22 to 23 | 22 to 23 |
+| Clean | 23 to 24 | 18 to 22 | 155 to 168 | 18 to 19 | 18 to 19 |
+| Dirty | 22 to 23 | 35 to 46 | 269 to 280 | 23 to 31 | 24 |
+
+For dirty primaries with intersecting beam and PCM apertures,
+equal AI_LEN and prefix-return ages within four Count, the
+dirty-minus-clean prefix effect on the primary is
++5 to +12 Count in the recent window
+and +5 to +6 in the aged window.
+The first ordered uncached read returns the published victim marker
+in all arms. Its interval spans
+21 to 34
+Count across the two boots. The measured backing load may itself
+wait for publication. The decoder keeps the separate successor
+and ordered-read stamps and the realized ages for each arm.
+
+The selected ares build
+`9542853446da3f5ed1c0e40a0154fb8f0760cc0cd378afffe758f6aef4b34526`
+uses lock `d689a213eab573c0da41e1e88065dbcec6d59cb06f7f96eb4a7925282f7bd8bb`.
+The option-off packet is byte-identical to the selected replay.
+Both enabled variants use the same rebuilt CPU object
+`f267c87d885ff162a8ac386fcccdc2810c0aa709225f62a572205d2f3efd0b5b`.
+Compared with the completed-row-only variant, the separate-response
+option reduces the first dirty refill and the entire eight-load
+dirty prefix by 2–3 Count each. The eighth-read difference is
+−1 to +1 Count. The final dirty primary also saves 2–3 Count
+in each history. The ordered backing read remains 18 Count in
+both variants. The archived long-copy holdout retains the separate
+sustained geometry and its larger accumulated difference.
+
+[Fixture and decoder](../memory.md#sustained-dirty-refill-control)
+
+
 ## Dirty victims with two intervening walker loads
 
 Two independent cold NTSC N64 boots through an EverDrive-64 X7
