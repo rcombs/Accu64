@@ -1,8 +1,13 @@
 static void setup_tail(struct trial *r)
 {
     struct publication_tail *const t = &r->tail;
+#ifdef ACCU64_PUBLICATION_CADENCE
+    t->observer = MI_ONLY;
+    setup_cadence(r);
+#else
     t->observer = r->arm % OBSERVERS;
-    t->long_list = r->arm < 2 * OBSERVERS;
+#endif
+    t->long_list = r->arm < ARMS / 2;
     t->linear = linear_arm(r->arm);
     const unsigned pixel = GUARDS + FINAL_ROW * WIDTH + FINAL_COLUMN;
     t->pre_color = surface(r->color)[pixel];
@@ -12,6 +17,7 @@ static void setup_tail(struct trial *r)
     t->ai_before = ai[1];
 }
 
+#ifndef ACCU64_PUBLICATION_CADENCE
 static struct tail_read tail_read(const struct trial *r, const volatile uint16_t *pixel)
 {
     struct tail_read read;
@@ -28,6 +34,8 @@ static struct tail_read tail_read(const struct trial *r, const volatile uint16_t
     return read;
 }
 
+#endif
+
 static bool observe_tail(struct trial *r, const struct state *opening)
 {
     struct publication_tail *const t = &r->tail;
@@ -37,6 +45,9 @@ static bool observe_tail(struct trial *r, const struct state *opening)
     if (current >= report.upper && current < old_end)
         t->unread = old_end - current + end - r->successor;
 
+#ifdef ACCU64_PUBLICATION_CADENCE
+    return observe_cadence(r, opening);
+#else
     const unsigned index = GUARDS + FINAL_ROW * WIDTH + FINAL_COLUMN;
     const volatile uint16_t *pixel = NULL;
     uint32_t sentinel = 0;
@@ -93,6 +104,7 @@ static bool observe_tail(struct trial *r, const struct state *opening)
     }
     r->final = sample(r);
     return false;
+#endif
 }
 
 static bool valid_bracket(struct bracket b)
@@ -152,6 +164,9 @@ static void check_tail(struct trial *r)
         t->pre_color != BG || t->pre_depth != Z_CLEAR ||
         t->final_color == t->pre_color || t->final_depth == t->pre_depth)
         r->errors |= BAD_SURFACE;
+#ifdef ACCU64_PUBLICATION_CADENCE
+    check_cadence(r);
+#endif
     if (t->observer == MI_ONLY)
         return;
 
@@ -185,6 +200,33 @@ static bool dp_later_than(const struct trial *later, const struct trial *earlier
            earlier->irq[DP_EDGE].raw.hi - earlier->irq[FINAL_SP].raw.lo;
 }
 
+#ifdef ACCU64_PUBLICATION_CADENCE
+static void check_cadence_pairs(struct trial *r)
+{
+    const unsigned mode = r->cadence.mode;
+    const unsigned base = r->arm - mode;
+    const struct trial *const sham = tail_peer(r->visit, base);
+    if (!cadence_phase_matches(r, sham))
+        r->errors |= BAD_TIME;
+
+    if (r->cadence.period != TAIL_STEP || mode == REGISTER_SHAM)
+        return;
+    const struct trial *const slow = tail_peer(r->visit, r->arm + CADENCE_MODES);
+    const struct trial *const slow_sham = tail_peer(r->visit, base + CADENCE_MODES);
+    const struct trial *const remote = tail_peer(r->visit, base + REMOTE_READ);
+    if (!cadence_phase_matches(r, slow) || !cadence_phase_matches(sham, slow_sham) ||
+        !cadence_phase_matches(r, remote))
+        r->errors |= BAD_TIME;
+    for (unsigned cursor = 0; cursor < 2; ++cursor) {
+        const int32_t fast_lo = cadence_delta(r, sham, cursor, true);
+        const int32_t slow_hi = cadence_delta(slow, slow_sham, cursor, false);
+        if (fast_lo <= 0 || fast_lo <= slow_hi ||
+            (mode != REMOTE_READ && cadence_delta(r, remote, cursor, true) <= 0))
+            r->errors |= BAD_TIME;
+    }
+}
+#endif
+
 static void check_tail_pairs(void)
 {
     for (unsigned i = 0; i < report.completed; ++i) {
@@ -199,6 +241,9 @@ static void check_tail_pairs(void)
             (r->tail.observer >= COLOR_ONLY &&
              !dp_later_than(r, tail_peer(r->visit, r->arm - r->tail.observer))))
             r->errors |= BAD_TIME;
+#ifdef ACCU64_PUBLICATION_CADENCE
+        check_cadence_pairs(r);
+#endif
         report.setup |= r->errors;
     }
 }

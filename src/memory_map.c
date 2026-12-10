@@ -133,6 +133,7 @@ bool accu_memory_map_select(unsigned id, uint32_t address)
         (id == ACCU_DCACHE_ZERO_FIRST_STORE && address == ACCU_KSEG1_DWELL_MODE) ||
         (id == ACCU_SP_CPU_ISSUER && address == ACCU_SP_READ_PHASE_MODE) ||
         (id == ACCU_RDRAM_MODE_MANUAL && address == ACCU_RDRAM_MODE_ROUTE) ||
+        (id == ACCU_RDP_SECOND_YIELD_PUBLICATION && address == ACCU_RDP_PUBLICATION_CADENCE) ||
         (id == RI_BANK_WITNESS && address == RI_BANK_PROGRESS_PROFILE) ||
         (id == ACCU_REFILL_STREAM && address == ACCU_REFILL_REFRESH_SCOPE) ||
         (id == ACCU_RDP_RSP_OFFERS && address >= ACCU_RDP_OFFERS_WIDE && address <= ACCU_RDP_OFFERS_LONG_BOTH_NEAR)) {

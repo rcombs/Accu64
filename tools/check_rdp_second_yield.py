@@ -21,7 +21,9 @@ TEXTURED_ROW = struct.Struct(">863I")
 Z_MODE_ROW = struct.Struct(">868I")
 TERMINAL_ROW = struct.Struct(">891I")
 EVENT_ROW = struct.Struct(">950I")
-ROW_BY_VERSION = (ROW, ROW, PUBLICATION_ROW, ORIGIN_ROW, TEXTURED_ROW, Z_MODE_ROW, TERMINAL_ROW, EVENT_ROW)
+CADENCE_ROW = struct.Struct(">919I")
+ROW_BY_VERSION = (ROW, ROW, PUBLICATION_ROW, ORIGIN_ROW, TEXTURED_ROW, Z_MODE_ROW,
+                  TERMINAL_ROW, EVENT_ROW, CADENCE_ROW)
 CUTS = ("release1", "request1", "audio1", "release2", "request2", "audio2", "release3")
 DEADLINES = (640, 2200, 8500, 14000, 29000, 58000, 65000)
 DRAIN_DEADLINES = (640, 2200, 8500, 74000, 89000, 118000, 125000)
@@ -45,8 +47,12 @@ TAIL_OBSERVERS = ("mi", "current", "color", "depth")
 TERMINAL_ARMS = tuple(f"{size}_{layout}_{observer}" for size, layout, observer in
                       product(("large", "short"), ("wrap", "linear"), TAIL_OBSERVERS))
 EVENT_ARMS = ("vi_draw", "vi_nop", "vi_and_dp_draw", "vi_and_dp_nop", "vi_short", "vi_and_dp_short")
+CADENCE_MODES = ("register", "pixel", "same_row", "remote")
+CADENCE_ARMS = tuple(f"{size}_{layout}_{period}_{mode}"
+                     for size, layout, period, mode in
+                     product(("large", "short"), ("wrap", "linear"), (384, 1536), CADENCE_MODES))
 ARMS_BY_VERSION = (ORIGINAL_ARMS[:3], ORIGINAL_ARMS, ARMS, ORIGIN_ARMS, TEXTURED_ARMS,
-                   Z_MODE_ARMS, TERMINAL_ARMS, EVENT_ARMS)
+                   Z_MODE_ARMS, TERMINAL_ARMS, EVENT_ARMS, CADENCE_ARMS)
 ORIGIN_STRIDE = 0x200000
 DEPTH_OFFSETS = (560, 800)
 TEXTURED_OFFSETS = (640, 800)
@@ -235,9 +241,11 @@ def decode(raw):
         raise ValueError("Missing completed conditional-yield report")
     # The original publication prototype used version 6 before the
     # textured Z-mode packet took that version on main.
-    terminal = h[1] == 7 or (h[1] == 6 and h[6] == TERMINAL_ROW.size)
+    legacy_terminal = h[1] == 7 or (h[1] == 6 and h[6] == TERMINAL_ROW.size)
+    cadence = h[1] == 9
+    terminal = legacy_terminal or cadence
     event_profile = h[1] == 8
-    profile = 7 if terminal else h[1]
+    profile = 7 if legacy_terminal else h[1]
     arm_count = len(ARMS_BY_VERSION[profile - 1])
     row_struct = ROW_BY_VERSION[profile - 1]
     if len(raw) != HEADER.size + 2 * arm_count * row_struct.size:
@@ -279,8 +287,11 @@ def decode(raw):
             r["scheduler"] = event_schedule(w[860:])
             r["timing"].update(event_timing(r))
         if terminal:
-            r["tail"] = terminal_tail(w[860:])
+            r["tail"] = terminal_tail(w[860:891])
             r["timing"].update(terminal_timing(r))
+        if cadence:
+            r["cadence"] = cadence_sample(w[891:])
+            r["timing"].update(cadence_timing(r))
         r["upper"] = out["upper"]
         r["first_yield_drain"] = first_yield_drain(r)
         r["offer_to_accept"] = [
@@ -788,6 +799,87 @@ def comparisons(data, refs):
     return result, issues
 
 
+def cadence_sample(words):
+    result = named(words[:8], "mode pixel same_row remote first period near_after remote_after")
+    result["reads"] = named(words[8:23], "first polls lo hi value mi_before mi_after current cursor_hi "
+                            "mi_clear cursor_negative cursor_positive data_negative data_positive changes")
+    result.update(named(words[23:], "stack near_before late_lo late_hi late_value"))
+    return result
+
+
+def cadence_timing(row):
+    irq, c = row["irq"], row["cadence"]["reads"]
+    sp, dp = irq["final_sp"]["raw"], irq["dp"]["raw"]
+    out = {}
+    if c["first"] and sp[1]:
+        out["final_sp_to_first_tap"] = difference([c["first"], c["first"]], sp)
+    cursor = [c["cursor_negative"], c["cursor_positive"]]
+    pixel = [c["data_negative"], c["data_positive"]]
+    if row["cadence"]["late_hi"] and row["cadence"]["late_value"] != row["tail"]["pre_color"]:
+        out["raw_dp_to_post_ack_pixel"] = difference([row["cadence"]["late_lo"],
+                                                     row["cadence"]["late_hi"]], dp)
+    for name, edge in (("terminal", cursor), ("pixel", pixel)):
+        if well_bracketed(edge) and sp[1]:
+            out[f"final_sp_to_{name}"] = difference(edge, sp)
+            if dp[1]:
+                out[f"{name}_to_dp"] = difference(dp, edge)
+    return out
+
+
+def cadence_key(row):
+    tail, c = row["tail"], row["cadence"]
+    return row["visit"], bool(tail["long_list"]), bool(tail["linear"]), c["period"], c["mode"]
+
+
+def cadence_difference(row, control):
+    r, c = row["timing"], control["timing"]
+    phase = r.get("final_sp_to_first_tap")
+    other = c.get("final_sp_to_first_tap")
+    common = None
+    if (phase and other and row["irq"]["final_sp"]["seen"]["beam"] == control["irq"]["final_sp"]["seen"]["beam"]
+            and max(phase[0], other[0]) <= min(phase[1], other[1])):
+        common = [max(phase[0], other[0]), min(phase[1], other[1])]
+    signed = {kind: difference(span, c[kind]) for kind, span in r.items() if span and c.get(kind)}
+    return dict(matched_first_tap=common, signed=signed)
+
+
+def cadence_contrasts(data):
+    rows = {cadence_key(row): row for row in data["rows"] if row["cadence"]["reads"]["polls"]}
+    groups = []
+    for visit, large, linear, period in product(range(2), (False, True), (False, True), (384, 1536)):
+        k = visit, large, linear, period
+        peers = [rows.get((*k, mode)) for mode in range(len(CADENCE_MODES))]
+        if None in peers:
+            continue
+        controls = {CADENCE_MODES[m]: cadence_difference(peers[m], peers[0]) for m in range(1, len(peers))}
+        groups.append(dict(visit=visit, long_list=large, linear=linear, period=period,
+                           versus_register=controls,
+                           pixel_minus_same_row=cadence_difference(peers[1], peers[2]),
+                           same_row_minus_remote=cadence_difference(peers[2], peers[3])))
+    rate = []
+    for visit, large, linear, mode in product(range(2), (False, True), (False, True), range(len(CADENCE_MODES))):
+        fast, slow = (rows.get((visit, large, linear, p, mode)) for p in (384, 1536))
+        if fast and slow:
+            rate.append(dict(visit=visit, long_list=large, linear=linear, observer=CADENCE_MODES[mode],
+                             fast_minus_slow=cadence_difference(fast, slow)))
+    return dict(placement=groups, cadence=rate)
+
+
+def cadence_references(data, refs):
+    result = {}
+    for ref in refs:
+        if ref["version"] != 9:
+            raise ValueError("Reference is not a cadence packet")
+        peers = {cadence_key(row): row for row in ref["rows"] if row["cadence"]["reads"]["polls"]}
+        comparisons = []
+        for row in data["rows"]:
+            key = cadence_key(row)
+            if row["cadence"]["reads"]["polls"] and key in peers and row["want"] == peers[key]["want"]:
+                comparisons.append(dict(key=key, **cadence_difference(row, peers[key])))
+        result[ref["packet_sha256"]] = comparisons
+    return result
+
+
 def terminal_contrasts(data):
     rows = {(r["visit"], r["tail"]["long_list"], r["tail"]["linear"], r["tail"]["observer"]): r
             for r in data["rows"]}
@@ -861,6 +953,15 @@ def main():
             args.json.write_text(json.dumps(report, indent=2) + "\n")
         print(f"{report['completed']}/{2 * report['arm_count']} arms, ROM failure mask {report['setup']:#x}")
         return bool(report["setup"])
+    if report["version"] == 9:
+        if args.check_reference or args.check_start_gclk:
+            cli.error("Read the cadence verdict from RUN 1510 00000001")
+        report["contrasts"] = cadence_contrasts(report)
+        report["reference"] = cadence_references(report, [decode(path.read_bytes()) for path in args.reference])
+        if args.json:
+            args.json.write_text(json.dumps(report, indent=2) + "\n")
+        print(f"{report['completed']}/{2 * report['arm_count']} arms, ROM failure mask {report['setup']:#x}")
+        return bool(report["setup"] or report["completed"] != 2 * report["arm_count"])
     if report.get("terminal"):
         if args.check_reference or args.check_start_gclk:
             cli.error("Read the terminal publication verdict from RUN 1510")

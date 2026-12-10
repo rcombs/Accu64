@@ -4,6 +4,9 @@
 #include "probe_devices.h"
 #include "probe_capture.h"
 #include "rdram_fixtures.h"
+#ifdef ACCU64_PUBLICATION_CADENCE
+#include "rdp_publication_cadence.h"
+#endif
 
 #include "../tests/rdp_second_yield/producer.h"
 
@@ -14,6 +17,8 @@ enum {
     MAGIC = 0x47593231, VISITS = 2, ORIGINAL_ARMS = 7, PUBLICATION_MODES = 16, OFFERS = 4,
 #ifdef ACCU64_EVENT_SCHEDULER
     VERSION = 8, ARMS = 6,
+#elif defined(ACCU64_PUBLICATION_CADENCE)
+    VERSION = 9, ARMS = 32,
 #elif defined(ACCU64_TERMINAL_PUBLICATION)
     VERSION = 7, ARMS = 16,
 #elif defined(ACCU64_TEXTURED_Z_MODE)
@@ -54,6 +59,21 @@ enum { YIELD1, AUDIO_END1, YIELD2, AUDIO_END2, FINAL_SP, DP_EDGE, IRQS };
 enum { OLD_TAIL, SUCCESSOR, TERMINAL, MILESTONES };
 #ifdef ACCU64_TERMINAL_PUBLICATION
 enum { MI_ONLY, CURSOR_ONLY, COLOR_ONLY, DEPTH_ONLY, OBSERVERS };
+#endif
+#ifdef ACCU64_PUBLICATION_CADENCE
+enum { REGISTER_SHAM, PIXEL_READ, ROW_READ, REMOTE_READ, CADENCE_MODES };
+enum { CADENCE_PERIODS = 2, CADENCE_EXTENT_ARMS = 2 * CADENCE_PERIODS * CADENCE_MODES };
+enum { CADENCE_LIVE_OFFSET = 0x3b000, CADENCE_WORK_OFFSET = 0x3c000 };
+enum { ROW_COLUMN = FINAL_COLUMN + 128, HALFWORD_TAG = 0x49a3, HALFWORD_NEIGHBOR = 0x6e51 };
+struct cadence_trace {
+    uint32_t mode, pixel, same_row, remote, first, period;
+    uint32_t near_after, remote_after;
+    struct cadence_reads reads;
+    uint32_t stack, near_before;
+    uint32_t late_lo, late_hi;
+    uint32_t late_value;
+};
+
 #endif
 
 #ifdef ACCU64_EVENT_SCHEDULER
@@ -178,6 +198,9 @@ struct trial {
 #ifdef ACCU64_TERMINAL_PUBLICATION
     struct publication_tail tail;
 #endif
+#ifdef ACCU64_PUBLICATION_CADENCE
+    struct cadence_trace cadence;
+#endif
 #ifdef ACCU64_VI_ORIGIN
     uint32_t origin_before, origin_after;
 #endif
@@ -247,6 +270,15 @@ _Static_assert(sizeof(struct trial) == 3452 && sizeof report == 490256, "Texture
 static _Alignas(64) struct trial observation;
 _Static_assert(sizeof(struct trial) == 3448 && sizeof report == 269016, "VI origin trace layout");
 #endif
+#elif defined(ACCU64_PUBLICATION_CADENCE)
+#define cadence_live (*(struct trial *)(ACCU_SCRATCH(probe_packet) + CADENCE_LIVE_OFFSET))
+_Static_assert(sizeof(struct cadence_reads) == 60 && offsetof(struct cadence_run, reads) == 24 &&
+               sizeof(struct cadence_trace) == 112 && sizeof(struct trial) == 3676 &&
+               ARMS == 2 * CADENCE_EXTENT_ARMS &&
+               sizeof report <= CADENCE_LIVE_OFFSET &&
+               CADENCE_LIVE_OFFSET + sizeof cadence_live <= CADENCE_WORK_OFFSET &&
+               CADENCE_WORK_OFFSET + sizeof(struct cadence_run) <= ACCU_probe_packet_BYTES,
+               "Cadence data and live trace layout");
 #elif defined(ACCU64_TERMINAL_PUBLICATION)
 _Static_assert(sizeof(struct publication_tail) == 124 && sizeof(struct trial) == 3564 &&
                sizeof report == 114120, "Terminal report layout");
@@ -289,7 +321,11 @@ static bool textured_arm(unsigned arm)
 #ifdef ACCU64_TERMINAL_PUBLICATION
 static bool linear_arm(unsigned arm)
 {
+#ifdef ACCU64_PUBLICATION_CADENCE
+    return (arm / (CADENCE_PERIODS * CADENCE_MODES)) & 1;
+#else
     return (arm / OBSERVERS) & 1;
+#endif
 }
 #elif defined(ACCU64_EVENT_SCHEDULER)
 static bool linear_arm(unsigned arm) { (void)arm; return true; }
@@ -323,7 +359,7 @@ static bool sham_arm(unsigned arm)
 static unsigned old_words(unsigned arm)
 {
 #ifdef ACCU64_TERMINAL_PUBLICATION
-    return (arm < 2 * OBSERVERS ? TITLE_GROUPS : SHORT_GROUPS) * GROUP_WORDS;
+    return (arm < ARMS / 2 ? TITLE_GROUPS : SHORT_GROUPS) * GROUP_WORDS;
 #else
     return drain_arm(arm) ? DRAIN_WORDS : OLD_WORDS;
 #endif
@@ -751,6 +787,9 @@ static void observe_depth(struct trial *r, const struct state *before, const str
 #endif
 
 #ifdef ACCU64_TERMINAL_PUBLICATION
+#ifdef ACCU64_PUBLICATION_CADENCE
+#include "rdp_second_yield_cadence.inc"
+#endif
 #include "rdp_second_yield_tail.inc"
 #endif
 
@@ -918,13 +957,16 @@ static void prepare(void)
     fence();
 }
 
+#ifdef ACCU64_PUBLICATION_DISPATCH
+__attribute__((noinline))
+#endif
 static void test(struct accu_result *result)
 {
     if (get_tv_type() != TV_NTSC) {
         accu_skip(result, ACCU_SKIP_TARGETED);
         return;
     }
-#ifdef ACCU64_VI_ORIGIN
+#if defined(ACCU64_VI_ORIGIN) || defined(ACCU64_PUBLICATION_CADENCE)
     if (get_memory_size() != 0x800000u) {
         accu_skip(result, ACCU_SKIP_EXPANSION);
         return;
@@ -970,6 +1012,9 @@ static void test(struct accu_result *result)
 #ifdef ACCU64_EVENT_SCHEDULER
                 struct trial *const r = &scheduler_live.trace;
                 memset(&scheduler_live, 0, sizeof scheduler_live);
+#elif defined(ACCU64_PUBLICATION_CADENCE)
+                struct trial *const r = &cadence_live;
+                memset(r, 0, sizeof *r);
 #else
                 struct trial *const r = &report.rows[v * ARMS + s];
 #endif
@@ -986,6 +1031,9 @@ static void test(struct accu_result *result)
                 r->sequence = s;
                 select_surfaces(r);
                 prepare_lists(r->arm);
+#ifdef ACCU64_PUBLICATION_CADENCE
+                install_cadence_poll(r->arm % CADENCE_MODES == REGISTER_SHAM);
+#endif
 #ifdef ACCU64_VI_ORIGIN
                 const bool settled = video(r);
 #else
@@ -1026,8 +1074,14 @@ static void test(struct accu_result *result)
 #endif
 #ifdef ACCU64_EVENT_SCHEDULER
                 report.rows[v * ARMS + s] = scheduler_live;
+#elif defined(ACCU64_PUBLICATION_CADENCE)
+                report.rows[v * ARMS + s] = *r;
 #endif
+#ifdef ACCU64_PUBLICATION_CADENCE
+                if (r->errors && !r->irq[DP_EDGE].ack.hi) {
+#else
                 if (r->errors) {
+#endif
                     report.setup = r->errors;
                     break;
                 }
