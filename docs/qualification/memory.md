@@ -1711,6 +1711,69 @@ sustained geometry and its larger accumulated difference.
 
 [Fixture and decoder](../memory.md#sustained-dirty-refill-control)
 
+##### Dirty-prefix spacing
+
+The version 8 profile passed 160/160 arms on each of two cold NTSC
+Expansion Pak boots from the direct SummerCart64 ROM
+`49dea0ae5a0108b5a355d7e0d5ac127f94d5e092ca01e87f365fc04ed0c5c3c6`.
+Their packet SHA-256 values are
+`a1543215fdee20e791600e06628f94b9b0359cfec4d1ff0219f5bc081d2ddc27`
+and `8d8b8c565fc208428b1ec7e30d59d2b17f586e6f85b5f33d262f7586e79e87f0`.
+The same profile passed after the targeted #1137 repeats on the scored
+ROM `801f181b884e6f663efee50c79ed4acc55bada738cd9ca3bbdb409948a6dbddc`.
+Its scoped packet is
+`112deeac59a55b978e5a4801ce777e7d3c34766fce88d80e0626479c0ca16e36`.
+All 160 arms also passed after the full suite, in packet
+`05aa4f18685d6d0253c563f719ac65b0e9de3faa2a8ad305b11dccf00824a4eb`.
+The linked layout proof retains the same version 8 measurement body
+and the original five copied cache bodies.
+
+Time is CP0 Count. Short and spaced visits returned from the seventh
+load 2–3 and 18–19 Count before the eighth issue, respectively.
+The measured seventh-to-eighth issue separations were 36–37 and 42–43.
+The first refill took 22–24 Count with either spacing. The short
+seventh and eighth took 33–34 and 32–33, and the spaced seventh
+took 24. The spaced eighth took 24–28 in the two startup boots
+and 24–32 in the scored ROM's two captures.
+
+The table uses reciprocal short-minus-spaced pairs with intersecting
+first-issue beam and PCM-age brackets and equal sampled AI_LEN.
+
+| Capture | Pairs | First | Seventh | Eighth |
+| --- | ---: | ---: | ---: | ---: |
+| Cold A | 70 | −1 to +1 | +9 to +10 | +4 to +9 |
+| Cold B | 63 | −1 to +1 | +9 to +10 | +8 to +9 |
+| Scored ROM scope | 67 | −1 to +1 | +9 to +10 | +2 to +9 |
+| Scored ROM after full suite | 67 | −1 to +1 | +9 to +10 | +1 to +9 |
+
+Primary openings stay +2 to +4 Count after the common gate. Successor
+openings stay +2 to +7 after their gate. Primary, successor and ordered
+read contrasts are retained individually. For example, the matched
+primary contrast spans −11 to +14 on cold A and −1 to +1 on cold B
+and the scored scope. Both spacings retain the same payload, cache,
+backing and AI witnesses.
+
+Under lock
+`682ee47bed2d9e463396de5225e210a048b33f9012a9aee3aeb55d68116d79d4`,
+the selected ares `7953c7d` runs the scored ROM at 25 Count for
+both first loads, with +9 and +8 Count short-minus-spaced on the
+seventh and eighth. The detached open-page option gives 22–23 Count
+for the first load, +10 and +9 for the late contrasts, and the same
+34 and 33 Count short late loads. The option leaves the ordered
+backing read at 18 Count. Signed ares ordered-read errors against the
+scored scope span −16 to −3 Count in matched apertures.
+Mupen `798753aa` completes all data and device checks and scores
+60/160 timing arms. Its first refill takes 25–26 Count and ordered
+reads take 1–2. Its opening AI_LEN is 456 versus 448 on hardware,
+and its PCM-age brackets are disjoint from the scored physical scope.
+
+The raw timings distinguish a first-response change from late
+service in the same eight-address stream. The preceding writeback's
+bus completion remains unobserved. The detached model and the
+disjoint-index copy remain independent comparisons.
+
+[Fixture and decoder](../memory.md#dirty-prefix-spacing)
+
 
 ## Dirty victims with two intervening walker loads
 

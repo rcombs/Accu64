@@ -94,6 +94,44 @@ prefix-return ages from both qualified runs are retained.
 
 [Hardware and reference timing](memory.md#sustained-dirty-refill-control)
 
+## Dirty-prefix spacing and first-END retry
+
+The version 8 #1362 measurement uses pinned libdragon
+`e356bf3f56f7` and the default build with an empty exclusion list.
+The final scored ROM displays `2fdef9f` and includes the #1137 retry
+change in `3b42eed`. Its SHA-256 and archive key are
+`801f181b884e6f663efee50c79ed4acc55bada738cd9ca3bbdb409948a6dbddc`.
+Measurement used direct SummerCart64 boot, NTSC N64 with Expansion
+Pak, four neutral controllers at the 900-cycle receiver setting,
+and an isolated 4 Kbit EEPROM seed.
+
+The cold default, two warm `ALL` reruns and three shuffles each
+matched all 1,074 verdicts by ID, with zero failures or unexpected
+skips. Post-suite #1137 passed, along with 1,152 isolated, 240
+sustained and 160 spacing arms of #1362. The separately scoped
+boot also passed all 160 spacing arms. Host checks ran 103 tests
+with three skips.
+
+The spacing scouts retain a run with overlapping I-cache indices
+and a run where warming after the VI anchor missed the fixed
+deadlines. The measured prefix uses a disjoint fixed scratch
+address and warms before the anchor. The assembly, launch observer
+and return-path indices are checked in the build.
+
+The #1362-only candidate passed its own profiles but missed #1137
+in one shuffled batch. Its frozen trial sampled a prefix at +8 to
++49 Count after END. The retry reported CURRENT `270118`,
+STATUS `168` and MI.DP clear at +167 to +209. Its closing stamp
+exceeded the qualified +192 limit. The six same-lease `main`
+batches passed and retained successful earlier retries. The
+maintained #1137 observer now follows the prefix in warmed registers
+before publishing either sample, with the same qualified limits.
+The RDP overlay comparison limits changed bytes to the original
+#1137 function extent. The first warm `ALL` captured the later state
+`270118/160` with MI.DP clear at +96 to +137 Count.
+
+[Hardware and reference timing](memory.md#dirty-prefix-spacing)
+
 ## Terminal raster read cadence and placement
 
 The candidate retained the 8,440 original #1510 overlay bytes from
