@@ -2477,3 +2477,24 @@ profiles and reports each spacing pair's signed release bracket. The
 RSP tap is indexed by executed instructions after RD_LEN.
 
 [Qualification](qualification/rsp-dma.md#paired-address-write-spacing)
+
+`RUN 1508 00000002` adds 1, 2 and 4 NOP gaps between DRAM_ADDR and
+RD_LEN alongside the adjacent and 269-slot endpoints. The RSP
+executes the same resident IMEM runway in all five arms. Only the
+DRAM_ADDR write's position and the single observer slot change.
+RD_LEN stays at `0x44C`. The first two BUSY, DRAM_ADDR and RD_LEN taps
+are at `0x450` and `0x454`, on separate visits with the same drained
+primer. The raw packet gives the CPU release bracket and beam anchor
+for every RSP tap. The tap's executed slot is independent of that
+CPU bracket.
+
+Separate DMEM visits cover slots 12, 14–18 and 24 in both VI modes.
+Slot 12 also has a NOP observer control. The ROM scores the first two
+register taps, untouched data at the early cut, the slot-16 VI
+contrast, and the final DMA data and guards. Disabled-VI slots 17
+and 18 retain both observed words as transition samples. These are
+independent launches, so the results are individual publication
+samples. The original `RUN 1508` and `RUN 1508 00000001` scopes keep
+their existing graders and packet layouts.
+
+[Intermediate spacing qualification](qualification/rsp-dma.md#intermediate-address-write-spacing)
