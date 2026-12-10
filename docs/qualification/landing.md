@@ -2,6 +2,35 @@
 
 [Qualification overview](../qualification.md) · [Test documentation](../development.md)
 
+## Fixed-placement ordered-read phases
+
+Main `da232fc` and the candidate used direct SummerCart64 on
+the same NTSC Expansion Pak console, four neutral controllers
+with the 900-cycle receiver, the same isolated 4 Kbit EEPROM
+and libdragon `e356bf3f56f7`. The candidate's full-suite
+power-off interval was 30.774 seconds.
+
+| ROM | SHA-256 |
+| --- | --- |
+| Current main | `0bb445337b0ab5ae477cb9c4fc52bedca68720e7331af109679cbe78cc8f8b2d` |
+| Scored candidate and archive | `154378ce453a1381b24bb2841eb278cbed4c189e24d199f3e6447d3b9efdb519` |
+
+The candidate passed cold startup, both warm ALL runs and
+all three shuffles. All 1,073 outcomes per batch match the
+archived byte-identical main ROM by ID. The original #1468
+passes all 1,296 arms and the new scope passes 768 arms after
+the shuffles. The #1361 and PI overlays are byte-identical
+to main. The maintained phase profile keeps the archived
+beam poll, Count wait loop and timed CACHE body opcodes.
+Host checks ran 101 tests with three skips.
+
+| Post-suite packet | SHA-256 |
+| --- | --- |
+| Legacy #1468 | `b1141f1dfb3cdeb0902ff1aa5ef42452b761058717f2c8cd42a4e33357c36374` |
+| Ordered phases #1468 | `6d315fcac0fe8a2070d4a068f04916fb58f417cbd683ff56b16a3cc52dc690d0` |
+
+[Independent cold boots and native comparisons](cache-writeback.md#one-clock-openings-at-fixed-writeback-placement)
+
 ## CP0 Count write visibility
 
 Main `9b393fd` and the candidate used direct SummerCart64 on the
