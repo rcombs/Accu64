@@ -13,6 +13,10 @@ ROW = struct.Struct(">68I")
 ROW_OFFSET = HEADER.size + 2 * SAVE_BYTES
 RESET_GAPS = (0, 512, 8192, 16384, 30720, 49152)
 EEPROM_GAPS = (0, 8192, 30720)
+RESET_ARMS = tuple((gap, mode) for gap in RESET_GAPS for mode in range(2))
+ABSENT_ARMS = RESET_ARMS + tuple((gap, 2) for gap in RESET_GAPS[-2:])
+ABSENT_PORT = 3
+PIF_HEADER = struct.Struct(">6I")
 
 
 def subtract(a, b):
@@ -30,7 +34,11 @@ def decode_dma(words):
                 cleared=decode_sample(words[12:17]))
 
 
-def expected_arm(ident, index):
+def expected_arm(ident, index, absent=False):
+    if absent:
+        arm = min(index, 2 * len(ABSENT_ARMS) - 1 - index)
+        gap, mode = ABSENT_ARMS[arm]
+        return index // len(ABSENT_ARMS), gap, mode, 0xff, 0
     eeprom = ident == 589
     gaps = EEPROM_GAPS if eeprom else RESET_GAPS
     per_group = 6 if eeprom else 1
@@ -49,7 +57,8 @@ def decode(raw):
     magic, version, ready, ident, completed, planned, failed, tv, mask, present, tx, rx = HEADER.unpack_from(raw)
     if (magic, version, ready) != (0x53495331, 1, 1) or ident not in (557, 558, 589):
         raise ValueError("Invalid SIS1 packet header")
-    if planned != (144 if ident == 589 else 24) or completed > planned:
+    absent = ident == 558 and planned == 2 * len(ABSENT_ARMS)
+    if planned != (144 if ident == 589 else 2 * len(ABSENT_ARMS) if absent else 24) or completed > planned:
         raise ValueError("Invalid SIS1 visit count")
 
     trials = []
@@ -57,7 +66,7 @@ def decode(raw):
         offset = ROW_OFFSET + index * ROW.size
         w = ROW.unpack_from(raw, offset)
         visit, gap, mode, opcode, block, origin, errors = w[:7]
-        if (visit, gap, mode, opcode, block) != expected_arm(ident, index):
+        if (visit, gap, mode, opcode, block) != expected_arm(ident, index, absent):
             raise ValueError(f"Invalid trial identity at row {index}")
         wr, rd = decode_dma(w[7:24]), decode_dma(w[24:41])
         row = dict(visit=visit, gap=gap, mode=mode, opcode=opcode, block=block, origin=origin,
@@ -75,6 +84,14 @@ def decode(raw):
         if row["burst_seen"]:
             row.update(bursts=[dict(last_old=w[59+i], first_new=[w[61+i], w[63+i]]) for i in range(2)],
                        split=list(w[65:67]) if w[66] else None)
+        if absent:
+            word_offset = offset + (43 + ABSENT_PORT * 2) * 4
+            row["rd_header"] = struct.unpack_from(">I", raw, word_offset)[0]
+            if mode == 2:
+                slot = 2 * visit + RESET_GAPS.index(gap) - (len(RESET_GAPS) - 2)
+                lo, hi, before, start, end, after = PIF_HEADER.unpack_from(raw, HEADER.size + slot * PIF_HEADER.size)
+                row["pif_header"] = dict(before=dict(count=[lo, hi], word=before),
+                                         after=dict(count=[start, end], word=after))
         if ident == 589:
             row.update(paced=bool(mode & 1), padded_read=bool(mode & 2))
         if ident == 589 and opcode and w[42] and index % 6 != 5 and index + 1 < completed:
@@ -85,6 +102,8 @@ def decode(raw):
         trials.append(row)
     report = dict(id=ident, sha256=sha256(raw).hexdigest(), planned=planned, completed=completed,
                   failed=failed, tv=tv, addressed=mask, present=present, tx=tx, rx=rx, trials=trials)
+    if absent:
+        report["absent_port"] = ABSENT_PORT + 1
     if ident == 589:
         report["save"] = {label: sha256(raw[start:start + SAVE_BYTES]).hexdigest()
                           for label, start in (("before", HEADER.size), ("after", HEADER.size + SAVE_BYTES))}
@@ -109,6 +128,8 @@ def pairs(report):
     results = {"gap_minus_zero": [], "paced_minus_unpaced" if eeprom else "burst_minus_irq_only": []}
     if eeprom:
         results["read_pad_minus_unpadded"] = []
+    if "absent_port" in report:
+        results["header_probe_minus_irq_only"] = []
     for (visit, gap, mode, opcode, block), row in rows.items():
         if gap and (peer := rows.get((visit, 0, mode, opcode, block))):
             results["gap_minus_zero"].append(compare(row, peer))
@@ -116,6 +137,8 @@ def pairs(report):
             results["paced_minus_unpaced" if eeprom else "burst_minus_irq_only"].append(compare(row, peer))
         if eeprom and mode & 2 and (peer := rows.get((visit, gap, mode & ~2, opcode, block))):
             results["read_pad_minus_unpadded"].append(compare(row, peer))
+        if not eeprom and mode == 2 and (peer := rows.get((visit, gap, 0, opcode, block))):
+            results["header_probe_minus_irq_only"].append(compare(row, peer))
     return results
 
 

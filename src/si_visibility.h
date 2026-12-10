@@ -5,7 +5,7 @@
 
 enum { SI_VIS_NO_WIRE = 545, SI_VIS_P1, SI_COMPLETION_OWNER = 559, ACCU_SI_POSTED_READ_SCOPE = 4 };
 enum { ACCU_SI_POSTED_PROBE_SCOPE = 8, ACCU_SI_POSTED_CONTROL_SCOPE = 12, ACCU_SI_POSTED_PHASE_SCOPE = 16 };
-enum { ACCU_SI_STARTUP_SCOPE = 4, ACCU_SI_EEPROM_IRQ_SCOPE = 8 };
+enum { ACCU_SI_STARTUP_SCOPE = 4, ACCU_SI_RESET_ABSENT_SCOPE = 8, ACCU_SI_EEPROM_IRQ_SCOPE = 8 };
 struct accu_result;
 void accu_si_eeprom_read_scope(struct accu_result *);
 void accu_si_eeprom_irq_scope(struct accu_result *);

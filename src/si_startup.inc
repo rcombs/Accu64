@@ -33,10 +33,19 @@ struct startup_row {
     uint32_t seen;
 };
 
+struct startup_pif_header {
+    uint32_t before[2], before_word, after[2], after_word;
+};
+
 struct startup_capture {
     uint32_t magic, version, ready, id, completed, planned, failed, tv;
     uint32_t mask, present, tx, rx;
-    uint32_t before[STARTUP_SAVE_WORDS], after[STARTUP_SAVE_WORDS];
+    union {
+        struct {
+            uint32_t before[STARTUP_SAVE_WORDS], after[STARTUP_SAVE_WORDS];
+        };
+        struct startup_pif_header headers[4];
+    };
     struct startup_row rows[STARTUP_ROWS];
 };
 
@@ -386,3 +395,130 @@ STARTUP_LATE(ee_read) void accu_si_eeprom_read_scope(struct accu_result *result)
 }
 
 #undef STARTUP_LATE
+
+/* Keep this profile after the qualified startup and EEPROM IRQ paths. */
+#define ABSENT_LATE(name) __attribute__((noipa, section(".text.accu64.after_scopes.final.3.si_reset_absent." #name)))
+
+enum {
+    ABSENT_PORT = PORTS - 1, ABSENT_WORD = ABSENT_PORT * PORT_BYTES / 4,
+    ABSENT_EXPECTED_MASK = ALL_PORTS ^ (1u << ABSENT_PORT),
+    ABSENT_LATE_GAPS = 2, ABSENT_ARMS = STARTUP_RESET_ARMS + ABSENT_LATE_GAPS,
+    ABSENT_HEADER_LEAD = 4096, ABSENT_HEADER = 512,
+};
+
+static ABSENT_LATE(header) void startup_reset_header(struct startup_row *r,
+                                                    struct startup_pif_header *h)
+{
+    volatile uint32_t *const backing = UncachedAddr(visibility_packet);
+    for (unsigned i = 0; i < ZONE_WORDS; ++i)
+        backing[i] = i < WORDS ? burst_sentinel(i) : guard_word(0, i);
+
+    if ((si[SI_STATUS] & (SI_BUSY | SI_READ_PENDING | SI_INTERRUPT | SI_ERROR)) || (*mi_irq & MI_SI)) {
+        r->failed = STARTUP_PREFLIGHT;
+        return;
+    }
+    r->origin = count_now();
+    changed_packet = true;
+    if (!startup_dma(r, SI_WRITE, startup_report.tx, false)) {
+        r->failed = STARTUP_WR;
+        return;
+    }
+
+    const uint32_t anchor = r->origin + r->wr.irq[1];
+    startup_delay(anchor, r->gap - ABSENT_HEADER_LEAD);
+    h->before[0] = count_now() - r->origin;
+    h->before_word = pif_ram[ABSENT_WORD];
+    h->before[1] = count_now() - r->origin;
+    startup_delay(anchor, r->gap);
+    if (!startup_dma(r, SI_READ, startup_report.rx, false)) {
+        r->failed = STARTUP_RD;
+        return;
+    }
+    h->after[0] = count_now() - r->origin;
+    h->after_word = pif_ram[ABSENT_WORD];
+    h->after[1] = count_now() - r->origin;
+
+    for (unsigned i = 0; i < WORDS; ++i)
+        r->words[i] = backing[i];
+    if (h->before[1] >= r->rd.issue[0] || r->rd.issue[0] - r->wr.irq[1] < r->gap ||
+        h->after[0] < r->rd.ack[1])
+        r->failed |= STARTUP_TIMING;
+    /* The upper RX bit may already be visible before the offered RD64B.
+       Check the other header bits and compare settled PIF against RDRAM. */
+    if ((h->before_word & ~(NO_RESPONSE << 8)) != 0xff0103ffu ||
+        h->after_word != r->words[ABSENT_WORD])
+        r->failed |= ABSENT_HEADER;
+}
+
+static ABSENT_LATE(sweep) void si_reset_absent(struct accu_result *result)
+{
+    if (!claim_si(result))
+        return;
+    startup_begin(SI_BURST_RESET_4, 2 * ABSENT_ARMS);
+    struct joybus_info info;
+    struct accu_si_poll_window info_window;
+    if (detect_controllers(ALL_PORTS, &info, &info_window)) {
+        startup_report.failed = STARTUP_PREFLIGHT;
+        startup_publish(result);
+        return;
+    }
+    startup_report.present = info.connected;
+    if (info.connected != ABSENT_EXPECTED_MASK || info.unsupported) {
+        accu_skip(result, ACCU_SKIP_CONTROLLER_FIXTURE | info.connected);
+        return;
+    }
+    startup_report.mask = ALL_PORTS;
+
+    volatile uint8_t *const command = (void *)uncached_scratch()->packet;
+    disable_interrupts();
+    for (unsigned i = 0; i < startup_report.planned; ++i) {
+        const unsigned visit = i / ABSENT_ARMS;
+        const unsigned arm = visit ? 2 * ABSENT_ARMS - 1 - i : i;
+        struct startup_row *const r = &startup_report.rows[i];
+        r->visit = visit;
+        r->command = JOYBUS_RESET;
+        startup_delay(count_now(), RESET_SETTLE_COUNT);
+        for (unsigned n = 0; n < PACKET_BYTES; ++n)
+            command[n] = controller_packet_byte(n, ALL_PORTS, JOYBUS_RESET);
+
+        if (arm >= STARTUP_RESET_ARMS) {
+            const unsigned late = arm - STARTUP_RESET_ARMS;
+            r->gap = startup_gaps[STARTUP_GAPS - ABSENT_LATE_GAPS + late];
+            r->mode = 2;
+            startup_reset_header(r, &startup_report.headers[visit * ABSENT_LATE_GAPS + late]);
+        } else {
+            r->gap = startup_gaps[arm / 2];
+            r->mode = arm & 1u;
+            startup_exchange(r, r->mode);
+        }
+        if (!(r->failed & (STARTUP_PREFLIGHT | STARTUP_WR | STARTUP_RD))) {
+            struct joybus_info reply;
+            if (check_identify(UncachedAddr(visibility_packet), ALL_PORTS, JOYBUS_RESET, &reply) ||
+                reply.connected != ABSENT_EXPECTED_MASK || reply.unsupported)
+                r->failed |= STARTUP_REPLY;
+        }
+        startup_report.failed |= r->failed;
+        ++startup_report.completed;
+        if (r->failed & (STARTUP_PREFLIGHT | STARTUP_WR | STARTUP_RD))
+            break;
+    }
+    enable_interrupts();
+    if (startup_report.completed == startup_report.planned) {
+        for (unsigned visit = 0; visit < 2; ++visit) {
+            const unsigned origin = visit ? 2 * ABSENT_ARMS - 1 : 0;
+            const struct startup_row *const early = &startup_report.rows[origin];
+            const struct startup_row *const later = &startup_report.rows[visit ? origin - 4 : origin + 4];
+            if (later->rd.irq[1] - later->rd.issue[0] >= early->rd.irq[0] - early->rd.issue[1])
+                startup_report.failed |= STARTUP_PREPARATION;
+        }
+    }
+    startup_publish(result);
+}
+
+static ABSENT_LATE(profile) void si_reset_four_profile(struct accu_result *result)
+{
+    if (accu_memory_map_argument() == ACCU_SI_RESET_ABSENT_SCOPE)
+        si_reset_absent(result);
+    else
+        si_reset_four_scope(result);
+}

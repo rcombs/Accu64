@@ -64,7 +64,7 @@ static const struct register_range register_ranges[] = {
                                RDRAM_FIRST + RDRAM_APERTURE_END, true},
     /* Aligned RUN selectors for scoped timing fixtures. */
     {SI_BURST_RESET_1, ACCU_SI_STARTUP_SCOPE, ACCU_SI_STARTUP_SCOPE + 1, false},
-    {SI_BURST_RESET_4, ACCU_SI_STARTUP_SCOPE, ACCU_SI_STARTUP_SCOPE + 1, false},
+    {SI_BURST_RESET_4, ACCU_SI_STARTUP_SCOPE, ACCU_SI_RESET_ABSENT_SCOPE + 1, false},
     {EEPROM_READ_TIMING_ID, ACCU_SI_STARTUP_SCOPE, ACCU_SI_EEPROM_IRQ_SCOPE + 1, false},
     {SI_COMPLETION_OWNER, ACCU_SI_POSTED_READ_SCOPE, ACCU_SI_POSTED_PHASE_SCOPE + 1, false},
     {RI_BANK_WITNESS, RI_BANK_OBSERVER_PROFILE, RI_BANK_OBSERVER_PROFILE + 1, false},
