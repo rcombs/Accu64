@@ -2,6 +2,25 @@
 
 [Qualification overview](../qualification.md) · [Test documentation](../development.md)
 
+## Fixed-layout first cached access
+
+The scored ROM displays `3556bae` and has SHA-256
+`b02efc3b19d337ccc479d549968c97200be50ec8138b2a765fb49f6eba8b9c03`.
+It uses libdragon `e356bf3f56f7` and an empty build-time exclusion list.
+The candidate build preserves the scored load image and cartridge overlays
+apart from the displayed Git revision and its associated header checksum.
+The N64 used direct SummerCart64, an Expansion Pak, four neutral ports,
+and an isolated 4 Kbit EEPROM seed.
+
+Cold startup and warm `ALL` each reported 1,082 rows with zero failures,
+unexpected skips, or changed verdicts. Both reciprocal scope boots passed
+96 version 11 arms and 48 version 10 arms. Only the cache-victim overlay
+differs from the baseline build. All eight original copied #1362 bodies
+retain their bytes. Host checks ran 108 tests with three skips.
+
+[Hardware and reference timing](memory.md#first-cached-access-after-the-beam-bracket)
+
+
 ## Direct PIF reads during a posted write
 
 The scored ROM displays `2b9999b` and has SHA-256
