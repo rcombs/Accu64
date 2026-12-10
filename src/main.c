@@ -82,6 +82,8 @@ static const unsigned default_batch_skip_ids[] = {
 };
 static uint16_t batch_skip_ids[MAX_TESTS];
 static unsigned batch_skip_count;
+/* Build-time exclusions occupy the first entries until overridden. */
+static unsigned build_skip_count;
 static bool ai_setup_diagnostic, cpu_traversal, rdp_terminal_owner;
 
 static struct accu_row *rows;
@@ -229,6 +231,8 @@ static void toggle_batch_skip(unsigned id)
 {
     const unsigned index = batch_skip_index(id);
     if (index < batch_skip_count) {
+        if (index < build_skip_count)
+            --build_skip_count;
         --batch_skip_count;
         memmove(batch_skip_ids + index, batch_skip_ids + index + 1,
                 (batch_skip_count - index) * sizeof *batch_skip_ids);
@@ -249,6 +253,7 @@ static void init_batch_skips(void)
         if (!batch_disabled(id))
             batch_skip_ids[batch_skip_count++] = id;
     }
+    build_skip_count = batch_skip_count;
 }
 
 static bool relock_x7(void)
@@ -316,9 +321,12 @@ static void run_range(unsigned first, unsigned last, bool batch, const uint16_t 
             accu_skip(&rows[i].result, ACCU_SKIP_COLD_RESTART);
             continue;
         }
-        if (batch && batch_disabled(id)) {
-            accu_skip(&rows[i].result, ACCU_SKIP_BATCH_CONFIG);
-            continue;
+        if (batch) {
+            unsigned skip = batch_skip_index(id);
+            if (skip < batch_skip_count) {
+                accu_skip(&rows[i].result, skip < build_skip_count ? ACCU_SKIP_BATCH_CONFIG : ACCU_SKIP_RUNTIME_CONFIG);
+                continue;
+            }
         }
         if (batch && rows[i].test->on_demand) {
             accu_skip(&rows[i].result, ACCU_SKIP_ON_DEMAND);
@@ -734,6 +742,26 @@ static void draw_packet(surface_t *screen, const uint8_t *packet)
     }
 }
 
+static const char *version_kind(void)
+{
+    return ACCU64_GIT_HASH[0] ? "Git" : "CRC";
+}
+
+static const char *version_id(void)
+{
+    if (ACCU64_GIT_HASH[0])
+        return ACCU64_GIT_HASH;
+    static char crc[9];
+    if (!crc[0])
+        snprintf(crc, sizeof crc, "%08" PRIX32, io_read(0x10000010));
+    return crc;
+}
+
+static void version_label(char text[ACCU_BUILD_LABEL_BYTES + 1])
+{
+    snprintf(text, ACCU_BUILD_LABEL_BYTES + 1, "%s %s", version_kind(), version_id());
+}
+
 static void draw_photo_packet(surface_t *screen, unsigned page)
 {
     _Static_assert(18 + 15 * ACCU_PAGE_SIZE <= ACCU_DM_CAPACITY,
@@ -742,7 +770,9 @@ static void draw_photo_packet(surface_t *screen, unsigned page)
     size_t length;
     if (show_summary) {
         struct accu_summary summary = accu_summarize(rows, row_count);
-        length = accu_summary_packet(packet, &summary, generation);
+        char build_label[ACCU_BUILD_LABEL_BYTES + 1];
+        version_label(build_label);
+        length = accu_summary_packet(packet, &summary, generation, build_label);
     } else {
         length = accu_packet(packet, rows + page * ACCU_PAGE_SIZE,
                              page_rows(page), page, page_count(), generation);
@@ -777,21 +807,6 @@ static struct screen_style screen_style(void)
     };
 }
 
-static const char *version_kind(void)
-{
-    return ACCU64_GIT_HASH[0] ? "Git" : "CRC";
-}
-
-static const char *version_id(void)
-{
-    if (ACCU64_GIT_HASH[0])
-        return ACCU64_GIT_HASH;
-    static char crc[9];
-    if (!crc[0])
-        snprintf(crc, sizeof crc, "%08" PRIX32, io_read(0x10000010));
-    return crc;
-}
-
 static void draw_text(surface_t *screen, const struct screen_style *style,
                       int x, int y, uint32_t color, const char *text)
 {
@@ -824,7 +839,7 @@ static void draw_splash(surface_t *screen, unsigned seconds)
     char text[40];
     graphics_fill_screen(screen, style.background);
     draw_text(screen, &style, 16, 34, style.value, "Accu64");
-    snprintf(text, sizeof text, "%s %s", version_kind(), version_id());
+    version_label(text);
     draw_text(screen, &style, 16, 50, style.label, text);
     snprintf(text, sizeof text, "%s starts in %u second%s.",
              test_sets[TEST_SET_DEFAULT], seconds, seconds == 1 ? "" : "s");
@@ -921,7 +936,8 @@ static void draw_detail(surface_t *screen, const struct screen_style *style)
         return;
     }
     if (r->kind == ACCU_SKIPPED &&
-        (r->value == ACCU_SKIP_FAST_MODE || r->value == ACCU_SKIP_BATCH_CONFIG)) {
+        (r->value == ACCU_SKIP_FAST_MODE || r->value == ACCU_SKIP_BATCH_CONFIG ||
+         r->value == ACCU_SKIP_RUNTIME_CONFIG)) {
         draw_field(screen, style, 73,
                    r->value == ACCU_SKIP_FAST_MODE ? "Fast suite" : "Batch exclusion", "Press A to run");
         return;
@@ -991,11 +1007,12 @@ static void draw_detail(surface_t *screen, const struct screen_style *style)
 }
 
 static void draw_count(surface_t *screen, const struct screen_style *style,
-                       int x, int y, unsigned n, bool warning)
+                       int x, int y, unsigned n, bool warning, const char *label)
 {
     char text[12];
-    snprintf(text, sizeof text, "%3u", n);
+    snprintf(text, sizeof text, "%4u", n);
     draw_text(screen, style, x, y, warning && n ? style->warning : style->value, text);
+    draw_text(screen, style, x + 40, y, style->label, label);
 }
 
 /* Keep the summary's temporary rows out of the stack frame used by tests. */
@@ -1014,14 +1031,8 @@ static __attribute__((noinline)) void draw_summary(surface_t *screen, const stru
             }
         }
     }
-    draw_text(screen, style, 10, 29, style->label, "Total tests");
-    draw_count(screen, style, 104, 29, summary.total, false);
-    if (overlay_failed) {
-        draw_text(screen, style, 146, 29, style->warning, "Overlay load error");
-    } else {
-        draw_text(screen, style, 146, 29, style->label, version_kind());
-        draw_text(screen, style, 232, 29, style->value, version_id());
-    }
+    if (overlay_failed)
+        draw_text(screen, style, 10, 42, style->warning, "Overlay load error");
     const struct {
         const char *label;
         struct {
@@ -1030,29 +1041,32 @@ static __attribute__((noinline)) void draw_summary(surface_t *screen, const stru
             bool warning;
         } left, right;
     } summary_rows[] = {
+        {"Total", {summary.passed, "passed", false}, {summary.failed, "failed", true}},
         {"Exact", {counts[SUMMARY_MATCH], "match", false}, {counts[SUMMARY_DIFFERENT], "differ", true}},
         {"Timing", {counts[SUMMARY_TIMING_IN], "in range", false}, {counts[SUMMARY_TIMING_OUT], "outside", true}},
         {"Observed", {counts[SUMMARY_OBSERVED], "recorded", false}, {summary.missing_observations, "missing", true}},
         {"Faults", {counts[SUMMARY_EXPECTED], "expected", false}, {counts[SUMMARY_FAULT], "other", true}},
         {"Skipped", {summary.skips[ACCU_SKIP_EXPECTED], "default", false},
                     {summary.skips[ACCU_SKIP_CONFIGURED], "conf", true}},
-        {NULL, {summary.skips[ACCU_SKIP_UNEXPECTED], "unexpected", true}, {counts[SUMMARY_PENDING], "pending", true}},
+        {NULL, {counts[SUMMARY_PENDING], "pending", true}, {summary.skips[ACCU_SKIP_UNEXPECTED], "error", true}},
     };
     for (unsigned i = 0; i < sizeof summary_rows / sizeof *summary_rows; ++i) {
-        unsigned y = 47 + 18 * i;
+        unsigned y = overlay_failed && i ? 39 + 16 * i : 29 + 18 * i;
         if (summary_rows[i].label)
             draw_text(screen, style, 10, y, style->label, summary_rows[i].label);
-        draw_count(screen, style, 104, y, summary_rows[i].left.count, summary_rows[i].left.warning);
-        draw_text(screen, style, 136, y, style->label, summary_rows[i].left.label);
-        draw_count(screen, style, 218, y, summary_rows[i].right.count, summary_rows[i].right.warning);
-        draw_text(screen, style, 250, y, style->label, summary_rows[i].right.label);
+        draw_count(screen, style, 96, y, summary_rows[i].left.count, summary_rows[i].left.warning,
+                   summary_rows[i].left.label);
+        draw_count(screen, style, 210, y, summary_rows[i].right.count, summary_rows[i].right.warning,
+                   summary_rows[i].right.label);
     }
     draw_button(screen, style, 10, 150, "A", "View breakdown");
     draw_button(screen, style, 178, 150, "START", fast_mode ? "Run fast" : "Run all");
     draw_button(screen, style, 10, 161, "C-right", "Photo mode");
     draw_button(screen, style, 170, 161, "C-left", "Test sets");
     uint8_t packet[ACCU_PACKET_MAX] = {0};
-    accu_summary_packet(packet, &summary, generation);
+    char build_label[ACCU_BUILD_LABEL_BYTES + 1];
+    version_label(build_label);
+    accu_summary_packet(packet, &summary, generation, build_label);
     draw_packet(screen, packet);
 }
 
@@ -1075,11 +1089,13 @@ static void render(surface_t *screen)
         return;
     }
     char text[48];
-    draw_text(screen, &style, 210, 10, style.label, "Batch");
+    draw_text(screen, &style, 210, 10, style.label, show_summary && fast_mode ? "Fast" : "Batch");
     snprintf(text, sizeof text, "%" PRIu32, generation);
     draw_text(screen, &style, 258, 10, style.value, text);
     if (show_summary) {
-        draw_text(screen, &style, 10, 10, style.label, fast_mode ? "Accu64   FAST" : "Accu64   SUMMARY");
+        draw_text(screen, &style, 10, 10, style.label, "Accu64");
+        version_label(text);
+        draw_text(screen, &style, 82, 10, style.value, text);
         if (photo_mode)
             draw_photo_packet(screen, page);
         else
@@ -1170,6 +1186,7 @@ static bool configure_skips(const char *digits)
     }
     memcpy(batch_skip_ids, ids, count * sizeof *ids);
     batch_skip_count = count;
+    build_skip_count = 0;
     return true;
 }
 

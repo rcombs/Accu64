@@ -30,14 +30,18 @@ static int print_skip_summary(void)
         {&observation, {ACCU_SKIPPED, ACCU_SKIP_CONTROLLER_FIXTURE | 3u, 0, 0}},
         {&observation, {ACCU_SKIPPED, ACCU_SKIP_UNSUPPORTED_CONTROLLER | 4u, 0, 0}},
         {&observation, {ACCU_SKIPPED, ACCU_SKIP_BATCH_CONFIG, 0, 0}},
+        {&observation, {ACCU_SKIPPED, ACCU_SKIP_RUNTIME_CONFIG, 0, 0}},
         {&observation, {ACCU_SKIPPED, 1, 0, 0}},
         {&observation, {ACCU_DIFFERENT, 4, 0, 0}},
         {&observation, {ACCU_OBSERVED, 0, 0, 0}},
+        {&observation, {ACCU_PENDING, 0, 0, 0}},
+        {&observation, {ACCU_EQUAL, 0, 0, 0}},
     };
     struct accu_summary summary = accu_summarize(rows, sizeof rows / sizeof *rows);
-    printf("%hu %hu %hu %hu %hu\n", summary.counts[SUMMARY_SKIPPED],
+    printf("%hu %hu %hu %hu %hu %hu %hu\n", summary.counts[SUMMARY_SKIPPED],
            summary.skips[ACCU_SKIP_EXPECTED], summary.skips[ACCU_SKIP_CONFIGURED],
-           summary.skips[ACCU_SKIP_UNEXPECTED], summary.missing_observations);
+           summary.skips[ACCU_SKIP_UNEXPECTED], summary.missing_observations,
+           summary.passed, summary.failed);
     return 0;
 }
 
@@ -64,7 +68,9 @@ int main(int argc, char **argv)
         return 3;
     uint8_t summary_packet[ACCU_PACKET_MAX] = {0};
     struct accu_summary summary = accu_summarize(rows, 3);
-    accu_summary_packet(summary_packet, &summary, 7);
+    if (summary.passed != 1 || summary.failed != 2)
+        return 4;
+    accu_summary_packet(summary_packet, &summary, 7, "Git 1234abcdef");
     return fwrite(summary_packet, ACCU_PACKET_MAX, 1, stdout) != 1;
 }
 '''
@@ -119,12 +125,13 @@ class ReportTest(unittest.TestCase):
         self.assertEqual(summary["type"], "summary")
         self.assertEqual(summary["generation"], 7)
         self.assertEqual(summary["total"], 3)
+        self.assertEqual(summary["build"], "Git 1234abcdef")
         self.assertEqual({k: v for k, v in summary["counts"].items() if v},
                          {"match": 1, "timing_out": 1, "fault": 1})
 
     def test_summary_skip_reasons_and_missing_observations(self):
-        skipped, expected, configured, unexpected, missing = map(int, self.skip_summary.split())
-        self.assertEqual((skipped, expected, configured, unexpected, missing), (9, 7, 1, 1, 2))
+        values = tuple(map(int, self.skip_summary.split()))
+        self.assertEqual(values, (10, 8, 1, 1, 4, 0, 4))
 
     def test_fault_and_corruption(self):
         corrupted = bytearray(self.data)
@@ -157,7 +164,7 @@ class ReportTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "sum to total"):
             decode.decode(summary_packet(total=46))
         with self.assertRaisesRegex(ValueError, "summary version"):
-            decode.decode(summary_packet(version=2))
+            decode.decode(summary_packet(version=3))
         with self.assertRaisesRegex(ValueError, "summary page size"):
             decode.decode(summary_packet()[:-1])
 

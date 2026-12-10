@@ -7,6 +7,7 @@
 #define ACCU_GRID_COLUMNS 100
 #define ACCU_GRID_ROWS 16
 #define ACCU_PACKET_MAX (ACCU_GRID_COLUMNS * ACCU_GRID_ROWS / 8)
+#define ACCU_BUILD_LABEL_BYTES 14
 
 struct accu_row {
     const struct accu_test *test;
@@ -25,13 +26,15 @@ enum accu_skip_class {
 
 struct accu_summary {
     uint16_t total;
+    uint16_t passed, failed;
     uint16_t counts[SUMMARY_KINDS];
     uint16_t skips[ACCU_SKIP_CLASSES];
     uint16_t missing_observations;
 };
 
 struct accu_summary accu_summarize(const struct accu_row *rows, size_t count);
-size_t accu_summary_packet(uint8_t *out, const struct accu_summary *, uint32_t generation);
+size_t accu_summary_packet(uint8_t *out, const struct accu_summary *, uint32_t generation,
+                           const char *build_label);
 size_t accu_packet(uint8_t *out, const struct accu_row *rows, size_t count,
                    uint16_t page, uint16_t pages, uint32_t generation);
 int64_t accu_offset(const struct accu_result *);

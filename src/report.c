@@ -80,6 +80,7 @@ static enum accu_skip_class classify_skip(const struct accu_row *row)
     switch (reason) {
     case ACCU_SKIP_BATCH_CONFIG:
         return ACCU_SKIP_CONFIGURED;
+    case ACCU_SKIP_RUNTIME_CONFIG:
     case ACCU_SKIP_FAST_MODE:
     case ACCU_SKIP_COLD_RESTART:
     case ACCU_SKIP_TARGETED:
@@ -105,6 +106,7 @@ struct accu_summary accu_summarize(const struct accu_row *rows, size_t count)
         const struct accu_row *row = &rows[i];
         const struct accu_result *r = &row->result;
         bool missing = row->test->observation && r->kind != ACCU_OBSERVED;
+        bool failed_skip = false;
         enum accu_summary_kind kind;
         switch (r->kind) {
         case ACCU_EQUAL: kind = SUMMARY_MATCH; break;
@@ -114,6 +116,7 @@ struct accu_summary accu_summarize(const struct accu_row *rows, size_t count)
         case ACCU_SKIPPED: {
             enum accu_skip_class skip = classify_skip(row);
             ++summary.skips[skip];
+            failed_skip = skip != ACCU_SKIP_EXPECTED;
             missing &= skip == ACCU_SKIP_UNEXPECTED;
             kind = SUMMARY_SKIPPED;
             break;
@@ -124,19 +127,27 @@ struct accu_summary accu_summarize(const struct accu_row *rows, size_t count)
         }
         ++summary.counts[kind];
         summary.missing_observations += missing;
+        bool failed = kind == SUMMARY_DIFFERENT || kind == SUMMARY_TIMING_OUT ||
+                      kind == SUMMARY_FAULT || failed_skip || (missing && kind != SUMMARY_PENDING);
+        summary.failed += failed;
+        summary.passed += !failed &&
+            (kind == SUMMARY_MATCH || kind == SUMMARY_TIMING_IN || kind == SUMMARY_EXPECTED);
     }
     return summary;
 }
 
-size_t accu_summary_packet(uint8_t *out, const struct accu_summary *summary, uint32_t generation)
+size_t accu_summary_packet(uint8_t *out, const struct accu_summary *summary, uint32_t generation,
+                           const char *build_label)
 {
     uint8_t *p = out;
     put_u32(&p, 0x41533634); /* AS64 */
-    *p++ = 1;
+    *p++ = 2;
     put_u32(&p, generation);
     put_u16(&p, summary->total);
     for (unsigned i = 0; i < SUMMARY_KINDS; ++i)
         put_u16(&p, summary->counts[i]);
+    for (unsigned i = 0; i < ACCU_BUILD_LABEL_BYTES; ++i)
+        *p++ = *build_label ? *build_label++ : 0;
     uint32_t checksum = crc32(out, p - out);
     put_u32(&p, checksum);
     return p - out;

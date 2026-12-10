@@ -3,6 +3,7 @@
 
 import argparse
 import json
+import re
 import struct
 from pathlib import Path
 import zlib
@@ -12,6 +13,8 @@ COLUMNS, ROWS = 100, 16
 PAGE_BYTES = COLUMNS * ROWS // 8
 HEADER = struct.Struct(">4sBBHHI")
 SUMMARY_HEADER = struct.Struct(">4sBIH9H")
+SUMMARY_BUILD_BYTES = 14
+SUMMARY_SIZES = {1: SUMMARY_HEADER.size + 4, 2: SUMMARY_HEADER.size + SUMMARY_BUILD_BYTES + 4}
 RAM_HEADER = struct.Struct(">4sIII")
 RECORD = struct.Struct(">HBIII")
 KINDS = ("pending", "match", "different", "timing", "observed", "skipped", "fault", "expected_fault")
@@ -33,15 +36,21 @@ def _decode_summary(packet):
     if len(packet) != PAGE_BYTES:
         raise ValueError("Invalid Accu64 summary page size")
     _, version, generation, total, *counts = SUMMARY_HEADER.unpack_from(packet)
-    if version != 1:
+    if version not in SUMMARY_SIZES:
         raise ValueError("Unsupported Accu64 summary version")
-    end = SUMMARY_HEADER.size
+    end = SUMMARY_SIZES[version] - 4
     if zlib.crc32(packet[:end]) != int.from_bytes(packet[end:end + 4], "big"):
         raise ValueError("Accu64 summary checksum mismatch")
     if sum(counts) != total:
         raise ValueError("Accu64 summary counts do not sum to total")
-    return {"type": "summary", "generation": generation, "total": total,
-            "counts": dict(zip(SUMMARY_KINDS, counts, strict=True))}
+    summary = {"type": "summary", "generation": generation, "total": total,
+               "counts": dict(zip(SUMMARY_KINDS, counts, strict=True))}
+    if version == 2:
+        build = packet[SUMMARY_HEADER.size:end].rstrip(b"\0")
+        if not re.fullmatch(rb"Git [0-9a-f]{7,10}|CRC [0-9A-F]{8}", build):
+            raise ValueError("Invalid Accu64 summary build identifier")
+        summary["build"] = build.decode("ascii")
+    return summary
 
 
 def _decode_detail(packet):
@@ -136,7 +145,7 @@ def photograph(image):
     for symbol in zxingcpp.read_barcodes(image.convert("L"), formats=zxingcpp.BarcodeFormat.DataMatrix):
         packet = symbol.bytes
         if packet[:4] == b"AS64":
-            if len(packet) != SUMMARY_HEADER.size + 4:
+            if len(packet) < 5 or len(packet) != SUMMARY_SIZES.get(packet[4]):
                 raise ValueError("Invalid Accu64 Data Matrix summary size")
             return decode(packet.ljust(PAGE_BYTES, b"\0"))
         if packet[:4] == b"AC64":

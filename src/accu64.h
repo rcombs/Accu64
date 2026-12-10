@@ -55,6 +55,7 @@ enum {
     ACCU_SKIP_BOOT_FIXTURE = 0x1000000u,
     ACCU_SKIP_NO_EEPROM = 0x2000000u,
     ACCU_SKIP_CART_HEADER = 0x4000000u,
+    ACCU_SKIP_RUNTIME_CONFIG = 0x8000000u,
 };
 
 /* Exact comparisons and observations have unsigned 32-bit values. Timing
