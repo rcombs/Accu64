@@ -1,3 +1,4 @@
+#include "icache_index_timing_layout.h"
 #include "rdram_fixtures.h"
 #include "test_overlay.h"
 
@@ -46,6 +47,8 @@ SECTIONS {
     /* The response preloader, anchor and release must coexist in I-cache. */
     ASSERT(SIZEOF(.accu64_overlay_sp_dma_response_probes) <= 0x4000,
            "SP DMA response overlay must fit in distinct I-cache indices")
+    ASSERT(icache_index_program_end - icache_index_program <= IC_INDEX_CODE_BYTES,
+           "Indexed I-cache timing image exceeds its scratch view")
     accu_cache_spacing_destination = ACCU_SCRATCH_BASE + ACCU_CACHE_SPACING_CODE_OFFSET;
     ASSERT(accu_cache_sustain_spacing_work_end - accu_cache_sustain_spacing_work <= ACCU_CACHE_SPACING_CODE_BYTES,
            "Dirty-prefix timing body exceeds its fixed scratch code view")

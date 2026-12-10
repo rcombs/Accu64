@@ -56,7 +56,7 @@ enum {
     PROBE_ROWS = FILL4_SCISSOR_LAST - FILL4_SCISSOR_FIRST + 1 +
                  FILL4_TRIANGLE_LAST - FILL4_TRIANGLE_FIRST + 1 +
                  CACHE_VICTIM_LAST - CACHE_VICTIM_FIRST + 1 + FROZEN_RDP_ROWS + ACCU_BOOT_PROBE_ROWS + 3 +
-                 ACCU_ROM_PROBE_END - ACCU_ROM_PROBE_FIRST,
+                 ACCU_ROM_PROBE_END - ACCU_ROM_PROBE_FIRST + 1,
 };
 #define MAX_TESTS (764 + PROBE_ROWS + ERET_TESTS + BOOT_REGISTER_ROWS + ARENA_VARIANT_ROWS + \
                    SHADE_CARRYOVER_ROWS + GRAPHICS_RESUME_ROWS + RETIRE_VI_ROWS + CPU_INTEGER_ROWS + \
@@ -370,7 +370,7 @@ static void run_range(unsigned first, unsigned last, bool batch, const uint16_t 
                          id == DMEM_BW_MAX_ID || id == DMEM_BW_BANK_ID || id == DMEM_BW_MATCH_ID ||
                          id == DMEM_BW_ORIGINAL_CPU_ID || id == RDP_OPAQUE_CROSS_PLACEMENT_ID || id == RDP_SHADE_CARRYOVER_ID ||
                          id == ACCU_VI_CADENCE_FULL || id == CACHE_VICTIM_SHORT || id == SP_RESUME_ID ||
-                         (id >= RSP_DMA_512_COUNT_FIRST && id < RSP_DMA_512_COUNT_FIRST + RSP_DMA_512_COUNT_ROWS) ||
+                         (id >= RSP_DMA_512_COUNT_FIRST && id <= ACCU_ICACHE_INDEX_TIMING) ||
                          (id >= ACCU_ROM_PROBE_FIRST && id < ACCU_ROM_PROBE_END) ||
                          (id >= DMEM_BW_FIRST && id <= DMEM_BW_LAST);
         /* Drain SDK Joybus before the first batch case, whichever test the

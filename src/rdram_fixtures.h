@@ -17,6 +17,7 @@
 #define ACCU_BEAM_COPY_CODE_BYTES 0x400
 
 #ifndef __ASSEMBLER__
+#include "icache_index_timing_layout.h"
 #include "icache_redirect_collision_layout.h"
 
 #include <stddef.h>
@@ -71,6 +72,8 @@ enum {
     ACCU_beam_copy_code_BYTES = ACCU_BEAM_COPY_CODE_BYTES,
     ACCU_beam_copy_source_OFFSET = 0x3a500, ACCU_beam_copy_source_BYTES = 32,
     ACCU_beam_copy_dest_OFFSET = 0x3a700, ACCU_beam_copy_dest_BYTES = 32,
+    ACCU_ic_index_code_OFFSET = IC_INDEX_CODE_OFFSET, ACCU_ic_index_code_BYTES = IC_INDEX_CODE_BYTES,
+    ACCU_ic_index_target_OFFSET = IC_INDEX_TARGET_OFFSET, ACCU_ic_index_target_BYTES = IC_INDEX_LINE * IC_INDEX_LINES,
     ACCU_fill4_OFFSET = 0, ACCU_fill4_BYTES = 0x9b000,
 };
 ACCU_SCRATCH_CHECK(redirect_body, (COLLISION_BODY_BYTES + 31) & ~31, 32);

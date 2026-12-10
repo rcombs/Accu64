@@ -65,6 +65,7 @@ late_test_objects += build/rsp_foreground.o build/fixture_rsp_foreground.o
 late_test_objects += build/rdp_second_yield_cadence.o build/rdp_publication_cadence_poll.o
 late_test_objects += build/rdp_raster_service.o build/rdp_raster_service_poll.o
 late_test_objects += build/cache_beam_copy.o build/cache_beam_copy_program.o build/cache_probe_sustain_grade.o
+late_test_objects += build/icache_index_timing.o build/icache_index_timing_program.o
 objects := $(filter-out $(late_test_objects),$(objects)) $(late_test_objects)
 
 build/fixture_sp_cpu_issuer.o build/icache_redirect_collision_program.o: src/sp_cpu_issuer_body.inc
@@ -152,7 +153,7 @@ build/accu64-ipl3.z64: patches/libdragon-ipl3.patch src/boot_ipl3.h tests/boot_r
 	    || { echo "IPL3 does not contain the original signed libdragon trampoline" >&2; exit 1; }
 	cp $(ipl3_image) $@
 
-build/rdram_fixtures.ld: linker/rdram_fixtures.ld.S linker/probe_workspaces.def src/rdram_fixtures.h src/test_overlay.h
+build/rdram_fixtures.ld: linker/rdram_fixtures.ld.S linker/probe_workspaces.def src/rdram_fixtures.h src/icache_index_timing_layout.h src/test_overlay.h
 	@mkdir -p $(@D)
 	$(N64_CC) -E -P -x assembler-with-cpp -Ibuild -Isrc -o $@ $<
 
