@@ -17,8 +17,10 @@
     sw      $t2,BEAM_COPY_TAGS+\output($s0)
     .endm
 
-    .ent accu_cache_beam_copy_work
-accu_cache_beam_copy_work:
+    /* The legacy caller and store observer use the same instruction
+       sequence through the line-104 poll. Only the observer's two
+       reserved slots can be changed, one per visit. */
+    .macro beam_copy_body observe
     addiu   $sp,$sp,-80
     sd      $ra,0($sp)
     sd      $s0,8($sp)
@@ -34,7 +36,11 @@ accu_cache_beam_copy_work:
     lw      $s1,BEAM_COPY_SOURCE($s0)
     lw      $s2,BEAM_COPY_DEST($s0)
     lw      $s3,BEAM_COPY_KERNEL($s0)
+    .if \observe
+    move    $fp,$zero
+    .else
     lw      $fp,BEAM_COPY_PCM($s0)
+    .endif
     lw      $t0,BEAM_COPY_LIB($s0)
     lw      $t5,BEAM_COPY_TIMEOUT($s0)
 
@@ -89,9 +95,15 @@ accu_cache_beam_copy_work:
     lui     $a2,0xa450
     li      $a3,BEAM_COPY_PCM_BYTES
     mfc0    $t3,$9
+    .if \observe
+    nop
+    nop
+    nop
+    .else
     sw      $fp,0($a2)
     sw      $a3,4($a2)
     sync
+    .endif
     mfc0    $t4,$9
 
     /* Export the register observations after the AI stores. */
@@ -107,13 +119,26 @@ accu_cache_beam_copy_work:
     sw      $t2,BEAM_COPY_RESUME($s0)
     sw      $t3,BEAM_COPY_SUBMIT($s0)
     sw      $t4,BEAM_COPY_SUBMITTED($s0)
+    .if \observe
+    sw      $fp,BEAM_COPY_STORE_STAMP($s0)
+    .endif
     b       8f
      li     $v0,1
 
 7:  sw      $s4,0($s1)
+    .if \observe
+    .globl accu_cache_beam_store_first
+accu_cache_beam_store_first:
+    nop
+    .endif
     sw      $s5,4($s1)
     sw      $v1,8($s1)
     sw      $t1,12($s1)
+    .if \observe
+    .globl accu_cache_beam_store_group
+accu_cache_beam_store_group:
+    nop
+    .endif
     move    $a0,$s2
     move    $a1,$s1
     move    $t9,$s3
@@ -137,6 +162,11 @@ accu_cache_beam_copy_work:
     ld      $fp,72($sp)
     jr      $ra
      addiu  $sp,$sp,80
+    .endm
+
+    .ent accu_cache_beam_copy_work
+accu_cache_beam_copy_work:
+    beam_copy_body 0
     .end accu_cache_beam_copy_work
 
     .balign 32
@@ -156,3 +186,15 @@ accu_cache_beam_copy_sham:
     jr      $ra
      nop
 accu_cache_beam_copy_work_end:
+
+    .balign 32
+    .globl accu_cache_beam_store_work, accu_cache_beam_store_work_end
+    .ent accu_cache_beam_store_work
+accu_cache_beam_store_work:
+    beam_copy_body 1
+    .end accu_cache_beam_store_work
+accu_cache_beam_store_work_end:
+    /* This template word is copied into exactly one of the two slots. */
+    .globl accu_cache_beam_store_count
+accu_cache_beam_store_count:
+    mfc0    $fp,$9

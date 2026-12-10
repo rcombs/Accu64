@@ -17,13 +17,18 @@
 #define source_area ACCU_SCRATCH_ARRAY(beam_copy_source, uint32_t)
 #define dest_area ACCU_SCRATCH_ARRAY(beam_copy_dest, uint32_t)
 
-enum { BEAM_COPY_VERSION = 9, SOURCE_STATES = 2, ALIGNMENTS = 2 };
+enum { BEAM_COPY_VERSION = 9, BEAM_STORE_VERSION = 10, SOURCE_STATES = 2, ALIGNMENTS = 2 };
+enum { NO_TAP, FIRST_SW, FOUR_SW, STORE_TAPS };
+enum { STORE_CELLS = 2 * ALIGNMENTS * SOURCE_STATES * STORE_TAPS, STORE_AUDIO_LINE = 100 };
 enum { SHAM, WORDS, LIBRARY, KERNELS };
 enum { UNCACHED, COLD, RESIDENT, DEST_STATES };
 enum { CELLS = KERNELS * DEST_STATES * SOURCE_STATES * ALIGNMENTS };
 
 extern const uint8_t accu_cache_beam_copy_work[], accu_cache_beam_copy_work_end[];
 extern const uint8_t accu_cache_beam_copy_words[], accu_cache_beam_copy_sham[];
+extern const uint8_t accu_cache_beam_store_work[], accu_cache_beam_store_work_end[];
+extern const uint8_t accu_cache_beam_store_first[], accu_cache_beam_store_group[];
+extern const uint8_t accu_cache_beam_store_count[];
 
 struct copy_window {
     uint32_t source, dest, kernel, library, pcm, timeout;
@@ -39,6 +44,21 @@ struct copy_trial {
     uint32_t devices[DEVICES];
     uint32_t errors, failed;
 };
+
+struct store_trial {
+    struct copy_window timed;
+    uint32_t stamp;
+    struct edge audio_edge;
+    struct bracket offer;
+    struct sound before, after;
+    uint32_t devices[DEVICES], errors, failed;
+};
+
+_Static_assert(offsetof(struct store_trial, stamp) == BEAM_COPY_STORE_STAMP &&
+               sizeof(struct store_trial) == 188 &&
+               sizeof(struct store_trial) <= ACCU_beam_store_trial_BYTES &&
+               sizeof(struct packet) + VISITS * STORE_CELLS * sizeof(struct store_trial) <= ACCU_probe_packet_BYTES,
+               "Beam store packet and assembly layout");
 
 _Static_assert(AUDIO_LINE == BEAM_COPY_AUDIO_LINE && PCM_BYTES == BEAM_COPY_PCM_BYTES &&
                offsetof(struct copy_window, launch) == BEAM_COPY_VALUES &&
@@ -75,13 +95,29 @@ static BEAM_LATE(check) unsigned check_lines(volatile const struct copy_window *
     volatile const uint32_t *const source = UncachedAddr(source_area);
     volatile const uint32_t *const dest = UncachedAddr(dest_area);
     const uint32_t stamp[] = {w->launch.count.lo, w->launch.count.hi, w->launch.previous, w->launch.current};
+    const unsigned source_offset = (w->source - (uintptr_t)source_area) / 4;
     unsigned errors = 0;
     for (unsigned i = 0; i < 8; ++i) {
-        errors += source[i] != (i < 4 ? stamp[i] : OLD_WORD + i);
+        const unsigned source_word = i - source_offset;
+        errors += source[i] != (source_word < 4 ? stamp[source_word] : OLD_WORD + i);
         const unsigned word = i - align;
         errors += dest[i] != (copied && word < 4 ? stamp[word] : GUARD + i);
     }
     return errors;
+}
+
+static BEAM_LATE(tags) bool tags_match(volatile const struct copy_window *w,
+                                      bool source_warm, bool dest_warm)
+{
+    for (unsigned i = 0; i < 2; ++i) {
+        const uint32_t source_tag = w->tag[i];
+        const uint32_t dest_tag = w->tag[i + 2];
+        const uint32_t off = i * 16;
+        if ((source_warm ? (source_tag & 0xffffff80u) != valid_tag(w->source + off) : source_tag & 0x80) ||
+            (dest_warm ? (dest_tag & 0xffffff80u) != valid_tag(w->dest + off) : dest_tag & 0x80))
+            return false;
+    }
+    return true;
 }
 
 static BEAM_LATE(measure) uint32_t measure(volatile struct copy_trial *trial, uint32_t kernel,
@@ -132,14 +168,8 @@ static BEAM_LATE(measure) uint32_t measure(volatile struct copy_trial *trial, ui
     devices(trial->devices);
     if (!quiet(trial->devices))
         failed |= BAD_DEVICE;
-    for (unsigned i = 0; i < 2; ++i) {
-        const uint32_t source_tag = w->tag[i];
-        const uint32_t dest_tag = w->tag[i + 2];
-        const uint32_t off = i * 16;
-        if ((source_warm ? (source_tag & 0xffffff80u) != valid_tag(w->source + off) : source_tag & 0x80) ||
-            (dest_state == RESIDENT ? (dest_tag & 0xffffff80u) != valid_tag(w->dest + off) : dest_tag & 0x80))
-            failed |= BAD_DATA;
-    }
+    if (!tags_match(w, source_warm, dest_state == RESIDENT))
+        failed |= BAD_DATA;
     trial->errors = check_lines(w, align, mode != SHAM);
     if (trial->errors)
         failed |= BAD_DATA;
@@ -157,7 +187,105 @@ static BEAM_LATE(measure) uint32_t measure(volatile struct copy_trial *trial, ui
     return failed;
 }
 
-static BEAM_LATE(run) void accu_cache_beam_copy(struct accu_result *result)
+static BEAM_LATE(store_audio) bool store_audio_matches(volatile const struct sound *s, bool active)
+{
+    const uint32_t expected = active ? BUSY : 0;
+    return (s->status & (BUSY | FULL)) == expected &&
+           (s->confirmed & (BUSY | FULL)) == expected &&
+           (active ? s->len && s->len <= PCM_BYTES : s->len == 0 && !(s->mi & MI_AI));
+}
+
+static BEAM_LATE(store_measure) __attribute__((noinline, noclone)) uint32_t measure_stores(volatile struct store_trial *trial,
+                                                        uint32_t pcm, size_t length,
+                                                        bool active, bool source_warm,
+                                                        bool split, unsigned tap)
+{
+    volatile struct copy_window *const w = &trial->timed;
+    devices(trial->devices);
+    if (!quiet(trial->devices))
+        return BAD_DEVICE;
+    const size_t first = (uintptr_t)accu_cache_beam_store_first - (uintptr_t)accu_cache_beam_store_work;
+    const size_t group = (uintptr_t)accu_cache_beam_store_group - (uintptr_t)accu_cache_beam_store_work;
+    uint32_t stamp_instruction;
+    memcpy(&stamp_instruction, accu_cache_beam_store_count, sizeof stamp_instruction);
+    *(uint32_t *)(code_area + first) = tap == FIRST_SW ? stamp_instruction : 0;
+    *(uint32_t *)(code_area + group) = tap == FOUR_SW ? stamp_instruction : 0;
+    data_cache_hit_writeback(code_area + first, group - first + sizeof(uint32_t));
+    inst_cache_hit_invalidate(code_area + first, group - first + sizeof(uint32_t));
+    prepare_lines(source_area, source_warm, OLD_WORD);
+    prepare_lines(dest_area, false, GUARD);
+    w->source = (uintptr_t)(source_area + (split ? 2 : 0));
+    w->dest = (uintptr_t)UncachedAddr(dest_area + 1);
+    w->kernel = w->library = (uintptr_t)memcpy;
+    w->timeout = TICKS_FROM_MS(40);
+    trial->stamp = 0;
+
+    if (!beam_copy_anchor(&trial->audio_edge, STORE_AUDIO_LINE))
+        return BAD_VIDEO;
+    trial->offer.lo = TICKS_READ();
+    if (active) {
+        ai[AI_ADDR] = pcm;
+        ai[AI_LEN] = PCM_BYTES;
+    }
+    sync_bus();
+    trial->offer.hi = TICKS_READ();
+
+    /* Take the before sample well ahead of line 104. No audio observer
+     * runs between the closing beam stamp and the store or copy cuts. */
+    trial->before = sample();
+    for (size_t offset = 0; offset < length; offset += 32)
+        __asm__ volatile("cache 0x14,0(%0)" :: "r"(code_area + offset) : "memory");
+    typedef bool (*run_fn)(volatile struct copy_window *);
+    const bool observed = ((run_fn)(uintptr_t)code_area)(w);
+    trial->after = sample();
+    unsigned failed = 0;
+    const bool audio_drained = drain_audio();
+    if (!store_audio_matches(&trial->before, active) || !store_audio_matches(&trial->after, active) ||
+        trial->after.len > trial->before.len || !audio_drained)
+        failed |= BAD_AUDIO;
+    ai[AI_STATUS] = 0;
+    sync_bus();
+    devices(trial->devices);
+    if (!quiet(trial->devices))
+        failed |= BAD_DEVICE;
+    if (!observed)
+        return failed | BAD_VIDEO;
+
+    const uint32_t opening = w->launch.count.hi;
+    if ((trial->before.beam & 0x3fe) != STORE_AUDIO_LINE || (trial->after.beam & 0x3fe) != AUDIO_LINE ||
+        (w->launch.previous & 0x3fe) != AUDIO_LINE - 2 || (w->launch.current & 0x3fe) != AUDIO_LINE ||
+        opening - trial->offer.hi > TICKS_FROM_MS(1) || vi[9])
+        failed |= BAD_VIDEO;
+    trial->errors = check_lines(w, 1, true);
+    if (trial->errors || !tags_match(w, source_warm, false))
+        failed |= BAD_DATA;
+
+    const uint32_t stage = w->copy.lo - opening;
+    const uint32_t copy = w->copy.hi - w->copy.lo;
+    const uint32_t stamp = trial->stamp - opening;
+    if (w->launch.count.hi - w->launch.count.lo >= 128 ||
+        (source_warm ? stage < 7 || stage > 8 : stage < 64 || stage >= 128) ||
+        copy < 23 || copy > 24 || w->return_call.lo - w->copy.hi >= 4 ||
+        w->return_call.hi - w->return_call.lo >= 4)
+        failed |= BAD_TIMING;
+    if (tap == FIRST_SW) {
+        /* Keep the variable allocation interval separate from the
+         * remainder, where a split cold source adds a second allocation. */
+        const unsigned tail = !source_warm && split ? 24 : 5;
+        if ((source_warm ? stamp != 2 : stamp < 60 || stamp > 96) ||
+            stage - stamp < tail || stage - stamp > tail + 1)
+            failed |= BAD_TIMING;
+    } else if (tap == FOUR_SW) {
+        if ((source_warm ? stamp != 5 : stamp < (split ? 80 : 63)) ||
+            stage - stamp < 2 || stage - stamp > 3)
+            failed |= BAD_TIMING;
+    } else if (trial->stamp) {
+        failed |= BAD_TIMING;
+    }
+    return failed;
+}
+
+static BEAM_LATE(run) void accu_cache_beam_copy(struct accu_result *result, bool stores)
 {
     if (get_tv_type() != TV_NTSC || get_memory_size() <= ACCU_BASE_RAM_BYTES) {
         accu_skip(result, 1);
@@ -165,18 +293,21 @@ static BEAM_LATE(run) void accu_cache_beam_copy(struct accu_result *result)
     }
     if (!accu_cache_probe_claim(result))
         return;
-    const size_t bytes = sizeof storage + VISITS * CELLS * sizeof(struct copy_trial);
+    const size_t bytes = sizeof storage + VISITS * (stores ? STORE_CELLS * sizeof(struct store_trial)
+                                                            : CELLS * sizeof(struct copy_trial));
     memset(&storage, 0, bytes);
     data_cache_hit_writeback_invalidate(&storage, bytes);
     volatile struct packet *const r = UncachedAddr(&storage);
-    const size_t length = (uintptr_t)accu_cache_beam_copy_work_end - (uintptr_t)accu_cache_beam_copy_work;
+    const uint8_t *const work = stores ? accu_cache_beam_store_work : accu_cache_beam_copy_work;
+    const uint8_t *const end = stores ? accu_cache_beam_store_work_end : accu_cache_beam_copy_work_end;
+    const size_t length = (uintptr_t)end - (uintptr_t)work;
     r->magic = MAGIC;
-    r->version = BEAM_COPY_VERSION;
+    r->version = stores ? BEAM_STORE_VERSION : BEAM_COPY_VERSION;
     r->tv = get_tv_type();
     r->code = (uintptr_t)code_area;
     r->pcm = PhysicalAddr(pcm_buffer + PCM_GUARD);
     r->scan = PhysicalAddr(scan_buffer);
-    memcpy(code_area, accu_cache_beam_copy_work, length);
+    memcpy(code_area, work, length);
     data_cache_hit_writeback(code_area, length);
     inst_cache_hit_invalidate(code_area, length);
     const uint32_t kernels[] = {
@@ -204,19 +335,36 @@ static BEAM_LATE(run) void accu_cache_beam_copy(struct accu_result *result)
         goto done;
     }
 
-    volatile struct copy_trial *const rows = (volatile void *)r->trials;
-    for (unsigned visit = 0; visit < VISITS; ++visit)
-        for (unsigned step = 0; step < CELLS; ++step) {
-            const unsigned arm = visit ? CELLS - 1 - step : step;
-            const unsigned mode = arm % KERNELS;
-            const unsigned dest = arm / KERNELS % DEST_STATES;
-            const bool warm = arm / (KERNELS * DEST_STATES) % SOURCE_STATES;
-            const unsigned align = arm / (KERNELS * DEST_STATES * SOURCE_STATES);
-            volatile struct copy_trial *const trial = &rows[visit * CELLS + arm];
-            trial->failed = measure(trial, kernels[mode], r->pcm, length, mode, dest, warm, align);
-            r->failed |= trial->failed;
-            r->completed++;
-        }
+    if (stores) {
+        volatile struct store_trial *const live = UncachedAddr(ACCU_SCRATCH(beam_store_trial));
+        volatile struct store_trial *const rows = (volatile void *)r->trials;
+        for (unsigned visit = 0; visit < VISITS; ++visit)
+            for (unsigned step = 0; step < STORE_CELLS; ++step) {
+                const unsigned arm = visit ? STORE_CELLS - 1 - step : step;
+                const bool active = arm / (STORE_TAPS * SOURCE_STATES * ALIGNMENTS);
+                const bool split = arm / (STORE_TAPS * SOURCE_STATES) % ALIGNMENTS;
+                const bool warm = arm / STORE_TAPS % SOURCE_STATES;
+                memset((void *)live, 0, sizeof(*live));
+                live->failed = measure_stores(live, r->pcm, length, active, warm, split, arm % STORE_TAPS);
+                rows[visit * STORE_CELLS + arm] = *live;
+                r->failed |= live->failed;
+                r->completed++;
+            }
+    } else {
+        volatile struct copy_trial *const rows = (volatile void *)r->trials;
+        for (unsigned visit = 0; visit < VISITS; ++visit)
+            for (unsigned step = 0; step < CELLS; ++step) {
+                const unsigned arm = visit ? CELLS - 1 - step : step;
+                const unsigned mode = arm % KERNELS;
+                const unsigned dest = arm / KERNELS % DEST_STATES;
+                const bool warm = arm / (KERNELS * DEST_STATES) % SOURCE_STATES;
+                const unsigned align = arm / (KERNELS * DEST_STATES * SOURCE_STATES);
+                volatile struct copy_trial *const trial = &rows[visit * CELLS + arm];
+                trial->failed = measure(trial, kernels[mode], r->pcm, length, mode, dest, warm, align);
+                r->failed |= trial->failed;
+                r->completed++;
+            }
+    }
 
     volatile const uint32_t *const pcm = UncachedAddr(pcm_buffer);
     for (unsigned i = 0; i < sizeof pcm_buffer / sizeof *pcm_buffer; ++i)
@@ -236,8 +384,9 @@ void accu_cache_sustain_timing(struct accu_result *);
 
 BEAM_LATE(dispatch) void accu_cache_sustain(struct accu_result *result)
 {
-    if (accu_memory_map_argument() == ACCU_CACHE_BEAM_COPY)
-        accu_cache_beam_copy(result);
+    const uint32_t scope = accu_memory_map_argument();
+    if (scope == ACCU_CACHE_BEAM_COPY || scope == ACCU_CACHE_BEAM_STORES)
+        accu_cache_beam_copy(result, scope == ACCU_CACHE_BEAM_STORES);
     else
         accu_cache_sustain_timing(result);
 }

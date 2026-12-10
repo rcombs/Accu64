@@ -15,12 +15,17 @@ def main(objdump, elf):
     names = ("accu_cache_spacing_destination", "accu_cache_sustain_spacing_work",
              "accu_cache_sustain_timing", "sustain_beam_edge", "memcpy", "accu_cache_sustain",
              "accu_cache_beam_copy_destination", "accu_cache_beam_copy_work",
-             "accu_cache_beam_copy_work_end")
+             "accu_cache_beam_copy_work_end", "measure_stores",
+             "accu_cache_beam_store_work", "accu_cache_beam_store_work_end",
+             "accu_cache_beam_store_first", "accu_cache_beam_store_group")
     symbols = {}
     table = subprocess.check_output([objdump, "-t", elf], text=True)
     for line in table.splitlines():
         parts = line.split()
-        if len(parts) >= 4 and parts[-1] in names:
+        if len(parts) >= 4 and parts[-1] in names and "*UND*" not in parts:
+            # Skip the synthetic overlay symbol when the function has a size.
+            if parts[-1] == "measure_stores" and int(parts[-2], 16) == 0:
+                continue
             if parts[-1] in symbols:
                 raise SystemExit(f"Ambiguous #1362 layout symbol {parts[-1]}")
             symbols[parts[-1]] = int(parts[0], 16), int(parts[-2], 16)
@@ -36,14 +41,27 @@ def main(objdump, elf):
         if not length or not body_indices.isdisjoint(icache_indices(address, length)):
             raise SystemExit(f"#1362 copied body shares I-cache indices with {name}")
 
-    address = symbols["accu_cache_beam_copy_destination"][0]
+    destination = symbols["accu_cache_beam_copy_destination"][0]
+    measure, measure_size = symbols["measure_stores"]
+    store_start, store_end = (symbols[name][0] for name in
+                              ("accu_cache_beam_store_work", "accu_cache_beam_store_work_end"))
+    first, group = (symbols[name][0] for name in
+                    ("accu_cache_beam_store_first", "accu_cache_beam_store_group"))
+    if not store_start < first < group < store_end or group - first != 16:
+        raise SystemExit("Invalid #1362 beam-store observer slots")
+    store_indices = icache_indices(destination, store_end - store_start)
+    if store_end - store_start > 1024 or not measure_size or not store_indices.isdisjoint(
+            icache_indices(measure, measure_size)):
+        raise SystemExit("#1362 beam-store body overlaps its C caller or exceeds its reservation")
+
+    address = destination
     start, end = (symbols[name][0] for name in ("accu_cache_beam_copy_work", "accu_cache_beam_copy_work_end"))
     if address % 32 or end <= start:
         raise SystemExit("Invalid #1362 beam-copy body size or alignment")
     copy_indices = icache_indices(address, end - start)
     start, size = symbols["memcpy"]
     lib_window = start & ~31
-    if start + size > lib_window + 1024 or not copy_indices.isdisjoint(icache_indices(lib_window, 1024)):
+    if start + size > lib_window + 1024 or (copy_indices | store_indices) & icache_indices(lib_window, 1024):
         raise SystemExit("#1362 beam-copy body overlaps the warmed memcpy window")
     caller, size = symbols["accu_cache_sustain"]
     if not size or not copy_indices.isdisjoint(icache_indices(caller, size)):
