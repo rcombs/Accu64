@@ -662,6 +662,34 @@ ROM SHA-256 under `Accu64Validation/runs`.
 
 ## Shade-only blend at a second width
 
+### Explicit memory-color inputs
+
+ROM `ebfe6e89ae411134d532b82fba84b873ed11892cc337bf91094e6469572257b8`
+ran on the original NTSC N64 with Expansion Pak, direct SummerCart64
+launch, four neutral controllers and libdragon `e356bf3f56f7`. #1152
+passed all 48 visits across cold startup, three targeted runs, warm
+`ALL` and `SHUFFLE 1`. Targeted #1147 and #1161 also matched.
+
+Each of the six red force-only visits read back `7B818381` from the
+scratch image and produced upper word `83817B81`. Each of the six blue
+visits read back `039F03A1` and produced upper word `03A1039F`.
+The recorded lower words were `45414541` and `05510551`, with surface
+hashes `F013DE25` and `2A3502F5`. The ROM scores the seed readback
+and upper word for force-only blending, and retains both the lower
+word and the hash in the report.
+
+| Image read | Terminal CURRENT from final END | Raw DP from final END |
+| --- | ---: | ---: |
+| Off | 9,830–10,048 Count | 20,534–20,801 Count |
+| On | 29,092–29,508 Count | 51,280–51,823 Count |
+
+All 1,068 cold and warm verdicts matched the framebuffer qualification.
+The shuffled run recorded one no-response packet from the second
+controller in #558. The full transcript and #1152 verification are
+archived under the seeded ROM's SHA-256.
+
+### Original unseeded qualification
+
 ID 1152 passed all 32 trials on two independent cold NTSC N64
 boots and their targeted USB reruns. The qualified ROM SHA-256 is
 `3cc79d7b3687bcce0d7d741fb9c5fdd17cb59ef3b8731e10089993726d451d35`. The console used

@@ -2,6 +2,30 @@
 
 [Qualification overview](../qualification.md) · [Test documentation](../development.md)
 
+## Seeded narrow shade-blend landing
+
+The comparison used current main at `699b4c4`, libdragon `e356bf3f56f7`,
+an original NTSC N64 with Expansion Pak, direct SummerCart64 launch,
+four neutral controller responders, and the same isolated 4 Kbit EEPROM.
+
+| ROM | SHA-256 |
+| --- | --- |
+| Main rebuild | `e0226628d82e7f7de91ec7c0468456ab0ba68f3621e032a6361f8332d5602677` |
+| Main as captured | `7d9358158855ba87a8009072bd4b1b4f564a4075949a5eda275ae9331b62165f` |
+| Seeded #1152 candidate at `97f5569` | `b80d27d2732f5750263670655e7f05f2057954c04ddb276ed6b31b2e86bcdd05` |
+
+The rebuilt main image matched the archived #1505 landing image byte
+for byte. The archived hardware capture used the same loaded code and
+overlays and displayed an earlier Git revision. All 1,072 cold default
+verdicts matched by test ID, including all eight #1152 scratch readbacks
+and both distinct force-blend color witnesses on the seeded candidate.
+
+The USB summary and results images matched generation 1. The timing
+detail matched generation 2, with #24 measuring 129 Count in its
+129–130 Count band. The validation archive under the candidate ROM's
+SHA-256 retains both cold transcripts, ROMs, comparison and PNGs.
+[Seeded #1152 trial qualification](rdp-raster.md#explicit-memory-color-inputs)
+
 ## Short refill timing across an RI refresh edge
 
 The candidate used pinned libdragon `e356bf3f56f7`, direct
