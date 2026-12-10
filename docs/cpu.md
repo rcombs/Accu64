@@ -359,6 +359,37 @@ A setup mismatch can report the initial return value or the backing instruction.
 
 The earlier physical fixture `pif-icache-chip-n64-01` independently observed all four terminal returns, including the same-index, wrong-tag Hit Invalidate. Its guest SHA-256 is `278bcc0878511448d51170151c20d1f62120bf9413b58ffd2027210b07b6b560`, and its raw result packet SHA-256 is `d225bda1694f2954764913d92267151f5eca993e7187d99239a371b898063bda`. Accu64 recreates the test at its own private address. [Coverage and provenance](coverage.md)
 
+## I-cache index-invalidate timing
+
+ID 1524 measures `CACHE 0x00` across 32-byte I-cache indices. The
+normal loop visits 511 indices from index one. The matched self-index
+loop visits 511 from index zero, and the full traversal visits all
+512. The timed body occupies one warmed line at index zero, with two
+CP0 Count samples around the CACHE, independent comparison, branch,
+and stride increment in the branch delay slot. The sham replaces only
+the CACHE word with a register operation.
+
+The uncached wrapper primes either invalid or valid target indices and
+then fills the executable line. It reads every raw TagLo before and
+after the loop. The guest checks the expected valid tags, the full
+traversal cursor, the executable line and the untouched backing words.
+The 511-index self loop leaves the last target as a separate tag guard.
+
+Reciprocal visits compare VI stopped after an empty field with enabled
+NTSC VI, H_START zero, at the half-line 192 transition. The wrapper
+brackets the launch separately from the register-only timed loop.
+The report retains raw Count and TagLo samples, the VI configuration
+and idle DMA observations. The decoder reports signed CACHE-minus-sham
+Count and the extra cost of including the loop's own index at the
+same iteration count.
+
+```sh
+# Send RUN 1524 followed by RAW 1524
+python3 -B tools/check_icache_index_timing.py 1524.bin > decoded.json
+```
+
+[Qualification](qualification/cpu.md#i-cache-index-invalidate-timing)
+
 ## CP0 read-use timing
 
 The timed assembly holds the instruction count constant. Each of 64 repetitions contains a producer, a consuming OR, and a NOP. The adjacent arm consumes the register on the next instruction. The spaced arm moves the NOP between producer and consumer. An ordinary integer producer controls for instruction rate. Each minimum or maximum is taken over 32 samples of the warmed body with CPU interrupts masked. The values are elapsed CP0 Count ticks between in-guest reads. [Timed assembly](../src/cpu_programs.S) · [Sampling wrapper](../src/cpu.c)
