@@ -581,6 +581,38 @@ a fresh MI.DP assertion and ACK. The test checks each stored word
 and the adjacent untouched words. Decode the packet with
 [`tools/check_rdp_posted_phase.py`](../tools/check_rdp_posted_phase.py).
 
+#### Store-count prefixes at the same opening
+
+Use `RUN 1514 00000008` followed by `RAW 1514` for the
+1-, 2-, 4-, and 7-store sweep. Each prefix starts at the same
+warmed PC and writes the same first addresses as the seven-store
+body. The Count pair immediately follows the last store, then
+SYNC and its own Count pair. Padding fills unused slots after
+the timing taps. The opening assembly, pre-offer phase slides,
+both Count seed slots, idle and active DPC paths, and final
+FullSync checks are shared with the seven-store profile.
+
+The ROM checks the short issue timings and the three-clock
+primary SYNC interval. The seven-store issue must take longer
+than its instruction count. The raw packet keeps actual issue
+and SYNC times and the measured DPC register windows. Prefix
+pairs intersect the actual START/END and pre-store register
+brackets and match derived CPU/RCP phase and Count half.
+The closing DPC tuple remains a measured result.
+
+Two separate four-store visits replace the ordinary suffix
+with a dependent uncached read before SYNC. One reads the last
+stored word. The other reads the distinct anchor word. Each
+capture gives the issue tap, observed value, first Count after
+using the value, and post-SYNC Count pair. The CPU read is an
+ordering operation. Its timing can include service of earlier
+writes. The final checks validate the stored words, the untouched
+suffix and guards in every visit.
+
+The decoder reads both formats and accepts `--reference` for
+phase-matched signed prefix comparisons.
+[Console qualification](qualification/rdp-commands.md#store-count-prefixes-at-the-same-opening)
+
 ### Short SP DMA at matched END deadlines
 
 ID 1154 submits 32 authored shaded, textured and Z-tested
