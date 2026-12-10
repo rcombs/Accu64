@@ -233,6 +233,30 @@ missing/conflicting pages or no decoded pages, and 2 for command/input errors.
 Out-of-range timings or failed hardware checks appear in the report without
 making decoding fail. All accepted pages must pass their embedded checksum.
 
+### Manual calibration traces
+
+In the results list, highlight #420 or #1505 and press **A Trace** to run
+the test and open its raw optical export. On #1505, **R Edge** runs the
+matched refresh-edge profile from either the results list or trace view.
+Press **A Play** and record one full rotation, with all four grids visible. The longest trace
+takes just over eight seconds per rotation. **A Pause** holds the current
+screen, left and right move one screen at a time, and **B Back** returns to
+the result. The trace preserves samples even when the result reports a failure.
+Controller input and video capture are sufficient for this workflow.
+
+```sh
+python3 tools/decode_video.py capture.mp4 --trace-dir traces -o capture.json
+```
+
+Trace mode samples at 20 FPS by default. To override automatic geometry,
+give `--grid` the position and pitch of the top grid, `10 22 3 3` at
+320×240. The decoder verifies each grid and the reassembled trace
+independently. The JSON lists missing chunks and the
+path of each complete `trace-<test-id>-<crc32>.bin`. The raw files use the
+same format as the corresponding USB captures. The [#420 reader](ai.md#dma-continuity-with-cpu-interrupt-delivery-masked)
+and [#1505 readers](cpu.md#four-word-spacing-across-an-ri-refresh-edge)
+turn them into the individual samples.
+
 ## RDRAM export
 
 A debugger can read the binary pages directly from uncached RDRAM.

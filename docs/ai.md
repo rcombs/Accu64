@@ -177,6 +177,16 @@ Bit `0x80` identifies an out-of-range progress check. USB
 the measured byte difference, and its endpoints. The other trace
 lines preserve deviations from nominal and the quiet arm. The
 arithmetic operation count is a separate workload witness.
+
+The [manual optical trace](results.md#manual-calibration-traces)
+exports each visit's raw AI_LEN, Count brackets, AI status, MI and
+CPU Cause, including on PAL. The same packet is available through
+`RUN 420` followed by `RAW 420`.
+
+```sh
+python3 tools/check_ai_continuity.py trace-420-CRC.bin > decoded.json
+```
+
 [Console qualification](qualification/ai.md#ai-dma-continuity-with-cpu-interrupts-masked)
 
 ## Transient FIFO phase across VI retraces
