@@ -2,6 +2,25 @@
 
 [Qualification overview](../qualification.md) · [Test documentation](../development.md)
 
+## PIF read history and one-shot SI completion
+
+The scored ROM displays `82dbd9a` and has SHA-256
+`14100c16cbb65785658b5afd003c3c424bfb2a3c175bb594feb500d1c43cb926`.
+It uses libdragon `e356bf3f56f7` and an empty build-time exclusion list.
+The linked old #559 owner trial, waiter, and six-offset timed body and
+the #1266 timed body retain their addresses and bytes. The newly added
+late section order leaves the baseline load image unchanged by itself.
+
+Cold startup and warm `ALL` each reported 1,082 rows with zero failures,
+unexpected skips, or changed verdicts. Two reciprocal direct SummerCart64
+cold boots each passed all 110 new on-demand arms, all 74 six-offset
+arms, and the unparameterized #559 and #1266 controls. The NTSC console
+used an Expansion Pak, four neutral ports and an isolated 4 Kbit EEPROM
+seed. The host checks ran 108 cases with three skips.
+
+[Hardware and reference timing](si.md#pif-read-history-and-one-shot-completion)
+
+
 ## Fixed-layout first cached access
 
 The scored ROM displays `3556bae` and has SHA-256

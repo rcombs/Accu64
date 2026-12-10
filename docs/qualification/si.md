@@ -490,6 +490,58 @@ IRQ brackets are 2,281–2,345 Count across the two visits.
 
 [Fixture and decoder](../si.md#direct-pif-read-during-a-posted-write)
 
+### PIF read history and one-shot completion
+
+Two direct SummerCart64 NTSC cold boots with Expansion Pak passed all
+110 version 2 arms on cartridge
+`14100c16cbb65785658b5afd003c3c424bfb2a3c175bb594feb500d1c43cb926`.
+The 74-arm version 1 scope, the original #559 and #1266 all passed
+on both boots. Boot A ran version 2 first and boot B ran it last.
+The new raw packet SHA-256 values are
+`652cf3fd75507d003b25f564ae9e4b34a4c658763f923a5ba51425580a6c890b`
+and `3255db6071916e306012d7a9398ae45d81e31b63fc37f2b1dfa169d70240b594`.
+
+| Planned delay from ACK or sham (Count) | Fresh WR64B LW | Settled LW | Fresh minus settled |
+| ---: | ---: | ---: | ---: |
+| 0 | 1,756–1,855 | 979–1,021 | +754 to +876 |
+| 128 | 1,646–1,648 | 999–1,009 | +639 to +648 |
+| 512 | 1,259–1,267 | 999–1,009 | +250 to +268 |
+| 1,152 | 1,004–1,009 | 984–1,042 | −38 to +25 |
+| 4,096 | 985–994 | 1,008–1,019 | −29 to −15 |
+
+All 20 history pairs across the two boots have intersecting read-issue
+brackets. At the immediate opening, the LW issues 22–25 Count after
+ACK or its sham. Across the first three fresh offsets, loads return
+4,121–4,248 Count from the WR64B offer despite their different issue
+ages. This establishes a transient upload-related hold in this aperture.
+The original six-offset scope uses a different opening sequence.
+Its immediate idle target reads took 1,301–1,350 Count and the
+neighbor took 1,338–1,388 on these same two boots.
+
+In the direct SW trials all four status-only visits bracket both the
+STATUS IRQ bit and idle between approximately +1,060 and +1,171 Count.
+At the programmed +1,152 opening, STATUS showed `0x1000` on boot A
+and `0x1008` on boot B, both with BUSY clear. In the MI-only visits
+three samples showed raw MI.SI asserted and one clear. In the MI-first
+visits one was asserted and three clear. On boot B, the raw MI bit
+differed between these modes even with intersecting first-read brackets.
+The status-first pairs and the earlier polling-train pairs agree on
+BUSY and IRQ wherever their actual register apertures intersect.
+The IRQ and idle brackets still overlap within each paired observer mode.
+In the original write-only holdout, the IRQ and idle first-positive
+brackets coincided within each visit and moved across visits.
+
+The selected ares `72b1cb1366ad` and the separate CPU read-hold trial
+under lock `157b876e2d42cee3ad6c2b54966524a5f505edb88f92baabec189cf2af908da6`
+complete all 110 arms. The trial takes 1,001–1,002 Count throughout
+both history series. It has zero fresh-minus-settled contrast while
+matching the approximate settled time, and it still shows BUSY with
+MI.SI clear at +1,152. In the trial's status-only visits, IRQ and idle
+both appear between +1,219 and +1,299 Count.
+
+[Fixture and decoder](../si.md#pif-read-history-and-one-shot-completion)
+
+
 ## Rapid controller polling and optional SI fixtures
 
 The new SI cases passed original-console holdouts on three NTSC cold boots
