@@ -1124,6 +1124,36 @@ The legacy and phase-sweep grades are unchanged.
 [Console qualification](qualification/cache-writeback.md#fourth-line-timing-with-the-first-dirty-index-fixed)
 
 
+### Reciprocal Count halves and CP0 consumers
+
+Send `RUN 1361 00000003` and then `RAW 1361` to measure both
+opening halves on two legacy workloads at VI half-line 192. The H_START-zero case uses 16 trailing dirty indices
+spaced by eight NOPs and a read from a distinct uncached word. The
+visible case uses four trailing dirty indices spaced by four NOPs
+and SYNC. Each has its all-clean control with the same cached and
+final backing values. The visits reverse order. They retain the
+original generated CACHE instructions and addresses.
+
+A one-instruction launch adjustment selects the measured Count half
+after the last issue-gate poll. Adjacent Count reads witness both
+issue endpoints, both ordered-access endpoints and the closing SYNC
+endpoint. The report records the original architectural Count
+subtractions and the elapsed CPU clocks resolved by those witnesses.
+Match the IP2-to-issue and IP2-to-ordered brackets separately.
+The decoder reports all four dirty/clean combinations of the two
+halves, including the reciprocal contrast with opposite halves.
+The timed CACHE body has no additional reads or stores.
+
+A separate warmed register-only body holds CPU delivery disabled and
+masks MI sources. Sixteen MFC0 operations feed either an immediate
+Cause→ANDI / Count→SUBU consumer or the same consumer two independent
+instructions later. Both Count halves, both captured CP0 values and
+the first and last Count stamps are retained. The CPU case therefore
+does not need an actual MI edge. The version 7 raw packet and
+`tools/check_dcache_index_spacing.py` cover both experiments. Use
+`--reference` with one or more version 7 hardware packets for signed,
+aperture-matched comparisons.
+
 ## Indexed D-cache writeback placement and ordered reads
 
 ID 1468 sweeps all 512 resident
