@@ -431,19 +431,22 @@ static bool quiet(void)
 
 /* Count brackets from two cold original-console boots with the fixed
    observer. Each profile was measured twice per boot at both phases.
+   On the early profile, include the independently captured faster
+   old-range drain with the same staged state and output. The drained
+   control and the two post-admission timing bands are unchanged.
    A zero band marks an event already true at the pre-release cut. */
 static const struct signed_window reference[2][MODES][EVENTS + 2] = {
     [0] = { /* Early */
-        [HELD_WRAP] = {{1238847, 1239693}, {1238847, 1239693}, {1283774, 1284526},
-                       {1294526, 1295373}, {44462, 45198}, {10482, 11213}},
-        [HELD_LINEAR] = {{0, 0}, {1239038, 1239692}, {1283775, 1284525},
-                         {1294622, 1295370}, {44463, 45198}, {10479, 11212}},
+        [HELD_WRAP] = {{1237119, 1239693}, {1237119, 1239693}, {1281853, 1284526},
+                       {1292799, 1295373}, {44462, 45198}, {10482, 11213}},
+        [HELD_LINEAR] = {{0, 0}, {1236925, 1239692}, {1281759, 1284525},
+                         {1292605, 1295370}, {44463, 45198}, {10479, 11212}},
         [DRAINED_WRAP] = {{0, 0}, {0, 0}, {44991, 45458},
                           {55839, 56301}, {0, 0}, {10477, 11213}},
-        [LIVE_WRAP] = {{1235776, 1236713}, {1235776, 1237388}, {1280703, 1281552},
-                       {1291455, 1292396}, {43699, 45201}, {10479, 11213}},
-        [LIVE_LINEAR] = {{0, 0}, {1235966, 1236717}, {1280703, 1281549},
-                         {1291645, 1292395}, {44463, 45197}, {10480, 11212}},
+        [LIVE_WRAP] = {{1233855, 1236713}, {1233951, 1237388}, {1278689, 1281552},
+                       {1289631, 1292396}, {43699, 45201}, {10479, 11213}},
+        [LIVE_LINEAR] = {{0, 0}, {1234046, 1236717}, {1278783, 1281549},
+                         {1289727, 1292395}, {44463, 45197}, {10480, 11212}},
     },
     [1] = { /* Late */
         [HELD_WRAP] = {{1229310, 1229964}, {1229310, 1229964}, {1274142, 1274705},
