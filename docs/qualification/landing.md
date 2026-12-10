@@ -2,6 +2,39 @@
 
 [Qualification overview](../qualification.md) · [Test documentation](../development.md)
 
+## Cold-run scope mailbox
+
+The scored ROM displays `5c508cd` and has SHA-256
+`5334950893a6eeea920fb04abd64593137d134f19ac824ca311faf7672e03c02`.
+It uses libdragon `e356bf3f56f7` and an empty build-time exclusion list.
+The console was an NTSC N64 with Expansion Pak, direct SummerCart64,
+four neutral ports, and the isolated 4 Kbit EEPROM seed.
+
+The unconfigured ROM reported 1,082 rows in both cold startup and warm
+`ALL`, with zero failures, unexpected skips or changed outcomes. Host
+checks ran 111 tests with three skips.
+
+Each of three configured ROMs was tested on two independent cold boots.
+Each boot used the normal countdown, received no USB command and published
+a CRC-checked raw scope packet. Linked timings used the same measured
+instruction bytes and addresses as the original scopes.
+
+| Scope | Visits per boot | Result and original-packet comparison |
+| --- | ---: | --- |
+| #589 SED1 | 240 | Both passed, with matching replies and unchanged EEPROM. Short-gap READ raw IRQ took 29,722–29,827 Count across the two boots, versus 29,721–29,837 in the original pair. |
+| #1508 SDB1 | 1,872 | Both passed. The first BROKE read was `0x47` in 47 of 48 DMA visits and `0x43` once. The original pair returned `0x47` in all 48. |
+| #1508 SDB2 | 2,304 | Both passed. The first BROKE read was `0x47` in all 96 DMA visits. The original pair returned `0x47` in 94 visits and `0x43` in two. |
+
+Every #1508 read aperture overlapped the respective original aperture
+at the same measured launch label. Raw state and signed Count comparisons
+are retained per visit. The scope envelopes retain the separate guest
+verdict, including timing mismatches on sealed native builds.
+Seed-matched SED1 ran on both emulator cores without rebuilding device code.
+The ares host packet frontend was linked with an EEPROM attachment for
+this scope and used the same sealed device objects.
+
+[Cold-run scope selection and extraction](../development.md#cold-run-scope-mailbox)
+
 ## Short-DMA BREAK boundary across VI widths
 
 The scored ROM displays `91b4f07` and has SHA-256
