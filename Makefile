@@ -88,7 +88,7 @@ all: accu64.z64
 accu64.z64: LDFLAGS += -e accu64_boot_entry
 # Package with the SDK tools, then fill the legacy CIC-6102 header CRCs.
 # The SDK's default ROM recipe leaves these unused by libdragon IPL3.
-accu64.z64: build/accu64.elf build/test_overlays.bin build/pi_serial.dfs build/pi_cart_probe.bin tools/rom_crc.py tools/check_refill_spacing_layout.py Makefile $(N64_ROM_HEADER)
+accu64.z64: build/accu64.elf build/test_overlays.bin build/pi_serial.dfs build/pi_cart_probe.bin tools/scope_mailbox.py tools/rom_crc.py tools/check_refill_spacing_layout.py Makefile $(N64_ROM_HEADER)
 	python3 tools/check_refill_spacing_layout.py $(N64_OBJDUMP) $<
 	$(N64_OBJCOPY) $(foreach name,$(overlay_names),--remove-section=.accu64_overlay_$(name)) $< $<.resident
 	$(N64_SYM) $<.resident $<.sym
@@ -99,6 +99,7 @@ accu64.z64: build/accu64.elf build/test_overlays.bin build/pi_serial.dfs build/p
 	    --offset $(cart_write_probe_offset) build/pi_cart_probe.bin \
 	    --offset $(overlay_rom_offset) build/test_overlays.bin
 	$(N64_ED64ROMCONFIG) $(N64_ED64ROMCONFIGFLAGS) $@
+	python3 -B tools/scope_mailbox.py reserve $@
 	python3 tools/rom_crc.py $@
 
 # Test 1292 and its adjacent guard use a dedicated zero-filled slot.
@@ -193,6 +194,8 @@ build/main.o: CFLAGS += -Ibuild
 build/main.o build/test_overlay.o: CFLAGS += -DACCU_OVERLAY_GROUPS=$(words $(overlay_names))
 build/main.o build/test_overlay.o: linker/test_overlays.def
 build/test_overlay.o: CFLAGS += -DACCU_OVERLAY_ROM_OFFSET=$(overlay_rom_offset) -DACCU_ROM_PAYLOAD_BYTES=$(rom_payload_bytes)
+build/main.o: CFLAGS += -DACCU_ROM_PAYLOAD_BYTES=$(rom_payload_bytes)
+
 build/pi.o: CFLAGS += -DACCU_CART_WRITE_ROM_OFFSET=$(cart_write_probe_offset)
 build/rsp.o build/vi_paced_rdp.o build/wire_device_overlap.o build/wrapping_dma_bandwidth.o build/si.o: CFLAGS += -fno-inline-functions-called-once
 build/main.o build/report.o build/datamatrix.o build/boot.o: CFLAGS += -falign-functions=4

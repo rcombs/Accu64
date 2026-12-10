@@ -37,6 +37,8 @@
 #include "watch_probe.h"
 #include "sp_io_full.h"
 #include "test_overlay.h"
+#include "scope_mailbox.h"
+#include "rdram_fixtures.h"
 
 #include <assert.h>
 #include <inttypes.h>
@@ -1713,6 +1715,83 @@ static __attribute__((noinline)) bool startup(void)
     return true;
 }
 
+#define COLD_SCOPE __attribute__((noipa, section(".accu64_cold_scope.text")))
+
+struct scope_mailbox {
+    uint32_t ready, version, status, id, parameter, bytes, crc, raw_magic;
+    uint32_t kind, value, lower, upper, address, reserved[3];
+};
+_Static_assert(sizeof(struct scope_mailbox) == ACCU_SCOPE_MAILBOX_BYTES, "Cold scope mailbox layout");
+
+static COLD_SCOPE _Noreturn void cold_scope(unsigned id, uint32_t parameter, uint32_t version)
+{
+    uint8_t *const payload = ACCU_SCRATCH(probe_packet);
+    volatile struct scope_mailbox *const mailbox = UncachedAddr(payload - ACCU_SCOPE_MAILBOX_BYTES);
+    mailbox->ready = 0;
+    dma_barrier();
+
+    const unsigned index = find_test(id);
+    struct accu_result result = {0};
+    size_t bytes = 0;
+    unsigned status = 0;
+    const bool pi_phase = id == ACCU_PI_SERIAL && parameter == 0xc0;
+    if (version != ACCU_SCOPE_CONFIG_VERSION)
+        status = 5;
+    else if (index >= row_count)
+        status = 1;
+    else if (parameter && !pi_phase && !(id == ACCU_RDP_LOAD_PIPE_STATUS
+                  ? accu_load_pipe_select_plan(parameter) : accu_memory_map_select(id, parameter)))
+        status = 2;
+    else {
+        if (pi_phase)
+            accu_pi_serial_profile = PI_SERIAL_PHASE;
+        run_range(index, index + 1, false, NULL);
+        result = rows[index].result;
+        const void *const raw = accu_probe_data(id, &bytes);
+        if (!raw || bytes < 4)
+            status = 3;
+        else if (bytes > ACCU_probe_packet_BYTES)
+            status = 4;
+        else if ((uintptr_t)raw >= 0xa0000000u && (uintptr_t)raw < 0xc0000000u) {
+            /* Keep both aliases identical for memmove's overlap check. */
+            data_cache_hit_invalidate(payload, (bytes + 15u) & ~15u);
+            memmove(UncachedAddr(payload), raw, bytes);
+        } else {
+            memmove(payload, raw, bytes);
+            data_cache_hit_writeback(payload, bytes);
+        }
+    }
+    if (status)
+        bytes = 0;
+    const uint8_t *const backing = UncachedAddr(payload);
+    const uint32_t magic = bytes ? ((uint32_t)backing[0] << 24) | ((uint32_t)backing[1] << 16) |
+                                   ((uint32_t)backing[2] << 8) | backing[3] : 0;
+    *mailbox = (struct scope_mailbox){
+        .version = ACCU_SCOPE_MAILBOX_VERSION, .status = status, .id = id, .parameter = parameter,
+        .bytes = bytes, .crc = accu_report_crc32(backing, bytes), .raw_magic = magic,
+        .kind = result.kind, .value = result.value, .lower = result.lower, .upper = result.upper,
+        .address = (uintptr_t)payload & 0x1fffffffu,
+    };
+    dma_barrier();
+    mailbox->ready = ACCU_SCOPE_MAILBOX_MAGIC;
+    dma_barrier();
+    if (usb_available)
+        usb_write(DATATYPE_RAWBINARY, (const void *)mailbox, sizeof *mailbox + bytes);
+    for (;;)
+        wait_ms(16);
+}
+
+static COLD_SCOPE void cold_startup_batch(const uint16_t *order)
+{
+    const uint32_t record = 0x10001000 + ACCU_ROM_PAYLOAD_BYTES - ACCU_SCOPE_CONFIG_BYTES;
+    if (io_read(record) == ACCU_SCOPE_CONFIG_MAGIC) {
+        const uint32_t id = io_read(record + 8);
+        if (id)
+            cold_scope(id, io_read(record + 12), io_read(record + 4));
+    }
+    run_all(order);
+}
+
 int main(void)
 {
     accu_boot_capture_runtime();
@@ -1735,7 +1814,7 @@ int main(void)
     accu_rdp_capture_boot_tmem();
     accu_boot_dpc_capture();
     if (startup()) {
-        run_all(NULL);
+        cold_startup_batch(NULL);
         generation++;
         publish();
         init_display();

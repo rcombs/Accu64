@@ -1,3 +1,12 @@
+/* Append resident cold-run code after initialized data. The measured
+ * routines and their original cache indices precede it. */
+SECTIONS {
+    .accu64_cold_scope : {
+        *(.accu64_cold_scope.text)
+    } :main
+}
+INSERT AFTER .sdata;
+
 #include "icache_index_timing_layout.h"
 #include "rdram_fixtures.h"
 #include "test_overlay.h"
