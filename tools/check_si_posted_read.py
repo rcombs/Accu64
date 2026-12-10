@@ -10,6 +10,10 @@ import struct
 HEADER = struct.Struct(">6I")
 ROW = struct.Struct(">53I")
 PROBE_ROW = struct.Struct(">56I")
+CONTROL_HEADER = struct.Struct(">8I")
+CONTROL_ROW = struct.Struct(">54I")
+CONTROL_PATTERNS = ("data-tag", "data-zero", "control-zero")
+CONTROL_MODES = ("same", "neighbor", "status", "mi", "write-only", "idle-same", "idle-neighbor")
 PROBE_MODES = ("idle-no-upload", "idle-upload", "mi-first", "status-first", "mi-only",
                "status-only", "status-train")
 PROBE_REGISTERS = (("pif",), ("pif",), ("mi", "status"), ("status", "mi"),
@@ -31,16 +35,21 @@ def decode(raw):
     if len(raw) < HEADER.size:
         raise ValueError("Incomplete posted-read packet header")
     magic, version, ready, completed, failed, tv = HEADER.unpack_from(raw)
-    layout = {1: ROW, 2: PROBE_ROW}.get(version)
+    layout = {1: ROW, 2: PROBE_ROW, 3: CONTROL_ROW}.get(version)
     if (magic, ready) != (0x53495052, 1) or layout is None:
         raise ValueError("Invalid posted-read packet header")
-    count, extra = divmod(len(raw) - HEADER.size, layout.size)
+    header = CONTROL_HEADER if version == 3 else HEADER
+    count, extra = divmod(len(raw) - header.size, layout.size)
     if extra or not count or completed > count or count % 2:
         raise ValueError("Invalid posted-read packet length")
-    trials = decode_original(raw[HEADER.size:], count, completed) if version == 1 else (
-        decode_probe(raw[HEADER.size:], count, completed))
-    return dict(version=version, sha256=sha256(raw).hexdigest(), completed=completed, planned=count,
-                failed=failed, tv=tv, trials=trials)
+    decode_rows = {1: decode_original, 2: decode_probe, 3: decode_control}[version]
+    trials = decode_rows(raw[header.size:], count, completed)
+    report = dict(version=version, sha256=sha256(raw).hexdigest(), completed=completed, planned=count,
+                  failed=failed, tv=tv, trials=trials)
+    if version == 3:
+        *_, before, restored = CONTROL_HEADER.unpack_from(raw)
+        report.update(saved_control=before, restored=restored)
+    return report
 
 
 def decode_original(payload, count, completed):
@@ -106,6 +115,62 @@ def decode_probe(payload, count, completed):
                            cuts=cuts, drain=drain, final_words=list(w[53:55]), late_irqs=w[55],
                            upload_to_read=upload_timing))
     return trials
+
+
+def decode_control(payload, count, completed):
+    if count != 2 * len(CONTROL_PATTERNS) * len(CONTROL_MODES):
+        raise ValueError("Unexpected PIF control matrix size")
+    trials = []
+    for index, w in enumerate(CONTROL_ROW.iter_unpack(payload)):
+        if index >= completed:
+            break
+        pattern, mode, write_addr, read_addr, tag, failed = w[:6]
+        if pattern >= len(CONTROL_PATTERNS) or mode >= len(CONTROL_MODES):
+            raise ValueError("Unknown PIF control matrix arm")
+        offer, read = list(w[6:8]), list(w[8:10])
+        did_read = read_addr != 0 and any(read)
+        write = dict(lo=w[23], hi=w[24],
+                     edges={edge: sample(w[25 + 4*i:29 + 4*i]) for i, edge in enumerate(EDGES)})
+        trials.append(dict(index=index, visit=index // (count // 2), pattern=CONTROL_PATTERNS[pattern],
+                           mode=CONTROL_MODES[mode], failed=failed, offer=offer,
+                           write_addr=write_addr, read_addr=read_addr, tag=tag,
+                           first=access((read[0], w[10], read[1]), CONTROL_MODES[mode], offer)
+                                 if did_read else None,
+                           post=sample(w[11:15]), initial=sample(w[15:19]), settled=sample(w[19:23]),
+                           write=write, final_words=list(w[49:53]), late_irqs=w[53]))
+    return trials
+
+
+def compare_control(a, b):
+    def edge_difference(edge):
+        x, y = completion(a, edge), completion(b, edge)
+        return [x[0] - y[1], x[1] - y[0]] if x is not None and y is not None else None
+
+    left, right = a["first"], b["first"]
+    return dict(visit=a["visit"], modes=[a["mode"], b["mode"]],
+                patterns=[a["pattern"], b["pattern"]],
+                issue_intersection=intersection(left["issue_offset"], right["issue_offset"])
+                                   if left and right else None,
+                signed_read=left["latency"] - right["latency"] if left and right else None,
+                signed_irq=edge_difference("irq"), signed_idle=edge_difference("idle"),
+                first_values=[x["value"] if x else None for x in (left, right)],
+                post=[a["post"], b["post"]], failed=[a["failed"], b["failed"]])
+
+
+def control_comparisons(report):
+    rows = {(r["visit"], r["pattern"], r["mode"]): r for r in report["trials"]}
+    pairs = {key: [] for key in ("control_minus_data_same_payload", "zero_minus_tag", "active_minus_idle")}
+    for (visit, pattern, mode), row in rows.items():
+        if pattern in ("control-zero", "data-zero"):
+            control = rows.get((visit, "data-zero" if pattern == "control-zero" else "data-tag", mode))
+            if control:
+                effect = "control_minus_data_same_payload" if pattern == "control-zero" else "zero_minus_tag"
+                pairs[effect].append(compare_control(row, control))
+        if mode in ("same", "neighbor"):
+            control = rows.get((visit, pattern, "idle-" + mode))
+            if control:
+                pairs["active_minus_idle"].append(compare_control(row, control))
+    return pairs
 
 
 def intersection(a, b):
@@ -209,24 +274,27 @@ def main():
     parser.add_argument("--json", type=Path)
     args = parser.parse_args()
     report = decode(args.packet.read_bytes())
-    report["pairs"] = comparisons(report) if report["version"] == 1 else probe_comparisons(report)
+    version = report["version"]
+    compare_pairs = {1: comparisons, 2: probe_comparisons, 3: control_comparisons}[version]
+    report["pairs"] = compare_pairs(report)
     report["references"] = {}
     for path in args.reference:
         other = decode(path.read_bytes())
         if other["version"] != report["version"]:
             parser.error("reference packets must use the same version")
-        lookup = {(r["visit"], r["mode"], r["delay"]): r for r in other["trials"]}
+        axis = "pattern" if version == 3 else "delay"
+        lookup = {(r["visit"], r["mode"], r[axis]): r for r in other["trials"]}
         values = []
         for r in report["trials"]:
-            key = (r["visit"], r["mode"], r["delay"])
+            key = (r["visit"], r["mode"], r[axis])
             b = lookup.get(key)
             if b is None:
                 continue
-            if report["version"] == 1 and r["latency"] is not None and b["latency"] is not None:
+            if version == 1 and r["latency"] is not None and b["latency"] is not None:
                 values.append(dict(visit=key[0], mode=key[1], delay=key[2],
                                    signed_read=r["latency"] - b["latency"],
                                    issue_offsets=[r["issue_offset"], b["issue_offset"]]))
-            if report["version"] == 2:
+            if version == 2:
                 for a, ref in zip(r["cuts"], b["cuts"]):
                     values.append(dict(visit=key[0], mode=key[1], delay=key[2], register=a["register"],
                                        signed_read=a["latency"] - ref["latency"],
@@ -234,6 +302,8 @@ def main():
                                        read_intersection=intersection(a["aperture"], ref["aperture"]),
                                        values=[a["value"], ref["value"]],
                                        failed=[r["failed"], b["failed"]]))
+            if version == 3:
+                values.append(compare_control(r, b))
         report["references"][other["sha256"]] = values
     if args.json:
         args.json.write_text(json.dumps(report, indent=2) + "\n")
