@@ -226,6 +226,8 @@ Use `.text.accu64.after_scopes.*` and `.rodata.accu64.after_scopes.*`
 for a new scope that must follow already qualified late code.
 The `.text.accu64.after_scopes.tail.*` and matching rodata sections
 follow existing scopes when their linked instruction positions must stay fixed.
+Use the matching `.after_scopes.final.*` sections when the qualified code
+already occupies the tail sections.
 
 When a test preloads the instruction cache, keep the preloading routine,
 timed code and any code that must remain resident in disjoint cache indices

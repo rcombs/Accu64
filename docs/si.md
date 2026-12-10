@@ -1027,6 +1027,37 @@ python3 -B tools/check_si_posted_read.py control.bin --reference cold-b.bin --js
 [Console qualification](qualification/si.md#direct-reads-after-a-zero-command-pif-control-word-write)
 
 
+### Posted PIF address selection across CPU and RCP phases
+
+Use `RUN 559 00000010` followed by `RAW 559` on NTSC with the
+Expansion Pak. The 504-visit version 4 scope runs the tagged data
+write, zero-command data write and zero-command final-word write
+in both visit orders. Each pairs same-word and neighbor reads
+with 0, 1, 2, 3, 4, 8 or 16 executed NOPs between the common
+offer and read brackets. The assembly prewarms one instruction
+range and jumps into a NOP sled to keep both bus access PCs fixed.
+
+A register-only slide selects six Count openings without writing
+Count. The guest saves the actual half-Count witnesses and three
+quiet RDRAM reference reads on each visit. The decoder marks the
+RCP residue only when the 35/36-CPU-clock returns admit a unique
+phase. It keeps the requested label and measured observations
+separately. With a stalled or ambiguous reference, the data and
+IRQ checks remain usable. The reported issue brackets are CPU
+samples around the access, with device acceptance time unresolved.
+
+The scope checks the read value and all 16 settled backing words
+together, drains and acknowledges the fresh SI interrupt, and
+checks quiet state after ACK. It restores and verifies the
+original PIF packet. Control bytes stay zero in writes targeting
+the final PIF word. Timing, inferred phase and either observed
+write destination are exported for comparison.
+
+```sh
+python3 -B tools/check_si_posted_read.py phase-a.bin --reference phase-b.bin --json decoded.json
+```
+
+
 ## SI completion during CPU polling
 
 IDs 586 and 587 queue the same empty Joybus transaction. The SDK's normal
