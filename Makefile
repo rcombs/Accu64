@@ -115,8 +115,8 @@ build/test_registry.o: build/test_registry.S
 	$(N64_CC) -c $(ASFLAGS) -o $@ $<
 
 # Recheck table membership even when a subsystem source file was removed.
-build/test_registry.S: tools/build_test_registry.py $(c_objects) force-test-registry
-	python3 $< --symbol-prefix accu_catalog_ $@ $(c_objects)
+build/test_registry.S: tools/build_test_registry.py tools/link_overlays.py linker/test_overlays.def $(c_objects) force-test-registry
+	python3 $< --overlay-groups linker/test_overlays.def $@ $(c_objects)
 
 ipl3_source := build/ipl3-source
 ipl3_boot := $(ipl3_source)/boot

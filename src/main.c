@@ -168,7 +168,7 @@ static void register_tests(void)
             continue;
         }
         if (!present) {
-            assert(test->name && test->overlay && !test->run && row_count < MAX_TESTS);
+            assert(test->name && (!!test->overlay != !!test->run) && row_count < MAX_TESTS);
             memmove(rows + i + 1, rows + i, (row_count - i) * sizeof *rows);
             rows[i] = (struct accu_row){.test = test};
             ++row_count;

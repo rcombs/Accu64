@@ -8,6 +8,7 @@
 #include "rdp_vi.h"
 #include "rdram_fixtures.h"
 #include "refresh_hw.h"
+#include "test_overlay.h"
 
 #include <libdragon.h>
 #include <string.h>
@@ -3245,6 +3246,7 @@ done:
     accu_exact(result, failed, 0);
 }
 
+__attribute__((section(".text.accu64.after_timing.short_dma_512")))
 static void short_dma_512(struct accu_result *result)
 {
     if (dma512_cached) {
@@ -3260,7 +3262,23 @@ static void short_dma_512(struct accu_result *result)
 
 static void dma512_count_arm(struct accu_result *result, unsigned arm)
 {
-    short_dma_512(result);
+    if (dma512_cached) {
+        *result = dma512_verdict;
+    } else {
+        /* Keep these result rows outside the timing-sensitive RDP overlay.
+         * Resolve #1038 for a standalone run or an observation that runs
+         * first in a shuffled batch. */
+        extern const struct accu_test accu_catalog_accu_rdp_end_issue_tests[];
+        const struct accu_test *test = accu_catalog_accu_rdp_end_issue_tests;
+        while (test->id && test->id != RSP_DMA_512_ID)
+            ++test;
+        accu_test_fn run = accu_overlay_test(test);
+        if (!run) {
+            accu_skip(result, ACCU_SKIP_OVERLAY);
+            return;
+        }
+        run(result);
+    }
     uint32_t lower = UINT32_MAX, upper = 0;
     for (unsigned visit = 0; visit < dma512_count; ++visit) {
         const struct dma512_run *const r = &dma512_runs[visit][arm];
@@ -3291,6 +3309,14 @@ static void dma512_count_arm(struct accu_result *result, unsigned arm)
     static void dma512_count_##arm(struct accu_result *r) { dma512_count_arm(r, arm); }
 DMA512_COUNT_CASES(DMA512_COUNT_FN)
 #undef DMA512_COUNT_FN
+
+ACCU_TEST_TABLE(accu_dma512_count_tests) = {
+#define DMA512_COUNT_ROW(arm, label) \
+    ACCU_OBSERVATION(RSP_DMA_512_COUNT_FIRST + arm, "sp512." label ".count", dma512_count_##arm),
+    DMA512_COUNT_CASES(DMA512_COUNT_ROW)
+#undef DMA512_COUNT_ROW
+    {0},
+};
 
 __attribute__((cold)) static void emit_short_dma(struct text_chunk *chunk, rdp_text_line emit)
 {
@@ -5264,10 +5290,6 @@ ACCU_TEST_TABLE(accu_rdp_end_issue_tests) = {
     {RDP_END_ISSUE_ID, "rdp.end-offer-issue-timing", end_issue},
     {RDP_SHORT_SP_ID, "rdp.short-sp-matched-end", short_sp_matched_end},
     {RSP_DMA_512_ID, "rsp.dma.serial-512", short_dma_512},
-#define DMA512_COUNT_ROW(arm, label) \
-    ACCU_OBSERVATION(RSP_DMA_512_COUNT_FIRST + arm, "sp512." label ".count", dma512_count_##arm),
-    DMA512_COUNT_CASES(DMA512_COUNT_ROW)
-#undef DMA512_COUNT_ROW
     {RDP_RING_RESTART_ID, "rdp.drained-ring-restart", ring_restart},
     {RSP_DMA_512_VIS_ID, "rsp.dma.rsp-busy-512", dma_visibility512},
     {RDP_SHORT_ROWS_ID, "rdp.short-row-matched-end", short_rows_matched_end},

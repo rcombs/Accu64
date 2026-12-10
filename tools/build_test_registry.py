@@ -5,6 +5,10 @@ from pathlib import Path
 import re
 import struct
 
+if __package__:
+    from .link_overlays import read_groups
+else:
+    from link_overlays import read_groups
 
 TABLE_PREFIX = b".rodata.accu64.tests."
 DESCRIPTOR_SIZE = 16
@@ -56,13 +60,15 @@ def registry_entries(tables):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--symbol-prefix", default="",
-                        help="prefix for a generated copy of each test table")
+    parser.add_argument("--overlay-groups", type=Path,
+                        help="use generated resident catalogs for the listed overlays")
     parser.add_argument("output", type=Path)
     parser.add_argument("objects", type=Path, nargs="+")
     args = parser.parse_args()
     try:
         entries = registry_entries(table for path in args.objects for table in test_tables(path))
+        overlays = {name.removeprefix("?") for tables in read_groups(args.overlay_groups).values()
+                    for name in tables} if args.overlay_groups else set()
         lines = [
             '    .section .rodata.accu_test_registry,"a",@progbits',
             "    .balign 4",
@@ -70,7 +76,7 @@ def main():
             "    .type accu_test_registry,@object",
             "accu_test_registry:",
         ]
-        lines.extend(f"    .word {args.symbol_prefix}{symbol} + {offset} # {test_id}"
+        lines.extend(f"    .word {'accu_catalog_' if symbol in overlays else ''}{symbol} + {offset} # {test_id}"
                      for test_id, (symbol, offset) in entries)
         lines.extend(("    .word 0", "    .size accu_test_registry, . - accu_test_registry", ""))
         source = "\n".join(lines)
