@@ -536,9 +536,10 @@ static bool first_extension_later_pair(const struct sample *s, uint32_t base, ui
  * registers. The generic C path can spill a timestamp between END and
  * the first sample as the trial/stack cache overlap changes. */
 static struct sample observe_first_end(uint32_t end, uint32_t start, uint32_t target,
-                                       struct bracket *write_ticks)
+                                       uint32_t prologue, struct bracket *write_ticks,
+                                       struct sample *retry)
 {
-    struct sample s;
+    struct sample s, next;
     uint32_t write, issued, gate;
     __asm__ volatile(
         ".set push\n\t"
@@ -548,6 +549,8 @@ static struct sample observe_first_end(uint32_t end, uint32_t start, uint32_t ta
         "cache 0x14,32(%[t])\n\t"
         "cache 0x14,64(%[t])\n\t"
         "cache 0x14,96(%[t])\n\t"
+        "cache 0x14,128(%[t])\n\t"
+        "cache 0x14,160(%[t])\n\t"
         "b 1f\n\t"
         " nop\n\t"
         ".balign 32\n"
@@ -568,37 +571,66 @@ static struct sample observe_first_end(uint32_t end, uint32_t start, uint32_t ta
         "lw %[status],12(%[dpc])\n\t"
         "lw %[seen_mi],0(%[mi])\n\t"
         "mfc0 %[hi],$9\n\t"
+        /* Follow a prefix in registers before returning to the trace.
+         * The retry samples CURRENT until either qualified cursor or the
+         * original close deadline. The usual first pair skips this loop. */
+        "sltu %[t],%[current],%[pair]\n\t"
+        "beqz %[t],4f\n\t"
+        " move %[next_hi],$zero\n\t"
+        "2: mfc0 %[next_lo],$9\n\t"
+        "lw %[next_end],4(%[dpc])\n\t"
+        "lw %[next_current],8(%[dpc])\n\t"
+        "lw %[next_status],12(%[dpc])\n\t"
+        "lw %[next_mi],0(%[mi])\n\t"
+        "mfc0 %[next_hi],$9\n\t"
+        "bne %[next_end],%[end],4f\n\t"
+        " andi %[t],%[next_mi],0x20\n\t"
+        "bnez %[t],4f\n\t"
+        " sltu %[t],%[next_current],%[later]\n\t"
+        "beqz %[t],4f\n\t"
+        " addiu %[t],$zero,0x1e8\n\t"
+        "bne %[next_current],%[pair],3f\n\t"
+        " nop\n\t"
+        "beq %[next_status],%[t],4f\n\t"
+        " nop\n\t"
+        "3: subu %[t],%[next_hi],%[write]\n\t"
+        "sltiu %[t],%[t],192\n\t"
+        "bnez %[t],2b\n\t"
+        " nop\n\t"
+        /* Preserve the linked placement of the following timing probes. */
+        "b 4f\n\t"
+        " nop\n\t"
+        ".space 44\n\t"
+        "4:\n\t"
         ".set pop"
         : [t] "=&r"(gate), [write] "=&r"(write), [issued] "=&r"(issued),
           [lo] "=&r"(s.ticks.lo), [hi] "=&r"(s.ticks.hi), [seen_end] "=&r"(s.end),
-          [current] "=&r"(s.current), [status] "=&r"(s.status), [seen_mi] "=&r"(s.mi)
-        : [dpc] "r"(dpc), [mi] "r"(mi_interrupt), [deadline] "r"(start + target), [end] "r"(end)
+          [current] "=&r"(s.current), [status] "=&r"(s.status), [seen_mi] "=&r"(s.mi),
+          [next_lo] "=&r"(next.ticks.lo), [next_hi] "=&r"(next.ticks.hi),
+          [next_end] "=&r"(next.end), [next_current] "=&r"(next.current),
+          [next_status] "=&r"(next.status), [next_mi] "=&r"(next.mi)
+        : [dpc] "r"(dpc), [mi] "r"(mi_interrupt), [deadline] "r"(start + target), [end] "r"(end),
+          [pair] "r"(prologue + 0x50), [later] "r"(prologue + 0xf0)
         : "memory");
     *write_ticks = (struct bracket){write - start, issued - start};
     s.ticks.lo -= start;
     s.ticks.hi -= start;
+    if (s.current < prologue + 0x50 && first_extension_prefix(&s, prologue)) {
+        next.ticks.lo -= start;
+        next.ticks.hi -= start;
+        *retry = next;
+    }
     return s;
 }
 
 static void offer_first_extension(struct offer *o, struct sample *retry, uint32_t start,
-                                  uint32_t base, uint32_t prologue)
+                                  uint32_t prologue)
 {
     const uint32_t target = o->target, end = o->end;
     wait_until(start, target - PRE_OFFER);
     o->before = observe(start);
     struct bracket issued;
-    const struct sample after = observe_first_end(end, start, target, &issued);
-    const uint32_t write = issued.lo;
-    if (first_extension_prefix(&after, prologue)) {
-        /* Watch through the prefix before publishing the offer to the trace. */
-        struct sample next;
-        do {
-            next = observe(start);
-        } while (next.ticks.hi - write < 192 && next.end == end && !(next.mi & MI_DP) &&
-                 next.current <= base + 0x118 && !first_extension_pair(&next, base, write) &&
-                 !first_extension_later_pair(&next, base, write));
-        *retry = next;
-    }
+    const struct sample after = observe_first_end(end, start, target, prologue, &issued, retry);
     o->write = issued;
     o->after = after;
 }
@@ -636,7 +668,7 @@ static bool measure_first(struct first_trial *t, bool freeze)
     const uint32_t start = TICKS_READ();
     offer_end(&r->offers[0], start);
     struct offer *first = &r->offers[1];
-    offer_first_extension(first, &t->first_retry, start, r->from, ends[0]);
+    offer_first_extension(first, &t->first_retry, start, ends[0]);
     write_status(&t->hold, start, HOLD_AT, freeze ? SET_FREEZE : 0);
     offer_end(&r->offers[2], start);
     wait_until(start, HELD_AT);
