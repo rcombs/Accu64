@@ -2058,6 +2058,35 @@ python3 tools/check_cache_refill_sustain.py report.bin --reference cold-a.bin --
 
 [Console qualification](qualification/memory.md#dirty-prefix-spacing)
 
+#### Beam snapshot copy before AI submission
+
+Send `RUN 1362 00000003`, then `RAW 1362`, for the version 9
+copy comparison. It follows the sustained fixture's line-104 beam
+transition and line-116 audio observation. A fixed assembly caller
+stages the four beam words in a private 16-byte cached source and
+calls the SDK `memcpy`, four explicit word transfers, or a return-only
+sham. The copy arms use the same 16-byte payload.
+
+The source starts resident or with both indices invalid. The
+destination is uncached, cached and invalid, or cached and resident,
+at offsets 0 and 4 in the same reserved view. The two visits reverse
+the order. The raw packet retains the prepared tags, the beam
+bracket, the staging and call clocks, the helper's exit and caller's
+return, and both stamps around AI_ADDR, AI_LEN and SYNC. It also
+retains the later beam, AI_LEN and MI observations. The copied record
+and neighboring words are verified after the timed path.
+
+The cached source uses a fixed address in the probe's scratch
+space. It stands in for the original helper's stack snapshot.
+The decoder reports signed copy-minus-sham costs and retains phase
+overlap and audio length for each comparison.
+
+```sh
+python3 tools/check_cache_beam_copy.py report.bin --reference cold-a.bin --json decoded.json
+```
+
+[Console qualification](qualification/memory.md#beam-snapshot-copy-before-ai-submission)
+
 #### Final uncached row touch
 
 `RUN 1362 retouch` and `RAW 1362` select the version 6 follow-up.
