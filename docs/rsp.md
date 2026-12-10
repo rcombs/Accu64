@@ -2503,3 +2503,38 @@ samples. The original `RUN 1508` and `RUN 1508 00000001` scopes keep
 their existing graders and packet layouts.
 
 [Intermediate spacing qualification](qualification/rsp-dma.md#intermediate-address-write-spacing)
+
+#### First CPU STATUS after a short-DMA BREAK
+
+`RUN 1508 00000003` measures the first CPU observation of an 8-byte
+RSP-issued RDRAM-to-DMEM read at BREAK. The RSP offers RD_LEN at
+`0x018`. One program breaks at `0x01C`. The second executes one
+independent DMEM store and breaks at `0x020`. A dry control replaces
+the offer with a NOP and breaks at `0x01C`. All visits use the same
+drained primer and enable interrupt-on-BREAK. VI is parked after an
+empty field, with other DMA engines idle.
+
+A warmed CPU leaf stamps HALT release and performs one read at a
+fixed PC. It uses an independent visit for each SP_STATUS, SP_DMA_BUSY,
+raw MI, SP_PC and first DMEM word sample across 0, 4, 8, 12, 16, 24,
+32, 48, 64 and 96 executed NOP slots. Two separate visits poll for
+the first HALT+BROKE or raw MI.SP and retain the last negative and
+first positive Count brackets. The profile reverses visit order and
+samples six launch labels spanning both Count halves. The labels
+steer CPU timing without writing Count. The packet retains the
+actual brackets and half-Count witnesses.
+
+The ROM grades overlap between halted BREAK and DMA_BUSY in both
+DMA programs, an independent dry BREAK and the settled PC, status,
+cursors, two destination words, marker, guards, raw MI.SP and ACK.
+The early STATUS and raw BUSY taps preserve their separate values.
+A DMEM load can wait for DMA and its bracket describes CPU
+visibility. The IRQ, register and DMEM samples come from separate
+launches.
+
+```sh
+# After RUN 1508 00000003, send RAW 1508.
+python3 -B tools/check_sp_dma_break.py break.bin --reference cold-b.bin --json compared.json
+```
+
+[Console and native qualification](qualification/rsp-dma.md#first-cpu-status-after-short-dma-break)
