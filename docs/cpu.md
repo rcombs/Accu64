@@ -1058,8 +1058,31 @@ Two short quiet reads infer the pre-write phase independently of
 Count's numeric label. The ROM checks both Count halves and all
 three pre-write phases, the minimum return class of each cohort, and
 whether the rollover seeds span all three post-write residues.
+The seeded apertures also check their absolute opening label
+`written + 5` at Count half zero.
 `tools/check_count_write_read.py` decodes the labels, phase
 witnesses and slower samples.
+
+### Count visibility immediately after MTC0
+
+Send `RUN 1512 0000000C` and then `RAW 1512`. The quiet profile
+patches a fixed warm MTC0 slot with a Count write or NOP. A pair
+of MFC0 reads occupies the selected slots after zero, one, two,
+three, five or eight NOPs. A second pair stays at a fixed PC
+after the window. Three seeds differ only in numeric value.
+Eight reciprocal visits vary six launch slides.
+
+Two quiet uncached LW witnesses before the gate and two after
+the stable pair reconstruct the device phase within each
+unchanged Count epoch. Comparing their extrapolated endpoint
+phases measures elapsed clocks modulo three across the gate.
+The absolute Count labels and the device phase shift have
+separate checks. The packet retains all anchors, including
+slower returns that cannot resolve a phase.
+
+```sh
+python3 -B tools/check_count_write_read.py report.bin --json decoded.json
+```
 
 ## Cached CPU work after normal SP completion
 
