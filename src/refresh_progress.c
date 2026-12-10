@@ -5,9 +5,10 @@
 #include "probe_capture.h"
 
 enum {
-    MAGIC = 0x52495031, VISITS = 2, CASES = 4, SHORT_EDGES = 32,
+    MAGIC = 0x52495031, VISITS = 2, ORIGINAL_CASES = 4, SHORT_EDGES = 32,
     RI_REFRESH = 0xa4700010u, VI_CURRENT = 0xa4400010u,
 };
+enum { BRACKETED, POST_ONLY, NO_STORES, NO_PRE_COUNT, BOTH_NEUTRAL, OBSERVERS };
 enum { VI_CONTROL, VI_H_SYNC, VI_LEAP, VI_H_START, VI_V_START, VI_V_SYNC, VI_INTR, VI_SAVED };
 enum {
     ENABLE = 1 << 17, BANK = 1 << 16, FAST_TOTAL = 1023, EMPTY_START = 0x03ff0000,
@@ -23,7 +24,7 @@ struct observer {
     struct edge edges[RP_MAX_EDGES];
 };
 struct arm {
-    uint32_t sequence, target, post_only, setup;
+    uint32_t sequence, target, observer, setup;
     struct count_bracket line_zero, line_two, park;
     uint32_t ri_open, ri_close, by_horizon_lo, by_horizon_hi;
     struct observer poll;
@@ -31,7 +32,7 @@ struct arm {
 struct progress_report {
     uint32_t magic, version, ready, attempts, failures, busy, tv, horizon, limit, no_edge;
     uint32_t entry_ri, final_ri, saved[VI_SAVED], restored[VI_SAVED];
-    struct arm arms[VISITS][CASES];
+    struct arm arms[VISITS * OBSERVERS];
 };
 
 static const uintptr_t vi_reg[VI_SAVED] = {
@@ -56,10 +57,14 @@ _Static_assert(sizeof(struct edge) == RP_EDGE_BYTES && offsetof(struct observer,
                offsetof(struct observer, stop) == RP_STOP && offsetof(struct observer, last_edge) == RP_LAST_EDGE &&
                offsetof(struct observer, last_lo) == RP_LAST_LO && offsetof(struct observer, edges) == RP_EDGES,
                "Assembly observer layout");
-_Static_assert(sizeof(struct arm) == 6232 && sizeof report == 49960, "USB packet layout");
+_Static_assert(sizeof(struct arm) == 6232 && offsetof(struct progress_report, arms) == 104,
+               "USB packet layout");
 
 extern const uint32_t accu_refresh_progress_pre[RP_CODE_BYTES / 4];
 extern const uint32_t accu_refresh_progress_post[RP_CODE_BYTES / 4];
+extern const uint32_t accu_refresh_progress_pre_init[], accu_refresh_progress_pre_count[];
+extern const uint32_t accu_refresh_progress_pre_elapsed[], accu_refresh_progress_pre_last[];
+extern const uint32_t accu_refresh_progress_no_pre_count[3];
 typedef void poll_runner(struct observer *, unsigned, uint32_t, uint32_t);
 
 static void restore(void)
@@ -72,14 +77,30 @@ static void restore(void)
     claimed = false;
 }
 
-static void install_observer(bool post_only)
+static unsigned slot(const uint32_t *instruction)
+{
+    return ((uintptr_t)instruction - (uintptr_t)accu_refresh_progress_pre) / sizeof *instruction;
+}
+
+static void install_observer(unsigned observer)
 {
     void *const code = ACCU_SCRATCH(refresh_progress_code);
-    const uint32_t *const source = post_only ? accu_refresh_progress_post : accu_refresh_progress_pre;
+    const uint32_t *const source = observer == POST_ONLY ? accu_refresh_progress_post : accu_refresh_progress_pre;
     volatile uint32_t *const destination = UncachedAddr(code);
     data_cache_hit_writeback_invalidate(code, RP_CODE_BYTES);
     for (unsigned i = 0; i < RP_CODE_BYTES / 4; ++i)
         destination[i] = source[i];
+    if (observer == NO_STORES || observer == BOTH_NEUTRAL) {
+        destination[slot(accu_refresh_progress_pre_elapsed)] = 0;
+        destination[slot(accu_refresh_progress_pre_last)] = 0;
+    }
+    if (observer == NO_PRE_COUNT || observer == BOTH_NEUTRAL) {
+        const uint32_t *const replacement = accu_refresh_progress_no_pre_count;
+        const unsigned before = slot(accu_refresh_progress_pre_count);
+        destination[slot(accu_refresh_progress_pre_init)] = replacement[0];
+        destination[before] = replacement[1];
+        destination[before + 1] = replacement[2];
+    }
     __asm__ volatile("sync" ::: "memory");
     inst_cache_hit_invalidate(code, RP_CODE_BYTES);
     for (unsigned i = 0; i < RP_CODE_BYTES; i += 32)
@@ -125,14 +146,14 @@ static bool has_multiline_gap(const struct edge *edges, uint32_t line_upper)
     return false;
 }
 
-static unsigned run(struct arm *a, unsigned mode, unsigned sequence)
+static unsigned run(struct arm *a, unsigned observer, unsigned target, unsigned sequence)
 {
     a->sequence = sequence;
-    a->target = mode < 2 ? SHORT_EDGES : RP_MAX_EDGES;
-    a->post_only = mode & 1;
+    a->target = target;
+    a->observer = observer;
     struct observer *const work = (void *)ACCU_SCRATCH(refresh_progress_work);
     memset(work, 0, sizeof *work);
-    install_observer(a->post_only);
+    install_observer(observer);
     if (!align_video(a)) {
         a->setup = BAD_CONFIG;
         return a->setup;
@@ -167,8 +188,8 @@ static unsigned run(struct arm *a, unsigned mode, unsigned sequence)
         prior = e->ri;
         before = e->count.hi;
     }
-    if (work->count == RP_MAX_EDGES) {
-        if (a->post_only ? a->by_horizon_lo != RP_MAX_EDGES : a->by_horizon_hi == RP_MAX_EDGES)
+    if (work->count == RP_MAX_EDGES && observer <= POST_ONLY) {
+        if (observer == POST_ONLY ? a->by_horizon_lo != RP_MAX_EDGES : a->by_horizon_hi == RP_MAX_EDGES)
             failed |= BAD_HORIZON;
         const uint32_t line_upper = a->line_two.hi - a->line_zero.lo;
         if (!has_multiline_gap(work->edges, line_upper) ||
@@ -178,11 +199,13 @@ static unsigned run(struct arm *a, unsigned mode, unsigned sequence)
     return failed;
 }
 
-void accu_refresh_progress(struct accu_result *result)
+void accu_refresh_progress(struct accu_result *result, bool observer_controls)
 {
-    memset(&report, 0, sizeof report);
+    const unsigned cases = observer_controls ? OBSERVERS : ORIGINAL_CASES;
+    const size_t bytes = offsetof(struct progress_report, arms) + VISITS * cases * sizeof(struct arm);
+    memset(&report, 0, bytes);
     report.magic = MAGIC;
-    report.version = 1;
+    report.version = observer_controls ? 2 : 1;
     report.tv = get_tv_type();
     report.horizon = TICKS_FROM_MS(14);
     report.limit = TICKS_FROM_MS(24);
@@ -201,9 +224,11 @@ void accu_refresh_progress(struct accu_result *result)
         for (unsigned i = 1; i < VI_SAVED; ++i)
             refresh_write(vi_reg[i], blank[i]);
         for (unsigned visit = 0; visit < VISITS; ++visit)
-            for (unsigned i = 0; i < CASES; ++i) {
-                const unsigned mode = visit ? CASES - 1 - i : i;
-                report.failures |= run(&report.arms[visit][mode], mode, ++report.attempts);
+            for (unsigned i = 0; i < cases; ++i) {
+                const unsigned mode = visit ? cases - 1 - i : i;
+                const unsigned observer = observer_controls ? mode : mode % 2;
+                const unsigned target = observer_controls || mode >= 2 ? RP_MAX_EDGES : SHORT_EDGES;
+                report.failures |= run(&report.arms[visit * cases + mode], observer, target, ++report.attempts);
             }
         restore();
         for (unsigned i = 0; i < VI_SAVED; ++i) {
@@ -217,6 +242,6 @@ void accu_refresh_progress(struct accu_result *result)
         accu_exact(result, report.failures, 0);
     }
     report.ready = 1;
-    data_cache_hit_writeback(&report, sizeof report);
-    accu_probe_capture(RI_BANK_WITNESS, &report, sizeof report);
+    data_cache_hit_writeback(&report, bytes);
+    accu_probe_capture(RI_BANK_WITNESS, &report, bytes);
 }

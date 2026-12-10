@@ -101,8 +101,9 @@ static bool pause_bank_witness(struct bank_run *r, uint32_t epoch)
 static void bank_witness(struct accu_result *r)
 {
     memset(bank_runs, 0, sizeof bank_runs);
-    if (accu_memory_map_argument() == RI_BANK_PROGRESS_PROFILE) {
-        accu_refresh_progress(r);
+    const uint32_t profile = accu_memory_map_argument();
+    if (profile == RI_BANK_PROGRESS_PROFILE || profile == RI_BANK_OBSERVER_PROFILE) {
+        accu_refresh_progress(r, profile == RI_BANK_OBSERVER_PROFILE);
         return;
     }
     uint32_t sr;

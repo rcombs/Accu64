@@ -15,6 +15,8 @@ EDGE = struct.Struct(">3I")
 EDGES = 512
 VISITS = 2
 MODES = ("bracketed-short", "post-only-short", "bracketed-long", "post-only-long")
+ABLATION_MODES = ("bracketed-long", "post-only-long", "no-stores-long",
+                  "no-pre-count-long", "both-neutral-long")
 STOPS = ("complete", "no-edge timeout", "total timeout")
 ROW_BYTES = ARM.size + EDGES * EDGE.size
 COUNT_MASK = 0xffffffff
@@ -66,27 +68,66 @@ def matched_pairs(arms):
     return result
 
 
+def observer_contrasts(arms):
+    indexed = {(a["visit"], a["mode"]): a for a in arms}
+    comparisons = (
+        ("no-stores-long", "bracketed-long"),
+        ("no-pre-count-long", "bracketed-long"),
+        ("both-neutral-long", "no-stores-long"),
+        ("both-neutral-long", "no-pre-count-long"),
+        ("both-neutral-long", "post-only-long"),
+    )
+    result = []
+    for visit in range(1, VISITS + 1):
+        for variant, control in comparisons:
+            a, b = (indexed.get((visit, mode)) for mode in (variant, control))
+            if not a or not b:
+                continue
+            pair = dict(visit=visit, variant=variant, control=control,
+                        shared_park_aperture=intersects(a["start_since_park"], b["start_since_park"]),
+                        shared_line_aperture=intersects(a["start_since_line_two"], b["start_since_line_two"]),
+                        initial_ri_matches=a["initial"] == b["initial"],
+                        horizon_edges=difference(a["edges_by_horizon"], b["edges_by_horizon"]))
+            if min(a["collected"], b["collected"]) >= 3:
+                # Relative to each arm's first edge. This compares the
+                # ordinal observations while retaining both raw brackets.
+                third = [difference(arm["early"][2]["count"], arm["early"][0]["count"]) for arm in (a, b)]
+                pair["third_after_first"] = third
+                pair["third_after_first_count"] = difference(*third)
+            if a["stop"] == b["stop"] == "complete":
+                pair["target_count"] = difference(a["late"][-1]["count"], b["late"][-1]["count"])
+            result.append(pair)
+    return result
+
+
 def decode(raw, *, retain_all=False):
-    if len(raw) != HEADER.size + VISITS * len(MODES) * ROW_BYTES:
-        raise ValueError(f"Unexpected RI progress packet size {len(raw)}")
+    if len(raw) < HEADER.size:
+        raise ValueError("Truncated RI progress packet header")
     header = HEADER.unpack_from(raw)
-    if header[:3] != (0x52495031, 1, 1):
+    magic, version, ready = header[:3]
+    if magic != 0x52495031 or version not in (1, 2) or ready != 1:
         raise ValueError("Invalid RI progress packet identity")
+    modes = MODES if version == 1 else ABLATION_MODES
+    if len(raw) != HEADER.size + VISITS * len(modes) * ROW_BYTES:
+        raise ValueError(f"Unexpected RI progress packet size {len(raw)}")
     data = dict(zip(("attempts", "failures", "busy", "tv", "horizon", "limit", "no_edge",
                      "entry_ri", "final_ri"), header[3:12], strict=True))
     data.update(saved=dict(zip(VIDEO, header[12:19], strict=True)),
                 restored=dict(zip(VIDEO, header[19:26], strict=True)), arms=[])
-    for index in range(VISITS * len(MODES)):
+    for index in range(VISITS * len(modes)):
         offset = HEADER.size + index * ROW_BYTES
         a = ARM.unpack_from(raw, offset)
         if not a[0]:
             continue
-        (sequence, target, post_only, setup, zero_lo, zero_hi, two_lo, two_hi, park_lo,
+        (sequence, target, observer, setup, zero_lo, zero_hi, two_lo, two_hi, park_lo,
          park_hi, ri_open, ri_close, horizon_lo, horizon_hi, start, initial, last,
          elapsed, count, stop, last_edge, last_lo) = a
-        visit, mode = divmod(index, len(MODES))
-        if (target != (32 if mode < 2 else EDGES) or post_only != mode % 2 or
-                count > target or stop >= len(STOPS)):
+        visit, mode = divmod(index, len(modes))
+        expected_sequence = visit * len(modes) + (len(modes) - mode if visit else mode + 1)
+        expected_target = 32 if version == 1 and mode < 2 else EDGES
+        expected_observer = mode % 2 if version == 1 else mode
+        if (target != expected_target or observer != expected_observer or count > target or stop >= len(STOPS)
+                or (version == 2 and sequence != expected_sequence)):
             raise ValueError("Invalid RI progress arm")
         observations = [
             dict(edge=i + 1, count=[lo, hi], ri=ri)
@@ -94,7 +135,7 @@ def decode(raw, *, retain_all=False):
                 EDGE.iter_unpack(raw[offset + ARM.size:offset + ARM.size + count * EDGE.size]))
         ]
         period = [delta(two_lo, zero_hi), delta(two_hi, zero_lo)] if not setup else None
-        result = dict(sequence=sequence, visit=visit + 1, mode=MODES[mode], target=target,
+        result = dict(sequence=sequence, visit=visit + 1, mode=modes[mode], target=target,
                       setup=setup, zero=[zero_lo, zero_hi], two=[two_lo, two_hi],
                       parked=[park_lo, park_hi], line_period=period, start=start,
                       start_since_line_two=[delta(start, two_hi), delta(start, two_lo)] if not setup else None,
@@ -113,6 +154,8 @@ def decode(raw, *, retain_all=False):
     if data["attempts"] != len(data["arms"]):
         raise ValueError("Arm count does not match the packet header")
     data["pairs"] = matched_pairs(data["arms"])
+    if version == 2:
+        data["observer_contrasts"] = observer_contrasts(data["arms"])
     return data
 
 

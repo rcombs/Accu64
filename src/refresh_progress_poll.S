@@ -24,6 +24,10 @@
     sw      $t0,RP_START($a0)
     sw      $t1,RP_INITIAL($a0)
     move    $t2,$t1
+    .if \pre
+    .globl accu_refresh_progress_pre_init
+accu_refresh_progress_pre_init:
+    .endif
     move    $t4,$zero
     move    $t5,$zero
     move    $t6,$zero
@@ -31,6 +35,8 @@
     addiu   $t8,$a0,RP_EDGES
 1:
     .if \pre
+    .globl accu_refresh_progress_pre_count
+accu_refresh_progress_pre_count:
     mfc0    $t4,$9
     subu    $t4,$t4,$t0
     .endif
@@ -38,6 +44,8 @@
     mfc0    $t3,$9
     subu    $t3,$t3,$t0
     .if \pre
+    .globl accu_refresh_progress_pre_elapsed
+accu_refresh_progress_pre_elapsed:
     sw      $t3,RP_ELAPSED($a0)
     .endif
     xor     $v0,$t1,$t2
@@ -53,6 +61,8 @@
     move    $t6,$t3
 2:
     .if \pre
+    .globl accu_refresh_progress_pre_last
+accu_refresh_progress_pre_last:
     sw      $t1,RP_LAST($a0)
     .endif
     /* For post-only polling, the preceding poll's trailing Count is a
@@ -84,3 +94,12 @@
 
     observer accu_refresh_progress_pre,1
     observer accu_refresh_progress_post,0
+
+    /* Slot replacements for the copied bracketed body. The trailing
+       Count from two polls back bounds an edge even if it arrived
+       just after the last poll's RI read. Seed that pipeline at zero. */
+    .globl accu_refresh_progress_no_pre_count
+accu_refresh_progress_no_pre_count:
+    move    $t3,$zero
+    nop
+    move    $t4,$t3
