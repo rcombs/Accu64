@@ -532,18 +532,63 @@ static bool first_extension_later_pair(const struct sample *s, uint32_t base, ui
            s->ticks.hi - write <= 192;
 }
 
+/* Keep the initial END and observation window in warm instructions and
+ * registers. The generic C path can spill a timestamp between END and
+ * the first sample as the trial/stack cache overlap changes. */
+static struct sample observe_first_end(uint32_t end, uint32_t start, uint32_t target,
+                                       struct bracket *write_ticks)
+{
+    struct sample s;
+    uint32_t write, issued, gate;
+    __asm__ volatile(
+        ".set push\n\t"
+        ".set noreorder\n\t"
+        "la %[t],1f\n\t"
+        "cache 0x14,0(%[t])\n\t"
+        "cache 0x14,32(%[t])\n\t"
+        "cache 0x14,64(%[t])\n\t"
+        "cache 0x14,96(%[t])\n\t"
+        "b 1f\n\t"
+        " nop\n\t"
+        ".balign 32\n"
+        "1: mfc0 %[write],$9\n\t"
+        "subu %[t],%[write],%[deadline]\n\t"
+        "bltz %[t],1b\n\t"
+        " nop\n\t"
+        "mfc0 %[write],$9\n\t"
+        "sw %[end],4(%[dpc])\n\t"
+        "sync\n\t"
+        "mfc0 %[issued],$9\n\t"
+        ".rept 11\n\t"
+        "nop\n\t"
+        ".endr\n\t"
+        "mfc0 %[lo],$9\n\t"
+        "lw %[seen_end],4(%[dpc])\n\t"
+        "lw %[current],8(%[dpc])\n\t"
+        "lw %[status],12(%[dpc])\n\t"
+        "lw %[seen_mi],0(%[mi])\n\t"
+        "mfc0 %[hi],$9\n\t"
+        ".set pop"
+        : [t] "=&r"(gate), [write] "=&r"(write), [issued] "=&r"(issued),
+          [lo] "=&r"(s.ticks.lo), [hi] "=&r"(s.ticks.hi), [seen_end] "=&r"(s.end),
+          [current] "=&r"(s.current), [status] "=&r"(s.status), [seen_mi] "=&r"(s.mi)
+        : [dpc] "r"(dpc), [mi] "r"(mi_interrupt), [deadline] "r"(start + target), [end] "r"(end)
+        : "memory");
+    *write_ticks = (struct bracket){write - start, issued - start};
+    s.ticks.lo -= start;
+    s.ticks.hi -= start;
+    return s;
+}
+
 static void offer_first_extension(struct offer *o, struct sample *retry, uint32_t start,
                                   uint32_t base, uint32_t prologue)
 {
     const uint32_t target = o->target, end = o->end;
     wait_until(start, target - PRE_OFFER);
     o->before = observe(start);
-    wait_until(start, target);
-    const uint32_t write = TICKS_READ() - start;
-    dpc[DPC_END] = end;
-    dma_barrier();
-    const uint32_t issued = TICKS_READ() - start;
-    const struct sample after = observe(start);
+    struct bracket issued;
+    const struct sample after = observe_first_end(end, start, target, &issued);
+    const uint32_t write = issued.lo;
     if (first_extension_prefix(&after, prologue)) {
         /* Watch through the prefix before publishing the offer to the trace. */
         struct sample next;
@@ -554,7 +599,7 @@ static void offer_first_extension(struct offer *o, struct sample *retry, uint32_
                  !first_extension_later_pair(&next, base, write));
         *retry = next;
     }
-    o->write = (struct bracket){write, issued};
+    o->write = issued;
     o->after = after;
 }
 
