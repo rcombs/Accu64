@@ -542,6 +542,53 @@ both appear between +1,219 and +1,299 Count.
 [Fixture and decoder](../si.md#pif-read-history-and-one-shot-completion)
 
 
+### Direct reads after a zero-command PIF control-word write
+
+Cartridge `697a7bef6023497c32af650454e50328e00e0615e0a8edd9574fe856874d4e1b`
+passed all 48 arms on two direct SummerCart64 NTSC cold boots with
+Expansion Pak. Both runs restored the original PIF packet. The
+six-offset scope, the read-history and completion scope, and the
+independent #559 and #1266 controls also passed on both boots.
+
+| Write target and payload | Immediate same-word LW | Immediate neighbor LW | Spaced neighbor LW | Neighbor became the write destination |
+| --- | ---: | ---: | ---: | ---: |
+| `1FC007FC`, `71E29300` | 3,114–3,120 | 3,126–3,174 | 3,054–3,064 | 4/4 immediate, 0/4 spaced |
+| `1FC007C0`, `71E29300` | 3,123–3,124 | 3,093–3,117 | 3,061 | 4/4 immediate, 0/4 spaced |
+| `1FC007C0`, `71E293A4` | 2,692–3,120 | 3,120–3,172 | 3,016–3,064 | 2/4 immediate, 0/4 spaced |
+
+Times are CP0 Count. Immediate load issue brackets lie +1 to +3 Count
+from the store. The 16-NOP arm issues at +9 to +11. On redirection,
+the first neighbor read returns the tag and the settled neighbor
+contains it. The offered word keeps its original value. The
+preflight captured both destinations for the final-word write and
+also captured redirection at the ordinary data word. Its Count
+brackets do not resolve the effective subcycle.
+
+With identical payload `71E29300`, the signed final-word-minus-data-word
+latency at intersecting openings was −10 to −3 Count for same-word
+reads, +21 to +57 for immediate neighbor and −7 to +3 for the spaced
+neighbor. With no posted write both final-word-side data reads took
+1,434–1,463 Count. On console, immediate SI_STATUS returns BUSY and
+immediate raw MI.SI is clear. After the PIF RAM read, BUSY is clear
+and MI.SI is pending. The independent final-word write-only IRQ and
+idle brackets coincide within each visit and span +1,266 to +1,386
+Count across the four visits.
+
+The `9a916b76` ares bundle passes the packet's functional guards.
+It keeps the write at the offered address in all immediate visits.
+At the final-word opening it is −1,499 to −1,493 Count on same-word
+LW and −1,553 to −1,504 on immediate neighbor. The `f0eb07c8` bundle
+loses completion after the first data-word trial, before the guest
+reaches the final-word cases. The observed zero-command write and
+read outcomes leave the exact IPL3 lockout access unresolved.
+
+Raw version 3 packet SHA-256 values are
+`8f5eb3349aa0f1d2aa0d33b3933545a8c906eab46e4f6d5bd663394c2f417ba8`
+and `6da278e2d2904029a5a55ea7cd28f48a92818229f830cc364b204ee0b01a6929`.
+
+[Fixture and decoder](../si.md#direct-reads-after-a-zero-command-pif-control-word-write)
+
+
 ## Rapid controller polling and optional SI fixtures
 
 The new SI cases passed original-console holdouts on three NTSC cold boots

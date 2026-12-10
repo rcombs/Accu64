@@ -2,6 +2,24 @@
 
 [Qualification overview](../qualification.md) · [Test documentation](../development.md)
 
+## Zero-command PIF control-word reads
+
+The scored ROM displays `d4d42af` and has SHA-256
+`697a7bef6023497c32af650454e50328e00e0615e0a8edd9574fe856874d4e1b`.
+It uses libdragon `e356bf3f56f7` and an empty build-time exclusion list.
+The console used direct SummerCart64, an NTSC Expansion Pak, four
+neutral ports and the isolated 4 Kbit EEPROM seed.
+
+Cold startup and warm `ALL` each reported 1,082 rows with zero failures,
+unexpected skips, or changed verdicts. The two cold scope captures
+each passed 48 version 3 arms, 110 version 2 arms, the original
+74-arm sweep and the separate #559 and #1266 controls. The version 1
+and 2 timed routines and the legacy timed routines keep their linked
+addresses and bytes. Host checks ran 108 cases with three skips.
+
+[Hardware and reference timing](si.md#direct-reads-after-a-zero-command-pif-control-word-write)
+
+
 ## First cached access with refresh and vertical gates
 
 The scored ROM displays `8be8e6f` and has SHA-256
