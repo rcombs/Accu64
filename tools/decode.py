@@ -12,6 +12,8 @@ import zlib
 COLUMNS, ROWS = 100, 16
 PAGE_BYTES = COLUMNS * ROWS // 8
 HEADER = struct.Struct(">4sBBHHI")
+TRACE_HEADER = struct.Struct(">4sBBHHHHI")
+TRACE_CHUNK = PAGE_BYTES - TRACE_HEADER.size - 4
 SUMMARY_HEADER = struct.Struct(">4sBIH9H")
 SUMMARY_BUILD_BYTES = 14
 SUMMARY_SIZES = {1: SUMMARY_HEADER.size + 4, 2: SUMMARY_HEADER.size + SUMMARY_BUILD_BYTES + 4}
@@ -29,7 +31,24 @@ def signed(value):
 def decode(packet):
     if packet[:4] == b"AS64":
         return _decode_summary(packet)
+    if packet[:4] == b"AT64":
+        return _decode_trace(packet)
     return _decode_detail(packet)
+
+
+def _decode_trace(packet):
+    if len(packet) < TRACE_HEADER.size + 4:
+        raise ValueError("Incomplete Accu64 trace chunk")
+    _, version, count, page, pages, test_id, size, checksum = TRACE_HEADER.unpack_from(packet)
+    if (version != 1 or not test_id or not 0 <= page < pages
+            or pages != (size + TRACE_CHUNK - 1) // TRACE_CHUNK
+            or count != min(TRACE_CHUNK, size - page * TRACE_CHUNK)):
+        raise ValueError("Invalid Accu64 trace chunk geometry")
+    end = TRACE_HEADER.size + count
+    if len(packet) < end + 4 or zlib.crc32(packet[:end]) != int.from_bytes(packet[end:end + 4], "big"):
+        raise ValueError("Accu64 trace chunk checksum mismatch")
+    return {"type": "trace", "id": test_id, "page": page, "pages": pages,
+            "bytes": size, "crc32": checksum, "payload": packet[TRACE_HEADER.size:end].hex()}
 
 
 def _decode_summary(packet):

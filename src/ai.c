@@ -1,5 +1,6 @@
 #include "device_overlap.h"
 #include "ai_setup.h"
+#include "probe_capture.h"
 #include "rdram_fixtures.h"
 #include "rdp_test.h"
 
@@ -528,8 +529,13 @@ struct continuity_trial {
     uint32_t offer_lo, offer_hi, compare, saved_count, restored_count;
     struct continuity_sample pre, offered, ack, sample[CONTINUITY_SAMPLES], final_ack;
 };
-static struct continuity_trial continuity_trials[CONTINUITY_TRIALS];
-static unsigned continuity_trial_count;
+struct continuity_capture {
+    uint32_t magic, version, tv, count, verdict;
+    struct continuity_trial trials[CONTINUITY_TRIALS];
+};
+static struct continuity_capture continuity_capture;
+_Static_assert(offsetof(struct continuity_capture, trials) == 20 &&
+               sizeof(struct continuity_trial) == 352, "AI continuity capture layout");
 static uint32_t continuity_count, continuity_compare, continuity_timer;
 static bool continuity_clock_owned;
 
@@ -710,7 +716,7 @@ static bool measure_continuity(struct continuity_trial *r, tv_type_t tv)
 
 static void ai_continuity(struct accu_result *result)
 {
-    continuity_trial_count = 0;
+    continuity_capture.count = 0;
     volatile const uint32_t *const pi_status = (void *)0xa4600010;
     if ((*sp_status & 0xfu) != 1 || (dpc[DPC_STATUS] & DPC_BUSY) ||
         (*pi_status & 3) || (vi[VI_CONTROL] & 3)) {
@@ -730,7 +736,7 @@ static void ai_continuity(struct accu_result *result)
     const tv_type_t tv = get_tv_type();
     uint32_t failed = 0;
     for (unsigned i = 0; i < CONTINUITY_TRIALS; ++i) {
-        struct continuity_trial *const r = &continuity_trials[continuity_trial_count++];
+        struct continuity_trial *const r = &continuity_capture.trials[continuity_capture.count++];
         *r = (struct continuity_trial){.arm = i < CONTINUITY_ARMS ? i : CONTINUITY_TRIALS - 1 - i};
         bool complete = measure_continuity(r, tv);
         if (!(r->failed & CONTINUITY_SETUP))
@@ -746,6 +752,13 @@ static void ai_continuity(struct accu_result *result)
         if (!complete)
             break;
     }
+    continuity_capture.magic = 0x41494331; /* AIC1 */
+    continuity_capture.version = 1;
+    continuity_capture.tv = tv;
+    continuity_capture.verdict = failed;
+    accu_probe_capture(AI_CONTINUITY_ID, &continuity_capture,
+                       offsetof(struct continuity_capture, trials) +
+                       continuity_capture.count * sizeof(struct continuity_trial));
     accu_exact(result, failed, 0);
 }
 
@@ -761,8 +774,8 @@ static void emit_continuity_sample(struct text_chunk *chunk, rdp_vi_text_line em
 void accu_ai_continuity_emit(struct text_chunk *chunk, rdp_vi_text_line emit)
 {
     const tv_type_t tv = get_tv_type();
-    for (unsigned i = 0; i < continuity_trial_count; ++i) {
-        const struct continuity_trial *const r = &continuity_trials[i];
+    for (unsigned i = 0; i < continuity_capture.count; ++i) {
+        const struct continuity_trial *const r = &continuity_capture.trials[i];
         emit(chunk, "ACCU64/1 AICONT %u %lu %08lX %08lX %08lX %lu %08lX %08lX %08lX %08lX %08lX\n",
              i, r->arm, r->failed, r->cpu_status, r->mask, r->work, r->offer_lo, r->offer_hi,
              r->compare, r->saved_count, r->restored_count);
@@ -783,11 +796,11 @@ void accu_ai_continuity_emit(struct text_chunk *chunk, rdp_vi_text_line emit)
                      i, continuity_pairs[pair][0], continuity_pairs[pair][1], bytes, minimum, maximum);
         }
     }
-    for (unsigned i = 0; i < CONTINUITY_TRIALS && continuity_trial_count == CONTINUITY_TRIALS; i += CONTINUITY_ARMS) {
+    for (unsigned i = 0; i < CONTINUITY_TRIALS && continuity_capture.count == CONTINUITY_TRIALS; i += CONTINUITY_ARMS) {
         const bool reverse = i != 0;
-        const struct continuity_trial *const quiet = &continuity_trials[reverse ? CONTINUITY_TRIALS - 1 : 0];
+        const struct continuity_trial *const quiet = &continuity_capture.trials[reverse ? CONTINUITY_TRIALS - 1 : 0];
         for (unsigned j = i; j < i + CONTINUITY_ARMS; ++j) {
-            const struct continuity_trial *const r = &continuity_trials[j];
+            const struct continuity_trial *const r = &continuity_capture.trials[j];
             if (r->arm == CONTINUITY_QUIET || (r->failed & CONTINUITY_SETUP))
                 continue;
             for (unsigned k = 0; k < CONTINUITY_SAMPLES; ++k) {

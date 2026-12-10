@@ -47,9 +47,24 @@ static int print_skip_summary(void)
     return 0;
 }
 
+static int print_trace(void)
+{
+    uint8_t data[256], packet[ACCU_PACKET_MAX];
+    for (unsigned i = 0; i < sizeof data; ++i)
+        data[i] = i;
+    const uint32_t crc = accu_report_crc32(data, sizeof data);
+    for (unsigned page = 0; page < 2; ++page) {
+        accu_trace_packet(packet, 1505, data, sizeof data, page, crc);
+        if (fwrite(packet, sizeof packet, 1, stdout) != 1)
+            return 1;
+    }
+    return 0;
+}
+
 int main(int argc, char **argv)
 {
-    (void)argv;
+    if (argc > 1 && argv[1][0] == 't')
+        return print_trace();
     if (argc > 1)
         return print_skip_summary();
     static const struct accu_test tests[] = {
@@ -113,6 +128,20 @@ class ReportTest(unittest.TestCase):
             cls.data = data[:2 * decode.PAGE_BYTES]
             cls.encoded_summary = data[2 * decode.PAGE_BYTES:]
             cls.skip_summary = subprocess.check_output([path / "report", "skips"], text=True)
+            cls.trace = subprocess.check_output([path / "report", "trace"])
+
+    def test_c_trace_round_trip(self):
+        expected = bytes(range(256))
+        first, last = (decode.decode(self.trace[i:i + decode.PAGE_BYTES])
+                       for i in range(0, len(self.trace), decode.PAGE_BYTES))
+        for index, chunk in enumerate((first, last)):
+            self.assertEqual(chunk["type"], "trace")
+            self.assertEqual(chunk["id"], 1505)
+            self.assertEqual(chunk["bytes"], len(expected))
+            self.assertEqual(chunk["crc32"], zlib.crc32(expected))
+            self.assertEqual(chunk["page"], index)
+            self.assertEqual(chunk["pages"], 2)
+        self.assertEqual(bytes.fromhex(first["payload"] + last["payload"]), expected)
 
     def test_round_trip(self):
         pages = decode.decode_export(self.data)

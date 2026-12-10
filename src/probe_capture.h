@@ -154,6 +154,7 @@ extern enum cache_short_profile accu_cache_short_profile;
 void accu_probe_clear(void);
 void accu_probe_capture_boot(unsigned id, const void *data, size_t bytes);
 void accu_probe_capture(unsigned id, const void *data, size_t bytes);
+const void *accu_probe_data(unsigned id, size_t *bytes);
 bool accu_probe_write(unsigned id);
 extern uint32_t accu_load_pipe_plan;
 bool accu_load_pipe_select_plan(uint32_t);

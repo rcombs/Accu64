@@ -69,6 +69,8 @@ enum {
 #define GRID_PITCH 3
 #define SUMMARY_MS 4000
 #define PAGE_MS 3000
+#define TRACE_PAGE_MS 250
+#define TRACE_GRIDS 4
 #define STARTUP_SECONDS 5
 #define TEXT_CHUNK_BYTES 2048
 #define COMPLETE_MAGIC 0x41433634
@@ -102,6 +104,12 @@ static bool fast_mode;
 static bool choosing_set;
 static const surface_t *presented_screen;
 static bool screenshot_pending;
+static struct {
+    const uint8_t *data;
+    uint32_t crc, generation;
+    uint16_t bytes, id, chunks, screen;
+    bool playing;
+} trace_view;
 enum test_set { TEST_SET_DEFAULT, TEST_SET_FAST, TEST_SET_COUNT };
 static enum test_set selected_set;
 static const char *const test_sets[TEST_SET_COUNT] = {
@@ -728,21 +736,26 @@ static void publish(void)
     flush_text(&chunk);
 }
 
-static void draw_packet(surface_t *screen, const uint8_t *packet)
+static void draw_packet_at(surface_t *screen, const uint8_t *packet, int top)
 {
     uint32_t black = graphics_make_color(0, 0, 0, 255);
     uint32_t white = graphics_make_color(255, 255, 255, 255);
-    graphics_draw_box(screen, GRID_X - 2, GRID_Y - 2,
+    graphics_draw_box(screen, GRID_X - 2, top - 2,
                       ACCU_GRID_COLUMNS * GRID_PITCH + 4, ACCU_GRID_ROWS * GRID_PITCH + 4, white);
-    graphics_draw_box(screen, GRID_X, GRID_Y,
+    graphics_draw_box(screen, GRID_X, top,
                       ACCU_GRID_COLUMNS * GRID_PITCH, ACCU_GRID_ROWS * GRID_PITCH, black);
     for (unsigned bit = 0; bit < ACCU_PACKET_MAX * 8; ++bit) {
         if (packet[bit / 8] & (0x80u >> (bit % 8))) {
             int x = GRID_X + (bit % ACCU_GRID_COLUMNS) * GRID_PITCH;
-            int y = GRID_Y + (bit / ACCU_GRID_COLUMNS) * GRID_PITCH;
+            int y = top + (bit / ACCU_GRID_COLUMNS) * GRID_PITCH;
             graphics_draw_box(screen, x, y, GRID_PITCH, GRID_PITCH, white);
         }
     }
+}
+
+static void draw_packet(surface_t *screen, const uint8_t *packet)
+{
+    draw_packet_at(screen, packet, GRID_Y);
 }
 
 static const char *version_kind(void)
@@ -834,6 +847,31 @@ static void draw_button(surface_t *screen, const struct screen_style *style,
 {
     draw_text(screen, style, x, y, style->button, button);
     draw_text(screen, style, x + 8 * (strlen(button) + 1), y, style->label, action);
+}
+
+static unsigned trace_screen_count(void)
+{
+    return (trace_view.chunks + TRACE_GRIDS - 1) / TRACE_GRIDS;
+}
+
+static void draw_trace(surface_t *screen, const struct screen_style *style)
+{
+    char title[37];
+    const bool edge = trace_view.data[0] == 'R' && trace_view.data[1] == 'R';
+    snprintf(title, sizeof title, "Trace %u %s  %u/%u", trace_view.id,
+             edge ? "edge" : "", trace_view.screen + 1, trace_screen_count());
+    draw_text(screen, style, 10, 4, style->value, title);
+    const unsigned first = trace_view.screen * TRACE_GRIDS;
+    for (unsigned slot = 0; slot < TRACE_GRIDS && first + slot < trace_view.chunks; ++slot) {
+        uint8_t packet[ACCU_PACKET_MAX];
+        accu_trace_packet(packet, trace_view.id, trace_view.data, trace_view.bytes, first + slot, trace_view.crc);
+        draw_packet_at(screen, packet, GRID_Y - (TRACE_GRIDS - 1 - slot) * (ACCU_GRID_ROWS * GRID_PITCH + 4));
+    }
+    draw_button(screen, style, 10, 230, "A", trace_view.playing ? "Pause" : "Play");
+    draw_button(screen, style, 84, 230, "B", "Back");
+    draw_button(screen, style, 146, 230, "D-pad", "Page");
+    if (trace_view.id == ACCU_REFILL_STREAM)
+        draw_button(screen, style, 242, 230, "R", "Edge");
 }
 
 static void draw_splash(surface_t *screen, unsigned seconds)
@@ -1081,6 +1119,10 @@ static void render(surface_t *screen)
     unsigned page = selected / ACCU_PAGE_SIZE;
     const struct screen_style style = screen_style();
     graphics_fill_screen(screen, style.background);
+    if (trace_view.data) {
+        draw_trace(screen, &style);
+        return;
+    }
     if (choosing_set) {
         draw_text(screen, &style, 10, 10, style.label, "Accu64   TEST SETS");
         for (unsigned i = 0; i < TEST_SET_COUNT; ++i) {
@@ -1140,9 +1182,13 @@ static void render(surface_t *screen)
             draw_text(screen, &style, 218, y, result_color(&style, r), text);
         }
     }
-    draw_button(screen, &style, 10, 145, "A", "Run");
+    const unsigned id = rows[selected].test->id;
+    draw_button(screen, &style, 10, 145, "A",
+                id == AI_CONTINUITY_ID || id == ACCU_REFILL_STREAM ? "Trace" : "Run");
     draw_button(screen, &style, 74, 145, "Z", "Details");
-    draw_button(screen, &style, 170, 145, "START", fast_mode ? "Run fast" : "Run all");
+    draw_button(screen, &style, 148, 145, "START", fast_mode ? "Run fast" : "Run all");
+    if (id == ACCU_REFILL_STREAM)
+        draw_button(screen, &style, 264, 145, "R", "Edge");
     draw_button(screen, &style, 10, 156, "D-pad", "Move");
     draw_button(screen, &style, 108, 156, "B", "Auto-page");
     draw_button(screen, &style, 202, 156, "C-down",
@@ -1157,6 +1203,31 @@ static void rerun(unsigned index)
     run_range(index, index + 1, false, NULL);
     generation++;
     publish();
+}
+
+static void rerun_with_trace(unsigned index, bool edge)
+{
+    const unsigned id = rows[index].test->id;
+    trace_view.data = NULL;
+    if (edge)
+        accu_memory_map_select(id, ACCU_REFILL_REFRESH_SCOPE);
+    rerun(index);
+    if (edge)
+        accu_memory_map_select(id, 0);
+    if (id != AI_CONTINUITY_ID && id != ACCU_REFILL_STREAM)
+        return;
+    size_t bytes = 0;
+    const uint8_t *data = accu_probe_data(id, &bytes);
+    if (!data || bytes < 4 || bytes > UINT16_MAX)
+        return;
+    trace_view.data = data;
+    trace_view.id = id;
+    trace_view.bytes = bytes;
+    trace_view.chunks = (bytes + ACCU_TRACE_CHUNK - 1) / ACCU_TRACE_CHUNK;
+    trace_view.crc = accu_report_crc32(data, bytes);
+    trace_view.generation = generation;
+    trace_view.screen = 0;
+    trace_view.playing = false;
 }
 
 static unsigned find_test(uint32_t id)
@@ -1610,7 +1681,23 @@ int main(void)
         joypad_buttons_t buttons = joypad_get_buttons_pressed(JOYPAD_PORT_1);
         bool refresh = usb_command();
         unsigned page = selected / ACCU_PAGE_SIZE;
-        if (choosing_set) {
+        if (trace_view.data &&
+                (trace_view.generation != generation || rows[selected].test->id != trace_view.id))
+            trace_view.data = NULL;
+        if (trace_view.data) {
+            if (buttons.b)
+                trace_view.data = NULL;
+            else if (buttons.r && trace_view.id == ACCU_REFILL_STREAM)
+                rerun_with_trace(selected, true);
+            else if (buttons.a)
+                trace_view.playing = !trace_view.playing;
+            else if (buttons.d_left || buttons.d_right) {
+                const unsigned n = trace_screen_count();
+                trace_view.screen = (trace_view.screen + (buttons.d_left ? n - 1 : 1)) % n;
+                trace_view.playing = false;
+            }
+            refresh |= buttons.raw != 0;
+        } else if (choosing_set) {
             if (buttons.d_up)
                 selected_set = (selected_set + TEST_SET_COUNT - 1) % TEST_SET_COUNT;
             if (buttons.d_down)
@@ -1664,12 +1751,18 @@ int main(void)
                 generation++;
                 publish();
             } else if (buttons.a) {
-                rerun(selected);
+                rerun_with_trace(selected, false);
+            } else if (buttons.r && rows[selected].test->id == ACCU_REFILL_STREAM) {
+                rerun_with_trace(selected, true);
             }
         }
         uint32_t now = TICKS_READ();
         uint32_t page_ms = show_summary ? SUMMARY_MS : PAGE_MS;
-        if (rotating && !redraw && !screenshot_pending &&
+        if (trace_view.data && trace_view.playing && !refresh && !redraw && !screenshot_pending &&
+                (uint32_t)(now - last_page_change) >= TICKS_FROM_MS(TRACE_PAGE_MS)) {
+            trace_view.screen = (trace_view.screen + 1) % trace_screen_count();
+            refresh = true;
+        } else if (rotating && !trace_view.data && !redraw && !screenshot_pending &&
                 (uint32_t)(now - last_page_change) >= TICKS_FROM_MS(page_ms)) {
             if (show_summary)
                 show_summary = false;

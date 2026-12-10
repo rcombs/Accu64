@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Decode the #1505 short four-word refill aperture at H_SYNC 0x7ff."""
+"""Decode the #1505 short four-word refill aperture across a refresh edge."""
 
 import argparse
 import json
@@ -45,6 +45,8 @@ def paired(rows):
         hi = min(live["opening_age"][1], paused["opening_age"][1])
         yield dict(live_sequence=live["sequence"], paused_sequence=paused["sequence"],
                    common_opening_age=[lo, hi] if lo <= hi else None,
+                   same_preceding_bank=not ((live["preceding_edge"]["ri"] ^
+                                             paused["preceding_edge"]["ri"]) & BANK),
                    live_bank_changed=live["bank_changed"],
                    live_minus_paused_count=live["duration"] - paused["duration"],
                    live_minus_paused_first_word=[a - b for a, b in
@@ -55,9 +57,11 @@ def decode(raw):
     if len(raw) != HEADER.size + VISITS * CASES * ROW.size:
         raise ValueError("Unexpected #1505 refresh packet size")
     h = HEADER.unpack_from(raw)
-    if h[:3] != (0x52524631, 1, 1):
+    if h[0] != 0x52524631 or h[1] not in (1, 2) or h[2] != 1:
         raise ValueError("Unexpected #1505 refresh packet identity")
     report = dict(zip(("completed", "failure", "tv", "memory", "code"), h[3:8], strict=True))
+    report["version"] = h[1]
+    report["planned_bank_per_visit"] = [0, 1] if h[1] == 2 else None
     report["before"] = dict(zip(DEVICES, h[8:23], strict=True))
     report["after"] = dict(zip(DEVICES, h[23:], strict=True))
     rows = []

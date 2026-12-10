@@ -44,13 +44,23 @@ void accu_probe_capture_boot(unsigned id, const void *data, size_t bytes)
     boot[id - ACCU_BOOT_PROBE_FIRST] = (struct raw_capture){id, data, bytes};
 }
 
-bool accu_probe_write(unsigned id)
+const void *accu_probe_data(unsigned id, size_t *bytes)
 {
     const struct raw_capture *capture = &last;
     if (id >= ACCU_BOOT_PROBE_FIRST && id <= ACCU_BOOT_PROBE_LAST)
         capture = &boot[id - ACCU_BOOT_PROBE_FIRST];
     if (!id || id != capture->id)
+        return NULL;
+    *bytes = capture->bytes;
+    return capture->data;
+}
+
+bool accu_probe_write(unsigned id)
+{
+    size_t bytes;
+    const void *data = accu_probe_data(id, &bytes);
+    if (!data)
         return false;
-    usb_write(DATATYPE_RAWBINARY, capture->data, capture->bytes);
+    usb_write(DATATYPE_RAWBINARY, data, bytes);
     return true;
 }

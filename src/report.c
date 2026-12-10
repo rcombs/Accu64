@@ -69,7 +69,7 @@ static void put_u32(uint8_t **out, uint32_t value)
     put_u16(out, value);
 }
 
-static uint32_t crc32(const uint8_t *data, size_t size)
+uint32_t accu_report_crc32(const uint8_t *data, size_t size)
 {
     uint32_t crc = UINT32_MAX;
     while (size--) {
@@ -78,6 +78,32 @@ static uint32_t crc32(const uint8_t *data, size_t size)
             crc = (crc >> 1) ^ (0xEDB88320u & -(crc & 1u));
     }
     return ~crc;
+}
+
+void accu_trace_packet(uint8_t out[ACCU_PACKET_MAX], unsigned id, const uint8_t *data,
+                       uint16_t bytes, unsigned page, uint32_t checksum)
+{
+    const unsigned pages = (bytes + ACCU_TRACE_CHUNK - 1) / ACCU_TRACE_CHUNK;
+    assert(page < pages);
+    const size_t offset = page * ACCU_TRACE_CHUNK;
+    unsigned count = bytes - offset;
+    if (count > ACCU_TRACE_CHUNK)
+        count = ACCU_TRACE_CHUNK;
+    uint8_t *p = out;
+    put_u32(&p, 0x41543634); /* AT64 */
+    *p++ = 1;
+    *p++ = count;
+    put_u16(&p, page);
+    put_u16(&p, pages);
+    put_u16(&p, id);
+    put_u16(&p, bytes);
+    put_u32(&p, checksum);
+    for (unsigned i = 0; i < count; ++i)
+        *p++ = data[offset + i];
+    const uint32_t page_crc = accu_report_crc32(out, p - out);
+    put_u32(&p, page_crc);
+    while (p < out + ACCU_PACKET_MAX)
+        *p++ = 0;
 }
 
 static enum accu_skip_class classify_skip(const struct accu_row *row)
@@ -155,7 +181,7 @@ size_t accu_summary_packet(uint8_t *out, const struct accu_summary *summary, uin
         put_u16(&p, summary->counts[i]);
     for (unsigned i = 0; i < ACCU_BUILD_LABEL_BYTES; ++i)
         *p++ = *build_label ? *build_label++ : 0;
-    uint32_t checksum = crc32(out, p - out);
+    uint32_t checksum = accu_report_crc32(out, p - out);
     put_u32(&p, checksum);
     return p - out;
 }
@@ -180,7 +206,7 @@ size_t accu_packet(uint8_t *out, const struct accu_row *rows, size_t count,
         put_u32(&p, result->lower);
         put_u32(&p, result->upper);
     }
-    uint32_t checksum = crc32(out, p - out);
+    uint32_t checksum = accu_report_crc32(out, p - out);
     put_u32(&p, checksum);
     return p - out;
 }

@@ -20,20 +20,29 @@ def packet(page=0, pages=1, generation=1, ids=(1,)):
     return (data + struct.pack(">I", zlib.crc32(data))).ljust(200, b"\0")
 
 
-def frame(data, sx=1, sy=1, px=0, py=0):
+def frame(data, sx=1, sy=1, px=0, py=0, *, extra_grids=()):
     width, height = 320 * sx + px * 2, 240 * sy + py * 2
     image = bytearray(width * height)
-    for y in range(176, 228):
-        for x in range(8, 312):
-            white = x < 10 or x >= 310 or y < 178 or y >= 226
-            if not white:
-                bit = (y - 178) // 3 * 100 + (x - 10) // 3
-                white = bool(data[bit // 8] & (0x80 >> (bit % 8)))
-            if white:
-                for dy in range(sy):
-                    start = (py + y * sy + dy) * width + px + x * sx
-                    image[start:start + sx] = b"\xff" * sx
+    for top, payload in extra_grids or [(178, data)]:
+        for y in range(top - 2, top + 50):
+            for x in range(8, 312):
+                white = x < 10 or x >= 310 or y < top or y >= top + 48
+                if not white:
+                    bit = (y - top) // 3 * 100 + (x - 10) // 3
+                    white = bool(payload[bit // 8] & (0x80 >> (bit % 8)))
+                if white:
+                    for dy in range(sy):
+                        start = (py + y * sy + dy) * width + px + x * sx
+                        image[start:start + sx] = b"\xff" * sx
     return decode_video.GrayFrame(bytes(image), width, height)
+
+
+def trace_packets(raw):
+    chunks = [raw[i:i + 178] for i in range(0, len(raw), 178)]
+    for index, chunk in enumerate(chunks):
+        data = struct.pack(">4sBBHHHHI", b"AT64", 1, len(chunk), index,
+                           len(chunks), 1505, len(raw), zlib.crc32(raw)) + chunk
+        yield (data + struct.pack(">I", zlib.crc32(data))).ljust(200, b"\0")
 
 
 class VideoDecodeTests(unittest.TestCase):
@@ -122,6 +131,39 @@ class VideoDecodeTests(unittest.TestCase):
                                     capture_output=True)
             self.assertEqual(result.returncode, 1)
             self.assertEqual(json.loads(output.read_text())["batches"], [])
+
+    @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "requires FFmpeg")
+    def test_trace_video_cli(self):
+        root = Path(__file__).resolve().parents[1]
+        raw = bytes(range(256)) * 3
+        chunks = list(trace_packets(raw))
+        with TemporaryDirectory() as directory:
+            source = Path(directory) / "capture.mkv"
+            traces = Path(directory) / "traces"
+            first = frame(None, 2, 2, extra_grids=list(zip((22, 74, 126, 178), chunks[:4])))
+            last = frame(None, 2, 2, extra_grids=[(22, chunks[4])])
+            subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-f", "rawvideo",
+                            "-pixel_format", "gray", "-video_size", "640x480",
+                            "-framerate", "4", "-i", "-", "-c:v", "ffv1", str(source)],
+                           input=last.data + first.data + last.data, check=True, capture_output=True)
+            command = [sys.executable, str(root / "tools/decode_video.py"), str(source),
+                       "--trace-dir", str(traces)]
+            for geometry in ([], ["--grid", "20", "44", "6", "6"]):
+                with self.subTest(geometry=geometry):
+                    result = subprocess.run(command + geometry, check=True, capture_output=True)
+                    trace, = json.loads(result.stdout)["traces"]
+                    self.assertTrue(trace["complete"])
+                    self.assertEqual(Path(trace["file"]).read_bytes(), raw)
+
+    def test_trace_rejects_missing_and_conflicting_chunks(self):
+        collector = decode_video.Collector()
+        first, second = map(decode.decode, trace_packets(bytes(range(256))))
+        collector.add(first, 0)
+        self.assertEqual(collector.trace_report(None)[0]["missing_pages"], [1])
+        collector.add(second, 1)
+        self.assertTrue(collector.trace_report(None)[0]["complete"])
+        collector.add(dict(second, payload="00" + second["payload"][2:]), 2)
+        self.assertFalse(collector.trace_report(None)[0]["complete"])
 
 
 if __name__ == "__main__":

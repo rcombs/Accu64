@@ -15,6 +15,7 @@
 #define RR_PLAN_PRIME 16
 #define RR_PLAN_ARMED 20
 #define RR_PLAN_HOT 24
+#define RR_PLAN_BANK 28
 
 #define RR_EDGE_LO 0
 #define RR_EDGE_HI 4

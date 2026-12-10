@@ -25,6 +25,7 @@ accu_refill_refresh_runner:
     lw      $t7,RR_PLAN_AGE($a0)
     lw      $t9,RR_PLAN_ARMED($a0)
     lw      $t2,RR_PLAN_PRIME($a0)
+    lw      $s2,RR_PLAN_BANK($a0)
     cache   0x15,0($t4)
     cache   0x15,16($t4)
     cache   0x15,32($t4)
@@ -57,9 +58,13 @@ accu_refill_refresh_runner:
     lw      $a3,16($t6)
     mfc0    $s0,$9
     xor     $s1,$a3,$t1
+    xor     $s3,$a3,$s2
+    nor     $s3,$s3,$zero
+    and     $s1,$s1,$s3       /* BANK changed and now matches the paired arm. */
     sll     $s1,$s1,15
     bltz    $s1,2f
-     subu   $s1,$s0,$t0
+     move   $t1,$a3
+    subu    $s1,$s0,$t0
     sltiu   $s1,$s1,RR_EDGE_TIMEOUT
     bnez    $s1,1b
      move   $t3,$t2

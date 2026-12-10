@@ -14,6 +14,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import zlib
 
 if __package__:
     from . import decode as codec
@@ -33,11 +34,11 @@ class GrayFrame:
         return self.data[y * self.width + x]
 
 
-def grid_candidates(frame):
+def grid_candidates(frame, *, fullscreen=False):
     """Infer cell edges/pitches from the 304 x 52 framebuffer-pixel border."""
     binary = frame.data.translate(bytes(255 if n >= 128 else 0 for n in range(256)))
     # The optical grid is below the text. Long white runs identify its borders.
-    start = frame.width * (frame.height // 2)
+    start = 0 if fullscreen else frame.width * (frame.height // 2)
     runs = re.finditer(b"\xff{%d,}" % max(100, frame.width // 4), binary[start:])
     lines = []
     for run in runs:
@@ -72,7 +73,7 @@ def decode_frame(frame, grid):
     for bit in range(32):
         magic = (magic << 1) | (frame.getpixel((int(x + (bit + 0.5) * dx),
                                                int(y + 0.5 * dy))) >= 128)
-    if magic not in (int.from_bytes(b"AC64", "big"), int.from_bytes(b"AS64", "big")):
+    if magic not in (0x41433634, 0x41533634, 0x41543634):  # AC64, AS64, AT64
         raise ValueError("grid magic not found")
     return codec.decode(codec.optical(frame, x, y, dx, dy))
 
@@ -90,8 +91,12 @@ def result_counts(rows):
 class Collector:
     def __init__(self):
         self.batches = {}
+        self.traces = {}
 
     def add(self, page, second):
+        if page.get("type") == "trace":
+            self.add_trace(page)
+            return
         generation = page["generation"]
         batch = self.batches.setdefault(generation, {"generation": generation,
                                                     "pages": {}, "summary": None, "issues": []})
@@ -116,6 +121,34 @@ class Collector:
     def issue(batch, message):
         if message not in batch["issues"]:
             batch["issues"].append(message)
+
+    def add_trace(self, page):
+        key = (page["id"], page["crc32"], page["bytes"])
+        trace = self.traces.setdefault(key, {"pages": {}, "expected_pages": page["pages"], "issues": []})
+        if trace["pages"].setdefault(page["page"], page["payload"]) != page["payload"]:
+            self.issue(trace, f"Conflicting data for chunk {page['page'] + 1}")
+
+    def trace_report(self, directory):
+        result = []
+        for (test_id, crc, size), trace in sorted(self.traces.items()):
+            expected = trace["expected_pages"]
+            missing = sorted(set(range(expected)) - trace["pages"].keys())
+            filename = None
+            if not missing:
+                raw = b"".join(bytes.fromhex(trace["pages"][page]) for page in range(expected))
+                if len(raw) != size or zlib.crc32(raw) != crc:
+                    self.issue(trace, "Reassembled trace checksum or byte count mismatch")
+                elif not trace["issues"] and directory is not None:
+                    directory.mkdir(parents=True, exist_ok=True)
+                    filename = directory / f"trace-{test_id}-{crc:08x}.bin"
+                    if filename.exists() and filename.read_bytes() != raw:
+                        raise ValueError(f"Existing trace differs: {filename}")
+                    filename.write_bytes(raw)
+            result.append({"id": test_id, "crc32": f"{crc:08x}", "bytes": size,
+                           "expected_pages": expected, "missing_pages": missing,
+                           "complete": not missing and not trace["issues"],
+                           "issues": trace["issues"], "file": str(filename) if filename else None})
+        return result
 
     def report(self):
         result = []
@@ -158,7 +191,7 @@ def read_frame(stream, size):
     return bytes(data)
 
 
-def decode_video(source, fps=1, grid=None):
+def decode_video(source, fps=1, grid=None, *, trace_dir=None):
     probe = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0",
                             "-show_entries", "stream=width,height", "-of", "json", str(source)],
                            check=True, capture_output=True, text=True)
@@ -169,6 +202,7 @@ def decode_video(source, fps=1, grid=None):
     collector = Collector()
     frames = valid = 0
     cached_grid = grid
+    trace_grids = stacked_grids(grid, 0) if grid and trace_dir is not None else []
     with tempfile.TemporaryFile() as errors:
         process = subprocess.Popen(["ffmpeg", "-nostdin", "-v", "error", "-noautorotate",
                                     "-i", str(source), "-map", "0:v:0", "-vf",
@@ -177,19 +211,37 @@ def decode_video(source, fps=1, grid=None):
         try:
             while (data := read_frame(process.stdout, width * height)) is not None:
                 frame = GrayFrame(data, width, height)
-                candidates = [cached_grid] if cached_grid else []
+                trace_pages = set()
+                trace_expected = 4
+                candidates = trace_grids or ([cached_grid] if cached_grid else [])
                 if grid is None:
                     # Reacquire after a crop, scale, or input-mode change.
-                    candidates = iter_candidates(candidates, frame)
+                    candidates = iter_candidates(candidates, frame, fullscreen=trace_dir is not None)
+                found = False
                 for candidate in candidates:
                     try:
                         page = decode_frame(frame, candidate)
                     except ValueError:
                         continue
+                    if page.get("type") == "trace":
+                        if trace_dir is not None:
+                            if not trace_pages:
+                                trace_grids = stacked_grids(candidate, page["page"] % 4)
+                                trace_expected = min(4, page["pages"] - page["page"] // 4 * 4)
+                            collector.add(page, frames / fps)
+                            trace_pages.add(page["page"])
+                            if len(trace_pages) == trace_expected:
+                                break
+                        continue
+                    if trace_pages:
+                        continue
                     collector.add(page, frames / fps)
                     cached_grid = candidate
-                    valid += 1
+                    trace_grids = []
+                    found = True
                     break
+                if found or trace_pages:
+                    valid += 1
                 frames += 1
             if process.wait() != 0:
                 errors.seek(0)
@@ -205,29 +257,37 @@ def decode_video(source, fps=1, grid=None):
                     process.wait()
     return {"source": str(source), "width": width, "height": height, "sample_fps": fps,
             "sampled_frames": frames, "valid_frames": valid, "grid": cached_grid,
-            "batches": collector.report()}
+            "batches": collector.report(), "traces": collector.trace_report(trace_dir)}
 
 
-def iter_candidates(cached, frame):
+def stacked_grids(grid, slot):
+    x, y, dx, dy = grid
+    return [(x, y + (i - slot) * (52 / 3) * dy, dx, dy) for i in range(4)]
+
+
+def iter_candidates(cached, frame, *, fullscreen=False):
     yield from cached
-    yield from grid_candidates(frame)
+    yield from grid_candidates(frame, fullscreen=fullscreen)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("source", type=Path)
+    parser.add_argument("source")
     parser.add_argument("--output", "-o", type=Path, help="write JSON here instead of stdout")
-    parser.add_argument("--fps", type=float, default=1, help="sample rate (default: 1 frame/second)")
+    parser.add_argument("--fps", type=float, help="sample rate (default: 1, or 20 with --trace-dir)")
+    parser.add_argument("--trace-dir", type=Path, help="write checksummed raw traces to this directory")
     parser.add_argument("--grid", type=float, nargs=4, metavar=("X", "Y", "DX", "DY"),
                         help="first cell's top-left edge and horizontal/vertical cell pitch")
     args = parser.parse_args()
+    if args.fps is None:
+        args.fps = 20 if args.trace_dir else 1
     if not math.isfinite(args.fps) or args.fps <= 0:
         parser.error("--fps must be finite and positive")
     if args.grid and (not all(math.isfinite(v) for v in args.grid)
                       or min(args.grid[:2]) < 0 or min(args.grid[2:]) <= 0):
         parser.error("--grid requires finite nonnegative coordinates and positive pitches")
     try:
-        report = decode_video(args.source, args.fps, args.grid)
+        report = decode_video(args.source, args.fps, args.grid, trace_dir=args.trace_dir)
         output = json.dumps(report, indent=2) + "\n"
         if args.output:
             args.output.write_text(output)
@@ -240,6 +300,14 @@ def main():
         print(f"Batch {batch['generation']}: {state}, {len(batch['pages'])}/"
               f"{batch['expected_pages']} pages, {len(batch['outliers'])} outliers, "
               f"{len(batch['issues'])} consistency issues", file=sys.stderr)
+    if args.trace_dir is not None:
+        for trace in report["traces"]:
+            acquired = trace["expected_pages"] - len(trace["missing_pages"])
+            print(f"Trace #{trace['id']} {trace['crc32']}: {acquired}/{trace['expected_pages']} chunks",
+                  file=sys.stderr)
+        if not report["traces"]:
+            print("No checksummed Accu64 trace chunks found", file=sys.stderr)
+        return 0 if report["traces"] and all(t["complete"] for t in report["traces"]) else 1
     if not report["batches"]:
         print("No checksummed Accu64 pages found; try --grid or a higher --fps", file=sys.stderr)
     # Test failures are data, not decoding failures. Missing/conflicting pages are errors.
