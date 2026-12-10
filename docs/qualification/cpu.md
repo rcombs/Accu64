@@ -1159,3 +1159,59 @@ The baseline ROM was
 The candidate ROM, both USB transcripts, refill packets and per-ID
 comparisons are archived in
 `Accu64Validation/runs/9c6a908490df34599d3cdce3a2824ebada7632f7844bcbf1c1aa44ceba78d352/`.
+
+## Four-word refill spacing across a refresh edge
+
+Two cold direct SummerCart64 boots of
+`7d9358158855ba87a8009072bd4b1b4f564a4075949a5eda275ae9331b62165f`
+passed 168 scoped arms each. The original NTSC console used an
+Expansion Pak, four neutral ports and an isolated 4 Kbit EEPROM.
+The relay-command off intervals were 30.689 and 30.660 seconds.
+H_SYNC was programmed to the inherited direct-boot value `07FF`
+and the display apertures were empty. The measured bounded
+refresh gate spanned 340–2,186 Count. All 144 cold and 24 resident
+live/paused comparisons across both boots have intersecting
+opening-age brackets.
+
+Each phase below contains 24 cold pairs per boot. Column ranges
+cover both cold boots and both physical placements. Deltas
+are signed live minus paused.
+
+| Launch target from preceding edge, Count | Cases with a bank change, per boot | Four-line delta, Count | First-word delta, Count | Live first-word interval, Count |
+| ---: | ---: | ---: | ---: | ---: |
+| 384 | 0 / 24 | −1…+1 | −1…+1 | 18–23 |
+| 1712 | 16 / 24 | −3…+41 | −3…+41 | 18–59 |
+| 1832 | 21 / 24 | −1…+25 | −1…+25 | 18–43 |
+
+Paused cold first-word intervals were 18–23 Count. Resident
+first-word intervals were 2 Count and the full resident slice
+took 46 Count in both refresh modes. Measured first-return to
+next-request ages were 10, 28, 55, 59–60, 64 and 118 Count.
+At a 64-Count demand gap in the 1712-Count launch cohort,
+the same-page slice adds 29–34 Count and the crossing slice
+adds 23–28 Count, with the delay concentrated at line four.
+At the 1832-Count launch these same settings add 0–1 Count in
+either placement. Some bank changes overlap no resolved extra demand service.
+The sampled parity and time brackets do not establish an event
+count or the fraction of retail checksum requests that wait.
+
+The staged ares bundle `629d3d4` ran the same ROM under reference
+lock `6515ba671133f9206349a5f389a1b53864cb8c44435bb851d0836975034c87a4`.
+The staged, 22/27 RCP-clock and admission-aligned service modes
+used a single executable with SHA-256
+`211241c7e229f4c21e7c692ff07630db732bdbbb48ecf2f2c63614141eb9f240`.
+All retained the same diagnostic RI bank clock. Each completed 168
+visits and reported timing bits `0x60`. The late four-line signed
+deltas across the variants were −1…+2 Count, with first-word
+deltas −1…+1. All three observed 16/24 bank changes at the
+1712-Count launch target. The diagnostic clock exposes the change
+in the RI word and does not charge refresh contention to CPU
+requests. These captures show which service is missing from the
+experiment without fitting the stock checksum timing.
+
+The archive keyed by the scored ROM SHA-256 under
+`Accu64Validation/runs` retains the raw USB packets, the pinned
+emulator packets and options, and the sampled ages used in the
+signed comparisons.
+
+[Scope and decoder](../cpu.md#four-word-spacing-across-an-ri-refresh-edge) · [Integrated verification](landing.md#short-refill-timing-across-an-ri-refresh-edge)

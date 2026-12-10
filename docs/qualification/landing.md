@@ -2,6 +2,34 @@
 
 [Qualification overview](../qualification.md) · [Test documentation](../development.md)
 
+## Short refill timing across an RI refresh edge
+
+The candidate used pinned libdragon `e356bf3f56f7`, direct
+SummerCart64 on the NTSC Expansion Pak console, four neutral ports
+and the verified 900-cycle controller receiver. Main was
+`9799e2b`. Its rebuilt ROM was byte-identical to the archived
+landing image, whose prior cold capture differs only in the
+displayed source revision and cartridge CRC. The same console,
+launch mode, receiver and isolated 4 Kbit EEPROM were used.
+
+| ROM | SHA-256 |
+| --- | --- |
+| Rebuilt main | `66ea1d0ccebea9fe2b87881f31b61a606cba1352f3ef7cae5f2d8330fb327daa` |
+| Main as captured | `2d84f7ada4078f14b9c14afbea4ed9c0f67e5d116a6bc536ec60c8081de581e0` |
+| Calibration ROM | `65eb5c684476dd473f31628cf3263a549aa474bc98863e009436cd6076907be9` |
+| Scored ROM and capture archive | `7d9358158855ba87a8009072bd4b1b4f564a4075949a5eda275ae9331b62165f` |
+
+All 1,072 outcomes matched main in the candidate's cold default,
+two warm ALL runs and three standard shuffles. #799 completed 128
+samples in every batch. Default #1505 passed in each batch, and its
+targeted raw replay retained 88 stream and 240 spacing passes. The
+short profile matched on two independent cold boots and after the
+full comparison. The host suite ran 101 checks with three skips.
+The archive retains the layout comparison, both full USB records,
+exact ROMs, raw #1505 packets and pinned emulator replays.
+
+[Refresh phase and exact captures](cpu.md#four-word-refill-spacing-across-a-refresh-edge)
+
 ## Long RI bank progress and #1023 raster-tail guard
 
 The comparison used main `2ebbb69`, libdragon `e356bf3f56f7`,
