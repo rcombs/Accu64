@@ -1,0 +1,237 @@
+#include "cache_probe_short.h"
+#include "cache_probe_sustain.h"
+#include "cache_victim.h"
+
+#include <libdragon.h>
+#include <string.h>
+
+#include "cache_probe_short_shared.inc"
+
+enum {
+    SUSTAIN_VERSION = 7, PRIMARY_AGE = 1536, HISTORIES = 3, PHASES = 5, AGED_PHASE = PHASES - 1, DEMAND_GAPS = 2,
+    OLD = 0x180, INCOMING = 0x2180, DEMAND = 0x4300,
+    HISTORY_CELLS = VICTIMS * PHASES * DEMAND_GAPS,
+    CELL_COUNT = REGIONS * HISTORIES * HISTORY_CELLS,
+};
+/* Admit each prefix early enough to meet the common primary deadline.
+ * The aged dirty arm opens ten Count later to match the measured ages. */
+static const unsigned prefix_lead[HISTORIES] = {22, 165, 290};
+static const unsigned aged_lead[HISTORIES] = {160, 160, 150};
+static const unsigned gaps[DEMAND_GAPS] = {37, 192};
+extern const uint8_t accu_cache_sustain_work[], accu_cache_sustain_work_end[];
+
+struct sustain_trial {
+    struct trial trial;
+    uint32_t history, lead, gap, prefix_target;
+    uint32_t first_issue, first_return, last_issue, last_return, sum;
+    struct bracket ordered;
+};
+
+_Static_assert(offsetof(struct sustain_trial, history) - offsetof(struct trial, timed) == SUSTAIN_HISTORY &&
+               offsetof(struct sustain_trial, ordered.hi) - offsetof(struct trial, timed) == SUSTAIN_ORDER_RETURN &&
+               sizeof(struct sustain_trial) == 260 &&
+               sizeof(struct packet) + VISITS * CELL_COUNT * sizeof(struct sustain_trial) <= ACCU_probe_packet_BYTES,
+               "Sustained refill packet and assembly layout");
+_Static_assert((OLD & 0x1fff) == (INCOMING & 0x1fff) && (INCOMING & 0x1fff) != (DEMAND & 0x1fff) &&
+               (OLD & 0x7ff) >= SUSTAIN_LINES * 16 && (INCOMING & 0x7ff) >= SUSTAIN_LINES * 16,
+               "Prefix stays on both primary pages at distinct cache indices");
+
+static uint32_t *workspace(uint32_t region, unsigned address, size_t bytes)
+{
+    return accu_expansion_workspace(region + address, bytes);
+}
+
+static uint32_t measure_burst(volatile struct sustain_trial *s, uint32_t region,
+                              bool dirty, uint32_t pcm, size_t length)
+{
+    uint32_t *const old_prefix = workspace(region, OLD - 16 * SUSTAIN_LINES, 16 * (SUSTAIN_LINES + 1));
+    uint32_t *const incoming_prefix = workspace(region, INCOMING - 16 * SUSTAIN_LINES, 16 * (SUSTAIN_LINES + 1));
+    uint32_t *const demand = workspace(region, DEMAND, 16);
+    if (!old_prefix || !incoming_prefix || !demand)
+        return BAD_DEVICE;
+    uint32_t *const old = old_prefix + SUSTAIN_LINES * 4;
+    uint32_t *const incoming = incoming_prefix + SUSTAIN_LINES * 4;
+    for (unsigned line = 0; line <= SUSTAIN_LINES; ++line) {
+        seed(old_prefix + line * 4, true);
+        seed(incoming_prefix + line * 4, false);
+    }
+    seed(demand, false);
+
+    volatile struct trial *const t = &s->trial;
+    devices(t->devices_before);
+    if (!quiet(t->devices_before))
+        return BAD_DEVICE;
+    volatile struct timing *const p = &t->timed;
+    p->old = (uintptr_t)old;
+    p->incoming = (uintptr_t)incoming;
+    p->demand = (uintptr_t)demand;
+    p->dirty = dirty;
+    for (size_t offset = 0; offset < length; offset += 32)
+        __asm__ volatile("cache 0x14,0(%0)" :: "r"(executable + offset) : "memory");
+
+    if (!beam_edge(&t->launch, AUDIO_LINE))
+        return BAD_VIDEO;
+    t->submit.lo = TICKS_READ();
+    ai[AI_ADDR] = pcm;
+    ai[AI_LEN] = PCM_BYTES;
+    sync_bus();
+    t->submit.hi = TICKS_READ();
+
+    unsigned failed = 0;
+    if (!beam_edge(&t->anchor, LINE)) {
+        failed |= BAD_VIDEO;
+    } else {
+        p->trigger = t->anchor.count.hi + PRIMARY_AGE;
+        p->deadline = p->trigger + s->gap;
+        s->prefix_target = p->trigger - s->lead;
+        t->before = sample();
+        ((void (*)(volatile struct timing *))(uintptr_t)executable)(p);
+        t->after = sample();
+        devices(t->devices_after);
+        if (!quiet(t->devices_after) || vi[9])
+            failed |= BAD_DEVICE;
+        if (!matches_audio(t))
+            failed |= BAD_AUDIO;
+        if ((t->before.beam & 0x3fe) != LINE || (t->after.beam & 0x3fe) != LINE)
+            failed |= BAD_VIDEO;
+        const uint32_t age = p->issued - s->last_return;
+        const bool aged = s->lead - prefix_lead[s->history] >= 128;
+        if (s->prefix_target - p->prime_end >= PRIMARY_AGE ||
+            s->first_issue - s->prefix_target >= 16 || s->first_return - s->first_issue >= 128 ||
+            s->last_issue - s->first_return >= 512 || s->last_return - s->last_issue >= 128 ||
+            (aged ? age < 128 || age >= 224 : age >= 64) || p->issued - p->trigger >= 24 ||
+            p->primary_return - p->issued >= 128 || p->demand_start - p->deadline >= 32 ||
+            p->demand_start - p->primary_return >= 256 || p->demand_return - p->demand_start >= 128 ||
+            s->ordered.lo - p->demand_return >= 12 || s->ordered.hi - s->ordered.lo >= 128)
+            failed |= BAD_TIMING;
+        const uint32_t first = s->first_return - s->first_issue;
+        const uint32_t last = s->last_return - s->last_issue;
+        if ((s->history == SUSTAIN_HOT && (first > 4 || last > 4)) ||
+            (s->history == SUSTAIN_DIRTY && last <= first))
+            failed |= BAD_TIMING;
+
+        uint32_t sum = 0;
+        for (unsigned line = 0; line < SUSTAIN_LINES; ++line) {
+            uint32_t *const victim = old_prefix + line * 4;
+            uint32_t *const source = incoming_prefix + line * 4;
+            sum += payload((uintptr_t)source, 0);
+            volatile const uint32_t *const words = UncachedAddr(victim);
+            for (unsigned word = 0; word < 4; ++word) {
+                const uint32_t expected = word == 2 ? (s->history == SUSTAIN_HOT ? OLD_WORD : SHORT_MARKER)
+                                                    : payload((uintptr_t)victim, word);
+                t->byte_errors += words[word] != expected;
+            }
+            t->byte_errors += verify_words(source, false);
+        }
+        t->byte_errors += verify_words(old, true) + verify_words(incoming, false) + verify_words(demand, false);
+        if (s->sum != sum || p->incoming_data != payload((uintptr_t)incoming, 0) ||
+            p->demand_data != payload((uintptr_t)demand, 0) ||
+            (p->primary_before & 0xffffff80u) != valid_tag((uintptr_t)old) || (p->demand_before & 0x80) ||
+            (p->primary_after & 0xffffff80u) != valid_tag((uintptr_t)incoming) ||
+            (p->demand_after & 0xffffff80u) != valid_tag((uintptr_t)demand) ||
+            p->backing_before != (dirty ? OLD_WORD : SHORT_MARKER) ||
+            p->backing_after != SHORT_MARKER || t->byte_errors)
+            failed |= BAD_DATA;
+    }
+    if (!drain_audio())
+        failed |= BAD_AUDIO;
+    ai[AI_STATUS] = 0;
+    sync_bus();
+    return failed;
+}
+
+__attribute__((section(".text.accu64.after_timing.cache_refill_sustain")))
+void accu_cache_sustain(struct accu_result *result)
+{
+    if (get_tv_type() != TV_NTSC || get_memory_size() <= ACCU_BASE_RAM_BYTES) {
+        accu_skip(result, 1);
+        return;
+    }
+    if (!accu_cache_probe_claim(result))
+        return;
+
+    const size_t bytes = sizeof storage + VISITS * CELL_COUNT * sizeof(struct sustain_trial);
+    memset(&storage, 0, bytes);
+    data_cache_hit_writeback_invalidate(&storage, bytes);
+    volatile struct packet *const r = UncachedAddr(&storage);
+    r->magic = MAGIC;
+    r->version = SUSTAIN_VERSION;
+    r->tv = get_tv_type();
+    r->code = (uintptr_t)executable;
+    r->pcm = PhysicalAddr(pcm_buffer + PCM_GUARD);
+    r->scan = PhysicalAddr(scan_buffer);
+    const size_t length = (uintptr_t)accu_cache_sustain_work_end - (uintptr_t)accu_cache_sustain_work;
+    if (length > sizeof executable) {
+        r->failed = BAD_DEVICE;
+        goto done;
+    }
+    memcpy(executable, accu_cache_sustain_work, length);
+    data_cache_hit_writeback(executable, length);
+    inst_cache_hit_invalidate(executable, length);
+
+    for (unsigned i = 0; i < sizeof scan_buffer / sizeof *scan_buffer; ++i)
+        scan_buffer[i] = 0x294b;
+    for (unsigned i = 0; i < sizeof pcm_buffer / sizeof *pcm_buffer; ++i)
+        pcm_buffer[i] = i >= PCM_GUARD && i < PCM_GUARD + PCM_BYTES / 4 ? 0 : GUARD;
+    data_cache_hit_writeback(scan_buffer, sizeof scan_buffer);
+    data_cache_hit_writeback(pcm_buffer, sizeof pcm_buffer);
+
+    ai[AI_RATE] = DACRATE;
+    ai[AI_BITRATE] = 15;
+    ai[AI_CONTROL] = 1;
+    if (!drain_audio()) {
+        r->failed = BAD_AUDIO;
+        goto done;
+    }
+    ai[AI_STATUS] = 0;
+    if (!configure_video(r) || !video_aperture(false)) {
+        r->failed = BAD_VIDEO;
+        goto done;
+    }
+    volatile struct sustain_trial *const rows = (volatile void *)r->trials;
+    for (unsigned visit = 0; visit < VISITS; ++visit)
+        for (unsigned step = 0; step < CELL_COUNT; ++step) {
+            unsigned arm = visit ? CELL_COUNT - 1 - step : step;
+            volatile struct sustain_trial *const trial = &rows[visit * CELL_COUNT + arm];
+            unsigned key = arm;
+            const unsigned phase = key % PHASES;
+            key /= PHASES;
+            trial->gap = gaps[key % DEMAND_GAPS];
+            key /= DEMAND_GAPS;
+            const bool dirty = key % VICTIMS;
+            key /= VICTIMS;
+            trial->history = key % HISTORIES;
+            const unsigned history = trial->history;
+            trial->lead = prefix_lead[history] + (phase == AGED_PHASE ? aged_lead[history] : 8 * phase);
+            trial->trial.failed = measure_burst(trial, bases[key / HISTORIES], dirty, r->pcm, length);
+            r->failed |= trial->trial.failed;
+            r->completed++;
+        }
+
+    for (unsigned visit = 0; visit < VISITS; ++visit)
+        for (unsigned region = 0; region < REGIONS; ++region)
+            for (unsigned cell = 0; cell < HISTORY_CELLS; ++cell) {
+                const unsigned base = visit * CELL_COUNT + region * HISTORIES * HISTORY_CELLS + cell;
+                for (unsigned history = SUSTAIN_CLEAN; history < HISTORIES; ++history) {
+                    volatile struct sustain_trial *const current = &rows[base + history * HISTORY_CELLS];
+                    const volatile struct sustain_trial *const prior = current - HISTORY_CELLS;
+                    if (current->last_return - current->first_issue <= prior->last_return - prior->first_issue) {
+                        current->trial.failed |= BAD_TIMING;
+                        r->failed |= BAD_TIMING;
+                    }
+                }
+            }
+
+    volatile const uint32_t *const pcm = UncachedAddr(pcm_buffer);
+    for (unsigned i = 0; i < sizeof pcm_buffer / sizeof *pcm_buffer; ++i)
+        r->pcm_errors += pcm[i] != (i >= PCM_GUARD && i < PCM_GUARD + PCM_BYTES / 4 ? 0 : GUARD);
+    if (r->pcm_errors)
+        r->failed |= BAD_DATA;
+
+done:
+    sync_bus();
+    r->ready = 1;
+    sync_bus();
+    accu_probe_capture(CACHE_VICTIM_SHORT, &storage, bytes);
+    accu_exact(result, r->failed, 0);
+}

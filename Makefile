@@ -50,6 +50,7 @@ late_test_objects += build/eret_probe.o build/eret_program.o
 late_test_objects += build/cpu_integer.o build/cpu_integer_program.o
 late_test_objects += build/si_irq_wait.o build/si_irq_wait_program.o
 late_test_objects += build/cache_probe_short.o build/cache_probe_short_program.o
+late_test_objects += build/cache_probe_sustain.o build/cache_probe_sustain_program.o
 late_test_objects += build/refill_stream.o build/refill_stream_program.o build/pi_cause_program.o build/rdp_second_yield_textured_z_mode.o
 late_test_objects += build/sp_dma_response.o build/sp_dma_response_program.o
 late_test_objects += build/dcache_index_spacing.o build/dcache_index_spacing_program.o build/dcache_index_publication.o

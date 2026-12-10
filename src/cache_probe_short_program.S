@@ -4,15 +4,7 @@
     .set noat
     .text
 
-    .macro sample_tag address, offset
-    cache   0x05,0(\address)
-    nop
-    nop
-    nop
-    mfc0    $t5,$28
-    nop
-    sw      $t5,\offset($a0)
-    .endm
+#include "cache_probe_short_stamps.inc"
 
     .macro short_work name, extra, retouch
     .balign 32
@@ -81,10 +73,7 @@
     subu    $t6,$t5,$t3
     bltz    $t6,3b
      nop
-    mfc0    $t3,$9
-    lw      $v0,0($t1)
-    or      $v0,$v0,$zero
-    mfc0    $t7,$9
+    short_read $t3,$v0,$t7,0,$t1
     .if \extra
     /* With the shorter absolute deadlines, the Count polling loop can
        skip certain primary-to-demand separations. Jump into warmed NOPs
@@ -113,10 +102,7 @@
     bltz    $t6,4b
      nop
     .endif
-    mfc0    $t4,$9
-    lw      $v1,0($t2)
-    or      $v1,$v1,$zero
-    mfc0    $t8,$9
+    short_read $t4,$v1,$t8,0,$t2
 
     sw      $t3,SHORT_PRIMARY_START($a0)
     sw      $t7,SHORT_PRIMARY_RETURN($a0)

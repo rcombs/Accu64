@@ -4,26 +4,14 @@
 #include <libdragon.h>
 #include <string.h>
 
-enum {
-    MAGIC = 0x43565331, VERSION = 4, REGION_VERSION = 5, RETOUCH_VERSION = 6,
-    LINE = 116, AUDIO_LINE = 104, DEMAND_AGE = 1040, RETOUCH_AGE = 736, UNRELATED = 0x746af0,
-    VI_REGS = 14, VI_MODE = 0x13016, H_VISIBLE = 0x006c02ec,
-    PCM_BYTES = 512, PCM_GUARD = 16, DACRATE = 1520,
-    VISITS = 2, REGIONS = 2, PLACEMENTS = 4, REGION_PLACEMENTS = 2, VICTIMS = 2, TEMPERATURES = 2,
-    BAD_VIDEO = 1, BAD_AUDIO = 2, BAD_DEVICE = 4, BAD_DATA = 8, BAD_TIMING = 16,
-};
-enum { AI_ADDR, AI_LEN, AI_CONTROL, AI_STATUS, AI_RATE, AI_BITRATE };
-enum { SP, DP, PI, SI, DEVICES };
-enum touch_row { TOUCH_OLD, TOUCH_INCOMING, TOUCH_UNRELATED, TOUCH_ROWS };
-#define BUSY UINT32_C(0x40000000)
-#define FULL UINT32_C(0x80000000)
-#define MI_AI UINT32_C(4)
-#define GUARD UINT32_C(0x2784b6d1)
-#define OLD_WORD UINT32_C(0x76438be0)
-#define pcm_buffer ACCU_SCRATCH_ARRAY(cache_probe_pcm, uint32_t)
-#define scan_buffer ACCU_SCRATCH_ARRAY(cache_probe_scan, uint16_t)
-#define executable ACCU_SCRATCH_ARRAY(cache_probe_code, uint8_t)
+#include "cache_probe_short_shared.inc"
 
+enum {
+    VERSION = 4, REGION_VERSION = 5, RETOUCH_VERSION = 6,
+    DEMAND_AGE = 1040, RETOUCH_AGE = 736, UNRELATED = 0x746af0,
+    PLACEMENTS = 4, REGION_PLACEMENTS = 2, TEMPERATURES = 2,
+};
+enum touch_row { TOUCH_OLD, TOUCH_INCOMING, TOUCH_UNRELATED, TOUCH_ROWS };
 /* The alternate wait bodies fill gaps skipped by the original phase. */
 static const struct schedule {
     unsigned gap, cadence;
@@ -39,11 +27,7 @@ enum { GAPS = sizeof schedules / sizeof *schedules,
        RETOUCH_GAPS = sizeof retouch_schedules / sizeof *retouch_schedules,
        CELLS = REGIONS * PLACEMENTS * VICTIMS * TEMPERATURES * GAPS,
        RETOUCH_CELLS = REGIONS * REGION_PLACEMENTS * VICTIMS * TEMPERATURES * TOUCH_ROWS * RETOUCH_GAPS };
-static const unsigned bases[REGIONS] = {0x430000, 0x530000};
 static const unsigned demand_offsets[PLACEMENTS] = {0x2300, 0x0300, 0x4300, 0x4300};
-static volatile uint32_t *const vi = (void *)0xa4400000u;
-static volatile uint32_t *const ai = (void *)0xa4500000u;
-static volatile const uint32_t *const mi = (void *)0xa4300008u;
 
 extern const uint8_t accu_cache_short_work[], accu_cache_short_work_end[];
 extern const uint8_t accu_cache_short_delay[], accu_cache_short_delay_end[];
@@ -70,23 +54,6 @@ static size_t load_work(bool delay, bool retouch)
     return length;
 }
 
-struct bracket { uint32_t lo, hi; };
-struct edge { struct bracket count; uint32_t previous, current; };
-struct sound { struct bracket count; uint32_t status, len, confirmed, beam, mi; };
-struct timing {
-    uint32_t old, incoming, demand, trigger, deadline, dirty, hot;
-    uint32_t prime_end, issued, primary_return, demand_start, demand_return;
-    uint32_t incoming_data, demand_data, primary_before, demand_before, primary_after, demand_after;
-    uint32_t backing_before, backing_after;
-};
-struct trial {
-    uint32_t failed;
-    struct edge launch, anchor;
-    struct bracket submit;
-    struct sound before, after;
-    struct timing timed;
-    uint32_t devices_before[DEVICES], devices_after[DEVICES], byte_errors;
-};
 struct retouch {
     uint32_t address, target;
     struct bracket count;
@@ -96,12 +63,6 @@ struct retouch_trial {
     struct trial trial;
     struct retouch touch;
 };
-struct packet {
-    uint32_t magic, version, ready, failed, tv, completed, code, pcm, scan, pcm_errors;
-    uint32_t vi[VI_REGS];
-    struct trial trials[];
-};
-#define storage (*(struct packet *)ACCU_SCRATCH(probe_packet))
 _Static_assert(sizeof(struct packet) + VISITS * CELLS * sizeof(struct trial) <= ACCU_probe_packet_BYTES,
                "Capture capacity");
 _Static_assert(sizeof(struct packet) + VISITS * RETOUCH_CELLS * sizeof(struct retouch_trial) <=
@@ -112,50 +73,6 @@ _Static_assert(offsetof(struct timing, backing_after) == SHORT_BACKING_AFTER &&
                offsetof(struct timing, issued) == SHORT_PRIMARY_START &&
                sizeof(struct timing) == SHORT_TIMED_BYTES && sizeof(struct trial) == 216,
                "Short refill packet layout");
-
-static void sync_bus(void)
-{
-    __asm__ volatile("sync" ::: "memory");
-}
-
-#include "../tests/cache_victim_walk/platform.inc"
-
-static uint32_t payload(uintptr_t address, unsigned word)
-{
-    return GUARD ^ (address & 0x1fffffffu) ^ (word * 0x01010101u);
-}
-
-static void seed(uint32_t *line, bool old)
-{
-    data_cache_hit_writeback_invalidate(line, 16);
-    volatile uint32_t *const ram = UncachedAddr(line);
-    for (unsigned word = 0; word < 4; ++word)
-        ram[word] = old && word == 2 ? OLD_WORD : payload((uintptr_t)line, word);
-}
-
-static unsigned verify_words(uint32_t *line, bool old)
-{
-    unsigned errors = 0;
-    volatile const uint32_t *const ram = UncachedAddr(line);
-    for (unsigned word = 0; word < 4; ++word)
-        errors += ram[word] != (old && word == 2 ? SHORT_MARKER : payload((uintptr_t)line, word));
-    return errors;
-}
-
-static uint32_t valid_tag(uint32_t address)
-{
-    return ((address & 0x1ffff000u) >> 4) | 0x80;
-}
-
-static bool matches_audio(volatile const struct trial *t)
-{
-    return (t->before.status & (BUSY | FULL)) == BUSY &&
-           (t->after.status & (BUSY | FULL)) == BUSY &&
-           (t->before.confirmed & (BUSY | FULL)) == BUSY &&
-           (t->after.confirmed & (BUSY | FULL)) == BUSY &&
-           (t->before.mi & MI_AI) && (t->after.mi & MI_AI) &&
-           t->after.len && t->after.len <= t->before.len && t->before.len <= PCM_BYTES;
-}
 
 struct addresses { uint32_t old, incoming, demand; };
 

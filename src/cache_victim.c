@@ -1,5 +1,6 @@
 #include "cache_victim.h"
 #include "device_overlap.h"
+#include "memory_map.h"
 #include "rdp_vi.h"
 
 #include <libdragon.h>
@@ -54,6 +55,17 @@ bool accu_cache_probe_claim_vi_irq(struct accu_result *result)
     return true;
 }
 
+void accu_cache_sustain(struct accu_result *);
+
+__attribute__((section(".text.accu64.after_timing.cache_refill_dispatch")))
+static void cache_short_profile(struct accu_result *result)
+{
+    if (accu_memory_map_argument() == ACCU_CACHE_SUSTAIN_PROFILE)
+        accu_cache_sustain(result);
+    else
+        accu_cache_short(result);
+}
+
 ACCU_TEST_TABLE(accu_cache_victim_tests) = {
     ACCU_ON_DEMAND(CACHE_VICTIM_FIRST, "cpu.dcache-victim-walk", accu_cache_walk),
     ACCU_ON_DEMAND(CACHE_VICTIM_FIRST + 1, "cpu.dcache-victim-dependency", accu_cache_dependency),
@@ -61,6 +73,6 @@ ACCU_TEST_TABLE(accu_cache_victim_tests) = {
     ACCU_ON_DEMAND(CACHE_VICTIM_FIRST + 3, "cpu.dcache-victim-phase", accu_cache_phase),
     ACCU_ON_DEMAND(CACHE_VICTIM_FIRST + 4, "cpu.dcache-victim-admission", accu_cache_admission),
     ACCU_ON_DEMAND(CACHE_VICTIM_FIRST + 5, "cpu.dcache-victim-history", accu_cache_history),
-    {CACHE_VICTIM_SHORT, "cpu.dcache-short-refill-history", accu_cache_short, .on_demand = true, .expansion = true},
+    {CACHE_VICTIM_SHORT, "cpu.dcache-short-refill-history", cache_short_profile, .on_demand = true, .expansion = true},
     {0},
 };

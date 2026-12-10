@@ -129,6 +129,7 @@ static inline bool index_spacing_profile(uint32_t address)
 bool accu_memory_map_select(unsigned id, uint32_t address)
 {
     if (!address ||
+        (id == CACHE_VICTIM_SHORT && address == ACCU_CACHE_SUSTAIN_PROFILE) ||
         (id == ACCU_INDEX_SPACING_ID && index_spacing_profile(address)) ||
         (id == ACCU_DCACHE_ZERO_FIRST_STORE && address == ACCU_KSEG1_DWELL_MODE) ||
         (id == ACCU_SP_CPU_ISSUER && address == ACCU_SP_READ_PHASE_MODE) ||
