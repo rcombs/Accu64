@@ -62,7 +62,7 @@ enum {
                    SHADE_CARRYOVER_ROWS + GRAPHICS_RESUME_ROWS + RETIRE_VI_ROWS + CPU_INTEGER_ROWS + \
                    SI_IRQ_WAIT_ROWS + EEPROM_ADDED_ROWS + ACCU_CART_HEADER_ROWS + \
                    ACCU_SHORT_CONTENTION_ROWS + ACCU_SHORT_DAC_ROWS + RSP_STORE_ALIAS_INCLUDED + 1 + MAP_END - MAP_FIRST + \
-                   CONFIG_TESTS)
+                   CONFIG_TESTS + RSP_DMA_512_COUNT_ROWS)
 #define MAX_PAGES ((MAX_TESTS + ACCU_PAGE_SIZE - 1) / ACCU_PAGE_SIZE)
 #define GRID_X 10
 #define GRID_Y 178
@@ -303,6 +303,7 @@ static void run_range(unsigned first, unsigned last, bool batch, const uint16_t 
     accu_memory_batch(batch);
     accu_contention_batch(batch);
     accu_refresh_contention_batch(batch);
+    accu_rsp_dma512_batch(batch);
     const bool fast = batch && fast_mode;
     const bool expansion = get_memory_size() > ACCU_BASE_RAM_BYTES;
     bool si_prepared = false;
@@ -361,6 +362,7 @@ static void run_range(unsigned first, unsigned last, bool batch, const uint16_t 
                          id == DMEM_BW_MAX_ID || id == DMEM_BW_BANK_ID || id == DMEM_BW_MATCH_ID ||
                          id == DMEM_BW_ORIGINAL_CPU_ID || id == RDP_OPAQUE_CROSS_PLACEMENT_ID || id == RDP_SHADE_CARRYOVER_ID ||
                          id == ACCU_VI_CADENCE_FULL || id == CACHE_VICTIM_SHORT || id == SP_RESUME_ID ||
+                         (id >= RSP_DMA_512_COUNT_FIRST && id < RSP_DMA_512_COUNT_FIRST + RSP_DMA_512_COUNT_ROWS) ||
                          (id >= ACCU_ROM_PROBE_FIRST && id < ACCU_ROM_PROBE_END) ||
                          (id >= DMEM_BW_FIRST && id <= DMEM_BW_LAST);
         /* Drain SDK Joybus before the first batch case, whichever test the
@@ -392,6 +394,7 @@ static void run_range(unsigned first, unsigned last, bool batch, const uint16_t 
     accu_memory_batch(false);
     accu_contention_batch(false);
     accu_refresh_contention_batch(false);
+    accu_rsp_dma512_batch(false);
     if (!(saved_control & 3u) || !accu_vi_start_scanout(saved_control, saved_h_video, saved_v_video)) {
         vi[9] = saved_h_video;
         vi[10] = saved_v_video;
@@ -999,6 +1002,9 @@ static void draw_detail(surface_t *screen, const struct screen_style *style)
         draw_numeric_field(screen, style, 73, "Cause", "%08" PRIx64, r->value);
         draw_numeric_field(screen, style, 89, "EPC", "%08" PRIx64, r->lower);
         draw_numeric_field(screen, style, 105, "BadVAddr", "%08" PRIx64, r->upper);
+    } else if (r->kind == ACCU_OBSERVED && (r->lower || r->upper)) {
+        draw_numeric_field(screen, style, 73, "Measured lower", "%" PRId64, r->lower);
+        draw_numeric_field(screen, style, 89, "Measured upper", "%" PRId64, r->upper);
     } else {
         draw_numeric_field(screen, style, 73, "Value", "%08" PRIx64, r->value);
         if (r->kind == ACCU_EQUAL || r->kind == ACCU_DIFFERENT)
@@ -1576,7 +1582,8 @@ int main(void)
     /* Account for the appended rows in the existing stack reservation
      * to preserve the timing fixtures' cache indices. */
     const size_t appended_rows = PROBE_ROWS + BOOT_REGISTER_ROWS + ARENA_VARIANT_ROWS + SHADE_CARRYOVER_ROWS + GRAPHICS_RESUME_ROWS + CPU_INTEGER_ROWS + SI_IRQ_WAIT_ROWS + ACCU_SHORT_CONTENTION_ROWS + ACCU_SHORT_DAC_ROWS + RSP_STORE_ALIAS_INCLUDED + 1 + CONFIG_TESTS
-                                 + EEPROM_ADDED_ROWS + ACCU_CART_HEADER_ROWS + (MAP_END - MAP_SP_IMEM_LD_STALL);
+                                 + EEPROM_ADDED_ROWS + ACCU_CART_HEADER_ROWS + RSP_DMA_512_COUNT_ROWS +
+                                 (MAP_END - MAP_SP_IMEM_LD_STALL);
     const size_t old_row_bytes = (sizeof(result_rows) - appended_rows * sizeof(struct accu_row) + 7) & ~7u;
     const size_t row_bytes = (sizeof(result_rows) + 7) & ~7u;
     accu_imem_refresh_set_storage(__builtin_alloca(ACCU_IMEM_REFRESH_STACK_BYTES - (row_bytes - old_row_bytes)));

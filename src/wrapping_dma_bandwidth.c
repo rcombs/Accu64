@@ -61,12 +61,18 @@ static void restore(void)
     }
 }
 
-static bool setup_vi(const struct dmem_bw_video *v, bool visible)
+static bool setup_vi(const struct dmem_bw_video *v, bool visible, bool match_ntsc_line_period)
 {
     uint32_t mode[14] = {
         0x13016, v->scanout, 320, 1023, 0, 0x03e52239, 0x20d, 0xc15, 0x0c150c15,
         visible ? 0x006c02ec : 0, 0x002501ff, 0x000e0204, 0x200, 0x400,
     };
+    if (match_ntsc_line_period && get_tv_type() == TV_PAL) {
+        /* Keep the Count-based contention checkpoint on the same line.
+         * Scale the horizontal period by the PAL/NTSC VI clock ratio. */
+        mode[7] = 3155;
+        mode[8] = 3155u << 16 | 3155;
+    }
     for (unsigned i = 0; i < 14; ++i)
         saved_vi[i] = bw_vi[i];
     vi_owned = true;
@@ -275,7 +281,7 @@ static void bandwidth_case(struct accu_result *result, unsigned context)
         cpu[i] = read_value;
     data_cache_hit_writeback_invalidate(cpu, sizeof read_words);
     t->cpu = (uintptr_t)cpu & 0x1fffffffu;
-    if (!setup_vi(&v, context == VI_ONLY) || !wait_line(2) || !wait_line(0) ||
+    if (!setup_vi(&v, context == VI_ONLY, false) || !wait_line(2) || !wait_line(0) ||
         !wait_line(2) || !wait_line(0)) {
         accu_exact(result, 1, 0);
         return;
@@ -642,7 +648,7 @@ __attribute__((cold)) static void max_bandwidth(struct accu_result *result)
     for (unsigned i = 0; i < MAX_READ_WORDS; ++i)
         max_cpu_words[i] = read_value;
     data_cache_hit_writeback(max_cpu_words, MAX_READ_WORDS * sizeof *max_cpu_words);
-    if (!setup_vi(&v, true) || !wait_line(2) || !wait_line(0)) {
+    if (!setup_vi(&v, true, true) || !wait_line(2) || !wait_line(0)) {
         accu_exact(result, MAX_SETUP, 0);
         return;
     }
@@ -789,7 +795,7 @@ __attribute__((cold)) static void max_bank_bandwidth(struct accu_result *result)
 
     struct dmem_bw_video v;
     accu_dmem_bw_video(&v, true, true);
-    if (!setup_vi(&v, true) || !wait_line(2) || !wait_line(0)) {
+    if (!setup_vi(&v, true, false) || !wait_line(2) || !wait_line(0)) {
         accu_exact(result, MAX_SETUP, 0);
         return;
     }
@@ -956,7 +962,7 @@ __attribute__((cold)) static void matched_bandwidth(struct accu_result *result)
 
     struct dmem_bw_video v;
     accu_dmem_bw_video(&v, true, true);
-    if (!setup_vi(&v, false) || !wait_line(2) || !wait_line(0)) {
+    if (!setup_vi(&v, false, false) || !wait_line(2) || !wait_line(0)) {
         accu_exact(result, MAX_SETUP, 0);
         return;
     }

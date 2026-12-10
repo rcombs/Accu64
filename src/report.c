@@ -19,6 +19,12 @@ void accu_observe(struct accu_result *out, uint32_t value)
     *out = (struct accu_result){.kind = ACCU_OBSERVED, .value = value};
 }
 
+void accu_observe_interval(struct accu_result *out, uint32_t lower, uint32_t upper)
+{
+    assert(lower <= upper);
+    *out = (struct accu_result){ACCU_OBSERVED, lower + (upper - lower) / 2, lower, upper};
+}
+
 void accu_skip(struct accu_result *out, uint32_t reason)
 {
     *out = (struct accu_result){.kind = ACCU_SKIPPED, .value = reason};

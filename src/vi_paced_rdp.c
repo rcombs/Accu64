@@ -569,6 +569,14 @@ static bool delay_within(struct rdp_vi_bracket start, struct rdp_vi_bracket end,
     return end.lo >= start.hi + minimum && end.hi <= start.lo + maximum;
 }
 
+static bool retrace_field_within(struct rdp_vi_bracket start, struct rdp_vi_bracket end)
+{
+    /* Both regions run the 525-halfline fixture. PAL clocks those same VI
+     * registers at 49.6565 MHz instead of 48.6818 MHz. */
+    return get_tv_type() == TV_PAL ? delay_within(start, end, 764689, 771553) :
+                                     delay_within(start, end, 780000, 787000);
+}
+
 static void retrace_trial(struct retrace_run *run, unsigned mode, bool late)
 {
     const unsigned middle = PACED_WIDTH * BAND_HEIGHT / 2;
@@ -675,9 +683,10 @@ static void retrace_trial(struct retrace_run *run, unsigned mode, bool late)
         run->build_hi >= deadline.lo ||
         (missed ? deadline.hi >= run->arm.lo : run->arm.hi >= deadline.lo))
         run->failed |= 1024;
-    if (first.lo < 490000 || first.hi > 510000 ||
-        !delay_within(first, deadline, 780000, 787000) ||
-        (missed && !delay_within(deadline, run->vi[2].tick, 780000, 787000)))
+    const bool pal = get_tv_type() == TV_PAL;
+    if (first.lo < (pal ? 480381 : 490000) || first.hi > (pal ? 499990 : 510000) ||
+        !retrace_field_within(first, deadline) ||
+        (missed && !retrace_field_within(deadline, run->vi[2].tick)))
         run->failed |= 2048;
     const uint32_t work = run->build_hi - run->build_lo;
     if (work < 4000 || work > 8000 ||
@@ -791,7 +800,7 @@ __attribute__((cold, noinline)) static void queue_trial(struct retrace_queue_tra
         received != 1 || (trace->wait_mi & MI_DP) || !(trace->dp_mi & MI_DP) ||
         (trace->after_ack & MI_DP) || trace->dp_current != end || *pixel != OLD_PIXEL ||
         trace->dp.hi > trace->ack || trace->ack > trace->post || trace->post > trace->receive.lo ||
-        !delay_within(trace->first_vi, trace->next_vi, 780000, 787000) ||
+        !retrace_field_within(trace->first_vi, trace->next_vi) ||
         !delay_within(trace->end, trace->dp, 7000, 12500))
         trace->failed |= 2;
     if (drained) {
@@ -996,7 +1005,7 @@ __attribute__((cold, noinline)) static void receive_queue_trial(struct receive_q
     } else if (t->post <= t->entry) {
         t->failed |= 2;
     }
-    if (!delay_within(first->raw, second->raw, 780000, 787000) ||
+    if (!retrace_field_within(first->raw, second->raw) ||
         !(second->mi & MI_VI) || second->raw.hi > second->handler.lo ||
         first->before || first->posted != 1 || first->after != 1)
         t->failed |= 4;
@@ -1008,7 +1017,7 @@ __attribute__((cold, noinline)) static void receive_queue_trial(struct receive_q
     } else {
         if (second->dropped != 2 || second->posted || second->before != 1 || second->after != 1 ||
             second->handler.hi >= t->consume.lo || t->next_token != 3 || third->posted != 3 ||
-            !delay_within(second->raw, third->raw, 780000, 787000))
+            !retrace_field_within(second->raw, third->raw))
             t->failed |= 8;
         if (!title && arm == RECEIVE_INSIDE) {
             if (t->entry >= second->raw.lo || second->handler.hi >= t->receive.lo)

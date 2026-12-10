@@ -64,6 +64,7 @@ enum {
 void accu_exact(struct accu_result *, uint32_t observed, uint32_t expected);
 void accu_timing(struct accu_result *, int32_t observed, int32_t min, int32_t max);
 void accu_observe(struct accu_result *, uint32_t value);
+void accu_observe_interval(struct accu_result *, uint32_t lower, uint32_t upper);
 void accu_skip(struct accu_result *, uint32_t reason);
 
 /* Set a bounded cleanup callback before changing machine state. The runner

@@ -54,23 +54,25 @@ int main(int argc, char **argv)
         return print_skip_summary();
     static const struct accu_test tests[] = {
         {.id = 3, .name = "exact"}, {.id = 8, .name = "timed"}, {.id = 10, .name = "fault"},
+        {.id = 1517, .name = "interval", .observation = true},
     };
-    struct accu_row rows[] = {{.test=&tests[0]}, {.test=&tests[1]}, {.test=&tests[2]}};
+    struct accu_row rows[] = {{.test=&tests[0]}, {.test=&tests[1]}, {.test=&tests[2]}, {.test=&tests[3]}};
     accu_exact(&rows[0].result, 42, 42);
     accu_timing(&rows[1].result, -20, -10, 5);
     rows[2].result = (struct accu_result){ACCU_FAULT, 0x80000024, 0x80001000, 0xA0000001};
+    accu_observe_interval(&rows[3].result, 163020, 163097);
     if (accu_offset(&rows[1].result) != -17 || accu_outside(&rows[1].result) != -10)
         return 1;
     uint8_t packet[ACCU_PACKET_MAX] = {0};
     accu_packet(packet, rows, 2, 0, 2, 7);
     if (fwrite(packet, ACCU_PACKET_MAX, 1, stdout) != 1)
         return 2;
-    accu_packet(packet, rows+2, 1, 1, 2, 7);
+    accu_packet(packet, rows+2, 2, 1, 2, 7);
     if (fwrite(packet, ACCU_PACKET_MAX, 1, stdout) != 1)
         return 3;
     uint8_t summary_packet[ACCU_PACKET_MAX] = {0};
-    struct accu_summary summary = accu_summarize(rows, 3);
-    if (summary.passed != 1 || summary.failed != 2)
+    struct accu_summary summary = accu_summarize(rows, 4);
+    if (summary.passed != 2 || summary.failed != 2)
         return 4;
     accu_summary_packet(summary_packet, &summary, 7, "Git 1234abcdef");
     return fwrite(summary_packet, ACCU_PACKET_MAX, 1, stdout) != 1;
@@ -121,15 +123,17 @@ class ReportTest(unittest.TestCase):
         self.assertEqual(timing, {"id": 8, "kind": "timing", "value": -20, "lower": -10, "upper": 5,
                                   "from_center": -17, "outside": -10})
         self.assertEqual(pages[1]["results"][0]["epc"], 0x80001000)
+        self.assertEqual(pages[1]["results"][1], {"id": 1517, "kind": "observed", "value": 163058,
+                                                 "observed_lower": 163020, "observed_upper": 163097})
 
     def test_c_summary_round_trip(self):
         summary = decode.decode(self.encoded_summary)
         self.assertEqual(summary["type"], "summary")
         self.assertEqual(summary["generation"], 7)
-        self.assertEqual(summary["total"], 3)
+        self.assertEqual(summary["total"], 4)
         self.assertEqual(summary["build"], "Git 1234abcdef")
         self.assertEqual({k: v for k, v in summary["counts"].items() if v},
-                         {"match": 1, "timing_out": 1, "fault": 1})
+                         {"match": 1, "timing_out": 1, "fault": 1, "observed": 1})
 
     def test_summary_skip_reasons_and_missing_observations(self):
         values = tuple(map(int, self.skip_summary.split()))

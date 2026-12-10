@@ -3032,7 +3032,7 @@ __attribute__((cold)) static void emit_short_sp(struct text_chunk *chunk, rdp_te
 }
 
 
-enum { DMA512_ARMS = 7, DMA512_VISITS = 2, DMA512_CHECKPOINT = 2048,
+enum { DMA512_ARMS = RSP_DMA_512_COUNT_ROWS, DMA512_VISITS = 2, DMA512_CHECKPOINT = 2048,
        DMA512_IRQ = 1, DMA512_BUSY = 2, DMA512_PROGRESS = 4, DMA512_DATA = 8,
        DMA512_TIMING = 16 };
 struct dma512_run {
@@ -3043,6 +3043,14 @@ struct dma512_run {
 static struct dma512_run (*dma512_runs)[DMA512_ARMS];
 static unsigned dma512_count;
 static uint32_t dma512_env[4];
+static bool dma512_batch_enabled, dma512_cached;
+static struct accu_result dma512_verdict;
+
+void accu_rsp_dma512_batch(bool enabled)
+{
+    dma512_batch_enabled = enabled;
+    dma512_cached = false;
+}
 
 static void launch_dma512(struct bracket *b, uint32_t start)
 {
@@ -3134,14 +3142,14 @@ static bool measure_dma512(struct dma512_run *r, unsigned arm)
         *sp_status = SP_WSTATUS_CLEAR_INTR | SP_WSTATUS_CLEAR_BROKE;
         dma_barrier();
         r->ack = *mi_interrupt;
+        if (pass)
+            r->irq = event;
         if (!event.hi || !(r->pending & SHORT_SP_INTERRUPT) ||
             (r->ack & SHORT_SP_INTERRUPT) || dma512_ip2() || (r->status & 15u) != 3) {
             r->failed |= DMA512_IRQ;
             return false;
         }
-        if (pass)
-            r->irq = event;
-        else if (dma ? (!r->busy.hi || !r->clear.hi) : r->busy.hi)
+        if (!pass && (dma ? (!r->busy.hi || !r->clear.hi) : r->busy.hi))
             r->failed |= DMA512_BUSY;
     }
     r->pc = *short_sp_pc;
@@ -3193,7 +3201,7 @@ static void restore_dma512(void)
     refresh_vi_restore_horizontal(&dma512_horizontal);
 }
 
-__attribute__((cold)) static void short_dma_512(struct accu_result *result)
+__attribute__((cold, noinline)) static void collect_dma512(struct accu_result *result)
 {
     dma512_count = 0;
     if (!idle(result))
@@ -3236,6 +3244,53 @@ __attribute__((cold)) static void short_dma_512(struct accu_result *result)
 done:
     accu_exact(result, failed, 0);
 }
+
+static void short_dma_512(struct accu_result *result)
+{
+    if (dma512_cached) {
+        *result = dma512_verdict;
+        return;
+    }
+    collect_dma512(result);
+    if (dma512_batch_enabled) {
+        dma512_verdict = *result;
+        dma512_cached = true;
+    }
+}
+
+static void dma512_count_arm(struct accu_result *result, unsigned arm)
+{
+    short_dma_512(result);
+    uint32_t lower = UINT32_MAX, upper = 0;
+    for (unsigned visit = 0; visit < dma512_count; ++visit) {
+        const struct dma512_run *const r = &dma512_runs[visit][arm];
+        if (!r->irq.hi)
+            continue;
+        const uint32_t lo = r->irq.lo >= r->release[1].hi ? r->irq.lo - r->release[1].hi : 0;
+        const uint32_t hi = r->irq.hi - r->release[1].lo;
+        if (lo < lower)
+            lower = lo;
+        if (hi > upper)
+            upper = hi;
+    }
+    if (upper)
+        accu_observe_interval(result, lower, upper);
+    else if (result->kind != ACCU_SKIPPED)
+        accu_skip(result, 1); /* This arm has no observed completion edge. */
+}
+
+#define DMA512_COUNT_CASES(X) \
+    X(0, "nop") \
+    X(1, "rr-a") \
+    X(2, "rw-a") \
+    X(3, "rr-b") \
+    X(4, "rw-b") \
+    X(5, "rr-split") \
+    X(6, "rw-split")
+#define DMA512_COUNT_FN(arm, label) \
+    static void dma512_count_##arm(struct accu_result *r) { dma512_count_arm(r, arm); }
+DMA512_COUNT_CASES(DMA512_COUNT_FN)
+#undef DMA512_COUNT_FN
 
 __attribute__((cold)) static void emit_short_dma(struct text_chunk *chunk, rdp_text_line emit)
 {
@@ -5209,6 +5264,10 @@ ACCU_TEST_TABLE(accu_rdp_end_issue_tests) = {
     {RDP_END_ISSUE_ID, "rdp.end-offer-issue-timing", end_issue},
     {RDP_SHORT_SP_ID, "rdp.short-sp-matched-end", short_sp_matched_end},
     {RSP_DMA_512_ID, "rsp.dma.serial-512", short_dma_512},
+#define DMA512_COUNT_ROW(arm, label) \
+    ACCU_OBSERVATION(RSP_DMA_512_COUNT_FIRST + arm, "sp512." label ".count", dma512_count_##arm),
+    DMA512_COUNT_CASES(DMA512_COUNT_ROW)
+#undef DMA512_COUNT_ROW
     {RDP_RING_RESTART_ID, "rdp.drained-ring-restart", ring_restart},
     {RSP_DMA_512_VIS_ID, "rsp.dma.rsp-busy-512", dma_visibility512},
     {RDP_SHORT_ROWS_ID, "rdp.short-row-matched-end", short_rows_matched_end},

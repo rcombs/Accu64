@@ -86,6 +86,10 @@ def _decode_detail(packet):
             row.update(cause=value, epc=lower, bad_vaddr=upper)
         elif kind in (1, 2):
             row.update(expected=lower)
+        elif kind == 4 and (lower or upper):
+            if not lower <= value <= upper:
+                raise ValueError("Invalid observed interval")
+            row.update(observed_lower=lower, observed_upper=upper)
         results.append(row)
     return {"page": page, "pages": pages, "generation": generation, "results": results}
 
