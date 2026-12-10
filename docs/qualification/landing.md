@@ -2,6 +2,24 @@
 
 [Qualification overview](../qualification.md) · [Test documentation](../development.md)
 
+## Direct PIF reads during a posted write
+
+The scored ROM displays `2b9999b` and has SHA-256
+`973d65e23ae1339e581efdc5cfe1886c337d589f599e4b7cc894734bf87eeb7d`.
+It was built on `be2f82b` with libdragon `e356bf3f56f7` and an
+empty build-time exclusion list. Qualification used direct SummerCart64
+on the NTSC Expansion Pak console with four neutral controller ports
+and the isolated 4 Kbit EEPROM seed.
+
+Cold startup and warm `ALL` each reported 1,082 rows with zero
+failures, unexpected skips, or changed verdicts. Both reciprocal cold
+scopes passed all 74 timing and data arms. The original #559 and #1266
+passed on both boots. The linked legacy #559 trial and wait routines
+and the #1266 posted-write routine retain their original addresses and
+bytes. Host checks ran 108 tests with three skips.
+
+[Hardware and reference timing](si.md#direct-pif-reads-during-a-posted-write)
+
 ## Beam-snapshot first-store apertures
 
 The scored ROM displays `74f95f0` and has SHA-256
