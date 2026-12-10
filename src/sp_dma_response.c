@@ -219,9 +219,9 @@ finished:
     accu_exact(result, p->failed, 0);
 }
 
-extern void accu_sp_dma_break_dispatch(struct accu_result *result);
+extern void accu_sp_dma_break_width_dispatch(struct accu_result *result);
 
 ACCU_TEST_TABLE(accu_sp_dma_response_tests) = {
-    ACCU_ON_DEMAND(ACCU_SP_DMA_RESPONSE, "rsp.sp-dma-response", accu_sp_dma_break_dispatch),
+    ACCU_ON_DEMAND(ACCU_SP_DMA_RESPONSE, "rsp.sp-dma-response", accu_sp_dma_break_width_dispatch),
     {0},
 };

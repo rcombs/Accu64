@@ -10,6 +10,7 @@ import struct
 
 HEADER = struct.Struct(">31I")
 ROW = struct.Struct(">28I")
+WIDTH_GROUP = struct.Struct(">32I")
 PROGRAMS = ("dma-break", "dma-store-break", "dry-break")
 TAPS = ("status", "busy", "mi", "dmem", "pc", "first-broke", "first-irq")
 SLIDES = (0, 4, 8, 12, 16, 24, 32, 48, 64, 96)
@@ -18,6 +19,13 @@ SINGLE_TAPS = 5
 CUTS = len(SLIDES) * SINGLE_TAPS
 POINTS = CUTS + 2
 VISIT_ROWS = len(PROGRAMS) * PHASES * POINTS
+WIDTHS = (0, 320, 320, 0)
+WIDTH_SLIDES = (0, *range(8, 26), 32, 40, 48, 96)
+WIDTH_CUTS = 2 * len(WIDTH_SLIDES)
+WIDTH_POINTS = WIDTH_CUTS + 2
+WIDTH_ROWS = 2 * PHASES * WIDTH_POINTS
+VI_FIELDS = ("control", "origin", "width", "intr", "beam", "burst", "v_sync", "h_sync", "leap",
+             "h_start", "v_start", "v_burst", "x_scale", "y_scale")
 DEVICE_FIELDS = ("vi_control", "h_start", "v_start", "beam", "ai_len", "ai_status", "dpc", "pi", "si", "mi")
 
 
@@ -36,27 +44,56 @@ def relative(lo, hi, release_lo, release_hi):
 
 
 def decode(raw):
-    if len(raw) != HEADER.size + 2 * VISIT_ROWS * ROW.size:
-        raise ValueError("Invalid SDB1 size")
+    if len(raw) < HEADER.size:
+        raise ValueError("Truncated BREAK header")
     h = HEADER.unpack_from(raw)
     magic, version, ready, completed, planned, failed, source, local, offer_pc, stop_pc, store_stop_pc = h[:11]
-    if (magic, version, ready, planned) != (0x53444231, 1, 1, 2 * VISIT_ROWS) or completed > planned:
-        raise ValueError("Invalid SDB1 header")
+    boundary = (magic, version) == (0x53444232, 2)
+    groups = []
+    row_offset = HEADER.size + (len(WIDTHS) * WIDTH_GROUP.size if boundary else 0)
+    expected = len(WIDTHS) * WIDTH_ROWS if boundary else 2 * VISIT_ROWS
+    if (not boundary and (magic, version) != (0x53444231, 1)) or ready != 1 or planned != expected or completed > planned:
+        raise ValueError("Invalid BREAK header")
+    if len(raw) != row_offset + planned * ROW.size:
+        raise ValueError("Invalid BREAK packet size")
+    if boundary:
+        seen = 0
+        for group, nominal_width in enumerate(WIDTHS):
+            width, visit, n, errors, *vi = WIDTH_GROUP.unpack_from(raw, HEADER.size + group * WIDTH_GROUP.size)
+            if (seen < completed and ((width, visit) != (nominal_width, group // 2) or not 0 < n <= WIDTH_ROWS)
+                    or seen >= completed and (n or errors)):
+                raise ValueError(f"Unexpected width group at index {group}")
+            seen += n
+            groups.append(dict(width=nominal_width, visit=group // 2, completed=n, failed=errors,
+                               vi_before=dict(zip(VI_FIELDS, vi[:14])), vi_after=dict(zip(VI_FIELDS, vi[14:]))))
+        if seen != completed:
+            raise ValueError("Width groups disagree with visit count")
     rows = []
-    for i, values in enumerate(ROW.iter_unpack(raw[HEADER.size:])):
+    for i, values in enumerate(ROW.iter_unpack(raw[row_offset:])):
         if i >= completed:
             break
         (visit, program, observer, phase, gap, errors, early, release_lo, release_hi,
          read_lo, read_hi, next_count, value, prior_lo, prior_hi,
          status, busy, pc, mi, mem, dram, rd_len, wr_len, word0, word1, marker, guard, ack) = values
-        arm = min(i, planned - 1 - i)
-        point = arm // PHASES % POINTS
-        expected_tap = point % SINGLE_TAPS if point < CUTS else SINGLE_TAPS + point - CUTS
-        expected_slide = SLIDES[point // SINGLE_TAPS] if point < CUTS else 0
+        if boundary:
+            group, n = divmod(i, WIDTH_ROWS)
+            expected_visit = group // 2
+            arm = WIDTH_ROWS - 1 - n if expected_visit else n
+            point = arm // PHASES % WIDTH_POINTS
+            expected_program = arm // (PHASES * WIDTH_POINTS)
+            expected_tap = (2 if point & 1 else 0) if point < WIDTH_CUTS else SINGLE_TAPS + point - WIDTH_CUTS
+            expected_slide = WIDTH_SLIDES[point // 2] if point < WIDTH_CUTS else 0
+        else:
+            expected_visit = i // VISIT_ROWS
+            arm = min(i, planned - 1 - i)
+            point = arm // PHASES % POINTS
+            expected_program = arm // (PHASES * POINTS)
+            expected_tap = point % SINGLE_TAPS if point < CUTS else SINGLE_TAPS + point - CUTS
+            expected_slide = SLIDES[point // SINGLE_TAPS] if point < CUTS else 0
         if (visit, program, observer, phase, gap) != (
-            i // VISIT_ROWS, arm // (PHASES * POINTS), expected_tap, arm % PHASES, expected_slide
+            expected_visit, expected_program, expected_tap, arm % PHASES, expected_slide
         ):
-            raise ValueError(f"Unexpected SDB1 experiment at row {i}")
+            raise ValueError(f"Unexpected BREAK experiment at row {i}")
         open_half = 3 - delta(release_lo, early)
         close_half = delta(next_count, read_hi)
         sampled = any((early, release_lo, release_hi, read_lo, read_hi, next_count))
@@ -74,17 +111,26 @@ def decode(raw):
                          settled=dict(status=status, busy=busy, pc=pc, mi=mi, mem=mem, dram=dram,
                                       rd_len=rd_len, wr_len=wr_len, data=[word0, word1], marker=marker,
                                       guards=guard, ack_mi=ack)))
-    return dict(sha256=sha256(raw).hexdigest(), completed=completed, planned=planned, failed=failed,
+        if boundary:
+            rows[-1]["vi_width"] = WIDTHS[group]
+    report = dict(sha256=sha256(raw).hexdigest(), completed=completed, planned=planned, failed=failed,
                 source=source, local=local, offer_pc=offer_pc, break_pcs=[stop_pc, store_stop_pc],
                 before=dict(zip(DEVICE_FIELDS, h[11:21])), after=dict(zip(DEVICE_FIELDS, h[21:31])), rows=rows)
+    if boundary:
+        report["width_groups"] = groups
+    return report
+
+
+def width_key(row):
+    return (row["vi_width"],) if "vi_width" in row else ()
 
 
 def cohort(row):
-    return row["visit"], row["program"], row["phase"]
+    return (row["visit"], row["program"], row["phase"]) + width_key(row)
 
 
 def launch_cohort(row):
-    return row["visit"], row["program"], row["launch_label"]
+    return (row["visit"], row["program"], row["launch_label"]) + width_key(row)
 
 
 def key(row):
@@ -106,7 +152,7 @@ def analyze(report):
               if r["edge"] is not None and r["launch_label"] is not None}
     counts = {}
     for r in rows:
-        axis = (r["program"], r["tap"], r["slide"])
+        axis = (r["program"], r["tap"], r["slide"]) + width_key(r)
         counts.setdefault(axis, Counter())[f'{r["value"]:08x}'] += 1
         if r["tap"] in TAPS[:SINGLE_TAPS]:
             # These brackets come from distinct launches. A DMEM read
@@ -114,8 +160,8 @@ def analyze(report):
             for event in ("first-broke", "first-irq"):
                 if peer := events.get(launch_cohort(r) + (event,)):
                     r[f"relative_to_{event}"] = subtract(r["sample_aperture"], peer["edge"])
-    return [dict(program=p, tap=t, slide=g, values=dict(c))
-            for (p, t, g), c in sorted(counts.items())]
+    return [dict(program=p, tap=t, slide=g, values=dict(c), **({"vi_width": width[0]} if width else {}))
+            for (p, t, g, *width), c in sorted(counts.items())]
 
 
 def compare(row, other):
@@ -128,6 +174,17 @@ def compare(row, other):
                 signed_edge=subtract(row["edge"], other["edge"]) if row["edge"] and other["edge"] else None)
 
 
+def compare_widths(report):
+    """Pair 320-minus-zero intervals by measured CPU launch label."""
+    def coordinates(row):
+        return tuple(row[k] for k in ("visit", "program", "launch_label", "tap", "slide"))
+
+    eligible = [r for r in report["rows"] if not r["failed"] and r["launch_label"] is not None]
+    zero = {coordinates(r): r for r in eligible if r["vi_width"] == 0}
+    return [compare(r, zero[coordinates(r)]) for r in eligible
+            if r["vi_width"] == 320 and coordinates(r) in zero]
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("packet", type=Path)
@@ -136,6 +193,8 @@ def main():
     args = parser.parse_args()
     report = decode(args.packet.read_bytes())
     report["summary"] = analyze(report)
+    if "width_groups" in report:
+        report["width_320_minus_zero"] = compare_widths(report)
     report["references"] = {}
     for path in args.reference:
         peer = decode(path.read_bytes())

@@ -1,3 +1,8 @@
+/* Keep the extra device snapshots from outlining a helper before the
+ * qualified #1508 instruction bodies in the overlay. */
+struct device_state;
+__attribute__((always_inline)) static inline struct device_state device_state(void);
+
 #include "sp_dma_response_internal.h"
 #include "sp_dma_break.h"
 #include "memory_map.h"
@@ -33,13 +38,17 @@ struct break_row {
     uint32_t settled_status, settled_busy, settled_pc, raw_mi, mem, dram, rd_len, wr_len;
     uint32_t data[2], marker, guard, ack_mi;
 };
-struct break_report {
+struct break_header {
     uint32_t magic, version, ready, completed, planned, failed, source, destination, offer_pc, break_pc[2];
     struct device_state before, after;
+};
+struct break_report {
+    struct break_header head;
     struct break_row rows[VISITS * PER_VISIT];
 };
 
 #define report (*(struct break_report *)ACCU_SCRATCH(probe_packet))
+#define break_head (*(struct break_header *)ACCU_SCRATCH(probe_packet))
 _Static_assert(sizeof(struct break_plan) == 16 && sizeof(struct break_sample) == SP_BREAK_STAMP_BYTES &&
                offsetof(struct break_sample, value) == SP_BREAK_VALUE &&
                offsetof(struct break_sample, prior_hi) == SP_BREAK_PRIOR_HI &&
@@ -70,13 +79,15 @@ static BREAK_LATE(early) unsigned check_early(const struct break_row *r, uint32_
     switch (r->observer) {
     case STATUS:
     case FIRST_BROKE:
+        /* A late CPU read can still see BUSY after BREAK. The separate
+         * settled checkpoint requires both DMA latches to be clear. */
         if (!(value & intr) || (value & ~(intr | halt | active)) ||
             ((value & halt) && (value & halt) != halt) ||
-            (dry && (value & active)) || (late && value != (intr | halt)))
+            (dry && (value & active)) || (late && (value & ~busy) != (intr | halt)))
             return BAD_STOP;
         return r->observer == FIRST_BROKE && !(value & halt) ? BAD_STOP : 0;
     case BUSY:
-        return value > 1 || ((late || dry) && value) ? BAD_BUSY : 0;
+        return value > 1 || (dry && value) ? BAD_BUSY : 0;
     case FIRST_IRQ:
         return !(value & 1) ? BAD_IRQ : 0;
     case MI:
@@ -94,12 +105,12 @@ static BREAK_LATE(arm) unsigned run_break_arm(struct break_row *r)
 {
     const bool dry = r->program == DRY_BREAK;
     const bool marker = r->program == DMA_STORE_BREAK;
-    const uint32_t break_pc = report.break_pc[marker];
+    const uint32_t break_pc = break_head.break_pc[marker];
     if (!prepare(dry ? 0 : 8))
         return BAD_SETUP;
     dmem[SP_BREAK_MARK_OFFSET / 4] = GUARD;
-    imem[report.offer_pc / 4] = dry ? 0 : *sp_dma_break_offer;
-    imem[report.break_pc[0] / 4] = marker ? 0xac0b0000u | SP_BREAK_MARK_OFFSET : *sp_dma_break_stop;
+    imem[break_head.offer_pc / 4] = dry ? 0 : *sp_dma_break_offer;
+    imem[break_head.break_pc[0] / 4] = marker ? 0xac0b0000u | SP_BREAK_MARK_OFFSET : *sp_dma_break_stop;
     sp[4] = SP_BREAK_CLEAR_SIGNALS;
     sync_bus();
 
@@ -150,6 +161,20 @@ static BREAK_LATE(arm) unsigned run_break_arm(struct break_row *r)
     return failed | ((r->ack_mi & 1) ? BAD_IRQ : 0);
 }
 
+__attribute__((always_inline)) static inline void load_break_program(void)
+{
+    uint32_t *const src = (void *)ACCU_SCRATCH(sp_dma_response_source);
+    data_cache_hit_writeback_invalidate(src, ACCU_sp_dma_response_source_BYTES);
+    volatile uint32_t *const bus = UncachedAddr(src);
+    bus[0] = tag(0);
+    bus[1] = tag(1);
+    bus[(PRIME_SOURCE - SOURCE) / 4] = tag(PAYLOAD_WORDS);
+    bus[(PRIME_SOURCE - SOURCE) / 4 + 1] = tag(PAYLOAD_WORDS + 1);
+    for (unsigned i = 0; i < sp_dma_break_end - sp_dma_break_rsp; ++i)
+        imem[i] = sp_dma_break_rsp[i];
+    sync_bus();
+}
+
 static BREAK_LATE(run) void sp_dma_break(struct accu_result *result)
 {
     if (get_tv_type() != TV_NTSC) {
@@ -165,33 +190,24 @@ static BREAK_LATE(run) void sp_dma_break(struct accu_result *result)
     }
 
     memset(&report, 0, sizeof report);
-    report.magic = BREAK_MAGIC;
-    report.version = 1;
-    report.planned = VISITS * PER_VISIT;
-    report.source = SOURCE;
-    report.destination = RESPONSE_DESTINATION;
-    report.offer_pc = (sp_dma_break_offer - sp_dma_break_rsp) * 4;
-    report.break_pc[0] = (sp_dma_break_stop - sp_dma_break_rsp) * 4;
-    report.break_pc[1] = report.break_pc[0] + 4;
-    report.before = device_state();
-    if (!break_quiet(report.before)) {
+    break_head.magic = BREAK_MAGIC;
+    break_head.version = 1;
+    break_head.planned = VISITS * PER_VISIT;
+    break_head.source = SOURCE;
+    break_head.destination = RESPONSE_DESTINATION;
+    break_head.offer_pc = (sp_dma_break_offer - sp_dma_break_rsp) * 4;
+    break_head.break_pc[0] = (sp_dma_break_stop - sp_dma_break_rsp) * 4;
+    break_head.break_pc[1] = break_head.break_pc[0] + 4;
+    break_head.before = device_state();
+    if (!break_quiet(break_head.before)) {
         accu_exact(result, BAD_SETUP, 0);
         return;
     }
 
-    uint32_t *const src = (void *)ACCU_SCRATCH(sp_dma_response_source);
-    data_cache_hit_writeback_invalidate(src, ACCU_sp_dma_response_source_BYTES);
-    volatile uint32_t *const bus = UncachedAddr(src);
-    bus[0] = tag(0);
-    bus[1] = tag(1);
-    bus[(PRIME_SOURCE - SOURCE) / 4] = tag(PAYLOAD_WORDS);
-    bus[(PRIME_SOURCE - SOURCE) / 4 + 1] = tag(PAYLOAD_WORDS + 1);
-    for (unsigned i = 0; i < sp_dma_break_end - sp_dma_break_rsp; ++i)
-        imem[i] = sp_dma_break_rsp[i];
-    sync_bus();
+    load_break_program();
 
     unsigned overlap[VISITS] = {0};
-    for (unsigned i = 0; i < report.planned; ++i) {
+    for (unsigned i = 0; i < break_head.planned; ++i) {
         const unsigned arm = i < PER_VISIT ? i : VISITS * PER_VISIT - 1 - i;
         const unsigned point = arm / PHASES % PER_PHASE;
         struct break_row *const r = &report.rows[i];
@@ -204,23 +220,23 @@ static BREAK_LATE(run) void sp_dma_break(struct accu_result *result)
         if (r->program != DRY_BREAK && (r->observer == STATUS || r->observer == FIRST_BROKE) &&
             (r->sample.value & 7) == 7)
             overlap[r->visit] |= 1u << r->program;
-        report.failed |= r->failed;
-        ++report.completed;
+        break_head.failed |= r->failed;
+        ++break_head.completed;
         if (r->failed & BAD_SETUP)
             break;
     }
 
-    if (report.completed == report.planned)
+    if (break_head.completed == break_head.planned)
         for (unsigned i = 0; i < VISITS; ++i)
             if (overlap[i] != ((1u << DMA_BREAK) | (1u << DMA_STORE_BREAK)))
-                report.failed |= BREAK_OVERLAP_MISSING;
-    report.after = device_state();
-    if (!break_quiet(report.after))
-        report.failed |= BAD_SETUP;
-    report.ready = 1;
+                break_head.failed |= BREAK_OVERLAP_MISSING;
+    break_head.after = device_state();
+    if (!break_quiet(break_head.after))
+        break_head.failed |= BAD_SETUP;
+    break_head.ready = 1;
     data_cache_hit_writeback(&report, sizeof report);
     accu_probe_capture(ACCU_SP_DMA_RESPONSE, &report, sizeof report);
-    accu_exact(result, report.failed, 0);
+    accu_exact(result, break_head.failed, 0);
 }
 
 BREAK_LATE(dispatch) void accu_sp_dma_break_dispatch(struct accu_result *result)
@@ -229,4 +245,131 @@ BREAK_LATE(dispatch) void accu_sp_dma_break_dispatch(struct accu_result *result)
         sp_dma_break(result);
     else
         accu_sp_dma_response_dispatch(result);
+}
+
+#define WIDTH_LATE(name) __attribute__((noinline, section(".text.accu64.after_scopes.final.2.sp_break_width." #name)))
+
+/* Dense at the first BROKE and raw MI transitions. The distant anchors
+ * use the same sampler and terminal checks as the original scope. */
+enum {
+    WIDTH_GROUPS = 4, WIDTH_CUTS = 23, WIDTH_POINTS = WIDTH_CUTS * 2 + 2,
+    WIDTH_ROWS = 2 * PHASES * WIDTH_POINTS,
+    WIDTH_BEFORE = 0, WIDTH_AFTER = 1, VI_WIDTH = 2, VI_BEAM = 4, VI_WORDS = 14,
+};
+struct width_group {
+    uint32_t width, visit, completed, failed;
+    uint32_t vi[2][VI_WORDS];
+};
+struct break_width_capture {
+    struct break_header head;
+    struct width_group groups[WIDTH_GROUPS];
+    struct break_row rows[WIDTH_GROUPS * WIDTH_ROWS];
+};
+#define width_report (*(struct break_width_capture *)ACCU_SCRATCH(probe_packet))
+_Static_assert(sizeof(struct width_group) == 128 && offsetof(struct break_width_capture, rows) == 636 &&
+               sizeof width_report <= ACCU_probe_packet_BYTES, "BREAK width wire and scratch layout");
+
+static WIDTH_LATE(group) void break_width_group(unsigned group)
+{
+    struct width_group *const state = &width_report.groups[group];
+    state->visit = group / 2;
+    state->width = group == 1 || group == 2 ? 320 : 0;
+    vi[VI_WIDTH] = state->width;
+    sync_bus();
+    for (unsigned i = 0; i < VI_WORDS; ++i)
+        state->vi[WIDTH_BEFORE][i] = vi[i];
+
+    unsigned overlap = 0;
+    for (unsigned i = 0; i < WIDTH_ROWS; ++i) {
+        const unsigned arm = state->visit ? WIDTH_ROWS - 1 - i : i;
+        const unsigned point = arm / PHASES % WIDTH_POINTS;
+        struct break_row *const r = &width_report.rows[group * WIDTH_ROWS + i];
+        r->visit = state->visit;
+        r->program = arm / (PHASES * WIDTH_POINTS);
+        r->phase = arm % PHASES;
+        if (point >= WIDTH_CUTS * 2) {
+            r->observer = point == WIDTH_CUTS * 2 ? FIRST_BROKE : FIRST_IRQ;
+        } else {
+            static const uint8_t cuts[WIDTH_CUTS]
+                __attribute__((section(".rodata.accu64.after_scopes.final.2.sp_break_width"))) = {
+                    0, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25,
+                    32, 40, 48, SP_BREAK_MAX_SLIDE,
+                };
+            r->observer = point & 1 ? MI : STATUS;
+            r->gap = cuts[point / 2];
+        }
+        r->failed = run_break_arm(r);
+        if ((r->observer == STATUS || r->observer == FIRST_BROKE) && (r->sample.value & 7) == 7)
+            overlap |= 1u << r->program;
+        state->failed |= r->failed;
+        ++state->completed;
+        if (r->failed & BAD_SETUP)
+            break;
+    }
+    for (unsigned i = 0; i < VI_WORDS; ++i) {
+        state->vi[WIDTH_AFTER][i] = vi[i];
+        if ((i != VI_BEAM && state->vi[WIDTH_AFTER][i] != state->vi[WIDTH_BEFORE][i]) ||
+            (i != VI_WIDTH && i != VI_BEAM && state->vi[WIDTH_BEFORE][i] != width_report.groups[0].vi[WIDTH_BEFORE][i]))
+            state->failed |= BAD_SETUP;
+    }
+    if (state->vi[WIDTH_BEFORE][VI_WIDTH] != state->width || !break_quiet(device_state()))
+        state->failed |= BAD_SETUP;
+    if (state->completed == WIDTH_ROWS && overlap != ((1u << DMA_BREAK) | (1u << DMA_STORE_BREAK)))
+        state->failed |= BREAK_OVERLAP_MISSING;
+    break_head.completed += state->completed;
+    break_head.failed |= state->failed;
+}
+
+static WIDTH_LATE(run) void sp_dma_break_width(struct accu_result *result)
+{
+    if (get_tv_type() != TV_NTSC) {
+        accu_skip(result, ACCU_SKIP_TARGETED);
+        return;
+    }
+    if (!accu_probe_claim_sp_video(result))
+        return;
+    C0_WRITE_STATUS(C0_STATUS() & ~1u);
+    vi[0] = 0;
+    vi[VI_WIDTH] = 320;
+    if (!accu_probe_quiet_ntsc_video()) {
+        accu_exact(result, BAD_SETUP, 0);
+        return;
+    }
+    /* Keep scanout stopped in both arms. The WIDTH write is the only
+       VI programming that changes between the measured groups. */
+    vi[1] = 0;
+    sync_bus();
+    memset(&width_report, 0, sizeof width_report);
+    break_head.magic = 0x53444232; /* SDB2 */
+    break_head.version = 2;
+    break_head.planned = WIDTH_GROUPS * WIDTH_ROWS;
+    break_head.source = SOURCE;
+    break_head.destination = RESPONSE_DESTINATION;
+    break_head.offer_pc = (sp_dma_break_offer - sp_dma_break_rsp) * 4;
+    break_head.break_pc[0] = (sp_dma_break_stop - sp_dma_break_rsp) * 4;
+    break_head.break_pc[1] = break_head.break_pc[0] + 4;
+    break_head.before = device_state();
+    if (!break_quiet(break_head.before)) {
+        break_head.failed = BAD_SETUP;
+    } else {
+        load_break_program();
+        for (unsigned group = 0; group < WIDTH_GROUPS; ++group) {
+            break_width_group(group);
+            if (break_head.failed & BAD_SETUP)
+                break;
+        }
+    }
+    break_head.after = device_state();
+    break_head.ready = 1;
+    data_cache_hit_writeback(&width_report, sizeof width_report);
+    accu_probe_capture(ACCU_SP_DMA_RESPONSE, &width_report, sizeof width_report);
+    accu_exact(result, break_head.failed, 0);
+}
+
+WIDTH_LATE(dispatch) void accu_sp_dma_break_width_dispatch(struct accu_result *result)
+{
+    if (accu_memory_map_argument() == RESPONSE_BREAK_WIDTH_SCOPE)
+        sp_dma_break_width(result);
+    else
+        accu_sp_dma_break_dispatch(result);
 }
