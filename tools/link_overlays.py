@@ -103,6 +103,15 @@ def read_groups(path):
     return groups
 
 
+def section_order(member):
+    obj, index = member
+    name = obj.names[index]
+    if name.startswith((".text.accu64.after_scopes.", ".rodata.accu64.after_scopes.")):
+        return 2
+    return int(name.startswith((".text.accu64.after_timing.", ".rodata.accu64.after_timing.",
+                                ".text.accu64.aligned_tail.")))
+
+
 def generate(objects, groups):
     exports = {}
     for obj in objects:
@@ -201,8 +210,7 @@ def generate(objects, groups):
             if (obj, index) in table_sections:
                 linker.append(f"        KEEP({obj.path}({obj.names[index]}))")
         # Keep post-measurement code and alignment padding after other probes.
-        ordered = sorted(members[group], key=lambda member: member[0].names[member[1]].startswith(
-            (".text.accu64.after_timing.", ".rodata.accu64.after_timing.", ".text.accu64.aligned_tail.")))
+        ordered = sorted(members[group], key=section_order)
         for obj, index in ordered:
             if (obj, index) not in table_sections:
                 linker.append(f"        {obj.path}({obj.names[index]})")
