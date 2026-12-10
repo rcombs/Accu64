@@ -2,6 +2,41 @@
 
 [Qualification overview](../qualification.md) · [Test documentation](../development.md)
 
+## Short RSP DMA and indexed-writeback cuts
+
+Main `c21e287` and the candidate used direct SummerCart64 on the
+same NTSC Expansion Pak console with four neutral controller
+ports, the 900-cycle receiver, the same isolated 4 Kbit EEPROM
+and libdragon `e356bf3f56f7`. The candidate's full-suite power-off
+interval was 30.752 seconds.
+
+| ROM | SHA-256 |
+| --- | --- |
+| Current main | `cb638df52a1898ad7286bda43b330f38df5c6717c13d5c9b7159df7425fc69bd` |
+| Scored candidate and archive | `14eecde9528aabfb9ce379598fcc29a59132a0784ae9e3b713cfe753208751a4` |
+
+The cold startup, both warm ALL runs and all three shuffles match
+the rebuilt main ROM's archived outcomes across 1,073 rows per
+batch. All three post-suite scopes pass their guest and decoder
+checks. Host checks ran 101 tests with three skips.
+
+| Post-suite packet | Visits | SHA-256 |
+| --- | --- | --- |
+| #1468 short-read cuts | 468 | `ab6767d079d5100afe2bd668d57347e901b78193e08c37e62b9654fb4b6e447d` |
+| #1468 legacy RSP | 420 | `0332395a56ed39d0ecbd12252a1a9a05ab559767bd4c36fe57ae2e67ac35a0f4` |
+| #1508 response | 672 | `33238229eb7c96a319670dd780350435d62ca9d2f5b221dd9bb7f176d96195ea` |
+
+The legacy CACHE and RSP programs are byte-identical. The
+existing selector range preserves the 48 other overlays byte
+for byte. Resident differences are confined to the displayed
+revision and the selector bound. An initial scout with a separate
+selector entry reported one #1431 failure. Its raw #1431 details
+were unavailable after startup. Exact main passed its separate
+cold boot and six targeted #1431 visits. #1431 passes all six
+batches of the layout-preserving candidate.
+
+[Independent cold and native comparisons](memory.md#independent-rsp-short-read-cuts)
+
 ## Pending-wrap snapshot cadence
 
 Main `a86ac97` and the candidate used direct SummerCart64 on the
