@@ -1088,6 +1088,42 @@ remain separate from the issue score.
 
 [Console qualification](qualification/cache-writeback.md#four-line-launch-phase-sweep)
 
+### Fixed first dirty index
+
+Send `RUN 1361 00000002` and then `RAW 1361` for the fourth-line
+profile. All arms run the original 16 CACHE visits. Indices 12–14
+are dirty in both arms. The fourth visit in the burst, index 15,
+has the same cached and backing values in both arms. Its preparation
+optionally performs a same-value cached store before setting a
+shared backing canary. The normal post-timing writeback check must
+find that canary after the clean arm and the cached value after the
+dirty arm. Both arms also check ordinary invalidation and neighboring
+words. TagLo records the fourth line's valid tag in both modes.
+Its indexed read does not expose the clean/dirty distinction.
+[VR4300 user's manual, TagLo and TagHi](https://n64dev.org/p/U10504EJ7V0UMJ1.pdf#page=155)
+
+Within each matched comparison, the IRQ and Count gates, generated
+CACHE/NOP sequence and return PCs stay fixed. Both orders run at the peaks for 0, 2, 4 and 8
+NOPs and the nearest offsets from the earlier sweep. Blank and
+visible scanout each run with the original origin and with the
+origin advanced by 384 bytes. Width, scale, beam line and pixel
+content stay fixed. The ordered KSEG1-read and SYNC suffixes
+retain their own complete Count and beam brackets.
+
+The version 6 packet adds origin readback and TagLo to each
+original-format row. `tools/check_dcache_index_spacing.py`
+reports four-minus-three timing, its visible-minus-blank
+contrast at each origin, and the difference between those
+scanout contrasts. The comparisons require intersecting
+measured apertures. The scope retains the data and timing
+results of the shifted-origin control separately. The scope scores
+the blank fourth-line timing and the positive visible peak contrast
+at the original origin. The shifted-origin contrast is an observation.
+The legacy and phase-sweep grades are unchanged.
+
+[Console qualification](qualification/cache-writeback.md#fourth-line-timing-with-the-first-dirty-index-fixed)
+
+
 ## Indexed D-cache writeback placement and ordered reads
 
 ID 1468 sweeps all 512 resident
