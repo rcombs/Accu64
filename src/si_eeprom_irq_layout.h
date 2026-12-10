@@ -1,0 +1,40 @@
+#ifndef ACCU64_SI_EEPROM_IRQ_LAYOUT_H
+#define ACCU64_SI_EEPROM_IRQ_LAYOUT_H
+
+#define EIRQ_RAW 0
+#define EIRQ_DELIVERY 1
+#define EIRQ_ACK 2
+#define EIRQ_WAIT 3
+#define EIRQ_ACK_WAIT 4
+
+#define EIRQ_MODE 0
+#define EIRQ_MASKED 4
+#define EIRQ_SLIDE 8
+#define EIRQ_RESUME_PC 12
+#define EIRQ_CODE_END 16
+#define EIRQ_DIRECTION 20
+#define EIRQ_DEADLINE 24
+#define EIRQ_GATE 28
+#define EIRQ_ISSUE_LO 32
+#define EIRQ_ISSUE_HI 36
+#define EIRQ_WORK 40
+#define EIRQ_RAW_LO 44
+#define EIRQ_RAW_HI 48
+#define EIRQ_RAW_MI 52
+#define EIRQ_ENTRY 56
+#define EIRQ_CAUSE 60
+#define EIRQ_EPC 64
+#define EIRQ_HANDLER_STATUS 68
+#define EIRQ_ACK_LO 72
+#define EIRQ_ACK_HI 76
+#define EIRQ_CLEAR_LO 80
+#define EIRQ_CLEAR_HI 84
+#define EIRQ_CLEAR_MI 88
+#define EIRQ_ERET 92
+#define EIRQ_RESUME 96
+#define EIRQ_FOREGROUND 100
+#define EIRQ_SUM 104
+#define EIRQ_EXIT_STATUS 108
+#define EIRQ_BYTES 112
+
+#endif

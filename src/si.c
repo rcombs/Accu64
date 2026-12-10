@@ -1944,6 +1944,7 @@ __attribute__((cold)) static void owner_trial(struct owner_trial *r)
 #include "si_posted_control.inc"
 #include "si_posted_phase.inc"
 #include "si_startup.inc"
+#include "si_eeprom_irq.inc"
 
 __attribute__((cold)) static void si_completion_owner(struct accu_result *result)
 {

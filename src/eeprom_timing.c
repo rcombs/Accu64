@@ -535,8 +535,11 @@ static void eeprom_quick_write(struct accu_result *result)
 __attribute__((noinline, section(".text.accu64.after_scopes.final.1.eeprom_read"))) static
 void eeprom_read_profile(struct accu_result *result)
 {
-    if (accu_memory_map_argument() == ACCU_SI_STARTUP_SCOPE)
+    const uint32_t argument = accu_memory_map_argument();
+    if (argument == ACCU_SI_STARTUP_SCOPE)
         accu_si_eeprom_read_scope(result);
+    else if (argument == ACCU_SI_EEPROM_IRQ_SCOPE)
+        accu_si_eeprom_irq_scope(result);
     else
         eeprom_read_timing(result);
 }
