@@ -111,6 +111,39 @@ duration brackets for those nine visits lay within 36,777–36,814 Count.
 All 162 scored brackets passed with the original bounds.
 [Full-suite comparison](landing.md#rom-verdicts-and-timing-placement-on-current-main)
 
+### Instruction-cache-stable raw PI IRQ poll
+
+The PI callback dispatcher in the previously failing #1137 layout
+used the same I-cache index as #1443's closing Count path. The
+callback ran between transfers and evicted that line. On the next
+transfer, the positive MI.PI sample incurred the refill before
+the closing timestamp. Moving the Count read into a branch delay
+slot still allowed a cold branch target to stretch the bracket.
+In a matched layout, filling that target reduced all 162 observed
+bracket widths from 39–58 to 17–18 Count.
+
+Revision `d2a1604f` takes both Count reads and the MI.PI sample in
+one aligned, assembler-checked cache line. The closing read
+precedes the branch. With the new loop deliberately linked to the
+callback dispatcher’s I-cache index, #1443 passed startup and three
+scoped reruns. All 162 captured brackets were 17 Count wide and
+met the existing limits. The same poll passed the default, phase,
+audio, and cause profiles on the earlier build at `10d7983`.
+
+The landing ROM, SHA-256
+`9d2186b36c4148e5dbc8b18a68f4a5c72875c194776b11467693736ebd0bb5ac`,
+was built on `3ea5000` using libdragon `e356bf3f56f7`. The original
+NTSC N64 with an Expansion Pak used direct SummerCart64 USB,
+four neutral controllers, and isolated 4 Kbit EEPROM. The cold
+startup batch and warm `ALL` each completed 1,072 rows with 413
+exact matches, 145 timings in bounds, 293 observations, one expected
+fault, and 220 expected skips. Both
+batches passed with zero failures and zero unexpected skips. The
+archive under the tested ROM hash retains the landing USB reports
+and both ROMs. The earlier archive under
+`ad63ee805f6056a797768cb8b1b0b9ac4cb384a5a6e58afedff0af9e14103197`
+retains the branch-placement controls and raw packets.
+
 ### Phase-matched PI publication at offset 192
 
 ROM `1e05d0b90e93d38a5d95e4c6a451845292a36b5511445cc8339ce72470954ce3`
