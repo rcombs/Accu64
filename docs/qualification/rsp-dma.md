@@ -2952,3 +2952,71 @@ The raw packets, linked positions, B3956 input and native receipts
 are in the Accu64Validation archive named by the scored ROM hash.
 
 [Fixture and decoder](../rsp.md#first-cpu-status-after-a-short-dma-break)
+
+## Short-DMA BREAK boundary across VI widths
+
+Two independent 30-second-off direct SummerCart64 NTSC cold boots of ROM
+`b1082ab65385e826e9793e8bf41fdabd04bdd4359a0c475809e1e8b7246b6a35`
+passed all 2,304 SDB2 visits and the four earlier #1508 profiles each.
+The original CPU sampler retains its linked address and instructions.
+Both programs retain their original aligned offer, BREAK and marker PCs.
+The SDB2 snapshots show that the paired VI register states differ only
+in WIDTH. Scanout stays stopped with the vertical window empty.
+
+At both widths, the immediate program reads `0040` at 9 NOPs and
+`0040` or `004F` at 10. The one-store program reaches `004C` in the
+same opening cohort and changes to `0047` in nearby visits. At 18 NOPs
+raw MI.SP is high in 16 of 24 immediate-program samples per width and
+zero of 24 one-store samples. At 19 NOPs it is high in 24 and 8,
+respectively, and at 20 it is high in every sample. All of these reads
+have their own release and observation Count brackets.
+
+All 2,304 reciprocal width pairs have intersecting read brackets at the
+same measured CPU launch label. All raw MI.SP observations agree across
+widths, and 2,295 pairs agree on the recorded STATUS or MI.SP bit overall. The nine
+differences are STATUS observations near an edge. Two are store-program
+first-BROKE reads at the same label that reverse with visit order. The
+pooled hardware first-BROKE positive brackets span +18 to +35 Count,
+and first-MI.SP positives span +15 to +24. Their full last-negative to
+first-positive intervals overlap across widths. These scopes measure
+CPU-visible transitions and leave the internal BREAK issue edge open.
+
+| First HALT+BROKE value `0047` | Width 0 | Width 320 |
+| --- | ---: | ---: |
+| Two hardware boots | 47/48 | 47/48 |
+| Ares 70305656 sealed interpreter | 3/24 | 0/24 |
+| Ares 70305656 sealed JIT | 12/24 | 24/24 |
+| Experimental interpreter | 24/24 | 24/24 |
+| Experimental JIT | 16/24 | 16/24 |
+
+Each interpreter/JIT pair used the same executable and compiled RSP/MI
+objects. The experimental version synchronizes SP/MI reads, caps halted
+short-DMA service and applies the release edge with VI unconfigured.
+Both experimental backends pass the aggregate and settled guards.
+In the JIT trial, all 16 `0047` positive reads per width are outside
+the corresponding hardware positive read brackets on the early side.
+The other eight returns are `0043`. All 24 positive interpreter
+brackets per width intersect hardware. At 16 NOPs both experimental
+backends see raw MI.SP high in 24/24 visits per width, where both
+hardware boots see clear throughout. On that cut the native MI read
+bracket is 4–5 Count wider than matched hardware.
+
+The scout additionally observed a legacy 96-NOP store/BREAK STATUS
+of `0047` at +50 to +64 Count. The settled sample returned `0043` with
+the correct DMA data, cursors and ACK. The legacy and width profiles
+retain late BUSY as telemetry and require idle at the already
+independent settled checkpoint. The raw scout remains archived.
+
+The exporter-only B3956 direct-flow ROM
+`501ec13edaa0b9bf2b3bf36b0ce9723eb4aaecfce7f1749e668e8d9644694e1b`
+and physical packet
+`b7221c114984273dc7df12f36b618eb9a6a1c7a334e8a8a9590926319334c362`
+remain a separate holdout. The packet reproduces all 16 original
+console records. The sham has `0047`, PC `E38`, MI.SP asserted and
+the original DMA tag and cursors.
+
+The Accu64Validation archive named for the scored ROM preserves
+both raw hardware runs, all four original scope holdouts, same-binary
+native replays, and the direct B3956 receipt and packet.
+
+[Fixture and decoder](../rsp.md#short-dma-break-boundary-at-vi-widths-zero-and-320)

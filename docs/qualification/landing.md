@@ -2,6 +2,23 @@
 
 [Qualification overview](../qualification.md) · [Test documentation](../development.md)
 
+## Short-DMA BREAK boundary across VI widths
+
+The scored ROM displays `91b4f07` and has SHA-256
+`b1082ab65385e826e9793e8bf41fdabd04bdd4359a0c475809e1e8b7246b6a35`.
+It uses libdragon `e356bf3f56f7` and an empty build-time exclusion list.
+Direct SummerCart64 used an NTSC Expansion Pak, four neutral ports,
+and the isolated 4 Kbit EEPROM seed.
+
+Cold startup and warm `ALL` each reported 1,082 rows with zero
+failures, unexpected skips or changed verdicts. Two independent cold
+scope runs passed 2,304 SDB2 visits and all four older #1508 scopes
+each. The CPU sample routine and the authored RSP program retain their
+linked instructions. Host checks ran 108 tests with three skips.
+
+[Hardware and ares timing](rsp-dma.md#short-dma-break-boundary-across-vi-widths)
+
+
 ## Read-only EEPROM CPU interrupt delivery
 
 The scored ROM displays `12c9e85` and has SHA-256
