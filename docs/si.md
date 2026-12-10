@@ -1148,6 +1148,42 @@ python3 -B tools/check_si_startup.py 589.bin --reference cold-2/589.bin --json d
 
 [Console qualification](qualification/si.md#startup-si-reset-and-read-only-eeprom)
 
+### CPU interrupt delivery for read-only EEPROM
+
+Use `RUN 589 00000008` and `RAW 589` for the SED1 packet. It
+contains 240 reciprocal STATUS and block-`0x30` READ visits.
+Each visit records WR64B and RD64B independently. Six post-anchor
+NOP delays vary CPU issue phase. The 12,288 and 34,816 Count
+RD64B deadlines are relative to the closing WR64B issue stamp.
+The packet retains the actual launch and both SW brackets.
+
+- The raw arm holds CPU delivery disabled and brackets the last
+  negative and first positive MI.SI reads.
+- The hot arithmetic loop and Count wait each have an ACK-and-return
+  arm with no handler MMIO reads. The general exception vector stamps
+  Count and the handler records Cause, EPC, and both sides of the ACK
+  store. The first instruction after ERET stamps Count before it
+  replays the original EPC. A later stamp records foreground progress.
+- Each loop has a separate ACK-observer arm. It brackets the first
+  MI.SI read returning clear after the ACK. Its foreground time
+  includes the additional observation.
+
+Only SI is enabled in MI_MASK. CP0 timer delivery stays masked,
+and Cause retains any masked pending bits. The scope checks the
+delivered exception, EPC, foreground progress, settled cursor, PIF
+reply and guards, and the same full EEPROM contents before and after.
+The unparameterized #589 row, SIS1 raw deadline scope, and #586/#587
+waits remain independent controls. The CPU resume stamp measures the
+authored exception path. The game kernel and message receive path
+have their own scheduling costs.
+
+```sh
+python3 -B tools/check_si_eeprom_irq.py 589-00000008.bin \
+  --reference cold-2/589-00000008.bin --json compared.json
+```
+
+[Console qualification](qualification/si.md#cpu-irq-delivery-for-read-only-eeprom)
+
 ## Cartridge EEPROM write timing
 
 ID 585 is an on-demand Joybus channel 4 test. It probes EEPROM
