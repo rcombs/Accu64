@@ -179,7 +179,7 @@ static uint32_t measure_burst(volatile struct sustain_trial *s, uint32_t region,
 }
 
 __attribute__((section(".text.accu64.after_timing.cache_refill_sustain")))
-void accu_cache_sustain(struct accu_result *result)
+void accu_cache_sustain_timing(struct accu_result *result)
 {
     if (get_tv_type() != TV_NTSC || get_memory_size() <= ACCU_BASE_RAM_BYTES) {
         accu_skip(result, 1);

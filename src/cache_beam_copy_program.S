@@ -1,0 +1,158 @@
+#include "cache_beam_copy.h"
+
+    .set noreorder
+    .set noat
+    .section .text.accu64.after_timing.cache_beam_copy_program,"ax",@progbits
+    .balign 32
+    .globl accu_cache_beam_copy_work, accu_cache_beam_copy_work_end
+    .globl accu_cache_beam_copy_words, accu_cache_beam_copy_sham
+
+    .macro save_tag address, memory_offset, output
+    cache   0x05,\memory_offset(\address)
+    nop
+    nop
+    nop
+    mfc0    $t2,$28
+    nop
+    sw      $t2,BEAM_COPY_TAGS+\output($s0)
+    .endm
+
+    .ent accu_cache_beam_copy_work
+accu_cache_beam_copy_work:
+    addiu   $sp,$sp,-80
+    sd      $ra,0($sp)
+    sd      $s0,8($sp)
+    sd      $s1,16($sp)
+    sd      $s2,24($sp)
+    sd      $s3,32($sp)
+    sd      $s4,40($sp)
+    sd      $s5,48($sp)
+    sd      $s6,56($sp)
+    sd      $s7,64($sp)
+    sd      $fp,72($sp)
+    move    $s0,$a0
+    lw      $s1,BEAM_COPY_SOURCE($s0)
+    lw      $s2,BEAM_COPY_DEST($s0)
+    lw      $s3,BEAM_COPY_KERNEL($s0)
+    lw      $fp,BEAM_COPY_PCM($s0)
+    lw      $t0,BEAM_COPY_LIB($s0)
+    lw      $t5,BEAM_COPY_TIMEOUT($s0)
+
+    /* Prime the linked library lines in every arm. The build checks the
+       span against the fixed PC of this copied caller and its kernels. */
+    li      $t1,-32
+    and     $t0,$t0,$t1
+    addiu   $t1,$t0,BEAM_COPY_LIB_WARM_BYTES
+1:  cache   0x14,0($t0)
+    addiu   $t0,$t0,32
+    bne     $t0,$t1,1b
+     nop
+
+    li      $t7,0xdfffffff
+    and     $t6,$s2,$t7
+    mfc0    $t0,$28
+    mfc0    $t1,$29
+    save_tag $s1,0,0
+    save_tag $s1,16,4
+    save_tag $t6,0,8
+    save_tag $t6,16,12
+    mtc0    $t0,$28
+    mtc0    $t1,$29
+
+    lui     $a3,0xa440
+    mfc0    $t6,$9
+    lw      $v1,16($a3)
+    move    $s4,$t6
+    li      $t7,BEAM_COPY_AUDIO_LINE
+2:  mfc0    $t0,$9
+    lw      $t1,16($a3)
+    andi    $t2,$t1,0x3fe
+    bne     $t2,$t7,3f
+     andi   $t2,$v1,0x3fe
+    addiu   $t3,$t7,-2
+    beq     $t2,$t3,4f
+     nop
+3:  subu    $t2,$t0,$t6
+    sltu    $t2,$t2,$t5
+    move    $s4,$t0
+    bnez    $t2,2b
+     move   $v1,$t1
+    b       8f
+     move   $v0,$zero
+
+4:  sll     $s7,$v1,16
+    or      $s7,$s7,$t1
+    mfc0    $s5,$9
+    bal     7f
+     nop
+    mfc0    $t2,$9
+    lui     $a2,0xa450
+    li      $a3,BEAM_COPY_PCM_BYTES
+    mfc0    $t3,$9
+    sw      $fp,0($a2)
+    sw      $a3,4($a2)
+    sync
+    mfc0    $t4,$9
+
+    /* Export the register observations after the AI stores. */
+    srl     $t5,$s7,16
+    andi    $t6,$s7,0xffff
+    sw      $s4,BEAM_COPY_VALUES($s0)
+    sw      $s5,BEAM_COPY_VALUES+4($s0)
+    sw      $t5,BEAM_COPY_VALUES+8($s0)
+    sw      $t6,BEAM_COPY_VALUES+12($s0)
+    sw      $s6,BEAM_COPY_BEFORE($s0)
+    sw      $t0,BEAM_COPY_AFTER($s0)
+    sw      $t1,BEAM_COPY_LEAVE($s0)
+    sw      $t2,BEAM_COPY_RESUME($s0)
+    sw      $t3,BEAM_COPY_SUBMIT($s0)
+    sw      $t4,BEAM_COPY_SUBMITTED($s0)
+    b       8f
+     li     $v0,1
+
+7:  sw      $s4,0($s1)
+    sw      $s5,4($s1)
+    sw      $v1,8($s1)
+    sw      $t1,12($s1)
+    move    $a0,$s2
+    move    $a1,$s1
+    move    $t9,$s3
+    move    $s3,$ra
+    mfc0    $s6,$9
+    jalr    $t9
+     li     $a2,16
+    mfc0    $t0,$9
+    jr      $s3
+     mfc0   $t1,$9
+
+8:  ld      $ra,0($sp)
+    ld      $s0,8($sp)
+    ld      $s1,16($sp)
+    ld      $s2,24($sp)
+    ld      $s3,32($sp)
+    ld      $s4,40($sp)
+    ld      $s5,48($sp)
+    ld      $s6,56($sp)
+    ld      $s7,64($sp)
+    ld      $fp,72($sp)
+    jr      $ra
+     addiu  $sp,$sp,80
+    .end accu_cache_beam_copy_work
+
+    .balign 32
+accu_cache_beam_copy_words:
+    lw      $t0,0($a1)
+    lw      $t1,4($a1)
+    lw      $t2,8($a1)
+    lw      $t3,12($a1)
+    sw      $t0,0($a0)
+    sw      $t1,4($a0)
+    sw      $t2,8($a0)
+    jr      $ra
+     sw     $t3,12($a0)
+
+    .balign 32
+accu_cache_beam_copy_sham:
+    jr      $ra
+     nop
+accu_cache_beam_copy_work_end:

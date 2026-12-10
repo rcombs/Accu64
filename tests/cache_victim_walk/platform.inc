@@ -1,4 +1,9 @@
-static void devices(volatile uint32_t out[DEVICES])
+#ifndef CACHE_PROBE_PLATFORM
+#define CACHE_PROBE_PLATFORM(name)
+#define CACHE_PROBE_PLATFORM_LOCAL
+#endif
+
+static CACHE_PROBE_PLATFORM(devices) void devices(volatile uint32_t out[DEVICES])
 {
     static volatile const uint32_t *const regs[DEVICES] = {
         (void *)0xa4040010u, (void *)0xa410000cu, (void *)0xa4600010u, (void *)0xa4800018u,
@@ -7,12 +12,12 @@ static void devices(volatile uint32_t out[DEVICES])
         out[i] = *regs[i];
 }
 
-static bool quiet(const volatile uint32_t d[DEVICES])
+static CACHE_PROBE_PLATFORM(quiet) bool quiet(const volatile uint32_t d[DEVICES])
 {
     return (d[SP] & 0xd) == 1 && !(d[DP] & 0x742) && !((d[PI] | d[SI]) & 3);
 }
 
-static bool wait_line(unsigned line)
+static CACHE_PROBE_PLATFORM(wait_line) bool wait_line(unsigned line)
 {
     const uint32_t start = TICKS_READ();
     do {
@@ -22,7 +27,7 @@ static bool wait_line(unsigned line)
     return false;
 }
 
-static bool configure_video(volatile struct packet *r)
+static CACHE_PROBE_PLATFORM(video_setup) bool configure_video(volatile struct packet *r)
 {
     const uint32_t mode[VI_REGS] = {
         VI_MODE, r->scan, 320, 1023, 0, 0x03e52239, 525, 3093,
@@ -44,7 +49,7 @@ static bool configure_video(volatile struct packet *r)
     return true;
 }
 
-static bool video_aperture(bool visible)
+static CACHE_PROBE_PLATFORM(video_aperture) bool video_aperture(bool visible)
 {
     if (!wait_line(522))
         return false;
@@ -53,7 +58,7 @@ static bool video_aperture(bool visible)
     return wait_line(0) && wait_line(522) && vi[9] == (visible ? H_VISIBLE : 0);
 }
 
-static bool beam_edge(volatile struct edge *edge, unsigned line)
+static CACHE_PROBE_PLATFORM(beam_edge) bool beam_edge(volatile struct edge *edge, unsigned line)
 {
     const uint32_t start = TICKS_READ();
     uint32_t previous_time = start, previous = vi[4];
@@ -69,7 +74,7 @@ static bool beam_edge(volatile struct edge *edge, unsigned line)
     return false;
 }
 
-static bool drain_audio(void)
+static CACHE_PROBE_PLATFORM(drain_audio) bool drain_audio(void)
 {
     const uint32_t start = TICKS_READ();
     uint32_t idle_since = start;
@@ -83,7 +88,7 @@ static bool drain_audio(void)
     return false;
 }
 
-static struct sound sample(void)
+static CACHE_PROBE_PLATFORM(sample) struct sound sample(void)
 {
     struct sound s;
     s.count.lo = TICKS_READ();
@@ -95,3 +100,8 @@ static struct sound sample(void)
     s.count.hi = TICKS_READ();
     return s;
 }
+
+#ifdef CACHE_PROBE_PLATFORM_LOCAL
+#undef CACHE_PROBE_PLATFORM_LOCAL
+#undef CACHE_PROBE_PLATFORM
+#endif

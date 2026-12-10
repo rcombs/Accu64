@@ -63,6 +63,7 @@ late_test_objects += build/rdp_second_yield_events.o build/fixture_rdp_second_yi
 late_test_objects += build/rsp_foreground.o build/fixture_rsp_foreground.o
 late_test_objects += build/rdp_second_yield_cadence.o build/rdp_publication_cadence_poll.o
 late_test_objects += build/rdp_raster_service.o build/rdp_raster_service_poll.o
+late_test_objects += build/cache_beam_copy.o build/cache_beam_copy_program.o
 objects := $(filter-out $(late_test_objects),$(objects)) $(late_test_objects)
 
 build/fixture_sp_cpu_issuer.o build/icache_redirect_collision_program.o: src/sp_cpu_issuer_body.inc

@@ -46,6 +46,9 @@ SECTIONS {
     accu_cache_spacing_destination = ACCU_SCRATCH_BASE + ACCU_CACHE_SPACING_CODE_OFFSET;
     ASSERT(accu_cache_sustain_spacing_work_end - accu_cache_sustain_spacing_work <= ACCU_CACHE_SPACING_CODE_BYTES,
            "Dirty-prefix timing body exceeds its fixed scratch code view")
+    accu_cache_beam_copy_destination = ACCU_SCRATCH_BASE + ACCU_BEAM_COPY_CODE_OFFSET;
+    ASSERT(accu_cache_beam_copy_work_end - accu_cache_beam_copy_work <= ACCU_BEAM_COPY_CODE_BYTES,
+           "Beam snapshot timing body exceeds its fixed scratch code view")
     ASSERT(ACCU_OVERLAY_BASE + ACCU_OVERLAY_BYTES <= accu_original_opaque,
            "Accu64 test overlay window overlaps the original opaque fixture")
     ASSERT(ADDR(.accu64_resident) + SIZEOF(.accu64_resident) <= ADDR(.accu64_scratch),

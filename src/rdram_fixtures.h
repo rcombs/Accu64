@@ -13,6 +13,8 @@
 #define ACCU_INDEX_SPACING_RUNNER_OFFSET 0x1c000
 #define ACCU_CACHE_SPACING_CODE_OFFSET 0x39000
 #define ACCU_CACHE_SPACING_CODE_BYTES 0x400
+#define ACCU_BEAM_COPY_CODE_OFFSET 0x3a000
+#define ACCU_BEAM_COPY_CODE_BYTES 0x400
 
 #ifndef __ASSEMBLER__
 #include "icache_redirect_collision_layout.h"
@@ -65,6 +67,10 @@ enum {
     ACCU_cache_probe_code_OFFSET = 0x38000, ACCU_cache_probe_code_BYTES = 0x400,
     ACCU_cache_spacing_code_OFFSET = ACCU_CACHE_SPACING_CODE_OFFSET,
     ACCU_cache_spacing_code_BYTES = ACCU_CACHE_SPACING_CODE_BYTES,
+    ACCU_beam_copy_code_OFFSET = ACCU_BEAM_COPY_CODE_OFFSET,
+    ACCU_beam_copy_code_BYTES = ACCU_BEAM_COPY_CODE_BYTES,
+    ACCU_beam_copy_source_OFFSET = 0x3a500, ACCU_beam_copy_source_BYTES = 32,
+    ACCU_beam_copy_dest_OFFSET = 0x3a700, ACCU_beam_copy_dest_BYTES = 32,
     ACCU_fill4_OFFSET = 0, ACCU_fill4_BYTES = 0x9b000,
 };
 ACCU_SCRATCH_CHECK(redirect_body, (COLLISION_BODY_BYTES + 31) & ~31, 32);
@@ -86,6 +92,9 @@ ACCU_SCRATCH_CHECK(cache_probe_pcm, 640, 0x2000);
 ACCU_SCRATCH_CHECK(cache_probe_arena, 0x8000, 0x4000);
 ACCU_SCRATCH_CHECK(cache_probe_code, 0x400, 32);
 ACCU_SCRATCH_CHECK(cache_spacing_code, 0x400, 32);
+ACCU_SCRATCH_CHECK(beam_copy_code, 0x400, 32);
+ACCU_SCRATCH_CHECK(beam_copy_source, 32, 32);
+ACCU_SCRATCH_CHECK(beam_copy_dest, 32, 32);
 ACCU_SCRATCH_CHECK(probe_packet, 0x40000, 16);
 ACCU_SCRATCH_BEFORE(cache_probe_scan, cache_probe_pcm);
 ACCU_SCRATCH_BEFORE(cache_probe_pcm, cache_probe_arena);
@@ -93,6 +102,10 @@ ACCU_SCRATCH_BEFORE(cache_probe_arena, cache_probe_code);
 ACCU_SCRATCH_BEFORE(cache_probe_code, probe_packet);
 ACCU_SCRATCH_BEFORE(cache_probe_code, cache_spacing_code);
 ACCU_SCRATCH_BEFORE(cache_spacing_code, probe_packet);
+ACCU_SCRATCH_BEFORE(cache_spacing_code, beam_copy_code);
+ACCU_SCRATCH_BEFORE(beam_copy_code, beam_copy_source);
+ACCU_SCRATCH_BEFORE(beam_copy_source, beam_copy_dest);
+ACCU_SCRATCH_BEFORE(beam_copy_dest, probe_packet);
 ACCU_SCRATCH_BEFORE(fill4, probe_packet);
 
 /* Contention profiles. */
