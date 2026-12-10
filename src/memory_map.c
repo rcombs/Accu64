@@ -4,6 +4,7 @@
 #include "probe_capture.h"
 #include "rdram_fixtures.h"
 #include "rdp_test.h"
+#include "sp_dma_response.h"
 
 #include <inttypes.h>
 #include <libdragon.h>
@@ -126,9 +127,18 @@ static inline bool index_spacing_profile(uint32_t address)
     return index <= ACCU_INDEX_SPACING_PUBLICATION_MODE - ACCU_INDEX_SPACING_PHASE_MODE;
 }
 
+static inline bool rdp_offers_profile(uint32_t address)
+{
+    uint32_t index = address - ACCU_RDP_OFFERS_WIDE;
+    /* Keep the unsigned range check in two instructions to preserve resident layout. */
+    __asm__ ("" : "+r"(index));
+    return index <= ACCU_RDP_OFFERS_LONG_BOTH_NEAR - ACCU_RDP_OFFERS_WIDE;
+}
+
 bool accu_memory_map_select(unsigned id, uint32_t address)
 {
     if (!address ||
+        (id == ACCU_SP_DMA_RESPONSE && address == RESPONSE_ADDRESS_SPACING) ||
         (id == CACHE_VICTIM_SHORT && address == ACCU_CACHE_SUSTAIN_PROFILE) ||
         (id == ACCU_INDEX_SPACING_ID && index_spacing_profile(address)) ||
         (id == ACCU_DCACHE_ZERO_FIRST_STORE && address == ACCU_KSEG1_DWELL_MODE) ||
@@ -137,7 +147,7 @@ bool accu_memory_map_select(unsigned id, uint32_t address)
         (id == ACCU_RDP_SECOND_YIELD_PUBLICATION && address == ACCU_RDP_PUBLICATION_CADENCE) ||
         (id == RI_BANK_WITNESS && address == RI_BANK_PROGRESS_PROFILE) ||
         (id == ACCU_REFILL_STREAM && address == ACCU_REFILL_REFRESH_SCOPE) ||
-        (id == ACCU_RDP_RSP_OFFERS && address >= ACCU_RDP_OFFERS_WIDE && address <= ACCU_RDP_OFFERS_LONG_BOTH_NEAR)) {
+        (id == ACCU_RDP_RSP_OFFERS && rdp_offers_profile(address))) {
         selected_address = address;
         return true;
     }

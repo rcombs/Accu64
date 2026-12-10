@@ -21,6 +21,11 @@ SOURCE, DESTINATION, GUARD = 0x1e0000, 0x380, 0xa2df90c4
 OPCODES = (0, 0x400f3000, 0x400f0000, 0x400f0800, 0x400f1000, 0x8c0f0380)
 ADDRESSES = (0, 0xa4040018, 0xa4040000, 0xa4040004, 0xa4040008, 0xa4000380)
 DEVICES = "vi_control h_start v_start beam ai_len ai_status dpc pi si mi".split()
+ADDRESS_HEADER = struct.Struct(">4s80I")
+ADDRESS_ROW = struct.Struct(">35I")
+ADDRESS_CASES = tuple((gap, obs) for gap in range(5) for obs in (1, 3, 4)) + ((12, 5), (16, 5), (24, 5), (12, 0))
+ADDRESS_MODES = ("adjacent", "spaced")
+VIDEO_MODES = ("disabled", "blank")
 
 
 def tag(i):
@@ -118,28 +123,127 @@ def distributions(rows):
                    values=[dict(value=x, visits=n) for x, n in sorted(counter.items())])
 
 
+def address_values(observer, gap, spaced, blank):
+    primer = spaced and gap == 0
+    retired = gap >= 4
+    if observer == "dram":
+        return (SOURCE + 0x88 if primer else SOURCE + 8 if retired else SOURCE,)
+    if observer == "rd_len":
+        return (0xff8 if primer or retired else 0,)
+    if observer == "data" and blank and gap == 16:
+        return (GUARD, tag(0))
+    return expected_sample(8, False, gap, observer)
+
+
+def decode_address(raw):
+    cells = len(ADDRESS_CASES) * len(ADDRESS_MODES)
+    total = 2 * len(VIDEO_MODES) * cells
+    if len(raw) != ADDRESS_HEADER.size + total * ADDRESS_ROW.size:
+        raise ValueError(f"Invalid address spacing packet size {len(raw)}")
+    (magic, version, ready, failed, completed, source, destination,
+     early_pc, late_pc, offer_pc, sample_pc, end_pc, release_age, *devices) = ADDRESS_HEADER.unpack_from(raw)
+    if (magic, version, ready, source, destination, early_pc, late_pc, offer_pc, sample_pc, end_pc) != (
+            b"SDA1", 1, 1, SOURCE, DESTINATION, 20, 1096, 1100, 1104, 1372):
+        raise ValueError("Invalid address spacing header or RSP layout")
+    errors = []
+    if failed or completed != total:
+        errors.append(f"Guest mask {failed:#x}, {completed}/{total} arms")
+    video = [devices[0:14], devices[14:28]]
+    before = [dict(zip(DEVICES, devices[i:i + 10], strict=True)) for i in (28, 38)]
+    after = [dict(zip(DEVICES, devices[i:i + 10], strict=True)) for i in (48, 58)]
+    for i, (vis, pre, post) in enumerate(zip(video, before, after, strict=True)):
+        expected_vi = (0x13016 if i else 0, 0, 0x002501ff if i else 0x03ff0000)
+        if (vis[0], vis[9], vis[10]) != expected_vi or vis[1:4] != [0x1a0000, 320, 1023]:
+            errors.append(f"{VIDEO_MODES[i]}: VI setup {vis}")
+        for device in (pre, post):
+            if ((device["vi_control"], device["h_start"], device["v_start"]) != expected_vi
+                    or device["ai_len"] or device["ai_status"] & 0xc0000000
+                    or device["dpc"] & 0x742 or (device["pi"] | device["si"]) & 3 or device["mi"] & 1):
+                errors.append(f"{VIDEO_MODES[i]}: Device guards {device}")
+
+    rows = {}
+    for index, words in enumerate(ADDRESS_ROW.iter_unpack(raw[ADDRESS_HEADER.size:])):
+        group, arm = divmod(index, len(ADDRESS_CASES))
+        visit, video_index = divmod(group // 2, 2)
+        spacing = group % 2
+        expected_sequence = visit * 2 * cells + (2 * cells - video_index * cells - arm * 2 - spacing
+                                                if visit else video_index * cells + arm * 2 + spacing + 1)
+        (sequence, guest, mode, gap, observer, opcode, issue_lo, issue_hi, read_lo, read_hi, sample,
+         raw_mi, status, mem, dram, rd_len, wr_len, ack, pc, *tail) = words
+        payload = tail[:12]
+        guard, beam, anchor_lo, anchor_hi = tail[12:]
+        slots, obs = ADDRESS_CASES[arm]
+        name = OBSERVERS[obs]
+        key = (visit, VIDEO_MODES[video_index], ADDRESS_MODES[spacing], slots, name)
+        if guest or (sequence, mode, gap, observer, opcode) != (expected_sequence, spacing, slots, obs, OPCODES[obs]):
+            errors.append(f"{key}: row order, observer or guest mask {guest:#x}")
+        if (status & 0xf, raw_mi & 1, ack & 1, pc) != (3, 1, 0, end_pc):
+            errors.append(f"{key}: stopped SP and ACK")
+        if (mem, dram, rd_len, wr_len) != (DESTINATION + 8, SOURCE + 8, 0xff8, 0xff8):
+            errors.append(f"{key}: terminal SP cursors")
+        if guard or payload != [tag(0), tag(1)] + [GUARD] * 10:
+            errors.append(f"{key}: terminal data or guards")
+        age = [delta(issue_lo, anchor_hi), delta(issue_hi, anchor_lo)]
+        if not (0 < delta(issue_hi, issue_lo) < 512 and release_age <= age[0] < release_age + 16):
+            errors.append(f"{key}: release bracket {age}")
+        if (video_index and (beam & 0x3fe != 192 or not 0 < delta(anchor_hi, anchor_lo) < 160)
+                or not video_index and anchor_lo != anchor_hi or read_lo or read_hi):
+            errors.append(f"{key}: launch anchor or RSP observer")
+        accepted = address_values(name, slots, spacing, video_index)
+        if sample not in accepted:
+            errors.append(f"{key}: sampled {sample:#x}, expected {accepted}")
+        row = dict(visit=visit, video=key[1], spacing=key[2], gap=slots, observer=name,
+                   sequence=sequence, guest=guest, opcode=opcode, pc=sample_pc + 4 * slots, value=sample,
+                   anchor=[anchor_lo, anchor_hi], issue=[issue_lo, issue_hi], response=age, beam=beam,
+                   sp=[status, mem, dram, rd_len, wr_len, pc], raw_mi=[raw_mi, ack],
+                   payload=payload, guard_errors=guard)
+        rows[key] = row
+    return dict(sha256=sha256(raw).hexdigest(), source=source, destination=destination, early_pc=early_pc,
+                late_pc=late_pc, offer_pc=offer_pc, sample_pc=sample_pc, end_pc=end_pc, release_age=release_age,
+                video=video, devices=[before, after], completed=completed, errors=errors, rows=rows)
+
+
+def signed_difference(lhs, rhs):
+    return [lhs[0] - rhs[1], lhs[1] - rhs[0]]
+
+
+def spacing_pairs(rows):
+    for (visit, video, mode, gap, name), adjacent in rows.items():
+        if mode != "adjacent":
+            continue
+        spaced = rows[visit, video, "spaced", gap, name]
+        age = signed_difference(spaced["response"], adjacent["response"])
+        yield dict(visit=visit, video=video, gap=gap, observer=name, adjacent=adjacent["value"],
+                   spaced=spaced["value"], release_delta=age, shared_aperture=age[0] <= 0 <= age[1])
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("packet", type=Path)
     p.add_argument("--reference", type=Path, action="append", default=[])
     args = p.parse_args()
-    report = decode(args.packet.read_bytes())
+    raw = args.packet.read_bytes()
+    is_spacing = raw.startswith(b"SDA1")
+    decoder = decode_address if is_spacing else decode
+    report = decoder(raw)
     rows = report["rows"]
     comparisons = []
     for path in args.reference:
-        ref = decode(path.read_bytes())
+        ref = decoder(path.read_bytes())
         cuts = []
         for key, row in rows.items():
             control = ref["rows"][key]
             if row["value"] != control["value"] or row["response"] != control["response"]:
                 signed = None
                 if row["response"] and control["response"]:
-                    lo, hi = row["response"]
-                    ref_lo, ref_hi = control["response"]
-                    signed = [lo - ref_hi, hi - ref_lo]
+                    signed = signed_difference(row["response"], control["response"])
                 cuts.append(dict(key=key, tested=row["value"], reference=control["value"], signed_count=signed))
         comparisons.append(dict(sha256=ref["sha256"], errors=ref["errors"], changed_cuts=cuts))
-    report.update(rows=list(rows.values()), distributions=list(distributions(rows)), comparisons=comparisons)
+    if is_spacing:
+        report["pairs"] = list(spacing_pairs(rows))
+    else:
+        report["distributions"] = list(distributions(rows))
+    report.update(rows=list(rows.values()), comparisons=comparisons)
     print(json.dumps(report, indent=2))
     return bool(report["errors"] or any(r["errors"] for r in comparisons))
 

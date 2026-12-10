@@ -1,4 +1,5 @@
 #include "sp_dma_response.h"
+#include "dcache_index_rsp_layout.h"
 
     .set noreorder
     .section .rodata.sp_dma_response,"a",@progbits
@@ -70,3 +71,80 @@ accu_sp_dma_response_cpu:
     .org accu_sp_dma_response_cpu + 0x120, 0
 .Lcpu_end:
     .end accu_sp_dma_response_cpu
+
+    .section .rodata.accu64.after_timing.sp_response_address,"a",@progbits
+    .balign 16
+    .globl sp_response_address,sp_response_address_early,sp_response_address_offer
+    .globl sp_response_address_slots,sp_response_address_end
+sp_response_address:
+    lw      $8,0($zero)
+    lw      $9,4($zero)
+    ori     $10,$zero,RESPONSE_DESTINATION
+    ori     $15,$zero,RESPONSE_SHAM_VALUE
+    mtc0    $10,$0
+sp_response_address_early:
+    mtc0    $8,$1
+    /* At delay 88, #1468 executes five setup slots and 88 three-slot
+       loop iterations between its address write and its offer. */
+    .rept RESPONSE_ADDRESS_GAP - 1
+    nop
+    .endr
+    nop                         /* Adjacent arm moves the address write here. */
+sp_response_address_offer:
+    mtc0    $9,$2
+sp_response_address_slots:
+    .rept RESPONSE_MAX_GAP + 1
+    nop
+    .endr
+    sw      $15,8($zero)
+    break
+     nop
+sp_response_address_end:
+
+    .section .text.accu64.after_timing.sp_response_address_release,"ax",@progbits
+    .balign 32
+    .globl accu_sp_response_warm_release
+    .ent accu_sp_response_warm_release
+accu_sp_response_warm_release:
+    /* Fill the release body before taking the Count or VI anchor. */
+    la      $t0,accu_sp_response_release
+    la      $t1,.Lrelease_end
+1:  cache   0x14,0($t0)
+    addiu   $t0,$t0,32
+    bne     $t0,$t1,1b
+     nop
+    jr      $ra
+     sync
+    .end accu_sp_response_warm_release
+
+    .balign 32
+    .globl accu_sp_response_release
+    .ent accu_sp_response_release
+accu_sp_response_release:
+    /* a0 = release deadline, a1 = stamp. Hold both endpoints in
+       registers until the RSP has stopped. */
+    lui     $t0,0xa404
+    ori     $t1,$zero,INDEX_RSP_RELEASE
+    b       .Lrelease
+     nop
+    .balign 32
+.Lrelease:
+    mfc0    $t2,$9
+    subu    $t3,$t2,$a0
+    bltz    $t3,.Lrelease
+     nop
+    mfc0    $t4,$9
+    sw      $t1,16($t0)
+    sync
+    mfc0    $t5,$9
+2:  mfc0    $t2,$9
+    subu    $t3,$t2,$t5
+    sltiu   $t3,$t3,RESPONSE_FINISH_WAIT
+    bnez    $t3,2b
+     nop
+    sw      $t4,RESPONSE_ISSUE_LO($a1)
+    jr      $ra
+     sw     $t5,RESPONSE_ISSUE_HI($a1)
+    .balign 32
+.Lrelease_end:
+    .end accu_sp_response_release
