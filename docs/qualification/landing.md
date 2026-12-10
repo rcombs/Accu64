@@ -132,6 +132,52 @@ The RDP overlay comparison limits changed bytes to the original
 
 [Hardware and reference timing](memory.md#dirty-prefix-spacing)
 
+## Beam snapshot copy and AI handoff
+
+The scored ROM displays `68488ab` and contains the copy profile from
+`7bbf3ab` and the reciprocal timing check from `2606881`. It uses
+pinned libdragon `e356bf3f56f7` and an empty build-time exclusion list.
+Its SHA-256 and archive key are
+`9d2e86ea207b324c0887022453ef89f4aaea1ffd0b17be563286944e2cea2ed9`.
+The original NTSC N64 used an Expansion Pak, direct SummerCart64
+boot, four neutral ports at the 900-cycle receiver setting and an
+isolated 4 Kbit EEPROM.
+
+The beam-copy-only build retains the original sustained C sampler
+byte for byte. The scored build retains all six existing copied
+cache bodies at their measured scratch addresses. All other overlays
+match byte for byte. The build checks the new copied caller and the
+warmed SDK copy instructions for disjoint I-cache indices.
+
+The first integrated gate exposed one 37-Count seventh refill in
+the older spaced profile. Exact `main` reproduced this family of
+misses at 29, 31 and 35 Count in three of twelve scoped repetitions.
+The eighth refill returned in 24 Count in each miss, and the primary
+and next-demand gates held. The revised grade accepts the observed
+isolated seventh delay only with an ordinary eighth refill and an
+ordinary seventh refill in the reciprocal phase sweep. It requires
+the same arm geometry, recent or aged class, overlapping measured
+beam phase and equal sampled AI_LEN. The raw packet keeps the PCM
+ages for separate comparisons. The final cold boot exercised the
+new check on a 29-Count delay and matched the result row.
+
+The first full sweep of the final ROM reported #558's port-2
+no-response flag in trial 5 of the cold batch. The receiver decoded
+and sent 16 resets on that port and 17 on ports 3 and 4.
+Every later batch in that boot passed #558. All four post-suite
+#1362 profiles passed. The linked SI overlay and its grade are
+byte-identical to `main`. The same-lease `main` baseline passed all
+six batches. A separate cold boot of the unchanged scored ROM passed
+all 1,074 rows in each of six batches with no changed verdicts. Its
+post-suite version 4, 7, 8 and 9 scopes passed 1,152, 240, 160 and 72
+arms, respectively. The host suite ran 103 tests with three skips.
+
+The post-suite version 7 and 8 captures both preserve the medians
+from the preceding `main` qualification of 132 and 84 Count from
+the line-104 closing stamp to the first AI submission stamp.
+
+[Hardware and reference timing](memory.md#beam-snapshot-copy-before-ai-submission)
+
 ## Terminal raster read cadence and placement
 
 The candidate retained the 8,440 original #1510 overlay bytes from

@@ -1774,6 +1774,80 @@ disjoint-index copy remain independent comparisons.
 
 [Fixture and decoder](../memory.md#dirty-prefix-spacing)
 
+##### Beam snapshot copy before AI submission
+
+The version 9 scope uses direct SummerCart64 on an NTSC N64 with the
+Expansion Pak, four neutral controller ports and a dedicated 4 Kbit
+EEPROM. Both standalone cold scopes and the post-suite scope passed
+all 72 arms on the beam-copy-only ROM
+`f62efb5e9c58c552c1f63472fbbcef1243f2102f1b9b3aa303c62ec6440300c4`.
+The cold packets are
+`f09c248aaf02560041260a6e321e0c0b17badc0df10109d6d5a0649c52023922`
+and `9e1c65cf7a68ee29106645336d5a7efd6f10e271c6b34b631424a81e34ea658e`.
+The post-suite packet is
+`d567b92560127a954063997aeaaa507ac8d6e42e0f0d2ebef1a18541e707cf1c`.
+The final scored ROM and archive key are
+`9d2e86ea207b324c0887022453ef89f4aaea1ffd0b17be563286944e2cea2ed9`.
+Its cold scope passed all 72 arms in packet
+`2cc60496f7dde82ffdf8c251939ece62aa434f2aed5a54bb4c49e6eaf3dcc025`.
+The first post-suite scope of that ROM also passed all 72 arms in
+packet `3dd14006f81aca78e4d7241811c65e7868944bf563aa6ded8ba3199d76009158`.
+The separate full-gate repeat also passed the scope in packet
+`cdbae9215c5588c54205ab9370b4bd39bb53158ace60e488afc6f557dfa5e452`.
+
+The copied caller starts at `801DA000`, the cached source at
+`801DA500` and the destination at `801DA700` or its uncached alias.
+The shifted destination starts four bytes later. The first scout
+found valid unrelated tags in some intended cold indices. Indexed
+writeback and invalidation now establish empty indices before the
+timed path, and the guest retains both tags for each view. The linked
+proof retains all six earlier copied blobs and the 616-byte beam-copy
+body across the two ROMs.
+
+The snapshot-stage interval runs from the closing line-104 timestamp
+to the stamp immediately before the copy call. It includes the four
+cached stores and common call preparation. The caller-return interval
+uses the helper's last instruction and the caller's first instruction.
+The AI submission interval starts after the caller return and retains
+the two MMIO stores and SYNC separately from the copy timing.
+
+For the cold source and shifted uncached destination, the
+physical scopes returned the following Count intervals.
+
+| Operation | Snapshot stage | Copy-call bracket | Before AI submit | AI submit |
+| --- | ---: | ---: | ---: | ---: |
+| Return-only sham | 63–70 | 2–3 | 68–76 | 2 |
+| Four word transfers | 63–70 | 6 | 72–79 | 6–7 |
+| SDK memcpy | 63–70 | 23–24 | 89–97 | 2 |
+
+The resident source stages in 7 Count. The same uncached destination
+uses 23–24 Count for the shifted SDK copy, with the cold or resident
+source. The return itself takes 0–1 Count. With a resident source and
+an invalid cached destination, the first scope's SDK copy takes
+62 Count at an aligned destination and 81 at the shifted destination.
+The raw comparisons include the warmed destination and neighboring
+word guards.
+
+Under lock
+`682ee47bed2d9e463396de5225e210a048b33f9012a9aee3aeb55d68116d79d4`,
+selected ares `7953c7d` stages the empty source in 26 Count and selected
+Mupen `798753aa` does so in 30–31. The detached Mupen AI-prefetch and
+VI_CURRENT options give 448 bytes at the later observation and a
+32-Count launch bracket. The selected Mupen reports 456 bytes and
+10 Count. The hardware opening is 448 bytes and its first launch
+brackets are 33–35 Count. Both emulator stacks retain the resident
+source's 7-Count stage. All 72 native visits pass the data and device
+checks. The cold stage is outside the physical timing band in each
+native replay.
+
+The shifted uncached SDK copy itself takes 23–24 Count on the
+emulators. The reduced workload locates the shortfall before the
+copy and retains the remaining AI and phase differences in separate
+intervals. The original stack record and SDK call in the version 7
+cartridge retain their own timing observations.
+
+[Fixture and decoder](../memory.md#beam-snapshot-copy-before-ai-submission)
+
 
 ## Dirty victims with two intervening walker loads
 
