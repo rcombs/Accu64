@@ -498,6 +498,53 @@ an aligned edge for the disable control.
 - Selected Mupen v24 exact-ROM RAM packet SHA-256 `f1e8336aa6d4e0d5bdef94b40247b80ecae1078c755d632290d11a10bf462e7c`.
 - Selected ares v17 exact-ROM RAM packet SHA-256 `53d4b49ac6620db123ac3be5f0e8b3cc669796a0c87a44ad0c9d82b5c980caa1`.
 
+### Launch-matched 512-edge RI progress
+
+Two direct SummerCart64 cold boots of
+`2d84f7ada4078f14b9c14afbea4ed9c0f67e5d116a6bc536ec60c8081de581e0`
+completed every 32-edge and 512-edge visit. The NTSC N64 used an
+Expansion Pak, four neutral controllers, and a dedicated 4 Kbit
+EEPROM. The relay-command off intervals were 30.733 and 30.679 seconds.
+The scopes used H_SYNC 1023, blank H_START, an empty vertical window,
+and a stopped VI after crossing the field boundary. Refresh remained
+enabled. All long pairs intersected in both park-relative and
+line-two-relative launch age.
+
+| Long observer | Count to edge 512 | Observed edges by 656,250 Count | Two-line gaps in first 32 edges | Two-line gaps in last 32 edges |
+| --- | ---: | ---: | ---: | ---: |
+| #1230-style bracketed | 715,972–720,940 | 464–467 | 15 | 12 |
+| #799-style post-only | 617,364–620,361 | 512 | 7 | 7 |
+
+The bracketed observer took 95,614–103,576 more Count in the four
+long pairs. The short reciprocal visits with common park and
+line-two apertures took 4,897–4,975 more Count with the bracketed
+observer. The first short visits intersected relative to park
+and had distinct line-two-relative apertures. Earlier cold
+captures of `956b661b…` observed 464–470 edges by the deadline,
+with multi-line gaps in the early and late long windows. These
+traces show that the gaps persist and that the long observed
+rate depends on the polling body. The electrical source of the
+gap and the relationship to the addressed REF_ROW remain open.
+
+The staged ares clean-refill bundle `629d3d4` under lock
+`6515ba671133` ran the exact scope with one re-linked executable
+in all three modes.
+
+| Diagnostic option | Bracketed edges at the #799 deadline | Post-only edges at the #799 deadline | Scoped score |
+| --- | ---: | ---: | --- |
+| Off | 0 | 0 | `0x04`, no-edge timeout |
+| Every line | 512 | 512 | `0x60`, early/late gap and horizon checks |
+| Skip every third short-line opportunity | 444 | 444 | `0x20`, post-only horizon check |
+
+With the option off, the no-edge stop was 9,382–9,388 Count.
+The every-line option reached edge 512 in about 504,100 Count,
+with only one-line gaps. The skip-third option reached edge 512
+in about 755,500 Count in both bodies. The raw packets preserve
+all observed edges, periodic checkpoints, and both deadline and
+stop information.
+
+[Fixture and decoder](../refresh.md#long-refresh-bank-progress-scope) · [Landing and archive](landing.md#long-ri-bank-progress-and-1023-raster-tail-guard)
+
 ## Integrated refresh calibration and base-RAM operation
 
 Source `13dcb0d`, based on main `799e882`, was checked on the NTSC N64,

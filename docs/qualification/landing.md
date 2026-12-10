@@ -2,6 +2,43 @@
 
 [Qualification overview](../qualification.md) · [Test documentation](../development.md)
 
+## Long RI bank progress and #1023 raster-tail guard
+
+The comparison used main `2ebbb69`, libdragon `e356bf3f56f7`,
+direct NTSC SummerCart64, Expansion Pak, four neutral controller
+ports, the verified 900-cycle receiver and the same isolated
+4 Kbit EEPROM.
+
+| ROM | SHA-256 |
+| --- | --- |
+| Rebuilt main | `f827fe47670e0b1a30c20f6d8a85d67f7bec47bb878e2240244145481cff6ec5` |
+| First launch-matched scope and pre-repair gate | `956b661b168c27ff546e0824a7135de625a33ca84cd549467907422d8933d366` |
+| Repaired gate and capture archive | `2d84f7ada4078f14b9c14afbea4ed9c0f67e5d116a6bc536ec60c8081de581e0` |
+
+The new scope and #1023 share the memory overlay. The #1023
+MMIO sampler moved in that overlay while its resident timed
+CPU loops kept their addresses. All three pre-repair shuffles
+found the same active-window guard failure. In the first
+CPU-parked visit the SP was busy, DPC CURRENT had reached END,
+DPC status was `060`, and raw MI.DP was clear at both edges.
+The separately sampled admission probes still saw incomplete
+CURRENT with both DMA engines busy. The corrected bandwidth
+check recognizes the observed raster tail. The underlying
+timed instruction sequences, independent admission observations
+and signed bandwidth limits are retained. The repaired first shuffle
+reproduced both original failing-edge records byte for byte and
+passed the new guard.
+
+All 1,072 outcomes matched main in the cold batch, two warm ALL
+runs and three shuffles. #799 completed all 128 samples in every
+batch and again on demand. Stock #1230 passed both H_SYNC settings
+in all six batches, and its targeted progress scope passed.
+Host checks ran 101 tests with three skips. The archive retains
+the pre-repair failures, complete paired transcripts, raw captures,
+and the exact replay hashes.
+
+[Matched hardware and emulator RI captures](timing-state.md#launch-matched-512-edge-ri-progress)
+
 ## Four-line indexed writeback launch phases
 
 Main `047fc4b` and candidate `29eb224` used the pinned
