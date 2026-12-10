@@ -1000,6 +1000,49 @@ and crossing-minus-same-page differences for both comparisons.
 It can still read the original stream-only packets.
 [Spacing qualification](qualification/cpu.md#four-word-refill-spacing-follow-up)
 
+#### Four-word spacing across an RI refresh edge
+
+Send `RUN 1505 00000001` followed by `RAW 1505` for the short
+refresh profile. It uses H_SYNC and LEAP `07FF`, as at direct
+cartridge entry, with an empty horizontal and vertical aperture.
+VI crosses an empty field before it is parked. The profile requires
+NTSC, an Expansion Pak and idle DMA.
+
+The assembly loads four words on each of four consecutive 16-byte
+lines. One address order sits inside a 2 KiB page. The other
+crosses the page boundary between lines two and three. Six amounts
+of register-only work between lines cover the direct continuation
+and gaps on both sides of 64 Count. The instruction layout stays
+fixed. Separate all-resident zero-gap visits are the hit control.
+The first load and its dependent use on each line are bracketed
+in registers, with a final Count after all 16 loads. No observers
+access MMIO or memory inside the timed body. First-word Count
+includes the adjacent dependent use and the two Count endpoints.
+
+Both refresh arms use a preceding RI.BANK observation and the
+same launch ages of 384, 1712 or 1832 Count from its upper bound.
+The pause clears only refresh enable after settling that edge.
+It restores refresh before publishing results and allows 45 ms
+recovery. The guest caps the aperture at 4096 Count and has an
+exception cleanup path. It retains the preceding edge, the
+pre- and post-body RI read brackets, the first following observed
+transition, and actual opening and demand ages. An in-body bank
+change is bounded by the two RI reads. Bank parity alone does not
+count completed refresh transactions.
+
+The score checks data, warm hits, quiet cold service, state and
+opening phase. It grades the early live-minus-paused quiet control
+and requires a matched late pair with extra aggregate and first-word
+Count at both later ages in each visit. The late result need not
+appear at every spacing. The raw record keeps each lane and every
+signed pair.
+
+```sh
+python3 -B tools/check_refill_refresh.py report.bin > decoded.json
+```
+
+[Original-console and ares results](qualification/cpu.md#four-word-refill-spacing-across-a-refresh-edge)
+
 
 ## Quiet RDRAM returns across CP0 Count writes
 
