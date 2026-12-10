@@ -181,6 +181,42 @@ exclusions or `0x08000000` for runtime exclusions. Use A or
 `RUN <id>` to run one individually. See [emulator compatibility](emulators.md)
 for tested combinations of emulator builds, test exclusions, and loading options.
 
+
+### Cold-run scope mailbox
+
+Build the regular ROM once, then make a configured copy for an existing
+numeric `RUN` scope. The ID is decimal and the optional parameter is
+hexadecimal. Selecting a scope patches a 16-byte record in ROM padding
+without rebuilding code or changing its cache placement.
+
+```sh
+python3 tools/scope_mailbox.py select accu64.z64 eeprom-irq.z64 589 00000008
+python3 tools/scope_mailbox.py select accu64.z64 sp-break.z64 1508 00000003
+python3 tools/scope_mailbox.py select accu64.z64 sp-break-width.z64 1508 00000004
+```
+
+Let the normal cold startup countdown finish. The ROM runs that one scope
+through the individual-test runner, publishes its raw packet and parks.
+Selection ID zero restores the regular startup batch. The EEPROM scope
+needs a 4 Kbit EEPROM attached, with the same saved bytes in compared runs.
+
+Read up to `0x40040` bytes from physical RDRAM `0x25FFC0`. The first
+big-endian word becomes `0x41534D42` (`ASMB`) when the mailbox is ready.
+Its 64-byte header identifies the scope and parameter, records its result
+and transport status, and gives the payload length and CRC-32. The original
+scope packet starts at `0x260000`. On a supported cartridge USB link the
+ROM also sends the completed mailbox as one raw packet.
+
+```sh
+python3 tools/scope_mailbox.py extract mailbox.bin scope.bin --rom sp-break-width.z64
+python3 tools/check_sp_dma_break.py scope.bin
+```
+
+The extractor validates the selected scope and payload and reports the
+guest verdict separately from transport status. A timing mismatch still
+exports its raw packet. A scope without a raw capture reports a transport
+error. Use `tools/check_si_eeprom_irq.py` to decode SED1.
+
 ## Add a test
 
 Assign a permanent ID in the subsystem's `ACCU_TEST_TABLE`. The build
