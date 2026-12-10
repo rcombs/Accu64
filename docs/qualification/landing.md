@@ -2,6 +2,25 @@
 
 [Qualification overview](../qualification.md) · [Test documentation](../development.md)
 
+## Beam-snapshot first-store apertures
+
+The scored ROM displays `74f95f0` and has SHA-256
+`8c6b677d5c6cf57ed7b0c159dda8559026d3c9c16b313c1a526dabf764718186`.
+It was built from `6f0cc2d` with libdragon `e356bf3f56f7` and an
+empty build-time exclusion list. The NTSC N64 used an Expansion Pak,
+direct SummerCart64 boot, four neutral ports, and the isolated 4 Kbit
+EEPROM seed.
+
+Cold startup and warm `ALL` each report 1,082 rows with zero failures,
+zero unexpected skips, and zero changed outcomes. Only the cache-victim
+overlay differs from the baseline build. The seven copied #1362 bodies,
+including the original version 9 beam-copy caller, match byte for byte.
+The two reciprocal scope boots each pass the 48 new store arms and the
+72 copy and 160 prefix-spacing control arms. Host checks ran 108 cases
+with three skips.
+
+[Hardware and reference timing](memory.md#first-store-in-the-beam-snapshot)
+
 ## I-cache index-invalidate and dispatcher stack
 
 The scored ROM displays `740c8c1` and has SHA-256
