@@ -131,7 +131,8 @@ struct accu_summary accu_summarize(const struct accu_row *rows, size_t count)
                       kind == SUMMARY_FAULT || failed_skip || (missing && kind != SUMMARY_PENDING);
         summary.failed += failed;
         summary.passed += !failed &&
-            (kind == SUMMARY_MATCH || kind == SUMMARY_TIMING_IN || kind == SUMMARY_EXPECTED);
+            (kind == SUMMARY_MATCH || kind == SUMMARY_TIMING_IN || kind == SUMMARY_EXPECTED ||
+             kind == SUMMARY_OBSERVED);
     }
     return summary;
 }

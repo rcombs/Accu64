@@ -19,6 +19,7 @@ PROGRAM = r'''
 static int print_skip_summary(void)
 {
     static const struct accu_test observation = {.observation = true};
+    static const struct accu_test comparison = {0};
     static const struct accu_test on_demand = {.observation = true, .on_demand = true};
     static const struct accu_test expansion = {.observation = true, .expansion = true};
     static const struct accu_row rows[] = {
@@ -34,6 +35,7 @@ static int print_skip_summary(void)
         {&observation, {ACCU_SKIPPED, 1, 0, 0}},
         {&observation, {ACCU_DIFFERENT, 4, 0, 0}},
         {&observation, {ACCU_OBSERVED, 0, 0, 0}},
+        {&comparison, {ACCU_OBSERVED, 1, 0, 0}},
         {&observation, {ACCU_PENDING, 0, 0, 0}},
         {&observation, {ACCU_EQUAL, 0, 0, 0}},
     };
@@ -131,7 +133,7 @@ class ReportTest(unittest.TestCase):
 
     def test_summary_skip_reasons_and_missing_observations(self):
         values = tuple(map(int, self.skip_summary.split()))
-        self.assertEqual(values, (10, 8, 1, 1, 4, 0, 4))
+        self.assertEqual(values, (10, 8, 1, 1, 4, 2, 4))
 
     def test_fault_and_corruption(self):
         corrupted = bytearray(self.data)
