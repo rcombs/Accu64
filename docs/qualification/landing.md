@@ -2,6 +2,31 @@
 
 [Qualification overview](../qualification.md) · [Test documentation](../development.md)
 
+## Recorded observations in the pass total
+
+Candidate `2027773` was rebased onto `0c8b597` and built with libdragon
+`e356bf3f56f7` and an empty build-time exclusion list. The original NTSC
+N64 used an Expansion Pak, direct SummerCart64 boot, four neutral
+controller ports, and an isolated 4 Kbit EEPROM seed. Power was off
+for 30.665 seconds before boot.
+
+| ROM | SHA-256 |
+| --- | --- |
+| Tested candidate and archive | `503ce75fabdd840765be0c4f4652d1f4af2af540d85edd4e84b6cb249399c725` |
+| Prepared main baseline | `64ca84259f6f9e185f1b5034813a7686a547242739680811a5eec5aaf3cd81e9` |
+
+Cold startup and warm `ALL` agreed on all 1,074 verdicts by ID. Each
+reported 413 exact matches, 145 in-range timings, one expected fault,
+293 observations, and 222 expected skips. Both had zero failures and
+zero unexpected skips, so the main ROM stayed unbooted.
+
+The warm menu displayed 852 passed and 0 failed, including all 293
+recorded observations. The summary and first results page matched the
+generation 2 USB report. The timing detail for `RUN 24` matched
+generation 3. The published screenshots use the verified USB framebuffers
+scaled 2× with nearest-neighbor sampling. Host checks passed with three skips
+out of 103 tests.
+
 ## Short SP DMA address-write spacing
 
 The direct-console run tested ROM
