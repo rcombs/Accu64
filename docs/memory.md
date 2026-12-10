@@ -2087,6 +2087,36 @@ python3 tools/check_cache_beam_copy.py report.bin --reference cold-a.bin --json 
 
 [Console qualification](qualification/memory.md#beam-snapshot-copy-before-ai-submission)
 
+#### First store in the beam snapshot
+
+Send `RUN 1362 00000004`, then `RAW 1362`, for the version 10
+store apertures. The same line-104 caller runs four cached snapshot
+stores, then copies the 16-byte record with the SDK routine to the
+shifted uncached destination. The original version 9 command retains
+its contiguous stores, explicit word copy, and return-only sham.
+
+The new profile begins at source byte 0 for one cache line or byte 8
+for two lines. Both layouts use the same two prepared tags, initially
+invalid or resident. Three separate visits use neither Count slot,
+only the slot immediately after the first store, or only the slot after
+the fourth store. Each slot is either a NOP or an MFC0 at the same PC.
+The scratch caller and the live record have fixed addresses. The slot
+readings stay in a register until after the copy. The unstamped version
+10 arm keeps both NOP slots as an observer control.
+
+A silent AI descriptor is offered at line 100 for the active arm.
+The idle arm uses the same beam gate and keeps the FIFO empty. The
+packet keeps the line-100 gate, offer brackets, and independent AI
+status, AI_LEN, MI and beam snapshots outside the line-104 store and
+copy window. The ROM verifies both tags, DMA state, payload, untouched
+words, and bounded apertures. It scores the initial cold store and
+the remaining work before the copy separately against console
+measurements. The write timing is sampled by the CPU's Count reads.
+
+```sh
+python3 tools/check_cache_beam_copy.py stores.bin --reference cold-b.bin --json decoded.json
+```
+
 #### Final uncached row touch
 
 `RUN 1362 retouch` and `RAW 1362` select the version 6 follow-up.
