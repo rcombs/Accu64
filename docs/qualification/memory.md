@@ -1849,6 +1849,54 @@ cartridge retain their own timing observations.
 [Fixture and decoder](../memory.md#beam-snapshot-copy-before-ai-submission)
 
 
+##### First store in the beam snapshot
+
+The scored cartridge
+`8c6b677d5c6cf57ed7b0c159dda8559026d3c9c16b313c1a526dabf764718186`
+passed 48/48 version 10 arms on each of two direct SummerCart64 NTSC
+Expansion Pak cold boots. The version 10 scope runs first on boot A
+and after the original version 9 scope on boot B. The version 9 and
+dirty-prefix version 8 controls also pass 72/72 and 160/160 on both
+boots. The version 10 raw packets have SHA-256 values
+`4d0236bdc919feb3f396e6117eb8f76f228579032a3ea93ab98194f07de6dc3b`
+and
+`ce7aa785d68c31e4cd31354fd5f5b8a598569b578cdb36a94d46f823e3d0357b`.
+The warm caller at `801DA000` uses the original source and destination
+lines. Its two optional Count slots are 16 bytes apart. The linked
+version 9 body remains byte-identical to main.
+
+| Source | AI | First SW cut | Fourth SW cut | Unstamped stage | SDK copy |
+| --- | --- | ---: | ---: | ---: | ---: |
+| One line, resident | Idle or active | 2 | 5 | 7–8 | 23–24 |
+| Two lines, resident | Idle or active | 2 | 5 | 7–8 | 23–24 |
+| One line, invalid | Idle | 64–65 | 67–68 | 69–70 | 23–24 |
+| One line, invalid | Active | 65 | 67–68 | 69–71 | 23–24 |
+| Two lines, invalid | Idle | 64–65 | 85–87 | 88–90 | 23–24 |
+| Two lines, invalid | Active | 63–77 | 85–87 | 88–89 | 23–24 |
+
+All intervals are CP0 Count. The cold-minus-resident one-line cost is
++62 to +63 Count in all eight aperture-matched first-cut pairs. The
+same-layout active-minus-idle effect at that cut is 0 to +1 Count.
+The cold split-minus-same contrast at the fourth store is +17 to
++20 Count. The active split first-cut arm retains a 77-Count sample on
+boot A. It reaches the copy stamp 25 Count later, within the 24–25
+Count seen after the first-cut stamp on all other cold split visits.
+The guest sampled 496 and 480 bytes around the active store window
+and zero on both sides in the idle arm.
+
+On reference lock
+`119d28462523b60d7e4566808472b21598c3bfcd670dc994a952458f246a624c`,
+the scoped ares `b3141e49` and Mupen `0f1c76d2` replays complete all
+48 arms with correct data and device witnesses. Both score only the
+24 resident arms. Their first one-line cold cuts are 21–22 and 25–26
+Count, respectively. Matched idle first cuts are −43 to −42 Count
+on ares and −38 on Mupen. Active Mupen samples 504 and 488 bytes
+around the window. The SDK copy still takes 23–24 Count on both.
+The measured one-line shortfall is already present at the first SW cut.
+
+[Fixture and decoder](../memory.md#first-store-in-the-beam-snapshot)
+
+
 ## Dirty victims with two intervening walker loads
 
 Two independent cold NTSC N64 boots through an EverDrive-64 X7

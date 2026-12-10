@@ -2117,6 +2117,8 @@ measurements. The write timing is sampled by the CPU's Count reads.
 python3 tools/check_cache_beam_copy.py stores.bin --reference cold-b.bin --json decoded.json
 ```
 
+[Console qualification](qualification/memory.md#first-store-in-the-beam-snapshot)
+
 #### Final uncached row touch
 
 `RUN 1362 retouch` and `RAW 1362` select the version 6 follow-up.
