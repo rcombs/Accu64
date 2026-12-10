@@ -224,6 +224,8 @@ An aligned wrapper can use `.text.accu64.aligned_tail.*` to place its
 padding after the other probes in the overlay.
 Use `.text.accu64.after_scopes.*` and `.rodata.accu64.after_scopes.*`
 for a new scope that must follow already qualified late code.
+The `.text.accu64.after_scopes.tail.*` and matching rodata sections
+follow existing scopes when their linked instruction positions must stay fixed.
 
 When a test preloads the instruction cache, keep the preloading routine,
 timed code and any code that must remain resident in disjoint cache indices

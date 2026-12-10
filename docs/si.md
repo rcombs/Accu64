@@ -991,6 +991,42 @@ python3 tools/check_si_posted_read.py probe.bin --reference cold-b.bin --json de
 [Console qualification](qualification/si.md#pif-read-history-and-one-shot-completion)
 
 
+### Direct reads after a zero-command PIF control-word write
+
+`RUN 559 0000000C` and `RAW 559` select version 3 of the `SIPR`
+packet. The timed SW targets either the first PIF data word at
+`0x1FC007C0` or the final word at `0x1FC007FC`. The final-word
+store keeps the command byte at zero. The same payload is written
+to the first data word in a separate visit, alongside the original
+data tag. The final-word neighbor is `0x1FC007F8`.
+
+The scope brackets the SW and the immediate same-word or neighbor
+LW in a warmed leaf. SI_STATUS-first and MI-first visits substitute
+that register for the data load at the same PC. A separate warmed
+leaf inserts 16 NOP slots before its neighbor read. A write-only visit
+starts with the common post-store status sample. Idle visits read
+the same addresses with a register-only store slot. Each sample
+keeps its value, Count stamps and the subsequent raw SI_STATUS
+and MI. The packet also retains the later IRQ, idle and ACK
+observations and the final backing words.
+
+The setup and restoration uploads both carry command byte zero.
+The original PIF packet must also have a zero command byte before
+the scope claims it. A tag returned by the immediate neighbor read
+must be present in the neighboring backing word, with the original
+store target unchanged. When the read returns the original neighbor,
+the tag must be present at the store address. The spaced and
+write-only controls require the intended destination. The original
+packet is then restored and verified. The IPL3 lockout command's
+behavior remains open.
+
+```sh
+python3 -B tools/check_si_posted_read.py control.bin --reference cold-b.bin --json decoded.json
+```
+
+[Console qualification](qualification/si.md#direct-reads-after-a-zero-command-pif-control-word-write)
+
+
 ## SI completion during CPU polling
 
 IDs 586 and 587 queue the same empty Joybus transaction. The SDK's normal
