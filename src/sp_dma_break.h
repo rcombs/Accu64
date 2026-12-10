@@ -1,0 +1,20 @@
+#ifndef ACCU64_SP_DMA_BREAK_H
+#define ACCU64_SP_DMA_BREAK_H
+
+#define SP_BREAK_MARK 0x36ad
+#define SP_BREAK_MARK_OFFSET 0x24
+#define SP_BREAK_MAX_SLIDE 96
+#define SP_BREAK_CLEAR_SIGNALS 0x00aaaa00
+
+#define SP_BREAK_PHASE_EARLY  0
+#define SP_BREAK_ISSUE_LO     4
+#define SP_BREAK_ISSUE_HI     8
+#define SP_BREAK_READ_LO      12
+#define SP_BREAK_READ_HI      16
+#define SP_BREAK_READ_NEXT    20
+#define SP_BREAK_VALUE        24
+#define SP_BREAK_PRIOR_LO     28
+#define SP_BREAK_PRIOR_HI     32
+#define SP_BREAK_STAMP_BYTES  36
+
+#endif
