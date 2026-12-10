@@ -100,7 +100,7 @@ static bool admission_in_bounds(volatile const struct sample *sample, int32_t is
         if (sample->spacing == 0)
             return issue >= 8 && issue <= 12;
         if (sample->visible && sample->spacing == 4)
-            return issue >= 19 && issue <= 23;
+            return issue >= 18 && issue <= 24; /* Calibrated at intersecting 327–328 Count openings. */
         return issue >= 6 && issue <= 10;
     default:
         return sample->visible || sample->spacing != INDEX_SPACING_MAX_GAP ||
