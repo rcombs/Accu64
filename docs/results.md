@@ -1886,6 +1886,16 @@ the page-split arms. Result bits 0–6 score functional
 and progress checks and bits 7–13 score the long IP2
 brackets in the same seven-arm order.
 
+IDs 1517–1523 export the observed release-to-IP2 Count intervals
+in the same arm order even when #1038 flags timing. Each row takes
+the lowest lower endpoint and highest upper endpoint across the
+observed visits. The row's value is the integer midpoint of that
+interval. The other two observation words carry the measured
+endpoints, exposed as `observed_lower` and `observed_upper` in
+optical and RDRAM JSON. The per-visit release and IRQ brackets
+remain available in the USB trace. An arm that never reaches an
+observed completion has no interval.
+
 ID 1039 emits `SP512VIS` with ID, reciprocal visit, delay
 index, arm, actual delay in loop iterations, RDRAM address,
 release upper bound, BREAK/IP2 bracket, Cause and failure

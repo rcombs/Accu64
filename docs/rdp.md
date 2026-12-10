@@ -1934,7 +1934,10 @@ frees the slot and the next VI posts a new token.
 The check accepts 7,000–12,500 Count from prior END to raw MI.DP.
 It accepts a 6,500–13,000 Count active graphics wait and up to 512
 Count when the completion was already posted. Both arms require the
-two VI edges to be 780,000–787,000 Count apart. Bits 6 and 7 of the
+two VI edges to be 780,000–787,000 Count apart on NTSC. The same
+525-halfline fixture clocks faster on PAL hardware. Its modeled
+field interval is 764,689–771,553 Count, selected by the boot TV type.
+Bits 6 and 7 of the
 test result score the outstanding and drained queue arms respectively.
 The original retrace-deadline arms continue to use their fresh-edge
 wait. [Raw report format](results.md#text)

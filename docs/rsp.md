@@ -2032,6 +2032,11 @@ repeats the eight arms in reverse order:
 - VI runs the same 16-bit mode with a visible window or a zero
   horizontal window. The RSP release is aligned to halfline 192.
 
+On PAL, #1035 programs H_SYNC and both LEAP periods to 3155 to
+compensate for the faster physical VI clock. The fixed Count
+checkpoints and halfline-224 comparison keep the same reference
+as the NTSC fixture.
+
 Nine sparse Count checkpoints retain both SP cursors, both LEN
 aliases, BUSY/FULL, VI_CURRENT, DPC status and CURRENT, raw MI and
 completed CPU loads. Two DRAM reads bracket SP_MEM_ADDR and the
