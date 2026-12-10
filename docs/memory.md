@@ -2150,6 +2150,44 @@ python3 tools/check_cache_beam_copy.py first.bin --reference cold-b.bin --json d
 
 [Console qualification](qualification/memory.md#first-cached-access-after-the-beam-bracket)
 
+#### First-access refresh and vertical windows
+
+`RUN 1362 00000006` and `RAW 1362` select the version 12
+scope. It reuses the version 11 instructions at the same copied
+predecessor and demand PCs. H_START stays closed and AI stays idle.
+V_START changes during vertical blank between the passing window
+and an empty one. Both modes keep the progressive VI counter running.
+
+The reciprocal sweep covers enabled and paused RI refresh with
+each V_START. The predecessor is Cause or a tagged uncached LW
+from the target page or a separate 2 KiB page. The timed cold demand
+is an aligned cached LW or SW at the fixed deadline. Five predecessor
+deadlines surround the transition from halfline 102 to 104. The
+packet keeps any actual shift of the demand when a predecessor runs
+long. Version 10 and the original version 11 retain their own timing
+and command selectors.
+
+The caller warms the copied body before opening the short refresh
+gate. The same preliminary line, register reads and settling delay
+are used with refresh enabled. The paused visit restores RI after
+the end sample and allows 45 ms of automatic refresh before another
+pause. Fault recovery also restores the saved RI word. The packet
+retains the measured gate duration, RI samples and the before and
+after beam brackets. Device state, tags, backing words and timing
+apertures are checked in the ROM.
+
+The decoder projects the transition using both the halfline-102
+and halfline-106 brackets and the calibrated line period. It reports
+signed predecessor and demand times separately with the actual
+issue intersections and the interval from predecessor return to demand.
+
+```sh
+python3 -B tools/check_cache_beam_copy.py gate.bin --reference cold-b.bin --json decoded.json
+```
+
+[Console qualification](qualification/memory.md#first-access-refresh-and-vertical-windows)
+
+
 #### Final uncached row touch
 
 `RUN 1362 retouch` and `RAW 1362` select the version 6 follow-up.
