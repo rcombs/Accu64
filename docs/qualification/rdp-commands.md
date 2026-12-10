@@ -1110,6 +1110,64 @@ boot histories and the scoped #1431 pass from boot B.
 | Selected ares packet | `e9ec05a80c09e6f9d505b9dd362b741b7755858fce189944d6c1f0aa05296009` |
 | Staged ares packet | `d7c38de9b60724b57797c16c8d1ff2cd6512ff4dbddf613f5df82770d1306177` |
 
+### Store-count prefixes at the same opening
+
+Two independent direct SummerCart64 cold boots of
+`dedc407b112744a3b27041040521c920ffbe5e492a838d678a8c0982fcba728e`
+each pass all 648 visits. Both use the NTSC Expansion Pak console,
+libdragon `e356bf3f56f7`, and four neutral ports with the
+900-cycle receiver. The warmed program remains at `80082000`,
+with the opening Count at `80082694` and the first store at
+`800826A4`. Each prefix preserves its original store opcodes.
+The seven-store restoration matches the original fifteen slots.
+
+| DPC state | One store | Two stores | Four stores | Seven stores | Seven minus four, after subtracting three instruction clocks |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Idle | 2 | 3 | 5 | 40–42 | +32…+33 |
+| Active | 2 | 3 | 5 | 55–88 | +52…+80 |
+
+All values are CPU clocks. Absolute ranges cover both scored
+cold boots. The final column uses matched opening phase, Count
+half, END-relative clock and pre-store DPC tuple. There are
+426 eligible idle pairs and 267 active pairs for that comparison.
+Every primary issue-to-post-SYNC interval is three clocks.
+The extra delay appears between the four- and seven-store issue
+taps. The separate scout also finds two, three and five clocks
+for the short prefixes, with wider seven-store issue ranges
+of 40–64 idle and 60–163 active.
+
+The observer visits retain the five-clock issue tap with four
+stores. Reading the last written word returns `835C26A9`.
+Reading the distinct anchor returns `917BA427`. Both are
+dependent reads before SYNC. Last-word issue-to-post-SYNC takes
+94–162 clocks idle and 153–191 active. The distinct read takes
+94–107 idle and 153–260 active. These measure CPU read
+observations with their ordering costs.
+
+At lock `6515ba671133` both selected emulators complete the
+648 visits with valid functional witnesses. Mupen takes 2/3/5/8
+issue clocks at either DPC state and resolves no phase from its
+quiet anchors. Its seven-store rows fail the issue check.
+Ares takes 40–48 issue clocks for seven stores idle and 80 active.
+Its one-, two- and four-store rows have isolated eight-clock
+increases in eleven primary visits. It shares two eligible idle
+one-store comparisons with console, with identical issue and
+closing observations. The active windows stay incomparable
+under the full opening match. Both engines retain the primary
+three-clock issue-to-post-SYNC interval.
+
+| Raw packet | SHA-256 |
+| --- | --- |
+| Cold console A | `f271d47ca4167a08e3def3597f9c40dfd8019460b0c05b7fdc8cfc831e65525f` |
+| Cold console B | `79e9c9fde14eb26ff99de932f60296530aa51c9ee3d2b61df97689b89e5380e8` |
+| Earlier console scout | `77fc570070fe9cd247621c054d2688ff6d9e488d6d62ab010efa844f801ef6db` |
+| Selected Mupen | `66cb6ffad438d4a8b4e8f5d297a5942406ae1b50eef839c6fdbfee33ed4d190d` |
+| Selected ares | `6a0c9708c24191939b74afbc5c9fc1e565b606ad61e145b58250cccb5855bc4a` |
+
+The archive under the scored ROM hash contains the raw packets,
+phase-pair comparisons, and native build receipts.
+[Fixture and decoder](../rdp.md#store-count-prefixes-at-the-same-opening)
+
 ## Paced DPC cursor visits and in-flight surfaces
 
 Two independent cold NTSC N64 boots used SummerCart64 direct boot,
