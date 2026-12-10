@@ -12,6 +12,7 @@ static bool scored_bracket(struct bracket b)
     return b.lo && b.lo <= b.hi;
 }
 
+#ifndef ACCU64_EVENT_SCHEDULER
 static bool check_sp_schedule(const struct trial *r, bool two_yields)
 {
     const unsigned *const deadlines = publication_arm(r->arm) ? publish_due :
@@ -53,6 +54,8 @@ static bool check_sp_schedule(const struct trial *r, bool two_yields)
            (!r->irq[AUDIO_END1].raw.lo && !r->irq[AUDIO_END1].raw.hi &&
             (r->cut[AUDIO1].seen.sp & 0xdu) == SP_STATUS_HALTED);
 }
+
+#endif
 
 static bool check_held_offer(const struct trial *r)
 {
@@ -113,6 +116,7 @@ static bool check_dp_completion(const struct trial *r)
            r->milestone[SUCCESSOR].count.hi && r->milestone[TERMINAL].count.hi;
 }
 
+#ifndef ACCU64_EVENT_SCHEDULER
 static bool check_yield_layout(const struct trial *r)
 {
 #ifdef ACCU64_VI_ORIGIN
@@ -133,12 +137,18 @@ static bool check_yield_layout(const struct trial *r)
            r->h_start == ((mode & 4) ? H_VISIBLE : 0) && r->z_write == !(mode & 8);
 }
 
+#endif
+
 static uint32_t score_yield_surfaces(const struct trial *r)
 {
     const bool textured = textured_arm(r->arm), drain = drain_arm(r->arm);
     const bool z_write = !publication_arm(r->arm) || !((r->arm - ORIGINAL_ARMS) & 8);
+#ifdef ACCU64_EVENT_SCHEDULER
+    const uint32_t upper = nop_prefix(r->arm) ? 0x9be4a0e5u : 0xb588ab05u;
+#else
     const uint32_t upper = textured ? 0x424f4385u : !drain ? 0xa088ab05u :
                            r->arm == NOP_AUDIO || r->arm == NOP_SHAM ? 0x5deebfe5u : 0x924f4385u;
+#endif
     uint32_t errors = 0;
     if (r->guard_errors || r->upper_hash != upper ||
         r->lower_hash != (textured ? 0xf3a7fd8du : 0x89a7fd8du) ||
@@ -169,6 +179,9 @@ static uint32_t score_yield_surfaces(const struct trial *r)
     return errors;
 }
 
+#ifdef ACCU64_EVENT_SCHEDULER
+#include "rdp_second_yield_events_score.inc"
+#else
 /* Score the stored witnesses after the last timed visit. */
 __attribute__((cold, noinline)) static void check_second_yield_report(void)
 {
@@ -216,3 +229,4 @@ __attribute__((cold, noinline)) static void check_second_yield_report(void)
         report.setup |= r->errors;
     }
 }
+#endif

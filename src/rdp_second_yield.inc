@@ -12,7 +12,9 @@
 
 enum {
     MAGIC = 0x47593231, VISITS = 2, ORIGINAL_ARMS = 7, PUBLICATION_MODES = 16, OFFERS = 4,
-#ifdef ACCU64_TERMINAL_PUBLICATION
+#ifdef ACCU64_EVENT_SCHEDULER
+    VERSION = 8, ARMS = 6,
+#elif defined(ACCU64_TERMINAL_PUBLICATION)
     VERSION = 7, ARMS = 16,
 #elif defined(ACCU64_TEXTURED_Z_MODE)
     VERSION = 6, ARMS = 3 * PUBLICATION_MODES,
@@ -52,6 +54,15 @@ enum { YIELD1, AUDIO_END1, YIELD2, AUDIO_END2, FINAL_SP, DP_EDGE, IRQS };
 enum { OLD_TAIL, SUCCESSOR, TERMINAL, MILESTONES };
 #ifdef ACCU64_TERMINAL_PUBLICATION
 enum { MI_ONLY, CURSOR_ONLY, COLOR_ONLY, DEPTH_ONLY, OBSERVERS };
+#endif
+
+#ifdef ACCU64_EVENT_SCHEDULER
+enum { MI_VI = 8, FIRST_VI = 194, SECOND_VI = 210 };
+static const unsigned slot_lines[] = {FIRST_VI, SECOND_VI};
+enum { VI_DRAW, VI_NOP, BOTH_DRAW, BOTH_NOP, VI_SHORT, BOTH_SHORT };
+static bool short_producer(unsigned arm) { return arm >= VI_SHORT; }
+static bool nop_prefix(unsigned arm) { return (arm & 1) || short_producer(arm); }
+static bool dp_gate(unsigned arm) { return arm == BOTH_DRAW || arm == BOTH_NOP || arm == BOTH_SHORT; }
 #endif
 
 static const unsigned due[CUTS] = {640, 2200, 8500, 14000, 29000, 58000, 65000};
@@ -190,12 +201,27 @@ struct z_mode_trial {
     struct color_sample color;
 };
 #endif
+#ifdef ACCU64_EVENT_SCHEDULER
+struct scheduler_trace {
+    struct interrupt vi_slot[2], prefix_dp;
+    struct state eligible;
+    struct bracket prefix_restart;
+    uint32_t restart_current, restarted_end;
+};
+struct scheduler_trial {
+    struct trial trace;
+    struct scheduler_trace scheduler;
+};
+#endif
+
 struct rdp_second_yield_report {
     uint32_t magic, version, ready, setup, tv, completed, stride;
     uint32_t upper, lower, old_bytes, next_bytes, color, depth, scan;
     uint32_t yield_pc[2], final_pc, audio_pc;
 #ifdef ACCU64_TEXTURED_Z_MODE
     struct z_mode_trial rows[VISITS * ARMS];
+#elif defined(ACCU64_EVENT_SCHEDULER)
+    struct scheduler_trial rows[VISITS * ARMS];
 #else
     struct trial rows[VISITS * ARMS];
 #endif
@@ -224,13 +250,25 @@ _Static_assert(sizeof(struct trial) == 3448 && sizeof report == 269016, "VI orig
 #elif defined(ACCU64_TERMINAL_PUBLICATION)
 _Static_assert(sizeof(struct publication_tail) == 124 && sizeof(struct trial) == 3564 &&
                sizeof report == 114120, "Terminal report layout");
+#elif defined(ACCU64_EVENT_SCHEDULER)
+_Static_assert(sizeof(struct trial) == 3440 && sizeof(struct scheduler_trace) == 360 &&
+               sizeof(struct scheduler_trial) == 3800 && sizeof report == 45672, "Scheduler USB trace layout");
+enum { SCHEDULER_LIVE_OFFSET = 0xc000 };
+#define scheduler_live (*(struct scheduler_trial *)(ACCU_SCRATCH(probe_packet) + SCHEDULER_LIVE_OFFSET))
+_Static_assert(sizeof report <= SCHEDULER_LIVE_OFFSET &&
+               SCHEDULER_LIVE_OFFSET + sizeof scheduler_live <= ACCU_probe_packet_BYTES,
+               "Live scheduler state must be disjoint from the report");
+static struct scheduler_trace *scheduler(struct trial *r)
+{
+    return &((struct scheduler_trial *)r)->scheduler;
+}
 #else
 _Static_assert(sizeof(struct trial) == 3440 && sizeof report == 158312, "USB trace layout");
 #endif
 
 static bool publication_arm(unsigned arm)
 {
-#ifdef ACCU64_TERMINAL_PUBLICATION
+#if defined(ACCU64_TERMINAL_PUBLICATION) || defined(ACCU64_EVENT_SCHEDULER)
     (void)arm;
     return false;
 #else
@@ -253,13 +291,15 @@ static bool linear_arm(unsigned arm)
 {
     return (arm / OBSERVERS) & 1;
 }
+#elif defined(ACCU64_EVENT_SCHEDULER)
+static bool linear_arm(unsigned arm) { (void)arm; return true; }
 #else
 #define linear_arm(arm) ((arm) == LIVE_LINEAR)
 #endif
 
 static bool drain_arm(unsigned arm)
 {
-#ifdef ACCU64_TERMINAL_PUBLICATION
+#if defined(ACCU64_TERMINAL_PUBLICATION) || defined(ACCU64_EVENT_SCHEDULER)
     (void)arm;
     return false;
 #else
@@ -267,6 +307,7 @@ static bool drain_arm(unsigned arm)
 #endif
 }
 
+#ifndef ACCU64_EVENT_SCHEDULER
 static bool sham_arm(unsigned arm)
 {
 #ifdef ACCU64_TERMINAL_PUBLICATION
@@ -276,6 +317,8 @@ static bool sham_arm(unsigned arm)
     return arm == DRAW_SHAM || arm == NOP_SHAM;
 #endif
 }
+
+#endif
 
 static unsigned old_words(unsigned arm)
 {
@@ -464,7 +507,9 @@ static void draw_lobe(uint32_t *list, bool successor, unsigned first, unsigned e
 
 static void prepare_lists(unsigned arm)
 {
-#ifdef ACCU64_TERMINAL_PUBLICATION
+#ifdef ACCU64_EVENT_SCHEDULER
+    const unsigned groups = GROUPS, first = 0;
+#elif defined(ACCU64_TERMINAL_PUBLICATION)
     const unsigned groups = old_words(arm) / GROUP_WORDS;
     const unsigned first = 0;
 #else
@@ -476,6 +521,13 @@ static void prepare_lists(unsigned arm)
     }
 #endif
     draw_lobe(UPPER, false, first, groups, textured_arm(arm));
+#ifdef ACCU64_EVENT_SCHEDULER
+    /* This submission ends at offer 0. The later, nearer triangles
+       cover the same pixels with or without the prefix draws. */
+    if (nop_prefix(arm))
+        memset(UPPER, 0, OLD_WORDS / 2 * sizeof(*UPPER));
+    UPPER[OLD_WORDS / 2 - 2] = 0xe9000000;
+#endif
 #ifdef ACCU64_TEXTURED_PLACEMENT
     draw_lobe(LOWER, true, 0, LOWER_GROUPS, textured_arm(arm));
     data_cache_hit_writeback(LOWER, sizeof LOWER);
@@ -556,6 +608,8 @@ static void setup_producer(struct trial *r)
     dmem[WRAP_ADDRESS / 4] = linear_arm(r->arm) ? 0 : r->successor;
 #ifdef ACCU64_TERMINAL_PUBLICATION
     dmem[POST_OFFER_ROUNDS / 4] = 8192;
+#elif defined(ACCU64_EVENT_SCHEDULER)
+    dmem[POST_OFFER_ROUNDS / 4] = short_producer(r->arm) ? 1024 : 8192;
 #else
     dmem[POST_OFFER_ROUNDS / 4] = r->arm == SHORT_WRAP ? 1024 : 8192;
 #endif
@@ -656,6 +710,7 @@ static void acknowledge(struct trial *r, unsigned which, const struct state *bef
     irq->ack.hi = now(r);
 }
 
+#ifndef ACCU64_EVENT_SCHEDULER
 static void observe_depth(struct trial *r, const struct state *before, const struct state *seen)
 {
     const volatile uint16_t *const depth = surface(r->depth);
@@ -693,10 +748,15 @@ static void observe_depth(struct trial *r, const struct state *before, const str
     }
 }
 
+#endif
+
 #ifdef ACCU64_TERMINAL_PUBLICATION
 #include "rdp_second_yield_tail.inc"
 #endif
 
+#ifdef ACCU64_EVENT_SCHEDULER
+#include "rdp_second_yield_events.inc"
+#else
 static bool schedule(struct trial *r)
 {
     const unsigned release = SP_WSTATUS_CLEAR_HALT | SP_WSTATUS_CLEAR_BROKE |
@@ -789,6 +849,7 @@ static bool schedule(struct trial *r)
     r->final = previous;
     return false;
 }
+#endif
 
 static void surfaces(struct trial *r)
 {
@@ -906,7 +967,12 @@ static void test(struct accu_result *result)
                 memset(r, 0, sizeof *r);
 #else
             for (unsigned s = 0; s < ARMS; ++s) {
+#ifdef ACCU64_EVENT_SCHEDULER
+                struct trial *const r = &scheduler_live.trace;
+                memset(&scheduler_live, 0, sizeof scheduler_live);
+#else
                 struct trial *const r = &report.rows[v * ARMS + s];
+#endif
 #endif
                 r->visit = v;
 #ifdef ACCU64_TEXTURED_Z_MODE
@@ -957,6 +1023,9 @@ static void test(struct accu_result *result)
 #else
                     report.rows[v * ARMS + s] = *r;
 #endif
+#endif
+#ifdef ACCU64_EVENT_SCHEDULER
+                report.rows[v * ARMS + s] = scheduler_live;
 #endif
                 if (r->errors) {
                     report.setup = r->errors;

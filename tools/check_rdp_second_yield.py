@@ -20,7 +20,8 @@ ORIGIN_ROW = struct.Struct(">862I")
 TEXTURED_ROW = struct.Struct(">863I")
 Z_MODE_ROW = struct.Struct(">868I")
 TERMINAL_ROW = struct.Struct(">891I")
-ROW_BY_VERSION = (ROW, ROW, PUBLICATION_ROW, ORIGIN_ROW, TEXTURED_ROW, Z_MODE_ROW, TERMINAL_ROW)
+EVENT_ROW = struct.Struct(">950I")
+ROW_BY_VERSION = (ROW, ROW, PUBLICATION_ROW, ORIGIN_ROW, TEXTURED_ROW, Z_MODE_ROW, TERMINAL_ROW, EVENT_ROW)
 CUTS = ("release1", "request1", "audio1", "release2", "request2", "audio2", "release3")
 DEADLINES = (640, 2200, 8500, 14000, 29000, 58000, 65000)
 DRAIN_DEADLINES = (640, 2200, 8500, 74000, 89000, 118000, 125000)
@@ -43,7 +44,9 @@ Z_MODE_ARMS = tuple(f"{word:08x}_{TEXTURED_ARMS[arm]}"
 TAIL_OBSERVERS = ("mi", "current", "color", "depth")
 TERMINAL_ARMS = tuple(f"{size}_{layout}_{observer}" for size, layout, observer in
                       product(("large", "short"), ("wrap", "linear"), TAIL_OBSERVERS))
-ARMS_BY_VERSION = (ORIGINAL_ARMS[:3], ORIGINAL_ARMS, ARMS, ORIGIN_ARMS, TEXTURED_ARMS, Z_MODE_ARMS, TERMINAL_ARMS)
+EVENT_ARMS = ("vi_draw", "vi_nop", "vi_and_dp_draw", "vi_and_dp_nop", "vi_short", "vi_and_dp_short")
+ARMS_BY_VERSION = (ORIGINAL_ARMS[:3], ORIGINAL_ARMS, ARMS, ORIGIN_ARMS, TEXTURED_ARMS,
+                   Z_MODE_ARMS, TERMINAL_ARMS, EVENT_ARMS)
 ORIGIN_STRIDE = 0x200000
 DEPTH_OFFSETS = (560, 800)
 TEXTURED_OFFSETS = (640, 800)
@@ -152,6 +155,77 @@ def terminal_timing(row):
     return times
 
 
+def event_schedule(words):
+    return dict(vi_slot=[irq(words[:23]), irq(words[23:46])],
+                prefix_dp=irq(words[46:69]), eligible=state(words[69:86]),
+                prefix_restart=list(words[86:88]), restart_current=words[88], restarted_end=words[89])
+
+
+def event_timing(row):
+    schedule = row["scheduler"]
+    first, second = [v["raw"] for v in schedule["vi_slot"]]
+    cut, edge = row["cut"], row["irq"]
+    prefix = schedule["prefix_dp"]["raw"]
+    ready = schedule["eligible"]["count"]
+    release = cut["release1"]["count"]
+
+    def signed(later, earlier):
+        return difference(later, earlier) if later[1] and earlier[1] else None
+
+    return dict(first_vi_from_release=signed(first, release),
+                second_vi_from_release=signed(second, release),
+                request1_from_vi=signed(cut["request1"]["count"], first),
+                request2_from_vi=signed(cut["request2"]["count"], second),
+                eligible_from_second_vi=signed(ready, second),
+                prefix_dp_from_second_vi=signed(prefix, second),
+                yield2_from_second_vi=signed(edge["yield2"]["raw"], second),
+                final_sp_from_second_vi=signed(edge["final_sp"]["raw"], second),
+                final_sp_from_eligibility=signed(edge["final_sp"]["raw"], ready),
+                audio2_from_second_vi=signed(cut["audio2"]["count"], second),
+                audio2_service=signed(edge["audio_end2"]["raw"], cut["audio2"]["count"]),
+                resume2_from_audio_break=signed(cut["release3"]["count"], edge["audio_end2"]["raw"]),
+                final_dp_from_second_vi=signed(edge["dp"]["raw"], second))
+
+
+def event_contrasts(data):
+    rows = {(row["visit"], row["arm"]): row for row in data["rows"] if row["epoch"]}
+    contrasts = []
+    for visit in range(2):
+        for control, arm in ((0, 2), (1, 3), (4, 5), (0, 1), (2, 3)):
+            if (visit, arm) not in rows or (visit, control) not in rows:
+                continue
+            a, b = rows[visit, arm], rows[visit, control]
+            contrasts.append(dict(visit=visit, arm=EVENT_ARMS[arm], control=EVENT_ARMS[control],
+                                  same_upper_hash=a["upper_hash"] == b["upper_hash"],
+                                  same_surface_hashes=all(a[k] == b[k] for k in ("color_hash", "depth_hash")),
+                                  signed={key: difference(value, b["timing"][key])
+                                          for key, value in a["timing"].items()
+                                          if value is not None and b["timing"][key] is not None}))
+    return contrasts
+
+
+def event_references(data, refs):
+    comparisons = []
+    for ref in refs:
+        geometry = ("upper", "lower", "old_bytes", "next_bytes", "color", "depth", "scan")
+        if ref["version"] != 8 or any(data[k] != ref[k] for k in geometry):
+            raise ValueError("Expected event-scheduled reference with matching geometry")
+        for row, control in zip(data["rows"], ref["rows"], strict=True):
+            if not row["epoch"] or not control["epoch"]:
+                continue
+            if (row["arm"], row["visit"]) != (control["arm"], control["visit"]):
+                raise ValueError("Wrong event-scheduled arm or visit order")
+            comparisons.append(dict(reference=ref["packet_sha256"], arm=EVENT_ARMS[row["arm"]],
+                                    visit=row["visit"],
+                                    second_request=[bool(r["cut"]["request2"]["count"][1])
+                                                    for r in (row, control)],
+                                    second_yield=[bool(r["irq"]["yield2"]["raw"][1]) for r in (row, control)],
+                                    signed={key: difference(value, control["timing"][key])
+                                            for key, value in row["timing"].items()
+                                            if value is not None and control["timing"][key] is not None}))
+    return comparisons
+
+
 def decode(raw):
     if len(raw) < HEADER.size:
         raise ValueError(f"Incorrect report size {len(raw)}")
@@ -162,6 +236,7 @@ def decode(raw):
     # The original publication prototype used version 6 before the
     # textured Z-mode packet took that version on main.
     terminal = h[1] == 7 or (h[1] == 6 and h[6] == TERMINAL_ROW.size)
+    event_profile = h[1] == 8
     profile = 7 if terminal else h[1]
     arm_count = len(ARMS_BY_VERSION[profile - 1])
     row_struct = ROW_BY_VERSION[profile - 1]
@@ -191,15 +266,18 @@ def decode(raw):
             r["layout"] = named(w[826:830], "color depth h_start z_write")
             r["publication"] = [depth_sample(w[i:i+15], out["upper"], r["irq"]["yield1"]["seen"])
                                 for i in (830, 845)]
-        if not terminal and h[1] >= 4:
+        if not terminal and not event_profile and h[1] >= 4:
             r["scan_origin"] = list(w[860:862])
-        if not terminal and h[1] >= 5:
+        if not terminal and not event_profile and h[1] >= 5:
             r["opcode"] = 0x0f if r["arm"] >= TEXTURED else 0x0d
             r["texture_hash"] = w[862]
         if not terminal and h[1] == 6:
             r["modes_lo"] = w[863]
             r["first_lobe_color"] = named(w[864:868], "early original late guard")
         r["timing"] = timing(r)
+        if event_profile:
+            r["scheduler"] = event_schedule(w[860:])
+            r["timing"].update(event_timing(r))
         if terminal:
             r["tail"] = terminal_tail(w[860:])
             r["timing"].update(terminal_timing(r))
@@ -774,6 +852,15 @@ def main():
     if (args.check_reference or args.check_start_gclk) and not args.reference:
         cli.error("--check-reference and --check-start-gclk require a cold --reference")
     report = decode(args.packet.read_bytes())
+    if report["version"] == 8:
+        if args.check_reference or args.check_start_gclk:
+            cli.error("Read the event scheduler verdict from RUN 1515")
+        report["contrasts"] = event_contrasts(report)
+        report["reference"] = event_references(report, [decode(path.read_bytes()) for path in args.reference])
+        if args.json:
+            args.json.write_text(json.dumps(report, indent=2) + "\n")
+        print(f"{report['completed']}/{2 * report['arm_count']} arms, ROM failure mask {report['setup']:#x}")
+        return bool(report["setup"])
     if report.get("terminal"):
         if args.check_reference or args.check_start_gclk:
             cli.error("Read the terminal publication verdict from RUN 1510")
