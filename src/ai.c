@@ -498,10 +498,10 @@ enum {
     CONTINUITY_RATE = 1520, CONTINUITY_FIRST = 1024, CONTINUITY_SECOND = 1536,
     CONTINUITY_SECOND_OFFSET = 0x2000, CONTINUITY_ARMS = 3, CONTINUITY_TRIALS = 6,
     CONTINUITY_GAP_BEGIN = 2, CONTINUITY_GAP_END = 3,
-    CONTINUITY_LEN_SLACK = 48, CONTINUITY_TIMER = 0x8000,
+    CONTINUITY_NTSC_LEN_SLACK = 24, CONTINUITY_LEN_SLACK = 48, CONTINUITY_TIMER = 0x8000,
     CONTINUITY_EDGE = 1, CONTINUITY_LENGTH = 2,
     CONTINUITY_IRQ = 4, CONTINUITY_DRAIN = 8, CONTINUITY_WRAP = 16,
-    CONTINUITY_WORK = 32, CONTINUITY_SETUP = 64,
+    CONTINUITY_WORK = 32, CONTINUITY_SETUP = 64, CONTINUITY_PROGRESS = 128,
 };
 enum { CONTINUITY_QUIET, CONTINUITY_CPU, CONTINUITY_ROLLOVER };
 static const uint32_t continuity_seed = 0xfff80000u;
@@ -581,6 +581,31 @@ static bool continuity_fifo(const struct continuity_sample *s, uint32_t fifo)
     return (s->first & mask) == fifo && (s->last & mask) == fifo;
 }
 
+static const uint8_t continuity_pairs[][2] = {{0, 1}, {1, 2}, {0, 2}, {3, 4}, {4, 5}, {3, 5}};
+enum { CONTINUITY_PAIRS = sizeof continuity_pairs / sizeof *continuity_pairs };
+
+static bool continuity_progress(const struct continuity_trial *r, tv_type_t tv, unsigned pair,
+                                int32_t *bytes, unsigned *minimum, unsigned *maximum)
+{
+    const unsigned first = continuity_pairs[pair][0], last = continuity_pairs[pair][1];
+    const struct continuity_sample *const a = &r->sample[first], *const b = &r->sample[last];
+    const uint32_t fifo = continuity_checkpoints[first].fifo;
+    if (tv == TV_MPAL || !continuity_fifo(a, fifo) || !continuity_fifo(b, fifo) ||
+        !a->length || !b->length || ((a->length | b->length) & 7u))
+        return false;
+
+    /* Enclose the observed DAC periods for a two-frame, eight-byte beat.
+     * The read could land anywhere in its Count bracket, on either side
+     * of a beat. Subtraction also works across the Count rollover. */
+    const unsigned fastest = tv == TV_PAL ? 2872 : 2930;
+    const unsigned slowest = tv == TV_PAL ? 2876 : 2932;
+    const uint32_t shortest = b->lo - a->hi, longest = b->hi - a->lo;
+    *minimum = 8 * (shortest / slowest);
+    *maximum = 8 * ((longest + fastest - 1) / fastest);
+    *bytes = (int32_t)a->length - (int32_t)b->length;
+    return true;
+}
+
 static void continuity_wait(uint32_t start, uint32_t when, bool compute, uint32_t *work)
 {
     if (compute) {
@@ -595,8 +620,10 @@ static void continuity_wait(uint32_t start, uint32_t when, bool compute, uint32_
     }
 }
 
-static bool measure_continuity(struct continuity_trial *r, bool pal)
+static bool measure_continuity(struct continuity_trial *r, tv_type_t tv)
 {
+    const bool pal = tv == TV_PAL;
+    const int32_t len_slack = tv == TV_NTSC ? CONTINUITY_NTSC_LEN_SLACK : CONTINUITY_LEN_SLACK;
     ai[AI_CONTROL] = 1;
     ai[AI_RATE] = CONTINUITY_RATE;
     ai[AI_BITRATE] = 22;
@@ -654,7 +681,7 @@ static bool measure_continuity(struct continuity_trial *r, bool pal)
         if (!continuity_fifo(s, c->fifo))
             r->failed |= CONTINUITY_EDGE;
         if ((s->length & 7) || (c->fifo ?
-            (!s->length || signed_len < -CONTINUITY_LEN_SLACK || signed_len > CONTINUITY_LEN_SLACK) :
+            (!s->length || signed_len < -len_slack || signed_len > len_slack) :
             s->length != 0))
             r->failed |= CONTINUITY_LENGTH;
         if ((s->mi & MI_AI) != c->mi)
@@ -700,12 +727,20 @@ static void ai_continuity(struct accu_result *result)
     prepare_silence(CONTINUITY_SECOND_OFFSET + CONTINUITY_SECOND + 0x2000);
     use_reference_vi_clock();
 
-    const bool pal = get_tv_type() == TV_PAL;
+    const tv_type_t tv = get_tv_type();
     uint32_t failed = 0;
     for (unsigned i = 0; i < CONTINUITY_TRIALS; ++i) {
         struct continuity_trial *const r = &continuity_trials[continuity_trial_count++];
         *r = (struct continuity_trial){.arm = i < CONTINUITY_ARMS ? i : CONTINUITY_TRIALS - 1 - i};
-        bool complete = measure_continuity(r, pal);
+        bool complete = measure_continuity(r, tv);
+        if (!(r->failed & CONTINUITY_SETUP))
+            for (unsigned pair = 0; pair < CONTINUITY_PAIRS; ++pair) {
+                int32_t bytes;
+                unsigned minimum, maximum;
+                if (continuity_progress(r, tv, pair, &bytes, &minimum, &maximum) &&
+                    (bytes < (int32_t)minimum || bytes > (int32_t)maximum))
+                    r->failed |= CONTINUITY_PROGRESS;
+            }
         if (r->failed)
             failed |= r->failed | 1u << (8 + r->arm);
         if (!complete)
@@ -725,7 +760,7 @@ static void emit_continuity_sample(struct text_chunk *chunk, rdp_vi_text_line em
 
 void accu_ai_continuity_emit(struct text_chunk *chunk, rdp_vi_text_line emit)
 {
-    const bool pal = get_tv_type() == TV_PAL;
+    const tv_type_t tv = get_tv_type();
     for (unsigned i = 0; i < continuity_trial_count; ++i) {
         const struct continuity_trial *const r = &continuity_trials[i];
         emit(chunk, "ACCU64/1 AICONT %u %lu %08lX %08lX %08lX %lu %08lX %08lX %08lX %08lX %08lX\n",
@@ -738,8 +773,15 @@ void accu_ai_continuity_emit(struct text_chunk *chunk, rdp_vi_text_line emit)
         emit_continuity_sample(chunk, emit, i, "ack", 0, r->start, &r->ack, CONTINUITY_FIRST);
         for (unsigned j = 0; j < CONTINUITY_SAMPLES; ++j)
             emit_continuity_sample(chunk, emit, i, "wait", j, r->start, &r->sample[j],
-                                   continuity_checkpoints[j].expected_length[pal]);
+                                   continuity_checkpoints[j].expected_length[tv == TV_PAL]);
         emit_continuity_sample(chunk, emit, i, "lastack", 0, r->start, &r->final_ack, 0);
+        for (unsigned pair = 0; pair < CONTINUITY_PAIRS; ++pair) {
+            int32_t bytes;
+            unsigned minimum, maximum;
+            if (continuity_progress(r, tv, pair, &bytes, &minimum, &maximum))
+                emit(chunk, "ACCU64/1 AICONTPROGRESS %u %u %u %ld %u %u\n",
+                     i, continuity_pairs[pair][0], continuity_pairs[pair][1], bytes, minimum, maximum);
+        }
     }
     for (unsigned i = 0; i < CONTINUITY_TRIALS && continuity_trial_count == CONTINUITY_TRIALS; i += CONTINUITY_ARMS) {
         const bool reverse = i != 0;
