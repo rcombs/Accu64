@@ -5,7 +5,8 @@
 A full run shows a four-second summary, followed by rotating three-second
 result pages. Startup observations retain the original boot snapshot on reruns.
 The splash and summary header show the ROM build identifier. The summary
-counts exact matches, in-range timings, and expected faults as passes.
+counts exact matches, in-range timings, expected faults, and recorded
+observations as passes.
 Failures include mismatches, out-of-range timings, unexpected faults and
 skips, configured batch exclusions, and missing observations from tests
 that are no longer pending.
