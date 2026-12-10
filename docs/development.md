@@ -211,7 +211,9 @@ captured values after the timed operation. Check the actual launch phase
 when removing instructions or memory accesses from the aperture.
 An overlay callback that runs
 only after measurement can use a `.text.accu64.after_timing.*` section
-to keep its size changes from moving the timed code.
+to keep its size changes from moving the timed code. Use
+`.rodata.accu64.after_timing.*` for tables belonging to the same late
+path.
 An aligned wrapper can use `.text.accu64.aligned_tail.*` to place its
 padding after the other probes in the overlay.
 

@@ -1124,6 +1124,48 @@ The legacy and phase-sweep grades are unchanged.
 [Console qualification](qualification/cache-writeback.md#fourth-line-timing-with-the-first-dirty-index-fixed)
 
 
+### First dirty line visibility to RSP DMA
+
+Send `RUN 1361 00000004` followed by `RAW 1361`. The scope
+keeps the original four-NOP CACHE body and the v6 three- and
+four-dirty-line preparations. Indices 12–14 are dirty in both
+arms. An RSP-origin 8-byte read samples index 12's backing
+canary. The paired dry program replaces RD_LEN with a NOP.
+Neither version reads SP or the first dirty word from the CPU
+during the CACHE issue interval. The original SYNC suffix and
+backing, invalidation, and neighboring-word checks still run.
+
+The copied CPU runner uses the original VI edge and CACHE
+gate. A warmed hook before the issue gate brackets HALT release
+and lets a register-only RSP countdown run concurrently.
+The scope crosses the five launch offsets from −24 to +24 Count
+with blank, original visible, and visible H_START shifted
+right by 32 dots at the same width, origin and scale. It reverses
+the visit order. The ROM checks the launch apertures and matched
+dry/DMA issue phases, the old early and new late DMA samples,
+the second copied word, the SP cursors, and the interrupt and
+guard state. The intermediate old/new outcomes remain observations.
+
+Separate clock-only visits use the same countdown and use Cause
+to bracket signals immediately before and after the RD_LEN slot.
+These visits leave the CACHE burst unissued. The decoder joins
+clock and CACHE visits by countdown and intersecting release
+apertures. The resulting Count envelope describes CPU visibility
+of the offer markers. The copied word reports the value seen
+when the active DMA sampled RDRAM. Signal propagation, concurrent
+traffic and RSP DMA service contribute to the separation between
+the marker envelope and source sampling.
+
+```sh
+python3 -B tools/check_dcache_index_publication.py 1361-00000004.bin
+```
+
+The decoder retains both directions of signed comparison
+for the overlapping apertures. One subtracts dry from DMA, and
+the other subtracts three dirty lines from four. It also retains nonmonotonic old/new sequences
+and the raw issue, ordered access and final SYNC stamps.
+[Console qualification](qualification/cache-writeback.md#first-dirty-line-visibility-to-rsp-dma)
+
 ### Reciprocal Count halves and CP0 consumers
 
 Send `RUN 1361 00000003` and then `RAW 1361` to measure both
