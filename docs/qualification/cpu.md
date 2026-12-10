@@ -1276,3 +1276,51 @@ emulator packets and options, and the sampled ages used in the
 signed comparisons.
 
 [Scope and decoder](../cpu.md#four-word-spacing-across-an-ri-refresh-edge) · [Integrated verification](landing.md#short-refill-timing-across-an-ri-refresh-edge)
+
+## I-cache index-invalidate timing
+
+The graded ROM `27ca7e81f88d83086c85f491b8e9a8ab2f8175a904370591c827c5594fb75155`
+displays `740c8c1` and uses libdragon `e356bf3f56f7`. Direct SummerCart64
+NTSC cold boots used an Expansion Pak, four neutral controller ports at
+900 cycles, and a dedicated 4 Kbit EEPROM seed. Both graded scopes
+passed all 48 arms. The cold and post-suite packet SHA-256 values are
+`a17c3d008f5bd7ed07095cc2c21e1ec4714f1349328ee576c7fe586d16366d95` and
+`c0156686066b2e6ab08f84b5f3bc6ff4ce22effaa2ad69f886361fee8e131419`.
+
+The following ranges are in CP0 Count. Valid and invalid target tags,
+both VI modes and reciprocal visits fit the same bands.
+
+| Sweep | Sham | CACHE 0x00 | CACHE minus sham |
+| --- | ---: | ---: | ---: |
+| 511 indices disjoint from the loop | 1,022–1,023 | 2,300 | +1,277…+1,278 |
+| 511 indices including the loop | 1,022–1,023 | 2,322 | +1,299…+1,300 |
+| Full 512 indices | 1,024–1,025 | 2,326–2,327 | +1,301…+1,303 |
+
+At equal iteration count, including the timed line adds +21…+23 Count
+after subtracting the sham. The loop line is valid at the end of each
+sweep. Its cached address is `801D0000`, the untimed wrapper uses
+`A01D0040`, and the target starts at `801DC000`. The assembler constrains
+the timed body to one 32-byte line, and the linker bounds the complete
+copied image. The archive retains the machine-word comparison and the
+whole pre/post tag maps.
+
+The first full matrix scout measured 258–271 Count across the uncached
+beam polling bracket, with the cached loop beginning +100…+101 Count
+after its closing stamp. The scout's provisional 256-Count aperture
+rejected all closed-VI arms. The scored code allows the measured
+polling interval, checks pairwise bracket intersection with H_START
+closed, and grades the loop only between its two cached Count reads.
+
+Exact ares `51d998c6` and Mupen `ea7cad05` under lock
+`be7612a3506ac02d65c32b52f07ce2e4358021987834118ba09f841d15fc9b5f`
+each pass the tag, device and sham controls. Their disjoint
+CACHE-minus-sham differences span −1…+1 Count, and the full-loop CACHE
+samples are 1,048–1,049 Count. Each matches 24/48 timing arms.
+The archived signed residuals compare each visit with both physical
+packets. The stock engine-load trace from the motivating observation
+measures the entire OS call. The authored loop retains its own bounds.
+
+The ROMs, signed comparisons and raw records are archived under
+`Accu64Validation/runs/27ca7e81f88d83086c85f491b8e9a8ab2f8175a904370591c827c5594fb75155/`.
+
+[Fixture and decoder](../cpu.md#i-cache-index-invalidate-timing)

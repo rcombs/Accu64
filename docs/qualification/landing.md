@@ -2,6 +2,34 @@
 
 [Qualification overview](../qualification.md) · [Test documentation](../development.md)
 
+## I-cache index-invalidate and dispatcher stack
+
+The scored ROM displays `740c8c1` and has SHA-256
+`27ca7e81f88d83086c85f491b8e9a8ab2f8175a904370591c827c5594fb75155`.
+It uses the pinned libdragon `e356bf3f56f7` and the empty exclusion list.
+The original NTSC N64 used direct SummerCart64, an Expansion Pak,
+four neutral controller ports and a dedicated 4 Kbit EEPROM seed.
+
+The earlier candidate enlarged the common `run_range` frame from 152
+to 160 bytes. It failed #1464's scheduling check in all six batches.
+The same-lease exact `main` ROM passed #1464 across the corresponding
+batches, with every other shared verdict matching. The final dispatcher
+combines the new scope with the adjacent quiet-bus range, so it retains
+the 152-byte frame and all #1464 trial and completion-observer bytes.
+The failed cold replay closed the +768 Count cut +170…+183 Count after
+its target. The corrected cold replay of the same arm closed at
++46…+58 Count and completed all 32 visits with the original bounds.
+The new scope records raw MI and requires an idle PI while CPU delivery
+is masked, including when a completed transfer leaves MI.PI pending.
+
+The final cold startup, two warm `ALL` rounds and three shuffled rounds
+matched all 1,081 shared outcomes. Each reported 1,082 rows including
+the expected on-demand skip for #1524. The same post-suite boot and a
+separate cold scope both passed all 48 new arms. #1464 passed the
+post-suite raw packet checks. Host tests ran 108 cases with three skips.
+
+[Hardware and reference timing](cpu.md#i-cache-index-invalidate-timing)
+
 ## PAL timing diagnostics and optical traces
 
 The qualified ROM displays `989fa5c` and has SHA-256
