@@ -114,11 +114,29 @@ initial cursor match. The poll lag stays at five Count or less.
 The retained observations place the difference before successor
 entry. They leave its device-level cause unresolved.
 
-The #1431 calibration includes those measured lower bounds for
-the early nonempty-range milestones. The drained control, both
+A fresh cold boot of main `d01c9ce` passed the default suite
+and #1431. The byte-identical #1431 overlay on ROM `51e6b2fb…`
+reproduced all 16 timing misses during the full suite and twice
+in scoped replays. Both scoped packets pass the independent
+functional decoder. Their new minima agree with the earlier
+old-range shift and extend some lower bounds by up to 292
+Count. The stage from successor entry to terminal CURRENT and
+the stage from terminal CURRENT to raw DP still pass their
+original checks.
+
+The #1431 calibration includes the measured lower bounds for
+the early nonempty-range milestones. It includes the archived
+range and both new captures. The drained control, both
 post-admission intervals, and the separate #1511 and fixed-address
 collision controls retain their original criteria. The fixture's
 assembly and timed instruction layout are identical.
+
+| Direct console packet | SHA-256 |
+| --- | --- |
+| Current main control | `cb713ec480e70fd16028ef118964623a96910ab842fc47651afbb3a8824fd6fb` |
+| Uncorrected candidate, scope A | `497ca66aea33d94ad1199af9cd6e2add0383e66afb7ac6b72ef426fb1e777ebd` |
+| Uncorrected candidate, scope B | `d009de4de9111a9207b4538d74168e743ecfa7c967188ba291d8adfbae9d0e52` |
+
 [Fixed early and late polling](#fixed-early-and-late-polling)
 
 ### Rebasing and landing
@@ -995,17 +1013,26 @@ word at slot 56. Its SHA-256 is
 `e7aedc7b2ca4445feda2426b391c875f11ca775307b0fc3fdf3e726116422ce3`.
 Both original #1507 profiles passed on that boot.
 
-The integrated scoring ROM `11f6607e377602fe970c4481f8165f3bb451c6decfa612f838398b6b236fc43e`
-repeated the selected emulator comparison. Ares still observes the
-new final word at slot 49 and both `040` and `1C4` at +16.
-Mupen retains its −28 to −11 Count after-offer signal residual
-and first-slot new word. Its raw STATUS results and
-the signed timing comparison are in the raw archive.
+The integrated hardware replay after the final repeatability sequence
+passes 776/776. Its final tag first reads new at slots 50–54,
+with an old word still observed at slot 57 in another visit.
+It repeats the terminal cursor and LEN at the planned +52
+cut with BUSY in the separate STATUS visits. The exact packet is
+`121ec659f60f7c954f52b565d071af83ba671632d4db3389cf27a74c554a6683`.
 
-| Integrated ROM emulator packet | SHA-256 |
+The final scoring ROM
+`2f373c0716e48165740c49d8042784cf2d09f1a45078d5b3a5aeb407ead3a197`
+repeated the selected emulator comparison. Ares still observes the
+new final word at slot 49 and both `040` and `1C4` at +16. Its
+matched after-offer sample intervals span −14 to +24 Count relative
+to the direct-console brackets. Mupen retains its −28 to −11 Count
+after-offer residual, with the new final word already visible in
+the first-slot control.
+
+| Final ROM emulator packet | SHA-256 |
 | --- | --- |
-| Selected ares | `09e8fbb6014f9f6b195ddce5a3caf7a6c3ab31525fe91081e0032187f99c96ad` |
-| Selected Mupen | `1f1b4324f20ecd7d9b0323afa851524a2e599c2c881a90c9bb965e896627562a` |
+| Selected ares | `df416d4fb540b5ab76ede49800a14374ff7cc6bed5be35407465f28bc46c946c` |
+| Selected Mupen | `9aec1fc84bb82d108f37c4f4dda05522e266abc30a66bdc132b29f16428e588f` |
 
 The ROM-hash archives under `Accu64Validation/runs` preserve the
 phase-matched comparisons, complete raw packets and build pins.

@@ -2,6 +2,42 @@
 
 [Qualification overview](../qualification.md) · [Test documentation](../development.md)
 
+## SP DMA issue and late parcel retirement
+
+Main `d01c9ce` and the candidate used direct SummerCart64 on the
+same NTSC Expansion Pak console, libdragon `e356bf3f56f7`,
+four neutral controller ports with the verified 900-cycle receiver,
+and the same isolated 4 Kbit EEPROM. The candidate's full-suite
+power-off interval was 31.313 seconds.
+
+| ROM | SHA-256 |
+| --- | --- |
+| Current main | `cd0d6233cbd513e49761dcc92b57788f2823adbf47cafb621cfd62e6a7e5b92c` |
+| Two independent scoped cold boots | `51e6b2fbc3ea69bc89d5d5b25a844f640f5231196160ab74058fd6a12fa285d5` |
+| Scored integrated ROM and archive | `2f373c0716e48165740c49d8042784cf2d09f1a45078d5b3a5aeb407ead3a197` |
+
+All 1,072 outcomes match current main by ID in the final cold
+batch, two warm ALLs and three shuffles. There were no failures or
+unexpected skips. All three scoped #1507 profiles pass after the
+shuffles. The new profile also passes 776/776 on both independent
+cold boots. Host checks ran 101 tests with three skips.
+
+The first argument-routing build moved #1443's overlay code and
+failed its raw PI timing check. Routing the selector through the
+existing aligned selector table restored the main PI overlay
+byte for byte. The next candidate passed #1443 in all six batches
+and reproduced #1431's earlier 16-arm symptom. Fresh scoped
+packets and the archived comparison locate that timing shift
+before successor entry. The calibrated lower bounds include those
+measurements and the remaining #1431 timing checks are unchanged.
+
+The archive retains both main comparisons, the superseded
+candidate results, signed native comparisons, final console
+transcripts and the loaded-byte equivalence check for the final
+Git revision.
+
+[Parcel and timing captures](rdp-commands.md#rd_len-issue-and-late-parcel-retirement)
+
 ## Indexed writeback at reciprocal Count halves
 
 The exact `db6f166` baseline ROM
