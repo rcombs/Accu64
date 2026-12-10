@@ -128,6 +128,8 @@ enum {
     ACCU_ROM_PROBE_END = ACCU_RDP_POSTED_PHASE + 1,
 };
 
+enum { ACCU_REFILL_REFRESH_SCOPE = 1 };
+
 enum cache_short_profile { CACHE_SHORT_DEFAULT, CACHE_SHORT_REGIONS, CACHE_SHORT_RETOUCH };
 extern bool accu_frozen_queue_latches;
 extern bool accu_index_writeback_paired;
