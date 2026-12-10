@@ -150,3 +150,38 @@ python3 -B tools/check_refresh_progress.py progress.bin
 Add `--all-edges` for all raw Count brackets and RI words. Decoded gap
 lengths describe successive observed bank values. Inferring refresh
 work or counting missed toggles requires an independent witness.
+
+### Per-poll observer slots
+
+Send `RUN 1230 00000004` followed by `RAW 1230` for two reciprocal
+visits to five 512-edge observers. The scope keeps the bracketed and
+post-only bodies, then reuses the bracketed body with the following
+instruction-slot controls.
+
+- Replace the two ordinary per-poll stores with NOPs.
+- Replace the leading Count read and subtract with register-only
+  slots. The lower edge bracket then comes from the trailing Count
+  two polls back, as in the post-only observer.
+- Apply both replacements.
+
+The patched arms keep the bracketed body's RI read, trailing Count
+and subtract, branch positions, and three stores per observed
+transition. The work and code addresses and the launch
+target of +768 Count after VI park are fixed. The packet retains
+both actual launch brackets, initial RI words, edge progress and
+timeout status. The original short and long controls remain at
+`RUN 1230 00000001`.
+
+The ROM checks launch, trace integrity and completion in each
+arm. The original observers also retain their horizon and
+early/late gap checks.
+
+```sh
+python3 -B tools/check_refresh_progress.py observer-slots.bin --all-edges
+```
+
+The decoder reports each variant's signed deadline edge count,
+time to edge 512 and third edge relative to its first. It records
+whether the park-relative and line-two-relative launch brackets
+intersect and whether the initial RI words agree.
+[Console qualification](qualification/timing-state.md#per-poll-observer-slots)

@@ -545,6 +545,62 @@ stop information.
 
 [Fixture and decoder](../refresh.md#long-refresh-bank-progress-scope) · [Landing and archive](landing.md#long-ri-bank-progress-and-1023-raster-tail-guard)
 
+### Per-poll observer slots
+
+Two independent direct SummerCart64 cold boots of
+`3d649c5873339873573be2f43cb5921cfc825a00dcb90aa66696e8ea285dabf0`
+completed all ten visits each. The NTSC console used an Expansion
+Pak, four neutral controllers and the dedicated 4 Kbit EEPROM,
+with 30.737 and 30.741 seconds powered off. The original two
+observer bodies are byte-identical to main. In the patched bodies,
+the ordinary stores and the leading Count/subtract occupy their
+original instruction slots. The fixed work and code addresses
+and the +768 Count launch target are shared.
+
+| Long observer | Count to edge 512 | Observed edges by 656,250 Count | Maximum edge bracket |
+| --- | ---: | ---: | ---: |
+| Bracketed | 711,996–715,026 | 468–470 | 38 |
+| Post-only | 614,404–619,376 | 512 | 43 |
+| Stores neutralized | 712,028–716,009 | 467–470 | 38 |
+| Leading Count/subtract neutralized | 596,651–597,694 | 512 | 46 |
+| Both neutralized | 594,676–597,693 | 512 | 46 |
+
+Removing the leading Count/subtract with the stores already
+neutralized advances edge 512 by **115,323–120,334 Count** in
+four pairs with intersecting park and line-two apertures and
+identical initial RI words. Neutralizing only the stores in
+the original bracketed body moves edge 512 by −2,995…+68
+Count in three launch-matched comparisons. Two launch-matched
+visits with stores present and the leading Count/subtract
+neutralized advance edge 512 by 117,299–118,364 Count, with
+different initial bank bits in those two pairs.
+
+The four bracketed arms in this sequence observe the first three
+nominal opportunities. The original short/long scope exhibited a
+third-opportunity miss in its bracketed arms. Relative to the first
+observed edge, the third-edge difference
+for both-neutral minus stores-neutralized spans −1,048…+1,066
+Count in the four launch- and initial-RI-matched pairs. Post-only
+and both-neutral each reach 512 by the deadline. Both-neutral
+reaches edge 512 19,667–24,700 Count sooner in four launch-matched
+pairs whose initial RI words differ. The early observations and
+the two deadline counts remain separate.
+
+The pinned native runs under lock `6515ba671133` capture zero
+bank edges in all ten arms. Mupen core `bd2c39f6` stops at
+9,377–9,386 Count, and the ares replay stops at 9,382–9,395 Count.
+The archive indexed by the ROM SHA-256 retains both cold packets,
+signed comparisons, the exact code layout and native receipts.
+
+| Capture | RAW SHA-256 |
+| --- | --- |
+| Cold A | `8a8af61541431a84b254fe0b11ac5925d1cfec58919f92aa405c65a09c96059d` |
+| Cold B | `a239f8b42a0d6adf102377e061ea30a98726fc0f828eae99d3882d7dc5864e26` |
+| ares | `48092340535cc5cf08403832702f283a8e3d5fabc059ac0cf12a40f07060e2d6` |
+| Mupen64Plus | `77d55208d97887b78b4f8836564db442c1d9aed7a2b013af2e0a19839d93d6a5` |
+
+[Fixture and decoder](../refresh.md#per-poll-observer-slots)
+
 ## Integrated refresh calibration and base-RAM operation
 
 Source `13dcb0d`, based on main `799e882`, was checked on the NTSC N64,
