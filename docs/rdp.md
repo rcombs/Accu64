@@ -789,6 +789,39 @@ repeated progress sweeps. Use `--check-timing`
 to require the ROM's timing score as well as its functional checks.
 [Console qualification](qualification/rdp-commands.md#mapped-nop-fetch-during-a-single-sp-read)
 
+#### RD_LEN issue and late parcel retirement
+
+Use `RUN 1507 00000004` followed by `RAW 1507`. This profile uses
+the same source, command list, reciprocal order, beam and END schedule.
+Its shared RSP prologue writes SIG0 just before RD_LEN and SIG1 just
+afterwards. One independent visit lets the first write assert MI.SP.
+A different visit lets the second write assert it. Interrupt on BREAK
+is disabled in those visits, so BREAK cannot stand in for the marked
+write. The CPU polls only Cause.IP2 with delivery disabled. Both
+signal visits also run with RD_LEN replaced by NOP as a dry control.
+
+The decoder combines matched releases and END apertures into an
+envelope from the two CPU-observed signal brackets. Read it alongside
+the separate dry envelopes and terminal signal bits. Publication of a
+signal over MI and sampling by the CPU contribute to the bracket.
+
+The local sampler uses 49–67 RSP instruction slots between RD_LEN and
+LW, counting the post-offer SIG1 write. The first-slot and 70-slot
+controls, register-only shams and no-DMA old words remain. Dedicated
+CPU visits sample one STATUS, SP_DRAM_ADDR or SP_RD_LEN register.
+Tagged and register-only RSP tails also have separate late STATUS
+visits with the same RSP spacing. The original unmarked drain has
+STATUS controls at release +16, +72 and +96 Count. Live signal bits,
+DMA_BUSY, HALT and BROKE are reported separately.
+
+The version 2 packet retains the original guards, terminal SP
+readback, interrupt ACKs and independent FullSync. The decoder exports
+the issue brackets, local old and new words and raw STATUS apertures.
+Use `--reference` with the version 2 cold packets to compare measured
+tap ages and data at matching release and END apertures.
+
+[Console qualification](qualification/rdp-commands.md#rd_len-issue-and-late-parcel-retirement)
+
 ### Draw retirement with SP DMA released after terminal CURRENT
 
 ID 1162 reuses #1157's generated scene, nine learned END
