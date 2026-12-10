@@ -822,6 +822,29 @@ The score requires an ordered split and an intermediate eight-byte
 cursor step sampled with DMA_BUSY set and MI.SI clear, each at least
 once across the repeats. Absolute Count values remain observations.
 
+### Reset/identify preparation before RD64B
+
+`RUN 557 00000004` and `RUN 558 00000004` scope the existing one-
+and four-controller padded `FF` reset packets. They detect and verify
+the required standard controllers before scoring. The ordinary
+#540–544 timing and #557/558 burst cases keep their original apertures.
+
+Each scope waits 0, 512, 8,192, 16,384, 30,720 or 49,152 Count
+from the first observed raw WR64B MI.SI before issuing RD64B. The
+zero arm includes the WR64B drain, ACK and CPU setup. Each arm
+retains the actual issue aperture. Reset recovery is held outside
+the timed exchange. The scope reverses the visit order and pairs
+a raw-MI-only read observer with the existing first/last burst
+observer. The burst arm verifies an ordered publication and both
+witness words. The IRQ-only arms check that the 8,192-Count delay
+reduces RD64B service relative to the immediate arm.
+
+Use `RAW 557` or `RAW 558` for the SIS1 packet. It includes the
+two issue, IRQ, drain and ACK brackets, backing packet, final cursors,
+guard verdict and burst timestamps relative to RD64B issue.
+
+[Console qualification](qualification/si.md#startup-si-reset-and-read-only-eeprom)
+
 ## Short Joybus READ replies
 
 The probe detects standard controllers with INFO before
@@ -1097,6 +1120,33 @@ write. For example, `0x68301` records an initial `0x83` header followed
 by a recognized reply. In #590, `0x101`, `0x201`, and `0x301` report
 failure reading the original block, polling readiness after the write,
 and reading the block back, respectively.
+
+### Staged read-only 4 Kbit EEPROM pairs
+
+`RUN 589 00000004` and `RAW 589` capture the padded channel-4
+STATUS packet followed by an eight-byte READ of blocks
+`0x30–0x32`. The first command bytes of STATUS are
+`00000000ff010300fffffffffe`. The stock-shaped READ starts its
+header after the four skipped channels and reserves eight zero
+reply bytes. A matched READ control inserts one FF ahead of the
+header. Only opcodes 0 and 4 are issued.
+The scope checks the reply, cursor, fresh interrupts and ACKs,
+and compares the complete 512-byte save before and after the run.
+The unparameterized #589 timing and #585 write controls are
+independent.
+
+Every command uses a WR64B-IRQ-to-RD64B delay of 0, 8,192 or
+30,720 Count. For each delay and READ shape, reciprocal groups
+run back to back or pace each completed READ from its recorded ACK
+by a 12 ms software Count wait. The guest stamps the pacing window separately
+from each DMA aperture. The pacing arm measures a fixed delay
+between pairs. Game scheduler delivery remains a separate measurement.
+
+```sh
+python3 -B tools/check_si_startup.py 589.bin --reference cold-2/589.bin --json decoded.json
+```
+
+[Console qualification](qualification/si.md#startup-si-reset-and-read-only-eeprom)
 
 ## Cartridge EEPROM write timing
 
