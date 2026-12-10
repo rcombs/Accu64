@@ -2,6 +2,41 @@
 
 [Qualification overview](../qualification.md) · [Test documentation](../development.md)
 
+## CP0 Count write visibility
+
+Main `9b393fd` and the candidate used direct SummerCart64 on the
+same NTSC Expansion Pak console, four neutral controller ports
+with the 900-cycle receiver, the same isolated 4 Kbit EEPROM
+and libdragon `e356bf3f56f7`. The complete candidate run used
+a 34.976-second power-off interval.
+
+| ROM | SHA-256 |
+| --- | --- |
+| Current main | `377c52c026b17bb0d596ef3c15dbd108deb0420a6f27221369781724895fd5a8` |
+| Scored candidate and archive | `5efd5f120b3f7d144e18c40183b805d7fd65879edc1d4fa64cc6057c523cf6c1` |
+
+The cold startup, both warm ALL runs and all three shuffles
+match the archived byte-identical main ROM across 1,073 rows
+per batch. Both #1512 profiles pass after the shuffles. The
+legacy packet covers all 168 cohorts and all 1,728 seeded
+openings are written +5 at half 0. The visibility packet
+completes all 1,152 visits with 1,015 usable phase pairs.
+The legacy warmed #1512 program and the #1514 overlay are
+byte-identical to main. Host checks ran 101 tests with three
+skips.
+
+| Post-suite packet | SHA-256 |
+| --- | --- |
+| Legacy #1512 | `98b5e55e9cb4f749958beb5333410a9e3e8f8715aaa4db25f974b33b962b5d62` |
+| Visibility #1512 | `258501b61720dc44999d3a02069c9d7fe59487e8e6a4630b98e4efc1743d6838` |
+
+The initial packet-level capture stopped during export of the
+#797 details. Its 532 complete result rows agree with main.
+The official deployer captured the complete qualification on
+the same ROM. The archive retains both captures.
+
+[Cold console and exact native observations](cpu.md#cp0-count-visibility-after-mtc0)
+
 ## Posted-store prefixes at matched DPC openings
 
 Main `47eb35f` and the candidate used direct SummerCart64 on the
