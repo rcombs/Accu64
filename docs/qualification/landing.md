@@ -2,6 +2,55 @@
 
 [Qualification overview](../qualification.md) · [Test documentation](../development.md)
 
+## RSP execution under CPU foreground work
+
+The candidate ROM displayed `bff5238` and included the final aperture
+source in `90b290d`. It was based on `74915c9e`, with pinned libdragon
+`e356bf3f56f7` and an empty build-time exclusion list. The original NTSC N64 used an
+Expansion Pak, direct SummerCart64 boot, four neutral controller
+ports with the 900-cycle receiver, and isolated 4 Kbit EEPROM.
+The full-suite boot followed 30.787 seconds powered off.
+The scored ROM and validation archive SHA-256 is
+`3a676fa840a1a0f916c067f80ec70d8508669c071316e4155abf622902c7b658`.
+
+The cold default run, two warm `ALL` runs and three shuffles all
+returned 413 matches, 145 timings in range, one expected fault, 293
+observations and 222 expected skips. All verdicts match by ID. The
+new expected skip is #1516, which ran separately on the startup boot
+and after the full-suite boot. The post-suite #398 and #1137
+checks also passed. Host checks ran 103 tests with three skips.
+The published cartridge has the same IPL3, loaded images and
+cart overlays apart from the displayed source revision.
+
+### Existing timing observers
+
+The first candidate archive `17e36bcc009abde809c841c90f19fac90cfc88df261e1c369c473187183f8b5f`
+retains a #398 failure in the first taken/early-poll visit in all six
+batches. At a matched launch age of +63 to +64 Count that visit saw
+14,872 to 15,000 bytes versus 26,672 on the same-lease main ROM.
+The later visits retained the physical taken-versus-linear contrast
+and all drain/ACK checks. The maintained test primes the stopped-VI
+observer with the identical first workload and trace slot, checks the
+primer's terminal witnesses and retains its raw values. The scored
+wait/poll arms still use the existing +1,024 to +3,328-byte band.
+That earlier gate also captured one missing port-2 reset response in
+#558. The receiver counters and unchanged #558 grade are retained.
+
+Archive `52d63dbb809eb4d458bc3711911c47bb11966cd5734e111594a54169490b86f2`
+retains an additional #1137 first-sample miss at `2700A8/1E8`
+in the sixth trial after a 23-Count observer entry delay. The main
+ROM `c8faba7457550ee7010a44fc75eff3fb5e374ea1991961799d3000e10dd02112`
+lands at `270078/1E8` after four Count in all three same-lease
+batches. Both have the same offered END, IRQ ordering and render
+checks. A retry trial observed `270118/1E0` at +195 to +239 Count
+and still failed the original pair check. The register-only aperture
+warms the instruction lines and holds the Count stamps until all
+four reads complete. Its calibrated pad restores the opening to
++7 or +8 Count from the END-write lower stamp, and the independent
+cold scope captured `270078/1E8` in all six trials.
+
+[Timing intervals and exact native packets](rsp-execution.md#resident-rsp-deadlines-under-cpu-foreground-work)
+
 ## Summary screen and build identifier
 
 Candidate `fcce7a6` was based on `bdbaafb` and built with libdragon

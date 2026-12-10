@@ -1490,6 +1490,61 @@ both boots. Raw SP witnesses and paired timings were checked
 against the result rows. The three corrected 640×480 optical
 packets matched the corresponding USB reports.
 
+## Resident RSP deadlines under CPU foreground work
+
+ID 1516 ran on two cold boots of an NTSC N64 with an Expansion Pak,
+direct SummerCart64 boot, libdragon `e356bf3f56f7`, the four-port
+900-cycle Teensy receiver, and an isolated 4 Kbit EEPROM. Power was
+cut for 30.739 and 30.787 seconds. The first boot used the startup
+scope. The second ran after the integrated cold, warm and shuffled
+batches. The scored ROM and archive SHA-256 is
+`3a676fa840a1a0f916c067f80ec70d8508669c071316e4155abf622902c7b658`.
+Both boots passed 640 visits. The copied CPU body at `801A8000` has
+SHA-256 `33da1c505c811b90152123e7f8c6ba338cc50d304ec4ce840ede8aabc8ad793b`.
+The 56-byte program at IMEM `520` has SHA-256
+`8f136c5b83fdafe67d7cc46b7aca4330610f412d1140608293ccbd7958c2500d`.
+The first and second raw packets have SHA-256
+`9079f1a36b427dda52487f57d34283750e3ad3611b53808323a1e55bfeb70a9b`
+and `02bc73d66124c3721fca818a7af2ad2468de33e86078b53694d0ed758f65ddaf`.
+[Fixture](../rsp.md#resident-rsp-deadlines-under-cpu-foreground-work)
+
+| CPU workload | Release to SIG0 Count | Release to raw MI.SP Count | CPU blocks at nominal +49,152 Count |
+| --- | ---: | ---: | ---: |
+| Cached compute | 24,572 to 24,599 | 49,132 to 49,167 | 3,633 |
+| Two hot lines | 24,572 to 24,600 | 49,144 to 49,167 | 3,383 |
+| Same-index clean refills | 24,539 to 24,622 | 49,107 to 49,213 | 875 to 876 |
+| Sparse MI polling | 24,565 to 24,593 | 49,150 to 49,172 | 3,580 |
+
+Each timing row encloses the clear-to-set observations from two target
+release offsets and two reciprocal visits on each boot. Samples for
+SIG0 and MI.SP come from separate launches. All 24 signed workload-minus-
+compute intervals on each boot include zero when paired at intersecting
+release apertures. The refill arm gives the widest observation because
+it reaches the tap after finishing a load block. All runs verify the RSP
+result, BREAK, unchanged DMA registers, idle DPC and the raw MI.SP ACK.
+DPC_STATUS is `080` on the console and `0A8` in both emulator packets.
+
+| Foreground workload minus compute | SIG0 Count | MI.SP Count |
+| --- | ---: | ---: |
+| Two hot lines | -27 to +28 | -23 to +35 |
+| Same-index clean refills | -60 to +49 | -60 to +81 |
+| Sparse MI polling | -34 to +20 | -17 to +40 |
+
+The exact ROM was replayed on the selected ares and Mupen64Plus
+reference builds with scoped command bridges. The reference lock is
+`d689a213eab573c0da41e1e88065dbcec6d59cb06f7f96eb4a7925282f7bd8bb`.
+Ares matched all 640 visits. The selected Mupen64Plus build
+`8afeca9a5272e4ef35cb34f9d49ed37d74f7642db19bab3be5c270817babb4d6`
+reproduced the terminal and ACK witnesses and failed the timing grade
+in 304 visits. Its release-to-raw-MI.SP residual at matched releases
+was -45,090 to -32,676 Count. Its earlier event bracket is wider because
+the nominal fine taps surround the physical deadlines. The archive
+retains each raw packet, the signed bounds, the exact loaded emulator
+component hashes and the full transcripts.
+
+Ares raw SHA-256 `fea8a78b597ba789952d0291a215d8e536d2188d518184a12026b5a166b9ba79`.
+Mupen64Plus raw SHA-256 `966c7b87d2cf2ad1fcc46ae0f1c0e04f58658a661c13366004e84a8e24e4c6c6`.
+
 ## DP FullSync and SP interrupt delivery
 
 The three controls were integrated on top of `c3c4ace` using the
