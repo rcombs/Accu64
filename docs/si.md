@@ -953,6 +953,8 @@ intervals and their actual opening times.
 python3 tools/check_si_posted_read.py scope.bin --reference cold-b.bin --json decoded.json
 ```
 
+[Console qualification](qualification/si.md#direct-pif-reads-during-a-posted-write)
+
 ## SI completion during CPU polling
 
 IDs 586 and 587 queue the same empty Joybus transaction. The SDK's normal

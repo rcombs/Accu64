@@ -434,6 +434,62 @@ Joybus idle. The busy-rejection trial rejected the later
 `A53D47C2` store and finished without the late-handler crash.
 The new #559 qualification uses its own ROM and timings.
 
+### Direct PIF reads during a posted write
+
+The scored ROM
+`973d65e23ae1339e581efdc5cfe1886c337d589f599e4b7cc894734bf87eeb7d`
+passed 74/74 arms on each of two independent direct SummerCart64
+NTSC Expansion Pak boots. Boot A ran the scope first. Boot B ran
+the original #559 and #1266 first. Both legacy controls passed on both
+boots. The SIPR packets have SHA-256 values
+`b74d6fe21e4191f0198e0b8ac66b4b645eb9fdd1d8179861bd8198ce23216891`
+and
+`4d70863867f6f6353c9e52aa0d1c220660fc50e4f31193718c18d406824c9505`.
+
+The independent write-only IRQ and idle brackets are 883–963 and
+1213–1292 Count in the first boot, and 925–1004 and 1213–1293 in the
+second. Active PIF reads at the immediate cut issued at +37 to +39
+Count. They took 2,986–3,028 Count across the two addresses. The
+status-only reads take 12–15 Count over the entire sweep.
+
+| Nominal offset | Written word, active minus idle | Neighbor, active minus idle |
+| ---: | ---: | ---: |
+| Immediate | +1,642 to +1,685 | +1,674 to +1,683 |
+| 512 | +1,533 to +1,582 | +1,504 to +1,530 |
+| 896 | +1,152 to +1,200 | +1,111 to +1,174 |
+| 1,152 | +864 to +924 | +901 to +957 |
+| 1,536 | +501 to +536 | +515 to +525 |
+| 4,096 | −65 to −2 | −6 to +35 |
+
+The table compares the reciprocal active and idle read intervals
+within each visit and nominal offset. The raw packet retains both
+realized issue brackets, which can differ by a few Count. At the
++1,536 cut, both busy flags were clear and raw MI.SI was already set
+before every active PIF LW. The extra read time persists past the
+observed write completion. Both word reads returned their respective
+tags. The status-only read shows −1 to +2 Count across the active
+minus idle pairs and observes the original completion independently.
+
+The prototype's absolute return band rejected all 20 early PIF data
+reads on each of two otherwise passing hardware boots. Their
+store-relative returns of 3,033–3,113 Count followed an earlier scout
+with returns near 3,300. The scored version compares each read with the
+same-address idle control at the same scheduled offset. The older
+captures and absolute samples remain available.
+
+The scoped replays use reference lock
+`857de38182958dd145e7ed8d5c066f56016220ec62b2de021d936955c0bbf2c8`.
+Selected ares `b3141e49` completes the write-only arm and returns from
+the first PIF read in 11 Count with DMA_BUSY still set and MI.SI clear.
+The detached `writeFinished()` trial completes all 74 arms. Its PIF
+reads take 11–12 Count, and ten early neighbor reads return the
+written tag even though the final neighbor guard is intact. The
+selected Mupen replay completes all 74 arms with the expected PIF
+data. Its PIF reads take 1–2 Count, and its independent write-only
+IRQ brackets are 2,281–2,345 Count across the two visits.
+
+[Fixture and decoder](../si.md#direct-pif-read-during-a-posted-write)
+
 ## Rapid controller polling and optional SI fixtures
 
 The new SI cases passed original-console holdouts on three NTSC cold boots
