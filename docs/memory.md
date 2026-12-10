@@ -2033,6 +2033,31 @@ python3 tools/check_cache_refill_sustain.py report.bin --reference cold-a.bin --
 
 [Console qualification](qualification/memory.md#sustained-dirty-refill-control)
 
+#### Dirty-prefix spacing
+
+`RUN 1362 00000002` adds a version 8 capture of the eight dirty-victim
+loads. Both visits keep the two address placements, the prefix and
+primary cache tags, the launch anchor, and the primary and successor
+deadlines. The primary still has both clean- and dirty-victim arms.
+One copied instruction body varies only the register-only loop count
+between prefix loads. The warmed body at `801D9000` has disjoint I-cache
+indices from the launch observers and the return path.
+
+The packet brackets the first, seventh, and eighth dependent loads
+with separate Count stamps. It retains the seventh return to eighth
+issue interval, the age of the eighth return at primary issue, and the
+actual phase of each later gate. The ordered backing read still follows
+the successor. The ROM checks both schedules, first and late prefix
+service, PCM and idle-device state, and the same data and backing
+guards as version 7. The decoder preserves short-minus-spaced deltas
+and identifies pairs with disjoint achieved phases.
+
+```sh
+python3 tools/check_cache_refill_sustain.py report.bin --reference cold-a.bin --json decoded.json
+```
+
+[Console qualification](qualification/memory.md#dirty-prefix-spacing)
+
 #### Final uncached row touch
 
 `RUN 1362 retouch` and `RAW 1362` select the version 6 follow-up.
