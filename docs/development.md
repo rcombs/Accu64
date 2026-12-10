@@ -222,6 +222,8 @@ to keep its size changes from moving the timed code. Use
 path.
 An aligned wrapper can use `.text.accu64.aligned_tail.*` to place its
 padding after the other probes in the overlay.
+Use `.text.accu64.after_scopes.*` and `.rodata.accu64.after_scopes.*`
+for a new scope that must follow already qualified late code.
 
 When a test preloads the instruction cache, keep the preloading routine,
 timed code and any code that must remain resident in disjoint cache indices

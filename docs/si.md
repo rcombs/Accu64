@@ -955,6 +955,42 @@ python3 tools/check_si_posted_read.py scope.bin --reference cold-b.bin --json de
 
 [Console qualification](qualification/si.md#direct-pif-reads-during-a-posted-write)
 
+### PIF read history and one-shot completion
+
+Send `RUN 559 00000008` and `RAW 559` for the version 2 `SIPR`
+packet. `RUN 559 00000004` selects the original six-offset scope.
+Unparameterized #559 and #1266 remain separate ownership and
+posted-store controls.
+
+The history visits read the same PIF word after either a fresh WR64B,
+wait and ACK, or an idle interval with identical contents. Five scheduled
+offsets start at the ACK or its sham. The trace keeps the actual WR64B,
+ACK, and first direct LW brackets, including the most recent upload in
+the idle arm. Subsequent reads verify every packet word.
+
+The completion visits start with the same aligned direct SW to the
+first PIF RAM word as the six-offset scope. Reciprocal visits use MI
+first, SI_STATUS first, MI only, SI_STATUS only, and an SI_STATUS/MI
+pair preceded by repeated register reads. Each register read has its
+own Count bracket. The polling arm retains its last earlier sample.
+The one-shot visits wait in cached code before the first register read.
+The ordinary completion and ACK run after the last aperture. Both
+assembly bodies warm their fixed instruction lines and keep observations
+in registers through the samples.
+
+The ROM scores data, bounded apertures, quiet state and the completion,
+ACK and restoration guards. The decoder reports signed latency, actual
+aperture intersections, and raw status and interrupt values. Compare IRQ
+assertion and busy clearing within each observer mode and visit.
+Overlapping bounds leave their relative order open.
+
+```sh
+python3 tools/check_si_posted_read.py probe.bin --reference cold-b.bin --json decoded.json
+```
+
+[Console qualification](qualification/si.md#pif-read-history-and-one-shot-completion)
+
+
 ## SI completion during CPU polling
 
 IDs 586 and 587 queue the same empty Joybus transaction. The SDK's normal
