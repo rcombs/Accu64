@@ -2748,6 +2748,45 @@ python3 -B tools/check_rdp_second_yield.py report.bin --json decoded.json
 
 [Console qualification](qualification/graphics-scheduling.md#cpu-halfword-read-placement-and-cadence)
 
+#### Raster service across draw footprints and bursts
+
+`RUN 1510 00000002` measures an independently submitted shaded-Z
+list using the #1510 surface placement and the 160×32 and 208×52
+upper-lobe geometries from #1510 and #1515. The RSP is halted and the
+other DMA devices are idle. The fixture crosses 16 and 240 draws
+with closed and open H_START. Both VI windows use the same NTSC
+320-wide RGBA16 frame, origin and vertical timing. Each of the
+eight combinations runs in forward and reverse order.
+
+Every group contains an opcode 0D shaded-Z triangle, PipeSync and
+fixed NOP padding. All groups use one-cycle mode `00552078` and
+descending Z values. The first 16 groups are byte-identical between
+bursts at each footprint. A single terminal FullSync follows each
+burst. Both H_START settings use the same START, END, list bytes,
+image bases and shaded output. The test checks the full color and
+depth hashes, covered pixels, sentinel borders and fresh DP ACK.
+
+The copied observer at `801A8000` warms its I-cache lines before
+the 190→192 VI transition. It issues START/END at one scheduled
+age and samples CURRENT and raw MI.DP every 384 Count. Both
+events retain their own last-negative and first-positive bounds.
+The timed sampler issues no surface reads. The guest records the
+realized opening brackets and the final VI, SP and DPC state.
+The ROM grades the two END-relative intervals and the two
+open-minus-closed contrasts independently against console
+calibration. The post-terminal Count window remains visible.
+
+After the scoped run, send `RAW 1510`.
+
+```sh
+python3 -B tools/check_rdp_raster_service.py capture.bin --reference hardware.bin
+```
+
+The decoder reports END-to-terminal, END-to-raw-DP and the
+post-terminal interval in Count. It retains the signed open/closed,
+wide/narrow, sustained/short and interaction brackets. Each
+comparison carries its opening overlap.
+
 #### Reciprocal scanout origin at matched CURRENT
 
 Use ID 1476 for the VI_ORIGIN contrast.
