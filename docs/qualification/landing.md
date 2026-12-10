@@ -2,6 +2,32 @@
 
 [Qualification overview](../qualification.md) · [Test documentation](../development.md)
 
+## Terminal raster read cadence and placement
+
+The candidate retained the 8,440 original #1510 overlay bytes from
+`80080030` through the producer at their original addresses. The
+layout-preserving ROM displayed `c092311` and includes the new
+cadence profile source in `2a7bea2`. It was based on `c092311`,
+using pinned libdragon `e356bf3f56f7` and an empty build-time
+exclusion list. The exact qualified ROM and archive SHA-256 is
+`16f40d4bffd0dd9f3da213222061d86fcc7010e199269dcaec9026b32ba0e21c`.
+
+The integrated cold startup, two warm `ALL` runs and three
+shuffles each matched the 1,074 default verdicts by test ID, with
+zero failures and zero unexpected skips. Both the post-suite
+scope and a separate cold boot passed all 64 cadence arms and all
+32 legacy arms. They also retained matching command and render
+hashes between profiles. Host checks ran 103 tests with three skips.
+
+A pre-landing build let the compiler inline the original #1510
+entry into the profile selector. Its scoped hardware results passed.
+The final selector preserves the original function boundary and
+observer, deadline and RSP program locations, with byte-equivalence
+verified against main. The new halfword and sham bodies share an
+aligned fixed-RAM address.
+
+[Signed hardware and emulator brackets](graphics-scheduling.md#cpu-halfword-read-placement-and-cadence)
+
 ## RSP execution under CPU foreground work
 
 The candidate ROM displayed `bff5238` and included the final aperture

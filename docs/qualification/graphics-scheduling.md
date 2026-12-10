@@ -614,6 +614,84 @@ ROMs, full USB transcripts, packet summaries, the original and
 replayed order, stack-frame evidence, host tests and source
 patches. The host suite ran 96 cases, with three skips and no failures.
 
+##### CPU halfword read placement and cadence
+
+Two independent NTSC cold boots ran both #1510 profiles using
+direct SummerCart64 boot, an Expansion Pak, four neutral controller
+ports and an isolated 4 Kbit EEPROM. The power-off intervals were
+30.694 and 30.755 seconds.
+The scored ROM and archive SHA-256 is
+`16f40d4bffd0dd9f3da213222061d86fcc7010e199269dcaec9026b32ba0e21c`.
+All 64 cadence visits and all 32 original visits matched on each boot.
+The version 9 raw packets, in this order, have SHA-256
+`fd362cdafb0011715f7bb715ef7cd55e52882cd72a0e32389d435b4d3d7c53a0`
+and `9cfdbfa4ac0d09c39e8482efc94af5511b5fe6623ed38c8035672ee7563b92ac`.
+
+The three physical read addresses are `1ECEEC` for the final color
+pixel, `1ECFEC` for the same-2-KiB-row guard and `5ECFEC` for its
+remote alias. The guard addresses differ by 4 MiB while preserving
+the low address bits and both tagged halfwords. The ROM verifies
+both guards and reproduces the original command and surface hashes.
+The opening is visible NTSC halfline 192 in every visit and the
+final SP snapshot has VI_CURRENT 236 on both boots. The live trace
+at `8029B000` and work record at `8029C000` are common to all visits.
+The sampler at `801A8000` uses I-cache indices 0–15. The instruction
+at `801A80AC` is either `LHU` or the register-only sham. Stack
+traffic in the sampler occurs outside the timed gate and reads.
+
+Each signed row subtracts the matching register-only service time
+in the same reciprocal visit. The bracket starts at final SP. The
+following intervals combine the two visits from both cold boots.
+The decoder retains the linear contrasts and absolute milestones
+alongside these wrapped comparisons.
+
+| Extent | Cadence | Data read | Terminal CURRENT delta (Count) | Raw MI.DP delta (Count) |
+| --- | ---: | --- | ---: | ---: |
+| long | 384 | Last pixel | +104,461 to +110,223 | +104,431 to +110,607 |
+| long | 384 | Same-row guard | +104,823 to +110,589 | +105,186 to +110,591 |
+| long | 384 | Remote guard | +62,491 to +69,095 | +62,476 to +69,095 |
+| long | 1536 | Last pixel | +16,930 to +24,593 | +18,441 to +26,121 |
+| long | 1536 | Same-row guard | +18,436 to +26,137 | +18,556 to +26,136 |
+| long | 1536 | Remote guard | +6,288 to +13,872 | +7,657 to +13,868 |
+| short | 384 | Last pixel | +33,050 to +39,189 | +33,029 to +39,182 |
+| short | 384 | Same-row guard | +33,386 to +39,098 | +33,363 to +39,096 |
+| short | 384 | Remote guard | +19,662 to +24,536 | +19,643 to +24,537 |
+| short | 1536 | Last pixel | +4,652 to +10,798 | +3,085 to +10,785 |
+| short | 1536 | Same-row guard | +3,159 to +10,786 | +3,070 to +10,801 |
+| short | 1536 | Remote guard | +16 to +7,729 | -1,537 to +7,696 |
+
+For the fast wrapped visits, the same-row minus remote raw MI.DP
+interval is +38,817 to +44,879
+Count for the long extent and
++10,745 to +16,815
+for the short extent. The two local reads have similar costs. The
+remote read also costs time, and the faster cadence increases the
+penalty at all three addresses. Terminal CURRENT shifts along with raw
+MI.DP. Both events retain their own brackets, as do color visibility
+and pre-ACK MI.DP. The separate word addresses and the restored
+original image give this comparison the same raster workload.
+
+The pinned ares replay uses reference build
+`9542853446da3f5ed1c0e40a0154fb8f0760cc0cd378afffe758f6aef4b34526`
+under lock `d689a213eab573c0da41e1e88065dbcec6d59cb06f7f96eb4a7925282f7bd8bb`.
+The detached halfword debit executable has an option-off packet
+byte-identical to the selected replay. Their shared packet SHA-256 is
+`3f0d17f48a90e3d2e6a28971524fbdfb786087fcf83706d1f0e180f72f277c87`.
+The selected build's fast long wrapped pixel effect is
+-2,927 to +1,727 Count.
+The enabled debit gives +55,737 to +60,570
+Count at the pixel, +55,736 to +60,573
+at the same-row guard and +55,735 to +60,571
+at the remote guard. All three remain within the same timing envelope
+in the trial. The trial packet has SHA-256 `7654129b7dc074c466096fbd30432ccb569431c76d1a72b3025393f9442ac39a`.
+The raw data retain the absolute deficit, the placement discrepancy
+and the post-ACK color sample if the observed pixel still has its
+initial value at the IRQ aperture.
+
+The archive includes the tested cartridge, exact native relinks,
+physical and native packets, signed comparisons, and layout proof.
+[Fixture and decoder](../rdp.md#cpu-halfword-read-placement-and-cadence)
+
 #### START_GCLK at matched CURRENT
 
 The host decoder rechecked the archived cold `4f59c675`
