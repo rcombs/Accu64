@@ -20,6 +20,8 @@ enum {
     VI_MODE = 0x13016, H_VISIBLE = 0x006c02ec, MI_VI = 8,
     BAD_DEVICE = 1, BAD_VIDEO = 2, BAD_EDGE = 4, BAD_ISSUE_PHASE = 8, BAD_DATA = 16, BAD_ORDER_PHASE = 32,
     BAD_COUNTS = 64, BAD_PAIR_PHASE = 128, BAD_TIMING = 256, BAD_COMPLETE = 512,
+    COUNT_HALVES = 2, COUNT_CACHE_ARMS = VISITS * MODES * COUNT_HALVES * VARIANTS,
+    COUNT_CP0_ARMS = VISITS * MODES * COUNT_HALVES * VARIANTS,
     BODY_I_INDEX = (ACCU_SCRATCH_BASE + ACCU_dcache_scratch_OFFSET + INDEX_SPACING_CODE_OFFSET) %
                    INDEX_SPACING_I_BYTES,
     RUNNER_I_INDEX = (ACCU_SCRATCH_BASE + ACCU_index_spacing_runner_OFFSET) % INDEX_SPACING_I_BYTES,
@@ -86,6 +88,35 @@ struct spacing_report {
     uint32_t magic, version, count, failures, target, distinct, code, origin;
     struct sample samples[ARMS];
 };
+struct count_timing {
+    struct timing time;
+    uint32_t issue_previous, issue_next, order_previous, order_next, sync_next;
+};
+
+struct count_cache_row {
+    struct sample sample;
+    uint32_t visit, requested_half;
+    struct count_timing timing;
+};
+
+struct count_cp0_row {
+    uint32_t visit, requested_half, count, separated, errors, mi_before, mi_after;
+    uint32_t begin, begin_next, end, end_next, raw, value, cause_before, cause_after;
+};
+
+struct count_report {
+    uint32_t magic, version, cache_count, failures, target, distinct, code, origin, cp0_count;
+    struct count_cache_row cache[COUNT_CACHE_ARMS];
+    struct count_cp0_row cp0[COUNT_CP0_ARMS];
+};
+
+_Static_assert(offsetof(struct count_timing, issue_previous) == IX_ISSUE_PREVIOUS &&
+               offsetof(struct count_timing, sync_next) == IX_SYNC_NEXT &&
+               offsetof(struct count_cp0_row, cause_after) - offsetof(struct count_cp0_row, begin) ==
+                   IX_CP0_CAUSE_AFTER &&
+               sizeof(struct count_cache_row) == 240 && sizeof(struct count_cp0_row) == 60 &&
+               sizeof(struct count_report) <= ACCU_probe_packet_BYTES, "Count phase capture layout");
+
 struct fourth_witness { uint32_t origin, tag; };
 struct fourth_capture {
     struct spacing_report report;
@@ -99,6 +130,8 @@ _Static_assert(offsetof(struct timing, invalid_errors) == IX_INVALID_ERRORS &&
                "Capture layout");
 extern const uint32_t accu_index_spacing_runner[INDEX_SPACING_RUNNER_BYTES / sizeof(uint32_t)];
 extern const uint32_t accu_index_spacing_fourth_runner[INDEX_SPACING_RUNNER_BYTES / sizeof(uint32_t)];
+extern const uint32_t accu_index_spacing_count_runner[INDEX_SPACING_RUNNER_BYTES / sizeof(uint32_t)];
+extern void accu_index_cp0_trial(volatile uint32_t *stamps, unsigned mode);
 typedef unsigned spacing_runner(const uint32_t *, volatile struct timing *, const uint32_t *, unsigned);
 
 
@@ -290,7 +323,8 @@ static uint32_t score_spacing_group(volatile struct sample *group, bool reverse)
     return failures;
 }
 
-static void measure(volatile struct sample *s, int32_t phase_offset, volatile struct fourth_witness *fourth)
+static void measure_arm(volatile struct sample *s, int32_t phase_offset, volatile struct fourth_witness *fourth,
+                        volatile struct count_timing *count, unsigned half)
 {
     prepare_data(fourth ? 4 : s->burst, fourth || s->dirty);
     if (fourth) {
@@ -301,7 +335,7 @@ static void measure(volatile struct sample *s, int32_t phase_offset, volatile st
     const uint32_t *entry = prepare_code(s->spacing);
     spacing_runner *const run = (void *)ACCU_SCRATCH(index_spacing_runner);
     const unsigned args = (fourth ? 4 : s->burst) | (s->dirty ? INDEX_SPACING_DIRTY_FLAG : 0) |
-                          (s->read ? INDEX_SPACING_READ_FLAG : 0);
+                          (s->read ? INDEX_SPACING_READ_FLAG : 0) | (half ? INDEX_SPACING_COUNT_SLIDE : 0);
     s->before = devices();
     if (!quiet(s->before, s->visible) || reg(0xa430000cu) != MI_VI) {
         s->errors = BAD_DEVICE;
@@ -310,7 +344,9 @@ static void measure(volatile struct sample *s, int32_t phase_offset, volatile st
     uint32_t saved_tag = 0;
     if (fourth)
         __asm__ volatile("mfc0 %0,$28" : "=r"(saved_tag));
-    const unsigned result = run(accu_dcache_scratch + DATA_WORD, &s->time, entry, args);
+    const unsigned result = run(accu_dcache_scratch + DATA_WORD, count ? &count->time : &s->time, entry, args);
+    if (count)
+        s->time = count->time;
     if (fourth) {
         uint32_t tag;
         __asm__ volatile("mfc0 %0,$28" : "=r"(tag));
@@ -337,9 +373,11 @@ static void measure(volatile struct sample *s, int32_t phase_offset, volatile st
     const uint32_t order_age = t->order_begin - epoch;
     /* At the latest launch the epoch wait changes the gate's exit phase. */
     const bool latest = phase_offset == PHASES / 2 * PHASE_STEP;
-    if (issue_age < (latest ? 326 : 327) || issue_age > (latest ? 329 : 328))
+    const unsigned issue_min = count ? 325 : 327 - latest;
+    const unsigned issue_max = count ? 331 : 328 + latest;
+    if (issue_age < issue_min || issue_age > issue_max)
         s->errors |= BAD_ISSUE_PHASE;
-    if (order_age < 838 || order_age > 844)
+    if (order_age < 838 || order_age > (count ? 845 : 844))
         s->errors |= BAD_ORDER_PHASE;
     volatile const uint32_t *ram = UncachedAddr(accu_dcache_scratch);
     if (t->prime_errors || t->writeback_errors || t->invalid_errors ||
@@ -358,6 +396,11 @@ static void measure(volatile struct sample *s, int32_t phase_offset, volatile st
         for (unsigned w = 1; w < LINE_WORDS; ++w)
             if (ram[DATA_WORD + i * LINE_WORDS + w] != neighbor(i, w))
                 s->errors |= BAD_DATA;
+}
+
+static void measure(volatile struct sample *s, int32_t phase_offset, volatile struct fourth_witness *fourth)
+{
+    measure_arm(s, phase_offset, fourth, NULL, 0);
 }
 
 /* Only the first instruction's immediate changes between phase visits.
@@ -519,6 +562,150 @@ static void measure_fourth_sweep(volatile struct fourth_capture *capture, volati
         }
 }
 
+static uint32_t count_half_errors(volatile const struct count_cache_row *r)
+{
+    const volatile struct count_timing *c = &r->timing;
+    const volatile struct timing *t = &c->time;
+    return t->issue_begin - c->issue_previous != 1 - r->requested_half || c->issue_next - t->issue_end > 1 ||
+           t->order_begin - c->order_previous > 1 || c->order_next - t->order_end > 1 ||
+           c->sync_next - t->sync_end > 1 ? BAD_COUNTS : 0;
+}
+
+static bool count_apertures_overlap(volatile const struct count_cache_row *first, bool order)
+{
+    int32_t lo = 0, hi = INT32_MAX;
+    for (unsigned i = 0; i < COUNT_HALVES * VARIANTS; ++i) {
+        const volatile struct count_timing *c = &first[i].timing;
+        const volatile struct timing *t = &c->time;
+        const uint32_t start = order ? t->order_begin : t->issue_begin;
+        const uint32_t previous = order ? c->order_previous : c->issue_previous;
+        const int32_t half = 1 - (int32_t)(start - previous);
+        /* The IP2 brackets have Count resolution. Include both possible
+         * halves at each edge of the bracket. */
+        const int32_t begin = 2 * (int32_t)(start - t->edge_after) + half - 1;
+        const int32_t end = 2 * (int32_t)(start - t->edge_before) + half;
+        if (begin > lo)
+            lo = begin;
+        if (end < hi)
+            hi = end;
+    }
+    return lo <= hi;
+}
+
+static void measure_count_sweep(volatile struct count_report *p)
+{
+    /* Select both issue halves around the legacy aperture without
+     * changing the generated CACHE body or its addresses. */
+    for (unsigned visit = 0; visit < VISITS; ++visit)
+        for (unsigned mode = 0; mode < MODES; ++mode) {
+            const bool visible = mode ^ visit;
+            if (!setup_video(visible, 0)) {
+                p->failures |= BAD_VIDEO;
+                return;
+            }
+            volatile struct count_cache_row *const group = &p->cache[p->cache_count];
+            uint32_t errors = 0;
+            for (unsigned n = 0; n < COUNT_HALVES * VARIANTS; ++n) {
+                const unsigned arm = visit ? COUNT_HALVES * VARIANTS - 1 - n : n;
+                const unsigned index = p->cache_count;
+                volatile struct count_cache_row *const row = &p->cache[index];
+                volatile struct sample *const s = &row->sample;
+                row->visit = visit;
+                row->requested_half = arm / VARIANTS;
+                s->sequence = index;
+                s->visible = visible;
+                s->spacing = visible ? 4 : 8;
+                s->burst = visible ? 4 : INDEX_SPACING_LINES;
+                s->read = !visible;
+                s->dirty = arm % VARIANTS;
+                measure_arm(s, 0, NULL, &row->timing, row->requested_half);
+                s->errors |= count_half_errors(row);
+                errors |= s->errors;
+                p->cache_count = index + 1;
+            }
+            if (!errors && (!count_apertures_overlap(group, false) || !count_apertures_overlap(group, true)))
+                errors |= BAD_PAIR_PHASE;
+            p->failures |= errors;
+        }
+
+    /* Mask MI sources so Cause.IP2 stays stable throughout the register
+     * comparison. The test harness restores the original mask. */
+    *(volatile uint32_t *)0xa430000cu = 0x555u;
+    barrier();
+    for (unsigned visit = 0; visit < VISITS; ++visit)
+        for (unsigned n = 0; n < MODES * COUNT_HALVES * VARIANTS; ++n) {
+            const unsigned mode = visit ? MODES * COUNT_HALVES * VARIANTS - 1 - n : n;
+            volatile struct count_cp0_row *const r = &p->cp0[p->cp0_count];
+            r->visit = visit;
+            r->requested_half = mode & 1;
+            r->count = (mode >> 1) & 1;
+            r->separated = mode >> 2;
+            r->mi_before = reg(0xa4300008u);
+            accu_index_cp0_trial(&r->begin, mode);
+            r->mi_after = reg(0xa4300008u);
+            const uint32_t opening_half = r->begin_next - r->begin;
+            const uint32_t closing_half = r->end_next - r->end;
+            const uint32_t elapsed = r->end - r->begin;
+            if (opening_half != r->requested_half || closing_half > 1 || elapsed < IX_CP0_REPETITIONS) {
+                r->errors |= BAD_COUNTS;
+            } else {
+                const uint32_t clocks = 2 * elapsed + closing_half - opening_half;
+                const unsigned expected = 3 + IX_CP0_REPETITIONS * (r->separated ? 4 : 5);
+                if (clocks != expected)
+                    r->errors |= BAD_TIMING;
+            }
+            if (r->mi_before != r->mi_after || reg(0xa430000cu) ||
+                ((r->cause_before | r->cause_after) & INDEX_SPACING_CAUSE_IP2))
+                r->errors |= BAD_DEVICE;
+            if (r->count) {
+                const uint32_t sampled = r->raw - r->begin;
+                /* An adjacent SUBU can consume the earlier Count value
+                 * one half before the value retained in the GPR. */
+                const uint32_t advance = !r->separated && opening_half == 1;
+                if (sampled > elapsed || r->value + advance != sampled)
+                    r->errors |= BAD_DATA;
+            } else if (r->raw != r->cause_before || r->raw != r->cause_after ||
+                       r->value != (r->raw & INDEX_SPACING_CAUSE_IP2)) {
+                r->errors |= BAD_DATA;
+            }
+            p->failures |= r->errors;
+            ++p->cp0_count;
+        }
+}
+
+static void accu_index_spacing_count(struct accu_result *result)
+{
+    void *const runner = ACCU_SCRATCH(index_spacing_runner);
+    data_cache_hit_writeback_invalidate(runner, INDEX_SPACING_RUNNER_BYTES);
+    volatile uint32_t *const runner_ram = UncachedAddr(runner);
+    for (unsigned i = 0; i < INDEX_SPACING_RUNNER_BYTES / sizeof *runner_ram; ++i)
+        runner_ram[i] = accu_index_spacing_count_runner[i];
+    barrier();
+    inst_cache_hit_invalidate(runner, INDEX_SPACING_RUNNER_BYTES);
+
+    struct count_report *const report = (void *)ACCU_SCRATCH(probe_packet);
+    memset(report, 0, sizeof *report);
+    data_cache_hit_writeback_invalidate(report, sizeof *report);
+    volatile struct count_report *const p = UncachedAddr(report);
+    p->magic = 0x49585331;
+    p->version = 7;
+    p->target = PhysicalAddr(accu_dcache_scratch + DATA_WORD);
+    p->distinct = PhysicalAddr(accu_dcache_scratch + DISTINCT_WORD);
+    p->code = PhysicalAddr(accu_dcache_scratch + CODE_WORD);
+    p->origin = PhysicalAddr(SCANOUT);
+    data_cache_hit_writeback_invalidate(SCANOUT, sizeof SCANOUT);
+    volatile uint16_t *const pixels = UncachedAddr(SCANOUT);
+    for (unsigned i = 0; i < sizeof SCANOUT / sizeof *pixels; ++i)
+        pixels[i] = 0x296b;
+    barrier();
+    measure_count_sweep(p);
+    if (p->cache_count != COUNT_CACHE_ARMS || p->cp0_count != COUNT_CP0_ARMS)
+        p->failures |= BAD_COMPLETE;
+    barrier();
+    accu_probe_capture(ACCU_INDEX_SPACING_ID, report, sizeof *report);
+    accu_exact(result, p->failures, 0);
+}
+
 static void accu_index_spacing(struct accu_result *result)
 {
     if (get_tv_type() != TV_NTSC) {
@@ -528,6 +715,10 @@ static void accu_index_spacing(struct accu_result *result)
     if (!accu_cache_probe_claim_vi_irq(result))
         return;
     const unsigned profile = accu_memory_map_argument();
+    if (profile == ACCU_INDEX_SPACING_COUNT_MODE) {
+        accu_index_spacing_count(result);
+        return;
+    }
     const bool fourth = profile == ACCU_INDEX_SPACING_FOURTH_MODE;
     const bool phase_sweep = profile == ACCU_INDEX_SPACING_PHASE_MODE;
     const uint32_t *const program = fourth ? accu_index_spacing_fourth_runner : accu_index_spacing_runner;

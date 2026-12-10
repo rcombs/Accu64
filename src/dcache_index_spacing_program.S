@@ -3,7 +3,7 @@
     .set noreorder
     .section .rodata.accu_index_spacing_runner,"a",@progbits
     .balign INDEX_SPACING_I_LINE
-    .macro runner name,fourth
+    .macro runner name,fourth,count=0
     .globl \name
     .type \name,@object
 \name:
@@ -11,6 +11,20 @@
        a3 packs the selected line count, dirty flag and ordered-read flag.
        Use registers only until invalidation is checked. */
     li      $v1,INDEX_SPACING_BEAM_DELAY
+    .if \count
+    addiu   $sp,$sp,-64
+    sd      $s0,0($sp)
+    sd      $s1,8($sp)
+    sd      $s2,16($sp)
+    sd      $s3,24($sp)
+    sd      $s4,32($sp)
+    sd      $s5,40($sp)
+    sd      $s6,48($sp)
+    li      $s0,ACCU_SCRATCH_BASE+ACCU_INDEX_SPACING_RUNNER_OFFSET
+    addiu   $s0,$s0,.Lissue_slide\@+4-\name
+    andi    $s6,$a3,INDEX_SPACING_COUNT_SLIDE
+    srl     $s6,$s6,10
+    .endif
     andi    $t6,$a3,0xff
     andi    $t4,$a3,INDEX_SPACING_DIRTY_FLAG
     andi    $a3,$a3,INDEX_SPACING_READ_FLAG
@@ -140,8 +154,13 @@
     bnez    $t4,.Lcause_poll\@
      move   $t9,$t2
 .Lcause_timeout\@:
+    .if \count
+    b       .Lrestore\@
+     li     $v0,1
+    .else
     jr      $ra
      li     $v0,1
+    .endif
 .Lcause_found\@:
     mfc0    $v0,$9
     addu    $t5,$v0,$v1
@@ -158,9 +177,31 @@
 .Lissue_gate\@:
     mfc0    $t1,$9
     subu    $t2,$t1,$t5
+    .if \count
+    sltiu   $t2,$t2,INDEX_SPACING_ISSUE_AGE-7
+    .else
     sltiu   $t2,$t2,INDEX_SPACING_ISSUE_AGE
+    .endif
     bnez    $t2,.Lissue_gate\@
      nop
+    .if \count
+    /* Retain the polarity of a pair of adjacent reads. The opening
+       stamp is twelve slots past the first read if the pad is skipped. */
+    mfc0    $s1,$9
+    mfc0    $t1,$9
+    nop
+    nop
+    subu    $t1,$t1,$s1
+    xor     $t1,$t1,$s6
+    andi    $t1,$t1,1
+    sll     $t1,$t1,2
+    subu    $t1,$s0,$t1
+    jr      $t1
+     nop
+.Lissue_slide\@:
+    nop
+    mfc0    $s1,$9
+    .endif
     mfc0    $t7,$9
     jalr    $v1,$a2
      nop
@@ -168,18 +209,36 @@
 
     /* Hold the ordered-access phase against the same VI edge, and
        record the actual dwell since the end of the CACHE burst. */
+    .if \count
+    /* Preserve the first gate read as the adjacent closing-half witness. */
+    mfc0    $s2,$9
+    subu    $t2,$s2,$t5
+    sltiu   $t2,$t2,INDEX_SPACING_ORDER_AGE
+    beqz    $t2,.Lorder_select\@
+     nop
+    .endif
 .Lorder_gate\@:
     mfc0    $t1,$9
     subu    $t2,$t1,$t5
     sltiu   $t2,$t2,INDEX_SPACING_ORDER_AGE
     bnez    $t2,.Lorder_gate\@
      nop
+    .if \count
+.Lorder_select\@:
+    .endif
     beqz    $a3,.Lorder_sync\@
+    .if \count
+     mfc0   $s3,$9
+    .else
      nop
+    .endif
     mfc0    $t1,$9
     lw      $t4,0($a3)
     or      $t4,$t4,$zero
     mfc0    $t2,$9
+    .if \count
+    mfc0    $s4,$9
+    .endif
     b       .Lfinish\@
      nop
 .Lorder_sync\@:
@@ -187,12 +246,24 @@
     sync
     or      $t4,$zero,$zero
     mfc0    $t2,$9
+    .if \count
+    mfc0    $s4,$9
+    .endif
     b       .Lfinish\@
      nop
 .Lfinish\@:
     sync
     mfc0    $t3,$9
+    .if \count
+    mfc0    $s5,$9
+    sw      $s1,IX_ISSUE_PREVIOUS($a1)
+    sw      $s2,IX_ISSUE_NEXT($a1)
+    sw      $s3,IX_ORDER_PREVIOUS($a1)
+    sw      $s4,IX_ORDER_NEXT($a1)
+    sw      $s5,IX_SYNC_NEXT($a1)
+    .else
     nop
+    .endif
     lui     $t0,0xa440
     sw      $t9,IX_EDGE_BEFORE($a1)
     sw      $v0,IX_EDGE_AFTER($a1)
@@ -263,8 +334,22 @@
      addiu  $t0,$t0,INDEX_SPACING_LINE_BYTES
     sw      $t7,IX_WRITEBACK_ERRORS($a1)
     sw      $t9,IX_INVALID_ERRORS($a1)
+    .if \count
+    move    $v0,$zero
+.Lrestore\@:
+    ld      $s0,0($sp)
+    ld      $s1,8($sp)
+    ld      $s2,16($sp)
+    ld      $s3,24($sp)
+    ld      $s4,32($sp)
+    ld      $s5,40($sp)
+    ld      $s6,48($sp)
+    jr      $ra
+     addiu  $sp,$sp,64
+    .else
     jr      $ra
      move   $v0,$zero
+    .endif
     /* .org fails if the position-independent program exceeds its view. */
     .org \name + INDEX_SPACING_RUNNER_BYTES
     .size \name,.-\name
@@ -272,3 +357,101 @@
 
     runner accu_index_spacing_runner,0
     runner accu_index_spacing_fourth_runner,1
+    runner accu_index_spacing_count_runner,0,1
+
+    .section .text.accu_index_cp0_trial,"ax",@progbits
+    .balign INDEX_SPACING_I_LINE
+    .macro cp0_body name,reg,op,separated
+    .balign INDEX_SPACING_I_LINE
+\name:
+    mfc0    $t0,$9
+    mfc0    $t1,$9
+    nop
+    .rept IX_CP0_REPETITIONS
+    mfc0    $t2,\reg
+    .if \separated
+    or      $zero,$zero,$zero
+    or      $zero,$zero,$zero
+    \op
+    .else
+    \op
+    or      $zero,$zero,$zero
+    or      $zero,$zero,$zero
+    .endif
+    .endr
+    mfc0    $t4,$9
+    mfc0    $t5,$9
+    b       .Lcp0_save
+     nop
+    .endm
+
+    .macro cause_consumer
+    andi    $t3,$t2,INDEX_SPACING_CAUSE_IP2
+    .endm
+
+    .macro count_consumer
+    subu    $t3,$t2,$t0
+    .endm
+
+    .globl accu_index_cp0_trial
+    .ent accu_index_cp0_trial
+accu_index_cp0_trial:
+    /* Bit 0 selects the observed opening half. The other bits select
+       the source register and consumer schedule. */
+    la      $t0,accu_index_cp0_trial
+    la      $t1,.Lcp0_end
+1:  cache   0x14,0($t0)
+    addiu   $t0,$t0,INDEX_SPACING_I_LINE
+    bne     $t0,$t1,1b
+     nop
+    mfc0    $t6,$13
+    /* The unpadded path is 22 issue slots to the opening read. */
+    mfc0    $t9,$9
+    mfc0    $t0,$9
+    nop
+    nop
+    subu    $t0,$t0,$t9
+    xor     $t0,$t0,$a1
+    andi    $t0,$t0,1
+    sll     $t0,$t0,2
+    la      $t7,.Lcp0_slide+4
+    subu    $t7,$t7,$t0
+    srl     $a1,$a1,1
+    sll     $a1,$a1,3
+    la      $t8,.Lcp0_dispatch
+    addu    $t8,$t8,$a1
+    jr      $t7
+     nop
+.Lcp0_slide:
+    nop
+    jr      $t8
+     nop
+.Lcp0_dispatch:
+    b       .Lcause_adjacent
+     nop
+    b       .Lcount_adjacent
+     nop
+    b       .Lcause_separated
+     nop
+    b       .Lcount_separated
+     nop
+
+    cp0_body .Lcause_adjacent,$13,cause_consumer,0
+    cp0_body .Lcount_adjacent,$9,count_consumer,0
+    cp0_body .Lcause_separated,$13,cause_consumer,1
+    cp0_body .Lcount_separated,$9,count_consumer,1
+
+.Lcp0_save:
+    mfc0    $t7,$13
+    sw      $t0,IX_CP0_BEGIN($a0)
+    sw      $t1,IX_CP0_BEGIN_NEXT($a0)
+    sw      $t4,IX_CP0_END($a0)
+    sw      $t5,IX_CP0_END_NEXT($a0)
+    sw      $t2,IX_CP0_RAW($a0)
+    sw      $t3,IX_CP0_VALUE($a0)
+    sw      $t6,IX_CP0_CAUSE_BEFORE($a0)
+    jr      $ra
+     sw     $t7,IX_CP0_CAUSE_AFTER($a0)
+    .balign INDEX_SPACING_I_LINE
+.Lcp0_end:
+    .end accu_index_cp0_trial

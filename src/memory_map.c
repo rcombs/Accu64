@@ -115,7 +115,8 @@ bool accu_memory_map_select(unsigned id, uint32_t address)
 {
     if (!address ||
         (id == ACCU_INDEX_SPACING_ID &&
-         (address == ACCU_INDEX_SPACING_PHASE_MODE || address == ACCU_INDEX_SPACING_FOURTH_MODE)) ||
+         (address == ACCU_INDEX_SPACING_PHASE_MODE || address == ACCU_INDEX_SPACING_FOURTH_MODE ||
+          address == ACCU_INDEX_SPACING_COUNT_MODE)) ||
         (id == ACCU_DCACHE_ZERO_FIRST_STORE && address == ACCU_KSEG1_DWELL_MODE) ||
         (id == ACCU_SP_CPU_ISSUER && address == ACCU_SP_READ_PHASE_MODE) ||
         (id == ACCU_RDRAM_MODE_MANUAL && address == ACCU_RDRAM_MODE_ROUTE) ||
