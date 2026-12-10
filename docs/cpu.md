@@ -921,7 +921,7 @@ rejection or timeout can leave zero measured Count intervals.
 
 ### Sustained four-word clean refills
 
-ID 1505 runs in the main ROM on NTSC with an Expansion Pak. It times
+ID 1505 runs in the main ROM with an Expansion Pak. It times
 four integer loads and four dependent signature updates per line.
 The immediate and three-slot-spaced templates execute at the same
 cached address. The load, branch and Count instruction PCs are
@@ -953,10 +953,13 @@ the long consumer contrast, the short refresh contrast and the
 interleaving penalty with refresh paused. With refresh enabled the
 ordered and interleaved refill costs are scored individually. Their
 signed difference retains the observed refresh-phase spread.
-The result bits `0x20` through `0x200`
-identify resident, long, short, refresh and page-order timing failures.
-Capture `RAW 1505` after the startup batch or immediately after
-`RUN 1505`.
+The result bits `0x20` through `0x200` identify resident, long,
+short, refresh and page-order timing failures. PAL and MPAL run the
+same fixture and score the functional and resident timing controls.
+With those controls passing, the result row reports the observed
+Count interval spanning the two long, cold, immediate visits. The
+cold timing limits apply on NTSC. For calibration, send `RUN 1505`
+and then `RAW 1505` before running another test.
 
 ```sh
 python3 -B tools/check_refill_stream.py report.bin > decoded.json
@@ -992,8 +995,9 @@ The spacing rows retain the four hardware timestamps, both loaded
 words, execution length and refresh readback. The trace uses the fixed shared
 probe buffer and is available through the usual last-test RAW command.
 Timing bit `0x400` reports spacing failures. The guest scores the
-resident intervals and the matched-destination median contrasts
-separately for short, near-64 and long measured gaps. The decoder
+resident intervals on every region. On NTSC, it also scores the
+matched-destination median contrasts separately for short, near-64
+and long measured gaps. The decoder
 reports each load interval, measured return-to-request gap,
 cold-minus-hot demands, the interaction with primary residency,
 and crossing-minus-same-page differences for both comparisons.
