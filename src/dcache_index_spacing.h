@@ -49,6 +49,15 @@
 #define IX_ORDER_NEXT 68
 #define IX_SYNC_NEXT 72
 
+#define INDEX_PUBLICATION_HOOK_OFFSET INDEX_SPACING_RUNNER_BYTES
+#define INDEX_PUBLICATION_HOOK_BYTES 0x200
+#define IX_PUB_RELEASE_LO 56
+#define IX_PUB_RELEASE_HI 60
+#define IX_PUB_CLOCK 64
+#define IX_PUB_LAST_CLEAR 68
+#define IX_PUB_FIRST_SET 72
+#define IX_PUB_CAUSE 76
+
 #define IX_CP0_BEGIN 0
 #define IX_CP0_BEGIN_NEXT 4
 #define IX_CP0_END 8
@@ -61,6 +70,11 @@
 
 #ifndef __ASSEMBLER__
 enum { ACCU_INDEX_SPACING_ID = 1361, ACCU_INDEX_SPACING_PHASE_MODE = 1, ACCU_INDEX_SPACING_FOURTH_MODE = 2,
-       ACCU_INDEX_SPACING_COUNT_MODE = 3 };
+       ACCU_INDEX_SPACING_COUNT_MODE = 3, ACCU_INDEX_SPACING_PUBLICATION_MODE = 4 };
 #endif
+#ifndef __ASSEMBLER__
+struct accu_result;
+void accu_index_publication(struct accu_result *result);
+#endif
+
 #endif

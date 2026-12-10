@@ -1,4 +1,5 @@
 #include "dcache_index_spacing.h"
+#include "rdp_startup.h"
 
     .set noreorder
     .section .rodata.accu_index_spacing_runner,"a",@progbits
@@ -113,6 +114,10 @@
     .endif
 
     li      $t0,ACCU_SCRATCH_BASE+ACCU_INDEX_SPACING_RUNNER_OFFSET
+    .if \fourth
+    .globl accu_index_publication_warm_limit
+accu_index_publication_warm_limit:
+    .endif
     addiu   $t1,$t0,.Ltimed_end\@-\name
     addiu   $t0,$t0,.Lcause_edge\@-\name
 2:  cache   0x14,0($t0)
@@ -165,8 +170,16 @@
     mfc0    $v0,$9
     addu    $t5,$v0,$v1
     addiu   $t5,$t5,-INDEX_SPACING_ISSUE_AGE
+    .if \fourth
+    .globl accu_index_publication_branch
+accu_index_publication_branch:
+    .endif
     move    $t0,$v1
     /* A later phase may move the common gate's epoch into the future. */
+    .if \fourth
+    .globl accu_index_publication_epoch
+accu_index_publication_epoch:
+    .endif
 .Lcause_epoch\@:
     mfc0    $t2,$9
     subu    $t2,$t2,$t5
@@ -455,3 +468,91 @@ accu_index_cp0_trial:
     .balign INDEX_SPACING_I_LINE
 .Lcp0_end:
     .end accu_index_cp0_trial
+
+    /* Copied immediately after the fixed v6 runner in the publication
+     * profile. The original IRQ, issue gate, CACHE and return stay put. */
+    .section .text.accu64.after_timing.index_publication_hook,"ax",@progbits
+    .balign INDEX_SPACING_I_LINE
+    .globl accu_index_publication_hook
+    .globl accu_index_publication_hook_end
+    .globl accu_index_publication_resume
+accu_index_publication_hook:
+    lui     $t3,0xa404
+    ori     $t4,$zero,1
+    mfc0    $t7,$9
+    sw      $t4,16($t3)
+    sync
+    mfc0    $t8,$9
+    sw      $t7,IX_PUB_RELEASE_LO($a1)
+    sw      $t8,IX_PUB_RELEASE_HI($a1)
+    lw      $t4,IX_PUB_CLOCK($a1)
+    bnez    $t4,.Lpublication_clock
+     nop
+accu_index_publication_resume:
+    nop                             /* Patched to J back to the v6 epoch. */
+    nop
+.Lpublication_clock:
+    /* Separate no-CACHE visits. Keep the raw VI interrupt pending, but
+     * select only SP on IP2 before polling the programmed marker. */
+    lui     $t3,0xa430
+    ori     $t4,$zero,0x556
+    sw      $t4,12($t3)
+    sync
+    sw      $t9,IX_EDGE_BEFORE($a1)
+    sw      $v0,IX_EDGE_AFTER($a1)
+    addiu   $t5,$t7,128
+1:  mfc0    $t9,$9
+    mfc0    $t4,$13
+    andi    $t4,$t4,INDEX_SPACING_CAUSE_IP2
+    beqz    $t4,2f
+     subu   $t2,$t9,$t5
+    bltz    $t2,1b
+     nop
+    b       4f
+     move   $t2,$t9
+2:  addiu   $t5,$t7,1600
+3:  mfc0    $t2,$9
+    mfc0    $t4,$13
+    andi    $t1,$t4,INDEX_SPACING_CAUSE_IP2
+    bnez    $t1,5f
+     subu   $t1,$t2,$t5
+    bltz    $t1,3b
+     move   $t9,$t2
+4:  move    $t4,$zero
+5:  mfc0    $t2,$9
+    sw      $t9,IX_PUB_LAST_CLEAR($a1)
+    sw      $t2,IX_PUB_FIRST_SET($a1)
+    sw      $t4,IX_PUB_CAUSE($a1)
+    jr      $ra
+     move   $v0,$zero
+    .org accu_index_publication_hook + INDEX_PUBLICATION_HOOK_BYTES
+accu_index_publication_hook_end:
+
+    .section .text.accu64.after_timing.index_publication_rsp,"ax",@progbits
+    .set noreorder
+    .set noat
+    .balign 4
+    .globl accu_index_publication_rsp
+    .globl accu_index_publication_rsp_offer
+    .globl accu_index_publication_rsp_end
+accu_index_publication_rsp:
+    lw      $1,RSP_STARTUP_INPUT($zero)
+    lw      $2,RSP_STARTUP_INPUT + 4($zero)
+    lw      $4,RSP_STARTUP_INPUT + 8($zero)
+    lw      $5,RSP_STARTUP_INPUT + 12($zero)
+    ori     $3,$zero,RSP_STARTUP_DATA
+    ori     $7,$zero,7
+    mtc0    $3,$0
+    mtc0    $1,$1
+1:  addiu   $2,$2,-1
+    bnez    $2,1b
+     nop
+    mtc0    $4,$4                    /* SIG0 immediately before RD_LEN. */
+accu_index_publication_rsp_offer:
+    mtc0    $7,$2
+    mtc0    $5,$4                    /* SIG1 immediately after RD_LEN. */
+2:  mfc0    $6,$6
+    bnez    $6,2b
+     nop
+    break   0
+accu_index_publication_rsp_end:
