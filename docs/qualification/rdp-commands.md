@@ -96,6 +96,31 @@ apertures, with the difference accruing before successor entry.
 An independent scoped boot of main passed #1431 and #1511.
 The candidate preserves the ordinary observer bytes and timing bounds.
 
+### Early old-range timing calibration
+
+The archived direct-console #1431 replay from main `f253ef8`
+returned `DIFFERENT 0x10`. Its raw packet
+`59c3b11b76db97f50ca21256168c4c14cf01d55c29608ecdc893e673e685c40b`
+passes the independent schedule, device, interrupt and surface checks
+for all 20 visits. The 16 timing misses cover every held and live
+configuration with a nonempty old range. The drained control passes.
+
+Against the companion passing packet in archive `a28fa292…`,
+successor entry for the faster boot was 500–2,478 Count earlier
+across the four live and held modes, comparing both endpoints.
+Terminal CURRENT and raw MI.DP shifted with it. The
+successor-to-terminal and terminal-to-DP differences each include zero. The release and
+initial cursor match. The poll lag stays at five Count or less.
+The retained observations place the difference before successor
+entry. They leave its device-level cause unresolved.
+
+The #1431 calibration includes those measured lower bounds for
+the early nonempty-range milestones. The drained control, both
+post-admission intervals, and the separate #1511 and fixed-address
+collision controls retain their original criteria. The fixture's
+assembly and timed instruction layout are identical.
+[Fixed early and late polling](#fixed-early-and-late-polling)
+
 ### Rebasing and landing
 
 Separate direct SummerCart64 cold boots of main at `759f87d` and
@@ -905,6 +930,86 @@ reproduced the documented #1152 force-only surface mismatch
 with the exact `D44CA16D/73817381/03870381` tuple. The archive
 retains both baseline and candidate receipts and the independent
 #1507 profile packets.
+
+### RD_LEN issue and late parcel retirement
+
+Two independent NTSC direct SummerCart64 boots of ROM
+`51e6b2fbc3ea69bc89d5d5b25a844f640f5231196160ab74058fd6a12fa285d5`
+passed all 776 visits. They used an Expansion Pak, four neutral
+controller ports and the 900-cycle receiver. The version 2 profile
+retains the earlier command source, video geometry, and release −96
+Count END schedule. The marker controls disable interrupt on BREAK.
+The other marked programs use the same SIG0 and SIG1 writes with
+their ordinary drain or tag-reading tail.
+
+All DMA and dry before/after pairs overlap at their release and END
+apertures. Across the two boots, the signal before the offer is
+observed at +12 to +26 Count after release. The signal after the offer
+is observed at +17 to +26. Both dry markers span +17 to +26.
+After minus before spans −9 to +14 Count with DMA and −9 to +9 dry.
+These independent CPU polls bracket the signals without resolving a
+nonzero separation between their assertions.
+
+| Marked active tap | Planned release-relative cut | Realized Count bracket | Observed values |
+| --- | ---: | ---: | --- |
+| STATUS | +16 | +15 to +32 | `1C4`, both signals and BUSY |
+| SP_DRAM_ADDR | +52 | +50 to +67 | Source +320 |
+| SP_RD_LEN | +52 | +50 to +67 | `FF8` |
+| STATUS | +52 | +50 to +67 | `1C4`, still BUSY |
+| STATUS | +68 | +65 to +84 | `1C0` or `1C3` |
+| STATUS | +76 | +72 to +89 | `1C3`, halted and broke |
+| STATUS with the local tag sample at 58 slots | +76 | +72 to +91 | `180` or `183` |
+| STATUS with the local tag sample at 58 slots | +80 | +77 to +96 | `183`, halted and broke |
+
+The final tail's first observed new word occurs at 50–55 slots.
+The latest old word occurs at 49–56 slots across the reciprocal
+groups, with old and new results also overlapping within individual
+groups. The marker following the first observed new word spans +72
+to +86 Count after release. The separate unmarked STATUS control
+returns `044` at +16, either `040` or `043` at +72,
+and `043` at +96. Intermediate status values and both local tag
+outcomes remain in the raw packets.
+
+Both selected emulators use lock `6515ba671133`. Ares reports
+both `040` and `1C4` in the marked +16 STATUS cuts. The CPU-observed
+before/after brackets are disjoint and reversed in one DMA pair and
+one dry pair. Its dense final-tail rows are already new at the first
+sampled spacing.
+Mupen reports the issue signals in −2 to +6 Count from release, and
+the final DMEM tail is already new at the first-slot control.
+For matched releases and END apertures, the Mupen after-offer
+signal samples are −28 to −11 Count relative to the two console
+brackets. The independent raw register and local samples retain
+their separate signed comparisons.
+
+| Packet | SHA-256 |
+| --- | --- |
+| Direct console A | `23fc430ba7ad7f61da02ac4b131a940beaa4422b2cd83dd9a14fb87f6bc7a923` |
+| Direct console B | `62bd650e92464329eb473ff7eaba1b86c771b94904a96affb0c909eb5cea0026` |
+| Selected ares | `0aa3d949ddaa7f374810ae50475c37194e0800a9616b82a300543082fe26d060` |
+| Selected Mupen | `9f8c53b5db3bd3918381f96709f7e33b443e2938a6f04c71cb57c486fd3ea446` |
+
+The third scoped packet, collected after a full repeatability sequence
+on the same ROM, also passes all 776 visits. It reproduces an old final
+word at slot 56. Its SHA-256 is
+`e7aedc7b2ca4445feda2426b391c875f11ca775307b0fc3fdf3e726116422ce3`.
+Both original #1507 profiles passed on that boot.
+
+The integrated scoring ROM `11f6607e377602fe970c4481f8165f3bb451c6decfa612f838398b6b236fc43e`
+repeated the selected emulator comparison. Ares still observes the
+new final word at slot 49 and both `040` and `1C4` at +16.
+Mupen retains its −28 to −11 Count after-offer signal residual
+and first-slot new word. Its raw STATUS results and
+the signed timing comparison are in the raw archive.
+
+| Integrated ROM emulator packet | SHA-256 |
+| --- | --- |
+| Selected ares | `09e8fbb6014f9f6b195ddce5a3caf7a6c3ab31525fe91081e0032187f99c96ad` |
+| Selected Mupen | `1f1b4324f20ecd7d9b0323afa851524a2e599c2c881a90c9bb965e896627562a` |
+
+The ROM-hash archives under `Accu64Validation/runs` preserve the
+phase-matched comparisons, complete raw packets and build pins.
+[Fixture and decoder](../rdp.md#rd_len-issue-and-late-parcel-retirement)
 
 ## CPU posted stores at matched DPC phases
 
