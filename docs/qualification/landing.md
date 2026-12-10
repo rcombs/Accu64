@@ -2,6 +2,35 @@
 
 [Qualification overview](../qualification.md) · [Test documentation](../development.md)
 
+## PAL timing diagnostics and optical traces
+
+The qualified ROM displays `989fa5c` and has SHA-256
+`df2e8e7a53dd9c5962a1165a8e99c60ce5492cc180e8d686884b71d1e3a3b6ff`.
+It was built on `aae73ce` with libdragon `e356bf3f56f7` and an empty
+build-time exclusion list. The original NTSC console used an Expansion Pak,
+direct SummerCart64 boot, four neutral controller ports, and an isolated
+4 Kbit EEPROM seed.
+
+The cold startup and warm `ALL` each reported 1,081 rows, with 413 exact
+matches, 145 in-range timings, 300 observations, one expected fault,
+and 222 expected skips. Both had zero failures and zero unexpected skips.
+All 1,074 shared outcomes matched the corresponding `main` batches.
+The seven additional rows recorded the #1038 release-to-IP2 intervals.
+
+The first candidate `edc5139` failed #1157's opening cursor check in both
+batches at −848 bytes. The corresponding `main` readings were −768 and
+−784 bytes. The seven new observation descriptors had moved the RDP
+measurement by 128 bytes. Making the descriptors resident moved
+`measure_fetch_dma` back to `80092800` and its caller to `80095854`.
+The final ROM measured −768 bytes in both batches with the original bounds.
+
+The warm summary and first results page matched the generation 2 USB
+report. The timing and `SHOW 524` framebuffers matched generation 3.
+The archive under the qualified ROM hash contains both candidate ROMs,
+the baseline, ELF files, and the complete captures and comparison.
+Host checks ran 108 tests with three skips. PAL timing calibration
+still requires an original PAL console.
+
 ## Intermediate SP DMA address spacing
 
 The qualified ROM displays `1371c5c` and has SHA-256
