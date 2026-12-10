@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Decode the #1362 beam snapshot, copy, return and AI submission apertures."""
+"""Decode the #1362 beam copy, first store and first-access apertures."""
 
 import argparse
 from hashlib import sha256
@@ -19,6 +19,12 @@ else:
 
 ROW = struct.Struct(">37I")
 STORE_ROW = struct.Struct(">47I")
+FIRST_CALIBRATION = struct.Struct(">10I")
+FIRST_ROW = struct.Struct(">45I")
+PREDECESSORS = ("vi", "cause", "same-near", "other-near", "same-aged", "other-aged")
+FIRST_ARMS = tuple(product((3008, 3120), ("cold", "resident"), ("lw", "sw"), PREDECESSORS))
+FIRST_ROWS = 2 * len(FIRST_ARMS)
+FIRST_DEVICES = ("sp", "dp", "pi", "si")
 STORE_ARMS = tuple(product(("idle", "active"), (0, 8), ("cold", "resident"),
                            ("none", "first", "group")))
 MODES = ("sham", "words", "memcpy")
@@ -31,18 +37,86 @@ def decode(raw):
     if len(raw) < HEADER.size:
         raise ValueError("Incomplete beam-copy packet")
     magic, version, ready, failed, tv, completed, code, pcm, scan, pcm_errors, *vi = HEADER.unpack_from(raw)
-    if (magic, ready) != (MAGIC, 1) or version not in (9, 10):
+    if (magic, ready) != (MAGIC, 1) or version not in (9, 10, 11):
         raise ValueError("Unexpected beam-copy packet header")
-    total, layout = (ROWS, ROW) if version == 9 else (STORE_ROWS, STORE_ROW)
-    if len(raw) != HEADER.size + total * layout.size or completed > total:
-        raise ValueError("Unexpected beam-copy packet size")
-    if version == 10:
-        rows = decode_stores(raw[HEADER.size:])
+    report = dict(version=version, sha256=sha256(raw).hexdigest(), completed=completed, failed=failed,
+                  tv=tv, code=code, pcm=pcm, scan=scan, pcm_errors=pcm_errors,
+                  vi=dict(zip(VI_NAMES, vi, strict=True)))
+    if version == 11:
+        payload = HEADER.size + FIRST_CALIBRATION.size
+        if len(raw) != payload + FIRST_ROWS * FIRST_ROW.size or completed > FIRST_ROWS:
+            raise ValueError("Unexpected beam first-access packet size")
+        cal = FIRST_CALIBRATION.unpack_from(raw, HEADER.size)
+        period = list(cal[8:10])
+        report["calibration"] = dict(begin=edge(cal[:4]), end=edge(cal[4:8]), period=period)
+        report["rows"] = decode_first(raw[payload:], period)
     else:
-        rows = decode_copies(raw[HEADER.size:])
-    return dict(version=version, sha256=sha256(raw).hexdigest(), completed=completed, failed=failed,
-                tv=tv, code=code, pcm=pcm, scan=scan, pcm_errors=pcm_errors,
-                vi=dict(zip(VI_NAMES, vi, strict=True)), rows=rows)
+        total, layout = (ROWS, ROW) if version == 9 else (STORE_ROWS, STORE_ROW)
+        if len(raw) != HEADER.size + total * layout.size or completed > total:
+            raise ValueError("Unexpected beam-copy packet size")
+        decode_rows = decode_stores if version == 10 else decode_copies
+        report["rows"] = decode_rows(raw[HEADER.size:])
+    return report
+
+
+def decode_first(raw, period):
+    rows = []
+    for i, w in enumerate(FIRST_ROW.iter_unpack(raw)):
+        if not any(w):
+            continue
+        visit, arm = divmod(i, len(FIRST_ARMS))
+        phase, source_state, access, predecessor = FIRST_ARMS[arm]
+        launch = edge(w[8:12])
+        pre, demand, end = list(w[12:14]), list(w[15:17]), list(w[18:20])
+        from_launch = relative(demand[0], launch["count"])
+        issue_phase = [from_launch[0] - period[1], from_launch[1] - period[0]]
+        durations = dict(pre=count_delta(pre[1], pre[0]), demand=count_delta(demand[1], demand[0]),
+                         pre_to_demand=count_delta(demand[0], pre[1]),
+                         end=count_delta(end[1], end[0]))
+        rows.append(dict(visit=visit, arm=arm, phase=phase, source_state=source_state, access=access,
+                         predecessor=predecessor, address=w[0], predecessor_address=w[1],
+                         planned_phase=w[2], lead=w[3], timeout=w[4], write_value=w[5], tags=list(w[6:8]),
+                         launch=launch, pre=pre, pre_value=w[14], demand=demand, value=w[17], end=end,
+                         end_vi=w[20], opening=sound(w[21:28]), closing=sound(w[28:35]),
+                         devices_before=dict(zip(FIRST_DEVICES, w[35:39], strict=True)),
+                         devices_after=dict(zip(FIRST_DEVICES, w[39:43], strict=True)),
+                         errors=w[43], failed=w[44], issue_phase=issue_phase, durations=durations))
+    return rows
+
+
+def compare_first(a, b):
+    phase = intersection([a["issue_phase"], b["issue_phase"]])
+    same_beam = (a["end_vi"] & 0x3fe) == (b["end_vi"] & 0x3fe) == 104
+    failed = [a["failed"], b["failed"]]
+    return dict(visits=[a["visit"], b["visit"]], arms=[a["arm"], b["arm"]],
+                levels=[[r["phase"], r["source_state"], r["access"], r["predecessor"]] for r in (a, b)],
+                issue_phase=phase, matched=phase is not None and same_beam and not any(failed),
+                failed=failed, signed={k: v - b["durations"][k] for k, v in a["durations"].items()})
+
+
+def first_controls(rows):
+    keys = ("visit", "phase", "source_state", "access", "predecessor")
+    lookup = {tuple(row[k] for k in keys): row for row in rows}
+    pairs = (
+        ("cold_minus_resident", 2, "cold", "resident"),
+        ("sw_minus_lw", 3, "sw", "lw"),
+        ("vi_minus_cause", 4, "vi", "cause"),
+        ("near_same_minus_other", 4, "same-near", "other-near"),
+        ("aged_same_minus_other", 4, "same-aged", "other-aged"),
+        ("same_near_minus_aged", 4, "same-near", "same-aged"),
+        ("other_near_minus_aged", 4, "other-near", "other-aged"),
+    )
+    controls = {}
+    for name, axis, left, right in pairs:
+        signs = []
+        for key, row in lookup.items():
+            if key[axis] != left:
+                continue
+            other = lookup.get(key[:axis] + (right,) + key[axis + 1:])
+            if other is not None:
+                signs.append(compare_first(row, other))
+        controls[name] = signs
+    return controls
 
 
 def decode_copies(raw):
@@ -169,12 +243,15 @@ def main():
     p.add_argument("--json", type=Path)
     args = p.parse_args()
     report = decode(args.packet.read_bytes())
-    store_scope = report["version"] == 10
-    comparator = compare_stores if store_scope else compare
-    rows = STORE_ROWS if store_scope else ROWS
-    if store_scope:
+    version = report["version"]
+    if version == 11:
+        rows, comparator = FIRST_ROWS, compare_first
+        report["first_controls"] = first_controls(report["rows"])
+    elif version == 10:
+        rows, comparator = STORE_ROWS, compare_stores
         report["store_controls"] = store_controls(report["rows"])
     else:
+        rows, comparator = ROWS, compare
         report["pairs"] = paired(report["rows"])
         report["placement_controls"] = placement_controls(report["rows"])
     report["references"] = {}
@@ -182,7 +259,9 @@ def main():
         reference = decode(path.read_bytes())
         if reference["version"] != report["version"]:
             p.error("comparison packets must use the same version")
-        distances = [comparator(a, b) for a, b in zip(report["rows"], reference["rows"], strict=True)]
+        lookup = {(r["visit"], r["arm"]): r for r in reference["rows"]}
+        distances = [comparator(r, lookup[key]) for r in report["rows"]
+                     if (key := (r["visit"], r["arm"])) in lookup]
         report["references"][reference["sha256"]] = distances
     if args.json:
         args.json.write_text(json.dumps(report, indent=2) + "\n")

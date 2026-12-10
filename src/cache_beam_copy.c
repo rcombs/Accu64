@@ -71,21 +71,7 @@ _Static_assert(AUDIO_LINE == BEAM_COPY_AUDIO_LINE && PCM_BYTES == BEAM_COPY_PCM_
                sizeof(struct packet) + VISITS * CELLS * sizeof(struct copy_trial) <= ACCU_probe_packet_BYTES,
                "Beam copy packet and assembly layout");
 
-static BEAM_LATE(prepare) void prepare_lines(uint32_t *line, bool warm, uint32_t mark)
-{
-    /* A previously resident alias would introduce a dirty-victim
-     * writeback in the intended empty-index arm. */
-    __asm__ volatile("cache 0x01,0(%0); cache 0x01,16(%0); sync" :: "r"(line) : "memory");
-    volatile uint32_t *const backing = UncachedAddr(line);
-    for (unsigned i = 0; i < 8; ++i)
-        backing[i] = mark + i;
-    sync_bus();
-    if (warm) {
-        volatile const uint32_t *const cached = line;
-        (void)cached[0];
-        (void)cached[4];
-    }
-}
+#include "cache_beam_lines.inc"
 
 static BEAM_LATE(check) unsigned check_lines(volatile const struct copy_window *w,
                                             unsigned align, bool copied)
@@ -185,14 +171,6 @@ static BEAM_LATE(measure) uint32_t measure(volatile struct copy_trial *trial, ui
         w->submit.hi - w->launch.count.hi >= 512)
         failed |= BAD_TIMING;
     return failed;
-}
-
-static BEAM_LATE(store_audio) bool store_audio_matches(volatile const struct sound *s, bool active)
-{
-    const uint32_t expected = active ? BUSY : 0;
-    return (s->status & (BUSY | FULL)) == expected &&
-           (s->confirmed & (BUSY | FULL)) == expected &&
-           (active ? s->len && s->len <= PCM_BYTES : s->len == 0 && !(s->mi & MI_AI));
 }
 
 static BEAM_LATE(store_measure) __attribute__((noinline, noclone)) uint32_t measure_stores(volatile struct store_trial *trial,
@@ -380,12 +358,16 @@ done:
     accu_exact(result, r->failed, 0);
 }
 
+void accu_cache_beam_first(struct accu_result *);
+
 void accu_cache_sustain_timing(struct accu_result *);
 
 BEAM_LATE(dispatch) void accu_cache_sustain(struct accu_result *result)
 {
     const uint32_t scope = accu_memory_map_argument();
-    if (scope == ACCU_CACHE_BEAM_COPY || scope == ACCU_CACHE_BEAM_STORES)
+    if (scope == ACCU_CACHE_BEAM_FIRST)
+        accu_cache_beam_first(result);
+    else if (scope == ACCU_CACHE_BEAM_COPY || scope == ACCU_CACHE_BEAM_STORES)
         accu_cache_beam_copy(result, scope == ACCU_CACHE_BEAM_STORES);
     else
         accu_cache_sustain_timing(result);
