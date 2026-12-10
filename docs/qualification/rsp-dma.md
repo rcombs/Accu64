@@ -786,6 +786,56 @@ The baseline and candidate ROMs, USB captures and per-ID comparisons
 are archived in
 `Accu64Validation/runs/508d661e09f454af860debfda9414575cf654f98d81535f5683114afd2076a11/`.
 
+## Paired address-write spacing
+
+Exact ROM `2f0ae3601f8f3a69c1bb63befa062433c6fc12268a28ef7c4eb01533aecdcf4a`
+displays `0dfff5a` and includes `fbeb221` with libdragon `e356bf3f56f7`. The paired profile
+ran on independent direct SummerCart64 cold boots of the original
+NTSC N64 with an Expansion Pak and four neutral controllers. Each
+lease used the same 4 Kbit EEPROM seed and about 31 seconds powered off.
+
+On the gap-zero tap, both VI states and both visit orders returned
+BUSY one. Adjacent writes returned DRAM_ADDR `1E0000` and RD_LEN
+`000`. With 269 intervening instructions, the same observer PCs
+returned the drained primer `1E0088/FF8`. Both schedules returned
+`1E0000/000` at gaps one through three and `1E0008/FF8` at gap
+four, still BUSY. The local word retained its guard at gap 12.
+At gap 16 it was old with live blank VI and copied with VI disabled.
+All gap-24 words were copied. Terminal cursors, guards and SP
+interrupt acknowledgments passed independently.
+
+All 76 adjacent/spaced release brackets intersected on each boot. The
+release intervals span +162…+166 Count from the stopped-VI anchor
+and +162…+197 Count from the live half-line bracket. The RSP
+tap positions are executed-instruction slots after RD_LEN.
+
+The exact selected ares `f035248` and Mupen64Plus `72bcdafc` stacks
+under lock `d689a213eab573c0da41e1e88065dbcec6d59cb06f7f96eb4a7925282f7bd8bb`
+each pass 44 of 152 arms. Both expose terminal cursors and clear
+BUSY for both gap-zero schedules. The detached ares two-deadline
+option with the same lock passes 144 of 152 arms. It returns the
+staged state for both gap-zero schedules. Its four live-blank gap-16
+words are already copied, a raw difference inside the accepted
+data-transition aperture. The option-off packet is byte-identical
+to the selected ares packet.
+
+The legacy RSP program and both CPU measurement routes retain the
+same 3,760 bytes at `0x80080030–0x80080EDF` as main. An early relink
+moved the legacy wait loop and saw one late local-data miss. The
+final overlay keeps that loop in place. A later scout opened one
+paired release at +183 Count because it preloaded code after the
+anchor. The final profile preloads the release lines before
+sampling its anchor and retains the original +160 deadline.
+
+The physical packets have SHA-256
+`4bc19ea5efc531144fd78878061ce5ccb1d88d3c812dd2a86643e424ba013417` and
+`56068eab2cefbc685695e55e5ccdf209e04baa7342d3fab9aa17bd953fdb40f5`.
+The exact ROM, packets, signed brackets, native build receipts and
+layout checks are in
+`Accu64Validation/runs/2f0ae3601f8f3a69c1bb63befa062433c6fc12268a28ef7c4eb01533aecdcf4a/`.
+
+[Fixture and decoder](../rsp.md#paired-address-write-spacing)
+
 ## Queued SP DMA address rewrites
 
 Two independent cold NTSC N64 boots with an Expansion Pak and

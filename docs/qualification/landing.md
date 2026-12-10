@@ -2,6 +2,34 @@
 
 [Qualification overview](../qualification.md) · [Test documentation](../development.md)
 
+## Short SP DMA address-write spacing
+
+The direct-console run tested ROM
+`2f0ae3601f8f3a69c1bb63befa062433c6fc12268a28ef7c4eb01533aecdcf4a`,
+displaying `0dfff5a` and built with `fbeb221` and libdragon `e356bf3f56f7` and an empty
+build-time exclusion list. The cold default, two warm `ALL`
+runs and three shuffles each matched 1,074 existing outcomes by
+ID. All six reports passed the default-suite checker. Both the
+independent cold scope and the post-suite scope passed all 672
+legacy arms and all 152 paired address-spacing arms.
+
+The preceding build shifted resident reporting code by eight bytes and
+returned two #1431 misses and one #1137 miss. Exact current main
+passed the same six-batch sequence under that lease. The final
+selector fits its original 384-byte range. All other resident bytes
+match main apart from the displayed revision. The map overlay has
+one changed assert line number. All 47 other unrelated overlays
+match byte for byte. The final run passed #1431 and #1137 in every
+batch.
+
+The legacy #1508 overlay retains its original 3,760 bytes from
+`0x80080030` through its CPU timing body. The host suite ran 103
+tests with three skips. The archive indexed by the tested ROM hash
+contains the complete USB transcripts, exact ROM and ELF, physical
+and emulator packets, release-phase comparisons and layout proof.
+
+[Paired hardware and emulator results](rsp-dma.md#paired-address-write-spacing)
+
 ## Sustained dirty-refill response
 
 The ROM displayed `f6fdeed` and included the sustained profile
