@@ -13,6 +13,7 @@ VISITS = 4
 ORIGINAL = ("short", "nop", "draw")
 WORKLOADS = (*ORIGINAL, "0e_wide", "0e_short", "0f_wide", "0f_short", "fill_wide", "fill_short")
 LAYOUTS = ("linear", "wrap")
+TEXTURE_WIDTH_PAIRS = (("0e_wide", "0e_short"), ("0f_wide", "0f_short"))
 WRITES = {"old_start": 128, "old_end": 512, "next_start": 2560, "next_end": 3072}
 POINTS = ("before_next", "after_start", "after_next", "settled")
 EVENTS = ("pending_clear", "successor", "terminal", "raw_dp")
@@ -33,6 +34,11 @@ def band(values):
 
 def overlaps(a, b):
     return max(a[0], b[0]) <= min(a[1], b[1])
+
+
+def median_bracket(values):
+    lows, highs = (sorted(ends) for ends in zip(*values, strict=True))
+    return [lows[(len(lows) - 1) // 2], highs[len(highs) // 2]]
 
 
 def predicates(s, successor, end, layout):
@@ -266,21 +272,98 @@ def compare(data, reference, paired):
                     continue
                 measured = [v for v in observed if v is not None]
                 if measured:
-                    lows, highs = (sorted(ends) for ends in zip(*measured, strict=True))
-                    median = [lows[(len(lows) - 1) // 2], highs[len(highs) // 2]]
+                    median = median_bracket(measured)
                     if not overlaps(median, expected):
                         errors.append(f"{work} {layout} {metric}: median {median} outside {expected}")
     return errors
+
+
+def blank_terminal_samples(data):
+    samples = {}
+    for row in data["trials"]:
+        if row["visible"] or not any(row["workload"] in pair for pair in TEXTURE_WIDTH_PAIRS):
+            continue
+        # The beam transition can have occurred between align_lo and
+        # epoch. The retained offer stamps are relative to epoch.
+        edge_width = (row["epoch"] - row["align_lo"]) & 0xffffffff
+        offers = {name: [lo, hi + edge_width] for name, (lo, hi) in row["writes"].items()}
+        samples[row["visit"], row["layout"], row["workload"]] = {
+            "offer_from_beam": offers,
+            "terminal_from_first_end": row["timing"]["terminal"],
+        }
+    return samples
+
+
+def common_offer_aperture(samples):
+    apertures = {}
+    for name in WRITES:
+        windows = [s["offer_from_beam"][name] for s in samples]
+        earliest = max(w[0] for w in windows)
+        latest = min(w[1] for w in windows)
+        if earliest > latest:
+            return None
+        apertures[name] = [earliest, latest]
+    return apertures
+
+
+def terminal_measurement(samples):
+    values = [s["terminal_from_first_end"] for s in samples]
+    return diff(*values) if len(values) == 2 else values[0]
+
+
+def blank_terminal_comparison(data, physical):
+    if any(packet["version"] != 2 for packet in (data, *physical)):
+        raise ValueError("Blank terminal checks require version 2 packets")
+    fixture = ("upper", "lower", "upper_bytes", "lower_bytes", "color", "depth", "texture", "vi")
+    if any(any(data[k] != boot[k] for k in fixture) for boot in physical):
+        raise ValueError("Blank terminal checks require the same command, surface and VI placement")
+    measured = blank_terminal_samples(data)
+    references = [blank_terminal_samples(boot) for boot in physical]
+    checks, errors = [], []
+    for layout in LAYOUTS:
+        for wide, half in TEXTURE_WIDTH_PAIRS:
+            for workloads in ((wide,), (half,), (wide, half)):
+                label = f"{layout} {' minus '.join(workloads)} blank terminal"
+                visits = []
+                for n in range(1, VISITS + 1):
+                    keys = [(n, layout, work) for work in workloads]
+                    arms = [measured[key] for key in keys]
+                    interval = terminal_measurement(arms)
+                    matched = []
+                    for boot, source in enumerate(references, 1):
+                        controls = [source[key] for key in keys]
+                        aperture = common_offer_aperture(arms + controls)
+                        if aperture is None:
+                            continue
+                        expected = terminal_measurement(controls)
+                        matched.append(dict(boot=boot, offer_intersection=aperture, interval=expected,
+                                            signed_count=diff(interval, expected)))
+                    if not matched:
+                        errors.append(f"{label}: visit {n} has no phase-matched reference")
+                    visits.append(dict(visit=n, measured=interval, reference_matches=matched))
+                reference_intervals = [m["interval"] for v in visits for m in v["reference_matches"]]
+                expected = band(reference_intervals) if reference_intervals else None
+                median = median_bracket([v["measured"] for v in visits])
+                if expected is not None and all(v["reference_matches"] for v in visits) and not overlaps(median, expected):
+                    errors.append(f"{label}: median {median} outside {expected}")
+                checks.append(dict(layout=layout, workloads=workloads, visits=visits, median=median,
+                                   reference_band=expected, signed_count=diff(median, expected) if expected else None))
+    return checks, errors
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("packet", type=Path)
     parser.add_argument("--reference", type=Path, action="append", default=[])
+    parser.add_argument("--check-blank-terminal", action="store_true",
+                        help="compare version 2 blank terminal intervals and width contrasts to physical packets")
     parser.add_argument("--report-only", action="store_true")
     args = parser.parse_args()
     data = decode(args.packet.read_bytes())
-    reference = references([decode(p.read_bytes()) for p in args.reference]) if args.reference else None
+    if args.check_blank_terminal and not args.reference:
+        parser.error("--check-blank-terminal requires --reference")
+    physical = [decode(p.read_bytes()) for p in args.reference]
+    reference = references(physical) if physical else None
     paired = contrasts(data)
     errors = dict(functional=functional(data), ownership=ownership(data),
                   timing=compare(data, reference, paired) if reference else None)
@@ -289,8 +372,11 @@ def main():
             if witnesses(row) != reference["witnesses"][row["workload"]]:
                 errors["functional"].append(f"visit {row['visit']} {row['workload']}: physical witness differs")
                 break
-    print(json.dumps(dict(**data, contrasts=paired, opcode_contrasts=opcode_contrasts(data, paired),
-                          reference=reference, errors=errors), indent=2))
+    report = dict(**data, contrasts=paired, opcode_contrasts=opcode_contrasts(data, paired),
+                  reference=reference, errors=errors)
+    if args.check_blank_terminal and not errors["functional"]:
+        report["blank_terminal"], errors["blank_terminal"] = blank_terminal_comparison(data, physical)
+    print(json.dumps(report, indent=2))
     return bool(not args.report_only and any(errors.values()))
 
 
