@@ -2015,6 +2015,7 @@ enum {
 struct shade_trial {
     struct short_trial stream;
     struct bracket accepted;
+    uint32_t seed_readback;
 };
 static struct shade_trial shade_blend_trials[SHADE_TRIALS]
     __attribute__((section(".gnu.linkonce.b.accu64_shade_blend")));
@@ -2154,7 +2155,7 @@ __attribute__((cold)) static void check_shade_blend(struct trial *r, bool wide,
     }, narrow_colors[] = {
         {0x23025625, 0x07010701, 0x07010701},
         {0x07674ad5, 0x07010701, 0x07010701},
-        {0x318d06e5, 0x4c814409, 0x4c814409},
+        {0}, /* Force-only uses the explicit seed's color witness. */
         {0x9121db75, 0x54c34481, 0x54c34481},
     };
     for (unsigned i = 0; i < 2; ++i) {
@@ -2168,14 +2169,8 @@ __attribute__((cold)) static void check_shade_blend(struct trial *r, bool wide,
     const uint32_t upper = wide ? wide_colors[arm].upper : narrow_colors[arm].upper;
     const uint32_t lower = wide ? wide_colors[arm].lower : narrow_colors[arm].lower;
     /* The upper pair tracks the seed. Later pixels can vary within that seed. */
-    bool color_matches = seed ? r->color[0] == seed->upper
-                              : r->color_hash == hash && r->color[0] == upper && r->color[1] == lower;
-    if (!wide && arm == SHADE_FORCE) {
-        color_matches |= r->color_hash == 0x6afdbbf5 &&
-                         r->color[0] == 0x73817381 && r->color[1] == 0x73817381;
-        color_matches |= r->color_hash == 0x09783ac5 &&
-                         r->color[0] == 0x4c814409 && r->color[1] == 0x03870381;
-    }
+    const bool color_matches = arm == SHADE_FORCE ? r->color[0] == seed->upper
+                                                  : r->color_hash == hash && r->color[0] == upper && r->color[1] == lower;
     if (!color_matches || r->depth_hash != 0x80a09dc5 ||
         r->depth[0] != clear_depth || r->depth[1] != clear_depth)
         r->failed |= DRAW;
@@ -2264,11 +2259,12 @@ __attribute__((cold)) static void shade_blend_case(struct accu_result *result, s
         struct shade_trial *const out = &trials[(*count)++];
         *out = (struct shade_trial){0};
         struct trial r = {.arm = arm};
-        /* Both wide force-only visits start with the same memory color. */
+        const bool wide = width == SHADE_WIDTH;
+        /* Keep the input fixed across each set of mode contrasts. */
+        const unsigned seed_index = !wide && i < arms ? SHADE_SEED_RED : SHADE_SEED_BLUE;
         const struct shade_carryover_case *const seed =
-            width == SHADE_WIDTH && arm == SHADE_FORCE ? &shade_carryover_cases[SHADE_SEED_BLUE] : NULL;
-        uint32_t readback;
-        const bool complete = measure_shade_blend(&r, &out->accepted, width, seed, &readback);
+            !wide || arm == SHADE_FORCE ? &shade_carryover_cases[seed_index] : NULL;
+        const bool complete = measure_shade_blend(&r, &out->accepted, width, seed, &out->seed_readback);
         memcpy(&out->stream, &r, sizeof out->stream);
         if (width == SHADE_WIDTH) {
             if (r.failed)
@@ -2360,6 +2356,11 @@ __attribute__((cold)) static void emit_shade_blend(unsigned id, struct text_chun
         memcpy(&r, &t->stream, sizeof t->stream);
         emit_trial(id, i, &r, kind, chunk, emit);
         emit(chunk, "ACCU64/1 %sACCEPT %u %u %u\n", kind, i, t->accepted.lo, t->accepted.hi);
+        if (!wide) {
+            const unsigned seed_index = i < arms ? SHADE_SEED_RED : SHADE_SEED_BLUE;
+            emit(chunk, "ACCU64/1 RDPSHADE96SEED %u %08x %08x\n", i,
+                 shade_carryover_cases[seed_index].input, t->seed_readback);
+        }
     }
     static const unsigned contrasts[][2] = {
         {1, 0}, {3, 2}, {2, 0}, {3, 1}, {3, SHADE_EMPTY},
