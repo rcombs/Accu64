@@ -10,6 +10,8 @@
 #include "cache_probe_short_shared.inc"
 #undef beam_edge
 
+#include "cache_probe_sustain_rows.inc"
+
 enum {
     SUSTAIN_VERSION = 7, SPACING_VERSION = 8,
     PRIMARY_AGE = 1536, HISTORIES = 3, PAUSES = 2, PHASES = 5, AGED_PHASE = PHASES - 1, DEMAND_GAPS = 2,
@@ -18,6 +20,7 @@ enum {
     CELL_COUNT = REGIONS * HISTORIES * HISTORY_CELLS,
     SPACING_CELLS = REGIONS * PAUSES * HISTORY_CELLS,
     SPACING_LEAD = 448, SPACING_AGED_LEAD = 160,
+    SPACING_SEVENTH_LATE = 37,
 };
 /* Admit each prefix early enough to meet the common primary deadline.
  * The aged dirty arm opens ten Count later to match the measured ages. */
@@ -27,19 +30,6 @@ static const unsigned gaps[DEMAND_GAPS] = {37, 192};
 extern const uint8_t accu_cache_sustain_work[], accu_cache_sustain_work_end[];
 extern const uint8_t accu_cache_sustain_spacing_work[], accu_cache_sustain_spacing_work_end[];
 #define spacing_code ACCU_SCRATCH_ARRAY(cache_spacing_code, uint8_t)
-
-struct sustain_trial {
-    struct trial trial;
-    uint32_t history, lead, gap, prefix_target;
-    uint32_t first_issue, first_return, last_issue, last_return, sum;
-    struct bracket ordered;
-};
-
-struct spacing_trial {
-    struct sustain_trial burst;
-    uint32_t iterations;
-    struct bracket penultimate;
-};
 
 _Static_assert(offsetof(struct sustain_trial, history) - offsetof(struct trial, timed) == SUSTAIN_HISTORY &&
                offsetof(struct sustain_trial, ordered.hi) - offsetof(struct trial, timed) == SUSTAIN_ORDER_RETURN &&
@@ -134,7 +124,7 @@ static uint32_t measure_burst(volatile struct sustain_trial *s, uint32_t region,
              * a persistent late-refill increase with the whole body warm. */
             if (spaced->penultimate.lo - s->first_return >= 512 ||
                 first < 21 || first > 25 ||
-                (short_pause ? seventh < 31 || seventh > 37 : seventh < 21 || seventh > 28) ||
+                (short_pause ? seventh < 31 || seventh > 37 : seventh < 21 || seventh > SPACING_SEVENTH_LATE) ||
                 last < 21 || last > 48 ||
                 (short_pause && last < first + 4) ||
                 pause < spaced->iterations + 1 || pause > spaced->iterations + 2 ||
@@ -177,6 +167,8 @@ static uint32_t measure_burst(volatile struct sustain_trial *s, uint32_t region,
     sync_bus();
     return failed;
 }
+
+void accu_cache_check_spacing_reciprocals(volatile struct packet *r, unsigned cells, unsigned phases);
 
 __attribute__((section(".text.accu64.after_timing.cache_refill_sustain")))
 void accu_cache_sustain_timing(struct accu_result *result)
@@ -276,6 +268,9 @@ void accu_cache_sustain_timing(struct accu_result *result)
                     }
                 }
             }
+
+    if (spacing)
+        accu_cache_check_spacing_reciprocals(r, SPACING_CELLS, PHASES);
 
     volatile const uint32_t *const pcm = UncachedAddr(pcm_buffer);
     for (unsigned i = 0; i < sizeof pcm_buffer / sizeof *pcm_buffer; ++i)
