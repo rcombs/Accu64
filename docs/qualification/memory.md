@@ -1897,6 +1897,56 @@ The measured one-line shortfall is already present at the first SW cut.
 [Fixture and decoder](../memory.md#first-store-in-the-beam-snapshot)
 
 
+##### First cached access after the beam bracket
+
+The cartridge `b02efc3b19d337ccc479d549968c97200be50ec8138b2a765fb49f6eba8b9c03`
+completed all 96 version 11 arms on each of two direct SummerCart64 cold
+boots with an NTSC Expansion Pak console and 30 seconds off. Boot A ran
+version 11 first. Boot B ran version 10 first. Both passed all 48 version
+10 arms. The original aligned idle one-line first store remained 64–65
+Count with an invalid tag and 2 with a resident tag. Version 11's aligned
+resident LW and SW controls took 1–2 Count across the full matrix.
+
+| Halfline 104 aperture | Predecessor | Cold LW | Cold SW |
+| --- | --- | ---: | ---: |
+| Early | VI_CURRENT | 32–33 | 34–35 |
+| Early | Cause | 31–32 | 32–33 |
+| Late | VI_CURRENT | 22–23 | 24 |
+| Late | Cause | 22–23 | 23–24 |
+
+All intervals are CP0 Count. In intersecting early apertures the
+VI_CURRENT-minus-Cause difference was 0 to +3 Count for cold accesses.
+With Cause, early minus late was +8 to +9 for LW and +8 to +10 for SW.
+The early cost in this scope persists for both access types without a
+final VI register access. The original 64–65 Count sequence remains a
+separate observation.
+
+At the late opening, the short uncached predecessor returned 12–13
+Count before the demand and the aged predecessor returned 81–82 Count
+before it. Within those separate age groups, target-page minus
+other-page cold demand was −5 to −2 Count short and −4 to −3 aged.
+At the early opening, the short predecessor moved the actual demand
+about 35 Count later than the Cause arm. Same-page minus other-page
+within that shifted short aperture was −4 to −3 Count. The early
+aged comparison was −1 to +1. The raw timings retain these phase
+and age differences.
+
+Both selected engines complete all 96 arms under lock
+`157b876e2d42cee3ad6c2b54966524a5f505edb88f92baabec189cf2af908da6`.
+Every same-key aligned physical/native comparison intersects under the
+recorded line-period and edge bounds. At the early Cause opening,
+ares `72b1cb1366ad` is −7 to −6 Count on cold LW and −12 to −11 on
+cold SW. Mupen `7d9d31fe4776` is −6 to −5 and −8 to −7, respectively.
+The late same-page minus other-page contrasts are zero on ares and
+−1 to +1 Count on Mupen for the short and aged cold arms.
+
+Version 11 raw packet SHA-256 values are
+`fdfdfd58040ec200db63b54fb337817474ebc0a7f91a1391465f2ca48182d487`
+and `72d33f9b040fccdb763e6976bf7ab37647a1944fbb1fa158436a4f490bc9e21d`.
+
+[Fixture and decoder](../memory.md#first-cached-access-after-the-beam-bracket)
+
+
 ## Dirty victims with two intervening walker loads
 
 Two independent cold NTSC N64 boots through an EverDrive-64 X7

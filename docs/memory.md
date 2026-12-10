@@ -2119,6 +2119,37 @@ python3 tools/check_cache_beam_copy.py stores.bin --reference cold-b.bin --json 
 
 [Console qualification](qualification/memory.md#first-store-in-the-beam-snapshot)
 
+#### First cached access after the beam bracket
+
+Send `RUN 1362 00000005`, then `RAW 1362`, for version 11.
+The scope keeps AI empty and H_START closed. It warms the copied
+instruction body and prepares the same aligned data line as either
+resident or invalid. A single fixed-PC data instruction performs
+either a cached LW with an immediate dependent use or a cached SW.
+
+After bracketing the edge into halfline 102, register-only waits
+schedule the predecessor and the first data access around two
+positions in halfline 104. The predecessor slot reads VI_CURRENT,
+CP0 Cause, or a tagged uncached word. The two uncached addresses
+have the same page offset and lie in the target's 2 KiB page or a
+separate page. Each has a short and an aged lead. The packet keeps
+the actual predecessor and demand brackets, an independent ending
+VI_CURRENT bracket, and a separate line-period calibration. The two
+visit orders are reciprocal. The copied body keeps the samples in
+registers until the closing beam read.
+
+Compare signed durations using the decoder's intersecting observed
+issue brackets. A long predecessor can move the realized demand
+past its planned phase. The ROM checks the beam, tags, data, and idle
+device state. The durations remain diagnostic. The existing version
+10 first-store profile is the holdout for the original sequence.
+
+```sh
+python3 tools/check_cache_beam_copy.py first.bin --reference cold-b.bin --json decoded.json
+```
+
+[Console qualification](qualification/memory.md#first-cached-access-after-the-beam-bracket)
+
 #### Final uncached row touch
 
 `RUN 1362 retouch` and `RAW 1362` select the version 6 follow-up.
