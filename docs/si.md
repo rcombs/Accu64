@@ -922,6 +922,37 @@ SI stays masked through the final ACK and a 131,072-Count
 window that checks and acknowledges any duplicate completion.
 [Console qualification](qualification/si.md#si-completion-ownership)
 
+### Direct PIF read during a posted write
+
+Send `RUN 559 00000004`, then `RAW 559`, for the SIPR packet.
+The original unparameterized #559 remains the completion-ownership
+control. The scope claims idle SI, masks its CPU delivery and installs
+the same guarded PIF packet. It stages an aligned write to word zero
+or executes the matched idle path. The first status sample witnesses
+whether SI accepted the write.
+
+Two visits reverse a sweep of immediate, +512, +896, +1152, +1536
+and +4096 Count read targets. The anchor is the first Count stamp
+after the store slot. The hardware store issue is bracketed by two
+stamps. The same warmed LW reads the written word, its untouched
+neighbor, or SI_STATUS. Idle arms read the same addresses at the same
+scheduled offsets. An independent write-only arm per visit brackets
+the DMA idle and raw MI.SI edges without issuing a PIF read.
+
+The packet preserves the CPU read interval, accepted status and actual
+issue offset. SI_STATUS and raw MI.SI samples bracket the read. Each
+active arm records and acknowledges completion. The test verifies
+the read word, all PIF RAM guards, absence of a late duplicate IRQ,
+and restoration of the saved idle packet. NTSC timing checks score
+the original write-only interval and the independent read paths.
+The active PIF reads use signed excess against their same-visit,
+same-offset idle controls. The raw packet retains both absolute
+intervals and their actual opening times.
+
+```sh
+python3 tools/check_si_posted_read.py scope.bin --reference cold-b.bin --json decoded.json
+```
+
 ## SI completion during CPU polling
 
 IDs 586 and 587 queue the same empty Joybus transaction. The SDK's normal
