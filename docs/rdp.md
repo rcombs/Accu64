@@ -854,6 +854,47 @@ tap ages and data at matching release and END apertures.
 
 [Console qualification](qualification/rdp-commands.md#rd_len-issue-and-late-parcel-retirement)
 
+#### Idle RSP release phase
+
+Use `RUN 1507 00000008` followed by `RAW 1507`. This profile fixes
+the mapped command bytes and blank NTSC line-192 VI setup. END opens
+at a common Count phase before the release window. A warmed CPU
+instruction slide places the opening Count sample of the HALT-clear
+write at each of 32 CPU-clock positions, four master clocks apart.
+The ROM checks the actual Count and half for both stores. The
+release bracket includes the write and its `sync`.
+
+The dry and 320-byte read paths share one resident RSP image.
+Two equal-length jump paths put RD_LEN and its dry NOP in the
+corresponding delay slot. The three shared marker instructions set
+SIG0 before the offer slot, SIG1 after it and SIG2 after a fixed
+instruction budget. Separate visits select which signal asserts
+MI.SP and sample Cause.IP2 with CPU interrupt delivery disabled.
+BREAK does not raise an interrupt in this profile. A fourth visit
+polls STATUS for the first observed BUSY. All four visits use the
+same offer and release schedule. The second sweep reverses visit
+order.
+
+The ROM checks all three terminal signal bits, the expected raw
+SP interrupt and ACK, live DMA BUSY and the dry timeout. It also
+checks the terminal DMA cursors, payload and guards, mapped list
+contents and an independent FullSync. The packet retains both
+actual store brackets, the last negative and first positive polls,
+and the timeout read for the dry BUSY arm. A positive first poll
+uses the release opening as its lower bound. The packet also
+retains the staged SP and MI state.
+
+```sh
+python3 -B tools/check_rdp_mapped_sp_release.py release-phase.bin
+```
+
+The decoder reports launch-matched before/after envelopes and
+signed DMA-minus-dry arrival brackets. It also accepts qualified
+packets through `--reference` for same-phase comparisons. The
+CPU polls measure observed signal and BUSY arrival, including
+the time taken for the state to reach the CPU.
+[Console qualification](qualification/rdp-commands.md#idle-rsp-release-phase)
+
 ### Draw retirement with SP DMA released after terminal CURRENT
 
 ID 1162 reuses #1157's generated scene, nine learned END

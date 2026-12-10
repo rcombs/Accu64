@@ -1095,6 +1095,57 @@ The ROM-hash archives under `Accu64Validation/runs` preserve the
 phase-matched comparisons, complete raw packets and build pins.
 [Fixture and decoder](../rdp.md#rd_len-issue-and-late-parcel-retirement)
 
+### Idle RSP release phase
+
+Two direct SummerCart64 cold boots of
+`66816d2086a3342b64f32d8687daace029be0901ba496376edb302e82c70a852`
+passed all 512 visits each. The NTSC Expansion Pak console used
+four neutral controllers, the 900-cycle receiver and the isolated
+4 Kbit EEPROM, with 30.726 and 30.899 seconds powered off.
+H_START stayed zero at the original programmed halfline 192.
+The mapped END opening used the same Count phase on every visit.
+Release opened 96–111 Count later across 32 half-Count positions.
+All dry/DMA and before/after comparisons on each boot overlap
+at the measured beam and END-relative launch apertures.
+
+| CPU-observed event | Dry, Count after release | 320-byte DMA, Count after release |
+| --- | ---: | ---: |
+| SIG0 before offer | +18 to +28 | +18 to +28 |
+| SIG1 after offer | +21 to +31 | +21 to +31 |
+| Fixed-slot SIG2 | +73 to +81 | +73 to +84 |
+| First observed BUSY | Clear through timeout | +4 to +39 |
+
+The first positive BUSY read completes on the second poll in all
+128 DMA visits. Its own Count bracket spans +22 to +39 across the
+two boots. The event bracket includes the preceding clear read.
+The DMA-minus-dry intervals span −9 to +9 for SIG0, −10 to +10 for
+SIG1 and −8 to +11 for SIG2. Every paired interval includes zero.
+Across the 256 before/after pairs, SIG1 is strictly later in 12,
+and the remaining brackets intersect.
+
+Under lock `6515ba671133`, the selected ares and both opt-in parcel
+trials reach all 512 guest checks. With synchronized STATUS and
+external BUSY, without release-edge alignment, the matched SIG0
+residual spans −22 to +25 Count. Enabling release-edge alignment
+makes SIG0 7–22 Count early and SIG2 2–20 Count early in every
+same-phase comparison with both cold boots. That includes the dry
+visits, before any DMA service. Mupen reports no live BUSY in the
+64 active status visits and returns the three signals within a
+single −2 to +7 Count envelope relative to the CPU release bracket.
+
+| Packet | SHA-256 |
+| --- | --- |
+| Direct console A | `0b44309a8d71aa67ba679174a7001a3177e1828f5635c50b44367ba9eb4d7d96` |
+| Direct console B | `ea7820c45afb90ab8f8c29580602e3a497d03245df20aa1e3bb7d659803dab2b` |
+| Selected ares | `a3968c363f79e504d410544428514bb696e38ad03aa7d36e912358a886546648` |
+| Synchronized STATUS and external BUSY | `29d440a0806ae4a172d61adfcfc74b952c33da1cfd31829ad6f80295d6b32355` |
+| With release-edge alignment | `9a792bb3bf93f82861f0313baa0ce3df35d11e792127f345ebf66940d27be8ee` |
+| Selected Mupen | `cd99c22ffe591dc3a54d973ef9f22dd27ff3fc872106ef48dd90b58691e2ebb8` |
+
+The ROM-hash archive contains the raw Count and register records,
+signed comparisons and linked emulator receipts.
+[Fixture and decoder](../rdp.md#idle-rsp-release-phase)
+
 ## CPU posted stores at matched DPC phases
 
 ID 1514 completed 216 visits on each of two direct SummerCart64
