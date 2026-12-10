@@ -506,16 +506,18 @@ enum {
 enum { CONTINUITY_QUIET, CONTINUITY_CPU, CONTINUITY_ROLLOVER };
 static const uint32_t continuity_seed = 0xfff80000u;
 static const struct continuity_checkpoint {
-    uint32_t count, expected_length, fifo, mi;
+    uint32_t count, fifo, mi;
+    uint16_t expected_length[2]; /* NTSC-reference and PAL */
 } continuity_checkpoints[] = {
-    /* #413 gives about 1465.5 Count per four bytes. Round LEN to a beat. */
-    {  20000,  968, AI_BUSY | AI_FULL, 0 },
-    { 140000,  640, AI_BUSY | AI_FULL, 0 },
-    { 260000,  312, AI_BUSY | AI_FULL, 0 },
-    { 540000, 1088, AI_BUSY, MI_AI },
-    { 720000,  592, AI_BUSY, MI_AI },
-    { 880000,  160, AI_BUSY, MI_AI },
-    {1060000,    0, 0, MI_AI },
+    /* 1465.5 NTSC (#413) and 1437.06 PAL (#416) Count per four bytes.
+     * Model consumption in eight-byte beats at the same Count cuts. */
+    {  20000, AI_BUSY | AI_FULL,     0, { 968,  968} },
+    { 140000, AI_BUSY | AI_FULL,     0, { 640,  632} },
+    { 260000, AI_BUSY | AI_FULL,     0, { 312,  304} },
+    { 540000, AI_BUSY,           MI_AI, {1088, 1056} },
+    { 720000, AI_BUSY,           MI_AI, { 592,  552} },
+    { 880000, AI_BUSY,           MI_AI, { 160,  112} },
+    {1060000,       0,           MI_AI, {   0,    0} },
 };
 enum { CONTINUITY_SAMPLES = sizeof continuity_checkpoints / sizeof *continuity_checkpoints };
 struct continuity_sample {
@@ -593,7 +595,7 @@ static void continuity_wait(uint32_t start, uint32_t when, bool compute, uint32_
     }
 }
 
-static bool measure_continuity(struct continuity_trial *r)
+static bool measure_continuity(struct continuity_trial *r, bool pal)
 {
     ai[AI_CONTROL] = 1;
     ai[AI_RATE] = CONTINUITY_RATE;
@@ -648,7 +650,7 @@ static bool measure_continuity(struct continuity_trial *r)
         continuity_wait(r->start, c->count, compute, &r->work);
         struct continuity_sample *const s = &r->sample[i];
         *s = continuity_read();
-        const int32_t signed_len = (int32_t)s->length - (int32_t)c->expected_length;
+        const int32_t signed_len = (int32_t)s->length - (int32_t)c->expected_length[pal];
         if (!continuity_fifo(s, c->fifo))
             r->failed |= CONTINUITY_EDGE;
         if ((s->length & 7) || (c->fifo ?
@@ -698,11 +700,12 @@ static void ai_continuity(struct accu_result *result)
     prepare_silence(CONTINUITY_SECOND_OFFSET + CONTINUITY_SECOND + 0x2000);
     use_reference_vi_clock();
 
+    const bool pal = get_tv_type() == TV_PAL;
     uint32_t failed = 0;
     for (unsigned i = 0; i < CONTINUITY_TRIALS; ++i) {
         struct continuity_trial *const r = &continuity_trials[continuity_trial_count++];
         *r = (struct continuity_trial){.arm = i < CONTINUITY_ARMS ? i : CONTINUITY_TRIALS - 1 - i};
-        bool complete = measure_continuity(r);
+        bool complete = measure_continuity(r, pal);
         if (r->failed)
             failed |= r->failed | 1u << (8 + r->arm);
         if (!complete)
@@ -722,6 +725,7 @@ static void emit_continuity_sample(struct text_chunk *chunk, rdp_vi_text_line em
 
 void accu_ai_continuity_emit(struct text_chunk *chunk, rdp_vi_text_line emit)
 {
+    const bool pal = get_tv_type() == TV_PAL;
     for (unsigned i = 0; i < continuity_trial_count; ++i) {
         const struct continuity_trial *const r = &continuity_trials[i];
         emit(chunk, "ACCU64/1 AICONT %u %lu %08lX %08lX %08lX %lu %08lX %08lX %08lX %08lX %08lX\n",
@@ -734,7 +738,7 @@ void accu_ai_continuity_emit(struct text_chunk *chunk, rdp_vi_text_line emit)
         emit_continuity_sample(chunk, emit, i, "ack", 0, r->start, &r->ack, CONTINUITY_FIRST);
         for (unsigned j = 0; j < CONTINUITY_SAMPLES; ++j)
             emit_continuity_sample(chunk, emit, i, "wait", j, r->start, &r->sample[j],
-                                   continuity_checkpoints[j].expected_length);
+                                   continuity_checkpoints[j].expected_length[pal]);
         emit_continuity_sample(chunk, emit, i, "lastack", 0, r->start, &r->final_ack, 0);
     }
     for (unsigned i = 0; i < CONTINUITY_TRIALS && continuity_trial_count == CONTINUITY_TRIALS; i += CONTINUITY_ARMS) {
