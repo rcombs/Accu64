@@ -345,6 +345,79 @@ default transcripts, the legacy profile checks and both emulator pins.
 
 [Scope and decoder](../memory.md#fixed-first-dirty-index)
 
+## Reciprocal Count halves and CP0 register dependencies
+
+The version 7 profile measures the blank 16-line, eight-NOP,
+ordered-read workload and the visible four-line, four-NOP, SYNC
+workload. Each visit includes clean and dirty cases at both Count
+halves. The legacy and fixed-first-index copied runners are
+byte-identical to main through all 2,048 bytes. The CACHE generator
+and body addresses are unchanged. The new runner adds Count witnesses
+outside that body and retains the raw IP2, Count and beam brackets.
+CACHE timing differences are reported alongside the unchanged legacy
+timing grades.
+
+The first isolated direct SummerCart64 capture used calibration ROM
+`c5048750fc5cc547a006803ef2446fcb853901b60b0cc067349ae381fe176e23`.
+Its four-arm cohorts overlap at both the issue and ordered-access
+apertures. The blank reciprocal issue differences in both visits are
++2 Count and +2 CPU clocks. Endpoint rounding contributes two of the
+four CPU clocks suggested by the raw Count difference. In visible
+visits the reciprocal issue difference is +2 to +6 Count and
++2 to +10 CPU clocks. Each visible ordered-access bracket spans three
+CPU clocks, while the ordered gate and through-order intervals move.
+The signed quantities concern the complete measured paths.
+
+The standalone register-only measurements give 83 CPU clocks for
+16 immediate Cause→ANDI or Count→SUBU operations and 67 for the
+matched spaced sequences. Both Count halves give those same clock
+durations. In the immediate Count arm opening in half 1, the last
+SUBU computes 39 and the later copy of its MFC0 destination is
+40 above the opening Count. Both values are retained. The calibration
+scout initially flagged that combination; the maintained check grades
+the directly observed value and runs independently of an MI transition.
+
+The scored ROM
+`7e28c35c3b99bd8f0b84707d0d8e037fb7911770c6ca72086079df522b64f467`
+passed 16 CACHE and 16 CP0 arms on each of two independent cold
+NTSC SC64 boots with Expansion Pak. It also passed after the full
+default-suite comparison. Both cold boots report eight Count between
+the IP2 brackets. The issue begins at +327 or +328 Count from the
+upper IP2 sample. The ordered start is +839 to +842 Count. All
+comparisons below use intersecting measured apertures. The reciprocal
+quantity is dirty half 1 minus clean half 0, less dirty half 0 minus
+clean half 1.
+
+| Workload | Dirty minus clean, Count | Dirty minus clean, CPU clocks | Reciprocal issue, Count | Reciprocal issue, CPU clocks |
+| --- | ---: | ---: | ---: | ---: |
+| Blank, 16 dirty, distinct read | +34 to +35 | +68 to +70 | +1 | 0 |
+| Visible, four dirty, SYNC | +18 to +24 | +36 to +48 | −4 to +6 | −10 to +10 |
+
+The two cold blank boot captures give the same rounded shift in all
+four reciprocal comparisons with no shift in the reconstructed issue
+duration. The visible SYNC bracket remains three CPU clocks. Its
+reciprocal through-order contrast spans −2 to +2 CPU clocks.
+
+On sealed lock `6515ba671133`, selected ares reproduces all CP0
+checks. Selected Mupen's immediate bodies take 67 clocks, the same
+as its spaced bodies, and its Count arm does not reproduce the one-Count
+operand difference in half 1. Its cache-profile IP2 widths are six or
+seven Count. The signed issue residuals below compare dirty-minus-clean
+pairs with matching visible state, Count halves and issue apertures.
+The packet also retains the signed ordered and through-order residuals.
+
+| Workload | ares minus N64, Count | Mupen minus N64, Count |
+| --- | ---: | ---: |
+| Blank, 16 dirty, distinct read | +285 to +286 | −35 to −34 |
+| Visible, four dirty, SYNC | +56 to +62 | −24 to −18 |
+
+The archive at
+`Accu64Validation/runs/7e28c35c3b99bd8f0b84707d0d8e037fb7911770c6ca72086079df522b64f467/`
+contains both cold raw packets, the post-suite observation,
+the legacy scope packets and pinned native comparisons.
+
+[Fixture and decoder](../memory.md#reciprocal-count-halves-and-cp0-consumers)
+
 ## Indexed D-cache writeback placement and ordered reads
 
 ROM `70e9981b58b3ee8a27bdcd1f7d2cf103bec372d41e13a86d25e5e62155f2962d`

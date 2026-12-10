@@ -2,6 +2,44 @@
 
 [Qualification overview](../qualification.md) · [Test documentation](../development.md)
 
+## Indexed writeback at reciprocal Count halves
+
+The exact `db6f166` baseline ROM
+`6d58ad73582cbf5cfe68bc1e1a1a800fe929644089e7fc3158b0877b58f66c5b`
+and the scored ROM
+`7e28c35c3b99bd8f0b84707d0d8e037fb7911770c6ca72086079df522b64f467`
+used direct SummerCart64 on the same NTSC Expansion Pak console,
+four neutral controller ports, the 900-cycle receiver and the same
+isolated 4 Kbit EEPROM. The build used libdragon `e356bf3f56f7`.
+Only the map and indexed-writeback overlays differ. The two existing
+copied assembly runners are byte-identical.
+
+All 1,072 default outcomes match by ID in the cold batch, both warm
+ALL runs and the three standard shuffles. The existing launch-phase
+and fixed-first-index scopes both match. The new Count-phase profile
+matches after the suite and on two independent cold boots. Host
+checks ran 101 tests with three skips.
+
+The legacy 400-arm replay after the shuffles records +18 Count on
+the second visible four-line/four-NOP ordered-read pair and +24 on
+the corresponding SYNC pair, one Count below and above its existing
+limits. A fresh candidate boot passes four of five scoped repeats.
+The fifth reproduces both outliers, including all of their relative
+Count stamps. Exact main passes three of five repeats and records
+three +24 outliers in the visible four-line/four-NOP ordered-read
+case. The legacy packets retain their failing grades and complete
+device and functional checks.
+
+The new controlled half-phase scope independently measures +18 to
++24 Count for the visible SYNC issue contrast, with both varying
+elapsed CPU clocks and endpoint rounding inside intersecting beam
+apertures. Its half-phase stamps are separate from the legacy
+measurements. The legacy packets leave the precise cause of the
+candidate's individual +18 ordered-read sample unobserved. No
+legacy timing limit was changed.
+
+[Cold packets and pinned emulator contrasts](cache-writeback.md#reciprocal-count-halves-and-cp0-register-dependencies)
+
 ## Indexed writeback with the first dirty line fixed
 
 The main baseline was `64c39bb`. Its exact rebuilt ROM
