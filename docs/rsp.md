@@ -995,6 +995,13 @@ and `548`, a wrapping read of 256 × 4096 bytes from physical
 `0x400000` with a 4088-byte source skip, and the same queued 2 KiB
 write. The test restores the prior VI configuration after the batch.
 
+Before scoring, the stopped-VI case runs the taken early-poll arm
+once at the same addresses used by the first measured trial.
+The warm-up must pass the functional transfer and IRQ checks.
+`IMEMRETIREWARM` retains the release phase, payload cursor in
+bytes, FULL and drain timestamps, ACK and error bitmap. The
+six paired timing comparisons use the following measured visits.
+
 The taken arm runs 256 `ADDIU/BNE/NOP` groups with 255 taken
 redirects. The straight-line arm runs 256 unrolled
 `ADDIU/SLTU/NOP` groups. Both decrement r10 from 256 to zero and
@@ -1864,6 +1871,7 @@ ages independently compares CPU progress.
 python3 -B tools/check_rsp_foreground.py 1516.bin
 ```
 
+[Console qualification](qualification/rsp-execution.md#resident-rsp-deadlines-under-cpu-foreground-work)
 
 ## Uncached CPU loads at a fixed VI line during IMEM DMA
 

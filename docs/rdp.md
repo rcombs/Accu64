@@ -1111,12 +1111,18 @@ the first write and clears it on the second. The guest brackets
 the original prologue, first partial fetch, successor offer,
 held state and thaw. Each snapshot reads END, CURRENT, STATUS
 and raw MI in that order within a shared Count bracket. CURRENT
-and STATUS have distinct read instants.
+and STATUS have distinct read instants. The immediate snapshot
+after the first extension uses a warmed register-only sequence
+from its END write through all four reads. It saves the raw
+stamps after the final read.
 
 The guest scores the calibrated first-extension pair of CURRENT
 at command base + `0x78` and STATUS `1E8` within 128 Count of the
-END write bracket opening. If the first snapshot sees CURRENT
-at the prologue end with STATUS `1A8` or `1E8`, or sees an
+END write bracket opening. The ordinary first snapshot closes
+by +96 Count. The exact calibrated pair also allows a delayed
+observer that starts within 72 Count of the upper END-write
+stamp and spends at most 44 Count reading the registers.
+If the first snapshot sees CURRENT at the prologue end with STATUS `1A8` or `1E8`, or sees an
 aligned qword between the prologue and `0x78` with STATUS `1E8`,
 it retries within the existing observation window before storing
 the offer in the report. These prefix samples can also be followed by
