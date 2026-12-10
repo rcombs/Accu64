@@ -2,6 +2,39 @@
 
 [Qualification overview](../qualification.md) · [Test documentation](../development.md)
 
+## Idle RSP release phase at fixed mapped END
+
+The test uses direct SummerCart64 on the NTSC Expansion Pak
+console, four neutral controller ports with the 900-cycle
+receiver, the same isolated 4 Kbit EEPROM and libdragon
+`e356bf3f56f7`. The default gate uses current main `6de11b1`.
+
+| ROM | SHA-256 |
+| --- | --- |
+| Rebuilt main | `ac10a701981b74de1d7e3d03d27d6405f73c95b1fadd9692132a2f9b911c42ea` |
+| Scored candidate and archive | `66816d2086a3342b64f32d8687daace029be0901ba496376edb302e82c70a852` |
+
+The exact-ROM deployer run matches all 1,073 prior main verdicts
+in the cold startup, two warm ALL and three shuffled batches.
+The measured power-off interval is 30.785 seconds. The
+original progress scope, parcel scope, late parcel scope and
+new release-phase scope pass after the default batches.
+Host checks ran 103 tests with three skips.
+
+An earlier direct-USB run matched the cold verdicts and delivered
+804 warm rows before the capture deadline. The retained warm
+report ends during #1143 diagnostics. The subsequent deployer
+run uses the same ROM. Both earlier profile decoders and the new
+decoder accept the final post-suite packets.
+
+The first release sweep visited all 32 phases but the
+before/after signal visits landed at different END-to-release
+intervals. The final scheduler aligns the END phase before
+stepping release, yielding intersecting bounds for every
+observer pair on both independent cold boots.
+
+[Cold and selected native comparisons](rdp-commands.md#idle-rsp-release-phase)
+
 ## RI bank progress observer slots
 
 Main `b6dfe91` and the candidate used direct SummerCart64 on
