@@ -2,6 +2,47 @@
 
 [Qualification overview](../qualification.md) · [Test documentation](../development.md)
 
+## Indexed writeback with the first dirty line fixed
+
+The main baseline was `64c39bb`. Its exact rebuilt ROM
+`c5e4724fb842a4cddf538fe33a1cef6f1422022355d48cfc39ce00e0263de7c1`
+matched its preceding qualification image and passed a fresh cold
+run on the NTSC Expansion Pak console. The runs used the same
+direct SummerCart64 setup with four neutral responders and an isolated
+4 Kbit EEPROM. The SDK was pinned to `e356bf3f56f7`.
+
+The initial `3b8129e8…` candidate passed the original 400-arm,
+phase-sweep 320-arm and fixed-first-index 320-arm #1361 profiles.
+Its only cold default difference was #1160's forward four-row
+list-placement CURRENT bracket of −128…−47 Count. The original
+upper limit is −50. Raw DP was within range at −189…−123 Count,
+and the five warm and shuffled batches passed. The matching
+`64c39bb` cold repeat observed −300…−220 with the original grade.
+The two initially changed overlays were the map and indexed
+writeback overlays. The RDP overlay and #1160's placement
+pointers were byte-identical. Prior qualification also recorded
+brackets straddling the same CURRENT limit.
+
+The #1160 correction retains the first bracket. If it straddles
+only the upper CURRENT bound on the forward four-row list case
+with an in-range DP bracket and clean functional checks, the
+guest takes one fresh guarded base/list pair. That pair must
+meet both original timing limits. Disjoint intervals and other
+arms keep their existing verdict. The raw retry brackets, if
+used, appear in the USB transcript.
+
+The scored ROM and capture archive use SHA-256
+`1eb3ae8d81432a017de2c48fee635246df83e394cc78ddc4a0579d298947e59c`.
+It matched all 1,072 exact-main outcomes in the cold default batch,
+two warm ALL runs and the three standard shuffles. The existing
+400-arm and phase-sweep 320-arm #1361 results both matched again.
+The new scope passed after the full comparison. In the six accepted
+default batches, the first #1160 bracket met the original limits.
+The retry path was unexercised in those captures. Host checks ran
+101 tests with three skips.
+
+[Scoped and native measurements](cache-writeback.md#fourth-line-timing-with-the-first-dirty-index-fixed)
+
 ## Seeded narrow shade-blend landing
 
 The comparison used current main at `699b4c4`, libdragon `e356bf3f56f7`,

@@ -279,6 +279,72 @@ results are in
 
 [Fixture and decoder](../memory.md#four-line-launch-phase-sweep)
 
+## Fourth-line timing with the first dirty index fixed
+
+The version 6 profile runs 320 arms per boot. The
+original NTSC Expansion Pak console used direct SummerCart64,
+four neutral controller ports and an isolated 4 Kbit EEPROM.
+The test retained halfline 192, the same IRQ and issue gates,
+the original ordered-read and SYNC suffixes, and unchanged
+CACHE instruction addresses within each comparison.
+
+Indices 12–14 write back the same three tags in both arms.
+At index 15 the cached word is `0000290F` and the backing
+canary is `0000180F` at issue in both arms. After the timed
+visit the clean arm must retain the canary and the dirty arm
+must publish the cached word. The following invalidation and
+untouched-word checks run on every arm. Both fourth-line
+TagLo reads returned `0001BAC0`, which identifies the valid
+tag in each arm. The first scout's distinct clean-tag
+expectation failed on hardware and both emulators, and the
+backing check replaces that interpretation of TagLo.
+
+Both origins retain their own blank and visible pairs.
+The scanout contrast subtracts the blank four-minus-three
+issue interval from the visible four-minus-three interval.
+The additional origin contrast compares those two scanout
+contrasts at intersecting apertures. It does not change the
+legacy #1361 grade. The observed extra issue delay separates
+the fourth arrival at a fixed first dirty index from the
+original shifted-population comparison. First writeback
+completion remains unobserved inside the timed body.
+
+Two independent cold boots of ROM
+`1eb3ae8d81432a017de2c48fee635246df83e394cc78ddc4a0579d298947e59c`
+passed all 320 arms, with relay-command off intervals of 35.106 and
+31.294 seconds. The phase intersections held for all 160 fourth-line
+pairs, 80 scanout contrasts and 40 origin contrasts in each packet.
+At the four prior peaks, visible minus blank of the fourth-line
+issue cost was as follows.
+
+| NOPs | Phase offset, Count | Original origin, Count | Origin +384 bytes, Count |
+| ---: | ---: | ---: | ---: |
+| 0 | +24 | +14…+19 | +16…+21 |
+| 2 | +12 | +14…+18 | +14…+18 |
+| 4 | 0 | +12…+17 | +11…+16 |
+| 8 | −24 | +5…+8 | +5…+9 |
+
+The adjoining offsets span −1…+8 Count. Advancing the
+origin changes the scanout contrasts by −3…+6 Count across
+the measured cells. The four peaks persist at both origins.
+The separate ordered-access scanout contrasts span −2…+2 Count.
+All final-SYNC scanout contrasts are zero.
+
+Both selected emulator receipts use lock `6515ba671133` and pass
+the cache and device guards. Ares measures 19–21 Count for the
+fourth issue across all matched visibility and phase controls.
+Mupen's qualified fourth-line differences are −1…+1 Count.
+Against the phase-matched physical pairs, the signed fourth-line
+issue residual is −5…+20 Count for ares (160 pairs) and
+−25…0 for Mupen (83 pairs). The native phase
+misses remain in the archived packets.
+
+The archive keyed by the scored ROM SHA-256 under
+`Accu64Validation/runs` retains both raw cold packets, the full
+default transcripts, the legacy profile checks and both emulator pins.
+
+[Scope and decoder](../memory.md#fixed-first-dirty-index)
+
 ## Indexed D-cache writeback placement and ordered reads
 
 ROM `70e9981b58b3ee8a27bdcd1f7d2cf103bec372d41e13a86d25e5e62155f2962d`
