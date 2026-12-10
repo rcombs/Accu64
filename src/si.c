@@ -1472,8 +1472,8 @@ static void si_burst_p1(struct accu_result *r) { si_burst_case(r, SI_BURST_P1, J
 static void si_burst_read_2(struct accu_result *r) { si_burst_case(r, SI_BURST_READ_2, JOYBUS_READ, 2); }
 static void si_burst_read_3(struct accu_result *r) { si_burst_case(r, SI_BURST_READ_3, JOYBUS_READ, 3); }
 static void si_burst_read_4(struct accu_result *r) { si_burst_case(r, SI_BURST_READ_4, JOYBUS_READ, 4); }
-static void si_burst_reset_1(struct accu_result *r) { si_burst_case(r, SI_BURST_RESET_1, JOYBUS_RESET, 1); }
-static void si_burst_reset_4(struct accu_result *r) { si_burst_case(r, SI_BURST_RESET_4, JOYBUS_RESET, 4); }
+__attribute__((noipa)) static void si_burst_reset_1(struct accu_result *r) { si_burst_case(r, SI_BURST_RESET_1, JOYBUS_RESET, 1); }
+__attribute__((noipa)) static void si_burst_reset_4(struct accu_result *r) { si_burst_case(r, SI_BURST_RESET_4, JOYBUS_RESET, 4); }
 
 __attribute__((cold)) void accu_si_burst_emit(unsigned id, struct text_chunk *chunk,
                          void (*emit)(struct text_chunk *, const char *, ...))
@@ -1724,6 +1724,8 @@ static void short_timing_batch(struct accu_result *r) { controller_timing(r, ALL
 static void short23_timing_batch(struct accu_result *r) { controller_timing(r, ALL_PORTS, SHORT23_TIMING_ID + PORTS, JOYBUS_READ); }
 
 static void si_completion_owner(struct accu_result *);
+static void si_reset_one_scope(struct accu_result *);
+static void si_reset_four_scope(struct accu_result *);
 
 ACCU_TEST_TABLE(accu_si_tests) = {
     /* Establish one interrupt, one destination and a retained final burst. */
@@ -1773,8 +1775,8 @@ ACCU_TEST_TABLE(accu_si_tests) = {
     {SI_BURST_READ_2, "si.read.burst-two", si_burst_read_2},
     {SI_BURST_READ_3, "si.read.burst-three", si_burst_read_3},
     {SI_BURST_READ_4, "si.read.burst-four", si_burst_read_4},
-    {SI_BURST_RESET_1, "si.reset.burst-one", si_burst_reset_1},
-    {SI_BURST_RESET_4, "si.reset.burst-four", si_burst_reset_4},
+    {SI_BURST_RESET_1, "si.reset.burst-one", si_reset_one_scope},
+    {SI_BURST_RESET_4, "si.reset.burst-four", si_reset_four_scope},
     ACCU_ON_DEMAND(SI_COMPLETION_OWNER, "si.pif.completion-ownership", si_completion_owner),
 #define PORT_SHORT_TIMING(port, label) ACCU_ON_DEMAND(SHORT_TIMING_ID + port, "si.pif.read-timing-3us." #label, short_timing_##label),
     PER_PORT(PORT_SHORT_TIMING)
@@ -1941,6 +1943,7 @@ __attribute__((cold)) static void owner_trial(struct owner_trial *r)
 #include "si_posted_probe.inc"
 #include "si_posted_control.inc"
 #include "si_posted_phase.inc"
+#include "si_startup.inc"
 
 __attribute__((cold)) static void si_completion_owner(struct accu_result *result)
 {

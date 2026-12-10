@@ -2,6 +2,8 @@
 #include "rdram_fixtures.h"
 
 #include "device_overlap.h"
+#include "memory_map.h"
+#include "si_visibility.h"
 
 #include <libdragon.h>
 #include <string.h>
@@ -487,7 +489,7 @@ static bool claim_ready_eeprom(struct accu_result *result)
     return true;
 }
 
-static void eeprom_read_timing(struct accu_result *result)
+__attribute__((noipa)) static void eeprom_read_timing(struct accu_result *result)
 {
     if (!claim_ready_eeprom(result))
         return;
@@ -530,10 +532,19 @@ static void eeprom_quick_write(struct accu_result *result)
         accu_observe(result, elapsed);
 }
 
+__attribute__((noinline, section(".text.accu64.after_scopes.final.1.eeprom_read"))) static
+void eeprom_read_profile(struct accu_result *result)
+{
+    if (accu_memory_map_argument() == ACCU_SI_STARTUP_SCOPE)
+        accu_si_eeprom_read_scope(result);
+    else
+        eeprom_read_timing(result);
+}
+
 ACCU_TEST_TABLE(accu_eeprom_timing_tests) = {
     ACCU_ON_DEMAND(EEPROM_TIMING_ID, "si.eeprom.write-timing", eeprom_timing),
     ACCU_OBSERVATION(EEPROM_IDENTITY_ID, "si.eeprom.identity", eeprom_identity),
-    ACCU_OBSERVATION(EEPROM_READ_TIMING_ID, "si.eeprom.read-timing", eeprom_read_timing),
+    ACCU_OBSERVATION(EEPROM_READ_TIMING_ID, "si.eeprom.read-timing", eeprom_read_profile),
     ACCU_OBSERVATION(EEPROM_QUICK_WRITE_ID, "si.eeprom.quick-writeback", eeprom_quick_write),
     {0},
 };
