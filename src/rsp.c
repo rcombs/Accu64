@@ -4762,6 +4762,10 @@ struct imem_retire_run {
 
 static struct imem_retire_run imem_retire_runs[RETIRE_VI_STATES][OVERLAP_REPEATS][RETIRE_MODES][RETIRE_OBSERVERS]
     __attribute__((section(".gnu.linkonce.b.accu64_imem_retire")));
+static struct {
+    uint32_t source, phase, full, drain, failed, ack;
+    int32_t bytes;
+} imem_retire_warmup ACCU_TRACE_STORAGE;
 
 extern const uint32_t accu_imem_retire_head[], accu_imem_retire_head_end[];
 extern const uint32_t accu_imem_retire_taken[], accu_imem_retire_linear[], accu_imem_retire_idle[];
@@ -4941,6 +4945,8 @@ __attribute__((cold)) static void imem_retire(struct accu_result *result, enum r
 {
     struct imem_retire_run (*const runs)[RETIRE_MODES][RETIRE_OBSERVERS] = imem_retire_runs[vi];
     const bool stop_vi = vi == RETIRE_VI_STOPPED;
+    if (stop_vi)
+        imem_retire_warmup.source = 0;
     memset(runs, 0, sizeof imem_retire_runs[vi]);
     if (!claim_rsp(result, &restore.state))
         return;
@@ -4965,6 +4971,23 @@ __attribute__((cold)) static void imem_retire(struct accu_result *result, enum r
             accu_exact(result, 0x5649, 0);
             return;
         }
+        /* Run the initial observer at the address it will use in the
+         * measured visit. This fixes its incoming cache and DMA history. */
+        struct imem_retire_run *const warm = &runs[0][RETIRE_TAKEN][RETIRE_POLL];
+        imem_retire_stage(RETIRE_TAKEN);
+        imem_retire_trial(warm, RETIRE_TAKEN, RETIRE_POLL, BRANCH_PHASE, true);
+        imem_retire_warmup.source = warm->source;
+        imem_retire_warmup.phase = warm->phase;
+        imem_retire_warmup.bytes = warm->bytes;
+        imem_retire_warmup.full = warm->full_hi;
+        imem_retire_warmup.drain = warm->drain_hi;
+        imem_retire_warmup.failed = warm->failed;
+        imem_retire_warmup.ack = warm->ack;
+        if (warm->failed) {
+            accu_exact(result, warm->failed, 0);
+            return;
+        }
+        memset(warm, 0, sizeof *warm);
     } else {
         const uint32_t vertical = vi == RETIRE_VI_SCANOUT ? RETIRE_VI_V : RETIRE_VI_EMPTY;
         memset(beam_scanout, 0, sizeof beam_scanout);
@@ -5032,6 +5055,11 @@ __attribute__((cold)) void accu_rsp_imem_retire_emit(unsigned id, struct text_ch
 {
     const enum retire_vi vi = id == SP_IMEM_RETIRE_SCANOUT_ID ? RETIRE_VI_SCANOUT :
                               id == SP_IMEM_RETIRE_BLANK_ID ? RETIRE_VI_BLANK : RETIRE_VI_STOPPED;
+    if (vi == RETIRE_VI_STOPPED && imem_retire_warmup.source)
+        emit(chunk, "ACCU64/1 IMEMRETIREWARM %u %06x %u %+d %u %u %02x %02x\n", id,
+             imem_retire_warmup.source, imem_retire_warmup.phase, imem_retire_warmup.bytes,
+             imem_retire_warmup.full, imem_retire_warmup.drain, imem_retire_warmup.ack,
+             imem_retire_warmup.failed);
     for (unsigned n = 0; n < OVERLAP_REPEATS; ++n) {
         const struct imem_retire_run (*r)[RETIRE_OBSERVERS] = imem_retire_runs[vi][n];
         for (unsigned mode = 0; mode < RETIRE_MODES; ++mode) {
