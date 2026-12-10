@@ -1940,12 +1940,13 @@ __attribute__((cold)) static void owner_trial(struct owner_trial *r)
 #include "si_posted_read.inc"
 #include "si_posted_probe.inc"
 #include "si_posted_control.inc"
+#include "si_posted_phase.inc"
 
 __attribute__((cold)) static void si_completion_owner(struct accu_result *result)
 {
     owner_count = 0;
     if (accu_memory_map_argument()) {
-        si_posted_profiles(result);
+        si_posted_phase_profiles(result);
         return;
     }
     if (!owner_trials) {

@@ -12,6 +12,8 @@ ROW = struct.Struct(">53I")
 PROBE_ROW = struct.Struct(">56I")
 CONTROL_HEADER = struct.Struct(">8I")
 CONTROL_ROW = struct.Struct(">54I")
+PHASE_ROW = struct.Struct(">73I")
+PHASE_GAPS = (0, 1, 2, 3, 4, 8, 16)
 CONTROL_PATTERNS = ("data-tag", "data-zero", "control-zero")
 CONTROL_MODES = ("same", "neighbor", "status", "mi", "write-only", "idle-same", "idle-neighbor", "spaced-neighbor")
 PROBE_MODES = ("idle-no-upload", "idle-upload", "mi-first", "status-first", "mi-only",
@@ -35,18 +37,18 @@ def decode(raw):
     if len(raw) < HEADER.size:
         raise ValueError("Incomplete posted-read packet header")
     magic, version, ready, completed, failed, tv = HEADER.unpack_from(raw)
-    layout = {1: ROW, 2: PROBE_ROW, 3: CONTROL_ROW}.get(version)
+    layout = {1: ROW, 2: PROBE_ROW, 3: CONTROL_ROW, 4: PHASE_ROW}.get(version)
     if (magic, ready) != (0x53495052, 1) or layout is None:
         raise ValueError("Invalid posted-read packet header")
-    header = CONTROL_HEADER if version == 3 else HEADER
+    header = CONTROL_HEADER if version >= 3 else HEADER
     count, extra = divmod(len(raw) - header.size, layout.size)
     if extra or not count or completed > count or count % 2:
         raise ValueError("Invalid posted-read packet length")
-    decode_rows = {1: decode_original, 2: decode_probe, 3: decode_control}[version]
+    decode_rows = {1: decode_original, 2: decode_probe, 3: decode_control, 4: decode_phase}[version]
     trials = decode_rows(raw[header.size:], count, completed)
     report = dict(version=version, sha256=sha256(raw).hexdigest(), completed=completed, planned=count,
                   failed=failed, tv=tv, trials=trials)
-    if version == 3:
+    if version >= 3:
         *_, before, restored = CONTROL_HEADER.unpack_from(raw)
         report.update(saved_control=before, restored=restored)
     return report
@@ -120,31 +122,84 @@ def decode_probe(payload, count, completed):
 def decode_control(payload, count, completed):
     if count != 2 * len(CONTROL_PATTERNS) * len(CONTROL_MODES):
         raise ValueError("Unexpected PIF control matrix size")
+    return [control_row(index, count, w) for index, w in enumerate(CONTROL_ROW.iter_unpack(payload))
+            if index < completed]
+
+
+def control_row(index, count, w):
+    pattern, mode, write_addr, read_addr, tag, failed = w[:6]
+    if pattern >= len(CONTROL_PATTERNS) or mode >= len(CONTROL_MODES):
+        raise ValueError("Unknown PIF control matrix arm")
+    offer, read = list(w[6:8]), list(w[8:10])
+    did_read = read_addr != 0 and any(read)
+    write = dict(lo=w[23], hi=w[24],
+                 edges={edge: sample(w[25 + 4*i:29 + 4*i]) for i, edge in enumerate(EDGES)})
+    words = list(w[49:53])
+    target, neighbor = (3, 2) if pattern == 2 else (0, 1)
+    destination = None
+    if write_addr and not (failed & 5):
+        hits = [label for label, slot in (("offered", target), ("neighbor", neighbor)) if words[slot] == tag]
+        if len(hits) == 1:
+            destination = hits[0]
+    return dict(index=index, visit=index // (count // 2), pattern=CONTROL_PATTERNS[pattern],
+                       mode=CONTROL_MODES[mode], failed=failed, offer=offer,
+                       write_addr=write_addr, read_addr=read_addr, tag=tag,
+                       first=access((read[0], w[10], read[1]), CONTROL_MODES[mode], offer)
+                             if did_read else None,
+                       post=sample(w[11:15]), initial=sample(w[15:19]), settled=sample(w[19:23]),
+                       write=write, final_words=words, destination=destination, late_irqs=w[53])
+
+
+def calibrated_store_phase(anchors, offer_open, half):
+    """Use quiet RDRAM returns to infer RCP residue. Keep ambiguity explicit."""
+    if half is None or any(a["tag"] != 0x917ba427 or a["open_half"] not in (0, 1) or
+                          a["close_half"] not in (0, 1) for a in anchors):
+        return None
+    first = anchors[0]
+    candidates = set(range(3))
+    for a in anchors:
+        age = 2 * delta(a["open"], first["open"]) + a["open_half"] - first["open_half"]
+        clocks = 2 * delta(a["close"], a["open"]) + a["close_half"] - a["open_half"]
+        candidates = {phase for phase in candidates if clocks == 35 + ((phase + age) % 3 != 0)}
+    if len(candidates) != 1:
+        return None
+    store = 2 * delta(offer_open, first["open"]) + half - first["open_half"] + 2
+    return (candidates.pop() + store) % 3
+
+
+def decode_phase(payload, count, completed):
+    cohort = 2 * len(PHASE_GAPS) * 6
+    if count != 2 * len(CONTROL_PATTERNS) * cohort:
+        raise ValueError("Unexpected PIF phase matrix size")
     trials = []
-    for index, w in enumerate(CONTROL_ROW.iter_unpack(payload)):
+    for index, w in enumerate(PHASE_ROW.iter_unpack(payload)):
         if index >= completed:
             break
-        pattern, mode, write_addr, read_addr, tag, failed = w[:6]
-        if pattern >= len(CONTROL_PATTERNS) or mode >= len(CONTROL_MODES):
-            raise ValueError("Unknown PIF control matrix arm")
-        offer, read = list(w[6:8]), list(w[8:10])
-        did_read = read_addr != 0 and any(read)
-        write = dict(lo=w[23], hi=w[24],
-                     edges={edge: sample(w[25 + 4*i:29 + 4*i]) for i, edge in enumerate(EDGES)})
-        words = list(w[49:53])
-        target, neighbor = (3, 2) if pattern == 2 else (0, 1)
-        destination = None
-        if write_addr and not (failed & 5):
-            hits = [label for label, slot in (("offered", target), ("neighbor", neighbor)) if words[slot] == tag]
-            if len(hits) == 1:
-                destination = hits[0]
-        trials.append(dict(index=index, visit=index // (count // 2), pattern=CONTROL_PATTERNS[pattern],
-                           mode=CONTROL_MODES[mode], failed=failed, offer=offer,
-                           write_addr=write_addr, read_addr=read_addr, tag=tag,
-                           first=access((read[0], w[10], read[1]), CONTROL_MODES[mode], offer)
-                                 if did_read else None,
-                           post=sample(w[11:15]), initial=sample(w[15:19]), settled=sample(w[19:23]),
-                           write=write, final_words=words, destination=destination, late_irqs=w[53]))
+        arm = min(index, count - 1 - index)
+        gap, requested, early, read_next = w[54:58]
+        if (w[0], w[1], gap, requested) != (arm // cohort, arm // (len(PHASE_GAPS) * 6) % 2,
+                                            PHASE_GAPS[arm // 6 % len(PHASE_GAPS)], arm % 6):
+            raise ValueError(f"Unexpected PIF phase arm at row {index}")
+        row = control_row(index, count, w)
+        anchors = []
+        for i in range(58, 73, 5):
+            a, b, c, d, tag = w[i:i + 5]
+            anchors.append(dict(early=a, open=b, close=c, next=d, tag=tag,
+                                open_half=3 - delta(b, a), close_half=delta(d, c)))
+        half = 3 - delta(row["offer"][0], early)
+        if not row["first"] or half not in (0, 1):
+            half = None
+        close_half = delta(read_next, w[9])
+        # There are six clocks between the pre-store and pre-read Count slots
+        # before the chosen NOP gap. A longer bracket leaves the read half open.
+        nominal = None if half is None else half + 6 + gap
+        read_half = (nominal % 2 if nominal is not None and
+                     delta(w[8], w[6]) == nominal // 2 else None)
+        row.update(gap=gap, requested_label=requested, early=early, read_next=read_next,
+                   store_half=half, nominal_read_open_half=read_half,
+                   read_close_half=close_half if close_half in (0, 1) else None,
+                   store_rcp_residue=calibrated_store_phase(anchors, w[6], half), anchors=anchors)
+        trials.append(row)
     return trials
 
 
@@ -184,6 +239,47 @@ def control_comparisons(report):
         if mode == "spaced-neighbor" and (control := rows.get((visit, pattern, "neighbor"))):
             pairs["spaced_minus_immediate"].append(compare_control(row, control))
     return pairs
+
+
+def phase_comparisons(report):
+    def key(row, pattern=None, mode=None):
+        return (row["visit"], pattern or row["pattern"], mode or row["mode"], row["gap"],
+                row["store_half"], row["store_rcp_residue"])
+
+    rows = report["trials"]
+    matched = {}
+    for row in rows:
+        if not row["failed"] and row["first"] and None not in key(row):
+            matched.setdefault(key(row), []).append(row)
+    contrasts = []
+    counts, phase_counts = {}, {}
+    for row in rows:
+        if not row["failed"] and row["first"]:
+            bucket = (row["pattern"], row["mode"], row["gap"])
+            phase_bucket = bucket + (row["store_half"], row["store_rcp_residue"])
+            for summary, group in ((counts, bucket), (phase_counts, phase_bucket)):
+                totals = summary.setdefault(group, {"offered": 0, "neighbor": 0, "unresolved": 0})
+                totals[row["destination"] or "unresolved"] += 1
+        if row["failed"] or not row["first"] or None in key(row):
+            continue
+        other_keys = []
+        if row["pattern"] in ("control-zero", "data-zero"):
+            other_keys.append(key(row, pattern="data-zero" if row["pattern"] == "control-zero" else "data-tag"))
+        if row["mode"] == "neighbor":
+            other_keys.append(key(row, mode="same"))
+        for other in other_keys:
+            for peer in matched.get(other, ()):
+                item = compare_control(row, peer)
+                if item["issue_intersection"] is not None:
+                    item.update(gap=row["gap"], store_half=row["store_half"],
+                                store_rcp_residue=row["store_rcp_residue"])
+                    contrasts.append(item)
+    return dict(destinations=[dict(pattern=p, mode=m, gap=g, **counts[p, m, g])
+                              for p, m, g in sorted(counts)],
+                phase_destinations=[
+                    dict(pattern=p, mode=m, gap=g, store_half=h, store_rcp_residue=r, **totals)
+                    for (p, m, g, h, r), totals in phase_counts.items()
+                ], contrasts=contrasts)
 
 
 def intersection(a, b):
@@ -288,18 +384,24 @@ def main():
     args = parser.parse_args()
     report = decode(args.packet.read_bytes())
     version = report["version"]
-    compare_pairs = {1: comparisons, 2: probe_comparisons, 3: control_comparisons}[version]
+    compare_pairs = {1: comparisons, 2: probe_comparisons, 3: control_comparisons,
+                     4: phase_comparisons}[version]
     report["pairs"] = compare_pairs(report)
     report["references"] = {}
     for path in args.reference:
         other = decode(path.read_bytes())
         if other["version"] != report["version"]:
             parser.error("reference packets must use the same version")
-        axis = "pattern" if version == 3 else "delay"
-        lookup = {(r["visit"], r["mode"], r[axis]): r for r in other["trials"]}
+        def row_key(row):
+            base = (row["visit"], row["mode"])
+            if version == 4:
+                return base + (row["pattern"], row["gap"], row["requested_label"])
+            return base + (row["pattern"] if version == 3 else row["delay"],)
+
+        lookup = {row_key(r): r for r in other["trials"]}
         values = []
         for r in report["trials"]:
-            key = (r["visit"], r["mode"], r[axis])
+            key = row_key(r)
             b = lookup.get(key)
             if b is None:
                 continue
@@ -315,8 +417,17 @@ def main():
                                        read_intersection=intersection(a["aperture"], ref["aperture"]),
                                        values=[a["value"], ref["value"]],
                                        failed=[r["failed"], b["failed"]]))
-            if version == 3:
-                values.append(compare_control(r, b))
+            if version >= 3:
+                item = compare_control(r, b)
+                if version == 4:
+                    item.update(gap=r["gap"], requested_label=r["requested_label"],
+                                store_halves=[x["store_half"] for x in (r, b)],
+                                store_rcp_residues=[x["store_rcp_residue"] for x in (r, b)],
+                                phase_match=r["store_half"] is not None and
+                                r["store_rcp_residue"] is not None and
+                                (r["store_half"], r["store_rcp_residue"]) ==
+                                (b["store_half"], b["store_rcp_residue"]))
+                values.append(item)
         report["references"][other["sha256"]] = values
     if args.json:
         args.json.write_text(json.dumps(report, indent=2) + "\n")

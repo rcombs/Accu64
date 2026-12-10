@@ -70,6 +70,7 @@ late_test_objects += build/si_posted_read_program.o
 late_test_objects += build/cache_beam_first.o build/cache_beam_first_program.o
 late_test_objects += build/si_posted_probe_program.o
 late_test_objects += build/cache_beam_gates.o build/si_posted_control_program.o
+late_test_objects += build/si_posted_phase_program.o
 objects := $(filter-out $(late_test_objects),$(objects)) $(late_test_objects)
 
 build/fixture_sp_cpu_issuer.o build/icache_redirect_collision_program.o: src/sp_cpu_issuer_body.inc
