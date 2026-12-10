@@ -19,7 +19,7 @@ transcripts with the run record, along with any baseline comparison.
 The README screenshots were captured from the framebuffer over
 SummerCart64 USB on an original NTSC N64. The summary, results, and
 timing detail packets matched the corresponding USB reports.
-[Screenshot ROM and verification](qualification/landing.md#seeded-narrow-shade-blend-landing) ·
+[Screenshot ROM and verification](qualification/landing.md#summary-screen-and-build-identifier) ·
 [Photo-mode verification](qualification/landing.md#data-matrix-photo-mode)
 
 ## Calibration evidence

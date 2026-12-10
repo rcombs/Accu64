@@ -2,6 +2,33 @@
 
 [Qualification overview](../qualification.md) · [Test documentation](../development.md)
 
+## Summary screen and build identifier
+
+Candidate `fcce7a6` was based on `bdbaafb` and built with libdragon
+`e356bf3f56f7` and an empty build-time exclusion list. It ran on an
+original NTSC N64 with the Expansion Pak, direct SummerCart64 boot,
+an isolated 4 Kbit EEPROM seed, and four neutral controller ports.
+The receiver reported `JY:STATE 900 900 900 900`. The console was
+powered off for 31.223 seconds before boot.
+
+| ROM | SHA-256 |
+| --- | --- |
+| Tested candidate and archive | `3d61d9e2f331c98d508f449daede8fb880169b8bc957d918bd58c1a9f1cea968` |
+| Prepared main baseline | `b075921df95907ef05c27ab4aa831611759e69eadf7059679dec9b91ad2b4357` |
+
+The cold Default and warm `ALL` batches each reported 413 exact matches,
+145 timings in range, one expected fault, 293 observations, and 221
+expected skips. Both had zero failures and zero unexpected skips, so
+the main baseline stayed unbooted.
+
+The warm summary and first results page matched the generation 2 USB
+report. The timing detail after `RUN 24` and the detail selected by
+`SHOW 524` matched generation 3, including the repeated `REPORT`.
+The optical summary decoded to `Git fcce7a6`, matching the displayed
+build identifier. The README images and timing detail use the verified
+320×240 USB framebuffers scaled 2× with nearest-neighbor sampling.
+Host checks ran 103 tests with three Data Matrix checks skipped.
+
 ## First indexed writeback visibility to RSP DMA
 
 The candidate and rebuilt main `f7bc53e` use direct SummerCart64
