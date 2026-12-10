@@ -2,6 +2,28 @@
 
 [Qualification overview](../qualification.md) · [Test documentation](../development.md)
 
+## Pending-wrap snapshot cadence
+
+Main `a86ac97` and the candidate used direct SummerCart64 on the
+same NTSC Expansion Pak console, four neutral controller ports with
+the 900-cycle receiver, the same isolated 4 Kbit EEPROM and libdragon
+`e356bf3f56f7`. The complete candidate run used a 30.814-second
+power-off interval.
+
+| ROM | SHA-256 |
+| --- | --- |
+| Current main | `6fd9d62009cdf26d11dd1dc01ee6227179f06b39eb8ea7383277982942a1d5f8` |
+| Scored candidate and archive | `6fba4e77ce1fef1571a2c1b4c6b2bcfa7438a249efd532da2c15a5cfd6e05b03` |
+
+The cold startup, both warm ALL runs and all three shuffles match
+the archived byte-identical main ROM across 1,073 outcomes per
+batch. Both legacy fixed-target scopes and all four cadence profiles
+pass their 20 numbered visits after the shuffles. The default and
+legacy fixed-target observer bodies and the PI overlay are
+byte-identical to main. Host checks ran 101 tests with three skips.
+
+[Independent cold boots and native comparisons](rdp-commands.md#alternating-snapshot-targets)
+
 ## Fixed-placement ordered-read phases
 
 Main `da232fc` and the candidate used direct SummerCart64 on
