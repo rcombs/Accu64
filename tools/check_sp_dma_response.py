@@ -24,7 +24,10 @@ DEVICES = "vi_control h_start v_start beam ai_len ai_status dpc pi si mi".split(
 ADDRESS_HEADER = struct.Struct(">4s80I")
 ADDRESS_ROW = struct.Struct(">35I")
 ADDRESS_CASES = tuple((gap, obs) for gap in range(5) for obs in (1, 3, 4)) + ((12, 5), (16, 5), (24, 5), (12, 0))
-ADDRESS_MODES = ("adjacent", "spaced")
+ADDRESS_MODES = {1: {"adjacent": 0, "spaced": 269},
+                 2: {"adjacent": 0, "gap-1": 1, "gap-2": 2, "gap-4": 4, "spaced": 269}}
+ADDRESS_SWEEP_CASES = tuple((gap, obs) for gap in range(2) for obs in (1, 3, 4)) + tuple(
+    (gap, 5) for gap in (12, 14, 15, 16, 17, 18, 24)) + ((12, 0),)
 VIDEO_MODES = ("disabled", "blank")
 
 
@@ -135,16 +138,29 @@ def address_values(observer, gap, spaced, blank):
     return expected_sample(8, False, gap, observer)
 
 
+def sweep_values(observer, gap, address_gap, blank):
+    if observer != "data":
+        return address_values(observer, gap, bool(address_gap), blank)
+    if not blank and gap in (17, 18):
+        return (GUARD, tag(0))
+    return (tag(0) if gap == 24 or (not blank and gap >= 16) else GUARD,)
+
+
 def decode_address(raw):
-    cells = len(ADDRESS_CASES) * len(ADDRESS_MODES)
-    total = 2 * len(VIDEO_MODES) * cells
-    if len(raw) != ADDRESS_HEADER.size + total * ADDRESS_ROW.size:
+    if len(raw) < ADDRESS_HEADER.size:
         raise ValueError(f"Invalid address spacing packet size {len(raw)}")
     (magic, version, ready, failed, completed, source, destination,
      early_pc, late_pc, offer_pc, sample_pc, end_pc, release_age, *devices) = ADDRESS_HEADER.unpack_from(raw)
-    if (magic, version, ready, source, destination, early_pc, late_pc, offer_pc, sample_pc, end_pc) != (
-            b"SDA1", 1, 1, SOURCE, DESTINATION, 20, 1096, 1100, 1104, 1372):
+    if version not in ADDRESS_MODES or (magic, ready, source, destination, early_pc, late_pc,
+                                        offer_pc, sample_pc, end_pc) != (
+            b"SDA1", 1, SOURCE, DESTINATION, 20, 1096, 1100, 1104, 1372):
         raise ValueError("Invalid address spacing header or RSP layout")
+    cases = ADDRESS_SWEEP_CASES if version == 2 else ADDRESS_CASES
+    modes = tuple(ADDRESS_MODES[version].items())
+    cells = len(cases) * len(modes)
+    total = 2 * len(VIDEO_MODES) * cells
+    if len(raw) != ADDRESS_HEADER.size + total * ADDRESS_ROW.size:
+        raise ValueError(f"Invalid address spacing packet size {len(raw)}")
     errors = []
     if failed or completed != total:
         errors.append(f"Guest mask {failed:#x}, {completed}/{total} arms")
@@ -163,18 +179,19 @@ def decode_address(raw):
 
     rows = {}
     for index, words in enumerate(ADDRESS_ROW.iter_unpack(raw[ADDRESS_HEADER.size:])):
-        group, arm = divmod(index, len(ADDRESS_CASES))
-        visit, video_index = divmod(group // 2, 2)
-        spacing = group % 2
-        expected_sequence = visit * 2 * cells + (2 * cells - video_index * cells - arm * 2 - spacing
-                                                if visit else video_index * cells + arm * 2 + spacing + 1)
+        group, arm = divmod(index, len(cases))
+        video_group, spacing = divmod(group, len(modes))
+        visit, video_index = divmod(video_group, len(VIDEO_MODES))
+        position = video_index * cells + arm * len(modes) + spacing
+        expected_sequence = total - position if visit else position + 1
+        mode_name, address_gap = modes[spacing]
         (sequence, guest, mode, gap, observer, opcode, issue_lo, issue_hi, read_lo, read_hi, sample,
          raw_mi, status, mem, dram, rd_len, wr_len, ack, pc, *tail) = words
         payload = tail[:12]
         guard, beam, anchor_lo, anchor_hi = tail[12:]
-        slots, obs = ADDRESS_CASES[arm]
+        slots, obs = cases[arm]
         name = OBSERVERS[obs]
-        key = (visit, VIDEO_MODES[video_index], ADDRESS_MODES[spacing], slots, name)
+        key = (visit, VIDEO_MODES[video_index], mode_name, slots, name)
         if guest or (sequence, mode, gap, observer, opcode) != (expected_sequence, spacing, slots, obs, OPCODES[obs]):
             errors.append(f"{key}: row order, observer or guest mask {guest:#x}")
         if (status & 0xf, raw_mi & 1, ack & 1, pc) != (3, 1, 0, end_pc):
@@ -189,16 +206,18 @@ def decode_address(raw):
         if (video_index and (beam & 0x3fe != 192 or not 0 < delta(anchor_hi, anchor_lo) < 160)
                 or not video_index and anchor_lo != anchor_hi or read_lo or read_hi):
             errors.append(f"{key}: launch anchor or RSP observer")
-        accepted = address_values(name, slots, spacing, video_index)
+        accepted = (sweep_values(name, slots, address_gap, video_index) if version == 2
+                    else address_values(name, slots, spacing, video_index))
         if sample not in accepted:
             errors.append(f"{key}: sampled {sample:#x}, expected {accepted}")
         row = dict(visit=visit, video=key[1], spacing=key[2], gap=slots, observer=name,
                    sequence=sequence, guest=guest, opcode=opcode, pc=sample_pc + 4 * slots, value=sample,
+                   address_slots=address_gap, address_pc=late_pc - 4 * address_gap,
                    anchor=[anchor_lo, anchor_hi], issue=[issue_lo, issue_hi], response=age, beam=beam,
                    sp=[status, mem, dram, rd_len, wr_len, pc], raw_mi=[raw_mi, ack],
                    payload=payload, guard_errors=guard)
         rows[key] = row
-    return dict(sha256=sha256(raw).hexdigest(), source=source, destination=destination, early_pc=early_pc,
+    return dict(sha256=sha256(raw).hexdigest(), version=version, source=source, destination=destination, early_pc=early_pc,
                 late_pc=late_pc, offer_pc=offer_pc, sample_pc=sample_pc, end_pc=end_pc, release_age=release_age,
                 video=video, devices=[before, after], completed=completed, errors=errors, rows=rows)
 
@@ -211,10 +230,14 @@ def spacing_pairs(rows):
     for (visit, video, mode, gap, name), adjacent in rows.items():
         if mode != "adjacent":
             continue
-        spaced = rows[visit, video, "spaced", gap, name]
-        age = signed_difference(spaced["response"], adjacent["response"])
-        yield dict(visit=visit, video=video, gap=gap, observer=name, adjacent=adjacent["value"],
-                   spaced=spaced["value"], release_delta=age, shared_aperture=age[0] <= 0 <= age[1])
+        for mode in ADDRESS_MODES[2]:
+            if mode == "adjacent" or (visit, video, mode, gap, name) not in rows:
+                continue
+            spaced = rows[visit, video, mode, gap, name]
+            age = signed_difference(spaced["response"], adjacent["response"])
+            yield dict(visit=visit, video=video, gap=gap, observer=name, adjacent=adjacent["value"],
+                       mode=mode, address_slots=spaced["address_slots"], spaced=spaced["value"],
+                       release_delta=age, shared_aperture=age[0] <= 0 <= age[1])
 
 
 def main():

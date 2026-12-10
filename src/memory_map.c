@@ -130,7 +130,7 @@ static inline bool rdp_offers_profile(uint32_t address)
 bool accu_memory_map_select(unsigned id, uint32_t address)
 {
     if (!address ||
-        (id == ACCU_SP_DMA_RESPONSE && address == RESPONSE_ADDRESS_SPACING) ||
+        (id == ACCU_SP_DMA_RESPONSE && address <= RESPONSE_ADDRESS_SWEEP) ||
         (id == CACHE_VICTIM_SHORT && address <= ACCU_CACHE_BEAM_COPY) ||
         (id == ACCU_INDEX_SPACING_ID && address <= ACCU_INDEX_SPACING_PUBLICATION_MODE) ||
         (id == ACCU_DCACHE_ZERO_FIRST_STORE && address == ACCU_KSEG1_DWELL_MODE) ||

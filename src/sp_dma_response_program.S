@@ -100,6 +100,13 @@ sp_response_address_slots:
     break
      nop
 sp_response_address_end:
+    /* The spacing profile moves only the address write and the single tap. */
+    .if sp_response_address_early - sp_response_address != 0x014 || \
+        sp_response_address_offer - sp_response_address != 0x44c || \
+        sp_response_address_slots - sp_response_address != 0x450 || \
+        sp_response_address_end - sp_response_address - 4 != 0x55c
+    .error "SP DMA spacing landmark moved"
+    .endif
 
     .section .text.accu64.after_timing.sp_response_address_release,"ax",@progbits
     .balign 32

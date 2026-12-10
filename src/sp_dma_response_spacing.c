@@ -7,7 +7,7 @@ extern void accu_sp_response_warm_release(void);
 extern void accu_sp_response_release(uint32_t, volatile struct stamp *);
 
 enum {
-    ADDRESS_MAGIC = 0x53444131, VIDEO_MODES = 2, ADDRESS_MODES = 2,
+    ADDRESS_MAGIC = 0x53444131, VIDEO_MODES = 2,
     ADDRESS_LENGTH = 8, ADDRESS_LINE = 192,
     BLANK_CONTROL = 0x13016, BLANK_V_START = 0x002501ff, EMPTY_V_START = 0x03ff0000,
     BAD_VIDEO = 2048,
@@ -19,7 +19,8 @@ static const uint32_t commands[] __attribute__((section(".rodata.accu64.after_ti
     [DATA] = 0x8c0f0000 | RESPONSE_DESTINATION, [SHAM] = 0,
 };
 
-static const struct { uint8_t gap, observer; } address_cuts[]
+struct address_cut { uint8_t gap, observer; };
+static const struct address_cut address_cuts[]
     __attribute__((section(".rodata.accu64.after_timing.sp_response_address_cuts"))) = {
     {0, BUSY}, {0, DRAM}, {0, LEN},
     {1, BUSY}, {1, DRAM}, {1, LEN},
@@ -28,7 +29,23 @@ static const struct { uint8_t gap, observer; } address_cuts[]
     {4, BUSY}, {4, DRAM}, {4, LEN},
     {12, DATA}, {16, DATA}, {24, DATA}, {12, SHAM},
 };
-enum { ADDRESS_CASES = sizeof address_cuts / sizeof *address_cuts };
+
+static const struct address_cut address_sweep_cuts[]
+    __attribute__((section(".rodata.accu64.after_timing.sp_response_address_sweep_cuts"))) = {
+    {0, BUSY}, {0, DRAM}, {0, LEN},
+    {1, BUSY}, {1, DRAM}, {1, LEN},
+    {12, DATA}, {14, DATA}, {15, DATA}, {16, DATA}, {17, DATA}, {18, DATA},
+    {24, DATA}, {12, SHAM},
+};
+
+static const uint16_t matched_address_gaps[]
+    __attribute__((section(".rodata.accu64.after_timing.sp_response_address_gaps"))) = {0, RESPONSE_ADDRESS_GAP};
+static const uint16_t swept_address_gaps[]
+    __attribute__((section(".rodata.accu64.after_timing.sp_response_address_sweep_gaps"))) = {
+    0, 1, 2, 4, RESPONSE_ADDRESS_GAP,
+};
+
+#define ARRAY_COUNT(array) (sizeof(array) / sizeof *(array))
 
 struct address_arm {
     struct arm transfer;
@@ -39,13 +56,14 @@ struct address_packet {
     uint32_t early_pc, late_pc, offer_pc, sample_pc, end_pc, release_age;
     uint32_t video[VIDEO_MODES][14];
     struct device_state before[VIDEO_MODES], after[VIDEO_MODES];
-    struct address_arm arms[VISITS][VIDEO_MODES][ADDRESS_MODES][ADDRESS_CASES];
+    struct address_arm arms[];
 };
 
 #define address_report (*(struct address_packet *)ACCU_SCRATCH(probe_packet))
 _Static_assert(sizeof(struct address_arm) == 140 &&
                offsetof(struct address_packet, arms) == 324 &&
-               sizeof address_report <= ACCU_probe_packet_BYTES, "Address spacing wire layout");
+               sizeof(struct address_packet) + VISITS * VIDEO_MODES * ARRAY_COUNT(swept_address_gaps) *
+                   ARRAY_COUNT(address_sweep_cuts) * sizeof(struct address_arm) <= ACCU_probe_packet_BYTES, "Address spacing wire layout");
 _Static_assert(320 * 240 * 2 <= ACCU_sp_dma_response_source_OFFSET, "Scanout fits before tags");
 
 extern const uint32_t sp_response_address[], sp_response_address_early[];
@@ -133,6 +151,22 @@ static unsigned check_address_sample(const volatile struct arm *r, bool blank)
     }
 }
 
+static __attribute__((noinline, section(".text.accu64.after_timing.sp_response_grade_sweep")))
+unsigned check_sweep_sample(const volatile struct arm *r, bool blank)
+{
+    if (r->observer != DATA)
+        return check_address_sample(r, blank);
+
+    const uint32_t sample = r->stamp.value;
+    /* These taps are separate launches. Even with VI disabled,
+       the old word has recurred at slots 17 and 18. */
+    if (!blank && (r->gap == 17 || r->gap == 18))
+        return sample == GUARD || sample == tag(0) ? 0 : BAD_SAMPLE_DATA;
+
+    const bool copied = r->gap == 24 || (!blank && r->gap >= 16);
+    return sample == (copied ? tag(0) : GUARD) ? 0 : BAD_SAMPLE_DATA;
+}
+
 static unsigned finish_address_arm(volatile struct arm *r, unsigned end_pc)
 {
     r->status = sp[4];
@@ -166,7 +200,8 @@ static unsigned finish_address_arm(volatile struct arm *r, unsigned end_pc)
     return failed | ((r->raw_acked & 1) ? BAD_IRQ : 0);
 }
 
-static unsigned run_address_arm(volatile struct address_arm *row, unsigned *prior_slot, bool blank)
+static unsigned run_address_arm(volatile struct address_arm *row, unsigned *prior_slot,
+                                unsigned *prior_address, unsigned address_gap, bool blank, bool sweep)
 {
     volatile struct arm *const r = &row->transfer;
     if (!prepare(ADDRESS_LENGTH))
@@ -174,8 +209,14 @@ static unsigned run_address_arm(volatile struct address_arm *row, unsigned *prio
     const unsigned early = sp_response_address_early - sp_response_address;
     const unsigned late = sp_response_address_offer - sp_response_address - 1;
     const unsigned slot = sp_response_address_slots - sp_response_address + r->gap;
-    imem[early] = r->mode ? *sp_response_address_early : 0;
-    imem[late] = r->mode ? 0 : *sp_response_address_early;
+    if (sweep) {
+        imem[*prior_address] = 0;
+        imem[late - address_gap] = *sp_response_address_early;
+        *prior_address = late - address_gap;
+    } else {
+        imem[early] = address_gap ? *sp_response_address_early : 0;
+        imem[late] = address_gap ? 0 : *sp_response_address_early;
+    }
     imem[*prior_slot] = 0;
     imem[slot] = r->opcode;
     *prior_slot = slot;
@@ -192,7 +233,9 @@ static unsigned run_address_arm(volatile struct address_arm *row, unsigned *prio
     const bool anchored = blank ? aperture && aperture < RESPONSE_RELEASE_AGE : aperture == 0;
     const bool timed = anchored && width && width < 512 &&
                        age >= RESPONSE_RELEASE_AGE && age < RESPONSE_RELEASE_AGE + 16;
-    return finish_address_arm(r, end_pc) | check_address_sample(r, blank) | (timed ? 0 : BAD_STAMP);
+    const unsigned terminal = finish_address_arm(r, end_pc);
+    const unsigned sampled = sweep ? check_sweep_sample(r, blank) : check_address_sample(r, blank);
+    return terminal | sampled | (timed ? 0 : BAD_STAMP);
 }
 
 static void prepare_source(void)
@@ -208,7 +251,7 @@ static void prepare_source(void)
 }
 
 static __attribute__((noinline, section(".text.accu64.after_timing.sp_response_address")))
-void test_address_spacing(struct accu_result *result)
+void test_address_spacing(struct accu_result *result, bool sweep)
 {
     if (get_tv_type() != TV_NTSC) {
         accu_skip(result, ACCU_SKIP_TARGETED);
@@ -217,11 +260,17 @@ void test_address_spacing(struct accu_result *result)
     if (!accu_probe_claim_sp_video(result))
         return;
     C0_WRITE_STATUS(C0_STATUS() & ~1u);
-    memset(&address_report, 0, sizeof address_report);
-    data_cache_hit_writeback_invalidate(&address_report, sizeof address_report);
+    const struct address_cut *cuts = sweep ? address_sweep_cuts : address_cuts;
+    const uint16_t *gaps = sweep ? swept_address_gaps : matched_address_gaps;
+    const unsigned case_count = sweep ? ARRAY_COUNT(address_sweep_cuts) : ARRAY_COUNT(address_cuts);
+    const unsigned mode_count = sweep ? ARRAY_COUNT(swept_address_gaps) : ARRAY_COUNT(matched_address_gaps);
+    const unsigned cells = case_count * mode_count;
+    const size_t bytes = sizeof(struct address_packet) + VISITS * VIDEO_MODES * cells * sizeof(struct address_arm);
+    memset(&address_report, 0, bytes);
+    data_cache_hit_writeback_invalidate(&address_report, bytes);
     volatile struct address_packet *const p = UncachedAddr(&address_report);
     p->magic = ADDRESS_MAGIC;
-    p->version = 1;
+    p->version = sweep ? 2 : 1;
     p->source = SOURCE;
     p->destination = RESPONSE_DESTINATION;
     p->early_pc = (sp_response_address_early - sp_response_address) * 4;
@@ -236,6 +285,7 @@ void test_address_spacing(struct accu_result *result)
     sync_bus();
 
     unsigned prior_slot = p->sample_pc / 4;
+    unsigned prior_address = p->early_pc / 4;
     unsigned sequence = 0;
     for (unsigned visit = 0; visit < VISITS; ++visit)
         for (unsigned v = 0; v < VIDEO_MODES; ++v) {
@@ -251,18 +301,19 @@ void test_address_spacing(struct accu_result *result)
                 p->failed |= BAD_SETUP;
                 goto finished;
             }
-            for (unsigned i = 0; i < ADDRESS_CASES * ADDRESS_MODES; ++i) {
-                const unsigned cell = visit ? ADDRESS_CASES * ADDRESS_MODES - 1 - i : i;
-                const unsigned arm = cell / ADDRESS_MODES;
-                const unsigned mode = cell % ADDRESS_MODES;
-                volatile struct address_arm *const row = &p->arms[visit][blank][mode][arm];
+            for (unsigned i = 0; i < cells; ++i) {
+                const unsigned cell = visit ? cells - 1 - i : i;
+                const unsigned arm = cell / mode_count;
+                const unsigned mode = cell % mode_count;
+                volatile struct address_arm *const row = &p->arms[(visit * VIDEO_MODES + blank) * cells +
+                                                                 mode * case_count + arm];
                 volatile struct arm *const r = &row->transfer;
                 r->sequence = ++sequence;
                 r->mode = mode;
-                r->gap = address_cuts[arm].gap;
-                r->observer = address_cuts[arm].observer;
+                r->gap = cuts[arm].gap;
+                r->observer = cuts[arm].observer;
                 r->opcode = commands[r->observer];
-                r->errors = run_address_arm(row, &prior_slot, blank);
+                r->errors = run_address_arm(row, &prior_slot, &prior_address, gaps[mode], blank, sweep);
                 p->failed |= r->errors;
                 p->completed += !r->errors;
                 if (r->errors & (BAD_SETUP | BAD_STOP | BAD_VIDEO))
@@ -275,15 +326,16 @@ void test_address_spacing(struct accu_result *result)
 finished:
     p->ready = 1;
     sync_bus();
-    accu_probe_capture(ACCU_SP_DMA_RESPONSE, &address_report, sizeof address_report);
+    accu_probe_capture(ACCU_SP_DMA_RESPONSE, &address_report, bytes);
     accu_exact(result, p->failed, 0);
 }
 
 __attribute__((section(".text.accu64.after_timing.sp_response_dispatch")))
 void accu_sp_dma_response_dispatch(struct accu_result *result)
 {
-    if (accu_memory_map_argument() == RESPONSE_ADDRESS_SPACING)
-        test_address_spacing(result);
+    const uint32_t profile = accu_memory_map_argument();
+    if (profile)
+        test_address_spacing(result, profile == RESPONSE_ADDRESS_SWEEP);
     else
         accu_sp_dma_response_legacy(result);
 }

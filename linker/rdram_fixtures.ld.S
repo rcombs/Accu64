@@ -43,6 +43,9 @@ SECTIONS {
     /* The SP continuation preloads its own worker before the interrupt. */
     ASSERT(SIZEOF(.accu64_overlay_sp_resume_probes) <= 0x4000,
            "SP continuation overlay must fit in distinct I-cache indices")
+    /* The response preloader, anchor and release must coexist in I-cache. */
+    ASSERT(SIZEOF(.accu64_overlay_sp_dma_response_probes) <= 0x4000,
+           "SP DMA response overlay must fit in distinct I-cache indices")
     accu_cache_spacing_destination = ACCU_SCRATCH_BASE + ACCU_CACHE_SPACING_CODE_OFFSET;
     ASSERT(accu_cache_sustain_spacing_work_end - accu_cache_sustain_spacing_work <= ACCU_CACHE_SPACING_CODE_BYTES,
            "Dirty-prefix timing body exceeds its fixed scratch code view")
