@@ -256,6 +256,10 @@ this standalone fixture.
 | Selected Mupen | `1d99ef0150f503d1c4c687ae2f2ff68a7c8750f80d3025b0bd0308f682c32934` |
 | Mupen with cumulative slices and branch charge | `4bc514aec6a18e59487827ac845308d13d762eef0edcbce16f9cb25abd8c2246` |
 
+The final integrated replay after six full batches passed all
+12 arms. Its raw packet SHA-256 is
+`f3b591ac6a5df4e66f7a623c959c5fe80d3f1cef1121e3362ffab0f1a84b54b9`.
+
 The archive under the ROM hash retains raw observations,
 the signed comparisons, and the complete native build pins.
 [Fixture and decoder](../rdp.md#audio-slots-driven-by-device-events)

@@ -2,6 +2,40 @@
 
 [Qualification overview](../qualification.md) · [Test documentation](../development.md)
 
+## Device-driven second graphics yield
+
+Main `86c24fd` and the candidate used the original NTSC Expansion
+Pak console, direct SummerCart64, four neutral controllers with the
+900-cycle receiver, the same isolated 4 Kbit EEPROM, and libdragon
+`e356bf3f56f7`.
+
+| ROM | SHA-256 |
+| --- | --- |
+| Current main | `e49211c796fd87bbe00ab6ae324a763d25c41070c6d499d540f0082fbfb29be4` |
+| Scored candidate and archive | `599818e6a1158af36ee3e1899cd55db786323303cd7f31091881f06d6218962f` |
+
+Both ROMs passed cold startup, two warm ALLs, and three shuffles
+on the final comparison. All 1,072 shared outcomes agreed by ID.
+The additional #1515 row is on demand. The separate #1475 replay
+passed all 46 arms and the #1515 replay passed all 12. The linked
+#1475 overlay is byte-identical to main. Host checks ran 101 tests
+with three skips.
+
+An earlier sweep with the exact candidate recorded port-2 reset
+reply bitmap `0x2` in its last seed-1 shuffle. The first seed-1
+shuffle passed. Main passed all six batches. The #544 reset path
+has identical compiled code and addresses in both builds. The SI
+overlay's sole relocation is in EEPROM timing. The same reset
+bitmap was previously observed on the
+[earlier main fixture](contention.md#short-default-contention-and-audio-checks).
+The exact-ROM repeat passes all six #544 occurrences. The receiver
+logged 151/103/103/103 decoded reset commands and the same numbers
+of sent replies over the six batches. The first failing reply's
+wire contents remain unobserved. The archive retains that initial
+failure, both main comparisons and the passing repeat.
+
+[Cold event-profile packets and signed replay comparisons](graphics-scheduling.md#audio-slots-driven-by-device-events)
+
 ## SP DMA issue and late parcel retirement
 
 Main `d01c9ce` and the candidate used direct SummerCart64 on the
