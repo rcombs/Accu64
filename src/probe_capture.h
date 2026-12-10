@@ -255,4 +255,6 @@ bool accu_probe_write(unsigned id);
 extern uint32_t accu_load_pipe_plan;
 bool accu_load_pipe_select_plan(uint32_t);
 
+enum { ACCU_IFETCH_ROW13_LATE_SCOPE = 4 };
+
 #endif

@@ -8,15 +8,27 @@
 
 #include <libdragon.h>
 #include <stddef.h>
+#ifdef IFETCH_ROW13_LATE
+#include <unistd.h>
+#endif
 
 enum {
-    ORIGIN = 0x20fa80, TARGET = 0xa0764000, LINE = 114,
+#ifdef IFETCH_ROW13_LATE
+    ORIGIN = 0x38fa80,
+#else
+    ORIGIN = 0x20fa80,
+#endif
+    TARGET = 0xa0764000, LINE = 114,
     WIDTH = 320, HEIGHT = 240, REGS = 14, DEVICES = 8,
     CONTROL = 0x13016, H_VISIBLE = 0x006c02ec, V_PASS = 0x002501ff,
     GUARD = 0x146ad597, PIXEL_PAIR = 0x00010001, RI_ENABLE = 0x20000,
-    VISITS = 2, MODES = 2, AGES = 2, SEEDS = PHASE_SEEDS, PHASES = 6, WORDS = OPCODE_WORDS,
-    BAD_SETUP = 1, BAD_DEVICE = 2, BAD_EDGE = 4, BAD_EXECUTION = 8, BAD_GUARD = 16,
+    VISITS = 2, MODES = 2, AGES = PHASE_AGES, SEEDS = PHASE_SEEDS, PHASES = 6, WORDS = OPCODE_WORDS,
+    BAD_SETUP = 1, BAD_DEVICE = 2, BAD_EDGE = 4, BAD_EXECUTION = 8, BAD_GUARD = 16, BAD_PHASE = 32, BAD_COVERAGE = 64,
 };
+#ifdef IFETCH_ROW13_LATE
+_Static_assert(ORIGIN + WIDTH * HEIGHT * 2 <= ACCU_EXPANSION_FIXTURE_BASE,
+               "Historical scanout plane fits below the reserved expansion fixtures");
+#endif
 enum { SP, DPC, AI_LEN, AI_STATUS, PI, SI, MI, DPC_CURRENT };
 static volatile uint32_t *const vi = (void *)0xa4400000u;
 static volatile const uint32_t *const ri = (void *)0xa4700010u;
@@ -177,18 +189,68 @@ static void sweep(void)
             for (unsigned a = 0; a < AGES && !report.failed; ++a)
                 for (unsigned s = 0; s < SEEDS && !report.failed; ++s)
                     for (unsigned p = 0; p < PHASES && !report.failed; ++p) {
+#ifdef IFETCH_ROW13_LATE
+                        const unsigned age = visit ? AGES - 1 - a : a;
+#else
                         const unsigned age = a ^ visit;
+#endif
                         const unsigned seed = visit ? SEEDS - 1 - s : s;
                         const unsigned phase = visit ? PHASES - 1 - p : p;
                         struct row *const r = &report.rows[visit][visible][age][seed][phase];
+#ifdef IFETCH_ROW13_LATE
+                        const unsigned delay = age == AGES - 1 ? LATE_DELAY : FIRST_DELAY + AGE_SPACING * age;
+                        report.failed = measure(r, delay + SEED_SPACING * seed, phase);
+#else
                         report.failed = measure(r, FIRST_DELAY + AGE_SPACING * age + SEED_SPACING * seed, phase);
+#endif
                         if (!report.failed)
                             r->sequence = ++report.completed;
                     }
         }
 }
 
-static void test(struct accu_result *result)
+#ifdef IFETCH_ROW13_LATE
+/* Keep coverage scoring out of the measured path. The edge bounds use
+   the same half-Count uncertainty as the original offline comparison. */
+static __attribute__((noipa, section(".text.accu64.after_scopes.row13_score"))) unsigned score_phases(void)
+{
+    static const int target_x4[AGES] = {2384, 2666, 2996};
+    unsigned failed = 0;
+    for (unsigned v = 0; v < VISITS; ++v)
+        for (unsigned m = 0; m < MODES; ++m)
+            for (unsigned a = 0; a < AGES; ++a)
+                for (unsigned p = 0; p < PHASES; ++p) {
+                    bool covered = false;
+                    for (unsigned s = 0; s < SEEDS; ++s) {
+                        const struct row *const r = &report.rows[v][m][a][s][p];
+                        const struct timing *const t = &r->time;
+                        const uint32_t open_step = t->open[1] - t->open[0];
+                        const uint32_t close_step = t->close[1] - t->close[0];
+                        if (open_step < 1 || open_step > 2 || t->open[2] - t->open[0] != 4 ||
+                            close_step < 1 || close_step > 2 || t->close[2] - t->close[0] != 3 ||
+                            2 * t->open[2] + open_step - 1 != t->target_cycle) {
+                            failed |= BAD_PHASE;
+                            continue;
+                        }
+                        const int lo = 4 * (int32_t)(t->inner_start - r->after_edge.hi) - 2;
+                        const int hi = 4 * (int32_t)(t->inner_start - r->before_edge.lo) + 2;
+                        covered |= lo <= target_x4[a] && target_x4[a] <= hi;
+                    }
+                    if (!covered)
+                        failed |= BAD_COVERAGE;
+                }
+    return failed;
+}
+#endif
+
+#ifdef IFETCH_ROW13_LATE
+void accu_ifetch_row13_late(struct accu_result *result)
+#else
+#ifndef ROW13_LEGACY_LINKAGE
+#define ROW13_LEGACY_LINKAGE static
+#endif
+ROW13_LEGACY_LINKAGE void test(struct accu_result *result)
+#endif
 {
     if (get_tv_type() != TV_NTSC) {
         accu_skip(result, ACCU_SKIP_TARGETED);
@@ -202,7 +264,7 @@ static void test(struct accu_result *result)
         return;
     memset(&report, 0, sizeof report);
     report.magic = PHASE_MAGIC;
-    report.version = 1;
+    report.version = PHASE_VERSION;
     report.ram = get_memory_size();
     report.tv = get_tv_type();
     report.origin = ORIGIN;
@@ -220,6 +282,15 @@ static void test(struct accu_result *result)
             CONTROL, ORIGIN, WIDTH, 1023, 0, 0x03e52239, 525, 3093, 0x0c150c15,
             0, V_PASS, 0x000e0204, 512, 1024,
         };
+#ifdef IFETCH_ROW13_LATE
+        /* The historical scanout plane sits in the upper heap extent.
+           This guarded test does not allocate while borrowing free RAM. */
+        const uintptr_t top = (uintptr_t)sbrk(0);
+        if (top < 0x80000000u || top > (0x80000000u | ORIGIN)) {
+            report.failed = BAD_SETUP;
+            goto finish;
+        }
+#endif
         vi[0] = 0;
         for (unsigned i = 0; i < WIDTH * HEIGHT / 2; ++i)
             pixels[i] = PIXEL_PAIR;
@@ -252,6 +323,11 @@ static void test(struct accu_result *result)
             report.failed |= BAD_GUARD;
         program_video(saved);
     }
+#ifdef IFETCH_ROW13_LATE
+    if (!report.failed)
+        report.failed = score_phases();
+finish:
+#endif
     report.ri_after = *ri;
     report.ready = 1;
     data_cache_hit_writeback(&report, sizeof report);

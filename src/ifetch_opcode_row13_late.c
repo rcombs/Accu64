@@ -1,0 +1,8 @@
+#define IFETCH_ROW13_LATE
+#define measure_row13 accu_ifetch_row13_measure_row13
+#define row13_hot accu_ifetch_row13_row13_hot
+#define row13_hot_end accu_ifetch_row13_row13_hot_end
+#define opcode_row13 accu_ifetch_row13_opcode_row13
+#define opcode_row13_end accu_ifetch_row13_opcode_row13_end
+#define PROBE_ID ACCU_IFETCH_ROW13
+#include "ifetch_opcode_row.inc"

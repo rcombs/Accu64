@@ -3,7 +3,7 @@
 
 import argparse
 from dataclasses import dataclass
-from itertools import product
+from itertools import combinations, product
 import json
 from pathlib import Path
 import struct
@@ -30,13 +30,17 @@ class Probe:
     first_delay: int
     age_spacing: int
     seed_spacing: int
+    version: int = 1
+    late_delay: int | None = None
 
     @property
     def axes(self):
-        return tuple(product(range(VISITS), (False, True), range(2), range(self.seeds), range(PHASES)))
+        return tuple(product(range(VISITS), (False, True), range(len(self.ages_x4)), range(self.seeds), range(PHASES)))
 
     def delay(self, age, seed):
-        return self.first_delay + self.age_spacing * age + self.seed_spacing * seed
+        first = self.late_delay if self.late_delay is not None and age == len(self.ages_x4) - 1 else (
+            self.first_delay + self.age_spacing * age)
+        return first + self.seed_spacing * seed
 
     @property
     def ages_x2(self):
@@ -44,6 +48,7 @@ class Probe:
 
 
 ROW13 = Probe(13, 0x55494633, WORDS, (2384, 2666), SEEDS, 506, 70, 10)
+ROW13_LATE = Probe(13, 0x55494633, WORDS, (2384, 2666, 2996), SEEDS, 506, 70, 10, 2, 640)
 ROW48 = Probe(48, 0x55494634,
               (0x40084800, 0, 0, 0x2484ffff, 0x1480fffd, 0, 0x40024800, 0,
                0x00481023, 0x03e00008, 0),
@@ -95,29 +100,43 @@ def sample(words, axes, probe=ROW13):
                 vi_previous=previous, vi_current=current, vi_post=post, h_start=h_start, sequence=sequence)
 
 
-def decode(raw, probe=ROW13):
+def packet_probe(raw):
+    if len(raw) >= 8:
+        key = struct.unpack_from(">2I", raw)
+        for probe in (ROW13, ROW13_LATE, ROW48):
+            if key == (probe.magic, probe.version):
+                return probe
+    raise ValueError("Unknown opcode-row phase packet")
+
+
+def decode(raw, probe=None):
+    probe = probe or packet_probe(raw)
     header = struct.Struct(f">{44 + len(probe.words)}I")
     axes = probe.axes
     size = header.size + len(axes) * ROW.size
     if len(raw) != size:
         raise ValueError(f"Expected {size} bytes, got {len(raw)}")
     h = header.unpack_from(raw)
-    if h[:3] != (probe.magic, 1, 1):
+    if h[:3] != (probe.magic, probe.version, 1):
         raise ValueError(f"Invalid row {probe.number} phase packet")
-    return dict(failed=h[3], complete=h[4], ram=h[5], tv=h[6], target=h[7], origin=h[8], words=h[9],
+    format_info = {"probe_version": probe.version} if probe.version != 1 else {}
+    return dict(**format_info, failed=h[3], complete=h[4], ram=h[5], tv=h[6], target=h[7], origin=h[8], words=h[9],
                 ri_before=h[10], ri_after=h[11], guard_errors=h[12], pixel_errors=h[13], vi=h[14:28],
                 before=dict(zip(DEVICES, h[28:36], strict=True)),
                 after=dict(zip(DEVICES, h[36:44], strict=True)), code=h[44:],
                 rows=[sample(w, arm, probe) for arm, w in zip(axes, ROW.iter_unpack(raw[header.size:]), strict=True)])
 
 
-def check(data, probe=ROW13):
+def check(data, probe=None):
+    probe = probe or (ROW48 if data["words"] == len(ROW48.words) else
+                      ROW13_LATE if data.get("probe_version") == 2 else ROW13)
     out = []
     total = len(probe.axes)
     if data["failed"] or data["complete"] != total:
         out.append(f"Setup {data['failed']:#x}, {data['complete']}/{total} completed")
         return out
-    if (data["origin"] not in ORIGINS or (data["tv"], data["ram"], data["target"], data["words"])
+    origins = (0x38fa80,) if probe is ROW13_LATE else ORIGINS
+    if (data["origin"] not in origins or (data["tv"], data["ram"], data["target"], data["words"])
             != (1, 0x800000, 0xa0764000, len(probe.words))
             or data["code"] != probe.words or data["guard_errors"] or data["pixel_errors"]):
         out.append("Changed opcode body, arena, or guards")
@@ -163,7 +182,9 @@ def paired(left, right):
     return dict(pairs=len(pairs), signed={k: span(a[k] - b[k] for a, b in pairs) for k in METRICS})
 
 
-def summarize(data, probe=ROW13):
+def summarize(data, probe=None):
+    probe = probe or (ROW48 if data["words"] == len(ROW48.words) else
+                      ROW13_LATE if data.get("probe_version") == 2 else ROW13)
     rows = data["rows"]
     groups = phase_groups(rows)
     ages = probe.ages_x2
@@ -180,21 +201,26 @@ def summarize(data, probe=ROW13):
                                **paired(groups.get((visit, True, age, phase, half), []),
                                         groups.get((visit, False, age, phase, half), []))))
     age_deltas = []
-    for visit, visible, phase, half in product(range(VISITS), (False, True), range(3), (0, 1)):
-        early, late = (groups.get((visit, visible, age, phase, half), []) for age in ages)
-        age_deltas.append(dict(visit=visit, visible=visible, phase=phase, half=half,
-                               signed={k: span(a[k] - b[k] for a, b in product(late, early)) for k in METRICS}))
+    for earlier, later in combinations(ages, 2):
+        for visit, visible, phase, half in product(range(VISITS), (False, True), range(3), (0, 1)):
+            early, late = (groups.get((visit, visible, age, phase, half), []) for age in (earlier, later))
+            age_labels = dict(early_age_x2=earlier, late_age_x2=later) if len(ages) > 2 else {}
+            age_deltas.append(dict(visit=visit, visible=visible, phase=phase, half=half, **age_labels,
+                                   signed={k: span(a[k] - b[k] for a, b in product(late, early)) for k in METRICS}))
     return dict(functional_issues=check(data, probe),
                 phase_mismatches=sum(r["target_launch_cycle"] != r["launch_cycle"] for r in rows),
                 focus_samples=len(focus(rows)), absolute=absolute, half1_minus_half0=halves,
                 visible_minus_closed=visibility, late_minus_early=age_deltas)
 
 
-def compare(candidate, reference, probe):
+def compare(candidate, reference, probe, reference_probe=None):
     """Compare actual age intersections at each reciprocal visit and launch phase."""
-    for data in (candidate, reference):
-        if problems := check(data, probe):
+    for data, profile in ((candidate, probe), (reference, reference_probe or probe)):
+        if problems := check(data, profile):
             raise ValueError(f"Cannot compare invalid packets: {problems[0]}")
+    if (probe.version == 2 or (reference_probe and reference_probe.version == 2)) and (
+            candidate["code"], candidate["origin"]) != (reference["code"], reference["origin"]):
+        raise ValueError("The opcode body and scanout origin must match")
     left, right = (phase_groups(data["rows"]) for data in (candidate, reference))
     result = []
     for visit, visible, age, phase, half in product(range(VISITS), (False, True), probe.ages_x4, range(3), (0, 1)):
@@ -218,16 +244,19 @@ def main():
     parser.add_argument("packet", type=Path)
     parser.add_argument("--json", type=Path)
     parser.add_argument("--summary", action="store_true")
-    parser.add_argument("--check-phase", action="store_true", help="require both ages and all phase pairs")
+    parser.add_argument("--check-phase", action="store_true", help="require each requested age and all phase pairs")
     parser.add_argument("--row48", action="store_true", help="decode the four-repeat row 48 fixture")
     parser.add_argument("--reference", type=Path, help="report signed differences from this packet")
     args = parser.parse_args()
     try:
-        probe = ROW48 if args.row48 else ROW13
-        data = decode(args.packet.read_bytes(), probe)
+        raw = args.packet.read_bytes()
+        probe = ROW48 if args.row48 else packet_probe(raw)
+        data = decode(raw, probe)
         result = summarize(data, probe)
         if args.reference:
-            result["candidate_minus_reference"] = compare(data, decode(args.reference.read_bytes(), probe), probe)
+            raw_reference = args.reference.read_bytes()
+            profile = packet_probe(raw_reference)
+            result["candidate_minus_reference"] = compare(data, decode(raw_reference, profile), probe, profile)
         errors = result["functional_issues"]
         if args.check_phase and not errors and (
                 result["phase_mismatches"] or any(not r["pairs"] for k in
