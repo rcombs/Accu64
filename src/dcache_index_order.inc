@@ -215,7 +215,7 @@ static void seed_bank(volatile struct bank *b, unsigned bank)
     b->distinct = OTHER_WORD;
 }
 
-static unsigned verify_bank(volatile struct bank *b, unsigned bank, unsigned layout, unsigned count)
+static unsigned verify_bank(volatile const struct bank *b, unsigned bank, unsigned layout, unsigned count)
 {
     unsigned errors = b->distinct != OTHER_WORD;
     for (unsigned i = 0; i < GUARDS; ++i) {
@@ -301,6 +301,7 @@ static unsigned measure(volatile struct trial *r, unsigned video, unsigned phase
 #ifndef ACCU64_INDEX_ROWS
 #include "dcache_index_pair.inc"
 #include "dcache_index_rsp.inc"
+#include "dcache_index_rsp_cuts.inc"
 #include "dcache_index_order_phase.inc"
 #endif
 
@@ -317,6 +318,10 @@ static void test(struct accu_result *result)
     }
     if (accu_memory_map_argument() == ACCU_INDEX_ORDER_PHASE) {
         test_index_order_phase(result);
+        return;
+    }
+    if (accu_memory_map_argument() == ACCU_INDEX_RSP_CUTS) {
+        test_index_rsp_cuts(result);
         return;
     }
 #endif

@@ -71,9 +71,7 @@ static void prepare_rsp_read(volatile struct index_rsp_trial *r)
     sync_bus();
 }
 
-/* Clocking visits use the same RSP program under STATUS/MI polling.
- * These visits have no concurrent CACHE sweep. */
-static bool clock_rsp_read(volatile struct index_rsp_trial *r)
+static bool wait_index_rsp_edge(volatile struct trace *t)
 {
     if (!wait_line(INDEX_RSP_LINE - 2))
         return false;
@@ -83,17 +81,24 @@ static bool clock_rsp_read(volatile struct index_rsp_trial *r)
         const uint32_t before = TICKS_READ();
         const uint32_t line = vi[4];
         if ((line & 0x3fe) == INDEX_RSP_LINE) {
-            r->trace.cpu.edge_lo = last;
-            r->trace.cpu.edge_hi = TICKS_READ();
-            r->trace.cpu.previous_line = INDEX_RSP_LINE - 2;
-            r->trace.cpu.current_line = line;
-            break;
+            t->edge_lo = last;
+            t->edge_hi = TICKS_READ();
+            t->previous_line = INDEX_RSP_LINE - 2;
+            t->current_line = line;
+            return true;
         }
         if (before - begin > TICKS_FROM_MS(4))
             return false;
         last = before;
     }
+}
 
+/* Clocking visits use the same RSP program under STATUS/MI polling.
+ * These visits have no concurrent CACHE sweep. */
+static bool clock_rsp_read(volatile struct index_rsp_trial *r)
+{
+    if (!wait_index_rsp_edge(&r->trace.cpu))
+        return false;
     r->trace.release.lo = TICKS_READ();
     index_sp[4] = INDEX_RSP_RELEASE;
     sync_bus();
@@ -161,9 +166,8 @@ static unsigned read_rsp_result(volatile struct index_rsp_trial *r, bool sweep)
            r->copied[1] == neighbor(0, r->index, 1) && !r->guard_errors ? 0 : BAD_RSP_DATA;
 }
 
-static unsigned measure_index_rsp(volatile struct index_rsp_trial *r)
+static bool setup_index_rsp(volatile struct index_rsp_trial *r, bool sweep)
 {
-    const bool sweep = r->mode != INDEX_RSP_CLOCK;
     volatile struct bank *const backing = UncachedAddr(&bank_low);
     data_cache_hit_writeback_invalidate(bank_low.line, CACHE_BYTES);
     seed_bank(backing, 0);
@@ -180,8 +184,17 @@ static unsigned measure_index_rsp(volatile struct index_rsp_trial *r)
     prepare_rsp_read(r);
     r->before = devices();
     r->mi_before = *index_mi;
-    if (!quiet(r->before, BLANK) || (r->mi_before & 1))
+    return quiet(r->before, BLANK) && !(r->mi_before & 1);
+}
+
+static unsigned measure_index_rsp(volatile struct index_rsp_trial *r)
+{
+    const bool sweep = r->mode != INDEX_RSP_CLOCK;
+    if (!setup_index_rsp(r, sweep))
         return BAD_DEVICE;
+    volatile const struct bank *const backing = UncachedAddr(&bank_low);
+    volatile uint32_t *const p = UncachedAddr(plan);
+    volatile struct config *const c = UncachedAddr(&config);
     if (sweep) {
         if (accu_dcache_index_rsp_work(p, &r->trace.cpu, c))
             return BAD_PHASE;
