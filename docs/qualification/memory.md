@@ -1947,6 +1947,60 @@ and `72d33f9b040fccdb763e6976bf7ab37647a1944fbb1fa158436a4f490bc9e21d`.
 [Fixture and decoder](../memory.md#first-cached-access-after-the-beam-bracket)
 
 
+##### First-access refresh and vertical windows
+
+Cartridge `3dd9542ed351bdfb87033bcdf1de3495fc3a3e81edd8667bd9c747fe0526c8f0`
+passed all 240 version 12 arms on both direct SummerCart64 NTSC cold
+boots with Expansion Pak. Each boot also passed the 96 version 11 and
+48 version 10 holdout arms. The original version 10 first SW took
+64–65 Count cold and 2 resident. Version 11's early Cause LW/SW
+took 31 and 32–33 Count. Version 12 fixes its cached demand at a
+separate +3040 Count deadline measured from the line-102 closing stamp.
+
+| V_START | RI refresh | Predecessor +2928 | +2952 | +2976 | +3000 | +3024 |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Closed | Enabled | 21–22 | 21–62 | 35–45 | 21–22 | 21–22 |
+| Closed | Paused | 23 | 23–26 | 23 | 23 | 23 |
+| Passing | Enabled | 21–22 | 21–22 | 60–64 | 35–39 | 21 |
+| Passing | Paused | 22 | 22–41 | 22 | 22 | 22 |
+
+The table pools raw uncached predecessor durations in CP0 Count over
+both page placements, both demand opcodes, and the two reciprocal visits
+on each boot. Cause takes 2 Count. With both gates active, +2976 has
+projected predecessor issue ages from −4 to +35 Count around the
+line-104 transition. The combined effect is phase-sensitive. At +2952
+the longer values occur in different column combinations and are
+retained as individual rows.
+
+At +2976, refresh-enabled minus paused was +12 to +22 Count with
+V_START closed and +38 to +42 with V_START passing. The four-way
+interaction was +16 to +30 Count. The following cached demand changed
+by −1 to +1 Count in the matched refresh pairs at that opening.
+With V_START passing and refresh enabled at +2976 and +3000, the
+predecessor returned only 3–4 Count before the cached demand.
+The gate and demand apertures stay separately recorded.
+
+Both selected engines completed the exact 240-arm workload under lock
+`7152a7f45817b8db7743c574c33ecd688fa43a16755f0c372d656da5e521c413`.
+Ares takes 18 Count for every uncached predecessor. Mupen takes
+1–2. With both gates active at +2976, across all 16 same-key matches
+each, ares is −46 to −42 Count and Mupen −63 to −58 relative to
+hardware. Their single-gate contrasts are within one Count of zero.
+
+The first preflight ROM missed the opening beam transition in its
+first arm on both console boots. That arm entered the copied routine
+after warming it inside the gate. The final ROM warms before the
+gate and arms earlier on halfline 100. Its recorded paused windows
+were 4,409–4,442 Count and all restores verified. The timed
+instruction words and scheduled predecessor and demand cuts are unchanged.
+
+Raw version 12 packets have SHA-256 values
+`376d6d3c47cf3718a4993800ee4633737767c6f3cf2878178f3d54a314751b18`
+and `8c4d9942b71956319d10538d828ca4154491336166bc6960c21cb98bba10c1f2`.
+
+[Fixture and decoder](../memory.md#first-access-refresh-and-vertical-windows)
+
+
 ## Dirty victims with two intervening walker loads
 
 Two independent cold NTSC N64 boots through an EverDrive-64 X7

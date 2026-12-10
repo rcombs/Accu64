@@ -2,6 +2,24 @@
 
 [Qualification overview](../qualification.md) · [Test documentation](../development.md)
 
+## First cached access with refresh and vertical gates
+
+The scored ROM displays `8be8e6f` and has SHA-256
+`3dd9542ed351bdfb87033bcdf1de3495fc3a3e81edd8667bd9c747fe0526c8f0`.
+It uses libdragon `e356bf3f56f7` and an empty build-time exclusion list.
+The original console used direct SummerCart64, an Expansion Pak,
+four neutral ports and the isolated 4 Kbit EEPROM seed.
+
+Cold startup and warm `ALL` each reported 1,082 rows with zero failures,
+unexpected skips, or changed verdicts. Two reciprocal cold scope boots
+passed all 240 gate arms, 96 version 11 arms and 48 version 10 arms
+each. Only the cache-victim overlay differs from the baseline. The old
+copied bodies and the reused first-access instruction slots retain
+their exact bytes. Host checks ran 108 tests with three skips.
+
+[Hardware and reference timing](memory.md#first-access-refresh-and-vertical-windows)
+
+
 ## PIF read history and one-shot SI completion
 
 The scored ROM displays `82dbd9a` and has SHA-256
