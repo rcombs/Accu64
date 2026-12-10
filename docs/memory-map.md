@@ -529,8 +529,9 @@ includes the original inner MFC0 instructions and both
 following uncached NOPs. The caller times the full call
 from prewarmed cached code. Separate Count reads bracket
 VI_CURRENT through the 112-to-114 transition and after
-the call. The VI origin is `0038FA80` with NTSC 320-wide
-RGBA16 AA0. Both modes keep that geometry and differ in
+the call. The maintained two-age profile uses `0020FA80` in
+the shared arena with NTSC 320-wide RGBA16 AA0. Both modes
+keep that geometry and differ in
 H_START. SP, DPC, AI, PI and SI stay idle.
 
 A cached NOP sled places the outer opening in each of six
@@ -555,6 +556,31 @@ for the unchanged body. It grades the phase coverage separately
 from the duration observations. The four-repeat, 16-byte loop
 and the original row 13 timing tolerance remain independent.
 [Console qualification](qualification/memory-map.md#exact-48-byte-row-13-at-matched-launch-phase)
+
+
+The extended profile restores the original `0038FA80` origin
+and keeps the +596 and +666.5 Count controls. It adds the +749
+Count age at halfline 114 in both scanout states. Seven deadline
+offsets from 640 through 700 Count after the high edge stamp
+give the edge bracket several chances to intersect the exact age.
+The normal phase selector still chooses each of the six cached
+launch combinations. Both visits reverse the same complete sweep.
+The profile checks that the SDK heap ends below the historical
+framebuffer before using that address.
+
+```sh
+# USB commands: RUN 1458 00000004, then RAW 1458
+python3 tools/scope_mailbox.py select accu64.z64 row13-749.z64 1458 00000004
+python3 tools/check_ifetch_row13.py report.bin --check-phase --json decoded.json
+python3 tools/check_ifetch_row13.py native.bin --reference report.bin --json compared.json
+```
+
+The version 2 packet retains all 504 rows. The guest requires the
+exact launch phase and an intersecting measured bracket for every
+visit, scanout, age, and launch combination. Timing observations
+include the original inner Count, the independent cached outer
+Count and outer CPU cycles. The original two-age export remains
+readable. [Extended qualification](qualification/memory-map.md#row-13-at-749-count)
 
 ### Exact four-repeat row 48 at matched launch phase
 
