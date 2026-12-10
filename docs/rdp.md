@@ -2703,6 +2703,51 @@ python3 -B tools/check_rdp_second_yield.py report.bin --json decoded.json
 
 [Console qualification](qualification/graphics-scheduling.md#final-row-publication-after-a-live-second-yield-handoff)
 
+##### CPU halfword read placement and cadence
+
+Send `RUN 1510 00000001` on an NTSC console with an Expansion Pak,
+then `RAW 1510`. The profile repeats the short and large extents and
+the wrapped and linear layouts of the terminal-publication workload.
+It keeps the original commands, producer, launch VI and final image
+checks. It visits all 32 combinations in both orders.
+
+Each aperture brackets a single uncached `LHU` with raw MI reads.
+The data address is the final color pixel, an out-of-draw guard in
+the same 2 KiB row, or the same guard word at its +4 MiB alias. The
+register sham uses an OR in the same instruction slot. Both guards
+carry identical halfwords and neighbors. The ROM restores the
+same-row guard after checking it so the original color hash still
+covers the complete image.
+
+The probe runs at 384 or 1,536 Count per aperture. A terminal
+CURRENT tap follows the closing MI read at both cadences. The
+trace retains the last clear and first asserted MI bracket, the
+last active and first terminal cursor bracket, the corresponding
+pixel visibility bracket, and the separate pre-ACK and ACK stamps.
+A post-ACK fallback records the first changed color when the
+pixel still has its initial value at the IRQ aperture. Overlapping
+brackets leave the event order unresolved.
+
+The copied sampler runs at `801A8000`. It preloads all 16 of its
+I-cache lines, keeps state in registers from the launch gate
+through the final tap, and records the caller's stack address
+outside that aperture. The only sampler word that changes across
+the four reads is the sham instruction. The existing unparameterized
+profile still uses its original code addresses and packet format.
+
+The ROM checks matched openings, the offered ranges, acknowledgements,
+all rendered output and guards. For terminal CURRENT and raw MI.DP
+separately, it checks that the fast read penalties exceed the
+corresponding slow penalties and that the two fast local reads cost
+more than the fast remote guard. The decoder retains signed intervals
+over the register sham, between placements, and between cadences.
+
+```sh
+python3 -B tools/check_rdp_second_yield.py report.bin --json decoded.json
+```
+
+[Console qualification](qualification/graphics-scheduling.md#cpu-halfword-read-placement-and-cadence)
+
 #### Reciprocal scanout origin at matched CURRENT
 
 Use ID 1476 for the VI_ORIGIN contrast.
