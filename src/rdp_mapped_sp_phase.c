@@ -1128,12 +1128,232 @@ done:
     accu_exact(result, config->failed, 0);
 }
 
+/* The new observer uses fixed scratch and its own warmed assembly. The
+ * qualified parcel programs and their launches are independently retained. */
+#define RELEASE_CODE __attribute__((section(".text.accu64.after_timing.mapped_sp_release")))
+enum release_observer { BEFORE_LEN, AFTER_LEN, LATE_SIGNAL, FIRST_BUSY, RELEASE_OBSERVERS };
+enum release_traffic { RELEASE_DRY, RELEASE_DMA, RELEASE_TRAFFIC };
+enum {
+    RELEASE_MAGIC = 0x4d535236, RELEASE_PHASES = 32,
+    RELEASE_ARMS = RELEASE_PHASES * RELEASE_TRAFFIC * RELEASE_OBSERVERS,
+    RELEASE_ROWS = VISITS * RELEASE_ARMS,
+    RELEASE_SIGNALS = PARCEL_SIGNALS | SP_STATUS_SIG2,
+    RELEASE_WORK_OFFSET = ACCU_mapped_sp_packet_BYTES - 128,
+};
+struct release_plan {
+    uint32_t end_due, end, release_due, phase, busy;
+};
+struct release_samples {
+    struct stamp end;
+    uint32_t open, next, close;
+    struct sample previous, first;
+    uint32_t polls;
+    struct sample beam;
+    uint32_t end_next;
+};
+struct release_work {
+    struct release_plan plan;
+    struct release_samples samples;
+};
+struct release_trial {
+    struct trial base;
+    uint32_t phase, release_next, polls, mi_mask, entry_cause;
+    struct sample previous_poll;
+    uint32_t end_next;
+};
+struct release_report {
+    struct report_header header;
+    struct release_trial row[RELEASE_ROWS];
+};
+_Static_assert(sizeof(struct release_plan) == 20 && sizeof(struct release_samples) == 64 &&
+               offsetof(struct release_samples, first) == 32 &&
+               offsetof(struct release_samples, beam) == 48 && offsetof(struct release_samples, end_next) == 60, "Release scheduler ABI");
+_Static_assert(sizeof(struct release_trial) == 244 && sizeof(struct release_report) <= RELEASE_WORK_OFFSET &&
+               sizeof(struct release_work) <= ACCU_mapped_sp_packet_BYTES - RELEASE_WORK_OFFSET,
+               "Release profile packet and fixed work fit without overlap");
+
+extern const uint32_t accu_mapped_release_rsp[], accu_mapped_release_rsp_end[];
+extern const uint32_t accu_mapped_release_rsp_dma[], accu_mapped_release_rsp_dry[];
+extern void accu_mapped_release_schedule(const struct release_plan *, struct release_samples *);
+
+RELEASE_CODE static void restore_release_signals(void)
+{
+    *sp_status = (parcel_saved_mask & SP_STATUS_SIG0 ? SP_WSTATUS_SET_SIG0 : SP_WSTATUS_CLEAR_SIG0) |
+                 (parcel_saved_mask & SP_STATUS_SIG1 ? SP_WSTATUS_SET_SIG1 : SP_WSTATUS_CLEAR_SIG1) |
+                 (parcel_saved_mask & SP_STATUS_SIG2 ? SP_WSTATUS_SET_SIG2 : SP_WSTATUS_CLEAR_SIG2);
+    dma_barrier();
+}
+
+RELEASE_CODE static unsigned measure_release(struct release_trial *row, const struct report_header *p,
+                                               volatile const uint32_t *commands, volatile const uint32_t *ram)
+{
+    struct trial *const r = &row->base;
+    const bool dma = r->mode == RELEASE_DMA;
+    const bool busy = r->observer == FIRST_BUSY;
+    if (!stage(r, p->source, 1) || ai[1] || (ai[3] & 0xc0000000u) ||
+        ((*pi | *si) & 3) || (*mi_interrupt & (MI_SP | MI_DP)) ||
+        (dpc[DPC_STATUS] & DPC_BUSY))
+        return BAD_SETUP;
+
+    *sp_status = SP_WSTATUS_CLEAR_INTR_BREAK | SP_WSTATUS_CLEAR_SIG0 | SP_WSTATUS_CLEAR_SIG1 |
+                 SP_WSTATUS_CLEAR_SIG2;
+    dmem[RSP_STARTUP_INPUT / 4 + 2] = SP_WSTATUS_SET_SIG0 |
+        (r->observer == BEFORE_LEN ? SP_WSTATUS_SET_INTR : 0);
+    dmem[RSP_STARTUP_INPUT / 4 + 3] = SP_WSTATUS_SET_SIG1 |
+        (r->observer == AFTER_LEN ? SP_WSTATUS_SET_INTR : 0);
+    dmem[RSP_STARTUP_INPUT / 4 + 4] = SP_WSTATUS_SET_SIG2 |
+        (r->observer == LATE_SIGNAL ? SP_WSTATUS_SET_INTR : 0);
+    const uint32_t *const slot = dma ? accu_mapped_release_rsp_dma : accu_mapped_release_rsp_dry;
+    dmem[RSP_STARTUP_INPUT / 4 + 5] = RSP_STARTUP_IMEM + 4 * (slot - accu_mapped_release_rsp);
+    dma_barrier();
+    r->sp_pre[3] = *sp_status;
+    row->mi_mask = *mi_mask;
+    row->entry_cause = C0_CAUSE();
+    if (row->mi_mask != MI_SP || (row->entry_cause & CAUSE_IP2) ||
+        (r->sp_pre[3] & (SP_LOW | RELEASE_SIGNALS | SP_STATUS_INTERRUPT_ON_BREAK)) != SP_STATUS_HALTED)
+        return BAD_SETUP;
+
+    dpc[DPC_START] = p->start;
+    dma_barrier();
+    inflight = true;
+    if (!beam_edge(r))
+        return BAD_BEAM;
+    const uint32_t launch = r->edge.count.hi + LAUNCH;
+    struct release_work *const work = (void *)(ACCU_SCRATCH(mapped_sp_packet) + RELEASE_WORK_OFFSET);
+    const uint32_t end_due = (launch + PARCEL_PHASE + 15) & ~15u;
+    const uint32_t release_due = end_due - PARCEL_PHASE + row->phase / 2;
+    work->plan = (struct release_plan){end_due, p->prefix_end, release_due, row->phase, busy};
+    accu_mapped_release_schedule(&work->plan, &work->samples);
+    const struct release_samples *const s = &work->samples;
+    r->first_end = (struct sample){s->end, p->prefix_end};
+    r->release = (struct sample){{s->open, s->close}, SP_WSTATUS_CLEAR_HALT};
+    row->release_next = s->next;
+    row->end_next = s->end_next;
+    row->previous_poll = s->previous;
+    r->tap = s->first;
+    row->polls = s->polls;
+    r->after_beam = s->beam;
+    while ((int32_t)(TICKS_READ() - (launch + FOLLOWUP)) < 0) {}
+
+    unsigned failed = 0;
+    if (!finish_dp(r, p->final_end))
+        failed |= BAD_DP;
+    if (!wait_sp(true)) {
+        failed |= BAD_SP;
+    } else {
+        snapshot_sp(r);
+        if ((r->sp_terminal[3] & (RELEASE_SIGNALS | SP_LOW | SP_STATUS_INTERRUPT_ON_BREAK)) !=
+                    (RELEASE_SIGNALS | SP_INTERRUPTED) ||
+            r->sp_terminal[4] || !!(r->mi_before_sp_ack & MI_SP) != !busy ||
+            (r->mi_after_sp_ack & MI_SP) ||
+            r->sp_terminal[0] != (dma ? RSP_STARTUP_DATA + RDP_MAPPED_READ_BYTES : r->sp_pre[0]) ||
+            r->sp_terminal[1] != (dma ? p->source + RDP_MAPPED_READ_BYTES : r->sp_pre[1]) ||
+            r->sp_terminal[2] != 0xff8)
+            failed |= BAD_SP;
+    }
+    if ((r->after_beam.value & 0x3feu) != HALF_LINE || vi[9] != r->horizontal)
+        failed |= BAD_BEAM;
+    const unsigned half = row->release_next - r->release.count.lo;
+    const unsigned actual = (2 * r->release.count.lo + half) & (RELEASE_PHASES - 1);
+    if (half > 1 || actual != row->phase ||
+        r->release.count.lo != release_due || r->first_end.count.lo != end_due ||
+        row->end_next != r->first_end.count.lo ||
+        r->append.count.lo - r->edge.count.lo >= 4096 ||
+        r->release.count.hi - r->release.count.lo > 64 ||
+        r->tap.count.lo - r->release.count.lo > MARKER_LIMIT + 32 || !row->polls)
+        failed |= BAD_CLOCK;
+    const uint32_t mask = busy ? SP_STATUS_DMA_BUSY : CAUSE_IP2;
+    if ((row->previous_poll.value & mask) || !!(r->tap.value & mask) != (!busy || dma))
+        failed |= busy ? BAD_SP_PHASE : BAD_MARKER;
+    if (busy && !dma && r->tap.count.hi - r->release.count.lo < MARKER_LIMIT)
+        failed |= BAD_SP_PHASE;
+    if (r->current_before_append < p->start || r->current_before_append > p->prefix_end ||
+        (r->current_before_append & 7))
+        failed |= BAD_PREFIX;
+    return failed | check_payload(r, commands, ram, dma);
+}
+
+RELEASE_CODE static void test_release_phase(struct accu_result *result)
+{
+    if (get_tv_type() != TV_NTSC) {
+        accu_skip(result, ACCU_SKIP_TARGETED);
+        return;
+    }
+    if (!accu_rdp_claim(result) || !accu_overlap_sp_claim(result))
+        return;
+    accu_probe_save_video();
+    accu_on_cleanup(restore_release_signals);
+    accu_on_cleanup(restore);
+    parcel_saved_mask = *mi_mask | (*sp_status & RELEASE_SIGNALS);
+    if (!accu_rsp_dma_work_prepare(accu_mapped_release_rsp, accu_mapped_release_rsp_end - accu_mapped_release_rsp)) {
+        accu_exact(result, BAD_SETUP, 0);
+        return;
+    }
+    C0_WRITE_STATUS((C0_STATUS() & ~0xff01u) | CAUSE_IP2);
+    accu_on_cleanup(restore_parcel_mask);
+    *mi_mask = 0x556; /* Only SP propagates to IP2. */
+    dma_barrier();
+
+    struct release_report *const report = (void *)ACCU_SCRATCH(mapped_sp_packet);
+    struct report_header *const p = &report->header;
+    accu_probe_clear_buffers(report, sizeof *report);
+    const uint32_t *list, *source;
+    prepare_prefix(p, &list, &source);
+    volatile const uint32_t *const commands = UncachedAddr(list), *const ram = UncachedAddr(source);
+    p->magic = RELEASE_MAGIC;
+    p->version = 1;
+    dpc[DPC_START] = p->prefix_end;
+    dpc[DPC_END] = final_end;
+    dma_barrier();
+    inflight = true;
+    if (!accu_rdp_wait_dp()) {
+        p->failed = BAD_DP;
+        goto done;
+    }
+    *mi_mode = CLEAR_DP;
+    dma_barrier();
+    inflight = false;
+
+    if (!video_mode(p->origin, 0)) {
+        p->failed = BAD_BEAM;
+        goto done;
+    }
+    for (unsigned visit = 0; visit < VISITS; ++visit) {
+        for (unsigned i = 0; i < RELEASE_ARMS; ++i) {
+            const unsigned index = visit ? RELEASE_ARMS - 1 - i : i;
+            struct release_trial *const row = &report->row[p->rows++];
+            struct trial *const r = &row->base;
+            r->sequence = p->rows;
+            r->visit = visit;
+            r->mode = index / RELEASE_OBSERVERS % RELEASE_TRAFFIC;
+            r->observer = index % RELEASE_OBSERVERS;
+            r->end_phase = PARCEL_PHASE;
+            row->phase = index / (RELEASE_TRAFFIC * RELEASE_OBSERVERS);
+            r->failed = measure_release(row, p, commands, ram);
+            p->failed |= r->failed;
+            p->complete += !r->failed;
+            if (r->failed & (BAD_SETUP | BAD_BEAM | BAD_DP | BAD_SP))
+                goto done;
+        }
+    }
+
+done:
+    p->ready = 1;
+    const size_t bytes = offsetof(struct release_report, row) + p->rows * sizeof report->row[0];
+    data_cache_hit_writeback(report, bytes);
+    accu_probe_capture(ACCU_RDP_MAPPED_SP_PHASE, report, bytes);
+    accu_exact(result, p->failed, 0);
+}
+
 bool accu_mapped_sp_parcels;
 
 PARCEL_CODE static void run_profile(struct accu_result *result)
 {
-    const bool late = accu_memory_map_argument() == ACCU_MAPPED_SP_LATE_PARCELS;
-    if (late || accu_mapped_sp_parcels)
+    const uint32_t profile = accu_memory_map_argument();
+    const bool late = profile == ACCU_MAPPED_SP_LATE_PARCELS;
+    if (profile == ACCU_MAPPED_SP_RELEASE_PHASE)
+        test_release_phase(result);
+    else if (late || accu_mapped_sp_parcels)
         test_parcels(result, late);
     else
         test(result);
