@@ -2941,6 +2941,37 @@ terminal CURRENT and raw MI.DP, including the terminal-to-interrupt tail.
 python3 tools/check_rdp_pending_wrap.py conflict.bin --cache-control disjoint.bin --summary
 ```
 
+#### Alternating snapshot targets at the same cadence
+
+These #1431 scopes use one fixed observer at the same address.
+The two fixed controls execute the same XOR instruction with a
+zero immediate. The alternating scopes use one immediate that
+switches between `802670D0` and `802670E0` after each snapshot
+store. The source stays at `802690D0`, with the 256-Count slot
+and existing event-recording pauses in every schedule.
+
+| USB command | Snapshot schedule |
+| --- | --- |
+| `RUN 1431 00000020` | Fixed conflict |
+| `RUN 1431 00000024` | Fixed disjoint |
+| `RUN 1431 00000028` | Alternating, conflict first |
+| `RUN 1431 0000002C` | Alternating, disjoint first |
+
+Send `RAW 1431` after each run. The version 5 packet retains the
+release, successor, terminal CURRENT and raw MI.DP brackets.
+It also keeps the two last MI tags and backing words, the store
+count and the next target. The decoder derives the store count
+per target from the schedule and checks it against the recorded
+poll count and final target. Compare independent cold boots in
+reciprocal order.
+
+```sh
+python3 tools/check_rdp_pending_wrap.py conflict-first.bin --summary \
+  --cadence-control fixed-disjoint.bin --cadence-control fixed-conflict.bin
+```
+
+[Cold console and passive refill measurements](qualification/rdp-commands.md#alternating-snapshot-targets)
+
 The ROM checks the command addresses and hashes, offered register
 values and Count apertures, and the matching pre-release state.
 Both GCLK readbacks are eligible at the cut. The ROM checks each

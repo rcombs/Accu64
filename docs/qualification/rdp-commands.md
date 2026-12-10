@@ -96,6 +96,63 @@ apertures, with the difference accruing before successor entry.
 An independent scoped boot of main passed #1431 and #1511.
 The candidate preserves the ordinary observer bytes and timing bounds.
 
+### Alternating snapshot targets
+
+Two independent direct SummerCart64 cold boots of ROM
+`6fba4e77ce1fef1571a2c1b4c6b2bcfa7438a249efd532da2c15a5cfd6e05b03`
+completed all 80 numbered visits each with an NTSC Expansion Pak
+console, libdragon `e356bf3f56f7`, and four neutral ports.
+The second boot reversed the four schedule runs. The copied
+observer, snapshot addresses, RDP commands, and stack
+`807F9300` are fixed across schedules. Maximum poll lateness
+was five Count for the alternating and disjoint schedules,
+and 12 for fixed conflict.
+
+These are signed Count intervals against the matched fixed
+disjoint live-linear visits from the same boots.
+
+| Snapshot schedule | Successor CURRENT | Terminal CURRENT | Raw MI.DP |
+| --- | ---: | ---: | ---: |
+| Fixed conflict | +73,138…+75,088 | +76,724…+78,159 | +77,235…+79,179 |
+| Alternating, conflict first | +40,627…+42,062 | +42,419…+43,604 | +42,675…+44,111 |
+| Alternating, disjoint first | +40,886…+42,065 | +42,675…+43,600 | +42,931…+44,110 |
+
+Three live-linear visits share a release aperture across all
+four schedules and match the launch state, commands and final
+surfaces. Their alternating successor delay is 55–58% of the
+fixed-conflict delay. Five of seven eligible comparisons
+between the alternating orders include zero at successor entry.
+The other two have opposite signs. The alternating-versus-disjoint
+terminal-to-IRQ contrasts all include zero.
+
+Selected ares `e9253a6` under lock `6515ba671133` completes
+all 80 arms with default SI timing. Every live-linear successor
+contrast includes zero. Its first visit reaches the successor
+near +670,600 Count in all four schedules. A passive observer
+reproduces the four native packets byte for byte and gives
+these counts while DPC has unread bytes.
+
+| Snapshot schedule | Write-allocates at the conflict target | Dirty evictions by the source load |
+| --- | ---: | ---: |
+| Fixed conflict | 22,987 | 22,972 |
+| Fixed disjoint | 0 | 0 |
+| Alternating, conflict first | 11,493 | 11,492 |
+| Alternating, disjoint first | 11,492 | 11,480 |
+
+The detached refill-to-raster timing trial also completes all
+80 arms. Its matched live-linear successor contrast is
++35,248…+35,920 Count for fixed conflict and +17,073…+17,744
+for alternation. The four-way release matches give 48–50% of
+its fixed-conflict delay for the alternating schedules.
+
+The hardware records the store schedule and tagged words.
+The refill and eviction counts are observations of the native
+cache implementation. The archive under the ROM hash retains
+the original packets, signed intervals, layout proof and native
+build receipts.
+
+[Fixture and decoder](../rdp.md#alternating-snapshot-targets-at-the-same-cadence)
+
 ### Early old-range timing calibration
 
 The archived direct-console #1431 replay from main `f253ef8`
