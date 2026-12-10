@@ -7,10 +7,12 @@ Emulator comparisons identify the ROM they used.
 
 ## Full-suite landing checks
 
-Before landing a change, compare the full default suite on current main
-and on the rebased candidate. Use the same original console and setup
-for both ROMs, and compare every verdict by test ID. Keep the ROM hashes,
-complete USB transcripts, and comparison with the run record.
+Before landing a change, run the full default suite on original hardware
+with the rebased candidate. You can skip rerunning the current `main` ROM
+if the candidate has no failures or unexpected skips. Otherwise, run the
+full default suite on current `main` using the same console and setup, and
+compare every verdict by test ID. Keep the ROM hashes and complete USB
+transcripts with the run record, along with any baseline comparison.
 [Console run checks](development.md#check-a-console-run) ·
 [Integrated ROM records](qualification/landing.md)
 

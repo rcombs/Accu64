@@ -260,6 +260,9 @@ the batch.
 Before landing, the rebased candidate must pass a warm `ALL` rerun of the
 full default suite on original hardware. Run it after the cold startup batch
 without resetting the console or changing the test selection.
+If the full-suite candidate runs have no failures or unexpected skips, you
+can skip rerunning the current `main` ROM. Otherwise, run the full default
+suite on current `main` with the same setup and compare verdicts by test ID.
 
 To check repeatability, capture the startup report, send `ALL` at least
 twice, then send `SHUFFLE 1`, `SHUFFLE 3735928559` and `SHUFFLE 1`, waiting
