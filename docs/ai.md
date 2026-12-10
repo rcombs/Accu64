@@ -149,7 +149,17 @@ Each STATUS/LEN/STATUS sample retains its raw Count bracket and
 relative timestamps. Stable FULL, BUSY, LEN and raw MI.AI show
 the active descriptor, FIFO promotion and the eventual drain.
 Active LEN must be eight-byte aligned and within 48 bytes of
-the nominal progress from #413's separately measured DAC period.
+the nominal progress. The NTSC reference uses #413's DAC period of
+about 1,465.5 Count per stereo frame. The PAL model uses the
+1,437.06 Count per frame observed in #416 (word `0x059D0F79`) on build
+`a3defe1`. The console's faster PAL VI/AI clock predicts about
+1,436.74 Count per frame from the NTSC reference. Both estimates
+give the same nominal eight-byte LEN beats at these checkpoints.
+The PAL centers for the six active checkpoints are 968, 632, 304,
+1,056, 552 and 112 bytes. The existing 48-byte tolerance applies to
+each center. The PAL centers are modeled and await direct #420
+checkpoint captures on original hardware.
+[Clock reference](https://github.com/meauxdal/N64-Refresh-Rate-Reference/blob/main/N64_Timing_Reference.md)
 The USB trace retains signed deviations from those anchors and
 from the corresponding quiet arm. The total number of arithmetic
 operations is a separate workload witness.

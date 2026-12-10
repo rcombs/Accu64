@@ -65,6 +65,9 @@ and emulators that check them. Verify them with
 build by its short Git hash, falling back to the ROM header's CRC1 when
 Git metadata is unavailable.
 
+The EverDrive homebrew header declares region-free boot and 4 Kbit EEPROM,
+so the default EEPROM tests can run on a flashcart that honors the header.
+
 The [fixture linker script](../linker/rdram_fixtures.ld.S) reserves exactly
 1 MiB of base RDRAM at physical `0x1A0000–0x29FFFF`. Resident BSS precedes
 the arena. Static report storage follows it at `0x2A0000`, and the SDK heap
