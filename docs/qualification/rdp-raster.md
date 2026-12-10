@@ -155,6 +155,36 @@ outcomes match by ID. Both transcripts have 373 exact matches, 145
 timings in range, 284 observations, 69 documented skips and one
 expected BREAK.
 
+### Absolute blank terminal timing
+
+The version 2 packets already contain the first END write and
+terminal CURRENT brackets. With `--check-blank-terminal`, each cold
+packet passes all twelve absolute and paired width checks against
+the other cold packet. All four reciprocal visits per workload
+match the measured offer apertures and the command, texture and
+surface witnesses. The comparison retains the slower half-width
+wrap visits in the physical reference band.
+
+The detached common covered-word trial under ares lock `6515ba67`
+also matches the witnesses and offer apertures. Its raw packet is
+`c7d6dcb7ca018ad1320c4a5981957fbe419cda4e1350a0d355dadb8314883376`. These are blank
+first-END-to-terminal brackets for the wrapped arms, in Count.
+Signed intervals subtract the physical band from the trial's
+median bracket.
+
+| Workload | SC64 cold reference band | Trial median bracket | Signed residual |
+| --- | ---: | ---: | ---: |
+| Wide `0E` | 148,218–148,804 | 148,219–148,550 | −585…+332 |
+| Half-width `0E` | 99,323–106,313 | 86,012–86,342 | −20,301…−12,981 |
+| Wide `0F`, Z disabled | 148,218–148,807 | 148,219–148,549 | −588…+331 |
+| Half-width `0F`, Z disabled | 99,322–107,329 | 86,012–86,340 | −21,317…−12,982 |
+
+The trial misses the four half-width checks and four paired
+width contrasts across the two layouts. The raw DP and
+visible-minus-blank comparisons remain separate. Both widths use
+the same 27- and 29-row extents, so the paired contrast measures
+the width dependence at those row counts.
+
 ## I4 FillRect and vertical scissor bounds
 
 Two reciprocal passes used one direct SummerCart64 NTSC cold boot

@@ -1400,6 +1400,16 @@ still decode against their original references.
 The ROM scores the median visible-minus-blank interval for each
 workload and layout. It checks ownership and render witnesses on
 every visit.
+
+Add `--check-blank-terminal` with the same physical references to
+compare absolute first-END-to-terminal CURRENT for blank, Z-disabled
+`0E` and `0F`. The host comparison checks each width and the paired
+wide-minus-half-width interval for linear and wrapped offers. It
+pairs the same visit across packets using intersecting beam-relative
+START and END brackets, then reports absolute Count bands and signed
+residuals. Every visit needs a matching aperture. The two widths
+share the 27- and 29-row extents.
+
 [Opcode qualification](qualification/rdp-raster.md#shade-and-texture-across-a-pending-rdp-wrap) ·
 [Original qualification](qualification/graphics-scheduling.md#vi-scanout-across-a-pending-rdp-wrap)
 
