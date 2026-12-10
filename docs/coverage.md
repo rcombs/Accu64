@@ -162,6 +162,7 @@ until it has been run under those conditions.
 | 1511 (on demand) | [Late post-yield DPC wrap observer](rdp.md#matched-post-yield-dpc-wrap-checkpoint) | Same held, live, and empty-old command schedule with polling deferred to the successor or completion window |
 | 1513 (on demand) | [I-cache collision at a helper return](memory-map.md#i-cache-collision-at-a-helper-return) | Fixed tag collisions before warm execution, an in-line JR delay slot, relocation and explicit rewarming |
 | 1514 (on demand) | [CPU posted stores at matched DPC phases](rdp.md#cpu-posted-stores-at-matched-dpc-phases) | Reciprocal Count halves, high-range DPC and idle controls, and a scoped 1/2/4/7-store sweep with separate ordered backing reads |
+| 1516 (on demand) | [Resident RSP deadlines under CPU foreground work](rsp.md#resident-rsp-deadlines-under-cpu-foreground-work) | Cached compute, hot and conflict loads and sparse MI polling, one-read SIG0 and raw BREAK IRQ brackets, with fixed CPU and RSP code |
 
 The research regression registry covers many additional behaviors. Its cases
 include exact-engine launchers, raw archive validation, destructive or

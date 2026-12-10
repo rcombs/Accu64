@@ -1823,6 +1823,48 @@ guest measurements. The paired profiler receipt SHA-256 was
 [Console qualification](qualification/rsp-execution.md#cpu-timing-during-rsp-execution-and-dma)
 
 
+
+### Resident RSP deadlines under CPU foreground work
+
+ID 1516 runs a fixed RSP program from IMEM `0x520` with
+two 8,192-iteration scalar loops. It sets SIG0 between them and
+executes a genuine interrupt-on-BREAK at the end. Each visit
+uses one Count-bracketed tap of either SP_STATUS or raw MI.SP.
+A separate post-aperture read records terminal SP state, the
+checksum and unchanged DMA registers. The CPU then ACKs MI.SP
+and records the acknowledgement. CPU interrupt delivery remains
+disabled during the trials.
+
+The CPU starts the same warmed assembly at `0x801A8000` in
+all visits. The cached compute arm uses register adds. The hot
+and refill arms execute the same two-load block. The former alternates
+two hot indices 16 bytes apart. The latter alternates clean lines
+8 KiB apart at the same index. Both use identical data, beginning at
+`0x801B0000`. The sparse-MI arm runs the compute block with one raw
+MI read every 32 completed blocks. The raw packet retains actual block
+and poll counts and final data guards. The I-cache warm-up and register
+save precede the timed release. The loop retains its counters in
+registers and touches the stack only outside the timed interval.
+
+Each visit starts in an empty VI window, brackets half-line 192
+and stops VI before releasing HALT at one of two Count offsets.
+The visits reverse the mode, phase and sample order. The swept
+one-read apertures grab the last clear and first set observations on
+separate launches. A few release-adjacent taps bound engines that
+complete early. No SP DMA, AI DMA or RDP work is active.
+The ROM verifies CPU and RSP work, timing on apertures wholly outside
+the measured deadline bands, endpoint state and IRQ acknowledgement.
+
+Send `RUN 1516` and then `RAW 1516`. The decoder exports absolute
+Count stamps, the enclosing intervals and signed differences from
+compute for intersecting release apertures. Matching actual tap
+ages independently compares CPU progress.
+
+```sh
+python3 -B tools/check_rsp_foreground.py 1516.bin
+```
+
+
 ## Uncached CPU loads at a fixed VI line during IMEM DMA
 
 IDs 854–857 run the same VR4300 loop at visible halfline 142 and
