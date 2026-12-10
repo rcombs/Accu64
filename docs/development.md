@@ -154,7 +154,9 @@ exclusion. Start repeats the last suite.
 
 Build with `ACCU64_SKIP_TESTS='412 413'` to seed the batch exclusion list
 at boot. The controller and USB commands can change those defaults for
-the current session.
+the current session. Re-excluding a test with the controller after including
+it creates a runtime exclusion. `CONFIG SKIP` replaces the list with runtime
+exclusions.
 
 Send these commands over a supported cartridge USB debug link. Settings
 apply until reset. Send the configuration commands before starting a batch.
@@ -171,7 +173,8 @@ apply until reset. Send the configuration commands before starting a batch.
 
 Set a diagnostic to `0` to restore its default coverage. `LIST` shows the
 active catalog. Use `ALL` or `FAST` to run a batch with the current settings.
-Excluded rows appear as `SKIPPED` with reason `0x00010000`. Use A or
+Excluded rows appear as `SKIPPED` with reason `0x00010000` for build-time
+exclusions or `0x08000000` for runtime exclusions. Use A or
 `RUN <id>` to run one individually. See [emulator compatibility](emulators.md)
 for tested combinations of emulator builds, test exclusions, and loading options.
 

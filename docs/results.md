@@ -4,6 +4,12 @@
 
 A full run shows a four-second summary, followed by rotating three-second
 result pages. Startup observations retain the original boot snapshot on reruns.
+The splash and summary header show the ROM build identifier. The summary
+counts exact matches, in-range timings, and expected faults as passes.
+Failures include mismatches, out-of-range timings, unexpected faults and
+skips, configured batch exclusions, and missing observations from tests
+that are no longer pending.
+Each test counts at most once toward the pass and fail totals.
 
 - **Exact** compares the observed word with an expected word.
 - **Timing** compares a measurement with the inclusive range from original
@@ -12,9 +18,10 @@ result pages. Startup observations retain the original boot snapshot on reruns.
   range. That distance is zero within range.
 - **Observed** records a value without comparing it with a reference. The
   summary excludes `default` and `conf` skips from the missing count.
-- **Skipped** shows `default` for built-in exclusions and missing fixtures,
-  `conf` for configured batch exclusions, and `unexpected` for other skips.
-  Nonzero `conf` and `unexpected` counts appear in red.
+- **Skipped** shows `default` for expected skips, including Fast omissions,
+  runtime exclusions, and missing fixtures. It shows `conf` for build-time
+  exclusions and `error` for unexpected skips.
+  Nonzero `conf` and `error` counts appear in red.
   [Batch configuration](development.md#batch-configuration)
 
 ![Timing detail on an original N64](screenshots/console-timing.png)
@@ -112,8 +119,10 @@ word. [Memory measurement units and groups](memory.md)
 | 6 Fault | CP0 Cause | EPC | BadVAddr |
 | 7 Expected fault | CP0 Cause | EPC | BadVAddr |
 
-A skipped row with reason `0x00010000` was excluded from the full batch through
-the runtime batch configuration. An explicit single-row run can replace that result.
+A skipped row with reason `0x00010000` was excluded through the build-time
+batch configuration. Older ROMs also used that reason for runtime exclusions.
+Current ROMs use `0x08000000` for exclusions set in the menu or through
+`CONFIG SKIP`. An explicit single-row run can replace either result.
 Reason `0x00020000` marks a test omitted by Fast. Start repeats
 the selected suite. Reason `0x00040000` marks a manual
 [RDP test](rdp.md#manual-rdp-tests) or [memory-map probe](memory-map.md).
@@ -126,8 +135,8 @@ separate `ACCU64/1 ONDEMAND <id>` line after the ordinary `TEST` line.
 The text checker accepts this reason only for the declared on-demand IDs;
 a missing fixture or another setup failure is still an issue. Intended
 on-demand skips do not warn in the screen summary or count as missing
-observations. Configured batch exclusions take precedence and retain reason
-`0x00010000`.
+observations. Configured batch exclusions take precedence and retain their
+build-time or runtime reason.
 
 Reason `0x01000000` marks a startup fixture unavailable on the selected
 loader, RDRAM calibration path or video region.
@@ -140,10 +149,13 @@ batch generation until an individual test or the full suite is rerun.
 BadVAddr has architectural meaning only for the relevant exception types.
 
 The summary uses the same optical grid and CRC. Its header contains ASCII
-`AS64`, one-byte version 1, a 32-bit generation, a 16-bit total, and nine
+`AS64`, one-byte version 2, a 32-bit generation, a 16-bit total, and nine
 16-bit counts. The order is exact matches, exact differences, timing in range,
 timing outside the range, observations, skips, expected faults, unexpected
-faults, and pending. A four-byte CRC-32 follows the last count. The total equals
+faults, and pending. A 14-byte ASCII build label follows, zero-padded on the
+right. It contains `Git ` and the short revision, or `CRC ` and the eight-digit
+ROM header CRC1. A four-byte CRC-32 covers the preceding fields. Older
+version 1 summary packets omit the build label. The total equals
 the sum of the counts. The optical packet combines all skip categories in its
 skip count. The individual result pages and RDRAM export retain the skip
 reason for each row.
