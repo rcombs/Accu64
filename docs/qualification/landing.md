@@ -2,6 +2,23 @@
 
 [Qualification overview](../qualification.md) · [Test documentation](../development.md)
 
+## Startup SI reset with an addressed absent port
+
+The scored ROM displays `528d6ea` and has SHA-256
+`95057fa142f8edeabee746266625508cff7254835707e0d8a5508c077b54f0b3`.
+It uses libdragon `e356bf3f56f7` and an empty build-time exclusion list.
+Direct SummerCart64 used an NTSC Expansion Pak and the isolated 4 Kbit
+EEPROM seed.
+
+Cold startup and warm `ALL` each reported 1,082 rows with zero
+failures, unexpected skips or changed outcomes. Two independent cold
+scoped boots passed 28 visits with P4 addressed and absent. The legacy
+four-present scope passed 24 visits on a separate boot. Linked startup
+reset and EEPROM interrupt measurement code retain their original bytes
+and addresses. Host checks ran 111 tests with three skips.
+
+[Hardware and Mupen timing](si.md#late-reset-with-an-addressed-absent-port)
+
 ## Cold-run scope mailbox
 
 The scored ROM displays `5c508cd` and has SHA-256

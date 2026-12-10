@@ -1379,6 +1379,40 @@ failure after the first scoped result.
 [Controller scope](../si.md#resetidentify-preparation-before-rd64b) ·
 [EEPROM scope and decoder](../si.md#staged-read-only-4-kbit-eeprom-pairs)
 
+### Late reset with an addressed absent port
+
+Two direct SummerCart64 NTSC cold boots of scoped ROM
+`9d1434f3a6adddc2094f99e2bab3543d2a9c0fce6a0490436bc02939b8455cfd`
+passed all 28 #558 visits with P1–P3 responding and P4 absent.
+The unmodified four-present scope passed 24 visits in a separate
+cold boot. All 24 absent-P4 endpoint-observer visits saw an ordered
+first/last publication split.
+
+| Wait from WR64B IRQ | Absent P4 RD64B issue to raw MI.SI | Four present on the same build |
+| ---: | ---: | ---: |
+| 30,720 Count | 48,578–48,637 | 49,118–49,165 |
+| 49,152 Count | 48,578–48,636 | 49,067–49,165 |
+
+The signed absent-minus-present service interval at these two gaps
+was −587 to −431 Count. Both consoles returned `FF0103FF` on every
+pre-RD64B P4 header tap and `FF0183FF` in settled PIF and RDRAM.
+The signed header-tap-minus-IRQ-only service intervals were −86
+to +64 Count. The actual issue gap and direct read brackets are
+retained separately.
+
+Selected Mupen under lock
+`385f2a4d9ab0de6157d21b81d69274ae0b02cc208afb9d26428f02835e525ff3`
+was +1,861 to +1,956 Count late across the two waits and two
+hardware boots. The detached timing split gives −24 to +71 Count
+with unchanged final replies and before/after header values. Its
+IRQ-only bounds through the 16,384 wait move by at most 1 Count.
+Both native builds retain failure bit `0x20` for the endpoint
+observer and show no first/last publication split.
+
+The scoped ROMs, raw packets, signed comparisons and build receipts
+are retained under
+`Accu64Validation/runs/95057fa142f8edeabee746266625508cff7254835707e0d8a5508c077b54f0b3/`.
+
 ### CPU IRQ delivery for read-only EEPROM
 
 Two independent 30-second-off direct SummerCart64 NTSC cold boots of
