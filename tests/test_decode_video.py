@@ -37,11 +37,11 @@ def frame(data, sx=1, sy=1, px=0, py=0, *, extra_grids=()):
     return decode_video.GrayFrame(bytes(image), width, height)
 
 
-def trace_packets(raw):
+def trace_packets(raw, test_id=1505):
     chunks = [raw[i:i + 178] for i in range(0, len(raw), 178)]
     for index, chunk in enumerate(chunks):
         data = struct.pack(">4sBBHHHHI", b"AT64", 1, len(chunk), index,
-                           len(chunks), 1505, len(raw), zlib.crc32(raw)) + chunk
+                           len(chunks), test_id, len(raw), zlib.crc32(raw)) + chunk
         yield (data + struct.pack(">I", zlib.crc32(data))).ljust(200, b"\0")
 
 
@@ -164,6 +164,20 @@ class VideoDecodeTests(unittest.TestCase):
         self.assertTrue(collector.trace_report(None)[0]["complete"])
         collector.add(dict(second, payload="00" + second["payload"][2:]), 2)
         self.assertFalse(collector.trace_report(None)[0]["complete"])
+
+    def test_text_trace_preserves_partial_diagnostics(self):
+        raw = b"ACCU64/1 TRACE 1 1038 0 DIFFERENT 00002A00 00000000 00000000 0\n"
+        raw += b"ACCU64/1 TRACETRUNCATED\n"
+        collector = decode_video.Collector()
+        for chunk in trace_packets(raw, test_id=1038):
+            collector.add(decode.decode(chunk), 0)
+        with TemporaryDirectory() as directory:
+            trace, = collector.trace_report(Path(directory))
+            self.assertTrue(trace["truncated"])
+            self.assertTrue(trace["complete"])
+            output = Path(trace["file"])
+            self.assertEqual(output.suffix, ".txt")
+            self.assertEqual(output.read_bytes(), raw)
 
 
 if __name__ == "__main__":

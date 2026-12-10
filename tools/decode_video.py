@@ -134,19 +134,24 @@ class Collector:
             expected = trace["expected_pages"]
             missing = sorted(set(range(expected)) - trace["pages"].keys())
             filename = None
+            truncated = False
             if not missing:
                 raw = b"".join(bytes.fromhex(trace["pages"][page]) for page in range(expected))
+                is_text = raw.startswith(b"ACCU64/1 TRACE ")
+                truncated = is_text and raw.endswith(b"ACCU64/1 TRACETRUNCATED\n")
                 if len(raw) != size or zlib.crc32(raw) != crc:
                     self.issue(trace, "Reassembled trace checksum or byte count mismatch")
                 elif not trace["issues"] and directory is not None:
                     directory.mkdir(parents=True, exist_ok=True)
-                    filename = directory / f"trace-{test_id}-{crc:08x}.bin"
+                    suffix = "txt" if is_text else "bin"
+                    filename = directory / f"trace-{test_id}-{crc:08x}.{suffix}"
                     if filename.exists() and filename.read_bytes() != raw:
                         raise ValueError(f"Existing trace differs: {filename}")
                     filename.write_bytes(raw)
             result.append({"id": test_id, "crc32": f"{crc:08x}", "bytes": size,
                            "expected_pages": expected, "missing_pages": missing,
                            "complete": not missing and not trace["issues"],
+                           "truncated": truncated,
                            "issues": trace["issues"], "file": str(filename) if filename else None})
         return result
 
@@ -305,9 +310,12 @@ def main():
             acquired = trace["expected_pages"] - len(trace["missing_pages"])
             print(f"Trace #{trace['id']} {trace['crc32']}: {acquired}/{trace['expected_pages']} chunks",
                   file=sys.stderr)
+            if trace["truncated"]:
+                print(f"Trace #{trace['id']} filled the ROM capture buffer", file=sys.stderr)
         if not report["traces"]:
             print("No checksummed Accu64 trace chunks found", file=sys.stderr)
-        return 0 if report["traces"] and all(t["complete"] for t in report["traces"]) else 1
+        return 0 if report["traces"] and all(t["complete"] and not t["truncated"]
+                                            for t in report["traces"]) else 1
     if not report["batches"]:
         print("No checksummed Accu64 pages found; try --grid or a higher --fps", file=sys.stderr)
     # Test failures are data, not decoding failures. Missing/conflicting pages are errors.

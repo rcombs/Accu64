@@ -8,6 +8,7 @@ from struct import Struct
 
 HEADER = Struct(">38I")
 ROW = Struct(">34I")
+STATE = Struct(">4I")
 DEVICES = ("control", "h_start", "v_start", "h_sync", "leap", "sp", "dp",
            "dp_start", "dp_end", "dp_current", "ai_len", "ai_status", "pi", "si", "mi")
 BANK = 0x10000
@@ -54,18 +55,26 @@ def paired(rows):
 
 
 def decode(raw):
-    if len(raw) != HEADER.size + VISITS * CASES * ROW.size:
+    row_end = HEADER.size + VISITS * CASES * ROW.size
+    if len(raw) not in (row_end, row_end + STATE.size):
         raise ValueError("Unexpected #1505 refresh packet size")
     h = HEADER.unpack_from(raw)
-    if h[0] != 0x52524631 or h[1] not in (1, 2) or h[2] != 1:
+    if (h[0] != 0x52524631 or h[1] not in (1, 2, 3) or h[2] != 1
+            or (h[1] == 3) != (len(raw) == row_end + STATE.size)):
         raise ValueError("Unexpected #1505 refresh packet identity")
     report = dict(zip(("completed", "failure", "tv", "memory", "code"), h[3:8], strict=True))
     report["version"] = h[1]
-    report["planned_bank_per_visit"] = [0, 1] if h[1] == 2 else None
+    report["planned_bank_per_visit"] = [0, 1] if h[1] >= 2 else None
     report["before"] = dict(zip(DEVICES, h[8:23], strict=True))
     report["after"] = dict(zip(DEVICES, h[23:], strict=True))
+    if h[1] == 3:
+        parked, empty, ri_before, ri_after = STATE.unpack_from(raw, row_end)
+        report["quiet_video"] = bool(parked)
+        report["empty_ai"] = bool(empty) if parked else None
+        report["ri_before"] = ri_before
+        report["ri_after"] = ri_after
     rows = []
-    for index, words in enumerate(ROW.iter_unpack(raw[HEADER.size:])):
+    for index, words in enumerate(ROW.iter_unpack(raw[HEADER.size:row_end])):
         sequence, address, work, pause, age, hot, failure, restored = words[:8]
         if not sequence:
             continue

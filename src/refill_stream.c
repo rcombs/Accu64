@@ -517,6 +517,7 @@ struct rr_packet {
     uint32_t magic, version, ready, completed, failure, tv, memory, code;
     struct devices before, after;
     struct rr_row rows[VISITS][RR_CASES];
+    uint32_t quiet_video, empty_ai, ri_before, ri_after;
 };
 
 extern const uint32_t accu_refill_refresh_runner[RR_CODE_BYTES / 4];
@@ -525,7 +526,7 @@ typedef void rr_runner(const struct rr_plan *, volatile struct rr_sample *, cons
 _Static_assert(sizeof(struct rr_plan) == RR_PLAN_BANK + 4 && sizeof(struct rr_sample) == RR_SAMPLE_BYTES &&
                offsetof(struct rr_sample, line) == RR_LINE_CLOCKS &&
                offsetof(struct rr_sample, done) == RR_DONE, "Refresh aperture assembly layout");
-_Static_assert(sizeof(struct rr_row) == 136 && sizeof(struct rr_packet) == 23000 &&
+_Static_assert(sizeof(struct rr_row) == 136 && sizeof(struct rr_packet) == 23016 &&
                sizeof(struct rr_packet) <= ACCU_probe_packet_BYTES, "Refresh aperture packet");
 _Static_assert(RR_CODE_BYTES == STREAM_RUNNER_BYTES + STREAM_CODE_BYTES, "Refresh runner reuses both code slots");
 
@@ -676,7 +677,7 @@ static RR_AFTER void rr_scope(struct accu_result *result, const uint32_t *arena)
     data_cache_hit_writeback_invalidate(packet, sizeof *packet);
     volatile struct rr_packet *const p = UncachedAddr(packet);
     p->magic = RR_MAGIC;
-    p->version = 2;
+    p->version = 3;
     p->tv = get_tv_type();
     const bool calibrated = p->tv == TV_NTSC;
     /* Keep the physical line period used by the launch-age targets. VI
@@ -711,9 +712,11 @@ static RR_AFTER void rr_scope(struct accu_result *result, const uint32_t *arena)
     video[7] = hsync;
     video[8] = hsync << 16 | hsync;
     fence();
-    const bool parked = accu_probe_quiet_video() && accu_ai_finish_empty();
+    p->quiet_video = accu_probe_quiet_video();
+    p->empty_ai = p->quiet_video && accu_ai_finish_empty();
     p->before = snapshot();
-    if (!parked || !rr_quiet(&p->before, hsync) || !(*ri & RR_ENABLE))
+    p->ri_before = *ri;
+    if (!p->quiet_video || !p->empty_ai || !rr_quiet(&p->before, hsync) || !(p->ri_before & RR_ENABLE))
         p->failure |= RR_BAD_STATE;
     if (!p->failure) {
         for (unsigned visit = 0; visit < VISITS; ++visit) {
@@ -727,9 +730,10 @@ static RR_AFTER void rr_scope(struct accu_result *result, const uint32_t *arena)
         }
     }
     p->after = snapshot();
+    p->ri_after = *ri;
     if (!rr_quiet(&p->after, hsync) || p->before.dp_start != p->after.dp_start ||
         p->before.dp_end != p->after.dp_end || p->before.dp_current != p->after.dp_current ||
-        !(*ri & RR_ENABLE))
+        !(p->ri_after & RR_ENABLE))
         p->failure |= RR_BAD_STATE;
     for (unsigned i = 0x7b0 / 4; i < 0x830 / 4; ++i)
         if (uncached[i] != tag(i))

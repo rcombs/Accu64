@@ -108,7 +108,7 @@ static struct {
     const uint8_t *data;
     uint32_t crc, generation;
     uint16_t bytes, id, chunks, screen;
-    bool playing;
+    bool playing, edge;
 } trace_view;
 enum test_set { TEST_SET_DEFAULT, TEST_SET_FAST, TEST_SET_COUNT };
 static enum test_set selected_set;
@@ -431,6 +431,76 @@ struct text_chunk {
     char bytes[TEXT_CHUNK_BYTES];
     size_t used;
 };
+
+typedef void (*trace_emitter)(unsigned, struct text_chunk *, rdp_vi_text_line);
+
+static trace_emitter calibration_text(unsigned id)
+{
+    if (id == RDP_VI_RETRACE)
+        return accu_rdp_vi_emit;
+    if (id == DMEM_BW_MAX_ID)
+        return accu_dmem_bw_emit;
+    if (id == RSP_DMA_512_ID)
+        return accu_rdp_end_extensions_emit;
+    if (id >= REUSE_FIRST && id <= REUSE_LAST)
+        return accu_reuse_emit;
+    return NULL;
+}
+
+static bool has_calibration_trace(unsigned id)
+{
+    return id == AI_CONTINUITY_ID || id == ACCU_REFILL_STREAM || calibration_text(id);
+}
+
+struct optical_text_chunk {
+    struct text_chunk chunk;
+    bool truncated;
+};
+
+static const char trace_truncated[] = "ACCU64/1 TRACETRUNCATED\n";
+_Static_assert(ACCU_probe_packet_BYTES >= UINT16_MAX, "Optical text capture storage");
+
+static void optical_text_line(struct text_chunk *chunk, const char *format, ...)
+    __attribute__((format(printf, 2, 3)));
+
+static void optical_text_line(struct text_chunk *chunk, const char *format, ...)
+{
+    struct optical_text_chunk *const trace = (void *)chunk;
+    if (trace->truncated)
+        return;
+    char *const bytes = (char *)ACCU_SCRATCH(probe_packet);
+    const size_t remaining = UINT16_MAX - sizeof trace_truncated - chunk->used;
+    va_list arguments;
+    va_start(arguments, format);
+    const int length = vsnprintf(bytes + chunk->used, remaining, format, arguments);
+    va_end(arguments);
+    if (length < 0 || (size_t)length >= remaining)
+        trace->truncated = true;
+    else
+        chunk->used += length;
+}
+
+static __attribute__((noinline)) const void *capture_calibration_text(const struct accu_row *row,
+                                                                      bool edge, size_t *bytes)
+{
+    const unsigned id = row->test->id;
+    trace_emitter emit = calibration_text(id);
+    struct optical_text_chunk trace = {0};
+    struct text_chunk *const chunk = &trace.chunk;
+    const struct accu_result *r = &row->result;
+    optical_text_line(chunk, "ACCU64/1 TRACE 1 %u %u %s %08" PRIx32 " %08" PRIx32 " %08" PRIx32 " %u\n",
+                      id, (unsigned)get_tv_type(), accu_kind_name(r->kind),
+                      (uint32_t)r->value, (uint32_t)r->lower, (uint32_t)r->upper, (unsigned)edge);
+    if (emit && r->kind != ACCU_SKIPPED && r->kind != ACCU_PENDING)
+        emit(id, chunk, optical_text_line);
+    char *const data = (char *)ACCU_SCRATCH(probe_packet);
+    if (trace.truncated) {
+        memcpy(data + chunk->used, trace_truncated, sizeof trace_truncated - 1);
+        chunk->used += sizeof trace_truncated - 1;
+    }
+    *bytes = chunk->used;
+    return data;
+}
 
 static void flush_text(struct text_chunk *chunk)
 {
@@ -857,9 +927,8 @@ static unsigned trace_screen_count(void)
 static void draw_trace(surface_t *screen, const struct screen_style *style)
 {
     char title[37];
-    const bool edge = trace_view.data[0] == 'R' && trace_view.data[1] == 'R';
     snprintf(title, sizeof title, "Trace %u %s  %u/%u", trace_view.id,
-             edge ? "edge" : "", trace_view.screen + 1, trace_screen_count());
+             trace_view.edge ? "edge" : "", trace_view.screen + 1, trace_screen_count());
     draw_text(screen, style, 10, 4, style->value, title);
     const unsigned first = trace_view.screen * TRACE_GRIDS;
     for (unsigned slot = 0; slot < TRACE_GRIDS && first + slot < trace_view.chunks; ++slot) {
@@ -1184,7 +1253,7 @@ static void render(surface_t *screen)
     }
     const unsigned id = rows[selected].test->id;
     draw_button(screen, &style, 10, 145, "A",
-                id == AI_CONTINUITY_ID || id == ACCU_REFILL_STREAM ? "Trace" : "Run");
+                has_calibration_trace(id) ? "Trace" : "Run");
     draw_button(screen, &style, 74, 145, "Z", "Details");
     draw_button(screen, &style, 148, 145, "START", fast_mode ? "Run fast" : "Run all");
     if (id == ACCU_REFILL_STREAM)
@@ -1214,10 +1283,12 @@ static void rerun_with_trace(unsigned index, bool edge)
     rerun(index);
     if (edge)
         accu_memory_map_select(id, 0);
-    if (id != AI_CONTINUITY_ID && id != ACCU_REFILL_STREAM)
+    if (!has_calibration_trace(id))
         return;
     size_t bytes = 0;
-    const uint8_t *data = accu_probe_data(id, &bytes);
+    const void *data = accu_probe_data(id, &bytes);
+    if (!data)
+        data = capture_calibration_text(&rows[index], edge, &bytes);
     if (!data || bytes < 4 || bytes > UINT16_MAX)
         return;
     trace_view.data = data;
@@ -1228,6 +1299,7 @@ static void rerun_with_trace(unsigned index, bool edge)
     trace_view.generation = generation;
     trace_view.screen = 0;
     trace_view.playing = false;
+    trace_view.edge = edge;
 }
 
 static unsigned find_test(uint32_t id)
