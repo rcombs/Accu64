@@ -470,6 +470,68 @@ per-visit results and full startup comparisons are in
 `Accu64Validation/runs/70e9981b58b3ee8a27bdcd1f7d2cf103bec372d41e13a86d25e5e62155f2962d/`.
 [Fixture and decoder](../memory.md#indexed-d-cache-writeback-placement-and-ordered-reads)
 
+## One-clock openings at fixed writeback placement
+
+Two cold direct SummerCart64 NTSC boots of ROM
+`154378ce453a1381b24bb2841eb278cbed4c189e24d199f3e6447d3b9efdb519`
+completed 768 arms each with an Expansion Pak, libdragon
+`e356bf3f56f7`, and four neutral ports with the 900-cycle
+receiver. #1468 uses its existing `1E0000` and `3E0000`
+arenas. The fixed CPU-age pair is measured from the upper
+stamp of the 32–34 Count beam-transition bracket.
+
+All 384 four-arm groups resolve an exact one-clock issue shift.
+In all 192 two-line groups, both the clean and dirty arms also
+shift ordered entry by one clock. In the 16-line groups both
+ordered entries satisfy that comparison in 27 SYNC, 32 backing
+and 29 distinct groups out of 64 each. The packet retains the
+other observed ordered-entry ages, including visible cases
+whose CACHE durations changed across the shift.
+
+The SYNC sham takes three elapsed clocks at the ordered step
+and four at final SYNC. Among the 91 groups with an exact
+one-clock shift at ordered entry, 73 change the dirty-minus-clean
+ordered result in raw Count, by up to two ticks, while the
+elapsed result remains zero. In the 128 corresponding two-line
+load groups, 26 change only in Count and 77 change in elapsed
+clocks. Their elapsed late-minus-early dirty surcharge ranges
+from 0 to +2 clocks for the backing word and −2 to +1 for the
+distinct word. The measured bounds describe the tested read
+addresses and launch conditions.
+
+| CACHE issue contrast | Two dirty | Sixteen dirty |
+| --- | ---: | ---: |
+| Blank leading or trailing | +8 | +143…+144 |
+| Visible leading | +8 | +194…+204 |
+| Visible trailing | +8 | +182…+194 |
+
+The table gives dirty-minus-clean elapsed CPU clocks over
+both openings. All three suffixes take three clocks to
+dispatch. The absolute backing read takes 43–74 clocks,
+and the distinct read 35–74.
+
+Both native replays under parent lock `6515ba671133` retain
+the device and data witnesses. Selected `bd2c39f6…` measures
+three clocks in both read suffixes and fails their minimum
+service check. The detached `5c66206d…` parent measures
+35–36 clocks and passes the structural phase profile.
+Both take 2,051 clocks for every clean and dirty sweep,
+versus 5,123 for clean on console. Their exact issue-age
+comparisons therefore have disjoint ordered-age brackets
+with console. The native read durations are absolute
+observations rather than same-phase ordered residuals.
+
+| Packet | SHA-256 |
+| --- | --- |
+| Cold SC64 A | `aae44746f0589f11cea4820fabaa43a7d50a2dda9c56448e4e534cf9b7d67f3d` |
+| Cold SC64 B | `77015646af92421decafaee6afba6852a3fe7478fb68419545539f8d1fedb7d9` |
+| Selected Mupen | `a1fd7c76fe1384cdad80b92da0df1dfa30e48c665a8da07544625d07fe6a8d01` |
+| Detached quiet-read Mupen | `85aeebb5a6087f0926e436daa9e515c8855c226b1a81c4b5948485ff6694617f` |
+
+The ROM-hash archive retains the raw packets, phase
+comparisons and the exact native capture builds.
+[Fixture and decoder](../memory.md#one-clock-openings-at-fixed-writeback-placement)
+
 ## Indexed D-cache ordered read locality and dwell
 
 Version 2 ROM

@@ -1162,7 +1162,9 @@ code location. Each dirty trial has its own all-clean control with
 the same physical tags and read target. It tries 1, 2 and 16 dirty
 lines at the start, at the end, and at even index spacings. The split
 case keeps the leading index order and alternates those resident
-lines between physical `180000` and `380000`.
+lines between the two physical arenas. They are `1E0000` and
+`3E0000` in the maintained ROM, and `180000` and `380000` in
+the archived standalone cartridge.
 
 The blank and visible NTSC RGBA16 arms change H_START with the same
 beam geometry. Their launch phases are halfline 192 plus 256 or 768
@@ -1191,6 +1193,32 @@ placement, video, phase and read-target contrasts. The ordered
 read bounds the first observation by this CPU path. Visibility to a
 different bus client needs its own observation.
 [Console qualification](qualification/cache-writeback.md#indexed-d-cache-writeback-placement-and-ordered-reads)
+
+### One-clock openings at fixed writeback placement
+
+Send `RUN 1468 00000010` and then `RAW 1468`. This profile
+uses the original VI_CURRENT poll and 512-index CACHE loop.
+It opens at 1,536 or 1,537 CPU clocks from the upper stamp of
+the 190-to-192 beam bracket. A register-only correction after
+the rough Count gate selects the entry slot in warmed code.
+Eight reciprocal visits use two or sixteen leading or trailing
+dirty indices, their all-clean controls, and blank or visible
+scanout. Both openings keep the maintained physical ranges
+`1E0000` and `3E0000`.
+
+The backing load, distinct load and SYNC sham retain the five
+original Count stamps and adjacent half-cycle witnesses. The
+decoder reports Count and CPU-clock intervals separately and
+identifies comparisons where ordered entry also moved by one
+CPU clock. A shift in sweep service can move the ordered
+entry by a different amount. The beam bracket remains in the
+packet for each arm.
+
+```sh
+python3 -B tools/check_dcache_index_order.py report.bin
+```
+
+[Cold and native comparisons](qualification/cache-writeback.md#one-clock-openings-at-fixed-writeback-placement)
 
 ### Paired 16-line writeback under blank video
 
