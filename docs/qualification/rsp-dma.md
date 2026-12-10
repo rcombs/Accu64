@@ -2880,3 +2880,75 @@ complete batches and updated the selected row's raw trace.
 The three corrected 640×480 captures show the cold-boot summary and
 first results page from batch 1, and the ID 24 timing detail from batch 2.
 All three optical grids agreed with the corresponding USB report.
+
+## First CPU STATUS after short-DMA BREAK
+
+Two direct SummerCart64 NTSC cold boots ran all 1,872 visits of
+`RUN 1508 00000003` on ROM
+`4c2ddabdfbb60824244bfa987a08f7d92393490288762f57a931a8b2b99d08d6`.
+All visits passed. The three existing #1508 scopes passed in both
+boots, with their original linked timing routines and formats.
+The six CPU launch labels were present on both boots for each
+observer and program.
+
+| Program | Cold A first HALT+BROKE poll | Cold B first HALT+BROKE poll | Pinned ares first HALT+BROKE poll per replay |
+| --- | ---: | ---: | ---: |
+| 8-byte DMA, immediate BREAK | 12 × `0047` | 11 × `0047`, 1 × `0043` | 12 × `0043` |
+| 8-byte DMA, one store, BREAK | 12 × `0047` | 12 × `0047` | 12 × `0043` |
+| Dry BREAK | 12 × `0043` | 12 × `0043` | 12 × `0043` |
+
+At the 12-NOP cut in the two DMA programs, both consoles return
+raw SP_DMA_BUSY=1 and the ares replays return 0. The status and
+raw-BUSY read brackets intersect on every phase-matched comparison
+at this cut. Their pooled release-relative brackets are +8 to +22
+Count on console and +8 to +21 on ares. The same-cut STATUS records
+`0047`, `004F` or `004C` on silicon. At the 32-NOP cut both
+measure raw BUSY=1. Silicon gives STATUS `0047` and ares gives
+`0044` with intersecting CPU apertures. The 48-NOP STATUS samples
+give `0043` on both. The settled PCs are `020` and `024` for
+the immediate and one-store programs, respectively. Earlier
+aligned SP_PC samples include values outside the authored body
+while running and are retained separately.
+
+All 16-NOP DMEM cuts in the two DMA programs return the copied
+word on hardware, in brackets of +10 to +37 Count after release.
+Both ares builds still return the sentinel there and return the
+copied word at the 32-NOP cut. The DMEM instruction can wait and
+reports what the CPU received. Both destination words, the store
+marker, the terminal cursors and separate IRQ ACK match.
+
+First-BROKE positive read samples in the DMA programs span +18 to
++34 Count on console and +33 to +46 on ares. The paired upper
+endpoint is +12 to +14 Count later on ares. Independent first
+raw MI.SP positive samples span +15 to +24 on console and +33 to
++46 on ares, with paired upper endpoints +22 to +23 later.
+The full last-negative to first-positive edge brackets overlap.
+These intervals keep CPU polling response separate from the
+unobserved exact BREAK, interrupt and DMA retirement clocks.
+
+Ares `4c6e9c9` and `70305656` share RSP object SHA-256
+`17a54eab2639cdafaba535df5ee9dff8141026dcc73b3e31304f7d7e745c0f9e`.
+They produce byte-identical fixed-entropy packets on this ROM.
+One ordinary-entropy cold replay of each reproduces the relative
+timing and STATUS, BUSY, DMEM and IRQ results. Early SP_PC words
+vary with entropy. Each replay fails the overlap check
+in both DMA programs. All per-visit read, final DMA and ACK
+guards pass.
+
+The separate B3956 `flow/sham-status` ROM
+`8402c800983b5e2fd85f98939df03c2dfaac84ce0172e8316f756ded352f8c2e`
+and raw physical packet
+`b8cadf5ce571f8ba9961b0b689d1b89373ebb7c20e9c777f17d3df15e3796741`
+were rebuilt and reverified. The original packet records
+`0047`, PC `E38`, the expected DMEM tag, final cursors and
+raw MI.SP. Its historical native comparison retains both
+ordinary-entropy status outcomes. The new scope's comparisons use
+its own Count brackets.
+
+The two scoped physical packets have SHA-256 values
+`3d19494aa77986f72f823154f646246cd0cf93ee9f15db2d68783340b68cb620`
+and `ea922d186d6ce78adf5e458af4ead241ac2001a53fe68aab9647c479d5917bcc`.
+The raw packets, linked positions, B3956 input and native receipts
+are in the Accu64Validation archive named by the scored ROM hash.
+
+[Fixture and decoder](../rsp.md#first-cpu-status-after-a-short-dma-break)

@@ -2,6 +2,23 @@
 
 [Qualification overview](../qualification.md) · [Test documentation](../development.md)
 
+## First CPU STATUS after short-DMA BREAK
+
+The scored ROM displays `c6f3db1` and has SHA-256
+`4c2ddabdfbb60824244bfa987a08f7d92393490288762f57a931a8b2b99d08d6`.
+It uses libdragon `e356bf3f56f7` and an empty build-time exclusion list.
+Direct SummerCart64 used an NTSC Expansion Pak, four neutral ports,
+and the isolated 4 Kbit EEPROM seed.
+
+Cold startup and warm `ALL` each reported 1,082 rows with zero
+failures, unexpected skips or changed verdicts. Two independent cold
+scope runs passed 1,872 visits each and all three prior #1508 scopes.
+The prior #1508 timed bodies retain their linked addresses and bytes.
+Host checks ran 108 tests with three skips.
+
+[Hardware and reference timing](rsp-dma.md#first-cpu-status-after-short-dma-break)
+
+
 ## Startup SI preparation and EEPROM pacing
 
 The scored ROM displays `4938186` and has SHA-256
