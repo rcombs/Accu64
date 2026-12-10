@@ -595,6 +595,9 @@ the bit index is the arm. The per-trial failure bitmap records
 early CURRENT at bit 8 and terminal CURRENT timing at bit 9.
 Bit 7 records the raw DP timing. Signed reciprocal intervals
 use the same `DELTA` format as #1147.
+`RDPSHADE96SEED` gives the decimal trial index, hexadecimal RGBA16
+scratch fill word and hexadecimal scratch readback after the
+image-read draw. Trials 0–3 use red and trials 4–7 use blue.
 
 ID 1161 uses the paced END fields with prefix `RDPSHADEMEM`.
 `RDPSHADESEED` gives the decimal trial index, hexadecimal RGBA16

@@ -1219,12 +1219,16 @@ Read-off terminal CURRENT and DP are bounded at +9,200 to
 +10,600 and +19,500 to +21,800 Count from final END. Read-on
 uses +28,000 to +30,600 and +50,000 to +52,800.
 
-The force-only arm accepts three measured complete color and
-surface-hash tuples, including `09783AC5/4C814409/03870381`
-from repeated cold direct boots. The other modes have one tuple each.
-Both depth words, the depth hash and both guards are scored.
-The reciprocal signed DP contrasts give the image-read and
-force-blend effects with the other bit held fixed.
+Every visit fills the measured color and depth buffers, then loads
+the blender's memory color with an image-read draw into a separate
+scratch surface. The forward pass uses red and the reverse pass uses
+blue, so each pass compares the mode bits with the same seed. The ROM
+checks the scratch readback and the force-only arm's upper color word
+for each seed. It records the lower word and full color hash. The
+other modes score both color words and the full color hash.
+Every arm also scores both depth words, the depth hash and both guards.
+The reciprocal signed DP contrasts give the image-read and force-blend
+effects with the other bit held fixed.
 [Console qualification](qualification/rdp-raster.md#shade-only-blend-at-a-second-width)
 
 #### Memory color carried into force-blend
