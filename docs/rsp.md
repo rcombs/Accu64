@@ -2538,3 +2538,34 @@ python3 -B tools/check_sp_dma_break.py break.bin --reference cold-b.bin --json c
 ```
 
 [Console and native qualification](qualification/rsp-dma.md#first-cpu-status-after-short-dma-break)
+
+#### Short-DMA BREAK boundary at VI widths zero and 320
+
+`RUN 1508 00000004` reuses the same 8-byte DMA, the immediate
+BREAK and one-store-before-BREAK programs, and the original CPU
+sampler. The two reciprocal visits program widths 0 and 320 in
+opposite order, with scanout stopped and an empty vertical window.
+The SDB2 packet preserves the programmed VI registers before and
+after each group. Only VI width changes during the comparison.
+
+Independent STATUS and raw MI reads use six CPU launch labels
+at every cut. The sampler steps one NOP at a time from 8 through
+25 NOPs after the release path and retains 0, 32, 40, 48 and 96 NOP
+controls. Separate first-HALT+BROKE and first-MI.SP polls retain
+the last negative and first positive Count brackets. The packet
+keeps the opening and closing Count values and the settled DMA,
+PC, data, guard and interrupt acknowledgement checks for every visit.
+The launch labels do not establish an independent RCP clock phase.
+
+The 96-NOP observation preserves DMA_BUSY as sampled. The
+later settled checkpoint supplies the idle verdict.
+
+```sh
+# After RUN 1508 00000004, send RAW 1508.
+python3 -B tools/check_sp_dma_break.py width.bin --reference cold-b/width.bin --json compared.json
+```
+
+The decoder preserves both widths and pairs 320-minus-zero intervals
+by measured CPU launch label. The SDB1 format remains readable.
+
+[Console and ares qualification](qualification/rsp-dma.md#short-dma-break-boundary-across-vi-widths)
