@@ -62,6 +62,7 @@ static const struct register_range register_ranges[] = {
     /* Aligned RUN selectors for scoped timing fixtures. */
     {ACCU_RDP_MAPPED_SP_PHASE, ACCU_MAPPED_SP_LATE_PARCELS, ACCU_MAPPED_SP_LATE_PARCELS + 1, false},
     {ACCU_RDP_POSTED_PHASE, ACCU_POSTED_PREFIX, ACCU_POSTED_PREFIX + 1, false},
+    {ACCU_COUNT_WRITE_READ, ACCU_COUNT_WRITE_VISIBILITY, ACCU_COUNT_WRITE_VISIBILITY + 1, false},
 };
 
 static _Alignas(16) uint32_t full_sync[2];
