@@ -2453,3 +2453,27 @@ simultaneous snapshot. The existing `RUN 1468 rsp` profile measures
 writeback visibility under concurrent CACHE work.
 
 [Qualification](qualification/rsp-dma.md#incoming-sp-dma-response-without-cache-work)
+
+#### Paired address-write spacing
+
+`RUN 1508 00000001` compares an adjacent DRAM_ADDR/RD_LEN write with
+269 intervening RSP instructions, the spacing of #1468 at delay 88.
+Both programs execute the same NOP runway. The guest moves just the
+DRAM_ADDR write between IMEM PCs `0x014` and `0x448`. The 8-byte
+RD_LEN offer stays at `0x44C` and the gap-zero observer stays at
+`0x450`. Every visit drains and authenticates the distinct CPU primer.
+Single RSP reads of BUSY, DRAM_ADDR and RD_LEN cover gaps 0–4. Separate
+DMEM reads at gaps 12, 16 and 24 and a gap-12 NOP visit retain the
+local-data and observer controls.
+
+The profile reverses visit order across the two passes. It compares
+disabled VI after an empty field with live NTSC VI, H_START zero,
+at the observed half-line 192 transition. The CPU brackets release
+against the appropriate anchor and stays in warmed register-only code
+through the RSP interval. The packet retains Count, beam, each sampled
+word, terminal cursors, payload, guards and the separate MI.SP ACK.
+`RAW 1508` returns the selected profile. The same decoder handles both
+profiles and reports each spacing pair's signed release bracket. The
+RSP tap is indexed by executed instructions after RD_LEN.
+
+[Qualification](qualification/rsp-dma.md#paired-address-write-spacing)
