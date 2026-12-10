@@ -1305,3 +1305,76 @@ The validation archive under the candidate SHA-256 retains the ROMs,
 full USB transcripts, strict per-ID comparisons, diagnostic source
 patches, and host tests. The host suite ran 96 cases with three skips
 and no failures.
+
+### Startup SI reset and read-only EEPROM
+
+Two independent direct SummerCart64 NTSC cold boots of ROM
+`f88015812ecfbf40144c5e3c62dcf29f1d729e2f98786f2439b6503a1d8c9410`
+passed 24 visits each for #557 and #558 and 144 visits for #589. The
+original #544, #557, #558 and #589 holdouts also completed on both
+boots. The original SI timing and observer bodies retain their linked
+addresses and bytes. Each EEPROM run read the same 512 bytes before
+and after the scoped exchanges.
+
+On silicon the raw WR64B IRQ is roughly 2.3–2.4k Count after issue.
+The earliest controller RD64B starts +326–632 Count after that IRQ
+bracket. The following are pooled hardware RD64B issue-to-raw-IRQ
+bounds from the IRQ-only visits, in Count.
+
+| Nominal WR IRQ wait | One addressed controller | Four addressed controllers |
+| ---: | ---: | ---: |
+| 0 | 42,254–42,558 | 76,095–76,406 |
+| 512 | 42,314–42,410 | 76,154–76,202 |
+| 8,192 | 34,634–34,728 | 68,475–68,533 |
+| 16,384 | 26,438–26,497 | 60,243–60,337 |
+| 30,720 | 17,267–17,340 | 49,079–49,208 |
+| 49,152 | 17,294–17,341 | 49,106–49,165 |
+
+WR64B issue to RD64B IRQ stays near 45.2k and 79.1k Count through
+the 16,384 wait. By the 30,720 wait, the RD64B service has reached
+the measured plateau in both cases. The exact PIF handoff inside
+the readiness interval remains unobserved. Each console boot also
+saw ordered first/last burst publication on all 12 endpoint-observer
+visits per controller case.
+
+Under reference lock
+`3e8c38e6c24d219c4fd788312096b5cf1017a7c1ad43977580eb2807c61a0388`,
+ares reproduces the change with gap. For four controllers its first
+IRQ-only read service is −1,580 to −1,413 Count from hardware and
+its 30,720 arm is +266 to +490. Mupen64Plus is −74,105 to −73,759
+and −46,907 to −46,713 at those two apertures. Its early and 8,192
+read-service intervals overlap. Both native engines observe the
+reply data and IRQ/ACK with zero observed first/last split visits.
+
+The EEPROM table uses direct SC64 as the measured 4 Kbit backend.
+It pools pacing arms and gives RD64B issue-to-raw-IRQ bounds.
+
+| Nominal WR IRQ wait | Padded STATUS | Stock-shaped READ | READ with one leading FF |
+| ---: | ---: | ---: | ---: |
+| 0 | 30,251–30,529 | 39,362–39,494 | 39,662–39,753 |
+| 8,192 | 22,468–22,584 | 31,466–31,561 | 31,754–31,857 |
+| 30,720 | 17,710–17,821 | 27,218–27,324 | 26,978–27,084 |
+
+The 12 ms software Count wait extends the READ ACK-to-next-WR
+aperture from 3,316–3,530 to 563,515–563,614 Count on hardware.
+At fixed shape and gap the paced-minus-unpaced WR-to-RD-IRQ
+difference stays within −106 to +120 Count across both opcodes.
+The save hash matches the EEPROM seed in both runs and both engines.
+
+At zero nominal wait, selected Mupen64Plus is −319 to −145 Count
+on stock-shaped READ service and −37,453 to −37,325 with the leading
+FF. Its dedicated 4 Kbit READ timing path recognizes the header at
+byte 4. The control that shifts the header to byte 5 uses its generic
+SI timing. The selected ares service differences are −218 to −19 and
++68 to +225 for the same two shapes. The stock-shaped controls leave
+the game's aggregate EEPROM load and scheduler residual unresolved.
+
+The six cold SIS1 packets and exact emulator receipts with signed
+per-arm comparisons are retained under
+`Accu64Validation/runs/f88015812ecfbf40144c5e3c62dcf29f1d729e2f98786f2439b6503a1d8c9410/`.
+The Mupen runner collects each raw packet before display setup
+because the multi-command replay encounters a display allocation
+failure after the first scoped result.
+
+[Controller scope](../si.md#resetidentify-preparation-before-rd64b) ·
+[EEPROM scope and decoder](../si.md#staged-read-only-4-kbit-eeprom-pairs)

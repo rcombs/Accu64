@@ -2,6 +2,23 @@
 
 [Qualification overview](../qualification.md) · [Test documentation](../development.md)
 
+## Startup SI preparation and EEPROM pacing
+
+The scored ROM displays `4938186` and has SHA-256
+`f88015812ecfbf40144c5e3c62dcf29f1d729e2f98786f2439b6503a1d8c9410`.
+It uses libdragon `e356bf3f56f7` and an empty build-time exclusion list.
+Direct SummerCart64 used an NTSC Expansion Pak, four neutral ports,
+and the isolated 4 Kbit EEPROM seed.
+
+Cold startup and warm `ALL` each reported 1,082 rows with zero failures,
+unexpected skips or verdict changes. Both independent cold scope runs
+passed each 24-visit controller case and the 144-visit EEPROM case.
+The original SI timing, burst and EEPROM bodies retained their linked
+addresses and bytes. Host checks ran 108 cases with three skips.
+
+[Hardware and native timing](si.md#startup-si-reset-and-read-only-eeprom)
+
+
 ## Posted PIF address phase sweep
 
 The scored ROM displays `4eb1497` and has SHA-256
