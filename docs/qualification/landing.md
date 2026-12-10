@@ -2,6 +2,23 @@
 
 [Qualification overview](../qualification.md) · [Test documentation](../development.md)
 
+## Posted PIF address phase sweep
+
+The scored ROM displays `4eb1497` and has SHA-256
+`95658220ac9f7ba117eb9d1c3ad3c33125532ab3466c8fe6c6aa61064455962e`.
+It uses libdragon `e356bf3f56f7` and an empty build-time exclusion list.
+The direct SummerCart64 NTSC console used an Expansion Pak, four neutral
+ports and the isolated 4 Kbit EEPROM seed.
+
+Cold startup and warm `ALL` each reported 1,082 rows with zero failures
+or unexpected skips. Two separate cold boots passed all 504 version 4
+visits, all three older scopes, and the standalone #559 and #1266
+controls. The older #559 timed routines retain their linked PCs and
+instruction bytes. Host checks ran 108 cases with three skips.
+
+[Hardware and native timing](si.md#posted-pif-address-selection-across-cpu-and-rcp-phases)
+
+
 ## Zero-command PIF control-word reads
 
 The scored ROM displays `d4d42af` and has SHA-256

@@ -866,6 +866,62 @@ assertion, and its paired SI latency difference (−58 to +58 Count)
 was within the hardware spread. The receipt SHA-256 is
 `a25610fc008d23bfba0d8fb77f1d9909cf01202318831639380f022098b37416`.
 
+### Posted PIF address selection across CPU and RCP phases
+
+Two cold direct SummerCart64 NTSC boots with Expansion Pak of ROM
+`95658220ac9f7ba117eb9d1c3ad3c33125532ab3466c8fe6c6aa61064455962e`
+passed all 504 version 4 visits each. Each boot covered both Count halves
+and all three inferred RCP residues for every address, read target and
+NOP gap. There were 18 and 19 individual visits where the RDRAM
+references did not resolve the RCP residue. Their destination, timing
+and IRQ observations are retained. All reads returned with SI_STATUS
+`0x1000` and raw MI.SI set. The subsequent ACK cleared both.
+
+The table counts how often the neighbor became the settled write
+destination out of 36 neighbor reads at each gap. Each group includes
+the two data payloads, the zero-command final-word write, and both
+visit orders.
+
+| Executed NOPs | Cold N64 1 | Cold N64 2 | Detached ares | Detached Mupen64Plus |
+| ---: | ---: | ---: | ---: | ---: |
+| 0 | 30 | 30 | 36 | 36 |
+| 1 | 29 | 30 | 36 | 36 |
+| 2 | 24 | 24 | 0 | 18 |
+| 3 | 18 | 18 | 0 | 0 |
+| 4 | 12 | 12 | 0 | 0 |
+| 8 | 0 | 0 | 0 | 0 |
+| 16 | 0 | 0 | 0 | 0 |
+
+Both destinations occur within intersecting Count issue brackets at
+each gap from 0 through 4. The retained-address opening changes between
+cold boots even when the Count half and inferred RCP residue agree.
+A three-slot rotation of the six opening labels describes 251 of 252
+neighbor decisions across the boots. The remaining case is one
+zero-command data visit at 1 NOP. The rotation is a property of these
+captures. The SI-side phase and exact address latch time remain
+unobserved.
+
+The hardware PIF read takes 2,648–2,793 Count. The detached ares
+pending-address trial is +254 to +393 Count at intersecting CPU issue
+brackets, including the same range among measured phase matches.
+The detached Mupen64Plus trial is +253 to +393 at intersecting CPU
+issue brackets. Its reference reads leave the RCP residue unresolved.
+Both trials pass data, final destination consistency, and IRQ guards
+on all 504 visits. The timing and destination distribution remain
+independent of that verdict.
+
+Cold SIPR SHA-256 values are
+`db1dcbf8dc02cb53f55ee2d0a471ad99d6adcd467c3d3c3097cb838ba570ea7b`
+and `67b4b7760baab016cafd79af30a63c0b7ac3738b542a5e3bcc955551fb98be2d`.
+The native packets are `dac05fa00823ec9ac263d29f24619e8696abd2fcb171f670675ee9e07c968c11`
+and `b05efda5c50c8823bdc9447f21091170715c5d62e86b8a77613987107db7bba0`,
+under input lock `35b881ca6e6f2c419a3842bdc98a4d200ce05401b261d091718bfcd3b44d3b56`.
+The raw captures, exact native component receipts and linked layout
+are in the corresponding Accu64Validation ROM archive.
+
+[Fixture and decoder](../si.md#posted-pif-address-selection-across-cpu-and-rcp-phases)
+
+
 ### Y79 game observer controls
 
 The Y79 game observer on selected ares v15 and N64 used the same
