@@ -2489,6 +2489,46 @@ flag. Optional cold-reference comparisons use separately captured
 packets for research across runs.
 [Console qualification](qualification/graphics-scheduling.md#conditional-second-graphics-yield-under-visible-scanout)
 
+#### Audio slots driven by device events
+
+ID 1515 runs the #1475 RSP producer and its four linear END offers
+with raw MI.VI slots at VI lines 194 and 210. The first slot
+requests SIG0. The CPU acknowledges the yielded SP interrupt,
+releases the scalar audio task and resumes graphics when that
+audio task breaks. The second slot either acts on VI immediately
+or waits for the earlier FullSync acknowledgment. When graphics
+has completed, the CPU dispatches audio without issuing SIG0.
+
+A real FullSync ends the first offered command prefix. Drawn and
+equal-length NOP prefixes put that interrupt on opposite sides
+of the second VI. Each prefix has both scheduling policies.
+The two short producer controls use the NOP prefix and finish
+graphics before the second slot. Later draws cover the same
+surface and depth footprint in every arm. Each sweep reverses
+the previous sweep's visit order.
+
+The CPU records the earlier DP assertion and ACK independently
+of final DP. If a suffix remains at the first ACK, the fixture
+writes the current END again to continue the linear range. The
+packet records that store, the cursor and the END value. The
+earlier FullSync and final FullSync each have their own raw MI
+and ACK observations.
+
+The report keeps both VI brackets, the observed DPC and SP
+state at the second VI, the time the second slot became eligible,
+each SIG0 store, each SP BREAK and ACK, audio releases, graphics
+resumes and final DP. The ROM scores the expected order and
+graphics outcome for each arm, with command-offer and surface
+guards. The decoder retains signed differences within a visit
+and across exact-geometry reference captures.
+
+```sh
+# USB commands on accu64.z64: RUN 1515, then RAW 1515
+python3 -B tools/check_rdp_second_yield.py report.bin --json decoded.json
+```
+
+[Console qualification](qualification/graphics-scheduling.md#audio-slots-driven-by-device-events)
+
 #### Transient depth at matched CURRENT
 
 The publication arms keep the first accepted END fixed and give
