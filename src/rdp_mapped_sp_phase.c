@@ -1,6 +1,7 @@
 #include "device_overlap.h"
 #include "dmem_bandwidth.h"
 #include "fault.h"
+#include "memory_map.h"
 #include "probe_capture.h"
 #include "probe_devices.h"
 #include "rdp_mapped_prefix.h"
@@ -8,6 +9,7 @@
 #include "rdp_vi.h"
 
 #include <libdragon.h>
+#include <string.h>
 
 enum {
     MAGIC = 0x4d535032, HALF_LINE = 192, LAUNCH = 2048, FOLLOWUP = 1024,
@@ -611,22 +613,40 @@ done:
 
 /* Keep the companion outside the qualified scheduler's I-cache layout. */
 #define PARCEL_CODE __attribute__((section(".text.accu64.after_timing.mapped_sp_parcels")))
-enum parcel_arm { LOCAL_READ, LOCAL_SHAM, NO_DMA, LATE_STATUS, REGISTER_TAP };
+enum parcel_arm {
+    LOCAL_READ, LOCAL_SHAM, NO_DMA, LATE_STATUS, REGISTER_TAP,
+    ISSUE_BEFORE, ISSUE_AFTER, DRY_BEFORE, DRY_AFTER,
+    DRAIN_TAP, DRY_TAP, TAG_SHAM_STATUS,
+};
 enum {
     PARCEL_MAGIC = 0x4d535035, PARCELS = 3, PARCEL_PHASE = -96, MARKER_LIMIT = 192,
     CAUSE_IP2 = 0x400, PROGRAM_WORDS = 32, BAD_MARKER = 0x2000, BAD_PARCEL_ORDER = 0x4000,
+    BAD_ISSUE = 0x8000, PARCEL_SIGNALS = SP_STATUS_SIG0 | SP_STATUS_SIG1,
 };
 static const unsigned parcel_delays[] = {
     0, 4, 8, 12, 16, 22, 25, 28, 34, 37, 40, 43, 46, 70,
 };
 static const unsigned late_control_delays[] = {0, 16, 70};
 static const unsigned register_cuts[] = {16, 24, 32, 40, 44, 48, 52, 60, 72, 96};
+static const unsigned retirement_cuts[] = {16, 52, 56, 60, 64, 68, 72, 76, 80, 88, 96, 112};
+static const unsigned late_cursor_cuts[] = {16, 52, 64, 72, 96};
+static const unsigned tagged_status_cuts[] = {64, 68, 72, 76, 80, 88, 96};
+static const unsigned original_status_cuts[] = {16, 72, 96};
 enum {
     PARCEL_DELAYS = sizeof parcel_delays / sizeof *parcel_delays,
     REGISTER_CUTS = sizeof register_cuts / sizeof *register_cuts,
     PARCEL_STRIDE = 2 * PARCEL_DELAYS + 1 + sizeof late_control_delays / sizeof *late_control_delays,
     PARCEL_ARMS = PARCELS * PARCEL_STRIDE + 3 * REGISTER_CUTS,
-    PARCEL_ROWS = VISITS * MODES * PARCEL_ARMS,
+    LATE_DELAY_FIRST = 49, LATE_DELAY_LAST = 67, DRAINED_DELAY = 70, TAGGED_STATUS_DELAY = 58,
+    DENSE_DELAYS = LATE_DELAY_LAST - LATE_DELAY_FIRST + 3,
+    DENSE_STRIDE = 2 * DENSE_DELAYS + 1,
+    BEFORE_AFTER_ARMS = 4,
+    RETIREMENT_ARMS = 2 * sizeof retirement_cuts / sizeof *retirement_cuts,
+    CURSOR_ARMS = 4 * sizeof late_cursor_cuts / sizeof *late_cursor_cuts,
+    TAGGED_ARMS = 2 * sizeof tagged_status_cuts / sizeof *tagged_status_cuts,
+    ORIGINAL_ARMS = sizeof original_status_cuts / sizeof *original_status_cuts,
+    LATE_ARMS = BEFORE_AFTER_ARMS + PARCELS * DENSE_STRIDE + RETIREMENT_ARMS +
+                CURSOR_ARMS + TAGGED_ARMS + ORIGINAL_ARMS,
 };
 
 struct parcel_trial {
@@ -635,10 +655,12 @@ struct parcel_trial {
 };
 struct parcel_report {
     struct report_header header;
-    struct parcel_trial row[PARCEL_ROWS];
+    struct parcel_trial row[];
 };
 _Static_assert(offsetof(struct report, row) == 64 &&
-               sizeof(struct parcel_report) <= ACCU_mapped_sp_packet_BYTES, "Parcel packet layout");
+               sizeof(struct parcel_trial) == 228 &&
+               sizeof(struct parcel_report) + VISITS * MODES * LATE_ARMS * sizeof(struct parcel_trial) <=
+                   ACCU_mapped_sp_packet_BYTES, "Parcel packet layout");
 
 extern const uint32_t accu_mapped_sp_local_slot[], accu_mapped_sp_local_end[];
 extern void accu_mapped_sp_marker(const struct event events[EVENTS], struct sample result[EVENTS + 1]);
@@ -684,6 +706,83 @@ PARCEL_CODE static void select_parcel_arm(struct parcel_trial *p, unsigned index
     }
 }
 
+PARCEL_CODE static void restore_parcel_signals(void)
+{
+    *sp_status = (parcel_saved_mask & SP_STATUS_SIG0 ? SP_WSTATUS_SET_SIG0 : SP_WSTATUS_CLEAR_SIG0) |
+                 (parcel_saved_mask & SP_STATUS_SIG1 ? SP_WSTATUS_SET_SIG1 : SP_WSTATUS_CLEAR_SIG1);
+    dma_barrier();
+}
+
+static bool parcel_dry(enum parcel_arm kind)
+{
+    return kind == NO_DMA || kind == DRY_TAP || kind == DRY_BEFORE || kind == DRY_AFTER;
+}
+
+static bool issue_marker(enum parcel_arm kind)
+{
+    return kind >= ISSUE_BEFORE && kind <= DRY_AFTER;
+}
+
+static bool local_marker(enum parcel_arm kind)
+{
+    return kind == LOCAL_READ || kind == LOCAL_SHAM || kind == NO_DMA;
+}
+
+static bool tag_result(enum parcel_arm kind)
+{
+    return local_marker(kind) || kind == LATE_STATUS || kind == TAG_SHAM_STATUS;
+}
+
+PARCEL_CODE static void select_late_arm(struct parcel_trial *p, unsigned index)
+{
+    struct trial *const r = &p->base;
+    r->mode = SINGLE;
+    r->end_phase = PARCEL_PHASE;
+    r->observer = STATUS;
+    if (index < BEFORE_AFTER_ARMS) {
+        r->kind = ISSUE_BEFORE + index;
+        return;
+    }
+    index -= BEFORE_AFTER_ARMS;
+    if (index < PARCELS * DENSE_STRIDE) {
+        const unsigned step = index % DENSE_STRIDE;
+        const unsigned tail = index / DENSE_STRIDE;
+        p->offset = tail == PARCELS - 1 ? RDP_MAPPED_READ_BYTES : (tail + 1) * 128;
+        if (step == 2 * DENSE_DELAYS) {
+            r->kind = NO_DMA;
+        } else {
+            r->kind = step & 1 ? LOCAL_SHAM : LOCAL_READ;
+            const unsigned delay = step / 2;
+            p->delay = !delay ? 0 : delay == DENSE_DELAYS - 1 ? DRAINED_DELAY :
+                       LATE_DELAY_FIRST + delay - 1;
+        }
+        return;
+    }
+    index -= PARCELS * DENSE_STRIDE;
+    if (index < RETIREMENT_ARMS) {
+        r->kind = index & 1 ? DRY_TAP : DRAIN_TAP;
+        r->tap_phase = retirement_cuts[index / 2];
+        return;
+    }
+    index -= RETIREMENT_ARMS;
+    if (index < CURSOR_ARMS) {
+        r->kind = index & 1 ? DRY_TAP : DRAIN_TAP;
+        r->observer = index & 2 ? LEN : DRAM;
+        r->tap_phase = late_cursor_cuts[index / 4];
+        return;
+    }
+    index -= CURSOR_ARMS;
+    if (index < TAGGED_ARMS) {
+        r->kind = index & 1 ? TAG_SHAM_STATUS : LATE_STATUS;
+        r->tap_phase = tagged_status_cuts[index / 2];
+        p->offset = RDP_MAPPED_READ_BYTES;
+        p->delay = TAGGED_STATUS_DELAY;
+        return;
+    }
+    r->kind = REGISTER_TAP;
+    r->tap_phase = original_status_cuts[index - TAGGED_ARMS];
+}
+
 PARCEL_CODE static bool stage_parcel(const struct parcel_trial *p)
 {
     volatile uint32_t *const imem = (void *)(0xa4001000u + RSP_STARTUP_IMEM);
@@ -721,9 +820,73 @@ PARCEL_CODE static bool stage_parcel(const struct parcel_trial *p)
     return true;
 }
 
+PARCEL_CODE static bool stage_late_parcel(struct parcel_trial *p)
+{
+    volatile uint32_t *const imem = (void *)(0xa4001000u + RSP_STARTUP_IMEM);
+    struct trial *const r = &p->base;
+    *sp_status = SP_WSTATUS_CLEAR_SIG0 | SP_WSTATUS_CLEAR_SIG1;
+    dma_barrier();
+    r->sp_pre[3] = *sp_status;
+    if (r->sp_pre[3] & PARCEL_SIGNALS)
+        return false;
+    if (r->kind == REGISTER_TAP)
+        return stage_parcel(p);
+
+    const unsigned offer = accu_short_row_offer - accu_short_row_begin;
+    const unsigned original_words = accu_short_row_end - accu_short_row_begin;
+    unsigned next = 0;
+    for (; next < offer; ++next)
+        imem[next] = accu_short_row_begin[next];
+
+    /* The two signals flank the RD_LEN write at fixed PCs. Moving SET_INTR
+     * between them changes only their immediate command word. Dry arms
+     * retain the same signal instructions with the offer replaced by NOP. */
+    const bool before = r->kind == ISSUE_BEFORE || r->kind == DRY_BEFORE;
+    const bool after = r->kind == ISSUE_AFTER || r->kind == DRY_AFTER;
+    imem[next++] = 0x34020000u | SP_WSTATUS_SET_SIG0 | (before ? SP_WSTATUS_SET_INTR : 0);
+    imem[next++] = 0x34050000u | SP_WSTATUS_SET_SIG1 | (after ? SP_WSTATUS_SET_INTR : 0);
+    imem[next++] = 0x40822000u; /* mtc0 $2,STATUS */
+    imem[next++] = parcel_dry(r->kind) ? 0 : *accu_short_row_offer;
+    imem[next++] = 0x40852000u; /* mtc0 $5,STATUS */
+
+    if (tag_result(r->kind)) {
+        /* The mandatory post-offer signal already occupies the first slot. */
+        unsigned padding = p->delay ? p->delay - 1 : 0;
+        if (padding > 12) {
+            const unsigned rounds = (padding - 1) / 3;
+            imem[next++] = 0x34070000u | rounds;
+            imem[next++] = 0x24e7ffffu;
+            imem[next++] = 0x14e0fffeu;
+            imem[next++] = 0;
+            padding -= 1 + 3 * rounds;
+        }
+        while (padding--)
+            imem[next++] = 0;
+
+        const unsigned tail = accu_mapped_sp_local_end - accu_mapped_sp_local_slot;
+        if (next + tail > PROGRAM_WORDS)
+            return false;
+        imem[next++] = (r->kind == LOCAL_SHAM || r->kind == TAG_SHAM_STATUS) ? 0x00003025u :
+            (*accu_mapped_sp_local_slot & 0xffff0000u) | (RSP_STARTUP_DATA + p->offset - 4);
+        for (unsigned i = 1; i < tail; ++i)
+            imem[next++] = accu_mapped_sp_local_slot[i];
+        dmem[RSP_VISIBILITY_OUTPUT / 4] = BEFORE_GUARD;
+        *sp_status = SP_WSTATUS_CLEAR_INTR_BREAK;
+    } else {
+        /* One ordinary drain and BREAK. The unused repeat branch in the
+         * original tail is replaced by an equal-slot register-only NOP. */
+        for (unsigned i = offer + 1; i < original_words; ++i)
+            imem[next++] = i == offer + 5 ? 0 : accu_short_row_begin[i];
+    }
+    if (issue_marker(r->kind))
+        *sp_status = SP_WSTATUS_CLEAR_INTR_BREAK;
+    dma_barrier();
+    return true;
+}
+
 PARCEL_CODE static void parcel_events(struct trial *r, uint32_t launch, uint32_t end)
 {
-    if (r->kind == REGISTER_TAP || r->kind == LATE_STATUS) {
+    if (!local_marker(r->kind) && !issue_marker(r->kind)) {
         events(r, launch, end);
         return;
     }
@@ -740,11 +903,28 @@ PARCEL_CODE static void parcel_events(struct trial *r, uint32_t launch, uint32_t
     r->after_beam = s[3];
 }
 
+/* Dense intermediate taps remain raw measurements. The original
+ * producer and the marked program each retain their own endpoint gates. */
+static unsigned late_status_errors(const struct trial *r)
+{
+    if (r->observer != STATUS || local_marker(r->kind) || issue_marker(r->kind))
+        return 0;
+    const uint32_t state = r->tap.value & SP_LOW;
+    if (r->kind == DRY_TAP && (state & SP_PENDING))
+        return BAD_SP_PHASE;
+    if (r->tap_phase == 16 && (r->kind == REGISTER_TAP || r->kind == DRAIN_TAP))
+        return state == SP_STATUS_DMA_BUSY ? 0 : BAD_SP_PHASE;
+    if (r->tap_phase == 96)
+        return state == SP_INTERRUPTED ? 0 : BAD_SP_PHASE;
+    return 0;
+}
+
 PARCEL_CODE static unsigned measure_parcel(struct parcel_trial *p, const struct report_header *config,
                                volatile const uint32_t *commands, volatile const uint32_t *ram)
 {
     struct trial *const r = &p->base;
-    if (!stage(r, config->source, 1) || !stage_parcel(p) ||
+    const bool late = config->version == 2;
+    if (!stage(r, config->source, 1) || !(late ? stage_late_parcel(p) : stage_parcel(p)) ||
         ai[1] || (ai[3] & 0xc0000000u) || ((*pi | *si) & 3) ||
         (*mi_interrupt & (MI_SP | MI_DP)) || (dpc[DPC_STATUS] & DPC_BUSY))
         return BAD_SETUP;
@@ -764,16 +944,23 @@ PARCEL_CODE static unsigned measure_parcel(struct parcel_trial *p, const struct 
     unsigned failed = 0;
     if (!finish_dp(r, config->final_end))
         failed |= BAD_DP;
-    const bool dma = r->kind != NO_DMA;
+    const bool dma = !parcel_dry(r->kind);
     if (dma ? !finish_sp(r, config->source, 1) : !wait_sp(true)) {
         failed |= BAD_SP;
     } else if (!dma) {
         snapshot_sp(r);
         if (!(r->mi_before_sp_ack & MI_SP) || (r->mi_after_sp_ack & MI_SP) ||
-            r->sp_terminal[4] || (r->sp_terminal[3] & SP_LOW) != SP_INTERRUPTED)
+            r->sp_terminal[4] || (r->sp_terminal[3] & SP_LOW) != SP_INTERRUPTED ||
+            (late && memcmp(r->sp_pre, r->sp_terminal, 3 * sizeof(uint32_t))))
             failed |= BAD_SP;
     }
-    if (r->kind != REGISTER_TAP)
+    if (late && r->kind != REGISTER_TAP && (r->sp_terminal[3] & PARCEL_SIGNALS) != PARCEL_SIGNALS)
+        failed |= BAD_ISSUE;
+    if (late && issue_marker(r->kind) && (r->sp_terminal[3] & SP_STATUS_INTERRUPT_ON_BREAK))
+        failed |= BAD_ISSUE;
+    if (late)
+        failed |= late_status_errors(r);
+    if (tag_result(r->kind))
         p->result = dmem[RSP_VISIBILITY_OUTPUT / 4];
     if ((r->after_beam.value & 0x3feu) != HALF_LINE || vi[9] != r->horizontal)
         failed |= BAD_BEAM;
@@ -781,16 +968,16 @@ PARCEL_CODE static unsigned measure_parcel(struct parcel_trial *p, const struct 
         r->first_end.count.lo - (launch + PARCEL_PHASE) > 24 ||
         r->append.count.lo - r->edge.count.lo >= 4096)
         failed |= BAD_CLOCK;
-    if (r->kind == LOCAL_READ || r->kind == LOCAL_SHAM || r->kind == NO_DMA) {
+    if (local_marker(r->kind) || issue_marker(r->kind)) {
         if (!(r->tap.value & CAUSE_IP2) || r->tap.count.hi - r->release.count.lo > MARKER_LIMIT)
             failed |= BAD_MARKER;
     } else if (r->tap.count.lo - (launch + r->tap_phase) > 24) {
         failed |= BAD_CLOCK;
     }
 
-    if (r->kind != REGISTER_TAP) {
+    if (tag_result(r->kind)) {
         const uint32_t expected = tag(p->offset / 4 - 1);
-        if (r->kind == LOCAL_SHAM ? p->result != 0 :
+        if ((r->kind == LOCAL_SHAM || r->kind == TAG_SHAM_STATUS) ? p->result != 0 :
             p->result != ~expected && (!dma || p->result != expected))
             failed |= BAD_PAYLOAD;
     }
@@ -828,7 +1015,36 @@ PARCEL_CODE static unsigned score_parcels(const struct parcel_trial *group, unsi
     return BAD_PARCEL_ORDER;
 }
 
-PARCEL_CODE static void test_parcels(struct accu_result *result)
+static const struct parcel_trial *late_arm(const struct parcel_trial *group, unsigned visit, unsigned i)
+{
+    return &group[visit ? LATE_ARMS - 1 - i : i];
+}
+
+PARCEL_CODE static unsigned score_late_parcels(const struct parcel_trial *group, unsigned visit)
+{
+    unsigned failed = 0;
+    for (unsigned i = 0; i < BEFORE_AFTER_ARMS; i += 2) {
+        const struct trial *const before = &late_arm(group, visit, i)->base;
+        const struct trial *const after = &late_arm(group, visit, i + 1)->base;
+        const struct stamp before_edge = {before->previous.count.lo, before->edge.count.hi};
+        const struct stamp after_edge = {after->previous.count.lo, after->edge.count.hi};
+        if (!intersect(before->release.count, before_edge, after->release.count, after_edge) ||
+            !intersect(before->first_end.count, before->release.count,
+                       after->first_end.count, after->release.count) ||
+            (int32_t)(before->tap.count.lo - before->release.count.hi) >
+                (int32_t)(after->tap.count.hi - after->release.count.lo))
+            failed |= BAD_ISSUE;
+    }
+    for (unsigned tail = 0; tail < PARCELS; ++tail) {
+        const unsigned base = BEFORE_AFTER_ARMS + tail * DENSE_STRIDE;
+        if (received(late_arm(group, visit, base)) ||
+            !received(late_arm(group, visit, base + 2 * (DENSE_DELAYS - 1))))
+            failed |= BAD_PARCEL_ORDER;
+    }
+    return failed;
+}
+
+PARCEL_CODE static void test_parcels(struct accu_result *result, bool late)
 {
     if (get_tv_type() != TV_NTSC) {
         accu_skip(result, ACCU_SKIP_TARGETED);
@@ -837,22 +1053,25 @@ PARCEL_CODE static void test_parcels(struct accu_result *result)
     if (!accu_rdp_claim(result) || !accu_overlap_sp_claim(result))
         return;
     accu_probe_save_video();
+    if (late)
+        accu_on_cleanup(restore_parcel_signals);
     accu_on_cleanup(restore);
+    parcel_saved_mask = *mi_mask | (late ? *sp_status & PARCEL_SIGNALS : 0);
     const uint32_t saved_code[PROGRAM_WORDS] = {0};
     if (!accu_rsp_dma_work_prepare(saved_code, PROGRAM_WORDS)) {
         accu_exact(result, BAD_SETUP, 0);
         return;
     }
     C0_WRITE_STATUS((C0_STATUS() & ~0xff01u) | CAUSE_IP2);
-    parcel_saved_mask = *mi_mask;
     accu_on_cleanup(restore_parcel_mask);
     *mi_mask = 0x556; /* Only SP propagates to IP2. */
     dma_barrier();
     struct parcel_report *const p = (void *)ACCU_SCRATCH(mapped_sp_packet);
     struct report_header *const config = &p->header;
-    accu_probe_clear_buffers(p, sizeof *p);
+    const unsigned arms = late ? LATE_ARMS : PARCEL_ARMS;
+    accu_probe_clear_buffers(p, sizeof *p + VISITS * MODES * arms * sizeof p->row[0]);
     config->magic = PARCEL_MAGIC;
-    config->version = 1;
+    config->version = late ? 2 : 1;
     const uint32_t *list, *source;
     prepare_prefix(config, &list, &source);
     volatile const uint32_t *const commands = UncachedAddr(list), *const ram = UncachedAddr(source);
@@ -877,20 +1096,26 @@ PARCEL_CODE static void test_parcels(struct accu_result *result)
                 goto done;
             }
             const unsigned base = config->rows;
-            for (unsigned i = 0; i < PARCEL_ARMS; ++i) {
+            for (unsigned i = 0; i < arms; ++i) {
                 struct parcel_trial *const row = &p->row[config->rows++];
                 struct trial *const r = &row->base;
                 r->sequence = config->rows;
                 r->visit = visit;
                 r->horizontal = horizontal;
-                select_parcel_arm(row, visit ? PARCEL_ARMS - 1 - i : i);
+                const unsigned index = visit ? arms - 1 - i : i;
+                if (late)
+                    select_late_arm(row, index);
+                else
+                    select_parcel_arm(row, index);
                 r->failed = measure_parcel(row, config, commands, ram);
                 config->failed |= r->failed;
                 config->complete += !r->failed;
                 if (r->failed & (BAD_SETUP | BAD_DP | BAD_SP | BAD_BEAM))
                     goto done;
             }
-            if (config->complete == config->rows)
+            if (late)
+                config->failed |= score_late_parcels(&p->row[base], visit);
+            else if (config->complete == config->rows)
                 config->failed |= score_parcels(&p->row[base], visit);
         }
     }
@@ -907,8 +1132,9 @@ bool accu_mapped_sp_parcels;
 
 PARCEL_CODE static void run_profile(struct accu_result *result)
 {
-    if (accu_mapped_sp_parcels)
-        test_parcels(result);
+    const bool late = accu_memory_map_argument() == ACCU_MAPPED_SP_LATE_PARCELS;
+    if (late || accu_mapped_sp_parcels)
+        test_parcels(result, late);
     else
         test(result);
 }

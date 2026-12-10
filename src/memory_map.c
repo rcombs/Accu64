@@ -59,6 +59,8 @@ static const struct register_range register_ranges[] = {
                               RDRAM_FIRST + RDRAM_APERTURE_END, false},
     [RDRAM_WIDE_WRITE_RANGE] = {MAP_RDRAM_WIDE_WRITE, RDRAM_FIRST + RDRAM_REGISTER_END,
                                RDRAM_FIRST + RDRAM_APERTURE_END, true},
+    /* Aligned RUN selector for the mapped SP fixture. */
+    {ACCU_RDP_MAPPED_SP_PHASE, ACCU_MAPPED_SP_LATE_PARCELS, ACCU_MAPPED_SP_LATE_PARCELS + 1, false},
 };
 
 static _Alignas(16) uint32_t full_sync[2];
