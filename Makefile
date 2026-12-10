@@ -13,6 +13,7 @@ endif
 
 N64_ROM_TITLE := "Accu64"
 N64_ROM_CATEGORY := D
+N64_ROM_SAVETYPE := eeprom4k
 N64_ROM_REGIONFREE := true
 N64_ROM_CONTROLLER1 := n64
 override N64_ROM_HEADER := build/accu64-ipl3.z64
