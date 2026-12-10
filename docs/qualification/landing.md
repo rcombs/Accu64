@@ -2,6 +2,57 @@
 
 [Qualification overview](../qualification.md) · [Test documentation](../development.md)
 
+## First indexed writeback visibility to RSP DMA
+
+The candidate and rebuilt main `f7bc53e` use direct SummerCart64
+on the same NTSC Expansion Pak console, the four-port 900-cycle
+receiver, the isolated 4 Kbit EEPROM and libdragon
+`e356bf3f56f7`.
+
+| ROM | SHA-256 |
+| --- | --- |
+| Rebuilt main | `17e2595c16072f9fd254d1bf35111656f85cd6efc2c4cd5dae393079da01d1cf` |
+| Scored candidate and archive | `6dab40bc4872f524b9076c54df072e6e987167111a9465c3beb8e30d93a3375b` |
+
+The cold startup, both warm ALL runs and three shuffles match
+all 1,073 current main verdicts. The candidate's full-suite
+power-off interval is 30.679 seconds. The original spacing,
+phase, fixed-first-index and Count-half profiles pass alongside
+the new publication scope. The first standalone attempt times out
+waiting for USB startup records. A fresh direct boot using framed USB
+captures the scope successfully. Host checks run 103 tests with three
+skips.
+
+The first candidate used a new selector entry, increasing resident
+rodata by 16 bytes and moving resident data by 32 bytes. Its #398
+taken-branch arm sampled 14,488–15,000 bytes at the first active
+poll, versus 26,672 on rebuilt main. From the following two coherent
+checkpoints the rejected ROM sustained 6.94–7.12 payload bytes per
+Count and main sustained 8.42–8.62. The rejected ROM missed #398 in
+all six batches. Main passed in the same lease. The selector now
+extends the existing comparison by one immediate byte and leaves the
+linked #398 overlay and all three copied #1361 runners byte-identical
+to main. The rejected run and same-lease comparison are in archive
+`7a943272fae0378ac47379e53a9b9622fca294a2bed2d4bf9726f81a073cb06d`.
+
+The layout-preserving resident build `37c8598a` passes all default
+batches and the publication scope. Adding observer call sites inside
+the legacy translation unit changed the compiler's preparation and
+return paths. The new observer now compiles separately. The ordinary
+legacy measure and VI setup keep their original instructions. In the
+final image the recalibrated post-measurement scorer shifts three
+helper entries by one word. The two sweep entry addresses, the copied
+runners, and the generated CACHE instruction addresses are fixed.
+
+The `37c8598a` gate also found one +18 Count legacy visible four-NOP
+pair. Eight phase sweeps on exact main reproduce +18 and +24 Count
+outside its old +19…+23 band, with intersecting apertures and passing
+data checks. The maintained original-phase grade includes those two
+endpoints. The source proof and the exact raw packets are archived
+with the final ROM.
+
+[Cold and native publication captures](cache-writeback.md#first-dirty-line-visibility-to-rsp-dma)
+
 ## Idle RSP release phase at fixed mapped END
 
 The test uses direct SummerCart64 on the NTSC Expansion Pak

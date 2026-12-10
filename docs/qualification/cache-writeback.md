@@ -264,7 +264,22 @@ The exact main replay independently measured +24 Count for one
 visible four-NOP pair at the original phase, against the existing
 +19…+23 band. The issue brackets intersect at +328…+335 Count. The
 ordered and final SYNC differences are zero and all data guards pass.
-The established score still reports that original-phase miss.
+The original score reported that original-phase miss.
+
+Eight reciprocal phase sweeps on rebuilt main `f7bc53e` later
+reproduced both limits of the original-phase variance with the
+original runner and grade. The seventh sweep's reverse SYNC pair
+took 89 Count clean and 107 dirty. Its Count brackets intersect at
++328…+335 from the VI edge. The eighth sweep's reciprocal pair
+took 88 and 112 Count, with both brackets +328…+336. In both
+pairs the through-order duration is identical across cache
+preparations and the final SYNC is two Count. The intermediate
+candidate's distinct-read pair independently returned +18. The
+sweep preserves the original 327–328 upper-edge aperture and grades
+the signed issue cost at +18…+24 for this visible four-line,
+four-NOP comparison. The raw apertures retain variation within
+their brackets. The other population, spacing and phase checks
+keep their previous bounds.
 
 On the scored ROM with lock `46208f0456a3`, both three-entry CPU
 trials complete all 320 arms with clean data and device checks.
@@ -344,6 +359,64 @@ The archive keyed by the scored ROM SHA-256 under
 default transcripts, the legacy profile checks and both emulator pins.
 
 [Scope and decoder](../memory.md#fixed-first-dirty-index)
+
+## First dirty line visibility to RSP DMA
+
+Two independent direct SummerCart64 boots of ROM
+`6dab40bc4872f524b9076c54df072e6e987167111a9465c3beb8e30d93a3375b`
+pass all 1,056 visits on the NTSC Expansion Pak console with four
+neutral controllers, the 900-cycle receiver and isolated 4 Kbit
+EEPROM. One capture runs the scope from startup. The other runs it
+after the six default-suite batches and the four older #1361
+scopes, with the same device and cache preparation. Each has 480
+DMA/dry pairs and 480 three/four-line pairs with intersecting
+issue apertures. Each DMA visit also has matching release brackets
+in both clock-only visits. The first dirty line's backing address
+is `001BA140`. The four CACHE instructions in the burst remain
+at `801BA7C0`, `801BA7D4`, `801BA7E8` and `801BA7FC`. The
+v6 runner image matches the original qualification's bytes.
+
+| Scanout | Dry four-minus-three at offset 0, Count | DMA minus dry in issue duration, all offsets, Count | Last old / first new at offset 0, offer markers after issue opening, Count |
+| --- | ---: | ---: | --- |
+| Blank | +1…+3 | −1…+5 | +61…+84 / +75…+103 |
+| Original visible | +17…+24 | −6…+37 | +61…+79 / +73…+89 |
+| H_START +32 dots | +1…+3 | −1…+5 | +63…+84 / +73…+96 |
+
+Every early control returns the old tag and every late control
+returns the new tag. Across all delays, the standalone capture
+records 241 old / 239 new and the gate capture records
+236 old / 244 new. The table combines the last observed old and first
+observed new visits across both populations using the separately
+measured CPU-visible offer markers. Those brackets include signal
+propagation. The copied word is the direct old/new observation.
+The fourth-issue peak is absent with the horizontal window shifted by
+32 dots across these five offsets. The DMA-minus-dry ordered suffix
+difference stays within −1…+1 Count. The issue differences include
+variation within the intersecting launch brackets.
+
+Native replays use lock `0ffc177eaf67` and the same ROM.
+The selected Mupen core and the opt-in 404–425 Count scanout
+pause with 22-clock blanking both return all 480 old words.
+Both also time out waiting for the initial clear Cause in all
+96 clock-only visits, with raw MI.SP high at termination. Their
+DMA sample times therefore lack qualified offer-marker brackets.
+At offset zero, on the dry arms, the pause model gives +11…+13
+Count for four minus three under both visible windows.
+The selected ares passes the scope's endpoint and integrity checks
+and returns 394 new words. These include
+155 and 150 old observations from the two physical captures
+at matching release and issue apertures, or 120 and 119 when also
+requiring overlapping offer-marker brackets.
+
+| Packet | SHA-256 |
+| --- | --- |
+| Standalone console | `5137a4e834a18ab4ac23e8085524c521336f5edeb4e05781e1c630f73d5ca531` |
+| Console after full-suite gate | `84cdbeb70d0f05773fc2460179ffc84b8acdc5c51a56a5c2d7e7b84acc183ece` |
+| Selected Mupen | `e6fb330372351b697916dd8a5327128785e2c87829ae29a25de5165696311a37` |
+| Mupen queue-pause trial | `785911df8759beafbf082c8830b5879434b22bd6615a01dbd93cc2808aee3b09` |
+| Selected ares | `1b8bb351bbafb793270e399c4b4f52fb73e0e9e08a9376d20025438a8a76c350` |
+
+[Scope and decoder](../memory.md#first-dirty-line-visibility-to-rsp-dma)
 
 ## Reciprocal Count halves and CP0 register dependencies
 
