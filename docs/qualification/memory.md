@@ -1217,6 +1217,72 @@ packets, matched signed comparisons and startup reports are in
 `Accu64Validation/runs/1b2398f503022b4980adaee0e32fadb28f0f89479083e13f36a8cbdb6e3314b7/`.
 [Fixture and decoder](../memory.md#rsp-visibility-of-indexed-writeback)
 
+### Independent RSP short-read cuts
+
+The short-read profile uses ROM
+`14eecde9528aabfb9ce379598fcc29a59132a0784ae9e3b713cfe753208751a4`.
+Two direct SummerCart64 NTSC cold boots passed all 468 visits each,
+after 30.716 and 30.754 seconds powered off with the Expansion Pak
+and four neutral controller ports.
+It keeps the original RSP offer and 512-index CACHE loop. It reads
+the same source at `1E0010` with one or two leading dirty indices
+and samples the register or DMEM word in a fresh visit. The
+phase sweep uses the same RSP offer with blank H_START and a
+drained primer, with CACHE work absent.
+
+On direct SummerCart64, the one-line source at index 1 always
+retains its clean tag. With two dirty lines, delays 84 and 88 return
+the old word and delay 92 returns the new word. The active
+one- and two-line sweeps take 2,563–2,564 and 2,565–2,566 Count.
+The signed two-minus-one contrast is +1…+3 Count in active pairs
+with intersecting openings, releases and clocking apertures.
+Each boot has 30 such pairs, with openings spanning +260…+294
+Count from the 190→192 beam bracket. The
+separate clock visits bound the offer signal. Each concurrent
+visit retains its own CPU release bracket and copied qword.
+
+The isolated visits place the release bracket +271…+318 Count
+from the beam edge and cover both Count halves. The following
+values repeat in all twelve visits per cut on each boot.
+
+| Independent tap | RSP instruction gaps after RD_LEN | Observed value |
+| --- | --- | --- |
+| BUSY | 1 | `1` |
+| DRAM_ADDR | 2, 3 | `1E0010` |
+| DRAM_ADDR | 4, 6, 8, 12, 16 | `1E0018` |
+| RD_LEN | 3 | `000` |
+| RD_LEN | 4, 8 | `FF8` |
+| Destination word | 2, 12 | Original guard |
+
+An earlier scout exported the release stamps to RDRAM during
+the DMA window. Its isolated release brackets span +225…+273
+Count and its gap-12 DRAM_ADDR sample gives the staged address
+in 11 of 12 visits. The changed release brackets and CPU traffic
+are both part of that measurement. The maintained quiet profile
+keeps the stamps in registers until after the RSP runway.
+
+Both native replays under lock `6515ba67` pass the terminal data and
+device guards. Core `bd2c39f6` and ares executable `8f51f0c0` report
+BUSY clear, terminal DRAM_ADDR and `FF8` at the early slots and
+the copied word at the first DMEM read. Ares's two-minus-one issue
+contrast is +19…+21 Count and Mupen's is −1…+1. Ares copies new in
+eight of ten active two-line delay-88 visits with matching
+console clocking and opening brackets. Mupen copies old in all ten,
+with no joint aperture match in that comparison. The emulator
+receipts retain the scoped host observer and component identities.
+
+| Capture | RAW SHA-256 |
+| --- | --- |
+| Cold A | `9ecb837059257ee03eb771b393f71df4d8557e7269aa5585bbaca05271f6b8b8` |
+| Cold B | `d2602854c8eb4f336bd59753ea0b1dc032a65bd7ca2a3b962f74f6676d374498` |
+| ares | `2eca0b97e91a7bc7b99069fe9e203061e72ff8a78c39a5cff151809b44e087bd` |
+| Mupen64Plus | `53932f9d688c5f0bd24a648515f08fd21a287a8f06151bd81c3a09390908bdb3` |
+
+The archive indexed by ROM SHA-256 retains both boot transcripts,
+the independent read slots and the signed native comparisons.
+
+[Fixture and decoder](../memory.md#independent-short-read-cuts)
+
 ## Preloaded cache walker addresses
 
 Two independent cold NTSC N64 boots used SummerCart64 direct boot

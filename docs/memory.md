@@ -1295,6 +1295,44 @@ observations. The early and late controls authenticate the old
 and new tags. The intermediate visits retain either outcome.
 [Console qualification](qualification/memory.md#rsp-visibility-of-indexed-writeback)
 
+#### Independent short-read cuts
+
+`RUN 1468 00000014` keeps the 512-index loop, the blank halfline-192
+release, and the original RSP offer at PC `034`. The source is always
+the second line at physical `1E0010`. That source line is clean with
+one leading dirty line and dirty with two. The visits reverse the
+order and cover delay-loop counts 84, 88, and 92. The CPU records
+the release, CACHE issue and SYNC. Dedicated clocking visits bracket
+the RSP offer and endpoint signals. The separate register-only visit
+keeps the active transfer and the no-DMA visit replaces RD_LEN with
+a NOP.
+
+Each measured visit executes just one early RSP read. BUSY, DRAM_ADDR,
+and RD_LEN retain their original instruction positions. A DMEM word
+read uses the DRAM_ADDR slot in its own visit. The terminal copied
+qword, SP cursors, BREAK, raw MI.SP and ACK remain independent of the
+early sample.
+
+The isolated arm skips CACHE and holds the source, instruction
+positions and delay 88 fixed. A drained primer tags the prior
+register state and a warmed CPU release sled steps through six
+adjacent CPU-clock offsets. The raw Count pairs give the
+realized release offset and Count half. The CPU holds the release
+stamps in registers until the RSP runway has finished. Additional isolated DRAM_ADDR
+slots extend from three to sixteen intervening instructions, with
+later RD_LEN and DMEM word reads. The original
+[8-, 16- and 48-byte response controls](rsp.md#incoming-sp-dma-response-without-cache-work)
+also cover different post-offer gaps and offers by the halted CPU.
+
+```sh
+# USB commands on accu64.z64: RUN 1468 00000014, then RAW 1468
+python3 -B tools/check_dcache_index_rsp.py report.bin --reference cold-control.bin
+```
+
+The decoder preserves the raw words, device guards, the signed
+two-minus-one issue contrast and intersecting launch brackets.
+Reference comparisons report signed timing and both sampled values.
+
 Use ID 1469 for the version 2 locality
 and dwell control. Every arm sweeps the same indices with either
 all clean lines or one dirty final line. The first ordered access is
