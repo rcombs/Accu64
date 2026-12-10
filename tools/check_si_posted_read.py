@@ -13,7 +13,7 @@ PROBE_ROW = struct.Struct(">56I")
 CONTROL_HEADER = struct.Struct(">8I")
 CONTROL_ROW = struct.Struct(">54I")
 CONTROL_PATTERNS = ("data-tag", "data-zero", "control-zero")
-CONTROL_MODES = ("same", "neighbor", "status", "mi", "write-only", "idle-same", "idle-neighbor")
+CONTROL_MODES = ("same", "neighbor", "status", "mi", "write-only", "idle-same", "idle-neighbor", "spaced-neighbor")
 PROBE_MODES = ("idle-no-upload", "idle-upload", "mi-first", "status-first", "mi-only",
                "status-only", "status-train")
 PROBE_REGISTERS = (("pif",), ("pif",), ("mi", "status"), ("status", "mi"),
@@ -131,13 +131,20 @@ def decode_control(payload, count, completed):
         did_read = read_addr != 0 and any(read)
         write = dict(lo=w[23], hi=w[24],
                      edges={edge: sample(w[25 + 4*i:29 + 4*i]) for i, edge in enumerate(EDGES)})
+        words = list(w[49:53])
+        target, neighbor = (3, 2) if pattern == 2 else (0, 1)
+        destination = None
+        if write_addr and not (failed & 5):
+            hits = [label for label, slot in (("offered", target), ("neighbor", neighbor)) if words[slot] == tag]
+            if len(hits) == 1:
+                destination = hits[0]
         trials.append(dict(index=index, visit=index // (count // 2), pattern=CONTROL_PATTERNS[pattern],
                            mode=CONTROL_MODES[mode], failed=failed, offer=offer,
                            write_addr=write_addr, read_addr=read_addr, tag=tag,
                            first=access((read[0], w[10], read[1]), CONTROL_MODES[mode], offer)
                                  if did_read else None,
                            post=sample(w[11:15]), initial=sample(w[15:19]), settled=sample(w[19:23]),
-                           write=write, final_words=list(w[49:53]), late_irqs=w[53]))
+                           write=write, final_words=words, destination=destination, late_irqs=w[53]))
     return trials
 
 
@@ -149,17 +156,21 @@ def compare_control(a, b):
     left, right = a["first"], b["first"]
     return dict(visit=a["visit"], modes=[a["mode"], b["mode"]],
                 patterns=[a["pattern"], b["pattern"]],
+                issue_offsets=[x["issue_offset"] if x else None for x in (left, right)],
                 issue_intersection=intersection(left["issue_offset"], right["issue_offset"])
                                    if left and right else None,
                 signed_read=left["latency"] - right["latency"] if left and right else None,
                 signed_irq=edge_difference("irq"), signed_idle=edge_difference("idle"),
                 first_values=[x["value"] if x else None for x in (left, right)],
-                post=[a["post"], b["post"]], failed=[a["failed"], b["failed"]])
+                post=[a["post"], b["post"]], final_words=[a["final_words"], b["final_words"]],
+                destinations=[a["destination"], b["destination"]],
+                failed=[a["failed"], b["failed"]])
 
 
 def control_comparisons(report):
     rows = {(r["visit"], r["pattern"], r["mode"]): r for r in report["trials"]}
-    pairs = {key: [] for key in ("control_minus_data_same_payload", "zero_minus_tag", "active_minus_idle")}
+    pairs = {key: [] for key in ("control_minus_data_same_payload", "zero_minus_tag",
+                                 "active_minus_idle", "spaced_minus_immediate")}
     for (visit, pattern, mode), row in rows.items():
         if pattern in ("control-zero", "data-zero"):
             control = rows.get((visit, "data-zero" if pattern == "control-zero" else "data-tag", mode))
@@ -170,6 +181,8 @@ def control_comparisons(report):
             control = rows.get((visit, pattern, "idle-" + mode))
             if control:
                 pairs["active_minus_idle"].append(compare_control(row, control))
+        if mode == "spaced-neighbor" and (control := rows.get((visit, pattern, "neighbor"))):
+            pairs["spaced_minus_immediate"].append(compare_control(row, control))
     return pairs
 
 

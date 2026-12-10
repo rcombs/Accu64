@@ -5,12 +5,13 @@
 enum {
     CONTROL_DATA, CONTROL_DATA_ZERO, CONTROL_FINAL_ZERO, CONTROL_PATTERNS,
     CONTROL_SAME = 0, CONTROL_NEIGHBOR, CONTROL_STATUS, CONTROL_MI, CONTROL_WRITE_ONLY,
-    CONTROL_IDLE_SAME, CONTROL_IDLE_NEIGHBOR, CONTROL_MODES,
+    CONTROL_IDLE_SAME, CONTROL_IDLE_NEIGHBOR, CONTROL_SPACED_NEIGHBOR, CONTROL_MODES,
     CONTROL_ARMS = CONTROL_PATTERNS * CONTROL_MODES,
     CONTROL_TRIALS = 2 * CONTROL_ARMS,
     CONTROL_WORD = WORDS - 1,
 };
 #define CONTROL_ZERO_TAG (SI_POSTED_TAG & ~UINT32_C(0xff))
+_Static_assert(!(CONTROL_ZERO_TAG & 0xff), "Control-word scope must offer command byte zero");
 
 struct control_access {
     uint32_t offer[2], read[2], value;
@@ -38,6 +39,8 @@ _Static_assert(offsetof(struct control_access, offer) == PIF_CONTROL_OFFER &&
                "PIF control scope packet and assembly layout");
 
 extern void accu_si_posted_control_access(volatile struct control_access *, volatile const uint32_t *,
+                                          volatile const uint32_t *, uint32_t);
+extern void accu_si_posted_control_spaced(volatile struct control_access *, volatile const uint32_t *,
                                           volatile const uint32_t *, uint32_t);
 
 static CONTROL_LATE(restore) bool restore_control_packet(void)
@@ -73,11 +76,7 @@ static CONTROL_LATE(drain) bool drain_control_post(volatile struct control_trial
     struct owner_operation op = {.hi = r->access.offer[1] - origin};
     const bool acknowledged = owner_wait(&op, origin);
     r->write = op;
-    if (acknowledged)
-        return true;
-    /* Retain an idle/no-IRQ outcome in the control-word arm. The
-       ordinary data writes still require the qualified completion. */
-    return r->pattern == CONTROL_FINAL_ZERO && op.edge[OWNER_IDLE].hi && !op.edge[OWNER_IRQ].hi;
+    return acknowledged;
 }
 
 static CONTROL_LATE(tail) void control_tail(volatile struct control_trial *r, unsigned written)
@@ -111,7 +110,7 @@ static CONTROL_LATE(measure) void control_trial(volatile struct control_trial *r
     volatile uint32_t *const packet = uncached_scratch()->packet;
     const unsigned word = r->pattern == CONTROL_FINAL_ZERO ? CONTROL_WORD : 0;
     const unsigned neighbor = word ? word - 1 : word + 1;
-    const bool stored = r->mode < CONTROL_IDLE_SAME;
+    const bool stored = r->mode != CONTROL_IDLE_SAME && r->mode != CONTROL_IDLE_NEIGHBOR;
     volatile const uint32_t *const write = stored ? pif_ram + word : NULL;
     volatile const uint32_t *read = NULL;
     switch (r->mode) {
@@ -121,6 +120,7 @@ static CONTROL_LATE(measure) void control_trial(volatile struct control_trial *r
         break;
     case CONTROL_NEIGHBOR:
     case CONTROL_IDLE_NEIGHBOR:
+    case CONTROL_SPACED_NEIGHBOR:
         read = pif_ram + neighbor;
         break;
     case CONTROL_STATUS:
@@ -146,7 +146,10 @@ static CONTROL_LATE(measure) void control_trial(volatile struct control_trial *r
     }
 
     disable_interrupts();
-    accu_si_posted_control_access(&r->access, read, write, r->tag);
+    if (r->mode == CONTROL_SPACED_NEIGHBOR)
+        accu_si_posted_control_spaced(&r->access, read, write, r->tag);
+    else
+        accu_si_posted_control_access(&r->access, read, write, r->tag);
     enable_interrupts();
     volatile const struct control_access *const a = &r->access;
     if (a->offer[1] - a->offer[0] > 128 ||
@@ -155,12 +158,16 @@ static CONTROL_LATE(measure) void control_trial(volatile struct control_trial *r
         a->post.hi - a->post.lo > 128)
         r->failed |= OWNER_TIMING;
 
-    if (r->mode == CONTROL_NEIGHBOR || r->mode == CONTROL_IDLE_NEIGHBOR) {
-        if (a->value != control_packet_word(neighbor))
+    /* An immediate neighbor read can change the destination of a
+       still-posted SW. Grade the early value and the complete backing
+       packet together. Either observed destination keeps control zero. */
+    const bool redirected = r->mode == CONTROL_NEIGHBOR && a->value == r->tag;
+    if (r->mode == CONTROL_NEIGHBOR || r->mode == CONTROL_IDLE_NEIGHBOR ||
+        r->mode == CONTROL_SPACED_NEIGHBOR) {
+        if (a->value != (redirected ? r->tag : control_packet_word(neighbor)))
             r->failed |= OWNER_WORDS;
     } else if (r->mode == CONTROL_SAME || r->mode == CONTROL_IDLE_SAME) {
-        const uint32_t original = control_packet_word(word);
-        if (a->value != original && (!stored || a->value != r->tag))
+        if (a->value != (stored ? r->tag : control_packet_word(word)))
             r->failed |= OWNER_WORDS;
     }
 
@@ -171,7 +178,7 @@ static CONTROL_LATE(measure) void control_trial(volatile struct control_trial *r
     if (!stored && !pif_probe_idle(&a->post))
         r->failed |= OWNER_DIRECT;
 
-    control_tail(r, stored ? word : WORDS);
+    control_tail(r, stored ? (redirected ? neighbor : word) : WORDS);
 }
 
 static CONTROL_LATE(run) void si_posted_control(struct accu_result *result)
