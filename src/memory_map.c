@@ -5,6 +5,7 @@
 #include "rdram_fixtures.h"
 #include "rdp_test.h"
 #include "sp_dma_response.h"
+#include "si_visibility.h"
 
 #include <inttypes.h>
 #include <libdragon.h>
@@ -61,6 +62,7 @@ static const struct register_range register_ranges[] = {
     [RDRAM_WIDE_WRITE_RANGE] = {MAP_RDRAM_WIDE_WRITE, RDRAM_FIRST + RDRAM_REGISTER_END,
                                RDRAM_FIRST + RDRAM_APERTURE_END, true},
     /* Aligned RUN selectors for scoped timing fixtures. */
+    {SI_COMPLETION_OWNER, ACCU_SI_POSTED_READ_SCOPE, ACCU_SI_POSTED_READ_SCOPE + 1, false},
     {RI_BANK_WITNESS, RI_BANK_OBSERVER_PROFILE, RI_BANK_OBSERVER_PROFILE + 1, false},
     {ACCU_RDP_MAPPED_SP_PHASE, ACCU_MAPPED_SP_LATE_PARCELS, ACCU_MAPPED_SP_RELEASE_PHASE + 1, false},
     {ACCU_RDP_POSTED_PHASE, ACCU_POSTED_PREFIX, ACCU_POSTED_PREFIX + 1, false},

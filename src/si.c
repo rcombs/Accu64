@@ -6,6 +6,8 @@
 #include "si_visibility.h"
 #include "rdram_fixtures.h"
 #include "si_fixture_data.h"
+#include "si_posted_read.h"
+#include "probe_capture.h"
 
 #include <libdragon.h>
 #include <inttypes.h>
@@ -1868,7 +1870,7 @@ __attribute__((cold)) static void owner_trial(struct owner_trial *r)
 {
     volatile struct si_scratch *const work = uncached_scratch();
     volatile uint32_t *const port = (volatile uint32_t *)(uintptr_t)pif_ram;
-    const uint32_t tag = 0x71e293a4, guard = 0x5ac2b83d;
+    const uint32_t tag = SI_POSTED_TAG, guard = SI_POSTED_GUARD;
     for (unsigned i = 0; i < WORDS; ++i)
         work->packet[i] = packet_word(i);
     work->packet[1] = guard;
@@ -1935,9 +1937,15 @@ __attribute__((cold)) static void owner_trial(struct owner_trial *r)
     }
 }
 
+#include "si_posted_read.inc"
+
 __attribute__((cold)) static void si_completion_owner(struct accu_result *result)
 {
     owner_count = 0;
+    if (accu_memory_map_argument() == ACCU_SI_POSTED_READ_SCOPE) {
+        si_posted_read(result);
+        return;
+    }
     if (!owner_trials) {
         static __typeof__(*owner_trials) storage[OWNER_TRIALS] ACCU_TRACE_STORAGE;
         owner_trials = storage;
