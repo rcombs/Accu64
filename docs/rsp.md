@@ -1416,6 +1416,43 @@ python3 -B tools/check_sp_cache_refill_victims.py report.bin --json decoded.json
 
 [Console qualification](qualification/rsp-dma.md#staged-refill-with-clean-and-dirty-victim-placement)
 
+##### Single donor victim visibility
+
+`RUN 1498 00000004` selects SRV1. It uses the maintained
+#1498 RSP producer with its 88 delay iterations and one 320-byte
+READ from physical `1AE000` into DMEM `0380`. The VI runs through
+empty fields before it is stopped. The sampler performs one
+cached LW at `801B8038` from physical `1B0000`. The evicted
+16-byte line is either the first donor line or the same-index
+line at `1B2000`, primed clean or dirty. All four arms use the
+same loaded instruction and CPU address.
+
+Two visits reverse the 21 release-relative deadlines and the
+arm order. The dense part sweeps +224 through +280 CP0 Count in
+four-Count steps. Each trial records the actual release and
+dependent LW brackets, the four copied words, old and settled
+backing at both placements, and index tags. Untimed guards
+verify the other 304 bytes. Dirty donor visits must exhibit
+both an all-old and an all-new line in each reciprocal sweep.
+Intermediate word patterns and timing are retained individually.
+
+A separate visit at the same gate substitutes one SP_DRAM_ADDR
+read for the cached demand at the fixed sampler PC. An eight-byte
+primer gives the public cursor a distinct prior value each
+time. The CPU observes Cause.IP2 independently of the LW and
+publishes its register trace after that observation. Separate
+RSP drain, terminal DMA and raw MI.SP/ACK witnesses verify the
+transfer. The cursor bracket describes public progress. The
+copied line is the source-data visibility witness.
+
+```sh
+# USB commands on accu64.z64: RUN 1498 00000004, then RAW 1498
+python3 -B tools/scope_mailbox.py select accu64.z64 single-victim.z64 1498 00000004
+python3 -B tools/check_sp_single_victim.py capture.bin --reference other-boot.bin --json comparison.json
+```
+
+[Console qualification](qualification/rsp-dma.md#single-donor-victim-visibility)
+
 ### D-cache Hit Writeback tag
 
 ID 289 repeats the cached-store arm and samples TagLo with Index Load
