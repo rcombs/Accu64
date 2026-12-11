@@ -169,11 +169,18 @@ def focus(rows):
             and overlaps(r["inner_opening_age_x2"], [r["target_age_x2"]] * 2)]
 
 
-def phase_groups(rows):
+def phase_groups(rows, ages_x4=None):
+    """Index nominal targets or exact master-clock openings inside the measured edge bracket."""
     groups = {}
-    for r in focus(rows):
-        key = r["visit"], r["visible"], r["target_age_x2"], r["launch_mod3"], r["launch_half"]
-        groups.setdefault(key, []).append(r)
+    for r in focus(rows) if ages_x4 is None else rows:
+        if r["launch_cycle"] != r["target_launch_cycle"] or r["outer_cpu_cycles"] is None:
+            continue
+        lo, hi = r["inner_opening_age_x2"]
+        ages = (r["target_age_x2"],) if ages_x4 is None else (age / 2 for age in ages_x4)
+        for age in ages:
+            if lo <= age <= hi:
+                key = r["visit"], r["visible"], age, r["launch_mod3"], r["launch_half"]
+                groups.setdefault(key, []).append(r)
     return groups
 
 
@@ -182,12 +189,12 @@ def paired(left, right):
     return dict(pairs=len(pairs), signed={k: span(a[k] - b[k] for a, b in pairs) for k in METRICS})
 
 
-def summarize(data, probe=None):
+def summarize(data, probe=None, *, ages_x4=None):
     probe = probe or (ROW48 if data["words"] == len(ROW48.words) else
                       ROW13_LATE if data.get("probe_version") == 2 else ROW13)
     rows = data["rows"]
-    groups = phase_groups(rows)
-    ages = probe.ages_x2
+    groups = phase_groups(rows, ages_x4)
+    ages = probe.ages_x2 if ages_x4 is None else tuple(age / 2 for age in ages_x4)
     absolute, halves, visibility = [], [], []
     for visit, visible, age, phase in product(range(VISITS), (False, True), ages, range(3)):
         label = dict(visit=visit, visible=visible, age_x2=age, phase=phase)
@@ -209,24 +216,26 @@ def summarize(data, probe=None):
                                    signed={k: span(a[k] - b[k] for a, b in product(late, early)) for k in METRICS}))
     return dict(functional_issues=check(data, probe),
                 phase_mismatches=sum(r["target_launch_cycle"] != r["launch_cycle"] for r in rows),
-                focus_samples=len(focus(rows)), absolute=absolute, half1_minus_half0=halves,
+                focus_samples=sum(map(len, groups.values())), absolute=absolute, half1_minus_half0=halves,
                 visible_minus_closed=visibility, late_minus_early=age_deltas)
 
 
-def compare(candidate, reference, probe, reference_probe=None):
+def compare(candidate, reference, probe, reference_probe=None, *, ages_x4=None):
     """Compare actual age intersections at each reciprocal visit and launch phase."""
     for data, profile in ((candidate, probe), (reference, reference_probe or probe)):
         if problems := check(data, profile):
             raise ValueError(f"Cannot compare invalid packets: {problems[0]}")
-    if (probe.version == 2 or (reference_probe and reference_probe.version == 2)) and (
+    if (ages_x4 is not None or probe.version == 2 or (reference_probe and reference_probe.version == 2)) and (
             candidate["code"], candidate["origin"]) != (reference["code"], reference["origin"]):
         raise ValueError("The opcode body and scanout origin must match")
-    left, right = (phase_groups(data["rows"]) for data in (candidate, reference))
+    left, right = (phase_groups(data["rows"], ages_x4) for data in (candidate, reference))
+    ages = probe.ages_x4 if ages_x4 is None else ages_x4
+    same_request = "seed" if ages_x4 is None else "request"
     result = []
-    for visit, visible, age, phase, half in product(range(VISITS), (False, True), probe.ages_x4, range(3), (0, 1)):
+    for visit, visible, age, phase, half in product(range(VISITS), (False, True), ages, range(3), (0, 1)):
         key = visit, visible, age / 2, phase, half
         cand, ref = left.get(key, []), right.get(key, [])
-        same_seed = [(a, b) for a, b in product(cand, ref) if a["seed"] == b["seed"]]
+        same_seed = [(a, b) for a, b in product(cand, ref) if a[same_request] == b[same_request]]
         result.append(dict(visit=visit, visible=visible, age_x4=age, phase=phase, half=half,
                            candidate=[r["sequence"] for r in cand], reference=[r["sequence"] for r in ref],
                            opening_intersections_x4=[dict(candidate=a["sequence"], reference=b["sequence"],
@@ -247,21 +256,28 @@ def main():
     parser.add_argument("--check-phase", action="store_true", help="require each requested age and all phase pairs")
     parser.add_argument("--row48", action="store_true", help="decode the four-repeat row 48 fixture")
     parser.add_argument("--reference", type=Path, help="report signed differences from this packet")
+    parser.add_argument("--age-master", type=int, action="append",
+                        help="select an actual VI opening in master clocks (4 per Count); repeat for multiple ages")
     args = parser.parse_args()
+    ages = None if args.age_master is None else tuple(sorted(set(args.age_master)))
     try:
         raw = args.packet.read_bytes()
         probe = ROW48 if args.row48 else packet_probe(raw)
         data = decode(raw, probe)
-        result = summarize(data, probe)
+        result = summarize(data, probe, ages_x4=ages)
         if args.reference:
             raw_reference = args.reference.read_bytes()
             profile = packet_probe(raw_reference)
-            result["candidate_minus_reference"] = compare(data, decode(raw_reference, profile), probe, profile)
+            result["candidate_minus_reference"] = compare(data, decode(raw_reference, profile), probe, profile,
+                                                          ages_x4=ages)
         errors = result["functional_issues"]
         if args.check_phase and not errors and (
                 result["phase_mismatches"] or any(not r["pairs"] for k in
                 ("half1_minus_half0", "visible_minus_closed") for r in result[k])):
             errors.append("Phase mismatch or missing matched aperture")
+        if args.check_phase and ages is not None and any(
+                not row["pairs"] for row in result.get("candidate_minus_reference", ())):
+            errors.append("Reference lacks a matched visit, scanout or launch phase at a requested opening")
         if args.json:
             args.json.write_text(json.dumps(result if args.summary else dict(data, **result), indent=2) + "\n")
         print(f"{data['complete']}/{len(probe.axes)} trials, {result['focus_samples']} focus samples, "
