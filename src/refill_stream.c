@@ -7,6 +7,7 @@
 #include "rdram_fixtures.h"
 #include "refill_stream_layout.h"
 #include "refill_refresh_layout.h"
+#include "scratch_code.h"
 
 #include <exception.h>
 #include <libdragon.h>
@@ -317,13 +318,7 @@ static __attribute__((noinline)) void run_spacing(volatile struct stream_report 
 static void run(volatile struct stream_report *p, volatile struct spacing_report *spacing,
                 const uint32_t *base)
 {
-    void *const runner = ACCU_SCRATCH(refill_runner);
-    volatile uint32_t *const code = UncachedAddr(runner);
-    data_cache_hit_writeback_invalidate(runner, STREAM_RUNNER_BYTES);
-    for (unsigned i = 0; i < STREAM_RUNNER_BYTES / sizeof *code; ++i)
-        code[i] = accu_refill_stream_runner[i];
-    fence();
-    inst_cache_hit_invalidate(runner, STREAM_RUNNER_BYTES);
+    accu_install_code(ACCU_SCRATCH(refill_runner), accu_refill_stream_runner, STREAM_RUNNER_BYTES);
 
     volatile uint32_t *const ram = UncachedAddr(base);
     volatile uint32_t *const prime = ram - PRIME_DISTANCE / 4;
