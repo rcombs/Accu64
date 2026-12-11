@@ -412,3 +412,188 @@ accu_wide_single_cursor:
 
     .section .rodata.accu64.after_scopes.final.3.wis_dense,"a",@progbits
     wide_sampler accu_wide_dense, 1, 0, 1, 1
+
+    .section .rodata.accu64.after_scopes.final.3.wide_arbiter,"a",@progbits
+    .balign 32
+    .globl accu_wide_arbiter, accu_wide_arbiter_access, accu_wide_arbiter_end
+    .macro arb_wait deadline
+.Larb_wait\@:
+    mfc0    $t4,$9
+    subu    $t4,$t4,\deadline
+    bltz    $t4,.Larb_wait\@
+     nop
+    .endm
+
+    .macro arb_tag offset
+    mfc0    $v0,$28
+    mfc0    $v1,$29
+    cache   0x05,0($a3)
+    nop
+    nop
+    nop
+    mfc0    $t4,$28
+    nop
+    mtc0    $v0,$28
+    mtc0    $v1,$29
+    nop
+    nop
+    nop
+    sw      $t4,\offset($a0)
+    .endm
+
+/* a0 = sample, a1 = demand/tap, a2 = AI enable lead, a3 = cached victim. */
+accu_wide_arbiter:
+    addiu   $sp,$sp,-96
+    sd      $s0,0($sp)
+    sd      $s1,8($sp)
+    sd      $s2,16($sp)
+    sd      $s3,24($sp)
+    sd      $s4,32($sp)
+    sd      $s5,40($sp)
+    sd      $s6,48($sp)
+    sd      $s7,56($sp)
+    sd      $ra,64($sp)
+    sd      $fp,72($sp)
+    sd      $gp,80($sp)
+    bal     1f
+     nop
+1:  addiu   $t0,$ra,accu_wide_arbiter-1b
+    addiu   $t1,$ra,accu_wide_arbiter_end-1b
+2:  cache   0x14,0($t0)
+    addiu   $t0,$t0,32
+    bne     $t0,$t1,2b
+     nop
+    /* Prime after stack writes and retain both tags inside the sampler. */
+    lw      $fp,72($a0)             /* PCM address. */
+    lw      $gp,76($a0)             /* Whether to issue both LEN stores. */
+    lw      $t2,0($a3)
+    arb_tag 56
+    /* Keep stores to the result buffer out of the scored aperture. */
+    lui     $v0,0xa440
+    lui     $t6,0xa450
+    lui     $t5,0xa404
+    ori     $t7,$zero,1
+    li      $v1,WIDE_OBSERVER_BEAM_TIMEOUT
+    addiu   $t9,$zero,-1
+    mfc0    $t8,$9
+    move    $s0,$t8
+.Larb_beam:
+    mfc0    $t0,$9
+    lw      $t1,16($v0)
+    andi    $t2,$t1,0x3fe
+    xori    $t2,$t2,WIDE_OBSERVER_LINE
+    bnez    $t2,.Larb_next
+     andi   $t2,$t9,0x3fe
+    xori    $t2,$t2,WIDE_OBSERVER_LINE-2
+    beqz    $t2,.Larb_edge
+     nop
+.Larb_next:
+    move    $t9,$t1
+    move    $s0,$t0
+    subu    $t2,$t0,$t8
+    sltu    $t2,$t2,$v1
+    bnez    $t2,.Larb_beam
+     nop
+    b       .Larb_return
+     nop
+.Larb_edge:
+    mfc0    $s1,$9
+    sw      $t1,4($a0)
+    sw      $zero,0($v0)            /* Stop scanout after the matched edge. */
+    sync
+    addiu   $t8,$s1,WIDE_ARBITER_RELEASE
+    addiu   $s6,$t8,WIDE_ARBITER_DEMAND
+    beqz    $a2,.Larb_release
+     subu   $t2,$s6,$a2
+    arb_wait $t2
+    bal     .Larb_offer
+     nop
+.Larb_release:
+    arb_wait $t8
+    mfc0    $s2,$9
+    sw      $t7,16($t5)             /* Clear RSP HALT. */
+    sync
+    mfc0    $s3,$9
+
+    arb_wait $s6
+    mfc0    $t0,$9
+accu_wide_arbiter_access:
+    lw      $t2,0($a1)
+    xori    $t2,$t2,WIDE_SINGLE_COOKIE
+    mfc0    $t1,$9
+    bnez    $a2,.Larb_after_offer
+     nop
+    bal     .Larb_offer             /* Non-overlap control offers after access. */
+     nop
+.Larb_after_offer:
+    move    $s6,$s2
+    addiu   $t8,$s2,4096
+.Larb_irq:
+    mfc0    $v0,$9
+    mfc0    $t5,$13
+    andi    $t3,$t5,0x400
+    bnez    $t3,.Larb_asserted
+     subu   $t4,$v0,$t8
+    bltz    $t4,.Larb_irq
+     move   $s6,$v0
+    b       .Larb_save
+     move   $s7,$zero
+.Larb_asserted:
+    mfc0    $s7,$9
+.Larb_save:
+    sw      $t9,0($a0)
+    sw      $t1,36($a0)
+    sw      $s0,8($a0)
+    sw      $s1,12($a0)
+    sw      $s2,16($a0)
+    sw      $s3,20($a0)
+    sw      $s4,24($a0)
+    sw      $fp,28($a0)
+    sw      $t0,32($a0)
+    sw      $t2,40($a0)
+    sw      $s6,44($a0)
+    sw      $s7,48($a0)
+    sw      $t5,52($a0)
+    sw      $gp,64($a0)
+    sw      $s5,68($a0)
+    arb_tag 60
+.Larb_return:
+    ld      $s0,0($sp)
+    ld      $s1,8($sp)
+    ld      $s2,16($sp)
+    ld      $s3,24($sp)
+    ld      $s4,32($sp)
+    ld      $s5,40($sp)
+    ld      $s6,48($sp)
+    ld      $s7,56($sp)
+    ld      $ra,64($sp)
+    ld      $fp,72($sp)
+    ld      $gp,80($sp)
+    jr      $ra
+     addiu  $sp,$sp,96
+.Larb_offer:
+    sw      $fp,0($t6)
+    ori     $t4,$zero,WIDE_ARBITER_PCM_BYTES
+    beqz    $gp,.Larb_second
+     mfc0   $s4,$9
+    sw      $t4,4($t6)
+.Larb_second:
+    sync
+    mfc0    $fp,$9
+    li      $t3,WIDE_ARBITER_NEXT_ADDR
+    sw      $t3,0($t6)
+    ori     $t4,$zero,WIDE_ARBITER_NEXT_BYTES
+    beqz    $gp,.Larb_offer_close
+     mfc0   $gp,$9
+    sw      $t4,4($t6)
+.Larb_offer_close:
+    sync
+    mfc0    $s5,$9
+    jr      $ra
+     nop
+.Larb_last_word:
+    .if (.Larb_last_word - accu_wide_arbiter) > 0x1000
+    .error "AI/SP arbiter sampler exceeds the scratch code slot"
+    .endif
+    .balign 32
+accu_wide_arbiter_end:

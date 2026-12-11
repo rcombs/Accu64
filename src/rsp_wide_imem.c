@@ -1,4 +1,5 @@
 #include "memory_map.h"
+#include "device_overlap.h"
 #include "probe_capture.h"
 #include "probe_devices.h"
 #include "rdp_test.h"
@@ -589,6 +590,7 @@ static void wide_imem_register_observer(struct accu_result *result)
     accu_exact(result, register_packet.failed, 0);
 }
 
+static void wide_arbiter_observer(struct accu_result *);
 static void wide_imem_refill_observer(struct accu_result *, unsigned);
 static void wide_imem_single_observer(struct accu_result *, unsigned scope);
 
@@ -601,6 +603,8 @@ void accu_rdp_dma_start_profiles(struct accu_result *result)
     else if (scope == ACCU_WIDE_SINGLE_SCOPE || scope == ACCU_WIDE_DENSE_SCOPE ||
              scope == ACCU_WIDE_SOURCE_PHASE_SCOPE)
         wide_imem_single_observer(result, scope);
+    else if (scope == ACCU_WIDE_ARBITER_SCOPE)
+        wide_arbiter_observer(result);
     else if (scope == ACCU_WIDE_OBSERVER_SCOPE)
         wide_imem_register_observer(result);
     else
@@ -1010,6 +1014,8 @@ enum {
     SINGLE_ORIGINAL_TRIALS = SINGLE_VISITS * SINGLE_PLACEMENTS * SINGLE_ARMS,
     SINGLE_TRIALS = SINGLE_ORIGINAL_TRIALS + SINGLE_VISITS * SINGLE_PLACEMENTS * SINGLE_CURSOR_ARMS,
     SINGLE_VICTIM_OFFSET = 0x0a40, SINGLE_ALIAS = 0x6000,
+    SINGLE_DONOR_LINE = (ACCU_SCRATCH_BASE & 0x1fffffff) + ACCU_PROBE_PACKET_OFFSET + AREA_OFFSET + SINGLE_VICTIM_OFFSET,
+    SINGLE_LOCAL_DEMAND = SINGLE_DONOR_LINE + SINGLE_ALIAS,
     SINGLE_ALT_VICTIM = 0x570a40, SINGLE_ALT_DEMAND = 0x676a40,
     SINGLE_BYTES = WIDE_SINGLE_LINES * WIDE_REFILL_STRIDE,
     SINGLE_WORDS = SINGLE_BYTES / sizeof(uint32_t),
@@ -1297,3 +1303,5 @@ static void wide_imem_single_observer(struct accu_result *result, unsigned scope
     accu_probe_capture(ACCU_RDP_DMA_START, report, bytes);
     accu_exact(result, report->failed, 0);
 }
+
+#include "rsp_wide_arbiter.inc"
