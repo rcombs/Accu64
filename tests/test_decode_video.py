@@ -11,7 +11,9 @@ from tempfile import TemporaryDirectory
 import unittest
 import zlib
 
-from tools import decode, decode_video
+from tools import decode, decode_video, optical_neighbors
+from tools.optical_phase import average_frames, opposite_pair
+from tools.optical_recovery import RepeatedGrid, _recover_packet
 
 
 def packet(page=0, pages=1, generation=1, ids=(1,)):
@@ -23,13 +25,15 @@ def packet(page=0, pages=1, generation=1, ids=(1,)):
 def frame(data, sx=1, sy=1, px=0, py=0, *, extra_grids=()):
     width, height = 320 * sx + px * 2, 240 * sy + py * 2
     image = bytearray(width * height)
-    for top, payload in extra_grids or [(178, data)]:
+    packets = [data] if isinstance(data, (bytes, bytearray)) else data
+    for top, data in extra_grids or [(178 - 52 * (len(packets) - i - 1), p)
+                                     for i, p in enumerate(packets)]:
         for y in range(top - 2, top + 50):
             for x in range(8, 312):
                 white = x < 10 or x >= 310 or y < top or y >= top + 48
                 if not white:
                     bit = (y - top) // 3 * 100 + (x - 10) // 3
-                    white = bool(payload[bit // 8] & (0x80 >> (bit % 8)))
+                    white = bool(data[bit // 8] & (0x80 >> (bit % 8)))
                 if white:
                     for dy in range(sy):
                         start = (py + y * sy + dy) * width + px + x * sx
@@ -46,6 +50,57 @@ def trace_packets(raw, test_id=1505):
 
 
 class VideoDecodeTests(unittest.TestCase):
+    def test_phase_pair_cancels_opposite_brightness_stripes(self):
+        samples = [(55, 85, 105, 135), (42, 98, 92, 148),
+                   (85, 55, 135, 105), (98, 42, 148, 92)]
+        a, b = opposite_pair(samples)
+        self.assertNotEqual(a, b)
+        p = (bytes(samples[a]),) * 3
+        q = (bytes(samples[b]),) * 3
+        self.assertEqual(average_frames(p, q)[0], bytes((70, 70, 120, 120)))
+        self.assertIsNone(opposite_pair([samples[0]] * 3))
+
+    def test_neighbor_model_keeps_a_tinted_black_edge_black(self):
+        black = (0, 128, 128)
+        purple = (24, 157, 168)
+        refs = [black, purple]
+        vertical = optical_neighbors._blended_colors(refs, 1)
+        horizontal = optical_neighbors._blended_colors(refs, .65)
+
+        def sample(x, y, across, down):
+            return vertical[0][1] if y > 0 else black
+
+        costs, _ = optical_neighbors._half_costs(sample, 0, 0, -1, (0, 0, 1),
+                                                refs, horizontal, vertical)
+        self.assertEqual(costs[0], 0)
+        self.assertGreater(costs[1], costs[0])
+
+    def test_repeated_hue_grid_recovers_complementary_damage(self):
+        original = packet(pages=2)
+        samples = RepeatedGrid()
+        for second, damaged_byte in enumerate((20, 21)):
+            payload = bytearray(b"\0\x02" + original)
+            payload[damaged_byte] ^= 1
+            votes = [tuple(int(candidate == (byte >> shift & 15)) for candidate in range(16))
+                     for byte in payload for shift in (4, 0)]
+            with self.assertRaisesRegex(ValueError, "checksummed"):
+                decode.packed_payload_pages([2], payload)
+            if second:
+                self.assertTrue(samples.same_screen([2], payload))
+            samples.add([2], payload, votes, second)
+        self.assertEqual(samples.pages(), [decode.decode(original)])
+        self.assertFalse(samples.same_screen([2], b"\0\x02" + packet(page=1, pages=2)))
+
+    def test_recovery_uses_timing_prefix_seen_in_other_words(self):
+        header = decode.HEADER.pack(b"AC64", 1, 1, 0, 1, 1)
+        body = header + decode.RECORD.pack(1, 3, 4303, 4302, 4304)
+        original = body + struct.pack(">I", zlib.crc32(body))
+        damaged = bytearray(original)
+        damaged[decode.HEADER.size + 5] ^= 2
+        votes = [[(byte >> shift & 15, 1)] for byte in damaged for shift in (4, 0)]
+        self.assertIsNone(_recover_packet(damaged, votes, len(header)))
+        self.assertEqual(_recover_packet(damaged, votes, len(header), redundant=True), decode.decode(original))
+
     def test_automatic_grid_with_nonuniform_scaling_and_padding(self):
         expected = decode.decode(packet())
         for image in (frame(packet()), frame(packet(), 3, 2, 40, 20)):
@@ -62,6 +117,16 @@ class VideoDecodeTests(unittest.TestCase):
         bad[20] ^= 1
         with self.assertRaisesRegex(ValueError, "checksum"):
             decode_video.decode_frame(frame(bad), (10, 178, 3, 3))
+
+    def test_stacked_grid_sampling(self):
+        pages = [packet(page=i, pages=4, ids=(i + 1,)) for i in range(4)]
+        expected = [decode.decode(page) for page in pages]
+        self.assertEqual(decode.optical_pages(frame(pages)), expected)
+        scaled = frame(pages, 3, 2, 40, 20)
+        self.assertEqual(decode.optical_pages(scaled, 70, 64, 9, 6), expected)
+        pages[0] = packet(generation=2, pages=4)
+        with self.assertRaisesRegex(ValueError, "generation"):
+            decode.optical_pages(frame(pages))
 
     def test_missing_pages_and_distinct_generations(self):
         collector = decode_video.Collector()
@@ -114,7 +179,8 @@ class VideoDecodeTests(unittest.TestCase):
         with TemporaryDirectory() as directory:
             source = Path(directory) / "capture.mkv"
             output = Path(directory) / "report.json"
-            images = [bytes(320 * 240), frame(packet()).data, frame(packet()).data]
+            stacked = frame([packet(pages=2), packet(page=1, pages=2, ids=(2,))])
+            images = [bytes(320 * 240), stacked.data, stacked.data]
             subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-f", "rawvideo",
                             "-pixel_format", "gray", "-video_size", "320x240",
                             "-framerate", "1", "-i", "-", "-c:v", "ffv1", str(source)],
@@ -125,7 +191,9 @@ class VideoDecodeTests(unittest.TestCase):
             report = json.loads(output.read_text())
             self.assertEqual(report["sampled_frames"], 3)
             self.assertEqual(report["valid_frames"], 2)
-            self.assertEqual(report["batches"][0]["counts"]["match"], 1)
+            self.assertEqual(report["batches"][0]["counts"]["match"], 2)
+            self.assertTrue(report["batches"][0]["complete"])
+            self.assertEqual(report["batches"][0]["pages"][1]["data"]["results"][0]["id"], 2)
             # Incorrect explicit geometry must produce a failing, readable report.
             result = subprocess.run(command + ["--grid", "0", "0", "3", "3"],
                                     capture_output=True)

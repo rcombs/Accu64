@@ -18,8 +18,12 @@ import zlib
 
 if __package__:
     from . import decode as codec
+    from .optical_phase import Carrier, PhaseFrames, average_frames
+    from .optical_recovery import RepeatedGrid, _packet_size
 else:
     import decode as codec
+    from optical_phase import Carrier, PhaseFrames, average_frames
+    from optical_recovery import RepeatedGrid, _packet_size
 
 
 class GrayFrame:
@@ -37,12 +41,11 @@ class GrayFrame:
 def grid_candidates(frame, *, fullscreen=False):
     """Infer cell edges/pitches from the 304 x 52 framebuffer-pixel border."""
     binary = frame.data.translate(bytes(255 if n >= 128 else 0 for n in range(256)))
-    # The optical grid is below the text. Long white runs identify its borders.
-    start = 0 if fullscreen else frame.width * (frame.height // 2)
-    runs = re.finditer(b"\xff{%d,}" % max(100, frame.width // 4), binary[start:])
+    # Also look near the top for vertically stacked legacy grids.
+    runs = re.finditer(b"\xff{%d,}" % max(100, frame.width // 4), binary)
     lines = []
     for run in runs:
-        y, x = divmod(start + run.start(), frame.width)
+        y, x = divmod(run.start(), frame.width)
         length = run.end() - run.start()
         if x + length <= frame.width:
             lines.append((x, y, length))
@@ -63,19 +66,7 @@ def grid_candidates(frame, *, fullscreen=False):
 
 
 def decode_frame(frame, grid):
-    x, y, dx, dy = grid
-    # Avoid sampling all 1,600 bits for borders or geometry that cannot match.
-    if not (x >= 0 and y >= 0 and dx > 0 and dy > 0
-            and x + codec.COLUMNS * dx <= frame.width
-            and y + codec.ROWS * dy <= frame.height):
-        raise ValueError("grid is outside the video frame")
-    magic = 0
-    for bit in range(32):
-        magic = (magic << 1) | (frame.getpixel((int(x + (bit + 0.5) * dx),
-                                               int(y + 0.5 * dy))) >= 128)
-    if magic not in (0x41433634, 0x41533634, 0x41543634):  # AC64, AS64, AT64
-        raise ValueError("grid magic not found")
-    return codec.decode(codec.optical(frame, x, y, dx, dy))
+    return codec.optical_page(frame, *grid)
 
 
 def result_counts(rows):
@@ -167,7 +158,7 @@ class Collector:
                 self.issue(batch, "Advertised page counts disagree")
             expected = max(totals, default=0)
             missing = sorted(set(range(expected)) - batch["pages"].keys())
-            rows = [r for p in pages for r in p["data"]["results"]]
+            rows = [r for p in pages for r in p["data"].get("results", ())]
             if len({r["id"] for r in rows}) != len(rows):
                 self.issue(batch, "Test IDs repeat across pages")
             complete = expected > 0 and not missing
@@ -196,7 +187,7 @@ def read_frame(stream, size):
     return bytes(data)
 
 
-def decode_video(source, fps=1, grid=None, *, trace_dir=None):
+def decode_video(source, fps=1, grid=None, *, trace_dir=None, recover=False):
     probe = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0",
                             "-show_entries", "stream=width,height", "-of", "json", str(source)],
                            check=True, capture_output=True, text=True)
@@ -208,28 +199,81 @@ def decode_video(source, fps=1, grid=None, *, trace_dir=None):
     frames = valid = 0
     cached_grid = grid
     trace_grids = stacked_grids(grid, 0) if grid and trace_dir is not None else []
+    repeated = RepeatedGrid()
+    phase = PhaseFrames(width, height)
+    screen_pages = {}
+
+    def finish_screen():
+        nonlocal repeated, phase
+        candidates = repeated.pages()
+        seen = screen_pages.keys() | {page_key(p) for p in candidates}
+        if len(seen) < repeated.offset_count and phase.frames:
+            candidates.extend(phase_pages(phase, [*screen_pages.values(), *candidates], repeated.offset_count))
+        for page in candidates:
+            previous = None
+            if "page" in page:
+                batch = collector.batches.get(page["generation"])
+                previous = batch["pages"].get(page["page"]) if batch else None
+                if previous and previous["data"] == page:
+                    continue
+            collector.add(page, repeated.first_second)
+            if "page" in page and previous is None:
+                record = collector.batches[page["generation"]]["pages"][page["page"]]
+                record["recovery_samples"] = repeated.samples
+        repeated = RepeatedGrid()
+        phase = PhaseFrames(width, height)
+        screen_pages.clear()
     with tempfile.TemporaryFile() as errors:
         process = subprocess.Popen(["ffmpeg", "-nostdin", "-v", "error", "-noautorotate",
                                     "-i", str(source), "-map", "0:v:0", "-vf",
-                                    f"fps={fps}:start_time=0", "-pix_fmt", "gray",
+                                    f"fps={fps}:start_time=0", "-pix_fmt", "yuvj444p",
                                     "-f", "rawvideo", "-"], stdout=subprocess.PIPE, stderr=errors)
         try:
-            while (data := read_frame(process.stdout, width * height)) is not None:
-                frame = GrayFrame(data, width, height)
+            pixels = width * height
+            while (data := read_frame(process.stdout, 3 * pixels)) is not None:
+                luma = data[:pixels]
+                if grid is None and trace_dir is None:
+                    try:
+                        planes = (luma, data[pixels:2 * pixels], data[2 * pixels:])
+                        if recover:
+                            votes = []
+                            offsets, payload = codec.optical_grid.unpack(planes, width, height, votes=votes)
+                            if not repeated.same_screen(offsets, payload):
+                                finish_screen()
+                            repeated.add(offsets, payload, votes, frames / fps)
+                            if len(votes[0]) == 16:
+                                phase.add(planes)
+                            pages = recovery_frame_pages(planes, width, height, offsets, payload)
+                            screen_pages.update((page_key(p), p) for p in pages)
+                            if len(screen_pages) >= len(offsets):
+                                phase.frames.clear()
+                        else:
+                            pages = codec.packed_optical_pages(planes, width, height)
+                    except ValueError:
+                        pass
+                    else:
+                        for page in pages:
+                            collector.add(page, frames / fps)
+                        valid += 1
+                        frames += 1
+                        continue
+                frame = GrayFrame(luma, width, height)
                 trace_pages = set()
                 trace_expected = 4
                 candidates = trace_grids or ([cached_grid] if cached_grid else [])
                 if grid is None:
                     # Reacquire after a crop, scale, or input-mode change.
                     candidates = iter_candidates(candidates, frame, fullscreen=trace_dir is not None)
-                found = False
+                detected = {}
+                best_count = 0
                 for candidate in candidates:
                     try:
-                        page = decode_frame(frame, candidate)
+                        pages = codec.optical_pages(frame, *candidate)
                     except ValueError:
                         continue
-                    if page.get("type") == "trace":
+                    if pages[0].get("type") == "trace":
                         if trace_dir is not None:
+                            page = pages[0]
                             if not trace_pages:
                                 trace_grids = stacked_grids(candidate, page["page"] % 4)
                                 trace_expected = min(4, page["pages"] - page["page"] // 4 * 4)
@@ -238,16 +282,31 @@ def decode_video(source, fps=1, grid=None, *, trace_dir=None):
                             if len(trace_pages) == trace_expected:
                                 break
                         continue
-                    if trace_pages:
+                    if trace_dir is not None:
                         continue
-                    collector.add(page, frames / fps)
-                    cached_grid = candidate
-                    trace_grids = []
-                    found = True
-                    break
-                if found or trace_pages:
+                    if len(pages) > best_count:
+                        cached_grid = candidate
+                        best_count = len(pages)
+                    anchor = pages[0]
+                    if anchor.get("type") == "summary":
+                        detected = {None: anchor}
+                        break
+                    for page in pages:
+                        detected.setdefault((page["generation"], page["page"]), page)
+                    start = anchor["page"] // codec.GRID_STACK_PAGES * codec.GRID_STACK_PAGES
+                    count = min(codec.GRID_STACK_PAGES, anchor["pages"] - start)
+                    if all((anchor["generation"], i) in detected for i in range(start, start + count)):
+                        break
+                if detected:
+                    if recover:
+                        finish_screen()
+                    for page in detected.values():
+                        collector.add(page, frames / fps)
+                if detected or trace_pages:
                     valid += 1
                 frames += 1
+            if recover:
+                finish_screen()
             if process.wait() != 0:
                 errors.seek(0)
                 raise ValueError("FFmpeg failed: " + errors.read().decode(errors="replace").strip())
@@ -263,6 +322,90 @@ def decode_video(source, fps=1, grid=None, *, trace_dir=None):
     return {"source": str(source), "width": width, "height": height, "sample_fps": fps,
             "sampled_frames": frames, "valid_frames": valid, "grid": cached_grid,
             "batches": collector.report(), "traces": collector.trace_report(trace_dir)}
+
+
+def recovery_frame_pages(planes, width, height, offsets, payload):
+    try:
+        pages = codec.packed_payload_pages(offsets, payload)
+    except ValueError:
+        pages = []
+    if len(pages) < len(offsets):
+        try:
+            wide_offsets, seed = codec.optical_grid.unpack(planes, width, height, wide=True, full=True)
+        except ValueError:
+            seed = None
+        else:
+            merge_packed_pages(pages, wide_offsets, seed)
+        if seed is not None and len(pages) < len(offsets):
+            try:
+                parts = codec.optical_grid.unpack(planes, width, height, seed=seed)
+            except ValueError:
+                pass
+            else:
+                merge_packed_pages(pages, *parts)
+    if not pages:
+        raise ValueError("No checksummed packets in packed grid")
+    return pages
+
+
+def page_key(page):
+    return page["generation"], page.get("page")
+
+
+def phase_pages(phase, previous, count):
+    """Use two exposures of a stationary screen, only accepting valid packets."""
+    width, height = phase.width, phase.height
+    try:
+        geometry = codec.optical_grid._geometry(phase.frames[0][0], width, height)
+        pair = phase.pair(geometry)
+        if not pair:
+            return []
+        # A change of framing can preserve packet identity while making an
+        # unregistered pixel average invalid.
+        for frame in pair:
+            other = codec.optical_grid._geometry(frame[0], width, height)
+            if (abs(other[0]-geometry[0]) + abs(other[1]-geometry[1])
+                    + 320 * abs(other[2]-geometry[2]) + 240 * abs(other[3]-geometry[3])) > 1.5:
+                return []
+        average = average_frames(*pair)
+        narrow = codec.optical_grid.unpack(average, width, height)
+        wide = codec.optical_grid.unpack(average, width, height, wide=True, full=True)
+        neighbor = codec.optical_grid.unpack(average, width, height, seed=wide[1])
+    except ValueError:
+        return []
+    pages = []
+    verified = {}
+    for offsets, payload in (narrow, wide, neighbor):
+        merge_packed_pages(pages, offsets, payload)
+        for offset in offsets:
+            if not 2 * len(offsets) <= offset < len(payload):
+                continue
+            size = _packet_size(payload, offset)
+            if size is None or offset + size > len(payload):
+                continue
+            try:
+                codec.decode(payload[offset:offset + size])
+            except ValueError:
+                continue
+            for i, byte in enumerate(payload[offset:offset + size], 2 * offset):
+                verified[2*i], verified[2*i+1] = byte >> 4, byte & 15
+    if len({page_key(p) for p in (*previous, *pages)}) < count and verified:
+        carrier = Carrier(*pair, width, geometry, verified)
+        if carrier.frequency is not None:
+            try:
+                for alternate in codec.optical_grid.unpack(average, width, height, seed=wide[1], carrier=carrier):
+                    merge_packed_pages(pages, *alternate)
+            except ValueError:
+                pass
+    return pages
+
+
+def merge_packed_pages(pages, offsets, payload):
+    try:
+        alternate = codec.packed_payload_pages(offsets, payload)
+    except ValueError:
+        return
+    pages.extend(page for page in alternate if page not in pages)
 
 
 def stacked_grids(grid, slot):
@@ -283,6 +426,8 @@ def main():
     parser.add_argument("--trace-dir", type=Path, help="write checksummed raw traces to this directory")
     parser.add_argument("--grid", type=float, nargs=4, metavar=("X", "Y", "DX", "DY"),
                         help="first cell's top-left edge and horizontal/vertical cell pitch")
+    parser.add_argument("--recover", action="store_true",
+                        help="combine samples of the same packed screen and recover checksummed pages")
     args = parser.parse_args()
     if args.fps is None:
         args.fps = 20 if args.trace_dir else 1
@@ -291,8 +436,10 @@ def main():
     if args.grid and (not all(math.isfinite(v) for v in args.grid)
                       or min(args.grid[:2]) < 0 or min(args.grid[2:]) <= 0):
         parser.error("--grid requires finite nonnegative coordinates and positive pitches")
+    if args.grid and args.recover:
+        parser.error("--recover requires automatic packed grid detection")
     try:
-        report = decode_video(args.source, args.fps, args.grid, trace_dir=args.trace_dir)
+        report = decode_video(args.source, args.fps, args.grid, trace_dir=args.trace_dir, recover=args.recover)
         output = json.dumps(report, indent=2) + "\n"
         if args.output:
             args.output.write_text(output)

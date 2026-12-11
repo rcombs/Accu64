@@ -8,9 +8,16 @@ import struct
 from pathlib import Path
 import zlib
 
+if __package__:
+    from . import optical_grid
+else:
+    import optical_grid
+
 
 COLUMNS, ROWS = 100, 16
 PAGE_BYTES = COLUMNS * ROWS // 8
+GRID_STACK_PAGES = 4
+GRID_STACK_STEP = 52 / 3  # Grid height and border in units of the cell pitch.
 HEADER = struct.Struct(">4sBBHHI")
 TRACE_HEADER = struct.Struct(">4sBBHHHHI")
 TRACE_CHUNK = PAGE_BYTES - TRACE_HEADER.size - 4
@@ -159,6 +166,82 @@ def optical(image, x=10, y=178, dx=3.0, dy=3.0):
     return bytes(result)
 
 
+def optical_page(gray, x, y, dx, dy):
+    """Reject non-packet geometry before sampling the full grid."""
+    if not (dx > 0 and dy > 0 and 0 <= x and 0 <= y
+            and x + dx * COLUMNS <= gray.width and y + dy * ROWS <= gray.height):
+        raise ValueError("Optical grid is outside the image")
+    magic = 0
+    for bit in range(32):
+        magic = (magic << 1) | (gray.getpixel((int(x + (bit + 0.5) * dx),
+                                              int(y + 0.5 * dy))) >= 128)
+    if magic.to_bytes(4, "big") not in (b"AC64", b"AS64", b"AT64"):
+        raise ValueError("Optical grid magic not found")
+    return decode(optical(gray, x, y, dx, dy))
+
+
+def optical_pages(image, x=10, y=178, dx=3.0, dy=3.0):
+    """Decode a standard grid and any vertically adjacent pages from the same screen."""
+    gray = image.convert("L")
+    try:
+        anchor = optical_page(gray, x, y, dx, dy)
+    except ValueError as error:
+        anchor = None
+        anchor_error = error
+    if anchor is not None and anchor.get("type") in ("summary", "trace"):
+        return [anchor]
+
+    pages = {anchor["page"]: anchor} if anchor is not None else {}
+    for slot in range(1 - GRID_STACK_PAGES, GRID_STACK_PAGES):
+        if slot == 0:
+            continue
+        try:
+            page = optical_page(gray, x, y + slot * GRID_STACK_STEP * dy, dx, dy)
+        except ValueError:
+            continue
+        if page.get("type") in ("summary", "trace"):
+            continue
+        if anchor is None:
+            anchor = page
+        if page["generation"] != anchor["generation"] or page["pages"] != anchor["pages"]:
+            raise ValueError("Optical grids disagree on generation or page count")
+        if pages.setdefault(page["page"], page) != page:
+            raise ValueError("Optical grids disagree on page contents")
+    if not pages:
+        raise anchor_error
+    return [page for _, page in sorted(pages.items())]
+
+
+def packed_optical_pages(planes, width, height):
+    offsets, payload = optical_grid.unpack(planes, width, height)
+    return packed_payload_pages(offsets, payload)
+
+
+def packed_payload_pages(offsets, payload):
+    pages = []
+    group = None
+    for slot, offset in enumerate(offsets):
+        if not 2 * len(offsets) <= offset < len(payload):
+            continue
+        packet = payload[offset:offset + PAGE_BYTES]
+        if packet[:4] not in (b"AC64", b"AS64") or (packet[:4] == b"AS64" and len(offsets) != 1):
+            continue
+        try:
+            if packet[:4] == b"AS64":
+                return [decode(packet.ljust(PAGE_BYTES, b"\0"))]
+            page = decode(packet)
+        except ValueError:
+            continue
+        identity = (page["generation"], page["pages"], page["page"] - slot)
+        if group is not None and identity != group:
+            raise ValueError("Packed grid packets disagree on generation or page range")
+        group = identity
+        pages.append(page)
+    if not pages:
+        raise ValueError("No checksummed packets in packed grid")
+    return pages
+
+
 def photograph(image):
     """Locate an ECC200 Data Matrix and validate its binary Accu64 payload."""
     try:
@@ -185,10 +268,10 @@ def main():
     group.add_argument("--ram-block", action="store_true")
     group.add_argument("--datamatrix", action="store_true",
                        help="Locate and decode a photo-mode Data Matrix (requires zxing-cpp)")
-    parser.add_argument("--x", type=float, default=10)
-    parser.add_argument("--y", type=float, default=178)
-    parser.add_argument("--dx", type=float, default=3)
-    parser.add_argument("--dy", type=float, default=3)
+    parser.add_argument("--x", type=float)
+    parser.add_argument("--y", type=float)
+    parser.add_argument("--dx", type=float)
+    parser.add_argument("--dy", type=float)
     args = parser.parse_args()
     try:
         if args.ram_block:
@@ -208,7 +291,21 @@ def main():
                 if args.datamatrix:
                     result = photograph(image)
                 else:
-                    result = decode(optical(image, args.x, args.y, args.dx, args.dy))
+                    geometry = (args.x, args.y, args.dx, args.dy)
+                    if all(value is None for value in geometry):
+                        planes = tuple(plane.tobytes() for plane in image.convert("YCbCr").split())
+                        try:
+                            pages = packed_optical_pages(planes, *image.size)
+                        except ValueError as packed_error:
+                            try:
+                                pages = optical_pages(image)
+                            except ValueError:
+                                raise packed_error from None
+                    else:
+                        legacy = tuple(default if value is None else value
+                                       for value, default in zip(geometry, (10, 178, 3, 3)))
+                        pages = optical_pages(image, *legacy)
+                    result = pages[0] if len(pages) == 1 else pages
     except (OSError, ValueError) as exc:
         parser.error(str(exc))
     print(json.dumps(result, indent=2))
