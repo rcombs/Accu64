@@ -67,9 +67,13 @@ class EncoderTest(unittest.TestCase):
     def test_packets_and_photo_distortions(self):
         # Use the C report encoder fixture, with real CRCs and embedded NULs.
         test_report.ReportTest.setUpClass()
-        packets = [test_report.summary_packet()[:33],
-                   test_report.ReportTest.encoded_summary[:decode.SUMMARY_SIZES[2]],
-                   test_report.ReportTest.data[:48]]
+        packets = [
+            test_report.summary_packet()[:33],
+            test_report.ReportTest.encoded_summary[:decode.SUMMARY_SIZES[2]],
+            test_report.ReportTest.data[:48],
+            test_report.ReportTest.cartridge_pages[200:282],
+            test_report.ReportTest.unknown_pages[200:218],
+        ]
         for packet in packets:
             expected = decode.decode(packet.ljust(200, b"\0"))
             frame = self.frame(packet)

@@ -98,6 +98,9 @@ enum {
     ACCU_dmem_grant_next_OFFSET = 0xd9ffc, ACCU_dmem_grant_next_BYTES = 0x208,
     ACCU_dmem_grant_alternate_OFFSET = 0xda3fc, ACCU_dmem_grant_alternate_BYTES = 0x208,
     ACCU_probe_packet_OFFSET = ACCU_PROBE_PACKET_OFFSET, ACCU_probe_packet_BYTES = 0x40000,
+    /* Cartridge swap owns these views until power-off. It does not run RAW probes. */
+    ACCU_eeprom_swap_pages_OFFSET = ACCU_PROBE_PACKET_OFFSET, ACCU_eeprom_swap_pages_BYTES = 0x2800,
+    ACCU_eeprom_swap_detail_OFFSET = ACCU_PROBE_PACKET_OFFSET + 0x2800, ACCU_eeprom_swap_detail_BYTES = 0x2000,
     ACCU_wide_arbiter_code_OFFSET = ACCU_PROBE_PACKET_OFFSET + 0x12000,
     ACCU_wide_arbiter_code_BYTES = 0x1000,
     ACCU_wide_arbiter_sample_OFFSET = ACCU_PROBE_PACKET_OFFSET + 0x13800,
@@ -259,6 +262,9 @@ ACCU_SCRATCH_BEFORE(sp_absent_mix_saved, probe_packet);
 ACCU_SCRATCH_CHECK(row_age_trial, 0x100, 32);
 ACCU_SCRATCH_CHECK(row_age_stack, 0x80, 32);
 ACCU_SCRATCH_CHECK(probe_packet, 0x40000, 16);
+ACCU_SCRATCH_BEFORE(eeprom_swap_pages, eeprom_swap_detail);
+_Static_assert(ACCU_eeprom_swap_detail_OFFSET + ACCU_eeprom_swap_detail_BYTES <=
+               ACCU_probe_packet_OFFSET + ACCU_probe_packet_BYTES, "EEPROM swap views fit in the RAW packet space");
 ACCU_SCRATCH_CHECK(raster_footprint_code, ACCU_RASTER_FOOTPRINT_CODE_BYTES, 32);
 ACCU_SCRATCH_CHECK(texture_rows_code, 0x400, 32);
 ACCU_SCRATCH_CHECK(texture_rows_live, 0x80, 16);
