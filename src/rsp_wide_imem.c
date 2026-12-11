@@ -591,6 +591,7 @@ static void wide_imem_register_observer(struct accu_result *result)
 }
 
 static void wide_arbiter_observer(struct accu_result *);
+static void sp_row_history(struct accu_result *);
 static void wide_imem_refill_observer(struct accu_result *, unsigned);
 static void wide_imem_single_observer(struct accu_result *, unsigned scope);
 
@@ -605,6 +606,8 @@ void accu_rdp_dma_start_profiles(struct accu_result *result)
         wide_imem_single_observer(result, scope);
     else if (scope == ACCU_WIDE_ARBITER_SCOPE)
         wide_arbiter_observer(result);
+    else if (scope == ACCU_SP_ROW_HISTORY_SCOPE)
+        sp_row_history(result);
     else if (scope == ACCU_WIDE_OBSERVER_SCOPE)
         wide_imem_register_observer(result);
     else
@@ -1305,3 +1308,5 @@ static void wide_imem_single_observer(struct accu_result *result, unsigned scope
 }
 
 #include "rsp_wide_arbiter.inc"
+
+#include "rsp_wide_row.inc"

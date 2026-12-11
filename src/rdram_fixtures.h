@@ -79,6 +79,8 @@ enum {
     ACCU_wide_arbiter_code_BYTES = 0x1000,
     ACCU_wide_arbiter_sample_OFFSET = ACCU_PROBE_PACKET_OFFSET + 0x13800,
     ACCU_wide_arbiter_sample_BYTES = 80,
+    ACCU_sp_row_sample_OFFSET = ACCU_wide_arbiter_sample_OFFSET,
+    ACCU_sp_row_sample_BYTES = 80,
     ACCU_raster_footprint_code_OFFSET = ACCU_RASTER_FOOTPRINT_CODE_OFFSET,
     ACCU_raster_footprint_code_BYTES = ACCU_RASTER_FOOTPRINT_CODE_BYTES,
     ACCU_narrow_offer_code_OFFSET = ACCU_raster_footprint_code_OFFSET,

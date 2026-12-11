@@ -40,3 +40,38 @@ accu_wide_imem_end:
     .if (accu_wide_imem_end-accu_wide_imem_begin) > (WIDE_IMEM_LOCAL & 0xfff)
     .error "The resident issuer overlaps the IMEM transfer"
     .endif
+
+    .section .rodata.accu64.after_scopes.final.3.sp_row,"a",@progbits
+    .balign 8
+    .globl accu_wide_row_rsp, accu_wide_row_rsp_offer, accu_wide_row_rsp_halted, accu_wide_row_rsp_end
+accu_wide_row_rsp:
+    lw      $1,WIDE_IMEM_SOURCE($0)
+    ori     $2,$0,WIDE_ROW_LOCAL
+    ori     $3,$0,WIDE_ROW_LENGTH-1
+    mtc0    $2,$0
+    mtc0    $1,$1
+    ori     $5,$0,0x0400
+    ori     $6,$0,0x1000
+    mtc0    $5,$4
+accu_wide_row_rsp_offer:
+    mtc0    $3,$2
+    mtc0    $6,$4
+1:  mfc0    $7,$6
+    bnez    $7,1b
+     nop
+    /* Both RSP-local words must be visible before the completion marker. */
+    lw      $8,WIDE_ROW_LOCAL($0)
+    lw      $9,WIDE_ROW_LOCAL+4($0)
+    sw      $8,WIDE_ROW_COPIED($0)
+    sw      $9,WIDE_ROW_COPIED+4($0)
+    ori     $5,$0,0x4010
+    mtc0    $5,$4
+2:  mfc0    $7,$4
+    andi    $7,$7,0x0400
+    beqz    $7,2b
+     nop
+    ori     $5,$0,2
+    mtc0    $5,$4
+accu_wide_row_rsp_halted:
+    nop
+accu_wide_row_rsp_end:

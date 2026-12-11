@@ -597,3 +597,133 @@ accu_wide_arbiter_access:
     .endif
     .balign 32
 accu_wide_arbiter_end:
+
+    .section .rodata.accu64.after_scopes.final.3.sp_row_sampler,"a",@progbits
+    .balign 32
+    .globl accu_wide_row, accu_wide_row_access, accu_wide_row_end
+/* a0 = sample, a1 = cached demand, a2 = scheduled age, a3 = clean victim. */
+accu_wide_row:
+    addiu   $sp,$sp,-96
+    sd      $s0,0($sp)
+    sd      $s1,8($sp)
+    sd      $s2,16($sp)
+    sd      $s3,24($sp)
+    sd      $s4,32($sp)
+    sd      $s5,40($sp)
+    sd      $s6,48($sp)
+    sd      $s7,56($sp)
+    sd      $ra,64($sp)
+    sd      $gp,72($sp)
+    sd      $fp,80($sp)
+    bal     1f
+     nop
+1:  addiu   $t0,$ra,accu_wide_row-1b
+    addiu   $t1,$ra,accu_wide_row_end-1b
+2:  cache   0x14,0($t0)
+    addiu   $t0,$t0,32
+    bne     $t0,$t1,2b
+     nop
+    lw      $t2,0($a3)
+    arb_tag 64
+    lw      $t6,72($a0)             /* KSEG1 prime in the demand's page. */
+
+    lui     $t5,0xa404
+    lui     $v0,0xa440
+    li      $v1,WIDE_OBSERVER_BEAM_TIMEOUT
+    addiu   $t9,$zero,-1
+    mfc0    $t8,$9
+    move    $s0,$t8
+.Lrow_beam:
+    mfc0    $t0,$9
+    lw      $t1,16($v0)
+    andi    $t2,$t1,0x3fe
+    xori    $t2,$t2,WIDE_OBSERVER_LINE
+    bnez    $t2,.Lrow_next
+     andi   $t2,$t9,0x3fe
+    xori    $t2,$t2,WIDE_OBSERVER_LINE-2
+    beqz    $t2,.Lrow_edge
+     nop
+.Lrow_next:
+    move    $t9,$t1
+    move    $s0,$t0
+    subu    $t2,$t0,$t8
+    sltu    $t2,$t2,$v1
+    bnez    $t2,.Lrow_beam
+     nop
+    b       .Lrow_return
+     nop
+.Lrow_edge:
+    mfc0    $s1,$9
+    sw      $t1,4($a0)
+    sw      $zero,0($v0)
+    sync
+    addiu   $t8,$s1,WIDE_ROW_PRIME_GATE
+    arb_wait $t8
+    mfc0    $s2,$9
+    lw      $gp,0($t6)
+    xori    $gp,$gp,WIDE_SINGLE_COOKIE
+    mfc0    $s3,$9
+
+    /* Release immediately after priming. Until the demand, only the RSP
+       can issue an RDRAM request. Poll its completion via CP0 Cause. */
+    mfc0    $fp,$13
+    ori     $t7,$zero,1
+    mfc0    $s4,$9
+    sw      $t7,16($t5)
+    sync
+    mfc0    $s5,$9
+    move    $s6,$s4
+    addiu   $t8,$s4,512
+.Lrow_wait_irq:
+    mfc0    $v0,$9
+    mfc0    $v1,$13
+    andi    $t3,$v1,0x400
+    bnez    $t3,.Lrow_irq
+     subu   $t4,$v0,$t8
+    bltz    $t4,.Lrow_wait_irq
+     move   $s6,$v0
+    b       .Lrow_save
+     move   $s7,$zero
+.Lrow_irq:
+    mfc0    $s7,$9
+    addu    $t8,$s3,$a2
+    arb_wait $t8
+    .balign 32
+    mfc0    $t0,$9
+accu_wide_row_access:
+    lw      $t2,0($a1)
+    xori    $t2,$t2,WIDE_SINGLE_COOKIE
+    mfc0    $t1,$9
+.Lrow_save:
+    sw      $t9,0($a0)
+    sw      $s0,8($a0)
+    sw      $s1,12($a0)
+    sw      $s2,16($a0)
+    sw      $s3,20($a0)
+    sw      $s4,24($a0)
+    sw      $s5,28($a0)
+    sw      $s6,32($a0)
+    sw      $s7,36($a0)
+    sw      $t0,40($a0)
+    sw      $t1,44($a0)
+    sw      $gp,48($a0)
+    sw      $t2,52($a0)
+    sw      $fp,56($a0)
+    sw      $v1,60($a0)
+    arb_tag 68
+.Lrow_return:
+    ld      $s0,0($sp)
+    ld      $s1,8($sp)
+    ld      $s2,16($sp)
+    ld      $s3,24($sp)
+    ld      $s4,32($sp)
+    ld      $s5,40($sp)
+    ld      $s6,48($sp)
+    ld      $s7,56($sp)
+    ld      $ra,64($sp)
+    ld      $gp,72($sp)
+    ld      $fp,80($sp)
+    jr      $ra
+     addiu  $sp,$sp,96
+    .balign 32
+accu_wide_row_end:
