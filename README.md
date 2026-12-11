@@ -38,7 +38,7 @@ with nearest-neighbor scaling.
 
 ![Accu64 summary on an original N64](docs/screenshots/console-summary.png)
 
-![Accu64 results on an original N64, page 1](docs/screenshots/console-results.png)
+![Accu64 multicolor auto-pager on an original N64, pages 43–56](docs/screenshots/console-results.png)
 
 ## What it tests
 
