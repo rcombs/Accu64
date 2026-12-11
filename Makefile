@@ -93,6 +93,7 @@ late_test_objects += build/rdp_medium_row.o build/rdp_medium_row_program.o
 late_test_objects += build/rsp_wide_imem.o build/fixture_rsp_wide_imem.o build/fixture_rsp_wide_observer.o
 late_test_objects += build/rdp_empty_startup.o build/rdp_empty_startup_program.o
 late_test_objects += build/rdp_row_publication.o
+late_test_objects += build/rdp_read_width.o build/rdp_read_width_program.o
 objects := $(filter-out $(late_test_objects),$(objects)) $(late_test_objects)
 
 build/fixture_sp_cpu_issuer.o build/icache_redirect_collision_program.o: src/sp_cpu_issuer_body.inc
