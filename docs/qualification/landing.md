@@ -1916,6 +1916,27 @@ The validation archive under the candidate SHA-256 contains the exact
 tested ROM, the prepared main ROM, the complete reports, and the native
 and scaled framebuffers with their checksums.
 
+## Cached refill after one RSP source beat
+
+The unconfigured WIR1 build on main `bd48f956` has SHA-256
+`30941e78c081464adf452812e49833d547789efd8130fafd779372300f66a489`.
+It uses libdragon `e356bf3f56f7` with no build-time exclusions.
+On the original NTSC N64 with an Expansion Pak, direct
+SummerCart64 boot used four neutral ports with the 900-cycle
+receiver and the isolated 4 Kbit EEPROM seed.
+
+Cold Default and warm `ALL` each completed 1,082 rows with
+zero failures, unexpected skips or changed verdicts.
+Fifty-one timing rows and 99 observations varied between
+the batches. Both independent cold WIR1 boots passed all
+48 visits. The existing wide IMEM sampler images through
+WIA1 compare byte for byte with their qualified ELF.
+The new demand and its Count and dependent-consumer
+instructions fit in one line at the fixed scratch address.
+Host checks ran 120 tests with seven skips.
+
+[Scoped captures and signed timing results](graphics-scheduling.md#cached-refill-after-one-rsp-source-beat)
+
 ## Queued AI and wide IMEM DMA at one cached refill
 
 The unconfigured WIA1 build has SHA-256
