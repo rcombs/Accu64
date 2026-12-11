@@ -9,7 +9,7 @@
 
     /* Copied to a fixed, prewarmed CPU address for the single-victim scope.
        a0 is the access address, a1 the uncached record, a2 the deadline. */
-    .section .rodata.rsp_single_victim,"a",@progbits
+    .section .rodata.accu64.after_scopes.single_victim,"a",@progbits
     .balign 32
     .globl accu_sp_single_victim, accu_sp_single_victim_access, accu_sp_single_victim_end
 accu_sp_single_victim:

@@ -121,7 +121,7 @@ static bool quiet(void)
 }
 
 #ifdef ACCU64_REFILL_VICTIMS
-static bool park_video(void)
+static inline __attribute__((always_inline)) bool park_video(void)
 {
     vi[0] = 0;
     vi[6] = 525;
@@ -321,6 +321,9 @@ static void run_trial(volatile uint32_t *source, volatile struct trial *row)
         row->errors = 4;
 }
 
+#ifdef ACCU64_REFILL_VICTIMS
+__attribute__((noinline))
+#endif
 static void test(struct accu_result *result)
 {
     if (get_tv_type() != TV_NTSC) {

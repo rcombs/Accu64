@@ -8,7 +8,8 @@ enum {
     SV_BAD_PAYLOAD = 16, SV_BAD_TERMINAL = 32, SV_BAD_IRQ = 64, SV_BAD_VISIBILITY = 128,
 };
 
-static const uint16_t single_deadlines[] = {
+#define SV_LATE __attribute__((section(".text.accu64.after_scopes.single_victim")))
+static const uint16_t single_deadlines[] __attribute__((section(".rodata.accu64.after_scopes.single_victim"))) = {
     176, 208, 216, 224, 228, 232, 236, 240, 244, 248,
     252, 256, 260, 264, 268, 272, 276, 280, 288, 304, 336,
 };
@@ -48,7 +49,7 @@ typedef void (*single_sampler)(volatile uint32_t *, volatile struct single_victi
 static volatile uint32_t *const single_mi_mask = (void *)0xa430000c;
 static uint32_t single_saved_mask;
 
-static void single_restore_mask(void)
+static SV_LATE void single_restore_mask(void)
 {
     uint32_t command = 0;
     for (unsigned i = 0; i < 6; ++i)
@@ -58,7 +59,7 @@ static void single_restore_mask(void)
 }
 
 /* Give the public cursor a distinct prior value on every visit. */
-static bool single_primer(uint32_t source)
+static SV_LATE bool single_primer(uint32_t source)
 {
     const uint32_t prior = source - 0x1000;
     sp[MEM_REG] = SV_PRIMER_LOCAL;
@@ -73,7 +74,7 @@ static bool single_primer(uint32_t source)
     return false;
 }
 
-static __attribute__((noipa)) uint32_t single_tag(const volatile uint32_t *index)
+static SV_LATE __attribute__((noipa)) uint32_t single_tag(const volatile uint32_t *index)
 {
     uint32_t saved_lo, saved_hi, tag;
     __asm__ volatile(".set push; .set noreorder;"
@@ -83,12 +84,12 @@ static __attribute__((noipa)) uint32_t single_tag(const volatile uint32_t *index
     return tag;
 }
 
-static uint32_t single_expected_tag(const volatile uint32_t *address)
+static SV_LATE uint32_t single_expected_tag(const volatile uint32_t *address)
 {
     return ((PhysicalAddr(address) & ~0xfffu) >> 4) | 0xc0;
 }
 
-static void single_prepare(volatile struct single_victim_row *row, volatile uint32_t *source,
+static SV_LATE void single_prepare(volatile struct single_victim_row *row, volatile uint32_t *source,
                            volatile uint32_t *target, volatile uint32_t *other)
 {
     volatile uint32_t *const backing = UncachedAddr(source);
@@ -125,7 +126,7 @@ static void single_prepare(volatile struct single_victim_row *row, volatile uint
     }
 }
 
-static void single_finish(volatile struct single_victim_row *row, const volatile struct single_victim_report *out,
+static SV_LATE void single_finish(volatile struct single_victim_row *row, const volatile struct single_victim_report *out,
                           const volatile uint32_t *source, const volatile uint32_t *target,
                           const volatile uint32_t *other)
 {
@@ -191,7 +192,7 @@ static void single_finish(volatile struct single_victim_row *row, const volatile
         row->errors |= SV_BAD_PAYLOAD;
 }
 
-static void single_check_visibility(volatile struct single_victim_report *out)
+static SV_LATE void single_check_visibility(volatile struct single_victim_report *out)
 {
     bool saw_old[VISITS] = {false}, saw_new[VISITS] = {false};
     for (unsigned i = 0; i < SV_TRIALS; ++i) {
@@ -211,7 +212,7 @@ static void single_check_visibility(volatile struct single_victim_report *out)
             out->errors |= SV_BAD_VISIBILITY;
 }
 
-static __attribute__((noipa)) void single_victim(struct accu_result *result)
+static SV_LATE __attribute__((noipa)) void single_victim(struct accu_result *result)
 {
     if (get_tv_type() != TV_NTSC) {
         accu_skip(result, ACCU_SKIP_TARGETED);

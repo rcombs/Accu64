@@ -10,7 +10,7 @@
 #include "memory_map.h"
 #include "sp_cache_refill_single.inc"
 
-static void victim_profile(struct accu_result *result)
+static SV_LATE void victim_profile(struct accu_result *result)
 {
     if (accu_memory_map_argument() == ACCU_SP_SINGLE_VICTIM_SCOPE)
         single_victim(result);
