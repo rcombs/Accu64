@@ -4571,3 +4571,48 @@ The scored and scoped ROMs, SC64 wire frames, decoder, exact
 native receipts and signed comparisons are in
 `Accu64Validation/runs/248f907da4a5432e51f04ce6a5d132f27bb6ef2efd371751f83b0d2212978f2d`.
 [Fixture and decoder](../rdp.md#queued-ai-and-wide-imem-dma-at-one-cached-refill)
+
+## Cached refill after one RSP source beat
+
+Two cold direct SummerCart64 boots of WIR1 on an NTSC N64 with
+an Expansion Pak each completed all 48 visits. Every visit
+passed the tag, word, cursor, idle AI and interrupt guards.
+Both words sampled by the RSP before the completion signal
+matched the settled DMEM contents. The CPU demand opened
+8–96 Count after the first positive Cause sample in the live
+arms, at 60–148 Count from the measured prime return.
+
+Each boot contributed eight live-minus-dry pairs per source
+with intersecting prime, release and demand openings.
+All 48 same-key comparisons between the two boots had
+intersecting openings and differed by at most one Count.
+The absolute durations and signed contrasts are in CP0 Count.
+
+| RSP source relative to the demand | Dry, either boot | Live, either boot | Live minus dry, cold A | Live minus dry, cold B |
+| --- | ---: | ---: | ---: | ---: |
+| Same page, `0x276c40` | 18–19 | 18–19 | −1…+1 | −1…+1 |
+| Different page, same 1 MiB range, `0x277440` | 18–19 | 22–23 | +3…+5 | +3…+4 |
+| Different 1 MiB range, `0x476c40` | 18–19 | 18–19 | −1…+1 | −1…+1 |
+
+At the latest gate, the different-page live arm still adds
++3 Count on cold A and +4 on cold B relative to its dry control.
+For the different-page move, subtracting the same-page
+live-minus-dry contrast gives +2…+5 on cold A and +3…+4 on
+cold B. The different-region interaction spans −2…+1 and
+−1…+1. The repeatable delay survives past the RSP's local
+payload check and interrupt. These placements establish the
+contrast at the tested addresses.
+
+Both native stacks under lock `3d012faa…` pass the guest
+guards. Ares measures 25 Count throughout, with signed zero
+for every live-minus-dry pair. Mupen64Plus takes 25–26 Count,
+with matched different-page live-minus-dry results of −1…0.
+Compared with the physical different-page live arms, ares is
++2…+3 Count slower and Mupen64Plus +2…+4 at matched openings.
+The other arms are +6…+7 on ares and +6…+8 on Mupen64Plus.
+These timings remain observations in the raw packet and decoder.
+
+The scored ROM, scoped ROM, ELF, both SC64 wire captures,
+native build receipts and per-aperture signed comparisons are
+in `Accu64Validation/runs/30941e78c081464adf452812e49833d547789efd8130fafd779372300f66a489`.
+[Fixture and decoder](../rdp.md#cached-refill-after-one-rsp-source-beat)

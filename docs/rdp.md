@@ -4446,6 +4446,8 @@ python3 -B tools/scope_mailbox.py select accu64.z64 sp-row-history.z64 1434 0000
 python3 -B tools/check_rsp_row_history.py capture.bin --check --reference other-boot.bin
 ```
 
+[Console qualification](qualification/graphics-scheduling.md#cached-refill-after-one-rsp-source-beat)
+
 ## Graphics RSP yields with a live list wrap
 
 ID 1145 uses the #381 graphics and audio scalar workloads, two
