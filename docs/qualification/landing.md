@@ -2,6 +2,29 @@
 
 [Qualification overview](../qualification.md) · [Test documentation](../development.md)
 
+## Fixed-scratch RDP opening timing
+
+The ROM built from `1c91783` on main `813c0e6` has SHA-256
+`8d1c44c90b7450885e5786c55e179d87064d5bee1083cf744ec87740de06aa59`.
+It uses libdragon `e356bf3f56f7` with an empty build-time exclusion list.
+The original NTSC N64 used an Expansion Pak, direct SummerCart64 boot,
+four neutral controller ports with the approved receiver at 900 cycles,
+and an isolated 4 Kbit EEPROM seed.
+
+Cold startup and same-boot warm `ALL` each completed 1,082 rows with
+413 exact matches, 145 timings in range, 300 observations, one expected
+fault, and 223 expected skips. Both batches had zero failures and zero
+unexpected skips. #1153, #1157, and #1505 matched in both batches, and
+the #1157 decoder verified the original timing bounds on both traces.
+The gate skipped booting the prepared main control after both passes.
+Host checks ran 111 tests with three skips.
+
+The validation archive under the candidate SHA-256 contains the exact
+tested ROM, the prepared main ROM, both full console reports, the
+decoded #1157 traces, and the build and receiver provenance.
+
+[RDP measurement](../rdp.md#command-fetch-and-raster-work-under-the-same-sp-dma) · [Placement guide](../development.md#timing-sensitive-code-and-scratch)
+
 ## Startup SI reset with an addressed absent port
 
 The scored ROM displays `528d6ea` and has SHA-256
