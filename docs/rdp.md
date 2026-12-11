@@ -4401,6 +4401,51 @@ python3 -B tools/check_rsp_wide_arbiter.py capture.bin --check --reference other
 
 [Console qualification](qualification/graphics-scheduling.md#queued-ai-and-wide-imem-dma-at-one-cached-refill)
 
+### Cached refill after one RSP source beat
+
+`RUN 1434 0000002C` selects WIR1 on NTSC with an Expansion Pak.
+It holds the timed CPU LW at `0x80272184`, the physical demand at
+`0x276a40`, the clean victim at `0x570a40` and the uncached prime
+at `0x276b40`. The sampler warms its instruction lines and aligns
+to halfline 192 with H_START closed and V_START empty. It stops VI
+before the prime and keeps the AI FIFO empty.
+
+The resident RSP performs one eight-byte read to DMEM `0x380`.
+Each source has the same low 11 address bits. The clean victim and
+CPU load stay fixed as the RSP source changes across the
+following physical address groups.
+
+| Source | Placement relative to the CPU demand |
+| --- | --- |
+| `0x276c40` | Same 2 KiB page |
+| `0x277440` | Different 2 KiB page in the same 1 MiB address range |
+| `0x476c40` | Different 1 MiB address range |
+
+A matched dry arm replaces only RD_LEN with a NOP. In both arms
+the RSP waits for BUSY clear, reads both DMEM words to a separate
+witness area, sets SIG2 and raises MI.SP. The CPU waits for that
+event using cached CP0 Cause polling and gates the dependent LW
+at 56, 72, 96 or 144 Count from the uncached prime's measured
+return. The packet retains the actual demand opening, including
+any delay first waiting for the RSP. The first positive Cause
+sample bounds completion before the demand without an intervening
+CPU MMIO or RDRAM access. The terminal SP cursor, local words,
+raw interrupt and ACK, final cache tag and backing guards are
+collected after timing closes. Each boot visits the same matrix
+in forward and reverse order.
+
+The decoder checks the packet layout, keeps absolute Count
+values and reports signed live-minus-dry and source-placement
+contrasts. It marks intersections in the prime, release and
+demand openings. The addresses describe tested physical
+placements.
+
+```sh
+# USB commands on accu64.z64: RUN 1434 0000002C, then RAW 1434
+python3 -B tools/scope_mailbox.py select accu64.z64 sp-row-history.z64 1434 0000002c
+python3 -B tools/check_rsp_row_history.py capture.bin --check --reference other-boot.bin
+```
+
 ## Graphics RSP yields with a live list wrap
 
 ID 1145 uses the #381 graphics and audio scalar workloads, two
