@@ -5061,3 +5061,20 @@ least the full trace size without changing the fixture's timed code
 or scoring. Tests #383 and #396 passed in both final generations.
 The combined archive retains the failed progress trace, the exact
 prior main control, and a manifest of the original topic tips.
+
+## Empty END before the first data qword
+
+The unconfigured scored ROM displays `813c0e6` and has SHA-256
+`836d9d35389782e60c5218e8a3f3c7cb3b8fc0514d11bc0eafea5bfc68a51980`.
+It uses pinned libdragon `e356bf3f56f7` and an empty test exclusion list.
+Direct SummerCart64 used an NTSC Expansion Pak, four neutral ports
+and the isolated 4 Kbit EEPROM seed.
+
+Cold Default and warm `ALL` each passed 1,082 rows with zero changed
+verdicts, including the original #1146 sweep. Two independent cold
+EST1 boots passed all eight visits each. The original #1146 RSP bytes
+and the CPU timing routine addresses match main. The CPU routine
+has only GP-relative state relocations. Host checks ran 111 tests
+with three skips.
+
+[Launch, acceptance and fetch brackets](graphics-scheduling.md#empty-end-before-the-first-data-qword)
