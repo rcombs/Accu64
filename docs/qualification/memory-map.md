@@ -797,6 +797,59 @@ loaded payload differs only in the displayed revision.
 
 [Fixture and decoder](../memory-map.md#exact-48-byte-row-13-at-matched-launch-phase).
 
+### Row 13 at +749 Count
+
+Two direct SummerCart64 NTSC Expansion Pak cold boots of
+`9863008f2563c0dfef256f60aa210a1e4282cdc16c28147e32881a94a7992797`
+each passed 504/504 arms with zero launch-phase errors. The +749
+Count focus covers all 24 visit, visibility and launch-phase cells
+on each boot. The +596 and +666.5 controls also cover every cell.
+At +749 the hardware opening comparisons use 77 and 76 focus
+samples, respectively, from boots A and B. The edge bracket is
+31–33 Count wide on hardware and is retained with each sample.
+
+The exact 19 words match the original `35f56397` cartridge. The
+extended profile sets VI_ORIGIN to `0038FA80` and launches the
+uncached routine at `A0764000`. The linked cached timing caller
+uses the same instructions and addresses as on main. The linked
+row 48 and earlier phase/origin probes retain their exact code.
+
+| +749 Count | Inner Count | Cached outer Count | Outer CPU cycles |
+| --- | ---: | ---: | ---: |
+| N64 closed | 231 | 319–320 | 638–640 |
+| N64 visible | 264–299 | 352–390 | 705–780 |
+| Selected and candidate ares closed | 231 | 315–316 | 630–632 |
+| Selected and candidate ares visible | 250–251 | 341–342 | 682–685 |
+
+The selected ares executable `7a8d6f048e71` under lock
+`daf0c6cdefcf5d5a4be3d82813811001a7ca71e5826839ee8f4dfc3c6613c8c8`
+and candidate `73608d2`, executable `009c22d3c112` and bundle
+manifest `07988a253db7`, produce byte-identical scoped packets.
+Each matches all 24 +749 cells against each cold boot, including
+the same scheduled delay in every cell.
+
+| H_START | Ares minus N64 inner Count | Ares minus N64 outer Count | Ares minus N64 outer CPU cycles |
+| --- | ---: | ---: | ---: |
+| Closed | 0 | −5…−3 | −10…−7 |
+| Visible | −49…−13 | −48…−10 | −96…−20 |
+
+The native visible deficit persists in the half-resolved outer
+CPU-cycle measurement. At +596 and +666.5, hardware retains
+231 closed inner Count and 264–279 and 264–294 visible inner
+Count, respectively. The archive keeps the complete earlier
+controls and the individual signed comparisons.
+
+| Raw packet | SHA-256 |
+| --- | --- |
+| Console A | `6192eb2c0874f4616d758d5ec85fd0670dd78bc7b4f1d64582486278c7373f28` |
+| Console B | `e117d031d16d54868e6665c69d3529031752c7a9a645bb27f91fb08ca7c53676` |
+| Selected and candidate ares | `dfd822cc481e29da8c92c06edd9f484d0ca805205a1b5792b18460a4db497b45` |
+
+The archive `4fe52ef5efc106096de8d85aa35c16ae7991dafff572b8faca6af349e91246f0`
+retains both ROMs, the ELF, complete USB and native packets, build
+receipts and linked code checks.
+[Fixture and decoder](../memory-map.md#exact-48-byte-row-13-at-matched-launch-phase)
+
 ### Exact four-repeat row 48 at matched launch phase
 
 Standalone ROM
