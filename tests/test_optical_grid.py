@@ -122,6 +122,38 @@ class PackedGridTests(unittest.TestCase):
                 with Image.open(photo) as image:
                     self.assertEqual(self.decode(image), pages)
 
+    def test_cart_swap_packets_fill_one_hue_screen(self):
+        row = decode.RECORD.pack(588, 4, 64, 0, 0)
+        words = [0, 585, 64, 0, 0, 10, 1, 0, 0, 200] + [0] * 12
+        packets = [packet(b"AC64", 1, 0, 21, row), packet(b"CH64", 0, 1, 21, b"")]
+        packets.extend(packet(b"EE64", len(words), i, 21, struct.pack(">22I", *words))
+                       for i in range(2, 21))
+        # A damaged packet must leave the preceding and following packets readable.
+        bad = bytearray(packets[4])
+        bad[50] ^= 1
+        count, frame = self.draw(packets[:4] + [bytes(bad)] + packets[5:], True)
+        self.assertEqual(count, len(packets))
+        frame = frame.resize((720, 480), Image.Resampling.BICUBIC)
+        self.assertEqual(self.decode(frame), [decode.decode(p) for i, p in enumerate(packets) if i != 4])
+
+    def test_full_paced_and_busy_trace_sizes_fit_two_hue_screens(self):
+        words = [0, 585, 256, 0, 0, 14, 3, 2, 0, 200] + [0] * 12
+        traces = [words[:3] + [i] + words[4:] +
+                  ([0x12f + 2 * i] + [0] * 15 if i < 5 else []) for i in range(12)]
+        for test_id, opcode in ((596, 4), (597, 5)):
+            traces.extend([[0, test_id] + words[2:], [1, test_id, 256, opcode] + [0] * 31,
+                           [2, test_id, 256, 0x30, 0x31] + [0] * 18])
+        rows = [decode.RECORD.pack(i, 4, 64, 0, 0) for i in range(585, 596)]
+        packets = [packet(b"AC64", 10, 0, 21, b"".join(rows[:10])),
+                   packet(b"AC64", 1, 1, 21, rows[10]),
+                   packet(b"CH64", 64, 2, 21, b"\x80" + bytes(63))]
+        packets.extend(packet(b"EE64", len(trace), i, 21, struct.pack(f">{len(trace)}I", *trace))
+                       for i, trace in enumerate(traces, start=3))
+        count, first = self.draw(packets, True)
+        remaining, second = self.draw(packets[count:], True)
+        self.assertEqual(count + remaining, len(packets))
+        self.assertEqual(self.decode(first) + self.decode(second), [decode.decode(p) for p in packets])
+
     def test_summary(self):
         data = summary_packet()
         header = data[:4] + b"\x02" + data[5:decode.SUMMARY_HEADER.size]

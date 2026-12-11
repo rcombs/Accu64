@@ -155,7 +155,7 @@ def _range_start(offsets, payload):
         if offset < 2 * len(offsets) or offset + decode.HEADER.size > len(payload):
             continue
         magic, version, _, page, count, _ = decode.HEADER.unpack_from(payload, offset)
-        if magic == b"AC64" and version == 1 and slot <= page < count:
+        if magic in (b"AC64", b"EE64", b"CH64") and version == 1 and slot <= page < count:
             starts[page - slot] += 1
     common = starts.most_common(2)
     if common and (len(common) == 1 or common[0][1] > common[1][1]):
@@ -167,9 +167,13 @@ def _packet_size(payload, offset):
     if offset + decode.HEADER.size > len(payload):
         return None
     magic, version, count, *_ = decode.HEADER.unpack_from(payload, offset)
-    if magic != b"AC64" or version != 1 or not 1 <= count <= 10:
+    units = {b"AC64": (decode.RECORD.size, 10), b"EE64": (4, 38), b"CH64": (1, 64)}
+    if version != 1 or magic not in units:
         return None
-    return decode.HEADER.size + decode.RECORD.size * count + 4
+    unit, maximum = units[magic]
+    if count > maximum or (not count and magic != b"CH64"):
+        return None
+    return decode.HEADER.size + unit * count + 4
 
 
 def _syndrome(packet):

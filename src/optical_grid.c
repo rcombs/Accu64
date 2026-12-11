@@ -12,7 +12,8 @@ unsigned accu_grid_packet_size(const uint8_t packet[ACCU_PACKET_MAX])
 {
     if (packet[1] == 'S')
         return 15 + 2 * SUMMARY_KINDS + (packet[4] == 2 ? ACCU_BUILD_LABEL_BYTES : 0);
-    return 18 + 15 * packet[5];
+    const unsigned unit = packet[0] == 'E' ? 4 : packet[0] == 'C' ? 1 : 15;
+    return ACCU_TRACE_OVERHEAD + unit * packet[5];
 }
 
 unsigned accu_grid_fit(const uint8_t packets[][ACCU_PACKET_MAX], unsigned count, bool hue)

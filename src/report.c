@@ -210,3 +210,37 @@ size_t accu_packet(uint8_t *out, const struct accu_row *rows, size_t count,
     put_u32(&p, checksum);
     return p - out;
 }
+
+size_t accu_eeprom_packet(uint8_t *out, const uint32_t *words, unsigned count,
+                          uint16_t page, uint16_t pages, uint32_t generation)
+{
+    assert(count && count <= ACCU_TRACE_PAGE_WORDS);
+    uint8_t *p = out;
+    put_u32(&p, 0x45453634); /* EE64 */
+    *p++ = 1;
+    *p++ = count;
+    put_u16(&p, page);
+    put_u16(&p, pages);
+    put_u32(&p, generation);
+    for (unsigned i = 0; i < count; ++i)
+        put_u32(&p, words[i]);
+    put_u32(&p, accu_report_crc32(out, p - out));
+    return p - out;
+}
+
+size_t accu_cart_packet(uint8_t *out, const uint8_t *header,
+                        uint16_t page, uint16_t pages, uint32_t generation)
+{
+    const unsigned count = header ? ACCU_CART_HEADER_BYTES : 0;
+    uint8_t *p = out;
+    put_u32(&p, 0x43483634); /* CH64 */
+    *p++ = 1;
+    *p++ = count;
+    put_u16(&p, page);
+    put_u16(&p, pages);
+    put_u32(&p, generation);
+    for (unsigned i = 0; i < count; ++i)
+        *p++ = header[i];
+    put_u32(&p, accu_report_crc32(out, p - out));
+    return p - out;
+}

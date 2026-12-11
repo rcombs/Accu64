@@ -83,6 +83,34 @@ def _decode_detail(packet):
     if len(packet) < HEADER.size + 4:
         raise ValueError("Incomplete Accu64 packet")
     magic, version, count, page, pages, generation = HEADER.unpack_from(packet)
+    if magic == b"CH64":
+        end = HEADER.size + count
+        if version != 1 or not 0 < page < pages or count not in (0, 64):
+            raise ValueError("Invalid cartridge header page")
+        if len(packet) < end + 4 or zlib.crc32(packet[:end]) != int.from_bytes(packet[end:end+4], "big"):
+            raise ValueError("Cartridge header page checksum mismatch")
+        header = packet[HEADER.size:end]
+        cartridge = None
+        if header:
+            if header[0] != 0x80:
+                raise ValueError("Invalid cartridge ROM header")
+            cartridge = {
+                "title": _cart_label(header[0x20:0x34]),
+                "product_code": _cart_label(header[0x3b:0x3f]),
+                "region_code": _cart_label(header[0x3e:0x3f]),
+                "revision": header[0x3f],
+                "crc1": f"{int.from_bytes(header[0x10:0x14], 'big'):08x}",
+                "crc2": f"{int.from_bytes(header[0x14:0x18], 'big'):08x}",
+            }
+        return {"page": page, "pages": pages, "generation": generation, "cartridge": cartridge}
+    if magic == b"EE64":
+        end = HEADER.size + count * 4
+        if version != 1 or not 0 < page < pages or not 1 <= count <= 38:
+            raise ValueError("Invalid EEPROM trace page header")
+        if len(packet) < end + 4 or zlib.crc32(packet[:end]) != int.from_bytes(packet[end:end+4], "big"):
+            raise ValueError("EEPROM trace page checksum mismatch")
+        trace = decode_eeprom_words(struct.unpack_from(f">{count}I", packet, HEADER.size))
+        return {"page": page, "pages": pages, "generation": generation, "trace": trace}
     if magic == b"AS64":
         raise ValueError("Accu64 summary pages cannot be part of a RAM export")
     if magic != b"AC64" or version != 1:
@@ -120,6 +148,164 @@ def _decode_detail(packet):
     return {"page": page, "pages": pages, "generation": generation, "results": results}
 
 
+def _cart_label(field):
+    return "".join(chr(byte) if 0x20 <= byte <= 0x7e else "?"
+                   for byte in field.split(b"\0", 1)[0]).rstrip(" ")
+
+
+def decode_eeprom_words(words):
+    """Decode an EE64 payload or the hexadecimal words of a USB EEPTRACE line."""
+    if len(words) < 3:
+        raise ValueError("Incomplete EEPROM trace")
+    kind, test_id, capacity = words[:3]
+    trace = {"id": test_id, "capacity_blocks": capacity}
+
+    def block(index):
+        return f"{words[index]:08x}{words[index + 1]:08x}"
+
+    def raw(index, size):
+        return {"flags": words[index] >> 24, "reply": f"{words[index] & 0xffffff:0{size*2}x}"}
+
+    def brackets(offset, names):
+        return {name: list(words[offset + i * 2:offset + (i + 1) * 2])
+                for i, name in enumerate(names)}
+
+    if kind == 0 and ((len(words) == 22 and test_id in (585, 596, 597)) or
+                      (len(words) == 38 and test_id == 585)):
+        flags = words[5]
+        trace.update(type="readiness", trial=words[3], gap_count=words[4],
+                     padded=bool(flags & 1), write_accepted=bool(flags & 2),
+                     busy_observed=bool(flags & 4), ready_observed=bool(flags & 8),
+                     polls=words[6], busy_polls=words[7],
+                     lower_count=signed(words[8]) if flags & 4 else None,
+                     upper_count=signed(words[9]) if flags & 8 else None,
+                     write_ack=raw(10, 1), first_status=raw(11, 3),
+                     last_busy=raw(12, 3), first_ready=raw(13, 3),
+                     anchors=brackets(14, ("write_wr_issue", "write_rd_irq",
+                                          "last_busy_wr_issue", "first_ready_rd_irq")))
+        if len(words) == 38:
+            address_and_attempt = words[22]
+            trace["restoration"] = decode_eeprom_words(
+                (3, test_id, capacity, address_and_attempt & 255, address_and_attempt >> 8, *words[23:]))
+    elif kind == 1 and len(words) in (35, 38) and (test_id, words[3]) in ((596, 4), (597, 5)):
+        flags = words[4]
+        names = ("write_wr_issue", "write_rd_irq", "before_wr_issue", "before_rd_irq",
+                 "probe_wr_issue", "probe_rd_irq", "post_first_wr_issue", "post_first_rd_irq",
+                 "post_last_busy_wr_issue", "post_first_ready_rd_irq")
+        trace.update(type="busy_probe", opcode=words[3], write_accepted=bool(flags & 1),
+                     before_valid=bool(flags & 2), busy_before=bool(flags & 4),
+                     attempted=bool(flags & 8), si_complete=bool(flags & 16),
+                     ready_after=bool(flags & 32), write_ack=raw(5, 1), before=raw(6, 3),
+                     probe_flags=words[7], probe_reply=(
+                         f"{words[8]:08x}{words[9]:08x}" if words[3] == 4 else f"{words[9]:02x}"),
+                     post_polls=words[10], post_busy_polls=words[11],
+                     post_first=raw(12, 3), post_last_busy=raw(13, 3), post_ready=raw(14, 3),
+                     anchors=brackets(15, names))
+        if len(words) == 38:
+            trace.update(control=bool(words[35]), target_block=words[36], delay_ms=words[37])
+            anchors = trace["anchors"]
+            lower = (anchors["post_last_busy_wr_issue"][0] if words[11]
+                     else anchors["before_wr_issue"][0] if flags & 4 else None)
+            # If the pre-probe status was already ready, it is the first-ready
+            # observation of the initial write, even if the probe starts another.
+            upper = (anchors["before_rd_irq"][1] if flags & 2 and not flags & 4
+                     else anchors["post_first_ready_rd_irq"][1] if flags & 32 else None)
+            if flags & 2 and not flags & 4:
+                lower = None
+            ack_lo, ack_hi = anchors["write_rd_irq"]
+            second_accepted = words[3] == 5 and (flags & 24) == 24 and words[7] == 1 and words[9] == 0
+            if second_accepted and flags & 4:
+                lower = anchors["before_wr_issue"][0]
+            trace.update(lower_count=None if lower is None else signed((lower - ack_hi) & 0xffffffff),
+                         upper_count=None if upper is None else signed((upper - ack_lo) & 0xffffffff),
+                         second_write_accepted=second_accepted)
+    elif kind == 2 and len(words) in (23, 37) and test_id in (596, 597):
+        trace.update(type="busy_readback", late_delay_us=words[6], targets=[
+            {"block": words[3 + i], "original": block(7 + i * 2), "payload": block(11 + i * 2),
+             "first_ready": block(15 + i * 2) if words[5] & (1 << i) else None,
+             "late": block(19 + i * 2) if words[5] & (4 << i) else None}
+            for i in range(2)
+        ])
+        if len(words) == 37:
+            trace.update(control=bool(words[36]), probe_target=words[23], initial_payload=block(11),
+                         probe_payload=block(13) if test_id == 597 and not words[36] else None)
+            for i, target in enumerate(trace["targets"]):
+                target.pop("payload")
+                target["initial_payload"] = block(11) if i == 0 else None
+                target["probe_payload"] = trace["probe_payload"] if target["block"] == words[23] else None
+                for phase_index, phase in enumerate(("first_ready", "late")):
+                    offset = 24 + 3 * (phase_index * 2 + i)
+                    flags, issue, irq = words[offset:offset + 3]
+                    target[phase + "_transfer"] = (
+                        {"flags": flags & 255, "si_complete": bool(flags & 256),
+                         "wr_issue_lo": issue, "rd_irq_hi": irq,
+                         "reply": block(15 + 4 * phase_index + 2*i)}
+                        if flags or issue or irq else None)
+    elif kind == 3 and test_id == 585 and (
+            (len(words) == 38 and words[3] in (0x2f, 0x34)) or
+            (len(words) == 20 and words[3] in range(0x2f, 0x38, 2))) and words[4] in (1, 2):
+        first, attempt, flags, steps, masks = words[3:8]
+        step_names = ("untouched", "already_matched", "rewritten", "ready_before_failed",
+                      "read_before_failed", "write_ack_failed", "ready_after_failed",
+                      "read_after_failed", "rewrite_readback_mismatch")
+        blocks = []
+        for i in range((len(words) - 8) // 6):
+            address = first + i
+            guard = address in (0x2f, 0x38)
+            index = address - 0x30
+            original_hi, original_lo, after_hi, after_lo, paced_hi, paced_lo = words[8+i*6:14+i*6]
+            original = f"{original_hi:08x}{original_lo:08x}"
+            after = f"{after_hi:08x}{after_lo:08x}" if flags & (1 << (address - 0x2f)) else None
+            block = {"block": address, "guard": guard, "original": original,
+                     "after_restore": after, "matches_original": None if after is None else after == original}
+            if not guard:
+                step = (steps >> (4 * index)) & 15
+                if step >= len(step_names):
+                    raise ValueError("Invalid restoration step")
+                block.update(restore_step=step_names[step], dirty_before=bool(masks & (1 << (8 + index))),
+                             dirty_after=bool(masks & (1 << (16 + index))),
+                             paced_readback=f"{paced_hi:08x}{paced_lo:08x}" if masks & (1 << index) else None)
+            blocks.append(block)
+        trace.update(type="restoration", attempt=attempt, si_idle=bool(flags & (1 << 10)), blocks=blocks)
+    elif kind == 4 and 15 <= len(words) <= 37 and (len(words) - 4) % 11 == 0 and words[3] < 3:
+        types = ("first_divergence", "writeback_trace", "address_boundary_reads")
+        phases = ("backup", "before_restore", "after_restore", "final_verification",
+                  "paced_readback", "read_only_backup", "address_boundary", "writeback_verification",
+                  "backup_recheck", "single_write_readback")
+        records = []
+        for i in range(4, len(words), 11):
+            header, flags, _ = words[i:i + 3]
+            phase = (header >> 16) & 255
+            if phase >= len(phases):
+                raise ValueError("Invalid EEPROM diagnostic phase")
+            wrote = bool(header & (1 << 24))
+            reads = [{"prefill": fill, "reply": block(i + 5 + j*2),
+                      "flags": (flags >> (8*j)) & 255, "si_complete": bool(flags & (1 << (16+j)))}
+                     for j, fill in enumerate(("ffffffffffffffff", "0055aa0000aa5500"))]
+            records.append({"block": header & 255, "order": (header >> 8) & 255, "phase": phases[phase],
+                            "reads": reads if flags else [], "sent": block(i + 3) if wrote else None,
+                            "expected": block(i + 9) if header & (1 << 25) else None,
+                            "write_ack": raw(i + 2, 1) if wrote else None})
+        trace.update(type=types[words[3]], records=records)
+    elif kind == 5 and test_id == 591 and 7 <= len(words) <= 37 and len(words) % 2:
+        start, backed_up = words[3:5]
+        blocks = [block(i) for i in range(5, len(words), 2)]
+        if start + len(blocks) > backed_up or backed_up > capacity:
+            raise ValueError("Invalid EEPROM backup extent")
+        trace.update(type="save_backup", start_block=start, backed_up_blocks=backed_up, blocks=blocks)
+    elif kind == 6 and test_id == 585 and 18 <= len(words) <= 34 and len(words) == 18 + 2 * words[7]:
+        reverse, checked, busy, elapsed, _, wait_us = words[3:9]
+        trace.update(type="paced_series", reverse=bool(reverse), wait_us=wait_us, elapsed_count=elapsed,
+                     boundaries=[{"order": i, "valid": bool(checked & (1 << i)),
+                                  "busy": bool(busy & (1 << i)), "status": raw(9 + i, 3)} for i in range(9)],
+                     writes=[{"block": (0x37 - i if reverse else 0x30 + i), "order": i,
+                              "ack": raw(18 + i*2, 1), "wait_end_count": words[19 + i*2]}
+                             for i in range(words[7])])
+    else:
+        raise ValueError("Invalid EEPROM trace record")
+    return trace
+
+
 def decode_export(data):
     """Decode contiguous pages from the symbol accu_export in RDRAM byte order."""
     if len(data) < PAGE_BYTES:
@@ -132,9 +318,15 @@ def decode_export(data):
     if any(p["page"] != i or p["pages"] != pages or p["generation"] != first["generation"]
            for i, p in enumerate(results)):
         raise ValueError("Export mixes pages or batch generations")
-    ids = [row["id"] for p in results for row in p["results"]]
+    if "results" not in first:
+        raise ValueError("Export must begin with a result page")
+    ids = [row["id"] for p in results for row in p.get("results", ())]
     if len(ids) != len(set(ids)):
         raise ValueError("Export repeats test IDs")
+    if any(p["trace"]["id"] not in ids for p in results if "trace" in p):
+        raise ValueError("EEPROM trace has no matching result")
+    if sum("cartridge" in p for p in results) > 1:
+        raise ValueError("Export repeats cartridge headers")
     return results
 
 
@@ -175,7 +367,7 @@ def optical_page(gray, x, y, dx, dy):
     for bit in range(32):
         magic = (magic << 1) | (gray.getpixel((int(x + (bit + 0.5) * dx),
                                               int(y + 0.5 * dy))) >= 128)
-    if magic.to_bytes(4, "big") not in (b"AC64", b"AS64", b"AT64"):
+    if magic.to_bytes(4, "big") not in (b"AC64", b"AS64", b"EE64", b"AT64", b"CH64"):
         raise ValueError("Optical grid magic not found")
     return decode(optical(gray, x, y, dx, dy))
 
@@ -224,7 +416,8 @@ def packed_payload_pages(offsets, payload):
         if not 2 * len(offsets) <= offset < len(payload):
             continue
         packet = payload[offset:offset + PAGE_BYTES]
-        if packet[:4] not in (b"AC64", b"AS64") or (packet[:4] == b"AS64" and len(offsets) != 1):
+        magic = packet[:4]
+        if magic not in (b"AC64", b"AS64", b"EE64", b"CH64") or (magic == b"AS64" and len(offsets) != 1):
             continue
         try:
             if packet[:4] == b"AS64":
@@ -254,7 +447,7 @@ def photograph(image):
             if len(packet) < 5 or len(packet) != SUMMARY_SIZES.get(packet[4]):
                 raise ValueError("Invalid Accu64 Data Matrix summary size")
             return decode(packet.ljust(PAGE_BYTES, b"\0"))
-        if packet[:4] == b"AC64":
+        if packet[:4] in (b"AC64", b"EE64", b"CH64"):
             return decode(packet)
     raise ValueError("No Accu64 Data Matrix found in image")
 
