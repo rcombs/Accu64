@@ -29,6 +29,7 @@ _Static_assert(offsetof(struct overlay_directory, files) == 16, "Overlay ROM dir
 static struct overlay_directory directory;
 static bool directory_ready;
 static unsigned loaded_group;
+static bool overlay_pinned;
 static const struct overlay_image *const image = (void *)ACCU_OVERLAY_BASE;
 
 static const struct accu_test *overlay_table(const struct overlay_table *table)
@@ -97,7 +98,8 @@ static bool load_overlay(unsigned group)
 static const struct accu_test *overlay_test(const struct accu_test *test)
 {
     const unsigned group = test->overlay;
-    if (!group || group > ACCU_OVERLAY_GROUPS || (group != loaded_group && !load_overlay(group)))
+    if (!group || group > ACCU_OVERLAY_GROUPS ||
+        (group != loaded_group && (overlay_pinned || !load_overlay(group))))
         return NULL;
     for (unsigned i = 0; i < image->count; ++i) {
         const struct overlay_table *const table = &image->tables[i];
@@ -137,4 +139,12 @@ uint32_t accu_overlay_rom_span(const void *bytes, size_t size)
     if (offset >= file->size || size > file->size - offset)
         return 0;
     return ROM_ADDRESS + file->offset + offset;
+}
+
+bool accu_overlay_pin(const struct accu_test *test)
+{
+    if (!accu_overlay_test(test))
+        return false;
+    overlay_pinned = true;
+    return true;
 }

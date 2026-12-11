@@ -15,5 +15,6 @@ bool accu_test_emit(const struct accu_test *, const struct accu_result *,
 /* Return the physical ROM address of a span in the currently loaded overlay,
    or zero when the span is outside that image. This does not access the PI. */
 uint32_t accu_overlay_rom_span(const void *, size_t);
+bool accu_overlay_pin(const struct accu_test *);
 #endif
 #endif
