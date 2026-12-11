@@ -1896,21 +1896,25 @@ static void branch_trial(struct branch_sample *t, unsigned kind, unsigned arm, b
     sp_registers[STATUS] = SP_RELEASE | SP_CLEAR_BROKE | SP_CLEAR_STEP | SP_CLEAR_BREAK_IRQ | SP_ACK_IRQ;
     sync_access();
     t->release = TICKS_READ() - start;
+    uint32_t last_running = 0, dma_seen = 0;
+    /* Keep the current trial's state in registers during the status polls. */
     do {
         uint32_t before = TICKS_READ() - start;
         uint32_t status = sp_registers[STATUS];
-        t->dma_seen |= status & SP_DMA_FLAGS;
+        dma_seen |= status & SP_DMA_FLAGS;
         if (status & SP_HALT) {
             t->hi = TICKS_READ() - start;
             t->status = status;
             t->pc = *sp_pc;
             t->checksum = sp_dmem[OBSERVATION_OFFSET / 4];
-            return;
+            break;
         }
-        t->lo = before;
+        last_running = before;
         if (spaced)
             while ((uint32_t)(TICKS_READ() - start) - before < BRANCH_POLL_GAP) {}
-    } while (t->lo < TICKS_FROM_MS(2));
+    } while (last_running < TICKS_FROM_MS(2));
+    t->lo = last_running;
+    t->dma_seen = dma_seen;
 }
 
 enum { BRANCH_VI_CONTROL = 0x13016 };
