@@ -3203,3 +3203,44 @@ retains the packed RSP samples, the signed Count comparisons and
 the separate native identities.
 
 [Fixture and decoder](../rdp.md#paired-busy-and-tail-publication-for-72-byte-sp-reads)
+
+### Single donor victim visibility
+
+Two cold direct SummerCart64 NTSC boots with an Expansion Pak
+passed all 210 SRV1 visits each. In each boot 18 of the 42
+donor-dirty visits copied all four new words, and 24 copied all
+four old words. Every clean and disjoint control copied only
+the old donor words. The dirty disjoint case published its
+own backing data, and the remaining 304 DMA bytes matched.
+
+| Donor-dirty boundary | Nominal gate | Actual LW opening from release | Full LW aperture from release | Cause.IP2 from release |
+| --- | ---: | ---: | ---: | ---: |
+| Last all-new SC64 line | +244 | +250…252 | +250…276 | +345…355 |
+| First all-old SC64 line | +248 | +253…255 | +253…279 | +353…362 |
+| Last all-new selected ares line | +268 | +272…273 | +272…298 | +328…336 |
+| First all-old selected ares line | +272 | +278…279 | +278…304 | +329…338 |
+
+The independent SC64 cursor arms bracket the first public advance
+at +272…294 Count, comparing the prior or unchanged cursor at
+the +268 gate with +128 bytes at the +272 gate. The full LW
+apertures overlap that cursor bracket. The table locates which
+LW openings produced each line. Each cursor and donor readout
+retains its own observation window. The CPU and RSP terminal
+registers, raw MI.SP and ACK all passed.
+
+The selected stack lock is
+`4e7fe75976a0f69949f66e684d8f0b429db5fcf9532b65fbb2d02de06d953734`.
+Selected ares `fae80ca4…` completed 210 visits and observed
+30 new and 12 old donor lines. Selected Mupen core `94cf42c9…`
+completed 210 visits with the visibility flag set. All 42
+dirty-donor copies stayed old, and the earliest independent
+cursor tap already returned the terminal address with IP2
+asserted. The other guest guards passed on both engines.
+
+The original six-LW sampler and RSP program retain their
+instruction addresses and machine words. The distinct
+single-LW sampler is installed at the documented fixed
+address. The exact ROMs, USB frames, raw words and signed
+comparisons are in
+`Accu64Validation/runs/1093e3eb86a5642b17d0304ec198fb948b41490496630a22eb26b25e2f69e5e7`.
+[Fixture and decoder](../rsp.md#single-donor-victim-visibility)

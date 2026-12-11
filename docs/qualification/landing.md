@@ -5078,3 +5078,20 @@ has only GP-relative state relocations. Host checks ran 111 tests
 with three skips.
 
 [Launch, acceptance and fetch brackets](graphics-scheduling.md#empty-end-before-the-first-data-qword)
+
+## Single donor victim visibility
+
+The unconfigured scored ROM has SHA-256
+`1093e3eb86a5642b17d0304ec198fb948b41490496630a22eb26b25e2f69e5e7`.
+It uses libdragon `e356bf3f56f7` with an empty build-time
+exclusion list. Direct SummerCart64 used NTSC, an Expansion
+Pak, four neutral ports and the isolated 4 Kbit EEPROM seed.
+
+Cold Default and warm `ALL` both completed 1,082 rows with
+zero verdict changes. Fifty timing rows and 106 observations
+varied. Two independent cold SRV1 captures each passed all
+210 visits. The original six-LW sampler and RSP program
+retain their qualified instruction addresses and words.
+Host checks ran 111 tests with three skips.
+
+[Single-LW visibility and independent cursor brackets](rsp-dma.md#single-donor-victim-visibility)
