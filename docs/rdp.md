@@ -3738,6 +3738,41 @@ bracket and the signed DMA-minus-control interval. Fetch intervals track
 overlap between END and CURRENT apertures.
 [Raw report format](results.md#text) · [Console qualification](qualification/graphics-scheduling.md#separate-graphics-rsp-release-to-start-score)
 
+
+### Empty END before the first data qword
+
+`RUN 1146 00000004` selects EST1. Both arms release a resident
+scalar RSP from the same IMEM address with the previous private
+FullSync range drained and acknowledged. The 512-byte initial
+DMEM read occupies one RD_LEN slot. The resident arm executes a
+NOP in that slot and starts with the same tagged operands already
+in DMEM. The subsequent RSP program and both command addresses
+are identical.
+
+After its first fixed work loop, the RSP writes START and that
+same address to END. A second loop leaves time for the CPU to
+observe the accepted empty range. The next END exposes one NOP
+qword and the RSP breaks. The task advances without CPU
+handshakes. Reciprocal launch pairs match actual Count apertures
+at blank NTSC halfline 192.
+
+An accepted END requires two equal END reads around the sampled
+START and STATUS with both pending bits clear. CURRENT has its
+own Count bracket inside each snapshot, and the first accepted
+data END and first terminal CURRENT remain distinct events even
+when the CPU brackets overlap. The CPU appends an independent
+FullSync after the one-qword prefix and checks raw MI.DP and ACK
+separately from the RSP BREAK, DMA cursors, payload and guards.
+
+```sh
+# USB commands on accu64.z64: RUN 1146 00000004, then RAW 1146
+python3 -B tools/scope_mailbox.py select accu64.z64 empty-end.z64 1146 00000004
+python3 -B tools/check_rdp_empty_startup.py report.bin --check --reference cold.bin
+```
+
+The decoder reports release, empty-to-data, acceptance-to-fetch,
+signed DMA-minus-resident and cross-capture brackets.
+
 ### Graphics startup after serial DMEM and IMEM DMA
 
 The companion to #1146 boots from the first 128 bytes of

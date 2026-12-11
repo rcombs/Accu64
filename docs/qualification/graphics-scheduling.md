@@ -4394,3 +4394,43 @@ The exact console packets, ROMs, ELF, verification of the
 original command and output witnesses, and native receipts are
 in `Accu64Validation/runs/28e4336af14c2b3ce55026f18d4766781e37a2107a093061131c2bb863df72ed`.
 [Fixture and decoder](../rdp.md#shaded-0d-image-read-and-z-under-aa0-scanout)
+
+## Empty END before the first data qword
+
+The EST1 scope of #1146 completed eight visits on each of two
+independent cold direct SummerCart64 NTSC boots with an Expansion
+Pak, four neutral controllers and libdragon `e356bf3f56f7`.
+The configured ROM SHA-256 is
+`3dc21173b8482c6c2af63b72bf50df0cae37ec3d6ff9abb53251a211b217ddb8`.
+The raw packet SHA-256 values are
+`5d1317e31b7ee7907c4ef5c56c809280b5b90a0668f39430798a28e142391558`
+and `1724cc0ca3d99e6d0b2da3ba05c478098692a6294ed80f38d2da051aee8fc4ce`.
+
+| RSP launch arm | Empty acceptance after release, Count | First data acceptance after release, Count | First terminal CURRENT after release, Count |
+| --- | ---: | ---: | ---: |
+| Resident data | 706–1,003 | 1,853–2,059 | 1,888–2,040 |
+| Initial 512-byte DMEM DMA | 809–995 | 1,956–2,319 | 1,991–2,300 |
+
+Every visit observed the drained old range before release and the
+accepted empty range before the single-qword offer. Reciprocal
+resident and DMA arms intersect at both measured beam apertures.
+The accepted data END and terminal CURRENT brackets overlap on
+every console visit. The exact release, first sample and interrupt
+witnesses are retained separately, including the CPU-appended
+FullSync and ACK.
+
+The selected ares device objects under
+`d5950c19e080a331e3627f7467204eb9e70fe9460599b2a284a18a5d0c0207ae`
+overlap both cold packets for all 16 phase-matched empty, data and
+fetch comparisons. The selected Mupen bundle finishes all eight
+visits with the first data END already visible in the first CPU
+sample. Its empty acceptance is unobserved, and its signed data
+acceptance bounds are −2,322 to −1,621 Count against the console.
+Those results apply to the authored drained-predecessor workload.
+The tutorial launch and the serial-DMA live predecessor remain
+independent comparisons.
+
+The ROMs, ELF, USB frames, signed comparisons and source bundle are
+retained under
+`Accu64Validation/runs/836d9d35389782e60c5218e8a3f3c7cb3b8fc0514d11bc0eafea5bfc68a51980`.
+[Fixture and decoder](../rdp.md#empty-end-before-the-first-data-qword)
