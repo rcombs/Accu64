@@ -7,8 +7,18 @@
 #define refill_program_offer accu_sp_cache_refill_victims_refill_program_offer
 #define PROBE_ID ACCU_SP_CACHE_REFILL_VICTIMS
 #include "sp_cache_refill.inc"
+#include "memory_map.h"
+#include "sp_cache_refill_single.inc"
+
+static void victim_profile(struct accu_result *result)
+{
+    if (accu_memory_map_argument() == ACCU_SP_SINGLE_VICTIM_SCOPE)
+        single_victim(result);
+    else
+        test(result);
+}
 
 ACCU_TEST_TABLE(accu_sp_cache_refill_victims_tests) = {
-    ACCU_ON_DEMAND(ACCU_SP_CACHE_REFILL_VICTIMS, "sp.cache-refill-victims", test),
+    ACCU_ON_DEMAND(ACCU_SP_CACHE_REFILL_VICTIMS, "sp.cache-refill-victims", victim_profile),
     {0},
 };
