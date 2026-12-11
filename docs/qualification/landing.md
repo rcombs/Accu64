@@ -287,6 +287,50 @@ bytes. Host checks ran 108 tests with three skips.
 
 [Hardware and reference timing](si.md#direct-pif-reads-during-a-posted-write)
 
+## EEPROM cartridge swap and phase-assisted optical recovery
+
+The candidate `c8d9986` and main `be2f82b` were built with libdragon
+`e356bf3f56f7` and no build-time exclusions. Both ran on the same original
+NTSC N64 with an Expansion Pak, direct SummerCart64 boot, four neutral
+controller responders at 900 cycles, and an isolated 4 Kbit EEPROM seed.
+
+| ROM | SHA-256 | Rows per batch |
+| --- | --- | ---: |
+| Main | `cafa70c082d1799813b2de2c9f83bb50eb583fbd484f864b4ee45c9d59bea8e3` | 1,082 |
+| Candidate | `afc429416899661fd83e4be20e0ffe939897f6fd25724a4421d035662af409fb` | 1,089 |
+
+The first rebased ROM ran the tests and stalled while serializing the report.
+The seven additional rows reduced the IMEM refresh trace's stack reservation
+to 2,872 bytes. The 2,904-byte trace could overwrite the first result rows
+when #1045 ran. The harness now reserves at least the full trace size, and
+#1045 passed in the candidate's cold and warm batches.
+
+The first fixed cold batch reported a no-response flag on port 2 in the
+seventh trial of #558. The same ROM passed #558 on the warm batch and on a
+fresh cold boot. Its compiled SI test object matched main before linking.
+The repeat's cold batch recorded #544 as an observation because one reset
+completion bracket, 76,596–76,613 Count, straddled the 76,610 lower bound.
+All four controllers responded in that test.
+
+Both ROMs reported zero failures and zero unexpected skips on the repeated
+cold and warm comparison. All 1,082 shared warm outcomes matched by ID.
+The cold comparison had the single reporting difference for #544 described
+above. The seven extra rows, #591–597, are on demand.
+The verified framebuffer captures contain the warm summary, 140 results
+on optical pages 43–56, and the timing detail for #24.
+
+The host suite passed all 125 tests, and all 35 rebased commits built. The
+optical decoder recovered all 108 pages of the recorded 1080p report and
+matched the verified reference. A separate run using one opposing-phase
+pair per screen recovered 102 pages with averaging and 103 with the
+carrier-based color estimates. The extra packet was page 49 and passed its
+CRC. The color estimates were calibrated from the captured pixels and
+checksummed packets.
+
+The validation archive under the candidate ROM hash retains both ROMs,
+the full per-ID comparisons, the raw controller reply, the verified
+USB framebuffer captures, and the optical clip and decoder results.
+
 ## Beam-snapshot first-store apertures
 
 The scored ROM displays `74f95f0` and has SHA-256
@@ -634,6 +678,41 @@ four reads complete. Its calibrated pad restores the opening to
 cold scope captured `270078/1E8` in all six trials.
 
 [Timing intervals and exact native packets](rsp-execution.md#resident-rsp-deadlines-under-cpu-foreground-work)
+
+## EEPROM cartridge swap and packed auto-pager
+
+Candidate `5da1066` and main `bdbaafb` used direct SummerCart64 on the
+same NTSC N64 with Expansion Pak, four neutral controllers, the verified
+900-cycle receiver and the same isolated 4 Kbit EEPROM. Both builds used
+libdragon `e356bf3f56f7` and the default test selection. The rebuilt main
+ROM matched the one in the indexed-writeback qualification archive. That
+archive verifies that the scored main ROM and the rebuilt ROM load the
+same code and data apart from the displayed revision.
+
+| ROM | SHA-256 |
+| --- | --- |
+| Rebuilt main | `b075921df95907ef05c27ab4aa831611759e69eadf7059679dec9b91ad2b4357` |
+| Candidate and validation archive | `8f6232642cc8828be556c39e0e985c8189cceeb1d7f7fd6f71cb5b72d18853f4` |
+
+The candidate's cold startup and warm **ALL** each completed 1,080 rows
+with zero failures and zero unexpected skips. All 1,073 shared outcomes
+matched main by test ID in both batches. The seven additional EEPROM rows
+(`591–597`) were skipped as on-demand tests. EEPROM identity, read timing
+and quick writeback (`588–590`) returned observations in both batches.
+
+The initial comparison on `f7bc53e` found a repeatable test 383 failure
+in both candidate batches. The short producer wait took about 367,000
+Count after SIG1 on its third repeat. Main passed that arm. Moving the
+producer's live poll state to the existing fixed graphics workspace
+brought the candidate back into range on the original console with the
+same timing bounds. The original failing reports and their main controls
+are retained under ROM
+`6753151ce2def48a993e42985d9b9b8a3aeb770e2c0f815f82f1862f28e233dd`.
+
+The first two auto-pager captures decoded 140 results each and matched
+USB generation 2. The warm summary and the timing detail from **RUN 24**
+also matched their USB generations. The archive retains the exact ROMs,
+complete transcripts, comparison and native framebuffer captures.
 
 ## Summary screen and build identifier
 
