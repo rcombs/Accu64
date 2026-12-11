@@ -33,6 +33,12 @@ $(error ACCU64_REQUIRED_RAM must be 4 or 8)
 endif
 
 ACCU64_SKIP_TESTS ?=
+ACCU64_HUE_PURPLE ?= 1
+ifneq ($(ACCU64_HUE_PURPLE),0)
+ifneq ($(ACCU64_HUE_PURPLE),1)
+$(error ACCU64_HUE_PURPLE must be 0 or 1)
+endif
+endif
 batch_skip_ids := $(foreach id,$(ACCU64_SKIP_TESTS),$(id),)
 shell_quote = '$(subst ','"'"',$(1))'
 
@@ -187,6 +193,8 @@ build/ram_budget.ld: force-batch-config
 build/cop1_pack_program.o build/cop1_edge_program.o: src/cop1_pack_words.inc
 
 build/main.o: build/batch_config.inc build/build_id.inc
+build/optical_grid.o: build/hue_config
+build/optical_grid.o: CFLAGS += -DACCU64_HUE_PURPLE=$(ACCU64_HUE_PURPLE)
 # Rebuild the C objects when the shared compile flags change.
 $(c_objects): Makefile
 $(c_objects): CFLAGS += -Os
@@ -207,6 +215,12 @@ build/build_id.inc: tools/build_id.py force-build-id
 build/batch_config.inc: force-batch-config
 	@mkdir -p $(@D)
 	@printf '%s\n' $(call shell_quote,$(batch_skip_ids)) > $@.tmp
+	@cmp -s $@.tmp $@ || mv $@.tmp $@
+	@rm -f $@.tmp
+
+build/hue_config: force-batch-config
+	@mkdir -p $(@D)
+	@printf '%s\n' '$(ACCU64_HUE_PURPLE)' > $@.tmp
 	@cmp -s $@.tmp $@ || mv $@.tmp $@
 	@rm -f $@.tmp
 

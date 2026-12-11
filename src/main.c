@@ -27,6 +27,7 @@
 #include "rdp_test.h"
 #include "rdp_startup.h"
 #include "datamatrix.h"
+#include "optical_grid.h"
 #include "rsp_active_mem.h"
 #include "rsp_cache.h"
 #include "rsp_irq.h"
@@ -73,6 +74,7 @@ enum {
 #define PAGE_MS 3000
 #define TRACE_PAGE_MS 250
 #define TRACE_GRIDS 4
+#define HUE_PAGE_FIELDS 10
 #define STARTUP_SECONDS 5
 #define TEXT_CHUNK_BYTES 2048
 #define COMPLETE_MAGIC 0x41433634
@@ -95,10 +97,11 @@ static uint16_t shuffled_order[MAX_TESTS] __attribute__((section(".gnu.linkonce.
 static unsigned row_count;
 static uint32_t generation;
 static unsigned selected;
-static bool rotating = true;
+static bool rotating;
 static bool detail;
 static bool show_summary;
-static bool photo_mode;
+enum export_view { EXPORT_TEXT, EXPORT_HUE, EXPORT_BINARY, EXPORT_DATAMATRIX, EXPORT_VIEW_COUNT };
+static enum export_view results_view;
 static uint32_t last_page_change;
 static bool usb_available, isviewer_available;
 static bool pads_running;
@@ -426,6 +429,7 @@ static void run_all(const uint16_t *order)
     detail = false;
     rotating = true;
     show_summary = true;
+    results_view = EXPORT_TEXT;
     last_page_change = TICKS_READ();
 }
 
@@ -850,21 +854,11 @@ static void version_label(char text[ACCU_BUILD_LABEL_BYTES + 1])
     snprintf(text, ACCU_BUILD_LABEL_BYTES + 1, "%s %s", version_kind(), version_id());
 }
 
-static void draw_photo_packet(surface_t *screen, unsigned page)
+static void draw_datamatrix_packet(surface_t *screen, const uint8_t *packet, size_t length)
 {
     _Static_assert(18 + 15 * ACCU_PAGE_SIZE <= ACCU_DM_CAPACITY,
                    "Result page exceeds Data Matrix capacity");
-    uint8_t packet[ACCU_PACKET_MAX], modules[ACCU_DM_SIZE * ACCU_DM_SIZE];
-    size_t length;
-    if (show_summary) {
-        struct accu_summary summary = accu_summarize(rows, row_count);
-        char build_label[ACCU_BUILD_LABEL_BYTES + 1];
-        version_label(build_label);
-        length = accu_summary_packet(packet, &summary, generation, build_label);
-    } else {
-        length = accu_packet(packet, rows + page * ACCU_PAGE_SIZE,
-                             page_rows(page), page, page_count(), generation);
-    }
+    uint8_t modules[ACCU_DM_SIZE * ACCU_DM_SIZE];
     bool encoded = accu_datamatrix(modules, packet, length);
     assert(encoded);
     if (!encoded)
@@ -943,6 +937,76 @@ static void draw_trace(surface_t *screen, const struct screen_style *style)
     draw_button(screen, style, 146, 230, "D-pad", "Page");
     if (trace_view.id == ACCU_REFILL_STREAM)
         draw_button(screen, style, 242, 230, "R", "Edge");
+}
+
+static bool export_is_grid(enum export_view view)
+{
+    return view == EXPORT_HUE || view == EXPORT_BINARY;
+}
+
+static unsigned export_end(unsigned start, enum export_view view)
+{
+    return start + (export_is_grid(view)
+        ? accu_grid_fit(accu_export.page + start, accu_export.pages - start, view == EXPORT_HUE)
+        : 1);
+}
+
+static unsigned export_start(unsigned page, enum export_view view)
+{
+    if (!export_is_grid(view))
+        return page;
+    unsigned start = 0;
+    for (unsigned end; (end = export_end(start, view)) <= page;)
+        start = end;
+    return start;
+}
+
+static unsigned step_export(unsigned page, enum export_view view, bool forward)
+{
+    const unsigned start = export_start(page, view);
+    if (forward) {
+        const unsigned end = export_end(start, view);
+        return end == accu_export.pages ? 0 : end;
+    }
+    return export_start(start ? start - 1 : accu_export.pages - 1, view);
+}
+
+static void draw_export(surface_t *screen, const struct screen_style *style,
+                        enum export_view view, unsigned page, bool summary, bool autoplay)
+{
+    const bool hue = view == EXPORT_HUE;
+    const char *name = hue ? "Hue" : view == EXPORT_BINARY ? "Mono" : "DM";
+    const char *next = hue ? "Mono" : view == EXPORT_BINARY ? "DM" : "Text";
+    char label[32];
+    unsigned first = 0, end = 1;
+    uint8_t summary_packet[1][ACCU_PACKET_MAX];
+    const uint8_t (*packets)[ACCU_PACKET_MAX] = summary_packet;
+    if (summary) {
+        const struct accu_summary counts = accu_summarize(rows, row_count);
+        char build_label[ACCU_BUILD_LABEL_BYTES + 1];
+        version_label(build_label);
+        accu_summary_packet(summary_packet[0], &counts, generation, build_label);
+        snprintf(label, sizeof label, "%s summary", name);
+    } else {
+        first = export_start(page, view);
+        end = export_end(first, view);
+        packets = accu_export.page + first;
+        if (end == first + 1)
+            snprintf(label, sizeof label, "%s %u/%" PRIu32, name, first + 1, accu_export.pages);
+        else
+            snprintf(label, sizeof label, "%s %u-%u/%" PRIu32, name, first + 1, end, accu_export.pages);
+        if (autoplay)
+            draw_button(screen, style, 138, 8, "B", "Text");
+        else
+            draw_button(screen, style, 138, 8, "D-L/R", "Page");
+    }
+    draw_text(screen, style, 10, 8, style->label, label);
+    draw_button(screen, style, 220, 8, "C-right", next);
+    if (export_is_grid(view)) {
+        accu_draw_grid(screen, packets, end - first, hue);
+    } else {
+        draw_datamatrix_packet(screen, packets[0], accu_grid_packet_size(packets[0]));
+    }
 }
 
 static void draw_splash(surface_t *screen, unsigned seconds)
@@ -1176,7 +1240,7 @@ static __attribute__((noinline)) void draw_summary(surface_t *screen, const stru
     }
     draw_button(screen, style, 10, 150, "A", "View breakdown");
     draw_button(screen, style, 178, 150, "START", fast_mode ? "Run fast" : "Run all");
-    draw_button(screen, style, 10, 161, "C-right", "Photo mode");
+    draw_button(screen, style, 10, 161, "C-right", "Export");
     draw_button(screen, style, 170, 161, "C-left", "Test sets");
     uint8_t packet[ACCU_PACKET_MAX] = {0};
     char build_label[ACCU_BUILD_LABEL_BYTES + 1];
@@ -1207,6 +1271,10 @@ static void render(surface_t *screen)
         draw_button(screen, &style, 10, 156, "D-pad", "Select");
         return;
     }
+    if (results_view != EXPORT_TEXT) {
+        draw_export(screen, &style, results_view, page, show_summary, rotating);
+        return;
+    }
     char text[48];
     draw_text(screen, &style, 210, 10, style.label, show_summary && fast_mode ? "Fast" : "Batch");
     snprintf(text, sizeof text, "%" PRIu32, generation);
@@ -1215,19 +1283,12 @@ static void render(surface_t *screen)
         draw_text(screen, &style, 10, 10, style.label, "Accu64");
         version_label(text);
         draw_text(screen, &style, 82, 10, style.value, text);
-        if (photo_mode)
-            draw_photo_packet(screen, page);
-        else
-            draw_summary(screen, &style);
+        draw_summary(screen, &style);
         return;
     }
     draw_text(screen, &style, 10, 10, style.label, "Accu64   RESULTS");
     snprintf(text, sizeof text, "%u/%u", page + 1, page_count());
     draw_text(screen, &style, 146, 10, style.value, text);
-    if (photo_mode) {
-        draw_photo_packet(screen, page);
-        return;
-    }
     if (detail) {
         draw_detail(screen, &style);
     } else {
@@ -1264,7 +1325,7 @@ static void render(surface_t *screen)
     draw_button(screen, &style, 108, 156, "B", "Auto-page");
     draw_button(screen, &style, 202, 156, "C-down",
                 batch_disabled(rows[selected].test->id) ? "Include" : "Exclude");
-    draw_button(screen, &style, 10, 167, "C-right", "Photo mode");
+    draw_button(screen, &style, 10, 167, "C-right", "Export");
     draw_button(screen, &style, 170, 167, "C-left", "Test sets");
     draw_packet(screen, accu_export.page[page]);
 }
@@ -1605,6 +1666,7 @@ static bool usb_command(void)
             detail = true;
             rotating = false;
             show_summary = false;
+            results_view = EXPORT_TEXT;
             if (run) {
                 accu_cache_short_profile = cache_profile;
                 accu_frozen_queue_latches = frozen_latches;
@@ -1825,6 +1887,8 @@ int main(void)
         publish_pages();
     }
     last_page_change = TICKS_READ();
+    const uint32_t hue_page_ticks = TICKS_FROM_US(HUE_PAGE_FIELDS * 1000000 /
+                                                  (get_tv_type() == TV_PAL ? 50 : 60));
     bool redraw = true;
 
     while (true) {
@@ -1868,7 +1932,7 @@ int main(void)
             rotating = false;
             refresh = true;
         } else if (buttons.c_right) {
-            photo_mode = !photo_mode;
+            results_view = (results_view + 1) % EXPORT_VIEW_COUNT;
             rotating = false;
             refresh = true;
         } else if (show_summary && buttons.raw && !buttons.start) {
@@ -1876,22 +1940,31 @@ int main(void)
             if (buttons.b) {
                 rotating = true;
                 detail = false;
+                results_view = EXPORT_HUE;
+            } else {
+                rotating = false;
+                results_view = EXPORT_TEXT;
             }
             refresh = true;
         } else if (buttons.raw) {
             refresh = true;
+            const bool was_rotating = rotating;
             rotating = false;
+            if (buttons.a || buttons.z || buttons.d_up || buttons.d_down || buttons.c_down)
+                results_view = EXPORT_TEXT;
             if (buttons.d_up)
                 selected = selected ? selected - 1 : row_count - 1;
             if (buttons.d_down)
                 selected = (selected + 1) % row_count;
-            if (buttons.d_left)
-                selected = ((page + page_count() - 1) % page_count()) * ACCU_PAGE_SIZE;
-            if (buttons.d_right)
-                selected = ((page + 1) % page_count()) * ACCU_PAGE_SIZE;
+            if (buttons.d_left || buttons.d_right)
+                selected = step_export(page, results_view, buttons.d_right && !buttons.d_left)
+                           * ACCU_PAGE_SIZE;
             if (buttons.b) {
-                rotating = true;
+                rotating = !was_rotating;
                 detail = false;
+                results_view = rotating ? EXPORT_HUE : EXPORT_TEXT;
+                if (rotating)
+                    selected = 0;
             }
             if (buttons.z)
                 detail = !detail;
@@ -1908,17 +1981,22 @@ int main(void)
             }
         }
         uint32_t now = TICKS_READ();
-        uint32_t page_ms = show_summary ? SUMMARY_MS : PAGE_MS;
+        const uint32_t page_ticks = show_summary ? TICKS_FROM_MS(SUMMARY_MS) :
+                                    results_view == EXPORT_HUE ? hue_page_ticks : TICKS_FROM_MS(PAGE_MS);
         if (trace_view.data && trace_view.playing && !refresh && !redraw && !screenshot_pending &&
                 (uint32_t)(now - last_page_change) >= TICKS_FROM_MS(TRACE_PAGE_MS)) {
             trace_view.screen = (trace_view.screen + 1) % trace_screen_count();
             refresh = true;
         } else if (rotating && !trace_view.data && !redraw && !screenshot_pending &&
-                (uint32_t)(now - last_page_change) >= TICKS_FROM_MS(page_ms)) {
-            if (show_summary)
+                (uint32_t)(now - last_page_change) >= page_ticks) {
+            if (show_summary) {
                 show_summary = false;
-            else
-                selected = ((page + 1) % page_count()) * ACCU_PAGE_SIZE;
+                results_view = EXPORT_HUE;
+            } else {
+                selected = step_export(selected / ACCU_PAGE_SIZE, results_view, true) * ACCU_PAGE_SIZE;
+                if (!selected)
+                    results_view = EXPORT_TEXT;
+            }
             refresh = true;
         }
         redraw |= refresh;
