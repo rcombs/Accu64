@@ -1262,6 +1262,7 @@ struct yield_poll {
 struct yield_workspace {
     struct yield_run runs[YIELD_REPEATS][YIELD_ARMS];
     _Alignas(16) struct yield_poll poll;
+    struct rdp_vi_bracket producer_work;
 };
 
 #define yield_work (*(struct yield_workspace *)ACCU_SCRATCH(paced_yield_work))
@@ -2476,23 +2477,29 @@ __attribute__((cold)) static void emit_preempt(struct text_chunk *chunk, rdp_vi_
 __attribute__((cold)) static bool producer_trial(struct producer_run *out,
                                                  unsigned loops, bool wait, uint32_t base)
 {
-    struct yield_run r = {0};
-    struct yield_poll poll = {.out = &r, .work = &out->work};
+    /* Keep live polling data at fixed cache indices. The per-repeat report
+     * moves with the linked image and is only needed after SP and DP finish. */
+    struct yield_run *const r = &yield_work.runs[0][0];
+    struct yield_poll *const poll = &yield_work.poll;
+    *r = (struct yield_run){0};
+    yield_work.producer_work = (struct rdp_vi_bracket){0};
+    *poll = (struct yield_poll){.out = r, .work = &yield_work.producer_work};
     accu_rsp_producer_configure(loops, wait);
-    if (!begin_yield(&poll, base, false)) {
+    if (!begin_yield(poll, base, false)) {
         out->failed = 1;
         return false;
     }
-    preempt_release(&poll, 0, RSP_GFX_ENTRY, false);
-    const bool saw_sp = preempt_sp(&poll, 0, TICKS_FROM_MS(30));
-    const bool saw_dp = saw_sp && wait_yield(&poll, NULL, 0, TICKS_FROM_MS(30));
-    const struct yield_edge *sp = &r.sp[0], *dp = &r.dp;
-    out->beam = r.beam;
-    out->release = r.release[0];
+    preempt_release(poll, 0, RSP_GFX_ENTRY, false);
+    const bool saw_sp = preempt_sp(poll, 0, TICKS_FROM_MS(30));
+    const bool saw_dp = saw_sp && wait_yield(poll, NULL, 0, TICKS_FROM_MS(30));
+    const struct yield_edge *sp = &r->sp[0], *dp = &r->dp;
+    out->beam = r->beam;
+    out->release = r->release[0];
+    out->work = yield_work.producer_work;
     out->sp = sp->tick;
     out->dp = dp->tick;
-    out->accepted = r.accepted;
-    out->current = r.current;
+    out->accepted = r->accepted;
+    out->current = r->current;
     out->sp_status = sp->status;
     out->sp_pc = sp->pc;
     out->sp_dpc = sp->dpc;
@@ -2500,7 +2507,7 @@ __attribute__((cold)) static bool producer_trial(struct producer_run *out,
     out->sp_ack = sp->ack;
     out->dp_ack = dp->ack;
 
-    if ((r.beam & 0x3feu) != YIELD_PHASE || r.ai_launch || !saw_sp ||
+    if ((r->beam & 0x3feu) != YIELD_PHASE || r->ai_launch || !saw_sp ||
         !preempt_edge(sp, 0x143, RSP_PRODUCER_HALT))
         out->failed |= 2;
     const int32_t body_lo = (int32_t)(out->work.lo - out->release.hi);
@@ -2508,7 +2515,7 @@ __attribute__((cold)) static bool producer_trial(struct producer_run *out,
     const int32_t loop_count = 3 * (int32_t)loops;
     if (!out->work.hi || body_lo < loop_count - 256 || body_hi > loop_count + 768)
         out->failed |= 4;
-    if (!saw_dp || !r.accepted.hi || !r.current.hi || dp->end != yield_end ||
+    if (!saw_dp || !r->accepted.hi || !r->current.hi || dp->end != yield_end ||
         dp->current != yield_end || (dp->dpc & DPC_BUSY) || (dp->after_ack & MI_DP) ||
         !accu_dmem_bw_dp_payload())
         out->failed |= 8;

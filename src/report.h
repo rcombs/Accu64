@@ -2,6 +2,7 @@
 #define ACCU64_REPORT_H
 
 #include "accu64.h"
+#include "cart_rom.h"
 
 #define ACCU_PAGE_SIZE 10
 #define ACCU_GRID_COLUMNS 100
@@ -9,6 +10,8 @@
 #define ACCU_PACKET_MAX (ACCU_GRID_COLUMNS * ACCU_GRID_ROWS / 8)
 #define ACCU_BUILD_LABEL_BYTES 14
 #define ACCU_TRACE_CHUNK (ACCU_PACKET_MAX - 22)
+#define ACCU_TRACE_OVERHEAD 18
+#define ACCU_TRACE_PAGE_WORDS ((172 - ACCU_TRACE_OVERHEAD) / 4)
 
 struct accu_row {
     const struct accu_test *test;
@@ -41,6 +44,10 @@ size_t accu_packet(uint8_t *out, const struct accu_row *rows, size_t count,
 uint32_t accu_report_crc32(const uint8_t *data, size_t bytes);
 void accu_trace_packet(uint8_t out[ACCU_PACKET_MAX], unsigned id, const uint8_t *data,
                        uint16_t bytes, unsigned page, uint32_t checksum);
+size_t accu_eeprom_packet(uint8_t *out, const uint32_t *words, unsigned count,
+                          uint16_t page, uint16_t pages, uint32_t generation);
+size_t accu_cart_packet(uint8_t *out, const uint8_t *header,
+                        uint16_t page, uint16_t pages, uint32_t generation);
 int64_t accu_offset(const struct accu_result *);
 int64_t accu_outside(const struct accu_result *);
 const char *accu_kind_name(uint32_t kind);

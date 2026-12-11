@@ -15,6 +15,54 @@ ROOT = Path(__file__).resolve().parents[1]
 PROGRAM = r'''
 #include "report.h"
 #include <stdio.h>
+#include <string.h>
+
+static int print_eeprom_pages(void)
+{
+    static const struct accu_test test = {.id = 585};
+    const struct accu_row row = {&test, {ACCU_DIFFERENT, 1, 0, 0}};
+    uint32_t words[] = {
+        0, 585, 256, 0, 0, 14, 3, 2, (uint32_t)-5, 200,
+        0x01000000, 0x0300c080, 0x0300c080, 0x0300c000,
+        10, 12, 500, 510, 505, 515, 690, 700,
+    };
+    uint8_t packet[ACCU_PACKET_MAX] = {0};
+    accu_packet(packet, &row, 1, 0, 3, 9);
+    if (fwrite(packet, sizeof packet, 1, stdout) != 1)
+        return 1;
+    memset(packet, 0, sizeof packet);
+    accu_eeprom_packet(packet, words, sizeof words / sizeof *words, 1, 3, 9);
+    if (fwrite(packet, sizeof packet, 1, stdout) != 1)
+        return 1;
+    words[3] = 1;
+    words[5] = 11;
+    words[6] = 1;
+    words[7] = words[8] = words[12] = words[18] = words[19] = 0;
+    words[11] = words[13];
+    accu_eeprom_packet(packet, words, sizeof words / sizeof *words, 2, 3, 9);
+    return fwrite(packet, sizeof packet, 1, stdout) != 1;
+}
+
+static int print_cartridge_pages(bool readable)
+{
+    static const struct accu_test test = {.id = 588};
+    const struct accu_row row = {&test, {ACCU_OBSERVED, 64, 0, 0}};
+    uint8_t header[ACCU_CART_HEADER_BYTES] = {
+        [0] = 0x80,
+        [0x10] = 0x12, [0x11] = 0x34, [0x12] = 0xab, [0x13] = 0xcd,
+        [0x17] = 0x04,
+        [ACCU_CART_REVISION_OFFSET] = 2,
+    };
+    memcpy(header + ACCU_CART_TITLE_OFFSET, "EXAMPLE ROM    ", 15);
+    memcpy(header + ACCU_CART_CODE_OFFSET, "NXXE", ACCU_CART_CODE_BYTES);
+    uint8_t packet[ACCU_PACKET_MAX] = {0};
+    accu_packet(packet, &row, 1, 0, 2, 11);
+    if (fwrite(packet, sizeof packet, 1, stdout) != 1)
+        return 1;
+    memset(packet, 0, sizeof packet);
+    accu_cart_packet(packet, readable ? header : NULL, 1, 2, 11);
+    return fwrite(packet, sizeof packet, 1, stdout) != 1;
+}
 
 static int print_skip_summary(void)
 {
@@ -65,6 +113,12 @@ int main(int argc, char **argv)
 {
     if (argc > 1 && argv[1][0] == 't')
         return print_trace();
+    if (argc > 1 && !strcmp(argv[1], "eeprom"))
+        return print_eeprom_pages();
+    if (argc > 1 && !strcmp(argv[1], "cart"))
+        return print_cartridge_pages(true);
+    if (argc > 1 && !strcmp(argv[1], "unknown"))
+        return print_cartridge_pages(false);
     if (argc > 1)
         return print_skip_summary();
     static const struct accu_test tests[] = {
@@ -129,6 +183,25 @@ class ReportTest(unittest.TestCase):
             cls.encoded_summary = data[2 * decode.PAGE_BYTES:]
             cls.skip_summary = subprocess.check_output([path / "report", "skips"], text=True)
             cls.trace = subprocess.check_output([path / "report", "trace"])
+            cls.eeprom_pages = subprocess.check_output([path / "report", "eeprom"])
+            cls.cartridge_pages = subprocess.check_output([path / "report", "cart"])
+            cls.unknown_pages = subprocess.check_output([path / "report", "unknown"])
+
+    def test_cartridge_header_round_trip(self):
+        header = decode.RAM_HEADER.pack(b"AC64", 1, 11, 2)
+        first, cart = decode.decode_block(header + self.cartridge_pages)
+        self.assertEqual(first["results"][0]["value"], 64)
+        self.assertEqual(cart["cartridge"], {
+            "title": "EXAMPLE ROM", "product_code": "NXXE", "region_code": "E",
+            "revision": 2, "crc1": "1234abcd", "crc2": "00000004",
+        })
+        self.assertEqual(decode.optical_page(OpticalFrame(self.cartridge_pages[decode.PAGE_BYTES:]),
+                                             10, 178, 3, 3), cart)
+        self.assertIsNone(decode.decode_block(header + self.unknown_pages)[1]["cartridge"])
+        bad = bytearray(self.cartridge_pages)
+        bad[decode.PAGE_BYTES + 22] ^= 1
+        with self.assertRaisesRegex(ValueError, "checksum"):
+            decode.decode_block(header + bad)
 
     def test_c_trace_round_trip(self):
         expected = bytes(range(256))
@@ -142,6 +215,103 @@ class ReportTest(unittest.TestCase):
             self.assertEqual(chunk["page"], index)
             self.assertEqual(chunk["pages"], 2)
         self.assertEqual(bytes.fromhex(first["payload"] + last["payload"]), expected)
+
+    def test_eeprom_trace_round_trip(self):
+        pages = decode.decode_export(self.eeprom_pages)
+        # A failed paced result still carries readiness traces.
+        self.assertEqual(pages[0]["results"][0]["kind"], "different")
+        busy, first_only = (page["trace"] for page in pages[1:])
+        self.assertEqual((busy["capacity_blocks"], busy["trial"], busy["gap_count"]), (256, 0, 0))
+        self.assertEqual((busy["lower_count"], busy["upper_count"]), (-5, 200))
+        self.assertEqual(busy["anchors"]["write_rd_irq"], [500, 510])
+        self.assertEqual(busy["last_busy"], {"flags": 3, "reply": "00c080"})
+        self.assertFalse(first_only["busy_observed"])
+        self.assertIsNone(first_only["lower_count"])
+        self.assertEqual(first_only["upper_count"], 200)
+        trace = bytearray(self.eeprom_pages[decode.PAGE_BYTES:2 * decode.PAGE_BYTES])
+        trace[35] ^= 1
+        with self.assertRaisesRegex(ValueError, "checksum"):
+            decode.decode(trace)
+
+    def test_eeprom_restoration_packet_distinguishes_mismatch_and_missing_readback(self):
+        # Block 0x2f differs, block 0x30 matches, and block 0x31 has no valid
+        # final readback. The contents of an unread receive buffer are ignored.
+        words = [3, 585, 256, 0x2f, 1, 0x403, 0x82, 0x020301]
+        words.extend([0, 11, 0, 22, 0, 0, 0, 0, 0, 0, 0, 44])
+        words.extend([0, 5, 0, 5, 0, 0] + [0] * 12)
+        packet = decode.HEADER.pack(b"EE64", 1, len(words), 1, 2, 9)
+        packet += struct.pack(f">{len(words)}I", *words)
+        packet += struct.pack(">I", zlib.crc32(packet))
+        trace = decode.decode(packet)["trace"]
+        guard, match, unread = trace["blocks"][:3]
+        self.assertTrue(trace["si_idle"])
+        self.assertEqual(trace["attempt"], 1)
+        self.assertTrue(guard["guard"])
+        self.assertFalse(guard["matches_original"])
+        self.assertTrue(match["matches_original"])
+        self.assertEqual(match["restore_step"], "rewritten")
+        self.assertEqual(match["paced_readback"], "000000000000002c")
+        self.assertEqual(unread["restore_step"], "rewrite_readback_mismatch")
+        self.assertTrue(unread["dirty_after"])
+        self.assertIsNone(unread["after_restore"])
+        self.assertIsNone(unread["matches_original"])
+
+        readiness = struct.unpack_from(">22I", self.eeprom_pages, decode.PAGE_BYTES + decode.HEADER.size)
+        inline = (*readiness, 0x12f, *words[5:20])
+        packed_trace = decode.decode_eeprom_words(inline)
+        self.assertEqual(packed_trace["trial"], 0)
+        self.assertEqual(packed_trace["restoration"]["blocks"], [guard, match])
+
+    def test_eeprom_backup_and_prefill_divergence(self):
+        backup = decode.decode_eeprom_words([5, 591, 64, 16, 64, 0xff020304, 0x05060708])
+        self.assertEqual(backup["start_block"], 16)
+        self.assertEqual(backup["blocks"], ["ff02030405060708"])
+        with self.assertRaisesRegex(ValueError, "backup extent"):
+            decode.decode_eeprom_words([5, 591, 64, 64, 64, 0, 0])
+
+        words = [4, 595, 64, 0, 0x03070230, 0x30808, 0x01000000, 0x01020304, 0x05060708,
+                 0xff020304, 0x05060708, 0x00020304, 0x05060708, 0x01020304, 0x05060708]
+        failure = decode.decode_eeprom_words(words)["records"][0]
+        self.assertEqual((failure["block"], failure["order"]), (0x30, 2))
+        self.assertEqual(failure["write_ack"], {"flags": 1, "reply": "00"})
+        self.assertEqual(failure["sent"], failure["expected"])
+        self.assertEqual([read["flags"] for read in failure["reads"]], [8, 8])
+        self.assertNotEqual(failure["reads"][0]["reply"], failure["reads"][1]["reply"])
+        self.assertNotEqual(failure["reads"][0]["prefill"], failure["reads"][1]["prefill"])
+
+    def test_eeprom_probe_preserves_an_upper_bound_before_a_second_ack(self):
+        words = [1, 597, 256, 5, 59, 0x01000000, 0x0300c000, 1, 0, 0, 2, 1,
+                 0x0300c080, 0x0300c080, 0x0300c000,
+                 80, 85, 100, 105, 110, 115, 160, 165, 200, 205, 250, 255,
+                 260, 265, 300, 305, 260, 265, 800, 805, 0, 0x30, 7]
+        earliest_ready = decode.decode_eeprom_words(words)
+        self.assertTrue(earliest_ready["second_write_accepted"])
+        self.assertEqual(earliest_ready["upper_count"], 65)
+        self.assertIsNone(earliest_ready["lower_count"])
+        self.assertEqual(earliest_ready["target_block"], 0x30)
+
+        words[4] |= 4
+        words[6] |= 0x80
+        still_busy = decode.decode_eeprom_words(words)
+        self.assertEqual(still_busy["lower_count"], 5)
+        self.assertEqual(still_busy["upper_count"], 705)
+
+        old = decode.decode_eeprom_words(words[:35])
+        self.assertNotIn("target_block", old)
+        self.assertEqual(old["probe_reply"], "00")
+
+    def test_eeprom_probe_readback_keeps_raw_failed_read(self):
+        words = [2, 597, 64, 0x30, 0x31, 13, 12000,
+                 0, 1, 0, 2, 0, 3, 0, 4, 0, 3, 0xffffffff, 0xffffffff, 0, 3, 0, 2,
+                 0x30, 0x108, 100, 200, 0x188, 201, 300, 0x108, 400, 500, 0x108, 501, 600, 0]
+        trace = decode.decode_eeprom_words(words)
+        first, second = trace["targets"]
+        self.assertEqual(first["probe_payload"], "0000000000000004")
+        self.assertIsNone(second["probe_payload"])
+        self.assertIsNone(second["first_ready"])
+        self.assertEqual(second["first_ready_transfer"]["reply"], "ffffffffffffffff")
+        self.assertEqual(second["first_ready_transfer"]["flags"], 0x88)
+        self.assertEqual(second["late_transfer"]["rd_irq_hi"], 600)
 
     def test_round_trip(self):
         pages = decode.decode_export(self.data)

@@ -123,7 +123,7 @@ build/pi_serial_assets/payload.bin: Makefile
 .DELETE_ON_ERROR:
 
 build/accu64.elf: $(objects) build/overlay_catalog.o build/test_registry.o build/test_overlays.ld build/rdram_fixtures.ld build/ram_budget.ld
-build/accu64.elf: LDFLAGS += -Tbuild/ram_budget.ld --wrap sbrk
+build/accu64.elf: LDFLAGS += -Tbuild/ram_budget.ld --wrap sbrk --wrap exception_reset_time
 
 build/test_registry.o: build/test_registry.S
 	$(N64_CC) -c $(ASFLAGS) -o $@ $<

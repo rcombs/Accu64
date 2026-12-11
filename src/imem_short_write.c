@@ -66,8 +66,8 @@ struct phase_trace {
     unsigned attempts;
 };
 static struct phase_trace *phases;
-_Static_assert(sizeof(struct phase_trace) <= ACCU_IMEM_REFRESH_STACK_BYTES,
-               "The refresh trace fits in the cache-index-preserving stack reservation");
+_Static_assert(sizeof(struct phase_trace) <= ACCU_IMEM_REFRESH_TRACE_BYTES,
+               "The refresh trace fits in the minimum stack reservation");
 
 void accu_imem_refresh_set_storage(void *storage)
 {
