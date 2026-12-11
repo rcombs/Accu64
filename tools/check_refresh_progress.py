@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Decode the matched #1230 RI bank progress scope and its partial captures."""
+"""Decode matched RI bank progress and partial captures (#1230, #1525)."""
 
 import argparse
 from collections import Counter

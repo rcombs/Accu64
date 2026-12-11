@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Decode #1508 CPU observations of a short incoming DMA and RSP BREAK."""
+"""Decode CPU observations of short incoming DMA and RSP BREAK (#1508, #1526)."""
 
 import argparse
 from collections import Counter
@@ -19,6 +19,9 @@ SINGLE_TAPS = 5
 CUTS = len(SLIDES) * SINGLE_TAPS
 POINTS = CUTS + 2
 VISIT_ROWS = len(PROGRAMS) * PHASES * POINTS
+COMPACT_SLIDES = (16, 32, 48)
+COMPACT_POINTS = len(COMPACT_SLIDES) + 2
+COMPACT_ROWS = len(PROGRAMS) * PHASES * COMPACT_POINTS
 WIDTHS = (0, 320, 320, 0)
 WIDTH_SLIDES = (0, *range(8, 26), 32, 40, 48, 96)
 WIDTH_CUTS = 2 * len(WIDTH_SLIDES)
@@ -49,10 +52,12 @@ def decode(raw):
     h = HEADER.unpack_from(raw)
     magic, version, ready, completed, planned, failed, source, local, offer_pc, stop_pc, store_stop_pc = h[:11]
     boundary = (magic, version) == (0x53444232, 2)
+    compact = (magic, version) == (0x53444233, 3)
     groups = []
     row_offset = HEADER.size + (len(WIDTHS) * WIDTH_GROUP.size if boundary else 0)
-    expected = len(WIDTHS) * WIDTH_ROWS if boundary else 2 * VISIT_ROWS
-    if (not boundary and (magic, version) != (0x53444231, 1)) or ready != 1 or planned != expected or completed > planned:
+    visit_rows = COMPACT_ROWS if compact else VISIT_ROWS
+    expected = len(WIDTHS) * WIDTH_ROWS if boundary else 2 * visit_rows
+    if (not (boundary or compact) and (magic, version) != (0x53444231, 1)) or ready != 1 or planned != expected or completed > planned:
         raise ValueError("Invalid BREAK header")
     if len(raw) != row_offset + planned * ROW.size:
         raise ValueError("Invalid BREAK packet size")
@@ -84,12 +89,16 @@ def decode(raw):
             expected_tap = (2 if point & 1 else 0) if point < WIDTH_CUTS else SINGLE_TAPS + point - WIDTH_CUTS
             expected_slide = WIDTH_SLIDES[point // 2] if point < WIDTH_CUTS else 0
         else:
-            expected_visit = i // VISIT_ROWS
+            expected_visit = i // visit_rows
             arm = min(i, planned - 1 - i)
-            point = arm // PHASES % POINTS
-            expected_program = arm // (PHASES * POINTS)
-            expected_tap = point % SINGLE_TAPS if point < CUTS else SINGLE_TAPS + point - CUTS
-            expected_slide = SLIDES[point // SINGLE_TAPS] if point < CUTS else 0
+            points = COMPACT_POINTS if compact else POINTS
+            taps = 1 if compact else SINGLE_TAPS
+            slides = COMPACT_SLIDES if compact else SLIDES
+            cuts = len(slides) * taps
+            point = arm // PHASES % points
+            expected_program = arm // (PHASES * points)
+            expected_tap = point % taps if point < cuts else SINGLE_TAPS + point - cuts
+            expected_slide = slides[point // taps] if point < cuts else 0
         if (visit, program, observer, phase, gap) != (
             expected_visit, expected_program, expected_tap, arm % PHASES, expected_slide
         ):

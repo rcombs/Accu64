@@ -11,17 +11,18 @@ __attribute__((always_inline)) static inline struct device_state device_state(vo
 #define BREAK_DATA __attribute__((section(".rodata.accu64.after_scopes.final.1.sp_break")))
 
 enum {
-    BREAK_MAGIC = 0x53444231,
+    BREAK_MAGIC = 0x53444231, BREAK_COMPACT_MAGIC = 0x53444233,
 };
 enum { DMA_BREAK, DMA_STORE_BREAK, DRY_BREAK, PROGRAMS };
 enum { STATUS, BUSY, MI, DATA, PC, FIRST_BROKE, FIRST_IRQ };
 enum {
-    PHASES = 6, SINGLE_TAPS = FIRST_BROKE, DELAYS = 10,
+    PHASES = 6, SINGLE_TAPS = FIRST_BROKE, DELAYS = 10, COMPACT_DELAYS = 3,
     PER_PHASE = SINGLE_TAPS * DELAYS + 2, PER_VISIT = PER_PHASE * PHASES * PROGRAMS,
     BREAK_OVERLAP_MISSING = 2048,
 };
 
 static const uint8_t delays[DELAYS] BREAK_DATA = {0, 4, 8, 12, 16, 24, 32, 48, 64, SP_BREAK_MAX_SLIDE};
+static const uint8_t compact_delays[COMPACT_DELAYS] BREAK_DATA = {16, 32, 48};
 static const uint32_t addresses[] BREAK_DATA = {
     [STATUS] = 0xa4040010, [BUSY] = 0xa4040018, [MI] = 0xa4300008,
     [DATA] = 0xa4000000 + RESPONSE_DESTINATION, [PC] = 0xa4080000,
@@ -175,7 +176,7 @@ __attribute__((always_inline)) static inline void load_break_program(void)
     sync_bus();
 }
 
-static BREAK_LATE(run) void sp_dma_break(struct accu_result *result)
+static BREAK_LATE(run) void sp_dma_break(struct accu_result *result, bool compact)
 {
     if (get_tv_type() != TV_NTSC) {
         accu_skip(result, ACCU_SKIP_TARGETED);
@@ -189,10 +190,14 @@ static BREAK_LATE(run) void sp_dma_break(struct accu_result *result)
         return;
     }
 
-    memset(&report, 0, sizeof report);
-    break_head.magic = BREAK_MAGIC;
-    break_head.version = 1;
-    break_head.planned = VISITS * PER_VISIT;
+    const unsigned cuts = compact ? COMPACT_DELAYS : SINGLE_TAPS * DELAYS;
+    const unsigned points = cuts + 2;
+    const unsigned per_visit = points * PHASES * PROGRAMS;
+    const size_t bytes = offsetof(struct break_report, rows) + VISITS * per_visit * sizeof(struct break_row);
+    memset(&report, 0, bytes);
+    break_head.magic = compact ? BREAK_COMPACT_MAGIC : BREAK_MAGIC;
+    break_head.version = compact ? 3 : 1;
+    break_head.planned = VISITS * per_visit;
     break_head.source = SOURCE;
     break_head.destination = RESPONSE_DESTINATION;
     break_head.offer_pc = (sp_dma_break_offer - sp_dma_break_rsp) * 4;
@@ -208,14 +213,21 @@ static BREAK_LATE(run) void sp_dma_break(struct accu_result *result)
 
     unsigned overlap[VISITS] = {0};
     for (unsigned i = 0; i < break_head.planned; ++i) {
-        const unsigned arm = i < PER_VISIT ? i : VISITS * PER_VISIT - 1 - i;
-        const unsigned point = arm / PHASES % PER_PHASE;
+        const unsigned arm = i < per_visit ? i : VISITS * per_visit - 1 - i;
+        const unsigned point = arm / PHASES % points;
         struct break_row *const r = &report.rows[i];
-        r->visit = i / PER_VISIT;
-        r->program = arm / (PHASES * PER_PHASE);
+        r->visit = i / per_visit;
+        r->program = arm / (PHASES * points);
         r->phase = arm % PHASES;
-        r->observer = point < SINGLE_TAPS * DELAYS ? point % SINGLE_TAPS : point - SINGLE_TAPS * DELAYS + FIRST_BROKE;
-        r->gap = point < SINGLE_TAPS * DELAYS ? delays[point / SINGLE_TAPS] : 0;
+        if (point >= cuts) {
+            r->observer = FIRST_BROKE + point - cuts;
+        } else if (compact) {
+            r->observer = STATUS;
+            r->gap = compact_delays[point];
+        } else {
+            r->observer = point % SINGLE_TAPS;
+            r->gap = delays[point / SINGLE_TAPS];
+        }
         r->failed = run_break_arm(r);
         if (r->program != DRY_BREAK && (r->observer == STATUS || r->observer == FIRST_BROKE) &&
             (r->sample.value & 7) == 7)
@@ -234,15 +246,20 @@ static BREAK_LATE(run) void sp_dma_break(struct accu_result *result)
     if (!break_quiet(break_head.after))
         break_head.failed |= BAD_SETUP;
     break_head.ready = 1;
-    data_cache_hit_writeback(&report, sizeof report);
-    accu_probe_capture(ACCU_SP_DMA_RESPONSE, &report, sizeof report);
+    data_cache_hit_writeback(&report, bytes);
+    accu_probe_capture(compact ? ACCU_SP_DMA_SHORT_BREAK : ACCU_SP_DMA_RESPONSE, &report, bytes);
     accu_exact(result, break_head.failed, 0);
+}
+
+BREAK_LATE(compact) void accu_sp_dma_break_compact(struct accu_result *result)
+{
+    sp_dma_break(result, true);
 }
 
 BREAK_LATE(dispatch) void accu_sp_dma_break_dispatch(struct accu_result *result)
 {
     if (accu_memory_map_argument() == RESPONSE_BREAK_SCOPE)
-        sp_dma_break(result);
+        sp_dma_break(result, false);
     else
         accu_sp_dma_response_dispatch(result);
 }

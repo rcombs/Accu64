@@ -199,7 +199,7 @@ static unsigned run(struct arm *a, unsigned observer, unsigned target, unsigned 
     return failed;
 }
 
-void accu_refresh_progress(struct accu_result *result, bool observer_controls)
+void accu_refresh_progress(struct accu_result *result, unsigned id, bool observer_controls)
 {
     const unsigned cases = observer_controls ? OBSERVERS : ORIGINAL_CASES;
     const size_t bytes = offsetof(struct progress_report, arms) + VISITS * cases * sizeof(struct arm);
@@ -243,5 +243,5 @@ void accu_refresh_progress(struct accu_result *result, bool observer_controls)
     }
     report.ready = 1;
     data_cache_hit_writeback(&report, bytes);
-    accu_probe_capture(RI_BANK_WITNESS, &report, bytes);
+    accu_probe_capture(id, &report, bytes);
 }

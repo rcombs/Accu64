@@ -1,5 +1,6 @@
 #include "refresh.h"
 #include "memory_map.h"
+#include "probe_capture.h"
 #include "rdram_fixtures.h"
 #include "refresh_hw.h"
 
@@ -103,7 +104,7 @@ static void bank_witness(struct accu_result *r)
     memset(bank_runs, 0, sizeof bank_runs);
     const uint32_t profile = accu_memory_map_argument();
     if (profile == RI_BANK_PROGRESS_PROFILE || profile == RI_BANK_OBSERVER_PROFILE) {
-        accu_refresh_progress(r, profile == RI_BANK_OBSERVER_PROFILE);
+        accu_refresh_progress(r, RI_BANK_WITNESS, profile == RI_BANK_OBSERVER_PROFILE);
         return;
     }
     uint32_t sr;
@@ -163,6 +164,12 @@ static void bank_witness(struct accu_result *r)
 static void row_witness(struct accu_result *);
 static void row_emit(struct text_chunk *, void (*emit)(struct text_chunk *, const char *, ...));
 
+static __attribute__((section(".text.accu64.after_timing.refresh_progress_entry")))
+void bank_progress(struct accu_result *result)
+{
+    accu_refresh_progress(result, ACCU_RI_BANK_PROGRESS, false);
+}
+
 ACCU_TEST_TABLE(accu_refresh_bank_tests) = {
     {RI_BANK_WITNESS, "ri.refresh-bank-period", bank_witness, NULL},
     {RI_ROW_WITNESS, "ri.refresh-bank-ref-row", row_witness, NULL},
@@ -170,6 +177,7 @@ ACCU_TEST_TABLE(accu_refresh_bank_tests) = {
     {VI_RESTART_WITNESS, "vi.short-restart", accu_vi_restart_witness, NULL},
     {VI_PUBLICATION_WITNESS, "vi.current-publication", accu_vi_publication_witness, NULL},
     {VI_ROLLOVER_WITNESS, "vi.rsp-ai-count-rollover", accu_vi_rollover, NULL},
+    {ACCU_RI_BANK_PROGRESS, "ri.refresh-bank-progress", bank_progress},
     {0},
 };
 

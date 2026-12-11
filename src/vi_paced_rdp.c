@@ -19,6 +19,7 @@ enum {
     ACTIVE_PRIOR = 0, DRAINED_PRIOR, CPU_ONLY,
     RETRACE_MODES = 3, MI_VI = 8, RETRACE_LINE = 2,
     BUILD_COMMANDS = 256, BUILD_CHUNK = 32, PRIOR_WORDS = 12,
+    BUILD_PRIME_LINES = 16, CACHE_LINE_WORDS = 4,
     BAND_HEIGHT = 64, OLD_PIXEL = 0x42314231, NEW_PIXEL = 0x79c379c3,
 };
 
@@ -588,6 +589,11 @@ static void retrace_trial(struct retrace_run *run, unsigned mode, bool late)
     pixels[0] = pixels[middle] = pixels[2 * middle] = 0;
     data_cache_hit_writeback_invalidate(retrace_commands + PRIOR_WORDS,
                                         sizeof retrace_commands - 4 * PRIOR_WORDS);
+    /* Seed a bounded clean prefix before any prior draw can contend with
+       allocation. The timed builder still writes and publishes every word. */
+    volatile const uint32_t *const next = retrace_commands + PRIOR_WORDS;
+    for (unsigned i = 0; i < BUILD_PRIME_LINES; ++i)
+        (void)next[i * CACHE_LINE_WORDS];
     if (!paced_wait_line(190) || !paced_wait_line(192)) {
         run->failed = 1;
         return;

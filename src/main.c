@@ -55,6 +55,7 @@ enum { BOOT_REGISTER_ROWS = 17, ARENA_VARIANT_ROWS = 3, SHADE_CARRYOVER_ROWS = 1
 enum { CPU_INTEGER_ROWS = 17, SI_IRQ_WAIT_ROWS = 2, FROZEN_RDP_ROWS = 1 };
 /* Two AI setup rows, CPU traversal, late SP, and terminal ownership. */
 enum { CONFIG_TESTS = 5 };
+enum { DEFAULT_SCOPE_ROWS = 3 };
 enum {
     PROBE_ROWS = FILL4_SCISSOR_LAST - FILL4_SCISSOR_FIRST + 1 +
                  FILL4_TRIANGLE_LAST - FILL4_TRIANGLE_FIRST + 1 +
@@ -65,7 +66,7 @@ enum {
                    SHADE_CARRYOVER_ROWS + GRAPHICS_RESUME_ROWS + RETIRE_VI_ROWS + CPU_INTEGER_ROWS + \
                    SI_IRQ_WAIT_ROWS + EEPROM_ADDED_ROWS + ACCU_CART_HEADER_ROWS + \
                    ACCU_SHORT_CONTENTION_ROWS + ACCU_SHORT_DAC_ROWS + RSP_STORE_ALIAS_INCLUDED + 1 + MAP_END - MAP_FIRST + \
-                   CONFIG_TESTS + RSP_DMA_512_COUNT_ROWS)
+                   CONFIG_TESTS + RSP_DMA_512_COUNT_ROWS + DEFAULT_SCOPE_ROWS)
 #define MAX_PAGES ((MAX_TESTS + ACCU_PAGE_SIZE - 1) / ACCU_PAGE_SIZE)
 #define GRID_X 10
 #define GRID_Y 178
@@ -90,7 +91,8 @@ static uint16_t batch_skip_ids[MAX_TESTS];
 static unsigned batch_skip_count;
 /* Build-time exclusions occupy the first entries until overridden. */
 static unsigned build_skip_count;
-static bool ai_setup_diagnostic, cpu_traversal, rdp_terminal_owner;
+static bool ai_setup_diagnostic, cpu_traversal;
+static bool rdp_terminal_owner = true;
 
 static struct accu_row *rows;
 static uint16_t shuffled_order[MAX_TESTS] __attribute__((section(".gnu.linkonce.b.accu64_order")));
@@ -393,7 +395,7 @@ static __attribute__((always_inline)) inline void run_range_impl(
                          id == DMEM_BW_MAX_ID || id == DMEM_BW_BANK_ID || id == DMEM_BW_MATCH_ID ||
                          id == DMEM_BW_ORIGINAL_CPU_ID || id == RDP_OPAQUE_CROSS_PLACEMENT_ID || id == RDP_SHADE_CARRYOVER_ID ||
                          id == ACCU_VI_CADENCE_FULL || id == CACHE_VICTIM_SHORT || id == SP_RESUME_ID ||
-                         (id >= RSP_DMA_512_COUNT_FIRST && id <= ACCU_ICACHE_INDEX_TIMING) ||
+                         (id >= RSP_DMA_512_COUNT_FIRST && id <= ACCU_REFILL_REFRESH) ||
                          (id >= ACCU_ROM_PROBE_FIRST && id < ACCU_ROM_PROBE_END) ||
                          (id >= DMEM_BW_FIRST && id <= DMEM_BW_LAST);
         /* Drain SDK Joybus before the first batch case, whichever test the
@@ -1951,7 +1953,7 @@ int main(void)
     /* Account for the appended rows in the existing stack reservation
      * to preserve the timing fixtures' cache indices. */
     const size_t appended_rows = PROBE_ROWS + BOOT_REGISTER_ROWS + ARENA_VARIANT_ROWS + SHADE_CARRYOVER_ROWS + GRAPHICS_RESUME_ROWS + CPU_INTEGER_ROWS + SI_IRQ_WAIT_ROWS + ACCU_SHORT_CONTENTION_ROWS + ACCU_SHORT_DAC_ROWS + RSP_STORE_ALIAS_INCLUDED + 1 + CONFIG_TESTS
-                                 + EEPROM_ADDED_ROWS + ACCU_CART_HEADER_ROWS + RSP_DMA_512_COUNT_ROWS +
+                                 + EEPROM_ADDED_ROWS + ACCU_CART_HEADER_ROWS + RSP_DMA_512_COUNT_ROWS + DEFAULT_SCOPE_ROWS +
                                  (MAP_END - MAP_SP_IMEM_LD_STALL);
     const size_t old_row_bytes = (sizeof(result_rows) - appended_rows * sizeof(struct accu_row) + 7) & ~7u;
     const size_t row_bytes = (sizeof(result_rows) + 7) & ~7u;
