@@ -171,11 +171,12 @@ apply until reset. Send the configuration commands before starting a batch.
 | `CONFIG AI_SETUP 1` | Add AI setup diagnostics 418 and 419. |
 | `CONFIG CPU_TRAVERSAL 1` | Add CPU traversal diagnostic 1018. |
 | `CONFIG RDP_LATE_SP 1` | Replace test 1157 with the late-SP retirement diagnostic 1162. Use `2` to add its Z-update control. |
-| `CONFIG RDP_TERMINAL_OWNER 1` | Add terminal ownership diagnostic 1163. |
+| `CONFIG RDP_TERMINAL_OWNER 0` | Hide terminal ownership test 1163 for this session. Use `1` to restore it. |
 | `SCREENSHOT` | Send the current menu or results framebuffer as a [USB screenshot](results.md#capture-the-framebuffer-over-usb). |
 
-Set a diagnostic to `0` to restore its default coverage. `LIST` shows the
-active catalog. Use `ALL` or `FAST` to run a batch with the current settings.
+The Default catalog enables terminal ownership and leaves AI setup, CPU
+traversal and late-SP diagnostics disabled. `LIST` shows the active catalog.
+Use `ALL` or `FAST` to run a batch with the current settings.
 Excluded rows appear as `SKIPPED` with reason `0x00010000` for build-time
 exclusions or `0x08000000` for runtime exclusions. Use A or
 `RUN <id>` to run one individually. See [emulator compatibility](emulators.md)

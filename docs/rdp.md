@@ -958,7 +958,7 @@ retains visible intervals and the cross-mode cursor differences.
 
 ### START/END ownership before the old FullSync IRQ
 
-Optional ID 1163 reuses #1157's authored textured scene and
+Default ID 1163 reuses #1157's authored textured scene and
 nine paced END offers. SP remains halted and AI idle.
 Each reciprocal pair starts at the same VI halfline with
 scanout visible or H_START zero.
@@ -987,8 +987,9 @@ The fixture checks both assertions,
 both acknowledgements, the original color/depth hashes,
 and all 32 successor pixels and their guards.
 
-Send `CONFIG RDP_TERMINAL_OWNER 1` over USB to enable the test, then use
-`RUN 1163` for the targeted transcript.
+Use `RUN 1163` for the targeted transcript. The USB command
+`CONFIG RDP_TERMINAL_OWNER 0` hides the row until reset or until
+`CONFIG RDP_TERMINAL_OWNER 1` restores it.
 
 ```sh
 python3 tools/check_rdp_terminal_owner.py console.txt --check-chronology
@@ -1870,9 +1871,9 @@ ID 380 starts at VI halfline 192 in a fixed NTSC mode. VI signals
 at halfline 2 with the horizontal scanout window closed. The CPU
 acknowledges the first retrace and constructs the same 256-command
 sequence and fill tail in each arm. Before the timed run, it writes
-back and invalidates the next list so it starts with the same cache
-preparation. The early and late construction phases are halflines
-506 and 522.
+back and invalidates the next list, then reads one word from each of
+its first 16 cache lines. The early and late construction phases are
+halflines 506 and 522.
 
 The CPU constructs the new list while a small prior fill and FullSync
 are outstanding. When construction finishes, the submitter waits for

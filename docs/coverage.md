@@ -97,7 +97,7 @@ until it has been run under those conditions.
 | 1156 | [Short single-row SP DMA at matched END deadlines](rdp.md#short-single-row-sp-dma-at-matched-end-deadlines) | In-page/split 320-byte reads and 176-/8-byte writes, blank/visible VI, signed cursor/CURRENT/DP by matched END |
 | 1157 | [Command fetch and raster work under the same SP DMA](rdp.md#command-fetch-and-raster-work-under-the-same-sp-dma) | Matched learned ENDs for padded NOP and textured draw streams, signed cursor and separate terminal CURRENT and DP |
 | 1158 | [Mapped backlog across visible graphics yield and resume](rdp.md#mapped-backlog-across-visible-graphics-yield-and-resume) | Incremental mapped END, SIG0 yield and resume, continuous and drained controls, signed audio-relative SP/DPC/DP apertures |
-| 1163 (opt-in) | [START/END ownership before the old FullSync IRQ](rdp.md#startend-ownership-before-the-old-fullsync-irq) | Successor ownership and fetch while old raw DP is clear, completed control, two DP edges and guarded pixels |
+| 1163 | [START/END ownership before the old FullSync IRQ](rdp.md#startend-ownership-before-the-old-fullsync-irq) | Successor ownership and fetch while old raw DP is clear, completed control, two DP edges and guarded pixels |
 | 1240–1300 | [CPU and DMA memory-map probes](memory-map.md) | Read-only stores, RDRAM register apertures and broadcast, unpopulated RAM and DMA destinations, PI open bus and routing, RCP mirroring, access widths, TLB segments, posted writes, ROM access, and separate canonical IMEM and DMEM load-stall probes |
 | 1320–1330 (manual) | [I4 FillRect and vertical scissor bounds](rdp.md#i4-fillrect-and-vertical-scissor-bounds) | Inverted, equal and ordered Y, horizontal clipping and one-, two- and four-row coverage, FullSync and successor IRQ, and color/depth guard hashes |
 | 1331–1338 (manual) | [RGBA4 FILL triangles](rdp.md#rgba4-fill-triangle-writeback-and-fetch-backpressure) | Matched opcode, scissor and width controls, terminal fetch and DP, successor and color/depth guards |
@@ -164,6 +164,9 @@ until it has been run under those conditions.
 | 1514 (on demand) | [CPU posted stores at matched DPC phases](rdp.md#cpu-posted-stores-at-matched-dpc-phases) | Reciprocal Count halves, high-range DPC and idle controls, and a scoped 1/2/4/7-store sweep with separate ordered backing reads |
 | 1516 (on demand) | [Resident RSP deadlines under CPU foreground work](rsp.md#resident-rsp-deadlines-under-cpu-foreground-work) | Cached compute, hot and conflict loads and sparse MI polling, one-read SIG0 and raw BREAK IRQ brackets, with fixed CPU and RSP code |
 | 1524 (on demand) | [I-cache index-invalidate timing](cpu.md#i-cache-index-invalidate-timing) | CACHE 0x00 versus equal-count sham, indexed TagLo checks, disjoint and same-length self-index sweeps, full 512-index control, stopped and closed VI |
+| 1525 | [Long refresh-bank progress](refresh.md#long-refresh-bank-progress-scope) | Two matched observers reach 512 transitions on opposite sides of the 14 ms deadline on NTSC |
+| 1526 | [Short SP DMA and BREAK](rsp.md#first-cpu-status-after-a-short-dma-break) | Independent CPU STATUS and raw MI observers, DMA overlap with HALT+BROKE, dry BREAK and settled DMA controls on NTSC |
+| 1527 | [Four-word refill across a refresh edge](cpu.md#four-word-spacing-across-an-ri-refresh-edge) | Reciprocal live and paused refresh at three launch ages, with same-page, crossing and resident controls on Expansion Pak |
 
 The research regression registry covers many additional behaviors. Its cases
 include exact-engine launchers, raw archive validation, destructive or

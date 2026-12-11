@@ -1037,6 +1037,12 @@ It can still read the original stream-only packets.
 
 #### Four-word spacing across an RI refresh edge
 
+Default row #1527 runs 96 visits with an Expansion Pak. It keeps both
+address orders, both refresh states and all three launch ages. Each
+age uses three cold gaps and the resident control.
+The same ROM checks apply to the measured pairs. Fast omits this row.
+Use `RUN 1527` and `RAW 1527` for its RRF1 packet.
+
 Use **R Edge** with #1505 selected in the results list or in its
 [optical trace view](results.md#manual-calibration-traces)
 for the short refresh profile, or send `RUN 1505 00000001` followed by
