@@ -1916,6 +1916,26 @@ The validation archive under the candidate SHA-256 contains the exact
 tested ROM, the prepared main ROM, the complete reports, and the native
 and scaled framebuffers with their checksums.
 
+## Queued AI and wide IMEM DMA at one cached refill
+
+The unconfigured WIA1 build has SHA-256
+`248f907da4a5432e51f04ce6a5d132f27bb6ef2efd371751f83b0d2212978f2d`.
+It uses libdragon `e356bf3f56f7` with no build-time exclusions.
+Direct SummerCart64 used an NTSC Expansion Pak, four neutral
+ports with the approved 900-cycle receiver, and the isolated
+4 Kbit EEPROM seed.
+
+Cold Default and warm `ALL` both completed 1,082 rows without
+verdict changes, failures, or unexpected skips. Fifty-four timing
+rows and 105 observations varied. Both cold WIA1 scopes passed
+320 visits. The wide IMEM RSP program and original CPU sampler
+images, including WIS2 and WIX2, remain byte-identical. The new
+sampler's Count, LW and dependent consumer fit in one I-cache
+line at the fixed installed address. Host checks ran 111 tests
+with three skips.
+
+[Cold scoped captures and signed timing comparisons](graphics-scheduling.md#queued-ai-and-wide-imem-dma-at-one-cached-refill)
+
 ## Fixed-scratch RDP opening timing
 
 The ROM built from `1c91783` on main `813c0e6` has SHA-256
