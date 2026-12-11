@@ -4517,3 +4517,57 @@ phase-matched LHU deviations.
 The ROMs, ELF, raw packets, source bundle and signed native
 comparisons are in the validation archive under
 `6ec223115c6894b6f75096b3a6b41d344239a05cd10f3accff55483f64e0ceac`.
+
+## Queued AI and wide IMEM DMA at one cached refill
+
+Two independent cold direct SummerCart64 boots of WIA1 completed
+all 320 visits each. They used an NTSC N64 with Expansion Pak and
+the isolated 4 Kbit EEPROM seed. The fixed CPU LW at `0x80272168`
+read physical `0x276a40` with clean victim `0x570a40`. Every cache,
+backing, DMA payload and interrupt guard passed.
+
+The table gives absolute CPU bracket durations in CP0 Count.
+Early offers and the delayed-offer control are separate.
+
+| AI placement and offer | CPU only | CPU + AI | CPU + SP | All three |
+| --- | ---: | ---: | ---: | ---: |
+| `0x275800`, early, different page | 22–23 | 22–23 | 32–34 | 34–35 |
+| `0x276800`, early, same page | 22–23 | 18–19 | 32–34 | 34–35 |
+| Either placement, delayed until after the LW | 22–23 | 22 | 34–35 | 34–35 |
+
+The signed interaction subtracts the sum of the two isolated
+changes from the all-three change. The table uses intersecting
+beam and CPU openings, RSP releases, and, for the live AI pair,
+both LEN offer brackets and the age since the first offer.
+
+| AI placement and offer | Matched cohorts | AI minus CPU | SP minus CPU | All three minus CPU | Interaction |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Early, different page | 13 | −1…0 | +10…+12 | +11…+12 | 0…+2 |
+| Early, same page | 10 | −4 | +10…+12 | +12…+13 | +4…+6 |
+| Delayed, both placements | 8 | −1…0 | +11…+12 | +11…+13 | 0…+2 |
+
+With early same-page PCM, the 4-Count reduction of the isolated
+AI arm disappears when SP is live. The five same-page cohorts
+with common openings for all three independent register taps
+give +4…+5 Count of interaction. Each boot read BUSY at all 64
+SP_STATUS cuts and `0x270a00` at all 64 SP_DRAM_ADDR cuts, 1,744
+bytes into the row. The delayed AI_LEN taps all read zero.
+Each boot's early AI_LEN taps read 496 in 13 visits and 488
+in 43. The standard-rate scout localized the first observed
+post-prefill change near a 2,688-Count lead. The focused
+captures retain both values in the transition region and
+confirm the FIFO's active and queued state after the main
+aperture.
+
+Under reference lock `3d012faa…`, ares `3cda318` completed all
+320 visits with 25 Count for every demand, zero interaction
+and a public SP cursor 2,000 bytes into the row. The selected
+Mupen64Plus stack completed all 320 visits with 25–26 Count
+for the demand. Its 64 status taps read idle and all 64 cursor
+taps were already terminal, triggering the overlap guard
+while the settled payload and backing checks passed.
+
+The scored and scoped ROMs, SC64 wire frames, decoder, exact
+native receipts and signed comparisons are in
+`Accu64Validation/runs/248f907da4a5432e51f04ce6a5d132f27bb6ef2efd371751f83b0d2212978f2d`.
+[Fixture and decoder](../rdp.md#queued-ai-and-wide-imem-dma-at-one-cached-refill)
