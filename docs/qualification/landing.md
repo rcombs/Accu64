@@ -5095,3 +5095,19 @@ retain their qualified instruction addresses and words.
 Host checks ran 111 tests with three skips.
 
 [Single-LW visibility and independent cursor brackets](rsp-dma.md#single-donor-victim-visibility)
+
+## Within-draw RDP surface publication
+
+The scored ROM displays `813c0e6` and has SHA-256
+`47dcbe3dd1a0148ed303d6e171cf6b0e8c7adc4d0d3dd783e7cb286f3a8b804a`.
+It uses libdragon `e356bf3f56f7` and an empty build-time exclusion list.
+Direct SummerCart64 used an NTSC Expansion Pak, four neutral ports
+and the isolated 4 Kbit EEPROM seed.
+
+Cold Default and warm `ALL` each reported 1,082 rows with zero
+failures, unexpected skips or changed verdicts. Two independent
+cold RWP1 scope boots each passed 36 visits. All 32 original functions
+in the #1477 overlay retain their original bytes and linked addresses.
+Host checks ran 111 tests with three skips.
+
+[Physical aperture and native comparisons](graphics-scheduling.md#within-draw-surface-publication)
