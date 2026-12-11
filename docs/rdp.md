@@ -525,7 +525,9 @@ AI idle and the SP halted.
 Every batch and targeted run executes both orders. The guest
 retains the actual issue bracket and the joint END, CURRENT,
 STATUS and MI samples before and after slot 0, slot 1, each
-64th slot, and the final slot. Independent terminal CURRENT
+64th slot, and the final slot. The slot loop inlines its deadline
+waits and register samples so fetching helpers cannot evict the
+code that issues END. Independent terminal CURRENT
 and first raw MI.DP brackets continue through a common dense
 poll after the final slot. An edge first seen in a sparse
 sample retains the corresponding wider aperture. The test
@@ -701,10 +703,13 @@ CURRENT reads target +256 and +512 Count after the first
 END bracket begins. The shared opening burst and another full group
 at the final offer keep NOP fetch observable. The first, middle and
 final SP progress samples each precede the DPC pre-offer snapshot so
-the SP reads have time to finish before the END deadline. Trace stores
-for the opening and final offers follow the delayed CURRENT samples
-and the completion poll, respectively. SP progress is also sampled
-after DP and SP drain.
+the SP reads have time to finish before the END deadline. A fixed
+scratch assembly block issues the first END and captures all three
+opening cursor reads. It fills its own instruction and sample lines
+before the END deadline. Each timestamp closes before its sample is
+stored. The rest of the trace is updated after the block returns, or
+after the final completion poll. SP progress is also sampled after DP
+and SP drain.
 
 Blank visits run first. Visible visits use the same phase,
 format, origin and timings, with the horizontal window

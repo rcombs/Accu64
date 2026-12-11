@@ -244,40 +244,6 @@ verdict varies, check the starting state and timing phase. Follow the
 widening a timing bound. Verify repeated and shuffled batches using the
 [console run procedure](#check-a-console-run).
 
-When a timing regression follows a build layout change, compare the actual
-buffer addresses, observer instructions and cache indices in the two
-builds. Put placement-sensitive buffers in fixed scratch views and verify
-the original timing bounds on hardware. Where a timed loop can use
-registers for its inputs, load them before the loop and store the
-captured values after the timed operation. Check the actual launch phase
-when removing instructions or memory accesses from the aperture.
-An overlay callback that runs
-only after measurement can use a `.text.accu64.after_timing.*` section
-to keep its size changes from moving the timed code. Use
-`.rodata.accu64.after_timing.*` for tables belonging to the same late
-path.
-An aligned wrapper can use `.text.accu64.aligned_tail.*` to place its
-padding after the other probes in the overlay.
-Use `.text.accu64.after_scopes.*` and `.rodata.accu64.after_scopes.*`
-for a new scope that must follow already qualified late code.
-The `.text.accu64.after_scopes.tail.*` and matching rodata sections
-follow existing scopes when their linked instruction positions must stay fixed.
-Use the matching `.after_scopes.final.*` sections when the qualified code
-already occupies the tail sections. The `.after_scopes.final.1.*`
-sections follow code already placed in the unnumbered final sections. The matching
-`.after_scopes.final.2.*` sections follow those numbered sections. The matching
-`.after_scopes.final.3.*` sections follow the final.2 sections.
-
-When a test preloads the instruction cache, keep the preloading routine,
-timed code and any code that must remain resident in disjoint cache indices
-while they are live together. Use fixed scratch placement and build-time
-checks for code size, alignment and cache indices, or enforce the same
-constraints at link time. Include the return path from generated or copied
-code. A runtime check that rejects a relocated fixture is useful for
-diagnosis. The build must also guarantee the tested cache arrangement.
-For layout-sensitive changes, compare the linked ranges or relink with
-different placement of surrounding code to check the guarantee.
-
 For every timing test, control the hardware and software state at the
 start of the measurement as fully as possible. Account for timing phase
 and the state of other components that can affect the result, such as VI
@@ -292,6 +258,104 @@ bus master could explain the result.
 See [exception recovery](recovery.md) for the runner's cleanup and fault
 handling, [research coverage](coverage.md) for existing tests and separate
 fixtures, and [boot measurements](boot.md) for startup capture boundaries.
+
+## Timing-sensitive code and scratch
+
+### Choose the placement the measurement needs
+
+- If the timestamp and MMIO access need to fit in one I-cache line,
+  align the **first timed instruction** with `.balign 32` or
+  `.p2align 5`. Keep the closing Count read inside the same line and
+  ahead of any exit into cold code. The [PI IRQ poll](../src/pi_raw_irq.S)
+  shows a complete one-line loop with an assembler size assertion.
+- If an out-of-line helper can evict part of a timed loop, inline the
+  small wait or sample operation and inspect the emitted loop for calls
+  and spills. #1153 recovered its original timing bounds when the slot
+  loop inlined its waits and DPC samples. See
+  [CPU work at paced END deadlines](rdp.md#cpu-work-at-paced-end-deadlines).
+- If the measurement needs a stable instruction sequence and cache
+  footprint, use a position-independent assembly image in a named
+  scratch slot. #1157 puts prefill, the first END deadline and write,
+  the opening cursor reads, and the return in one aligned block. It
+  prefills after entering the block and before the pre-offer snapshot, so
+  the caller can use arbitrary I-cache indices and the fill has time to
+  finish before END. See the [RDP opening block](../src/rdp_fetch_program.S).
+- If a warmed body must survive a transfer to another routine, place
+  both live ranges in disjoint I-cache indices by construction. Include
+  the launcher, branch delay slots and the return path in the ranges.
+  The VR4300 I-cache uses 32-byte lines with indices repeating every
+  `0x4000` bytes. #1505 places the copied body and runner in adjacent
+  scratch slots within the same index window. See
+  [fixed refill-stream instruction placement](qualification/memory-map.md#fixed-refill-stream-instruction-placement).
+
+Keep the timed code and its live data under control together. Give the
+learned schedule, polling state and sample buffers named scratch views
+when their placement matters. Prepare the inputs before the measurement,
+keep short MMIO brackets in registers, and write results after closing
+each bracket. When the test needs warm sample storage, fill those lines
+before the timed event. For overlay callbacks that run after measurement, use
+`.text.accu64.after_timing.*` and `.rodata.accu64.after_timing.*` to
+keep their code and tables after the probes. Use
+`.text.accu64.aligned_tail.*` for an aligned wrapper whose padding
+belongs at the end of the overlay.
+
+Use `.text.accu64.after_scopes.*` and `.rodata.accu64.after_scopes.*`
+for a new scope that must follow already qualified late code.
+The `.text.accu64.after_scopes.tail.*` and matching rodata sections
+follow existing scopes when their linked instruction positions must stay fixed.
+Use the matching `.after_scopes.final.*` sections when the qualified code
+already occupies the tail sections. The `.after_scopes.final.1.*`
+sections follow code already placed in the unnumbered final sections. The matching
+`.after_scopes.final.2.*` sections follow those numbered sections. The matching
+`.after_scopes.final.3.*` sections follow the final.2 sections.
+
+### Install a scratch instruction image
+
+Use [`accu_install_code`](../src/scratch_code.h) for a complete image of
+32-bit instruction words. Declare the slot in
+[`rdram_fixtures.h`](../src/rdram_fixtures.h), use `ACCU_SCRATCH(slot)` for
+its cached address, and give the slot the alignment required by the
+assembly. Use `ACCU_SCRATCH_CHECK` for size and alignment and
+`ACCU_SCRATCH_BEFORE` for ranges that are live together. Derive adjacent
+offsets from the preceding slot's size where possible.
+
+Pass the cached entry address, the source image and its byte count to
+`accu_install_code` before the timed work. It writes back and invalidates
+destination data-cache lines, copies instruction words through the
+uncached alias, synchronizes the stores, and invalidates the cached
+instruction range. Call the cached entry using the image's declared
+function type. If the measurement requires a warm I-cache, prefill it
+after installation at the point chosen by the fixture.
+
+The image must execute correctly at the scratch destination. Use local
+PC-relative control flow and pass data pointers as arguments, or link the
+image for its destination. Check any absolute references against the
+destination, especially calls and references to labels inside the image.
+Keep the image and scratch slot sizes paired, as in
+[`rdp_fetch_program.S`](../src/rdp_fetch_program.S) and
+[`rdp_fetch_program.h`](../src/rdp_fetch_program.h). The fixed refill
+runner in [`refill_stream.c`](../src/refill_stream.c) uses the same
+installer with its own ABI.
+
+### Diagnose and qualify a layout change
+
+Compare the linked instructions and actual cache indices of the complete
+path in the baseline and candidate. Use the pinned SDK's
+`mips64-elf-objdump -d` on the linked ELF for code addresses and
+`mips64-elf-objdump -Dr` on the copied image's object for instructions
+and relocations. Look at both code and data working sets. A single entry
+address can match while helpers have shifted within a cache line.
+
+For a layout regression, relink a control that moves surrounding code or
+grows the descriptor area while leaving the fix in place. Compare raw
+launch and read brackets, measured results, and the ROM verdict on
+original hardware with the existing limits. In #1157's relocation
+control, the linked helpers moved by 112 bytes and the observer by 128
+bytes. The copied image stayed identical and the original bounds held.
+Use the [matched-END report decoder](../tools/check_rdp_sp_fetch.py) to
+check those traces, then follow the [console run procedure](#check-a-console-run)
+for the default suite. A neighboring probe can be the first one to expose
+a layout regression.
 
 ## Check a console run
 

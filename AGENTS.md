@@ -9,6 +9,8 @@ Keep capture comparisons and external fixture checks on the host.
 Give live timing state and preloaded code verifiable placement. Check
 the complete measurement path, including polling state, any learned
 schedule, and code executed before returning from a warmed target.
+Use the shared scratch installer and placement patterns in
+[Timing-sensitive code and scratch](docs/development.md#timing-sensitive-code-and-scratch).
 
 # Accu64 commit structure
 
