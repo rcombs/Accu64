@@ -1412,3 +1412,51 @@ checks passed. SP was halted, DPC STATUS was `080` with stationary
 cursors, and AI, PI, SI, and VI were inactive at the sample brackets.
 The first sample exceeded the previous upper bound by 2 Count. The
 bound now includes 2,639 Count. [Memory-map observations](../memory-map.md#original-console-observations)
+
+### Exact openings for title-raster comparisons
+
+The two previously qualified cold SC64 captures for each opcode
+cartridge cover all 24 visit, scanout and phase combinations at
+each requested opening. An additional direct cold replay of
+each original cartridge reproduces full coverage. Row 13 uses
+the late profile with original VI origin `0038FA80` and 504
+visits. Row 48 uses the original `0038FA80` cartridge with 624
+visits. All three boots per row passed the device, aperture,
+body and launch-phase checks.
+
+| Row | Opening in master clocks | Visible SC64 inner Count | Visible ares inner Count | Signed ares minus SC64, inner Count | Signed ares minus SC64, outer Count |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 13 | 2972 | 264–299 | 250–251 | −49…−13 | −67…−10 |
+| 13 | 2996 | 264–299 | 250–251 | −49…−13 | −48…−10 |
+| 48 | 2563 | 346–368 | 323–324 | −45…−22 | −56…−15 |
+| 48 | 2721 | 330–369 | 323–324 | −46…−6 | −56…−31 |
+
+Closed H_START gives 231 inner Count on row 13 and 297 on row
+48 on console and ares at both openings. The detailed report
+contains absolute and signed outer CPU cycles, both launch
+halves, all three residues and the retained nominal controls.
+Each signed interval compares samples from the same visit,
+scanout and phase that intersect the requested opening.
+
+The bisection-selected `4f2ed700` executable `fae80ca4…`, the
+specified movie executable `0699b833…` from `8025882`, and
+candidate `b457903` executable `1b14203a…` produce byte-identical
+phase packets on both cartridges. The legacy `35c6e1ce…` guest
+reproduces the bisection packet hashes. Both predecessor
+executables measure inner Count 250 and 323 at 2996 and 2721.
+The candidate measures 251 and 324 at 2972 and 2563. The
+passive traces reproduce their respective sealed legacy packets
+byte for byte. Legacy elapsed cycles change from 501 to 500
+for row 13 and from 646 to 648 for row 48.
+
+The release-gate aperture comparison accepts all 96 matched
+groups per row across the original cold boots at the two
+openings. The separate legacy elapsed-service condition
+accepts the one-cycle row 13 change and still excludes the
+two-cycle row 48 change. The X7 and direct SC64 legacy inner
+Count controls remain 264/270 and 360/360.
+
+ROMs, USB captures, sealed executable receipts, legacy passive
+traces and signed comparisons are in
+`Accu64Validation/runs/title-raster-2972-2563-2026-12-10`.
+[Fixture and decoder](../memory-map.md#exact-openings-for-title-raster-comparisons)
