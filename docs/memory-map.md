@@ -582,6 +582,35 @@ include the original inner Count, the independent cached outer
 Count and outer CPU cycles. The original two-age export remains
 readable. [Extended qualification](qualification/memory-map.md#row-13-at-749-count)
 
+### Exact openings for title-raster comparisons
+
+The qualified row 13 late profile and the archived row 48
+cartridge retain the original `0038FA80` scanout origin. Their
+raw edge brackets also cover the following legacy openings,
+expressed in master clocks at four master clocks per Count.
+
+| Row | Earlier opening | Later opening |
+| --- | ---: | ---: |
+| 13 | 2972 | 2996 |
+| 48 | 2563 | 2721 |
+
+Pass `--age-master` once per opening to select every sample
+whose actual VI-edge bracket contains that opening. A matching
+nominal request delay is unnecessary. With `--check-phase`,
+the decoder requires both reciprocal visits, both scanout
+states and all six launch phases. With a reference packet it
+checks the common origin and opcode words and reports signed
+inner Count, outer Count and outer CPU-cycle differences for
+each matching group. Omitting `--age-master` uses the preceding
+nominal phase profiles.
+
+```sh
+python3 tools/check_ifetch_row13.py native13.bin --reference console13.bin --check-phase --age-master 2972 --age-master 2996 --json row13.json
+python3 tools/check_ifetch_row13.py native48.bin --reference console48.bin --check-phase --age-master 2563 --age-master 2721 --json row48.json
+```
+
+[Title-raster opening qualification](qualification/memory-map.md#exact-openings-for-title-raster-comparisons)
+
 ### Exact four-repeat row 48 at matched launch phase
 
 ID 1459 uses the row 13 caller and VI edge bracket with
