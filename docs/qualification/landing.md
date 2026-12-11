@@ -5168,3 +5168,20 @@ addresses and bytes. The three timed bodies each fit one 32-byte
 I-cache line. Host checks ran 111 tests with three skips.
 
 [Raw apertures and signed timings](graphics-scheduling.md#uncached-halfword-and-word-return-during-raster-work)
+
+## Exact opcode row 13 at +749 Count
+
+The scored suite ROM displays `813c0e6` and has SHA-256
+`4fe52ef5efc106096de8d85aa35c16ae7991dafff572b8faca6af349e91246f0`.
+It uses libdragon `e356bf3f56f7` with an empty build-time exclusion
+list. Cold Default and warm `ALL` both reported 1,082 rows and zero
+failures, unexpected skips or changed verdicts. Host checks ran
+111 tests with three skips.
+
+The extended #1458 profile passed 504/504 visits per cold boot.
+Both archived row 13 and row 48 packets from each original boot
+pass the maintained decoder. The layout receipt pins both cached
+timing callers and their opcodes, plus the complete linked row 48
+and neighboring phase/origin code.
+
+[Phase qualification and native results](memory-map.md#row-13-at-749-count)
