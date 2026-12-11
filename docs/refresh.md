@@ -121,8 +121,10 @@ and all 83 cache/refill baseline timings passed in that batch.
 
 ## Long refresh-bank progress scope
 
-Send `RUN 1230 00000001` and then `RAW 1230` to capture RI.BANK
-progress at H_SYNC 1023. The scope crosses an empty VI field and
+Default row #1525 runs this NTSC check. Use `RUN 1525` and `RAW 1525`
+to capture its RIP1 packet. `RUN 1230 00000001` and `RAW 1230`
+also select it. To measure RI.BANK progress at H_SYNC 1023, the
+fixture crosses an empty VI field and
 parks the beam before each visit. It keeps automatic refresh enabled.
 Both observers launch at the same Count target after parking. The
 packet retains the realized park and line apertures for each pair.

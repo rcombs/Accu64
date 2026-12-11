@@ -2506,6 +2506,13 @@ their existing graders and packet layouts.
 
 #### First CPU STATUS after a short-DMA BREAK
 
+Default row #1526 runs 180 visits on NTSC. Both reciprocal sweeps
+keep all six launch labels, both DMA programs and the dry BREAK.
+They take STATUS samples at 16, 32 and 48 NOPs and bracket the first
+HALT+BROKE and raw MI.SP in separate visits. The overlap and settled
+checks are the same as in the larger scope. Use `RUN 1526` and
+`RAW 1526` for its SDB3 packet.
+
 `RUN 1508 00000003` measures the first CPU observation of an 8-byte
 RSP-issued RDRAM-to-DMEM read at BREAK. The RSP offers RD_LEN at
 `0x018`. One program breaks at `0x01C`. The second executes one
