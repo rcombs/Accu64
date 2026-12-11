@@ -6,6 +6,7 @@
 #include "probe_capture.h"
 #include "rdram_fixtures.h"
 #include "rdp_test.h"
+#include "rdp_startup.h"
 #include "rdp_medium_row_layout.h"
 #include "sp_dma_response.h"
 #include "si_visibility.h"
@@ -66,6 +67,7 @@ static const struct register_range register_ranges[] = {
     [RDRAM_WIDE_WRITE_RANGE] = {MAP_RDRAM_WIDE_WRITE, RDRAM_FIRST + RDRAM_REGISTER_END,
                                RDRAM_FIRST + RDRAM_APERTURE_END, true},
     /* Aligned RUN selectors for scoped timing fixtures. */
+    {RDP_STARTUP_ID, RDP_STARTUP_EMPTY_SCOPE, RDP_STARTUP_EMPTY_SCOPE + 1, false},
     {SI_RAPID_BATCH, ACCU_SI_READ_STREAM_SCOPE, ACCU_SI_READ_REPEAT_SCOPE + 1, false},
     {ACCU_RDP_VI_POST_SP_DEPTH, ACCU_RDP_DEPTH_HISTORY_SCOPE, ACCU_RDP_DEPTH_HISTORY_SCOPE + 1, false},
     {ACCU_RDP_DMA_START, ACCU_WIDE_IMEM_SCOPE, ACCU_WIDE_SINGLE_SCOPE + 1, false},

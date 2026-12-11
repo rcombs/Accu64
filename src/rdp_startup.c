@@ -376,7 +376,10 @@ void accu_rdp_startup_emit(unsigned id, struct text_chunk *chunk, rdp_text_line 
     }
 }
 
+void accu_rdp_startup_default(struct accu_result *) __attribute__((alias("startup_case")));
+void accu_rdp_startup_profile(struct accu_result *);
+
 ACCU_TEST_TABLE(accu_rdp_startup_tests) = {
-    {RDP_STARTUP_ID, "rdp.rsp-graphics-startup", startup_case},
+    {RDP_STARTUP_ID, "rdp.rsp-graphics-startup", accu_rdp_startup_profile},
     {0},
 };

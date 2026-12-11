@@ -14,7 +14,7 @@
 #ifndef __ASSEMBLER__
 #include "rdp_test.h"
 
-enum { RDP_STARTUP_ID = 1146 };
+enum { RDP_STARTUP_ID = 1146, RDP_STARTUP_EMPTY_SCOPE = 4 };
 extern const uint32_t accu_rsp_startup_code[], accu_rsp_startup_dma[], accu_rsp_startup_end[];
 bool accu_rsp_startup_prepare(void);
 bool accu_rsp_dma_work_prepare(const uint32_t *, unsigned words);
