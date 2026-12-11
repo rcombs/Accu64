@@ -104,6 +104,7 @@ enum export_view { EXPORT_TEXT, EXPORT_HUE, EXPORT_BINARY, EXPORT_DATAMATRIX, EX
 static enum export_view results_view;
 static uint32_t last_page_change;
 static bool usb_available, isviewer_available;
+static bool usb_progress;
 static bool pads_running;
 static bool fast_mode;
 static bool choosing_set;
@@ -293,8 +294,25 @@ static void init_display(void)
     display_init(RESOLUTION_320x240, DEPTH_16_BPP, framebuffers, GAMMA_NONE, FILTERS_RESAMPLE);
 }
 
-static void run_range(unsigned first, unsigned last, bool batch, const uint16_t *order)
+static __attribute__((noinline)) void write_progress(const char *stage, unsigned value)
 {
+    char line[64];
+    int length = snprintf(line, sizeof line, "ACCU64/1 PROGRESS %s %u\n", stage, value);
+    if (length > 0 && (size_t)length < sizeof line)
+        usb_write(DATATYPE_TEXT, line, length);
+}
+
+static inline void progress(const char *stage, unsigned value)
+{
+    if (usb_progress && usb_available)
+        write_progress(stage, value);
+}
+
+static __attribute__((always_inline)) inline void run_range_impl(
+    unsigned first, unsigned last, bool batch, const uint16_t *order, bool trace_progress)
+{
+    if (trace_progress && batch)
+        progress("SUITE BEGIN", generation + 1);
     accu_probe_clear();
     const bool reopen_display = pads_running && !batch && first + 1 == last &&
                                 rows[first].test->id == ACCU_VI_CADENCE_FULL && get_tv_type() == TV_NTSC;
@@ -387,6 +405,8 @@ static void run_range(unsigned first, unsigned last, bool batch, const uint16_t 
             available = quiesce_joybus();
         }
         if (!quiet_bus || available) {
+            if (trace_progress)
+                progress("TEST BEGIN", id);
             if (id >= ACCU_ROM_PROBE_FIRST && id < ACCU_ROM_PROBE_END) {
                 /* A completed flashcart transfer can leave raw MI.PI set
                  * between USB commands. The runner owns that idle PI. */
@@ -401,6 +421,8 @@ static void run_range(unsigned first, unsigned last, bool batch, const uint16_t 
             /* Reopen the X7 before publishing, including after a guarded fault. */
             if (relocked && !(usb_available = usb_initialize()) && !overlay_failed)
                 accu_exact(&rows[i].result, 8, 0);
+            if (trace_progress)
+                progress("TEST END", id);
         } else
             accu_skip(&rows[i].result, 0x100); /* SDK Joybus queue failed to drain. */
     }
@@ -419,11 +441,34 @@ static void run_range(unsigned first, unsigned last, bool batch, const uint16_t 
         init_display();
     if (si_prepared && pads_running)
         joypad_init();
+    if (trace_progress && batch)
+        progress("SUITE END", generation + 1);
+}
+
+/* Keep the timing-sensitive dispatcher frame independent of diagnostic USB writes. */
+static __attribute__((noinline)) void run_range(unsigned first, unsigned last,
+                                                bool batch, const uint16_t *order)
+{
+    run_range_impl(first, last, batch, order, false);
+}
+
+static __attribute__((noinline)) void run_range_with_progress(unsigned first, unsigned last,
+                                                              bool batch, const uint16_t *order)
+{
+    run_range_impl(first, last, batch, order, true);
+}
+
+static inline void dispatch_range(unsigned first, unsigned last, bool batch, const uint16_t *order)
+{
+    if (usb_progress && usb_available)
+        run_range_with_progress(first, last, batch, order);
+    else
+        run_range(first, last, batch, order);
 }
 
 static void run_all(const uint16_t *order)
 {
-    run_range(0, row_count, true, order);
+    dispatch_range(0, row_count, true, order);
     selected = 0;
     choosing_set = false;
     detail = false;
@@ -566,12 +611,14 @@ void accu_memory_map_sp_load_armed(unsigned id, uint32_t address, uint32_t pc,
 
 static void publish_pages(void)
 {
+    progress("EXPORT BEGIN", generation);
     accu_export.ready = 0;
     data_cache_hit_writeback(&accu_export, 16);
     accu_export.version = 1;
     accu_export.generation = generation;
     accu_export.pages = page_count();
     for (unsigned page = 0; page < page_count(); ++page) {
+        progress("EXPORT PAGE", page + 1);
         memset(accu_export.page[page], 0, ACCU_PACKET_MAX);
         accu_packet(accu_export.page[page], rows + page * ACCU_PAGE_SIZE, page_rows(page),
                     page, page_count(), generation);
@@ -579,6 +626,7 @@ static void publish_pages(void)
     data_cache_hit_writeback(&accu_export, sizeof accu_export);
     accu_export.ready = COMPLETE_MAGIC;
     data_cache_hit_writeback(&accu_export, 16);
+    progress("EXPORT END", generation);
 }
 
 static void publish(void)
@@ -586,6 +634,7 @@ static void publish(void)
     publish_pages();
     if (!usb_available && !isviewer_available)
         return;
+    progress("REPORT BEGIN", generation);
     struct text_chunk chunk = {0};
     text_line(&chunk, "ACCU64/1 BEGIN %" PRIu32 " %u\n", generation, row_count);
     for (unsigned i = 0; i < row_count; ++i) {
@@ -810,6 +859,7 @@ static void publish(void)
     }
     text_line(&chunk, "ACCU64/1 END %" PRIu32 "\n", generation);
     flush_text(&chunk);
+    progress("REPORT END", generation);
 }
 
 static void draw_packet_at(surface_t *screen, const uint8_t *packet, int top)
@@ -1332,7 +1382,7 @@ static void render(surface_t *screen)
 
 static void rerun(unsigned index)
 {
-    run_range(index, index + 1, false, NULL);
+    dispatch_range(index, index + 1, false, NULL);
     generation++;
     publish();
 }
@@ -1517,6 +1567,43 @@ static __attribute__((noinline)) void usb_screenshot(void)
         usb_write(DATATYPE_SCREENSHOT, screen->buffer, screen->stride * screen->height);
 }
 
+static bool terminate_usb_command(char *command, unsigned length)
+{
+    command[length] = 0;
+    while (length && strchr("\r\n \t", command[length - 1]))
+        command[--length] = 0;
+    return length && !memchr(command, 0, length);
+}
+
+static bool progress_command(const char *command)
+{
+    const bool enabled = !strcmp(command, "PROGRESS ON");
+    if (!enabled && strcmp(command, "PROGRESS OFF"))
+        return false;
+    usb_progress = enabled;
+    static const char on[] = "ACCU64/1 PROGRESS ON\n";
+    static const char off[] = "ACCU64/1 PROGRESS OFF\n";
+    usb_write(DATATYPE_TEXT, usb_progress ? on : off, usb_progress ? sizeof on - 1 : sizeof off - 1);
+    return true;
+}
+
+static bool startup_progress_command(unsigned long header)
+{
+    char command[24];
+    unsigned length = USBHEADER_GETSIZE(header);
+    if (USBHEADER_GETTYPE(header) != DATATYPE_TEXT || length < sizeof "PROGRESS ON" - 1 ||
+            length >= sizeof command)
+        return false;
+    usb_read(command, length);
+    if (!terminate_usb_command(command, length) || !progress_command(command)) {
+        /* Let the menu handle other commands after leaving the countdown. */
+        usb_rewind(length);
+        return false;
+    }
+    usb_purge();
+    return true;
+}
+
 static bool usb_command(void)
 {
     if (!usb_available || screenshot_pending)
@@ -1536,10 +1623,7 @@ static bool usb_command(void)
     char *command = length < sizeof short_command ? short_command : long_command;
     usb_read(command, length);
     usb_purge();
-    command[length] = 0;
-    while (length && strchr("\r\n \t", command[length - 1]))
-        command[--length] = 0;
-    if (!length || memchr(command, 0, length))
+    if (!terminate_usb_command(command, length) || progress_command(command))
         return false;
 
     if (!strcmp(command, "CONFIG") || !strncmp(command, "CONFIG ", 7)) {
@@ -1696,7 +1780,7 @@ static bool usb_command(void)
         static const char error[] = "ACCU64/1 ERROR unknown test\n";
         usb_write(DATATYPE_TEXT, error, sizeof error - 1);
     } else {
-        static const char error[] = "ACCU64/1 ERROR expected CONFIG, LIST, REPORT, SCREENSHOT, ALL, FAST, SHUFFLE [OVERLAYS] seed, SHOW id, RAW id or RUN id [hex parameter]\n";
+        static const char error[] = "ACCU64/1 ERROR expected CONFIG, PROGRESS ON or OFF, LIST, REPORT, SCREENSHOT, ALL, FAST, SHUFFLE [OVERLAYS] seed, SHOW id, RAW id or RUN id [hex parameter]\n";
         usb_write(DATATYPE_TEXT, error, sizeof error - 1);
     }
     return false;
@@ -1711,8 +1795,8 @@ static bool startup_countdown(void)
     flush_text(&chunk);
 
     for (;;) {
-        /* Leave the received packet for the menu command handler. */
-        if (usb_available && usb_poll())
+        unsigned long header = usb_available ? usb_poll() : 0;
+        if (header && !startup_progress_command(header))
             return false;
         joypad_poll();
         joypad_buttons_t buttons = joypad_get_buttons_pressed(JOYPAD_PORT_1);
@@ -1754,6 +1838,7 @@ static __attribute__((noinline)) bool startup(void)
     if (!startup_countdown())
         return false;
 
+    progress("STARTUP PREPARE", generation + 1);
     /* Mask the SDK callback and finish the visible field before changing
      * the scanout window. Drain fetches before restoring the inherited VI. */
     joypad_close();
