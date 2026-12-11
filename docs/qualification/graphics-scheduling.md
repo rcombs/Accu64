@@ -4474,3 +4474,46 @@ build identities and timing observations.
 The raw packets, ROM, ELF, decoded comparisons and source bundle are
 retained in the Accu64 validation archive under
 `47dcbe3dd1a0148ed303d6e171cf6b0e8c7adc4d0d3dd783e7cb286f3a8b804a`.
+
+## Uncached halfword and word return during raster work
+
+The RWL1 cold scope ROM has SHA-256
+`2d897cd975e144e11030d366d11609843a00437102f154bc1f5fbb1613307c62`.
+Two independent direct SummerCart64 NTSC Expansion Pak boots completed
+96 visits each with zero guest flags. The raw packet SHA-256 values are
+`745ea9cf7c8a0900a7c7bf4878acae56d1b76a1644b263fd96349aa3166d826e`
+and `697f33c07d4bd7fa81359d823a739af1195be0734b1ab7ddbe15eea3718eca4c`.
+
+| DPC state and VI horizontal aperture | LHU Count | LW Count | Signed LHU minus LW |
+| --- | ---: | ---: | ---: |
+| Idle, closed | 17–18 | 17–23 | −5 to +1 |
+| Idle, visible | 17–24 | 17–18 | −1 to +7 |
+| Painting, closed | 23–26 | 23–27 | −4 to +2 |
+| Painting, visible | 23–32 | 23–31 | −7 to +9 |
+
+All 16 width pairs per row intersect their measured beam-opening
+brackets. The register-only control is 1–2 Count in every cell.
+The guest requires at least 16 Count for each read return and grades
+the actual DPC state independently. The decoder retains narrower
+phase-matched timing bands with signed residuals.
+
+The timing bodies start at `8008BDE0`, `8008BE00` and `8008BE20`
+for the register control, LHU and LW. The two-line gate starts at
+`8008BDA0`. The three bodies occupy separate 32-byte I-cache lines,
+with identical Count and dependent XORI positions. The tag word is
+at physical `793430`. The previous #1477 overlay's 39 functions
+retain their original addresses and bytes.
+
+Under lock `0af972b991a9bdccd07cdfeacc0175a946398ab0f2f4a91554bf8b7026e60551`,
+the sealed Mupen bundle and ares sealed device objects both take
+1–2 Count for LHU. The sealed Mupen bundle also takes 1–2 Count for LW
+and has already drained in all scheduled paint visits. The rebuilt
+halfword trials take 22–23 Count idle and 25–26 during paint on both
+engines. Both trials remain 4–6 Count late on the quiet closed LHU
+rows, and the Mupen LW remains 1–2 Count. The ares trial passes the
+guest read-return and device-state checks while both trials retain
+phase-matched LHU deviations.
+
+The ROMs, ELF, raw packets, source bundle and signed native
+comparisons are in the validation archive under
+`6ec223115c6894b6f75096b3a6b41d344239a05cd10f3accff55483f64e0ceac`.
