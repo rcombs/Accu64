@@ -15,6 +15,7 @@
 #define ACCU_CACHE_SPACING_CODE_BYTES 0x400
 #define ACCU_BEAM_COPY_CODE_OFFSET 0x3a000
 #define ACCU_BEAM_COPY_CODE_BYTES 0x400
+#define ACCU_MATCHED_FETCH_CODE_BYTES 0x200
 
 #ifndef __ASSEMBLER__
 #include "icache_index_timing_layout.h"
@@ -153,6 +154,9 @@ enum {
     ACCU_mapped_sp_packet_OFFSET = 0x40000, ACCU_mapped_sp_packet_BYTES = 0x34400,
     ACCU_matched_fetch_work_OFFSET = 0x35ac0, ACCU_matched_fetch_work_BYTES = 0xb000,
     ACCU_matched_fetch_release_OFFSET = 0x40ac0, ACCU_matched_fetch_release_BYTES = 0x400,
+    ACCU_matched_fetch_code_OFFSET = 0x41000, ACCU_matched_fetch_code_BYTES = ACCU_MATCHED_FETCH_CODE_BYTES,
+    ACCU_matched_fetch_sample_OFFSET = ACCU_matched_fetch_code_OFFSET + ACCU_matched_fetch_code_BYTES,
+    ACCU_matched_fetch_sample_BYTES = 0x80,
     ACCU_paced_pixels_OFFSET = 0x34580, ACCU_paced_pixels_BYTES = 0x25800,
     ACCU_paced_commands_OFFSET = 0x59d80, ACCU_paced_commands_BYTES = 0xe8,
     ACCU_paced_yield_work_OFFSET = 0x5b290, ACCU_paced_yield_work_BYTES = 0xcf0,
@@ -202,8 +206,12 @@ ACCU_SCRATCH_CHECK(mapped_sp_packet, 0x34400, 16);
 ACCU_SCRATCH_BEFORE(paced_scanout, mapped_sp_packet);
 ACCU_SCRATCH_CHECK(matched_fetch_work, 0xb000, 64);
 ACCU_SCRATCH_CHECK(matched_fetch_release, 0x400, 64);
+ACCU_SCRATCH_CHECK(matched_fetch_code, ACCU_MATCHED_FETCH_CODE_BYTES, 32);
+ACCU_SCRATCH_CHECK(matched_fetch_sample, 0x80, 16);
 ACCU_SCRATCH_BEFORE(paced_scanout, matched_fetch_work);
 ACCU_SCRATCH_BEFORE(matched_fetch_work, matched_fetch_release);
+ACCU_SCRATCH_BEFORE(matched_fetch_release, matched_fetch_code);
+ACCU_SCRATCH_BEFORE(matched_fetch_code, matched_fetch_sample);
 ACCU_SCRATCH_BEFORE(paced_pixels, paced_commands);
 ACCU_SCRATCH_BEFORE(paced_commands, paced_yield_work);
 ACCU_SCRATCH_BEFORE(paced_yield_work, paced_wrap_work);
@@ -293,7 +301,7 @@ enum {
 
 ACCU_SCRATCH_BEFORE(dcache_scratch, dcache_index_sample);
 ACCU_SCRATCH_BEFORE(mapped_sp_packet, opaque_workspace);
-ACCU_SCRATCH_BEFORE(matched_fetch_release, opaque_workspace);
+ACCU_SCRATCH_BEFORE(matched_fetch_sample, opaque_workspace);
 ACCU_SCRATCH_BEFORE(opaque_low_workspace, opaque_workspace);
 ACCU_SCRATCH_BEFORE(opaque_cross_workspace, opaque_workspace);
 ACCU_SCRATCH_BEFORE(refresh_memory, refresh_commands);

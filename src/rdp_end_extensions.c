@@ -4,10 +4,12 @@
 #include "cpu_rsp_timing.h"
 #include "rdp_startup.h"
 #include "rdp_mapped_prefix.h"
+#include "rdp_fetch_program.h"
 #include "rsp_prefix.h"
 #include "rdp_vi.h"
 #include "rdram_fixtures.h"
 #include "refresh_hw.h"
+#include "scratch_code.h"
 #include "test_overlay.h"
 
 #include <libdragon.h>
@@ -18,7 +20,7 @@ enum {
     WIDTH = 256, HEIGHT = 104, SURFACE_WORDS = WIDTH * HEIGHT / 2,
     X = 8, Y_TOP = 16, Y_BOTTOM = 72, DRAW_WIDTH = 64, DRAW_ROWS = 24,
     GROUPS = 16, GROUP_DRAWS = 4, TRIANGLE_WORDS = 44, OFFERS = GROUPS + 2,
-    TEX_BANK_WORDS = 512, OFFER_STEP = 8192, PRE_OFFER = 512,
+    TEX_BANK_WORDS = 512, OFFER_STEP = 8192, PRE_OFFER = RDP_FETCH_PRE_OFFER,
     CLEAR_DP = 0x800, END_LIMIT = 2000000, TRIALS = 6,
 };
 enum { PACED, BULK, NOP_CONTROL, ARMS };
@@ -219,7 +221,7 @@ static void build_list(uint32_t ends[OFFERS], bool nops, enum draw_mode mode)
     build_group_list(ends, nops, mode, GROUPS, false);
 }
 
-static struct sample observe(uint32_t start)
+static inline __attribute__((always_inline)) struct sample sample_dpc(uint32_t start)
 {
     struct sample s;
     s.ticks.lo = TICKS_READ() - start;
@@ -231,9 +233,19 @@ static struct sample observe(uint32_t start)
     return s;
 }
 
-static void wait_until(uint32_t start, uint32_t target)
+static struct sample observe(uint32_t start)
+{
+    return sample_dpc(start);
+}
+
+static inline __attribute__((always_inline)) void wait_for_count(uint32_t start, uint32_t target)
 {
     while (TICKS_READ() - start < target) {}
+}
+
+static void wait_until(uint32_t start, uint32_t target)
+{
+    wait_for_count(start, target);
 }
 
 static void offer_end(struct offer *o, uint32_t start)
@@ -2494,7 +2506,7 @@ _Static_assert((ACCU_SCRATCH_BASE + ACCU_opaque_workspace_OFFSET + ISSUE_ACTIVE)
                ISSUE_TABLE + ISSUE_TABLE_BYTES <= ISSUE_ACTIVE + ISSUE_CACHE_BYTES,
                "The cached END issue trace and schedule use disjoint D-cache indices");
 
-static void note_issue_edge(struct bracket *edge, struct bracket sample, bool seen)
+static inline __attribute__((always_inline)) void note_issue_edge(struct bracket *edge, struct bracket sample, bool seen)
 {
     if (!edge->hi) {
         if (seen)
@@ -2504,7 +2516,7 @@ static void note_issue_edge(struct bracket *edge, struct bracket sample, bool se
     }
 }
 
-static void note_issue_sample(struct trial *r, const struct sample *s)
+static inline __attribute__((always_inline)) void note_issue_sample(struct trial *r, const struct sample *s)
 {
     note_issue_edge(&r->fetched, s->ticks, s->current == r->end);
     note_issue_edge(&r->dp, s->ticks, s->mi & MI_DP);
@@ -2525,12 +2537,13 @@ static inline __attribute__((always_inline)) void wait_issue_sample(struct issue
         t->stream.dp.lo = latest;
         t->polls += polls;
     }
-    wait_until(start, target);
+    wait_for_count(start, target);
 }
 
 /* Shared issue loop. Bulk arms visit only the sampling slots, so they do
  * not traverse the cached schedule. Register shadow visits every slot
- * but computes the same entries by induction. */
+ * but computes the same entries by induction. Inline the waits and samples
+ * so helper placement cannot evict part of the active loop. */
 __attribute__((noinline)) static void run_issue_schedule(struct issue_trial *t,
                                                          const volatile struct issue_entry *table)
 {
@@ -2560,18 +2573,17 @@ __attribute__((noinline)) static void run_issue_schedule(struct issue_trial *t,
             if (slot)
                 wait_issue_sample(t, start, due - ISSUE_LEAD);
             else
-                /* The first snapshot runs with cold observer code. */
-                wait_until(start, due - ISSUE_FIRST_LEAD);
+                wait_for_count(start, due - ISSUE_FIRST_LEAD);
             o = &r->offers[r->count++];
             o->target = due;
             o->end = issued_end;
-            o->before = observe(start);
+            o->before = sample_dpc(start);
             note_issue_sample(r, &o->before);
         }
         if (slot)
             wait_issue_sample(t, start, due);
         else
-            wait_until(start, due);
+            wait_for_count(start, due);
         const uint32_t before = TICKS_READ() - start;
         if (arm == ISSUE_PACED || slot == 0) {
             dpc[DPC_END] = arm == ISSUE_PACED ? issued_end : r->end;
@@ -2585,7 +2597,7 @@ __attribute__((noinline)) static void run_issue_schedule(struct issue_trial *t,
 
         if (o) {
             o->write = (struct bracket){before, after};
-            o->after = observe(start);
+            o->after = sample_dpc(start);
             note_issue_sample(r, &o->after);
         }
         unsigned step = 1;
@@ -4314,8 +4326,7 @@ enum {
 enum { FETCH_FIRST, FETCH_MID, FETCH_LAST, FETCH_AT_DP, FETCH_DRAIN, FETCH_SP_SAMPLES };
 enum {
     FETCH_BURST = RDP_MAPPED_NOP_BYTES, FETCH_OFFERS = 1 + SHORT_SP_GROUPS, FETCH_STEP = 8192,
-    FETCH_MATCH_SLACK = 128, FETCH_OPENING_SAMPLES = 2,
-    FETCH_OPENING_STEP = 256,
+    FETCH_MATCH_SLACK = 128, FETCH_OPENING_SAMPLES = RDP_FETCH_OPENING_SAMPLES,
 };
 
 enum {
@@ -4407,6 +4418,11 @@ static inline void fetch_dma_cursor(struct sample *s, uint32_t *cursor_hi, uint3
     s->ticks.hi = TICKS_READ() - start;
 }
 
+static struct sample fetch_stamp_sample(const struct rdp_fetch_stamp *stamp)
+{
+    return (struct sample){{stamp->lo, stamp->hi}, stamp->end, stamp->current, stamp->status, stamp->mi};
+}
+
 static void finish_fetch_dma(struct trial *r, uint32_t start, uint32_t end,
                              uint32_t write_lo, const struct sample *after, uint32_t cursor_hi)
 {
@@ -4455,27 +4471,36 @@ static void fetch_dma_offers(struct fetch_dma_run *run, const struct fetch_dma_r
             wait_until(start, target - 2 * PRE_OFFER);
             sample_short_row(&run->sp[!i ? FETCH_FIRST : last ? FETCH_LAST : FETCH_MID], start);
         }
-        wait_until(start, target - PRE_OFFER);
-        const struct sample before = observe(start);
-
-        /* Keep trace stores out of the interval immediately before END. */
-        wait_until(start, target);
-        const uint32_t write_lo = TICKS_READ() - start;
-        dpc[DPC_END] = end;
-        dma_barrier();
-        const uint32_t write_hi = TICKS_READ() - start;
-        struct sample after;
-        uint32_t cursor_hi;
-        fetch_dma_cursor(&after, &cursor_hi, start);
+        uint32_t write_lo, write_hi, cursor_hi;
+        struct sample before, after;
         if (!i) {
+            rdp_fetch_opening_fn *const opening = (void *)ACCU_SCRATCH(matched_fetch_code);
+            struct rdp_fetch_opening *const result = (void *)ACCU_SCRATCH(matched_fetch_sample);
+            opening(start, target, end, result);
+            write_lo = result->write_lo;
+            write_hi = result->write_hi;
+            before = fetch_stamp_sample(&result->stamp[0]);
+            after = fetch_stamp_sample(&result->stamp[1]);
+            cursor_hi = result->stamp[1].cursor_hi;
             for (unsigned k = 0; k < FETCH_OPENING_SAMPLES; ++k) {
-                wait_until(start, write_lo + FETCH_OPENING_STEP * (k + 1));
-                fetch_dma_cursor(&run->opening[k], &run->opening_hi[k], start);
-                const struct sample *const s = &run->opening[k];
+                const struct rdp_fetch_stamp *const stamp = &result->stamp[k + 2];
+                struct sample *const s = &run->opening[k];
+                *s = fetch_stamp_sample(stamp);
+                run->opening_hi[k] = stamp->cursor_hi;
                 if (s->end != end || s->current < after.current ||
                     s->current > end || (s->mi & MI_DP) || (s->status & FREEZE))
                     r->failed |= REGISTER_STATE;
             }
+        } else {
+            wait_until(start, target - PRE_OFFER);
+            before = observe(start);
+            /* Keep trace stores out of the interval immediately before END. */
+            wait_until(start, target);
+            write_lo = TICKS_READ() - start;
+            dpc[DPC_END] = end;
+            dma_barrier();
+            write_hi = TICKS_READ() - start;
+            fetch_dma_cursor(&after, &cursor_hi, start);
         }
         if (last && finish_on_end)
             finish_fetch_dma(r, start, end, write_lo, &after, cursor_hi);
@@ -4702,6 +4727,7 @@ __attribute__((cold)) static void matched_fetch_dma(struct accu_result *result)
         accu_skip(result, 3);
         return;
     }
+    accu_install_code(ACCU_SCRATCH(matched_fetch_code), accu_rdp_fetch_opening, sizeof accu_rdp_fetch_opening);
 
     struct dmem_bw_video video;
     accu_dmem_bw_video(&video, true, false);
