@@ -1201,22 +1201,158 @@ python3 -B tools/check_si_eeprom_irq.py 589-00000008.bin \
 
 [Console qualification](qualification/si.md#cpu-irq-delivery-for-read-only-eeprom)
 
+## Cartridge EEPROM bulk timing
+
+| ID | On-demand measurement |
+| --- | --- |
+| 591 | Read 512 bytes |
+| 592 | Write back 8 bytes |
+| 593 | Write back 16 bytes |
+| 594 | Write back 32 bytes |
+| 595 | Write back 512 bytes |
+
+All five on-demand rows start at block 0 and work with either recognized
+EEPROM capacity. The writeback rows read the original bytes first and
+write those same bytes back, one 8-byte Joybus command at a time. They
+confirm readiness after each write and verify the complete span afterward.
+Each row reports its own duration in CP0 Count. Reads measure from the first
+WR64B issue bracket through the final RD64B interrupt. Writebacks measure
+from the first WR64B issue bracket through acknowledgement of the final
+ready status. The initial read and final verification fall outside that
+write interval.
+
+## Cartridge swap mode
+
+With the Accu64 cartridge still inserted, press **C-left** on the startup
+splash to open EEPROM cartridge swap before the automatic suite starts.
+From the summary or results screen, press **C-left** to open **Test sets**,
+then select **EEPROM cartridge swap** and press **A**.
+Keep the Accu64 cartridge inserted and press the console's **RESET** button
+when prompted. Accu64 loads the SI tests into RDRAM, turns off
+cartridge-backed reporting, and intercepts the soft reset before the CPU
+finishes restarting the PIF/CIC handshake. It checks that Joybus still
+responds. Swap in the target cartridge once **Ready for cartridge swap**
+appears. If the console reboots to the splash or reports a Joybus failure,
+leave the Accu64 cartridge in place.
+
+- After each swap, press **A** to measure identity and both read sizes
+  and capture a read-only backup of the entire EEPROM. **C-right** opens
+  the export. Save every page of this run before writing. The export
+  contains the save bytes, so share the backup only if you want to share
+  the save. The 4 Kbit backup also logs raw reads at `0x3F`, `0x40`,
+  `0x80`, and `0xFF` to check address aliasing.
+- **B** runs the reads and all writebacks. The writeback rows write
+  each block's original bytes.
+- **START** runs the read and writeback timings, the paced write study,
+  and the two busy probes in sequence. It keeps all results and trace
+  pages in one export. A failed test or unverified restoration stops
+  the remaining writes.
+- **Z** runs the paced write study, which temporarily overwrites eight
+  blocks and restores them. The result gives elapsed Count through the
+  final 12 ms delay, including the preceding readiness checks.
+- **L** and **R** run IDs 596 and 597. They pair an immediate, unpadded
+  write with a no-probe control using the same initial write, pre-probe
+  STATUS, and delay. The default READ targets the first write's block
+  (`0x30`) and the default second WRITE targets `0x31`.
+  **D-up/D-down** exchanges the same-block and other-block targets.
+  **D-left/D-right** selects 0–9 ms from the first write's RD64B IRQ
+  to the start of the pre-probe STATUS. The probe follows that status
+  immediately. With a zero delay, a first status of ready suppresses the
+  probe. A nonzero delay also allows probes on the ready side of the edge.
+- **C-up** runs only the 512-byte writeback and exports the backup reads,
+  outgoing data, ACKs and final reads for each block. This lets you
+  isolate the earlier bulk writeback from **Z** when tracing a divergence.
+- **C-down** cycles the study option. **Same data** measures L/R with
+  an initial WRITE of the bytes already in EEPROM. **Reverse** reverses
+  the block order of the paced series and writebacks for address versus
+  operation-order comparisons.
+- **C-right** cycles from results through the shared-hue grid, the binary
+  grid, and Data Matrix, then back to results. Use **D-left/D-right** to
+  change screens. The grids pack multiple report pages per screen. All
+  export views encode the same pages as the RDRAM export.
+  [Decode results](results.md#export-and-decode)
+
+The mode keeps the current screen scanning out while it measures EEPROM
+commands. It displays the results on-screen and replaces them on each run.
+It reads the inserted cartridge's ROM header before each run and displays its
+title, product code, and revision. If the header is unreadable, the screen
+shows **Unknown cartridge** and the tests still run.
+Before any write action, Accu64 rereads the EEPROM and checks that its
+capacity and data still match the **A** backup. Any disagreement prevents
+writes and tells the operator to take a fresh backup. The checks compare
+two reads with different PIF receive prefills. This detects a byte left
+unchanged in the receive area while allowing legitimately stored `FF`.
+To exit, power off, reinstall the Accu64 cartridge, and turn the console
+back on.
+
+### Capture a retail EEPROM run
+
+After exporting the **A** backup, return to results and press **START**.
+Use **C-right** once from results to display the shared-hue grid, then
+**D-right** to capture every page range before starting another run.
+The result pages and cartridge header come first, followed by the
+single-write trials and their readiness brackets, starting with the immediate RD64B
+arms. The remaining pages contain paired controls, raw probe replies,
+SI timestamps, and target readbacks. Preserve the pages even if the
+paced result reports a failure. The readiness pages also carry the original
+and final bytes for blocks `0x2F–0x38`, plus the paced readbacks and the step
+reached during each restore. If a fault leaves too few readiness pages,
+Accu64 exports restoration records on their own pages.
+If a write or comparison fails, keep the first-divergence page. It
+includes the block, operation order, incoming flags and available bytes,
+and, where applicable, the outgoing payload and acknowledgement. Save
+the original **A** export and an independent cold dump when investigating
+whether a byte changed on the cartridge.
+
+To measure separately, use **Z** for the paced study and readiness
+trials, and **L** and **R** for the busy probes.
+Note the console region and Accu64 build. When using a flashcart,
+also note its model and firmware.
+For a debugger capture, dump the standard RDRAM export after each run
+and decode with `tools/decode.py --ram-block`.
+
+For a synchronized Joybus capture, start with one retail device of each
+capacity. Record the first WRITE's stop bit as time zero, the reply
+turnaround and bytes, and the last-busy and first-ready STATUS replies.
+For L and R also capture the probe command, its response or silence,
+and the surrounding STATUS replies. Sweep the delay near the measured
+edge with both address options and repeat each arm to measure variance.
+Match the wire capture to the export's generation, trial, packet shape,
+target and requested delay. Retain the raw PIF receive flags and the SI
+brackets alongside the wire capture. Flashcart firmware can then model
+the wire reply while an emulator can reproduce what the guest sees.
+
+Report a first-ready-only trial as an upper bound with busy unobserved.
+The SI brackets include the interval in which the command reached the
+cartridge. They do not identify the exact wire sampling instant. For R,
+compare against its paired control when looking for a restarted timer.
+A busy reply after the probe can also reflect the second write itself.
+The two readbacks just after ready and the extra readbacks after a 12 ms
+quiet interval help distinguish an unchanged target, a committed second
+write, and a write that becomes visible later within the observed interval.
+To test persistence across reset or power loss, use a disposable save
+with an independent before dump. Trigger the interruption externally
+from the captured first WRITE and record its timing relative to the stop
+bit. Dump the cart after reboot before running any write tests again.
+Compare against uninterrupted controls and repeat before and after the
+ready edge. An interrupted Accu64 run may have no report and may leave
+the test payload on the cartridge.
+
 ## Cartridge EEPROM write timing
 
 ID 585 is an on-demand Joybus channel 4 test. It probes EEPROM
-identity and reserves eight private blocks `0x30–0x37`. The two
-neighboring blocks must contain the dedicated fixture markers
-`ACCU64-E` and `EPROM-01` before the guest issues any writes.
-The guest backs up all eight blocks, checks both markers, verifies
-each study payload, and restores and rereads the original data.
+identity, backs up blocks `0x30–0x37`, and snapshots the two neighboring
+blocks as guards. It verifies each study payload, restores and rereads
+the original data, and checks that the guards still match.
 The same cleanup path attempts restoration after a guarded fault.
 
 For a flashcart, build a fresh cartridge with
-`N64_ROM_SAVETYPE=eeprom4k`. Use
-`python3 tools/eeprom_fixture.py ACC64EE.eep` to create an isolated
-512-byte image and assign it to the test cartridge's save slot.
-Select `RUN 585`. The row is intentionally skipped during ALL and
-FAST. The hardware capture reads back the complete named save
+`N64_ROM_SAVETYPE=eeprom4k` and select `RUN 585`. An ordinary save
+works as-is. To reproduce the historical fixture, use
+`python3 tools/eeprom_fixture.py ACC64EE.eep` to create its 512-byte image.
+The row is on demand because a reset or power loss before restoration
+can leave the test payload behind.
+The hardware capture reads back the complete named save
 after reboot. The X7's timing is recorded as a distinct backend
 from a cartridge with a retail EEPROM device.
 
@@ -1243,8 +1379,10 @@ unresolved.
 
 Eight paced writes send two copies of a synthetic four-block
 payload. They wait 12 ms in cached code after each write reply,
-including the final quiet interval, and separately record the
-first issue, final write IRQ and final status. The controller
+including the final quiet interval. The next write checks STATUS and
+waits for ready if the chip is still busy. The export records each
+boundary's status bytes, each write reply and the end of each 12 ms wait.
+The controller
 receipts motivate the schedule. The guest uses only authored
 blocks and packets. The score checks replies, readback and
 restoration, with timing spans retained for the identified

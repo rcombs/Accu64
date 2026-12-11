@@ -77,15 +77,72 @@ use `--x`, `--y`, `--dx`, and `--dy` to describe the grid. For video, use the
 [video decoder](#video-decoding).
 For a debugger dump, see the [RDRAM export layout](#rdram-export).
 
-In the main suite, **C-right** cycles from results through the shared-hue grid, binary grid,
+In the main suite and [cartridge swap mode](si.md#cartridge-swap-mode),
+**C-right** cycles from results through the shared-hue grid, binary grid,
 and Data Matrix, then back to results. The main suite summary also exports
 through all three views. On detail exports, the D-pad left and right step
-through the displayed page ranges.
-
+through the displayed page ranges. In cartridge-swap mode, the optical views
+and the RDRAM export include the result pages, cartridge header, and retained
+trace pages. Successful paced runs report elapsed Count in ID 585.
+Cartridge-backed text reporting is suspended in this mode.
 Image decoding returns a JSON array when a grid screenshot contains
 multiple pages, and the usual JSON object for a single page. When
 specifying scaled or cropped geometry, give the coordinates and cell
 pitch of any visible grid on the screen.
+
+The cartridge header page uses magic `CH64` with the same 14-byte header
+and CRC-32 as result pages. Its count is 64 bytes for a valid N64 ROM header
+or zero when the read failed. The decoder returns a `cartridge` object
+with the ROM title, product and region codes, revision, and hexadecimal
+CRC1 and CRC2. An unreadable header decodes to `"cartridge": null`.
+The page follows the result pages and precedes the trace pages.
+
+EEPROM trace pages use magic `EE64` with the same 14-byte header and
+CRC-32 as result pages. The header count is the number of big-endian
+32-bit words. The first three words are trace type, test ID, and
+advertised capacity in 8-byte blocks. `tools/decode.py` decodes the trace types:
+
+- Type 0 records a readiness trial, requested gap, shape, acknowledgement,
+  poll counts, raw status replies, signed bounds relative to the write
+  RD64B IRQ, and four SI anchors. Busy and ready each have presence bits.
+  The lower bound is absent when no busy sample was taken. Test 585 can use
+  the last 16 words of the page for two blocks of restoration data. The first
+  of those words packs the attempt above the first block address byte. It is
+  followed by the validity flags, step codes, and masks from type 3, then
+  the two block records. They decode into the readiness record's
+  `restoration` field.
+- Type 1 records a during-busy command. It includes the initial write
+  acknowledgement, opcode, pre-probe status, raw receive flags and bytes,
+  post-probe status replies and poll counts, and SI brackets. New records
+  also identify the matched control, target block, and requested delay.
+- Type 2 records the two target blocks and their original and intended
+  words, with validity bits for each readback after ready and after the
+  quiet interval. New records also identify the control and include each
+  readback's raw receive flags, bytes, and SI timestamps.
+- Type 3 records test 585 restoration for blocks `0x2F–0x38`, including
+  both neighboring guards. Standalone records use two pages per attempt
+  when there are too few readiness pages. Each block has
+  its backed-up value and final readback. The eight written blocks also
+  have their paced readback, restoration step, and dirty state before and
+  after the attempt. Missing readbacks decode to null. A cleanup retry
+  keeps both attempts.
+- Type 4 records the first divergence, each block in a traced bulk
+  writeback, or a read-only address-boundary probe. It includes the
+  operation order, both receive prefills and replies, PIF flags, and the
+  intended WRITE data and raw ACK when applicable.
+- Type 5 holds consecutive 8-byte blocks from the read-only save capture.
+  Reconstruct the save by sorting these pages by `start_block` within
+  one generation and concatenating the hex-decoded `blocks`. Check
+  that the ranges cover every block up to `capacity_blocks`.
+- Type 6 records the paced write series, including write order, raw
+  STATUS at the 12 ms boundaries, ACKs and wait end times.
+
+SI anchors are pairs of Count offsets from the start of the trial.
+Each pair gives the earliest and latest tick observed for that event.
+Outside swap mode, ID 585 emits restoration and paced-series pages, and
+IDs 596 and 597 emit their probe and control pages, as hexadecimal words
+in `EEPTRACE` text records. Failed EEPROM runs also emit their first
+divergence when one was recorded.
 
 Send `LIST` over USB to find the test ID and its `ONDEMAND` marker.
 For a probe with a binary capture, send `RUN <id>` followed by
@@ -184,7 +241,8 @@ reason for each row.
 The shared-hue grid carries up to 2,400 bytes per screen and the binary grid
 carries up to 1,200 bytes. Packets occupy only the bytes through their CRC,
 plus a two-byte directory entry each. A screen can carry up to 14 full suite
-pages in shared hue or seven in binary. Each packet has its own CRC, so the decoder
+pages in shared hue or seven in binary. Short result, cartridge, and trace
+packets let more EEPROM pages fit. Each packet has its own CRC so the decoder
 can still recover intact packets from a screen with localized damage.
 
 The packed grids use four 300×48 data bands at (10, 24), spaced 52 pixels

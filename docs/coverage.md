@@ -55,6 +55,8 @@ until it has been run under those conditions.
 | 585 | [Cartridge EEPROM write timing](si.md#cartridge-eeprom-write-timing) | Isolated EEPROM scratch, paired write-reply gaps and packet shapes, readiness bounds, 12 ms pacing, and verified restoration |
 | 586–587 | [SI completion during CPU polling](si.md#si-completion-during-cpu-polling) | Matched bounded waits for an SI callback, with a NOP or a Count read in the polling loop |
 | 588–590 | [Default cartridge EEPROM observations](si.md#default-cartridge-eeprom-observations) | EEPROM capacity, single-block read timing, and verified writeback of the original block |
+| 591–595 | [Cartridge EEPROM bulk timing](si.md#cartridge-eeprom-bulk-timing) | On-demand 512-byte read and independent 8-, 16-, 32-, and 512-byte writeback measurements |
+| 596–597 | [Cartridge EEPROM busy probes](si.md#capture-a-retail-eeprom-run) | Raw READ and second WRITE, paired controls, surrounding status timing, and verified restoration |
 | 600 | IPL3 compressed-loading prerequisite | PI RDRAM address readback during a cartridge DMA launched with a KSEG0 destination |
 | 601–610 | [Cartridge ROM header](boot.md#cartridge-rom-header-observations) | Title, product code, region, revision, CRC1, and CRC2 from the boot cartridge |
 | 699 | [Paired FR modes for COP1 packing](cpu.md#paired-fr-modes-for-cop1-packing) | Identical hot packing kernels under FR=0 and FR=1, signed dependency and operand contrasts, packed words and COP1 state restoration |
