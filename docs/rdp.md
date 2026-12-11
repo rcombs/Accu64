@@ -4957,6 +4957,39 @@ console packet adds the same-mode signed residuals and transient
 surface comparisons. See the [cold console results](qualification/graphics-scheduling.md#textured-draw-z-modes-at-matched-current).
 
 
+
+#### Within-draw surface publication
+
+`RUN 1477 00000004` runs the RWP1 publication scope. It reuses
+the 208×52 textured 0F geometry, tile, gradient values and mode
+`EF882C3F 00442478` from the Z-mode test. The CPU offers the first
+eight draw groups at the original upper-list address with SP halted.
+A FullSync occupies the last padded qword. Two isolated controls keep
+only the second or third draw group, replacing the other groups
+with equal-size NOPs. This preserves the draw's command address and
+the final END while making its initial clear and rendered values distinct.
+
+At rows 10, 22 and 59, column 40, uncached halfword reads retain
+separate depth and color bounds. Each sweep has forward, reverse and
+no-surface-read visits, run in reciprocal order with visible and closed
+H_START. Each sample retains CURRENT, PIPE_BUSY and raw MI on both
+sides of the reads. At exact START+640 and START+800, with PIPE_BUSY
+set and MI.DP clear, the early row can show the next depth while both
+later rows still show older data. The isolated draws also distinguish
+written and untouched color at their respective cuts. The decoder
+reports command-fetch and surface-write brackets separately, along
+with terminal CURRENT, raw DP, ACK and observer timing contrasts.
+
+```sh
+# USB commands on accu64.z64: RUN 1477 00000004, then RAW 1477
+python3 -B tools/check_rdp_row_publication.py report.bin --check --json decoded.json
+python3 -B tools/scope_mailbox.py select accu64.z64 publication.z64 1477 00000004
+```
+
+The same decoder accepts a cold scope mailbox's extracted raw
+packet. See the [cold console results](qualification/graphics-scheduling.md#within-draw-surface-publication).
+
+
 ### Incremental RSP END offers under scanout
 
 ID 1433 runs a synthetic RSP producer

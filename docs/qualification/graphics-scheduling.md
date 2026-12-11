@@ -4434,3 +4434,43 @@ The ROMs, ELF, USB frames, signed comparisons and source bundle are
 retained under
 `Accu64Validation/runs/836d9d35389782e60c5218e8a3f3c7cb3b8fc0514d11bc0eafea5bfc68a51980`.
 [Fixture and decoder](../rdp.md#empty-end-before-the-first-data-qword)
+
+## Within-draw surface publication
+
+Two independent direct SummerCart64 cold boots on an NTSC N64 with an
+Expansion Pak completed all 36 RWP1 visits. The configured cartridge
+has SHA-256 `bbdd93e8c268c7e9edbaae759160ef53eed2dee621f69880868d4becadf1e59e`.
+The raw packet SHA-256 values are
+`4f34711d12b4590093c2849e2506f4fa7c1b64ba40a5f89397eff7a607280113`
+and `622a28f84528738502491aa953ded81c0c424b9a947de4a014ae02d72969c486`.
+
+Each boot had all 32 relevant exact CURRENT cuts with surface reads.
+With PIPE_BUSY set and raw MI.DP clear, the eight-draw list showed
+row 10 at `3800` and rows 22 and 59 at `3900` at START+640. At
+START+800 those rows showed `3700 / 3800 / 3800`. In the isolated
+draws, row 10 published the corresponding depth and color `b801`
+while the later rows still showed clear depth `fffc` and color `296b`.
+The one-draw depth-write brackets put row 22 after row 10 by
+9,186–12,904 Count and row 59 after row 10 by 40,067–51,182 Count
+across both scanout states and read orders. These are CPU observations
+of publication and bracket command fetch separately.
+
+In the eight-draw busy interval, adding the uncached surface reads
+raised raw-DP time by 21,924–23,783 Count with H_START closed and
+29,793–33,740 Count with scanout visible. The two read orders and the
+no-surface-read controls share the same final images. The packet
+retains the individual Count, CURRENT, STATUS and raw MI brackets and
+the final render hashes, guard and ACK witnesses.
+
+The historical candidates both match 182 of the 192 cuts against the
+union of the original console observations. At the other ten cuts
+both differ by the same `0x100` on row 10. The supplied Z-mode
+receipts and their original console packets are preserved alongside
+the new scope. The mailbox replays used rebuilt ares and Mupen
+publication candidates. They completed 36 visits each and observed no
+matched partial-write cuts. The native receipts record their separate
+build identities and timing observations.
+
+The raw packets, ROM, ELF, decoded comparisons and source bundle are
+retained in the Accu64 validation archive under
+`47dcbe3dd1a0148ed303d6e171cf6b0e8c7adc4d0d3dd783e7cb286f3a8b804a`.
