@@ -286,10 +286,12 @@ running. The pages start 16 bytes into the object and use a 200-byte stride.
 Libdragon sends the report through supported cartridge USB transports and
 detected ISViewer-compatible debug outputs. The splash screen emits
 `ACCU64/1 STARTUP Accu64 Git <hash>` or `ACCU64/1 STARTUP Accu64 CRC <crc>`.
-Any USB input packet during the five-second countdown cancels the automatic
-batch. You can send a command immediately, including `RUN <id>` to begin
-with one test. The first run publishes generation 1. A `REPORT` requested
-before any test runs returns pending results at generation 0.
+`PROGRESS ON` and `PROGRESS OFF` take effect during the five-second
+countdown and let the automatic batch proceed. Other USB input cancels
+the automatic batch and is handled by the menu. You can send a command
+immediately, including `RUN <id>` to begin with one test. The first run
+publishes generation 1. A `REPORT` requested before any test runs returns
+pending results at generation 0.
 
 For bidirectional cartridge USB, send these UNFLoader text commands.
 
@@ -297,12 +299,32 @@ For bidirectional cartridge USB, send these UNFLoader text commands.
 | --- | --- |
 | `LIST` | List test IDs and names. |
 | `REPORT` | Send the current report again. |
+| `PROGRESS ON` / `PROGRESS OFF` | Enable or disable live USB progress messages. Off at boot. |
 | `ALL` / `FAST` | Rerun the automatic batch with the selected [mode label](contention.md#full-and-fast-modes). |
 | `SHUFFLE <seed>` | Rerun the full batch in a reproducible shuffled order. |
 | `SHUFFLE OVERLAYS <seed>` | Shuffle the overlays and the tests within each overlay. Run each overlay as a block. |
 | `SHOW <id>` | Open the detail view for a test. |
 | `RUN <id>` | Rerun a test and publish the updated report. |
 | `RUN <id> <hex address>` | Run one address from an [open-bus read probe or RDRAM register sweep](memory-map.md#run-the-manual-probes). |
+
+To diagnose a cold-suite stall, send `PROGRESS ON` after the `STARTUP` line
+and before the countdown ends. The ROM acknowledges with
+`ACCU64/1 PROGRESS ON`. The setting persists until you change it or reboot.
+Progress records use the prefix `ACCU64/1 PROGRESS` and are sent as the
+work happens:
+
+| Record after the prefix | Meaning |
+| --- | --- |
+| `STARTUP PREPARE <generation>` | The cold-suite startup teardown is about to begin. |
+| `SUITE BEGIN <generation>` / `SUITE END <generation>` | The test loop starts or returns. |
+| `TEST BEGIN <id>` / `TEST END <id>` | A dispatched test starts or returns. Rows skipped by the batch scheduler emit neither record. |
+| `EXPORT BEGIN <generation>` / `EXPORT END <generation>` | RDRAM report publication starts or returns. |
+| `EXPORT PAGE <page>` | The one-based page about to be serialized. |
+| `REPORT BEGIN <generation>` / `REPORT END <generation>` | USB text report output starts or returns. |
+
+Progress is independent of the machine-readable result rows. The USB
+transfers between tests can shift timing or affect hardware state, so
+leave progress off for timing qualification.
 
 A batch begins with `ACCU64/1 BEGIN <generation> <count>` and ends with
 `ACCU64/1 END <generation>`. Each record uses the prefix `ACCU64/1`, followed
