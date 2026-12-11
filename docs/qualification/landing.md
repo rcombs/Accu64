@@ -5111,3 +5111,19 @@ in the #1477 overlay retain their original bytes and linked addresses.
 Host checks ran 111 tests with three skips.
 
 [Physical aperture and native comparisons](graphics-scheduling.md#within-draw-surface-publication)
+
+## Uncached halfword and word return during raster work
+
+The unconfigured scored ROM displays `a9db3de` and has SHA-256
+`6ec223115c6894b6f75096b3a6b41d344239a05cd10f3accff55483f64e0ceac`.
+It uses pinned libdragon `e356bf3f56f7` and an empty exclusion list.
+On the direct SummerCart64 NTSC Expansion Pak setup with four neutral
+ports and the isolated 4 Kbit EEPROM seed, cold Default and warm
+`ALL` each passed 1,082 rows with zero changed verdicts or unexpected
+skips. Two separate cold RWL1 boots passed 96 visits each.
+
+The previous 39 second-yield overlay functions retain their linked
+addresses and bytes. The three timed bodies each fit one 32-byte
+I-cache line. Host checks ran 111 tests with three skips.
+
+[Raw apertures and signed timings](graphics-scheduling.md#uncached-halfword-and-word-return-during-raster-work)
