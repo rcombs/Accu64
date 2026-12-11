@@ -2,8 +2,14 @@
 
 ## Read the screen
 
-A full run shows a four-second summary, followed by rotating three-second
-result pages. Startup observations retain the original boot snapshot on reruns.
+A full run shows a four-second summary, then displays each packed multicolor
+grid for about ten video fields. Each grid holds up to 14 report pages,
+or 140 test rows. At the end of the grid pass, the auto-pager switches to
+the text list and advances every three seconds. Press **B** to pause on
+the text list or restart the multicolor pass from page 1.
+**D-left/D-right** steps through the current view manually and pauses the
+auto-pager. Startup observations retain the original boot snapshot on reruns.
+
 The splash and summary header show the ROM build identifier. The summary
 counts exact matches, in-range timings, expected faults, and recorded
 observations as passes.
@@ -65,10 +71,21 @@ python3 tools/decode.py photograph.jpg --datamatrix
 python3 tools/decode.py report.bin --ram-block
 ```
 
-Capture one image per result page from the same generation. For a
-cropped or scaled screenshot, use `--x`, `--y`, `--dx`, and `--dy` to
-describe the grid. For video, use the [video decoder](#video-decoding).
+Capture each export screen from the same generation. The decoder detects
+packed grid geometry from the screen. For a cropped or scaled legacy grid,
+use `--x`, `--y`, `--dx`, and `--dy` to describe the grid. For video, use the
+[video decoder](#video-decoding).
 For a debugger dump, see the [RDRAM export layout](#rdram-export).
+
+In the main suite, **C-right** cycles from results through the shared-hue grid, binary grid,
+and Data Matrix, then back to results. The main suite summary also exports
+through all three views. On detail exports, the D-pad left and right step
+through the displayed page ranges.
+
+Image decoding returns a JSON array when a grid screenshot contains
+multiple pages, and the usual JSON object for a single page. When
+specifying scaled or cropped geometry, give the coordinates and cell
+pitch of any visible grid on the screen.
 
 Send `LIST` over USB to find the test ID and its `ONDEMAND` marker.
 For a probe with a binary capture, send `RUN <id>` followed by
@@ -142,7 +159,8 @@ build-time or runtime reason.
 Reason `0x01000000` marks a startup fixture unavailable on the selected
 loader, RDRAM calibration path or video region.
 
-The optical region starts at (10, 178) in the 320×240 framebuffer. It consists
+The legacy optical region on ordinary main suite screens starts at (10, 178)
+in the 320×240 framebuffer. It consists
 of 100×16 cells of 3×3 pixels. Read left to right from the top row, most
 significant bit first. A light cell encodes 1. Use the checksum to reject
 motion, incomplete video fields, or incorrect crop. Later pages have the same
@@ -161,10 +179,50 @@ the sum of the counts. The optical packet combines all skip categories in its
 skip count. The individual result pages and RDRAM export retain the skip
 reason for each row.
 
+## Packed optical grids
+
+The shared-hue grid carries up to 2,400 bytes per screen and the binary grid
+carries up to 1,200 bytes. Packets occupy only the bytes through their CRC,
+plus a two-byte directory entry each. A screen can carry up to 14 full suite
+pages in shared hue or seven in binary. Each packet has its own CRC, so the decoder
+can still recover intact packets from a screen with localized damage.
+
+The packed grids use four 300×48 data bands at (10, 24), spaced 52 pixels
+apart, with white borders. Read from left to right, top to bottom, band by
+band. Binary uses 3×2 cells, with the most significant bit first. Shared hue
+uses 6×2 cells. Each cell carries a nibble with the low two bits selecting
+the hue, bit 2 the brightness of its left half, and bit 3 the brightness of
+its right half. The all-zero nibble is black in the current hue format.
+The high nibble of each byte comes first.
+The data palette uses lesbian orange, bisexual pink and purple, and trans
+blue, with adjusted brightness levels for decoding.
+
+The 16-bit black-and-white header starts at (10, 16) with 6×6 cells, most
+significant bit first. Its fields are a four-bit prefix (`0x8` for the
+default grouped hue mapping, `0x9` for the original grouped hue
+mapping, `0xa` for binary and early hue screens, or `0xb` for earlier
+hue screens with black zeroes), a mode bit
+(1 for hue), a five-bit packet count, and a six-bit CRC (polynomial
+`x⁶ + x + 1`, zero initial remainder). The current hue swatches form trans,
+bisexual, and lesbian groups at x=133, 184, and 249, all at y=16. Each
+swatch measures 13×6 with a horizontal pitch of 14 pixels within its group.
+Counting the eight data colors by their hue and brightness bits, the
+groups are `[7, 5, white]`, `[1, 6, 2, 3]`, and `[0, 4, 5, 1]`. The black
+header cells calibrate the all-zero hue symbol. The white swatch is outside
+the data alphabet. In earlier formats, swatches begin at (133, 16) in
+data order. They measure 8×6 at a pitch of 9 for `0xb` and 16×6 at a pitch
+of 21 for `0xa`. The payload starts with one big-endian 16-bit offset per
+packet, measured from the start of the first band.
+
+The default keeps zero black, retires the dark-purple/dark-purple pair,
+and draws symbol 2 with the orange/orange pair. Build with
+`make ACCU64_HUE_PURPLE=0` to compare the original grouped mapping.
+Both formats use the same calibration swatches and page capacity.
+
 ## Photograph mode
 
-C-right toggles between the ordinary view and a header plus a Data Matrix
-ECC200 symbol and pauses page rotation. The summary has its own symbol.
+Data Matrix displays one packet per screen. Entering the export cycle
+pauses main suite page rotation. The summary has its own symbol.
 Keep the whole code and its white border in frame, with the display in
 focus and free of glare.
 
@@ -198,8 +256,9 @@ of physical displays have not yet been qualified.
 ## Video decoding
 
 `tools/decode_video.py` requires `ffmpeg` and `ffprobe` on PATH; no Python
-packages are needed. It streams grayscale frames without saving images and
-samples once per second by default. Record a full page rotation. Use a higher
+packages are needed. It streams frames without saving images and samples
+once per second by default. Record every export screen or a full rotation
+of the legacy results view. Use a higher
 `--fps` for faster manual navigation or captures with damaged/transitional frames.
 
 ```sh
@@ -207,8 +266,31 @@ python3 tools/decode_video.py capture.mp4 -o results.json
 python3 tools/decode_video.py capture.mp4 --fps 5 -o results.json
 ```
 
-Automatic detection uses the grid's white rectangular border in the lower half
-of the video. Keep that border visible. For unusual layouts, pass the first
+For a short multicolor auto-pager recording, sample at the capture's frame
+rate and combine repeated frames with `--recover`.
+
+```sh
+python3 tools/decode_video.py capture.mp4 --fps 50 --recover -o results.json
+```
+
+Recovery votes on symbols across adjacent samples of the same packed screen.
+For upscaled multicolor grids it also tries a wider horizontal sample
+inside each half-cell to average out fine column artifacts.
+If some packets still fail, it samples each half-cell's edges separately
+and estimates color bleed using the adjacent half-cells.
+If a grid is still incomplete, it can try averaging two frames with
+opposing brightness patterns. A strong periodic signal in their difference
+can also supply an alternate color estimate, calibrated against the
+checksummed portions of that grid and checked against the transmitted CRC.
+For multicolor packets, it can also try a bounded set of alternate symbols
+from those frames and use repeated fields within the report to repair
+ambiguous symbols. Recovered pages must pass the transmitted packet CRC32.
+The decoder needs only the video. Pages can still be missing when too little
+of a screen is readable. Legacy grids and individual frames are decoded as
+usual.
+
+Automatic detection uses the grids' white rectangular borders. Keep the
+borders and the packed-grid calibration header visible. For unusual legacy layouts, pass the first
 data cell's top-left edge and horizontal and vertical cell pitches in video
 pixels. An unscaled 320×240 framebuffer uses the following geometry.
 
