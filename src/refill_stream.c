@@ -489,6 +489,12 @@ enum {
     RR_COLD_GAPS = sizeof rr_work / sizeof *rr_work - 1,
     RR_CASES = RR_LAYOUTS * RR_REFRESH_MODES * RR_PHASES * (RR_COLD_GAPS + 1),
 };
+/* Indices into rr_work. Keep the resident control at every launch age. */
+static const uint8_t rr_default_gaps[RR_PHASES] = {
+    (1u << 0) | (1u << 1) | (1u << 4) | (1u << RR_COLD_GAPS), /* 384: 0, 12, 36 */
+    (1u << 3) | (1u << 4) | (1u << 5) | (1u << RR_COLD_GAPS), /* 1712: 33, 36, 72 */
+    (1u << 1) | (1u << 2) | (1u << 5) | (1u << RR_COLD_GAPS), /* 1832: 12, 30, 72 */
+};
 struct rr_bracket { uint32_t lo, hi; };
 struct rr_edge { struct rr_bracket count; uint32_t word; };
 struct rr_plan {
@@ -635,7 +641,7 @@ static RR_AFTER unsigned rr_score(const volatile struct rr_row *rows, bool calib
     unsigned failed = 0;
     for (unsigned i = 0; i < CASES_PER_MODE; ++i) {
         const volatile struct rr_row *const live = &rows[i], *const paused = &rows[i + CASES_PER_MODE];
-        if (live->failed || paused->failed)
+        if (!live->sequence || !paused->sequence || live->failed || paused->failed)
             continue;
         const volatile struct rr_sample *const a = &live->sample, *const b = &paused->sample;
         const uint32_t a_lo = a->line[0].lo - a->edge.count.hi, a_hi = a->line[0].lo - a->edge.count.lo;
@@ -665,7 +671,7 @@ static RR_AFTER unsigned rr_score(const volatile struct rr_row *rows, bool calib
     return failed;
 }
 
-static RR_AFTER void rr_scope(struct accu_result *result, const uint32_t *arena)
+static RR_AFTER void rr_scope(struct accu_result *result, const uint32_t *arena, unsigned id)
 {
     struct rr_packet *const packet = (void *)ACCU_SCRATCH(probe_packet);
     memset(packet, 0, sizeof *packet);
@@ -717,8 +723,13 @@ static RR_AFTER void rr_scope(struct accu_result *result, const uint32_t *arena)
         for (unsigned visit = 0; visit < VISITS; ++visit) {
             for (unsigned step = 0; step < RR_CASES; ++step) {
                 const unsigned index = visit ? RR_CASES - 1 - step : step;
+                const unsigned gap = index % (RR_COLD_GAPS + 1);
+                const unsigned phase = index / (RR_COLD_GAPS + 1) % RR_PHASES;
+                if (id == ACCU_REFILL_REFRESH && !(rr_default_gaps[phase] & (1u << gap)))
+                    continue;
                 volatile struct rr_row *const r = &p->rows[visit][index];
-                r->failed = rr_measure(r, arena, ++p->completed, index, calibrated);
+                r->failed = rr_measure(r, arena, visit * RR_CASES + step + 1, index, calibrated);
+                ++p->completed;
                 p->failure |= r->failed;
             }
             p->failure |= rr_score(p->rows[visit], calibrated);
@@ -737,28 +748,36 @@ static RR_AFTER void rr_scope(struct accu_result *result, const uint32_t *arena)
         p->failure |= RR_BAD_PAYLOAD;
     p->ready = 1;
     fence();
-    accu_probe_capture(ID, packet, sizeof *packet);
+    accu_probe_capture(id, packet, sizeof *packet);
     if (calibrated || p->failure)
         accu_exact(result, p->failure, 0);
     else
         accu_observe(result, p->completed);
 }
 
-static void test(struct accu_result *result)
+static __attribute__((always_inline)) inline const uint32_t *claim_refill(struct accu_result *result)
 {
     const uint32_t *const reserved = accu_expansion_workspace(BASE - PRIME_DISTANCE,
                                                                PRIME_DISTANCE + BYTES + GUARD_WORDS * 4);
     if (!reserved) {
         accu_skip(result, ACCU_SKIP_EXPANSION);
-        return;
+        return NULL;
     }
     if (!accu_probe_claim_ai_video(result))
-        return;
+        return NULL;
     C0_WRITE_STATUS(C0_STATUS() & ~1u);
     previous_handler = register_exception_handler(on_fault);
     accu_on_cleanup(restore_devices);
+    return reserved;
+}
+
+static void test(struct accu_result *result)
+{
+    const uint32_t *const reserved = claim_refill(result);
+    if (!reserved)
+        return;
     if (accu_memory_map_argument() == ACCU_REFILL_REFRESH_SCOPE) {
-        rr_scope(result, reserved + PRIME_DISTANCE / 4);
+        rr_scope(result, reserved + PRIME_DISTANCE / 4, ID);
         return;
     }
     struct refill_report *const packet = (void *)ACCU_SCRATCH(probe_packet);
@@ -802,7 +821,15 @@ static void test(struct accu_result *result)
     }
 }
 
+static RR_AFTER void refresh_test(struct accu_result *result)
+{
+    const uint32_t *const reserved = claim_refill(result);
+    if (reserved)
+        rr_scope(result, reserved + PRIME_DISTANCE / 4, ACCU_REFILL_REFRESH);
+}
+
 ACCU_TEST_TABLE(accu_refill_stream_tests) = {
     ACCU_EXPANSION_TEST(ID, "cpu.refill-stream", test),
+    ACCU_EXPANSION_TEST(ACCU_REFILL_REFRESH, "cpu.refill-refresh-edge", refresh_test),
     {0},
 };

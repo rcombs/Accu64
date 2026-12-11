@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Decode the #1505 short four-word refill aperture across a refresh edge."""
+"""Decode four-word refills across a refresh edge (#1505, #1527)."""
 
 import argparse
 import json
@@ -57,11 +57,11 @@ def paired(rows):
 def decode(raw):
     row_end = HEADER.size + VISITS * CASES * ROW.size
     if len(raw) not in (row_end, row_end + STATE.size):
-        raise ValueError("Unexpected #1505 refresh packet size")
+        raise ValueError("Unexpected refill refresh packet size")
     h = HEADER.unpack_from(raw)
     if (h[0] != 0x52524631 or h[1] not in (1, 2, 3) or h[2] != 1
             or (h[1] == 3) != (len(raw) == row_end + STATE.size)):
-        raise ValueError("Unexpected #1505 refresh packet identity")
+        raise ValueError("Unexpected refill refresh packet identity")
     report = dict(zip(("completed", "failure", "tv", "memory", "code"), h[3:8], strict=True))
     report["version"] = h[1]
     report["planned_bank_per_visit"] = [0, 1] if h[1] >= 2 else None
@@ -101,7 +101,7 @@ def decode(raw):
                 arm["bank_change_bracket"] = [pre["count"][0], post["count"][1]]
         rows.append(arm)
     if report["completed"] != len(rows):
-        raise ValueError("Invalid #1505 refresh progress count")
+        raise ValueError("Invalid refill refresh progress count")
     report["arms"] = rows
     report["pairs"] = list(paired(rows))
     return report
