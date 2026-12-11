@@ -4347,6 +4347,60 @@ python3 -B tools/scope_mailbox.py select accu64.z64 wide-imem-source-phase.z64 1
 python3 -B tools/check_rsp_wide_single.py relocated.bin --check --reference original.bin
 ```
 
+### Queued AI and wide IMEM DMA at one cached refill
+
+`RUN 1434 00000028` selects WIA1 on NTSC with an Expansion Pak.
+It uses the original 3,968-byte RSP-issued wide IMEM read, with
+source `0x270330` and IMEM destination `0x1080`. The SP-off arm
+executes the same resident program with its RD_LEN replaced by a
+NOP. The cached LW always targets `0x276a40` with a clean victim
+at `0x570a40`. The sampler primes and checks both cache tags
+inside a fixed warmed scratch image.
+
+The matrix crosses SP live or dry with an empty or a two-entry
+silent AI FIFO. AI stays enabled with standard DACRATE 1520.
+The CPU offers both descriptors at a selected lead before the
+fixed demand gate, or just after closing the aperture in the
+delayed-offer control. Empty arms execute the corresponding
+address stores with no length offer. The active 512-byte PCM
+descriptor starts at `0x275800` or `0x276800`, on different or
+the same 2 KiB page as the demand, respectively. The queued
+256-byte descriptor stays at `0x275000`. The ROM checks all
+buffer and delimiter words.
+These are physical address and page placements.
+
+The sampler aligns to halfline 192 with H_START closed and
+V_START empty, then stops VI before the measured releases.
+It records SP release and each AI_LEN offer separately, then
+measures one dependent LW and its return. The other visits
+use that same slot for exactly one AI_LEN, SP_STATUS or
+SP_DRAM_ADDR read. The ROM checks BUSY and the interior cursor
+in their independent SP visits. The packet carries the
+initial and later AI_LEN, AI_STATUS and raw MI, the RSP
+completion Cause bracket, terminal SP counters, interrupt
+acknowledgement and untouched backing witnesses.
+
+Each physical address and device arm runs at planned AI leads
+384, 2,560, 2,624, 2,688, 2,752, 2,816 and 2,944 Count,
+plus the delayed-offer control. The visits reverse order.
+The finer apertures sample the first post-prefill LEN change
+seen in the standard-rate scout.
+
+The decoder keeps absolute Count bands separate from paired
+contrasts. The interaction is all-three minus CPU+AI minus
+CPU+SP plus CPU-only. It labels Count and prior-release/offer
+opening intersections and the independently matched register
+taps. AI_LEN change establishes progression in the separate
+tap visits, with its own read aperture.
+
+```sh
+# USB commands on accu64.z64: RUN 1434 00000028, then RAW 1434
+python3 -B tools/scope_mailbox.py select accu64.z64 ai-sp-refill.z64 1434 00000028
+python3 -B tools/check_rsp_wide_arbiter.py capture.bin --check --reference other-boot.bin
+```
+
+[Console qualification](qualification/graphics-scheduling.md#queued-ai-and-wide-imem-dma-at-one-cached-refill)
+
 ## Graphics RSP yields with a live list wrap
 
 ID 1145 uses the #381 graphics and audio scalar workloads, two
