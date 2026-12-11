@@ -2,6 +2,39 @@
 
 [Qualification overview](../qualification.md) · [Test documentation](../development.md)
 
+## Packed optical reports and USB progress
+
+The scored candidate displays `ad68df7` and has SHA-256
+`fb46269635935b211a9d96d335508f9cdcfd2a20e8350027ec4e51ffb4da9b7b`.
+It was rebased onto `be50605` and built with libdragon `e356bf3f56f7`
+and an empty build-time exclusion list. The original NTSC N64 used an
+Expansion Pak, direct SummerCart64 boot, four neutral controllers with
+the approved receiver at 900 cycles, and an isolated 4 Kbit EEPROM seed.
+The prepared main ROM has SHA-256
+`ec6d15ee69f5093fe5f4900a27a8fa1fbb1c18c2d1e12ef56a6f3ca5ac093937`.
+
+Cold startup and same-boot warm `ALL` each completed 1,082 rows with
+413 exact matches, 145 timings in range, 300 observations, one expected
+fault, and 223 expected skips. Both batches had zero failures and zero
+unexpected skips, so the gate skipped booting main. At #1025, the
+separated-minus-independent upper bound in the previously affected
+tight-poll arm was 34 Count cold and 33 Count warm against the existing
+96-Count limit. A separate pre-rebase control moved only the trial table
+away from the stack's data-cache indices. It narrowed the two affected
+windows from 101 and 85 Count to 34 and 33 Count using the original
+polling instructions. The landed observer keeps its running timestamp
+and DMA flags in registers until polling finishes.
+
+All 120 host tests passed. The video decoder recovered and verified all
+108 pages from the archived capture. The warm USB framebuffer summary
+matched the batch counts, its packed hue screen matched all 140 rows on
+pages 43–56, and the `RUN 24` detail matched the timing row in generation
+3. The verifier checked the native pixels and the 2× screenshots.
+
+The validation archive under the candidate SHA-256 contains the exact
+tested ROM, the prepared main ROM, the complete reports, and the native
+and scaled framebuffers with their checksums.
+
 ## Fixed-scratch RDP opening timing
 
 The ROM built from `1c91783` on main `813c0e6` has SHA-256
