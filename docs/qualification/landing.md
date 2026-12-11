@@ -2,6 +2,52 @@
 
 [Qualification overview](../qualification.md) · [Test documentation](../development.md)
 
+## Default RDP ownership, SP BREAK and refresh checks
+
+The landing ROM displays `74849bd`, is based on `bd48f95` and has
+SHA-256 `176ef878fed5a2c064361178f6dec9957f3d6e66c9a8cf4c36d648f883d76f0c`.
+It uses libdragon `e356bf3f56f7` and an empty build-time exclusion list.
+Direct SummerCart64 boot used an original NTSC N64 with an Expansion Pak,
+four neutral controller ports and an isolated 4 Kbit EEPROM seed.
+
+Cold Default and same-boot warm `ALL` each completed 1,086 rows with
+417 exact matches, 145 timings in range, 300 observations, one expected
+fault and 223 expected skips. All verdicts agreed by ID, including
+#380, #1505 and all four additions. All 120 host tests passed.
+
+The first rebased ROM exposed a #380 construction miss at 8,010 Count
+cold and 8,009 warm against the 8,000-Count upper limit. Same-lease main
+controls passed. The arithmetic-only and aligned-writer trials also
+missed. Priming 16 cache lines before the timed run brought the first
+active arm to 7,495 Count in both final batches with the original
+writer and bounds. The first primed candidate passed #380 and reported
+#1505 short-refill timing bit `0x80` in warm `ALL`. The final revision
+uses independent entry points for #1505 and #1527. Both matched throughout
+the final gate with their existing timing bands. The validation archives
+retain the superseded receipts and the same-setup main comparisons.
+
+### Initial qualification before the rebase
+
+The candidate is based on `be50605` and uses libdragon `e356bf3f56f7`
+with an empty build-time exclusion list. The scored ROM SHA-256 is
+`0d6230fa57ff9724016d5d054f8a05e4797039ae274f90d8218e6428e4993e89`.
+An original NTSC N64 with an Expansion Pak booted it directly from
+SummerCart64 with four neutral controllers and an isolated 4 Kbit
+EEPROM seed.
+
+Cold startup and warm `ALL` each reported 1,086 rows. IDs 1163 and
+1525–1527 reported `MATCH` in both batches. All results agreed by ID,
+with zero failures or unexpected skips.
+
+A second cold boot, two warm `ALL` reruns and shuffles with seeds
+1, 3735928559 and 1 reproduced every verdict. Standalone runs of all
+four rows passed. The host decoders verified #1163's interrupt and
+paint chronology and the complete #1525–1527 packets, which contain
+8, 180 and 96 visits respectively. Host tests ran 111 cases with three
+skips. The validation archive is keyed by the scored ROM SHA-256.
+
+[Coverage and fixture details](../coverage.md)
+
 ## Packed optical reports and USB progress
 
 The scored candidate displays `ad68df7` and has SHA-256
