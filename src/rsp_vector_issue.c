@@ -420,10 +420,21 @@ report:
     accu_exact(result, p->failed, 0);
 }
 
+#include "rsp_vector_dma.inc"
+
+static RVD_TEXT(other_scope) void run_other_scope(struct accu_result *result)
+{
+    const unsigned scope = accu_memory_map_argument();
+    if (scope >= RVD_DEADLINES && scope < RVD_SCOPE_END)
+        run_vector_dma(result, scope);
+    else
+        accu_test_rsp_foreground(result);
+}
+
 RVI_TEXT(dispatch) void accu_rsp_foreground_dispatch(struct accu_result *result)
 {
     if (accu_memory_map_argument() == RVI_SCOPE)
         run_vector(result);
     else
-        accu_test_rsp_foreground(result);
+        run_other_scope(result);
 }

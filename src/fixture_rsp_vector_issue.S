@@ -18,7 +18,7 @@
     quad 0xe8000000, \vt, \off
     .endm
 
-    .balign 8
+    .balign 16
     .globl accu_rvi_save, accu_rvi_save_end
 accu_rvi_save:
     .irp v,0,1,2,3,4,5,6,7,8,9
