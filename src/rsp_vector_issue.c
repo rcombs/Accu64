@@ -308,12 +308,35 @@ static RVI_TEXT(measure) uint32_t measure(struct group *g, const struct output *
     }
     if (g->first_positive - g->last_negative > 128 || g->last_negative - g->first_positive > 24)
         flags |= BAD_EDGE;
-    /* The scalar body has 19 issued instructions per loop. At 3/4 Count
-       per RSP clock, 512 loops take about 7296 Count. Allow for launch,
-       branch and observer overhead without accepting a collapsed clock. */
-    if (g->kernel == SCALAR) {
-        const int segments = 1 + g->event;
-        if (g->first_positive < 6500 * segments || g->last_negative > 8500 * segments)
+    return flags;
+}
+
+/* Direct-boot edge centers in Count. Allow for the overlapping release
+   and one-shot read brackets. One extra RSP clock per iteration would
+   move either edge farther than its allowance. */
+static const uint16_t deadlines[KERNELS][EVENTS] RVI_DATA = {
+    [SCALAR] = {7700, 15390},
+    [VECTOR] = {7310, 14620},
+    [SCALAR_VECTOR] = {4630, 9250},
+    [VECTOR_SCALAR] = {4630, 9250},
+    [MAC_INDEPENDENT] = {7310, 14620},
+    [MAC_DEPENDENT] = {16535, 33055},
+    [LQV_IMMEDIATE] = {10775, 21535},
+    [LQV_SPACED] = {9230, 18460},
+    [LW_VECTOR] = {4630, 9250},
+    [VECTOR_LW] = {4630, 9250},
+    [ALU_SQV] = {7700, 15390},
+    [SQV_ALU] = {7700, 15390},
+};
+
+static RVI_TEXT(grade) uint32_t grade(const struct report *p)
+{
+    uint32_t flags = 0;
+    for (unsigned i = 0; i < p->count; ++i) {
+        const struct group *const g = &p->groups[i];
+        const int center = deadlines[g->kernel][g->event];
+        const int margin = g->event == SIG0 ? 96 : 128;
+        if (g->first_positive < center - margin || g->last_negative > center + margin)
             flags |= BAD_THROUGHPUT;
     }
     return flags;
@@ -391,6 +414,8 @@ restore:
         p->failed |= BAD_RESTORE;
     C0_WRITE_STATUS(status);
 report:
+    if (!p->failed)
+        p->failed = grade(p);
     accu_probe_capture(ACCU_RSP_FOREGROUND, p, offsetof(struct report, groups) + p->count * sizeof p->groups[0]);
     accu_exact(result, p->failed, 0);
 }

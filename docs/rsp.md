@@ -1906,9 +1906,9 @@ CPU compute checksum, terminal PC/STATUS and raw acknowledgement.
 The guest verifies all final vector lanes and accumulator slices,
 scalar and local-memory outputs, STOP/ACK and unchanged SP DMA
 registers. It verifies bounded transition brackets and compares the
-central and terminal intervals for consistent elapsed work. The scalar
-control also checks elapsed time against its 19-instruction loop. Timing
-between different kernels is retained as signed Count.
+central and terminal intervals for consistent elapsed work. Each edge
+must also intersect its console-qualified timing band. The report
+retains signed Count differences between kernels.
 
 ```sh
 python3 -B tools/check_rsp_vector_issue.py 1516.bin --check
