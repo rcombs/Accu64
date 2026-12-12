@@ -924,6 +924,53 @@ native manifests and capture inputs are archived at
 `Accu64Validation/runs/b012c8d2e48b430a305ce36891e7650590d7d3ef62ce126c19a0a89063e59d5a/`.
 [Fixture and decoder](../memory-map.md#manual-rdram-current-and-bit-survival)
 
+### Single-load widths under manual RDRAM current
+
+Two direct NTSC SummerCart64 cold boots on the Expansion Pak completed
+all 640 visits per boot. The scoped ROM SHA-256 is
+`ac8251edd70510590bc82d1a07604dc0c4e6beb71d5916d94ea784a613c99338`.
+The single load at `A40018B0` opened 180–182 Count after the
+closing write stamp. The full opening bracket, relative to the two
+write stamps, extended to +318. All 612 load visits on each boot
+overlap their independent LW reference at that opening.
+
+| Selector 2 mode | Nonzero reads per boot | Reads with nonzero D[23:16] where covered | Aligned LD on both boots |
+| --- | ---: | ---: | --- |
+| 8, 9 | 0/108 each | 0/44 each | Both words zero |
+| 10 | 24/108 | 0/44 | `00000000 01000000` in all eight visits |
+| 11 | 108/108 | 44/44 | Both words contain surviving bits |
+| AUTO | 108/108 | 44/44 | `AAAA5555 5555AAAA` |
+
+Selector 1 also returned zero in code 8 and suppressed D[23:16]
+in every code 10 read. Its code 10 LD returned `08000000 01000000`
+twice on boot A and `00000000 01000000` twice on boot B.
+All AUTO lane and extension controls passed. Three first restored
+preseeded reads still lacked bits at +4,278…4,282 Count after AUTO.
+The repeated reads at +9,142…9,183 Count recovered the exact words
+without a rewrite. Both new-write pairs and original scratch
+restoration passed. The separately cold-booted word probe matched
+all 252 original visits. The first scouts had written the data timestamps
+to SP before the sample and used a CP0 Count polling loop. Those
+captures remain in the archive. The fixed-slot observer retains its
+stamps in registers across the measured load.
+
+The signed load-minus-sham windows are +16…+17 Count for LW and
++16…+52 across the remaining widths, including sparse slower
+reads. Both selected emulators finish every visit. Ares LW is +2…+4
+Count versus hardware and its other loads are −52…−16 across matched
+openings. Selected and staged Mupen are −52…−16 across all loads.
+At selector 2 code 10, Ares LB/LBU/LH/LHU expose D[23:16] at
+21/44 covered visits, while its LW and LD always suppress that lane.
+Selected Mupen returns every bit even at code 8. The staged manual-current
+Mupen model suppresses D[23:16] across widths at 9/10 and retains
+the other twelve set bits in each word of LD. The hardware's masks
+and signed timings remain observations.
+
+Exact ROMs, source, cold and native packets and matched comparisons are
+retained in
+`Accu64Validation/runs/80a6aa24d7de804d49e919af0a0c0ac96c65be4ac195047d753c0dbbe1743354/`.
+[Fixture and decoder](../memory-map.md#single-load-widths-under-manual-rdram-current)
+
 ### Rebase after the #381 workspace fix
 
 The exact landed `0912773` ROM passed all 1,047 rows by ID on cold boot

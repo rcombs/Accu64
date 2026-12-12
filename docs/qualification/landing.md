@@ -2,6 +2,31 @@
 
 [Qualification overview](../qualification.md) · [Test documentation](../development.md)
 
+## Manual RDRAM load widths
+
+The integrated ROM displays `7fb74a3` and has SHA-256
+`80a6aa24d7de804d49e919af0a0c0ac96c65be4ac195047d753c0dbbe1743354`.
+It was built on `f7d9143d` with libdragon `e356bf3f56f7`
+and an empty exclusion list. Direct SummerCart64 used the NTSC
+Expansion Pak console, four neutral ports and the isolated EEPROM.
+
+Cold Default and warm ALL on that ROM each completed 1,086 rows with
+417 matches, 145 timings in range, 300 observations, one expected
+fault and 223 expected skips. Outcomes agreed by ID. The #1157
+timing and #1163 chronology checks passed in both reports.
+
+The scout build had a cold #1505 short-refill timing failure
+(`0x80`) and matched on the warm run. Same-lease main passed both
+runs. The original scope selection moved resident targets in its
+overlay by 32 bytes. Using profile 5 preserves the entire
+`sp_probes` overlay from main byte for byte. #1505 and the
+independent #1527 matched in both final reports with their existing
+bands. The archived scouts and overlay digests retain the
+comparison. The on-demand load-width scope completed all 640
+visits on two independent cold boots.
+
+[Manual read-width results](memory-map.md#single-load-widths-under-manual-rdram-current)
+
 ## Default RDP ownership, SP BREAK and refresh checks
 
 The landing ROM displays `74849bd`, is based on `bd48f95` and has
