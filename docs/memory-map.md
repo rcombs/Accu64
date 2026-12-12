@@ -590,6 +590,39 @@ The same packet retains code 9 and 10 survival observations from the
 lower and upper halves of selector 2. Decode it with
 `python3 -B tools/check_rdram_mode_route.py report.bin`.
 
+### Single-load widths under manual RDRAM current
+
+Send `RUN 1504 00000005` and then `RAW 1504` to capture an `RMW1`
+packet on an NTSC Expansion Pak console. With active refresh and
+quiet peripherals, the probe reads one of two aligned word pairs
+using signed and unsigned byte and halfword loads, word loads or
+one doubleword load. A same-slot register-only instruction provides
+the timing control. The SP-memory observer patches only that single
+instruction at CPU address `A40018B0`.
+
+Selector 2 uses scratch at physical `501080`. It tests codes 8–11
+and AUTO, with every legal lane in a preseeded pair and a pair written
+under manual current. A smaller selector 1 control at `335080` reads
+representative lanes of the preseeded pair at codes 8, 10, 11 and AUTO.
+Each visit reads both backing pairs twice after restoring AUTO.
+The write-close and load-opening Count instructions are 12
+instruction slots apart. Their timestamps remain in registers until
+the timed load returns.
+The guest checks both repeat readings and verifies the restored
+original scratch and peer. The second traversal reverses the first. The guest checks instruction and
+device state, Count brackets, automatic data and register extension.
+
+```sh
+python3 -B tools/check_rdram_mode_width.py --check report.bin
+```
+
+The decoder exports raw 64-bit CPU results, unsigned lane values,
+command and MODE readbacks, MI/RI state, Count brackets and signed
+read-minus-sham intervals. The LW comparison aligns the sampled lanes
+from separate visits. Low-current bit values are observations and
+can vary between those visits.
+[Console qualification](qualification/memory-map.md#single-load-widths-under-manual-rdram-current)
+
 ## Interpret the report
 
 `ACCU64/1 MEMMAP` lines contain the decimal test ID, then four
