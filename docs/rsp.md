@@ -2652,3 +2652,43 @@ preserves overlapping brackets and signed Count differences. The
 read apertures bound each observer independently.
 
 [Hardware qualification](qualification/rsp-dma.md#cpu-sp_pc-readback-while-running-and-at-break)
+
+#### Resident vector issue with mapped DMA
+
+The RVD1 selectors of #1516 keep the RVI1 independent VMADN/VMADH
+and adjacent LQV-use bodies, using the same local operands, SIG0
+and BREAK. `RUN 1516 00000008` measures their deadlines. The two
+progress selectors `0000000C` and `00000010` use the MAC and LQV
+bodies respectively. Each uses a fixed-address, warmed CPU sampler
+and exports a separate cold mailbox.
+
+The CPU stops the already-empty VI on halfline 192, then releases
+SP. The sampler keeps all clocks in registers until well after
+the worker's terminal window. It offers a 320-byte CPU-origin
+SP DMEM read and a 320-byte mapped DPC list of NOPs and FullSync.
+Both slots are present in every visit. A NOP replaces the absent
+client's write. The reciprocal visits use both offer orders and
+both close and separated openings. The DPC list at `1D0040` and
+SP source at `1D0200` share a 2 KiB address page. The alternate
+`1D0A00` source has identical bytes on another page. The
+320-byte DMEM destination at `0500` is disjoint from the worker
+and all of its local operand and result slots. A completed
+eight-byte primer establishes the initial public SP cursors
+before every visit. The DPC accepts an empty range before the
+timed offers.
+
+One-shot STATUS and raw MI observers find last-clear and first-set
+brackets for SIG0 and MI.SP. The progress visits instead read one
+STATUS, DRAM_ADDR, first or last DMEM word, or DPC CURRENT.
+The register-only visitor uses the same clock scaffold. The raw
+packet retains both actual offer brackets, the one-shot opening
+and close, RI before and after the aperture, and settled device
+state. The ROM checks each worker result, SP payload and local
+guards, DPC cursor and FullSync IRQ, and both acknowledgements.
+Use the progress cuts as bounded observations of public
+publication. A long DMEM read can span the edge it measures.
+
+```sh
+python3 tools/scope_mailbox.py select accu64.z64 vector-dma.z64 1516 00000008
+python3 tools/check_rsp_vector_dma.py report.bin --check --json vector-dma.json
+```
