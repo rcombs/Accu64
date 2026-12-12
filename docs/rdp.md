@@ -772,6 +772,29 @@ python3 tools/scope_mailbox.py select accu64.z64 mapped-continuation.z64 1156 00
 python3 tools/check_sp_medium_row.py raw.bin --check
 ```
 
+### Paired BUSY and tail publication for 72-byte SP reads
+
+`RUN 1156 00000003` selects MRH2. It reuses MRH1's same-page
+and split 72-byte reads, local addresses, parked video and quiet
+devices. The RSP writes RD_LEN at `0x5d0` and samples the last
+DMEM word at `0x860` when the programmed slot is 24 through 32.
+In the bracketed order, it reads SP_DMA_BUSY one instruction
+before and one instruction after the tail load. In the post-load
+order, it reads BUSY in the two slots after the load. A common
+RSP signal three instructions after the load is observed through
+CPU Cause.IP2 with delivery masked. The Count bracket times
+that signal, and the packet identifies the local observation slots.
+
+MRH2 includes MRH1's separate-read schedules and matched-layout
+single-read and register-only controls. The latter share the
+paired marker placement. Reciprocal visits include a dry control
+at slot 28, a settled control at slot 160, full backing and DMEM
+guards, SP terminal registers and interrupt acknowledgement. The
+guest scores those guards. Report the raw paired BUSY and tail
+outcomes without treating separate-visit apertures as a strict order.
+
+Use `tools/check_sp_medium_row.py --check` for either packet.
+
 ### Command fetch and raster work under the same SP DMA
 
 ID 1157 pairs #1156's in-page 320-byte RDRAM-to-DMEM loop
