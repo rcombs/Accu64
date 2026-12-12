@@ -2749,3 +2749,23 @@ packaged ROM bytes.
 
 The validation archive under the candidate SHA-256 contains both ROMs,
 the full USB transcripts, and the per-ID comparison.
+
+## Resident RSP vector issue timing
+
+The RVI1 integrated ROM displays `39ab52a6` and has SHA-256
+`6910f839fca1a6da92fa8565ad5120db797c571226a735bcca443c92c86017fe`.
+It uses libdragon `e356bf3f56f7` and an empty build-time exclusion
+list. The NTSC Expansion Pak console booted directly from SummerCart64
+with the approved four-port neutral receiver and isolated EEPROM seed.
+
+Cold Default and warm ALL each completed 1,086 rows with zero
+unexpected skips, failures or changed verdicts. The additional #1157
+timing and #1163 chronology checks pass both generations. The
+complete text transcript has SHA-256
+`f451e4f28cb028a9753f3e740eb3b99c4db5ee4de027b4f9fed8301ab56f61d0`.
+Host checks ran 120 tests with seven skips.
+[RVI1 console apertures and pinned native comparisons](rsp-execution.md#resident-vector-issue-and-local-dependencies)
+
+The original scalar #1516 mailbox still passes 640 launches on a
+separate direct cold boot. The raw RSF1 packet SHA-256 is
+`15a9baf4861b1d946b02547d9512415f325b7d04366262bcb80657b988ee22eb`.
