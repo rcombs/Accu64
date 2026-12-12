@@ -17,10 +17,13 @@ FIELDS = (
     "sp_rows_left raw_sp raw_dp ack current dpc_status ram_hash local_hash"
 ).split()
 RECORD = struct.Struct(f">{len(FIELDS)}I")
+PAIR = struct.Struct(">2I")
 SHAPES = ("read72", "read200", "write112")
 PEERS = ("quiet", "mapped", "dp-before-sp", "sp-before-dp")
 KINDS = ("pre-offer", "post-offer", "break", "rsp-head", "rsp-tail", "rsp-busy",
-         "rsp-dram", "cpu-head", "cpu-tail", "cpu-sham", "cpu-current")
+         "rsp-dram", "cpu-head", "cpu-tail", "cpu-sham", "cpu-current",
+         "busy-bracket-tail", "tail-then-busy", "matched-tail", "matched-busy", "matched-sham")
+BUSY_PAIR_SLOTS = {"busy-bracket-tail": (-1, 1), "tail-then-busy": (1, 2)}
 SEEDS = (0x76C44D23, 0x1CDF52A9)
 
 
@@ -39,14 +42,16 @@ def tag(seed, word):
 def decode(raw):
     (magic, version, count, complete, flags, stride, local, offer_pc, probe_pc,
      cpu_pc, cpu_read, cpu_dpc, commands, command_end) = HEADER.unpack_from(raw)
-    if (magic not in (b"MRH1", b"MRC1") or version != 1 or stride != RECORD.size or complete > count
-            or len(raw) != HEADER.size + count * stride):
-        raise ValueError("Invalid medium-row header or packet length")
+    pairs = version == 2
+    end = HEADER.size + count * stride
+    if ((magic, version) not in ((b"MRH1", 1), (b"MRC1", 1), (b"MRH2", 2)) or stride != RECORD.size or complete > count
+            or len(raw) != end + (count * PAIR.size if pairs else 0)):
+        raise ValueError("Invalid MRH header or packet length")
 
     rows = []
     groups = defaultdict(list)
     keys = set()
-    for index, data in enumerate(RECORD.iter_unpack(raw[HEADER.size:])):
+    for index, data in enumerate(RECORD.iter_unpack(raw[HEADER.size:end])):
         if index >= complete:
             break
         row = dict(zip(FIELDS, data))
@@ -56,19 +61,22 @@ def decode(raw):
         keys.add(key)
         kind = KINDS[row["kind"]]
         low = row["tap_lo"]
-        if row["kind"] < 7:
+        if not kind.startswith("cpu-"):
             # Negative and positive Cause reads on this visit bracket a signal.
             low = row["negative_lo"] or row["release_lo"]
         opening = [row["release_lo"], row["release_hi"]]
         row["tap_from_release"] = [signed(low, opening[1]), signed(row["tap_hi"], opening[0])]
         row["poll_width"] = signed(row["tap_hi"], row["tap_lo"])
         row["observation"] = kind
-        if kind in ("rsp-head", "rsp-tail", "cpu-head", "cpu-tail"):
-            word = row["bytes"] // 4 - 1 if kind.endswith("tail") else 0
+        if kind in ("rsp-head", "rsp-tail", "cpu-head", "cpu-tail", "matched-tail", *BUSY_PAIR_SLOTS):
+            word = 0 if kind.endswith("head") else row["bytes"] // 4 - 1
             prior, new = SEEDS if kind.startswith("cpu") else SEEDS[::-1]
             row["value_class"] = {tag(prior, word): "old", tag(new, word): "new"}.get(row["sample"], "other")
-        if kind == "rsp-busy":
+        if kind in ("rsp-busy", "matched-busy"):
             row["value_class"] = {0: "idle", 1: "busy"}.get(row["sample"], "other")
+        if pairs and kind in BUSY_PAIR_SLOTS:
+            row["busy_samples"] = list(PAIR.unpack_from(raw, end + index * PAIR.size))
+            row["busy_slots"] = [row["cut"] + delta for delta in BUSY_PAIR_SLOTS[kind]]
         if kind == "rsp-dram":
             row["cursor_bytes"] = row["sample"] - row["source"]
         if kind == "cpu-current":
@@ -122,6 +130,14 @@ def decode(raw):
                                                             and later.get("value_class") == active])
                     break
         result["edges"] = edges
+        if pairs:
+            result["paired_samples"] = [
+                dict(sequence=row["sequence"], design=row["observation"], slot=row["cut"],
+                     repeats=row["repeats"], busy_slots=row["busy_slots"], busy=row["busy_samples"],
+                     tail=row["value_class"], marker_from_release=row["tap_from_release"],
+                     marker_from_offer=delta(row["tap_from_release"], offer))
+                for row in group if row["observation"] in BUSY_PAIR_SLOTS
+            ]
         if peer == 1 and all(kind in edges for kind in ("rsp-head", "rsp-tail")):
             head, tail = (edges[k]["from_release"] for k in ("rsp-head", "rsp-tail"))
             result["nonterminal_dpc_between_sp_edges"] = [
@@ -137,6 +153,8 @@ def decode(raw):
                 measurements=measurements, rows=rows)
     if magic == b"MRC1":
         summarize_continuation(result)
+    if pairs:
+        result["version"] = version
     return result
 
 

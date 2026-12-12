@@ -5499,9 +5499,9 @@ __attribute__((section(".text.accu64.after_scopes.final.3.medium_profile"), noip
 static void short_rows_profile(struct accu_result *result)
 {
     const unsigned scope = accu_memory_map_argument();
-    if (scope == MEDIUM_ROW_SCOPE || scope == MEDIUM_CONTINUATION_SCOPE) {
+    if (scope == MEDIUM_ROW_SCOPE || scope == MEDIUM_CONTINUATION_SCOPE || scope == MEDIUM_PAIR_SCOPE) {
         row_count = 0;
-        accu_rdp_medium_row(result, scope == MEDIUM_CONTINUATION_SCOPE);
+        accu_rdp_medium_row(result, scope);
     } else {
         short_rows_matched_end(result);
     }

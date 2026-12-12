@@ -11,7 +11,7 @@
 #define MED_DATA __attribute__((section(".rodata.accu64.after_scopes.final.3.medium_row")))
 
 enum {
-    MAGIC = 0x4d524831, CONTINUATION_MAGIC = 0x4d524331, /* MRH1, MRC1 */
+    MAGIC = 0x4d524831, CONTINUATION_MAGIC = 0x4d524331, PAIR_MAGIC = 0x4d524832, /* MRH1, MRC1, MRH2 */
     VISITS = 2, PAGE = 0x800, NOT_SEAM = 0x3e0, SEAM = 0x7e0, MAX_BYTES = 200,
 };
 enum { READ_72, READ_200, WRITE_112, SHAPES };
@@ -19,6 +19,7 @@ enum { QUIET, MAPPED, DP_BEFORE, SP_BEFORE };
 enum {
     BEFORE_OFFER, AFTER_OFFER, BREAK, RSP_HEAD, RSP_TAIL, RSP_BUSY, RSP_DRAM,
     CPU_HEAD, CPU_TAIL, CPU_SHAM, CPU_CURRENT,
+    PAIR_BRACKET, PAIR_POST, PAIR_TAIL, PAIR_BUSY, PAIR_SHAM,
 };
 enum {
     BAD_SETUP = 1, BAD_APERTURE = 2, BAD_SP = 4, BAD_PAYLOAD = 8, BAD_DP = 16,
@@ -41,6 +42,9 @@ static const uint8_t continuation_ages[] MED_DATA = {
     24, 30, 32, 34, 36, 38, 42, 78, 80, 82, 88, 90, 92, 94, 204, 208, 212,
 };
 static const uint8_t continuation_slots[] MED_DATA = {16, 20, 22, 28, 48, 56, 60, 64, 72};
+static const uint8_t pair_kinds[] MED_DATA = {
+    RSP_TAIL, RSP_BUSY, PAIR_BRACKET, PAIR_POST, PAIR_TAIL, PAIR_BUSY, PAIR_SHAM,
+};
 
 enum {
     ANCHORS = 5, LOCAL_ROWS = 4 * sizeof slots, WRITE_ROWS = 2 * sizeof slots + 3 * sizeof cpu_ages,
@@ -52,6 +56,11 @@ enum {
     CONTINUATION_CELLS = 3 + 3 * sizeof continuation_slots + sizeof continuation_ages,
     CONTINUATION_PER_VISIT = 2 * CONTINUATION_CELLS,
     CONTINUATION_ROWS = VISITS * CONTINUATION_PER_VISIT,
+    FIRST_PAIR_SLOT = 24, LAST_PAIR_SLOT = 32, DRY_PAIR_SLOT = 28,
+    PAIR_CUTS = LAST_PAIR_SLOT - FIRST_PAIR_SLOT + 2,
+    PAIR_PLACEMENT_ROWS = ANCHORS + PAIR_CUTS * sizeof pair_kinds + 3,
+    PAIR_PER_VISIT = 2 * PAIR_PLACEMENT_ROWS,
+    PAIR_ROWS = VISITS * PAIR_PER_VISIT,
 };
 
 struct span { uint32_t lo, hi; };
@@ -84,10 +93,15 @@ struct medium_packet {
     uint32_t local, offer_pc, probe_pc, cpu_pc, cpu_read, cpu_dpc, commands, command_end;
     struct medium_row row[];
 };
+struct medium_pair {
+    uint32_t first, last;
+};
 #define report (*(struct medium_packet *)ACCU_SCRATCH(probe_packet))
 #define work (*(struct medium_work *)ACCU_SCRATCH(medium_clock))
 _Static_assert(sizeof report + ROWS * sizeof(struct medium_row) <= ACCU_probe_packet_BYTES,
                "Medium DMA sweeps fit the scope mailbox");
+_Static_assert(sizeof report + PAIR_ROWS * (sizeof(struct medium_row) + sizeof(struct medium_pair)) <=
+               ACCU_probe_packet_BYTES, "Paired medium DMA observations fit the scope mailbox");
 _Static_assert(sizeof work <= ACCU_medium_clock_BYTES && sizeof sizes == SHAPES, "Medium DMA work layout");
 _Static_assert(offsetof(struct medium_clock, value) == MEDIUM_CLOCK_VALUE &&
                offsetof(struct medium_work, clock) == 16, "Installed medium DMA clock layout");
@@ -98,6 +112,7 @@ _Static_assert(MEDIUM_LOCAL + MAX_BYTES + 4 < 4096, "Medium DMA DMEM guards");
 extern const uint32_t accu_medium_rsp[], accu_medium_rsp_end[], accu_medium_offer[];
 extern const uint32_t accu_medium_pre[], accu_medium_post[], accu_medium_probe[], accu_medium_signal[], accu_medium_drain[];
 extern const uint32_t accu_medium_cpu[], accu_medium_cpu_end[], accu_medium_cpu_read[], accu_medium_cpu_dpc[];
+extern const uint32_t accu_medium_pair_tail[], accu_medium_pair_end[];
 
 static volatile uint32_t *const sp = (void *)0xa4040000u, *const sp_pc = (void *)0xa4080000u;
 static volatile uint32_t *const imem = (void *)(0xa4001000u + MEDIUM_RSP_ENTRY);
@@ -118,6 +133,16 @@ static inline uint32_t reg(uint32_t address)
 static inline uint32_t tag(uint32_t seed, int word)
 {
     return seed ^ ((uint32_t)word * UINT32_C(0x39cb76f1));
+}
+
+static inline bool paired_kind(unsigned kind)
+{
+    return kind >= PAIR_BRACKET;
+}
+
+static inline bool cpu_kind(unsigned kind)
+{
+    return kind >= CPU_HEAD && kind <= CPU_CURRENT;
 }
 
 static MED_CODE bool wait_current(uint32_t end, bool irq, struct span *done)
@@ -188,7 +213,8 @@ static MED_CODE void stage(const struct medium_row *r, volatile uint32_t *ram)
     const unsigned last = MEDIUM_LOCAL + r->bytes - 4;
     const unsigned probe = accu_medium_probe - accu_medium_rsp;
     const unsigned kind = r->key.kind;
-    const bool pulse = kind >= RSP_HEAD && kind <= RSP_DRAM;
+    const bool pair = paired_kind(kind);
+    const bool pulse = pair || (kind >= RSP_HEAD && kind <= RSP_DRAM);
     dmem[MEDIUM_INPUT / 4] = r->source;
     dmem[MEDIUM_INPUT / 4 + 1] = r->bytes - 1;
     /* The post-offer marker, JR, and its delay slot account for three slots.
@@ -209,6 +235,27 @@ static MED_CODE void stage(const struct medium_row *r, volatile uint32_t *ram)
     default: imem[probe] = 0; break;
     }
     imem[accu_medium_signal - accu_medium_rsp] = pulse ? 0x40882000u : 0;
+    if (report.version == 2) {
+        /* Keep the old single-observer schedule intact when returning from a
+           paired visit. The common offer and local load PCs never move. */
+        const unsigned tail = probe + 1;
+        const uint32_t *const image = pair ? accu_medium_pair_tail : accu_medium_rsp + tail;
+        const uint32_t *const end = pair ? accu_medium_pair_end : accu_medium_rsp_end;
+        for (const uint32_t *word = image; word < end; ++word)
+            imem[tail + (word - image)] = *word;
+        imem[probe - 1] = accu_medium_rsp[probe - 1];
+        imem[tail] = pulse ? 0x40882000u : 0;
+        if (pair) {
+            const uint32_t busy_first = 0x400d3000u; /* MFC0 r13, SP_DMA_BUSY. */
+            const uint32_t busy_last = 0x400e3000u;
+            imem[probe - 1] = kind == PAIR_BRACKET ? busy_first : 0x00006825u;
+            imem[probe] = kind == PAIR_BUSY ? 0x400c3000u : kind == PAIR_SHAM ? 0x00006025u
+                                                                          : 0x8c0c0000u | last;
+            imem[tail] = kind == PAIR_BRACKET ? busy_last : kind == PAIR_POST ? busy_first : 0x00007025u;
+            imem[tail + 1] = kind == PAIR_POST ? busy_last : 0;
+            dmem[MEDIUM_BUSY_BEFORE / 4] = dmem[MEDIUM_BUSY_AFTER / 4] = UINT32_MAX;
+        }
+    }
     *sp_pc = MEDIUM_RSP_ENTRY;
     fence();
 }
@@ -240,6 +287,25 @@ static MED_CODE unsigned sample_guard(const struct medium_row *r)
     return 0;
 }
 
+static MED_CODE unsigned pair_guard(const struct medium_row *r, const struct medium_pair *pair)
+{
+    if (!paired_kind(r->key.kind))
+        return 0;
+    const bool settled = r->key.cut == SETTLED_SLOT;
+    const bool dry = !r->key.repeats;
+    const bool double_busy = r->key.kind == PAIR_BRACKET || r->key.kind == PAIR_POST;
+    if ((pair->first | pair->last) > (double_busy && !settled && !dry ? 1u : 0u))
+        return BAD_SP;
+    if (r->key.kind == PAIR_BUSY)
+        return r->sample <= (settled || (report.version != 2 && !r->key.repeats) ? 0u : 1u) ? 0 : BAD_SP;
+    if (r->key.kind == PAIR_SHAM)
+        return r->sample == 0 ? 0 : BAD_WORD;
+    const int last = r->bytes / 4 - 1;
+    if (!dry && r->sample == tag(SEED_RAM, last))
+        return 0;
+    return !settled && r->sample == tag(SEED_LOCAL, last) ? 0 : BAD_WORD;
+}
+
 static MED_CODE bool payload(struct medium_row *r, volatile const uint32_t *ram)
 {
     volatile const uint32_t *const local = dmem + MEDIUM_LOCAL / 4;
@@ -258,7 +324,7 @@ static MED_CODE bool payload(struct medium_row *r, volatile const uint32_t *ram)
     return !bad;
 }
 
-static MED_CODE unsigned medium_visit(struct medium_row *r)
+static MED_CODE unsigned medium_visit(struct medium_row *r, struct medium_pair *pair)
 {
     const struct medium_key *const key = &r->key;
     const unsigned offset = key->split ? SEAM : NOT_SEAM;
@@ -281,7 +347,7 @@ static MED_CODE unsigned medium_visit(struct medium_row *r)
         return BAD_SETUP;
     work.plan = (struct medium_plan){
         .dpc_end = key->peer == MAPPED ? report.command_end : 0, .cpu_age = key->cut,
-        .cause = key->kind < CPU_HEAD,
+        .cause = !cpu_kind(key->kind),
     };
     if (key->kind == CPU_HEAD || key->kind == CPU_TAIL)
         work.plan.address = (uintptr_t)(ram + (key->kind == CPU_TAIL ? r->bytes / 4 - 1 : 0));
@@ -308,8 +374,14 @@ static MED_CODE unsigned medium_visit(struct medium_row *r)
     r->sp_rd = sp[2];
     r->sp_wr = sp[3];
     r->sp_rows_left = dmem[MEDIUM_RESULT / 4 + 1];
-    r->sample = key->kind >= CPU_HEAD ? r->clock.value : dmem[MEDIUM_RESULT / 4];
-    const uint32_t expected_end = MEDIUM_RSP_ENTRY + 4 * (accu_medium_rsp_end - accu_medium_rsp);
+    r->sample = cpu_kind(key->kind) ? r->clock.value : dmem[MEDIUM_RESULT / 4];
+    unsigned end = accu_medium_rsp_end - accu_medium_rsp;
+    if (paired_kind(key->kind)) {
+        pair->first = dmem[MEDIUM_BUSY_BEFORE / 4];
+        pair->last = dmem[MEDIUM_BUSY_AFTER / 4];
+        end = (accu_medium_signal - accu_medium_rsp) + (accu_medium_pair_end - accu_medium_pair_tail);
+    }
+    const uint32_t expected_end = MEDIUM_RSP_ENTRY + 4 * end;
     if ((r->sp_status & 15u) != 3 || r->sp_pc != expected_end ||
         !(r->raw_sp & MI_SP) || r->sp_rows_left)
         failure |= BAD_SP;
@@ -338,7 +410,7 @@ static MED_CODE unsigned medium_visit(struct medium_row *r)
     r->ri_after = reg(RI_REFRESH);
     if (r->ack & (MI_SP | MI_DP))
         failure |= BAD_ACK;
-    return failure | sample_guard(r);
+    return failure | sample_guard(r) | pair_guard(r, pair);
 }
 
 static MED_CODE void decode_cell(struct medium_key *key, unsigned cell, const uint8_t *taps, unsigned count)
@@ -415,7 +487,29 @@ static MED_CODE struct medium_key continuation_key(unsigned index)
     return key;
 }
 
-MED_CODE void accu_rdp_medium_row(struct accu_result *result, bool continuation)
+static MED_CODE struct medium_key pair_key(unsigned i)
+{
+    struct medium_key key = {.split = i / PAIR_PLACEMENT_ROWS, .repeats = 1};
+    unsigned cell = i % PAIR_PLACEMENT_ROWS;
+    if (cell < ANCHORS) {
+        decode_cell(&key, cell, slots, sizeof slots);
+        return key;
+    }
+    cell -= ANCHORS;
+    if (cell >= PAIR_CUTS * sizeof pair_kinds) {
+        cell -= PAIR_CUTS * sizeof pair_kinds;
+        key.kind = cell == 2 ? PAIR_SHAM : PAIR_BRACKET + cell;
+        key.cut = DRY_PAIR_SLOT;
+        key.repeats = 0;
+        return key;
+    }
+    const unsigned cut = cell / sizeof pair_kinds;
+    key.kind = pair_kinds[cell % sizeof pair_kinds];
+    key.cut = cut < PAIR_CUTS - 1 ? FIRST_PAIR_SLOT + cut : SETTLED_SLOT;
+    return key;
+}
+
+MED_CODE void accu_rdp_medium_row(struct accu_result *result, unsigned profile)
 {
     if (get_tv_type() != TV_NTSC) {
         accu_skip(result, ACCU_SKIP_TARGETED);
@@ -423,12 +517,15 @@ MED_CODE void accu_rdp_medium_row(struct accu_result *result, bool continuation)
     }
     if (!accu_probe_claim_rdp_sp_video(result))
         return;
-    const unsigned per_visit = continuation ? CONTINUATION_PER_VISIT : PER_VISIT;
-    const unsigned count = continuation ? CONTINUATION_ROWS : ROWS;
-    const size_t bytes = sizeof report + count * sizeof(struct medium_row);
+    const bool continuation = profile == MEDIUM_CONTINUATION_SCOPE;
+    const bool paired = profile == MEDIUM_PAIR_SCOPE;
+    const unsigned per_visit = paired ? PAIR_PER_VISIT : continuation ? CONTINUATION_PER_VISIT : PER_VISIT;
+    const unsigned count = VISITS * per_visit;
+    struct medium_pair *const pairs = paired ? (void *)(report.row + count) : NULL;
+    const size_t bytes = sizeof report + count * (sizeof(struct medium_row) + (paired ? sizeof *pairs : 0));
     memset(&report, 0, bytes);
-    report.magic = continuation ? CONTINUATION_MAGIC : MAGIC;
-    report.version = 1;
+    report.magic = paired ? PAIR_MAGIC : continuation ? CONTINUATION_MAGIC : MAGIC;
+    report.version = paired ? 2 : 1;
     report.count = count;
     report.stride = sizeof(struct medium_row);
     report.local = MEDIUM_LOCAL;
@@ -448,7 +545,9 @@ MED_CODE void accu_rdp_medium_row(struct accu_result *result, bool continuation)
     fence();
     const size_t code_bytes = 4 * (accu_medium_cpu_end - accu_medium_cpu);
     const size_t rsp_words = accu_medium_rsp_end - accu_medium_rsp;
-    if (code_bytes > MEDIUM_CODE_BYTES || MEDIUM_RSP_ENTRY + 4 * rsp_words > 4096) {
+    const size_t pair_words = (accu_medium_signal - accu_medium_rsp) + (accu_medium_pair_end - accu_medium_pair_tail);
+    if (code_bytes > MEDIUM_CODE_BYTES || MEDIUM_RSP_ENTRY + 4 * rsp_words > 4096 ||
+        MEDIUM_RSP_ENTRY + 4 * pair_words > 4096) {
         report.flags = BAD_SETUP;
         goto finish;
     }
@@ -463,12 +562,13 @@ MED_CODE void accu_rdp_medium_row(struct accu_result *result, bool continuation)
 
     for (unsigned v = 0; v < VISITS; ++v)
         for (unsigned i = 0; i < per_visit; ++i) {
-            struct medium_row *const row = &report.row[report.complete++];
+            const unsigned index = report.complete++;
+            struct medium_row *const row = &report.row[index];
+            const unsigned cell = v ? per_visit - i - 1 : i;
             row->sequence = report.complete;
             row->visit = v;
-            const unsigned cell = v ? per_visit - i - 1 : i;
-            row->key = continuation ? continuation_key(cell) : cell_key(cell);
-            row->flags = medium_visit(row);
+            row->key = paired ? pair_key(cell) : continuation ? continuation_key(cell) : cell_key(cell);
+            row->flags = medium_visit(row, paired ? &pairs[index] : NULL);
             report.flags |= row->flags;
             if (row->flags & (BAD_SETUP | BAD_SP | BAD_DP))
                 goto finish;

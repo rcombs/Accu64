@@ -146,4 +146,30 @@ accu_medium_cpu_read:
     .balign 32
 accu_medium_cpu_end:
     .org accu_medium_cpu + MEDIUM_CODE_BYTES,0
+
+    .section .rodata.accu64.after_scopes.final.3.medium_paired_rsp,"a",@progbits
+    .balign 16
+    .globl accu_medium_pair_tail,accu_medium_pair_end
+accu_medium_pair_tail:
+    nop                               /* Patched observation slot: LW + 1. */
+    nop                               /* Patched observation slot: LW + 2. */
+    mtc0    $8,$4                     /* Common marker at LW + 3. */
+    ori     $7,$zero,8192
+.Lmedium_pair_busy:
+    mfc0    $6,$6
+    beqz    $6,.Lmedium_pair_done
+     addiu  $7,$7,-1
+    bnez    $7,.Lmedium_pair_busy
+     nop
+    b       .Lmedium_pair_store       /* Keep rows_left nonzero on timeout. */
+     nop
+.Lmedium_pair_done:
+    or      $4,$zero,$zero
+.Lmedium_pair_store:
+    sw      $12,MEDIUM_RESULT($zero)
+    sw      $4,MEDIUM_RESULT+4($zero)
+    sw      $13,MEDIUM_BUSY_BEFORE($zero)
+    sw      $14,MEDIUM_BUSY_AFTER($zero)
+    break   0
+accu_medium_pair_end:
     .set pop

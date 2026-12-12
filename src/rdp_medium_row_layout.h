@@ -3,9 +3,12 @@
 
 #define MEDIUM_ROW_SCOPE 1
 #define MEDIUM_CONTINUATION_SCOPE 2
+#define MEDIUM_PAIR_SCOPE 3
 #define MEDIUM_RSP_ENTRY 0x520
 #define MEDIUM_INPUT 0x300
 #define MEDIUM_RESULT 0x318
+#define MEDIUM_BUSY_BEFORE 0x320
+#define MEDIUM_BUSY_AFTER 0x324
 #define MEDIUM_LOCAL 0x400
 #define MEDIUM_CODE_BYTES 0x300
 #define MEDIUM_END_AGE 20
@@ -25,7 +28,7 @@
 #ifndef __ASSEMBLER__
 #include <stdbool.h>
 struct accu_result;
-void accu_rdp_medium_row(struct accu_result *, bool continuation);
+void accu_rdp_medium_row(struct accu_result *, unsigned profile);
 #endif
 
 #endif
