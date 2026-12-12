@@ -1873,6 +1873,49 @@ python3 -B tools/check_rsp_foreground.py 1516.bin
 
 [Console qualification](qualification/rsp-execution.md#resident-rsp-deadlines-under-cpu-foreground-work)
 
+
+#### Resident vector issue and local dependencies
+
+`RUN 1516 00000004` selects RVI1. The original `RUN 1516` still
+selects the scalar foreground comparison. RVI1 uses its warmed cached
+CPU compute sampler. At halfline 192 the sampler stops the already
+empty VI and releases SP at either +256 or +384 Count. DPC is idle
+and no SP, AI, PI or SI DMA runs during the measurements.
+
+The resident RSP entry is IMEM `0520`. Each visit uses a 16-word
+body at `0558`, executed 512 times on either side of the SIG0
+instruction at `05AC`. The loop counter, branch and delay slot stay
+at the same PCs. The terminal BREAK is at `05E8`. Only the body
+changes between kernels.
+
+- Scalar ADDIU and vector VXOR bodies establish throughput for each instruction class.
+- The mixed controls put ADDIU before or after VXOR at the same aligned pair sites.
+  The LW/VXOR and ADDIU/SQV controls also reverse order, using fixed DMEM addresses.
+- Both multiply-accumulate bodies execute VMADN followed by VMADH.
+  The first uses prepared inputs for both instructions. The second
+  uses the VMADN result as the next VMADH operand. The accumulator
+  stays live through both halves.
+- The aligned LQV loads the same lanes into the same register, with
+  its VXOR consumer either adjacent or one independent VXOR later.
+  Both execute the same four instructions at the same aligned group sites.
+
+One CPU read per launch brackets either SP_STATUS.SIG0 or raw MI.SP.
+Each reciprocal visit retains two endpoints and eleven narrowing taps
+per event. Each tap logs the actual launch and read apertures, the
+CPU compute checksum, terminal PC/STATUS and raw acknowledgement.
+The guest verifies all final vector lanes and accumulator slices,
+scalar and local-memory outputs, STOP/ACK and unchanged SP DMA
+registers. It verifies bounded transition brackets and compares the
+central and terminal intervals for consistent elapsed work. The scalar
+control also checks elapsed time against its 19-instruction loop. Timing
+between different kernels is retained as signed Count.
+
+```sh
+python3 -B tools/check_rsp_vector_issue.py 1516.bin --check
+python3 -B tools/scope_mailbox.py select accu64.z64 rvi1.z64 1516 00000004
+```
+
+
 ## Uncached CPU loads at a fixed VI line during IMEM DMA
 
 IDs 854–857 run the same VR4300 loop at visible halfline 142 and
