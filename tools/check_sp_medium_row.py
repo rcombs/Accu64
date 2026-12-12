@@ -68,6 +68,8 @@ def decode(raw):
         row["tap_from_release"] = [signed(low, opening[1]), signed(row["tap_hi"], opening[0])]
         row["poll_width"] = signed(row["tap_hi"], row["tap_lo"])
         row["observation"] = kind
+        if pairs:
+            row["marker_left_censored"] = not kind.startswith("cpu-") and not row["negative_lo"]
         if kind in ("rsp-head", "rsp-tail", "cpu-head", "cpu-tail", "matched-tail", *BUSY_PAIR_SLOTS):
             word = 0 if kind.endswith("head") else row["bytes"] // 4 - 1
             prior, new = SEEDS if kind.startswith("cpu") else SEEDS[::-1]
@@ -135,7 +137,8 @@ def decode(raw):
                 dict(sequence=row["sequence"], design=row["observation"], slot=row["cut"],
                      repeats=row["repeats"], busy_slots=row["busy_slots"], busy=row["busy_samples"],
                      tail=row["value_class"], marker_from_release=row["tap_from_release"],
-                     marker_from_offer=delta(row["tap_from_release"], offer))
+                     marker_from_offer=delta(row["tap_from_release"], offer),
+                     marker_left_censored=row["marker_left_censored"])
                 for row in group if row["observation"] in BUSY_PAIR_SLOTS
             ]
         if peer == 1 and all(kind in edges for kind in ("rsp-head", "rsp-tail")):
