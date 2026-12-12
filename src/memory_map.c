@@ -1,4 +1,5 @@
 #include "memory_map.h"
+#include "rsp_vector_issue.h"
 #include "refresh.h"
 #include "dcache_index_spacing.h"
 #include "probe_capture.h"
@@ -73,6 +74,7 @@ static const struct register_range register_ranges[] = {
     {ACCU_COUNT_WRITE_READ, ACCU_COUNT_WRITE_VISIBILITY, ACCU_COUNT_WRITE_VISIBILITY + 1, false},
     {ACCU_DCACHE_INDEX_ORDER_WRITEBACK, ACCU_INDEX_ORDER_PHASE, ACCU_INDEX_RSP_CUTS + 1, false},
     {ACCU_RDP_PENDING_WRAP, ACCU_WRAP_CADENCE_FIRST, ACCU_WRAP_CADENCE_END, false},
+    {ACCU_RSP_FOREGROUND, RVI_SCOPE, RVI_SCOPE + 1, false},
 };
 
 static _Alignas(16) uint32_t full_sync[2];

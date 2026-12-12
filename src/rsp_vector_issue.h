@@ -1,0 +1,16 @@
+#ifndef ACCU64_RSP_VECTOR_ISSUE_H
+#define ACCU64_RSP_VECTOR_ISSUE_H
+
+#define RVI_SCOPE 4
+#define RVI_ITERATIONS 512
+#define RVI_IMEM 0x520
+#define RVI_SLOTS 16
+#define RVI_INPUT 0x080
+#define RVI_STORE 0x0d0
+#define RVI_OUTPUT 0x100
+#define RVI_SAVED 0x180
+#define RVI_ACC_SAVE 0x220
+#define RVI_ACC_INPUT 0x250
+#define RVI_SCALAR_SAVE 0x280
+
+#endif

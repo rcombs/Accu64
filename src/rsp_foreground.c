@@ -203,7 +203,7 @@ static uint32_t measure(volatile struct trial *r)
     return errors | drain(r);
 }
 
-static void test_foreground(struct accu_result *result)
+void accu_test_rsp_foreground(struct accu_result *result)
 {
     if (get_tv_type() != TV_NTSC) {
         accu_skip(result, ACCU_SKIP_TARGETED);
@@ -255,7 +255,9 @@ done:
     accu_exact(result, p->failed, 0);
 }
 
+extern void accu_rsp_foreground_dispatch(struct accu_result *result);
+
 ACCU_TEST_TABLE(accu_rsp_foreground_tests) = {
-    ACCU_ON_DEMAND(ACCU_RSP_FOREGROUND, "rsp.cpu-foreground", test_foreground),
+    ACCU_ON_DEMAND(ACCU_RSP_FOREGROUND, "rsp.cpu-foreground", accu_rsp_foreground_dispatch),
     {0},
 };
