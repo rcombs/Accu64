@@ -3163,3 +3163,43 @@ values, launch labels, requested phases and signed bracket differences.
 
 The exact ROM, ELF, source bundle, raw packets and comparisons are in
 `Accu64Validation/runs/a550f9813d31a68385981fa7c73ff3f0ab0dd8ccea7a891e21134246cf3515d1/`.
+
+## Paired BUSY and tail publication for 72-byte reads
+
+Two independent direct SummerCart64 cold boots passed all 312
+MRH2 visits. The scope ROM SHA-256 is
+`21457b9cb9cb2b9c5a92195901cd58fcc76c034ab5e75ee1e0cb454f44e85ebc`.
+The console packet SHA-256 values are
+`31ee0add359b36fc236557aab21f990e594d5f4158044a05c696d2a0346ea18c` and
+`642eacfdb5fe3424e6070e3fc32d6c3837e2ec1b2c3bd691e4baaac4d405916f`.
+The original MRH1 schedule on the same build passed 1,406 visits
+and repeated the old-tail and idle-BUSY single reads at slot 28
+for the contained descriptor.
+
+At slot 28 the contained read returns the old tail followed by
+two idle BUSY samples in every post-load visit. With a BUSY read
+before the same tail LW it returns the new tail with both BUSY
+samples idle. The paired markers span +70 to +78 CP0 Count from
+release and the same-layout sham spans +65 to +73. The independent
+contained BUSY reads first see idle at slot 27 and the tail first
+reads new at slot 29 on both boots. The split read keeps an old
+tail and two busy samples in both orders through slot 32.
+
+The paired observations show that read order changes the tail
+result at slot 28. The post-load reads establish the observed
+old-tail-to-idle sequence within one visit. The unobserved
+BUSY-clear-to-tail interval remains open. At slot 31 the
+bracketed order gives old/busy in the forward visit and new/idle
+in the reverse visit on one boot. The second boot gives new/idle
+in both visits with intersecting marker brackets.
+
+Both pinned native engines pass all functional guards and
+return new/idle on all 80 live paired visits per engine. Ares
+intersects all 252 local marker intervals per boot at slots 24–32.
+Mupen reads Cause already asserted on its first poll for those
+slots. The archive under the integrated ROM SHA-256
+`0d636b7a1a07d01fda8909cadf604b76d49125825bc1cb9adfa0f64bfb7d1a95`
+retains the packed RSP samples, the signed Count comparisons and
+the separate native identities.
+
+[Fixture and decoder](../rdp.md#paired-busy-and-tail-publication-for-72-byte-sp-reads)

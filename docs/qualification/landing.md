@@ -5026,3 +5026,17 @@ DMA_BUSY together. The settled status, payload, cursor and interrupt
 guards all passed. The final scope treats the early BUSY bit as a raw
 observation while requiring the same settled DMA retirement and worker
 state.
+
+## Paired 72-byte SP BUSY and tail scope
+
+The independent [MRH2 hardware scope](rsp-dma.md#paired-busy-and-tail-publication-for-72-byte-reads)
+passed 312 visits per cold boot. The new linked MRH1 holdout passed all
+1,406 visits and the #1505 refill-edge holdout passed all 328 visits.
+The integrated ROM has SHA-256
+`0d636b7a1a07d01fda8909cadf604b76d49125825bc1cb9adfa0f64bfb7d1a95`.
+Both 1,086-row candidate batches pass the original #1156 and strict
+#1157 controls. Their sole outcome difference against both same-lease
+main batches is test #383's long output-wait interval. The failure
+persists with VI stopped after alignment. The trace retains normal
+producer and command-fetch brackets and a late raw DP completion.
+The integrated landing gate remains blocked on this build.
