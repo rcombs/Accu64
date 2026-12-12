@@ -115,3 +115,59 @@ manual_route_observer:
     jr   $ra
      nop
 manual_route_end:
+
+    .balign 32
+    .globl manual_width_observer,manual_width_load,manual_width_end
+manual_width_observer:
+    /* The CPU runs from uncached SP IMEM. The only RDRAM accesses
+       while weak are two fixed stores and the patched observer. */
+    lui  $t0,0xa430
+    ori  $t1,$a3,0x2000
+    ori  $t2,$a3,0x1000
+    lw   $v0,MANUAL_PATTERN($a1)
+    lw   $v1,MANUAL_PATTERN+4($a1)
+    program_mode MANUAL_COMMAND, MANUAL_WIDTH_MODE_WRITE
+    after $t6,MANUAL_SETTLE
+
+    count $t5
+    sw   $v0,16($a2)
+    sw   $v1,20($a2)
+    sync
+.Lwidth_write_close:
+    count $t6
+    or   $v0,$t5,$zero
+    or   $v1,$t6,$zero
+
+    /* A fixed IMEM instruction span comes before the load bracket. */
+    .rept MANUAL_WIDTH_DELAY_SLOTS - 5
+    nop
+    .endr
+    .if (. - .Lwidth_write_close) != MANUAL_WIDTH_DELAY_SLOTS * 4
+    .error "Manual width Count spacing changed"
+    .endif
+    count $t5
+manual_width_load:
+    or   $t3,$zero,$zero
+    or   $t4,$t3,$zero
+    count $t6
+    dsrl32 $t4,$t4,0
+    sw   $t5,MANUAL_WIDTH_TAP($a1)
+    sw   $t6,MANUAL_WIDTH_TAP+4($a1)
+    sw   $t4,MANUAL_WIDTH_VALUE($a1)
+    sw   $t3,MANUAL_WIDTH_VALUE+4($a1)
+    sw   $v0,MANUAL_WIDTH_DATA_WRITE($a1)
+    sw   $v1,MANUAL_WIDTH_DATA_WRITE+4($a1)
+    sample MANUAL_WIDTH_MODE_READ,(MANUAL_WIDTH_MODE_READ+4),(MANUAL_WIDTH_MODE_READ+8)
+
+    program_mode MANUAL_RESTORE, MANUAL_WIDTH_RESTORE
+    after $t6,MANUAL_RECOVERY
+    read_pair 8, MANUAL_WIDTH_PRESEED
+    read_pair 16, MANUAL_WIDTH_WRITTEN
+    sample MANUAL_WIDTH_LATE,(MANUAL_WIDTH_LATE+4),(MANUAL_WIDTH_LATE+8)
+
+    after $t6,MANUAL_RECOVERY
+    read_pair 8, MANUAL_WIDTH_PRESEED_REPEAT
+    read_pair 16, MANUAL_WIDTH_WRITTEN_REPEAT
+    jr   $ra
+     nop
+manual_width_end:
