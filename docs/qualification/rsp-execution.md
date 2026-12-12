@@ -1600,3 +1600,60 @@ The first cold report sent 45,581 bytes in 0.217 seconds.
 USB round trips for IDs 24, 524, and 295–297 completed on both
 boots. All raw bracket and callback fields and the three corrected
 640×480 optical packets were checked against the USB reports.
+
+## Resident vector issue and local dependencies
+
+The RVI1 parameter of #1516 uses the original warmed CPU sampler
+and a 16-word resident loop at SP IMEM `0558`. Two independent
+direct SummerCart64 NTSC Expansion Pak cold calibration boots
+completed 1,248 one-shot launches each. Both used an empty VI
+window and stopped VI on halfline 192. The saved raw samples
+retain the two release phases, last-clear and first-set brackets
+for SIG0 and raw MI.SP, terminal PC and ACK, final vector lanes,
+accumulator slices and local memory guards.
+
+| Signed pair of matching visits | SIG0 Count | Raw MI.SP Count |
+| --- | ---: | ---: |
+| Vector minus scalar | −419…−353 | −807…−736 |
+| Scalar/vector minus scalar | −3,098…−3,044 | −6,179…−6,107 |
+| Dependent minus independent VMADN/VMADH | +9,188…+9,256 | +18,395…+18,479 |
+| Immediate minus spaced LQV use | +1,515…+1,582 | +3,036…+3,107 |
+
+The opposite mixed ordering gives the same acceleration. The
+reciprocal ADDIU/VXOR, LW/VXOR and ADDIU/SQV intervals all span
+zero. The comparison reuses the same loop and marker PCs and
+holds the local operand addresses fixed.
+
+On selected ares, all 96 same-key edge intervals intersect each
+calibration capture, including both dependency comparisons. On
+selected Mupen64Plus, all final data and IRQ witnesses agree.
+SIG0 reaches 1,989–2,031 Count across the kernels and the signed
+dependency intervals span zero. It fails the throughput grade
+and exports all 96 groups.
+
+The configured calibration ROM SHA-256 is
+`ad4e33f7d1a43dfab1b9fd54c694d88eaa708d71e5a37a6d70609d4436ef4963`.
+The two cold raw packets have SHA-256
+`ba9a9e7372d1e22837a4a30c6da9e99742330d02c350988b3eedafab1a511c9f`
+and `c104aac07911123996d57b382e09f21ad6036975279cd1953c8753e9f01c4249`.
+The selected reference lock SHA-256 is
+`808a53cbb24fe98082fe7f9ac579aba6294d051cf545b7b978627af4cef112b0`.
+[Fixture and decoder](../rsp.md#resident-vector-issue-and-local-dependencies)
+
+A third cold boot on the final graded ROM passed all 1,248 launches
+and all 96 timing bands. Its signed MAC and LQV bounds remain in
+the two calibration envelopes above. All 96 selected ares intervals
+also overlap this third capture. The calibrated grade runs after
+collection. The installed CPU body, RSP worker, and all 12 kernel
+images were byte-identical between the calibration and graded ELFs.
+
+| Final artifact | SHA-256 |
+| --- | --- |
+| Scoped ROM | `399755b29fe10b0c270d4e50e88abd7d3541af8bab057e45eb9724c06642ef17` |
+| Direct third cold packet | `87bc3a33b499334ff469fd0adec0ea2d258e7c23b4d4fa80ea56f15ff448f978` |
+| Selected ares packet | `9f81344ff74247a5ef6bf08368f5ddfea96e210d736be03c1daac8a23dc81b4d` |
+| Selected Mupen64Plus packet | `0e93f5d4345d0fd43c7028ca574afd9ff65d373c27a28587b819cd4d45c8fc03` |
+
+The signed pairs, exact ROMs and packets are archived under the
+unconfigured integrated ROM SHA-256
+`6910f839fca1a6da92fa8565ad5120db797c571226a735bcca443c92c86017fe`.

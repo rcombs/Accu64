@@ -1915,6 +1915,7 @@ python3 -B tools/check_rsp_vector_issue.py 1516.bin --check
 python3 -B tools/scope_mailbox.py select accu64.z64 rvi1.z64 1516 00000004
 ```
 
+[Console qualification](qualification/rsp-execution.md#resident-vector-issue-and-local-dependencies)
 
 ## Uncached CPU loads at a fixed VI line during IMEM DMA
 
