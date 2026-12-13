@@ -2905,11 +2905,12 @@ void accu_vi_stop_scanout(void)
 #include "rdp_visible_resume_edges.inc"
 #include "rdp_fill_end_pacing.inc"
 #include "rdp_fill_service_geometry.inc"
+#include "rdp_fill_pipe_sync.inc"
 
 void accu_vi_paced_rdp_report(unsigned, const struct accu_result *, struct text_chunk *, accu_text_line);
 
 ACCU_TEST_TABLE(accu_rdp_vi_tests) = {
-    {RDP_VI_FIRST, "rdp.vi-paced-fullsync.192", select_fill_service_geometry, .emit = accu_vi_paced_rdp_report},
+    {RDP_VI_FIRST, "rdp.vi-paced-fullsync.192", select_fill_pipe_sync, .emit = accu_vi_paced_rdp_report},
     {RDP_VI_SECOND, "rdp.vi-paced-fullsync.416", paced_416, .emit = accu_vi_paced_rdp_report},
     {RDP_VI_RETRACE, "rdp.vi-second-retrace-deadline", retrace_case, .emit = accu_vi_paced_rdp_report},
     {RDP_VI_YIELD, "rdp.rsp-graphics-yield-drain", yield_case, .emit = accu_vi_paced_rdp_report},
