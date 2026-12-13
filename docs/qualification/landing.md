@@ -2,6 +2,29 @@
 
 [Qualification overview](../qualification.md) · [Test documentation](../development.md)
 
+## PAL refresh cadence and optical diagnostics
+
+The integrated ROM displays `98b02a13` and has SHA-256
+`3c1dab4a92dc9e48166c8a84c9adff7a45c6b925f8c1ba26e0ca70144671eb8d`.
+It was built on `b462c3ca` with libdragon `e356bf3f56f7` and no
+build-time exclusions. The original NTSC N64 used an Expansion Pak,
+direct SummerCart64 boot, four neutral controller responders, and an
+isolated 4 Kbit EEPROM seed. Cold Default and same-boot warm `ALL` each
+reported 1,090 rows with 415 exact matches, 145 in-range timings, 303
+observations, one expected fault, and 226 expected skips. The outcomes
+matched by ID and both runs passed the strict reset VI check. The gate
+skipped booting the prepared main control. The ROM, control, ELF symbols,
+and USB reports are archived under the integrated ROM hash.
+
+The earlier PAL diagnostic ROM `CRC 02AF6C04` exported all 109 result
+pages and all 11 automatic traces in the December 13 capture. At 3155,
+#1010–1017 and #1038 passed their existing bounds in Default. Both
+3155 A/B arms passed #1038 and both 3093 arms reproduced `0x2a00`.
+#1157 passed with terminal CURRENT and DP IRQ brackets for all arms.
+The sole PAL difference was #193, which also occurred on earlier boots.
+The entry snapshot already had SI_STATUS bit 3 set. Both EEPROM
+operations passed and #588 identified 64 blocks.
+
 ## Short SP DMA control-register interlock
 
 The integrated ROM SHA-256 is
