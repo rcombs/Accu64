@@ -1359,3 +1359,50 @@ Holdout USB text SHA-256 `87c81cc0e30337d67d8cea07a5c50b2702fc0f13f966fabb3839bd
 Ares RAM packet SHA-256 `a1fb04201c4f5f5ad12ea1ebf279bc8f5a6925fdaaefe79748e51d72f576b68a`.
 Mupen RAM packet SHA-256 `0ce12fdcbbf197343d7764041c8c7edc13420d38a5bd3368fd421833ce6f0402`.
 B3956 v16 packet SHA-256 `e02338dce9cf19531934be7d120b894d66e6217b254d84c029d0212213aafaf0`.
+
+### CPU and resident RSP FullSync offers
+
+Two direct SummerCart64 NTSC cold boots complete all 820 RFO1 visits
+per boot. Both sealed emulator stacks also complete all 820. The mapped
+qword, warmed CPU load and stopped VI settings are shared across the two
+producers. The idle history leaves the first boot state idle and parks
+later visits on an empty range. The second history drains and acknowledges
+a PipeSync/FullSync predecessor. Every NoOp arm preserves a clear MI.DP.
+
+| CPU-visible event | CPU END write, Count | CPU release of the RSP, Count |
+| --- | ---: | ---: |
+| END readback | by +18 | +4…+27 |
+| Terminal CURRENT | +12…+36 | +17…+39 |
+| Raw MI.DP | +57…+80 | +64…+81 |
+
+The two CPU-visible RSP signals span +4…+27 Count. The release bracket
+includes the RSP work leading to END, so the producer and history
+contrasts also use the common END readback as a reference. All signed
+terminal-CURRENT and IRQ contrasts relative to END readback include zero.
+
+In all twelve resident CURRENT observations per boot, at instruction
+slots 2, 8 and 16 after END, the RSP reads the start address `0x1a30c0`.
+Its twelve separate STATUS visits read `0x1a8`. The independent later CPU
+observations in those visits read `0x1a30c8` and `0x80` respectively.
+At the earliest CPU CURRENT tap in the RSP-offer sweep, +1…+16 Count,
+the console and selected ares still see the old cursor. Selected Mupen
+already sees terminal CURRENT by +5 Count in all four visits, while
+its resident reads still return the console values.
+
+The live record uses fixed scratch with cache indices separate from the
+sampler plan. In the earlier layout, raw rows 159 and 190 aliased the
+plan's clock-stamp line and opened dispatch at +27 instead of +8 Count.
+All 820 dispatch brackets on both corrected boots intersect +8…+22.
+The compiler's implicit register lookup table also moved the neighboring
+#1464 completion routine by 32 bytes in the earlier link. That ROM
+failed #1464 in both full batches while its same-lease main control
+passed. The lookup table now shares the RFO1 section. The existing #1464
+trial and completion routines keep their original bytes and addresses.
+
+The RFO1 cold mailbox ROM SHA-256 is
+`27d495a7315cecfca239b851f6f9661b52ca908baa95599fdb166f737a30fc8d`.
+The selected reference lock is
+`f52cfb103d199e687c01e14807cc2120727d845b473a420e84bd69dc5fe9ae50`.
+The integrated archive is keyed by ROM SHA-256
+`b0e3c4b5971e32442f1ea13613f5fd582bbd86b4ce7b006778897bb52ece6b3f`.
+[Fixture and decoder](../rdp.md#cpu-and-resident-rsp-fullsync-offers)
