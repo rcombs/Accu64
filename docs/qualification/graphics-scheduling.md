@@ -1129,6 +1129,430 @@ preserves cold wire data, independent timing comparisons, exact
 native packets and the default-suite comparison.
 [Fixture and decoder](../rdp.md#mapped-rdp-backlog-before-the-first-graphics-yield)
 
+## CPU and SP arbitration during a mapped textured list
+
+Two independent direct SummerCart64 cold boots on an original NTSC N64
+with an Expansion Pak passed all 160 JRA1 visits per boot on scope ROM
+`58430b8b3bab5ef43a055c6b25e9e4060756eab802201e7b636cd1ebafa0e176`.
+Every arm sampled CURRENT at START+0x1b8 with status `0x160` and
+raw MI.DP clear. SP issued 20–25 Count before the first CPU load
+in SP-first arms and 47–53 Count after it in CPU-first arms.
+Of the 40 four-arm cohorts per boot, 23 and 20 had intersecting
+opening and issue brackets. Of those, 15 and 11 also matched all
+END acceptance brackets. At the early SP_STATUS cut all 16 active
+visits per boot showed BUSY. The separate DRAM_ADDR cuts saw 0,
+128 or 256 bytes of progress. Final payload, surface and IRQ ACK
+guards passed in both captures.
+
+The following quiet CPU-first cohorts intersected for both boots.
+Values are signed CPU burst durations in CP0 Count. The three
+columns for each boot are CPU-only, SP-only, and the interaction
+`both - CPU only - SP only + neither`.
+
+| SP source and visit | Cold A CPU | Cold A SP | Cold A interaction | Cold B CPU | Cold B SP | Cold B interaction |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Near, forward | +1315 | 0 | −6 | +1266 | +2 | −6 |
+| Remote, forward | +1268 | 0 | +39 | +1266 | 0 | +45 |
+| Near, reverse | +1264 | 0 | +45 | +1268 | 0 | +38 |
+
+The remote forward cohort qualifies for CPU openings. Its later
+END schedule lacks a four-arm intersection on both boots. For
+the near forward cohort, terminal CURRENT interaction intervals
+are −545…+549 and +223…+1311 Count. Raw MI.DP intervals are
+−275…+787 and +490…+1556 Count. The terminal observer samples
+at 256-Count intervals. The two earlier captures used a C recorder
+with live per-visit writes and an earlier SP ACK. Their reverse
+remote CPU-first cohort gave a roughly +297,000-Count raw DP
+interaction. That delay disappeared on both boots of the final
+register-only terminal recorder with the SP ACK deferred. The
+archive retains both layouts and the original raw packets.
+
+Both pinned native stacks passed all 160 functional visits. Ares
+`d1a991e3` opened at START+0x1b8 with status `0x168`. Both
+native stacks had advanced the full 320 bytes at every early
+active DRAM_ADDR sample. Mupen's opening CURRENT was START+0x1940,
+which prevents a like-for-like terminal service comparison at the
+physical aperture. Device/component hashes and the signed rows are
+in the ROM-indexed archive under
+`Accu64Validation/runs/3b6103c75b0e3687c567b5405ea639774c1d63dcd71aaaf3fc728c86973fb91d/`.
+[Fixture and decoder](../rdp.md#cpu-and-sp-arbitration-during-a-mapped-textured-list)
+
+### CPU-origin SP DMA progress
+
+Two direct SummerCart64 cold boots of JRA2 scope ROM
+`896a495811fbdac4e0ea4cda0899cf36d5cec778644c0c54ae558df3656446ea`
+each passed 192 visits with the original NTSC Expansion Pak setup.
+All 96 live/parked pairs per boot intersected in actual Count
+brackets. Opening CURRENT was START+0x1b8 with status `0x160`
+in live visits and START+0x28 with status `0x0a8` in parked
+visits. The JRA1 RSP image, cached load PC `0x801a4434` and
+CPU RD_LEN PC `0x801a445c` were verified against the earlier
+ROM. JRA2 changes the tap delay immediate and adds 12 Count
+to the scheduled RD_LEN delay at the remote position.
+
+| Programmed cut | Actual register bracket, Count after RD_LEN | Cold A | Cold B |
+| --- | --- | --- | --- |
+| +30 | +34…+52 | 8/8 BUSY. Cursor +128 or +256 | 8/8 BUSY. Cursor +128 or +256 |
+| +45 | +49…+66 | 8/8 BUSY. Parked cursor final 4/4, live 2/4 | 8/8 BUSY. Parked cursor final 4/4, live 0/4 |
+| +60 | +64…+81 | 5/8 BUSY. All cursor and LEN taps terminal | 6/8 BUSY. All cursor and LEN taps terminal |
+| +75 | +79…+96 | 1/8 BUSY. All cursor and LEN taps terminal | 0/8 BUSY. All cursor and LEN taps terminal |
+| +90 | +94…+112 | 0/8 BUSY | 0/8 BUSY |
+| +120 | +124…+142 | 0/8 BUSY | 0/8 BUSY |
+
+At +45, signed live-minus-parked cursor advances for the near
+position were −64 and −192 bytes on cold A and −64 and −64 on
+cold B. The remote position gave 0 and 0 on cold A and −64
+and −64 on cold B. Comparisons are within position and visit.
+The +60 cursor, LEN, and STATUS reads come from independent
+visits with overlapping brackets. Cold B's remote forward parked
+visits have intersecting issue brackets and distinct read windows.
+RD_LEN read terminal `0xff8` at +34…+51 and STATUS still read
+BUSY at +64…+79. Cold A read `0x38` at the earlier cut and
+had already cleared BUSY at the later cut. The raw brackets retain
+this variation. All late
+taps settled at +1,972…+1,995 Count near and +1,960…+1,982
+remote. The last DMEM word returned the new tag even at
+the first cut, with +34…+95-Count brackets for the nominal +30
+visits. Those reads could wait for local memory before returning.
+
+The selected ares `d1a991e3` and Mupen `6e9df75f` stacks under
+lock `3d012faaea53147ef2b9ed3cf95df9e579f2b21dfeb4b6eadc71a3a43a3b2f11`
+passed all 192 guest arms. Both exposed +320 and LEN `0xff8`
+at every tap, including +30. Ares reported idle throughout.
+Mupen retained BUSY at +30 and reported idle from +45. Ares
+matched the hardware opening cursor. Mupen opened at
+START+0x1940 on its live arms. The archive preserves that
+difference alongside the Count-matched register values.
+
+Physical and native packets, byte comparisons, ROM and ELF are
+under `Accu64Validation/runs/1a7ec477cb13e30e0293f7771f107d1475024544896ac95f311c61d9d0e78440/`.
+[Scope and decoder](../rdp.md#cpu-origin-sp-dma-cursor-and-retirement)
+
+### CPU refill prefixes after the early tap
+
+Scope ROM
+`7156f93438eab47e8cb9a60a4f1b38735f10fd25a0fb33d7c2c7dc0339860860`
+ran on three independent cold direct SummerCart64 NTSC boots
+with an Expansion Pak. Each boot completed all 360 arms at opening CURRENT START+440.
+The verified JRA1 sampler starts at `801A4000`, the first CPU LW
+is at `801A4434`, and the SP RD_LEN store is at `801A445C`.
+The post-tap train starts at `801A41EC`. The full quiet train,
+the terminal sampler and the resident RSP image have the same
+instruction bytes as the archived JRA1 ROM. Surface hashes and
+the accepted command bytes agree across the original and new
+scopes.
+
+Table entries are the post-tap signed interaction, in Count.
+The quiet prefix arms keep the original early observer listed
+in the profile. Each number uses intersecting write, CPU, beam
+and early-tap brackets in its own four-arm cohort. A dash is an
+unmatched opening. Full per-arm timings and unmatched visits
+are retained in the packet.
+
+| Profile | Cold boot | 1 | 2 | 4 | 8 | 47 |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Forward remote quiet | A | +3 | — | +49 | — | +86 |
+| Forward remote quiet | B | +2 | +11 | +12 | +1 | — |
+| Forward remote quiet | C | +6 | +14 | +12 | +1 | +44 |
+| Reverse near CURRENT | A | +1 | +13 | — | +5 | +62 |
+| Reverse near CURRENT | B | — | +8 | +9 | +13 | 0 |
+| Reverse near CURRENT | C | +12 | +4 | +9 | +7 | +60 |
+| Forward near quiet | A | +7 | +4 | +16 | +7 | — |
+| Forward near quiet | B | — | +13 | +16 | +5 | +44 |
+| Forward near quiet | C | −3 | +13 | +15 | +17 | — |
+| Reverse remote quiet | A | +1 | +13 | +11 | +3 | +44 |
+| Reverse remote quiet | B | — | +13 | +13 | — | +41 |
+| Reverse remote quiet | C | +2 | +11 | +13 | −1 | +43 |
+
+The reverse near CURRENT comparison had signed costs of +57
+and −13 Count across loads 9–47 on A and B, respectively.
+Both comparisons also match across the two prefix lengths.
+The same load interval contributes +44 in reverse remote quiet
+on C and +39 in forward near quiet on B. Both comparisons also
+meet the common-opening check across their two prefix lengths.
+The forward remote quiet second load contributes +9 on B and
++8 on C. Its 47-load result reaches +86 on A and +44 on C.
+The former lacks a matched eight-load quartet and the latter
+has distinct skew brackets at the eight- and 47-load cuts.
+
+In the two target profiles, independent combined CPU+SP taps
+read the public cursor at source+320 after one load while
+SP_STATUS still reported BUSY. For the forward remote
+profile the BUSY and two-load idle apertures were +62…+79
+and +95…+113 Count from the original offer. For reverse near
+CURRENT the one-load BUSY tap was +69…+97. At two loads
+the A/B status taps were idle at +106…+123, while C still
+reported BUSY at +100…+117. All three reverse near cases
+sampled idle after four loads. These are independent read
+visits. The phase-paired eight-load status taps for the +57
+late contribution on A and +44 on C were already idle.
+
+The cold parameter-4 holdout completed 160/160 arms with the
+same sampler and gave +40 in forward remote quiet and +42
+in forward near quiet. Its reverse near CURRENT quartet missed the opening-skew match. The variability in the near
+quiet profile appeared in this holdout as well. This scope
+reports the raw variation in the signed interaction.
+
+Selected ares and Mupen64Plus both completed 360/360 visits.
+Ares opened at START+440 and Mupen64Plus at START+6464.
+Ares stayed within two Count and Mupen64Plus was zero in
+matched post-tap interaction.
+The original parameter-5 profile also completed 192/192 arms
+on the same Mupen64Plus stack. The archive retains exact ROMs,
+ELF, raw console packets, native receipts under lock
+`3d012faaea53147ef2b9ed3cf95df9e579f2b21dfeb4b6eadc71a3a43a3b2f11`,
+and the Count-bracketed comparisons. Find them under
+`Accu64Validation/runs/56727ae311451c3c9227a200bc008efc1d74d93f9621d97fca32292e830c70b1/`.
+[Scope and decoder](../rdp.md#cpu-refill-prefixes-after-the-early-tap)
+
+### CPU refill tails with later RDP offers held back
+
+Two independent cold direct SummerCart64 boots of scope ROM
+`8def94447143517329d4a91905f3d992233a758c93625c7467f384c3fcde2000`
+completed 384 visits each on NTSC with an Expansion Pak. The
+CPU sampler, terminal sampler and RSP producer images match
+the archived JRA3 bytes. The mapped command checksum remained
+`333EF487` and the final color and Z hashes were
+`3F4095F7/96F24D65` in both backgrounds.
+
+In archived JRA3, the next RSP release for these prefix
+lengths was at least 5,139 Count after CPU close. The new
+profile defers both later ENDs by another 4,096 Count and
+verifies the held END after the CPU window. On both new
+boots the next release was 9,259–10,654 Count after CPU close.
+The table compares the signed CPU × SP interaction across
+loads 9–47, using the reverse visits with common pre-cut
+apertures across both backgrounds and boots. Values are Count.
+
+| Profile | Live A / B | Parked A / B | Live minus parked A / B |
+| --- | ---: | ---: | ---: |
+| Remote, quiet early tap | +20 / +24 | 0 / −5 | +20 / +29 |
+| Near, CURRENT early tap | −41 / −66 | −2 / +4 | −39 / −70 |
+
+The live CURRENT taps all read START+440 at loads 8 and 47,
+leaving 20,432 bytes unread. The parked taps all read the
+held setup END at START+40. SP was idle after load 8 in
+every combined CPU-refill and DMA status visit, including
+the phase-matched remote quiet visits on both boots. The
+warm-CPU active-SP controls still reported BUSY at load 8.
+All load-47 status visits were idle. The remote quiet contrast
+persists with public CURRENT stationary and both later ENDs
+held back. These samples leave internal raster progress
+unresolved.
+
+Both pinned engines completed all 384 visits. Ares retained
+START+440 and measured zero for both matched remote quiet
+comparisons. Mupen64Plus measured zero in its matched live
+and parked comparisons and opened at START+6,464 in the
+live range. The archive for scored ROM
+`c562fec44379d765b2230812d6a13526940a8473a09f76ffa0fa20eebff09efa`
+retains both scoped boots, signed intervals, separate CURRENT
+and STATUS taps, and native receipts under lock
+`3d012faaea53147ef2b9ed3cf95df9e579f2b21dfeb4b6eadc71a3a43a3b2f11`.
+[Scope and decoder](../rdp.md#cpu-refill-tails-with-later-rdp-offers-held-back)
+
+### Raster publication while later END offers are held back
+
+JRA5 on direct SummerCart64 completed all 512 visits on each of
+two independent cold NTSC Expansion Pak boots. The first mapped
+list keeps checksum `333EF487` and the JRA4 surface addresses.
+The original CPU load, RSP END producer, terminal observer and
+delayed release schedule remain in use. The original JRA4 scope
+passed all 384 visits on a separate cold boot of the extended ROM.
+Cold Default and warm ALL each passed the 1,086-row suite.
+
+The live CURRENT taps all read START+440 at both prefix closes
+with 20,432 bytes unread. The table shows written words per cut,
+on each cold boot, from separate color and Z visits.
+
+| Surface word | Live after 8 | Live after 47 | Parked after 8 / 47 |
+| --- | ---: | ---: | ---: |
+| Interior color and Z at (20,12), each | 16/16 | 16/16 | 0/16 / 0/16 |
+| Color and Z at (20,16), each | 0/16 | 8/16 | 0/16 / 0/16 |
+| Lower Z at (20,20) | 0/16 | 0/16 | 0/16 / 0/16 |
+| Untouched Z at (0,16) | 0/16 | 0/16 | 0/16 / 0/16 |
+
+Both halves of the row-16 markers changed from the prefill
+to `FFC1FFC1` for color and `30003000` for Z. The positive
+read brackets span +2,929…+3,051 Count from accepted first END.
+Every positive visit follows the longer miss train. Both cold
+boots share six same-key row-16 comparisons with intersecting
+read apertures and companion CURRENT. Three reproduce
+publication during the interval, two color and one Z.
+The complete packet retains the negative reads, settled values,
+quiet timing and deferred END brackets. The new quiet live
+8-to-47 comparisons have disjoint exact cross-boot apertures.
+
+Both pinned reference stacks completed all 512 visits under
+lock `3d012faaea53147ef2b9ed3cf95df9e579f2b21dfeb4b6eadc71a3a43a3b2f11`.
+Ares held CURRENT at +440 but still read clear on both row-12
+markers, including three phase-matched interior comparisons
+against each physical boot. Its late row-16 reads all precede
+the physical positive apertures. Mupen64Plus opens the live
+range at +6,464 and already reads the row-16 markers as written
+at the 8-load cut.
+
+The exact scoped ROM is
+`928c46534f6d212f57ff9bb65da12c3ee148361310b918c2365158ab1fef5ec7`.
+Scored ROM archive
+`861efc785e385fb48cde348f3a8a5998924f49ab6a9d996b3d1df5bd6ce90400`
+retains the marker sweeps and both exact cold packets.
+[Scope and decoder](../rdp.md#raster-publication-while-later-end-offers-are-held-back)
+
+### Publication by age in the first held range
+
+Two independent direct SummerCart64 NTSC Expansion Pak boots
+each passed all 792 JRA6 visits. The first drawing range,
+surfaces, visible VI and later END schedule match JRA5.
+The measured list retains checksum `333EF487`. The original
+CPU, terminal and RSP image bytes are unchanged. A separate
+cold boot passed all 512 original JRA5 visits on the same ROM.
+Cold Default and warm ALL each passed all 1,086 rows with
+zero changed verdicts or unexpected skips.
+
+The first two ages can catch CURRENT advancing toward +440.
+From the nominal +320 cut through +4,608, every independent
+CURRENT read is START+440 with 20,432 bytes unread. All held
+END reads retain the first range, raw MI.DP is clear, and
+both later offers follow the timed window.
+
+These are age brackets in Count from accepted first END for
+observations shared by the two boots. Each color and Z marker
+has its own visit. The quiet arms execute no post-acceptance
+CPU refill train or SP DMA.
+
+| Sample row | Last shared clear color and Z read | First shared changed color read | First shared changed Z read |
+| --- | ---: | ---: | ---: |
+| 12 | +322…+395 | +482…+538 | +482…+531 |
+| 16 | +2,019…+2,075 | +2,115…+2,176 | +2,115…+2,175 |
+| 20 | +3,427…+3,503 | +3,602…+3,659 | +3,602…+3,873 |
+
+Both halves of the touched Z words read `30003000` and settle
+to `19301930` after the later lists. The untouched Z word
+stays clear. The quiet frontier progresses across the three
+rows with CURRENT held. Row-20 Z varies between reciprocal
+visits at nominal +3,600.
+
+Each boot sees BUSY in all 44 independent DMA status visits.
+At nominal +3,600, row-20 color is written in the quiet arm
+and clear in the DMA arm for both reciprocal visits on both
+boots. Their joint issue-age brackets overlap near +3,603 to
++3,630, and independent CURRENT remains +440. Row-20 Z has
+the same state contrast in one reciprocal visit per boot.
+The captures retain both the later positive reads and the
+unchanged guard, full surface hashes and terminal IRQ/ACK.
+
+Both locked references completed all 792 functional visits
+and failed the quiet frontier check. Selected ares holds
+CURRENT at +440 and still reads clear at 4,608 for all six
+markers. Mupen advances through the held list during these
+cuts, with CURRENT already beyond +440 at the first cut.
+Both reproduce the settled output guards. Exact native
+receipts use lock
+`3d012faaea53147ef2b9ed3cf95df9e579f2b21dfeb4b6eadc71a3a43a3b2f11`.
+
+The scoped ROM is
+`542f384262e0f53f642d361968df294a3fbe53987cd615a7715d97159625250d`.
+The archive for scored ROM
+`74a1c3cc38852466ccffe55d27108d4cc75038205989c1665349494980379fee`
+retains both cold packets, the original JRA5 holdout and the
+independent CURRENT and SP STATUS comparisons.
+[Scope and decoder](../rdp.md#publication-by-age-in-the-first-held-range)
+
+### Two color words in one held triangle row
+
+Two independent SummerCart64 direct boots on the original NTSC
+Expansion Pak console each passed 800 JRA7 visits. Each visit takes
+one uncached read after first END and before the deferred offers.
+The row-16 sites at x20 and x72 are physical `001C5848` and
+`001C58B0`. Separate visits read each site, a same-row untouched
+guard, and CURRENT. All four observers
+share a launch and issue aperture at every age on both boots.
+CURRENT is START+440 with 20,432 bytes unread and raw MI.DP is clear.
+
+The paired width control moves the first triangle's right edge,
+reducing its nominal width from 92 to 76 pixels. Both sites are still
+covered. The list checksums are `333EF487` and `905D7487`, and the
+settled color/depth checksums are `3F4095F7`/`96F24D65` in both arms.
+
+| Nominal width | First changed x20 read | First changed x72 read | Signed x72 minus x20 transition |
+| --- | ---: | ---: | ---: |
+| 92 | +2,035…+2,098 | +2,250…+2,319 | +145…+284 |
+| 76 | +1,892…+1,945 | +2,140…+2,192 | +187…+317 |
+
+Read brackets are in Count from accepted first END. The signed
+differences propagate uncertainty from the last clear and first
+changed reads in each reciprocal visit. Narrowing the first triangle
+advances the left transition by 84–223 Count and the right by 51–179
+Count in the paired brackets. Every changed sample is `FFC1FFC1`
+from clear `294B294B`. No sampled word mixed old and new halfwords.
+Across boots, all 800 corresponding apertures overlap and 795 agree
+on the raw tapped value.
+
+Both references under lock
+`c17c35d4086ef70a9c893aa24337eeb21c0446a7c467d051fa61a08a499fbedd`
+complete all 800 functional visits. Selected ares holds the cursor at
++440 and returns both words clear throughout. Selected Mupen advances
+beyond +440 and returns both words written from the earliest cut.
+The detached ares row-publication fit holds +440 and produces both
+states, with both sites always in the same state at matched cuts.
+Hardware has left-written/right-clear at 109 of 200 original-width
+cohorts and 70 of 200 narrow-width cohorts across the two boots.
+
+The scoped ROM is
+`e272fdfef497113f3896e170b76b897678a41fa9f6b569181c0bfa3817098086`.
+The archive for scored ROM
+`9b80c3eaae0748873eaa24d3cf1781809d577066ccde48ec8e2be4e2e79b75c4`
+retains the separate 792-visit JRA6 holdout, both JRA7 boots, both
+selected native packets and the detached comparison. It includes
+handoff revision
+`179ddf80491a61113e457079c5105e1d218f8370a95b3a6f33f19c52ef4fed7c`.
+[Scope and decoder](../rdp.md#publication-at-two-sites-in-one-held-row)
+
+### Absolute JRA7 timing and the late-row SP comparison
+
+The absolute comparison uses the two original JRA7 cold packets
+and the last-clear to first-changed intervals in each reciprocal
+visit. Both console packets and the detached fitted prototype pass
+all eight absolute checks. Two earlier aligned-word prototypes pass
+the guest's ordering check but are early at all eight absolute sites.
+Their original-width right transition is 171–332 Count early,
+including the uncertainty in the hardware and candidate brackets.
+
+Two new NTSC Expansion Pak direct SummerCart64 boots each pass all
+480 JRA8 visits with matching final color and depth hashes
+`3F4095F7` and `96F24D65`. Each boot has 44 matched active/quiet
+apertures with CURRENT at START+440 and 20,432 bytes unread.
+The +3,528 Count cut straddles the transition between halflines 198
+and 200 across its independent visits. Its raw reads are retained.
+
+At the programmed +3,600 Count cut both reciprocal visits on each boot
+see quiet row-20 color `FFC1FFC1` and DMA-arm color `294B294B` for both
+offer leads, with matching read openings at +3,604…+3,621 relative to
+the first accepted END. The actual SP offer-to-read issue is
+28–34 Count for the 32-Count lead and 75–81 for the 80-Count lead.
+Separate SP_STATUS visits show BUSY for the first lead and idle
+for the second. At +3,808, both arms read `FFC1FFC1` color and
+transient Z `30003000` on each boot. The per-visit signed color and
+depth transition intervals overlap zero.
+
+Both sealed engines under lock
+`e33130f431bcfc82c88439e9e97afce46dd2ae843200f3cfd53e4a0f0c3d7440`
+pass the 480 functional visits. Ares has a matching held aperture
+at +3,600 but still reads both words clear in both arms. Mupen
+advances CURRENT beyond the held +440, so its packet has no comparable
+publication interval.
+
+The JRA8 scoped ROM is
+`e3a3637616e03a0bb36660fa882ecf3eb6690fe00bb08fe223762baae7f5001b`.
+The archive for regular ROM
+`2b5946b848e16cb10fdc6e692d910b82a78633239609247dfae10cf4d7d14957`
+retains the exact ROM, elapsed Count comparisons and raw packets,
+including both JRA7 source packets and negative controls. The handoff
+revision is
+`5f44c61285ec6d067c152195badb3118ed2cadc2e7154d3933fc77cac058a9e5`.
+[Scope and decoder](../rdp.md#late-row-with-an-independent-sp-dma-offer)
+
 ## Long post-SP tail with far and near depth clears
 
 The same 59,568 mapped command bytes and hash `333EF487` as the

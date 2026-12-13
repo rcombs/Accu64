@@ -2,6 +2,119 @@
 
 [Qualification overview](../qualification.md) · [Test documentation](../development.md)
 
+## JRA7 absolute checks and JRA8 SP overlap
+
+The measured regular ROM displays `6688b91` and has SHA-256
+`2b5946b848e16cb10fdc6e692d910b82a78633239609247dfae10cf4d7d14957`.
+It stacks on `cd60c1ce` and current main `f7d9143d`. It uses libdragon
+`e356bf3f56f7` with an empty exclusion list. SummerCart64 booted the
+original NTSC console directly with an Expansion Pak, four neutral
+controllers and an isolated 4 Kbit EEPROM seed.
+
+Cold Default and warm ALL each completed 1,086 rows with 417 exact
+matches, 145 timings in range, 300 observations, one expected fault
+and 223 expected skips. There were zero changed verdicts and zero
+unexpected skips. Both batches passed the strict #1157 timing
+decoder. The host suite completed 120 cases with seven optional skips.
+
+Two scoped cold boots each passed 480 JRA8 visits. A separate cold
+run of the original JRA7 selector passed all 800 visits and all
+eight absolute checks against the two original cold references.
+[Scoped qualification](graphics-scheduling.md#absolute-jra7-timing-and-the-late-row-sp-comparison)
+
+## JRA7 color publication within one held triangle row
+
+The measured regular ROM displays `db76d35` and has SHA-256
+`9b80c3eaae0748873eaa24d3cf1781809d577066ccde48ec8e2be4e2e79b75c4`.
+It stacks on the qualified JRA6 scope at `a7c98ad0`, based on
+`f7d9143d`, and uses libdragon `e356bf3f56f7` with an empty
+exclusion list. The original NTSC console used SummerCart64
+direct boot, an Expansion Pak, four neutral ports and an
+isolated 4 Kbit EEPROM seed.
+
+Cold Default and warm ALL both completed 1,086 rows with
+417 exact matches, 145 timings in range, 300 observations, one
+expected fault and 223 expected skips. There were zero changed
+verdicts or unexpected skips. Both batches passed the original
+#1157 signed timing checks. The 120-case host suite completed
+with seven optional skips. Two cold JRA7 runs passed 800 visits
+each. A separate cold boot passed all 792 JRA6 visits.
+
+[Scoped qualification](graphics-scheduling.md#two-color-words-in-one-held-triangle-row)
+
+## On-demand CPU-origin SP DMA progress
+
+The integrated ROM displays `a652459` and has SHA-256
+`1a7ec477cb13e30e0293f7771f107d1475024544896ac95f311c61d9d0e78440`.
+It uses libdragon `e356bf3f56f7` and an empty build-time exclusion
+list. It booted directly from SummerCart64 on the original NTSC
+Expansion Pak console with four neutral ports and isolated 4 Kbit EEPROM.
+
+Cold Default and same-boot warm `ALL` each completed 1,086 rows with
+417 exact matches, 145 timings in range, 300 observations, one expected
+fault and 223 expected skips. There were zero changed verdicts,
+46 changed timing rows and 101 changed observation rows. The #1157
+signed timing decoder passed both generations. A separate cold run
+of the original JRA1 selector passed all 160 visits. Two cold JRA2
+runs passed all 192 visits each. Host tests completed 120 cases with
+seven skips.
+
+[Scoped qualification](graphics-scheduling.md#cpu-origin-sp-dma-progress)
+
+## On-demand mapped RDP, CPU and SP arbitration
+
+The integrated ROM is based on and displays `f7d9143`. Its SHA-256 is
+`3b6103c75b0e3687c567b5405ea639774c1d63dcd71aaaf3fc728c86973fb91d`.
+It uses libdragon `e356bf3f56f7` with an empty build-time exclusion
+list. The original NTSC console used direct SummerCart64 boot, an
+Expansion Pak, four neutral ports and an isolated 4 Kbit EEPROM seed.
+
+Cold Default and same-boot warm `ALL` each completed 1,086 rows with
+417 exact matches, 145 timings in range, 300 observations, one
+expected fault and 223 expected skips. There were zero changed
+verdicts, 44 changed timing rows and 96 changed observation rows
+between cold and warm. Both #1157 traces retained their prior signed
+hardware checks. The original #1487 selection completed 16 scored
+and two warmup visits in a separate direct run. Host tests completed
+120 cases with seven skips.
+
+The ROM-indexed archive contains the transcripts, layout verification,
+scope packets and both selected native replays.
+[Scoped qualification](graphics-scheduling.md#cpu-and-sp-arbitration-during-a-mapped-textured-list)
+
+## JRA3 CPU refill prefixes
+
+The measured regular ROM displays `dc44f0a` and has SHA-256
+`56727ae311451c3c9227a200bc008efc1d74d93f9621d97fca32292e830c70b1`.
+It uses libdragon `e356bf3f56f7` with an empty build-time
+exclusion list. A direct-boot SummerCart64 on an NTSC N64
+with an Expansion Pak, four neutral ports and an isolated
+4 Kbit EEPROM seed ran cold Default and same-boot warm
+`ALL`. Both completed 1,086 rows with 417 exact matches,
+145 timings in range, 300 observations, one expected fault
+and 223 expected skips. All verdicts agreed by ID. The final
+ROM changes the displayed revision in otherwise identical
+loaded code and data. The 120-case host suite completed with
+seven optional-seed skips.
+[Scoped qualification](graphics-scheduling.md#cpu-refill-prefixes-after-the-early-tap)
+
+## JRA4 CPU refill tails with later END offers held back
+
+The regular ROM displays `587892c` and has SHA-256
+`c562fec44379d765b2230812d6a13526940a8473a09f76ffa0fa20eebff09efa`.
+It stacks on the qualified JRA3 scope at `078ac42e` and uses
+libdragon `e356bf3f56f7` with an empty exclusion list.
+Direct SummerCart64 used an original NTSC N64 with an Expansion
+Pak, four neutral ports and an isolated 4 Kbit EEPROM seed.
+
+Cold Default and warm ALL both completed 1,086 rows with
+417 exact matches, 145 timings in range, 300 observations, one
+expected fault and 223 expected skips. All verdicts agreed
+by ID, and the original #1157 signed timing checks passed for
+both generations. The 120-case host suite had seven optional
+seed skips.
+[Scoped qualification](graphics-scheduling.md#cpu-refill-tails-with-later-rdp-offers-held-back)
+
 ## Short LoadBlock TMEM ownership
 
 The scored ROM displays `700921b` and has SHA-256
