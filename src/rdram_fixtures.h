@@ -19,6 +19,7 @@
 #define ACCU_MATCHED_FETCH_CODE_BYTES 0x200
 
 #ifndef __ASSEMBLER__
+#include "dcache_tlb_alias_layout.h"
 #include "icache_index_timing_layout.h"
 #include "ksu_load_layout.h"
 #include "icache_redirect_collision_layout.h"
@@ -52,6 +53,10 @@ extern _Alignas(0x800) uint8_t accu_original_opaque[ACCU_ORIGINAL_OPAQUE_BYTES];
 enum {
     ACCU_ksu_code_OFFSET = 0x4000, ACCU_ksu_code_BYTES = KSU_IMAGE_BYTES,
     ACCU_ksu_words_OFFSET = 0x5000, ACCU_ksu_words_BYTES = 16,
+    ACCU_tlb_alias_line_OFFSET = 0x8b40, ACCU_tlb_alias_line_BYTES = ALIAS_LINE_BYTES,
+    ACCU_tlb_alias_guard_OFFSET = 0x9b40, ACCU_tlb_alias_guard_BYTES = ALIAS_LINE_BYTES,
+    ACCU_tlb_alias_code_OFFSET = 0xc000, ACCU_tlb_alias_code_BYTES = ALIAS_CODE_BYTES,
+    ACCU_tlb_alias_stage_OFFSET = 0xc800, ACCU_tlb_alias_stage_BYTES = ALIAS_STAGE_BYTES,
     ACCU_probe_packet_OFFSET = ACCU_PROBE_PACKET_OFFSET, ACCU_probe_packet_BYTES = 0x40000,
     ACCU_refresh_progress_work_OFFSET = ACCU_PROBE_PACKET_OFFSET + 0x10000,
     ACCU_refresh_progress_work_BYTES = 0x1820,
@@ -120,6 +125,14 @@ ACCU_SCRATCH_CHECK(ksu_code, KSU_IMAGE_BYTES, 0x4000);
 ACCU_SCRATCH_CHECK(ksu_words, 16, 16);
 ACCU_SCRATCH_BEFORE(ksu_code, ksu_words);
 ACCU_SCRATCH_BEFORE(ksu_words, probe_packet);
+ACCU_SCRATCH_CHECK(tlb_alias_line, ALIAS_LINE_BYTES, 16);
+ACCU_SCRATCH_CHECK(tlb_alias_guard, ALIAS_LINE_BYTES, 16);
+ACCU_SCRATCH_CHECK(tlb_alias_code, ALIAS_CODE_BYTES, 0x4000);
+ACCU_SCRATCH_CHECK(tlb_alias_stage, ALIAS_STAGE_BYTES, 16);
+ACCU_SCRATCH_BEFORE(tlb_alias_line, tlb_alias_guard);
+ACCU_SCRATCH_BEFORE(tlb_alias_guard, tlb_alias_code);
+ACCU_SCRATCH_BEFORE(tlb_alias_code, tlb_alias_stage);
+ACCU_SCRATCH_BEFORE(tlb_alias_stage, probe_packet);
 ACCU_SCRATCH_CHECK(probe_packet, 0x40000, 16);
 ACCU_SCRATCH_BEFORE(cache_probe_scan, cache_probe_pcm);
 ACCU_SCRATCH_BEFORE(cache_probe_pcm, cache_probe_arena);
