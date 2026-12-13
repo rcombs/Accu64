@@ -3006,3 +3006,30 @@ selectors and timing expectations.
 python3 tools/scope_mailbox.py select accu64.z64 first-retirement.z64 1516 00000028
 python3 tools/check_rsp_first_retirement.py raw.bin --check
 ```
+
+### Resident RSP effect publication
+
+Use `RUN 1516 0000002C` and `RAW 1516` for the RPE1 packet.
+The cold mailbox selects the same profile with
+`tools/scope_mailbox.py select accu64.z64 scope.z64 1516 0000002C`.
+The scope reuses the quiet RFR1 preload and the warmed CPU load at
+`0x801a8284`. The worker stores a marker after zero, three or six scalar
+instructions, leaves the sentinel in the sham, or stores immediately and
+delays BREAK by sixteen RSP NOPs. The scalar increment count and the
+marker address are common to all forms.
+
+The earliest taps use a straight CPU NOP delay after the release
+Count stamp. Later taps use the existing Count gate. Each run samples
+one DMEM, SP_STATUS or raw MI.SP value. STATUS and MI visits run with
+interrupt-on-BREAK both enabled and disabled, with CPU interrupt delivery
+masked. Pre-release HALT and DMEM cuts, RI snapshots outside the timed
+window, final PC and payload guards, and post-ACK MI remain in the packet.
+Scanout is stopped during each timed visit. All DMA devices are quiet.
+
+Decode with `tools/check_rsp_effect_publication.py raw.bin --check`.
+The decoder retains the actual Count stamps, separates HALT and BROKE
+from the same raw STATUS sample, and reports signed contrasts from
+intersecting release apertures. Each transition bracket uses the
+latest clear opening and earliest set response. Read latency and
+an already-set first positive tap limit the resolution, so these are
+CPU-visible bounds. RFR1, RVP1 and RVI1 retain their original profiles.
