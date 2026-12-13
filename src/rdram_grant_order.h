@@ -123,5 +123,6 @@ void accu_rdram_sp_release_window(struct accu_result *);
 void accu_rdram_dpc_start_address(struct accu_result *);
 void accu_rdram_command_write(struct accu_result *, bool placement_scope);
 void accu_rdram_dpc_count(struct accu_result *, unsigned rotation);
+void accu_rdram_sp_pre_signal(struct accu_result *);
 #endif
 #endif

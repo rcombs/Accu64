@@ -24,11 +24,11 @@ COHORT = ("visit", "swap", "delay", "gate")
 KNOWN = {120: "dpc_then_sp", 276: "sp_then_dpc"}
 
 
-def decode(raw, *, handoff=False, aperture=False, eligibility=False, cursor_aperture=False):
+def decode(raw, *, handoff=False, aperture=False, eligibility=False, cursor_aperture=False, pre_signal=False):
     if len(raw) < HEADER.size:
         raise ValueError("Missing DSV2 header")
     report = dict(zip(HEAD, HEADER.unpack_from(raw), strict=True), sha256=sha256(raw).hexdigest(), rows=[])
-    magic = (0x44534131 if cursor_aperture else 0x44535635 if eligibility else
+    magic = (0x50534731 if pre_signal else 0x44534131 if cursor_aperture else 0x44535635 if eligibility else
              0x44535634 if aperture else 0x44535633 if handoff else 0x44535632)
     if ((report["magic"], report["version"], report["stride"]) != (magic, 1, ROW.size)
             or report["completed"] > report["count"]
@@ -41,9 +41,9 @@ def decode(raw, *, handoff=False, aperture=False, eligibility=False, cursor_aper
         r["kind"] = KINDS[r["kind"]]
         r["clients"] = CLIENTS[r["clients"]]
         r["observer"] = OBSERVERS[r["observer"]]
-        shared = (handoff or aperture or eligibility or cursor_aperture) and bool(r["reserved"] & 1)
+        shared = (handoff or aperture or eligibility or cursor_aperture or pre_signal) and bool(r["reserved"] & 1)
         r["sp_source"] = PAGES[1 - r["swap"] if shared else r["swap"]] + 0x2C0
-        if handoff or aperture or eligibility or cursor_aperture:
+        if handoff or aperture or eligibility or cursor_aperture or pre_signal:
             r["placement"] = "shared" if shared else "separate"
             r["cpu_current_tap"] = bool(r["reserved"] & 2)
             r["sp_clock_tap"] = bool(r["reserved"] & 4)

@@ -101,6 +101,21 @@ static EL_CODE unsigned el_guard(const struct cross_row *r, unsigned detail, uin
     return 0;
 }
 
+static EL_CODE void el_collect(const struct cross_row *r, unsigned clients, unsigned direction, unsigned detail, unsigned phase)
+{
+    dr.rows[dr.completed++] = (struct dr_row){
+        .key = r->key, .kind = DS_LITERAL, .clients = clients, .direction = direction, .reserved = detail,
+        .flags = r->flags | phase, .epoch = r->epoch, .release = r->release, .start = r->start,
+        .end = r->end, .tap = r->tap, .dpc_done = r->dpc_done, .sp_done = r->sp_done,
+        .demand = r->demand, .beam = r->beam, .ri_before = r->ri_before, .ri_after = r->ri_after,
+        .tap_value = r->tap_value, .local_value = r->local_value, .sp_status = r->sp_status,
+        .sp_dram = r->sp_dram, .sp_len = r->sp_len, .tag_hi = r->tag_hi,
+        .dp_current = r->dp_current, .dp_status = r->dp_status, .mi = r->mi, .ack = r->ack,
+        .witness = r->tag_lo, .backing = r->dp_end,
+    };
+    dr.flags |= ds.flags | phase;
+}
+
 static inline __attribute__((always_inline)) uint32_t
 el_record(struct dip_key key, unsigned clients, unsigned direction, unsigned detail, bool cursor_aperture)
 {
@@ -114,17 +129,7 @@ el_record(struct dip_key key, unsigned clients, unsigned direction, unsigned det
         else
             phase = el_guard(r, detail, source);
     }
-    dr.rows[dr.completed++] = (struct dr_row){
-        .key = r->key, .kind = DS_LITERAL, .clients = clients, .direction = direction, .reserved = detail,
-        .flags = r->flags | phase, .epoch = r->epoch, .release = r->release, .start = r->start,
-        .end = r->end, .tap = r->tap, .dpc_done = r->dpc_done, .sp_done = r->sp_done,
-        .demand = r->demand, .beam = r->beam, .ri_before = r->ri_before, .ri_after = r->ri_after,
-        .tap_value = r->tap_value, .local_value = r->local_value, .sp_status = r->sp_status,
-        .sp_dram = r->sp_dram, .sp_len = r->sp_len, .tag_hi = r->tag_hi,
-        .dp_current = r->dp_current, .dp_status = r->dp_status, .mi = r->mi, .ack = r->ack,
-        .witness = r->tag_lo, .backing = r->dp_end,
-    };
-    dr.flags |= ds.flags | phase;
+    el_collect(r, clients, direction, detail, phase);
     return r->tap_value;
 }
 
@@ -183,8 +188,9 @@ static EL_CODE void el_matrix(unsigned visit, unsigned swap)
 }
 
 #include "rdram_sp_cursor_aperture.inc"
+#include "rdram_sp_pre_signal.inc"
 
-EL_CODE void accu_rdram_sp_eligibility(struct accu_result *result, unsigned cursor_aperture)
+static EL_CODE void el_scope(struct accu_result *result, bool cursor_aperture, bool pre_signal)
 {
     if (get_tv_type() != TV_NTSC || get_memory_size() != 0x800000) {
         accu_skip(result, ACCU_SKIP_TARGETED);
@@ -193,10 +199,10 @@ EL_CODE void accu_rdram_sp_eligibility(struct accu_result *result, unsigned curs
     if (!accu_probe_claim_rdp_sp_video(result))
         return;
     prepare_video();
-    const unsigned count = cursor_aperture ? EC_ROWS : EL_ROWS;
+    const unsigned count = cursor_aperture ? EC_ROWS : pre_signal ? PS_ROWS : EL_ROWS;
     const size_t bytes = offsetof(struct dr_report, rows) + count * sizeof(struct dr_row);
     memset(&dr, 0, bytes);
-    dr.magic = cursor_aperture ? EC_MAGIC : EL_MAGIC;
+    dr.magic = cursor_aperture ? EC_MAGIC : pre_signal ? PS_MAGIC : EL_MAGIC;
     dr.version = 1;
     dr.count = count;
     dr.stride = sizeof(struct dr_row);
@@ -237,6 +243,8 @@ EL_CODE void accu_rdram_sp_eligibility(struct accu_result *result, unsigned curs
                     const unsigned swap = ordered(s, 2, v);
                     if (cursor_aperture)
                         ec_matrix(v, swap);
+                    else if (pre_signal)
+                        ps_matrix(v, swap);
                     else
                         el_matrix(v, swap);
                 }
@@ -251,4 +259,14 @@ EL_CODE void accu_rdram_sp_eligibility(struct accu_result *result, unsigned curs
     data_cache_hit_writeback(packet, bytes);
     accu_probe_capture(ACCU_RDP_MAPPED_SP_PHASE, packet, bytes);
     accu_exact(result, flags, 0);
+}
+
+EL_CODE void accu_rdram_sp_eligibility(struct accu_result *result, unsigned cursor_aperture)
+{
+    el_scope(result, cursor_aperture, false);
+}
+
+PS_CODE void accu_rdram_sp_pre_signal(struct accu_result *result)
+{
+    el_scope(result, false, true);
 }

@@ -1501,7 +1501,16 @@ static void profile_with_dpc_count(struct accu_result *result)
         profile_with_command_write(result);
 }
 
+__attribute__((noipa, section(".text.accu64.after_scopes.final.15.rdram_sp_pre_signal")))
+static void profile_with_sp_pre_signal(struct accu_result *result)
+{
+    if (accu_memory_map_argument() == ACCU_GRANT_SP_PRE_SIGNAL)
+        accu_rdram_sp_pre_signal(result);
+    else
+        profile_with_dpc_count(result);
+}
+
 ACCU_TEST_TABLE(accu_rdp_mapped_sp_phase_tests) = {
-    ACCU_ON_DEMAND(ACCU_RDP_MAPPED_SP_PHASE, "rdp.mapped-sp-phase", profile_with_dpc_count),
+    ACCU_ON_DEMAND(ACCU_RDP_MAPPED_SP_PHASE, "rdp.mapped-sp-phase", profile_with_sp_pre_signal),
     {0},
 };

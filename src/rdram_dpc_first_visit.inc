@@ -93,12 +93,16 @@
     else
         imem[accu_first_rsp_offer - accu_first_rsp] = *accu_first_rsp_offer;
 #ifdef DSV_ELIGIBILITY
+#ifdef DSV_PRE_SIGNAL
+    if (!el_stage_terminal(detail & ~PS_FAST)) {
+#else
 #ifdef DSV_SP_CURSOR
     const unsigned terminal_detail = detail & ~EC_DEPENDENT;
 #else
     const unsigned terminal_detail = detail;
 #endif
     if (!el_stage_terminal(terminal_detail)) {
+#endif
         ds.flags |= r->flags = BAD_SETUP;
         return;
     }
@@ -118,6 +122,9 @@
     /* Same scalar setup and RD_LEN PC. The marker command also retains SIG0. */
     imem[4] = accu_first_rsp[4] | (observer == ER_CAUSE ? SP_WSTATUS_SET_INTR : 0);
     fence();
+#endif
+#ifdef DSV_PRE_SIGNAL
+    ps_stage_cpu(detail);
 #endif
     dp[0] = INC_OLD_LIST;
     fence();
