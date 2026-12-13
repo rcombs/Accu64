@@ -356,6 +356,8 @@ enum {
     ACCU_rdp_owner_fifo_code_BYTES = 0x200,
     ACCU_rdp_owner_fifo_report_OFFSET = ACCU_rdp_owner_fifo_code_OFFSET + ACCU_rdp_owner_fifo_code_BYTES,
     ACCU_rdp_owner_fifo_report_BYTES = 0xd000,
+    ACCU_blend_zero_workspace_OFFSET = ACCU_opaque_workspace_OFFSET,
+    ACCU_blend_zero_workspace_BYTES = 0x30000,
 };
 
 /* Independent workspaces. */

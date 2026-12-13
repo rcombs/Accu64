@@ -143,21 +143,21 @@ static void draw_triangle(uint32_t **p, unsigned tile, unsigned draw, enum draw_
     *p += TRIANGLE_WORDS;
 }
 
-static bool prime_depth(uint32_t depth)
+static inline __attribute__((always_inline)) bool prime_depth_rows(uint32_t depth, unsigned rows)
 {
     uint32_t *const base = area(COMMANDS);
     uint32_t *p = base;
     command(&p, 0xe7000000, 0);
-    command(&p, 0xed000000, (WIDTH * 4 << 12) | (HEIGHT * 4));
+    command(&p, 0xed000000, (WIDTH * 4 << 12) | (rows * 4));
     command(&p, 0xef300000, 0);
     command(&p, 0xfe000000, bus(area(DEPTH)));
     command(&p, 0xff100000 | (WIDTH - 1), bus(area(DEPTH)));
     command(&p, 0xf7000000, depth);
-    command(&p, 0xf6000000 | ((WIDTH - 1) * 4 << 12) | ((HEIGHT - 1) * 4), 0);
+    command(&p, 0xf6000000 | ((WIDTH - 1) * 4 << 12) | ((rows - 1) * 4), 0);
     command(&p, 0xe7000000, 0);
     command(&p, 0xff100000 | (WIDTH - 1), bus(area(COLOR)));
     command(&p, 0xf7000000, clear_color);
-    command(&p, 0xf6000000 | ((WIDTH - 1) * 4 << 12) | ((HEIGHT - 1) * 4), 0);
+    command(&p, 0xf6000000 | ((WIDTH - 1) * 4 << 12) | ((rows - 1) * 4), 0);
     command(&p, 0xe9000000, 0);
     data_cache_hit_writeback(base, (p - base) * sizeof *p);
 
@@ -172,6 +172,11 @@ static bool prime_depth(uint32_t depth)
     *mi_mode = CLEAR_DP;
     dma_barrier();
     return dpc[DPC_CURRENT] == bus(p) && !(*mi_interrupt & MI_DP) && !(dpc[DPC_STATUS] & DPC_BUSY);
+}
+
+static bool prime_depth(uint32_t depth)
+{
+    return prime_depth_rows(depth, HEIGHT);
 }
 
 static bool prime(void)
@@ -848,22 +853,27 @@ struct bulk_trial {
 static struct bulk_trial *blend_trials;
 static unsigned blend_trial_count;
 
+static inline __attribute__((always_inline)) void blend_preamble(uint32_t **p, uint32_t mode)
+{
+    const uint64_t combiner = RDPQ_COMBINER_TEX_SHADE;
+    command(p, 0xe7000000, 0);
+    command(p, 0xfd10001f, bus(area(TEXTURE)));
+    command(p, 0xf5100000, 0x07000000); /* RGBA16 load tile, TMEM zero. */
+    command(p, 0xe6000000, 0);
+    command(p, 0xf3000000, 0x07000000 | (63 << 12) | 256);
+    command(p, 0xf5101000, 0x00080200); /* RGBA16 render tile, 32 texels per line. */
+    command(p, 0xf2000000, (31 * 4 << 12) | 4);
+    command(p, 0xfc000000 | ((combiner >> 32) & 0xffffff), (uint32_t)combiner);
+    command(p, 0xef882c3f, mode);
+}
+
 static void build_blend_list(struct bulk_trial *r)
 {
     uint32_t *const base = area(COMMANDS);
     uint32_t *p = base;
-    const uint64_t combiner = RDPQ_COMBINER_TEX_SHADE;
     const uint32_t mode = r->arm == BLEND_MODE_OFF ?
                           BLEND_MODE & ~(BLEND_IMAGE_READ | BLEND_FORCE_BLEND) : BLEND_MODE;
-    command(&p, 0xe7000000, 0);
-    command(&p, 0xfd10001f, bus(area(TEXTURE)));
-    command(&p, 0xf5100000, 0x07000000); /* RGBA16 load tile, TMEM zero. */
-    command(&p, 0xe6000000, 0);
-    command(&p, 0xf3000000, 0x07000000 | (63 << 12) | 256);
-    command(&p, 0xf5101000, 0x00080200); /* RGBA16 render tile, 32 texels per line. */
-    command(&p, 0xf2000000, (31 * 4 << 12) | 4);
-    command(&p, 0xfc000000 | ((combiner >> 32) & 0xffffff), (uint32_t)combiner);
-    command(&p, 0xef882c3f, mode);
+    blend_preamble(&p, mode);
 
     const unsigned y_end = (Y_TOP + BLEND_ROWS) * 4;
     const unsigned width = r->arm == BLEND_ZERO_AREA ? 0 : BLEND_WIDTH;
@@ -1047,12 +1057,17 @@ static bool measure_blend(struct bulk_trial *r)
 }
 
 #include "rdp_compare_scanout.inc"
+#include "rdp_zero_width.inc"
 
 __attribute__((cold)) void accu_rdp_blend_fifo(struct accu_result *result)
 {
     blend_trial_count = 0;
     if (accu_memory_map_argument() == ACCU_BLEND_SCANOUT_SCOPE) {
         blend_scanout_scope(result);
+        return;
+    }
+    if (accu_memory_map_argument() == ACCU_BLEND_ZERO_WIDTH_SCOPE) {
+        blend_zero_width_scope(result);
         return;
     }
     if (!idle(result))
