@@ -1523,3 +1523,212 @@ plugins unchanged. Exact linked identities and signed per-visit
 intervals are in the Accu64Validation archive named by the ROM hash.
 
 [Fixture and decoder](../si.md#cpu-interrupt-delivery-for-read-only-eeprom)
+
+
+## Steady RD64B streaming
+
+Two independent NTSC direct SummerCart64 boots ran SST1 with
+four neutral standard controllers. All 14 arms per boot
+passed the 500-read loop and the independent state and
+publication probes. The fixed scratch issue and P4 load PCs
+are `0x8020f07c` and `0x8020f0d4`.
+
+The table gives the mean Count between offers in the measured
+500-read train, with one completed read before the timed
+train. It uses both reciprocal visits on both boots.
+Every mode retains the raw Count brackets.
+
+| Addressed controllers | Console sticky | Console ACK | Selected ares sticky | Selected Mupen64Plus sticky |
+| --- | ---: | ---: | ---: | ---: |
+| No wire | 8,207.60–8,208.10 | 8,207.52–8,218.80 | 7,179.00 | 7,072.50 |
+| P4 | 20,543.03–20,545.26 | 20,543.50–20,553.87 | 19,494.00 | 19,412.50 |
+| Four | 57,551.01–57,556.04 | 57,551.02–57,556.18 | 56,454.00 | 56,432.50 |
+
+The four-port sticky train took 28,775,498–28,778,016 Count
+from the opening offer through the loop close. In the
+same-mask reciprocal comparisons the selected ares build
+was about 1,097–1,102 Count early per offer interval. The
+no-wire discrepancy was already about 1,029 Count. The
+last four-port sticky busy-clear bracket was 57,489–57,537
+Count on console and 56,403–56,431 on ares. The quiet
+loop averaged 28.79–28.83 Count on console and 28.50–28.51
+on ares. Both selected engines under lock `3d012faa…`
+completed every functional arm and the raw receipts identify
+the exact loaded binaries. The selected Mupen64Plus
+four-port sticky deficit is about 1,119–1,124 Count per offer.
+
+In the separate four-port probes, the first BUSY samples
+opened and closed between +20 and +53 Count. Fresh MI.SI
+assertion in the ACK arm was bracketed at +57,335…+57,465.
+The sticky arm keeps raw MI.SI high throughout the boundary
+samples. With the guarded destination, first-beat
+publication brackets span +56,012…+56,130 across the
+sticky and ACK arms, and last-beat brackets span
++57,358…+57,474. The independent state probe's successor
+offer is bracketed at +57,500…+57,557 in sticky and
++57,591…+57,600 in ACK. These are distinct observer visits
+with their own CPU and SI read costs. The shorter native
+interval is already visible at busy clear and with zero
+addressed controllers.
+
+### Sticky completion and turnaround
+
+The retained four-port state visits measure the offer, the
+last BUSY and first idle observations, and the next offer on
+one Count axis. Raw MI.SI was already pending at the offer
+and was also set in the idle sample and before the next offer.
+The rows include both reciprocal visits on each boot.
+
+| Interval in Count | Direct SC64 | Selected ares | Selected Mupen64Plus |
+| --- | ---: | ---: | ---: |
+| Offer to BUSY clear bracket, state visit | 57,323–57,458 | 56,358–56,449 | 56,407–56,437 |
+| First idle sample aperture to next offer | 97–128 | 107–142 | 97–102 |
+| Closing idle timestamp to next offer | 97–99 | 107–109 | 97–99 |
+| Final offer to BUSY clear bracket, tight train | 57,489–57,537 | 56,403–56,431 | 56,417–56,425 |
+
+The state visit reads SI_DRAM_ADDR, SI_STATUS and MI_INTR in
+each sample, with one further device snapshot before the next
+offer. Its post-idle interval measures that observer path. On
+reciprocal matches the closing idle timestamp to next offer is
++8…+12 Count on ares and −2…+2 on Mupen. The tight stream
+only polls SI_STATUS before consuming P4. Its final offer to
+BUSY clear difference is −1,134…−1,058 Count on ares and
+−1,120…−1,064 on Mupen. Both observers place the large deficit
+before the first idle sample. Polling cadence remains an
+independent variable.
+
+The separate F7 passive stock ledger clocks BUSY clear at
+56,384 Count, then P4 load, payload store, and next offer after
+182, 84, and 107 Count respectively. Its 31 adjacent intervals
+each total 56,757 Count. The older four-active packet instead
+measures acknowledged repeat reads to MI.SI, with midpoints
+of 56,527 Count on physical hardware, 56,412.75 on selected
+ares, and 56,429.75 on selected Mupen. These comparisons use
+their own endpoints and builds. The source receipts are
+`ares-f7-si-ledger.json.gz` and `f7-si-four-active-current.json.gz`
+under `sm64-research-archive/inputs/rdram-arbiter-2026-12-10`.
+
+The exact cold, Default and warm packets, scoped and scored
+ROMs, decoder, ELF and selected native receipts are in
+`Accu64Validation/runs/e9c392b9123bdfbb6ddc87771f09081340c7f208f8025d7573d6ece9a9287570`.
+[Fixture and decoder](../si.md#steady-rd64b-streaming)
+
+## Repeated RD64B idle dwell
+
+Both direct SummerCart64 cold boots of SST2 passed all 288
+visits with NTSC, Expansion Pak, four neutral ports, and an
+isolated 4 Kbit EEPROM seed. The prepared Joybus bytes and
+final responses match across dwell and observer arms of each
+addressed mask. An independent cold boot of the SST1 selector
+on the same build passed all 14 streaming arms.
+
+The table pools read ordinals 2, 3 and 16 and both reciprocal
+visits on the two SST2 boots. Elapsed idle is from the preceding
+idle STATUS close to the next offer. Offer-to-clear entries come
+from the tight STATUS visits.
+
+| Dwell arm | Measured idle, Count | Zero addressed offer to BUSY clear | Four addressed offer to BUSY clear |
+| --- | ---: | ---: | ---: |
+| Short | 61–97 | 8,104–8,201 | 57,428–57,543 |
+| 512 | 520–522 | 7,652–7,733 | 56,981–57,078 |
+| 1,024 | 1,031–1,034 | 7,141–7,237 | 56,485–56,568 |
+| 2,048 | 2,056–2,058 | 6,644–6,728 | 55,989–56,037 |
+| NTSC field | 781,257–781,260 | 6,629–6,759 | 55,975–56,104 |
+| 1,024 with sixteen uncached result reads | 1,031–1,034 | 7,141–7,222 | 56,485–56,521 |
+
+The first read after the acknowledged upload takes
+30,528–30,955 Count with zero addressed ports and
+79,400–79,505 Count with four. No preceding read or inter-read
+dwell applies to that ordinal. The second, third, and
+sixteenth reads share the dwell dependence. For four ports,
+the previous idle to next clear spans 57,503–57,605 Count
+across the short through 1,024 arms. At 2,048 the
+corresponding interval increases to 58,046–58,093 Count.
+
+The sixteen uncached reads take 290–321 Count, inside the
+matched 1,024-Count gates. Reciprocal paired openings differ
+by at most three Count. Among pairs with intersecting actual
+idle brackets, the copy-minus-quiet tight BUSY contrast spans
+−49…+32 Count for four addressed ports (6/12 pairs) and
+−82…+80 for zero addressed ports (5/12). The separate
+one-event observers preserve both edges. For example, in the
+four-port quiet 1,024 arm the fresh MI.SI edge spans
+56,484–56,575 Count and the final beat spans 56,466–56,557.
+These brackets come from independent visits. The older
+acknowledged repeated-read midpoint, 56,527 Count, lies
+inside the 1,024-arm MI.SI interval. Its signed clock
+receipts are retained separately from the SST2 apertures.
+
+The selected native builds under lock `3d012faa…` both pass
+all 288 guarded visits. Their four-port repeat BUSY brackets
+stay at about 56,420 Count over the entire dwell sweep. The
+console measurements support an idle-dependent component of
+repeated-read service, including with zero addressed ports.
+
+The scoped ROM SHA-256 is
+`bdaa1778200ce0a8f3fc873dd406ed73dc48b6cdd5b5c5a8574789f54d961cce`.
+The exact ROMs, raw console frames and matched signed
+comparisons are in
+`Accu64Validation/runs/8052293aca96889b5fea4a43bf5d513c0b2a1446c7955f66a0fd3174b4eb59e6`.
+[Fixture and decoder](../si.md#repeated-rd64b-idle-dwell)
+
+## Repeated RD64B with a short CPU copy
+
+Both independent NTSC SummerCart64 direct cold boots passed
+all 144 SST3 visits with an Expansion Pak and four neutral
+controllers. The one-line issuer at `0x8020f2a0` and its
+Count and SYNC instructions come from the same 704-byte
+scratch image in every arm. The earlier 384-byte SST1 and
+736-byte SST2 installed images are byte-identical to their
+qualified controls.
+
+Count ranges below pool the reciprocal cached dependent
+visits and both cold boots. Age means the fifth offer
+relative to the fourth read's first idle observation.
+BUSY and raw MI.SI use separate visits. Each timing range
+includes the last-negative and first-positive uncertainty.
+
+| Addressed ports | Target age | Actual age, BUSY visits | Offer to BUSY clear | Offer to raw MI.SI |
+| ---: | ---: | ---: | ---: | ---: |
+| 0 | 128 | 127–141 | 8,045–8,079 | 8,019–8,122 |
+| 0 | 350 | 349–363 | 7,823–7,916 | 7,830–7,859 |
+| 0 | 512 | 511–525 | 7,664–7,698 | 7,662–7,681 |
+| 0 | 4,096 | 4,094–4,107 | 6,673–6,706 | 6,643–6,694 |
+| 4 | 128 | 127–141 | 57,389–57,470 | 57,390–57,419 |
+| 4 | 350 | 349–363 | 57,172–57,249 | 57,169–57,241 |
+| 4 | 512 | 511–525 | 57,007–57,089 | 57,012–57,083 |
+| 4 | 4,096 | 4,093–4,107 | 55,973–56,095 | 55,983–56,044 |
+
+The 350-Count cached direct-BUSY visits span 57,546–57,602
+Count from offer to offer with four ports, and 8,199–8,268
+with zero. At the same gate, the aligned uncached LW takes
+17 Count in the primary dependent visits. The posted SW
+has a one-Count CPU issue bracket.
+
+All four delayed-copy pairs per mask and observer intersect
+at the actual reoffer. The change in LW opening is
++160…+218 Count with the bracket uncertainty included. The
+delayed-minus-early direct BUSY contrast spans −78…+42
+Count with four ports and −91…+94 with zero. The separate
+raw MI contrasts are −61…+19 and −29…+71. The dependent
+versus independent, register sham and row-placement ranges
+also span zero at this resolution. The uncached issuer has a
+wider offer bracket that includes its uncached post-store
+fetch. Three of four four-port raw MI pairs intersect by
+the observed-idle bracket, and all four intersect by the
+wider completion-age bracket.
+
+The pinned ares and Mupen captures completed all 144 visits
+with intact data and IRQ guards. Both miss the scored
+short-versus-rested recovery. At common four-port 350-Count
+openings their signed direct-BUSY residuals are −844…−740
+Count for ares and −834…−749 for Mupen. At the rested
+opening they are +310…+460 and +320…+450, respectively.
+These are signed interval differences against each matched
+console visit. The archived decoder and summary retain
+both observers and all unpooled visits.
+
+The unconfigured ROM, scoped ROM, ELF, packets, exact
+reference lock and handoff revision are in
+`Accu64Validation/runs/a029e4665b605604903cf7d6bf0a8b46d3c950d3860275543ed919d20b424354`.
+[Fixture and decoder](../si.md#repeated-rd64b-with-a-short-cpu-copy)

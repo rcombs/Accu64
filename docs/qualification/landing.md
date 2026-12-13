@@ -2,6 +2,76 @@
 
 [Qualification overview](../qualification.md) · [Test documentation](../development.md)
 
+## SI RD64B short result copy
+
+The unconfigured ROM displays `7861bf3` on main `f7d9143d`
+with the SST2 prerequisite. Its SHA-256 is
+`a029e4665b605604903cf7d6bf0a8b46d3c950d3860275543ed919d20b424354`.
+The build uses libdragon `e356bf3f56f7` with no exclusions.
+Direct SummerCart64 boot used an original NTSC N64 with
+an Expansion Pak, four neutral controllers, and an isolated
+4 Kbit EEPROM seed.
+
+Cold Default and same-boot warm `ALL` each completed 1,086
+rows with 417 matches, 145 timings in range, 300 observations,
+one expected fault, and 223 expected skips. There were zero
+verdict changes, 39 changed timing rows, and 100 changed
+observations. The #1157 timing bands passed in both batches.
+Host tests ran 120 cases with seven skips.
+
+Both [SST3 cold scope runs](si.md#repeated-rd64b-with-a-short-cpu-copy)
+passed all 144 visits. A separate cold boot of the existing
+SST2 selector passed all 288. The archive keyed by the
+unconfigured ROM SHA-256 contains both scoped ROMs, raw
+scope packets, ELF and exact emulator receipts.
+
+## SI RD64B ordinal and idle dwell
+
+The unconfigured ROM displays `e8daa5c` on main `f7d9143d`
+and has SHA-256
+`8052293aca96889b5fea4a43bf5d513c0b2a1446c7955f66a0fd3174b4eb59e6`.
+It uses libdragon `e356bf3f56f7` with no exclusions.
+Direct SummerCart64 boot used an original NTSC N64 with an
+Expansion Pak, an isolated 4 Kbit EEPROM image and four neutral
+ports with the approved 900-cycle receiver setting.
+
+Cold Default and the same-boot warm `ALL` each reported 1,086
+rows with 417 matches, 145 timings in range, 300 observations,
+one expected fault and 223 expected skips. There were no
+unexpected results or changed verdicts. The batches differed
+in 46 timing rows and 102 observations. The #1157 timing
+bands passed in both batches. Host tests ran 120 cases with
+seven skips.
+
+Both [SST2 cold scope runs](si.md#repeated-rd64b-idle-dwell)
+passed 288 visits and the fresh SST1 control passed 14.
+The archived SST1 scratch image matches the candidate image
+byte for byte. The validation archive is keyed by the unconfigured
+ROM SHA-256 and retains the scope ROMs, raw wire frames,
+native receipts and paired timing contrasts.
+
+## Steady SI RD64B streaming
+
+The unconfigured ROM displays `f7d9143` and has SHA-256
+`e9c392b9123bdfbb6ddc87771f09081340c7f208f8025d7573d6ece9a9287570`.
+It uses libdragon `e356bf3f56f7` with the build-time exclusion list empty.
+An original NTSC N64 with an Expansion Pak booted it from SummerCart64 in
+ROM-direct mode with four neutral controllers and an isolated 4 Kbit
+EEPROM seed.
+
+Cold Default and the same-boot warm `ALL` each completed 1,086 rows with
+417 matches, 145 timings in range, 300 observations, one expected fault,
+and 223 expected skips. There were no changed verdicts. The two batches
+differ in 41 timing rows and 100 observations. The normal rapid-read
+and publication/reset cases #551–558 matched on both batches. There
+were no unexpected results, so the gate skipped booting the prepared
+main ROM. Host tests ran 120 cases with seven skips.
+
+The two independently cold-booted [SST1 scope captures](si.md#steady-rd64b-streaming)
+passed all 14 arms each. The archive under the unconfigured ROM's SHA-256
+contains the exact tested ROMs, ELF and instruction-layout checks, cold and
+warm transcripts, and the raw scope packets with the signed comparison.
+
 ## Posted PIF data-read return aperture
 
 The integrated ROM displays `1edea23`, is based on `f7d9143` and has
