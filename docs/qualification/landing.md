@@ -5322,3 +5322,21 @@ respectively. All 1,090 rows in each batch match prior-main
 verdicts with zero unexpected skips. The strict #1157 timing
 and #1163 chronology checks pass on both generations. Host
 checks ran 120 tests with seven optional skips.
+
+## Frozen command words in the pending wrap
+
+The qualified NTSC direct SummerCart64 ROM displays `2a39581`
+and has SHA-256
+`ceed51aa20612da491d67af38a44391cdd608fe0b36e06ce2e72a6a40bdde33b`.
+It uses libdragon `e356bf3f56f7` with no build exclusions.
+
+The extended #1431 scope passed all 20 visits on each of two
+independent cold boots. The original #1431 and #1511 selectors
+each passed all 20 visits and their original timing grade in separate
+cold boots. The three installed wrap observer images compare byte
+for byte against main. [Scoped console and native results](rdp-commands.md#frozen-command-word-retention-in-the-pending-wrap)
+
+Cold Default and warm ALL each passed all 1,090 rows with zero
+changed verdicts against main. Strict #1157 timing and #1163
+chronology passed both batches. The host suite ran 120 tests
+with seven optional skips.

@@ -3150,3 +3150,44 @@ cold boot. Its packet SHA-256 is
 All receipts and signed pairs are archived under integrated ROM
 SHA-256 `a064abc3d067d8ed228b460e2d542a7c7089b365ac4d4537f37e3df8c56f0a26`.
 [Fixture and decoder](../rdp.md#successor-start-and-the-first-fifo-fetch)
+
+## Frozen command-word retention in the pending wrap
+
+Two direct SummerCart64 cold boots of #1431 parameter `0x30`
+passed all 20 visits each. Wrapped and linear successors kept
+primary START `1A6000` and CURRENT `1A60F0` on both sides
+of the edit. The no-write visits saw neither marker painted
+during the hold. Both edited operands were verified in backing
+RDRAM. The same-word sham and edit windows all include +3,589 Count
+from the trial epoch. Old and next command hashes at launch were
+`DC06A715` and `586B9BC8`.
+
+| Operand | RDRAM after the edit | Marker after thaw |
+| --- | --- | --- |
+| `1A608C`, behind CURRENT | Short scissor | Original red `F801`, depth `3000` |
+| `1A618C`, beyond CURRENT | Short scissor | Clear color `2223`, depth `FFFC` |
+
+The late edit keeps the early red marker. Both shams preserve the
+red and blue markers and their `3000` depth. The early edit keeps
+the full color and depth hashes of its sham. All guards, SP ACKs,
+separate terminal CURRENT, raw MI.DP and DP ACK checks pass.
+The early edit-minus-sham terminal and raw IRQ differences are
+−661…+270 and −846…+462 Count. The late edit differences are
+−1,040…+652 and −1,037…+652 Count.
+
+Under reference lock
+`72b80a17b7add69d7edbed8577049899403dbbfd6ecab29af82f5521754a4be1`,
+selected Mupen and the rebuilt option-off packet are byte-identical.
+They hold CURRENT at START and clip the early marker after its
+overwrite. The exact detached prefetch components pass all 20 visits
+with the option enabled and match all 40 console color, depth and
+backing witnesses. Native raw DP still arrives 1,288,289–1,292,047
+Count early across the corresponding release-relative brackets.
+
+ROMs, ELF symbols, raw and decoded packets, loaded component pins,
+source bundle and both console captures are archived under
+`Accu64Validation/runs/ceed51aa20612da491d67af38a44391cdd608fe0b36e06ce2e72a6a40bdde33b/`.
+The addressed handoff revision is
+`d6d6c1a0600ff23112304fe03f7ae65ebaf59d4bc9b724f802545094b03700af`.
+
+[Fixture and decoder](../rdp.md#frozen-command-words-in-the-pending-wrap)
