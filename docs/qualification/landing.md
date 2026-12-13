@@ -5301,3 +5301,24 @@ exact native components and raw console brackets are retained in
 the qualification archive.
 
 [Physical and native comparisons](rdp-raster.md#mid-field-vi-writes-with-live-dpc-traffic)
+
+## VI CPU grant cadence and controller timing preflight
+
+The qualified build `09daa85` uses libdragon `e356bf3f56f7`
+without build-time exclusions. Its ROM SHA-256 is
+`7978997605696b1e07ddec7baf0d06a65f25091ab055cd4e59daa97067937ba4`.
+The two cold VGC1 direct SummerCart64 boots each passed 54 visits.
+The independent VHS2 selector passed all 288 visits. The
+[phase-matched results](memory.md#vi-grant-cadence-with-the-same-cpu-address-sequence)
+include the original 64-read control.
+
+The calibration build returned a single `0x402` unsupported
+P2 INFO preflight in warm #526. P2 responded in adjacent
+observations and both batches of the same-lease main rerun.
+The read-window observations now share the confirmation
+logic used by the scored controller timing cases. #526 measured
+43,764 and 43,719 Count in the final cold and warm batches,
+respectively. All 1,090 rows in each batch match prior-main
+verdicts with zero unexpected skips. The strict #1157 timing
+and #1163 chronology checks pass on both generations. Host
+checks ran 120 tests with seven optional skips.

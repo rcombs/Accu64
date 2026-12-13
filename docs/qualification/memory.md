@@ -2942,3 +2942,42 @@ archived under
 `Accu64Validation/runs/91cef53eb7729177d06a1fedc87cc1e3283a13178af39c915ef32ae933c38d8d/`.
 
 [Fixture and decoder](../memory.md#cacheable-tlb-aliases-with-different-virtual-bit-12)
+
+## VI grant cadence with the same CPU address sequence
+
+VGC1 uses the VHS2 line-384 gate preparation and the next-field
++1,632 Count aperture with X_SCALE `01C0`. Both eight-load bodies
+read `1A2000` through `1A2070` at a 16-byte stride. The paced body
+uses 48-Count deadlines and stamps every read. The dependent body
+retains its first and eighth markers, with six separately replayed
+single landmarks for loads 2 through 7. The original 64-load body
+provides an independent endpoint.
+
+Each cold direct SC64 boot passed all 54 visits. All 108 reciprocal
+pairs share H_START write and witness openings. The 36 three-mode
+cohorts share a witness interval of +1,637…+1,666 Count from the
+beam edge. Signed differences across both boots follow.
+
+| Witness | Open minus held closed | Late close minus held closed | Late close minus open |
+| --- | ---: | ---: | ---: |
+| Paced eight, sum of load brackets | +11…+13 | +9…+16 | −4…+5 |
+| Dependent eight, elapsed | +21…+27 | +27…+33 | +1…+11 |
+| Legacy 64, elapsed | +192…+204 | +221…+228 | +22…+29 |
+
+The first read changes by at most one Count. The late-close paced
+delay appears mainly at slots 3 and 6. The dependent late-close
+prefix stays within one Count of held closed through load 4,
+then adds +27…+28 by load 5. Open scanout already adds
++21…+28 by load 2 in the dependent train. The RI endpoint samples
+and individual issue and return brackets are retained. Independent
+prefix visits leave the dependent train's intermediate issue
+times unobserved.
+
+The VHS2 observer passes all 288 visits in its own
+cold profile of the same build. The scope ROM, exact ELF,
+raw packets and signed comparisons are archived under
+`Accu64Validation/runs/7978997605696b1e07ddec7baf0d06a65f25091ab055cd4e59daa97067937ba4/`.
+The addressed handoff revision is
+`ededf2c063f20e99ab65ff81914185143d6853f0303668cd4e46cd98a16386e2`.
+
+[Fixture and decoder](../memory.md#paced-and-dependent-cpu-reads-after-an-h_start-close)
