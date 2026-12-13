@@ -1948,3 +1948,47 @@ Raw packets, realized apertures and signed comparisons are
 archived under integrated ROM SHA-256
 `851f5e188bfc5f623c6ced7148808dd80db2e2279d608fa9fdb24045e8ce7d47`.
 [Fixture and decoder](../rsp.md#fixed-resident-sig0-and-release-apertures)
+
+## First resident retirement and two loop lengths
+
+RFR1 ran 1,160 visits on each of two independently cold-booted direct
+SummerCart64 captures and on the selected ares and Mupen stacks. It uses
+the warmed RVP1 CPU load at `0x801a8284` for separate DMEM, SP_STATUS
+and raw MI.SP visits. Pre-release controls see HALT and the DMEM
+sentinel. The first and later stores share DMEM address `0x170`.
+The later store follows six scalar instructions.
+
+In the quick DMEM aperture of +1 through +18 Count, each console
+returns the first-instruction marker in eight of eight visits. All
+eight later-store visits and all eight sham visits retain the sentinel.
+The quick SP_STATUS visits return `0x40` and the separate MI.SP visits
+return clear for all three workers. Within intersecting apertures,
+selected Mupen returns the marker for both store positions, SP_STATUS
+`0x43` and asserted MI.SP. Selected ares agrees on STATUS, MI.SP and
+the later and sham words. It returns the first marker in five of eight
+visits, with its quick DMEM observations spanning +1 through +14 Count.
+The independent read apertures bound the external observations.
+They leave the precise RSP issue and local-store publication edges open.
+
+| Quiet worker | Direct SC64 release-to-SIG0 aperture, Count | Mupen minus SC64 bracket midpoints, Count |
+| --- | ---: | ---: |
+| MAC, 256 iterations | 3653–3675 | −15.5…−14 |
+| MAC, 512 iterations | 7303–7325 | −9.5…−7 |
+| LQV, 256 iterations | 5383–5405 | −16…−14 |
+| LQV, 512 iterations | 10753–10779 | −15…−13 |
+
+Both lengths run the same warmed vector body. The LQV lead at SIG0 is
+similar at both lengths. The packet keeps separate BREAK/MI.SP
+brackets, release phases, tap values and settled guards.
+
+The original RVP1 CPU and split images and the RVI/RVD RSP images
+are byte-identical to the parent build. The RVP1 and RVI1 scoped
+controls still complete on both selected stacks. The RFR1 cold mailbox
+ROM SHA-256 is
+`bb5732f46c94edce28094cad6b03a8b9ba79e34cd92a79d30c0ffeda9b4ecac6`,
+under selected lock
+`4360ac892507c9d2f55c2b67850d839d84d1c33bf8c1d68684f2d0a04cb5d67d`.
+The two cold packets, sealed emulator packets and signed intervals
+are archived under integrated ROM SHA-256
+`0e3e061145806bbd46a47e3a0671e7c879ab784521974c685c4ba7ac31b0a7cc`.
+[Fixture and decoder](../rsp.md#first-resident-retirement-and-two-loop-lengths)
