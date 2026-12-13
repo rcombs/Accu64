@@ -623,6 +623,37 @@ from separate visits. Low-current bit values are observations and
 can vary between those visits.
 [Console qualification](qualification/memory-map.md#single-load-widths-under-manual-rdram-current)
 
+### Weak-current word placement and access history
+
+`RUN 1504 00000006` selects RMP1. Every measured load is a
+signed LW at CPU address `A40018B0`. The same instruction
+slot reads physical `501088…501094` and `501888…501894`.
+Within each page, the first and second word pairs reproduce
+the old RMM2 preseed and written positions. The probe seeds
+both pairs with the same values, then leaves the sampled
+pair alone or offers the same two words under manual current.
+
+Each address crosses codes 9 and 10 with the three RMM2 data
+patterns. AUTO runs the same controls with the alternating
+pattern. A separate setup control either reads the RMM2 anchor
+and preseed pair or substitutes padded register-only shams.
+The fixed SP-memory sampler brackets MODE, the setup,
+the stores or shams, and the LW independently at two ages.
+The decoder joins corresponding visits by their actual MODE
+and LW intervals. The second traversal reverses the first.
+
+The sampler restores AUTO and reads both pairs twice before
+restoring the original scratch and anchor. The ROM checks
+the AUTO data, the preserved pair, signed load extension,
+device state and restored data guards. Low-current read
+values and the addressed pair's weak-store readbacks are
+retained for analysis.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 manual-placement.z64 1504 00000006
+python3 -B tools/check_rdram_mode_placement.py report.bin --check --json placement.json
+```
+
 ## Interpret the report
 
 `ACCU64/1 MEMMAP` lines contain the decimal test ID, then four
