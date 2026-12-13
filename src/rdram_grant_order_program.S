@@ -1237,3 +1237,70 @@ accu_dpc_count_access:
     .balign 32
 accu_dpc_count_worker_end:
     .set pop
+
+    .set push
+    .set noreorder
+    .set noat
+    .section .rodata.accu64.after_scopes.final.32.sp_irq_publication,"a",@progbits
+    .balign 32
+    .globl accu_sip_cpu, accu_sip_cpu_end, accu_sip_release, accu_sip_access
+accu_sip_cpu:
+    /* a0 = trace, a1 = read address, a2 = delay in CPU clocks,
+       a3 = installed entry. Prefill the whole path before releasing SP. */
+    addiu   $t0,$a3,accu_sip_cpu_end-accu_sip_cpu
+    move    $t1,$a3
+1:  cache   0x14,0($t1)
+    addiu   $t1,$t1,32
+    bne     $t1,$t0,1b
+     nop
+    addiu   $t9,$a3,.Lsip_sample-accu_sip_cpu
+    sll     $t1,$a2,2
+    subu    $t9,$t9,$t1
+    lui     $t4,0xa404
+    ori     $t5,$zero,1
+    .balign 32
+    mfc0    $t0,$9
+accu_sip_release:
+    sw      $t5,16($t4)
+    sync
+    mfc0    $t1,$9
+    jr      $t9
+     nop
+    .rept 728
+    nop
+    .endr
+.Lsip_sample:
+    mfc0    $t2,$9
+accu_sip_access:
+    lw      $t3,0($a1)
+    or      $t3,$t3,$zero
+    mfc0    $t4,$9
+    sw      $t0,0($a0)
+    sw      $t1,4($a0)
+    sw      $t2,8($a0)
+    sw      $t4,12($a0)
+    jr      $ra
+     sw     $t3,16($a0)
+    .balign 32
+accu_sip_cpu_end:
+
+    .balign 16
+    .globl accu_sip_rsp, accu_sip_rsp_end, accu_sip_marker, accu_sip_stop
+accu_sip_rsp:
+    lui     $8,0x49a7
+    .rept 240
+    addiu   $8,$8,1
+    .endr
+accu_sip_marker:
+    sw      $8,0x100($zero)
+    ori     $8,$zero,0x400       /* SET_SIG0 */
+    mtc0    $8,$4
+    lw      $8,0xfc($zero)       /* Prepared final SP_STATUS command. */
+accu_sip_stop:
+    mtc0    $8,$4
+    sw      $8,0x104($zero)      /* Independent successor retirement witness. */
+    sw      $8,0x108($zero)      /* The next slot must leave the guard unchanged. */
+    break
+    nop
+accu_sip_rsp_end:
+    .set pop

@@ -1528,7 +1528,16 @@ static void profile_with_sp_interlock(struct accu_result *result)
         profile_with_sp_retirement(result);
 }
 
+__attribute__((noipa, section(".text.accu64.after_scopes.final.32.sp_irq_publication")))
+static void profile_with_sp_irq_publication(struct accu_result *result)
+{
+    if (accu_memory_map_argument() == ACCU_GRANT_SP_IRQ_PUBLICATION)
+        accu_rdram_sp_irq_publication(result);
+    else
+        profile_with_sp_interlock(result);
+}
+
 ACCU_TEST_TABLE(accu_rdp_mapped_sp_phase_tests) = {
-    ACCU_ON_DEMAND(ACCU_RDP_MAPPED_SP_PHASE, "rdp.mapped-sp-phase", profile_with_sp_interlock),
+    ACCU_ON_DEMAND(ACCU_RDP_MAPPED_SP_PHASE, "rdp.mapped-sp-phase", profile_with_sp_irq_publication),
     {0},
 };
