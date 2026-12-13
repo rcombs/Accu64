@@ -862,6 +862,132 @@ scope with the [cold-run mailbox](development.md#cold-run-scope-mailbox).
 
 [Console qualification](qualification/si.md#startup-si-reset-and-read-only-eeprom)
 
+### Steady RD64B streaming
+
+`RUN 551 00000010` selects SST1 on NTSC. It uses the
+#547–551 padded READ packet, controller INFO detection and
+guarded buffers. Each arm uploads once with WR64B. One complete
+priming read checks the replies before the 500-read loop starts.
+
+The loop resets SI_DRAM_ADDR, offers RD64B, polls both low
+SI_STATUS busy bits, and reads the uncached P4 word before
+the next offer. Its instruction image executes from fixed
+warmed scratch at `0x8020f000`. It retains the first, penultimate
+and last offers, final busy-clear and P4 consumption brackets,
+and an accumulated data check in registers until it returns.
+CPU interrupt delivery and MI.SI delivery are masked, and VI
+scanout is stopped during the run.
+
+The matrix uses zero, one and four addressed READ commands
+with reciprocal visits. The single-port arm uses P4 when it
+is present, otherwise the first available standard pad. An
+absent addressed port must keep its no-response flag and
+unchanged bytes. Present pads should return neutral words.
+The sticky arm keeps MI.SI pending from the priming read.
+The ACK arm clears it after every read. A quiet control
+uses the same loop and P4 load with the SI stores and status
+loads replaced by register-only slots.
+
+Separate state and publication visits each run a 16-read
+prefix and one instrumented transfer. The state visit
+records the first observed BUSY and first idle, the raw
+MI.SI edge when the arm starts clear, and the retained
+MI.SI level in the sticky arm. The publication visit reads
+the first and last eight-byte beats of a second guarded
+destination whose backing starts with distinct sentinels.
+The sampled prefix offer, successor offer and terminal
+cursor remain separate. The main 500-read loop has no
+publication or MI polling in its iterations.
+
+The decoder reports the state visit's offer-to-BUSY-clear bracket
+and first-idle-to-next-offer bracket separately. It also reports
+the next offer relative to the closing idle timestamp, after all
+three MMIO reads have returned. The tight train retains the final
+offer-to-clear and clear-to-consume brackets for comparison.
+
+```sh
+# USB commands on accu64.z64: RUN 551 00000010, then RAW 551
+python3 -B tools/scope_mailbox.py select accu64.z64 si-stream.z64 551 00000010
+python3 -B tools/check_si_read_stream.py capture.bin --check --reference other-boot.bin
+```
+
+[Console qualification](qualification/si.md#steady-rd64b-streaming)
+
+### Repeated RD64B idle dwell
+
+`RUN 551 00000014` selects SST2 on NTSC with four neutral
+standard controllers. It uses the same two padded READ packets
+as SST1, with zero and four addressed controllers. Each visit
+uploads once, waits for the WR64B interrupt, and acknowledges it
+before RD64B number one. There is no priming read. The measured
+ordinals are 1, 2, 3, and 16, with a fresh upload for each visit
+and acknowledgements throughout the train.
+
+The SST1 image at `0x8020f000` retains its issue, STATUS polling
+and uncached P4 load slots. The scope adds fixed scratch hooks
+for the terminal observer and for work between completed reads.
+Requested dwell from the preceding first idle STATUS timestamp
+is 0, 512, 1,024, 2,048 or 781,250 Count. The short arm incurs
+the normal loop, P4 and ACK overhead. At 1,024 Count a paired
+arm reads all sixteen uncached result words, checks their sum,
+and waits to the same deadline. The decoder compares actual
+elapsed idle brackets as well as the programmed gates.
+
+The terminal read always targets the separately guarded right
+destination. Its tight STATUS poll captures BUSY independently
+of the single-purpose MI.SI and last-beat polling visits. Each
+tap retains its last negative and first positive Count stamps.
+The first-read arms retain WR64B-return-to-offer as their opening
+history. Later arms retain previous offer, previous idle, dwell
+work, final cursor and ACK guards. Forward and reverse visits
+cover the same command bytes and all three observers.
+
+```sh
+# USB commands on accu64.z64: RUN 551 00000014, then RAW 551
+python3 -B tools/scope_mailbox.py select accu64.z64 si-read-dwell.z64 551 00000014
+python3 -B tools/check_si_read_dwell.py cold-b.bin --check --reference cold-a.bin
+```
+
+### Repeated RD64B with a short CPU copy
+
+`RUN 551 00000018` selects SST3 with the SST2 zero- and
+four-addressed neutral READ packets and stopped NTSC VI. Each
+visit performs the same acknowledged WR64B upload and five
+RD64B offers. The installed assembly repeats a BUSY poll,
+one uncached P4-word load, one aligned store, and SI ACK.
+It keeps the fourth offer, last BUSY, first idle, and both
+CPU access brackets in registers until the fifth offer and
+its terminal observer. The fifth read has separate BUSY-clear
+and raw MI.SI visits. No sample data is written during the
+timed train.
+
+The paired instruction slots use the loaded value, a known
+independent value or register-only work. The 350-Count arms
+include a 192-Count delay before the load with the same reoffer
+deadline. The other requested reoffer ages are 128, 512 and
+4,096 Count after the preceding idle observation. Additional
+350-Count arms move the store by one 2 KiB row or execute
+the same aligned offer thunk through its KSEG1 alias. The
+polling and copy body remains cached. The reply LW uses
+physical `0x20ebbc`. The two result stores target `0x20ec24`
+and `0x20e424`.
+
+The guest checks warmed I-cache tags, reply data, destination
+guards, final SI cursor and ACK. The scored timing check
+requires the bounded 350-Count service interval to exceed the
+rested interval in the cached dependent control. The decoder
+retains actual apertures and signed contrasts for the other
+arms. It reports overlap relative to the observed idle
+bracket and to the wider last-BUSY/first-idle interval separately.
+
+```sh
+# USB commands on accu64.z64: RUN 551 00000018, then RAW 551
+python3 -B tools/scope_mailbox.py select accu64.z64 si-repeat.z64 551 00000018
+python3 -B tools/check_si_repeat.py cold-b.bin --check --reference cold-a.bin
+```
+
+[Console qualification](qualification/si.md#repeated-rd64b-with-a-short-cpu-copy)
+
 ## Short Joybus READ replies
 
 The probe detects standard controllers with INFO before
