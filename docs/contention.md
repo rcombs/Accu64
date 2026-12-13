@@ -998,7 +998,7 @@ python3 tools/check_rdram_dpc_count.py report.bin --check --json count-publicati
 
 ### Pre-offer RSP signal aperture
 
-`RUN 1507 00000080` selects PSG1. It keeps the DSV5 worker addresses
+`RUN 1507 000000AC` selects PSG1. It keeps the DSV5 worker addresses
 and the original SIG0, RD_LEN and SIG1 slots. The RSP sets SIG0 one
 slot before the single-qword offer and sets SIG1 one slot after it.
 The settled dry control substitutes a terminal SIG3 write at the
@@ -1028,3 +1028,73 @@ selector and timing checks.
 python3 tools/scope_mailbox.py select accu64.z64 sp-pre-signal.z64 1507 00000080
 python3 tools/check_rdram_sp_pre_signal.py report.bin --json sp-pre-signal.json
 ```
+
+### Short SP DMA word and BUSY retirement
+
+`RUN 1507 00000080` selects DSV6. It uses the DSV5 runway, stopped
+scanout, and reciprocal separate-page placements. The SP transfers
+eight bytes from `1D02C0` or `1D0AC0` to DMEM `D00`. The mapped
+START/END offer uses the other page at programmed Count +200. Its
+parked control executes the same CPU schedule with no DPC offer.
+
+The RSP samples the first DMEM word between adjacent reads of DMA_BUSY
+or SP_STATUS. The word-first control moves both register reads after
+the load and retains the first post-load read at the same instruction
+slot. Single-word and single-DRAM_ADDR visits provide independent
+controls. Slots 12–27 sweep the transition on separate launches, with
+slots 8 and 60 as early and settled controls. The word load keeps its
+IMEM PC. Only the runway and tap instructions change across slots and
+observers.
+
+A separate CPU SP_STATUS sweep retains actual Count brackets and the
+RSP signals around a fixed local slot. The local observer visits use
+a register-only CPU sham. The packet also records the beam, HALT
+release, START and END brackets, RI endpoints, final SP and DPC state
+and raw MI around ACK. The decoder reports the order within each
+visit and compares tap orders at intersecting CPU apertures. A new
+word followed by a BUSY-set read is a direct same-launch witness.
+Other tuples bound the observed edges at instruction-slot resolution.
+Use the [DSV4 settled page witness](#independent-command-data-and-current-apertures)
+for grant-order evidence.
+
+```sh
+python3 tools/scope_mailbox.py select accu64.z64 sp-retirement.z64 1507 00000080
+python3 tools/check_sp_retirement.py report.bin --check --json decoded.json
+```
+
+[Cold qualification](qualification/contention.md#short-sp-dma-word-and-busy-retirement)
+
+### Short SP DMA control-register interlock
+
+`RUN 1507 00000084` selects ISD1. It uses the DSV6 beam and release
+worker with parked DPC, VI format disabled, and the same eight-byte
+descriptor from `1D02C0` to DMEM `D00` throughout. The RSP
+writes DRAM_ADDR one or two instruction slots before RD_LEN. With
+two slots, the intervening instruction is a NOP or the original
+SET_SIG0. Separately, the slot at LW−3 contains SET_SIG3 or a NOP.
+The RD_LEN and local observer PCs stay fixed. Local DMEM, standalone
+DMA_BUSY, SP_STATUS, and DRAM_ADDR retain separate raw observations
+with word-first and word-only controls.
+
+Independent CPU STATUS visits sample the SIG2 marker after the
+RSP's slot-18 observation. Each visit keeps the RSP observer and
+records the actual Count bracket of the CPU read. The local-only
+visits use the register sham. Use those visits to assess the word
+and BUSY transitions.
+
+The DSV5 CPU-local-port subset uses the original RSP register
+program and the original fixed CPU tap PC. At programmed +196,
++198 and +216 Count, separate reciprocal visits execute a KSEG1
+DMEM LW, a NOP, or a STATUS LW. The original SYNC and the Count
+captures bracket each path. Compare the returned word and raw
+STATUS at matching openings. The signed LW-minus-sham duration
+includes the original SYNC path. CPU STATUS comes from its own
+launch. The older DSV4 settled-page observation supplies
+independent grant-order evidence.
+
+```sh
+python3 tools/scope_mailbox.py select accu64.z64 sp-interlock-dsv.z64 1507 00000084
+python3 tools/check_sp_status_interlock.py report.bin --check --json decoded.json
+```
+
+[Cold qualification](qualification/contention.md#short-sp-dma-control-register-interlock)

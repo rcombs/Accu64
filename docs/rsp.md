@@ -2548,6 +2548,60 @@ their existing graders and packet layouts.
 
 [Intermediate spacing qualification](qualification/rsp-dma.md#intermediate-address-write-spacing)
 
+#### Local word and BUSY retirement
+
+`RUN 1508 00000006` selects SBR1. The same eight-byte descriptor and
+drained primer use the adjacent DRAM_ADDR/RD_LEN sequence, with the
+offer at `44C`. The CPU uses the address-spacing release harness.
+The two VI conditions are format disabled after an empty field and
+enabled with H_START zero at half-line 192.
+
+The RSP brackets the first DMEM load with consecutive instruction
+slots reading DMA_BUSY or SP_STATUS. The word-first order, local
+word-only and DRAM_ADDR-only controls each use separate launches.
+The reciprocal visits cover gaps 12–27 at one instruction per step,
+plus early gap 8, a gap-60 observation and a separate settled gap 192.
+Gap zero is the first instruction
+following RD_LEN. The sample PC at each gap is common across observers.
+The RSP keeps the samples in registers until its epilogue. The guest
+checks the two transferred words, untouched destination words,
+terminal cursor and length, BREAK/IRQ and ACK. The packet retains the
+raw transition even when the observation windows overlap.
+
+```sh
+python3 tools/scope_mailbox.py select accu64.z64 sp-local-retirement.z64 1508 00000006
+python3 tools/check_sp_retirement.py report.bin --check --json decoded.json
+```
+
+[Cold qualification](qualification/contention.md#short-sp-dma-word-and-busy-retirement)
+
+#### Address-write spacing and the local STATUS interlock
+
+`RUN 1508 00000007` selects ISR1. It uses the SBR1 address, length,
+drained primer, and local observer slots with VI format disabled.
+SP_DRAM_ADDR is adjacent to RD_LEN or separated by one NOP or
+SET_SIG0. A second control puts SET_SIG3 or a NOP three instruction
+slots before the word. Both controls keep the offer PC and, at
+each gap, the observer PC fixed. Record the before/after register
+values, the word-first control, and the one-read DMEM and DRAM_ADDR
+visits in each variant.
+
+Separate marker visits at gaps 16 and 19 have the RSP assert SP's
+interrupt four slots after the load. A warmed CPU leaf observes
+Cause.IP2 with only SP enabled in the MI mask and CPU delivery
+disabled. It retains the last clear and first asserted read brackets
+along with the HALT-release bracket. The CPU uses a register-only
+wait in the local observation visits. Terminal BREAK, DMA cursor
+and length, tag integrity, raw MI.SP and ACK are checked in both.
+Gaps 60 and 192 retain the long observation and settled control.
+
+```sh
+python3 tools/scope_mailbox.py select accu64.z64 sp-interlock-sbr.z64 1508 00000007
+python3 tools/check_sp_status_interlock.py report.bin --check --json decoded.json
+```
+
+[Cold qualification](qualification/contention.md#short-sp-dma-control-register-interlock)
+
 #### First CPU STATUS after a short-DMA BREAK
 
 Default row #1526 runs 180 visits on NTSC. Both reciprocal sweeps
