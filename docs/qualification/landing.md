@@ -2,6 +2,75 @@
 
 [Qualification overview](../qualification.md) · [Test documentation](../development.md)
 
+## Crossed mapped FIFO START and leading NOPs
+
+The integrated ROM displays `6c85a6d` and includes the qualified RFB1
+chain on main `f7d9143d`. Its SHA-256 is
+`bb3f29559f8725eb807d38bf03d4c9a5bbbba1787953a532a105a35c6ecaf5dc`.
+It uses libdragon `e356bf3f56f7` and an empty test exclusion list.
+Direct SummerCart64 validation used the NTSC N64 with an Expansion Pak,
+four neutral controllers and an isolated 4 Kbit EEPROM.
+
+Cold Default and same-boot warm `ALL` each completed 1,086 rows
+with 417 matches, 145 timings in range, 300 observations, one expected
+fault and 223 expected skips. There were zero verdict changes, 46
+changed timing rows and 93 changed observations. Host tests ran 120
+cases with seven optional skips.
+
+Both [RFB2 cold scopes](rdp-raster.md#crossed-start-and-leading-nops-in-the-mapped-fifo)
+passed 84 visits each. The separate same-build cold RFB1 and RFC1
+scopes passed all 108 and 680 visits respectively. The archive named
+by the integrated ROM hash contains the raw
+and decoded packets, ROMs, observer layout receipt, exact emulator
+inputs and complete console transcripts.
+
+## RFB1 mapped FIFO fifth and sixth bursts
+
+The integrated ROM displays `da058ca` on upstream main `f7d9143d`
+and the qualified RFS1 stack. Its SHA-256 is
+`a4540879f430717d66b63aa206a50f11a6d9bdaf73837dfb3c2b337fb0593e9c`.
+It uses libdragon `e356bf3f56f7` and an empty exclusion list.
+The direct SummerCart64 boot used an NTSC N64 with Expansion Pak,
+four neutral controllers and an isolated 4 Kbit EEPROM.
+
+Cold Default and same-boot warm `ALL` each completed 1,086 rows with
+417 matches, 145 timings in range, 300 observations, one expected
+fault and 223 expected skips. The suites had zero verdict changes,
+48 changed timing rows and 103 changed observations. The #1157
+timing checks passed both batches. Host tests ran 120 cases with seven skips.
+
+Both [RFB1 cold captures](rdp-raster.md#mapped-fifo-fifth-and-sixth-bursts)
+completed all 108 visits, and the original RFC1 scored 680/680 in
+a cold holdout from the same build. RFB1 follows the existing overlay
+code and data. The linked RFC1 and RFS1 routines, tables and shared
+observer match their prior qualified bytes and addresses. The scoped
+and integrated builds have identical loaded code and data apart from
+the displayed Git revision.
+
+## RFS1 first-span launch and second-row entry
+
+The integrated ROM displays `5d59a92` on main `f7d9143d`, with
+SHA-256 `b28f2e547b61f8209389f309153237d2ad199382116bf0e6643fa4c291b1a440`.
+It uses libdragon `e356bf3f56f7` and an empty exclusion list.
+The direct SummerCart64 boot used an NTSC N64 with Expansion Pak,
+four neutral controllers and an isolated 4 Kbit EEPROM.
+
+Cold Default and same-boot warm `ALL` each completed 1,086 rows
+with 417 matches, 145 timings in range, 300 observations, one expected
+fault and 223 expected skips. The suites had zero verdict changes,
+44 changed timing rows and 99 changed observations. The #1157 timing
+checks passed both batches. Host tests ran 120 cases with seven skips.
+
+Both [RFS1 cold captures](rdp-raster.md#first-span-launch-and-second-row-entry)
+passed all 176 visits. The same-build RFC1 holdout passed all 680
+visits with the original score. Two intermediate builds exposed
+an RFC1 frontier miss at +176 Count and reached the expected plateau
+at +208. Three exact pre-change RFC1 boots passed. The final layout
+places the RFS1 dispatch and data beyond all existing RFC1 code and
+data. The linked RFC1 setup, grading, and copied observer were
+verified byte-identical at their original addresses, and the final
+holdout passed both previously missed cuts.
+
 ## RFB2 first scanout pause
 
 The integrated ROM displays `12ea9ab` and has SHA-256

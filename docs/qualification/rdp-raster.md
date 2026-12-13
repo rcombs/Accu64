@@ -543,6 +543,124 @@ The rechecked handoff SHA-256 is
 `f848d6df1b9d0393e370c6f4ce613050e7b5072cb7b347e3286033bd7dc9b1eb`.
 [Fixture and decoder](../rdp.md#donor-word-and-traversal-control)
 
+### Mapped FIFO fifth and sixth bursts
+
+Two independent direct SummerCart64 cold boots on the NTSC N64 completed
+108/108 RFB1 visits each. The scoped ROM SHA-256 is
+`c453aacba5073921eaf3e13c92e943aa12563b2199df346b0ab9f0633489f7d7`.
+START is `0x1b3800`, the color image is `0x1b6820` and the depth image
+is `0x1c5020`. Each draw cursor agreed between boots and reciprocal orders.
+Five inert-list cursors differed between boots on intersecting apertures.
+
+These are the byte offsets observed at the nominal Count cuts. The
+packets retain the actual Count brackets around every read and the END write.
+
+| Leading NOPs | +96 | +104 | +112 | +120 | +128 | +136 | +144 | +152 | +160 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 6 | 320 | 320 | 320 | 376 | 400 | 400 | 456 | 480 | 480 |
+| 8 | 376 | 400 | 400 | 424 | 480 | 480 | 480 | 480 | 480 |
+| 9 | 320 | 360 | 400 | 400 | 400 | 480 | 480 | 480 | 480 |
+
+The six-NOP arm brackets passage of +328 at +111–132 Count and reaches
++456 before +480. The eight-NOP arm is already past +328 at the first
+cut and brackets +408 and +480 separately. The nine-NOP arm crosses
+both sixth-burst thresholds within the same observed bracket. The
+packets retain the per-visit brackets and the cursor observed at each
+threshold crossing. MI.DP was clear in every early tuple.
+Terminal CURRENT, interrupt, ACK and hashes agreed.
+
+The pinned ares and Mupen64Plus stacks each completed all 108 functional
+visits. Ares reported +480 in every draw cut, ahead on 32 of 54 matched
+draw visits by up to 160 bytes. Mupen reported +1008, +1024 and +1032
+for the six-, eight- and nine-NOP draws, and was 528–712 bytes ahead.
+The hardware archive is indexed by the scoped ROM SHA-256 above and
+includes all raw packets, receipts and per-visit signed comparisons.
+
+### Crossed START and leading NOPs in the mapped FIFO
+
+Two direct SummerCart64 cold boots on the NTSC N64 with Expansion
+Pak passed all 84 RFB2 visits. The scope ROM SHA-256 is
+`45d721f35eaa0dd6f8bdd9ffb9094cad1f1291d3ebd4401450c73ce9598f9e3a`.
+START values `1b3900` and `1b3910` cross six and eight leading NOPs
+and share one inert list per START. The early START with eight NOPs
+and the late START with six both place opcode 0F at `1b3940`.
+
+All 28 same-triangle draw comparisons intersect their Count brackets.
+The table pools the signed CURRENT offset of the early START with
+eight NOPs minus the late START with six. Each row covers both visit
+orders on both boots.
+
+| Nominal cut in Count | Signed CURRENT bytes | With inert START contrast subtracted |
+| ---: | ---: | ---: |
+| +96 | +56…+136 | −72…+136 |
+| +104 | +80 | +80 |
+| +112 | +80 | +80 |
+| +120 | +40…+56 | +40…+56 |
+| +128 | +80 | +80…+200 |
+| +136 | +80 | +80 |
+| +144 | −56…+24 | −112…+24 |
+
+At the common triangle address, eight NOPs reach START+328 by
++109…+110 Count. Six NOPs are still below it at the negative cuts
+whose lower bounds are +111 Count. At START+408 the eight-NOP arm
+is observed by +133 and the six-NOP arm has a last-below lower
+bound of +136 in both boot-B orders and the forward visit on boot A.
+The boot-A reciprocal eight-NOP visits have some later cuts below
+an earlier reached threshold. START+480 is observed with eight
+NOPs, and every sampled six-NOP cursor remains below it through the
+last cut. The archive keeps these separate one-sided and inconsistent
+bounds.
+
+Shifting START by 16 bytes with the lead fixed gives zero cursor
+delta at +104 and +112 in all matched visits, for either lead count.
+Other cuts show placement variation. Across boots, 49/56 draws and
+25/28 inert comparisons have identical cursors at intersecting
+apertures. MI.DP stays clear in every early tuple. All final image,
+command, guard and ACK checks pass. The same-build RFB1 holds its
+108-visit guest score. Against each earlier RFB1 boot it reproduces
+52 of 54 aperture-matched draw cursors and reads 80 bytes less
+on the other two.
+
+Both pinned engines finish all 84 visits. Across 56 matched draw
+cuts per boot, ares matches 10 and 11 and Mupen matches zero.
+The archive, indexed by integrated ROM SHA-256
+`bb3f29559f8725eb807d38bf03d4c9a5bbbba1787953a532a105a35c6ecaf5dc`,
+includes exact native versions and every signed comparison.
+
+### First-span launch and second-row entry
+
+Two independent direct SummerCart64 NTSC Expansion Pak boots passed
+176/176 RFS1 visits. The exact scoped ROM is
+`556dc467d8615fad8cfefa57b43028f215d0beb41eae8d45a3671849ffa1c20c`.
+The aligned command base is `1b3800` and the fixed cached observer
+at `801a8000` is byte-identical to RFC1. The wide draw's command,
+color and depth hashes also match RFC1. There are 84 matched
+width pairs per boot at intersecting END-relative read apertures.
+
+| Covered width | First-row entry | First-row middle | First-row far | Second-row entry |
+| ---: | ---: | ---: | ---: | ---: |
+| 192 | 177–235 | 448–504 | 768–865 | 832–898 |
+| 96 | 177–225 | 320–416 | 448–536 | 512–575 |
+
+The table encloses each visit's last-clear and first-painted brackets
+in Count from the single END. The signed wide-minus-narrow brackets
+span −48…+58 Count at entry, +34…+184 at the middle, +264…+415
+at the far tap, and +257…+386 at entry to row two. In both orders
+on both boots the far pixel was painted while row two's entry
+remained clear. The common apertures were +833…+865 Count for
+the 192-pixel draw and +512…+541 for the 96-pixel draw.
+
+Separate terminal CURRENT and raw MI.DP brackets span
+61,375–61,515 and 61,054–61,190 Count for 192 pixels, and
+32,317–32,398 and 32,189–32,263 for 96 pixels. The packet retains
+both event observers, raw status and ACK, and every seed and
+settled color word. Both engines preserve the final image hashes.
+Pinned ares matches 75/168 and 72/168 phase-matched pixel states
+on the two boots. Mupen matches 93/168 and 96/168. Both miss the
+guest publication controls. The signed comparisons and exact
+native component pins are in the archive named by integrated ROM
+SHA-256 `b28f2e547b61f8209389f309153237d2ad199382116bf0e6643fa4c291b1a440`.
+
 ### Mapped FIFO credit and first-row color
 
 Two independent direct SummerCart64 NTSC cold boots with an Expansion
