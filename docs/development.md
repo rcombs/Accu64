@@ -24,6 +24,24 @@ verdict even when the arm completed. Include the qualified timing,
 ordering, payload, and control checks that define the test's outcome.
 Put the scoring after measurement when it uses retained samples.
 
+Keep behavior and timing verdicts distinct. A test that checks both must
+report an exact mismatch only when a functional check fails. When behavior
+passes, report a timing result with a measured value and its qualified bounds,
+even when timing fails. An exact pass plus timing is represented by
+`ACCU_TIMING_MATCH` and contributes to both summary sections. Functional
+failures retain their exact failure details; timing from an invalid
+functional run is not scored. Do not combine timing failure bits into an exact
+comparison mask or report a timing bitmap as a measurement. Preserve the
+size and direction of the miss in the documented measurement unit. For
+multiple checks in the same unit, initialize the behavior result with
+`accu_exact`, then use `accu_timing_check` to retain the sample furthest
+outside its inclusive bounds (first sample on ties). Keep all raw checks
+in diagnostic output. Checks in different units need separate result rows
+or an explicitly documented common scale.
+See [Behavior and timing scoring](timing-scoring.md) for nested graders,
+shared diagnostic flags, median/majority rules, retries, units and the
+suite-wide conversion audit.
+
 Export raw packets for diagnostics and comparisons between independent
 captures. When migrating or changing a fixture, review any existing
 `--check` and `--check-timing` modes for checks the ROM can perform.
@@ -226,6 +244,17 @@ registers all compiled entries in ascending ID order and rejects duplicate
 IDs. Terminate each table with a zero descriptor. Document the setup, the
 physical observation or reference, what a discrepancy means, and the units
 for any measurement.
+
+The runner must invoke test code through `struct accu_test` callbacks.
+Never expose a test-specific function for a direct call from `main.c`.
+Register the entry point in `run` and optional diagnostic output in the
+nullable `emit` member. The emitter receives the test ID, result, opaque
+text chunk and line writer; it formats retained samples without measuring
+hardware or altering the result. Handle skipped, pending and incomplete
+runs without exporting stale samples. Emitters for overlay tests and all
+their dependencies must remain resident; the build preserves these
+callbacks in the resident catalog after unloading measurement code. Overlay
+emitters need external linkage so the generated catalog can reference them.
 
 Tests must not allocate from the heap, directly or through helpers.
 Use the shared RDRAM arena for temporary work buffers and static storage

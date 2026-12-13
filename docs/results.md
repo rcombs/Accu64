@@ -17,13 +17,21 @@ observations as passes.
 Failures include mismatches, out-of-range timings, unexpected faults and
 skips, configured batch exclusions, and missing observations from tests
 that are no longer pending.
-Each test counts at most once toward the pass and fail totals.
+Each test counts at most once toward the pass and fail totals. A mixed
+test with passing behavior contributes to both Exact and Timing, so the
+section counts can sum to more than the number of tests. It passes overall
+only when both checks pass.
 
-- **Exact** compares the observed word with an expected word.
+- **Exact** compares observed and expected words. A mixed behavior/timing
+  test whose functional checks pass counts as an exact match, including
+  when timing fails. Functional failures count as exact differences.
 - **Timing** compares a measurement with the inclusive range from original
   hardware. The detail view shows the signed offset from the midpoint,
   rounded toward the lower endpoint, and the signed distance outside the
   range. That distance is zero within range.
+  Mixed tests retain a numeric bound miss, including for median and majority
+  checks. Tests marked `[ppm]` report a normalized signed miss against zero;
+  see [timing units and scoring](timing-scoring.md#common-measurement-scale).
 - **Observed** records a value without comparing it with a reference. The
   summary excludes `default` and `conf` skips from the missing count.
 - **Skipped** shows `default` for expected skips, including Fast omissions,
@@ -121,7 +129,7 @@ header and records.
 | Remainder to byte 200 | Padding, outside the checksum |
 
 Each record contains the 16-bit test ID, one-byte kind, then three 32-bit
-words. For timing, interpret all three words as two's-complement signed
+words. For timing (kinds 3 and 8), interpret all three words as two's-complement signed
 integers. The other kinds use unsigned words.
 Memory timing delta observations (the final two IDs in each six-row group
 900–971, 975–998 and 800–847) encode a signed two's-complement Count difference in their first
@@ -137,6 +145,7 @@ word. [Memory measurement units and groups](memory.md)
 | 5 Skipped | Test-specific reason | Reserved | Reserved |
 | 6 Fault | CP0 Cause | EPC | BadVAddr |
 | 7 Expected fault | CP0 Cause | EPC | BadVAddr |
+| 8 Timing + exact match | Observed timing | Inclusive lower bound | Inclusive upper bound |
 
 A skipped row with reason `0x00010000` was excluded through the build-time
 batch configuration. Older ROMs also used that reason for runtime exclusions.
@@ -169,14 +178,16 @@ batch generation until an individual test or the full suite is rerun.
 BadVAddr has architectural meaning only for the relevant exception types.
 
 The summary uses the same optical grid and CRC. Its header contains ASCII
-`AS64`, one-byte version 2, a 32-bit generation, a 16-bit total, and nine
+`AS64`, one-byte version 3, a 32-bit generation, a 16-bit total, and nine
 16-bit counts. The order is exact matches, exact differences, timing in range,
 timing outside the range, observations, skips, expected faults, unexpected
 faults, and pending. A 14-byte ASCII build label follows, zero-padded on the
 right. It contains `Git ` and the short revision, or `CRC ` and the eight-digit
 ROM header CRC1. A four-byte CRC-32 covers the preceding fields. Older
-version 1 summary packets omit the build label. The total equals
-the sum of the counts. The optical packet combines all skip categories in its
+version 1 summary packets omit the build label. Versions 1 and 2 have
+mutually exclusive counts whose sum equals the total. Version 3 allows
+Exact and Timing to overlap for kind 8; each such row adds one to exact
+matches and one to timing in/out, but counts once toward the total. The optical packet combines all skip categories in its
 skip count. The individual result pages and RDRAM export retain the skip
 reason for each row.
 
@@ -2026,11 +2037,13 @@ pairs of hexadecimal device-busy mask and AI status.
 `COP1PACKSCHEDULE` gives ID, visit, cache state and signed
 tight-minus-spaced Count. `COP1PACKCACHE` gives ID, visit,
 schedule, signed clean-minus-hot and signed dirty-minus-clean
-Count. The result bits 0–4 identify packed data, inputs/guards,
-donor writeback, FCSR and idle-state failures. Bits 8–10 are
-schedule contrasts in cache-state order. Bits 11–12, 13–14 and
-15–16 are the clean-minus-hot contrasts, dirty-minus-clean
-contrasts and absolute hot samples, in tight/spaced order.
+Count. Exact result bits 0–4 identify packed data, inputs/guards,
+donor writeback, FCSR and idle-state failures. When behavior passes,
+the row is `TIMING_MATCH` (kind 8, exact match plus timing): it retains the sample with the largest absolute
+bound miss in Count units, across schedule, refill, writeback and hot
+anchor checks over all visits. Ties retain the first check, including
+when every check is in range. The detail view and USB row show that
+sample, its bounds and signed distance outside them.
 
 ID 797 emits `COP1EDGE` with decimal ID, trial, case, cache
 state, gap and elapsed Count, then hexadecimal packed hash,
@@ -2047,10 +2060,10 @@ minus hot for case 0. `COP1EDGEOPERAND` gives ID, visit,
 state, gap, finite-minus-power-of-two multiplier and
 finite-minus-zero conversion Count.
 
-Result bits 0–4 identify data, inputs or guards, donor state,
-COP1 output or flags, and idle-state failures. Bits 8–12 score
-both hot gap contrasts in case order. Bits 13 and 14 score the
-hot multiplier and conversion operand contrasts.
+Exact result bits 0–4 identify data, inputs or guards, donor state,
+COP1 output or flags, and idle-state failures. Otherwise the row reports
+the worst timing bound miss in Count units across the hot gap,
+multiplier and conversion contrasts, using the same rule as #796.
 
 
 
@@ -2068,12 +2081,10 @@ case and signed adjacent-minus-one-NOP Count. `COP1FROPER`
 gives ID, visit, FR mode, gap, signed finite-minus-power-of-two
 MUL.S Count and finite-minus-zero TRUNC.W.S Count.
 
-Result bits 0–4 use the #797 functional checks. Bit 5 scores
-state restoration. Bits 8–12 and 13–17 score the dependency
-contrasts in case order for FR=0 and FR=1. Bits 18–19 score
-the multiplier contrast in FR order and bits 20–21 score
-the conversion contrast. Bit 22 checks the paired difference
-between the register modes.
+Exact result bits 0–4 use the #797 functional checks. Bit 5 scores
+state restoration. When these pass, the row reports the worst timing
+bound miss in Count units across both FR modes' dependency, multiplier
+and conversion contrasts and their paired mode differences.
 
 ID 1038 emits `SP512ENV` with initial DPC status, VI control,
 AI length and AI status. `SP512` gives ID, visit, arm, both
@@ -2367,8 +2378,10 @@ within-page 1 from the crossed layout, and crossed from
 interleaved, all after subtracting the matching hot intervals.
 `REFILLPAGERANGE` gives ID, opcode, delta index in that
 same order, and signed minimum and maximum across visits.
-Bits 0–2 identify load/data, source guard and idle failures.
-Timing bits start at 8 for LW and 15 for LWC1, in delta order.
+Exact result bits 0–2 identify load/data, source guard and idle failures.
+Otherwise the timing row retains the median contrast with the largest
+bound miss across both opcodes, in twice-Count units (preserving half-Count
+medians). The row contains twice the median and twice the qualified bounds.
 The two single-crossing contrasts contribute observations.
 
 IDs 1133 and 1160 share the ID 1132 trial, state, hash and guard

@@ -224,7 +224,9 @@ standard cartridge's results menu. The caller and both neighboring target lines 
 before each visit, including the next line that holds word seven's return
 delay slot. Only the demand line differs between the warm and cold arms.
 The Count reads and JALR are at fixed addresses, and the generated code
-returns a different signature for each word offset.
+returns a different signature for each word offset. Grading runs in the runner's after-cleanup callback, outside the qualified
+measurement function. The entry wrapper tail-calls that function so grader
+locals do not change its live stack frame.
 
 The runner drains Joybus, parks scanout for a field, stops VI, and masks
 CPU interrupt delivery. Device snapshots check that SP is halted, DPC
@@ -234,9 +236,11 @@ alternate passes. `IFETCHSTATE` records the target line, caller PC, and raw
 device state before and after. The idle check permits changes in the AI
 status bits outside BUSY, FULL and DMA enable. Each `IFETCH` record gives
 the visit, word index, entry address, warm begin/end and signature, cold
-begin/end and signature, and signed cold-minus-warm CP0 Count. Bits 0–7
-of the result flag pairs outside +21 to +23 Count by word. Bits 8–11
-flag the VI setup, device state, address layout, and sample integrity.
+begin/end and signature, and signed cold-minus-warm CP0 Count. When the
+functional checks pass, the result reports the largest bound miss against
++21 to +23 Count and contributes to both Exact and Timing. The per-word
+measurements remain in the `IFETCH` records. Exact failure bits 8–11 retain
+VI setup, device state, address layout, and sample integrity failures.
 [Console qualification](qualification/cpu.md#instruction-cache-branch-demand)
 
 ### Branch demand during NTSC scanout
@@ -848,7 +852,10 @@ RDRAM refresh stays enabled.
 
 The test scores the two hot Count anchors, tight-minus-spaced in
 all three cache states, and clean-minus-hot and dirty-minus-clean
-for both schedules. USB retains all raw samples and signed
+for both schedules. Functional failures produce an exact mismatch;
+otherwise the timing row retains the Count sample furthest outside its
+qualified bounds, making the size and direction of a timing failure visible.
+USB retains all raw samples and signed
 per-visit contrasts, including their spread.
 [Console qualification](qualification/cpu.md#mixed-cop1-matrix-packing)
 
