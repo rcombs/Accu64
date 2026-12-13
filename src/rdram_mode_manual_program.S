@@ -171,3 +171,97 @@ manual_width_load:
     jr   $ra
      nop
 manual_width_end:
+
+    .section .rodata.accu64.after_scopes.final.4.rdram_placement_sp,"a",@progbits
+    .balign 32
+    .globl manual_place_observer, manual_place_end, manual_place_load
+    .globl manual_place_anchor, manual_place_seed_a, manual_place_seed_b
+    .globl manual_place_store_a, manual_place_store_b
+    .globl manual_place_setup_skip, manual_place_store_skip
+
+    .macro place_gate field
+    lw   $t9,\field($a1)
+.Lplace_gate\@:
+    count $t7
+    subu $t8,$t7,$a3
+    sltu $t8,$t8,$t9
+    bne  $t8,$zero,.Lplace_gate\@
+     nop
+    .endm
+
+manual_place_observer:
+    /* All code, trace stores and plan loads are in SP memory. */
+    lui  $t0,0xa430
+    ori  $t1,$a3,0x2000
+    ori  $t2,$a3,0x1000
+    lw   $v0,MANUAL_PATTERN($a1)
+    lw   $v1,MANUAL_PATTERN+4($a1)
+    program_mode MANUAL_COMMAND, MANUAL_WIDTH_MODE_WRITE
+    or   $a3,$t6,$zero
+    lui  $t3,MANUAL_ANCHOR_ADDR >> 16
+    ori  $t3,$t3,MANUAL_ANCHOR_ADDR & 0xffff
+    place_gate MANUAL_PLACE_SETUP_GATE
+    count $t5
+manual_place_anchor:
+    lw   $t3,0($t3)
+manual_place_seed_a:
+    lw   $t4,8($a2)
+manual_place_seed_b:
+    lw   $t9,12($a2)
+    count $t6
+    sw   $t5,MANUAL_PLACE_SETUP($a1)
+    sw   $t6,MANUAL_PLACE_SETUP+4($a1)
+    sw   $t3,MANUAL_PLACE_SETUP+8($a1)
+    sw   $t4,MANUAL_PLACE_SETUP+12($a1)
+    sw   $t9,MANUAL_PLACE_SETUP+16($a1)
+manual_place_setup_skip:
+    b    .Lplace_setup_padded
+     nop
+    /* Three register-only fetch slots match the three memory reads. */
+    .rept 3
+    nop
+    .endr
+.Lplace_setup_padded:
+
+    place_gate MANUAL_PLACE_STORE_GATE
+    count $t5
+manual_place_store_a:
+    sw   $v0,16($a2)
+manual_place_store_b:
+    sw   $v1,20($a2)
+    sync
+    count $t6
+    sw   $t5,MANUAL_WIDTH_DATA_WRITE($a1)
+    sw   $t6,MANUAL_WIDTH_DATA_WRITE+4($a1)
+manual_place_store_skip:
+    b    .Lplace_store_padded
+     nop
+    /* Compensate the sham after its actual store aperture closes. */
+    nop
+.Lplace_store_padded:
+
+    place_gate MANUAL_PLACE_TAP_GATE
+    count $t5
+manual_place_load:
+    lw   $t3,16($a2)
+    or   $t4,$t3,$zero
+    count $t6
+    dsrl32 $t4,$t4,0
+    sw   $t5,MANUAL_WIDTH_TAP($a1)
+    sw   $t6,MANUAL_WIDTH_TAP+4($a1)
+    sw   $t4,MANUAL_WIDTH_VALUE($a1)
+    sw   $t3,MANUAL_WIDTH_VALUE+4($a1)
+    sample MANUAL_WIDTH_MODE_READ,(MANUAL_WIDTH_MODE_READ+4),(MANUAL_WIDTH_MODE_READ+8)
+
+    program_mode MANUAL_RESTORE, MANUAL_WIDTH_RESTORE
+    after $t6,MANUAL_RECOVERY
+    read_pair 8, MANUAL_WIDTH_PRESEED
+    read_pair 16, MANUAL_WIDTH_WRITTEN
+    sample MANUAL_WIDTH_LATE,(MANUAL_WIDTH_LATE+4),(MANUAL_WIDTH_LATE+8)
+
+    after $t6,MANUAL_RECOVERY
+    read_pair 8, MANUAL_WIDTH_PRESEED_REPEAT
+    read_pair 16, MANUAL_WIDTH_WRITTEN_REPEAT
+    jr   $ra
+     nop
+manual_place_end:

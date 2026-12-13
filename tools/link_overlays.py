@@ -106,6 +106,8 @@ def read_groups(path):
 def section_order(member):
     obj, index = member
     name = obj.names[index]
+    if name.startswith((".text.accu64.after_scopes.final.4.", ".rodata.accu64.after_scopes.final.4.")):
+        return 8
     if name.startswith((".text.accu64.after_scopes.final.3.", ".rodata.accu64.after_scopes.final.3.")):
         return 7
     if name.startswith((".text.accu64.after_scopes.final.2.", ".rodata.accu64.after_scopes.final.2.")):

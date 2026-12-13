@@ -303,6 +303,7 @@ static void sweep(volatile struct manual_packet *p)
 
 #include "rdram_mode_route.inc"
 #include "rdram_mode_width.inc"
+#include "rdram_mode_placement.inc"
 
 static void test(struct accu_result *result)
 {
@@ -312,6 +313,10 @@ static void test(struct accu_result *result)
     }
     if (accu_memory_map_argument() == ACCU_RDRAM_MODE_WIDTH) {
         test_widths(result);
+        return;
+    }
+    if (accu_memory_map_argument() == ACCU_RDRAM_MODE_PLACEMENT) {
+        test_placement(result);
         return;
     }
     const uint32_t automatic = accu_boot_mode_restore(SLOT);
