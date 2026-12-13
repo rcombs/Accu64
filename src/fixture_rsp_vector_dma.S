@@ -690,6 +690,8 @@ accu_rvp_cpu:
 .Lrvp_release_gate:
     addiu   $t3,$t5,RVD_RELEASE_AGE
     lui     $t2,0xa404
+    .globl accu_rvp_release_command
+accu_rvp_release_command:
     li      $k1,FG_RELEASE
     gate    $t3
 accu_rvp_phase:
