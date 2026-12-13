@@ -3061,6 +3061,99 @@ packaged ROM bytes.
 The validation archive under the candidate SHA-256 contains both ROMs,
 the full USB transcripts, and the per-ID comparison.
 
+## Textured depth placement and footprint
+
+The integrated ROM SHA-256 is
+`bcf89afbaa4b1f92b82bc2c0fe00c11732e5fd1458de06a5726c0744514676cc`.
+It uses main `f7d9143d`, libdragon `e356bf3f56f7` and an empty
+exclusion list. Direct SummerCart64 boot used an original NTSC N64,
+Expansion Pak, four neutral controllers and an isolated EEPROM seed.
+
+Cold Default and same-boot warm ALL each completed 1,086 rows.
+Each batch recorded 417 exact matches, 145 timings in range, 300
+observations, 223 expected skips and one expected fault. All verdicts
+agree by ID. The independent #1157 timing decoder passes both batches.
+The host suite ran 120 tests with seven skips.
+
+The #1477 overlay and the original #1510 shaded sampler and worker
+retain their original linked addresses and bytes. Both published
+RSV1 console packets revalidate with the retained decoder.
+[Textured depth scope and signed hardware comparisons](rdp-raster.md#textured-depth-placement-across-draw-footprints)
+
+## Narrow textured spans and split FullSync
+
+The rebased TNZ1 candidate uses main `f7d9143d` and the qualified TZF1
+source `f9c79fbd`. The integrated binary was built from `e4f8666e`
+with libdragon `e356bf3f56f7` and an empty `ACCU64_SKIP_TESTS` list.
+
+On the NTSC Expansion Pak console with direct SummerCart64 boot, both
+cold Default and warm ALL completed 1,086 rows with zero failures,
+zero unexpected skips and identical verdicts by ID. Both reports also
+pass the strict #1157 timing decoder. The previously qualified #383
+repair protects the live producer work stamp from the relocated data-cache
+conflict. #383 and #1505 pass in both batches. The same-setup main
+fallback was unnecessary.
+
+The final candidate passed 448 narrow-span visits and 32 wide
+FullSync-offer visits on each of two other cold boots. A separate cold
+boot retained the original 256 TZF1 visits and all original timing
+directions. The linked runtime samplers used by TZF1 and the original
+shaded-raster scope retain their machine bytes.
+
+| Artifact | SHA-256 |
+| --- | --- |
+| Default ROM | `cccf8a96dbdc97da50124cf834294b21154979d819ea5cec861f16c6c6923480` |
+| TNZ1 scope ROM | `171e3f868d71c4f729987c80d86e0191e3f76f3cb2efd7fc70cdda871941bcab` |
+| TZF1 holdout ROM | `c6352d72e10399596afa5403506de0f0a97a4debcc485644ceac6fed068601bc` |
+| Shared ELF | `d54340b3aa6b3d0820b91593d2bb8e066a76790e31d4cde079b04fedf5f00cf8` |
+| Full cold and warm transcript | `1f6d44ed24502be3f85f7f163a8d5a4e01fac5120ebe4d6ea195052bf52c577c` |
+
+[Scope and signed hardware observations](rdp-raster.md#narrow-textured-spans-and-split-fullsync)
+
+## Shaded edge-word footprint
+
+The final TEW1 build displays `5251a766` and has SHA-256
+`1090fd45550e92d9b6e7aca6d40081910844426eed070c457983328369cac5af`.
+It uses libdragon `e356bf3f56f7` and no build-time exclusions.
+The reference console was a direct-boot SummerCart64 NTSC Expansion
+Pak setup with the approved neutral four-port receiver and isolated
+EEPROM seed.
+
+Cold Default and warm ALL each completed 1,086 rows with zero
+unexpected skips, failures or changed verdicts. The strict #1157
+timing and #1163 chronology checks pass both reports. The complete
+transcript SHA-256 is
+`d49c3587e71b58697711495c3212c3df47e2074a89e5c5bc08ddf09c0c2473d9`.
+Host tests ran 120 checks with seven skips.
+[TEW1 console timing and reference packets](rdp-raster.md#shaded-span-edge-words-at-fixed-coverage)
+
+A separate direct cold boot passed the original TNZ1 holdout with
+448 matrix and 32 final-END visits. Its packet SHA-256 is
+`5369890510a0eefecc13e43aaef878a8171d5870c5ac60c3f454ec15a5b61cb3`.
+
+## Shaded edge inset with AA and image reads controlled independently
+
+The integrated ROM displays `cacce6ea` and has SHA-256
+`e8df7cdec2721fe507e0ae49c4bb90fcad19b1147103f9417455ec07617faf09`.
+The source extends qualified TEW1 at `9318cb31`, based on main
+`f7d9143d`. The build uses libdragon `e356bf3f56f7` and empty
+exclusions. Validation used direct NTSC SummerCart64 with Expansion
+Pak, four neutral ports and an isolated 4 Kbit EEPROM.
+
+Cold Default and warm ALL completed 1,086 rows each. The outcomes
+match by ID, with 417 matches, 145 timings in range, 300 observations,
+one expected fault and 223 expected skips. Both generations pass
+the strict #1157 timing and #1163 chronology checks. The host suite
+ran 120 tests with seven skips.
+
+The linked TEW1 holdout passed all 96 visits. The linked TNZ1
+holdout passed all 448 matrix and 32 split-offer visits. They
+preserve the archived command, texture and surface witnesses.
+The layout check against the qualified TEW1 ELF verifies the
+byte-identical timed samplers and their link addresses.
+
+[TEW2 console timing and native packets](rdp-raster.md#shaded-edge-inset-with-aa-and-image-reads-controlled-independently)
+
 ## Resident RSP vector issue timing
 
 The RVI1 integrated ROM displays `39ab52a6` and has SHA-256

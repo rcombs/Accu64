@@ -1958,3 +1958,233 @@ The exact scored ROM is `597295ca3f8ea1b72629734f80460a3c88bff70aeb04fa5aa3070c4
 `203b1554c49c19f21646534b0e9fa2b48139b79e580f05f0aa2fc5acc6ff8234`.
 The validation archive is at `Accu64Validation/runs/597295ca3f8ea1b72629734f80460a3c88bff70aeb04fa5aa3070c4de2028108/`.
 [Scoped fixture and decoder](../rdp.md#raster-service-across-draw-footprints-and-bursts)
+
+## Textured depth placement across draw footprints
+
+Two independent cold direct SummerCart64 boots on NTSC with an Expansion
+Pak passed all 256 TZF1 visits, all five paired timing checks, and the
+terminal-CURRENT-before-raw-DP check. Each boot completed both reciprocal
+orders, with intersecting launch apertures for all five comparisons.
+The short 16-draw shared-minus-split terminal penalty is
++20,334…136,719 Count across both boots. The sustained 240-draw penalty
+follows the matched depth-pass and geometry profiles below. Each signed
+interval covers both Z modes and both color regions.
+
+| Footprint | Depth | H_START | Shared minus split at terminal CURRENT | Shared minus split at raw MI.DP |
+| --- | --- | --- | ---: | ---: |
+| 160×32 | Pass | Closed | +985,332…987,278 | +989,175…991,113 |
+| 208×52 | Pass | Closed | +2,058,224…2,060,560 | +2,066,295…2,069,384 |
+| 160×32 | Reject | Closed | +334,066…336,015 | +335,227…337,162 |
+| 208×52 | Reject | Closed | +668,530…670,861 | +671,606…673,543 |
+| 160×32 | Pass | Open | +1,057,519…1,063,696 | +1,062,136…1,068,295 |
+| 208×52 | Pass | Open | +2,244,850…2,248,718 | +2,254,454…2,257,928 |
+| 160×32 | Reject | Open | +386,291…389,391 | +388,215…390,919 |
+| 208×52 | Reject | Open | +792,562…795,660 | +796,406…799,111 |
+
+The wide-to-narrow placement ratio with depth passing is 2.086–2.091
+closed and 2.112–2.126 open. The geometric footprint has 2.1125 times
+as many covered RGBA16 words and 1.625 times as many populated spans.
+Depth rejection leaves about a third of the placement penalty.
+With placement, geometry, acceptance and launch held, the
+interpenetrating-minus-opaque terminal contrast is −2,702…+2,320 Count.
+
+Both consoles read CURRENT at START+400 at the first cut. At the
+second cut, every narrow rejection visit reads START+640 and the
+remaining visits read START+400. Raw MI.DP follows terminal CURRENT by
+8,062–43,412 Count across the retained brackets.
+
+The pinned native stacks match all 256 functional and surface results
+and have intersecting launch brackets in both cold comparisons. Ares
+matches all 256 first cuts and 192 second cuts per boot. Its placement,
+depth acceptance and scanout contrasts remain inside the sampling
+brackets, and interpenetrating mode adds up to 6.16 million Count.
+Mupen64Plus shows early CURRENT progress in the same matrix and
+collapses the placement and acceptance contrasts. The raw packets
+retain all six ROM timing bits and the signed deltas per visit.
+
+| Artifact | SHA-256 |
+| --- | --- |
+| TZF1 scope ROM | `6a79d30e41d925198c67d357c1ccae4fb6cd34dbe4081e07912850b21fd11722` |
+| Console A | `4f5b3d41b3cc28118e743797568ebbf792633b10cf83b2b21610f95ada27d362` |
+| Console B | `96390b522f8d09b3f95772e1a36c3d2bf8e35364662af16ab0e33ffea6c16105` |
+| Ares packet | `f65218fba8e2ea491d6341d84d6f8adeeefb26d56b454202393463d793ef58e2` |
+| Mupen64Plus packet | `27ec97a588ff1a62c09762e1693ea78a57ecb5769a5592f796bfd3b1b6547f22` |
+| Native reference lock | `28ae0cd8fd4240750d91d1d3b519066dff273ec62afcdc706732ae06f840c751` |
+| Updated handoff | `447eb7541d9c14121fcd90a5aabe70901e8eae8a9a1e5f2c6c6975c00ee34c21` |
+
+The archive is
+`Accu64Validation/runs/bcf89afbaa4b1f92b82bc2c0fe00c11732e5fd1458de06a5726c0744514676cc/`.
+[Scoped fixture and decoder](../rdp.md#textured-depth-placement-across-draw-footprints)
+
+## Narrow textured spans and split FullSync
+
+TNZ1 is the on-demand `RUN 1510 00000004` profile. Two cold direct
+SummerCart64 boots on NTSC with an Expansion Pak each passed all 448
+matrix visits and 32 wide FullSync-offer visits. The pinned ares and
+Mupen stacks completed the same visits and reproduced every command,
+texture, color and depth hash. Both physical captures reached the
+programmed starting halflines. Actual END opening brackets relative to
+the edge span +240 to +274 Count at halfline 8 and +240 to +275 at
+halfline 192. The two CURRENT observation windows across both boots
+are +769 to +788 and +3,073 to +3,092 after END.
+
+The table gives open minus closed H_START at the halfline-192 opening,
+with shared color and depth placement and a far depth clear. It includes
+both reciprocal draw orders, both Z modes and both visits per boot.
+
+| Aligned qwords per span × populated rows per pass | Terminal CURRENT, Count | Raw MI.DP, Count |
+| --- | ---: | ---: |
+| 1 × 32 | +3,822 to +4,624 | +3,828 to +4,617 |
+| 2 × 32 | +3,823 to +4,625 | +3,831 to +4,997 |
+| 4 × 32 | +3,439 to +4,241 | +3,445 to +4,236 |
+| 8 × 32 | +7,663 to +8,465 | +8,052 to +8,843 |
+| 40 × 32 | +32,240 to +33,423 | +33,398 to +34,569 |
+| 4 × 64 | +6,896 to +7,697 | +7,286 to +8,075 |
+
+Moving the same covered words from 32 to 64 populated rows adds
++10,351 to +11,153 Count with open H_START and +11,117 to +11,919
+with closed H_START at the active opening. With the near depth clear
+the corresponding increases are +8,048 to +8,848 and +8,815 to
++9,617. Both captures resolve a speedup from split depth placement for
+the 1- and 8-qword shared-origin controls. For far depth with H_START
+open these are 2,672–3,857 and 12,657–13,840 Count respectively.
+Every reciprocal draw-order terminal bracket includes zero. At the
+border launch, the far 1-, 2- and 4-qword contrasts also include zero
+at terminal CURRENT.
+
+At the active launch, the 1-qword far-depth blank and visible cursors
+agree at both cuts. In the near-depth pair the visible cursor is 80
+and 240 bytes behind at the two cuts. Both emulators show no resolved
+visible-minus-closed terminal penalty in the active launch cohorts.
+Ares matches 395 and 396 of the first-cut cursors and 232 of the
+second-cut cursors per boot. Mupen is ahead of both physical cursor
+samples in all 448 visits on both boots.
+
+In the wide control, all console visits have already reached the first
+offered END at the first cut. It is START+224 with the single offer
+and START+216 with the split offer. The captured final-row color is
+still the clear value at all sampled cuts through +12,374 Count. The
+split FullSync write occurs at +18,480 to +18,489, and both offer
+orders see raw MI.DP at +38,081 to +38,479 closed and +42,689 to
++43,087 open. Per-pair split-minus-single IRQ brackets span −395
+to +397 Count. Final pixels, depth and guards match. These samples
+separate initial command fetch, final-row visibility and the interrupt.
+The first positive pixel observation is the settled check.
+
+The configured ROM SHA-256 is
+`171e3f868d71c4f729987c80d86e0191e3f76f3cb2efd7fc70cdda871941bcab`.
+The original TNZ1 request revision addressed is
+`e55eba2ebe3c732b5e3c39b272889f1d9d9d8580e38b856c6d789dcf9b07bd8d`.
+The raw capture archive includes actual phase intersections, signed
+native comparisons and standalone decoders. [Scope and usage](../rdp.md#narrow-textured-spans-and-split-fullsync)
+
+## Shaded span edge words at fixed coverage
+
+Two NTSC Expansion Pak direct SC64 cold boots of TEW1 each completed
+all 96 visits. The original opaque Z mode, fixed color and depth
+addresses, two bands, pass count and list length stay fixed. Every
+four-pixel far-depth visit changed exactly 128 color and 128 depth
+pixels. Every eight-pixel far-depth visit changed 256 in each image.
+The near-depth visits leave both planes at their clear values.
+
+The integer four- and eight-pixel translations at halfline 192 give
+zero-spanning paired terminal and raw MI.DP windows. An inset of
+one quarter pixel changes timing at the same verified coverage.
+These ranges use matching END openings on each boot with H_START
+open at halfline 192.
+
+| Matched contrast | Depth clear | Terminal CURRENT Count | Raw MI.DP Count |
+| --- | --- | ---: | ---: |
+| Four pixels, translated minus aligned | Far | −398…+400 | −393…+392 |
+| Aligned inset minus aligned integer | Far | +370…+1,552 | +759…+1,546 |
+| Translated inset minus translated integer | Far | +2,671…+3,470 | +2,679…+3,467 |
+| Inset translation, two words minus one | Far | +1,519…+2,703 | +1,527…+2,315 |
+| Inset translation, two words minus one | Near | +1,138…+2,318 | +1,142…+1,928 |
+
+The aligned four- and eight-pixel controls reproduce the matching
+TNZ1 command, texture, color and depth hashes in all 32 corresponding
+visits on each calibration boot. Both selected native configurations
+agree on all 96 command, surface and edge witnesses. At the same
+visible far-depth opening, selected ares reports −6,540…−5,746 Count
+for the aligned inset at terminal CURRENT and +5,361…+6,156 Count
+for inset translation. The selected Mupen64Plus brackets span zero
+for those two contrasts.
+
+The two initial direct-console packets are
+`310cc8da5f9979e91e9f9258b21ac2cf15543ca8d98286473ef095f3fd94d2da`
+and `b08aa449e76f822d2afd4115b1da1e1f2a5871d10bd9a19a4134a47f976f25bf`.
+The calibration scope ROM SHA-256 is
+`f30e8ddc7114a38ba31f5838e9fef706869793174b1fcd8f3ca0a5ee32e5485b`.
+[Fixture and decoder](../rdp.md#shaded-span-edge-words-at-fixed-coverage)
+
+The final graded ROM passed all 96 visits on a third direct cold
+boot. The calibrated signed contrasts grade terminal CURRENT and
+raw MI.DP separately. The installed collector, fractional geometry
+and rendered pixels are unchanged from the calibration. Both
+selected native replays retain the functional checks and both
+timing bits fail on each.
+
+| Final artifact | SHA-256 |
+| --- | --- |
+| TEW1 scoped ROM | `b80f847321b506b36384f0c3b08db1c5ea0cb94a343265ae54757a5cc3292bab` |
+| Third cold packet | `0a04ea4eab6d3caab632ff92845a18e442fae1ddc66ecf39535c5b3eb66450c7` |
+| Selected ares packet | `ec85209e9bd9be00a2cbceb36511546d2006d8d14d8ea54807c9e842c5550c90` |
+| Selected Mupen64Plus packet | `dce276931fe73a56dfa3ecdbc5bd6733ac5c605101a6ac98ae7eb2bf3e6abaa8` |
+
+All matched openings, cursor cuts and signed contrasts are archived
+under the integrated ROM SHA-256
+`1090fd45550e92d9b6e7aca6d40081910844426eed070c457983328369cac5af`.
+
+## Shaded edge inset with AA and image reads controlled independently
+
+Both cold TEW2 calibration boots and both graded cold repeats
+completed 72/72 visits. The runs use direct NTSC SummerCart64
+with Expansion Pak. They hold H_START closed and offer the
+same 32 shaded textured draw groups at the halfline-192
+aperture. TEW2 uses the original installed CPU sampler. All
+three modes agree on color and depth words within each
+alignment and depth clear. Near-clear draws change no pixels,
+and far-clear draws change all 128 in each plane.
+
+The following signed inset-minus-integer intervals are in
+CP0 Count. They enclose both insets and both reciprocal
+visits on the two graded boots.
+
+| Mode | Depth | Aligned CURRENT | Translated CURRENT | Aligned MI.DP | Translated MI.DP |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Original | reject | +753…+1936 | +1902…+3087 | +760…+1930 | +2293…+3082 |
+| Original | pass | +753…+1553 | +2287…+3087 | +758…+1546 | +2294…+3083 |
+| AA_EN clear | reject | +750…+1935 | +1903…+3087 | +1141…+1930 | +1909…+3083 |
+| AA_EN clear | pass | +753…+1552 | +2288…+3087 | +759…+1545 | +2294…+3083 |
+| IM_RD clear | reject | −786…+16 | −399…+401 | −393…+393 | −396…+394 |
+| IM_RD clear | pass | −1551…−752 | −399…+400 | −1546…−758 | −392…+394 |
+
+The realized early read apertures enclose +769…787 and
++3073…3092 Count from the END offer. The END opening encloses +240…275
+Count from the observed halfline edge.
+
+With image reads enabled, the reject insets leave CURRENT 80
+bytes behind at the +768 Count sample and 240 bytes behind at
++3072, with either AA setting. Clearing IM_RD brings both of
+those differences to zero. All pass arms also tie at those
+early cuts. The terminal and raw MI.DP eighth-to-quarter
+intervals include zero for every mode, alignment and clear.
+The timing identifies an IM_RD-dependent edge cost in this
+workload. The underlying request sequence remains unresolved.
+
+All 16 matching original-mode TEW1 rows on each graded boot
+intersect the archived TEW1 terminal and raw MI.DP brackets
+and preserve the command, texture and surface witnesses.
+
+The two pinned native stacks match all 72 data witnesses and
+all launch brackets, and each misses both guest timing bits.
+For each graded console boot, both engines intersect 12 of 48
+signed inset-minus-integer raw MI.DP brackets. Across the 32
+mode-change contrasts in each boot, ares intersects 16 and
+Mupen intersects 20. The selected lock SHA-256 is
+`75c8a87ad38612cfa6822af29d9f965a2f0bedaab236e88f15a38d99eaaa6649`.
+
+The configured cartridges, raw packets and paired timing
+comparisons are archived under integrated ROM SHA-256
+`e8df7cdec2721fe507e0ae49c4bb90fcad19b1147103f9417455ec07617faf09`.
+[Fixture and decoder](../rdp.md#shaded-edge-inset-with-aa-and-image-reads-controlled-independently)
