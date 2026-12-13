@@ -1036,10 +1036,14 @@ Before measuring, the guest crosses a field with the vertical
 aperture empty and stops VI. It checks idle DMA and an empty AI
 queue. Every arm starts with invalidated D-cache indices, primes
 the resident footprint when applicable, and reads a fixed uncached
-word in a separate page before starting Count. The short refresh
-pause is bounded to 24,000 Count, checked by register readback, and
-followed by at least 45 ms of recovery. Cleanup restores refresh and
-device state on faults.
+word in a separate page before starting Count. NTSC short
+refresh-enabled arms wait for a bank transition and open 1,152–1,279
+Count after the sampled edge. This fixes the refresh aperture across
+hot and cold reciprocal visits. Version 3 retains the observed edge
+timestamp and verifies the bank transition in the existing packet
+fields. The short refresh pause is bounded to 24,000 Count, checked by
+register readback, and followed by at least 45 ms of recovery. Cleanup
+restores refresh and device state on faults.
 
 The guest checks the result signature, final word and address,
 iteration count, full backing pattern, guards and copied code.

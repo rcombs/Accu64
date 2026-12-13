@@ -102,7 +102,10 @@ ordinary test condition for those default cases.
 The INFO type must begin `05 00` for the N64 pad state test. Other
 types remain visible in INFO and cause the corresponding READ and timing
 cases to skip with `0x400` plus their port mask. Timing and overlap fixtures
-send an untimed INFO exchange before establishing which ports respond.
+use untimed INFO to establish which ports respond. The timing preflight
+confirms an unsupported type with a second matching type reply. An
+unstable type after confirmation is a preflight failure. The timed
+transactions and their bounds use the original setup.
 Reset/identify waits 131,072 Count after preflight or the preceding sample
 before staging the next reset. The wait stays outside the measured window.
 Keep the stick centered because `0xff` can reset its origin.

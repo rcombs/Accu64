@@ -2068,6 +2068,149 @@ python3 tools/check_rdp_depth_history.py report.bin --check --summary
 
 [Console qualification](qualification/graphics-scheduling.md#gpu-color-writes-across-the-depth-buffer)
 
+##### Long preloaded-texture control
+
+`RUN 1486 00000001` selects the DTP1 comparison. Both treatments
+preload the same two 128-byte textures into TMEM word addresses
+`0x000` and `0x020` as part of the untimed depth/color setup.
+The upload treatment then runs the original 80 LoadBlocks and
+all 320 triangles. The preloaded treatment puts one NOP in each
+LoadBlock slot and selects render tile 1 for the last 160 triangles.
+SetTextureImage, load-tile programming, LoadSync, PipeSync and
+FullSync retain their slots. The list stays 59,568 bytes and uses
+the original physical layout, RSP END/BREAK producer and offer
+deadlines. The ROM checks both command shapes against the
+canonical `333ef487` fingerprint and checks full frame hashes,
+source bytes and ACKs.
+
+Both treatments cross far and near depth clears with H_START
+zero and the running NTSC beam. Four reciprocal quartets at
+each of halflines 192 and 416 retain the original Count cuts,
+final SP bracket, terminal CURRENT and raw MI.DP. The live
+recorder uses fixed cached scratch at `0x80265400`. Each arm
+copies its samples to the report after the timed observation.
+The decoder
+pairs the actual offer, release and final-SP apertures. It reports
+preloaded-minus-uploads for each depth and the interaction
+`(preloaded − uploads) near − (preloaded − uploads) far`.
+The sweep retains signed intervals for all qualified visits.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 depth-preloaded.z64 1486 00000001
+python3 -B tools/check_rdp_post_sp_depth.py report.bin --check --summary
+```
+
+##### First-half resident-texture control
+
+`RUN 1486 00000002` selects DTP2. Both arms prime the first
+128-byte texture at its original TMEM address. The original
+stream keeps 80 LoadBlocks. The resident treatment replaces
+the 40 first-half LoadBlock qwords with NoOps. It preserves
+the second-half uploads, all draw words, texture selectors,
+PipeSync, LoadSync and the 59,568-byte mapped range. It uses
+the original END/BREAK producer and the fixed live record.
+
+Both arms cross far and near clears with H_START closed and
+the NTSC beam running. Independent terminal CURRENT and raw
+MI.DP brackets and the three fixed cursor cuts retain the
+post-SP timing. The guest reads DPC_TMEM once after priming
+and before aligning the beam, and once after recording both
+terminal edges and the DP ACK. Each read has its own Count
+bracket and uses no slots in the timed poll loop.
+
+The guest scores the direction of the terminal and TMEM
+differences within quartets that share the measured launch
+aperture. Color, depth, command, device and closure checks
+retain their own result flags. Use `RAW 1486` and
+`tools/check_rdp_post_sp_depth.py --check-timing --summary`
+to inspect signed intervals and the depth interaction. The
+decoder's `--check` covers the functional witnesses. Profile 1
+retains the two-texture preload control, and profile 0 retains
+the original VI and depth crossover.
+
+##### Color and Z placement in the long post-SP tail
+
+`RUN 1486 00000003` selects DTP3. It keeps the full-upload DTP2
+treatment, all 59,568 measured command bytes, the first texture
+seed, and the original END/BREAK producer. The setup crosses
+color and Z at their original physical bases `001C3820` and
+`001D4020` or at those bases plus `00400000` on an Expansion Pak.
+The primer binds the two render targets and uses the selected
+Z address for the depth-clear fill. The decoder verifies the
+actual primer address words and the normalized primer and list
+fingerprints.
+
+Four reciprocal sweeps at each of halflines 192 and 416 cover
+both depth clears and all four placements with H_START closed
+and the beam running. The fixture retains the original final-SP
+marker, three cursor cuts, terminal CURRENT, raw MI.DP, surface
+hashes and guards. The guest checks the shared launch aperture
+and the original far/near contrast. At both clears, each
+single-surface move must advance the last cursor cut and the
+two terminal events relative to either shared placement.
+
+The decoder reports the two single-surface contrasts, both moved
+versus original, and the four-way signed interaction within each
+matched sweep. Halfline 416 is retained as a separate holdout.
+
+```sh
+# RUN 1486 00000003
+# RAW 1486
+python3 -B tools/check_rdp_post_sp_placement.py --check --summary report.bin
+```
+
+##### Mixed depth rows in the long post-SP tail
+
+`RUN 1486 00000004` adds DTP4 at halfline 192 with H_START closed.
+It uses DTP3's full-upload list, END/BREAK producer, original Z base,
+and original or +4 MiB color base. Each visit starts with the usual
+far clear. After the primer retires, the CPU clears selected depth
+rows to zero before aligning to the timed beam aperture.
+
+Each footprint has one contiguous split or alternating rows.
+The contiguous boundaries balance the actual tapered coverage.
+Both cadences seed 71 near and 71 far footprint rows. A second
+polarity swaps near and far. Each polarity runs in both traversal
+orders. The all-pass warmup supplies a per-row coverage reference and
+the expected full mixed color and Z fingerprints. The guest checks
+equal accepted coverage across cadences, per-row color, sample depth,
+texture, guards and ACK, plus the placement timing order and the sign
+of the cadence-by-placement interaction at terminal CURRENT and raw MI.DP.
+
+The decoder retains the prefix END, the SP release and final-SP
+apertures, all three timed CURRENT cuts, terminal CURRENT and raw
+MI.DP. It reports signed cadence, placement and interaction intervals
+within a common opening and keeps the complementary polarities
+separate. Both original all-pass and all-reject warmups remain.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 dtp4.z64 1486 00000004
+python3 -B tools/check_rdp_post_sp_placement.py --check --summary report.bin
+```
+
+
+`RUN 1486 00000005` adds DTP5 with all four color and depth placements
+for each cadence and polarity. The command list stays at `0x1b3000`
+and the textures stay at `0x1c3000`. Color moves from `0x1c3820` to
+`0x5c3820` and depth moves from `0x1d4020` to `0x5d4020`.
+The packet keeps all 32 measured visits and both warmups. It records
+the common aperture at every intermediate cursor cut.
+
+The decoder compares the cadence effect of each moved placement
+against the original. The two single-surface moves have the same
+interaction sign within each polarity. Their cadence differences
+and the both-moved versus original cadence differences each fit
+within 2,048 Count at terminal CURRENT and raw MI.DP. The absolute
+placement differences and intermediate CURRENT values are reported
+separately. The addresses describe the physical RDRAM locations used
+in the test.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 dtp5.z64 1486 00000005
+python3 -B tools/check_rdp_post_sp_placement.py --check --summary report.bin
+```
+
+
 ## Second retrace deadline with a graphics handoff
 
 The setup logs raw SP and AI state and can drain an inherited
