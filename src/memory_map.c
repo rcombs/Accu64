@@ -171,6 +171,8 @@ bool accu_memory_map_select(unsigned id, uint32_t address)
          address - ACCU_RDP_JOINT_SCOPE <= ACCU_RDP_JOINT_LATE_AGE - ACCU_RDP_JOINT_SCOPE) ||
         (id == ACCU_RDP_VI_WRAP && address - ACCU_RDP_0E_RETIREMENT <=
          ACCU_RDP_FIFO_ADDRESS - ACCU_RDP_0E_RETIREMENT) ||
+        (id == ACCU_RDP_DMA_START &&
+         address - ACCU_DMA_START_SUFFIX <= ACCU_DMA_START_REFILL_SINGLE - ACCU_DMA_START_SUFFIX) ||
         (id == ACCU_RDP_RSP_OFFERS && rdp_offers_profile(address)) ||
         (id == ACCU_RDP_SECOND_YIELD_PUBLICATION && address <= ACCU_RDP_PUBLICATION_EDGE_COVERAGE)) {
         selected_address = address;

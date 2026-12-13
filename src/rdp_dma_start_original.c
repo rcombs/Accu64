@@ -5,8 +5,9 @@
 #define PROBE_ID ACCU_RDP_DMA_START
 #define PROBE_WORKSPACE rdp_dma_start_original
 #include "rdp_dma_start.inc"
+#include "rdp_dma_suffix.inc"
 
 ACCU_TEST_TABLE(accu_rdp_dma_start_original_tests) = {
-    ACCU_ON_DEMAND(ACCU_RDP_DMA_START, "rdp.dma-start", test),
+    ACCU_ON_DEMAND(ACCU_RDP_DMA_START, "rdp.dma-start", start_profile),
     {0},
 };
