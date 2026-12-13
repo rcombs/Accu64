@@ -3448,6 +3448,36 @@ Decode the packet with
 The original #378, #379 and #386 rows remain available with their
 own qualification. [FEP1 console qualification](qualification/graphics-scheduling.md#matched-rgba16-fill-pacing-across-scanout-modes)
 
+### RGBA16 fill geometry and render stride
+
+`RUN 378 00000002` selects FEG1. The sampler and single END use
+FEP1's addresses and code. All 232 bytes stay in the same command
+range. Every fill slot retains its SetFillColor and PipeSync.
+The leading rectangle slots become NOPs to leave one, two or
+eight active draws. The eight full-size draws reproduce FEP1's
+command bytes.
+
+The draw shapes are 320×240, a full-width 320×224 vertical inset,
+64×64 and 256×16 at stride 320, and 64×64 at stride 64. Both
+64×64 arms share the color base, rectangle words and 320-wide VI.
+Only the stride field in SetColorImage changes. The strip and
+square at stride 320 write the same pixel count over different
+numbers of scanlines.
+
+The color base remains `0x1F4580`. A separate scanout plane
+ending at that base is paired with one at `0x22ED80`. The two
+planes have identical contents and the same offsets within a
+2 KiB page. Each placement crosses stopped, closed and visible
+VI at the FEP1 halfline-192 anchor. The stopped visitor retains
+the stop write, one-field dwell and actual VI_CURRENT.
+
+Separate visits bracket terminal CURRENT and raw MI.DP, each
+with its own Cause.IP2 bracket. After drain the guest verifies
+the entire guarded color buffer, the command hash and DP ACK.
+`tools/check_rdp_fill_service_geometry.py raw.bin --check` retains
+signed Count contrasts and each pair's realized opening brackets.
+[FEG1 console qualification](qualification/graphics-scheduling.md#rgba16-fill-geometry-and-render-stride)
+
 ## Second retrace deadline with a graphics handoff
 
 The setup logs raw SP and AI state and can drain an inherited
