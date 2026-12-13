@@ -2,6 +2,36 @@
 
 [Qualification overview](../qualification.md) · [Test documentation](../development.md)
 
+## Later-field VI H_START observations
+
+The regular ROM displays `bef7218` and has SHA-256
+`6786fbee7830f3a51063878c08e3fc61d0155c8772bcaf911ed116543fd25bd3`.
+It stacks on the qualified VHS1 profile at `d1ea60b3` and uses
+libdragon `e356bf3f56f7` with an empty exclusion list.
+Direct SummerCart64 boot used an NTSC N64 with an Expansion Pak,
+four neutral controllers and an isolated 4 Kbit EEPROM seed.
+Cold Default and warm ALL both completed 1,086 rows. Their
+417 exact matches, 145 timing matches, 300 observations, one
+expected fault and 223 expected skips agreed by ID. The host
+suite ran 120 tests with seven optional-seed skips.
+[Scoped hardware captures](memory.md#field-persistence-after-an-h_start-close)
+
+## VI H_START transition scope
+
+The measured regular ROM displays `42b4475` and has SHA-256
+`52c4ef0e305b82df582c48641249ef8e53e2faf190193134e4c68c54d40bedd6`.
+It is based on `f7d9143d` and uses libdragon `e356bf3f56f7` with
+an empty build-time exclusion list. One direct NTSC SummerCart64
+boot with an Expansion Pak, four neutral controllers and an
+isolated 4 Kbit EEPROM ran cold Default and same-boot warm
+`ALL`. Both finished 1,086 rows with 417 matches, 145 timings
+in range, 300 observations, one expected fault and 223 expected
+skips. All verdicts agreed by ID. The final linked ROM differs
+in its displayed revision, with identical loaded code and
+data elsewhere. The 120-case host suite passed with seven
+optional-seed skips.
+[Scoped hardware captures](memory.md#mid-field-h_start-close-and-reopen)
+
 ## Cold and dirty byte-copy gate crossing
 
 The candidate extends the qualified TBC3 branch at `2ee579d8`

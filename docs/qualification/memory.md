@@ -924,6 +924,147 @@ component pins are archived under
 `Accu64Validation/runs/fd410363dee165fb20b03fb28a56e12fda6cdd15cd4cf807b51b8deb367959a1/`.
 [Fixture and decoder](../memory.md#repeated-uncached-ring-at-the-fixed-aperture)
 
+#### Mid-field H_START close and reopen
+
+The cold-scope ROM
+`47a66809dc9e57d50e6ac1354610cdf708f486c0295f6e6303cadf0407bb06df`
+completed 672 visits on each of two direct SummerCart64 NTSC
+boots with an Expansion Pak. It brackets an early H_START write
+in the preceding field to set the initial state. The preparation
+witness took 155–163 Count with the open window and 138–139
+with the closed window on both boots. The settled closed controls
+took 138–140 for eight loads and 1,064–1,066 for 64. An initial
+setup that wrote H_START at unbracketed halfline 522 left the
+later zero-rewrite controls sensitive to visit order. Those
+packets are retained with the final captures.
+
+Boots A and B had 125 and 132 phase-matched four-arm cohorts.
+117 shared the same write and witness apertures across both
+boots. These signed ranges pool the matched cohorts at halflines
+384 and 400. The elapsed times are CP0 Count. The following-field
+witness is aligned to its own measured beam edge.
+
+| Programmed write age | Witness opening | Loads | Open − closed | Close − closed | Reopen − closed |
+| ---: | --- | ---: | ---: | ---: | ---: |
+| +64 | +30…+32 after write | 8 | −1…0 | −1…0 | −1…+1 |
+| +64 | +110…+112 after write | 8 | −1…0 | −1…+1 | −1…0 |
+| +64 | +222…+224 after write | 8 | +16…+24 | −1…+1 | +20…+24 |
+| +64 | +1,635…+1,667 next field | 64 | +175…+205 | −1…0 | +175…+206 |
+| +800 | +893…+897 after write | 8 | +23…+29 | +23…+28 | −1…+1 |
+| +800 | +3,200…+3,202 after write | 8 | +16…+32 | +19…+29 | +18…+25 |
+| +800 | +1,635…+1,667 next field | 64 | +161…+206 | +222…+236 | +175…+206 |
+| +2,420 | +30…+32 after write | 8 | +20…+26 | +17…+29 | −1…+1 |
+| +2,420 | +895 after write | 8 | +16…+26 | +20…+29 | +16…+28 |
+| +2,420 | +1,634…+1,667 next field | 64 | +176…+206 | +222…+236 | +175…+206 |
+
+At the +64 write, the +222…+224 opening and its closing beam
+sample are in the original scanline. The probe sees the close
+remove 16–24 Count relative to the same-open write and the
+reopen restore a similar contention signal. The earlier two
+apertures have little separation in the same-value controls.
+At +800, reopening is still within one Count of the quiet
+control at the same-line +893…+897 cut. It shows open-like
+contention in the next scanline. At +2,420, the immediate
+reopen is quiet and the next-line cut shows contention.
+The two later closes still show a cost in the following field
+despite a zero register echo. The eight- or 64-load aperture
+measures bus service across a window. It leaves the exact
+transition time of an individual VI request unresolved.
+
+Both pinned reference stacks completed all 672 functional
+visits. Their matched signed contrasts stayed within two Count
+on ares and one Count on Mupen64Plus. The archive for scored
+ROM `52c4ef0e305b82df582c48641249ef8e53e2faf190193134e4c68c54d40bedd6`
+retains the exact ROM and ELF, raw USB frames, emulator receipts
+under lock `3d012faaea53147ef2b9ed3cf95df9e579f2b21dfeb4b6eadc71a3a43a3b2f11`,
+and signed comparisons at shared physical and native apertures.
+[Fixture and decoder](../memory.md#mid-field-h_start-close-and-reopen)
+
+#### Field persistence after an H_START close
+
+Cold-scope ROM
+`acc63c781796e1c3f7a5d2ac72c6d81f6cf93d20c701a36b919df119f1deec6a`
+completed 288 visits on each of two independent direct NTSC
+SummerCart64 boots with an Expansion Pak. All 72 four-arm
+cohorts shared primary-write, first-following-field rewrite
+or sham, and witness apertures across both boots. The 960-byte
+VHS1 assembly image retains its original bytes. VHS2 enters
+its field observer after the original store and SYNC and
+returns to the same dependent load body. A separate cold
+boot completed all 672 visits in the original VHS1 profile.
+
+The table pools halflines 384 and 400 and initial writes
+at +800 and +2,420 Count. Values are 64-load time after
+the late close minus the held-closed control, in CP0 Count.
+
+| Fields after close | First-following-field sham | First-following-field zero rewrite |
+| ---: | ---: | ---: |
+| 1 | +210…+231 | +222…+236 |
+| 2 | +200…+228 | +201…+229 |
+| 4 | +178…+224 | +178…+224 |
+
+The held-closed control took 1,064–1,066 Count. Closing
+at +64 stayed within two Count of that control across all
+horizons. At the fourth field the sham contrast decreased
+by 1–45 Count relative to the same-key first-field visit.
+Every late-close comparison still had a positive penalty
+at field four with zero H_START readback. The phase-matched
+zero rewrite effect on the field-four contrast ranged from
+−24 to +11 Count. At fields two and four, the late-close
+and held-closed arms had the same RI bank values at both
+snapshots.
+
+Pinned ares and Mupen64Plus each completed all 288 visits
+and shared all 72 phase cohorts with both consoles. Their
+late-close contrasts stayed within one Count of zero on
+ares and at zero on Mupen. The archive for scored ROM
+`6786fbee7830f3a51063878c08e3fc61d0155c8772bcaf911ed116543fd25bd3`
+retains the exact ROMs, raw captures and signed comparisons
+under reference lock
+`3d012faaea53147ef2b9ed3cf95df9e579f2b21dfeb4b6eadc71a3a43a3b2f11`.
+[Fixture and decoder](../memory.md#field-persistence-after-an-h_start-close)
+
+#### Clearing VI pixel type after a late H_START close
+
+Two independent NTSC Expansion Pak boots of the `VHS3` scope on
+SummerCart64 direct ran all 96 visits with no failed guards. All 24
+cohorts had overlapping write, rewrite, toggle and load apertures
+within and across both boots. The scoped ROM SHA-256 is
+`ccdbafd017d6201d6ed680fa94111364efbaf04befb7225f8020e8a5cd87de57`.
+The original 960-byte observer, 320-byte VHS2 field continuation and
+timed PCs match the existing archive. The original VHS2 scope also
+passed 288 visits and matched all 72 cohorts on a separate cold boot
+of the extended cartridge.
+
+The 64-load cut opened at +1,635…+1,671 CP0 Count relative to its
+fresh beam-edge bracket. The signed differences below pool the +800
+and +2,420 Count closes on halflines 384 and 400 across both boots.
+
+| Post-close crossing | Sham close − held closed | Toggle close − held closed | Toggle − sham interaction |
+| ---: | ---: | ---: | ---: |
+| 2 | +200…+228 | −1…+1 | −228…−199 |
+| 4 | +186…+224 | −2…+2 | −224…−185 |
+
+The +64 early-close differences stayed within two Count of held
+closed with either treatment. Held-closed arms took 1,064–1,066
+Count. All toggle visits showed VI_CURRENT zero before and
+immediately after restoring the original pixel type. The sham
+beam continued to advance. The guest used the first new crossing
+of the matching halfline after restoration. The extra CPU load
+cost disappears after the pixel-type toggle and beam restart.
+The measurement leaves the individual VI request and retirement
+times unresolved.
+
+Pinned ares and Mupen64Plus shared all 24 apertures with both
+console boots. Both completed all 96 functional visits and reported
+the beam restart. Ares was within one Count of zero for the
+late-close sham contrast and Mupen was at zero. The signed
+timings and raw receipts under reference lock
+`3d012faaea53147ef2b9ed3cf95df9e579f2b21dfeb4b6eadc71a3a43a3b2f11`
+are archived with scored ROM
+`9fb444f135da4f7a82a0d55b988259518af7485a5282bf2ac788346ce40e3aaa`.
+[Fixture and decoder](../memory.md#clearing-vi-pixel-type-after-a-late-h_start-close)
+
 #### Equal-dwell VI origin and vertical window
 
 Two independent cold direct SummerCart64 boots ran #1509 on an NTSC
