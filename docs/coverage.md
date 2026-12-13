@@ -174,6 +174,13 @@ until it has been run under those conditions.
 | 1530 (on demand) | [Cacheable TLB aliases with different virtual bit 12](memory.md#cacheable-tlb-aliases-with-different-virtual-bit-12) | KSEG0 and two 4 KiB C=3 aliases at both physical bit-12 placements, indexed tags, dirty peer visibility, guarded writeback and signed Count |
 | 1531 | [CPU response to a DPC CURRENT read](rdp.md#cpu-response-to-a-dpc-current-read) | On-demand cached-issuer read latency, six phase positions, independent CPU and RSP cursor cuts, with mapped fetch and SP DMA controls |
 
+The [instruction and short-DMA matrices](instruction-semantics.md) add CPU
+integer/exception checks (1600–1613), LL/SC (1640–1643), cache tag operations
+(1660–1664), TLB matching and faults (1700–1709), COP1 numeric/mode checks
+(1800–1808), RSP vector arithmetic (selected IDs 1900–1955), short PI DMA
+(2000–2003), vector memory routing (2100–2131), and divider/transfer checks
+(2140–2147).
+
 The research regression registry covers many additional behaviors. Its cases
 include exact-engine launchers, raw archive validation, destructive or
 experimental boot experiments, timing classifiers, host transport and firmware

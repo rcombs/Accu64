@@ -1,5 +1,7 @@
 # RSP and SP DMA
 
+[Vector arithmetic, memory routing, divider and register-transfer matrices](instruction-semantics.md#rsp-vector-arithmetic-and-transfers)
+
 [RSP DMA qualification](qualification/rsp-dma.md) · [RSP execution qualification](qualification/rsp-execution.md)
 
 The [RSP tests](../src/rsp.c) run synthetic instruction streams and transfer

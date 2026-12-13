@@ -2,6 +2,8 @@
 
 [CPU qualification](qualification/cpu.md)
 
+[Additional integer, exception, LL/SC, cache, TLB and COP1 matrices](instruction-semantics.md)
+
 ID 1 exercises exception recovery. IDs 3–9 and 14 check WatchLo, and IDs 10–13 check instruction-cache
 visibility after SP DMA. IDs 20–31 measure a CP0 producer-to-consumer
 delay, and IDs 36–38 check ERET. ID 699 pairs FR=0 and FR=1 packing schedules. IDs 700–780 check COP1 data-cache and arithmetic timing. IDs 781–795 check integer LW refill history and the adjacent load-use delay. IDs 796–797 time mixed COP1 matrix packing and its individual dependencies. IDs 798–799 measure clean refills across 2 KiB RDRAM pages. Use the stable IDs when comparing the screen, USB text, or binary report. [Result formats](results.md) · [CPU tests](../src/cpu.c)
