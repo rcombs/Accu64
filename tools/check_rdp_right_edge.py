@@ -19,6 +19,25 @@ LINE_WORDS = 12
 STRIDE = Struct(f">{76 + ROWS * LINE_WORDS}I")
 
 
+def decode_surface_line(w):
+    return dict(color_mask=(w[0] << 32) | w[1], depth_mask=(w[2] << 32) | w[3],
+                color_boundary=w[4:6], depth_boundary=w[6:8], color_guard=w[8:10], depth_guard=w[10:12])
+
+
+def surface_line_matches(line, width, reject, y):
+    mask = 0 if reject else (1 << width) - 1
+    color = 0x296B296B
+    clear = 0 if reject else 0xFFFC
+    depth = clear * 0x10001
+    crossed = not reject and width in (5, 33)
+    color_first = ((0xB801 if (9 + y) & 3 else 0xC001) << 16 | 0x296B) if crossed else color
+    depth_first = 0x3540 << 16 | clear if crossed else depth
+    return (line["color_mask"] == line["depth_mask"] == mask
+            and line["color_boundary"] == (color_first, color)
+            and line["depth_boundary"] == (depth_first, depth)
+            and line["color_guard"] == (color,) * 2 and line["depth_guard"] == (depth,) * 2)
+
+
 def decode(raw):
     p = dict(zip(HEAD, HEADER.unpack_from(raw), strict=True))
     if ((p["magic"], p["version"], p["stride"], p["count"]) != (0x54455734, 2, STRIDE.size, 2 * ARMS)
@@ -38,10 +57,7 @@ def decode(raw):
             if row["observer"] != key:
                 row[key] = None
         words = w[76:]
-        row["lines"] = [dict(color_mask=(words[j] << 32) | words[j + 1],
-                             depth_mask=(words[j + 2] << 32) | words[j + 3],
-                             color_boundary=words[j + 4:j + 6], depth_boundary=words[j + 6:j + 8],
-                             color_guard=words[j + 8:j + 10], depth_guard=words[j + 10:j + 12])
+        row["lines"] = [decode_surface_line(words[j:j + LINE_WORDS])
                         for j in range(0, len(words), LINE_WORDS)]
         p["rows"].append(row)
     return p
@@ -83,18 +99,7 @@ def functional(p):
             issues.append(("settled device or ACK", r["sequence"]))
         if r["guards"] or any(r[key] != expected_mask.bit_count() * ROWS for key in ("color_touched", "depth_touched")):
             issues.append(("touched count", r["sequence"]))
-        color_fill, depth_fill = 0x296B296B, clear * 0x10001
-        crossed = not rejected and width in (5, 33)
-        # Both boundary words lie in column zero of the square RGB dither.
-        def boundary_color(y):
-            return ((0xB801 if (9 + y) & 3 else 0xC001) << 16 | 0x296B) if crossed else color_fill
-
-        depth_first = 0x3540 << 16 | clear if crossed else depth_fill
-        if any(line["color_mask"] != expected_mask or line["depth_mask"] != expected_mask
-               or line["color_boundary"] != (boundary_color(y), color_fill)
-               or line["depth_boundary"] != (depth_first, depth_fill)
-               or line["color_guard"] != (color_fill,) * 2 or line["depth_guard"] != (depth_fill,) * 2
-               for y, line in enumerate(r["lines"])):
+        if any(not surface_line_matches(line, width, rejected, y) for y, line in enumerate(r["lines"])):
             issues.append(("boundary lane, mask or guard qword", r["sequence"]))
         endpoints = ("cursor_lo", "cursor_hi", "current", "last_active", "irq_lo", "irq_hi", "mi")
         if observer == 0 and (any(s[key] for key in endpoints) or len(r["cuts"]) != 2):

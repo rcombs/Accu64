@@ -28,14 +28,14 @@ _Static_assert(sizeof(struct edge_result) == 292 && offsetof(struct edge_packet,
                (WIDTH * 2) % 8 == 0,
                "TEW1 records have the qualified timing scratch and aligned RGBA16/Z words");
 
-static EDGE_CODE void edge_stage(struct edge_result *e)
+static EDGE_CODE void edge_stage_bands(struct edge_result *e, unsigned bands)
 {
     struct footprint_result *const r = &e->run;
-    const unsigned height = EDGE_ROWS / 2;
+    const unsigned height = r->rows / bands;
     for (unsigned i = 0; i < r->groups; ++i) {
         uint32_t *const group = COMMANDS + i * GROUP_WORDS;
-        const unsigned top = Y + (i & 1) * height;
-        narrow_group(group, r->width, top, top + height, i / 2);
+        const unsigned top = Y + (i % bands) * height;
+        narrow_group(group, r->width, top, top + height, i / bands);
         group[4] = group[8] = e->right;
         group[6] = e->left;
     }
@@ -48,6 +48,11 @@ static EDGE_CODE void edge_stage(struct edge_result *e)
     r->command_hash = hash(UncachedAddr(COMMANDS), words + 2);
     r->prefix_hash = hash(UncachedAddr(COMMANDS), words);
     fence();
+}
+
+static inline void edge_stage(struct edge_result *e)
+{
+    edge_stage_bands(e, 2);
 }
 
 static EDGE_CODE uint32_t edge_marker(const volatile uint16_t *color, const volatile uint16_t *depth, unsigned index)

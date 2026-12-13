@@ -3,6 +3,8 @@
     beqz    $s2,.Lright_early
      nop
     addiu   $t0,$a2,RIGHT_EDGE_STEP
+    .globl accu_right_edge_limit
+accu_right_edge_limit:
     li      $s5,RIGHT_EDGE_LIMIT
     move    $t6,$a1
     move    $t7,$zero

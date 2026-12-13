@@ -43,9 +43,8 @@ _Static_assert(offsetof(struct right_live, observer) == RIGHT_EDGE_OBSERVER &&
                RIGHT_WINDOW >= 33 && RIGHT_WINDOW <= 64 && X % 4 == 0,
                "Right-edge buffer shares the narrow sampler's fixed code and data slots");
 
-static RIGHT_CODE void right_surface(struct right_result *entry)
+static RIGHT_CODE void right_surface(struct edge_result *e, struct right_line *lines)
 {
-    struct edge_result *const e = &entry->edge;
     struct footprint_result *const r = &e->run;
     const volatile uint16_t *const c = UncachedAddr(footprint_surface(r->color));
     const volatile uint16_t *const z = UncachedAddr(footprint_surface(r->depth));
@@ -55,12 +54,13 @@ static RIGHT_CODE void right_surface(struct right_result *entry)
     const uint32_t fill[] = {BG * 0x10001u, r->clear * 0x10001u};
     const uint64_t expected = r->clear == FAR_Z ? (1ull << r->width) - 1 : 0;
     edge_render(e);
-    for (unsigned y = 0; y < EDGE_ROWS; ++y) {
+    for (unsigned y = 0; y < r->rows; ++y) {
         const unsigned screen_y = Y + y;
         const unsigned row = GUARDS + screen_y * WIDTH;
         /* X=20 and X=48 both use column zero of the square RGB dither. */
         const uint32_t written[] = {screen_y & 3 ? RIGHT_COLOR_DARK : RIGHT_COLOR_LIGHT, RIGHT_DEPTH};
-        struct right_line *const line = &entry->lines[y];
+        struct right_line scratch;
+        struct right_line *const line = lines ? &lines[y] : &scratch;
         const volatile uint16_t *const planes[] = {c + row, z + row};
         uint32_t *const masks[] = {line->color_mask, line->depth_mask};
         uint32_t *const words[] = {line->color_boundary, line->depth_boundary};
@@ -90,23 +90,22 @@ static RIGHT_CODE void right_surface(struct right_result *entry)
     }
 }
 
-static RIGHT_CODE void right_observe(struct right_result *entry)
+static RIGHT_CODE void right_observe(struct footprint_result *r, unsigned observer, unsigned phase, unsigned limit)
 {
-    struct footprint_result *const r = &entry->edge.run;
     r->ri_before = *(const volatile uint32_t *)FOOTPRINT_RI;
-    right_sample = (struct right_live){r->sample, entry->observer};
+    right_sample = (struct right_live){r->sample, observer};
     ((void (*)(struct right_live *))(uintptr_t)RASTER_CODE)(&right_sample);
     r->sample = right_sample.sample;
     const struct raster_sample *const s = &r->sample.endpoints;
-    if ((s->previous & 0x3fe) != RASTER_PHASE - 2 || (s->line & 0x3fe) != RASTER_PHASE ||
-        (s->beam & 0x3fe) != RASTER_PHASE || s->edge_hi - s->edge_lo >= 128 ||
+    if ((s->previous & 0x3fe) != phase - 2 || (s->line & 0x3fe) != phase ||
+        (s->beam & 0x3fe) != phase || s->edge_hi - s->edge_lo >= 128 ||
         s->offer_lo - s->edge_hi < RASTER_AGE || s->offer_lo - s->edge_hi >= RASTER_AGE + 64 ||
         s->offer_hi - s->offer_lo >= 64 || !s->polls) {
         r->errors |= BAD_PHASE;
         return;
     }
 
-    if (entry->observer == RIGHT_EDGE_EARLY) {
+    if (observer == RIGHT_EDGE_EARLY) {
         for (unsigned i = 0; i < 2; ++i) {
             const struct footprint_cut *const cut = &r->sample.cuts[i];
             const unsigned age = i ? RIGHT_EDGE_CUT_2 : RIGHT_EDGE_CUT_1;
@@ -117,23 +116,23 @@ static RIGHT_CODE void right_observe(struct right_result *entry)
                 (i && cut->current < r->sample.cuts[0].current))
                 r->errors |= BAD_DMA;
         }
-    } else if (entry->observer == RIGHT_EDGE_CURRENT) {
-        if (!s->cursor_hi || s->current != s->end || s->cursor_hi - s->offer_hi >= RIGHT_EDGE_LIMIT ||
+    } else if (observer == RIGHT_EDGE_CURRENT) {
+        if (!s->cursor_hi || s->current != s->end || s->cursor_hi - s->offer_hi >= limit ||
             (s->last_active && (s->last_active < s->start || s->last_active >= s->end || s->last_active & 7)))
             r->errors |= BAD_DMA;
-    } else if (!s->irq_hi || !(s->mi & MI_DP) || s->irq_hi - s->offer_hi >= RIGHT_EDGE_LIMIT) {
+    } else if (!s->irq_hi || !(s->mi & MI_DP) || s->irq_hi - s->offer_hi >= limit) {
         r->errors |= BAD_IRQ;
     }
 }
 
-static RIGHT_CODE void right_finish(struct right_result *entry)
+static RIGHT_CODE void right_finish(struct footprint_result *r, unsigned limit,
+                                     uint32_t *settled_count, uint32_t *settled_mi)
 {
-    struct footprint_result *const r = &entry->edge.run;
     const struct raster_sample *const s = &r->sample.endpoints;
     const uint32_t begin = s->offer_hi ? s->offer_hi : TICKS_READ();
-    while (TICKS_READ() - begin < RIGHT_EDGE_LIMIT) {}
-    entry->settled_count = TICKS_READ();
-    entry->settled_mi = *mi;
+    while (TICKS_READ() - begin < limit) {}
+    *settled_count = TICKS_READ();
+    *settled_mi = *mi;
     r->final_start = dp[0];
     r->final_end = dp[1];
     r->final_current = dp[2];
@@ -159,13 +158,11 @@ static RIGHT_CODE void right_finish(struct right_result *entry)
     if (r->final_start != s->start || r->final_end != s->end || r->final_current != s->end ||
         (r->status & DPC_IDLE_MASK) || !quiet())
         r->errors |= BAD_DMA;
-    if (!(entry->settled_mi & MI_DP) || r->mi_after_ack & MI_DP)
+    if (!(*settled_mi & MI_DP) || r->mi_after_ack & MI_DP)
         r->errors |= BAD_IRQ;
     if (r->vi_control != VI_CONTROL || r->vi_origin != PhysicalAddr(SCAN) ||
-        r->final_h_start || r->final_v_start != V_WINDOW || !(r->ri_before & r->ri_after & 0x20000))
+        r->final_h_start != r->h_start || r->final_v_start != V_WINDOW || !(r->ri_before & r->ri_after & 0x20000))
         r->errors |= BAD_PHASE;
-    if (!(r->errors & (BAD_DMA | BAD_IRQ)))
-        right_surface(entry);
 }
 
 static RIGHT_CODE void right_pairs(struct right_packet *p)
@@ -284,8 +281,10 @@ static RIGHT_CODE void raster_right_edge(struct accu_result *result)
             e->words = (width + 3) / 4;
             if (narrow_begin(r)) {
                 edge_stage(e);
-                right_observe(entry);
-                right_finish(entry);
+                right_observe(r, entry->observer, RASTER_PHASE, RIGHT_EDGE_LIMIT);
+                right_finish(r, RIGHT_EDGE_LIMIT, &entry->settled_count, &entry->settled_mi);
+                if (!(r->errors & (BAD_DMA | BAD_IRQ)))
+                    right_surface(e, entry->lines);
             }
             p->errors |= r->errors;
             ++p->completed;

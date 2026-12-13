@@ -55,12 +55,18 @@ POLL_ENTRY:
 #ifdef ACCU_RASTER_FOOTPRINT
     .globl accu_footprint_previous_line
 accu_footprint_previous_line:
+#elif defined(ACCU_RASTER_RIGHT_EDGE)
+    .globl accu_right_edge_previous_line
+accu_right_edge_previous_line:
 #endif
     xori    $t4,$t4,RASTER_PHASE-2
     andi    $t5,$t2,0x3fe
 #ifdef ACCU_RASTER_FOOTPRINT
     .globl accu_footprint_target_line
 accu_footprint_target_line:
+#elif defined(ACCU_RASTER_RIGHT_EDGE)
+    .globl accu_right_edge_target_line
+accu_right_edge_target_line:
 #endif
     xori    $t5,$t5,RASTER_PHASE
     or      $t4,$t4,$t5
