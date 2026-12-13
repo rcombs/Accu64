@@ -5400,3 +5400,24 @@ retain their machine bytes. The new sampler keeps mapped END at
 qualified loaded code and data with its new displayed revision.
 
 [Console and native edge-word comparisons](rdp-raster.md#textured-right-edge-boundary)
+
+## Textured edge service versus height and list length
+
+The integrated ROM displays `bb39fc1` and has SHA-256
+`652a33c2deca518a5aed545ab376185fc864c7ea2d7c046734d74ff08682a715`.
+It uses the pinned libdragon `e356bf3f56f7` SDK with no exclusions.
+Cold Default and warm ALL each complete 1,090 rows on direct
+NTSC SummerCart64. Each records 418 matches, 145 timings in
+range, 300 observations, 226 expected skips and one expected
+fault. Both preserve prior-main verdicts and pass strict #1157
+timing and #1163 chronology. The host suite ran 120 tests with
+seven optional skips.
+
+Both TEW5 cold boots pass 132 visits. The linked TEW4 holdout
+passes 72 visits and retains the original sampler bytes. The
+TEW5 short lists reproduce the archived TEW4 command and surface
+witnesses and overlap all corresponding launch and endpoint
+brackets. The original footprint, raster-service and narrow-offer
+sampler bytes match the baseline.
+
+[Signed span-height and command-list comparisons](rdp-raster.md#textured-boundary-timing-versus-draw-height)

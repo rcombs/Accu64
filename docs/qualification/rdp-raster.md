@@ -3509,3 +3509,53 @@ The request revision is
 `c4383847784a0eaccb5b7255ae46d848a2a3299090e4cb5782c2a4f39badb09e`.
 
 [Fixture and decoder](../rdp.md#shaded-texture-right-edge-at-a-memory-word-boundary)
+
+## Textured boundary timing versus draw height
+
+Both direct SummerCart64 cold boots passed all 132 TEW5 visits.
+The wide matrix holds H_START closed at halfline 192 and compares
+32 draws of 16 rows, 32 draws of 32 rows, and 64 draws of 16 rows.
+The last two visit 1,024 populated spans with identical final color
+and Z. Their command footprints are 6,920 and 13,832 bytes.
+Every tested geometry retains the same TEW4 mode, X position and
+physical surfaces. The boundary qwords and coverage guards agree
+across both boots. At width 33 with passing depth only lane zero
+of the adjacent word changes.
+
+The table gives signed, phase-matched terminal CURRENT differences
+in CP0 Count. Raw MI.DP uses separate visits.
+
+| Geometry | 32 minus 31, pass | 32 minus 31, reject | 33 minus 32, pass | 33 minus 32, reject |
+| --- | ---: | ---: | ---: | ---: |
+| Short | +18,225…+18,543 | +18,321…+18,541 | +7,185…+7,501 | −109…+110 |
+| Tall | +36,082…+36,491 | +37,233…+37,550 | +14,674…+15,085 | −111…+111 |
+| Split | +37,138…+37,553 | +37,233…+37,454 | +14,581…+15,181 | −111…+110 |
+
+At equal span count, splitting the tall draws adds
++3,058…+4,524 Count to terminal CURRENT with passing depth and
++3,824…+4,141 with rejection. Raw MI.DP moves +1,335…+2,121
+and +2,199…+3,080, respectively. The additional draw and PipeSync
+commands account for the list difference within this control.
+
+For the halfline-8 pair, the post-observer beam reads halfline
+10 after the early visit and halfline 30 after either completion
+visit. The programmed vertical start is 37. Every open-minus-closed
+and width-5-minus-4 timing interval includes zero. Terminal
+contrasts are within −110…+110 Count and raw MI.DP within
+−106…+105. All 88 early CURRENT cuts and 132 launch apertures
+match across cold boots.
+
+The sealed reference lock is `8c01b1e67e7e`. Ares and Mupen match
+all launch openings and settled payloads against both cold boots.
+Ares matches 68 of 88 early cuts and Mupen matches zero. Both
+fail the guest timing bit. For tall rejected draws the 32-minus-31
+terminal bracket is +660…+877 Count on ares and −100…+100 on
+Mupen. The sealed engines both preserve the near-zero border
+contrasts.
+
+The qualified ROMs and raw observer brackets are retained under
+`Accu64Validation/runs/652a33c2deca518a5aed545ab376185fc864c7ea2d7c046734d74ff08682a715/`.
+The addressed request revision is
+`df5bd7f8692d07eebbd744ff2ccad4456e813538d31896ce7634b47ccd70a7aa`.
+
+[Fixture and decoder](../rdp.md#textured-right-edge-service-by-span-height-and-draw-count)
