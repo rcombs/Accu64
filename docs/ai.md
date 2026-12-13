@@ -120,6 +120,68 @@ observations. A bounded cleanup runs between arms if a zero
 offer stays BUSY, and drains the private nonzero buffer at
 the end. [Console qualification](qualification/ai.md#quiet-refill-ai-startup)
 
+### Idle AI_STATUS readback
+
+`RUN 419 00000001` selects AIS1 after `CONFIG AI_SETUP 1`. The
+cold mailbox selector enables the diagnostic automatically. The original
+`RUN 419` keeps its disabled-offer and delayed ACK controls. Boot case
+128 keeps the word sampled at application entry.
+
+AIS1 samples the inherited state, then enables and disables an empty
+channel at DACRATE 1520. It samples a redundant ACK, a disabled zero-byte
+offer and its ACK separately. A second sequence plays 512 silent bytes
+and samples the drained FIFO with DMA enabled, before and after ACK
+and again after disabling. The trace keeps every STATUS/LEN/STATUS
+read, MI pending and mask, and absolute Count around each sample and
+action. The two visits offset the read deadlines by 64 Count. The
+disabled-entry sample precedes the rate write on the cold visit.
+
+The guest checks LEN, BUSY/FULL and raw MI.AI separately from status
+readback. Bits 20 and 24 must be set in prepared stable idle samples. Bit 25
+must follow the authored enable setting. The complete scan must
+observe both values of bit 19 in stable idle. The raw packet preserves
+its phase and the other varying bits, including the post-drain bits.
+
+```sh
+# USB commands: CONFIG AI_SETUP 1, RUN 419 00000001, RAW 419
+python3 -B tools/scope_mailbox.py select accu64.z64 ai-idle.z64 419 00000001
+python3 -B tools/check_ai_idle_status.py capture.bin --check
+```
+
+[Console qualification](qualification/ai.md#idle-ai_status-readback)
+
+### Divider and bitrate readout with an empty FIFO
+
+`RUN 419 00000002` selects AIS2 after `CONFIG AI_SETUP 1`.
+It keeps AI_CONTROL disabled, leaves the FIFO empty, and
+crosses DACRATE 1008, 1520, and 2000 with BITRATE 15. A fourth
+arm repeats 1520 with BITRATE 7. A reciprocal visit reverses
+programming order and shifts the sampling start.
+
+A fixed cached observer records independent Count brackets
+around the DACRATE and BITRATE writes. It then retains 768
+pairs of raw STATUS words per arm. The middle Count stamp
+closes the first read and opens the second. The packet also
+retains the inherited first STATUS tuple and the FIFO and MI
+witnesses around each arm. No descriptor is offered.
+
+The guest grades the long countdown interval and its wraps,
+the stable empty FIFO and masked CPU delivery, and the
+qualified bit-19 behavior. The decoder reports clock fit,
+within-period and inter-period transitions, and the inferred
+countdown cutoff where a comparison fits. It retains isolated
+incoherent steps alongside all raw words and timestamps. The
+original AIS1 selector exercises enable, descriptor, drain and
+IRQ behavior independently.
+
+```sh
+# USB commands: CONFIG AI_SETUP 1, RUN 419 00000002, RAW 419
+python3 tools/check_ai_status_divider.py report.bin --check
+python3 tools/scope_mailbox.py select accu64.z64 ai-divider.z64 419 2
+```
+
+[Console qualification](qualification/ai.md#divider-and-bitrate-readout-with-an-empty-fifo)
+
 ## DMA continuity with CPU interrupt delivery masked
 
 ID 420 runs the same two silent, 8 KiB-separated descriptors in
