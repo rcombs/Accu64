@@ -5,6 +5,6 @@
 #include "rdp_vi_fetch.inc"
 
 ACCU_TEST_TABLE(accu_rdp_vi_retained_aa_cursor_tests) = {
-    ACCU_ON_DEMAND(ACCU_RDP_VI_RETAINED_AA_CURSOR, "rdp.vi-retained-aa-cursor", test),
+    ACCU_ON_DEMAND(ACCU_RDP_VI_RETAINED_AA_CURSOR, "rdp.vi-retained-aa-cursor [ppm]", test),
     {0},
 };

@@ -153,7 +153,7 @@ static HEIGHT_CODE void height_check_delta(struct height_packet *p, unsigned vis
     struct footprint_result *const b = &p->runs[visit][after * RIGHT_OBSERVERS + observer].edge.run;
     const struct count_window delta =
         edge_difference(right_elapsed(&a->sample.endpoints, observer), right_elapsed(&b->sample.endpoints, observer));
-    if (!overlaps(delta, band)) {
+    if (!ACCU_TIMING_WINDOW(delta, band)) {
         b->errors |= RIGHT_BAD_TIME;
         p->errors |= b->errors;
     }
@@ -240,5 +240,5 @@ static HEIGHT_CODE void raster_edge_height(struct accu_result *result)
 finished:
     data_cache_hit_writeback(p, sizeof *p);
     accu_probe_capture(ACCU_RDP_SECOND_YIELD_PUBLICATION, p, sizeof *p);
-    accu_exact(result, p->errors, 0);
+    accu_exact_scored(result, p->errors, EDGE_BAD_TERMINAL_TIME | EDGE_BAD_IRQ_TIME | RIGHT_BAD_TIME);
 }

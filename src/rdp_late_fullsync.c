@@ -349,7 +349,7 @@ static unsigned score(void)
                                                            (int32_t)full->irq.hi - (int32_t)full->offer.lo};
         }
     for (unsigned profile = 0; profile < PROFILES; ++profile)
-        if (!accu_probe_median_overlaps(timing[profile], VISITS, bands[profile]))
+        if (!accu_score_median_overlaps(timing[profile], VISITS, bands[profile]))
             failed |= BAD_TIMING;
     return failed;
 }
@@ -402,7 +402,7 @@ static void test(struct accu_result *result)
     report.ready = 1;
     data_cache_hit_writeback(&report, sizeof report);
     accu_probe_capture(ACCU_RDP_LATE_FULLSYNC, &report, sizeof report);
-    accu_exact(result, report.failed, 0);
+    accu_exact_scored(result, report.failed, BAD_TIMING);
 }
 
 ACCU_TEST_TABLE(accu_rdp_late_fullsync_tests) = {

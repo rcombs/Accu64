@@ -109,9 +109,9 @@ static EDGE_COVERAGE_CODE void coverage_check_band(const struct footprint_result
                                                         from_offer(b, b->cursor_lo, b->cursor_hi));
     const struct count_window irq = edge_difference(from_offer(a, a->irq_lo, a->irq_hi),
                                                     from_offer(b, b->irq_lo, b->irq_hi));
-    if (!overlaps(current, band))
+    if (!ACCU_TIMING_WINDOW(current, band))
         inset->errors |= EDGE_BAD_TERMINAL_TIME;
-    if (!overlaps(irq, band))
+    if (!ACCU_TIMING_WINDOW(irq, band))
         inset->errors |= EDGE_BAD_IRQ_TIME;
     edge_coverage_report.errors |= inset->errors;
 }
@@ -199,7 +199,7 @@ static EDGE_COVERAGE_CODE void raster_edge_coverage(struct accu_result *result)
 finished:
     data_cache_hit_writeback(p, sizeof *p);
     accu_probe_capture(ACCU_RDP_SECOND_YIELD_PUBLICATION, p, sizeof *p);
-    accu_exact(result, p->errors, 0);
+    accu_exact_scored(result, p->errors, EDGE_BAD_TERMINAL_TIME | EDGE_BAD_IRQ_TIME);
 }
 
 static EDGE_COVERAGE_CODE void edge_coverage_dispatch(struct accu_result *result)

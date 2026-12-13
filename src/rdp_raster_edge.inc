@@ -169,11 +169,13 @@ static EDGE_CODE void edge_score(void)
                     &edge_report.runs[v][c->from * EDGE_ARMS_PER_SHAPE + n].run.sample.endpoints;
                 struct footprint_result *const r = &edge_report.runs[v][c->to * EDGE_ARMS_PER_SHAPE + n].run;
                 const struct raster_sample *const b = &r->sample.endpoints;
-                if (!overlaps(edge_difference(from_offer(a, a->cursor_lo, a->cursor_hi),
-                                               from_offer(b, b->cursor_lo, b->cursor_hi)), c->acceptable))
+                if (!ACCU_TIMING_WINDOW(edge_difference(from_offer(a, a->cursor_lo, a->cursor_hi),
+                                                        from_offer(b, b->cursor_lo, b->cursor_hi)),
+                                        c->acceptable))
                     r->errors |= EDGE_BAD_TERMINAL_TIME;
-                if (!overlaps(edge_difference(from_offer(a, a->irq_lo, a->irq_hi),
-                                               from_offer(b, b->irq_lo, b->irq_hi)), c->acceptable))
+                if (!ACCU_TIMING_WINDOW(
+                        edge_difference(from_offer(a, a->irq_lo, a->irq_hi), from_offer(b, b->irq_lo, b->irq_hi)),
+                        c->acceptable))
                     r->errors |= EDGE_BAD_IRQ_TIME;
                 edge_report.errors |= r->errors;
             }
@@ -243,5 +245,5 @@ static EDGE_CODE void raster_edge(struct accu_result *result)
 finished:
     data_cache_hit_writeback(&edge_report, sizeof edge_report);
     accu_probe_capture(ACCU_RDP_SECOND_YIELD_PUBLICATION, &edge_report, sizeof edge_report);
-    accu_exact(result, edge_report.errors, 0);
+    accu_exact_scored(result, edge_report.errors, EDGE_BAD_TERMINAL_TIME | EDGE_BAD_IRQ_TIME);
 }

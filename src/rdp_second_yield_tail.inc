@@ -196,8 +196,8 @@ static const struct trial *tail_peer(unsigned visit, unsigned arm)
 
 static bool dp_later_than(const struct trial *later, const struct trial *earlier)
 {
-    return later->irq[DP_EDGE].raw.lo - later->irq[FINAL_SP].raw.hi >
-           earlier->irq[DP_EDGE].raw.hi - earlier->irq[FINAL_SP].raw.lo;
+    return accu_timing_at_least(later->irq[DP_EDGE].raw.lo - later->irq[FINAL_SP].raw.hi,
+                                (earlier->irq[DP_EDGE].raw.hi - earlier->irq[FINAL_SP].raw.lo) + 1);
 }
 
 #ifdef ACCU64_PUBLICATION_CADENCE
@@ -207,7 +207,7 @@ static void check_cadence_pairs(struct trial *r)
     const unsigned base = r->arm - mode;
     const struct trial *const sham = tail_peer(r->visit, base);
     if (!cadence_phase_matches(r, sham))
-        r->errors |= BAD_TIME;
+        r->errors |= BAD_TIME | BAD_SETUP;
 
     if (r->cadence.period != TAIL_STEP || mode == REGISTER_SHAM)
         return;
@@ -216,12 +216,12 @@ static void check_cadence_pairs(struct trial *r)
     const struct trial *const remote = tail_peer(r->visit, base + REMOTE_READ);
     if (!cadence_phase_matches(r, slow) || !cadence_phase_matches(sham, slow_sham) ||
         !cadence_phase_matches(r, remote))
-        r->errors |= BAD_TIME;
+        r->errors |= BAD_TIME | BAD_SETUP;
     for (unsigned cursor = 0; cursor < 2; ++cursor) {
         const int32_t fast_lo = cadence_delta(r, sham, cursor, true);
         const int32_t slow_hi = cadence_delta(slow, slow_sham, cursor, false);
-        if (fast_lo <= 0 || fast_lo <= slow_hi ||
-            (mode != REMOTE_READ && cadence_delta(r, remote, cursor, true) <= 0))
+        if ((!accu_timing_at_least(fast_lo, (0) + 1) || !accu_timing_at_least(fast_lo, (slow_hi) + 1) ||
+             (mode != REMOTE_READ && !accu_timing_at_least(cadence_delta(r, remote, cursor, true), (0) + 1))))
             r->errors |= BAD_TIME;
     }
 }
@@ -237,9 +237,8 @@ static void check_tail_pairs(void)
             r->errors |= BAD_SURFACE;
         /* Compare independent visits at the same observer and layout,
          * or compare a surface observer with its MI-only control. */
-        if ((r->tail.long_list && !dp_later_than(r, tail_peer(r->visit, r->arm + ARMS / 2))) ||
-            (r->tail.observer >= COLOR_ONLY &&
-             !dp_later_than(r, tail_peer(r->visit, r->arm - r->tail.observer))))
+        if (((r->tail.long_list && !dp_later_than(r, tail_peer(r->visit, r->arm + ARMS / 2))) ||
+             (r->tail.observer >= COLOR_ONLY && !dp_later_than(r, tail_peer(r->visit, r->arm - r->tail.observer)))))
             r->errors |= BAD_TIME;
 #ifdef ACCU64_PUBLICATION_CADENCE
         check_cadence_pairs(r);

@@ -216,7 +216,7 @@ static EDGE_ALIGN_CODE void edge_align_score(void)
                                                                    from_offer(sb, sb->irq_lo, sb->irq_hi));
                 if (!overlaps(window_a, window_b) || cb->current >= ca->current)
                     b->errors |= EDGE_ALIGN_BAD_PROGRESS;
-                if (!overlaps(raw_dp, (struct count_window){512, 1280}))
+                if (!ACCU_TIMING_WINDOW(raw_dp, (struct count_window){512, 1280}))
                     b->errors |= EDGE_BAD_IRQ_TIME;
                 p->errors |= b->errors;
             }
@@ -287,5 +287,5 @@ static EDGE_ALIGN_CODE void raster_edge_alignment(struct accu_result *result)
 finished:
     data_cache_hit_writeback(p, sizeof *p);
     accu_probe_capture(ACCU_RDP_SECOND_YIELD_PUBLICATION, p, sizeof *p);
-    accu_exact(result, p->errors, 0);
+    accu_exact_scored(result, p->errors, EDGE_BAD_TERMINAL_TIME | EDGE_BAD_IRQ_TIME);
 }

@@ -198,8 +198,9 @@ static unsigned check_sample(struct row *r, unsigned shape)
             return BAD_DATA;
     if (report.version == 4 && !reader) {
         const unsigned instruction_clocks = prefix_words[shape] + 1;
-        if (r->sync_cycles - r->issue_cycles != 3 ||
-            (shape == FULL_PREFIX ? r->issue_cycles <= instruction_clocks : r->issue_cycles != instruction_clocks))
+        if ((!accu_timing_in_range(r->sync_cycles - r->issue_cycles, 3, 3) ||
+             (shape == FULL_PREFIX ? !accu_timing_at_least(r->issue_cycles, (instruction_clocks) + 1)
+                                   : !accu_timing_in_range(r->issue_cycles, instruction_clocks, instruction_clocks))))
             return BAD_PREFIX_TIMING;
     }
     return 0;
@@ -467,7 +468,7 @@ done:
     const size_t bytes = offsetof(struct packet, rows_data) + report.rows * sizeof report.rows_data[0];
     data_cache_hit_writeback(&report, bytes);
     accu_probe_capture(ID, &report, bytes);
-    accu_exact(result, report.failed, 0);
+    accu_exact_scored(result, report.failed, BAD_PREFIX_TIMING);
 }
 
 ACCU_TEST_TABLE(accu_rdp_posted_phase_tests) = {

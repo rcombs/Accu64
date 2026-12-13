@@ -1552,7 +1552,8 @@ static bool retained_contrasts(const struct trial trials[READOUTS][MODES], struc
 static bool in_bands(const struct signed_window actual[CONTRASTS], const struct signed_window bounds[CONTRASTS])
 {
     for (unsigned i = 0; i < CONTRASTS; ++i)
-        if (actual[i].lo < bounds[i].lo || actual[i].hi > bounds[i].hi || actual[i].lo > actual[i].hi)
+        if ((!accu_timing_at_least(actual[i].lo, bounds[i].lo) || !accu_timing_at_most(actual[i].hi, bounds[i].hi) ||
+             !accu_timing_at_most(actual[i].lo, actual[i].hi)))
             return false;
     return true;
 }
@@ -1596,7 +1597,10 @@ __attribute__((cold, noinline)) static bool contrasts_match(void)
             const struct trial (*const trials)[READOUTS][MODES] = report.trials[phase][visit];
             struct signed_window aa[AA_MODES][CONTRASTS], diff[CONTRASTS];
             for (unsigned a = 0; a < AA_MODES; ++a)
-                if (!retained_contrasts(trials[a], aa[a]) || !in_bands(aa[a], bounds[a]))
+                if (!retained_contrasts(trials[a], aa[a])) {
+                    report.failed |= BAD_RANGE;
+                    return false;
+                } else if (!in_bands(aa[a], bounds[a]))
                     return false;
             for (unsigned i = 0; i < CONTRASTS; ++i)
                 diff[i] = contrast(aa[0][i], aa[1][i]);
@@ -1608,17 +1612,23 @@ __attribute__((cold, noinline)) static bool contrasts_match(void)
                 for (unsigned a = 0; a < AA_MODES; ++a) {
                     const struct trial *const pair = trials[a][MI_AND_CURRENT];
                     struct signed_window blank, visible;
-                    if (!matched_cursor(pair, i, &blank) || !matched_cursor(pair + 1, i, &visible))
+                    if (!matched_cursor(pair, i, &blank) || !matched_cursor(pair + 1, i, &visible)) {
+                        report.failed |= BAD_RANGE;
                         return false;
+                    }
                     penalty[a] = contrast(visible, blank);
                 }
-                if (penalty[0].lo <= 0 || penalty[1].lo <= 0 || contrast(penalty[0], penalty[1]).lo <= 0)
+                if (!accu_timing_at_least(penalty[0].lo, 1) || !accu_timing_at_least(penalty[1].lo, 1) ||
+                    !accu_timing_at_least(contrast(penalty[0], penalty[1]).lo, 1))
                     return false;
             }
 #endif
 #else
             struct signed_window actual[CONTRASTS];
-            if (!retained_contrasts(report.trials[phase][visit], actual) || !in_bands(actual, bounds))
+            if (!retained_contrasts(report.trials[phase][visit], actual)) {
+                report.failed |= BAD_RANGE;
+                return false;
+            } else if (!in_bands(actual, bounds))
                 return false;
 #endif
         }
@@ -1632,14 +1642,21 @@ __attribute__((cold, noinline)) static bool contrasts_match(void)
 #ifdef ACCU64_RDP_POST_SP_DEPTH
             for (unsigned mode = 0; mode < VIDEO_MODES; ++mode) {
                 const struct trial *const far = &report.trials[phase][visit][mode][0], *const near = far + 1;
-                if (contrast(elapsed(near->fetched, near->final_sp), elapsed(far->fetched, far->final_sp)).hi >= 0 ||
-                    contrast(elapsed(near->irq, near->final_sp), elapsed(far->irq, far->final_sp)).hi >= 0)
+                if (!accu_timing_at_most(
+                        contrast(elapsed(near->fetched, near->final_sp), elapsed(far->fetched, far->final_sp)).hi,
+                        -1) ||
+                    !accu_timing_at_most(
+                        contrast(elapsed(near->irq, near->final_sp), elapsed(far->irq, far->final_sp)).hi, -1))
                     return false;
                 for (unsigned i = 1; i < CUTS; ++i) {
                     const struct snapshot *const a = &near->cuts[i], *const b = &far->cuts[i];
                     if (!a->count.hi || !b->count.hi || a->current >= a->end || b->current >= b->end ||
+                        ((a->mi | b->mi | a[-1].mi | b[-1].mi) & MI_DP))
+                        report.failed |= BAD_RANGE;
+                    if (!a->count.hi || !b->count.hi || a->current >= a->end || b->current >= b->end ||
                         ((a->mi | b->mi | a[-1].mi | b[-1].mi) & MI_DP) ||
-                        a->current - a[-1].current <= b->current - b[-1].current)
+                        !accu_timing_at_least(
+                            (int32_t)(a->current - a[-1].current) - (int32_t)(b->current - b[-1].current), 1))
                         return false;
                 }
             }
@@ -1648,13 +1665,18 @@ __attribute__((cold, noinline)) static bool contrasts_match(void)
             for (unsigned arm = 0; arm < MODES; ++arm) {
                 const struct trial *const r = blank + arm;
                 const struct snapshot *const last = &r->cuts[CUTS - 1];
-                if (r->at_sp.end - r->at_sp.current < 48 * 1024 ||
-                    last->end - last->current < 32 * 1024 || ((r->at_sp.mi | last->mi) & MI_DP) ||
-                    elapsed(r->irq, r->final_sp).lo <= 0)
+                if (r->at_sp.end - r->at_sp.current < 48 * 1024 || last->end - last->current < 32 * 1024 ||
+                    ((r->at_sp.mi | last->mi) & MI_DP))
+                    report.failed |= BAD_RANGE;
+                if (r->at_sp.end - r->at_sp.current < 48 * 1024 || last->end - last->current < 32 * 1024 ||
+                    ((r->at_sp.mi | last->mi) & MI_DP) || !accu_timing_at_least(elapsed(r->irq, r->final_sp).lo, 1))
                     return false;
             }
-            if (contrast(elapsed(visible->fetched, visible->final_sp), elapsed(blank->fetched, blank->final_sp)).lo <= 0 ||
-                contrast(elapsed(visible->irq, visible->final_sp), elapsed(blank->irq, blank->final_sp)).lo <= 0)
+            if (!accu_timing_at_least(
+                    contrast(elapsed(visible->fetched, visible->final_sp), elapsed(blank->fetched, blank->final_sp)).lo,
+                    1) ||
+                !accu_timing_at_least(
+                    contrast(elapsed(visible->irq, visible->final_sp), elapsed(blank->irq, blank->final_sp)).lo, 1))
                 return false;
 #endif
         }
@@ -1833,14 +1855,19 @@ DEPTH_SCOPE_CODE static void depth_first_contrasts(void)
             }
             for (unsigned depth = 0; depth < MODES; ++depth) {
                 const struct trial *const full = &trials[0][depth], *const resident = &trials[1][depth];
-                if (contrast(elapsed(resident->fetched, resident->final_sp), elapsed(full->fetched, full->final_sp)).hi >= 0 ||
-                    contrast(elapsed(resident->irq, resident->final_sp), elapsed(full->irq, full->final_sp)).hi >= 0)
+                if (!accu_timing_at_most(
+                        contrast(elapsed(resident->fetched, resident->final_sp), elapsed(full->fetched, full->final_sp))
+                            .hi,
+                        -1) ||
+                    !accu_timing_at_most(
+                        contrast(elapsed(resident->irq, resident->final_sp), elapsed(full->irq, full->final_sp)).hi,
+                        -1))
                     report.failed |= BAD_CONTRAST;
                 const struct depth_counter_record *const a = &depth_counters.trials[phase][visit][0][depth];
                 const struct depth_counter_record *const b = &depth_counters.trials[phase][visit][1][depth];
                 const uint32_t full_ticks = (a->terminal.value - a->baseline.value) & 0xffffffu;
                 const uint32_t resident_ticks = (b->terminal.value - b->baseline.value) & 0xffffffu;
-                if (resident_ticks >= full_ticks)
+                if (!accu_timing_at_most((int32_t)resident_ticks - (int32_t)full_ticks, -1))
                     report.failed |= DEPTH_BAD_COUNTER_CONTRAST;
             }
         }
@@ -1853,6 +1880,7 @@ DEPTH_SCOPE_CODE static void depth_first_contrasts(void)
 
 static void test(struct accu_result *result)
 {
+    accu_timing_relative();
     if (get_tv_type() != TV_NTSC) {
         accu_skip(result, ACCU_SKIP_TARGETED);
         return;
@@ -2177,5 +2205,10 @@ static void test(struct accu_result *result)
     report.ready = 1;
     data_cache_hit_writeback(&report, 16);
     accu_probe_capture(PROBE_ID, &report, bytes);
-    accu_exact(result, report.failed, 0);
+    accu_exact_scored(result, report.failed,
+                      BAD_CONTRAST
+#ifdef ACCU64_RDP_POST_SP_DEPTH
+                          | DEPTH_BAD_COUNTER_CONTRAST | DEPTH_BAD_PLACEMENT_CONTRAST | DEPTH_BAD_CADENCE_CONTRAST
+#endif
+    );
 }

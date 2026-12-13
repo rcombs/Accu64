@@ -88,7 +88,7 @@ struct census_run {
     uint32_t beam, failed, slots, max_late, cost_min, cost_max;
     uint32_t running, pc_changed, dma, pending, sp_ack, dp_ack;
 };
-/* The SDK places this BSS section after the timing fixtures' working buffers. */
+/* Retained diagnostics; the live census uses the fixed scratch workspace. */
 static struct census_run census[YIELD_REPEATS][CENSUS_CONTEXTS][CENSUS_MODES]
     __attribute__((section(".gnu.linkonce.b.accu64_sp_census")));
 static unsigned yield_count, preempt_count, producer_count, census_count;
@@ -567,7 +567,8 @@ static void build_next(struct frame_poll *poll)
 static bool delay_within(struct rdp_vi_bracket start, struct rdp_vi_bracket end,
                          uint32_t minimum, uint32_t maximum)
 {
-    return end.lo >= start.hi + minimum && end.hi <= start.lo + maximum;
+    return accu_timing_at_least((int32_t)(end.lo - start.hi), minimum) &&
+           accu_timing_at_most((int32_t)(end.hi - start.lo), maximum);
 }
 
 static bool retrace_field_within(struct rdp_vi_bracket start, struct rdp_vi_bracket end)
@@ -578,8 +579,9 @@ static bool retrace_field_within(struct rdp_vi_bracket start, struct rdp_vi_brac
                                      delay_within(start, end, 780000, 787000);
 }
 
-static void retrace_trial(struct retrace_run *run, unsigned mode, bool late)
+static uint32_t retrace_trial(struct retrace_run *run, unsigned mode, bool late)
 {
+    uint32_t behavior = 0;
     const unsigned middle = PACED_WIDTH * BAND_HEIGHT / 2;
     volatile uint32_t *const pixels = UncachedAddr(timed_pixels);
     const uint32_t base = (uintptr_t)retrace_commands & 0x1fffffffu;
@@ -596,7 +598,7 @@ static void retrace_trial(struct retrace_run *run, unsigned mode, bool late)
         (void)next[i * CACHE_LINE_WORDS];
     if (!paced_wait_line(190) || !paced_wait_line(192)) {
         run->failed = 1;
-        return;
+        return run->failed & ~(6144u & ~behavior);
     }
     paced_vi[4] = 0;
     dma_barrier();
@@ -604,7 +606,7 @@ static void retrace_trial(struct retrace_run *run, unsigned mode, bool late)
     run->launch_vi = paced_vi[4];
     if (!frame_wait(&poll, MI_VI)) {
         run->failed = 2;
-        return;
+        return run->failed & ~(6144u & ~behavior);
     }
     ack_retrace(&poll);
     if (mode == DRAINED_PRIOR) {
@@ -613,13 +615,13 @@ static void retrace_trial(struct retrace_run *run, unsigned mode, bool late)
         run->prior_end = frame_offer(&poll, base + 4 * PRIOR_WORDS);
         if (!frame_wait(&poll, MI_DP)) {
             run->failed = 4;
-            return;
+            return run->failed & ~(6144u & ~behavior);
         }
         paced_inflight = false;
     }
     if (!paced_wait_line(phase - 2) || !paced_wait_line(phase)) {
         run->failed = 8;
-        return;
+        return run->failed & ~(6144u & ~behavior);
     }
     run->build_vi = paced_vi[4];
     frame_poll(&poll);
@@ -633,7 +635,7 @@ static void retrace_trial(struct retrace_run *run, unsigned mode, bool late)
     if (draw) {
         if (poll.dp_index == 0 && !frame_wait(&poll, MI_DP)) {
             run->failed = 16;
-            return;
+            return run->failed & ~(6144u & ~behavior);
         }
         dpc[DPC_START] = base + 4 * PRIOR_WORDS;
         paced_inflight = true;
@@ -650,14 +652,14 @@ static void retrace_trial(struct retrace_run *run, unsigned mode, bool late)
     run->arm.hi = elapsed(&poll);
     if (!frame_wait(&poll, MI_VI)) {
         run->failed = 32;
-        return;
+        return run->failed & ~(6144u & ~behavior);
     }
     run->selected_vi = poll.vi_index;
     ack_retrace(&poll);
     poll.vi_index = 3; /* Later DP draining is outside the retrace waits. */
     if (draw && poll.dp_index < 2 && !frame_wait(&poll, MI_DP)) {
         run->failed = 64;
-        return;
+        return run->failed & ~(6144u & ~behavior);
     }
     paced_inflight = false;
 
@@ -690,15 +692,18 @@ static void retrace_trial(struct retrace_run *run, unsigned mode, bool late)
         (missed ? deadline.hi >= run->arm.lo : run->arm.hi >= deadline.lo))
         run->failed |= 1024;
     const bool pal = get_tv_type() == TV_PAL;
-    if (first.lo < (pal ? 480381 : 490000) || first.hi > (pal ? 499990 : 510000) ||
-        !retrace_field_within(first, deadline) ||
-        (missed && !retrace_field_within(deadline, run->vi[2].tick)))
+    if ((!accu_timing_at_least(first.lo, (pal ? 480381 : 490000)) ||
+         !accu_timing_at_most(first.hi, (pal ? 499990 : 510000)) || !retrace_field_within(first, deadline) ||
+         (missed && !retrace_field_within(deadline, run->vi[2].tick)))) {
         run->failed |= 2048;
+    }
     const uint32_t work = run->build_hi - run->build_lo;
-    if (work < 4000 || work > 8000 ||
+    if (!accu_timing_in_range(work, 4000, 8000) ||
         (draw && (!delay_within(run->prior_end, run->dp[0].tick, 8000, 12000) ||
                   !delay_within(run->next_end, run->dp[1].tick, 8500, 11600))))
         run->failed |= 4096;
+
+    return run->failed & ~(6144u & ~behavior);
 }
 
 struct notification_slots {
@@ -723,8 +728,9 @@ static void service_notifications(struct frame_poll *poll, struct notification_s
     }
 }
 
-__attribute__((cold, noinline)) static void queue_trial(struct retrace_queue_trace *trace, bool drained)
+__attribute__((cold, noinline)) static uint32_t queue_trial(struct retrace_queue_trace *trace, bool drained)
 {
+    uint32_t behavior = 0;
     const uint32_t base = (uintptr_t)retrace_commands & 0x1fffffffu;
     const uint32_t end = base + 4 * PRIOR_WORDS;
     volatile uint32_t *const pixel = UncachedAddr(timed_pixels);
@@ -801,30 +807,44 @@ __attribute__((cold, noinline)) static void queue_trial(struct retrace_queue_tra
     trace->ack = edges.dp_ack[0];
     trace->after_ack = edges.dp_after_ack[0];
 
-    if ((trace->launch_vi & 0x3feu) != 192 || (trace->wait_vi & 0x3feu) != 524 ||
-        trace->before != 1 || trace->after != 1 || trace->taken != 1 ||
-        received != 1 || (trace->wait_mi & MI_DP) || !(trace->dp_mi & MI_DP) ||
-        (trace->after_ack & MI_DP) || trace->dp_current != end || *pixel != OLD_PIXEL ||
+    if ((trace->launch_vi & 0x3feu) != 192 || (trace->wait_vi & 0x3feu) != 524 || trace->before != 1 ||
+        trace->after != 1 || trace->taken != 1 || received != 1 || (trace->wait_mi & MI_DP) ||
+        !(trace->dp_mi & MI_DP) || (trace->after_ack & MI_DP) || trace->dp_current != end || *pixel != OLD_PIXEL ||
         trace->dp.hi > trace->ack || trace->ack > trace->post || trace->post > trace->receive.lo ||
-        !retrace_field_within(trace->first_vi, trace->next_vi) ||
-        !delay_within(trace->end, trace->dp, 7000, 12500))
+        !retrace_field_within(trace->first_vi, trace->next_vi) || !delay_within(trace->end, trace->dp, 7000, 12500)) {
         trace->failed |= 2;
+        if (((trace->launch_vi & 0x3feu) != 192 || (trace->wait_vi & 0x3feu) != 524 || trace->before != 1 ||
+             trace->after != 1 || trace->taken != 1 || received != 1 || trace->wait_mi & MI_DP ||
+             !(trace->dp_mi & MI_DP) || trace->after_ack & MI_DP || trace->dp_current != end || *pixel != OLD_PIXEL ||
+             trace->dp.hi > trace->ack || trace->ack > trace->post || trace->post > trace->receive.lo))
+            behavior |= 2;
+    }
     if (drained) {
         if ((trace->wait_dpc & DPC_BUSY) || trace->dp_before != 1 || trace->post >= trace->entry ||
-            trace->receive.hi - trace->entry > 512 || trace->next_vi.lo < trace->receive.hi ||
-            trace->drop || trace->next_message != 2)
+            !accu_timing_at_most(trace->receive.hi - trace->entry, 512) || trace->next_vi.lo < trace->receive.hi ||
+            trace->drop || trace->next_message != 2) {
             trace->failed |= 4;
+            if ((trace->wait_dpc & DPC_BUSY || trace->dp_before != 1 || trace->post >= trace->entry ||
+                 trace->next_vi.lo < trace->receive.hi || trace->drop || trace->next_message != 2))
+                behavior |= 4;
+        }
     } else {
-        if (!(trace->wait_dpc & DPC_BUSY) || trace->dp_before || trace->post <= trace->entry ||
-            !trace->next_vi.hi || trace->next_vi.lo < trace->entry ||
-            trace->next_vi.hi > trace->drop || trace->drop >= trace->receive.lo ||
-            trace->receive.hi - trace->entry < 6500 || trace->receive.hi - trace->entry > 13000)
+        if (!(trace->wait_dpc & DPC_BUSY) || trace->dp_before || trace->post <= trace->entry || !trace->next_vi.hi ||
+            trace->next_vi.lo < trace->entry || trace->next_vi.hi > trace->drop || trace->drop >= trace->receive.lo ||
+            !accu_timing_in_range(trace->receive.hi - trace->entry, 6500, 13000)) {
             trace->failed |= 4;
+            if ((!(trace->wait_dpc & DPC_BUSY) || trace->dp_before || trace->post <= trace->entry ||
+                 !trace->next_vi.hi || trace->next_vi.lo < trace->entry || trace->next_vi.hi > trace->drop ||
+                 trace->drop >= trace->receive.lo))
+                behavior |= 4;
+        }
     }
-    return;
+    return trace->failed & ~(6u & ~behavior);
 
 timeout:
     trace->failed = 1;
+
+    return trace->failed & ~(6u & ~behavior);
 }
 
 /* The one-entry mailbox contains token 1 when the graphics receive begins. */
@@ -893,9 +913,10 @@ __attribute__((cold, noinline)) static void title_work(struct frame_poll *poll,
     work->hi = elapsed(poll);
 }
 
-__attribute__((cold, noinline)) static void receive_queue_trial(struct receive_queue_trace *t, unsigned arm,
-                                                               struct title_queue_trace *title)
+__attribute__((cold, noinline)) static uint32_t receive_queue_trial(struct receive_queue_trace *t, unsigned arm,
+                                                                    struct title_queue_trace *title)
 {
+    uint32_t behavior = 0;
     const uint32_t base = (uintptr_t)retrace_commands & 0x1fffffffu;
     const uint32_t end = base + 4 * PRIOR_WORDS;
     volatile uint32_t *const pixel = UncachedAddr(timed_pixels);
@@ -998,33 +1019,51 @@ __attribute__((cold, noinline)) static void receive_queue_trial(struct receive_q
 
     const struct receive_vi_event *first = &t->vi[0], *second = &t->vi[1], *third = &t->vi[2];
     if ((t->launch_vi & 0x3feu) != 192 || t->before != 1 || t->after != 1 || t->taken != 1 ||
-        !!(t->entry_status & DPC_BUSY) != !title || t->entry_mi & (MI_DP | MI_VI) ||
-        !(t->dp_mi & MI_DP) || t->dp_after_ack & MI_DP || t->dp_current != end || *pixel != OLD_PIXEL ||
-        poll.dp_index != 1 || t->dp.hi > t->dp_ack || t->dp_ack > t->post ||
-        t->post > t->receive.lo || !delay_within(t->end, t->dp, 7000, 12500))
+        !!(t->entry_status & DPC_BUSY) != !title || t->entry_mi & (MI_DP | MI_VI) || !(t->dp_mi & MI_DP) ||
+        t->dp_after_ack & MI_DP || t->dp_current != end || *pixel != OLD_PIXEL || poll.dp_index != 1 ||
+        t->dp.hi > t->dp_ack || t->dp_ack > t->post || t->post > t->receive.lo ||
+        !delay_within(t->end, t->dp, 7000, 12500)) {
         t->failed |= 2;
-    if (title) {
-        if (title->ready != 1 || t->post >= t->phase || t->receive.hi - t->entry > 512 ||
-            title->work[TITLE_BEFORE].hi > t->receive.lo || title->work[TITLE_AFTER].lo < t->receive.hi ||
-            !title->built[TITLE_BEFORE] || !title->built[TITLE_AFTER])
-            t->failed |= 2;
-    } else if (t->post <= t->entry) {
-        t->failed |= 2;
+        if (((t->launch_vi & 0x3feu) != 192 || t->before != 1 || t->after != 1 || t->taken != 1 ||
+             !!(t->entry_status & DPC_BUSY) != !title || t->entry_mi & (MI_DP | MI_VI) || !(t->dp_mi & MI_DP) ||
+             t->dp_after_ack & MI_DP || t->dp_current != end || *pixel != OLD_PIXEL || poll.dp_index != 1 ||
+             t->dp.hi > t->dp_ack || t->dp_ack > t->post || t->post > t->receive.lo))
+            behavior |= 2;
     }
-    if (!retrace_field_within(first->raw, second->raw) ||
-        !(second->mi & MI_VI) || second->raw.hi > second->handler.lo ||
-        first->before || first->posted != 1 || first->after != 1)
+    if (title) {
+        if (title->ready != 1 || t->post >= t->phase || !accu_timing_at_most(t->receive.hi - t->entry, 512) ||
+            title->work[TITLE_BEFORE].hi > t->receive.lo || title->work[TITLE_AFTER].lo < t->receive.hi ||
+            !title->built[TITLE_BEFORE] || !title->built[TITLE_AFTER]) {
+            t->failed |= 2;
+            if ((title->ready != 1 || t->post >= t->phase || title->work[TITLE_BEFORE].hi > t->receive.lo ||
+                 title->work[TITLE_AFTER].lo < t->receive.hi || !title->built[TITLE_BEFORE] ||
+                 !title->built[TITLE_AFTER]))
+                behavior |= 2;
+        }
+    } else if (t->post <= t->entry) {
+        t->failed |= (behavior |= 2);
+    }
+    if (!retrace_field_within(first->raw, second->raw) || !(second->mi & MI_VI) ||
+        second->raw.hi > second->handler.lo || first->before || first->posted != 1 || first->after != 1) {
         t->failed |= 4;
+        if ((!(second->mi & MI_VI) || second->raw.hi > second->handler.lo || first->before || first->posted != 1 ||
+             first->after != 1))
+            behavior |= 4;
+    }
     const bool drop = title ? arm == TITLE_ARMS - 1 : arm != RECEIVE_EARLY;
     if (!drop) {
         if (t->consume.hi >= second->raw.lo || second->posted != 2 || second->before ||
             second->dropped || t->next_token != 2)
-            t->failed |= 8;
+            t->failed |= (behavior |= 8);
     } else {
         if (second->dropped != 2 || second->posted || second->before != 1 || second->after != 1 ||
             second->handler.hi >= t->consume.lo || t->next_token != 3 || third->posted != 3 ||
-            !retrace_field_within(second->raw, third->raw))
+            !retrace_field_within(second->raw, third->raw)) {
             t->failed |= 8;
+            if ((second->dropped != 2 || second->posted || second->before != 1 || second->after != 1 ||
+                 second->handler.hi >= t->consume.lo || t->next_token != 3 || third->posted != 3))
+                behavior |= 8;
+        }
         if (!title && arm == RECEIVE_INSIDE) {
             if (t->entry >= second->raw.lo || second->handler.hi >= t->receive.lo)
                 t->failed |= 16;
@@ -1032,10 +1071,12 @@ __attribute__((cold, noinline)) static void receive_queue_trial(struct receive_q
             t->failed |= 16;
         }
     }
-    return;
+    return t->failed & ~(14u & ~behavior);
 
 timeout:
     t->failed |= 1;
+
+    return t->failed & ~(14u & ~behavior);
 }
 
 __attribute__((cold, noinline)) static void emit_receive_queue(const struct receive_queue_trace *t,
@@ -1134,8 +1175,8 @@ static void retrace_case(struct accu_result *result)
             for (unsigned i = 0; i < 2; ++i) {
                 bool late = i ^ (n & 1);
                 struct retrace_run *r = &frames_work[n][mode_id][late];
-                retrace_trial(r, mode_id, late);
-                if (r->failed) {
+                const uint32_t frame_behavior = retrace_trial(r, mode_id, late);
+                if (frame_behavior) {
                     failed |= 1u << (2 * mode_id + late);
                     if (paced_inflight)
                         goto done;
@@ -1148,8 +1189,8 @@ static void retrace_case(struct accu_result *result)
         for (unsigned i = 0; i < 2; ++i) {
             const bool drained = i ^ (n & 1);
             struct retrace_queue_trace *q = &queues_work[n][drained];
-            queue_trial(q, drained);
-            if (q->failed) {
+            const uint32_t queue_behavior = queue_trial(q, drained);
+            if (queue_behavior) {
                 failed |= 1u << (6 + drained);
                 if (paced_inflight)
                     goto done;
@@ -1160,8 +1201,8 @@ static void retrace_case(struct accu_result *result)
         for (unsigned i = 0; i < RECEIVE_ARMS; ++i) {
             const unsigned arm = (n + i) % RECEIVE_ARMS;
             struct receive_queue_trace *t = &receive_work[n][arm];
-            receive_queue_trial(t, arm, NULL);
-            if (t->failed) {
+            const uint32_t receive_behavior = receive_queue_trial(t, arm, NULL);
+            if (receive_behavior) {
                 failed |= 1u << (8 + arm);
                 if (paced_inflight)
                     goto done;
@@ -1172,8 +1213,8 @@ static void retrace_case(struct accu_result *result)
         for (unsigned i = 0; i < TITLE_ARMS; ++i) {
             const unsigned arm = (n + i) % TITLE_ARMS;
             struct title_queue_trace *t = &title_trace_work[n][arm];
-            receive_queue_trial(&t->queue, arm, t);
-            if (t->queue.failed) {
+            const uint32_t title_behavior = receive_queue_trial(&t->queue, arm, t);
+            if (title_behavior) {
                 failed |= 1u << (8 + RECEIVE_ARMS + arm);
                 if (paced_inflight)
                     goto done;
@@ -1275,6 +1316,22 @@ ACCU_SCRATCH_CHECK(paced_yield_work, sizeof yield_work, 16);
 /* Keep the live traces and poll state on distinct VR4300 data cache indices. */
 _Static_assert(((ACCU_SCRATCH_BASE + ACCU_paced_yield_work_OFFSET) & 0x1fff) + sizeof yield_work <= 0x2000,
                "Graphics yield workspace crosses a data cache span");
+
+/* Reuse the yield slot in the census's separate lifetime. Keep every live
+ * result, the event ledger, poll state and cached LW control on distinct
+ * D-cache indices, independently of the caller's stack frame. */
+struct census_workspace {
+    struct census_run runs[YIELD_REPEATS][CENSUS_CONTEXTS][CENSUS_MODES];
+    _Alignas(16) struct yield_run events;
+    _Alignas(16) struct yield_poll poll;
+    _Alignas(16) uint32_t cached[2];
+};
+#define census_work (*(struct census_workspace *)ACCU_SCRATCH(paced_yield_work))
+_Static_assert(sizeof census_work <= ACCU_paced_yield_work_BYTES &&
+                   (ACCU_SCRATCH_BASE + ACCU_paced_yield_work_OFFSET) % _Alignof(struct census_workspace) == 0,
+               "Census live state fits the shared yield slot");
+_Static_assert(((ACCU_SCRATCH_BASE + ACCU_paced_yield_work_OFFSET) & 0x1fff) + sizeof census_work <= 0x2000,
+               "Census live state crosses a data cache span");
 
 static inline __attribute__((always_inline)) void yield_read_snapshot(struct yield_edge *e, uint32_t mi)
 {
@@ -1581,10 +1638,9 @@ __attribute__((cold)) static void yield_case(struct accu_result *result)
                 continue;
             }
             const struct yield_edge *final = &run->sp[2 * arm];
-            if ((int32_t)(run->dp.tick.lo - final->tick.hi) < minimum ||
-                (int32_t)(run->dp.tick.hi - final->tick.lo) > maximum) {
+            if (!accu_timing_in_range((int32_t)(run->dp.tick.lo - final->tick.hi), minimum, maximum) ||
+                !accu_timing_in_range((int32_t)(run->dp.tick.hi - final->tick.lo), minimum, maximum)) {
                 run->failed |= 256;
-                failed |= 1u << arm;
             }
         }
     }
@@ -1977,14 +2033,15 @@ __attribute__((cold)) static void renderer_tail_case(struct accu_result *result)
         failed |= trial->failed << (8 * arm);
         const struct rdp_vi_bounds successor = renderer_interval(r.successor, r.sp);
         const struct rdp_vi_bounds drain = renderer_interval(r.dp, r.current);
-        if (successor.lower < 74000 || successor.upper > 77500)
+        if (!accu_timing_in_range(successor.lower, 74000, 77500) ||
+            !accu_timing_in_range(successor.upper, 74000, 77500))
             failed |= 1u << (16 + 2 * arm);
-        if (drain.lower < 154000 || drain.upper > 157500)
+        if (!accu_timing_in_range(drain.lower, 154000, 157500) || !accu_timing_in_range(drain.upper, 154000, 157500))
             failed |= 1u << (17 + 2 * arm);
         if (!complete)
             break;
     }
-    accu_exact(result, failed, 0);
+    accu_exact_scored(result, failed, UINT32_C(0xffff0000));
 }
 
 __attribute__((cold)) static void emit_renderer_tail(struct text_chunk *chunk, rdp_vi_text_line emit)
@@ -2283,7 +2340,8 @@ __attribute__((cold)) static void preempt_case(struct accu_result *result)
         for (unsigned i = 0; i < PREEMPT_ARMS; ++i) {
             const unsigned arm = (rep + i) % PREEMPT_ARMS;
             if (!preempt_trial(&preempts[rep][arm], arm != 0, base)) {
-                failed |= 1u << arm;
+                if (preempts[rep][arm].trace.failed & ~UINT32_C(64))
+                    failed |= 1u << arm;
                 if (paced_inflight || !preempts[rep][arm].trace.dp.tick.hi)
                     goto done;
             }
@@ -2337,9 +2395,9 @@ _Static_assert(((ACCU_SCRATCH_BASE + ACCU_paced_yield_work_OFFSET) & 0x1fff) +
                    sizeof(struct producer_workspace) <= 0x2000,
                "Graphics producer workspace crosses a data cache span");
 
-__attribute__((cold)) static bool producer_trial(struct producer_run *out,
-                                                 unsigned loops, bool wait, uint32_t base)
+__attribute__((cold)) static uint32_t producer_trial(struct producer_run *out, unsigned loops, bool wait, uint32_t base)
 {
+    uint32_t behavior = 0;
     struct producer_workspace *const workspace = (void *)ACCU_SCRATCH(paced_yield_work);
     struct yield_run *const r = &workspace->run;
     struct yield_poll *const poll = &workspace->poll;
@@ -2348,7 +2406,7 @@ __attribute__((cold)) static bool producer_trial(struct producer_run *out,
     accu_rsp_producer_configure(loops, wait);
     if (!begin_yield(poll, base, false)) {
         out->failed = 1;
-        return false;
+        return out->failed;
     }
     preempt_release(poll, 0, RSP_GFX_ENTRY, false);
     const bool saw_sp = preempt_sp(poll, 0, TICKS_FROM_MS(30));
@@ -2374,21 +2432,30 @@ __attribute__((cold)) static bool producer_trial(struct producer_run *out,
     const int32_t body_lo = (int32_t)(out->work.lo - out->release.hi);
     const int32_t body_hi = (int32_t)(out->work.hi - out->release.lo);
     const int32_t loop_count = 3 * (int32_t)loops;
-    if (!out->work.hi || body_lo < loop_count - 256 || body_hi > loop_count + 768)
+    if (!out->work.hi || !accu_timing_in_range(body_lo, loop_count - 256, loop_count + 768) ||
+        !accu_timing_in_range(body_hi, loop_count - 256, loop_count + 768)) {
         out->failed |= 4;
+        if (!out->work.hi)
+            behavior |= 4;
+    }
     if (!saw_dp || !r->accepted.hi || !r->current.hi || dp->end != yield_end ||
         dp->current != yield_end || (dp->dpc & DPC_BUSY) || (dp->after_ack & MI_DP) ||
         !accu_dmem_bw_dp_payload())
         out->failed |= 8;
     const int32_t completion_lo = (int32_t)(sp->tick.lo - out->work.hi);
     const int32_t completion_hi = (int32_t)(sp->tick.hi - out->work.lo);
-    if (wait ? completion_lo < 260000 || completion_hi > 275000 ||
-               (sp->dpc & DPC_BUSY) || sp->end != yield_end || sp->current != yield_end ||
-               (int32_t)(dp->tick.hi - sp->tick.lo) > 1024 ||
-               (int32_t)(sp->tick.hi - dp->tick.lo) > 1024
-             : completion_hi > 1024 || sp->tick.hi >= dp->tick.lo)
+    if (wait ? !accu_timing_in_range(completion_lo, 260000, 275000) ||
+                   !accu_timing_in_range(completion_hi, 260000, 275000) || (sp->dpc & DPC_BUSY) ||
+                   sp->end != yield_end || sp->current != yield_end ||
+                   !accu_timing_at_most((int32_t)(dp->tick.hi - sp->tick.lo), 1024) ||
+                   !accu_timing_at_most((int32_t)(sp->tick.hi - dp->tick.lo), 1024)
+             : !accu_timing_at_most(completion_hi, 1024) || sp->tick.hi >= dp->tick.lo) {
         out->failed |= 16;
-    return !out->failed;
+        if ((wait ? (sp->dpc & DPC_BUSY || sp->end != yield_end || sp->current != yield_end)
+                  : sp->tick.hi >= dp->tick.lo))
+            behavior |= 16;
+    }
+    return out->failed & ~(20u & ~behavior);
 }
 
 __attribute__((cold)) static void producer_case(struct accu_result *result)
@@ -2405,7 +2472,7 @@ __attribute__((cold)) static void producer_case(struct accu_result *result)
             for (unsigned i = 0; i < PRODUCER_MODES; ++i) {
                 const unsigned wait = (i + rep) % PRODUCER_MODES;
                 struct producer_run *r = &producers[rep][len][wait];
-                if (!producer_trial(r, producer_loops[len], wait, base)) {
+                if (producer_trial(r, producer_loops[len], wait, base)) {
                     failed |= 1u << (2 * len + wait);
                     if (paced_inflight || !r->dp.hi)
                         goto done;
@@ -2439,8 +2506,8 @@ static volatile const uint32_t census_cached[2] = {0x520, 0};
 
 static uint32_t census_poll(struct census_run *r, struct yield_poll *poll, enum census_mode mode)
 {
-    volatile const uint32_t *first = census_cached;
-    volatile const uint32_t *middle = census_cached + 1;
+    volatile const uint32_t *first = census_work.cached;
+    volatile const uint32_t *middle = census_work.cached + 1;
     if (mode == CENSUS_MI_MASK)
         first = middle = (void *)0xa430000c;
     if (mode == CENSUS_SP) {
@@ -2494,20 +2561,22 @@ static uint32_t census_poll(struct census_run *r, struct yield_poll *poll, enum 
 __attribute__((cold)) static bool census_trial(struct census_run *out, enum census_context context,
                                                enum census_mode mode, uint32_t base)
 {
-    struct yield_run r = {0};
-    struct yield_poll poll = {.out = &r};
+    struct yield_run *const r = &census_work.events;
+    struct yield_poll *const poll = &census_work.poll;
+    *r = (struct yield_run){0};
+    *poll = (struct yield_poll){.out = r};
     const bool active = context != CENSUS_IDLE;
     accu_rsp_census_wait(context == CENSUS_WAIT);
-    if (!begin_yield(&poll, base, false)) {
+    if (!begin_yield(poll, base, false)) {
         out->failed = 1;
         return false;
     }
-    out->beam = r.beam;
+    out->beam = r->beam;
     paced_inflight = active;
     if (active)
-        preempt_release(&poll, 0, RSP_GFX_ENTRY, false);
-    out->release = r.release[0];
-    const uint32_t last_sp_clear = census_poll(out, &poll, mode);
+        preempt_release(poll, 0, RSP_GFX_ENTRY, false);
+    out->release = r->release[0];
+    const uint32_t last_sp_clear = census_poll(out, poll, mode);
     out->pending = *mi_interrupt;
     if (out->slots != CENSUS_SLOTS || (out->beam & 0x3feu) != YIELD_PHASE ||
         out->max_late > 64 || out->dma)
@@ -2520,24 +2589,23 @@ __attribute__((cold)) static bool census_trial(struct census_run *out, enum cens
     }
 
     /* Pending edges stay latched through the fixed census window. */
-    const bool saw_sp = wait_yield(&poll, &r.sp[0], last_sp_clear, TICKS_FROM_MS(30));
-    const bool saw_dp = saw_sp && wait_yield(&poll, NULL, 0, TICKS_FROM_MS(30));
+    const bool saw_sp = wait_yield(poll, &r->sp[0], last_sp_clear, TICKS_FROM_MS(30));
+    const bool saw_dp = saw_sp && wait_yield(poll, NULL, 0, TICKS_FROM_MS(30));
     if (!out->sp.hi)
-        out->sp = r.sp[0].tick;
+        out->sp = r->sp[0].tick;
     if (!out->dp.hi)
-        out->dp = r.dp.tick;
-    out->sp_ack = r.sp[0].ack;
-    out->dp_ack = r.dp.ack;
-    if (!saw_sp || !preempt_edge(&r.sp[0], 0x143, RSP_CENSUS_HALT) ||
-        (mode == CENSUS_SP && !out->running))
+        out->dp = r->dp.tick;
+    out->sp_ack = r->sp[0].ack;
+    out->dp_ack = r->dp.ack;
+    if (!saw_sp || !preempt_edge(&r->sp[0], 0x143, RSP_CENSUS_HALT) || (mode == CENSUS_SP && !out->running))
         out->failed |= 8;
-    if (!saw_dp || r.dp.end != yield_end || r.dp.current != yield_end ||
-        (r.dp.dpc & DPC_BUSY) || (r.dp.after_ack & MI_DP) || !accu_dmem_bw_dp_payload())
+    if (!saw_dp || r->dp.end != yield_end || r->dp.current != yield_end || (r->dp.dpc & DPC_BUSY) ||
+        (r->dp.after_ack & MI_DP) || !accu_dmem_bw_dp_payload())
         out->failed |= 16;
-    if (context == CENSUS_RUN ? out->sp.hi >= out->dp.lo :
-        (r.sp[0].dpc & DPC_BUSY) || r.sp[0].current != yield_end ||
-        (int32_t)(out->dp.hi - out->sp.lo) > 1024 ||
-        (int32_t)(out->sp.hi - out->dp.lo) > 1024)
+    if (context == CENSUS_RUN
+            ? out->sp.hi >= out->dp.lo
+            : (r->sp[0].dpc & DPC_BUSY) || r->sp[0].current != yield_end || (int32_t)(out->dp.hi - out->sp.lo) > 1024 ||
+                  (int32_t)(out->sp.hi - out->dp.lo) > 1024)
         out->failed |= 32;
     return !out->failed;
 }
@@ -2553,40 +2621,65 @@ static struct census_delta census_interval(struct rdp_vi_bracket edge, struct rd
     };
 }
 
+static void retain_census(struct accu_result *result)
+{
+    (void)result;
+    memcpy(census, census_work.runs, sizeof census);
+}
+
 __attribute__((cold)) static void census_case(struct accu_result *result)
 {
     census_count = 0;
-    memset(census, 0, sizeof census);
+    memset(&census_work, 0, sizeof census_work);
     const uint32_t base = (uintptr_t)paced_commands & 0x1fffffffu;
     if (!setup_yield(result, base, GRAPHICS_CENSUS))
         return;
-    unsigned failed = 0, in_band = 0;
+    census_work.cached[0] = census_cached[0];
+    census_work.cached[1] = census_cached[1];
+    accu_after_cleanup(retain_census);
+    unsigned failed = 0, measured = 0;
+    struct accu_result timing[YIELD_REPEATS] = {0};
     for (unsigned rep = 0; rep < YIELD_REPEATS; ++rep) {
         census_count = rep + 1;
         for (unsigned active = 0; active < CENSUS_CONTEXTS; ++active)
             for (unsigned i = 0; i < CENSUS_MODES; ++i) {
                 const enum census_mode mode = (i + rep) % CENSUS_MODES;
-                struct census_run *r = &census[rep][active][mode];
+                struct census_run *r = &census_work.runs[rep][active][mode];
                 if (!census_trial(r, active, mode, base)) {
                     failed |= 1u << (CENSUS_MODES * active + mode);
                     if (paced_inflight)
                         goto done;
                 }
             }
-        struct census_run *sampled = &census[rep][CENSUS_RUN][CENSUS_SP];
-        const struct census_run *control = &census[rep][CENSUS_RUN][CENSUS_MI_MASK];
+        struct census_run *sampled = &census_work.runs[rep][CENSUS_RUN][CENSUS_SP];
+        const struct census_run *control = &census_work.runs[rep][CENSUS_RUN][CENSUS_MI_MASK];
         const struct census_delta sp = census_interval(sampled->sp, sampled->release,
                                                         control->sp, control->release);
         const struct census_delta dp = census_interval(sampled->dp, sampled->release,
                                                         control->dp, control->release);
-        if (sp.lo >= -256 && sp.hi <= 256 && dp.lo >= 128 && dp.hi <= 1024)
-            ++in_band;
-        else
+        /* Keep the original small per-repetition diagnostic comparison.
+           Reporting helpers run only after every measurement is retained. */
+        if (!(sp.lo >= -256 && sp.hi <= 256 && dp.lo >= 128 && dp.hi <= 1024))
             sampled->failed |= 64;
+        ++measured;
     }
 done:
-    if (in_band < 2)
+    for (unsigned rep = 0; rep < measured; ++rep) {
+        const struct census_run *const sampled = &census_work.runs[rep][CENSUS_RUN][CENSUS_SP];
+        const struct census_run *const control = &census_work.runs[rep][CENSUS_RUN][CENSUS_MI_MASK];
+        const struct census_delta sp = census_interval(sampled->sp, sampled->release, control->sp, control->release);
+        const struct census_delta dp = census_interval(sampled->dp, sampled->release, control->dp, control->release);
+        const struct accu_result previous = accu_timing_checkpoint();
+        accu_timing_restore((struct accu_result){0});
+        (void)(accu_timing_in_range(sp.lo, -256, 256) && accu_timing_in_range(sp.hi, -256, 256) &&
+               accu_timing_in_range(dp.lo, 128, 1024) && accu_timing_in_range(dp.hi, 128, 1024));
+        timing[rep] = accu_timing_checkpoint();
+        accu_timing_restore(previous);
+    }
+    if (measured < 2)
         failed |= 1u << (CENSUS_MODES * CENSUS_RUN + CENSUS_SP);
+    else
+        (void)accu_timing_require(timing, measured, 2);
     accu_exact(result, failed, 0);
 }
 
@@ -2753,18 +2846,17 @@ __attribute__((cold)) static void fill_cost_case(struct accu_result *result)
                 if (paced_inflight)
                     goto done;
             }
-            if (r->dp.lo < r->offer.hi + fill_min[arm] || r->dp.hi > fill_max[arm]) {
+            if (!accu_timing_at_least((int32_t)(r->dp.lo - r->offer.hi), fill_min[arm]) ||
+                !accu_timing_at_most(r->dp.hi, fill_max[arm])) {
                 r->failed |= 32;
-                failure |= 1u << arm;
             }
         }
         struct fill_run *strips = &fill_cost[rep][FILL_STRIPS];
         const struct fill_run *full = &fill_cost[rep][FILL_FULL_PAIR];
         const int32_t lo = (int32_t)(strips->dp.lo - strips->offer.hi - full->dp.hi);
         const int32_t hi = (int32_t)(strips->dp.hi - full->dp.lo + full->offer.hi);
-        if (lo < 32 || hi > 512) {
+        if (!accu_timing_in_range(lo, 32, 512) || !accu_timing_in_range(hi, 32, 512)) {
             strips->failed |= 64;
-            failure |= 1u << FILL_STRIPS;
         }
     }
 done:

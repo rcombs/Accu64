@@ -110,16 +110,17 @@ CADENCE_CODE static unsigned cadence_grade(const struct cadence_trial *rows)
                 continue;
             }
             const int32_t first = (a->first - a->start) - (b->first - b->start);
-            if (first < -2 || first > 2)
+            if (!accu_timing_in_range(first, -2, 2))
                 flags |= CADENCE_BAD_TIMING;
             if (body == H_CADENCE_PACED) {
-                bool matched = true, quiet = false;
-                int32_t delayed = 0;
+                bool matched = true;
+                int32_t delayed = 0, nearest = INT32_MAX;
                 for (unsigned j = 1; j < PREFIX_LINES; ++j) {
                     const uint32_t *const x = close->marks.cuts[j], *const y = closed->marks.cuts[j];
                     const int32_t extra = (x[1] - x[0]) - (y[1] - y[0]);
                     matched &= cadence_intersects(x[0], &a->next, y[0], &b->next);
-                    quiet |= extra >= -2 && extra <= 2;
+                    if ((int64_t)extra * extra < (int64_t)nearest * nearest)
+                        nearest = extra;
                     delayed += extra;
                 }
                 /* An adjacent opening can distribute the delay differently
@@ -127,11 +128,11 @@ CADENCE_CODE static unsigned cadence_grade(const struct cadence_trial *rows)
                    signed slot in the packet. */
                 if (!matched)
                     flags |= CADENCE_BAD_MATCH;
-                else if (!quiet || delayed < 5)
+                else if ((!accu_timing_in_range(nearest, -2, 2) || !accu_timing_at_least(delayed, 5)))
                     flags |= CADENCE_BAD_TIMING;
             } else {
                 const int32_t extra = (a->end - a->start) - (b->end - b->start);
-                if (extra < (body == H_CADENCE_LONG ? 120 : 12))
+                if (!accu_timing_at_least(extra, (body == H_CADENCE_LONG ? 120 : 12)))
                     flags |= CADENCE_BAD_TIMING;
             }
         }
@@ -205,5 +206,5 @@ CADENCE_CODE void accu_vi_h_start_cadence(struct accu_result *result)
 done:
     data_cache_hit_writeback(h, bytes);
     accu_probe_capture(ACCU_DCACHE_ZERO_FIRST_STORE, h, bytes);
-    accu_exact(result, edge->failed, 0);
+    accu_exact_scored(result, edge->failed, CADENCE_BAD_TIMING);
 }

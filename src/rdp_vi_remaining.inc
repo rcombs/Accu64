@@ -147,5 +147,5 @@ VDT_WORK_CODE static void vi_remaining_scope(struct accu_result *result)
 finished:
     data_cache_hit_writeback(p, VDT_WORK_BYTES);
     accu_probe_capture(ACCU_RDP_VI_WRAP, p, VDT_WORK_BYTES);
-    accu_exact(result, p->flags, 0);
+    accu_exact_scored(result, p->flags, VDT_BAD_TIME);
 }

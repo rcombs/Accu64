@@ -413,7 +413,7 @@ static void trial(struct trial *r, unsigned phase, bool visible, bool wrap, bool
     fence();
     r->release.hi = TICKS_READ() - r->epoch;
     if (!observe_work(r, successor)) {
-        r->errors |= BAD_TIME;
+        r->errors |= BAD_TIME | BAD_SETUP;
         return;
     }
     for (unsigned i = 0; i < OFFER_COUNT + 2; ++i)
@@ -520,13 +520,12 @@ static bool valid_timing(unsigned line, unsigned draw, unsigned wrap)
     for (unsigned v = 0; v < VISITS; ++v) {
         const struct trial *pair = report.rows[v][line][draw][wrap];
         struct signed_window a[METRICS], b[METRICS];
-        if (draw && (!valid_backlog(&pair[0]) || !valid_backlog(&pair[1])))
+        if ((draw && (!valid_backlog(&pair[0]) || !valid_backlog(&pair[1]))))
             return false;
         intervals(&pair[0], a);
         intervals(&pair[1], b);
         for (unsigned i = 0; i < METRICS; ++i) {
-            if ((draw || i < PRODUCER_METRICS) &&
-                ((!a[i].lo && !a[i].hi) || (!b[i].lo && !b[i].hi)))
+            if (((draw || i < PRODUCER_METRICS) && ((!a[i].lo && !a[i].hi) || (!b[i].lo && !b[i].hi))))
                 return false;
             timed[0][i][v] = a[i];
             timed[1][i][v] = b[i];
@@ -536,11 +535,11 @@ static bool valid_timing(unsigned line, unsigned draw, unsigned wrap)
     }
     for (unsigned i = 0; i < (draw ? METRICS : PRODUCER_METRICS); ++i)
         for (unsigned visible = 0; visible < BINARY; ++visible)
-            if (!accu_probe_median_overlaps(timed[visible][i], VISITS, absolute[line][draw][wrap][visible][i]))
+            if (!accu_score_median_overlaps(timed[visible][i], VISITS, absolute[line][draw][wrap][visible][i]))
                 return false;
     if (draw)
         for (unsigned i = 0; i < CONSUMER_METRICS; ++i)
-            if (!accu_probe_median_overlaps(contrast[i], VISITS, scanout[line][wrap][i]))
+            if (!accu_score_median_overlaps(contrast[i], VISITS, scanout[line][wrap][i]))
                 return false;
     return true;
 }
@@ -560,7 +559,7 @@ __attribute__((cold, noinline)) static bool valid_shaded_timing(unsigned line, u
             struct signed_window timed[METRICS];
             intervals(r, timed);
             for (unsigned i = 0; i < METRICS; ++i) {
-                if (!timed[i].lo && !timed[i].hi)
+                if ((!timed[i].lo && !timed[i].hi))
                     return false;
                 arm[mode][i][visit] = timed[i];
             }
@@ -568,11 +567,10 @@ __attribute__((cold, noinline)) static bool valid_shaded_timing(unsigned line, u
     }
     for (unsigned mode = 0; mode < SHADED_ARMS; ++mode) {
         for (unsigned i = 0; i < PRODUCER_METRICS; ++i)
-            if (!accu_probe_median_overlaps(arm[mode][i], VISITS, reference->producer[i]))
+            if (!accu_score_median_overlaps(arm[mode][i], VISITS, reference->producer[i]))
                 return false;
         for (unsigned i = 0; i < SHADED_CONSUMER; ++i)
-            if (!accu_probe_median_overlaps(arm[mode][consumer_metrics[i]], VISITS,
-                                            reference->consumer[wrap][mode][i]))
+            if (!accu_score_median_overlaps(arm[mode][consumer_metrics[i]], VISITS, reference->consumer[wrap][mode][i]))
                 return false;
     }
     for (unsigned i = 0; i < SHADED_CONSUMER; ++i) {
@@ -589,7 +587,7 @@ __attribute__((cold, noinline)) static bool valid_shaded_timing(unsigned line, u
             effects[4][v] = (struct signed_window){read_on.lo - read_off.hi, read_on.hi - read_off.lo};
         }
         for (unsigned effect = 0; effect < SHADED_EFFECTS; ++effect)
-            if (!accu_probe_median_overlaps(effects[effect], VISITS, reference->effects[wrap][effect][i]))
+            if (!accu_score_median_overlaps(effects[effect], VISITS, reference->effects[wrap][effect][i]))
                 return false;
     }
     return true;
@@ -604,7 +602,7 @@ __attribute__((cold, noinline)) static bool valid_shaded_scanout(unsigned line)
 {
     for (unsigned z = 0; z < BINARY; ++z)
         for (unsigned read = 0; read < BINARY; ++read) {
-            unsigned positive_current = 0, positive_irq = 0;
+            struct accu_result current[VISITS] = {0}, irq[VISITS] = {0};
             for (unsigned v = 0; v < VISITS; ++v) {
                 const struct trial *const a = &report.rows[v][line][z][0][read];
                 const struct trial *const b = &report.rows[v][line][z][1][read];
@@ -619,13 +617,28 @@ __attribute__((cold, noinline)) static bool valid_shaded_scanout(unsigned line)
                 struct signed_window closed[METRICS], open[METRICS];
                 intervals(a, closed);
                 intervals(b, open);
-                positive_current += difference(open[PRODUCER_METRICS], closed[PRODUCER_METRICS]).lo > 0;
-                positive_irq += difference(open[PRODUCER_METRICS + 1], closed[PRODUCER_METRICS + 1]).lo > 0;
+                /* Keep each visit independent until the majority is selected.
+                   One-sided checks export a signed Count miss against zero. */
+                const struct accu_result previous = accu_timing_checkpoint();
+                accu_timing_restore((struct accu_result){0});
+                (void)accu_timing_at_least(difference(open[PRODUCER_METRICS], closed[PRODUCER_METRICS]).lo, 1);
+                current[v] = accu_timing_checkpoint();
+                accu_timing_restore((struct accu_result){0});
+                (void)accu_timing_at_least(difference(open[PRODUCER_METRICS + 1], closed[PRODUCER_METRICS + 1]).lo, 1);
+                irq[v] = accu_timing_checkpoint();
+                accu_timing_restore(previous);
             }
             /* Pilot bands vary by mode and visit. Grade the direction
                of a majority of independently matched comparisons. */
-            if (positive_current <= VISITS / 2 || positive_irq <= VISITS / 2)
+            if (!accu_timing_require(current, VISITS, VISITS / 2 + 1) ||
+                !accu_timing_require(irq, VISITS, VISITS / 2 + 1)) {
+                unsigned matched = 0;
+                for (unsigned v = 0; v < VISITS; ++v)
+                    matched += current[v].kind == ACCU_TIMING;
+                if (matched <= VISITS / 2)
+                    report.setup |= BAD_BEAM;
                 return false;
+            }
         }
     return true;
 }
@@ -641,15 +654,15 @@ static unsigned score(const struct trial *r, const struct trial *reference, bool
         (r->pre.mi & (MI_SP | MI_DP)) || (r->pre.sp & 0xd) != 1 || (r->pre.status & (BUSY | 3)) ||
         r->settled.start != (r->wrap ? report.lower : report.upper) ||
         (r->settled.mi & (MI_SP | MI_DP)) != (MI_SP | MI_DP) || (r->settled.status & (BUSY | 3)))
-        failed |= BAD_TIME;
+        failed |= BAD_TIME | BAD_SETUP;
     for (unsigned i = 0; i < EVENTS; ++i)
         if (!r->event[i].first.count.hi)
-            failed |= BAD_TIME;
+            failed |= BAD_TIME | BAD_SETUP;
     for (unsigned i = 0; i < CUTS; ++i) {
         const struct bracket count = r->cuts[i].count;
         const unsigned slack = i == CUTS - 1 ? 1280 : 768;
         if (count.lo < checkpoints[i] || count.hi < count.lo || count.hi > checkpoints[i] + slack)
-            failed |= BAD_TIME;
+            failed |= BAD_TIME | BAD_SETUP;
     }
     if (report.version != 1) {
         static const struct { uint32_t upper, lower, color, depth; } expected[] = {
@@ -795,10 +808,11 @@ finish:
                 }
         }
     }
+    failed |= report.setup;
     if (report.version != 1)
         report.setup = failed;
     report.ready = 1;
     data_cache_hit_writeback(&report, sizeof report);
     accu_probe_capture(PROBE_ID, &report, sizeof report);
-    accu_exact(result, failed, 0);
+    accu_exact_scored(result, failed, BAD_TIME);
 }

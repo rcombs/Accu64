@@ -179,7 +179,8 @@ BLEND_SCAN_CODE static bool blend_scan_time(const struct bulk_trial *open, const
     for (unsigned i = 0; i < sizeof a / sizeof *a; ++i) {
         const int32_t lo = (int32_t)(a[i].lo - open->offered.hi) - (int32_t)b[i].hi;
         const int32_t hi = (int32_t)a[i].hi - (int32_t)(b[i].lo - shut->offered.hi);
-        if (lo < blend_scan_bands[open->arm][i][0] || hi > blend_scan_bands[open->arm][i][1])
+        if ((!accu_timing_at_least(lo, blend_scan_bands[open->arm][i][0]) ||
+             !accu_timing_at_most(hi, blend_scan_bands[open->arm][i][1])))
             return false;
     }
     return true;
@@ -258,5 +259,5 @@ BLEND_SCAN_CODE static void blend_scanout_scope(struct accu_result *result)
     blend_scan_score();
 done:
     accu_probe_capture(RDP_BLEND_FIFO_ID, &blend_scan, sizeof blend_scan);
-    accu_exact(result, blend_scan.failed, 0);
+    accu_exact_scored(result, blend_scan.failed, BLEND_SCAN_TIME_BAD | (BLEND_SCAN_TIME_BAD << 1));
 }

@@ -570,11 +570,15 @@ __attribute__((cold, noinline)) static unsigned score_trial(const struct trial *
     const uint32_t end = report.end, release_at = gfx_offsets[r->gfx_slot];
 #endif
     const uint32_t work_at = work_offsets[r->cpu_slot];
+    if (!r->work_ticks)
+        failed |= BAD_WORK;
     if ((r->launch_beam & 0x3fe) != 192 || r->anchor != first->raw.hi)
         failed |= BAD_SETUP;
-    if (r->work.lo - r->anchor < work_at || r->work.lo - r->anchor > work_at + 4096 ||
-        r->release.lo - r->anchor < release_at || r->release.lo - r->anchor > release_at + 4096 ||
-        !r->work_ticks || r->work_ticks > r->work.hi - r->work.lo)
+    if ((!accu_timing_at_least(r->work.lo - r->anchor, work_at) ||
+         !accu_timing_at_most(r->work.lo - r->anchor, work_at + 4096) ||
+         !accu_timing_at_least(r->release.lo - r->anchor, release_at) ||
+         !accu_timing_at_most(r->release.lo - r->anchor, release_at + 4096) || !r->work_ticks ||
+         !accu_timing_at_most(r->work_ticks, r->work.hi - r->work.lo)))
         failed |= BAD_TIMING;
     if (!(r->sp.mi & MI_SP) || !(r->dp.mi & MI_DP) || r->sp.end != end ||
         !ordered(r->sp.raw, r->sp.handler) || !ordered(r->dp.raw, r->dp.handler))
@@ -595,8 +599,9 @@ __attribute__((cold, noinline)) static unsigned score_trial(const struct trial *
             failed |= BAD_MAILBOX;
         if ((posted || before) && (!(f->mi & MI_VI) || (f->after_ack & MI_VI) || !ordered(f->raw, f->handler)))
             failed |= BAD_IRQ;
-        if (i && f->raw.hi &&
-            (f->raw.lo - r->fields[i - 1].raw.hi < 777000 || f->raw.hi - r->fields[i - 1].raw.lo > 790000))
+        if ((i && f->raw.hi &&
+             (!accu_timing_at_least(f->raw.lo - r->fields[i - 1].raw.hi, 777000) ||
+              !accu_timing_at_most(f->raw.hi - r->fields[i - 1].raw.lo, 790000))))
             failed |= BAD_TIMING;
     }
     const unsigned token = late ? 3 : 2;
@@ -626,7 +631,9 @@ __attribute__((cold, noinline)) static unsigned score_trial(const struct trial *
         }
     }
 #elif defined(ACCU64_VI_PREPOSTED)
-    if ((r->launch_previous & 0x3fe) != 190 || r->launch.lo > r->launch.hi || r->launch.hi >= first->raw.lo)
+    if ((r->launch_previous & 0x3fe) != 190)
+        failed |= BAD_SETUP;
+    if (!accu_timing_at_most(r->launch.lo, r->launch.hi) || !accu_timing_at_most(r->launch.hi, (first->raw.lo) - 1))
         failed |= BAD_TIMING;
     for (unsigned i = 0; i < FIELDS; ++i) {
         const struct field *const f = &r->fields[i];
@@ -742,5 +749,5 @@ static void test(struct accu_result *result)
     data_cache_hit_writeback(&report, 16);
     data_cache_hit_writeback(&report, sizeof report);
     accu_probe_capture(PROBE_ID, &report, sizeof report);
-    accu_exact(result, report.failed, 0);
+    accu_exact_scored(result, report.failed, BAD_TIMING);
 }

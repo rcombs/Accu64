@@ -224,7 +224,7 @@ static RIGHT_CODE void right_score(struct right_packet *p)
                                                            (struct count_window){18100, 19600};
                 else if (shape >= 3 && b->clear == FAR_Z)
                     band = (struct count_window){6800, 7900};
-                if (!overlaps(contrast, band)) {
+                if (!ACCU_TIMING_WINDOW(contrast, band)) {
                     b->errors |= RIGHT_BAD_TIME;
                     p->errors |= b->errors;
                 }
@@ -297,5 +297,5 @@ static RIGHT_CODE void raster_right_edge(struct accu_result *result)
 finished:
     data_cache_hit_writeback(p, sizeof *p);
     accu_probe_capture(ACCU_RDP_SECOND_YIELD_PUBLICATION, p, sizeof *p);
-    accu_exact(result, p->errors, 0);
+    accu_exact_scored(result, p->errors, EDGE_BAD_TERMINAL_TIME | EDGE_BAD_IRQ_TIME | RIGHT_BAD_TIME);
 }

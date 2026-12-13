@@ -243,7 +243,7 @@ static COMPOSITION_CODE void composition_score(struct composition_packet *p)
                 const struct raster_sample *const upload = &p->runs[v][i + RIGHT_OBSERVERS].run.sample.endpoints;
                 const struct count_window delta = edge_difference(right_elapsed(masked, obs),
                                                                   right_elapsed(upload, obs));
-                if (!overlaps(delta, bands[draw != MTC_LOAD_ONLY][obs - RIGHT_EDGE_CURRENT]))
+                if (!ACCU_TIMING_WINDOW(delta, bands[draw != MTC_LOAD_ONLY][obs - RIGHT_EDGE_CURRENT]))
                     p->errors |= obs == RIGHT_EDGE_CURRENT ? MTC_BAD_TERMINAL_TIME : MTC_BAD_IRQ_TIME;
             }
 }
@@ -320,5 +320,5 @@ static COMPOSITION_CODE void raster_texture_composition(struct accu_result *resu
 finished:
     data_cache_hit_writeback(p, sizeof *p);
     accu_probe_capture(ACCU_RDP_SECOND_YIELD_PUBLICATION, p, sizeof *p);
-    accu_exact(result, p->errors, 0);
+    accu_exact_scored(result, p->errors, MTC_BAD_TERMINAL_TIME | MTC_BAD_IRQ_TIME);
 }

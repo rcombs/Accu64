@@ -141,10 +141,12 @@ SPAN_CODE static bool span_run(struct span_row *r)
     if (r->before.value != SPAN_CLEAR_WORD || (r->settled.value >> 16) == BG ||
         (r->settled.value & 0xffff) == BG || (value != BG && value != r->settled.value >> 16))
         q->flags |= SLOT_BAD_PIXELS;
-    if (!q->clock.reads[0].hi || q->clock.offer.lo - q->clock.gate > 16 ||
-        q->clock.offer.hi - q->clock.offer.lo > 128 ||
-        q->clock.reads[0].lo - q->clock.gate - q->clock.age > 32 ||
-        q->clock.reads[0].hi - q->clock.reads[0].lo > 128)
+    if (!q->clock.reads[0].hi)
+        q->flags |= SLOT_BAD_SETUP;
+    if ((!q->clock.reads[0].hi || !accu_timing_at_most(q->clock.offer.lo - q->clock.gate, 16) ||
+         !accu_timing_at_most(q->clock.offer.hi - q->clock.offer.lo, 128) ||
+         !accu_timing_at_most(q->clock.reads[0].lo - q->clock.gate - q->clock.age, 32) ||
+         !accu_timing_at_most(q->clock.reads[0].hi - q->clock.reads[0].lo, 128)))
         q->flags |= SLOT_BAD_TIMING;
     return true;
 }
@@ -172,6 +174,10 @@ SPAN_CODE static unsigned span_score(void)
             if (q->clock.observer == SLOT_PIXEL) {
                 const uint16_t *const band = span_bands[width][q->tap];
                 const bool clear = q->clock.reads[0].value == BG;
+                if (clear)
+                    (void)accu_timing_at_most(q->clock.age, (int32_t)band[1] - 1);
+                else
+                    (void)accu_timing_at_least(q->clock.age, (int32_t)band[0] + 1);
                 if ((q->clock.age <= band[0] && !clear) || (q->clock.age >= band[1] && clear))
                     q->flags |= SPAN_BAD_PUBLICATION;
             }
@@ -242,5 +248,5 @@ export:
     enable_interrupts();
     data_cache_hit_writeback(&span_packet, sizeof span_packet);
     accu_probe_capture(PROBE_ID, &span_packet, sizeof span_packet);
-    accu_exact(result, span_packet.flags, 0);
+    accu_exact_scored(result, span_packet.flags, SLOT_BAD_TIMING | SPAN_BAD_PUBLICATION);
 }

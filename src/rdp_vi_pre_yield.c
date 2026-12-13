@@ -8,6 +8,6 @@
 #include "rdp_cpu_sp.inc"
 
 ACCU_TEST_TABLE(accu_rdp_vi_pre_yield_tests) = {
-    ACCU_ON_DEMAND(ACCU_RDP_VI_PRE_YIELD, "rdp.vi-pre-yield", joint_profile),
+    ACCU_ON_DEMAND(ACCU_RDP_VI_PRE_YIELD, "rdp.vi-pre-yield [ppm]", joint_profile),
     {0},
 };

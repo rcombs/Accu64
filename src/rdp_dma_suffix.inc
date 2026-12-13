@@ -300,7 +300,7 @@ static struct suffix_bracket suffix_event(const struct suffix_trace *trace, uint
     return (struct suffix_bracket){trace->release.lo, trace->release.lo};
 }
 
-SUFFIX_CODE static bool suffix_retained_contrasts(const struct suffix_retained_trial *trials)
+SUFFIX_CODE static unsigned suffix_retained_contrasts(const struct suffix_retained_trial *trials)
 {
     for (unsigned visit = 0; visit < SUFFIX_VISITS; ++visit) {
         for (unsigned dma = 0; dma < 2; ++dma) {
@@ -312,7 +312,7 @@ SUFFIX_CODE static bool suffix_retained_contrasts(const struct suffix_retained_t
                     const unsigned slot = visit ? SUFFIX_RETAINED_TOTAL - 1 - key : key;
                     const struct suffix_trial *const r = &trials[slot].video.trial;
                     if (r->flags)
-                        return false;
+                        return r->flags | SUFFIX_BAD_EVENTS;
                     const struct suffix_trace *const trace = &r->trace;
                     const int32_t lo = trace->release.lo - r->edge.hi;
                     const int32_t hi = trace->release.hi - r->edge.lo;
@@ -326,22 +326,24 @@ SUFFIX_CODE static bool suffix_retained_contrasts(const struct suffix_retained_t
                         suffix_event(trace, SP_STATUS_SIG3, SP_STATUS_SIG3) :
                         suffix_event(trace, bus(commands), UINT32_MAX);
                     if ((int32_t)(finish.lo - start.hi) <= 0)
-                        return false;
+                        return SUFFIX_BAD_EVENTS;
                     intervals[mode] = (struct suffix_bracket){finish.lo - start.hi, finish.hi - start.lo};
                 }
                 if (earliest > latest)
-                    return false;
+                    return BAD_BEAM;
                 const struct suffix_bracket visible = intervals[SUFFIX_SETTLED_VISIBLE];
                 const struct suffix_bracket late = intervals[SUFFIX_LATE_CLOSE];
                 const struct suffix_bracket closed = intervals[SUFFIX_SETTLED_CLOSED];
                 const struct suffix_bracket reset = intervals[SUFFIX_LATE_RESET];
-                if (visible.lo <= closed.hi || visible.lo <= reset.hi ||
-                    late.lo <= closed.hi || late.lo <= reset.hi)
-                    return false;
+                if (!accu_timing_at_least((int32_t)visible.lo - (int32_t)closed.hi, 1) ||
+                    !accu_timing_at_least((int32_t)visible.lo - (int32_t)reset.hi, 1) ||
+                    !accu_timing_at_least((int32_t)late.lo - (int32_t)closed.hi, 1) ||
+                    !accu_timing_at_least((int32_t)late.lo - (int32_t)reset.hi, 1))
+                    return SUFFIX_BAD_CONTRAST;
             }
         }
     }
-    return true;
+    return 0;
 }
 
 SUFFIX_CODE static bool suffix_retained_prepare(struct suffix_retained_trial *r)
@@ -593,13 +595,13 @@ SUFFIX_CODE static void suffix_scope(struct accu_result *result, uint32_t scope)
             if (!complete)
                 break;
         }
-        if (retained && !h->flags && !suffix_retained_contrasts((const void *)(packet + sizeof *h)))
-            h->flags |= SUFFIX_BAD_CONTRAST;
+        if (retained && !h->flags)
+            h->flags |= suffix_retained_contrasts((const void *)(packet + sizeof *h));
     }
     enable_interrupts();
     data_cache_hit_writeback(packet, packet_bytes);
     accu_probe_capture(PROBE_ID, packet, packet_bytes);
-    accu_exact(result, h->flags, 0);
+    accu_exact_scored(result, h->flags, SUFFIX_BAD_CONTRAST);
 }
 
 #include "rdp_dma_late_refill.inc"

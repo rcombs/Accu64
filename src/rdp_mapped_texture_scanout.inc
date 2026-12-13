@@ -137,19 +137,19 @@ static TEXTURE_SCANOUT_CODE void texture_scanout_score_times(struct texture_scan
             const struct count_window visible = edge_difference(times[1][draw][0], times[1][draw][1]);
             const struct count_window effect = edge_difference(blank, visible);
             scanout_upload[origin][draw] = effect;
-            if (!overlaps(blank, closed[draw][observer - RIGHT_EDGE_CURRENT]) ||
-                !overlaps(effect, visible_cost[origin]))
+            if (!ACCU_TIMING_WINDOW(blank, closed[draw][observer - RIGHT_EDGE_CURRENT]) ||
+                !ACCU_TIMING_WINDOW(effect, visible_cost[origin]))
                 p->errors |= observer == RIGHT_EDGE_CURRENT ? MTC_BAD_TERMINAL_TIME : MTC_BAD_IRQ_TIME;
         }
         for (unsigned upload = 0; upload < MTV_UPLOADS; ++upload) {
             const struct count_window blank = edge_difference(times[0][0][upload], times[0][1][upload]);
             const struct count_window visible = edge_difference(times[1][0][upload], times[1][1][upload]);
-            if (!overlaps(edge_difference(blank, visible), (struct count_window){-450, 250}))
+            if (!ACCU_TIMING_WINDOW(edge_difference(blank, visible), (struct count_window){-450, 250}))
                 p->errors |= MTV_BAD_DRAW_TIME;
         }
     }
     for (unsigned draw = 0; draw < MTV_DRAWS; ++draw)
-        if (!overlaps(edge_difference(scanout_upload[0][draw], scanout_upload[1][draw]),
+        if (!ACCU_TIMING_WINDOW(edge_difference(scanout_upload[0][draw], scanout_upload[1][draw]),
                       (struct count_window){150, 1350}))
             p->errors |= MTV_BAD_PLACEMENT_TIME;
 }
@@ -243,5 +243,5 @@ static TEXTURE_SCANOUT_CODE void raster_texture_scanout(struct accu_result *resu
 finished:
     data_cache_hit_writeback(p, sizeof *p);
     accu_probe_capture(ACCU_RDP_SECOND_YIELD_PUBLICATION, p, sizeof *p);
-    accu_exact(result, p->errors, 0);
+    accu_exact_scored(result, p->errors, MTC_BAD_TERMINAL_TIME | MTC_BAD_IRQ_TIME | MTV_BAD_DRAW_TIME | MTV_BAD_PLACEMENT_TIME);
 }

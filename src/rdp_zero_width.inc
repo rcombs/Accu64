@@ -225,7 +225,8 @@ ZERO_CODE static void score_zero_width_arm(struct zero_trial *run, unsigned heig
         const struct bracket actual = zero_elapsed(run, events[i]);
         const uint32_t center = zero_centers[run->arm][height][window][i];
         const uint32_t tolerance = run->arm == ZERO_NOP ? 220 : 400 + center / 100;
-        if (actual.lo < center - tolerance || actual.hi > center + tolerance)
+        if ((!accu_timing_at_least(actual.lo, center - tolerance) ||
+             !accu_timing_at_most(actual.hi, center + tolerance)))
             run->failed |= BLEND_TIMING;
     }
     zero_trace.failed |= run->failed;
@@ -311,5 +312,5 @@ ZERO_CODE static void blend_zero_width_scope(struct accu_result *result)
     score_zero_width();
 done:
     accu_probe_capture(RDP_BLEND_FIFO_ID, &zero_trace, sizeof zero_trace);
-    accu_exact(result, zero_trace.failed, 0);
+    accu_exact_scored(result, zero_trace.failed, BLEND_TIMING);
 }

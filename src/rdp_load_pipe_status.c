@@ -26,6 +26,6 @@ FREEZE_CODE static void freeze_profile(struct accu_result *result)
 }
 
 ACCU_TEST_TABLE(accu_rdp_load_pipe_status_tests) = {
-    ACCU_ON_DEMAND(ACCU_RDP_LOAD_PIPE_STATUS, "rdp.load-pipe-status", freeze_profile),
+    ACCU_ON_DEMAND(ACCU_RDP_LOAD_PIPE_STATUS, "rdp.load-pipe-status [ppm]", freeze_profile),
     {0},
 };

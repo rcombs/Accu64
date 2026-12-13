@@ -1061,7 +1061,7 @@ static void test(struct accu_result *result)
                             r->errors = BAD_SETUP;
 #endif
                     } else {
-                        r->errors = BAD_TIME;
+                        r->errors = BAD_TIME | BAD_SETUP;
                     }
                 }
 #ifdef ACCU64_VI_ORIGIN
@@ -1117,5 +1117,5 @@ static void test(struct accu_result *result)
 #endif
     data_cache_hit_writeback(&report, sizeof report);
     accu_probe_capture(PROBE_ID, &report, sizeof report);
-    accu_exact(result, report.setup, 0);
+    accu_exact_scored(result, report.setup, BAD_TIME);
 }

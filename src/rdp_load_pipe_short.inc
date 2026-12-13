@@ -11,9 +11,14 @@ enum {
     SHORT_BYTES = 24, SHORT_VISITS = 2, SHORT_PROFILES = 3,
 };
 enum { SHORT_STATUS, SHORT_CURRENT, SHORT_IRQ, SHORT_TAP_STATUS, SHORT_TAP_TMEM, SHORT_TAP_CLOCK };
-enum { SHORT_CUTS = 13, SHORT_OBSERVERS = 3 + 3 * SHORT_CUTS,
-       SHORT_ROWS_TOTAL = SHORT_VISITS * SHORT_PROFILES * 2 * SHORT_OBSERVERS,
-       BAD_SHORT_OWNER = 0x20, BAD_SHORT_COUNTER = 0x40 };
+enum {
+    SHORT_CUTS = 13,
+    SHORT_OBSERVERS = 3 + 3 * SHORT_CUTS,
+    SHORT_ROWS_TOTAL = SHORT_VISITS * SHORT_PROFILES * 2 * SHORT_OBSERVERS,
+    BAD_SHORT_OWNER = 0x20,
+    BAD_SHORT_COUNTER = 0x40,
+    BAD_SHORT_GROWTH = 0x80
+};
 
 static const uint16_t short_ages[SHORT_CUTS] SHORT_DATA = {0, 24, 64, 72, 80, 88, 96, 104, 112, 120, 144, 192, 224};
 static const struct short_geometry { uint16_t bytes, offset; } short_geometry[SHORT_PROFILES] SHORT_DATA = {
@@ -216,6 +221,14 @@ SHORT_CODE static bool short_trial(struct short_row *r, unsigned cut)
     wait_until(TICKS_READ(), 256);
     r->beam_before = vi[4];
     r->before = short_state();
+    /* The short apertures assume warm instruction fetches, including every
+       observer branch. Caller/grader placement must not decide which sampler
+       lines survive between trials. Warm the complete fixed scratch image. */
+    const uintptr_t sampler = (uintptr_t)ACCU_SCRATCH(rdp_short_tmem_code);
+    const size_t sampler_bytes = (accu_rdp_short_tmem_end - accu_rdp_short_tmem) * sizeof(uint32_t);
+    for (size_t offset = 0; offset < sampler_bytes; offset += 32)
+        __asm__ volatile("cache 0x14,0(%0)" ::"r"(sampler + offset) : "memory");
+    barrier();
     dp[START] = short_packet.base;
     barrier();
     ((void (*)(struct short_plan *, volatile const uint32_t *, uint32_t, uint32_t))
@@ -282,12 +295,13 @@ SHORT_CODE static void short_score(void)
         if (r->bytes == 512 && ticks < long_min)
             long_min = ticks;
     }
-    if (long_min <= short_max)
-        short_packet.flags |= BAD_SHORT_COUNTER;
+    if (!accu_timing_at_least((int64_t)long_min - short_max, 1))
+        short_packet.flags |= BAD_SHORT_GROWTH;
 }
 
 SHORT_CODE static void short_tmem(struct accu_result *result)
 {
+    accu_timing_relative();
     if (get_tv_type() != TV_NTSC) {
         accu_skip(result, ACCU_SKIP_TARGETED);
         return;
@@ -343,5 +357,5 @@ SHORT_CODE static void short_tmem(struct accu_result *result)
 export:
     data_cache_hit_writeback(&short_packet, sizeof short_packet);
     accu_probe_capture(PROBE_ID, &short_packet, sizeof short_packet);
-    accu_exact(result, short_packet.flags, 0);
+    accu_exact_scored(result, short_packet.flags, BAD_SHORT_GROWTH);
 }

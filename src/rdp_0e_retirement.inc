@@ -615,8 +615,9 @@ static bool r0e_direction_contrast(const struct r0e_direction_trial *rows, unsig
     const struct bracket off_base = r0e_direction_elapsed(r0e_direction_arm(rows, visit, base, 1, observer));
     const struct bracket off_shift = r0e_direction_elapsed(r0e_direction_arm(rows, visit, base + 1, 1, observer));
     if (positive)
-        return (int32_t)(off_shift.lo - off_base.hi) > (int32_t)(read_shift.hi - read_base.lo);
-    return (int32_t)(off_shift.hi - off_base.lo) < (int32_t)(read_shift.lo - read_base.hi);
+        return accu_timing_at_least((int32_t)(off_shift.lo - off_base.hi),
+                                    ((int32_t)(read_shift.hi - read_base.lo)) + 1);
+    return accu_timing_at_most((int32_t)(off_shift.hi - off_base.lo), ((int32_t)(read_shift.lo - read_base.hi)) - 1);
 }
 
 R0E_CODE static void r0e_check_direction(struct r0e_header *h, const struct r0e_direction_trial *rows)
@@ -657,10 +658,10 @@ R0E_CODE static void r0e_check_direction(struct r0e_header *h, const struct r0e_
             }
             /* Both terminal observers resolve the sign of the interaction for
                +0/+8 on each shape and +40/+56 on the rectangle. */
-            if (observer >= 2 && !(h->flags & R0E_BAD_APERTURE) &&
-                (!r0e_direction_contrast(rows, visit, 0, observer, false) ||
-                 !r0e_direction_contrast(rows, visit, 2, observer, false) ||
-                 !r0e_direction_contrast(rows, visit, R0E_RECT_ORIGINS, observer, true)))
+            if ((observer >= 2 && !(h->flags & R0E_BAD_APERTURE) &&
+                 (!r0e_direction_contrast(rows, visit, 0, observer, false) ||
+                  !r0e_direction_contrast(rows, visit, 2, observer, false) ||
+                  !r0e_direction_contrast(rows, visit, R0E_RECT_ORIGINS, observer, true))))
                 h->flags |= R0E_BAD_ALIGNMENT_TIMING;
         }
     }
@@ -684,20 +685,22 @@ R0E_CODE static bool r0e_alignment_timing(const struct r0e_alignment_trial *tria
                         launch_lo = lo;
                     if (hi < launch_hi)
                         launch_hi = hi;
-                    if (r->flags || (int32_t)(t->below.lo - t->offer.hi) <= 0)
+                    if ((r->flags || !accu_timing_at_least((int32_t)(t->below.lo - t->offer.hi), (0) + 1)))
                         return false;
                     elapsed[s] = (struct bracket){t->below.lo - t->offer.hi, t->enter.hi - t->offer.lo};
                 }
-                if (launch_lo > launch_hi)
+                if (!accu_timing_at_most(launch_lo, launch_hi))
                     return false;
                 /* Shift four keeps word alignment but has its own timing
                  * on hardware. The tapered +2 ends on full words. */
                 if (shape == 0) {
-                    if (elapsed[0].hi >= elapsed[3].lo || elapsed[3].hi >= elapsed[1].lo ||
-                        elapsed[3].hi >= elapsed[2].lo)
+                    if ((!accu_timing_at_most(elapsed[0].hi, (elapsed[3].lo) - 1) ||
+                         !accu_timing_at_most(elapsed[3].hi, (elapsed[1].lo) - 1) ||
+                         !accu_timing_at_most(elapsed[3].hi, (elapsed[2].lo) - 1)))
                         return false;
-                } else if (elapsed[2].hi >= elapsed[3].lo || elapsed[3].hi >= elapsed[0].lo ||
-                           elapsed[3].hi >= elapsed[1].lo) {
+                } else if ((!accu_timing_at_most(elapsed[2].hi, (elapsed[3].lo) - 1) ||
+                            !accu_timing_at_most(elapsed[3].hi, (elapsed[0].lo) - 1) ||
+                            !accu_timing_at_most(elapsed[3].hi, (elapsed[1].lo) - 1))) {
                     return false;
                 }
             }
@@ -749,9 +752,11 @@ R0E_CODE static void r0e_check_origin(struct r0e_header *h, const struct r0e_ori
                     elapsed[1].lo < elapsed[2].lo ? elapsed[1].lo : elapsed[2].lo,
                     elapsed[1].hi > elapsed[2].hi ? elapsed[1].hi : elapsed[2].hi,
                 };
-                if (elapsed[1].hi < elapsed[2].lo || elapsed[2].hi < elapsed[1].lo ||
-                    middle.hi >= elapsed[3].lo ||
-                    (shape ? elapsed[3].hi >= elapsed[0].lo : elapsed[0].hi >= middle.lo))
+                if ((!accu_timing_at_least(elapsed[1].hi, elapsed[2].lo) ||
+                     !accu_timing_at_least(elapsed[2].hi, elapsed[1].lo) ||
+                     !accu_timing_at_most(middle.hi, (elapsed[3].lo) - 1) ||
+                     (shape ? !accu_timing_at_most(elapsed[3].hi, (elapsed[0].lo) - 1)
+                            : !accu_timing_at_most(elapsed[0].hi, (middle.lo) - 1))))
                     h->flags |= R0E_BAD_ALIGNMENT_TIMING;
             }
         }
@@ -793,8 +798,9 @@ R0E_CODE static void r0e_check_cadence(struct r0e_header *h, const struct r0e_or
                     continue;
                 /* R0E6 supplies the terminal order for the first three
                    placements. Later offsets are independent timing observations. */
-                if (elapsed[1].hi >= elapsed[2].lo ||
-                    (shape ? elapsed[2].hi >= elapsed[0].lo : elapsed[0].hi >= elapsed[1].lo))
+                if ((!accu_timing_at_most(elapsed[1].hi, (elapsed[2].lo) - 1) ||
+                     (shape ? !accu_timing_at_most(elapsed[2].hi, (elapsed[0].lo) - 1)
+                            : !accu_timing_at_most(elapsed[0].hi, (elapsed[1].lo) - 1))))
                     h->flags |= R0E_BAD_ALIGNMENT_TIMING;
             }
         }
@@ -974,12 +980,12 @@ R0E_CODE static void r0e_scope(struct accu_result *result)
             r0e_check_cadence(h, (const void *)rows);
         else if (!h->flags && origin)
             r0e_check_origin(h, (const void *)rows);
-        else if (!h->flags && alignment && !r0e_alignment_timing((const void *)rows))
+        else if ((!h->flags && alignment && !r0e_alignment_timing((const void *)rows)))
             h->flags |= R0E_BAD_ALIGNMENT_TIMING;
     }
     enable_interrupts();
 export:
     data_cache_hit_writeback(h, packet_bytes);
     accu_probe_capture(PROBE_ID, h, packet_bytes);
-    accu_exact(result, h->flags, 0);
+    accu_exact_scored(result, h->flags, R0E_BAD_ALIGNMENT_TIMING);
 }

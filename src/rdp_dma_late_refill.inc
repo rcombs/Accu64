@@ -4,15 +4,27 @@
 #define LATE_CODE __attribute__((noipa, section(".text.accu64.after_scopes.final.3.rdp_dma_late_refill")))
 
 enum {
-    LATE_MAGIC = 0x444c5231, LATE_PAIR_MAGIC = 0x444c5232, LATE_SINGLE_MAGIC = 0x444c5233,
-    LATE_RELEASE_AGE = 1200, LATE_QUIET_READ = 3600,
-    LATE_POLL_GATES = 16, LATE_GATES = LATE_POLL_GATES + 4, LATE_ROWS = 4 * LATE_GATES,
-    LATE_FINAL_STATUS = (SP_STATUS_SIG0 | SP_STATUS_SIG1 | SP_STATUS_SIG2 | SP_STATUS_SIG3 |
-                         SP_STATUS_SIG5 | SP_STATUS_SIG6 | SP_STATUS_SIG7 | SP_STATUS_HALTED |
-                         SP_STATUS_BROKE | SP_STATUS_INTERRUPT_ON_BREAK),
-    LATE_BAD_TIMING = 0x100, LATE_BAD_PHASE = 0x200, LATE_BAD_CALIBRATION = 0x400,
-    LATE_BAD_CROSSOVER = 0x800, LATE_CROSSOVER = 7, LATE_INSIDE_OFFSET = LATE_INSIDE_LINE,
-    LATE_SINGLE_EARLY = 850, LATE_SINGLE_LATE = 3300, LATE_SINGLE_LINES = 3,
+    LATE_MAGIC = 0x444c5231,
+    LATE_PAIR_MAGIC = 0x444c5232,
+    LATE_SINGLE_MAGIC = 0x444c5233,
+    LATE_RELEASE_AGE = 1200,
+    LATE_QUIET_READ = 3600,
+    LATE_POLL_GATES = 16,
+    LATE_GATES = LATE_POLL_GATES + 4,
+    LATE_ROWS = 4 * LATE_GATES,
+    LATE_FINAL_STATUS =
+        (SP_STATUS_SIG0 | SP_STATUS_SIG1 | SP_STATUS_SIG2 | SP_STATUS_SIG3 | SP_STATUS_SIG5 | SP_STATUS_SIG6 |
+         SP_STATUS_SIG7 | SP_STATUS_HALTED | SP_STATUS_BROKE | SP_STATUS_INTERRUPT_ON_BREAK),
+    LATE_BAD_TIMING = 0x100,
+    LATE_BAD_PHASE = 0x200,
+    LATE_BAD_CALIBRATION = 0x400,
+    LATE_BAD_CROSSOVER = 0x800,
+    LATE_BAD_SETUP = 0x1000,
+    LATE_CROSSOVER = 7,
+    LATE_INSIDE_OFFSET = LATE_INSIDE_LINE,
+    LATE_SINGLE_EARLY = 850,
+    LATE_SINGLE_LATE = 3300,
+    LATE_SINGLE_LINES = 3,
     LATE_SINGLE_WORDS = LATE_SINGLE_LINES * LATE_LINE_BYTES / sizeof(uint32_t),
 };
 enum { LATE_EARLY, LATE_WAIT = LATE_POLL_GATES - 1 };
@@ -169,8 +181,8 @@ LATE_CODE static void late_single_payload(struct late_trial *r, struct late_sing
     r->bad_rdram += (single->cpu.dirty_tag & 0xffffffc0u) != tag ||
                     (single->cpu.clean_tag & 0xffffffc0u) != sham_tag ||
                     single->cpu.value != late_new(0);
-    if ((int32_t)(single->cpu.read.lo - r->cpu.ordered) < 0 ||
-        single->cpu.read.hi - single->cpu.read.lo > 384)
+    if (!accu_timing_at_least((int32_t)(single->cpu.read.lo - r->cpu.ordered), 0) ||
+        !accu_timing_at_most(single->cpu.read.hi - single->cpu.read.lo, 384))
         r->failed |= LATE_BAD_TIMING;
 }
 
@@ -261,17 +273,20 @@ LATE_CODE static void late_check_time(struct late_trial *r)
 {
     const struct late_plan *const p = &r->cpu;
     if (!p->complete || !p->used || p->used > LATE_SAMPLES) {
-        r->failed |= LATE_BAD_TIMING;
+        r->failed |= LATE_BAD_TIMING | LATE_BAD_SETUP;
         return;
     }
     const struct suffix_bracket pub = {p->wb[0].lo, p->ordered};
     const struct suffix_tap *const last = &p->trace[p->used - 1];
-    if (p->release.lo - p->due > 24 || p->release.hi - p->release.lo > 96 ||
+    if ((p->initial & 0x7fcf) != (SP_STATUS_HALTED | SP_STATUS_INTERRUPT_ON_BREAK) ||
+        (last->value & 0x7fcf) != LATE_FINAL_STATUS)
+        r->failed |= LATE_BAD_SETUP;
+    if (!accu_timing_at_most(p->release.lo - p->due, 24) || !accu_timing_at_most(p->release.hi - p->release.lo, 96) ||
         (p->initial & 0x7fcf) != (SP_STATUS_HALTED | SP_STATUS_INTERRUPT_ON_BREAK) ||
-        (last->value & 0x7fcf) != LATE_FINAL_STATUS ||
-        pub.hi - pub.lo > 384 || p->wb[1].lo - p->wb[0].hi > 8 ||
-        (r->gate != LATE_WAIT && pub.lo - p->release.lo - p->gap > 144) ||
-        (r->gate == LATE_WAIT && (int32_t)(pub.lo - last->hi) < 0))
+        (last->value & 0x7fcf) != LATE_FINAL_STATUS || !accu_timing_at_most(pub.hi - pub.lo, 384) ||
+        !accu_timing_at_most(p->wb[1].lo - p->wb[0].hi, 8) ||
+        (r->gate != LATE_WAIT && !accu_timing_at_most(pub.lo - p->release.lo - p->gap, 144)) ||
+        (r->gate == LATE_WAIT && !accu_timing_at_least((int32_t)(pub.lo - last->hi), 0)))
         r->failed |= LATE_BAD_TIMING;
 
     if (r->gate == LATE_WAIT && !late_wait_clock(r))
@@ -527,5 +542,5 @@ LATE_CODE static void late_refill_scope(struct accu_result *result, unsigned sco
     enable_interrupts();
     data_cache_hit_writeback(&late_result, bytes);
     accu_probe_capture(PROBE_ID, &late_result, bytes);
-    accu_exact(result, late_result.flags, 0);
+    accu_exact_scored(result, late_result.flags, LATE_BAD_TIMING);
 }

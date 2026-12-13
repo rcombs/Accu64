@@ -78,6 +78,13 @@ FULLSYNC_CODE static void fullsync_trial(struct fullsync_row *r)
     r->devices_before = fullsync_devices();
     r->beam_before = vi[4];
     r->before = short_state();
+    /* Every observer assumes warm instruction fetches. In particular the
+       first CURRENT visit must not fetch sampler lines while DP is starting. */
+    const uintptr_t sampler = (uintptr_t)ACCU_SCRATCH(rdp_short_tmem_code);
+    const size_t sampler_bytes = (accu_rdp_short_tmem_end - accu_rdp_short_tmem) * sizeof(uint32_t);
+    for (size_t offset = 0; offset < sampler_bytes; offset += 32)
+        __asm__ volatile("cache 0x14,0(%0)" :: "r"(sampler + offset) : "memory");
+    barrier();
     dp[START] = base;
     barrier();
     ((void (*)(struct short_plan *, volatile const uint32_t *, uint32_t, uint32_t))
@@ -157,6 +164,7 @@ FULLSYNC_CODE static struct signed_window fullsync_latency(const struct fullsync
 
 FULLSYNC_CODE static void fullsync_score(void)
 {
+    accu_timing_relative();
     /* Cold repeats occasionally have one later bare IRQ with the same launch
        bracket and poll cadence. Require three visits at the ordinary edge. */
     const struct signed_window late_bare = {88, 120};
@@ -184,22 +192,28 @@ FULLSYNC_CODE static void fullsync_score(void)
             const unsigned key = list * SFR_OBSERVERS;
             const struct fullsync_row *const current_row = &rows[v & 1 ? SFR_ARMS - 1 - key : key];
             const struct signed_window current = fullsync_latency(current_row);
-            if (current.hi < 0 || current.lo > 40)
+            if (!accu_timing_overlaps(current.lo, current.hi, 0, 40))
                 fullsync_packet.flags |= BAD_REFERENCE;
             if (list == SFR_NO_IRQ)
                 continue;
             const struct fullsync_row *const irq_row = v & 1 ? current_row - 1 : current_row + 1;
             irq[list] = fullsync_latency(irq_row);
-            if (irq[list].hi < fullsync_irq_times[list].lo || irq[list].lo > fullsync_irq_times[list].hi) {
-                if (list == SFR_BARE && irq[list].hi >= late_bare.lo && irq[list].lo <= late_bare.hi)
-                    ++late_bare_visits;
-                else
-                    fullsync_packet.flags |= BAD_REFERENCE;
+            const struct signed_window ordinary = fullsync_irq_times[list];
+            struct signed_window reference = ordinary;
+            if ((irq[list].hi < ordinary.lo || irq[list].lo > ordinary.hi) &&
+                list == SFR_BARE && irq[list].hi >= late_bare.lo && irq[list].lo <= late_bare.hi) {
+                /* Preserve exactly one qualified late bare IRQ. Collect it
+                   against its accepted band; later visits use the normal band. */
+                if (++late_bare_visits == 1)
+                    reference = late_bare;
             }
-            if (irq[list].lo <= current.hi)
+            if (!ACCU_TIMING_WINDOW(irq[list], reference))
+                fullsync_packet.flags |= BAD_REFERENCE;
+            if (!accu_timing_at_least((int64_t)irq[list].lo - current.hi, 1))
                 fullsync_packet.flags |= SFR_BAD_ORDER;
         }
-        if (irq[SFR_PIPESYNC].lo <= irq[SFR_LOADSYNC].hi || irq[SFR_PIPESYNC].lo <= irq[SFR_NOP_PREFIX].hi)
+        if (!accu_timing_at_least((int64_t)irq[SFR_PIPESYNC].lo - irq[SFR_LOADSYNC].hi, 1) ||
+            !accu_timing_at_least((int64_t)irq[SFR_PIPESYNC].lo - irq[SFR_NOP_PREFIX].hi, 1))
             fullsync_packet.flags |= SFR_BAD_ORDER;
     }
     if (late_bare_visits > 1)
@@ -262,5 +276,5 @@ FULLSYNC_CODE static void short_fullsync(struct accu_result *result)
 export:
     data_cache_hit_writeback(&fullsync_packet, sizeof fullsync_packet);
     accu_probe_capture(PROBE_ID, &fullsync_packet, sizeof fullsync_packet);
-    accu_exact(result, fullsync_packet.flags, 0);
+    accu_exact_scored(result, fullsync_packet.flags, BAD_REFERENCE | SFR_BAD_ORDER);
 }

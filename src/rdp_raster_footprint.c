@@ -325,8 +325,9 @@ static FOOTPRINT_CODE bool footprint_slower(const struct footprint_result *slow,
     const struct count_window rs = {s->offer_lo - s->edge_hi, s->offer_hi - s->edge_lo};
     const struct count_window rf = {f->offer_lo - f->edge_hi, f->offer_hi - f->edge_lo};
     return overlaps(rs, rf) &&
-           from_offer(s, s->cursor_lo, s->cursor_hi).lo > from_offer(f, f->cursor_lo, f->cursor_hi).hi &&
-           from_offer(s, s->irq_lo, s->irq_hi).lo > from_offer(f, f->irq_lo, f->irq_hi).hi;
+           accu_timing_at_least(
+               from_offer(s, s->cursor_lo, s->cursor_hi).lo - from_offer(f, f->cursor_lo, f->cursor_hi).hi, 1) &&
+           accu_timing_at_least(from_offer(s, s->irq_lo, s->irq_hi).lo - from_offer(f, f->irq_lo, f->irq_hi).hi, 1);
 }
 
 static FOOTPRINT_CODE void footprint_score_timing(void)
@@ -417,7 +418,8 @@ static FOOTPRINT_CODE void raster_footprint(struct accu_result *result)
 finished:
     data_cache_hit_writeback(&footprint_report, sizeof footprint_report);
     accu_probe_capture(ACCU_RDP_SECOND_YIELD_PUBLICATION, &footprint_report, sizeof footprint_report);
-    accu_exact(result, footprint_report.errors, 0);
+    accu_exact_scored(result, footprint_report.errors,
+                      BAD_VISIBILITY | BAD_PLACEMENT | BAD_ACCEPTANCE | BAD_FOOTPRINT | BAD_LENGTH);
 }
 
 #include "rdp_raster_narrow.inc"

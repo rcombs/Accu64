@@ -15,6 +15,6 @@ static void upload_profile(struct accu_result *result)
 }
 
 ACCU_TEST_TABLE(accu_rdp_vi_upload_cuts_tests) = {
-    ACCU_ON_DEMAND(ACCU_RDP_VI_UPLOAD_CUTS, "rdp.vi-upload-cuts", upload_profile),
+    ACCU_ON_DEMAND(ACCU_RDP_VI_UPLOAD_CUTS, "rdp.vi-upload-cuts [ppm]", upload_profile),
     {0},
 };

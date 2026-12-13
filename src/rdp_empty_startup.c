@@ -278,8 +278,8 @@ static bool run(struct trial *r)
 
 static bool outside(const struct event *event, struct span release, int32_t low, int32_t high)
 {
-    return event->state.sampled.hi &&
-           ((int32_t)(event->count.hi - release.lo) < low || (int32_t)(event->count.lo - release.hi) > high);
+    return event->state.sampled.hi && !accu_timing_overlaps((int32_t)(event->count.lo - release.hi),
+                                                            (int32_t)(event->count.hi - release.lo), low, high);
 }
 
 static __attribute__((noipa)) void grade_launches(void)
@@ -351,7 +351,7 @@ static void empty_startup(struct accu_result *result)
     enable_interrupts();
     data_cache_hit_writeback(&packet, sizeof packet);
     accu_probe_capture(RDP_STARTUP_ID, &packet, sizeof packet);
-    accu_exact(result, packet.failed, 0);
+    accu_exact_scored(result, packet.failed, EMPTY_TIME | OFFER_TIME);
 }
 
 void accu_rdp_startup_default(struct accu_result *);

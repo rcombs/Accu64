@@ -177,7 +177,7 @@ static __attribute__((noipa)) void read_grade(void)
         const uint32_t span = r->timed.close - r->timed.open;
         /* Resolve an actual read return separately from raster and scanout
            effects. Individual apertures retain their narrower signed bands. */
-        if (r->op == READ_SHAM ? span < 1 || span > 2 : span < 16)
+        if ((r->op == READ_SHAM ? !accu_timing_in_range(span, 1, 2) : !accu_timing_at_least(span, 16)))
             r->errors |= READ_TIMING;
         read_packet.errors |= r->errors;
     }
@@ -236,7 +236,7 @@ static void read_width(struct accu_result *result)
     enable_interrupts();
     data_cache_hit_writeback(&read_packet, sizeof read_packet);
     accu_probe_capture(PROBE_ID, &read_packet, sizeof read_packet);
-    accu_exact(result, read_packet.errors, 0);
+    accu_exact_scored(result, read_packet.errors, READ_TIMING);
 }
 
 void accu_rdp_second_yield_textured_profile(struct accu_result *);

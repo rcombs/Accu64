@@ -291,18 +291,19 @@ static RASTER_LATE void score_timing(void)
                     const struct raster_sample *const s = &r->sample;
                     measured[w].terminal = since_offer(s, s->cursor_lo, s->cursor_hi);
                     measured[w].irq = since_offer(s, s->irq_lo, s->irq_hi);
-                    if (!overlaps(measured[w].terminal, absolute[f][b][w].terminal))
+                    if (!ACCU_TIMING_WINDOW(measured[w].terminal, absolute[f][b][w].terminal))
                         r->errors |= BAD_CURSOR_TIME;
-                    if (!overlaps(measured[w].irq, absolute[f][b][w].irq))
+                    if (!ACCU_TIMING_WINDOW(measured[w].irq, absolute[f][b][w].irq))
                         r->errors |= BAD_IRQ_TIME;
                     if ((int32_t)(s->irq_lo - s->cursor_hi) <= 0)
                         r->errors |= BAD_ORDER;
                     report.errors |= r->errors;
                 }
                 struct raster_result *const open = &report.runs[v][f][b][1];
-                if (!overlaps(subtract(measured[1].terminal, measured[0].terminal), visibility[f][b].terminal))
+                if (!ACCU_TIMING_WINDOW(subtract(measured[1].terminal, measured[0].terminal),
+                                        visibility[f][b].terminal))
                     open->errors |= BAD_CURSOR_DELTA;
-                if (!overlaps(subtract(measured[1].irq, measured[0].irq), visibility[f][b].irq))
+                if (!ACCU_TIMING_WINDOW(subtract(measured[1].irq, measured[0].irq), visibility[f][b].irq))
                     open->errors |= BAD_IRQ_DELTA;
                 report.errors |= open->errors;
             }
@@ -388,7 +389,7 @@ finished:
     report.ready = 1;
     data_cache_hit_writeback(&report, sizeof report);
     accu_probe_capture(ACCU_RDP_SECOND_YIELD_PUBLICATION, &report, sizeof report);
-    accu_exact(result, report.errors, 0);
+    accu_exact_scored(result, report.errors, BAD_CURSOR_TIME | BAD_IRQ_TIME | BAD_CURSOR_DELTA | BAD_IRQ_DELTA);
 }
 
 extern void accu_rdp_publication_legacy(struct accu_result *);

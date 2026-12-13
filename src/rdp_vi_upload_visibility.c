@@ -5,6 +5,6 @@
 #include "rdp_vi_fetch.inc"
 
 ACCU_TEST_TABLE(accu_rdp_vi_upload_visibility_tests) = {
-    ACCU_ON_DEMAND(ACCU_RDP_VI_UPLOAD_VISIBILITY, "rdp.vi-upload-visibility", test),
+    ACCU_ON_DEMAND(ACCU_RDP_VI_UPLOAD_VISIBILITY, "rdp.vi-upload-visibility [ppm]", test),
     {0},
 };

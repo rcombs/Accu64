@@ -189,7 +189,8 @@ static struct signed_window depth_mixed_elapsed(const struct trial *r, bool irq)
 
 static bool depth_small_residual(struct signed_window residual)
 {
-    return residual.lo >= -DEPTH_CADENCE_RESIDUAL && residual.hi <= DEPTH_CADENCE_RESIDUAL;
+    return accu_timing_at_least(residual.lo, -DEPTH_CADENCE_RESIDUAL) &&
+           accu_timing_at_most(residual.hi, DEPTH_CADENCE_RESIDUAL);
 }
 
 DEPTH_PLACEMENT_CODE static void depth_mixed_export(struct accu_result *result)
@@ -222,9 +223,11 @@ DEPTH_PLACEMENT_CODE static void depth_mixed_export(struct accu_result *result)
             for (unsigned single = 1; single <= (reciprocal ? 2u : 1u); ++single)
                 for (unsigned shared = 0; shared < depth_mixed.layouts; shared += 3) {
                     const struct trial *const a = &arms[single][pattern], *const b = &arms[shared][pattern];
-                    if (contrast(depth_mixed_elapsed(a, false), depth_mixed_elapsed(b, false)).hi >= 0 ||
-                        contrast(depth_mixed_elapsed(a, true), depth_mixed_elapsed(b, true)).hi >= 0 ||
-                        a->cuts[CUTS - 1].current <= b->cuts[CUTS - 1].current)
+                    if ((!accu_timing_at_most(contrast(depth_mixed_elapsed(a, false), depth_mixed_elapsed(b, false)).hi,
+                                              (0) - 1) ||
+                         !accu_timing_at_most(contrast(depth_mixed_elapsed(a, true), depth_mixed_elapsed(b, true)).hi,
+                                              (0) - 1) ||
+                         !accu_timing_at_least(a->cuts[CUTS - 1].current, (b->cuts[CUTS - 1].current) + 1)))
                         report.failed |= DEPTH_BAD_PLACEMENT_CONTRAST;
                 }
         }
@@ -237,7 +240,7 @@ DEPTH_PLACEMENT_CODE static void depth_mixed_export(struct accu_result *result)
             }
             for (unsigned single = 1; single <= (reciprocal ? 2u : 1u); ++single) {
                 const struct signed_window change = contrast(cadence[single], cadence[0]);
-                if (flipped ? change.hi >= 0 : change.lo <= 0)
+                if ((flipped ? !accu_timing_at_most(change.hi, (0) - 1) : !accu_timing_at_least(change.lo, (0) + 1)))
                     report.failed |= DEPTH_BAD_CADENCE_CONTRAST;
             }
             if (reciprocal) {
@@ -245,8 +248,8 @@ DEPTH_PLACEMENT_CODE static void depth_mixed_export(struct accu_result *result)
                     !depth_small_residual(contrast(cadence[3], cadence[0])))
                     report.failed |= DEPTH_BAD_CADENCE_CONTRAST;
                 for (unsigned pattern = 0; pattern < DEPTH_MIXED_PATTERNS; ++pattern)
-                    if (contrast(time[2][pattern], time[1][pattern]).lo <= 0 ||
-                        contrast(time[3][pattern], time[0][pattern]).hi >= 0)
+                    if ((!accu_timing_at_least(contrast(time[2][pattern], time[1][pattern]).lo, (0) + 1) ||
+                         !accu_timing_at_most(contrast(time[3][pattern], time[0][pattern]).hi, (0) - 1)))
                         report.failed |= DEPTH_BAD_PLACEMENT_CONTRAST;
             }
         }

@@ -96,8 +96,10 @@ DEPTH_PLACEMENT_CODE static void depth_placement_check(const struct depth_placem
 
     /* The original placement retains the qualified far/near contrast. */
     const struct trial *const far = &arms[0][0].trial, *const near = &arms[0][1].trial;
-    if (contrast(elapsed(near->fetched, near->final_sp), elapsed(far->fetched, far->final_sp)).hi >= 0 ||
-        contrast(elapsed(near->irq, near->final_sp), elapsed(far->irq, far->final_sp)).hi >= 0)
+    if ((!accu_timing_at_most(contrast(elapsed(near->fetched, near->final_sp), elapsed(far->fetched, far->final_sp)).hi,
+                              (0) - 1) ||
+         !accu_timing_at_most(contrast(elapsed(near->irq, near->final_sp), elapsed(far->irq, far->final_sp)).hi,
+                              (0) - 1)))
         report.failed |= BAD_CONTRAST;
 
     /* On the console either one-surface move advances both terminal
@@ -106,9 +108,11 @@ DEPTH_PLACEMENT_CODE static void depth_placement_check(const struct depth_placem
         for (unsigned single = 1; single <= 2; ++single)
             for (unsigned shared = 0; shared < DEPTH_PLACEMENTS; shared += 3) {
                 const struct trial *const a = &arms[single][depth].trial, *const b = &arms[shared][depth].trial;
-                if (contrast(elapsed(a->fetched, a->final_sp), elapsed(b->fetched, b->final_sp)).hi >= 0 ||
-                    contrast(elapsed(a->irq, a->final_sp), elapsed(b->irq, b->final_sp)).hi >= 0 ||
-                    a->cuts[CUTS - 1].current <= b->cuts[CUTS - 1].current)
+                if ((!accu_timing_at_most(
+                         contrast(elapsed(a->fetched, a->final_sp), elapsed(b->fetched, b->final_sp)).hi, (0) - 1) ||
+                     !accu_timing_at_most(contrast(elapsed(a->irq, a->final_sp), elapsed(b->irq, b->final_sp)).hi,
+                                          (0) - 1) ||
+                     !accu_timing_at_least(a->cuts[CUTS - 1].current, (b->cuts[CUTS - 1].current) + 1)))
                     report.failed |= DEPTH_BAD_PLACEMENT_CONTRAST;
             }
 }

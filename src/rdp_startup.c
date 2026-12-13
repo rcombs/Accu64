@@ -174,7 +174,7 @@ static void check_producer_time(struct startup_run *r)
     const struct startup_event *const e = r->event;
     const int32_t startup_lo = (int32_t)(e[NEW_START].previous - r->release_hi);
     const int32_t startup_hi = (int32_t)(r->start_read_hi - r->release_lo);
-    if (startup_lo < 1280 || startup_hi > 2048)
+    if ((!accu_timing_at_least(startup_lo, 1280) || !accu_timing_at_most(startup_hi, 2048)))
         r->failed |= PRODUCER_TIMING;
     uint32_t lower = e[NEW_START].previous, upper = r->start_read_hi;
     for (unsigned i = 0; i < RSP_STARTUP_OFFERS; ++i) {
@@ -183,7 +183,7 @@ static void check_producer_time(struct startup_run *r)
         const int32_t hi = (int32_t)(offer->sample.hi - lower);
         /* Joint reads can widen the aperture as the CPU poll's cache
          * placement changes. Reject a gap disjoint from the band. */
-        if (hi < 300 || lo > 1152)
+        if ((!accu_timing_at_least(hi, 300) || !accu_timing_at_most(lo, 1152)))
             r->failed |= PRODUCER_TIMING;
         lower = offer->previous;
         upper = offer->sample.hi;
@@ -336,10 +336,11 @@ static void startup_case(struct accu_result *result)
         if (r->start_read_hi) {
             int32_t lo, hi;
             failed |= check_start_time(r, dma, &lo, &hi);
+            accu_timing_overlaps(lo, hi, dma ? 1610 : 1536, dma ? 1700 : 1632);
         }
     }
     data_cache_hit_writeback(gfx_startup.trial, sizeof gfx_startup.trial);
-    accu_exact(result, failed, 0);
+    accu_exact_scored(result, failed, PRODUCER_TIMING | (PRODUCER_TIMING << 8) | (1u << 16) | (1u << 17));
 }
 
 void accu_rdp_startup_emit(unsigned id, struct text_chunk *chunk, rdp_text_line emit)

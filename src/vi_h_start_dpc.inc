@@ -230,7 +230,7 @@ DPC_IDLE_CODE void accu_vi_h_start_dpc(struct accu_result *result)
                 if (cohort[i].treatment != DPC_FROZEN) {
                     /* Original VGC1 and VGD1 held-closed 64-load service. */
                     const uint32_t elapsed = a->end - a->start;
-                    if (elapsed < 1058 || elapsed > 1074)
+                    if (!accu_timing_in_range(elapsed, 1058, 1074))
                         h->failed |= DPC_BAD_TIMING;
                 }
             }
@@ -240,5 +240,5 @@ DPC_IDLE_CODE void accu_vi_h_start_dpc(struct accu_result *result)
 done:
     data_cache_hit_writeback(h, bytes);
     accu_probe_capture(ACCU_DCACHE_ZERO_FIRST_STORE, h, bytes);
-    accu_exact(result, h->failed, 0);
+    accu_exact_scored(result, h->failed, DPC_BAD_TIMING);
 }

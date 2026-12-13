@@ -476,7 +476,7 @@ static bool valid_timing(unsigned work, unsigned layout)
             else if (i != CLEAR)
                 return false;
         }
-        if (count && !accu_probe_median_overlaps(deltas[i], count, band))
+        if ((count && !accu_score_median_overlaps(deltas[i], count, band)))
             return false;
     }
     return true;
@@ -595,6 +595,7 @@ export:
     report.ready = 1;
     data_cache_hit_writeback(&report, sizeof report);
     accu_probe_capture(PROBE_ID, &report, sizeof report);
+    unsigned timing_failed = 0;
     unsigned failed = report.setup;
     if (!failed) {
         for (unsigned p = 0; p < VISITS; ++p)
@@ -606,8 +607,7 @@ export:
         if (!failed)
             for (unsigned work = 0; work < WORKLOADS; ++work)
                 for (unsigned layout = 0; layout < LAYOUTS; ++layout)
-                    if (!valid_timing(work, layout))
-                        ++failed;
+                    timing_failed |= !valid_timing(work, layout);
         for (unsigned shape = 0; shape < 2; ++shape) {
             const struct trial *a = &report.trials[0][TEX_WIDE + shape][LINEAR][0];
             const struct trial *b = &report.trials[0][TEX_Z_WIDE + shape][LINEAR][0];
@@ -616,5 +616,5 @@ export:
                       a->old_z != b->old_z || a->next_z != b->next_z;
         }
     }
-    accu_exact(result, failed, 0);
+    accu_exact_scored(result, failed | (timing_failed ? 0x80000000u : 0), 0x80000000u);
 }

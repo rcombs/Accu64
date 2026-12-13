@@ -121,10 +121,10 @@ CREDIT_CODE static bool credit_run(struct credit_row *r)
         const uint32_t value = q->clock.reads[0].value;
         if (value != BG && value != r->settled_pixel)
             q->flags |= SLOT_BAD_PIXELS;
-        if (q->clock.offer.lo - q->clock.gate > 16 ||
-            q->clock.offer.hi - q->clock.offer.lo > 128 ||
-            q->clock.reads[0].lo - q->clock.gate - q->clock.age > 32 ||
-            q->clock.reads[0].hi - q->clock.reads[0].lo > 128)
+        if ((!accu_timing_at_most(q->clock.offer.lo - q->clock.gate, 16) ||
+             !accu_timing_at_most(q->clock.offer.hi - q->clock.offer.lo, 128) ||
+             !accu_timing_at_most(q->clock.reads[0].lo - q->clock.gate - q->clock.age, 32) ||
+             !accu_timing_at_most(q->clock.reads[0].hi - q->clock.reads[0].lo, 128)))
             q->flags |= SLOT_BAD_TIMING;
     } else {
         q->flags |= slot_check(q);
@@ -246,5 +246,5 @@ export:
     enable_interrupts();
     data_cache_hit_writeback(&credit_report, sizeof credit_report);
     accu_probe_capture(PROBE_ID, &credit_report, sizeof credit_report);
-    accu_exact(result, credit_report.flags, 0);
+    accu_exact_scored(result, credit_report.flags, SLOT_BAD_TIMING);
 }

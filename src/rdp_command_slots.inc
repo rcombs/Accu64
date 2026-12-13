@@ -178,13 +178,15 @@ SLOT_CODE static unsigned slot_check(const struct slot_row *r)
 {
     const struct slot_clock *const s = &r->clock;
     const struct r0e_word *const first = &s->reads[0];
-    if (s->offer.lo - s->gate > 16 || s->offer.hi - s->offer.lo > 128 ||
-        (s->extension && (s->extend.lo - s->gate - s->extension_age > 64 ||
-                          s->extend.hi - s->extend.lo > 128)) ||
-        !first->hi)
+    if (!first->hi)
+        return SLOT_BAD_SETUP | SLOT_BAD_TIMING;
+    if ((!accu_timing_at_most(s->offer.lo - s->gate, 16) || !accu_timing_at_most(s->offer.hi - s->offer.lo, 128) ||
+         (s->extension && (!accu_timing_at_most(s->extend.lo - s->gate - s->extension_age, 64) ||
+                           !accu_timing_at_most(s->extend.hi - s->extend.lo, 128))) ||
+         !first->hi))
         return SLOT_BAD_TIMING;
-    if (s->observer <= SLOT_PIXEL &&
-        (first->lo - s->gate - s->age > 32 || first->hi - first->lo > 128))
+    if ((s->observer <= SLOT_PIXEL &&
+         (!accu_timing_at_most(first->lo - s->gate - s->age, 32) || !accu_timing_at_most(first->hi - first->lo, 128))))
         return SLOT_BAD_TIMING;
     if (s->observer == SLOT_TUPLE) {
         const uint32_t accepted = s->reads[2].value;

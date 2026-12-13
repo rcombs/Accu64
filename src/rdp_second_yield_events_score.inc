@@ -83,7 +83,7 @@ __attribute__((cold, noinline)) static void check_second_yield_report(void)
         if (!check_event_sp(r, second_yield))
             r->errors |= BAD_SP;
         if (!check_event_slots(r, &row->scheduler, second_yield))
-            r->errors |= BAD_TIME;
+            r->errors |= BAD_TIME | BAD_SETUP;
         if (!check_offer_ledger(r))
             r->errors |= BAD_OFFERS;
         if (!check_dp_completion(r))

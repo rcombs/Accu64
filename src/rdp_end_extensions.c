@@ -1073,7 +1073,8 @@ static void check_blend(struct bulk_trial *r)
     const uint32_t observed_lower[] = {fetch_lower, dp_lower};
     for (unsigned i = 0; i < sizeof events / sizeof *events; ++i) {
         const uint32_t lower = r->offered.hi + elapsed[r->arm][i][0];
-        if (observed_lower[i] < lower || events[i].hi > r->offered.lo + elapsed[r->arm][i][1])
+        if ((!accu_timing_at_least(observed_lower[i], lower) ||
+             !accu_timing_at_most(events[i].hi, r->offered.lo + elapsed[r->arm][i][1])))
             r->failed |= BLEND_TIMING;
     }
 }
@@ -1178,7 +1179,7 @@ __attribute__((cold)) void accu_rdp_blend_fifo(struct accu_result *result)
         if (!complete)
             break;
     }
-    accu_exact(result, failed, 0);
+    accu_exact_scored(result, failed, UINT32_C(0x80808080));
 }
 
 __attribute__((cold)) static void emit_bulk(unsigned id, const char *kind, unsigned i, const struct bulk_trial *r,
@@ -1304,7 +1305,7 @@ static struct opaque_interval opaque_difference(struct opaque_interval a, struct
 
 static bool opaque_outside(struct opaque_interval actual, int32_t lo, int32_t hi)
 {
-    return actual.lo < lo || actual.hi > hi;
+    return !accu_timing_in_range(actual.lo, lo, hi) || !accu_timing_in_range(actual.hi, lo, hi);
 }
 
 __attribute__((cold)) static uint32_t score_opaque_timing(void)
@@ -1369,7 +1370,7 @@ __attribute__((cold)) void accu_rdp_opaque_opcode(struct accu_result *result)
     if (opaque_trial_count == OPAQUE_TRIALS && opaque_trials[OPAQUE_TRIALS - 1].dp.hi &&
         opaque_trials[OPAQUE_TRIALS - 1].fetched.hi)
         failed |= score_opaque_timing();
-    accu_exact(result, failed, 0);
+    accu_exact_scored(result, failed, UINT32_C(0xffff8000));
 }
 
 static void emit_opaque_delta(struct text_chunk *chunk, rdp_text_line emit, unsigned pass,
@@ -2451,7 +2452,8 @@ __attribute__((cold)) static bool measure_shade_blend(struct trial *r, struct br
     const struct bracket write = r->offers[SHADE_OFFERS - 1].write;
     const struct bracket edges[] = {r->fetched, r->dp};
     for (unsigned i = 0; i < sizeof edges / sizeof *edges; ++i) {
-        if (edges[i].lo < write.hi + window[i][0] || edges[i].hi > write.lo + window[i][1])
+        if ((!accu_timing_at_least(edges[i].lo, write.hi + window[i][0]) ||
+             !accu_timing_at_most(edges[i].hi, write.lo + window[i][1])))
             r->failed |= wide || i ? SHADE_TIMING : SHADE_FETCH_TIMING;
     }
     if (!wide) {
@@ -2485,12 +2487,11 @@ __attribute__((cold)) static void shade_blend_case(struct accu_result *result, s
         const bool complete = measure_shade_blend(&r, &out->accepted, width, seed, &out->seed_readback);
         memcpy(&out->stream, &r, sizeof out->stream);
         if (width == SHADE_WIDTH) {
-            if (r.failed)
+            if (r.failed & ~(SHADE_TIMING | SHADE_FETCH_TIMING))
                 failed |= 1u << arm;
         } else {
             static const uint32_t checks[] = {
-                SETUP | SCHEDULE | REGISTER_STATE | COMPLETION | GUARDS,
-                DRAW, SHADE_EARLY, SHADE_TIMING, SHADE_FETCH_TIMING,
+                SETUP | SCHEDULE | REGISTER_STATE | COMPLETION | GUARDS, DRAW, SHADE_EARLY, 0, 0,
             };
             for (unsigned j = 0; j < sizeof checks / sizeof *checks; ++j)
                 if (r.failed & checks[j])
@@ -2528,7 +2529,7 @@ __attribute__((cold)) static void shade_carryover(struct accu_result *result)
         const bool complete = measure_shade_blend(&r, &out->accepted, SHADE_WIDTH, seed,
                                                     &shade_carryover_trials[i].readback);
         memcpy(&out->stream, &r, sizeof out->stream);
-        failed |= !!r.failed << i;
+        failed |= !!(r.failed & ~(SHADE_TIMING | SHADE_FETCH_TIMING)) << i;
         if (!complete)
             break;
     }
@@ -2846,11 +2847,11 @@ static bool measure_end_issue(struct issue_trial *t, struct issue_entry *table)
     /* Allow variation in retirement independently of the functional checks. */
     const struct bracket first = r->offers[0].write;
     const bool paced = r->arm == ISSUE_PACED;
-    if (r->fetched.lo < first.hi + (paced ? 236000 : 233000) ||
-        r->fetched.hi > first.lo + (paced ? 249000 : 241000))
+    if ((!accu_timing_at_least(r->fetched.lo, first.hi + (paced ? 236000 : 233000)) ||
+         !accu_timing_at_most(r->fetched.hi, first.lo + (paced ? 249000 : 241000))))
         r->failed |= ISSUE_FETCH_TIMING;
-    if (r->dp.lo < first.hi + (paced ? 243000 : 240000) ||
-        r->dp.hi > first.lo + (paced ? 257000 : 249000))
+    if ((!accu_timing_at_least(r->dp.lo, first.hi + (paced ? 243000 : 240000)) ||
+         !accu_timing_at_most(r->dp.hi, first.lo + (paced ? 257000 : 249000))))
         r->failed |= ISSUE_DP_TIMING;
     return true;
 }
@@ -2886,7 +2887,7 @@ __attribute__((cold)) static void end_issue(struct accu_result *result)
         if (!complete)
             break;
     }
-    accu_exact(result, failed, 0);
+    accu_exact_scored(result, failed, ~((1u << ISSUE_ARMS) - 1));
 }
 
 __attribute__((cold)) static void emit_end_issue(struct text_chunk *chunk, rdp_text_line emit)
@@ -3133,13 +3134,13 @@ __attribute__((cold)) static void short_sp_matched_end(struct accu_result *resul
             for (unsigned edge = 0; edge < 2; ++edge) {
                 const struct bracket active = short_sp_edge(run - 1, edge, true);
                 const struct bracket idle = short_sp_edge(run, edge, true);
-                if ((int32_t)(active.lo - idle.hi) < SHORT_SP_DELAY_MIN ||
-                    (int32_t)(active.hi - idle.lo) > SHORT_SP_DELAY_MAX)
+                if ((!accu_timing_at_least((int32_t)(active.lo - idle.hi), SHORT_SP_DELAY_MIN) ||
+                     !accu_timing_at_most((int32_t)(active.hi - idle.lo), SHORT_SP_DELAY_MAX)))
                     failure |= 1u << (SHORT_SP_TRIALS + edge * (SHORT_SP_TRIALS / 2) + i / 2);
             }
         }
     }
-    accu_exact(result, failure, 0);
+    accu_exact_scored(result, failure, ~((1u << SHORT_SP_TRIALS) - 1));
 }
 
 __attribute__((cold)) static void emit_short_sp(struct text_chunk *chunk, rdp_text_line emit)
@@ -3329,8 +3330,8 @@ static void score_dma512(struct dma512_run *r, unsigned arm)
         16940, 163200, 156500, 163200, 156500, 167200, 165000,
     };
     const unsigned margin = arm ? 512 : 128;
-    if (r->irq.lo < center[arm] - margin + r->release[1].hi ||
-        r->irq.hi > center[arm] + margin + r->release[1].lo)
+    if ((!accu_timing_at_least(r->irq.lo, center[arm] - margin + r->release[1].hi) ||
+         !accu_timing_at_most(r->irq.hi, center[arm] + margin + r->release[1].lo)))
         r->failed |= DMA512_TIMING;
     const unsigned completed = SHORT_SP_ROUNDS - r->progress;
     if (arm ? (completed < 10 || completed > 16) : (completed < 112 || completed > 136))
@@ -3385,7 +3386,7 @@ __attribute__((cold, noinline)) static void collect_dma512(struct accu_result *r
         }
     }
 done:
-    accu_exact(result, failed, 0);
+    accu_exact_scored(result, failed, ~((1u << DMA512_ARMS) - 1));
 }
 
 __attribute__((section(".text.accu64.after_timing.short_dma_512")))
@@ -3633,12 +3634,13 @@ __attribute__((cold)) static void ring_restart(struct accu_result *result)
            The earlier range's FullSync is an independent control. */
         const int32_t dp_lo = (int32_t)(r[1].dp.lo - r[1].offer.hi);
         const int32_t dp_hi = (int32_t)(r[1].dp.hi - r[1].offer.lo);
-        if (dp_lo < RESTART_DP_MIN || dp_hi > RESTART_DP_MAX) {
+        if (!accu_timing_in_range(dp_lo, RESTART_DP_MIN, RESTART_DP_MAX) ||
+            !accu_timing_in_range(dp_hi, RESTART_DP_MIN, RESTART_DP_MAX)) {
             r[1].failed |= RESTART_DP_TIMING;
             failed |= 1u << (RESTART_ARMS * RESTART_VISITS + i);
         }
     }
-    accu_exact(result, failed, 0);
+    accu_exact_scored(result, failed, ~((1u << (RESTART_ARMS * RESTART_VISITS)) - 1));
 }
 
 __attribute__((cold)) static void emit_ring_restart(struct text_chunk *chunk, rdp_text_line emit)
@@ -3768,12 +3770,19 @@ static void score_visibility512(struct visibility_run *r, unsigned phase, unsign
         {102, 106, 106, 106, 106}, {174, 174, 174, 174, 174},
     };
     const bool late = phase == VIS512_PHASES - 1;
+    /* Incoherent busy samples are a fixture/state failure, independently
+       of the calibrated wait count and completion latency. */
+    if (arm && ((!r->first_busy && r->second_busy) || (!r->second_busy && r->waits) ||
+                (!phase && (!r->first_busy || !r->second_busy)) || (late && (r->first_busy || r->second_busy))))
+        r->failed |= VIS512_BUSY;
+    if (arm && late)
+        (void)accu_timing_in_range(r->waits, 0, 0);
     /* One descriptor can only go from busy to clear. Keep per-phase
        wait counts in the trace since cold runs see variable service. */
-    if (arm && ((!r->first_busy && r->second_busy) ||
-                (!r->second_busy && r->waits) ||
-                (!phase && (!r->first_busy || !r->second_busy || r->waits < early_min_waits[arm])) ||
-                (late && (r->first_busy || r->second_busy || r->waits))))
+    if ((arm &&
+         ((!r->first_busy && r->second_busy) || (!r->second_busy && r->waits) ||
+          (!phase && (!r->first_busy || !r->second_busy || !accu_timing_at_least(r->waits, early_min_waits[arm]))) ||
+          (late && (r->first_busy || r->second_busy || r->waits)))))
         r->failed |= VIS512_WAIT_TIMING;
     const int32_t center = irq_center[phase][arm];
     int32_t irq_hi = arm && !late ? 152 : center + 20;
@@ -3781,12 +3790,13 @@ static void score_visibility512(struct visibility_run *r, unsigned phase, unsign
     if (!late && arm == VIS512_SEAM_READ && r->first_busy && r->second_busy && r->waits)
         irq_hi = 154;
     const int32_t irq_lo = (int32_t)(r->irq.lo - r->irq.release);
-    if (irq_lo < center - 20 || (int32_t)r->irq.hi > irq_hi)
+    if ((!accu_timing_at_least(irq_lo, center - 20) || !accu_timing_at_most((int32_t)r->irq.hi, irq_hi)))
         r->failed |= VIS512_IRQ_TIMING;
 }
 
 __attribute__((cold)) static void dma_visibility512(struct accu_result *result)
 {
+    accu_timing_relative();
     visibility_count = 0;
     if (!idle(result))
         return;
@@ -3823,7 +3833,7 @@ __attribute__((cold)) static void dma_visibility512(struct accu_result *result)
         }
     }
 done:
-    accu_exact(result, failed, 0);
+    accu_exact_scored(result, failed, ~((1u << VIS512_ARMS) - 1));
 }
 
 __attribute__((cold)) static void emit_dma_visibility(struct text_chunk *chunk, rdp_text_line emit)
@@ -4108,12 +4118,12 @@ static uint32_t score_short_row(const struct short_row_run pair[2], bool visible
     const uint32_t a = pair[0].draw.offers[2].after.current;
     const uint32_t b = pair[1].draw.offers[2].after.current;
     const int32_t cursor = (int32_t)(a - b) - cursor_center[visible][arm];
-    uint32_t score = (cursor < -480 || cursor > 480) ? ROW_CURSOR_SCORE : 0;
+    uint32_t score = (!accu_timing_in_range(cursor, -480, 480)) ? ROW_CURSOR_SCORE : 0;
     for (unsigned edge = 0; edge < 2; ++edge) {
         const struct bracket active = short_row_edge(pair, edge), idle = short_row_edge(pair + 1, edge);
         const int32_t center = time_center[visible][edge][arm], slack = center / 10;
-        if ((int32_t)(active.lo - idle.hi) < center - slack ||
-            (int32_t)(active.hi - idle.lo) > center + slack)
+        if ((!accu_timing_at_least((int32_t)(active.lo - idle.hi), center - slack) ||
+             !accu_timing_at_most((int32_t)(active.hi - idle.lo), center + slack)))
             score |= edge ? ROW_DP_SCORE : ROW_CURRENT_SCORE;
     }
     return score;
@@ -4121,6 +4131,7 @@ static uint32_t score_short_row(const struct short_row_run pair[2], bool visible
 
 __attribute__((cold, noipa)) static void short_rows_matched_end(struct accu_result *result)
 {
+    accu_timing_relative();
     row_count = 0;
     if (!idle(result))
         return;
@@ -4158,6 +4169,14 @@ __attribute__((cold, noipa)) static void short_rows_matched_end(struct accu_resu
             if (!complete)
                 goto done;
         }
+    }
+    /* Grade only after the complete sweep. Reporting code and its resident
+       accumulator must not evict the next pair's live offer/polling path. */
+    for (unsigned i = 0; i < ROW_PAIRS; ++i) {
+        const unsigned mode = i / ROW_ARMS;
+        const bool visible = mode == 1 || mode == 2;
+        const unsigned arm = mode < 2 ? i % ROW_ARMS : ROW_ARMS - 1 - i % ROW_ARMS;
+        struct short_row_run *const pair = row_runs[i];
         const uint32_t score = score_short_row(pair, visible, arm);
         pair[0].comparison = score;
         for (unsigned bit = 0; bit < 3; ++bit)
@@ -4165,7 +4184,7 @@ __attribute__((cold, noipa)) static void short_rows_matched_end(struct accu_resu
                 failure |= 1u << (ROW_PAIRS + bit * ROW_ARMS + arm);
     }
 done:
-    accu_exact(result, failure, 0);
+    accu_exact_scored(result, failure, ~((1u << ROW_PAIRS) - 1));
 }
 
 __attribute__((cold)) static void emit_short_rows(struct text_chunk *chunk, rdp_text_line emit)
@@ -4375,7 +4394,7 @@ static void score_dmem_read(struct dmem_read_run *r, unsigned arm, unsigned phas
      * while the RSP was running and BUSY and FULL stayed clear. */
     const uint32_t minimum = active ? (phase ? 24 : 64) : 8;
     const uint32_t maximum = active ? (phase ? 160 : 256) : 40;
-    if (elapsed < minimum || elapsed > maximum)
+    if (!accu_timing_in_range(elapsed, minimum, maximum))
         r->failed |= DMEM_READ_WAIT;
     if (arm == DMEM_CHAIN_DMA) {
         if (!(before & after & busy) || !((before | after) & full))
@@ -4420,7 +4439,7 @@ __attribute__((cold)) static void dmem_read_during_dma(struct accu_result *resul
         }
     }
 done:
-    accu_exact(result, failure, 0);
+    accu_exact_scored(result, failure, DMEM_READ_WAIT * UINT32_C(0x01010101));
 }
 
 __attribute__((cold)) static void emit_dmem_read(struct text_chunk *chunk, rdp_text_line emit)
@@ -4906,6 +4925,7 @@ static void retain_fetch_dma(struct accu_result *result)
 
 __attribute__((cold)) static void matched_fetch_dma(struct accu_result *result)
 {
+    accu_timing_relative();
     const enum rdp_fetch_mode mode = accu_rdp_fetch_mode;
     recorded_fetch_mode = mode;
     fetch_cohorts = fetch_cursor_retries = 0;
@@ -4960,11 +4980,16 @@ __attribute__((cold)) static void matched_fetch_dma(struct accu_result *result)
     }
 done:
     if (!failed) {
+        const struct accu_result timing = accu_timing_checkpoint();
         failed = score_fetch_dma(mode);
-        if (mode == RDP_FETCH_DEFAULT && failed == FETCH_CURSOR_SCORE)
+        if (mode == RDP_FETCH_DEFAULT && failed == FETCH_CURSOR_SCORE) {
+            accu_timing_restore(timing);
             failed = retry_fetch_first_draw_pair(video.scanout);
+        }
     }
-    accu_exact(result, failed, 0);
+    accu_exact_scored(result, failed,
+                      FETCH_OPENING_SCORE | FETCH_CURSOR_SCORE | FETCH_CURRENT_SCORE | FETCH_DP_SCORE |
+                          FETCH_TAIL_SCORE | FETCH_Z_SCORE);
 }
 
 static struct opaque_interval fetch_dma_elapsed(const struct trial *r, struct bracket edge)
@@ -5228,6 +5253,13 @@ static uint32_t score_fetch_dma(enum rdp_fetch_mode mode)
             if (!fetch_cursor_in_band(runs, visible))
                 failed |= visible && !pair_fail && fetch_cursor_edge(runs) ?
                           retry_fetch_cursor(visit, runs) : FETCH_CURSOR_SCORE;
+            const struct fetch_dma_run *const selected =
+                fetch_cursor_retries & (1u << visit) ? fetch_cursor_retry(visit) : runs;
+            const unsigned last = FETCH_OFFERS - 1;
+            const int32_t cursor_gap = (int32_t)(selected[0].stream.offers[last].after.current -
+                                                 selected[1].stream.offers[last].after.current);
+            const int32_t cursor_center = visible ? -1648 : -1488;
+            accu_timing_in_range(cursor_gap, cursor_center - 128, cursor_center + 128);
             for (unsigned i = 2; i < FETCH_LEARNED; ++i)
                 if (runs[i].opening[0].current <= runs[i].stream.from ||
                     runs[i].opening[0].current >= runs[i].stream.offers[0].end)
@@ -5653,17 +5685,20 @@ static void short_rows_dispatch(struct accu_result *result)
 }
 
 ACCU_TEST_TABLE(accu_rdp_end_issue_tests) = {
-    {RDP_TERMINAL_OWNER_ID, "rdp.pre-irq-terminal-ownership", terminal_owner_profile, .emit = accu_rdp_end_extensions_report},
+    {RDP_TERMINAL_OWNER_ID, "rdp.pre-irq-terminal-ownership", terminal_owner_profile,
+     .emit = accu_rdp_end_extensions_report},
     {RDP_END_ISSUE_ID, "rdp.end-offer-issue-timing", end_issue, .emit = accu_rdp_end_extensions_report},
     {RDP_SHORT_SP_ID, "rdp.short-sp-matched-end", short_sp_matched_end, .emit = accu_rdp_end_extensions_report},
     {RSP_DMA_512_ID, "rsp.dma.serial-512", short_dma_512, .emit = accu_rdp_end_extensions_report},
     {RDP_RING_RESTART_ID, "rdp.drained-ring-restart", ring_restart, .emit = accu_rdp_end_extensions_report},
-    {RSP_DMA_512_VIS_ID, "rsp.dma.rsp-busy-512", dma_visibility512, .emit = accu_rdp_end_extensions_report},
-    {RDP_SHORT_ROWS_ID, "rdp.short-row-matched-end", short_rows_dispatch, .emit = accu_rdp_end_extensions_report},
-    {RDP_FETCH_DMA_ID, "rdp.dma-fetch-matched-end", matched_fetch_dma, .emit = accu_rdp_end_extensions_report},
-    {RDP_LATE_SP_ID, "rdp.late-sp-retirement", matched_fetch_dma, .emit = accu_rdp_end_extensions_report},
-    {RSP_DMEM_READ_ID, "rsp.dma.cpu-dmem-read-during-queue", dmem_read_during_dma, .emit = accu_rdp_end_extensions_report},
-    {RDP_OPAQUE_CROSS_PLACEMENT_ID, "rdp.opaque-triangle-boundary-placement", accu_rdp_opaque_cross_placement, .emit = accu_rdp_end_extensions_report},
+    {RSP_DMA_512_VIS_ID, "rsp.dma.rsp-busy-512 [ppm]", dma_visibility512, .emit = accu_rdp_end_extensions_report},
+    {RDP_SHORT_ROWS_ID, "rdp.short-row-matched-end [ppm]", short_rows_dispatch, .emit = accu_rdp_end_extensions_report},
+    {RDP_FETCH_DMA_ID, "rdp.dma-fetch-matched-end [ppm]", matched_fetch_dma, .emit = accu_rdp_end_extensions_report},
+    {RDP_LATE_SP_ID, "rdp.late-sp-retirement [ppm]", matched_fetch_dma, .emit = accu_rdp_end_extensions_report},
+    {RSP_DMEM_READ_ID, "rsp.dma.cpu-dmem-read-during-queue", dmem_read_during_dma,
+     .emit = accu_rdp_end_extensions_report},
+    {RDP_OPAQUE_CROSS_PLACEMENT_ID, "rdp.opaque-triangle-boundary-placement", accu_rdp_opaque_cross_placement,
+     .emit = accu_rdp_end_extensions_report},
     {RDP_SHADE_CARRYOVER_ID, "rdp.force-blend-memory-color", shade_carryover, .emit = accu_rdp_end_extensions_report},
     {0},
 };

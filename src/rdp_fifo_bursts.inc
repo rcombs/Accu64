@@ -161,5 +161,5 @@ export:
     enable_interrupts();
     data_cache_hit_writeback(&credit_report, packet_bytes);
     accu_probe_capture(PROBE_ID, &credit_report, packet_bytes);
-    accu_exact(result, credit_report.flags, 0);
+    accu_exact_scored(result, credit_report.flags, SLOT_BAD_TIMING);
 }

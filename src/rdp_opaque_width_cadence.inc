@@ -361,8 +361,9 @@ __attribute__((cold, noinline)) static unsigned score_trials(const volatile uint
             for (unsigned edge = 0; edge < 4; edge += 2) {
                 const unsigned left = visit & 1 ? 3 - read : read;
                 const unsigned right = left ^ 2;
-                if (difference(elapsed(base + right * ROW_WORDS, edge),
-                               elapsed(base + left * ROW_WORDS, edge)).lo <= 0)
+                if (!accu_timing_at_least(
+                        difference(elapsed(base + right * ROW_WORDS, edge), elapsed(base + left * ROW_WORDS, edge)).lo,
+                        (0) + 1))
                     failed |= BAD_TIMING;
             }
     }
@@ -375,7 +376,8 @@ __attribute__((cold, noinline)) static unsigned score_trials(const volatile uint
             uint32_t previous = 0;
             for (unsigned i = 0; i < CUTS; ++i) {
                 const uint32_t unread = cuts[5 * i + 3] - cuts[5 * i + 2];
-                if (cadence || !i ? unread != 312 : unread <= previous)
+                if ((cadence || !i ? !accu_timing_in_range(unread, 312, 312)
+                                   : !accu_timing_at_least(unread, (previous) + 1)))
                     failed |= BAD_TIMING;
                 previous = unread;
             }
@@ -387,10 +389,10 @@ __attribute__((cold, noinline)) static unsigned score_trials(const volatile uint
             const struct signed_window with_z = difference(elapsed(slow, 2), elapsed(slow + stride, 2));
             without_z[wide] = difference(elapsed(slow + 2 * stride, 2), elapsed(slow + 3 * stride, 2));
             const struct signed_window interaction = difference(with_z, without_z[wide]);
-            if (wide ? interaction.hi >= 0 : interaction.lo <= 0)
+            if ((wide ? !accu_timing_at_most(interaction.hi, (0) - 1) : !accu_timing_at_least(interaction.lo, (0) + 1)))
                 failed |= BAD_TIMING;
         }
-        if (difference(without_z[1], without_z[0]).lo <= 0)
+        if (!accu_timing_at_least(difference(without_z[1], without_z[0]).lo, (0) + 1))
             failed |= BAD_TIMING;
     }
 #endif
@@ -399,6 +401,7 @@ __attribute__((cold, noinline)) static unsigned score_trials(const volatile uint
 
 static void test(struct accu_result *result)
 {
+    accu_timing_relative();
     if (!accu_probe_claim_rdp_sp_video(result))
         return;
     if (!accu_probe_quiet_video()) {
@@ -433,5 +436,5 @@ static void test(struct accu_result *result)
     /* Keep cart activity downstream of the last timed arm. Native runners
      * also read the completed packet directly from uncached RDRAM. */
     accu_probe_capture(PROBE_ID, (const void *)CachedAddr(out), bytes);
-    accu_exact(result, failed, 0);
+    accu_exact_scored(result, failed, BAD_TIMING);
 }

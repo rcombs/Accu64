@@ -93,7 +93,7 @@ static void check_cadence(struct trial *r)
     if (!s->polls || s->first < c->first || s->first > c->first + 32 ||
         s->lo < c->first + c->period * (s->polls - 1) ||
         s->lo > c->first + c->period * (s->polls - 1) + 32)
-        r->errors |= BAD_TIME;
+        r->errors |= BAD_TIME | BAD_SETUP;
     if (!s->cursor_negative || !s->cursor_positive || s->cursor_positive < s->cursor_negative ||
         raw.hi < s->cursor_negative || s->current != r->want[3])
         r->errors |= BAD_PUBLICATION;

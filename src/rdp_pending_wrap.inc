@@ -542,13 +542,14 @@ static bool valid_timing(const struct trial *r, const struct signed_window bands
     for (unsigned i = 0; i < EVENTS; ++i) {
         const struct event *e = &r->event[i];
         edge[i] = (struct bracket){e->last.count.lo, e->first.count.hi};
-        if (e->last.count.lo > e->last.count.hi || e->last.count.hi > e->first.count.lo ||
-            e->first.count.hi - e->first.count.lo >= RPW_STEP)
+        if ((!accu_timing_at_most(e->last.count.lo, e->last.count.hi) ||
+             !accu_timing_at_most(e->last.count.hi, e->first.count.lo) ||
+             !accu_timing_at_most(e->first.count.hi - e->first.count.lo, (RPW_STEP)-1)))
             return false;
         /* A scored edge must be bracketed by the observer. The last
            negative and first positive can straddle one recording pause. */
-        if (bands[i].hi && (edge[i].lo < r->state[OPEN].count.lo ||
-                            edge[i].hi - edge[i].lo >= RPW_RECORD_PAUSE + 3 * RPW_STEP))
+        if ((bands[i].hi && (!accu_timing_at_least(edge[i].lo, r->state[OPEN].count.lo) ||
+                             !accu_timing_at_most(edge[i].hi - edge[i].lo, (RPW_RECORD_PAUSE + 3 * RPW_STEP) - 1))))
             return false;
         observed[i] = difference(edge[i], r->writes[W_THAW].count);
     }
@@ -556,7 +557,8 @@ static bool valid_timing(const struct trial *r, const struct signed_window bands
     observed[EVENTS + 1] = difference(edge[IRQ], edge[FETCHED]);
     for (unsigned i = 0; i < EVENTS + 2; ++i) {
         const struct signed_window band = bands[i];
-        if (band.hi && (observed[i].hi < band.lo || observed[i].lo > band.hi))
+        if ((band.hi &&
+             (!accu_timing_at_least(observed[i].hi, band.lo) || !accu_timing_at_most(observed[i].lo, band.hi))))
             return false;
     }
     return true;
@@ -870,17 +872,20 @@ static void test(struct accu_result *result, bool late)
     }
     data_cache_hit_writeback(&packet, bytes);
     accu_probe_capture(late ? ACCU_RDP_PENDING_WRAP_LATE : ACCU_RDP_PENDING_WRAP, &packet, bytes);
+    unsigned timing_failed = 0;
     unsigned failed = report.setup;
     if (!failed) {
         for (unsigned p = 0; p < VISITS; ++p)
             for (unsigned mode = 0; mode < MODES; ++mode) {
                 const struct trial *r = &report.trial[p][mode];
                 if (!valid_trial(r, &report.poll[p][mode], first_poll(late, mode, p), layout) ||
-                    !valid_timing(r, layout ? (const struct signed_window[EVENTS + 2]){0}
-                                           : reference[late][mode]) ||
                     (layout && !valid_layout_edges(r)))
                     ++failed;
+                else
+                    timing_failed |=
+                        !valid_timing(r, layout ? (const struct signed_window[EVENTS + 2]){0} : reference[late][mode]);
             }
     }
-    accu_exact(result, failed + (layout ? packet.layout.errors : 0), 0);
+    accu_exact_scored(result, (failed + (layout ? packet.layout.errors : 0)) | (timing_failed ? 0x80000000u : 0),
+                      0x80000000u);
 }

@@ -3,6 +3,6 @@
 #include "rdp_opaque_width_cadence.inc"
 
 ACCU_TEST_TABLE(accu_rdp_opaque_width_alignment_tests) = {
-    ACCU_ON_DEMAND(ACCU_RDP_OPAQUE_WORD_ALIGNMENT, "rdp.opaque-word-alignment", test),
+    ACCU_ON_DEMAND(ACCU_RDP_OPAQUE_WORD_ALIGNMENT, "rdp.opaque-word-alignment [ppm]", test),
     {0},
 };

@@ -240,6 +240,10 @@ static bool measure(struct triangle_visibility_trial *r)
         /* Score whole brackets outside the transition measured on the calibration ROM. */
         static const uint32_t clear_max[] = {96, 224};
         static const uint32_t visible_min[] = {192, 320};
+        if (r->color == OLD_COLOR)
+            accu_timing_at_least(r->read.hi - r->initial.lo, clear_max[r->lane] + 1);
+        else if (r->color == GREY)
+            accu_timing_at_most(r->read.lo - r->initial.hi, visible_min[r->lane] - 1);
         if (r->read.hi - r->initial.lo <= clear_max[r->lane] && r->color != GREY)
             r->failed |= EARLY_PUBLICATION;
         if (r->read.lo - r->initial.hi >= visible_min[r->lane] && r->color != OLD_COLOR)
@@ -297,7 +301,7 @@ __attribute__((cold)) void accu_rdp_triangle_visibility(struct accu_result *resu
         }
     }
 done:
-    accu_exact(result, failed, 0);
+    accu_exact_scored(result, failed, EARLY_PUBLICATION | LATE_PUBLICATION);
 }
 
 __attribute__((cold)) void accu_rdp_triangle_visibility_emit(unsigned id, struct text_chunk *chunk, rdp_text_line emit)

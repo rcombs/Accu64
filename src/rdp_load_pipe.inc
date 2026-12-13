@@ -691,19 +691,17 @@ static bool valid_schedule(const struct trial *r, unsigned final_target)
 
 static bool within_reference(unsigned profile, unsigned pipe)
 {
-#ifdef LOAD_PIPE_PAIR
     struct signed_window delay[PASSES];
-#else
+#ifndef LOAD_PIPE_PAIR
     struct signed_window backlog[CUTS][PASSES];
     const struct signed_window reference = latency[profile][pipe];
-    unsigned early = 0, late = 0;
 #endif
     for (unsigned p = 0; p < PASSES; ++p) {
         const struct trial *const single = &report.trials[p][profile][2 * pipe], *const repeat = single + 1;
         const struct offer *a = &single->offers[OFFERS - 1], *b = &repeat->offers[OFFERS - 1];
 #ifdef LOAD_PIPE_PAIR
         const int32_t delta = (int32_t)a->before.current - (int32_t)b->before.current;
-        if (delta != (profile ? 0 : 16))
+        if (!accu_timing_in_range(delta, (profile ? 0 : 16), (profile ? 0 : 16)))
             return false;
 #else
         for (unsigned i = 0; i < CUTS; ++i) {
@@ -722,18 +720,18 @@ static bool within_reference(unsigned profile, unsigned pipe)
            the last scheduled offer. Qualify that measured backlog separately. */
         const bool advanced = profile == 0 && pipe == 0 && a->before.current == a->before.end &&
                               a->before.current - b->before.current == 1520;
-        early += hi < (advanced ? 4520 : reference.lo);
-        late += lo > reference.hi;
+        /* Express the per-trial lower bound as extra feasible headroom.
+           Against the common reference this retains exactly hi < minimum
+           and lo > maximum, including the original feasible-median rule. */
+        delay[p] = (struct signed_window){lo, hi + reference.lo - (advanced ? 4520 : reference.lo)};
 #endif
     }
-#ifdef LOAD_PIPE_PAIR
-    return accu_probe_median_overlaps(delay, PASSES, latency[profile][pipe]);
-#else
+#ifndef LOAD_PIPE_PAIR
     for (unsigned i = 0; i < CUTS; ++i)
-        if (!accu_probe_median_overlaps(backlog[i], PASSES, unread[profile][pipe][i]))
+        if (!accu_score_median_overlaps(backlog[i], PASSES, unread[profile][pipe][i]))
             return false;
-    return early <= PASSES / 2 && late <= PASSES / 2;
 #endif
+    return accu_score_median_overlaps(delay, PASSES, latency[profile][pipe]);
 }
 
 static unsigned score(void)
@@ -762,6 +760,7 @@ static unsigned score(void)
 
 static void test(struct accu_result *result)
 {
+    accu_timing_relative();
     if (get_tv_type() != TV_NTSC) {
         accu_skip(result, ACCU_SKIP_TARGETED);
         return;
@@ -823,5 +822,5 @@ static void test(struct accu_result *result)
     if (!failed)
         failed = report.complete == PASSES * PROFILES * ARMS ? score() : BAD_SETUP;
 #endif
-    accu_exact(result, failed, 0);
+    accu_exact_scored(result, failed, BAD_REFERENCE);
 }

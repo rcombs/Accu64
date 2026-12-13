@@ -316,7 +316,7 @@ VDT_CODE static bool vdt_event_contrast(const struct vdt_plan *a, const struct v
     const int32_t b_first = (b->last.hi ? b->last.lo : b->pre.lo) - b->write_hi;
     const int32_t a_last = a->event.hi - a->write_lo;
     const int32_t b_last = b->event.hi - b->write_lo;
-    return b_first - a_last <= high && b_last - a_first >= low;
+    return accu_timing_overlaps(b_first - a_last, b_last - a_first, low, high);
 }
 
 VDT_CODE static void vdt_score(struct vdt_packet *p)
@@ -340,7 +340,7 @@ VDT_CODE static void vdt_score(struct vdt_packet *p)
         struct vdt_row *const disabled = &rows[VDT_LIVE_ARMS + VDT_TYPE_ZERO];
         const struct vdt_plan *const off = &disabled->plan;
         const int32_t ring_delta = (off->loads[3] - off->loads[0]) - (open->loads[3] - open->loads[0]);
-        if (ring_delta < -320 || ring_delta > -64)
+        if (!accu_timing_in_range(ring_delta, -320, -64))
             disabled->flags |= VDT_BAD_TIME;
         p->flags |= disabled->flags;
     }
@@ -403,7 +403,7 @@ VDT_CODE static void vi_transition_scope(struct accu_result *result)
 finished:
     data_cache_hit_writeback(p, VDT_BYTES);
     accu_probe_capture(ACCU_RDP_VI_WRAP, p, VDT_BYTES);
-    accu_exact(result, p->flags, 0);
+    accu_exact_scored(result, p->flags, VDT_BAD_TIME);
 }
 
 #include "rdp_vi_remaining.inc"

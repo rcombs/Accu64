@@ -279,10 +279,11 @@ __attribute__((cold)) void accu_rdp_opaque_triangle(struct accu_result *result)
         const unsigned geometry = (arm & 2) != 0;
         const bool complete = trial(r, &upper, geometry ? 16 : 4, arm & 1, 0);
         if (complete) {
-            if (r->current_at_end.lo < current_limits[geometry].lo ||
-                r->current_at_end.hi > current_limits[geometry].hi)
+            if (!accu_timing_in_range(r->current_at_end.lo, current_limits[geometry].lo, current_limits[geometry].hi) ||
+                !accu_timing_in_range(r->current_at_end.hi, current_limits[geometry].lo, current_limits[geometry].hi))
                 r->failed |= BAD_CURRENT;
-            if (r->raw_dp.lo < dp_limits[geometry].lo || r->raw_dp.hi > dp_limits[geometry].hi)
+            if (!accu_timing_in_range(r->raw_dp.lo, dp_limits[geometry].lo, dp_limits[geometry].hi) ||
+                !accu_timing_in_range(r->raw_dp.hi, dp_limits[geometry].lo, dp_limits[geometry].hi))
                 r->failed |= BAD_IRQ_TIME;
         }
         failure |= r->failed << (arm & 2 ? 4 : 0);
@@ -291,7 +292,7 @@ __attribute__((cold)) void accu_rdp_opaque_triangle(struct accu_result *result)
     }
     data_cache_hit_writeback(opaque_trace, TRIALS * sizeof *opaque_trace);
     data_cache_hit_writeback(&opaque_trace, sizeof opaque_trace);
-    accu_exact(result, failure, 0);
+    accu_exact_scored(result, failure, BAD_CURRENT | BAD_IRQ_TIME | ((BAD_CURRENT | BAD_IRQ_TIME) << 4));
 }
 
 static void emit_trial(unsigned id, unsigned i, unsigned selector, const struct opaque_trial *r,
@@ -406,9 +407,10 @@ static uint32_t mode_timing_failures(void)
                                                        &opaque_modes[mode_index(visit, h, off)].draw);
                 const struct mode_delta band = limits[h][no_z];
                 const unsigned bit = 8 + 4 * h + 2 * no_z;
-                if (d.current_lo < band.current_lo || d.current_hi > band.current_hi)
+                if ((!accu_timing_at_least(d.current_lo, band.current_lo) ||
+                     !accu_timing_at_most(d.current_hi, band.current_hi)))
                     failed |= 1u << bit;
-                if (d.dp_lo < band.dp_lo || d.dp_hi > band.dp_hi)
+                if ((!accu_timing_at_least(d.dp_lo, band.dp_lo) || !accu_timing_at_most(d.dp_hi, band.dp_hi)))
                     failed |= 1u << (bit + 1);
             }
     return failed;
@@ -437,7 +439,7 @@ __attribute__((cold)) void accu_rdp_opaque_mode(struct accu_result *result)
     data_cache_hit_writeback(&opaque_modes, sizeof opaque_modes);
     if (!failure)
         failure = mode_timing_failures();
-    accu_exact(result, failure, 0);
+    accu_exact_scored(result, failure, UINT32_C(0xffffff00));
 }
 
 static void emit_guards(unsigned id, unsigned i, const struct mode_trial *r,
@@ -555,9 +557,11 @@ static uint32_t retry_cross_placement(unsigned retry, struct mode_delta band, un
             return trace->failures;
     }
     const struct mode_delta d = mode_delta(&pair[1].mode.draw, &pair[0].mode.draw);
-    if (d.current_lo < band.current_lo || d.current_hi > band.current_hi)
+    if (!accu_timing_in_range(d.current_lo, band.current_lo, band.current_hi) ||
+        !accu_timing_in_range(d.current_hi, band.current_lo, band.current_hi))
         trace->failures |= 1u << bit;
-    if (d.dp_lo < band.dp_lo || d.dp_hi > band.dp_hi)
+    if (!accu_timing_in_range(d.dp_lo, band.dp_lo, band.dp_hi) ||
+        !accu_timing_in_range(d.dp_hi, band.dp_lo, band.dp_hi))
         trace->failures |= 1u << (bit + 1);
     return trace->failures;
 }
@@ -604,6 +608,10 @@ static uint32_t placement_timing_failures(const struct placement_trial *placemen
                                                     band, bit);
                     continue;
                 }
+                accu_timing_in_range(d.current_lo, band.current_lo, band.current_hi);
+                accu_timing_in_range(d.current_hi, band.current_lo, band.current_hi);
+                accu_timing_in_range(d.dp_lo, band.dp_lo, band.dp_hi);
+                accu_timing_in_range(d.dp_hi, band.dp_lo, band.dp_hi);
                 if (!current_in_band)
                     failed |= 1u << bit;
                 if (!dp_in_band)
@@ -642,7 +650,7 @@ __attribute__((cold)) static void opaque_placement(struct accu_result *result, b
         failure = placement_timing_failures(placement_trace, crossing);
     if (crossing)
         data_cache_hit_writeback(cross_retries, sizeof cross_retries);
-    accu_exact(result, failure, 0);
+    accu_exact_scored(result, failure, UINT32_C(0xffffff00));
 }
 
 void accu_rdp_opaque_placement(struct accu_result *result)
