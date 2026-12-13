@@ -203,7 +203,7 @@ BURST_CODE static bool timing_matches(void)
             for (unsigned i = 0; i < DENSE_CASES; ++i) {
                 const struct row *const pair = rows + i * VARIANTS;
                 const int32_t delta = sync_clocks(&pair[1].stamp) - sync_clocks(&pair[0].stamp);
-                if (delta < bands[i][0] || delta > bands[i][1])
+                if (!accu_timing_in_range(delta, bands[i][0], bands[i][1]))
                     return false;
             }
             const struct row *const first = &rows[DENSE_CASES * VARIANTS];
@@ -212,7 +212,7 @@ BURST_CODE static bool timing_matches(void)
                                        (int32_t)(first[0].stamp.read - first[0].stamp.issue);
             const int32_t read_last = (int32_t)(last[1].stamp.read - last[1].stamp.issue) -
                                       (int32_t)(last[0].stamp.read - last[0].stamp.issue);
-            if (read_last - read_first < 12)
+            if (!accu_timing_at_least(2 * (int64_t)(read_last - read_first), 24))
                 return false;
 
             const unsigned eight_writes = DENSE_CASES + READ_CASES + (8 - 4) * sizeof gaps;
@@ -220,7 +220,7 @@ BURST_CODE static bool timing_matches(void)
             const struct row *const spaced = tight + (sizeof gaps - 1) * VARIANTS;
             const int32_t tight_excess = sync_clocks(&tight[1].stamp) - sync_clocks(&tight[0].stamp);
             const int32_t spaced_excess = sync_clocks(&spaced[1].stamp) - sync_clocks(&spaced[0].stamp);
-            if (tight_excess - spaced_excess < 2)
+            if (!accu_timing_at_least(tight_excess - spaced_excess, 2))
                 return false;
         }
     return true;
@@ -258,10 +258,10 @@ BURST_CODE void accu_sp_store_burst(struct accu_result *result)
             (report.before.refresh ^ report.after.refresh) & ~0x10000u)
             report.failed |= BAD_DEVICE;
     }
-    if (!report.failed && !timing_matches())
+    if ((!report.failed && !timing_matches()))
         report.failed |= BAD_TIMING;
     report.ready = 1;
     data_cache_hit_writeback(&report, sizeof report);
     accu_probe_capture(ACCU_SP_CPU_ISSUER, &report, sizeof report);
-    accu_exact(result, report.failed, 0);
+    accu_exact_scored(result, report.failed, BAD_TIMING);
 }

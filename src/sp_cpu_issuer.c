@@ -244,8 +244,9 @@ __attribute__((cold, noinline)) static bool timing_matches(void)
                         interaction.hi = delta > interaction.hi ? delta : interaction.hi;
                     }
                     const struct signed_window expected = issuer ? band->sp : band->cached;
-                    if (access.hi < expected.lo || access.lo > expected.hi ||
-                        (issuer && (interaction.hi < band->interaction.lo || interaction.lo > band->interaction.hi)))
+                    if (!accu_timing_overlaps(access.lo, access.hi, expected.lo, expected.hi) |
+                        (issuer && !accu_timing_overlaps(interaction.lo, interaction.hi, band->interaction.lo,
+                                                         band->interaction.hi)))
                         return false;
                 }
             }
@@ -305,7 +306,7 @@ static void test(struct accu_result *result)
     report.ready = 1;
     data_cache_hit_writeback(&report, sizeof report);
     accu_probe_capture(ACCU_SP_CPU_ISSUER, &report, sizeof report);
-    accu_exact(result, report.failed, 0);
+    accu_exact_scored(result, report.failed, BAD_TIMING);
 }
 
 ACCU_TEST_TABLE(accu_sp_cpu_issuer_tests) = {

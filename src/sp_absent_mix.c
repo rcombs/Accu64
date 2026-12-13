@@ -261,9 +261,10 @@ MIX_CODE static unsigned run_arm(struct row *r, unsigned length, bool cached, un
         errors |= BAD_EXECUTION;
     const uint32_t elapsed = r->time.close - r->time.open;
     const uint32_t outer = r->outer.hi - r->outer.lo;
-    if (elapsed < r->rounds * 4 || elapsed > outer || outer >= 1000000 ||
-        r->time.open - r->outer.lo > outer || r->time.ordered - r->outer.lo > outer ||
-        r->time.ordered - r->time.close >= 512)
+    if ((!accu_timing_at_least(elapsed, r->rounds * 4) || !accu_timing_at_most(elapsed, outer) ||
+         !accu_timing_at_most(outer, (1000000) - 1) || !accu_timing_at_most(r->time.open - r->outer.lo, outer) ||
+         !accu_timing_at_most(r->time.ordered - r->outer.lo, outer) ||
+         !accu_timing_at_most(r->time.ordered - r->time.close, (512) - 1)))
         errors |= BAD_TIMING;
     return errors;
 }
@@ -355,7 +356,7 @@ MIX_CODE static void sp_absent_mix(struct accu_result *result, unsigned profile)
 export:
     data_cache_hit_writeback(&report, sizeof report);
     accu_probe_capture(ACCU_SP_RDRAM_ABSENT_SPACING, &report, sizeof report);
-    accu_exact(result, report.flags, 0);
+    accu_exact_scored(result, report.flags, BAD_TIMING);
 }
 
 

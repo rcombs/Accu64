@@ -175,8 +175,10 @@ __attribute__((cold, noinline)) static bool timing_matches(void)
 {
     static const uint16_t short_cycles[CASES] = {26, 26, 32, 32, 8, 62, 62, 98, 962, 962};
     const unsigned slow = slow_residue();
-    if (slow == RESIDUES)
+    if (slow == RESIDUES) {
+        report.failed |= BAD_PHASE;
         return false;
+    }
     uint16_t minimum[CASES][HALVES][RESIDUES] = {0};
     for (unsigned visit = 0; visit < VISITS; ++visit) {
         uint8_t seen[CASES] = {0};
@@ -189,8 +191,12 @@ __attribute__((cold, noinline)) static bool timing_matches(void)
             const bool variable = r->arm != PAIR_SHAM && r->arm != TRAIN_SHAM;
             const unsigned expected = short_cycles[r->arm] + (residue == slow && variable);
             const unsigned clocks = elapsed_cpu(s, half);
-            if ((seen[r->arm] & bit) || clocks < expected ||
-                (r->arm < FIRST_TRAIN && clocks != expected))
+            if (seen[r->arm] & bit) {
+                report.failed |= BAD_PHASE;
+                return false;
+            }
+            if (!accu_timing_at_least(clocks, expected) ||
+                (r->arm < FIRST_TRAIN && !accu_timing_in_range(clocks, expected, expected)))
                 return false;
             seen[r->arm] |= bit;
             uint16_t *const min = &minimum[r->arm][half][residue];
@@ -201,7 +207,8 @@ __attribute__((cold, noinline)) static bool timing_matches(void)
     for (unsigned arm = FIRST_TRAIN; arm < CASES; ++arm)
         for (unsigned half = 0; half < HALVES; ++half)
             for (unsigned residue = 0; residue < RESIDUES; ++residue)
-                if (minimum[arm][half][residue] != short_cycles[arm] + (residue == slow))
+                if (!accu_timing_in_range(minimum[arm][half][residue], short_cycles[arm] + (residue == slow),
+                                          short_cycles[arm] + (residue == slow)))
                     return false;
     return true;
 }
@@ -234,12 +241,12 @@ void accu_sp_read_phase(struct accu_result *result)
                 report.failed |= BAD_DEVICE;
             if (!intact())
                 report.failed |= BAD_DATA;
-            if (!report.failed && !timing_matches())
+            if ((!report.failed && !timing_matches()))
                 report.failed |= BAD_TIMING;
         }
     }
     report.ready = 1;
     data_cache_hit_writeback(&report, sizeof report);
     accu_probe_capture(ACCU_SP_CPU_ISSUER, &report, sizeof report);
-    accu_exact(result, report.failed, 0);
+    accu_exact_scored(result, report.failed, BAD_TIMING);
 }

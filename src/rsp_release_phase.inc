@@ -98,14 +98,14 @@ static uint32_t score_release_phase(struct phase_trial (*sweep)[PHASE_PROGRAMS][
             const int32_t hi = cause->terminal_hi - cause->release_lo;
             /* Initial N64 brackets were 19981..19990 at every release
              * offset and for both original #1025 loop bodies. */
-            if (lo < 19960 || hi > 20004)
+            if (!accu_timing_at_least(lo, 19960) || !accu_timing_at_most(hi, 20004))
                 arms[PHASE_CAUSE].failed |= PHASE_TIMING;
-            if (lo - base_hi < -20 || hi - base_lo > 20)
+            if (!accu_timing_at_least(lo - base_hi, -20) || !accu_timing_at_most(hi - base_lo, 20))
                 arms[PHASE_CAUSE].failed |= PHASE_SPREAD;
             for (unsigned observer = 0; observer < PHASE_OBSERVERS; ++observer) {
                 struct phase_trial *const r = &arms[observer];
                 const uint32_t offset_seen = r->ticks.release_lo - r->ticks.anchor;
-                if (offset_seen < release_offsets[offset] || offset_seen > release_offsets[offset] + 4u)
+                if (!accu_timing_in_range(offset_seen, release_offsets[offset], release_offsets[offset] + 4u))
                     r->failed |= PHASE_TIMING;
                 if (observer != PHASE_CAUSE)
                     phase_check_order(r, observer, cause);
@@ -161,7 +161,7 @@ __attribute__((cold)) static void rsp_release_phase(struct accu_result *result)
 done:
     data_cache_hit_writeback(phase_trace, PHASE_PASSES * sizeof *phase_trace);
     data_cache_hit_writeback(&phase_trace, sizeof phase_trace);
-    accu_exact(result, failed, 0);
+    accu_exact_scored(result, failed, PHASE_TIMING | PHASE_SPREAD);
 }
 
 static void emit_phase_trial(unsigned id, unsigned pass, unsigned offset, unsigned program,

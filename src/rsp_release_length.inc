@@ -45,14 +45,16 @@ static uint32_t score_release_length(struct phase_trial (*sweep)[LENGTH_PROGRAMS
             const struct phase_ticks *const t = &r->ticks, *base = &sweep[0][program].ticks;
             const uint32_t offset_seen = t->release_lo - t->anchor;
             const int32_t lo = edge_lower(t), hi = edge_upper(t);
-            if (lo < band[program][0] || hi > band[program][1] ||
-                offset_seen < release_offsets[offset] || offset_seen > release_offsets[offset] + 4u)
+            if ((!accu_timing_at_least(lo, band[program][0]) || !accu_timing_at_most(hi, band[program][1]) ||
+                 !accu_timing_at_least(offset_seen, release_offsets[offset]) ||
+                 !accu_timing_at_most(offset_seen, release_offsets[offset] + 4u)))
                 r->failed |= PHASE_TIMING;
-            if (lo - edge_upper(base) < -20 || hi - edge_lower(base) > 20)
+            if (!accu_timing_at_least(lo - edge_upper(base), -20) || !accu_timing_at_most(hi - edge_lower(base), 20))
                 r->failed |= PHASE_SPREAD;
             if (program) {
                 const struct phase_ticks *const shorter = &sweep[offset][program - 1].ticks;
-                if (lo - edge_upper(shorter) < 9970 || hi - edge_lower(shorter) > 10016)
+                if (!accu_timing_at_least(lo - edge_upper(shorter), 9970) ||
+                    !accu_timing_at_most(hi - edge_lower(shorter), 10016))
                     r->failed |= LENGTH_CONTRAST;
             }
             failed |= r->failed;
@@ -86,7 +88,7 @@ __attribute__((cold)) static void rsp_release_length(struct accu_result *result)
 done:
     data_cache_hit_writeback(length_trace, PHASE_PASSES * sizeof *length_trace);
     data_cache_hit_writeback(&length_trace, sizeof length_trace);
-    accu_exact(result, failed, 0);
+    accu_exact_scored(result, failed, PHASE_TIMING | PHASE_SPREAD | LENGTH_CONTRAST);
 }
 
 __attribute__((cold)) static void emit_release_length(struct text_chunk *chunk, rsp_timing_text_line emit)

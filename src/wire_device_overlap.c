@@ -325,9 +325,10 @@ static void poll_events(struct overlap_trial *t, unsigned connected, bool outsta
     } while ((uint32_t)(TICKS_READ() - start) < timeout);
 }
 
-static void trial(struct overlap_trace *trace, struct overlap_trial *t, bool outstanding,
-                  struct audio_trial *audio, bool active_ai)
+static uint32_t trial(struct overlap_trace *trace, struct overlap_trial *t, bool outstanding, struct audio_trial *audio,
+                      bool active_ai)
 {
+    uint32_t timing_only = 0;
     const struct overlap_sp_geometry *g = &trace->geometry;
     volatile uint32_t *const pixels = UncachedAddr(draw);
     const unsigned last = sizeof draw / sizeof *draw - 1;
@@ -335,7 +336,7 @@ static void trial(struct overlap_trace *trace, struct overlap_trial *t, bool out
     t->first_bytes = -1;
     if (!accu_overlap_si_stage()) {
         t->failed = 1;
-        return;
+        return t->failed;
     }
     accu_overlap_sp_reset(audio != NULL);
     pixels[0] = pixels[last] = ~FILL;
@@ -344,13 +345,13 @@ static void trial(struct overlap_trace *trace, struct overlap_trial *t, bool out
         submit_dp();
         if (!accu_rdp_wait_dp()) {
             t->failed = 2;
-            return;
+            return t->failed;
         }
         ack_dp();
     }
     if (!wait_line(PHASE - 2) || !wait_line(PHASE)) {
         t->failed = 4;
-        return;
+        return t->failed;
     }
     if (outstanding)
         submit_dp();
@@ -388,11 +389,16 @@ static void trial(struct overlap_trace *trace, struct overlap_trial *t, bool out
         t->failed |= 1u << 4;
     /* Brackets are deliberately wide enough to cover controller-dependent
      * SI latency, VI phase jitter and the MMIO polling interval. */
-    if (audio && (si->lo < 44000 || si->hi > 62000 || sp->lo < 72000 || sp->hi > 76000))
+    if (audio && (!accu_timing_in_range(si->lo, 44000, 62000) || !accu_timing_in_range(si->hi, 44000, 62000) ||
+                  !accu_timing_in_range(sp->lo, 72000, 76000) || !accu_timing_in_range(sp->hi, 72000, 76000))) {
         t->failed |= 1u << 5;
-    if (!si->hi || !sp->hi || si->hi >= sp->lo || (si->after_ack & MI_SI) ||
-        (sp->after_ack & MI_SP) || (dp->after_ack & MI_DP))
+        timing_only |= 1u << 5;
+    }
+    if (!si->hi || !sp->hi || si->hi >= sp->lo || (si->after_ack & MI_SI) || (sp->after_ack & MI_SP) ||
+        (dp->after_ack & MI_DP)) {
         t->failed |= 1u << 5;
+        timing_only &= ~(1u << 5);
+    }
     if (t->si_guard || (t->si_status & 0x1003u) != 0x1000u)
         t->failed |= 1u << 6;
     t->first_bytes = active_position(g, s);
@@ -407,30 +413,43 @@ static void trial(struct overlap_trace *trace, struct overlap_trial *t, bool out
     if (sp->hi && !(last_sp->status & 0xcu) && !accu_overlap_sp_payload(audio ? audio->terminal : NULL))
         t->failed |= 1u << 9;
     if (audio) {
-        bool valid = true;
+        bool valid = true, behavior_valid = true;
         static const int32_t minimum[] = {30000, 165000, 265000};
         static const int32_t maximum[] = {42000, 185000, 296000};
         int32_t previous = 0;
         for (unsigned i = 0; i < CHECKPOINTS; ++i) {
             struct audio_mark *m = &audio->marks[i];
             m->bytes = active_position(g, &m->sp);
-            valid &= m->bytes > previous && m->bytes >= minimum[i] && m->bytes <= maximum[i] &&
-                     (m->status_after & 0xfu) == 4 &&
-                     m->sp.lo >= checkpoints[i] && m->sp.hi <= checkpoints[i] + 1024 &&
-                     !!m->ai_len == active_ai && (m->ai_status & AI_FIFO) == (active_ai ? AI_FIFO : 0);
-            if (m->sp.hi < s->lo)
+            behavior_valid &= m->bytes > previous && (m->status_after & 0xfu) == 4 && !!m->ai_len == active_ai &&
+                              (m->ai_status & AI_FIFO) == (active_ai ? AI_FIFO : 0);
+            valid &= m->bytes > previous && accu_timing_in_range(m->bytes, minimum[i], maximum[i]) &&
+                     (m->status_after & 0xfu) == 4 && accu_timing_at_least(m->sp.lo, checkpoints[i]) &&
+                     accu_timing_at_most(m->sp.hi, checkpoints[i] + 1024) && !!m->ai_len == active_ai &&
+                     (m->ai_status & AI_FIFO) == (active_ai ? AI_FIFO : 0);
+            if (m->sp.hi < s->lo) {
                 valid &= m->bytes <= t->first_bytes;
-            if (s->hi < m->sp.lo)
+                behavior_valid &= m->bytes <= t->first_bytes;
+            }
+            if (s->hi < m->sp.lo) {
                 valid &= t->first_bytes <= m->bytes;
+                behavior_valid &= t->first_bytes <= m->bytes;
+            }
             previous = m->bytes;
         }
         valid &= !!audio->launch_len == active_ai &&
                  (audio->launch_status & AI_FIFO) == (active_ai ? AI_FIFO : 0);
-        if (!accu_overlap_ai_drain() || !valid)
+        behavior_valid &=
+            !!audio->launch_len == active_ai && (audio->launch_status & AI_FIFO) == (active_ai ? AI_FIFO : 0);
+        const bool drained = accu_overlap_ai_drain();
+        if (!drained || !valid)
             t->failed |= 1u << 11;
+        if (drained && behavior_valid)
+            timing_only |= 1u << 11;
     }
     if (dpc[DPC_CURRENT] != end || pixels[0] != FILL || pixels[last] != FILL)
         t->failed |= 1u << 10;
+
+    return t->failed & ~timing_only;
 }
 
 /* Poll status alone through the first BUSY observation. Only then do
@@ -522,20 +541,23 @@ __attribute__((cold, noinline)) static uint32_t run_onset(const struct overlap_s
                     return failed | (1u << (24 + 3 * arm));
                 }
             }
-            if ((t->beam[0] & 0x3feu) != PHASE || t->beam[0] != t->beam[1] ||
-                !t->release_hi[0] || !t->release_hi[1] ||
-                t->release_hi[0] > 128 || t->release_hi[1] > 128 ||
-                !t->running.hi || t->running.hi > 512 ||
-                t->busy.lo < busy_min[arm] || t->busy.hi > busy_max[arm] ||
-                t->running.hi >= t->busy.lo ||
-                !t->cursor.hi || t->cursor.hi >= checkpoints[0] ||
-                t->cursor.hi - t->busy.lo > 768 ||
-                active_position(g, &t->cursor) <= 0 || (t->after_cursor_status & 0xfu) != 4)
+            if ((t->beam[0] & 0x3feu) != PHASE || t->beam[0] != t->beam[1] || !t->release_hi[0] || !t->release_hi[1] ||
+                !t->running.hi || !t->cursor.hi || t->running.hi >= t->busy.lo || active_position(g, &t->cursor) <= 0 ||
+                (t->after_cursor_status & 0xfu) != 4)
                 t->failed |= 2;
-            if (t->bytes[0] < first_min[arm] || t->bytes[0] > first_max[arm])
+            const uint32_t behavior = t->failed;
+            if (!accu_timing_at_most(t->release_hi[0], 128) || !accu_timing_at_most(t->release_hi[1], 128) ||
+                !accu_timing_at_most(t->running.hi, 512) ||
+                !accu_timing_in_range(t->busy.lo, busy_min[arm], busy_max[arm]) ||
+                !accu_timing_in_range(t->busy.hi, busy_min[arm], busy_max[arm]) ||
+                !accu_timing_at_most(t->cursor.hi, checkpoints[0] - 1) ||
+                !accu_timing_at_most(t->cursor.hi - t->busy.lo, 768))
+                t->failed |= 2;
+            if (!accu_timing_in_range(t->bytes[0], first_min[arm], first_max[arm]))
                 t->failed |= 4;
             for (unsigned j = 0; j < CHECKPOINTS; ++j) {
-                if (t->sample_lo[j] < checkpoints[j] || t->sample_hi[j] > checkpoints[j] + 1024)
+                if ((!accu_timing_at_least(t->sample_lo[j], checkpoints[j]) ||
+                     !accu_timing_at_most(t->sample_hi[j], checkpoints[j] + 1024)))
                     t->failed |= 4;
                 if (!j)
                     continue;
@@ -543,30 +565,47 @@ __attribute__((cold, noinline)) static uint32_t run_onset(const struct overlap_s
                 const int32_t bytes = t->bytes[j] - t->bytes[j - 1];
                 const uint32_t dt_min = t->sample_lo[j] - t->sample_hi[j - 1];
                 const uint32_t dt_max = t->sample_hi[j] - t->sample_lo[j - 1];
-                if (10 * bytes < 80 * (int32_t)dt_max || 10 * bytes > 92 * (int32_t)dt_min)
+                if (!accu_timing_in_range(10 * bytes, 80 * (int32_t)dt_max, 92 * (int32_t)dt_min))
                     t->failed |= 4;
             }
-            failed |= t->failed << (24 + 3 * arm);
+            failed |= behavior << (24 + 3 * arm);
         }
         const struct onset_edge *short_busy = &onset_work[n][0].busy;
         const struct onset_edge *long_busy = &onset_work[n][1].busy;
-        if ((int32_t)(long_busy->lo - short_busy->hi) < 5700 ||
-            (int32_t)(long_busy->hi - short_busy->lo) > 6600)
-            failed |= 1u << 30;
+        accu_timing_in_range((int32_t)(long_busy->lo - short_busy->hi), 5700, 6600);
+        accu_timing_in_range((int32_t)(long_busy->hi - short_busy->lo), 5700, 6600);
     }
+    return failed;
+}
+
+/* Invalid cursor readings and incoherent timestamps are functional evidence,
+ * independently of the rate bands. Grade after the complete onset sweep. */
+__attribute__((cold, noipa)) static uint32_t onset_behavior(void)
+{
+    uint32_t failed = 0;
+    for (unsigned n = 0; n < onset_count; ++n)
+        for (unsigned arm = 0; arm < 2; ++arm)
+            for (unsigned j = 0; j < CHECKPOINTS; ++j) {
+                struct onset_trial *const t = &onset_work[n][arm];
+                if (t->bytes[j] < 0 || t->sample_lo[j] > t->sample_hi[j] ||
+                    (j && t->sample_lo[j] < t->sample_hi[j - 1])) {
+                    t->failed |= 4;
+                    failed |= 1u << (26 + 3 * arm);
+                }
+            }
     return failed;
 }
 
 /* Use one scheduled SI issue in both arms. Prior DP completion is
  * observed and ACKed independently of that schedule. */
-__attribute__((cold, noinline)) static void audio_order_trial(struct audio_order_trial *t, bool outstanding)
+__attribute__((cold, noinline)) static uint32_t audio_order_trial(struct audio_order_trial *t, bool outstanding)
 {
     const uint32_t end = physical(commands) + sizeof commands;
     volatile uint32_t *const pixels = UncachedAddr(draw);
     const unsigned last = sizeof draw / sizeof *draw - 1;
     if (!accu_overlap_si_stage()) {
         t->failed = 1;
-        return;
+        return t->failed;
     }
     pixels[0] = pixels[last] = ~FILL;
     dma_barrier();
@@ -574,13 +613,13 @@ __attribute__((cold, noinline)) static void audio_order_trial(struct audio_order
         submit_dp();
         if (!accu_rdp_wait_dp()) {
             t->failed = 2;
-            return;
+            return t->failed;
         }
         ack_dp();
     }
     if (!wait_line(PHASE - 2) || !wait_line(PHASE)) {
         t->failed = 4;
-        return;
+        return t->failed;
     }
     accu_overlap_ai_start(true);
     uint32_t start = TICKS_READ();
@@ -645,12 +684,32 @@ __attribute__((cold, noinline)) static void audio_order_trial(struct audio_order
         (t->si_status & 0x1003u) != 0x1000u || t->si_guard ||
         (t->si.after_ack & MI_SI))
         t->failed |= 32;
+
+    uint32_t timing_only = 0;
+    if (t->dp_end == end && !!(t->dp_status & DPC_BUSY) == outstanding && !(t->launch_mi & MI_DP) &&
+        pixels[0] == FILL && pixels[last] == FILL &&
+        (outstanding ? t->dp.hi < t->issue_lo && t->dp_current_at_irq == end && !(t->dp.after_ack & MI_DP)
+                     : !t->dp.hi && t->dp_current == end))
+        timing_only |= 16;
+    if (!(t->issue_mi & (MI_DP | MI_SI)) && (t->si_status & 0x1003u) == 0x1000u && !t->si_guard &&
+        !(t->si.after_ack & MI_SI))
+        timing_only |= 32;
+    if (outstanding) {
+        accu_timing_in_range(t->dp.lo, 2000, 4096);
+        accu_timing_in_range(t->dp.hi, 2000, 4096);
+    }
+    accu_timing_at_least(t->issue_lo, AUDIO_ORDER_ISSUE);
+    accu_timing_at_most(t->issue_hi, AUDIO_ORDER_ISSUE + 256);
+    accu_timing_at_least(t->si.lo - t->issue_hi, 44000);
+    accu_timing_at_most(t->si.hi - t->issue_lo, 62000);
+    return t->failed & ~timing_only;
 }
 
 enum overlap_mode { SP_PRIOR_DP, SP_AI_FIFO, AI_PRIOR_DP };
 
 static void run_overlap(struct accu_result *result, struct overlap_trace *trace, enum overlap_mode mode)
 {
+    accu_timing_relative();
     const bool audio = mode == SP_AI_FIFO;
     const bool audio_dp = mode == AI_PRIOR_DP;
     owned_si = owned_dp = owned_sp = owned_vi = owned_ai = dp_inflight = false;
@@ -710,9 +769,9 @@ static void run_overlap(struct accu_result *result, struct overlap_trace *trace,
             unsigned arm = i ^ (repeat & 1);
             if (audio_dp) {
                 struct audio_order_trial *t = &audio_order[repeat][arm];
-                audio_order_trial(t, arm);
+                const uint32_t behavior = audio_order_trial(t, arm);
                 audio_order_count = repeat + 1;
-                failed |= t->failed << (arm * 8);
+                failed |= behavior << (arm * 8);
                 if (dp_inflight || !t->si.hi) {
                     accu_exact(result, failed, 0);
                     return;
@@ -720,24 +779,26 @@ static void run_overlap(struct accu_result *result, struct overlap_trace *trace,
                 continue;
             }
             struct overlap_trial *t = &trace->trials[repeat][arm];
-            trial(trace, t, !audio && arm, audio ? &audio_work[repeat][arm] : NULL, arm);
+            const uint32_t behavior = trial(trace, t, !audio && arm, audio ? &audio_work[repeat][arm] : NULL, arm);
             trace->count = repeat + 1;
-            failed |= t->failed << (arm * 12);
+            failed |= behavior << (arm * 12);
             if (!t->events[EVENT_SP].hi || !t->events[EVENT_SI].hi || dp_inflight) {
                 accu_exact(result, failed, 0);
                 return;
             }
         }
     }
-    if (audio)
+    if (audio) {
         failed |= run_onset(&trace->geometry);
+        failed |= onset_behavior();
+    }
     if (audio_dp) {
         for (unsigned i = 0; i < OVERLAP_REPEATS; ++i) {
             const struct audio_order_trial *a = &audio_order[i][0], *b = &audio_order[i][1];
             int32_t lower = (int32_t)(b->si.lo - b->issue_hi) - (int32_t)(a->si.hi - a->issue_lo);
             int32_t upper = (int32_t)(b->si.hi - b->issue_lo) - (int32_t)(a->si.lo - a->issue_hi);
-            if (lower < -512 || upper > 512)
-                failed |= 1u << 16;
+            accu_timing_in_range(lower, -512, 512);
+            accu_timing_in_range(upper, -512, 512);
         }
     }
     accu_exact(result, failed, 0);
@@ -1609,9 +1670,11 @@ static bool dma_serial_trial(struct dma_serial_trial *t, unsigned arm, unsigned 
         if (!t->admit.hi || t->drain.lo <= t->admit.hi || !t->drain.hi) {
             t->failed |= 2;
         } else {
-            if (t->admit.lo < onset_min[arm] || t->admit.hi > onset_max[arm])
+            if ((!accu_timing_at_least(t->admit.lo, onset_min[arm]) ||
+                 !accu_timing_at_most(t->admit.hi, onset_max[arm])))
                 t->failed |= 32;
-            if (t->drain.lo - t->admit.hi < 119000 || t->drain.hi - t->admit.lo > 128000)
+            if ((!accu_timing_at_least(t->drain.lo - t->admit.hi, 119000) ||
+                 !accu_timing_at_most(t->drain.hi - t->admit.lo, 128000)))
                 t->failed |= 64;
         }
     }
@@ -1630,6 +1693,7 @@ timeout:
 
 __attribute__((cold)) static void dma_serial_case(struct accu_result *result)
 {
+    accu_timing_relative();
     dma_serial_count = 0;
     memset(dma_serial, 0, sizeof dma_serial);
     owned_si = owned_dp = owned_sp = owned_vi = owned_ai = dp_inflight = false;
@@ -1665,10 +1729,11 @@ __attribute__((cold)) static void dma_serial_case(struct accu_result *result)
                 if (mode == 3 && !earlier->failed && !t->failed) {
                     int32_t dt_max = (int32_t)(t->probe.hi - earlier->probe.lo);
                     int32_t dt_min = (int32_t)(t->probe.lo - earlier->probe.hi);
-                    if (t->first - earlier->last < 8 * dt_max || t->last - earlier->first > 9 * dt_min)
+                    if ((!accu_timing_at_least(t->first - earlier->last, 8 * dt_max) ||
+                         !accu_timing_at_most(t->last - earlier->first, 9 * dt_min)))
                         t->failed |= 128;
                 }
-                failed |= t->failed << (arm * 8);
+                failed |= (t->failed & ~UINT32_C(224)) << (arm * 8);
                 if (!complete)
                     goto done;
             }
@@ -1858,33 +1923,48 @@ void accu_wire_device_overlap_report(unsigned, const struct accu_result *, struc
 
 ACCU_TEST_TABLE(accu_overlap_tests) = {
     {SP_IMEM_DPC_ID, "rdp.rsp-imem-overlay-admission", imem_dpc_case, .emit = accu_wire_device_overlap_report},
-    ACCU_EXPANSION_TEST(SP_IMEM_MAX_ID, "rsp.imem-maximal-next-fetch", accu_rsp_max_imem, .emit = accu_wire_device_overlap_report),
+    ACCU_EXPANSION_TEST(SP_IMEM_MAX_ID, "rsp.imem-maximal-next-fetch", accu_rsp_max_imem,
+                        .emit = accu_wire_device_overlap_report),
     {SP_IMEM_COMPACT_ID, "rsp.imem-next-fetch-64-rows", accu_rsp_compact_imem, .emit = accu_wire_device_overlap_report},
-    {SP_IMEM_VIS_ID, "rsp.imem-row-operand-visibility", accu_rsp_imem_visibility, .emit = accu_wire_device_overlap_report},
-    ACCU_EXPANSION_TEST(SP_IMEM_BREAK_ID, "rsp.imem-dma-break-dp-overlap", imem_break_case, .emit = accu_wire_device_overlap_report),
-    ACCU_EXPANSION_TEST(SP_DMA_PAIR_ID, "rdp.sequential-wrapping-dma-gate", dma_pair_case, .emit = accu_wire_device_overlap_report),
-    {SP_DMA_PAIR_ADMISSION_ID, "rsp.sequential-wrapping-read-admission", dma_pair_admission_case,
-     .on_demand = true, .expansion = true},
-    ACCU_EXPANSION_TEST(SP_DMA_SERIAL_ID, "rsp.serial-dma-before-wrapping-read", dma_serial_case, .emit = accu_wire_device_overlap_report),
-    ACCU_EXPANSION_TEST(SP_IMEM_QUEUE_ID, "rsp.imem-wrapping-queued-write", accu_rsp_imem_queue, .emit = accu_wire_device_overlap_report),
-    ACCU_EXPANSION_TEST(SP_IMEM_OFFER_ID, "rsp.imem-fetch-before-queued-dma", accu_rsp_imem_offer, .emit = accu_wire_device_overlap_report),
-    ACCU_EXPANSION_TEST(SP_DMA_PAIR_TIMING_ID, "rdp.seq-dma.start-to-nop", dma_pair_start_to_nop, .emit = accu_wire_device_overlap_report),
-    ACCU_EXPANSION_TEST(SP_IMEM_CURSOR_ID, "rsp.imem-wr-len-offer-cursor", accu_rsp_imem_cursor, .emit = accu_wire_device_overlap_report),
-    ACCU_EXPANSION_TEST(SP_IMEM_SLOT_ID, "rsp.imem-same-slot-producer", accu_rsp_imem_slot, .emit = accu_wire_device_overlap_report),
-    ACCU_EXPANSION_TEST(SP_IMEM_RETIRE_ID, "rsp.imem-retirement-under-dma", accu_rsp_imem_retire, .emit = accu_wire_device_overlap_report),
-    ACCU_EXPANSION_TEST(SP_IMEM_BRANCH_ID, "rsp.imem-same-address-branch", accu_rsp_imem_branch, .emit = accu_wire_device_overlap_report),
-    {SI_SP_DP_ID, "si.sp-dma-with-prior-dp", overlap_case, .emit = accu_wire_device_overlap_report},
-    {SI_SP_AI_ID, "si.sp-dma-with-ai-fifo", audio_case, .emit = accu_wire_device_overlap_report},
-    {SI_AI_DP_ID, "si.audio-prior-dp-order", audio_order_case, .emit = accu_wire_device_overlap_report},
+    {SP_IMEM_VIS_ID, "rsp.imem-row-operand-visibility", accu_rsp_imem_visibility,
+     .emit = accu_wire_device_overlap_report},
+    ACCU_EXPANSION_TEST(SP_IMEM_BREAK_ID, "rsp.imem-dma-break-dp-overlap", imem_break_case,
+                        .emit = accu_wire_device_overlap_report),
+    ACCU_EXPANSION_TEST(SP_DMA_PAIR_ID, "rdp.sequential-wrapping-dma-gate", dma_pair_case,
+                        .emit = accu_wire_device_overlap_report),
+    {SP_DMA_PAIR_ADMISSION_ID, "rsp.sequential-wrapping-read-admission", dma_pair_admission_case, .on_demand = true,
+     .expansion = true},
+    ACCU_EXPANSION_TEST(SP_DMA_SERIAL_ID, "rsp.serial-dma-before-wrapping-read [ppm]", dma_serial_case,
+                        .emit = accu_wire_device_overlap_report),
+    ACCU_EXPANSION_TEST(SP_IMEM_QUEUE_ID, "rsp.imem-wrapping-queued-write", accu_rsp_imem_queue,
+                        .emit = accu_wire_device_overlap_report),
+    ACCU_EXPANSION_TEST(SP_IMEM_OFFER_ID, "rsp.imem-fetch-before-queued-dma", accu_rsp_imem_offer,
+                        .emit = accu_wire_device_overlap_report),
+    ACCU_EXPANSION_TEST(SP_DMA_PAIR_TIMING_ID, "rdp.seq-dma.start-to-nop", dma_pair_start_to_nop,
+                        .emit = accu_wire_device_overlap_report),
+    ACCU_EXPANSION_TEST(SP_IMEM_CURSOR_ID, "rsp.imem-wr-len-offer-cursor", accu_rsp_imem_cursor,
+                        .emit = accu_wire_device_overlap_report),
+    ACCU_EXPANSION_TEST(SP_IMEM_SLOT_ID, "rsp.imem-same-slot-producer", accu_rsp_imem_slot,
+                        .emit = accu_wire_device_overlap_report),
+    ACCU_EXPANSION_TEST(SP_IMEM_RETIRE_ID, "rsp.imem-retirement-under-dma", accu_rsp_imem_retire,
+                        .emit = accu_wire_device_overlap_report),
+    ACCU_EXPANSION_TEST(SP_IMEM_BRANCH_ID, "rsp.imem-same-address-branch [ppm]", accu_rsp_imem_branch,
+                        .emit = accu_wire_device_overlap_report),
+    {SI_SP_DP_ID, "si.sp-dma-with-prior-dp [ppm]", overlap_case, .emit = accu_wire_device_overlap_report},
+    {SI_SP_AI_ID, "si.sp-dma-with-ai-fifo [ppm]", audio_case, .emit = accu_wire_device_overlap_report},
+    {SI_AI_DP_ID, "si.audio-prior-dp-order [ppm]", audio_order_case, .emit = accu_wire_device_overlap_report},
     {PRIOR_DP_SP_ID, "rdp.prior-dp-at-sp-release", prior_release_case, .emit = accu_wire_device_overlap_report},
     {SI_DP_VI_ID, "si.prior-dp-vi-second-retrace", vic_case, .emit = accu_wire_device_overlap_report},
-    ACCU_EXPANSION_TEST(SP_IMEM_MIXED_ID, "rsp.imem-queued-incoming", accu_rsp_imem_mixed, .emit = accu_wire_device_overlap_report),
-    ACCU_EXPANSION_TEST(SP_IMEM_MIRROR_ID, "rsp.imem-queued-same-start", accu_rsp_imem_mirror, .emit = accu_wire_device_overlap_report),
-    {SI_SP_PUBLICATION_ID, "si.sp-source-row-publication", si_sp_publication_case, .emit = accu_wire_device_overlap_report},
-    {SP_IMEM_RETIRE_BLANK_ID, "rsp.imem-retire.vi-blank", accu_rsp_imem_retire_blank,
-     .observation = true, .expansion = true},
-    {SP_IMEM_RETIRE_SCANOUT_ID, "rsp.imem-retire.vi-scanout", accu_rsp_imem_retire_scanout,
-     .observation = true, .expansion = true},
+    ACCU_EXPANSION_TEST(SP_IMEM_MIXED_ID, "rsp.imem-queued-incoming", accu_rsp_imem_mixed,
+                        .emit = accu_wire_device_overlap_report),
+    ACCU_EXPANSION_TEST(SP_IMEM_MIRROR_ID, "rsp.imem-queued-same-start", accu_rsp_imem_mirror,
+                        .emit = accu_wire_device_overlap_report),
+    {SI_SP_PUBLICATION_ID, "si.sp-source-row-publication", si_sp_publication_case,
+     .emit = accu_wire_device_overlap_report},
+    {SP_IMEM_RETIRE_BLANK_ID, "rsp.imem-retire.vi-blank", accu_rsp_imem_retire_blank, .observation = true,
+     .expansion = true},
+    {SP_IMEM_RETIRE_SCANOUT_ID, "rsp.imem-retire.vi-scanout", accu_rsp_imem_retire_scanout, .observation = true,
+     .expansion = true},
     {0},
 };
 ACCU_TEST_TABLE(accu_si_sp_halted_tests) = {

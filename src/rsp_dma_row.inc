@@ -172,8 +172,8 @@ static uint32_t score_row_timing(struct row_trial (*rows)[ROW_LENGTHS][ROW_ARMS]
             const int margin = length ? 64 : 12;
             for (unsigned arm = 0; arm < ROW_ARMS; ++arm) {
                 const int center = midpoint[length][arm];
-                if ((int32_t)row[arm].irq.lo < center - margin ||
-                    (int32_t)row[arm].irq.hi > center + margin)
+                if ((!accu_timing_at_least((int32_t)row[arm].irq.lo, center - margin) ||
+                     !accu_timing_at_most((int32_t)row[arm].irq.hi, center + margin)))
                     row[arm].failed |= ROW_TIMING;
             }
             /* At one read the 256-byte split can overlap the same-page
@@ -181,14 +181,15 @@ static uint32_t score_row_timing(struct row_trial (*rows)[ROW_LENGTHS][ROW_ARMS]
             if (length) {
                 const struct prefix_irq_window *a = &row[ROW_SAME_160].irq;
                 const struct prefix_irq_window *b = &row[ROW_SAME_256].irq;
-                if ((int32_t)a->lo - (int32_t)b->hi < -24 || (int32_t)a->hi - (int32_t)b->lo > 24)
+                if ((!accu_timing_at_least((int32_t)a->lo - (int32_t)b->hi, -24) ||
+                     !accu_timing_at_most((int32_t)a->hi - (int32_t)b->lo, 24)))
                     row[ROW_SAME_160].failed |= ROW_ALIGNMENT;
                 for (unsigned split = ROW_SPLIT_256; split <= ROW_SPLIT_160; ++split) {
                     const unsigned same = split == ROW_SPLIT_256 ? ROW_SAME_256 : ROW_SAME_160;
                     const int center = midpoint[length][split] - midpoint[length][same];
                     const struct prefix_irq_window *a = &row[split].irq, *b = &row[same].irq;
-                    if ((int32_t)a->lo - (int32_t)b->hi < center - margin ||
-                        (int32_t)a->hi - (int32_t)b->lo > center + margin)
+                    if ((!accu_timing_at_least((int32_t)a->lo - (int32_t)b->hi, center - margin) ||
+                         !accu_timing_at_most((int32_t)a->hi - (int32_t)b->lo, center + margin)))
                         row[split].failed |= ROW_SPLIT_TIMING;
                 }
             }
@@ -251,7 +252,7 @@ __attribute__((cold)) static void rsp_dma_row_boundary(struct accu_result *resul
 out:
     data_cache_hit_writeback(row_trace, ROW_PASSES * sizeof *row_trace);
     data_cache_hit_writeback(&row_trace, sizeof row_trace);
-    accu_exact(result, failed, 0);
+    accu_exact_scored(result, failed, ROW_TIMING | ROW_ALIGNMENT | ROW_SPLIT_TIMING);
 }
 
 __attribute__((cold)) static void emit_dma_row(struct text_chunk *chunk, rsp_timing_text_line emit)

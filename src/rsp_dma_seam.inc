@@ -16,11 +16,12 @@ static uint32_t score_dma_seam(struct seam_trial (*observers)[SEAM_ARMS])
     const struct prefix_irq_window *const idle = &quiet[0].row.irq;
     const struct prefix_irq_window *const same = &quiet[1].row.irq;
     const struct prefix_irq_window *const split = &quiet[2].row.irq;
-    if (idle->lo < 303 || idle->hi > 358 || same->lo < 1810 || same->hi > 1930 ||
-        split->lo < 2046 || split->hi > 2166)
+    if ((!accu_timing_at_least(idle->lo, 303) || !accu_timing_at_most(idle->hi, 358) ||
+         !accu_timing_at_least(same->lo, 1810) || !accu_timing_at_most(same->hi, 1930) ||
+         !accu_timing_at_least(split->lo, 2046) || !accu_timing_at_most(split->hi, 2166)))
         quiet[0].row.failed |= ROW_TIMING;
-    if ((int32_t)split->lo - (int32_t)same->hi < 172 ||
-        (int32_t)split->hi - (int32_t)same->lo > 300)
+    if ((!accu_timing_at_least((int32_t)split->lo - (int32_t)same->hi, 172) ||
+         !accu_timing_at_most((int32_t)split->hi - (int32_t)same->lo, 300)))
         quiet[2].row.failed |= ROW_SPLIT_TIMING;
     uint32_t failed = quiet[0].row.failed | quiet[2].row.failed;
 
@@ -82,7 +83,7 @@ __attribute__((cold)) static void rsp_dma_seam(struct accu_result *result)
 done:
     data_cache_hit_writeback(seam_trace, ROW_PASSES * sizeof *seam_trace);
     data_cache_hit_writeback(&seam_trace, sizeof seam_trace);
-    accu_exact(result, failed, 0);
+    accu_exact_scored(result, failed, ROW_TIMING | ROW_ALIGNMENT | ROW_SPLIT_TIMING);
 }
 
 __attribute__((cold)) static void emit_dma_seam(struct text_chunk *chunk, rsp_timing_text_line emit)

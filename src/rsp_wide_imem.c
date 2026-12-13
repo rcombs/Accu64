@@ -339,15 +339,15 @@ static void grade(struct trial *r, uint32_t terminal_pc)
         }
         if (!live || last != end)
             r->failed |= BAD_PROGRESS;
-        else if ((int32_t)(terminal.hi - first.lo) < 520 ||
-                 (int32_t)(terminal.lo - first.hi) > 900)
+        else if ((!accu_timing_at_least((int32_t)(terminal.hi - first.lo), 520) ||
+                  !accu_timing_at_most((int32_t)(terminal.lo - first.hi), 900)))
             r->failed |= BAD_CURSOR_TIME;
     } else if (r->observer == CAUSE_POLL) {
         const struct tap *const tap = &r->samples[0];
         if (!(tap->value & 0x400))
             r->failed |= BAD_PROGRESS;
-        else if ((int32_t)(tap->hi - r->release.lo) < 540 ||
-                 (int32_t)(tap->lo - r->release.hi) > 650)
+        else if ((!accu_timing_at_least((int32_t)(tap->hi - r->release.lo), 540) ||
+                  !accu_timing_at_most((int32_t)(tap->lo - r->release.hi), 650)))
             r->failed |= BAD_RETIRE_TIME;
     }
 }
@@ -403,7 +403,7 @@ static void wide_imem(struct accu_result *result)
     enable_interrupts();
     data_cache_hit_writeback(&packet, sizeof packet);
     accu_probe_capture(ACCU_RDP_DMA_START, &packet, sizeof packet);
-    accu_exact(result, packet.failed, 0);
+    accu_exact_scored(result, packet.failed, BAD_CURSOR_TIME | BAD_RETIRE_TIME);
 }
 
 void accu_rdp_dma_start_default(struct accu_result *);

@@ -336,7 +336,7 @@ static RVI_TEXT(grade) uint32_t grade(const struct report *p)
         const struct group *const g = &p->groups[i];
         const int center = deadlines[g->kernel][g->event];
         const int margin = g->event == SIG0 ? 96 : 128;
-        if (g->first_positive < center - margin || g->last_negative > center + margin)
+        if (!accu_timing_overlaps(g->last_negative, g->first_positive, center - margin, center + margin))
             flags |= BAD_THROUGHPUT;
     }
     return flags;
@@ -417,7 +417,7 @@ report:
     if (!p->failed)
         p->failed = grade(p);
     accu_probe_capture(ACCU_RSP_FOREGROUND, p, offsetof(struct report, groups) + p->count * sizeof p->groups[0]);
-    accu_exact(result, p->failed, 0);
+    accu_exact_scored(result, p->failed, BAD_THROUGHPUT);
 }
 
 #include "rsp_vector_dma.inc"

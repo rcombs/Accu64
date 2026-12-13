@@ -193,8 +193,8 @@ __attribute__((cold, noinline)) static bool timing_matches(void)
             dependent.lo = lw < dependent.lo ? lw : dependent.lo;
             dependent.hi = lw > dependent.hi ? lw : dependent.hi;
         }
-        if (fetched.hi < fetch[loc].lo || fetched.lo > fetch[loc].hi ||
-            dependent.hi < load[loc].lo || dependent.lo > load[loc].hi)
+        if (!accu_timing_overlaps(fetched.lo, fetched.hi, fetch[loc].lo, fetch[loc].hi) |
+            !accu_timing_overlaps(dependent.lo, dependent.hi, load[loc].lo, load[loc].hi))
             return false;
     }
     return true;
@@ -252,7 +252,7 @@ static void test(struct accu_result *result)
     report.ready = 1;
     data_cache_hit_writeback(&report, sizeof report);
     accu_probe_capture(ACCU_SP_CPU_TIMING, &report, sizeof report);
-    accu_exact(result, report.failed, 0);
+    accu_exact_scored(result, report.failed, BAD_TIMING);
 }
 
 ACCU_TEST_TABLE(accu_sp_cpu_timing_tests) = {

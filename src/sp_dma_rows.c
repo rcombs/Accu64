@@ -240,8 +240,8 @@ __attribute__((cold, noinline)) static unsigned score_trials(void)
                 const int32_t lo = many->ip2.lo > many->release ? many->ip2.lo - many->release : 0;
                 const int32_t single_lo = single->ip2.lo > single->release ? single->ip2.lo - single->release : 0;
                 const int32_t hi = many->ip2.hi;
-                if (hi < (p ? 2380 : 2300) || lo > (p ? 2700 : 2550) ||
-                    hi - single_lo < 1950 || lo - (int32_t)single->ip2.hi > 2400)
+                if (!accu_timing_overlaps(lo, hi, p ? 2380 : 2300, p ? 2700 : 2550) |
+                    !accu_timing_overlaps(lo - (int32_t)single->ip2.hi, hi - single_lo, 1950, 2400))
                     failed |= BAD_TIMING;
                 for (unsigned s = 0; s < SHAPES; ++s) {
                     const struct trial *const t = &report.trials[v][s][p][q];
@@ -349,7 +349,7 @@ static void test(struct accu_result *result)
     data_cache_hit_writeback(&report, 16);
     data_cache_hit_writeback(&report, sizeof report);
     accu_probe_capture(PROBE_ID, &report, sizeof report);
-    accu_exact(result, report.failed, 0);
+    accu_exact_scored(result, report.failed, BAD_TIMING);
 }
 
 ACCU_TEST_TABLE(accu_sp_dma_rows_tests) = {

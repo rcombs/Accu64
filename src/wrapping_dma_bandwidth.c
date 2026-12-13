@@ -228,8 +228,8 @@ static uint32_t timing_failures(const struct bw_trace *t, unsigned context)
     }
     const int32_t cpu2 = accu_twice_median(cpu, REPEATS) - 2 * BIAS;
     const int32_t dma4 = accu_twice_median(dma, REPEATS) - 2 * BIAS;
-    return ((uint32_t)(cpu2 < 2 * bands[context].cpu_lo || cpu2 > 2 * bands[context].cpu_hi) << 25) |
-           ((uint32_t)(dma4 < 4 * bands[context].dma_lo || dma4 > 4 * bands[context].dma_hi) << 26);
+    return ((uint32_t)!accu_timing_in_range(cpu2, 2 * bands[context].cpu_lo, 2 * bands[context].cpu_hi) << 25) |
+           ((uint32_t)!accu_timing_in_range(dma4, 4 * bands[context].dma_lo, 4 * bands[context].dma_hi) << 26);
 }
 
 enum {
@@ -244,6 +244,7 @@ static void emit_admission(struct text_chunk *, dmem_bw_text_line);
 
 static void bandwidth_case(struct accu_result *result, unsigned context)
 {
+    accu_timing_relative();
     dp_owned = sp_owned = vi_owned = dp_pending = false;
     struct bw_trace *t = &bw_traces[context];
     *t = (struct bw_trace){0};
@@ -299,7 +300,7 @@ static void bandwidth_case(struct accu_result *result, unsigned context)
             t->count = r + 1;
             failed |= s->failed << (arm * 8);
             if (!drained) {
-                accu_exact(result, failed, 0);
+                accu_exact_scored(result, failed, (1u << 25) | (1u << 26));
                 return;
             }
         }
@@ -310,7 +311,7 @@ static void bandwidth_case(struct accu_result *result, unsigned context)
         failed = timing_failures(t, context);
     if (context == RDP_ONLY)
         failed |= measure_admission(t, &v);
-    accu_exact(result, failed, 0);
+    accu_exact_scored(result, failed, (1u << 25) | (1u << 26));
 }
 
 static void bw_quiet(struct accu_result *r) { bandwidth_case(r, QUIET); }
@@ -594,9 +595,10 @@ static uint32_t max_timing_failures(const struct max_trace *t)
                     failed |= MAX_PHASE_CONTRAST;
                     continue;
                 }
-                if (bit == MAX_CPU && (d.first < cpu_lo || d.last > cpu_hi))
+                if ((bit == MAX_CPU &&
+                     (!accu_timing_at_least(d.first, cpu_lo) || !accu_timing_at_most(d.last, cpu_hi))))
                     failed |= MAX_CPU_CONTRAST;
-                if (bit == MAX_VI && (d.first < -71000 || d.last > -48500))
+                if ((bit == MAX_VI && (!accu_timing_at_least(d.first, -71000) || !accu_timing_at_most(d.last, -48500))))
                     failed |= MAX_VI_CONTRAST;
             }
         }
@@ -622,6 +624,7 @@ static bool max_claim(struct accu_result *result)
 
 __attribute__((cold)) static void max_bandwidth(struct accu_result *result)
 {
+    accu_timing_relative();
     if (max_trace)
         max_trace->trials = 0;
     if (get_memory_size() < 8 * 1024 * 1024 || *bw_ai || (bw_ai[2] & 0x80000000u)) {
@@ -671,7 +674,7 @@ __attribute__((cold)) static void max_bandwidth(struct accu_result *result)
 scored:
     if (max_trace->trials == MAX_REPEATS * MAX_ARMS)
         failed |= max_timing_failures(max_trace);
-    accu_exact(result, failed, 0);
+    accu_exact_scored(result, failed, MAX_CPU_CONTRAST | MAX_VI_CONTRAST);
 }
 
 __attribute__((cold)) static void emit_max_edge(struct text_chunk *chunk, dmem_bw_text_line emit, const char *kind,
@@ -912,14 +915,15 @@ static uint32_t match_contrasts(const struct match_trace *trace)
                     if (axis == MATCH_SP_SOURCE || !(d.flags & PAIR_ACTIVE))
                         continue;
                     if (axis == MATCH_CPU_BANK && (arm & MATCH_SP_SOURCE)) {
-                        if (d.first < placement[point].min_bytes || d.last > placement[point].max_bytes)
+                        if ((!accu_timing_at_least(d.first, placement[point].min_bytes) ||
+                             !accu_timing_at_most(d.last, placement[point].max_bytes)))
                             failed |= MATCH_SP_TIMING;
-                        if (d.loads < placement[point].min_loads || d.loads > placement[point].max_loads)
+                        if (!accu_timing_in_range(d.loads, placement[point].min_loads, placement[point].max_loads))
                             failed |= MATCH_CPU_TIMING;
                     } else {
-                        if (d.first < -4000 || d.last > 4000)
+                        if ((!accu_timing_at_least(d.first, -4000) || !accu_timing_at_most(d.last, 4000)))
                             failed |= MATCH_SP_TIMING;
-                        if (d.loads < -32 || d.loads > 32)
+                        if (!accu_timing_in_range(d.loads, -32, 32))
                             failed |= MATCH_CPU_TIMING;
                     }
                 }
@@ -931,6 +935,7 @@ static uint32_t match_contrasts(const struct match_trace *trace)
 
 __attribute__((cold)) static void matched_bandwidth(struct accu_result *result)
 {
+    accu_timing_relative();
     if (match_trace)
         match_trace->trials = 0;
     if (get_memory_size() < 8 * 1024 * 1024 || *bw_ai || (bw_ai[2] & 0x80000000u)) {
@@ -1000,12 +1005,12 @@ __attribute__((cold)) static void matched_bandwidth(struct accu_result *result)
                     t->failed |= MATCH_SOURCE_DATA;
             failed |= t->failed;
             if (!drained) {
-                accu_exact(result, failed, 0);
+                accu_exact_scored(result, failed, MATCH_CPU_TIMING | MATCH_SP_TIMING);
                 return;
             }
         }
     }
-    accu_exact(result, failed | match_contrasts(match_trace), 0);
+    accu_exact_scored(result, failed | match_contrasts(match_trace), MATCH_CPU_TIMING | MATCH_SP_TIMING);
 }
 
 __attribute__((cold)) static void emit_matched_bandwidth(struct text_chunk *chunk, dmem_bw_text_line emit)
@@ -1110,13 +1115,17 @@ void accu_dmem_bw_emit(unsigned id, struct text_chunk *chunk, dmem_bw_text_line 
 void accu_wrapping_dma_bandwidth_report(unsigned, const struct accu_result *, struct text_chunk *, accu_text_line);
 
 ACCU_TEST_TABLE(accu_dmem_bw_tests) = {
-    {DMEM_BW_FIRST, "rsp.dmem-bandwidth.quiet", bw_quiet, .emit = accu_wrapping_dma_bandwidth_report},
-    {DMEM_BW_FIRST + 1, "rsp.dmem-bandwidth.vi", bw_vi_only, .emit = accu_wrapping_dma_bandwidth_report},
-    {DMEM_BW_LAST, "rsp.dmem-bandwidth.rdp", bw_rdp_only, .emit = accu_wrapping_dma_bandwidth_report},
-    ACCU_EXPANSION_TEST(DMEM_BW_ORIGINAL_CPU_ID, "rsp.dmem-bandwidth.rdp-original-cpu-page", bw_rdp_original_cpu, .emit = accu_wrapping_dma_bandwidth_report),
-    ACCU_EXPANSION_TEST(DMEM_BW_MAX_ID, "rsp.dmem-bandwidth.max-contention", max_bandwidth, .emit = accu_wrapping_dma_bandwidth_report),
-    ACCU_EXPANSION_TEST(DMEM_BW_BANK_ID, "rsp.dmem-bandwidth.rdram-placement", max_bank_bandwidth, .emit = accu_wrapping_dma_bandwidth_report),
-    ACCU_EXPANSION_TEST(DMEM_BW_MATCH_ID, "rsp.dmem-bandwidth.matched-rows-and-source", matched_bandwidth, .emit = accu_wrapping_dma_bandwidth_report),
+    {DMEM_BW_FIRST, "rsp.dmem-bandwidth.quiet [ppm]", bw_quiet, .emit = accu_wrapping_dma_bandwidth_report},
+    {DMEM_BW_FIRST + 1, "rsp.dmem-bandwidth.vi [ppm]", bw_vi_only, .emit = accu_wrapping_dma_bandwidth_report},
+    {DMEM_BW_LAST, "rsp.dmem-bandwidth.rdp [ppm]", bw_rdp_only, .emit = accu_wrapping_dma_bandwidth_report},
+    ACCU_EXPANSION_TEST(DMEM_BW_ORIGINAL_CPU_ID, "rsp.dmem-bandwidth.rdp-original-cpu-page [ppm]", bw_rdp_original_cpu,
+                        .emit = accu_wrapping_dma_bandwidth_report),
+    ACCU_EXPANSION_TEST(DMEM_BW_MAX_ID, "rsp.dmem-bandwidth.max-contention [ppm]", max_bandwidth,
+                        .emit = accu_wrapping_dma_bandwidth_report),
+    ACCU_EXPANSION_TEST(DMEM_BW_BANK_ID, "rsp.dmem-bandwidth.rdram-placement", max_bank_bandwidth,
+                        .emit = accu_wrapping_dma_bandwidth_report),
+    ACCU_EXPANSION_TEST(DMEM_BW_MATCH_ID, "rsp.dmem-bandwidth.matched-rows-and-source [ppm]", matched_bandwidth,
+                        .emit = accu_wrapping_dma_bandwidth_report),
     {0},
 };
 

@@ -246,17 +246,17 @@ static bool valid_timing(const struct sample *r)
     uint32_t previous = 0;
     for (unsigned i = 0; i < sizeof points / sizeof *points; ++i) {
         const uint32_t next = points[i] - start;
-        if (next < previous || next >= WAIT_SP)
+        if (!accu_timing_in_range(next, previous, (WAIT_SP)-1))
             return false;
         previous = next;
     }
-    if (!opening || opening > 2 || !closing || closing > 2 ||
-        r->sp_set.lo - r->sp_clear.hi > 1000 || !(r->irq.begin - r->line.hi) ||
-        2 * (r->irq.begin - start) + opening - 1 >= 5600 ||
-        ack_to_open_lo > 23 || ack_to_open_hi < 9)
+    if ((!opening || !accu_timing_at_most(opening, 2) || !closing || !accu_timing_at_most(closing, 2) ||
+         !accu_timing_at_most(r->sp_set.lo - r->sp_clear.hi, 1000) || !(r->irq.begin - r->line.hi) ||
+         !accu_timing_at_most(2 * (r->irq.begin - start) + opening - 1, (5600) - 1) ||
+         !accu_timing_at_most(ack_to_open_lo, 23) || !accu_timing_at_least(ack_to_open_hi, 9)))
         return false;
     /* The measured worker begins after ACK with all of its I-cache lines warm. */
-    return r->cold || (count == 1323 && opening == closing);
+    return (r->cold || (accu_timing_in_range(count, 1323, 1323) && accu_timing_in_range(opening, closing, closing)));
 }
 
 __attribute__((cold, noinline)) static bool score_timing(void)
@@ -279,13 +279,14 @@ __attribute__((cold, noinline)) static bool score_timing(void)
     for (unsigned visit = 0; visit < VISITS; ++visit)
         for (unsigned audio = 0; audio < 2; ++audio)
             for (unsigned aperture = 0; aperture < APERTURES; ++aperture)
-                if (!accu_probe_median_overlaps(cold[visit][audio][aperture], SEEDS, usual_cold))
+                if (!accu_score_median_overlaps(cold[visit][audio][aperture], SEEDS, usual_cold))
                     return false;
     return true;
 }
 
 static void run(struct accu_result *result)
 {
+    accu_timing_relative();
     vector_owned = sp_owned = false;
     /* Menu USB traffic can leave raw PI pending with PI DMA idle.
        The gate masks PI and SI and checks their DMA status separately. */
@@ -362,15 +363,15 @@ static void run(struct accu_result *result)
                 trace.failed |= BAD_WORK;
         if (!idle_snapshot(trace.idle_after))
             trace.failed |= BAD_SETUP;
-        if (!trace.failed && !score_timing())
+        if ((!trace.failed && !score_timing()))
             trace.failed |= BAD_TIMING;
     }
     trace.ready = 1;
     data_cache_hit_writeback(&trace, sizeof trace);
-    accu_exact(result, trace.failed, 0);
+    accu_exact_scored(result, trace.failed, BAD_TIMING);
 }
 
 ACCU_TEST_TABLE(accu_sp_resume_tests) = {
-    ACCU_ON_DEMAND(SP_RESUME_ID, "cpu.sp-completion-resume", run),
+    ACCU_ON_DEMAND(SP_RESUME_ID, "cpu.sp-completion-resume [ppm]", run),
     {0},
 };

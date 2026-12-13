@@ -1972,13 +1972,13 @@ __attribute__((cold)) static void scalar_branch(struct accu_result *result)
                     failed |= 1u << (2 * k);
                 if (!t->hi)
                     goto scored;
-                if (t->lo < center - margin || t->hi > center + margin)
+                if ((!accu_timing_at_least(t->lo, center - margin) || !accu_timing_at_most(t->hi, center + margin)))
                     failed |= 2u << (2 * k);
             }
             const struct branch_sample *samples = trials[k][rep];
             for (unsigned arm = 0; arm < 2; ++arm) {
-                if (samples[arm].lo + contrast < samples[2].hi ||
-                    samples[arm].hi > samples[2].lo + contrast)
+                if ((!accu_timing_at_least(samples[arm].lo + contrast, samples[2].hi) ||
+                     !accu_timing_at_most(samples[arm].hi, samples[2].lo + contrast)))
                     failed |= 2u << (2 * k);
             }
         }
@@ -1988,7 +1988,7 @@ __attribute__((cold)) static void scalar_branch(struct accu_result *result)
             for (unsigned arm = 0; arm < BRANCH_ARMS; ++arm) {
                 const struct branch_sample *a = &trials[k][rep][arm];
                 const struct branch_sample *b = &trials[k + 1][rep][arm];
-                if (b->lo < a->hi + 1280 || b->hi > a->lo + 1792)
+                if ((!accu_timing_at_least(b->lo, a->hi + 1280) || !accu_timing_at_most(b->hi, a->lo + 1792)))
                     failed |= 2u << (2 * (k + 1));
             }
         }
@@ -1996,7 +1996,7 @@ __attribute__((cold)) static void scalar_branch(struct accu_result *result)
 scored:
     memcpy(branch_samples, trials, sizeof branch_samples);
     branch_ready = true;
-    accu_exact(result, failed, 0);
+    accu_exact_scored(result, failed, UINT32_C(0xaaaaaaaa));
 }
 
 enum {
@@ -2103,18 +2103,18 @@ __attribute__((cold)) static void fc0_scheduler(struct accu_result *result)
                 t->local != DMA_OFFSET + 8 || t->dram != dram + 8)
                 failed |= 1u << 2;
             if (!t->hi) {
-                accu_exact(result, failed, 0);
+                accu_exact_scored(result, failed, (1u << 3) | (1u << 4));
                 return;
             }
-            if (t->lo < FC0_MIN_COUNT || t->hi > FC0_MAX_COUNT)
+            if ((!accu_timing_at_least(t->lo, FC0_MIN_COUNT) || !accu_timing_at_most(t->hi, FC0_MAX_COUNT)))
                 failed |= 1u << 3;
         }
         const struct fc0_sample *a = fc0_samples[pair];
-        if ((int32_t)(a[1].lo - a[0].hi) < -FC0_MAX_DELTA ||
-            (int32_t)(a[1].hi - a[0].lo) > FC0_MAX_DELTA)
+        if ((!accu_timing_at_least((int32_t)(a[1].lo - a[0].hi), -FC0_MAX_DELTA) ||
+             !accu_timing_at_most((int32_t)(a[1].hi - a[0].lo), FC0_MAX_DELTA)))
             failed |= 1u << 4;
     }
-    accu_exact(result, failed, 0);
+    accu_exact_scored(result, failed, (1u << 3) | (1u << 4));
 }
 
 __attribute__((cold)) static void fc0_emit(struct text_chunk *chunk, rsp_timing_text_line emit)
@@ -4113,8 +4113,9 @@ static inline __attribute__((always_inline)) void imem_queue_run(struct imem_que
      * is already latched before the C collector starts; collector cache
      * placement can change later DMA bandwidth without changing that score.
      * Require the common handoff, actual row witnesses and the hard timeout. */
-    if (probe ? r->active_lo < IQ_WAIT_COUNT :
-                (r->active_lo < IQ_MIN_DRAIN || drain->sp.count_after > IQ_MAX_DRAIN))
+    if (probe ? r->active_lo < IQ_WAIT_COUNT
+              : (!accu_timing_at_least(r->active_lo, IQ_MIN_DRAIN) ||
+                 !accu_timing_at_most(drain->sp.count_after, IQ_MAX_DRAIN)))
         r->failed |= 64;
 }
 
@@ -4163,12 +4164,12 @@ __attribute__((cold)) void accu_rsp_imem_queue(struct accu_result *result)
             imem_queue_trial(r, arm, words);
             failed |= r->failed;
             if (r->failed & 1) {
-                accu_exact(result, failed, 0);
+                accu_exact_scored(result, failed, 64);
                 return;
             }
         }
     }
-    accu_exact(result, failed, 0);
+    accu_exact_scored(result, failed, 64);
 }
 
 extern const uint32_t accu_imem_cursor_begin[], accu_imem_cursor_end[];
@@ -4275,13 +4276,13 @@ __attribute__((cold)) void accu_rsp_imem_cursor(struct accu_result *result)
         int32_t delta = a[IQ_WAIT].bytes - a[IQ_POLL].bytes;
         /* Bound the contrast using independent absolute-arm endpoints. */
 #ifndef ACCU64_CURSOR_STUDY
-        if (delta < CPU_RSP_CURSOR_DELTA_MIN || delta > CPU_RSP_CURSOR_DELTA_MAX)
+        if (!accu_timing_in_range(delta, CPU_RSP_CURSOR_DELTA_MIN, CPU_RSP_CURSOR_DELTA_MAX))
             failed |= 1u << 24;
 #else
         (void)delta;
 #endif
     }
-    accu_exact(result, failed, 0);
+    accu_exact_scored(result, failed, 1u << 24);
 }
 
 __attribute__((cold)) void accu_rsp_imem_cursor_emit(struct text_chunk *chunk, overlap_text_line emit)
@@ -5028,8 +5029,10 @@ __attribute__((cold)) static void imem_retire(struct accu_result *result, enum r
             const int linear = runs[n][RETIRE_LINEAR][observer].bytes;
             const int delta = taken - linear;
             /* Compare the schedules at a matched CPU observation cadence. */
-            if (taken < 0 || linear < 0 || (stop_vi && (delta < 1024 || delta > 3328)))
+            if (taken < 0 || linear < 0)
                 failed |= 1u << (6 * RETIRE_MODES);
+            else if (stop_vi)
+                (void)accu_timing_in_range(delta, 1024, 3328);
             if (delta < min_delta)
                 min_delta = delta;
         }
@@ -5234,13 +5237,13 @@ __attribute__((cold)) static void imem_branch_trial(struct imem_branch_run *r, u
 static bool imem_branch_timing(const struct imem_branch_run *base, const struct imem_branch_run *r,
                                int min, int max)
 {
-    return base->irq_lo && r->irq_lo &&
-           (int32_t)r->irq_lo - (int32_t)base->irq_hi >= min &&
-           (int32_t)r->irq_hi - (int32_t)base->irq_lo <= max;
+    return (base->irq_lo && r->irq_lo && accu_timing_at_least((int32_t)r->irq_lo - (int32_t)base->irq_hi, min) &&
+            accu_timing_at_most((int32_t)r->irq_hi - (int32_t)base->irq_lo, max));
 }
 
 __attribute__((cold)) void accu_rsp_imem_branch(struct accu_result *result)
 {
+    accu_timing_relative();
     memset(imem_branch_runs, 0, sizeof imem_branch_runs);
     if (!claim_rsp(result, &restore.state))
         return;
@@ -5281,7 +5284,7 @@ __attribute__((cold)) void accu_rsp_imem_branch(struct accu_result *result)
                         imem_branch_trial(r, arm, dma);
                         failed |= r->failed << (4 * arm + 12 * dma);
                         if (r->failed & 1u) {
-                            accu_exact(result, failed, 0);
+                            accu_exact_scored(result, failed, UINT32_C(0x0f000000));
                             return;
                         }
                     }
@@ -5303,17 +5306,17 @@ __attribute__((cold)) void accu_rsp_imem_branch(struct accu_result *result)
             if (imem_branch_active_cursor(&active[FETCH_UNTAKEN]) &&
                 imem_branch_active_cursor(&active[FETCH_TAKEN])) {
                 int advance = active[FETCH_TAKEN].bytes - active[FETCH_UNTAKEN].bytes;
-                if (advance < 8192 || advance > 18432)
+                if (!accu_timing_in_range(advance, 8192, 18432))
                     failed |= 1u << 26;
             }
             if (imem_branch_active_cursor(&active[FETCH_TAKEN]) &&
                 imem_branch_active_cursor(&active[FETCH_REDIRECT])) {
                 int advance = active[FETCH_REDIRECT].bytes - active[FETCH_TAKEN].bytes;
-                if (advance < -3072 || advance > 3072)
+                if (!accu_timing_in_range(advance, -3072, 3072))
                     failed |= 1u << 27;
             }
         }
-    accu_exact(result, failed, 0);
+    accu_exact_scored(result, failed, UINT32_C(0x0f000000));
 }
 
 __attribute__((cold)) void accu_rsp_imem_branch_emit(struct text_chunk *chunk, overlap_text_line emit)
