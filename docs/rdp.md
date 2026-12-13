@@ -1406,6 +1406,33 @@ python3 -B tools/check_rdp_compare_scanout.py capture.bin --check
 
 [Console qualification](qualification/rdp-raster.md#compare-only-z-blending-under-aa0-scanout)
 
+### Zero-width edge service by height
+
+`RUN 1140 00000002` selects ZWE1. The scope compares 16, 64 and
+108 rows from the same top edge. It keeps the #1140 color, depth and command
+bases and the BVS1 AA0 beam launch. Each 4,304-byte list has the same
+texture and blend preamble, 24 draw slots and a single FullSync. It offers
+one END near halfline 192 +224 Count. Each height has coincident edges,
+a 16-pixel-wide tapered triangle, a qword-for-qword NoOp control, and a
+coincident-edge triangle with only Z compare cleared. The taller primer
+clears 126 rows at the original surface addresses.
+
+Each boot runs the matrix in both orders with H_START zero or
+`006C02EC`. The guest checks a common opening bracket, terminal CURRENT,
+raw MI.DP, ACK, idle devices, full surface hashes and untouched guards.
+The packet keeps the actual launch and END brackets, both independent
+completion brackets, and settled video state. The decoder reports signed
+differences only at intersecting openings within a visit. Both earlier
+#1140 selectors remain available.
+
+```sh
+# USB commands: RUN 1140 00000002, RAW 1140
+python3 -B tools/scope_mailbox.py select accu64.z64 zwe1.z64 1140 00000002
+python3 -B tools/check_rdp_zero_width.py capture.bin --check
+```
+
+[Console qualification](qualification/rdp-raster.md#zero-width-edge-service-by-height)
+
 ### Shade-only framebuffer read and force-blend timing
 
 ID 1147 crosses image-read and force-blend on eight overlapping
