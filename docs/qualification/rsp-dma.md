@@ -3293,3 +3293,55 @@ The integrated candidate passes the 1,090-row cold Default and warm
 ALL batches with zero failures or unexpected skips. Both batches
 also pass the independent #1157 fetch timing, #1158 visible-resume
 ordering and #1163 ownership checks.
+
+## Predecessor tail and queued DMA admission
+
+Two direct SummerCart64 cold NTSC boots with an Expansion Pak pass
+all 1,648 MRQ2 visits each. Both use the original MRQ1 RSP worker
+and warm CPU Cause sampler. The table reports RSP instruction slots
+after the successor offer position. First-only visits use the same
+schedule with the offer replaced by a NOP.
+
+| DMA sequence | First queued FULL clear | First queued successor cursor | Last old / first new queued predecessor tail | Last old / first new first-only tail |
+| --- | ---: | ---: | ---: | ---: |
+| 72→200 | 13 | 13–14 | 33 / 34 | 34 / 35 |
+| 200→72 | 30 | 30 | 52 / 54 | 52 / 54 |
+
+Every already-idle visit has BUSY clear before the successor.
+FULL pulses at slot 1 and reads clear at slot 2, when the
+successor cursor first appears. The predecessor tail is already new
+at both cuts. In first-only visits, BUSY first reads clear at slot
+33 for 72 bytes and slot 52 for 200 bytes.
+
+On both boots and in both reciprocal visit orders, the adjacent
+DRAM_ADDR→DMEM visits starting at slots 13–14 for 72→200 and
+30–36 for 200→72 see the successor source `0x1B9BE0` followed
+by the old predecessor tail. There are 18 such observations per
+boot, with both RI endpoint bank values seen at entry and VI
+CURRENT zero throughout. In independent visits,
+the last-old tail's CPU marker minus the first-successor cursor's
+marker spans +2 to +17 Count for 72→200 and +7 to +23 for
+200→72. Those signed intervals include polling uncertainty.
+The raw report keeps separate VI and RI snapshots for those visits.
+The adjacent reads establish the order within a single visit.
+
+On the same scoped ROM, pinned ares first samples the successor
+cursor and new predecessor tail at the same sampled slot
+(32 for 72→200 and 54 for 200→72). It misses the four
+already-idle FULL pulses. Pinned Mupen samples the successor cursor
+and new predecessor tail at slot 1 in both queued sizes. Neither
+native packet has a successor cursor followed by an old tail.
+The receipts retain the native guard flags and left-censored
+Count markers.
+
+The scope ROM SHA-256 is
+`b865e8d7dd48afc9ed4920b57d0e0bdf6369a49b93927d7b14433fd9b1fb56f5`.
+The [fixture and decoder](../rdp.md#predecessor-tail-and-queued-dma-admission),
+raw packets, signed intervals and native receipts are archived under
+integrated ROM SHA-256
+`cca9af2f35ec296e5ad0d24336820efebe1ca23ee158c9b30836c71f824454ca`.
+
+The original MRQ1 selector passes all 716 visits on a separate cold
+boot. The 1,090-row Default and warm ALL reports have zero failures
+or unexpected skips. Both pass the strict #1157 fetch timing, #1158
+visible-resume ordering and #1163 ownership checks.
