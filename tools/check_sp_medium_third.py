@@ -44,6 +44,7 @@ def decode(raw):
         row["second_words"] = values[len(FIELDS):len(FIELDS) + SECOND_WORDS]
         row["third_words"] = values[-THIRD_WORDS:]
         row["treatment"] = TREATMENTS[row["kind"]]
+        row["admission_aperture_retries"] = row["sample"]
         row["third_route"] = ROUTES[row["route"]]
         row["second_bytes"] = 272 - row["first_bytes"]
         row["third_bytes"] = THIRD_BYTES
@@ -88,6 +89,9 @@ def check(report):
                 or row["sp_status"] & 15 != 3 or row["raw_sp"] & 0x21 != 1 or row["ack"] & 0x21
                 or row["sp_rd"] != 0xFF8 or row["sp_wr"] != 0xFF8):
             raise ValueError(f"Invalid launch, placement or retirement at visit {index}")
+        retries = row["admission_aperture_retries"]
+        if retries > 3 or (retries and (row["kind"] < 2 or row["slot"] != (20 if row["first_bytes"] == 72 else 36))):
+            raise ValueError(f"Unexpected admission-aperture retry in visit {index}")
         route = row["third_route"]
         second = [tag(NEW if 0 <= i < row["second_bytes"] // 4 else OLD, i)
                   for i in range(-1, SECOND_WORDS - 1)]

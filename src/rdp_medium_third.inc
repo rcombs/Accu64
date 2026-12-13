@@ -223,6 +223,11 @@ static THIRD_CODE unsigned third_finish(struct queue_row *q, unsigned failure)
     return failure | (q->ack & (MI_SP | MI_DP) ? BAD_ACK : 0);
 }
 
+static inline unsigned third_after_clear(const struct queue_row *q)
+{
+    return q->first_bytes == sizes[READ_72] ? 20 : 36;
+}
+
 static THIRD_CODE unsigned third_visit(struct third_row *r)
 {
     struct queue_row *const q = &r->dma;
@@ -254,9 +259,8 @@ static THIRD_CODE unsigned third_visit(struct third_row *r)
     if (q->kind >= THIRD_OFFER) {
         /* Keep the near-edge routing visible. Score the separated controls. */
         const unsigned early = q->first_bytes == sizes[READ_72] ? 11 : 27;
-        const unsigned after_clear = q->first_bytes == sizes[READ_72] ? 20 : 36;
         if ((q->slot == early && r->route != THIRD_UNTOUCHED) ||
-            ((q->slot == after_clear || q->slot == SETTLED_SLOT) && r->route != THIRD_OWN_TARGET))
+            ((q->slot == third_after_clear(q) || q->slot == SETTLED_SLOT) && r->route != THIRD_OWN_TARGET))
             failure |= BAD_PAYLOAD;
     }
     if (((r->copied & 4) && (q->sp_mem != MEDIUM_THIRD_LOCAL + THIRD_BYTES ||
@@ -265,6 +269,27 @@ static THIRD_CODE unsigned third_visit(struct third_row *r)
                                    q->sp_dram != q->source[1] + second_bytes)))
         failure |= BAD_SP;
     return third_finish(q, failure);
+}
+
+static THIRD_CODE void third_control_visit(struct third_row *r)
+{
+    struct queue_row *const q = &r->dma;
+    q->flags = third_visit(r);
+    if (q->kind < THIRD_OFFER || q->slot != third_after_clear(q))
+        return;
+
+    /* This positive control requires an admitted successor. A nominal
+       slot can still land before admission when the predecessor stalls. */
+    const uint32_t start = q->source[0];
+    unsigned retries = 0;
+    while (retries < 3 && q->flags == BAD_PAYLOAD && r->copied == 3 &&
+           r->route == THIRD_UNTOUCHED && r->taps.full_before == 1 && r->taps.full_after == 1 &&
+           r->taps.dram_before - start <= q->first_bytes && r->taps.dram_after - start <= q->first_bytes) {
+        r->copied = 0;
+        q->flags = third_visit(r);
+        ++retries;
+    }
+    q->sample = retries;
 }
 
 static THIRD_CODE bool third_install(void)
@@ -330,7 +355,7 @@ THIRD_CODE void accu_rdp_medium_third(struct accu_result *result)
             q->first_bytes = sizes[long_first ? READ_200 : READ_72];
             q->kind = cell % THIRD_TREATMENTS;
             q->slot = slots[cell / THIRD_TREATMENTS];
-            q->flags = third_visit(r);
+            third_control_visit(r);
             report.flags |= q->flags;
             if (q->flags & BAD_SETUP)
                 goto finish;
