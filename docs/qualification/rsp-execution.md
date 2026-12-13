@@ -2036,3 +2036,48 @@ The lock is `68a23b71561657daa981f19cd2dfdbea61e06e869eaa0dbe80ce4f56cebbfbc0`.
 Raw packets and signed comparisons are archived under integrated ROM
 SHA-256 `cdd7d181a0e5c93d8c7b2bac50a48491ccf219b19eac3832341c6e71e0886685`.
 [Fixture and decoder](../rsp.md#resident-rsp-effect-publication)
+
+## CPU-forced HALT and branch restart
+
+HFP1 (#1516 parameter `00000030`) completed all 1,408 visits on each
+of two direct cold SummerCart64 boots and on the selected ares and
+Mupen stacks. All four packets match the reciprocal schedule. Each
+emulator's corresponding visits intersect both consoles' measured
+release and stop apertures and, for the register observers, the
+post-HALT read apertures. The compared RI snapshots agree.
+
+On each console boot, the release-through-set-HALT brackets span
++1…+12 Count. The quick SP observer brackets span +2…+18 Count
+after set-HALT, and the later ones span +6…+20. All 480 forced
+STATUS visits see HALT and all 32 natural BREAK STATUS visits
+still see the worker running. The fresh MI.SP and ACK checks
+pass after natural BREAK. The forced PC tap always agrees with
+its own settled PC. The STATUS tap bounds the visible state at
+read time and leaves the internal stop edge and the earlier
+still-running window unresolved.
+
+| Worker | Console PC taps per boot | Console completed markers, separate visits |
+| --- | --- | ---: |
+| Branch entry | 116 branch, 44 delay slot | 2…4 |
+| Direct delay-slot entry | 116 branch, 44 delay slot | 2…4 |
+| Branch-free | 160 linear | 3…6 |
+
+The rewritten restart PC selects the pending-target route in 34
+of 128 marker visits for each branched entry form. The other 94
+take the linear redirect. Both emulator stacks always sample a
+branch with branch entry and a delay slot with direct delay-slot
+entry. Selected ares records zero retired markers in all three
+forms. Selected Mupen records 16 for branch entry and branch-free
+and 15 for direct delay-slot entry. Its direct-entry marker visits
+all take the pending-target restart route at a later branch pair.
+The raw PC, retirement and restart witnesses retain those distinctions.
+
+The older independent restart packet has 21 branch and 11 delay-slot
+stops. The original data and importer are retained under `historical/`
+in the archive. The HFP1 cold mailbox ROM SHA-256 is
+`230c54900ca04e35f5d0d38fe45c9088e4b952caab6e1c09e6dd56ac24c2cd10`.
+The reference lock is
+`f52cfb103d199e687c01e14807cc2120727d845b473a420e84bd69dc5fe9ae50`.
+Raw packets and signed apertures are archived under integrated ROM
+SHA-256 `e3c4eeb7e2956d40de2ca0128146681ff13f5be82d107a223c1883c4f271d4ca`.
+[Fixture and decoder](../rsp.md#cpu-forced-halt-and-branch-restart)
