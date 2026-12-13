@@ -2,6 +2,7 @@
 #include "../tests/dcache_zero_phase/layout.h"
 #include "accu64.h"
 #include "dcache_zero_load.h"
+#include "memory_map.h"
 #include "probe_capture.h"
 #include "probe_devices.h"
 #include "rdram_fixtures.h"
@@ -9,14 +10,9 @@
 #include <libdragon.h>
 #include <stddef.h>
 
-enum {
-    MAGIC = 0x5a425631, VI_CONTROL = 0x13016, VI_REGS = 14, VI_WIDTH = 320, VI_HEIGHT = 240,
-    V_EMPTY = 0x03ff0000, V_PASS = 0x002501ff, X_SCALE = 0x100, Y_SCALE = 0x400,
-    FAR_ORIGIN = 0x4a4400, REFRESH_ENABLED = 0x20000,
-    GUARDS = 4, WORDS = WINDOW_BYTES / 4, NODES = WINDOW_BYTES / LINE_BYTES,
-    PRIME_INDEX = WORDS + GUARDS - 1, PRIME_VALUE = 0x4105f8b0 + GUARDS - 1,
-    WAIT_COUNT = 765000, DWELL_MIN = 750000, DWELL_MAX = 820000,
-};
+#include "dcache_zero_bank_layout.h"
+
+enum { MAGIC = 0x5a425631 };
 enum { SINGLE, RING, SHAM };
 enum { VISITS = 2, ORIGINS = 2, WINDOWS = 2, WORKLOADS = 3, PHASES = 3,
        COHORT = ORIGINS * WINDOWS, ARMS = PHASES * WORKLOADS * COHORT, ROWS = VISITS * ARMS };
@@ -26,23 +22,7 @@ enum {
 };
 static const unsigned phases[PHASES] = {192, 232, 1632};
 static const unsigned windows[WINDOWS] = {V_EMPTY, V_PASS};
-static volatile uint32_t *const vi = (void *)0xa4400000u, *const ai = (void *)0xa4500000u;
-static volatile const uint32_t *const dp = (void *)0xa4100000u, *const sp = (void *)0xa4040010u;
-static volatile const uint32_t *const mi = (void *)0xa4300008u, *const pi = (void *)0xa4600010u;
-static volatile const uint32_t *const si = (void *)0xa4800018u, *const ri = (void *)0xa4700010u;
-
-#define framebuffer ((uint16_t *)ACCU_SCRATCH(zero_bank_scan))
-#define target_ptr ((uint32_t *)ACCU_SCRATCH(zero_bank_target) + GUARDS)
-#define alias_ptr ((uint32_t *)ACCU_SCRATCH(zero_bank_alias))
-
-struct devices {
-    uint32_t sp, dpc, start, end, current, clock, cmd_busy, pipe_busy, ai_len, ai_status, pi, si, mi;
-};
-#include "../tests/dcache_zero_vi/quiet-vi.inc"
-
-struct video {
-    uint32_t control, origin, width, v_sync, h_sync, leap, h_start, v_start, x_scale, y_scale, refresh, beam;
-};
+#include "dcache_zero_bank_video.inc"
 
 struct row {
     uint32_t sequence, failures, phase, workload, origin, window, target_errors, guard_errors;
@@ -68,11 +48,6 @@ _Static_assert((FAR_ORIGIN & 0xfffff) == ((ACCU_SCRATCH_BASE + ACCU_zero_bank_sc
                FAR_ORIGIN % 64 == 0 && FAR_ORIGIN >= ACCU_EXPANSION_FIXTURE_BASE &&
                FAR_ORIGIN + VI_WIDTH * VI_HEIGHT * 2 <= ACCU_EXPANSION_FIXTURE_END, "Independent scanout plane");
 
-static struct video read_video(void)
-{
-    return (struct video){vi[0], vi[1], vi[2], vi[6], vi[7], vi[8], vi[9], vi[10], vi[12], vi[13], *ri, vi[4]};
-}
-
 static bool video_matches(const struct video *v, uint32_t origin, uint32_t window)
 {
     return v->control == VI_CONTROL && v->origin == origin && v->width == VI_WIDTH && v->v_sync == 525 &&
@@ -86,42 +61,7 @@ static bool initial_video_matches(const volatile uint32_t v[VI_REGS], uint32_t o
            v[6] == 525 && v[7] == 3093 && v[8] == 0x0c150c15 && !v[9] && v[10] == V_PASS;
 }
 
-static uint32_t ring_value(unsigned word)
-{
-    const uintptr_t base = (uintptr_t)UncachedAddr(target_ptr);
-    return word % (LINE_BYTES / 4) ? OLD_FILL : base + ((word * 4 + LINE_BYTES) % WINDOW_BYTES);
-}
-
-static void seed_ring(void)
-{
-    volatile uint32_t *const target = UncachedAddr(target_ptr), *const alias = UncachedAddr(alias_ptr);
-    data_cache_hit_writeback_invalidate(target_ptr - GUARDS, ACCU_zero_bank_target_BYTES);
-    data_cache_hit_writeback_invalidate(alias_ptr, ACCU_zero_bank_alias_BYTES);
-    for (unsigned i = 0; i < WORDS; ++i) {
-        target[i] = ring_value(i);
-        alias[i] = OLD_VICTIM;
-    }
-    for (unsigned i = 0; i < GUARDS; ++i) {
-        target[(int)i - GUARDS] = 0x523d6ac0u + i;
-        target[WORDS + i] = 0x4105f8b0u + i;
-    }
-    fence();
-}
-
-static bool aperture(const struct sample *s, unsigned delay, bool single)
-{
-    const uint32_t beam = s->end_beam & 0x3feu;
-    const uint32_t low = s->start - s->edge_hi, high = s->start - s->edge_lo;
-    return s->delay == delay &&
-           (s->previous & 0x3feu) == HALF_LINE - 2 && (s->current & 0x3feu) == HALF_LINE &&
-           low >= delay && low <= high && high <= delay + 128 &&
-           s->first_store - s->start > 0 && s->first_store - s->start < 512 &&
-           (single ? s->first_store == s->end
-                   : s->first_store - s->start < s->first_eight - s->start &&
-                     s->first_eight - s->start < s->end - s->start && s->end - s->start < 5000) &&
-           beam >= HALF_LINE && beam <= HALF_LINE + (single ? 0 : 4) &&
-           s->end_beam_count - s->end > 0 && s->end_beam_count - s->end < 256;
-}
+#include "dcache_zero_bank_data.inc"
 
 static unsigned measure(volatile struct row *r, uint32_t origin)
 {
@@ -255,7 +195,7 @@ static unsigned score(const volatile struct row group[ORIGINS][WINDOWS], unsigne
     return failed;
 }
 
-static void test(struct accu_result *result)
+static __attribute__((noinline)) void test(struct accu_result *result)
 {
     if (get_tv_type() != TV_NTSC) {
         accu_skip(result, ACCU_SKIP_TARGETED);
@@ -318,7 +258,18 @@ static void test(struct accu_result *result)
 }
 
 
+extern void accu_vi_service_test(struct accu_result *);
+
+static __attribute__((section(".text.accu64.after_scopes.final.3.vi_service"))) void
+bank_profile(struct accu_result *result)
+{
+    if (accu_memory_map_argument())
+        accu_vi_service_test(result);
+    else
+        test(result);
+}
+
 ACCU_TEST_TABLE(accu_dcache_zero_bank_tests) = {
-    ACCU_ON_DEMAND(ACCU_DCACHE_ZERO_BANK, "cpu.dcache-zero-vi-bank", test),
+    ACCU_ON_DEMAND(ACCU_DCACHE_ZERO_BANK, "cpu.dcache-zero-vi-bank", bank_profile),
     {0},
 };

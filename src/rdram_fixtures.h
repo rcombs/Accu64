@@ -119,6 +119,8 @@ enum {
     ACCU_h_start_clear_plan_OFFSET = 0x3100, ACCU_h_start_clear_plan_BYTES = 0x100,
     ACCU_h_start_fields_code_OFFSET = 0x3200, ACCU_h_start_fields_code_BYTES = 0x200,
     ACCU_h_start_clear_code_OFFSET = 0x3400, ACCU_h_start_clear_code_BYTES = 0x200,
+    ACCU_vi_service_code_OFFSET = 0x2800, ACCU_vi_service_code_BYTES = 0x800,
+    ACCU_vi_service_sample_OFFSET = 0x3000, ACCU_vi_service_sample_BYTES = 0x80,
     ACCU_zero_bank_scan_OFFSET = 0x4400, ACCU_zero_bank_scan_BYTES = 0x25800,
     ACCU_cache_probe_scan_OFFSET = 0x06800, ACCU_cache_probe_scan_BYTES = 0x25800,
     ACCU_cache_probe_pcm_OFFSET = 0x2c000, ACCU_cache_probe_pcm_BYTES = 640,
@@ -159,7 +161,11 @@ ACCU_SCRATCH_CHECK(zero_bank_alias, 0x400, 8192);
 ACCU_SCRATCH_CHECK(zero_bank_target, 0x420, 16);
 ACCU_SCRATCH_CHECK(zero_bank_scan, 0x25800, 64);
 ACCU_SCRATCH_BEFORE(zero_bank_alias, zero_bank_target);
-ACCU_SCRATCH_BEFORE(zero_bank_target, zero_bank_scan);
+ACCU_SCRATCH_CHECK(vi_service_code, 0x800, 32);
+ACCU_SCRATCH_CHECK(vi_service_sample, 0x80, 16);
+ACCU_SCRATCH_BEFORE(zero_bank_target, vi_service_code);
+ACCU_SCRATCH_BEFORE(vi_service_code, vi_service_sample);
+ACCU_SCRATCH_BEFORE(vi_service_sample, zero_bank_scan);
 ACCU_SCRATCH_CHECK(h_start_edge_code, 0x400, 32);
 ACCU_SCRATCH_CHECK(h_start_edge_plan, 0x100, 16);
 ACCU_SCRATCH_BEFORE(zero_bank_target, h_start_edge_code);

@@ -1,22 +1,26 @@
-static void fence(void)
+#ifndef ACCU_QUIET_VI_CODE
+#define ACCU_QUIET_VI_CODE
+#endif
+
+static ACCU_QUIET_VI_CODE void fence(void)
 {
     __asm__ volatile("sync" ::: "memory");
 }
 
-static void sample_devices(volatile struct devices *d)
+static ACCU_QUIET_VI_CODE void sample_devices(volatile struct devices *d)
 {
     *d = (struct devices){
         *sp, dp[3], dp[0], dp[1], dp[2], dp[4], dp[5], dp[6], ai[1], ai[3], *pi, *si, *mi,
     };
 }
 
-static bool quiet(const volatile struct devices *d)
+static ACCU_QUIET_VI_CODE bool quiet(const volatile struct devices *d)
 {
     return (d->sp & 0xd) == 1 && !(d->dpc & 0x742) && !d->ai_len &&
            !(d->ai_status & 0xc0000000u) && !((d->pi | d->si) & 3);
 }
 
-static bool drain_empty_ai(void)
+static ACCU_QUIET_VI_CODE bool drain_empty_ai(void)
 {
     if (ai[1] || (ai[3] & 0x80000000u))
         return false;
@@ -38,7 +42,7 @@ static bool drain_empty_ai(void)
     return false;
 }
 
-static bool wait_line(unsigned line)
+static ACCU_QUIET_VI_CODE bool wait_line(unsigned line)
 {
     const uint32_t begin = TICKS_READ();
     do {
@@ -49,7 +53,7 @@ static bool wait_line(unsigned line)
 }
 
 #define configure_vi(trace) configure_vi_at(trace, PhysicalAddr(framebuffer))
-static bool configure_vi_at(volatile uint32_t trace[VI_REGS], uint32_t origin)
+static ACCU_QUIET_VI_CODE bool configure_vi_at(volatile uint32_t trace[VI_REGS], uint32_t origin)
 {
     const uint32_t registers[] = {
         VI_CONTROL, origin, 320, 1023, 0, 0x03e52239,
