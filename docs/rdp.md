@@ -5086,6 +5086,40 @@ python3 tools/scope_mailbox.py select accu64.z64 edge-coverage.z64 1510 00000006
 python3 tools/check_rdp_edge_coverage.py capture.bin --check --json edge-coverage.json
 ```
 
+#### Shaded edge raster X and framebuffer lanes
+
+`RUN 1510 00000007` selects TEW3. Each timed list repeats a
+shaded and textured 0F draw on scanline 1 with the original
+texture, opaque Z pipeline, and a decreasing Z sequence.
+Both the four- and eight-pixel spans use the same starting lane
+and the same last lane modulo four. Integer and quarter-inset
+right edges cross the original and IM_RD-clear modes, with both
+depth clears. An AA-off repeat uses the shifted four-pixel span.
+
+The color and depth bases remain `580020` and `590820`. The
+untimed SetColorImage sets the stride to `256 + lane - (X - 16)`
+pixels. At either raster X, lane zero starts at `580240/590A40`
+and lane one starts at `580242/590A42` in color/Z order. The
+RDP shares the image stride with Z. The two raster X positions
+therefore use exactly the same physical color and depth footprint
+at each fixed lane. At fixed X the paired draw lists are identical.
+[Set image command reference](https://ultra64.ca/files/documentation/online-manuals/man/n64man/gdp/gDPSetImage.html)
+
+The sampler uses the existing halfline-192 H_START-closed
+aperture and +768/+3072 Count cuts. A single original TEW2
+translated, quarter-inset reject arm runs before the reciprocal
+matrix. The guest verifies the written values, both adjacent
+guards and full surface guards. It requires intersecting launch
+windows and grades the resolved late cursor and raw MI.DP lane
+penalty on the eight-pixel inset reject arm with each image-read
+setting. The remaining signed intervals are exported for comparison.
+[Cold console qualification](qualification/rdp-raster.md#shaded-edge-raster-x-and-framebuffer-lanes)
+
+```sh
+python3 tools/scope_mailbox.py select accu64.z64 edge-alignment.z64 1510 00000007
+python3 tools/check_rdp_edge_alignment.py capture.bin --check --json edge-alignment.json
+```
+
 #### Reciprocal scanout origin at matched CURRENT
 
 Use ID 1476 for the VI_ORIGIN contrast.
