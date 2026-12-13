@@ -80,6 +80,50 @@ physical and native captures and handoff revision
 
 [Scope and decoder](../rdp.md#short-loadblock-ownership-and-retirement)
 
+## Short mapped FullSync retirement
+
+Two direct SummerCart64 cold boots on the NTSC Expansion Pak console
+passed all 40 SFR1 visits per boot. The sampler and command alignment
+match TMS1. All 40 cross-boot opening brackets intersect. VI is
+stopped, SP is halted, and AI, PI and SI are idle. Terminal CURRENT
+and raw MI.DP use separate visits. Raw MI.DP clears on ACK in every
+visit. The adjacent ACK and readback bracket spans 7–8 Count.
+
+| Short mapped list | END to terminal CURRENT, Count | END to raw MI.DP, Count |
+| --- | ---: | ---: |
+| FullSync | +1…+36 | +54…+76 |
+| NoOp, NoOp, FullSync | +1…+36 | +54…+76 |
+| LoadSync, NoOp, FullSync | +1…+36 | +67…+89 |
+| PipeSync, NoOp, FullSync | +1…+36 | +92…+114 |
+| NoOp, NoOp, NoOp | +1…+36 | Clear through 1,024 |
+
+In the launch-matched reciprocal visits, PipeSync delays raw MI.DP
+by +16…+60 Count relative to the equal-length NoOp prefix and by
++3…+47 relative to LoadSync. The LoadSync-minus-NoOp interval is
+−9…+35 Count. Both console boots resolve raw MI.DP after terminal
+CURRENT for every FullSync list.
+
+The sealed ares `e92585e4c2af` and Mupen `3c7c15f3b451` complete
+all 40 functional checks. Their bare and NoOp-prefix IRQ brackets
+overlap the console. Their LoadSync and PipeSync IRQs arrive
+at +1…+28 Count on ares and +15…+26 on Mupen. Both yield a negative
+PipeSync-minus-NoOp contrast.
+
+The earlier calibration reproduced one late bare IRQ at +93…+114
+Count on two cold boots. Two other cold runs put that visit at
++80…+101. The captured opening and poll cadence leave the cause
+unresolved. The score requires at least three bare visits in the
+ordinary bracket and retains a separate bounded late band.
+
+The scoped ROM is
+`0c3b9ec82bad8b6cb100034ac430d2c19973d615453d65bfbca53d061dbc58c8`.
+The archive for the scored ROM
+`196985516249602bdd9fcc3db081ddc46b8b3a6109dd4fdc04e0022c52d20399`
+retains the raw physical and native packets, the initial calibration,
+and the complete qualification transcripts.
+
+[Scope and decoder](../rdp.md#short-mapped-fullsync-retirement)
+
 ## Paced LoadBlock and PipeSync
 
 The standalone ROM
