@@ -54,19 +54,21 @@ accu_right_edge_limit:
     b       .Lright_done
      sw     $t3,RASTER_MI($a0)
 
-    .macro right_cut age, opening, value, closing
+    .macro right_cut age, opening, value, closing, slot
     addiu   $t0,$a2,\age
 1:  mfc0    $t8,$9
     subu    $t9,$t8,$t0
     bltz    $t9,1b
      nop
     mfc0    \opening,$9
+    .globl \slot
+\slot:
     lw      \value,8($s3)
     mfc0    \closing,$9
     .endm
 .Lright_early:
-    right_cut RIGHT_EDGE_CUT_1,$t1,$t2,$t3
-    right_cut RIGHT_EDGE_CUT_2,$t4,$t5,$t6
+    right_cut RIGHT_EDGE_CUT_1,$t1,$t2,$t3,accu_right_edge_cut_1_read
+    right_cut RIGHT_EDGE_CUT_2,$t4,$t5,$t6,accu_right_edge_cut_2_read
     sw      $t1,FOOTPRINT_CUT1+0($a0)
     sw      $t3,FOOTPRINT_CUT1+4($a0)
     sw      $t2,FOOTPRINT_CUT1+8($a0)
