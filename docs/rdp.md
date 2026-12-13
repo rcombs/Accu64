@@ -6499,6 +6499,35 @@ IRQ independently of the owner interval.
 python3 -B tools/check_rdp_short_tmem.py --check report.bin
 ```
 
+### Short mapped FullSync retirement
+
+`RUN 1467 05000000` selects SFR1. It uses the same 480-byte cached
+sampler, Count-bracketed END and fixed 64-byte-aligned command
+address as TMS1. The four FullSync arms are bare FullSync,
+NoOp/NoOp/FullSync, LoadSync/NoOp/FullSync and
+PipeSync/NoOp/FullSync. Three NoOps form the interrupt freshness
+control. A separate priming FullSync precedes each visit.
+
+Each list gets independent terminal CURRENT and raw MI.DP visits,
+with four alternating forward and reverse orders. The NoOp IRQ
+poll stays active through its bounded timeout. The packet retains
+the last negative and first positive reads, actual END bracket,
+settled registers and separately bracketed MI ACK readback.
+VI stops after empty-window fields. SP stays halted and AI, PI and
+SI stay idle. RI and the stopped beam are sampled outside the
+live observation. The command words and trailing guard are read
+back after settlement. The guest scores terminal and IRQ timing,
+the CURRENT-to-IRQ separation, the PipeSync prefix contrast and
+NoOp interrupt freshness. The decoder reports signed contrasts
+between equal-length prefixes and the separate length control.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 sfr1.z64 1467 05000000
+python3 -B tools/check_rdp_short_fullsync.py report.bin --check
+```
+
+[Console qualification](qualification/rdp-texture.md#short-mapped-fullsync-retirement)
+
 ### Two RGBA16 uploads before COPY readback
 
 The standalone `tmem-dependency.z64` uses private RGBA16
