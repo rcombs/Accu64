@@ -414,6 +414,75 @@ The origin grade is independent of the within-line and crossing
 grades. Version 1 captures still decode against their original
 references. [Origin qualification](qualification/memory-map.md#reciprocal-vi-origin-during-uncached-rdram-fetch)
 
+### Vertical service around a line transition
+
+`RUN 1457 00000004` sweeps the transitions from 114 to 116 and
+192 to 194 in the same NTSC geometry. H_START stays closed, SP, DP,
+AI, PI and SI stay idle, and automatic refresh is paused and restored
+for each visit. Two reciprocal passes cross passing and closed
+V_START, short Count-only and long crossing bodies, and nine
+programmed offsets from −32 to +32 Count at eight-Count spacing.
+
+The deadline comes from intersecting eight observed preceding-edge
+brackets, projected using 2,978–2,979 Count per line. A separate sample
+of the following line checks that projection after the timed call.
+The warmed cached wrapper uses Count alone to launch the original
+uncached short and long bodies at `A0764000`. The packet retains the
+raw beam witnesses, both Count halves at the cached call boundaries,
+the inner Count pair, and the instruction, framebuffer, device and
+refresh guards. The cached opening brackets bound launch relative to
+the edge. The first inner stamp includes instruction fetch and
+execution before Count is sampled.
+
+The ROM checks that the passing-minus-closed short-call penalty falls
+by at least four Count from before to after each transition in a
+reciprocal visit with intersecting launches. The decoder retains signed
+timings at all cuts, including the long control and the interval from
+cached launch to the first inner stamp. The existing plain `RUN 1457`
+still selects UIF1.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 vertical.z64 1457 00000004
+python3 -B tools/check_ifetch_vertical.py report.bin --reference cold-a/raw.bin --reference cold-b/raw.bin
+```
+
+[Console qualification](qualification/memory-map.md#vertical-service-around-a-line-transition)
+
+### Count publication across instruction fetch
+
+`RUN 1457 00000008` selects UCP1. It settles an empty vertical window
+with H_START zero, brackets the edge into NTSC halfline 114 and stops
+VI before the measurement. The warmed launcher starts at a +1,024
+Count deadline and crosses six one-instruction launch offsets.
+RI refresh is paused for the sample, restored before the report is
+written, and followed by at least 45 ms of recovery.
+
+The first MFC0 Count occupies the last word of its I-cache line.
+An ADDU copies it at the first, second or fourth word of the successor
+line. A later ADDU copies the same register after a second MFC0 Count.
+Only the first ADDU's slot changes. The body, return branch, delay slot,
+and warm cached launcher keep their scratch addresses. The guest pairs
+an uncached body with a warmed cached alias and a cached alias with only
+its successor line invalidated. TagLo records both lines before and after
+the call.
+
+Each visit exports the original Count values, both consumer values,
+two cached Count triples, beam and RI brackets, and the code and
+device checks. The triples give the start and end Count halves and
+elapsed CPU clocks for the outer interval. The ROM grades the signed
+early-minus-late value independently of the second inner stamp's
+distance from the outer closing stamp. The decoder retains signed
+entry, inner, return and outer differences with their opening and
+half-Count matches. The UIF2 vertical scope retains its original
+selection and packet.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 count-publication.z64 1457 00000008
+python3 -B tools/check_ifetch_count.py count-publication.bin --check --json count-publication.json
+```
+
+[Console qualification](qualification/memory-map.md#count-publication-across-instruction-fetch)
+
 ### Exact 48-byte row 13 at matched launch phase
 
 ID 1458 reuses the authored one-repeat
