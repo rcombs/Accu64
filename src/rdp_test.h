@@ -83,6 +83,7 @@ void accu_rdp_opaque_opcode(struct accu_result *);
 void accu_rdp_dp_ip2(struct accu_result *);
 void accu_rdp_nop_lookahead(struct accu_result *);
 void accu_rdp_texture_use(struct accu_result *);
+enum { RDP_FIRST_EXTENSION_WARM_SCOPE = 4, RDP_FIRST_EXTENSION_COLD_SCOPE = 5 };
 void accu_rdp_first_extension(struct accu_result *);
 void accu_rdp_drained_freeze(struct accu_result *);
 void accu_rdp_shade_blend(struct accu_result *);

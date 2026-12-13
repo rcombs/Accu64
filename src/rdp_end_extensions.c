@@ -95,6 +95,7 @@ static struct trial *texture_trials;
 static unsigned texture_trial_count;
 static struct first_trial *first_trials;
 static unsigned first_trial_count;
+static unsigned first_cache_scope;
 static bool inflight;
 
 static uint32_t *area(unsigned offset)
@@ -657,7 +658,84 @@ static void offer_first_extension(struct offer *o, struct sample *retry, uint32_
     o->after = after;
 }
 
-static bool measure_first(struct first_trial *t, bool freeze)
+static __attribute__((noipa, section(".text.accu64.after_scopes.first_extension_cache")))
+void offer_first_extension_cache(struct offer *o, struct sample *retry, uint32_t start,
+                                  uint32_t base, uint32_t prologue, bool invalidated)
+{
+    const uint32_t target = o->target, end = o->end;
+    wait_until(start, target - PRE_OFFER);
+    o->before = observe(start);
+    uint32_t write, issued, prep, elapsed;
+    struct sample after;
+    /* Warm three consecutive lines from the adjacent preloader line. The
+     * optional hit invalidation leaves only the sampling line cold.
+     * The wait and END write never fetch from the sampling line. */
+    __asm__ volatile(
+        ".set push\n\t"
+        ".set noreorder\n\t"
+        "b 1f\n\t"
+        " nop\n\t"
+        ".balign 32\n"
+        "1: lui %[prep],%%hi(3f)\n\t"
+        "addiu %[prep],%[prep],%%lo(3f)\n\t"
+        "cache 0x14,0(%[prep])\n\t"
+        "cache 0x14,32(%[prep])\n\t"
+        "beqz %[miss],2f\n\t"
+        " cache 0x14,64(%[prep])\n\t"
+        "cache 0x10,64(%[prep])\n"
+        "2: sync\n\t"
+        ".org 1b + 32\n"
+        "3: mfc0 %[elapsed],$9\n\t"
+        "subu %[elapsed],%[elapsed],%[start]\n\t"
+        "sltu %[elapsed],%[elapsed],%[target]\n\t"
+        "bnez %[elapsed],3b\n\t"
+        " nop\n\t"
+        "nop\n\t"
+        "nop\n\t"
+        "mfc0 %[write],$9\n\t"
+        "sw %[value],4(%[dpc])\n\t"
+        "sync\n\t"
+        "mfc0 %[issued],$9\n\t"
+        ".rept 5\n\t"
+        "nop\n\t"
+        ".endr\n\t"
+        ".org 3b + 64\n\t"
+        "nop\n\t"
+        "mfc0 %[lo],$9\n\t"
+        "lw %[end],4(%[dpc])\n\t"
+        "lw %[current],8(%[dpc])\n\t"
+        "lw %[status],12(%[dpc])\n\t"
+        "lw %[irq],0(%[mi])\n\t"
+        "mfc0 %[hi],$9\n\t"
+        "nop\n\t"
+        ".org 3b + 96\n\t"
+        ".set pop"
+        : [write] "=&r"(write), [issued] "=&r"(issued), [prep] "=&r"(prep),
+          [elapsed] "=&r"(elapsed), [lo] "=&r"(after.ticks.lo), [hi] "=&r"(after.ticks.hi),
+          [end] "=&r"(after.end), [current] "=&r"(after.current),
+          [status] "=&r"(after.status), [irq] "=&r"(after.mi)
+        : [start] "r"(start), [target] "r"(target), [value] "r"(end),
+          [dpc] "r"(dpc), [mi] "r"(mi_interrupt), [miss] "r"(invalidated)
+        : "memory");
+    write -= start;
+    issued -= start;
+    after.ticks.lo -= start;
+    after.ticks.hi -= start;
+    if (first_extension_prefix(&after, prologue)) {
+        /* Watch through the prefix before publishing the offer to the trace. */
+        struct sample next;
+        do {
+            next = observe(start);
+        } while (next.ticks.hi - write < 192 && next.end == end && !(next.mi & MI_DP) &&
+                 next.current <= base + 0x118 && !first_extension_pair(&next, base, write) &&
+                 !first_extension_later_pair(&next, base, write));
+        *retry = next;
+    }
+    o->write = (struct bracket){write, issued};
+    o->after = after;
+}
+
+static bool measure_first(struct first_trial *t, bool freeze, unsigned cache_scope)
 {
     struct trial *r = &t->stream;
     t->frozen = freeze;
@@ -690,7 +768,11 @@ static bool measure_first(struct first_trial *t, bool freeze)
     const uint32_t start = TICKS_READ();
     offer_end(&r->offers[0], start);
     struct offer *first = &r->offers[1];
-    offer_first_extension(first, &t->first_retry, start, ends[0]);
+    if (cache_scope)
+        offer_first_extension_cache(first, &t->first_retry, start, r->from, ends[0],
+                                    cache_scope == RDP_FIRST_EXTENSION_COLD_SCOPE);
+    else
+        offer_first_extension(first, &t->first_retry, start, ends[0]);
     write_status(&t->hold, start, HOLD_AT, freeze ? SET_FREEZE : 0);
     offer_end(&r->offers[2], start);
     wait_until(start, HELD_AT);
@@ -721,13 +803,18 @@ static bool measure_first(struct first_trial *t, bool freeze)
     const struct offer *successor = &r->offers[2];
     /* A delayed observer entry can still capture the exact first pair.
      * Bound its entry and read separately from the END write. */
+    const uint32_t open_since_write = first->after.ticks.lo - first->write.hi;
+    const uint32_t close_since_write = first->after.ticks.hi - first->write.lo;
+    const bool cache_aperture = cache_scope == RDP_FIRST_EXTENSION_COLD_SCOPE ?
+        open_since_write >= 24 && open_since_write <= 29 && close_since_write <= 94 :
+        open_since_write >= 3 && open_since_write <= 4 && close_since_write <= 78;
     const bool delayed_pair = first_extension_pair(&first->after, r->from, first->write.lo) &&
                               first->after.ticks.lo - first->write.hi <= 72 &&
                               first->after.ticks.hi - first->after.ticks.lo <= 44;
     if (t->hold.ticks.lo < HOLD_AT || t->hold.ticks.hi > HOLD_AT + 128 ||
         t->thaw.ticks.lo < THAW_AT || t->thaw.ticks.hi > THAW_AT + 128 ||
         first->after.ticks.lo < first->write.hi ||
-        (first->after.ticks.hi - first->write.lo > 96 && !delayed_pair))
+        (cache_scope ? !cache_aperture : close_since_write > 96 && !delayed_pair))
         r->failed |= SCHEDULE;
     /* A prefix followed by the calibrated later state can bracket
      * the 10-qword state without observing it directly. */
@@ -761,6 +848,7 @@ static bool measure_first(struct first_trial *t, bool freeze)
 __attribute__((cold)) void accu_rdp_first_extension(struct accu_result *result)
 {
     first_trial_count = 0;
+    first_cache_scope = accu_memory_map_argument();
     if (!idle(result))
         return;
     if (!first_trials) {
@@ -776,7 +864,7 @@ __attribute__((cold)) void accu_rdp_first_extension(struct accu_result *result)
         struct first_trial *t = &first_trials[i];
         *t = (struct first_trial){0};
         ++first_trial_count;
-        const bool complete = measure_first(t, freeze);
+        const bool complete = measure_first(t, freeze, first_cache_scope);
         struct trial *r = &t->stream;
         if (complete && i &&
             (r->color_hash != first_trials[0].stream.color_hash || r->depth_hash != first_trials[0].stream.depth_hash))
@@ -819,6 +907,9 @@ __attribute__((cold)) static void emit_first(unsigned i, const struct first_tria
                                             struct text_chunk *chunk, rdp_text_line emit)
 {
     emit_trial(RDP_FIRST_EXTENSION_ID, i, &t->stream, "RDPFIRST", chunk, emit);
+    if (first_cache_scope)
+        emit(chunk, "ACCU64/1 RDPFIRSTMODE %u %u\n", i,
+             first_cache_scope == RDP_FIRST_EXTENSION_COLD_SCOPE);
     const struct status_write *writes[] = {&t->hold, &t->thaw};
     for (unsigned j = 0; j < 2; ++j) {
         const struct status_write *w = writes[j];
