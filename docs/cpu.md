@@ -417,6 +417,43 @@ python3 -B tools/check_icache_index_timing.py 1524.bin > decoded.json
 
 [Qualification](qualification/cpu.md#i-cache-index-invalidate-timing)
 
+## Explicit I-cache fill timing
+
+ID 1528 measures `CACHE 0x14` from a single warm cached line at
+`801D0000`. The NOP control changes only the CACHE slot. One, two,
+four and eight operations refill the same target line or, for bursts,
+successive 32-byte lines. The target starts at `801D4200`, with a
+different-tag alias at `801D8200` on the same cache indices. Each
+schedule repeats with invalid indices, resident target lines, and
+resident alias lines. The cached launcher drains setup traffic with
+register-only instructions and varies the entry by zero to five NOPs.
+Both Count reads, the loop branch and its delay slot fit in the same
+cached line.
+
+The KSEG1 wrapper fills the old instructions, changes the target's
+backing instructions and synchronizes before launch. It samples raw
+TagLo before and after the timed loop, then executes each target entry.
+This distinguishes a resident target retaining the old instruction
+in the NOP control from an explicit fill fetching the new instruction.
+The guest checks the cursor, tag maps, return values and backing guards.
+The timed loop uses registers apart from the CACHE and Count operations.
+
+The guest stops NTSC VI after an empty field, checks idle DMA, and
+leaves normal RDRAM refresh enabled. It grades the NOP spans and the
+lower fill timing band in each six-opening cohort. Longer visits stay
+in the packet with their raw Count ticks. The decoder reports paired
+fill minus NOP and optionally compares both absolute and paired
+intervals against another capture using the same visit keys. Launch
+NOP counts are programmed offsets, with the measured launch-to-entry
+Count reported separately.
+
+```sh
+# Send RUN 1528 followed by RAW 1528
+python3 -B tools/check_icache_fill.py 1528.bin --reference cold-a.bin
+```
+
+[Qualification](qualification/cpu.md#explicit-i-cache-fill-service)
+
 ## CP0 read-use timing
 
 The timed assembly holds the instruction count constant. Each of 64 repetitions contains a producer, a consuming OR, and a NOP. The adjacent arm consumes the register on the next instruction. The spaced arm moves the NOP between producer and consumer. An ordinary integer producer controls for instruction rate. Each minimum or maximum is taken over 32 samples of the warmed body with CPU interrupts masked. The values are elapsed CP0 Count ticks between in-guest reads. [Timed assembly](../src/cpu_programs.S) · [Sampling wrapper](../src/cpu.c)
