@@ -1002,6 +1002,96 @@ along with ownership, data and both IRQs. Use `--check-fetch`
 to check archived captures that predate the post-ACK sampler.
 [Console qualification](qualification/rdp-commands.md#startend-ownership-before-the-old-fullsync-irq)
 
+#### END-only updates of a retained lower successor
+
+`RUN 1163 00000001` selects RSE1. It reuses #1163's old draw,
+nine paced END offers, and reciprocal visits in blank and visible
+VI. After the old terminal CURRENT, it offers a short mapped
+successor below the old START. The first successor END exposes
+40 bytes. Each following update writes only END after sampling
+CURRENT at the preceding endpoint. Those updates expose 64 and
+88 bytes. The same-extent control offers 88 bytes in one write
+with START, and the retired control runs the staged sequence
+after observing old raw MI.DP.
+
+Every arm exposes the same 88-byte payload and checks the old
+surfaces and all three regions of the successor marker. A common
+later END exposes the terminal FullSync only after old DP is
+acknowledged. The packet retains raw MI across each write and
+read, accepted START/END, CURRENT, STATUS, all fetch and IRQ
+brackets, the two ACKs and the marker before FullSync. An offer
+counts as pre-old only when both MI reads around the write are
+clear and the old IRQ has never been observed. A naturally
+earlier old edge remains an observed outcome.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 rse1.z64 1163 00000001
+python3 -B tools/check_rdp_owner_end.py capture.bin --check
+```
+
+[Console qualification](qualification/rdp-commands.md#end-only-updates-of-a-retained-lower-successor)
+
+#### Lower successor while the predecessor owns fetch or paint
+
+`RUN 1163 00000002` selects RSE2. It keeps the RSE1 command bytes,
+old END schedule, lower successor address and installed sampler. The
+terminal arm writes the full payload while the old terminal CURRENT
+is visible, PIPE_BUSY is set and raw MI.DP is clear. It waits for the
+old DP edge before any further offer.
+
+The queued arm writes lower START/END for 40 bytes, then writes only
+END to expose 64 and 88 bytes. Its first offer opens 4,096 Count after
+the closing stamp of the final old END. It records CURRENT before and
+after each write. The same-extent queued control exposes 88 bytes with
+a single START/END pair at the same scheduled opening.
+
+The guest verifies that the final payload reaches CURRENT before the
+later FullSync offer, observes and acknowledges both DP edges, and
+checks the final old surfaces and successor marker. The last marker
+region can only be written by a command in the 64-to-88-byte extension.
+The raw packet records START, END, CURRENT, STATUS and MI before and
+after every offer. The decoder identifies predecessor and successor
+CURRENT, and whether the write bracket has MI.DP clear, crosses the
+assertion, or opens with it already asserted. Blank and visible VI
+each run in reciprocal order.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 rse2.z64 1163 00000002
+python3 -B tools/check_rdp_owner_end.py capture.bin --check
+```
+
+#### Successor START and the first FIFO fetch
+
+`RUN 1163 00000003` selects RSE3. The two terminal arms use a
+common mapped NOP prefix, texture setup and 208×52 shaded/textured
+Z draw. After that prefix reaches CURRENT with PIPE_BUSY set, a
+second old END offers either FullSync alone or a 22-qword 0F
+followed by FullSync. The extra draw reuses the exact vertices and
+depth values, preserving the final predecessor surfaces. The
+queued control runs the original RSE2 predecessor and offers the
+same 88-byte successor 4,096 Count after the old final END closes.
+
+A fixed warmed assembly image reads CURRENT, STATUS and raw MI.DP
+before writing lower START and END. Its first access after the END
+barrier and Count stamp is CURRENT. It captures STATUS and raw MI.DP
+after that read, then brackets the first sampled cursor beyond
+the lower START. Early polling is bounded. The existing completion
+sampler records a later first advance when the early window expires.
+The packet keeps the original old END and terminal timestamps, both
+raw IRQs, their ACKs, and the distinct final successor FullSync.
+
+The terminal arms qualify a change to the lower owner while the old
+pipe is active. The queued arm qualifies retention of the higher
+owner. The signed first-fetch intervals are retained with their
+launch and read brackets. The packet contains the exact generated
+predecessor lists and successor bytes, final surface and marker
+hashes, and the untouched guards.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 rse3.z64 1163 00000003
+python3 -B tools/check_rdp_owner_fifo.py capture.bin --check
+```
+
 ### Draw-side texture use at fixed END offsets
 
 ID 1136 uses the same shaded, Z-enabled geometry, command region,
