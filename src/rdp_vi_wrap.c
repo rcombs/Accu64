@@ -63,7 +63,9 @@ BURST_CODE static void fifo_bursts_profile(struct accu_result *result)
         first_span_profile(result);
 }
 
+#include "rdp_vi_transition.inc"
+
 ACCU_TEST_TABLE(accu_rdp_vi_wrap_tests) = {
-    ACCU_ON_DEMAND(ACCU_RDP_VI_WRAP, "rdp.vi-wrap", fifo_bursts_profile),
+    ACCU_ON_DEMAND(ACCU_RDP_VI_WRAP, "rdp.vi-wrap", vi_transition_profile),
     {0},
 };

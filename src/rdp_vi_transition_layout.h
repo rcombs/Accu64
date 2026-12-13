@@ -1,0 +1,34 @@
+#ifndef ACCU64_RDP_VI_TRANSITION_LAYOUT_H
+#define ACCU64_RDP_VI_TRANSITION_LAYOUT_H
+
+#define VDT_LIST 0
+#define VDT_END 4
+#define VDT_OBSERVER 8
+#define VDT_REGISTER 12
+#define VDT_VALUE 16
+#define VDT_RING 20
+#define VDT_EDGE 24
+#define VDT_OFFER 40
+#define VDT_PRE 48
+#define VDT_WRITE 76
+#define VDT_FIRST 88
+#define VDT_LAST 100
+#define VDT_EVENT 112
+#define VDT_LOADS 124
+#define VDT_POINTERS 140
+#define VDT_PLAN_BYTES 152
+#define VDT_CODE_BYTES 0x800
+
+#define VDT_LINE 400
+#define VDT_OFFER_AGE 2080
+#define VDT_PRE_AGE 2312
+#define VDT_WRITE_AGE 2420
+#define VDT_POLL_AGE (VDT_WRITE_AGE + 96)
+#define VDT_RING_AGE (VDT_WRITE_AGE + 224)
+#define VDT_STEP 128
+#define VDT_LIMIT 1800000
+#define VDT_CURRENT 0
+#define VDT_IRQ 1
+#define VDT_LOAD 2
+
+#endif

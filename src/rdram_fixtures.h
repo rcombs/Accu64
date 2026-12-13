@@ -118,6 +118,8 @@ enum {
     ACCU_rdp_0e_code_OFFSET = 0x8000, ACCU_rdp_0e_code_BYTES = 0x400,
     ACCU_rdp_0e_plan_OFFSET = 0x8400, ACCU_rdp_0e_plan_BYTES = 0x80,
     ACCU_rdp_stagger_plan_OFFSET = 0x8500, ACCU_rdp_stagger_plan_BYTES = 0x450,
+    ACCU_rdp_vi_transition_code_OFFSET = 0x8000, ACCU_rdp_vi_transition_code_BYTES = 0x800,
+    ACCU_rdp_vi_transition_plan_OFFSET = 0x8800, ACCU_rdp_vi_transition_plan_BYTES = 0x100,
     ACCU_zero_bank_alias_OFFSET = 0, ACCU_zero_bank_alias_BYTES = 0x400,
     ACCU_zero_bank_target_OFFSET = 0x1ff0, ACCU_zero_bank_target_BYTES = 0x420,
     ACCU_h_start_edge_code_OFFSET = 0x2c00, ACCU_h_start_edge_code_BYTES = 0x400,
