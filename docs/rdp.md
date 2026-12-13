@@ -923,6 +923,38 @@ individual observations.
 `tools/check_sp_medium_third.py raw.bin --check` decodes MRQ3.
 [Console qualification](qualification/rsp-dma.md#third-sp-read-during-predecessor-drain)
 
+### Third SP read source, length and local address
+
+`RUN 1156 00000007` selects MRQ4. The first two byte counts,
+source pages and DMEM targets follow MRQ3. The third RD_LEN
+stays at `0xB14` with 16-, 32- and 48-byte requests.
+The MEM_ADDR/DRAM_ADDR writes occupy slots −2/−1, −3/−1
+or −3/−2 relative to that instruction. The RSP issues those
+two writes in the same order in every case.
+
+The regular visitor keeps the MRQ3 DRAM_ADDR and FULL taps
+at −5/−4 and FULL and DRAM_ADDR at +1/+2. The preceding
+tail read moves to −6 in all regular visits. Separate visits
+raise the IRQ marker at −6 or +1 to bracket the fixed offer
+using the same warmed CPU sampler. The latter visitor shifts
+the three post-offer reads by one slot in their original order.
+The decoder retains both independent brackets and reports
+whether the marker visitors reproduced the regular data.
+At the requested edge slots, the original write layout is also
+repeated with the MRQ3 tail read back at −3. This keeps that
+observer history available as a control for the −6 tap.
+
+Two-only and address-writes-only controls verify intact payloads.
+The settled control checks the requested length at the third
+target. Early arms retain classified word tags in both
+destinations, with the raw terminal MEM_ADDR, DRAM_ADDR,
+RD_LEN and WR_LEN. The guest scores backing, local guards,
+tagged data and interrupt cleanup while retaining the observed
+source and destination combinations near the edge.
+
+`tools/check_sp_medium_latch.py raw.bin --check` decodes MRQ4.
+[Console qualification](qualification/rsp-dma.md#third-sp-read-source-length-and-local-address)
+
 ### Command fetch and raster work under the same SP DMA
 
 ID 1157 pairs #1156's in-page 320-byte RDRAM-to-DMEM loop
