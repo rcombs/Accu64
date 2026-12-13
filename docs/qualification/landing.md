@@ -2,6 +2,37 @@
 
 [Qualification overview](../qualification.md) · [Test documentation](../development.md)
 
+## PSG1 pre-offer RSP signal aperture
+
+The integrated ROM displays `3e3e796` and has SHA-256
+`4e23546d0d248d47c7ae06d3ca04b874a57ad4cbc963027505329c3e5647fd79`.
+It uses libdragon `e356bf3f56f7` and an empty exclusion list. On
+direct SummerCart64 NTSC with an Expansion Pak, cold Default and
+same-boot warm `ALL` both completed 1,086 rows. Each recorded 417 exact
+matches, 145 timings in range, 300 observations, 223 expected skips
+and one expected fault. Both batches pass the strict #1157 decoder.
+The host suite ran 120 tests with seven skips.
+
+The initial PSG1 ROM failed #383 in both generations. The same-lease
+upstream main `f7d9143` passed all rows twice. In the first 8,192-loop
+wait arm, the original candidate's closing terminal CURRENT stamp
+was within 100 Count of main, while the raw DP and SP edges both
+arrived about 99,000 Count later. The SIG1-to-SP interval was
+366,558–367,081 Count, compared with 268,027–268,139 on main.
+
+In the cold candidate, the work timestamp at `0x801312c4` and the
+poller's repeatedly written stack word at `0x807f92c8` use D-cache
+index `0x12c`. In the earlier DSV5 build, the bypass arm instead
+aliases the repeatedly read DP stamp at index `0x129` and logs a
+late raw DP edge. The fixed layout puts the work timestamp, poll
+state and trace on distinct lines in one scratch view. Copying the
+completed work timestamp into the report after the aperture removes
+the report array from the polling loop. The original timing limits,
+RSP work and command list stay in use. The affected wait interval
+returns to 267,887–268,109 Count across the two full batches.
+
+[Scoped qualification](contention.md#pre-offer-rsp-signal-aperture)
+
 ## Count labels and mapped command publication
 
 The integrated ROM displays `b68f673` and has SHA-256

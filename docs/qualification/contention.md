@@ -2,6 +2,65 @@
 
 [Qualification overview](../qualification.md) · [Test documentation](../contention.md)
 
+## Pre-offer RSP signal aperture
+
+PSG1 completed 1,344 visits on each of two independent direct cold NTSC
+SummerCart64 boots with an Expansion Pak. A third cold boot ran the
+original DSV5 selector on the same build and completed its 1,200 visits.
+The CPU and RSP worker addresses and instruction images match the
+qualified DSV5 ELF. The code revision is `3e3e796d` and the scoped
+ROM SHA-256 is
+`28819c2db4afc2f05bddab7272c350fc4201c96da7f66d9c13c41884b8e2863b`.
+
+| Visible CPU STATUS edge | DPC gate | DPC parked | DPC live |
+| --- | ---: | ---: | ---: |
+| SIG0 and first observed BUSY, independently decoded | +180 | +188…206 | +190…209 |
+| SIG1 | +180 | +191…210 | +193…213 |
+| SIG0 and first observed BUSY, independently decoded | +200 | +187…205 | +170…218 |
+| SIG0, original SYNC tap | +200 | +187…205 | +169…218 |
+| SIG0, dry slot replacing RD_LEN | +200 | +187…205 | +169…220 |
+
+Bounds are Count from HALT release and span both boots. Each is
+derived from closest pairs with intersecting beam and release apertures,
+matching RI samples and, for live DPC, intersecting START and END
+brackets. Individual live +180 SIG0 pairs span 15–16 Count, compared
+with 45–46 Count at +200. The compact STATUS tap itself takes
+12–15 Count and the original tap takes 12–14. The two read forms
+keep their own observations.
+
+Neither boot observed a STATUS word with SIG0 set and BUSY, FULL and
+SIG1 all clear in the active-DMA visits. Each recorded 40 visits with
+CPU BUSY observed between the two RSP markers around slot 13 and
+an old word saved by that local load. Eight have live DPC and 32
+have parked DPC. Separate CPU DMEM visits place the first new word
+in +169…228 Count live and +187…224 Count parked. These witnesses
+leave the relative order of internal DMA issue and CPU-visible SIG0
+unresolved.
+
+Both selected emulators complete all 1,344 visits. Among matched
+active-DMA STATUS cuts with hardware SIG0 clear, ares has SIG0 set
+in 104 of 283 and 100 of 272. Mupen has SIG0 set in 323 of 323 and
+321 of 321. Requiring identical RI snapshots keeps 52 of 139 and
+48 of 131 ares early assertions, and 162 of 162 and 160 of 160 Mupen
+early assertions. Neither native packet reproduces the BUSY and
+old local word witness. These compare public readback at phase-matched
+apertures and leave internal RSP instruction timing open.
+
+| Packet | SHA-256 |
+| --- | --- |
+| SC64 A | `32a9b764dc1d8207f6bfbf2f8e69fdca8d138faf67e0d26b75031978e7678dff` |
+| SC64 B | `ba385e8c91843172f1ebb062e7323cf0158b4b78c9246264102e788057a38bc7` |
+| DSV5 control | `85165afbb396e78ee5b434b0175979bb604d4d97625de8522a539e93161a5d74` |
+| ares | `7c5820e8c5eda3d0d16dec24270aef7c143665ce9eb795ff7a5396dd60b737e0` |
+| Mupen64Plus | `cb4ff33a092952113806eaaf2742c547c1d782a9efcf298dbc611d43ebfc3e76` |
+
+The qualification archive is
+`Accu64Validation/runs/4e23546d0d248d47c7ae06d3ca04b874a57ad4cbc963027505329c3e5647fd79`.
+It retains the request revision
+`b8f2c6489bacaf62b31bef35e9332748e2324f6156c87aa1e80c078d75d96644`,
+the two cold packets, the DSV5 holdout, and signed Count comparisons and
+pinned native reference identities.
+
 ## Count labels and mapped command publication
 
 DSC1 completed all 1,428 visits on each of three direct NTSC
