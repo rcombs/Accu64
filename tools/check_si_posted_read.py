@@ -22,6 +22,9 @@ PROBE_REGISTERS = (("pif",), ("pif",), ("mi", "status"), ("status", "mi"),
                    ("mi",), ("status",), ("status", "mi"))
 MODES = ("write-only", "written", "neighbor", "status", "idle-written", "idle-neighbor", "idle-status")
 EDGES = ("start", "io_busy", "dma_busy", "idle", "irq", "ack")
+RETURN_DELAYS = (1536, 1792, 2048, 2304, 4096)
+RETURN_MODES = ("written", "neighbor", "idle-written", "idle-neighbor")
+POSTED_READ_VERSIONS = (1, 5)
 
 
 def delta(end, start):
@@ -37,18 +40,21 @@ def decode(raw):
     if len(raw) < HEADER.size:
         raise ValueError("Incomplete posted-read packet header")
     magic, version, ready, completed, failed, tv = HEADER.unpack_from(raw)
-    layout = {1: ROW, 2: PROBE_ROW, 3: CONTROL_ROW, 4: PHASE_ROW}.get(version)
+    layout = {1: ROW, 2: PROBE_ROW, 3: CONTROL_ROW, 4: PHASE_ROW, 5: ROW}.get(version)
     if (magic, ready) != (0x53495052, 1) or layout is None:
         raise ValueError("Invalid posted-read packet header")
-    header = CONTROL_HEADER if version >= 3 else HEADER
+    header = CONTROL_HEADER if version in (3, 4) else HEADER
+    if len(raw) < header.size:
+        raise ValueError("Incomplete posted-read packet header")
     count, extra = divmod(len(raw) - header.size, layout.size)
     if extra or not count or completed > count or count % 2:
         raise ValueError("Invalid posted-read packet length")
-    decode_rows = {1: decode_original, 2: decode_probe, 3: decode_control, 4: decode_phase}[version]
+    decode_rows = {1: decode_original, 2: decode_probe, 3: decode_control, 4: decode_phase,
+                   5: decode_return}[version]
     trials = decode_rows(raw[header.size:], count, completed)
     report = dict(version=version, sha256=sha256(raw).hexdigest(), completed=completed, planned=count,
                   failed=failed, tv=tv, trials=trials)
-    if version >= 3:
+    if version in (3, 4):
         *_, before, restored = CONTROL_HEADER.unpack_from(raw)
         report.update(saved_control=before, restored=restored)
     return report
@@ -79,6 +85,19 @@ def decode_original(payload, count, completed):
             final_words=list(w[50:52]), late_irqs=w[52],
         ))
     return trials
+
+
+def decode_return(payload, count, completed):
+    sweep = [("write-only", 0)] + [(mode, delay) for delay in RETURN_DELAYS for mode in RETURN_MODES]
+    expected = sweep + sweep[::-1]
+    if count != len(expected):
+        raise ValueError("Unexpected PIF return matrix size")
+    rows = decode_original(payload, count, completed)
+    for row, key in zip(rows, expected):
+        if (row["mode"], row["delay"]) != key:
+            raise ValueError(f"Unexpected PIF return arm {row['index']}")
+        row["return_offset"] = aperture([row["read"][1]] * 2, row["offer"]) if row["read"] else None
+    return rows
 
 
 def aperture(bracket, origin):
@@ -372,6 +391,9 @@ def comparisons(report):
                     active_issue_offset=active["issue_offset"],
                     idle_issue_offset=idle["issue_offset"] if idle else None,
                     failed=[active["failed"], idle["failed"] if idle else None])
+        if report["version"] == 5:
+            item["issue_intersection"] = intersection(active["issue_offset"], idle["issue_offset"]) if (
+                idle and idle["issue_offset"]) else None
         pairs.append(item)
     return pairs
 
@@ -385,13 +407,13 @@ def main():
     report = decode(args.packet.read_bytes())
     version = report["version"]
     compare_pairs = {1: comparisons, 2: probe_comparisons, 3: control_comparisons,
-                     4: phase_comparisons}[version]
+                     4: phase_comparisons, 5: comparisons}[version]
     report["pairs"] = compare_pairs(report)
     report["references"] = {}
     for path in args.reference:
         other = decode(path.read_bytes())
-        if other["version"] != report["version"]:
-            parser.error("reference packets must use the same version")
+        if other["version"] != version and not all(v in POSTED_READ_VERSIONS for v in (version, other["version"])):
+            parser.error("reference packets must use the same version or version 1 and 5")
         def row_key(row):
             base = (row["visit"], row["mode"])
             if version == 4:
@@ -405,10 +427,12 @@ def main():
             b = lookup.get(key)
             if b is None:
                 continue
-            if version == 1 and r["latency"] is not None and b["latency"] is not None:
-                values.append(dict(visit=key[0], mode=key[1], delay=key[2],
-                                   signed_read=r["latency"] - b["latency"],
-                                   issue_offsets=[r["issue_offset"], b["issue_offset"]]))
+            if version in POSTED_READ_VERSIONS and r["latency"] is not None and b["latency"] is not None:
+                item = dict(visit=key[0], mode=key[1], delay=key[2], signed_read=r["latency"] - b["latency"],
+                            issue_offsets=[r["issue_offset"], b["issue_offset"]])
+                if 5 in (version, other["version"]):
+                    item["issue_intersection"] = intersection(r["issue_offset"], b["issue_offset"])
+                values.append(item)
             if version == 2:
                 for a, ref in zip(r["cuts"], b["cuts"]):
                     values.append(dict(visit=key[0], mode=key[1], delay=key[2], register=a["register"],
@@ -417,7 +441,7 @@ def main():
                                        read_intersection=intersection(a["aperture"], ref["aperture"]),
                                        values=[a["value"], ref["value"]],
                                        failed=[r["failed"], b["failed"]]))
-            if version >= 3:
+            if version in (3, 4):
                 item = compare_control(r, b)
                 if version == 4:
                     item.update(gap=r["gap"], requested_label=r["requested_label"],
