@@ -1394,6 +1394,13 @@ same Count target the sham has drained and asserted MI.DP.
 Both arms verify the final cursor, FullSync acknowledgement,
 rendered color, depth and untouched guards. The three paired
 repetitions alternate which arm runs first.
+`RUN 1137 00000004` and `RUN 1137 00000005` select explicit warm
+and invalidated I-cache observers. Both use the same preloader,
+END write and register read schedule. The second profile invalidates
+only the sampling line. Each trace retains the END write bracket,
+first register opening, and last register return. The original
+default observer and its score remain available.
+
 [Console qualification](qualification/rdp-commands.md#leading-pipesync-and-the-first-end-extension)
 
 ### Frozen END-only extension after CURRENT reaches END

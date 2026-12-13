@@ -2215,6 +2215,81 @@ Both ROMs, the calibration source diff, all USB and optical data,
 the native captures and the joint-state verifier are archived
 under the scored ROM SHA-256.
 
+### Observer instruction-cache dependency
+
+The archived #1137 schedule failures closed the first snapshot at
+101–114 Count from the opening of the END write, beyond the previous
+96-Count limit. The four register reads took 42–43 Count. The extra
+time accumulated between the write-barrier timestamp and the start of
+the first read. CURRENT/STATUS remained `270078/1E8`, raw MI.DP was
+clear, and the pixel and depth witnesses matched.
+
+In a same-ROM diagnostic on the original N64, prefilling the CPU
+dispatch line gave a 6-Count gap from the write-barrier timestamp
+to the start of the register reads. Invalidating just that line
+increased the gap to 27–32 Count in 48 arms. Cache tags confirmed the
+intended state in all 48 arms of each setting. The absolute gap in the
+worst archived failures remains larger than this controlled effect.
+The original traces, tag captures, and instrumented ROMs are archived
+under
+`efba9ee1ea9b10051b4ffb135d88d6fff83badb33a65244870b641f2324bdd45`.
+
+The revised observer places the preloader and the three timed lines
+at consecutive distinct cache indices. It preloads the entire
+timed block, with the last line containing the four register reads.
+The `icache-miss` profile invalidates that line after preloading.
+There are no calls or stack accesses between the timed wait and the
+last Count read. A relink with 96 extra bytes of padding before the
+preloader retained the instruction sequence and cache-line
+relationships at a different linked address.
+
+A calibration ROM at `64c39bb` with the observer change ran a
+cold default batch, seed-1 shuffle, and 24 alternating scoped
+runs on the original NTSC N64. It used an Expansion Pak, direct
+SummerCart64, four neutral controller ports with the verified
+900-cycle receiver setting, and the isolated qualification
+4 Kbit EEPROM. Every #1137 trial captured `270078/1E8` with
+raw MI.DP clear and matched the existing result.
+
+| Cache setup | Arms | Measured read start (Count) | Measured completion (Count) | Scored read start (Count) | Maximum scored completion (Count) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Warmed | 84 | 3–4 | 47–76 | 3–4 | 78 |
+| Invalidated sampling line | 72 | 25–28 | 68–91 | 24–29 | 94 |
+
+Read start is measured from the Count sample after the END write
+barrier. Completion is measured from the opening of the END write
+bracket. The extra read-start latency is the cache miss the second
+profile exercises. The MMIO sequence has its own latency variation,
+so completion intervals can overlap.
+
+On an independent cold boot of the scored ROM at `d3c24e0`,
+#1137 passed the default batch, two warm `ALL` batches,
+`SHUFFLE 1`, `SHUFFLE 3735928559`, and `SHUFFLE 1`. Five
+targeted runs of each profile also passed. The 66 warmed arms
+opened at 3–4 Count and closed at 47–75. The 30 invalidated arms
+opened at 25–28 Count and closed at 68–91. All 96 captured the
+direct first-extension pair, clear raw MI.DP, and matching pixels.
+The host suite ran 101 cases with three skips.
+
+The scored cold batch matched all 1,072 outcomes in the archived
+`64c39bb` baseline. Both warm batches and all three shuffles
+reported #1443 raw PI timing bit `0x80`. The exact-main cold
+and warm controls and its five scoped replays passed #1443.
+In the candidate's three scoped packets, the blank +2 first-block
+raw IRQ bracket closed at 36,637–36,638 Count against its 36,620 upper
+bound. The corresponding polling bracket widened from 22–23 Count
+on exact main to 44–45 on the candidate, while WR_LEN still issued
+at the calibrated phase. The [earlier PI qualification](contention.md#phase-matched-pi-publication-at-offset-192)
+records a historical +17 Count upper-bound miss in the same arm.
+On the same scored ROM, a warm batch with #1137 deliberately
+excluded still produced the corresponding PI miss. Its blank +2
+first-block bracket closed at 36,637–36,638 Count. This full-suite
+difference remains a landing blocker for the branch.
+
+The ROMs, hardware transcripts, scoped PI packets, and layout
+comparison are archived under
+`006fa90c7ca62b6a0b54747b26e98cda7a59a3ccca3be63e5b3fcade9055059b`.
+
 ## RDP fetch backlog across paced END extensions
 
 ID 1135 passed two independent cold NTSC N64 boots and a targeted
