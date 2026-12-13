@@ -1095,6 +1095,76 @@ continuation placement controls and the register-only sham in the
 the raw observations and derived contrasts.
 [Console qualification](qualification/memory.md#equal-dwell-vi-origin-and-vertical-window)
 
+#### Paced uncached reads across the VI service aperture
+
+`RUN 1509 00000001` selects ZVB1. Both scanout planes from
+the equal-dwell test retain their physical addresses, width
+and Y_SCALE. They cross X_SCALE `0100`/`01C0` and
+H_START `006C02EC`/zero with V_START passing. Each visit
+disables pixel fetch across several lines in prior vblank
+and restores it before the previous-field same-page prime.
+The target is a self-pointing uncached word at `1A2000`.
+Every demand uses that address, including after a delayed
+preceding load. The remaining ring words and guards retain
+their original data.
+
+Only VI drives Cause.IP2 during the sampled field. Its line
+384 edge is bracketed entirely from warmed cached code with
+CPU interrupt delivery masked. Reciprocal visits sweep 17
+programmed openings from +1,568 to +1,696 Count after the
+positive Cause tap. One body stops after its first load.
+The paced body executes eight dependent loads on 48-Count
+deadlines. A register-only body uses the same schedule.
+The live plan and copied code have fixed separate addresses.
+The first load shares its PC between isolated and paced
+visits. Each actual issue and dependent-return stamp stays
+in registers until the last cut. No timed loop reads VI or
+RI registers. The packet retains independent post-run
+beam, MI assertion and ACK witnesses, plus the prime dwell
+and both VI/RI snapshots.
+
+The ROM grades data, the launch and cadence guards, the
+register-only accesses, and phase-matched visible-minus-closed
+read times. Each scale, origin and reciprocal visit must
+include a paired load within ±2 Count and another at least
+8 Count slower with H_START open. Those checks allow the
+positions and widths of delayed slots to vary. The original
+`RUN 1509` and #1473 ring remain independently selectable.
+
+```sh
+# USB commands on accu64.z64: RUN 1509 00000001, then RAW 1509
+python3 -B tools/check_vi_service.py --check report.bin > decoded.json
+```
+
+The decoder retains every Count sample and per-slot slip.
+It pairs phases by the observed issue-age and prime-dwell
+brackets and exports the signed X_SCALE × H_START interaction
+for each origin. The divided address regions are explicit
+physical placements.
+
+#### Standard-scale VI service on two halflines
+
+`RUN 1509 00000002` selects ZVB2 at X_SCALE `0200`.
+It repeats the open and closed H_START, two origins,
+isolated load, paced train and register-only controls
+at halflines 384 and 400. The targeted VI interrupt
+changes with the halfline. Width, stride, origin within
+each pair, and the scanout windows and scales stay fixed.
+
+The fixed observer takes the same-page prime in the prior
+field at the same halfline as the demand. Both use a
+Cause.IP2 edge bracket. The packet keeps their separate
+timestamps and the realized dwell, so comparisons can
+use only overlapping issue and dwell apertures. Every
+load retains its observed issue and return bounds and
+its lateness against the programmed 48-Count slots.
+
+Use `RAW 1509` with the existing decoder. ZVB2 retains the
+quiet and delayed slot checks for each halfline, origin
+and reciprocal visit. The signed line contrast and the
+analysis of the proposed period are independent of that
+timing verdict. ZVB1 still covers X_SCALE `0100` and `01C0`.
+
 ### Cached-store crossing with H_START closed
 
 ID 1474 varies automatic RI refresh
