@@ -69,6 +69,8 @@ enum {
     ACCU_raster_footprint_code_BYTES = ACCU_RASTER_FOOTPRINT_CODE_BYTES,
     ACCU_narrow_offer_code_OFFSET = ACCU_raster_footprint_code_OFFSET,
     ACCU_narrow_offer_code_BYTES = 0x400,
+    ACCU_depth_texture_live_OFFSET = ACCU_PROBE_PACKET_OFFSET + 0x5400, ACCU_depth_texture_live_BYTES = 0x190,
+    ACCU_depth_placement_raw_OFFSET = ACCU_PROBE_PACKET_OFFSET + 0x6000, ACCU_depth_placement_raw_BYTES = 0x8000,
     ACCU_refresh_progress_work_OFFSET = ACCU_PROBE_PACKET_OFFSET + 0x10000,
     ACCU_refresh_progress_work_BYTES = 0x1820,
     ACCU_refresh_progress_code_OFFSET = ACCU_PROBE_PACKET_OFFSET + 0x14000,
@@ -153,6 +155,7 @@ ACCU_SCRATCH_CHECK(raster_footprint_code, ACCU_RASTER_FOOTPRINT_CODE_BYTES, 32);
 ACCU_SCRATCH_CHECK(texture_rows_code, 0x400, 32);
 ACCU_SCRATCH_CHECK(texture_rows_live, 0x80, 16);
 ACCU_SCRATCH_BEFORE(texture_rows_code, texture_rows_live);
+ACCU_SCRATCH_CHECK(depth_texture_live, 0x190, 16);
 ACCU_SCRATCH_BEFORE(cache_probe_scan, cache_probe_pcm);
 ACCU_SCRATCH_BEFORE(cache_probe_pcm, cache_probe_arena);
 ACCU_SCRATCH_BEFORE(cache_probe_arena, cache_probe_code);

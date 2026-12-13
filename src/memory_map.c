@@ -164,6 +164,7 @@ bool accu_memory_map_select(unsigned id, uint32_t address)
         (id == RI_BANK_WITNESS && address == RI_BANK_PROGRESS_PROFILE) ||
         (id == ACCU_REFILL_STREAM && address == ACCU_REFILL_REFRESH_SCOPE) ||
         (id == ACCU_RDP_VI_UPLOAD_CUTS && address == ACCU_RDP_TEXTURE_ROW_SCOPE) ||
+        (id == ACCU_RDP_VI_POST_SP_DEPTH && address <= ACCU_RDP_DEPTH_MIXED_RECIPROCAL_SCOPE) ||
         (id == ACCU_RDP_RSP_OFFERS && rdp_offers_profile(address)) ||
         (id == ACCU_RDP_SECOND_YIELD_PUBLICATION && address <= ACCU_RDP_PUBLICATION_EDGE_COVERAGE)) {
         selected_address = address;

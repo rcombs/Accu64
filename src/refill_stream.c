@@ -206,7 +206,10 @@ static unsigned measure(volatile struct row *r, const uint32_t *arena, unsigned 
     const unsigned start = shapes[shape].offset / 4;
     const unsigned lines = shapes[shape].lines;
     const unsigned footprint = shape == LONG && hot ? STREAM_WARM_LINES : lines;
-    const struct plan plan = {lines, footprint - 1, shapes[shape].interleave, shapes[shape].remote, hot, pause,
+    const bool live_edge = !pause && shape != LONG && get_tv_type() == TV_NTSC;
+    /* Open short live NTSC trials inside a repeatable refresh window. */
+    const uint32_t refresh = live_edge ? STREAM_LIVE_EDGE : pause;
+    const struct plan plan = {lines, footprint - 1, shapes[shape].interleave, shapes[shape].remote, hot, refresh,
                              (uintptr_t)UncachedAddr(arena) - PRIME_DISTANCE};
     uint32_t hash = 0x811c9dc5, last = 0;
     for (unsigned i = 0; i < lines; ++i) {
@@ -253,7 +256,10 @@ static unsigned measure(volatile struct row *r, const uint32_t *arena, unsigned 
             !!(s->ri_during & STREAM_RI_ENABLE) == pause ||
             ((s->ri_before ^ s->ri_after) & ~RI_BANK) ||
             ((s->ri_before ^ s->ri_during) & ~(RI_BANK | STREAM_RI_ENABLE)) ||
-            (pause && s->gate_end - s->gate_start >= STREAM_OFF_MAX))
+            (pause && s->gate_end - s->gate_start >= STREAM_OFF_MAX) ||
+            (live_edge && (!((s->ri_before ^ s->ri_during) & RI_BANK) ||
+                           s->start - s->gate_start < STREAM_LIVE_SETTLE ||
+                           s->start - s->gate_start >= STREAM_LIVE_LATEST)))
         return BAD_REFRESH;
     const unsigned terminal = PhysicalAddr(arena + start + word_offset(&plan, lines - 1));
     if (s->work != lines || s->hash != hash || s->last != last || PhysicalAddr((void *)s->address) != terminal ||
@@ -793,7 +799,7 @@ static void test(struct accu_result *result)
     data_cache_hit_writeback_invalidate(&stream, sizeof stream);
     volatile struct stream_report *const p = UncachedAddr(&stream);
     p->magic = MAGIC;
-    p->version = 2;
+    p->version = 3;
     p->tv = get_tv_type();
     p->memory = get_memory_size();
     p->base = BASE;

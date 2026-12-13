@@ -70,8 +70,8 @@ accu_refill_stream_runner:
     lw      $s6,16($s3)
     mfc0    $s7,$9
     beqz    $s2,.Lsettle
-     nop
-    /* Let the refresh triggered by the bank transition settle before pausing. */
+     addiu  $t2,$zero,STREAM_SETTLE
+    /* Anchor short live-refill arms and pauses to a bank transition. */
 .Lbank_edge:
     lw      $t3,16($s3)
     xor     $t3,$t3,$s6
@@ -86,14 +86,19 @@ accu_refill_stream_runner:
     b       .Lsettle
      move   $s2,$zero
 .Lbefore_pause:
+    bgez    $s2,.Lpause
+     move   $s7,$t8
+    addiu   $t2,$zero,STREAM_LIVE_SETTLE
+    b       .Lsettle
+     move   $s2,$zero
+.Lpause:
     mfc0    $t3,$9
     subu    $t3,$t3,$t8
     sltiu   $t3,$t3,STREAM_SETTLE
     bnez    $t3,.Lbefore_pause
-     nop
+     lui    $t0,STREAM_RI_ENABLE >> 16
     lw      $s6,16($s3)
     mfc0    $s7,$9
-    lui     $t0,STREAM_RI_ENABLE >> 16
     sw      $s6,0($s4)
     nor     $t0,$zero,$t0
     and     $t0,$s6,$t0
@@ -103,7 +108,7 @@ accu_refill_stream_runner:
     mfc0    $t0,$9
 6:  mfc0    $t1,$9
     subu    $t1,$t1,$t0
-    sltiu   $t1,$t1,STREAM_SETTLE
+    sltu    $t1,$t1,$t2
     bnez    $t1,6b
      nop
     lw      $t1,16($s3)

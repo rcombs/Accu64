@@ -144,8 +144,9 @@ def decode(raw):
     faults = []
     if tv not in (0, 1, 2):
         faults.append(f"Unknown TV type {tv}")
-    if (version, ready, failed & FUNCTIONAL_FLAGS, complete, mem, base, code, low, high, prime) != (
-            1 if len(raw) == stream_end else 2, 1, 0, count, 0x800000, BASE, CODE, 0, 0, PRIME):
+    valid_versions = (1,) if len(raw) == stream_end else (2, 3)
+    if version not in valid_versions or (ready, failed & FUNCTIONAL_FLAGS, complete, mem, base, code, low,
+                                         high, prime) != (1, 0, count, 0x800000, BASE, CODE, 0, 0, PRIME):
         faults.append(f"Guest verdict {failed:#x}, {complete}/{count} arms, setup or guards")
     if not quiet(before) or not quiet(after) or any(before[k] != after[k] for k in ("dp_start", "dp_end", "dp_current")):
         faults.append("Device state")
@@ -172,7 +173,11 @@ def decode(raw):
                 or pause and (scope >= 24000 or recovered < 2109375)
                 or not pause and recovered):
             faults.append(f"{visit}/{name}/{pause}/{hot}/{spaced}: refresh state or recovery")
-        if not (0 < duration < 8000000 and 94 <= elapsed(start, opened) < 1024
+        live_edge = version == 3 and tv == 1 and shape and not pause
+        min_age, max_age = (1152, 1280) if live_edge else (94, 1024)
+        if live_edge and not (ri0 ^ ri1) & BANK:
+            faults.append(f"{visit}/{name}/{pause}/{hot}/{spaced}: refresh edge")
+        if not (0 < duration < 8000000 and min_age <= elapsed(start, opened) < max_age
                 and elapsed(closed, stop) < 1024):
             faults.append(f"{visit}/{name}/{pause}/{hot}/{spaced}: timing brackets")
         rows[visit, shape, pause, hot, spaced] = dict(
@@ -182,7 +187,7 @@ def decode(raw):
             count=[start, stop], ticks=duration, gate=[opened, closed], gate_ticks=scope, recovery=recovered,
             refresh_words=[ri0, ri1, ri2])
     spacing_code, spacing = decode_spacing(raw[stream_end:], faults) if len(raw) > stream_end else (None, {})
-    return dict(sha256=sha256(raw).hexdigest(), rows=rows, spacing=spacing, spacing_code=spacing_code,
+    return dict(sha256=sha256(raw).hexdigest(), version=version, rows=rows, spacing=spacing, spacing_code=spacing_code,
                 before=before, after=after, faults=faults,
                 memory=mem, region=tv, base=BASE, code=CODE, guards=[low, high], verdict=failed,
                 refill_timing_reference="ntsc" if tv == 1 else None,

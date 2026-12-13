@@ -904,6 +904,36 @@ static void check_poll_bounds(struct accu_result *result,
     accu_observe(result, connected << 24 | observed);
 }
 
+static bool same_controller_types(const struct joybus_info *a, const struct joybus_info *b)
+{
+    if (a->connected != b->connected)
+        return false;
+    for (unsigned port = 0; port < PORTS; ++port)
+        if ((a->connected & (1u << port)) && ((a->reply[port] ^ b->reply[port]) & 0x00ffff00u))
+            return false;
+    return true;
+}
+
+__attribute__((noipa, section(".text.accu64.after_scopes.final.3.si_timing_preflight")))
+static uint32_t detect_timing_controllers(unsigned mask, struct joybus_info *info,
+                                          struct accu_si_poll_window *window)
+{
+    uint32_t failed = detect_controllers(mask, info, window);
+    if (failed || !info->unsupported)
+        return failed;
+
+    /* Require a stable type before skipping a timing arm. A changed INFO
+       type belongs to the preflight, before the scored READ/INFO/RESET. */
+    struct joybus_info confirmation;
+    failed = identify(mask, JOYBUS_INFO, &confirmation, window);
+    if (failed || same_controller_types(info, &confirmation))
+        return failed;
+    failed = identify(mask, JOYBUS_INFO, info, window);
+    if (failed)
+        return failed;
+    return same_controller_types(&confirmation, info) ? 0 : 1u << 11;
+}
+
 static void controller_timing(struct accu_result *result, unsigned mask, unsigned id,
                               unsigned command)
 {
@@ -911,7 +941,7 @@ static void controller_timing(struct accu_result *result, unsigned mask, unsigne
         return;
     struct joybus_info initial;
     struct accu_si_poll_window preflight;
-    uint32_t failures = detect_controllers(mask, &initial, &preflight);
+    uint32_t failures = detect_timing_controllers(mask, &initial, &preflight);
     if (failures) {
         accu_exact(result, failures | (1u << 10), 0);
         return;
