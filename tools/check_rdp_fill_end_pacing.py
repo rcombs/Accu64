@@ -25,6 +25,46 @@ def delta(after, before):
     return [after[0] - before[1], after[1] - before[0]]
 
 
+def decode_row(words, field, start, end):
+    repeat, mode, paced, observer, flags = words[:5]
+    epoch, beam_lo, beam_hi, launch_vi = words[19:23]
+    slots = [words[i:i + 2] for i in range(23, 31, 2)]
+    edge = words[31:33] if words[32] else None
+    stop = words[36:38]
+    cause_irq = words[40:42] if words[41] else None
+    if paced:
+        ends = [start + 80, start + 128, start + 176, end]
+    else:
+        ends = [end, 0, 0, 0]
+    offers = [dict(count=slot, end=value) for slot, value in zip(slots, ends, strict=True) if value]
+    phase = [signed(epoch, beam_hi), signed(epoch, beam_lo)]
+    if mode == 0:
+        phase = delta(phase, field)
+    return dict(
+        repeat=repeat, mode=MODES[mode], submission=SUBMISSIONS[paced], observer=OBSERVERS[observer],
+        failed=flags, epoch=epoch, beam=[beam_lo, beam_hi], anchor_vi=launch_vi,
+        launch_vi=words[38], launch_control=words[39], stop=stop,
+        vi=dict(zip(("control", "h_start", "v_start", "origin", "width", "x_scale", "y_scale"),
+                    words[5:12], strict=True)),
+        devices=dict(zip(("sp", "ai_len", "ai_status", "pi", "si", "ri_before", "ri_after"),
+                         words[12:19], strict=True)),
+        slots=slots, offers=offers, first_offer_phase=[
+            phase[0] + offers[0]["count"][0], phase[1] + offers[0]["count"][1],
+        ] if epoch else None,
+        edge=edge, edge_left_censored=bool(edge and not edge[0]),
+        from_first_end=delta(edge, offers[0]["count"]) if edge else None,
+        from_final_end=delta(edge, offers[-1]["count"]) if edge else None,
+        edge_prior=words[33], edge_value=words[34], cause=words[35], cause_irq=cause_irq,
+        cause_from_first_end=delta(cause_irq, offers[0]["count"]) if cause_irq else None,
+        cause_from_final_end=delta(cause_irq, offers[-1]["count"]) if cause_irq else None,
+        edge_minus_cause_irq=delta(edge, cause_irq) if edge and cause_irq else None,
+        settled=words[42:44],
+        terminal=dict(zip(("start", "end", "current", "status", "raw_mi", "after_ack"),
+                          words[44:50], strict=True)),
+        colors=words[50:55], guards=words[55:57], command_hash=words[57],
+    )
+
+
 def decode(raw):
     (magic, version, count, complete, failed, stride, start, end, color, scanout, code, write,
      read, step, command_hash, field_lo, field_hi) = HEADER.unpack_from(raw)
@@ -36,43 +76,7 @@ def decode(raw):
     rows = []
     for index in range(complete):
         words = list(ROW.unpack_from(raw, HEADER.size + index * stride))
-        repeat, mode, paced, observer, flags = words[:5]
-        epoch, beam_lo, beam_hi, launch_vi = words[19:23]
-        slots = [words[i:i + 2] for i in range(23, 31, 2)]
-        edge = words[31:33] if words[32] else None
-        stop = words[36:38]
-        cause_irq = words[40:42] if words[41] else None
-        if paced:
-            ends = [start + 80, start + 128, start + 176, end]
-        else:
-            ends = [end, 0, 0, 0]
-        offers = [dict(count=slot, end=value) for slot, value in zip(slots, ends, strict=True) if value]
-        phase = [signed(epoch, beam_hi), signed(epoch, beam_lo)]
-        if mode == 0:
-            phase = delta(phase, field)
-        rows.append(dict(
-            repeat=repeat, mode=MODES[mode], submission=SUBMISSIONS[paced], observer=OBSERVERS[observer],
-            failed=flags, epoch=epoch, beam=[beam_lo, beam_hi], anchor_vi=launch_vi,
-            launch_vi=words[38], launch_control=words[39], stop=stop,
-            vi=dict(zip(("control", "h_start", "v_start", "origin", "width", "x_scale", "y_scale"),
-                        words[5:12], strict=True)),
-            devices=dict(zip(("sp", "ai_len", "ai_status", "pi", "si", "ri_before", "ri_after"),
-                             words[12:19], strict=True)),
-            slots=slots, offers=offers, first_offer_phase=[
-                phase[0] + offers[0]["count"][0], phase[1] + offers[0]["count"][1],
-            ] if epoch else None,
-            edge=edge, edge_left_censored=bool(edge and not edge[0]),
-            from_first_end=delta(edge, offers[0]["count"]) if edge else None,
-            from_final_end=delta(edge, offers[-1]["count"]) if edge else None,
-            edge_prior=words[33], edge_value=words[34], cause=words[35], cause_irq=cause_irq,
-            cause_from_first_end=delta(cause_irq, offers[0]["count"]) if cause_irq else None,
-            cause_from_final_end=delta(cause_irq, offers[-1]["count"]) if cause_irq else None,
-            edge_minus_cause_irq=delta(edge, cause_irq) if edge and cause_irq else None,
-            settled=words[42:44],
-            terminal=dict(zip(("start", "end", "current", "status", "raw_mi", "after_ack"),
-                              words[44:50], strict=True)),
-            colors=words[50:55], guards=words[55:57], command_hash=words[57],
-        ))
+        rows.append(decode_row(words, field, start, end))
     return dict(magic="FEP1", sha256=sha256(raw).hexdigest(), complete=complete, failed=failed,
                 commands=[start, end], color=color, scanout=scanout, command_hash=command_hash,
                 layout=dict(code=code, write=write, read=read, step=step),

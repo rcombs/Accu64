@@ -187,18 +187,9 @@ static FEP_CODE bool fep_prime(uint32_t start)
     return true;
 }
 
-static FEP_CODE bool fep_observe(struct fep_row *r, const struct fep_report *report)
+static FEP_CODE bool fep_capture(struct fep_row *r, uint32_t start, uint32_t end, uint32_t scanout,
+                                 uint32_t field_dwell, bool require_negative)
 {
-    volatile uint32_t *const color = UncachedAddr(timed_pixels);
-    volatile const uint32_t *const scanout = UncachedAddr(timed_scanout);
-    volatile const uint32_t *const commands = UncachedAddr(timed_commands);
-    if (!fep_active_beam()) {
-        r->failed = FEP_SETUP;
-        return false;
-    }
-    for (unsigned i = 0; i < 5; ++i)
-        color[fep_color_words[i]] = 0x56ab56abu;
-    dma_barrier();
     r->control = paced_vi[0];
     r->h_start = paced_vi[9];
     r->v_start = paced_vi[10];
@@ -213,10 +204,10 @@ static FEP_CODE bool fep_observe(struct fep_row *r, const struct fep_report *rep
     r->si = *(volatile const uint32_t *)0xa4800018u;
     r->ri_before = *(volatile const uint32_t *)0xa4700010u;
     if (r->control != PACED_VI_CONTROL || r->h_start != (r->mode == FEP_VISIBLE ? PACED_VI_H : 0) ||
-        r->v_start != fep_vi_mode[10] || r->origin != report->scanout || r->width != PACED_WIDTH ||
+        r->v_start != fep_vi_mode[10] || r->origin != scanout || r->width != PACED_WIDTH ||
         r->x_scale != fep_vi_mode[12] || r->y_scale != fep_vi_mode[13] || (r->sp & 0xfu) != 1 ||
         r->ai_len || (r->ai_status & 0xc0000000u) || ((r->pi | r->si) & 3) || *fep_mi_mask != MI_DP ||
-        !fep_prime(report->start)) {
+        !fep_prime(start)) {
         r->failed = FEP_SETUP;
         r->start = dpc[DPC_START];
         r->end = dpc[DPC_END];
@@ -231,13 +222,13 @@ static FEP_CODE bool fep_observe(struct fep_row *r, const struct fep_report *rep
         /* Pixel type zero stops the hardware beam readback. Use a measured
            whole field after the real line-192 anchor as the stopped dwell. */
         plan.stop = PACED_VI_CONTROL & ~3u;
-        plan.dwell = report->field.hi;
+        plan.dwell = field_dwell;
     }
     switch (r->observer) {
     case FEP_CURRENT:
         plan.address = (uintptr_t)&dpc[DPC_CURRENT];
         plan.mask = UINT32_MAX;
-        plan.wanted = report->end;
+        plan.wanted = end;
         break;
     case FEP_CMD:
     case FEP_PIPE:
@@ -252,9 +243,9 @@ static FEP_CODE bool fep_observe(struct fep_row *r, const struct fep_report *rep
     }
     if (r->paced) {
         for (unsigned i = 0; i < RDP_VI_OFFERS; ++i)
-            plan.ends[i] = report->start + 4 * offer_words[i];
+            plan.ends[i] = start + 4 * offer_words[i];
     } else {
-        plan.ends[0] = report->end;
+        plan.ends[0] = end;
     }
     fep_work.plan = plan;
     fep_work.trace = (struct fep_trace){0};
@@ -280,9 +271,9 @@ static FEP_CODE bool fep_observe(struct fep_row *r, const struct fep_report *rep
             t->offers[i].lo >= t->offers[i].hi)
             r->failed |= FEP_OFFER;
     }
-    if (!t->edge.lo || t->edge.lo >= t->edge.hi || !(t->cause & 0x400) ||
+    if ((require_negative && !t->edge.lo) || t->edge.lo >= t->edge.hi || !(t->cause & 0x400) ||
         !t->cause_irq.lo || t->cause_irq.lo >= t->cause_irq.hi || t->cause_irq.hi >= FEP_DRAW_LIMIT ||
-        t->edge.hi >= FEP_DRAW_LIMIT || (t->prior & plan.mask) == plan.wanted ||
+        t->edge.hi >= FEP_DRAW_LIMIT || (t->edge.lo && (t->prior & plan.mask) == plan.wanted) ||
         (t->observed & plan.mask) != plan.wanted)
         r->failed |= FEP_EDGE;
 
@@ -293,7 +284,7 @@ static FEP_CODE bool fep_observe(struct fep_row *r, const struct fep_report *rep
         r->current = dpc[DPC_CURRENT];
         r->status = dpc[DPC_STATUS];
         r->raw_mi = *mi_interrupt;
-        if (r->end == report->end && r->current == report->end && (r->raw_mi & MI_DP) &&
+        if (r->end == end && r->current == end && (r->raw_mi & MI_DP) &&
             !(r->status & (DPC_BUSY | FEP_PIPE_BUSY))) {
             r->settled.hi = TICKS_READ() - t->epoch;
             break;
@@ -311,6 +302,23 @@ static FEP_CODE bool fep_observe(struct fep_row *r, const struct fep_report *rep
     paced_inflight = false;
     if (r->after_ack & MI_DP)
         r->failed |= FEP_TERMINAL;
+    return true;
+}
+
+static FEP_CODE bool fep_observe(struct fep_row *r, const struct fep_report *report)
+{
+    volatile uint32_t *const color = UncachedAddr(timed_pixels);
+    volatile const uint32_t *const scanout = UncachedAddr(timed_scanout);
+    volatile const uint32_t *const commands = UncachedAddr(timed_commands);
+    if (!fep_active_beam()) {
+        r->failed = FEP_SETUP;
+        return false;
+    }
+    for (unsigned i = 0; i < 5; ++i)
+        color[fep_color_words[i]] = 0x56ab56abu;
+    dma_barrier();
+    if (!fep_capture(r, report->start, report->end, report->scanout, report->field.hi, true))
+        return false;
     for (unsigned i = 0; i < 5; ++i) {
         r->colors[i] = color[fep_color_words[i]];
         if (r->colors[i] != PACED_PIXEL)

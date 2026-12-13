@@ -407,6 +407,7 @@ enum {
     ACCU_fill_end_code_OFFSET = 0x0b600, ACCU_fill_end_code_BYTES = 0x400,
     ACCU_fill_end_work_OFFSET = ACCU_fill_end_code_OFFSET + ACCU_fill_end_code_BYTES,
     ACCU_fill_end_work_BYTES = 0x90,
+    ACCU_fill_geometry_far_OFFSET = 0x8ed80, ACCU_fill_geometry_far_BYTES = ACCU_timed_scanout_BYTES,
 };
 ACCU_SCRATCH_BEFORE(timed_scanout, timed_pixels);
 ACCU_SCRATCH_BEFORE(timed_pixels, timed_commands);
@@ -417,6 +418,8 @@ ACCU_SCRATCH_BEFORE(retrace_title_work, retrace_receive_work);
 ACCU_SCRATCH_BEFORE(retrace_receive_work, fill_end_code);
 ACCU_SCRATCH_BEFORE(fill_end_code, fill_end_work);
 ACCU_SCRATCH_BEFORE(fill_end_work, timed_scanout);
+ACCU_SCRATCH_BEFORE(timed_commands, fill_geometry_far);
+ACCU_SCRATCH_BEFORE(fill_geometry_far, probe_packet);
 
 enum {
     ACCU_ai_graphics_code_OFFSET = 0x8000, ACCU_ai_graphics_code_BYTES = AI_GRAPHICS_CODE_BYTES,
