@@ -839,6 +839,36 @@ outcomes without treating separate-visit apertures as a strict order.
 
 Use `tools/check_sp_medium_row.py --check` for either packet.
 
+### Queued RSP-issued medium DMA successor
+
+`RUN 1156 00000004` selects MRQ1. The resident RSP issues a
+200→72 or 72→200 byte read pair. The first source starts at
+`0x1B97E0`, 32 bytes before a 2 KiB boundary. The second starts
+at `0x1B9BE0` and fits within its row. The two descriptors target
+disjoint DMEM at `0x400` and `0x600`. The second RD_LEN is six
+scheduled RSP slots after the first. The first-only control uses
+NOPs for the three successor programming writes. The already-idle
+control adds a 160-slot runway before the same second offer PC.
+
+Independent visits capture pre-offer BUSY, markers on either side
+of the second RD_LEN write, and one local FULL, BUSY, DRAM_ADDR,
+first word or last word sample. The CPU brackets the RSP interrupt
+marker by polling Cause.IP2 from the original warmed MRH1 image.
+The Count brackets time marker observation and include polling
+uncertainty. The decoder retains the last old and first new slots
+and their signed marker intervals relative to the offer markers.
+Separate visits can have overlapping apertures.
+
+The guest verifies immediate admission and the old successor
+words, settled cursor and copied words, both backing regions
+with their guards, and the SP interrupt and ACK. An already-idle
+offer can also pulse DMA_FULL at slot 1. The pre-offer BUSY
+witness distinguishes that case from a queued successor. The raw
+packet retains later FULL, BUSY, cursor and data separately.
+
+Use `tools/check_sp_medium_queue.py raw.bin --check` to decode MRQ1.
+[Console qualification](qualification/rsp-dma.md#queued-rsp-issued-medium-dma-successor)
+
 ### Command fetch and raster work under the same SP DMA
 
 ID 1157 pairs #1156's in-page 320-byte RDRAM-to-DMEM loop
