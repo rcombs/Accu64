@@ -12,6 +12,7 @@
 #include "rsp_prefix.h"
 #include "rdp_vi.h"
 #include "rdram_fixtures.h"
+#include "refresh.h"
 #include "refresh_hw.h"
 #include "scratch_code.h"
 #include "test_overlay.h"
@@ -3174,11 +3175,20 @@ struct dma512_run {
     uint32_t first, second, progress, active_status, active_mem, active_dram;
     uint32_t status, pending, ack, pc, mem, dram, rd_len, wr_len, rounds, failed;
 };
-static struct dma512_run (*dma512_runs)[DMA512_ARMS];
-static unsigned dma512_count;
-static uint32_t dma512_env[4];
+struct dma512_trace {
+    struct dma512_run runs[DMA512_VISITS][DMA512_ARMS];
+    unsigned count;
+    uint32_t env[4];
+};
+static struct dma512_trace dma512_report ACCU_TRACE_STORAGE;
+static struct dma512_trace dma512_cadence_report ACCU_TRACE_STORAGE;
 static bool dma512_batch_enabled, dma512_cached;
 static struct accu_result dma512_verdict;
+
+static struct dma512_trace *dma512_trace(void)
+{
+    return accu_refresh_cadence_total ? &dma512_cadence_report : &dma512_report;
+}
 
 void accu_rsp_dma512_batch(bool enabled)
 {
@@ -3337,21 +3347,20 @@ static void restore_dma512(void)
 
 __attribute__((cold, noinline)) static void collect_dma512(struct accu_result *result)
 {
-    dma512_count = 0;
+    struct dma512_trace *const trace = dma512_trace();
+    trace->count = 0;
     if (!idle(result))
         return;
-    if (!dma512_runs) {
-        static __typeof__(*dma512_runs) storage[DMA512_VISITS] ACCU_TRACE_STORAGE;
-        dma512_runs = storage;
-    }
-    dma512_env[0] = dpc[DPC_STATUS];
-    dma512_env[1] = vi[0];
-    dma512_env[2] = ai[1];
-    dma512_env[3] = ai[3];
+    trace->env[0] = dpc[DPC_STATUS];
+    trace->env[1] = vi[0];
+    trace->env[2] = ai[1];
+    trace->env[3] = ai[3];
     if (!prepare(result) || !accu_overlap_sp_claim(result))
         return;
     accu_on_cleanup(restore_dma512);
-    refresh_vi_use_ntsc(&dma512_horizontal);
+    refresh_vi_match_ntsc(&dma512_horizontal, accu_refresh_cadence_total);
+    if (accu_refresh_cadence_total)
+        accu_refresh_cadence_witness();
     if (!accu_rsp_dma_work_prepare(accu_short_sp_begin, accu_short_sp_end - accu_short_sp_begin)) {
         accu_skip(result, 3);
         return;
@@ -3359,13 +3368,13 @@ __attribute__((cold, noinline)) static void collect_dma512(struct accu_result *r
     /* Leave the CPU's exception delivery masked. Publish SP in Cause.IP2. */
     *(volatile uint32_t *)0xa430000c = 2;
     dma_barrier();
-    memset(dma512_runs, 0, DMA512_VISITS * sizeof *dma512_runs);
+    memset(trace->runs, 0, sizeof trace->runs);
     uint32_t failed = 0;
     for (unsigned visit = 0; visit < DMA512_VISITS; ++visit) {
-        dma512_count = visit + 1;
+        trace->count = visit + 1;
         for (unsigned i = 0; i < DMA512_ARMS; ++i) {
             const unsigned arm = visit ? DMA512_ARMS - i - 1 : i;
-            struct dma512_run *const r = &dma512_runs[visit][arm];
+            struct dma512_run *const r = &trace->runs[visit][arm];
             const bool complete = measure_dma512(r, arm);
             if (complete)
                 score_dma512(r, arm);
@@ -3413,8 +3422,8 @@ static void dma512_count_arm(struct accu_result *result, unsigned arm)
         run(result);
     }
     uint32_t lower = UINT32_MAX, upper = 0;
-    for (unsigned visit = 0; visit < dma512_count; ++visit) {
-        const struct dma512_run *const r = &dma512_runs[visit][arm];
+    for (unsigned visit = 0; visit < dma512_report.count; ++visit) {
+        const struct dma512_run *const r = &dma512_report.runs[visit][arm];
         if (!r->irq.hi)
             continue;
         const uint32_t lo = r->irq.lo >= r->release[1].hi ? r->irq.lo - r->release[1].hi : 0;
@@ -3453,11 +3462,12 @@ ACCU_TEST_TABLE(accu_dma512_count_tests) = {
 
 __attribute__((cold)) static void emit_short_dma(struct text_chunk *chunk, rdp_text_line emit)
 {
-    if (dma512_count)
+    const struct dma512_trace *const trace = dma512_trace();
+    if (trace->count)
         emit(chunk, "ACCU64/1 SP512ENV %03x %08x %u %08x\n",
-             dma512_env[0], dma512_env[1], dma512_env[2], dma512_env[3]);
-    for (unsigned v = 0; v < dma512_count; ++v) {
-        const struct dma512_run *const row = dma512_runs[v];
+             trace->env[0], trace->env[1], trace->env[2], trace->env[3]);
+    for (unsigned v = 0; v < trace->count; ++v) {
+        const struct dma512_run *const row = trace->runs[v];
         for (unsigned a = 0; a < DMA512_ARMS; ++a) {
             const struct dma512_run *const r = &row[a];
             if (!r->first)
@@ -5046,6 +5056,35 @@ __attribute__((cold)) static void emit_fetch_dma(unsigned id, struct text_chunk 
             for (unsigned arm = 0; arm < 2; ++arm)
                 emit_fetch_dma_run(id, c * 2 + arm, "RDPFETCHRETRY",
                                    &fetch_runs[c][FETCH_Z_OFF_ACTIVE + arm], NULL, chunk, emit);
+}
+
+__attribute__((cold, section(".text.accu64.after_timing.fetch_trace")))
+void accu_rdp_fetch_trace_emit(unsigned id, struct text_chunk *chunk, rdp_vi_text_line emit)
+{
+    if (id != RDP_FETCH_DMA_ID || recorded_fetch_mode != RDP_FETCH_DEFAULT)
+        return;
+
+    const unsigned last = FETCH_OFFERS - 1;
+    for (unsigned visit = 0; visit < fetch_cohorts; ++visit) {
+        for (unsigned arm = 0; arm <= FETCH_LEARNED; ++arm) {
+            const struct fetch_dma_run *const run = &fetch_runs[visit][arm];
+            const struct trial *const stream = &run->stream;
+            if (stream->count > last && run->cursor_hi[last]) {
+                const struct offer *const offer = &stream->offers[last];
+                emit(chunk, "ACCU64/1 RDPDMAFETCHLAST %u %u %u %06x %08x %03x %03x "
+                     "%u %u %u %06x %06x %06x %06x %u %u %03x %02x %08x\n",
+                     id, visit, arm, run->source, run->horizontal, run->beam[0], run->beam[1],
+                     offer->target, offer->write.lo, offer->write.hi, offer->end, offer->after.end,
+                     offer->before.current, offer->after.current, offer->after.ticks.lo,
+                     run->cursor_hi[last], offer->after.status, offer->after.mi, stream->failed);
+            }
+            if (stream->from)
+                emit(chunk, "ACCU64/1 RDPDMAFETCHCOMPLETE %u %u %u %u %u %u %u %u %06x %03x %02x %08x\n",
+                     id, visit, arm, stream->count, stream->fetched.lo, stream->fetched.hi,
+                     stream->dp.lo, stream->dp.hi, stream->terminal.current,
+                     stream->terminal.status, stream->terminal.mi, stream->failed);
+        }
+    }
 }
 
 static bool fetch_late_eligible(const struct fetch_dma_run *active,

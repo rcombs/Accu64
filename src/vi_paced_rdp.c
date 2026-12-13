@@ -2250,7 +2250,7 @@ __attribute__((cold)) static void visible_resume_case(struct accu_result *result
 {
     resume_count = 0;
     if (get_tv_type() != TV_NTSC) {
-        accu_skip(result, 1);
+        accu_skip(result, ACCU_SKIP_TV_REGION);
         return;
     }
     if (!setup_live_wrap(result))

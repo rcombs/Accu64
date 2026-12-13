@@ -1,5 +1,6 @@
 #include "vr4300_reuse.h"
 #include "rdram_fixtures.h"
+#include "refresh.h"
 #include "refresh_hw.h"
 
 #include <inttypes.h>
@@ -40,6 +41,12 @@ struct reuse_trace {
 };
 
 static struct reuse_trace traces[REUSE_LAST - REUSE_FIRST + 1] __attribute__((aligned(16)));
+static struct reuse_trace cadence_trace __attribute__((aligned(16)));
+
+static struct reuse_trace *reuse_trace(unsigned index)
+{
+    return accu_refresh_cadence_total ? &cadence_trace : &traces[index];
+}
 
 extern void accu_reuse_clean(uint32_t *, volatile struct reuse_sample *);
 extern void accu_reuse_dirty(uint32_t *, volatile struct reuse_sample *);
@@ -142,14 +149,17 @@ static void reuse_case(struct accu_result *result, unsigned index)
         {locality ? LOCAL : geometry, locality ? 0 : LINE},
         {locality ? FAR : geometry, 0},
     };
-    volatile struct reuse_trace *const trace = UncachedAddr(&traces[index]);
-    data_cache_hit_writeback_invalidate(&traces[index], sizeof traces[index]);
+    struct reuse_trace *const buffer = reuse_trace(index);
+    volatile struct reuse_trace *const trace = UncachedAddr(buffer);
+    data_cache_hit_writeback_invalidate(buffer, sizeof *buffer);
     trace->count = 0;
 
     if (!claim_quiet_bus(result))
         return;
     accu_on_cleanup(restore_reuse_vi);
-    refresh_vi_use_ntsc(&reuse_horizontal);
+    refresh_vi_match_ntsc(&reuse_horizontal, accu_refresh_cadence_total);
+    if (accu_refresh_cadence_total)
+        accu_refresh_cadence_witness();
 
     uint32_t paired[REPEATS], failed = 0;
     for (unsigned n = 0; n < REPEATS; ++n) {
@@ -316,7 +326,7 @@ void accu_reuse_emit(unsigned id, struct text_chunk *chunk, reuse_text_line emit
     }
     if (id < REUSE_FIRST || id > REUSE_LAST)
         return;
-    volatile const struct reuse_trace *const trace = UncachedAddr(&traces[id - REUSE_FIRST]);
+    volatile const struct reuse_trace *const trace = UncachedAddr(reuse_trace(id - REUSE_FIRST));
     if (!trace->count)
         return;
     for (unsigned arm = 0; arm < 2; ++arm) {

@@ -208,20 +208,26 @@ class VideoDecodeTests(unittest.TestCase):
         with TemporaryDirectory() as directory:
             source = Path(directory) / "capture.mkv"
             traces = Path(directory) / "traces"
+            results = frame(packet(), 2, 2)
             first = frame(None, 2, 2, extra_grids=list(zip((22, 74, 126, 178), chunks[:4])))
             last = frame(None, 2, 2, extra_grids=[(22, chunks[4])])
             subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-f", "rawvideo",
                             "-pixel_format", "gray", "-video_size", "640x480",
                             "-framerate", "4", "-i", "-", "-c:v", "ffv1", str(source)],
-                           input=last.data + first.data + last.data, check=True, capture_output=True)
+                           input=results.data + last.data + first.data + last.data + results.data,
+                           check=True, capture_output=True)
             command = [sys.executable, str(root / "tools/decode_video.py"), str(source),
                        "--trace-dir", str(traces)]
             for geometry in ([], ["--grid", "20", "44", "6", "6"]):
                 with self.subTest(geometry=geometry):
                     result = subprocess.run(command + geometry, check=True, capture_output=True)
-                    trace, = json.loads(result.stdout)["traces"]
+                    report = json.loads(result.stdout)
+                    trace, = report["traces"]
                     self.assertTrue(trace["complete"])
                     self.assertEqual(Path(trace["file"]).read_bytes(), raw)
+                    batch, = report["batches"]
+                    self.assertTrue(batch["complete"])
+                    self.assertEqual(batch["pages"][0]["samples"], 10)
 
     def test_trace_rejects_missing_and_conflicting_chunks(self):
         collector = decode_video.Collector()

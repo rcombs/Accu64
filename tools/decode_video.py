@@ -232,7 +232,7 @@ def decode_video(source, fps=1, grid=None, *, trace_dir=None, recover=False):
             pixels = width * height
             while (data := read_frame(process.stdout, 3 * pixels)) is not None:
                 luma = data[:pixels]
-                if grid is None and trace_dir is None:
+                if grid is None:
                     try:
                         planes = (luma, data[pixels:2 * pixels], data[2 * pixels:])
                         if recover:
@@ -260,7 +260,7 @@ def decode_video(source, fps=1, grid=None, *, trace_dir=None, recover=False):
                 frame = GrayFrame(luma, width, height)
                 trace_pages = set()
                 trace_expected = 4
-                candidates = trace_grids or ([cached_grid] if cached_grid else [])
+                candidates = [*trace_grids, *([cached_grid] if cached_grid else [])]
                 if grid is None:
                     # Reacquire after a crop, scale, or input-mode change.
                     candidates = iter_candidates(candidates, frame, fullscreen=trace_dir is not None)
@@ -282,8 +282,6 @@ def decode_video(source, fps=1, grid=None, *, trace_dir=None, recover=False):
                             if len(trace_pages) == trace_expected:
                                 break
                         continue
-                    if trace_dir is not None:
-                        continue
                     if len(pages) > best_count:
                         cached_grid = candidate
                         best_count = len(pages)
@@ -297,9 +295,9 @@ def decode_video(source, fps=1, grid=None, *, trace_dir=None, recover=False):
                     count = min(codec.GRID_STACK_PAGES, anchor["pages"] - start)
                     if all((anchor["generation"], i) in detected for i in range(start, start + count)):
                         break
+                if recover and (detected or trace_pages) and repeated.samples:
+                    finish_screen()
                 if detected:
-                    if recover:
-                        finish_screen()
                     for page in detected.values():
                         collector.add(page, frames / fps)
                 if detected or trace_pages:
@@ -423,7 +421,7 @@ def main():
     parser.add_argument("source")
     parser.add_argument("--output", "-o", type=Path, help="write JSON here instead of stdout")
     parser.add_argument("--fps", type=float, help="sample rate (default: 1, or 20 with --trace-dir)")
-    parser.add_argument("--trace-dir", type=Path, help="write checksummed raw traces to this directory")
+    parser.add_argument("--trace-dir", type=Path, help="also write checksummed raw traces to this directory")
     parser.add_argument("--grid", type=float, nargs=4, metavar=("X", "Y", "DX", "DY"),
                         help="first cell's top-left edge and horizontal/vertical cell pitch")
     parser.add_argument("--recover", action="store_true",

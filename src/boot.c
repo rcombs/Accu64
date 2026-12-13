@@ -131,9 +131,6 @@ enum {
 
 /* The raw entry rows retain the other bits for diagnosis. */
 #define ENTRY_REGISTER_CHECKS(X) \
-    X(183, vi_v_sync, "vi-v-sync-zero", UINT32_MAX, 0) \
-    X(184, vi_h_sync, "vi-h-sync-reset", UINT32_MAX, 0x7ff) \
-    X(185, vi_leap, "vi-leap-zero", UINT32_MAX, 0) \
     X(186, cp0_status, "cp0-kernel-interrupts-off", \
       CP0_STATUS_KSU | C0_STATUS_ERL | C0_STATUS_EXL | C0_STATUS_IE, 0) \
     X(187, cp0_config, "cp0-kseg0-cacheable", CP0_K0_MASK, 3) \
@@ -274,6 +271,9 @@ ACCU_TEST_TABLE(accu_boot_tests) = {
 #include "boot_fields.inc"
 #undef BOOT_WORD
     {139, "boot.entry.vi-format-off", test_entry_video_off},
+    ACCU_OBSERVATION(183, "boot.entry.inherited-vi-v-sync", test_entry_vi_v_sync),
+    ACCU_OBSERVATION(184, "boot.entry.inherited-vi-h-sync", test_entry_vi_h_sync),
+    ACCU_OBSERVATION(185, "boot.entry.inherited-vi-leap", test_entry_vi_leap),
 #define ENTRY_REGISTER_TEST(id, field, name, mask, expected) {id, "boot.entry." name, check_entry_##field},
     ENTRY_REGISTER_CHECKS(ENTRY_REGISTER_TEST)
 #undef ENTRY_REGISTER_TEST

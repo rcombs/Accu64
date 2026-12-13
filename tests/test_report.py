@@ -390,6 +390,28 @@ class ReportTest(unittest.TestCase):
         }
         self.assertEqual([r[0] for r in check_text.issues(rows)], [1358])
 
+    def test_visible_resume_skip_requires_a_non_ntsc_capture(self):
+        rows = {
+            1: ("EXPECTED", (0x24, 0, 0), "BREAK"),
+            1158: ("SKIPPED", (0x10000000, 0, 0), "rdp.rsp-visible-yield-resume"),
+        }
+        self.assertEqual([r[0] for r in check_text.issues(rows)], [1158])
+        for region in (0, 1, 2):
+            rows[161] = ("OBSERVED", (region, 0, 0), "boot.main.tv_type")
+            self.assertEqual([r[0] for r in check_text.issues(rows)], [1158] if region == 1 else [])
+
+    def test_reset_vi_validation_is_opt_in(self):
+        rows = {
+            1: ("EXPECTED", (0x24, 0, 0), "BREAK"),
+            183: ("OBSERVED", (625, 0, 0), "boot.entry.inherited-vi-v-sync"),
+            184: ("OBSERVED", (0x7ff, 0, 0), "boot.entry.inherited-vi-h-sync"),
+        }
+        self.assertEqual(check_text.issues(rows), [])
+        self.assertEqual([r[0] for r in check_text.issues(rows, require_reset_vi=True)], [183, 185])
+        rows[183] = ("OBSERVED", (0, 0, 0), "boot.entry.inherited-vi-v-sync")
+        rows[185] = ("OBSERVED", (0, 0, 0), "boot.entry.inherited-vi-leap")
+        self.assertEqual(check_text.issues(rows, require_reset_vi=True), [])
+
     def test_memory_map_batch_exclusion_is_limited_to_manual_cases(self):
         rows = {
             1: ("EXPECTED", (0x24, 0, 0), "BREAK"),

@@ -9,6 +9,7 @@
 #include "ram.h"
 #include "memory_map.h"
 #include "refresh.h"
+#include "refresh_hw.h"
 #include "refresh_contention.h"
 #include "cpu_rsp_timing.h"
 #include "cpu_copy64.h"
@@ -75,6 +76,7 @@ enum {
 #define SUMMARY_MS 4000
 #define PAGE_MS 3000
 #define TRACE_PAGE_MS 250
+#define TRACE_FIRST_PAGE_MS 2000
 #define TRACE_GRIDS 4
 #define HUE_PAGE_FIELDS 10
 #define STARTUP_SECONDS 5
@@ -99,6 +101,8 @@ static struct accu_row *rows;
 static uint16_t shuffled_order[MAX_TESTS] __attribute__((section(".gnu.linkonce.b.accu64_order")));
 static unsigned row_count;
 static uint32_t generation;
+static uint32_t suite_trace_generation;
+static unsigned suite_trace_next;
 static unsigned selected;
 static bool rotating;
 static bool detail;
@@ -115,9 +119,10 @@ static const surface_t *presented_screen;
 static bool screenshot_pending;
 static struct {
     const uint8_t *data;
+    const char *label;
     uint32_t crc, generation;
     uint16_t bytes, id, chunks, screen;
-    bool playing, edge;
+    bool playing, automatic;
 } trace_view;
 enum test_set { TEST_SET_DEFAULT, TEST_SET_FAST, TEST_SET_COUNT };
 static enum test_set selected_set;
@@ -472,6 +477,7 @@ static inline void dispatch_range(unsigned first, unsigned last, bool batch, con
 static void run_all(const uint16_t *order)
 {
     dispatch_range(0, row_count, true, order);
+    suite_trace_generation = fast_mode ? 0 : generation + 1;
     selected = 0;
     choosing_set = false;
     detail = false;
@@ -490,12 +496,14 @@ typedef void (*trace_emitter)(unsigned, struct text_chunk *, rdp_vi_text_line);
 
 static trace_emitter calibration_text(unsigned id)
 {
-    if (id == RDP_VI_RETRACE)
+    if (id == RDP_VI_RETRACE || id == RDP_VI_PRODUCER)
         return accu_rdp_vi_emit;
     if (id == DMEM_BW_MAX_ID)
         return accu_dmem_bw_emit;
     if (id == RSP_DMA_512_ID)
         return accu_rdp_end_extensions_emit;
+    if (id == RDP_FETCH_DMA_ID)
+        return accu_rdp_fetch_trace_emit;
     if (id >= REUSE_FIRST && id <= REUSE_LAST)
         return accu_reuse_emit;
     return NULL;
@@ -506,8 +514,21 @@ static bool has_calibration_trace(unsigned id)
     return id == AI_CONTINUITY_ID || id == ACCU_REFILL_STREAM || calibration_text(id);
 }
 
+static bool has_last_trace(const struct accu_row *row)
+{
+    const unsigned id = row->test->id;
+    return (id == RDP_VI_PRODUCER || id == RDP_FETCH_DMA_ID) &&
+           row->result.kind != ACCU_PENDING && row->result.kind != ACCU_SKIPPED;
+}
+
+static bool has_refresh_cadence_trace(unsigned id)
+{
+    return (id >= REUSE_FIRST && id <= REUSE_LAST) || id == RSP_DMA_512_ID;
+}
+
 struct optical_text_chunk {
     struct text_chunk chunk;
+    char *data;
     bool truncated;
 };
 
@@ -522,11 +543,10 @@ static void optical_text_line(struct text_chunk *chunk, const char *format, ...)
     struct optical_text_chunk *const trace = (void *)chunk;
     if (trace->truncated)
         return;
-    char *const bytes = (char *)ACCU_SCRATCH(probe_packet);
     const size_t remaining = UINT16_MAX - sizeof trace_truncated - chunk->used;
     va_list arguments;
     va_start(arguments, format);
-    const int length = vsnprintf(bytes + chunk->used, remaining, format, arguments);
+    const int length = vsnprintf(trace->data + chunk->used, remaining, format, arguments);
     va_end(arguments);
     if (length < 0 || (size_t)length >= remaining)
         trace->truncated = true;
@@ -534,12 +554,22 @@ static void optical_text_line(struct text_chunk *chunk, const char *format, ...)
         chunk->used += length;
 }
 
+static size_t finish_optical_text(struct optical_text_chunk *trace)
+{
+    size_t bytes = trace->chunk.used;
+    if (trace->truncated) {
+        memcpy(trace->data + bytes, trace_truncated, sizeof trace_truncated - 1);
+        bytes += sizeof trace_truncated - 1;
+    }
+    return bytes;
+}
+
 static __attribute__((noinline)) const void *capture_calibration_text(const struct accu_row *row,
                                                                       bool edge, size_t *bytes)
 {
     const unsigned id = row->test->id;
     trace_emitter emit = calibration_text(id);
-    struct optical_text_chunk trace = {0};
+    struct optical_text_chunk trace = {.data = (char *)ACCU_SCRATCH(probe_packet)};
     struct text_chunk *const chunk = &trace.chunk;
     const struct accu_result *r = &row->result;
     optical_text_line(chunk, "ACCU64/1 TRACE 1 %u %u %s %08" PRIx32 " %08" PRIx32 " %08" PRIx32 " %u\n",
@@ -547,13 +577,8 @@ static __attribute__((noinline)) const void *capture_calibration_text(const stru
                       (uint32_t)r->value, (uint32_t)r->lower, (uint32_t)r->upper, (unsigned)edge);
     if (emit && r->kind != ACCU_SKIPPED && r->kind != ACCU_PENDING)
         emit(id, chunk, optical_text_line);
-    char *const data = (char *)ACCU_SCRATCH(probe_packet);
-    if (trace.truncated) {
-        memcpy(data + chunk->used, trace_truncated, sizeof trace_truncated - 1);
-        chunk->used += sizeof trace_truncated - 1;
-    }
-    *bytes = chunk->used;
-    return data;
+    *bytes = finish_optical_text(&trace);
+    return trace.data;
 }
 
 static void flush_text(struct text_chunk *chunk)
@@ -977,7 +1002,7 @@ static void draw_trace(surface_t *screen, const struct screen_style *style)
 {
     char title[37];
     snprintf(title, sizeof title, "Trace %u %s  %u/%u", trace_view.id,
-             trace_view.edge ? "edge" : "", trace_view.screen + 1, trace_screen_count());
+             trace_view.label, trace_view.screen + 1, trace_screen_count());
     draw_text(screen, style, 10, 4, style->value, title);
     const unsigned first = trace_view.screen * TRACE_GRIDS;
     for (unsigned slot = 0; slot < TRACE_GRIDS && first + slot < trace_view.chunks; ++slot) {
@@ -1374,6 +1399,10 @@ static void render(surface_t *screen)
     draw_button(screen, &style, 148, 145, "START", fast_mode ? "Run fast" : "Run all");
     if (id == ACCU_REFILL_STREAM)
         draw_button(screen, &style, 264, 145, "R", "Edge");
+    else if (has_refresh_cadence_trace(id))
+        draw_button(screen, &style, 264, 145, "R", "A/B");
+    else if (has_last_trace(&rows[selected]))
+        draw_button(screen, &style, 264, 145, "R", "Last");
     draw_button(screen, &style, 10, 156, "D-pad", "Move");
     draw_button(screen, &style, 108, 156, "B", "Auto-page");
     draw_button(screen, &style, 202, 156, "C-down",
@@ -1390,24 +1419,13 @@ static void rerun(unsigned index)
     publish();
 }
 
-static void rerun_with_trace(unsigned index, bool edge)
+static void open_trace(unsigned id, const void *data, size_t bytes, const char *label)
 {
-    const unsigned id = rows[index].test->id;
     trace_view.data = NULL;
-    if (edge)
-        accu_memory_map_select(id, ACCU_REFILL_REFRESH_SCOPE);
-    rerun(index);
-    if (edge)
-        accu_memory_map_select(id, 0);
-    if (!has_calibration_trace(id))
-        return;
-    size_t bytes = 0;
-    const void *data = accu_probe_data(id, &bytes);
-    if (!data)
-        data = capture_calibration_text(&rows[index], edge, &bytes);
     if (!data || bytes < 4 || bytes > UINT16_MAX)
         return;
     trace_view.data = data;
+    trace_view.label = label;
     trace_view.id = id;
     trace_view.bytes = bytes;
     trace_view.chunks = (bytes + ACCU_TRACE_CHUNK - 1) / ACCU_TRACE_CHUNK;
@@ -1415,7 +1433,63 @@ static void rerun_with_trace(unsigned index, bool edge)
     trace_view.generation = generation;
     trace_view.screen = 0;
     trace_view.playing = false;
-    trace_view.edge = edge;
+    trace_view.automatic = false;
+}
+
+static void show_calibration_trace(unsigned index, bool edge)
+{
+    const unsigned id = rows[index].test->id;
+    trace_view.data = NULL;
+    if (!has_calibration_trace(id))
+        return;
+    size_t bytes = 0;
+    const void *data = accu_probe_data(id, &bytes);
+    if (!data)
+        data = capture_calibration_text(&rows[index], edge, &bytes);
+    open_trace(id, data, bytes, edge ? "edge" : "");
+}
+
+static __attribute__((noinline)) void run_refresh_cadence_trace(unsigned index)
+{
+    static const unsigned totals[] = {
+        REFRESH_NTSC_TOTAL, REFRESH_PAL_NTSC_PERIOD_TOTAL,
+        REFRESH_PAL_NTSC_PERIOD_TOTAL, REFRESH_NTSC_TOTAL,
+    };
+    const unsigned visits = sizeof totals / sizeof totals[0];
+    struct accu_row *const row = &rows[index];
+    const struct accu_result saved = row->result;
+    const unsigned id = row->test->id;
+    const trace_emitter emit = calibration_text(id);
+    struct optical_text_chunk trace = {.data = (char *)ACCU_SCRATCH(refresh_cadence_text)};
+    struct text_chunk *const chunk = &trace.chunk;
+
+    optical_text_line(chunk, "ACCU64/1 TRACE 1 %u %u OBSERVED %08x 00000000 00000000 0\n",
+                      id, (unsigned)get_tv_type(), visits);
+    for (unsigned visit = 0; visit < visits; ++visit) {
+        accu_refresh_cadence_select(totals[visit]);
+        dispatch_range(index, index + 1, false, NULL);
+        const struct accu_result *const r = &row->result;
+        accu_refresh_cadence_emit(id, visit, chunk, optical_text_line);
+        optical_text_line(chunk, "ACCU64/1 CADENCERESULT %u %u %s %08" PRIx32 " %08" PRIx32 " %08" PRIx32 "\n",
+                          id, visit, accu_kind_name(r->kind),
+                          (uint32_t)r->value, (uint32_t)r->lower, (uint32_t)r->upper);
+        if (r->kind != ACCU_SKIPPED && r->kind != ACCU_PENDING)
+            emit(id, chunk, optical_text_line);
+    }
+    accu_refresh_cadence_select(0);
+    row->result = saved;
+    open_trace(id, trace.data, finish_optical_text(&trace), "A/B");
+}
+
+static void rerun_with_trace(unsigned index, bool edge)
+{
+    const unsigned id = rows[index].test->id;
+    if (edge)
+        accu_memory_map_select(id, ACCU_REFILL_REFRESH_SCOPE);
+    rerun(index);
+    if (edge)
+        accu_memory_map_select(id, 0);
+    show_calibration_trace(index, edge);
 }
 
 static unsigned find_test(uint32_t id)
@@ -1425,6 +1499,35 @@ static unsigned find_test(uint32_t id)
             return i;
     }
     return row_count;
+}
+
+static __attribute__((noinline)) void advance_suite_trace(void)
+{
+    static const unsigned ids[] = {
+        RDP_VI_PRODUCER, RDP_FETCH_DMA_ID,
+        REUSE_FIRST, REUSE_FIRST + 1, REUSE_FIRST + 2, REUSE_FIRST + 3,
+        REUSE_FIRST + 4, REUSE_FIRST + 5, REUSE_FIRST + 6, REUSE_LAST,
+        RSP_DMA_512_ID,
+    };
+    trace_view.data = NULL;
+    while (suite_trace_next < sizeof ids / sizeof ids[0]) {
+        const unsigned id = ids[suite_trace_next++];
+        const unsigned index = find_test(id);
+        if (index == row_count || rows[index].result.kind == ACCU_SKIPPED)
+            continue;
+        if (has_refresh_cadence_trace(id))
+            run_refresh_cadence_trace(index);
+        else if (has_last_trace(&rows[index]))
+            show_calibration_trace(index, false);
+        if (trace_view.data) {
+            selected = index;
+            trace_view.playing = true;
+            trace_view.automatic = true;
+            return;
+        }
+    }
+    selected = 0;
+    results_view = EXPORT_TEXT;
 }
 
 static bool configure_skips(const char *digits)
@@ -1999,9 +2102,13 @@ int main(void)
                 (trace_view.generation != generation || rows[selected].test->id != trace_view.id))
             trace_view.data = NULL;
         if (trace_view.data) {
-            if (buttons.b)
+            if (buttons.b) {
+                if (trace_view.automatic) {
+                    rotating = false;
+                    results_view = EXPORT_TEXT;
+                }
                 trace_view.data = NULL;
-            else if (buttons.r && trace_view.id == ACCU_REFILL_STREAM)
+            } else if (buttons.r && trace_view.id == ACCU_REFILL_STREAM)
                 rerun_with_trace(selected, true);
             else if (buttons.a)
                 trace_view.playing = !trace_view.playing;
@@ -2077,14 +2184,24 @@ int main(void)
                 rerun_with_trace(selected, false);
             } else if (buttons.r && rows[selected].test->id == ACCU_REFILL_STREAM) {
                 rerun_with_trace(selected, true);
+            } else if (buttons.r && has_refresh_cadence_trace(rows[selected].test->id)) {
+                run_refresh_cadence_trace(selected);
+            } else if (buttons.r && has_last_trace(&rows[selected])) {
+                show_calibration_trace(selected, false);
             }
         }
         uint32_t now = TICKS_READ();
         const uint32_t page_ticks = show_summary ? TICKS_FROM_MS(SUMMARY_MS) :
                                     results_view == EXPORT_HUE ? hue_page_ticks : TICKS_FROM_MS(PAGE_MS);
+        /* Brief VI stops between trace tests can make video capture lose lock. */
+        const uint32_t trace_page_ticks = TICKS_FROM_MS(trace_view.screen ? TRACE_PAGE_MS : TRACE_FIRST_PAGE_MS);
         if (trace_view.data && trace_view.playing && !refresh && !redraw && !screenshot_pending &&
-                (uint32_t)(now - last_page_change) >= TICKS_FROM_MS(TRACE_PAGE_MS)) {
-            trace_view.screen = (trace_view.screen + 1) % trace_screen_count();
+                (uint32_t)(now - last_page_change) >= trace_page_ticks) {
+            const unsigned screens = trace_screen_count();
+            if (trace_view.automatic && trace_view.screen + 1 == screens)
+                advance_suite_trace();
+            else
+                trace_view.screen = (trace_view.screen + 1) % screens;
             refresh = true;
         } else if (rotating && !trace_view.data && !redraw && !screenshot_pending &&
                 (uint32_t)(now - last_page_change) >= page_ticks) {
@@ -2093,8 +2210,14 @@ int main(void)
                 results_view = EXPORT_HUE;
             } else {
                 selected = step_export(selected / ACCU_PAGE_SIZE, results_view, true) * ACCU_PAGE_SIZE;
-                if (!selected)
+                if (!selected && results_view == EXPORT_HUE && suite_trace_generation == generation &&
+                        suite_trace_generation) {
+                    suite_trace_generation = 0;
+                    suite_trace_next = 0;
+                    advance_suite_trace();
+                } else if (!selected) {
                     results_view = EXPORT_TEXT;
+                }
             }
             refresh = true;
         }
@@ -2102,11 +2225,13 @@ int main(void)
         if (redraw) {
             surface_t *screen = display_try_get();
             if (screen) {
-                last_page_change = now;
                 redraw = false;
                 render(screen);
                 display_show(screen);
                 presented_screen = screen;
+                /* Preparing the next automatic trace can run a test before
+                 * a framebuffer is available. Time the page from display. */
+                last_page_change = TICKS_READ();
             }
         }
         /* Finish a pending redraw before sending its pixels, including after

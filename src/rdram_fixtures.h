@@ -498,6 +498,7 @@ enum {
     ACCU_manual_mode_recovery_OFFSET = 0x36c00, ACCU_manual_mode_recovery_BYTES = 0x58,
     ACCU_manual_route_recovery_OFFSET = 0x36c80, ACCU_manual_route_recovery_BYTES = 0x8c,
     ACCU_reuse_ram_OFFSET = 0x1e000, ACCU_reuse_ram_BYTES = 0x12130,
+    ACCU_refresh_cadence_text_OFFSET = 0xf0000, ACCU_refresh_cadence_text_BYTES = 0x10000,
     ACCU_dcache_scratch_OFFSET = 0x1a000, ACCU_dcache_scratch_BYTES = 0x2000,
     ACCU_index_spacing_runner_OFFSET = ACCU_INDEX_SPACING_RUNNER_OFFSET, ACCU_index_spacing_runner_BYTES = 0x400,
     ACCU_dcache_index_sample_OFFSET = 0x1c778, ACCU_dcache_index_sample_BYTES = 0x84,
@@ -508,6 +509,9 @@ ACCU_SCRATCH_BEFORE(mapped_sp_packet, opaque_workspace);
 ACCU_SCRATCH_BEFORE(matched_fetch_sample, opaque_workspace);
 ACCU_SCRATCH_BEFORE(opaque_low_workspace, opaque_workspace);
 ACCU_SCRATCH_BEFORE(opaque_cross_workspace, opaque_workspace);
+ACCU_SCRATCH_BEFORE(opaque_workspace, refresh_cadence_text);
+ACCU_SCRATCH_BEFORE(reuse_ram, refresh_cadence_text);
+ACCU_SCRATCH_CHECK(refresh_cadence_text, 0x10000, 16);
 ACCU_SCRATCH_BEFORE(refresh_memory, refresh_commands);
 ACCU_SCRATCH_BEFORE(copy_marks, copy_texture);
 ACCU_SCRATCH_BEFORE(copy_texture, copy_depth);

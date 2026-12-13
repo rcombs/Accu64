@@ -49,6 +49,13 @@ void accu_vi_publication_emit(struct text_chunk *, void (*emit)(struct text_chun
 void accu_refresh_bank_emit(unsigned id, struct text_chunk *,
                            void (*emit)(struct text_chunk *, const char *, ...));
 
+/* Observe a diagnostic override after programming VI timing on the idle bus. */
+extern unsigned accu_refresh_cadence_total;
+void accu_refresh_cadence_select(unsigned total);
+void accu_refresh_cadence_witness(void);
+void accu_refresh_cadence_emit(unsigned id, unsigned visit, struct text_chunk *,
+                               void (*emit)(struct text_chunk *, const char *, ...));
+
 /* Fault guard hooks, independent of the test's device cleanup callback. */
 void accu_refresh_fault(void);
 void accu_refresh_cleanup(struct accu_result *);

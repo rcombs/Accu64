@@ -66,9 +66,10 @@ def batches(text):
     return ready
 
 
-def issues(rows, allowed_boot=(), allow_fast=False):
+def issues(rows, allowed_boot=(), allow_fast=False, require_reset_vi=False):
     bad = []
     base_ram = rows.get(160, ())[:2] == ("OBSERVED", (0x400000, 0, 0))
+    tv_type = rows.get(161, ())[:2]
     for id, (kind, values, name) in rows.items():
         if kind == "EXPECTED" and (id != 1 or (values[0] >> 2) & 31 != 9):
             bad.append((id, "UNEXPECTED EXCEPTION", values, name))
@@ -95,6 +96,9 @@ def issues(rows, allowed_boot=(), allow_fast=False):
             continue  # The selected loader or video region cannot supply this boot fixture.
         if id in (589, 590) and kind == "SKIPPED" and values == (0x2000000, 0, 0):
             continue  # No recognized cartridge EEPROM.
+        if (id == 1158 and kind == "SKIPPED" and values == (0x10000000, 0, 0)
+                and tv_type in (("OBSERVED", (0, 0, 0)), ("OBSERVED", (2, 0, 0)))):
+            continue  # The visible resume fixture uses NTSC scanout.
         if base_ram and id in EXPANSION_IDS and kind == "SKIPPED" and values == (0x200000, 0, 0):
             continue
         if (allow_fast and (id in FAST_SKIP_IDS or id in HISTORICAL_FAST_SKIP_IDS)
@@ -106,6 +110,12 @@ def issues(rows, allowed_boot=(), allow_fast=False):
     boot_probe = len(rows) == 1 and 1350 <= next(iter(rows)) <= 1359
     if not boot_probe and (rows.get(1, ("",))[0] != "EXPECTED" or (2 in rows and rows[2][0] != "MATCH")):
         bad.append((1, "RECOVERY CONTROL INCOMPLETE", (), "Expected BREAK and cleanup"))
+    if require_reset_vi:
+        for id, expected, register in ((183, 0, "VI_V_SYNC"),
+                                       (184, 0x7ff, "VI_H_SYNC"), (185, 0, "VI_LEAP")):
+            kind, values, name = rows.get(id, ("", (), register))
+            if kind not in ("MATCH", "OBSERVED") or values[0] != expected:
+                bad.append((id, "RESET VI MISMATCH", (*values[:1], expected), name))
     return bad
 
 
@@ -205,6 +215,8 @@ def main():
                         help="Name one known EverDrive-only boot exception by ID")
     parser.add_argument("--allow-fast-mode", action="store_true",
                         help="Accept Fast suite omissions from current and historical ROMs")
+    parser.add_argument("--require-reset-vi", action="store_true",
+                        help="Require ELF-entry V_SYNC, H_SYNC and LEAP to match the reset values")
     a = parser.parse_args()
     if any(not 100 <= id < 200 for id in a.allow_everdrive_boot):
         parser.error("Only explicit boot IDs 100–199 can be excepted")
@@ -225,7 +237,7 @@ def main():
         if a.rows is not None and len(rows) != a.rows:
             parser.error(f"Expected {a.rows} rows, got {len(rows)} in batch {generation}")
         print(f"Batch {generation}, {len(rows)} tests: {dict(Counter(r[0] for r in rows.values()))}")
-        mismatches = issues(rows, a.allow_everdrive_boot, a.allow_fast_mode)
+        mismatches = issues(rows, a.allow_everdrive_boot, a.allow_fast_mode, a.require_reset_vi)
         for id, kind, value, name in mismatches:
             print(id, kind, name, value)
         if a.compare_runs and generation != first_generation:

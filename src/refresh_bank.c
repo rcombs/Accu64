@@ -52,7 +52,7 @@ static void restore_bank_witness(void)
     refresh_write(VI_LEAP, bank_saved_leap);
 }
 
-static bool collect_bank_edges(struct bank_phase *p, uint32_t epoch)
+static bool collect_bank_edges(struct bank_phase *p, uint32_t epoch, uint32_t timeout)
 {
     uint32_t lo = refresh_count() - epoch;
     const uint32_t began = lo;
@@ -67,7 +67,7 @@ static bool collect_bank_edges(struct bank_phase *p, uint32_t epoch)
         }
         p->last = word;
         lo = before;
-    } while (p->count < BANK_EDGES && p->elapsed - began < TICKS_FROM_US(700));
+    } while (p->count < BANK_EDGES && p->elapsed - began < timeout);
     p->elapsed -= began;
     return p->count == BANK_EDGES && (p->first & ENABLE) && (p->last & ENABLE);
 }
@@ -132,12 +132,12 @@ static void bank_witness(struct accu_result *r)
         if (refresh_read(VI_H_TOTAL) != run->total || refresh_read(VI_LEAP) != run->leap ||
             refresh_read(VI_CONTROL))
             run->failed |= BAD_CLOCK;
-        if (!collect_bank_edges(&run->phase[0], epoch)) {
+        if (!collect_bank_edges(&run->phase[0], epoch, TICKS_FROM_US(700))) {
             run->failed |= BAD_ENABLED;
         } else {
             if (!pause_bank_witness(run, epoch))
                 run->failed |= BAD_DISABLED;
-            if (!collect_bank_edges(&run->phase[1], epoch))
+            if (!collect_bank_edges(&run->phase[1], epoch, TICKS_FROM_US(700)))
                 run->failed |= BAD_RESTORED;
         }
         failures |= run->failed << (8 * i);
@@ -221,6 +221,48 @@ void accu_refresh_bank_emit(unsigned id, struct text_chunk *chunk,
                      id, i, j, k, e->lo, e->hi, e->ri, lo, hi);
             }
         }
+    }
+}
+
+unsigned accu_refresh_cadence_total;
+static struct {
+    uint32_t total, leap;
+    struct bank_phase phase;
+    bool valid;
+} cadence;
+
+void accu_refresh_cadence_select(unsigned total)
+{
+    accu_refresh_cadence_total = total;
+    if (total)
+        memset(&cadence, 0, sizeof cadence);
+}
+
+void accu_refresh_cadence_witness(void)
+{
+    const unsigned total = accu_refresh_cadence_total;
+    const uint32_t leap = (total << 16) | total;
+    cadence.total = refresh_read(VI_H_TOTAL);
+    cadence.leap = refresh_read(VI_LEAP);
+    if ((refresh_read(VI_CONTROL) & 3u) || accu_refresh_devices_busy())
+        return;
+    /* BANK can toggle between reads. The brackets retain gaps that
+     * span several lines as well as the single-line gaps. */
+    const bool enabled = collect_bank_edges(&cadence.phase, refresh_count(), TICKS_FROM_MS(3));
+    cadence.valid = enabled && cadence.total == total && cadence.leap == leap;
+}
+
+void accu_refresh_cadence_emit(unsigned id, unsigned visit, struct text_chunk *chunk,
+                               void (*emit)(struct text_chunk *, const char *, ...))
+{
+    const struct bank_phase *p = &cadence.phase;
+    emit(chunk, "ACCU64/1 CADENCE %u %u %u %08x %08x %u %u %08x %08x\n",
+         id, visit, accu_refresh_cadence_total, cadence.total, cadence.leap,
+         (unsigned)cadence.valid, p->count, p->first, p->last);
+    for (unsigned i = 0; i < p->count; ++i) {
+        const struct bank_edge *edge = &p->edge[i];
+        emit(chunk, "ACCU64/1 CADENCEEDGE %u %u %u %u %u %08x\n",
+             id, visit, i, edge->lo, edge->hi, edge->ri);
     }
 }
 
