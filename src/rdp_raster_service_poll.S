@@ -1,9 +1,14 @@
 #include "rdp_raster_service.h"
+#include "rdp_raster_right_edge_layout.h"
 
     .set noreorder
     .set noat
     .set mips3
-#ifdef ACCU_RASTER_FOOTPRINT
+#if defined(ACCU_RASTER_RIGHT_EDGE)
+#define POLL_ENTRY accu_raster_right_edge_poll
+#define POLL_BYTES RIGHT_EDGE_CODE_BYTES
+    .section .text.accu64.after_scopes.final.9.raster_right_edge_poll,"ax",@progbits
+#elif defined(ACCU_RASTER_FOOTPRINT)
 #define POLL_ENTRY accu_raster_footprint_poll
 #define POLL_BYTES FOOTPRINT_CODE_BYTES
 #define POLL_LIMIT FOOTPRINT_LIMIT
@@ -86,6 +91,9 @@ accu_footprint_target_line:
     sync
     mfc0    $a2,$9
 
+#ifdef ACCU_RASTER_RIGHT_EDGE
+#include "rdp_raster_right_edge_observe.inc"
+#else
     /* Offsets in Count from the observed END write. Use separate
        cursor and MI bounds even when both change at one aperture. */
     addiu   $t0,$a2,RASTER_STEP
@@ -177,6 +185,7 @@ accu_footprint_last_cut_guard:
     sw      $s2,RASTER_MI($a0)
     sw      $v0,RASTER_POLLS($a0)
     sw      $t8,RASTER_LAST_ACTIVE($a0)
+#endif
 .Lreturn:
     ld      $s5,40($sp)
     ld      $s4,32($sp)

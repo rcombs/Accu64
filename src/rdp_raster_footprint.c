@@ -427,6 +427,7 @@ extern void accu_rdp_publication_select(struct accu_result *);
 
 #include "rdp_raster_edge_coverage.inc"
 #include "rdp_raster_edge_alignment.inc"
+#include "rdp_raster_right_edge.inc"
 
 FOOTPRINT_CODE void accu_rdp_publication_dispatch(struct accu_result *result)
 {
@@ -439,6 +440,8 @@ FOOTPRINT_CODE void accu_rdp_publication_dispatch(struct accu_result *result)
         raster_edge(result);
     else if (profile == ACCU_RDP_PUBLICATION_EDGE_ALIGNMENT)
         raster_edge_alignment(result);
+    else if (profile == ACCU_RDP_PUBLICATION_RIGHT_EDGE)
+        raster_right_edge(result);
     else
         edge_coverage_dispatch(result);
 }
