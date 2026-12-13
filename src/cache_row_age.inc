@@ -181,13 +181,16 @@ ROW_LATE(trial) static unsigned row_trial(struct row_trial *r, unsigned kind, un
         failed |= BAD_DEVICE;
     const struct row_window *const t = &r->timed;
     const int32_t age_error = (int32_t)(t->demand_open - t->pre_close - gap);
-    if (r->beam.count.hi - r->beam.count.lo >= 160 || r->vi_stop.hi - r->vi_stop.lo >= 160 ||
-        t->pre_open - r->vi_stop.hi >= ROW_LEAD + 16 ||
-        t->pre_open - t->trigger >= 16 ||
-        t->pre_close - t->pre_open >= 256 || t->demand_close - t->demand_open >= 256 ||
-        age_error < -2 || age_error > 4 || t->pre_open - t->pre_adjacent > 1 ||
-        t->pre_closing - t->pre_close > 1 || t->demand_open - t->demand_adjacent > 1 ||
-        t->demand_closing - t->demand_close > 1)
+    if ((!accu_timing_at_most(r->beam.count.hi - r->beam.count.lo, (160) - 1) ||
+         !accu_timing_at_most(r->vi_stop.hi - r->vi_stop.lo, (160) - 1) ||
+         !accu_timing_at_most(t->pre_open - r->vi_stop.hi, (ROW_LEAD + 16) - 1) ||
+         !accu_timing_at_most(t->pre_open - t->trigger, (16) - 1) ||
+         !accu_timing_at_most(t->pre_close - t->pre_open, (256) - 1) ||
+         !accu_timing_at_most(t->demand_close - t->demand_open, (256) - 1) || !accu_timing_at_least(age_error, -2) ||
+         !accu_timing_at_most(age_error, 4) || !accu_timing_at_most(t->pre_open - t->pre_adjacent, 1) ||
+         !accu_timing_at_most(t->pre_closing - t->pre_close, 1) ||
+         !accu_timing_at_most(t->demand_open - t->demand_adjacent, 1) ||
+         !accu_timing_at_most(t->demand_closing - t->demand_close, 1)))
         failed |= BAD_TIMING;
     return failed;
 }
@@ -293,14 +296,13 @@ export:
     row_packet.ri_final = refresh_read(RI_REFRESH);
     if ((row_packet.ri_initial ^ row_packet.ri_final) & ~RI_BANK)
         row_packet.failed |= BAD_REFRESH;
-    const int32_t contrast = row_packet.failed ? INT32_MIN : row_discriminator();
-    if (!row_packet.failed && contrast == INT32_MIN)
+    const int32_t contrast = (row_packet.failed & ~(uint32_t)BAD_TIMING) ? INT32_MIN : row_discriminator();
+    if (!(row_packet.failed & ~(uint32_t)BAD_TIMING) && contrast == INT32_MIN)
         row_packet.failed |= ROW_BAD_PAIR;
     row_packet.ready = 1;
     data_cache_hit_writeback(&row_packet, sizeof row_packet);
     accu_probe_capture(CACHE_VICTIM_SHORT, &row_packet, sizeof row_packet);
-    if (row_packet.failed)
-        accu_exact(result, row_packet.failed, 0);
-    else
-        accu_timing(result, contrast, 2, INT32_MAX);
+    accu_exact_scored(result, row_packet.failed, BAD_TIMING);
+    if (!(row_packet.failed & ~(uint32_t)BAD_TIMING))
+        accu_timing_check(result, contrast, 2, INT32_MAX);
 }

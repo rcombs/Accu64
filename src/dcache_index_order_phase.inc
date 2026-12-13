@@ -51,8 +51,9 @@ static unsigned order_phase_check(volatile const struct order_phase_trial *r, un
         return BAD_DATA;
     const unsigned ordered = stamp_clocks(t.order_end, return_half, t.order_start, order_half);
     const unsigned settled = stamp_clocks(t.final_sync, final_half, t.order_end, return_half);
-    if (t.issue_end - t.issue_start < INDICES * 2 || settled != 4 ||
-        (order == SYNC ? ordered != 3 : ordered < 30 || ordered > 512))
+    if ((!accu_timing_at_least(2 * (int64_t)(t.issue_end - t.issue_start), INDICES * 4) ||
+         !accu_timing_in_range(settled, 4, 4) ||
+         (order == SYNC ? !accu_timing_in_range(ordered, 3, 3) : !accu_timing_in_range(ordered, 30, 512))))
         return BAD_ORDER_TIMING;
     return 0;
 }
@@ -124,5 +125,5 @@ static void test_index_order_phase(struct accu_result *result)
     r->ready = 1;
     sync_bus();
     accu_probe_capture(PROBE_ID, &order_phase_packet, sizeof order_phase_packet);
-    accu_exact(result, r->failed, 0);
+    accu_exact_scored(result, r->failed, BAD_ORDER_TIMING);
 }

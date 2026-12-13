@@ -224,7 +224,7 @@ static uint32_t measure_copies(void)
                     (pair[UNCACHED].failed | pair[CACHED].failed) & TIMEOUT)
                     continue;
                 const int32_t difference = (int32_t)(u->loop - u->start) - (int32_t)(c->loop - c->start);
-                if (difference < UNCACHED_LOOP_MIN || difference > UNCACHED_LOOP_MAX) {
+                if (!accu_timing_in_range(difference, UNCACHED_LOOP_MIN, UNCACHED_LOOP_MAX)) {
                     pair[UNCACHED].failed |= LOOP_TIMING;
                     failed |= LOOP_TIMING;
                 }
@@ -278,7 +278,7 @@ __attribute__((cold)) void accu_cpu_copy64_case(struct accu_result *r)
     uint32_t failed = accu_cpu_copy64_stack(measure_copies, (void *)(0x80000000u | STACK_TOP));
     if (*stack_guard != guard)
         failed |= STACK_GUARD;
-    accu_exact(r, failed, 0);
+    accu_exact_scored(r, failed, LOOP_TIMING);
 }
 
 typedef void (*line_emit)(struct text_chunk *, const char *, ...);

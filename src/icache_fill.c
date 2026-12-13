@@ -108,21 +108,25 @@ static void score_timing(volatile struct packet *p)
                 const unsigned sham_min = 2 * count;
                 const unsigned fill_min = 24 * count + 4;
                 bool in_band = false;
+                uint32_t minimum_fill = UINT32_MAX;
                 /* Keep long visits. With refresh active, grade the fast
                    service plateau across the six openings of each cohort. */
                 for (unsigned phase = 0; phase < ICF_PHASES; ++phase) {
                     volatile struct arm *const row = p->arms[visit][state][schedule][phase];
                     const uint32_t sham = row[0].end - row[0].start;
                     const uint32_t fill = row[1].end - row[1].start;
-                    if (sham < sham_min || sham > sham_min + 1)
+                    if (!accu_timing_in_range(sham, sham_min, sham_min + 1))
                         row[0].errors |= BAD_TIMING;
-                    if (fill < fill_min)
+                    if (!accu_timing_at_least(fill, fill_min))
                         row[1].errors |= BAD_TIMING;
                     in_band |= fill == fill_min || fill == fill_min + 1;
+                    if (fill < minimum_fill)
+                        minimum_fill = fill;
                     p->failed |= row[0].errors | row[1].errors;
                 }
                 if (!in_band)
                     p->failed |= BAD_TIMING;
+                accu_timing_in_range(minimum_fill, fill_min, fill_min + 1);
             }
 }
 
@@ -225,7 +229,7 @@ static void test(struct accu_result *result)
 report:
     __asm__ volatile("sync" ::: "memory");
     accu_probe_capture(ACCU_ICACHE_FILL, data, sizeof *data);
-    accu_exact(result, p->failed, 0);
+    accu_exact_scored(result, p->failed, BAD_TIMING);
 }
 
 ACCU_TEST_TABLE(accu_icache_fill_tests) = {

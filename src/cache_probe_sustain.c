@@ -106,13 +106,18 @@ static uint32_t measure_burst(volatile struct sustain_trial *s, uint32_t region,
         if ((t->before.beam & 0x3fe) != LINE || (t->after.beam & 0x3fe) != LINE)
             failed |= BAD_VIDEO;
         const uint32_t age = p->issued - s->last_return;
-        if (s->prefix_target - p->prime_end >= PRIMARY_AGE ||
-            s->first_issue - s->prefix_target >= 16 || s->first_return - s->first_issue >= 128 ||
-            s->last_issue - s->first_return >= 512 || s->last_return - s->last_issue >= 128 ||
-            p->issued - p->trigger >= 24 ||
-            p->primary_return - p->issued >= 128 || p->demand_start - p->deadline >= 32 ||
-            p->demand_start - p->primary_return >= 256 || p->demand_return - p->demand_start >= 128 ||
-            s->ordered.lo - p->demand_return >= 12 || s->ordered.hi - s->ordered.lo >= 128)
+        if ((!accu_timing_at_most(s->prefix_target - p->prime_end, (PRIMARY_AGE)-1) ||
+             !accu_timing_at_most(s->first_issue - s->prefix_target, (16) - 1) ||
+             !accu_timing_at_most(s->first_return - s->first_issue, (128) - 1) ||
+             !accu_timing_at_most(s->last_issue - s->first_return, (512) - 1) ||
+             !accu_timing_at_most(s->last_return - s->last_issue, (128) - 1) ||
+             !accu_timing_at_most(p->issued - p->trigger, (24) - 1) ||
+             !accu_timing_at_most(p->primary_return - p->issued, (128) - 1) ||
+             !accu_timing_at_most(p->demand_start - p->deadline, (32) - 1) ||
+             !accu_timing_at_most(p->demand_start - p->primary_return, (256) - 1) ||
+             !accu_timing_at_most(p->demand_return - p->demand_start, (128) - 1) ||
+             !accu_timing_at_most(s->ordered.lo - p->demand_return, (12) - 1) ||
+             !accu_timing_at_most(s->ordered.hi - s->ordered.lo, (128) - 1)))
             failed |= BAD_TIMING;
         const uint32_t first = s->first_return - s->first_issue;
         const uint32_t last = s->last_return - s->last_issue;
@@ -122,19 +127,20 @@ static uint32_t measure_burst(volatile struct sustain_trial *s, uint32_t region,
             const bool short_pause = spaced->iterations == SUSTAIN_SHORT_ITERATIONS;
             /* The final return is phase sensitive. The close-spaced arm has
              * a persistent late-refill increase with the whole body warm. */
-            if (spaced->penultimate.lo - s->first_return >= 512 ||
-                first < 21 || first > 25 ||
-                (short_pause ? seventh < 31 || seventh > 37 : seventh < 21 || seventh > SPACING_SEVENTH_LATE) ||
-                last < 21 || last > 48 ||
-                (short_pause && last < first + 4) ||
-                pause < spaced->iterations + 1 || pause > spaced->iterations + 2 ||
-                age >= s->lead)
+            if ((!accu_timing_at_most(spaced->penultimate.lo - s->first_return, (512) - 1) ||
+                 !accu_timing_at_least(first, 21) || !accu_timing_at_most(first, 25) ||
+                 (short_pause ? !accu_timing_in_range(seventh, 31, 37)
+                              : !accu_timing_in_range(seventh, 21, SPACING_SEVENTH_LATE)) ||
+                 !accu_timing_at_least(last, 21) || !accu_timing_at_most(last, 48) ||
+                 (short_pause && !accu_timing_at_least(last, first + 4)) ||
+                 !accu_timing_at_least(pause, spaced->iterations + 1) ||
+                 !accu_timing_at_most(pause, spaced->iterations + 2) || !accu_timing_at_most(age, (s->lead) - 1)))
                 failed |= BAD_TIMING;
         } else {
             const bool aged = s->lead - prefix_lead[s->history] >= 128;
-            if ((aged ? age < 128 || age >= 224 : age >= 64) ||
-                (s->history == SUSTAIN_HOT && (first > 4 || last > 4)) ||
-                (s->history == SUSTAIN_DIRTY && last <= first))
+            if (((aged ? !accu_timing_in_range(age, 128, (224) - 1) : !accu_timing_at_most(age, (64) - 1)) ||
+                 (s->history == SUSTAIN_HOT && (!accu_timing_at_most(first, 4) || !accu_timing_at_most(last, 4))) ||
+                 (s->history == SUSTAIN_DIRTY && !accu_timing_at_least(last, (first) + 1))))
                 failed |= BAD_TIMING;
         }
 
@@ -262,7 +268,9 @@ void accu_cache_sustain_timing(struct accu_result *result)
                 for (unsigned history = SUSTAIN_CLEAN; history < HISTORIES; ++history) {
                     volatile struct sustain_trial *const current = &rows[base + history * HISTORY_CELLS];
                     const volatile struct sustain_trial *const prior = current - HISTORY_CELLS;
-                    if (current->last_return - current->first_issue <= prior->last_return - prior->first_issue) {
+                    if (!accu_timing_at_least((int32_t)(current->last_return - current->first_issue) -
+                                                  (int32_t)(prior->last_return - prior->first_issue),
+                                              1)) {
                         current->trial.failed |= BAD_TIMING;
                         r->failed |= BAD_TIMING;
                     }
@@ -283,5 +291,5 @@ done:
     r->ready = 1;
     sync_bus();
     accu_probe_capture(CACHE_VICTIM_SHORT, &storage, bytes);
-    accu_exact(result, r->failed, 0);
+    accu_exact_scored(result, r->failed, BAD_TIMING);
 }

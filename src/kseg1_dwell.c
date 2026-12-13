@@ -184,7 +184,7 @@ void accu_kseg1_dwell(struct accu_result *result, uint32_t *target, uint32_t *sa
             /* Cold direct-SC64 reciprocal visits bound both refresh modes. */
             const uint32_t minimum = page ? 21 : 17;
             const uint32_t maximum = page ? 22 : 18;
-            const unsigned timing = duration < minimum || duration > maximum ? BAD_TIME : 0;
+            const unsigned timing = !accu_timing_in_range(duration, minimum, maximum) ? BAD_TIME : 0;
             r->errors = errors | timing;
             p->failed |= r->errors;
             if (errors)
@@ -196,5 +196,5 @@ finished:
         p->failed |= BAD_DEVICE;
     p->ready = 1;
     __asm__ volatile("sync" ::: "memory");
-    accu_exact(result, p->failed, 0);
+    accu_exact_scored(result, p->failed, BAD_TIME);
 }

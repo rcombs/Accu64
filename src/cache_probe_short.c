@@ -154,18 +154,20 @@ static unsigned measure(volatile struct trial *t, struct addresses addresses,
             failed |= BAD_AUDIO;
         if ((t->before.beam & 0x3fe) != LINE || (t->after.beam & 0x3fe) != LINE)
             failed |= BAD_VIDEO;
-        if (timed->trigger - timed->prime_end >= DEMAND_AGE ||
-            timed->issued - timed->trigger >= 16 || timed->primary_return - timed->issued >= 128 ||
-            timed->demand_start - timed->deadline >= 128 ||
-            timed->demand_start - timed->primary_return >= 256 ||
-            timed->demand_return - timed->demand_start >= 128)
+        if ((!accu_timing_at_most(timed->trigger - timed->prime_end, (DEMAND_AGE)-1) ||
+             !accu_timing_at_most(timed->issued - timed->trigger, (16) - 1) ||
+             !accu_timing_at_most(timed->primary_return - timed->issued, (128) - 1) ||
+             !accu_timing_at_most(timed->demand_start - timed->deadline, (128) - 1) ||
+             !accu_timing_at_most(timed->demand_start - timed->primary_return, (256) - 1) ||
+             !accu_timing_at_most(timed->demand_return - timed->demand_start, (128) - 1)))
             failed |= BAD_TIMING;
 
         t->byte_errors = verify_words(old, true) + verify_words(incoming, false) + verify_words(demand, false);
         if (touch) {
-            if (touch->count.lo - touch->target >= 16 || touch->count.hi - touch->count.lo >= 128 ||
-                timed->issued - touch->count.hi >= DEMAND_AGE ||
-                touch->count.lo - timed->prime_end >= DEMAND_AGE)
+            if ((!accu_timing_at_most(touch->count.lo - touch->target, (16) - 1) ||
+                 !accu_timing_at_most(touch->count.hi - touch->count.lo, (128) - 1) ||
+                 !accu_timing_at_most(timed->issued - touch->count.hi, (DEMAND_AGE)-1) ||
+                 !accu_timing_at_most(touch->count.lo - timed->prime_end, (DEMAND_AGE)-1)))
                 failed |= BAD_TIMING;
             t->byte_errors += verify_words(unrelated, false);
             if (touch->value != payload(touch->address, 0))
@@ -279,5 +281,5 @@ done:
     r->ready = 1;
     sync_bus();
     accu_probe_capture(CACHE_VICTIM_SHORT, &storage, bytes);
-    accu_exact(result, r->failed, 0);
+    accu_exact_scored(result, r->failed, BAD_TIMING);
 }

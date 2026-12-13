@@ -52,6 +52,7 @@ void accu_cache_check_spacing_reciprocals(volatile struct packet *r, unsigned ce
             }
         }
         if (!matched) {
+            accu_timing_at_most(seventh, SPACING_SEVENTH_NORMAL);
             arm->burst.trial.failed |= BAD_TIMING;
             r->failed |= BAD_TIMING;
         }

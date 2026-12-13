@@ -289,13 +289,13 @@ static void walk_case(struct accu_result *result)
             int32_t delta[WALK_ARMS];
             walk_deltas(cpu_walk_trace.phase[phase][n], delta);
             for (unsigned i = 0; i < WALK_ARMS; ++i)
-                if (delta[i] < minimum[phase][i] || delta[i] > maximum[phase][i])
+                if (!accu_timing_in_range(delta[i], minimum[phase][i], maximum[phase][i]))
                     failed |= 1u << (8 + phase * WALK_ARMS + i);
         }
         cpu_walk_trace.runs = n + 1;
     }
     data_cache_hit_writeback(&cpu_walk_trace, sizeof cpu_walk_trace);
-    accu_exact(result, failed, 0);
+    accu_exact_scored(result, failed, UINT32_C(0xff00));
 }
 
 static void emit_cpu_walk(struct text_chunk *chunk, reuse_text_line emit)

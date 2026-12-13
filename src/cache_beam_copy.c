@@ -161,14 +161,14 @@ static BEAM_LATE(measure) uint32_t measure(volatile struct copy_trial *trial, ui
         failed |= BAD_DATA;
     const uint32_t stage = w->copy.lo - w->launch.count.hi;
     const uint32_t copy = w->copy.hi - w->copy.lo;
-    if (w->launch.count.hi - w->launch.count.lo >= 128 ||
-        (source_warm ? stage < 6 || stage > 9 : stage < 48 || stage > 96) ||
-        (mode == SHAM ? copy < 2 || copy > 4 : copy <= 4 || copy >= 192) ||
-        w->return_call.lo - w->copy.hi >= 4 ||
-        w->return_call.hi - w->return_call.lo >= 4 ||
-        w->submit.lo - w->return_call.hi >= 4 ||
-        w->submit.hi - w->submit.lo >= 128 ||
-        w->submit.hi - w->launch.count.hi >= 512)
+    if ((!accu_timing_at_most(w->launch.count.hi - w->launch.count.lo, (128) - 1) ||
+         (source_warm ? !accu_timing_in_range(stage, 6, 9) : !accu_timing_in_range(stage, 48, 96)) ||
+         (mode == SHAM ? !accu_timing_in_range(copy, 2, 4) : !accu_timing_in_range(copy, (4) + 1, (192) - 1)) ||
+         !accu_timing_at_most(w->return_call.lo - w->copy.hi, (4) - 1) ||
+         !accu_timing_at_most(w->return_call.hi - w->return_call.lo, (4) - 1) ||
+         !accu_timing_at_most(w->submit.lo - w->return_call.hi, (4) - 1) ||
+         !accu_timing_at_most(w->submit.hi - w->submit.lo, (128) - 1) ||
+         !accu_timing_at_most(w->submit.hi - w->launch.count.hi, (512) - 1)))
         failed |= BAD_TIMING;
     return failed;
 }
@@ -241,24 +241,25 @@ static BEAM_LATE(store_measure) __attribute__((noinline, noclone)) uint32_t meas
     const uint32_t stage = w->copy.lo - opening;
     const uint32_t copy = w->copy.hi - w->copy.lo;
     const uint32_t stamp = trial->stamp - opening;
-    if (w->launch.count.hi - w->launch.count.lo >= 128 ||
-        (source_warm ? stage < 7 || stage > 8 : stage < 64 || stage >= 128) ||
-        copy < 23 || copy > 24 || w->return_call.lo - w->copy.hi >= 4 ||
-        w->return_call.hi - w->return_call.lo >= 4)
+    if ((!accu_timing_at_most(w->launch.count.hi - w->launch.count.lo, (128) - 1) ||
+         (source_warm ? !accu_timing_in_range(stage, 7, 8) : !accu_timing_in_range(stage, 64, (128) - 1)) ||
+         !accu_timing_at_least(copy, 23) || !accu_timing_at_most(copy, 24) ||
+         !accu_timing_at_most(w->return_call.lo - w->copy.hi, (4) - 1) ||
+         !accu_timing_at_most(w->return_call.hi - w->return_call.lo, (4) - 1)))
         failed |= BAD_TIMING;
     if (tap == FIRST_SW) {
         /* Keep the variable allocation interval separate from the
          * remainder, where a split cold source adds a second allocation. */
         const unsigned tail = !source_warm && split ? 24 : 5;
-        if ((source_warm ? stamp != 2 : stamp < 60 || stamp > 96) ||
-            stage - stamp < tail || stage - stamp > tail + 1)
+        if (((source_warm ? !accu_timing_in_range(stamp, 2, 2) : !accu_timing_in_range(stamp, 60, 96)) ||
+             !accu_timing_at_least(stage - stamp, tail) || !accu_timing_at_most(stage - stamp, tail + 1)))
             failed |= BAD_TIMING;
     } else if (tap == FOUR_SW) {
-        if ((source_warm ? stamp != 5 : stamp < (split ? 80 : 63)) ||
-            stage - stamp < 2 || stage - stamp > 3)
+        if (((source_warm ? !accu_timing_in_range(stamp, 5, 5) : !accu_timing_at_least(stamp, (split ? 80 : 63))) ||
+             !accu_timing_at_least(stage - stamp, 2) || !accu_timing_at_most(stage - stamp, 3)))
             failed |= BAD_TIMING;
     } else if (trial->stamp) {
-        failed |= BAD_TIMING;
+        failed |= BAD_TIMING | BAD_DATA;
     }
     return failed;
 }
@@ -355,7 +356,7 @@ done:
     r->ready = 1;
     sync_bus();
     accu_probe_capture(CACHE_VICTIM_SHORT, &storage, bytes);
-    accu_exact(result, r->failed, 0);
+    accu_exact_scored(result, r->failed, BAD_TIMING);
 }
 
 void accu_cache_beam_first_profile(struct accu_result *, unsigned);

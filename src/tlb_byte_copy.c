@@ -379,8 +379,9 @@ static int32_t paired_copy_count(volatile const struct short_row pair[LAYOUTS],
     return alias - control;
 }
 
-static bool score_short_timing(volatile const struct short_results *r)
+static bool score_short_timing(volatile struct report *out)
 {
+    volatile const struct short_results *const r = &out->boundary;
     enum { FIRST_END = 5, SECOND_END = 10 };
     static const uint8_t boundaries[] BOUNDARY_DATA = {FIRST_END, SECOND_END};
     for (unsigned visit = 0; visit < VISITS; ++visit)
@@ -389,7 +390,11 @@ static bool score_short_timing(volatile const struct short_results *r)
                 for (unsigned size = 0; size < SHORT_SIZES; ++size) {
                     uint32_t lo = 0, hi = UINT32_MAX;
                     const int32_t delta = paired_copy_count(r->rows[visit][size][state][view], &lo, &hi);
-                    if (lo > hi || delta <= 0)
+                    if (lo > hi) {
+                        out->errors |= BAD_BEAM;
+                        return false;
+                    }
+                    if ((!accu_timing_at_least(delta, (0) + 1)))
                         return false;
                 }
                 for (unsigned b = 0; b < sizeof boundaries; ++b) {
@@ -400,7 +405,11 @@ static bool score_short_timing(volatile const struct short_results *r)
                     const int32_t after = paired_copy_count(r->rows[visit][n + 1][state][view], &lo, &hi);
                     /* Compare the signed cost of another byte in the same
                        line with the step that touches a new line. */
-                    if (lo > hi || after <= at || after - at >= at - before)
+                    if (lo > hi) {
+                        out->errors |= BAD_BEAM;
+                        return false;
+                    }
+                    if ((!accu_timing_at_least(after, (at) + 1) || !accu_timing_at_most(after - at, (at - before) - 1)))
                         return false;
                 }
             }
@@ -446,19 +455,20 @@ static BOUNDARY_CODE void run_short(volatile struct report *r)
                 score_observed_row(row, bytes, layout, state, source, true);
             r->errors |= row->copy.errors;
         }
-    if (!r->errors && !score_short_timing(result))
+    if ((!r->errors && !score_short_timing(r)))
         r->errors |= BAD_TIMING;
 }
 
-static bool score_scale_timing(volatile const struct scale_results *r)
+static bool score_scale_timing(volatile struct report *out)
 {
+    volatile const struct scale_results *const r = &out->scale;
     for (unsigned visit = 0; visit < VISITS; ++visit)
         for (unsigned age = 0; age < SCALE_DELAYS; ++age) {
             uint32_t lo = 0, hi = UINT32_MAX;
             int32_t signed_count[SCALE_SIZES];
             for (unsigned size = 0; size < SCALE_SIZES; ++size) {
                 signed_count[size] = paired_copy_count(r->rows[visit][age][size], &lo, &hi);
-                if (signed_count[size] <= (size ? signed_count[size - 1] : 0))
+                if (!accu_timing_at_least(signed_count[size], ((size ? signed_count[size - 1] : 0)) + 1))
                     return false;
             }
             const int32_t early_per_line = signed_count[1] - signed_count[0];
@@ -466,7 +476,11 @@ static bool score_scale_timing(volatile const struct scale_results *r)
             const unsigned late_lines = (scale_lengths[SCALE_SIZES - 1] - scale_lengths[SCALE_SIZES - 2]) / LINE_BYTES;
             /* The sustained warm same-index cost grows faster than its
                first full-line increment at the same measured opening. */
-            if (lo > hi || late <= early_per_line * (int32_t)late_lines)
+            if (lo > hi) {
+                out->errors |= BAD_BEAM;
+                return false;
+            }
+            if ((!accu_timing_at_least(late, (early_per_line * (int32_t)late_lines) + 1)))
                 return false;
         }
     return true;
@@ -498,7 +512,7 @@ static BOUNDARY_CODE void run_scale(volatile struct report *r)
                                    (uintptr_t)sources_buffer + offsets[layout], false);
             r->errors |= row->copy.errors;
         }
-    if (!r->errors && !score_scale_timing(result))
+    if ((!r->errors && !score_scale_timing(r)))
         r->errors |= BAD_TIMING;
 }
 
@@ -608,9 +622,7 @@ static void test(struct accu_result *result)
     r->ready = 1;
     fence();
     accu_probe_capture(ACCU_TLB_BYTE_COPY, &storage, packet_bytes);
-    accu_exact(result, r->errors & ~(uint32_t)BAD_TIMING, 0);
-    if (version != COPY_LONG && !(r->errors & ~(uint32_t)BAD_TIMING))
-        accu_timing(result, r->errors & BAD_TIMING, 0, 0);
+    accu_exact_scored(result, r->errors, BAD_TIMING);
 }
 
 ACCU_TEST_TABLE(accu_tlb_byte_copy_tests) = {

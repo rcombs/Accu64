@@ -75,7 +75,7 @@ static int32_t penalty(const struct ifetch_arm *pair)
     return (int32_t)(elapsed(&pair[COLD]) - elapsed(&pair[WARM]));
 }
 
-static void ifetch_demand(struct accu_result *result)
+static __attribute__((noinline)) void ifetch_demand(struct accu_result *result)
 {
     trace = (struct ifetch_trace){0};
     uint32_t *const line = nonconflicting(code + SLOTS) ? code + SLOTS : code + 9 * SLOTS;
@@ -134,10 +134,29 @@ static void ifetch_demand(struct accu_result *result)
     accu_exact(result, bad, 0);
 }
 
+/* Keep grading outside the qualified measurement function. Even a grading
+ * loop after the samples can change its register allocation and live frame. */
+static void score_ifetch(struct accu_result *result)
+{
+    if (result->kind != ACCU_EQUAL && result->kind != ACCU_DIFFERENT)
+        return;
+    const uint32_t failed = result->value;
+    for (unsigned repeat = 0; repeat < trace.completed; ++repeat)
+        for (unsigned slot = 0; slot < SLOTS; ++slot)
+            (void)accu_timing_in_range(penalty(trace.pair[repeat][slot]), 21, 23);
+    accu_exact_scored(result, failed, 0xffu);
+}
+
+static void run_ifetch(struct accu_result *result)
+{
+    accu_after_cleanup(score_ifetch);
+    ifetch_demand(result);
+}
+
 void accu_ifetch_demand_report(unsigned, const struct accu_result *, struct text_chunk *, accu_text_line);
 
 ACCU_TEST_TABLE(accu_ifetch_demand_tests) = {
-    ACCU_ON_DEMAND(IFETCH_DEMAND_ID, "cpu.icache.branch-demand", ifetch_demand, .emit = accu_ifetch_demand_report),
+    ACCU_ON_DEMAND(IFETCH_DEMAND_ID, "cpu.icache.branch-demand", run_ifetch, .emit = accu_ifetch_demand_report),
     {0},
 };
 

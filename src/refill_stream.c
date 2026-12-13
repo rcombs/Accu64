@@ -370,10 +370,7 @@ static void run(volatile struct stream_report *p, volatile struct spacing_report
 
 struct band { int32_t lo, hi; };
 
-static bool in_band(int32_t value, struct band band)
-{
-    return band.lo <= value && value <= band.hi;
-}
+static bool in_band(int32_t value, struct band band) { return accu_timing_in_range(value, band.lo, band.hi); }
 
 static int32_t duration(const volatile struct row *r)
 {
@@ -459,8 +456,8 @@ static __attribute__((noinline)) unsigned score_spacing(const volatile struct sp
                         const volatile struct spacing_sample *const sample = &r[hot].sample;
                         const int32_t age = sample->request - sample->returned - spacing_slots[gap] / 2;
                         if (!in_band(age, (struct band){1, 2}) ||
-                                ((hot & FIRST_HOT) && sample->returned - sample->start != 2) ||
-                                ((hot & NEXT_HOT) && next_count(&r[hot]) != 2))
+                            ((hot & FIRST_HOT) && !accu_timing_in_range(sample->returned - sample->start, 2, 2)) ||
+                            ((hot & NEXT_HOT) && !accu_timing_in_range(next_count(&r[hot]), 2, 2)))
                             return BAD_SPACING_TIME;
                     }
                 }
@@ -628,13 +625,17 @@ static RR_AFTER unsigned rr_measure(volatile struct rr_row *r, const uint32_t *a
         uint32_t last = s->line[0].lo;
         for (unsigned i = 0; i < RR_LINES; ++i) {
             const uint32_t latency = s->line[i].hi - s->line[i].lo;
+            if ((int32_t)(s->line[i].lo - last) < 0)
+                failed |= RR_BAD_LAUNCH;
             if ((int32_t)(s->line[i].lo - last) < 0 ||
-                (hot ? latency != 2 : calibrated && (latency < 18 || latency > maximum)))
+                (hot ? !accu_timing_in_range(latency, 2, 2)
+                     : calibrated && !accu_timing_in_range(latency, 18, maximum)))
                 failed |= RR_BAD_TIME;
             last = s->line[i].hi;
         }
-        if ((int32_t)(s->stop - last) <= 0 ||
-            (hot && s->stop - s->line[0].lo != 46))
+        if ((int32_t)(s->stop - last) <= 0)
+            failed |= RR_BAD_LAUNCH;
+        if ((int32_t)(s->stop - last) <= 0 || (hot && !accu_timing_in_range(s->stop - s->line[0].lo, 46, 46)))
             failed |= RR_BAD_TIME;
     }
     /* Keep refresh running between all visits, including the live controls. */
@@ -662,7 +663,7 @@ static RR_AFTER unsigned rr_score(const volatile struct rr_row *rows, bool calib
         if (!calibrated && !live->hot)
             continue;
         if (!phase || live->hot) {
-            if (delta < -2 || delta > 2)
+            if (!accu_timing_in_range(delta, -2, 2))
                 failed |= RR_BAD_CONTRAST;
         } else if (((a->pre.word ^ a->post.word) & RI_BANK) && delta >= 8) {
             for (unsigned line = 0; line < RR_LINES; ++line)
@@ -675,7 +676,7 @@ static RR_AFTER unsigned rr_score(const volatile struct rr_row *rows, bool calib
     }
     for (unsigned phase = 0; phase < RR_PHASES; ++phase)
         if (!overlap[phase] || (calibrated && phase && !delayed[phase]))
-            failed |= RR_BAD_CONTRAST;
+            failed |= RR_BAD_CONTRAST | RR_BAD_EDGE;
     return failed;
 }
 
@@ -758,7 +759,7 @@ static RR_AFTER void rr_scope(struct accu_result *result, const uint32_t *arena,
     fence();
     accu_probe_capture(id, packet, sizeof *packet);
     if (calibrated || p->failure)
-        accu_exact(result, p->failure, 0);
+        accu_exact_scored(result, p->failure, RR_BAD_TIME | RR_BAD_CONTRAST);
     else
         accu_observe(result, p->completed);
 }
@@ -823,7 +824,9 @@ static void test(struct accu_result *result)
     fence();
     accu_probe_capture(ID, packet, sizeof *packet);
     if (p->failed || calibrated) {
-        accu_exact(result, p->failed, 0);
+        accu_exact_scored(result, p->failed,
+                          BAD_RESIDENT_TIME | BAD_LONG_TIME | BAD_SHORT_TIME | BAD_REFRESH_TIME | BAD_PAGE_TIME |
+                              BAD_SPACING_TIME);
     } else {
         /* Slot zero holds the long, cold, immediate stream in both visits. */
         const uint32_t a = duration(&p->rows[0][0]);

@@ -204,11 +204,16 @@ measure_gate(volatile struct gate_trial *r, size_t length, unsigned predecessor,
     if (!measured)
         return failed;
     const uint32_t opening = w->edge.count.hi;
-    if (w->edge.count.hi - w->edge.count.lo >= 160 || w->pre.lo - opening - phase >= 16 ||
-        w->demand.lo - opening - DEMAND_PHASE >= 160 || w->pre.hi - w->pre.lo >= 160 ||
-        w->demand.lo - w->pre.hi >= 256 || w->demand.hi - w->demand.lo >= 160 ||
-        w->end.lo - w->demand.hi >= 8 || w->end.hi - w->end.lo >= 128 ||
-        r->next.count.hi - r->next.count.lo >= 160 || r->next.count.hi - opening >= 6500)
+    if ((!accu_timing_at_most(w->edge.count.hi - w->edge.count.lo, (160) - 1) ||
+         !accu_timing_at_most(w->pre.lo - opening - phase, (16) - 1) ||
+         !accu_timing_at_most(w->demand.lo - opening - DEMAND_PHASE, (160) - 1) ||
+         !accu_timing_at_most(w->pre.hi - w->pre.lo, (160) - 1) ||
+         !accu_timing_at_most(w->demand.lo - w->pre.hi, (256) - 1) ||
+         !accu_timing_at_most(w->demand.hi - w->demand.lo, (160) - 1) ||
+         !accu_timing_at_most(w->end.lo - w->demand.hi, (8) - 1) ||
+         !accu_timing_at_most(w->end.hi - w->end.lo, (128) - 1) ||
+         !accu_timing_at_most(r->next.count.hi - r->next.count.lo, (160) - 1) ||
+         !accu_timing_at_most(r->next.count.hi - opening, (6500) - 1)))
         failed |= BAD_TIMING;
     return failed | check_gate_words(t, predecessor, store);
 }
@@ -291,7 +296,7 @@ done:
     r->ready = 1;
     sync_bus();
     accu_probe_capture(CACHE_VICTIM_SHORT, &storage, bytes);
-    accu_exact(result, r->failed, 0);
+    accu_exact_scored(result, r->failed, BAD_TIMING);
 }
 
 #include "cache_row_age.inc"

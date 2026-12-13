@@ -287,7 +287,7 @@ static void sweep(volatile typeof(storage) *r)
         }
 }
 
-static bool timing_matches(const volatile typeof(storage) *r)
+static bool timing_matches(volatile typeof(storage) *r)
 {
     unsigned coverage[APERTURES][BODIES][MASKS] = {0};
     for (unsigned v = 0; v < VISITS; ++v)
@@ -298,13 +298,15 @@ static bool timing_matches(const volatile typeof(storage) *r)
                         for (unsigned p = 0; p < PHASES; ++p)
                             for (unsigned m = 0; m < MASKS; ++m) {
                                 const volatile struct work *t = &r->trials[v][a][w][s][b][p][m].work;
-                                if (t->target != t->selector_tag || t->half > 1)
+                                if (t->target != t->selector_tag || t->half > 1) {
+                                    r->failed |= BAD_CODE;
                                     return false;
+                                }
                                 coverage[a][b][m] |= 1u << (2 * (t->open % 3) + t->half);
                                 const unsigned dirty = !!(m & 1) + !!(m & 2);
                                 const unsigned base = DCACHE_HIT_SHORT_BODY == HIT_SHORT_EMPTY ? 4 : 10 + 2 * dirty;
                                 const unsigned expected = b ? 11 + 2 * dirty : base - t->half;
-                                if (t->close - t->open != expected)
+                                if (!accu_timing_in_range(t->close - t->open, expected, expected))
                                     return false;
                             }
     /* The selector samples before entering the timed body. Opening Count can
@@ -312,8 +314,10 @@ static bool timing_matches(const volatile typeof(storage) *r)
     for (unsigned a = 0; a < APERTURES; ++a)
         for (unsigned b = 0; b < BODIES; ++b)
             for (unsigned m = 0; m < MASKS; ++m)
-                if (coverage[a][b][m] != (1u << PHASES) - 1)
+                if (coverage[a][b][m] != (1u << PHASES) - 1) {
+                    r->failed |= BAD_EDGE;
                     return false;
+                }
     return true;
 }
 
@@ -377,10 +381,10 @@ static void test(struct accu_result *result)
         vi[0] = saved[0];
         sync_bus();
     }
-    if (!r->failed && !timing_matches(r))
+    if ((!r->failed && !timing_matches(r)))
         r->failed |= BAD_TIMING;
     r->ready = 1;
     sync_bus();
     accu_probe_capture(PROBE_ID, &storage, sizeof storage);
-    accu_exact(result, r->failed, 0);
+    accu_exact_scored(result, r->failed, BAD_TIMING);
 }

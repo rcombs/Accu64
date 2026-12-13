@@ -64,12 +64,15 @@ measure_first(volatile struct first_trial *trial, uint32_t period_hi, size_t len
         (predecessor == FIRST_VI && (w->pre_value & 0x3fe) != FIRST_LINE))
         failed |= BAD_VIDEO;
     const uint32_t opening = w->edge.count.hi;
-    if (w->edge.count.hi - w->edge.count.lo >= 128 || w->demand.lo - opening < period_hi ||
-        w->demand.lo - opening - phase >= 48 ||
-        w->pre.lo - opening - (phase - w->lead) >= 16 ||
-        w->pre.hi - w->pre.lo >= 128 || w->demand.lo - w->pre.hi >= 256 ||
-        w->demand.hi - w->demand.lo >= 256 || w->end.lo - w->demand.hi >= 8 ||
-        w->end.hi - w->end.lo >= 128)
+    if ((!accu_timing_at_most(w->edge.count.hi - w->edge.count.lo, (128) - 1) ||
+         !accu_timing_at_least(w->demand.lo - opening, period_hi) ||
+         !accu_timing_at_most(w->demand.lo - opening - phase, (48) - 1) ||
+         !accu_timing_at_most(w->pre.lo - opening - (phase - w->lead), (16) - 1) ||
+         !accu_timing_at_most(w->pre.hi - w->pre.lo, (128) - 1) ||
+         !accu_timing_at_most(w->demand.lo - w->pre.hi, (256) - 1) ||
+         !accu_timing_at_most(w->demand.hi - w->demand.lo, (256) - 1) ||
+         !accu_timing_at_most(w->end.lo - w->demand.hi, (8) - 1) ||
+         !accu_timing_at_most(w->end.hi - w->end.lo, (128) - 1)))
         failed |= BAD_TIMING;
 
     unsigned errors = 0;
@@ -150,5 +153,5 @@ done:
     r->ready = 1;
     sync_bus();
     accu_probe_capture(CACHE_VICTIM_SHORT, &storage, bytes);
-    accu_exact(result, r->failed, 0);
+    accu_exact_scored(result, r->failed, BAD_TIMING);
 }

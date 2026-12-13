@@ -109,7 +109,8 @@ static bool timing_matches(const volatile struct report *report)
             const unsigned adjacent = rows[0].timed.end - rows[0].timed.start;
             const unsigned spaced = rows[1].timed.end - rows[1].timed.start;
             const unsigned shift = tests[kind].stalls ? 32 : 0;
-            if (adjacent < 128 + shift || adjacent > 129 + shift || spaced < 128 || spaced > 129)
+            if ((!accu_timing_at_least(adjacent, 128 + shift) || !accu_timing_at_most(adjacent, 129 + shift) ||
+                 !accu_timing_at_least(spaced, 128) || !accu_timing_at_most(spaced, 129)))
                 return false;
         }
     return true;
@@ -181,7 +182,7 @@ static void test(struct accu_result *result)
     report->ready = 1;
     fence();
     accu_probe_capture(ACCU_CACHED_WORD_PAIR, &storage, sizeof storage);
-    accu_exact(result, report->failures, 0);
+    accu_exact_scored(result, report->failures, 8);
 }
 
 ACCU_TEST_TABLE(accu_cached_word_pair_tests) = {

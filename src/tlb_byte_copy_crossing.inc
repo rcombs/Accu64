@@ -154,8 +154,9 @@ static BOUNDARY_CODE int32_t crossing_penalty(volatile const struct crossing_row
     return count[SHARED_INDEX] - count[SEPARATE];
 }
 
-static BOUNDARY_CODE bool score_crossing_timing(volatile const struct crossing_results *result)
+static BOUNDARY_CODE bool score_crossing_timing(volatile struct report *out)
 {
+    volatile const struct crossing_results *const result = &out->crossing;
     for (unsigned visit = 0; visit < VISITS; ++visit)
         for (unsigned age = 0; age < SCALE_DELAYS; ++age)
             for (unsigned state = 0; state < STATES; ++state) {
@@ -171,7 +172,11 @@ static BOUNDARY_CODE bool score_crossing_timing(volatile const struct crossing_r
                         uint32_t lo = 0, hi = UINT32_MAX;
                         const unsigned base = crossing_index(gate, age, size, state);
                         const int32_t penalty = crossing_penalty(&result->rows[visit][base], &lo, &hi);
-                        if (lo > hi || penalty <= previous)
+                        if (lo > hi) {
+                            out->errors |= BAD_BEAM;
+                            return false;
+                        }
+                        if (!accu_timing_at_least(penalty, (int64_t)previous + 1))
                             return false;
                         if (size == step || size == step + 1) {
                             step_lo = step_lo < lo ? lo : step_lo;
@@ -183,8 +188,14 @@ static BOUNDARY_CODE bool score_crossing_timing(volatile const struct crossing_r
                     }
                 }
                 const int32_t ungated = steps[CROSS_PAUSED | CROSS_CLOSED];
-                if (step_lo > step_hi || steps[CROSS_CLOSED] <= ungated || steps[CROSS_PAUSED] <= ungated ||
-                    steps[0] <= steps[CROSS_CLOSED] || steps[0] <= steps[CROSS_PAUSED])
+                if (step_lo > step_hi) {
+                    out->errors |= BAD_BEAM;
+                    return false;
+                }
+                if (!accu_timing_at_least((int64_t)steps[CROSS_CLOSED] - ungated, 1) ||
+                    !accu_timing_at_least((int64_t)steps[CROSS_PAUSED] - ungated, 1) ||
+                    !accu_timing_at_least((int64_t)steps[0] - steps[CROSS_CLOSED], 1) ||
+                    !accu_timing_at_least((int64_t)steps[0] - steps[CROSS_PAUSED], 1))
                     return false;
             }
     return true;
@@ -219,6 +230,6 @@ static BOUNDARY_CODE void run_crossing(volatile struct report *r)
                 r->errors |= row->sample.copy.errors;
             }
         }
-    if (!r->errors && !score_crossing_timing(result))
+    if ((!r->errors && !score_crossing_timing(r)))
         r->errors |= BAD_TIMING;
 }

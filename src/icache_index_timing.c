@@ -146,7 +146,7 @@ void score_timing(volatile struct packet *p)
                     }
                     for (unsigned op = 0; op < OPERATIONS; ++op) {
                         const uint32_t elapsed = pair[op].end - pair[op].start;
-                        if (elapsed < bands[sweep][op].lo || elapsed > bands[sweep][op].hi)
+                        if (!accu_timing_in_range(elapsed, bands[sweep][op].lo, bands[sweep][op].hi))
                             pair[op].errors |= BAD_TIMING;
                         p->failed |= pair[op].errors;
                     }
@@ -246,7 +246,7 @@ finish:
     p->ready = 1;
     __asm__ volatile("sync" ::: "memory");
     accu_probe_capture(IC_INDEX_ID, &report, sizeof report);
-    accu_exact(result, p->failed, 0);
+    accu_exact_scored(result, p->failed, BAD_TIMING);
 }
 
 ACCU_TEST_TABLE(accu_icache_index_timing_tests) = {

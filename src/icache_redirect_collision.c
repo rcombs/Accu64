@@ -102,7 +102,7 @@ static void score(void)
             if (row->value != ((COLLISION_STEPS * 4) ^ 0x3c59) ||
                 row->helper_lines != 8 || row->synced - row->returned > 32)
                 report.failed |= BAD_EXECUTION;
-            if (mode == COLLIDE ? (duration < 320 || duration > 326) : duration != 148)
+            if (!accu_timing_in_range(duration, mode == COLLIDE ? 320 : 148, mode == COLLIDE ? 326 : 148))
                 report.failed |= BAD_TIMING;
         }
 }
@@ -174,7 +174,7 @@ finish:
     report.ready = 1;
     data_cache_hit_writeback(&report, sizeof report);
     accu_probe_capture(ID, &report, sizeof report);
-    accu_exact(result, report.failed, 0);
+    accu_exact_scored(result, report.failed, BAD_TIMING);
 }
 
 ACCU_TEST_TABLE(accu_icache_redirect_collision_tests) = {

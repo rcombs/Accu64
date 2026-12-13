@@ -93,18 +93,20 @@ static int32_t issue_delta(volatile const struct timing *base, volatile const st
 static bool admission_in_bounds(volatile const struct sample *sample, int32_t issue)
 {
     switch (sample->burst) {
-    case 1: return issue >= 1 && issue <= 3;
-    case 2: return issue >= 3 && issue <= 5;
-    case 3: return issue >= 4 && issue <= 8;
+    case 1:
+        return accu_timing_in_range(issue, 1, 3);
+    case 2:
+        return accu_timing_in_range(issue, 3, 5);
+    case 3:
+        return accu_timing_in_range(issue, 4, 8);
     case 4:
         if (sample->spacing == 0)
-            return issue >= 8 && issue <= 12;
+            return accu_timing_in_range(issue, 8, 12);
         if (sample->visible && sample->spacing == 4)
-            return issue >= 18 && issue <= 24; /* Calibrated at intersecting 327–328 Count openings. */
-        return issue >= 6 && issue <= 10;
+            return accu_timing_in_range(issue, 18, 24); /* Calibrated at intersecting 327–328 Count openings. */
+        return accu_timing_in_range(issue, 6, 10);
     default:
-        return sample->visible || sample->spacing != INDEX_SPACING_MAX_GAP ||
-               (issue >= 31 && issue <= 33);
+        return (sample->visible || sample->spacing != INDEX_SPACING_MAX_GAP || accu_timing_in_range(issue, 31, 33));
     }
 }
 
@@ -123,8 +125,12 @@ static uint32_t score_pair(volatile const struct sample *first, volatile const s
                             (int32_t)(clean->order_end - clean->order_begin);
     const bool same_final_sync = dirty->sync_end - dirty->order_end == clean->sync_end - clean->order_end;
     const bool issue_ok = !score_admission || admission_in_bounds(first, issue);
-    return !issue_ok ||
-           (legacy_suffix && (ordered < -1 || ordered > 2)) || !same_final_sync ? BAD_TIMING : 0;
+    return !issue_ok || (legacy_suffix && !accu_timing_in_range(ordered, -1, 2)) ||
+                   !accu_timing_in_range(dirty->sync_end - dirty->order_end, clean->sync_end - clean->order_end,
+                                         clean->sync_end - clean->order_end) ||
+                   !same_final_sync
+               ? BAD_TIMING
+               : 0;
 }
 
 static uint32_t score_spacing(volatile const struct sample *zero, volatile const struct sample *sample,
@@ -139,7 +145,7 @@ static uint32_t score_spacing(volatile const struct sample *zero, volatile const
     const struct issue_bounds bounds = sample->dirty ? dirty_gap_delta[sample->visible][gap] :
                                                        (struct issue_bounds){expected - 1, expected + 1};
     const int32_t delta = issue_delta(base, other);
-    return delta < bounds.min || delta > bounds.max ? BAD_TIMING : 0;
+    return !accu_timing_in_range(delta, bounds.min, bounds.max) ? BAD_TIMING : 0;
 }
 
 static uint32_t score_spacing_group(volatile struct sample *group, bool reverse)
@@ -324,7 +330,8 @@ static uint32_t score_fourth_sweep(volatile struct spacing_report *p)
                     volatile struct sample *const v4 = v3 + (visit ? -1 : 1);
                     if (!(b3->errors || b4->errors)) {
                         const int32_t blank = issue_delta(&b3->time, &b4->time);
-                        if (b4->spacing == 0 ? blank < 3 || blank > 6 : blank < 0 || blank > 4)
+                        if ((b4->spacing == 0 ? !accu_timing_in_range(blank, 3, 6)
+                                              : !accu_timing_in_range(blank, 0, 4)))
                             b4->errors |= BAD_TIMING;
                     }
                     const struct fourth_point *const phase = &fourth_points[point];
@@ -338,8 +345,9 @@ static uint32_t score_fourth_sweep(volatile struct spacing_report *p)
                                                     blank[i]->issue_begin, visible[j]->issue_begin))
                                     v4->errors |= BAD_PAIR_PHASE;
                         /* Four intervals contribute Count rounding to the contrast. */
-                        if (!v4->errors && issue_delta(visible[0], visible[1]) -
-                                           issue_delta(blank[0], blank[1]) <= 2)
+                        if ((!v4->errors &&
+                             !accu_timing_at_least(
+                                 issue_delta(visible[0], visible[1]) - issue_delta(blank[0], blank[1]), (2) + 1)))
                             v4->errors |= BAD_TIMING;
                     }
                     failed |= b4->errors | v4->errors;
@@ -477,7 +485,7 @@ static void measure_count_sweep(volatile struct count_report *p)
             } else {
                 const uint32_t clocks = 2 * elapsed + closing_half - opening_half;
                 const unsigned expected = 3 + IX_CP0_REPETITIONS * (r->separated ? 4 : 5);
-                if (clocks != expected)
+                if (!accu_timing_in_range(clocks, expected, expected))
                     r->errors |= BAD_TIMING;
             }
             if (r->mi_before != r->mi_after || reg(0xa430000cu) ||
@@ -529,7 +537,7 @@ static void accu_index_spacing_count(struct accu_result *result)
         p->failures |= BAD_COMPLETE;
     barrier();
     accu_probe_capture(ACCU_INDEX_SPACING_ID, report, sizeof *report);
-    accu_exact(result, p->failures, 0);
+    accu_exact_scored(result, p->failures, BAD_TIMING);
 }
 
 __attribute__((noinline)) static void accu_index_spacing(struct accu_result *result)
@@ -619,7 +627,7 @@ done:
     barrier();
     accu_probe_capture(ACCU_INDEX_SPACING_ID, report,
                        fourth ? bytes : offsetof(struct spacing_report, samples) + count * sizeof(struct sample));
-    accu_exact(result, p->failures, 0);
+    accu_exact_scored(result, p->failures, BAD_TIMING);
 }
 
 __attribute__((section(".text.accu64.after_timing.index_spacing_dispatch")))
