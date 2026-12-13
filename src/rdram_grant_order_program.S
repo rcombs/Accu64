@@ -1304,3 +1304,78 @@ accu_sip_stop:
     nop
 accu_sip_rsp_end:
     .set pop
+
+    .set push
+    .set noreorder
+    .set noat
+    .section .rodata.accu64.after_scopes.final.34.sp_cause_phase,"a",@progbits
+    .balign 32
+    .globl accu_scp_cpu, accu_scp_cpu_end, accu_scp_release
+    .globl accu_scp_access, accu_scp_adjacent, accu_scp_spaced
+accu_scp_cpu:
+    /* a0 = record, a1 = MMIO address, a2 = phase:tap clocks, a3 = entry. */
+    addiu   $t0,$a3,accu_scp_cpu_end-accu_scp_cpu
+    move    $t1,$a3
+1:  cache   0x14,0($t1)
+    addiu   $t1,$t1,32
+    bne     $t1,$t0,1b
+     nop
+    srl     $t1,$a2,16
+    andi    $t9,$a2,0xffff
+    subu    $t9,$t9,$t1
+    sll     $t1,$t1,2
+    sll     $t9,$t9,2
+    addiu   $t8,$a3,.Lscp_pre_end-accu_scp_cpu
+    subu    $t8,$t8,$t1
+    addiu   $t0,$a3,.Lscp_sample-accu_scp_cpu
+    subu    $t9,$t0,$t9
+    lui     $t4,0xa404
+    li      $t5,1
+    move    $t3,$zero
+    /* Align to a free-running Count edge. The realized anchor is retained. */
+    mfc0    $t6,$9
+    ori     $t0,$t6,63
+    addiu   $t0,$t0,1
+2:  mfc0    $t6,$9
+    nop
+    subu    $t1,$t6,$t0
+    bltz    $t1,2b
+     nop
+    jr      $t8
+     nop
+    .rept 6
+    nop
+    .endr
+.Lscp_pre_end:
+    mfc0    $t0,$9
+accu_scp_release:
+    sw      $t5,16($t4)
+    sync
+    mfc0    $t1,$9
+    jr      $t9
+     nop
+    .rept 440
+    nop
+    .endr
+    /* Align access and both interchangeable consumers in one I-cache line. */
+    .balign 32
+.Lscp_sample:
+    mfc0    $t2,$9
+accu_scp_access:
+    lw      $t3,0($a1)
+accu_scp_adjacent:
+    andi    $t7,$t3,0x400
+accu_scp_spaced:
+    nop
+    mfc0    $t4,$9
+    sw      $t6,0($a0)
+    sw      $t0,4($a0)
+    sw      $t1,8($a0)
+    sw      $t2,12($a0)
+    sw      $t4,16($a0)
+    sw      $t3,20($a0)
+    jr      $ra
+     sw      $t7,24($a0)
+    .balign 32
+accu_scp_cpu_end:
+    .set pop

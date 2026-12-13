@@ -1537,7 +1537,17 @@ static void profile_with_sp_irq_publication(struct accu_result *result)
         profile_with_sp_interlock(result);
 }
 
+__attribute__((noipa, section(".text.accu64.after_scopes.final.34.sp_cause_phase")))
+static void profile_with_sp_cause_phase(struct accu_result *result)
+{
+    const uint32_t profile = accu_memory_map_argument();
+    if (profile == ACCU_GRANT_SP_CAUSE_PHASE || profile == ACCU_GRANT_SP_CAUSE_PENDING)
+        accu_rdram_sp_cause_phase(result, profile == ACCU_GRANT_SP_CAUSE_PENDING);
+    else
+        profile_with_sp_irq_publication(result);
+}
+
 ACCU_TEST_TABLE(accu_rdp_mapped_sp_phase_tests) = {
-    ACCU_ON_DEMAND(ACCU_RDP_MAPPED_SP_PHASE, "rdp.mapped-sp-phase", profile_with_sp_irq_publication),
+    ACCU_ON_DEMAND(ACCU_RDP_MAPPED_SP_PHASE, "rdp.mapped-sp-phase", profile_with_sp_cause_phase),
     {0},
 };
