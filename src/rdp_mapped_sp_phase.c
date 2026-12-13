@@ -1491,7 +1491,17 @@ static void profile_with_command_write(struct accu_result *result)
         profile_with_next_parcels(result);
 }
 
+__attribute__((noipa, section(".text.accu64.after_scopes.final.14.rdram_dpc_count")))
+static void profile_with_dpc_count(struct accu_result *result)
+{
+    const unsigned profile = accu_memory_map_argument();
+    if (profile >= ACCU_GRANT_DPC_COUNT && profile <= ACCU_GRANT_DPC_COUNT_LAST)
+        accu_rdram_dpc_count(result, (profile - ACCU_GRANT_DPC_COUNT) / 4);
+    else
+        profile_with_command_write(result);
+}
+
 ACCU_TEST_TABLE(accu_rdp_mapped_sp_phase_tests) = {
-    ACCU_ON_DEMAND(ACCU_RDP_MAPPED_SP_PHASE, "rdp.mapped-sp-phase", profile_with_command_write),
+    ACCU_ON_DEMAND(ACCU_RDP_MAPPED_SP_PHASE, "rdp.mapped-sp-phase", profile_with_dpc_count),
     {0},
 };

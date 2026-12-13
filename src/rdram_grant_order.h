@@ -58,6 +58,8 @@
 #define PGO_LAUNCH_LOCAL_SLOTS 352
 #define PGO_CONSUME 0x5a5a
 
+#define DPC_COUNT_SLIDE_MAX 96
+
 /* Post-grant row worker plan and clock, in native big-endian words. */
 #define RHG_PLAN_MODE 0
 #define RHG_PLAN_END 4
@@ -120,5 +122,6 @@ void accu_rdram_dpc_launch_crosscheck(struct accu_result *);
 void accu_rdram_sp_release_window(struct accu_result *);
 void accu_rdram_dpc_start_address(struct accu_result *);
 void accu_rdram_command_write(struct accu_result *, bool placement_scope);
+void accu_rdram_dpc_count(struct accu_result *, unsigned rotation);
 #endif
 #endif

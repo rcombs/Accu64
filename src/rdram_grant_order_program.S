@@ -1124,3 +1124,116 @@ accu_command_write_signal:
     sw      $21,CWW_RETIRE_STATUS($zero)
 accu_command_write_retire_end:
     .set pop
+
+    .set push
+    .set noreorder
+    .set noat
+    .section .rodata.accu64.after_scopes.final.14.rdram_dpc_count,"a",@progbits
+    .balign 32
+    .globl accu_dpc_count_worker, accu_dpc_count_worker_end
+    .globl accu_dpc_count_seed, accu_dpc_count_start, accu_dpc_count_end, accu_dpc_count_access
+/* All timed state lives in registers. The launch is a fresh VI edge seen
+   through Cause.IP2 while CPU interrupt delivery is masked. */
+accu_dpc_count_worker:
+    addiu   $sp,$sp,-80
+    sd      $16,0($sp)
+    sd      $17,8($sp)
+    sd      $18,16($sp)
+    sd      $19,24($sp)
+    sd      $20,32($sp)
+    sd      $21,40($sp)
+    sd      $22,48($sp)
+    sd      $23,56($sp)
+    sd      $30,64($sp)
+1:
+    cache   0x14,0($6)
+    addiu   $6,$6,32
+    bne     $6,$7,1b
+     nop
+    lw      $6,0($4)               /* Tap address. */
+    lw      $7,4($4)               /* Replacement word or register sham operand. */
+    lw      $8,8($4)
+    lw      $9,12($4)
+    lw      $10,16($4)
+    lw      $14,20($4)
+    lui     $4,0xa410
+    move    $16,$zero
+    lui     $11,0x0020             /* About 45 ms for a fresh field edge. */
+    mfc0    $15,$9
+2:
+    mfc0    $12,$9
+    mfc0    $13,$13
+    andi    $13,$13,0x0400
+    bnez    $13,3f
+     nop
+    subu    $13,$12,$15
+    sltu    $13,$13,$11
+    bnez    $13,2b
+     move   $16,$12
+    b       .Ldpc_count_return
+     sw     $zero,0($5)
+3:
+    mfc0    $17,$9
+    lui     $13,0xa440
+    lw      $11,16($13)
+    sw      $zero,0($13)           /* Stop the already empty-window VI. */
+    sync
+    mfc0    $18,$9
+accu_dpc_count_seed:
+    mtc0    $14,$9
+    nop
+    nop
+    nop
+    mfc0    $19,$9
+    mfc0    $20,$9
+accu_dpc_count_start:
+    sw      $8,0($4)
+    sync
+    mfc0    $21,$9
+    mfc0    $22,$9
+accu_dpc_count_end:
+    sw      $9,4($4)
+    jr      $10
+     mfc0   $23,$9
+    .rept DPC_COUNT_SLIDE_MAX
+    nop
+    .endr
+    .globl accu_dpc_count_open
+accu_dpc_count_open:
+    mfc0    $24,$9
+accu_dpc_count_access:
+    sw      $7,0($6)               /* Patched to one LW or NOP in other visits. */
+    or      $7,$7,$zero
+    mfc0    $25,$9
+    sync
+    mfc0    $30,$9
+    sw      $16,0($5)
+    sw      $17,4($5)
+    sw      $18,8($5)
+    sw      $19,12($5)
+    sw      $20,16($5)
+    sw      $21,20($5)
+    sw      $22,24($5)
+    sw      $23,28($5)
+    sw      $24,32($5)
+    sw      $25,36($5)
+    sw      $30,40($5)
+    sw      $7,44($5)
+    sw      $11,48($5)
+    ori     $2,$zero,1
+    sw      $2,52($5)
+.Ldpc_count_return:
+    ld      $16,0($sp)
+    ld      $17,8($sp)
+    ld      $18,16($sp)
+    ld      $19,24($sp)
+    ld      $20,32($sp)
+    ld      $21,40($sp)
+    ld      $22,48($sp)
+    ld      $23,56($sp)
+    ld      $30,64($sp)
+    jr      $ra
+     addiu  $sp,$sp,80
+    .balign 32
+accu_dpc_count_worker_end:
+    .set pop
