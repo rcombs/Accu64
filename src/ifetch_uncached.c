@@ -1,10 +1,14 @@
 #define PROBE_ID ACCU_IFETCH_UNCACHED
 #include "device_overlap.h"
 #include "fault.h"
+#include "memory_map.h"
 #include "probe_devices.h"
 #include "probe_capture.h"
 #include "rdram_fixtures.h"
 #include "ifetch_layout.h"
+#include "ifetch_count_layout.h"
+#include "count_phase.h"
+#include "scratch_code.h"
 
 #include "../tests/ifetch_uncached/layout.h"
 
@@ -17,7 +21,7 @@ enum {
     WIDTH = 320, HEIGHT = 240, REGS = 14, DEVICES = 8,
     ORIGIN_SHIFT = 0x180, PIXEL_PAIR = 0x00010001,
     VI_CONTROL = 0x13016, H_VISIBLE = 0x006c02ec, V_PASS = 0x002501ff, V_EMPTY = 0x03ff0000,
-    RI_ENABLE = 0x20000, PAUSE_MAX = 6000, GUARD = 0x146ad597, WORDS = 80,
+    RI_ENABLE = 0x20000, RI_BANK = 0x10000, PAUSE_MAX = 6000, GUARD = 0x146ad597, WORDS = 80,
     VISITS = 2, CROSS_VISITS = 3, ORIGIN_VISITS = 6, ORIGIN_AGES = 3, LINES = 2, AGES = 17, MODES = 2, BODIES = 4,
     BAD_SETUP = 1, BAD_DEVICE = 2, BAD_EDGE = 4, BAD_SAMPLE = 8, BAD_REFRESH = 16, BAD_CODE = 32,
 };
@@ -58,17 +62,61 @@ struct origin_trial {
 _Static_assert(sizeof(struct sample) == 84 && offsetof(struct sample, open) == OPEN_LO &&
                offsetof(struct sample, remaining) == RETURN_COUNTER &&
                offsetof(struct sample, phase_count) == PHASE_COUNT, "assembly record layout");
+enum {
+    VERTICAL_MAGIC = 0x55494632, VERTICAL_EDGES = 8, VERTICAL_STEPS = 9,
+    VERTICAL_LINE_MIN = 2978, VERTICAL_LINE_MAX = 2979,
+};
+
+struct vertical_clocks {
+    uint32_t start_pre, start, stop, stop_post, inner_start, inner_stop, tag, remaining;
+};
+struct vertical_edge {
+    uint32_t lo, hi, previous, current;
+};
+struct vertical_trial {
+    struct vertical_clocks clocks;
+    struct vertical_edge preceding[VERTICAL_EDGES], following;
+    uint32_t edge_lo, edge_hi, deadline, h_start, v_start;
+    uint32_t before, during, after, pause, resume, sequence;
+};
+typedef struct vertical_trial vertical_rows[VISITS][MODES][LINES][VERTICAL_STEPS][MODES];
+
+enum {
+    COUNT_MAGIC = 0x55435031, COUNT_MODES = 3, COUNT_GAPS = 3, COUNT_AGE = 1024,
+    BAD_PUBLICATION = 64, BAD_STAMP_STAGE = 128,
+};
+enum { COUNT_WARM, COUNT_UNCACHED, COUNT_COLD_NEXT };
+static const unsigned consumer_gaps[COUNT_GAPS] = {0, 1, 3};
+
+struct count_clocks {
+    uint32_t outer[6], first, second, early, late, tag, before[2], after[2];
+};
+struct count_trial {
+    struct count_clocks clocks;
+    struct vertical_edge edge;
+    uint32_t deadline, stopped, beam_after, before, during, after, pause, resume, recovery;
+    uint32_t sequence, errors;
+};
+typedef struct count_trial publication_rows[VISITS][COUNT_PHASES][COUNT_GAPS][COUNT_MODES];
+
 struct ifetch_uncached_report {
     uint32_t magic, version, ready, failed, tv, ram, completed, cross_completed;
     uint32_t ri_initial, ri_final, origin, target, recovery, guard_errors;
     uint32_t vi[REGS], before[DEVICES], after[DEVICES], origin_completed, pixel_errors;
-    struct sample rows[VISITS][MODES][LINES][AGES][BODIES];
+    union {
+        struct sample rows[VISITS][MODES][LINES][AGES][BODIES];
+        vertical_rows vertical;
+        publication_rows publication;
+    };
     struct crossing cross[CROSS_VISITS][MODES][MODES][LINES][MODES];
     struct origin_trial origin_rows[ORIGIN_VISITS][MODES][LINES][ORIGIN_AGES][MODES];
 };
 #define report (*(struct ifetch_uncached_report *)ACCU_SCRATCH(probe_packet))
 _Static_assert(sizeof report <= ACCU_probe_packet_BYTES, "Probe packet scratch capacity");
-_Static_assert(sizeof report == 63544, "wire layout");
+_Static_assert(sizeof report == 63544, "UIF1 wire layout");
+_Static_assert(sizeof report.vertical <= sizeof report.rows, "UIF2 fits UIF1 row storage");
+_Static_assert(sizeof report.publication <= sizeof report.rows, "UCP1 fits UIF1 row storage");
+_Static_assert(offsetof(struct ifetch_uncached_report, vertical) == 184, "UIF2 header layout");
 
 extern void measure_fetch(uint32_t *, uint32_t, struct sample *);
 extern const uint32_t fetch_tight[], fetch_tight_end[], fetch_untaken[], fetch_untaken_end[];
@@ -396,6 +444,9 @@ static unsigned origin_sweep(unsigned visit)
     return 0;
 }
 
+#include "ifetch_vertical.inc"
+#include "ifetch_count.inc"
+
 static void test(struct accu_result *result)
 {
     if (get_tv_type() != TV_NTSC) {
@@ -408,9 +459,17 @@ static void test(struct accu_result *result)
     }
     if (!accu_probe_claim_ai_video(result))
         return;
-    memset(&report, 0, sizeof report);
-    report.magic = MAGIC;
-    report.version = 2;
+    const unsigned parameter = accu_memory_map_argument();
+    const bool vertical_only = parameter == ACCU_IFETCH_VERTICAL_SCOPE;
+    const bool publication = parameter == ACCU_IFETCH_COUNT_SCOPE;
+    const size_t bytes = publication
+        ? offsetof(struct ifetch_uncached_report, publication) + sizeof report.publication
+        : vertical_only
+        ? offsetof(struct ifetch_uncached_report, vertical) + sizeof report.vertical
+        : sizeof report;
+    memset(&report, 0, bytes);
+    report.magic = publication ? COUNT_MAGIC : vertical_only ? VERTICAL_MAGIC : MAGIC;
+    report.version = vertical_only || publication ? 1 : 2;
     report.tv = get_tv_type();
     report.ram = get_memory_size();
     report.origin = ORIGIN;
@@ -443,13 +502,19 @@ static void test(struct accu_result *result)
             wait_for(TICKS_FROM_MS(18));
             for (unsigned i = 0; i < REGS; ++i)
                 report.vi[i] = vi[i];
-            for (unsigned visit = 0; visit < VISITS && !report.failed; ++visit)
-                for (unsigned m = 0; m < MODES && !report.failed; ++m)
-                    report.failed = inner_sweep(visit, m ^ visit);
-            for (unsigned visit = 0; visit < CROSS_VISITS && !report.failed; ++visit)
-                report.failed = crossing_sweep(visit);
-            for (unsigned visit = 0; visit < ORIGIN_VISITS && !report.failed; ++visit)
-                report.failed = origin_sweep(visit);
+            if (publication) {
+                report.failed = count_sweep();
+            } else if (vertical_only) {
+                report.failed = vertical_sweep();
+            } else {
+                for (unsigned visit = 0; visit < VISITS && !report.failed; ++visit)
+                    for (unsigned m = 0; m < MODES && !report.failed; ++m)
+                        report.failed = inner_sweep(visit, m ^ visit);
+                for (unsigned visit = 0; visit < CROSS_VISITS && !report.failed; ++visit)
+                    report.failed = crossing_sweep(visit);
+                for (unsigned visit = 0; visit < ORIGIN_VISITS && !report.failed; ++visit)
+                    report.failed = origin_sweep(visit);
+            }
             for (unsigned i = 0; i < pixel_words; ++i)
                 report.pixel_errors += pixels[i] != PIXEL_PAIR;
             if (report.pixel_errors)
@@ -462,10 +527,15 @@ static void test(struct accu_result *result)
         program_video(saved);
     }
     report.ri_final = *ri;
+    if ((publication || vertical_only) && ((report.ri_final ^ report.ri_initial) & ~RI_BANK))
+        report.failed |= BAD_REFRESH;
     report.ready = 1;
-    data_cache_hit_writeback(&report, sizeof report);
-    accu_probe_capture(PROBE_ID, &report, sizeof report);
-    accu_exact(result, report.failed, 0);
+    data_cache_hit_writeback(&report, bytes);
+    accu_probe_capture(PROBE_ID, &report, bytes);
+    if (vertical_only && !report.failed)
+        vertical_score(result);
+    else
+        accu_exact(result, report.failed, 0);
 }
 
 ACCU_TEST_TABLE(accu_ifetch_uncached_tests) = {

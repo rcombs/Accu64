@@ -139,3 +139,50 @@ measure_fetch:
     nop
     .endr
     end_body fetch_cross,CROSS_TAG
+
+    .section .text.accu64.after_scopes.final.3.ifetch_vertical,"ax",@progbits
+    .balign IFETCH_CODE_ALIGN
+.Lvertical_block:
+    .space IFETCH_TARGET_BYTES
+    .globl measure_vertical_fetch
+    .ent measure_vertical_fetch
+measure_vertical_fetch:
+    /* a0 = uncached entry, a1 = deadline, a2 = clock record. */
+    move    $t9,$ra
+    move    $t5,$a2
+    la      $t0,.Lvertical_hot
+    la      $t1,.Lvertical_hot_end
+1:  cache   0x14,0($t0)
+    addiu   $t0,$t0,32
+    bne     $t0,$t1,1b
+     nop
+    sync
+    b       .Lvertical_hot
+     nop
+
+    .balign 32
+.Lvertical_hot:
+    mfc0    $t0,$9
+    subu    $t0,$t0,$a1
+    bltz    $t0,.Lvertical_hot
+     nop
+    mfc0    $t2,$9
+    mfc0    $t3,$9
+    jalr    $a0
+     li     $a1,4
+    mfc0    $t0,$9
+    mfc0    $t1,$9
+    sw      $t2,VERTICAL_START_PRE($t5)
+    sw      $t3,VERTICAL_START($t5)
+    sw      $t0,VERTICAL_STOP($t5)
+    sw      $t1,VERTICAL_STOP_POST($t5)
+    sw      $v0,VERTICAL_INNER_START($t5)
+    sw      $v1,VERTICAL_INNER_STOP($t5)
+    sw      $a2,VERTICAL_RETURN_TAG($t5)
+    sw      $a1,VERTICAL_RETURN_COUNTER($t5)
+    jr      $t9
+     nop
+    .balign 32
+.Lvertical_hot_end:
+    .end measure_vertical_fetch
+    .org .Lvertical_block + IFETCH_CODE_ALIGN
