@@ -3398,3 +3398,70 @@ The MRQ2 selector passes all 1,648 visits on a separate cold boot.
 The 1,090-row Default and warm ALL batches have zero failures
 or unexpected skips. Both pass the strict #1157 fetch timing,
 #1158 visible-resume ordering and #1163 ownership checks.
+
+## Third SP read source, length and local address
+
+Two direct SummerCart64 cold NTSC boots with an Expansion Pak pass
+all 538 MRQ4 visits each. The third `RD_LEN` write remains at IMEM
+`0xB14` for the 16-, 32- and 48-byte offers. In each second-target
+substitution, the prefix copied from the third source is exactly the
+requested byte count. The untouched suffix and both destination
+guards survive. Terminal `MEM_ADDR` is `0x600 + length` and terminal
+`DRAM_ADDR` is `0x1B9CE0 + length` in these visits. `RD_LEN` and
+`WR_LEN` both return `0xFF8`.
+
+With the original MRQ3 tail-read slot, all slot-11 visits for
+72→200 and slot-28 visits for 200→72 preserve both original
+payloads and leave the third buffer untouched. In 21 of those
+24 visits the terminal cursors advance from the second bases
+by the third request's length. The other three show the full
+second transfer's cursor. One slot later, all 24 visits put
+third-source data into the second target. One more slot later,
+23 of 24 reach the third target. The remaining visit, a 16-byte
+72→200 offer, leaves both original payloads intact.
+
+Moving the tail read from −3 to −6 also moves the observed routing
+transition. With that observer fixed at −6, advancing `MEM_ADDR`
+alone redirects 47 of 48 third-target copies to the second target
+at 72→200 slots 12/13 and 200→72 slots 29/30. The remaining
+visit leaves both original payloads intact. The reciprocal CPU
+post-offer marker apertures overlap in all 48 pairs. Advancing
+`MEM_ADDR` shifts the signed marker brackets by −13 to +8 Count
+across the short sequence and −13 to +3 across the long sequence.
+Advancing `DRAM_ADDR` too leaves 47 of these 48 routes unchanged
+and recovers one second-target substitution. `VI_CURRENT` is zero.
+The direction of the `MEM_ADDR` effect persists in the 30 pairs
+with matching RI-before as well as overlapping marker apertures.
+
+The independent markers bound the release-relative offer to
++55…73 Count at the short-sequence priority cuts and +65…88 at
+the long-sequence cuts with the original write placement. These
+are envelopes across visits. The independent pre/post marker
+passes reproduce the regular destinations for 106/108 and
+104/108 groups. The marker brackets and every observed route
+are archived separately to preserve the observer sensitivity.
+
+On the identical scoped ROM, pinned ares and Mupen complete all 538
+visits and route all 450 third offers to the third target. Both report
+guest guard flags. The archive retains the raw emulator outputs,
+loaded components and the separate physical marker intervals.
+
+An independent MRQ3 qualification visit reached the slot-36 positive
+control while FULL was still set and both source observations pointed
+into the first transfer. The archived MRQ3 cartridge passes a fresh
+296-visit replay. The maintained selector reacquires the gate only
+when those conditions explain an untouched third destination and
+both original transfers are intact. The offer position and acceptance
+check stay fixed. Both maintained 296-visit cold repeats pass and
+record zero retakes.
+
+The scope ROM SHA-256 is
+`f02404b7c2fb989edce4687ea328d1111e8faab2655a3a96cf94854564e71a7c`.
+The [fixture and decoder](../rdp.md#third-sp-read-source-length-and-local-address),
+raw cold packets, signed contrasts and the MRQ3 aperture record are
+archived under integrated ROM SHA-256
+`e035692d3ccdb83fcbf1ccfc8ea4e650cfafe7fd062a3aba4f1f55f4c8211212`.
+The 1,090-row cold Default and warm ALL batches pass with zero
+failures, unexpected skips or verdict changes against the main
+baseline. Both batches pass strict #1157 fetch timing, #1158
+visible-resume ordering and #1163 ownership checks.
