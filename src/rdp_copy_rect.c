@@ -43,17 +43,18 @@ static void rect_sample(struct rect_edge *e, uint32_t t)
     e->mi = *mi_interrupt;
 }
 
+static const uint32_t rect_textures[RECT_ARMS][8] = {
+    {0xb5b5b5b5, 0xb5b5b5b5, 0xb5b5b5b5, 0xb5b5b5b5,
+     0xb5b5b5b5, 0xb5b5b5b5, 0xb5b5b5b5, 0xb5b5b5b5},
+    {0xf80107c1, 0x003fffff, 0x4211c631, 0xa5295ad7,
+     0x7c1f83e1, 0x001f7fff, 0x294b94a5, 0xfad5adef},
+};
+
 static void rect_stage(struct rect_run *r, unsigned arm, unsigned x, unsigned pixels, bool rgba32)
 {
-    static const uint32_t textures[RECT_ARMS][8] = {
-        {0xb5b5b5b5, 0xb5b5b5b5, 0xb5b5b5b5, 0xb5b5b5b5,
-         0xb5b5b5b5, 0xb5b5b5b5, 0xb5b5b5b5, 0xb5b5b5b5},
-        {0xf80107c1, 0x003fffff, 0x4211c631, 0xa5295ad7,
-         0x7c1f83e1, 0x001f7fff, 0x294b94a5, 0xfad5adef},
-    };
     memset(accu_copy_color, 0x18, sizeof accu_copy_color);
     memset(accu_copy_marks, 0x18, sizeof accu_copy_marks);
-    memcpy(accu_copy_texture, textures[arm], sizeof accu_copy_texture);
+    memcpy(accu_copy_texture, rect_textures[arm], sizeof accu_copy_texture);
     data_cache_hit_writeback_invalidate(accu_copy_color, sizeof accu_copy_color);
     data_cache_hit_writeback_invalidate(accu_copy_marks, sizeof accu_copy_marks);
     data_cache_hit_writeback(accu_copy_texture, sizeof accu_copy_texture);
@@ -156,16 +157,6 @@ static bool rect_measure(struct rect_run *r, unsigned pattern, unsigned x, unsig
     *fence = 0;
     data_cache_hit_writeback(fence, 8);
     const bool complete = rect_submit(r, 1, r->base, r->end, stride);
-    if (rgba32 && pixels == RECT_PIXELS && x == pattern * 2) {
-        /* Keep both qualified masks as exact anchors in the larger matrix. */
-        for (unsigned i = 0; i < RECT_SAMPLE; ++i) {
-            uint32_t expected = RECT_PREFILL;
-            if (pattern ? i >= 2 && i <= 5 : i < 2)
-                expected = i == 3 ? 0x42c6a55a : 0;
-            if (r->words[1][i] != expected)
-                r->failed |= 4;
-        }
-    }
     for (unsigned i = RECT_SAMPLE - 2; i < RECT_SAMPLE; ++i)
         if (r->words[1][i] != RECT_PREFILL)
             r->failed |= 4;
@@ -200,6 +191,15 @@ static void rect_run_case(struct accu_result *result, unsigned arm)
     if (!accu_rdp_claim(result))
         return;
     rect_measure(r, arm, arm * 2, RECT_PIXELS, true);
+    if (r->complete[1].tick) {
+        for (unsigned i = 0; i < RECT_SAMPLE; ++i) {
+            uint32_t expected = RECT_PREFILL;
+            if (arm ? i >= 2 && i <= 5 : i < 2)
+                expected = i == 3 ? 0x42c6a55a : 0;
+            if (r->words[1][i] != expected)
+                r->failed |= 4;
+        }
+    }
     accu_exact(result, r->failed, 0);
 }
 
@@ -257,6 +257,35 @@ static bool rect_seed_tmem(void)
     return complete && !(dpc[DPC_STATUS] & DPC_BUSY) && !(*mi_interrupt & MI_DP);
 }
 
+static bool footprint_data(const struct footprint_trial *row, unsigned length_slot, bool rgba32)
+{
+    const uint32_t *const words = row->rect.words[1];
+    const unsigned x = row->rect.x;
+    if (rgba32) {
+        static const uint16_t expected[FOOTPRINT_OFFSETS][FOOTPRINT_LENGTHS] = {
+            {0x01, 0x03, 0x03, 0x03}, {0x02, 0x00, 0x06, 0x0e},
+            {0x04, 0x0c, 0x0c, 0x3c}, {0x08, 0x18, 0x18, 0x38},
+        };
+        unsigned mask = 0;
+        for (unsigned i = 0; i < RECT_SAMPLE - 2; ++i)
+            mask |= (words[i] != RECT_PREFILL) << i;
+        /* The other COPY32 words retain observed lane values. The
+         * populated patterned word separately checks packing. */
+        return mask == expected[x][length_slot] &&
+               (x != 2 || row->pixels != 8 || !row->pattern || words[3] == 0x42c6a55a);
+    }
+
+    for (unsigned i = 0; i < 2 * (RECT_SAMPLE - 2); ++i) {
+        const unsigned texel = i - x;
+        uint16_t expected = RECT_PREFILL & 0xffff;
+        if (i >= x && texel < row->pixels)
+            expected = rect_textures[row->pattern][texel / 2] >> (texel & 1 ? 0 : 16);
+        if ((uint16_t)(words[i / 2] >> (i & 1 ? 0 : 16)) != expected)
+            return false;
+    }
+    return true;
+}
+
 static void rect_footprint(struct accu_result *result, bool rgba32)
 {
     struct footprint_report *const report = (void *)ACCU_SCRATCH(probe_packet);
@@ -298,10 +327,13 @@ static void rect_footprint(struct accu_result *result, bool rgba32)
             }
             const unsigned arm = i < FOOTPRINT_ARMS ? i : FOOTPRINT_TRIALS - 1 - i;
             struct footprint_trial *const row = &report->trials[i];
+            const unsigned length_slot = arm / RECT_ARMS % FOOTPRINT_LENGTHS;
             row->pattern = arm % RECT_ARMS;
-            row->pixels = 1u << (arm / RECT_ARMS % FOOTPRINT_LENGTHS);
+            row->pixels = 1u << length_slot;
             const unsigned x = arm / (RECT_ARMS * FOOTPRINT_LENGTHS);
             const bool drained = rect_measure(&row->rect, row->pattern, x, row->pixels, rgba32);
+            if (!footprint_data(row, length_slot, rgba32))
+                row->rect.failed |= 4;
             ++report->count;
             report->flags |= row->rect.failed;
             if (!drained)
