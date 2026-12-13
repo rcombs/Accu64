@@ -2863,6 +2863,72 @@ The calibration ROM retained in the same run archive has SHA-256
 `ac17f11570c9f93fa080aede89079fd54823a87039b1b25577ef03fa1ce85366`.
 The calibration used the same relocated buffers and timing sequence.
 
+## CPU response to a DPC CURRENT read
+
+Two independent direct SummerCart64 NTSC cold boots of DCR1 each completed
+all 2,108 functional visits with an Expansion Pak and four neutral
+controllers. Both boots kept pixel type, H_START and beam at zero, with
+V_START at `03ff0000`, H_SYNC at `0c15`, and RI_REFRESH readbacks
+`007e3634` or `007f3634`. VI was stopped after an empty field. The CPU
+LW ran from cached address `801db13c`, the END store from `801db0c0`,
+and the independent RSP MFC0 from IMEM `0828`. Commands occupied
+`1ba000–1ba3ff`. The SP transfer read `1bb330–1bc2af` into DMEM.
+
+| Control | Console Count | Console CPU clocks | Pinned ares Count | Pinned Mupen64Plus Count |
+| --- | ---: | ---: | ---: | ---: |
+| Dry | 2 | 4 | 2 | 2 |
+| CURRENT, idle | 13–14 | 26–27 | 13–14 | 2 |
+| CURRENT, mapped fetch | 13–14 | 26–27 | 12 | 2 |
+| CURRENT, drained | 13–14 | 26–27 | 13 | 2 |
+| CURRENT, SP active with DPC idle | 13–15 | 26–31 | 12 | 2 |
+| CURRENT, SP active and mapped END offered | 13–15 | 26–31 | 12 | 2 |
+| MI_INTR across all states | 7–8 | 15–16 | 12 | 2 |
+
+START, END and STATUS on the console share the corresponding CURRENT
+Count ranges. Phase- and half-matched CURRENT minus dry takes +22 to
++23 CPU clocks for idle, fetch and drained, and +22 to +27 across the
+two active-SP contexts. The native packets also complete all 2,108
+functional visits. At the active control aperture, the independent
+SP_STATUS reads show BUSY on both consoles and ares. Mupen reports idle.
+
+With SP active and a mapped END offered, both consoles observe START+0
+over the +410 to +429 Count aperture after END, with BUSY set in the
+matched SP_STATUS visits. At the next programmed cut the aperture is
++473 to +492 Count. CURRENT is START+16 to START+224 and the separate
+SP_STATUS visits are idle. Both native cursors are already terminal at
+the +320 Count programmed delay from release. The CPU reads retain
+separate opening and close stamps, so the data leave the order of the
+physical BUSY and first cursor transitions open.
+
+With SP DMA parked the independent RSP samples START+0/+24/+56/+80
+at slots 72/76/80/84 on all four reciprocal visits. The corresponding
+CPU Cause marker brackets relative to END are +18 to +27, +23 to +32,
++29 to +38, and +29 to +38 Count. The slot-matched no-read marker
+brackets overlap them. The brackets describe marker observation. The exact MFC0 sample
+time and the physical RDRAM grant order remain open.
+
+| Evidence | SHA-256 |
+| --- | --- |
+| Cold scope ROM | `62ef67c6964d40347cac39f9937dcf4a2d82b60077d30dcc993fc94d85ca8405` |
+| Console A DCR1 | `42fe022bcc2b8ccce4b83ac10c79c62c14ff587d8fc6eb3264a9209a6825fc41` |
+| Console B DCR1 | `537050fcedd1eb9fe5440aefdf70b031ab753efe71730b8c0482d86b8ab42226` |
+| ares DCR1 | `14641393f21cc5f33169188e07ff4adf668a8acabbdda8ee6281c9c4197564d2` |
+| Mupen64Plus DCR1 | `97d319f8624403eff28725ac62b2a5ddd678e3d36a1b3af40d68a670d37af876` |
+| Native reference lock | `df2222749f2de787993be80ca16539df2cab3b8ace1eb43829dfd2ab8dbe4f1a` |
+| Handoff read at intake and qualification | `175af3b0f025e6d89cde85d985b0ecf16c22dd26348699cafc93900f0cacdac0` |
+
+The later handoff separates a fixed 11-Count MRH1 CPU response charge
+from the trial's four-Count sample offset. DCR1 independently constrains
+the CPU response and the RSP-visible cursor sequence. Its CPU LW
+aperture and RSP marker brackets leave the precise within-LW sample
+offset open. The follow-up revision used for this interpretation was
+`43e03ca727881c51bdf9796f0bf733fc44dfc84ba1d7e1bf9bdf82ee5643225a`.
+
+The exact ROMs, ELF, both hardware mailboxes and native build receipts
+are archived under Default ROM SHA-256
+`24f9b8e110273368b1b35778f99939e7b952bf263991828b562db65caf4256ce`
+in the console validation archive.
+
 #### Lower successor during predecessor fetch and paint
 
 Two direct SummerCart64 cold boots each completed 12 RSE2 visits.

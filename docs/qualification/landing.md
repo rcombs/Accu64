@@ -3825,6 +3825,38 @@ packaged ROM bytes.
 The validation archive under the candidate SHA-256 contains both ROMs,
 the full USB transcripts, and the per-ID comparison.
 
+## CPU DPC register response scope
+
+The integrated ROM at source `77f8b8d2` completed 1,087 rows in cold
+Default and same-boot warm ALL on direct SummerCart64 NTSC, with an
+Expansion Pak and four neutral controllers. The prepared main
+`f7d9143d` completed 1,086 rows in each batch. There were zero
+unexpected results and zero verdict changes among shared IDs.
+The deliberate on-demand omission of #1528 was the only per-ID
+difference between main and the candidate.
+
+The in-lease helper loaded its host checker before #1528 was added
+to the on-demand list, so it captured main after flagging the new
+expected skip. Checker `f986cd29` verifies all four original batches
+on the exact acquired ROMs. The archive retains the helper report
+and the corrected verdict in `landing/landing-rechecked.json`.
+The host suite ran 120 tests with seven skips and no failures.
+
+Both candidate #1156 rows scored MATCH and #1157 passed its signed
+timing checker in both batches. The legacy #1156 CPU routine stayed
+at its original address with two relocated data address operands.
+Its RSP image and the #1157 CPU opening image are byte-identical at
+their original addresses.
+
+| Evidence | SHA-256 |
+| --- | --- |
+| Integrated ROM | `24f9b8e110273368b1b35778f99939e7b952bf263991828b562db65caf4256ce` |
+| Main ROM | `5f05f68657716e9c4e35d66bbbd176c3443890171fbd8a9b76eb6d2a3489c7b1` |
+| Candidate cold and warm USB transcript | `cb02cc690c035d5747d371f019a8bf5519e6590c220acc963fab7a91b3c16b57` |
+| Main cold and warm USB transcript | `7a043e38ede944dbcfd0d6f396344174c834210d3973e1e3d7c66f7f25fdc1ed` |
+
+[Two cold DCR1 captures and native comparisons](rdp-commands.md#cpu-response-to-a-dpc-current-read)
+
 ## Lower successor during predecessor fetch and paint
 
 The integrated NTSC Expansion Pak ROM passed 1,086 cold Default
