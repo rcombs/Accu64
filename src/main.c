@@ -1879,6 +1879,11 @@ static COLD_SCOPE _Noreturn void cold_scope(unsigned id, uint32_t parameter, uin
     mailbox->ready = 0;
     dma_barrier();
 
+    if (version == ACCU_SCOPE_CONFIG_VERSION && id == AI_BOOT_SETUP_ID &&
+        (parameter == ACCU_AI_IDLE_SCOPE || parameter == ACCU_AI_DIVIDER_SCOPE)) {
+        ai_setup_diagnostic = true;
+        register_tests();
+    }
     const unsigned index = find_test(id);
     struct accu_result result = {0};
     size_t bytes = 0;

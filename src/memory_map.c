@@ -1,5 +1,6 @@
 #include "memory_map.h"
 #include "rsp_vector_issue.h"
+#include "ai_setup.h"
 #include "refresh.h"
 #include "dcache_index_spacing.h"
 #include "probe_capture.h"
@@ -146,6 +147,8 @@ static inline bool manual_current_profile(uint32_t address)
 bool accu_memory_map_select(unsigned id, uint32_t address)
 {
     if (!address ||
+        (id == AI_BOOT_SETUP_ID &&
+         (address == ACCU_AI_IDLE_SCOPE || address == ACCU_AI_DIVIDER_SCOPE)) ||
         (id == ACCU_AI_FIFO_PHASE && address <= ACCU_AI_IDLE_REFILL_SCAN_SCOPE) ||
         (id == ACCU_SP_DMA_RESPONSE && address <= RESPONSE_PC_SCOPE) ||
         (id == CACHE_VICTIM_SHORT && address <= ACCU_CACHE_BEAM_GATES) ||
