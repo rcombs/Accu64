@@ -1010,6 +1010,45 @@ The timing bands came from the standalone console runs.
 The exact ROMs, USB captures, native component pins, disassembly
 and original timing receipts are archived by the scored ROM SHA-256.
 
+## Fixed-layout mixed COP1 memory and arithmetic issue
+
+CMX1 runs at #797 parameter `00000001` with scanout stopped and
+`00000002` with visible NTSC RGBA16.
+Two ROM-direct SummerCart64 cold boots per mode on the NTSC N64
+with Expansion Pak passed all 288 arms per boot. Each arm times 64
+iterations and keeps the issue-close and post-SYNC Count separately.
+The fixed image placed opening Count at `801AB700`, the load at
+`801AB710` and the store at `801AB724`. Both #796 packed workers and
+the legacy #797 worker kept their linked addresses and bytes.
+[Fixture](../cpu.md#mixed-memory-and-arithmetic-issue)
+
+| Stopped-scanout issue contrast in Count | Two SC64 boots | Pinned ares | Pinned Mupen64Plus |
+| --- | ---: | ---: | ---: |
+| Hot direct, adjacent, connected minus independent | +32 | +0 | +0 |
+| Hot direct, one gap, connected minus independent | +0 | +0 | +0 |
+| Hot direct, one gap minus adjacent, independent | +0 | -32 | +0 |
+| Hot integer, adjacent, connected minus independent | +32 | +0 | +0 |
+| Hot COP1 bridge, adjacent, connected minus independent | +0 | +0 | +0 |
+| Direct adjacent connected, clean minus hot | +2780…+2808 | +2976 | +3008 |
+| Direct adjacent connected, dirty minus clean | +1312…+1373 | +1142 | +1206 |
+
+The stopped-scanout verdict grades the hot within-visit contrasts.
+The cold cache and visible-scanout timings retain signed observations.
+For the visible direct adjacent hot contrast, all 16
+physical pairs with intersecting opening brackets measured
++32 Count. The visible launches opened
+2…34 Count
+after the halfline-192 edge bracket. The physical and native raw
+packets retain the bracket endpoints and the untouched backing guards.
+
+The exact-ROM sealed native runs used reference lock `21e22a1eb228d5d17a8f0e47603c53686044d368e7e7db67a56e14110ef28dbe`.
+Both passed every functional witness and measured zero against the
+stopped-scanout +32 Count dependency check. The stopped ROM is
+`2f717a3b7404be33d6933c91cdd8a54123ca2ddc7d0b8d78fcc936d5cd0b2976` and the visible ROM is `0466ef6e3a7848d43c4c3f9a2d6cfd9e23f2e804c348b83410b4b2db7b11d79a`.
+Both 1,090-row Default batches passed on the parent cartridge
+`9fc9f4afea1b52693e807fb215c1f5ea536a2530f99b9f2c04857db7c7fd29ae`. The run archive indexed by that digest contains
+the ROMs, ELF, raw packets, signed comparisons and full USB transcripts.
+
 ## Integrated LW, SP DMA, and COP1 timing
 
 The timing tests were integrated on top of `5a07edf` and built with the
