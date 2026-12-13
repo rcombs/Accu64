@@ -224,22 +224,40 @@ accu_medium_queue_probe:
     nop                                /* Independent fixed-PC late observer. */
 accu_medium_queue_signal:
     nop
+    .macro medium_queue_drain paired
     ori     $7,$zero,8192
-.Lmedium_queue_wait:
+1:
     mfc0    $10,$6
     mfc0    $11,$5
     or      $10,$10,$11
-    beqz    $10,.Lmedium_queue_done
+    beqz    $10,2f
      addiu  $7,$7,-1
-    bnez    $7,.Lmedium_queue_wait
+    bnez    $7,1b
      nop
-    b       .Lmedium_queue_write
+    b       3f
      ori    $7,$zero,1
-.Lmedium_queue_done:
+2:
     or      $7,$zero,$zero
-.Lmedium_queue_write:
+3:
     sw      $12,MEDIUM_RESULT($zero)
     sw      $7,MEDIUM_RESULT+4($zero)
+    .if \paired
+    sw      $13,MEDIUM_BUSY_BEFORE($zero)
+    .endif
     break   0
+    .endm
+    medium_queue_drain 0
 accu_medium_queue_end:
+    .set pop
+
+    .section .rodata.accu64.after_scopes.final.27.medium_queue_pair,"a",@progbits
+    .set push
+    .set noreorder
+    .set noat
+    .globl accu_medium_queue_pairs, accu_medium_queue_pairs_end
+accu_medium_queue_pairs:
+    nop                                /* Reciprocal second tap, r13. */
+    mtc0    $8,$4                      /* Marker after both samples. */
+    medium_queue_drain 1
+accu_medium_queue_pairs_end:
     .set pop
