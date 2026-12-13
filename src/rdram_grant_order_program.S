@@ -1097,3 +1097,30 @@ accu_er_return:
     .balign 32
 accu_er_cpu_end:
     .set pop
+
+    .set push
+    .set noreorder
+    .set noat
+    .section .rodata.accu64.after_scopes.final.23.rdram_command_write_rsp,"a",@progbits
+    .balign 8
+    .globl accu_command_write_retire,accu_command_write_signal,accu_command_write_retire_end
+accu_command_write_retire:
+    /* Installed in the idle tail of the first-grant RSP image. */
+    ori     $18,$zero,4096
+1:  mfc0    $11,$6
+    beqz    $11,2f
+     addiu  $18,$18,-1
+    bnez    $18,1b
+     nop
+2:  mfc0    $21,$4
+accu_command_write_signal:
+    mtc0    $12,$4                   /* Assert IP2 just after observing idle. */
+    mfc0    $19,$9
+    mfc0    $20,$10
+    sw      $16,CWW_SP_TAP_STATUS($zero)
+    sw      $17,CWW_DPC_TAP_STATUS($zero)
+    sw      $19,CWW_RETIRE_END($zero)
+    sw      $20,CWW_RETIRE_CURRENT($zero)
+    sw      $21,CWW_RETIRE_STATUS($zero)
+accu_command_write_retire_end:
+    .set pop

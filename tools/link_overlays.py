@@ -148,6 +148,8 @@ def section_order(member):
             name.startswith((".text.accu64.after_scopes.final.3.medium",
                              ".rodata.accu64.after_scopes.final.3.medium"))):
         return 23
+    if name.startswith((".text.accu64.after_scopes.final.23.", ".rodata.accu64.after_scopes.final.23.")):
+        return 25
     if name.startswith((".text.accu64.after_scopes.final.3.", ".rodata.accu64.after_scopes.final.3.")):
         return 7
     if name.startswith((".text.accu64.after_scopes.final.2.", ".rodata.accu64.after_scopes.final.2.")):

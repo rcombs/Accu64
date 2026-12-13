@@ -41,6 +41,11 @@
 #define PGO_SP_QUEUE 0x104
 #define PGO_SP_PEER 0x108
 #define PGO_SP_PEER_END 0x10c
+#define CWW_SP_TAP_STATUS 0x110
+#define CWW_DPC_TAP_STATUS 0x114
+#define CWW_RETIRE_END 0x118
+#define CWW_RETIRE_CURRENT 0x11c
+#define CWW_RETIRE_STATUS 0x120
 #define PGO_SP_BLOCK_DATA 0x400
 #define PGO_SP_DATA 0x900
 #define PGO_BLOCK_BYTES 1024
@@ -114,5 +119,6 @@ void accu_rdram_sp_empty_end(struct accu_result *);
 void accu_rdram_dpc_launch_crosscheck(struct accu_result *);
 void accu_rdram_sp_release_window(struct accu_result *);
 void accu_rdram_dpc_start_address(struct accu_result *);
+void accu_rdram_command_write(struct accu_result *, bool placement_scope);
 #endif
 #endif

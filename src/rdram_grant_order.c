@@ -1639,3 +1639,5 @@ ROW_CODE void accu_rdram_post_grant_row(struct accu_result *result, unsigned sco
 
 #include "rdram_sp_release_window.inc"
 #include "rdram_dpc_start_address.inc"
+
+#include "rdram_command_write.inc"
