@@ -1,5 +1,9 @@
 #include "probe_devices.h"
 #include "probe_capture.h"
+#include "memory_map.h"
+#include "device_overlap.h"
+#include "rdp_test.h"
+#include "scratch_code.h"
 #include "rdram_fixtures.h"
 
 #include <libdragon.h>
@@ -375,8 +379,20 @@ static bool phase_matches(const struct trial *t, bool reverse, bool late)
            promotion.hi <= first_irq.lo + (reverse ? 816500u : 770000u);
 }
 
+#include "ai_graphics_promotion.inc"
+#include "ai_idle_refill.inc"
+
 static void fifo_phase(struct accu_result *result)
 {
+    if (accu_memory_map_argument() == ACCU_AI_GRAPHICS_SCOPE) {
+        graphics_promotion(result);
+        return;
+    }
+    const unsigned scope = accu_memory_map_argument();
+    if (scope == ACCU_AI_IDLE_REFILL_SCOPE || scope == ACCU_AI_IDLE_REFILL_SCAN_SCOPE) {
+        measure_idle_refill(result, scope == ACCU_AI_IDLE_REFILL_SCAN_SCOPE);
+        return;
+    }
     if (get_tv_type() != TV_NTSC) {
         accu_skip(result, ACCU_SKIP_TARGETED);
         return;

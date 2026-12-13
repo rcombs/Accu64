@@ -20,6 +20,8 @@
 #ifndef __ASSEMBLER__
 #include "icache_index_timing_layout.h"
 #include "icache_redirect_collision_layout.h"
+#include "ai_graphics_layout.h"
+#include "ai_idle_refill_layout.h"
 
 #include <stddef.h>
 #include <stdint.h>
@@ -254,6 +256,37 @@ ACCU_SCRATCH_BEFORE(retrace_frames_work, retrace_queues_work);
 ACCU_SCRATCH_BEFORE(retrace_queues_work, retrace_title_work);
 ACCU_SCRATCH_BEFORE(retrace_title_work, retrace_receive_work);
 ACCU_SCRATCH_BEFORE(retrace_receive_work, timed_scanout);
+
+enum {
+    ACCU_ai_graphics_code_OFFSET = 0x8000, ACCU_ai_graphics_code_BYTES = AI_GRAPHICS_CODE_BYTES,
+    ACCU_ai_graphics_live_OFFSET = 0x8400, ACCU_ai_graphics_live_BYTES = 0x40,
+    ACCU_ai_idle_refill_code_OFFSET = ACCU_ai_graphics_code_OFFSET,
+    ACCU_ai_idle_refill_code_BYTES = AI_REFILL_CODE_BYTES,
+    ACCU_ai_idle_refill_live_OFFSET = ACCU_ai_graphics_live_OFFSET,
+    ACCU_ai_idle_refill_live_BYTES = AIR_LIVE_BYTES,
+    ACCU_ai_idle_refill_report_OFFSET = ACCU_PROBE_PACKET_OFFSET + 0x2000,
+    ACCU_ai_idle_refill_report_BYTES = 57980,
+    ACCU_ai_graphics_color_OFFSET = 0x40000, ACCU_ai_graphics_color_BYTES = 0xc040,
+    ACCU_ai_graphics_depth_OFFSET = 0x4c800, ACCU_ai_graphics_depth_BYTES = 0xc040,
+    ACCU_ai_graphics_list_OFFSET = 0x59000, ACCU_ai_graphics_list_BYTES = 0x2000,
+    ACCU_ai_graphics_prime_OFFSET = 0x5b000, ACCU_ai_graphics_prime_BYTES = 0x100,
+};
+ACCU_SCRATCH_BEFORE(ai_graphics_code, ai_graphics_live);
+ACCU_SCRATCH_BEFORE(ai_idle_refill_code, ai_idle_refill_live);
+ACCU_SCRATCH_BEFORE(ai_idle_refill_live, ai_pcm);
+ACCU_SCRATCH_CHECK(ai_idle_refill_code, AI_REFILL_CODE_BYTES, 32);
+ACCU_SCRATCH_CHECK(ai_idle_refill_live, AIR_LIVE_BYTES, 16);
+ACCU_SCRATCH_BEFORE(ai_pcm, ai_idle_refill_report);
+ACCU_SCRATCH_BEFORE(ai_graphics_live, ai_graphics_color);
+ACCU_SCRATCH_BEFORE(ai_graphics_color, ai_graphics_depth);
+ACCU_SCRATCH_BEFORE(ai_graphics_depth, ai_graphics_list);
+ACCU_SCRATCH_BEFORE(ai_graphics_list, ai_graphics_prime);
+ACCU_SCRATCH_BEFORE(ai_graphics_prime, ai_pcm);
+ACCU_SCRATCH_CHECK(ai_graphics_code, AI_GRAPHICS_CODE_BYTES, 32);
+ACCU_SCRATCH_CHECK(ai_graphics_live, 0x40, 16);
+ACCU_SCRATCH_CHECK(ai_graphics_color, 0xc040, 64);
+ACCU_SCRATCH_CHECK(ai_graphics_depth, 0xc040, 64);
+ACCU_SCRATCH_CHECK(ai_graphics_list, 0x2000, 64);
 
 /* Opaque RDP placement and rendering. */
 enum {
