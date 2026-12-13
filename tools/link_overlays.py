@@ -106,13 +106,14 @@ def read_groups(path):
 def section_order(member):
     obj, index = member
     name = obj.names[index]
-    if (Path(obj.path).name == "rdp_medium_row.o" or
-            name.startswith((".text.accu64.after_scopes.final.3.medium",
-                             ".rodata.accu64.after_scopes.final.3.medium"))):
+    if name.startswith((".text.accu64.after_scopes.final.3.medium",
+                        ".rodata.accu64.after_scopes.final.3.medium")):
         return 47
     final = re.match(r"^\.(?:text|rodata)\.accu64\.after_scopes\.final\.(\d+)\.", name)
     if final:
         return 4 + 2 * int(final[1])
+    if Path(obj.path).name == "rdp_medium_row.o":
+        return 47
     if name.startswith((".text.accu64.after_scopes.final.", ".rodata.accu64.after_scopes.final.")):
         return 4
     if name.startswith((".text.accu64.after_scopes.tail.", ".rodata.accu64.after_scopes.tail.")):

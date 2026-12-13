@@ -5639,6 +5639,17 @@ static void short_rows_profile(struct accu_result *result)
     }
 }
 
+__attribute__((section(".text.accu64.after_scopes.final.24.medium_queue_select"), noipa))
+static void short_rows_dispatch(struct accu_result *result)
+{
+    if (accu_memory_map_argument() == MEDIUM_QUEUE_SCOPE) {
+        row_count = 0;
+        accu_rdp_medium_queue(result);
+    } else {
+        short_rows_profile(result);
+    }
+}
+
 ACCU_TEST_TABLE(accu_rdp_end_issue_tests) = {
     {RDP_TERMINAL_OWNER_ID, "rdp.pre-irq-terminal-ownership", terminal_owner_profile},
     {RDP_END_ISSUE_ID, "rdp.end-offer-issue-timing", end_issue},
@@ -5646,7 +5657,7 @@ ACCU_TEST_TABLE(accu_rdp_end_issue_tests) = {
     {RSP_DMA_512_ID, "rsp.dma.serial-512", short_dma_512},
     {RDP_RING_RESTART_ID, "rdp.drained-ring-restart", ring_restart},
     {RSP_DMA_512_VIS_ID, "rsp.dma.rsp-busy-512", dma_visibility512},
-    {RDP_SHORT_ROWS_ID, "rdp.short-row-matched-end", short_rows_profile},
+    {RDP_SHORT_ROWS_ID, "rdp.short-row-matched-end", short_rows_dispatch},
     {RDP_FETCH_DMA_ID, "rdp.dma-fetch-matched-end", matched_fetch_dma},
     {RDP_LATE_SP_ID, "rdp.late-sp-retirement", matched_fetch_dma},
     {RSP_DMEM_READ_ID, "rsp.dma.cpu-dmem-read-during-queue", dmem_read_during_dma},

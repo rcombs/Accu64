@@ -580,3 +580,5 @@ finish:
     accu_probe_capture(RDP_SHORT_ROWS_ID, &report, bytes);
     accu_exact(result, report.flags, 0);
 }
+
+#include "rdp_medium_queue.inc"

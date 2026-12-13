@@ -173,3 +173,73 @@ accu_medium_pair_tail:
     break   0
 accu_medium_pair_end:
     .set pop
+
+    .section .rodata.accu64.after_scopes.final.24.medium_queue_rsp,"a",@progbits
+    .set push
+    .set noreorder
+    .set noat
+    .balign 16
+    .globl accu_medium_queue_rsp, accu_medium_queue_end
+    .globl accu_medium_queue_first, accu_medium_queue_ready, accu_medium_queue_before
+    .globl accu_medium_queue_offer, accu_medium_queue_immediate, accu_medium_queue_after
+    .globl accu_medium_queue_probe, accu_medium_queue_signal
+accu_medium_queue_rsp:
+    lw      $1,MEDIUM_INPUT($zero)       /* First source. */
+    lw      $2,MEDIUM_INPUT+4($zero)
+    lw      $3,MEDIUM_INPUT+8($zero)     /* Entry in the pre-offer runway. */
+    lw      $4,MEDIUM_INPUT+12($zero)    /* Second source. */
+    lw      $5,MEDIUM_INPUT+16($zero)
+    lw      $6,MEDIUM_INPUT+20($zero)    /* Entry in the observation runway. */
+    ori     $7,$zero,MEDIUM_LOCAL
+    ori     $8,$zero,0x10                /* SET_INTR */
+    ori     $9,$zero,MEDIUM_QUEUE_LOCAL
+    or      $12,$zero,$zero
+    .org accu_medium_queue_rsp + 42 * 4,0
+    mtc0    $7,$0
+    mtc0    $1,$1
+accu_medium_queue_first:
+    mtc0    $2,$2
+    jr      $3
+     nop
+    .rept 160
+    nop
+    .endr
+accu_medium_queue_ready:
+    mtc0    $9,$0
+    mtc0    $4,$1
+accu_medium_queue_before:
+    nop                                /* Pre-offer marker or BUSY witness. */
+accu_medium_queue_offer:
+    mtc0    $5,$2
+accu_medium_queue_immediate:
+    nop                                /* First post-offer slot or marker. */
+accu_medium_queue_after:
+    nop                                /* Marker for the immediate observer. */
+    jr      $6
+     nop
+    .rept 160
+    nop
+    .endr
+accu_medium_queue_probe:
+    nop                                /* Independent fixed-PC late observer. */
+accu_medium_queue_signal:
+    nop
+    ori     $7,$zero,8192
+.Lmedium_queue_wait:
+    mfc0    $10,$6
+    mfc0    $11,$5
+    or      $10,$10,$11
+    beqz    $10,.Lmedium_queue_done
+     addiu  $7,$7,-1
+    bnez    $7,.Lmedium_queue_wait
+     nop
+    b       .Lmedium_queue_write
+     ori    $7,$zero,1
+.Lmedium_queue_done:
+    or      $7,$zero,$zero
+.Lmedium_queue_write:
+    sw      $12,MEDIUM_RESULT($zero)
+    sw      $7,MEDIUM_RESULT+4($zero)
+    break   0
+accu_medium_queue_end:
+    .set pop
