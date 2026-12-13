@@ -5098,9 +5098,11 @@ and +3,072 Count. The terminal observer polls only CURRENT
 at 96-Count intervals. The interrupt observer polls only raw
 MI at the same interval. All three retain their original offer
 bracket and check the settled range, raw MI.DP, ACK, beam
-and idle-device state. The packet also retains two touched masks
-and the untouched qwords on either side of the draw for every
-populated row. The guest checks matching openings and the signed
+and idle-device state. The packet retains both touched masks,
+the actual qwords beginning at X=20 or X=48, and the next untouched
+right qword for every populated row. The guest checks the surrounding
+guards and verifies which of the four boundary lanes was written.
+It also checks matching openings and the signed
 terminal and raw DP steps. The decoder reports the early cursor
 differences and both signed completion brackets.
 
