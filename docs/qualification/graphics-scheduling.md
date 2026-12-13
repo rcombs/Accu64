@@ -4767,3 +4767,63 @@ The scored and scoped ROMs, raw USB captures, exact emulator
 identities and per-phase signed comparisons are in
 `Accu64Validation/runs/5390e3f0771b0467132bc9fb8321758c4b6ebe2ee74d8cae18095812da1d46a5`.
 [Fixture and decoder](../rdp.md#dry-imem-refill-after-an-uncached-predecessor)
+
+## Matched RGBA16 fill pacing across scanout modes
+
+Two direct SummerCart64 cold NTSC boots each pass all 48 FEP1 visits.
+The single and paced arms use the same eight 320×240 fills, one render
+target at `0x1F4580`, command arena at `0x219D80` and private scanout
+at `0x1CED80`. Command hash, five color words, both adjacent guards
+and DP acknowledgment agree on every visit. The CPU's END store
+and observer load are fixed at `0x801AB778` and `0x801AB7A8`.
+
+Enabled arms launch at live halfline 192. The stopped arms record
+a real halfline-192 anchor, stop the pixel type and wait the measured
+upper field bound, 783,562–783,564 Count across the two boots.
+VI_CURRENT reads zero at the stopped offers. Every raw-MI comparison
+has intersecting first-offer apertures against the live or elapsed
+beam anchor as appropriate.
+
+| Settled VI state | Single raw DP from first/final END | Paced raw DP from first END | Paced raw DP from final END |
+| --- | ---: | ---: | ---: |
+| Pixel type disabled | 265,576–265,604 | 265,595–265,644 | 259,457–259,507 |
+| RGBA16, H_START closed | 267,646–267,714 | 267,682–267,732 | 261,545–261,595 |
+| RGBA16, visible | 310,900–311,036 | 310,882–310,986 | 304,745–304,849 |
+
+From first END, the signed paced-minus-single intervals are
+−9 to +68 Count with pixel type disabled, −32 to +86 closed and
+−154 to +86 visible. Closed adds +2,038 to +2,138 Count over stopped.
+Visible adds +43,150 to +43,390 Count over closed. The latter
+matches the settled positive contrast in the current #378 control.
+The earlier negative-contrast pacing captures retain their separate
+launch conditions and historical calibration. #379 and #386 retain
+their own geometry, schedules and grades.
+
+The CURRENT visitors first see the terminal address +53 to +93
+Count from single END and +5 to +46 from the final paced END.
+Within their own visits, CMD_BUSY and PIPE_BUSY clear brackets
+also retain the independent Cause.IP2 bracket. The extra DPC reads
+delay Cause relative to the raw-MI visitor by +3,988 to +7,322 Count
+in phase-intersecting cohorts. The separate raw-MI timings in the
+table use the MI-only observation schedule.
+
+The pinned ares replay completes all 48 visits. Its raw DP from first
+END is about 271,000 Count stopped and 318,800 with either enabled
+mode. Its visible-minus-closed intervals span zero on both schedules.
+The selected Mupen replay completes every visit and matches settled
+colors and guards. Its raw DP arrives within 5–37 Count of the final
+END and its 12 CMD_BUSY visitors have a left-censored clear.
+
+The scoped ROM SHA-256 is
+`ee603f9f4807c8f25962cc8cb48ef879be511b27a6ae556b3ad49ea05e17273d`.
+Raw console and native packets, signed observations and legacy
+layout checks are retained under integrated ROM SHA-256
+`63764992a80e72bfd175f99c35255c02865608d8de83498b14b9e5a828890413`.
+[Fixture and decoder](../rdp.md#matched-rgba16-fill-pacing-across-scanout-modes)
+
+The integrated ROM passes the 1,090-row cold Default and warm ALL
+batches, including #378, #379 and #386. Both batches pass the strict
+#1157, #1158 and #1163 control decoders. The #1157 decoder now
+cross-checks the mixed-scoring final-offer and completion records.
+The same checks pass on the archived main capture and retain the
+older transcript format and timing bands.
