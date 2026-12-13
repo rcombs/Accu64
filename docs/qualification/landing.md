@@ -2,6 +2,30 @@
 
 [Qualification overview](../qualification.md) · [Test documentation](../development.md)
 
+## Manual RDRAM word placement
+
+The integrated ROM was built from `9cd8f900` with libdragon
+`e356bf3f56f7` and empty exclusions. Its SHA-256 is
+`c7bb6314aac4e4063ab314ed6f4750393e43c5cbcdf6f8947618f2ec5f568e6a`.
+Direct SummerCart64 used the NTSC Expansion Pak console, four neutral
+ports and the isolated EEPROM seed.
+
+Cold Default and same-boot warm ALL each completed 1,086 rows with
+417 matches, 145 timings in range, 300 observations, one expected
+fault and 223 expected skips. All verdicts agreed by ID. Both reports
+passed the #1157 timing and #1163 chronology checks. The #1505 and
+#1527 verdicts were unchanged. The 120 host tests completed with
+seven skips.
+
+The existing installed observer instructions and the complete
+`sp_probes` overlay have the same bytes as the qualified load-width
+build. The new stackless observer uses the original LW PC. The RMP1
+scope completed all 896 visits on each of two direct cold boots.
+The linked RMW1 and RMM2 scopes also completed all 640 and 252
+respective holdout visits on independent cold boots.
+
+[Manual-current placement results](memory-map.md#weak-current-word-placement-and-access-history)
+
 ## Manual RDRAM load widths
 
 The integrated ROM displays `7fb74a3` and has SHA-256

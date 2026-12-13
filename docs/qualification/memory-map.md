@@ -1076,6 +1076,60 @@ ROM, transcripts, and per-ID comparison are archived at
 `Accu64Validation/runs/fe8a7e7cf9862e8ba11fa33e8f31d2ad81f09c8dca7048c43e7e98e9a3bf034c/`.
 
 
+## Weak-current word placement and access history
+
+The RMP1 scope (`RUN 1504 00000006`) completed 896 visits on each
+of two direct SummerCart64 NTSC Expansion Pak cold boots. The fixed
+LW at `A40018B0` samples both words of each pair at physical
+`501088/8C`, `501090/94`, `501888/8C` and `501890/94`.
+Three seed patterns were crossed with a weak-mode store or register
+sham, a replay of the RMM2 setup reads or register sham, and two
+reciprocal visits. The automatic-current controls ran in the same
+scope. All final MODE, scratch, device and restoration checks passed.
+
+| Manual code and seed pair | Word | Cold A with surviving bits outside D[23:16] | Cold B with surviving bits outside D[23:16] |
+| --- | --- | ---: | ---: |
+| 9, `AAAA5555 / 5555AAAA` | Both | 0/128 | 0/128 |
+| 9, `F0F00F0F / 0F0FF0F0` | First | 9/64 | 1/64 |
+| 9, `F0F00F0F / 0F0FF0F0` | Second | 0/64 | 0/64 |
+| 9, `FFFFFFFF / 33CC33CC` | First | 64/64 | 56/64 |
+| 9, `FFFFFFFF / 33CC33CC` | Second | 0/64 | 0/64 |
+| 10, all three seed pairs | Both | 355/384 | 317/384 |
+
+The code-9 all-ones first word retained bits on both pages with either
+store or setup history. Across both boots, D[23:16] remained clear in
+all 1,536 weak observations. On cold A, one first read after restoring
+AUTO was partial. Its repeat recovered the exact backing without a
+rewrite. Every second AUTO read and every final backing guard passed.
+The results establish a difference between these tested seed words at
+the same sampled addresses. Smaller paired differences can reverse
+between boots, so the packets retain them as raw signed results.
+
+Measured MODE-close to LW-open is +1,023…+1,071 Count at the early
+setting and +1,443…+1,496 at the late setting across both captures.
+Weak-store-close to LW-open is +241…+260. The LW brackets span
+91…138 Count. For each boot, all 448 setup comparisons and all 448
+store comparisons have intersecting MODE-relative LW opening brackets.
+When measured from the actual MODE closing stamp, 425/427 setup and
+430/434 store comparisons open within 16 Count on cold A/B. The
+archived comparison uses historical RMM2 two-load brackets as pair
+envelopes and retains the RMW1 single-load control separately.
+
+The selected ares and Mupen comparison under lock
+`2261ec23ca20911155f0a5a723dab9c4b0153f0f1ed052daa0af0831813b6ca7`
+and staged Mupen under
+`6828a7d1d80b3996bb2748639e56df16d8df90554191644aa8b010b23d91620a`
+all completed 896 functional visits. Selected ares has 0/384 code-9
+and 325/384 code-10 words with surviving bits outside the weak byte.
+Selected Mupen returns the full seeded words. The staged model clears
+D[23:16] but retains all other seeded bits at both codes. The packet
+does not set new bounds on weak response.
+
+The ROMs, raw packets, lock files, signed word and timing comparisons
+and layout proof are archived under
+`Accu64Validation/runs/c7bb6314aac4e4063ab314ed6f4750393e43c5cbcdf6f8947618f2ec5f568e6a/`.
+
+
 ## D-cache index timing during memory-map validation
 
 The cold NTSC Expansion Pak boot of ROM
