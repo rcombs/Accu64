@@ -2069,3 +2069,58 @@ The legacy PSG1 and DSE2 scopes pass all 1,344 and 1,120 visits
 respectively. The integrated cold Default and warm ALL batches
 pass all 1,090 rows without verdict changes against main. The
 strict #1157, #1158 and #1163 diagnostics pass in both batches.
+
+## SP interrupt and Cause sampling phase
+
+Both ROM-direct SummerCart64 NTSC Expansion Pak boots passed all 1,536
+SCP1 isolated visits. The six-slot sweep keeps the SIP1 resident worker
+and the stop PCs fixed. Each observation uses its own launch. The CPU
+release store is at `0x8021608C` and MI, STATUS and Cause share the
+observation PC `0x80216784`. The two Cause consumers are four bytes
+apart and share the input PC.
+
+| Edge from the release bracket, Count | Raw MI.SP | Adjacent Cause.IP2 | Spaced Cause.IP2 | SP_STATUS.HALT |
+| --- | ---: | ---: | ---: | ---: |
+| Software HALT with SET_INTR | +185 to +201 | +193 to +204 | +193 to +203 | +183 to +205 |
+| Interrupt-enabled BREAK | +183 to +199 | +191 to +202 | +191 to +201 | +175 to +202 |
+
+| Signed contrast, Count | Adjacent Cause minus MI | Spaced Cause minus MI | Adjacent minus spaced Cause |
+| --- | ---: | ---: | ---: |
+| Software HALT with SET_INTR | -8 to +18 | -8 to +18 | -9 to +9 |
+| Interrupt-enabled BREAK | -6 to +19 | -8 to +18 | -8 to +9 |
+
+Every listed phase-paired interval includes zero. Across both console
+boots, all 1,536 Cause reads agreed with the bit their consumer used.
+The hardware aperture was 2 to 3 Count for the adjacent consumer and
+2 for the separated consumer. Raw MI used 7
+to 8 Count. Aperture and signed bounds retain
+independent visit and release uncertainty.
+
+The held MI.VI control passes a third cold console capture. All 768
+Cause reads see and consume the already pending IP2. The SP ACK leaves
+it set, and the final VI ACK clears it. The first two calibration
+layouts rejected a valid stopped-scanout transition because CURRENT
+briefly retained line 2. The qualified scope samples after settling and
+checks that CURRENT holds steady across a further 4,096 Count.
+The sealed ares and Mupen controls also retain the held Cause bit through SP ACK.
+
+With reference lock `685c007857ee43f8e539826181876ede534dab77f4b2ef212145285eef64dc7b`, sealed ares overlaps
+96 of 96 physical Cause apertures. The selected Mupen clears
+the settled functional guards and has no bounded timing edges through
+the last sampled cuts in this scope. The independently rebuilt archived
+Mupen trial uses lock `21e22a1eb228d5d17a8f0e47603c53686044d368e7e7db67a56e14110ef28dbe` and component manifest
+`29352ca40d791b6a7f42faa30dd9ef1486b43b1af288b3dbcfcb6970e9c86f0d`. Adding its six-Count option changes Cause
+overlap from 2/96 to 92/96. The two options
+produce identical raw MI.SP and HALT brackets, including 48/48
+overlapping raw MI brackets against the console. The remaining four
+spaced-consumer brackets end one Count before their physical lower
+limits. This comparison leaves a fixed hardware publication delay
+unresolved.
+
+The stopped ROM is `47212092d9eb07b1ae287e751c8345b2a13a0f72be5869aeecf004c308226ead`, the held-line ROM is
+`e4620de03d4d03519ddf1db8aaffc8550767d1b9ccfbafdfd0d6a05e0cabf966`, and the independent SIP1 rerun is `c593dbbef4efb0c3bbb3aba332fab50b2d6d1d13aeef9610dbbc488c05c02963`.
+SIP1 passes all 1,584 visits and retains the original linked workers.
+The integrated ROM `8dc970097d2ba5e76e9241bc4c693d325409015ded4b2376a95ae9073d0d8e95` passes both 1,090-row Default
+batches. The archive contains the raw captures, signed intervals,
+validated source and emulator build identities.
+[Scope and decoder](../contention.md#sp-interrupt-and-cause-sampling-phase)
