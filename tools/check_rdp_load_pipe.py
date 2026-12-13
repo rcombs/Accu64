@@ -348,8 +348,23 @@ def timing_issues(data, reference):
         for name in GATES:
             observed = [v[profile]["contrasts"][name] for v in data["passes"]]
             qualified = reference[profile]["contrasts"][name]
-            checks = [("final END to CURRENT", [o["data_end_to_current"] for o in observed],
-                       qualified["data_end_to_current"])]
+            latency = [o["data_end_to_current"] for o in observed]
+            standard = qualified["data_end_to_current"]
+            by_backlog = qualified.get("data_end_to_current_by_pre_final_unread")
+            checks = [("final END to CURRENT", latency, standard)]
+            if by_backlog:
+                single = "single_pipe" if name.endswith("_with_pipe") else "single"
+                windows = [
+                    by_backlog.get(str(o["pre_offer_unread"][-1]), standard)
+                    if v[profile][single]["offers"][-1]["before"]["unread"] == 0 else standard
+                    for v, o in zip(data["passes"], observed, strict=True)
+                ]
+                early = sum(hi < minimum for (_, hi), (minimum, _) in zip(latency, windows, strict=True))
+                late = sum(lo > maximum for (lo, _), (_, maximum) in zip(latency, windows, strict=True))
+                if max(early, late) > len(latency) // 2:
+                    errors.append(f"{profile} {name} final END to CURRENT outside backlog-matched windows "
+                                  f"({early} early, {late} late)")
+                checks = []
             if pair:
                 lo, hi = qualified["pre_final_unread"]
                 for p, visit in enumerate(observed, 1):
