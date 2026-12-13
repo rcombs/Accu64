@@ -9,6 +9,7 @@ enum {
     RIGHT_ARMS = RIGHT_SHAPES * RIGHT_CONDITIONS,
     RIGHT_WINDOW = 40,
     RIGHT_BAD_TIME = 0x1000,
+    RIGHT_COLOR_DARK = 0xb801, RIGHT_COLOR_LIGHT = 0xc001, RIGHT_DEPTH = 0x3540,
 };
 
 struct right_live {
@@ -17,7 +18,8 @@ struct right_live {
 };
 struct right_line {
     uint32_t color_mask[2], depth_mask[2];
-    uint32_t color_guard[4], depth_guard[4]; /* Left qword followed by right qword. */
+    uint32_t color_boundary[2], depth_boundary[2];
+    uint32_t color_guard[2], depth_guard[2];
 };
 struct right_result {
     struct edge_result edge;
@@ -47,15 +49,21 @@ static RIGHT_CODE void right_surface(struct right_result *entry)
     struct footprint_result *const r = &e->run;
     const volatile uint16_t *const c = UncachedAddr(footprint_surface(r->color));
     const volatile uint16_t *const z = UncachedAddr(footprint_surface(r->depth));
-    const uint32_t right = X + ((r->width + 3) & ~3u);
+    const unsigned boundary = r->width <= 5 ? 4 : 32;
+    const unsigned right = X + ((r->width + 3) & ~3u);
+    const bool crossed = r->clear == FAR_Z && r->width > boundary;
     const uint32_t fill[] = {BG * 0x10001u, r->clear * 0x10001u};
     const uint64_t expected = r->clear == FAR_Z ? (1ull << r->width) - 1 : 0;
     edge_render(e);
     for (unsigned y = 0; y < EDGE_ROWS; ++y) {
-        const unsigned row = GUARDS + (Y + y) * WIDTH;
+        const unsigned screen_y = Y + y;
+        const unsigned row = GUARDS + screen_y * WIDTH;
+        /* X=20 and X=48 both use column zero of the square RGB dither. */
+        const uint32_t written[] = {screen_y & 3 ? RIGHT_COLOR_DARK : RIGHT_COLOR_LIGHT, RIGHT_DEPTH};
         struct right_line *const line = &entry->lines[y];
         const volatile uint16_t *const planes[] = {c + row, z + row};
         uint32_t *const masks[] = {line->color_mask, line->depth_mask};
+        uint32_t *const words[] = {line->color_boundary, line->depth_boundary};
         uint32_t *const guards[] = {line->color_guard, line->depth_guard};
         for (unsigned plane = 0; plane < 2; ++plane) {
             const volatile uint16_t *const pixels = planes[plane];
@@ -67,13 +75,17 @@ static RIGHT_CODE void right_surface(struct right_result *entry)
             if (mask != expected)
                 r->errors |= BAD_RENDER;
             const volatile uint32_t *const left_words = (const volatile uint32_t *)(pixels + X - 4);
+            const volatile uint32_t *const boundary_words = (const volatile uint32_t *)(pixels + X + boundary);
             const volatile uint32_t *const right_words = (const volatile uint32_t *)(pixels + right);
             for (unsigned i = 0; i < 2; ++i) {
-                guards[plane][i] = left_words[i];
-                guards[plane][i + 2] = right_words[i];
-                if (guards[plane][i] != fill[plane] || guards[plane][i + 2] != fill[plane])
+                words[plane][i] = boundary_words[i];
+                guards[plane][i] = right_words[i];
+                if (left_words[i] != fill[plane] || guards[plane][i] != fill[plane])
                     r->errors |= BAD_RENDER;
             }
+            const uint32_t first = crossed ? (written[plane] << 16) | (fill[plane] & 0xffff) : fill[plane];
+            if (words[plane][0] != first || words[plane][1] != fill[plane])
+                r->errors |= BAD_RENDER;
         }
     }
 }
@@ -235,7 +247,7 @@ static RIGHT_CODE void raster_right_edge(struct accu_result *result)
     struct right_packet *const p = &right_report;
     memset(p, 0, sizeof *p);
     p->magic = RIGHT_MAGIC;
-    p->version = 1;
+    p->version = 2;
     p->count = RIGHT_ARMS * VISITS;
     p->stride = sizeof(struct right_result);
     p->command = PhysicalAddr(COMMANDS);

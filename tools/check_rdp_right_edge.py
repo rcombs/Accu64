@@ -21,7 +21,7 @@ STRIDE = Struct(f">{76 + ROWS * LINE_WORDS}I")
 
 def decode(raw):
     p = dict(zip(HEAD, HEADER.unpack_from(raw), strict=True))
-    if ((p["magic"], p["version"], p["stride"], p["count"]) != (0x54455734, 1, STRIDE.size, 2 * ARMS)
+    if ((p["magic"], p["version"], p["stride"], p["count"]) != (0x54455734, 2, STRIDE.size, 2 * ARMS)
             or len(raw) != HEADER.size + 2 * ARMS * STRIDE.size or p["completed"] > 2 * ARMS):
         raise ValueError("Unexpected TEW4 layout")
     p.update(sha256=sha256(raw).hexdigest(), rows=[])
@@ -40,7 +40,8 @@ def decode(raw):
         words = w[76:]
         row["lines"] = [dict(color_mask=(words[j] << 32) | words[j + 1],
                              depth_mask=(words[j + 2] << 32) | words[j + 3],
-                             color_guard=words[j + 4:j + 8], depth_guard=words[j + 8:j + 12])
+                             color_boundary=words[j + 4:j + 6], depth_boundary=words[j + 6:j + 8],
+                             color_guard=words[j + 8:j + 10], depth_guard=words[j + 10:j + 12])
                         for j in range(0, len(words), LINE_WORDS)]
         p["rows"].append(row)
     return p
@@ -82,10 +83,19 @@ def functional(p):
             issues.append(("settled device or ACK", r["sequence"]))
         if r["guards"] or any(r[key] != expected_mask.bit_count() * ROWS for key in ("color_touched", "depth_touched")):
             issues.append(("touched count", r["sequence"]))
+        color_fill, depth_fill = 0x296B296B, clear * 0x10001
+        crossed = not rejected and width in (5, 33)
+        # Both boundary words lie in column zero of the square RGB dither.
+        def boundary_color(y):
+            return ((0xB801 if (9 + y) & 3 else 0xC001) << 16 | 0x296B) if crossed else color_fill
+
+        depth_first = 0x3540 << 16 | clear if crossed else depth_fill
         if any(line["color_mask"] != expected_mask or line["depth_mask"] != expected_mask
-               or line["color_guard"] != (0x296B296B,) * 4 or line["depth_guard"] != (clear * 0x10001,) * 4
-               for line in r["lines"]):
-            issues.append(("mask or guard qword", r["sequence"]))
+               or line["color_boundary"] != (boundary_color(y), color_fill)
+               or line["depth_boundary"] != (depth_first, depth_fill)
+               or line["color_guard"] != (color_fill,) * 2 or line["depth_guard"] != (depth_fill,) * 2
+               for y, line in enumerate(r["lines"])):
+            issues.append(("boundary lane, mask or guard qword", r["sequence"]))
         endpoints = ("cursor_lo", "cursor_hi", "current", "last_active", "irq_lo", "irq_hi", "mi")
         if observer == 0 and (any(s[key] for key in endpoints) or len(r["cuts"]) != 2):
             issues.append(("early observer isolation", r["sequence"]))
