@@ -2,6 +2,26 @@
 
 [Qualification overview](../qualification.md) · [Test documentation](../development.md)
 
+## On-demand texture-source row history
+
+The integrated ROM displays `709ddd1` and is based on `f7d9143`.
+Its SHA-256 is
+`4a74c59c7400185f04bb2d72f40a2e1408c3cc4a1c6fae308008d5b2b8dc9440`.
+It uses libdragon `e356bf3f56f7` with an empty build-time exclusion
+list. The original NTSC Expansion Pak console booted directly from
+SummerCart64 with four neutral ports and isolated 4 Kbit EEPROM.
+
+Cold Default and same-boot warm `ALL` each completed 1,086 rows with
+417 exact matches, 145 timings in range, 300 observations, one expected
+fault and 223 expected skips. There were zero changed verdicts,
+46 changed timing rows and 102 changed observations. #1464 and #1465
+matched in both batches and #1157 retained its signed timing bands.
+Cold selector zero of #1483 passed all 32 scored and two warmup visits.
+Both TRH1 boots passed all 32 visits. Host tests completed 120 cases
+with seven skips.
+
+[Texture-source row qualification](graphics-scheduling.md#texture-source-row-history-before-a-common-suffix)
+
 ## Long post-SP depth-history alias
 
 The integrated ROM displays `29a2ebf`, is based on `f7d9143` and has

@@ -1467,6 +1467,52 @@ agree on all 873 stable IDs. Their default load images
 differ only in the displayed revision.
 [Fixture and decoder](../rdp.md#repeated-texture-uploads-at-pre-end-cuts)
 
+### Texture-source row history before a common suffix
+
+Two independent direct SummerCart64 cold boots of scope ROM
+`68ac5c7c43b41dc3c52b5104a3a9ddd59fff90f7ebba57346e61dca255c2ade9`
+passed all 32 visits each on the original NTSC Expansion Pak console.
+All 16 rotated/repeated pairs per boot had intersecting offer and
+cut apertures. At the pre-suffix cut, visible scanout retained
+17,216 unread bytes at beam 208 and stopped scanout retained
+17,056. Each rotated-minus-repeated cursor contrast was zero.
+Raw MI.DP was clear at every cut.
+
+The envelopes below are in Count and contain signed comparisons
+formed inside each matched reciprocal visit. The common suffix
+columns start at the observed CURRENT crossing of the prefix
+boundary. That crossing is a fetch witness. Draw retirement can
+occur later, and the separate suffix-offer intervals retain the
+queued prefix delay.
+
+| Scanout and suffix | First END to terminal CURRENT | First END to raw MI.DP | Prefix cursor to terminal CURRENT | Prefix cursor to raw MI.DP |
+| --- | ---: | ---: | ---: | ---: |
+| Off, 2 uploads | −397…+269 | −521…+393 | −407…+406 | −403…+403 |
+| Off, 18 uploads | −397…+400 | −392…+392 | −408…+532 | −403…+529 |
+| Visible, 2 uploads | −653…+782 | −521…+774 | −411…+667 | −276…+659 |
+| Visible, 18 uploads | −1679…+1550 | −1674…+1674 | −1561…+1432 | −1556…+1556 |
+
+No signed direction repeated across all visits of any profile.
+Color and depth frame hashes and command witnesses matched within
+each suffix length. The settled draws had color hash `3f4095f7`
+and depth hashes `5d1273e5` and `c36a5be5` for the short and
+long suffixes.
+
+Pinned ares `d1a991e3` and Mupen `6e9df75f` under reference
+lock `3d012faaea53147ef2b9ed3cf95df9e579f2b21dfeb4b6eadc71a3a43a3b2f11`
+passed all 32 functional visits. Their signed intervals included
+zero at every timing comparison. At the visible cut ares was 160
+bytes ahead of the physical cursor, and Mupen had fetched the
+entire prefix. For the visible long suffix, absolute first-END
+to terminal CURRENT was +1,524,479…+1,526,158 Count on N64
+and +1,003,390…+1,003,534 on ares. The rotation comparison
+shows a much smaller effect under this fixture's traffic.
+
+The scope and integrated ROM, console packets, pinned native receipts
+and individual brackets are in
+`Accu64Validation/runs/4a74c59c7400185f04bb2d72f40a2e1408c3cc4a1c6fae308008d5b2b8dc9440/`.
+[Fixture and decoder](../rdp.md#texture-source-row-history-before-a-common-suffix)
+
 ### Triangle-2 depth visibility at the first upload cut
 
 Standalone ROM
