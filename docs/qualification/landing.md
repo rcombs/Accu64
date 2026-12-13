@@ -5222,3 +5222,23 @@ RSP program retain their WIS2 machine words. Host checks ran 111 tests
 with three skips.
 
 [Refill timings and phase-matched address contrasts](graphics-scheduling.md#dry-imem-refill-address-crossover)
+
+## Linked older timing scopes
+
+The combined ROM SHA-256 is
+`a4baae849b5915a03173275b0b22c69dee9b793ffa816c7cf04e674f4f01de52`.
+Cold Default and warm ALL each preserve all 1,090 prior-main verdicts.
+The strict #1157 timing and #1163 chronology checks passed in both
+generations. The host suite ran 120 tests with seven skips.
+
+Running the selected scopes on the combined link gave 168 passing
+WIX2 visits, eight passing EST1 visits and 96 passing RWL1 visits.
+The original hardware packets remain the per-phase references.
+The copied WIS2 and WIS3/WIS4 CPU sampler images compare byte for
+byte with the previous main build.
+
+The RWL1 packet has seven samples outside the two archived boots'
+phase-matched observational bands. Comparing those two original
+boots directly produces 25 and 26 such deviations. The new packet
+retains those signed differences, including a 27-Count closed
+painting LHU. The existing guest timing and device-state checks pass.
