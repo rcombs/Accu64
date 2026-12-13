@@ -40,7 +40,7 @@ enum { RDP_COPY_WIDTH = 1024, RDP_COPY_HEIGHT = 8 };
 #define accu_copy_marks ACCU_SCRATCH_ARRAY(copy_marks, uint32_t)
 
 void accu_rdp_copy_stall(struct accu_result *);
-enum { RDP_COPY_RECT_FOOTPRINT_32 = 4, RDP_COPY_RECT_FOOTPRINT_16 = 5 };
+enum { RDP_COPY_RECT_FOOTPRINT_32 = 4, RDP_COPY_RECT_FOOTPRINT_16 = 8 };
 void accu_rdp_copy_rect_aligned(struct accu_result *);
 void accu_rdp_copy_rect_offset(struct accu_result *);
 enum { RSP_GRAPHICS_BREAK_ID = 1101, RDP_COPY_0D_FIRST = 1102, RDP_COPY_0D_LAST = 1105, RSP_IMEM_HALT_ID = 1106, RSP_IMEM_HALT_BLOCKED_ID = 1107 };

@@ -69,7 +69,6 @@ static const struct register_range register_ranges[] = {
     /* Aligned RUN selectors for scoped timing fixtures. */
     {RDP_COPY_RECT_LAST, RDP_COPY_RECT_FOOTPRINT_32, RDP_COPY_RECT_FOOTPRINT_16 + 1, false},
     {ACCU_RDP_SECOND_YIELD_TEXTURED, ACCU_RDP_ROW_PUBLICATION, ACCU_RDP_READ_WIDTH + 1, false},
-    {RDP_FIRST_EXTENSION_ID, RDP_FIRST_EXTENSION_WARM_SCOPE, RDP_FIRST_EXTENSION_COLD_SCOPE + 1, false},
     {RDP_STARTUP_ID, RDP_STARTUP_EMPTY_SCOPE, RDP_STARTUP_EMPTY_SCOPE + 1, false},
     {SI_RAPID_BATCH, ACCU_SI_READ_STREAM_SCOPE, ACCU_SI_READ_REPEAT_SCOPE + 1, false},
     {ACCU_RDP_VI_POST_SP_DEPTH, ACCU_RDP_DEPTH_HISTORY_SCOPE, ACCU_RDP_DEPTH_HISTORY_SCOPE + 1, false},
@@ -192,6 +191,8 @@ static inline bool manual_current_profile(uint32_t address)
 bool accu_memory_map_select(unsigned id, uint32_t address)
 {
     if (!address ||
+        (id == RDP_FIRST_EXTENSION_ID &&
+         (address == RDP_FIRST_EXTENSION_WARM_SCOPE || address == RDP_FIRST_EXTENSION_COLD_SCOPE)) ||
         (id == RDP_BLEND_FIFO_ID &&
          (address == ACCU_BLEND_SCANOUT_SCOPE || address == ACCU_BLEND_ZERO_WIDTH_SCOPE)) ||
         (id == RDP_TERMINAL_OWNER_ID && address <= ACCU_RDP_OWNER_FIFO_SCOPE) ||
