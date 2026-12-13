@@ -2,6 +2,157 @@
 
 [Qualification overview](../qualification.md) · [Test documentation](../contention.md)
 
+## Short SP DMA control-register interlock
+
+Source `78087f24` with libdragon `e356bf3f56f7` qualified ISD1
+and ISR1 in the integrated ROM. The handoff at intake and before
+qualification had SHA-256
+`db8c2780bea13160875fdddbb18c9ef8961517f9c7539d21eb4576de1798fc9e`.
+
+ISD1 (`RUN 1507 00000084`) uses scope ROM
+`8e6bf3322a40aedb1627d19b61a752c98d16b514ce8249384583d56815c5e670`.
+Each direct cold NTSC SummerCart64 boot with Expansion Pak passed
+all 1,422 visits. The raw packet hashes are
+`0ab295f04bb7d4dd65daac20749fab3f22eb9d22d0e112e40173de7a58949633`
+and `70937c1af6bd4ec7b594599b495b3d31fcfec0f58e57c15dc1c1cc6bda0cf257`.
+Both boots give the following first new-word slots.
+
+| Register writes before RD_LEN | Before-LW STATUS enabled, bracket / word-first or word-only | Before-LW STATUS replaced by NOP, all orders |
+| --- | ---: | ---: |
+| Adjacent DRAM_ADDR | 18 / 19 | 19 |
+| DRAM_ADDR then NOP | 20 / 21 | 21 |
+| DRAM_ADDR then SIG0 | 18 / 19 | 19 |
+
+The two-slot shift from the intervening NOP survives removal of the
+STATUS write at LW−3. The one-slot contrast between observer orders
+disappears. DMA_BUSY and SP_STATUS show the same distinction. Separate
+DRAM_ADDR visits see source +8 at all sampled gaps, including early
+old-word gaps. Independent SIG2 visits see clear at the +210
+programmed cut and set at +220. Their actual CPU read brackets
+overlap, leaving the smaller terminal issue difference unresolved.
+
+| DSV5 parked CPU tap, programmed Count | Returned DMEM word | Separate STATUS | Signed DMEM LW minus register-sham duration |
+| ---: | --- | --- | ---: |
+| +196 | Old | BUSY | +13…+14 Count |
+| +198 | New | BUSY | +27…+28 Count |
+| +216 | New | Clear | +13…+14 Count |
+
+The CPU samples use the original `LW; SYNC; MFC0 Count` close.
+Opening stamps differ by at most one Count in these pairs. The
+STATUS witness is a separate launch, with no implication that its
+BUSY value was sampled after the DMEM load. The independent DSV4
+settled-page witness remains the grant-order control.
+
+ISR1 (`RUN 1508 00000006`) uses scope ROM
+`6192ff1c0fc6f74d1afb7254fb59ec66e511cbf828f2b7109b4a12cf93973649`.
+Both direct cold boots passed all 1,128 visits. Raw packet hashes are
+`d0f09e9101aa0d948c3bdb2af6a51bcf4d17473ab6bd39cc31de4d5b1d4ee597`
+and `931518106db71e94a10b3652ba17ffb6b048e016a63dc93572d3f90fade01958`.
+With SET_SIG3 at LW−3, the earliest new word is at gap 15 for
+the bracket and gap 16 for word-first and word-only. Replacing
+SET_SIG3 with a NOP gives gap 16 for every order. All three
+DRAM_ADDR schedules have these same earliest slots. The scopes
+retain the later old-word observations, which extend to gap 22
+in the final boots. Their independent cursor visits all read
+source +8. Across both new profiles and boots, every new-word
+observation with a later local BUSY read has BUSY clear.
+
+ISR1's Cause marker visits bound the gap-16 marker at
++228…+241 Count from release and the gap-19 marker at
++233…+246 across the two boots. Signed order comparisons in
+the raw report cross zero. These visits measure first Cause.IP2 after the RSP's marker.
+The IRQ/ACK and final DMA checks are independent of the local
+word observation.
+
+Under reference lock
+`df2222749f2de787993be80ca16539df2cab3b8ace1eb43829dfd2ab8dbe4f1a`,
+selected ares passes both profiles' functional guards. ISD1 first
+new words appear at 15, 16 and 16 for the three DRAM_ADDR paths,
+respectively, with no effect from the before-LW STATUS write.
+It returns the same CPU words and measures +20…+21 Count over
+the +198 sham. ISR1 always sees its first new word at gap 16.
+Selected Mupen returns the new word at the early slot 8 in
+60 rows per profile and completes every visit. In ISD1 its
++196 returns already show the new word and its +198 tap adds
++14…+15 Count over the sham. On all ISR1 marker visits,
+Cause.IP2 is already asserted when the guest first samples it.
+The replay receipts preserve the different observation clocks.
+
+## Short SP DMA word and BUSY retirement
+
+The DSV6 scope `RUN 1507 00000080` completed 944 visits on each of
+two direct cold NTSC SummerCart64 boots with Expansion Pak. Code
+revision `c7020afa` uses libdragon `e356bf3f56f7`. The scope ROM
+SHA-256 is `386b929cdaf28e119aa0b83019656f2f8f280b9da78acb59332726a404f548b1`.
+The raw packet SHA-256 values are
+`ce6aaf1dd9d35c3f3be0c5b07b8db7dbfb3e22e85f1b30bb61776f33d72dfbe7`
+and `8510746f6c16cc8c0ca1015a4b7e39b28d72fbe130e757704143e48f02137988`.
+
+| DSV6 local observer | Last old word | First new word |
+| --- | ---: | ---: |
+| DMA_BUSY or SP_STATUS bracketing the word | 17 | 18 |
+| Same two register reads after the word | 18 | 19 |
+| Word alone | 18 | 19 |
+
+The transition bands hold for both reciprocal placements, parked
+and live DPC, and both cold boots. At slot 18 the bracketing reads
+see BUSY before the new word and clear afterward; the word-first
+and word-only controls still see the old word. None of the 576
+paired observations on either boot sees BUSY after a new word.
+This leaves the edge order inside the instruction-slot bracket
+unresolved. All 144 independent local DRAM_ADDR reads on each boot
+show source +8, including slot 8 while the word control still
+reads the old value.
+
+Live END is +196…+200 Count from HALT release on the local visits.
+Each boot has 409 parked/live local-visit pairs with intersecting
+beam, release and scheduled START/END brackets. The sampled words,
+BUSY bits and cursors agree within all of these pairs. The independent CPU STATUS
+read sees BUSY in 34/80 and 36/80 visits respectively. Its positive
+brackets span +190…+218 Count from release with DPC parked and
++203…+220 with DPC live. The CPU observer windows overlap.
+The earlier 1,808-visit DSV4 settled-page witness remains the
+grant-order control.
+
+SBR1, the independent `RUN 1508 00000005` comparison, uses the
+same code revision and a scope ROM SHA-256 of
+`896da9d2d949c26398dbccd00ed9fde1b8651981a17311b9070ffca86cb70053`.
+
+Both cold SBR1 boots completed 456 visits with zero guard flags. Their
+raw packet SHA-256 values are
+`1188853ddcff355770c2602e0b2b0838da47981f0c2adc28036076919eaba9b8`
+and `d3e7ec16e2e858898e773b405bd6d1456eb88df853fdb6f966b526e0e9a537fb`.
+The sampled words, BUSY bits and cursors agree across all 456
+launch-matched pairs between boots. The last-old/first-new pairs are 15/16 with VI
+format disabled and 20/21 with live 320-wide VI at half-line 192
+and H_START zero. They hold for all three word observation orders.
+All 76 independent local DRAM_ADDR reads per boot see source +8.
+Every new-word sample has BUSY clear at the later local read.
+The intermediate cartridge saw old data and BUSY on both direct
+boots at the word-first gap-60 visit. The final variant keeps that
+gap as an observation and checks a separate settled gap 192.
+
+Selected ares completed both scopes with zero functional flags, but
+DSV6's first new word appears at slot 16 in every order and its
+independent CPU STATUS sweep sees BUSY at 8/80 apertures. Its
+DSV6 beam brackets leave 22 and 26 matches by launch aperture,
+of which 18 and 20 have the same observed tuple. For SBR1, 414
+of 456 observation tuples match at intersecting
+apertures on either boot. The enabled-blank first new word is
+one slot early at slot 20.
+Selected Mupen reaches the new word by the early slot 8 in both
+scopes, with 40 DSV6 and 20 SBR1 early-word mismatches and no
+DSV6 CPU BUSY observations. The native results use reference lock
+`df2222749f2de787993be80ca16539df2cab3b8ace1eb43829dfd2ab8dbe4f1a`.
+The raw packets and per-engine receipts retain both observations
+and the actual launch apertures.
+
+The intake handoff SHA-256 is
+`944695e8cddfa3e2e2fffac2383b47c912c1a2669a0827a31d15a1ae9eb7a393`.
+The handoff rechecked before qualification, including the ares
+BUSY-hold versus CPU sampling-phase comparison, has SHA-256
+`25cc2f747de156c18376805bc4aa28ab4e4866f5f21939a4df69286be293ef06`.
+
 ## Pre-offer RSP signal aperture
 
 PSG1 completed 1,344 visits on each of two independent direct cold NTSC

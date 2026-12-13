@@ -2,6 +2,45 @@
 
 [Qualification overview](../qualification.md) · [Test documentation](../development.md)
 
+## Short SP DMA control-register interlock
+
+The integrated ROM SHA-256 is
+`e034ad8eece807e8d4f420e068345f00d6fc4c1ab364240291678447249e7956`.
+It uses source `78087f24`, libdragon `e356bf3f56f7` and an empty
+exclusion list. Cold Default and same-boot warm ALL completed 1,086
+rows each with identical verdicts by ID. Each batch has 417 matches,
+145 timings in range, 300 observations, 223 expected skips and
+one expected fault. Both original #1157 timing checks pass. The
+host suite ran 120 tests with seven skips.
+
+On this integrated revision the independent DSV5, DSV6 and SBR1
+selectors complete 1,200, 944 and 456 visits respectively with
+no failed guards. The old DSV worker images, DSV5 CPU-read driver,
+and #1508 address-release and retirement drivers retained their
+linked addresses and bytes.
+
+[Scoped hardware and emulator comparisons](contention.md#short-sp-dma-control-register-interlock)
+
+## Short SP DMA word and BUSY retirement
+
+Integrated ROM SHA-256
+`a36341923c2f1d586573b9a7dce60fd7a7add5be58eabe47e2ecc108d5a070b9`
+uses source `c7020afa`, libdragon `e356bf3f56f7` and an empty
+exclusion list. Both cold Default and same-boot warm ALL on direct
+NTSC SummerCart64 complete 1,086 rows with identical verdicts by ID.
+Each has 417 matches, 145 timings in range, 300 observations,
+223 expected skips and one expected fault. The #1157 original timing
+decoder passes both reports. The host suite ran 120 tests with
+seven skips.
+
+The previous DSV5 1,200-visit selector and #1508 280-visit address
+sweep each pass on the preceding layout-fixed revision. The final
+ELF retains the original DSV4/5 worker images, #1508 address
+runway, warmed CPU release, and address-spacing driver at their
+previous addresses with identical machine bytes.
+
+[Scoped hardware and native observations](contention.md#short-sp-dma-word-and-busy-retirement)
+
 ## PSG1 pre-offer RSP signal aperture
 
 The integrated ROM displays `3e3e796` and has SHA-256
