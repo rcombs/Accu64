@@ -3516,6 +3516,39 @@ the entire guarded color buffer, the command hash and DP ACK.
 signed Count contrasts and each pair's realized opening brackets.
 [FEG1 console qualification](qualification/graphics-scheduling.md#rgba16-fill-geometry-and-render-stride)
 
+### RGBA16 fill PipeSync overlap
+
+`RUN 378 00000003` selects FPS1. It reuses the FEG1 single END,
+232-byte command range at `0x219D80`, RGBA16 color image at
+`0x1F4580` and 320-pixel stride. An untimed list at `0x21C9D0`
+sets the image, scissor, fill cycle and constant color between
+PipeSyncs. It drains through FullSync and acknowledges DP before
+each visit. The packet retains the DPC status on entry and after
+the primer to document the initial idle PIPE_BUSY state. The timed list repeats the same image, scissor and
+mode values and leaves each former SetFillColor slot as a NoOp.
+
+The active rectangle count is zero, one or eight. Every active
+rectangle covers the same 320×240 surface. Within each draw count the four command lists
+independently keep or replace the setup PipeSync and the eight
+later PipeSyncs with NoOps. The rectangle positions, terminal
+FullSync and END address stay fixed. H_START stays closed.
+At the real halfline-192 anchor the sampler disables VI pixel
+type and waits one measured field before its END offer.
+
+Four passes alternate visit order and swap the terminal CURRENT
+and raw MI.DP observers. Each has the independent Cause.IP2
+bracket. The guest checks both FullSync acknowledgements, launch,
+command integrity and every framebuffer word after retirement.
+The no-draw control must preserve the sentinel. All drawing arms
+expect the same final color. The packet retains the first
+mismatched word and value if a surface check fails.
+
+`tools/check_rdp_fill_pipe_sync.py raw.bin --check` exports each
+signed setup-only and later-slots comparison with the actual
+opening brackets. It also reports the difference in the later
+PipeSync effect between draw counts at common opening phases.
+[Console qualification](qualification/graphics-scheduling.md#rgba16-fill-pipesync-overlap)
+
 ## Second retrace deadline with a graphics handoff
 
 The setup logs raw SP and AI state and can drain an inherited
