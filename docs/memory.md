@@ -1042,6 +1042,34 @@ intersection of the write, restore and load apertures in each
 reciprocal cohort. Both timing treatments retain separate RI snapshots.
 Use `tools/check_vi_h_start_edge.py --check` for the captured packet.
 
+#### Paced and dependent CPU reads after an H_START close
+
+Send `RUN 1473 00000005` and then `RAW 1473`. The `VGC1`
+profile uses the VHS2 prior-field gate preparation and a line-384
+H_START write at +2,420 Count. It holds the window open, closes it,
+or holds it closed. The next line-384 crossing supplies the shared
++1,632 Count opening and the +64 Count rewrite sham. VI uses origin
+`1A4400`, width 320 and X_SCALE `01C0`. The three histories run
+in reciprocal order with refresh enabled and other devices idle.
+
+The two eight-load bodies read the same KSEG1 ring words starting
+at `1A2000` with a 16-byte stride. The paced body uses the ZVB1
+48-Count deadline schedule and keeps all eight issue/return pairs
+in registers until the final read. The dependent body runs without
+interior stamps in its endpoint visit. Each of six separate prefix
+visits adds one Count landmark after load 2 through 7 at the same
+preceding instruction addresses. The original 64-load VHS2 body
+has its own visits. A dependent landmark records an elapsed prefix
+in a separate visit. It gives no independent issue stamp for the
+following load.
+
+The ROM checks the pointers, backing guards, device state, actual
+beam apertures and the delayed service after a late close. The
+decoder retains raw stamps, RI snapshots, and signed contrasts at
+overlapping write and load phases. Run
+`python3 tools/check_vi_load_cadence.py --check --json raw.bin`
+for the individual openings, elapsed brackets and missed phase matches.
+
 #### Uncached page history after a refresh-active dwell
 
 Send `RUN 1473 00000001` and then `RAW 1473`. The same dependent
