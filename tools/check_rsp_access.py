@@ -45,12 +45,13 @@ def compare(a, b, slot):
     for edge in ("release_lo", issue):
         aa, bb = aperture(a, edge), aperture(b, edge)
         bounds[edge] = [max(aa[0], bb[0]), min(aa[1], bb[1])]
+    base = measurements(b)
     return {
         "phase_overlap": (a["beam"] == b["beam"] and
                           all(lo <= hi for lo, hi in bounds.values())),
         "aperture_intersections": bounds,
         "ri_equal": (a["ri_before"], a["ri_after"]) == (b["ri_before"], b["ri_after"]),
-        "signed": {name: value - measurements(b)[name] for name, value in measurements(a).items()},
+        "signed": {name: value - base[name] for name, value in measurements(a).items()},
     }
 
 
@@ -77,11 +78,31 @@ def decode(raw):
             if sham is not None and not sham["flags"]:
                 comparisons.append({"kind": "access-minus-sham", "key": key[:-1], "slot": slot,
                                     **compare(full, sham, slot)})
-        peer = table.get((*key[:2], 0, *key[3:]))
-        if key[2] and peer is not None and not peer["flags"]:
-            for slot in (*SLOTS, "total"):
-                comparisons.append({"kind": "exl-minus-ie-masked", "key": key[:-1], "slot": slot,
-                                    **compare(full, peer, slot)})
+        visit, video, exl, pending, running, mask = key
+        peers = []
+        if exl:
+            peers.append(("exl-minus-ie-masked", (visit, video, 0, pending, running, mask)))
+        if pending:
+            peers.append(("pending-minus-clear", (visit, video, exl, 0, running, mask)))
+        if running:
+            peers.append(("running-minus-parked", (visit, video, exl, pending, 0, mask)))
+        video_peer = {
+            1: ("closed-minus-stopped-320", 0),
+            2: ("visible-minus-closed-320", 1),
+            3: ("width-zero-minus-320-stopped", 0),
+            4: ("closed-minus-stopped-0", 3),
+        }.get(video)
+        if video_peer:
+            name, before = video_peer
+            peers.append((name, (visit, before, exl, pending, running, mask)))
+        if video == 4:
+            peers.append(("width-zero-minus-320-closed", (visit, 1, exl, pending, running, mask)))
+        for kind, peer_key in peers:
+            peer = table.get(peer_key)
+            if peer is not None and not peer["flags"]:
+                for slot in (*SLOTS, "total"):
+                    comparisons.append({"kind": kind, "key": key[:-1], "slot": slot,
+                                        **compare(full, peer, slot)})
     result["comparisons"] = comparisons
     return result
 

@@ -2825,3 +2825,38 @@ An IRQ sample with both raw bits set leaves their arrival order open.
 python3 tools/scope_mailbox.py select accu64.z64 sp-vi-compare.z64 1516 00000014
 python3 tools/check_rsp_vi_compare.py raw.bin --check
 ```
+
+### MI and SP register access around the resident handler
+
+`RUN 1516 00000018` selects RVA1. The original RVC1 handler is an
+independent control. RVA1 copies a bracketed counterpart to fixed cached
+addresses. Its Count cuts follow the MI_INTR load and dependent bit
+test, SP_STATUS load and dependent bit test, SET_SIG0 write, SYNC, and
+SP_STATUS readback and dependent bit test. Each of the five
+operations has a one-instruction sham at the same PC. An all-register
+visit retains the same timestamp and dependent-use instructions.
+A bracket includes the instructions that implement its observation.
+
+Both CPU contexts enter the same warmed body with interrupt delivery
+masked. The EXL arm deliberately sets the bit in kernel mode to isolate
+its effect from exception entry and return. The fixture holds the SP
+parked or runs a harmless resident loop, verified by a DMEM marker.
+It offers SET_SIG0 in both SP states when the selected slot is active.
+The running SP_PC is retained as a diagnostic. The guest verifies
+SP_STATUS, the consumed bit tests, the settled SIG0 latch, and cleanup
+of SIG0 and pending MI.
+
+The beam brackets entry to halfline 192. A programmed VI compare at
+190 or 240 creates the pending or clear condition at the measurement.
+The stopped and live H_START-closed arms run with both width zero
+and width 320. A visible 320-wide RGBA16 arm uses a fixed scratch
+framebuffer. The stopped arm disables pixel output after alignment
+with an empty vertical window. Raw beam and RI samples sit outside the
+timed body. The decoder joins reciprocal visits at overlapping
+measured apertures and retains signed differences, including comparisons
+that could not be phase matched.
+
+```sh
+python3 tools/scope_mailbox.py select accu64.z64 rsp-access.z64 1516 00000018
+python3 tools/check_rsp_access.py raw.bin --check
+```
