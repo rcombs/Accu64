@@ -3660,6 +3660,209 @@ with START and END writes replaced by NOPs. That control requires
 the old completion with CMD_BUSY clear and a separate SP BREAK.
 [Console qualification](qualification/graphics-scheduling.md#graphics-startup-after-serial-dmem-and-imem-dma)
 
+#### Short transfers after the empty startup END
+
+`RUN 1434 00000001` selects DSS1. The producer reuses the serial
+startup bootstrap and its 2,048-byte DMEM and 3,968-byte IMEM
+reads. The predecessor range is drained before release.
+The copied producer publishes START and an empty END, then
+offers a 136-byte IMEM row at local `0x1800` and a 320-byte
+DMEM row at local `0x0900`. The sham replaces the two incoming
+RD_LEN writes with NOPs and uses the same descriptor setup,
+status markers, BUSY polls and RSP instruction addresses.
+
+Both variants keep an eight-byte SP write from DMEM `0x0900`
+to the first command word. The guest seeds a distinct NOP
+qword there and verifies that the DMA replaced it with the
+authored PipeSync qword. After the outgoing BUSY wait, the
+producer offers END +8, then exposes the remaining list
+with a final FullSync. The guest checks the incoming data,
+the first qword, buffer guards, terminal cursors, raw SP
+and DP interrupts, and separate ACKs.
+
+Each visit crosses an empty vertical window, aligns to
+halfline 118 and stops VI before the fixed Count release.
+Independent visits read SP_STATUS, DPC_END, DPC_CURRENT, or
+the first command word. The data observer spaces reads by at
+least 64 Count after the preceding read. The packet retains
+the last earlier read and the first changed read at every
+transition. The decoder matches actual release apertures
+and reports skipped intermediate cursors explicitly. A
+status marker brackets the observed producer slot or its
+first idle read, including the observer's read cost.
+
+```sh
+# USB commands on accu64.z64
+# RUN 1434 00000001
+# RAW 1434
+python3 -B tools/check_rdp_dma_suffix.py report.bin --check
+```
+[Scoped hardware qualification](qualification/graphics-scheduling.md#short-transfers-after-the-empty-startup-end)
+
+
+#### Serial startup DMA under three VI states
+
+`RUN 1434 00000002` selects DSS2. It crosses the two DSS1
+short-transfer variants with stopped VI, enabled VI with
+H_START closed, and enabled visible RGBA16 scanout. All visits
+use the same private 320-pixel scanout plane and align the
+release to +800 Count from halfline 118. A fresh empty field
+clears inherited scanout before the selected gates are set.
+The packet keeps the actual beam and release brackets, video
+readbacks, and quiet AI and refresh checks.
+
+The long DMEM and IMEM offer and idle markers are retained
+independently. END, CURRENT and SP_STATUS still have separate
+visits. The word-read visit keeps its pre-release observation,
+then starts the tighter poll at +1,544 Count from release and
+waits eight Count after each return. Its last-old and first-new
+bracket is compared with END +8 only at intersecting release
+apertures. The decoder retains the signed interval when they
+overlap, leaving their order unresolved.
+
+```sh
+# USB commands on accu64.z64
+# RUN 1434 00000002
+# RAW 1434
+python3 -B tools/check_rdp_dma_suffix.py report.bin --check
+```
+
+#### Serial startup DMA after a late horizontal close
+
+`RUN 1434 00000003` selects DSS3. Use `RAW 1434` to export
+its 64 visits, or select the same parameter in the cold
+mailbox. It keeps the DSS2 bootstrap, incoming and outgoing
+descriptors, command bytes, source and destination addresses,
+and fixed CPU observer. The release uses the fresh line-118
+edge and the same +800 Count deadline.
+
+Each visit starts with an empty video field. The four histories
+are settled RGBA16 scanout, settled H_START zero, a late close
+from RGBA16 scanout, and that same late close followed by a
+pixel-type reset. At line 400 the close targets +2420 Count
+and the next field rewrites the current H_START at +64. At
++768 the reset clears pixel type for about 6144 Count and
+then restores RGBA16 with H_START still zero. The other arms
+take the same timestamp and echo slots without the control
+writes. Edge and write brackets, control and H_START echoes,
+and the fresh release aperture are retained in the packet.
+
+DSS3 observes the two long offer and idle markers separately
+from END, CURRENT, and published-word visits. Reciprocal
+visits retain the two short incoming transfers and their
+NOP shams, terminal transfer cursors, command and DMA
+payloads, and SP/DP interrupt acknowledgements. The
+decoder reports signed contrasts only with their release
+apertures, including the shared aperture for each quartet.
+The ROM requires the long IMEM duration and the release-to-empty-END
+interval to be longer in both scanning histories than in either
+closed control, with intersecting release apertures. It retains the
+other signed differences for comparison.
+`tools/check_rdp_dma_suffix.py --check` verifies export
+completion and the guest verdict.
+
+#### CPU publication around an RSP refill
+
+`RUN 1434 00000004` selects DLR1. It uses the DSS3 2,048-byte
+DMEM and 3,968-byte IMEM bootstrap through the empty END, then
+runs the 136-byte IMEM read or a NOP at the same offer PC. Both
+arms run the same resident scalar work and issue a 320-byte
+read into DMEM at `0x900`. The input is a generated buffer
+with two adjacent dirty lines at source offsets `0x70` and
+`0x80`. The old and replacement words identify every lane
+independently, including on either side of the 128-byte boundary.
+
+The guest clears inherited scanout with an empty field and stops
+VI after a Count-bracketed halfline 118 edge. After staging the
+same cached stores, it sweeps two hit writebacks at fixed PCs
+and records each CACHE opening and return plus the following
+SYNC. These are CPU instruction brackets. The transferred words
+show which version the RSP received. The guest checks old backing
+before release and the new backing
+after the run. RSP signals immediately before and after RD_LEN
+give a separate issue bracket. Public BUSY, the first local
+idle read and BREAK retain separate observations. CPU status
+polling runs in warm cached code. Independent quiet visits at
+four matching gates defer the first status poll until after the
+writeback window and retain the resulting payload.
+
+The earliest and latest gates check both lines new and both
+lines old respectively. An additional control issues the
+writebacks only after observing the RSP's post-drain BREAK.
+The guest grades these controls, the fixed release aperture,
+qualified wait-visit issue and BREAK apertures, and the payload,
+cursor and interrupt guards. At +2,208, the guest and decoder
+require old/old for the NOP prefix and new/new for the short
+IMEM prefix when the release and both CACHE brackets intersect
+the common aperture from the two archived cold runs.
+
+```sh
+# USB commands on accu64.z64: RUN 1434 00000004, then RAW 1434
+python3 tools/check_rdp_late_refill.py report.bin --check
+python3 tools/scope_mailbox.py select accu64.z64 late-refill.z64 1434 4
+```
+
+[Direct console qualification](qualification/graphics-scheduling.md#cpu-publication-around-an-rsp-refill)
+
+#### Adjacent hit writebacks around the 128-byte offset
+
+`RUN 1434 00000005` selects DLR2. The RSP and CPU timing images
+are shared with DLR1. The source remains physical `268800` and the
+single 320-byte DMA still targets DMEM `900`. Each prefix and gate
+pairs adjacent dirty lines inside the first 128 bytes, at offsets
+`60/70`, with adjacent lines at `70/80`. The scope uses stopped VI
+after the same halfline-118 alignment and reverses the visit order.
+
+The polled visits retain the two RSP offer signals and the local
+idle and BREAK witnesses separately. The quiet visits delay SP
+status reads until after the writeback window. Each packet retains
+the exact CACHE and ordered Count marks, all eight received words
+and old and new backing guards. The placement comparison joins on
+the actual release and both CACHE brackets within each visit.
+The early and late tags and the archived-aperture DLR1 crossover
+remain scored. Other placement differences are retained as observations.
+
+```sh
+# USB commands: RUN 1434 00000005, then RAW 1434
+python3 -B tools/scope_mailbox.py select accu64.z64 dlr2.z64 1434 00000005
+python3 -B tools/check_rdp_late_refill.py capture.bin --check
+```
+
+[Direct console qualification](qualification/graphics-scheduling.md#adjacent-hit-writebacks-around-the-128-byte-offset)
+
+#### One CPU writeback during the late RSP refill
+
+`RUN 1434 00000006` selects DLR3. It uses the DLR2 RSP program,
+the 136-byte IMEM prefix, and the same stopped-VI release from
+halfline 118. One 320-byte DMA runs from physical `268800` to DMEM
+`900`. The only published line is at offset `60`, `70`, or `80`.
+The second CACHE instruction hits a clean line at `268980`, outside
+the source range. Release, both CACHE instructions and the SP status
+read retain their DLR2 addresses. The scoped CPU image prepares the
+clean line with a cached load and records both valid tags before release.
+
+The primary visits defer SP status until +3,600 Count. They sweep
++2,200 through +2,248 in steps of eight, with +850 and +3,300
+controls. The independently polled visits use +2,208, +2,224 and
++2,240. Both keep the release and two CACHE brackets, the SYNC stamp
+and the subsequent uncached read bracket. The polled visits also
+retain the offer signals, DMA idle and BREAK. The setup reads all
+four prior backing words for each candidate line before the beam
+anchor, then rereads the selected line after the cached stores.
+The packet retains these values, the complete DMA words, settled
+backing and clean-line guards.
+
+The guest scores the early and late tags, settled state, ACK, and all
+untouched words. The decoder compares placement only with intersecting
+release and CACHE brackets and retains the signs and observer effects.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 dlr3.z64 1434 00000006
+python3 -B tools/check_rdp_late_refill.py capture.bin --check
+```
+
+[Direct console qualification](qualification/graphics-scheduling.md#one-cpu-writeback-during-the-late-rsp-refill)
+
 ## Graphics RSP yields with a live list wrap
 
 ID 1145 uses the #381 graphics and audio scalar workloads, two
