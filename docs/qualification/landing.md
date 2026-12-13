@@ -2,6 +2,20 @@
 
 [Qualification overview](../qualification.md) · [Test documentation](../development.md)
 
+## Standard-scale VI service on two halflines
+
+The scored ROM displays `c6e797a` and has SHA-256
+`f8123b6c22dde3e037a06d5bbfc455017980c243ff01b1a58dafe8399f5c5d40`.
+It uses base `f7d9143d`, qualified ZVB1 source `7e3007f0`,
+libdragon `e356bf3f56f7`, and an empty test-exclusion list.
+Cold Default and same-boot warm ALL each passed 1,086 rows
+on an NTSC N64 with Expansion Pak and direct SummerCart64
+launch. They had zero changed verdicts, failures, or
+unexpected skips. The host suite ran 120 cases with seven
+optional skips.
+
+[Scoped hardware qualification](memory.md#standard-scale-vi-service-on-two-halflines)
+
 ## Later-field VI H_START observations
 
 The regular ROM displays `bef7218` and has SHA-256

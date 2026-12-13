@@ -1247,6 +1247,107 @@ for the single load and +3 to +4 for the ring. `RUN 1473 ring` matched.
 The archive keyed by the candidate ROM hash contains the raw
 captures, packet decodes and comparisons.
 
+#### Paced uncached reads across the VI service aperture
+
+Two independent direct SummerCart64 NTSC cold boots with an
+Expansion Pak passed all 816 ZVB1 visits each. The edge
+bracket is 8 Count throughout. All 4,624 corresponding
+issue and prime-dwell apertures intersect across the boots.
+The register-only slots take 1–2 Count. Isolated load
+latencies span 21–44 Count, and paced load latencies span
+17–48. Actual paced issue stamps are 1–6 Count after their
+programmed deadlines. The original #1509 profile passed
+its 72 visits on a separate cold boot. The original scale
+load and 64-load observer match their baseline addresses
+and bytes. The cold Default and warm ALL batches each
+passed all 1,086 rows with zero changed verdicts or
+unexpected skips.
+
+At nominal +1,632 with the near origin and X_SCALE `01C0`,
+the matched visible-minus-closed result is +12…+16 Count
+on load 2, +6…+11 on load 5 and +6…+8 on load 8. Every other
+slot is within one Count in the four reciprocal and
+cold-boot comparisons. The load-2 issue apertures share
++1,684…+1,691 Count relative to the Cause edge. The scale
+interaction summed across those eight slots ranges from
+−5 to +6 Count, so the sum conceals the signed changes
+at individual slots.
+
+Across all 1,088 paced open/closed slots, 97 have an added
+delay of at least eight Count on both boots, and 890 are
+within ±2 on both. Each comparison retains intersecting
+Count and dwell brackets. The delayed slots recur 43 times
+at the near origin and 31 at the remote origin with X_SCALE
+`01C0`. With `0100` they recur 18 and five times. The largest
+observed open-minus-closed cost is +31 Count near and +24
+remote. These widths and differences are observed CPU
+service intervals.
+
+Both pinned references complete all 816 functional visits
+under lock
+`3d012faaea53147ef2b9ed3cf95df9e579f2b21dfeb4b6eadc71a3a43a3b2f11`.
+Ares takes 17–18 Count and reports −1…+1 Count of
+visible-minus-closed cost in every matched paced pair.
+Mupen64Plus takes 1–2 Count and its matched pairs also
+report −1…+1. Mupen has fewer common prime-dwell brackets.
+The ROM retains the separate pattern and aperture flags.
+
+The scope ROM is
+`41fae9fa218aa81f3bb60e134208b792c14d46afc7fce76f4400de00e8a469a5`.
+The archive for scored ROM
+`1f84a77a437e854cdb67f3072c43a9c73243cbe15a46a40d40b7675fd39a13a3`
+retains both cold hardware packets, the old #1509 holdout, the
+pinned native packets and the signed comparisons.
+[Fixture and decoder](../memory.md#paced-uncached-reads-across-the-vi-service-aperture)
+
+#### Standard-scale VI service on two halflines
+
+Both direct SummerCart64 NTSC cold boots with Expansion Pak
+passed 816/816 ZVB2 visits at X_SCALE `0200`. All 4,624
+corresponding issue and prime-dwell brackets intersect.
+The Cause edge brackets are eight Count wide. Across the
+two boots, absolute isolated loads take 21–45 Count, paced
+loads take 17–49 and register-only samples take 1–2.
+Actual paced issues are 1–7 Count after their scheduled slots.
+The original linked #1509 single and ring bodies and the
+installed scratch observer match the ZVB1 ELF.
+
+Across the 1,088 paired paced slots, 161 add at least eight
+Count with H_START open on both boots. Another 797 remain
+within ±2 Count on both. The largest visible-minus-closed
+cost is +31 near and +24 remote. At nominal +1,632 with the
+remote origin, the first load adds 15–16 Count and the
+sixth adds 22–23 at both halflines. Register-only paired
+differences stay within one Count.
+
+The prior 124-Count period was held fixed while phase and
+width were fitted by origin on cold A's line-384 paced
+trains. Keeping those parameters, the model covers all
+165 delays of at least eight Count on cold B, including
+all 80 at line 400. It also predicts 78 additional strong
+windows, 42 of them at line 400. The measured issue and
+return bounds support a beam-relative cadence across
+these two lines. The extra windows leave the width of
+the reservations unresolved.
+
+Both pinned references complete all 816 functional
+visits and return pattern flag `0x800`. Matched paced
+open-minus-closed load costs are +2…+3 on ares and
+−1…+1 on Mupen. The reference lock is
+`c17c35d4086ef70a9c893aa24337eeb21c0446a7c467d051fa61a08a499fbedd`.
+The same-build ZVB1 holdout also completes all 816 visits
+with its original X_SCALE values.
+
+The scoped ROM is
+`848ee92e516e21c1a3146578a5d98a5617da8c6fc9369938370b138d5cdb21da`.
+The scored ROM archive is keyed by
+`f8123b6c22dde3e037a06d5bbfc455017980c243ff01b1a58dafe8399f5c5d40`.
+It contains both cold captures, exact native packets, signed
+matched cuts, fit and holdouts, and request revision
+`b064a9035e5d8d6b6cfbc1e8cada574a92164cc72ec1b75121b4550b1492c922`.
+
+[Fixture and decoder](../memory.md#standard-scale-vi-service-on-two-halflines)
+
 ### Cached-store crossing with H_START closed
 
 Standalone ROM
