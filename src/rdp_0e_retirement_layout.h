@@ -1,0 +1,17 @@
+#ifndef ACCU64_RDP_0E_RETIREMENT_LAYOUT_H
+#define ACCU64_RDP_0E_RETIREMENT_LAYOUT_H
+
+#define R0E_STEP 256
+#define R0E_LIMIT 1800000
+#define R0E_PARTIAL 0
+#define R0E_TERMINAL 1
+#define R0E_IRQ 2
+#define R0E_OFFER 16
+#define R0E_ACTIVE 24
+#define R0E_BELOW 56
+#define R0E_ENTER 68
+#define R0E_EQUAL 80
+#define R0E_EXIT 92
+#define R0E_SAMPLE_BYTES 104
+
+#endif

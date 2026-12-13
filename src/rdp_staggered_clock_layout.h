@@ -1,0 +1,45 @@
+#ifndef ACCU64_RDP_STAGGERED_CLOCK_LAYOUT_H
+#define ACCU64_RDP_STAGGERED_CLOCK_LAYOUT_H
+
+#define STAGGER_LINE          192
+#define STAGGER_END_AGE       144
+#define STAGGER_FIRST_CUT     208
+#define STAGGER_STRIDE        256
+#define STAGGER_SLOTS         16
+
+#define STAGGER_RELEASE       0
+#define STAGGER_END           4
+#define STAGGER_SHIFT         8
+#define STAGGER_RSP_FIRST     12
+#define STAGGER_EPOCH         16
+#define STAGGER_BEAM_LO       20
+#define STAGGER_BEAM_BEFORE   24
+#define STAGGER_BEAM_AFTER    28
+#define STAGGER_RUN           32
+#define STAGGER_OFFER         44
+#define STAGGER_ECHO          56
+#define STAGGER_READS         68
+#define STAGGER_REQUEST       0
+#define STAGGER_BEFORE        12
+#define STAGGER_CURRENT       24
+#define STAGGER_MI            36
+#define STAGGER_AFTER         48
+#define STAGGER_SAMPLE_BYTES  60
+#define STAGGER_MASK_TABLE    (STAGGER_READS + STAGGER_SLOTS * STAGGER_SAMPLE_BYTES)
+#define STAGGER_PLAN_BYTES    (STAGGER_MASK_TABLE + STAGGER_SLOTS * 4)
+
+#define STAGGER_FIRST_LEAD    104
+#define STAGGER_PRE_LEAD      32
+#define STAGGER_SECOND_DELAY  72
+#define STAGGER_POST_DELAY    154
+#define STAGGER_REQUEST_BITS  0x0c00
+#define STAGGER_REPLY_BITS    0x1200
+#define STAGGER_REQUEST_SIG   0x0080
+#define STAGGER_REPLY_SIG     0x0100
+#define STAGGER_INDEX_SHIFT   9
+#define STAGGER_INDEX_MASK    15
+#define STAGGER_RSP_DATA      0x0c00
+#define STAGGER_SHAM_WORD     0x5ca1
+#define STAGGER_UNWRITTEN     0xca42bd51
+
+#endif
