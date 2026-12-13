@@ -208,7 +208,7 @@ enum {
     FOOTPRINT_OFFSETS = 4, FOOTPRINT_LENGTHS = 4, FOOTPRINT_VISITS = 2,
     FOOTPRINT_ARMS = FOOTPRINT_OFFSETS * FOOTPRINT_LENGTHS * RECT_ARMS,
     FOOTPRINT_TRIALS = FOOTPRINT_VISITS * FOOTPRINT_ARMS,
-    FOOTPRINT_SETUP = 0x100,
+    FOOTPRINT_SETUP = 0x100, FOOTPRINT_SEED = 0x200,
 };
 
 struct footprint_trial {
@@ -226,6 +226,36 @@ _Static_assert(sizeof(struct rect_run) == 123 * sizeof(uint32_t) &&
                sizeof(struct footprint_report) <= ACCU_probe_packet_BYTES,
                "COPY rectangle packet fits its RAW workspace");
 ACCU_SCRATCH_BEFORE(copy_commands, probe_packet);
+
+enum { SEED_COLS = 32, SEED_ROWS = 64, SEED_BYTES = 2 * SEED_COLS * SEED_ROWS };
+
+_Static_assert((size_t)SEED_BYTES <= ACCU_copy_depth_BYTES, "Full TMEM seed fits the idle COPY depth surface");
+
+/* COPY32 can expose lanes outside the short patterned upload. Give all
+ * of TMEM a known state before each primer while keeping the timed list
+ * and its target geometry unchanged. */
+static bool rect_seed_tmem(void)
+{
+    const uint32_t source = address(ACCU_SCRATCH(copy_depth));
+    const uint32_t commands[] = {
+        0xe7000000, 0,
+        0xef000000, 0,
+        0xfd100000 | (SEED_COLS - 1), source,
+        0xf5100000 | ((SEED_COLS / 4) << 9), 7u << 24,
+        0xe6000000, 0,
+        0xf4000000, (7u << 24) | ((SEED_COLS - 1) * 4 << 12) | (SEED_ROWS - 1) * 4,
+        0xe9000000, 0,
+    };
+    memcpy(accu_copy_commands, commands, sizeof commands);
+    data_cache_hit_writeback(accu_copy_commands, sizeof commands);
+    const uint32_t start = address(accu_copy_commands), end = start + sizeof commands;
+    dpc[DPC_START] = start;
+    dpc[DPC_END] = end;
+    const bool complete = accu_rdp_wait_dp() && dpc[DPC_CURRENT] == end;
+    *mi_mode = 0x800;
+    dma_barrier();
+    return complete && !(dpc[DPC_STATUS] & DPC_BUSY) && !(*mi_interrupt & MI_DP);
+}
 
 static void rect_footprint(struct accu_result *result, bool rgba32)
 {
@@ -258,7 +288,14 @@ static void rect_footprint(struct accu_result *result, bool rgba32)
         (report->pi & 3) || (report->si & 3) || (report->mi & MI_DP)) {
         report->flags = FOOTPRINT_SETUP;
     } else {
+        void *const seed = ACCU_SCRATCH(copy_depth);
+        memset(seed, 0, SEED_BYTES);
+        data_cache_hit_writeback(seed, SEED_BYTES);
         for (unsigned i = 0; i < FOOTPRINT_TRIALS; ++i) {
+            if (!rect_seed_tmem()) {
+                report->flags |= FOOTPRINT_SEED;
+                break;
+            }
             const unsigned arm = i < FOOTPRINT_ARMS ? i : FOOTPRINT_TRIALS - 1 - i;
             struct footprint_trial *const row = &report->trials[i];
             row->pattern = arm % RECT_ARMS;
